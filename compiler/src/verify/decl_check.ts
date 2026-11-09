@@ -5239,71 +5239,95 @@ export function checkDeclRules(
   }
   const normalize = normalizeTy;
   // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
+  /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
+    return compatCo(want0, act0) !== null;
+  }
+  /**
+   * S5b1-7（台账 T6）：兼容判定与隐式转换链是同一个判定——不兼容返回 `null`，兼容返回
+   * `act → want` 实际发生的转换链（从内向外，`at(-1).to` 即到达去向的类型；没有转换为空数组）。
+   * 不记入链的（S5 设计 §3.1）：`never → T`、元组/数组逐分量（落在各自子叶子）、同名实例
+   * 实参比对、能力域放行（推不出不写链）。`ToHeapDyn` 现行规则不收裸值进 `heap` 位，没有产生路径。
+   */
+  function compatCo(want0: TypeExpr | null, act0: TypeExpr | null): readonly Coercion[] | null {
     // R5-M5：比较前规范化——展开用户别名与透明目标别名（isize/usize，含递归位）
     const want = normalize(want0);
     const act = normalize(act0);
-    if (want === null || act === null) { skip("compat", "capability", `${want0 === null ? "want" : "act"}=null`); return true; }
-    if (act.kind === "TypeName" && lastSeg(act) === "never") return true;
+    const OK: readonly Coercion[] = [];
+    const yes = (b: boolean): readonly Coercion[] | null => (b ? OK : null);
+    if (want === null || act === null) { skip("compat", "capability", `${want0 === null ? "want" : "act"}=null`); return OK; }
+    if (act.kind === "TypeName" && lastSeg(act) === "never") return OK;
+    // 壳内映射：act 已坐在同样的壳里（S? → T?、S!E → T!E）——内层转换发生在壳内，`to` 记外层 want
+    const liftIn = (cs: readonly Coercion[] | null, outer: TypeExpr): readonly Coercion[] | null =>
+      cs === null ? null : cs.map((c) => ({ ...c, to: outer }));
+    const lift = (cs: readonly Coercion[] | null, c: Coercion): readonly Coercion[] | null =>
+      cs === null ? null : [...cs, c];
     if (want.kind === "TypeResult") {
-      return act.kind === "TypeResult" ? compat(want.ok, act.ok) : compat(want.ok, act);
+      return act.kind === "TypeResult"
+        ? liftIn(compatCo(want.ok, act.ok), want)
+        : lift(compatCo(want.ok, act), { kind: "ResultLift", to: want });
     }
-    if (act.kind === "TypeResult") return false;
+    if (act.kind === "TypeResult") return null;
     if (want.kind === "TypeNullable") {
-      return compat(want.inner, act.kind === "TypeNullable" ? act.inner : act);
+      return act.kind === "TypeNullable"
+        ? liftIn(compatCo(want.inner, act.inner), want)
+        : lift(compatCo(want.inner, act), { kind: "NullLift", to: want });
     }
     if (act.kind === "TypeNullable") {
       // 位置非空：T? 不兼容 T（fn 位同判——R5-M3 交叉表发现 i64?→fn 误放行）；dyn 擦除归 dyn 位规则；位置类型未知（形参等）不比较
-      if (unknownTypeName(want)) return true;
-      return want.kind === "TypeDyn";
+      if (unknownTypeName(want)) return OK;
+      return want.kind === "TypeDyn" ? [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }] : null;
     }
     if (want.kind === "TypeRef") {
       if (act.kind === "TypeRef") {
-        if (want.ctor !== act.ctor) return true; // 跨存储类别归各卷规则
-        return compat(want.inner, act.inner);
+        if (want.ctor !== act.ctor) return OK; // 跨存储类别归各卷规则
+        return yes(compat(want.inner, act.inner));
       }
       // P-22 §4 第 12 项（已裁定）：裸值 T 进 `heap U` 位一律拒；未知名按能力域放行；
       // 其他存储类别的 `T → ref T`（borrow 借用、gc/arena/handle/raw 门禁内域）归各卷规则，能力域放行
-      if (want.ctor !== "heap") { skip("compat/ref", "capability", `${showType(act)}→${want.ctor}`); return true; }
-      if (unknownTypeName(act)) { skip("compat/ref", "capability", `${showType(act)}→heap`); return true; }
-      return false;
+      if (want.ctor !== "heap") { skip("compat/ref", "capability", `${showType(act)}→${want.ctor}`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/ref", "capability", `${showType(act)}→heap`); return OK; }
+      return null;
     }
-    if (act.kind === "TypeRef") return true; // heap T → T 归 E0216
-    // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷
-    if (want.kind === "TypeDyn" || act.kind === "TypeDyn") return true;
+    if (act.kind === "TypeRef") return OK; // heap T → T 归 E0216
+    // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷（已是 dyn 值不记擦除）
+    if (want.kind === "TypeDyn") {
+      return act.kind === "TypeDyn" ? OK : [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
+    }
+    if (act.kind === "TypeDyn") return OK;
     // 2026-11-05：fn↔fn 比元数、形参、模式、返回、错误规格（P-22 §4 第 12 项“维持现状”已废止）
     if (want.kind === "TypeFn") {
-      if (act.kind === "TypeFn") return typeSame(want, act);
-      if (unknownTypeName(act)) { skip("compat/fn", "capability", `${showType(act)}→fn`); return true; }
-      return false;
+      if (act.kind === "TypeFn") return yes(typeSame(want, act));
+      if (unknownTypeName(act)) { skip("compat/fn", "capability", `${showType(act)}→fn`); return OK; }
+      return null;
     }
     if (act.kind === "TypeFn") {
-      if (unknownTypeName(want)) { skip("compat/fn", "capability", `fn→${showType(want)}`); return true; }
-      return false;
+      if (unknownTypeName(want)) { skip("compat/fn", "capability", `fn→${showType(want)}`); return OK; }
+      return null;
     }
     // 品牌位（arena 生命周期）与常量实参占位不是兼容位——能力域放行
     if (want.kind === "TypeBrand" || act.kind === "TypeBrand" ||
         want.kind === "TypeConstArg" || act.kind === "TypeConstArg") {
-      skip("compat/brand", "capability", `${want.kind}~${act.kind}`); return true;
+      skip("compat/brand", "capability", `${want.kind}~${act.kind}`); return OK;
     }
     if (want.kind === "TypeTuple") {
       if (act.kind === "TypeTuple") {
-        return want.items.length === act.items.length && want.items.every((x, i) => compat(x, act.items[i] ?? null));
+        return yes(want.items.length === act.items.length && want.items.every((x, i) => compat(x, act.items[i] ?? null)));
       }
       // 元组位只收元组值；未知名按能力域放行
-      if (unknownTypeName(act)) { skip("compat/tuple", "capability", `${showType(act)}→tuple`); return true; }
-      return false;
+      if (unknownTypeName(act)) { skip("compat/tuple", "capability", `${showType(act)}→tuple`); return OK; }
+      return null;
     }
     if (act.kind === "TypeTuple") {
-      if (unknownTypeName(want)) { skip("compat/tuple", "capability", `tuple→${showType(want)}`); return true; }
-      return false;
+      if (unknownTypeName(want)) { skip("compat/tuple", "capability", `tuple→${showType(want)}`); return OK; }
+      return null;
     }
     if (want.kind === "TypeSlice") {
       // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
       // core/01 §1.4 第 2 条（P-25 VC-1）：`[N]T`、`Vec<T>` 不隐式兼容 `[]T`，须写 `.as_slice()`
-      if (act.kind === "TypeSlice") return typeSame(want.elem, act.elem);
-      if (unknownTypeName(act)) { skip("compat/slice", "capability", `${showType(act)}→[]`); return true; }
-      return false;
+      if (act.kind === "TypeSlice") return yes(typeSame(want.elem, act.elem));
+      if (unknownTypeName(act)) { skip("compat/slice", "capability", `${showType(act)}→[]`); return OK; }
+      return null;
     }
     if (want.kind === "TypeArray") {
       if (act.kind === "TypeArray") {
@@ -5311,117 +5335,55 @@ export function checkDeclRules(
         if (want.len !== "" && act.len !== "") {
           const wl = lenValOf(want);
           const al = lenValOf(act);
-          if (wl !== null && al !== null) { if (wl !== al) return false; }
-          else if (want.len !== act.len) return false;
+          if (wl !== null && al !== null) { if (wl !== al) return null; }
+          else if (want.len !== act.len) return null;
         }
         // R4-B4（同上裁定）：定长数组元素位不变式——`[3]i32` 与 `[3]i64` 不互通
-        return typeSame(want.elem, act.elem);
+        return yes(typeSame(want.elem, act.elem));
       }
-      if (unknownTypeName(act)) { skip("compat/array", "capability", `${showType(act)}→[N]`); return true; }
-      return false;
+      if (unknownTypeName(act)) { skip("compat/array", "capability", `${showType(act)}→[N]`); return OK; }
+      return null;
     }
     if (act.kind === "TypeSlice" || act.kind === "TypeArray") {
-      if (unknownTypeName(want)) { skip("compat/slice", "capability", `[]→${showType(want)}`); return true; }
-      return false;
+      if (unknownTypeName(want)) { skip("compat/slice", "capability", `[]→${showType(want)}`); return OK; }
+      return null;
     }
     if (want.kind !== "TypeName" || act.kind !== "TypeName") {
       // 兜底默认拒绝：两侧已知且互异的剩余形态（理论上已穷尽）拒；任一侧未知名能力域放行
-      if (unknownTypeName(want) || unknownTypeName(act)) { skip("compat/kind", "capability", `${want.kind}~${act.kind}`); return true; }
-      return false;
+      if (unknownTypeName(want) || unknownTypeName(act)) { skip("compat/kind", "capability", `${want.kind}~${act.kind}`); return OK; }
+      return null;
     }
     const w = lastSeg(want);
     const a = lastSeg(act);
     if (ctx.typeParams.has(w) || ctx.typeParams.has(a)) {
-      if (w === a) return true;
+      if (w === a) return OK;
       // 类型形参只与自身兼容；另一侧名字未知时不比较
-      return !((ctx.typeParams.has(w) || knownName(w)) && (ctx.typeParams.has(a) || knownName(a)));
+      return yes(!((ctx.typeParams.has(w) || knownName(w)) && (ctx.typeParams.has(a) || knownName(a))));
     }
-    if (!knownName(w) || !knownName(a)) { skip("compat/knownName", "capability", `${w}~${a}`); return true; }
+    if (!knownName(w) || !knownName(a)) { skip("compat/knownName", "capability", `${w}~${a}`); return OK; }
     // core/01 §3（P-25 VC-2）：退化半格 `literal <: String`、`literal <: str`；`String` 与 `str` 互不兼容
-    if (STR_NAMES.has(w) && STR_NAMES.has(a)) return w === a || (a === "literal" && (w === "str" || w === "String"));
+    if (STR_NAMES.has(w) && STR_NAMES.has(a)) {
+      if (w === a) return OK;
+      return a === "literal" && (w === "str" || w === "String") ? [{ kind: "LitWiden", to: want }] : null;
+    }
     const nw = normScalar(w);
     const na = normScalar(a);
-    if (nw !== na) return (WIDEN[na] ?? []).includes(nw);
+    if (nw !== na) return (WIDEN[na] ?? []).includes(nw) ? [{ kind: "NumWiden", to: want }] : null;
     // S2.1b-3 三次复验 R3-B3：同名名义类型的实例实参逐个比较（`B<bool>` ≠ `B<i64>`、`A<3>` ≠ `A<4>`、enum 同规）
     const ws = want.segArgs, as = act.segArgs;
     // 实参全空=未实例化（`Vec.new()` 的裸 `Vec`、断言位回填前的裸构造头）——按能力域放行
-    if (as.length === 0) return true;
-    if (ws.length !== as.length) return false;
+    if (as.length === 0) return OK;
+    if (ws.length !== as.length) return null;
     for (let i = 0; i < ws.length; i++) {
       const wa = ws[i]!, aa = as[i]!;
       // 实参位为空=未实例化（如 `A<M,>` 部分位）——按能力域放行
       if (aa.length === 0) continue;
-      if (wa.length !== aa.length) return false;
+      if (wa.length !== aa.length) return null;
       for (let j = 0; j < wa.length; j++) {
-        if (!typeArgCompat(wa[j]!, aa[j]!)) return false;
+        if (!typeArgCompat(wa[j]!, aa[j]!)) return null;
       }
     }
-    return true;
-  }
-  /**
-   * S5b1-2：隐式转换链——与 `compat` 同一判定结构的证据版（S5 设计 §3.1/§4）。
-   * 只在 `compat(want, act)` 判过兼容之后调用；返回的链按从内向外顺序记录
-   * `act → want` 实际发生的隐式转换，`chain.at(-1)?.to` 即到达去向的类型。
-   * 不算转换的（按设计不记入）：`never → T`、元组/枚举实参位逐分量（落在子表达式
-   * 自己的叶子上）、同名名义类型实例实参比对、能力域放行（推不出不写链）。
-   * 裸 `O`/`B { }` 按期望类型回填实例实参属实例化，不是转换（记在 inst）。
-   * `heap dyn` 擦除（ToHeapDyn）现行 compat 不收裸值进 heap 位，没有产生路径。
-   */
-  function coerceChain(want0: TypeExpr | null, act0: TypeExpr | null): readonly Coercion[] {
-    const want = normalize(want0);
-    const act = normalize(act0);
-    if (want === null || act === null) return [];
-    // 壳内映射：act 已坐在同样的壳里（S? → T?、S!E → T!E）——内层转换直接发生在
-    // 壳内，该步的 `to` 记外层 want（`i8? → i64?` 一步即 [NumWiden→i64?]）
-    const liftIn = (cs: readonly Coercion[], outer: TypeExpr): readonly Coercion[] =>
-      cs.map((c) => ({ ...c, to: outer }));
-    if (want.kind === "TypeResult") {
-      if (act.kind === "TypeResult") return liftIn(coerceChain(want.ok, act.ok), want);
-      return [...coerceChain(want.ok, act), { kind: "ResultLift", to: want }];
-    }
-    if (act.kind === "TypeResult") return [];
-    if (want.kind === "TypeNullable") {
-      if (act.kind === "TypeNullable") return liftIn(coerceChain(want.inner, act.inner), want);
-      return [...coerceChain(want.inner, act), { kind: "NullLift", to: want }];
-    }
-    if (act.kind === "TypeNullable") return [];
-    if (want.kind === "TypeDyn") {
-      // dyn 擦除：act 已是 dyn 值归各卷规则（compat 放行，不记擦除）
-      if (act.kind === "TypeDyn") return [];
-      return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
-    }
-    if (act.kind === "TypeDyn") return [];
-    if (want.kind === "TypeName" && act.kind === "TypeName") {
-      const w = lastSeg(want), a = lastSeg(act);
-      // literal → str / String（P-25 VC-2：String 与 str 互不兼容，本步只记退化）
-      if (a === "literal" && (w === "str" || w === "String")) return [{ kind: "LitWiden", to: want }];
-      const nw = normScalar(w), na = normScalar(a);
-      if (nw !== na && (WIDEN[na] ?? []).includes(nw)) return [{ kind: "NumWiden", to: want }];
-    }
-    return [];
-  }
-  /** 字面量位的转换链——assertCompat 的 literalFamily 分支与叶子 compat 同权（null → T?、"s" → str? 等） */
-  function literalCoerce(want0: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): readonly Coercion[] {
-    const want = expandTypeAlias(want0);
-    if (want === null) return [];
-    if (want.kind === "TypeResult") return [...literalCoerce(want.ok, fam), { kind: "ResultLift", to: want }];
-    if (fam === "null") return want.kind === "TypeNullable" ? [{ kind: "NullLift", to: want }] : [];
-    if (want.kind === "TypeNullable") return [...literalCoerce(want.inner, fam), { kind: "NullLift", to: want }];
-    if (want.kind === "TypeDyn") {
-      // 字面量擦除到 dyn：eraseTy 取其实选定型的标量/串候选（literalCompat 同序）
-      const cands: readonly string[] =
-        fam === "bool" ? ["bool"] : fam === "char" ? ["char"] : fam === "string" ? ["str", "String", "literal"]
-        : fam === "float" ? [...FLOATS] : [...Object.keys(INT_RANGES), ...FLOATS];
-      const trait = lastSeg(want.target);
-      const picked = cands.find((c) =>
-        satisfiesTrait({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, trait, ctx.typeParams));
-      if (picked === undefined) return [];
-      return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: { kind: "TypeName", path: [picked], segArgs: [[]], span: want.span } as TypeExpr, to: want }];
-    }
-    if (fam === "string" && want.kind === "TypeName" && (lastSeg(want) === "str" || lastSeg(want) === "String")) {
-      return [{ kind: "LitWiden", to: want }];
-    }
-    return [];
+    return OK;
   }
   /** 实例实参逐位比较：常量实参按值/名比较（`3`=`0x3`、`N` 只与自身相等），类型实参走 compat */
   function typeArgCompat(w: TypeExpr, a: TypeExpr): boolean {
@@ -5593,47 +5555,61 @@ export function checkDeclRules(
     }
     return null;
   }
+  /** 字面量兼容判定（布尔视图）：`literalCompatCo` 不为 null 即兼容。 */
   function literalCompat(want0: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): boolean {
+    return literalCompatCo(want0, fam) !== null;
+  }
+  /**
+   * S5b1-7（台账 T6）：字面量位的兼容判定与转换链是同一个判定——不兼容返回 `null`，
+   * 兼容返回转换链（`null → T?`、`"s" → str`、字面量 → `dyn` …）。
+   */
+  function literalCompatCo(want0: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): readonly Coercion[] | null {
+    const OK: readonly Coercion[] = [];
+    const yes = (b: boolean): readonly Coercion[] | null => (b ? OK : null);
+    const lift = (cs: readonly Coercion[] | null, c: Coercion): readonly Coercion[] | null =>
+      cs === null ? null : [...cs, c];
     const want = expandTypeAlias(want0);
-    if (want === null) return true;
-    if (want.kind === "TypeResult") return literalCompat(want.ok, fam);
+    if (want === null) return OK;
+    if (want.kind === "TypeResult") return lift(literalCompatCo(want.ok, fam), { kind: "ResultLift", to: want });
     if (fam === "null") {
       // null 只进可空位（`T?`、`heap? T` 都是 TypeNullable）；类型形参与未知名字不比较
-      if (want.kind === "TypeNullable") return true;
+      if (want.kind === "TypeNullable") return [{ kind: "NullLift", to: want }];
       // vnext 引用（arena / gc …）的可空规则归各卷，S2 放开门禁时再比较；此处 E0109 已拦
-      if (want.kind === "TypeRef") return want.ctor !== "heap";
-      if (want.kind !== "TypeName") return false;
+      if (want.kind === "TypeRef") return yes(want.ctor !== "heap");
+      if (want.kind !== "TypeName") return null;
       const n0 = lastSeg(want);
-      return !knownName(n0) && (n0 === "<opaque>" || n0 === "Self" || FORBIDDEN_HEADS.has(n0) || ctx.typeParams.has(n0) || anyTypeParamNames.has(n0));
+      return yes(!knownName(n0) && (n0 === "<opaque>" || n0 === "Self" || FORBIDDEN_HEADS.has(n0) || ctx.typeParams.has(n0) || anyTypeParamNames.has(n0)));
     }
-    if (want.kind === "TypeNullable") return literalCompat(want.inner, fam);
+    if (want.kind === "TypeNullable") return lift(literalCompatCo(want.inner, fam), { kind: "NullLift", to: want });
     if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
-      return fam === "string" && want.kind === "TypeSlice";
+      return yes(fam === "string" && want.kind === "TypeSlice");
     }
-    if (want.kind === "TypeFn") return false;
+    if (want.kind === "TypeFn") return null;
     if (want.kind === "TypeDyn") {
-      // 字面量擦除到 dyn：其可定型的标量须实现该 Trait（core/01 §1.4 第 3 条）
+      // 字面量擦除到 dyn：其可定型的标量须实现该 Trait（core/01 §1.4 第 3 条）；eraseTy 取首个满足的候选
       const cands: readonly string[] =
         fam === "bool" ? ["bool"] : fam === "char" ? ["char"] : fam === "string" ? ["str", "String", "literal"]
         : fam === "float" ? [...FLOATS] : [...Object.keys(INT_RANGES), ...FLOATS];
       const trait = lastSeg(want.target);
-      return cands.some((c) =>
+      const picked = cands.find((c) =>
         satisfiesTrait({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, trait, ctx.typeParams));
+      if (picked === undefined) return null;
+      return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: { kind: "TypeName", path: [picked], segArgs: [[]], span: want.span } as TypeExpr, to: want }];
     }
-    if (want.kind !== "TypeName") return true;
+    if (want.kind !== "TypeName") return OK;
     const n = lastSeg(want);
     if (!knownName(n)) {
       // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
-      return n === "<opaque>" || n === "Self" || FORBIDDEN_HEADS.has(n) || ctx.typeParams.has(n) || anyTypeParamNames.has(n);
+      return yes(n === "<opaque>" || n === "Self" || FORBIDDEN_HEADS.has(n) || ctx.typeParams.has(n) || anyTypeParamNames.has(n));
     }
     const isInt = n in INT_RANGES;
     const isFloat = FLOATS.has(n);
     switch (fam) {
-      case "int": return isInt || isFloat;
-      case "float": return true; // 浮点进整数归 E0313
-      case "bool": return n === "bool";
-      case "char": return n === "char";
-      case "string": return STR_NAMES.has(n);
+      case "int": return yes(isInt || isFloat);
+      case "float": return OK; // 浮点进整数归 E0313
+      case "bool": return yes(n === "bool");
+      case "char": return yes(n === "char");
+      case "string": return STR_NAMES.has(n) ? (n === "str" || n === "String" ? [{ kind: "LitWiden", to: want }] : OK) : null;
     }
   }
   /** S2.1b-3：发散定型判定——`never` 在合流处被吸收（typeOf IfExpr/MatchExpr、compat） */
@@ -5964,13 +5940,13 @@ export function checkDeclRules(
     }
     const fam = literalFamily(e);
     if (fam !== null) {
-      if (!literalCompat(want, fam)) {
+      // S5b1-7：字面量位的兼容判定与转换链同一次判定（literalCompatCo，台账 T6）
+      const cs = literalCompatCo(want, fam);
+      if (cs === null) {
         const shown = fam === "null" ? "null" : `${fam} 字面量`;
         diag(E0345, `${where}：\`${shown}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
-      } else {
-        // S5b1-2：字面量位的隐式转换链（null → T?、"s" → str、字面量 → dyn …）
-        const cs = literalCoerce(want, fam);
-        if (cs.length > 0 && !probing()) (e as { coerce?: readonly Coercion[] }).coerce = cs;
+      } else if (cs.length > 0 && !probing()) {
+        (e as { coerce?: readonly Coercion[] }).coerce = cs;
       }
       return;
     }
@@ -6154,12 +6130,12 @@ export function checkDeclRules(
         if (headOwner === lastSeg(wantE) && declOk) act = wantE;
       }
     }
-    if (!compat(want, act)) {
+    // S5b1-7：叶子的兼容判定与转换链是同一次判定（compatCo，台账 T6）
+    const cs = compatCo(want, act);
+    if (cs === null) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
-    } else {
-      // S5b1-2：叶子的隐式转换链——coerceChain 与 compat 同一判定结构，只记实际发生的转换
-      const cs = coerceChain(want, act);
-      if (cs.length > 0 && !probing()) (e as { coerce?: readonly Coercion[] }).coerce = cs;
+    } else if (cs.length > 0 && !probing()) {
+      (e as { coerce?: readonly Coercion[] }).coerce = cs;
     }
   }
   /** R9-M5（next/01 §3.4）：泛型函数名作值。期望须是 fn 类型；形参逐位合一得类型实参（约束照常校验），
