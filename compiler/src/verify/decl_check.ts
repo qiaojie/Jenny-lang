@@ -4399,8 +4399,75 @@ export function checkDeclRules(
     for (const e of probeExprs()) probeGuard(e, () => { probeType(e, empty); });
   };
 
+  /**
+   * S5b2-2：壳的定型——各臂经 `shellOf` 合流：`never` 臂不约束结果，任一非 `never` 臂推不出则失败，
+   * 臂尾为纯字面量时按自然型计入（宽度 / 收窄归 checkLit）。各形态沿用原 `typeOf` 的口径（零差异）：
+   * - `if`、`match`：臂值合流；无尾值的块臂发散则不约束，否则 `match` 按 `void` 计入、`if` 推不出；`if` 两臂互不兼容报 E0345；
+   *   `match` 的被匹配值推不出则失败；全部臂发散定为 `never`；
+   * - `catch`：取被检式剥掉 `! E` / `?` 之后的类型（处理臂由 `check` 校验兼容）；
+   * - `??`：取左侧剥空后的类型，与右侧互不兼容报 E0345；左侧是字面量推不出时取右侧。
+   */
+  function synthShell(e: Expr, sh: Shell, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    const NEVERTY: TypeExpr = { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
+    const VOIDTY: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
+    const litTy = (x: Expr, aenv: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
+      typeOf(x, aenv) ?? (literalOnly(x) ? literalNaturalType(x) : null);
+    const okOf = (t: TypeExpr | null | undefined): TypeExpr | null =>
+      t === null || t === undefined ? null : t.kind === "TypeResult" ? t.ok : t.kind === "TypeNullable" ? t.inner : t;
+    if (sh.form === "catch") {
+      const inner = sh.arms[0]!;
+      return inner.kind === "unwrap" ? okOf(typeOf(inner.expr, env)) : null;
+    }
+    if (sh.form === "coalesce") {
+      const left = (sh.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr;
+      const right = (sh.arms[1] as Extract<ShellArm, { kind: "expr" }>).expr;
+      const lt0 = typeOf(left, env);
+      const lt2 = expandTypeAlias(lt0);
+      const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
+      const rtJoin = typeOf(right, env) ?? inferLiteralTargetType(right);
+      if (
+        unwrapped !== null && unwrapped !== undefined && rtJoin !== null && rtJoin !== undefined &&
+        !compat(unwrapped, rtJoin) && !compat(rtJoin, unwrapped)
+      ) {
+        diag(E0345, `?? 两侧类型 \`${showType(unwrapped)}\` 与 \`${showType(rtJoin)}\` 不相同`, e.span);
+        return null;
+      }
+      if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
+      // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
+      if (lt0 === null && !literalOnly(left)) return null;
+      return typeOf(right, env) ?? inferLiteralTargetType(right);
+    }
+    // if / match
+    if (sh.scrutinee !== null && typeOf(sh.scrutinee, env) === null) return null;
+    let ty: TypeExpr | null = null;
+    for (const a of sh.arms) {
+      let t: TypeExpr | null;
+      if (a.kind === "missing") t = null;
+      else if (a.kind === "block") {
+        const benv = blockTailEnv(a.block, armScopeEnv(a.scope, env, e.span));
+        t = a.block.tail !== null ? litTy(a.block.tail, benv)
+          : blockDiverges(a.block, benv) ? NEVERTY
+          : sh.form === "match" ? VOIDTY : null;
+      } else if (a.kind === "expr") t = litTy(a.expr, armScopeEnv(a.scope, env, e.span));
+      else t = null;
+      if (isNeverTy(t)) continue;
+      if (t === null) return null;
+      if (ty === null) { ty = t; continue; }
+      if (compat(ty, t)) continue;
+      if (compat(t, ty)) { ty = t; continue; }
+      if (sh.form === "if") diag(E0345, `if 两臂类型 \`${showType(ty)}\` 与 \`${showType(t)}\` 不相同`, e.span);
+      return null;
+    }
+    return ty ?? NEVERTY;
+  }
+
   /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
   function typeOfRaw(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    // S5b2-2：控制流壳经通用拆解合流定型（synthShell），本函数不再按壳的节点种类分派
+    {
+      const sh = shellOf(e);
+      if (sh !== null) return synthShell(e, sh, env);
+    }
     switch (e.kind) {
       case "IdentExpr": {
         const local = env.get(e.name);
@@ -4512,23 +4579,6 @@ export function checkDeclRules(
         if (e.op === "<<" || e.op === ">>") {
           return lt;
         }
-        if (e.op === "??") {
-          // `x ?? y` 定型为剥空的左操作数；左侧剥不出来时取右操作数（S2.1b-3）；字面量取自然型
-          const lt2 = expandTypeAlias(lt0);
-          const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
-          const rtJoin = typeOf(e.right, env) ?? inferLiteralTargetType(e.right);
-          if (
-            unwrapped !== null && unwrapped !== undefined && rtJoin !== null && rtJoin !== undefined &&
-            !compat(unwrapped, rtJoin) && !compat(rtJoin, unwrapped)
-          ) {
-            diag(E0345, `?? 两侧类型 \`${showType(unwrapped)}\` 与 \`${showType(rtJoin)}\` 不相同`, e.span);
-            return null;
-          }
-          if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
-          // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
-          if (lt0 === null && !literalOnly(e.left)) return null;
-          return typeOf(e.right, env) ?? inferLiteralTargetType(e.right);
-        }
         if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" || e.op === "&&" || e.op === "||") {
           return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
         }
@@ -4542,12 +4592,6 @@ export function checkDeclRules(
       }
       case "OldExpr": return typeOf(e.inner, env);
       case "PropagateExpr": {
-        const t = typeOf(e.inner, env);
-        if (t?.kind === "TypeResult") return t.ok;
-        if (t?.kind === "TypeNullable") return t.inner;
-        return t;
-      }
-      case "CatchExpr": {
         const t = typeOf(e.inner, env);
         if (t?.kind === "TypeResult") return t.ok;
         if (t?.kind === "TypeNullable") return t.inner;
@@ -4739,52 +4783,6 @@ export function checkDeclRules(
       case "DivergeExpr":
         // S2.1b-3：发散表达式定型 never——合流处被剔除（core/01 §1.4 never 吸收）
         return { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
-      case "IfExpr": {
-        // S2.1b-3：分支合流定型——never 臂不约束结果；两臂都推不出则失败
-        // 复验：臂尾为纯字面量时按自然型计入合流（宽度/收窄裁定归 checkLit，如 `if b {1} else {2}` 进 u8）
-        const NEVERTY: TypeExpr = { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
-        const armTy = (x: Expr, aenv: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
-          typeOf(x, aenv) ?? (literalOnly(x) ? literalNaturalType(x) : null);
-        const thenEnv = blockTailEnv(e.then, bindCondEnv(e.cond, env));
-        const tt = e.then.tail !== null ? armTy(e.then.tail, thenEnv)
-          : blockDiverges(e.then, thenEnv) ? NEVERTY : null;
-        const et =
-          e.elseBranch === null || e.elseBranch === undefined ? null
-          : e.elseBranch.kind === "IfExpr" ? typeOf(e.elseBranch, env)
-          : e.elseBranch.tail !== null ? armTy(e.elseBranch.tail, blockTailEnv(e.elseBranch, env))
-          : blockDiverges(e.elseBranch, env) ? NEVERTY : null;
-        if (isNeverTy(tt)) return et;
-        if (isNeverTy(et)) return tt;
-        if (tt === null || et === null) return null;
-        if (compat(tt, et)) return tt;
-        if (compat(et, tt)) return et;
-        diag(E0345, `if 两臂类型 \`${showType(tt)}\` 与 \`${showType(et)}\` 不相同`, e.span);
-        return null;
-      }
-      case "MatchExpr": {
-        // S2.1b-3：臂尾合流定型——never 臂剔除；任一非 never 臂推不出则失败
-        let ty: TypeExpr | null = null;
-        const st = typeOf(e.scrutinee, env);
-        if (st === null) return null;
-        for (const arm of e.arms) {
-          const armEnv = blockTailEnv(arm.body.kind === "Block" ? arm.body : null, bindPatternEnv(arm.pattern, st, env));
-          const body = arm.body.kind === "Block" ? arm.body.tail : arm.body;
-          if (body === null) {
-            // S2.1b-3 复验 B4：无尾值臂——发散臂不约束，否则按 void 计入合流
-            if (arm.body.kind === "Block" && blockDiverges(arm.body, armEnv)) continue;
-            const voidT: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
-            if (ty === null) { ty = voidT; continue; }
-            if (!compat(ty, voidT) && !compat(voidT, ty)) return null;
-            continue;
-          }
-          const t = typeOf(body, armEnv) ?? (literalOnly(body) ? literalNaturalType(body) : null);
-          if (isNeverTy(t)) continue;
-          if (t === null) return null;
-          if (ty === null) ty = t;
-          else if (!compat(ty, t) && !compat(t, ty)) return null;
-        }
-        return ty ?? { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
-      }
       case "ClosureExpr": {
         // S2.1b-3：闭包定型为 fn(...) -> Ret；未标注返回时块体按 void、表达式体按体定型
         const retTy = e.ret !== null ? e.ret.type : (
@@ -4810,6 +4808,8 @@ export function checkDeclRules(
       // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkLit 上下文定向；
       // AwaitExpr/SpinExpr 属 deferred（async 卷），ErrorExpr 是错误声明占位不是值
       case "LiteralExpr": case "AwaitExpr": case "SpinExpr": case "ErrorExpr": return null;
+      // 控制流壳已在入口经 shellOf → synthShell 定型
+      case "IfExpr": case "MatchExpr": case "CatchExpr": return null;
       default: {
         // M4：穷尽断言——新增 Expr 形态在此处编译失败，杜绝静默 return null
         const _exhaustive: never = e;
