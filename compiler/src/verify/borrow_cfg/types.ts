@@ -1,15 +1,16 @@
 // ============================================================================
-// sema/types —— C3.1 类型底座
-// 存储归类（trivial / unique / shared）、视图谓词 IsView（core/03 §1.1、§1.2）、
-// 表达式类型推导（局部声明、形参、字段、用户与内建签名返回、T? / T ! E 解包）。
-// 推不出的类型一律 null：按 M2 §7 Q4“未知类型不报”口径跳过并计数，不当作视图。
+// verify/borrow_cfg/types —— 所有权检查用的 CoreType 谓词与签名选取
+// 存储归类（trivial / unique / shared）、视图谓词 IsView（core/03 §1.1、§1.2）、字段 / 元素 / 绑定下钻、
+// 方法与内建签名选取。
+// S5e（R15 S5 设计 §5.3）：由 sema/types.ts 迁来；自行推导表达式类型的函数删除——表达式的类型一律经 TypeEnv.exprType
+// 读 decl_check 写在 Core 节点上的 `ty`，本模块不自己推。
 // ============================================================================
 
-import type { CoreType, FnSig, MethodSig, ParamMode } from "../core/types.ts";
-import type { BindSel, BcExpr, BcFn, BcModule } from "../verify/borrow_cfg/ir.ts";
-import { matchCorePattern } from "../core/types.ts";
-import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
-import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "./builtins.ts";
+import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
+import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
+import { matchCorePattern } from "../../core/types.ts";
+import { armTailExpr } from "./ir.ts";
+import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
 
@@ -373,10 +374,10 @@ export function placeCanEscape(
 // ---------------------------------------------------------------------------
 
 /** 调用方绑定环境：类型推导只需按名取绑定类型 */
-export interface InferEnv {
+export interface TypeEnv {
   readonly bindingType: (name: string) => CoreType | null;
-  /** S5e：表达式的类型——读 decl_check 写在 Core 节点上的 `ty`（S5 设计 §5.3），不再自己推 */
-  readonly exprType?: (e: BcExpr) => CoreType | null;
+  /** S5e：表达式的类型——读 decl_check 写在 Core 节点上的 `ty`（S5 设计 §5.3），本模块不自己推 */
+  readonly exprType: (e: BcExpr) => CoreType | null;
   readonly typeParamBounds?: (tpName: string) => readonly string[] | undefined;
 }
 
@@ -407,7 +408,7 @@ function memIntrinsicKind(model: BcModule, c: BcExpr): "swap" | "replace" | "tak
 function memIntrinsicSig(
   model: BcModule,
   e: Extract<BcExpr, { kind: "call" }>,
-  env: InferEnv,
+  env: TypeEnv,
 ): FnSig | null {
   const kind = memIntrinsicKind(model, e.callee);
   if (kind === null) return null;
@@ -522,7 +523,7 @@ function dynMethodSig(model: BcModule, rt: CoreType, method: string): FnSig | nu
 }
 
 /** 类型形参头 `T.f`：按 `T: Tr` 取 trait 成员签名（与字段路径的 bound 查找同一张表）。 */
-function boundMethodSig(model: BcModule, env: InferEnv, owner: string, member: string): FnSig | null {
+function boundMethodSig(model: BcModule, env: TypeEnv, owner: string, member: string): FnSig | null {
   const bounds = env.typeParamBounds?.(owner);
   if (bounds === undefined) return null;
   for (const b of bounds) {
@@ -536,7 +537,7 @@ function boundMethodSig(model: BcModule, env: InferEnv, owner: string, member: s
 function callSig(
   model: BcModule,
   e: Extract<BcExpr, { kind: "call" }>,
-  env: InferEnv,
+  env: TypeEnv,
 ): { sig: FnSig; substEnv: ReadonlyMap<string, CoreType> } | null {
   const memSig = memIntrinsicSig(model, e, env);
   if (memSig !== null) return { sig: memSig, substEnv: new Map() };
@@ -713,7 +714,7 @@ export function hasCustomDrop(model: BcModule, ty: CoreType): boolean {
 function callRet(
   model: BcModule,
   e: Extract<BcExpr, { kind: "call" }>,
-  env: InferEnv,
+  env: TypeEnv,
 ): CoreType | null {
   const hit = callSig(model, e, env);
   if (hit === null) return null;
@@ -739,7 +740,7 @@ function closureModesEqual(a: CoreType, b: CoreType): boolean {
 }
 
 /** 被调表达式的 fn 类型：绑定、函数名、`??` 和 `if` 臂都算。各臂模式必须相同。 */
-function fnTypeOfExpr(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
+function fnTypeOfExpr(model: BcModule, e: BcExpr, env: TypeEnv): CoreType | null {
   const raw = tyOf(model, e, env);
   const peeled = raw?.kind === "nullable" || raw?.kind === "star" ? raw.inner : raw;
   const direct = peeled?.kind === "nullable" || peeled?.kind === "star" ? peeled.inner : peeled;
@@ -782,7 +783,7 @@ function fnTypeOfExpr(model: BcModule, e: BcExpr, env: InferEnv): CoreType | nul
 export function calleeClosureSig(
   model: BcModule,
   callee: BcExpr,
-  env: InferEnv,
+  env: TypeEnv,
 ): { sig: FnSig; builtin: null; substEnv: ReadonlyMap<string, CoreType> } | null {
   const ct = fnTypeOfExpr(model, callee, env);
   if (ct === null || ct.kind !== "closure") return null;
@@ -801,7 +802,7 @@ export function calleeClosureSig(
 export function builtinSig(
   model: BcModule,
   e: Extract<BcExpr, { kind: "call" }>,
-  env: InferEnv,
+  env: TypeEnv,
 ): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType> } | null {
   const memSig = memIntrinsicSig(model, e, env);
   if (memSig !== null) {
@@ -889,35 +890,6 @@ export function builtinSig(
   return calleeClosureSig(model, c, env);
 }
 
-function branchValue(model: BcModule, e: Extract<BcExpr, { kind: "branch" }>, env: InferEnv): CoreType | null {
-  // 值位置的 branch（if/match 表达式）：各臂末尾 expr 语句类型一致才算得出；
-  // S2.1b-3：发散臂（return/raise/break/continue 收尾）定型 never，不约束合流。
-  // S2.1b-3 复验 B4：while/for 都脱糖成 loop、且能正常完成——loop/island 一律不算发散。
-  const armDiverges = (stmts: readonly import("../verify/borrow_cfg/ir.ts").BcStmt[]): boolean => {
-    const last = stmts[stmts.length - 1];
-    if (last === undefined) return false;
-    if (last.kind === "return" || last.kind === "raise" || last.kind === "break" || last.kind === "continue") return true;
-    if (last.kind === "block") return armDiverges(last.stmts);
-    return false;
-  };
-  let ty: CoreType | null = null;
-  let decided = false;
-  for (const arm of e.arms) {
-    if (armDiverges(arm)) continue;
-    const tail = armTailExpr(arm);
-    const t = tail !== null ? tyOf(model, tail, env) : null;
-    if (t === null) return null;
-    if (t.kind === "name" && t.name === "never") continue;
-    if (!decided) {
-      ty = t;
-      decided = true;
-    } else if (!typeEq(ty, t)) {
-      return null;
-    }
-  }
-  return decided ? ty : { kind: "name", name: "never", args: [] };
-}
-
 function normScalarName(n: string): string {
   if (n === "isize") return "i64";
   if (n === "usize") return "u64";
@@ -947,174 +919,7 @@ export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
   }
 }
 
-/** S5e：辅助函数取表达式类型的唯一入口——有注入的 `exprType` 就只读它 */
-function tyOf(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
-  return env.exprType !== undefined ? env.exprType(e) : inferType(model, e, env);
-}
-
-export function inferType(model: BcModule, e: BcExpr, env: InferEnv): CoreType | null {
-  switch (e.kind) {
-    case "ident":
-      return env.bindingType(e.name);
-    case "self":
-      return env.bindingType("self");
-    case "literal":
-      switch (e.lit) {
-        case "string":
-          return strTy();
-        case "char":
-          return name("char");
-        case "bool":
-          return name("bool");
-        case "int":
-          return i64();
-        case "float":
-          return name("f64");
-        case "null":
-          return nullable({ kind: "unknown" });
-        default:
-          return null;
-      }
-    case "own":
-      return tyOf(model, e.inner, env);
-    case "unwrap": {
-      const t = tyOf(model, e.inner, env);
-      return t !== null ? peelNullable(t) : null;
-    }
-    case "coalesce": {
-      const t = tyOf(model, e.left, env);
-      return t !== null ? peelNullable(t) : null;
-    }
-    case "field": {
-      const t = tyOf(model, e.target, env);
-      if (t === null) return null;
-      const f = fieldType(model, t, e.name);
-      return e.optional && f !== null ? nullable(f) : f;
-    }
-    case "index": {
-      const t = tyOf(model, e.target, env);
-      if (t === null) return null;
-      const base = autoDeref(t);
-      {
-        const opHit = selectOperator(model, base, "[]", 2);
-        if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
-      }
-      if (e.index.kind === "struct" && (e.index.typeName === "Range" || e.index.typeName === "RangeInclusive")) {
-        if (base.kind === "name" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
-          return strTy();
-        }
-        const el = elemType(t);
-        if (el !== null) return { kind: "slice", elem: el };
-      }
-      return elemType(t);
-    }
-    case "struct": {
-      if ((e.typeName === "Range" || e.typeName === "RangeInclusive") && e.fields.length > 0) {
-        const elem = tyOf(model, e.fields[0], env);
-        return name(e.typeName, elem !== null ? [elem] : []);
-      }
-      return name(e.typeName, e.typeArgs ?? []);
-    }
-    case "alloc":
-      return { kind: "star", inner: name(e.typeName, e.typeArgs ?? []) };
-    case "stackalloc":
-      // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
-      return { kind: "slice", elem: e.elem };
-    case "arrlit": {
-      // S2.1b-2 N1：数组构造定型为 array<elem>；无标注时取首元素类型
-      const el =
-        e.elem ??
-        (e.items.length > 0
-          ? tyOf(model, e.items[0]!, env)
-          : e.fill !== null
-            ? tyOf(model, e.fill, env)
-            : null);
-      return { kind: "array", elem: el ?? { kind: "unknown" } };
-    }
-    case "call":
-      return callRet(model, e, env);
-    case "closure":
-      return {
-        kind: "closure",
-        params: e.params.map((p) => p.ty ?? { kind: "unknown" as const }),
-        modes: e.params.map((p) => p.mode),
-        ret: e.ret,
-      };
-    case "branch":
-      return branchValue(model, e, env);
-    case "opaque": {
-      if (e.path !== null && e.path.length === 2) {
-        const constTy = BUILTIN_CONST_MAP[`${e.path[0]}.${e.path[1]}`];
-        if (constTy !== undefined) return name(constTy);
-        const en = model.enums.get(e.path[0]);
-        if (en !== undefined && en.variants.some((v) => v.name === e.path![1])) {
-          return name(en.name);
-        }
-      }
-      return null;
-    }
-    case "seq": {
-      if (e.op !== undefined) {
-        if (e.exprs.length === 1) {
-          if (e.op === "!") return name("bool");
-          const ot = tyOf(model, e.exprs[0]!, env);
-          if (ot === null) return null;
-          const base = autoDeref(ot);
-          {
-            const opHit = selectOperator(model, base, e.op, 1);
-            if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
-          }
-          return ot;
-        }
-        if (e.exprs.length === 2) {
-          if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
-            return name("bool");
-          }
-          if (e.op === "??") {
-            // S2.1b-2：`x ?? y` 定型为剥空的左操作数（core/01：结果与 T 同型）；
-            // 左侧为 null 字面量（T? 元素未知）时取右操作数类型
-            const nl = tyOf(model, e.exprs[0]!, env);
-            if (nl === null) return null;
-            const pl = peelNullable(nl);
-            return pl.kind === "unknown" ? tyOf(model, e.exprs[1]!, env) : pl;
-          }
-          const lt = tyOf(model, e.exprs[0]!, env);
-          if (lt === null) return null;
-          const base = autoDeref(lt);
-          {
-            const opHit = selectOperator(model, base, e.op, 2);
-            if (opHit !== null && opHit.ms.sig.ret != null) return subst(opHit.ms.sig.ret, opHit.substEnv);
-          }
-          if (base.kind === "name") {
-            if (e.op === "+" && (base.name === "String" || base.name === "str" || base.name === "literal")) {
-              return name("String");
-            }
-          }
-          return lt;
-        }
-      }
-      return null;
-    }
-    case "loop":
-    case "island":
-      return null;
-    default: {
-      // S2.1b-3 复验 M4：穷尽断言——新增 BcExpr 形态在此处编译失败，杜绝静默 fallthrough
-      const _exhaustive: never = e;
-      return _exhaustive;
-    }
-  }
-}
-
-/** 函数级推导环境：形参表 + 逐语句更新的绑定表 */
-export function fnInferEnv(fn: BcFn): { env: InferEnv; bind: (name: string, ty: CoreType | null) => void } {
-  const table = new Map<string, CoreType | null>();
-  for (const p of fn.params) table.set(p.name, p.ty);
-  return {
-    env: {
-      bindingType: (n) => table.get(n) ?? null,
-      typeParamBounds: (tp) => fn.typeParamBounds?.[tp],
-    },
-    bind: (n, ty) => table.set(n, ty),
-  };
+/** S5e：辅助函数取表达式类型的唯一入口——读环境注入的 `exprType`（decl_check 写在 Core 节点上的 `ty`） */
+function tyOf(_model: BcModule, e: BcExpr, env: TypeEnv): CoreType | null {
+  return env.exprType(e);
 }

@@ -16,6 +16,7 @@ FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.
          "hir/desugar.ts", "verify/borrow_cfg/build.ts", "core/lower.ts",   # S4：desugar 迁为 borrow_cfg/build，去糖集中在 core/lower
          "verify/effect_inferencer.ts", "verify/bounds_prover.ts",
          "resolve/resolver.ts", "sema/type_id.ts", "sema/types.ts",
+         "verify/borrow_cfg/types.ts",   # S5e：sema/types.ts 删除推导后迁到这里（旧路径留着，对照基准仍按它统计）
          "../runtime/jrt.ts"]   # jrt 在 compiler/runtime/ 下，不在 src/ 里（2026-11-06 S3 验收时补上）
 SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
 TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core|Bc)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')   # S4：旧 Core 的 CoreExpr 改名 BcExpr

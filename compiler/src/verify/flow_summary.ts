@@ -9,7 +9,7 @@
 
 import type { FnSig } from "../core/types.ts";
 import type { BcModule } from "../verify/borrow_cfg/ir.ts";
-import { isView, placeCanEscape } from "../sema/types.ts";
+import { isView, placeCanEscape } from "./borrow_cfg/types.ts";
 import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
 
 /** 产物文件中的单函数摘要（数组形式，键序稳定） */

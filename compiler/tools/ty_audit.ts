@@ -9,8 +9,8 @@
 //      种类计数；非值的语法位置（静态被调者、类型/模块宿主名、`for` 的 iter fn 调用）单列，不算缺口。
 //   2. 外部不透明：缺 `ty` 且根在导入成员 / 模块限定路径上的节点（resolver 分类 external、
 //      module-member），列出处。S5a 还没有“外部不透明”类型形态，这里是 S5b 要显式标记的那批节点。
-//   3. 三套推导的分歧：`ty` 与 ownership_checker 的 `inferType`（经 S5a 审计钩子取得，按 span
-//      对回 Core 节点）逐节点比较（gen 的自行推导在 S5c-4 删除）。
+//   3. 三套推导的分歧：S5c-4 删除 gen 的自行推导，S5e 删除 ownership_checker 的自行推导，两者都只读 `ty`，
+//      不再比较。
 //   4. 写入冲突：同一节点被 typeOf 多次求值、写入的 `ty` 不同（两阶段写入要消除的现象）。
 //   5. `inst` 与 sema_notes 的 callInst / ctorInst 一致性（S5a 并行写入，应当全等）。
 // ============================================================================
@@ -29,7 +29,6 @@ import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import { resolveModule, type PathKind } from "../src/resolve/resolver.ts";
 import type { BcExpr } from "../src/verify/borrow_cfg/ir.ts";
 import { tyWriteAudit } from "../src/verify/decl_check.ts";
-import { inferTypeAudit } from "../src/verify/ownership_checker.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
@@ -113,30 +112,6 @@ function tyCoreKey(t: TypeExpr | null): string {
   }
 }
 
-function coreKey(t: CoreType | null): string {
-  if (t === null) return "?";
-  const r = t as unknown as { kind: string; name?: string; args?: CoreType[]; inner?: CoreType; elem?: CoreType; items?: CoreType[]; params?: CoreType[]; ret?: CoreType | null };
-  switch (r.kind) {
-    // S5b0：`ty` 已规范化（isize → i64、usize → u64），比较时两侧按同一目标别名归一
-    case "name": return `${r.name === "isize" ? "i64" : r.name === "usize" ? "u64" : r.name}${(r.args ?? []).length > 0 ? `<${(r.args ?? []).map(coreKey).join(",")}>` : ""}`;
-    case "star": return `*${coreKey(r.inner ?? null)}`;
-    case "nullable": return `${coreKey(r.inner ?? null)}?`;
-    case "slice": return `[]${coreKey(r.elem ?? null)}`;
-    case "array": return `[N]${coreKey(r.elem ?? null)}`;
-    case "tuple": return `(${(r.items ?? []).map(coreKey).join(",")})`;
-    case "closure": return `fn(${(r.params ?? []).map(coreKey).join(",")})->${coreKey(r.ret ?? null)}`;
-    default: return r.kind;
-  }
-}
-
-// Bc 节点种类 → 可能对应的 Core 节点种类（按 span 对回时消歧）
-const BC_TO_CORE: Record<string, readonly string[]> = {
-  ident: ["IdentExpr"], self: ["SelfExpr"], literal: ["LiteralExpr", "NullExpr"], own: ["OwnExpr"],
-  call: ["CallExpr"], field: ["FieldExpr", "OptChainExpr"], index: ["IndexExpr"], unwrap: ["PropagateExpr", "UnaryExpr"],
-  closure: ["ClosureExpr"], struct: ["ConstructExpr", "CallExpr"], alloc: ["NewExpr"], stackalloc: ["NewExpr"],
-  branch: ["IfExpr", "MatchExpr", "CatchExpr"], coalesce: ["BinaryExpr"], pipe: ["CallExpr"], arrlit: ["ArrayLitExpr"],
-};
-
 // ---------------------------------------------------------------------------
 // 统计
 // ---------------------------------------------------------------------------
@@ -155,7 +130,6 @@ const stats = {
   extMarked: {} as Counts,         // S5e：decl_check 标了 `ext` 的外部不透明节点（按来源 / 种类，D13）
   writes: { total: 0, conflict: 0, flip: 0 } as Counts,
   declType: {} as Counts,          // ty vs exprDeclType
-  infer: {} as Counts,             // ty vs inferType
   inst: {} as Counts,              // inst vs sema_notes
 };
 const sites = {
@@ -165,14 +139,12 @@ const sites = {
   extMarked: [] as string[],
   conflict: [] as string[],
   declTypeDiff: [] as string[],
-  inferDiff: [] as string[],
   instDiff: [] as string[],
 };
 const site = (unit: string, e: { span: { startLine: number; startCol: number } }): string => `${unit}:${e.span.startLine}:${e.span.startCol}`;
 
 // 钩子：每个单元内收集，单元结束后结算
 let curWrites = new Map<Expr, string[]>();
-let curInfer: { e: BcExpr; t: CoreType | null }[] = [];
 let curDecl = new Map<Expr, TypeExpr | null>();
 tyWriteAudit.cb = (e, prev, next) => {
   stats.writes.total! += 1;
@@ -181,7 +153,6 @@ tyWriteAudit.cb = (e, prev, next) => {
   curWrites.set(e, ks);
   void prev;
 };
-inferTypeAudit.cb = (e, t) => { curInfer.push({ e, t }); };
 // S5c-4：gen 不再自行推导类型（只读 ty），不再比较
 
 function isExprKind(k: unknown): k is string {
@@ -190,7 +161,6 @@ function isExprKind(k: unknown): k is string {
 
 function auditUnit(u: Unit): void {
   curWrites = new Map();
-  curInfer = [];
   curDecl = new Map();
   stats.units.total! += 1;
   let r: { verdict: string; asts: ModuleFile[] };
@@ -296,18 +266,6 @@ function auditUnit(u: Unit): void {
     walk(cf, null, null, null);
   }
 
-  // ty vs inferType（按 span 对回 Core 节点）
-  const lastInfer = new Map<BcExpr, CoreType | null>();
-  for (const { e, t } of curInfer) lastInfer.set(e, t);
-  for (const [be, t] of lastInfer) {
-    const cands = (bySpan.get(be.span) ?? []).filter((c) => (BC_TO_CORE[be.kind] ?? []).includes(c.kind));
-    if (cands.length !== 1) { bump(stats.infer, cands.length === 0 ? "对不回 Core 节点" : "Core 节点不唯一"); continue; }
-    const c = cands[0]!;
-    const a = c.ty ?? null;
-    const cat = a === null && t === null ? "都没有" : a === null ? "只有 inferType" : t === null ? "只有 ty" : tyCoreKey(a) === coreKey(t) ? "相同" : "不同";
-    bump(stats.infer, cat);
-    if (cat === "不同" && sites.inferDiff.length < 200) sites.inferDiff.push(`${site(u.id, c)} ${c.kind} ty=${tyCoreKey(a)} infer=${coreKey(t)}`);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -369,7 +327,6 @@ table("非值语法位置（不要求 ty）", stats.exprNonValue);
 table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", stats.external);
 table("外部不透明（decl_check 标了 ext，按来源 / 种类；S5e，台账 D13、D29）", stats.extMarked);
 console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
-table("ty 与 ownership_checker.inferType（CoreType 形态比较）", stats.infer);
 
 if (showSites > 0) {
   const list = (title: string, xs: readonly string[]): void => {
@@ -380,6 +337,5 @@ if (showSites > 0) {
   list("外部不透明（ext）出处", sites.extMarked);
   list("ty 含 OPAQUE", sites.opaqueTy);
   list("写入冲突 / 时有时无", sites.conflict);
-  list("ty ≠ inferType", sites.inferDiff);
   for (const [k, xs] of [...sites.missing.entries()].sort()) list(`缺 ty：${k}`, xs);
 }

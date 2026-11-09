@@ -1,6 +1,6 @@
 // ============================================================================
 // sema/type_tests —— C3.1 类型底座自检：
-//   inferType 表达式推导、isView / storageClass 谓词、selType 绑定下钻、
+//   表达式类型（S5e 起读 decl_check 写在 Core 节点上的 `ty`，自行推导已删除）、isView / storageClass 谓词、selType 绑定下钻、
 //   builtins 签名表（模态 / 返回 / 视图来源与 surface/03 交叉核对）、
 //   借用绑定产生点（match / if is / guard is / for）、unknownSites 计数。
 // 运行：node tests/sema/type_tests.ts
@@ -22,13 +22,13 @@ import { checkModuleReport } from "../../src/sema/check.ts";
 import {
   elemType,
   fieldType,
-  fnInferEnv,
-  inferType,
   isView,
   needsDrop,
   selType,
   storageClass,
-} from "../../src/sema/types.ts";
+} from "../../src/verify/borrow_cfg/types.ts";
+import { toCoreType } from "../../src/verify/borrow_cfg/build.ts";
+import { checkDeclRules } from "../../src/verify/decl_check.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 void join(here, "x");
@@ -55,7 +55,10 @@ function modelOf(src: string): BcModule {
     [],
     "语料本身应能通过名字解析",
   );
-  return buildBorrowCfg(coreOf(ast), resolved.opaque);
+  // S5e：所有权检查读 decl_check 写在 Core 节点上的 `ty`，先跑 decl_check 给 Core 定型
+  const core = coreOf(ast);
+  checkDeclRules(core, [], null, resolved.diagnostics);
+  return buildBorrowCfg(core, resolved.opaque);
 }
 
 function tyStr(ty: CoreType | null): string {
@@ -80,18 +83,17 @@ function tyStr(ty: CoreType | null): string {
   }
 }
 
-/** 把 fn 顶层语句走一遍，按序累计绑定表并记录每个 bind 的推导类型 */
+/** 把 fn 顶层语句走一遍，记录每个 bind 的类型（标注，或初值节点上 decl_check 写的 `ty`） */
 function bindTypes(model: BcModule, fnName: string): Map<string, CoreType | null> {
   const fn = model.fns.find((f) => f.name === fnName);
   assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
-  const { env, bind } = fnInferEnv(fn);
   const out = new Map<string, CoreType | null>();
   const walk = (stmts: readonly BcStmt[]): void => {
     for (const s of stmts) {
       if (s.kind === "bind") {
-        const ty = s.ty ?? inferType(model, s.init, env);
+        // S5e：初值的类型读 Core 节点的 `ty`（toCoreType 派生，S5 设计 §5.3）
+        const ty = s.ty ?? toCoreType(s.init.src?.ty ?? null);
         out.set(s.name, ty);
-        bind(s.name, ty);
       } else if (s.kind === "block") {
         walk(s.stmts);
       } else if (s.kind === "expr") {
@@ -132,10 +134,10 @@ const optOf = (e: CoreType): CoreType => ({ kind: "nullable", inner: e });
 const i64 = name_("i64");
 
 // --------------------------------------------------------------------------
-// inferType：字面量 / 声明 / 内建方法 / 用户签名
+// 节点类型（decl_check 写的 ty）：字面量 / 声明 / 内建方法 / 用户签名
 // --------------------------------------------------------------------------
 
-test("T1 inferType：字面量与声明类型", () => {
+test("T1 节点类型：字面量与声明类型", () => {
   const m = modelOf(`
 fn f() {
   val s = "abc"
@@ -151,7 +153,7 @@ fn f() {
   assert.equal(tyStr(ts.get("c") ?? null), "char");
 });
 
-test("T2 inferType：内建方法返回类型（as_str / len / slice / sub_string）", () => {
+test("T2 节点类型：内建方法返回类型（as_str / len / slice / sub_string）", () => {
   const m = modelOf(`
 fn f(s: String) {
   val a = s.as_str()
@@ -162,12 +164,12 @@ fn f(s: String) {
 `);
   const ts = bindTypes(m, "f");
   assert.equal(tyStr(ts.get("a") ?? null), "str");
-  assert.equal(tyStr(ts.get("n") ?? null), "isize");
+  assert.equal(tyStr(ts.get("n") ?? null), "i64"); // 节点的 `ty` 已规范化：64 位上 isize 即 i64（S5b0，S5 设计 §3.2）
   assert.equal(tyStr(ts.get("t") ?? null), "str");
   assert.equal(tyStr(ts.get("u") ?? null), "String");
 });
 
-test("T3 inferType：用户函数签名返回与字段下钻", () => {
+test("T3 节点类型：用户函数签名返回与字段下钻", () => {
   const m = modelOf(`
 struct Box { n: i64, inner: heap Box? }
 fn make() -> Box { return Box { n: 0, inner: null } }
@@ -183,7 +185,7 @@ fn f() {
   assert.equal(tyStr(ts.get("p") ?? null), "heap Box?");
 });
 
-test("T4 inferType：泛型结构体字段按实参代换", () => {
+test("T4 节点类型：泛型结构体字段按实参代换", () => {
   const m = modelOf(`
 struct Pair<T> { a: T, k: i64 }
 fn f(p: Pair<str>) {
@@ -196,7 +198,7 @@ fn f(p: Pair<str>) {
   assert.equal(tyStr(ts.get("k") ?? null), "i64");
 });
 
-test("T5 inferType：T? / unwrap / index / 泛型 Vec 元素", () => {
+test("T5 节点类型：T? / unwrap / index / 泛型 Vec 元素", () => {
   const m = modelOf(`
 fn f(v: Vec<i64>, s: str, opt: i64?) {
   val a = v.get(0)
@@ -539,7 +541,7 @@ fn f() {
 `);
   const ts = bindTypes(m, "f");
   assert.equal(tyStr(ts.get("s") ?? null), "String");
-  assert.equal(tyStr(ts.get("n") ?? null), "isize");
+  assert.equal(tyStr(ts.get("n") ?? null), "i64"); // 节点的 `ty` 已规范化：64 位上 isize 即 i64（S5b0，S5 设计 §3.2）
 });
 
 // --------------------------------------------------------------------------
@@ -582,7 +584,8 @@ fn f() {
 }
 `);
   const ts = bindTypes(m, "f");
-  assert.equal(ts.get("g") ?? null, null);
+  // S5e：节点 `ty` 是 `gc Doc`，deferred 构造器派生为 CoreType 的 unknown（原表达式推导给 null，同为“未知”）
+  assert.equal(tyStr(ts.get("g") ?? null), "<?>");
   assert.equal(tyStr(ts.get("h") ?? null), "heap Doc");
 });
 

@@ -15,7 +15,7 @@
 // |> 按被调首参模式消费左侧；enum/error 负载参与存储归类；调用返回类型
 // 进签名，绑定初始化能推出 *T / Vec / String。
 //
-// C3.1：存储归类与表达式类型推导迁到 sema/types.ts（唯一实现），
+// C3.1：存储归类迁到 borrow_cfg/types.ts；S5e 起表达式类型只读 Core 节点的 `ty`，
 // 方法解析接入内建签名表（surface/03），借用绑定产生点（borrow / consume
 // bind）按 core/02 §4.3 建非拥有 / 拥有绑定。
 //
@@ -42,7 +42,6 @@ import {
   fieldType,
   hasCustomDrop,
   hasUnknown,
-  inferType,
   isView,
   named,
   peelNullable,
@@ -52,15 +51,10 @@ import {
   selType,
   storageClass,
   subst,
-  type InferEnv,
+  type TypeEnv,
   type Storage,
-} from "../sema/types.ts";
+} from "./borrow_cfg/types.ts";
 
-/**
- * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `inferType` 求值后回调，
- * 供审计工具与 decl_check 写在 Core 节点上的 `ty` 对比（S5 设计 §7 S5a 行）。
- */
-export const inferTypeAudit: { cb: ((e: BcExpr, t: CoreType | null) => void) | null } = { cb: null };
 
 export type SemaCode =
   | "E0106_READONLY_PARAM_MUTATION"
@@ -197,10 +191,10 @@ class Checker {
   private inDrop = false;
   private selfType: string | null = null;
   private readonly model: BcModule;
-  private readonly env: InferEnv = {
+  private readonly env: TypeEnv = {
     bindingType: (n) => this.lookup(n)?.ty ?? null,
     typeParamBounds: (tp) => this.curFn?.typeParamBounds?.[tp],
-    exprType: (e) => this.inferType(e),
+    exprType: (e) => this.tyOf(e),
   };
   // ---- C3.2 视图层状态 ----
   private curFn: BcFn | null = null;
@@ -295,7 +289,7 @@ class Checker {
     if (owned) out.add("temp");
     else if (e.kind === "literal" && e.lit === "string") out.add("static");
     else out.add(this.isPlaceExpr(e) ? (this.placeRoot(e) ?? "temp") : "temp");
-    if (this.isViewTy(this.inferType(e))) {
+    if (this.isViewTy(this.tyOf(e))) {
       const saved = this.erasing;
       this.erasing = e;
       this.collectOrigin(e, out);
@@ -328,7 +322,7 @@ class Checker {
    */
   private extOrigin(e: BcExpr, out: Set<string>): void {
     if (e.src?.ext === undefined) return;
-    const t = this.coreTy(e);
+    const t = this.tyOf(e);
     if ((t !== null && t.kind === "name" && t.name === "<ext_opaque>") || this.isViewTy(t)) out.add("ext");
   }
 
@@ -679,7 +673,7 @@ class Checker {
    */
   private blockExit(tail: BcExpr, armStart: number, toRet: boolean): void {
     if (toRet) return;
-    if (this.toDyn(tail) === null && !this.isViewTy(this.coreTy(tail))) return;
+    if (this.toDyn(tail) === null && !this.isViewTy(this.tyOf(tail))) return;
     const org = this.armOrg.get(tail);
     if (org === undefined) return;
     const dead = [...org].filter((t) => {
@@ -807,7 +801,7 @@ class Checker {
         break;
       case "raise":
         // C3.2：错误载荷是比一切栈源长寿的去向，视图不得进入（core/03 §3.1）
-        if (st.value !== null && this.isViewTy(this.inferType(st.value))) {
+        if (st.value !== null && this.isViewTy(this.tyOf(st.value))) {
           this.err(E0203, st.span, "视图不得进入错误载荷：错误去向比一切栈源长寿");
         }
         // 与 return 同构：投递值按返回规则消费，随后全量析构并发散。
@@ -828,23 +822,20 @@ class Checker {
     }
   }
 
-  /** decl_check 写在 Core 节点上的类型（S5 设计 §5.3：`toCoreType(src.ty)`）；没有时退回 `inferType` */
-  private coreTy(e: BcExpr): CoreType | null {
+  /**
+   * 表达式的类型：decl_check 写在 Core 节点上的 `ty`，经 `toCoreType` 派生（S5 设计 §5.3）。本检查器不推类型；
+   * 没有 `ty`（非值语法位置、build 合成的节点）即为 null。
+   */
+  private tyOf(e: BcExpr): CoreType | null {
     const t = e.src?.ty;
-    return t !== undefined ? toCoreType(t) : this.inferType(e);
-  }
-
-  private inferType(e: BcExpr): CoreType | null {
-    const t = e.src?.ty !== undefined ? toCoreType(e.src.ty) : null;
-    inferTypeAudit.cb?.(e, t);
-    return t;
+    return t !== undefined ? toCoreType(t) : null;
   }
 
   /** 借用绑定的类型：选择路径从宿主类型下钻（host 已在条件处求过值，不重复检查） */
   private borrowTy(st: Extract<BcStmt, { kind: "bind" }>): CoreType | null {
     if (st.ty !== null) return st.ty;
     if (st.host === null || st.sel === null) return null;
-    const hostTy = this.inferType(st.host);
+    const hostTy = this.tyOf(st.host);
     if (hostTy === null) return null;
     return selType(this.model, hostTy, st.sel);
   }
@@ -890,7 +881,7 @@ class Checker {
       return;
     }
     const peeled = this.peelOwn(st.init);
-    const ty = st.ty ?? this.inferType(st.consuming || peeled.owned ? peeled.expr : st.init);
+    const ty = st.ty ?? this.tyOf(st.consuming || peeled.owned ? peeled.expr : st.init);
     if (ty !== null && ty.kind === "unknown") {
       // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
@@ -928,7 +919,7 @@ class Checker {
   }
 
   private indexOpCall(e: Extract<BcExpr, { kind: "index" }>): Extract<BcExpr, { kind: "call" }> | null {
-    const t = this.inferType(e.target);
+    const t = this.tyOf(e.target);
     if (t === null) return null;
     const base = autoDeref(t);
     const opHit = selectOperator(this.model, base, "[]", 2);
@@ -1057,7 +1048,7 @@ class Checker {
         if (host.kind === "ident" || host.kind === "self") {
           const n = host.kind === "self" ? "self" : host.name;
           if (n === name) {
-            const ht = this.inferType(host);
+            const ht = this.tyOf(host);
             const ft = ht !== null ? this.fieldType(ht, e.name) : null;
             if (ft !== null && this.pureViewTy(ft)) return false;
             return true;
@@ -1263,7 +1254,7 @@ class Checker {
     const out = new Set<string>();
     const saved = this.contractAccum;
     this.contractAccum = new Set<string>();
-    const ty = this.inferType(e);
+    const ty = this.tyOf(e);
     this.collectOrigin(e, out);
     // S2.1b-2 O5（验收 M2）：类型算不出、或算得出是视图但来源为空——
     // 都是“证不出”（P-22），记 {unknown}，去向一律拒
@@ -1301,7 +1292,7 @@ class Checker {
         this.collectOrigin(e.left, out);
         return;
       case "field": {
-        const tt = this.inferType(e.target);
+        const tt = this.tyOf(e.target);
         if (tt !== null) {
           const ft = this.fieldType(tt, e.name);
           if (ft !== null && this.isViewTy(ft)) {
@@ -1319,7 +1310,7 @@ class Checker {
           for (const t of this.callApply(opCall).result) out.add(t);
           return;
         }
-        const targetTy = this.inferType(e.target);
+        const targetTy = this.tyOf(e.target);
         // 复验 Q1：区间下标产出指向容器存储的切片——目标是 owning 数组时
         // 无论元素类型，视图源 = 容器位置根（不是元素内存储值）。
         // 判定须先于 isViewTy(targetTy)：array<view> 本身也是视图类型
@@ -1329,7 +1320,7 @@ class Checker {
           out.add(this.placeRoot(e.target) ?? "temp");
           return;
         }
-        if (!this.isViewTy(targetTy) && this.isViewTy(this.inferType(e))) {
+        if (!this.isViewTy(targetTy) && this.isViewTy(this.tyOf(e))) {
           // 复验 R1：拥有值容器按下标结果分两种——
           // 元素本身是视图（[N][]T / 视图字段数组）：视图源 = 元素内存储的
           //   值（宿主绑定的 Origin），不是宿主位置；
@@ -1407,7 +1398,7 @@ class Checker {
           } else if (c.init !== null) {
             // S1.6：`fn[k = expr]` 初始化器为右值时按语句级临时封锁（core/03 §3.4，E0207）；为位置时借该位置。
             // S2.1b-2 O4：视图类型初始化器按视图值 Origin 溯源（指针经借用读出），非视图才借位置。
-            const it = this.inferType(c.init);
+            const it = this.tyOf(c.init);
             if (this.isViewTy(it)) this.collectOrigin(c.init, out);
             else out.add(this.placeRoot(c.init) ?? "temp");
           } else {
@@ -1541,7 +1532,7 @@ class Checker {
     if (host === null) return out;
     const pr = this.placeRoot(host);
     if (pr !== null && pr !== "temp") out.add(pr);
-    if (this.isViewTy(this.inferType(host))) {
+    if (this.isViewTy(this.tyOf(host))) {
       for (const t of this.viewOrigin(host)) out.add(t);
     }
     if (host.kind === "call" && host.callee.kind === "field") {
@@ -1596,7 +1587,7 @@ class Checker {
    * 这期间移走、mut 借出或覆写它的源报 E0202。清空函数体则这条规则放行。
    */
   private noteStmtHook(e: BcExpr): void {
-    const ty = this.inferType(e);
+    const ty = this.tyOf(e);
     if (!this.containsUserDrop(ty)) return;
     for (const t of this.viewOrigin(e)) {
       const inf = this.tokInfo(t);
@@ -1627,7 +1618,7 @@ class Checker {
         return true;
       }
       case "field": {
-        const hostTy = this.inferType(e.target);
+        const hostTy = this.tyOf(e.target);
         if (this.pureViewTy(hostTy)) return false;
         const ft = hostTy !== null ? this.fieldType(hostTy, e.name) : null;
         if (ft !== null && this.pureViewTy(ft)) return false;
@@ -1637,19 +1628,19 @@ class Checker {
       case "unwrap":
         return this.nonViewBorrowOf(e.inner, name, viaNonView);
       case "index":
-        if (this.pureViewTy(this.inferType(e.target))) return this.nonViewBorrowOf(e.index, name, false);
+        if (this.pureViewTy(this.tyOf(e.target))) return this.nonViewBorrowOf(e.index, name, false);
         return this.nonViewBorrowOf(e.target, name, viaNonView) || this.nonViewBorrowOf(e.index, name, viaNonView);
       case "call": {
-        const ret = this.inferType(e);
+        const ret = this.tyOf(e);
         const retView = ret !== null && (this.isViewTy(ret) || this.pureViewTy(ret));
         if (e.callee.kind === "field") {
           const recv = e.callee.target;
           if (retView && recv.kind === "field") {
-            const hostTy = this.inferType(recv.target);
+            const hostTy = this.tyOf(recv.target);
             const ft = hostTy !== null ? this.fieldType(hostTy, recv.name) : null;
             if (ft !== null && this.isViewTy(ft)) return false;
           }
-          if (retView && this.pureViewTy(this.inferType(recv))) return false;
+          if (retView && this.pureViewTy(this.tyOf(recv))) return false;
           if (retView && this.nonViewBorrowOf(recv, name, viaNonView)) return true;
           if (!retView && this.nonViewBorrowOf(e.callee, name, viaNonView)) return true;
         } else if (this.nonViewBorrowOf(e.callee, name, viaNonView)) return true;
@@ -1741,7 +1732,7 @@ class Checker {
       cur = cur.inner;
       if (this.toDyn(cur) !== null) return false;
     }
-    return this.provenNonViewTy(this.inferType(cur));
+    return this.provenNonViewTy(this.tyOf(cur));
   }
 
   /** 切片 / str / dyn 本身是视图值。含视图字段的结构体不算。 */
@@ -1905,7 +1896,7 @@ class Checker {
     };
     add(e);
     if (want === "read" && e.kind === "call" && e.callee.kind === "field") {
-      if (this.isViewTy(this.inferType(e))) add(e.callee.target);
+      if (this.isViewTy(this.tyOf(e))) add(e.callee.target);
     }
     // 只读实参才把内部视图的来源算进借用。own 移动的是值本身，mut 移动的是这个位置。
     if (want === "read" && !this.provenNonViewExpr(e)) {
@@ -2001,7 +1992,7 @@ class Checker {
       return c.name;
     }
     if (c.kind === "field") {
-      const rt = this.inferType(c.target);
+      const rt = this.tyOf(c.target);
       if (rt === null) return null;
       const t = autoDeref(rt);
       const ms = selectMethodSig(this.model, rt, c.name);
@@ -2049,7 +2040,7 @@ class Checker {
       if (b?.ty?.kind === "closure") closureTy = b.ty;
     }
     if (sig === null) {
-      if (closureTy === null) closureTy = this.inferType(call.callee);
+      if (closureTy === null) closureTy = this.tyOf(call.callee);
       if (closureTy !== null && closureTy.kind === "closure") {
         const ct = closureTy;
         sig = {
@@ -2078,7 +2069,7 @@ class Checker {
       if (t === "in") {
         // 实参的擦除边在实参叶子的 `ToDyn` 上（P-25 DO-1）；按值数组形参（[N]VT）取实参的元素来源（复验 Q2）
         const p = sig !== null ? sig.params[i] : undefined;
-        if (p !== undefined && p.ty !== null && (this.toDyn(a) !== null || this.isViewTy(this.inferType(a)))) {
+        if (p !== undefined && p.ty !== null && (this.toDyn(a) !== null || this.isViewTy(this.tyOf(a)))) {
           const out = new Set<string>();
           this.collectOrigin(a, out);
           return [...out];
@@ -2244,7 +2235,7 @@ class Checker {
       return;
     }
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
-    const ty = this.inferType(e);
+    const ty = this.tyOf(e);
     if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
     if (this.classify(ty) === "unique") {
       const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
@@ -2301,10 +2292,10 @@ class Checker {
       }
       const dropName = this.tornTypeName(b, path.fields);
       const inside = this.inDrop && dropName === this.selfType;
-      const tornTy = this.inferType(cur);
+      const tornTy = this.tyOf(cur);
       if (tornTy !== null && hasCustomDrop(this.model, tornTy) && !inside) {
         this.err(E0214, cur.span, `不能从 ${path.name} 拆出字段。该类型有自定义 drop`);
-      } else if (!inside && this.classify(this.inferType(cur)) === "unique") {
+      } else if (!inside && this.classify(this.tyOf(cur)) === "unique") {
         // S1.6 B1（core/02 §3.2–§3.3 F1）：结构性活位置禁止单独 own，全类型生效；只约束 UniqueMove 位置
         this.err(E0214, cur.span, `不能单独移出 ${path.name} 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()`);
       }
@@ -2312,7 +2303,7 @@ class Checker {
       if (inside) {
         if (this.partialMoved(b, path.fields)) {
           this.err(E0201, cur.span, `${path.name}.${path.fields.join(".")} 已移出，不能再 own`);
-        } else if (this.classify(this.inferType(cur)) !== "trivial") {
+        } else if (this.classify(this.tyOf(cur)) !== "trivial") {
           (b.movedFields ??= new Set()).add(path.fields.join("."));
         }
       }
@@ -2437,7 +2428,7 @@ class Checker {
     const pk = peelNullable(paramTy);
     if (pk.kind === "name" && (pk.name === "dyn" || pk.name === "mutdyn")) return false;
     if (pk.kind === "star" && this.isDynTy(pk.inner)) return false;
-    const at = this.inferType(expr);
+    const at = this.tyOf(expr);
     if (at === null) return false;
     if (peelNullable(at).kind !== "star" || peelNullable(paramTy).kind === "star") return false;
     this.err(E0216, span, "heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传");
@@ -2592,7 +2583,7 @@ class Checker {
       }
       // E0220：用户 drop 钩子只能由析构路径调用（core/02 §3.4 第 4 条）
       if (call.callee.kind === "field" && call.callee.name === "drop" && target !== null) {
-        const rt = this.inferType(target);
+        const rt = this.tyOf(target);
         const t = rt !== null ? autoDeref(rt) : null;
         if (t !== null && hasCustomDrop(this.model, t)) {
           this.err(E0220, call.span, `不得直接调用 ${t.kind === "name" ? t.name : "?"}.drop 钩子；写 drop x 提前析构`);
@@ -2694,7 +2685,7 @@ class Checker {
         // E0221：drop 语句只收 NeedsDrop 值——TrivialCopy 与视图没有要释放的所有权。
         // 类型含未知片段按 Q4 免报（M5 的 arena / BumpArena 等不归本片归类）。
         if (e.drop === true) {
-          const t = this.inferType(e.inner);
+          const t = this.tyOf(e.inner);
           // S1.3 验收 B4：栈 dyn / mut dyn 是借用视图——trait 名实参不在类型表里，
           // hasUnknown 的 Q4 豁免不得盖过"视图无可释放内容"判定
           if (t !== null && hasUnknown(this.model, t, this.curTypeParams) && !this.isDynTy(t)) {
@@ -2724,7 +2715,7 @@ class Checker {
           if (c.init !== null) {
             // E0225：copy 捕获只收 TrivialCopy / SharedValue（core/02 §4.6；视图不算）
             if (c.mode === "copy") {
-              const ct = this.inferType(c.init);
+              const ct = this.tyOf(c.init);
               if (ct !== null && (this.isViewTy(ct) || this.classify(ct) === "unique")) {
                 this.err(E0225, c.span, `copy 捕获的值不是 TrivialCopy / SharedValue 类型`);
               }
@@ -2766,7 +2757,7 @@ class Checker {
           }
           const tailStmt = stmts[stmts.length - 1];
           if (tailStmt !== undefined && tailStmt.kind === "return" && tailStmt.value !== null) {
-            inferredRet = this.inferType(tailStmt.value);
+            inferredRet = this.tyOf(tailStmt.value);
           }
         }
         this.curRet = inferredRet;
@@ -2801,7 +2792,7 @@ class Checker {
         for (const c of e.captures) {
           if (c.mode !== "own" && c.mode !== "copy") continue;
           const b = this.lookup(c.name);
-          const ty = c.init !== null ? this.inferType(c.init) : (b?.ty ?? null);
+          const ty = c.init !== null ? this.tyOf(c.init) : (b?.ty ?? null);
           capBinds.push({
             name: c.name,
             mutable: true,
@@ -2828,7 +2819,7 @@ class Checker {
       case "seq": {
         if (e.op !== undefined && e.exprs.length === 1) {
           const opnd = e.exprs[0]!;
-          const ot = this.inferType(opnd.kind === "own" ? opnd.inner : opnd);
+          const ot = this.tyOf(opnd.kind === "own" ? opnd.inner : opnd);
           const base = ot !== null ? autoDeref(ot) : null;
           const sig = base !== null ? selectOperator(this.model, base, e.op, 1)?.ms.sig : undefined;
           if (sig !== undefined && sig.params.length === 1) {
@@ -2839,7 +2830,7 @@ class Checker {
         if (e.op !== undefined && e.exprs.length === 2) {
           const left = e.exprs[0]!;
           const right = e.exprs[1]!;
-          const lt = this.inferType(left.kind === "own" ? left.inner : left);
+          const lt = this.tyOf(left.kind === "own" ? left.inner : left);
           const base = lt !== null ? autoDeref(lt) : null;
           const opKey = e.op === "==" || e.op === "!=" ? "==" : e.op;
           const sig = base !== null ? selectOperator(this.model, base, opKey, 2)?.ms.sig : undefined;

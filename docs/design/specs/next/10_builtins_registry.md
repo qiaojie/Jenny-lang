@@ -11,7 +11,7 @@
 1. **第四单一真值源**：本卷是 Jenny **第 0 层语言内建层（`builtin`）** 全部类型、构造器、平台字长透明别名（`isize`/`usize`）、标量类型集别名（`SignedInt`..`Numeric`）、标记特征、具名错误、原语关联常量与内建方法的**唯一登记处**。任何内建类型、常量、方法签名、错误通道（`! E`）、返回视图借用源（`retView`）或前置/后置契约（`requires` / `ensures`），必须在且仅在本卷四张核心表中维护。
 2. **双路生成，零重复维护（`P-17 v9` 升级）**：
    * **产物 1（可执行内建蓝图）**：`library/builtin/{marker,scalars,string,vec,slots}.jni`，携带受控封闭 `@builtin(...)` 元数据属性与合法 `pub const` 初值 `= Expr`（`void` 与 `never` 为全局保留字原语类型，无方法/无常量/无字段，仅在本卷与 `builtins.gen.ts` 登记，不生成 `StructDecl`）；
-   * **产物 2（编译器检验规则表）**：`compiler/src/sema/builtins.gen.ts`，供 `resolver`、`predicates`、`sema/types`、`decl_check`、`ownership_checker` 与 `package` 直接读取；
+   * **产物 2（编译器检验规则表）**：`compiler/src/sema/builtins.gen.ts`，供 `resolver`、`predicates`、`verify/borrow_cfg/types`（2026-11-09 由 `sema/types` 迁来）、`decl_check`、`ownership_checker` 与 `package` 直接读取；
    * **门禁校验**：`node src/jenny.ts builtin-check` 校验两份生成物与本卷字节级一致、对 `library/builtin/*.jni` 中所有代码块执行 `rd_parser.ts`（`allowBuiltinAttr: true`）零语法错误验证与 `@builtin` 封闭 Schema 校验，并逐项校验 `.jni` AST 与 `builtins.gen.ts` 的语义等价性。严禁手改任一生成物。
 3. **两层边界铁律（`builtin` vs `std`）**：
    * `builtin` 层符号在所有 `.jn` / `.jni` 编译单元（含无 `Tapestry.toml` 的单文件模式与多模块包模式）中**无条件全局可见**，无需 `import`，内部属主标识为保留串 `"<builtin>"`；用户代码严禁使用 `@builtin(...)` 属性（违者报 **`E0112_UNKNOWN_ATTRIBUTE`**）；

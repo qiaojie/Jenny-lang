@@ -1136,7 +1136,7 @@ test("seed_10 解析仍为零诊断，所有权检查不抛", () => {
 
 console.log(`\n${passed} passed`);
 
-// C3.1 类型底座自检（inferType / isView / builtins / 借用绑定标记 / unknownSites）
+// C3.1 类型底座自检（节点类型 / isView / builtins / 借用绑定标记 / unknownSites）
 await import("./type_tests.ts");
 
 // C3.2 视图来源与逃逸自检（In / Place / local / temp 令牌、E0203 / E0205 / E0207）
