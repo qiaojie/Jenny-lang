@@ -220,7 +220,6 @@ class Checker {
    * 序比较（absorbDest）据此拒绝把迭代/闭包级分配赋给更长寿的外层绑定。
    */
   private frameScopeSeqs: number[] = [];
-  private checkedMutDyn = new Set<BcExpr>();
   /** 已分析函数的 FlowImpl（按签名表键：name / Owner.m），前向引用回退契约 */
   readonly impls = new Map<string, FlowImpl>();
   /**
@@ -281,11 +280,6 @@ class Checker {
   private erasedOrigin(e: BcExpr, out: Set<string>, owned = false): boolean {
     const td = this.toDyn(e);
     if (td === null) return false;
-    if (td.mut && !this.checkedMutDyn.has(e)) {
-      this.checkedMutDyn.add(e);
-      if (!this.placeMutable(e)) this.err(E0106, e.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
-      else this.checkFrozen(e, e.span, "mut dyn 借用");
-    }
     if (owned) out.add("temp");
     else if (e.kind === "literal" && e.lit === "string") out.add("static");
     else out.add(this.isPlaceExpr(e) ? (this.placeRoot(e) ?? "temp") : "temp");
@@ -446,7 +440,6 @@ class Checker {
     this.curImpl = { ret: new Set(), dests: new Map() };
     this.seqCounter = fn.params.length;
     this.frameScopeSeqs = [0];
-    this.checkedMutDyn = new Set();
     // self 形参的类型来自 impl 目标模式，其中的 impl 形参由已构造的接收者绑定
     // （Vec<视图> 根本无法构造，故 self: Vec<T> 中的 T 不会是视图），不按未约束形参保守判视
     for (const p of fn.params) this.checkViewContainer(p.ty, p.span, p.isSelf ? EMPTY_PARAMS : this.viewParams);
@@ -2618,6 +2611,12 @@ class Checker {
   }
 
   private checkExpr(e: BcExpr): void {
+    // P-25 DO-3：擦除为 `mut dyn` 要求可变且未冻结的位置——在值求值处查一次（来源计算 originOf 保持纯，不报诊断）
+    const td = this.toDyn(e);
+    if (td !== null && td.mut) {
+      if (!this.placeMutable(e)) this.err(E0106, e.span, `mut dyn 借用需要可变位置（var 或 mut 形参）`);
+      else this.checkFrozen(e, e.span, "mut dyn 借用");
+    }
     switch (e.kind) {
       case "literal":
       case "opaque":
