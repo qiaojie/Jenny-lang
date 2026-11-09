@@ -8,6 +8,7 @@
 
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, ParamMode, StructInfo } from "../../core/types.ts";
+import type { Expr as CoreExpr } from "../../core/ast.ts";
 
 export interface BcArg {
   readonly mode: ParamMode;
@@ -15,7 +16,12 @@ export interface BcArg {
   readonly span: SourceSpan;
 }
 
-export type BcExpr =
+/**
+ * S5d-1（S5 设计 §5.3）：每个 BcExpr 带上产出它的 Core 节点（`src`）。类型一律读 `src.ty`、转换一律读 `src.coerce`，
+ * ownership_checker 不再自己推类型。build 合成的节点（模式解构、临时）可能没有 `src`。
+ */
+export type BcExpr = BcExprNode & { readonly src?: CoreExpr };
+type BcExprNode =
   | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "self"; readonly span: SourceSpan }
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }

@@ -423,7 +423,19 @@ function isBindStmts(cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } 
   return { trueStmts: buildBindStmts(binds), falseStmts: buildBindStmts(falseBinds) };
 }
 
+/** S5d-1：Core 节点构造 BcExpr，并把 Core 节点挂到 `src`（透明包装返回内层节点时保留内层的 `src`） */
 export function buildBcExpr(e: Expr): BcExpr {
+  const b = buildBcExprNode(e);
+  if (b.src === undefined) (b as { src?: Expr }).src = e;
+  return b;
+}
+
+/** S5d-1：带类型 Core 的 `ty` 经纯函数派生 CoreType（S5 设计 §3.2 的 toCoreType：就是本文件的 coreType） */
+export function toCoreType(t: TypeExpr | null): CoreType | null {
+  return coreType(t);
+}
+
+function buildBcExprNode(e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
       return { kind: "literal", lit: e.litKind, span: e.span };
