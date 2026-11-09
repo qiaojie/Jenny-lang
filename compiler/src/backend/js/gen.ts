@@ -2272,7 +2272,9 @@ export class JsGen {
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };
       }
       case "CatchExpr": {
-        const v = this.gv(e.inner);
+        // S5e：被检式的 ToDyn 作用于剥出来的成功值，不作用于 `T ! E` 本身：先按值取出，成功侧再擦除
+        const vr = this.gp(e.inner);
+        const v = vr.isPlace ? this.tmp(`rt.use(${vr.code}, ${st})`) : vr.code;
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
         this.open(`if (rt.isFail(${v}, ${st}))`);
@@ -2288,7 +2290,8 @@ export class JsGen {
         this.emit(`rt.exit(${st});`);
         this.close(" else {");
         this.indent++;
-        this.emit(`${out} = rt.unwrap(${v}, ${st});`);
+        if (this.leafDyn(e.inner) !== null) this.emit(`${out} = rt.dynOf(rt.unwrap(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);
+        else this.emit(`${out} = rt.unwrap(${v}, ${st});`);
         this.close();
         return { code: out, isPlace: false };
       }
@@ -2494,19 +2497,32 @@ export class JsGen {
   }
 
   /**
-   * S5c-1：分支臂尾的交出值。臂尾带 ToDyn 时：位置就地擦除（借真正的源，不经语句临时——D8、D9）；
-   * 字面量与右值原样交出，由外层擦除位擦除（静态串取静态头、右值取语句临时，P-25 DO-1 的 Static / Temp_stmt）。
+   * S5c-1、S5e（台账 D36）：分支臂尾的交出值。壳要进栈 dyn 去向时，每个臂交出的已经是擦除后的值，外层不再对整个壳擦除：
+   * - 臂尾带 ToDyn：就地擦除——位置借真正的源（不经语句临时，D8、D9），静态串取静态头（Static），右值取语句临时（Temp_stmt），
+   *   与 P-25 DO-1 一致；
+   * - 臂尾已经是 dyn（DO-2）：按值转发，不装进外层临时再借（D36：`if c { g() } else { "x" }`）；
+   * - 嵌套的壳：它的臂按同一规则交出。
    */
   private armTail(e: Expr): string {
-    // 嵌套的壳：它的臂按同一规则交出，擦除留给最外层的擦除位
     if (shellOf(e) !== null && this.shellHasDyn(e)) return this.gp(e).code;
-    if (this.leafDyn(e) !== null && shellOf(e) === null) {
+    if (shellOf(e) === null && this.leafDyn(e) !== null) {
       const r = this.gp(e);
-      if (r.isPlace) return this.tmp(`rt.dynOf(${r.code}, ${this.site(e.span)}${this.dynHintArg(e)})`);
-      return r.code;
+      const st = this.site(e.span);
+      const strLit = e.kind === "LiteralExpr" && e.litKind === "string";
+      // 右值臂：值先写进外层语句作用域预建的临时槽（dynHoist），擦除借这个槽——Temp_stmt 活到语句末，
+      // 不随臂的块作用域提前结束（作实参在语句内消费合法，P-25 DO-1 收窄 3）
+      if (!r.isPlace && !strLit && this.dynHoist !== null) {
+        this.emit(`rt.lwrite(${this.dynHoist}, ${r.code}, ${st});`);
+        return this.tmp(`rt.dynOf(${this.dynHoist}, ${st}${this.dynHintArg(e)})`);
+      }
+      return this.tmp(`rt.dynOf(${r.code}, ${st}${this.dynHintArg(e)})`);
     }
+    if (shellOf(e) === null && this.alreadyDyn(e)) return this.tmp(this.dynOfExpr(e, this.site(e.span)));
     return this.retValue(e);
   }
+
+  /** S5e：正在擦除的壳在外层语句作用域预建的临时槽（右值臂的 Temp_stmt）；不在擦除壳里为 null */
+  private dynHoist: string | null = null;
 
   /** 检查器在擦除点记下的源类型（叶子上 ToDyn 的 `eraseTy`，没有再看注解表）。没有记录就不猜。 */
   private dynHintArg(e: Expr): string {
@@ -2523,6 +2539,19 @@ export class JsGen {
     if (this.alreadyDyn(e)) {
       const r = this.gp(e);
       return r.isPlace ? `rt.dynOf(${r.code}, ${st})` : r.code;
+    }
+    // S5e（D36）：壳的各臂在 armTail 里已经交出擦除后的值，整个壳不再擦除一次；右值臂的语句临时槽在这里（壳外）预建
+    if (shellOf(e) !== null && this.shellHasDyn(e)) {
+      const saved = this.dynHoist;
+      if (saved === null) {
+        this.dynHoist = `$h${this.tmpN++}`;
+        this.emit(`const ${this.dynHoist} = rt.tmp(undefined, ${st});`);
+      }
+      try {
+        return this.gp(e).code;
+      } finally {
+        this.dynHoist = saved;
+      }
     }
     return `rt.dynOf(${this.gplace(e)}, ${st}${this.dynHintArg(e)})`;
   }
@@ -2599,7 +2628,9 @@ export class JsGen {
       }
       this.close(" else {");
       this.indent++;
-      this.emit(`${out} = rt.use(${l}, ${st});`);
+      // S5e：成功侧带 ToDyn（擦除为 dyn）时就地擦除：借左侧的位置（P-25 DO-1），不交出值再由外层擦除
+      if (this.leafDyn(e.left) !== null) this.emit(`${out} = rt.dynOf(${l}, ${st}${this.dynHintArg(e.left)});`);
+      else this.emit(`${out} = rt.use(${l}, ${st});`);
       this.close();
       return { code: out, isPlace: false };
     }
