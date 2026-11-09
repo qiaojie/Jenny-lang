@@ -685,4 +685,36 @@ test("optChain：位置宿主保持字段级活性检查——宿主移出后读
   rt.exit(S);
 });
 
+test("R15 D35：标量位只收标量值——coerce 与字段写入核对抽象机类型", () => {
+  const rt = new Runtime();
+  rt.defineType("P", { fields: ["x", "f", "b", "n", "o"], hook: null });
+  rt.enter();
+  // 类型边界：String、记录等非标量对象定型为标量一律类型混淆；标量照常定型（含整数字面量进浮点）
+  assert.throws(() => rt.coerce(rt.literal("x"), "i64", S), TypeConfusion);
+  assert.throws(() => rt.coerce(rt.literal("x"), "f64", S), TypeConfusion);
+  assert.throws(() => rt.coerce(rt.literal("x"), "bool", S), TypeConfusion);
+  assert.throws(() => rt.coerce(rt.rec("P", {}, S), "i64", S), TypeConfusion);
+  assert.throws(() => rt.coerce(true, "i64", S), TypeConfusion, "bool 进数值位（S1.6 B2）仍报");
+  assert.equal(rt.coerce(rt.lit("7"), "u8", S) !== null, true);
+  assert.equal(rt.coerce(rt.lit("7"), "f64", S), 7);
+  assert.equal(rt.coerce(rt.literal("x"), "String", S) !== null, true, "非标量目标不核对");
+  // 字段写入：现值是标量时，写入非标量对象、bool 与数值互写都是类型混淆
+  const p = rt.decl("p", rt.rec("P", { x: rt.int(1n, "i64"), f: 1.5, b: true, n: null, o: rt.literal("a") }, S), true, S);
+  const lx = rt.subLoc(rt.loc(p, [], S), "x");
+  const lf = rt.subLoc(rt.loc(p, [], S), "f");
+  const lb = rt.subLoc(rt.loc(p, [], S), "b");
+  const ln = rt.subLoc(rt.loc(p, [], S), "n");
+  const lo = rt.subLoc(rt.loc(p, [], S), "o");
+  assert.throws(() => rt.lwrite(lx, rt.literal("s"), S), TypeConfusion, "String 写进整数字段");
+  assert.throws(() => rt.lwrite(lx, true, S), TypeConfusion, "bool 写进整数字段");
+  assert.throws(() => rt.lwrite(lf, rt.rec("P", {}, S), S), TypeConfusion, "记录写进浮点字段");
+  assert.throws(() => rt.lwrite(lb, rt.int(1n, "i64"), S), TypeConfusion, "整数写进 bool 字段");
+  rt.lwrite(lx, rt.int(2n, "i64"), S);
+  rt.lwrite(lf, rt.lit("2"), S); // 整数字面量进浮点字段是定型，不算混淆
+  rt.lwrite(lb, false, S);
+  rt.lwrite(ln, rt.literal("s"), S); // 现值 null（可空字段）不核对
+  rt.lwrite(lo, rt.literal("b"), S); // 现值是对象不核对
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

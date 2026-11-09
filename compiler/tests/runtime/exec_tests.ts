@@ -1102,4 +1102,25 @@ fn f() -> i64 {
   assert.equal(run(ld, "f").kind, "pass");
 });
 
+test("R15 D35：检查器漏放的类型错写——String 进 i64 参数 / 字段 / 返回，jrt 判 illtyped（bool 同；S5b 留出 O3、O4）", () => {
+  const ld = compile(`
+struct M { k0: i64 }
+impl M {
+  @operator("[]=")
+  fn set(mut self, k: i64, v: i64) { self.k0 = v }
+}
+fn o3() -> i64 { var m = M { k0: 0 }; val s: String = String.from_str("a"); m[0] = s; return m.k0 }
+fn o3n() -> i64 { var m = M { k0: 0 }; val s: String = String.from_str("a"); m[0] = s; return 0 }
+fn o4() -> i64 { var m = M { k0: 0 }; val b: bool = true; m[0] = b; return m.k0 }
+fn o5() -> i64 { var m = M { k0: 0 }; val s: String = String.from_str("a"); m.k0 = s; return 0 }
+fn o6() -> i64 { var m = M { k0: 0 }; val b: bool = true; m.k0 = b; return 0 }
+fn g(s: String) -> i64 { return s }
+fn o7() -> i64 { val s: String = String.from_str("a"); return g(s) }
+fn ok1() -> i64 { var m = M { k0: 0 }; m.k0 = 5; m[0] = 7; return m.k0 }
+`);
+  for (const name of ["o3", "o3n", "o4", "o5", "o6", "o7"]) assert.equal(run(ld, name).kind, "illtyped", name);
+  assert.equal(run(ld, "ok1").kind, "pass");
+  assert.equal(call(ld, "ok1"), 7n);
+});
+
 console.log(`\n${passed} passed`);
