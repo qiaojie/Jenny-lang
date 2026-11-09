@@ -3232,6 +3232,7 @@ export class JsGen {
   private argByParam(a: { mode: "mut" | "own" | null; value: Expr }, want: TypeExpr | null): string {
     if (a.mode === "own") return this.arg(a);
     const w = this.resolveType(want);
+    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.arg(a);
     if (a.mode === "mut" && (w?.kind === "TypeDyn" || (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn"))) {
       return this.gplace(a.value);
     }
@@ -3249,6 +3250,9 @@ export class JsGen {
     }
     // S5c-1：只读实参带 ToDyn（或壳的臂带）——按擦除位取值，不论被调签名能否在这里解析（闭包、函数值的形参）
     if (a.mode === null && (this.leafDyn(a.value) !== null || this.shellHasDyn(a.value))) return this.gv(a.value);
+    // S5e：`mut` 实参带 ToDyn（擦除为 `mut dyn`）——就地擦除位置：dynOf 返回同一位置（写透），并按检查器记下的源类型挂字典、
+    // 规范化具名槽里的静态串（P-25 DO-3；切片、`str` 的 `impl` 分派要它）
+    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
     return this.gplace(a.value);
   }
 
