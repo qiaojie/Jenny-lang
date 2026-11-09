@@ -13,10 +13,11 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../../core/ast.ts";
+import { armValue, NON_CHILD_KEYS, shellOf } from "../../core/ast.ts";
 import type {
   Block,
   CallArg,
+  Coercion,
   ConstDecl,
   ConstructExpr,
   EnumDecl,
@@ -1675,7 +1676,7 @@ export class JsGen {
     if (b.tail !== null) {
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      if (out !== null) this.emit(`${out} = ${this.retValue(b.tail)};`);
+      if (out !== null) this.emit(`${out} = ${this.armTail(b.tail)};`);
       else this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
       this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
     }
@@ -1881,14 +1882,16 @@ export class JsGen {
         this.emit(`rt.indexSet(${p}, ${ix}, ${rhs}, ${unchk}, ${st});`);
         return;
       }
-      const rhs = this.gp(value).code;
+      // S5c-1：右值带 ToDyn（或壳的臂带）——检查器定了这是栈 dyn 擦除位：先擦除，再按值写入字段（胖指针原样存）
+      const erased = this.leafDyn(value) !== null || this.shellHasDyn(value);
+      const rhs = erased ? this.gv(value) : this.gp(value).code;
       let p = this.tmp(`rt.place(${c}, ${st})`);
       for (const seg of t.path) {
         if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
         else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
         else throw new Unsupported("左值中的内建位置调用", seg.span);
       }
-      this.emit(`rt.lwriteDyn(${p}, ${rhs}, ${st});`);
+      this.emit(erased ? `rt.lwrite(${p}, ${rhs}, ${st});` : `rt.lwriteDyn(${p}, ${rhs}, ${st});`);
       return;
     }
     // 复合赋值 lv op= rhs（next/00 §4.2 / next/01 §1.7）：lv 仅定位求值一次
@@ -2230,7 +2233,7 @@ export class JsGen {
       const body = (): void => {
         this.emit(`${done} = true;`);
         if (arm.body.kind === "Block") this.block(arm.body, out);
-        else if (out !== null) this.emit(`${out} = ${this.retValue(arm.body)};`);
+        else if (out !== null) this.emit(`${out} = ${this.armTail(arm.body)};`);
         else this.exprStmt(arm.body);
       };
       if (arm.guard !== null) this.cond(arm.guard, body, null);
@@ -2552,9 +2555,40 @@ export class JsGen {
     return `rt.take(${loc}, ${this.site(span)})`;
   }
 
-  /** 检查器在擦除点记下的源类型。没有记录就不猜。 */
+  /** S5c-1：检查器写在叶子上的栈 dyn 擦除（`coerce` 里的 ToDyn，S5 设计 §5.4） */
+  private leafDyn(e: Expr): Extract<Coercion, { kind: "ToDyn" }> | null {
+    const c = e.coerce?.find((x) => x.kind === "ToDyn");
+    return c !== undefined && c.kind === "ToDyn" ? c : null;
+  }
+
+  /** S5c-1：壳的某个臂（递归）在叶子上带 ToDyn——壳的值要进栈 dyn 去向，外层按擦除位处理 */
+  private shellHasDyn(e: Expr): boolean {
+    const sh = shellOf(e);
+    if (sh === null) return false;
+    return sh.arms.some((a) => {
+      const v = armValue(a);
+      return v !== null && (this.leafDyn(v) !== null || this.shellHasDyn(v));
+    });
+  }
+
+  /**
+   * S5c-1：分支臂尾的交出值。臂尾带 ToDyn 时：位置就地擦除（借真正的源，不经语句临时——D8、D9）；
+   * 字面量与右值原样交出，由外层擦除位擦除（静态串取静态头、右值取语句临时，P-25 DO-1 的 Static / Temp_stmt）。
+   */
+  private armTail(e: Expr): string {
+    // 嵌套的壳：它的臂按同一规则交出，擦除留给最外层的擦除位
+    if (shellOf(e) !== null && this.shellHasDyn(e)) return this.gp(e).code;
+    if (this.leafDyn(e) !== null && shellOf(e) === null) {
+      const r = this.gp(e);
+      if (r.isPlace) return this.tmp(`rt.dynOf(${r.code}, ${this.site(e.span)}${this.dynHintArg(e)})`);
+      return r.code;
+    }
+    return this.retValue(e);
+  }
+
+  /** 检查器在擦除点记下的源类型（叶子上 ToDyn 的 `eraseTy`，没有再看注解表）。没有记录就不猜。 */
   private dynHintArg(e: Expr): string {
-    const ty = this.notes?.dynSrc.get(e) ?? null;
+    const ty = this.leafDyn(e)?.eraseTy ?? this.notes?.dynSrc.get(e) ?? null;
     if (ty === null || ty.kind !== "TypeSlice") return "";
     const hint = this.dictCode(ty, null, this.site(e.span));
     return hint !== null ? `, ${hint}` : "";
@@ -2567,7 +2601,9 @@ export class JsGen {
 
   /** 右值：位置当值用即复制（R0 §2）；want 为去向类型（dyn 去向 = 借用胖指针） */
   private gv(e: Expr, want: TypeExpr | null = null): string {
-    if (want !== null && want.kind === "TypeDyn") {
+    // S5c-1：擦除位由检查器的 coerce 决定——叶子带 ToDyn，或壳的臂带 ToDyn（臂里的位置已就地擦除，
+    // 外层 dynOf 对它们只是转发；字面量、右值臂在这里擦除）
+    if ((want !== null && want.kind === "TypeDyn") || (shellOf(e) !== null ? this.shellHasDyn(e) : this.leafDyn(e) !== null)) {
       // 栈 dyn / mut dyn 去向位：位置直借、视图值与借用位内层位置直通（S1.3 B3/M4）
       return this.tmp(this.dynOfExpr(e, this.site(e.span)));
     }
@@ -2620,7 +2656,7 @@ export class JsGen {
         if (d.form === "return") this.emitReturn(d.value, d.span);
         else this.stmt(d.form === "break" ? { kind: "BreakStmt", label: d.label, span: d.span } : { kind: "ContinueStmt", label: d.label, span: d.span });
       } else {
-        this.emit(`${out} = ${this.gv(e.right)};`);
+        this.emit(`${out} = ${this.leafDyn(e.right) !== null || this.shellHasDyn(e.right) ? this.armTail(e.right) : this.gv(e.right)};`);
       }
       this.close(" else {");
       this.indent++;
@@ -3271,6 +3307,8 @@ export class JsGen {
       const v = this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span });
       return this.held(v, a.value.span);
     }
+    // S5c-1：只读实参带 ToDyn（或壳的臂带）——按擦除位取值，不论被调签名能否在这里解析（闭包、函数值的形参）
+    if (a.mode === null && (this.leafDyn(a.value) !== null || this.shellHasDyn(a.value))) return this.gv(a.value);
     return this.gplace(a.value);
   }
 

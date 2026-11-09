@@ -22,7 +22,7 @@
 // （约束来源按 core/01 §1.1 第④条）。未知名字按 Q4 口径跳过。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../core/ast.ts";
+import { armValue, NON_CHILD_KEYS, shellOf, type Shell, type ShellArm, type ShellScope } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
@@ -207,71 +207,6 @@ const EXPR_KINDS = new Set([
   "CatchExpr", "IfExpr", "MatchExpr", "ClosureExpr", "ConstructExpr",
   "NewExpr", "ArrayLitExpr", "TupleExpr", "SpinExpr", "TypeQueryExpr", "ErrorExpr",
 ]);
-
-/**
- * S5b2：控制流壳的唯一拆解（S5 设计 §4.1“派生判定……用一个通用的遍历工具实现，不再各自手写对壳的递归”）。
- * `if`、`match`、`catch`、`??` 的值都是各臂值的合流；派生判定（发散、字面量值、含 iter 调用、可证操作数、
- * 循环 break、定型）都经这里拿臂，不再各自按节点种类分派。
- * - `block`：臂是块，值取块尾；无尾值时块发散则不贡献值，否则按 `void` 计入合流；
- * - `expr`：臂是表达式（`else if` 链、`match` 的表达式臂、`catch` 的表达式体、`??` 右侧）；
- * - `unwrap`：成功侧，值取 `expr` 剥掉 `! E` / `?` 之后的部分（`catch` 的被检式、`??` 左侧）；
- * - `missing`：无 `else` 的 `if`，假侧按 `void` 计入。
- * 臂的作用域（`scope`）：`cond` 是 then 臂的条件窄化，`pattern` 是 match 臂的模式绑定，`catch` 是错误绑定名。
- */
-export type ShellScope =
-  | { readonly kind: "outer" }
-  | { readonly kind: "cond"; readonly cond: Expr }
-  | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr }
-  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr };
-export type ShellArm =
-  | { readonly kind: "block"; readonly block: Block; readonly scope: ShellScope }
-  | { readonly kind: "expr"; readonly expr: Expr; readonly scope: ShellScope }
-  | { readonly kind: "unwrap"; readonly expr: Expr }
-  | { readonly kind: "missing"; readonly span: SourceSpan };
-export interface Shell {
-  readonly form: "if" | "match" | "catch" | "coalesce";
-  /** match 的被匹配值（臂的模式绑定要它的类型）；其余为 null */
-  readonly scrutinee: Expr | null;
-  readonly arms: readonly ShellArm[];
-}
-export function shellOf(e: Expr): Shell | null {
-  switch (e.kind) {
-    case "IfExpr": {
-      const el = e.elseBranch;
-      const out: ShellArm[] = [{ kind: "block", block: e.then, scope: { kind: "cond", cond: e.cond } }];
-      if (el === null || el === undefined) out.push({ kind: "missing", span: e.span });
-      else if (el.kind === "Block") out.push({ kind: "block", block: el, scope: { kind: "outer" } });
-      else out.push({ kind: "expr", expr: el, scope: { kind: "outer" } });
-      return { form: "if", scrutinee: null, arms: out };
-    }
-    case "MatchExpr":
-      return {
-        form: "match",
-        scrutinee: e.scrutinee,
-        arms: e.arms.map((a): ShellArm => {
-          const scope: ShellScope = { kind: "pattern", pattern: a.pattern, scrutinee: e.scrutinee };
-          return a.body.kind === "Block" ? { kind: "block", block: a.body, scope } : { kind: "expr", expr: a.body, scope };
-        }),
-      };
-    case "CatchExpr": {
-      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner };
-      return {
-        form: "catch",
-        scrutinee: null,
-        arms: [{ kind: "unwrap", expr: e.inner }, e.body.kind === "Block" ? { kind: "block", block: e.body, scope } : { kind: "expr", expr: e.body, scope }],
-      };
-    }
-    case "BinaryExpr":
-      if (e.op !== "??") return null;
-      return { form: "coalesce", scrutinee: null, arms: [{ kind: "unwrap", expr: e.left }, { kind: "expr", expr: e.right, scope: { kind: "outer" } }] };
-    default:
-      return null;
-  }
-}
-/** 臂的值表达式：块取块尾（可能为 null），表达式臂与成功侧取表达式本身，`missing` 为 null */
-export function armValue(a: ShellArm): Expr | null {
-  return a.kind === "block" ? a.block.tail : a.kind === "missing" ? null : a.expr;
-}
 
 const ALLOWED_OPERATORS = new Set([
   "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "~", "==", "[]", "[]=",
