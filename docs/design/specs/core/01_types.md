@@ -254,7 +254,7 @@ pub enum NetEvent {
 | `i64` 等满位宽值、无空位 `struct` | `{ tag, val: T }` 宽带标签 | 按对齐拓宽 |
 
 4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
-5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者多为“想写可空指针”的误写，报结构化警告 `W0301_BOXED_OPTION_SUSPECT`（不影响退出码）；确需装箱 Option 时写分组形式 `heap (T?)`（语义与 `heap T?` 相同，仅表达意图）以消除警告。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7。
+5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者**禁止**（2026-11-09 R15 台账 D25 用户裁定，取代原 `W0301` 警告）：引用构造器的直接内层不得为 `T?`，含分组形式 `heap (T?)` 与别名展开后的 `T?`，源码写出报 `E0304_NESTED_REF_CTOR`，泛型实参代入后出现报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`；可空指针写 `heap? T`，确需堆上装一个可空值时经具名 struct 字段表达。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7、§1.7.1。
 6. **引用构造器不得直接嵌套**（2026-10-25 表面统一 S5；编译器待补）：MVP 只有 `heap` 一个构造器，其直接内层只能是值类型（标量、struct、enum、数组、元组、容器）；`heap heap T` 报 `E0304_NESTED_REF_CTOR`，需要两级间接时经具名 struct 字段表达；`heap str` / `heap []T` 等视图装盒仍按 `E0203`。全部构造器的组合矩阵、泛型实例化后检查（`E0305`）见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
 
 ## 7. 元组

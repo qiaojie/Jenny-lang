@@ -128,7 +128,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0714", fullName: "E0714_LOCAL_SLOT_SAME_KEY_REENTRY", level: "E", status: "vnext" },
   { code: "W0201", fullName: "W0201_GUARD_ESCAPE", level: "W", status: "vnext" },
   { code: "W0202", fullName: "W0202_FLOW_IMPL_WIDENED", level: "W", status: "现行" },
-  { code: "W0301", fullName: "W0301_BOXED_OPTION_SUSPECT", level: "W", status: "现行" },
+  { code: "W0301", fullName: null, level: "W", status: "退役" },
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
   { code: "W0303", fullName: "W0303_NEW_STACK_CONSTANT_LENGTH", level: "W", status: "现行" },
   { code: "W0708", fullName: "W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER", level: "W", status: "vnext" },
@@ -151,6 +151,7 @@ export const VARIANT_NAMES: Readonly<Record<string, string>> = {
 
 /** 退役名 → 所属码（只许出现在叙述历史的规范正文中） */
 export const RETIRED_NAMES: Readonly<Record<string, string>> = {
+  W0301_BOXED_OPTION_SUSPECT: "W0301",
   E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN: "E0213",
   E0713_MANAGED_IN_THREAD_LOCAL: "E0713",
   E0712_FRAME_VIEW_ACROSS_AWAIT: "E0712",

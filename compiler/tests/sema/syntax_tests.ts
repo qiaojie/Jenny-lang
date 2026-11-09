@@ -554,16 +554,17 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
   const E0302 = "E0302_NULLABLE_DYN";
   const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
-  const W0301 = "W0301_BOXED_OPTION_SUSPECT";
+  const E0304 = "E0304_NESTED_REF_CTOR";
   const W0302 = "W0302_NONCANONICAL_SHARED";
   const G = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
-  expectCodes("W0301 反例：heap T? 装箱 Option", "fn f(a: heap Node?) {}\n", [W0301]);
-  expectCodes("W0301 近邻：heap? T 不告警", "fn f(a: heap? Node) {}\n", []);
-  expectCodes("W0301 近邻：分组 heap (T?) 显式意图不告警", "fn f(a: heap (Node?)) {}\n", []);
-  expectCodes("W0301 反例：handle T? 同样告警", "fn f(a: handle Node?) {}\n", [G, W0301]);
+  // 台账 D25（2026-11-09 用户裁定）：引用构造器的直接内层不得为 `T?`，原 W0301 警告退役，改为 E0304
+  expectCodes("E0304 反例：heap T? 直接内层是 T?", "fn f(a: heap Node?) {}\n", [E0304]);
+  expectCodes("E0304 近邻：heap? T 合法", "fn f(a: heap? Node) {}\n", []);
+  expectCodes("E0304 反例：分组 heap (T?) 同样禁止，没有免报写法", "fn f(a: heap (Node?)) {}\n", [E0304]);
+  expectCodes("E0304 反例：handle T? 同样禁止", "fn f(a: handle Node?) {}\n", [G, E0304]);
   expectCodes("E0301 反例：handle? T 冗余可空", "fn f(a: handle? Node) {}\n", [G, E0301]);
   expectCodes("E0301 近邻：handle T 不报", "fn f(a: handle Node) {}\n", [G]);
-  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 W0301", "fn f(a: heap dyn Show?) {}\n", [G, E0302]);
+  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [G, E0302]);
   expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", [G]);
   expectCodes("E0303 反例：品牌实参不在 BumpArena 位置", "fn f(a: Vec<'a>) {}\n", [G, E0303]);
   expectCodes("E0303 近邻：BumpArena<'a> 与 arena('a) T 合法", "fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}\n", [G, G]);

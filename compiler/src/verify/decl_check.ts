@@ -9,8 +9,8 @@
 //   E0315 构造头不可构造
 //   E0319 模式形状不符 + match 缺分支（next/00 §5.1–§5.2）
 //   E0320 val 中可反驳模式
-//   E0304 源码写出的 ref ctor 直接嵌套（next/00 §1.7.1）
-//   E0305 泛型实例化后展开出 ref ctor 直接嵌套（实例化点报）
+//   E0304 源码写出的 ref ctor 直接嵌套，或直接内层为 T?（next/00 §1.7.1，台账 D25）
+//   E0305 泛型实例化后展开出 ref ctor 直接嵌套，或直接内层为 T?（实例化点报）
 //   E0306 new heap own p（p: heap T）冗余装箱（core/02 §2.2.1）
 //   E0307 new 作用于不可构造头（weak/borrow/raw，next/00 §3.3）
 //   E0217 错误载荷非 Tier-1（core/04 §2.1）
@@ -143,8 +143,8 @@ const FIX: Record<string, string> = {
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
   [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
-  [E0304]: "引用构造器不能源码直接嵌套：想要二级指针写命名字段包装（如 struct Cell { inner: heap T }）。",
-  [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套；换用命名字段包装类型。",
+  [E0304]: "引用构造器不能源码直接嵌套，直接内层也不能是 T?：想要二级指针或可空值写命名字段包装（如 struct Cell { inner: heap T }）；可空指针写 heap? T。",
+  [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。",
   [E0306]: "p 已是 heap T，直接写 own p 即可，不必再包 new heap。",
   [E0307]: "new 只接受可构造头；weak/borrow/raw 请从已有引用派生，不能用 new。",
   [E0308]: "new(...) 选项按类型头白名单：当前只有 shared 头接受 level: u16（next/02 §6.4）；其他头删去选项括号。",
@@ -1314,6 +1314,14 @@ function lastSeg(t: TypeName): string {
 function isRefCtor(t: TypeExpr): t is Extract<TypeExpr, { kind: "TypeRef" }> {
   return t.kind === "TypeRef";
 }
+/**
+ * next/00 §1.7.1 第 1 条（台账 D25，2026-11-09 用户裁定）：这些引用构造器的直接内层不得为 `T?`（含分组、别名展开后）。
+ * `shared(m)` 是锁保护的可空槽位、`raw` 属阶段 4，不在此列。内层是 `dyn P?` 的由 E0302 报，不重复。
+ */
+const NO_NULLABLE_INNER: ReadonlySet<string> = new Set(["heap", "gc", "arena", "handle", "borrow"]);
+function nullableInner(ctor: string, inner: TypeExpr): boolean {
+  return NO_NULLABLE_INNER.has(ctor) && inner.kind === "TypeNullable" && inner.inner.kind !== "TypeDyn";
+}
 function typeHeadName(t: TypeExpr): string {
   switch (t.kind) {
     case "TypeName": return lastSeg(t);
@@ -1338,6 +1346,8 @@ function nestedRefAfterSubst(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>, 
   if (isRefCtor(t)) {
     const inner = unwrap(t.inner);
     if (isRefCtor(inner)) return true;
+    // D25：类型形参被代入成 `U?` 才算实例化产生的（定义里直接写出的 `heap T?` 已在定义处报 E0304）
+    if (inner !== t.inner && nullableInner(t.ctor, inner)) return true;
     return nestedRefAfterSubst(t.inner, subst, depth + 1);
   }
   switch (t.kind) {
@@ -2628,6 +2638,8 @@ export function checkDeclRules(
         const innerResolved = expandTypeAlias(t.inner) ?? t.inner;
         if (isRefCtor(innerResolved)) {
           diag(E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, t.span);
+        } else if (nullableInner(t.ctor, innerResolved)) {
+          diag(E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`, t.span);
         }
       }
       if (t.kind === "TypeArray") {
@@ -7379,8 +7391,7 @@ export function checkDeclRules(
           if (expected === null && !probing()) commitDiscardedTy(a.expr, env);
         } else {
           // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
-          const lt0 = synth(a.expr, env);
-          const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
+          const lt = synth(a.expr, env);
           const nullWant: TypeExpr | null =
             expected !== null
               ? ({ kind: "TypeNullable", inner: expected, span: a.expr.span } as TypeExpr)

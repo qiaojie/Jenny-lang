@@ -60,6 +60,7 @@ const FILES: readonly FileSpec[] = [
     waive: { U1: { got: "拒绝 E0348", why: "验收报告 §9.3：core/01 §1.4 第 5 条允许过渡期归 E0348，只报一条；文件期望（应只 E0339）未同步" } },
   },
   { file: "2026-11-09_r15_s5_final_holdout.cases" },
+  { file: "2026-11-06_r15_s4_sugar.cases" },
   { file: "2026-11-09_r15_s5b_impl_probes.cases" },
   { file: "2026-11-09_r15_s6_impl_probes.cases" },
 ];

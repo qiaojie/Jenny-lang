@@ -1,0 +1,8 @@
+// case: E0304-N5
+// spec: next/00 §1.7.1 第 1 条（台账 D25）：`handle T?` 同属 `T?` 内层（句柄指向可空值经具名 struct 字段表达）；`handle` 在 MVP 为延迟域属主，E0109 与 E0304 同报
+// expect: E0109,E0304
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn bad(a: handle Node?) {}

@@ -1,0 +1,8 @@
+// case: E0304-N3
+// spec: next/00 §1.7.1 第 1 条（台账 D25）：分组 `heap (T?)` 与 `heap T?` 同样禁止，不再有"加括号表明意图"的免报写法；字段类型位同
+// expect: E0304
+// mode: run
+// milestone: M1
+
+struct S { a: heap (i64?) }
+fn f() -> i64 { return 0 }

@@ -1,0 +1,8 @@
+// case: E0304-P2
+// spec: next/00 §1.7.1 第 1 条（台账 D25）：可空指针写 `heap? T`（`Option<heap T>`），合法
+// expect: -
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn good(a: heap? Node) {}

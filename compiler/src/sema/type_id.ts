@@ -326,8 +326,7 @@ function isDirectGcPtr(raw: TypeExpr, ctx: TypeQueryContext): boolean {
   const t0 = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
   const t = t0.kind === "TypeNullable" ? (ctx.resolveType !== undefined ? ctx.resolveType(t0.inner) : t0.inner) : t0;
   if (t.kind !== "TypeRef" || t.ctor !== "gc" || t.params.includes("weak")) return false;
-  const inner0 = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
-  const inner = ctx.resolveType !== undefined ? ctx.resolveType(inner0) : inner0;
+  const inner = ctx.resolveType !== undefined ? ctx.resolveType(t.inner) : t.inner;
   return inner.kind !== "TypeFn" && inner.kind !== "TypeDyn";
 }
 
@@ -478,8 +477,7 @@ export function evalLayout(
       // Slice<T> { data: ptr<T>, len_and_tag: usize } / fn(A)->B { env: ptr<u8>, call: ptr<u8> }
       return evalFieldsLayout([ptrField, ptrField]);
     case "TypeRef": {
-      const innerRaw = t.inner.kind === "TypeNullable" ? t.inner.inner : t.inner;
-      const inner = ctx.resolveType !== undefined ? ctx.resolveType(innerRaw) : innerRaw;
+      const inner = ctx.resolveType !== undefined ? ctx.resolveType(t.inner) : t.inner;
       // 独占堆轨闭包：heap fn(...) -> R => { env, call, drop_fn } = 3 * P（next/00 §6.3 & P-17 §2.2）
       if (t.ctor === "heap" && inner.kind === "TypeFn") {
         return evalFieldsLayout([ptrField, ptrField, ptrField]);

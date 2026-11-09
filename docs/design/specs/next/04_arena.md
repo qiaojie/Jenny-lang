@@ -281,7 +281,7 @@ typedef struct JnArenaHeader {                /* 位于首块起始处，随首�
 
 - **不带品牌**的 `arena T`、`arena(mut) T`、`arena str` 是**可空、可能失效**的引用——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。`arena? T` 冗余，报 `E0331_REDUNDANT_ARENA_NULLABLE`；
 - **带品牌**的 `arena('a) T`、`arena(mut, 'a) T`、`arena('a) str` **非空**：值只来自品牌化的 `new arena(a) …`、同品牌值的复制，或 `narrow_to()` 的成功结果；品牌字段不能缺省为 `null`，须在构造时赋值。**品牌收窄**（第 47 条）：未品牌的 `x: arena T` 存入 `arena('a) T` 位置时，品牌静态匹配则隐式完成；证明不了时须显式写 `x.narrow_to(host)?`，运行期校验 `x` 非空、未失效且 `(x.idx, x.gen)` 与宿主域一致，成功返回同一 16B 位模式的品牌值，`x` 为 `null` 或已失效返回 `ArenaError.Invalid`，不属于宿主的域返回 `ArenaError.BrandMismatch`；不写报 `E0330`（2026-10-30 M-S2 由附录 D.9 移至此）。可空的品牌指针写 `arena('a)? T`（`Option`，以 `idx = u32::MAX` 表示 `null`，16B 零膨胀，与 `arena T` 的空值编码相同，擦除为 `arena T` 时位恒等；M-S2 前为“瘦存储以 0 表示 `null`，8B”），按 `T?` 的规则使用（`if x is some(n)`、`??`）；
-- 指向可空值写 `arena (T?)`，`arena T?` 按 next/00 `W0301` 提示。
+- `arena T?`（含分组 `arena (T?)`）禁止，报 `E0304`（next/00 §1.7.1 第 1 条，2026-11-09 R15 台账 D25）；指向可空值经具名 struct 字段表达。
 
 **显式检查**：
 

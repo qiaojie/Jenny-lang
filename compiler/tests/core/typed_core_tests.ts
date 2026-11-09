@@ -92,14 +92,15 @@ test("反射遍历跳过 ty：.jni 的 trait 契约没挂 ty、.jn 的 impl 契�
 });
 
 test("反射遍历跳过 ty：new heap x 上挂的合成类型不被 type_wellformed 当成类型注解（附录 T S5-T1 例二）", () => {
-  // 标注写了 heap (i64?)：解析器把分组类型折叠成内层，W0301 照报 1 条（台账 D25，保持现状）；不加标注：0 条
-  const w0301 = (src: string): number => {
+  // 标注写了 heap (i64?)：源码写出的 `heap T?` 是 E0304（台账 D25，原 W0301 警告退役），标注只报 1 条；
+  // 不加标注（合成类型 heap (i64?) 只挂在 new 节点的 ty 上，不是类型注解）：type_wellformed 与 E0304 都不当它是注解，0 条
+  const e0304 = (src: string): number => {
     const p = parseSource(src, "t.jn");
     assert.equal(p.parseErrors.length, 0);
-    return checkModule(p.inputs[0]!.ast, [], "t").filter((d) => d.code?.startsWith("W0301")).length;
+    return checkModule(p.inputs[0]!.ast, [], "t").filter((d) => d.code?.startsWith("E0304")).length;
   };
-  assert.equal(w0301("fn f() -> i64 {\n  val x: i64? = 1\n  val p: heap (i64?) = new heap x\n  return 0\n}\n"), 1);
-  assert.equal(w0301("fn f() -> i64 {\n  val x: i64? = 1\n  val p = new heap x\n  return 0\n}\n"), 0);
+  assert.equal(e0304("fn f() -> i64 {\n  val x: i64? = 1\n  val p: heap (i64?) = new heap x\n  return 0\n}\n"), 1);
+  assert.equal(e0304("fn f() -> i64 {\n  val x: i64? = 1\n  val p = new heap x\n  return 0\n}\n"), 0);
 });
 
 test("countNodeKinds 不把 ty 里的类型节点计入", () => {

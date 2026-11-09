@@ -146,11 +146,10 @@
 
 | 码 | 级别 | 触发 | 修复 |
 | :--- | :--- | :--- | :--- |
-| `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：句柄已内建 null（next/05 C15），再叠加 Option 冗余 | 写 `handle T`；指向可空值写 `handle T?` |
+| `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：句柄已内建 null（next/05 C15），再叠加 Option 冗余 | 写 `handle T`；句柄指向可空值经具名 struct 字段表达（`handle T?` 同属 §1.7.1 第 1 条的 `T?` 内层，报 `E0304`） |
 | `E0302_NULLABLE_DYN` | 错误 | `dyn P?` / `heap dyn P?`：不定长 trait 对象不能作 Option 载荷 | 可空的堆上多态写 `heap? dyn P` / `gc? dyn P` |
 | `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
 | `E0331_REDUNDANT_ARENA_NULLABLE` | 错误 | `arena? T` / `arena(mut)? T`：不带品牌的 arena 指针已内建 null（next/04 §4.1），再叠加 Option 冗余 | 写 `arena T`；带品牌的指针才写 `arena('a)? T` |
-| `W0301_BOXED_OPTION_SUSPECT` | 警告 | `heap T?` / `gc T?` / `gc(weak) T?` / `handle T?` / `arena T?` / `borrow T?`（2026-10-26 与 next/08 对齐）：装箱的是 `Option<T>`，多为想写 `heap? T` 的误写（`handle T`、`arena T` 本身可空） | 写 `heap? T`；确需装 Option 写分组 `heap (T?)` |
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 
 - **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
@@ -160,19 +159,19 @@
 
 > 拍板：用户 2026-10-25（病态域嵌套须在编译器阻止并列组合矩阵；泛型实例化之后再检查一次）。论证见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §5。
 
-1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
-2. **矩阵**（外层 × 直接内层；2026-10-26 全量推演 G10 补全诊断码，`raw` 未决格改为阶段 4 指针）。❌ 格的码由第 1 条推出：内层为视图 → `E0203`；内层为 `dyn P` / `fn` / 另一引用构造器 → `E0304`（泛型实例化后为 `E0305`）。各格只写专码与条件：
+1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型，**也不能是可空类型 `T?`**（含分组形式 `(T?)` 与别名展开后的 `T?`；2026-11-09 R15 台账 D25 用户裁定，取代原 `W0301` 警告）：可空引用写 `heap? T`（`Option<heap T>`，指针本身可空），确需堆上装一个可空值则经具名 struct 字段表达；`shared(m)`（锁保护的可空槽位）与 `raw`（阶段 4，随 [next/06](./06_domain_boundary.md)）不受此限。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
+2. **矩阵**（外层 × 直接内层；2026-10-26 全量推演 G10 补全诊断码，`raw` 未决格改为阶段 4 指针）。❌ 格的码由第 1 条推出：内层为视图 → `E0203`；内层为 `dyn P` / `fn` / 另一引用构造器 / `T?` → `E0304`（泛型实例化后为 `E0305`）。各格只写专码与条件：
 
 | 外层 ↓ \ 内层 → | 值类型 | 容器 `Vec` / `String` | 视图 `str` / `[]T` | `dyn P` | `fn` | 另一引用构造器 | `T?` |
 | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `heap` / `heap?` | ✅ | ✅（少见） | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ⚠️ `W0301` |
-| `gc` / `gc?` | ✅ | ✅ | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ⚠️ `W0301` |
-| `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0203` | ❌ `E0304`（第 1 条，2026-10-26 K2） | ❌ `E0304` | ❌ `E0304` | ⚠️ `W0301` |
+| `heap` / `heap?` | ✅ | ✅（少见） | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ❌ `E0304` |
+| `gc` / `gc?` | ✅ | ✅ | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ❌ `E0304` |
+| `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0203` | ❌ `E0304`（第 1 条，2026-10-26 K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
 | `raw` | ✅（C 布局） | 【阶段 4】next/06 | ❌ `E0203` | ❌ `E0304` | 【阶段 4】next/06（C 函数指针） | ❌ `E0304` | 【阶段 4】next/06（可空表示） |
-| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`；非平凡对象只读 | `Vec` ✅ 冻结只读（next/04 §8.2，元素须 `ArenaStorable`）；`String` ❌ `E0327`（文本用 `arena str`） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ⚠️ `W0301`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
-| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ `E0323` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ⚠️ `W0301` |
-| `handle` | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ⚠️ `W0301`（`handle? T` 为 `E0301`） |
-| `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ⚠️ `W0301`（`handle (T?)` 的 `get()` 产出 `borrow (T?)`，与 `handle` 行一致，2026-10-26 C-42） |
+| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`；非平凡对象只读 | `Vec` ✅ 冻结只读（next/04 §8.2，元素须 `ArenaStorable`）；`String` ❌ `E0327`（文本用 `arena str`） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
+| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ `E0323` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
+| `handle` | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（`handle? T` 为 `E0301`） |
+| `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（与 `handle` 行一致：`handle T?` 本身已禁，`get()` 不再产出 `borrow (T?)`；2026-11-09 D25，原 2026-10-26 C-42） |
 | `shared(m)` | ✅ 按模式需 `Send` / `Send ∧ Sync`（next/02 §5.1） | ✅ 同左 | ❌ `E0704`（视图 `¬Send`） | ❌ `E0304`（K2；用具名字段包一层也不满足 `Send` / `Sync`，改用 `enum` 或具体类型，next/01 §2.1） | ❌ `E0304` | ❌ `E0304` | ✅ 锁保护的可空槽位 |
 | `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0704` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ✅ |
 
@@ -305,7 +304,6 @@ pub fn clamp_score(raw: i32) -> i32 {
 1. **负号字面量**：`-(128)` 不是“一元负号直接作用于整数字面量”（[core/01 §1.1](../core/01_types.md) 第 3 条），按对字面量 `128` 取负的运算处理；外层括号 `(-128)` 透明。
 2. **`iter fn` 调用作迭代源**：`for x in (v.iterate())` 的迭代源不是直接的 `iter fn` 调用（§7.2，报 `E0349`）。
 3. **`iter fn` 调用作管道流源**：加括号的流源按普通实参（§8.3、§7.2）。
-4. **`heap (T?)`**：`W0301` 文案的免报写法以 [next/08](./08_diagnostics_registry.md) `W0301` 条文为准（R15 台账 D25 待用户裁定）。
 
 **本规则改判的写法**（各有语料正例或反例）：`val x = (Pt { a: 1 })` 是名义构造（§2.1 规则一，`E0311-P3`）；`for i in (0..3)` 是语法区间（§4.1，`E0312-P4`）；`while (true) { … }` 与 `while true` 同样发散（§2.2 第 4 条，`E0336-P3`）；`new stack ([n]T { fill: v })` 是合法操作数（[next/07 §2](./07_stack_dynamic_alloc.md) 第 5 条，`E0309-P2`）；`1 << (-1)` 的移位量是编译期负常量（[core/01 §1.1](../core/01_types.md) 移位款，`E0313-N5`）；`new heap (fn[k]() => k)` 同样检查堆闭包捕获（§6.4，`E0205-N4`）；impl 契约 `requires (k) > -1` 与 trait 契约 `requires k > -1` 相同（[next/01 §1.4](./01_traits_and_generics.md)，`E0507`）。
 
@@ -611,7 +609,7 @@ TraitBounds     = TypePath , { "+" , TypePath } ;
 TypeUnionBound  = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;
 TypeExpr        = BaseType , [ "?" ] ;
 BaseType        = ScalarType
-                | RefCtor , [ "?" ] , TypeExpr                        (* 存储/引用构造器（命名统一提案）：内层 TypeExpr 贪婪吸收 ?——heap T? = heap Option<T>，heap? T = Option<heap T>；heap dyn / heap fn 与 heap 以外的构造器 deferred *)
+                | RefCtor , [ "?" ] , TypeExpr                        (* 存储/引用构造器（命名统一提案）：内层 TypeExpr 贪婪吸收 ?——heap T? 解析为 heap 套 T?（语义层禁止，E0304，§1.7.1 第 1 条），heap? T = Option<heap T>；heap dyn / heap fn 与 heap 以外的构造器 deferred *)
                 | "[" , Expr , "]" , TypeExpr                         (* 定长栈数组 [N]T：长度位支持编译期常量表达式 Expr，如 [4]i32、[N]T、[2 + 2]i32 *)
                 | "[" , "]" , TypeExpr                                (* 切片视图 []T *)
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)

@@ -53,10 +53,10 @@ fn f() -> i64 { val h: heap P = new heap (P { a: 3 }); return h.a }
 //# S4-X1d | S4 发现：new heap 记录构造加括号（基准漏报 E0203）
 struct P { s: []i64 }
 fn f() -> i64 { var v: Vec<i64> = Vec.new(); v.push(own 3); val h: heap P = new heap P { s: v.as_slice() }; return h.s[0] }
-//# S4-R7a | 第 7 处：heap T? 警告 W0301（基准上加不加括号都报）
+//# S4-R7a | 拒绝 E0304 | 第 7 处：heap T? 禁止（台账 D25，2026-11-09 起；原 W0301 警告，基准上加不加括号都报）
 struct S { a: heap i64? }
 fn f() -> i64 { return 0 }
-//# S4-R7b | 第 7 处：heap (T?)
+//# S4-R7b | 拒绝 E0304 | 第 7 处：heap (T?) 同样禁止（台账 D25，2026-11-09 起；原为 W0301 的免报写法）
 struct S { a: heap (i64?) }
 fn f() -> i64 { return 0 }
 //# S4-P1 | 管道：无占位，左端放首位

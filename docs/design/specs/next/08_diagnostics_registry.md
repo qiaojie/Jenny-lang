@@ -76,8 +76,8 @@
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
-| `E0304` | `E0304_NESTED_REF_CTOR` | E | 现行 | next/00 §1.7.1、core/01 §6 第 6 条 | 源码写出的引用构造器直接嵌套（规范已落地，编译器待补） |
-| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，报在实例化点（规范已落地，编译器待补） |
+| `E0304` | `E0304_NESTED_REF_CTOR` | E | 现行 | next/00 §1.7.1、core/01 §6 第 6 条 | 源码写出的引用构造器直接嵌套，或引用构造器的直接内层为 `T?`（含分组、别名展开后；2026-11-09 R15 台账 D25；已实现） |
+| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，或引用构造器的直接内层为 `T?`，报在实例化点（2026-11-09 R15 台账 D25；已实现） |
 | `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 现行 | core/02 §2.2.1 第 4 条 | `new heap own p`，`p: heap T`（规范已落地，编译器待补） |
 | `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 现行 | next/00 §3.3、new 提案 §2.3 | `new` 作用于弱引用 / `borrow` / `raw` 类型头（规范已落地，编译器待补） |
 | `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 现行 | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（S2.1 落地：当前只有 shared 头接受 `level`） |
@@ -150,7 +150,7 @@
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
 | `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
-| `W0301` | `W0301_BOXED_OPTION_SUSPECT` | W | 现行 | core/01 §6、next/00 §1.7 | `heap T?` / `gc T?` / `handle T?` 疑似误写（已实现）；vNext 形态 `gc(weak) T?` / `arena T?` / `borrow T?` 同码（2026-10-26 全量推演 C-52，编译器待补） |
+| `W0301` | — | W | 退役 | core/01 §6、next/00 §1.7.1 | 2026-11-09 R15 台账 D25 用户裁定退役：`heap T?` / `gc T?` / `gc(weak) T?` / `handle T?` / `arena T?` / `borrow T?`（含分组 `(T?)`）不再是警告，一律报 `E0304`（源码写出）或 `E0305`（泛型实参代入后）；码号不复用；最后全名入 §3 退役名 |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 现行 | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（S2.1 落地） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
@@ -168,6 +168,7 @@
 
 | 名 | 所属码 | 种类 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `W0301_BOXED_OPTION_SUSPECT` | `W0301` | 退役 | 2026-11-09 R15 台账 D25 随码退役：引用构造器的直接内层为 `T?` 改为错误 `E0304` / `E0305`（`heap T?`、`handle T?` 等；可空指针写 `heap? T`） |
 | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | `E0213` | 退役 | 2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE` |
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |

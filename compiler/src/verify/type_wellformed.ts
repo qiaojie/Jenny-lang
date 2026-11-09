@@ -1,6 +1,8 @@
 // ============================================================================
 // type_wellformed —— 存储/引用构造器的结构良构检查（命名统一 N2.5）
 // 依据：next/00 §1.7；docs/plan/archive/naming_n25_wellformed_plan.md。
+// 引用构造器的直接内层为 `T?` 不在这里：它是错误 E0304 / E0305（next/00 §1.7.1 第 1 条，台账 D25），由 decl_check 报；
+// 原 W0301 警告随之退役。
 // 只看类型 AST 本身：不解析具名类型定义，不推导 Send / ContainsManaged
 // （shared 前提与 heap gc T 的追踪限制归 C3 之后的类型检查器）。
 // W 开头的码是结构化警告，CLI 不计入退出码。
@@ -16,15 +18,13 @@ export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";
 export const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
-export const W0301 = "W0301_BOXED_OPTION_SUSPECT";
 export const W0302 = "W0302_NONCANONICAL_SHARED";
 
 const FIX: Record<string, string> = {
   [E0109]: "该延迟域属主类型随对应 vNext 卷回归；MVP 内的共享/同步需求暂以 heap T 与值语义表达。",
-  [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值写 handle T?。",
+  [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值经具名 struct 字段表达。",
   [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
   [E0303]: "品牌实参 'a 只能写在 BumpArena<'a> 与 arena('a) T 里；其余位置去掉品牌。",
-  [W0301]: "这里装箱的是 Option<T>。想要可空引用写 heap? T；确实要装 Option 写 heap (T?) 消除本警告。",
   [W0302]: "写规范形：shared(readonly) T 写成 shared T，shared Atomic<T> 写成 shared(atomic) T。",
 };
 
@@ -50,11 +50,6 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
       checkType(t.inner, out, false, localTypes);
       return;
     case "TypeRef":
-      // inner 直接是 T?（不经分组括号）才告警；heap (T?) 是显式意图
-      // inner 是 dyn? 时由 E0302 报，不重复告警
-      if ((t.ctor === "heap" || t.ctor === "gc" || t.ctor === "handle") && t.inner.kind === "TypeNullable" && t.inner.inner.kind !== "TypeDyn") {
-        diag(out, W0301, `${t.ctor} T? 装箱的是 Option<T>，疑似想写 ${t.ctor}? T`, t.span);
-      }
       if (t.ctor === "shared") {
         const atomicInner =
           t.params.length === 0 && t.inner.kind === "TypeName" && t.inner.path.length === 1 &&
