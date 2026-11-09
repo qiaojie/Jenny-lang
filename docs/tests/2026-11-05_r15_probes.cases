@@ -2012,7 +2012,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val g = Pm { n: a[0], m: a[0] }; return g.n }
 struct Pm { n: i64, m: i64 }
-//# ND1 | 接受 | str 记录：只继承，own 宿主后仍可用
+//# ND1 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：擦除借宿主位置，dyn 活跃期内 own 移交宿主；原期望接受（R14 viewOnlyRecord 规则已删）） | str 记录：只继承，own 宿主后仍可用
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2081,7 +2081,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: Sv = Sv { t: "abc" }; val d: dyn Tq = r; val k: i64 = sinkSv(own r); return d.q() }
-//# ND2 | 接受 | 可空切片记录 null
+//# ND2 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：擦除借宿主位置，dyn 活跃期内 own 移交宿主；原期望接受（R14 viewOnlyRecord 规则已删）） | 可空切片记录 null
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2150,7 +2150,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sn = Sn { s: null }; val d: dyn Tq = r; val k: i64 = sinkSn(own r); return d.q() }
-//# ND3 | 接受 | 可空切片记录非 null
+//# ND3 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：擦除借宿主位置，dyn 活跃期内 own 移交宿主；原期望接受（R14 viewOnlyRecord 规则已删）） | 可空切片记录非 null
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2219,7 +2219,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sn = Sn { s: a.as_slice() }; val d: dyn Tq = r; val k: i64 = sinkSn(own r); return d.q() }
-//# ND4 | 接受 | 只含 dyn 字段
+//# ND4 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：擦除借宿主位置，dyn 活跃期内 own 移交宿主；原期望接受（R14 viewOnlyRecord 规则已删）） | 只含 dyn 字段
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2288,7 +2288,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Dd = Dd { d: a.as_slice() }; val d: dyn Tq = r; val k: i64 = sinkDd(own r); return d.q() }
-//# ND5 | 接受 | 嵌套只含视图
+//# ND5 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：擦除借宿主位置，dyn 活跃期内 own 移交宿主；原期望接受（R14 viewOnlyRecord 规则已删）） | 嵌套只含视图
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2357,7 +2357,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Nest = Nest { i: Vo { s: a.as_slice() } }; val d: dyn Tq = r; val k: i64 = sinkNest(own r); return d.q() }
-//# ND6 | 接受 | str 记录整值覆写后仍读旧值
+//# ND6 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | str 记录整值覆写后仍读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2426,7 +2426,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: Sv = Sv { t: "abc" }; val d: dyn Tq = r; r = Sv { t: "x" }; return d.q() }
-//# ND7 | 拒绝 | pass 中转 dyn 后写宿主
+//# ND7 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | pass 中转 dyn 后写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2495,7 +2495,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val d: dyn Tq = pass(r); r.n = 5; return d.q() }
-//# ND8 | 拒绝 | pass 中转 dyn 后 own 宿主
+//# ND8 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | pass 中转 dyn 后 own 宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2564,7 +2564,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val d: dyn Tq = pass(r); val k: i64 = sinkSc(own r); return d.q() }
-//# ND9 | 拒绝 | own 视图 Origin
+//# ND9 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | own 视图 Origin
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2633,7 +2633,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val d: dyn Tq = r; val k: i64 = kv(own a); return d.q() }
-//# ND10 | 拒绝 | 形参→dyn 返回
+//# ND10 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 1 与台账 D10 裁定：Sc 只读形参擦除后返回（原期望拒绝，补码）） | 形参→dyn 返回
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2703,7 +2703,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn g(r: Sc) -> dyn Tq { return r }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val d: dyn Tq = g(r); val k: i64 = sinkSc(own r); return d.q() }
-//# ND11 | 拒绝 | 字段路径擦除后写
+//# ND11 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 字段路径擦除后写
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2843,7 +2843,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 struct Hsc { sc: Sc, m: i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var h: Hsc = Hsc { sc: Sc { s: a.as_slice(), n: 1 }, m: 1 }; val d: dyn Tq = h.sc; h.m = 5; return d.q() }
-//# ND13 | 拒绝 | Vec 元素擦除后 clear
+//# ND13 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | Vec 元素擦除后 clear
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2912,7 +2912,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var v: Vec<Sc> = Vec.new(); v.push(own Sc { s: a.as_slice(), n: 1 }); val d: dyn Tq = v[0]; v.clear(); return d.q() }
-//# ND15 | 拒绝 | 数组 dyn 元素后写宿主
+//# ND15 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 数组 dyn 元素后写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -2981,7 +2981,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: [1]dyn Tq = [r]; r.n = 5; return t[0].q() }
-//# ND16 | 拒绝 | 可空 dyn 绑定后写宿主
+//# ND16 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 可空 dyn 绑定后写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -3050,7 +3050,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: (dyn Tq)? = r; r.n = 5; return 1 }
-//# ND17 | 拒绝 | if 臂擦除后写宿主
+//# ND17 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 3：else 臂是结构体字面量临时值，存入绑定 d；原意“臂擦除后写宿主”由 NDbr1 覆盖（原期望拒绝，补码）） | if 臂擦除后写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -4302,7 +4302,7 @@ struct Hs { s: []i64 }
 struct Bo { n: i64 }
 impl Bo { fn m(self, d: dyn Tq) -> i64 { return d.q() } }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val b: Bo = Bo { n: 1 }; return b.m(a.as_slice()) }
-//# NG18 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 不同元素的切片 impl
+//# NG18 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NG18x`（2026-11-09_r15_d16_rewrite.cases）） | 不同元素的切片 impl
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -6754,7 +6754,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn ap(p: heap fn(i64) -> i64) -> i64 { return p(1) }
 fn f() -> i64 { return ap(new heap fn[](x: i64) -> i64 => x) }
-//# NK3 | 拒绝 | 臂内局部数组
+//# NK3 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NK3x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部数组
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -6823,7 +6823,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = if true { val q: [2]i64 = [3, 4]; q } else { r }; return t[0] }
-//# NK5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 异臂 切片/数组
+//# NK5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK5x`（2026-11-09_r15_d16_rewrite.cases）） | 异臂 切片/数组
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -6892,7 +6892,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val t: []i64 = if false { s } else { r }; return t[0] }
-//# NK6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 可空切片去向
+//# NK6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK6x`（2026-11-09_r15_d16_rewrite.cases）） | 可空切片去向
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -6961,7 +6961,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: ([]i64)? = r; return (t ?? r)[0] }
-//# NK7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 可空去向 if
+//# NK7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK7x`（2026-11-09_r15_d16_rewrite.cases）） | 可空去向 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7030,7 +7030,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: ([]i64)? = if true { r } else { r }; return (t ?? r)[0] }
-//# NK8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 字段赋值 if
+//# NK8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK8x`（2026-11-09_r15_d16_rewrite.cases）） | 字段赋值 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7099,7 +7099,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var h: Hs = Hs { s: r }; h.s = if true { r } else { r }; return h.s[0] }
-//# NK9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 枚举载荷 if
+//# NK9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK9x`（2026-11-09_r15_d16_rewrite.cases）） | 枚举载荷 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7169,7 +7169,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 enum Es { A([]i64), B }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val e: Es = Es.A(if true { r } else { r }); return match e { Es.A(x) -> { x[0] } Es.B -> { 0 } } }
-//# NK11 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 返回 if
+//# NK11 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK11x`（2026-11-09_r15_d16_rewrite.cases）） | 返回 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7239,7 +7239,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn g(mut x: [2]i64) -> []i64 { return if true { x } else { x } }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = g(mut r); return t[0] }
-//# NK12 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 方法实参 if
+//# NK12 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK12x`（2026-11-09_r15_d16_rewrite.cases）） | 方法实参 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7310,7 +7310,7 @@ struct Hs { s: []i64 }
 struct Bo { n: i64 }
 impl Bo { fn m(self, s: []i64) -> i64 { return s[0] } }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val b: Bo = Bo { n: 1 }; return b.m(if true { r } else { r }) }
-//# NK13 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 闭包实参 if
+//# NK13 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK13x`（2026-11-09_r15_d16_rewrite.cases）） | 闭包实参 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7379,7 +7379,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val g = fn[](s: []i64) -> i64 => s[0]; return g(if true { r } else { r }) }
-//# NK14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 数组字段臂
+//# NK14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK14x`（2026-11-09_r15_d16_rewrite.cases）） | 数组字段臂
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7449,7 +7449,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 struct Ha { a: [2]i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val h: Ha = Ha { a: [3, 4] }; val t: []i64 = if true { h.a } else { r }; return t[0] }
-//# NK15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 数组元素臂
+//# NK15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK15x`（2026-11-09_r15_d16_rewrite.cases）） | 数组元素臂
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7518,7 +7518,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: [2][2]i64 = [[5, 6], [7, 8]]; val t: []i64 = if true { n[1] } else { r }; return t[0] }
-//# NK17 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 嵌套 ??
+//# NK17 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NK17x`（2026-11-09_r15_d16_rewrite.cases）） | 嵌套 ??
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7587,7 +7587,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val o: ([]i64)? = null; val p: ([]i64)? = null; val t: []i64 = o ?? (p ?? r); return t[0] }
-//# NK18 | 接受 | 嵌套 if
+//# NK18 | 拒绝 E0345（2026-11-09 P-25 组 1：[2]i64 不隐式转为 []i64（2026-11-06 漏改）；原测的分支形态见 D16 改写版 `NK18x`（2026-11-09_r15_d16_rewrite.cases）） | 嵌套 if
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7656,7 +7656,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = if true { if true { r } else { r } } else { r }; return t[0] }
-//# NK20 | 拒绝 | 臂是临时数组
+//# NK20 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NK20x`（2026-11-09_r15_d16_rewrite.cases）） | 臂是临时数组
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7726,7 +7726,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn mka() -> [2]i64 { return [1, 2] }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = if true { mka() } else { r }; return t[0] }
-//# NK21 | 拒绝 | 臂是字面量数组
+//# NK21 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NK21x`（2026-11-09_r15_d16_rewrite.cases）） | 臂是字面量数组
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -7795,7 +7795,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val t: []i64 = if true { [3, 4] } else { r }; return t[0] }
-//# NK22 | 拒绝 | 对照 普通赋值
+//# NK22 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NK22x`（2026-11-09_r15_d16_rewrite.cases）） | 对照 普通赋值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8563,7 +8563,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); match u(mkw(a.as_slice())) { 1 -> { val k: i64 = kv(own a); } _ -> { } } return 1 }
-//# NKbp1 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 (if c { r } else { r })
+//# NKbp1 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp1x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 (if c { r } else { r })
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8632,7 +8632,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = (if c { r } else { r }); return t[0] }
-//# NKap1 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 (if c { r } else { r })
+//# NKap1 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap1x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 (if c { r } else { r })
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8701,7 +8701,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice((if c { r } else { r })) }
-//# NKbp2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 (r)
+//# NKbp2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp2x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 (r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8770,7 +8770,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = (r); return t[0] }
-//# NKap2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 (r)
+//# NKap2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap2x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 (r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8839,7 +8839,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice((r)) }
-//# NKbp3 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 (o ?? r)
+//# NKbp3 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp3x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 (o ?? r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8908,7 +8908,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = (o ?? r); return t[0] }
-//# NKap3 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 (o ?? r)
+//# NKap3 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap3x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 (o ?? r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -8977,7 +8977,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice((o ?? r)) }
-//# NKbp4 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 o ?? (r)
+//# NKbp4 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp4x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 o ?? (r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9046,7 +9046,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = o ?? (r); return t[0] }
-//# NKap4 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 o ?? (r)
+//# NKap4 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap4x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 o ?? (r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9115,7 +9115,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(o ?? (r)) }
-//# NKbp5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 o ?? (p ?? r)
+//# NKbp5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp5x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 o ?? (p ?? r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9184,7 +9184,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = o ?? (p ?? r); return t[0] }
-//# NKap5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 o ?? (p ?? r)
+//# NKap5 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap5x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 o ?? (p ?? r)
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9253,7 +9253,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(o ?? (p ?? r)) }
-//# NKbp6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 (match n { 0 -> { r } _ -> { r } })
+//# NKbp6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp6x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 (match n { 0 -> { r } _ -> { r } })
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9322,7 +9322,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = (match n { 0 -> { r } _ -> { r } }); return t[0] }
-//# NKap6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 (match n { 0 -> { r } _ -> { r } })
+//# NKap6 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap6x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 (match n { 0 -> { r } _ -> { r } })
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9391,7 +9391,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice((match n { 0 -> { r } _ -> { r } })) }
-//# NKbp7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 if c { (r) } else { r }
+//# NKbp7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp7x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 if c { (r) } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9460,7 +9460,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = if c { (r) } else { r }; return t[0] }
-//# NKap7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 if c { (r) } else { r }
+//# NKap7 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap7x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 if c { (r) } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9529,7 +9529,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(if c { (r) } else { r }) }
-//# NKbp8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 match n { 0 -> { (r) } _ -> { r } }
+//# NKbp8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp8x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 match n { 0 -> { (r) } _ -> { r } }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9598,7 +9598,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = match n { 0 -> { (r) } _ -> { r } }; return t[0] }
-//# NKap8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 match n { 0 -> { (r) } _ -> { r } }
+//# NKap8 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap8x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 match n { 0 -> { (r) } _ -> { r } }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9667,7 +9667,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(match n { 0 -> { (r) } _ -> { r } }) }
-//# NKbp9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 o ?? if c { r } else { r }
+//# NKbp9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp9x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 o ?? if c { r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9736,7 +9736,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = o ?? if c { r } else { r }; return t[0] }
-//# NKap9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 o ?? if c { r } else { r }
+//# NKap9 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap9x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 o ?? if c { r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9805,7 +9805,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(o ?? if c { r } else { r }) }
-//# NKbp10 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 if c { o ?? r } else { r }
+//# NKbp10 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp10x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 if c { o ?? r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9874,7 +9874,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = if c { o ?? r } else { r }; return t[0] }
-//# NKap10 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 if c { o ?? r } else { r }
+//# NKap10 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap10x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 if c { o ?? r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -9943,7 +9943,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(if c { o ?? r } else { r }) }
-//# NKbp11 | 接受 | 绑定 if c { if c { r } else { r } } else { r }
+//# NKbp11 | 拒绝 E0345（2026-11-09 P-25 组 1：[2]i64 不隐式转为 []i64（2026-11-06 漏改）；原测的分支形态见 D16 改写版 `NKbp11x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 if c { if c { r } else { r } } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10012,7 +10012,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = if c { if c { r } else { r } } else { r }; return t[0] }
-//# NKap11 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 if c { if c { r } else { r } } else { r }
+//# NKap11 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap11x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 if c { if c { r } else { r } } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10081,7 +10081,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(if c { if c { r } else { r } } else { r }) }
-//# NKbp12 | 接受 | 绑定 if !c { r } else if c { r } else { r }
+//# NKbp12 | 拒绝 E0345（2026-11-09 P-25 组 1：[2]i64 不隐式转为 []i64（2026-11-06 漏改）；原测的分支形态见 D16 改写版 `NKbp12x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 if !c { r } else if c { r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10150,7 +10150,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = if !c { r } else if c { r } else { r }; return t[0] }
-//# NKap12 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 if !c { r } else if c { r } else { r }
+//# NKap12 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap12x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 if !c { r } else if c { r } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10219,7 +10219,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(if !c { r } else if c { r } else { r }) }
-//# NKbp13 | 接受 | 绑定 match n { 0 -> { if c { r } else { r } } _ -> { r } }
+//# NKbp13 | 拒绝 E0345（2026-11-09 P-25 组 1：[2]i64 不隐式转为 []i64（2026-11-06 漏改）；原测的分支形态见 D16 改写版 `NKbp13x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 match n { 0 -> { if c { r } else { r } } _ -> { r } }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10288,7 +10288,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = match n { 0 -> { if c { r } else { r } } _ -> { r } }; return t[0] }
-//# NKap13 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 match n { 0 -> { if c { r } else { r } } _ -> { r } }
+//# NKap13 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap13x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 match n { 0 -> { if c { r } else { r } } _ -> { r } }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10357,7 +10357,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(match n { 0 -> { if c { r } else { r } } _ -> { r } }) }
-//# NKbp14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 match n { 0 -> r _ -> r }
+//# NKbp14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp14x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 match n { 0 -> r _ -> r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10426,7 +10426,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = match n { 0 -> r _ -> r }; return t[0] }
-//# NKap14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 match n { 0 -> r _ -> r }
+//# NKap14 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap14x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 match n { 0 -> r _ -> r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10495,7 +10495,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; return gslice(match n { 0 -> r _ -> r }) }
-//# NKbp15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 绑定 match n { 0 -> (r) _ -> r }
+//# NKbp15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKbp15x`（2026-11-09_r15_d16_rewrite.cases）） | 绑定 match n { 0 -> (r) _ -> r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10564,7 +10564,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val o: ([]i64)? = null; val p: ([]i64)? = null; val c: bool = true; val t: []i64 = match n { 0 -> (r) _ -> r }; return t[0] }
-//# NKap15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 实参 match n { 0 -> (r) _ -> r }
+//# NKap15 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKap15x`（2026-11-09_r15_d16_rewrite.cases）） | 实参 match n { 0 -> (r) _ -> r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10702,7 +10702,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); val c: bool = true; val t: []i64 = if c { if c { s } else { s } } else { s }; return t[0] }
-//# NKlL1 | 拒绝 | 臂内局部 bind val q: [2]i64 = [3, 4]; q
+//# NKlL1 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL1x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: [2]i64 = [3, 4]; q
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10771,7 +10771,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: [2]i64 = [3, 4]; q } else { r }; return t[0] }
-//# NKlL2 | 拒绝 | 臂内局部 bind val q: [2]i64 = [3, 4]; q[0..1]
+//# NKlL2 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL2x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: [2]i64 = [3, 4]; q[0..1]
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10840,7 +10840,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: [2]i64 = [3, 4]; q[0..1] } else { r }; return t[0] }
-//# NKlL3 | 拒绝 | 臂内局部 bind val q: Vec<i64> = mkv7(); q.as_slice()
+//# NKlL3 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL3x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: Vec<i64> = mkv7(); q.as_slice()
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10909,7 +10909,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: Vec<i64> = mkv7(); q.as_slice() } else { r }; return t[0] }
-//# NKlL4 | 拒绝 | 臂内局部 bind val q: Vec<i64> = mkv7(); q
+//# NKlL4 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL4x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: Vec<i64> = mkv7(); q
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -10978,7 +10978,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: Vec<i64> = mkv7(); q } else { r }; return t[0] }
-//# NKlL5 | 拒绝 | 臂内局部 bind val q: [2]i64 = [3, 4]; val z: []i64 = q; z
+//# NKlL5 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL5x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: [2]i64 = [3, 4]; val z: []i64 = q; z
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11047,7 +11047,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: [2]i64 = [3, 4]; val z: []i64 = q; z } else { r }; return t[0] }
-//# NKlL6 | 拒绝 | 臂内局部 asg val q: [2]i64 = [3, 4]; q
+//# NKlL6 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL6x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 asg val q: [2]i64 = [3, 4]; q
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11116,7 +11116,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; var t: []i64 = r; t = if c { val q: [2]i64 = [3, 4]; q } else { r }; return t[0] }
-//# NKlL7 | 拒绝 | 臂内局部 field val q: [2]i64 = [3, 4]; q
+//# NKlL7 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL7x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 field val q: [2]i64 = [3, 4]; q
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11185,7 +11185,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val h: Hs = Hs { s: if c { val q: [2]i64 = [3, 4]; q } else { r } }; return h.s[0] }
-//# NKlL8 | 拒绝 | 臂内局部 arg val q: [2]i64 = [3, 4]; q
+//# NKlL8 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL8x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 arg val q: [2]i64 = [3, 4]; q
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11254,7 +11254,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; return gslice(if c { val q: [2]i64 = [3, 4]; q } else { r }) }
-//# NKlL9 | 拒绝 | 臂内局部 bind val q: [2]i64 = [3, 4]; if true { q } else { r }
+//# NKlL9 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlL9x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部 bind val q: [2]i64 = [3, 4]; if true { q } else { r }
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11323,7 +11323,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val t: []i64 = if c { val q: [2]i64 = [3, 4]; if true { q } else { r } } else { r }; return t[0] }
-//# NKlM1 | 拒绝 | match 臂内局部
+//# NKlM1 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlM1x`（2026-11-09_r15_d16_rewrite.cases）） | match 臂内局部
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11392,7 +11392,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; var n: i64 = 0; val t: []i64 = match n { 0 -> { val q: [2]i64 = [3, 4]; q } _ -> { r } }; return t[0] }
-//# NKlC1 | 拒绝 | 语句形式对照
+//# NKlC1 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlC1x`（2026-11-09_r15_d16_rewrite.cases）） | 语句形式对照
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11461,7 +11461,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; var t: []i64 = r; if c { val q: [2]i64 = [3, 4]; t = q; } return t[0] }
-//# NKlC2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则待改写为显式 as_slice 版本，台账 D16） | 臂内局部切片转手 合法
+//# NKlC2 | 拒绝 E0345（2026-11-06 P-25 组 1：原期望接受，依赖已废除的隐式视图转换；原测的来源规则见 D16 改写版 `NKlC2x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内局部切片转手 合法
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11599,7 +11599,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: [2]i64 = [1, 2]; val c: bool = true; val k: i64 = if c { val q: [2]i64 = [3, 4]; q[0] } else { r[0] }; return k }
-//# NKlC4 | 拒绝 | 臂内结构字段
+//# NKlC4 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlC4x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内结构字段
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11668,7 +11668,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: []i64 = if c { val q: [2]i64 = [3, 4]; val h: Hs = Hs { s: q }; h.s } else { a.as_slice() }; return t[0] }
-//# NKlC5 | 拒绝 | 臂内名义视图
+//# NKlC5 | 拒绝 E0345（2026-11-09 P-25 组 1：先因隐式视图转换报 E0345；原测的块出口规则见 D16 改写版 `NKlC5x`（2026-11-09_r15_d16_rewrite.cases）） | 臂内名义视图
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11737,7 +11737,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val c: bool = true; val t: S = if c { val q: [2]i64 = [3, 4]; S { s: q } } else { S { s: a.as_slice() } }; return t.s[0] }
-//# NDoSv | 接受 | 只含视图 覆写后读旧值
+//# NDoSv | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11806,7 +11806,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: Sv = Sv { t: "abc" }; val d: dyn Tq = r; r = Sv { t: "x" }; return d.q() }
-//# NDoSvf | 接受 | 只含视图 覆写后读旧值
+//# NDoSvf | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11875,7 +11875,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: Sv = Sv { t: "abc" }; val d: dyn Tq = r; r.t = "x"; return d.q() }
-//# NDoSnn | 接受 | 只含视图 覆写后读旧值
+//# NDoSnn | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -11944,7 +11944,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var r: Sn = Sn { s: null }; val d: dyn Tq = r; r = Sn { s: null }; return d.q() }
-//# NDoSna | 接受 | 只含视图 覆写后读旧值
+//# NDoSna | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12013,7 +12013,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sn = Sn { s: a.as_slice() }; val d: dyn Tq = r; r = Sn { s: null }; return d.q() }
-//# NDoDd | 接受 | 只含视图 覆写后读旧值
+//# NDoDd | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12082,7 +12082,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Dd = Dd { d: a.as_slice() }; val d: dyn Tq = r; r = Dd { d: a.as_slice() }; return d.q() }
-//# NDoNest | 接受 | 只含视图 覆写后读旧值
+//# NDoNest | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12151,7 +12151,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Nest = Nest { i: Vo { s: a.as_slice() } }; val d: dyn Tq = r; r = Nest { i: Vo { s: a.as_slice() } }; return d.q() }
-//# NDoVo | 接受 | 只含视图 覆写后读旧值
+//# NDoVo | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：dyn 活跃期内覆写宿主；原期望接受） | 只含视图 覆写后读旧值
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12220,7 +12220,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Vo = Vo { s: a.as_slice() }; val d: dyn Tq = r; r = Vo { s: a.as_slice() }; return d.q() }
-//# NDa1 | 拒绝 | 数组 dyn own 宿主
+//# NDa1 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 数组 dyn own 宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12289,7 +12289,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: [1]dyn Tq = [r]; val k: i64 = sinkSc(own r); return t[0].q() }
-//# NDa2 | 拒绝 | 数组 dyn own 含 Vec
+//# NDa2 | 拒绝 E0202（2026-11-09 P-25 DO-1 第 ⑦ 类：数组元素擦除是借用（台账 D3），3d4d7f4 报 E0211 属码不符（原期望拒绝，补码）） | 数组 dyn own 含 Vec
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12358,7 +12358,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Vv = Vv { s: a.as_slice(), o: mkv7() }; val t: [1]dyn Tq = [r]; val k: i64 = sinkVv(own r); return t[0].q() }
-//# NDa3 | 拒绝 | 数组 dyn 写宿主
+//# NDa3 | 拒绝 E0202（2026-11-09 P-25 DO-1 第 ⑦ 类：数组元素擦除是借用（台账 D3），3d4d7f4 报 E0211 属码不符（原期望拒绝，补码）） | 数组 dyn 写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12427,7 +12427,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Vv = Vv { s: a.as_slice(), o: mkv7() }; val t: [1]dyn Tq = [r]; r.o = mkv7(); return t[0].q() }
-//# NDa4 | 拒绝 | 数组 dyn 视图 Origin
+//# NDa4 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 3：临时视图 a.as_slice() 擦除进数组元素后存入绑定（同 r14/J43）（原期望拒绝，补码）） | 数组 dyn 视图 Origin
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12496,7 +12496,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val t: [1]dyn Tq = [a.as_slice()]; val k: i64 = kv(own a); return t[0].q() }
-//# NDt1 | 拒绝 | 元组 dyn 写宿主
+//# NDt1 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 元组 dyn 写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12565,7 +12565,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: (dyn Tq, i64) = (r, 1); r.n = 5; return 1 }
-//# NDt2 | 拒绝 | 元组 dyn own
+//# NDt2 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 元组 dyn own
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12703,7 +12703,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: (dyn Tq, i64) = (r, 1); return r.n }
-//# NDbr1 | 拒绝 | if 两臂位置擦除
+//# NDbr1 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | if 两臂位置擦除
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12772,7 +12772,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; var r2: Sc = Sc { s: a.as_slice(), n: 2 }; val d: dyn Tq = if true { r } else { r2 }; r.n = 5; return d.q() }
-//# NDbr2 | 拒绝 | if 第二臂写
+//# NDbr2 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | if 第二臂写
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12841,7 +12841,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; var r2: Sc = Sc { s: a.as_slice(), n: 2 }; val d: dyn Tq = if true { r } else { r2 }; r2.n = 5; return d.q() }
-//# NDbr3 | 拒绝 | ?? 右臂写
+//# NDbr3 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | ?? 右臂写
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -12910,7 +12910,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val o: Sc? = null; val d: dyn Tq = o ?? r; r.n = 5; return d.q() }
-//# NDbr4 | 拒绝 | match 臂写
+//# NDbr4 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | match 臂写
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -17604,7 +17604,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 struct Pn2 { w: Nw<S>, n: i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val g = Pn2 { w: own mkn(a.as_slice()), n: kv(own a) }; return g.w.v.s[0] }
-//# NDa6 | 拒绝 | 数组 dyn 覆写宿主
+//# NDa6 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 数组 dyn 覆写宿主
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -17673,7 +17673,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; val t: [1]dyn Tq = [r]; r = Sc { s: a.as_slice(), n: 2 }; return t[0].q() }
-//# NDa7 | 拒绝 | 数组 dyn 宿主出作用域
+//# NDa7 | 拒绝（2026-11-09 P-25 DO-1：t 借块内局部 r，块出口后仍读（§3.1、§3.2 都适用，只断言拒绝）） | 数组 dyn 宿主出作用域
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -17742,7 +17742,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); var t: [1]dyn Tq = [s]; if true { var r: Sc = Sc { s: a.as_slice(), n: 2 }; t = [r]; } return t[0].q() }
-//# NDg5 | 拒绝 | 数组 dyn 非视图宿主 对照
+//# NDg5 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 数组 dyn 非视图宿主 对照
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -17813,7 +17813,7 @@ struct Hs { s: []i64 }
 struct Bx { n: i64 }
 impl Tq for Bx { fn q(self) -> i64 { return self.n } }
 fn f() -> i64 { var b: Bx = Bx { n: 1 }; val t: [1]dyn Tq = [b]; b = Bx { n: 2 }; return t[0].q() }
-//# NDg6 | 拒绝 | 结构 dyn 字段 非视图宿主 对照
+//# NDg6 | 拒绝 E0202（2026-11-09 P-25 DO-1：擦除借宿主位置，活跃期内写、移交或覆写宿主（原期望拒绝，补码）） | 结构 dyn 字段 非视图宿主 对照
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -17953,7 +17953,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Sc = Sc { s: a.as_slice(), n: 1 }; var v: Vec<dyn Tq> = Vec.new(); v.push(r); return 1 }
-//# NDr1 | 接受 | str 记录 返回：只含视图 Static
+//# NDr1 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 1：被调方局部擦除后返回（P25-G2-N1）；原期望接受） | str 记录 返回：只含视图 Static
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18023,7 +18023,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn mk() -> dyn Tq { val r: Sv = Sv { t: "abc" }; return r }
 fn f() -> i64 { val d: dyn Tq = mk(); return d.q() }
-//# NDr2 | 接受 | str 记录 出作用域
+//# NDr2 | 拒绝（2026-11-09 P-25 DO-1：d 借块内局部 r，r 在块出口死亡后仍读 d（core/03 §3.1 基本形 E0203 与 §3.2 E0202 都适用，只断言拒绝）；原期望接受） | str 记录 出作用域
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18092,7 +18092,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var d: dyn Tq = "x"; if true { val r: Sv = Sv { t: "abc" }; d = r; } return d.q() }
-//# NDr3 | 接受 | null 记录 出作用域
+//# NDr3 | 拒绝（2026-11-09 P-25 DO-1：d 借块内局部 r，r 在块出口死亡后仍读 d（core/03 §3.1 基本形 E0203 与 §3.2 E0202 都适用，只断言拒绝）；原期望接受） | null 记录 出作用域
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18161,7 +18161,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); var d: dyn Tq = s; if true { val r: Sn = Sn { s: null }; d = r; } return d.q() }
-//# NDr4 | 接受 | 切片记录 出作用域 对照
+//# NDr4 | 拒绝（2026-11-09 P-25 DO-1：d 借块内局部 r，r 在块出口死亡后仍读 d（core/03 §3.1 基本形 E0203 与 §3.2 E0202 都适用，只断言拒绝）；原期望接受） | 切片记录 出作用域 对照
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18230,7 +18230,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); var d: dyn Tq = s; if true { val r: Vo = Vo { s: s }; d = r; } return d.q() }
-//# NDr5 | 接受 | str 记录 字面量 经形参返回
+//# NDr5 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 1：TrivialCopy 只读形参 Sv 擦除后返回；原期望接受） | str 记录 字面量 经形参返回
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18300,7 +18300,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn k(x: Sv) -> dyn Tq { return x }
 fn f() -> i64 { val d: dyn Tq = k(Sv { t: "abc" }); return d.q() }
-//# NDr6 | 接受 | dyn 字段指向记录 覆写
+//# NDr6 | 拒绝 E0202（2026-11-09 P-25 DO-1 收窄 2：d 借 o，覆写 o；原期望接受） | dyn 字段指向记录 覆写
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18371,7 +18371,7 @@ struct Hs { s: []i64 }
 struct Hs3 { d: Dd }
 impl Tq for Hs3 { fn q(self) -> i64 { return self.d.q() } }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); var r: Vo = Vo { s: a.as_slice() }; var o: Dd = Dd { d: r }; val d: dyn Tq = o; o = Dd { d: r }; return d.q() }
-//# NDr7 | 接受 | dyn 字段记录 出作用域
+//# NDr7 | 拒绝（2026-11-09 P-25 DO-1：d 借块内局部 r，r 在块出口死亡后仍读 d（core/03 §3.1 基本形 E0203 与 §3.2 E0202 都适用，只断言拒绝）；原期望接受） | dyn 字段记录 出作用域
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
@@ -18440,7 +18440,7 @@ fn sinkNest(own v: Nest) -> i64 { return 1 }
 fn gslice(s: []i64) -> i64 { return s[0] }
 struct Hs { s: []i64 }
 fn f() -> i64 { var a: Vec<i64> = mkv7(); val s: []i64 = a.as_slice(); var d: dyn Tq = s; if true { val r: Dd = Dd { d: s }; d = r; } return d.q() }
-//# NDr8 | 接受 | null 记录 返回
+//# NDr8 | 拒绝 E0207（2026-11-09 P-25 DO-1 收窄 1：被调方局部擦除后返回（P25-G2-N1）；原期望接受） | null 记录 返回
 struct S { s: []i64 }
 trait Rd { fn r(self) -> i64 }
 impl Rd for S { fn r(self) -> i64 { return self.s[0] } }
