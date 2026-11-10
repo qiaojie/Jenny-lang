@@ -4103,7 +4103,8 @@ export function checkDeclRules(
       default: {
         // S5b2：分支值位经通用壳拆解（任一臂的值含 iter 调用）
         const sh = shellOf(x);
-        return sh !== null && sh.arms.some((a) => { const v = armValue(a); return v !== null && containsIterCall(v, env, d + 1); });
+        // 臂内的 `p.m()` 要按臂的作用域求值（`if p != null { p.iter() }` 里 p 已窄化）：同一节点只按一种环境求值，不先按外层可空类型写一遍（S2.1b-5 第 3 步，typeOf 写入冲突）
+        return sh !== null && sh.arms.some((a) => { const v = armValue(a); return v !== null && containsIterCall(v, shellArmEnv(a, env, x.span), d + 1); });
       }
     }
   };
@@ -4154,6 +4155,12 @@ export function checkDeclRules(
     }
     return m;
   };
+
+  /** 壳的一个臂里的值表达式（块尾 / 表达式臂）所处的 env：臂的作用域（条件窄化、模式绑定、catch 绑定名），块臂再加块内绑定；成功侧、缺席臂用外层 env */
+  const shellArmEnv = (a: ShellArm, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): ReadonlyMap<string, TypeExpr> =>
+    a.kind === "block" ? blockTailEnv(a.block, armScopeEnv(a.scope, env, span))
+    : a.kind === "expr" ? armScopeEnv(a.scope, env, span)
+    : env;
 
   /** S2.1b-3 复验 B3：数组构造头的长度求值——可求值归一十进制原文，求不出返回 null */
   const evalArrayLenExpr = (len: Expr): string | null => {
@@ -4513,11 +4520,11 @@ export function checkDeclRules(
       let t: TypeExpr | null;
       if (a.kind === "missing") t = null;
       else if (a.kind === "block") {
-        const benv = blockTailEnv(a.block, armScopeEnv(a.scope, env, e.span));
+        const benv = shellArmEnv(a, env, e.span);
         t = a.block.tail !== null ? litTy(a.block.tail, benv)
           : blockDiverges(a.block, benv) ? NEVERTY
           : sh.form === "match" ? VOIDTY : null;
-      } else if (a.kind === "expr") t = litTy(a.expr, armScopeEnv(a.scope, env, e.span));
+      } else if (a.kind === "expr") t = litTy(a.expr, shellArmEnv(a, env, e.span));
       else t = null;
       if (isNeverTy(t)) continue;
       if (t === null) return null;
@@ -6441,13 +6448,13 @@ export function checkDeclRules(
             if (synth(a.expr, env) === null && !literalOnly(a.expr)) reportUnprovable(null, a.expr, env, where);
             break;
           case "block": {
-            const benv = blockTailEnv(a.block, armScopeEnv(a.scope, env, x.span));
+            const benv = shellArmEnv(a, env, x.span);
             if (a.block.tail !== null) assertProvableOperand(a.block.tail, benv, where);
             else if (!blockDiverges(a.block, benv)) diag(E0345, `${where}：分支块没有尾值，void 不能作操作数`, a.block.span);
             break;
           }
           case "expr":
-            assertProvableOperand(a.expr, armScopeEnv(a.scope, env, x.span), where);
+            assertProvableOperand(a.expr, shellArmEnv(a, env, x.span), where);
             break;
         }
       }
