@@ -2,7 +2,7 @@
 
 > **日期：** 2026-11-06
 > **作者：** `claude-acceptance`（只读审计，没有改动现行规范）
-> **依据：** [R15 计划](../plan/s2_1b_r15_structural_plan.md) §2 第 7 条、§5 A1
+> **依据：** [R15 计划](../plan/archive/s2_1b_r15_structural_plan.md) §2 第 7 条、§5 A1
 > **范围：** 2026-11-04～05 期间，实施方提交中改动现行规范卷（`core/`、`next/`、`surface/`）的共 7 个提交：
 > - `devin-impl`：`0310084`（P-24 落地）、`8ee288b`（R9）、`c98742c`（R10）
 > - `grok-impl`：`4abac5d`（R11）、`f3084f8`（R12）、`4fbc7b3`（R13）、`1287f2b`（R14）

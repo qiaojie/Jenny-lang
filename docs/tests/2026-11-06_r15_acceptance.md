@@ -1,7 +1,7 @@
 # R15 分段验收报告
 
 > **验收方：** `claude-acceptance`（只读验收线）
-> **计划：** [R15 分段计划](../plan/s2_1b_r15_structural_plan.md)。每段验收结果写一节，通过的段打 `r15-s<N>-accepted` 标签。
+> **计划：** [R15 分段计划](../plan/archive/s2_1b_r15_structural_plan.md)。每段验收结果写一节，通过的段打 `r15-s<N>-accepted` 标签。
 > **方法：** 每段都在 `git archive` 导出副本上复跑提交态门禁，并另写留出探针（计划 §5 A3），不只用门禁本身准出。
 
 ---

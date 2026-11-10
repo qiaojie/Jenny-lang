@@ -107,7 +107,7 @@
 
 ## R15 分段计划（2026-11-06）
 
-- **用户要求：** 评审 §9 方案后，“先写计划文档，重构要写设计文档和检查清单，可以放到下一步做”。写入 [`docs/plan/s2_1b_r15_structural_plan.md`](../../plan/s2_1b_r15_structural_plan.md)。
+- **用户要求：** 评审 §9 方案后，“先写计划文档，重构要写设计文档和检查清单，可以放到下一步做”。写入 [`docs/plan/archive/s2_1b_r15_structural_plan.md`](../../plan/archive/s2_1b_r15_structural_plan.md)。
 - **评审要点（已写进计划 §2）：** 五项拆成 S0～S6 逐段验收；裁定 2、3.1 先写提案 `P-25`；`jrt` 先于检查器修改；新 Core 的类型载体待裁定；`E0349` 括号规则移到 Surface；网格 v2 的期望值由验收线生成；更正 §9 的三处数字。
 - **新实测（`a84e79d` 导出副本，没有提交）：**
   - 只在 `compat` 里去掉 `[N]T→[]T`、`Vec<T>→[]T`、`String↔str`：`regress` 26/29；E16 多出 E0345 的语料 6 条；E27 2 格、E28 约 22 格变化；`library/`、`benchmarks/` 97 个文件的 E0345 数量不变。
@@ -246,8 +246,8 @@
 
 - **用户指示：** “开始写 S4、S5 设计文档，后面验收有问题就先记下来，等重构完一起修，不要反复返工”。
 - **产出：**
-  - [S4 设计](../../plan/s2_1b_r15_s4_design.md)：Surface / Core 分层；`coreOf` 缓存；`borrow_cfg` 收编；`zero_diff` 比对工具；分 S4a～S4f 六步；待确认 3 项。
-  - [S5 设计](../../plan/s2_1b_r15_s5_design.md)：`ty`、`coerce`、`inst` 节点字段；覆盖不变式（拿不到类型就拒绝）；`checkExprWithWant`；`originOf`；块出口拦截；分 S5a～S5f 六步；待确认 4 项。
+  - [S4 设计](../../plan/archive/s2_1b_r15_s4_design.md)：Surface / Core 分层；`coreOf` 缓存；`borrow_cfg` 收编；`zero_diff` 比对工具；分 S4a～S4f 六步；待确认 3 项。
+  - [S5 设计](../../plan/archive/s2_1b_r15_s5_design.md)：`ty`、`coerce`、`inst` 节点字段；覆盖不变式（拿不到类型就拒绝）；`checkExprWithWant`；`originOf`；块出口拦截；分 S5a～S5f 六步；待确认 4 项。
   - [R15 已知问题台账](../../tests/2026-11-06_r15_deferred_issues.md)：D1～D7。
   - 计划头部、§4 每段流程、§8 第 1 条、S6 行，同步了新的验收方式。
 - **依据：** 设计里的代码数字都在 `8280a9e` 上用 `grep`、`wc` 实测，开工时由实施方 G0 重测。
@@ -271,7 +271,7 @@
 ## S5 设计补充：`decl_check` 骨架与补丁退役（2026-11-06）
 
 - **起因：** 用户问类型判断代码是不是补丁太多、没有正交分解。本线实测了 `decl_check` 的结构：推导和检查拆成几套平行遍历，处理 `if` 的函数近 10 个，字面量判定有 5 个平行版本，`checkLit` 体内报 15 种诊断码；带验收轮次标记的注释，`decl_check` 153 行、`gen` 58 行、`ownership_checker` 23 行。用户随后指示：“这些补丁要在重构中逐步替换掉，可以分步骤实施。”
-- **修订 [S5 设计](../../plan/s2_1b_r15_s5_design.md)：**
+- **修订 [S5 设计](../../plan/archive/s2_1b_r15_s5_design.md)：**
   - 新增 §4.1：`synth` / `check` 骨架，控制流的壳只在 `check` 里处理；派生判定改读 `ty`；规则检查从 `checkLit` 拆出。
   - 新增 §4.2：补丁退役规则。每个补丁先确认有用例，再替换；一个提交只退役一组；S5f 时退役表清零。
   - §7：S5b 拆成 S5b1（骨架，7 类去向逐类迁移）、S5b2（平行遍历退役）、S5b3（拆出规则检查）。
@@ -281,7 +281,7 @@
 ## 评审期间的修订改为暂存（2026-11-06）
 
 - 用户指示：“antigravity 正在评审中，修改先放到临时文件中，等评审完再合并。”
-- `6cad092` 对 S5 设计正文的修订已经撤出，正文恢复为评审起点 `cf2b22a` 的版本。修订存为 [`s2_1b_r15_s5_design_pending.patch`](../../plan/s2_1b_r15_s5_design_pending.patch)（已用 `git apply --check` 确认能干净地重新应用），说明见 [`s2_1b_r15_s5_design_pending.md`](../../plan/s2_1b_r15_s5_design_pending.md)。
+- `6cad092` 对 S5 设计正文的修订已经撤出，正文恢复为评审起点 `cf2b22a` 的版本。修订存为 [`s2_1b_r15_s5_design_pending.patch`](../../plan/archive/s2_1b_r15_s5_design_pending.patch)（已用 `git apply --check` 确认能干净地重新应用），说明见 [`s2_1b_r15_s5_design_pending.md`](../../plan/archive/s2_1b_r15_s5_design_pending.md)。
 - 评审交接文末注明第 11 问暂缓，本轮只评审原来的 10 问。
 - 以后评审期间产生的设计修订都追加到暂存文件，不改正文。
 

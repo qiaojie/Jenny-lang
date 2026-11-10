@@ -1,11 +1,12 @@
 # R15 S4 设计：Surface / Core 分层（纯重构）
 
+> **归档（2026-11-10，验收线）**：✅ 已验收（R15 S4，[R15 验收报告](../../tests/2026-11-06_r15_acceptance.md) §6）。
 > **状态：** ✅ 用户已确认（2026-11-06，见 §9）。开工条件不变：`r15-s3-accepted`。
 > - antigravity 独立评审见文末附录 R，本线回复见附录 S。正文已按回复修订。
 > - 评审期间暂存的“修法性质与补丁指标”一项已经并入 §7、§8。
 > **作者：** `claude-acceptance`，2026-11-06。
 > **依据：**
-> - [不收敛报告](../tests/2026-11-05_s2_1b_3_convergence_report.md) §9.1（裁定一，第一步）；
+> - [不收敛报告](../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9.1（裁定一，第一步）；
 > - [R15 计划](./s2_1b_r15_structural_plan.md) §2 第 4、5、8 条，§3 Q1、Q6，§4 S4 行，§6 影响面，§7 S4 专用验证；
 > - [S5 设计](./s2_1b_r15_s5_design.md)：S4 的接口要为 S5 留位置。
 > - **开工条件：** 标签 `r15-s3-accepted`。比对基准就是这个标签的提交态。
@@ -23,7 +24,7 @@
 - 不改任何语言规则、诊断文案、真值源和生成物。
 - 不给 Core 节点加 `ty` 和 `coerce`（S5 的内容，见 S5 设计 §3）。
 - 不动 `sema/types.ts`、`inferType`，不改 `ownership_checker` 的判定逻辑。
-- 不修台账里的任何问题，台账见 [R15 已知问题台账](../tests/2026-11-06_r15_deferred_issues.md)。重构时发现的新问题也只登记、不修，修了就不是零差异。
+- 不修台账里的任何问题，台账见 [R15 已知问题台账](../../tests/2026-11-06_r15_deferred_issues.md)。重构时发现的新问题也只登记、不修，修了就不是零差异。
 - 不改 `jrt.ts`（运行时）。
 
 ## 2. 现状（`8280a9e` 实测）
@@ -124,7 +125,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 - **标记放在哪里：** `CoreExprBase` 和 `CoreTypeBase` 上都有可选字段 `grouped?: true`（附录 R S4-R2）。`lower` 每剥一层括号就在剥出来的节点上置位，单元素 `TypeTuple` 同理。
 - **谁可以读：** 只有 §2 表里那 10 处判定能读 `grouped`。G1 时实施方列出读取点的代码位置，S4f 用 grep 核对，读取点不能超出这个范围。
-  - 这样限制，是因为一个“到处都能读”的括号标记，等于又开了一个按形状写特判的口子（[实施 SOP](../rules/implementation_sop.md) §4.1）。
+  - 这样限制，是因为一个“到处都能读”的括号标记，等于又开了一个按形状写特判的口子（[实施 SOP](../../rules/implementation_sop.md) §4.1）。
 - **10 处的性质不一样：**
   - **第 1、2、4、7 处是规范要求的行为，** 读 `grouped` 就是规则本身，不算补丁。
   - **第 3、5、6、8、9、10 处规范没有写括号是否透明。** 现在的行为更像是代码碰巧形成的：比如 `for i in (0..3)` 报 `E0312`，`while (true)` 不算发散。S4 照样保持（零差异），但读取点登记为临时措施 T4，问题登记为台账 D12。用户已裁定括号一律透明，S5 按裁定改判，改动属于语义变更；第 9 处的漏检会因此顺带修好。
@@ -205,7 +206,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 - [x] `hir/` 目录删除；`tests/sema/*` 的 `import` 已更新；E19（`tsc`）0 错误。
 - [x] `regress --full`、`--catalog` 全过。
 - [x] 回测目录登记 `zero_diff`（S6 进入正式门禁之前，作为 S4 的一次性证据）。
-- [x] 补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1）：每步跑 `patch_census.py`，与 `r15-s3-accepted` 比较，增减写进日志。
+- [x] 补丁指标（[实施 SOP](../../rules/implementation_sop.md) §4.1）：每步跑 `patch_census.py`，与 `r15-s3-accepted` 比较，增减写进日志。
 - [x] 台账登记：T4（`grouped` 的第 3、5、6、8、9、10 处读取点，代码处标 `// TEMP(T4)`）、D12（这 6 处按裁定在 S5 改为括号透明）。
 
 ## 8. 准出
@@ -235,7 +236,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 ## 附录 R：独立评审（antigravity，2026-11-06）
 
-> **评审任务：** [`T-20261106-r15-s45-review`](../handoff/T-20261106-r15-s45-review.md)
+> **评审任务：** [`T-20261106-r15-s45-review`](../../handoff/T-20261106-r15-s45-review.md)
 > **评审基线：** 分支 `S2.1b-r15` HEAD `cf2b22a`（代码基线 `8280a9e` / `6f68988`），实测数据在 `git archive cf2b22a` 导出副本上采集。
 > **评审结论：** **改后再交**（发现 **2 项 Blocker、1 项 Major、2 项 Minor**；修完下表 `S4-R1`～`S4-R3` 的设计增补后即可交用户确认并进入实施）。
 
@@ -243,11 +244,11 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 
 | 编号 | 级别 | 位置 | 问题 | 依据（`文件:行` 或实测） | 建议 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `S4-R1` | **Blocker** | §4.1、§4.2 | **`TypeExpr` 与 `ConstructHead` 内嵌 `Expr` 子节点，去糖若不递归降低 `TypeExpr` 会直接破坏编译期常量求值与 `typeid`**：`TypeArray.lenExpr?: Expr`、`TypeConstArg.expr: Expr`、`ArrayHead.len: Expr` 均内嵌表达式；尤其文法规定泛型算术常量实参必须带括号 `ConstArgExpr = Literal \| "(" , Expr , ")"`（如 `SmallBuf<i32, (2 + 2)>`），解析结果必然是 `TypeConstArg.expr = GroupExpr(BinaryExpr)`。S4c/S4d/S4e 删除 `type_id.ts:258`、`decl_check.ts:1721`（`evalConstVal`）、`decl_check.ts:3998`（`evalArrayLenExpr`）、`gen.ts:776`（`evalConstExpr`）的 `case "GroupExpr"` 后，若 `core/lower.ts` 未递归降低 `TypeExpr` 内的 `Expr`，`SmallBuf<T, (2 + 2)>` 与 `[(1 + 2)]i32` 会残存 `GroupExpr` 并报 `E0344` 或崩溃。 | [`compiler/src/frontend/surface_ast.ts:157,182,279`](../../compiler/src/frontend/surface_ast.ts#L157)、[`docs/design/specs/next/00_syntax_and_control_flow.md:621`](../design/specs/next/00_syntax_and_control_flow.md#L621)、[`compiler/src/sema/type_id.ts:258`](../../compiler/src/sema/type_id.ts#L258)、[`compiler/src/verify/decl_check.ts:1721,3998`](../../compiler/src/verify/decl_check.ts#L1721)、[`compiler/src/backend/js/gen.ts:776`](../../compiler/src/backend/js/gen.ts#L776) | 在 `core/ast.ts` 中将 `CoreTypeArray.lenExpr`、`CoreTypeConstArg.expr`、`CoreArrayHead.len` 的类型定为 `CoreExpr`，并在 `core/lower.ts` 中提供 `lowerTypeExpr`，对所有声明、语句和表达式上的类型注解递归执行去糖。 |
-| `S4-R2` | **Blocker** | §4.2、§4.3 | **对括号敏感的规则不止 `E0349` 一处，现行代码另有 4 处因“不剥 `GroupExpr`”而改变语义或分支，直接剥除会打破 `zero_diff`**：<br>1. **`E0311` 未标注 `val`/`var` 的名义初值判定（`isNominal`）**：`isNominal` 不剥 `GroupExpr`，`val x = (Point { a: 1 })` 或 `val x = (i64 { 42 })` 现行报 `E0311`，剥括号后变为合法 `ConstructExpr`；<br>2. **`E0313` 一元负号直接作用于整数字面量**：规范要求“一元负号**直接**作用于整数字面量”，`val x: i8 = -(128)` 因内层是 `GroupExpr` 现行按正数 `128` 越界报 `E0313`，剥括号后变成 `-128` 放行；<br>3. **`ForStmt.iter` 语法区间 `for i in (0..10)`**：`decl_check.ts:7166` 与 `desugar.ts:857` 仅在顶层 `iter.kind === "BinaryExpr"` 时走语法区间分支，`(0..10)` 现行走 `Range` 容器值分支；<br>4. **`WhileStmt` 死循环发散判定 `while (true)`（`E0336`）**：`decl_check.ts:4905` 检查 `s.cond.kind === "LiteralExpr"`，不剥 `GroupExpr`。 | [`compiler/src/verify/decl_check.ts:4905,4927-4954,6198,7166`](../../compiler/src/verify/decl_check.ts#L4905)、[`compiler/src/hir/desugar.ts:857`](../../compiler/src/hir/desugar.ts#L857)、[`compiler/src/backend/js/gen.ts:1982`](../../compiler/src/backend/js/gen.ts#L1982)、[`docs/design/specs/next/00_syntax_and_control_flow.md:193-201`](../design/specs/next/00_syntax_and_control_flow.md#L193)、[`docs/design/specs/core/01_types.md:45`](../design/specs/core/01_types.md#L45) | 将 `grouped?: boolean` 统一放到 `CoreExprBase`（`lowerExpr` 遇到 `GroupExpr` 时递归剥壳并在返回的 `CoreExpr` 上置 `grouped: true`）。这样无需按位置特判，且 `E0349`、`E0311`（`isNominal`）、`E0313`（`-(128)`）、`for (a..b)`、`while (true)` 只需检查 `!e.grouped` 即可保持 100% 零差异。 |
-| `S4-R3` | **Major** | §4.2 | **`PipeExpr` 降为 `CallExpr` 的 3 个零差异细节需在 §4.2 写明，且 §4.2 待 G1 核实的 3 项（`(T)`、`InvariantBlock`、`ErrorAny`）已有明确代码结论**：<br>1. **流源 `E0109` 与 `E0349` 分界**：`decl_check.ts:6927-6932` 对未加括号的 `v.iterate() \|> f()` 报 `E0109`（惰性流管道未解禁），而对加括号的 `(v.iterate()) \|> f()` 落入实参 `checkLit` 报 `E0349`。降为 `CallExpr` 后须在 `e.pipe !== undefined` 时先对 `!leftArg.grouped && iterCallInfo(leftArg) !== null` 报 `E0109` 并跳过该实参的 `E0349`；<br>2. **`gen.ts` 管道左端模式合成**：`gen.ts:2358-2363` 对 `IdentExpr` 被调函数按形参声明合成 `insMode = d?.params[insAt]?.mode ?? null`，供 `argDemoted`（`:3290-3294`）区分 `own` / `mut dyn`。S4 阶段 `gen.ts` 在 `e.pipe !== undefined` 时仍须保留该合成；<br>3. **单元素分组类型 `(T)` 与 `W0301`**：`rd_parser.ts:695-709` 将 `(T)` 解析为 `items.length === 1` 的 `TypeTuple`，`type_wellformed.ts:145-166` 借此区分 `heap T?`（报 `W0301`）与 `heap (T?)`（免报）。若 `lower` 直接剥掉单元素 `TypeTuple` 且 `type_wellformed` 迁到 Core，`heap (T?)` 会误报 `W0301`！ | [`compiler/src/verify/decl_check.ts:6927-6932`](../../compiler/src/verify/decl_check.ts#L6927)、[`compiler/src/backend/js/gen.ts:2358-2363,3290-3302`](../../compiler/src/backend/js/gen.ts#L2358)、[`compiler/src/frontend/rd_parser.ts:695-709`](../../compiler/src/frontend/rd_parser.ts#L695)、[`compiler/src/verify/type_wellformed.ts:141-168`](../../compiler/src/verify/type_wellformed.ts#L141) | 1. 在 §4.2 补入 `e.pipe` 的 `E0109` 优先判定与 `gen.ts` `insMode` 合成要求；<br>2. 在 `CoreTypeBase` 上保留 `grouped?: boolean`（单元素 `TypeTuple` 去糖为内层 `T` 并置 `grouped: true`），供 `type_wellformed` 的 `W0301` 判定 `heap (T?)`；<br>3. `InvariantBlock`（结构体成员 `surface_ast.ts:127`）与 `ErrorAny`（错误规范 `surface_ast.ts:116`）均非表达式糖，直接保留为 Core 节点并递归降低其内部表达式。 |
-| `S4-R4` | **Minor** | §4.5、§5 | **`hir/desugar.ts:415` 存在模块级递增计数器 `let narrowSeq = 0`，跨调用不归零**：外部诊断和 `jrt` 结果虽不漂移，但同一进程连续两次调用 `desugarModule` 时，`spec_corpus` 中有 `3 / 492` 个单元（`E0345-P2`、`E0345-P3`、`E0345-P9`）生成的 `__narrow_${n}` 绑定名发生漂移。 | `cf2b22a` 导出副本实测（见下 §R.2 问题 3）及 [`compiler/src/hir/desugar.ts:415`](../../compiler/src/hir/desugar.ts#L415) | S4b/S4e 将 `desugar.ts` 迁为 `verify/borrow_cfg/build.ts` 时，在 `desugarModule`（`buildBorrowCfg`）入口将 `narrowSeq = 0` 归零（或改为上下文局部计数器）。 |
-| `S4-R5` | **Minor** | §2、§4.2、§5 | **规范章节号与矩阵名称引用笔误**：<br>1. §2 表中写 `decl_check.ts` 含 `GroupExpr\|PipeExpr` 26 处，实测 `GroupExpr` 18 处 + `PipeExpr` 8 处 = 26 处，但 §4.3 与 §6 S4d 把“26 处”全写成了 `GroupExpr`；<br>2. §4.2 引用“next/00 §6.3”，实际管道操作符在 [`next/00_syntax_and_control_flow.md` §8（§8.1）](../design/specs/next/00_syntax_and_control_flow.md#L482)（§6.3 为闭包）；<br>3. E29 矩阵参数名为 `--matrix=rule`（[`compiler/tools/regress.ts:123`](../../compiler/tools/regress.ts#L123)），非 `trait`。 | [`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)、[`docs/design/specs/next/00_syntax_and_control_flow.md:482`](../design/specs/next/00_syntax_and_control_flow.md#L482)、[`compiler/tools/regress.ts:121-123`](../../compiler/tools/regress.ts#L121) | 修订相应章节号、计数说明与矩阵名。 |
+| `S4-R1` | **Blocker** | §4.1、§4.2 | **`TypeExpr` 与 `ConstructHead` 内嵌 `Expr` 子节点，去糖若不递归降低 `TypeExpr` 会直接破坏编译期常量求值与 `typeid`**：`TypeArray.lenExpr?: Expr`、`TypeConstArg.expr: Expr`、`ArrayHead.len: Expr` 均内嵌表达式；尤其文法规定泛型算术常量实参必须带括号 `ConstArgExpr = Literal \| "(" , Expr , ")"`（如 `SmallBuf<i32, (2 + 2)>`），解析结果必然是 `TypeConstArg.expr = GroupExpr(BinaryExpr)`。S4c/S4d/S4e 删除 `type_id.ts:258`、`decl_check.ts:1721`（`evalConstVal`）、`decl_check.ts:3998`（`evalArrayLenExpr`）、`gen.ts:776`（`evalConstExpr`）的 `case "GroupExpr"` 后，若 `core/lower.ts` 未递归降低 `TypeExpr` 内的 `Expr`，`SmallBuf<T, (2 + 2)>` 与 `[(1 + 2)]i32` 会残存 `GroupExpr` 并报 `E0344` 或崩溃。 | [`compiler/src/frontend/surface_ast.ts:157,182,279`](../../../compiler/src/frontend/surface_ast.ts#L157)、[`docs/design/specs/next/00_syntax_and_control_flow.md:621`](../../design/specs/next/00_syntax_and_control_flow.md#L621)、[`compiler/src/sema/type_id.ts:258`](../../../compiler/src/sema/type_id.ts#L258)、[`compiler/src/verify/decl_check.ts:1721,3998`](../../../compiler/src/verify/decl_check.ts#L1721)、[`compiler/src/backend/js/gen.ts:776`](../../../compiler/src/backend/js/gen.ts#L776) | 在 `core/ast.ts` 中将 `CoreTypeArray.lenExpr`、`CoreTypeConstArg.expr`、`CoreArrayHead.len` 的类型定为 `CoreExpr`，并在 `core/lower.ts` 中提供 `lowerTypeExpr`，对所有声明、语句和表达式上的类型注解递归执行去糖。 |
+| `S4-R2` | **Blocker** | §4.2、§4.3 | **对括号敏感的规则不止 `E0349` 一处，现行代码另有 4 处因“不剥 `GroupExpr`”而改变语义或分支，直接剥除会打破 `zero_diff`**：<br>1. **`E0311` 未标注 `val`/`var` 的名义初值判定（`isNominal`）**：`isNominal` 不剥 `GroupExpr`，`val x = (Point { a: 1 })` 或 `val x = (i64 { 42 })` 现行报 `E0311`，剥括号后变为合法 `ConstructExpr`；<br>2. **`E0313` 一元负号直接作用于整数字面量**：规范要求“一元负号**直接**作用于整数字面量”，`val x: i8 = -(128)` 因内层是 `GroupExpr` 现行按正数 `128` 越界报 `E0313`，剥括号后变成 `-128` 放行；<br>3. **`ForStmt.iter` 语法区间 `for i in (0..10)`**：`decl_check.ts:7166` 与 `desugar.ts:857` 仅在顶层 `iter.kind === "BinaryExpr"` 时走语法区间分支，`(0..10)` 现行走 `Range` 容器值分支；<br>4. **`WhileStmt` 死循环发散判定 `while (true)`（`E0336`）**：`decl_check.ts:4905` 检查 `s.cond.kind === "LiteralExpr"`，不剥 `GroupExpr`。 | [`compiler/src/verify/decl_check.ts:4905,4927-4954,6198,7166`](../../../compiler/src/verify/decl_check.ts#L4905)、[`compiler/src/hir/desugar.ts:857`](../../../compiler/src/hir/desugar.ts#L857)、[`compiler/src/backend/js/gen.ts:1982`](../../../compiler/src/backend/js/gen.ts#L1982)、[`docs/design/specs/next/00_syntax_and_control_flow.md:193-201`](../../design/specs/next/00_syntax_and_control_flow.md#L193)、[`docs/design/specs/core/01_types.md:45`](../../design/specs/core/01_types.md#L45) | 将 `grouped?: boolean` 统一放到 `CoreExprBase`（`lowerExpr` 遇到 `GroupExpr` 时递归剥壳并在返回的 `CoreExpr` 上置 `grouped: true`）。这样无需按位置特判，且 `E0349`、`E0311`（`isNominal`）、`E0313`（`-(128)`）、`for (a..b)`、`while (true)` 只需检查 `!e.grouped` 即可保持 100% 零差异。 |
+| `S4-R3` | **Major** | §4.2 | **`PipeExpr` 降为 `CallExpr` 的 3 个零差异细节需在 §4.2 写明，且 §4.2 待 G1 核实的 3 项（`(T)`、`InvariantBlock`、`ErrorAny`）已有明确代码结论**：<br>1. **流源 `E0109` 与 `E0349` 分界**：`decl_check.ts:6927-6932` 对未加括号的 `v.iterate() \|> f()` 报 `E0109`（惰性流管道未解禁），而对加括号的 `(v.iterate()) \|> f()` 落入实参 `checkLit` 报 `E0349`。降为 `CallExpr` 后须在 `e.pipe !== undefined` 时先对 `!leftArg.grouped && iterCallInfo(leftArg) !== null` 报 `E0109` 并跳过该实参的 `E0349`；<br>2. **`gen.ts` 管道左端模式合成**：`gen.ts:2358-2363` 对 `IdentExpr` 被调函数按形参声明合成 `insMode = d?.params[insAt]?.mode ?? null`，供 `argDemoted`（`:3290-3294`）区分 `own` / `mut dyn`。S4 阶段 `gen.ts` 在 `e.pipe !== undefined` 时仍须保留该合成；<br>3. **单元素分组类型 `(T)` 与 `W0301`**：`rd_parser.ts:695-709` 将 `(T)` 解析为 `items.length === 1` 的 `TypeTuple`，`type_wellformed.ts:145-166` 借此区分 `heap T?`（报 `W0301`）与 `heap (T?)`（免报）。若 `lower` 直接剥掉单元素 `TypeTuple` 且 `type_wellformed` 迁到 Core，`heap (T?)` 会误报 `W0301`！ | [`compiler/src/verify/decl_check.ts:6927-6932`](../../../compiler/src/verify/decl_check.ts#L6927)、[`compiler/src/backend/js/gen.ts:2358-2363,3290-3302`](../../../compiler/src/backend/js/gen.ts#L2358)、[`compiler/src/frontend/rd_parser.ts:695-709`](../../../compiler/src/frontend/rd_parser.ts#L695)、[`compiler/src/verify/type_wellformed.ts:141-168`](../../../compiler/src/verify/type_wellformed.ts#L141) | 1. 在 §4.2 补入 `e.pipe` 的 `E0109` 优先判定与 `gen.ts` `insMode` 合成要求；<br>2. 在 `CoreTypeBase` 上保留 `grouped?: boolean`（单元素 `TypeTuple` 去糖为内层 `T` 并置 `grouped: true`），供 `type_wellformed` 的 `W0301` 判定 `heap (T?)`；<br>3. `InvariantBlock`（结构体成员 `surface_ast.ts:127`）与 `ErrorAny`（错误规范 `surface_ast.ts:116`）均非表达式糖，直接保留为 Core 节点并递归降低其内部表达式。 |
+| `S4-R4` | **Minor** | §4.5、§5 | **`hir/desugar.ts:415` 存在模块级递增计数器 `let narrowSeq = 0`，跨调用不归零**：外部诊断和 `jrt` 结果虽不漂移，但同一进程连续两次调用 `desugarModule` 时，`spec_corpus` 中有 `3 / 492` 个单元（`E0345-P2`、`E0345-P3`、`E0345-P9`）生成的 `__narrow_${n}` 绑定名发生漂移。 | `cf2b22a` 导出副本实测（见下 §R.2 问题 3）及 [`compiler/src/hir/desugar.ts:415`](../../../compiler/src/hir/desugar.ts#L415) | S4b/S4e 将 `desugar.ts` 迁为 `verify/borrow_cfg/build.ts` 时，在 `desugarModule`（`buildBorrowCfg`）入口将 `narrowSeq = 0` 归零（或改为上下文局部计数器）。 |
+| `S4-R5` | **Minor** | §2、§4.2、§5 | **规范章节号与矩阵名称引用笔误**：<br>1. §2 表中写 `decl_check.ts` 含 `GroupExpr\|PipeExpr` 26 处，实测 `GroupExpr` 18 处 + `PipeExpr` 8 处 = 26 处，但 §4.3 与 §6 S4d 把“26 处”全写成了 `GroupExpr`；<br>2. §4.2 引用“next/00 §6.3”，实际管道操作符在 [`next/00_syntax_and_control_flow.md` §8（§8.1）](../../design/specs/next/00_syntax_and_control_flow.md#L482)（§6.3 为闭包）；<br>3. E29 矩阵参数名为 `--matrix=rule`（[`compiler/tools/regress.ts:123`](../../../compiler/tools/regress.ts#L123)），非 `trait`。 | [`compiler/src/verify/decl_check.ts`](../../../compiler/src/verify/decl_check.ts)、[`docs/design/specs/next/00_syntax_and_control_flow.md:482`](../../design/specs/next/00_syntax_and_control_flow.md#L482)、[`compiler/tools/regress.ts:121-123`](../../../compiler/tools/regress.ts#L121) | 修订相应章节号、计数说明与矩阵名。 |
 
 ---
 
@@ -269,7 +270,7 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 | `tools/fuzz.ts --seed 20261106 --n 3000 --show 0` | 3000 变异体 | **0（字节级一致）** | — | `接受 501（干净 416，未验证 85，缺陷 0/0）；拒绝 1852；疑似误拒率 58.6%（234/399）` |
 | `desugarModule()` 旧 Core AST 序列化快照 | 492 单元 | **3 / 492 漂移** | **漂移** | `E0345-P2.jn`、`E0345-P3.jn`、`E0345-P9.jn` 的 `__narrow_${n}` 序号随调用次数递增 |
 
-- **根因定位：** [`compiler/src/hir/desugar.ts:415`](../../compiler/src/hir/desugar.ts#L415) 定义了模块级可变全局变量 `let narrowSeq = 0;`，在 `isBindStmts` 生成窄化临时绑定 `__narrow_${narrowSeq++}` 时递增，但 `desugarModule()` 入口未归零。虽然不影响外部诊断和 `jrt` 结论，但若测试比对 `borrow_cfg` 快照会因调用顺序产生伪差异，应在 S4b/S4e 顺手归零（见 `S4-R4`）。
+- **根因定位：** [`compiler/src/hir/desugar.ts:415`](../../../compiler/src/hir/desugar.ts#L415) 定义了模块级可变全局变量 `let narrowSeq = 0;`，在 `isBindStmts` 生成窄化临时绑定 `__narrow_${narrowSeq++}` 时递增，但 `desugarModule()` 入口未归零。虽然不影响外部诊断和 `jrt` 结论，但若测试比对 `borrow_cfg` 快照会因调用顺序产生伪差异，应在 S4b/S4e 顺手归零（见 `S4-R4`）。
 - **门禁完备性补充：** S4 §5 表中除了比较 `code + span` 多重集外，建议将 `message` 一并纳入 `zero_diff.ts` 比对（S4 不改任何诊断文案，实测 `message` 也是 100% 确定性的，直接比对 `code + message + span` 无需人工盘点哪些文案拼接了节点信息）。
 
 #### 问题 4：`GroupExpr` 剥除与 `PipeExpr` 脱糖的纯度（S4 §4.2、§4.3）
@@ -340,4 +341,4 @@ lex → parse → Surface AST ─→ Surface 检查（featureGate、syntax_check
 | 问题 3 的建议：诊断文案也纳入比对 | 评审实测文案逐字确定 | 采纳 | §5 |
 | 问题 10 的建议：叶子类型重导出 | — | 采纳 | §4.1 |
 
-**评审没有覆盖、本线补充的：** 修法性质与补丁指标（[实施 SOP](../rules/implementation_sop.md) §4.1，用户在评审期间新增）。已并入 §7、§8：S 和 F 两项只减不增。
+**评审没有覆盖、本线补充的：** 修法性质与补丁指标（[实施 SOP](../../rules/implementation_sop.md) §4.1，用户在评审期间新增）。已并入 §7、§8：S 和 F 两项只减不增。

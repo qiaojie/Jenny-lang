@@ -1,13 +1,14 @@
 # S2.1b-4 D56 结构设计：类型身份按声明，不按末段字面名字
 
+> **归档（2026-11-10，验收线）**：✅ 已验收。按本设计实施的 `T-20261110-s2-1b-4-d56` 经一次定点返工后通过（[b-4 验收报告](../../tests/2026-11-10_s2_1b_4_acceptance.md) §12、§13），D48、D56～D58 关闭。
 > **状态**：v3，**已通过**（2026-11-10：验收线定点复核通过，见附录 R3；用户确认设计，并按验收线建议裁定 §10 的 5 项）。v1（`9bb79a8`）评审见附录 R，回应见附录 A.v2；v2（`73b8e22`）复审见附录 R2，回应见附录 A.v3。
-> **作者**：v1 antigravity；v2、v3 由 claude-code 代为修订（用户 2026-11-10 指定）。任务 [`T-20261110-s2-1b-4-d56-design`](../handoff/T-20261110-s2-1b-4-d56-design.md)
-> **实施承接**：[`T-20261110-s2-1b-4-d56`](../handoff/T-20261110-s2-1b-4-d56.md)（本设计复审通过、用户确认后开工）
-> **关联台账**：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md)（D48、D56、D57、D58）
-> **关联验收报告**：[`docs/tests/2026-11-10_s2_1b_4_acceptance.md`](../tests/2026-11-10_s2_1b_4_acceptance.md) §11
-> **规范依据**：[`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §1、§4.2、§4.3、§7 及附录 A；[`core/01_types.md`](../design/specs/core/01_types.md) §1.4；[`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §2.1；[`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §2.2；[`next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md)
+> **作者**：v1 antigravity；v2、v3 由 claude-code 代为修订（用户 2026-11-10 指定）。任务 [`T-20261110-s2-1b-4-d56-design`](../../handoff/T-20261110-s2-1b-4-d56-design.md)
+> **实施承接**：[`T-20261110-s2-1b-4-d56`](../../handoff/T-20261110-s2-1b-4-d56.md)（本设计复审通过、用户确认后开工）
+> **关联台账**：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md)（D48、D56、D57、D58）
+> **关联验收报告**：[`docs/tests/2026-11-10_s2_1b_4_acceptance.md`](../../tests/2026-11-10_s2_1b_4_acceptance.md) §11
+> **规范依据**：[`surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §1、§4.2、§4.3、§7 及附录 A；[`core/01_types.md`](../../design/specs/core/01_types.md) §1.4；[`core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §2.1；[`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §2.2；[`next/10_builtins_registry.md`](../../design/specs/next/10_builtins_registry.md)
 > **代码基线**：`b41d9e1`。编译器、运行时、库自 `36099d0` 起没有改动（`git diff --stat 36099d0 HEAD -- compiler/src compiler/runtime library` 为空）。文中行号都是这个提交上的。
-> **实测约定**：文中“实测”都是在 `compiler/` 下用 `node src/jenny.ts check <单元>/case.jn --ai-json` 跑出来的，命令与逐条结果见[任务日志](../log/tasks/T-20261110-s2-1b-4-d56-design.md) §5。没有实测的断言标“按代码阅读”。
+> **实测约定**：文中“实测”都是在 `compiler/` 下用 `node src/jenny.ts check <单元>/case.jn --ai-json` 跑出来的，命令与逐条结果见[任务日志](../../log/tasks/T-20261110-s2-1b-4-d56-design.md) §5。没有实测的断言标“按代码阅读”。
 
 ---
 
@@ -37,7 +38,7 @@
 
 ### 2.1 解析入口：`ModulePaths`
 
-[`compiler/src/resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts)：
+[`compiler/src/resolve/module_paths.ts`](../../../compiler/src/resolve/module_paths.ts)：
 
 | 事实 | 出处 |
 | :-- | :-- |
@@ -48,11 +49,11 @@
 | `members(modPath)` 读一个模块文件，收 `vis` 为 `pub` 或 `pkg` 的声明，不分包；私有声明（无修饰符）不收 | 第 96–124 行，过滤在第 107 行 |
 | `pub import` 重导出的成员直接沿用源模块的 `ModuleMember` 对象，所以 `member.modPath` 始终是声明所在的模块 | 第 114–117 行 |
 | 歧义由 `ambiguous(segs)` 判，调用方报 `E0350` | 第 81–83 行 |
-| `ModulePaths` 只拿到 `ModuleFile`，拿不到包信息 | 构造函数第 47 行；[`sema/check.ts`](../../compiler/src/sema/check.ts) 第 90–91 行传的是 `coreOf(m.file)` |
+| `ModulePaths` 只拿到 `ModuleFile`，拿不到包信息 | 构造函数第 47 行；[`sema/check.ts`](../../../compiler/src/sema/check.ts) 第 90–91 行传的是 `coreOf(m.file)` |
 
 ### 2.2 resolver
 
-[`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts)：
+[`compiler/src/resolve/resolver.ts`](../../../compiler/src/resolve/resolver.ts)：
 
 - **类型位置已经走 `ModulePaths`，但结果没有传下去。** `checkTypeName`（第 202–221 行）对首段是模块的多段路径调 `paths.ambiguous` 和 `paths.resolve`，只用来报错：歧义 `E0350`，`missing` 报 `E0347`，整条是模块报 `E0347`，成员不是类型报 `E0347`。没有按路径段数放行的分支。
   - 实测：`fn f(e: std.io.NoSuchType)` 报 `E0347`（v1 说漏报，不属实）。
@@ -62,10 +63,10 @@
 
 ### 2.3 检查器索引与判等
 
-[`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)：
+[`compiler/src/verify/decl_check.ts`](../../../compiler/src/verify/decl_check.ts)：
 
 - **索引按裸名，本地与外部混在一张表里。**
-  - `checkDeclRules` 第 1481 行 `buildIndex([file, ...blueprints])`；`blueprints` 是 [`check.ts`](../../compiler/src/sema/check.ts) 第 87 行的 `[...coreBps, ...externalDecls]`。
+  - `checkDeclRules` 第 1481 行 `buildIndex([file, ...blueprints])`；`blueprints` 是 [`check.ts`](../../../compiler/src/sema/check.ts) 第 87 行的 `[...coreBps, ...externalDecls]`。
   - `buildIndex`（第 447 行起）的登记循环（第 594 行起）用 `idx.structs.set(d.name, d)`、`idx.enums.set(d.name, d)`、`idx.fns.set(d.name, d)`，后登记的覆盖先登记的。
   - 变体另有裸名兜底：`if (!idx.variants.has(v.name)) idx.variants.set(v.name, …)`（第 607 行）。
   - 方法、运算符、`impl` 关系的键是 `${owner}.${name}`，`owner` 取 `forType` 或 `target` 的末段（第 621–622 行；`forType` 为空时用 `target` 的路径现拼一个 `TypeName`）。
@@ -94,16 +95,16 @@
 另有两条同根因、但不在交接范围里的现象，列入 §10 待裁定：
 
 - **函数也按裸名混表。** 本地 `fn open() -> str` 加 `import lib.a`（`lib.a` 有 `pub fn open() -> i64`，没有成员导入），本地调用 `open()` 被当成 `lib.a` 的，报 “`i64` 不能进入 `str`”。
-- **孤儿规则按裸名找属主。** 本地 `struct TcpStream` 加 `import std.net`，`std.net` 蓝图里的 `impl TcpStream` 被报 `E0513`（“类型属包 b2，不得在包 std 内编写固有 impl”）。出处 [`module/package.ts`](../../compiler/src/module/package.ts) 第 838–839 行 `declOwner(pkg, "type", targetName)`。
+- **孤儿规则按裸名找属主。** 本地 `struct TcpStream` 加 `import std.net`，`std.net` 蓝图里的 `impl TcpStream` 被报 `E0513`（“类型属包 b2，不得在包 std 内编写固有 impl”）。出处 [`module/package.ts`](../../../compiler/src/module/package.ts) 第 838–839 行 `declOwner(pkg, "type", targetName)`。
 
 ### 2.5 运行期
 
 - **装载范围分两种。**
-  - 工具（`spec_corpus.ts` 第 248–250 行、`zero_diff.ts` 第 62 行）只把本单元的文件交给 `generateJs`（[`backend/js/run.ts`](../../compiler/src/backend/js/run.ts) 第 104 行）。外部模块的函数走 `rt.extern`（[`gen.ts`](../../compiler/src/backend/js/gen.ts) 第 3168–3174 行）。
-  - 命令行 `jenny run`（[`jenny.ts`](../../compiler/src/jenny.ts) 第 159–166 行）把 `reachableModules` 找到的同包和依赖 `.jn` 一起交给 `generateJs`，多个模块在同一个 VM 里。验收线实测：同包两个模块各有一个 `Msg`，运行期今天就混（附录 R2 的 R2-M1）。
+  - 工具（`spec_corpus.ts` 第 248–250 行、`zero_diff.ts` 第 62 行）只把本单元的文件交给 `generateJs`（[`backend/js/run.ts`](../../../compiler/src/backend/js/run.ts) 第 104 行）。外部模块的函数走 `rt.extern`（[`gen.ts`](../../../compiler/src/backend/js/gen.ts) 第 3168–3174 行）。
+  - 命令行 `jenny run`（[`jenny.ts`](../../../compiler/src/jenny.ts) 第 159–166 行）把 `reachableModules` 找到的同包和依赖 `.jn` 一起交给 `generateJs`，多个模块在同一个 VM 里。验收线实测：同包两个模块各有一个 `Msg`，运行期今天就混（附录 R2 的 R2-M1）。
   - `jenny run` 不做语义检查（台账 D59），所以生成之前不一定跑过 resolver。
 - 运行期的枚举、记录值只带裸类型名 `t`。`jrt` 用它做这些事：
-  - 变体模式匹配比较 `e.t !== pat.t`（[`runtime/jrt.ts`](../../compiler/runtime/jrt.ts) 第 3761 行）；
+  - 变体模式匹配比较 `e.t !== pat.t`（[`runtime/jrt.ts`](../../../compiler/runtime/jrt.ts) 第 3761 行）；
   - 相等比较 `a.t !== b.t`（第 2169 行）；
   - 方法、运算符、字段顺序、变体表按 `v.t` 查（第 1265、1970、2189、2313 行等）；
   - `dynCast` 比较 `e.t === name`（第 1228 行）。
@@ -113,7 +114,7 @@
 
 ### 2.6 包与可见性
 
-- `LoadedModule.pkgDir` 是包的唯一标识（[`package.ts`](../../compiler/src/module/package.ts) 第 56 行，`packageOf` 第 92 行）。
+- `LoadedModule.pkgDir` 是包的唯一标识（[`package.ts`](../../../compiler/src/module/package.ts) 第 56 行，`packageOf` 第 92 行）。
 - 导入处的 `E0504` 在 `checkModuleGraph` 里按 `packageOf` 判同包（第 1085–1135 行）。
 - `LoadedPackage.byPath` 以模块路径为键（第 77 行），`ModulePaths.byPath` 同样（`module_paths.ts` 第 50 行）。两处都是先登记的生效，**没有找到拒绝重名的地方**；`package.ts` 第 601–611、673 行还按包名、文件名、依赖别名登记多个键。两个依赖包用了相同的模块头时，后一个在解析里不可达。
 - 实测（夹具 `lib.a` 有私有 `fn hidden`、`pkg fn inner`、`pub fn open`）：
@@ -137,25 +138,25 @@
 | :-- | :-- | :-- |
 | 有 `module` 头的模块里的声明（本单元或外部） | `<模块路径>:<声明名>` | `std.io:IoError`、`lib.a:Msg`、`case:Point` |
 | 没有 `module` 头的单元里的声明 | `<main>:<声明名>` | `<main>:IoError` |
-| 内建类型、内建 trait、内建错误类型（[next/10](../design/specs/next/10_builtins_registry.md)） | 裸名，不含 `:` | `i64`、`Vec`、`String`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`Eq` |
+| 内建类型、内建 trait、内建错误类型（[next/10](../../design/specs/next/10_builtins_registry.md)） | 裸名，不含 `:` | `i64`、`Vec`、`String`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`Eq` |
 | 泛型形参、常量形参、`Self` | 没有键 | 仍按词法作用域里的名字比较（`ctx.typeParams`） |
 | 未装载模块上的类型（外部成员） | `?<完整导入路径>.<其余段>` | `?geo.shapes.Point`，规则见 §3.4 |
 
 说明：
 
 1. **本地声明与外部声明用同一种键。** 键只取决于声明所在的模块，不取决于从哪个单元看它。同一个模块作为被检单元时和作为依赖时，键相同。v1 的 `<local>` 前缀做不到这一点，改掉。
-2. **`<main>`** 取自 [next/01 §2.2](../design/specs/next/01_traits_and_generics.md)“单文件模式取 `<main>`”。没有模块头的文件进不了 `ModulePaths.byPath`（`module_paths.ts` 第 49–50 行），不会被别的模块引用，所以 `<main>` 只出现在被检单元自己身上。
+2. **`<main>`** 取自 [next/01 §2.2](../../design/specs/next/01_traits_and_generics.md)“单文件模式取 `<main>`”。没有模块头的文件进不了 `ModulePaths.byPath`（`module_paths.ts` 第 49–50 行），不会被别的模块引用，所以 `<main>` 只出现在被检单元自己身上。
 3. **内建名不会与用户声明撞。** 顶层声明与内建名重名在声明处报 `E0317`（`resolver.ts` 第 116–124 行）。实测 `struct Vec`、`struct String`、`struct Range` 都报 `E0317`。用户声明的键必含 `:`，内建键必不含。
 4. **键里没有 `pkg_id`。** next/01 §2.2 的 `PkgModKey` 是 `<pkg_id>::<mod_path>`。本设计的键只用模块路径，前提是一次构建里模块路径不重复。这个前提今天没有被强制（§2.6）：两个依赖包用了相同的模块头时，解析只看得到先登记的那个，另一个包自己内部的声明会与它得到相同的键。列为已知限制（§11）。键只由一个函数 `declKeyOf(modKey, name)` 拼出，将来加 `pkg_id` 改一处。
-5. **与 `typeid` 的关系。** [`sema/type_id.ts`](../../compiler/src/sema/type_id.ts) 第 772–774 行算 `PkgModKey` 时，多段路径取“写法里的前缀”（`<main>::${t.path.slice(0, -1).join(".")}`）。按代码阅读，同一个类型写成 `io.IoError` 和 `std.io.IoError` 会得到不同的 `typeid`。`TypeQueryContext.ownerPkgMod`（第 76 行）是为“按声明归属”留的口，但它的签名只收裸名（`(declName: string) => string | null`），照原样用就是按裸名回查。本设计把它改为收节点：`ownerPkgMod?: (t: TypeName) => string | null`，实现是从 `keyOf(t)` 取模块键，调用点（第 773 行）传 `t`。`<pkg_id>` 部分维持 `type_id.ts` 现有的 `<main>` 占位。`typeid` 的值经 `generateJs` 的 `typeQuery` 进运行期（`run.ts` 第 104 行），影响面见 §8.1。第 4 批给一条先红用例：`typeid<io.IoError>()` 与 `typeid<std.io.IoError>()` 相等。
+5. **与 `typeid` 的关系。** [`sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) 第 772–774 行算 `PkgModKey` 时，多段路径取“写法里的前缀”（`<main>::${t.path.slice(0, -1).join(".")}`）。按代码阅读，同一个类型写成 `io.IoError` 和 `std.io.IoError` 会得到不同的 `typeid`。`TypeQueryContext.ownerPkgMod`（第 76 行）是为“按声明归属”留的口，但它的签名只收裸名（`(declName: string) => string | null`），照原样用就是按裸名回查。本设计把它改为收节点：`ownerPkgMod?: (t: TypeName) => string | null`，实现是从 `keyOf(t)` 取模块键，调用点（第 773 行）传 `t`。`<pkg_id>` 部分维持 `type_id.ts` 现有的 `<main>` 占位。`typeid` 的值经 `generateJs` 的 `typeQuery` 进运行期（`run.ts` 第 104 行），影响面见 §8.1。第 4 批给一条先红用例：`typeid<io.IoError>()` 与 `typeid<std.io.IoError>()` 相等。
 
 ### 3.2 挂在哪里
 
-- `TypeName`（[`core/ast.ts`](../../compiler/src/core/ast.ts) 第 152–156 行）加两个可选只读字段：
+- `TypeName`（[`core/ast.ts`](../../../compiler/src/core/ast.ts) 第 152–156 行）加两个可选只读字段：
   - `declKey?: string`：路径指到的类型声明的键。路径在类型之后还有成员段时（模式和构造头里的 `io.IoError.BrokenPipe`），是宿主类型的键。
   - `declSegs?: number`：路径里“模块前缀 + 类型名”占的段数。之后的段是类型成员（变体、关联类型）。
 - `NON_CHILD_KEYS`（`core/ast.ts` 第 78 行，现有 `span`、`ty`、`coerce`、`inst`、`iterFn`、`itemTy`、`secondTy`、`binderTy`、`ext`）加 `declKey`、`declSegs`。反射遍历、序列化、结构比较跳过它们，与 `ty` 同等对待。
-- resolver 在 Core 节点上写。`check.ts` 第 85–91 行先 `coreOf` 再 `resolveModule`，`coreOf` 按节点记忆（[`core/lower.ts`](../../compiler/src/core/lower.ts) 第 21–54 行），`gen` 取到的是同一批节点。Surface 的 `TypeName`（`frontend/surface_ast.ts` 第 38–42 行）不加字段。
+- resolver 在 Core 节点上写。`check.ts` 第 85–91 行先 `coreOf` 再 `resolveModule`，`coreOf` 按节点记忆（[`core/lower.ts`](../../../compiler/src/core/lower.ts) 第 21–54 行），`gen` 取到的是同一批节点。Surface 的 `TypeName`（`frontend/surface_ast.ts` 第 38–42 行）不加字段。
 - **取键只有一个入口** `keyOf(t: TypeName): string`，返回 `t.declKey ?? lastSeg(t)`。没有键的 `TypeName` 只能是内建名、泛型形参、`Self`、检查器哨兵（`<opaque>`、`<ext_opaque>`），它们的末段名本身就是键或作用域名，不会与任何用户声明的键相等（用户键必含 `:`）。这一条靠 §4.4 的覆盖断言守住。
 
 ### 3.3 五种写法得到同一个键
@@ -212,7 +213,7 @@
    ```
 
    `checkImport` 要多返回它解析到的 `modPath`（今天是函数内的局部量，第 183–188 行）。别名表的值是路径集合，`import std.{io}` 与 `import std.io` 同时出现时集合里只有一个 `std.io`，不产生歧义。
-   - 之后 `paths.resolve(["io", …])`、`paths.ambiguous`、`paths.interpretations` 对两种导入写法没有区别。E34 的独立判定（[`tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts) 第 64 行）用的是同一个类，随之覆盖。
+   - 之后 `paths.resolve(["io", …])`、`paths.ambiguous`、`paths.interpretations` 对两种导入写法没有区别。E34 的独立判定（[`tools/skip_gate.ts`](../../../compiler/tools/skip_gate.ts) 第 64 行）用的是同一个类，随之覆盖。
 2. **D57 包信息。** 见 §6.1。
 3. **类型键。** 加 `keyOfMember(m: ModuleMember): string`，返回 `declKeyOf(m.modPath, m.name)`。类型位置、值位置、成员导入都从它取键。
 
@@ -303,9 +304,9 @@
 
 | 文件 | 行数 | 分组与改法 |
 | :-- | --: | :-- |
-| [`verify/predicates.ts`](../../compiler/src/verify/predicates.ts) | 12 | 第 142 行是定义。其余 11 行（`219`、`254`、`306`、`340`、`373`、`407`、`439`、`472`、`508`、`549`、`600`）用名字查 `ix.struct` / `ix.enum` / `ix.typeAlias` 或比内建集合。改 `keyOf`，`decl_check` 构造谓词索引（`baseIndex(idx)`，第 1482 行）时按键提供。内建集合的比较结果不变 |
-| [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) | 20 | **全部改按键**，见表后说明 |
-| [`backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) | 31 | 见 §5.3 |
+| [`verify/predicates.ts`](../../../compiler/src/verify/predicates.ts) | 12 | 第 142 行是定义。其余 11 行（`219`、`254`、`306`、`340`、`373`、`407`、`439`、`472`、`508`、`549`、`600`）用名字查 `ix.struct` / `ix.enum` / `ix.typeAlias` 或比内建集合。改 `keyOf`，`decl_check` 构造谓词索引（`baseIndex(idx)`，第 1482 行）时按键提供。内建集合的比较结果不变 |
+| [`verify/effect_inferencer.ts`](../../../compiler/src/verify/effect_inferencer.ts) | 20 | **全部改按键**，见表后说明 |
+| [`backend/js/gen.ts`](../../../compiler/src/backend/js/gen.ts) | 31 | 见 §5.3 |
 
 **`effect_inferencer.ts` 的说明**（v2 写“保留裸名，只会多算”，不成立，改掉）：
 
@@ -589,7 +590,7 @@ pub fn take(m: Msg) -> i64 { return 1 }
 
 基线（`b41d9e1`，`python3 docs/tests/patch_census.py compiler`，本次实测）：S 47、F 21、T 6、R 263、W 99、K 34、G 9，与验收报告 §11.1 相同。
 
-指标含义按[实施 SOP](../rules/implementation_sop.md) §4.1 与脚本头注：S 按语法形状分派的行，F 这些分派散落的函数数，T 以 AST 节点为键的旁注表，R 轮次标记注释，W 对表达式种类做 `switch` 的遍历入口，K 类上的可变成员字段，G 读语法糖标记的行。
+指标含义按[实施 SOP](../../rules/implementation_sop.md) §4.1 与脚本头注：S 按语法形状分派的行，F 这些分派散落的函数数，T 以 AST 节点为键的旁注表，R 轮次标记注释，W 对表达式种类做 `switch` 的遍历入口，K 类上的可变成员字段，G 读语法糖标记的行。
 
 | 项 | 预计 | 理由 |
 | :-- | :-- | :-- |
