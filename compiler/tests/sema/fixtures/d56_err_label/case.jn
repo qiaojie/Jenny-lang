@@ -1,0 +1,3 @@
+module case
+
+fn g() -> i64 ! Msg { raise Msg.X }

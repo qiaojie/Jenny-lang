@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub error Msg { X, Y }
+pub fn g() -> i64 ! Msg
+```
+
+```jenny_test
+g() => err(Msg)
+```

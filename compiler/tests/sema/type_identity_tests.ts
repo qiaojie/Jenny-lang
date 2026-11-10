@@ -4,6 +4,9 @@
 // 规范语料覆盖诊断码（E0345 矩阵）；这里只放语料断言不到的内部结果。
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -94,4 +97,27 @@ fn f(a: io.IoError, b: std.io.IoError, c: IoError) -> i64 { return 1 }
     assert.notEqual(ids[0], ids[2], "本地 IoError 不是 std.io.IoError");
     assert.equal(canonicalTypeParts(tys[0]!, ctx).pkgModKey, canonicalTypeParts(tys[1]!, ctx).pkgModKey);
   });
+});
+
+/** 走 `jenny run` 的装载路径（可达的同包模块并进同一个 VM，不经检查器）；返回 JSON 结果 */
+function jennyRun(file: string, args: string[]): { unsupported: string[]; outcomes: { name: string; kind: string; detail: string }[] } {
+  const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const r = spawnSync(process.execPath, ["src/jenny.ts", "run", file, ...args, "--json"], { cwd: compilerDir, encoding: "utf8" });
+  return JSON.parse(r.stdout) as { unsupported: string[]; outcomes: { name: string; kind: string; detail: string }[] };
+}
+
+test("D56 运行期（多模块）：同包两个模块各有同名 struct、同名函数，经 jenny run 装进同一个 VM 不混", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_multimod");
+  // main 里的 assert 断言 a.Msg 与 b.Msg 各自的字段值（7 与 40+1）；此前后一个模块的 Msg 覆盖前一个，a.mk() 报“缺字段 w”
+  const r = jennyRun(join(dir, "case.jn"), ["--fn", "main"]);
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.outcomes.map((o) => o.kind), ["pass"]);
+});
+
+test("D56 运行期（单模块）：蓝图断言 `=> err(Msg)` 比较运行期错误类型标签，本地类型的标签不变", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_err_label");
+  const r = jennyRun(join(dir, "case.jn"), []);
+  assert.deepEqual(r.unsupported, []);
+  assert.equal(r.outcomes.length, 1);
+  assert.equal(r.outcomes[0]!.kind, "pass");
 });
