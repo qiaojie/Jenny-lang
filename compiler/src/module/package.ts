@@ -811,14 +811,36 @@ export function cyclicModules(pkg: LoadedPackage): Set<LoadedModule> {
 export const E0513 = "E0513_ORPHAN_IMPL";
 const FIX_E0513 = "impl Trait for Type 须声明在 trait 所属包或 type 所属包内（next/01 §1.4 包级孤儿规则）——把 impl 移到任一方包内。";
 
-function declOwner(pkg: LoadedPackage, kind: "trait" | "type", name: string): LoadedModule | null {
-  const kinds = kind === "trait" ? ["TraitDecl"] : ["StructDecl", "EnumDecl", "ErrorDecl"];
-  for (const m of pkg.modules) {
-    for (const it of m.file.items) {
-      if (kinds.includes(it.kind) && "name" in it && it.name === name) return m;
-    }
-  }
-  return null;
+/**
+ * 类型名节点指到的声明所在的模块（S2.1b-4 D56，裁定 2）：按名字解析写在节点上的身份键 `<模块键>:<名>` 找，不按末段名去包里碰运气——
+ * 本地同名类型不再被判成另一个包的类型。内建名（没有键）与蓝图不可用的外部成员（`?` 键）没有属主模块
+ */
+function declOwner(pkg: LoadedPackage, t: KeyedType | undefined): LoadedModule | null {
+  const base = typeBase(t);
+  const key = base?.declKey;
+  if (key === undefined || key.startsWith("?")) return null;
+  const i = key.lastIndexOf(":");
+  if (i < 0) return null;
+  const mod = key.slice(0, i);
+  if (mod === "<main>") return pkg.entry;
+  return pkg.byPath.get(mod) ?? null;
+}
+
+/** 孤儿规则读的类型节点：名字解析写过 `declKey` 的 Core 节点 */
+interface KeyedType {
+  readonly kind: string;
+  readonly path?: readonly string[];
+  readonly inner?: unknown;
+  readonly declKey?: string;
+}
+
+/** 引用构造器包着的类型取内层的名字节点 */
+function typeBase(t: KeyedType | undefined): KeyedType | undefined {
+  if (t === undefined) return undefined;
+  if (t.kind === "TypeName") return t;
+  const inner = t.inner;
+  if (inner !== null && typeof inner === "object" && "kind" in (inner as object)) return typeBase(inner as KeyedType);
+  return undefined;
 }
 
 function typeBaseName(t: { readonly kind: string; readonly path?: readonly string[]; readonly inner?: unknown }): string {
@@ -828,15 +850,18 @@ function typeBaseName(t: { readonly kind: string; readonly path?: readonly strin
   return "";
 }
 
-/** next/01 §1.4 包级孤儿规则：按 pkg_id（packageOf）而非包名字符串比对属主 */
-export function checkOrphanImpls(pkg: LoadedPackage): PkgDiag[] {
+/**
+ * next/01 §1.4 包级孤儿规则：按 pkg_id（packageOf）而非包名字符串比对属主。
+ * `itemsOf` 给出模块的顶层声明——要读名字解析写过身份键的 Core 节点（`check.ts` 传 `coreOf`），默认读 Surface 节点（没有键，属主一律查不到）
+ */
+export function checkOrphanImpls(pkg: LoadedPackage, itemsOf: (m: LoadedModule) => readonly { readonly kind: string }[] = (m) => m.file.items): PkgDiag[] {
   const diags: PkgDiag[] = [];
   for (const m of pkg.modules) {
-    for (const it of m.file.items) {
-      if (it.kind !== "ImplDecl") continue;
+    for (const it0 of itemsOf(m)) {
+      if (it0.kind !== "ImplDecl") continue;
+      const it = it0 as unknown as { readonly target: KeyedType & { readonly path: readonly string[] }; readonly forType: (KeyedType & { readonly kind: string }) | null; readonly span: SourceSpan };
       if (it.forType === null) {
-        const targetName = it.target.path[it.target.path.length - 1] ?? "";
-        const typeMod = targetName !== "" ? declOwner(pkg, "type", targetName) : null;
+        const typeMod = declOwner(pkg, it.target);
         if (typeMod !== null && packageOf(typeMod) !== packageOf(m)) {
           diags.push({
             code: E0513,
@@ -849,8 +874,8 @@ export function checkOrphanImpls(pkg: LoadedPackage): PkgDiag[] {
       }
       const traitName = it.target.path.join(".");
       const typeName = typeBaseName(it.forType);
-      const traitMod = declOwner(pkg, "trait", traitName.split(".").pop() ?? traitName);
-      const typeMod = typeName !== "" ? declOwner(pkg, "type", typeName) : null;
+      const traitMod = declOwner(pkg, it.target);
+      const typeMod = declOwner(pkg, it.forType);
       if (traitMod === null && typeMod === null) continue;
       const pImpl = packageOf(m);
       const pTrait = traitMod !== null ? packageOf(traitMod) : null;

@@ -1,0 +1,14 @@
+// case: E0350-N3
+// spec: surface/02 §7 第 7 条（台账 D51，用户 2026-11-10 裁定）：一个导入路径的首段与另一个导入的末段同名——`import shapes.util` 加 `import geo.shapes`，只写 `shapes.area()` 有歧义
+// expect: E0350
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员驱动未装载包
+
+import shapes.util
+import geo.shapes
+
+fn bad() -> i64 {
+  val a: i64 = shapes.area(1)
+  return 1
+}

@@ -36,6 +36,19 @@ export function skip(rule: string, category: SkipCategory, site: string): void {
   events.push({ rule, category, site });
 }
 
+/**
+ * 门禁内跳过点的归属切片（S2.1b-4 第 6 步，P-22 §2.6）：`gated` 类每个跳过点写明由哪一片放开；放开时必须同时补类型，
+ * 否则该点退成静默放行。存储域构造器按 next_full_implementation_plan §4 的切片表；宿主名按其所属特性。
+ */
+export const GATED_CTOR_OWNER: Readonly<Record<string, string>> = {
+  handle: "S2.2", borrow: "S2.2", arena: "S2.3", gc: "S2.4", shared: "S3.3", raw: "S4.1",
+};
+export function gatedOwnerOfHost(name: string): string {
+  if (name === "BumpArena") return "S2.3";
+  if (name === "ThreadLocal" || name === "FiberLocal") return "S3.4";
+  return "S3.3"; // Fiber / FiberScope / 锁 / 通道 / Atomic / WaitGroup 等并发原语（S3.1–S3.3，按 S3.3 记账）
+}
+
 export function resetSkips(): void {
   events.length = 0;
 }

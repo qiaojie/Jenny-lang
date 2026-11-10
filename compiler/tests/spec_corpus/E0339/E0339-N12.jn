@@ -1,0 +1,10 @@
+// case: E0339-N12
+// spec: surface/01 §7、P-22 §2.6（S2.1b-4 第 3 步：枚举值的未声明方法）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+enum E { A(i64), B }
+fn bad(e: E) -> i64 {
+  return e.nope()
+}

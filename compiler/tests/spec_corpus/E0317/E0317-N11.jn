@@ -1,0 +1,8 @@
+// case: E0317-N11
+// spec: surface/02 §7 第 3 条（台账 D49 ②）：两个同名的类型声明
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct P { x: i64 }
+struct P { y: i64 }

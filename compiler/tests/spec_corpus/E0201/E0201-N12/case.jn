@@ -1,0 +1,17 @@
+// case: E0201-N12
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 k5）：同上，方法体里 self.eat() 连调两次
+// expect: E0201
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+struct Box { v: Vec<i64> }
+impl Box {
+  fn eat(own self) -> i64 { return 1 }
+  fn bad(own self) -> i64 {
+    val k: i64 = self.eat()
+    return self.eat()
+  }
+}

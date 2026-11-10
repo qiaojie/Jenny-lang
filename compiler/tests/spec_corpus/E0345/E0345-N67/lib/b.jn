@@ -1,0 +1,4 @@
+module lib.b
+
+pub error Msg { X, Y }
+pub fn take(m: Msg) -> i64 { return 1 }

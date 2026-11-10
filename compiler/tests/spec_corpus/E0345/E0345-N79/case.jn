@@ -1,0 +1,11 @@
+// case: E0345-N79
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 a2）：同上，进 i64 位置
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+import lib.b
+fn f(x: b.AM) -> i64 { return x }

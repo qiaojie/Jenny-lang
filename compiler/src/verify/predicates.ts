@@ -21,6 +21,7 @@
 // Send / Sync）取 andAll。
 // ============================================================================
 
+import { nomName } from "./type_names.ts";
 import type {
   EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
 } from "../core/ast.ts";
@@ -139,9 +140,6 @@ function orAny(xs: readonly PredAnswer[]): PredAnswer {
 
 // ---------------- 小工具 ----------------
 
-function lastSeg(t: TypeName): string {
-  return t.path[t.path.length - 1];
-}
 /** 末段泛型实参，跳过品牌位 `'a` 与常量泛型实参（TypeBrand / TypeConstArg 非类型） */
 function lastArgs(t: TypeName): readonly TypeExpr[] {
   return (t.segArgs[t.segArgs.length - 1] ?? []).filter((a) => a.kind !== "TypeBrand" && a.kind !== "TypeConstArg");
@@ -216,7 +214,7 @@ const CYCLIC: unique symbol = Symbol("cyclic");
 function namedParts(
   ix: PredIndex, t: TypeName, seen: Set<string>,
 ): TypeExpr[] | null | typeof CYCLIC {
-  const name = lastSeg(t);
+  const name = nomName(t);
   if (seen.has(name)) return CYCLIC;
   const st = ix.struct(name);
   if (st !== undefined) {
@@ -251,7 +249,7 @@ function foldNamed(ctx: PredCtx, t: TypeName, pred: P, comb: (xs: readonly PredA
   const parts = namedParts(ctx.ix, t, ctx.seen);
   if (parts === null || parts === CYCLIC) return DEF;
   const ans = parts.map((p) => pred(ctx, p));
-  ctx.seen.delete(lastSeg(t));
+  ctx.seen.delete(nomName(t));
   return comb(ans);
 }
 
@@ -303,7 +301,7 @@ const isView: P = (ctx, t) => {
     case "TypeRef": return NO; // 全部引用构造器都不是视图（borrow 是 guard 值；arena 2026-10-23 起非视图）
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("isView", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "str") return YES;
       if (n === "Fiber") return YES; // §4.3 V：有借用时为视图，类型层保守真
       if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
@@ -337,7 +335,7 @@ const treeOnly: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("treeOnly", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "Fiber") return YES; // §4.3 F：冷 Fiber 恒为树形
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
@@ -370,7 +368,7 @@ const domainBound: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("domainBound", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "Fiber") return YES; // §4.3 D：保守真
       if (n === "BumpArena") return YES; // §5.1 定义基例
       if (LOCAL_CHANNEL_ENDS.has(n)) return YES; // §5.1 定义基例
@@ -404,7 +402,7 @@ const mayContainStrongGc: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("mayContainStrongGc", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
@@ -436,7 +434,7 @@ const needsDrop: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("needsDrop", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "Fiber" || n === "FiberScope") return YES; // §4.3 F：帧为资源
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "void" || n === "never") return NO;
       if (n === "String" || n === "AnyError") return YES; // RC / 错误节点链
@@ -469,7 +467,7 @@ const arenaStorable: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("arenaStorable", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (SCALARS.has(n) || n === "literal") return YES; // §6.2 基例
       if (n === "str" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena") return NO;
@@ -505,7 +503,7 @@ const send: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("send", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES; // 第 1 行
       if (n === "str") return NO; // 第 2 行
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return YES; // 第 11 行：错误恒 Send
@@ -546,7 +544,7 @@ const sync: P = (ctx, t) => {
     }
     case "TypeName": {
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("sync", b);
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES;
       if (n === "str") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return YES; // 载荷平凡 ∧ Send ⟹ 只读共享安全
@@ -597,7 +595,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
         if (b.has("SharedValue")) return "shared";
         return "unique";
       }
-      const n = lastSeg(t);
+      const n = nomName(t);
       if (n === "str") return "view";
       if (SCALARS.has(n) || n === "literal" || n === "void" || n === "never" || BUILTIN_ERRORS.has(n)) return "trivial";
       if (n === "String") return "shared";

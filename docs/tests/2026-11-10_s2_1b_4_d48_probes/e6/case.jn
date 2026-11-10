@@ -1,0 +1,2 @@
+import std.io
+fn f() { std.fs.read("x") }

@@ -1,0 +1,2 @@
+import std.io
+fn f() { val io: i64 = 1 }

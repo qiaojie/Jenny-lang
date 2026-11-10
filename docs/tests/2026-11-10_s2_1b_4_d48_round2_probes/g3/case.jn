@@ -1,0 +1,3 @@
+module case
+import lib.x.{open}
+fn go() -> i64 { return open() }

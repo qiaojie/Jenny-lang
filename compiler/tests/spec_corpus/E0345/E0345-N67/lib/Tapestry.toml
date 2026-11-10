@@ -1,0 +1,6 @@
+[package]
+name = "lib"
+
+[modules]
+a = { path = "a.jn", vis = "pub" }
+b = { path = "b.jn", vis = "pub" }

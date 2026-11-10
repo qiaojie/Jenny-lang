@@ -1,5 +1,5 @@
 // case: E0506-N1
-// spec: next/01 §1.4 第 3 条（§5 反例 3）
+// spec: next/01 §1.4 第 3 条（§5 反例 3）；S2.1b-4 D48：`std.net` 没有 `replicate`，原写法现在先报 E0347，改用真实成员 `connect_timeout`
 // expect: E0204,E0506
 // mode: run
 // milestone: traits
@@ -15,7 +15,7 @@ pub trait StorageEngine {
 struct NetStore { n: i64 }
 impl StorageEngine for NetStore {
   pub fn put(mut self, key: str) -> void ! StoreError {
-    net.replicate(key)
+    net.connect_timeout(key, 10)
     return
   }
 }

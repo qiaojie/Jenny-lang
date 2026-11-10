@@ -33,6 +33,12 @@ const E0107 = "E0107_FORBIDDEN_RUST_OPTION_RESULT";
 const E0108 = "E0108_MISSING_ENSURES_FIELD_MUTATION";
 const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
+/** 片段的副产物：未声明名字、无标注绑定、字面量类型不定、类型推不出、成员不存在、类型不符（见 codesOf） */
+const INCIDENTAL: ReadonlySet<string> = new Set([
+  "E0347_UNDECLARED_NAME", "E0311_DECL_TYPE_NOT_VISIBLE", "E0312_LITERAL_TYPE_UNDETERMINED",
+  "E0348_TYPE_NOT_PROVABLE", "E0339_UNKNOWN_MEMBER_OR_METHOD", "E0345_TYPE_MISMATCH",
+]);
+
 let passed = 0;
 function test(name: string, fn: () => void): void {
   fn();
@@ -59,6 +65,9 @@ function codesOf(src: string, file = "t.jn"): string[] {
     for (const g of featureGate(pr.file)) out.push(g.code);
     for (const s of checkModule(pr.file)) {
       assert.ok(s.message.length > 0 && s.fixRecipe.length > 0, s.code);
+      // 本语料是“禁用写法 / 结构良构”的片段（`a & b`、`let x = …` 里的名字不声明、`val` 不标注）：名字解析与定型诊断是片段的副产物，
+      // 不是被测的码（它们在各自的语料里测）；S2.1b-4 第 8 步（台账 D45）起过滤，否则片段必须逐个补全成完整程序
+      if (INCIDENTAL.has(s.code)) continue;
       out.push(s.code);
     }
   }
@@ -564,20 +573,21 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   expectCodes("E0304 反例：handle T? 同样禁止", "fn f(a: handle Node?) {}\n", [G, E0304]);
   expectCodes("E0301 反例：handle? T 冗余可空", "fn f(a: handle? Node) {}\n", [G, E0301]);
   expectCodes("E0301 近邻：handle T 不报", "fn f(a: handle Node) {}\n", [G]);
-  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [G, E0302]);
-  expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", [G]);
+  expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [E0302]); // `heap dyn` 已不在 E0109 门禁内
+  expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", []);
   expectCodes("E0303 反例：品牌实参不在 BumpArena 位置", "fn f(a: Vec<'a>) {}\n", [G, E0303]);
-  expectCodes("E0303 近邻：BumpArena<'a> 与 arena('a) T 合法", "fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}\n", [G, G]);
+  expectCodes("E0303 近邻：BumpArena<'a> 与 arena('a) T 合法", "fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}\n", [G, G, G]); // BumpArena 属主名自 S2.1b-3 复验起也计 E0109（延迟域属主类型名门禁）
   expectCodes("W0302 反例：shared(readonly) T 非规范形", "fn f(a: shared(readonly) Node) {}\n", [G, W0302]);
-  expectCodes("W0302 反例：shared Atomic<T> 非规范形", "fn f(a: shared Atomic<i64>) {}\n", [G, W0302]);
+  expectCodes("W0302 反例：shared Atomic<T> 非规范形", "fn f(a: shared Atomic<i64>) {}\n", [G, W0302, G]); // Atomic 属主名同上也计 E0109
   expectCodes("W0302 近邻：shared(atomic) T 规范形", "fn f(a: shared(atomic) i64) {}\n", [G]);
 
   test("警告不计入 jenny check 退出码；错误照常退出 1", () => {
     const dir = mkdtempSync(join(tmpdir(), "jenny-wf-"));
     const warnOnly = join(dir, "warn.jn");
     const withErr = join(dir, "err.jn");
-    writeFileSync(warnOnly, "module t\nfn f(a: heap Node?) {}\n");
-    writeFileSync(withErr, "module t\nfn f(a: heap Node?, b: Option<i64>) {}\n");
+    // 台账 D25 起 `heap T?` 是 E0304 错误（W0301 退役），改用 W0303（`new stack` 常量长度）作警告来源；`module` 名须与文件主干同名（E0501）
+    writeFileSync(warnOnly, "module warn\nfn g() { val s = new stack [3]u8 { fill: 0 } }\n");
+    writeFileSync(withErr, "module err\nfn g() { val s = new stack [3]u8 { fill: 0 } }\nfn f(b: Option<i64>) {}\n");
     const cli = join(here, "..", "..", "src", "jenny.ts");
     const out = execFileSync(process.execPath, [cli, "check", warnOnly, "--ai-json"], { encoding: "utf8" });
     const report = JSON.parse(out);

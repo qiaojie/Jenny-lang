@@ -1,0 +1,10 @@
+// case: E0317-N9
+// spec: surface/02 §7 第 3 条（台账 D43：成员导入的同名冲突保持报 E0317）：两次成员导入引入同名的 `P`
+// expect: E0317
+// mode: run
+// milestone: M5
+
+import geo.shapes.{P}
+import ui.shapes.{P}
+
+fn f() -> i64 { return 1 }

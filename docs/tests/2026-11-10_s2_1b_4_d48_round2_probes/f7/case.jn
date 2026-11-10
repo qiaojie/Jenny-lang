@@ -1,0 +1,2 @@
+import std
+fn f() -> std.io.IoError { return std.io.IoError.BrokenPipe }

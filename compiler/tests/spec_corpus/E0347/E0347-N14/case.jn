@@ -1,0 +1,9 @@
+// case: E0347-N14
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e5）：类型位置写了函数（`io.println`）：按种类判，函数不是类型
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+fn f(x: io.println) { }

@@ -1,0 +1,9 @@
+// case: E0345-N76
+// spec: core/01 §1.4（S2.1b-4 D56 批 4，设计 §10 裁定 3 选项 C）：未装载类型进本地 `struct Q`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+import geo.shapes
+struct Q { x: i64 }
+fn f(p: shapes.Point) -> Q { return p }

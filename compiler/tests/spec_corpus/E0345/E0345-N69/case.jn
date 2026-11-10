@@ -1,0 +1,11 @@
+// case: E0345-N69
+// spec: core/01 §1.4（S2.1b-4 D56 批 4 反例 X5）：经变体值——`b.take(a.Msg.X)`
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+import lib.b
+fn f() -> i64 { return b.take(a.Msg.X) }

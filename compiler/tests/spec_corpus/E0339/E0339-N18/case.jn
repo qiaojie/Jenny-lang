@@ -1,0 +1,9 @@
+// case: E0339-N18
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e13）：函数没有成员（`std.io.println.nope("x")`）
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+fn f() { std.io.println.nope("x") }

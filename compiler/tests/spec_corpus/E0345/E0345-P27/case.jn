@@ -1,0 +1,12 @@
+// case: E0345-P27
+// spec: core/01 §1.4；surface/02 §7 第 7 条（S2.1b-4 D56 批 4，设计 §3.4）：未装载模块上同一个类型的不同写法（`shapes.Point`、`geo.shapes.Point`、成员导入的 `Point`）是同一个类型，不判
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 外部类型，驱动合成不出实参
+
+import geo.shapes
+import geo.shapes.{Point}
+fn f(p: shapes.Point) -> geo.shapes.Point { return p }
+fn g(p: shapes.Point) -> Point { return p }
+fn h(p: Point) -> shapes.Point { return p }

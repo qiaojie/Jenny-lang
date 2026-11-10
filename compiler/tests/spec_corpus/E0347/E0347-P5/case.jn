@@ -1,0 +1,9 @@
+// case: E0347-P5
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e7）：`import std` 之后经门面 `pub import` 重导出的 `std.io.println`：合法，且不走任何放行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std
+fn f() { std.io.println("x") }

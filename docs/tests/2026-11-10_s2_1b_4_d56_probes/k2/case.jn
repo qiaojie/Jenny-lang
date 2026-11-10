@@ -1,0 +1,4 @@
+module case
+import lib.a
+struct Box { v: i64 }
+impl Box { fn bad(self) -> i64 { return self.w } }

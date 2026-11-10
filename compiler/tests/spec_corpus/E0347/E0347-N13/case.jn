@@ -1,0 +1,9 @@
+// case: E0347-N13
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e2）：`std` 里没有这个模块（`import std.nope`）：导入处报 E0347
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.nope
+fn f() { nope.g("x") }

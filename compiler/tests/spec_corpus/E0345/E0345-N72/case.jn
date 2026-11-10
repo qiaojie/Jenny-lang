@@ -1,0 +1,12 @@
+// case: E0345-N72
+// spec: core/01 §1.4（S2.1b-4 D56 批 4 反例 X8）：经别名——`type AM = a.Msg` 进 `b.Msg`
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+import lib.b
+type AM = a.Msg
+fn f(x: AM) -> b.Msg { return x }

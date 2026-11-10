@@ -1,0 +1,3 @@
+module case.m
+
+fn hidden() -> i64 { return 1 }

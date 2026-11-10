@@ -1,0 +1,2 @@
+import std.io.{IoError}
+fn f() -> IoError { val x: IoError = IoError.BrokenPipe; return x }

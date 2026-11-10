@@ -1,0 +1,11 @@
+// case: E0317-N14
+// spec: surface/02 §7 第 3 条（台账 D49 ①，2026-11-10 用户裁定）：同一作用域内值绑定不得重名——`val` 之后同作用域的 `var`
+// expect: E0317
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val x: i64 = 1
+  var x: i64 = 2
+  return x
+}

@@ -3,6 +3,7 @@
 // 规范依据：docs/design/specs/next/01_traits_and_generics.md §2.2、§3.2、§4.1
 // ============================================================================
 
+import { nomName } from "../verify/type_names.ts";
 import type {
   EnumDecl,
   ErrorDecl,
@@ -72,8 +73,6 @@ export interface TypeQueryContext {
   readonly structs: ReadonlyMap<string, StructDecl>;
   readonly enums: ReadonlyMap<string, EnumDecl>;
   readonly errors: ReadonlyMap<string, ErrorDecl>;
-  /** 可选：跨模块名义类型的归属 `<pkg_id>::<mod_path>` 查询 */
-  readonly ownerPkgMod?: (declName: string) => string | null;
   /** 可选：关联类型投影与透明类型别名归一化 */
   readonly resolveType?: (t: TypeExpr) => TypeExpr;
   /** 可选：通用编译期整型常量求值器（CTFE） */
@@ -174,7 +173,7 @@ export function containsBrand(
     case "TypeDyn":
       return lastTypeArgs(t.target).some((a) => containsBrand(a, ctx, seen));
     case "TypeName": {
-      const declName = t.path[t.path.length - 1] ?? "";
+      const declName = nomName(t); // 声明表按唯一名登记（同名异源的类型各一条，S2.1b-4 D56）
       if (declName === "BumpArena" || declName.startsWith("'")) return true;
       for (const seg of t.segArgs) {
         if (seg.some((a) => containsBrand(a, ctx, seen))) return true;
@@ -545,7 +544,7 @@ export function evalLayout(
       return evalReorderedLayout(itemLayouts);
     }
     case "TypeName": {
-      const declName = t.path[t.path.length - 1] ?? "";
+      const declName = nomName(t); // 声明表按唯一名登记（同名异源的类型各一条，S2.1b-4 D56）
       if (declName === "void" || declName === "never") return null;
       if (typeParams.has(declName)) return null;
       const scalar = evalScalarLayout(declName, P);
@@ -769,12 +768,24 @@ export function canonicalTypeParts(
       if (BUILTIN_TYPE_NAMES.has(declName)) {
         return { pkgModKey: "builtin", canonicalKey: `${declName}${argsSuffix}` };
       }
-      const pkgModKey =
-        ctx.ownerPkgMod?.(declName) ??
-        (t.path.length > 1 ? `<main>::${t.path.slice(0, -1).join(".")}` : (ctx.pkgModPrefix ?? "<main>"));
+      // 名义类型的归属取名字解析写在节点上的声明身份（S2.1b-4 D56）：同一个声明的不同写法（`io.IoError`、`std.io.IoError`、
+      // 成员导入的 `IoError`）得到同一个 `typeid`。没有身份的节点（检查器之外直接构造的类型）按写法里的前缀
+      const keyed = t.declKey !== undefined ? splitDeclKey(t.declKey) : null;
+      if (keyed !== null) {
+        const mod = keyed.mod === "<main>" ? "<main>" : `<main>::${keyed.mod}`;
+        return { pkgModKey: mod, canonicalKey: `${keyed.name}${argsSuffix}` };
+      }
+      const pkgModKey = t.path.length > 1 ? `<main>::${t.path.slice(0, -1).join(".")}` : (ctx.pkgModPrefix ?? "<main>");
       return { pkgModKey, canonicalKey: `${declName}${argsSuffix}` };
     }
   }
+}
+
+/** 身份键 `<模块键>:<名>` / `?<路径>.<名>` 拆成模块与声明名；没有模块部分（内建名）返回 null */
+function splitDeclKey(key: string): { readonly mod: string; readonly name: string } | null {
+  const i = key.startsWith("?") ? key.lastIndexOf(".") : key.lastIndexOf(":");
+  if (i < 0) return null;
+  return { mod: key.slice(0, i), name: key.slice(i + 1) };
 }
 
 export function evalTypeId(raw: TypeExpr, ctx: TypeQueryContext): { id: bigint; fullKey: string } {

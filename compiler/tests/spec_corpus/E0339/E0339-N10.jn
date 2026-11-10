@@ -1,0 +1,11 @@
+// case: E0339-N10
+// spec: surface/01 §7、P-22 §2.6（S2.1b-4 第 3 步：用户结构体的未声明关联函数）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct P { x: i64 }
+impl P { fn make(x: i64) -> P { return P { x: x } } }
+fn bad() -> P {
+  return P.nope(1)
+}

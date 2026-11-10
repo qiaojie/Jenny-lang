@@ -1,0 +1,13 @@
+module lib.b
+import lib.a
+pub error Msg { Y, X }
+pub struct Box { pub v: i64 }
+impl Box {
+  pub fn make(v: i64) -> Box { return Box { v: v } }
+  pub fn get(self) -> i64 { return self.v + 1000 }
+}
+pub type AM = a.Msg
+pub fn mk() -> Msg { return Msg.Y }
+pub fn fail() -> i64 ! Msg { raise Msg.X }
+pub fn noisy() -> i64 { return 2 }
+pub fn take(m: Msg) -> i64 { return 2 }

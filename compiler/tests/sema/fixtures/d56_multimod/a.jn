@@ -1,0 +1,8 @@
+module case.a
+
+pub struct Msg { pub v: i64 }
+pub fn mk() -> Msg { return Msg { v: 7 } }
+pub fn get(m: Msg) -> i64 { return m.v }
+impl Msg {
+  pub fn total(self) -> i64 { return self.v }
+}

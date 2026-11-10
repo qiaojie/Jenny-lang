@@ -1,0 +1,10 @@
+// case: E0347-P7
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e14）：`io.read_line() catch …` 正例
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+// （验收线探针 e14 把结果绑到 `val s` 再读它；jrt 不模拟 std.io 读入、结果槽未初始化，E23 / E24 会报 READ_UNINIT，与检查器无关，所以语料里不绑结果）
+
+import std.io
+fn f() { io.read_line() catch e { return }; io.println("x") }

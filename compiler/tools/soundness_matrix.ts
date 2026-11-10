@@ -560,14 +560,15 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("idx/i32", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m32 & 3]`, "accept");
   add("idx/i8", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m8 & 3]`, "accept");
   add("idx/range_i64", `val t: []u8 = p[(m & 3)..(m & 3)]`, "accept");
-  // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的 E0348
+  // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的错误
+  // （S2.1b-4 第 3 步：用户结构体缺成员由 E0348 改报 E0339，被掩盖的是同一类“本函数有错误级诊断”，期望码随之改为 E0339）
   {
     const text = [
       `fn g() { val s = new stack [3]u8 { fill: 0 } }`,
       `struct Ib { x: bool }`,
       `fn f(w: Ib) -> i64 { return w.nope }`,
     ].join("\n");
-    out.push({ cell: { id: `extra/w0303_mask`, source: text, expect: "reject", expectCode: "E0348" }, unit: unitOf(`type/extra/w0303_mask`, text) });
+    out.push({ cell: { id: `extra/w0303_mask`, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/extra/w0303_mask`, text) });
   }
   // B5：heap 宿主字段/调用（正例必须全接受）
   add("heap/field", `val h = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `fn f() -> i64 {`);
@@ -2984,7 +2985,10 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   const i64Forms: { name: string; pre: string[]; e: string; provable: boolean | null }[] = [
     { name: "lit", pre: [], e: `300`, provable: true },
     { name: "paren", pre: [], e: `(300)`, provable: true },
-    { name: "rebind", pre: [`val q = 300`], e: `q`, provable: true },
+    // S2.1b-4 第 5 步：原写 `val q = 300`（无标注）按规范本身就是 E0311 + E0312（字面量在无标注绑定处没有类型约束，
+    // core/01 §1.1、next/00 §2.1），到不了 E0313；E0313 只管字面量。标注 `i64` 后它是 i64 值，进 `u8` 位是 E0345，不是范围错误，
+    // 所以这一格只断言“必须拒绝”，不再要求 E0313
+    { name: "rebind", pre: [`val q: i64 = 300`], e: `q`, provable: null },
     { name: "if_expr", pre: [], e: `(if n > 0 { 300 } else { 300 })`, provable: true },
     { name: "match_expr", pre: [], e: `(match n { 0 -> { 300 } _ -> { 300 } })`, provable: true },
     // 调用结果不可证 → E0313 不适用；但 i64→u8 本就该拒（E0345），接受即漏

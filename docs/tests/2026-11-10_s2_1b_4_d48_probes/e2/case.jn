@@ -1,0 +1,2 @@
+import std.nope
+fn f() { nope.g("x") }

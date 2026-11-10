@@ -67,30 +67,31 @@
 
 | 编号 | 提案 | 优先级 | 建议实施阶段 | 关联规范卷 | 状态 |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | 已拍板合入（v9） |
-| **P-20** | [`handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案](./proposal/handle_unique_ownership_and_weak_split_proposal.md) | **P0** | 阶段 2 (`S2.2` 前) | next/05, next/00, next/01, next/03, next/08, next/10, core/00, core/02, core/04, core/05 | 复验通过，待合入（v3.1） |
-| **P-21** | [全局共享 `ArenaTable`、归属域迁移（`owner_domain`）与 Arena 跨线程所有权移交（`Send`）提案](./proposal/arena_cross_thread_transfer_and_global_table_proposal.md) | **P0** | 阶段 2 (`S2.3`) ～ 阶段 3 (`S3.x`) | next/04, next/02, next/03, next/01, core/00, core/04, core/05, runtime/03 | 已按复审闭环修订（v2.1） |
-| **P-22** | [检查器默认拒绝与健全性矩阵提案](./proposal/checker_fail_closed_soundness_proposal.md) | **P0** | 阶段 2 (`S2.1b`，`S2.2` 前) | core/01, core/03, surface/02, next/08 | 已拍板，待实施 |
-| **P-24** | [`impl` 目标模式与不相交特化提案](./proposal/impl_target_patterns_and_disjoint_specialization_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` 返工同批) | next/01, next/08, next/10, core/02, surface/02 | 已拍板，待实施（v1.2，已过独立评审） |
-| **P-23** | [`enumerate` 与 `iterate` 的内建声明及统一迭代协议提案](./proposal/builtin_iteration_declaration_proposal.md) | **P0** | 阶段 2 (内建部分 `S2.1b` / `S2.3` 联动 / `S2.7a–b` 标准库) | next/00, next/10, next/08, core/01, core/02, core/03, core/05, next/03, next/04, surface/01 | v2.3 定点复核通过，可合入 |
+| **P-17** | [编译期常量 `const`、受控常量泛型 `<T, const N: isize>`、类型别名 `type`、`isize`/`usize` 平台透明别名、类型集约束 `<T: A \| B>`、`ptr<T>` 与内建蓝图直通提案](./proposal/const_and_executable_builtin_jni_proposal.md) | **P0** | 阶段 2 入口 | next/00, next/01, next/08–10, core/01, core/04, surface/03 | **已拍板并合入**；`v9` （P17-1..5 已落地） |
+| **P-20** | [`handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案](./proposal/handle_unique_ownership_and_weak_split_proposal.md) | **P0** | 阶段 2 (`S2.2` 前) | next/05, next/00, next/01, next/03, next/08, next/10, core/00, core/02, core/04, core/05 | 复验通过，**待合入**（S2.2 前）；`v3.1` （裁定已定；未见整案拍板记录，合入前须用户确认） |
+| **P-21** | [全局共享 `ArenaTable`、归属域迁移（`owner_domain`）与 Arena 跨线程所有权移交（`Send`）提案](./proposal/arena_cross_thread_transfer_and_global_table_proposal.md) | **P0** | 阶段 2 (`S2.3`) ～ 阶段 3 (`S3.x`) | next/04, next/02, next/03, next/01, core/00, core/04, core/05, runtime/03 | 甲、乙复审通过，**待合入**（S2.3 前）；`v2.1` （甲已并入 `P-07 §3.3`；丙随 `S3.x`，合入前补推演） |
+| **P-22** | [检查器默认拒绝与健全性矩阵提案](./proposal/checker_fail_closed_soundness_proposal.md) | **P0** | 阶段 2 (`S2.1b`，`S2.2` 前) | core/01, core/03, surface/02, next/08 | **已拍板，实施中**；（b-0～b-3 完成；b-4 余 D48；b-5 未开工） |
+| **P-24** | [`impl` 目标模式与不相交特化提案](./proposal/impl_target_patterns_and_disjoint_specialization_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` 返工同批) | next/01, next/08, next/10, core/02, surface/02 | **已拍板并落地**；`v1.2` （S2.1b-3；b-3 准出 2026-11-09 有条件通过） |
+| **P-25** | [取消视图隐式构造与统一栈 `dyn` 来源提案](./proposal/view_conversion_and_dyn_origin_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` R15 `S1`–`S5`) | core/01, core/03, next/01, next/08, next/10 | **已拍板并全部落地**；`v2.2` （组 1 随 S2，组 2、组 3 随 S3 / S5e；S5 验收带已知项通过） |
+| **P-23** | [`enumerate` 与 `iterate` 的内建声明及统一迭代协议提案](./proposal/builtin_iteration_declaration_proposal.md) | **P0** | 阶段 2 (内建部分 `S2.1b` / `S2.3` 联动 / `S2.7a–b` 标准库) | next/00, next/10, next/08, core/01, core/02, core/03, core/05, next/03, next/04, surface/01 | **已拍板（实施拆分）**；`v2.3` （第 1 步已落地；第 3 步 `yield` 开放范围待 S2.7a 前裁定） |
 | **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | **已拍板**（2026-11-10）；`v3`，待 S2.7b 合入；（批次 2D 第 2 步，S2.7b） |
-| **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审（v1，参考选型） |
-| **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | 已拍板合入（v5） |
-| **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](./proposal/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | 已拍板合入（v3） |
-| **P-16** | [编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./proposal/compile_time_reflection_and_meta_attributes_proposal.md) | **P1** | 阶段 2 / 阶段 3 | next/00, next/01, next/08–10, surface/02 | 待评审（v1） |
-| **P-13** | [Jenny 包与模块系统（`Tapestry.toml` 统一索引、`mod.jni` 约定与三平面编译元数据）设计提案](./proposal/package_and_module_system_proposal.md) | **P0** | 阶段 1 | surface/02, core/03, core/04, next/08 | 已拍板合入（v1.2） |
-| **P-01** | [目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./proposal/target_abi_and_32_64_layout_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/01, core/04, next/00–05 | 待评审（v1） |
-| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/00, next/08, next/09 | 待评审（v2） |
-| **P-03** | [标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](./proposal/stdlib_collections_cmp_and_mem_proposal.md) | **P0** | 阶段 1 末 / 阶段 2 | surface/03, core/01, core/02, next/01 | Part A 已合入 / Part B 待评审（v3） |
-| **P-12** | [Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./proposal/runtime_library_architecture_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/00–05, next/01–07, [runtime/*](./runtime/README.md) | 待评审（v1） |
-| **P-04** | [GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | **P1** | 阶段 2 (S2.4) | next/03, surface/02, next/08 | 待评审（v3） |
-| **P-05** | [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | **P1** | 阶段 2 / 阶段 4 | core/01, surface/03, next/06 | 待评审（v2） |
-| **P-06** | [可变字符串构建器 `StringBuf`、类型安全格式化与多行/原始字符串提案](./proposal/string_formatting_builder_and_literals_proposal.md) | **P1** | 阶段 2 / 阶段 4 | surface/03, core/01, next/00, next/08 | 待评审（v1） |
-| **P-07** | [编译期元编程 `@spin` 语义边界与语法遗留项收口提案](./proposal/compile_time_spin_and_syntax_tail_proposal.md) | **P1** | 阶段 2 (S2.3) | next/00, next/04, next/08, next/09 | 待评审（v1） |
-| **P-08** | [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | **P1** | 阶段 3 (S3.2–S3.3) | core/05, next/01, next/02 | 待评审（v2） |
-| **P-09** | [时间原语（`Instant`/`Duration`）与结构化并发超时取消联动提案](./proposal/time_clock_and_fiber_timeout_proposal.md) | **P2** | 阶段 3 (S3.3–S3.4) | next/02, surface/03, core/04 | 待评审（v1） |
-| **P-10** | [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | **P2** | 阶段 3 末 / 阶段 5 | core/01, core/02, next/02 | 待评审（v2） |
-| **P-11** | [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | **P2** | 阶段 4 / 阶段 5 | core/01, core/04, surface/03 | 待评审（v2） |
+| **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审；`v1` （拆分成案，不进阶段 2） |
+| **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | **已拍板并合入**；`v5` （S1.4c-1 落地） |
+| **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](./proposal/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | **已拍板并合入**；`v3` （S1.4c-2 落地） |
+| **P-16** | [编译期结构自省（`typeinfo<T>()` / `@spin for`）与 `@meta` 元数据驱动代码生成提案](./proposal/compile_time_reflection_and_meta_attributes_proposal.md) | **P1** | 阶段 2 / 阶段 3 | next/00, next/01, next/08–10, surface/02 | **退回**；移出阶段 2 |
+| **P-13** | [Jenny 包与模块系统（`Tapestry.toml` 统一索引、`mod.jni` 约定与三平面编译元数据）设计提案](./proposal/package_and_module_system_proposal.md) | **P0** | 阶段 1 | surface/02, core/03, core/04, next/08 | **已拍板并合入**；`v1.3` （S1.4b 落地） |
+| **P-01** | [目标平台 32/64 位数据模型与物理布局 ABI 规范提案](./proposal/target_abi_and_32_64_layout_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/01, core/04, next/00–05 | **§2–§3 已合入**；`v2`，§4 待 S4.0 |
+| **P-02** | [C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案](./proposal/c_ffi_and_domain_boundary_completion_proposal.md) | **P0** | 阶段 4 (S4.1–S4.2) | next/06, core/00, core/05, next/00, next/08, next/09 | 待评审；`v2` |
+| **P-03** | [标准库核心容器（`HashMap`/`HashSet`/`VecDeque`）、相等哈希契约与 `std.mem` 原语提案](./proposal/stdlib_collections_cmp_and_mem_proposal.md) | **P0** | 阶段 1 末 / 阶段 2 | surface/03, core/01, core/02, next/01 | **Part A 已合入 (`S1.4c-3`）*；Part B **未拍板**，待修订到 `v4`；（批次 2D 第 5 步，S2.7b） |
+| **P-12** | [Jenny 运行期库（`libjenny_rt`）分层架构、按需裁剪与模块拆分提案](./proposal/runtime_library_architecture_proposal.md) | **P0** | 阶段 1–4 贯穿 | core/00–05, next/01–07, [runtime/*](./runtime/README.md) | 待评审；`v1` |
+| **P-04** | [GC 纯引用计数编译选项（`gc_policy = "rc_only"`）提案](./proposal/gc_acyclic_compile_option_proposal.md) | **P1** | 阶段 2 (S2.4) | next/03, surface/02, next/08 | **未拍板**，待修订到 `v4`；（批次 2C：S2.4、S2.7；阶段 2 准出要求） |
+| **P-05** | [String 内部编码与 ASCII 快速路径提案](./proposal/string_encoding_ascii_tag_and_utf16_proposal.md) | **P1** | 阶段 2 / 阶段 4 | core/01, surface/03, next/06 | **§3.1 已合入**；§3.2.2 API **未拍板**，待修订到 `v3`（S2.7b）；`WCStr` 待 S4.1 |
+| **P-06** | [可变字符串构建器 `StringBuf`、类型安全格式化与多行/原始字符串提案](./proposal/string_formatting_builder_and_literals_proposal.md) | **P1** | 阶段 2 / 阶段 4 | surface/03, core/01, next/00, next/08 | **未拍板**，待修订到 `v2`；（批次 2D 第 1、4 步，S2.7b） |
+| **P-07** | [编译期元编程 `@spin` 语义边界与语法遗留项收口提案](./proposal/compile_time_spin_and_syntax_tail_proposal.md) | **P1** | 阶段 2 (S2.3) | next/00, next/04, next/08, next/09 | **§2.3、§3.1、§3.2 已合入**；§3.4 语句级 `@safe` 已拍板，待合入；§3.3 `arena []T` / `arena(mut) []T` 复审通过、切片模型已裁定，待合入（S2.3 前，合入前须用户确认）；`@spin` 语义待阶段 3 后 |
+| **P-08** | [Lock-Free 无锁算法与原子指针提案](./proposal/lock_free_atomic_pointers_proposal.md) | **P1** | 阶段 3 (S3.2–S3.3) | core/05, next/01, next/02 | 待评审；`v2` （已过评审修订） |
+| **P-09** | [时间原语（`Instant`/`Duration`）与结构化并发超时取消联动提案](./proposal/time_clock_and_fiber_timeout_proposal.md) | **P2** | 阶段 3 (S3.3–S3.4) | next/02, surface/03, core/04 | 待评审；`v1` |
+| **P-10** | [结构化多核分相数据并行提案](./proposal/structured_data_parallelism_proposal.md) | **P2** | 阶段 3 末 / 阶段 5 | core/01, core/02, next/02 | 待评审；`v2` （已过评审修订） |
+| **P-11** | [可移植 SIMD 向量化运算支持提案](./proposal/portable_simd_support_proposal.md) | **P2** | 阶段 4 / 阶段 5 | core/01, core/04, surface/03 | 待评审；`v2` （已过评审修订） |
 
 ### runtime/ —— 运行期库（`libjenny_rt` & `jrt`）模块化设计专卷
 

@@ -1,0 +1,11 @@
+// case: E0317-N15
+// spec: surface/02 §7 第 3 条（台账 D49 ①）：同一作用域内两个 `val` 同名；形参与同一参数列表内的形参同名同判
+// expect: E0317
+// mode: run
+// milestone: M5
+
+fn bad(a: i64, a: i64) -> i64 {
+  val y: i64 = 1
+  val y: i64 = 2
+  return a + y
+}

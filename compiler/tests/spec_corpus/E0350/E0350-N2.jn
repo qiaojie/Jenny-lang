@@ -1,0 +1,10 @@
+// case: E0350-N2
+// spec: surface/02 §7 第 7 条（台账 D43）：类型位置只写末段 `shapes.Point` 同样有歧义
+// expect: E0350
+// mode: run
+// milestone: M5
+
+import geo.shapes
+import ui.shapes
+
+fn f(p: shapes.Point) -> i64 { return 1 }

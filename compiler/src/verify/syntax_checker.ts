@@ -118,6 +118,12 @@ export function checkForbiddenTypes(file: ModuleFile): SemaDiagnostic[] {
   return out;
 }
 
+/** 函数键的展示形：键是 `${trait ?? ""}|${目标}.${名}`（P-24 起），固有 impl 的前导 `|` 与 trait 前缀不进诊断文案 */
+const showKey = (key: string): string => {
+  const bar = key.indexOf("|");
+  return bar < 0 ? key : bar === 0 ? key.slice(1) : `${key.slice(bar + 1)}（impl ${key.slice(0, bar)}）`;
+};
+
 /**
  * pub + mut self + 对 self 字段赋值 + 自身和蓝图都没有 ensures → E0108。
  * 蓝图文件只传 jenny_decl / 单块 jenny 的 AST。
@@ -135,7 +141,7 @@ export function checkMissingEnsures(file: ModuleFile, blueprints: readonly Modul
     if (f.hasEnsures || covered.has(f.key)) continue;
     out.push({
       code: E0108,
-      message: `pub fn ${f.key} 改了 self 的字段，但没有 ensures`,
+      message: `pub fn ${showKey(f.key)} 改了 self 的字段，但没有 ensures`,
       fixRecipe: FIX_E0108,
       span: f.span,
     });
@@ -160,7 +166,7 @@ export function checkMissingImpls(blueprints: readonly ModuleFile[], impls: read
       if (have.has(f.key)) continue;
       out.push({
         code: E0104,
-        message: `蓝图里的 ${f.vis} fn ${f.key} 在 .jn 里没有函数体`,
+        message: `蓝图里的 ${f.vis} fn ${showKey(f.key)} 在 .jn 里没有函数体`,
         fixRecipe: FIX_E0104,
         span: f.span,
       });

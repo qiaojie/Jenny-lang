@@ -1,0 +1,17 @@
+// case: E0345-P29
+// spec: core/04 §2.1；surface/02 §7（S2.1b-4 D56 批 5，设计 §7.5 运行期）：本单元自己声明的 error Msg 经 AnyError 擦除后按类型判别（`e is Msg.X`）：运行期标签对本地类型不变
+// expect: -
+// mode: run
+// milestone: M5
+
+error Msg { X, Y }
+fn g() -> i64 ! AnyError { raise Msg.X }
+fn f() -> i64 {
+  var hit: i64 = 0
+  g() catch e {
+    if e is Msg.X { hit = 1 }
+    if e is Msg.Y { hit = 2 }
+  }
+  assert(hit == 1)
+  return hit
+}

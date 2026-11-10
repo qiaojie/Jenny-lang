@@ -1,0 +1,11 @@
+module lib.a
+
+pub error Msg { X, Y }
+pub struct Box { pub v: i64 }
+impl Box {
+  pub fn make(v: i64) -> Box { return Box { v: v } }
+}
+fn hidden() -> i64 { return 1 }
+pkg fn inner() -> i64 { return 2 }
+pub fn open() -> i64 { return 3 }
+pub fn mk() -> Msg { return Msg.X }
