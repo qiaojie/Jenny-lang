@@ -964,7 +964,7 @@ export type ShellScope =
   | { readonly kind: "outer" }
   | { readonly kind: "cond"; readonly cond: Expr }
   | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr; readonly guard: Expr | null }
-  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr };
+  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr; readonly node: CatchExpr };
 export type ShellArm =
   | { readonly kind: "block"; readonly block: Block; readonly scope: ShellScope }
   | { readonly kind: "expr"; readonly expr: Expr; readonly scope: ShellScope }
@@ -996,7 +996,7 @@ export function shellOf(e: Expr): Shell | null {
         }),
       };
     case "CatchExpr": {
-      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner };
+      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner, node: e };
       return {
         form: "catch",
         scrutinee: null,

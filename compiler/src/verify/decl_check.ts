@@ -5905,28 +5905,13 @@ export function checkDeclRules(
   const hostVisible = (h: string): boolean =>
     ctx.typeParams.has(h) || BUILTIN_HOSTS.has(h) || idx.structs.has(h) || idx.enums.has(h) ||
     idx.traits.has(h) || idx.typeAliases.has(h) || idx.typeSets.has(h);
-  const containsDeferredTy = (t: TypeExpr | null | undefined, d = 0): boolean => {
-    if (t === null || t === undefined || d > 8) return false;
-    if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) || containsDeferredTy(t.inner, d + 1);
-    if (t.kind === "TypeName") {
-      // 二次复验 R-M2：延迟域属主类型名本身（FiberLocal/ThreadLocal/BumpArena/锁族）即 deferred
-      if (DEFERRED_HOSTS.has(lastSeg(t))) return true;
-      return t.segArgs.some((seg) => seg.some((a) => containsDeferredTy(a, d + 1)));
-    }
-    if (t.kind === "TypeSlice" || t.kind === "TypeArray") return containsDeferredTy(t.elem, d + 1);
-    if (t.kind === "TypeNullable") return containsDeferredTy(t.inner, d + 1);
-    if (t.kind === "TypeResult") return containsDeferredTy(t.ok, d + 1);
-    if (t.kind === "TypeTuple") return t.items.some((a) => containsDeferredTy(a, d + 1));
-    if (t.kind === "TypeDyn") return containsDeferredTy(t.target, d + 1);
-    return false;
-  };
   /** 最近一次 probeRef 判为门禁内的原因归属（S2.1b-4 第 6 步：跳过点写明由哪一片放开） */
   let lastGatedOwner = "S2.2–S2.4";
   const gatedBy = (owner: string): "gated" => { lastGatedOwner = owner; return "gated"; };
-  /** 类型里第一个延迟域构造器 / 属主名的归属切片 */
+  /** 类型里第一个延迟域构造器 / 属主名的归属切片；没有则 null（`containsDeferredTy` 就是它非 null——一个遍历，不另写一份） */
   const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string | null => {
     if (t === null || t === undefined || d > 8) return null;
-    if (t.kind === "TypeRef") return (DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? null : null) ?? deferredOwnerIn(t.inner, d + 1);
+    if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.2–S2.4" : deferredOwnerIn(t.inner, d + 1);
     if (t.kind === "TypeName") {
       if (DEFERRED_HOSTS.has(lastSeg(t))) return gatedOwnerOfHost(lastSeg(t));
       for (const seg of t.segArgs) for (const a of seg) { const o = deferredOwnerIn(a, d + 1); if (o !== null) return o; }
@@ -5939,6 +5924,7 @@ export function checkDeclRules(
     if (t.kind === "TypeDyn") return deferredOwnerIn(t.target, d + 1);
     return null;
   };
+  const containsDeferredTy = (t: TypeExpr | null | undefined): boolean => deferredOwnerIn(t) !== null;
   const probeRef = (e: Expr, env: ReadonlyMap<string, TypeExpr>, depth = 0): "external" | "reported" | "gated" | null => {
     if (depth > 24) return null;
     const nameResolvable = (n: string): boolean =>
@@ -7498,7 +7484,8 @@ export function checkDeclRules(
         const bt = catchBinderTy(a.scope.inner, env, e.span);
         aenv.set(a.scope.binder, bt);
         // S2.1b-4 第 2 步（台账 D44）：绑定名类型写到 Core 节点，借用检查读它
-        if (e.kind === "CatchExpr") effect(() => { (e as { binderTy?: TypeExpr }).binderTy = normalizeTy(bt) ?? bt; });
+        const catchNode = a.scope.node;
+        effect(() => { (catchNode as { binderTy?: TypeExpr }).binderTy = normalizeTy(bt) ?? bt; });
       }
       // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
       if (a.scope.kind === "pattern" && a.scope.guard !== null) check(a.scope.guard, BOOL, aenv, "match 守卫");
