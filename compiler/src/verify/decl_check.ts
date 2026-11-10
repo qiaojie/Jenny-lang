@@ -4216,6 +4216,21 @@ export function checkDeclRules(
     }
   }
 
+  /** 含占位的类型实参列表留空（`Vec<<opaque>>` → `Vec`），整体就是占位的返回 null；只用来判外形 */
+  function stripOpaque(t: TypeExpr): TypeExpr | null {
+    switch (t.kind) {
+      case "TypeName":
+        if (lastSeg(t) === "<opaque>") return null;
+        return t.segArgs.some((sa) => sa.some(tyHasOpaque)) ? { ...t, segArgs: t.segArgs.map(() => []) } as TypeExpr : t;
+      case "TypeNullable": { const i = stripOpaque(t.inner); return i === null ? null : { ...t, inner: i }; }
+      case "TypeRef": { const i = stripOpaque(t.inner); return i === null ? null : { ...t, inner: i }; }
+      case "TypeSlice": case "TypeArray": return tyHasOpaque(t.elem) ? null : t;
+      case "TypeTuple": return t.items.some(tyHasOpaque) ? null : t;
+      case "TypeResult": { const i = stripOpaque(t.ok); return i === null ? null : { ...t, ok: i }; }
+      default: return t;
+    }
+  }
+
   /**
    * S5e（台账 D37，S5 设计 §4“期望类型下传到泛型构造的类型实参”）：叶子与期望类型兼容时，`act` 里 OPAQUE 的位置
    * 取期望类型的对应位置（`Vec.new()` 进 `Vec<i64>` 位定型为 `Vec<i64>`）。可空、`! E` 的外层由 coerce 表达，按内层对齐。
@@ -5532,7 +5547,7 @@ export function checkDeclRules(
     }
     // 未实例化/未知名一侧（`Vec.new()` 的 `T` 占位名、`<opaque>` 等）按能力域放行——与「未知不比较」同口径；
     // 已声明类型形参仍走严格分支（`Vec<T>` ↛ `Vec<gc DomNode>`）
-    if (unknownTypeName(w) || unknownTypeName(a)) { skip("typeSame/unbound", "capability", "unbound type name"); return true; }
+    if (unknownTypeName(w) || unknownTypeName(a)) { skip("typeSame/unbound", "capability", `${showType(w)}~${showType(a)}`); return true; }
     if (w.kind === "TypeName" && a.kind === "TypeName") {
       const wn = lastSeg(w);
       const an = lastSeg(a);
@@ -6186,10 +6201,22 @@ export function checkDeclRules(
         if (headOwner === lastSeg(wantE) && declOk) act = wantE;
       }
     }
+    // S2.1b-4 第 2 步（台账 D44）：占位（OPAQUE）在进入兼容判定之前按期望类型实例化完——`Vec.new()` 进 `Vec<Elem>` 位就是
+    // `Vec<Elem>`，不带着占位走到 `typeSame`；期望类型本身也含占位的（`nv(Vec.new())`）留到下面的 `reportUnprovable`
+    const actInst = tyHasOpaque(act) && !tyHasOpaque(want) ? fillOpaque(act, want) : act;
+    // 实例化后仍含占位（期望类型也定不下，如 `nv(Vec.new())`、`Vec.new()` 进 `[]Elem` 位）：占位名不再走到 `compat` / `typeSame`。
+    // 先按“占位处留空的类型头”判外形：外形已不兼容仍报 E0345（`val s: i64 = Vec.new()`）；外形兼容、只差占位未定，
+    // 类型推不出一律拒绝（core/01 §1.4 第 5 条）
+    if (tyHasOpaque(actInst)) {
+      const bare = stripOpaque(actInst);
+      if (bare !== null && compatCo(want, bare) === null) diag(E0345, `${where}：\`${showType(actInst)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
+      else reportUnprovable(want, e, env, where);
+      return;
+    }
     // S5b1-9：擦除校验（E0203、E0512、E0515）在叶子上做
-    checkErasureLeaf(want, e, act);
+    checkErasureLeaf(want, e, actInst);
     // S5b1-7：叶子的兼容判定与转换链是同一次判定（compatCo，台账 T6）
-    const cs = compatCo(want, act);
+    const cs = compatCo(want, actInst);
     if (cs === null) {
       diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
       return;
@@ -6198,13 +6225,8 @@ export function checkDeclRules(
     // S5e（覆盖不变式）：按期望类型才定得下的叶子（`val w: W<i32> = W.mk()` 的多候选关联函数等），`synth` 自下而上推不出，
     // 兼容判定用的 `act` 就是它的类型
     effect(() => { if (e.ty === undefined && !tyHasOpaque(act)) (e as { ty?: TypeExpr }).ty = normalizeTy(act) ?? act; });
-    // S5e（台账 D37）：期望类型下传到泛型构造的类型实参，叶子的 `ty` 不含 OPAQUE
-    if (tyHasOpaque(act)) {
-      const filled = tyHasOpaque(want) ? act : fillOpaque(act, want);
-      if (!tyHasOpaque(filled)) commitTy(e, filled);
-      // 期望类型也定不下（`nv(Vec.new())`，`T` 无从推出）：类型推不出一律拒绝（core/01 §1.4 第 5 条，S5 设计 §3.3）
-      else reportUnprovable(want, e, env, where);
-    }
+    // S5e（台账 D37）：期望类型下传到泛型构造的类型实参，叶子的 `ty` 不含 OPAQUE（占位在上面已实例化完，此处 `actInst` 不含 OPAQUE）
+    if (tyHasOpaque(act)) commitTy(e, actInst);
   }
   /** R9-M5（next/01 §3.4）：泛型函数名作值。期望须是 fn 类型；形参逐位合一得类型实参（约束照常校验），
       代入后的签名须与期望逐位相同；绑不出的形参由实例化结算报 E0345 */
@@ -7371,7 +7393,10 @@ export function checkDeclRules(
         bindPattern(a.scope.pattern, st, aenv);
       } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
         // S5e：catch 绑定名的类型与 armScopeEnv 同一个求法（catchBinderTy），兼容判定与规则检查看到同一个错误类型
-        aenv.set(a.scope.binder, catchBinderTy(a.scope.inner, env, e.span));
+        const bt = catchBinderTy(a.scope.inner, env, e.span);
+        aenv.set(a.scope.binder, bt);
+        // S2.1b-4 第 2 步（台账 D44）：绑定名类型写到 Core 节点，借用检查读它
+        if (e.kind === "CatchExpr") effect(() => { (e as { binderTy?: TypeExpr }).binderTy = normalizeTy(bt) ?? bt; });
       }
       // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
       if (a.scope.kind === "pattern" && a.scope.guard !== null) check(a.scope.guard, BOOL, aenv, "match 守卫");
@@ -7842,6 +7867,16 @@ export function checkDeclRules(
           }
           inner.set(s.item, s.itemType ?? elemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
         }
+        // S2.1b-4 第 2 步（台账 D44）：循环绑定类型写到 Core 节点，借用检查读它，不再自己下钻宿主类型
+        effect(() => {
+          const tyOfBind = (n: string): TypeExpr | undefined => {
+            const t = inner.get(n);
+            return t === undefined || tyHasOpaque(t) ? undefined : (normalizeTy(t) ?? t);
+          };
+          const w = s as { itemTy?: TypeExpr; secondTy?: TypeExpr };
+          w.itemTy = tyOfBind(s.item);
+          w.secondTy = s.second !== null ? tyOfBind(s.second) : undefined;
+        });
         blockLits(s.body, null, inner);
         return;
       }

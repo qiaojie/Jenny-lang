@@ -75,7 +75,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "ext"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -434,6 +434,8 @@ export interface CatchExpr extends ExprBase {
   readonly inner: Expr;
   readonly binder: string | null;
   readonly body: Expr | Block;
+  /** S2.1b-4 第 2 步（台账 D44）：`catch` 绑定名的类型（被检式错误位的类型表达式，否则 `AnyError`），decl_check 写，借用检查只读 */
+  readonly binderTy?: Ty;
 }
 export interface IfExpr extends ExprBase {
   readonly kind: "IfExpr";
@@ -659,6 +661,12 @@ export interface ForStmt extends Node {
   readonly body: Block;
   /** S5c-3：检查器判定迭代源是 `iter fn` 调用时写入（`binary`：二元负载）；取代 sema_notes 的 forIter */
   readonly iterFn?: { readonly binary: boolean };
+  /**
+   * S2.1b-4 第 2 步（台账 D44）：循环绑定的类型——decl_check 写，借用检查只读不推。`itemTy` 是单绑定的元素类型或双绑定的下标类型，
+   * `secondTy` 是双绑定的第二个绑定；有标注取标注；定不下来（含 OPAQUE）的不写。
+   */
+  readonly itemTy?: Ty;
+  readonly secondTy?: Ty;
 }
 export interface WhileStmt extends Node {
   readonly kind: "WhileStmt";

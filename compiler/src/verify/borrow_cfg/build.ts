@@ -630,7 +630,7 @@ function buildBcExprNode(e: Expr): BcExpr {
           borrow: null,
           host: null,
           sel: null,
-          ty: null,
+          ty: toCoreType(e.binderTy ?? null),
           init: opaque(e.span),
           span: e.span,
         });
@@ -848,7 +848,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: s.itemMode === "own" ? "consume" : "borrow",
           host: iterExpr,
           sel: [{ kind: "elem" }],
-          ty: coreType(s.itemType),
+          ty: coreType(s.itemType) ?? toCoreType(s.itemTy ?? null),
           init: opaque(s.span),
           span: s.span,
         });
@@ -862,7 +862,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: null,
           host: null,
           sel: null,
-          ty: coreType(s.itemType) ?? { kind: "name", name: "i64", args: [] },
+          ty: coreType(s.itemType) ?? toCoreType(s.itemTy ?? null) ?? { kind: "name", name: "i64", args: [] },
           init: opaque(s.span),
           span: s.span,
         });
@@ -874,7 +874,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           borrow: s.secondMode === "own" ? "consume" : "borrow",
           host: iterExpr,
           sel: [{ kind: "elem" }],
-          ty: coreType(s.secondType),
+          ty: coreType(s.secondType) ?? toCoreType(s.secondTy ?? null),
           init: opaque(s.span),
           span: s.span,
         });

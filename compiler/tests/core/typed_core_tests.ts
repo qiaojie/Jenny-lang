@@ -57,8 +57,41 @@ function exprs(root: unknown): Expr[] {
 const tyName = (e: Expr): string | null =>
   e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
 
-test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
-  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["coerce", "ext", "inst", "iterFn", "span", "ty"]);
+test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e）、itemTy、secondTy、binderTy（S2.1b-4 第 2 步，台账 D44）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["binderTy", "coerce", "ext", "inst", "itemTy", "iterFn", "secondTy", "span", "ty"]);
+});
+
+test("循环绑定与 catch 绑定的类型写到 Core 节点（S2.1b-4 第 2 步，台账 D44）：区间变量遍历、Vec 元素、双绑定、catch 错误类型", () => {
+  const r = check([{ name: "t.jn", text: [
+    "error Bad { A }",
+    "fn rr() -> i64 ! Bad { return 1 }",
+    "fn f(v: Vec<i64>) -> i64 {",
+    "  var acc: i64 = 0",
+    "  val r: Range<i64> = 0..3",
+    "  for x in r { acc = acc + x }",
+    "  for e in v { acc = acc + e }",
+    "  for i, e in v.enumerate() { acc = acc + i + e }",
+    "  val d: i64 = rr() catch err { return 0 }",
+    "  return acc + d",
+    "}",
+    "",
+  ].join("\n") }]);
+  assert.equal(r.verdict, "accepted", r.codes.join(","));
+  const fors: { item: string; second: string | null; itemTy?: { kind: string; path?: string[] }; secondTy?: { kind: string; path?: string[] } }[] = [];
+  const catches: { binderTy?: { kind: string; path?: string[] } }[] = [];
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (typeof x !== "object" || x === null) return;
+    const o = x as Record<string, unknown>;
+    if (o.kind === "ForStmt") fors.push(o as never);
+    if (o.kind === "CatchExpr") catches.push(o as never);
+    for (const [k, v] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k)) walk(v);
+  };
+  walk(r.cores[0]);
+  const nm = (t: { kind: string; path?: string[] } | undefined): string | null => (t === undefined ? null : t.kind === "TypeName" ? t.path!.join(".") : t.kind);
+  assert.deepEqual(fors.map((f) => [f.item, nm(f.itemTy), nm(f.secondTy)]), [["x", "i64", null], ["e", "i64", null], ["i", "i64", "i64"]]);
+  // 被检式错误位写的是错误名列表（不是类型表达式），绑定名按 AnyError（catchBinderTy 的既有口径）
+  assert.deepEqual(catches.map((c) => nm(c.binderTy)), ["AnyError"]);
 });
 
 test("ty：synth 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {
