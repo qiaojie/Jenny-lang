@@ -56,3 +56,22 @@ node chk.ts <compiler 目录> <输出目录>/*/case.jn
 - `c10_alias_ok`、`c10b_alias_bad`：即 `a1`～`a4` 的问题；
 - `c20c_is`：`is` 的变体来自另一个类型时零诊断（台账 D64）；
 - `c22_err_chan`：`raise` 的错误类型与声明不同也接受（D64）。
+
+## 第二轮（返工验收，报告 §13）
+
+`round2/` 下三个脚本，被测 `1539a9c`。
+
+- `gen.py <输出目录>`：检查器 19 个单元，每个单元目录里的 `expect` 是期望码（`?` 表示不判）。夹具 `lib.a`、`lib.b` 里有同名别名 `AM`（`i64` / `str`）、泛型别名 `V<T>`、别名链 `CM = a.AM`、同名 trait `Tr`、错误类型 `Lm`。
+- `genrt.py <输出目录>`：运行期 1 对（`s1_spec.same`、`s1_spec.ren`）。同包两个模块各有 `W<T>` 和重叠的特化 `impl W<i64>`、`impl W<bool>`，用来抓 `gen` `implInfoOf` 丢键（变异 M-C）。
+- `mut.py <compiler 目录> <变异名>`：报告 §13.2 的 9 个变异（`MA`～`MI`），就地改导出副本。
+
+```
+python3 round2/gen.py <输出目录>/u; node chk.ts <compiler 目录> <输出目录>/u/*/case.jn
+python3 round2/genrt.py <输出目录>/rt; node <compiler 目录>/src/jenny.ts run --fn main <输出目录>/rt/s1_spec.same/case.jn
+```
+
+`1539a9c` 实测：
+
+- 19 个单元全部符合 `expect`。`g3`、`g5` 接受，但记 `E0339/external`（台账 D68）。
+- `s1_spec` 两版 `--fn main` 都通过。M-C 和第一轮 `4304e4b` 上，同名版报 `illtyped`（`未定义的方法 rec.k`）。
+- `s1_spec` 的检查器结果两版都在 `ua(a.mi(1))` 处误拒 `E0345`，起点相同（台账 D67），不影响运行期结论。
