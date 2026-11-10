@@ -1,11 +1,13 @@
 # S2.1b-4 D56 结构设计：类型身份按声明，不按末段字面名字
 
-> **状态**：待评审（2026-11-10）
-> **作者**：antigravity（任务 [`T-20261110-s2-1b-4-d56-design`](../handoff/T-20261110-s2-1b-4-d56-design.md)）
-> **实施承接**：[`T-20261110-s2-1b-4-d56`](../handoff/T-20261110-s2-1b-4-d56.md)（待本设计评审通过后实施）
+> **状态**：v2，待复审（2026-11-10）。v1（`9bb79a8`）评审不通过，评审意见见附录 R，逐条回应见附录 A.v2。
+> **作者**：v1 antigravity；v2 由 claude-code 代为修订（用户 2026-11-10 指定）。任务 [`T-20261110-s2-1b-4-d56-design`](../handoff/T-20261110-s2-1b-4-d56-design.md)
+> **实施承接**：[`T-20261110-s2-1b-4-d56`](../handoff/T-20261110-s2-1b-4-d56.md)（本设计复审通过、用户确认后开工）
 > **关联台账**：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md)（D48、D56、D57、D58）
 > **关联验收报告**：[`docs/tests/2026-11-10_s2_1b_4_acceptance.md`](../tests/2026-11-10_s2_1b_4_acceptance.md) §11
-> **规范依据**：[`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4–§7 及附录 A、[`core/01_types_and_storage.md`](../design/specs/core/01_types_and_storage.md) §1.2–§1.4、[`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §2.2、[`next/10_builtin_blueprints.md`](../design/specs/next/10_builtin_blueprints.md)
+> **规范依据**：[`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §1、§4.2、§4.3、§7 及附录 A；[`core/01_types.md`](../design/specs/core/01_types.md) §1.4；[`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §2.1；[`next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §2.2；[`next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md)
+> **代码基线**：`b41d9e1`。编译器、运行时、库自 `36099d0` 起没有改动（`git diff --stat 36099d0 HEAD -- compiler/src compiler/runtime library` 为空）。文中行号都是这个提交上的。
+> **实测约定**：文中“实测”都是在 `compiler/` 下用 `node src/jenny.ts check <单元>/case.jn --ai-json` 跑出来的，命令与逐条结果见[任务日志](../log/tasks/T-20261110-s2-1b-4-d56-design.md) §5。没有实测的断言标“按代码阅读”。
 
 ---
 
@@ -13,572 +15,621 @@
 
 ### 1.1 目标
 
-解决 S2.1b-4 首轮与第二轮独立验收暴露的 4 项阻断/结构问题，彻底消除“按路径末段裸名 `lastSeg` 充当名义类型身份”以及“类型位置与值位置分走两套解析路径”的结构性分裂：
-
-1. **D56（类型身份按声明，不按末段字面名字）**：
-   - 名义类型（`struct` / `enum` / `error` / `trait`）的身份由其**所解析到的声明**唯一决定（即声明所在的规范模块路径 + 声明名，如 `std.io::IoError`、`<local>::IoError`、`<builtin>::Vec`），不取决于引用点怎么写（本地裸名 `X`、成员导入 `X`、单段限定 `io.X`、多段限定 `std.io.X`、门面限定 `import std` + `std.io.X`、透明别名 `type A = io.X`）。
-   - 指向**同一声明**的任意引用写法在全部 7 类使用位置（`val`/`var` 类型标注、参数与返回类型、`! Error` 错误规格、结构体构造头 `T { ... }`、枚举变体构造与关联函数调用 `T.V(...)` / `T.f(...)`、`match` / `is` 模式头 `T.V(...)` / `T { ... }`、泛型类型实参 `Vec<T>` 与 `type` 别名展开后）拥有**完全相同的类型身份**。
-   - 指向**不同声明**的同名类型（本地 `error IoError` vs `std.io.IoError`，或 `a.Msg` vs `b.Msg`）拥有**不同的类型身份**，互相赋初值、传参、返回、错误传播时按不相容报 `E0345`，绝不静默混同。
-   - 删除 [`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) 中的临时补丁 `canonChain`（第 3699–3705 行）与 [`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) 中的 `hostRewrites`（第 87–88、111、311、670 行），不再把值位置的 `io.IoError.BrokenPipe` 折叠回裸名去迎合按裸名建表的 `DeclIndex`。
-2. **D48 余项（成员导入子模块进 `ModulePaths` 别名表）**：
-   - `import std.{io}`（`d.names !== null`）在 `std/mod.jni` 经 `pub import std.io` 重导出子模块时，`io` 与 `import std.io` 一样进入 `ModulePaths.aliases`，使 `io.IoError`、`io.println`、`io.nope` 在类型位置、值位置与 `E34`（[`compiler/tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts)）中走同一套已装载模块判定。
-3. **D57（可见性在 `ModulePaths.members` 区分同包与跨包）**：
-   - `ModulePaths.members` 根据模块所属包（`pkgDir`）区分同包模块与跨包模块：`pkg` 声明仅在**同包**内可见，跨包引用（如 `import std.io` 访问 `std` 内的 `pkg` 项，或跨包 `import other_pkg` 访问 `pkg` 项）不可见；无修饰符（模块私有）声明在模块外一律不可见。
-4. **D58（类型名当值用报 `E0347`、成员导入函数取成员报 `E0339`）**：
-   - 值位置直接把类型名当值用（`val x: i64 = io.IoError`、`val x = io.IoError`、成员导入 `import std.io.{IoError}` 后 `val e = IoError`）统一报 `E0347`，不被 `E0311` 或 `E0348` 抢报或覆盖。
-   - 成员导入函数上做字段访问或方法调用（`import std.io.{println}` 后 `println.x("a")` 或 `println.x`）与限定写法 `std.io.println.x("a")` 一致报 `E0339`，不报 `E0348`。
+1. **D56 类型身份按声明。** 名义类型（`struct`、`enum`、`error`、`trait`、`type` 别名）的身份是“声明所在模块 + 声明名”，与引用处怎么写无关。
+   - 指向同一个声明的写法（本地裸名、成员导入、`io.X`、`std.io.X`、`import std` 后的 `std.io.X`、别名展开）在所有使用位置是同一个类型。
+   - 指向不同声明的同名类型是不同类型，互相赋值、传参、返回、错误传播报 `E0345`。
+   - 删除 `canonChain` 与 `hostRewrites`。
+2. **D48 余项。** 成员导入的子模块（`import std.{io}`）进 `ModulePaths` 的别名表，之后与 `import std.io` 走同一条路。
+3. **D57 可见性。** `ModulePaths` 区分包：`pkg` 成员只在本包可见。
+4. **D58 码。** 类型当值报 `E0347`，函数再取成员报 `E0339`。
+5. **变异 N6、N10**（验收报告 §11.2 的原定义）各有语料能单独杀掉。
 
 ### 1.2 不做
 
-- 不修改现行语言规范卷（`docs/design/specs/core/`、`surface/`、`next/`）；涉及规范诊断码边界的事项列入 §10 待用户裁定。
-- 不做跨模块方法分派与多文件联合代码生成（S2.2 `M4` 范围）：本片在单模块编译与已装载蓝图声明索引范围内建立基于声明身份的完整闭环。
+- 不改现行规范卷。规范没写或有两种读法的地方列在 §10，等用户裁定。
+- 不改 `jrt.ts`（D52），不做导入别名、C99 后端，不处理 D53、D54。
 - 不手改任何 `*-sync` 生成物。
+- 不改验收线的文件（探针目录、台账、验收报告）。
 
 ---
 
-## 2. 现状与根因核实
+## 2. 现状（逐条有出处）
 
-基于 `S2.1b-4` 分支提交 `b94271c2` 的代码核实，当前问题的根因如下：
+### 2.1 解析入口：`ModulePaths`
 
-### 2.1 类型位置与值位置分走两套路径（D56、变异 N6/N10 根因）
+[`compiler/src/resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts)：
 
-1. **值位置**：[`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) 在 `classify`（第 264–335 行）中调用 `paths.resolve(segs)`，将模块限定表达式记入 `modRefs: ReadonlyMap<Expr, ResolvedModRef>`，同时把 `io.IoError.BrokenPipe` 的内层 `io.IoError` 塞进 `hostRewrites: Map<Expr, string>`（第 311 行：`hostRewrites.set(hostNode, r.member.name)`），再由 [`decl_check.ts`](../../compiler/src/verify/decl_check.ts) 的 `canonChain`（第 3699–3705 行）把 `io.IoError` 折叠成伪造的裸名 `{ kind: "IdentExpr", name: "IoError" }`。
-2. **类型位置**：[`resolver.ts`](../../compiler/src/resolve/resolver.ts) 的 `walkType`（第 177–256 行）对 `t.path.length > 1` 的限定类型名：
-   - 第 198–202 行：对 `t.path.length > 2`（如 `std.io.IoError`）直接跳过（`// 三段及以上路径暂按导入根放行`），甚至不调用 `paths.resolve(t.path)`！因此 `std.io.NoSuchType` 漏报 `E0347`（round2 探针 `09_std_io_missing_type_annot`），而改变 `paths.resolve` 多段分支的变异 **N6** 在类型位置完全无感知。
-   - 第 203–221 行：对两段路径 `a.B`（如 `io.IoError`），仅做存在性校验，**不向 `TypeName` 节点写入任何解析后的声明身份**。
-3. **检查器索引与相等判定**：[`decl_check.ts`](../../compiler/src/verify/decl_check.ts) 的 `buildIndex`（第 621–866 行）将本地声明与 `allExternalDecls`（第 632–640 行）混入同一套按裸名 `d.name` 建键的 `Map<string, ...>`（且本地优先：`if (!structs.has(d.name)) structs.set(d.name, d)`，第 643–650 行）；`typeSame`（第 5567–5574 行）直接用 `lastSeg(want) === lastSeg(act)` 判等：
-   ```ts
-   case "TypeName": {
-     if (act.kind !== "TypeName") return false;
-     const w = lastSeg(want);
-     const a = lastSeg(act);
-     if (w !== a) return false;
-   ```
-   这导致：
-   - **同名异源混同**（round1 探针 `17_shadow_local_vs_mod_type`、round2 探针 `02`、`22`）：本地声明 `error IoError { Mine }` 后，`io.IoError` 的 `lastSeg` 也是 `"IoError"`，`typeSame` 判定本地 `IoError` 与 `io.IoError` 相等，`idx.enums.get("IoError")` 拿到本地声明，故 `val e: io.IoError = io.IoError.BrokenPipe` 反而在本地声明上找 `BrokenPipe` 误报 `E0339`，而把本地 `IoError.Mine` 赋给 `val e: io.IoError` 却静默放行！
-   - **多段路径在模式/构造/变体查找中失效**（round1 探针 `16`、round2 探针 `01`、`06`、`07`、`08`）：`variantOf`（[`decl_check.ts:2769-2772`](../../compiler/src/verify/decl_check.ts#L2769-L2772)）用 `tn.path.length >= 2 ? "${tn.path[tn.path.length - 2]}.${lastSeg(tn)}" : lastSeg(tn)` 查 `idx.variants`，而 `idx.variants` 登记的键是 `"IoError.BrokenPipe"`（声明名 + 变体名）。当写 `io.IoError.BrokenPipe`（`path = ["io", "IoError", "BrokenPipe"]`）时刚好倒数第二段是 `"IoError"`，但写 `PatternVariant` 如 `match e { io.IoError.BrokenPipe => ... }` 或结构体构造 `std.io.IoError` 或别名 `type E = io.IoError` 后写 `E.BrokenPipe` 时，路径段与裸声明名脱节。
+| 事实 | 出处 |
+| :-- | :-- |
+| 解析结果 `PathResult` 只有四种：`unloaded`、`module`、`member`、`missing` | 第 28–32 行 |
+| 交给 `decl_check` 的结果类型叫 `ModuleRef`（`member` + `rest`） | 第 35–38 行 |
+| 别名表 `aliases` 只收整模块导入：构造函数里 `if (d.names !== null) continue` | 第 55–61 行 |
+| Jenny 没有导入别名，别名表的键是导入路径的末段 | 第 57 行 |
+| `members(modPath)` 读一个模块文件，收 `vis` 为 `pub` 或 `pkg` 的声明，不分包；私有声明（无修饰符）不收 | 第 96–124 行，过滤在第 107 行 |
+| `pub import` 重导出的成员直接沿用源模块的 `ModuleMember` 对象，所以 `member.modPath` 始终是声明所在的模块 | 第 114–117 行 |
+| 歧义由 `ambiguous(segs)` 判，调用方报 `E0350` | 第 81–83 行 |
+| `ModulePaths` 只拿到 `ModuleFile`，拿不到包信息 | 构造函数第 47 行；[`sema/check.ts`](../../compiler/src/sema/check.ts) 第 90–91 行传的是 `coreOf(m.file)` |
 
-### 2.2 成员导入子模块未入 `ModulePaths.aliases`（D48 余项根因）
+### 2.2 resolver
 
-在 [`compiler/src/resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts) 第 55–61 行：
-```ts
-for (const d of this.imports) {
-  if (d.names === null) {
-    const alias = d.alias ?? d.path[d.path.length - 1]!;
-    addAlias(alias, d.path.join("."));
-  }
-}
-```
-当用户写 `import std.{io}` 时，`d.names` 为 `["io"]`，`this.aliases` 不记录 `"io"`。虽然 `checkImport`（[`resolver.ts:138-159`](../../compiler/src/resolve/resolver.ts#L138-L159)）通过 `paths.members("std").get("io")` 拿到 `{ name: "io", kind: "module", modPath: "std.io", decl: null }` 并在 `moduleScope` 中将 `"io"` 记为 `"module"`，但后续调用 `paths.resolve(["io", "IoError"])` 时：
-- `this.aliases.get("io")` 为 `undefined`；
-- `this.imports.some((d) => d.alias === null && d.path[0] === "io")` 为 `false`；
-- `this.packageLoaded("io")` 在 `byPath`（只有 `"std"`、`"std.io"` 等）中查 `"io"` 为 `false`，直接返回 `{ kind: "unloaded" }`（[`module_paths.ts:151-155`](../../compiler/src/resolve/module_paths.ts#L151-L155)）！
-导致 `import std.{io}` 后一切 `io.xxx` 被当成未装载外部模块放行（round1 探针 `02_member_import_submod_missing`、round2 探针 `03`、`04`、`05`）。
+[`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts)：
 
-### 2.3 `ModulePaths.members` 未区分同包与跨包（D57 根因）
+- **类型位置已经走 `ModulePaths`，但结果没有传下去。** `checkTypeName`（第 202–221 行）对首段是模块的多段路径调 `paths.ambiguous` 和 `paths.resolve`，只用来报错：歧义 `E0350`，`missing` 报 `E0347`，整条是模块报 `E0347`，成员不是类型报 `E0347`。没有按路径段数放行的分支。
+  - 实测：`fn f(e: std.io.NoSuchType)` 报 `E0347`（v1 说漏报，不属实）。
+- **值位置：** `classify`（第 276–334 行）对首段是模块的链调同一个 `paths.resolve`，把结果记进 `modRefs`（第 320–324 行）。首段是类型的链（`IoError.BrokenPipe`，本地或成员导入）只分类成 `variant` / `assoc`（第 296–299 行），不记宿主是哪个声明。
+- **只遍历当前文件。** 第 629 行 `for (const d of file.items) walkTop(top, d)`。配对的 `.jni` 蓝图、外部模块的声明都不遍历。
+- **成员导入的种类**来自 `paths.checkImport`（第 151–152、157–160 行）；`import std.{io}` 的 `io` 登记成模块（`collectTop` 第 661 行）。
 
-在 [`compiler/src/resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts) 第 107 行：
-```ts
-for (const f of files) {
-  for (const d of f.items) {
-    if ("vis" in d && "name" in d && typeof d.name === "string") {
-      if ((d.vis === "pub" || d.vis === "pkg") && !out.has(d.name)) {
-        out.set(d.name, { name: d.name, kind: memberKind(d), modPath, decl: d });
-      }
-    }
-```
-`ModulePaths` 把所有已装载模块（含跨包依赖 `lib`、`std`）上的 `d.vis === "pkg"` 一律当成可见成员返回；且在 [`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts) 第 85–90 行，傳给 `resolveModule` 的只是 `CoreModuleFile[]`，丢掉了 `LoadedModule.pkgDir`。
+### 2.3 检查器索引与判等
 
-### 2.4 值位置类型名与函数成员访问的诊断路由（D58 根因）
+[`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)：
 
-1. **类型名当值用**（round1 探针 `12`、round2 探针 `14`、`15`、`16`）：
-   - 对限定类型名 `io.IoError`：[`resolver.ts`](../../compiler/src/resolve/resolver.ts) 的 `classify`（第 315–322 行）在 `r.kind === "member"` 时只处理了 `r.member.kind === "fn" && r.rest.length > 0`（报 `E0339`），对 `r.member.kind === "type" && r.rest.length === 0`（即整个链停在类型名上，后面没有 `.Variant` 或 `.assocFn()`）**没有报错**！结果落入 `decl_check.ts`：无类型标注 `val x = io.IoError` 先撞上第 7660 行 `!isNominal(s.value)` 报 `E0311`；有类型标注 `val x: i64 = io.IoError` 因 `synth` 返 `null` 报 `E0348`。
-   - 对裸类型名（如 `import std.io.{IoError}` 后 `val e = IoError`）：[`resolver.ts`](../../compiler/src/resolve/resolver.ts) 第 344–351 行在 `IdentExpr` 分支只拦了 `lookup(stack, e.name) === "module"`，未拦 `lookup(stack, e.name) === "type"`（非函数调用被调位），同样落入 `decl_check` 报 `E0311` / `E0348`。
-2. **成员导入函数取成员**（round2 探针 `17_member_import_fn_field_call`）：
-   - `import std.io.{println}` 后调 `println.x("a")`：`"println"` 在 `moduleScope` 中是 `"value-decl"`，不走 `classify` 的模块路径分支；到了 [`decl_check.ts`](../../compiler/src/verify/decl_check.ts)，`synth(c.target, env)` 查 `idx.fns.get("println")` 得到 `TypeFn`，但 `checkMethodOrAssocCall`（第 3789–3880 行）和 `checkFieldAccess`（第 3905–3960 行）均无 `bt.kind === "TypeFn"` 分支，不报 `E0339`，最终由 `check` 挂起结算报出 `E0348`。
+- **索引按裸名，本地与外部混在一张表里。**
+  - `checkDeclRules` 第 1481 行 `buildIndex([file, ...blueprints])`；`blueprints` 是 [`check.ts`](../../compiler/src/sema/check.ts) 第 87 行的 `[...coreBps, ...externalDecls]`。
+  - `buildIndex`（第 447 行起）的登记循环（第 594 行起）用 `idx.structs.set(d.name, d)`、`idx.enums.set(d.name, d)`、`idx.fns.set(d.name, d)`，后登记的覆盖先登记的。
+  - 变体另有裸名兜底：`if (!idx.variants.has(v.name)) idx.variants.set(v.name, …)`（第 607 行）。
+  - 方法、运算符、`impl` 关系的键是 `${owner}.${name}`，`owner` 取 `forType` 或 `target` 的末段（第 621–622 行；`forType` 为空时用 `target` 的路径现拼一个 `TypeName`）。
+- **`typeSame`（第 5645 行）** 对两个 `TypeName` 比 `lastSeg`（第 5669–5670 行），相同后再比 `segArgs.length`，也就是路径段数（第 5680 行），再逐段比泛型实参。第 5568 行附近的 `lastSeg(want)` / `lastSeg(act)` 属于 `compat`，它另用 `resolveTypeName` 按裸名把名字分成 `declared` / `external`。
+- **`variantOf`（第 2769–2772 行）** 取路径倒数第二段加末段去查 `idx.variants`，查不到再用裸变体名。
+- **`resolveNominalHost`（第 2877–2884 行）** 展开别名后返回 `lastSeg`。
+- **`canonChain`（第 5909–5920 行）与 `hostRewrites`（第 5908 行）都在 `decl_check.ts`**，`resolver.ts` 里没有。调用点 5 处：第 3093、3852、4649、6935、7350 行。它把 `io.IoError.X` 合成为裸名 `IoError.X`。
+- **外部放行的判定按裸名。** `probeRef`（第 5948 行）用 `importedNames` / `importPathSegs`（第 5854、5878 行）判断“根是导入的名字就是 `external`”。两处守卫 `pr0 === "external" && onResolvedModule(…) ? null : pr0`（第 3947、6131 行）再把已装载模块上的 `external` 改回去。这两处守卫就是变异 N6 去掉的东西。
+- **检查器自己合成 `TypeName`** 共 90 处（`grep -c 'kind: "TypeName", path: \['`）：44 处是字面的内建名（`"bool"`、`"u64"` 等），46 处用变量。后者里有一批是用户类型的裸名，如 `path: [v.owner.name]`（第 3437、3443、3457、4695、4790、6242 行等）、`path: [host]`（第 3388、3520、3593、3732 行等）。
+
+### 2.4 实测到的四类现象
+
+用依赖包夹具 `lib`（两个模块 `lib.a`、`lib.b` 各声明 `pub error Msg { X }`）和 `std` 实测：
+
+| 现象 | 例子 | 实得 | 应得 |
+| :-- | :-- | :-- | :-- |
+| 本地与外部同名混淆 | 探针 `f1` | 接受 | `E0345` |
+| 两个外部模块同名混淆 | `fn f(x: a.Msg) -> b.Msg { return x }` | 接受 | `E0345` |
+| 同上，经函数签名 | `b.take(a.mk())`、`b.take(a.Msg.X)` | 接受 | `E0345` |
+| 同上，经错误通道 | `g` 返回 `! a.Msg`，`fn f() -> i64 ! b.Msg { return g()? }` | 接受 | `E0345` |
+| 同一声明不同写法误拒 | 探针 `f3`、`f7`、`h1`、`h6`、`f1c` | `E0345` | 接受 |
+| 同上，一侧来自外部签名 | `fn f() -> a.Msg { return a.mk() }`（`mk` 在 `lib.a` 里写的是 `-> Msg`） | `E0345`（“`Msg` 不能进入 `Msg`”） | 接受 |
+
+最后一行说明：**外部模块自己的签名、字段、`impl` 目标里的裸类型名也要有身份**，而 resolver 今天不遍历它们（§2.2）。v1 没有覆盖这一点。
+
+另有两条同根因、但不在交接范围里的现象，列入 §10 待裁定：
+
+- **函数也按裸名混表。** 本地 `fn open() -> str` 加 `import lib.a`（`lib.a` 有 `pub fn open() -> i64`，没有成员导入），本地调用 `open()` 被当成 `lib.a` 的，报 “`i64` 不能进入 `str`”。
+- **孤儿规则按裸名找属主。** 本地 `struct TcpStream` 加 `import std.net`，`std.net` 蓝图里的 `impl TcpStream` 被报 `E0513`（“类型属包 b2，不得在包 std 内编写固有 impl”）。出处 [`module/package.ts`](../../compiler/src/module/package.ts) 第 838–839 行 `declOwner(pkg, "type", targetName)`。
+
+### 2.5 运行期
+
+- 参考执行只装载单元自己的文件：[`backend/js/run.ts`](../../compiler/src/backend/js/run.ts) 第 104 行 `generateJs(inputs)`，`inputs` 只有本单元。外部模块的函数走 `rt.extern`（[`gen.ts`](../../compiler/src/backend/js/gen.ts) 第 3168–3174 行）。
+- 运行期的枚举、记录值只带裸类型名 `t`。`jrt` 用它做这些事：
+  - 变体模式匹配比较 `e.t !== pat.t`（[`runtime/jrt.ts`](../../compiler/runtime/jrt.ts) 第 3761 行）；
+  - 相等比较 `a.t !== b.t`（第 2169 行）；
+  - 方法、运算符、字段顺序、变体表按 `v.t` 查（第 1265、1970、2189、2313 行等）；
+  - `dynCast` 比较 `e.t === name`（第 1228 行）。
+- 蓝图断言 `=> err(X)` 发射成 `J.errType(…) === lastSeg(a.errorType.path)`（`gen.ts` 第 1572–1573 行）。
+- `gen.ts` 自己的表（`this.structs`、`this.variants`、`this.traits`、`this.typeAliases`）只有本单元的声明，按裸名查。
+- `jrt` 的 `TypeConfusion` 只在标量边界独立定型（`coerce`，第 1915–1929 行），对名义类型没有边界判定。
+
+### 2.6 包与可见性
+
+- `LoadedModule.pkgDir` 是包的唯一标识（[`package.ts`](../../compiler/src/module/package.ts) 第 56 行，`packageOf` 第 92 行）。
+- 导入处的 `E0504` 在 `checkModuleGraph` 里按 `packageOf` 判同包（第 1085–1135 行）。
+- `LoadedPackage.byPath` 以模块路径为键（第 77 行），`ModulePaths.byPath` 同样，先登记的生效（`module_paths.ts` 第 50 行）。一次构建里模块路径是唯一的。
+- 实测（夹具 `lib.a` 有私有 `fn hidden`、`pkg fn inner`、`pub fn open`）：
+
+| 写法 | 实得 |
+| :-- | :-- |
+| `import lib.a` 后 `a.hidden()` | `E0347`（模块 `lib.a` 没有可见成员 `hidden`） |
+| `import lib.a` 后 `a.inner()` | 接受（D57，同探针 `g2`） |
+| `import lib.a.{hidden}` | `E0347` 加 `E0504` 两条 |
+| `import lib.x.{secret}`（`pkg`，探针 `g1`） | 只有 `E0504` |
 
 ---
 
-## 3. 类型身份的表示（回答设计问题 1）
+## 3. 身份的表示（设计问题 1）
 
-### 3.1 核心原则與键格式（`TypeDeclKey`）
+### 3.1 键
 
-每个名义类型或类型別名声明在编译期内拥有唯一的**声明身份键（`TypeDeclKey`，字符串）**。规范格式定义如下：
+身份是二元组（模块键，声明名），写成字符串 `declKey = "<模块键>:<声明名>"`。
 
-| 类别 | `TypeDeclKey` 格式 | 示例 | 产生规则 |
-| :--- | :--- | :--- | :--- |
-| **外部/具名模块声明**（含 `std.*`、多模块包内声明） | `<modPath>::<DeclName>` | `"std.io::IoError"`、`"a::Msg"`、`"pkg.sub::Item"` | 声明所在模块的规范模块路径 `modPath`（由 [`module_paths.ts:modulePathOf`](../../compiler/src/resolve/module_paths.ts#L196-L209) 算得，如 `"std.io"`）+ `"::"` + 声明标识符 `d.name` |
-| **当前匿名/单文件模块本地声明** | `<local>::<DeclName>`（若当前模块有 `module M` 头则为 `<modPath>::<DeclName>`） | `"<local>::IoError"`、`"main::MyStruct"` | 当前被检单元自身顶层声明（当 `modulePathOf(file)` 为 `null` 时前缀取 `"<local>"`，有模块路径时取该模块路径） |
-| **语言内建名义与标量类型**（[`next/10`](../design/specs/next/10_builtin_blueprints.md)） | `<DeclName>`（无 `::` 前缀的规范内建名） | `"i64"`、`"Vec"`、`"String"`、`"Ordering"`、`"FaultCode"`、`"AnyError"`、`"BoundsError"` | 标量、`str`、`literal`、`void`、`never` 及 `next/10` 登记的全部内建名义类型/内建错误类型/内建 trait（`Eq`、`Ord`、`Hash`、`Send`、`Sync`、`TrivialCopy`、`SharedValue`）。内建名全局唯一且不可被模块限定，直接以裸名作规范键，与既有 `SCALARS.has(k)`、`k === "Vec"` 等内建判断无缝兼容 |
-| **泛型类型形参 / 常量形参** | `<tpName>`（作用域内形参名，且 `TypeName.resolvedDecl` 为 `undefined`） | `"T"`、`"N"` | 函数、`struct`、`enum`、`trait`、`impl`、`type` 声明绑定的局部类型/常量形参，由词法作用域 `ctx.typeParams` / `ctx.constParams` 遮蔽识别 |
-| **`Self` 伪类型** | `"Self"` | `"Self"` | `trait` / `impl` / `struct invariant` 内部展开前的 `Self`，进入方法/字段比较时由 `substSelf` 替换为携带完整身份的具体宿主 `TypeExpr` |
-| **内部占位哨兵** | `"<opaque>"`、`"<ext_opaque>"` | `"<opaque>"` | 检查器内部未决/外部不透明哨兵 |
+| 类别 | 键 | 例 |
+| :-- | :-- | :-- |
+| 有 `module` 头的模块里的声明（本单元或外部） | `<模块路径>:<声明名>` | `std.io:IoError`、`lib.a:Msg`、`case:Point` |
+| 没有 `module` 头的单元里的声明 | `<main>:<声明名>` | `<main>:IoError` |
+| 内建类型、内建 trait、内建错误类型（[next/10](../design/specs/next/10_builtins_registry.md)） | 裸名，不含 `:` | `i64`、`Vec`、`String`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`Eq` |
+| 泛型形参、常量形参、`Self` | 没有键 | 仍按词法作用域里的名字比较（`ctx.typeParams`） |
+| 未装载模块上的类型（外部成员） | `?<完整导入路径>.<其余段>` | `?geo.shapes.Point`，规则见 §3.4 |
 
-> **关键设计性质**：
-> 1. **内建类型与局部形参的键不含 `"::"`**，而**用户/标准库模块中的具名声明键必含 `"::"`**（`"<local>::X"` 或 `"std.io::IoError"`）——或者更进一步，为保持单文件模式下现有诊断文本与单文件查表最小改动：**当前模块本地声明**的 `declKey` 统一带模块身份 `"<local>::IoError"`（或通过辅助函数 `typeKey(t: TypeName): string` 返回 `t.resolvedKey ?? lastSeg(t)`）。
-> 2. 让我们精确比较两种键约定对现有代码的影响：
->    - **约定 A（推荐，`resolvedKey` 精确区分归属）**：
->      - 内建类型（`i64`、`Vec`、`String`、`AnyError`、`Eq` 等）：`resolvedKey = "Vec"`（等于内建名）。
->      - 当前模块本地声明 `struct S` / `error IoError`：当无外部同名冲突与有外部同名冲突时都具有确定的声明归属：`resolvedKey = "${localModPrefix}::${d.name}"`（单文件 `localModPrefix = "<local>"`，具名模块为 `modPath`）；**或者**：`DeclIndex` 的主表以 `DeclKey` 为键，同时提供一个辅助函数 `declKeyOf(t: TypeName): string`：
->        ```ts
->        export function declKeyOf(t: TypeName): string {
->          return t.declKey ?? t.path[t.path.length - 1] ?? "";
->        }
->        ```
->        若本地声明的 `DeclKey` 定为 `"<local>::IoError"`（或具名模块 `"app::IoError"`），外部模块 `"std.io"` 的声明 `DeclKey` 定为 `"std.io::IoError"`，内建类型的 `DeclKey` 定为 `"Vec"`（无前缀）：
->        - 本地 `IoError` 的 `declKeyOf(t)` 是 `"<local>::IoError"`；
->        - `std.io.IoError`（无论写 `IoError`、`io.IoError`、`std.io.IoError`）的 `declKeyOf(t)` 都是 `"std.io::IoError"`；
->        - 内建 `Vec<T>` 的 `declKeyOf(t)` 是 `"Vec"`；
->        - 泛型形参 `T` 不挂 `declKey`（`t.declKey === undefined`），`declKeyOf(t)` 是 `"T"`（且不会与 `"<local>::T"` 碰撞！顺手连“泛型形参 `T` 与外部模块类型 `T` 同名”的潜在冲突都彻底消除了！）。
+说明：
 
-### 3.2 AST 节点上的挂载方式
+1. **本地声明与外部声明用同一种键。** 键只取决于声明所在的模块，不取决于从哪个单元看它。同一个模块作为被检单元时和作为依赖时，键相同。v1 的 `<local>` 前缀做不到这一点，改掉。
+2. **`<main>`** 取自 [next/01 §2.2](../design/specs/next/01_traits_and_generics.md)“单文件模式取 `<main>`”。没有模块头的文件进不了 `ModulePaths.byPath`（`module_paths.ts` 第 49–50 行），不会被别的模块引用，所以 `<main>` 只出现在被检单元自己身上。
+3. **内建名不会与用户声明撞。** 顶层声明与内建名重名在声明处报 `E0317`（`resolver.ts` 第 116–124 行）。实测 `struct Vec`、`struct String`、`struct Range` 都报 `E0317`。用户声明的键必含 `:`，内建键必不含。
+4. **键里没有 `pkg_id`。** next/01 §2.2 的 `PkgModKey` 是 `<pkg_id>::<mod_path>`。一次构建里模块路径唯一（§2.6），所以模块路径足以区分声明。这是已知限制：将来允许两个包有同名模块路径时，要把 `pkg_id` 加进键。键只由一个函数 `declKeyOf(modKey, name)` 拼出，届时改一处。
+5. **与 `typeid` 的关系。** [`sema/type_id.ts`](../../compiler/src/sema/type_id.ts) 第 772–774 行算 `PkgModKey` 时，多段路径取“写法里的前缀”（`<main>::${t.path.slice(0, -1).join(".")}`）。按代码阅读，同一个类型写成 `io.IoError` 和 `std.io.IoError` 会得到不同的 `typeid`。`TypeQueryContext.ownerPkgMod`（第 76 行）正是为“按声明归属”留的口。本设计让 `decl_check` 在构造 `typeQueryContext` 时提供 `ownerPkgMod`，从 `declKey` 取模块键，`typeid` 不再随写法变。`<pkg_id>` 部分维持 `type_id.ts` 现有的 `<main>` 占位，不在本任务里动。
 
-在 [`compiler/src/core/ast.ts`](../../compiler/src/core/ast.ts) 中：
-1. `NON_CHILD_KEYS`（第 34 行）增加 `"declKey"`（使其在 AST 递归遍历、`core/lower.ts` 拷贝、`keyOf` 序列化中作为元数据保留，不被当成 AST 子节点遍历）：
+### 3.2 挂在哪里
+
+- `TypeName`（[`core/ast.ts`](../../compiler/src/core/ast.ts) 第 152–156 行）加两个可选只读字段：
+  - `declKey?: string`：路径指到的类型声明的键。路径在类型之后还有成员段时（模式和构造头里的 `io.IoError.BrokenPipe`），是宿主类型的键。
+  - `declSegs?: number`：路径里“模块前缀 + 类型名”占的段数。之后的段是类型成员（变体、关联类型）。
+- `NON_CHILD_KEYS`（`core/ast.ts` 第 78 行，现有 `span`、`ty`、`coerce`、`inst`、`iterFn`、`itemTy`、`secondTy`、`binderTy`、`ext`）加 `declKey`、`declSegs`。反射遍历、序列化、结构比较跳过它们，与 `ty` 同等对待。
+- resolver 在 Core 节点上写。`check.ts` 第 85–91 行先 `coreOf` 再 `resolveModule`，`coreOf` 按节点记忆（[`core/lower.ts`](../../compiler/src/core/lower.ts) 第 21–54 行），`gen` 取到的是同一批节点。Surface 的 `TypeName`（`frontend/surface_ast.ts` 第 38–42 行）不加字段。
+- **取键只有一个入口** `keyOf(t: TypeName): string`，返回 `t.declKey ?? lastSeg(t)`。没有键的 `TypeName` 只能是内建名、泛型形参、`Self`、检查器哨兵（`<opaque>`、`<ext_opaque>`），它们的末段名本身就是键或作用域名，不会与任何用户声明的键相等（用户键必含 `:`）。这一条靠 §4.4 的覆盖断言守住。
+
+### 3.3 五种写法得到同一个键
+
+以 `library/std/io/mod.jni` 的 `pub error IoError` 为例，键是 `std.io:IoError`：
+
+| 写法 | 怎么得到 |
+| :-- | :-- |
+| 本地（在 `std.io` 模块自己里面写 `IoError`） | 模块类型作用域：本模块声明 `IoError` → `std.io:IoError` |
+| 成员导入 `import std.io.{IoError}` 后写 `IoError` | `paths.members("std.io").get("IoError")` 的 `modPath` + `name` |
+| 末段限定 `import std.io` 后写 `io.IoError` | `paths.resolve(["io","IoError"])` 得 `member`，取 `member.modPath` + `member.name` |
+| 完整路径 `std.io.IoError` | `paths.resolve(["std","io","IoError"])`，同一个 `ModuleMember` |
+| 门面路径 `import std` 后 `std.io.IoError` | `resolve` 经 `std` 的 `pub import std.io` 下钻（`descend`，第 127–137 行），同一个 `ModuleMember` |
+
+`import std.{io}` 后的 `io.IoError` 在 §4.1 补上别名之后与第三行相同。经门面重导出成员（`pub import sub.{T}`）得到的也是源模块的 `ModuleMember`（§2.1），键是 `sub:T`。
+
+### 3.4 未装载模块上的类型
+
+蓝图不可用时拿不到声明，只能按路径给键。
+
+- **规范化：** 首段若是某个整模块导入的末段，先换成那个导入的完整路径，再接上其余各段；成员导入的外部成员用“导入路径 + 成员名”。例：`import geo.shapes` 之后，`shapes.Point` 与 `geo.shapes.Point` 都是 `?geo.shapes.Point`；`import geo.shapes.{Point}` 之后的 `Point` 也是 `?geo.shapes.Point`。
+- **判等：** 两侧键相同，是同一个类型，不记 `skip`。任一侧是 `?` 键且两侧键不同，证明不了相同还是不同（外部包的门面可能把同一个声明从两条路径导出），按今天的做法记 `skip("external")` 放行。
+- **今天的行为（实测，夹具只 `import geo.shapes`，包未装载）：**
+
+| 写法 | 实得 |
+| :-- | :-- |
+| `fn f(p: shapes.Point) -> geo.shapes.Point { return p }` | 接受 |
+| `shapes.Point` → 成员导入的 `Point` | 接受 |
+| `shapes.Point` → `shapes.Circle` | 接受 |
+| `shapes.Point` → `i64`、→ 本地 `struct Q` | 接受 |
+| `shapes.Point` → 本地同名 `struct Point` | `E0345` |
+
+  按上面的规则，前四行不变。最后一行今天拒绝，是 `typeSame` 末段相同、段数不同造成的，和“本地 `Q`”那行接受不一致。怎么统一见 §10 裁定项 3。
+
+---
+
+## 4. 身份的产生与传递（设计问题 2）
+
+### 4.1 `ModulePaths`
+
+1. **D48 余项。** 构造函数里，成员导入的名字解析出来是模块时也进别名表：
+
    ```ts
-   export const NON_CHILD_KEYS: ReadonlySet<string> = new Set([
-     "span", "ty", "coerce", "ext", "grouped", "pipe", "iterFn", "itemTy", "secondTy", "binderTy",
-     "declKey",
-   ]);
-   ```
-2. `TypeName` 接口（[`compiler/src/core/ast.ts`](../../compiler/src/core/ast.ts) 及 [`compiler/src/frontend/surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)）增加可选只读元数据字段：
-   ```ts
-   export interface TypeName {
-     readonly kind: "TypeName";
-     readonly path: readonly string[];
-     readonly segArgs: readonly (readonly TypeExpr[])[];
-     readonly span: SourceSpan;
-     /** resolver 解析出的唯一声明身份键（如 "std.io::IoError"、"<local>::S"、"Vec"）；泛型形参/未解析名为 undefined */
-     readonly declKey?: string;
+   for (const d of imps) {
+     if (d.names === null) { addAlias(last(d.path), d.path.join(".")); continue; }
+     const r = this.checkImport(d);            // 已有：解析导入路径、给出每个名字的种类
+     for (const n of d.names) {
+       const m = r.kinds.get(n) === "module" ? this.members(r.modPath!).get(n) : undefined;
+       if (m !== undefined) addAlias(n, m.modPath);
+     }
    }
    ```
-3. 显示与诊断隔离：
-   - **身份比较与索引查表**：一律使用 `declKeyOf(t: TypeName): string`（返回 `t.declKey ?? lastSeg(t)`）。
-   - **诊断报文格式化（`showType` / `typeHeadName`）**：继续使用 `lastSeg(t)`（或必要时在同名冲突诊断中展示限定名），保证现有全量规范语料、35 号测试集、seed_10 的诊断报文文本**零回归**！
 
-### 3.3 同一个声明的 5 种引用写法如何得到完全相同的 `declKey`
+   `checkImport` 要多返回它解析到的 `modPath`（今天是函数内的局部量，第 183–188 行）。别名表的值是路径集合，`import std.{io}` 与 `import std.io` 同时出现时集合里只有一个 `std.io`，不产生歧义。
+   - 之后 `paths.resolve(["io", …])`、`paths.ambiguous`、`paths.interpretations` 对两种导入写法没有区别。E34 的独立判定（[`tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts) 第 64 行）用的是同一个类，随之覆盖。
+2. **D57 包信息。** 见 §6.1。
+3. **类型键。** 加 `keyOfMember(m: ModuleMember): string`，返回 `declKeyOf(m.modPath, m.name)`。类型位置、值位置、成员导入都从它取键。
 
-以 `library/std/io.jni` 中声明的 `pub error IoError { BrokenPipe, ... }` 为例，其在 `std.io` 模块中的声明键恒为 `"std.io::IoError"`：
+### 4.2 resolver：类型位置
 
-| 序号 | 引用写法 | 源码示例 | `resolver` 解析过程 | 产出的 `TypeName.declKey` |
-| :---: | :--- | :--- | :--- | :--- |
-| 1 | **本地声明** | 当前模块声明 `error X { A }`，写 `X` | `resolver` 顶层收集将 `X` 登记入当前模块类型表 `localTypes.set("X", "<local>::X")`；`walkType` 查到 `"X"` → 赋 `declKey` | `"<local>::X"` |
-| 2 | **成员导入** | `import std.io.{IoError}`，写 `IoError` | `checkImport` 调 `paths.members("std.io").get("IoError")`，拿到 `{ kind: "type", modPath: "std.io", decl }`，登记 `typeScope.set("IoError", "std.io::IoError")`；`walkType` 查裸名 `"IoError"` 命中 `typeScope` | `"std.io::IoError"` |
-| 3 | **单段模块限定** | `import std.io`（或 `import std.{io}`），写 `io.IoError` | `walkType` 对 `path = ["io", "IoError"]` 调 `paths.resolve(["io", "IoError"])`，命中 `{ kind: "member", member: { kind: "type", modPath: "std.io", name: "IoError" }, rest: [] }` | `"std.io::IoError"` |
-| 4 | **多段模块限定** | `import std.io`，写 `std.io.IoError` | `walkType` 对 `path = ["std", "io", "IoError"]` 调 `paths.resolve(["std", "io", "IoError"])`，命中同一 `ModuleMember`（`modPath: "std.io"`） | `"std.io::IoError"` |
-| 5 | **门面模块限定** | `import std`，写 `std.io.IoError` | `std/mod.jni` 含 `pub import std.io`；`paths.resolve(["std", "io", "IoError"])` 沿 `members("std")` 找到子模块 `"io"`（`modPath: "std.io"`），再进 `members("std.io")` 找到 `"IoError"`（`modPath: "std.io"`） | `"std.io::IoError"` |
+`checkTypeName`（第 202–221 行）在现有的报错逻辑之外写键。报错逻辑一条不改（歧义 `E0350`，`missing`、整条是模块、成员不是类型都是 `E0347`）。
 
-五种写法（后 4 种针对跨模块同一声明，第 1 种针对本模块声明）在 `resolver` 结束时，其 `TypeName.declKey` 均为唯一的 `<modPath>::<DeclName>`！
+模块类型作用域 `typeKeys: Map<string, string>`，在收集顶层声明时建：
+
+| 名字来源 | 键 |
+| :-- | :-- |
+| 本模块（当前文件与配对蓝图）的 `struct` / `enum` / `error` / `trait` / `type` 声明 | `declKeyOf(本模块键, 名字)` |
+| 成员导入，种类是类型（`importKinds`） | `paths.keyOfMember(成员)` |
+| 成员导入，蓝图不可用（种类 `external`） | `?<导入路径>.<名字>` |
+
+写键规则（`head` 是首段，按现有的 `lookup(stack, head)` 分）：
+
+| 情形 | `declKey` | `declSegs` |
+| :-- | :-- | :-- |
+| `head` 是泛型形参（内层作用域登记的 `type`）或 `Self` | 不写 | 不写 |
+| `head` 是内建名（`PRELUDE_TYPES`、`TYPE_POSITION_BUILTINS`） | 不写（`keyOf` 取末段，即内建名） | 不写 |
+| `head` 在 `typeKeys` 里 | `typeKeys.get(head)` | 1 |
+| `head` 是模块，`resolve` 得 `member` 且种类是类型 | `paths.keyOfMember(r.member)` | `path.length - r.rest.length` |
+| `head` 是模块，`resolve` 得 `unloaded` | §3.4 的 `?` 键 | `path.length`（外部成员不知道哪一段是类型，整条当类型名） |
+| 已经报错的（未声明、`missing`、不是类型、歧义） | 不写 | 不写 |
+
+`declSegs < path.length` 的路径只合法地出现在模式（`PatternVariant.type`）、构造头（`RecordHead.type`）和关联类型投影里。这些位置今天已经由 `variantOf` 等消费，§5.1 改成读 `declKey`。
+
+### 4.3 resolver：值位置
+
+- **模块限定的链**已经有 `modRefs`。`ModuleRef` 不加字段：键由 `paths.keyOfMember(ref.member)` 算，`decl_check` 用同一个函数。
+- **首段是类型的链**（`IoError.BrokenPipe`、`Box.new()`；类型可以是本地声明或成员导入）也登记进 `modRefs`：成员是那个类型（`kind: "type"`、`modPath`、`name`、`decl`），`rest` 是之后的段。本地声明的 `modPath` 是本模块键。
+- 这样值位置“宿主是哪个类型声明”只有一个来源 `modRefs`，与类型位置的 `declKey` 出自同一个 `ModuleMember`，`decl_check` 不再拿首段裸名去查索引。
+- `modRefs` 的名字不再准确（它也收本地类型的链）。实施时改名为 `declRefs`，类型名 `ModuleRef` 改为 `DeclRef`，纯改名，单独一个提交。
+
+### 4.4 所有进索引的模块都要写键
+
+`decl_check` 的索引里有三类来源的声明：当前文件、配对蓝图、外部模块（`check.ts` 第 87 行）。它们的签名、字段类型、`impl` 目标、别名右端里的 `TypeName` 都要有键，而且要按**声明所在模块自己的作用域**解析（§2.4 的 `a.mk()` 一例）。
+
+- **做法：** 把 resolver 里“建模块类型作用域 + 遍历类型位置写键”这一段抽成 `stampTypes(file, blueprints, loaded)`，不报诊断。
+  - 当前单元：`resolveModule` 内部调用，遍历范围从 `file.items` 扩到 `[...blueprints, file]` 的类型位置。
+  - 每个外部模块：`check.ts` 在 `checkDeclRules` 之前对 `externalDecls` 里的每个模块调一次，`loaded` 是包里其余模块。
+- **幂等：** 键只取决于声明所在模块（§3.1 第 1 条），同一个 Core 节点被不同单元的检查重复写，写的是同一个值。不需要记“写过没有”的表。
+- **覆盖断言：** 写键之后，索引范围内每个 `TypeName` 要么有 `declKey`，要么首段是内建名、泛型形参、`Self`，要么该位置已有 resolver 诊断。不满足时抛内部错误，做法与 `assertTyCoverage`（`check.ts` 第 105 行）相同。它保证 `keyOf` 的回退分支（§3.2）不会落到用户类型上。
+- **检查器合成的节点：** §2.3 列的 46 处变量合成里，凡是用户类型的，一律经一个构造函数 `nominalTy(key, name, args, span)` 生成，键从索引项上取（`VariantInfo` 加 `ownerKey`；`host` 改为传键）。内建名的 44 处字面合成不动。
+- **改写路径的拷贝：** `{ ...t, path: […] }` 在 `decl_check.ts` 里有 3 处（第 5427、7692、7697 行）。后两处是赋值目标，不是类型。第 5427 行换了路径，要同时换键或清掉键，实施时处理并写进日志。
+
+### 4.5 降级、`ty` 与别名
+
+- **Core 降级：** 键写在 Core 节点上（§3.2），不经过降级。
+- **`ty`：** 表达式的 `ty` 是 `TypeExpr`，里面的 `TypeName` 要么来自源码节点（已有键），要么经 `nominalTy` 合成（有键）。替换泛型形参时整节点替换，带着实参自己的键。
+- **别名：** `type E = io.IoError` 的右端是源码节点，写键时得到 `std.io:IoError`。别名自己的键是 `<本模块>:E`。`expandAliasWithMap`（第 330 行）与 `expandTypeAlias`（第 1606 行）按键查别名表，返回右端节点，键随节点带出。带形参的别名替换实参时用 `{ ...t, segArgs }` 拷贝，路径不变，键保留。
 
 ---
 
-## 4. 身份的产生与传递（回答设计问题 2）
+## 5. 消费方（设计问题 3）
 
-### 4.1 产生点：`ModulePaths` 与 `resolver` 统一解析类型位置与值位置
+### 5.1 检查器
 
-#### 4.1.1 D48 余项：`import std.{io}` 成员导入子模块进入 `ModulePaths.aliases`
+1. **索引改用键。** `buildIndex` 的入参从文件列表改为（文件，模块键）列表，模块键取文件的 `module` 头，没有头取 `<main>`。
+   - `structs`、`enums`、`onlyEnums`、`errors`、`traits`、`rawTypeAliases`、`typeAliases`、`typeSets`、`explicitEq`、`customDrops`：键是 `declKey`。内建项（第 504–593 行登记的 `Range`、`Ordering`、`FaultCode`、`SlotPut`、内建错误、内建 trait）键是裸名，不变。
+   - `variants`：键是 `<宿主键>.<变体名>`。裸变体名兜底（第 607 行）只收本模块类型作用域里可见的类型（本地声明、成员导入）的变体，不再收所有外部模块的。
+   - `methods`、`methodImpls`、`operators`、`impls`、`memberCands`、`opCands`、`constDecls` 的宿主部分：键是宿主的 `declKey`，从 `impl` 的 `forType` / `target` 节点上读（它们在声明模块的作用域里写过键，§4.4）。第 621、706、2711 行现拼的 `TypeName` 要带上 `target` 的键。
+   - `fns`、顶层 `constDecls`、`statics` 是值声明，是否同批改键见 §10 裁定项 2。
+2. **判等。** `typeSame`（第 5668–5687 行）把 `lastSeg(w) !== lastSeg(a)` 换成 `keyOf(w) !== keyOf(a)`，并去掉“路径段数不等就不同”（第 5680 行 `w.segArgs.length !== a.segArgs.length`），改为只比 `lastTypeArgs`：写法的段数不是类型的一部分。未装载键按 §3.4。`compat`（第 5568 行起）里的 `resolveTypeName` 改为看键的类别（有 `:` 是已声明，`?` 开头是外部）。
+3. **变体、关联函数、方法查找。**
+   - `variantOf(tn)`：`declSegs < path.length` 时查 `idx.variants.get(tn.declKey + "." + lastSeg(tn))`；单段裸变体名查裸名表。
+   - 值位置的 `T.V`、`T.f()`、`m.T.V`：从 `declRefs.get(e)` 取宿主键和成员名（§4.3）。`canonChain` 的 5 个调用点（§2.3）改为直接读它。
+   - `resolveNominalHost` 改为返回键：别名展开后取 `keyOf`。
+4. **`canonChain`、`hostRewrites` 删除。** 完成后 `grep -c "canonChain\|hostRewrites" compiler/src -r` 为 0。
+5. **外部放行的判定改读解析结果。** `probeRef` 里“根是导入的名字就是 `external`”（第 5963、5970、6005 行）与 `unresolvedHost` 第 3952 行的 `importPathSegs.has(root.name)`，是按裸名再判一遍“是不是外部”。D56 之后 resolver 对每条模块限定路径都给出了结论（`unloaded` 或解析到声明），这几处改为：链上有 `declRefs` 记录的不是外部；键是 `?` 的才是外部。两处守卫（第 3947、6131 行）保留，N6 的可达性见 §7.4。
+6. **诊断文案。** `showType`（第 5746 行）照旧打印末段名。`E0345` 两侧打印出来相同而键不同时，两侧都改打完整路径（`std.io.IoError` 与 `IoError（本模块）`），不再出现“`IoError` 不能进入 `IoError`”。这只影响今天文案自相矛盾的那些诊断。
+7. **`decl_check` 里不再按裸名查类型作用域。** v1 的 `localTypeKey(bareName)` 不要。类型位置读节点的 `declKey`，值位置读 `declRefs`，合成节点经 `nominalTy`。检查器手里只有裸名而没有节点的地方只剩内建名。
 
-在 [`compiler/src/resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts) 构造函数（第 55–61 行）中，除了处理 `d.names === null` 的整模块导入外，对 `d.names !== null` 的成员导入，在索引完 `byPath` 后补充一步：
-```ts
-for (const d of this.imports) {
-  if (d.names !== null) {
-    const modPath = d.path.join(".");
-    const mems = this.members(modPath);
-    if (mems !== null) {
-      for (const n of d.names) {
-        const m = mems.get(n);
-        if (m?.kind === "module" && m.modPath !== undefined) {
-          addAlias(n, m.modPath);
-        }
-      }
-    }
-  }
-}
+### 5.2 `lastSeg` 审计
+
+`decl_check.ts` 共 155 行含 `lastSeg`，v1 的分类清单经脚本核对：四类行号互不重复，合计正好 155 行，全部是含 `lastSeg` 的行。v1 表头的行数写错，这里更正。验收线抽查 18 处属实；逐行的归类在实施时再核一遍，结果写任务日志。
+
+| 类 | 行数 | 行号 | 改法 |
+| :-- | --: | :-- | :-- |
+| A 判类型相等、模式匹配 | 21 | `919`、`1010`、`1122`、`3604`、`4296`、`4664`、`5098`、`5237`、`5568`、`5569`、`5669`、`5670`、`5738`、`5739`、`6300`、`6310`、`6312`、`6801`、`7071`、`7756`、`8058` | 改 `keyOf` |
+| B 建索引、查索引 | 69 | `673`、`745`、`1615`、`1812`、`2156`、`2199`、`2390`、`2484`、`2485`、`2486`、`2666`、`2770`、`2771`、`2881`、`3054`、`3055`、`3178`、`3190`、`3650`、`3790`、`3801`、`3907`、`3965`、`3970`、`4038`、`4203`、`4543`、`4561`、`4592`、`4719`、`4769`、`4797`、`4915`、`4929`、`4943`、`4973`、`5021`、`5087`、`5166`、`5229`、`5236`、`5806`、`5819`、`5826`、`5977`、`6301`、`6311`、`6475`、`6476`、`6692`、`6783`、`6961`、`6962`、`7058`、`7062`、`7063`、`7196`、`7312`、`7705`、`7743`、`8198`、`8221`、`8226`、`8305`、`8699`、`8700`、`8764`、`8774`、`8812` | 改 `keyOf`；变体查找按 §5.1 第 3 条 |
+| C 判内建名、泛型形参、哨兵 | 52 | `2108`、`2109`、`2998`、`3062`、`3649`、`3996`、`4015`、`4018`、`4256`、`4276`、`4293`、`4326`、`4734`、`4736`、`4984`、`5415`、`5417`、`5423`、`5468`、`5744`、`5936`、`6154`、`6197`、`6282`、`6359`、`6434`、`6451`、`6477`、`6534`、`6543`、`6744`、`6800`、`6950`、`7015`、`7458`、`7599`、`7688`、`7703`、`7790`、`7925`、`7945`、`7951`、`8137`、`8193`、`8208`、`8209`、`8210`、`8211`、`8355`、`8356`、`8766`、`8768` | 改 `keyOf`。内建名、形参名的键就是名字本身，判断结果不变；用户类型的键含 `:`，不会被误当成内建或形参 |
+| D 只用于诊断文案，或 `lastSeg` 自身 | 13 | `1291`（定义）、`1307`、`2999`、`4985`、`5009`、`5089`、`5171`、`5752`、`5761`、`6803`、`7689`、`8140`、`8833` | 保留。不参与任何判定 |
+
+其余三个文件：
+
+| 文件 | 行数 | 分组与改法 |
+| :-- | --: | :-- |
+| [`verify/predicates.ts`](../../compiler/src/verify/predicates.ts) | 12 | 第 142 行是定义。其余 11 行（`219`、`254`、`306`、`340`、`373`、`407`、`439`、`472`、`508`、`549`、`600`）用名字查 `ix.struct` / `ix.enum` / `ix.typeAlias` 或比内建集合。改 `keyOf`，`decl_check` 构造谓词索引（`baseIndex(idx)`，第 1482 行）时按键提供。内建集合的比较结果不变 |
+| [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) | 20 | 全部用于把方法调用连到候选 `impl` 节点、求效果集合。保留裸名：同名时取所有候选的并集，只会多算效果，不会少算，不影响类型判定。代价是两个同名类型的方法效果会互相并入，可能多报 `E0204`；登记为已知限制，不在本任务里改 |
+| [`backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts) | 31 | 见 §5.3 |
+
+### 5.3 生成与运行期（评审 R-M5）
+
+选评审给的第 1 条路：**运行期类型名带身份**，不走“逐处证明不会混”。理由：core/04 §2.1 规定 `AnyError` 上按类型判别（`if e is IoError`），合法程序里可以同时有本地 `IoError` 和 `io.IoError`，擦除后只能靠运行期的类型名区分；`jrt` 第 3761 行比的正是这个名字。
+
+1. **运行期标签** `rtTag(key)`：
+   - 键属于本单元的模块，或是内建名：取声明名（与今天相同）；
+   - 其余（外部模块的类型、`?` 键）：取完整的键，如 `std.io:IoError`。
+   - 本单元内类型名唯一（`E0317`），内建名不能被重声明（§3.1 第 3 条），外部键必含 `:` 或以 `?` 开头，所以不同身份的标签一定不同。
+   - 只含本单元类型和内建类型的程序，发射结果与今天逐字相同。
+2. **`gen.ts` 的改法**（31 行分三组）：
+   - **与类型无关，不动（4 行）：** `184`（定义）、`1797`、`1798`、`1807`（赋值目标的下标段，局部变量恰好叫 `lastSeg`）。
+   - **导入名（1 行）：** `399`，收集 `importAliases`。补上成员导入的子模块名（D48 余项），其余不变。
+   - **查本单元的表或发射类型名（26 行）：** `88`、`191`、`194`、`558`、`566`、`577`、`594`、`643`、`1098`、`1241`、`1297`、`1319`、`1339`、`1572`、`1660`、`1693`、`2074`、`2337`、`2437`、`2783`、`2864`、`2904`、`3007`、`3251`、`3326`、`3338`。规则两条：
+     - 查 `this.structs` / `this.variants` / `this.traits` / `this.typeAliases` 之前先看节点的键是不是本单元的；不是就走今天“表里没有”的那条分支（外部类型本来就不在表里）。这样 `io.IoError.BrokenPipe` 不会再命中本地同名的 `IoError`。
+     - 发射进运行期的类型名（`rt.enumv` 的宿主、`rt.rec` 的名字、模式的 `t`、`err(X)` 断言的期望名、`rt.dynCast` 的目标、`dictOfType` 的 `dyn` 名）一律用 `rtTag(keyOf(节点))`。
+3. **`jrt.ts` 不改。** 它把 `t` 当不透明字符串用；对内建类型的字面比较（`"Ordering"`、`"Range"`、`"[]"`）不受影响。外部类型的值在违例文案里会显示成 `std.io:IoError`。
+4. **`jrt` 的类型健全性判定能不能识别同名异源：不能，D56 之后也不能。** `TypeConfusion` 只在标量边界定型（§2.5），没有名义类型的边界检查；加这个检查要改 `jrt.ts`，属 D52。所以 fuzz 的“健全性缺陷（类型）”仍然抓不到 `f1` 这一类，同名异源只能靠 §7.2 的反例语料守。这一点请验收线登记为已知限制。
+5. **带 `std` 依赖的语料单元不执行**（如 `E0347-N11` 的 `// exec: skip 带 std 依赖的包单元，驱动不装载`）。因此 §7 里涉及外部类型的格只有静态期望，运行期标签的改动由 §7.5 的两个可执行单元覆盖。
+
+### 5.4 四个文件之外
+
+按末段取类型名的文件不止交接列的四个。`grep -c 'path\[[^]]*length - 1\]\|lastSeg('` 的结果：
+
+| 文件 | 次数 | 处理 |
+| :-- | --: | :-- |
+| `module/package.ts` | 3 | 孤儿规则按裸名找属主，已实测误报（§2.4）。见 §10 裁定项 2 |
+| `sema/type_id.ts` | 4 | `typeid` 的模块键随写法变（§3.1 第 5 条）。本任务经 `ownerPkgMod` 修 |
+| `verify/borrow_cfg/build.ts` | 8 | 实施时逐处审计，分类写日志；与类型身份有关的改 `keyOf` |
+| `verify/borrow_cfg/types.ts` | 4 | 同上 |
+| `verify/ownership_checker.ts` | 4 | 同上 |
+| `verify/type_wellformed.ts` | 2 | 同上 |
+| `verify/ty_coverage.ts`、`verify/syntax_checker.ts`、`backend/js/run.ts` | 各 1 | 同上 |
+
+另外 `check.ts` 第 99–105 行给 `assertTyCoverage` 的 `typeNames` 是裸名集合，只用于覆盖断言的豁免判断，保留。
+
+---
+
+## 6. 可见性（D57）与码（D58）（设计问题 4、5）
+
+### 6.1 D57
+
+依据：surface/02 §1（无修饰符是模块内私有，`pkg` 是包内跨模块，`pub` 公开）、§4.3（同包判定比较 `pkg_id`）。
+
+1. **`ModulePaths` 拿到包信息。** 构造函数的 `loaded` 从 `ModuleFile[]` 改为 `{ file, pkg }[]`，另加当前单元的 `pkg`。`pkg` 取 `LoadedModule.pkgDir`（`packageOf`）。调用方两处：`check.ts` 第 90–91 行、`skip_gate.ts` 第 61–64 行，都已经有 `LoadedPackage`。没有包（单文件）时 `pkg` 为空，所有模块算不同包。
+2. **`members` 的过滤。** 第 107 行的条件 `vis === "pub" || vis === "pkg"` 改为：`pub` 可见；`pkg` 仅当该模块的 `pkg` 与当前单元相同；无修饰符不可见。`pub import` 重导出的成员沿用源模块成员的可见性判定。
+3. **限定引用处的码。** `a.inner()`（跨包 `pkg`）经 `descend` 得 `missing`，报 `E0347`，文案是现有的“模块 `lib.a` 没有可见成员 `inner`”。依据是 §7 第 7 条第 2 款“引用处与成员导入名走同一个解析”，查不到报 `E0347`；附录 A 的 `E0504` 写的是“导入未导出的内部模块或私有 / `pkg` 成员”，说的是导入。是否改成 `E0504` 见 §10 裁定项 1。
+4. **导入处不能多报。** 今天 `import lib.x.{secret}`（跨包 `pkg`）只报 `E0504`（探针 `g1`）。`members` 收紧后，`checkImport`（第 193–197 行）会再报一条 `E0347`。做法：`checkImport` 查成员时区分“不存在”与“存在但不可见”，后者不由它报，仍由 `checkModuleGraph` 报 `E0504`。为此 `ModulePaths` 内部保留一份不过滤可见性的成员表，只给 `checkImport` 用。
+   - 私有成员的成员导入今天报两条（`E0347` 加 `E0504`，§2.6）。本任务不动它，是否统一成一条见 §10 裁定项 4。
+5. **字段与方法的可见性不在本任务里。** 实测跨包读私有字段（`s.fd`，`std.net.TcpStream` 的 `fd` 没有修饰符）和跨包构造（`net.TcpStream { fd: 1 }`）今天都接受。交接的 D57 只管 `ModulePaths.members`。v1 提出的“字段 / 方法报 `E0504`”没有条文依据，删去；现象列入 §10 裁定项 5。
+
+### 6.2 D58
+
+依据：surface/02 §7 第 7 条第 2 款（“函数当类型用、类型当值用都报 `E0347`”；“函数没有成员”报 `E0339`）。
+
+| 写法 | 探针 | 今天 | 判定位置 |
+| :-- | :-- | :-- | :-- |
+| 模块限定的类型当值：`val x: i64 = io.IoError` | `h5` | `E0348` | `resolver.ts` 的 `classify`，`r.kind === "member"` 分支（第 315–325 行）：成员是类型且 `rest` 为空时报 `E0347`（“`io.IoError` 是类型，不是值”） |
+| 同上，无标注：`val x = io.IoError` | `f2` | `E0311` | 同上；另见下面的 `E0311` 抑制 |
+| 裸类型名当值：成员导入后 `val e = IoError` | `f6` | `E0311` | `resolver.ts` 的 `walkExpr` `IdentExpr` 分支（第 342–349 行）：名字的种类是类型时报 `E0347`。现有的“模块名不是值”在同一处 |
+| 函数再取成员：成员导入后 `println.x("a")` | `f5` | `E0348` | `decl_check.ts` 的 `checkMethodOrAssocCall`（第 3698 行）与 `checkFieldAccess`（第 3850 行）：接收者类型是 `TypeFn` 时报 `E0339`。模块限定的写法（`std.io.println.nope`）已在 `classify` 第 317 行报 `E0339` |
+
+- **`E0311` 抑制：** `decl_check.ts` 第 7660 行的条件加 `!errReportedAt(s.value.span)`（`errReportedAt` 在第 6107 行）。初值已经报了名字错误时不再报“结果类型不可见”。
+- **裸类型名当值的合法位置要先查清。** 值位置上合法的裸类型名都不是独立的 `IdentExpr`：`T.V`、`T.f()` 是 `FieldExpr` 的首段（`handled`），构造 `T { … }` 是 `ConstructExpr`，`typeid<T>()` 是 `TypeQueryExpr`。实施第 1 步先红时用 `zero_diff` 看新增的 `E0347`，出现库、基准、seed_10 里的合法程序被拒就停下（交接停止条件 3）。
+- `h5` 今天走到的是 N6 的守卫（去掉守卫后 `h5` 变成接受，§7.4）。D58 之后它在 resolver 就报了。
+
+---
+
+## 7. 验收矩阵（设计问题 6）
+
+**落点：** 全部进规范语料 `compiler/tests/spec_corpus/<码>/<ID>/`。语料单元是目录，可以带 `Tapestry.toml` 和依赖包子目录（现有先例：`E0504/E0504-N1/lib`、`E0347/E0347-N11`）。由 `regress` 的语料项执行，不另建工具。下面的 ID 是建议，实施时按语料现有编号接续。
+
+**夹具包 `lib`**（依赖包，矩阵共用）：
+
+```jenny
+// lib/mod.jni（实际文件是 Markdown，下面几行放在 jenny_decl 围栏里）
+module lib
+
+pub import lib.a
+pub import lib.b
 ```
-- **效果**：当写 `import std.{io}` 时，`members("std").get("io")` 是 `{ name: "io", kind: "module", modPath: "std.io", decl: null }`，因此 `"io" -> Set(["std.io"])` 被加入 `this.aliases`！
-- 之后无论是 `resolver` 中的 `paths.resolve(["io", "IoError"])`、`paths.resolve(["io", "println"])`、`paths.resolve(["io", "nope"])`，还是 `E34`（[`compiler/tools/skip_gate.ts:64-66`](../../compiler/tools/skip_gate.ts#L64-L66)）中的 `paths.interpretations("io")` 与 `paths.resolve(segs)`，都与 `import std.io` 走**完全相同的代码路径**！
-- **变异 N10 防护**：在 `checkImport`（[`resolver.ts:154-156`](../../compiler/src/resolve/resolver.ts#L154-L156)）中，即便有人将 `m.kind === "module"` 变异为 `"value-decl"`，只要 `ModulePaths` 构造时将子模块成员注册进 `aliases`（或在 `classify` / `walkType` 中统一走 `paths.resolve`），还需在 `resolver.ts` 中对裸用子模块名 `val x = io` 报 `E0347`（这由 `m.kind === "module"` 守住，见 §7.4 N10 专属必红用例）。
 
-#### 4.1.2 `resolver` 中作用域携带 `declKey` 并为所有 `TypeName` 打标
+```jenny
+// lib/a.jn
+module lib.a
 
-在 [`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) 中：
-1. 新增模块级映射 `typeDeclKeys = new Map<string, string>()`，记录当前模块顶层可见的裸类型名 → `declKey`：
-   - **内建类型与内建 trait**：初始化时对 `BUILTIN_TYPE_NAMES`、`BUILTIN_TRAIT_NAMES`（`Eq`、`Ord`、`Hash`、`Send`、`Sync`、`TrivialCopy`、`SharedValue`）登记 `name -> name`（或由 `builtinDeclKey(name)` 返回 `name`）。
-   - **当前模块本地类型声明**（`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`）：在顶层收集（第 99–118 行，先扫 `blueprints` 再扫 `file`）时登记 `typeDeclKeys.set(d.name, `${localModKey}::${d.name}`)`，其中 `localModKey = modulePathOf(file) ?? modulePathOf(blueprints[0]) ?? "<local>"`。
-   - **成员导入的类型声明**（`import M.{T}`）：在 `checkImport`（第 155 行 `m.kind === "type"`）时，拿到 `m.modPath`（注意：若 `M` 是门面重导出 `pub import sub.{T}`，`members` 中記錄的 `m.modPath` 应为声明真正归属的源模块 `sub`！见下条），若本地未声明同名类型（或报重名后），登记 `typeDeclKeys.set(n, `${m.modPath}::${m.name}`)`。
-2. **门面重导出（`pub import sub.{T}`）的源模块追踪**：
-   - 在 [`module_paths.ts:110-128`](../../compiler/src/resolve/module_paths.ts#L110-L128) 中，当模块 `M` 通过 `pub import sub.{T}` 重导出成员 `T` 时，`subMems.get(n)` 已经带有源模块的 `modPath`（即 `"sub"`）。当前第 123 行直接 `out.set(n, m)`，保留了 `m.modPath = "sub"`！
-   - 因此无论是 `import facade.{T}`、`facade.T` 还是 `import sub.{T}`、`sub.T`，`m.modPath` 全都是定义 `T` 的源模块路径 `"sub"`，产出的 `declKey` 全都是 `"sub::T"`！
-3. **`walkType` 统一处理单段与多段 `TypeName`**（[`resolver.ts:177-222`](../../compiler/src/resolve/resolver.ts#L177-L222)）：
-   - **单段 `t.path.length === 1`**：
-     - 查词法栈 `lookup(stack, name)`：
-       - 若栈内局部层（非 `moduleScope` 顶层，即 `stack.length > 1` 的泛型形参层）命中 `"type"`（泛型类型形参 `T`）或 `"value-local"`（常量泛型形参 `N`），且不是 `"Self"`：它是泛型形参，`t.declKey` 保持 `undefined`。
-       - 若 `name === "Self"`：`t.declKey = "Self"`。
-       - 若命中顶层 `typeDeclKeys.get(name)`：写入 `(t as { declKey?: string }).declKey = typeDeclKeys.get(name)!`。
-       - 若命中内建类型名（`BUILTIN_TYPES.has(name)`）：写入 `(t as { declKey?: string }).declKey = name`。
-       - 否则按既有逻辑报 `E0347`。
-   - **多段 `t.path.length >= 2`**（不再区分 `length === 2` 和 `length > 2`，彻底删除第 198–202 行的 `t.path.length > 2` 放行短路！）：
-     - 第一步：若首段 `t.path[0]` 是当前作用域的泛型形参或 `"Self"`（如关联类型投影 `T.Item`、`Self.Item`）或当前模块/已导入的类型名加关联类型/变体名（如 `PatternVariant` / `RecordHead` 中的 `IoError.BrokenPipe` 或 `MyTrait.Assoc`）：
-       - 先检查 `paths.interpretations(t.path[0]).size > 0` 或 `lookup(stack, t.path[0]) === "module"`：
-       - **当首段是模块路径根**（`lookup(stack, first) === "module"` 或 `paths.interpretations(first).size > 0` 且未被局部类型遮蔽）：
-         统一调用 `const r = paths.resolve(t.path)`（与值位置 `classify` 完全同一个函数！）：
-         - `r.kind === "ambiguous"` → 报 `E0502`；
-         - `r.kind === "missing-module"` → 报 `E0501`；
-         - `r.kind === "missing-member"` → 报 `E0347`（如 `std.io.NoSuchType`、`io.Nope`）；
-         - `r.kind === "module"` → 报 `E0347`（模块名不能作类型名）；
-         - `r.kind === "unloaded"` → 未装载外部包类型，标记 `(t as { declKey?: string }).declKey = "<unloaded>::" + t.path.join(".")`；
-         - `r.kind === "member"`：
-           - 若 `r.member.kind !== "type"` → 报 `E0347`（`\`${t.path.join(".")}\` 不是类型`）；
-           - 若 `r.rest.length === 0`（如 `io.IoError`、`std.io.IoError`）：写入 `(t as { declKey?: string }).declKey = "${r.member.modPath}::${r.member.name}"`！
-           - 若 `r.rest.length === 1`（如构造头或模式头中的枚举变体 `io.IoError.BrokenPipe`、`std.io.IoError.BrokenPipe`）：宿主声明键是 `"${r.member.modPath}::${r.member.name}"`，变体名是 `r.rest[0]`，写入 `(t as { declKey?: string }).declKey = "${r.member.modPath}::${r.member.name}.${r.rest[0]}"`（或同时记录宿主键，供 `variantOf` 直接按声明键查变体！）。
-           - 若 `r.rest.length > 1` → 报 `E0347`。
-       - **当首段是类型名**（如 `IoError.BrokenPipe` 作为 `ConstructExpr` 的 `RecordHead` 或 `PatternVariant` 的 `p.type`，此时 `t.path.length === 2`）：
-         - 首段 `first = t.path[0]` 通过 `typeDeclKeys.get(first)` 解析到宿主声明键 `hostKey`（如 `"<local>::IoError"` 或 `"std.io::IoError"`），写入 `t.declKey = "${hostKey}.${t.path[1]}"`。
+pub error Msg { X, Y }
+pub struct Box { pub v: i64 }
+impl Box {
+  pub fn make(v: i64) -> Box { return Box { v: v } }
+}
+fn hidden() -> i64 { return 1 }
+pkg fn inner() -> i64 { return 2 }
+pub fn open() -> i64 { return 3 }
+pub fn mk() -> Msg { return Msg.X }
+```
 
-#### 4.1.3 值位置限定引用（`modRefs`）与类型位置完全同源
+```jenny
+// lib/b.jn
+module lib.b
 
-在值位置（`FieldExpr` 链，如 `io.IoError.BrokenPipe`、`std.io.IoError.new()`、`io.println("hi")`）：
-- [`resolver.ts`](../../compiler/src/resolve/resolver.ts) 的 `classify`（第 264–335 行）调用同一个 `paths.resolve(segs)`，将结果存入 `modRefs: ReadonlyMap<Expr, ResolvedModRef>`。
-- **扩展 `ResolvedModRef`**（[`resolver.ts:43-50`](../../compiler/src/resolve/resolver.ts#L43-L50)）：
-  ```ts
-  export interface ResolvedModRef {
-    readonly modPath: string;
-    readonly member: ModuleMember;
-    readonly rest: readonly string[];
-    /** 当 member.kind === "type" 时，其唯一类型声明身份键 `${member.modPath}::${member.name}` */
-    readonly declKey?: string;
-  }
-  ```
-- **彻底删除 `hostRewrites` 与 `canonChain`**：
-  - `resolver.ts` 不再维护 `hostRewrites`，不再把 `io.IoError.BrokenPipe` 里的 `io.IoError` 改写成裸 `"IoError"`。
-  - `decl_check.ts` 删除 `canonChain`。当 `decl_check.ts` 遇到 `FieldExpr`（如 `io.IoError.BrokenPipe`、`std.io.IoError.new()`、`io.println()`）时，直接查 `resolved?.modRefs.get(e)`：
-    - 若 `mr.member.kind === "fn" && mr.rest.length === 0`：自由函数引用 `mr.member.decl`（即现有 `modFnOf`）；
-    - 若 `mr.member.kind === "type" && mr.rest.length === 1`：名义类型宿主上的变体或关联成员访问！宿主身份直接取 `mr.declKey`（即 `"std.io::IoError"`），成员名取 `mr.rest[0]`（即 `"BrokenPipe"` 或 `"new"`）！
-    - 这使得 `io.IoError.BrokenPipe`、`std.io.IoError.BrokenPipe`、门面 `std.io.IoError.BrokenPipe` 与成员导入后的 `IoError.BrokenPipe` 在值位置上全都指向同一个宿主声明键 `"std.io::IoError"` 与变体键 `"std.io::IoError.BrokenPipe"`，而若本地另有 `error IoError { Mine }`，本地 `IoError.Mine` 指向 `"<local>::IoError.Mine"`，两者在值位置和类型位置都绝不混淆！
+pub error Msg { X, Y }
+pub fn take(m: Msg) -> i64 { return 1 }
+```
 
-### 4.2 传递链：`core/lower.ts`、节点 `ty` 与 `type` 别名展开
+`lib/Tapestry.toml` 的 `[modules]` 把 `a`、`b` 标 `vis = "pub"`。`a.jn`、`b.jn` 的内容已实测能通过检查（§2.4、§2.6 用的就是它们，当时没有 `mod.jni`、`Box.make` 和 `Y`，实施时补上后先单独跑一遍）。
 
-1. **`core/lower.ts` 保持身份**：
-   - [`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts) 第 85–90 行先将 `ModuleFile` 经 `coreOf` 降为 `CoreModuleFile`，再传给 `resolveModule(core, coreBps, ...)` 和 `checkDecl(core, ...)`。因此 `resolver` 直接在 Core AST 的 `TypeName` 节点上写入 `declKey`。
-   - 即便某处复制 `TypeName` 节点（如 `substTypeParamsStatic`、`substSelf`、`expandAliasWithMap`），由于使用对象展开 `{ ...t, segArgs: ... }` 且 `declKey` 在 `NON_CHILD_KEYS` 中，`declKey` 自动随浅拷贝保留！
-   - 对于检查器内部合成的名义 `TypeName`（例如枚举变体构造合成返回类型 `{ kind: "TypeName", path: [v.owner.name], declKey: v.ownerKey, ... }`、结构体构造合成 `{ kind: "TypeName", path: [st.name], declKey: stKey, ... }`），统一从声明索引项携带的 `ownerKey` / `declKey` 填入 `declKey`。
-2. **`type` 别名展开保持身份**：
-   - 当声明 `type E = io.IoError` 时，`resolver` 的 `walkType` 已经遍历了 `TypeAliasDecl.targets[0]`（即 `io.IoError`），并在该 `TypeName` 节点上写入了 `declKey: "std.io::IoError"`。
-   - 当 `expandTypeAlias`（[`decl_check.ts:520-558`](../../compiler/src/verify/decl_check.ts#L520-L558) `expandAliasWithMap`）把 `E` 展开为其右端目标 `target` 时，返回的 `TypeName` 节点天然携带着 `declKey: "std.io::IoError"`！
-   - 当在值位置写 `E.BrokenPipe` 或 `E.new()` 时，`resolveNominalHost("E")`（[`decl_check.ts:2877-2884`](../../compiler/src/verify/decl_check.ts#L2877-L2884)）展开别名 `E` 得到 `resolved`（`TypeName`），直接返回 `declKeyOf(resolved)`（即 `"std.io::IoError"`），从而让 `E.BrokenPipe` 查到 `"std.io::IoError.BrokenPipe"`！
+### 7.1 正例：5 种写法 × 7 种位置，35 格
 
----
+被引用的声明是 `lib.a` 的 `Msg`（构造头一列用 `Box`）。五种写法：
 
-## 5. 消费方改造与 `lastSeg` 全量分类审计（回答设计问题 3）
+| 代号 | 导入 | 写法 |
+| :-- | :-- | :-- |
+| W1 本地 | 无（单元自己声明 `error Msg { X, Y }`、`struct Box`） | `Msg` |
+| W2 成员导入 | `import lib.a.{Msg, Box}` | `Msg` |
+| W3 末段限定 | `import lib.a` | `a.Msg` |
+| W4 完整路径 | `import lib.a` | `lib.a.Msg` |
+| W5 门面路径 | `import lib` | `lib.a.Msg` |
 
-### 5.1 核心消费方如何改用声明身份
+七种位置，每格是一个语料单元，期望都是接受（零诊断）。W2～W5 的格里，值的来源固定用另一种写法或外部签名，这样每格都在检验“两种写法是同一个类型”；W1 的格两侧都是本地声明，作对照。
 
-1. **`DeclIndex`（[`decl_check.ts:563-866`](../../compiler/src/verify/decl_check.ts#L563-L866)）**：
-   - 为每个被索引的声明计算其唯一声明身份键 `dKey`：
-     - 当前模块（`file` 与其配对 `blueprints`）的声明：`dKey = "${localModKey}::${d.name}"`；
-     - 已装载外部模块（`loadedModules`）的声明：`dKey = "${modPath}::${d.name}"`；
-   - `idx.structs`、`idx.enums`、`idx.onlyEnums`、`idx.errors`、`idx.traits`、`idx.typeAliases`、`idx.rawTypeAliases`、`idx.typeSets`、`idx.explicitEq`：
-     - **主键**全部改为 `dKey`（即 `<modPath>::<Name>` 或 `<local>::<Name>`）！
-     - 同时，在当前模块作用域内，通过 `localTypeKey(bareName: string): string`（查 `resolver` 产出的当前模块可见类型名映射 `typeDeclKeys`：本地声明优先，其次是 `import M.{T}` 成员导入的声明，再次是内建类型名）将裸名映射为 `dKey`。
-   - `idx.variants`：键改为 `${ownerDeclKey}.${v.name}`（例如 `"std.io::IoError.BrokenPipe"`、`"<local>::IoError.Mine"`）。无歧义裸变体名（供单段变体查找兜底）仅限当前模块可见枚举。
-   - `idx.methods`、`idx.methodImpls`、`idx.memberCands`、`idx.operators`、`idx.constDecls`：宿主前缀从裸名 `owner` 改为宿主声明键 `ownerDeclKey`（例如 `"<local>::S.foo"`、`"std.io::IoError.new"`；内建与切片等维持 `"Vec.len"`、`"[]T.len"`）。
-2. **`typeSame` 与 `compatCo`（[`decl_check.ts:5567-5685`](../../compiler/src/verify/decl_check.ts#L5567-L5685)）**：
-   - `typeSame` 的 `case "TypeName"` 改为比较 `declKeyOf(want) === declKeyOf(act)`：
-     ```ts
-     case "TypeName": {
-       if (act.kind !== "TypeName") return false;
-       const w = declKeyOf(want);
-       const a = declKeyOf(act);
-       if (w !== a) return false;
-       // 后续 segArgs 逐位递归保持不变
-     ```
-   - `compatCo` 中的错误类型提升与名义类型匹配（第 5669–5680 行、第 5738–5739 行 `errorSet`）同样改用 `declKeyOf(t)`。
-   - `fillOpaque`（第 4296 行）、`leafCompat` 中的泛型枚举/构造头实参补齐（第 6300–6312 行）、`ConstructExpr` 期望实参提取（第 7071 行）全部改用 `declKeyOf`。
-3. **变体、关联函数、方法与 `impl` 查找**：
-   - `variantOf(tn: TypeName)`（[`decl_check.ts:2769-2772`](../../compiler/src/verify/decl_check.ts#L2769-L2772)）：
-     - 若 `tn.declKey` 已含 `.`（如 `"std.io::IoError.BrokenPipe"`），直接 `idx.variants.get(tn.declKey)`；
-     - 否则解析宿主声明键 `hostKey` + `.${lastSeg(tn)}` 查 `idx.variants.get("${hostKey}.${lastSeg(tn)}")`。
-   - 值位置关联访问（`io.IoError.BrokenPipe`、`io.IoError.new()`、`IoError.BrokenPipe`、`E.BrokenPipe`）：
-     - 提取统一辅助函数 `resolveAssocTarget(c: Extract<Expr, { kind: "FieldExpr" }>, env)`：
-       - 若 `resolved?.modRefs.get(c)` 是 `member.kind === "type"` 且 `rest.length === 1`：返回 `{ hostKey: mr.declKey!, memberName: mr.rest[0]!, hostSpan: c.target.span }`；
-       - 若 `c.target.kind === "IdentExpr"` 且 `!env.has(c.target.name)`：通过 `resolveNominalHostKey(c.target.name)`（先查 `typeAliases` 展开后的 `declKeyOf`，再查当前模块 `typeDeclKeys.get(c.target.name)`）得到 `hostKey`，返回 `{ hostKey, memberName: c.name, hostSpan: c.target.span }`。
-     - `synth`（第 4070–4100 行）、`sigOf`（第 3385–3616 行）、`checkMethodOrAssocCall`（第 3845–3895 行）、`checkFieldAccess`（第 3925–3960 行）、`leafCompat` 单元变体实例化（第 6237–6249 行）、`checkRules` 单元变体（第 7350–7365 行）统一调用 `resolveAssocTarget(c, env)`！
+| 位置 | 单元的样子（`T` 换成该列的写法） | 值的来源 |
+| :-- | :-- | :-- |
+| P1 标注 | `fn f() -> i64 { val x: T = S.X; return 1 }` | `S` 是另一种写法的变体 |
+| P2 形参与返回 | `fn id(x: T) -> T { return x }`，再 `fn g() -> T { return id(a.mk()) }` | 外部签名 `mk() -> Msg` |
+| P3 值位置的变体 | `fn f() -> S { return T.X }` | 返回类型用另一种写法 |
+| P4 模式里的变体 | `match e { T.X -> 1 … }`（`e: S`，臂分行写，带 `_ -> 0`），另一份用 `if e is T.X { … }` | 被匹配值的类型用另一种写法 |
+| P5 关联函数调用 | `fn f() -> SBox { return TBox.make(1) }` | 返回类型用另一种写法 |
+| P6 构造头 | `fn f() -> SBox { return TBox { v: 1 } }` | 同上 |
+| P7 泛型实参与可空 | `fn f(own v: Vec<T>) -> Vec<S> { return v }`、`fn g(e: T?) -> S? { return e }` | 两侧写法不同 |
 
-### 5.2 四处文件 `lastSeg` 全量分类审计
+- “另一种写法”的取法固定：W2 配 W3，W3 配 W4，W4 配 W3，W5 配 W5 加外部签名（`import lib` 之后只有门面路径可用）。W3、W4 两列因此互为对方的来源。
+- 另加 2 格别名：`type E = a.Msg` 之后 `fn f(x: E) -> lib.a.Msg { return x }`，以及 `E.X` 进 `a.Msg` 位置。
+- 另加 2 格 `std`：探针 `f3`、`f7` 的写法原样进语料（`std.io.IoError`，覆盖真实标准库的门面）。
+- 依据：surface/02 §7 第 4 条（逐段解析，模块 → 模块成员，类型 → 类型成员）、第 7 条第 2 款（引用处与成员导入名走同一个解析）；core/01 §1.4（值的类型与位置兼容）。
+- **W1 一列的单元不带 `lib` 依赖。** 实测：带着 `lib` 依赖时，本地 `impl Box` 会被孤儿规则按裸名误报 `E0513`（§2.4、§10 裁定项 2）；不带依赖时 7 个位置写在一个单元里全部接受。
+- 正例合计 35 + 4 = 39 格。今天的红绿抽测了 13 格（单元写法见任务日志 §5）：
 
-使用脚本对 [`decl_check.ts`](../../compiler/src/verify/decl_check.ts)（155 行 / 189 次命中）、[`backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)（31 行 / 32 次命中）、[`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)（20 行 / 21 次命中）、[`verify/predicates.ts`](../../compiler/src/verify/predicates.ts)（12 行 / 12 次命中）进行逐行分类审计如下：
+  | 格 | 今天 |
+  | :-- | :-- |
+  | W1 × P1～P7（一个单元） | 接受 |
+  | W2 × P1（`val x: Msg = a.Msg.X`） | 接受 |
+  | W3 × P1（`val x: a.Msg = lib.a.Msg.X`） | `E0345` |
+  | W3 × P3 | `E0345` |
+  | W3 × P4（`match`） | 接受 |
+  | W3 × P5、W3 × P6 | `E0345`（“`Box` 不能进入 `Box`”） |
+  | W3 × P7（`Vec<…>` 与 `…?` 两个函数） | 各一条 `E0345` |
+  | W5 × P2 | `E0345` |
+  | W5 × P6 | 接受 |
+  | 别名 2 格 | 各一条 `E0345` |
+  | `f3`、`f7` | `E0345` |
 
-#### 5.2.1 `compiler/src/verify/decl_check.ts`（共 155 行含 `lastSeg`）
+  其余各格在实施第 1 步跑出来记进日志。
 
-| 分类 | 行号清单 | 现有用途说明 | 改造方案（改用身份键 / 保留裸名及原因） |
-| :--- | :--- | :--- | :--- |
-| **A. 类型判等与模式匹配（12 行）** | `919`, `1010`, `1122`, `3604`, `4296`, `4664`, `5098`, `5237`, `5568`, `5569`, `5669`, `5670`, `5738`, `5739`, `6300`, `6310`, `6312`, `6801`, `7071`, `7756`, `8058` | `patOfType`、`matchPat`、`recvBucketOf`、`fillOpaque`、`typeSame`、`compatCo`、`errorSet`、`leafCompat` 构造头与枚举头比对、算符返回类型与右值类型比对、`==` 右形参同型校验 | **全部改用 `declKeyOf(t)`**。`normHead` 在 `declKey` 上展开无参类型别名后返回目标的 `declKeyOf`，确保 `impl` 模式匹配、类型相等、错误集合包含按声明身份判定 |
-| **B. 声明索引构建与查表（56 行）** | `673`, `745`, `1615`, `1812`, `2156`, `2199`, `2390`, `2484`, `2485`, `2486`, `2666`, `2770`, `2771`, `2881`, `3054`, `3055`, `3178`, `3190`, `3650`, `3790`, `3801`, `3907`, `3965`, `3970`, `4038`, `4203`, `4543`, `4561`, `4592`, `4719`, `4769`, `4797`, `4915`, `4929`, `4943`, `4973`, `5021`, `5087`, `5166`, `5229`, `5236`, `5806`, `5819`, `5826`, `5977`, `6301`, `6311`, `6475`, `6476`, `6692`, `6783`, `6961`, `6962`, `7058`, `7062`, `7063`, `7196`, `7312`, `7705`, `7743`, `8198`, `8221`, `8226`, `8305`, `8699`, `8700`, `8764`, `8774`, `8812` | 查 `idx.structs`、`idx.enums`、`idx.traits`、`idx.variants`、`idx.typeAliases`、`idx.typeSets`、`idx.operators`、`idx.methods`、`idx.memberCands` | **全部改用 `declKeyOf(t)`**（对于 `Trait` / `TypeSet` bound 同样通过 `declKeyOf(b)` 查表；内建 `Trait` 与内建 `TypeSet` 的 `declKeyOf` 即其自身名字，用户 `Trait` / `TypeSet` 为 `<mod>::<Name>`） |
-| **C. 已知性/泛型形参/内建类型名判定（58 行）** | `2108`, `2109`, `2998`, `3062`, `3649`, `3996`, `4015`, `4018`, `4256`, `4276`, `4293`, `4326`, `4734`, `4736`, `4984`, `5415`, `5417`, `5423`, `5468`, `5744`, `5936`, `6154`, `6197`, `6282`, `6359`, `6434`, `6451`, `6477`, `6534`, `6543`, `6744`, `6800`, `6950`, `7015`, `7458`, `7599`, `7688`, `7703`, `7790`, `7925`, `7945`, `7951`, `8137`, `8193`, `8208`, `8209`, `8210`, `8211`, `8355`, `8356`, `8766`, `8768` | 判 `"<opaque>"`、`"Self"`、`"void"`、`"never"`、内建类型（`"Vec"`、`"Range"`、`"String"`、`"str"`、`"literal"`、`"FiberLocal"`、`"ThreadLocal"`、`SCALARS`、`NUMERIC_WANTS`、`DEFERRED_HOSTS`）、泛型形参 `ctx.typeParams.has(...)`、以及 `knownName(...)` | **改用 `declKeyOf(t)`**。因为内建类型、标量、`"Self"`、`"<opaque>"` 的 `declKeyOf(t)` 就是该内建名，而泛型形参的 `t.declKey` 为 `undefined`（`declKeyOf(t)` 为形参名 `"T"`），外部或本地同名类型 `struct Vec` / `struct T` 的 `declKeyOf(t)` 带 `<mod>::` 前缀，**改用 `declKeyOf(t)` 后还能防止用户自定义类型与内建名/泛型形参碰撞**；`knownName` 也改为按 `declKey` 查 `idx` |
-| **D. 仅用于诊断报文展示或与类型身份无关（14 行）** | `1291`（`lastSeg` 定义）、`1307`（`typeHeadName`）、`2999`（`E0347` 报文）、`4985`（`E0345` 报文）、`5009`（`E0339` 报文）、`5089`、`5171`（`E0319` 穷尽性报文）、`5752`、`5761`（`showType`）、`6803`（`E0339` 报文）、`7689`（`E0339` 报文）、`8140`（`E0345` 报文）、`8833`（`E0218` 报文） | 拼装诊断消息文本或 `showType` 展示字符串 | **保留 `lastSeg`**。仅影响人类可读的报错文本，不参与任何类型相等、兼容、成员查找或控制流分支判定，不会把同名异源类型当同一类型放行 |
+### 7.2 反例：不同声明的同名类型，10 格
 
-#### 5.2.2 `compiler/src/verify/predicates.ts`（共 12 行含 `lastSeg`）
+期望都是 `E0345`（core/01 §1.4）。
 
-| 行号清单 | 现有用途说明 | 改造方案 |
-| :--- | :--- | :--- |
-| `142`（定义）、`219`, `254`（`namedParts` / `foldNamed` 查 `ix.struct` / `ix.enum` / `ix.typeAlias` 及递归环 `seen`）、`306`（`isView`）、`340`（`treeOnly`）、`373`（`domainBound`）、`407`（`mayContainStrongGc`）、`439`（`needsDrop`）、`472`（`arenaStorable`）、`508`（`send`）、`549`（`sync`）、`600`（`classifyStorage`） | 查内建类型集合（`SCALARS`、`WHITE_BOX` 等）与查 `ix.struct(n)` / `ix.enum(n)` / `ix.hasUserDrop(n)` | 将 `predicates.ts` 中的 `lastSeg(t)` 升级为 `declKeyOf(t)`（即 `t.declKey ?? t.path[t.path.length - 1]`），同时 `decl_check.ts` 构造 `predIx`（第 1495–1502 行）时用 `idx.structs.get(k)` / `idx.enums.get(k)` 按 `declKey` 查询。内建类型的 `declKeyOf(t)` 仍为 `"str"` / `"Vec"` 等，具名类型的 `declKeyOf(t)` 为 `<mod>::<Name>`，這樣当本地 `struct IoError` 与 `std.io.IoError` 同名时，布局与存储分类谓词也按各自的声明准确求值！ |
+| ID | 单元 | 今天 |
+| :-- | :-- | :-- |
+| X1 | 探针 `f1`：本地 `error IoError { BrokenPipe }`，`fn f() -> IoError { return io.IoError.BrokenPipe }` | 接受（实测） |
+| X2 | 探针 `f1b`：反方向 | `E0345`（实测） |
+| X3 | `import lib.a`、`import lib.b`，`fn f(x: a.Msg) -> b.Msg { return x }` | 接受（实测） |
+| X4 | 同上，`fn f() -> i64 { return b.take(a.mk()) }` | 接受（实测） |
+| X5 | 同上，`fn f() -> i64 { return b.take(a.Msg.X) }` | 接受（实测） |
+| X6 | 错误通道：`fn g() -> i64 ! a.Msg { raise a.Msg.X }`，`fn f() -> i64 ! b.Msg { return g()? }` | 接受（实测） |
+| X7 | 泛型实参：`fn f(own v: Vec<a.Msg>) -> Vec<b.Msg> { return v }` | 接受（实测） |
+| X8 | 别名：`type AM = a.Msg`，`fn f(x: AM) -> b.Msg { return x }` | 接受（实测） |
+| X9 | 模式：`fn f(e: a.Msg) -> i64 { return match e { b.Msg.X -> 1 … } }`（臂分行写） | 接受（实测） |
+| X10 | 本地 `struct TcpStream { fd: i64 }` 加 `import std.net`，`fn f(s: net.TcpStream) -> TcpStream { return s }` | `E0345`，文案“`TcpStream` 不能进入 `TcpStream`”，另有一条误报的 `E0513`（实测） |
 
-#### 5.2.3 `compiler/src/backend/js/gen.ts`（共 31 行 / 32 次含 `lastSeg`）
+- X9 的码：模式的类型与被匹配值的类型不同。期望拒绝；具体是 `E0345` 还是模式专用的码，实施时按现有“模式与被匹配类型不符”的判定给出并写日志，没有现成判定就停下问。
+- X10 的 `E0513` 是否消失取决于 §10 裁定项 2；`E0345` 的文案按 §5.1 第 6 条应带完整路径。
+- X1 的对照正例（本地同名存在时，`io.IoError.BrokenPipe` 进 `io.IoError` 位置，探针 `f1c`）算在 §7.3。
 
-| 分类 | 行号清单 | 现有用途说明 | 改造方案與不混淆证明 |
-| :--- | :--- | :--- | :--- |
-| **局部变量非函数调用（3 次）** | `1797`, `1798`, `1807` | `const lastSeg = t.path[t.path.length - 1]`（左值赋值目标路径末段 ` seg.kind === "index"`） | **与名义类型无关**（处理 `AssignStmt` 的下标段），原样保留 |
-| **导入别名收集（1 次）** | `399` | `this.importAliases.add(lastSeg(it.path))` | 补充处理 `it.names !== null` 时通过模块重导出导入的子模块名，其余保留 |
-| **当前单模块代码生成查表（28 次）** | `88`, `184`, `191`, `194`, `558`, `566`, `577`, `594`, `643`, `1098`, `1241`, `1297`, `1319`, `1339`, `1572`, `1660`, `1693`, `2074`, `2337`, `2437`, `2783`, `2864`, `2904`, `3007`, `3251`, `3326`, `3338` | `JsGen` 将已通过检查器验证的模块编译为 JS | **安全保留（或随 `resolveOwnerName` 读取 `declKey` 尾部）**。原因：1) 所有类型不匹配、跨模块同名混同、未声明变体已在前半程 `resolver` + `decl_check` 被拒绝（编译失败不进 `JsGen`）；2) 对于合法通过检查器的跨模块枚举构造（如 `io.IoError.BrokenPipe`）或错误捕获（`catch (e: io.IoError)`），`JsGen` 运行期对象标签（`$tag: "BrokenPipe"`、`errorType: "IoError"`）按声明短名发射即可正常工作 |
+### 7.3 两批探针对照
 
-#### 5.2.4 `compiler/src/verify/effect_inferencer.ts`（共 20 行 / 21 次含 `lastSeg`）
+期望列逐字取自两份 README，“今天”列是本次在 `b41d9e1` 上重跑的结果（与 README 的 `af95c9e` 列一致）。
 
-| 行号清单 | 现有用途说明 | 改造方案与不混淆证明 |
-| :--- | :--- | :--- |
-| `137`, `141`, `143`, `144`, `224`, `232`, `306`, `307`, `416`, `419`, `431`, `482`, `503`, `560`, `641`, `778`, `787`, `1047`, `1175`, `1205` | 在全包函数调用图上推导效果标签（`io`、`net`、`fs` 等），将方法调用连接至候选 `impl` 节点 | **安全保留**。原因：1) `effect_inferencer.ts` 只做效果与能力的保守数据流图可达性（第 363–368 行在静态类型不可解或同名时本来就是取全装载闭包同名候选并集“宁多勿缺”）；2) 它完全不参与类型相等、类型兼容或成员存在性判定，保留 `lastSeg` 不会把不同名义类型当成同一类型放行。 |
+**第二批（27 个）：**
 
----
+| ID | README 期望 | 今天 | 靠哪一节转绿 |
+| :-- | :-- | :-- | :-- |
+| `f3` | 接受 | `E0345` | §5.1 判等 |
+| `f7` | 接受 | `E0345` | §5.1 |
+| `h1` | 接受 | `E0345` | §5.1 |
+| `h6` | 接受 | `E0311` + `E0345` | §5.1；`val x = io.IoError.BrokenPipe` 按名义初值不报 `E0311`（`isNominal`，第 5308 行，改读 `declRefs`） |
+| `f1c` | 接受 | `E0345` | §5.1 |
+| `f1` | 拒绝 | 接受 | §5.1 |
+| `f1b` | 拒绝 | `E0345` | 已符合 |
+| `h2` | 接受 | 接受 | 已符合 |
+| `h3` | `E0339` | `E0339` | 已符合 |
+| `f4` / `f4b` / `h4` | `E0339` / 接受 / 接受 | 同期望 | 已符合 |
+| `f11` | 接受，且没有 `external` 放行 | 接受（`external` 记录见 README，本次没有重测 `skip`） | §4.1 |
+| `f11b` | `E0347` | 接受 | §4.1 |
+| `h8` | `E0347` | 接受 | §4.1 |
+| `f16` | `E0347` | `E0347` | 已符合 |
+| `h5` | `E0347` | `E0348` | §6.2 |
+| `f2`、`f6` | `E0347` | `E0311` | §6.2 |
+| `f5` | `E0339` | `E0348` | §6.2 |
+| `g1` | `E0504` | `E0504` | 已符合；§6.1 第 4 条保证不多报 |
+| `g2` | 拒绝 | 接受 | §6.1，码 `E0347` |
+| `g3` | 接受 | 接受 | 已符合 |
+| `f15` | `E0347` | `E0347` | 已符合 |
+| `f17`、`f18`、`h7` | 接受 | 接受 | 已符合 |
 
-## 6. 可见性（D57）与诊断码（D58）收口设计（回答设计问题 4、5）
+**第一批（20 个，`e1`～`e18`，含 `e16b`、`e16c`）：** 今天全部符合 README 的期望列（验收报告 §11.1，本次重跑一致），本设计不改变它们的期望。其中 `e3`、`e4`、`e16`、`e16b`、`e16c` 今天靠 `canonChain` 得到结果，删除后由 §5.1 第 3 条的按键查找承接，实施时重点看这 5 个。
 
-### 6.1 可见性（D57）：`ModulePaths` 区分当前模块、同包模块与跨包模块
+### 7.4 变异 N6、N10（按验收报告 §11.2 的定义）
 
-1. **依据**：[`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4–§7：
-   - 无可见性修饰符（`d.vis === null`）：仅在当前模块内可见（模块私有）；
-   - `pkg`（`d.vis === "pkg"`）：仅在**同一个包（同一 `pkgDir`）**的模块间可见，跨包不可见；
-   - `pub`（`d.vis === "pub"`）：跨包公开可见。
-2. **传递包归属信息**：
-   - 在 [`compiler/src/module/package.ts`](../../compiler/src/module/package.ts) 中，`LoadedModule` 已持有 `pkgDir: string`（包根目录绝对路径，例如应用包为 `/path/to/app`，标准库为 `/path/to/library/std`，第三方包为 `/path/to/deps/lib`），而 `LoadedPackage.entry.pkgDir` 就是当前被编译包的 `pkgDir`！
-   - 在 [`compiler/src/sema/check.ts`](../../compiler/src/sema/check.ts) 第 85–95 行：计算同包模块文件集合 `samePkgFiles: ReadonlySet<CoreModuleFile>`：
-     ```ts
-     const entryPkgDir = pkg?.entry.pkgDir ?? null;
-     const samePkgFiles = new Set<CoreModuleFile>([
-       core,
-       ...coreBps,
-       ...(pkg?.modules.filter((m) => entryPkgDir !== null && m.pkgDir === entryPkgDir).map((m) => coreOf(m.file)) ?? []),
-     ]);
-     ```
-   - 将 `samePkgFiles` 传给 `resolveModule(core, coreBps, loadedModules, samePkgFiles)` 再传入 `new ModulePaths(file, blueprints, loaded, samePkgFiles)`（在 [`compiler/tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts) 中同样从 `loadPackage(entry)` 构造 `samePkgFiles`）。
-3. **`ModulePaths.members(modPath)` 过滤规则改造**（[`compiler/src/resolve/module_paths.ts:100-130`](../../compiler/src/resolve/module_paths.ts#L100-L130)）：
-   - 对 `files` 中的每个模块文件 `f`：
-     - `const isSelfMod = f === this.file || this.blueprints.includes(f);`
-     - `const isSamePkg = isSelfMod || (this.samePkgFiles?.has(f) ?? false);`
-     - 顶层声明可见条件：
-       ```ts
-       const visible =
-         d.vis === "pub" ||
-         (d.vis === "pkg" && isSamePkg) ||
-         (d.vis === null && isSelfMod);
-       ```
-     - 重导出（`import`）可见条件：只有 `d.isPub`（或同包内的重导出）且被重导出的目标成员本身对当前包满足可见性时才暴露。
-4. **方法与字段可见性（`x.secret()`）及诊断码**：
-   - **模块限定访问与成员导入**（`import lib.{secret}`、`lib.secret()`、`std.io.pkgHelper()`）：经 `ModulePaths.members` 过滤后，跨包的 `pkg` 声明与模块外私有声明不在 `members(modPath)` 返回表内，`resolver` 统一报 **`E0347`**（完全符合现行 [`surface/02 §7`](../design/specs/surface/02_modules_and_blueprint.md) 第 7 条“未导出按不存在报 `E0347`”）。
-   - **实例方法与字段访问**（如跨包拿到公开类型 `val x: lib.PubStruct` 后调私有/跨包 `pkg` 方法 `x.secret()` 或读私有字段 `x.priv_field`）：
-     - 在 `decl_check.ts` 的 `DeclIndex` 中，为每个外部 `ImplDecl` 的方法与 `StructDecl` 的字段记录其 `samePkg: boolean`（是否来自 `samePkgFiles`）与 `selfMod: boolean`（是否来自当前模块 `file` / `blueprints`）。
-     - 当方法或字段因可见性（`vis === null && !selfMod` 或 `vis === "pkg" && !samePkg`）不可访问时，在 `checkMethodOrAssocCall` / `checkFieldAccess` 中报 **`E0504_VISIBILITY_VIOLATION`**（对应 [`surface/02` 附录 A](../design/specs/surface/02_modules_and_blueprint.md) 中已登记的 `E0504`）或按用户裁定与 `E0347` 统一（见 §10 待用户裁定项 1）。
+**N6：去掉 `decl_check` 里两处 `pr0 === "external" && onResolvedModule(…) ? null : pr0`（第 3947、6131 行）。**
 
-### 6.2 诊断码（D58）：类型名作值报 `E0347`、函数值取成员报 `E0339`
+- **今天有没有程序走到守卫：有。** 在 `b41d9e1` 的导出副本上单独做这个变异，重跑两批探针，只有 `h5` 变了（`E0348` → 接受）。另外实测两个不在探针里的单元同样由拒绝变成接受：
 
-1. **类型名直接作值使用 → `E0347`**（消除 `E0311` / `E0348` 抢报）：
-   - **场景 A（模块限定类型名作值：`val x: i64 = io.IoError`、`val x = io.IoError`、`f(std.io.IoError)`）**：
-     - 在 [`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) 的 `classify(outer, stack)`（第 315–323 行）中，当 `r.kind === "member"` 时：
-       ```ts
-       if (r.member.kind === "type" && r.rest.length === 0) {
-         diag(E0347, `\`${segs.join(".")}\` 是类型名，不能直接作值使用`, outer.span);
-       }
-       ```
-       注意：这里 `outer` 是最外层 `FieldExpr`（因为内层 `FieldExpr` 已加入 `handled`，不会单独进 `classify`）。若写的是 `io.IoError.BrokenPipe` 或 `io.IoError.new()`，最外层 `FieldExpr` 的 `r.rest` 是 `["BrokenPipe"]` 或 `["new"]`（`r.rest.length === 1`），不会触发此报错；只有把 `io.IoError` 整体当值用时 `r.rest.length === 0`，精准报出 `E0347`！
-   - **场景 B（本地或成员导入的裸类型名作值：`import std.io.{IoError}` 后 `val e = IoError`、`val x: i64 = IoError`）**：
-     - 在 [`compiler/src/resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) 的 `walkExpr`（第 343–362 行）中：
-       - 对于 `CallExpr` 的直接被调 `e.callee.kind === "IdentExpr"`（如 `u64(x)`、`Vec(x)`），维持现有逻辑（在 `decl_check.ts` 报 `E0345`“是类型名不是函数”），可将 `e.callee` 加入 `calleeIdents: WeakSet<Expr>`。
-       - 对于其余未被外层 `FieldExpr` 消费的独立 `IdentExpr`（`!handled.has(e) && !calleeIdents.has(e)`）：
-         ```ts
-         const k = lookup(stack, e.name);
-         if (k === "module") {
-           diag(E0347, `模块名 \`${e.name}\` 不能直接作值使用`, e.span);
-         } else if (k === "type") {
-           diag(E0347, `类型名 \`${e.name}\` 不能直接作值使用`, e.span);
-         } else {
-           checkValueName(e.name, e.span, stack);
-         }
-         ```
-   - **抑制 `E0311` 级联**：
-     - 在 [`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) 第 7660 行（`ValStmt` / `VarStmt` 的 `E0311` 检查）：
-       ```ts
-       if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit && !errReportedAt(s.value.span)) {
-         diag(E0311, `绑定的结果类型在本行不可见`, s.span);
-       }
-       ```
-       当右值 `s.value` 已经由 `resolver` 报出 `E0347`（如 `val x = io.IoError`、`val e = IoError`、`val x = nope`）时，`errReportedAt(s.value.span)` 为 `true`，不再叠报或抢报 `E0311`；同时 `reportUnprovable`（第 6148 行）检测到 `errReportedAt(e.span)` 自动归入 `reported`，不再报 `E0348`！
-2. **函数上做成员访问或方法调用 → `E0339`**（消除 `E0348`）：
-   - 在 [`compiler/src/verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) 中：
-     - `checkMethodOrAssocCall`（第 3789 行，在 `if (bt === null || bt === undefined)` 之后）新增 `TypeFn` 分支：
-       ```ts
-       if (bt.kind === "TypeFn") {
-         diag(E0339, `函数类型 \`${showType(bt)}\` 没有方法 \`${c.name}\``, c.span);
-         return;
-       }
-       ```
-     - `checkFieldAccess`（第 3905 行，在 `if (bt !== null && bt !== undefined)` 块内）新增 `TypeFn` 分支：
-       ```ts
-       if (bt.kind === "TypeFn") {
-         diag(E0339, `函数类型 \`${showType(bt)}\` 没有成员 \`${e.name}\``, e.span);
-         return;
-       }
-       ```
-   - **覆盖范围**：无论是成员导入的函数 `import std.io.{println}; println.x("a")`、本地定义的函数 `fn f() {}; f.x()`、还是函数类型局部变量 `val g: fn() -> void = ...; g.x()`，`synth(target, env)` 均返回 `TypeFn`，统一在 `checkMethodOrAssocCall` / `checkFieldAccess` 中报出 `E0339`，并在 `check` 结算时因 `errReportedAt(p.span)` 抑制 `E0348`！
+  | 单元 | 基线 | N6 变异 |
+  | :-- | :-- | :-- |
+  | `import std.io`，`fn f() -> i64 { return io.println("x").nope }` | `E0348` | 接受 |
+  | `import std.net`，`fn f() -> i64 { val x: i64 = net.connect_timeout("a", 1).fd catch { return 0 }; return x }` | `E0348` | 接受 |
+
+- **D56 之后还走不走得到：走得到。** `h5` 会被 D58 提前在 resolver 报掉，但上表两行不受 D56、D58 影响：已装载模块上的调用结果再取成员，检查器推不出类型，`probeRef` 按根名判成 `external`，靠守卫改回来。
+- **用例：** 上表第一行进语料（建议 `E0348-N*`，期望拒绝）。期望码写 `E0348`（core/01 §1.4 第 5 条：推不出就报，不放行）；`void` 上取成员按理该是 `E0339`，那是另一个归属问题，不在这里改。单独做 N6 时这条由拒绝变接受，语料变红。
+- **§5.1 第 5 条做完之后**，“是不是外部”直接来自解析结果，守卫理论上变成冗余。到时候实施方再做一次 N6：如果上面的用例不再变红，说明守卫已不可达，在日志里写明，建议删除守卫或改成断言，由验收线判。设计阶段不预先下这个结论。
+
+**N10：`ModulePaths.members` 的可见性过滤失效，私有成员也算可见。**
+
+- 需要带私有成员的依赖包，`std` 里没有。用夹具 `lib.a` 的 `fn hidden`。
+- **用例：** `import lib.a`，`fn go() -> i64 { return a.hidden() }`，期望 `E0347`（今天实测就是 `E0347`，文案“模块 `lib.a` 没有可见成员 `hidden`”）。建议 ID `E0347-N*`。
+- 把第 107 行的过滤改成恒真，这条变成接受，语料变红。今天语料里没有它，所以 N10 存活。
+- D57 再加一条 `pkg` 的：`a.inner()` 期望 `E0347`（今天接受）。它杀的是“`pkg` 不分包”这个变异，与 N10 分开记。
+
+### 7.5 其余格
+
+| 组 | 单元 | 期望 | 依据 |
+| :-- | :-- | :-- | :-- |
+| D48 余项 | 探针 `f11`、`f11b`、`h8` 的写法进语料 | 接受 / `E0347` / `E0347` | §7 第 7 条 |
+| D48 余项 | `import std.{io}` 加 `import std.io` 同时出现，`io.println("x")`（今天实测接受） | 接受，不报 `E0350` | §7 第 3 条（同一路径重复导入不算冲突） |
+| D57 | 探针 `g2` 的写法；`a.inner()`；同包内另一个模块引用 `pkg` 成员的正例（要一个两模块的本包夹具） | `E0347` / `E0347` / 接受 | surface/02 §1 |
+| D57 | 探针 `g1` | 只有 `E0504` | §6.1 第 4 条 |
+| D58 | 探针 `h5`、`f2`、`f6`、`f5` 的写法；本地函数 `fn g() { }` 后 `g.x()`（今天实测 `E0348`） | `E0347` ×3 / `E0339` ×2 | §7 第 7 条 |
+| 未装载 | `import geo.shapes`，`fn f(p: shapes.Point) -> geo.shapes.Point { return p }` | 接受，且没有 `skip` 记录（键相同） | §3.4 |
+| 运行期 | 单元自己声明 `error Msg { X, Y }`，`raise Msg.X` 进 `! AnyError`，`catch e` 里 `if e is Msg.X`，`mode: run`（今天实测 `run` 通过） | `jrt` 通过 | 对照：标签对本地类型不变 |
+| 运行期 | 蓝图断言 `=> err(Msg)`，本地 `Msg`，`mode: run` | `jrt` 通过 | 同上 |
+
+合计：正例 39、反例 10、N6 1、N10 1、其余 15，共 66 格左右，实施时以实际落地数为准并写进日志。
 
 ---
 
-## 7. 验收矩阵与变异必红用例设计（回答设计问题 6）
+## 8. 影响面与指标（设计问题 7、8）
 
-### 7.1 5 种引用写法 × 7 类使用位置正例矩阵（35 个正例组合）
+### 8.1 哪些诊断会变
 
-针对同一声明（以 `std.io.IoError` 及多模块包中的 `pkg_a.Item` / `pkg_a.Err` 为被测声明），覆盖以下 **5 种引用写法 × 7 类使用位置**，验证每一种写法及其两两混用均合法通过（0 错误）：
+| 范围 | 预期 | 原因 |
+| :-- | :-- | :-- |
+| 只用本地类型和内建类型的单元（规范语料的绝大多数、35 号、seed_10、基准） | 零差异 | 本地键与内建键一一对应今天的裸名；发射结果逐字相同（§5.3） |
+| `library/std` | 零差异 | 各模块只用自己的类型和内建类型；`std` 内部同包，`pkg` 仍可见 |
+| 用模块限定类型的语料（D48 加的 16 条里的一部分） | 误拒的转为接受；`E0345` 文案两侧同名的改为带路径 | §5.1 |
+| 值位置裸类型名 | 可能新增 `E0347` | §6.2，先红时查清 |
+| 断言了 `E0311` / `E0348` 而按条文应为 `E0347` / `E0339` 的语料 | 码变化 | §6.2；逐条列进日志 |
+| 引用外部模块里未在本模块可见作用域的裸变体名 | 可能由接受变为拒绝 | §5.1 第 1 条收紧裸变体兜底。实测 `match m { X -> 1 }`（`m: a.Msg`）今天接受；它由被匹配值的类型定变体，收紧后应仍接受，实施时确认 |
 
-- **5 种引用写法**：
-  - `W1`：本地声明 `X`
-  - `W2`：成员导入 `import std.io.{IoError}` 后写 `IoError`
-  - `W3`：单段模块限定 `import std.io`（及 `import std.{io}`）后写 `io.IoError`
-  - `W4`：多段模块限定 `import std.io` 后写 `std.io.IoError`
-  - `W5`：门面模块限定 `import std` 后写 `std.io.IoError`
-- **7 类使用位置**：
-  - `P1`：`val` / `var` 类型标注（如 `val e: <W_i> = <W_j>.BrokenPipe`）
-  - `P2`：函数参数与返回类型（如 `fn id(x: <W_i>) -> <W_j> => x`）
-  - `P3`：`! Error` 错误规格与 `raise` / `catch`（如 `fn fail() -> i64 ! <W_i> { raise <W_j>.BrokenPipe }`）
-  - `P4`：结构体构造头 `T { ... }` 与字段访问（使用 `std` 或包内导出结构体 `m.Box { v: 1 }` 赋给 `Box` / `pkg.m.Box`）
-  - `P5`：枚举/错误变体构造与关联函数调用（`<W_i>.BrokenPipe`、`<W_i>.new(...)`）
-  - `P6`：`match` / `is` 模式头（`match e { <W_i>.BrokenPipe => 1, _ => 0 }`、`if e is <W_i>.BrokenPipe { ... }`）
-  - `P7`：泛型类型实参 `Vec<<W_i>>` 与 `type A = <W_i>` 别名展开后与 `<W_j>` 互传
+`zero_diff --base b41d9e1` 的每条差异按上表归类；归不进去的停下。
 
-### 7.2 同名异源类型反例矩阵（必报 `E0345` / `E0339`）
+### 8.2 补丁指标
 
-| 编号 | 场景 | 代码结构 | 期望诊断 |
-| :---: | :--- | :--- | :--- |
-| `NEG-1` | 本地同名 `error IoError` vs `io.IoError` 赋值 | `import std.io; error IoError { Mine }; val e: io.IoError = IoError.Mine` | `E0345`（`<local>::IoError` 不能进入 `std.io::IoError`） |
-| `NEG-2` | 本地同名 `error IoError` 下用 `io.IoError.BrokenPipe` 赋给本地 `IoError` | `import std.io; error IoError { Mine }; val e: IoError = io.IoError.BrokenPipe` | `E0345`（`std.io::IoError` 不能进入 `<local>::IoError`） |
-| `NEG-3` | 本地同名 `error IoError` 下 `io.IoError.BrokenPipe` 赋给 `io.IoError`（正例对照） | `import std.io; error IoError { Mine }; val e: io.IoError = io.IoError.BrokenPipe` | **通过（0 错误）**（修复前误报 `E0339`） |
-| `NEG-4` | 两个模块 `a.Msg` 与 `b.Msg` 同名结构体互传 | `import a; import b; fn f(x: a.Msg) -> b.Msg => x` | `E0345`（`a::Msg` 与 `b::Msg` 不相容） |
-| `NEG-5` | 两个模块 `a.Msg` 与 `b.Msg` 在泛型实参中互传 | `val v: Vec<a.Msg> = Vec.new<b.Msg>()` | `E0345` |
-| `NEG-6` | 别名 `type AM = a.Msg` 与 `b.Msg` 互传 | `type AM = a.Msg; val x: b.Msg = AM { id: 1 }` | `E0345` |
+基线（`b41d9e1`，`python3 docs/tests/patch_census.py compiler`，本次实测）：S 47、F 21、T 6、R 263、W 99、K 34、G 9，与验收报告 §11.1 相同。
 
-### 7.3 两轮 47 个探针期望结果对照
+指标含义按[实施 SOP](../rules/implementation_sop.md) §4.1 与脚本头注：S 按语法形状分派的行，F 这些分派散落的函数数，T 以 AST 节点为键的旁注表，R 轮次标记注释，W 对表达式种类做 `switch` 的遍历入口，K 类上的可变成员字段，G 读语法糖标记的行。
 
-- **首轮 20 个探针**（[`docs/tests/2026-11-10_s2_1b_4_d48_probes/`](../tests/2026-11-10_s2_1b_4_d48_probes/README.md)）：
-  - `01`～`15`、`18`～`20`：维持首轮通过；
-  - `16_multimodule_type_qualified`（`std.io.IoError` 多段类型标注与变体）：**由 FAIL(`E0345`) 转为 PASS（0 错误）**；
-  - `17_shadow_local_vs_mod_type`（本地同名 `error IoError` 下 `val e: io.IoError = io.IoError.BrokenPipe`）：**由 FAIL(`E0339`) 转为 PASS（0 错误）**。
-- **第二轮 27 个探针**（[`docs/tests/2026-11-10_s2_1b_4_d48_round2_probes/`](../tests/2026-11-10_s2_1b_4_d48_round2_probes/README.md)）：
-  - D56 组（`01`、`02`、`06`、`07`、`08`、`22`）：全部转为期望结果（`01`、`06`、`07`、`08` 通过；`02`、`22` 报 `E0345`）；
-  - D48 余项组（`03`、`04`、`05`）：`03` 报 `E0347`、`04` 报 `E0346`、`05` 通过；
-  - D56/类型解析组（`09`、`10`、`11`）：`09`（`std.io.NoSuchType`）报 `E0347`，`10`、`11` 维持通过；
-  - D57 可见性组（`12`、`13`、`21`）：`12`、`13` 维持报 `E0347`；`21`（跨包 `pkg` 不可见）报 `E0347` / `E0504`；
-  - D58 诊断码组（`14`、`15`、`16`、`17`）：`14`、`15`、`16` 报 `E0347`；`17`（`println.x("a")`）报 `E0339`；
-  - 其余已通过探针（`18`、`19`、`20`、`23`～`27`）：维持通过。
+| 项 | 预计 | 理由 |
+| :-- | :-- | :-- |
+| S、F | 不变 | 不新增按 `IfExpr` / `MatchExpr` 等形状的分派 |
+| T | 不变 | 新增的 `declKey` / `declSegs` 是节点字段，不是表；`typeKeys` 以字符串为键；`declRefs` 是改名，脚本的正则本来也不计它（值类型是 `object`）。`hostRewrites`（`WeakMap<object, Expr>`）同样不在脚本的 T 里，所以删掉它 T 不减 |
+| K | 不变 | 不加类成员字段。`ModulePaths` 多存包信息是 `readonly`，且 `module_paths.ts` 不在脚本的文件清单里 |
+| W | 不变或减少 | `stampTypes` 复用 resolver 现有的类型遍历（`walkType`），不新增 `switch (x.kind)` 入口 |
+| R | 不增 | 新代码的注释不写轮次标记 |
 
-### 7.4 独立杀死变异 N6 与 N10 的必红回归用例设计
+脚本看不到、但性质上要交代的三样：
 
-在 [`compiler/tests/`](../../compiler/tests/)（以及 `docs/design/specs/tests/surface/02_modules_and_blueprint.cases`）中新增专属必红用例，确保单独做 N6 或 N10 变异时回归立即变红：
+- **`TypeName.declKey` / `declSegs`：** 节点上的派生属性，与 `ty` 同类。它不是补丁：它是类型身份的唯一载体，替掉了 155 处按裸名的隐式约定。
+- **`typeKeys`：** resolver 内的模块类型作用域，生命周期在一次 `stampTypes` 内，不外传。
+- **包信息：** `ModulePaths` 的构造参数，数据来自 `LoadedPackage`，没有第二份来源。
 
-1. **杀死变异 N6（将 `module_paths.ts` 多段路径解析分支 `segs.length >= 2` 改坏）**：
-   - **正例必红**：`import std.io` 后 `val e: std.io.IoError = std.io.IoError.BrokenPipe`（期望通过；若 N6 把多段解析改坏，则 `std.io.IoError` 解析失败变红）。
-   - **反例必红 1（类型位置）**：`import std.io` 后 `fn main() { val x: std.io.NoSuchType = 1 }`（期望 `E0347`；若 N6 把多段解析改成 `unloaded`，则漏报 `E0347` 变红）。
-   - **反例必红 2（值位置 + E34 门禁）**：`import std` 后 `fn main() { std.io.no_such_fn() }`（期望 `E0347`；若 N6 改坏多段解析则变红）。
-2. **杀死变异 N10（将 `resolver.ts` 中 `checkImport` 的 `m.kind === "module"` 改成 `"value-decl"`）**：
-   - **反例必红（直接把成员导入的子模块名当值用）**：
-     ```jenny
-     import std.{io}
-     fn main() {
-       val x = io
-     }
-     ```
-     - 正常行为：`checkImport` 将 `io` 在 `moduleScope` 中记为 `"module"`，第 347 行 `lookup(stack, "io") === "module"` 命中，精准报 **`E0347`**（`模块名 \`io\` 不能直接作值使用`）。
-     - 若施加变异 **N10**（把 `m.kind === "module"` 改成 `"value-decl"`）：`"io"` 在 `moduleScope` 中变成 `"value-decl"`，`resolver` 不报 `E0347`，落入 `decl_check` 报 `E0311`！测试用例断言诊断码为 `E0347`（且不含 `E0311`），变异 N10 立即变红被杀！
+目标值都待实施后实测。
 
 ---
 
-## 8. 影响面、零差异预期与补丁指标预期（回答设计问题 7、8）
+## 9. 分步与回退（设计问题 9）
 
-### 8.1 影响面与零差异预期
+每批先写用例跑红，再实现，`regress` 全绿后单独提交。任何一批出问题可以只回退那一批。
 
-1. **规范语料（`specCorpus`）、35 号测试集（`corpus35`）、10 号种子集（`seed10`）**：
-   - 现有通过的单元中，所有类型引用均指向合法声明；改造后 `showType` 仍输出短类型名（`lastSeg`），因此既有合法单元与既有诊断单元预期**零回归**。
-   - 若有个别既有测试在跨包场景下误用了 `pkg` 声明，或把裸类型名当值用而原本断言了 `E0311` / `E0348`，在实施阶段逐一核查并在任务日志中列出明细（先查清是否命中，不盲目改测试）。
-2. **标准库（`library/`）与基准（`benchmarks/`）**：
-   - `library/std/` 内部各子模块同属 `std` 包（同一 `pkgDir`），其内部 `pkg` 声明对同包模块依然可见，预期**零差异**。
+| 批 | 内容 | 先红 | 改动文件 |
+| :-: | :-- | :-- | :-- |
+| 1 | D48 余项、D57、D58，N6 / N10 用例 | §7.4 两条、§7.5 的 D48 / D57 / D58 各格。N6、N10 两条今天就是绿的，它们的“红”是做变异后变红，批内单独做一次变异确认 | `module_paths.ts`、`resolver.ts`、`check.ts`、`skip_gate.ts`、`decl_check.ts`（`E0311` 条件、`TypeFn` 分支） |
+| 2 | 写键：`TypeName.declKey` / `declSegs`、`stampTypes`、首段是类型的链进 `declRefs`、覆盖断言 | 断言本身：先加断言跑红（外部模块和蓝图的节点没有键），再实现到全绿。这一批不改任何判定，诊断零差异 | `core/ast.ts`、`resolver.ts`、`check.ts` |
+| 3 | 改名 `modRefs` → `declRefs`、`ModuleRef` → `DeclRef` | 无（纯改名，诊断零差异） | `module_paths.ts`、`resolver.ts`、`decl_check.ts`、`check.ts` |
+| 4 | 检查器改用键：索引、`typeSame` / `compat`、变体与关联查找、`probeRef` 的外部判定、文案；删 `canonChain`、`hostRewrites`；`predicates.ts`、`type_id.ts` 的 `ownerPkgMod` | §7.1 的 39 格、§7.2 的 10 格、第二批探针 D56 组 | `decl_check.ts`、`predicates.ts` |
+| 5 | 生成：`rtTag`、本单元判定 | §7.5 的两条运行期格是对照（应始终为绿）；`zero_diff` 的 `run` 结果零差异是这一批的门 | `gen.ts` |
+| 6 | 四个文件之外的审计（§5.4）、N1～N10 变异复核、日志与汇总 | — | 视审计结果 |
 
-### 8.2 补丁普查指标（`patch_census.py`）实测基线与预期变化
-
-在当前 `S2.1b-4` 基线提交 `b94271c2` 上运行 `python docs/tests/patch_census.py compiler` 的实测结果：
-
-| 文件 | S | F | T | R | W | K | G |
-| :--- | --: | --: | --: | --: | --: | --: | --: |
-| `../runtime/jrt.ts` | 0 | 0 | 0 | 58 | 0 | 4 | 0 |
-| `backend/js/gen.ts` | 9 | 4 | 0 | 55 | 12 | 10 | 1 |
-| `core/lower.ts` | 2 | 1 | 0 | 0 | 1 | 0 | 1 |
-| `resolve/resolver.ts` | 3 | 2 | 0 | 0 | 7 | 0 | 0 |
-| `sema/type_id.ts` | 0 | 0 | 0 | 0 | 5 | 0 | 0 |
-| `verify/borrow_cfg/build.ts` | 12 | 2 | 1 | 2 | 14 | 0 | 1 |
-| `verify/borrow_cfg/types.ts` | 2 | 1 | 0 | 1 | 8 | 0 | 0 |
-| `verify/bounds_prover.ts` | 3 | 2 | 0 | 0 | 6 | 0 | 0 |
-| `verify/decl_check.ts` | 5 | 3 | 4 | 135 | 32 | 0 | 6 |
-| `verify/effect_inferencer.ts` | 1 | 1 | 0 | 1 | 4 | 0 | 0 |
-| `verify/ownership_checker.ts` | 10 | 5 | 1 | 11 | 10 | 20 | 0 |
-| **合计（`b94271c2` 实测）** | **47** | **21** | **6** | **263** | **99** | **34** | **9** |
-
-**实施完成后的预期变化（目标值，待实施后实测）**：
-- `S`（静默吞错 ≤ 47）、`F`（文本启发式 ≤ 21）、`T`（散落类型判等 ≤ 6）、`K`（跳过记账 ≤ 34）、`W`（白名单 ≤ 99）：**全部不增加**；
-- 删除 `resolver.ts` 中的 `hostRewrites: Map<Expr, string>` 与 `decl_check.ts` 中的 `canonChain`，消除跨阶段重写补丁。
+第 4 批是主体，`decl_check.ts` 里约 140 处 `lastSeg` 一次切换。不能再拆的原因：索引的键与查索引的一方必须同时换。批内可以按“索引 + 判等”“变体与关联”“外部判定”三个提交走，但中间提交不保证 `regress` 全绿，只有批末那个提交算回退点。
 
 ---
 
-## 9. 分步实施与提交批次（回答设计问题 9）
+## 10. 待用户裁定（设计问题 10）
 
-供 `T-20261110-s2-1b-4-d56` 实施阶段按以下 4 个独立可验证、可回退的批次推进（每批遵循 `先写必红用例 → 实现 → 回归全绿 → 独立提交`）：
-
-### 批次 1：D48 余项 + D57 可见性 + D58 诊断码收口（`module_paths.ts` + `resolver.ts` + `decl_check.ts` 局部）
-1. **必红用例**：先写入涵盖 `import std.{io}`（探针 `03`、`04`、`05` + N10 杀手用例 `val x = io`）、跨包 `pkg` 不可见（探针 `21`）、类型名作值报 `E0347`（探针 `14`、`15`、`16`）与函数值取成员报 `E0339`（探针 `17`）的回归用例，确认全红。
-2. **实现**：
-   - `module_paths.ts`：成员导入子模块注册入 `this.aliases`；`members(modPath)` 按 `samePkgFiles` 区分同包 `pkg` 与跨包 `pub`。
-   - `sema/check.ts` 与 `tools/skip_gate.ts`：向 `resolveModule` / `ModulePaths` 传递 `samePkgFiles`。
-   - `resolver.ts`：`classify` 中 `r.member.kind === "type" && r.rest.length === 0` 报 `E0347`；`walkExpr` 中非被调位的裸类型名（`lookup(stack, e.name) === "type"`）报 `E0347`。
-   - `decl_check.ts`：`ValStmt`/`VarStmt` 的 `E0311` 加 `!errReportedAt(s.value.span)` 守卫；`checkMethodOrAssocCall` 与 `checkFieldAccess` 增加 `bt.kind === "TypeFn"` 分支报 `E0339`。
-3. **验证与回退点**：跑 `regress.ts` + `skip_gate.ts`，本批用例转绿且既有 34 项回归全绿后提交 Commit 1。
-
-### 批次 2：类型位置统一解析与 `TypeName.declKey` 挂载（`core/ast.ts` + `resolver.ts`）
-1. **必红用例**：写入 `std.io.NoSuchType`（探针 `09`，杀死变异 N6）及多段类型路径解析用例，确认跑红。
-2. **实现**：
-   - `core/ast.ts` 与 `surface_ast.ts`：`TypeName` 增加 `readonly declKey?: string`，`NON_CHILD_KEYS` 加入 `"declKey"`，导出 `declKeyOf(t: TypeName): string`。
-   - `resolver.ts`：建立 `typeDeclKeys` 表（本地声明、成员导入声明、内建类型）；`walkType` 对所有多段路径统一调 `paths.resolve(t.path)`（删除 `t.path.length > 2` 放行短路），并为单段与多段 `TypeName` 写入 `declKey`；`ResolvedModRef` 记录 `declKey`。
-3. **验证与回退点**：跑 `regress.ts` 全绿后提交 Commit 2。
-
-### 批次 3：`DeclIndex`、`typeSame`、变体/关联访问切换为 `declKey`，删除 `canonChain` 与 `hostRewrites`（`decl_check.ts` + `predicates.ts` + `resolver.ts`）
-1. **必红用例**：写入 5 种写法 × 7 类位置正例矩阵、本地 `error IoError` vs `std.io.IoError` 同名正反例（探针 `01`、`02`、`06`、`07`、`08`、`22` 及首轮探针 `16`、`17`）、跨模块 `a.Msg` vs `b.Msg` 同名反例，确认跑红。
-2. **实现**：
-   - `decl_check.ts`：`buildIndex` 按 `declKey` 建表；`typeSame`、`compatCo`、`variantOf`、`resolveNominalHost`、`resolveAssocTarget`、`patOfType`、`matchPat` 及 §5.2.1 所列 A/B/C 类 `lastSeg` 切换为 `declKeyOf(t)`；删除 `canonChain`。
-   - `predicates.ts`：`lastSeg` 升级为 `declKeyOf(t)`。
-   - `resolver.ts`：删除 `hostRewrites`。
-3. **验证与回退点**：47 个探针（首轮 20 + 二轮 27）全绿、`regress.ts` 34/34 全绿、`patch_census.py` 指标不退化后提交 Commit 3。
-
-### 批次 4：变异实验（N1～N10）复核、文档与交接闭环
-1. 在导出副本上逐一执行 N1～N10（特别是 N6、N10）变异实验，记录杀灭结果。
-2. 更新任务日志与交接汇总，提交 Commit 4。
+1. **限定引用处访问跨包 `pkg` 成员的码。**
+   - 现行条文：§7 第 7 条第 2 款，引用处查不到报 `E0347`；附录 A 的 `E0504` 说的是导入。
+   - 选项 A（设计默认）：`E0347`，不改条文。探针 `g2` 的 README 期望是“拒绝”，没有指定码。
+   - 选项 B：与导入处统一为 `E0504`，要改 §7 第 7 条，走规范变更。
+2. **同根因但超出“类型”的两处，是否并入本任务。**
+   - 函数、顶层常量、静态变量在 `decl_check` 索引里同样按裸名与外部混表（§2.4 实测：本地 `open` 被外部 `open` 盖掉）。
+   - 孤儿规则 `E0513` 按裸名找类型属主（§2.4 实测误报）。
+   - 建议：并入。第 4 批把索引改成按键时，这三张表（`fns`、`constDecls`、`statics`）同表同改最省事；值声明的键由 `declRefs` 和模块作用域给出，机制与类型相同。孤儿规则改为读 `impl` 目标节点的 `declKey`。
+   - 如果不并入，这两处登记台账新条目，本任务的索引改造里把它们留作按裸名、并在日志里写明。
+3. **未装载类型与本地同名类型。** `shapes.Point`（未装载）进本地 `struct Point` 位置今天报 `E0345`，进本地 `struct Q` 位置却接受（§3.4）。
+   - 选项 A（设计默认）：未装载类型一律不判，两种都接受并记 `skip("external")`。与 §7 第 7 条“外部成员”的处理一致，但第一种由拒绝变接受。
+   - 选项 B：未装载类型与本地声明、内建类型一定不同（依赖图无环，外部包不可能重导出本单元的声明），两种都报 `E0345`。更严，但第二种由接受变拒绝。
+4. **私有成员的成员导入今天报两条**（`E0347` 加 `E0504`），跨包 `pkg` 成员只报 `E0504`。是否统一成只报 `E0504`（“存在但不可见”）。设计默认不动。
+5. **跨包读私有字段、跨包构造含私有字段的结构体今天接受**（§6.1 第 5 条）。规范里没有找到字段可见性的条文（surface/02 §4.3 只在门面重导出处提到“公开字段”）。是否登记台账、由哪个任务处理，请裁定。本任务不做。
 
 ---
 
-## 10. 待用户裁定项（回答设计问题 10）
+## 11. 没有做、没有核实的
 
-### 裁定项 1（D57 跨包访问 `pkg` 成员的诊断码边界）
-
-- **背景**：
-  - [`surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §7 第 7 条规定：通过模块路径引用时，“不可见的成员按不存在处理，报 `E0347`”；
-  - 同卷附录 A 登记了专属诊断码 `E0504_VISIBILITY_VIOLATION`（跨模块访问未 `pub` 导出的私有声明，或跨包访问 `pkg` 可见性声明）。
-- **选项**：
-  - **选项 A（推荐，完全对齐现行正文并保持零规范改动）**：
-    - 模块限定路径引用与 `import` 成员导入（如 `import other_pkg.{pkg_fn}`、`other_pkg.pkg_fn()`、`std.io.pkg_item`）因在 `ModulePaths.members` 阶段过滤，按 `surface/02 §7` 第 7 条报 **`E0347`**；
-    - 已知具体类型实例上的不可见字段/方法访问（如 `x.priv_field`、`x.pkg_method()`）报 **`E0504`**（或 `E0339` / `E0504`）。
-  - **选项 B**：在 `ModulePaths.members` 中保留不可见成员并标记 `visBlocked: true`，使模块限定引用与 `import` 成员导入跨包访问 `pkg` / 私有成员时也统一报 **`E0504`**（需同步走提案微调 `surface/02 §7` 第 7 条条文）。
-- **建议**：本片实施默认采用**选项 A**（不改现行规范条文，且与第二轮探针 `12`、`13`、`21` 的期望诊断完全一致）。
+- §7.1 的 39 格抽测了 13 格今天的红绿（已列表），其余在实施第 1 步跑。
+- 夹具 `lib` 已实测可用（含门面 `mod.jni`）；同包两模块的夹具（§7.5 D57 正例）没有搭。
+- `typeid` 随写法变（§3.1 第 5 条）是按代码阅读得出的，没有构造程序实测。
+- `lastSeg` 155 行的逐行归类沿用 v1 的清单（行号集合已核对完整无重），没有逐行重新判类。
+- `borrow_cfg`、`ownership_checker` 等文件（§5.4）只数了次数，没有分类。
+- 效果推导的同名并集（§5.2）会不会在真实程序里多报 `E0204`，没有实测。
 
 ---
 
@@ -680,3 +731,40 @@ v2 须二选一：
 1. R-M1～R-M5 逐条在新增的附录 A.v2 修订回应里有对应。
 2. 对代码的断言都带文件、行号或函数名，涉及行为的附实测命令与结果。
 3. §7 的矩阵和探针对照用真实 ID，期望与两份 README 一致。
+
+---
+
+## 附录 A.v2：对附录 R 的修订回应（2026-11-10，claude-code 代 antigravity）
+
+> 附录 R 原文保留未动。v2 重写了正文 §1～§10，新增 §11。下表“位置”指 v2 的章节。
+
+### A.1 Major
+
+| 评审项 | 回应 | 位置 |
+| :-- | :-- | :-- |
+| **R-M1** 现状与代码不符 | 评审表里的 8 行逐条核对，评审说的都对，v1 的对应描述全部删除重写。`hostRewrites` / `canonChain` 的位置、`checkTypeName` 没有按段数放行、`typeSame` 与 `compat` 的行号、`ModulePaths` 构造函数与 `members` 的真实代码、`NON_CHILD_KEYS` 的位置与内容、`ModuleRef` 的名字、两份规范的文件名，都按 `b41d9e1` 重写并给出行号。`std.io.NoSuchType` 与 `f3` 一类的实得按实测改正 | §2.1～§2.3、卷首 |
+| **R-M2** 路由用错码、`PathResult` 种类是编的 | 删除。`checkTypeName` 的报错逻辑一条不改（歧义 `E0350`，`missing` / 整条是模块 / 成员不是类型都是 `E0347`），v2 只在它之外写键 | §2.1、§4.2 |
+| **R-M3** 未装载的键按写法拼 | 改为按导入路径规范化；键相同才算同一类型，其余情形维持今天的外部放行，不新增拒绝。附今天的实测表和对应正例。有一处今天的行为自身不一致，列为裁定项 3 | §3.4、§7.5、§10 |
+| **R-M4** N6、N10 被改义 | 按验收报告 §11.2 的原定义重写。N6：在导出副本上单独做变异，实测有程序走到守卫（`h5` 与另外两个单元），其中两个不受 D56 / D58 影响，给出语料。N10：用带私有成员的依赖包夹具，实测今天限定引用私有成员报 `E0347`，语料里缺这一条 | §7.4 |
+| **R-M5** 运行期身份未分析 | 选第 1 条路：运行期类型名带身份（`rtTag`），本单元类型和内建类型的发射结果不变，`jrt.ts` 不改。逐项列了 `jrt` 与 `gen.ts` 里按类型名区分的位置。`jrt` 的类型健全性判定在 D56 之后仍然识别不了同名异源，原因和建议写明 | §2.5、§5.3 |
+
+### A.2 Minor
+
+| 评审项 | 回应 | 位置 |
+| :-- | :-- | :-- |
+| **R-m1** 探针 ID 与期望 | 按真实 ID（`e*`、`f*`、`g*`、`h*`）重列，期望列取自两份 README，“今天”列是在 `b41d9e1` 上重跑的 | §7.3 |
+| **R-m2** 裁定项引错条文 | 重写。依据改为 §7 第 7 条第 2 款与附录 A 的 `E0504`（`E0504_UNEXPORTED_MODULE`）原文 | §6.1、§10 裁定项 1 |
+| **R-m3** 指标含义 | 按实施 SOP §4.1 第 4 条与脚本头注改正；逐项说明 `declKey`、`typeKeys`、包信息算不算 T / K 及理由。v1 的预期按错的含义写的，作废 | §8.2 |
+| **R-m4** 示例不是 Jenny | 全部改写。函数体用 `{ return … }`，`match` 臂用 `->`。夹具与抽测的 13 格、10 个反例里的 9 个都用 `jenny.ts check` 跑过（能解析并走到类型检查）。`Vec.new<…>()` 的写法不再使用 | §7 |
+| **R-m5** 行数与繁体字 | 脚本核对：四类 21 / 69 / 52 / 13，合计 155，无重无漏。繁体字全部改掉 | §5.2 |
+| **R-m6** 检查器里按裸名回查 | `localTypeKey` 删除。类型位置读节点的 `declKey`；值位置把“首段是类型”的链也登记进解析结果表；检查器合成用户类型节点统一经 `nominalTy`；加覆盖断言守住 | §4.3、§4.4、§5.1 第 7 条 |
+
+### A.3 v2 另外改的（评审没有点到）
+
+1. **键的形式。** v1 的 `<local>::X` 随“从哪个单元看”变化，同一个模块作为依赖时键不同。改为只由声明所在模块决定（`<模块路径>:<名字>`，无模块头取 `<main>`）。§3.1。
+2. **外部模块与蓝图里的类型名也要写键。** 实测 `fn f() -> a.Msg { return a.mk() }` 误拒：`mk` 的签名在 `lib.a` 里写的是裸名 `Msg`，而 resolver 今天只遍历当前文件。v1 没有覆盖，按 v1 实施这一类仍然不通。§2.4、§4.4。
+3. **v1 的“字段 / 方法可见性报 `E0504`”删去。** 没有条文依据，也不在交接范围里。现象（跨包读私有字段被接受）列为裁定项 5。
+4. **新发现两处同根因的问题**（函数按裸名混表、孤儿规则按裸名），实测有误拒 / 误报，列为裁定项 2，由用户决定是否并入。
+5. **`typeSame` 的“路径段数不等就不同”要去掉。** v1 只换了比较的名字，没有提这一条；不去掉的话 `io.IoError` 与 `std.io.IoError` 键相同仍会被判不同。§5.1 第 2 条。
+6. **`typeid` 随写法变**（按代码阅读）。经 `ownerPkgMod` 接到键上。§3.1 第 5 条。
+7. **分批从 4 批改为 6 批**：写键单独成批（不改判定、零差异），改名单独成批，生成单独成批。§9。
