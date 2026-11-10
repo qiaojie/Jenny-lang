@@ -4,7 +4,7 @@
 > **状态（2026-11-10 核对）**：**已拍板，实施中**：S2.1b-0～b-3 已完成（b-3 于 2026-11-09 有条件通过，[R15 验收报告](../../../tests/2026-11-06_r15_acceptance.md) §13）；b-4 完整验收不通过，余 D48，由 [`T-20261110-s2-1b-4-d48`](../../../handoff/T-20261110-s2-1b-4-d48.md) 承接（[验收报告](../../../tests/2026-11-10_s2_1b_4_acceptance.md) §6～§9）；b-5（防回归）未开工。下一行是此前的状态记录。
 > **状态**：已拍板（2026-11-02，§4 全部按建议），待实施
 > **来源**：[S2.1 独立验收报告](../../../tests/2026-11-02_s2_1_acceptance.md) §8.5，用户 2026-11-02 裁定“先修结构”
-> **实施计划**：[`s2_1b_checker_fail_closed_plan.md`](../../../plan/s2_1b_checker_fail_closed_plan.md)
+> **实施计划**：[`s2_1b_checker_fail_closed_plan.md`](../../../plan/archive/s2_1b_checker_fail_closed_plan.md)
 > **影响的规范卷**：core/01 §1.4、core/03 §2、surface/02 §7、next/08；不改任何公理
 > **影响的编译器消费者**：`verify/ownership_checker.ts`、`verify/decl_check.ts`、`sema/types.ts`、`hir/desugar.ts`、`tools/regress.ts`、`tools/fuzz.ts`
 

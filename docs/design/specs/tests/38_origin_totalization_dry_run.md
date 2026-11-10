@@ -1,7 +1,7 @@
 # 38 号推演：Origin 全函数化与 `{unknown}` 兜底（S2.1b-2 先行纸面）
 
 > **日期**：2026-11-02
-> **对象**：[S2.1b 计划](../../../plan/s2_1b_checker_fail_closed_plan.md) §S2.1b-2 六项改动；[P-22](../proposal/checker_fail_closed_soundness_proposal.md) §2.2
+> **对象**：[S2.1b 计划](../../../plan/archive/s2_1b_checker_fail_closed_plan.md) §S2.1b-2 六项改动；[P-22](../proposal/checker_fail_closed_soundness_proposal.md) §2.2
 > **依据**：core/00 §11.1 A4（来源）、A5（冻结）、A6（寿命）；core/03 §2（令牌）、§3.3–§3.7（路径与去向规则）；E27 矩阵基线（漏报 160 / 误报 68，`soundness_matrix.known.json`）
 > **方式**：把六项改动逐条对进公理推论，论证「接受⇒证明过」收紧后 A4/A5/A6 的既有用例结论**不变**（正例仍接受、反例仍拒绝），只改变原先“算不出”时的归宿。
 > **结论**：六项改动对公理是**单调收紧**——只把“没算出来”从放行改成显式 `{unknown}` 并在去向处拒绝，不改动已算出的令牌；A4/A5/A6 结论保持的条件是“已算出的来源集合不变”，逐项核对成立。三处需复审者复核的边界列 §4。

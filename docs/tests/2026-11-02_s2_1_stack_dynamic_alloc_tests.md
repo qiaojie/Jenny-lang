@@ -1,7 +1,7 @@
 # S2.1 测试与验收记录：栈动态分配与 `new` 选项（2026-11-02）
 
 > **切片**：`new stack [n]T { fill: v }` + `new(...)` 选项（next/07 §2、§3.1 同步部分、§4、§5 静态规则）
-> **计划 / 日志**：[`../plan/s2_1_stack_dynamic_alloc_plan.md`](../plan/s2_1_stack_dynamic_alloc_plan.md) / [`../log/2026-11-02_s2_1_stack_dynamic_alloc.md`](../log/2026-11-02_s2_1_stack_dynamic_alloc.md)
+> **计划 / 日志**：[`../plan/s2_1_stack_dynamic_alloc_plan.md`](../plan/archive/s2_1_stack_dynamic_alloc_plan.md) / [`../log/2026-11-02_s2_1_stack_dynamic_alloc.md`](../log/2026-11-02_s2_1_stack_dynamic_alloc.md)
 > **结论**：**验收修复已提交、待复验**——实现者侧验证全绿（regress 26/26）；2026-11-02 独立验收判**不通过**（5 Blocker / 1 Major / 5 Minor，[验收报告](./2026-11-02_s2_1_acceptance.md)），全部发现项已清零修复（见[实施日志](../log/2026-11-02_s2_1_stack_dynamic_alloc.md)「验收修复」节），修复后 regress 26/26、语料 364 条 run 302/302、jrt 35 组
 
 ## 1. 用例矩阵

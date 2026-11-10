@@ -2,7 +2,7 @@
 
 > **日期**：2026-11-03
 > **对象**：分支 `S2.1`，`c06acc0`（feat）、`42e3594`（docs）；对比基线 `2532df1`
-> **依据**：[S2.1b 计划](../plan/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md) §2.3、§2.4、§4
+> **依据**：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md) §2.3、§2.4、§4
 > **方式**：全量复跑、未用过的种子、矩阵变异、人工对抗探针，同一批探针在基线上再跑一遍以区分回归和残留。探针和变异都在临时副本里做，未改实现。
 > **结论**：**b-3 不通过（6 Blocker / 5 Major / 2 Minor）。不建议开始 b-4。**
 > **R14 验收（§22，`1287f2b`、`64decfb`、`9883ae1`、`109edaa`）**：**不通过（8 Blocker / 3 Major / 3 Minor）。** 提交态 29/29，R14 的主要问题已关闭；新探针 273 条不符 69，其中回退 22（`mut dyn` 收切片 `illtyped`、`str` 记录 `UAF`、字面量标量误拒）。第七次退回，建议改走结构方案，等用户确认。 不收敛分析见[专题报告](./2026-11-05_s2_1b_3_convergence_report.md)。
