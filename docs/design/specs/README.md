@@ -73,7 +73,7 @@
 | **P-22** | [检查器默认拒绝与健全性矩阵提案](./proposal/checker_fail_closed_soundness_proposal.md) | **P0** | 阶段 2 (`S2.1b`，`S2.2` 前) | core/01, core/03, surface/02, next/08 | 已拍板，待实施 |
 | **P-24** | [`impl` 目标模式与不相交特化提案](./proposal/impl_target_patterns_and_disjoint_specialization_proposal.md) | **P0** | 阶段 2 (`S2.1b-3` 返工同批) | next/01, next/08, next/10, core/02, surface/02 | 已拍板，待实施（v1.2，已过独立评审） |
 | **P-23** | [`enumerate` 与 `iterate` 的内建声明及统一迭代协议提案](./proposal/builtin_iteration_declaration_proposal.md) | **P0** | 阶段 2 (内建部分 `S2.1b` / `S2.3` 联动 / `S2.7a–b` 标准库) | next/00, next/10, next/08, core/01, core/02, core/03, core/05, next/03, next/04, surface/01 | v2.3 定点复核通过，可合入 |
-| **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | 待复审（v2） |
+| **P-18** | [无载荷 `enum` 底层整数类型绑定（`: IntType`）、显式判别值（`= ConstExpr`）与安全互转提案](./proposal/enum_backing_type_and_discriminants_proposal.md) | **P1** | 阶段 2 / 阶段 4 | next/00, core/01, next/01, next/06, next/08, next/10 | **已拍板**（2026-11-10）；`v3`，待 S2.7b 合入；（批次 2D 第 2 步，S2.7b） |
 | **P-19** | [吸收 Odin 语言优秀工程特性的语法与类型增强提案](./proposal/odin_inspired_ergonomics_proposal.md) | **P2** | 阶段 2 ～ 阶段 5 | next/00, core/01, core/02, core/04, next/10 | 待评审（v1，参考选型） |
 | **P-14** | [语言内建基础类型（`builtin`）单一真值源、双路生成与 `builtin` / `std` 分层设计提案](./proposal/builtin_types_jni_blueprint_proposal.md) | **P0** | 阶段 1 末 | next/10, surface/02, surface/03, core/01, core/04 | 已拍板合入（v5） |
 | **P-15** | [语言运算符完整语义体系与 `@operator` 受控重载闭环提案](./proposal/operators_and_overloading_proposal.md) | **P1** | 阶段 1 末 | next/00, next/01, core/01, core/02, next/08–10 | 已拍板合入（v3） |
