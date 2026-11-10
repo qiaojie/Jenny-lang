@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M1
 
-import std.io.{read}
+import std.io.{read_line}
 fn bad() {
-  val read: i64 = 1
+  val read_line: i64 = 1
 }

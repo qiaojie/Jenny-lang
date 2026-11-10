@@ -17,11 +17,15 @@
 //        但摘要里会写明“登记 N 条”。
 // ============================================================================
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkerVerdict, corpus35, seed10, specCorpus } from "../src/backend/js/corpus.ts";
 import { resetSkips, skipEvents } from "../src/verify/skip_audit.ts";
+import { loadPackage } from "../src/module/package.ts";
+import { ModulePaths } from "../src/resolve/module_paths.ts";
+import type { ModuleFile } from "../src/core/ast.ts";
+import type { Unit } from "../src/backend/js/corpus.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const knownPath = join(here, "skip_gate.known.json");
@@ -34,6 +38,34 @@ interface Hit {
 
 const key = (h: Hit): string => `${h.unit}|${h.rule}|${h.site}`;
 
+/**
+ * 独立判定（D48）：一条 `external` 放行的站点，路径根是否落在蓝图可用的模块上。
+ * 不读 decl_check 的归类，直接用 resolver 的 `ModulePaths` 对单元自己的导入与已装载的包模块再解析一次：
+ * 解析结果不是 `unloaded`（模块、成员、缺失都算蓝图可用）就是违规——外部成员只适用于蓝图不可用的模块。
+ * 这样即使 decl_check 里的归类被改成恒记 external，也能被这里查出来
+ */
+function externalOnLoadedModule(u: Unit, asts: readonly { readonly items: readonly unknown[] }[], site: string): boolean {
+  const m = /^(.*):(\d+):(\d+)$/.exec(site.split(" ")[0] ?? "");
+  if (m === null) return false;
+  const base = m[1]!.replace(/.*[\\/]/, "");
+  const text = u.files.find((f) => f.name === base || f.name.endsWith(`/${base}`))?.text;
+  if (text === undefined) return false;
+  const line = text.split(/\r?\n/)[Number(m[2]) - 1] ?? "";
+  const chain = /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/.exec(line.slice(Number(m[3]) - 1));
+  if (chain === null) return false;
+  const segs = chain[0].split(".");
+  if (segs.length < 2) return false;
+  let loaded: ModuleFile[] = [];
+  if (u.src !== undefined) {
+    const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
+    loaded = loadPackage(entry).modules.map((x) => x.file as unknown as ModuleFile);
+  }
+  const merged = { items: asts.flatMap((a) => a.items), module: null } as unknown as ModuleFile;
+  const paths = new ModulePaths(merged, [], loaded);
+  if (paths.interpretations(segs[0]!).size !== 1) return false;
+  return paths.resolve(segs).kind !== "unloaded";
+}
+
 /** 逐单元跑，收集被接受单元里的能力缺口 */
 export function collectHits(): { units: number; accepted: number; hits: Hit[]; gatedUntagged: Hit[]; gatedByOwner: Map<string, number> } {
   const hits: Hit[] = [];
@@ -44,7 +76,7 @@ export function collectHits(): { units: number; accepted: number; hits: Hit[]; g
   for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
     units += 1;
     resetSkips();
-    const { verdict } = checkerVerdict(u);
+    const { verdict, asts } = checkerVerdict(u);
     // 门禁内跳过点必须写明由哪一片放开（`[S2.x …]`，S2.1b-4 第 6 步）；所有单元都查，不只被接受的
     for (const e of skipEvents()) {
       if (e.category !== "gated") continue;
@@ -56,6 +88,8 @@ export function collectHits(): { units: number; accepted: number; hits: Hit[]; g
     accepted += 1;
     for (const e of skipEvents()) {
       if (e.category === "capability") hits.push({ unit: `${u.corpus}:${u.id}`, rule: e.rule, site: e.site });
+      // 根在已装载（蓝图可用）模块上的 external 放行为 0（D48）：记成 capability 同等对待，名单里也不许登记
+      else if (e.category === "external" && externalOnLoadedModule(u, asts, e.site)) hits.push({ unit: `${u.corpus}:${u.id}`, rule: `${e.rule}/external-on-loaded`, site: e.site });
     }
   }
   resetSkips();

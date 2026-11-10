@@ -85,9 +85,12 @@ export function checkModuleReport(
   const core = coreOf(file);
   const coreBps = blueprints.map(coreOf);
   const allExternalDecls = [...coreBps, ...externalDecls];
-  const resolved = resolveModule(core, coreBps, externalDecls);
+  // 名字解析的“蓝图可用”范围是包里全部已装载的模块（含还没导入的，如 `import std.nope` 时的 `std` 各模块），不止入口导入闭包；
+  // decl_check 的声明索引仍只用导入闭包（externalDecls）
+  const loadedModules = pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m) => coreOf(m.file)) : [];
+  const resolved = resolveModule(core, coreBps, loadedModules);
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
-  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics);
+  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.modRefs);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言

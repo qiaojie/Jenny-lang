@@ -14,10 +14,11 @@
 
 import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_HOSTS } from "../verify/predicates.ts";
+import { ModulePaths, type MemberKind, type ModuleRef } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -36,6 +37,8 @@ export interface ResolveResult {
   readonly chains: Map<object, PathKind>;
   /** desugar 应按 opaque 引用处理的 FieldExpr 节点 */
   readonly opaque: Set<object>;
+  /** 蓝图可用的模块限定路径的解析结果（D48）：成员那一段起的每个链节点 → 声明 + 种类 + 成员之后的段；decl_check 只消费它 */
+  readonly modRefs: Map<object, ModuleRef>;
   readonly diagnostics: ResolveDiagnostic[];
 }
 
@@ -43,6 +46,8 @@ export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
 export const E0317 = "E0317_DUPLICATE_NAME";
 export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
 export const E0347 = "E0347_UNDECLARED_NAME";
+const E0339 = "E0339_UNKNOWN_MEMBER_OR_METHOD";
+const MEMBER_TEXT: Record<MemberKind, string> = { fn: "函数", const: "常量", static: "静态变量", type: "类型", module: "模块" };
 /** 末段相同、路径不同的两个模块同时导入后，只写末段的引用有歧义（台账 D43，2026-11-10 用户裁定；surface/02 §7 第 7 条） */
 export const E0350 = "E0350_AMBIGUOUS_MODULE_NAME";
 const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。";
@@ -135,76 +140,33 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     moduleScope.names.set(name, kind);
   };
-  /** 已导入模块的完整路径（`import foo.bar.{X}` 与 `import foo.bar` 都是 [foo, bar]），类型位置的多段路径用它限定 */
-  const importPaths: (readonly string[])[] = [];
-  /** 模块导入的末段 → 路径集合（`import a.b` 以末段 `b` 为名）；多于一个路径的末段，只写末段的引用有歧义（E0350） */
-  const moduleImports = new Map<string, Set<string>>();
+  // 模块路径的单一解析入口（S2.1b-4 D48 结构修复）：引用处、类型位置、导入处、成员导入都走 ModulePaths；
+  // 蓝图可用的模块按蓝图逐段解析，蓝图不可用才是外部成员（surface/02 §7 第 7 条）
+  const paths = new ModulePaths(file, blueprints, loaded);
+  const modRefs = new Map<object, ModuleRef>();
+  const importKinds = new Map<ImportDecl, ReadonlyMap<string, MemberKind>>();
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
       if (d.kind !== "ImportDecl" || d.path.length === 0) continue;
-      importPaths.push(d.path);
-      if (d.names === null) {
-        const last = d.path[d.path.length - 1]!;
-        const set = moduleImports.get(last) ?? new Set<string>();
-        set.add(d.path.join("."));
-        moduleImports.set(last, set);
-      }
+      const r = paths.checkImport(d);
+      importKinds.set(d, r.kinds);
+      // 导入处查不到同样报 E0347（用户 2026-11-10 裁定：沿用 E0347，文案区分模块 / 成员）
+      for (const msg of r.problems) diag(E0347, msg, "检查导入路径和成员名；成员须是 pub 声明", d.span);
     }
   }
-  const ambiguousModule = (name: string): boolean => (moduleImports.get(name)?.size ?? 0) > 1;
-  /** 点分路径的各段以某个导入路径为真前缀：导入路径的完整限定（`import geo.shapes` 之后的 `geo.shapes.area`，台账 D43） */
-  const qualifiedByImportPath = (segs: readonly string[]): boolean =>
-    importPaths.some((p) => p.length < segs.length && p.every((x, i) => segs[i] === x));
-  /** `import c "…" as m` 的别名：外部 C 库，成员不在蓝图里 */
-  const cAliases = new Set<string>();
-  for (const f of [...blueprints, file]) for (const d of f.items) if (d.kind === "ImportCDecl") cAliases.add(d.alias);
-  /**
-   * 台账 D48：模块根名之后的点分路径必须是合法的限定——根是导入的末段（`io.println`）、`import c` 别名，或者导入路径是它的前缀
-   * （`std.io.println`）。其余（`import std.io` 之后的 `std.nope.println`）是没导入的路径，报 E0347。
-   * 返回 null 表示合法；否则返回出错的前缀文字
-   */
-  const modulePathProblem = (segs: readonly string[]): string | null => {
-    const root = segs[0]!;
-    if (moduleImports.has(root) || cAliases.has(root) || qualifiedByImportPath(segs)) return null;
-    // 只管蓝图可用的包：根名下没有任何已装载模块时（`std.codec.Foo` 在无包上下文里），仍按外部成员放行（surface/02 §7 第 7 条）
-    if (![...loadedByPath.keys()].some((k) => k === root || k.startsWith(`${root}.`))) return null;
-    return segs.slice(0, 2).join(".");
+  const memberKindOf = (d: ImportDecl, n: string): NameKind => {
+    const k = importKinds.get(d)?.get(n);
+    return k === undefined ? "external" : k === "type" ? "type" : k === "module" ? "module" : "value-decl";
   };
-  /** 已装载模块（蓝图可用，surface/02 §7 第 7 条的外部成员只适用于蓝图不可用的模块）：按模块路径取文件 */
-  const loadedByPath = new Map<string, ModuleFile>();
-  for (const f of [...loaded, ...blueprints]) {
-    const mp = f.module !== null && f.module !== undefined ? f.module.path.join(".") : "";
-    if (mp !== "" && !loadedByPath.has(mp)) loadedByPath.set(mp, f);
-  }
-  /** 点分路径的模块前缀：首段走导入别名（末段）或已装载模块路径，再逐段接子模块；返回模块路径与后续成员的下标 */
-  const loadedModulePrefix = (segs: readonly string[]): { readonly mod: ModuleFile; readonly modPath: string; readonly next: number } | null => {
-    const aliasPaths = moduleImports.get(segs[0]!);
-    let modPath: string | null = aliasPaths !== undefined && aliasPaths.size === 1 ? [...aliasPaths][0]! : loadedByPath.has(segs[0]!) ? segs[0]! : null;
-    let i = 1;
-    if (modPath === null) {
-      for (let j = segs.length - 1; j >= 1 && modPath === null; j--) {
-        const p = segs.slice(0, j).join(".");
-        if (loadedByPath.has(p)) { modPath = p; i = j; }
-      }
-    }
-    if (modPath === null) return null;
-    while (i < segs.length && loadedByPath.has(`${modPath}.${segs[i]}`)) { modPath = `${modPath}.${segs[i]}`; i += 1; }
-    const mod = loadedByPath.get(modPath);
-    return mod === undefined ? null : { mod, modPath, next: i };
+  const ambiguityFix = (root: string, rest: readonly string[]): string => {
+    const first = [...paths.interpretations(root)][0] ?? root;
+    return `写到能区分为止，如完整路径 \`${[first, ...rest].join(".")}\``;
   };
-  /** 已装载模块上的未知成员（值位置与类型位置同判）：返回缺的成员名与模块路径，查得到或模块未装载返回 null */
-  const missingLoadedMember = (segs: readonly string[]): { readonly member: string; readonly modPath: string } | null => {
-    const pre = loadedModulePrefix(segs);
-    if (pre === null || pre.next >= segs.length) return null;
-    const name = segs[pre.next]!;
-    const has = pre.mod.items.some((it) => "name" in it && (it as { name: string }).name === name &&
-      ((it as { vis?: string | null }).vis === "pub" || (it as { vis?: string | null }).vis === "pkg"));
-    return has ? null : { member: name, modPath: pre.modPath };
-  };
+  const ambiguityMsg = (root: string): string => `名字 \`${root}\` 有歧义：${[...paths.interpretations(root)].join("、")} 都可能是它`;
   for (const f of blueprints) {
-    for (const d of f.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, false, o), variants);
+    for (const d of f.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, false, o), variants, memberKindOf);
   }
-  for (const d of file.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, true, o), variants);
+  for (const d of file.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, true, o), variants, memberKindOf);
 
   const lookup = (stack: readonly Scope[], name: string): NameKind | undefined => {
     for (let i = stack.length - 1; i >= 0; i--) {
@@ -239,22 +201,17 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   // ---------------- 类型 ----------------
   const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
     // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
-    // 已导入的模块）。不再有"未声明的裸名算外部成员"的特例
-    // 多段路径可以用已导入模块的完整路径限定：`import foo.bar.{Channel}` 之后的 `foo.bar.Channel`
+    // 已导入的模块和导入路径的首段，台账 D47）。不再有"未声明的裸名算外部成员"的特例
     const head = t.path[0]!;
-    const qualifiedByImport = t.path.length > 1 && qualifiedByImportPath(t.path);
-    if (lookup(stack, head) === undefined && !TYPE_POSITION_BUILTINS.has(head) && !qualifiedByImport) undeclared(head, t.span);
-    if (t.path.length > 1 && lookup(stack, head) === "module" && !ambiguousModule(head)) {
-      const bad = modulePathProblem(t.path);
-      if (bad !== null) diag(E0347, `路径 \`${bad}\` 没有导入`, FIX_E0347, t.span);
+    if (lookup(stack, head) === undefined && !TYPE_POSITION_BUILTINS.has(head)) undeclared(head, t.span);
+    if (t.path.length > 1 && lookup(stack, head) === "module") {
+      if (paths.ambiguous(t.path)) diag(E0350, ambiguityMsg(head), ambiguityFix(head, t.path.slice(1)), t.span);
       else {
-        const miss = missingLoadedMember(t.path);
-        if (miss !== null) diag(E0347, `模块 \`${miss.modPath}\` 没有可见成员 \`${miss.member}\``, "检查成员名；成员须是 pub 声明", t.span);
+        const r = paths.resolve(t.path);
+        if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, t.span);
+        else if (r.kind === "module") diag(E0347, `\`${t.path.join(".")}\` 是模块路径，不是类型`, FIX_E0347, t.span);
+        else if (r.kind === "member" && r.member.kind !== "type") diag(E0347, `\`${t.path.slice(0, t.path.length - r.rest.length).join(".")}\` 是${MEMBER_TEXT[r.member.kind]}，不是类型`, FIX_E0347, t.span);
       }
-    }
-    // 末段同名的两个模块同时导入：只写末段的限定有歧义（台账 D43）；完整路径的首段不是这个末段，不走这里
-    if (t.path.length > 1 && lookup(stack, head) === "module" && ambiguousModule(head)) {
-      diag(E0350, `模块名 \`${head}\` 有歧义：${[...moduleImports.get(head)!].join("、")} 都以它结尾`, "写到能区分为止，如完整路径 `" + [...moduleImports.get(head)!][0] + "." + t.path.slice(1).join(".") + "`", t.span);
     }
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
     if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
@@ -344,35 +301,31 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         pathKind = "external";
         opaque.add(first);
         break;
-      case "module":
+      case "module": {
         pathKind = "module-member";
         for (const l of links) opaque.add(l);
-        {
-          const segs = [root, ...links.map((l) => l.name)];
-          // 整条路径恰好是导入路径（或它的前缀）：是模块名，不是值（台账 D47 后首段也是模块名，`return geo.shapes` 不能悄悄放行）
-          if (importPaths.some((p) => segs.length <= p.length && segs.every((x, i) => p[i] === x))) {
-            diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, outer.span);
-          }
-          const bad = ambiguousModule(root) ? null : modulePathProblem(segs);
-          if (bad !== null) diag(E0347, `路径 \`${bad}\` 没有导入`, FIX_E0347, cur.span);
-          else {
-            const miss = missingLoadedMember(segs);
-            if (miss !== null) diag(E0347, `模块 \`${miss.modPath}\` 没有可见成员 \`${miss.member}\``, "检查成员名；成员须是 pub 声明", cur.span);
-          }
-        }
-        if (ambiguousModule(root)) {
-          diag(E0350, `模块名 \`${root}\` 有歧义：${[...moduleImports.get(root)!].join("、")} 都以它结尾`, "写到能区分为止，如完整路径 `" + [...moduleImports.get(root)!][0] + "." + links.map((l) => l.name).join(".") + "`", cur.span);
-        }
-        break;
-      default:
-        // 导入路径的完整限定（台账 D43）：`import geo.shapes` 之后的 `geo.shapes.area()`，首段不是可见名字，但导入路径是它的前缀
-        if (lookup(stack, root) === undefined && !VALUE_BUILTINS.has(root) && qualifiedByImportPath([root, ...links.map((l) => l.name)])) {
-          pathKind = "module-member";
-          for (const l of links) opaque.add(l);
-          const miss = missingLoadedMember([root, ...links.map((l) => l.name)]);
-          if (miss !== null) diag(E0347, `模块 \`${miss.modPath}\` 没有可见成员 \`${miss.member}\``, "检查成员名；成员须是 pub 声明", cur.span);
+        const segs = [root, ...links.map((l) => l.name)];
+        if (paths.ambiguous(segs)) {
+          diag(E0350, ambiguityMsg(root), ambiguityFix(root, segs.slice(1)), cur.span);
           break;
         }
+        const r = paths.resolve(segs);
+        if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, outer.span);
+        else if (r.kind === "module") diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, outer.span);
+        else if (r.kind === "member") {
+          // 成员之后的段：函数没有成员；类型、常量的成员交给 decl_check 里本地类型已经在用的那条判定（E0339）
+          if (r.member.kind === "fn" && r.rest.length > 0) diag(E0339, `函数 \`${r.member.name}\` 没有成员 \`${r.rest[0]}\``, "函数不是带成员的值", outer.span);
+          // 解析结果挂在成员那一段起的每个链节点上，decl_check 只消费它
+          const memberIdx = segs.length - 1 - r.rest.length; // 成员在 segs 里的下标
+          for (let j = memberIdx; j < segs.length; j++) modRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
+          // 成员之前的模块前缀节点（`std.io.println` 里的 `std.io`）同样登记成“模块”，decl_check 不把它当字段访问再判一遍
+          for (let j = 1; j < memberIdx; j++) {
+            modRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
+          }
+        }
+        break;
+      }
+      default:
         pathKind = "unresolved";
         checkValueName(stack, root, cur.span);
     }
@@ -674,7 +627,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   const top: Scope[] = [prelude, moduleScope];
   for (const d of file.items) walkTop(top, d);
-  return { chains, opaque, diagnostics };
+  return { chains, opaque, modRefs, diagnostics };
 }
 
 /** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */
@@ -682,6 +635,7 @@ function collectTop(
   d: TopDecl,
   declare: (name: string, kind: NameKind, span: SourceSpan, origin?: string) => void,
   variants: Map<string, Set<string>>,
+  memberKindOf: (d: ImportDecl, n: string) => NameKind,
 ): void {
   switch (d.kind) {
     case "StructDecl":
@@ -704,7 +658,7 @@ function collectTop(
       // 也按模块名登记——同名的值绑定报 E0316、同层的类型 / 值声明报 E0317，首段含义不随内层声明改变（surface/02 §7 第 3 条）
       if (d.path.length > 1) declare(d.path[0]!, "module", d.span, `prefix:${d.path[0]}`);
       if (d.names === null) declare(d.path[d.path.length - 1], "module", d.span, d.path.join("."));
-      else for (const n of d.names) declare(n, "external", d.span, d.path.join("."));
+      else for (const n of d.names) declare(n, memberKindOf(d, n), d.span, d.path.join("."));
       return;
     case "ImportCDecl":
       declare(d.alias, "module", d.span, `c:${d.alias}`);

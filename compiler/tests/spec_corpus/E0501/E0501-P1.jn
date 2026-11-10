@@ -4,5 +4,5 @@
 // mode: run
 // milestone: M4
 
-import std.io.{read}
+import std.io.{read_line}
 fn good() {}
