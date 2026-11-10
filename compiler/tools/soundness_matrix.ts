@@ -560,14 +560,15 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("idx/i32", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m32 & 3]`, "accept");
   add("idx/i8", `var a: [4]i64 = [4]i64 { fill: 0 }; val t: i64 = a[m8 & 3]`, "accept");
   add("idx/range_i64", `val t: []u8 = p[(m & 3)..(m & 3)]`, "accept");
-  // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的 E0348
+  // B1 第三路径：文件级 `out.length` 把警告计入——另一函数的 W0303 不能豁免本函数的错误
+  // （S2.1b-4 第 3 步：用户结构体缺成员由 E0348 改报 E0339，被掩盖的是同一类“本函数有错误级诊断”，期望码随之改为 E0339）
   {
     const text = [
       `fn g() { val s = new stack [3]u8 { fill: 0 } }`,
       `struct Ib { x: bool }`,
       `fn f(w: Ib) -> i64 { return w.nope }`,
     ].join("\n");
-    out.push({ cell: { id: `extra/w0303_mask`, source: text, expect: "reject", expectCode: "E0348" }, unit: unitOf(`type/extra/w0303_mask`, text) });
+    out.push({ cell: { id: `extra/w0303_mask`, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/extra/w0303_mask`, text) });
   }
   // B5：heap 宿主字段/调用（正例必须全接受）
   add("heap/field", `val h = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `fn f() -> i64 {`);

@@ -3723,7 +3723,9 @@ export function checkDeclRules(
         }
       } else if (idx.structs.has(host) || idx.enums.has(host)) {
         // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
-        if (!memberVisible(host, c.name)) {
+        // trait 默认体提供的关联函数（`impl Mk for P {}` 之后的 `P.mk()`）是存在的成员，只是现行不开启——由调用定型按 E0348 收口，不是 E0339
+        const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
+        if (!memberVisible(host, c.name) && selectMemberProvider(idx, c.name, hostTy) === null) {
           diag(E0339, `类型 \`${host}\` 没有关联函数或变体 \`${c.name}\``, c.span);
         }
       } else if (idx.traits.has(host)) {
