@@ -14,6 +14,7 @@
 //   missing   查不到，带一句说明（调用方报 E0347）
 // ============================================================================
 
+import { declKeyOf } from "../core/ast.ts";
 import type { ImportDecl, ModuleFile, TopDecl } from "../core/ast.ts";
 
 export type MemberKind = "fn" | "const" | "static" | "type" | "module";
@@ -208,11 +209,12 @@ export class ModulePaths {
   }
 
   /** 导入处的检查（蓝图可用时）：模块路径存在、成员导入的名字存在；返回每个问题的说明。成员导入同时给出解析出的种类 */
-  checkImport(d: ImportDecl): { readonly problems: readonly string[]; readonly kinds: ReadonlyMap<string, MemberKind>; readonly modPath: string | null } {
+  checkImport(d: ImportDecl): { readonly problems: readonly string[]; readonly kinds: ReadonlyMap<string, MemberKind>; readonly modPath: string | null; readonly members: ReadonlyMap<string, ModuleMember> } {
     const problems: string[] = [];
     const kinds = new Map<string, MemberKind>();
+    const found = new Map<string, ModuleMember>();
     const root = d.path[0]!;
-    if (!this.packageLoaded(root)) return { problems, kinds, modPath: null }; // 蓝图不可用：外部成员，不判
+    if (!this.packageLoaded(root)) return { problems, kinds, modPath: null, members: found }; // 蓝图不可用：外部成员，不判
     const p = d.path.join(".");
     let modPath: string | null = this.byPath.has(p) ? p : null;
     if (modPath === null) {
@@ -222,15 +224,30 @@ export class ModulePaths {
     }
     if (modPath === null) {
       problems.push(`包 \`${root}\` 里没有模块 \`${d.path.slice(1).join(".") || root}\``);
-      return { problems, kinds, modPath: null };
+      return { problems, kinds, modPath: null, members: found };
     }
     for (const n of d.names ?? []) {
       const m = this.members(modPath).get(n);
-      if (m !== undefined) kinds.set(n, m.kind);
+      if (m !== undefined) { kinds.set(n, m.kind); found.set(n, m); }
       // 存在但不可见（私有、跨包的 pkg）：归导入处的 E0504（checkModuleGraph），这里不再报 E0347（设计 §10 裁定 4）
       else if (!this.members(modPath, new Set(), true).has(n)) problems.push(`模块 \`${modPath}\` 没有可见成员 \`${n}\``);
     }
-    return { problems, kinds, modPath };
+    return { problems, kinds, modPath, members: found };
+  }
+
+  /** 成员的类型身份键（设计 §3.3）：声明所在模块 + 声明名；`pub import` 重导出的成员沿用源模块的 `ModuleMember`，所以键是源模块的 */
+  keyOfMember(m: ModuleMember): string {
+    return declKeyOf(m.modPath, m.name);
+  }
+
+  /**
+   * 未装载（蓝图不可用）模块上的类型键（设计 §3.4）：首段若是某个整模块导入的末段，先换成那个导入的完整路径再接其余各段，
+   * 所以 `import geo.shapes` 之后 `shapes.Point` 与 `geo.shapes.Point` 同键 `?geo.shapes.Point`
+   */
+  unloadedKey(segs: readonly string[]): string {
+    const aliasPaths = this.aliases.get(segs[0]!);
+    if (aliasPaths !== undefined && aliasPaths.size === 1) return `?${[[...aliasPaths][0]!, ...segs.slice(1)].join(".")}`;
+    return `?${segs.join(".")}`;
   }
 }
 

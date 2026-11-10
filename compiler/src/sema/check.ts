@@ -10,7 +10,7 @@ import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
 import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
-import { resolveModule } from "../resolve/resolver.ts";
+import { assertTypeKeys, resolveModule, stampTypes } from "../resolve/resolver.ts";
 import type { PackageInfo } from "../resolve/module_paths.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
@@ -95,6 +95,19 @@ export function checkModuleReport(
     of: new Map(pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m): [CoreModuleFile, string] => [coreOf(m.file), packageOf(m)]) : []),
   };
   const resolved = resolveModule(core, coreBps, loadedModules, pkgInfo);
+  // 类型身份（S2.1b-4 D56，设计 §4.4）：被检文件与配对蓝图已在上面写过；索引范围里其余模块（依赖、同包模块，效果推导遍历 pkg.modules）
+  // 在各自的视角下写一遍。键只取决于声明所在模块，重复写的是同一个值
+  const unstamped = [...resolved.unstamped];
+  if (pkg !== null) {
+    const allMods = pkg.modules.map((m) => coreOf(m.file));
+    const modPkgs = new Map<CoreModuleFile, string>(pkg.modules.map((m): [CoreModuleFile, string] => [coreOf(m.file), packageOf(m)]));
+    for (let i = 0; i < pkg.modules.length; i++) {
+      const m = pkg.modules[i]!;
+      if (m === pkg.entry) continue;
+      unstamped.push(...stampTypes(allMods[i]!, allMods.filter((_, j) => j !== i), { current: packageOf(m), of: modPkgs }));
+    }
+  }
+  assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
   const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.modRefs);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；

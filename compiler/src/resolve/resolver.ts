@@ -12,9 +12,9 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../core/ast.ts";
+import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_HOSTS } from "../verify/predicates.ts";
@@ -40,6 +40,22 @@ export interface ResolveResult {
   /** 蓝图可用的模块限定路径的解析结果（D48）：成员那一段起的每个链节点 → 声明 + 种类 + 成员之后的段；decl_check 只消费它 */
   readonly modRefs: Map<object, ModuleRef>;
   readonly diagnostics: ResolveDiagnostic[];
+  /** 类型身份覆盖（S2.1b-4 D56）：没写 `declKey` 又不是内建名 / 泛型形参 / `Self` / 已报错位置的 `TypeName`；应为空，非空是内部错误（`assertTypeKeys`） */
+  readonly unstamped: readonly TypeName[];
+}
+
+/** 类型身份没写全：名字解析之后，仍有用户类型的 `TypeName` 没有 `declKey`（设计 §4.4 覆盖断言） */
+export class TypeKeyCoverageError extends Error {}
+
+export function assertTypeKeys(unstamped: readonly TypeName[], where: string): void {
+  if (unstamped.length === 0) return;
+  const at = unstamped.slice(0, 5).map((t) => `${t.path.join(".")}@${t.span.file}:${t.span.startLine}:${t.span.startCol}`).join("、");
+  throw new TypeKeyCoverageError(`内部错误：类型身份覆盖不成立——${where}有 ${unstamped.length} 个类型名没有 declKey（${at}）`);
+}
+
+/** 只写类型身份、不报诊断：给索引范围内的其余模块（装载进来的依赖与同包模块）用，视角是该模块自己的导入（设计 §4.4） */
+export function stampTypes(file: ModuleFile, loaded: readonly ModuleFile[], pkgs?: PackageInfo): readonly TypeName[] {
+  return resolveModule(file, [], loaded, pkgs, true).unstamped;
 }
 
 export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
@@ -89,10 +105,15 @@ const KIND_TEXT: Record<NameKind, string> = {
   external: "导入成员",
 };
 
-export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], pkgs?: PackageInfo): ResolveResult {
-  const chains = new Map<object, PathKind>();
-  const opaque = new Set<object>();
+export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], pkgs?: PackageInfo, quiet = false): ResolveResult {
+  let chains = new Map<object, PathKind>();
+  let opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
+  /** 静默：不记诊断（给只写类型身份的遍历用）；`diagCount` 照数，用来判断某个类型名处有没有报错 */
+  let muted = quiet;
+  let diagCount = 0;
+  const unstamped: TypeName[] = [];
+  const visitedTypes = new Set<object>();
   const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
   for (const err of BUILTIN_ERRORS) {
     variants.set(err.name, new Set(err.variants));
@@ -101,7 +122,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   variants.set("SlotPut", new Set(["Placed", "Full"]));
 
   const diag = (code: string, message: string, fixRecipe: string, span: SourceSpan): void => {
-    diagnostics.push({ code, message, fixRecipe, span });
+    diagCount += 1;
+    if (!muted) diagnostics.push({ code, message, fixRecipe, span });
   };
 
   // ---------------- 作用域 ----------------
@@ -143,13 +165,33 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   // 模块路径的单一解析入口（S2.1b-4 D48 结构修复）：引用处、类型位置、导入处、成员导入都走 ModulePaths；
   // 蓝图可用的模块按蓝图逐段解析，蓝图不可用才是外部成员（surface/02 §7 第 7 条）
   const paths = new ModulePaths(file, blueprints, loaded, pkgs);
-  const modRefs = new Map<object, ModuleRef>();
+  let modRefs = new Map<object, ModuleRef>();
   const importKinds = new Map<ImportDecl, ReadonlyMap<string, MemberKind>>();
+  /** 模块类型作用域（设计 §4.2）：本模块（当前文件与配对蓝图）声明的类型、成员导入的类型 → 类型身份键。泛型形参、`Self` 不在其中 */
+  const typeKeys = new Map<string, string>();
+  const badImports = new Set<string>();
+  const thisModKey = moduleKeyOf(file);
+  for (const f of [...blueprints, file]) {
+    const modKey = f.module !== null && f.module !== undefined ? moduleKeyOf(f) : thisModKey;
+    for (const d of f.items) {
+      if ((d.kind === "StructDecl" || d.kind === "EnumDecl" || d.kind === "ErrorDecl" || d.kind === "TraitDecl" || d.kind === "TypeAliasDecl") && !PRELUDE_BUILTIN_NAMES.has(d.name) && !typeKeys.has(d.name)) {
+        typeKeys.set(d.name, declKeyOf(modKey, d.name));
+      }
+    }
+  }
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
       if (d.kind !== "ImportDecl" || d.path.length === 0) continue;
       const r = paths.checkImport(d);
       importKinds.set(d, r.kinds);
+      for (const n of d.names ?? []) {
+        if (typeKeys.has(n)) continue;
+        if (r.problems.length > 0 || (r.modPath !== null && !r.members.has(n))) badImports.add(n); // 导入处已报（E0347 / E0504），用到它的类型位置不再有身份
+        const m = r.members.get(n);
+        if (m !== undefined) {
+          if (m.kind === "type") typeKeys.set(n, paths.keyOfMember(m));
+        } else if (r.modPath === null && !paths.packageLoaded(d.path[0]!)) typeKeys.set(n, `?${[...d.path, n].join(".")}`); // 蓝图不可用：外部成员（设计 §3.4）
+      }
       // 导入处查不到同样报 E0347（用户 2026-11-10 裁定：沿用 E0347，文案区分模块 / 成员）
       for (const msg of r.problems) diag(E0347, msg, "检查导入路径和成员名；成员须是 pub 声明", d.span);
     }
@@ -199,7 +241,34 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   };
 
   // ---------------- 类型 ----------------
+  /**
+   * 类型身份写入（设计 §4.2）。报过错的位置不写（未声明、查不到、不是类型、歧义）；内建名（prelude）、泛型形参、`Self`、常量形参没有键
+   * （`keyOf` 取末段名）。已经写了的不重写——幂等：同一个节点被不同视角的遍历写出的是同一个值（键只取决于声明所在模块）
+   */
+  const stampTypeName = (stack: readonly Scope[], t: TypeName): void => {
+    const head = t.path[0]!;
+    let owner: Scope | undefined;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].names.has(head)) { owner = stack[i]; break; }
+    }
+    if (owner === undefined || (owner !== prelude && owner !== moduleScope)) return; // TYPE_POSITION_BUILTINS、泛型形参、`Self`
+    const kind = owner.names.get(head);
+    if (kind === "module" && t.path.length > 1) {
+      if (paths.ambiguous(t.path)) return;
+      const r = paths.resolve(t.path);
+      if (r.kind === "member" && r.member.kind === "type") stampDeclKey(t, paths.keyOfMember(r.member), t.path.length - r.rest.length);
+      else if (r.kind === "unloaded") stampDeclKey(t, paths.unloadedKey(t.path), t.path.length); // 外部成员不知道哪一段是类型，整条当类型名
+      return;
+    }
+    if (owner !== moduleScope || (kind !== "type" && kind !== "external")) return; // prelude 的内建类型
+    const key = typeKeys.get(head);
+    if (key !== undefined) stampDeclKey(t, key, 1);
+    else if (badImports.has(head)) return;
+    else if (!PRELUDE_BUILTIN_NAMES.has(head)) unstamped.push(t); // 内建名在库自己的蓝图里声明时（`std.io` 的 `IoError`）键就是裸名（设计 §3.1）
+  };
   const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
+    const d0 = diagCount;
+    visitedTypes.add(t);
     // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
     // 已导入的模块和导入路径的首段，台账 D47）。不再有"未声明的裸名算外部成员"的特例
     const head = t.path[0]!;
@@ -213,11 +282,43 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         else if (r.kind === "member" && r.member.kind !== "type") diag(E0347, `\`${t.path.slice(0, t.path.length - r.rest.length).join(".")}\` 是${MEMBER_TEXT[r.member.kind]}，不是类型`, FIX_E0347, t.span);
       }
     }
+    if (diagCount === d0) stampTypeName(stack, t);
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
     if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
     }
     for (const args of t.segArgs) for (const a of args) walkType(stack, a);
+  };
+  /**
+   * 返回类型：`T ! E` 的错误类型名。此前名字解析不走这里（`! Nope` 零诊断，D56 日志登记）；类型身份要写在它上面（错误通道的
+   * `E0345` 靠它），所以走一遍，但静默——本批不改任何判定
+   */
+  const walkReturn = (stack: readonly Scope[], ret: ReturnSpec): void => {
+    walkType(stack, ret.type);
+    const err = ret.error;
+    if (err === null) return;
+    const saved = muted;
+    muted = true;
+    if (err.kind === "ErrorSingle") checkTypeName(stack, err.target);
+    else if (err.kind === "ErrorUnion") for (const x of err.targets) checkTypeName(stack, x);
+    muted = saved;
+  };
+  /**
+   * 名字解析此前不走的类型位置（`f<A>(x)` 的显式实参、impl 里的关联类型绑定与常量类型、委托目标）：类型身份要写在它们上面，
+   * 所以静默走一遍，只写身份，不报诊断——本批不改任何判定。这些位置的名字错误今天零诊断（D56 日志登记）
+   */
+  const stampLoose = (stack: readonly Scope[], v: unknown): void => {
+    if (v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) { for (const x of v) stampLoose(stack, x); return; }
+    const o = v as { kind?: unknown };
+    if (typeof o.kind === "string" && o.kind.startsWith("Type")) {
+      const saved = muted;
+      muted = true;
+      walkType(stack, o as TypeExpr);
+      muted = saved;
+      return;
+    }
+    for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k) && k !== "body" && k !== "value") stampLoose(stack, x);
   };
   const walkType = (stack: readonly Scope[], t: TypeExpr | null): void => {
     if (t === null) return;
@@ -244,7 +345,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         return;
       case "TypeFn":
         for (const p of t.params) walkType(stack, p);
-        walkType(stack, t.ret.type);
+        walkReturn(stack, t.ret);
         return;
       case "TypeResult":
         walkType(stack, t.ok);
@@ -378,6 +479,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
         }
         walkExpr(stack, e.callee);
+        stampLoose(stack, e.typeArgs);
         for (const a of e.args) walkExpr(stack, a.value);
         return;
       case "ClosureExpr": {
@@ -392,7 +494,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           bind(inner, p.name, "value", p.span);
         }
         if (e.variadic !== null) bind(inner, e.variadic.name, "value", e.variadic.span);
-        if (e.ret !== null) walkType(inner, e.ret.type);
+        if (e.ret !== null) walkReturn(inner, e.ret);
         if (e.body.kind === "Block") walkBlock(inner, e.body);
         else walkExpr(inner, e.body);
         return;
@@ -457,7 +559,14 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         const kind = (item as { kind: string }).kind;
         if (kind === "FnDecl") walkFn(stack, item as FnDecl); // trait 成员：形参进作用域
         else if (kind === "Block") walkBlock(stack, item as Block);
-        else if (kind.startsWith("Type")) walkType(stack, item as TypeExpr);
+        else if (kind === "TypeQueryExpr") {
+          // 类型查询（`sizeof<T>()`）以 Type 开头的名字走到这里，此前被当类型表达式丢给 walkType（没有对应分支，什么也不做）；
+          // 类型身份要写在它的目标类型上，静默走 walkExpr 的分支，不改判定（这一路上的名字错误今天零诊断，D56 日志登记）
+          const saved = muted;
+          muted = true;
+          walkExpr(stack as Scope[], item as Expr);
+          muted = saved;
+        } else if (kind.startsWith("Type")) walkType(stack, item as TypeExpr);
         else if (kind === "CallArg") walkExpr(stack, (item as { value: Expr }).value);
         else if (kind.endsWith("Expr") || kind === "DivergeExpr") walkExpr(stack, item as Expr);
         else walkChildren(stack, item);
@@ -588,7 +697,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       walkType(inner, fn.variadic.type);
       bind(inner, fn.variadic.name, "value", fn.variadic.span);
     }
-    if (fn.ret !== null) walkType(inner, fn.ret.type);
+    if (fn.ret !== null) walkReturn(inner, fn.ret);
     for (const c of fn.contracts) {
       walkExpr(inner, c.expr);
       if (c.kind === "RequiresClause") walkExpr(inner, c.elseExpr);
@@ -606,7 +715,10 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         bindTypeParams(inner, d.typeParams);
         checkTypeName(inner, d.target);
         walkType(inner, d.forType);
-        for (const m of d.members) if (m.kind === "FnDecl") walkFn(inner, m);
+        for (const m of d.members) {
+          if (m.kind === "FnDecl") walkFn(inner, m);
+          else stampLoose(inner, m);
+        }
         return;
       }
       case "StructDecl":
@@ -631,7 +743,29 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   const top: Scope[] = [prelude, moduleScope];
   for (const d of file.items) walkTop(top, d);
-  return { chains, opaque, modRefs, diagnostics };
+  // 配对蓝图里的类型名同样要有身份（decl_check 的索引包含蓝图的声明）。蓝图自己的名字问题由蓝图那一侧的检查报，这里静默，
+  // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）
+  if (blueprints.length > 0) {
+    const saved = { chains, opaque, modRefs, muted };
+    chains = new Map();
+    opaque = new Set();
+    modRefs = new Map();
+    muted = true;
+    for (const f of blueprints) for (const d of f.items) walkTop(top, d);
+    ({ chains, opaque, modRefs, muted } = saved);
+  }
+  // 覆盖：语法子树里没被 checkTypeName 走到的 TypeName（遍历漏了一类位置）也算没写身份
+  const missed: TypeName[] = [];
+  const scan = (v: unknown): void => {
+    if (v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) { for (const x of v) scan(x); return; }
+    const o = v as Record<string, unknown>;
+    if (o.kind === "TypeName" && !visitedTypes.has(o)) missed.push(o as unknown as TypeName);
+    for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) scan(o[k]);
+  };
+  scan(file.items);
+  for (const f of blueprints) scan(f.items);
+  return { chains, opaque, modRefs, diagnostics, unstamped: [...unstamped, ...missed] };
 }
 
 /** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */

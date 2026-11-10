@@ -57,8 +57,8 @@ function exprs(root: unknown): Expr[] {
 const tyName = (e: Expr): string | null =>
   e.ty?.kind === "TypeName" ? e.ty.path.join(".") : e.ty === undefined ? null : e.ty.kind;
 
-test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e）、itemTy、secondTy、binderTy（S2.1b-4 第 2 步，台账 D44）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
-  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["binderTy", "coerce", "ext", "inst", "itemTy", "iterFn", "secondTy", "span", "ty"]);
+test("NON_CHILD_KEYS：span、ty、coerce、inst、iterFn（S5c-3）、ext（S5e）、itemTy、secondTy、binderTy（S2.1b-4 第 2 步，台账 D44）、declKey、declSegs（S2.1b-4 D56，类型身份）；S4 的 grouped、pipe 不在其中（S5a 不改它们的遍历）", () => {
+  assert.deepEqual([...NON_CHILD_KEYS].sort(), ["binderTy", "coerce", "declKey", "declSegs", "ext", "inst", "itemTy", "iterFn", "secondTy", "span", "ty"]);
 });
 
 test("循环绑定与 catch 绑定的类型写到 Core 节点（S2.1b-4 第 2 步，台账 D44）：区间变量遍历、Vec 元素、双绑定、catch 错误类型", () => {
