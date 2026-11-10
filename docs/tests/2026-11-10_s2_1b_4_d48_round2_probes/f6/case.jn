@@ -1,0 +1,2 @@
+import std.io.{IoError}
+fn f() { val e = IoError }

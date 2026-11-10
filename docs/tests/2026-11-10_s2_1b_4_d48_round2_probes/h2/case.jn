@@ -1,0 +1,7 @@
+import std.io
+fn f(e: io.IoError) -> i64 {
+  return match e {
+    io.IoError.BrokenPipe -> 1
+    _ -> 0
+  }
+}

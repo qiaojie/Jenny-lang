@@ -1,0 +1,2 @@
+import std.io
+fn f() { val g: fn(str) -> void = io.println; g("x") }
