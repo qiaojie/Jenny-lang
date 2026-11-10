@@ -1,0 +1,11 @@
+// case: E0345-N85
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-5 第 1 步；b-4 验收线 round2 探针 x7）：本地别名 AM = bool 与依赖 lib.b 的 AM（str）同名：本地 AM 是 bool，进 str 位置报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.b
+type AM = bool
+fn f(x: AM) -> str { return x }

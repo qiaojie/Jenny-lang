@@ -129,3 +129,20 @@ test("D56 运行期（单模块）：蓝图断言 `=> err(Msg)` 比较运行期�
   assert.equal(r.outcomes.length, 1);
   assert.equal(r.outcomes[0]!.kind, "pass");
 });
+
+test("D56 运行期（多模块）：同名泛型类型各带重叠的特化 impl（W<i64>、W<bool>），gen 的 implInfoOf 按声明键区分（S2.1b-5 第 1 步，M-C）", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_spec_impl");
+  // a.W 与 b.W 各有 impl W<i64>、impl W<bool>、impl<T> W<T>，k() 的返回值按模块和特化不同（1/2、11/12）；
+  // implInfoOf 丢掉 declKey/declSegs 时，两个模块的 W 在 gen 里同名，检查器注解的 implId 与 gen 算的对不上，运行期报“未定义的方法 rec.k”
+  const r = jennyRun(join(dir, "case.jn"), ["--fn", "main"]);
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.outcomes.map((o) => o.kind), ["pass"], JSON.stringify(r.outcomes));
+});
+
+test("D56 检查器（多模块）：上一条的同一单元检查器零诊断（先绑定再传实参；`ua(a.mi(1))` 的误拒是台账 D67，不在此处）", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_spec_impl");
+  const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const r = spawnSync(process.execPath, ["src/jenny.ts", "check", join(dir, "case.jn")], { cwd: compilerDir, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /零诊断通过/);
+});
