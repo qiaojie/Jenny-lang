@@ -1,0 +1,4 @@
+struct H { s: []u8 }
+fn f(o: H?, p: []u8) -> []u8 {
+  return o?.s ?? p
+}

@@ -1,0 +1,4 @@
+fn f() -> str {
+  val s: String = String.from_str("ab")
+  return s.as_str().trim()
+}

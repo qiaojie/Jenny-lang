@@ -1,0 +1,3 @@
+fn f(p: []u8, q: []u8, c: bool) -> []u8 {
+  return (if c { p } else { q })[0..1]
+}
