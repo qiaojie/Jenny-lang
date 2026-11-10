@@ -1,0 +1,13 @@
+// case: E0316-N2
+// spec: surface/02 §7 第 3 条（台账 D47，2026-11-10 用户裁定）：导入路径的首段也是限定前缀，与它同名的值绑定报 E0316——`import geo.shapes` 之后的局部 `val geo`
+// expect: E0316
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+
+fn bad() -> i64 {
+  val geo: i64 = 1
+  return geo
+}

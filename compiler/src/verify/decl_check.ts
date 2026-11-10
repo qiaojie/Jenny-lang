@@ -3695,6 +3695,8 @@ export function checkDeclRules(
   const checkMethodOrAssocCall = (c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
     // P-23：iter fn 调用的链式/宿主位由 E0349 覆盖——非值调用不再级联 E0339/E0348
     if (iterCallInfo(c.target, env) !== null) return;
+    // 模块限定调用 `io.println(…)` / `std.io.println(…)`：已装载模块里查得到的 pub 自由函数，签名由调用定型消费；未知成员 resolver 已报 E0347
+    if (modFnOf(c, env) !== null) return;
     if (c.target.kind === "IdentExpr" && !env.has(c.target.name) && !idx.constDecls.has(c.target.name) && !ctx.constParams.has(c.target.name)) {
       if (idx.typeSets.has(c.target.name)) {
         diag(E0343, `类型集别名 \`${c.target.name}\` 仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
@@ -3842,10 +3844,10 @@ export function checkDeclRules(
   };
 
   /** E0339：非调用位字段访问存在性核查（仅当宿主为已知内建或无委托声明的同域结构体时检查） */
-  const checkFieldAccess = (e: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+  const checkFieldAccess = (e: Extract<Expr, { kind: "FieldExpr" | "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
     // P-23：iter fn 调用的链式位由 E0349 覆盖——非值调用不再级联 E0339
     if (iterCallInfo(e.target, env) !== null) return;
-    if (e.target.kind === "IdentExpr" && !env.has(e.target.name) && !idx.constDecls.has(e.target.name) && !ctx.constParams.has(e.target.name)) {
+    if (e.kind === "FieldExpr" && e.target.kind === "IdentExpr" && !env.has(e.target.name) && !idx.constDecls.has(e.target.name) && !ctx.constParams.has(e.target.name)) {
       if (idx.typeSets.has(e.target.name)) {
         diag(E0343, `类型集别名 \`${e.target.name}\` 仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
         return;
@@ -3890,7 +3892,9 @@ export function checkDeclRules(
         return;
       }
     }
-    const bt0 = expandTypeAlias(synth(e.target, env));
+    // D50：`p?.zz` 的成员存在性与 `p.zz` 同判——可空接收者先剥掉 `?`（`T?` 是接收者的可空包，成员属于 `T`）
+    const bt00 = expandTypeAlias(synth(e.target, env));
+    const bt0 = e.kind === "OptChainExpr" && bt00?.kind === "TypeNullable" ? expandTypeAlias(bt00.inner) : bt00;
     if (bt0 === null) { unresolvedHost(e.target, env, e.span, "字段访问接收者"); return; }
     const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
     if (bt.kind === "TypeName") {
@@ -3933,11 +3937,11 @@ export function checkDeclRules(
    */
   const unresolvedHost = (target: Expr, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan, what: string): void => {
     const pr = probeRef(target, env);
-    if (pr === "external") { skip("E0339", "external", siteOf(span)); return; }
+    if (pr === "external") { skip("E0339", extCat(target, env), siteOf(span)); return; }
     // 限定路径的首段是导入路径里的段名（`std.io`、`geo.shapes`）：模块路径，成员在外部模块里（surface/02 §7 第 7 条）
     let root: Expr = target;
     while (root.kind === "FieldExpr") root = root.target;
-    if (root.kind === "IdentExpr" && !env.has(root.name) && importPathSegs.has(root.name)) { skip("E0339", "external", siteOf(span)); return; }
+    if (root.kind === "IdentExpr" && !env.has(root.name) && importPathSegs.has(root.name)) { skip("E0339", extCat(target, env), siteOf(span)); return; }
     if (pr === "gated") { skip("E0339", "gated", `${siteOf(span)} [${lastGatedOwner}]`); effect(() => gatedPending.push({ span: target.span, where: what })); return; }
     if (errReportedAt(target.span) || errReportedAt(span)) { skip("E0339", "reported", siteOf(span)); return; }
     diag(E0348, `${what}：类型在本位置推不出（检查器能力缺口）`, span);
@@ -5891,6 +5895,24 @@ export function checkDeclRules(
     if (mod === undefined) return null;
     return { mod, member: segs[segs.length - 1]! };
   };
+  /**
+   * 台账 D48：点分路径的前缀是已装载的模块（蓝图可用）。蓝图可用时成员存在性由 resolver 按蓝图判（查不到报 E0347），
+   * 这里只负责归类：这类路径上的“外部成员放行”记 `capability`——查得到的成员却推不出类型，是检查器没建模它（E34 要求 0），
+   * 不是 surface/02 §7 第 7 条允许的“蓝图不可用”
+   */
+  const onLoadedModule = (e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean => {
+    const segs: string[] = [];
+    let cur: Expr = e;
+    while (cur.kind === "FieldExpr") { segs.unshift(cur.name); cur = cur.target; }
+    if (cur.kind === "CallExpr") return onLoadedModule(cur.callee, env);
+    if (cur.kind !== "IdentExpr" || env.has(cur.name) || idx.constDecls.has(cur.name)) return false;
+    segs.unshift(cur.name);
+    if (importModAliases.has(segs[0]!) && modByPath.has(importModAliases.get(segs[0]!)!)) return true;
+    for (let j = 1; j <= segs.length; j++) if (modByPath.has(segs.slice(0, j).join("."))) return true;
+    return false;
+  };
+  /** 外部成员放行的归类：已装载模块上记 `capability`（见 onLoadedModule），其余 `external` */
+  const extCat = (e: Expr, env: ReadonlyMap<string, TypeExpr>): "external" | "capability" => (onLoadedModule(e, env) ? "capability" : "external");
   /** 模块限定路径指向的自由函数声明（仅限本单元可见的外部模块；成员须 pub） */
   const modFnOf = (c: Expr & { kind: "FieldExpr" }, env: ReadonlyMap<string, TypeExpr>): FnDecl | null => {
     const r = modPathOfChain(c, env);
@@ -6107,7 +6129,7 @@ export function checkDeclRules(
     if (e.kind === "ErrorExpr") { skip("E0348", "reported", siteOf(e.span)); return; }
     const pr = probeRef(e, env);
     if (pr === "external") {
-      skip("E0345", "external", siteOf(e.span));
+      skip("E0345", extCat(e, env), siteOf(e.span));
       // S5e（S5 设计 §3.3 候选 B，台账 D13）：外部不透明节点不留空——有期望类型按期望类型定型，没有取 `<ext_opaque>`；
       // 记来源，所有权检查据此按保守规则处理（含视图时来源为 Tok_ext，不进任何 Legal(ret)）
       const src = extSourceOf(e);
@@ -7335,7 +7357,7 @@ export function checkDeclRules(
         }
         return;
       }
-      case "OptChainExpr": checkRules(e.target, null, env); return;
+      case "OptChainExpr": checkRules(e.target, null, env); checkFieldAccess(e, env); return;
       case "DivergeExpr":
         // S5e（S5 设计 §4 表第 6 类，覆盖不变式）：`x ?? return e` 的 `e` 与 `return` 语句同一去向——函数的返回类型 `T ! E`
         if (e.form === "return" && e.value !== null) {

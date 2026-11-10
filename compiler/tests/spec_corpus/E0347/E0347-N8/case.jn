@@ -1,0 +1,10 @@
+// case: E0347-N8
+// spec: surface/02 §7 第 7 条（台账 D48）：类型位置 `io.Nope` 同判
+// expect: E0347
+// mode: run
+// milestone: M5
+
+import std.io
+
+fn f(e: io.Nope) {
+}

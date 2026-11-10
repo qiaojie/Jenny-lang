@@ -85,7 +85,7 @@ export function checkModuleReport(
   const core = coreOf(file);
   const coreBps = blueprints.map(coreOf);
   const allExternalDecls = [...coreBps, ...externalDecls];
-  const resolved = resolveModule(core, coreBps);
+  const resolved = resolveModule(core, coreBps, externalDecls);
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
   const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；

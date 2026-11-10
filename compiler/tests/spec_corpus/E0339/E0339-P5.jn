@@ -1,0 +1,10 @@
+// case: E0339-P5
+// spec: surface/01 §7（台账 D50 近邻正例）：`?.` 访问已声明字段
+// expect: -
+// mode: run
+// milestone: M5
+
+struct P { x: i64 }
+fn good(p: P?) -> i64? {
+  return p?.x
+}
