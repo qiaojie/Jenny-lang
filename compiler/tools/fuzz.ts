@@ -8,7 +8,8 @@
 //   拒绝（内存规则）∧ 各组输入均无违例   疑似误拒（计入误拒率）
 // 伪随机固定种子，结果可复现。
 // S2.1b-5 起另有四种结构算子（块形态分支、分支内新绑定、箭头闭包、去类型标注），输出里逐算子给出变异体 / 接受 / 拒绝；
-// `--legacy-ops` 只用此前的 16 个算子（同种子同语料下与 S2.1b-4 终态逐变异体相同，供同语料对照）。
+// `--legacy-ops` 只用此前的 16 个算子，供同语料对照（此前的“字段路径 own 两次”因 PatternBinding 缺 mode 恒被跳过，已修，该算子现在会产生变异体；
+// 修之前的提交 01ae575 上 `--legacy-ops` 与 9e063f0 逐变异体相同）。
 //
 // 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops]
 // 退出码：健全性缺陷非 0 即为 1。
@@ -174,7 +175,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const mk = (n: string): Stmt =>
         ({
           kind: "ValStmt",
-          pattern: { kind: "PatternBinding", name: n, span },
+          pattern: { kind: "PatternBinding", mode: null, name: n, span }, // mode 缺省会被打印成 `val undefined __mv0`，重新解析失败，算子曾 100% 跳过（S2.1b-5 发现）
           typeAnn: null,
           value: { kind: "OwnExpr", inner: structuredClone(hit.field), span },
           span,
