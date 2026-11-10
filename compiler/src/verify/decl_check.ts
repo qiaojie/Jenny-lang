@@ -3967,8 +3967,8 @@ export function checkDeclRules(
         if (!memberVisible(tname, e.name) && selectMemberProvider(idx, e.name, bt) === null) {
           diag(E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
         }
-      } else if (bt.declKey !== undefined && bt.declKey.includes(":") && !bt.declKey.startsWith("?")) {
-        // 名字解析已指到一个声明、索引里却没有它：不是外部成员，不放行（失败关闭，设计 §5.1 第 5 条）
+      } else if (!isExternalType(bt)) {
+        // 不是外部成员（名字解析已指到声明、索引里却没有它，或丢了身份）：不放行（失败关闭，设计 §5.1 第 5 条）
         unresolvedHost(e.target, env, e.span, "字段访问接收者");
       } else {
         skip("E0339", "external", siteOf(e.span)); // 外部类型（蓝图不可用）：surface/02 §7 第 7 条
@@ -5445,6 +5445,12 @@ export function checkDeclRules(
     if (n === "<ext_opaque>" || n.includes("~?") || importedNames.has(n)) return "external"; // `~?`：蓝图不可用的模块上的类型（唯一名带 `?` 键）
     return "unresolved";
   };
+  /**
+   * 类型名是外部成员（surface/02 §7 第 7 条，不判）：蓝图不可用的模块上的类型（`?` 键）、成员导入的外部名、外部不透明哨兵。
+   * 名字解析已把类型指到一个声明（键含 `:`）、或根本没有身份的用户类型名，都不是外部成员——宿主解析不出就是 E0348，不放行（失败关闭，设计 §5.1 第 5 条）
+   */
+  const isExternalType = (t: TypeName): boolean =>
+    (t.declKey !== undefined && t.declKey.startsWith("?")) || nomName(t).includes("~?") || nomName(t) === "<ext_opaque>" || importedNames.has(nomName(t));
   /** 确证不同：蓝图不可用的外部类型与本模块声明的类型（设计 §10 裁定 3 选项 C）；与内建类型、其他外部类型证明不了，不在此列 */
   const provablyDistinct = (x: string, y: string): boolean =>
     (x.includes("~?") && idx.localTypes.has(y)) || (y.includes("~?") && idx.localTypes.has(x));
@@ -6018,7 +6024,7 @@ export function checkDeclRules(
             } else if (!hostVisible(h)) {
               // 失败关闭（设计 §5.1 第 5 条）：名字解析已把类型指到一个声明（键含 `:`）却查不到它，不是外部成员——外部成员只有蓝图不可用的
               // 模块上的类型（`?` 键）和没有身份的名字；宿主解析不出又不是外部的，落到末尾的 E0348，不放行
-              verdict = bt.declKey !== undefined && bt.declKey.includes(":") && !bt.declKey.startsWith("?") ? null : "external";
+              verdict = isExternalType(bt) ? "external" : null;
             } else if (!memberVisible(h, x.name) && idx.variants.get(`${h}.${x.name}`) === undefined) {
               verdict = "reported";
             } else {

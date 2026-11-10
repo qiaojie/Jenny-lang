@@ -7,5 +7,7 @@ fn main() -> i64 {
   val y: b.Msg = b.mk()
   assert(a.get(x) == 7)
   assert(b.get(y) == 41)
+  assert(x.total() == 7)
+  assert(y.total() == 41)
   return a.get(x) + b.get(y)
 }
