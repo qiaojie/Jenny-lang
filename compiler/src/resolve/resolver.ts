@@ -43,6 +43,8 @@ export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
 export const E0317 = "E0317_DUPLICATE_NAME";
 export const E0318 = "E0318_GENERIC_ARGS_ON_MODULE";
 export const E0347 = "E0347_UNDECLARED_NAME";
+/** 末段相同、路径不同的两个模块同时导入后，只写末段的引用有歧义（台账 D43，2026-11-10 用户裁定；surface/02 §7 第 7 条） */
+export const E0350 = "E0350_AMBIGUOUS_MODULE_NAME";
 const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。";
 
 /**
@@ -103,7 +105,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
   for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
   const moduleScope: Scope = { names: new Map() };
-  const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan, isCurrentFile = false): void => {
+  /** 当前文件的模块级声明（名字 → 种类与来源）：同层重名判定用；来源只有导入有（完整路径），声明为 undefined */
+  const fileDecls = new Map<string, { readonly kind: NameKind; readonly origin: string | undefined }>();
+  const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan, isCurrentFile = false, origin?: string): void => {
     if (isCurrentFile && kind === "type" && PRELUDE_BUILTIN_NAMES.has(name) && !span.file.replace(/\\/g, "/").includes("library/builtin/")) {
       diag(
         E0317,
@@ -118,17 +122,44 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       diag(E0317, `\`${name}\` 在同一作用域内既是${KIND_TEXT[prev]}又是${KIND_TEXT[kind]}`, "改名，使模块、类型与值声明互不同名", span);
       return;
     }
+    if (isCurrentFile && kind === "external") {
+      // 同层（surface/02 §7 第 3 条，台账 D43）：成员导入引入的名字与另一次成员导入的同名项重名仍报 E0317；
+      // 同一路径重复导入是同一个成员，不算冲突。末段相同而路径不同的两个模块可同时导入（kind=module，不在此列）。
+      // TODO(S2.1b-4 日志“待用户裁定”)：同一模块内两个同名的自由函数、类型现在也不报 E0317（规范第 3 条同层条文要求报）——
+      // 验收线 r14 探针 O30–O32、K23、K24、K26、K27 的程序里自带重复声明、期望却是“接受”，整体收紧要先由用户裁定
+      const seen = fileDecls.get(name);
+      if (seen === undefined) fileDecls.set(name, { kind, origin });
+      else if (seen.origin !== origin) {
+        diag(E0317, `\`${name}\` 在同一作用域内被两次成员导入（${seen.origin ?? "?"}、${origin ?? "?"}）`, "删去一个导入，或改用模块限定（`import a.b` 后写 `b.P`）引用其中一个", span);
+        return;
+      }
+    }
     moduleScope.names.set(name, kind);
   };
   /** 已导入模块的完整路径（`import foo.bar.{X}` 与 `import foo.bar` 都是 [foo, bar]），类型位置的多段路径用它限定 */
   const importPaths: (readonly string[])[] = [];
+  /** 模块导入的末段 → 路径集合（`import a.b` 以末段 `b` 为名）；多于一个路径的末段，只写末段的引用有歧义（E0350） */
+  const moduleImports = new Map<string, Set<string>>();
   for (const f of [...blueprints, file]) {
-    for (const d of f.items) if (d.kind === "ImportDecl" && d.path.length > 0) importPaths.push(d.path);
+    for (const d of f.items) {
+      if (d.kind !== "ImportDecl" || d.path.length === 0) continue;
+      importPaths.push(d.path);
+      if (d.names === null) {
+        const last = d.path[d.path.length - 1]!;
+        const set = moduleImports.get(last) ?? new Set<string>();
+        set.add(d.path.join("."));
+        moduleImports.set(last, set);
+      }
+    }
   }
+  const ambiguousModule = (name: string): boolean => (moduleImports.get(name)?.size ?? 0) > 1;
+  /** 点分路径的各段以某个导入路径为真前缀：导入路径的完整限定（`import geo.shapes` 之后的 `geo.shapes.area`，台账 D43） */
+  const qualifiedByImportPath = (segs: readonly string[]): boolean =>
+    importPaths.some((p) => p.length < segs.length && p.every((x, i) => segs[i] === x));
   for (const f of blueprints) {
-    for (const d of f.items) collectTop(d, (n, k, s) => declareModuleLevel(n, k, s, false), variants);
+    for (const d of f.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, false, o), variants);
   }
-  for (const d of file.items) collectTop(d, (n, k, s) => declareModuleLevel(n, k, s, true), variants);
+  for (const d of file.items) collectTop(d, (n, k, s, o) => declareModuleLevel(n, k, s, true, o), variants);
 
   const lookup = (stack: readonly Scope[], name: string): NameKind | undefined => {
     for (let i = stack.length - 1; i >= 0; i--) {
@@ -160,8 +191,12 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     // 已导入的模块）。不再有"未声明的裸名算外部成员"的特例
     // 多段路径可以用已导入模块的完整路径限定：`import foo.bar.{Channel}` 之后的 `foo.bar.Channel`
     const head = t.path[0]!;
-    const qualifiedByImport = t.path.length > 1 && importPaths.some((p) => p.length < t.path.length && p.every((s, i) => t.path[i] === s));
+    const qualifiedByImport = t.path.length > 1 && qualifiedByImportPath(t.path);
     if (lookup(stack, head) === undefined && !TYPE_POSITION_BUILTINS.has(head) && !qualifiedByImport) undeclared(head, t.span);
+    // 末段同名的两个模块同时导入：只写末段的限定有歧义（台账 D43）；完整路径的首段不是这个末段，不走这里
+    if (t.path.length > 1 && lookup(stack, head) === "module" && ambiguousModule(head)) {
+      diag(E0350, `模块名 \`${head}\` 有歧义：${[...moduleImports.get(head)!].join("、")} 都以它结尾`, "写到能区分为止，如完整路径 `" + [...moduleImports.get(head)!][0] + "." + t.path.slice(1).join(".") + "`", t.span);
+    }
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
     if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
@@ -253,8 +288,17 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "module":
         pathKind = "module-member";
         for (const l of links) opaque.add(l);
+        if (ambiguousModule(root)) {
+          diag(E0350, `模块名 \`${root}\` 有歧义：${[...moduleImports.get(root)!].join("、")} 都以它结尾`, "写到能区分为止，如完整路径 `" + [...moduleImports.get(root)!][0] + "." + links.map((l) => l.name).join(".") + "`", cur.span);
+        }
         break;
       default:
+        // 导入路径的完整限定（台账 D43）：`import geo.shapes` 之后的 `geo.shapes.area()`，首段不是可见名字，但导入路径是它的前缀
+        if (lookup(stack, root) === undefined && !VALUE_BUILTINS.has(root) && qualifiedByImportPath([root, ...links.map((l) => l.name)])) {
+          pathKind = "module-member";
+          for (const l of links) opaque.add(l);
+          break;
+        }
         pathKind = "unresolved";
         checkValueName(stack, root, cur.span);
     }
@@ -558,7 +602,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 /** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */
 function collectTop(
   d: TopDecl,
-  declare: (name: string, kind: NameKind, span: SourceSpan) => void,
+  declare: (name: string, kind: NameKind, span: SourceSpan, origin?: string) => void,
   variants: Map<string, Set<string>>,
 ): void {
   switch (d.kind) {
@@ -578,11 +622,11 @@ function collectTop(
       declare(d.name, "value-decl", d.span);
       return;
     case "ImportDecl":
-      if (d.names === null) declare(d.path[d.path.length - 1], "module", d.span);
-      else for (const n of d.names) declare(n, "external", d.span);
+      if (d.names === null) declare(d.path[d.path.length - 1], "module", d.span, d.path.join("."));
+      else for (const n of d.names) declare(n, "external", d.span, d.path.join("."));
       return;
     case "ImportCDecl":
-      declare(d.alias, "module", d.span);
+      declare(d.alias, "module", d.span, `c:${d.alias}`);
       return;
     default:
       return;

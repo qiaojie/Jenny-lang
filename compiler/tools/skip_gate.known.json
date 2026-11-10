@@ -1,11 +1,3 @@
 {
-  "known": [
-    "spec_corpus:E0315/E0315-P2.jn|E0315|E0315-P2.jn:11:18",
-    "spec_corpus:E0315/E0315-P2.jn|E0315|E0315-P2.jn:15:11",
-    "spec_corpus:E0315/E0315-P2.jn|E0315|E0315-P2.jn:19:11",
-    "spec_corpus:E0315/E0315-P2.jn|compat/knownName|Point~Point",
-    "spec_corpus:E0347/E0347-P2.jn|E0315|E0347-P2.jn:17:11",
-    "spec_corpus:E0347/E0347-P2.jn|E0315|E0347-P2.jn:18:11",
-    "spec_corpus:E0347/E0347-P2.jn|E0315|E0347-P2.jn:19:11"
-  ]
+  "known": []
 }

@@ -5131,8 +5131,13 @@ export function checkDeclRules(
       const name = lastSeg(tn);
       if (NONCONSTRUCTIBLE_HEADS.has(name) || idx.enums.has(name)) {
         diag(E0315, `\`${tn.path.join(".")}\` 不是可构造的记录 / 变体记录头`, h.span);
+      } else if (importedNames.has(tn.path[0]!) || importPathSegs.has(tn.path[0]!)) {
+        // 导入的外部类型（成员导入，或经已导入模块 / 导入路径限定）：surface/02 §7 第 7 条外部成员，不判构造头
+        skip("E0315", "external", siteOf(h.span));
+      } else if (errReportedAt(h.span)) {
+        skip("E0315", "reported", siteOf(h.span)); // 未声明的头名：E0347 已由 resolver 报
       } else {
-        skip("E0315", "capability", siteOf(h.span));
+        diag(E0348, `构造头 \`${tn.path.join(".")}\` 无法解析为声明或外部成员（检查器能力缺口）`, h.span);
       }
       return;
     }
@@ -5349,10 +5354,21 @@ export function checkDeclRules(
   /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error、泛型名义内建（`Vec`/`SlotBuf`/`SlotPut`——
       R4-B4 实例实参不变式要求进入严格比较）；其余（opaque、Self、Ordering/FaultCode/具名错误等）不比较。 */
   const GENERIC_NOMINAL_BUILTINS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "SlotPut"]);
-  const knownName = (n: string): boolean =>
-    n !== "<opaque>" && n !== "Self" &&
-    (SCALARS.has(n) || STR_NAMES.has(n) || SPECIAL_NAMES.has(n) || GENERIC_NOMINAL_BUILTINS.has(n) ||
-      idx.structs.has(n) || idx.enums.has(n));
+  /**
+   * 类型名的解析结果（S2.1b-4 第 4 步，台账 D43；P-22 §2.5）：只有两种有结论的结果——
+   * `declared`：本构建里有声明（标量、字符串族、struct / enum / error、泛型名义内建）；
+   * `external`：导入的外部成员（成员导入的名字、`<ext_opaque>`；surface/02 §7 第 7 条，种类未知、不判）。
+   * 其余（`<opaque>`、`Self`、泛型占位、未声明名）是 `unresolved`——未声明名由 resolver 报 E0347，占位由期望类型实例化，
+   * 到比较处仍是 unresolved 的按 core/01 §1.4 第 5 条 fail-closed，不再有“名字不认识就放行”的出口。
+   */
+  const resolveTypeName = (n: string): "declared" | "external" | "unresolved" => {
+    if (n === "<opaque>" || n === "Self") return "unresolved";
+    if (SCALARS.has(n) || STR_NAMES.has(n) || SPECIAL_NAMES.has(n) || GENERIC_NOMINAL_BUILTINS.has(n) ||
+      idx.structs.has(n) || idx.enums.has(n)) return "declared";
+    if (n === "<ext_opaque>" || importedNames.has(n)) return "external";
+    return "unresolved";
+  };
+  const knownName = (n: string): boolean => resolveTypeName(n) === "declared";
   /** 未实例化/未知名一侧（`Vec.new()` 的 `T` 占位名、`<opaque>`、外部类型名）——不可证，按能力域放行 */
   const unknownTypeName = (t: TypeExpr): boolean =>
     t.kind === "TypeName" && !ctx.typeParams.has(lastSeg(t)) && !ctx.constParams.has(lastSeg(t)) && !knownName(lastSeg(t));
@@ -5510,7 +5526,21 @@ export function checkDeclRules(
       // 类型形参只与自身兼容；另一侧名字未知时不比较
       return yes(!((ctx.typeParams.has(w) || knownName(w)) && (ctx.typeParams.has(a) || knownName(a))));
     }
-    if (!knownName(w) || !knownName(a)) { skip("compat/knownName", "capability", `${w}~${a}`); return OK; }
+    {
+      const wr = resolveTypeName(w), ar = resolveTypeName(a);
+      if (wr !== "declared" || ar !== "declared") {
+        // 两侧都是导入的外部成员：同名是同一个导入（唯一性由 E0317 / E0350 保证），兼容；不同名，外部类型之间的关系不在本单元的证明义务内
+        if (wr === "external" && ar === "external") {
+          if (w === a) return OK;
+          skip("compat/external", "external", `${w}~${a}`);
+          return OK;
+        }
+        // 一侧外部、一侧本地声明或未解析：外部成员种类未知（可能是任何类型），不判
+        if (wr === "external" || ar === "external") { skip("compat/external", "external", `${w}~${a}`); return OK; }
+        skip("compat/knownName", "capability", `${w}~${a}`);
+        return OK;
+      }
+    }
     // core/01 §3（P-25 VC-2）：退化半格 `literal <: String`、`literal <: str`；`String` 与 `str` 互不兼容
     if (STR_NAMES.has(w) && STR_NAMES.has(a)) {
       if (w === a) return OK;
@@ -5896,14 +5926,14 @@ export function checkDeclRules(
           // 延迟域宿主（BumpArena/ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
           if (DEFERRED_HOSTS.has(x.name)) { verdict = "gated"; return; }
           // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
-          if (!nameResolvable(x.name)) { verdict = importedNames.has(x.name) ? "external" : "reported"; return; }
+          if (!nameResolvable(x.name)) { verdict = importedNames.has(x.name) || importPathSegs.has(x.name) ? "external" : "reported"; return; }
           // 绑定类型落在延迟域（`s: arena str`、`node: arena Node`、`static c: FiberLocal<i64>`）→ gated（S2.1b-3 复验；二次复验补 static 声明类型）
           { const bt = env.get(x.name) ?? idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = "gated"; }
           return;
         case "FieldExpr": {
           if (x.target.kind === "IdentExpr") {
             if (DEFERRED_HOSTS.has(x.target.name)) { verdict = "gated"; return; }
-            if (!nameResolvable(x.target.name)) { verdict = importedNames.has(x.target.name) ? "external" : "reported"; return; }
+            if (!nameResolvable(x.target.name)) { verdict = importedNames.has(x.target.name) || importPathSegs.has(x.target.name) ? "external" : "reported"; return; }
           }
           // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
           const tt = synth(x.target, env);
@@ -5938,7 +5968,7 @@ export function checkDeclRules(
           const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
           if (callee.kind === "IdentExpr" && !env.has(callee.name) && !idx.fns.has(callee.name) &&
               !ctx.constParams.has(callee.name) && !idx.constDecls.has(callee.name)) {
-            verdict = importedNames.has(callee.name) ? "external" : "reported";
+            verdict = importedNames.has(callee.name) || importPathSegs.has(callee.name) ? "external" : "reported";
           }
           const kids: readonly Expr[] =
             x.kind === "CallExpr" ? [x.callee, ...x.args.map((a) => a.value)]
