@@ -579,3 +579,104 @@ for (const d of this.imports) {
     - 已知具体类型实例上的不可见字段/方法访问（如 `x.priv_field`、`x.pkg_method()`）报 **`E0504`**（或 `E0339` / `E0504`）。
   - **选项 B**：在 `ModulePaths.members` 中保留不可见成员并标记 `visBlocked: true`，使模块限定引用与 `import` 成员导入跨包访问 `pkg` / 私有成员时也统一报 **`E0504`**（需同步走提案微调 `surface/02 §7` 第 7 条条文）。
 - **建议**：本片实施默认采用**选项 A**（不改现行规范条文，且与第二轮探针 `12`、`13`、`21` 的期望诊断完全一致）。
+
+---
+
+## 附录 R：验收线评审（2026-11-10，`claude-acceptance`）
+
+> **对象：** `9bb79a8`（本设计 v1）。
+> **方式：** 对照代码逐条核对引用；按交接要求的 10 项逐项判；用 `af95c9e` 的编译器（与本设计基线的编译器相同）实测涉及行为的断言。
+> **结论：不通过，修订到 v2 后复审。** 主方向成立，可以保留：
+> - 在 `TypeName` 上挂 `declKey`，经 `NON_CHILD_KEYS` 随拷贝保留；
+> - 索引、`typeSame`、变体与关联查找按身份；
+> - 别名展开天然带身份；
+> - D57 用 `pkgDir` 区分同包；
+> - D58 的两处判定位置；
+> - 4 个批次的拆法。
+>
+> `lastSeg` 行号清单本线抽查 18 处，全部属实。下面 5 项 Major 不修，实施会照着错的事实和错的码去做。
+
+### R.1 Major
+
+**R-M1 现状核实有多处与代码不符**（交接要求“关于代码现状的断言写出处，能实测的要实测”）：
+
+| 位置 | 设计写的 | 实际 |
+| :-- | :-- | :-- |
+| §1.1 第 1 条、§4.1.3、§9 批次 3 | `hostRewrites` 在 `resolver.ts`（第 87–88、111、311、670 行）；`canonChain` 在 `decl_check.ts` 第 3699–3705 行 | `hostRewrites` 只在 `decl_check.ts`（3 处），`resolver.ts` 里 0 处；`canonChain` 在 `decl_check.ts` 第 5909 行 |
+| §2.1 第 2 条、§9 批次 2 | `walkType` 第 198–202 行对三段及以上路径“暂按导入根放行”，`std.io.NoSuchType` 漏报 `E0347`；批次 2 要“删除这个短路” | 没有这段代码。`checkTypeName` 对任何多段路径都调 `paths.resolve`。实测 `fn f(e: std.io.NoSuchType)` 报 `E0347`（模块 `std.io` 没有可见成员 `NoSuchType`） |
+| §2.1 第 3 条 | 引用的 `typeSame` 代码是 `lastSeg(want) === lastSeg(act)`，位于第 5567–5574 行；本地同名时 `val e: io.IoError = io.IoError.BrokenPipe` 报 `E0339` | 第 5568 行是 `compat`，不是 `typeSame`；`typeSame` 在第 5645 行，比末段名后再比逐段泛型实参段数。实测这一句报 `E0345`（“`IoError` 不能进入 `IoError`”） |
+| §2.2、§4.1.1 | `module_paths.ts` 第 55–61 行引用的代码有 `d.alias`、`addAlias`，第 151–155 行有 `d.alias === null` | 这些都不存在。Jenny 没有导入别名（交接写明不做）。实际是构造函数里 `d.names !== null` 时 `continue` |
+| §2.3 | `members` 的代码 `for (const f of files) … memberKind(d)` | 实际是单个文件、`declKind(it)`，另有 `pub import` 重导出分支 |
+| §3.2 第 1 条 | `NON_CHILD_KEYS` 在第 34 行，含 `grouped`、`pipe` | 在第 78 行，内容是 `span`、`ty`、`coerce`、`inst`、`iterFn`、`itemTy`、`secondTy`、`binderTy`、`ext` |
+| §4.1.3 | `ResolvedModRef` | 实际类型名是 `ModuleRef` |
+| 卷首依据、§1、§6 | `core/01_types_and_storage.md`、`next/10_builtin_blueprints.md` | 实际是 `core/01_types.md`、`next/10_builtins_registry.md` |
+
+**R-M2 `walkType` 的路由用错了码，`PathResult` 的种类也是编的。**
+- §4.1.2 写 `r.kind === "ambiguous"` 报 `E0502`、`"missing-module"` 报 `E0501`、`"missing-member"` 报 `E0347`。
+- `PathResult` 只有 `unloaded` / `module` / `member` / `missing` 四种。
+- `E0502` 是模块依赖环，`E0501` 是通配符导入。
+- 歧义现行报 `E0350`（`ModulePaths.ambiguous`，D43 / D51），查不到报 `E0347`。
+- 照 v1 实施会把现有正确的诊断改错。
+
+**R-M3 未装载模块的键按写法拼，会造成新的误拒。**
+- §4.1.2 规定 `unloaded` 时 `declKey = "<unloaded>::" + t.path.join(".")`。
+- 同一个未装载类型的两种合法写法（`import geo.shapes` 后的 `shapes.Point` 与 `geo.shapes.Point`）会得到两个不同的键，互相赋值报 `E0345`。现在这类程序是接受的。
+- 修法：未装载的键也按导入路径规范化（末段别名展开为完整导入路径，再接成员名）。
+- 设计要给出规范化规则和对应正例。
+
+**R-M4 N6、N10 被重新定义，没有回答第 6 项。** 验收报告 §11.2 的定义是：
+- **N6：** 去掉 `decl_check` 里“已装载模块上不许外部放行”的守卫，两处 `pr0 === "external" && onResolvedModule(…) ? null : pr0`；
+- **N10：** `ModulePaths.members` 的可见性过滤失效，私有成员也算可见。
+
+§7.4 把 N6 改成“多段路径解析改坏”，把 N10 改成“`checkImport` 的种类改成 `value-decl`”，给出的用例杀不掉真正的 N6、N10。v2 须按原定义回答：
+- **N6：** D56 之后还有没有被接受的程序能走到这个守卫？
+  - 有，就给出语料；
+  - 没有，就论证它在结构上不可达，并建议删除守卫或改为断言（不可达时触发内部错误），由验收线判。
+- **N10：** 需要一个带私有成员的依赖包夹具（`std` 里没有私有项），用例是限定引用私有成员报 `E0347`。
+
+**R-M5 运行期身份没有分析，§5.2.3“安全保留”的论证不成立。**
+- 运行期的枚举 / 错误值只带裸名：`run.ts` 的 `J.errType` 返回 `v.t`，构造时发射的是短名。
+- 蓝图断言 `=> err(X)` 在 `gen.ts` 第 1572–1573 行按 `lastSeg(a.errorType.path)` 比较。
+- `jrt` 的类型健全性判定（`TypeConfusion`、fuzz 的“健全性缺陷（类型）”）同样只看裸名，所以 fuzz 抓不到 `f1` 这类同名混淆。
+
+“检查器已拒绝错型程序”只保证静态类型不混，不保证运行期按名字区分的地方不混：
+- 同一程序里合法地同时用本地 `IoError` 和 `io.IoError`，再经 `AnyError` 擦除后按类型判别；
+- 或者蓝图断言 `err(IoError)`。
+
+v2 须二选一：
+1. 运行期类型名改用身份键（发射 `t` 时用 `declKey`）；
+2. 逐一列出运行期按类型名区分的位置，证明每处都不会混。
+
+并说明 `jrt` 的类型健全性判定在 D56 之后能否识别同名异源。
+
+### R.2 Minor
+
+- **R-m1：** §7.3 的探针编号（`16_multimodule_type_qualified`、`17_shadow_local_vs_mod_type`、第二轮 `01`～`27`）都不存在。实际是第一批 `e1`～`e18`（含 `e16b`、`e16c`），第二批 `f*`、`g*`、`h*`。期望也不是从 README 来的（如“`04` 报 `E0346`”）。v2 要按真实 ID 和 README 的期望列逐条对照。
+- **R-m2：** 裁定项 1 的背景引错了条文。
+  - surface/02 §7 第 7 条没有“不可见的成员按不存在处理，报 `E0347`”这句；
+  - 不存在 `E0504_VISIBILITY_VIOLATION`，现行全名是 `E0504_UNEXPORTED_MODULE`，判定文字是“导入未导出的内部模块”，附录 A 写“导入未导出的内部模块或私有 / `pkg` 成员”。
+  - 选项 A 的依据要按真实条文重写：限定引用处“找不到可见成员”按 §7 第 7 条值 / 类型位置的名字找不到报 `E0347`。
+- **R-m3：** §8.2 指标含义写错。实际含义见实施 SOP §4.1 第 4 条：
+  - S：按语法形状分派的行；
+  - F：分派散落的函数数；
+  - T：旁注表；
+  - R：轮次标记注释；
+  - W：遍历入口；
+  - K：侧信道成员字段。
+
+  v2 要说明新增的 `TypeName.declKey`、resolver 的 `typeDeclKeys`、`samePkgFiles` 各算不算 T 或 K，以及预计增减和理由。
+- **R-m4：** 示例写法不是 Jenny：
+  - `fn id(x: W) -> W => x`；
+  - `match e { X.BrokenPipe => 1, _ => 0 }`：`match` 臂用 `->`，`=>` 只用于蓝图断言；
+  - NEG-4 的 `fn f(x: a.Msg) -> b.Msg => x`；
+  - `Vec.new<b.Msg>()` 的写法也要核对。
+
+  按 next/00 改正，能解析的用 `jenny.ts parse` 实测。
+- **R-m5：** §5.2.1 的分类表头行数与清单不符，如 A 类写“12 行”，实际列了 21 个行号。另有繁体字混入（與、傳、別、這樣）。
+- **R-m6：** §5.1 让 `decl_check` 通过 `localTypeKey(bareName)` 再按裸名查 resolver 的 `typeDeclKeys`。这等于在检查器里保留了一条按裸名解析的路。v2 要说明哪些地方必须这样查，例如检查器内部合成的 `TypeName`；能从节点 `declKey` 直接拿的，不要再按裸名查。
+
+### R.3 复审时看什么
+
+1. R-M1～R-M5 逐条在新增的附录 A.v2 修订回应里有对应。
+2. 对代码的断言都带文件、行号或函数名，涉及行为的附实测命令与结果。
+3. §7 的矩阵和探针对照用真实 ID，期望与两份 README 一致。
