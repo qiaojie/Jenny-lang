@@ -1,0 +1,20 @@
+// case: E0317-P6
+// spec: surface/02 §7 第 3 条（台账 D49 ①近邻正例）：跨作用域的遮蔽不受限——内层块、函数体对形参、`for` 绑定、不同 match 臂各自的同名绑定
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good(x: i64, o: i64?) -> i64 {
+  val y: i64 = x + 1
+  var acc: i64 = 0
+  if y > 0 {
+    val y: i64 = 2
+    acc = acc + y
+  }
+  for x in 0..2 { acc = acc + x }
+  match o {
+    some(v) -> { acc = acc + v }
+    null -> { val v: i64 = 3; acc = acc + v }
+  }
+  return acc + y
+}

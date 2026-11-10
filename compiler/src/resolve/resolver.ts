@@ -220,6 +220,12 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       stack[stack.length - 1].names.set(name, kind);
       return;
     }
+    // 同一作用域内值绑定不得重名（surface/02 §7 第 3 条同层，台账 D49 ①，2026-11-10 用户裁定）；跨作用域的遮蔽（内层块、
+    // 函数体对形参、`for` 绑定、不同 match 臂）不受限，函数形参与函数体是两层作用域
+    if (kind === "value" && stack[stack.length - 1].names.get(name) === "value") {
+      diag(E0317, `\`${name}\` 在同一作用域内重复声明`, "改名，或把后一个绑定放进内层块（跨作用域的遮蔽不受限）", span);
+      return;
+    }
     const outer = lookup(stack, name);
     const conflicts =
       outer !== undefined &&
