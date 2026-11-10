@@ -1,0 +1,10 @@
+import std.net
+struct TcpStream { v: Vec<i64> }
+impl TcpStream {
+  fn eat(own self) -> i64 { return 1 }
+  fn peek(self) -> i64 { return self.nope }
+}
+fn bad(own x: TcpStream) -> i64 {
+  val k: i64 = x.eat()
+  return x.eat()
+}

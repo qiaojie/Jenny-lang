@@ -1,0 +1,10 @@
+module case
+import lib.a
+enum Box { P(i64), Q }
+impl Box {
+  fn n(self) -> i64 { return match self {
+    Box.P(k) -> k
+    Box.Q -> 0
+  } }
+}
+fn bad(x: Box) -> str { return x.n() }

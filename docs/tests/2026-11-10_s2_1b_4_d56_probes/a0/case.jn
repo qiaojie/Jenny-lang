@@ -1,0 +1,4 @@
+module case
+import lib.a
+import lib.b.{AM}
+fn f(x: AM) -> lib.b.Bmsg { return x }

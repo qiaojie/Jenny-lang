@@ -1,0 +1,7 @@
+module case
+import lib.a
+import lib.b
+fn f(x: b.AM) -> i64 { return match x {
+  a.Msg.X -> 1
+  a.Msg.Y -> 2
+} }
