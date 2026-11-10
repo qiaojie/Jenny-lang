@@ -1,0 +1,13 @@
+// case: E0347-P3
+// spec: surface/02 §7 第 7 条（台账 D43，2026-11-10 用户裁定）：值位置也允许导入路径的完整限定——`import geo.shapes` 之后 `geo.shapes.area()` 合法（外部成员，种类未知，不判）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+
+fn f() -> i64 {
+  val a: i64 = geo.shapes.area(2)
+  return 1
+}

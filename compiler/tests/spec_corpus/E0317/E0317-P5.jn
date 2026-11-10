@@ -1,0 +1,16 @@
+// case: E0317-P5
+// spec: surface/02 §7 第 3 条、第 7 条（台账 D43，2026-11-10 用户裁定）：末段同名而路径不同的两个模块可以同时导入，不报 E0317；引用写到能区分为止（完整路径）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.*、ui.shapes.* 驱动未装载包
+
+import geo.shapes
+import ui.shapes
+
+fn f(a: geo.shapes.Point, b: ui.shapes.Point) -> i64 {
+  val p = geo.shapes.Point { x: 1 }
+  val q = ui.shapes.Point { x: 2 }
+  val r: i64 = geo.shapes.area(1) + ui.shapes.area(2)
+  return 1
+}

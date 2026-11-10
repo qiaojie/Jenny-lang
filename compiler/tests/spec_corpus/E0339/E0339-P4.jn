@@ -1,0 +1,18 @@
+// case: E0339-P4
+// spec: surface/01 §7、surface/02 §7 第 3 条、P-22 §2.6（S2.1b-4 第 3 步近邻正例：用户类型的方法、字段、关联函数、变体构造、字段里的函数值都查得到）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn inc(x: i64) -> i64 { return x + 1 }
+struct P { x: i64, cb: fn(i64) -> i64 }
+impl P {
+  fn make(x: i64) -> P { return P { x: x, cb: inc } }
+  fn get(self) -> i64 { return self.x }
+}
+enum E { A(i64), B }
+fn good() -> i64 {
+  val p: P = P.make(5)
+  val e: E = E.A(1)
+  return p.get() + p.x + (p.cb)(1)
+}

@@ -1,0 +1,17 @@
+// case: E0201-N11
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 k4）：同名本地 Box 的 own self 方法连调两次（移动后再用）报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+struct Box { v: Vec<i64> }
+impl Box {
+  fn eat(own self) -> i64 { return 1 }
+}
+fn bad(own x: Box) -> i64 {
+  val k: i64 = x.eat()
+  return x.eat()
+}

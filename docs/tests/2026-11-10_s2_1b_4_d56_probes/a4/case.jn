@@ -1,0 +1,4 @@
+module case
+import lib.a
+import lib.b
+fn f(x: b.AM) -> i64 { return x.nope }

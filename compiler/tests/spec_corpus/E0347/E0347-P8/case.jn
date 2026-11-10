@@ -1,0 +1,10 @@
+// case: E0347-P8
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e17）：同时导入 `std.io`、`std.net` 正例
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+import std.net
+fn f() { io.println("x") }

@@ -1,0 +1,2 @@
+import std.io
+fn f() { val s: String = io.read_line() catch e { return }; io.println(s.as_str()) }

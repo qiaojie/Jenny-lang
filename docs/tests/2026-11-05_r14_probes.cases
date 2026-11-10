@@ -2935,10 +2935,7 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-struct Nw<T> { v: T }
-struct S { s: []i64 }
 fn g(own b: Nw<S>?, own v: Nw<S>) -> i64 { b = own v; return 1 }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn f() -> i64 { var e: Vec<i64> = mkv7(); val w: Nw<S> = Nw<S> { v: S { s: e.as_slice() } }; return g(own null, own w) }
 //# O31 | 接受
 struct S { s: []i64 }
@@ -2950,9 +2947,7 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-struct S { s: []i64 }
 fn g(own b: S?, own v: S) -> i64 { b = own v; return 7 }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn f() -> i64 { var e: Vec<i64> = mkv7(); return g(own null, own S { s: e.as_slice() }) }
 //# O32 | 接受
 struct S { s: []i64 }
@@ -2964,10 +2959,8 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-struct S { s: []i64 }
 fn g(mut b: S?, own v: S) -> i64 { return 1 }
 fn g2(own b: S?, v: S) -> i64 { b = S { s: v.s }; return 7 }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn f() -> i64 { var e: Vec<i64> = mkv7(); return g2(own null, S { s: e.as_slice() }) }
 //# M1 | 接受
 struct S { s: []i64 }
@@ -3154,7 +3147,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
@@ -3175,7 +3167,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
@@ -3196,7 +3187,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
@@ -3217,7 +3207,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
@@ -3238,7 +3227,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }
@@ -3259,7 +3247,6 @@ struct Nw<T> { v: T }
 fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn rdn(w: Nw<S>) -> i64 { return w.v.s[0] }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
 trait Tq { fn q(self) -> i64 }
 struct Rv { s: []i64, o: Vec<i64> }
 impl Tq for Rv { fn q(self) -> i64 { return self.s[0] + self.o[0] } }

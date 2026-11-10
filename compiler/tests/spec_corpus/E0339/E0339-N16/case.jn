@@ -1,0 +1,9 @@
+// case: E0339-N16
+// spec: surface/02 §7 第 7 条（台账 D48，S2.1b-4 D48 结构修复；验收线探针 e16）：语句位 `io.IoError.Nope`：未知变体报 E0339，不得崩溃（覆盖不变式）
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+fn f() { io.IoError.Nope }

@@ -1,0 +1,149 @@
+// S2.1b-4 完整验收探针（claude-acceptance，2026-11-10，验收报告 §6）。格式同 r15 探针：`//# ID | 期望 | 说明`，入口 fn f() -> i64。
+// q*：D49 ① 同一作用域值绑定重名；r*：D49 ② 同模块同名声明；s*：D47 导入路径首段；t*：D50 `?.`；u*：模块路径当值。
+// 在 c6a37d3 上 42 条计分、35 条符合；不符 7 条：q4（台账 D52，jrt）、q12（D53）、t3（D54）各是一项既有缺陷；
+// s3、s4、s7、u4 检查结论符合，jrt 因外部模块没有装载跑不了（预期，不算缺陷）。s5 待判（台账 D51）。
+// 带 `std` 依赖的 D48 探针在同目录 2026-11-10_s2_1b_4_d48_probes/。
+//# q1 | 拒绝 E0317 | 同一函数体 val x 后 var x
+fn f() -> i64 { val x: i64 = 1; var x: i64 = 2; return x }
+//# q2 | 拒绝 E0317 | 内层块里同块两次 val a
+fn f() -> i64 { var r: i64 = 0; if true { val a: i64 = 1; val a: i64 = 2; r = a } return r }
+//# q3 | 接受 5 | 函数体遮蔽形参（两层作用域）
+fn g(x: i64) -> i64 { val x: i64 = 5; return x }
+fn f() -> i64 { return g(1) }
+//# q4 | 接受 2 | 用形参初始化同名遮蔽（检查器接受正确；jrt 报未初始化，台账 D52）
+fn g(x: i64) -> i64 { val x: i64 = x + 1; return x }
+fn f() -> i64 { return g(1) }
+//# q5 | 拒绝 E0317 | 同一参数列表两个同名形参
+fn g(x: i64, x: i64) -> i64 { return x }
+fn f() -> i64 { return g(1, 2) }
+//# q6 | 接受 3 | if is 绑定 v，then 块里 val v 遮蔽（then 块是内层）
+fn g(o: i64?) -> i64 { if o is some(v) { val v: i64 = 3; return v } return 0 }
+fn f() -> i64 { return g(7) }
+//# q7 | 接受 3 | match 臂绑定 v，臂块里 val v 遮蔽
+fn g(o: i64?) -> i64 { match o { some(v) -> { val v: i64 = 3; return v } null -> { return 0 } } }
+fn f() -> i64 { return g(7) }
+//# q8 | 接受 1 | for 绑定 i，循环体里 val i 遮蔽
+fn f() -> i64 { var s: i64 = 0; for i in 0..3 { val i: i64 = 1; s = i } return s }
+//# q9 | 拒绝 E0317 | guard 绑定进入外层作用域，之后同层 val v
+fn g(o: i64?) -> i64 { guard o is some(v) else { return 0 } val v: i64 = 2; return v }
+fn f() -> i64 { return g(7) }
+//# q10 | 接受 3 | 兄弟块各自同名
+fn f() -> i64 { var r: i64 = 0; if true { val a: i64 = 1; r = r + a } if true { val a: i64 = 2; r = r + a } return r }
+//# q11 | 拒绝 E0317 | 同一条件里两个 is 绑定同名
+fn g(a: i64?, b: i64?) -> i64 { if a is some(v) && b is some(v) { return v } return 0 }
+fn f() -> i64 { return g(1, 2) }
+//# q12 | 接受 3 | 闭包形参与外层局部同名（跨作用域遮蔽，合法）；现报 E0212，台账 D53
+fn f() -> i64 { val y: i64 = 1; val h: fn(i64) -> i64 = fn(y: i64) -> i64 { return y + 1 }; return h(2) }
+//# q13 | 拒绝 E0317 | 闭包体内同层重名
+fn f() -> i64 { val h: fn(i64) -> i64 = fn(z: i64) -> i64 { val w: i64 = z; val w: i64 = 1; return w }; return h(2) }
+//# q14 | 接受 4 | 闭包体遮蔽闭包形参
+fn f() -> i64 { val h: fn(i64) -> i64 = fn(z: i64) -> i64 { val z: i64 = 4; return z }; return h(2) }
+//# q15 | 拒绝 E0317 | catch 绑定后 catch 块内同层？catch e 与块是两层——对照：catch 块内重名 val
+error Bad { A }
+fn rr() -> i64 ! Bad { return 1 }
+fn f() -> i64 { val d: i64 = rr() catch e { val k: i64 = 1; val k: i64 = 2; return k }; return d }
+//# q16 | 接受 1 | catch 绑定 e，块内 val e 遮蔽
+error Bad { A }
+fn rr() -> i64 ! Bad { return 1 }
+fn f() -> i64 { val d: i64 = rr() catch e { val e: i64 = 0; return e }; return d }
+//# q17 | 拒绝 E0317 | 结构解构里两个绑定同名
+struct P { a: i64, b: i64 }
+fn f() -> i64 { val p: P = P { a: 1, b: 2 }; match p { P { a: x, b: x } -> { return x } } }
+//# q18 | 接受 2 | while 循环体每轮同名不算重名
+fn f() -> i64 { var i: i64 = 0; var r: i64 = 0; while i < 2 { val t: i64 = i + 1; r = t; i = i + 1 } return r }
+//# r1 | 拒绝 E0317 | 两个同名自由函数
+fn g() -> i64 { return 1 }
+fn g() -> i64 { return 2 }
+fn f() -> i64 { return g() }
+//# r2 | 拒绝 E0317 | 两个同名结构体
+struct S { a: i64 }
+struct S { b: i64 }
+fn f() -> i64 { return 0 }
+//# r3 | 拒绝 E0317 | 两个同名常量
+const C: i64 = 1
+const C: i64 = 2
+fn f() -> i64 { return C }
+//# r4 | 拒绝 E0317 | enum 与 error 同名
+enum K { A }
+error K { B }
+fn f() -> i64 { return 0 }
+//# r5 | 拒绝 E0317 | 函数与常量同名
+const g: i64 = 1
+fn g() -> i64 { return 2 }
+fn f() -> i64 { return 0 }
+//# r6 | 拒绝 E0317 | trait 与 struct 同名
+trait T { fn m(self) -> i64 }
+struct T { a: i64 }
+fn f() -> i64 { return 0 }
+//# r7 | 拒绝 E0317 | 类型别名与结构体同名
+struct S { a: i64 }
+type S = i64
+fn f() -> i64 { return 0 }
+//# s1 | 拒绝 E0317 | import geo.shapes 后声明 fn geo
+import geo.shapes
+fn geo() -> i64 { return 1 }
+fn f() -> i64 { return 0 }
+//# s2 | 拒绝 E0316 | import geo.shapes 后形参名 geo
+import geo.shapes
+fn g(geo: i64) -> i64 { return geo }
+fn f() -> i64 { return g(1) }
+//# s3 | 接受 | 同首段两个模块 import geo.shapes + import geo.lines，完整路径引用
+import geo.shapes
+import geo.lines
+fn f() -> i64 { return geo.shapes.area() + geo.lines.len() }
+//# s4 | 接受 | 同时导入父模块与子模块 import geo + import geo.shapes
+import geo
+import geo.shapes
+fn f() -> i64 { return geo.top() + shapes.area() }
+//# s5 | 待判 | 台账 D51：一个模块的末段是另一个的首段：import shapes.util + import geo.shapes，写 shapes.util.f()
+import shapes.util
+import geo.shapes
+fn f() -> i64 { return shapes.util.g() }
+//# s6 | 拒绝 E0347 | 三段路径的中间段不是前缀：import a.b.c 后写 b.c.g()
+import a.b.c
+fn f() -> i64 { return b.c.g() }
+//# s7 | 接受 | 三段路径完整限定 a.b.c.g()
+import a.b.c
+fn f() -> i64 { return a.b.c.g() }
+//# s8 | 拒绝 E0316 | 闭包形参名与导入首段同名
+import geo.shapes
+fn f() -> i64 { val h: fn(i64) -> i64 = fn(geo: i64) -> i64 { return geo }; return h(1) }
+//# s9 | 拒绝 E0316 | for 绑定名与导入首段同名
+import geo.shapes
+fn f() -> i64 { var s: i64 = 0; for geo in 0..2 { s = geo } return s }
+//# s10 | 拒绝 E0317 | 成员导入名与另一导入首段同名：import geo.shapes + import a.{geo}
+import geo.shapes
+import a.{geo}
+fn f() -> i64 { return 0 }
+//# t1 | 拒绝 E0339 | 可空接收者经 ?. 调用未知方法
+struct P { x: i64 }
+fn g(p: P?) -> i64? { return p?.nope() }
+fn f() -> i64 { return 0 }
+//# t2 | 拒绝 E0339 | 嵌套 ?. 的未知字段
+struct Q { z: i64 }
+struct P { q: Q? }
+fn g(p: P?) -> i64? { return p?.q?.zz }
+fn f() -> i64 { return 0 }
+//# t3 | 接受 | ?. 的已知字段与已知方法；`p?.m()` 现报 E0348，台账 D54
+struct P { x: i64 }
+impl P { fn m(self) -> i64 { return self.x } }
+fn g(p: P?) -> i64 { val a: i64? = p?.x; val b: i64? = p?.m(); return (a ?? 0) + (b ?? 0) }
+fn f() -> i64 { return g(null) }
+//# t4 | 拒绝 E0339 | 类型别名包裹的可空结构体经 ?. 访问未知字段
+struct P { x: i64 }
+type PA = P
+fn g(p: PA?) -> i64? { return p?.zz }
+fn f() -> i64 { return 0 }
+//# u1 | 拒绝 E0347 | 导入首段单独当值
+import geo.shapes
+fn f() -> i64 { val m: i64 = geo; return m }
+//# u2 | 拒绝 E0347 | 末段模块名作调用实参
+import geo.shapes
+fn g(x: i64) -> i64 { return x }
+fn f() -> i64 { return g(shapes) }
+//# u3 | 拒绝 E0347 | 模块路径当调用目标 geo.shapes()
+import geo.shapes
+fn f() -> i64 { return geo.shapes() }
+//# u4 | 接受 | 模块成员当函数值引用 shapes.area
+import geo.shapes
+fn f() -> i64 { val h: fn() -> i64 = shapes.area; return h() }

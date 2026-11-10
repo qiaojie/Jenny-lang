@@ -1,0 +1,10 @@
+// case: E0339-N9
+// spec: surface/01 §7、P-22 §2.6（S2.1b-4 第 3 步：用户结构体的未声明字段）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct P { x: i64 }
+fn bad(p: P) -> i64 {
+  return p.nope
+}

@@ -10,7 +10,9 @@ import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
 import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
-import { resolveModule } from "../resolve/resolver.ts";
+import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
+import { stampPackage } from "../resolve/stamp_package.ts";
+import type { PackageInfo } from "../resolve/module_paths.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
@@ -66,7 +68,7 @@ export function checkModuleReport(
         const depImpl = coreOf(dep.implFile);
         const depRes = resolveModule(depImpl, depBp);
         const depOwn = checkOwnership(
-          buildBorrowCfg(depImpl, depRes.opaque, [...depBp, ...depSubMods]),
+          buildBorrowCfg(depImpl, depRes.opaque, [...depBp, ...depSubMods], depRes.declRefs),
           externalImpls,
         );
         const shortMod = dep.module.split(".").pop() ?? "";
@@ -85,9 +87,21 @@ export function checkModuleReport(
   const core = coreOf(file);
   const coreBps = blueprints.map(coreOf);
   const allExternalDecls = [...coreBps, ...externalDecls];
-  const resolved = resolveModule(core, coreBps);
+  // 名字解析的“蓝图可用”范围是包里全部已装载的模块（含还没导入的，如 `import std.nope` 时的 `std` 各模块），不止入口导入闭包；
+  // decl_check 的声明索引仍只用导入闭包（externalDecls）
+  const loadedModules = pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m) => coreOf(m.file)) : [];
+  // 包信息（台账 D57）：当前单元所在的包，和各已装载模块所属的包，`pkg` 成员只对同包可见
+  const pkgInfo: PackageInfo = {
+    current: pkg !== null && pkg.entry !== null ? packageOf(pkg.entry) : null,
+    of: new Map(pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m): [CoreModuleFile, string] => [coreOf(m.file), packageOf(m)]) : []),
+  };
+  const resolved = resolveModule(core, coreBps, loadedModules, pkgInfo);
+  // 类型身份（S2.1b-4 D56，设计 §4.4）：被检文件与配对蓝图已在上面写过；索引范围里其余模块（依赖、同包模块，效果推导遍历 pkg.modules）
+  // 在各自的视角下写一遍。键只取决于声明所在模块，重复写的是同一个值
+  const unstamped = [...resolved.unstamped, ...(pkg !== null ? stampPackage(pkg) : [])];
+  assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
-  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics);
+  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
@@ -101,12 +115,12 @@ export function checkModuleReport(
     }
     assertTyCoverage(core, resolved.opaque, typeNames);
   }
-  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls), externalImpls);
+  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
     // 跨文件落点由 paired 通道用目标文件行渲染）
-    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg), ...inferEffects(pkg).diags]) {
+    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg, (m) => coreOf(m.file).items), ...inferEffects(pkg).diags]) {
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
     // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）

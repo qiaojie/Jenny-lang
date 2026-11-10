@@ -862,7 +862,7 @@ class Checker {
       // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
       this.unknownSites++;
-      skip("bind-ann", "gated", `${st.name}@${st.span.startLine}`);
+      skip("bind-ann", "gated", `${st.name}@${st.span.startLine} [S2.2–S2.4：存储域构造器注解，随各域放开补类型]`);
       this.checkExpr(st.init);
     } else {
       this.consumeInit(st.init, st.consuming, ty);
@@ -2254,7 +2254,7 @@ class Checker {
       // 宿主类型含 deferred 构造器（gc / shared / arena 等，CoreType 记 unknown）：字段移出的规则归各域（如 next/03 §9 第 5 条
       // 的 E0208），未放开前按 gated 免报（core/01 §1.4 第 5 条例外；与 E0221 的未知片段同口径）
       if (deferredIn(b.ty)) {
-        skip("E0214", "gated", `${cur.span.file}:${cur.span.startLine}`);
+        skip("E0214", "gated", `${cur.span.file}:${cur.span.startLine} [S2.2–S2.4：gc / shared / arena 宿主的字段移出，随各域放开补类型]`);
         return;
       }
       const dropName = this.tornTypeName(b, path.fields);
@@ -2666,7 +2666,7 @@ class Checker {
           // S1.3 验收 B4：栈 dyn / mut dyn 是借用视图——trait 名实参不在类型表里，
           // hasUnknown 的 Q4 豁免不得盖过"视图无可释放内容"判定
           if (t !== null && hasUnknown(this.model, t, this.curTypeParams) && !this.isDynTy(t)) {
-            skip("E0221", "gated", `${e.span.file}:${e.span.startLine}`);
+            skip("E0221", "gated", `${e.span.file}:${e.span.startLine} [S2.2–S2.4：含存储域构造器的类型，随各域放开补类型]`);
           }
           if (
             t !== null &&

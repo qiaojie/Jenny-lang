@@ -13,7 +13,9 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../core/ast.ts";
+import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { declKeyOfDecl } from "./type_names.ts";
+import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import type {
   Block,
@@ -141,7 +143,7 @@ function lastSeg(path: readonly string[]): string {
 function lastSegOfType(t: TypeExpr | null): string | null {
   if (t === null) return null;
   if (t.kind === "TypeRef" || t.kind === "TypeNullable") return lastSegOfType(t.inner);
-  if (t.kind === "TypeName") return lastSeg(t.path);
+  if (t.kind === "TypeName") return keyOf(t);
   return null;
 }
 
@@ -202,37 +204,41 @@ function collectNodes(pkg: LoadedPackage): {
   const typeSets = new Map<string, readonly string[]>(Object.entries(BUILTIN_TYPE_SET_ALIASES));
   const typeAliases = new Map<string, string>();
   const tlsNames = new Set<string>();
+  // 类型、trait、别名的表按声明身份（声明所在模块 + 声明名，S2.1b-4 D56）建、按类型名节点上的 `declKey` 查：
+  // 两个模块各有同名 `struct` 时不再互相覆盖字段表、类型形参表（此前后者覆盖前者，接收者类型推错、候选 impl 漏掉、E0204 少报）
   for (const m of pkg.modules) {
+    const modKey = moduleKeyOf(coreOf(m.file));
+    const dk = (name: string): string => declKeyOfDecl(modKey, name);
     for (const it of coreOf(m.file).items) {
       if (it.kind === "StaticDecl" && it.attrs.some((a) => a.name === "tls")) tlsNames.add(it.name);
       if (it.kind === "StructDecl") {
-        structTypeParams.set(it.name, it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
-        const fmap = structFields.get(it.name) ?? new Map<string, TypeExpr>();
+        structTypeParams.set(dk(it.name), it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
+        const fmap = structFields.get(dk(it.name)) ?? new Map<string, TypeExpr>();
         for (const mem of it.members) {
           if (mem.kind === "FieldDecl") fmap.set(mem.name, mem.type);
         }
-        structFields.set(it.name, fmap);
+        structFields.set(dk(it.name), fmap);
       }
       if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
-        enumNames.add(it.name);
+        enumNames.add(dk(it.name));
       }
       if (it.kind === "TypeAliasDecl") {
         if (it.targets.length > 1) {
           const cands: string[] = [];
           for (const ut of it.targets) {
             if (ut.kind === "TypeName") {
-              const nm = lastSeg(ut.path);
+              const nm = keyOf(ut);
               const sub = typeSets.get(nm);
               if (sub !== undefined) cands.push(...sub);
               else cands.push(nm);
             }
           }
-          typeSets.set(it.name, [...new Set(cands)]);
+          typeSets.set(dk(it.name), [...new Set(cands)]);
         } else if (it.targets[0]?.kind === "TypeName") {
-          const nm = lastSeg(it.targets[0].path);
+          const nm = keyOf(it.targets[0]);
           const sub = typeSets.get(nm);
-          if (sub !== undefined) typeSets.set(it.name, sub);
-          else typeAliases.set(it.name, nm);
+          if (sub !== undefined) typeSets.set(dk(it.name), sub);
+          else typeAliases.set(dk(it.name), nm);
         }
       }
     }
@@ -296,6 +302,8 @@ function collectNodes(pkg: LoadedPackage): {
       nodes.push(n);
       return n;
     };
+    const modKey2 = moduleKeyOf(coreOf(m.file));
+    const dk2 = (name: string): string => declKeyOfDecl(modKey2, name);
     for (const it of coreOf(m.file).items) {
       if (it.kind === "FnDecl") {
         const n = mk(it, null, []);
@@ -303,8 +311,8 @@ function collectNodes(pkg: LoadedPackage): {
         ctx.fnByName.set(it.name, n);
       } else if (it.kind === "ImplDecl") {
         const isTraitImpl = it.forType !== null;
-        const trait = isTraitImpl ? lastSeg(it.target.path) : "";
-        const ownerType = isTraitImpl ? (lastSegOfType(it.forType) ?? "") : lastSeg(it.target.path);
+        const trait = isTraitImpl ? keyOf(it.target) : "";
+        const ownerType = isTraitImpl ? (lastSegOfType(it.forType) ?? "") : keyOf(it.target);
         const implTps = it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
         const implArgNames = implTargetArgNames(isTraitImpl ? it.forType : it.target);
         const members: FnNode[] = [];
@@ -329,19 +337,19 @@ function collectNodes(pkg: LoadedPackage): {
         const defaults = new Map<string, FnNode>();
         for (const mem of it.members) {
           if (mem.kind !== "FnDecl") continue;
-          const n = mk(mem, it.name, traitTps, it.typeParams.filter((tp) => !tp.isConst));
+          const n = mk(mem, dk2(it.name), traitTps, it.typeParams.filter((tp) => !tp.isConst));
           pushMap(ctx.methods, mem.name, n);
           const opSym = extractOperatorSymbol(mem);
           if (mem.body !== null) {
             defaults.set(mem.name, n);
-            pushMap(traitImplMethods, `${it.name}.${mem.name}`, n);
+            pushMap(traitImplMethods, `${dk2(it.name)}.${mem.name}`, n);
             if (opSym !== null) {
               defaults.set(opSym, n);
-              pushMap(traitImplMethods, `${it.name}.${opSym}`, n);
+              pushMap(traitImplMethods, `${dk2(it.name)}.${opSym}`, n);
             }
           }
         }
-        traitDecls.set(it.name, { decl: it, module: m, defaults });
+        traitDecls.set(dk2(it.name), { decl: it, module: m, defaults });
       }
     }
     modCtx.set(m, ctx);
@@ -413,10 +421,10 @@ type TypeEnv = Map<string, InferredType>;
 function typeExprToInferred(t: TypeExpr | null, typeParams: ReadonlySet<string>): InferredType | null {
   if (t === null) return null;
   if (t.kind === "TypeRef" || t.kind === "TypeNullable") return typeExprToInferred(t.inner, typeParams);
-  if (t.kind === "TypeDyn") return { kind: "dyn", traitName: lastSeg(t.target.path) };
+  if (t.kind === "TypeDyn") return { kind: "dyn", traitName: keyOf(t.target) };
   if (t.kind === "TypeArray" || t.kind === "TypeSlice") return { kind: "seq", elem: typeExprToInferred(t.elem, typeParams) };
   if (t.kind === "TypeName") {
-    const name = lastSeg(t.path);
+    const name = keyOf(t);
     if (typeParams.has(name)) return { kind: "typeParam", tpName: name };
     const segArgs = t.segArgs[t.segArgs.length - 1] ?? [];
     if (segArgs.length === 0) return { kind: "concrete", typeName: name };
@@ -479,7 +487,7 @@ function matchTargetArg(
   }
   if (pat.kind === "TypeName") {
     if (arg.kind !== "concrete") return arg.kind === "seq" ? false : true;
-    if (lastSeg(pat.path) !== arg.typeName) return false;
+    if (keyOf(pat) !== arg.typeName) return false;
     const pArgs = pat.segArgs[pat.segArgs.length - 1] ?? [];
     const rArgs = arg.args ?? [];
     if (rArgs.length === 0) return true;
@@ -500,7 +508,7 @@ function matchImplTarget(target: TypeExpr, tps: ReadonlySet<string>, recv: Infer
   const bound = new Map<string, string>();
   if (target.kind === "TypeName") {
     if (recv.kind !== "concrete") return recv.kind !== "seq";
-    if (lastSeg(target.path) !== recv.typeName) return false;
+    if (keyOf(target) !== recv.typeName) return false;
     const pArgs = target.segArgs[target.segArgs.length - 1] ?? [];
     const rArgs = recv.args ?? [];
     if (rArgs.length === 0 || pArgs.length !== rArgs.length) return true;
@@ -557,7 +565,7 @@ function unifyParam(
     return;
   }
   if (pt.kind !== "TypeName") return;
-  const name = lastSeg(pt.path);
+  const name = keyOf(pt);
   if (tps.includes(name)) {
     if (!out.has(name)) out.set(name, arg);
     return;
@@ -634,11 +642,14 @@ function inferExprType(
     case "ConstructExpr": {
       if (e.head.kind === "ScalarHead") return { kind: "concrete", typeName: e.head.name };
       if (e.head.kind === "RecordHead") {
-        const p = e.head.type.path;
-        if (p.length >= 2 && ctx.enumNames.has(p[p.length - 2]!)) {
-          return { kind: "concrete", typeName: p[p.length - 2]! };
+        const ht = e.head.type;
+        const p = ht.path;
+        // 变体记录头 `E.V { … }`：宿主枚举是写过身份的类型（`declKey`），内建枚举没有身份、取倒数第二段
+        const hostKey = p.length >= 2 ? (ht.declKey !== undefined && ht.declSegs !== undefined && ht.declSegs < p.length ? ht.declKey : p[p.length - 2]!) : null;
+        if (hostKey !== null && ctx.enumNames.has(hostKey)) {
+          return { kind: "concrete", typeName: hostKey };
         }
-        return typeExprToInferred(e.head.type, typeParams) ?? { kind: "concrete", typeName: lastSeg(p) };
+        return typeExprToInferred(ht, typeParams) ?? { kind: "concrete", typeName: keyOf(ht) };
       }
       return null;
     }
@@ -775,7 +786,7 @@ function candidatesOfTypeParam(tpDecl: TypeParam | undefined, ctx: ModCtx): stri
   if (tpDecl.unionBounds && tpDecl.unionBounds.length > 0) {
     for (const ub of tpDecl.unionBounds) {
       if (ub.kind === "TypeName") {
-        const nm = lastSeg(ub.path);
+        const nm = keyOf(ub);
         const setMembers = ctx.typeSets.get(nm);
         if (setMembers !== undefined) out.push(...setMembers);
         else out.push(ctx.typeAliases.get(nm) ?? nm);
@@ -784,7 +795,7 @@ function candidatesOfTypeParam(tpDecl: TypeParam | undefined, ctx: ModCtx): stri
   }
   for (const b of tpDecl.bounds ?? []) {
     if (b.kind === "TypeName") {
-      const nm = lastSeg(b.path);
+      const nm = keyOf(b);
       const setMembers = ctx.typeSets.get(nm);
       if (setMembers !== undefined) out.push(...setMembers);
     }
@@ -1044,7 +1055,7 @@ function scanBlock(
 function dynTraitsOf(t: TypeExpr | null): string[] {
   if (t === null) return [];
   if (t.kind === "TypeRef" || t.kind === "TypeNullable") return dynTraitsOf(t.inner);
-  if (t.kind === "TypeDyn") return [lastSeg(t.target.path)];
+  if (t.kind === "TypeDyn") return [keyOf(t.target)];
   return [];
 }
 
@@ -1161,6 +1172,7 @@ export interface EffectReport {
 }
 
 export function inferEffects(pkg: LoadedPackage): EffectReport {
+  stampPackage(pkg); // 表按类型身份建、按身份查（S2.1b-4 D56）：节点上要有 declKey，不依赖谁先跑了检查
   const { nodes, modCtx } = collectNodes(pkg);
   for (const n of nodes) scanNode(n, modCtx.get(n.module)!, modCtx, pkg);
 
@@ -1172,7 +1184,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
       const tpDecl = n.typeParamDecls.find((tp) => tp.name === bc.tpName);
       for (const b of tpDecl?.bounds ?? []) {
         if (b.kind !== "TypeName") continue;
-        const defNode = ctx.traitDecls.get(lastSeg(b.path))?.defaults.get(bc.method);
+        const defNode = ctx.traitDecls.get(keyOf(b))?.defaults.get(bc.method);
         if (defNode !== undefined) addFullEdge(n, defNode, bc.span);
       }
     }
@@ -1202,7 +1214,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
             const tpDecl = gc.target.typeParamDecls.find((tp) => tp.name === bc.tpName);
             for (const b of tpDecl?.bounds ?? []) {
               if (b.kind !== "TypeName") continue;
-              for (const im of ctx.traitImplMethods.get(`${lastSeg(b.path)}.${bc.method}`) ?? []) {
+              for (const im of ctx.traitImplMethods.get(`${keyOf(b)}.${bc.method}`) ?? []) {
                 const prevLen = n.full.length;
                 addFullEdge(n, im, gc.span);
                 if (n.full.length > prevLen) bcChanged = true;
@@ -1310,7 +1322,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
       if (!impl.members.includes(n)) continue;
       // trait 声明模块：按名在全装载模块中找
       const traitMod = pkg.modules.find((m) =>
-        coreOf(m.file).items.some((it) => it.kind === "TraitDecl" && it.name === impl.trait),
+        coreOf(m.file).items.some((it) => it.kind === "TraitDecl" && declKeyOfDecl(moduleKeyOf(coreOf(m.file)), it.name) === impl.trait),
       );
       if (traitMod === undefined) continue;
       const tGrant = pkg.grants.get(packageOf(traitMod)) ?? new Set<string>();
@@ -1319,7 +1331,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
       if (excess.length > 0) {
         diags.push({
           code: E0506,
-          message: `impl ${impl.trait} 成员 ${n.decl.name} 推导效果集含 {${excess.join(", ")}}，超出 trait 声明包 ${pkgDisplayName(pkg, packageOf(traitMod))} 的允许效果集 {${[...tGrant].join(", ")}}`,
+          message: `impl ${impl.trait.slice(impl.trait.lastIndexOf(":") + 1)} 成员 ${n.decl.name} 推导效果集含 {${excess.join(", ")}}，超出 trait 声明包 ${pkgDisplayName(pkg, packageOf(traitMod))} 的允许效果集 {${[...tGrant].join(", ")}}`,
           fixRecipe: FIX_E0506,
           span: n.decl.span,
         });

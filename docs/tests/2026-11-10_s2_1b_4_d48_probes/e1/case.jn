@@ -1,0 +1,2 @@
+import std.io.{nope}
+fn f() { nope("x") }

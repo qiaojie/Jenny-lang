@@ -1,0 +1,2 @@
+import std.io.{println, IoError}
+fn f(e: IoError) { println("x") }

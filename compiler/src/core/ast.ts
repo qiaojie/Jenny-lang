@@ -75,7 +75,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "ext"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -153,6 +153,42 @@ export interface TypeName extends Node {
   readonly kind: "TypeName";
   readonly path: readonly string[];
   readonly segArgs: readonly (readonly TypeExpr[])[];
+  /**
+   * 类型身份（S2.1b-4 D56，设计 §3.2）：路径指到的类型声明的键 `<模块键>:<声明名>`；路径在类型之后还有成员段时（模式、构造头里的
+   * `io.IoError.BrokenPipe`）是宿主类型的键；未装载模块上的类型是 `?<完整导入路径>.<其余段>`。名字解析写，其余各层只读；
+   * 内建类型、泛型形参、`Self` 没有键（`keyOf` 取末段名，那就是内建名或作用域里的名字）。不是语法子树，同 `ty`
+   */
+  readonly declKey?: string;
+  /** 路径里“模块前缀 + 类型名”占的段数；之后的段是类型成员（变体、关联类型） */
+  readonly declSegs?: number;
+}
+
+/** 单文件（没有 `module` 头）单元的模块键（next/01 §2.2 的 `<main>`） */
+export const MAIN_MODULE_KEY = "<main>";
+
+/** 类型身份键的唯一拼法：`<模块键>:<声明名>`。将来键里加 `pkg_id` 只改这一处（设计 §3.1 第 4 条） */
+export function declKeyOf(modKey: string, name: string): string {
+  return `${modKey}:${name}`;
+}
+
+/** 一个文件的模块键：`module` 头的点分路径，没有头取 `<main>` */
+export function moduleKeyOf(file: { readonly module?: { readonly path: readonly string[] } | null }): string {
+  return file.module !== null && file.module !== undefined && file.module.path.length > 0 ? file.module.path.join(".") : MAIN_MODULE_KEY;
+}
+
+/**
+ * 取类型身份键的唯一入口：名字解析写过键就用键；没有键的只能是内建名、泛型形参、`Self`、检查器哨兵，
+ * 它们的末段名本身就是键或作用域里的名字，不会与任何用户声明的键相等（用户键必含 `:`）
+ */
+export function keyOf(t: TypeName): string {
+  return t.declKey ?? t.path[t.path.length - 1] ?? "";
+}
+
+/** 名字解析在 `TypeName` 上写身份（唯一的写入点；字段对其余各层只读） */
+export function stampDeclKey(t: TypeName, key: string, segs: number): void {
+  const w = t as { declKey?: string; declSegs?: number };
+  w.declKey = key;
+  w.declSegs = segs;
 }
 
 /** 末段泛型实参（`Vec<T>` 的 `[T]`） */
@@ -329,6 +365,16 @@ export interface LiteralExpr extends ExprBase {
 export interface IdentExpr extends ExprBase {
   readonly kind: "IdentExpr";
   readonly name: string;
+  /**
+   * 名字指向模块级声明时的身份键（S2.1b-4 D56，同 `TypeName.declKey`）：类型头的点分链（`IoError.BrokenPipe`、`Box.make()`）、
+   * 函数 / 常量 / 静态变量的引用（`open()`）。局部绑定、泛型形参、内建名没有键。名字解析写，其余各层只读
+   */
+  readonly declKey?: string;
+}
+
+/** 名字解析在 `IdentExpr` 上写身份（唯一的写入点） */
+export function stampIdentKey(e: IdentExpr, key: string): void {
+  (e as { declKey?: string }).declKey = key;
 }
 /**
  * 表达式位置的 `a::b::C` 路径（如枚举变体引用 `LexError::Eof`）。
@@ -402,6 +448,13 @@ export interface FieldExpr extends ExprBase {
   readonly kind: "FieldExpr";
   readonly target: Expr;
   readonly name: string;
+  /** 模块限定路径恰好指到的函数 / 常量 / 静态变量的身份键（`a.mk` 的 `lib.a:mk`，S2.1b-4 D56）；名字解析写，其余各层只读 */
+  readonly declKey?: string;
+}
+
+/** 名字解析在 `FieldExpr` 上写值成员的身份（唯一的写入点） */
+export function stampFieldKey(e: FieldExpr, key: string): void {
+  (e as { declKey?: string }).declKey = key;
 }
 export interface OptChainExpr extends ExprBase {
   readonly kind: "OptChainExpr"; // p?.field
@@ -434,6 +487,8 @@ export interface CatchExpr extends ExprBase {
   readonly inner: Expr;
   readonly binder: string | null;
   readonly body: Expr | Block;
+  /** S2.1b-4 第 2 步（台账 D44）：`catch` 绑定名的类型（被检式错误位的类型表达式，否则 `AnyError`），decl_check 写，借用检查只读 */
+  readonly binderTy?: Ty;
 }
 export interface IfExpr extends ExprBase {
   readonly kind: "IfExpr";
@@ -659,6 +714,12 @@ export interface ForStmt extends Node {
   readonly body: Block;
   /** S5c-3：检查器判定迭代源是 `iter fn` 调用时写入（`binary`：二元负载）；取代 sema_notes 的 forIter */
   readonly iterFn?: { readonly binary: boolean };
+  /**
+   * S2.1b-4 第 2 步（台账 D44）：循环绑定的类型——decl_check 写，借用检查只读不推。`itemTy` 是单绑定的元素类型或双绑定的下标类型，
+   * `secondTy` 是双绑定的第二个绑定；有标注取标注；定不下来（含 OPAQUE）的不写。
+   */
+  readonly itemTy?: Ty;
+  readonly secondTy?: Ty;
 }
 export interface WhileStmt extends Node {
   readonly kind: "WhileStmt";
@@ -956,7 +1017,7 @@ export type ShellScope =
   | { readonly kind: "outer" }
   | { readonly kind: "cond"; readonly cond: Expr }
   | { readonly kind: "pattern"; readonly pattern: Pattern; readonly scrutinee: Expr; readonly guard: Expr | null }
-  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr };
+  | { readonly kind: "catch"; readonly binder: string | null; readonly inner: Expr; readonly node: CatchExpr };
 export type ShellArm =
   | { readonly kind: "block"; readonly block: Block; readonly scope: ShellScope }
   | { readonly kind: "expr"; readonly expr: Expr; readonly scope: ShellScope }
@@ -988,7 +1049,7 @@ export function shellOf(e: Expr): Shell | null {
         }),
       };
     case "CatchExpr": {
-      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner };
+      const scope: ShellScope = { kind: "catch", binder: e.binder, inner: e.inner, node: e };
       return {
         form: "catch",
         scrutinee: null,

@@ -1,0 +1,37 @@
+// case: E0345-P18
+// spec: core/01 §1.4；surface/02 §4、§7 第 4、7 条（S2.1b-4 D56 批 4 矩阵）：W1 本地声明（含 lib 依赖，同名本地 impl 不得被孤儿规则误报） × 7 种使用位置（标注、形参与返回、值位置变体、模式变体、关联函数、构造头、泛型实参与可空），同一个声明的不同写法互相赋值、传参、返回都接受
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+error Msg { X, Y }
+struct Box { v: i64 }
+impl Box {
+  fn make(v: i64) -> Box { return Box { v: v } }
+}
+fn mk() -> Msg { return Msg.X }
+
+fn p1() -> i64 {
+  val x: Msg = Msg.X
+  return 1
+}
+fn p2id(x: Msg) -> Msg { return x }
+fn p2() -> Msg { return p2id(mk()) }
+fn p3() -> Msg { return Msg.X }
+fn p4(e: Msg) -> i64 {
+  return match e {
+    Msg.X -> 1
+    Msg.Y -> 2
+  }
+}
+fn p4b(e: Msg) -> i64 {
+  if e is Msg.X { return 1 }
+  return 0
+}
+fn p5() -> Box { return Box.make(1) }
+fn p6() -> Box { return Box { v: 1 } }
+fn p7a(own v: Vec<Msg>) -> Vec<Msg> { return v }
+fn p7b(e: Msg?) -> Msg? { return e }

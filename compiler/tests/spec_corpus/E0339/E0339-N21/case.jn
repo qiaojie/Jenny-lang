@@ -1,0 +1,10 @@
+// case: E0339-N21
+// spec: core/01 §1.4；surface/02 §7 第 7 条（变异 N6，S2.1b-4 D56 批 1）：已装载模块 std.io 上的函数调用结果（`println` 返回 unit）再取不存在的成员：已知类型上访问不存在的成员
+// expect: E0339
+// mode: known
+// known: 检查器推不出已装载模块上调用结果的类型，今天报 E0348（能力缺口）；期望按规范写 E0339。杀 N6 靠 E34 的独立判定（被接受单元里已装载模块上的 external 放行为 0），不靠码
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+fn f() -> i64 { return io.println("x").nope }

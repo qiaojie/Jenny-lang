@@ -1,0 +1,15 @@
+// case: E0350-P2
+// spec: surface/02 §7 第 7 条（台账 D51 近邻正例）：同上两个导入，写完整路径无歧义
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员驱动未装载包
+
+import shapes.util
+import geo.shapes
+
+fn good() -> i64 {
+  val a: i64 = geo.shapes.area(1)
+  val b: i64 = shapes.util.size(2)
+  return 1
+}

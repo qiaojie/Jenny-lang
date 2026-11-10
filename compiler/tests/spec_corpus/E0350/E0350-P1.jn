@@ -1,0 +1,14 @@
+// case: E0350-P1
+// spec: surface/02 §7 第 7 条（台账 D43）：只有一个模块以该末段命名时，末段限定无歧义；与另一个模块的完整路径共存
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.*、ui.core.* 驱动未装载包
+
+import geo.shapes
+import ui.core
+
+fn f(p: shapes.Point, q: ui.core.Cell) -> i64 {
+  val a: i64 = shapes.area(1) + core.size(2) + ui.core.size(3)
+  return 1
+}

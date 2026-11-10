@@ -1,0 +1,11 @@
+// case: E0347-N5
+// spec: surface/02 §7 第 7 条（台账 D48）：已装载模块（`std.io` 蓝图可用）的未知成员按蓝图查，查不到报 E0347，不再当外部成员放行——值位置 `io.nope`
+// expect: E0347
+// mode: run
+// milestone: M5
+
+import std.io
+
+fn f() {
+  io.nope("x")
+}

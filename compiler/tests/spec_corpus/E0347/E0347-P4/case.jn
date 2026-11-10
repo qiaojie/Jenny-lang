@@ -1,0 +1,13 @@
+// case: E0347-P4
+// spec: surface/02 §7 第 7 条（台账 D48 近邻正例）：已装载模块的真实成员——函数、错误类型，末段与完整路径都可见
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 驱动合成不出路径类型 io.IoError 的实参
+
+import std.io
+
+fn f(e: io.IoError, g: std.io.IoError) {
+  io.println("x")
+  std.io.println("y")
+}

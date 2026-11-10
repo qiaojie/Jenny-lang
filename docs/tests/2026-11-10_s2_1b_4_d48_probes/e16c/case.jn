@@ -1,0 +1,2 @@
+import std.io
+fn f() -> i64 { val e: io.IoError = io.IoError.Nope; return 0 }

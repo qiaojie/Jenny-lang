@@ -1,0 +1,10 @@
+module case
+import lib.a
+struct Box { v: Vec<i64> }
+impl Box {
+  fn eat(own self) -> i64 { return 1 }
+}
+fn bad(own x: Box) -> i64 {
+  val k: i64 = x.eat()
+  return x.eat()
+}

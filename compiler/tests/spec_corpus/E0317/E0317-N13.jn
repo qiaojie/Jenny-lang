@@ -1,0 +1,10 @@
+// case: E0317-N13
+// spec: surface/02 §7 第 3 条（台账 D47）：导入路径的首段与同层的类型声明同名——`import geo.shapes` 之后的顶层 `struct geo`
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+
+struct geo { x: i64 }

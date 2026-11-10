@@ -1,0 +1,13 @@
+// case: E0350-N1
+// spec: surface/02 §7 第 7 条（台账 D43，2026-11-10 用户裁定）：末段同名的两个模块同时导入后，值位置只写末段 `shapes.area()` 有歧义
+// expect: E0350
+// mode: run
+// milestone: M5
+
+import geo.shapes
+import ui.shapes
+
+fn f() -> i64 {
+  val a: i64 = shapes.area(1)
+  return 1
+}

@@ -1,0 +1,3 @@
+module case
+import lib.x.{secret}
+fn go() -> i64 { return secret() }

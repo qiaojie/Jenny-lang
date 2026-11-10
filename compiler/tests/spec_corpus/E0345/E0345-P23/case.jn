@@ -1,0 +1,13 @@
+// case: E0345-P23
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 批 4 别名）：`type E = a.Msg` 展开后身份保持，与 `lib.a.Msg` 互相赋值、值位置变体
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+type E = a.Msg
+fn f(x: E) -> lib.a.Msg { return x }
+fn g() -> a.Msg { return E.X }
+fn h(x: a.Msg) -> E { return x }

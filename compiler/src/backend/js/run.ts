@@ -168,7 +168,8 @@ export function collectDecls(asts: readonly ModuleFile[]): Decls {
   const d: Decls = { fns: new Map(), structs: new Map(), enums: new Map() };
   for (const ast of asts) {
     for (const it of ast.items) {
-      if (it.kind === "FnDecl" && it.body !== null) d.fns.set(it.name, it);
+      // 两个模块里同名的函数都要能被驱动：后来者换个键（`名#序号`），`fns.values()` 仍是全部；按名取（`--fn`）取第一个
+      if (it.kind === "FnDecl" && it.body !== null) d.fns.set(d.fns.has(it.name) ? `${it.name}#${d.fns.size}` : it.name, it);
       if (it.kind === "StructDecl") d.structs.set(it.name, it);
       if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") d.enums.set(it.name, it);
     }
@@ -338,7 +339,7 @@ export function driveRet(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { out
 }
 
 function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: TestOutcome; value: string | undefined } {
-  const f = ld.fns[decl.name];
+  const f = ld.fns[`@${decl.span.file}:${decl.span.startLine}:${decl.span.startCol}`] ?? ld.fns[decl.name];
   if (f === undefined) return { outcome: { name: decl.name, kind: "unrunnable", detail: "未生成" }, value: undefined };
   if (decl.typeParams.length > 0) return { outcome: { name: decl.name, kind: "unrunnable", detail: "泛型函数" }, value: undefined };
   const rt = ld.rt;

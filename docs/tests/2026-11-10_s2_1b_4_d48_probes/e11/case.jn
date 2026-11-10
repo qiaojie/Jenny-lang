@@ -1,0 +1,2 @@
+import std.io
+fn f() -> i64 { return io }

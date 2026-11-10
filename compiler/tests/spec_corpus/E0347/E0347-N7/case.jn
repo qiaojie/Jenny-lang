@@ -1,0 +1,11 @@
+// case: E0347-N7
+// spec: surface/02 §7 第 7 条（台账 D48）：没有导入的路径 `std.nope.println`（只导入了 `std.io`）
+// expect: E0347
+// mode: run
+// milestone: M5
+
+import std.io
+
+fn f() {
+  std.nope.println("x")
+}

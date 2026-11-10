@@ -1,7 +1,8 @@
 // case: W0708-P1
 // spec: next/02 §6.1、§8.1
 // expect: -
-// mode: gap
+// mode: known
+// known: S2.1b-4 D48：`import std.fiber` / `import std.sync` 在导入处查不到（阶段 1 的 `std` 没有这些模块，随 S3 的并发库落地），先报 E0347；规则本身（本用例要测的码）仍待实现，原 gap 语义不变
 // milestone: M6
 // vnext: true
 

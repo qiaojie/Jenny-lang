@@ -1,0 +1,9 @@
+// case: E0347-N20
+// spec: surface/02 §7 第 7 条第 2 款（台账 D58，S2.1b-4 D56 批 1；探针 f2）：模块限定的类型当值用，无标注 `val x = io.IoError`：报名字错误，不报 E0311
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+fn f() { val x = io.IoError }
