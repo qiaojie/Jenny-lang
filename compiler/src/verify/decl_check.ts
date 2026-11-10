@@ -67,7 +67,7 @@ interface Noted<T> {
   readonly ph?: readonly boolean[];
 }
 import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
-import type { ModuleRef } from "../resolve/module_paths.ts";
+import type { DeclRef } from "../resolve/module_paths.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 
 /**
@@ -1469,7 +1469,7 @@ export function checkDeclRules(
   fileStem: string | null = null,
   priorDiags: readonly SemaDiagnostic[] = [],
   /** resolver 对蓝图可用的模块限定路径的解析结果（D48）：成员那一段起的每个链节点 → 声明 + 种类 + 成员之后的段。decl_check 只消费它，不再自己解析模块路径 */
-  modRefs: ReadonlyMap<object, ModuleRef> = new Map(),
+  declRefs: ReadonlyMap<object, DeclRef> = new Map(),
 ): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
@@ -3853,7 +3853,7 @@ export function checkDeclRules(
   const checkFieldAccess = (e0: Extract<Expr, { kind: "FieldExpr" | "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
     // 模块限定路径（D48）：成员那一节点本身由 resolver 按蓝图解析过；类型成员之后的一段与本地类型同判
     const e = canonChain(e0) as Extract<Expr, { kind: "FieldExpr" | "OptChainExpr" }>;
-    if (e === e0 && modRefs.get(e0)?.rest.length === 0) return;
+    if (e === e0 && declRefs.get(e0)?.rest.length === 0) return;
     // P-23：iter fn 调用的链式位由 E0349 覆盖——非值调用不再级联 E0339
     if (iterCallInfo(e.target, env) !== null) return;
     if (e.kind === "FieldExpr" && e.target.kind === "IdentExpr" && !env.has(e.target.name) && !idx.constDecls.has(e.target.name) && !ctx.constParams.has(e.target.name)) {
@@ -4633,7 +4633,7 @@ export function checkDeclRules(
       case "ResultExpr": return ctx.ret;
       case "FieldExpr": {
         // 模块限定路径（D48）：成员那一节点——常量 / 静态按声明类型，函数按 fn 类型，类型不是值；类型成员之后的一段与本地 `T.X` 同判
-        const mr = modRefs.get(e);
+        const mr = declRefs.get(e);
         if (mr !== undefined) {
           if (mr.rest.length === 0) {
             const d = mr.member.decl;
@@ -5887,12 +5887,12 @@ export function checkDeclRules(
       }
     }
   }
-  // ---- 模块限定路径（D48）：解析在 resolver（`resolve/module_paths.ts` 的 `ModulePaths`，唯一入口），这里只消费 `modRefs` ----
+  // ---- 模块限定路径（D48）：解析在 resolver（`resolve/module_paths.ts` 的 `ModulePaths`，唯一入口），这里只消费 `declRefs` ----
   /** 点分链上有节点已被解析到已装载模块里的声明（蓝图可用）。这类路径上的“推不出”不是外部成员（蓝图可用），按 E0348 收口，不留放行出口 */
   const onResolvedModule = (e: Expr): boolean => {
     let cur: Expr = e;
     for (;;) {
-      if (modRefs.has(cur)) return true;
+      if (declRefs.has(cur)) return true;
       if (cur.kind === "FieldExpr" || cur.kind === "OptChainExpr") cur = cur.target;
       else if (cur.kind === "CallExpr") cur = cur.callee;
       else return false;
@@ -5900,7 +5900,7 @@ export function checkDeclRules(
   };
   /** 模块限定路径指向的自由函数声明（成员那一节点上、之后没有段；成员须 pub，resolver 已按可见成员解析） */
   const modFnOf = (c: Expr & { kind: "FieldExpr" }): FnDecl | null => {
-    const r = modRefs.get(c);
+    const r = declRefs.get(c);
     return r !== undefined && r.rest.length === 0 && r.member.kind === "fn" && r.member.decl?.kind === "FnDecl" ? r.member.decl : null;
   };
   /**
@@ -5911,7 +5911,7 @@ export function checkDeclRules(
   const hostRewrites = new WeakMap<object, Expr>();
   const canonChain = (e: Expr): Expr => {
     if (e.kind !== "FieldExpr") return e;
-    const r = modRefs.get(e);
+    const r = declRefs.get(e);
     if (r === undefined || r.member.kind !== "type" || r.rest.length !== 1) return e;
     let syn = hostRewrites.get(e);
     if (syn === undefined) {

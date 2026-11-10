@@ -18,7 +18,7 @@ import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, ReturnSpec, 
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_HOSTS } from "../verify/predicates.ts";
-import { ModulePaths, type MemberKind, type ModuleRef, type PackageInfo } from "./module_paths.ts";
+import { ModulePaths, type MemberKind, type DeclRef, type PackageInfo } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -38,7 +38,7 @@ export interface ResolveResult {
   /** desugar 应按 opaque 引用处理的 FieldExpr 节点 */
   readonly opaque: Set<object>;
   /** 蓝图可用的模块限定路径的解析结果（D48）：成员那一段起的每个链节点 → 声明 + 种类 + 成员之后的段；decl_check 只消费它 */
-  readonly modRefs: Map<object, ModuleRef>;
+  readonly declRefs: Map<object, DeclRef>;
   readonly diagnostics: ResolveDiagnostic[];
   /** 类型身份覆盖（S2.1b-4 D56）：没写 `declKey` 又不是内建名 / 泛型形参 / `Self` / 已报错位置的 `TypeName`；应为空，非空是内部错误（`assertTypeKeys`） */
   readonly unstamped: readonly TypeName[];
@@ -165,7 +165,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   // 模块路径的单一解析入口（S2.1b-4 D48 结构修复）：引用处、类型位置、导入处、成员导入都走 ModulePaths；
   // 蓝图可用的模块按蓝图逐段解析，蓝图不可用才是外部成员（surface/02 §7 第 7 条）
   const paths = new ModulePaths(file, blueprints, loaded, pkgs);
-  let modRefs = new Map<object, ModuleRef>();
+  let declRefs = new Map<object, DeclRef>();
   const importKinds = new Map<ImportDecl, ReadonlyMap<string, MemberKind>>();
   /** 模块类型作用域（设计 §4.2）：本模块（当前文件与配对蓝图）声明的类型、成员导入的类型 → 类型身份键。泛型形参、`Self` 不在其中 */
   const typeKeys = new Map<string, string>();
@@ -420,10 +420,10 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           else if (r.member.kind === "type" && r.rest.length === 0) diag(E0347, `\`${segs.join(".")}\` 是类型，不是值`, FIX_E0347, outer.span);
           // 解析结果挂在成员那一段起的每个链节点上，decl_check 只消费它
           const memberIdx = segs.length - 1 - r.rest.length; // 成员在 segs 里的下标
-          for (let j = memberIdx; j < segs.length; j++) modRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
+          for (let j = memberIdx; j < segs.length; j++) declRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
           // 成员之前的模块前缀节点（`std.io.println` 里的 `std.io`）同样登记成“模块”，decl_check 不把它当字段访问再判一遍
           for (let j = 1; j < memberIdx; j++) {
-            modRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
+            declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
           }
         }
         break;
@@ -746,13 +746,13 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   // 配对蓝图里的类型名同样要有身份（decl_check 的索引包含蓝图的声明）。蓝图自己的名字问题由蓝图那一侧的检查报，这里静默，
   // 侧表也不写（链分类、opaque、解析结果只对被检的文件有意义）
   if (blueprints.length > 0) {
-    const saved = { chains, opaque, modRefs, muted };
+    const saved = { chains, opaque, declRefs, muted };
     chains = new Map();
     opaque = new Set();
-    modRefs = new Map();
+    declRefs = new Map();
     muted = true;
     for (const f of blueprints) for (const d of f.items) walkTop(top, d);
-    ({ chains, opaque, modRefs, muted } = saved);
+    ({ chains, opaque, declRefs, muted } = saved);
   }
   // 覆盖：语法子树里没被 checkTypeName 走到的 TypeName（遍历漏了一类位置）也算没写身份
   const missed: TypeName[] = [];
@@ -765,7 +765,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   };
   scan(file.items);
   for (const f of blueprints) scan(f.items);
-  return { chains, opaque, modRefs, diagnostics, unstamped: [...unstamped, ...missed] };
+  return { chains, opaque, declRefs, diagnostics, unstamped: [...unstamped, ...missed] };
 }
 
 /** 模块级声明登记（类型 / 值声明 / 模块 / 外部成员）与变体表 */

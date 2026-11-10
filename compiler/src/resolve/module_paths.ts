@@ -3,7 +3,7 @@
 //
 // 蓝图可用（模块已装载）时，模块限定路径、成员导入名、`import` 本身都在这里逐段解析到蓝图里的声明；
 // 蓝图不可用的模块才是“外部成员”（surface/02 §7 第 7 条）。resolver 用它报名字问题（`E0347` / `E0350`），
-// 把解析结果交给 decl_check（`ModuleRef`），decl_check 不再自己解析一遍路径。
+// 把解析结果交给 decl_check（`DeclRef`），decl_check 不再自己解析一遍路径。
 //
 // 可见性（台账 D57）：`pub` 公开，`pkg` 仅同包，无修饰符是模块内私有（surface/02 §1、§4.3）。
 //
@@ -41,7 +41,7 @@ export type PathResult =
   | { readonly kind: "missing"; readonly message: string };
 
 /** 交给 decl_check 的解析结果（挂在点分链最外层 FieldExpr 上） */
-export interface ModuleRef {
+export interface DeclRef {
   readonly member: ModuleMember;
   readonly rest: readonly string[];
 }
