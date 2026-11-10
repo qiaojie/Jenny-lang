@@ -5450,7 +5450,9 @@ export function checkDeclRules(
    * 名字解析已把类型指到一个声明（键含 `:`）、或根本没有身份的用户类型名，都不是外部成员——宿主解析不出就是 E0348，不放行（失败关闭，设计 §5.1 第 5 条）
    */
   const isExternalType = (t: TypeName): boolean =>
-    (t.declKey !== undefined && t.declKey.startsWith("?")) || nomName(t).includes("~?") || nomName(t) === "<ext_opaque>" || importedNames.has(nomName(t));
+    (t.declKey !== undefined && t.declKey.startsWith("?")) || nomName(t).includes("~?") || nomName(t) === "<ext_opaque>" || importedNames.has(nomName(t)) ||
+    // 名字解析已经报过未声明的名字（E0347）：没有身份的类型名就是那个未声明的名字，程序本来就被拒绝，不再叠报 E0348
+    (t.declKey === undefined && priorDiags.some((d) => d.code.startsWith("E0347")));
   /** 确证不同：蓝图不可用的外部类型与本模块声明的类型（设计 §10 裁定 3 选项 C）；与内建类型、其他外部类型证明不了，不在此列 */
   const provablyDistinct = (x: string, y: string): boolean =>
     (x.includes("~?") && idx.localTypes.has(y)) || (y.includes("~?") && idx.localTypes.has(x));
