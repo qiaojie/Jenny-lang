@@ -337,7 +337,10 @@ export class JsGen {
         if (it.kind === "BlueprintAssert") tests.push(this.emitAssert(it, `A_${tests.length}_${i}`));
       });
     }
-    const fnTable = [...this.fns.entries()].map(([n, f]) => `${JSON.stringify(n)}: ${f.js}`).join(", ");
+    // 函数表按唯一名；另按声明位置登记一份（`@文件:行:列`）——驱动按声明找函数，两个模块里同名的函数唯一名不同，裸名找不到
+    const fnTable = [...this.fns.entries()]
+      .flatMap(([n, f]) => [`${JSON.stringify(n)}: ${f.js}`, `${JSON.stringify(`@${f.decl.span.file}:${f.decl.span.startLine}:${f.decl.span.startCol}`)}: ${f.js}`])
+      .join(", ");
     this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
     this.emit(`};`, 0);
     const qc = this.queryCtx();
@@ -1032,10 +1035,10 @@ export class JsGen {
   private implInfoOf(d: ImplDecl): ImplEntityInfo {
     const cached = this.implEntities.get(d);
     if (cached !== undefined) return cached;
-    const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs } as TypeExpr);
+    const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
     const tpSet = new Set(d.typeParams.map((tp) => tp.name));
     const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n));
-    const trait = d.forType !== null ? d.target.path.join(".") : "";
+    const trait = d.forType !== null ? nomName(d.target) : "";
     const id = `${trait}|${serPat(pat)}`;
     const tag = `i${this.implEntityN++}`;
     const topArgs = pat.k === "t" ? pat.args : [];

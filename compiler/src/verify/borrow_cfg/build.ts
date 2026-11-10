@@ -118,7 +118,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
       // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
       if (t.ctor === "heap" && t.inner.kind === "TypeDyn") {
-        return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: t.inner.target.path.join("."), args: [] }] } };
+        return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: [] }] } };
       }
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
         const f = t.inner;
@@ -150,7 +150,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       return unknown();
     case "TypeDyn":
       // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名）；借用语义由检查侧承担
-      return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: t.target.path.join("."), args: [] }] };
+      return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: nomName(t.target), args: [] }] };
   }
 }
 
@@ -958,7 +958,7 @@ function variantInfos(d: EnumDecl | ErrorDecl): VariantInfo[] {
 function implTarget(d: ImplDecl): CoreType {
   const t =
     d.forType ??
-    ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, span: d.target.span } as TypeExpr);
+    ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, span: d.target.span, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
   return coreType(t) ?? unknown();
 }
 

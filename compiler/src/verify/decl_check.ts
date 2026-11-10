@@ -349,11 +349,12 @@ export function expandAliasWithMap(
   };
   switch (t.kind) {
     case "TypeName": {
-      const name = t.path[t.path.length - 1] ?? "";
+      const name = nomName(t);
       // S5b0（S5 设计 §3.2）：全部路径段上的类型实参都展开，不只末段
       const segArgs = t.segArgs.map((sa) => sa.map((a) => expandAliasWithMap(a, typeAliases, seen)));
       const expandedArgs = segArgs[segArgs.length - 1] ?? [];
-      const alias = t.path.length === 1 ? typeAliases.get(name) : undefined;
+      // 别名按声明查：成员导入的 `AM`、模块限定的 `b.AM`、完整路径 `lib.b.AM` 指向同一个别名（写过身份的，路径全是“模块前缀 + 类型名”即是类型本身）
+      const alias = t.path.length === 1 || (t.declKey !== undefined && t.declSegs === t.path.length) ? typeAliases.get(name) : undefined;
       if (alias !== undefined && !seen.has(name) && alias.targets.length === 1 && alias.typeParams.length === expandedArgs.length) {
         const nextSeen = new Set(seen);
         nextSeen.add(name);
@@ -787,7 +788,7 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
           head: patBucket(target),
           tps: [...d.typeParams.map((tp) => tp.name), ...implicit],
           malformed,
-          trait: d.forType !== null ? d.target.path.join(".") : null,
+          trait: d.forType !== null ? nomName(d.target) : null,
           forType: ownerT,
         });
       }
@@ -1530,13 +1531,13 @@ export function checkDeclRules(
   const tyNoteKey = (t: TypeExpr | null): string => {
     if (t === null) return "~";
     switch (t.kind) {
-      case "TypeName": return `N:${t.path.join(".")}<${(t.segArgs[t.segArgs.length - 1] ?? []).map(tyNoteKey).join(",")}>`;
+      case "TypeName": return `N:${t.declKey !== undefined ? nomName(t) : t.path.join(".")}<${(t.segArgs[t.segArgs.length - 1] ?? []).map(tyNoteKey).join(",")}>`;
       case "TypeConstArg": return `C:${t.expr.kind === "LiteralExpr" ? t.expr.value : t.expr.kind}`;
       case "TypeArray": return `A:${t.lenExpr !== undefined ? tyNoteKey({ kind: "TypeConstArg", expr: t.lenExpr, span: t.span } as TypeExpr) : t.len}*${tyNoteKey(t.elem)}`;
       case "TypeSlice": return `S:${tyNoteKey(t.elem)}`;
       case "TypeNullable": return `Q:${tyNoteKey(t.inner)}`;
       case "TypeRef": return `R:${t.ctor}:${tyNoteKey(t.inner)}`;
-      case "TypeDyn": return `D:${t.target.path.join(".")}`;
+      case "TypeDyn": return `D:${nomName(t.target)}`;
       case "TypeFn": return `F:${t.params.map(tyNoteKey).join(",")}->${tyNoteKey(t.ret.type)}`;
       default: return `?:${t.kind}`;
     }
@@ -2129,7 +2130,7 @@ export function checkDeclRules(
       return;
     }
     if (dynWant === null) return;
-    const traitName0 = dynWant.target.path.join(".");
+    const traitName0 = nomName(dynWant.target);
     const eraseTy = act.kind === "TypeRef" ? act.inner : act;
     const dynPass = eraseTy.kind === "TypeDyn"
       || (eraseTy.kind === "TypeName" && (nomName(eraseTy) === "dyn" || nomName(eraseTy) === "mutdyn"));
@@ -3961,13 +3962,16 @@ export function checkDeclRules(
       }
       if (BUILTIN_HOSTS.has(tname)) {
         diag(E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
-      } else if (idx.structs.has(tname) || idx.onlyEnums.has(tname)) {
-        // S2.1b-4 第 3 步（P-22 §2.6）：用户类型的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
+      } else if (idx.structs.has(tname) || idx.enums.has(tname)) {
+        // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
         if (!memberVisible(tname, e.name) && selectMemberProvider(idx, e.name, bt) === null) {
           diag(E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
         }
+      } else if (bt.declKey !== undefined && bt.declKey.includes(":") && !bt.declKey.startsWith("?")) {
+        // 名字解析已指到一个声明、索引里却没有它：不是外部成员，不放行（失败关闭，设计 §5.1 第 5 条）
+        unresolvedHost(e.target, env, e.span, "字段访问接收者");
       } else {
-        skip("E0339", "external", siteOf(e.span)); // 外部类型：surface/02 §7 第 7 条
+        skip("E0339", "external", siteOf(e.span)); // 外部类型（蓝图不可用）：surface/02 §7 第 7 条
       }
     }
   };
@@ -6012,7 +6016,9 @@ export function checkDeclRules(
                 if (!memberVisible(cname, x.name)) { verdict = "reported"; break; }
               }
             } else if (!hostVisible(h)) {
-              verdict = "external";
+              // 失败关闭（设计 §5.1 第 5 条）：名字解析已把类型指到一个声明（键含 `:`）却查不到它，不是外部成员——外部成员只有蓝图不可用的
+              // 模块上的类型（`?` 键）和没有身份的名字；宿主解析不出又不是外部的，落到末尾的 E0348，不放行
+              verdict = bt.declKey !== undefined && bt.declKey.includes(":") && !bt.declKey.startsWith("?") ? null : "external";
             } else if (!memberVisible(h, x.name) && idx.variants.get(`${h}.${x.name}`) === undefined) {
               verdict = "reported";
             } else {
@@ -8242,7 +8248,7 @@ export function checkDeclRules(
       // S1.3 验收 M3：`impl Trait for C` 的 self 定型为 for 后的具体类型（d.target 是 trait 名）
       const selfT: TypeExpr =
         d.forType ??
-        ({ kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span } as TypeExpr);
+        ({ kind: "TypeName", path: [...d.target.path], segArgs: d.target.segArgs.map((a) => [...a]), span: d.target.span, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
       const ownerName = selfT.kind === "TypeName" ? nomName(selfT) : typeHeadName(selfT);
       // P-24：impl 实体提前取——重复判定按结构目标（`impl Tr for Vec<i64>`/`Vec<u8>` 不同实体）
       const me = idx.implEntities.find((x) => x.decl === d);
@@ -8274,7 +8280,7 @@ export function checkDeclRules(
         }
       }
       // S1-7：错误类型的 impl 禁止定义合成方法族（除 `message` 可覆写）；命中即 E0218
-      const ownerDecl = idx.enums.get(d.target.path[d.target.path.length - 1]);
+      const ownerDecl = idx.enums.get(nomName(d.target));
       if (ownerDecl !== undefined && ownerDecl.kind === "ErrorDecl") {
         for (const m of d.members) {
           if (m.kind === "FnDecl" && (SYNTH_ERROR_METHODS as readonly string[]).includes(m.name)) {
@@ -8702,7 +8708,7 @@ function checkTraitImpl(
   diag: (code: string, msg: string, span: SourceSpan) => void,
   isImported: (name: string) => boolean,
 ): void {
-  const tname = d.target.path[d.target.path.length - 1];
+  const tname = nomName(d.target);
   const tr = idx.traits.get(tname);
   if (tr === undefined) {
     // 未知名按 Q4 不连坐（名称解析层另报）；解析到非 trait 声明才报"目标不是 trait"
@@ -8716,13 +8722,13 @@ function checkTraitImpl(
     return;
   }
   const ownerT = d.forType!;
-  const ownerName = ownerT.kind === "TypeName" ? ownerT.path[ownerT.path.length - 1] : keyOf(ownerT);
+  const ownerName = ownerT.kind === "TypeName" ? nomName(ownerT) : keyOf(ownerT);
   // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
   const assoc = new Map<string, TypeExpr>();
   for (const m of d.members) if (m.kind === "AssocTypeBinding") assoc.set(m.name, m.bound);
   // `delegate Trait to self.x` 合成整个协议（impl 块内或目标类型结构体内均可声明）
-  const delegated = d.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tr.name)
-    || idx.structs.get(ownerName)?.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tr.name) === true;
+  const delegated = d.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tname)
+    || idx.structs.get(ownerName)?.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tname) === true;
   for (const mem of tr.members) {
     if (mem.kind === "AssocTypeDecl") {
       // S1-10：trait 的每个关联类型须在 impl 中有绑定（delegate 合成的协议整体豁免）

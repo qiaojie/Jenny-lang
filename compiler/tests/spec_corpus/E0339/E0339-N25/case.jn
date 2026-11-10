@@ -1,0 +1,11 @@
+// case: E0339-N25
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 a4）：模块限定的类型别名 b.AM 展开到 lib.a 的 error Msg，x.nope 报 E0339（不放行）
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+import lib.b
+fn f(x: b.AM) -> i64 { return x.nope }

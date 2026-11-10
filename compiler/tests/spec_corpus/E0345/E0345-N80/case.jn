@@ -1,0 +1,11 @@
+// case: E0345-N80
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 a0，对照）：成员导入的别名 AM 展开，进 lib.b.Bmsg 位置报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+import lib.b.{AM}
+fn f(x: AM) -> lib.b.Bmsg { return x }

@@ -114,6 +114,14 @@ test("D56 运行期（多模块）：同包两个模块各有同名 struct、同
   assert.deepEqual(r.outcomes.map((o) => o.kind), ["pass"]);
 });
 
+test("D56 驱动（多模块）：jenny run --all 按声明位置找函数，两个模块里同名的 mk、get 都被驱动并通过", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_multimod");
+  const r = jennyRun(join(dir, "case.jn"), ["--all"]);
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["get", "get", "main", "mk", "mk"]);
+  assert.ok(r.outcomes.every((o) => o.kind === "pass"), JSON.stringify(r.outcomes));
+});
+
 test("D56 运行期（单模块）：蓝图断言 `=> err(Msg)` 比较运行期错误类型标签，本地类型的标签不变", () => {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_err_label");
   const r = jennyRun(join(dir, "case.jn"), []);

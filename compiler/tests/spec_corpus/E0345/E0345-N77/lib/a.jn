@@ -1,0 +1,13 @@
+module lib.a
+import std.io
+pub error Msg { X, Y }
+pub struct Box { pub w: i64 }
+impl Box {
+  pub fn make(w: i64) -> Box { return Box { w: w } }
+  pub fn get(self) -> i64 { return self.w }
+}
+pub struct Res { pub v: Vec<i64> }
+pub fn mk() -> Msg { return Msg.X }
+pub fn fail() -> i64 ! Msg { raise Msg.Y }
+pub fn noisy() -> i64 { io.println("a"); return 1 }
+pub fn take(m: Msg) -> i64 { return 1 }

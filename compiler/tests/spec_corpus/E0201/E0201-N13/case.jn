@@ -1,0 +1,17 @@
+// case: E0201-N13
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-4 D56 返工；验收线探针 k7）：真实标准库 import std.net 加本地 struct TcpStream：own self 连调两次 E0201，self.nope E0339
+// expect: E0201, E0339
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+import std.net
+struct TcpStream { v: Vec<i64> }
+impl TcpStream {
+  fn eat(own self) -> i64 { return 1 }
+  fn peek(self) -> i64 { return self.nope }
+}
+fn bad(own x: TcpStream) -> i64 {
+  val k: i64 = x.eat()
+  return x.eat()
+}
