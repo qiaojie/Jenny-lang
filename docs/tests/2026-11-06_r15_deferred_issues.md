@@ -77,6 +77,7 @@
 | **D56** | S2.1b-4 D48 验收（本线第二批探针 `f1`、`f3`、`f7`、`h1`、`h6`、`f1c`） | **类型身份按裸名：** `decl_check` 的类型索引按裸名建，`typeSame` 对 `TypeName` 只比末段名与逐段泛型实参段数。D48 的 `canonChain` 把 `io.IoError.X` 改写成本地裸名 `IoError.X` 再判，于是：① 本地 `error IoError { BrokenPipe }` 时 `fn f() -> IoError { return io.IoError.BrokenPipe }` 接受、零 skip（类型混淆被当作证明过）；② `val x: io.IoError = io.IoError.BrokenPipe`、`return std.io.IoError.BrokenPipe`、`g(io.IoError.BrokenPipe)` 报 “`IoError` 不能进入 `IoError`”（误拒），不标注时报 `E0311`（本地 `val x = K.A` 零诊断）。D48 之前这些都走 `capability` 放行 | 否（类型层接受了错型程序，运行期未验证） | 报告 §11.3、[第二批探针](./2026-11-10_s2_1b_4_d48_round2_probes/README.md) | S2.1b-4（`T-20261110-s2-1b-4-d56`） | 类型身份按声明：resolver 给类型位置的 `TypeName` 挂解析结果，`decl_check` 的类型索引与 `typeSame` 以“模块路径 + 名字”作键，删除 `canonChain` | 待修（2026-11-10 用户确认按报告 §11.4 做；`canonChain` 判补丁，不保留） |
 | **D57** | S2.1b-4 D48 验收（本线探针 `g2`；变异 N10） | `ModulePaths.members` 不分包把 `pkg` 成员一律算可见：依赖包 `lib` 的 `pkg fn secret`，`import lib.x` 后 `x.secret()` 接受（成员导入能报 `E0504`）。私有成员的不可见也没有用例（N10 存活）。起点相同 | 否 | 报告 §11.3 | S2.1b-4（`T-20261110-s2-1b-4-d56`） | 跨包访问 `pkg` 成员报 `E0504`（或按条文定码），补私有、`pkg` 正反例 | 待处理 |
 | **D58** | S2.1b-4 D48 验收（本线探针 `h5`、`f5`） | `36099d0` 新写的 surface/02 §7 第 7 条说类型当值报 `E0347`、函数没有成员报 `E0339`，实现上 `val x: i64 = io.IoError` 报 `E0348`，成员导入的函数 `println.x()` 报 `E0348` | 否（拒绝方向对，码不符） | 报告 §11.3 | S2.1b-4（`T-20261110-s2-1b-4-d56`） | 码与条文一致 | 待处理 |
+| **D59** | 用户 2026-11-10 发现，本线复现 | **`jenny run` 不做语义检查，“不可执行”也按成功退出：** `fn test2() -> i64 { return j }`（`j` 未声明）—— `check` 报 `E0347`、退出 1；`run`（含 `--fn test2`）只打出“◇ 不可执行：test2：未定义的名字 j”，汇总“违例 / 泄漏 / 失败 0”，退出 0，看上去像通过。原因在 `compiler/src/jenny.ts` 的 `run` 子命令：① 只有语法错误会拦下（约第 174 行），之后直接生成并执行，不跑 `check`；② 退出码只看 `violation`、`leak`、`fail`（约第 192 行，M2b-1 R5 `1d03e81` 起），`unrunnable` 不计入；`fault`、`timeout`、`illtyped` 同样不计入，是否有意未核实。门禁不经这个退出码（`regress` 等直接调运行接口），不影响已有结论 | 否（命令行误报成功） | 本行程序，`check` 与 `run` 各跑一次 | 待定（命令行，不属 b-4 范围） | `run` 执行前先过 `check`，有错误即拒绝执行并非 0 退出；`unrunnable` 计入失败；`fault`、`timeout`、`illtyped` 逐个写明计不计入及理由 | 待处理 |
 
 ## 临时措施
 
@@ -121,3 +122,4 @@
 - 2026-11-10：用户确认 D56 按报告 §11.4 做（类型身份按声明），并认可 `canonChain` 判为补丁；派 `T-20261110-s2-1b-4-d56`，同一任务收口 D48 余项、D57、D58。
 - 2026-11-10：用户指定 D56 的设计由 antigravity 做（`T-20261110-s2-1b-4-d56-design`），验收线评审后再交 claude-code 实施 `T-20261110-s2-1b-4-d56`。
 - 2026-11-10：D56 设计 v1（`9bb79a8`，antigravity）评审不通过（设计文档附录 R）：方向可保留；R-M1～R-M5 须修订到 v2 后复审。
+- 2026-11-10：新增 D59（`jenny run` 不做语义检查，`unrunnable` 按成功退出；用户发现，本线复现）。
