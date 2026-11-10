@@ -1,0 +1,10 @@
+// case: E0345-P28
+// spec: surface/02 §7 第 7 条（S2.1b-4 D56 批 4，设计 §10 裁定 3）：未装载类型与内建类型、其他外部类型证明不了，放行（外部成员）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 外部类型，驱动合成不出实参
+
+import geo.shapes
+fn f(p: shapes.Point) -> i64 { return p }
+fn g(p: shapes.Point) -> shapes.Circle { return p }

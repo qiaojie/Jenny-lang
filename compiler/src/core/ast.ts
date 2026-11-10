@@ -365,6 +365,16 @@ export interface LiteralExpr extends ExprBase {
 export interface IdentExpr extends ExprBase {
   readonly kind: "IdentExpr";
   readonly name: string;
+  /**
+   * 名字指向模块级声明时的身份键（S2.1b-4 D56，同 `TypeName.declKey`）：类型头的点分链（`IoError.BrokenPipe`、`Box.make()`）、
+   * 函数 / 常量 / 静态变量的引用（`open()`）。局部绑定、泛型形参、内建名没有键。名字解析写，其余各层只读
+   */
+  readonly declKey?: string;
+}
+
+/** 名字解析在 `IdentExpr` 上写身份（唯一的写入点） */
+export function stampIdentKey(e: IdentExpr, key: string): void {
+  (e as { declKey?: string }).declKey = key;
 }
 /**
  * 表达式位置的 `a::b::C` 路径（如枚举变体引用 `LexError::Eof`）。
@@ -438,6 +448,13 @@ export interface FieldExpr extends ExprBase {
   readonly kind: "FieldExpr";
   readonly target: Expr;
   readonly name: string;
+  /** 模块限定路径恰好指到的函数 / 常量 / 静态变量的身份键（`a.mk` 的 `lib.a:mk`，S2.1b-4 D56）；名字解析写，其余各层只读 */
+  readonly declKey?: string;
+}
+
+/** 名字解析在 `FieldExpr` 上写值成员的身份（唯一的写入点） */
+export function stampFieldKey(e: FieldExpr, key: string): void {
+  (e as { declKey?: string }).declKey = key;
 }
 export interface OptChainExpr extends ExprBase {
   readonly kind: "OptChainExpr"; // p?.field

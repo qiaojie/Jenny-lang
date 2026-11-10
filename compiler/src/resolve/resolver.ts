@@ -12,9 +12,9 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey } from "../core/ast.ts";
+import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
+import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_HOSTS } from "../verify/predicates.ts";
@@ -179,11 +179,23 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       }
     }
   }
+  /** 模块级值声明（函数、常量、静态变量）的身份键：本模块声明、成员导入的值；`IdentExpr.declKey` 的来源（裁定 2：函数同样按声明区分） */
+  const valueKeys = new Map<string, string>();
+  for (const f of [...blueprints, file]) {
+    const modKey = f.module !== null && f.module !== undefined ? moduleKeyOf(f) : thisModKey;
+    for (const d of f.items) {
+      if ((d.kind === "FnDecl" || d.kind === "ConstDecl" || d.kind === "StaticDecl") && !valueKeys.has(d.name)) valueKeys.set(d.name, declKeyOf(modKey, d.name));
+    }
+  }
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
       if (d.kind !== "ImportDecl" || d.path.length === 0) continue;
       const r = paths.checkImport(d);
       importKinds.set(d, r.kinds);
+      for (const n of d.names ?? []) {
+        const m = r.members.get(n);
+        if (!valueKeys.has(n) && m !== undefined && (m.kind === "fn" || m.kind === "const" || m.kind === "static")) valueKeys.set(n, paths.keyOfMember(m));
+      }
       for (const n of d.names ?? []) {
         if (typeKeys.has(n)) continue;
         if (r.problems.length > 0 || (r.modPath !== null && !r.members.has(n))) badImports.add(n); // 导入处已报（E0347 / E0504），用到它的类型位置不再有身份
@@ -265,6 +277,17 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (key !== undefined) stampDeclKey(t, key, 1);
     else if (badImports.has(head)) return;
     else if (!PRELUDE_BUILTIN_NAMES.has(head)) unstamped.push(t); // 内建名在库自己的蓝图里声明时（`std.io` 的 `IoError`）键就是裸名（设计 §3.1）
+  };
+  /** 点分链首段 / 单独的标识符：名字落在模块作用域里（不是局部绑定、泛型形参、prelude）时写身份——类型写类型键，值声明写值键 */
+  const stampIdent = (stack: readonly Scope[], e: IdentExpr): void => {
+    let owner: Scope | undefined;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].names.has(e.name)) { owner = stack[i]; break; }
+    }
+    if (owner !== moduleScope) return;
+    const kind = moduleScope.names.get(e.name);
+    const key = kind === "type" ? typeKeys.get(e.name) : kind === "value-decl" || kind === "external" ? valueKeys.get(e.name) ?? typeKeys.get(e.name) : undefined;
+    if (key !== undefined) stampIdentKey(e, key);
   };
   const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
     const d0 = diagCount;
@@ -384,6 +407,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     const root = cur.kind === "IdentExpr" ? cur.name : cur.kind === "SelfExpr" ? "self" : null;
     if (root === null) return; // 非纯链（调用结果等）：首段不是名字，交给普通遍历
     handled.add(cur);
+    if (cur.kind === "IdentExpr") stampIdent(stack, cur);
     const kind = lookup(stack, root);
     const first = links[0];
     let pathKind: PathKind;
@@ -421,6 +445,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           // 解析结果挂在成员那一段起的每个链节点上，decl_check 只消费它
           const memberIdx = segs.length - 1 - r.rest.length; // 成员在 segs 里的下标
           for (let j = memberIdx; j < segs.length; j++) declRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
+          // 值成员（函数、常量、静态变量）：成员那一节点上写声明身份，生成按它找声明（两个模块各有同名函数时 `a.mk()` 与 `b.mk()` 是两个）
+          if (r.member.kind === "fn" || r.member.kind === "const" || r.member.kind === "static") stampFieldKey(links[memberIdx - 1]!, paths.keyOfMember(r.member));
           // 成员之前的模块前缀节点（`std.io.println` 里的 `std.io`）同样登记成“模块”，decl_check 不把它当字段访问再判一遍
           for (let j = 1; j < memberIdx; j++) {
             declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
@@ -445,6 +471,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "IdentExpr":
         // 点分链首段由 classify 负责，这里不重报
         if (!handled.has(e)) {
+          stampIdent(stack, e);
           checkValueName(stack, e.name, e.span);
           // 单独的模块名不是值（`return shapes`）：此前整条路径靠“类型未知放行”漏过，D47 把导入路径首段也登记成模块名后更要守住
           if (lookup(stack, e.name) === "module") diag(E0347, `\`${e.name}\` 是模块名，不是值`, FIX_E0347, e.span);

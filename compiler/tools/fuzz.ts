@@ -12,7 +12,7 @@
 // 退出码：健全性缺陷非 0 即为 1。
 // ============================================================================
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome } from "../src/backend/js/corpus.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
@@ -437,6 +437,9 @@ function main(argv: readonly string[]): number {
   // 种子：可解析、非 vnext 的单元中的 .jn 文件
   const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
   for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
+    // 带依赖包的单元（目录里有 `lib/`）不作种子：变异体只带源码文本、不带依赖包，依赖成了“蓝图不可用”的外部成员，
+    // 参考执行跑不了它们的函数（`undefined`），判出的“类型健全性缺陷”是假的
+    if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "lib"))) continue;
     const v = checkerVerdict(u);
     if (v.verdict !== "accepted" && v.verdict !== "rejected") continue;
     for (const f of u.files) {

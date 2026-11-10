@@ -1,0 +1,10 @@
+// case: E0345-N65
+// spec: core/01 §1.4（S2.1b-4 D56 批 4 反例 X1；探针 f1）：本地同名 `error IoError` 不是 `io.IoError`（外部 → 本地）
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带 std 依赖的包单元，驱动不装载
+
+import std.io
+error IoError { BrokenPipe }
+fn f() -> IoError { return io.IoError.BrokenPipe }

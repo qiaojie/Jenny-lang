@@ -34,6 +34,9 @@ import type {
   TypeName,
   TypeParam,
 } from "../../core/ast.ts";
+import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
+import { moduleKeyOf } from "../../core/ast.ts";
+import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
 import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
@@ -85,8 +88,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
     case "TypeName": {
       // impl 体内 Self 解析为宿主目标模式（P-24：含 impl 形参实参位）
       if (t.path[0] === "Self" && selfAlias !== null && t.path.length === 1) return selfAlias;
-      const last = t.path[t.path.length - 1] ?? "";
-      const name = last;
+      const name = nomName(t);
       const alias = typeAliases.get(name);
       if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
         seenAliases.add(name);
@@ -155,7 +157,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
 function typeNameOf(t: TypeExpr): string | null {
   switch (t.kind) {
     case "TypeName":
-      return t.path[t.path.length - 1] ?? null;
+      return nomName(t);
     case "TypeNullable":
       return typeNameOf(t.inner);
     default:
@@ -184,6 +186,8 @@ function initExprs(init: InitList): BcExpr[] {
 //   enumNames：枚举 / 错误名表（变体构造头的宿主名识别）；
 //   selfAlias：impl 体内 Self 的宿主名。
 let opaquePaths: ReadonlySet<object> = new Set();
+/** resolver 解析到声明的点分链节点（`declRefs`）：类型成员的宿主用声明身份，不用写法里的前缀（`io.IoError.X` 与 `std.io.IoError.X` 同路径） */
+let chainRefs: ReadonlyMap<object, DeclRef> = new Map();
 let enumNames: Set<string> = new Set();
 //   selfAlias：impl/trait 体内 Self 的宿主核心类型（P-24：impl 用完整目标模式，
 //   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
@@ -194,23 +198,29 @@ function isOpaquePath(e: Expr): boolean {
   return opaquePaths.has(e);
 }
 
-/** opaque 点分链的路径段（`String.from_str` → ["String","from_str"]） */
+/**
+ * opaque 点分链的路径段（`String.from_str` → ["String","from_str"]）。类型成员的宿主取声明的唯一名：首段是写过身份的类型名，
+ * 或链里有节点被解析到类型（`io.IoError.BrokenPipe` → ["IoError","BrokenPipe"]，同名异源时是带模块的唯一名）
+ */
 function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
-  const segs: string[] = [e.name];
+  const links: (Expr & { kind: "FieldExpr" })[] = [e];
   let cur = e.target;
   while (cur.kind === "FieldExpr" && isOpaquePath(cur)) {
-    segs.unshift(cur.name);
+    links.unshift(cur);
     cur = cur.target;
   }
-  if (cur.kind === "IdentExpr") {
-    segs.unshift(cur.name);
-    return segs;
+  let head: string;
+  if (cur.kind === "IdentExpr") head = identName(cur);
+  else if (cur.kind === "SelfExpr") head = "self";
+  else return null;
+  // 链里解析到类型的节点（模块限定的类型成员）：其前缀整体换成类型的唯一名
+  for (let i = 0; i < links.length; i++) {
+    const r = chainRefs.get(links[i]!);
+    if (r !== undefined && r.member.kind === "type" && r.rest.length === 0) {
+      return [unameOfKey(declKeyOfDecl(r.member.modPath, r.member.name)), ...links.slice(i + 1).map((l) => l.name)];
+    }
   }
-  if (cur.kind === "SelfExpr") {
-    segs.unshift("self");
-    return segs;
-  }
-  return null;
+  return [head, ...links.map((l) => l.name)];
 }
 
 /** 构造点的检查器实参（ctorInst）。Core 字面量带着它，后面的 IsView 不用再猜。 */
@@ -536,9 +546,9 @@ function buildBcExprNode(e: Expr): BcExpr {
     }
     case "ConstructExpr": {
       if (e.head.kind === "RecordHead" && e.init.kind === "FieldInits") {
-        const path = e.head.type.path;
-        const isVariant = path.length >= 2 && enumNames.has(path[path.length - 2]);
-        const tn = isVariant ? path[path.length - 2] : (path[path.length - 1] ?? "");
+        const hv = variantPathOf(e.head.type);
+        const isVariant = hv.owner !== null && enumNames.has(hv.owner);
+        const tn = isVariant ? hv.owner! : nomName(e.head.type);
         const typeArgs = ctorTypeArgs(e);
         return {
           kind: "struct",
@@ -568,7 +578,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         const typeArgs = ctorTypeArgs(op);
         return {
           kind: "alloc",
-          typeName: op.head.type.path[op.head.type.path.length - 1] ?? "",
+          typeName: nomName(op.head.type),
           fields: fieldExprs(op.init.items),
           span: e.span,
           ...(typeArgs !== undefined ? { typeArgs } : {}),
@@ -917,9 +927,9 @@ function desugarStmt(s: Stmt): BcStmt[] {
   }
 }
 
-function structInfo(d: StructDecl): StructInfo {
+function structInfo(d: StructDecl, uname: string = d.name): StructInfo {
   return {
-    name: d.name,
+    name: uname,
     typeParams: d.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
     fields: d.members
       .filter((m) => m.kind === "FieldDecl")
@@ -980,7 +990,7 @@ function serCore(t: CoreType): string {
 
 function implOwner(d: ImplDecl): string | null {
   if (d.forType !== null) return typeNameOf(d.forType);
-  return d.target.path[d.target.path.length - 1] ?? null;
+  return nomName(d.target);
 }
 
 interface SigTables {
@@ -1061,7 +1071,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
     for (const tp of allTps) {
       const bs = (tp.bounds ?? [])
         .filter((b): b is TypeName => b.kind === "TypeName")
-        .map((b) => b.path[b.path.length - 1] ?? "");
+        .map((b) => nomName(b));
       if (bs.includes("Ord") && !bs.includes("Eq")) bs.push("Eq");
       if (bs.length > 0) typeParamBounds[tp.name] = bs;
     }
@@ -1090,8 +1100,14 @@ export function buildBorrowCfg(
   file: ModuleFile,
   opaque: ReadonlySet<object> = new Set(),
   externalDecls: readonly ModuleFile[] = [],
+  declRefs: ReadonlyMap<object, DeclRef> = new Map(),
 ): BcModule {
   opaquePaths = opaque;
+  chainRefs = declRefs;
+  // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同
+  installNameTable([file, ...externalDecls]);
+  const headKey = moduleKeyOf(file);
+  const U = (mod: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyIn(mod, headKey), name));
   // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5：模块级计数跨调用递增，会让同一输入的产物随调用次数变化）
   narrowSeq = 0;
   enumNames = new Set();
@@ -1099,7 +1115,7 @@ export function buildBorrowCfg(
   typeAliases = new Map();
   for (const mod of [...externalDecls, file]) {
     for (const item of mod.items) {
-      if (item.kind === "TypeAliasDecl") typeAliases.set(item.name, item);
+      if (item.kind === "TypeAliasDecl") typeAliases.set(U(mod, item.name), item);
     }
   }
   const structs = new Map<string, StructInfo>();
@@ -1115,7 +1131,7 @@ export function buildBorrowCfg(
   const traitDecls = new Map<string, TraitDecl>();
   for (const mod of [...externalDecls, file]) {
     for (const item of mod.items) {
-      if (item.kind === "TraitDecl" && !traitDecls.has(item.name)) traitDecls.set(item.name, item);
+      if (item.kind === "TraitDecl" && !traitDecls.has(U(mod, item.name))) traitDecls.set(U(mod, item.name), item);
     }
   }
   const tParam: CoreType = { kind: "name", name: "T", args: [] };
@@ -1173,17 +1189,17 @@ export function buildBorrowCfg(
     for (const item of mod.items) {
       switch (item.kind) {
         case "StructDecl":
-          structs.set(item.name, structInfo(item));
+          structs.set(U(mod, item.name), structInfo(item, U(mod, item.name)));
           break;
         case "EnumDecl":
         case "ErrorDecl":
-          enums.set(item.name, {
-            name: item.name,
+          enums.set(U(mod, item.name), {
+            name: U(mod, item.name),
             typeParams: item.kind === "EnumDecl" ? item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name) : [],
             variants: variantInfos(item),
             isError: item.kind === "ErrorDecl",
           });
-          enumNames.add(item.name);
+          enumNames.add(U(mod, item.name));
           break;
         case "FnDecl":
           registerSig(item, null, null, null, false, tab);
@@ -1198,7 +1214,7 @@ export function buildBorrowCfg(
           const target = implTarget(item);
           const owner = implBucket(target);
           const implTps = item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
-          const traitName = item.forType !== null ? item.target.path.join(".") : null;
+          const traitName = item.forType !== null ? nomName(item.target) : null;
           const implId = `${traitName ?? ""}|${serCore(target)}`;
           implDecls.push({ d: item, owner, target, implTps, implId });
           for (const m of item.members) {
@@ -1208,7 +1224,7 @@ export function buildBorrowCfg(
         }
         case "TraitDecl":
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, item.name, { kind: "name", name: item.name, args: [] }, null, false, tab);
+            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: U(mod, item.name), args: [] }, null, false, tab);
           }
           break;
         default:
@@ -1219,7 +1235,7 @@ export function buildBorrowCfg(
   // P-24 §10.8：trait impl 未自带方法体时织入 trait 默认成员——但固有 impl 覆盖时固有胜出，
   // 不登记默认候选（默认候选让位给非默认候选由选择侧 viaDefault 保证）。
   for (const ie of implDecls) {
-    const traitDecl = ie.d.forType !== null ? traitDecls.get(ie.d.target.path.join(".")) : undefined;
+    const traitDecl = ie.d.forType !== null ? traitDecls.get(nomName(ie.d.target)) : undefined;
     if (traitDecl === undefined) continue;
     for (const tm of traitDecl.members) {
       if (tm.kind !== "FnDecl" || tm.body === null) continue;
@@ -1242,7 +1258,7 @@ export function buildBorrowCfg(
       case "ImplDecl": {
         const owner = implOwner(item);
         const target = implTarget(item);
-        const traitName = item.forType !== null ? item.target.path.join(".") : null;
+        const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = `${traitName ?? ""}|${serCore(target)}`;
         for (const m of item.members) {
           if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, `${implId}#${m.name}`);
@@ -1251,7 +1267,7 @@ export function buildBorrowCfg(
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, item.name, { kind: "name", name: item.name, args: [] }, item.typeParams, fns);
+          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns);
         }
         break;
       default:

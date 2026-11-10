@@ -1,0 +1,31 @@
+// case: E0345-P20
+// spec: core/01 §1.4；surface/02 §4、§7 第 4、7 条（S2.1b-4 D56 批 4 矩阵）：W3 末段限定（对 W4 写法） × 7 种使用位置（标注、形参与返回、值位置变体、模式变体、关联函数、构造头、泛型实参与可空），同一个声明的不同写法互相赋值、传参、返回都接受
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+
+fn p1() -> i64 {
+  val x: a.Msg = lib.a.Msg.X
+  return 1
+}
+fn p2id(x: a.Msg) -> a.Msg { return x }
+fn p2() -> a.Msg { return p2id(a.mk()) }
+fn p3() -> lib.a.Msg { return a.Msg.X }
+fn p4(e: lib.a.Msg) -> i64 {
+  return match e {
+    a.Msg.X -> 1
+    a.Msg.Y -> 2
+  }
+}
+fn p4b(e: lib.a.Msg) -> i64 {
+  if e is a.Msg.X { return 1 }
+  return 0
+}
+fn p5() -> lib.a.Box { return a.Box.make(1) }
+fn p6() -> lib.a.Box { return a.Box { v: 1 } }
+fn p7a(own v: Vec<a.Msg>) -> Vec<lib.a.Msg> { return v }
+fn p7b(e: a.Msg?) -> lib.a.Msg? { return e }

@@ -1,0 +1,15 @@
+// case: E0345-P26
+// spec: core/01 §1.4；surface/02 §7 第 4 条（S2.1b-4 D56 批 4，设计 §10 裁定 2）：本地 `fn open() -> str` 与 `import lib.a` 的 `pub fn open() -> i64` 是两个函数，本地调用解析到本地的
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+fn open() -> str { return "x" }
+fn go() -> str { return open() }
+fn go2() -> i64 {
+  val f: fn() -> i64 = a.open
+  return 1
+}

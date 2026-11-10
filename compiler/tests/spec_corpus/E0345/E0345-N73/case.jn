@@ -1,0 +1,16 @@
+// case: E0345-N73
+// spec: core/01 §1.4；next/00 §5.1（S2.1b-4 D56 批 4 反例 X9）：模式里另一个声明的变体——`a.Msg` 的被匹配值配 `b.Msg.X` 的模式：按现有判定被拒（`b.Msg` 的变体不覆盖 `a.Msg`，E0337；本地两个 enum 的同形写法同码）
+// expect: E0337
+// mode: run
+// milestone: M5
+// exec: skip 带 lib 依赖的包单元，驱动不装载
+
+module case
+import lib.a
+import lib.b
+fn f(e: a.Msg) -> i64 {
+  return match e {
+    b.Msg.X -> 1
+    b.Msg.Y -> 2
+  }
+}
