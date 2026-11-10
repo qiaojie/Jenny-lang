@@ -1,0 +1,6 @@
+fn f(o: i64?) -> i64 {
+  return match o {
+    some(v) -> v
+  }
+}
+fn main() -> i64 { return f(null) }

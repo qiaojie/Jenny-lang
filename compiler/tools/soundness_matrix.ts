@@ -2948,6 +2948,8 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
     `fn mi() -> i64 { return 300 }`,
     `fn take8(x: u8) { }`,
     `fn takei(x: i64) { }`,
+    `fn mo() -> i64? { return null }`,
+    `fn mb() -> bool { return true }`,
   ];
   const body = (pre: string[], tail: string): string =>
     [...prelude, `fn f(n: isize) -> i64 {`, `  ${[...pre, tail].join("\n  ")}`, `  return 0`, `}`].join("\n");
@@ -3004,6 +3006,24 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   for (const fo of evForms) {
     add("E0337_match", fo.name, body(fo.pre, `match ${fo.e} { Ev.A -> { } }`), "E0337");
   }
+  // S2.1b 阶段复验条件项（复验报告 §3.2）：E0337 的可空、结果、bool 三个分支此前没有任何格或语料守着，撤回不报
+  const optForms: { name: string; pre: string[]; e: string }[] = [
+    { name: "bind_ann", pre: [`val o: i64? = null`], e: `o` },
+    { name: "fn_call", pre: [], e: `mo()` },
+    { name: "clo_call", pre: [`val c = fn[]() -> i64? { return null }`], e: `c()` },
+  ];
+  for (const fo of optForms) add("E0337_opt", fo.name, body(fo.pre, `match ${fo.e} { some(v) -> { } }`), "E0337");
+  const resForms: { name: string; pre: string[]; e: string }[] = [
+    { name: "fn_call", pre: [], e: `e300()` },
+    { name: "clo_call", pre: [`val c = fn[]() -> i64 ! E1 { raise E1.X }`], e: `c()` },
+  ];
+  for (const fo of resForms) add("E0337_res", fo.name, body(fo.pre, `match ${fo.e} { ok(v) -> { } }`), "E0337");
+  const boolForms: { name: string; pre: string[]; e: string }[] = [
+    { name: "bind_ann", pre: [`val b: bool = n > 0`], e: `b` },
+    { name: "cmp", pre: [], e: `(n > 0)` },
+    { name: "fn_call", pre: [], e: `mb()` },
+  ];
+  for (const fo of boolForms) add("E0337_bool", fo.name, body(fo.pre, `match ${fo.e} { true -> { } }`), "E0337");
   for (const fo of i64Forms) {
     const id = `E0313_arg/${fo.name}`;
     const text = body(fo.pre, `take8(${fo.e})`);

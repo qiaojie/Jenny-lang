@@ -1,0 +1,5 @@
+fn f() -> []u8 {
+  val a: [3]u8 = [3]u8 { fill: 1 }
+  val t: ([]u8, i64) = (a.as_slice(), 1)
+  return t.0
+}

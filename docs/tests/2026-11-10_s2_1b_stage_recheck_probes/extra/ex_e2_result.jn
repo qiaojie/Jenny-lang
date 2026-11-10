@@ -1,0 +1,8 @@
+error Er { A }
+fn g() -> i64 ! Er { raise Er.A }
+fn f() -> i64 {
+  return match g() {
+    ok(v) -> v
+  }
+}
+fn main() -> i64 { return f() }

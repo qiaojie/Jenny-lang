@@ -3,7 +3,7 @@
 > **日期**：2026-11-02
 > **对象**：分支 `S2.1`，`11f24eb`、`f083bc8`、`2935c6c`、`2b6c9ba`、`e799aa5`
 > **范围**：只含已提交的 b-0、b-1、b-2。**b-3、b-4、b-5 还没有实施，所以这不是 S2.1b 的最终验收。**
-> **依据**：[S2.1b 计划](../plan/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)；[S2.1 验收报告](./2026-11-02_s2_1_acceptance.md) §8
+> **依据**：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)；[S2.1 验收报告](./2026-11-02_s2_1_acceptance.md) §8
 > **方式**：全量复跑、未用过的种子、矩阵变异测试、人工对抗探针。探针和变异都在临时副本里做，未改实现。
 > **首轮结论**：**b-0 通过，b-1 有条件通过，b-2 不通过（3 Blocker / 5 Major / 3 Minor）。** 逃逸方向的修复效果很好，非法来源的真实写法几乎都拦住了；但修复引入了新的误报，矩阵名单把它和生成器问题混在一起，日志的归因也不准确。
 > **复验结论（§8，`2114ee0`、`74ccaa8`）**：**b-2 仍不通过（2 Blocker / 2 Major / 2 Minor）。** 首轮 3 个 Blocker 和 M1–M4 都已关闭，矩阵也干净了；但修复又引入了两类合法程序被拒，且都不在矩阵覆盖内。两处修复都很局部。

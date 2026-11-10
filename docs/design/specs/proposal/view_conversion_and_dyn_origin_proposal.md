@@ -2,9 +2,9 @@
 
 > **提案编号**：P-25（`v2.2`，2026-11-06）
 > **状态（2026-11-10 核对）**：**已拍板并全部落地**：组 1 随 S2，组 2 的 `jrt` 部分随 S3，组 2 的检查器部分与组 3 随 S5e；S5 验收带已知项通过（[R15 验收报告](../../../tests/2026-11-06_r15_acceptance.md) §11，`r15-s5-accepted`）。下一行是此前的状态记录。
-> **状态**：**已拍板**（2026-11-06，用户拍板 `v2.2`）。**组 1 已落地**（S2，`142c324`，2026-11-06 验收，见文末“落地记录与勘误”）；组 2 的 `jrt` 部分随 S3 落地；**组 2 的检查器部分与组 3 由 S5e 实施**（2026-11-09，core/03 §3.1 第 2 条、§3.2 块出口款与 next/01 §2.1 已按 §2.4 (4)(5) 替换，语料按 §6 入库；自检通过，待独立验收，见 [S5 任务日志](../../../log/tasks/T-20261107-r15-s5.md)）。触点清单抄入 [R15 计划 §9](../../../plan/s2_1b_r15_structural_plan.md)。修订历史：2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已闭环附录 A 的 B1/B2/M1～M3 与 Minor 1～5，`v2.1` 已按附录 C 定点复核意见修订 N1～N3、n1～n4，对账见附录 B 与附录 D；`v2.2` 由 claude-acceptance 经用户授权按附录 E 的 R1、r1 直接修订，见附录 F。
+> **状态**：**已拍板**（2026-11-06，用户拍板 `v2.2`）。**组 1 已落地**（S2，`142c324`，2026-11-06 验收，见文末“落地记录与勘误”）；组 2 的 `jrt` 部分随 S3 落地；**组 2 的检查器部分与组 3 由 S5e 实施**（2026-11-09，core/03 §3.1 第 2 条、§3.2 块出口款与 next/01 §2.1 已按 §2.4 (4)(5) 替换，语料按 §6 入库；自检通过，待独立验收，见 [S5 任务日志](../../../log/tasks/T-20261107-r15-s5.md)）。触点清单抄入 [R15 计划 §9](../../../plan/archive/s2_1b_r15_structural_plan.md)。修订历史：2026-11-06 用户已确认 [`s2_1b_r15_structural_plan.md`](../../../plan/archive/s2_1b_r15_structural_plan.md) §3 的 Q1～Q6 及本提案评审新增的 Q7～Q10 全部按建议执行；`v2` 已闭环附录 A 的 B1/B2/M1～M3 与 Minor 1～5，`v2.1` 已按附录 C 定点复核意见修订 N1～N3、n1～n4，对账见附录 B 与附录 D；`v2.2` 由 claude-acceptance 经用户授权按附录 E 的 R1、r1 直接修订，见附录 F。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）——收回隐式借用视图构造、统一栈 `dyn` 的来源规则、明确块出口拦截块内局部令牌的诊断码，并新增内建方法 `[N]T.as_slice(self) -> []T`。
-> **来源**：[S2.1b-3 R15 不收敛报告](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9（第 2 项、第 3.1 项、第 4.2 项）、[S2.1b-3 R15 结构收口计划](../../../plan/s2_1b_r15_structural_plan.md) §2 第 2 项 / §3 Q2～Q5 / §4 S1–S3。
+> **来源**：[S2.1b-3 R15 不收敛报告](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9（第 2 项、第 3.1 项、第 4.2 项）、[S2.1b-3 R15 结构收口计划](../../../plan/archive/s2_1b_r15_structural_plan.md) §2 第 2 项 / §3 Q2～Q5 / §4 S1–S3。
 > **关联任务**：[`T-20261106-p25-proposal`](../../../handoff/T-20261106-p25-proposal.md)（提案起草与 `v2` 修订，`antigravity`）；[`T-20261104-r8-dict-fix`](../../../handoff/T-20261104-r8-dict-fix.md) / [`T-20261104-r8-dict-accept`](../../../handoff/T-20261104-r8-dict-accept.md)（独立评审、分段实施与独立验收）。
 > **影响的规范卷**：[`core/01_types.md`](../core/01_types.md)（§1.4、§2、§3、§3.3）、[`core/03_views_and_origin.md`](../core/03_views_and_origin.md)（§3.1、§3.2、§3.3）、[`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§2.1）、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)（§2 `E0202`/`E0207`/`E0345`/`E0512` 说明）、[`next/10_builtins_registry.md`](../next/10_builtins_registry.md)（表 1、表 4）及双路生成物 [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni) 与 [`compiler/src/sema/builtins.gen.ts`](../../../../compiler/src/sema/builtins.gen.ts)。不改文法，不新增诊断码号，不改公理。
 > **影响的编译器与运行期消费者**：[`compiler/src/verify/decl_check.ts`](../../../../compiler/src/verify/decl_check.ts)、[`compiler/src/verify/ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts)、[`compiler/src/hir/desugar.ts`](../../../../compiler/src/hir/desugar.ts)、[`compiler/src/backend/js/gen.ts`](../../../../compiler/src/backend/js/gen.ts)、[`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts)、[`compiler/tools/soundness_matrix.ts`](../../../../compiler/tools/soundness_matrix.ts)。
@@ -18,7 +18,7 @@
 1. **隐式借用视图构造**（`[N]T → []T`、`Vec<T> → []T`、`String → str`）：一个原本是拥有值或定长数组的值表达式，仅因外层去向类型是视图（`[]T` / `str`），就在没有调用点的位置暗中产生对源存储的借用。
 2. **栈 `dyn` 按具体源类型四分法区别对待 `Origin` 与运行期求值**（R12～R14 演化出的“非视图 / 有存储复合视图 / `viewOnlyRecord` / 纯视图 `[]T`·`str`”四分法）：不仅使检查器与 `jrt` 规则分裂，而且在物理 16B 胖指针 `{ data_ptr, vtable_ptr }`（`next/01 §2.1`）下对 `[]T`、`str` 和 `viewOnlyRecord` 而言**在 C99 原生后端上不健全**（`data_ptr` 指向栈槽，槽死或覆写即悬垂，而 `jrt.dynOf` 靠暗中拆包 `View` 和深拷贝 `viewOnlyRecord` 掩盖了运行期违例）。
 
-本提案将 [`2026-11-05_s2_1b_3_convergence_report.md`](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9 与 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 Q2～Q5 及评审裁定 Q7～Q10 收敛为三组正交、封闭的规范规则：
+本提案将 [`2026-11-05_s2_1b_3_convergence_report.md`](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9 与 [`s2_1b_r15_structural_plan.md`](../../../plan/archive/s2_1b_r15_structural_plan.md) §3 Q2～Q5 及评审裁定 Q7～Q10 收敛为三组正交、封闭的规范规则：
 
 | 规则组 | 规范核心变更 | 解决的根因与效果 |
 | :--- | :--- | :--- |
@@ -309,7 +309,7 @@
 | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | §2.1 第 1 条（第 263 行） | 按本提案 §2.4 (5) 替换：删除 2026-11-05 的 `viewOnlyRecord` 分类段落，改为引用统一公式并写明 `[N]T`、`Vec<T>`、`String` 擦除不隐式转视图 | **S3 / S5** |
 | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | §2 第 52 行（`E0202`）、第 56 行（`E0207`）、第 119 行（`E0345`）、第 133 行（`E0512`） | 按本提案 §2.4 (7) 补充 `E0202`（含块尾视图局部令牌流入外层绑定/赋值/字段/实参）与 `E0207`（含块尾视图经 `return`/函数尾逃逸）判定列说明，运行 `node src/jenny.ts diag-sync` 同步（`E0345` 与 `E0512` 表项判定列已兼容，修复建议在 `decl_check.ts:117` 更新） | **S2 / S5** |
 
-*注*：[`docs/plan/s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §5 A1 由验收线并行开展 R9～R14 规范回填审计，审计结论若涉及其他段落，将在合入规范时一并执行。
+*注*：[`docs/plan/archive/s2_1b_r15_structural_plan.md`](../../../plan/archive/s2_1b_r15_structural_plan.md) §5 A1 由验收线并行开展 R9～R14 规范回填审计，审计结论若涉及其他段落，将在合入规范时一并执行。
 
 ### 5.2 编译器、运行期（`jrt`）、矩阵与探针触点清单
 
@@ -322,7 +322,7 @@
 | [`compiler/tools/soundness_matrix.ts`](../../../../compiler/tools/soundness_matrix.ts) | • `demoteSrc`（`:120`）<br>• `xtype` 合法对（`:1233`）<br>• `r11m1/ret/call`（`:2095`）<br>• `r14d/dyn/*`（`:2592, 2607`）<br>• `r14d/arr/*`（`:2630-2645`） | • **S2**：`:120` `demoteSrc` 的 `e: "a"` 改为 `e: "a.as_slice()"`；`:1233` `xtype` 删去 `String ↔ str`、`Vec<T> → []T`、`[N]T → []T`（4 格转 `reject E0345`）；`:2630-2645` `r14d/arr/{if,match,or}/{bind,asg,field,arg}` 12 格由 `ok` 改为 `rej(..., "E0345")`；<br>• **S5**：`:2095` `r11m1/ret/call` 期望改为 `rej(..., "E0207")`；`:2592` `r14d/dyn/vo` 的 `borrows` 由 `false` 改为 `true`（8 格 `write`/`own` 转 `rej(..., "E0202")`），`:2607` 的 `asg` 入口初值 `Vo { s: a.as_slice() }` 先绑定局部 `val r0: Vo = ...; var d: dyn Tq = r0; d = r;`。 | **S2 / S5** |
 | 历史探针与语料文件 | • [`compiler/tests/spec_corpus/`](../../../../compiler/tests/spec_corpus/)（6 条）<br>• [`docs/tests/2026-11-05_r13_probes.cases`](../../../tests/2026-11-05_r13_probes.cases)（9 条）<br>• [`docs/tests/2026-11-05_r14_probes.cases`](../../../tests/2026-11-05_r14_probes.cases)（组 1 7 条 + 组 2 20 条）<br>• [`docs/tests/2026-11-05_r15_probes.cases`](../../../tests/2026-11-05_r15_probes.cases)（`ND*`、`NK*`） | • **S2**：更新 6 条语料（见 §7.1）及 `r14_probes.cases` 中 `I13, I14, I20, I22, I23, I25, I26` 的期望为 `拒绝`；<br>• **S5 / S6**：更新 `r13_probes.cases` 中 9 条（`b-J1, b-J13, b-J14, b-J16, b-J10, b-J10b, b-J10c, b-J22, b-J25`）、`r14_probes.cases` 中 20 条（19 条 `accept_bad` + `J43`）及 `r15_probes.cases` 中对应探针的期望为 `拒绝`。 | **S2 / S5 / S6** |
 
-*范围边界说明*：[`2026-11-05_s2_1b_3_convergence_report.md`](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9.3 第 2 项（`checkExprWithWant` 7 类去向递归结构）与 §9.4 第 1、3 项（`originOf` 单一递归及 `evalSiblings` 同级字段借用修复）属编译器实现重构设计，按 [`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) 由 S0 和 S4/S5 的专项设计文档承载，不在本语言提案内展开。
+*范围边界说明*：[`2026-11-05_s2_1b_3_convergence_report.md`](../../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9.3 第 2 项（`checkExprWithWant` 7 类去向递归结构）与 §9.4 第 1、3 项（`originOf` 单一递归及 `evalSiblings` 同级字段借用修复）属编译器实现重构设计，按 [`s2_1b_r15_structural_plan.md`](../../../plan/archive/s2_1b_r15_structural_plan.md) 由 S0 和 S4/S5 的专项设计文档承载，不在本语言提案内展开。
 
 ### 5.3 回测反查（严格对照 [`regression_catalog.md`](../tests/regression_catalog.md) §2）
 
@@ -647,7 +647,7 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
 
 ## 8. 裁定项与新发现问题核对（Q2～Q5 及评审新增 Q7～Q10）
 
-[`s2_1b_r15_structural_plan.md`](../../../plan/s2_1b_r15_structural_plan.md) §3 的 **Q2～Q5** 以及 `v1` 独立评审（附录 A.3 B1、B2）识别出的 **Q7～Q10** 均已于 2026-11-06 经用户拍板确认，全部转化为 §2～§3 的封闭规则：
+[`s2_1b_r15_structural_plan.md`](../../../plan/archive/s2_1b_r15_structural_plan.md) §3 的 **Q2～Q5** 以及 `v1` 独立评审（附录 A.3 B1、B2）识别出的 **Q7～Q10** 均已于 2026-11-06 经用户拍板确认，全部转化为 §2～§3 的封闭规则：
 
 | 编号 | 问题 | 用户已拍板结论（2026-11-06） | 本提案落点 |
 | :-: | :--- | :--- | :--- |
@@ -1010,7 +1010,7 @@ fn ok_arm_outer(c: bool, v: Vec<i64>, w: Vec<i64>) -> i64 {
 
 - 用户拍板通过 `P-25` `v2.2`，涵盖三组规则以及 Q2～Q5、Q7～Q10 的裁定。
 - 落地分段：组 1 进 S2；组 2 的 `jrt` 部分进 S3，检查器部分进 S5；组 3 进 S5。
-- 触点清单和准出数字已抄入 [R15 计划 §9](../../../plan/s2_1b_r15_structural_plan.md)。A1 回填审计的结论出来后并入计划 §9.4。
+- 触点清单和准出数字已抄入 [R15 计划 §9](../../../plan/archive/s2_1b_r15_structural_plan.md)。A1 回填审计的结论出来后并入计划 §9.4。
 - 按铁律 3，现行规范卷在各段实施时与真值源、编译器、语料同批切换。拍板本身不改现行规范。
 
 

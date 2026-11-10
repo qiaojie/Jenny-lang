@@ -1,0 +1,18 @@
+module case
+import case.a
+import case.b
+fn ua<T>(x: a.W<T>) -> i64 { return x.g() }
+fn ub<T>(x: b.W<T>) -> i64 { return x.g() }
+fn main() -> i64 {
+  assert(a.mi(1).k() == 1)
+  assert(a.mb(true).k() == 2)
+  assert(b.mi(1).k() == 11)
+  assert(b.mb(true).k() == 12)
+  assert(a.mi(1).g() == 7)
+  assert(b.mb(true).g() == 17)
+  val wa: a.W<i64> = a.mi(1)
+  val wb: b.W<bool> = b.mb(true)
+  assert(ua(wa) == 7)
+  assert(ub(wb) == 17)
+  return 0
+}

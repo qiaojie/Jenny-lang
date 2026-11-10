@@ -1,0 +1,5 @@
+fn f(n: i64) -> i64 {
+  val s: []u8 = new stack [n]u8 { fill: 7 }
+  val o: []u8? = s
+  return 0
+}

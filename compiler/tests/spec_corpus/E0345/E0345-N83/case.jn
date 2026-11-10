@@ -1,0 +1,10 @@
+// case: E0345-N83
+// spec: core/01 §1.4；surface/02 §7 第 4、7 条（S2.1b-5 第 1 步；b-4 验收线 round2 探针 x4）：成员导入 import lib.b.{AM}：AM 是 lib.b 的 str，进 i64 位置报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.b.{AM}
+fn f(x: AM) -> i64 { return x }

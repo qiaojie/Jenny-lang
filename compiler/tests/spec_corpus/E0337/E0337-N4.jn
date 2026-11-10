@@ -1,0 +1,15 @@
+// case: E0337-N4
+// spec: next/00 §5.2 match 穷尽（结果须覆盖 ok 与 err 两侧）；S2.1b 阶段复验条件项（复验报告 §3.2）
+// expect: E0337
+// mode: run
+// milestone: M3
+
+error Er { A }
+
+fn g() -> i64 ! Er { raise Er.A }
+
+fn probe() -> i64 {
+  return match g() {
+    ok(v) -> v
+  }
+}

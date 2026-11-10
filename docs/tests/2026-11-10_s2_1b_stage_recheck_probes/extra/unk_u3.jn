@@ -1,0 +1,4 @@
+trait T { fn v(self) -> []u8 }
+fn f(x: heap dyn T) -> []u8 {
+  return x.v()
+}

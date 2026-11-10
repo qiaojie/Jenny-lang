@@ -1,7 +1,8 @@
 // ============================================================================
 // ty_audit —— R15 S5a：带类型 Core 的覆盖与分歧统计（S5 设计 §3.3、§7 S5a 行）
 //
-// 用法（compiler/ 下）：node tools/ty_audit.ts [--sites N] [--grid <网格 v2 目录>]
+// 用法（compiler/ 下）：node tools/ty_audit.ts [--sites N] [--grid <网格 v2 目录>] [--gate]
+//   --gate：只判写入冲突（目标 0），一行摘要，冲突非 0 退出 1（regress E36）
 //
 // 只统计、不抛异常、不改任何判定。在全部输入集上跑检查器（与 zero_diff 同一批输入：规范语料单元、
 // 35 号、seed_10、library/、benchmarks/、docs/tests/*.cases 探针、网格 v2），然后：
@@ -129,6 +130,7 @@ const stats = {
   external: {} as Counts,          // 缺口中根在外部成员 / 模块路径上的（按 resolver 分类）
   extMarked: {} as Counts,         // S5e：decl_check 标了 `ext` 的外部不透明节点（按来源 / 种类，D13）
   writes: { total: 0, conflict: 0, flip: 0 } as Counts,
+  flipKind: {} as Counts,          // 时有时无的节点按种类（S2.1b-5：只公开数字，不设门禁）
   declType: {} as Counts,          // ty vs exprDeclType
   inst: {} as Counts,              // inst vs sema_notes
 };
@@ -138,6 +140,7 @@ const sites = {
   external: [] as string[],
   extMarked: [] as string[],
   conflict: [] as string[],
+  flip: [] as string[],
   declTypeDiff: [] as string[],
   instDiff: [] as string[],
 };
@@ -176,10 +179,11 @@ function auditUnit(u: Unit): void {
     const nonNull = new Set(ks.filter((k) => k !== "∅"));
     if (nonNull.size > 1) {
       stats.writes.conflict! += 1;
-      if (sites.conflict.length < 400) sites.conflict.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 冲突`);
+      sites.conflict.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 冲突：${[...nonNull].join(" ｜ ")}（求值序：${ks.join(" → ")}）`);
     } else if (nonNull.size === 1 && ks.includes("∅")) {
       stats.writes.flip = (stats.writes.flip ?? 0) + 1;
-      if (sites.conflict.length < 400) sites.conflict.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 时有时无`);
+      bump(stats.flipKind, e.kind);
+      if (sites.flip.length < 400) sites.flip.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 时有时无`);
     }
   }
   if (r.verdict !== "accepted") return;
@@ -321,6 +325,18 @@ for (const [name, units] of sets) {
 }
 if (tmpGrid !== null) rmSync(tmpGrid, { recursive: true, force: true });
 
+// `--gate`（regress E36，S2.1b-5 第 3 步）：只判“同一节点被 typeOf 多次求值、非空结果互不相同”，目标 0；
+// “时而推不出、时而推得出”只公开数字（按种类），不设门禁
+if (argv.includes("--gate")) {
+  const flips = Object.entries(stats.flipKind).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join("、");
+  for (const x of sites.conflict) console.log(`冲突：${x}`);
+  console.log(
+    `typeOf 写入冲突门禁：${stats.units.total} 个单元，typeOf 求值 ${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个；` +
+      `时而推不出、时而推得出 ${stats.writes.flip} 个（只公开不设门禁：${flips || "无"}）。`,
+  );
+  process.exit(stats.writes.conflict! > 0 ? 1 : 0);
+}
+
 const sum = (c: Counts): number => Object.values(c).reduce((a, b) => a + b, 0);
 const table = (title: string, c: Counts): void => {
   console.log(`\n**${title}**（合计 ${sum(c)}）\n`);
@@ -338,6 +354,7 @@ table("其中 ty 含 OPAQUE 哨兵（视同未知，覆盖不变式同样不满�
 table("非值语法位置（不要求 ty）", stats.exprNonValue);
 table("外部不透明候选：缺 ty 且根在导入成员 / 模块路径上", stats.external);
 table("外部不透明（decl_check 标了 ext，按来源 / 种类；S5e，台账 D13、D29）", stats.extMarked);
+table("时而推不出、时而推得出（按节点种类；全部单元，含被拒绝的）", stats.flipKind);
 console.log(`\n**typeOf 求值**：${stats.writes.total} 次；同一节点非空结果互不相同（冲突）${stats.writes.conflict} 个，时而推不出、时而推得出 ${stats.writes.flip} 个（全部单元，含被拒绝的）。`);
 
 if (showSites > 0) {
@@ -348,6 +365,7 @@ if (showSites > 0) {
   list("外部不透明候选出处", sites.external);
   list("外部不透明（ext）出处", sites.extMarked);
   list("ty 含 OPAQUE", sites.opaqueTy);
-  list("写入冲突 / 时有时无", sites.conflict);
+  list("写入冲突", sites.conflict);
+  list("时有时无", sites.flip);
   for (const [k, xs] of [...sites.missing.entries()].sort()) list(`缺 ty：${k}`, xs);
 }

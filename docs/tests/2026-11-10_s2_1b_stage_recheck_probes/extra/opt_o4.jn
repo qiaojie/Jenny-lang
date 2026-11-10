@@ -1,0 +1,4 @@
+fn f(s: str) -> i64 {
+  val o: str? = s
+  return 0
+}

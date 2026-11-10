@@ -12,7 +12,10 @@
 // 但名单里已经不再出现的条目要从名单删除（报“名单内已修”，同样使门禁变红），
 // 所以名单只会缩短、不会悄悄变长。**S2.1b-4 准出时名单必须为空。**
 //
-// 运行：node tools/skip_gate.ts [--verbose] [--emit-known]
+// `--census`（S2.1b-5 第 5 项；总计划 §3.2、§3.4）：公开 `skip()` 四类（reported、gated、external、capability）在全部单元与被接受单元里的次数，不设门禁；
+// 阶段末复验报告列这张表，每片验收对照“无上升，门禁内的跳过随切片减少”。
+//
+// 运行：node tools/skip_gate.ts [--verbose] [--emit-known] [--census]
 // 退出码：有新发现或名单内已修为 1；名单非空本身不使退出码变化（由准出条件单独要求），
 //        但摘要里会写明“登记 N 条”。
 // ============================================================================
@@ -104,8 +107,44 @@ function loadKnown(): string[] {
   return (JSON.parse(readFileSync(knownPath, "utf8")) as { known: string[] }).known;
 }
 
+/** 四类 `skip()` 在全部单元与被接受单元里的次数（同一批输入、同一口径） */
+export function census(): { units: number; accepted: number; all: Record<string, number>; acc: Record<string, number>; byRuleAccepted: Map<string, number> } {
+  const CATS = ["reported", "gated", "external", "capability"];
+  const all: Record<string, number> = Object.fromEntries(CATS.map((c) => [c, 0]));
+  const acc: Record<string, number> = Object.fromEntries(CATS.map((c) => [c, 0]));
+  const byRuleAccepted = new Map<string, number>();
+  let units = 0;
+  let accepted = 0;
+  for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
+    units += 1;
+    resetSkips();
+    const { verdict } = checkerVerdict(u);
+    const isAcc = verdict === "accepted";
+    if (isAcc) accepted += 1;
+    for (const e of skipEvents()) {
+      all[e.category] = (all[e.category] ?? 0) + 1;
+      if (isAcc) {
+        acc[e.category] = (acc[e.category] ?? 0) + 1;
+        const k = `${e.category}/${e.rule}`;
+        byRuleAccepted.set(k, (byRuleAccepted.get(k) ?? 0) + 1);
+      }
+    }
+  }
+  resetSkips();
+  return { units, accepted, all, acc, byRuleAccepted };
+}
+
 function main(argv: readonly string[]): number {
   const verbose = argv.includes("--verbose");
+  if (argv.includes("--census")) {
+    const c = census();
+    console.log(`skip() 四类计数（规范语料、35 号、seed_10：${c.units} 个单元，接受 ${c.accepted}）`);
+    console.log("| 类别 | 全部单元 | 被接受单元 |\n| :-- | --: | --: |");
+    for (const k of ["reported", "gated", "external", "capability"]) console.log(`| ${k} | ${c.all[k]} | ${c.acc[k]} |`);
+    const rules = [...c.byRuleAccepted.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r, n]) => `${r} ${n}`).join("、");
+    console.log(`被接受单元里按规则：${rules === "" ? "无" : rules}`);
+    return 0;
+  }
   const { units, accepted, hits, gatedUntagged, gatedByOwner } = collectHits();
   const byRule = new Map<string, number>();
   for (const h of hits) byRule.set(h.rule, (byRule.get(h.rule) ?? 0) + 1);

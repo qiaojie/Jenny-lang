@@ -328,7 +328,7 @@
 ## 12. D56 类型身份验收（`T-20261110-s2-1b-4-d56`，2026-11-10）
 
 > **被测：** `192af92`～`137d8fe`（代码，5 批）、`4304e4b`（日志、汇总），起点 `072a635`。导出副本上跑。
-> **设计：** [`s2_1b_4_d56_type_identity_design.md`](../plan/s2_1b_4_d56_type_identity_design.md) v3，§10 五项已裁定。
+> **设计：** [`s2_1b_4_d56_type_identity_design.md`](../plan/archive/s2_1b_4_d56_type_identity_design.md) v3，§10 五项已裁定。
 >
 > **结论：不通过，定点返工。**
 > - 方向和主体都对。实施方报的门禁数字本线逐项复现；两批 D48 探针 47 个全部符合；D48 余项、D57、D58 符合。
@@ -515,4 +515,4 @@
 
 - 原 b-4 交接的准出 8 条（`T-20261110-s2-1b-4.md`），在本节与 §12.1 的实测下全部满足：E34 `capability` 0、名单空；E29 码不符 0；`regress` 全过，E32 3143/3143，E33 1145/1145；新种子健全性缺陷 0/0，E24 误拒率的变化来自语料数（同语料对照逐数相同，实施方日志 §9.5，本线认可第一轮的说明）；库没有新诊断；`ty_audit` 缺 `ty` 0；补丁指标不变；m2-a 已在第一轮关闭。
 - 台账：D48、D56、D57、D58 改为已关闭；新增 D67、D68；D62 计数更新。
-- **下一步：** S2.1b-5（防回归，计划 [`s2_1b_checker_fail_closed_plan.md`](../plan/s2_1b_checker_fail_closed_plan.md) §S2.1b-5）。建议随它带上：M-C 用例进门禁（`round2/genrt.py` 的 `s1_spec`），本线 `round2/gen.py` 的 19 个单元择要进语料。分支 `S2.1b-4` 的合回与推送等用户决定。
+- **下一步：** S2.1b-5（防回归，计划 [`s2_1b_checker_fail_closed_plan.md`](../plan/archive/s2_1b_checker_fail_closed_plan.md) §S2.1b-5）。建议随它带上：M-C 用例进门禁（`round2/genrt.py` 的 `s1_spec`），本线 `round2/gen.py` 的 19 个单元择要进语料。分支 `S2.1b-4` 的合回与推送等用户决定。

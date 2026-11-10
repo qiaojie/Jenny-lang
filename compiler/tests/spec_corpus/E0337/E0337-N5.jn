@@ -1,0 +1,11 @@
+// case: E0337-N5
+// spec: next/00 §5.2 match 穷尽（bool 须覆盖 true 与 false）；S2.1b 阶段复验条件项（复验报告 §3.2）
+// expect: E0337
+// mode: run
+// milestone: M3
+
+fn probe(b: bool) -> i64 {
+  return match b {
+    true -> 1
+  }
+}

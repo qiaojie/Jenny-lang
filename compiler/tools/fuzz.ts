@@ -7,8 +7,11 @@
 //   接受 ∧ 违例 / 泄漏   健全性缺陷：逐条删语句最小化后输出
 //   拒绝（内存规则）∧ 各组输入均无违例   疑似误拒（计入误拒率）
 // 伪随机固定种子，结果可复现。
+// S2.1b-5 起另有四种结构算子（块形态分支、分支内新绑定、箭头闭包、去类型标注），输出里逐算子给出变异体 / 接受 / 拒绝；
+// `--legacy-ops` 只用此前的 16 个算子，供同语料对照（此前的“字段路径 own 两次”因 PatternBinding 缺 mode 恒被跳过，已修，该算子现在会产生变异体；
+// 修之前的提交 01ae575 上 `--legacy-ops` 与 9e063f0 逐变异体相同）。
 //
-// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数]
+// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops]
 // 退出码：健全性缺陷非 0 即为 1。
 // ============================================================================
 
@@ -47,10 +50,12 @@ interface Sites {
   readonly params: W[]; // 非 self 的 Param
   readonly calls: W[]; // CallExpr（S1.6：增删实参）
   readonly values: { holder: W; key: string }[]; // 值位置上的表达式（ValStmt.value、ReturnStmt.value）
+  readonly closures: W[]; // ClosureExpr（S2.1b-5：块体改箭头）
+  readonly typed: W[]; // 带类型标注的 ValStmt / VarStmt（S2.1b-5：去掉标注）
 }
 
 function collect(ast: ModuleFile): Sites {
-  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [] };
+  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [] };
   const fns: FnDecl[] = [];
   for (const it of ast.items) {
     if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
@@ -66,6 +71,8 @@ function collect(ast: ModuleFile): Sites {
     if (w.kind === "Block") s.blocks.push(w);
     if (w.kind === "CallArg") s.args.push(w);
     if (w.kind === "CallExpr") s.calls.push(w);
+    if (w.kind === "ClosureExpr") s.closures.push(w);
+    if ((w.kind === "ValStmt" || w.kind === "VarStmt") && w.typeAnn !== null && w.typeAnn !== undefined) s.typed.push(w);
     if ((w.kind === "ValStmt" || w.kind === "ReturnStmt") && w.value !== null && w.value !== undefined) s.values.push({ holder: w, key: "value" });
     for (const [k, v] of Object.entries(w)) if (k !== "span") walk(v);
   };
@@ -124,8 +131,33 @@ function bindingNames(stmts: readonly Stmt[], upto: number): string[] {
   return out;
 }
 
+/** S2.1b-5 之前的算子个数；新算子都排在后面，`--legacy-ops` 只取前面这些 */
+const LEGACY_OPS = 16;
+
+/** 把一串语句放进块形态的分支：`if <true|false> { … }` 或 `match true { _ -> { … } }`，作为一条表达式语句返回 */
+function wrapBranch(rng: () => number, body: readonly Stmt[], span: unknown, useMatch: boolean): Stmt {
+  // `return` 只包进 then 会让函数出口缺 return（E0336，一眼拒绝，没有新形态）；`if` 形态另给 else 臂放一份拷贝，两臂都返回
+  const elseBlock: W | null = !useMatch && body.length === 1 && body[0]!.kind === "ReturnStmt" ? { kind: "Block", stmts: [structuredClone(body[0]!)], tail: null, span } : null;
+  const block: W = { kind: "Block", stmts: [...body], tail: null, span };
+  const expr: W = useMatch
+    ? { kind: "MatchExpr", scrutinee: { kind: "LiteralExpr", litKind: "bool", value: "true", span }, arms: [{ kind: "MatchArm", pattern: { kind: "PatternWildcard", span }, guard: null, body: block, span }], span }
+    : { kind: "IfExpr", cond: { kind: "LiteralExpr", litKind: "bool", value: rng() < 0.7 ? "true" : "false", span }, then: block, elseBranch: elseBlock, span };
+  return { kind: "ExprStmt", expr, span } as unknown as Stmt;
+}
+
+/** 前 `upto` 条语句里带类型标注的绑定（名字、标注）；未标注的 `val` 在 E0311 下无法原样复述其类型，新绑定要带标注才不至于永远被拒 */
+function typedBindings(stmts: readonly Stmt[], upto: number): { name: string; typeAnn: unknown }[] {
+  const out: { name: string; typeAnn: unknown }[] = [];
+  for (let i = 0; i < upto; i++) {
+    const st = stmts[i];
+    if (st?.kind === "ValStmt" && st.pattern.kind === "PatternBinding" && st.typeAnn !== null) out.push({ name: st.pattern.name, typeAnn: st.typeAnn });
+    if (st?.kind === "VarStmt" && st.typeAnn !== null) out.push({ name: st.name, typeAnn: st.typeAnn });
+  }
+  return out;
+}
+
 /** 在克隆上施加一次变异，返回描述；没有可变异位置时返回 null */
-function mutate(ast: ModuleFile, rng: () => number): string | null {
+function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | null {
   const s = collect(ast);
   const pickFieldStmt = (): { st: Stmt[]; i: number; field: W } | null => {
     const b = pick(rng, s.blocks);
@@ -143,7 +175,7 @@ function mutate(ast: ModuleFile, rng: () => number): string | null {
       const mk = (n: string): Stmt =>
         ({
           kind: "ValStmt",
-          pattern: { kind: "PatternBinding", name: n, span },
+          pattern: { kind: "PatternBinding", mode: null, name: n, span }, // mode 缺省会被打印成 `val undefined __mv0`，重新解析失败，算子曾 100% 跳过（S2.1b-5 发现）
           typeAnn: null,
           value: { kind: "OwnExpr", inner: structuredClone(hit.field), span },
           span,
@@ -306,9 +338,65 @@ function mutate(ast: ModuleFile, rng: () => number): string | null {
       });
       return `围栏后覆写 ${name}`;
     },
+    // ---- S2.1b-5：结构算子（计划 §S2.1b-5 第 1 项）。四个算子必须排在 ops 末尾：`--legacy-ops` 按个数截断 ----
+    // 1. 把语句包进块形态的分支（`if` 的 then 块、`match` 的臂块）；`val` / `var` 不包（绑定出了块，后续使用只会得到 E0347，没有新形态）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).some((st) => st.kind !== "ValStmt" && st.kind !== "VarStmt")));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const i = pick(rng, st.map((x, k) => k).filter((k) => st[k]!.kind !== "ValStmt" && st[k]!.kind !== "VarStmt"));
+      if (i === undefined) return null;
+      const x = st[i]!;
+      const useMatch = rng() < 0.3;
+      st[i] = wrapBranch(rng, [x], x.span, useMatch);
+      return useMatch ? "语句包进 match 臂" : "语句包进 if 分支";
+    },
+    // 2. 分支内引入新绑定：分支里 `val` 一个值（取自已有绑定，可带 own），分支内使用；三种形态：只在分支内用、分支外再用新绑定（出了作用域）、分支外再用源绑定（分支内可能已被移走）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as Stmt[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const srcB = pick(rng, typedBindings(st, Math.min(at, st.length)));
+      if (srcB === undefined) return null;
+      const src = srcB.name;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (span === undefined) return null;
+      const nb = `__bv${Math.floor(rng() * 1_000_000)}`;
+      const ident = (name: string): W => ({ kind: "IdentExpr", name, span });
+      const init: W = rng() < 0.5 ? { kind: "OwnExpr", inner: ident(src), span } : ident(src);
+      const inner: W[] = [
+        { kind: "ValStmt", pattern: { kind: "PatternBinding", mode: null, name: nb, span }, typeAnn: structuredClone(srcB.typeAnn), value: init, span },
+        { kind: "ExprStmt", expr: ident(nb), span },
+      ];
+      const br = wrapBranch(rng, inner as unknown as Stmt[], span, rng() < 0.3);
+      const form = Math.floor(rng() * 3);
+      const after: W[] = form === 1 ? [{ kind: "ExprStmt", expr: ident(nb), span }] : form === 2 ? [{ kind: "ExprStmt", expr: ident(src), span }] : [];
+      st.splice(at, 0, br, ...(after as unknown as Stmt[]));
+      return ["分支内新绑定（只在分支内用）", "分支内新绑定（分支外再用新绑定）", "分支内新绑定（分支外再用源绑定）"][form]!;
+    },
+    // 3. 块体只有一条 `return e` 的闭包改写成箭头形式 `fn[…](…) => e`（next/00 §6 单行闭包简写；P-22 §2 表第 4 行的脱糖路径）
+    () => {
+      const c = pick(rng, s.closures.filter((x) => {
+        const body = x.body as W;
+        const stmts = body.kind === "Block" ? (body.stmts as W[]) : [];
+        return body.kind === "Block" && stmts.length === 1 && stmts[0]!.kind === "ReturnStmt" && stmts[0]!.value !== null && body.tail === null;
+      }));
+      if (c === undefined) return null;
+      c.body = ((c.body as W).stmts as W[])[0]!.value;
+      return "块体闭包改箭头";
+    },
+    // 4. 去掉类型标注：`val x: T = e` → `val x = e`
+    () => {
+      const v = pick(rng, s.typed);
+      if (v === undefined) return null;
+      v.typeAnn = null;
+      return "去掉类型标注";
+    },
   ];
+  const active = legacy ? ops.slice(0, LEGACY_OPS) : ops;
   for (let tries = 0; tries < 8; tries++) {
-    const op = pick(rng, ops);
+    const op = pick(rng, active);
     const d = op?.();
     if (d !== null && d !== undefined) return d;
   }
@@ -431,6 +519,7 @@ function main(argv: readonly string[]): number {
   const seed = arg(argv, "--seed", 1);
   const show = arg(argv, "--show", 5);
   const rng = mulberry32(seed);
+  const legacy = argv.includes("--legacy-ops");
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   const dump: string[] | null = dumpPath !== undefined ? [] : null;
 
@@ -462,6 +551,13 @@ function main(argv: readonly string[]): number {
   const samples: { desc: string; unit: string; codes: string; src: string }[] = [];
   const sampleN = arg(argv, "--sample", 0);
   const opCount = new Map<string, number>();
+  /** 逐算子：[变异体, 接受, 拒绝, 跳过]（S2.1b-5：算子确实产生了新形态的变异体） */
+  const opStat = new Map<string, [number, number, number, number]>();
+  const bump = (k: string, idx: 0 | 1 | 2 | 3): void => {
+    const e = opStat.get(k) ?? [0, 0, 0, 0];
+    e[idx] += 1;
+    opStat.set(k, e);
+  };
   /** 未验证变异体按原因计数（一个变异体可计入多个原因） */
   const whyCount = new Map<string, number>();
   /** 按拒绝码：[拒绝数, 其中有违例数, 其中未验证数, 其中 illtyped 数]（一个变异体可计入多个码） */
@@ -470,7 +566,7 @@ function main(argv: readonly string[]): number {
     const sd = seeds[Math.floor(rng() * seeds.length)];
     if (sd === undefined) break;
     const ast = structuredClone(sd.ast);
-    const desc = mutate(ast, rng);
+    const desc = mutate(ast, rng, legacy);
     if (desc === null) {
       stat.skipped += 1;
       continue;
@@ -482,6 +578,7 @@ function main(argv: readonly string[]): number {
       text = printModule(ast);
     } catch {
       stat.skipped += 1;
+      bump(kind, 3);
       continue;
     }
     const mu = withMain(sd.unit, sd.main, text);
@@ -490,9 +587,12 @@ function main(argv: readonly string[]): number {
     dump?.push(JSON.stringify({ i, unit: sd.unit.id, desc, verdict: ev.verdict, memoryReject: ev.memoryReject, memCodes: ev.memCodes, bad: ev.bad?.detail ?? null, ill: ev.ill?.detail ?? null, unverified: ev.unverified, why: ev.why, src: text }));
     if (ev.verdict === "skip") {
       stat.skipped += 1;
+      bump(kind, 3);
       continue;
     }
     stat.mutants += 1;
+    bump(kind, 0);
+    bump(kind, ev.verdict === "accepted" ? 1 : 2);
     for (const w of ev.why) whyCount.set(w, (whyCount.get(w) ?? 0) + 1);
     if (ev.verdict === "accepted") {
       stat.accepted += 1;
@@ -554,6 +654,7 @@ function main(argv: readonly string[]): number {
   console.log(`按内存规则拒绝码（拒绝数 / 其中参考执行有违例 / 其中未验证 / 其中 illtyped）：${codes.map(([c, [n, b, u, i]]) => `${c} ${n}/${b}/${u}/${i}`).join("、")}。`);
   console.log(`未验证原因（变异体数，可重叠）：${[...whyCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、") || "无"}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
+  console.log(`逐算子（变异体 / 接受 / 拒绝 / 跳过）：${[...opStat.entries()].sort((a, b) => b[1][0] - a[1][0]).map(([k, [m, a, r, sk]]) => `${k} ${m}/${a}/${r}/${sk}`).join("、")}。`);
   // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；
   // illtyped 单列后同样出列（验收 m1）
   const memVerified = stat.memRejected - stat.memRejectedUnverified - stat.memRejectedIlltyped;

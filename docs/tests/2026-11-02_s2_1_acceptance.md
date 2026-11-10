@@ -298,7 +298,7 @@ fn g(a: [4]u8) -> u8 { return a[3] }  // g([3]u8 { fill: 0 }) 零诊断
 
 **规范现状的更正（写方案时核对）**：C3 和 N2 不全是实现问题。core/01 §1.4 第 5 条明文规定“未知类型不报，由 `jrt` 兜底”，第 2 条写的是“定长数组按元素兼容”。所以这两项的修复要改规范，见 [P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)。
 
-逐个补形态就是 AGENTS §4 第 7 条说的连环补丁：第一轮的 B2、B3 修完，同一路径上又找出 C1、C2、R2。用户裁定先修结构，方案见 [P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)，计划见 [S2.1b](../plan/s2_1b_checker_fail_closed_plan.md)。要点：
+逐个补形态就是 AGENTS §4 第 7 条说的连环补丁：第一轮的 B2、B3 修完，同一路径上又找出 C1、C2、R2。用户裁定先修结构，方案见 [P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)，计划见 [S2.1b](../plan/archive/s2_1b_checker_fail_closed_plan.md)。要点：
 
 1. **`Origin` 改为默认拒绝**：视图类型的值算不出来源时报诊断，不当作合法；
 2. **类型未知要可见**：先补齐 `typeOf`，再统计还有哪些表达式返回未知，登记后逐项处理；

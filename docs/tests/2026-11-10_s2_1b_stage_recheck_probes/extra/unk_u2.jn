@@ -1,0 +1,4 @@
+import ext
+fn f() -> []u8 {
+  return ext.get()
+}

@@ -1,6 +1,6 @@
 # 开发日志：S2.1 栈动态分配与 `new` 选项（2026-11-02）
 
-- **计划**：[`s2_1_stack_dynamic_alloc_plan.md`](../plan/s2_1_stack_dynamic_alloc_plan.md)
+- **计划**：[`s2_1_stack_dynamic_alloc_plan.md`](../plan/archive/s2_1_stack_dynamic_alloc_plan.md)
 - **依据**：[总计划](./../plan/next_full_implementation_plan.md) S2.1 行；next/07 §2、§3.1 同步部分、§4、§5 静态规则
 - **分支**：`S2.1`（基线 `S2.0` @a678710）
 
