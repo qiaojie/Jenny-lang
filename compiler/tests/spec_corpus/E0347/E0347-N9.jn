@@ -1,0 +1,12 @@
+// case: E0347-N9
+// spec: surface/02 §7 第 2、7 条（台账 D47 后首段也是模块名）：整条路径恰好是导入路径，是模块路径不是值
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+
+fn bad() -> i64 {
+  return geo.shapes
+}

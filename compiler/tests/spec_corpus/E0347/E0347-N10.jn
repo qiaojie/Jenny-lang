@@ -1,0 +1,12 @@
+// case: E0347-N10
+// spec: surface/02 §7 第 2 条：单独的模块名（导入路径末段）不是值
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 跨模块成员 geo.shapes.* 驱动未装载包
+
+import geo.shapes
+
+fn bad() -> i64 {
+  return shapes
+}

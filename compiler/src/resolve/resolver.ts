@@ -343,6 +343,10 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         for (const l of links) opaque.add(l);
         {
           const segs = [root, ...links.map((l) => l.name)];
+          // 整条路径恰好是导入路径（或它的前缀）：是模块名，不是值（台账 D47 后首段也是模块名，`return geo.shapes` 不能悄悄放行）
+          if (importPaths.some((p) => segs.length <= p.length && segs.every((x, i) => p[i] === x))) {
+            diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, outer.span);
+          }
           const bad = ambiguousModule(root) ? null : modulePathProblem(segs);
           if (bad !== null) diag(E0347, `路径 \`${bad}\` 没有导入`, FIX_E0347, cur.span);
           else {
@@ -378,7 +382,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     switch (e.kind) {
       case "IdentExpr":
         // 点分链首段由 classify 负责，这里不重报
-        if (!handled.has(e)) checkValueName(stack, e.name, e.span);
+        if (!handled.has(e)) {
+          checkValueName(stack, e.name, e.span);
+          // 单独的模块名不是值（`return shapes`）：此前整条路径靠“类型未知放行”漏过，D47 把导入路径首段也登记成模块名后更要守住
+          if (lookup(stack, e.name) === "module") diag(E0347, `\`${e.name}\` 是模块名，不是值`, FIX_E0347, e.span);
+        }
         return;
       case "SelfExpr":
         if (!handled.has(e)) checkValueName(stack, "self", e.span);
