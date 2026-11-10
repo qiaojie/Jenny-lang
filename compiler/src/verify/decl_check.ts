@@ -3721,14 +3721,25 @@ export function checkDeclRules(
         if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !idx.methods.has(`${host}.${c.name}`) && !idx.variants.has(`${host}.${c.name}`)) {
           diag(E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
         }
+      } else if (idx.structs.has(host) || idx.enums.has(host)) {
+        // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
+        if (!memberVisible(host, c.name)) {
+          diag(E0339, `类型 \`${host}\` 没有关联函数或变体 \`${c.name}\``, c.span);
+        }
+      } else if (idx.traits.has(host)) {
+        const tr = idx.traits.get(host)!;
+        if (!tr.members.some((m) => m.kind === "FnDecl" && m.name === c.name)) {
+          diag(E0339, `Trait \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+        }
       } else {
-        // 用户类型的关联函数尚未查（P-22 §2.6；S2.1b-4 补实现）
-        skip("E0339", "capability", siteOf(c.span));
+        // 宿主不是用户类型 / Trait：外部成员（surface/02 §7 第 7 条）、门禁内、E0347 已报三类按归因记账，归不了类的 fail-closed
+        unresolvedHost(c.target, env, c.span, "关联调用宿主");
       }
       return;
     }
     const bt0 = expandTypeAlias(synth(c.target, env) ?? inferLiteralTargetType(c.target));
-    if (bt0 === null) { skip("E0339", "capability", siteOf(c.span)); return; }
+    // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
+    if (bt0 === null) { unresolvedHost(c.target, env, c.span, "方法接收者"); return; }
     if (bt0.kind === "TypeRef" && bt0.ctor !== "heap") {
       if (c.name === "eq" || c.name === "cmp" || c.name === "hash") {
         diag(E0339, `引用/句柄类型 \`${bt0.ctor} ${typeHeadName(bt0.inner)}\` 没有方法 \`${c.name}\``, c.span);
@@ -3813,13 +3824,17 @@ export function checkDeclRules(
         ) {
           diag(E0339, `类型 \`${tname}\` 未实现或已被抑制 \`${c.name}\` 方法`, c.span);
         } else if (
-          !idx.methods.has(`${tname}.${c.name}`) &&
-          !BUILTIN_METHODS.has(`${tname}.${c.name}`) &&
-          !isTraitValueMethodAllowed(bt0, c.name)
+          !memberVisible(tname, c.name) &&
+          !isTraitValueMethodAllowed(bt0, c.name) &&
+          selectMemberProvider(idx, c.name, bt) === null
         ) {
-          // 用户类型的其余成员尚未查（P-22 §2.6；S2.1b-4 补实现）
-          skip("E0339", "capability", siteOf(c.span));
+          // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举的方法 / 字段（字段里的函数值与方法共享成员命名空间，
+          // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 selectMemberProvider
+          diag(E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
         }
+      } else {
+        // 其余具名类型（导入的外部类型、`<ext_opaque>`）：surface/02 §7 第 7 条外部成员，不判成员
+        skip("E0339", "external", siteOf(c.span));
       }
     }
   };
@@ -3874,10 +3889,11 @@ export function checkDeclRules(
       }
     }
     const bt0 = expandTypeAlias(synth(e.target, env));
-    if (bt0 === null) return;
+    if (bt0 === null) { unresolvedHost(e.target, env, e.span, "字段访问接收者"); return; }
     const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
     if (bt.kind === "TypeName") {
       const tname = lastSeg(bt);
+      if (tname === "<opaque>" || tname === "Self") return;
       if (ctx.typeParams.has(tname)) {
         const cands = ctx.typeParamSets.get(tname);
         if (cands !== undefined && cands.size > 0) {
@@ -3898,8 +3914,31 @@ export function checkDeclRules(
       }
       if (BUILTIN_HOSTS.has(tname)) {
         diag(E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
+      } else if (idx.structs.has(tname) || idx.onlyEnums.has(tname)) {
+        // S2.1b-4 第 3 步（P-22 §2.6）：用户类型的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
+        if (!memberVisible(tname, e.name) && selectMemberProvider(idx, e.name, bt) === null) {
+          diag(E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
+        }
+      } else {
+        skip("E0339", "external", siteOf(e.span)); // 外部类型：surface/02 §7 第 7 条
       }
     }
+  };
+
+  /**
+   * S2.1b-4 第 3 步：成员访问 / 调用的宿主（接收者）解析不出时的归因——外部成员（surface/02 §7 第 7 条）、门禁内、
+   * 名字未声明（E0347 已报）各记一类 `skip`；都不是则 E0348（core/01 §1.4 第 5 条），不再放行
+   */
+  const unresolvedHost = (target: Expr, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan, what: string): void => {
+    const pr = probeRef(target, env);
+    if (pr === "external") { skip("E0339", "external", siteOf(span)); return; }
+    // 限定路径的首段是导入路径里的段名（`std.io`、`geo.shapes`）：模块路径，成员在外部模块里（surface/02 §7 第 7 条）
+    let root: Expr = target;
+    while (root.kind === "FieldExpr") root = root.target;
+    if (root.kind === "IdentExpr" && !env.has(root.name) && importPathSegs.has(root.name)) { skip("E0339", "external", siteOf(span)); return; }
+    if (pr === "gated") { skip("E0339", "gated", siteOf(span)); effect(() => gatedPending.push({ span: target.span, where: what })); return; }
+    if (errReportedAt(target.span) || errReportedAt(span)) { skip("E0339", "reported", siteOf(span)); return; }
+    diag(E0348, `${what}：类型在本位置推不出（检查器能力缺口）`, span);
   };
 
   /** 位置类型：base 沿 field/index 段下钻（用于赋值目标约束） */
@@ -5733,6 +5772,8 @@ export function checkDeclRules(
    */
   const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "handle", "borrow", "shared"]);
   const importedNames = new Set<string>();
+  /** 导入路径里出现的全部段名（surface/02 §7 第 7 条：外部模块的限定路径首段） */
+  const importPathSegs = new Set<string>();
   /** `import c "…" as m` 的别名（外部不透明按来源计数，S5e） */
   const importCAliases = new Set<string>();
   /**
@@ -5756,6 +5797,7 @@ export function checkDeclRules(
         // `import a.b` 的可用名是路径末段 `b`；`import a.b.{X,Y}` 还可直接用 X/Y
         if (d.path.length > 0) importedNames.add(d.path[d.path.length - 1]);
         for (const n of d.names ?? []) importedNames.add(n);
+        for (const seg of d.path) importPathSegs.add(seg); // 导入路径的每一段都可作限定路径的首段（`import std.io` 之后 `std.io.println`）
       }
       // S2.1b-3 复验 M3：`import c "lib.so" as m` 的别名也是外部声明的名字
       if (d.kind === "ImportCDecl") {

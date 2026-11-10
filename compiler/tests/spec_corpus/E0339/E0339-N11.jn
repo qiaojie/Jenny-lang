@@ -1,0 +1,10 @@
+// case: E0339-N11
+// spec: surface/01 §7、P-22 §2.6（S2.1b-4 第 3 步：枚举的未声明变体 / 关联函数）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+enum E { A(i64), B }
+fn bad() -> E {
+  return E.C(1)
+}
