@@ -51,14 +51,10 @@ const FILES: readonly FileSpec[] = [
   { file: "2026-11-06_r15_s2_holdout.cases" },
   { file: "2026-11-06_r15_s3_holdout.cases" },
   { file: "2026-11-08_r15_s5a_holdout.cases", stripModule: true },
-  {
-    file: "2026-11-09_r15_s5b_mid_holdout.cases",
-    waive: { I5: { got: "拒绝 E0345", why: "验收报告 §8.2：isize 对 usize 的比较报 E0345 与函数体、契约里的同一写法一致，不是误报；文件期望（应接受）未同步" } },
-  },
-  {
-    file: "2026-11-09_r15_s5_mid2_holdout.cases",
-    waive: { U1: { got: "拒绝 E0348", why: "验收报告 §9.3：core/01 §1.4 第 5 条允许过渡期归 E0348，只报一条；文件期望（应只 E0339）未同步" } },
-  },
+  { file: "2026-11-09_r15_s5b_mid_holdout.cases" },
+  // U1～U3（可见宿主未知字段 / 方法）：S2.1b-4 第 3 步起报 E0339（core/01 §1.4 第 5 条“过渡期可归 E0348”已删）；
+  // 文件里 U1 的期望还写着 E0348，由验收线改（实施方不改探针文件），改之前 U1 计 1 条不符，属预期变化
+  { file: "2026-11-09_r15_s5_mid2_holdout.cases" },
   { file: "2026-11-09_r15_s5_final_holdout.cases" },
   { file: "2026-11-06_r15_s4_sugar.cases" },
   { file: "2026-11-09_r15_s5b_impl_probes.cases" },
