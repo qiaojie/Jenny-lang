@@ -11,6 +11,7 @@ import { coreOf } from "../core/lower.ts";
 import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { resolveModule } from "../resolve/resolver.ts";
+import type { PackageInfo } from "../resolve/module_paths.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
@@ -88,7 +89,12 @@ export function checkModuleReport(
   // 名字解析的“蓝图可用”范围是包里全部已装载的模块（含还没导入的，如 `import std.nope` 时的 `std` 各模块），不止入口导入闭包；
   // decl_check 的声明索引仍只用导入闭包（externalDecls）
   const loadedModules = pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m) => coreOf(m.file)) : [];
-  const resolved = resolveModule(core, coreBps, loadedModules);
+  // 包信息（台账 D57）：当前单元所在的包，和各已装载模块所属的包，`pkg` 成员只对同包可见
+  const pkgInfo: PackageInfo = {
+    current: pkg !== null && pkg.entry !== null ? packageOf(pkg.entry) : null,
+    of: new Map(pkg !== null ? pkg.modules.filter((m) => m !== pkg.entry).map((m): [CoreModuleFile, string] => [coreOf(m.file), packageOf(m)]) : []),
+  };
+  const resolved = resolveModule(core, coreBps, loadedModules, pkgInfo);
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
   const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.modRefs);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；

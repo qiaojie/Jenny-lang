@@ -1,0 +1,11 @@
+// case: E0504-P3
+// spec: surface/02 §1、§4.3（台账 D57，S2.1b-4 D56 批 1）：同包另一个模块的 `pkg` 成员对本模块可见（成员导入、限定引用都合法）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 本包多模块单元，驱动只装载入口文件
+
+module case
+import case.m
+import case.m.{shared}
+fn go() -> i64 { return m.shared() + shared() }

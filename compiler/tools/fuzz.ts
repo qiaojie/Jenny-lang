@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome } from "../src/backend/js/corpus.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
 import { printModule } from "../src/frontend/ast_printer.ts";
+import { TyCoverageError } from "../src/verify/ty_coverage.ts";
 import type { Block, Expr, FnDecl, ModuleFile, Stmt } from "../src/frontend/surface_ast.ts";
 
 // ---- 伪随机 ----------------------------------------------------------------------
@@ -333,8 +334,19 @@ interface Eval {
 /** 参考执行累计步数（计划 §7 指标 3：与 MVP 准出的 48,679 步门禁对照） */
 let totalSteps = 0;
 
+/** 无包模式下外部成员值缺 `ty` 的覆盖断言内部错误数（已知缺陷：变异体不带依赖包，std / 依赖包成了“蓝图不可用”的外部成员；S2.1b-4 D56 日志登记）。记为跳过，单独计数 */
+let coverageErrors = 0;
+
 function evaluate(u: Unit): Eval {
-  const { verdict, codes, asts } = checkerVerdict(u);
+  let cv;
+  try {
+    cv = checkerVerdict(u);
+  } catch (e) {
+    if (!(e instanceof TyCoverageError)) throw e;
+    coverageErrors += 1;
+    return { verdict: "skip", memoryReject: false, memCodes: [], bad: null, ill: null, unverified: false, why: [] };
+  }
+  const { verdict, codes, asts } = cv;
   if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], bad: null, ill: null, unverified: false, why: [] };
   const memCodes = [...new Set(codes.map((c) => c.slice(0, 5)).filter((c) => MEMORY_CODES.has(c)))];
   const memoryReject = memCodes.length > 0;
@@ -544,6 +556,7 @@ function main(argv: readonly string[]): number {
   const memVerified = stat.memRejected - stat.memRejectedUnverified - stat.memRejectedIlltyped;
   const rate = memVerified > 0 ? ((100 * stat.memRejectedClean) / memVerified).toFixed(1) : "-";
   console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
+  if (coverageErrors > 0) console.log(`其中无包模式覆盖断言内部错误 ${coverageErrors} 个（外部成员值缺 ty，已知缺陷，记为跳过不入判定）。`);
   console.log(
     `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，未验证 ${stat.acceptedUnverified}，健全性缺陷 ${defects.length}（内存）/ ${typeDefects.length}（类型））；` +
       `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，illtyped ${stat.rejectedIlltyped}，内存规则拒绝且无违例 ${stat.memRejectedClean}，内存规则拒绝但未验证 ${stat.memRejectedUnverified}，非内存规则 ${stat.nonMemReject}）；` +

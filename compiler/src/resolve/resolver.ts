@@ -18,7 +18,7 @@ import type { Block, Expr, FnDecl, ImportDecl, ModuleFile, Pattern, Stmt, TopDec
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_HOSTS } from "../verify/predicates.ts";
-import { ModulePaths, type MemberKind, type ModuleRef } from "./module_paths.ts";
+import { ModulePaths, type MemberKind, type ModuleRef, type PackageInfo } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -89,7 +89,7 @@ const KIND_TEXT: Record<NameKind, string> = {
   external: "导入成员",
 };
 
-export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = []): ResolveResult {
+export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], pkgs?: PackageInfo): ResolveResult {
   const chains = new Map<object, PathKind>();
   const opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
@@ -142,7 +142,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   };
   // 模块路径的单一解析入口（S2.1b-4 D48 结构修复）：引用处、类型位置、导入处、成员导入都走 ModulePaths；
   // 蓝图可用的模块按蓝图逐段解析，蓝图不可用才是外部成员（surface/02 §7 第 7 条）
-  const paths = new ModulePaths(file, blueprints, loaded);
+  const paths = new ModulePaths(file, blueprints, loaded, pkgs);
   const modRefs = new Map<object, ModuleRef>();
   const importKinds = new Map<ImportDecl, ReadonlyMap<string, MemberKind>>();
   for (const f of [...blueprints, file]) {
@@ -315,6 +315,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         else if (r.kind === "member") {
           // 成员之后的段：函数没有成员；类型、常量的成员交给 decl_check 里本地类型已经在用的那条判定（E0339）
           if (r.member.kind === "fn" && r.rest.length > 0) diag(E0339, `函数 \`${r.member.name}\` 没有成员 \`${r.rest[0]}\``, "函数不是带成员的值", outer.span);
+          // 类型当值用（surface/02 §7 第 7 条第 2 款，台账 D58）：链恰好停在类型上，不是值
+          else if (r.member.kind === "type" && r.rest.length === 0) diag(E0347, `\`${segs.join(".")}\` 是类型，不是值`, FIX_E0347, outer.span);
           // 解析结果挂在成员那一段起的每个链节点上，decl_check 只消费它
           const memberIdx = segs.length - 1 - r.rest.length; // 成员在 segs 里的下标
           for (let j = memberIdx; j < segs.length; j++) modRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
@@ -345,6 +347,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           checkValueName(stack, e.name, e.span);
           // 单独的模块名不是值（`return shapes`）：此前整条路径靠“类型未知放行”漏过，D47 把导入路径首段也登记成模块名后更要守住
           if (lookup(stack, e.name) === "module") diag(E0347, `\`${e.name}\` 是模块名，不是值`, FIX_E0347, e.span);
+          // 类型名当值用（成员导入的 `IoError` 之类，台账 D58）；合法的值位置用法（`T.V`、`T.f()`、`T { … }`、`typeid<T>()`）都不是独立的 IdentExpr
+          else if (lookup(stack, e.name) === "type") diag(E0347, `\`${e.name}\` 是类型，不是值`, FIX_E0347, e.span);
         }
         return;
       case "SelfExpr":

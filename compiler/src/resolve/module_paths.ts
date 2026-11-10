@@ -5,6 +5,8 @@
 // 蓝图不可用的模块才是“外部成员”（surface/02 §7 第 7 条）。resolver 用它报名字问题（`E0347` / `E0350`），
 // 把解析结果交给 decl_check（`ModuleRef`），decl_check 不再自己解析一遍路径。
 //
+// 可见性（台账 D57）：`pub` 公开，`pkg` 仅同包，无修饰符是模块内私有（surface/02 §1、§4.3）。
+//
 // 解析结果只有四种：
 //   unloaded  蓝图不可用——外部成员，不判
 //   module    整条路径恰好是一个模块（不是值，也不是类型）
@@ -25,6 +27,12 @@ export interface ModuleMember {
   readonly decl: TopDecl | null;
 }
 
+/** 包信息（台账 D57）：当前单元所在的包，和已装载各模块文件所属的包（`LoadedModule.pkgDir`）。没有包信息（单文件）时所有模块算不同包 */
+export interface PackageInfo {
+  readonly current: string | null;
+  readonly of: ReadonlyMap<ModuleFile, string>;
+}
+
 export type PathResult =
   | { readonly kind: "unloaded" }
   | { readonly kind: "module"; readonly modPath: string }
@@ -43,8 +51,10 @@ export class ModulePaths {
   /** 末段 → 模块导入的路径集（`import a.b` 以末段 `b` 为名） */
   private readonly aliases = new Map<string, Set<string>>();
   private readonly memberCache = new Map<string, Map<string, ModuleMember>>();
+  private readonly pkgs: PackageInfo;
 
-  constructor(file: ModuleFile, blueprints: readonly ModuleFile[], loaded: readonly ModuleFile[]) {
+  constructor(file: ModuleFile, blueprints: readonly ModuleFile[], loaded: readonly ModuleFile[], pkgs: PackageInfo = { current: null, of: new Map() }) {
+    this.pkgs = pkgs;
     for (const f of [...loaded, ...blueprints]) {
       const mp = f.module !== null && f.module !== undefined ? f.module.path.join(".") : "";
       if (mp !== "" && !this.byPath.has(mp)) this.byPath.set(mp, f);
@@ -52,13 +62,33 @@ export class ModulePaths {
     const imps: ImportDecl[] = [];
     for (const f of [...blueprints, file]) for (const d of f.items) if (d.kind === "ImportDecl" && d.path.length > 0) imps.push(d);
     this.imports = imps;
+    const addAlias = (name: string, modPath: string): void => {
+      const set = this.aliases.get(name) ?? new Set<string>();
+      set.add(modPath);
+      this.aliases.set(name, set);
+    };
     for (const d of imps) {
-      if (d.names !== null) continue;
-      const last = d.path[d.path.length - 1]!;
-      const set = this.aliases.get(last) ?? new Set<string>();
-      set.add(d.path.join("."));
-      this.aliases.set(last, set);
+      if (d.names === null) {
+        addAlias(d.path[d.path.length - 1]!, d.path.join("."));
+        continue;
+      }
+      // 成员导入引入的子模块（`import std.{io}`）与 `import std.io` 同走别名表（台账 D48 余项）
+      const r = this.checkImport(d);
+      for (const n of d.names) {
+        if (r.kinds.get(n) !== "module" || r.modPath === null) continue;
+        const m = this.members(r.modPath).get(n);
+        if (m !== undefined) addAlias(n, m.modPath);
+      }
     }
+  }
+
+  /** 模块 `modPath` 里一个声明（可见性 `vis`）对当前单元是否可见（surface/02 §1）：`pub` 都可见，`pkg` 仅同包，无修饰符（模块内私有）都不可见 */
+  private canSee(vis: string | null | undefined, modPath: string): boolean {
+    if (vis === "pub") return true;
+    if (vis !== "pkg") return false;
+    const f = this.byPath.get(modPath);
+    const p = f === undefined ? undefined : this.pkgs.of.get(f);
+    return this.pkgs.current !== null && p !== undefined && p === this.pkgs.current;
   }
 
   /** 根名下是否有已装载的模块（蓝图可用的包） */
@@ -92,9 +122,13 @@ export class ModulePaths {
     return this.imports.some((d) => d.path[0] === name);
   }
 
-  /** 模块里可见的成员：pub / pkg 的声明，加 `pub import` 门面重导出（子模块、成员） */
-  members(modPath: string, seen: Set<string> = new Set()): ReadonlyMap<string, ModuleMember> {
-    const cached = this.memberCache.get(modPath);
+  /**
+   * 模块里对当前单元可见的成员：`pub` 的声明、同包的 `pkg` 声明（台账 D57），加 `pub import` 门面重导出（子模块、成员）。
+   * `all` 为真时不按可见性过滤，只给导入处区分“不存在”与“存在但不可见”用（后者归 E0504，不报 E0347）
+   */
+  members(modPath: string, seen: Set<string> = new Set(), all = false): ReadonlyMap<string, ModuleMember> {
+    const cacheKey = all ? `*${modPath}` : modPath;
+    const cached = this.memberCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const out = new Map<string, ModuleMember>();
     const file = this.byPath.get(modPath);
@@ -104,7 +138,7 @@ export class ModulePaths {
       const kind = declKind(it);
       if (kind !== null) {
         const d = it as { name: string; vis?: string | null };
-        if ((d.vis === "pub" || d.vis === "pkg") && !out.has(d.name)) out.set(d.name, { name: d.name, kind, modPath, decl: it });
+        if ((all || this.canSee(d.vis, modPath)) && !out.has(d.name)) out.set(d.name, { name: d.name, kind, modPath, decl: it });
       } else if (it.kind === "ImportDecl" && it.isPub) {
         const p = it.path.join(".");
         if (it.names === null) {
@@ -112,14 +146,14 @@ export class ModulePaths {
           if (this.byPath.has(p) && !out.has(last)) out.set(last, { name: last, kind: "module", modPath: p, decl: null });
         } else {
           for (const n of it.names) {
-            const m = this.byPath.has(p) ? this.members(p, seen).get(n) : undefined;
+            const m = this.byPath.has(p) ? this.members(p, seen, all).get(n) : undefined;
             if (m !== undefined && !out.has(n)) out.set(n, m);
           }
         }
       }
     }
     seen.delete(modPath);
-    this.memberCache.set(modPath, out);
+    this.memberCache.set(cacheKey, out);
     return out;
   }
 
@@ -174,11 +208,11 @@ export class ModulePaths {
   }
 
   /** 导入处的检查（蓝图可用时）：模块路径存在、成员导入的名字存在；返回每个问题的说明。成员导入同时给出解析出的种类 */
-  checkImport(d: ImportDecl): { readonly problems: readonly string[]; readonly kinds: ReadonlyMap<string, MemberKind> } {
+  checkImport(d: ImportDecl): { readonly problems: readonly string[]; readonly kinds: ReadonlyMap<string, MemberKind>; readonly modPath: string | null } {
     const problems: string[] = [];
     const kinds = new Map<string, MemberKind>();
     const root = d.path[0]!;
-    if (!this.packageLoaded(root)) return { problems, kinds }; // 蓝图不可用：外部成员，不判
+    if (!this.packageLoaded(root)) return { problems, kinds, modPath: null }; // 蓝图不可用：外部成员，不判
     const p = d.path.join(".");
     let modPath: string | null = this.byPath.has(p) ? p : null;
     if (modPath === null) {
@@ -188,14 +222,15 @@ export class ModulePaths {
     }
     if (modPath === null) {
       problems.push(`包 \`${root}\` 里没有模块 \`${d.path.slice(1).join(".") || root}\``);
-      return { problems, kinds };
+      return { problems, kinds, modPath: null };
     }
     for (const n of d.names ?? []) {
       const m = this.members(modPath).get(n);
-      if (m === undefined) problems.push(`模块 \`${modPath}\` 没有可见成员 \`${n}\``);
-      else kinds.set(n, m.kind);
+      if (m !== undefined) kinds.set(n, m.kind);
+      // 存在但不可见（私有、跨包的 pkg）：归导入处的 E0504（checkModuleGraph），这里不再报 E0347（设计 §10 裁定 4）
+      else if (!this.members(modPath, new Set(), true).has(n)) problems.push(`模块 \`${modPath}\` 没有可见成员 \`${n}\``);
     }
-    return { problems, kinds };
+    return { problems, kinds, modPath };
   }
 }
 

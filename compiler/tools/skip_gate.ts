@@ -22,8 +22,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkerVerdict, corpus35, seed10, specCorpus } from "../src/backend/js/corpus.ts";
 import { resetSkips, skipEvents } from "../src/verify/skip_audit.ts";
-import { loadPackage } from "../src/module/package.ts";
-import { ModulePaths } from "../src/resolve/module_paths.ts";
+import { loadPackage, packageOf } from "../src/module/package.ts";
+import { ModulePaths, type PackageInfo } from "../src/resolve/module_paths.ts";
 import type { ModuleFile } from "../src/core/ast.ts";
 import type { Unit } from "../src/backend/js/corpus.ts";
 
@@ -56,12 +56,15 @@ function externalOnLoadedModule(u: Unit, asts: readonly { readonly items: readon
   const segs = chain[0].split(".");
   if (segs.length < 2) return false;
   let loaded: ModuleFile[] = [];
+  let pkgs: PackageInfo = { current: null, of: new Map() };
   if (u.src !== undefined) {
     const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
-    loaded = loadPackage(entry).modules.map((x) => x.file as unknown as ModuleFile);
+    const lp = loadPackage(entry);
+    loaded = lp.modules.map((x) => x.file as unknown as ModuleFile);
+    pkgs = { current: lp.entry !== null ? packageOf(lp.entry) : null, of: new Map(lp.modules.map((x): [ModuleFile, string] => [x.file as unknown as ModuleFile, packageOf(x)])) };
   }
   const merged = { items: asts.flatMap((a) => a.items), module: null } as unknown as ModuleFile;
-  const paths = new ModulePaths(merged, [], loaded);
+  const paths = new ModulePaths(merged, [], loaded, pkgs);
   if (paths.interpretations(segs[0]!).size !== 1) return false;
   return paths.resolve(segs).kind !== "unloaded";
 }

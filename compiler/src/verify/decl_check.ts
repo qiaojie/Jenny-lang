@@ -3738,6 +3738,9 @@ export function checkDeclRules(
         if (!tr.members.some((m) => m.kind === "FnDecl" && m.name === c.name)) {
           diag(E0339, `Trait \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
         }
+      } else if (idx.fns.has(host)) {
+        // 函数没有成员（surface/02 §7 第 7 条第 2 款，台账 D58）：成员导入的 `println.x()`、本地 `g.x()`
+        diag(E0339, `函数 \`${host}\` 没有成员 \`${c.name}\``, c.span);
       } else {
         // 宿主不是用户类型 / Trait：外部成员（surface/02 §7 第 7 条）、门禁内、E0347 已报三类按归因记账，归不了类的 fail-closed
         unresolvedHost(c.target, env, c.span, "关联调用宿主");
@@ -7657,7 +7660,7 @@ export function checkDeclRules(
         const simpleBind = pat === null || pat.kind === "PatternBinding" || pat.kind === "PatternWildcard";
         // P-23：初值含 iter fn 调用时 E0349 已报（含剥壳/链式/分支值位）——跳过 E0311/相容级联
         const iterInit = containsIterCall(s.value, env);
-        if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
+        if (simpleBind && s.typeAnn === null && !isNominal(s.value) && !iterInit && !errReportedAt(s.value.span)) diag(E0311, `绑定的结果类型在本行不可见`, s.span);
         // S5b1-3（第 1 类值位置）：绑定初值改走唯一 check 入口——兼容+规则在绑定前完成
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
         //   含 iter 调用时 E0349 已报，assertCompat 入口不再做兼容判定）
