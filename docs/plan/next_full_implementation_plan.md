@@ -71,6 +71,8 @@ flowchart TD
 
 阶段 1–3 末各设一个**独立复验切片**（AGENTS.md 教训 10）：由主线复跑 `regress.ts`、`spec_corpus.ts`、`k0_axiom_examples.ts`、`ref_exec.ts`、`fuzz.ts`（多种子），并对本阶段的检查器与 `jrt` 扩展做只读评审；复验结论落 `docs/tests/`。复验未通过不进入下一阶段。
 
+**公开 `skip()` 四类数字（S2.1b-5 第 5 项，2026-11-10 起）：** 阶段末复验报告要列 `skip()` 四类——`reported`（已报别的诊断）、`gated`（门禁内，随 S2.2–S2.7 放开）、`external`（外部成员，surface/02 §7 第 7 条允许）、`capability`（能力缺口，检查器推不出就放行）——在全部单元与被接受单元里的次数，口径用 `node tools/skip_gate.ts --census`（规范语料、35 号、seed_10），并与上一次复验对照。被接受单元里 `capability` 必须为 0（E34 门禁），`gated` 与 `external` 按归属切片 / 规则名列出。**这取代 M2 的 Q4 约定**（[M2 日志](../log/2026-10-28_m2_view_borrow.md)：“未知类型不报，每切片统计跳过点位数写入准出报告”——未知不连坐、只统计不设限）：未知不再默认放行，每一个放行点都要落在这四类之一，且 `capability` 为 0 才能准出。
+
 ### 3.3 逐卷升格判据
 
 某卷从“候选”升为“现行”，在阶段末独立复验通过后进行，须同时满足：
@@ -103,7 +105,9 @@ flowchart TD
   6. **健全性**：`ref_exec.ts` 健全性缺陷 0；`fuzz.ts` 至少两个种子（含一个实施线未用过的种子）各 5000 次为 0；“未验证”比例不升，或升高有说明；
   7. **独立性**（§6 第 1、4 条）：`runtime/`、`backend/js/`、`backend/lower/` 不 import `verify/` 的结论；GC 审计真值不由降级层产物推出；
   8. **对抗探针**：对本片每条新规则构造至少一组漏报探针与一组误报探针，检查器与 `jrt` 两侧各跑一次；
-  9. **文档与提交**：计划状态、日志、`MEMORY.md`、回测清单同步；提交按 [`git_commit.md`](../rules/git_commit.md)。
+  9. **文档与提交**：计划状态、日志、`MEMORY.md`、回测清单同步；提交按 [`git_commit.md`](../rules/git_commit.md)；
+  10. **矩阵覆盖**（S2.1b-5）：新增的视图来源、中转、去向或值形态已加入矩阵（[检查器默认拒绝计划](./s2_1b_checker_fail_closed_plan.md) §4）；
+  11. **`skip()` 计数**（S2.1b-5）：`skip()` 四类（`reported`、`gated`、`external`、`capability`）计数无上升（`node tools/skip_gate.ts --census` 与上一片对照），门禁内的跳过随切片减少。
 
 ## 4. 分阶段切片规划
 
