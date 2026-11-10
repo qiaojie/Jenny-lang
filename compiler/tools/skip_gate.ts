@@ -32,14 +32,23 @@ interface Hit {
 const key = (h: Hit): string => `${h.unit}|${h.rule}|${h.site}`;
 
 /** 逐单元跑，收集被接受单元里的能力缺口 */
-export function collectHits(): { units: number; accepted: number; hits: Hit[] } {
+export function collectHits(): { units: number; accepted: number; hits: Hit[]; gatedUntagged: Hit[]; gatedByOwner: Map<string, number> } {
   const hits: Hit[] = [];
+  const gatedUntagged: Hit[] = [];
+  const gatedByOwner = new Map<string, number>();
   let units = 0;
   let accepted = 0;
   for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
     units += 1;
     resetSkips();
     const { verdict } = checkerVerdict(u);
+    // 门禁内跳过点必须写明由哪一片放开（`[S2.x …]`，S2.1b-4 第 6 步）；所有单元都查，不只被接受的
+    for (const e of skipEvents()) {
+      if (e.category !== "gated") continue;
+      const m = /\[(S\d\.\d(?:–S\d\.\d)?)/.exec(e.site);
+      if (m === null) gatedUntagged.push({ unit: `${u.corpus}:${u.id}`, rule: e.rule, site: e.site });
+      else gatedByOwner.set(m[1]!, (gatedByOwner.get(m[1]!) ?? 0) + 1);
+    }
     if (verdict !== "accepted") continue;
     accepted += 1;
     for (const e of skipEvents()) {
@@ -47,7 +56,7 @@ export function collectHits(): { units: number; accepted: number; hits: Hit[] } 
     }
   }
   resetSkips();
-  return { units, accepted, hits };
+  return { units, accepted, hits, gatedUntagged, gatedByOwner };
 }
 
 function loadKnown(): string[] {
@@ -57,7 +66,7 @@ function loadKnown(): string[] {
 
 function main(argv: readonly string[]): number {
   const verbose = argv.includes("--verbose");
-  const { units, accepted, hits } = collectHits();
+  const { units, accepted, hits, gatedUntagged, gatedByOwner } = collectHits();
   const byRule = new Map<string, number>();
   for (const h of hits) byRule.set(h.rule, (byRule.get(h.rule) ?? 0) + 1);
 
@@ -82,11 +91,16 @@ function main(argv: readonly string[]): number {
     console.log("⚠ 名单内已修（请从 tools/skip_gate.known.json 删除）：");
     for (const k of fixed) console.log(`  ${k}`);
   }
+  if (gatedUntagged.length > 0) {
+    console.log("❌ 门禁内跳过点没有写归属切片（站点文本缺 `[S2.x …]`）：");
+    for (const h of gatedUntagged.slice(0, 20)) console.log(`  ${key(h)}`);
+  }
+  const owners = [...gatedByOwner.entries()].sort().map(([o, n]) => `${o} ${n}`).join("、");
   console.log(
     `能力缺口门禁：${units} 个单元，接受 ${accepted}；被接受单元里的 capability 跳过 ${hits.length} 次` +
-      `${rules === "" ? "" : `（${rules}）`}；登记 ${known.size} 条，新发现 ${fresh.length}，名单内已修 ${fixed.length}。`,
+      `${rules === "" ? "" : `（${rules}）`}；登记 ${known.size} 条，新发现 ${fresh.length}，名单内已修 ${fixed.length}；门禁内跳过按归属切片 ${owners === "" ? "无" : owners}，缺归属 ${gatedUntagged.length}。`,
   );
-  return fresh.length + fixed.length > 0 ? 1 : 0;
+  return fresh.length + fixed.length + gatedUntagged.length > 0 ? 1 : 0;
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {

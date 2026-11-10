@@ -67,7 +67,7 @@ interface Noted<T> {
   readonly ph?: readonly boolean[];
 }
 import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
-import { probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
+import { GATED_CTOR_OWNER, gatedOwnerOfHost, probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -3938,7 +3938,7 @@ export function checkDeclRules(
     let root: Expr = target;
     while (root.kind === "FieldExpr") root = root.target;
     if (root.kind === "IdentExpr" && !env.has(root.name) && importPathSegs.has(root.name)) { skip("E0339", "external", siteOf(span)); return; }
-    if (pr === "gated") { skip("E0339", "gated", siteOf(span)); effect(() => gatedPending.push({ span: target.span, where: what })); return; }
+    if (pr === "gated") { skip("E0339", "gated", `${siteOf(span)} [${lastGatedOwner}]`); effect(() => gatedPending.push({ span: target.span, where: what })); return; }
     if (errReportedAt(target.span) || errReportedAt(span)) { skip("E0339", "reported", siteOf(span)); return; }
     diag(E0348, `${what}：类型在本位置推不出（检查器能力缺口）`, span);
   };
@@ -5027,7 +5027,8 @@ export function checkDeclRules(
       (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"));
     if (catchAll) return;
     const st = synth(m.scrutinee, env);
-    if (st === null) { skip("E0337", "capability", siteOf(m.span)); return; } // 被匹配类型不可见
+    // 被匹配类型推不出：归因（外部 / 门禁内 / 已报）或 E0348（core/01 §1.4 第 5 条），不再放行（S2.1b-4 第 5 步）
+    if (st === null) { reportUnprovable(null, m.scrutinee, env, "match 被匹配值"); return; }
     if (st.kind === "TypeNullable") {
       const some = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome");
       const nul = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.litKind === "null");
@@ -5065,7 +5066,9 @@ export function checkDeclRules(
       if (NONCONSTRUCTIBLE_HEADS.has(name)) {
         diag(E0337, `match 未穷尽：\`${name}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
       } else if (!idx.enums.has(name)) {
-        skip("E0337", "capability", siteOf(m.span));
+        // 不是已知可枚举头：导入的外部类型（surface/02 §7 第 7 条，不判）或推不出（E0348）
+        if (resolveTypeName(name) === "external") skip("E0337", "external", siteOf(m.span));
+        else reportUnprovable(null, m.scrutinee, env, "match 被匹配值");
       }
       return;
     }
@@ -5370,6 +5373,9 @@ export function checkDeclRules(
   };
   const knownName = (n: string): boolean => resolveTypeName(n) === "declared";
   /** 未实例化/未知名一侧（`Vec.new()` 的 `T` 占位名、`<opaque>`、外部类型名）——不可证，按能力域放行 */
+  /** 放行点的归类：涉及的未知名里只要有一个是未解析的就是能力缺口，全是导入的外部成员就是外部（surface/02 §7 第 7 条） */
+  const unkCat = (...ts: readonly TypeExpr[]): "external" | "capability" =>
+    ts.every((t) => !unknownTypeName(t) || (t.kind === "TypeName" && resolveTypeName(lastSeg(t)) === "external")) ? "external" : "capability";
   const unknownTypeName = (t: TypeExpr): boolean =>
     t.kind === "TypeName" && !ctx.typeParams.has(lastSeg(t)) && !ctx.constParams.has(lastSeg(t)) && !knownName(lastSeg(t));
   /** R5-M5：递归展开透明目标别名（`isize`→`i64`、`usize`→`u64`，64 位目标）——比较位不设特判，先规范化再比较 */
@@ -5451,8 +5457,9 @@ export function checkDeclRules(
       }
       // P-22 §4 第 12 项（已裁定）：裸值 T 进 `heap U` 位一律拒；未知名按能力域放行；
       // 其他存储类别的 `T → ref T`（borrow 借用、gc/arena/handle/raw 门禁内域）归各卷规则，能力域放行
-      if (want.ctor !== "heap") { skip("compat/ref", "capability", `${showType(act)}→${want.ctor}`); return OK; }
-      if (unknownTypeName(act)) { skip("compat/ref", "capability", `${showType(act)}→heap`); return OK; }
+      // 延迟域构造器位（gc / raw / arena / handle / borrow / shared）：特性门禁（E0109）已拦，由对应切片放开并补兼容规则
+      if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.2–S2.4"}]`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/ref", unkCat(want, act), `${showType(act)}→heap`); return OK; }
       return null;
     }
     if (act.kind === "TypeRef") return OK; // heap T → T 归 E0216
@@ -5464,16 +5471,18 @@ export function checkDeclRules(
     // 2026-11-05：fn↔fn 比元数、形参、模式、返回、错误规格（P-22 §4 第 12 项“维持现状”已废止）
     if (want.kind === "TypeFn") {
       if (act.kind === "TypeFn") return yes(typeSame(want, act));
-      if (unknownTypeName(act)) { skip("compat/fn", "capability", `${showType(act)}→fn`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/fn", unkCat(want, act), `${showType(act)}→fn`); return OK; }
       return null;
     }
     if (act.kind === "TypeFn") {
-      if (unknownTypeName(want)) { skip("compat/fn", "capability", `fn→${showType(want)}`); return OK; }
+      if (unknownTypeName(want)) { skip("compat/fn", unkCat(want, act), `fn→${showType(want)}`); return OK; }
       return null;
     }
     // 品牌位（arena 生命周期）与常量实参占位不是兼容位——能力域放行
-    if (want.kind === "TypeBrand" || act.kind === "TypeBrand" ||
-        want.kind === "TypeConstArg" || act.kind === "TypeConstArg") {
+    if (want.kind === "TypeBrand" || act.kind === "TypeBrand") {
+      skip("compat/brand", "gated", `${want.kind}~${act.kind} [S2.3：arena 品牌，放开时补兼容规则]`); return OK;
+    }
+    if (want.kind === "TypeConstArg" || act.kind === "TypeConstArg") {
       skip("compat/brand", "capability", `${want.kind}~${act.kind}`); return OK;
     }
     if (want.kind === "TypeTuple") {
@@ -5481,18 +5490,18 @@ export function checkDeclRules(
         return yes(want.items.length === act.items.length && want.items.every((x, i) => compat(x, act.items[i] ?? null)));
       }
       // 元组位只收元组值；未知名按能力域放行
-      if (unknownTypeName(act)) { skip("compat/tuple", "capability", `${showType(act)}→tuple`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/tuple", unkCat(want, act), `${showType(act)}→tuple`); return OK; }
       return null;
     }
     if (act.kind === "TypeTuple") {
-      if (unknownTypeName(want)) { skip("compat/tuple", "capability", `tuple→${showType(want)}`); return OK; }
+      if (unknownTypeName(want)) { skip("compat/tuple", unkCat(want, act), `tuple→${showType(want)}`); return OK; }
       return null;
     }
     if (want.kind === "TypeSlice") {
       // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
       // core/01 §1.4 第 2 条（P-25 VC-1）：`[N]T`、`Vec<T>` 不隐式兼容 `[]T`，须写 `.as_slice()`
       if (act.kind === "TypeSlice") return yes(typeSame(want.elem, act.elem));
-      if (unknownTypeName(act)) { skip("compat/slice", "capability", `${showType(act)}→[]`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/slice", unkCat(want, act), `${showType(act)}→[]`); return OK; }
       return null;
     }
     if (want.kind === "TypeArray") {
@@ -5507,16 +5516,16 @@ export function checkDeclRules(
         // R4-B4（同上裁定）：定长数组元素位不变式——`[3]i32` 与 `[3]i64` 不互通
         return yes(typeSame(want.elem, act.elem));
       }
-      if (unknownTypeName(act)) { skip("compat/array", "capability", `${showType(act)}→[N]`); return OK; }
+      if (unknownTypeName(act)) { skip("compat/array", unkCat(want, act), `${showType(act)}→[N]`); return OK; }
       return null;
     }
     if (act.kind === "TypeSlice" || act.kind === "TypeArray") {
-      if (unknownTypeName(want)) { skip("compat/slice", "capability", `[]→${showType(want)}`); return OK; }
+      if (unknownTypeName(want)) { skip("compat/slice", unkCat(want, act), `[]→${showType(want)}`); return OK; }
       return null;
     }
     if (want.kind !== "TypeName" || act.kind !== "TypeName") {
       // 兜底默认拒绝：两侧已知且互异的剩余形态（理论上已穷尽）拒；任一侧未知名能力域放行
-      if (unknownTypeName(want) || unknownTypeName(act)) { skip("compat/kind", "capability", `${want.kind}~${act.kind}`); return OK; }
+      if (unknownTypeName(want) || unknownTypeName(act)) { skip("compat/kind", unkCat(want, act), `${want.kind}~${act.kind}`); return OK; }
       return null;
     }
     const w = lastSeg(want);
@@ -5618,7 +5627,7 @@ export function checkDeclRules(
     }
     // 未实例化/未知名一侧（`Vec.new()` 的 `T` 占位名、`<opaque>` 等）按能力域放行——与「未知不比较」同口径；
     // 已声明类型形参仍走严格分支（`Vec<T>` ↛ `Vec<gc DomNode>`）
-    if (unknownTypeName(w) || unknownTypeName(a)) { skip("typeSame/unbound", "capability", `${showType(w)}~${showType(a)}`); return true; }
+    if (unknownTypeName(w) || unknownTypeName(a)) { skip("typeSame/unbound", unkCat(w, a), `${showType(w)}~${showType(a)}`); return true; }
     if (w.kind === "TypeName" && a.kind === "TypeName") {
       const wn = lastSeg(w);
       const an = lastSeg(a);
@@ -5627,7 +5636,7 @@ export function checkDeclRules(
         const wKnown = ctx.typeParams.has(wn) || ctx.constParams.has(wn) || knownName(wn);
         const aKnown = ctx.typeParams.has(an) || ctx.constParams.has(an) || knownName(an);
         if (wKnown && aKnown) return false;
-        skip("typeSame/name", "capability", `${wn}~${an}`);
+        skip("typeSame/name", unkCat(w, a), `${wn}~${an}`);
         return true;
       }
       if (a.segArgs.length === 0) return true; // 实参全空=未实例化——能力域放行
@@ -5911,6 +5920,25 @@ export function checkDeclRules(
     if (t.kind === "TypeDyn") return containsDeferredTy(t.target, d + 1);
     return false;
   };
+  /** 最近一次 probeRef 判为门禁内的原因归属（S2.1b-4 第 6 步：跳过点写明由哪一片放开） */
+  let lastGatedOwner = "S2.2–S2.4";
+  const gatedBy = (owner: string): "gated" => { lastGatedOwner = owner; return "gated"; };
+  /** 类型里第一个延迟域构造器 / 属主名的归属切片 */
+  const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string | null => {
+    if (t === null || t === undefined || d > 8) return null;
+    if (t.kind === "TypeRef") return (DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? null : null) ?? deferredOwnerIn(t.inner, d + 1);
+    if (t.kind === "TypeName") {
+      if (DEFERRED_HOSTS.has(lastSeg(t))) return gatedOwnerOfHost(lastSeg(t));
+      for (const seg of t.segArgs) for (const a of seg) { const o = deferredOwnerIn(a, d + 1); if (o !== null) return o; }
+      return null;
+    }
+    if (t.kind === "TypeSlice" || t.kind === "TypeArray") return deferredOwnerIn(t.elem, d + 1);
+    if (t.kind === "TypeNullable") return deferredOwnerIn(t.inner, d + 1);
+    if (t.kind === "TypeResult") return deferredOwnerIn(t.ok, d + 1);
+    if (t.kind === "TypeTuple") { for (const a of t.items) { const o = deferredOwnerIn(a, d + 1); if (o !== null) return o; } return null; }
+    if (t.kind === "TypeDyn") return deferredOwnerIn(t.target, d + 1);
+    return null;
+  };
   const probeRef = (e: Expr, env: ReadonlyMap<string, TypeExpr>, depth = 0): "external" | "reported" | "gated" | null => {
     if (depth > 24) return null;
     const nameResolvable = (n: string): boolean =>
@@ -5924,24 +5952,24 @@ export function checkDeclRules(
           return;
         case "IdentExpr":
           // 延迟域宿主（BumpArena/ThreadLocal/锁族……）：resolver 放行但特性未放开 → gated
-          if (DEFERRED_HOSTS.has(x.name)) { verdict = "gated"; return; }
+          if (DEFERRED_HOSTS.has(x.name)) { verdict = gatedBy(gatedOwnerOfHost(x.name)); return; }
           // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
           if (!nameResolvable(x.name)) { verdict = importedNames.has(x.name) || importPathSegs.has(x.name) ? "external" : "reported"; return; }
           // 绑定类型落在延迟域（`s: arena str`、`node: arena Node`、`static c: FiberLocal<i64>`）→ gated（S2.1b-3 复验；二次复验补 static 声明类型）
-          { const bt = env.get(x.name) ?? idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = "gated"; }
+          { const bt = env.get(x.name) ?? idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(deferredOwnerIn(bt) ?? "S2.2–S2.4"); }
           return;
         case "FieldExpr": {
           if (x.target.kind === "IdentExpr") {
-            if (DEFERRED_HOSTS.has(x.target.name)) { verdict = "gated"; return; }
+            if (DEFERRED_HOSTS.has(x.target.name)) { verdict = gatedBy(gatedOwnerOfHost(x.target.name)); return; }
             if (!nameResolvable(x.target.name)) { verdict = importedNames.has(x.target.name) || importPathSegs.has(x.target.name) ? "external" : "reported"; return; }
           }
           // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
           const tt = synth(x.target, env);
-          if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = "gated"; return; }
+          if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(GATED_CTOR_OWNER[tt.ctor] ?? "S2.2–S2.4"); return; }
           const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
           if (bt?.kind === "TypeName") {
             const h = lastSeg(bt);
-            if (DEFERRED_HOSTS.has(h)) { verdict = "gated"; return; }
+            if (DEFERRED_HOSTS.has(h)) { verdict = gatedBy(gatedOwnerOfHost(h)); return; }
             if (ctx.typeParams.has(h)) {
               const cands = ctx.typeParamSets.get(h);
               if (cands === undefined || cands.size === 0) verdict = "external";
@@ -5956,7 +5984,7 @@ export function checkDeclRules(
             } else {
               // 成员本身可见但其声明类型是延迟域（如 `root: arena AstNode` 字段、`Vec<gc T>`）→ gated
               const fd = idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
-              if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = "gated";
+              if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(deferredOwnerIn(fd.type) ?? "S2.2–S2.4");
             }
           } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
             verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类
@@ -6105,7 +6133,7 @@ export function checkDeclRules(
       });
       return;
     }
-    if (pr === "gated") { skip("E0345", "gated", siteOf(e.span)); effect(() => gatedPending.push({ span: e.span, where })); return; }
+    if (pr === "gated") { skip("E0345", "gated", `${siteOf(e.span)} [${lastGatedOwner}]`); effect(() => gatedPending.push({ span: e.span, where })); return; }
     if (pr === "reported" && errReportedAt(e.span)) { skip("E0345", "reported", siteOf(e.span)); return; }
     // R8：本表达式已发实体级诊断（E0339/E0515 等）→ 不再级联 E0348 能力缺口
     if (errReportedAt(e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
@@ -7743,8 +7771,16 @@ export function checkDeclRules(
             }
           }
         }
-        // 目标类型不可见（未声明/推不出）按 Q4 免报：OPAQUE 约束字面量
-        if (lt === null) skip("assign", "capability", siteOf(s.span));
+        // 目标类型推不出（S2.1b-4 第 5 步，core/01 §1.4 第 5 条）：已有实体级诊断（E0347 / E0339）→ 已报；
+        // 目标是导入的外部成员（根名是导入名，或沿途的类型是外部类型）→ 外部；其余 E0348，不再放行。右值仍按 OPAQUE 判（不叠报）
+        if (lt === null) {
+          const baseTy = expandTypeAlias(env.get(s.target.base) ?? null);
+          const extRoot = importedNames.has(s.target.base) || importPathSegs.has(s.target.base) ||
+            (baseTy?.kind === "TypeName" && resolveTypeName(lastSeg(baseTy)) === "external");
+          if (errReportedAt(s.span)) skip("assign", "reported", siteOf(s.span));
+          else if (extRoot) skip("assign", "external", siteOf(s.span));
+          else diag(E0348, `赋值目标 \`${s.target.base}\` 的类型在本位置推不出（检查器能力缺口）`, s.span);
+        }
         // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）
         check(s.value, lt ?? OPAQUE, env, s.op === "=" ? "赋值" : "复合赋值");
         for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
@@ -8283,7 +8319,7 @@ export function checkDeclRules(
           check(m.value, m.type, new Map(), "常量初值");
         }
       }
-      if (d.forType !== null) checkTraitImpl(d, idx, diag);
+      if (d.forType !== null) checkTraitImpl(d, idx, diag, (n) => importedNames.has(n));
     } else if (d.kind === "TraitDecl") {
       const trBounds = extractBounds(d.typeParams);
       // R8：trait 默认体内 `self.q()`——self 绑定为 Self 类型，Self 以本 trait 为 bound，
@@ -8628,6 +8664,7 @@ function checkTraitImpl(
   d: ImplDecl,
   idx: DeclIndex,
   diag: (code: string, msg: string, span: SourceSpan) => void,
+  isImported: (name: string) => boolean,
 ): void {
   const tname = d.target.path[d.target.path.length - 1];
   const tr = idx.traits.get(tname);
@@ -8637,7 +8674,8 @@ function checkTraitImpl(
     if (other !== undefined) {
       diag(E0511, `impl 目标 \`${d.target.path.join(".")}\` 不是 trait（解析到非 trait 声明）`, d.target.span);
     } else {
-      skip("E0511", "capability", `${d.target.path.join(".")}`);
+      // 找不到声明：导入的外部 trait（surface/02 §7 第 7 条，不判）；其余未声明名由 resolver 报 E0347（D29）
+      skip("E0511", isImported(tname) || isImported(d.target.path[0]!) ? "external" : "reported", `${d.target.path.join(".")}`);
     }
     return;
   }

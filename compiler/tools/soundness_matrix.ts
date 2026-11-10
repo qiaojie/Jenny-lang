@@ -2985,7 +2985,10 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   const i64Forms: { name: string; pre: string[]; e: string; provable: boolean | null }[] = [
     { name: "lit", pre: [], e: `300`, provable: true },
     { name: "paren", pre: [], e: `(300)`, provable: true },
-    { name: "rebind", pre: [`val q = 300`], e: `q`, provable: true },
+    // S2.1b-4 第 5 步：原写 `val q = 300`（无标注）按规范本身就是 E0311 + E0312（字面量在无标注绑定处没有类型约束，
+    // core/01 §1.1、next/00 §2.1），到不了 E0313；E0313 只管字面量。标注 `i64` 后它是 i64 值，进 `u8` 位是 E0345，不是范围错误，
+    // 所以这一格只断言“必须拒绝”，不再要求 E0313
+    { name: "rebind", pre: [`val q: i64 = 300`], e: `q`, provable: null },
     { name: "if_expr", pre: [], e: `(if n > 0 { 300 } else { 300 })`, provable: true },
     { name: "match_expr", pre: [], e: `(match n { 0 -> { 300 } _ -> { 300 } })`, provable: true },
     // 调用结果不可证 → E0313 不适用；但 i64→u8 本就该拒（E0345），接受即漏
