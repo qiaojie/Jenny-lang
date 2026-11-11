@@ -6,7 +6,7 @@
 
 | 任务 ID | 接手方 | 对应形式化切片 | 助攻主线切片 | 交接文档 | 当前状态 |
 | :--- | :---: | :---: | :---: | :--- | :---: |
-| `T-20261111-formal-f1-f2` | `grok-impl` | `F1` + `F2` | `S2.2-0` + `S2.2`（`handle` / `borrow` / `rcheck`） | [`T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md) | 📋 待执行 |
+| `T-20261111-formal-f1-f2` | `grok-impl` | `F1` + `F2` | `S2.2-0` + `S2.2`（`handle` / `borrow` / `rcheck`） | [`T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md) | 🔎 自检通过，待独立验收 |
 | `T-20261111-formal-f3` | `grok-impl` | `F3` | `S2.3`（`arena` / `KR` / 品牌检查消除） | [`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md) | 📋 待执行 |
 | `T-20261111-formal-f4-f5` | `grok-impl` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | 📋 待执行 |
 
