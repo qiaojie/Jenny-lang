@@ -63,7 +63,7 @@
 | 旧引用 | 现在的位置 |
 | :--- | :--- |
 | `AGENTS §1` | 本文件 §3 和 `AGENTS.md` §1 |
-| `AGENTS §2` | [`implementation_sop.md`](./implementation_sop.md) §0 |
+| `AGENTS §2` | [`implementation_sop.md`](./implementation_sop.md) §2 末段“文档闭环”（原 §0，2026-11-11 并入 §2） |
 | `AGENTS §3.1`、`§3.2 第 N 条` | [`design_principles.md`](./design_principles.md)，条号不变 |
 | `AGENTS §3.3 第 N 条` | [`spec_change_sop.md`](./spec_change_sop.md) §3 第 N 步 |
 | `AGENTS §3.3 第 4 条` 的门禁纪律 | [`implementation_sop.md`](./implementation_sop.md) §6 第 6 条 |
