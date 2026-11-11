@@ -11,7 +11,9 @@
 | [`JennyCore/Static.lean`](./JennyCore/Static.lean) | [`core/02`](../docs/design/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../docs/design/specs/core/03_views_and_origin.md) | 诊断码 `DiagCode`、`σ` 五态自动机、`OriginToken` 演算、核验证器 `verifyCoreFn`、前端自动织入器 `compileFn`（`ReservedMut`、覆写三步、`φ-Join` 补齐 `dropSlot`、LIFO 两阶段出口） |
 | [`JennyCore/Soundness.lean`](./JennyCore/Soundness.lean) | $\Omega_1 \land \Omega_2 \land \Omega_3$ | 全局存储不变式 `StoreInv`、9 步微转移守恒引理、`verifyExpr_sound`、`verifyStmt_sound`、`verifyCoreFn_sound`、`compileFn_sound` 与无参推论 `closed_compileFn_sound` |
 | [`JennyCore/Examples.lean`](./JennyCore/Examples.lean) | 正反例语料对照 | 8 组正例（`VerifiedFn` + 安全定理实例化 + 堆快照零泄漏验证）与 9 组反例（静态诊断拦截 + 绕过检查器的裸 Core 故障对照） |
-| [`Main.lean`](./Main.lean) | CLI 验证入口 | 执行 17 项正反双向检查并校验返回值、诊断码与出口堆状态 |
+| [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、P-20 §3.4 / 附录 F | 阶段 2 类型构造器、K-2 谓词、`Send`/`Sync`、组合矩阵、`DropEff`；定理 `k2_implications_sound`、`alias_subst_commutes_combination_check`、`dropEff_monotone_sound` |
+| [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F | 统一句柄槽 `Live`/`Deferred`/`Retired`、代际饱和、C15 写回、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
+| [`Main.lean`](./Main.lean) | CLI 验证入口 | 执行 F0 的 17 项正反检查，再执行 F1 46 条与 F2 20 条可执行探针 |
 
 ## 2. 构建与验证命令
 
@@ -23,7 +25,8 @@ cd formal
 # 1. 全量机器检查编译（验证全部定理 0 sorry）
 lake build
 
-# 2. 运行正反双向可执行验证套件（17/17）
+# 2. 运行正反双向可执行验证套件
+#    2026-11-12 实测：退出码 0；F0 17/17，F1 46/46，F2 20/20
 lake exe jenny_proto
 ```
 
@@ -39,6 +42,13 @@ import JennyCore
 #print axioms JennyCore.verifyCoreFn_sound
 #print axioms JennyCore.compileFn_sound
 #print axioms JennyCore.closed_compileFn_sound
+#print axioms JennyCore.Predicates.k2_implications_sound
+#print axioms JennyCore.Predicates.alias_subst_commutes_combination_check
+#print axioms JennyCore.Predicates.dropEff_monotone_sound
+#print axioms JennyCore.HandleBorrow.handle_guard_never_dangles
+#print axioms JennyCore.HandleBorrow.handle_payload_dropped_at_most_once
+#print axioms JennyCore.HandleBorrow.c15_writeback_observational_equiv
+#print axioms JennyCore.HandleBorrow.owner_path_lock_eliminates_deferred
 ```
 
 ## 4. 伴随计划与任务交接（物理隔离约定）

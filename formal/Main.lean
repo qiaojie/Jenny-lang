@@ -2,6 +2,8 @@ import JennyCore
 
 open JennyCore
 open JennyCore.Examples
+open JennyCore.Predicates
+open JennyCore.HandleBorrow
 
 private def checkPos
     (name : String)
@@ -111,6 +113,34 @@ def main : IO Unit := do
   if allOk then
     IO.println "========================================================================"
     IO.println "  ALL 17 POSITIVE & NEGATIVE VERIFICATION CHECKS PASSED (0 LEAKS, 0 FAULTS)"
+    IO.println "========================================================================"
+  else
+    IO.println "VERIFICATION SUITE FAILED!"
+
+  IO.println ""
+  IO.println "--- [3] F1 Predicate / Combination / DropEff Probes ---"
+  let mut f1ok := true
+  for (name, bit) in f1Probes do
+    if bit then
+      IO.println s!"[PASS] {name}"
+    else
+      IO.println s!"[FAIL] {name}"
+      f1ok := false
+
+  IO.println ""
+  IO.println "--- [4] F2 Handle / Borrow / rcheck Probes ---"
+  let mut f2ok := true
+  for (name, bit) in f2Probes do
+    if bit then
+      IO.println s!"[PASS] {name}"
+    else
+      IO.println s!"[FAIL] {name}"
+      f2ok := false
+
+  IO.println ""
+  if allOk && f1ok && f2ok then
+    IO.println "========================================================================"
+    IO.println "  F0 17/17 AND F1/F2 PROBES PASSED"
     IO.println "========================================================================"
   else
     IO.println "VERIFICATION SUITE FAILED!"
