@@ -229,3 +229,11 @@ T5 ───→ T3b
 
 `D71` 不是检查器缺陷（`[]u8?` 按规则读作 `[](u8?)`）。用户决定改写法：新增与 `heap? T` 同构的 `[]? T`，裸写 `[]T?` 报警告。提案任务 [`T-20261111-nullable-slice-syntax-proposal`](../handoff/T-20261111-nullable-slice-syntax-proposal.md) 派给 `claude-code`（`S2.1c` 分支，现在可以开工），写完由 `antigravity` 独立评审，用户拍板后另开实施任务。不阻塞 T4 返工、T3b、T6 和 `S2.2`。
 
+### 8.11 更新（2026-11-11）：T4 第 2 轮验收通过，T3b、T6 可以开工
+
+- **T4 ✅ 已验收**（[验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §6）。至此 T1、T2、T4、T5、T7、T8 与 T3a 都已过。
+- **现在可以开的：** T3b（[`T-20261111-s2-1c-t3b-pkg-identity-impl`](../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)，设计卡 v2.2、`R1`～`R5` 已裁定）和 T6（[`T-20261111-s2-1c-t6-spec-gaps`](../handoff/T-20261111-s2-1c-t6-spec-gaps.md)）。两者都改 `decl_check.ts` 和规范卷，按 §8.2 的建议串行：**先 T3b，再 T6**。T3b 开工先在当前 `HEAD` 上重核设计卡的行号和触点。
+- **两份提案的状态：** P-26 v2 已通过 `antigravity` 定点复核，等用户拍板 12 项；P-27（可空切片写法）v2 已修订，等 `antigravity` 定点复核。
+- **`S2.2-0`** 仍等 `S2.1c` 合回 `develop`。
+- **新的台账项归属建议：** `D80`（变体载荷默认值未生效，健全性）、`D81`（显式类型实参与可空提升）并入 T6；`D82`（结构体无载荷模式）等用户裁定后随 T6 落卷；`D79`（`gen` 的结构体记录模式）未排。
+
