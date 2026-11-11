@@ -7,6 +7,8 @@
 //
 // 已装载模块（蓝图可用）上的“外部成员放行”记 `capability`（台账 D48，`decl_check.extCat`），所以“已装载模块上的 external 放行为 0”由本门禁一并守住；
 // 未装载（蓝图不可用）的外部成员仍记 `external`，是 surface/02 §7 第 7 条允许的。
+// 决策 R4b（台账 D68，S2.1c T2）：被接受单元里**本地类型与已装载模块上的 `external` 放行也为 0**——单元没有任何蓝图不可用的导入时，
+// 它出现的每一次 `external` 都按违规计（`unitHasUnloadedImport`，不读 decl_check 的归类）。
 //
 // 已登记名单 `tools/skip_gate.known.json`：逐条 `单元|规则|位置`。名单内的缺口不算新发现，
 // 但名单里已经不再出现的条目要从名单删除（报“名单内已修”，同样使门禁变红），
@@ -72,6 +74,28 @@ function externalOnLoadedModule(u: Unit, asts: readonly { readonly items: readon
   return paths.resolve(segs).kind !== "unloaded";
 }
 
+/**
+ * 独立判定（决策 R4b，台账 D68）：单元有没有蓝图不可用的导入——`import c` 的外部库，或模块路径不在已装载模块里的 `import`。
+ * 外部成员放行（surface/02 §7 第 7 条）只适用于蓝图不可用的模块；单元一个这样的导入都没有时，它能用到的类型只有本地、内建和
+ * 已装载模块上的，这时的 `external` 放行就是本地类型或已装载模块上的放行，按违规计。不读 decl_check 的归类，所以即使 decl_check
+ * 把本地类型的成员查找改回恒记 external，这里也能查出来
+ */
+function unitHasUnloadedImport(u: Unit, asts: readonly { readonly items: readonly unknown[] }[]): boolean {
+  const items = asts.flatMap((a) => a.items) as readonly { readonly kind: string; readonly path?: readonly string[] }[];
+  if (items.some((d) => d.kind === "ImportCDecl")) return true;
+  const imports = items.filter((d) => d.kind === "ImportDecl" && d.path !== undefined && d.path.length > 0).map((d) => d.path!.join("."));
+  if (imports.length === 0) return false;
+  const loaded = new Set<string>();
+  if (u.src !== undefined) {
+    const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
+    for (const m of loadPackage(entry).modules) {
+      const f = m.file as unknown as ModuleFile;
+      if (f.module !== null && f.module !== undefined) loaded.add(f.module.path.join("."));
+    }
+  }
+  return imports.some((p) => !loaded.has(p));
+}
+
 /** 逐单元跑，收集被接受单元里的能力缺口 */
 export function collectHits(): { units: number; accepted: number; hits: Hit[]; gatedUntagged: Hit[]; gatedByOwner: Map<string, number> } {
   const hits: Hit[] = [];
@@ -92,10 +116,13 @@ export function collectHits(): { units: number; accepted: number; hits: Hit[]; g
     }
     if (verdict !== "accepted") continue;
     accepted += 1;
+    let unloadedImport: boolean | undefined;
     for (const e of skipEvents()) {
       if (e.category === "capability") hits.push({ unit: `${u.corpus}:${u.id}`, rule: e.rule, site: e.site });
       // 根在已装载（蓝图可用）模块上的 external 放行为 0（D48）：记成 capability 同等对待，名单里也不许登记
       else if (e.category === "external" && externalOnLoadedModule(u, asts, e.site)) hits.push({ unit: `${u.corpus}:${u.id}`, rule: `${e.rule}/external-on-loaded`, site: e.site });
+      // 本地类型与已装载模块上的 external 放行为 0（R4b、D68）：单元没有蓝图不可用的导入，就没有合法的外部成员
+      else if (e.category === "external" && !(unloadedImport ??= unitHasUnloadedImport(u, asts))) hits.push({ unit: `${u.corpus}:${u.id}`, rule: `${e.rule}/external-without-unloaded-import`, site: e.site });
     }
   }
   resetSkips();

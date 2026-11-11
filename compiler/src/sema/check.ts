@@ -14,6 +14,7 @@ import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import type { PackageInfo } from "../resolve/module_paths.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
+import { withSkipsMuted } from "../verify/skip_audit.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules, checkPackageImplOverlap } from "../verify/decl_check.ts";
@@ -67,10 +68,12 @@ export function checkModuleReport(
         const depSubMods = collectImportedModules(pkg, dep).map((m) => coreOf(m.file));
         const depImpl = coreOf(dep.implFile);
         const depRes = resolveModule(depImpl, depBp);
-        const depOwn = checkOwnership(
+        // 依赖流摘要：只取 flowImpls，诊断全部丢弃，依赖函数体也没经 decl_check 定型（没有 ty）。这里的跳过影响不到本单元的
+        // 接受结论，不计入本单元的 skip() 四类（用户 2026-11-11 裁定，S2.1c T2；依赖体在未定型状态下求摘要另行登记台账）
+        const depOwn = withSkipsMuted(() => checkOwnership(
           buildBorrowCfg(depImpl, depRes.opaque, [...depBp, ...depSubMods], depRes.declRefs),
           externalImpls,
-        );
+        ));
         const shortMod = dep.module.split(".").pop() ?? "";
         for (const [k, v] of depOwn.flowImpls) {
           externalImpls.set(k, v);

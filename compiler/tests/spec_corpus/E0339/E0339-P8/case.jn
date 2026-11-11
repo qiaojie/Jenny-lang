@@ -1,0 +1,11 @@
+// case: E0339-P8
+// spec: core/04 §1.1 第 3 条；surface/02 §7 第 7 条（台账 D68，S2.1c T2；验收线探针 g5）：已装载依赖里的 error `a.Lm` 调合成方法 `message()`、`error_code()`：按蓝图查到，接受，不记 E0339 外部成员放行（外部成员只适用于蓝图不可用的模块）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+fn f(x: a.Lm) -> String { return x.message() }
+fn g(x: a.Lm) -> i64 { return x.error_code() }

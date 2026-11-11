@@ -1,0 +1,42 @@
+// case: E0339-P7
+// spec: core/04 §1.1 第 3、4 条（台账 D68，S2.1c T2）：本地 error 的合成方法族（error_code、variant_name、message、declared_message、format、to_any_error，带 parent 变体时 into_parent）按 library/builtin/marker.jni 的蓝图并入成员查找，与 impl 自定义方法同等可见：接受，且不再记 E0339 外部成员放行
+// expect: -
+// mode: run
+// milestone: M5
+
+error Lm {
+  A = "first"
+  B
+}
+error Wrap {
+  W { parent: AnyError } = "wrapped"
+  Z
+}
+impl Lm {
+  pub fn weight(self) -> i64 { return 3 }
+}
+
+fn synth() -> i64 {
+  val x: Lm = Lm.A
+  val m: String = x.message()
+  val d: String = x.declared_message()
+  val s: String = x.format()
+  val n: str = x.variant_name()
+  assert(m.len() == 5)
+  assert(d.len() == 5)
+  assert(s.len() >= 5)
+  assert(n.len() >= 1)
+  assert(x.error_code() == Lm.A.error_code())
+  assert(x.error_code() != Lm.B.error_code())
+  return x.weight()
+}
+
+fn chain() -> i64 {
+  val inner: AnyError = Lm.B.to_any_error()
+  val code: i64 = inner.error_code()
+  val w: Wrap = Wrap.W { parent: own inner }
+  val back: AnyError = w.into_parent()
+  assert(back.error_code() == code)
+  assert(back.error_code() == Lm.B.error_code())
+  return 1
+}

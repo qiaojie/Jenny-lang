@@ -5,8 +5,15 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
 import type { Value } from "../../runtime/jrt.ts";
+
+const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -1121,6 +1128,72 @@ fn ok1() -> i64 { var m = M { k0: 0 }; m.k0 = 5; m[0] = 7; return m.k0 }
   for (const name of ["o3", "o3n", "o4", "o5", "o6", "o7"]) assert.equal(run(ld, name).kind, "illtyped", name);
   assert.equal(run(ld, "ok1").kind, "pass");
   assert.equal(call(ld, "ok1"), 7n);
+});
+
+// ---------------------------------------------------------------------------
+// 台账 D59（S2.1c T2）：`jenny run` 先跑 check、任何不是 pass 的结果都非零退出；`--unchecked` 是绕过检查器的内部入口
+// ---------------------------------------------------------------------------
+
+function jennyRunCli(src: string, args: readonly string[]): { code: number; out: string; json: { checked?: boolean; checkCodes?: string[]; unsupported: string[]; outcomes: { kind: string }[] } | null } {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-run-"));
+  const file = join(dir, "t.jn");
+  writeFileSync(file, src);
+  try {
+    const r = spawnSync(process.execPath, ["src/jenny.ts", "run", file, ...args], { cwd: compilerDir, encoding: "utf8" });
+    let json = null;
+    if (args.includes("--json")) json = JSON.parse(r.stdout) as NonNullable<ReturnType<typeof jennyRunCli>["json"]>;
+    return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}`, json };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const D59_UNDECLARED = "fn test2() -> i64 { return j }\n";
+const D59_ILLTYPED = "fn main() -> i64 {\n  val x: i64 = true\n  return 0\n}\n";
+
+test("D59：check 有错误时 run 拒绝执行并非零退出（未声明名字、类型不符；--fn 与跑测试两种入口）", () => {
+  for (const [src, args, code] of [
+    [D59_UNDECLARED, ["--fn", "test2"], "E0347"],
+    [D59_UNDECLARED, [], "E0347"],
+    [D59_ILLTYPED, ["--fn", "main"], "E0345"],
+  ] as const) {
+    const r = jennyRunCli(src, args);
+    assert.equal(r.code, 1, `应非零退出：${r.out}`);
+    assert.match(r.out, /check 未通过/);
+    assert.doesNotMatch(r.out, /✓|✗/, "不应执行任何一项");
+    const j = jennyRunCli(src, [...args, "--json"]).json!;
+    assert.equal(j.checked, false);
+    assert.ok(j.checkCodes!.some((c) => c.startsWith(code)), `应带 ${code}：${j.checkCodes}`);
+    assert.deepEqual(j.outcomes, []);
+  }
+});
+
+test("D59：检查通过但运行出 fault、timeout 时非零退出；全部 pass 时退出 0", () => {
+  const fault = jennyRunCli("fn div(a: i64, b: i64) -> i64 { return a / b }\nfn main() -> i64 { return div(1, 0) }\n", ["--fn", "main", "--json"]);
+  assert.deepEqual(fault.json!.outcomes.map((o) => o.kind), ["fault"]);
+  assert.equal(fault.code, 1);
+  const timeout = jennyRunCli("fn main() -> i64 {\n  var i: i64 = 0\n  while true { i = i + 1 }\n  return i\n}\n", ["--fn", "main", "--json"]);
+  assert.deepEqual(timeout.json!.outcomes.map((o) => o.kind), ["timeout"]);
+  assert.equal(timeout.code, 1);
+  const ok = jennyRunCli("fn main() -> i64 { return 7 }\n", ["--fn", "main", "--json"]);
+  assert.deepEqual(ok.json!.outcomes.map((o) => o.kind), ["pass"]);
+  assert.equal(ok.json!.checked, true);
+  assert.equal(ok.code, 0);
+});
+
+test("D59：--unchecked 绕过检查器把程序送进 jrt；unrunnable、illtyped 与不可执行的声明都非零退出", () => {
+  const unrun = jennyRunCli(D59_UNDECLARED, ["--fn", "test2", "--unchecked", "--json"]);
+  assert.equal(unrun.json!.checked, false);
+  assert.deepEqual(unrun.json!.outcomes.map((o) => o.kind), ["unrunnable"]);
+  assert.equal(unrun.code, 1);
+  const ill = jennyRunCli(D59_ILLTYPED, ["--fn", "main", "--unchecked", "--json"]);
+  assert.deepEqual(ill.json!.outcomes.map((o) => o.kind), ["illtyped"]);
+  assert.equal(ill.code, 1);
+  // 没有测试可跑、只有一个生成不了的声明：此前汇总“0 项”并退出 0
+  const decl = jennyRunCli(D59_UNDECLARED, ["--unchecked", "--json"]);
+  assert.deepEqual(decl.json!.outcomes, []);
+  assert.equal(decl.json!.unsupported.length, 1);
+  assert.equal(decl.code, 1);
 });
 
 console.log(`\n${passed} passed`);

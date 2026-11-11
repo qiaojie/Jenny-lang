@@ -3102,6 +3102,19 @@ export function checkDeclRules(
     return out.map((a, i) => a ?? ({ kind: "TypeName", path: [typeParams[i]!.name], segArgs: [[]], span } as TypeExpr));
   };
 
+  /**
+   * 具名 `error` 的合成方法族（core/04 §1.1 第 3、4 条；蓝图 `library/builtin/marker.jni` 的 `<error>` / `<error_parent>` 宿主）：
+   * 成员查找与签名推导共用这一处（台账 D68）。`into_parent` 只在有变体带 `parent` 字段时合成；不是错误类型返回 undefined
+   */
+  const errorSynthMethod = (host: string, name: string): ReturnType<typeof BUILTIN_METHODS.get> => {
+    const d = idx.enums.get(host);
+    if (d === undefined || d.kind !== "ErrorDecl") return undefined;
+    const own = BUILTIN_METHODS.get(`<error>.${name}`);
+    if (own !== undefined) return own;
+    const hasParent = d.variants.some((v) => v.recordPayload?.some((f) => f.name === "parent") ?? false);
+    return hasParent ? BUILTIN_METHODS.get(`<error_parent>.${name}`) : undefined;
+  };
+
   const sigOf = (e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
     const mk = memCallKind(e);
@@ -3382,10 +3395,7 @@ export function checkDeclRules(
             return { params: [], ret: null };
           }
         }
-        let b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`);
-        if (!b && idx.enums.get(recvKey)?.kind === "ErrorDecl") {
-          b = BUILTIN_METHODS.get(`<error>.${c.name}`) ?? BUILTIN_METHODS.get(`<error_parent>.${c.name}`);
-        }
+        const b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`) ?? errorSynthMethod(recvKey, c.name);
         if (b) {
           const allTargs = [...recvTargs];
           const okRet = coreToTypeExprOpt(b.sig.ret, allTargs, b.sig.typeParams, e.span);
@@ -3850,15 +3860,14 @@ export function checkDeclRules(
         return;
       }
       if (BUILTIN_HOSTS.has(tname)) {
-        const isErr = idx.enums.get(tname)?.kind === "ErrorDecl";
         const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
           || idx.methods.has(`${tname}.${c.name}`)
           || isTraitValueMethodAllowed(bt0, c.name)
-          || (isErr && (BUILTIN_METHODS.has(`<error>.${c.name}`) || BUILTIN_METHODS.has(`<error_parent>.${c.name}`)));
+          || errorSynthMethod(tname, c.name) !== undefined;
         if (!ok) diag(E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
         return;
       }
-      if (idx.structs.has(tname) || idx.onlyEnums.has(tname)) {
+      if (idx.structs.has(tname) || idx.enums.has(tname)) {
         if (
           (c.name === "hash" || c.name === "eq" || c.name === "cmp") &&
           !idx.methods.has(`${tname}.${c.name}`) &&
@@ -3868,15 +3877,18 @@ export function checkDeclRules(
         } else if (
           !memberVisible(tname, c.name) &&
           !isTraitValueMethodAllowed(bt0, c.name) &&
+          errorSynthMethod(tname, c.name) === undefined &&
           selectMemberProvider(idx, c.name, bt) === null
         ) {
-          // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举的方法 / 字段（字段里的函数值与方法共享成员命名空间，
-          // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 selectMemberProvider
+          // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的方法 / 字段（字段里的函数值与方法共享成员命名空间，
+          // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 selectMemberProvider；
+          // 错误类型的合成方法族经 errorSynthMethod（台账 D68：此前错误类型落到下面的外部成员分支）
           diag(E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
         }
       } else {
-        // 其余具名类型（导入的外部类型、`<ext_opaque>`）：surface/02 §7 第 7 条外部成员，不判成员
-        skip("E0339", "external", siteOf(c.span));
+        // 其余具名类型：蓝图不可用模块上的外部类型、`<ext_opaque>` 是 surface/02 §7 第 7 条外部成员，不判成员；
+        // 不是外部类型却走到这里（本地或已装载模块上的类型没有并进成员查找）是能力缺口，记 capability 让 E34 看见（台账 D68、决策 R4b）
+        skip("E0339", isExternalType(bt) ? "external" : "capability", siteOf(c.span));
       }
     }
   };

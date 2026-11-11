@@ -1,0 +1,3 @@
+module lib.a
+pub error Lm { A = "first", B }
+pub fn mk() -> Lm { return Lm.A }

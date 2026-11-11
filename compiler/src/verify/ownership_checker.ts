@@ -445,7 +445,8 @@ class Checker {
     // self 形参的类型来自 impl 目标模式，其中的 impl 形参由已构造的接收者绑定
     // （Vec<视图> 根本无法构造，故 self: Vec<T> 中的 T 不会是视图），不按未约束形参保守判视
     for (const p of fn.params) this.checkViewContainer(p.ty, p.span, p.isSelf ? EMPTY_PARAMS : this.viewParams);
-    this.checkViewContainer(fn.ret, fn.span);
+    // 没有返回类型（单元返回）时 fn.ret 为 null：没有容器可查，不是“类型未知”（build.coreType 只在没写类型时给 null，写了推不出给 unknown）
+    if (fn.ret !== null) this.checkViewContainer(fn.ret, fn.span);
     // E0226：视图类型不得定义用户 drop 钩子（core/02 §3.4 第 9 条）。
     // self 的 impl 形参由被销毁值绑定，不按未约束形参判视（与 512 行同口径）——
     // `impl<T> W<T>` 的 drop 合法（P-24 §5 全异参数），`impl<T> W<[]T>` 仍按结构含视图而拒
@@ -2138,7 +2139,8 @@ class Checker {
    * Vec / SlotBuf / SlotPut 的元素不得为视图；heap 指针不得指向视图。
    */
   private checkViewContainer(ty: CoreType | null, span: SourceSpan, typeParams: ReadonlySet<string> = this.viewParams): void {
-    if (ty === null) return;
+    // 类型未知时查不了“容器元素不得为视图”（E0203）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
+    if (ty === null) { skip("E0203-container", "capability", `${span.file}:${span.startLine}`); return; }
     const isViewTy = (t: CoreType | null) => isView(this.model, t, typeParams);
     switch (ty.kind) {
       case "name":
@@ -2203,7 +2205,8 @@ class Checker {
     }
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
     const ty = this.tyOf(e);
-    if (ty === null) return; // 位置类型解析不到就跳过，避免对未声明结构误报
+    // 位置类型解析不到就判不了 unique 移动（E0211）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
+    if (ty === null) { skip("E0211-copy", "capability", `${e.span.file}:${e.span.startLine}`); return; }
     if (this.classify(ty) === "unique") {
       const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
       this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);

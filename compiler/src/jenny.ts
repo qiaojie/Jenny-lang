@@ -35,10 +35,14 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
   node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
                                     同目录同茎的 .jni 与 .jn 会配对。
                                     带 E0105 的段跳过语义，避免在残缺 AST 上误报
-  node src/jenny.ts run <file>      参考执行（M2b-1）：生成 JS，在审计运行时上执行，判定内存违例。
+  node src/jenny.ts run <file>      参考执行（M2b-1）：先跑 check，有错误即拒绝执行、非零退出；
+                                    通过后生成 JS，在审计运行时上执行，判定内存违例。
                                     默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
-                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。违例、泄漏、
-                                    测试失败即非零退出；--json 输出机器可读结果
+                                    全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
+                                    pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
+                                    不可执行的声明，即非零退出；--json 输出机器可读结果。
+                                    --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
+                                    工具把反例送进运行时用），结果不代表程序合法
   node src/jenny.ts type-terms <file...>
                                     规范化类型项导出（命名统一 N1）：按段列出存储/引用
                                     构造位点的拼写无关语义项；--json 输出机器可读 JSON
@@ -62,6 +66,32 @@ function declSummary(ast: ModuleFile): string {
 function showMessage(d: CliDiagnostic): string {
   if (d.code !== null && !d.message.includes(d.code)) return `[${d.code}] ${d.message}`;
   return d.message;
+}
+
+/** 打印前端诊断（`check` 与 `run` 的检查前置共用）；`summary` 为真时连同各段摘要一起打印 */
+function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>, "current" | "paired">, summary: boolean): void {
+  const { current, paired } = res;
+  for (const fd of current.fenceDiags) {
+    console.error(`✗ [围栏] ${fd.message}（${fd.file}:${fd.line}）`);
+  }
+  for (const o of current.segs) {
+    if (summary) {
+      const label = o.segment.fenceKind === "jn" ? file : `${file}#${o.segment.fenceKind}`;
+      const kinds = countNodeKinds(o.ast);
+      const nodeTotal = [...kinds.values()].reduce((a, b) => a + b, 0);
+      console.log(`段 ${label}（lineOffset=${o.segment.lineOffset}）：${o.ast.items.length} 顶层声明，${nodeTotal} AST 节点，${o.diagnostics.length} 诊断`);
+      console.log(`  声明：${declSummary(o.ast) || "（无）"}`);
+    }
+    for (const d of o.diagnostics) {
+      const span = toFileSpan(d.span, o.segment);
+      console.error(renderSpan(current.lines, span, showMessage(d)));
+      if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
+    }
+  }
+  for (const p of paired) {
+    console.error(renderSpan(p.lines, p.diag.span, showMessage(p.diag)));
+    if (p.diag.fixRecipe !== null) console.error(`  = 修复建议：${p.diag.fixRecipe}`);
+  }
 }
 
 function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
@@ -110,25 +140,7 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     return errors > 0 ? 1 : 0;
   }
 
-  for (const fd of current.fenceDiags) {
-    console.error(`✗ [围栏] ${fd.message}（${fd.file}:${fd.line}）`);
-  }
-  for (const o of current.segs) {
-    const label = o.segment.fenceKind === "jn" ? file : `${file}#${o.segment.fenceKind}`;
-    const kinds = countNodeKinds(o.ast);
-    const nodeTotal = [...kinds.values()].reduce((a, b) => a + b, 0);
-    console.log(`段 ${label}（lineOffset=${o.segment.lineOffset}）：${o.ast.items.length} 顶层声明，${nodeTotal} AST 节点，${o.diagnostics.length} 诊断`);
-    console.log(`  声明：${declSummary(o.ast) || "（无）"}`);
-    for (const d of o.diagnostics) {
-      const span = toFileSpan(d.span, o.segment);
-      console.error(renderSpan(current.lines, span, showMessage(d)));
-      if (d.fixRecipe !== null) console.error(`  = 修复建议：${d.fixRecipe}`);
-    }
-  }
-  for (const p of paired) {
-    console.error(renderSpan(p.lines, p.diag.span, showMessage(p.diag)));
-    if (p.diag.fixRecipe !== null) console.error(`  = 修复建议：${p.diag.fixRecipe}`);
-  }
+  printDiagnostics(file, { current, paired }, true);
   if (totalDiags === 0) {
     console.log(`${cmd}：零诊断通过。`);
     return 0;
@@ -145,11 +157,30 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
 // run 子命令（M2b-1 参考执行）
 // ---------------------------------------------------------------------------
 
+/** `run` 的结果里不算通过的种类：除 `pass` 外全部（台账 D59：故障、超时、不可执行、类型混淆此前不计入，命令行把它们报成成功） */
+const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
+
 function cmdRun(args: string[]): number {
   const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--fn");
   if (file === undefined) {
-    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json]");
+    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked]");
     return 1;
+  }
+  const json = args.includes("--json");
+  // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
+  // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
+  if (!args.includes("--unchecked")) {
+    const chk = frontendRun(file, true, false);
+    if (chk.errors > 0) {
+      if (json) {
+        const codes = [...chk.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)), ...chk.paired.map((p) => p.diag.code)];
+        console.log(JSON.stringify({ files: [file], checked: false, checkErrors: chk.errors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
+      } else {
+        printDiagnostics(file, chk, false);
+        console.error(`run：check 未通过（${chk.errors} 错误），拒绝执行。`);
+      }
+      return 1;
+    }
   }
   const fnIdx = args.indexOf("--fn");
   const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
@@ -190,15 +221,20 @@ function cmdRun(args: string[]): number {
   } else {
     for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn));
   }
-  const bad = outcomes.filter((o) => o.kind === "violation" || o.kind === "leak" || o.kind === "fail");
-  if (args.includes("--json")) {
-    console.log(JSON.stringify({ files, unsupported: ld.unsupported, outcomes }, null, 2));
+  const bad = outcomes.filter((o) => RUN_NOT_PASS.includes(o.kind));
+  if (json) {
+    console.log(JSON.stringify({ files, checked: !args.includes("--unchecked"), unsupported: ld.unsupported, outcomes }, null, 2));
   } else {
     for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
     for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}`);
-    console.log(`run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，违例 / 泄漏 / 失败 ${bad.length}。`);
+    const byKind = RUN_NOT_PASS.map((k) => [k, bad.filter((o) => o.kind === k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join("、");
+    console.log(
+      `run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，未通过 ${bad.length}${byKind === "" ? "" : `（${byKind}）`}` +
+        `${ld.unsupported.length > 0 ? `；不可执行的声明 ${ld.unsupported.length} 个` : ""}${args.includes("--unchecked") ? "；未经 check（--unchecked）" : ""}。`,
+    );
   }
-  return bad.length > 0 ? 1 : 0;
+  // 任何一项不是 pass，或有生成不了的声明（◇ 不可执行），都不能报成功
+  return bad.length > 0 || ld.unsupported.length > 0 ? 1 : 0;
 }
 
 // ---------------------------------------------------------------------------
