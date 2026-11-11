@@ -1,0 +1,4 @@
+module app
+import lib.a
+import lib2.b
+fn f(h: a.HS?) -> i64 { return 1 }

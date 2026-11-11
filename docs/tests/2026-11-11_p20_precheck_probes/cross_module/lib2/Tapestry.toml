@@ -1,0 +1,5 @@
+[package]
+name = "lib2"
+
+[modules]
+b = { path = "b.jn", vis = "pub" }

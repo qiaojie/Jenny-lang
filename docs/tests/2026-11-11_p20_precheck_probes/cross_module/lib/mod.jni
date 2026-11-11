@@ -1,0 +1,6 @@
+```jenny_decl
+module lib
+
+pub import lib.a
+pub import lib.sub.{Hid}
+```

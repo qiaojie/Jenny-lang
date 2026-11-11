@@ -1,0 +1,6 @@
+[package]
+name = "app"
+
+[dependencies]
+lib = { path = "lib" }
+lib2 = { path = "lib2" }
