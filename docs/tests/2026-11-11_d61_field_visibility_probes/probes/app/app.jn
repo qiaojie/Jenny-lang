@@ -1,0 +1,14 @@
+module app
+import lib.a
+fn p1(s: a.S) -> i64 {
+  match s {
+    a.S { x: vx, y: vy } -> { return vx + vy }
+  }
+}
+fn p2(s: a.Shape) -> i64 {
+  return match s {
+    a.Shape.Circle { r: rr } -> rr
+    a.Shape.Dot -> 0
+  }
+}
+fn p3() -> a.Shape { return a.Shape.Circle { r: 5 } }

@@ -1,0 +1,5 @@
+```jenny_decl
+module lib2
+
+pub import lib2.b
+```

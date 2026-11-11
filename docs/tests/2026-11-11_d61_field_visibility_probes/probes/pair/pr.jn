@@ -1,0 +1,6 @@
+module pr
+
+pub struct Both { pub y: i64, z: i64 }
+
+pub fn mk() -> i64 { val o: Both = Both { y: 1, z: 3 }
+  return o.z }

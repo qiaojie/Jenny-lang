@@ -1,0 +1,7 @@
+```jenny_decl
+module pr
+
+pub struct Both { pub y: i64 }
+
+pub fn mk() -> i64
+```

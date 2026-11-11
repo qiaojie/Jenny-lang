@@ -1,0 +1,6 @@
+```jenny_decl
+module same.c
+
+struct Priv { a: i64 }
+pub struct Q { pub a: i64, pkg b: i64 }
+```

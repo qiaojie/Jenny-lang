@@ -1,0 +1,4 @@
+module app
+import lib.a
+import lib2.b
+fn f(p: a.S?) -> i64? { return p?.nope }

@@ -1,0 +1,15 @@
+```jenny_decl
+module inv
+
+pub struct Counter {
+    n: i64 = 0
+    cap: i64 = 3
+    invariant { self.n <= self.cap }
+}
+
+pub fn bump(mut c: Counter) -> void
+  ensures c.n >= 0
+
+pub fn mk() -> Counter
+  ensures result.n == 0
+```

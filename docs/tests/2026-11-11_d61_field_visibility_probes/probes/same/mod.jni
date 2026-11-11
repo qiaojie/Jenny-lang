@@ -1,0 +1,5 @@
+```jenny_decl
+module same
+
+pub import same.a
+```

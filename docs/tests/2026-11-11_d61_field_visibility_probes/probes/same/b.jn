@@ -1,0 +1,3 @@
+module same.b
+import same.a
+fn r4(p: a.P) -> i64 { return p.z }

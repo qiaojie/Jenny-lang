@@ -1,0 +1,4 @@
+module bi
+fn f(v: Vec<i64>) -> isize { return v.len }
+fn g(v: Vec<i64>) -> isize { return v.cap }
+fn h(r: Range<i64>) -> i64 { return r.start }
