@@ -41,8 +41,8 @@
 
 ## 完成情况汇总
 
-- **状态**：v2 自检通过，待独立复评（`claude-acceptance`）
-- **基线提交 / 设计卡提交**：`develop` @ `d1bc7799` → v1 `217540e5` → 第 1 轮评审 `fecfb76c`（[`2026-11-11_s2_1c_t1_t2_t3a_acceptance.md`](../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §3）→ **v2 `f322d0fd`**
+- **状态**：v2 已获 `claude-acceptance` 第 2 轮评审通过（`d4aaeac6`）；v2.1 已按用户指示增补 §9 `R3` 选项 C，待用户对 `R1`～`R5` 裁定
+- **基线提交 / 设计卡提交**：`develop` @ `d1bc7799` → v1 `217540e5` → 第 1 轮评审 `fecfb76c` → v2 `f322d0fd` → 第 2 轮评审通过 `d4aaeac6`（[`2026-11-11_s2_1c_t1_t2_t3a_acceptance.md`](../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §5.2）→ **v2.1 `ef91e9ac`**
 - **交付物**：
   1. 结构设计卡 v2：[`docs/plan/s2_1c_t3_pkg_identity_design.md`](../plan/s2_1c_t3_pkg_identity_design.md)（完整覆盖 [`implementation_sop.md`](../rules/implementation_sop.md) §4.2 四项要求，并逐项闭环第 1 轮独立评审 4 项 Major `T3a-M1`～`M4` 与 4 项 Minor `T3a-m1`～`m4`：修正 `C2`/`C3`/`C6` 源码逐字引文与改法、`gen.ts` `ident` 改为逐字符可逆单射转义 + `FC-8` 重名断言、显式排他校验依赖别名冲突 `E0514`、补齐同源菱形汇聚 / `error` / `dyn` 三组验收探针、防泄漏渲染 `?` 未装载键、补 `stampModuleIdentity` 同值幂等断言、扩充 §7 为 `T2`/`T4`/`T5` 漂移与交集全表、将待裁定项由 `R1`～`R3` 扩充至 `R1`～`R5`，文末附 `附录 R` 处置对照表）。
   2. 任务日志：[`docs/log/tasks/T-20261111-s2-1c-t3a-pkg-identity-design.md`](../log/tasks/T-20261111-s2-1c-t3a-pkg-identity-design.md)。

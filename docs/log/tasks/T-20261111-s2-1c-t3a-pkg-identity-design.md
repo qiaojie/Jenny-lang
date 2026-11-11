@@ -2,8 +2,8 @@
 
 - **日期**：2026-11-11
 - **执行 Agent**：`antigravity`
-- **分支**：`develop`（基线 `d1bc7799`；v1 设计卡 `217540e5` → 第 1 轮评审 `fecfb76c` → **v2 修订 `f322d0fd`**）
-- **状态**：自检通过，待独立复评（`claude-acceptance`）
+- **分支**：`develop`（基线 `d1bc7799`；v1 设计卡 `217540e5` → 第 1 轮评审 `fecfb76c` → v2 修订 `f322d0fd` → 第 2 轮评审通过 `d4aaeac6` → **v2.1 增补 `R3` 选项 C `ef91e9ac`**）
+- **状态**：v2 已获 `claude-acceptance` 第 2 轮评审通过（`d4aaeac6`）；v2.1 已按用户指示增补 `R3` 选项 C，待用户裁定 `R1`～`R5`
 
 ## 做了什么
 
@@ -30,6 +30,8 @@
      - **`T3a-M3`**：补核 `surface/02` §4.3/§4.5、`P-13` §2.5/§4 与 `package.ts:703–712` 对内置 `std` 的差异，实测扫描全仓 `compiler/tests/` 统计出 **53 个**未写 `[dependencies].std` 却使用 `import std.*` 的语料夹具目录，在 §9 新增待裁定项 **`R4`**。
      - **`T3a-M4`**：将 §7 扩充为覆盖 `T2`、`T4`、`T5` 的漂移与范围交集全表；在 §3 与 `FC-6` 补入 `skip_gate.ts` 的 `unitHasUnloadedImport` 须同步接入每包 `PackageScope`；在 §9 新增 **`R5`** 明确 `D66` 在 `T5` 与 `T3b` 之间的串行演进切分。
      - **`T3a-m1`～`m4`**：依赖别名与 `"std"` / 本包模块名冲突改为 `loadPackage` 显式排他硬报 `E0514`（`FC-4` ②）；§6.2 补齐同源菱形汇聚正例、同名 `error` 运行期隔离、`dyn`/`try_as` 隔离 3 组探针；§2.5 明确 `?` 未装载键剥除 `<callerPkgId>::` 防止绝对路径外泄；§2.2 与 `FC-5` ① 补 `stampModuleIdentity` 同值幂等与异值断言，并更正 `R1` 中 `P-13` L82、`next/08` L126 行号与 `R3` 选项 B 取舍说明。
+4. **按用户指示增补 §9 `R3` 选项 C（v2.1，`ef91e9ac`）**：
+   - 在设计卡 §9 `R3` 新增**选项 C（基于显式 `[workspace]` 项目根相对路径，单包缺省退回入口包根）**，明确 `Tapestry.toml` 可选 `[workspace]` 锚点表段规则、向上查找 `project_root` 的确定性算法（不依赖 `cwd` 或 `.git`）及 `typeid<T>()` 散列键相对归一规则，并同步对齐 §3 中 `package.ts` 与 `sema/type_id.ts` 触点说明。
 
 ## 验证
 
