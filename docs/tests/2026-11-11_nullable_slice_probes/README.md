@@ -39,3 +39,27 @@ rm -rf $X
 ```
 
 `probe_ret.ts` 按自身位置的相对路径装载编译器，所以取原型的值要先把它拷进副本（上面倒数第 3 行）。
+
+## v2（P-27 `v2` 修订，基线 `ba17e9a`）
+
+| 文件 | 用途 |
+| :-- | :-- |
+| `b1/`、`run_b1.sh`、`results_b1.txt` | 评审 `B1`：`implEntityKey` 把 `([]u8)?` 与 `[](u8?)` 拼成同一个键的后果。`a/` 单模块配对（`check` 零诊断、`run` 报 `illtyped`），`a_ctl/` 对照（报 `E0104`），`pkg/` 依赖包（`lib.b` 合并丢块、`lib.c` 可见性继承、`lib.k` 无碰撞对照）。`bash b1/run_b1.sh <编译器目录>`，跑完把 `pkg/app.jn` 还原 |
+| `m2/`、`results_m2.txt` | 评审 `M2`：`arena` / `shared` 与可空切片的组合，`jenny check <文件> --allow-vnext` |
+| `proto_v2.patch` | `v2` 原型，对 `ba17e9a` 直接套用：解析 `[]?` / `[N]?`、按产生式在解析期报 `W0304`（暂名 `W0304_PROTO`，未登记）、数组构造头同报、打印器显示前缀形并按 NS-7 给元素加括号。**只用于导出副本，不进仓库源码** |
+| `b2_w0304.ts`、`results_b2.txt` | 30 种写法在原型上各报几次 `W0304` |
+| `m1_roundtrip.ts`、`results_m1.txt` | 29 种写法在原型上“解析 → 打印 → 再解析”：语法树是否相同、再解析是否报警告 |
+
+原型复现：
+
+```bash
+P=$PWD/docs/tests/2026-11-11_nullable_slice_probes
+X=$(mktemp -d ~/jenny-export-XXXXXX)
+git archive ba17e9a compiler library benchmarks docs/design/specs docs/tests | tar -x -C $X
+ln -s $PWD/compiler/node_modules $X/compiler/node_modules
+(cd $X && patch -p1 < $P/proto_v2.patch)
+cp $P/b2_w0304.ts $P/m1_roundtrip.ts $X/docs/tests/2026-11-11_nullable_slice_probes/
+(cd $X/compiler && node ../docs/tests/2026-11-11_nullable_slice_probes/b2_w0304.ts && node ../docs/tests/2026-11-11_nullable_slice_probes/m1_roundtrip.ts)
+(cd $X/compiler && node tools/regress.ts)   # 31/36：E2、E8、E11、E28、E29 按提案 §2.4 预期变红
+rm -rf $X
+```

@@ -1,0 +1,110 @@
+--- a/compiler/src/frontend/rd_parser.ts	2026-11-11 12:07:50.647124897 +0000
++++ b/compiler/src/frontend/rd_parser.ts	2026-11-11 12:07:50.649532240 +0000
+@@ -197,6 +197,10 @@
+     this.diagnostics.push({ code: parseErrorCode(this.file), message, fixRecipe, span });
+   }
+   /** 记下一条禁用语法并继续解析。不抛，避免把 E0101–E0103 淹没在连锁 E0105 里。 */
++  /** PROTO(P-27 v2 B2)：元素由后缀产生式直接产出时记 W0304 */
++  warnBareNullableElem(elem: TypeExpr): void {
++    if (POSTFIX_Q.has(elem)) this.note("W0304_PROTO", "W0304", "", elem.span);
++  }
+   note(code: string, message: string, fixRecipe: string, span: SourceSpan): void {
+     this.diagnostics.push({ code, message, fixRecipe, span });
+   }
+@@ -626,6 +630,7 @@
+     if (this.at("?")) {
+       const q = this.next();
+       out = { kind: "TypeNullable", inner: base, span: mergeSpans(base.span, q.span) };
++      POSTFIX_Q.add(out); // PROTO(P-27 v2 B2)：后缀产生式 TypeExpr = BaseType "?" 直接产出的节点
+     }
+     if (!allowPipeAfter && this.at("|")) {
+       let endSpan = out.span;
+@@ -661,20 +666,26 @@
+     // "[" Expr "]" TypeExpr / "[" "]" TypeExpr
+     if (tok.value === "[") {
+       this.next();
++      // PROTO(P-27)：`[]? T` / `[N]? T` = 整体可空，与 `heap? T` 同构
++      const wrapQ = (t: TypeExpr, q: boolean): TypeExpr => (q ? { kind: "TypeNullable", inner: t, span: t.span } : t);
+       if (this.at("]")) {
+         this.next();
++        const q = this.at("?") ? (this.next(), true) : false;
+         const elem = this.parseTypeExpr();
+-        return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
++        if (POSTFIX_Q.has(elem)) this.note("W0304_PROTO", "W0304", "", elem.span);
++        return wrapQ({ kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) }, q);
+       }
+       const lenTok = this.peek();
+       const lenExpr = this.parseExpr(0);
+       this.expect("]");
++      const q = this.at("?") ? (this.next(), true) : false;
+       const elem = this.parseTypeExpr();
++      if (POSTFIX_Q.has(elem)) this.note("W0304_PROTO", "W0304", "", elem.span);
+       if (lenExpr.kind === "LiteralExpr" && lenExpr.litKind === "int") {
+-        return { kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) };
++        return wrapQ({ kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) }, q);
+       }
+       const rawLen = lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
+-      return { kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
++      return wrapQ({ kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) }, q);
+     }
+     // "(" [TypeExpr {"," TypeExpr}] ")"
+     if (tok.value === "(") {
+@@ -1611,6 +1622,9 @@
+   return `不支持在 ${position ?? "未知位置"} 上附着 @builtin`;
+ }
+ 
++/** PROTO(P-27 v2 B2) */
++const POSTFIX_Q = new WeakSet<object>();
++
+ export function parseTokens(
+   tokens: readonly Token[],
+   file: string,
+--- a/compiler/src/syntax/expr_core/index.ts	2026-11-11 12:07:50.654124683 +0000
++++ b/compiler/src/syntax/expr_core/index.ts	2026-11-11 12:07:50.656078040 +0000
+@@ -173,6 +173,7 @@
+             const len = p.parseExpr(0);
+             p.expect("]");
+             const elem = p.parseTypeExpr();
++            if (p.at("{")) p.warnBareNullableElem(elem);
+             if (p.at("{")) return finishConstruct(p, { kind: "ArrayHead", len, elem, span: mergeSpans(tok.span, elem.span) });
+           } catch {
+             // 不是数组构造头：回溯
+--- a/compiler/src/frontend/ast_printer.ts	2026-11-11 12:07:50.660124499 +0000
++++ b/compiler/src/frontend/ast_printer.ts	2026-11-11 12:07:50.661556705 +0000
+@@ -94,6 +94,12 @@
+   return t.path.map((seg, i) => (t.segArgs[i].length > 0 ? `${seg}<${t.segArgs[i].map(printType).join(", ")}>` : seg)).join(".");
+ }
+ 
++/** PROTO(P-27 v2 M1)：元素是可空、且打印出来以后缀 ? 结尾时加分组括号（否则重新解析会报 W0304）；heap? T、[]? T 等前缀形不加 */
++function printElem(e: TypeExpr): string {
++  const s = printType(e);
++  return e.kind === "TypeNullable" && s.endsWith("?") ? `(${s})` : s;
++}
++
+ export function printType(t: TypeExpr): string {
+   switch (t.kind) {
+     case "TypeName":
+@@ -102,7 +108,10 @@
+       // ? 挂紧邻的完整引用构造器（P3）：heap? T。切片、数组、函数类型的元素 / 返回类型贪婪吸收后面的 `?`（`[]i64?` 是
+       // 可空元素的切片），整体可空须加括号；`T??` 解析不出来，写 `(T?)?`（台账 D26）
+       if (t.inner.kind === "TypeRef") return `${printRefHead(t.inner)}? ${printType(t.inner.inner)}`;
+-      if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeSlice" || t.inner.kind === "TypeArray" || t.inner.kind === "TypeNullable") {
++      // PROTO(P-27 v2，待裁定第 3 项取 A)：可空切片 / 数组显示前缀形 []? T / [N]? T
++      if (t.inner.kind === "TypeSlice") return `[]? ${printElem(t.inner.elem)}`;
++      if (t.inner.kind === "TypeArray") return `[${t.inner.lenExpr !== undefined ? printExpr(t.inner.lenExpr, 0, "") : t.inner.len}]? ${printElem(t.inner.elem)}`;
++      if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeNullable") {
+         return `(${printType(t.inner)})?`;
+       }
+       return `${printType(t.inner)}?`;
+@@ -113,9 +122,9 @@
+     case "TypeConstArg":
+       return t.expr.kind === "LiteralExpr" ? t.expr.value : `(${printExpr(t.expr, 0, "")})`;
+     case "TypeArray":
+-      return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printType(t.elem)}`;
++      return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printElem(t.elem)}`;
+     case "TypeSlice":
+-      return `[]${printType(t.elem)}`;
++      return `[]${printElem(t.elem)}`;
+     case "TypeDyn":
+       return `${t.mode !== null ? "mut " : ""}dyn ${printTypeName(t.target)}`;
+     case "TypeTuple":

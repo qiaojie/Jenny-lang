@@ -1,0 +1,11 @@
+```jenny_decl
+module m
+
+pub struct W<T> { pub v: T }
+
+impl W<([]u8)?> {
+  pub fn f(self) -> i64
+}
+
+pub fn g() -> i64
+```

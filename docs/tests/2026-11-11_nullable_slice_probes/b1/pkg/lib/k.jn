@@ -1,0 +1,5 @@
+module lib.k
+pub struct W<T> { pub v: T }
+impl W<i64> {
+  fn f(self) -> i64 { return 3 }
+}

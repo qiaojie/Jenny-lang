@@ -1,0 +1,10 @@
+module m
+
+impl W<[](u8?)> {
+  pub fn f(self) -> i64 { return 42 }
+}
+
+pub fn g() -> i64 {
+  val w: W<([]u8)?> = W { v: null }
+  return w.f()
+}

@@ -1,0 +1,5 @@
+module lib.b
+
+impl W<[](u8?)> {
+  pub fn h(self) -> i64 { return 7 }
+}

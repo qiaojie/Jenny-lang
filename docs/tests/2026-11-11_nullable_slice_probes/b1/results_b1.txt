@@ -1,0 +1,10 @@
+a     check a/m.jn（.jni 声明 impl W<([]u8)?>.f，.jn 只实现 impl W<[](u8?)>.f）：零诊断通过 
+a     run a/m.jn --fn g：✗ g：illtyped  jrt：未定义的方法 rec.f @/home/ubuntu/workspace/jenny/docs/tests/2026-11-11_nullable_slice_probes/b1/a/m.jn:9:10
+a_ctl check a_ctl/m.jn（同上，.jn 改成 impl W<i64>）：[E0104_MISSING_FUNCTION_IMPLEMENTATION] 蓝图里的 pub fn W<[]u8?>.f 在 .jn 里没有函数体 
+self  check pkg/lib/b.jn：[E0104_MISSING_FUNCTION_IMPLEMENTATION] 蓝图里的 pub fn W<[]u8?>.f 在 .jn 里没有函数体 
+self  check pkg/lib/c.jn：零诊断通过 
+self  check pkg/lib/k.jn：零诊断通过 
+b-f   导入后调 .jni 声明而 .jn 未实现的 W<([]u8)?>.f：[E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `W~lib·b` 没有方法或字段 `f` 
+b-h   导入后调 W<[](u8?)>.h：零诊断通过 
+c     跨包调 .jn 里无修饰符的 W<[](u8?)>.f（.jni 只有 pub W<([]u8)?>.f）：零诊断通过 
+k_ctl 对照：跨包调无碰撞的无修饰符方法 W<i64>.f：零诊断通过 

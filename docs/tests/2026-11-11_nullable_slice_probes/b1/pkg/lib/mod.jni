@@ -1,0 +1,7 @@
+```jenny_decl
+module lib
+
+pub import lib.b
+pub import lib.c
+pub import lib.k
+```

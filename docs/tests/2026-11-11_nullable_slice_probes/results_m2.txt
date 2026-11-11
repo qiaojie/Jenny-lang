@@ -1,0 +1,6 @@
+m2a_arena_brand	[E0304_NESTED_REF_CTOR] 引用构造器 `arena` 的直接内层不得为 `T?`（含分组 `(T?)`）：可空指针写 `arena? T`，要装可空值经具名 stru 
+m2b_arena	[E0304_NESTED_REF_CTOR] 引用构造器 `arena` 的直接内层不得为 `T?`（含分组 `(T?)`）：可空指针写 `arena? T`，要装可空值经具名 stru 
+m2c_shared	零诊断通过 
+m2d_shared_nullable	零诊断通过 
+m2e_arena_brand_nullable	零诊断通过 
+m2f_arena_nullable	零诊断通过 

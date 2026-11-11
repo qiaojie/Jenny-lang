@@ -1,0 +1,9 @@
+module lib.c
+
+impl W<([]u8)?> {
+  pub fn f(self) -> i64 { return 1 }
+}
+
+impl W<[](u8?)> {
+  fn f(self) -> i64 { return 2 }
+}
