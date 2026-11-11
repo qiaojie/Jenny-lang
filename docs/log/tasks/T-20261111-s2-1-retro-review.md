@@ -13,6 +13,7 @@
 4. **落盘计划**：工作量评估为 8 个任务（1 个 L、其余 S～M，均为估计），写成 [`s2_1c_retro_landing_plan.md`](../../plan/s2_1c_retro_landing_plan.md)。
 
 5. **派发**：用户 2026-11-11 指派 T3 交 `antigravity`、其余交 `claude-code`；写 8 份交接文档（`docs/handoff/T-20261111-s2-1c-t*.md`），计划 §3.1 列任务 ID，§6 待裁定第 1～3 项按建议记录。
+6. **T3 拆分**：用户 2026-11-11 指示 `antigravity` 只做 T3 的设计、之后交 `claude-code`。原 `T-20261111-s2-1c-t3-pkg-identity` 文末标记被替代，新写 `T-20261111-s2-1c-t3a-pkg-identity-design`（设计）与 `T-20261111-s2-1c-t3b-pkg-identity-impl`（实现）。
 
 ## 提交
 

@@ -26,3 +26,14 @@
 ## 完成后
 1. 补全任务日志 `docs/log/tasks/T-20261111-s2-1c-t3-pkg-identity.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
 2. 状态只写到“自检通过，待独立验收”。告诉用户结果，下一步交 `claude-acceptance` 验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** ⏹ 未开工即被替代，不要执行本文档
+- **Agent 和时间：** claude-acceptance，2026-11-11
+- **结果：** 用户 2026-11-11 指示“`antigravity` 只做 T3 的设计，之后交给 `claude-code`”。本任务拆成两份新交接文档：设计 [`T-20261111-s2-1c-t3a-pkg-identity-design`](./T-20261111-s2-1c-t3a-pkg-identity-design.md)（`antigravity`）和实现 [`T-20261111-s2-1c-t3b-pkg-identity-impl`](./T-20261111-s2-1c-t3b-pkg-identity-impl.md)（`claude-code`）。
+- **提交：** 无。
+- **没做 / 遗留：** 全部内容转入上述两份文档。
+- **下一步：** 用户对 `antigravity` 说“执行 `T-20261111-s2-1c-t3a-pkg-identity-design`”。

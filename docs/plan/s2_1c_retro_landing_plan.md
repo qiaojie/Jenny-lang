@@ -3,7 +3,7 @@
 > **状态**：🚧 **已派发，待执行**（2026-11-11 验收线起草；同日用户确认并指派执行方，交接文档见 §3.1）。
 > **来源**：[S2.1 复盘与改进草案](./s2_1_retrospective_and_improvement_draft.md) §6 决策单，用户 2026-11-11 对 `R1a`～`R6` 全部采纳（`R5a` 按该文附录 R2 的 N1 措辞）。
 > **依赖**：无。与 `S2.2` 计划草案（`docs/plan/s2_2_handle_runtime_borrow_plan.md`，目前只在 `S2.2` 分支）的衔接见 §4。
-> **分工**（用户 2026-11-11 指派）：T3 交 `antigravity`，其余（T1、T2、T4～T8）交 `claude-code`；`claude-acceptance` 验收（[总计划](./next_full_implementation_plan.md) §3.4）。
+> **分工**（用户 2026-11-11 指派）：T3 的设计卡交 `antigravity`，T3 的实现和其余任务（T1、T2、T4～T8）交 `claude-code`；`claude-acceptance` 验收（[总计划](./next_full_implementation_plan.md) §3.4）。
 > **规模说明**：本文的规模档（S / M / L）都是按触点数做的**估计，没有实测**，只用来排顺序和分人，不作为承诺。
 
 ---
@@ -69,7 +69,8 @@
 | :-- | :-- | :-- | :-- |
 | T1 | [`T-20261111-s2-1c-t1-rules`](../handoff/T-20261111-s2-1c-t1-rules.md) | `claude-code` | 现在 |
 | T2 | [`T-20261111-s2-1c-t2-p0`](../handoff/T-20261111-s2-1c-t2-p0.md) | `claude-code` | 现在 |
-| T3 | [`T-20261111-s2-1c-t3-pkg-identity`](../handoff/T-20261111-s2-1c-t3-pkg-identity.md) | `antigravity` | 设计卡现在可写；编码等设计卡评审通过且 T4 验收 |
+| T3a 设计 | [`T-20261111-s2-1c-t3a-pkg-identity-design`](../handoff/T-20261111-s2-1c-t3a-pkg-identity-design.md) | `antigravity` | 现在 |
+| T3b 实现 | [`T-20261111-s2-1c-t3b-pkg-identity-impl`](../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md) | `claude-code` | 设计卡评审通过、待裁定项有结论，且 T4 验收后 |
 | T4 | [`T-20261111-s2-1c-t4-names-types`](../handoff/T-20261111-s2-1c-t4-names-types.md) | `claude-code` | T2 验收后 |
 | T5 | [`T-20261111-s2-1c-t5-ty-coverage-run`](../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md) | `claude-code` | T2 验收后 |
 | T6 | [`T-20261111-s2-1c-t6-spec-gaps`](../handoff/T-20261111-s2-1c-t6-spec-gaps.md) | `claude-code` | T4 验收后 |
@@ -78,7 +79,8 @@
 
 **分工上要留意的两点：**
 
-- `agent_collaboration.md` §1 登记的 `antigravity` 职责是“提案、评审”，决策单 `R3b` 的结论是职责表不变。T3 含编译器实现，是用户对这一个任务的指派，不改职责表；T3 的设计卡和实现都由 `claude-acceptance` 独立评审和验收。
+- T3 拆成设计和实现两份（用户 2026-11-11 指示：`antigravity` 只做设计，之后交 `claude-code`）。最初派发的 [`T-20261111-s2-1c-t3-pkg-identity`](../handoff/T-20261111-s2-1c-t3-pkg-identity.md) 未开工即被替代。设计卡由 `claude-acceptance` 评审，实现由 `claude-acceptance` 验收。
+- 设计卡的基准早于 T4，T3b 开工时要在当前 `HEAD` 上重新核对触点。
 - T7 的提案由 `claude-code` 写，独立评审要由另一个 Agent 做，由用户指派。
 
 ## 4. 顺序和依赖
@@ -113,7 +115,7 @@ T2 之后：  T4 → T6        （都改 decl_check.ts，串行，避免冲突�
 | 1 | `D46`：基准 `.jni` 改用 `jenny_decl` 围栏，现在做还是继续暂缓？`MEMORY.md` §1 记着基准相关工作暂缓 | 继续暂缓，台账保持“待处理”，本计划不排（按建议） |
 | 2 | `D52`、`D53`（P2）并入 T4，还是单列一个小任务？ | 并入 T4，触点相邻（按建议） |
 | 3 | T6 排在 `S2.2-1` 之前，还是与 `S2.2` 并行？ | 排在之前；最少也要让 `R5a`、`R5d` 先落（按建议） |
-| 4 | 各任务的执行 Agent | **已定：** T3 交 `antigravity`，其余交 `claude-code` |
+| 4 | 各任务的执行 Agent | **已定：** T3 设计交 `antigravity`，T3 实现和其余任务交 `claude-code` |
 
 ## 7. 停止条件
 
