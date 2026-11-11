@@ -53,6 +53,7 @@ Co-Authored-By: ...
 | `docs(regress)` | 回测清单（`docs/design/specs/tests/regression_catalog.md`）与只读回测脚本（`compiler/tools/regress.ts`）的建立与维护；不改规范与编译器源码 | 2026-10-28 回测清单建立 |
 | `test(corpus)` | 规范语料（`compiler/tests/spec_corpus/`）与其执行脚本（`compiler/tools/spec_corpus.ts`）的切片；不改规范与编译器检查逻辑。后面单独跟一条 `docs:` 日志 | 2026-10-28 [规范语料补齐计划](../plan/archive/spec_corpus_plan.md) T1–T5 |
 | `refactor(bench)` | 只改基准或 seed，没有编译器功能。后面单独跟一条 `docs:` 日志 | `cdcd256` 双区化，随后 `ab7be06` |
+| `feat(formal)` | `formal/` 下的形式化验证模型、机器检查证明与可执行套件；不改现行规范与编译器源码 | 2026-11-11 核心内存模型 Lean 4 原型 |
 
 新的 type 或 scope 先补进本表再用。这条线上不用 `fix`、`test`、`chore`，也不用无 type 的一句英文。
 
