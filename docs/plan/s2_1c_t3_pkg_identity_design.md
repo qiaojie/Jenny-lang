@@ -1,6 +1,6 @@
 # S2.1c T3a 结构设计卡：跨包模块身份键（`D60`）
 
-- **状态**：v2.1（v2 `f322d0fd` 已通过 [`claude-acceptance` 第 2 轮评审](../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) `d4aaeac6`；按用户指示在 §9 `R3` 增补基于 `[workspace]` 项目根相对路径的**选项 C**，待用户对 `R1`～`R5` 裁定）
+- **状态**：v2.2（v2 `f322d0fd` 已通过 [`claude-acceptance` 第 2 轮评审](../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md)；**用户 2026-11-11 已裁定 `R1`～`R5`**，结果见 §9 开头的裁定表。`R3` 取选项 B；v2.1 增补的选项 C 移到 [P-13](../design/specs/proposal/package_and_module_system_proposal.md) §5.1 作为待定增补，不在 `T3b` 范围）
 - **任务 ID**：`T-20261111-s2-1c-t3a-pkg-identity-design`（设计，执行方：`antigravity`）→ 下游实现：`T-20261111-s2-1c-t3b-pkg-identity-impl`（执行方：`claude-code`）
 - **来源**：[`s2_1c_retro_landing_plan.md`](./s2_1c_retro_landing_plan.md) §2.1 `T3a` / `T3b`；[`2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) 台账 `D60` 行；流程依据 [`implementation_sop.md`](../rules/implementation_sop.md) §4.2（源自 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 条）
 - **基线提交**：`develop` @ `d1bc7799`（正文行号与实测探针均锚定此提交；**并行任务 `T2`、`T4`、`T5` 漂移与范围交集核对表见 §7**，`T3b` 开工时须按 §7 对照最新 `HEAD` 复核）
@@ -184,7 +184,7 @@
 | **名字解析器**<br>[`resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts) L168–L250、L564–L765 | 本文件符号用 `moduleKeyOf(file)`；跨模块用 `paths.keyOfMember` / `moduleKeyOf(r.mod)` | 因 `moduleKeyOf(file)` 与 `ModuleMember.modKey` 均已升级为 `PkgModKey`，`TypeName.declKey`、`TypeName.declSegs`、`IdentExpr.declKey`、`FieldExpr.declKey` 自动写入 `<pkg_id>::<mod_path>:<name>`；导入别名绑定（`import acme_json`）将 `"acme_json"` 绑到目标 `LoadedModule` | 否 |
 | **唯一名与诊断显示表**<br>[`verify/type_names.ts`](../../compiler/src/verify/type_names.ts) L24–L107 | `fullForm` 已用 `lastIndexOf(":")`；`displayName` 直接拼 `mod.name` | `fullForm` 原生兼容 `<pkg_id>::<mod_path>:<name>`；`installNameTable` 与 `displayName` 增补跨包同 `modPath` 消歧及 `?` 未装载键 `<callerPkgId>::` 剥离（§2.5 第 1 条） | 否 |
 | **声明与类型检查器**<br>[`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) L455–L830、L1506、L5958–L5965 | `buildIndex` 用 `modKeyIn` + `declKeyOfDecl`；L5962 `hostNameOf` 写了 `unameOfKey(declKeyOfDecl(r.member.modPath, r.member.name))` | **关键修复点**：L5962 `r.member.modPath` **改为 `r.member.modKey`**（即 `return unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name));`）！其余全部走 `nomName` / `identName` / `unameOfKey(e.declKey)`，自动继承包级唯一性 | **L5962 已定位清除** |
-| **布局与 `typeid<T>()`**<br>[`sema/type_id.ts`](../../compiler/src/sema/type_id.ts) L546–L610、L773–L798 | L775 把所有非 `<main>` 拼成 `<main>::${keyed.mod}`；`splitDeclKey` 已用 `lastIndexOf(":")` | L775 改为 `keyed.mod === "<main>" \|\| keyed.mod.includes("::") ? keyed.mod : \`<main>::${keyed.mod}\``（若 §9 `R3` 选 B 或 C，在此处将本地 `path:` 前缀规范为相对 `rootDir` 或 `projectRoot` 的正斜杠相对路径） | 否 |
+| **布局与 `typeid<T>()`**<br>[`sema/type_id.ts`](../../compiler/src/sema/type_id.ts) L546–L610、L773–L798 | L775 把所有非 `<main>` 拼成 `<main>::${keyed.mod}`；`splitDeclKey` 已用 `lastIndexOf(":")` | L775 改为 `keyed.mod === "<main>" \|\| keyed.mod.includes("::") ? keyed.mod : \`<main>::${keyed.mod}\``（若 §9 `R3` 已裁定选项 B：在此处将本地 `path:` 前缀规范为相对入口包根 `rootDir` 的正斜杠相对路径） | 否 |
 | **借用 CFG 构建与所有权检查**<br>[`sema/check.ts`](../../compiler/src/sema/check.ts) L60–L83；[`borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts) L220、L1109、L1204–L1212；[`ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) L1948–L1975 | ① `borrow_cfg/build.ts:220` `opaquePath` 用了 `declKeyOfDecl(r.member.modPath, r.member.name)`；② `externalImpls` 与 `tab.sigs` 用裸函数名 / `shortMod.fn` 建表，且 `depImpl` 未按 `dep` 自身包作用域打标 | ① `build.ts:220` 改为 `declKeyOfDecl(r.member.modKey, r.member.name)`；② `sema/check.ts`（保留 `T2` 的 `withSkipsMuted` 包裹）对每个 `dep` 用 `scopeForPkg(pkg, dep.pkgId)` 打标，并以 `declKeyOfDecl(dep.pkgModKey, it.name)` 为键登记 `externalImpls`；③ `build.ts` 与 `ownership_checker.ts` 对带 `declKey` 的跨模块调用（`IdentExpr.declKey` / `FieldExpr.declKey`）优先按 `unameOfKey(declKey)` 查 `tab.sigs` 与 `externalImpls` | **已根除** |
 | **全包效果与能力推导**<br>[`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) L65–L89、L209–L387、L1324–L1338 | `aliasTable` 走 `pkg.edges`（直接持 `LoadedModule` 引用）；类型/Trait 表用 `declKeyOfDecl(moduleKeyOf(coreOf(m.file)), name)` | 因 `pkg.edges` 已按调用方包隔离构边、且 `moduleKeyOf(coreOf(m.file))` 返回 `PkgModKey`，`structFields`、`traitDecls`、`methodsByType`、`traitImplMethods` 及 `E0506` 的 `traitMod` 反查（L1324）自动跨包隔离；另将 L213 `tlsNames` 改为按模块局部或 `dk(it.name)` 记录以免跨包同名静态变量误染 `@tls` | 否 |
 | **单文件/包检查编排与门禁自检**<br>[`check_file.ts`](../../compiler/src/check_file.ts) L130–L215；[`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts)；[`tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts) L50–L73（及 `T2` 新增 `unitHasUnloadedImport`） | `check_file.ts` 收集 `depAsts` 并传入 `pkgScope`；`skip_gate.ts` 的 `externalOnLoadedModule` 与 `T2` 新增的 `unitHasUnloadedImport` 按扁平裸模块名判断已装载/未装载 | `check_file.ts` 构造 `scopeForPkg(pkg, entryMod.pkgId)` 传入 `checkModuleReport`；`skip_gate.ts` 的 `externalOnLoadedModule` 与 **`unitHasUnloadedImport` 同步改为通过入口包的 `PackageScope` / `resolveImportInPkg` 判定**（保住 `E34` `R4b` 门禁精度，`FC-6`） | **已根除** |
@@ -301,9 +301,21 @@
 
 ---
 
-## 9. 待裁定项汇总（Pending Rulings，共 5 项）
+## 9. 裁定项汇总（共 5 项，用户 2026-11-11 已全部裁定）
 
 以下 **`R1`～`R5`** 涉及规范条文间的口径差异或跨任务切分，按 [`AGENTS.md`](../../AGENTS.md) 铁律第 1、3 条一次列齐，待复评通过后请用户统一裁定（凡涉及现行规范文字修订的选项，`T3b` 均须按 [`spec_change_sop.md`](../rules/spec_change_sop.md) 同批完成回填与同步）：
+
+### 裁定结果（用户 2026-11-11；`claude-acceptance` 记录）
+
+| 项 | 裁定 | `T3b` 要做的 |
+| :-- | :-- | :-- |
+| `R1` | **选项 A** | `[modules]` 重复键报 `E0514`；配对头不一致、`module` 头与 `[modules]` 不一致、同包重复 `module` 路径报 `E0501`；同批把 P-13 §2.3 条文回填 `surface/02` §7 与 `next/08`；`T29` 夹具按选项 A 更正 |
+| `R2` | **选项 A** | 有清单的包里导入未声明的根名报 `E0347` |
+| `R3` | **选项 B** | `typeid<T>()` 散列输入里的本地路径包标识，用相对本次构建入口包根的正斜杠路径（入口根包为 `path:.`）；编译器内部查表、`DeclKey`、`E0513` 仍用绝对路径的 `PkgId`。**范围补充（评审报告 §6.2 第 5 条）：** core/04 §1.1 错误码的散列串（`fnv1a32("pkg.mod.ErrorName")`）里凡用到包身份的部分，用同一个归一后的包标识，不把本机绝对路径放进散列；`T3b` 开工时先实测现行实现用的是什么串，写进任务日志。同批回填 `surface/02` §4.3、`next/01` §2.2、core/04 §1.1 的相应说明 |
+| `R4` | **选项 A** | `std` 为工具链内置包，免在 `[dependencies]` 声明；`PkgId` 固定 `"std"`；同批回填 `surface/02` §4.3 / §4.5 |
+| `R5` | **选项 A** | `D66` 归 `T5`；`T3b` 以“`T5` 已合入”为前置条件 |
+
+下面各小节保留裁定前的选项说明，供查阅。
 
 ### R1：同包内重复 `module` 路径与配对头不一致的诊断码（对应子问题 `(c)`）
 
@@ -326,17 +338,12 @@
 ### R3：本地 `path` 包在 `typeid<T>()` 规范化散列串中的 `PkgId` 表示（对应子问题 `(a)`）
 
 - **背景与规范张力**：[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) §4.3（L93）规定本地路径包的唯一标识为 `path:<规范化绝对路径>`；[`next/01`](../design/specs/next/01_traits_and_generics.md) §2.2（L343）规定 `typeid<T>()` 对 `<pkg_id>::<mod_path>:<CanonicalKey>` 求 64 位 FNV-1a，同时要求跨构建确定一致。而现行 `surface/02` §4.1 仅定义了“包根（`root_pkg_dir`）”，尚未定义多包工程的“项目根 / 工作区根（`project_root`）”标记。无论选哪一项，均需在 `T3b` 按 `spec_change_sop.md` 同批回填规范说明：
-- **建议方案（请用户三选一，推荐选项 C）**：
+- **选项（用户 2026-11-11 裁定：选项 B）**：
   - **选项 A（严格按 `surface/02` §4.3 绝对路径字面）**：编译器内部与 `typeid<T>()` 散列输入统一采用 `path:<正斜杠规范化绝对路径>`（单文件模式为 `"<main>"`）。
     - *利弊*：同一个本地包无论作为根包单独构建还是作为外层包的路径依赖构建，在本机内 `typeid<T>()` 恒定一致且零碰撞；但同一仓库在不同机器/检出目录（如 `/home/ci/proj` vs `f:/proj`）下本地路径包的 `typeid<T>()` 数值与 `E0341` 碰撞判定随磁盘路径变化（需在 `next/01` §2.2 注明本地 `path:` 依赖的 `typeid` 作用域限本机工作区路径，发布包用 `<name>@<version>` 跨机器恒定）。
   - **选项 B（按本次构建入口包根 `root_pkg_dir` 相对路径）**：编译器内部查表与 `E0513` 仍用 `path:<正斜杠规范化绝对路径>`；仅在计算 `typeid<T>()` 散列输入时规范化为相对于本次构建入口包 `rootDir` 的正斜杠相对路径 `path:<rel_from_root>`（入口根包自身为 `path:.`）。
     - *利弊*：零新清单语法，同一构建入口在不同机器/检出路径下 `typeid<T>()` 完全相同，且保留 `T29` 同 `[package].name` 不同目录包的互异性；**但同一个本地子库在“独立作为根包构建（`path:.`）”与“从上层应用依赖构建（`path:deps/acme`）”时得到的 `typeid<T>()` 不同**（需在 `surface/02` §4.3 / `next/01` §2.2 写明此相对入口包根语义）。
-  - **选项 C（推荐——基于显式 `[workspace]` 项目根相对路径，单包缺省退回入口包根）**：
-    - *规则定义*：
-      1) **显式项目根锚点 `[workspace]`**：允许项目根目录的 `Tapestry.toml` 声明可选空表段 **`[workspace]`**（该清单可同时含 `[package]`/`[modules]`/`[dependencies]` 等包表段充当嵌套工程的顶层主包，也可**仅含 `[workspace]` 单表段**充当平级 Monorepo 的纯项目根锚点；`[workspace]` 内含未知非法键值时报 `E0514_INVALID_PACKAGE_MANIFEST`；仅含 `[workspace]` 单表段且同目录无模块源码的纯锚点清单在向上寻找包根时不作为 `root_pkg_dir`，被 `[dependencies]` 指向时同样报 `E0514`）；
-      2) **`project_root` 确定性查找（不依赖 `cwd` 或 `.git`）**：从入口包 `root_pkg_dir` 起（含自身）沿父目录向上扫描祖先 `Tapestry.toml`，若存在含 `[workspace]` 的清单，取最近一层含 `[workspace]` 的祖先目录为 `project_root`；若沿途均无 `[workspace]`（独立单包项目或简单测试夹具），则 `project_root = root_pkg_dir`（自然退化为选项 B）；
-      3) **散列键归一**：编译器内部查表、`DeclKey` 与 `E0513` 仍用 `path:<正斜杠规范化绝对路径>`；计算 `typeid<T>()` 时，本地路径包 `path:<absPkgDir>` 统一换算为相对于 `project_root` 的正斜杠相对路径 `path:<posix.relative(project_root, absPkgDir) || ".">`。
-    - *利弊*：兼得选项 A 与选项 B 的全部优点——**跨机器 / 跨 OS / CI / 无 `.git` 源码归档 100% 恒定**、**与命令行 `cwd` 无关**、且在顶层标记 `[workspace]` 的平级或嵌套多包工程中**“单编子库（如 `libs/acme`）”与“联编主程序（如 `app`）”算出完全一致的 `path:libs/acme`**；规范与实现增量极小（`T3b` 同批在 `surface/02` §4.1/§4.3 补 `[workspace]` 锚点定义、在 `next/01` §2.2 补相对 `project_root` 规则，`package.ts` 清单解析与向上探根约 20 行代码）。
+  - **选项 C（基于显式 `[workspace]` 项目根的相对路径）**：用户 2026-11-11 裁定本任务不采用。`[workspace]` 是新的清单语法，已写入 [P-13](../design/specs/proposal/package_and_module_system_proposal.md) §5.1 作为待定增补，等后期再评审合入规范。选项 B 是它在没有 `[workspace]` 时的退化情形，以后加上不改变现有工程的散列值。
 
 ### R4（新增，`T3a-M3`）：标准库 `std` 是否必须在 `[dependencies]` 声明及其 `PkgId` 取值
 
