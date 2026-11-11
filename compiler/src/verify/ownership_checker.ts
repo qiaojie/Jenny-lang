@@ -28,7 +28,7 @@
 
 import type { SourceSpan } from "../frontend/span.ts";
 import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
-import type { BcArg, BcExpr, BcFn, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
+import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip } from "./skip_audit.ts";
@@ -425,6 +425,27 @@ class Checker {
     return { owned, expr: cur };
   }
 
+  /** 形参的绑定：函数形参与闭包形参共用这一处（台账 D53：闭包形参此前没有绑定，体内同名引用解析到外层绑定） */
+  private paramBinding(p: BcParam, seq: number): Binding {
+    const view = isView(this.model, p.ty, this.viewParams);
+    const mutDyn = this.isMutDynTy(p.ty);
+    return {
+      name: p.name,
+      // mut 与 own 形参都是可变位置：own 形参归被调方所有，可出借 mut 亦可重赋值；
+      // `mut dyn` 形参是独占借用胖指针，可变来源写在类型里（TypeDyn.mode）
+      mutable: p.mode !== null || mutDyn,
+      owned: p.mode === "own",
+      storage: this.classify(p.ty),
+      state: "alive" as const,
+      ty: p.ty,
+      origin: view ? new Set([`in:${p.name}`]) : new Set(),
+      lockSrc: new Set(),
+      isParam: true,
+      mode: p.mode ?? (mutDyn ? "mut" : null),
+      seq,
+    };
+  }
+
   private checkFn(fn: BcFn): void {
     this.inDrop = fn.isDrop;
     this.selfType = fn.owner;
@@ -457,25 +478,9 @@ class Checker {
     const tp = this.curTypeParams;
     const legalRet = new Set<string>(["static"]);
     const bindings = fn.params.map((p, i): Binding => {
-      const view = isView(this.model, p.ty, this.viewParams);
-      if (view) legalRet.add(`in:${p.name}`);
+      if (isView(this.model, p.ty, this.viewParams)) legalRet.add(`in:${p.name}`);
       if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
-      const mutDyn = this.isMutDynTy(p.ty);
-      return {
-        name: p.name,
-        // mut 与 own 形参都是可变位置：own 形参归被调方所有，可出借 mut 亦可重赋值；
-        // `mut dyn` 形参是独占借用胖指针，可变来源写在类型里（TypeDyn.mode）
-        mutable: p.mode !== null || mutDyn,
-        owned: p.mode === "own",
-        storage: this.classify(p.ty),
-        state: "alive" as const,
-        ty: p.ty,
-        origin: view ? new Set([`in:${p.name}`]) : new Set(),
-        lockSrc: new Set(),
-        isParam: true,
-        mode: p.mode ?? (mutDyn ? "mut" : null),
-        seq: i,
-      };
+      return this.paramBinding(p, i);
     });
     this.legalRet = legalRet;
     this.stack = [bindings];
@@ -2787,7 +2792,9 @@ class Checker {
             seq: 0,
           });
         }
-        this.island(e.body, capBinds, true);
+        // 闭包形参是体内的局部绑定（台账 D53）：与外层同名时遮蔽外层，不是隐式捕获
+        const paramBinds = e.params.map((p, i) => this.paramBinding(p, i));
+        this.island(e.body, [...capBinds, ...paramBinds], true);
         this.curFn = sFn;
         this.curRet = sRet;
         this.curImpl = sImpl;

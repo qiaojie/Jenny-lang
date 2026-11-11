@@ -17,7 +17,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
-import { DEFERRED_HOSTS } from "../verify/predicates.ts";
+import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../verify/predicates.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageInfo } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
@@ -81,9 +81,9 @@ const PRELUDE_TYPES = [
 const PRELUDE_MODULES = ["std"];
 /**
  * 类型位置的内建名：不是 prelude 的"声明"，但不能报未声明——`void` / `never`；写了 Rust 式 `Option` / `Result` 的另有专码
- * （E0107）；特性未放开的延迟域属主名（类型位出现归 E0109）
+ * （E0107）；特性未放开的延迟域属主名与内建错误名（类型位出现归 E0109；错误名随各卷回归进 next/10）
  */
-const TYPE_POSITION_BUILTINS: ReadonlySet<string> = new Set(["void", "never", "Option", "Result", ...DEFERRED_HOSTS]);
+const TYPE_POSITION_BUILTINS: ReadonlySet<string> = new Set(["void", "never", "Option", "Result", ...DEFERRED_HOSTS, ...DEFERRED_ERRORS]);
 /** 值位置的内建名：不进作用域（不参与唯一性），只用于 E0347 放行。 */
 const VALUE_BUILTINS: ReadonlySet<string> = new Set([
   "assert",
@@ -313,35 +313,28 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     for (const args of t.segArgs) for (const a of args) walkType(stack, a);
   };
   /**
-   * 返回类型：`T ! E` 的错误类型名。此前名字解析不走这里（`! Nope` 零诊断，D56 日志登记）；类型身份要写在它上面（错误通道的
-   * `E0345` 靠它），所以走一遍，但静默——本批不改任何判定
+   * 返回类型：`T ! E` 的错误类型名与 `T` 一样逐个检查，未声明的名字报 `E0347`（台账 D63；此前静默，只写身份）。
    */
   const walkReturn = (stack: readonly Scope[], ret: ReturnSpec): void => {
     walkType(stack, ret.type);
     const err = ret.error;
     if (err === null) return;
-    const saved = muted;
-    muted = true;
     if (err.kind === "ErrorSingle") checkTypeName(stack, err.target);
     else if (err.kind === "ErrorUnion") for (const x of err.targets) checkTypeName(stack, x);
-    muted = saved;
   };
   /**
-   * 名字解析此前不走的类型位置（`f<A>(x)` 的显式实参、impl 里的关联类型绑定与常量类型、委托目标）：类型身份要写在它们上面，
-   * 所以静默走一遍，只写身份，不报诊断——本批不改任何判定。这些位置的名字错误今天零诊断（D56 日志登记）
+   * 不是函数签名也不是语句表达式的类型位置（`f<A>(x)` 的显式实参、`impl` 里的关联类型绑定与常量类型）：在子树里找类型表达式交给
+   * `walkType`，名字问题与其他类型位置同样报 `E0347`（台账 D63；此前静默，只写身份）。函数体 / 初值表达式由各自的遍历入口负责，这里不进。
    */
-  const stampLoose = (stack: readonly Scope[], v: unknown): void => {
+  const walkLooseTypes = (stack: readonly Scope[], v: unknown): void => {
     if (v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) { for (const x of v) stampLoose(stack, x); return; }
+    if (Array.isArray(v)) { for (const x of v) walkLooseTypes(stack, x); return; }
     const o = v as { kind?: unknown };
     if (typeof o.kind === "string" && o.kind.startsWith("Type")) {
-      const saved = muted;
-      muted = true;
       walkType(stack, o as TypeExpr);
-      muted = saved;
       return;
     }
-    for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k) && k !== "body" && k !== "value") stampLoose(stack, x);
+    for (const [k, x] of Object.entries(o)) if (!NON_CHILD_KEYS.has(k) && k !== "body" && k !== "value") walkLooseTypes(stack, x);
   };
   const walkType = (stack: readonly Scope[], t: TypeExpr | null): void => {
     if (t === null) return;
@@ -509,7 +502,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
         }
         walkExpr(stack, e.callee);
-        stampLoose(stack, e.typeArgs);
+        walkLooseTypes(stack, e.typeArgs);
         for (const a of e.args) walkExpr(stack, a.value);
         return;
       case "ClosureExpr": {
@@ -590,12 +583,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         if (kind === "FnDecl") walkFn(stack, item as FnDecl); // trait 成员：形参进作用域
         else if (kind === "Block") walkBlock(stack, item as Block);
         else if (kind === "TypeQueryExpr") {
-          // 类型查询（`sizeof<T>()`）以 Type 开头的名字走到这里，此前被当类型表达式丢给 walkType（没有对应分支，什么也不做）；
-          // 类型身份要写在它的目标类型上，静默走 walkExpr 的分支，不改判定（这一路上的名字错误今天零诊断，D56 日志登记）
-          const saved = muted;
-          muted = true;
+          // 类型查询（`sizeof<T>()`）以 Type 开头的名字走到这里，是表达式不是类型表达式：交给 walkExpr，目标类型的未声明名字报 E0347（台账 D63）
           walkExpr(stack as Scope[], item as Expr);
-          muted = saved;
         } else if (kind.startsWith("Type")) walkType(stack, item as TypeExpr);
         else if (kind === "CallArg") walkExpr(stack, (item as { value: Expr }).value);
         else if (kind.endsWith("Expr") || kind === "DivergeExpr") walkExpr(stack, item as Expr);
@@ -747,7 +736,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkType(inner, d.forType);
         for (const m of d.members) {
           if (m.kind === "FnDecl") walkFn(inner, m);
-          else stampLoose(inner, m);
+          else walkLooseTypes(inner, m);
         }
         return;
       }

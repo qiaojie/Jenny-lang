@@ -1,0 +1,14 @@
+// case: E0345-N90
+// spec: core/01 §1.4；next/01 §3（台账 D67，S2.1c T4）：E0345-P35 的反面——`a.mi(1)` 的结果是 `W<i64>`，T 推成 i64，第二个实参 `true` 是 bool：类型形参冲突（T 不能既是 i64 又是 bool）。证明推导确实用到了模块限定调用的结果类型，而不是推不出就放过
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 带同包模块的单元，语料驱动只装载入口文件
+
+module case
+import case.a
+fn ub<T>(x: a.W<T>, y: T) -> T { return y }
+fn go() -> i64 {
+  val r: i64 = ub(a.mi(1), true)
+  return r
+}

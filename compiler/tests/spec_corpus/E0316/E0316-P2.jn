@@ -1,0 +1,19 @@
+// case: E0316-P2
+// spec: surface/02 §7；next/00 §2.1（台账 D52，S2.1c T4）：函数体里 `val x = x + 1` 的初值里的 `x` 是形参（新绑定在初值之后才可见）；检查器接受（形参与体内是两层作用域），`jrt` 也要跑对——此前生成的 JS 里初值读到尚未初始化的新绑定，报“未初始化”。断言 g(3) == 4，且 `var x = x + 5` 的同形写法 h(1) == 7
+// expect: -
+// mode: run
+// milestone: M5
+
+fn g(x: i64) -> i64 {
+  val x: i64 = x + 1
+  return x
+}
+fn h(x: i64) -> i64 {
+  var x: i64 = x + 5
+  x = x + 1
+  return x
+}
+fn main() -> void {
+  assert(g(3) == 4)
+  assert(h(1) == 7)
+}

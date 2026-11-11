@@ -1,0 +1,12 @@
+// case: E0345-N88
+// spec: core/01 §1.4；next/00 §5.1（台账 D64 ①，S2.1c T4）：`guard e is B.X else`：同上，守卫形态
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error A { X }
+error B { X }
+fn f(e: A) -> i64 {
+  guard e is B.X else { return 0 }
+  return 1
+}

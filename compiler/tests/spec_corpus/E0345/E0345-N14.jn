@@ -4,6 +4,7 @@
 // mode: run
 // milestone: M5
 
+error Err { X }
 fn ei() -> i64 ! Err { return 1 }
 fn bad() -> i64 {
   val y: i64 = ei() catch { true }

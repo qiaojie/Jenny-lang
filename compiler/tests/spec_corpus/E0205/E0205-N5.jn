@@ -1,0 +1,11 @@
+// case: E0205-N5
+// spec: next/00 §6.3–§6.4（台账 m2-b ④，S2.1c T4 补回归）：含借用捕获的栈闭包 `fn[base]` 经泛型 `ge(own c)` 作返回值逃出调用：fn 接口类型值含借用捕获时受 E0205 约束，泛型透传不能绕过
+// expect: E0205
+// mode: run
+// milestone: M5
+
+fn ge<F>(own f: F) -> F { return f }
+fn bad(base: []i64) -> fn() -> i64 {
+  val c: fn() -> i64 = fn[base]() -> i64 { return base.len() }
+  return ge(own c)
+}

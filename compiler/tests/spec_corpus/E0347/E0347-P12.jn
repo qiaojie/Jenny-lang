@@ -1,0 +1,28 @@
+// case: E0347-P12
+// spec: surface/02 §7；core/01 §1.4（台账 D63，S2.1c T4）：N23～N30 八处类型位置的同构正例——名字都声明过，零诊断；可执行的部分跑通，断言能区分对错的值（\`id<Thing>(...)\` 的字段、\`sizeof\` 的大小）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 id 驱动合成不出实参；pick 自行驱动并断言
+
+error A { X }
+error Er { Y }
+struct Thing { v: i64 }
+trait Tr { type Item }
+impl Tr for Thing { type Item = Thing }
+fn id<T>(own x: T) -> T { return x }
+fn ret_err() -> i64 ! Er { return 1 }
+fn ret_union() -> i64 ! (A | Er) { return 2 }
+fn pick() -> i64 {
+  val t: Thing = id<Thing>(own Thing { v: 5 })
+  val a: i64 = ret_err() catch { 0 }
+  val b: i64 = ret_union() catch { 0 }
+  val n: usize = sizeof<Thing>()
+  val m: usize = alignof<Thing>()
+  assert(t.v == 5)
+  assert(a == 1)
+  assert(b == 2)
+  assert(n == 8)
+  assert(m == 8)
+  return t.v + a + b
+}

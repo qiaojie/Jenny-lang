@@ -1,0 +1,14 @@
+// case: E0345-N87
+// spec: core/01 §1.4；next/00 §5.1（台账 D64 ①，S2.1c T4）：`match` 臂里的另一个 enum 的变体（`E2.P` 配 `e: E1`），两个 enum 变体同名同形
+// expect: E0345,E0337
+// mode: run
+// milestone: M5
+
+enum E1 { P, Q }
+enum E2 { P, Q }
+fn g(e: E1) -> i64 {
+  return match e {
+    E2.P -> 1
+    E2.Q -> 2
+  }
+}

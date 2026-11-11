@@ -5,6 +5,7 @@
 // milestone: M5
 
 struct Ib2 { x: i64 }
+error Err { X }
 fn ei() -> i64 ! Err { return 1 }
 fn good(b: bool) -> i64 {
   val a: i64 = if b { return 0 } else { 2 }

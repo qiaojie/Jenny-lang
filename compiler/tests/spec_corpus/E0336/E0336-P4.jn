@@ -1,0 +1,24 @@
+// case: E0336-P4
+// spec: next/00 §2.2；core/01 §1.4（台账 D69，S2.1c T4）：发散判定在各臂自己的作用域里求值——`then` 臂里 `p` 已窄化为 `heap S`，调 `p.die()`（返回 never）使臂发散；块臂尾表达式用块内绑定（\`z.die()\`）；`match` 的模式绑定臂（\`some(q) -> q.die()\`）同理。三个函数都不再误报 E0339 / E0336；断言只跑不发散的路径
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip die 是死循环（返回 never），驱动不执行
+
+struct S { v: i64 }
+impl S { fn die(self) -> never { while true { } } }
+fn narrowed(p: heap? S) -> i64 {
+  if p != null { p.die() } else { return 0 }
+}
+fn block_local(n: i64) -> i64 {
+  if n > 0 {
+    val z: S = S { v: n }
+    z.die()
+  } else { return 0 }
+}
+fn pattern_arm(o: S?) -> i64 {
+  return match o {
+    some(q) -> q.die()
+    null -> 0
+  }
+}

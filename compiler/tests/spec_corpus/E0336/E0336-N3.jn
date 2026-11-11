@@ -1,0 +1,11 @@
+// case: E0336-N3
+// spec: next/00 §2.2；core/01 §1.4（台账 D69，S2.1c T4）：D69 正例的反面——`then` 臂里 `p` 窄化后调的方法返回 i64（不发散），臂尾没有 return：函数体仍有未显式返回的出口，报 E0336（窄化修好后不能放过真正落出的臂）
+// expect: E0336
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+impl S { fn live(self) -> i64 { return self.v } }
+fn f(p: heap? S) -> i64 {
+  if p != null { p.live() } else { return 0 }
+}

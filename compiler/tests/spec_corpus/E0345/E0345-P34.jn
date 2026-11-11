@@ -1,0 +1,48 @@
+// case: E0345-P34
+// spec: core/01 §1.4；next/00 §5.1（台账 D64 ①，S2.1c T4）：N86～N89 的同构正例——变体的属主与被匹配值同一个名义类型（两个 error 都有变体 X，各配各的），\`is\`、\`match\`、\`guard\`、嵌套 \`some(...)\` 都接受；断言返回值能区分哪个臂被选中
+// expect: -
+// mode: run
+// milestone: M5
+
+error A { X, Y }
+error B { X }
+enum E1 { P, Q }
+enum E2 { P, Q }
+fn is_a(e: A) -> i64 {
+  if e is A.X { return 10 }
+  return 20
+}
+fn is_b(e: B) -> i64 {
+  if e is B.X { return 30 }
+  return 40
+}
+fn m(e: E1) -> i64 {
+  return match e {
+    E1.P -> 1
+    E1.Q -> 2
+  }
+}
+fn m2(e: E2) -> i64 {
+  return match e {
+    E2.P -> 3
+    E2.Q -> 4
+  }
+}
+fn gd(e: A) -> i64 {
+  guard e is A.Y else { return 5 }
+  return 6
+}
+fn nested(r: A?) -> i64 {
+  if r is some(A.X) { return 7 }
+  return 8
+}
+fn main() -> void {
+  assert(is_a(A.X) == 10)
+  assert(is_a(A.Y) == 20)
+  assert(is_b(B.X) == 30)
+  assert(m(E1.Q) == 2)
+  assert(m2(E2.P) == 3)
+  assert(gd(A.X) == 5)
+  assert(gd(A.Y) == 6)
+  assert(nested(A.X) == 7)
+}

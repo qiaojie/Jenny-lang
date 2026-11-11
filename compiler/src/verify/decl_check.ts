@@ -2954,8 +2954,10 @@ export function checkDeclRules(
       return unifyForParam(pte.elem, ate.elem, tp, span);
     }
     if (pte.kind === "TypeName" && ate.kind === "TypeName") {
-      for (let s = 0; s < pte.segArgs.length && s < ate.segArgs.length; s++) {
-        const pa = pte.segArgs[s]!, aa = ate.segArgs[s]!;
+      // 泛型实参只附着在类型段上，模块前缀段没有（E0318）：两侧按末段对齐，不按下标——同一个类型 `W<T>` 在形参里写 `a.W<T>`（两段），
+      // 在 `a` 模块的声明里是 `W<i64>`（一段），按下标配对会把模块段的空实参和类型段的实参错开（台账 D67）
+      for (let k = 0; k < pte.segArgs.length && k < ate.segArgs.length; k++) {
+        const pa = pte.segArgs[pte.segArgs.length - 1 - k]!, aa = ate.segArgs[ate.segArgs.length - 1 - k]!;
         for (let j = 0; j < pa.length && j < aa.length; j++) {
           const r = unifyForParam(pa[j]!, aa[j]!, tp, span);
           if (r !== null) return r;
@@ -3024,7 +3026,7 @@ export function checkDeclRules(
         if (ta.kind !== "TypeConstArg") {
           const tn = expandTypeAlias(ta) ?? ta;
           if (tn.kind === "TypeName" && !ctx.typeParams.has(nomName(tn)) && !ctx.constParams.has(nomName(tn)) && !knownName(nomName(tn))) {
-            diag(E0347, `\`${label}\` 的显式泛型实参 \`${lastSeg(tn)}\` 是未定义的类型名`, ta.span);
+            // 未声明的类型名由名字解析报 E0347（resolver 的类型位置遍历，台账 D63），这里不重复；该位当作未给出
             continue;
           }
         }
@@ -4985,6 +4987,14 @@ export function checkDeclRules(
         // 定为 `<ext_opaque>`，与其他外部不透明节点同一口径；变体已知、元数不符等已报错的情形仍记 OPAQUE
         const unresolvedHead = (vi === null || vi === undefined) && !idx.structs.has(nomName(p.type));
         const missTy: TypeExpr = unresolvedHead ? ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: p.span } as TypeExpr) : OPAQUE;
+        // 台账 D64 ①：限定的变体模式（`B.X`）所属的名义类型须就是被匹配值的类型；`B.X` 去匹配 `A` 类型的值报 E0345。
+        // 只判限定写法：裸变体名按声明序取第一个同名变体，属主不可靠
+        if (vi !== null && p.type.path.length >= 2 && ty.kind === "TypeName") {
+          const scrut = nomName(ty);
+          if (idx.enums.has(scrut) && scrut !== vi.ownerName) {
+            diag(E0345, `变体模式 \`${p.type.path.join(".")}\` 属于 \`${vi.ownerName}\`，被匹配的值是 \`${showType(ty)}\``, p.span);
+          }
+        }
         const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
         const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
         if (p.tuple !== null) {
@@ -5324,9 +5334,10 @@ export function checkDeclRules(
     if (sh !== null) {
       if (sh.form === "coalesce") return false;
       if (sh.form === "match" && (sh.arms.length === 0 || !matchExhaustive(e as MatchExpr, env))) return false;
+      // 各臂在自己的作用域里求值（条件窄化、模式绑定、catch 绑定名），与定型、核对用同一个 `armScopeEnv`（台账 D69）；块内绑定由 blockDiverges 加
       return sh.arms.every((a) =>
         a.kind === "unwrap" ? true : a.kind === "missing" ? false
-        : a.kind === "block" ? blockDiverges(a.block, env) : exprDiverges(a.expr, env));
+        : a.kind === "block" ? blockDiverges(a.block, armScopeEnv(a.scope, env, e.span)) : exprDiverges(a.expr, armScopeEnv(a.scope, env, e.span)));
     }
     // never 返回的调用
     if (e.kind === "CallExpr") {
@@ -5348,7 +5359,8 @@ export function checkDeclRules(
     return false;
   };
   const blockDiverges = (b: Block, env: ReadonlyMap<string, TypeExpr>): boolean =>
-    (b.tail !== null && exprDiverges(b.tail, env)) || diverges(b.stmts, env);
+    // 尾表达式在块内绑定之后求值（blockTailEnv，与 shellArmEnv 的块臂同一规则，台账 D69）
+    (b.tail !== null && exprDiverges(b.tail, blockTailEnv(b, env))) || diverges(b.stmts, env);
   const checkReturnExits = (name: string, ret: TypeExpr | null, body: Block, span: SourceSpan,
                             env: ReadonlyMap<string, TypeExpr>, isIter: boolean): void => {
     if (ret === null || scalarOf(ret) === "void") return;
@@ -6665,7 +6677,9 @@ export function checkDeclRules(
           (e.targetType.segArgs[0]?.length ?? 0) === 0 &&
           tpNames.has(e.targetType.path[0]);
         if (e.op === "sizeof" || e.op === "alignof") {
-          if (!isBareTp && evalLayout(e.targetType, idx.typeQueryContext, tpNames) === null) {
+          // 目标是没声明过的名字：名字解析已报 E0347（台账 D63），不再级联“无静态布局”
+          const undeclaredTarget = e.targetType.kind === "TypeName" && !tpNames.has(nomName(e.targetType)) && !knownName(nomName(e.targetType));
+          if (!isBareTp && !undeclaredTarget && evalLayout(e.targetType, idx.typeQueryContext, tpNames) === null) {
             diag(
               E0340,
               `\`${e.op}<${typeHeadName(e.targetType)}>()\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）`,

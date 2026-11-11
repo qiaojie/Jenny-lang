@@ -513,11 +513,18 @@ export class JsGen {
   }
 
   private bind(name: string): string {
-    const js = `$${ident(name)}_${this.tmpN++}`;
+    const js = this.freshJs(name);
+    this.registerName(name, js);
+    return js;
+  }
+  /** 取一个新的 JS 名字，先不进作用域：`val x = x + 1` 的初值里的 `x` 是外层绑定，新绑定要等初值生成完才可见（台账 D52） */
+  private freshJs(name: string): string {
+    return `$${ident(name)}_${this.tmpN++}`;
+  }
+  private registerName(name: string, js: string): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("gen：无作用域");
     top.set(name, js);
-    return js;
   }
 
   private lookup(name: string): string | null {
@@ -1690,17 +1697,19 @@ export class JsGen {
     switch (s.kind) {
       case "ValStmt": {
         if (s.pattern.kind !== "PatternBinding") throw new Unsupported("val 解构模式", s.span);
-        const js = this.bind(s.pattern.name);
+        const js = this.freshJs(s.pattern.name);
         // 栈 `dyn Trait` 绑定 = 借用胖指针：存宿主位置引用、不拥有（next/01 §2.1 零堆分配擦除）。
         // dynOf 归一 gplace：视图值 / 借用形参的内层位置直通（M4：return dyn 形参不再指语句临时）
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
           this.dynBinds.add(js);
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${this.dynOfExpr(s.value, st)}, false, ${st});`);
+          this.registerName(s.pattern.name, js);
           break;
         }
         // `heap dyn Trait` 擦除 = 堆壳移交（Box 属 UniqueMove，use 复制会成双重句柄 → DOUBLE_DROP）
         if (isHeapDyn(s.typeAnn)) {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
+          this.registerName(s.pattern.name, js);
           break;
         }
         const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
@@ -1723,17 +1732,20 @@ export class JsGen {
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
+        this.registerName(s.pattern.name, js);
         break;
       }
       case "VarStmt": {
-        const js = this.bind(s.name);
+        const js = this.freshJs(s.name);
         if (s.typeAnn !== null && s.typeAnn.kind === "TypeDyn") {
           this.dynBinds.add(js);
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${this.dynOfExpr(s.value, st)}, false, ${st});`);
+          this.registerName(s.name, js);
           break;
         }
         if (isHeapDyn(s.typeAnn)) {
           this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, rt.take(${this.gplace(s.value)}, ${st}), true, ${st});`);
+          this.registerName(s.name, js);
           break;
         }
         const sc = this.scalarOf(s.typeAnn) ?? this.exprScalar(s.value);
@@ -1756,6 +1768,7 @@ export class JsGen {
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
         const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
+        this.registerName(s.name, js);
         break;
       }
       case "AssignStmt":
@@ -2905,7 +2918,10 @@ export class JsGen {
 
   /** 构造泛型函数调用的字典、类型集候选序号 `__ts_T`（含子集转发 `__map[__ts_U]`）与实参并生成调用代码 */
   /** R7-B2：缺注解/发不出的泛型调用按 fail-closed 发射 unrunnable，不回退按值猜字典 */
-  /** `rt.extern` 桩的结果临时：jrt 对外部函数只有返回 void 的桩，在它之上取成员、下标、调方法的程序不可执行（记 unrunnable，不记 illtyped） */
+  /**
+   * TEMP(D73 待验收线登记): `rt.extern` 桩的结果临时。jrt 对外部函数只有返回 void 的桩，在它之上取成员、下标、调方法的程序不可执行（记 unrunnable，不记 illtyped）。
+   * 在 gen 里按临时名追踪是临时措施；根本解法是 `rt.extern` 返回“外部不透明值”哨兵、jrt 在消费它时抛 Unrunnable（随阶段 4 的外部成员实现一并做），届时删掉这张表。
+   */
   private readonly externTmps = new Set<string>();
   private externResult(code: string): string {
     this.externTmps.add(code);

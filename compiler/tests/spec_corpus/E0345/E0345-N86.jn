@@ -1,0 +1,12 @@
+// case: E0345-N86
+// spec: core/01 §1.4；next/00 §5.1（台账 D64 ①，S2.1c T4）：`if e is B.X`：变体 `B.X` 的属主 `B` 与被匹配值 `e: A` 的类型不符（两个 error 同名变体 X）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error A { X }
+error B { X }
+fn f(e: A) -> i64 {
+  if e is B.X { return 1 }
+  return 0
+}

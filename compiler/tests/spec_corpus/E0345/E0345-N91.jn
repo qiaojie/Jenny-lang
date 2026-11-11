@@ -1,0 +1,11 @@
+// case: E0345-N91
+// spec: next/00 §6.3–§6.4；core/01 §1.4（台账 m2-b ①，S2.1c T4 补回归）：`fn` 值进标量位——`val y: i64 = id` 的初值是 `fn(i64) -> i64`，不是 i64，报 E0345（`fn` 接口类型是一等类型，不是数值）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn id(x: i64) -> i64 { return x }
+fn f() -> i64 {
+  val y: i64 = id
+  return y
+}

@@ -1,0 +1,11 @@
+// case: E0345-P36
+// spec: next/00 §6.3–§6.4；core/01 §1.4（台账 m2-b ①，S2.1c T4 补回归）：E0345-N91 的同构正例——同一个函数名进 `fn(i64) -> i64` 位置接受，调用得到 4（断言能区分“把 id 当函数值”和“把它当数”）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn id(x: i64) -> i64 { return x }
+fn f() -> void {
+  val g: fn(i64) -> i64 = id
+  assert(g(4) == 4)
+}

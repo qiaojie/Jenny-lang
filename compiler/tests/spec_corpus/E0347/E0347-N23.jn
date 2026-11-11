@@ -1,0 +1,7 @@
+// case: E0347-N23
+// spec: surface/02 §7；core/01 §1.4（台账 D63，S2.1c T4）：返回类型错误侧的未声明名字（`! Nope`）
+// expect: E0347
+// mode: run
+// milestone: M5
+
+fn f() -> i64 ! Nope { return 1 }

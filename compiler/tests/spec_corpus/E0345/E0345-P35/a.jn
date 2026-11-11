@@ -1,0 +1,4 @@
+module case.a
+pub struct W<T> { v: T }
+pub fn mi(v: i64) -> W<i64> { return W { v: v } }
+pub fn mb(v: bool) -> W<bool> { return W { v: v } }
