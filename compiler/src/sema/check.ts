@@ -32,6 +32,17 @@ export function blocksSema(code: string | null): boolean {
   return code === null || code.startsWith("E0105");
 }
 
+/**
+ * 一个文件里的门禁命中（未放开的特性）：产生式门禁加延迟域类型名门禁的 E0109。被检文件自己、导入闭包里的依赖模块（台账 D75）、
+ * 被检文件配对的 `.jni` / `.jn`（台账 T4-M4）都用这一个函数，门禁规则只有这一处
+ */
+export function moduleGateDiags(f: ModuleFile): SemaDiagnostic[] {
+  const hits: SemaDiagnostic[] = [];
+  for (const g of featureGate(f)) hits.push({ code: g.code, message: g.message, fixRecipe: g.fixRecipe, span: g.span });
+  for (const d of checkTypeWellformed(coreOf(f))) if (d.code !== null && d.code.startsWith("E0109")) hits.push(d);
+  return hits;
+}
+
 export interface CheckReport {
   readonly diagnostics: SemaDiagnostic[];
   /** M2 §7 Q4：类型推不出而跳过的位置数（C3.1 类型底座上报，准出报告公开） */
@@ -69,11 +80,7 @@ export function checkModuleReport(
       for (const dep of depMods) {
         for (const f of [dep.file, dep.implFile, dep.bpFile]) {
           if (f === null || f === undefined) continue;
-          const hits = [
-            ...featureGate(f),
-            ...checkTypeWellformed(coreOf(f)).filter((d) => d.code !== null && d.code.startsWith("E0109")),
-          ];
-          for (const g of hits) {
+          for (const g of moduleGateDiags(f)) {
             depGateDiags.push({ code: g.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${g.message}`, fixRecipe: g.fixRecipe, span: g.span });
           }
         }
@@ -126,7 +133,8 @@ export function checkModuleReport(
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
-  const moduleGated = depGateDiags.length > 0 || featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
+  // 被检文件配对的蓝图（或实现）命中门禁，同样按“命中门禁”处理；诊断由 check_file 报在配对文件自己的位置（台账 T4-M4）
+  const moduleGated = depGateDiags.length > 0 || blueprints.some((b) => moduleGateDiags(b).length > 0) || featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
   if (!moduleGated && ![...resolved.diagnostics, ...declDiags].some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [core, ...allExternalDecls]) {

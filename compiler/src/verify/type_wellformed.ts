@@ -10,9 +10,9 @@
 
 import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import type { ModuleFile, TypeExpr } from "../core/ast.ts";
+import type { ErrorSpec, ModuleFile, TypeExpr } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
-import { DEFERRED_HOSTS } from "./predicates.ts";
+import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "./predicates.ts";
 
 export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";
@@ -34,6 +34,13 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
 
 function diag(out: SemaDiagnostic[], code: string, message: string, span: SourceSpan): void {
   out.push({ code, message, fixRecipe: FIX[code], span });
+}
+
+/** 错误规格里的类型名（`! E`、`! (E1 | E2)`）与类型位置同样检查 */
+function checkErrorSpec(err: ErrorSpec | null, out: SemaDiagnostic[], localTypes: ReadonlySet<string>): void {
+  if (err === null) return;
+  if (err.kind === "ErrorSingle") checkType(err.target, out, false, localTypes);
+  else if (err.kind === "ErrorUnion") for (const x of err.targets) checkType(x, out, false, localTypes);
 }
 
 /** 递归检查一棵类型树；brandOk = 当前节点处在 BumpArena<...> 的实参位；localTypes = 本模块声明的类型名（延迟属主名被本地声明遮蔽时不门禁） */
@@ -66,6 +73,13 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
       if (t.path.length === 1 && DEFERRED_HOSTS.has(head) && !localTypes.has(head)) {
         diag(out, E0109, `延迟域属主类型 \`${head}\` 未放开（随对应 vNext 卷回归）`, t.span);
       }
+      // 延迟域内建错误名（HandleError / ArenaError / ChannelError / SyncError / TaskError）同口径（台账 T4-M1）：名字解析认识它们，
+      // 所以不报未声明，那么类型位出现就必须由这里门禁，否则门禁内零诊断放行
+      // 变体模式的头 `HandleError.Invalid` 是两段路径，属主在首段
+      const errHead = t.path.length === 1 ? head : t.path.length === 2 ? t.path[0]! : "";
+      if (DEFERRED_ERRORS.has(errHead) && !localTypes.has(errHead)) {
+        diag(out, E0109, `延迟域内建错误类型 \`${errHead}\` 未放开（随对应 vNext 卷回归）`, t.span);
+      }
       // 品牌实参只许出现在 BumpArena 段的实参位（每段各自判定）
       t.segArgs.forEach((args, i) => {
         for (const a of args) checkType(a, out, t.path[i] === "BumpArena", localTypes);
@@ -82,9 +96,11 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
     case "TypeFn":
       for (const p of t.params) checkType(p, out, false, localTypes);
       checkType(t.ret.type, out, false, localTypes);
+      checkErrorSpec(t.ret.error, out, localTypes);
       return;
     case "TypeResult":
       checkType(t.ok, out, false, localTypes);
+      checkErrorSpec(t.error, out, localTypes);
       return;
     case "TypeDyn":
     case "TypeConstArg":
