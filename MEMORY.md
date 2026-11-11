@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-11-10
+> **最后更新**：2026-11-11
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -13,6 +13,7 @@
 - **编译器**（[`docs/plan/compiler_rearchitecture_plan.md`](./docs/plan/compiler_rearchitecture_plan.md)）：C1 前端、C2 语义底座（M1）已准出，C2.5 评审修复完成；**C3（M2）已准出（2026-10-28，含独立复验）**，后端拆为 C3b / M2b；C4、C5 未开工（挂账 M8/M9 配对键、泛型字段实参替换等）。
 - **进行中：vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)，用户 2026-10-25 确认）：阶段 0 基本完成；阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型。D-2（GC 终结期同轮白对象可见性）用户暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。**下一步：next/02–05 全卷复审**；完成前 next/04、05、07 不升现行，不推进阶段 4/5。2026-10-26 处置细节见 [memo 归档](./docs/memo/memory_archive_2026-11-06.md)。
 - **阶段 2 · S2.1 + S2.1b**：✅ **2026-11-10 完成**（[阶段复验](./docs/tests/2026-11-10_s2_1b_stage_recheck.md)；过程与复盘见 [S2.1b 计划](./docs/plan/archive/s2_1b_checker_fail_closed_plan.md) §8）。b-5 新门禁 E36 口径用户确认；台账遗留 D52～D54、D59～D71（[R15 台账](./docs/tests/2026-11-06_r15_deferred_issues.md)）。§1 原文归档到 [memo](./docs/memo/memory_archive_2026-11-10.md)。
+- **S2.1c 复盘结论落盘**：[复盘草案](./docs/plan/s2_1_retrospective_and_improvement_draft.md) 决策单 `R1a`～`R6` 用户 2026-11-11 全部采纳；[落盘计划](./docs/plan/s2_1c_retro_landing_plan.md)（T1～T8）待用户安排实施，落盘前 `docs/rules/` 与规范不变。台账未关闭项另有 D41 余量、D46。
 - **next/ 全量实现整体规划**（2026-10-29 拍板，[计划](./docs/plan/next_full_implementation_plan.md)）：阶段 0 M2b-1 → 阶段 1 M3 + M4 + next/01 → 阶段 2 M5 同步存储域 → 阶段 3 M6（next/02）→ 阶段 4 next/06 与 C99 后端；每片检查器与 `jrt` 同步推进，逐卷升格现行；§7 建议全部采纳（含 G1 共用降级层的 GC 部分、G2 首版不做 GC 静态消除）。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（第 5 批 🟠-1 已随 S2 完成，[`docs/tests/2026-10-24_spec_consistency_audit.md`](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[`docs/plan/backlog/gc_redesign_validation_plan.md`](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **暂缓（用户裁定）**：`library/std/`（v0.2 原型语料）、`README.md`、`ROADMAP.md` 不迁移不修订，待规范大致稳定、纸面推演通过后再构建与同步，期间不要当作遗漏处理（`docs/rules/project_discipline.md` 第 2 条 Checklist 纪律暂不触发）；命名统一 N3 指标实测（TCR 等）暂缓；`public/` 不同步。
