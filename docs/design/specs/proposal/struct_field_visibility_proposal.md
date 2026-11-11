@@ -1,7 +1,7 @@
 # 结构体字段可见性提案（P-26）
 
 > **提案编号**：P-26（`v1`，2026-11-11）
-> **状态**：**待评审**。草案，未拍板；不改现行规范、编译器和语料。评审由提案作者之外的 Agent 做，由用户指派。
+> **状态**：**已独立评审（待修订 `v2` 与用户拍板）**。`v1` 初稿已由 `antigravity` 完成独立评审（2026-11-11，见[附录 B](#附录-b评审意见)：`2` 项 `Blocker`、`3` 项 `Major`、`4` 项 `Minor`，另建议新增 `2` 项待裁定细则）；未拍板，不改现行规范、编译器和语料。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：规则今天不存在，补上会让一部分现在能过的写法被拒。
 > **来源**：[R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) `D61`（D56 设计 v2 §6.1 第 5 条、§10 裁定项 5；用户 2026-11-10 裁定“登记，归规范，不进 D56”）；[S2.1 复盘草案](../../../plan/s2_1_retrospective_and_improvement_draft.md) §5.4、附录 R 的 `B2`、决策 `R5f`（用户 2026-11-11 采纳：立独立提案，不阻塞 `S2.2`）。
 > **交接**：[`T-20261111-s2-1c-t7-d61-proposal`](../../../handoff/T-20261111-s2-1c-t7-d61-proposal.md)。
@@ -413,7 +413,118 @@ pub struct TcpStream {
 
 ## 附录 B：评审意见
 
-（待独立评审填写：Blocker / Major / Minor 分级，每轮修订附对账表。）
+- **评审人**：`antigravity`（独立于提案作者 `claude-code`）
+- **评审日期**：2026-11-11
+- **复测基线**：`S2.1c` 分支 `172e2381`（含提案测量基线 `3dcf00e` 与 `T3a` 文档合入，`compiler/`、`library/`、`benchmarks/` 相对 `3dcf00e` 零变动）
+- **任务日志**：[`T-20261111-p26-review`](../../../log/tasks/T-20261111-p26-review.md)
+- **评审结论**：**有条件通过，须先修订到 `v2` 闭环下列 `Blocker`（2 项）与 `Major`（3 项），并就新增待裁定细则请用户一并拍板后再进入实施**。
+
+### B.1 总体评价与现状复测核对
+
+1. **方案方向与公理核对**：
+   - 提案按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 完整给出了动机与实测、影响面、A/B/C 三角取舍、形式化语义（`FV-1`～`FV-7`）、`.jni` 配合专章、正反例表、触点与拆分。**支持提案推荐组合**：采纳**方案 B（无修饰符默认模块内私有，`pkg` 包内，`pub` 公开）** + **`.jni` 蓝图表示 `(i)`（列出全部字段，无修饰符即私有）** + **方法可见性拆为 `D61b` 另案**。该组合与 [`surface/02`](../surface/02_modules_and_blueprint.md) §1 顶层三级可见性同构，且与 [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni) 等现有生成蓝图的写法一致。
+   - **回应 §10 末对 A15（判定分层）的疑问**：被拒节点在**已经发出硬错误诊断**（如 `E0519`）的前提下，按字段真实声明类型继续向下游定型并抑制级联 `E0348`/`E0345`，属于“失败关闭（fail-closed）前提下的级联假错抑制”——编译单元总体判定恒为拒绝，不会把任何非法程序放行为合法程序，**不触犯 A15**，无需推翻 §3.2 情况 6。
+2. **现状断言独立复测结果**：
+   - 逐个复跑 [`probes/`](../../../tests/2026-11-11_d61_field_visibility_probes/README.md) 下 `app/app.jn`（退出码 `0`）、`same/b.jn`（退出码 `0`）、`inv/inv.jn`（退出码 `0`）、`bi/bi.jn`（退出码 `1`，2 条 `E0339`）、`t6/app/app.jn`（退出码 `1`，`S~lib·a` 报 `E0339`），并用 `jenny run` 实测直接修改字段突破 `invariant` 的运行期探针（`c.n = 99` 突破 `self.n <= self.cap`，退出码 `0` 通过，确认运行期仅在构造点校验不变量）：**§1.2 第 1～18 行、§1.3 第 2 条与 §6 各行现状复测成立**。
+   - **不成立的现状断言（1 处）**：§1.2 第 19 行关于配对 `.jni` + `.jn` 双端声明 `struct`“以 `.jni` 为准”仅在本模块单检时成立，跨模块导入时实为**以 `.jn` 覆盖 `.jni`**（见 `B2`）。
+   - **测量口径偏差（2 处）**：§2.2 声明侧统计漏扫了多包语料 `lib/*.jn` 子目录中的 81 个 `struct`，并在 `library/std/net` 配对模块上双计了 `TcpStream`（见 `M3`）；但跨模块字段访问 5 处命中及方案 B/C 仅多拒 `E0513-P1` 1 处的核心影响面结论经独立全树扫描复核**依然成立**。
+
+---
+
+### B.2 `Blocker`（2 项，阻塞拍板落地，须在 `v2` 闭环）
+
+#### `B1`：受控位置（`FV-3`/`FV-6`）与检查器触点（§7）漏掉两条现行已放通的字段访问通道，按现稿实施会留下静默可见性绕过
+
+实测发现检查器中存在两条**不经过 `checkFieldAccess` 主分支**的字段读取/调用路径，提案 §3、§7 及测量补丁 `decl_check_hooks.patch` 均未覆盖：
+
+1. **通道 ①：函数类型字段直接调用 `e.f(args)`**
+   - **源码机理**：当 `pub struct Runner { cb: fn(i64) -> i64, pub tag: i64 }` 的字段 `cb` 被直接调用（`r.cb(41)`）时，AST 为 `CallExpr { callee: FieldExpr }`。[`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 在 `:6995–6997` 将其分派给 `checkMethodOrAssocCall(e.callee, env)` 而**不调用 `checkFieldAccess`**；存在性由 `:3878` 的 `memberVisible`（`:5978–5981`，直接查 `idx.structs.get(host)?.members` 是否含同名 `FieldDecl`，无视 `vis`）放行，函数签名由 `:3419` 的 `memberTyOf(bt0, c.name)`（`:4253–4288`，同样无视 `vis`）取出（此外被调者为非函数字段时报 `E0345` 的路径在 `:6335` 也直接调 `memberTyOf`）。
+   - **实测验证**：跨包构造模块 `lib.a`（`cb` 无修饰符私有）并在 `app.jn` 中写 `val r: a.Runner = a.mk(); return r.cb(41)`，当前 `jenny check` 退出码 `0` 零诊断通过；即使打上提案的 `decl_check_hooks.patch`，该调用也不会命中任何钩子。
+   - **修订要求**：在 §3 `FV-3` 受控位置全表中显式纳入**函数类型字段直接调用 `e.f(...)`**（与 `(e.f)(...)` 同受字段 `f` 可见性约束）；在 §7 `verify/decl_check.ts` 触点中补入 `checkMethodOrAssocCall` / `memberVisible`（`:3878`、`:5981`）及相关 `memberTyOf` 调用位，并在 §6 增补 1 行跨包调用私有 `fn` 字段的反例。
+
+2. **通道 ②：类型集联合约束形参上的字段投影 `<T: a.S1 | a.S2> v.f`**
+   - **源码机理**：[`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 在 `checkFieldAccess` 的 `:3957–3966` 处理 `ctx.typeParams.has(tname)`，遍历 `ctx.typeParamSets.get(tname)` 的全部候选名 `cand`，只要每个候选 `idx.structs.get(cand)` 都有同名 `FieldDecl` 就在 `:3964` **提前 `return`**（定型侧 `:4265–4273` `memberTyOf` 同样直取首个候选的 `FieldDecl`），根本走不到 `:3978` 的 `idx.structs.has(tname)` 分支。
+   - **实测验证**：`lib.a` 定义 `pub struct S1 { secret: i64 }` 与 `pub struct S2 { secret: i64 }`，`app.jn` 写 `pub fn rd<T: a.S1 | a.S2>(v: T) -> i64 { return v.secret }`（甚至退化写法 `<T: a.S1 | a.S1>`），当前 `jenny check` 退出码 `0` 零诊断通过；若仅在 `:3978` 拦截普通结构体访问，任何外部调用方都能用单行类型集泛型函数无损读取任意外部类型的私有字段。
+   - **修订要求**：在 §3 `FV-6`（别名与包装不改变宿主）补入规则——**类型集约束 / 类型集别名 `<T: S1 | S2>` 上的字段访问，要求字段 `f` 在每一个候选结构体 `Si` 上均对当前调用方模块可见**（任一候选不可见即报可见性错误）；在 §7 触点中补入 `decl_check.ts:3957–3966`（及 `:4265–4273`），并在 §6 补入对应反例。
+
+#### `B2`：同干配对 `.jni` + `.jn` 双端声明 `struct` 时的合并覆盖方向与 §1.2 第 19 行相反，会导致实现文件击穿 `.jni` 蓝图可见性契约
+
+1. **现状实测纠偏**：
+   - §1.2 第 19 行写：“同一模块 `a.jni` 与 `a.jn` 各写一份 `pub struct Both`（字段集不同）→ 接受（遮蔽，以 `.jni` 为准）”。
+   - 复核源码与实测表明，**本模块自检**与**跨模块导入**两条路径的覆盖方向完全相反：
+     - 直接检查本模块 `jenny check lib/a.jn` 时，`declCheck` 输入序列为 `[a.jn, a.jni]`，[`decl_check.ts:615–616`](../../../../compiler/src/verify/decl_check.ts) `idx.structs.set(U(f, d.name), d)` 后写覆盖前写，故以 `a.jni` 为准；
+     - 一旦其他模块 `import lib.a`，包装载器 [`compiler/src/module/package.ts:403`](../../../../compiler/src/module/package.ts) 的 `mergePairedAst` 执行 `if ((it.kind === "StructDecl" || ...) && implTypeNames.has(it.name)) continue;`，**直接丢弃 `.jni` 中的 `StructDecl`、无条件保留 `.jn` 中的 `StructDecl`**，且不像 `FnDecl` / `ImplDecl`（`:408–419`）那样从 `.jni` 继承可见性。
+2. **三组探针复现的严重后果**：
+   - **封装击穿（蓝图私、实现公）**：`lib/a.jni` 写 `pub struct Box { x: i64, pub y: i64 }`（契约规定 `x` 私有），`lib/a.jn` 误写 `pub struct Box { pub x: i64, pub y: i64 }` → 外部包 `app.jn` 读 `v.x` 时拿到的是 `.jn` 的 `pub x`，**`.jn` 单方面绕过 `.jni` 蓝图暴露私有字段**；
+   - **公开误拒（蓝图公、实现省修饰符）**：`lib/a.jni` 写 `pub struct Box { pub x: i64 }`，而 `lib/a.jn` 仿照函数写法省略修饰符写 `struct Box { x: i64 }`（仓库现存 [`library/std/net/mod.jni`](../../../../library/std/net/mod.jni) 与 [`mod.jn`](../../../../library/std/net/mod.jn) 即双端重复声明了 `pub struct TcpStream { fd: i64 }`）→ 方案 B 下外部包因读到 `.jn` 无修饰符字段而被误拒；
+   - **表示 `(ii)` 下双端分裂**：若 `lib/a.jni` 省略私有字段 `x` 而只在 `lib/a.jn` 写 `x`，`jenny check lib/a.jn` 自身报 `E0339`（看不到 `x`），`jenny check app.jn` 反而能看到 `x`。
+3. **修订要求**：
+   - 更正 §1.2 第 19 行的现状实测描述（区分本模块单检与跨模块 `mergePairedAst` 装载）；
+   - 在 §4（与 `.jni` 蓝图的配合）补定配对模块的 `StructDecl` 规则（见下文建议新增待裁定项 `#12`：`.jni` 已声明的 `pub`/`pkg` `struct` 在 `.jn` 中要么禁止重复声明，要么要求字段名、顺序、类型及修饰符逐字一致并以 `.jni` 为准），并将 [`compiler/src/module/package.ts`](../../../../compiler/src/module/package.ts) `mergePairedAst` 列入 §7 必改触点。
+
+---
+
+### B.3 `Major`（3 项，须在 `v2` 闭环）
+
+#### `M1`：结构体模式解构（`FV-3` 第 4 项 / `FV-5` / §6.1 第 14 行）存在语义空白，且现行 `checkPattern` 对 `struct` 模式提前返回
+
+1. **省略不可见字段的模式解构未成文**：
+   - `FV-5` 明确规定了**字面量构造**省略不可见字段时的封闭规则（不可见字段无默认值则禁止外部构造，报 `E0519`）；但对偶的**模式解构**只在 `FV-3` 第 4 项写了“命名不可见字段报错”，**只字未提省略不可见字段（如 `a.S` 含私有 `x`、`pkg z` 与 `pub y`，外部写 `match s { a.S { y: vy } -> vy }` 或空字段模式 `a.S {}`）是否合法，以及在 `match` 中是否仍视为不可反驳穷尽臂**。
+   - [`next/00` 附录 A](../next/00_syntax_and_control_flow.md) 的 `FieldPatternList` 没有 Rust 式的 `, ..` 其余字段通配符；而 §6.1 第 14 行（`跨包模式 a.S { y: vy } → 落地后：接受`）实际上暗中假定了“允许直接省略不可见字段，且按 `decl_check.ts:4972, 5293` 算作穷尽匹配”。这一设计选择与构造侧 `FV-5` 形成明显不对称（例如库作者本想靠私有字段阻止外部直接解构，或后续新增字段时的演进语义），不能只藏在 §6 的一行示例里，必须在 §3 补成显式规则条文并交用户确认（见建议新增裁定项 `#11`）。
+2. **现行检查器对 `struct` 模式的形状检查缺口**：
+   - [`decl_check.ts:4927–4930`](../../../../compiler/src/verify/decl_check.ts) `checkPattern` 开头写 `const vi = variantOf(p.type); if (vi === null) return;`，导致 `struct` 模式完全跳过了 `E0319` 未知字段名/重复字段名/元组形态误用检查——实测跨包写 `match r { a.Runner { nope: t } -> 0 }`（`nope` 根本不存在）当前 `jenny check` **退出码 `0` 零诊断放行**！结构体模式的字段实际只在 `bindPattern`（`:5000`）和 `checkPatternShape`（`:5078`）读取。
+   - **修订要求**：§7 触点写“模式字段”时须指明 `bindPattern` / `checkPatternShape` / `checkPattern` 的具体挂载点，并明确当结构体模式同时出现“不存在的字段名”与“不可见的真实字段名”时的诊断分工（对齐 §3.2 情况 7：不存在报 `E0319`/`E0339`，真实存在但不可见报 `E0519`，防挂在 `vi === null` 早退分支之后而失效）。
+
+#### `M2`：`FV-4`（枚举变体载荷无单独可见性修饰符）与 `next/00` 附录 A 文法及解析器实现直接矛盾
+
+- §3 `FV-4` 规定：“枚举变体载荷和错误变体跟随变体本身（变体跟随枚举），没有单独的可见性修饰符”；§7 又写：“方案 B 不动文法，`next/00` 附录 A 的 `FieldDecl = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ]` 原样生效”。
+- 但核查 [`next/00_syntax_and_control_flow.md:568–572`](../next/00_syntax_and_control_flow.md) 可见，`EnumVariant = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ]` 复用了 `FieldList -> FieldDecl`；解析器 [`compiler/src/syntax/core_decl/index.ts:137`](../../../../compiler/src/syntax/core_decl/index.ts) 的 `parseVariant` 也直接调用 `parseFieldDecl(p)`。因此今天写 `pub enum E { V { pub x: i64, pkg y: i64 } }` 在解析器与检查器中**静默通过且修饰符被吞掉**（全仓扫描现有 `.jn`/`.jni` 在 `VariantDecl.recordPayload` 上写 `vis !== null` 的用例数为 **`0`**）。
+- **修订要求**：为使 `FV-4` 真正闭环且不留“写了 `pub` 却静默无效”的陷阱，`v2` 须在 §7 明确选择其一：(a) 在 `next/00` 附录 A 将枚举变体具名载荷拆为不带 `[ Visibility ]`（及默认值）的独立产生式并同步 `ebnf-sync` 与 `parseVariant`（解析期报 `E0105`）；或 (b) 保持 EBNF 不动，在语义层对 `VariantDecl.recordPayload` 中 `vis !== null` 报错。
+
+#### `M3`：§10 回测反查漏列 `next/10` 行（及方案 C 的 `builtin-sync` 硬触点），且 §2.2 声明侧统计有两处口径偏差
+
+1. **§10 回测反查与方案 C 触点遗漏**：
+   - §7 已将 [`next/10`](../next/10_builtins_registry.md) 列为受影响规范卷，但 §10 反查表漏掉了 [`regression_catalog.md` §2](../tests/regression_catalog.md) 的 **`next/10（内建登记）` 行（公理：`A1、A4、A12`；套件：`E9、E16、E25、E26`）**。
+   - 此外，若用户选备选**方案 C**（删除 `FieldDecl` 前的 `[ Visibility ]`），不仅普通语料受影响，[`next/10`](../next/10_builtins_registry.md) 第 42 行与 [`compiler/src/sema/builtin_sync.ts:1168–1180`](../../../../compiler/src/sema/builtin_sync.ts) 生成的 [`library/builtin/scalars.jni`](../../../../library/builtin/scalars.jni)（`Range<T>` / `RangeInclusive<T>` 的 `pub start: T, pub end: T`）也会令 `E26`（`builtin-check`）立即失败——§5 方案 C 说明中应补记该硬触点。
+2. **§2.2 声明侧统计两处口径偏差**：
+   - **漏扫多包用例依赖目录**：`d61_impact.ts:55` 只遍历 `Unit.files`（规范语料每单元仅含入口 `case.jn`），未扫描同单元子目录 `lib/*.jn`。独立全文件 AST 扫描确认，规范语料子目录中另有 **`81` 个 `struct`（`81` 个字段：`pub` `78`、无修饰符 `3`，即 `E0204-N5/lib/logger.jn`、`E0513-N1/lib/ty.jn`、`E0513-P1/lib/ty.jn`）** 未计入 §2.2 表第一行（`330 / 376`）。
+   - **配对文件重复计数**：`library/std/net` 的 `mod.jni` 与 `mod.jn` 各写了一份 `pub struct TcpStream { fd: i64 }`，`d61_impact.ts` 将其计为 `2 个 struct / 2 个字段`（导致 §2.2 表写 `2 / 2`，而 §2.5 正文又写“`library/std` 1 个”，前后数字打架）。
+   - 跨模块访问侧因插桩在运行期 `declCheck` 内执行，已装载依赖模块，故 **5 处跨模块命中与方案 B/C 仅多拒 `E0513-P1` 1 处的结论不受影响**（我们另补扫了全部多文件语料的记录模式解构，跨模块记录模式命中为 `0`）；`v2` 修正 §2.2 表注与 §2.5 口径说明即可。
+
+---
+
+### B.4 `Minor`（4 项，建议修订时顺手完善）
+
+1. **`m1`（`DelegateClause` 与 `FV-3` / `FV-7` 的衔接）**：[`next/00:575, 580`](../next/00_syntax_and_control_flow.md) 允许在 `StructDecl` 或 `ImplDecl` 内写 `delegate Trait to self.f`（当前标 `deferred`，但 [`decl_check.ts:8756`](../../../../compiler/src/verify/decl_check.ts) 已有豁免分支）。若维持同包跨模块 `impl a.P` 合法（§9 第 7 项），同包另一模块写 `impl Tr for a.P { delegate Tr to self.x }` 时，`DelegateClause.member` 按标识符直指字段 `x` 而不生成 `FieldExpr`。建议在 `FV-3` 补注：`delegate Trait to self.f` 视为命名字段 `f`，在该特性开放时同样受字段可见性约束。
+2. **`m2`（补强 §4.2 蓝图表示 `(i)` 的前端类型论据）**：§4.2 论证表示 `(ii)`（`.jni` 省略私有字段）不可行时列举了 `sizeof`/`alignof` 与所有权自动特征。可再补入两条纯前端检查依赖：① **视图携带判定 `IsView(T)`**（`core/01 §8`、`core/03` `E0203_VIEW_STRUCT_ESCAPE`：私有字段含 `str`、`[]T` 或 `fn` 时，直接决定外层结构体在调用方能否装箱上堆 `new heap`）；② **条件自动合成 `Eq` / `Hash` / `Clone`**（[`next/01 §1.2`](../next/01_traits_and_generics.md)：须全字段递归满足对应特征）。这进一步证明即便不进代码生成，调用方仅靠省略私有字段的 `.jni` 也无法完成健全的类型与借用检查。
+3. **`m3`（实现期防漏观察项：`NewExpr`、`FillInit` 与 `D28`）**：
+   - `new heap a.S { ... }` / `new stack ...`（`NewExpr`）：实测 `e.operand` 为 `ConstructExpr`，递归走 `checkConstruct` 可自动受控，建议在语料中留 1 条 `new heap` 跨包构造反例；
+   - `FillInit`（`decl_check.ts:5254, 7258`）：记录头写 `{ fill: v }` 已报 `E0314`，实现时注意勿让名为 `fill` 的私有字段经合成分支绕过检查；
+   - `D28` 成员共享命名空间（`surface/02 §7` 第 3 条，`decl_check.ts:8361`）：同包另一模块写 `impl a.P { fn x(self) ... }` 与 `a.P` 的私有字段 `x` 重名时仍报 `E0317`（表示 `(i)` 下 `.jni` 已列出 `x`，不存在私有名字意外泄露问题，可在 `FV-7` 顺带写明）。
+4. **`m4`（§6 正反例表列头对齐 SOP）**：[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 1 步第 4 项要求写明“现状（检查器 / `jrt`）”与“落地后（检查器 / `jrt`）”。提案目前将 `jrt` 合并在 §6 段首/段尾文字说明，修订 `v2` 时建议在表头或列注直接标明 `检查器 / jrt` 口径，并在“落地后”注明“目标值（待实测）”（铁律 7）。
+
+---
+
+### B.5 对 §9 待用户裁定项的独立评审建议（含建议新增 2 项）
+
+| # | 裁定项 | 独立评审建议 |
+| :---: | :--- | :--- |
+| 1 | 主方案（A / B / C / D） | **支持建议（方案 B：默认模块内私有）**。唯一同时保住不变量局部推理（§1.3）、与 `surface/02` §1 三级可见性同构且不引入新关键字的方案。 |
+| 2 | `.jni` 表示（`(i)` / `(ii)` / `(iii)`） | **支持建议（表示 `(i)`：列出全部字段，修饰符表可见性）**。结合 `m2`，省略私有字段连调用方的 `IsView`/`E0203`、`TrivialCopy`、`Eq`/`Hash` 推导都会失真。 |
+| 3 | 诊断码（新码 `E0519` vs 复用 `E0504` / `E0339`） | **支持建议（新码 `E0519_UNEXPORTED_FIELD`）**，并与 `FV-3` 统一：凡真实存在但不可见的字段（含读、写、函数字段调用、构造显式点名、构造缺省无默认值私有字段、模式点名、类型集候选字段）均报 `E0519`，不存在的字段仍报 `E0339`/`E0314`/`E0319`。 |
+| 4 | `pkg` 边界粒度 | **支持建议（与 `T3a` 已拍板的包身份方案同源比较 `pkg_id`）**，禁止再用模块路径首段近似。 |
+| 5 | 缺省字段与不可见字段（`FV-5`） | **支持建议（不可见字段均有默认值时允许外部字面量构造省略，否则拒构造）**。既保留“加一个无默认值私有 `_seal: u8` 封死外部构造”的惯用法，又兼容配置型结构体。 |
+| 6 | 方法可见性是否并入本案 | **支持建议（拆出为 `D61b` 独立提案，但应在 R15 台账正式立项）**。方法可见性牵涉 trait 方法可见性继承、`impl Trait for T` 方法导出与跨模块 `impl` 交互，合并会显著拉长战线。 |
+| 7 | 同包跨模块固有 `impl`（`FV-7`） | **支持建议（保持同包跨模块 `impl a.P` 合法，但其中无权访问 `a.P` 的模块内私有字段 `x`，仅能访问 `pkg`/`pub` 字段）**。这正是区分无修饰符（模块内）与 `pkg`（包内）的实际工程价值所在。 |
+| 8 | 内建蓝图与 `E0339`（`Vec.len` 等） | **支持建议（保持 `@builtin(opaque_struct)` 布局描述字段报 `E0339` 不变）**，与 `surface/02 §7` 第 3 条“内建不透明结构体的布局字段不是成员”一致。 |
+| 9 | `E0513-P1` 处理方式 | **支持建议（随实施同批将 `lib/ty.jn` 的 `W.n` 改为 `pub n: i64`）**，该用例测的是孤儿规则而非字段封装。 |
+| 10 | 排期 | **支持建议（不阻塞 `S2.2`，拍板后作为独立切片实施）**。 |
+| **11**<br>*(建议新增)* | **结构体模式解构省略不可见字段的规则（对应 `M1`）** | 请在 `v2` 并列供用户裁定：<br>• **选项 11a（建议，与 §6 第 14 行隐含口径一致）**：结构体模式 `T { f1: p1, ... }` 只须列举调用方关心的可见字段，允许省略其余字段（无论是否可见），且对 `struct` 仍为不可反驳穷尽模式；点名不可见字段报 `E0519`。<br>• **选项 11b（严格封装）**：当 `T` 含有对当前模块不可见的字段时，禁止在外部对 `T` 做结构体字段模式解构（报 `E0519`，须经公开访问器读取），未来若引入 `{ f1: p1, .. }` 通配语法再显式放开部分解构。 |
+| **12**<br>*(建议新增)* | **配对 `.jni` + `.jn` 中 `StructDecl` 的双端声明规则（对应 `B2`）** | 请在 `v2` 并列供用户裁定：<br>• **选项 12a（建议，兼容 `std/net` 与 `seed_10` 两种现存写法）**：`.jni` 已声明的 `struct` 在配对 `.jn` 中**可不重复写**（如 `seed_10`）；若重复写出（如 `std/net`），检查器强制校验双端结构体可见性、泛型形参、字段列表（名称、顺序、类型、字段可见性）与 `invariant` 一致（不一致报错），且 `mergePairedAst` 统一以 `.jni` 声明为准（允许 `.jn` 侧为私有/有默认值字段提供初值或要求初值同写于 `.jni`，须一并明确）。<br>• **选项 12b（单一声明处）**：凡已在 `.jni` 声明的类型（`struct`/`enum`/`error`/`trait`），配对 `.jn` 中禁止再次声明同名顶层类型（报 `E0317`），同步清理 `library/std/*/mod.jn` 中的重复类型声明。 |
+
+### B.6 修订后复核约定
+
+作者完成 `v2` 修订并附上针对 `B1`、`B2`、`M1`～`M3`、`m1`～`m4` 的逐项对账表后，评审线可做一轮快速定点复核，确认规则闭合与触点齐全即可交用户最终拍板。
 
 ## 附录 C：拍板结论
 
