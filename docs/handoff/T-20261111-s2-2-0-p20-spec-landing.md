@@ -1,0 +1,39 @@
+# T-20261111-s2-2-0-p20-spec-landing：`S2.2-0` 把 P-20（正文 + 附录 F）合入规范
+
+- **来自 / 交给：** claude-acceptance → claude-code
+- **分支和起点：** `S2.2`，从合入 `S2.1c` 之后的 `develop` 重新拉出（旧 `S2.2` 分支只有计划 v1 一个提交，已被取代，不要在它上面做）。`S2.1c` 还没合回 `develop` 时先问用户用哪个起点
+- **必读：** [S2.2 计划 v2](../plan/s2_2_handle_runtime_borrow_plan.md) §3 的 `S2.2-0`；[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 全文与**附录 F**；[拍板前终检报告](../tests/2026-11-11_p20_precheck_report.md) §3、§5、§7；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3、4 步；[实施 SOP](../rules/implementation_sop.md)
+- **结构设计卡：** 不适用（规范落卷，不改既有身份表示，也不合并平行实现）
+
+## 要做什么
+把 P-20 落进规范卷、文法与诊断真值源、生成物和语料，**不放开门禁**（`handle` / `borrow` 仍报 `E0109`）。
+
+1. **以“正文 + 附录 F”为准，不一致处以附录 F 为准。** P-20 正文不回改。终检报告 §7 是附录 F 的完整条文。
+2. **触点按 S2.2 计划 v2 的 `S2.2-0` 表逐行做。** 特别注意终检查出的三处：
+   - P-20 §5.2 第 4 条引用的 `W0301` 已退役，按 `P20-R1` 改用 `E0304` / `E0305` / `E0301`；
+   - 谓词与域绑定的落点是 core/00 §3.2、next/01 §4.1、next/02 §5.1（含 `ThreadLocal` 行）、next/04 §6.2、next/05 §5.3，**不是** next/01 §4.3（`P20-R7`）；
+   - `h.invalidate()` 随 P-20 删除，规范示例和语料里的用法同批改。
+3. **顺序：** 先改真值源（next/00 文法、next/08 诊断、next/10 内建），跑 `grammar-sync`、`diag-sync`、`builtin-sync`、`attr-sync`，再改其余规范卷，再改编译器里随真值源走的部分（计划表里点名的 `verify/predicates.ts`、`verify/effect_inferencer.ts`），最后迁语料。
+4. **回测反查：** 按 `spec_change_sop.md` 第 4 步，用 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §2 反查每个被改规范卷对应的公理与套件。
+5. **任务日志里两张表：** ① 附录 F 第 1～9 条 → 落在哪卷哪节；② S2.2 计划 `S2.2-0` 表每一行 → 改了哪些文件。验收线按这两张表核。
+
+## 不做什么
+- 不放开 `E0109` 门禁，不实现句柄的定型、检查规则和 `jrt`（那是 `S2.2-1`～`S2.2-3`）。
+- 不改附录 F 的裁定。落卷时发现条文之间还有矛盾或新的空白，登记后问用户，不自己补规则。
+- 不处理 `P20-R12`（随 P-26）、`P20-R14`（随 `S2.2-1`）。`P20-R13` 只在 next/05 §2.1.1 写一句“同一实例 = 含 `pkg_id` 的声明键与类型实参相同”。
+- 不把 next/05 升为现行（阶段 2 末的事）。
+
+## 停止条件
+- 落卷让现有语料或 35 号出现成片的新拒绝或新接受：先报影响面。
+- 与 S2.1c 的 T3b、T6 改到同一卷（`next/08`、`next/00`、`next/01`、core/04）并发生冲突：生成物一律重跑 `*-sync`，不手工合并；规范正文冲突解决不了就停下问用户。
+
+## 完成标准
+- `grammar-check`、`diag-check`、`attr-check`、`builtin-check` 通过。
+- G4：导出副本上 `regress --full`、`--catalog` 全过；`zero_diff` 对起点只有逐条登记的语料差异。
+- 改了 `predicates.ts` / `effect_inferencer.ts` 的话：新种子 `fuzz.ts --n 3000`，补丁指标对起点的增减写进日志，核心分支做 2～4 刀撤回变异。
+- 全仓 grep：规范卷里不再有“单一 `handle T` 行”与主柄 / 弱柄两行并存的地方；不再引用 `W0301`；不再有 `h.invalidate()`（归档目录除外）。
+- P-20 卷首与提案总表改为“已合入”；`docs_links.ts` 找不到目标不高于 114。
+
+## 完成后
+1. 补全任务日志 `docs/log/tasks/T-20261111-s2-2-0-p20-spec-landing.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
+2. 状态只写到“自检通过，待独立验收”。告诉用户结果，下一步交 `claude-acceptance` 验收。
