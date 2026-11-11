@@ -1,7 +1,7 @@
 # 结构体字段可见性提案（P-26）
 
 > **提案编号**：P-26（`v2`，2026-11-11；`v1` 同日）
-> **状态**：**`v2` 修订完成，待定点复核**。`v1` 经 `antigravity` 独立评审（[附录 B](#附录-b评审意见)：`2` Blocker、`3` Major、`4` Minor，另建议新增 `2` 项待裁定）；`v2` 逐项处理，对账表见[附录 D](#附录-dv2-修订对账表)。下一步由评审线按附录 B.6 做定点复核，复核通过后交用户拍板 §9 的 12 项。未拍板，不改现行规范、编译器和语料。
+> **状态**：**`v2` 定点复核通过，待用户拍板（12 项）**。`v1` 经 `antigravity` 独立评审（[附录 B](#附录-b评审意见)：`2` Blocker、`3` Major、`4` Minor，另建议新增 `2` 项待裁定）；`v2` 逐项闭环（对账表见[附录 D](#附录-dv2-修订对账表)），同日经 `antigravity` 定点复核通过（[附录 E](#附录-ev2-定点复核意见)：`0` Blocker、`0` Major，附 `3` 条落地防坑备忘）。下一步交用户对 [§9](#9-待用户裁定) 的 12 项逐条拍板。未拍板，不改现行规范、编译器和语料。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：规则今天不存在，补上会让一部分现在能过的写法被拒。
 > **来源**：[R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) `D61`（D56 设计 v2 §6.1 第 5 条、§10 裁定项 5；用户 2026-11-10 裁定“登记，归规范，不进 D56”）；[S2.1 复盘草案](../../../plan/s2_1_retrospective_and_improvement_draft.md) §5.4、附录 R 的 `B2`、决策 `R5f`（用户 2026-11-11 采纳：立独立提案，不阻塞 `S2.2`）；[P-20 终检报告](../../../tests/2026-11-11_p20_precheck_report.md) §7.3 的 `P20-R12`（`v2` 承接）。相关台账：`D74`（结构体模式不存在的字段名，归 T4）、`D76`（方法可见性，另案）、`D77`（配对 `.jni` / `.jn` 的 `struct` 声明未核对）。
 > **交接**：`v1` [`T-20261111-s2-1c-t7-d61-proposal`](../../../handoff/T-20261111-s2-1c-t7-d61-proposal.md)；`v2` [`T-20261111-p26-v2-revision`](../../../handoff/T-20261111-p26-v2-revision.md)。
@@ -728,3 +728,54 @@ pub struct TcpStream {
 | 11 模式省略不可见字段 | 11 | 新增 |
 | 12 配对双端声明 | 12 | 新增 |
 | — | 8 变体载荷、10 `invariant` 警告 | `v1` 已有，评审未单列 |
+
+---
+
+## 附录 E：`v2` 定点复核意见
+
+- **复核人**：`antigravity`（独立于提案作者 `claude-code`）
+- **复核日期**：2026-11-11
+- **复核基线**：`S2.1c` 分支 `ba17e9ae`（相对 `v2` 实测基线 `42a920b`，`compiler/`、`library/`、`benchmarks/` 零变动）
+- **任务日志**：[`T-20261111-p26-v2-rereview`](../../../log/tasks/T-20261111-p26-v2-rereview.md)
+- **复核结论**：**定点复核通过（`0` Blocker、`0` Major），可交用户对 [§9](#9-待用户裁定) 的 12 项待裁定项逐条拍板**。下文 §E.3 另附 `3` 条非阻断的落地防坑备忘，供拍板后步 0 / 步 1 实施时直接对照。
+
+### E.1 总体核对与独立复测
+
+1. **原文完整性与禁区核查**：
+   - 与评审提交 `4ae3365b`、`v2` 提交 `a38fcc96` 逐字节比对，[附录 B](#附录-b评审意见)（`13,340` 字符）与[附录 D](#附录-dv2-修订对账表) 原文均未改动；现行规范卷（`core/`、`surface/`、`next/`）、编译器源码与语料在拍板前均未改动，符合 [`AGENTS.md`](../../../../AGENTS.md) §3 铁律 3。
+2. **新增探针与统计脚本独立复跑**：
+   - 在当前工作树实跑 [`d61_decls_v2.ts`](../../../tests/2026-11-11_d61_field_visibility_probes/v2/d61_decls_v2.ts)：6 组资产（`spec_corpus` 722 单元 / 439 `struct`［子目录 `lib/` 87］/ 字段 `372/0/116`［`lib/` `3/0/84`］、35 号 74 / 44 / `46/0/3`、`seed_10` 10 / 10 / `0/0/43`、`builtin` 5 / 26 / `20/0/4`、`std` 8 / 1［配对 1］/ `1/0/0`、`stage*` 15 / 16 / `0/0/58`）输出与 §2.2 表逐字一致，`E0317-N11.jn` 同文件故意重复 `struct` 的 1 处差值说明属实。
+   - 独立复跑 [`m2c_variant_default.jn`](../../../tests/2026-11-11_d61_field_visibility_probes/v2/m2c_variant_default.jn)：`jenny check` 零诊断退出 `0`，`jenny run --fn main` 稳定报 `✗ main：violation [READ_UNINIT] 槽 a 未初始化`（退出 `1`），§1.5 顺带发现属实。
+   - 在临时目录拷贝 `v2/fx`（见[复现件说明](../../../tests/2026-11-11_d61_field_visibility_probes/README.md)与 [`v2/rows.txt`](../../../tests/2026-11-11_d61_field_visibility_probes/v2/rows.txt)）独立加测写路径与可变借用路径（`stack_priv_write`、`heap_priv_write`、`stack_nonexist_write`、`mut_arg_priv`、`mem_swap_priv`），核实了 `AssignStmt` / `lvalueType` 与表达式级 `FieldExpr` 的实际分工（见 §E.3 `E-N2`）。
+
+### E.2 附录 B 各项闭环逐条核对
+
+| 编号 | 原评审项摘要 | `v2` 复核结果 | 核对依据 |
+| :-- | :-- | :-: | :-- |
+| `B1` ① | 函数类型字段直接调用 `e.f(args)` 漏出受控站点与必改触点 | ✅ 已闭环 | 规则入 FV-3 第 5 条，正反例入 §6.2 第 19～21 行，触点入 §7（在 [`checkMethodOrAssocCall`](../../../../compiler/src/verify/decl_check.ts#L3890-L3908) 结构体分支判可见，保留 `memberVisible` 纯判存在、`memberTyOf` 纯定型，避免误伤方法查找或引发级联假错）；插桩实测全集 3 次、跨模块 0 次 |
+| `B1` ② | 类型集约束 `<T: S1 \| S2>` 字段投影漏检与候选交集规则 | ✅ 已闭环 | FV-3 第 6 条与 FV-6 明确要求每个候选 `Si` 上字段均对使用点可见（任一不可见即报新码）；触点覆盖 [`checkFieldAccess`](../../../../compiler/src/verify/decl_check.ts#L3977-L3988) 类型形参分支与 `memberTyOf` 类型集分支；§6.2 第 22～25 行含全 `pub` 与一私一公成对用例 |
+| `B2` | 配对 `.jni` / `.jn` 双端声明 `StructDecl` 现状断言失真与 `mergePairedAst` 覆盖漏洞 | ✅ 已闭环 | §1.2 第 34 行用异构字段类型探针（`R19a`～`R19d`）准确区分了单检（以 `.jni` 为准）与跨模块导入（`mergePairedAst` 以 `.jn` 覆盖 `.jni`）的反向行为；新增 §4.5、FV-13、§6.6 第 46～48 行、§7 `module/package.ts` 触点及 §9 第 12 项（12a / 12b，赞成建议 12a） |
+| `M1` ① | 结构体记录模式省略不可见字段的规则成文与裁定项 | ✅ 已闭环 | 新增 FV-12、§6.3 第 26～31 行及 §9 第 11 项（11a / 11b，赞成建议 11a：省略不可见字段保持不可反驳与穷尽，点名不可见字段报错，`T {}` 仅作类型测试不受字段可见性限制） |
+| `M1` ② | 结构体模式检查挂载点与 `E0319` / 新码分工 | ✅ 已闭环 | 对齐 T4（`a6aba15`、`c7d1764`）后的 [`checkPattern`](../../../../compiler/src/verify/decl_check.ts#L4947-L4966) 现行实现（含 [`patHeadName`](../../../../compiler/src/verify/decl_check.ts#L2815-L2818) 展开类型别名后取原声明模块，守住 FV-6）；明确“先判存在（`E0319`）再判可见（新码），`bindPattern` 照常按声明类型定型” |
+| `M2` | 变体记录载荷可见性修饰符被解析器静默吞掉 | ✅ 已闭环 | FV-10 明确选方案 (a)（文法层拆分不带 `Visibility` 的 `VariantField`，`parseVariant` 见 `pub` / `pkg` 报 `E0105`），理由充分；落地时注意 `ErrorVariant` 同步（见 §E.3 `E-N1`） |
+| `M3` ① | §10 补 `next/10` 行及 `builtin-sync` 硬触点说明 | ✅ 已闭环 | §10 已补 `next/10` 行；§5.1 已按方案编号在方案 A 下准确注明去掉 `Visibility` 时的 `builtin-sync` 生成器触点 |
+| `M3` ② | §2.2 补扫依赖包子目录并消除 `std/net` 配对双计 | ✅ 已闭环 | `d61_decls_v2.ts` 已递归扫描并按同茎配对去重，数据经本轮独立复跑核对无误 |
+| `m1`～`m4` | `delegate`、`IsView`/合成 trait 论据、`new`/`fill`/`D28`、§6 列头口径 | ✅ 已闭环 | 全部采纳；其中 `m3-fill2` 进一步厘清记录构造中普通字段名 `fill` 在补齐其余必填字段后可正常构造，比原评审描述更精确 |
+| `P20-R12` | `pub o: handle(own) T` 是否等于对外开放销毁权 | ✅ 已闭环 | §1.3、§3.1、§3.3、§6.4 用同属唯一所有者的 `heap` 实测了覆写字段析构旧值与 `T?` 字段 `.take()` 两条路径，明确方案 B 下销毁权仅随作者显式标注 `pub` 开放，`handle(own)` 落卷后补测（§8 第 5 条） |
+| §9 `#1`～`#12` | 12 项待用户裁定清单 | ✅ 已闭环 | 选项对立面、影响与推荐理由均清楚完备；评审线同意全部 12 项的推荐倾向（方案 B、模块边界、表示 `(i)`、`E0519_FIELD_NOT_VISIBLE`、FV-5、方法可见性拆 `D76`、同包跨模块 `impl` 用 `pkg`、FV-10 选 `(a)`、`S2.2` 后独立切片、第 10 项暂不加警告、11a、12a） |
+
+### E.3 落地防坑备忘（非阻断，供步 0 / 步 1 实施对照）
+
+以下 3 条不影响方案与 §9 任何裁定项的拍板，仅针对拍板后步 0（改规范与生成物）和步 1（改编译器与语料）标注代码级精确触点，防止实施踩坑：
+
+1. **`E-N1`（FV-10 变体载荷文法拆分：`ErrorVariant` 与 `EnumVariant` 共用 `FieldList`，须一并切换并联动覆盖表测试）**：
+   - 在 [`next/00`](../next/00_syntax_and_control_flow.md#L565-L572) 附录 A 中，`StructDecl` 直接引用 `FieldDecl`，并**不**使用 `FieldList`；`FieldList`（第 572 行）在全卷中**仅被 `ErrorVariant`（第 566 行）和 `EnumVariant`（第 568 行）两处引用**，且 [`core_decl/index.ts`](../../../../compiler/src/syntax/core_decl/index.ts#L111-L140) 中 `parseEnum` 与 `parseError` 共用同一个 `parseVariant`。
+   - 本提案 §10 的 `next/00` 行目前只点名了 `EnumVariant`。步 0 落地时切勿只改 `EnumVariant` 而漏掉 `ErrorVariant`（否则 `error E { Bad { pub code: i64 } }` 在文法上仍合法而解析器报错，重现文法与解析器分裂，或令 `FieldList` 悬空）。**最简改法**：保持 `ErrorVariant` 与 `EnumVariant` 引用 `FieldList` 不变，直接将第 572 行改为 `FieldList = VariantField , { ( "," | "\n" ) , VariantField } , [ "," ]` 并新增 `VariantField = Ident , ":" , TypeExpr , [ "=" , Expr ]`，一处覆盖枚举与错误两类变体；同时同步更新 [`core_decl/index.ts`](../../../../compiler/src/syntax/core_decl/index.ts) 的 `covers` 列表、[`compiler/tests/parser/coverage_table.ts`](../../../../compiler/tests/parser/coverage_table.ts) 正例片段以及 [`compiler/tests/parser/run_tests.ts`](../../../../compiler/tests/parser/run_tests.ts#L56) 的产生式总数断言（`142` → `143`）。
+2. **`E-N2`（§7 写路径触点：`lvalueType` 应保持纯定型，不可见诊断挂在 `AssignStmt` 单趟段循环，勿在 `lvalueType` 内直接发诊断）**：
+   - [`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts#L7812-L7875) 的 `AssignStmt` 分支对同一赋值目标会调用 `lvalueType` **2 至 3 次**（第 7827 行逐段推进、第 7832 行下标前缀、第 7874 行整体左值定型）。若直接在 `lvalueType`（第 4030 行）内调用 `diag(E0519)`，单条 `s.x = 1` 会重复报出 2～3 条相同诊断。
+   - **步 1 正确做法**：与 `memberTyOf` 对齐，保持 `lvalueType` **纯定型**（对不可见字段仍返回声明类型，避免第 7928 行因 `lt === null` 级联叠报 `E0348`），把字段“先判存在（`E0339`）、再判可见（`E0519`）”放在 `AssignStmt` 第 7814～7829 行的单趟段循环中（注意现状下写不存在字段 `s.zzz = 99` 因 `lvalueType` 返回 `null` 落到第 7928 行报 `E0348`，步 1 在该循环先判字段存在即可对齐 FV-3“先判存在、再判可见”）。此外：
+     - FV-3 第 2 条列出的表达式形态（`bump(mut s.x)`、`mem.swap(mut s1.x, mut s2.x)`、`own s.x`、`drop s.x`、`s.x.take()`）在语法上其操作数均为 `FieldExpr` 而非 `AssignStmt.target`，实测全部经 `checkFieldAccess` 拦截，无需在 `AssignStmt` 重复特殊处理；
+     - `p: heap a.S` 上的直接字段赋值 `p.x = 99` 现状因 `lvalueType` 第 4035 行未剥 `heap`（`cur.kind !== "TypeName"`）已失败关闭报 `E0348`，与可见性正交。
+3. **`E-N3`（§1.5 顺带发现的变体记录载荷默认值 `READ_UNINIT` 健全性缺口已独立登记为台账 `D80`）**：
+   - 核对现行规范 [`core/01`](../core/01_types.md#L74) §1.4 第 1 条（`R8-M6`）与 [`core/02`](../core/02_ownership_and_borrowing.md#L196) §3.2 第 3 条，规范明确允许枚举变体记录载荷声明字段默认值（`= Expr`）并规定省略字段按声明顺序求值默认值，因此 FV-10 在 `VariantField` 中保留 `[ "=" , Expr ]` 与现行规范完全一致。
+   - `m2c_variant_default.jn` 暴露的是 `gen.ts` 变体记录构造未补齐省略字段默认值的代码生成漏项（检查器合规放行、`jrt` 槽位未初始化触发 `READ_UNINIT`），评审线已将其独立登记至 [R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) **`D80`**，不与本提案耦合。
