@@ -1,0 +1,16 @@
+module lib.a
+pub struct Box { v: i64 }
+pub enum Sh { Circle(i64), Dot }
+pub fn twice(x: i64) -> i64 { return x * 2 }
+impl Box {
+  pub fn make(v: i64) -> Box { return Box { v: v + 100 } }
+  pub fn get(self) -> i64 { return self.v }
+}
+impl Sh {
+  pub fn area(self) -> i64 {
+    return match self {
+      Sh.Circle(r) -> r * 3
+      Sh.Dot -> 0
+    }
+  }
+}

@@ -1,0 +1,8 @@
+// case: E0348-P3
+// spec: surface/02 §2；core/01 §1.4 第 5 条（台账 D65，S2.1c T5）：蓝图测试围栏里的调用表达式 `g() => err(Msg)` 引用同一 decl 围栏声明的函数，要定型，不抛覆盖断言内部错误；`=> err(Msg)` 在 jrt 比较运行期错误类型标签
+// expect: -
+// mode: run
+// milestone: M5
+module case
+
+fn g() -> i64 ! Msg { raise Msg.X }

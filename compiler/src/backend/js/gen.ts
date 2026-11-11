@@ -675,6 +675,15 @@ export class JsGen {
     return t;
   }
 
+  /**
+   * 关联函数 / 变体构造的“拥有者”节点：非局部的标识符（`Box.make`），或解析器写了身份的模块限定类型（`a.Box.make`，台账 D66）。
+   * `raw` 是源码里的末段名，`owner` 是唯一名（别名已展开）
+   */
+  private staticOwnerOf(t: Expr): { readonly raw: string; readonly owner: string } | null {
+    if (t.kind === "IdentExpr") return this.lookup(t.name) === null ? { raw: t.name, owner: this.resolveOwnerName(identName(t)) } : null;
+    if (t.kind === "FieldExpr" && t.declKey !== undefined) return { raw: t.name, owner: this.resolveOwnerName(unameOfKey(t.declKey)) };
+    return null;
+  }
   private resolveOwnerName(name: string): string {
     const seen = new Set<string>();
     let cur = name;
@@ -2297,15 +2306,19 @@ export class JsGen {
       case "FieldExpr": {
         const asPath = this.staticPath(e);
         if (asPath !== null) return asPath;
-        return { code: this.tmp(`rt.subLoc(${this.gplace(e.target)}, ${JSON.stringify(e.name)})`), isPlace: true };
+        const base = this.gplace(e.target);
+        if (this.externTmps.has(base)) return { code: this.extValueUse(), isPlace: false };
+        return { code: this.tmp(`rt.subLoc(${base}, ${JSON.stringify(e.name)})`), isPlace: true };
       }
       case "OptChainExpr": {
         const t = this.gp(e.target).code;
+        if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         // J4：两级以上链的中间值是物化右值，不能进 subLoc；统一走 optChain（Loc→subLoc+use，值→field）
         return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(e.name)}, ${st})`), isPlace: false };
       }
       case "IndexExpr": {
         const t = this.gplace(e.target);
+        if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
         return { code: this.tmp(`rt.${unchk ? "uindex" : "index"}(${t}, ${this.gp(e.index).code}, ${st})`), isPlace: true };
       }
@@ -2632,7 +2645,10 @@ export class JsGen {
   /** 位置：右值放入语句级临时（core/03 §3.4） */
   private gplace(e: Expr): string {
     const r = this.gp(e);
-    return r.isPlace ? r.code : this.tmp(`rt.tmp(${r.code}, ${this.site(e.span)})`);
+    if (r.isPlace) return r.code;
+    const t = this.tmp(`rt.tmp(${r.code}, ${this.site(e.span)})`);
+    if (this.externTmps.has(r.code)) this.externTmps.add(t);
+    return t;
   }
 
   private literal(kind: string, raw: string): string {
@@ -2889,6 +2905,15 @@ export class JsGen {
 
   /** 构造泛型函数调用的字典、类型集候选序号 `__ts_T`（含子集转发 `__map[__ts_U]`）与实参并生成调用代码 */
   /** R7-B2：缺注解/发不出的泛型调用按 fail-closed 发射 unrunnable，不回退按值猜字典 */
+  /** `rt.extern` 桩的结果临时：jrt 对外部函数只有返回 void 的桩，在它之上取成员、下标、调方法的程序不可执行（记 unrunnable，不记 illtyped） */
+  private readonly externTmps = new Set<string>();
+  private externResult(code: string): string {
+    this.externTmps.add(code);
+    return code;
+  }
+  private extValueUse(): string {
+    return this.unr("外部成员值（蓝图不可用）上的成员访问不可执行");
+  }
   private unr(why: string): string {
     return this.tmp(`(() => { throw new J.Unrunnable(${JSON.stringify(why)}); })()`);
   }
@@ -3161,9 +3186,12 @@ export class JsGen {
       return this.tmp(`rt.memTake(${a0}, ${st})`);
     }
     // 变体构造 E.V(a, b) 与关联函数 T.f(...)
-    if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && this.lookup(c.target.name) === null) {
-      const rawOwner = c.target.name;
-      const owner = this.resolveOwnerName(identName(c.target));
+    const staticOwner = c.kind === "FieldExpr" ? this.staticOwnerOf(c.target) : null;
+    if (c.kind === "FieldExpr" && staticOwner !== null) {
+      const rawOwner = staticOwner.raw;
+      const owner = staticOwner.owner;
+      // 类型形参、类型集、导入别名只会以标识符出现；模块限定的 `a.Box` 只可能是声明过的类型（台账 D66）
+      const identOwner = c.target.kind === "IdentExpr";
       const v = this.variants.get(`${owner}.${c.name}`) ?? this.variants.get(`${rawOwner}.${c.name}`);
       if (v !== undefined) {
         const ps = e.args.map((a, i) => this.argOwned(a, v.tupleTypes?.[i] ?? null));
@@ -3171,14 +3199,14 @@ export class JsGen {
         const dd = this.ctorDicts(e, st);
         return this.tmp(`rt.enumv(${JSON.stringify(v.owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}]${dd !== null ? `, ${dd}` : ""})`);
       }
-      const tsStaticCands = this.fn?.typeSetParams.get(rawOwner);
+      const tsStaticCands = identOwner ? this.fn?.typeSetParams.get(rawOwner) : undefined;
       if (tsStaticCands !== undefined && tsStaticCands.length > 0) {
         const args = e.args.map((a) => this.tmp(this.arg(a)));
         return this.emitTypeSetSwitch(rawOwner, tsStaticCands, (cand) =>
           `rt.callStatic(${JSON.stringify(cand)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`,
         );
       }
-      const tpStaticIdx = this.fn?.typeParams.indexOf(rawOwner) ?? -1;
+      const tpStaticIdx = identOwner ? this.fn?.typeParams.indexOf(rawOwner) ?? -1 : -1;
       if (tpStaticIdx >= 0) {
         const args = e.args.map((a) => this.arg(a));
         // R7-B2：`T.f()` bound 关联函数——方法层字典走注解，impl 层字典由 td.instanceDicts 恢复
@@ -3216,18 +3244,19 @@ export class JsGen {
           : idArg !== "" ? `, undefined${idArg}` : needsDicts ? `, ${this.unr(`泛型关联函数 ${owner}.${c.name} 缺检查器实例化注解`)}` : "";
         return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dictArg})`);
       }
-      if (this.importAliases.has(rawOwner)) {
+      if (identOwner && this.importAliases.has(rawOwner)) {
         const f = (c.declKey !== undefined ? this.fns.get(unameOfKey(c.declKey)) : undefined) ?? this.fns.get(c.name);
         if (f !== undefined) {
           return this.emitGenericFnCall(f, e, st, want);
         }
         const args = e.args.map((a) => this.arg(a));
-        return this.tmp(`rt.extern(${JSON.stringify(`${rawOwner}.${c.name}`)}, [${args.join(", ")}], ${st})`);
+        return this.externResult(this.tmp(`rt.extern(${JSON.stringify(`${rawOwner}.${c.name}`)}, [${args.join(", ")}], ${st})`));
       }
     }
     if (c.kind === "FieldExpr") {
       // 右值接收者是语句级临时（core/03 §3.4）：语句出口析构，其上的视图随之失效
       const recv = this.gplace(c.target);
+      if (this.externTmps.has(recv)) return this.extValueUse();
       const args = e.args.map((a, i) => this.tmp(this.argByParam(a, this.callArgParamType(c, i, null))));
       const recvTs = this.exprTypeSetParam(c.target);
       if (recvTs !== null) {
@@ -3285,7 +3314,7 @@ export class JsGen {
         return this.emitGenericFnCall(f, e, st, want);
       }
       const args = e.args.map((a) => this.arg(a));
-      return this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`);
+      return this.externResult(this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`));
     }
     // 经函数值调用：形参、闭包值、函数名之外的被调表达式
     const fv = this.gp(c).code;

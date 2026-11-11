@@ -146,3 +146,34 @@ test("D56 检查器（多模块）：上一条的同一单元检查器零诊断�
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /零诊断通过/);
 });
+
+test("D66 运行（依赖包）：jenny run 装载依赖包模块，模块限定的关联函数 `a.Box.make(3)`、变体构造 `a.Sh.Circle(4)` 可生成并跑出正确的值", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d66_dep_assoc");
+  // 三个函数都用 assert 比较返回值：103 = 3 + 100（make 的实现）、12 = 4 * 3（area 的实现），跑通即值对
+  const r = jennyRun(join(dir, "case.jn"), ["--all"]);
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.outcomes.map((o) => o.name).sort(), ["dep_assoc", "dep_fn", "dep_variant", "twice"]); // twice 是依赖包里的自由函数，--all 一并驱动
+  assert.ok(r.outcomes.every((o) => o.kind === "pass"), JSON.stringify(r.outcomes));
+});
+
+test("D66 运行（同包模块）：同包模块限定的关联函数 `a.Box.make(3)` 可生成并跑出正确的值", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d66_pkg_assoc");
+  const r = jennyRun(join(dir, "case.jn"), ["--all"]);
+  assert.deepEqual(r.unsupported, []);
+  assert.deepEqual(r.outcomes.map((o) => `${o.name}:${o.kind}`), ["pkg_assoc:pass"]);
+});
+
+test("D65 检查器：蓝图测试围栏的单行断言定型，`check` 对 .jni 零诊断；断言的期望值按左侧类型检查（`add(1, 2) => true` 报 E0345）", () => {
+  const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const ok = spawnSync(process.execPath, ["src/jenny.ts", "check", join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d56_err_label", "case.jni")], { cwd: compilerDir, encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /零诊断通过/);
+  withTmpDir((dir) => {
+    const f = join(dir, "va.jni");
+    writeFileSync(f, "```jenny_decl\nmodule va\n\npub fn add(a: i64, b: i64) -> i64\n```\n\n```jenny_test\nadd(1, 2) => 3\nadd(1, 2) => true\n```\n");
+    const bad = spawnSync(process.execPath, ["src/jenny.ts", "check", f], { cwd: compilerDir, encoding: "utf8" });
+    assert.equal(bad.status, 1, bad.stdout + bad.stderr);
+    assert.match(bad.stdout + bad.stderr, /E0345/);
+    assert.equal(((bad.stdout + bad.stderr).match(/\[E0\d+_/g) ?? []).length, 1);
+  });
+});

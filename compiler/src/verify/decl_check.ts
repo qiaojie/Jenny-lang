@@ -6182,6 +6182,20 @@ export function checkDeclRules(
     BUILTIN_HOSTS.has(resolveNominalHost(name)) ||
     idx.structs.has(name) || idx.enums.has(name) || idx.traits.has(name) ||
     idx.typeSets.has(name) || idx.errors.has(name);
+  /**
+   * 外部不透明节点（surface/02 §7 第 7 条）的定型只有这一处写入：`ty` 加来源 `ext`（所有权检查据来源按保守规则处理）。
+   * 有期望类型的位置写期望类型，没有就写 `<ext_opaque>`（台账 D13、D62）；三处调用：`reportUnprovable`（兼容判定推不出）、
+   * `commitDiscardedTy`（值被丢弃的语句位）、`check` 的覆盖补写（实参等没有期望类型的值位）。
+   */
+  const extOpaqueTy = (e: Expr): TypeExpr => ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: e.span });
+  const commitExtOpaque = (e: Expr, ty: TypeExpr): void => {
+    const src = extSourceOf(e);
+    effect(() => {
+      const n = e as { ty?: TypeExpr; ext?: ExtSource };
+      n.ty = ty;
+      n.ext = src;
+    });
+  };
   /** act 推不出时的统一收口：三态归因各归其位，否则报 E0348（fail-closed） */
   const reportUnprovable = (want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void => {
     // ErrorExpr 是解析错误恢复占位：该位解析阶段已报（E0105/E0113 等），不级联能力缺口
@@ -6194,13 +6208,7 @@ export function checkDeclRules(
       skip("E0345", "external", siteOf(e.span));
       // S5e（S5 设计 §3.3 候选 B，台账 D13）：外部不透明节点不留空——有期望类型按期望类型定型，没有取 `<ext_opaque>`；
       // 记来源，所有权检查据此按保守规则处理（含视图时来源为 Tok_ext，不进任何 Legal(ret)）
-      const src = extSourceOf(e);
-      const ty: TypeExpr = want !== null && want !== OPAQUE ? want : { kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: e.span };
-      effect(() => {
-        const n = e as { ty?: TypeExpr; ext?: ExtSource };
-        n.ty = ty;
-        n.ext = src;
-      });
+      commitExtOpaque(e, want !== null && want !== OPAQUE ? want : extOpaqueTy(e));
       return;
     }
     if (pr === "gated") { skip("E0345", "gated", `${siteOf(e.span)} [${lastGatedOwner}]`); effect(() => gatedPending.push({ span: e.span, where })); return; }
@@ -6619,7 +6627,27 @@ export function checkDeclRules(
   // S2.1 验收 B5：动态长度只放行 `new stack` 操作数的最外层数组头；
   // 存操作数表达式引用，checkConstruct 以引用相等判定，子表达式自然复位。
   let newStackOperand: Expr | null = null;
+  /**
+   * 覆盖规则（台账 D62）：外部成员值（蓝图不可用的模块、依赖未装载）作实参等没有期望类型的值位，推不出类型不是缺口，
+   * 定为 `<ext_opaque>`（与 S5e 同一规则；写入只在 `commitExtOpaque`）。非外部的节点只补 `synth`。
+   */
+  const fillExtOpaque = (e: Expr, env: ReadonlyMap<string, TypeExpr>): void => {
+    if (probing() || e.ty !== undefined) return;
+    synth(e, env);
+    if (e.ty === undefined && probeRef(e, env) === "external" && !onResolvedModule(e)) {
+      skip("E0345", "external", siteOf(e.span));
+      commitExtOpaque(e, extOpaqueTy(e));
+    }
+  };
+  /**
+   * 逐点规则检查的入口，本体是 `checkRulesAt`。调用 / 下标 / 可选链节点一定是值（不会是被调者或模块路径宿主），所以不论从哪里
+   * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
+   */
   function checkRules(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+    checkRulesAt(e, expected0, env);
+    if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
+  }
+  function checkRulesAt(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
     // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
     const expected1 = expandTypeAlias(expected0);
     const expected = expected1?.kind === "TypeResult" ? expandTypeAlias(expected1.ok) : expected1;
@@ -7609,13 +7637,7 @@ export function checkDeclRules(
       // S5e（S5 设计 §3.3 候选 B，台账 D13）：语句位的外部成员调用没有期望类型——`import c` 调用定为 `void`，
       // 其余（未装载的包等）定为 `<ext_opaque>`，同样记来源（S5a 验收确认项 1 第 3 条）
       else if (sg === null && probeRef(x, env) === "external") {
-        const src = extSourceOf(x);
-        const ty = src === "import_c" ? nameTy("void", x.span) : nameTy("<ext_opaque>", x.span);
-        effect(() => {
-          const n = x as { ty?: TypeExpr; ext?: ExtSource };
-          n.ty = ty;
-          n.ext = src;
-        });
+        commitExtOpaque(x, extSourceOf(x) === "import_c" ? nameTy("void", x.span) : extOpaqueTy(x));
       }
     }
   };
@@ -7647,7 +7669,7 @@ export function checkDeclRules(
     }
     // S5e（覆盖不变式，S5 设计 §3.3）：check 处理的值节点都要带 `ty`——兼容判定与规则检查没写到的（期望为空的位置，
     // 如 `drop` 目标、表达式语句里的标识符），按自下而上推出的类型补写（synth 递归经过的子节点一并写上）
-    if (!probing() && e.ty === undefined) synth(e, env);
+    fillExtOpaque(e, env);
     // S5b3-3（台账 D17）：兼容判定推不出类型的位置，规则检查若已报出实体级诊断（E0339、E0515 等）就不再级联 E0348
     for (const p of pending) {
       if (errReportedAt(p.span)) skip("E0348", "reported", siteOf(p.span));
@@ -8431,6 +8453,14 @@ export function checkDeclRules(
       }
       // S5b1-6（第 2 类值位置）：static 初值走 check——按声明类型兼容
       check(d.value, d.type, new Map(), "static 初值");
+    } else if (d.kind === "BlueprintAssert") {
+      // 台账 D65：蓝图测试围栏的单行断言 `expr => expected` / `expr => err(E)` 的表达式是值位置，与测试块里的语句同样定型。
+      // 左侧无期望类型；右侧的期望值按左侧的成功类型（`T ! E` 取 `T`）检查。`err(E)` 的类型名由 jrt 比较运行期标签，这里不另查
+      check(d.expr, null, new Map(), "蓝图断言");
+      if (d.expected !== null) {
+        const lt = expandTypeAlias(synth(d.expr, new Map()));
+        check(d.expected, lt === null ? OPAQUE : lt.kind === "TypeResult" ? lt.ok : lt, new Map(), "蓝图断言的期望值"); // 左侧推不出时不再级联
+      }
     } else if (d.kind === "BlueprintTestBlock") {
       blockLits(d.body, null, new Map());
     } else if (d.kind === "SpinFnDecl") {

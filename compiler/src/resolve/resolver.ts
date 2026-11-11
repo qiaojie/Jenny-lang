@@ -446,7 +446,10 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           const memberIdx = segs.length - 1 - r.rest.length; // 成员在 segs 里的下标
           for (let j = memberIdx; j < segs.length; j++) declRefs.set(links[j - 1]!, { member: r.member, rest: r.rest.slice(0, j - memberIdx) });
           // 值成员（函数、常量、静态变量）：成员那一节点上写声明身份，生成按它找声明（两个模块各有同名函数时 `a.mk()` 与 `b.mk()` 是两个）
-          if (r.member.kind === "fn" || r.member.kind === "const" || r.member.kind === "static") stampFieldKey(links[memberIdx - 1]!, paths.keyOfMember(r.member));
+          // 类型成员之后还有段（`a.Box.make(3)`、`a.E.V(x)`）：类型那一节点同样写身份，关联函数 / 变体的生成按它找声明（台账 D66）
+          if (r.member.kind === "fn" || r.member.kind === "const" || r.member.kind === "static" || (r.member.kind === "type" && r.rest.length > 0)) {
+            stampFieldKey(links[memberIdx - 1]!, paths.keyOfMember(r.member));
+          }
           // 成员之前的模块前缀节点（`std.io.println` 里的 `std.io`）同样登记成“模块”，decl_check 不把它当字段访问再判一遍
           for (let j = 1; j < memberIdx; j++) {
             declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });

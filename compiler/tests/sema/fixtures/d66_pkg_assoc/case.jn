@@ -1,0 +1,4 @@
+module case
+import case.a
+
+fn pkg_assoc() -> void { assert(a.Box.make(3).get() == 103) }

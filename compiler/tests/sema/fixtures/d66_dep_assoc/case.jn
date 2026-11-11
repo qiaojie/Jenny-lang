@@ -1,0 +1,6 @@
+module case
+import lib.a
+
+fn dep_fn() -> void { assert(a.twice(21) == 42) }
+fn dep_assoc() -> void { assert(a.Box.make(3).get() == 103) }
+fn dep_variant() -> void { assert(a.Sh.Circle(4).area() == 12) }

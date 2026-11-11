@@ -35,7 +35,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkFile } from "../src/check_file.ts";
+import { checkFile, loadFile, siblingPath } from "../src/check_file.ts";
 import { collectDecls, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
 import { unitOutcome } from "../src/backend/js/corpus.ts";
 
@@ -247,6 +247,11 @@ function execRun(c: Case): ExecVerdict {
   try {
     const r = checkFile(join(compilerDir, c.file), c.vnext);
     const asts = r.current.segs.map((s) => ({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind }));
+    // 同目录同茎的配对文件并入同一 VM（与 `jenny run` 的装载一致，台账 D65）：蓝图里声明的错误类型等只在 .jni 里
+    const sib = siblingPath(join(compilerDir, c.file));
+    if (sib !== null && existsSync(sib)) {
+      for (const s of loadFile(sib, c.vnext).segs) asts.push({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind });
+    }
     ld = load(asts, 50_000);
     const d = collectDecls(asts.map((a) => a.ast));
     if (d.fns.size === 0) return { kind: "noentry", detail: "无自由函数入口" };
