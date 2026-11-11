@@ -35,3 +35,16 @@
 ## 完成后
 1. 补全任务日志 `docs/log/tasks/T-20261111-s2-1c-t3a-pkg-identity-design.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
 2. 状态只写到“自检通过，待独立评审”。告诉用户结果，下一步交 `claude-acceptance` 评审设计卡。
+
+
+---
+
+## 完成情况汇总
+
+- **状态**：自检通过，待独立评审（`claude-acceptance`）
+- **基线提交 / 设计卡提交**：`develop` @ `d1bc7799` → `217540e5`
+- **交付物**：
+  1. 结构设计卡：[`docs/plan/s2_1c_t3_pkg_identity_design.md`](../plan/s2_1c_t3_pkg_identity_design.md)（完整覆盖结构设计卡四项要求：§1 基线 `d1bc7799` 精确 `文件:行号` 与 6 组 `jenny check`/`run` 实测复现、§2 三层身份模型与每包 `[dependencies]` 隔离目录设计、§3 全管线 14 个阶段消费方逐一核查、§4 全仓 AST 身份构造与浅拷贝 Grep 清单、§5 编号 `FC-1`～`FC-7` Fail-Closed 硬防线、§6 分批提交与成对同构探针设计、§7 `T4` 并行改动行号漂移提示表、§8 `patch_census.py` 实测基线与目标值、§9 集中列出的 3 项待裁定项 `R1`～`R3`）。
+  2. 任务日志：[`docs/log/tasks/T-20261111-s2-1c-t3a-pkg-identity-design.md`](../log/tasks/T-20261111-s2-1c-t3a-pkg-identity-design.md)。
+- **范围确认**：严格遵守“只做设计”边界，未修改任何编译器源码、现行规范、生成物或测试语料。
+- **下一步建议**：交 `claude-acceptance` 独立评审 [`docs/plan/s2_1c_t3_pkg_identity_design.md`](../plan/s2_1c_t3_pkg_identity_design.md)，并请用户对 §9 的 `R1`～`R3` 裁定后，交 `claude-code` 执行 [`T-20261111-s2-1c-t3b-pkg-identity-impl`](./T-20261111-s2-1c-t3b-pkg-identity-impl.md)。
