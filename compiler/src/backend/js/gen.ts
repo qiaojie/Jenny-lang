@@ -13,7 +13,7 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { armValue, declKeyOf, NON_CHILD_KEYS, shellOf, splitDeclKey } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, shellOf, splitDeclKey } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import type { LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../verify/type_names.ts";
@@ -88,8 +88,8 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
   const h = (): { kind: string; i: number } => ({ kind: "$hole", i: n++ });
   switch (r.kind) {
     case "TypeName":
-      // 保留 `declKey`：字典携带的类型在运行期经 typeQuery 求 `typeid`，要按声明身份取包与模块（否则落到 `<main>` 分支，与静态 `typeid<T>()` 不一致）
-      return JSON.stringify({ kind: "TypeName", path: [nm ?? nomName(r)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())], ...(r.declKey !== undefined ? { declKey: r.declKey } : {}) });
+      // 模板不带 `declKey`：运行期经 typeQuery 求布局 / `typeid` 时，由它按“唯一名 → 声明身份键”统一补键（叶子字典、模板头、代入后的内层都走这一个入口）
+      return JSON.stringify({ kind: "TypeName", path: [nm ?? nomName(r)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())] });
     case "TypeSlice":
       return JSON.stringify({ kind: "TypeSlice", elem: h() });
     case "TypeTuple":
@@ -305,7 +305,8 @@ export class JsGen {
     // 类型身份（S2.1b-4 D56）：`jenny run` 不经检查器，生成自己保证输入写过键；键只取决于声明所在模块，经检查器写过的写的是同一个值。
     // 运行期标签 = 唯一名：声明名在这次生成的全部用户类型（输入里声明的 + 输入里引用到的外部类型）里只对应一个键就取声明名，
     // 否则取带模块的完整形式；标签只由键和本次生成的输入决定，与“哪个是本单元”无关
-    stampInputs(inputs.map((i) => i.ast), pkg);
+    // 名字解析的结果（模块限定路径的解析：`aj.mk(1)` 的 `mk` 是哪个模块的哪个声明）同时交给下面就地跑的检查器，否则经别名的跨模块调用定不了型
+    const stamped = stampInputs(inputs.map((i) => i.ast), pkg);
     this.pkgRootId = inputs[0]?.ast.pkgId;
     // 第一个输入的模块键：无 `module` 头的输入（配对蓝图）与它同模块
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
@@ -335,7 +336,7 @@ export class JsGen {
         // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器给 Core 定型
         // （忽略诊断）；检查器自身异常不阻断生成，缺实例化的泛型调用走 unrunnable
         try {
-          checkDeclRules(inp.ast, inputs.filter((x) => x !== inp).map((x) => x.ast), null, []);
+          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast));
         } catch {
           // 忽略：拿不到实例化的调用点按缺实例化处理
         }
@@ -372,7 +373,8 @@ export class JsGen {
         setActiveNames(prev);
       }
     };
-    // 叶子字典只带登记名（`Value~acme_j`）：按本次生成登记的“唯一名 → 声明身份键”补上键，否则落到 `<main>` 分支，与静态 `typeid<T>()` 不一致
+    // 运行期字典里的类型只带登记名（`Value~acme_j`，叶子字典、模板头、代入后的内层）：在这一个入口按本次生成登记的“唯一名 → 声明身份键”补上键，
+    // 否则落到 `<main>` 分支，与静态 `typeid<T>()` 不一致
     const keyByName = new Map<string, string>();
     for (const [d, key] of this.declKeys) {
       const un = this.declNames.get(d);
@@ -862,6 +864,25 @@ export class JsGen {
     if (prior !== undefined && prior !== sourceKey) throw new Error(`内部错误：JS 标识符 ${js} 被两个不同的声明占用（${prior} 与 ${sourceKey}）`);
     this.emittedJsIdents.set(js, sourceKey);
     return js;
+  }
+
+  /**
+   * 就地给 `file` 定型时可见的其余声明：同模块的另一半（同干配对的 `.jni` / `.jn`）照原样；别的模块在有包图时取装载器合并好的节点
+   * （`.jni` 的签名与 `.jn` 的实现已合并，与检查器一致），否则两份声明各算一个候选，`Box.make(1)` 这类关联调用定不了型
+   */
+  private declsSeenBy(file: ModuleFile, all: readonly ModuleFile[], pkg: LoadedPackage | null): ModuleFile[] {
+    if (pkg === null) return all.filter((x) => x !== file);
+    const own = moduleKeyOf(file);
+    const out: ModuleFile[] = all.filter((x) => x !== file && moduleKeyOf(x) === own);
+    const seen = new Set<string>([own]);
+    for (const x of all) {
+      const key = moduleKeyOf(x);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const merged = pkg.moduleByKey.get(key);
+      out.push(merged !== undefined ? coreOf(merged.file) : x);
+    }
+    return out;
   }
 
   private queryCtx(): TypeQueryContext {
@@ -2821,15 +2842,19 @@ export class JsGen {
 
   /** E.V（单元变体）、关联常量、标量关联常量与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
-    if (e.target.kind !== "IdentExpr" || this.lookup(e.target.name) !== null) return null;
-    const cands = this.fn?.typeSetParams.get(e.target.name);
+    // 拥有者：非局部的标识符（`E.V`），或解析器写了身份的模块限定类型（`aj.E.V`，台账 D66；别名可以不等于模块名）
+    const so = this.staticOwnerOf(e.target);
+    if (so === null) return null;
+    const rawName = so.raw;
+    const identOwner = e.target.kind === "IdentExpr";
+    const cands = identOwner ? this.fn?.typeSetParams.get(rawName) : undefined;
     if (cands !== undefined && cands.length > 0) {
       return {
-        code: this.emitTypeSetSwitch(e.target.name, cands, (cand) => this.assocConstCodeForType(cand, e.name, e.span)),
+        code: this.emitTypeSetSwitch(rawName, cands, (cand) => this.assocConstCodeForType(cand, e.name, e.span)),
         isPlace: false,
       };
     }
-    const owner = this.resolveOwnerName(identName(e.target));
+    const owner = so.owner;
     // P-24 IT-5：`W.K`——检查器在唯一候选时直选 impl 常量实体（implId 注解）
     {
       const implId = e.inst?.call?.implId;
@@ -2842,7 +2867,7 @@ export class JsGen {
         return { code: this.unr(`泛型 impl 常量 ${owner}.${e.name} 的字典无法发射`), isPlace: false };
       }
     }
-    const k = this.consts.get(`${owner}.${e.name}`) ?? this.consts.get(`${e.target.name}.${e.name}`);
+    const k = this.consts.get(`${owner}.${e.name}`) ?? this.consts.get(`${rawName}.${e.name}`);
     if (k !== undefined) {
       return { code: this.tmp(`rt.copy(${k.js}())`), isPlace: false };
     }
@@ -2852,14 +2877,14 @@ export class JsGen {
         isPlace: false,
       };
     }
-    const tpIdx = this.fn?.typeParams.indexOf(e.target.name) ?? -1;
+    const tpIdx = identOwner ? this.fn?.typeParams.indexOf(rawName) ?? -1 : -1;
     if (tpIdx >= 0) {
       return {
         code: this.tmp(`rt.scalarConst(__td${tpIdx}.name ?? "i64", ${JSON.stringify(e.name)}, ${this.site(e.span)})`),
         isPlace: false,
       };
     }
-    const v = this.variants.get(`${owner}.${e.name}`) ?? this.variants.get(`${e.target.name}.${e.name}`);
+    const v = this.variants.get(`${owner}.${e.name}`) ?? this.variants.get(`${rawName}.${e.name}`);
     if (v !== undefined) {
       // R8：泛型枚举单元变体同样携带实例字典（ctorInst 注解）
       const dd = this.ctorDicts(e, this.site(e.span));

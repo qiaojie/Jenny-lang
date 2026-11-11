@@ -86,7 +86,9 @@ export interface TomlFfiEntry {
 /** `[dependencies]` 一项指向的包：已装载的路径包，或没有本地 `path` 的外部依赖（蓝图不可用，外部成员通道） */
 export type DepTarget =
   | { readonly kind: "loaded"; readonly targetPkgId: PkgId }
-  | { readonly kind: "unloaded"; readonly rawSpec: string };
+  | { readonly kind: "unloaded"; readonly rawSpec: string }
+  /** 声明了本地 `path` 但路径无效（清单已报 `E0514`）：导入它同样失败，但文案要说清是路径的问题 */
+  | { readonly kind: "invalid"; readonly path: string };
 
 /**
  * 一个包自己的名字空间（每个 `PkgId` 一份；设计 §2.3）：本包的模块、对外的子模块、只属于本包 `[dependencies]` 的局部别名。
@@ -691,6 +693,7 @@ export function resolveImportInPkg(scope: ImportScope, callerPkgId: PkgId, path:
   const dep = caller.depAliases.get(seg0);
   if (dep !== undefined) {
     if (dep.kind === "unloaded") return { kind: "unloaded" };
+    if (dep.kind === "invalid") return { kind: "missing", message: `\`${seg0}\` 已在本包 Tapestry.toml 的 [dependencies] 里声明，但它的 path 无效（${dep.path}），无法装载` };
     const target = scope.catalogs.get(dep.targetPkgId);
     if (target === undefined) return { kind: "missing", message: `依赖 \`${seg0}\` 的包没有装载` };
     if (rest.length === 0) {
@@ -870,6 +873,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
       if (!existsSync(depDir)) {
         // 已声明本地路径的依赖不能退化成蓝图不可用：路径无效就是清单错误（防线 FC-2）
         manifestDiags.push({ code: E0514, message: `${dt}：[dependencies].${e.name} 的 path 不存在（${e.path}）`, fixRecipe: FIX_E0514, span: e.span });
+        cat.depAliases.set(e.name, { kind: "invalid", path: e.path });
         continue;
       }
       if (depDir === absDir) continue;

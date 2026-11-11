@@ -12,7 +12,7 @@ import { moduleKeyOf, stampModuleIdentity } from "../core/ast.ts";
 import type { ModuleFile, TypeName } from "../core/ast.ts";
 import * as nodePath from "node:path";
 import { resolveImportInPkg, type LoadedPackage } from "../module/package.ts";
-import { flatScope, type PackageScope } from "./module_paths.ts";
+import { flatScope, type DeclRef, type PackageScope } from "./module_paths.ts";
 import { resolveModule, stampTypes } from "./resolver.ts";
 
 /**
@@ -71,15 +71,21 @@ function resolveAbs(p: string): string {
  * 输入彼此都算同一个包（运行期不判可见性）；模块键相同的输入（`.jni` 蓝图与它配对的 `.jn`）互为蓝图。
  * 给了包图时，各输入按自己所属包的名字空间解析导入（多包执行不串）；没给时按各输入 `module` 头的点分路径查
  */
-export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | null = null): readonly TypeName[] {
-  if (pkg !== null) stampInputIdentity(files, pkg);
+export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | null = null): { readonly unstamped: readonly TypeName[]; readonly declRefs: ReadonlyMap<ModuleFile, ReadonlyMap<object, DeclRef>> } {
+  if (pkg !== null) {
+    stampInputIdentity(files, pkg);
+    stampPackage(pkg); // 装载器合并好的模块节点（就地定型时当声明用）也要有类型身份
+  }
   const scope: PackageScope = pkg !== null ? scopeForPkg(pkg, true) : { ...flatScope(files), sharedPackage: true };
   const unstamped: TypeName[] = [];
+  const declRefs = new Map<ModuleFile, ReadonlyMap<object, DeclRef>>();
   for (const f of files) {
     const key = moduleKeyOf(f);
     const pair = files.filter((g) => g !== f && f.module !== null && g.module !== null && moduleKeyOf(g) === key);
     const rest = files.filter((g) => g !== f && !pair.includes(g));
-    unstamped.push(...resolveModule(f, pair, rest, scope, true).unstamped);
+    const r = resolveModule(f, pair, rest, scope, true);
+    unstamped.push(...r.unstamped);
+    declRefs.set(f, r.declRefs);
   }
-  return unstamped;
+  return { unstamped, declRefs };
 }

@@ -1,0 +1,28 @@
+// case: E0345-P41
+// spec: surface/02 §4.3；next/01 §2.2（S2.1c T3b 返工 M1～M3）：依赖包是 .jni + .jn 配对、别名 aj 不等于模块名 json——使用方与依赖内部的 typeid 相等，泛型字典（带标注绑定、显式实例化、实参推断）与静态一致，四种构造形态（关联函数、元组变体、无载荷变体、记录变体、模块限定的结构体字面量）和错误码都能生成
+// expect: -
+// mode: run
+// milestone: M4
+// exec: driver 泛型函数 gid / gid0 驱动合成不出实参（main 已真执行）
+
+module case
+import aj
+
+fn gid<T>(x: T) -> u64 { return typeid<T>() }
+fn gid0<T>() -> u64 { return typeid<T>() }
+
+pub fn main() -> i64 {
+  assert(typeid<aj.Box>() == aj.tid())
+  val b: aj.Box = aj.Box.make(3)
+  assert(b.v == 3)
+  val b2: aj.Box = aj.Box { v: 7 }
+  assert(b2.v == 7)
+  assert(gid(b) == typeid<aj.Box>())
+  assert(gid0<aj.Box>() == typeid<aj.Box>())
+  assert(gid(aj.Box.make(1)) == aj.tid())
+  val s1: aj.Sh = aj.Sh.Circle(4)
+  val s2: aj.Sh = aj.Sh.Unit
+  val s3: aj.Sh = aj.Sh.Rec { w: 4 }
+  assert(aj.Err.Bad.error_code() == aj.ecode())
+  return 0
+}

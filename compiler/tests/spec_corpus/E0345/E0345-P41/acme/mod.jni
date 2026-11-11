@@ -1,0 +1,11 @@
+```jenny_decl
+module json
+pub struct Box { pub v: i64 }
+pub enum Sh { Circle(i64), Rec { w: i64 }, Unit }
+pub error Err { Bad }
+impl Box {
+  pub fn make(n: i64) -> Box
+}
+pub fn tid() -> u64
+pub fn ecode() -> i64
+```

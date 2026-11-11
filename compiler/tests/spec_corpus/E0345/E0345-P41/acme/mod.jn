@@ -1,0 +1,9 @@
+module json
+pub struct Box { pub v: i64 }
+pub enum Sh { Circle(i64), Rec { w: i64 }, Unit }
+pub error Err { Bad }
+impl Box {
+  pub fn make(n: i64) -> Box { return Box { v: n } }
+}
+pub fn tid() -> u64 { return typeid<Box>() }
+pub fn ecode() -> i64 { return Err.Bad.error_code() }

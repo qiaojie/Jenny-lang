@@ -210,6 +210,8 @@ test("FC-2 声明了本地 path 的依赖路径不存在：E0514，不降级成�
     const { codes, out } = checkCodes(join(d, "mod.jn"));
     assert.ok(codes.includes("E0514"), out);
     assert.ok(codes.includes("E0347"), out);
+    assert.ok(out.includes("path 无效"), `E0347 的文案应指出是依赖路径无效，而不是“没有声明”：${out}`);
+    assert.ok(!out.includes("传递依赖不能直接导入"), out);
   });
 });
 
@@ -552,6 +554,109 @@ pub fn main() -> i64 {
 }
 `), (d) => {
     const entry = join(d, "mod.jn");
+    assert.deepEqual(checkCodes(entry).codes, []);
+    const r = runMain(entry);
+    assert.ok(r.ok, r.out);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T3b 返工：身份矩阵——类型来源 × 写法 × 查询位置 × 构造形态，逐格断言
+//   来源：入口包 / 依赖包根模块 / 依赖包子模块 / 依赖的依赖
+//   写法：别名等于模块名 / 别名不等于模块名；依赖是单个 .jn / .jni + .jn 配对
+//   查询：使用方静态 / 依赖内部静态 / 泛型字典（带标注绑定、显式实例化、实参推断）/ 错误码
+//   构造：关联函数 / 元组变体 / 无载荷变体 / 记录变体
+// ---------------------------------------------------------------------------
+
+/** 依赖模块 `mod`（头路径 modName）里的一组声明：结构体 + 固有 impl、枚举（三种变体）、错误、依赖内部的 typeid / 错误码查询 */
+function matrixDecls(): { jn: string; jnOnly: string; jni: string } {
+  const decls = `pub struct Box { pub v: i64 }
+pub enum Sh { Circle(i64), Rec { w: i64 }, Unit }
+pub error Err { Bad }
+`;
+  const impls = `impl Box {\n  pub fn make(n: i64) -> Box { return Box { v: n } }\n}\npub fn tid() -> u64 { return typeid<Box>() }\npub fn ecode() -> i64 { return Err.Bad.error_code() }\n`;
+  return {
+    jn: `${decls}${impls}`,
+    jnOnly: impls, // 配对时 .jn 只写实现，类型只在 .jni 里声明
+    jni: `${decls}impl Box {\n  pub fn make(n: i64) -> Box\n}\npub fn tid() -> u64\npub fn ecode() -> i64\n`,
+  };
+}
+
+function matrixBody(q: string): string {
+  return `fn gid<T>(x: T) -> u64 { return typeid<T>() }
+fn gid0<T>() -> u64 { return typeid<T>() }
+pub fn main() -> i64 {
+  assert(typeid<${q}.Box>() == ${q}.tid())
+  val b: ${q}.Box = ${q}.Box.make(3)
+  assert(b.v == 3)
+  val b2: ${q}.Box = ${q}.Box { v: 7 }
+  assert(b2.v == 7)
+  assert(gid(b) == typeid<${q}.Box>())
+  assert(gid0<${q}.Box>() == typeid<${q}.Box>())
+  assert(gid(${q}.Box.make(1)) == ${q}.tid())
+  val s1: ${q}.Sh = ${q}.Sh.Circle(4)
+  val s2: ${q}.Sh = ${q}.Sh.Unit
+  val s3: ${q}.Sh = ${q}.Sh.Rec { w: 4 }
+  assert(${q}.Err.Bad.error_code() == ${q}.ecode())
+  return 0
+}
+`;
+}
+
+for (const pair of [false, true]) {
+  for (const aliasSame of [true, false]) {
+    for (const src of ["根模块", "子模块"] as const) {
+      test(`矩阵：依赖包${src}（${pair ? ".jni+.jn 配对" : "单个 .jn"}，别名${aliasSame ? "等于" : "不等于"}模块名）`, () => {
+        const alias = "aj";
+        const root = aliasSame ? alias : "json";
+        const modName = src === "根模块" ? root : `${root}.inner`;
+        const d = matrixDecls();
+        const dep: Record<string, string> = {
+          "Tapestry.toml": toml("app", { [alias]: "./deps/acme" }),
+          "deps/acme/Tapestry.toml": `[package]\nname = "${root}"\n${src === "子模块" ? '\n[modules]\ninner = { path = "inner.jn", vis = "pub" }\n' : ""}`,
+        };
+        const file = src === "根模块" ? "deps/acme/mod" : "deps/acme/inner";
+        if (src === "子模块") dep["deps/acme/mod.jn"] = `module ${root}\n`;
+        dep[`${file}.jn`] = `module ${modName}\n${pair ? d.jnOnly : d.jn}`;
+        if (pair) dep[`${file}.jni`] = "```jenny_decl\nmodule " + modName + "\n" + d.jni + "```\n";
+        const q = src === "根模块" ? alias : "inner";
+        dep["mod.jn"] = `module app\nimport ${src === "根模块" ? alias : `${alias}.inner`}\n${matrixBody(q)}`;
+        withProject(dep, (dir) => {
+          const entry = join(dir, "mod.jn");
+          const c = checkCodes(entry);
+          assert.deepEqual(c.codes, [], c.out);
+          const r = runMain(entry);
+          assert.ok(r.ok, r.out);
+        });
+      });
+    }
+  }
+}
+
+test("矩阵：依赖的依赖——app -> mid -> leaf，app 看不到 leaf 的名字，只经 mid 的函数拿到 leaf 的类型；mid 内部 typeid 与经字典的 typeid 一致", () => {
+  withProject({
+    "Tapestry.toml": toml("app", { mm: "./deps/mid" }),
+    "deps/mid/Tapestry.toml": toml("mid", { lf: "../leaf" }),
+    "deps/mid/mod.jn": `module mid\nimport lf\npub fn mk() -> lf.Box { return lf.Box.make(2) }\npub fn tid() -> u64 { return typeid<lf.Box>() }\n`,
+    "deps/leaf/Tapestry.toml": toml("leaf"),
+    "deps/leaf/mod.jn": `module leaf\npub struct Box { pub v: i64 }\nimpl Box {\n  pub fn make(n: i64) -> Box { return Box { v: n } }\n}\n`,
+    "mod.jn": `module app\nimport mm\nfn gid<T>(x: T) -> u64 { return typeid<T>() }\npub fn main() -> i64 {\n  assert(gid(mm.mk()) == mm.tid())\n  return 0\n}\n`,
+  }, (dir) => {
+    const entry = join(dir, "mod.jn");
+    assert.deepEqual(checkCodes(entry).codes, []);
+    const r = runMain(entry);
+    assert.ok(r.ok, r.out);
+  });
+});
+
+test("矩阵：入口包自己的类型（泛型字典、静态、错误码）与依赖同名时互不串", () => {
+  withProject({
+    "Tapestry.toml": toml("app", { aj: "./deps/acme" }),
+    "deps/acme/Tapestry.toml": toml("acme"),
+    "deps/acme/mod.jn": `module json\n${matrixDecls().jn}`,
+    "mod.jn": `module app\nimport aj\npub struct Box { pub v: i64 }\nfn gid<T>(x: T) -> u64 { return typeid<T>() }\npub fn main() -> i64 {\n  val mine: Box = Box { v: 1 }\n  val theirs: aj.Box = aj.Box.make(1)\n  assert(gid(mine) == typeid<Box>())\n  assert(gid(theirs) == typeid<aj.Box>())\n  assert(typeid<Box>() != typeid<aj.Box>())\n  return 0\n}\n`,
+  }, (dir) => {
+    const entry = join(dir, "mod.jn");
     assert.deepEqual(checkCodes(entry).codes, []);
     const r = runMain(entry);
     assert.ok(r.ok, r.out);

@@ -80,8 +80,8 @@ export interface DeclRef {
 }
 
 export class ModulePaths {
-  /** 已知模块文件：包级模块键 → 文件（只收有 `module` 头的；没头的模块不能被导入） */
-  private readonly byKey = new Map<string, ModuleFile>();
+  /** 已知模块文件：包级模块键 → 文件（只收有 `module` 头的；没头的模块不能被导入）。同一个模块可有多个文件（同干配对的 `.jni` 蓝图与 `.jn` 实现分别装载，生成时就是这样），成员取各文件的并集 */
+  private readonly byKey = new Map<string, ModuleFile[]>();
   private readonly imports: readonly ImportDecl[];
   /** 末段 → 模块导入的路径集（`import a.b` 以末段 `b` 为名） */
   private readonly aliases = new Map<string, Set<string>>();
@@ -114,7 +114,7 @@ export class ModulePaths {
       for (const n of d.names) {
         if (r.kinds.get(n) !== "module" || r.modKey === null) continue;
         const m = this.members(r.modKey).get(n);
-        const f = m !== undefined ? this.byKey.get(m.modKey) : undefined;
+        const f = m !== undefined ? this.byKey.get(m.modKey)?.[0] : undefined;
         if (m !== undefined && f !== undefined) {
           const shown = splitPkgModKey(m.modKey).modPath;
           this.aliasFiles.set(shown, f);
@@ -127,7 +127,11 @@ export class ModulePaths {
   /** 登记一个已知模块文件（有 `module` 头的才可被导入）；返回它的包级模块键 */
   private register(f: ModuleFile): string {
     const key = moduleKeyOf(f);
-    if (f.module !== null && f.module !== undefined && !this.byKey.has(key)) this.byKey.set(key, f);
+    if (f.module !== null && f.module !== undefined) {
+      const files = this.byKey.get(key) ?? [];
+      if (!files.includes(f)) files.push(f);
+      this.byKey.set(key, files);
+    }
     return key;
   }
 
@@ -195,10 +199,10 @@ export class ModulePaths {
     const cached = this.memberCache.get(cacheKey);
     if (cached !== undefined) return cached;
     const out = new Map<string, ModuleMember>();
-    const file = this.byKey.get(modKey);
-    if (file === undefined || seen.has(modKey)) return out;
+    const files = this.byKey.get(modKey);
+    if (files === undefined || seen.has(modKey)) return out;
     seen.add(modKey);
-    for (const it of file.items) {
+    for (const file of files) for (const it of file.items) {
       const kind = declKind(it);
       if (kind !== null) {
         const d = it as { name: string; vis?: string | null };
