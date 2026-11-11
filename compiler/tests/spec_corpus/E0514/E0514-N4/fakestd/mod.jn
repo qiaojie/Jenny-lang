@@ -1,0 +1,2 @@
+module fakestd
+pub fn f() -> i64 { return 1 }

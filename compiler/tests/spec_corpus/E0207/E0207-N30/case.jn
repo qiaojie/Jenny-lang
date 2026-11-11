@@ -1,0 +1,13 @@
+// case: E0207-N30
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：两个包同名模块同名函数 pick，simd 的返回第 2 个参数；传局部视图作第 2 参逃逸，E0207（旧实现摘要按裸名互相覆盖）
+// expect: E0207
+// mode: run
+// milestone: M4
+
+module case
+import simd_json
+
+pub fn bad(n: isize, p: []u8) -> []u8 {
+  val s: []u8 = new stack [n]u8 { fill: 1 }
+  return simd_json.pick(p, s)
+}

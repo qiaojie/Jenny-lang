@@ -1,0 +1,2 @@
+module leaf
+pub fn secret() -> i64 { return 7 }

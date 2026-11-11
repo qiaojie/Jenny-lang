@@ -1,0 +1,3 @@
+module midb
+import util
+pub fn b() -> i64 { return util.f() }

@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[modules]
+"dup" = "src_a"
+"dup" = "src_b"

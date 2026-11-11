@@ -189,8 +189,9 @@ function cmdRun(args: string[]): number {
   const sib = siblingPath(file);
   if (sib !== null && existsSync(sib)) files.push(sib);
   // S1.4：模块目录装载——import 闭包可达的同包/依赖 .jn 实现模块并入同一 VM
-  if (existsSync(file)) {
-    for (const m of reachableModules(loadPackage(file))) {
+  const pkg = existsSync(file) ? loadPackage(file) : null;
+  if (pkg !== null) {
+    for (const m of reachableModules(pkg)) {
       if (!files.includes(m.path)) files.push(m.path);
       const msib = siblingPath(m.path);
       if (msib !== null && existsSync(msib) && !files.includes(msib)) files.push(msib);
@@ -207,7 +208,8 @@ function cmdRun(args: string[]): number {
     for (const e of parseErrors) console.error(`✗ ${e}`);
     return 1;
   }
-  const ld = load(inputs);
+  // 把装载的包图交给生成：各输入带自己的包身份与 `[dependencies]` 别名，多包执行不串
+  const ld = load(inputs, undefined, pkg);
   const decls = collectDecls(inputs.map((i) => i.ast));
   const outcomes: TestOutcome[] = [];
   if (fnName !== null) {

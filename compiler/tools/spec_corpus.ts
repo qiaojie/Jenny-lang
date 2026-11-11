@@ -36,7 +36,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkFile, loadFile, siblingPath } from "../src/check_file.ts";
-import { collectDecls, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
+import { collectDecls, dependencyInputs, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
 import { unitOutcome } from "../src/backend/js/corpus.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -252,7 +252,9 @@ function execRun(c: Case): ExecVerdict {
     if (sib !== null && existsSync(sib)) {
       for (const s of loadFile(sib, c.vnext).segs) asts.push({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind });
     }
-    ld = load(asts, 50_000);
+    // 带依赖包的单元与 `jenny run` 同样装载依赖模块和包图（台账 D60）
+    const dep = dependencyInputs(join(compilerDir, c.file), asts.map((x) => x.file));
+    ld = load([...asts, ...dep.extra], 50_000, dep.pkg);
     const d = collectDecls(asts.map((a) => a.ast));
     if (d.fns.size === 0) return { kind: "noentry", detail: "无自由函数入口" };
     const outs: TestOutcome[] = [];

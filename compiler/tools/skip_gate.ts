@@ -27,8 +27,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkerVerdict, corpus35, seed10, specCorpus } from "../src/backend/js/corpus.ts";
 import { resetSkips, skipEvents } from "../src/verify/skip_audit.ts";
-import { loadPackage, packageOf } from "../src/module/package.ts";
-import { ModulePaths, type PackageInfo } from "../src/resolve/module_paths.ts";
+import { coreOf } from "../src/core/lower.ts";
+import { loadPackage, resolveImportInPkg } from "../src/module/package.ts";
+import { scopeForPkg } from "../src/resolve/stamp_package.ts";
+import { ModulePaths, type PackageScope } from "../src/resolve/module_paths.ts";
 import type { ModuleFile } from "../src/core/ast.ts";
 import type { Unit } from "../src/backend/js/corpus.ts";
 
@@ -61,15 +63,18 @@ function externalOnLoadedModule(u: Unit, asts: readonly { readonly items: readon
   const segs = chain[0].split(".");
   if (segs.length < 2) return false;
   let loaded: ModuleFile[] = [];
-  let pkgs: PackageInfo = { current: null, of: new Map() };
+  let scope: PackageScope | undefined;
+  let pkgId: string | undefined;
   if (u.src !== undefined) {
     const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
     const lp = loadPackage(entry);
-    loaded = lp.modules.map((x) => x.file as unknown as ModuleFile);
-    pkgs = { current: lp.entry !== null ? packageOf(lp.entry) : null, of: new Map(lp.modules.map((x): [ModuleFile, string] => [x.file as unknown as ModuleFile, packageOf(x)])) };
+    loaded = lp.modules.map((x) => coreOf(x.file));
+    scope = scopeForPkg(lp);
+    pkgId = lp.entry?.pkgId;
   }
-  const merged = { items: asts.flatMap((a) => a.items), module: null } as unknown as ModuleFile;
-  const paths = new ModulePaths(merged, [], loaded, pkgs);
+  // 被检单元的视角：和检查器一样带着入口模块的包身份，导入按它所属包的名字空间解析（防线 FC-6）
+  const merged = { kind: "ModuleFile", items: asts.flatMap((a) => a.items), module: null, ...(pkgId !== undefined ? { pkgId } : {}) } as unknown as ModuleFile;
+  const paths = new ModulePaths(merged, [], loaded, scope);
   if (paths.interpretations(segs[0]!).size !== 1) return false;
   return paths.resolve(segs).kind !== "unloaded";
 }
@@ -83,17 +88,14 @@ function externalOnLoadedModule(u: Unit, asts: readonly { readonly items: readon
 function unitHasUnloadedImport(u: Unit, asts: readonly { readonly items: readonly unknown[] }[]): boolean {
   const items = asts.flatMap((a) => a.items) as readonly { readonly kind: string; readonly path?: readonly string[] }[];
   if (items.some((d) => d.kind === "ImportCDecl")) return true;
-  const imports = items.filter((d) => d.kind === "ImportDecl" && d.path !== undefined && d.path.length > 0).map((d) => d.path!.join("."));
+  const imports = items.filter((d) => d.kind === "ImportDecl" && d.path !== undefined && d.path.length > 0).map((d) => d.path!);
   if (imports.length === 0) return false;
-  const loaded = new Set<string>();
-  if (u.src !== undefined) {
-    const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
-    for (const m of loadPackage(entry).modules) {
-      const f = m.file as unknown as ModuleFile;
-      if (f.module !== null && f.module !== undefined) loaded.add(f.module.path.join("."));
-    }
-  }
-  return imports.some((p) => !loaded.has(p));
+  if (u.src === undefined) return true;
+  const entry = statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src;
+  const lp = loadPackage(entry);
+  // 导入的模块蓝图是否可用，按入口模块所属包的名字空间判（与检查器同一个 `resolveImportInPkg`，防线 FC-6）：
+  // 只有解析结果是 `unloaded` 的才是蓝图不可用的外部模块；在包里查不到的导入是 E0347，单元会被拒，不算外部
+  return imports.some((p) => resolveImportInPkg(lp, lp.entry?.pkgId ?? "", p).kind === "unloaded");
 }
 
 /** 逐单元跑，收集被接受单元里的能力缺口 */

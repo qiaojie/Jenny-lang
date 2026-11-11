@@ -1,0 +1,6 @@
+module json
+pub struct Value { pub a: i64 }
+pub fn parse() -> Value { return Value { a: 42 } }
+pub fn consume(v: Value) -> i64 { return v.a }
+pub error Err { Bad }
+pub fn mk_err() -> Err { return Err.Bad }

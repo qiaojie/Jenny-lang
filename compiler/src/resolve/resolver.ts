@@ -12,13 +12,13 @@
 // 限定，`m.Foo`）；desugar 仍按字段链处理，不连带其他诊断。
 // ============================================================================
 
-import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
+import { declKeyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stampFieldKey, stampIdentKey } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../verify/predicates.ts";
-import { ModulePaths, type MemberKind, type DeclRef, type PackageInfo } from "./module_paths.ts";
+import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";
 
@@ -54,8 +54,8 @@ export function assertTypeKeys(unstamped: readonly TypeName[], where: string): v
 }
 
 /** 只写类型身份、不报诊断：给索引范围内的其余模块（装载进来的依赖与同包模块）用，视角是该模块自己的导入（设计 §4.4） */
-export function stampTypes(file: ModuleFile, loaded: readonly ModuleFile[], pkgs?: PackageInfo): readonly TypeName[] {
-  return resolveModule(file, [], loaded, pkgs, true).unstamped;
+export function stampTypes(file: ModuleFile, loaded: readonly ModuleFile[], scope?: PackageScope): readonly TypeName[] {
+  return resolveModule(file, [], loaded, scope, true).unstamped;
 }
 
 export const E0316 = "E0316_NAME_SHADOWS_OUTER_NAME";
@@ -105,7 +105,7 @@ const KIND_TEXT: Record<NameKind, string> = {
   external: "导入成员",
 };
 
-export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], pkgs?: PackageInfo, quiet = false): ResolveResult {
+export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[] = [], loaded: readonly ModuleFile[] = [], scope?: PackageScope, quiet = false): ResolveResult {
   let chains = new Map<object, PathKind>();
   let opaque = new Set<object>();
   const diagnostics: ResolveDiagnostic[] = [];
@@ -164,7 +164,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   };
   // 模块路径的单一解析入口（S2.1b-4 D48 结构修复）：引用处、类型位置、导入处、成员导入都走 ModulePaths；
   // 蓝图可用的模块按蓝图逐段解析，蓝图不可用才是外部成员（surface/02 §7 第 7 条）
-  const paths = new ModulePaths(file, blueprints, loaded, pkgs);
+  const paths = new ModulePaths(file, blueprints, loaded, scope);
   let declRefs = new Map<object, DeclRef>();
   const importKinds = new Map<ImportDecl, ReadonlyMap<string, MemberKind>>();
   /** 模块类型作用域（设计 §4.2）：本模块（当前文件与配对蓝图）声明的类型、成员导入的类型 → 类型身份键。泛型形参、`Self` 不在其中 */
@@ -172,7 +172,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const badImports = new Set<string>();
   const thisModKey = moduleKeyOf(file);
   for (const f of [...blueprints, file]) {
-    const modKey = f.module !== null && f.module !== undefined ? moduleKeyOf(f) : thisModKey;
+    const modKey = moduleKeyIn(f, thisModKey);
     for (const d of f.items) {
       if ((d.kind === "StructDecl" || d.kind === "EnumDecl" || d.kind === "ErrorDecl" || d.kind === "TraitDecl" || d.kind === "TypeAliasDecl") && !PRELUDE_BUILTIN_NAMES.has(d.name) && !typeKeys.has(d.name)) {
         typeKeys.set(d.name, declKeyOf(modKey, d.name));
@@ -182,7 +182,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   /** 模块级值声明（函数、常量、静态变量）的身份键：本模块声明、成员导入的值；`IdentExpr.declKey` 的来源（裁定 2：函数同样按声明区分） */
   const valueKeys = new Map<string, string>();
   for (const f of [...blueprints, file]) {
-    const modKey = f.module !== null && f.module !== undefined ? moduleKeyOf(f) : thisModKey;
+    const modKey = moduleKeyIn(f, thisModKey);
     for (const d of f.items) {
       if ((d.kind === "FnDecl" || d.kind === "ConstDecl" || d.kind === "StaticDecl") && !valueKeys.has(d.name)) valueKeys.set(d.name, declKeyOf(modKey, d.name));
     }
@@ -198,11 +198,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       }
       for (const n of d.names ?? []) {
         if (typeKeys.has(n)) continue;
-        if (r.problems.length > 0 || (r.modPath !== null && !r.members.has(n))) badImports.add(n); // 导入处已报（E0347 / E0504），用到它的类型位置不再有身份
+        if (r.problems.length > 0 || (r.modKey !== null && !r.members.has(n))) badImports.add(n); // 导入处已报（E0347 / E0504），用到它的类型位置不再有身份
         const m = r.members.get(n);
         if (m !== undefined) {
           if (m.kind === "type") typeKeys.set(n, paths.keyOfMember(m));
-        } else if (r.modPath === null && !paths.packageLoaded(d.path[0]!)) typeKeys.set(n, `?${[...d.path, n].join(".")}`); // 蓝图不可用：外部成员（设计 §3.4）
+        } else if (r.modKey === null && !paths.packageLoaded(d.path[0]!)) typeKeys.set(n, paths.unloadedMemberKey(d.path, n)); // 蓝图不可用：外部成员（设计 §3.4）
       }
       // 导入处查不到同样报 E0347（用户 2026-11-10 裁定：沿用 E0347，文案区分模块 / 成员）
       for (const msg of r.problems) diag(E0347, msg, "检查导入路径和成员名；成员须是 pub 声明", d.span);
@@ -445,7 +445,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
           // 成员之前的模块前缀节点（`std.io.println` 里的 `std.io`）同样登记成“模块”，decl_check 不把它当字段访问再判一遍
           for (let j = 1; j < memberIdx; j++) {
-            declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modPath: segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
+            const pr = paths.resolve(segs.slice(0, j + 1));
+            declRefs.set(links[j - 1]!, { member: { name: segs[j]!, kind: "module", modKey: pr.kind === "module" && pr.modKey !== null ? pr.modKey : segs.slice(0, j + 1).join("."), decl: null }, rest: [] });
           }
         }
         break;
@@ -780,6 +781,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (Array.isArray(v)) { for (const x of v) scan(x); return; }
     const o = v as Record<string, unknown>;
     if (o.kind === "TypeName" && !visitedTypes.has(o)) missed.push(o as unknown as TypeName);
+    // 防线 FC-5：有包的单元里，已装载声明的类型键必须是 `<pkg_id>::<mod_path>:<名>`；漏回裸 `<mod_path>:<名>` 会让跨包同名模块的类型串台
+    const dk = o.kind === "TypeName" ? (o as { declKey?: string }).declKey : undefined;
+    if (dk !== undefined && !dk.startsWith("?") && dk.includes(":") && file.pkgId !== undefined && file.pkgId !== "" && !dk.includes("::")) {
+      throw new TypeKeyCoverageError(`内部错误：类型身份键缺少 pkg_id——有包的单元里类型键应是 <pkg_id>::<mod_path>:<名>，实际是 ${dk}`);
+    }
     for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) scan(o[k]);
   };
   scan(file.items);

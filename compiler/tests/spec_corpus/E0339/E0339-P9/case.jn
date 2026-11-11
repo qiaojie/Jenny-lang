@@ -1,0 +1,22 @@
+// case: E0339-P9
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：两个包同名模块各有 `pub error Err { Bad }`，经 AnyError 擦除后 `is` 变体匹配互斥，error_code() 不等
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import acme_json
+import simd_json
+
+pub fn main() -> i64 {
+  val ea: acme_json.Err = acme_json.mk_err()
+  val es: simd_json.Err = simd_json.mk_err()
+  assert(ea.error_code() != es.error_code())
+  val xa: AnyError = ea.to_any_error()
+  val xs: AnyError = es.to_any_error()
+  assert(xa is acme_json.Err.Bad)
+  assert(!(xa is simd_json.Err.Bad))
+  assert(xs is simd_json.Err.Bad)
+  assert(!(xs is acme_json.Err.Bad))
+  return 0
+}

@@ -203,6 +203,7 @@ function collectNodes(pkg: LoadedPackage): {
   const enumNames = new Set<string>();
   const typeSets = new Map<string, readonly string[]>(Object.entries(BUILTIN_TYPE_SET_ALIASES));
   const typeAliases = new Map<string, string>();
+  // `@tls` 静态变量按声明身份记（跨包同名静态变量互不相染）
   const tlsNames = new Set<string>();
   // 类型、trait、别名的表按声明身份（声明所在模块 + 声明名，S2.1b-4 D56）建、按类型名节点上的 `declKey` 查：
   // 两个模块各有同名 `struct` 时不再互相覆盖字段表、类型形参表（此前后者覆盖前者，接收者类型推错、候选 impl 漏掉、E0204 少报）
@@ -210,7 +211,7 @@ function collectNodes(pkg: LoadedPackage): {
     const modKey = moduleKeyOf(coreOf(m.file));
     const dk = (name: string): string => declKeyOfDecl(modKey, name);
     for (const it of coreOf(m.file).items) {
-      if (it.kind === "StaticDecl" && it.attrs.some((a) => a.name === "tls")) tlsNames.add(it.name);
+      if (it.kind === "StaticDecl" && it.attrs.some((a) => a.name === "tls")) tlsNames.add(dk(it.name));
       if (it.kind === "StructDecl") {
         structTypeParams.set(dk(it.name), it.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
         const fmap = structFields.get(dk(it.name)) ?? new Map<string, TypeExpr>();
@@ -866,7 +867,7 @@ function scanExpr(
           if (!node.stdSites.has(a.tag)) node.stdSites.set(a.tag, x.span);
         }
         // 被调位置不是函数值转换：边与实例化映射已在上面记录，这里只补 @tls 访问事实
-        if (ctx.tls.has(cal.name)) site("AccessDomainLocal", x.span);
+        if (cal.declKey !== undefined && ctx.tls.has(cal.declKey)) site("AccessDomainLocal", x.span);
       } else if (cal.kind === "FieldExpr") {
         const root = rootIdent(cal.target);
         if (root !== null && ctx.cAliases.has(root)) {
@@ -994,7 +995,7 @@ function scanExpr(
         // S1.6 B3：泛型函数作值时实例化未知，bound 调用按保守分支展开
         if (target.typeParams.length > 0 && !env.has(x.name)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
       }
-      if (ctx.tls.has(x.name)) site("AccessDomainLocal", x.span);
+      if (x.declKey !== undefined && ctx.tls.has(x.declKey)) site("AccessDomainLocal", x.span);
       return;
     }
     case "NewExpr":
@@ -1354,18 +1355,22 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
 
 /** 供 jenny.ts run/drive 的便捷入口：单文件伪包 */
 export function inferSingle(file: ModuleFile): EffectReport {
+  const modPath = file.items.find((i) => i.kind === "ModuleDecl")?.path.join(".") ?? "";
   const fake: LoadedModule = {
     path: file.items[0]?.span.file ?? "<mem>",
-    module: file.items.find((i) => i.kind === "ModuleDecl")?.path.join(".") ?? "",
+    module: modPath,
     file,
     isBlueprint: false,
     pkgDir: "",
+    pkgId: "",
+    pkgModKey: modPath === "" ? "<main>" : modPath,
   };
   const pkg: LoadedPackage = {
     rootDir: "",
     entry: fake,
     modules: [fake],
-    byPath: new Map([[fake.module, fake]]),
+    catalogs: new Map(),
+    moduleByKey: new Map([[fake.pkgModKey, fake]]),
     edges: new Map(),
     cAliases: new Set(file.items.filter((i) => i.kind === "ImportCDecl").map((i) => i.alias)),
     grants: new Map(),

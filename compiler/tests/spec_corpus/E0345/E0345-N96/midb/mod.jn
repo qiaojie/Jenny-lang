@@ -1,0 +1,3 @@
+module midb
+import json
+pub fn take_b(v: json.Value) -> i64 { return json.consume(v) }

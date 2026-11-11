@@ -1150,6 +1150,7 @@ await import("./flow_summary_tests.ts");
 
 // S2.1b-4 D56 类型身份按声明：效果推导按声明区分、typeid 随声明不随写法
 await import("./type_identity_tests.ts");
+await import("./pkg_identity_tests.ts");
 
 // S1.4c-1 内建类型、常量、方法与第四单一真值源自检（P-14 v5）
 await import("../builtins/run_tests.ts");

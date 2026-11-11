@@ -9,7 +9,7 @@
 // 表是一次检查内的状态，由 `decl_check.buildIndex` 在建索引时设置；检查器与谓词都经这里读。
 // ============================================================================
 
-import { declKeyOf, moduleKeyOf } from "../core/ast.ts";
+import { declKeyOf, moduleKeyIn, moduleKeyOf, splitPkgModKey } from "../core/ast.ts";
 import type { Expr, ModuleFile, TypeName } from "../core/ast.ts";
 import { PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
 
@@ -18,6 +18,10 @@ let activeNames: ReadonlyMap<string, string> = new Map();
 /** 本次检查的“键 → 唯一名”表（`buildIndex` 在建索引时设置） */
 export function setActiveNames(table: ReadonlyMap<string, string>): void {
   activeNames = table;
+}
+/** 当前的“键 → 唯一名”表（生成捕获本次的表，运行期查询时再绑回去） */
+export function getActiveNames(): ReadonlyMap<string, string> {
+  return activeNames;
 }
 
 /** 键的完整形式 `名字~模块`（模块里的 `.` 换成 `·`，不与 `${宿主}.${成员}` 的拼接冲突） */
@@ -44,26 +48,59 @@ export function nomName(t: TypeName): string {
 export function identName(e: Expr & { kind: "IdentExpr" }): string {
   return e.declKey !== undefined ? unameOfKey(e.declKey) : e.name;
 }
-/** 唯一名的显示形式：同名异源的 `名字~模块` 显示成完整路径（`std.io.IoError`）或 `名字（本模块）`，其余照原样（设计 §5.1 第 6 条） */
+/**
+ * 唯一名的显示形式：同名异源的 `名字~模块` 显示成完整路径（`std.io.IoError`）或 `名字（本模块）`，其余照原样（设计 §5.1 第 6 条）。
+ * 包身份不进显示（不泄漏本机绝对路径）；只有两个不同的包在同一个模块路径下声明了同名类型时，唯一名里带了包标签（`acme_json::json.Value`），
+ * 显示时保留这个标签
+ */
 export function displayName(un: string): string {
   const i = un.indexOf("~");
   if (i < 0) return un;
   const name = un.slice(0, i);
-  const mod = un.slice(i + 1).replace(/·/g, ".");
+  let rest = un.slice(i + 1);
+  let label = "";
+  const j = rest.indexOf("::");
+  if (j >= 0) {
+    const left = rest.slice(0, j).replace(/^\?/, "");
+    // 没登记的键取完整形式 `名字~<pkg_id>::模块`：包身份是 `path:…` 或 `std`，不显示；其余是登记时加的包标签
+    if (!(left.startsWith("path:") || left === "std")) label = left;
+    rest = rest.slice(j + 2);
+  }
+  const mod = rest.replace(/·/g, ".");
   if (mod === "<main>") return `${name}（本模块）`;
-  return `${mod.startsWith("?") ? mod.slice(1) : mod}.${name}`;
+  return `${label !== "" ? `${label}::` : ""}${mod.startsWith("?") ? mod.slice(1) : mod}.${name}`;
+}
+
+interface KeyParts {
+  readonly unloaded: boolean;
+  readonly pkgId: string;
+  readonly modPath: string;
+  readonly name: string;
+}
+/** 身份键拆成 (是否未装载、包身份、模块路径、声明名)；内建名（没有模块部分）返回 null */
+function keyParts(key: string): KeyParts | null {
+  const unloaded = key.startsWith("?");
+  const i = unloaded ? key.lastIndexOf(".") : key.lastIndexOf(":");
+  if (i < 0) return null;
+  const { pkgId, modPath } = splitPkgModKey(key.slice(unloaded ? 1 : 0, i));
+  return { unloaded, pkgId, modPath, name: key.slice(i + 1) };
+}
+
+/** 没有外部给的包标签时，从包身份里取：路径包取末段目录名，标准库取 `std` */
+function derivedPkgLabel(pkgId: string): string {
+  return pkgId.startsWith("path:") ? (pkgId.slice(5).split("/").filter((x) => x !== "").pop() ?? pkgId) : pkgId;
 }
 
 /** 一个文件的模块键；无 `module` 头的文件（被检文件的配对蓝图）取 `headKey` */
 export function modKeyIn(f: ModuleFile, headKey: string): string {
-  return f.module !== null && f.module !== undefined ? moduleKeyOf(f) : headKey;
+  return moduleKeyIn(f, headKey);
 }
 
 /**
  * 对一组文件里的全部顶层声明算“键 → 唯一名”表并设为本次检查的表：声明名只对应一个键的取声明名，同名异源的取完整形式。
  * 检查器的索引（`decl_check.buildIndex`）与借用 / 所有权模型（`borrow_cfg/build`）各自对自己的文件集算一遍，文件集相同则表相同
  */
-export function installNameTable(files: readonly ModuleFile[], extraKeys: Iterable<string> = []): void {
+export function installNameTable(files: readonly ModuleFile[], extraKeys: Iterable<string> = [], pkgLabels: ReadonlyMap<string, string> = new Map()): void {
   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
   const keysByName = new Map<string, Set<string>>();
   for (const f of files) {
@@ -87,7 +124,38 @@ export function installNameTable(files: readonly ModuleFile[], extraKeys: Iterab
   }
   const table = new Map<string, string>();
   for (const [name, keys] of keysByName) {
-    for (const k of keys) table.set(k, keys.size === 1 ? name : fullForm(k));
+    if (keys.size === 1) {
+      for (const k of keys) table.set(k, name);
+      continue;
+    }
+    // 同名异源：唯一名是 `名字~模块`（包身份不进名字，诊断和运行期标签都不带本机路径）；
+    // 两个不同的包在同一个模块路径下声明同名（同写 `module json`）才加包标签，标签在这些包之间互不相同
+    const parts = [...keys].map((k) => [k, keyParts(k)] as const);
+    const byMod = new Map<string, Set<string>>();
+    for (const [, p] of parts) {
+      if (p === null) continue;
+      const mk = `${p.unloaded ? "?" : ""}${p.modPath}`;
+      const set = byMod.get(mk) ?? new Set<string>();
+      set.add(p.pkgId);
+      byMod.set(mk, set);
+    }
+    const labelOf = new Map<string, string>();
+    for (const [, p] of parts) {
+      if (p === null || labelOf.has(p.pkgId)) continue;
+      const base = pkgLabels.get(p.pkgId) ?? derivedPkgLabel(p.pkgId);
+      let l = base;
+      for (let n = 2; [...labelOf.values()].includes(l); n++) l = `${base}#${n}`;
+      labelOf.set(p.pkgId, l);
+    }
+    for (const [k, p] of parts) {
+      if (p === null) {
+        table.set(k, fullForm(k));
+        continue;
+      }
+      const mk = `${p.unloaded ? "?" : ""}${p.modPath}`;
+      const shared = (byMod.get(mk)?.size ?? 0) > 1;
+      table.set(k, `${name}~${shared && p.pkgId !== "" ? `${labelOf.get(p.pkgId)}::` : ""}${mk.replace(/\./g, "·")}`);
+    }
   }
   setActiveNames(table);
 }

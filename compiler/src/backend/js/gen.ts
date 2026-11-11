@@ -13,9 +13,10 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { armValue, declKeyOf, NON_CHILD_KEYS, shellOf } from "../../core/ast.ts";
+import { armValue, declKeyOf, NON_CHILD_KEYS, shellOf, splitDeclKey } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
-import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../../verify/type_names.ts";
+import type { LoadedPackage } from "../../module/package.ts";
+import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../verify/type_names.ts";
 import type {
   Block,
   CallArg,
@@ -45,7 +46,7 @@ import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builti
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
-import { canonicalTypeParts, evalLayout, evalTypeId, type TypeQueryContext } from "../../sema/type_id.ts";
+import { canonicalTypeParts, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
 import { checkDeclRules, expandAliasWithMap, patOfType, serPat, typedCore, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
 
 /** 生成入口的输入：Surface 模块（与检查器同一份解析结果；generate 内经 coreOf 取 Core） */
@@ -87,7 +88,8 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
   const h = (): { kind: string; i: number } => ({ kind: "$hole", i: n++ });
   switch (r.kind) {
     case "TypeName":
-      return JSON.stringify({ kind: "TypeName", path: [nm ?? nomName(r)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())] });
+      // 保留 `declKey`：字典携带的类型在运行期经 typeQuery 求 `typeid`，要按声明身份取包与模块（否则落到 `<main>` 分支，与静态 `typeid<T>()` 不一致）
+      return JSON.stringify({ kind: "TypeName", path: [nm ?? nomName(r)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())], ...(r.declKey !== undefined ? { declKey: r.declKey } : {}) });
     case "TypeSlice":
       return JSON.stringify({ kind: "TypeSlice", elem: h() });
     case "TypeTuple":
@@ -178,9 +180,20 @@ const SCALARS = new Set([
   "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "f32", "f64", "bool", "char",
 ]);
 
-/** 合法 JS 标识符片段 */
+/**
+ * 合法 JS 标识符片段，逐字符可逆（单射）：字母数字原样，`_` 写成 `__`，其余每个 UTF-16 码元写成 `_x<4 位十六进制>_`。
+ * 两种转义的第二个字符（`_` 与 `x`）互斥，从左到右能唯一还原原串，所以不同的唯一名不会得到同一个 JS 标识符
+ * （唯一名里有 `~`、`:`、`/`、`·`、`.` 等，旧写法把它们都换成 `_`，`/a/b` 与 `/a_b` 会撞）
+ */
 function ident(name: string): string {
-  return name.replace(/[^A-Za-z0-9_]/g, "_");
+  let out = "";
+  for (let i = 0; i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    if ((c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)) out += name[i];
+    else if (c === 95) out += "__";
+    else out += `_x${c.toString(16).padStart(4, "0")}_`;
+  }
+  return out;
 }
 
 function lastSeg(path: readonly string[]): string {
@@ -283,13 +296,17 @@ export class JsGen {
 
   // ---- 入口 ------------------------------------------------------------------
 
-  generate(surfaceInputs: readonly GenInput[]): GenResult {
+  /** 本次构建入口模块所属的包（`typeid<T>()` 散列里的本地包标识按它归一） */
+  private pkgRootId: string | undefined;
+
+  generate(surfaceInputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
     // S4：生成读 Core。coreOf 按节点记忆，与检查器写注解时用的是同一批节点
     const inputs: readonly CoreGenInput[] = surfaceInputs.map((i) => ({ ...i, ast: coreOf(i.ast) }));
     // 类型身份（S2.1b-4 D56）：`jenny run` 不经检查器，生成自己保证输入写过键；键只取决于声明所在模块，经检查器写过的写的是同一个值。
     // 运行期标签 = 唯一名：声明名在这次生成的全部用户类型（输入里声明的 + 输入里引用到的外部类型）里只对应一个键就取声明名，
     // 否则取带模块的完整形式；标签只由键和本次生成的输入决定，与“哪个是本单元”无关
-    stampInputs(inputs.map((i) => i.ast));
+    stampInputs(inputs.map((i) => i.ast), pkg);
+    this.pkgRootId = inputs[0]?.ast.pkgId;
     // 第一个输入的模块键：无 `module` 头的输入（配对蓝图）与它同模块
     const modHead = inputs[0] !== undefined ? modKeyIn(inputs[0].ast, "<main>") : "<main>";
     const genFiles = inputs.map((i) => i.ast);
@@ -307,7 +324,7 @@ export class JsGen {
     for (const c of this.implConstList) {
       const ie = this.implInfoOf(c.impl);
       const arity = this.implTypeParamsOf(c.impl).length;
-      const js = `C_${ie.tag}_${ident(c.decl.name)}`;
+      const js = this.claimJs(`C_${ie.tag}_${ident(c.decl.name)}`, `${ie.id}#${c.decl.name}`);
       this.implConstJs.set(`${ie.id}#${c.decl.name}`, { js, arity });
       this.emitImplConst(c.impl, c.decl, js);
     }
@@ -344,9 +361,45 @@ export class JsGen {
     this.emit(`return { fns: { ${fnTable} }, tests: [${tests.join(", ")}] };`, 1);
     this.emit(`};`, 0);
     const qc = this.queryCtx();
+    // 运行期的字典查询发生在生成之后：绑定本次生成的名字表，不受其间别的检查 / 生成换掉全局表的影响
+    const names = getActiveNames();
+    const withNames = <T>(f: () => T): T => {
+      const prev = getActiveNames();
+      setActiveNames(names);
+      try {
+        return f();
+      } finally {
+        setActiveNames(prev);
+      }
+    };
+    // 叶子字典只带登记名（`Value~acme_j`）：按本次生成登记的“唯一名 → 声明身份键”补上键，否则落到 `<main>` 分支，与静态 `typeid<T>()` 不一致
+    const keyByName = new Map<string, string>();
+    for (const [d, key] of this.declKeys) {
+      const un = this.declNames.get(d);
+      if (un !== undefined) keyByName.set(un, key);
+    }
+    const keyed = (ty: unknown): TypeExpr => {
+      const go = (x: unknown): unknown => {
+        if (Array.isArray(x)) return x.map(go);
+        if (x === null || typeof x !== "object") return x;
+        const o = x as Record<string, unknown>;
+        const out: Record<string, unknown> = {};
+        for (const k of Object.keys(o)) out[k] = go(o[k]);
+        const path = o.path as string[] | undefined;
+        if (o.kind === "TypeName" && o.declKey === undefined && path?.length === 1) {
+          const key = keyByName.get(path[0]!);
+          if (key !== undefined) {
+            out.declKey = key;
+            out.declSegs = 1;
+          }
+        }
+        return out;
+      };
+      return go(ty) as TypeExpr;
+    };
     const typeQuery: RtTypeQuery = {
-      layout: (ty) => evalLayout(ty as TypeExpr, qc),
-      typeId: (ty) => evalTypeId(ty as TypeExpr, qc).id,
+      layout: (ty) => withNames(() => evalLayout(keyed(ty), qc)),
+      typeId: (ty) => withNames(() => evalTypeId(keyed(ty), qc).id),
     };
     return { code: this.lines.join("\n"), unsupported: this.unsupported, typeQuery };
   }
@@ -403,7 +456,7 @@ export class JsGen {
           this.structs.set(un, it);
           for (const m of it.members) {
             if (m.kind === "ConstDecl") {
-              this.consts.set(`${un}.${m.name}`, { decl: m, js: `C_${ident(un)}_${ident(m.name)}` });
+              this.consts.set(`${un}.${m.name}`, { decl: m, js: this.claimJs(`C_${ident(un)}_${ident(m.name)}`, `${un}.${m.name}`) });
             }
           }
           break;
@@ -412,7 +465,7 @@ export class JsGen {
           this.rawTypeAliases.set(un, it);
           break;
         case "ConstDecl":
-          this.consts.set(un, { decl: it, js: `C_${ident(un)}` });
+          this.consts.set(un, { decl: it, js: this.claimJs(`C_${ident(un)}`, un) });
           break;
         case "EnumDecl":
         case "ErrorDecl":
@@ -432,7 +485,7 @@ export class JsGen {
           break;
         case "FnDecl":
           if (it.body === null) this.contracts.set(un, it);
-          else this.fns.set(un, { decl: it, owner: null, js: `F_${ident(un)}` });
+          else this.fns.set(un, { decl: it, owner: null, js: this.claimJs(`F_${ident(un)}`, un) });
           break;
         case "TraitDecl":
           this.traits.set(un, it);
@@ -463,7 +516,7 @@ export class JsGen {
             }
             const ie = this.implInfoOf(it);
             const list = tbl.get(m.name);
-            const fi: FnInfo = { decl: m, owner, js: `M_${ie.tag}_${ident(m.name)}`, implDecl: it, implId: ie.id };
+            const fi: FnInfo = { decl: m, owner, js: this.claimJs(`M_${ie.tag}_${ident(m.name)}`, `${ie.id}#${m.name}`), implDecl: it, implId: ie.id };
             if (list === undefined) tbl.set(m.name, [fi]);
             else list.push(fi);
           }
@@ -802,8 +855,18 @@ export class JsGen {
     return this.resolveType(x) ?? x;
   }
 
+  /** 发射期的 JS 名占用表（防线 FC-8）：两个不同的声明映射到同一个 JS 名就是内部错误，不静默合并 */
+  private readonly emittedJsIdents = new Map<string, string>();
+  private claimJs(js: string, sourceKey: string): string {
+    const prior = this.emittedJsIdents.get(js);
+    if (prior !== undefined && prior !== sourceKey) throw new Error(`内部错误：JS 标识符 ${js} 被两个不同的声明占用（${prior} 与 ${sourceKey}）`);
+    this.emittedJsIdents.set(js, sourceKey);
+    return js;
+  }
+
   private queryCtx(): TypeQueryContext {
     return {
+      pkgRootId: this.pkgRootId,
       structs: this.structs,
       enums: this.onlyEnums,
       errors: this.onlyErrors,
@@ -1003,7 +1066,13 @@ export class JsGen {
     const layout = evalLayout(tExpr, qCtx);
     const id = evalTypeId(tExpr, qCtx).id;
     const meta = layout !== null ? `, { size: ${layout.size}n, align: ${layout.align}n, id: ${id}n }` : "";
-    this.emit(`rt.defineError(${JSON.stringify(this.declNames.get(d) ?? d.name)}, { ${vs} }${meta});`);
+    // 错误码 = fnv1a32(限定名) << 32 | fnv1a32(变体名)（core/04 §1.1）。参考执行散列登记的唯一名：重名才带模块，包身份不进名字；
+    // 同名异源时限定名里的包身份用相对入口包根的形式，不把本机绝对路径放进散列。非重名的错误类型照旧散列声明名
+    const un = this.declNames.get(d) ?? d.name;
+    const key = this.declKeys.get(d);
+    const sp = key !== undefined && un.includes("~") ? splitDeclKey(key) : null;
+    const codeName = sp !== null ? `${sp.name}~${hashModKey(sp.modKey, this.pkgRootId).replace(/\./g, "·")}` : null;
+    this.emit(`rt.defineError(${JSON.stringify(un)}, { ${vs} }${layout !== null ? meta : ", undefined"}${codeName !== null ? `, ${JSON.stringify(codeName)}` : ""});`);
   }
 
   /**
@@ -1171,7 +1240,7 @@ export class JsGen {
           this.methods.set(owner, tbl);
         }
         const list = tbl.get(m.name);
-        const fi: FnInfo = { decl: m, owner, js: `M_${ie.tag}_${ident(m.name)}`, implDecl: d, implId: ie.id, viaDefault: true };
+        const fi: FnInfo = { decl: m, owner, js: this.claimJs(`M_${ie.tag}_${ident(m.name)}`, `${ie.id}#${m.name}`), implDecl: d, implId: ie.id, viaDefault: true };
         if (list === undefined) tbl.set(m.name, [fi]);
         else list.push(fi);
       }
@@ -3464,6 +3533,6 @@ export class JsGen {
 }
 
 /** 生成器的公开入口 */
-export function generateJs(inputs: readonly GenInput[]): GenResult {
-  return new JsGen().generate(inputs);
+export function generateJs(inputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
+  return new JsGen().generate(inputs, pkg);
 }

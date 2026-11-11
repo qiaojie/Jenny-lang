@@ -1,0 +1,2 @@
+module case.other
+pub fn f() -> i64 { return 1 }

@@ -451,11 +451,11 @@ function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[], args: 
   }
 }
 
-function buildIndex(files: readonly ModuleFile[]): DeclIndex {
+function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string, string>): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块
   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
   const modKeyOf = (f: ModuleFile): string => modKeyIn(f, headKey);
-  installNameTable(files);
+  installNameTable(files, [], pkgLabels);
   /** 声明的唯一名：此后全部索引表（structs、enums、fns、`${宿主}.${成员}`……）都按它登记 */
   const U = (f: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyOf(f), name));
   const structs = new Map<string, StructDecl>();
@@ -484,6 +484,7 @@ function buildIndex(files: readonly ModuleFile[]): DeclIndex {
     : "<main>";
   const typeQueryContext: TypeQueryContext = {
     pkgModPrefix,
+    pkgRootId: files[0]?.pkgId,
     structs,
     enums: onlyEnums,
     errors,
@@ -1492,6 +1493,8 @@ export function checkDeclRules(
   priorDiags: readonly SemaDiagnostic[] = [],
   /** resolver 对蓝图可用的模块限定路径的解析结果（D48）：成员那一段起的每个链节点 → 声明 + 种类 + 成员之后的段。decl_check 只消费它，不再自己解析模块路径 */
   declRefs: ReadonlyMap<object, DeclRef> = new Map(),
+  /** 包身份 → 诊断里显示的包标签（两个包在同一模块路径下同名时用来区分）；没有包图时从包身份里取 */
+  pkgLabels?: ReadonlyMap<string, string>,
 ): SemaDiagnostic[] {
   const out: SemaDiagnostic[] = [];
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
@@ -1501,7 +1504,7 @@ export function checkDeclRules(
     callInst: new Map<Expr, Noted<CallInstNote>>(),
     ctorInst: new Map<Expr, Noted<readonly TypeExpr[]>>(),
   };
-  const idx = buildIndex([file, ...blueprints]);
+  const idx = buildIndex([file, ...blueprints], pkgLabels);
   /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记） */
   const curModKey = moduleKeyOf(file);
   const uOf = (name: string): string => unameOfKey(declKeyOfDecl(curModKey, name));
@@ -6020,7 +6023,7 @@ export function checkDeclRules(
     if (t.kind === "IdentExpr") return identName(t);
     if (t.kind === "FieldExpr") {
       const r = declRefs.get(t);
-      if (r !== undefined && r.member.kind === "type" && r.rest.length === 0) return unameOfKey(declKeyOfDecl(r.member.modPath, r.member.name));
+      if (r !== undefined && r.member.kind === "type" && r.rest.length === 0) return unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name));
     }
     return null;
   }

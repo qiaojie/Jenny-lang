@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[dependencies]
+util = { path = "u" }

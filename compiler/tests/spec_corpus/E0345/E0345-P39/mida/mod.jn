@@ -1,0 +1,3 @@
+module mida
+import j_left
+pub fn make() -> j_left.Value { return j_left.parse() }

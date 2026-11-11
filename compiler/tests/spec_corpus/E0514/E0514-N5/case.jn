@@ -1,0 +1,9 @@
+// case: E0514-N5
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：用户包里写 `module std.*`，首段 `std` 是保留名，E0514
+// expect: E0514
+// mode: run
+// milestone: M4
+
+module case
+
+pub fn go() -> i64 { return 1 }

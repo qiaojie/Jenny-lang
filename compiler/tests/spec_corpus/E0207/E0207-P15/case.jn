@@ -1,0 +1,14 @@
+// case: E0207-P15
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：E0207-N30 的同构正例——acme 的 pick 只借第 1 个参数，传局部视图作第 2 参合法
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import acme_json
+import simd_json
+
+pub fn ok(n: isize, p: []u8) -> []u8 {
+  val s: []u8 = new stack [n]u8 { fill: 1 }
+  return acme_json.pick(p, s)
+}

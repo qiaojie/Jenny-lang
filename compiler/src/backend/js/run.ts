@@ -20,8 +20,13 @@ import {
   Violation,
 } from "../../../runtime/jrt.ts";
 import { dictTmpl, type GenInput, generateJs } from "./gen.ts";
-import { lowerType } from "../../core/lower.ts";
-import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeExpr } from "../../frontend/surface_ast.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
+import { loadPackage, reachableModules, type LoadedPackage } from "../../module/package.ts";
+import { coreOf, lowerType } from "../../core/lower.ts";
+import { moduleKeyOf } from "../../core/ast.ts";
+import { declKeyOfDecl, modKeyIn, unameOfKey } from "../../verify/type_names.ts";
+import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
 
 /** 不支持的构造（生成器桩），归“不可执行” */
 export class Unrunnable extends Error {}
@@ -100,8 +105,8 @@ export interface Loaded {
   readonly unsupported: readonly string[];
 }
 
-export function load(inputs: readonly GenInput[], budget = 1_000_000): Loaded {
-  const { code, unsupported, typeQuery } = generateJs(inputs);
+export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: LoadedPackage | null = null): Loaded {
+  const { code, unsupported, typeQuery } = generateJs(inputs, pkg);
   const install = runInNewContext(`(function () {\n${code}\n})()`, {}) as (
     rt: Runtime,
     j: typeof J,
@@ -164,14 +169,26 @@ export interface Decls {
   readonly enums: Map<string, EnumDecl | ErrorDecl>;
 }
 
+/**
+ * 驱动按运行期登记的名字造值：声明名在这次装载的全部类型里重复时，登记名是带模块的唯一名（`Msg~case`），
+ * 类型名节点上名字解析写的身份键（装载 / 生成时已写）换成它；没有身份的（内建、泛型形参）取写法
+ */
+function driverTypeName(t: TypeName): string {
+  const core = lowerType(t) as { declKey?: string };
+  return core.declKey !== undefined ? unameOfKey(core.declKey) : (t.path[0] ?? "");
+}
+
 export function collectDecls(asts: readonly ModuleFile[]): Decls {
   const d: Decls = { fns: new Map(), structs: new Map(), enums: new Map() };
-  for (const ast of asts) {
+  const cores = asts.map((a) => coreOf(a));
+  const headKey = cores[0] !== undefined ? moduleKeyOf(cores[0]) : "<main>";
+  for (const [i, ast] of asts.entries()) {
+    const un = (name: string): string => unameOfKey(declKeyOfDecl(modKeyIn(cores[i]!, headKey), name));
     for (const it of ast.items) {
       // 两个模块里同名的函数都要能被驱动：后来者换个键（`名#序号`），`fns.values()` 仍是全部；按名取（`--fn`）取第一个
       if (it.kind === "FnDecl" && it.body !== null) d.fns.set(d.fns.has(it.name) ? `${it.name}#${d.fns.size}` : it.name, it);
-      if (it.kind === "StructDecl") d.structs.set(it.name, it);
-      if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") d.enums.set(it.name, it);
+      if (it.kind === "StructDecl") d.structs.set(un(it.name), it);
+      if (it.kind === "EnumDecl" || it.kind === "ErrorDecl") d.enums.set(un(it.name), it);
     }
   }
   return d;
@@ -187,7 +204,7 @@ export const VARIANTS = 4;
 function sampleDict(rt: Runtime, t: TypeExpr, d: Decls): Value {
   switch (t.kind) {
     case "TypeName": {
-      const n = t.path[t.path.length - 1] ?? "?";
+      const n = t.path.length === 1 ? driverTypeName(t) : (t.path[t.path.length - 1] ?? "?");
       const args = t.segArgs[t.segArgs.length - 1] ?? [];
       if (args.length === 0) return rt.dictOfType(n, DS);
       return rt.dictOfInst(n, args.map((a) => sampleDict(rt, a, d)), DS, null, null, dictTmpl(lowerType(t), n));
@@ -254,7 +271,7 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
   switch (t.kind) {
     case "TypeName": {
       if (t.path.length !== 1) throw new NoDriver(`路径类型 ${t.path.join(".")}`);
-      const n = t.path[0] ?? "";
+      const n = driverTypeName(t);
       const args = t.segArgs[t.segArgs.length - 1] ?? [];
       const k = variant % VARIANTS;
       if (INT_NAMES.has(n)) {
@@ -371,4 +388,23 @@ function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: Te
     return undefined;
   });
   return { outcome, value: captured };
+}
+
+/**
+ * 与 `jenny run` 同一套装载（台账 D66、D60）：以入口文件装载包，把 import 闭包可达的依赖模块（及同干配对文件）解析成额外输入，
+ * 连同包图交给 `load`——工具（差分、语料执行门禁）用它跑带依赖包的单元，依赖里的函数不再是未初始化的槽。
+ * `own` 是单元自己已解析的文件（不重复解析）
+ */
+export function dependencyInputs(entry: string, own: readonly string[]): { extra: GenInput[]; pkg: LoadedPackage } {
+  const pkg = loadPackage(entry);
+  const seen = new Set(own.map((f) => resolvePath(f)));
+  const extra: GenInput[] = [];
+  for (const m of reachableModules(pkg)) {
+    for (const p of [m.path, m.bpPath, m.implPath]) {
+      if (p == null || seen.has(resolvePath(p)) || !existsSync(p)) continue;
+      seen.add(resolvePath(p));
+      extra.push(...parseSource(readFileSync(p, "utf8"), p).inputs);
+    }
+  }
+  return { extra, pkg };
 }

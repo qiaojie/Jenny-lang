@@ -1,0 +1,4 @@
+[package]
+name = "@simd/json"
+allow_effects = ["IO"]
+[dependencies]

@@ -1,0 +1,5 @@
+[package]
+name = "midb"
+
+[dependencies]
+util = { path = "../uy" }

@@ -13,6 +13,7 @@ import type {
   TypeExpr,
   TypeName,
 } from "../core/ast.ts";
+import { posix } from "node:path";
 import { lastTypeArgs } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 
@@ -66,6 +67,8 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
 ]);
 
 export interface TypeQueryContext {
+  /** 本次构建入口模块所属的包（`PkgId`）：`typeid<T>()` 散列输入里的本地路径包标识按它归一成相对路径（用户 2026-11-11 裁定选项 B），不把本机绝对路径放进散列 */
+  readonly pkgRootId?: string;
   /** 当前模块限定前缀（单文件模式为 `"<main>"`，包模式为 `"<pkg_id>::<mod_path>"`） */
   readonly pkgModPrefix?: string;
   /** 目标平台指针字节宽度（默认 8 = 64 位；4 = 32 位，驱动 isize/usize 与指针类布局） */
@@ -772,13 +775,31 @@ export function canonicalTypeParts(
       // 成员导入的 `IoError`）得到同一个 `typeid`。没有身份的节点（检查器之外直接构造的类型）按写法里的前缀
       const keyed = t.declKey !== undefined ? splitDeclKey(t.declKey) : null;
       if (keyed !== null) {
-        const mod = keyed.mod === "<main>" ? "<main>" : `<main>::${keyed.mod}`;
+        const mod = keyed.mod === "<main>" ? "<main>" : keyed.mod.includes("::") ? hashModKey(keyed.mod, ctx.pkgRootId) : `<main>::${keyed.mod}`;
         return { pkgModKey: mod, canonicalKey: `${keyed.name}${argsSuffix}` };
       }
       const pkgModKey = t.path.length > 1 ? `<main>::${t.path.slice(0, -1).join(".")}` : (ctx.pkgModPrefix ?? "<main>");
       return { pkgModKey, canonicalKey: `${declName}${argsSuffix}` };
     }
   }
+}
+
+/**
+ * `typeid<T>()` 散列用的包级模块键（R3 选项 B）：`path:<绝对路径>` 的本地包标识换成相对入口包根的正斜杠路径（入口根包自身是 `path:.`）；
+ * 标准库 `std` 与无清单模式的键原样。内部查表和 `E0513` 仍用绝对路径的键，只有送进散列的串归一
+ */
+export function hashModKey(mod: string, rootPkgId: string | undefined): string {
+  const q = mod.startsWith("?");
+  const body = q ? mod.slice(1) : mod;
+  const i = body.indexOf("::");
+  if (i < 0) return mod;
+  const pid = body.slice(0, i);
+  let shown = pid;
+  if (pid.startsWith("path:") && rootPkgId !== undefined && rootPkgId.startsWith("path:")) {
+    const rel = posix.relative(rootPkgId.slice(5), pid.slice(5));
+    shown = `path:${rel === "" ? "." : rel}`;
+  }
+  return `${q ? "?" : ""}${shown}::${body.slice(i + 2)}`;
 }
 
 /** 身份键 `<模块键>:<名>` / `?<路径>.<名>` 拆成模块与声明名；没有模块部分（内建名）返回 null */

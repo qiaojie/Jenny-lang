@@ -1,0 +1,7 @@
+module json
+pub struct Value { pub a: i64 }
+pub fn parse() -> Value { return Value { a: 42 } }
+pub fn consume(v: Value) -> i64 { return v.a }
+impl Value {
+  pub fn enc(self) -> i64 { return self.a }
+}

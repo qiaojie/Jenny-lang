@@ -1,0 +1,5 @@
+[package]
+name = "@evil/json"
+
+[dependencies]
+victim_json = { path = "victim" }

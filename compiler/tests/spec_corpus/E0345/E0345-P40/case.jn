@@ -1,0 +1,21 @@
+// case: E0345-P40
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：typeid 互异，泛型函数里的 typeid<T>() 与静态一致；同名模块同名类型的 dyn 擦除后 dyn_type_id 对得上
+// expect: -
+// mode: run
+// milestone: M4
+// exec: driver 泛型函数 dyn_id 驱动合成不出实参（main 已真执行，泛型字典路径另由 pkg_identity_tests 断言）
+
+module case
+import acme_json
+import simd_json
+
+fn dyn_id<T>(x: T) -> u64 { return typeid<T>() }
+
+pub fn main() -> i64 {
+  val av: acme_json.Value = acme_json.parse()
+  val sv: simd_json.Value = simd_json.parse()
+  assert(typeid<acme_json.Value>() != typeid<simd_json.Value>())
+  assert(dyn_id(av) == typeid<acme_json.Value>())
+  assert(dyn_id(sv) == typeid<simd_json.Value>())
+  return 0
+}

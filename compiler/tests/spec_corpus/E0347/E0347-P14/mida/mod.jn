@@ -1,0 +1,3 @@
+module mida
+import util
+pub fn a() -> i64 { return util.f() }

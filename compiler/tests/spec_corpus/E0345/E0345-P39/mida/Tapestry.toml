@@ -1,0 +1,5 @@
+[package]
+name = "mida"
+
+[dependencies]
+j_left = { path = "../acme" }

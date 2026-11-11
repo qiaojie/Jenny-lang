@@ -75,7 +75,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "pkgModKey", "pkgId"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -166,14 +166,55 @@ export interface TypeName extends Node {
 /** 单文件（没有 `module` 头）单元的模块键（next/01 §2.2 的 `<main>`） */
 export const MAIN_MODULE_KEY = "<main>";
 
-/** 类型身份键的唯一拼法：`<模块键>:<声明名>`。将来键里加 `pkg_id` 只改这一处（设计 §3.1 第 4 条） */
+/** 类型身份键的唯一拼法：`<包级模块键>:<声明名>`。声明名只含字母数字下划线，不含 `:`，所以键可用 `splitDeclKey`（`lastIndexOf(":")`）无损拆开 */
 export function declKeyOf(modKey: string, name: string): string {
   return `${modKey}:${name}`;
 }
 
-/** 一个文件的模块键：`module` 头的点分路径，没有头取 `<main>` */
-export function moduleKeyOf(file: { readonly module?: { readonly path: readonly string[] } | null }): string {
+/** `DeclKey` 拆成包级模块键与声明名；不是已装载声明的键（内建名、`?` 未装载键）返回 null */
+export function splitDeclKey(key: string): { readonly modKey: string; readonly name: string } | null {
+  if (key.startsWith("?")) return null;
+  const i = key.lastIndexOf(":");
+  return i < 0 ? null : { modKey: key.slice(0, i), name: key.slice(i + 1) };
+}
+
+/** 包级模块键的唯一拼法（next/01 §2.2 `<pkg_id>::<mod_path>`）：无清单模式（`pkgId === ""`）不带包前缀；没有 `module` 头的取 `<main>` */
+export function pkgModKeyOf(pkgId: string, modPath: string | null): string {
+  const mp = modPath !== null && modPath !== "" ? modPath : MAIN_MODULE_KEY;
+  return pkgId === "" ? mp : `${pkgId}::${mp}`;
+}
+
+/** 包级模块键拆成 `(pkgId, modPath)`；没有 `::` 的是无清单模式的键（包身份 `""`） */
+export function splitPkgModKey(key: string): { readonly pkgId: string; readonly modPath: string } {
+  const i = key.indexOf("::");
+  return i < 0 ? { pkgId: "", modPath: key } : { pkgId: key.slice(0, i), modPath: key.slice(i + 2) };
+}
+
+/**
+ * 一个文件的包级模块键：装载进包的文件取 `stampModuleIdentity` 写的键；没装载的取 `module` 头的点分路径，没有头取 `<main>`（next/01 §2.2）
+ */
+export function moduleKeyOf(file: { readonly module?: { readonly path: readonly string[] } | null; readonly pkgModKey?: string }): string {
+  if (file.pkgModKey !== undefined) return file.pkgModKey;
   return file.module !== null && file.module !== undefined && file.module.path.length > 0 ? file.module.path.join(".") : MAIN_MODULE_KEY;
+}
+
+/** 同一个单元里的文件（被检文件与它的配对蓝图）的模块键：打过标的取自己的键；没打标又有 `module` 头的取头；没有头的（配对段）取单元的 `headKey` */
+export function moduleKeyIn(f: { readonly module?: { readonly path: readonly string[] } | null; readonly pkgModKey?: string }, headKey: string): string {
+  return f.pkgModKey !== undefined || (f.module !== null && f.module !== undefined) ? moduleKeyOf(f) : headKey;
+}
+
+/**
+ * 给文件写模块身份（唯一的写入点）。同一个文件对象重复盖章时值必须相同——不同包上下文复用同一个节点会把
+ * 别的包的键写进来，这是内部错误，立即抛（设计 T3a-m4、防线 FC-5）
+ */
+export function stampModuleIdentity(file: ModuleFile, pkgId: string, pkgModKey: string): void {
+  if (file.pkgModKey !== undefined || file.pkgId !== undefined) {
+    if (file.pkgId === pkgId && file.pkgModKey === pkgModKey) return;
+    throw new Error(`内部错误：模块身份重复盖章且不一致——已有 (${file.pkgId ?? ""}, ${file.pkgModKey ?? ""})，又要写 (${pkgId}, ${pkgModKey})`);
+  }
+  const w = file as { pkgId?: string; pkgModKey?: string };
+  w.pkgId = pkgId;
+  w.pkgModKey = pkgModKey;
 }
 
 /**
@@ -974,6 +1015,10 @@ export interface ModuleFile extends Node {
   readonly kind: "ModuleFile";
   readonly module: ModuleDecl | null;
   readonly items: readonly TopDecl[];
+  /** 模块所属包的身份（`PkgId`，`module/package.ts` 唯一铸造；无清单单文件模式是 `""`）。由 `stampModuleIdentity` 写，未装载进包的文件没有 */
+  readonly pkgId?: string;
+  /** 包级模块键（`PkgModKey`，next/01 §2.2 的 `<pkg_id>::<mod_path>`；无清单模式不带包前缀）。由 `stampModuleIdentity` 写 */
+  readonly pkgModKey?: string;
 }
 
 // ---------------------------------------------------------------------------

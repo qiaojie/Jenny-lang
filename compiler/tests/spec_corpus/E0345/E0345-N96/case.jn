@@ -1,0 +1,11 @@
+// case: E0345-N96
+// spec: surface/02 §4.3、§7 第 7 条；next/01 §2.2（S2.1c T3b，台账 D60）：菱形异源——mida 的 json 指向 acme、midb 的 json 指向 simd，跨包传 Value，E0345
+// expect: E0345
+// mode: run
+// milestone: M4
+
+module case
+import mida
+import midb
+
+pub fn go() -> i64 { return midb.take_b(mida.make_a()) }

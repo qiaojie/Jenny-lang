@@ -8,10 +8,28 @@
 // ============================================================================
 
 import { coreOf } from "../core/lower.ts";
-import { moduleKeyOf } from "../core/ast.ts";
+import { moduleKeyOf, stampModuleIdentity } from "../core/ast.ts";
 import type { ModuleFile, TypeName } from "../core/ast.ts";
-import { packageOf, type LoadedPackage } from "../module/package.ts";
+import * as nodePath from "node:path";
+import { resolveImportInPkg, type LoadedPackage } from "../module/package.ts";
+import { flatScope, type PackageScope } from "./module_paths.ts";
 import { resolveModule, stampTypes } from "./resolver.ts";
+
+/**
+ * 包的导入作用域：调用方包的名字空间里解析导入路径（`resolveImportInPkg`，设计 §2.3），命中的模块换成它的 Core 文件。
+ * 没有 `module` 头的模块不能被导入，按“包里没有这个模块”算。`sharedPackage` 为真时所有输入算同一个包（生成不判可见性）
+ */
+export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageScope {
+  return {
+    sharedPackage,
+    resolveImport: (callerPkgId, path) => {
+      const r = resolveImportInPkg(pkg, callerPkgId, path);
+      if (r.kind !== "module") return r;
+      if (r.mod.file.module == null) return { kind: "missing", message: `包 \`${path[0]}\` 里没有模块 \`${path.slice(1).join(".") || path[0]}\`` };
+      return { kind: "module", file: coreOf(r.mod.file) };
+    },
+  };
+}
 
 const stamped = new WeakMap<LoadedPackage, readonly TypeName[]>();
 
@@ -20,27 +38,48 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
   const done = stamped.get(pkg);
   if (done !== undefined) return done;
   const allMods = pkg.modules.map((m) => coreOf(m.file));
-  const modPkgs = new Map<ModuleFile, string>(pkg.modules.map((m, i): [ModuleFile, string] => [allMods[i]!, packageOf(m)]));
+  const scope = scopeForPkg(pkg);
   const unstamped: TypeName[] = [];
   for (let i = 0; i < pkg.modules.length; i++) {
-    unstamped.push(...stampTypes(allMods[i]!, allMods.filter((_, j) => j !== i), { current: packageOf(pkg.modules[i]!), of: modPkgs }));
+    unstamped.push(...stampTypes(allMods[i]!, allMods.filter((_, j) => j !== i), scope));
   }
   stamped.set(pkg, unstamped);
   return unstamped;
 }
 
 /**
- * 生成用：给一次 `generateJs` 的全部输入（同一个 VM 里装载的模块，`jenny run` 不经检查器）写类型身份。视角是各输入自己的导入；
- * 输入彼此都算同一个包（运行期不判可见性）；模块键相同的输入（`.jni` 蓝图与它配对的 `.jn`）互为蓝图
+ * 生成用：把输入文件的模块身份对上装载进来的包图（按文件路径找 `LoadedModule`，写它的 `pkgId` / `pkgModKey`）。
+ * 同一个物理文件的各围栏段是同一个模块；找不到的输入（内存里造的）保持不带身份
  */
-export function stampInputs(files: readonly ModuleFile[]): readonly TypeName[] {
-  const same = new Map<ModuleFile, string>(files.map((f): [ModuleFile, string] => [f, "<gen>"]));
+export function stampInputIdentity(files: readonly ModuleFile[], pkg: LoadedPackage): void {
+  const byFile = new Map<string, (typeof pkg.modules)[number]>();
+  for (const m of pkg.modules) {
+    for (const path of [m.path, m.bpPath, m.implPath]) if (path != null) byFile.set(path, m);
+  }
+  for (const f of files) {
+    const m = byFile.get(resolveAbs(f.span.file));
+    if (m !== undefined) stampModuleIdentity(f, m.pkgId, m.pkgModKey);
+  }
+}
+
+function resolveAbs(p: string): string {
+  return nodePath.resolve(p);
+}
+
+/**
+ * 生成用：给一次 `generateJs` 的全部输入（同一个 VM 里装载的模块，`jenny run` 不经检查器）写类型身份。视角是各输入自己的导入；
+ * 输入彼此都算同一个包（运行期不判可见性）；模块键相同的输入（`.jni` 蓝图与它配对的 `.jn`）互为蓝图。
+ * 给了包图时，各输入按自己所属包的名字空间解析导入（多包执行不串）；没给时按各输入 `module` 头的点分路径查
+ */
+export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | null = null): readonly TypeName[] {
+  if (pkg !== null) stampInputIdentity(files, pkg);
+  const scope: PackageScope = pkg !== null ? scopeForPkg(pkg, true) : { ...flatScope(files), sharedPackage: true };
   const unstamped: TypeName[] = [];
   for (const f of files) {
     const key = moduleKeyOf(f);
     const pair = files.filter((g) => g !== f && f.module !== null && g.module !== null && moduleKeyOf(g) === key);
     const rest = files.filter((g) => g !== f && !pair.includes(g));
-    unstamped.push(...resolveModule(f, pair, rest, { current: "<gen>", of: same }, true).unstamped);
+    unstamped.push(...resolveModule(f, pair, rest, scope, true).unstamped);
   }
   return unstamped;
 }

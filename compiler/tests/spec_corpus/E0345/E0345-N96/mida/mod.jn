@@ -1,0 +1,3 @@
+module mida
+import json
+pub fn make_a() -> json.Value { return json.parse() }

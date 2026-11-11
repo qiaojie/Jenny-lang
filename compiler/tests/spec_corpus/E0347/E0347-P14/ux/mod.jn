@@ -1,0 +1,2 @@
+module ux
+pub fn f() -> i64 { return 1 }

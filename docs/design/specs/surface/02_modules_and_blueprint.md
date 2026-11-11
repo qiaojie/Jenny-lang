@@ -58,7 +58,7 @@
 
 ### 4.2 逻辑模块路径、物理文件映射与模块级可见性（`vis`）
 设包名为 `<pkg>`（取自 `[package].name`，缺省取包目录名）：
-- **显式模块映射表 `[modules]`**：`Tapestry.toml` 可通过 `[modules]` 表显式声明模块逻辑路径、物理相对路径与模块级可见性 `vis = "pub" | "pkg"`（路径不存在、重复映射或 `vis` 取值非法报 `E0514_INVALID_PACKAGE_MANIFEST`）；
+- **显式模块映射表 `[modules]`**：`Tapestry.toml` 可通过 `[modules]` 表显式声明模块逻辑路径、物理相对路径与模块级可见性 `vis = "pub" | "pkg"`（路径不存在、`[modules]` 表内重复键、两个键指向同一个模块文件，或 `vis` 取值非法报 `E0514_INVALID_PACKAGE_MANIFEST`；文件顶部的 `module` 头与 `[modules]` 逻辑名不一致——既不等于 `<键>` 也不等于 `<pkg>.<键>`——报 `E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`，2026-11-11 `S2.1c T3b`，台账 D60）；
 - **缺省约定映射**：未写 `[modules]`（或未列入的模块）按包根目录树扫描 `.jni` / `.jn`——包根下的 `mod.jni` / `pkg.jni` 映射为根模块 `<pkg>`，子路径 `<a>/<b>.jni`（或 `src/<a>/<b>.jni`）映射为 `<pkg>.<a>.<b>`（根包内亦兼容省略 `<pkg>.` 前缀的相对模块名 `<a>.<b>`）；
 - **模块级可见性缺省规则**：
   - 根模块 `<pkg>` 缺省为 `vis = "pub"`；
@@ -90,7 +90,10 @@ libm = { headers = ["math.h"], effects = [] }
 ```
 
 - **包唯一标识（`pkg_id`）与可见性隔离**：
-  - 本地路径包（根包或 `{ path = "..." }` 依赖）的唯一标识为 `path:<规范化绝对路径>`；版本库依赖（`{ version = "x.y.z" }`）的唯一标识为 `<name>@<version>`；
+  - 本地路径包（根包或 `{ path = "..." }` 依赖）的唯一标识为 `path:<规范化绝对路径>`（真实路径、正斜杠、盘符小写）；版本库依赖（`{ version = "x.y.z" }`）的唯一标识为 `<name>@<version>`；无清单单文件模式没有包容器，标识为空串；
+  - 标准库 `std` 是工具链内置包（2026-11-11 `S2.1c T3b` 用户裁定 R4）：标识固定为 `"std"`，任何包 `import std.<submod>` 都不必在 `[dependencies]` 声明；`std` 是保留名——`[dependencies]` 不得把它绑到别的目录，用户包的 `module` 首段不得取 `std`（报 `E0514`）；
+  - **包级模块键** `<pkg_id>::<mod_path>`（`next/01 §2.2`）与**声明身份键** `<包级模块键>:<声明名>` 是编译器内部全部类型 / 函数 / 方法表的键：同名的 `module json` 在不同包里是不同的模块，其中同名的类型、函数、错误互不相同；没有 `module` 头的模块取 `<main>`；
+  - `typeid<T>()` 与错误码（`core/04 §1.1`）的散列输入里，本地路径包的标识换成**相对本次构建入口包根**的正斜杠路径（入口根包自身为 `path:.`，依赖如 `path:deps/acme`），不把本机绝对路径放进散列；因此同一份工程在不同检出目录下 `typeid` 相同；同一个本地库“独立作为根包构建”与“作为依赖构建”时散列不同，这是预期的（跨构建稳定的发布包标识用 `<name>@<version>`）；
   - `pkg` 级符号与 `vis = "pkg"` 子模块的同包判定、以及 `next/01 §1.4` 包级孤儿规则（`E0513_ORPHAN_IMPL`）严格比较 `pkg_id` 相等性，不同路径的同名包互不穿透。
 - **`pub import` 门面重导出的伴随可见性**：
   - 当门面模块通过 `pub import sub.mod.{MyStruct, MyError, my_fn}` 重导出符号时，下游导入 `pkg.{MyStruct, MyError, my_fn}` 同时获得 `my_fn` 的函数签名与 `FlowImpl` 摘要、`MyStruct` 的公开字段及其在被重导出模块中声明的全部 `pub fn` 固有方法与 `impl Trait for MyStruct` 实例、以及 `MyError` / `enum` 的全部变体构造器。
@@ -186,6 +189,7 @@ test "fifo_and_full_guard" {
 > 拍板与论证见 [路径分隔符统一提案](../../../plan/archive/dot_path_unification_proposal.md)；文法见 [next/00 附录 A](../next/00_syntax_and_control_flow.md) `ModulePath` / `ImportDecl` / `TypePath`。
 
 1. **`.` 是唯一路径分隔符**：模块路径、导入（`import std.io.{read, write}`）、模块成员（`http.get(url)`）、类型成员（变体 `RingError.Full`、关联函数 `Vec.new()`、关联常量、关联类型 `T.Item`）、字段与方法一律用 `.`。`::` 已删除，出现即报 `E0110`，解析器按 `.` 恢复后继续报告后续错误。
+1a. **导入只在调用方包自己的名字空间里解析**（2026-11-11 `S2.1c T3b`，台账 D60；用户裁定 R2）：包 `P` 里 `import <首段>.…` 的首段只能是三类之一——内置 `std`；`P` 自己 `Tapestry.toml` `[dependencies]` 声明的局部别名（被调包内部 `module` 头怎么写、它自己依赖了谁，调用方都看不见，传递依赖不能直接导入）；`P` 自己的模块。其余一律报 `E0347_UNDECLARED_NAME`，不当作蓝图不可用的外部模块放行；`[dependencies]` 声明了但没有本地 `path` 的外部依赖（如 `ext = "1.0.0"`）保留蓝图不可用的外部成员通道。`[dependencies]` 的别名不得与本包 `<pkg>` 名或本包任一模块的首段同名（`E0514`）。无清单单文件模式没有包，多段导入仍是蓝图不可用的外部模块。同一个包里两个文件声明同一个 `module` 路径、同干 `.jni` 与 `.jn` 的 `module` 头不一致，报 `E0501`。
 2. **名字四类**：
    - **值绑定**：局部 `val` / `var`、形参、`self`、闭包捕获项与形参、`for` 绑定、模式绑定（`match` 分支、`if x is P(v)`、`guard … is`、解构）、`catch e`；
    - **值声明**：本模块的自由函数与常量，以及成员导入引入的绑定（`import std.io.{read}` 中的 `read`）；

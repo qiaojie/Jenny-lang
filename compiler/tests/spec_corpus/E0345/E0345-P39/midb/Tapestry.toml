@@ -1,0 +1,5 @@
+[package]
+name = "midb"
+
+[dependencies]
+j_right = { path = "../acme" }

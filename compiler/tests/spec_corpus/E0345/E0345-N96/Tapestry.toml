@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[dependencies]
+mida = { path = "mida" }
+midb = { path = "midb" }

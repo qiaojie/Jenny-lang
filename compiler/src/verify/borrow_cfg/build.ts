@@ -213,11 +213,11 @@ function opaquePath(e: Expr & { kind: "FieldExpr" }): readonly string[] | null {
   if (cur.kind === "IdentExpr") head = identName(cur);
   else if (cur.kind === "SelfExpr") head = "self";
   else return null;
-  // 链里解析到类型的节点（模块限定的类型成员）：其前缀整体换成类型的唯一名
+  // 链里解析到类型或函数的节点（模块限定的成员）：其前缀整体换成声明的唯一名（`a.mk()` 的 `mk` 按声明区分，不按调用处写的模块别名）
   for (let i = 0; i < links.length; i++) {
     const r = chainRefs.get(links[i]!);
-    if (r !== undefined && r.member.kind === "type" && r.rest.length === 0) {
-      return [unameOfKey(declKeyOfDecl(r.member.modPath, r.member.name)), ...links.slice(i + 1).map((l) => l.name)];
+    if (r !== undefined && (r.member.kind === "type" || r.member.kind === "fn") && r.rest.length === 0) {
+      return [unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name)), ...links.slice(i + 1).map((l) => l.name)];
     }
   }
   return [head, ...links.map((l) => l.name)];
@@ -1014,6 +1014,7 @@ function registerSig(
   implCtx: { readonly implId: string; readonly target: CoreType; readonly implTps: readonly string[] } | null,
   viaDefault: boolean,
   tab: SigTables,
+  freeKey: string | null = null,
 ): void {
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1046,7 +1047,7 @@ function registerSig(
       if (isDrop) pushBucket(tab.userDrop, owner, ms);
       return;
     }
-    tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : fn.name, sig);
+    tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : (freeKey ?? fn.name), sig);
   } finally {
     selfAlias = prevAlias;
   }
@@ -1101,11 +1102,14 @@ export function buildBorrowCfg(
   opaque: ReadonlySet<object> = new Set(),
   externalDecls: readonly ModuleFile[] = [],
   declRefs: ReadonlyMap<object, DeclRef> = new Map(),
+  nameFiles?: readonly ModuleFile[],
+  pkgLabels?: ReadonlyMap<string, string>,
 ): BcModule {
   opaquePaths = opaque;
   chainRefs = declRefs;
-  // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同
-  installNameTable([file, ...externalDecls]);
+  // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同。
+  // 依赖模块的流摘要与被检单元用同一个文件集（`nameFiles`）建表，两处的唯一名一致，摘要的键才对得上（跨包同名函数 / 类型不串）
+  installNameTable(nameFiles ?? [file, ...externalDecls], [], pkgLabels);
   const headKey = moduleKeyOf(file);
   const U = (mod: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyIn(mod, headKey), name));
   // 窄化临时名按每次构造从 0 编号（S4 设计 §4.5：模块级计数跨调用递增，会让同一输入的产物随调用次数变化）
@@ -1202,7 +1206,7 @@ export function buildBorrowCfg(
           enumNames.add(U(mod, item.name));
           break;
         case "FnDecl":
-          registerSig(item, null, null, null, false, tab);
+          registerSig(item, null, null, null, false, tab, U(mod, item.name));
           if (mod !== file && modShort !== null && modShort !== "") {
             registerSig(item, modShort, null, null, false, tab);
           }
@@ -1253,7 +1257,7 @@ export function buildBorrowCfg(
   for (const item of file.items) {
     switch (item.kind) {
       case "FnDecl":
-        pushFn(item, null, null, [], fns);
+        pushFn(item, null, null, [], fns, U(file, item.name));
         break;
       case "ImplDecl": {
         const owner = implOwner(item);

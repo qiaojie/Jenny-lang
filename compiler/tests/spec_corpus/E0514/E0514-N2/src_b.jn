@@ -1,0 +1,2 @@
+module case.dup2
+pub fn two() -> i64 { return 2 }

@@ -694,11 +694,11 @@ fn run_major1() -> isize {
   assert.deepEqual(gen.unsupported, []);
 
   // 1. 验证生成 JS 含有 __ts_T / __ts_U / __ts_W 见证索引形参与 switch (__ts_...) 静态分派
-  assert.ok(gen.code.includes("function F_f_a(__td0, __ts_T, a0)"));
-  assert.ok(gen.code.includes("function F_f_b(__td0, __ts_T, a0)"));
+  assert.ok(gen.code.includes("function F_f__a(__td0, __ts_T, a0)"));
+  assert.ok(gen.code.includes("function F_f__b(__td0, __ts_T, a0)"));
   assert.ok(gen.code.includes("switch (__ts_T)"));
   // 2. 验证 OrderA (i64 | i32) 与 OrderB (i32 | i64) 按典范序归一化后 0 -> i32 (4n), 1 -> i64 (8n) 完全一致
-  assert.ok(gen.code.includes("function F_pair_size(__td0, __td1, __ts_T, __ts_W, a0, a1)"));
+  assert.ok(gen.code.includes("function F_pair__size(__td0, __td1, __ts_T, __ts_W, a0, a1)"));
   // 3. 验证 mid<U: Small> -> leaf<T: Big> 生成静态重映射表 const __map_U_T = [1, 2]; 并传递 __map_U_T[__ts_U]
   assert.ok(gen.code.includes("const __map_U_T = [1, 2];"));
   assert.ok(gen.code.includes("__map_U_T[__ts_U]"));

@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[dependencies]
+ghost = { path = "does_not_exist" }

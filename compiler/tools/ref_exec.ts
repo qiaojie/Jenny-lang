@@ -21,7 +21,9 @@
 // ============================================================================
 
 import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome, type Verdict } from "../src/backend/js/corpus.ts";
-import { collectDecls, drive, load, runOne, type TestOutcome } from "../src/backend/js/run.ts";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { collectDecls, dependencyInputs, drive, load, runOne, type TestOutcome } from "../src/backend/js/run.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 
 interface Result {
@@ -37,7 +39,9 @@ function execute(u: Unit, asts: ModuleFile[]): TestOutcome[] {
   const inputs = asts.map((ast) => ({ file: ast.span.file, ast }));
   let ld;
   try {
-    ld = load(inputs, 200_000);
+    // 带依赖包的单元与 `jenny run` 同样装载依赖模块和包图（台账 D60）
+    const dep = u.src !== undefined ? dependencyInputs(statSync(u.src).isDirectory() ? join(u.src, "case.jn") : u.src, inputs.map((i) => i.file)) : null;
+    ld = load([...inputs, ...(dep?.extra ?? [])], 200_000, dep?.pkg ?? null);
   } catch (e) {
     return [{ name: u.id, kind: "unrunnable", detail: `装载失败：${(e as Error).message}` }];
   }

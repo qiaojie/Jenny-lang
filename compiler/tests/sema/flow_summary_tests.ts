@@ -407,7 +407,7 @@ test("T29 pkg_id 唯一性：不同路径包同名 [package].name 不得互相�
     );
     writeFileSync(
       join(dir, "dep", "api.jn"),
-      `module dep.api\npkg fn secret() -> i64 { return 7 }\npub trait ForeignTrait {}\npub struct ForeignType { v: i64 }\n`,
+      `module spoof.api\npkg fn secret() -> i64 { return 7 }\npub trait ForeignTrait {}\npub struct ForeignType { v: i64 }\n`,
     );
     const entry = join(dir, "main.jn");
     const mainSrc = `module main\nimport dep.api.{secret, ForeignTrait, ForeignType}\nimpl ForeignTrait for ForeignType {}\nfn run() -> i64 { return secret() }\n`;

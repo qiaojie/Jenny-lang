@@ -489,8 +489,12 @@ export class Runtime {
 
   private readonly errors = new Map<string, ErrorDesc>();
 
-  defineError(name: string, desc: ErrorDesc, meta?: TypeLayoutMeta): void {
+  /** `codeName`：同名异源的错误类型在错误码散列里用的限定名（包身份已归一成相对入口包根的形式，不含本机路径）；省略时散列登记名 */
+  private readonly errorCodeNames = new Map<string, string>();
+
+  defineError(name: string, desc: ErrorDesc, meta?: TypeLayoutMeta, codeName?: string): void {
     this.errors.set(name, desc);
+    if (codeName !== undefined) this.errorCodeNames.set(name, codeName);
     if (meta?.size !== undefined && meta.align !== undefined && meta.id !== undefined) {
       this.typeMeta.set(name, { size: meta.size, align: meta.align, id: meta.id });
     }
@@ -978,7 +982,7 @@ export class Runtime {
       head: name,
     };
     // R9-B2：标识符名（标量、非泛型名义类型）即具体类型；其余（`Vec<i64>` 等按值猜出的名字）不明
-    return this.withTy(d, /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? { kind: "TypeName", path: [name], segArgs: [[]] } : null, `N:${name}`);
+    return this.withTy(d, /^[A-Za-z_][A-Za-z0-9_]*(~[^<>\[\]() ,]*)?$/.test(name) ? { kind: "TypeName", path: [name], segArgs: [[]] } : null, `N:${name}`);
   }
 
   dictOfType(name: string | null, site: string, allowedMethods?: readonly string[] | null, tmpl?: string): TypeDict {
@@ -3621,7 +3625,7 @@ export class Runtime {
         case "variant_name":
           return { k: "view", sb: { res: null, text: base.v }, buf: null, cells: [], lo: 0, hi: base.v.length };
         case "error_code":
-          return this.int(errorCode64(base.t, base.v), "i64");
+          return this.int(errorCode64(base.t, base.v, this.errorCodeNames.get(base.t)), "i64");
         case "to_any_error": {
           // E -> AnyError 消费接收者（own self，core/04 §2.3）并标记 AnyError 单所有权
           const outer = this.deref(this.take(recv, site), site);
@@ -4006,7 +4010,7 @@ function floatTotalKey64(x: number): bigint {
 
 const BUILTIN_ERR_NAMES = new Set(["BoundsError", "CastError", "StrError"]);
 
-function errorCode64(t: string, v: string): bigint {
-  const qName = BUILTIN_ERR_NAMES.has(t) ? `builtin.${t}` : t;
+function errorCode64(t: string, v: string, codeName?: string): bigint {
+  const qName = BUILTIN_ERR_NAMES.has(t) ? `builtin.${t}` : (codeName ?? t);
   return BigInt.asIntN(64, (fnv1a32(qName) << 32n) | fnv1a32(v));
 }
