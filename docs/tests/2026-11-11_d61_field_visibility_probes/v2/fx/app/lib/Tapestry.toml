@@ -1,0 +1,8 @@
+[package]
+name = "lib"
+
+[modules]
+a = { path = "a.jn", vis = "pub" }
+pa = { path = "pa.jn", vis = "pub" }
+ps = { path = "ps.jn", vis = "pub" }
+pj = { path = "pj.jn", vis = "pub" }

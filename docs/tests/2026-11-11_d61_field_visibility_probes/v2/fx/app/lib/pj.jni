@@ -1,0 +1,7 @@
+```jenny_decl
+module lib.pj
+
+struct Priv { a: i64 }
+
+pub fn one() -> i64
+```

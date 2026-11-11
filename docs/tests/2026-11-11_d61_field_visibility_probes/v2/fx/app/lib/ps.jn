@@ -1,0 +1,5 @@
+module lib.ps
+pub struct Sp { pub y: i64, x: i64 }
+pub struct Ty2 { pub x: bool }
+pub fn mks() -> Sp { return Sp { y: 1, x: 2 } }
+pub fn mkt() -> Ty2 { return Ty2 { x: true } }

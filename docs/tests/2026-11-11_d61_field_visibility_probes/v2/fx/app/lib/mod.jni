@@ -1,0 +1,8 @@
+```jenny_decl
+module lib
+
+pub import lib.a
+pub import lib.pa
+pub import lib.ps
+pub import lib.pj
+```

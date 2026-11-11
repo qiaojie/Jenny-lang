@@ -1,0 +1,67 @@
+--- a/compiler/src/verify/decl_check.ts	2026-11-11 10:53:57.414943046 +0000
++++ b/compiler/src/verify/decl_check.ts	2026-11-11 10:53:57.416975567 +0000
+@@ -455,6 +455,7 @@
+   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块
+   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
+   const modKeyOf = (f: ModuleFile): string => modKeyIn(f, headKey);
++  (globalThis as any).__d61head = headKey;
+   installNameTable(files);
+   /** 声明的唯一名：此后全部索引表（structs、enums、fns、`${宿主}.${成员}`……）都按它登记 */
+   const U = (f: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyOf(f), name));
+@@ -613,6 +614,7 @@
+         idx.localTypes.add(U(f, d.name));
+       }
+       if (d.kind === "StructDecl") {
++        ((globalThis as any).__d61decl ??= new WeakMap()).set(d, modKeyOf(f));
+         idx.structs.set(U(f, d.name), d);
+         for (const m of d.members) {
+           if (m.kind === "ConstDecl") idx.constDecls.set(`${U(f, d.name)}.${m.name}`, m);
+@@ -3887,6 +3889,7 @@
+         if (!ok) diag(E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
+         return;
+       }
++      { const sdF = idx.structs.get(tname); const fdF = sdF?.members.find((m) => m.kind === "FieldDecl" && m.name === c.name); if (sdF !== undefined && fdF !== undefined) { (globalThis as any).__d61 ??= []; (globalThis as any).__d61.push({ k: "fncall", struct: tname, sv: sdF.vis, field: c.name, fv: (fdF as any).vis, local: idx.localTypes.has(tname), site: siteOf(c.span), mod: (globalThis as any).__d61decl?.get(sdF), head: (globalThis as any).__d61head }); } }
+       if (idx.structs.has(tname) || idx.enums.has(tname)) {
+         if (
+           (c.name === "hash" || c.name === "eq" || c.name === "cmp") &&
+@@ -3981,6 +3984,7 @@
+             const st = idx.structs.get(cand);
+             return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
+           });
++          if (allHaveField) { for (const cand of cands) { const stH = idx.structs.get(cand)!; const fdH = stH.members.find((m) => m.kind === "FieldDecl" && m.name === e.name)!; (globalThis as any).__d61 ??= []; (globalThis as any).__d61.push({ k: "typeset", struct: cand, sv: stH.vis, field: e.name, fv: (fdH as any).vis, local: idx.localTypes.has(cand), site: siteOf(e.span), mod: (globalThis as any).__d61decl?.get(stH), head: (globalThis as any).__d61head }); } }
+           if (allHaveField) return;
+         }
+         diag(E0339, `类型形参 \`${tname}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+@@ -3995,6 +3999,8 @@
+       if (BUILTIN_HOSTS.has(tname)) {
+         diag(E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
+       } else if (idx.structs.has(tname) || idx.enums.has(tname)) {
++        { const sd0 = idx.structs.get(tname); const fd0 = sd0?.members.find((m) => m.kind === "FieldDecl" && m.name === e.name) as { vis: string | null } | undefined;
++          if (sd0 !== undefined && fd0 !== undefined) ((globalThis as any).__d61 ??= []).push({ k: "access", struct: tname, sv: sd0.vis, field: e.name, fv: fd0.vis, local: idx.localTypes.has(tname), site: siteOf(e.span), mod: (globalThis as any).__d61decl?.get(sd0), head: (globalThis as any).__d61head }); }
+         // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
+         if (!memberVisible(tname, e.name) && selectMemberProvider(idx, e.name, bt) === null) {
+           diag(E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
+@@ -4035,6 +4041,7 @@
+         if (cur.kind !== "TypeName") return null;
+         const st = idx.structs.get(nomName(cur));
+         const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
++        if (st !== undefined && f?.kind === "FieldDecl") ((globalThis as any).__d61 ??= []).push({ k: "write", struct: nomName(cur), sv: st.vis, field: seg.name, fv: f.vis, local: idx.localTypes.has(nomName(cur)), site: ((t as any).span ? siteOf((t as any).span) : "lvalue") + "#" + seg.name, mod: (globalThis as any).__d61decl?.get(st), head: (globalThis as any).__d61head });
+         cur = f?.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+       } else if (seg.kind === "index") {
+         if (cur.kind === "TypeName") {
+@@ -5047,6 +5054,7 @@
+           const st = idx.structs.get(patHeadName(p.type));
+           for (const f of p.record) {
+             const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
++            if (st !== undefined && sf !== undefined && (vi === null || vi === undefined)) { (globalThis as any).__d61 ??= []; (globalThis as any).__d61.push({ k: "pattern", struct: patHeadName(p.type), sv: st.vis, field: f.name, fv: (sf as any).vis, local: idx.localTypes.has(patHeadName(p.type)), site: siteOf((f as any).span ?? p.span), mod: (globalThis as any).__d61decl?.get(st), head: (globalThis as any).__d61head }); }
+             const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
+               ?? (sf && sf.kind === "FieldDecl" ? sf.type : missTy);
+             const ft = ownerTps.length
+@@ -5299,6 +5307,7 @@
+     const items = e.init.kind === "FieldInits"
+       ? e.init.items
+       : [{ kind: "FieldInit", name: "fill", value: e.init.value, span: e.init.value.span } as const];
++    if (st !== undefined) for (const fi of items) { const fd1 = (declFields ?? []).find((f) => f.name === fi.name) as { vis: string | null } | undefined; if (fd1 !== undefined) ((globalThis as any).__d61 ??= []).push({ k: "construct", struct: nomName(tn), sv: st.vis, field: fi.name, fv: fd1.vis, local: idx.localTypes.has(nomName(tn)), site: siteOf(fi.span), mod: (globalThis as any).__d61decl?.get(st), head: (globalThis as any).__d61head }); }
+     const declMap = new Map((declFields ?? []).map((f) => [f.name, f]));
+     const dup = new Set<string>();
+     for (const fi of items) {

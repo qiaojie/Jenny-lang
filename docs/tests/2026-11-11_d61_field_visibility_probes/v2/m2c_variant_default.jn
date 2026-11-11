@@ -1,0 +1,3 @@
+enum E { V { x: i64 = 1, y: i64 }, W }
+fn main() -> i64 { val e: E = E.V { y: 2 }
+  return match e { E.V { x: a, y: b } -> a * 10 + b  E.W -> 0 } }
