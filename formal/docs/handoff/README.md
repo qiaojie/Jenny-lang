@@ -1,10 +1,20 @@
 # `formal/docs/handoff/` —— 形式化线任务交接总索引
 
 > **隔离约定（2026-11-11 用户裁定）**：`formal` 分支上的所有计划、任务交接与任务日志统一存放在 `formal/docs/{plan,handoff,log}/` 下，避免与主线顶层 `docs/` 产生合并冲突。
+> **实施指派（2026-11-11 用户指定）**：以下 `F1`～`F5` 实施任务统一交由 **`grok-impl`** 执行（注意：根目录 `AGENTS.md` §1 默认去顶层 `docs/handoff/` 找交接文档，启动 `formal` 分支任务时请显式指向本目录路径 `formal/docs/handoff/<任务 ID>.md`）。
 > **总体计划**：[`formal_spec_verification_plan.md`](../plan/formal_spec_verification_plan.md)
 
-| 任务 ID | 对应形式化切片 | 助攻主线切片 | 交接文档 | 当前状态 |
-| :--- | :---: | :---: | :--- | :---: |
-| `T-20261111-formal-f1-f2` | `F1` + `F2` | `S2.2-0` + `S2.2`（`handle` / `borrow` / `rcheck`） | [`T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md) | 📋 待执行 |
-| `T-20261111-formal-f3` | `F3` | `S2.3`（`arena` / `KR` / 品牌检查消除） | [`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md) | 📋 待执行 |
-| `T-20261111-formal-f4-f5` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | 📋 待执行 |
+| 任务 ID | 接手方 | 对应形式化切片 | 助攻主线切片 | 交接文档 | 当前状态 |
+| :--- | :---: | :---: | :---: | :--- | :---: |
+| `T-20261111-formal-f1-f2` | `grok-impl` | `F1` + `F2` | `S2.2-0` + `S2.2`（`handle` / `borrow` / `rcheck`） | [`T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md) | 📋 待执行 |
+| `T-20261111-formal-f3` | `grok-impl` | `F3` | `S2.3`（`arena` / `KR` / 品牌检查消除） | [`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md) | 📋 待执行 |
+| `T-20261111-formal-f4-f5` | `grok-impl` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | 📋 待执行 |
+
+## `grok-impl` 执行环境与提交备忘
+
+1. **Lean 4 工具链路径**：[`lean-toolchain`](../../lean-toolchain) 锁定为 `leanprover/lean4:v4.35.0`。Windows PowerShell 下运行 `lake` 前加 `$env:PATH = "$env:USERPROFILE\.elan\bin;$env:PATH"`（Linux 下加 `export PATH="$HOME/.elan/bin:$PATH"`）。
+2. **`#print axioms` 审计**：PowerShell 管道默认带 UTF-16 BOM 会导致 `lean --stdin` 报首字符错误；请使用无 BOM UTF-8 临时文件执行 `lake env lean <tmp.lean>`（核验无 `sorryAx` 与自定义公理）。
+3. **提交与状态纪律**：
+   - Agent 标识固定写已登记的 **`grok-impl`**（勿自造后缀）；
+   - 实现提交用 `[grok-impl] feat(formal): ...`，任务日志与交接汇总用 `[grok-impl] docs(tasks): ...`，结尾均附 `Agent: grok-impl` 与 `Task: <任务 ID>`，不推送；
+   - 按 `AGENTS.md` 铁律 6，实施方状态只写 `🔎 自检通过，待独立验收`。
