@@ -1,0 +1,8 @@
+fn g(xs: [](i64?)) -> i64? {
+  val v: i64 = xs[0]?
+  return v
+}
+fn h(xs: []i64, o: []? i64) -> i64 {
+  val a: i64 = if o is some(s) { s[0] } else { 0 }
+  return xs[0] + a
+}

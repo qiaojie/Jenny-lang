@@ -1,0 +1,6 @@
+type B = []u8
+fn f(p: B) -> i64 {
+  val o: B? = p
+  val q: [](u8?) = o
+  return 0
+}

@@ -1,0 +1,4 @@
+fn f(p: [](u8?)) -> i64 {
+  val q: i64 = p
+  return 0
+}

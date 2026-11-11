@@ -1,0 +1,6 @@
+fn f(p: []u8) -> i64 {
+  val o: ([]u8)? = p
+  val n: ([]u8)? = null
+  if o is some(s) { return s.len() }
+  return 0
+}

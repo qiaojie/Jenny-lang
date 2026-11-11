@@ -1,0 +1,5 @@
+fn f() -> i64 {
+  val a = sizeof<([]u8)?>()
+  val b = sizeof<[]u8?>()
+  return 0
+}

@@ -1,0 +1,5 @@
+struct P { x: i64 }
+fn f() -> i64 {
+  val h: heap? P = null
+  return 0
+}

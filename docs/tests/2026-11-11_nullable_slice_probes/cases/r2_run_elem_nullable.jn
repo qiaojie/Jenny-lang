@@ -1,0 +1,12 @@
+fn count_null(p: [](u8?)) -> i64 {
+  var n: i64 = 0
+  for x in p { if x is some(v) { n = n + 0 } else { n = n + 1 } }
+  return n
+}
+fn main() -> i64 {
+  var buf = [3]u8? { 1, null, 3 }
+  val k: i64 = count_null(buf[0..3])
+  var z: i64 = 0
+  if k != 1 { z = 1 / z }
+  return k
+}

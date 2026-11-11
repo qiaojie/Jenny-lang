@@ -1,0 +1,1 @@
+fn f(g: fn(i64) -> []u8?) -> i64 { return 0 }

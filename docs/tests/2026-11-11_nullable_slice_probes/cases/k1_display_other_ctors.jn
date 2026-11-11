@@ -1,0 +1,7 @@
+struct P { x: i64 }
+fn f(h: heap? P, g: (fn(i64) -> i64)?, k: fn(i64) -> i64?) -> i64 {
+  val a: i64 = h
+  val b: i64 = g
+  val c: i64 = k
+  return 0
+}

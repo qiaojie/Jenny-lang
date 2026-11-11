@@ -1,0 +1,6 @@
+type B = []? u8
+type C = [](u8?)
+fn f(p: []u8) -> i64 {
+  val o: B = p
+  return 0
+}

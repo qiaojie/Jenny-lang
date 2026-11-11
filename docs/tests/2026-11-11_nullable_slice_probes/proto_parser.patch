@@ -1,0 +1,30 @@
+--- a/compiler/src/frontend/rd_parser.ts	2026-11-11 10:21:15.763043809 +0000
++++ b/compiler/src/frontend/rd_parser.ts	2026-11-11 10:21:15.765056997 +0000
+@@ -661,20 +661,24 @@
+     // "[" Expr "]" TypeExpr / "[" "]" TypeExpr
+     if (tok.value === "[") {
+       this.next();
++      // PROTO(P-27)：`[]? T` / `[N]? T` = 整体可空，与 `heap? T` 同构
++      const wrapQ = (t: TypeExpr, q: boolean): TypeExpr => (q ? { kind: "TypeNullable", inner: t, span: t.span } : t);
+       if (this.at("]")) {
+         this.next();
++        const q = this.at("?") ? (this.next(), true) : false;
+         const elem = this.parseTypeExpr();
+-        return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
++        return wrapQ({ kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) }, q);
+       }
+       const lenTok = this.peek();
+       const lenExpr = this.parseExpr(0);
+       this.expect("]");
++      const q = this.at("?") ? (this.next(), true) : false;
+       const elem = this.parseTypeExpr();
+       if (lenExpr.kind === "LiteralExpr" && lenExpr.litKind === "int") {
+-        return { kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) };
++        return wrapQ({ kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) }, q);
+       }
+       const rawLen = lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
+-      return { kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
++      return wrapQ({ kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) }, q);
+     }
+     // "(" [TypeExpr {"," TypeExpr}] ")"
+     if (tok.value === "(") {

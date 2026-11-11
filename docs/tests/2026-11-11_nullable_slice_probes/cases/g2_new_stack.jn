@@ -1,0 +1,4 @@
+fn f(n: i64) -> i64 {
+  val buf = new stack [n]u8? { fill: null }
+  return 0
+}

@@ -1,0 +1,6 @@
+fn id<T>(x: T) -> T { return x }
+fn f(p: []u8, k: i64) -> i64 {
+  val o: ([]u8)? = id<([]u8)?>(p)
+  val m: i64? = id<i64?>(k)
+  return 0
+}

@@ -1,0 +1,19 @@
+fn pick(p: []u8, take: bool) -> ([]u8)? {
+  if take { return p }
+  return null
+}
+fn main() -> i64 {
+  var buf = [3]u8 { 1, 2, 3 }
+  val s: []u8 = buf[0..3]
+  val a: ([]u8)? = pick(s, true)
+  val b: ([]u8)? = pick(s, false)
+  var n: i64 = 0
+  if a is some(v) { n = n + v.len().as<i64>() }
+  if b is some(v) { n = n + 100 }
+  val e: []u8 = buf[0..0]
+  val c: ([]u8)? = pick(e, true)
+  if c is some(v) { n = n + 10 + v.len().as<i64>() }
+  var z: i64 = 0
+  if n != 13 { z = 1 / z }
+  return n
+}

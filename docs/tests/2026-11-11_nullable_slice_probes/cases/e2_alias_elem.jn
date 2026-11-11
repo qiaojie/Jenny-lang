@@ -1,0 +1,5 @@
+type N = u8?
+fn f(p: []N) -> i64 {
+  val o: []u8? = p
+  return 0
+}

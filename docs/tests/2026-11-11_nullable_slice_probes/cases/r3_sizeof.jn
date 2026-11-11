@@ -1,0 +1,13 @@
+fn main() -> i64 {
+  val a: i64 = sizeof<([]u8)?>().as<i64>()
+  val b: i64 = sizeof<[](u8?)>().as<i64>()
+  val c: i64 = sizeof<[]u8>().as<i64>()
+  val d: i64 = sizeof<str?>().as<i64>()
+  return a * 1000000 + b * 10000 + c * 100 + d
+}
+fn arr() -> i64 {
+  val e: i64 = sizeof<([3]i64)?>().as<i64>()
+  val f: i64 = sizeof<[3]i64>().as<i64>()
+  val g: i64 = sizeof<[3](i64?)>().as<i64>()
+  return e * 10000 + f * 100 + g
+}

@@ -1,0 +1,5 @@
+fn f(p: []u8) -> i64 {
+  val o: ([]u8)? = p
+  val q: i64 = o
+  return 0
+}

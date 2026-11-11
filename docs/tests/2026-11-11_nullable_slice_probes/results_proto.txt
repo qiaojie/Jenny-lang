@@ -1,0 +1,44 @@
+cases/a1_slice_bare	[E0345_TYPE_MISMATCH] 绑定初值：`[]u8` 不能进入 `[]u8?` 位置 
+cases/a2_slice_elem_paren	[E0345_TYPE_MISMATCH] 绑定初值：`[]u8` 不能进入 `[]u8?` 位置 
+cases/a3_slice_elem_same	零诊断通过 
+cases/a4_slice_nullable_paren	零诊断通过 
+cases/a5_slice_new_syntax	零诊断通过 
+cases/a6_display_nullable_slice	[E0345_TYPE_MISMATCH] 绑定初值：`[]u8?` 不能进入 `i64` 位置 
+cases/a7_display_elem_nullable	[E0345_TYPE_MISMATCH] 绑定初值：`[]u8?` 不能进入 `i64` 位置 
+cases/b1_array_bare	[E0345_TYPE_MISMATCH] 绑定初值：`[3]i64` 不能进入 `[3]i64?` 位置 
+cases/b2_array_nullable_paren	零诊断通过 
+cases/b3_array_elem_nullable	零诊断通过 
+cases/c1_str_nullable	零诊断通过 
+cases/d1_generic_subst	零诊断通过 
+cases/d2_generic_explicit	零诊断通过 
+cases/d3_generic_display	[E0345_TYPE_MISMATCH] 绑定初值：`T?` 不能进入 `[]u8?` 位置 
+cases/e1_alias	零诊断通过 
+cases/e2_alias_elem	零诊断通过 
+cases/e3_alias_display	[E0345_TYPE_MISMATCH] 绑定初值：`[]u8?` 不能进入 `[]u8?` 位置 
+cases/f1_double_nullable	[E0105_JN_PARSE_ERROR] 期望 `val` 绑定必须初始化（`=`），得到 `??`（op，2:14） 
+cases/g1_sizeof	零诊断通过 
+cases/g2_new_stack	零诊断通过 
+cases/g3_fn_type	零诊断通过 
+cases/h1_heap_nullable	零诊断通过 
+cases/h2_slice_of_nullable_heap	零诊断通过 
+cases/k1_display_other_ctors	[E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 h。UniqueMove 需要 own [E0345_TYPE_MISMATCH] 绑定初值：`heap P?` 不能进入 `i64` 位置 [E0345_TYPE_MISMATCH] 绑定初值：`fn(i64) -> i64?` 不能进入 `i64` 位置 
+cases/r1_run_nullable_slice	零诊断通过 
+cases/r2_run_elem_nullable	零诊断通过 
+cases/r3_sizeof	零诊断通过 
+proto/p1_annot	零诊断通过 
+proto/p2_param_ret	零诊断通过 
+proto/p3_equiv	零诊断通过 
+proto/p4_sizeof	零诊断通过 
+proto/p5_type_arg	[E0345_TYPE_MISMATCH] `id` 的泛型形参 `T` 绑定冲突：`[]u8?` 与 `[]u8` 
+proto/p6_array	零诊断通过 
+proto/p7_nested	零诊断通过 
+proto/p8_array_head_nullable	[E0311_DECL_TYPE_NOT_VISIBLE] 绑定的结果类型在本行不可见 [E0314_CONSTRUCT_INIT_MISMATCH] 标量构造 `i64` 只接受单个位置初始化项 
+proto/p9_new_stack_nullable	[E0311_DECL_TYPE_NOT_VISIBLE] 绑定的结果类型在本行不可见 [E0309_NEW_STACK_REQUIRES_FILL_ARRAY] `new stack` 的唯一合法操作数是 `[n]T { fill: v }` [E0314_CONSTRUCT_INIT_MISMATCH] 标量构造 `u8` 只接受单个位置初始化项 
+proto/p10_index_propagate	零诊断通过 
+proto/p11_alias	零诊断通过 
+proto/p12_vec_arg	[E0203_VIEW_STRUCT_ESCAPE] Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3） 
+proto/p13_heap_inner	[E0203_VIEW_STRUCT_ESCAPE] 视图不得驻留堆上（heap 视图禁构造） [E0304_NESTED_REF_CTOR] 引用构造器 `heap` 的直接内层不得为 `T?`（含分组 `(T?)`）：可空指针写 `he 
+proto/p14_qq_lex	[E0105_JN_PARSE_ERROR] 期望类型表达式，得到 `??`（op，2:12） 
+proto/p15_type_arg_control	[E0345_TYPE_MISMATCH] `id` 的泛型形参 `T` 绑定冲突：`[]u8?` 与 `[]u8` [E0345_TYPE_MISMATCH] `id` 的泛型形参 `T` 绑定冲突：`i64?` 与 `i64` 
+proto/p16_vec_arg_control	[E0203_VIEW_STRUCT_ESCAPE] Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3） 
+proto/p17_heap_inner_control	[E0203_VIEW_STRUCT_ESCAPE] 视图不得驻留堆上（heap 视图禁构造） [E0304_NESTED_REF_CTOR] 引用构造器 `heap` 的直接内层不得为 `T?`（含分组 `(T?)`）：可空指针写 `he 

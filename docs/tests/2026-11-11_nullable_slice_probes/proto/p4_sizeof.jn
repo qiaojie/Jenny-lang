@@ -1,0 +1,5 @@
+fn main() -> i64 {
+  val a: i64 = sizeof<[]? u8>().as<i64>()
+  val b: i64 = sizeof<[3]? i64>().as<i64>()
+  return a * 100 + b
+}

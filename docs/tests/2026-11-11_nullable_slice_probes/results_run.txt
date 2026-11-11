@@ -1,0 +1,6 @@
+现状 cases/r1_run_nullable_slice main: pass  value=13
+现状 cases/r2_run_elem_nullable main: pass  value=1
+现状 cases/r3_sizeof main: pass  value=16161616
+现状 cases/r3_sizeof arr: pass  value=322448
+原型 proto/p2_param_ret main: pass  value=3
+原型 proto/p4_sizeof main: pass  value=1632

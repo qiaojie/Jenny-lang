@@ -1,0 +1,3 @@
+struct P { x: i64 }
+fn f(p: []heap? P) -> i64 { return 0 }
+fn g(p: [](heap? P)) -> i64 { return 0 }
