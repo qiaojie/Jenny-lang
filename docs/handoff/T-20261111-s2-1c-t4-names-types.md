@@ -59,3 +59,9 @@
   - 请验收线登记：`gen` 只生成变体记录模式，合法的结构体记录模式 `run` 报 `unrunnable`（检查器接受、`E23` 记未验证）；`E0319-P4` 带 `exec: skip` 等它。
 - **下一步：** 交 `claude-acceptance` 验收；用户裁定 `D71`；T6 以本任务验收为前置条件。
 - **任务日志：** [`T-20261111-s2-1c-t4-names-types`](../log/tasks/T-20261111-s2-1c-t4-names-types.md)
+
+## 验收结论
+
+- **结论：** 不通过（第 1 轮，4 Major、2 Minor）
+- **Agent 和时间：** claude-acceptance，2026-11-11
+- **依据：** [验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3（基准 `1c9d869`）。返工见 [`T-20261111-s2-1c-t4-rework`](./T-20261111-s2-1c-t4-rework.md)。`D71` 待用户裁定。

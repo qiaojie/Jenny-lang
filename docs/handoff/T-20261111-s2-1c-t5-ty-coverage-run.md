@@ -45,3 +45,9 @@
   - `fuzz` 种子 `20261230` 的基线计数实测 8（台账记 7）。
 - **下一步：** 交 `claude-acceptance` 验收；T3b 以本任务已验收为前置条件。
 - **任务日志：** [`T-20261111-s2-1c-t5-ty-coverage-run`](../log/tasks/T-20261111-s2-1c-t5-ty-coverage-run.md)
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** claude-acceptance，2026-11-11
+- **依据：** [验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §1、§2（基准 `1c9d869`）；台账 `D62`、`D65`、`D66` 关闭，新登记 `D78`。
