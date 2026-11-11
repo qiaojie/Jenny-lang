@@ -1,0 +1,3 @@
+module lib.a
+pub struct S { pub x: i64 }
+pub type HS = handle S

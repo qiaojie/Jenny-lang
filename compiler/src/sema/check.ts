@@ -59,8 +59,26 @@ export function checkModuleReport(
 ): CheckReport {
   const externalDecls: CoreModuleFile[] = [];
   const externalImpls = new Map<string, FlowImpl>();
+  // 台账 D75：导入闭包里依赖模块用到的未放开特性。门禁只扫被检文件，`import` 进来的模块里的 `handle` / `gc` 等
+  // （别名、结构体字段、函数签名）会被使用方原样带进来，所以依赖模块的门禁命中同样算使用方的门禁命中：报在依赖模块自己的位置
+  // （跨文件落点走 paired 通道），并且使用方按“命中门禁”处理，不断言覆盖不变式
+  const depGateDiags: SemaDiagnostic[] = [];
   if (pkg !== null && pkg.entry !== null) {
     const depMods = collectImportedModules(pkg, pkg.entry);
+    if (!allowVnext) {
+      for (const dep of depMods) {
+        for (const f of [dep.file, dep.implFile, dep.bpFile]) {
+          if (f === null || f === undefined) continue;
+          const hits = [
+            ...featureGate(f),
+            ...checkTypeWellformed(coreOf(f)).filter((d) => d.code !== null && d.code.startsWith("E0109")),
+          ];
+          for (const g of hits) {
+            depGateDiags.push({ code: g.code, message: `导入的模块 \`${dep.module}\` 用了尚未放开的特性：${g.message}`, fixRecipe: g.fixRecipe, span: g.span });
+          }
+        }
+      }
+    }
     for (const dep of depMods) {
       externalDecls.push(coreOf(dep.file));
       if (dep.implFile !== null && dep.implFile !== undefined) {
@@ -108,7 +126,7 @@ export function checkModuleReport(
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
-  const moduleGated = featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
+  const moduleGated = depGateDiags.length > 0 || featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
   if (!moduleGated && ![...resolved.diagnostics, ...declDiags].some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [core, ...allExternalDecls]) {
@@ -145,6 +163,7 @@ export function checkModuleReport(
       ...checkMissingEnsures(file, blueprints),
       ...checkBounds(core),
       ...pkgDiags,
+      ...depGateDiags,
     ],
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,

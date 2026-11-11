@@ -4929,7 +4929,21 @@ export function checkDeclRules(
   const checkPattern = (p: Pattern): void => {
     if (p.kind === "PatternVariant") {
       const vi = variantOf(p.type);
-      if (vi === null) return;
+      if (vi === null) {
+        // 台账 D74：结构体的记录模式与变体的记录模式查同一套字段名——不存在的字段、重复的字段报 E0319
+        const st = p.record !== null ? idx.structs.get(nomName(p.type)) : undefined;
+        if (st !== undefined && p.record !== null) {
+          const decl = new Set(st.members.filter((m) => m.kind === "FieldDecl").map((m) => m.name));
+          const dup = new Set<string>();
+          for (const f of p.record) {
+            if (!decl.has(f.name)) diag(E0319, `结构体 \`${p.type.path.join(".")}\` 没有字段 \`${f.name}\``, f.span);
+            else if (dup.has(f.name)) diag(E0319, `字段模式 \`${f.name}\` 重复`, f.span);
+            dup.add(f.name);
+            if (f.pattern) checkPattern(f.pattern);
+          }
+        }
+        return;
+      }
       const v = vi.variant;
       const name = p.type.path.join(".");
       if (v.recordPayload !== null) {

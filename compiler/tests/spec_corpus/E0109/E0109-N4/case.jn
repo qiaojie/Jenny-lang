@@ -1,0 +1,10 @@
+// case: E0109-N4
+// spec: next/00 §1.7；surface/02 §7（台账 D75，S2.1c T4）：依赖包里 `pub type HS = handle S`（延迟域构造器）；使用方只写 `a.HS?`，文件里没有 `handle` 字样——依赖模块的门禁命中算使用方的命中，报 E0109（落点在依赖模块的类型位置）
+// expect: E0109
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+fn f(h: a.HS?) -> i64 { return 0 }

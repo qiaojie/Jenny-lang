@@ -1,0 +1,10 @@
+// case: E0319-N2
+// spec: next/00 §5；core/02 §4.3（台账 D74，S2.1c T4）：`match` 的结构体记录模式里写了不存在的字段 `nope`（与变体记录模式同判）
+// expect: E0319
+// mode: run
+// milestone: M5
+
+struct R { tag: i64 }
+fn f(r: R) -> i64 {
+  match r { R { nope: t } -> { return t } }
+}

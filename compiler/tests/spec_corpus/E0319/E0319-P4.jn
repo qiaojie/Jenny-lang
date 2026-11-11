@@ -1,0 +1,20 @@
+// case: E0319-P4
+// spec: next/00 §5；core/02 §4.3（台账 D74，S2.1c T4）：N2～N5 的同构正例——字段都存在、各写一次；省略的字段不绑定。`f(R { tag: 3, n: 4 })` 得 7、`g` 得 3，断言区分绑定到了哪个字段
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip gen 还不支持结构体记录模式（只生成变体记录模式，报 unrunnable），登记在 T4 日志交接；断言留着，gen 补上后去掉本标注
+
+struct R { tag: i64, n: i64 }
+fn f(r: R) -> i64 { match r { R { tag: x, n: y } -> { return x + y } } }
+fn g(r: R) -> i64 { match r { R { tag: x } -> { return x } } }
+fn h(r: R) -> i64 {
+  if r is R { n: y } { return y }
+  return 0
+}
+fn main() -> void {
+  val r: R = R { tag: 3, n: 4 }
+  assert(f(r) == 7)
+  assert(g(r) == 3)
+  assert(h(r) == 4)
+}

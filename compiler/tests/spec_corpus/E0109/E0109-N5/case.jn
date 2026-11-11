@@ -1,0 +1,10 @@
+// case: E0109-N5
+// spec: next/00 §1.7；surface/02 §7（台账 D75，S2.1c T4）：依赖包的结构体字段带 `handle S`；使用方只用 `a.Holder`，同样报 E0109
+// expect: E0109
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+fn f(o: a.Holder) -> i64 { return 0 }
