@@ -4,6 +4,7 @@
 > **执行**：`claude-code`，2026-11-11；状态“自检通过，待独立验收”。
 > **依据**：[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)；现行 [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷，尚未改成 P-20 的主柄 / 弱柄模型）；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步的四张微矩阵、第 2 步第 5 条的边界预扫；复盘决策 `R6`（[草案](../plan/s2_1_retrospective_and_improvement_draft.md) §4.2 第 2 项、§6）。
 > **预扫基线**：`S2.1c` 的 `3dcf00e`（`jenny check`，门禁内 + `--allow-vnext` 旁路）。复现件在 [`2026-11-11_p20_precheck_probes/`](./2026-11-11_p20_precheck_probes/)。
+> **用户裁定更新（2026-11-11）**：A 类 `P20-R1`～`R7` 与 B 类 `P20-R8`～`R11` 已由用户拍板（其中 `P20-R3`、`P20-R6` 按与现行规范一致的修正口径落锤），详见文末 **[§7 用户裁定记录](#7-用户裁定记录2026-11-11)**；`P-20 v3.1` 整案拍板完成，`S2.2-0` 按 §7 口径同批合入规范。
 
 ---
 
@@ -270,3 +271,37 @@
 2. **没做的事。** 不替用户裁定空白格（只给建议）；不改 P-20、规范、编译器；不做 `jrt` 运行级验证（S2.2 的工作）；表中“`jrt` 怎样独立检出每类违例”这一项（`spec_change_sop.md` §3 第 1 步）P-20 本身只给了纸面推演（[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)），`jrt` 的检出矩阵要在 `S2.2` 的语料里补，这里不替它写。
 3. **预扫的局限。** 旁路模式不是用户路径；`O` / `ON` 新文法在检查器里过不了，所以这两列只有门禁内结果；`new handle` 的结果类型在旁路下仍是 `handle T`（P-20 要改为 `handle(own) T`），所以 `3f`、`1i` 在旁路下对 `O` 的行为无法测，只能靠条文推。
 4. **与现行规范的关系。** `next/05` 现在写的是旧模型（`handle T` 无主、`invalidate()`）；矩阵中 W 列的“现行”条文引用了 `next/05`，凡 P-20 改写之处（销毁权、`weak()`、`Eq`）以 P-20 为准并写明节号。
+
+---
+
+## 7. 用户裁定记录（2026-11-11）
+
+> **状态**：✅ **已拍板**（2026-11-11 用户确认，`antigravity` 核对现行规范后记录）。
+> **结论**：A 类阻断项 `P20-R1`～`R7` 与 B 类随案建议 `P20-R8`～`R11` 全部定案（其中 `P20-R3`、`P20-R6` 采纳下表修正后的规范一致口径）；[`P-20 v3.1`](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 整案拍板完成，不在提案正文上重复回改，由 `S2.2-0` 合入各规范卷时一并兑现。
+
+### 7.1 A 类阻断项裁定（`P20-R1`～`R7`）
+
+| # | 裁定结论 | 合入规范时的执行口径 |
+| :-: | :--- | :--- |
+| **`P20-R1`** | **采纳建议** | 修正 `C1`：`handle T?`、`handle(own) T?`（含括号分组 `handle (T?)`、`handle(own) (T?)` 及类型别名展开）统一报 **`E0304_NESTED_REF_CTOR`**（泛型实参代入后出现报 **`E0305_NESTED_REF_CTOR_IN_INSTANTIATION`**），删除 `P-20 §5.2` 第 4 条对已退役诊断码 `W0301` 的引用；`handle? T` 报 **`E0301_REDUNDANT_NULLABLE_HANDLE`**；`handle(own)? T` 为合法外层可空唯一主柄（复用 `idx = u32::MAX` 空位零膨胀，不触发 `E0301`）。 |
+| **`P20-R2`** | **采纳建议** | 在 [`next/00 §1.7.1`](../design/specs/next/00_syntax_and_control_flow.md) 构造器组合矩阵新增 **`handle(own)` / `handle(own)?`** 合并行，7 列判定与 `handle` 行一致：值类型 ✅ ｜ 容器（`Vec` / `String` / `SlotBuf`）✅ ｜ 视图（`str` / `[]T`）❌ `E0203` ｜ `dyn P` ❌ `E0304` ｜ `fn` ❌ `E0304` ｜ 另一引用构造器 ❌ `E0304` ｜ `T?` ❌ `E0304`（泛型实例化报 `E0305`）。 |
+| **`P20-R3`** | **按修正口径采纳**（与 `heap? T` 完全同构） | 修正 §5.1 原建议表中“窄化后 `own o`”与 [`core/02 §4.3`](../design/specs/core/02_ownership_and_borrowing.md) 窄化锁的冲突，以及槽位腾空与可空解包的概念混同：<br>1. **`null` 析构与覆写**：空位编码 `idx == u32::MAX`；作用域出口析构、`drop o`（`handle(own)? T` 为 `UniqueMove ∧ NeedsDrop`）、`o = ...` 覆写旧值及 `.take()` 留下的空槽，在值为 `null` 时均为空操作（不触碰句柄表，`gen` 不变），非空时走主柄即时 / `Deferred` 回收协议（`P-20 §3.2`）。<br>2. **窄化借用与方法调用**：不引入 `?.` 方法调用（`o?.weak()` 不合法）；对 `o: handle(own)? T` 直接调用 `.weak()` / `.get()` / `.get_mut()` / `.is_borrowed()` 报类型错误；经 `if o != null { ... }` 或 `guard o != null else { ... }` 窄化为 `handle(own) T` 后可调用只读借用方法，**窄化区内受 `core/02 §4.3` 窄化锁约束，禁止 `own o`、`mut o` 或对 `o` 重新赋值（违者报 `E0202`）**。<br>3. **槽位腾空与消费解包（`handle(own)? T` → `handle(own) T`）**：可变槽位（如结构体字段 `s.slot` 或 `var o`）腾空直接复用 [`next/10 §4`](../design/specs/next/10_builtins_registry.md) 既有泛型内建 `T?.take(mut self) -> T?`（原地留 `null` 并返回 `handle(own)? T`，无需在 `next/10` 重复登记专行）；剥离可空层得到非空 `handle(own) T` 走 [`core/01 §6 #4`](../design/specs/core/01_types.md) 与 `core/02 §4.3` 标准消费解包三通道——`if o is some(own h)` / `match o { some(own h) -> ... }`（字段写 `if s.slot.take() is some(own h)`）、`o ?? fallback`、`o?`（局部空位变量解包后置 `null` / `Moved`）。 |
+| **`P20-R4`** | **采纳建议** | 1. **句柄禁止自动脱壳**：`handle(own) T` 与 `handle T` 不参与 `core/02 §2.5` 接收者自动脱壳；对句柄直接访问 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**（修复建议提示先调 `h.get()?` 或 `h.get_mut()?`）。<br>2. **Guard 透明投射成员**：`borrow T` 透明支持 `T` 的字段读取与 `self` 方法调用（调 `mut self` 报可变性错误）；`borrow(mut) T` 在绑定自身具 `mut` 或 `own` 权限（[`next/05 §4.1`](../design/specs/next/05_handle_and_runtime_borrow.md)）时透明支持字段读写及 `self` / `mut self` 方法调用；经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**（guard 仅持表项借用锁，不得移出表内对象）。写入 `core/02 §2.5` 与 `next/05 §4.1`。 |
+| **`P20-R5`** | **采纳建议** | 同函数内词法可判的局部主柄 `o: handle(own) T`（或窄化后的局部 `handle(own)? T`）所派生的 guard（含同块 `o.weak().get()?` 链式可判情形），经词法块尾表达式或 `return` 逃出 `o` 所在词法作用域、导致 `o` 在块/函数出口先析构的，并入 `P-20 §3.1` 静态拒绝面报 **`E0202`**；形参、容器动态元素、结构体字段或 `heap` 间接持有的主柄仍按 `P-20 §3.2` 运行期 `Deferred` 协议兜底。 |
+| **`P20-R6`** | **选方案 A（禁止，修正备注）** | `borrow? T`、`borrow(mut)? T`（含括号分组 `(borrow T)?`、`(borrow(mut) T)?` 及别名展开 `G?`）一律不合法，源码写出报 **`E0304`**、泛型实参代入后出现报 **`E0305`**；扩充 `next/00 §1.7.1` 第 1 条：引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法。*(注：删去 §5.1 原建议表中不成立的“由 `Option` 字段经具名 struct 表达”表述——Jenny 禁用显式 `Option<...>` `E0107` 且 `(borrow T)?` 字段同禁；若确需栈帧局部条件持锁，可由用户自定义 `TreeOnly` 枚举表达。)* |
+| **`P20-R7`** | **采纳建议** | 修正 `C2`、`C3`：去掉 `P-20 §4` 与 `§8.2` 第 3 条误指 `next/01 §4.3` 含 `handle` 行的表述，补齐五处同步落点——[`core/00 §3.2`](../design/specs/core/00_memory_model.md)、[`next/01 §4.1`](../design/specs/next/01_traits_and_generics.md)（`!Send ∧ !Sync`）、[`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md)（`handle(own) U` 列入 `DomainBound` 与 `ThreadLocal` 禁令 `E0713`）、[`next/04 §6.2`](../design/specs/next/04_arena.md)（`!ArenaStorable` `E0711`）、[`next/05 §5.3`](../design/specs/next/05_handle_and_runtime_borrow.md)（`handle(own) T` 非 `TreeOnly`；`borrow T` / `borrow(mut) T` 保持 `TreeOnly`）。 |
+
+### 7.2 B 类随案采纳项（`P20-R8`～`R11`）
+
+| # | 裁定结论 | 合入规范时的执行口径 |
+| :-: | :--- | :--- |
+| **`P20-R8`** | **随案采纳** | 只读守卫形参写 `mut g: borrow T` 无意义（`borrow T` 不可经 `mut` 授权写），报 **`E0106`** 的 guard 变体；`borrow T` 形参只允许默认只读借入或 `own` 易主。 |
+| **`P20-R9`** | **随案采纳** | 固有 `impl` 与 trait `impl` 的目标须为名义类型（`struct` / `enum` / `error` / 内建名义类型）或其实例；引用构造器（`heap` / `handle` / `handle(own)` / `borrow` 等）作 `impl` 目标统一报已登记的 **`E0516_IMPL_TARGET_MALFORMED`**。 |
+| **`P20-R10`** | **随案采纳** | 弱柄 `w: handle T` 的 `w != null` / `w == null` 仅为普通布尔判等（`handle T` 自身含 `null`），不改变静态类型、亦不加窄化锁；删去 `next/05 §1.2` 第 2 条中“支持的可空窄化”措辞。 |
+| **`P20-R11`** | **随案采纳** | `next/00 §1.7.1` 第 3 条扩写为“类型别名展开后，`E0301`、`E0304`、`E0331` 同样检查”。 |
+
+### 7.3 C 类转交项跟踪（不阻塞 `S2.2-0`）
+
+- **`P20-R12`**（字段可见性与 `pub o: handle(own) T`）：归 [`P-26`](../design/specs/proposal/struct_field_visibility_proposal.md) `v2` 修订与拍板承接；
+- **`P20-R13`**（`type_id` 合并含 `pkg_id`）：与已拍板的 [`T3a` 包身份键设计](../plan/s2_1c_t3_pkg_identity_design.md)一致，随 `S2.2-0` / `S2.2-1` 在 `next/05 §2.1.1` 写明“同一实例 = 含 `pkg_id` 的声明键与类型实参相同”；
+- **`P20-R14`**（旁路放行清单与台账 `D75`）：在 `S2.2-1` 放开 `E0109` 门禁前，逐项落为失败关闭的反例语料并清零。
