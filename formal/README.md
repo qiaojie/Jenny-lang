@@ -40,3 +40,13 @@ import JennyCore
 #print axioms JennyCore.compileFn_sound
 #print axioms JennyCore.closed_compileFn_sound
 ```
+
+## 4. 伴随计划与任务交接（物理隔离约定）
+
+为避免与主线分支顶层 `docs/` 发生合并冲突，`formal` 分支上的形式化规划、交接文档与任务日志统一存放在 [`formal/docs/`](./docs/handoff/README.md) 下：
+
+- **总体计划（`F1` ～ `F5`，服务阶段 2 `handle` / `borrow` / `arena` / `gc`）**：[`docs/plan/formal_spec_verification_plan.md`](./docs/plan/formal_spec_verification_plan.md)
+- **任务交接索引**：[`docs/handoff/README.md`](./docs/handoff/README.md)
+  - [`T-20261111-formal-f1-f2.md`](./docs/handoff/T-20261111-formal-f1-f2.md)（`F1` + `F2`：助攻 `S2.2-0` 与 `S2.2` Handle / `borrow` / `rcheck`）
+  - [`T-20261111-formal-f3.md`](./docs/handoff/T-20261111-formal-f3.md)（`F3`：助攻 `S2.3` Arena / `KR` / 品牌检查消除）
+  - [`T-20261111-formal-f4-f5.md`](./docs/handoff/T-20261111-formal-f4-f5.md)（`F4` + `F5`：助攻 `S2.4`～`S2.7` GC 引用计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`）
