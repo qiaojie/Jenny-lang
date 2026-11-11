@@ -177,3 +177,31 @@ test("D65 检查器：蓝图测试围栏的单行断言定型，`check` 对 .jni
     assert.equal(((bad.stdout + bad.stderr).match(/\[E0\d+_/g) ?? []).length, 1);
   });
 });
+
+test("T4-M4 配对文件门禁：被检 .jn 的配对 .jni 用了 handle 别名、反过来被检 .jni 的配对 .jn 用了 handle / Channel，两个方向都报 E0109；配对文件干净时零诊断", () => {
+  const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const run = (f: string): { status: number | null; out: string } => {
+    const r = spawnSync(process.execPath, ["src/jenny.ts", "check", f], { cwd: compilerDir, encoding: "utf8" });
+    return { status: r.status, out: r.stdout + r.stderr };
+  };
+  const e109 = (s: string): number => (s.match(/\[E0109_/g) ?? []).length;
+  withTmpDir((dir) => {
+    // 方向一：.jni 里有门禁特性，检查 .jn
+    writeFileSync(join(dir, "q.jni"), "```jenny_decl\nmodule q\n\npub struct S { x: i64 }\npub type HS = handle S\npub fn f(h: HS?) -> i64\n```\n");
+    writeFileSync(join(dir, "q.jn"), "module q\npub fn f(h: HS?) -> i64 { return 0 }\n");
+    const a = run(join(dir, "q.jn"));
+    assert.equal(a.status, 1, a.out);
+    assert.equal(e109(a.out), 1, a.out); // 报在 .jni 的类型位置，.jn 自己没有门禁特性
+    // 方向二：.jn 里有门禁特性（产生式 handle 与延迟域属主名 Channel），检查 .jni
+    writeFileSync(join(dir, "p.jni"), "```jenny_decl\nmodule p\n\npub fn f(n: i64) -> i64\npub fn g(n: i64) -> i64\n```\n");
+    writeFileSync(join(dir, "p.jn"), "module p\npub fn f(n: i64) -> i64 {\n  val c: Channel<i64> = null\n  return n\n}\npub fn g(n: i64) -> i64 {\n  val h: handle i64 = null\n  return n\n}\n");
+    const b = run(join(dir, "p.jni"));
+    assert.equal(b.status, 1, b.out);
+    assert.equal(e109(b.out), 2, b.out);
+    // 对照：配对文件干净，两个方向都零诊断
+    writeFileSync(join(dir, "c.jni"), "```jenny_decl\nmodule c\n\npub struct S { x: i64 }\npub type HS = S\npub fn f(h: HS?) -> i64\n```\n");
+    writeFileSync(join(dir, "c.jn"), "module c\npub fn f(h: HS?) -> i64 { return 0 }\n");
+    assert.equal(run(join(dir, "c.jn")).status, 0);
+    assert.equal(run(join(dir, "c.jni")).status, 0);
+  });
+});

@@ -1,0 +1,3 @@
+module lib.pj
+pub struct Extra { a: i64 }
+pub fn one() -> i64 { return 1 }

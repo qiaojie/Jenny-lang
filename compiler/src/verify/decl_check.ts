@@ -2794,9 +2794,27 @@ export function checkDeclRules(
   }
   let ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
+  /**
+   * 变体路径（`B.X`、`BB.X`、`lib.a.E.X`）的变体信息。属主是类型别名时（`type BB = B`）按展开后的名义类型查——别名和直写同判（台账 T4-M2）。
+   * 限定写法（有属主）只按属主查，查不到就是没有这个变体；裸变体名（没有属主）才按声明序取第一个同名变体
+   */
   const variantOf = (tn: TypeName): VariantInfo | null => {
     const vp = variantPathOf(tn);
-    return (vp.owner !== null ? idx.variants.get(`${vp.owner}.${vp.member}`) : undefined) ?? idx.variants.get(vp.member) ?? null;
+    if (vp.owner === null) return idx.variants.get(vp.member) ?? null;
+    let owner = vp.owner;
+    const ownerSegs = tn.declKey !== undefined && tn.declSegs !== undefined && tn.declSegs < tn.path.length ? tn.declSegs : tn.path.length - 1;
+    if (ownerSegs >= 1 && tn.declKey !== undefined) {
+      const head = { ...tn, path: tn.path.slice(0, ownerSegs), segArgs: tn.segArgs.slice(0, ownerSegs), declSegs: ownerSegs } as TypeName;
+      const ex = expandTypeAlias(head);
+      if (ex !== null && ex.kind === "TypeName") owner = nomName(ex);
+    }
+    return idx.variants.get(`${owner}.${vp.member}`) ?? null;
+  };
+
+  /** 模式头作为类型名的唯一名，别名已展开（`type RR = R` 之后的 `RR { tag: x }` 与 `R { tag: x }` 同判；台账 T4-M2、M3） */
+  const patHeadName = (tn: TypeName): string => {
+    const ex = tn.declKey !== undefined && tn.declSegs === tn.path.length ? expandTypeAlias(tn) : tn;
+    return ex !== null && ex.kind === "TypeName" ? nomName(ex) : nomName(tn);
   };
 
   const wrapBuiltinRet = (okRet: TypeExpr | null, err: string | null, span: SourceSpan): TypeExpr | null => {
@@ -4931,7 +4949,12 @@ export function checkDeclRules(
       const vi = variantOf(p.type);
       if (vi === null) {
         // 台账 D74：结构体的记录模式与变体的记录模式查同一套字段名——不存在的字段、重复的字段报 E0319
-        const st = p.record !== null ? idx.structs.get(nomName(p.type)) : undefined;
+        const st = p.record !== null || p.tuple !== null ? idx.structs.get(patHeadName(p.type)) : undefined;
+        // 结构体的字段是具名的，没有位置形态：`R(t)` 不是合法的结构体模式（台账 T4-M3）；无载荷形态（`is R`、`R {}`）是类型测试，规范没写，不判
+        if (st !== undefined && p.tuple !== null) {
+          diag(E0319, `结构体 \`${p.type.path.join(".")}\` 的字段是具名的，不能用位置模式解构（写 \`${p.type.path.join(".")} { 字段: 模式 }\`）`, p.span);
+          return;
+        }
         if (st !== undefined && p.record !== null) {
           const decl = new Set(st.members.filter((m) => m.kind === "FieldDecl").map((m) => m.name));
           const dup = new Set<string>();
@@ -4985,7 +5008,7 @@ export function checkDeclRules(
       case "PatternVariant": {
         const vi = variantOf(p.type);
         if (vi !== null) return true; // 变体模式可反驳
-        return !idx.structs.has(nomName(p.type)); // struct 解构不可反驳；未知路径按可反驳
+        return !idx.structs.has(patHeadName(p.type)); // struct 解构不可反驳；未知路径按可反驳
       }
     }
   };
@@ -4999,7 +5022,7 @@ export function checkDeclRules(
         const vi = variantOf(p.type);
         // S5e（台账 D13、D29）：类型头无法解析（类型位置的未声明名，D29 待裁定、按外部不透明处理）时，解构出的绑定
         // 定为 `<ext_opaque>`，与其他外部不透明节点同一口径；变体已知、元数不符等已报错的情形仍记 OPAQUE
-        const unresolvedHead = (vi === null || vi === undefined) && !idx.structs.has(nomName(p.type));
+        const unresolvedHead = (vi === null || vi === undefined) && !idx.structs.has(patHeadName(p.type));
         const missTy: TypeExpr = unresolvedHead ? ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: p.span } as TypeExpr) : OPAQUE;
         // 台账 D64 ①：限定的变体模式（`B.X`）所属的名义类型须就是被匹配值的类型；`B.X` 去匹配 `A` 类型的值报 E0345。
         // 只判限定写法：裸变体名按声明序取第一个同名变体，属主不可靠
@@ -5021,7 +5044,7 @@ export function checkDeclRules(
           }
         }
         if (p.record !== null) {
-          const st = idx.structs.get(nomName(p.type));
+          const st = idx.structs.get(patHeadName(p.type));
           for (const f of p.record) {
             const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
             const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
@@ -5099,7 +5122,7 @@ export function checkDeclRules(
           }
         }
         if (p.record !== null) {
-          const st = idx.structs.get(nomName(p.type));
+          const st = idx.structs.get(patHeadName(p.type));
           for (const f of p.record) {
             if (!f.pattern) continue;
             const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
@@ -5176,7 +5199,7 @@ export function checkDeclRules(
       }
       if (idx.structs.has(name)) {
         // 结构体单构造域：未加守卫的同型解构分支即穷尽（绑定/通配已在上面的 catchAll）
-        const decon = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && nomName(a.pattern.type) === name);
+        const decon = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && patHeadName(a.pattern.type) === name);
         if (!decon) diag(E0337, `match 未穷尽：\`${name}\` 需要同型解构分支或通配 \`_\``, m.span);
         return;
       }
@@ -5315,7 +5338,7 @@ export function checkDeclRules(
         return t && f;
       }
       return idx.structs.has(nomName(st)) &&
-        m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && nomName(a.pattern.type) === nomName(st));
+        m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternVariant" && patHeadName(a.pattern.type) === nomName(st));
     }
     const covered = new Set<string>();
     for (const a of m.arms) {
@@ -6691,9 +6714,9 @@ export function checkDeclRules(
           (e.targetType.segArgs[0]?.length ?? 0) === 0 &&
           tpNames.has(e.targetType.path[0]);
         if (e.op === "sizeof" || e.op === "alignof") {
-          // 目标是没声明过的名字：名字解析已报 E0347（台账 D63），不再级联“无静态布局”
-          const undeclaredTarget = e.targetType.kind === "TypeName" && !tpNames.has(nomName(e.targetType)) && !knownName(nomName(e.targetType));
-          if (!isBareTp && !undeclaredTarget && evalLayout(e.targetType, idx.typeQueryContext, tpNames) === null) {
+          // 查询范围内名字解析已经报过错（目标里有未声明的名字，E0347，台账 D63）就不再级联“无静态布局”：
+          // 与其他位置同一条规则 `errReportedAt`（含 resolver 的诊断），不按具体名字或形状特判（台账 T4-m1）
+          if (!isBareTp && evalLayout(e.targetType, idx.typeQueryContext, tpNames) === null && !errReportedAt(e.span)) {
             diag(
               E0340,
               `\`${e.op}<${typeHeadName(e.targetType)}>()\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）`,

@@ -1,0 +1,124 @@
+# P-26 v2 行探针。每行以 "### <编号> | <说明>" 开头，下面是写进 fx/app/app.jn 的程序体（自动加 module 与 import 头）。
+# 以 "@self <路径>" 为体的行不写 app.jn，改为直接 check fx/app/<路径>（本模块单检）。
+### R1 | 跨包读无修饰符字段
+fn f(s: a.S) -> i64 { return s.x }
+### R2 | 跨包读 pub 字段
+fn f(s: a.S) -> i64 { return s.y }
+### R3 | 跨包读 pkg 字段
+fn f(s: a.S) -> i64 { return s.z }
+### R4 | 跨包写无修饰符字段
+fn f(mut s: a.S) -> void { s.x = 5 }
+### R5 | 跨包字面量构造（含无修饰符、pkg 字段）
+fn f() -> a.S { return a.S { x: 1, y: 2, z: 3 } }
+### R6 | 同包不同模块读、写、构造无修饰符与 pkg 字段
+fn f(mut l: sib.L) -> i64 { l.x = 1; return l.x + l.z }
+fn g() -> sib.L { return sib.L { x: 1, z: 2, y: 3 } }
+### R7 | 跨包结构体模式点名无修饰符字段
+fn f(s: a.S) -> i64 { match s { a.S { x: vx, y: vy } -> { return vx + vy } } }
+### R8 | 跨包变体记录构造与解构
+fn f() -> a.Shape { return a.Shape.Circle { r: 5 } }
+fn g(s: a.Shape) -> i64 { return match s { a.Shape.Circle { r: rr } -> rr  a.Shape.Dot -> 0 } }
+### R9 | 同包另一模块 impl 读无修饰符字段
+impl sib.L { pub fn total(self) -> i64 { return self.x + self.z } }
+### R10 | 内建 Vec 的布局字段
+fn f(v: Vec<i64>) -> isize { return v.len }
+### R11 | 内建 Range 的 pub start
+fn f(r: Range<i64>) -> i64 { return r.start }
+### R12 | 跨包调用无修饰符顶层函数
+fn f() -> i64 { return a.private_fn() }
+### R13 | 跨包调用 pkg 顶层函数
+fn f() -> i64 { return a.pkg_fn() }
+### R14 | 跨包用无修饰符顶层类型
+fn f(h: a.Hidden) -> i64 { return 0 }
+### R15 | 跨包调用无修饰符方法
+fn f(s: a.S) -> i64 { return s.secret() }
+### R16 | 跨包调用 pkg 方法
+fn f(s: a.S) -> i64 { return s.semi() }
+### R17-18 | .jni 写无修饰符 struct；.jn 写 .jni 未声明的 pub struct（本模块单检）
+@self lib/pj.jn
+### R19a | 配对 .jni / .jn 各写一份 struct：本模块单检（Sp 的 x 只在 .jn；Ty2.x 在 .jni 是 i64、在 .jn 是 bool）
+@self lib/ps.jn
+### R19b | 同上，跨包导入后读只在 .jn 里有的字段 Sp.x
+fn f() -> i64 { val s: ps.Sp = ps.mks(); return s.x }
+### R19c | 同上，跨包导入后把 Ty2.x 当 i64 用（.jni 的类型）
+fn f() -> i64 { val t: ps.Ty2 = ps.mkt(); val v: i64 = t.x; return v }
+### R19d | 同上，跨包导入后把 Ty2.x 当 bool 用（.jn 的类型）
+fn f() -> bool { val t: ps.Ty2 = ps.mkt(); val v: bool = t.x; return v }
+### R20 | 别名后跨包读私有字段
+type A = a.S
+fn f(x: A) -> i64 { return x.x }
+### R21 | 泛型实例跨包读私有字段
+fn f(b: a.Box<i64>) -> i64 { return b.v }
+### R22 | 可空链跨包读私有字段
+fn f(p: a.S?) -> i64? { return p?.x }
+### B1-1 | 函数类型字段直接调用（cb 无修饰符）
+fn f() -> i64 { val r: a.Runner = a.mkr(); return r.cb(41) }
+### B1-1p | 函数类型字段加括号调用
+fn f() -> i64 { val r: a.Runner = a.mkr(); return (r.cb)(41) }
+### B1-1v | 函数类型字段取值
+fn f() -> i64 { val r: a.Runner = a.mkr(); val g: fn(i64) -> i64 = r.cb; return g(1) }
+### B1-2 | 类型集约束形参上的字段投影（secret 无修饰符）
+pub fn rd<T: a.S1 | a.S2>(v: T) -> i64 { return v.secret }
+### B1-2s | 同上，退化写法 <T: a.S1 | a.S1>
+pub fn rd<T: a.S1 | a.S1>(v: T) -> i64 { return v.secret }
+### M1-a | 跨包结构体模式只点名可见字段（省略 x、z）
+fn f(s: a.S) -> i64 { match s { a.S { y: vy } -> { return vy } } }
+### M1-b | 跨包空字段结构体模式
+fn f(s: a.S) -> i64 { match s { a.S {} -> { return 0 } } }
+### M1-c | 跨包结构体模式点名不存在的字段
+fn f(r: a.Runner) -> i64 { match r { a.Runner { nope: t } -> { return t } } }
+### M1-d | 本地结构体模式点名不存在的字段（D74 原例）
+struct R { tag: i64 }
+fn g(r: R) -> i64 { match r { R { nope: t } -> { return t } } }
+### M2-a | 变体记录载荷上写 pub / pkg（本地声明）
+pub enum E { V { pub x: i64, pkg y: i64 }, W }
+fn f() -> E { return E.V { x: 1, y: 2 } }
+### M2-b | 跨包构造与解构带修饰符的变体载荷
+fn f() -> a.VE { return a.VE.V { x: 1, y: 2 } }
+fn g(v: a.VE) -> i64 { return match v { a.VE.V { x: xx, y: yy } -> xx + yy  a.VE.W -> 0 } }
+### m1 | 同包另一模块 impl 里 delegate 指向无修饰符字段
+trait T2 { fn get(self) -> i64 }
+impl T2 for sib.L { delegate T2 to self.x }
+### m3-new | new heap 跨包构造（含无修饰符字段）
+fn f() -> i64 { val h = new heap a.S { x: 1, y: 2, z: 3 }; return h.y }
+### m3-fill | 记录头写 fill（a.Fl 有名为 fill 的私有字段）
+fn f() -> a.Fl { return a.Fl { fill: 0 } }
+### m3-d28 | 同包另一模块 impl 里声明与无修饰符字段同名的方法
+impl sib.L { pub fn x(self) -> i64 { return 0 } }
+### R12h-a | P20-R12 类比（handle(own) 在门禁内，用 heap 代）：跨包移出 pub 的 heap 字段
+fn f() -> i64 { val h: a.Hb = a.mkhb(); val o: heap a.Node = h.o; return o.v }
+### R12h-b | 同上，跨包 drop pub 的 heap 字段
+fn f() -> i64 { var h: a.Hb = a.mkhb(); drop h.o; return 0 }
+### R12h-c | 同上，跨包移出无修饰符的 heap 字段 k
+fn f() -> i64 { val h: a.Hb = a.mkhb(); val o: heap a.Node = h.k; return o.v }
+### R12h-d | handle(own) 字段今天的门禁
+struct Hd { pub o: handle(own) a.Node }
+### m3-fill2 | 记录头写 fill 并补上 y（fill 当作字段名）
+fn f() -> a.Fl { return a.Fl { fill: 0, y: 1 } }
+### R12h-e | P20-R12 类比：跨包覆写 pub 的 heap 字段（旧值被析构）
+fn f() -> i64 { var h: a.Hb = a.mkhb(); h.o = new heap a.Node { v: 9 }; return h.o.v }
+### R12h-f | 同上，覆写无修饰符的 heap 字段 k
+fn f() -> i64 { var h: a.Hb = a.mkhb(); h.k = new heap a.Node { v: 9 }; return 0 }
+### R12h-g | 同上，pub 的 heap? 字段 .take() 取走主指针
+fn f() -> i64 { var h: a.Hq = a.mkhq(); val t: heap? a.Node = h.o.take(); return 0 }
+### R12h-h | 同上，无修饰符的 heap? 字段 k .take()
+fn f() -> i64 { var h: a.Hq = a.mkhq(); val t: heap? a.Node = h.k.take(); return 0 }
+### R12h-i | handle 字段今天的门禁（P-20 的 handle(own) 尚未落卷）
+struct Hd { pub o: handle a.Node }
+### M2-c | 变体记录载荷上写默认值，构造时省略
+pub enum E { V { x: i64 = 1, y: i64 }, W }
+fn f() -> E { return E.V { y: 2 } }
+### C10 | 跨包构造省略私有且无默认值的字段 a.Opt { y: 2 }
+fn f() -> a.Opt { return a.Opt { y: 2 } }
+### C11 | 跨包构造省略私有但有默认值的字段 a.D { y: 2 }
+fn f() -> a.D { return a.D { y: 2 } }
+### C12 | 跨包构造全 pub 字段的类型
+fn f() -> a.All { return a.All { p: 1, q: 2 } }
+### B1-1pub | 跨包调用 pub 函数字段
+fn f() -> i64 { val r: a.RunP = a.mkrp(); return r.cb(41) }
+### B1-2pub | 类型集投影到两个候选上都 pub 的字段
+pub fn rd<T: a.S1 | a.S2>(v: T) -> i64 { return v.y }
+### B1-2mix | 类型集投影：S1 上私有、S3 上 pub
+pub fn rd<T: a.S1 | a.S3>(v: T) -> i64 { return v.secret }
+### M1-e | 跨包全 pub 字段类型的结构体模式
+fn f(s: a.All) -> i64 { match s { a.All { p: pp, q: qq } -> { return pp + qq } } }

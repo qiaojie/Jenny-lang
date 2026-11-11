@@ -17,7 +17,7 @@ import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode, moduleGateDiags } from "./sema/check.ts";
 import { loadPackage } from "./module/package.ts";
 
 export interface CliDiagnostic {
@@ -196,6 +196,19 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
             });
           }
         }
+      }
+    }
+  }
+
+  // 台账 T4-M4：被检文件自己配对的 `.jni` / `.jn` 同样过门禁。门禁只扫被检文件的话，`.jn` 写 `pub fn f(h: HS?)`（`HS` 是 `.jni` 里
+  // 的 `handle` 别名）全文没有 `handle` 字样就零诊断通过；反过来 `.jni` 检查时也要看 `.jn`。命中报在配对文件自己的位置
+  if (runSema && sibling !== null && !allowVnext && fileClean(sibling)) {
+    for (const seg of sibling.segs) {
+      for (const g of moduleGateDiags(seg.ast)) {
+        paired.push({
+          lines: sibling.lines,
+          diag: { message: `[${g.code}] 配对文件 \`${sibling.file.replace(/.*[\\/]/, "")}\` 用了尚未放开的特性：${g.message}`, span: toFileSpan(g.span, seg.segment), code: g.code, fixRecipe: g.fixRecipe },
+        });
       }
     }
   }

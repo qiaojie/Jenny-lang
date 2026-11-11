@@ -1,0 +1,57 @@
+R1	0	零诊断
+R2	0	零诊断
+R3	0	零诊断
+R4	0	零诊断
+R5	0	零诊断
+R6	0	零诊断
+R7	0	零诊断
+R8	0	零诊断
+R9	0	零诊断
+R10	1	E0339_UNKNOWN_MEMBER_OR_METHOD 内建类型 `Vec` 没有公开字段 `len`（若为方法调用请补括号 `()`）
+R11	0	零诊断
+R12	1	E0347_UNDECLARED_NAME 模块 `lib.a` 没有可见成员 `private_fn`
+R13	1	E0347_UNDECLARED_NAME 模块 `lib.a` 没有可见成员 `pkg_fn`
+R14	1	E0347_UNDECLARED_NAME 模块 `lib.a` 没有可见成员 `Hidden`
+R15	0	零诊断
+R16	0	零诊断
+R17-18	0	零诊断
+R19a	1	E0314_CONSTRUCT_INIT_MISMATCH `Sp` 没有字段 `x`；E0345_TYPE_MISMATCH 字段 x：`bool 字面量` 不能进入 `i64` 位置
+R19b	0	零诊断
+R19c	1	E0345_TYPE_MISMATCH 绑定初值：`bool` 不能进入 `i64` 位置
+R19d	0	零诊断
+R20	0	零诊断
+R21	0	零诊断
+R22	0	零诊断
+B1-1	0	零诊断
+B1-1p	0	零诊断
+B1-1v	0	零诊断
+B1-2	0	零诊断
+B1-2s	0	零诊断
+M1-a	0	零诊断
+M1-b	0	零诊断
+M1-c	1	E0319_PATTERN_SHAPE_MISMATCH 结构体 `a.Runner` 没有字段 `nope`
+M1-d	1	E0319_PATTERN_SHAPE_MISMATCH 结构体 `R` 没有字段 `nope`
+M2-a	0	零诊断
+M2-b	0	零诊断
+m1	1	E0109_DEFERRED_FEATURE_NOT_IN_MVP `delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）（产生式 DelegateC
+m3-new	0	零诊断
+m3-fill	1	E0314_CONSTRUCT_INIT_MISMATCH 记录构造 `a.Fl` 缺少字段 `y`
+m3-d28	1	E0317_DUPLICATE_NAME 结构体 `L` 的字段 `x` 与方法 `x` 同名，字段与方法共享一个成员命名空间
+R12h-a	1	E0211_IMPLICIT_MOVE_FORBIDDEN 不能隐式复制 h.o。UniqueMove 需要 own
+R12h-b	1	E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP 不能单独移出 h 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()
+R12h-c	1	E0211_IMPLICIT_MOVE_FORBIDDEN 不能隐式复制 h.k。UniqueMove 需要 own
+R12h-d	1	E0105_JN_PARSE_ERROR 期望类型表达式，得到 `own`（keyword，6:27）；E0105_JN_PARSE_ERROR 期望表达式，得到 `}`（punct，6:39）
+m3-fill2	0	零诊断
+R12h-e	0	零诊断
+R12h-f	0	零诊断
+R12h-g	0	零诊断
+R12h-h	0	零诊断
+R12h-i	1	E0109_DEFERRED_FEATURE_NOT_IN_MVP `gc` / `raw` / `arena` / `handle` / `borrow` / `shared` 存储/引用构造器 defer
+M2-c	0	零诊断
+C10	1	E0314_CONSTRUCT_INIT_MISMATCH 记录构造 `a.Opt` 缺少字段 `x`
+C11	0	零诊断
+C12	0	零诊断
+B1-1pub	0	零诊断
+B1-2pub	0	零诊断
+B1-2mix	0	零诊断
+M1-e	0	零诊断

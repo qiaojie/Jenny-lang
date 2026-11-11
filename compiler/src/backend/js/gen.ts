@@ -2145,7 +2145,7 @@ export class JsGen {
       case "PatternVariant": {
         const pv = variantPathOf(p.type);
         const vname = pv.member;
-        const owner = pv.owner ?? this.ownerOfVariant(vname);
+        const owner = pv.owner !== null ? this.resolveOwnerName(pv.owner) : this.ownerOfVariant(vname);
         const info = owner !== null ? this.variants.get(`${owner}.${vname}`) : undefined;
         const ps: string[] = [];
         const idx: number[] = [];
