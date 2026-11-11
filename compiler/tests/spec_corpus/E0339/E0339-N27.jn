@@ -1,0 +1,12 @@
+// case: E0339-N27
+// spec: core/04 §1.1 第 4 条；next/10 表 4（台账 D68，S2.1c 验收 T2-M1）：`into_parent` 只在有变体带 `parent` 字段时合成；没有 parent 变体的 error 调 `x.into_parent()` 报 E0339。若无条件合成，本程序被接受，`run` 时 `e.error_code()` 判 illtyped（`null.error_code`）。带 parent 变体的接受见 E0339-P7
+// expect: E0339
+// mode: run
+// milestone: M5
+
+error Lm { A, B }
+fn g(own x: Lm) -> AnyError { return x.into_parent() }
+fn main() -> i64 {
+  val e: AnyError = g(own Lm.A)
+  return e.error_code() - e.error_code()
+}

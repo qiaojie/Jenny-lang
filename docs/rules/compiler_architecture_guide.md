@@ -131,7 +131,7 @@ flowchart TD
 
 | 门禁 | 工具 | 守什么 |
 | :--- | :--- | :--- |
-| **E34 能力缺口门禁** | [`tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts)（名单 `skip_gate.known.json`，S2.1b-4 准出时为空） | 规范语料、35 号、`seed_10` 逐单元跑检查器，**被接受单元里 `capability` 类 `skip()` 必须为 0**（“接受 = 证明过”）。已装载模块上的外部成员放行记 `capability`，所以“已装载模块上 `external` 放行为 0”也由它守住；未装载模块的外部成员记 `external`（`surface/02` §7 第 7 条允许）。`--census` 列 `skip()` 四类（`reported`、`gated`、`external`、`capability`）计数，每片验收与上一片对照（[总计划](../plan/next_full_implementation_plan.md) §3.4 第 11 条）。`skip()` 本身在 [`verify/skip_audit.ts`](../../compiler/src/verify/skip_audit.ts) |
+| **E34 能力缺口门禁** | [`tools/skip_gate.ts`](../../compiler/tools/skip_gate.ts)（名单 `skip_gate.known.json`，S2.1b-4 准出时为空） | 规范语料、35 号、`seed_10` 逐单元跑检查器，**被接受单元里 `capability` 类 `skip()` 必须为 0**（“接受 = 证明过”）。已装载模块上的外部成员放行记 `capability`，所以“已装载模块上 `external` 放行为 0”也由它守住；未装载模块的外部成员记 `external`（`surface/02` §7 第 7 条允许）。S2.1c T2 起（决策 `R4b`，台账 `D68`）口径扩到本地类型：单元没有任何蓝图不可用的导入（`import c` 或不在已装载模块里的 `import`）时，它的每一次 `external` 都按违规计（`unitHasUnloadedImport`，不读 `decl_check` 的归类；局限是单元级判定，带任一不可用导入的单元里本地类型上的 `external` 看不见）。依赖流摘要环节（`sema/check.ts`，诊断整体丢弃）经 `withSkipsMuted` 不计 skip，属临时措施（台账 `D72`）。`--census` 列 `skip()` 四类（`reported`、`gated`、`external`、`capability`）计数，每片验收与上一片对照（[总计划](../plan/next_full_implementation_plan.md) §3.4 第 11 条）。`skip()` 本身在 [`verify/skip_audit.ts`](../../compiler/src/verify/skip_audit.ts) |
 | **E36 定型写入冲突** | [`tools/ty_audit.ts`](../../compiler/tools/ty_audit.ts) `--gate` | 同一 Core 节点被多次定型且写入的 `ty` 不同的次数，必须为 0（每个节点只提交一次定型，见 §5 坑 3）。不带 `--gate` 时还统计 `ty` 覆盖与外部不透明节点 |
 
 两道都在 `node tools/regress.ts` 里（E34、E36），撤回相关修复时应变红。

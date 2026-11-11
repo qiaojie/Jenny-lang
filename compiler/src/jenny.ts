@@ -40,7 +40,8 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
                                     全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
                                     pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
-                                    不可执行的声明，即非零退出；--json 输出机器可读结果。
+                                    不可执行的声明，即非零退出；--json 输出机器可读结果，其中
+                                    check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
                                     --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
                                     工具把反例送进运行时用），结果不代表程序合法
   node src/jenny.ts type-terms <file...>
@@ -174,7 +175,7 @@ function cmdRun(args: string[]): number {
     if (chk.errors > 0) {
       if (json) {
         const codes = [...chk.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)), ...chk.paired.map((p) => p.diag.code)];
-        console.log(JSON.stringify({ files: [file], checked: false, checkErrors: chk.errors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
+        console.log(JSON.stringify({ files: [file], check: "failed", checkErrors: chk.errors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
       } else {
         printDiagnostics(file, chk, false);
         console.error(`run：check 未通过（${chk.errors} 错误），拒绝执行。`);
@@ -223,7 +224,7 @@ function cmdRun(args: string[]): number {
   }
   const bad = outcomes.filter((o) => RUN_NOT_PASS.includes(o.kind));
   if (json) {
-    console.log(JSON.stringify({ files, checked: !args.includes("--unchecked"), unsupported: ld.unsupported, outcomes }, null, 2));
+    console.log(JSON.stringify({ files, check: args.includes("--unchecked") ? "skipped" : "passed", unsupported: ld.unsupported, outcomes }, null, 2));
   } else {
     for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
     for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}`);

@@ -1134,7 +1134,7 @@ fn ok1() -> i64 { var m = M { k0: 0 }; m.k0 = 5; m[0] = 7; return m.k0 }
 // 台账 D59（S2.1c T2）：`jenny run` 先跑 check、任何不是 pass 的结果都非零退出；`--unchecked` 是绕过检查器的内部入口
 // ---------------------------------------------------------------------------
 
-function jennyRunCli(src: string, args: readonly string[]): { code: number; out: string; json: { checked?: boolean; checkCodes?: string[]; unsupported: string[]; outcomes: { kind: string }[] } | null } {
+function jennyRunCli(src: string, args: readonly string[]): { code: number; out: string; json: { check?: "passed" | "failed" | "skipped"; checkCodes?: string[]; unsupported: string[]; outcomes: { kind: string }[] } | null } {
   const dir = mkdtempSync(join(tmpdir(), "jenny-run-"));
   const file = join(dir, "t.jn");
   writeFileSync(file, src);
@@ -1162,7 +1162,7 @@ test("D59：check 有错误时 run 拒绝执行并非零退出（未声明名字
     assert.match(r.out, /check 未通过/);
     assert.doesNotMatch(r.out, /✓|✗/, "不应执行任何一项");
     const j = jennyRunCli(src, [...args, "--json"]).json!;
-    assert.equal(j.checked, false);
+    assert.equal(j.check, "failed");
     assert.ok(j.checkCodes!.some((c) => c.startsWith(code)), `应带 ${code}：${j.checkCodes}`);
     assert.deepEqual(j.outcomes, []);
   }
@@ -1177,13 +1177,13 @@ test("D59：检查通过但运行出 fault、timeout 时非零退出；全部 pa
   assert.equal(timeout.code, 1);
   const ok = jennyRunCli("fn main() -> i64 { return 7 }\n", ["--fn", "main", "--json"]);
   assert.deepEqual(ok.json!.outcomes.map((o) => o.kind), ["pass"]);
-  assert.equal(ok.json!.checked, true);
+  assert.equal(ok.json!.check, "passed");
   assert.equal(ok.code, 0);
 });
 
 test("D59：--unchecked 绕过检查器把程序送进 jrt；unrunnable、illtyped 与不可执行的声明都非零退出", () => {
   const unrun = jennyRunCli(D59_UNDECLARED, ["--fn", "test2", "--unchecked", "--json"]);
-  assert.equal(unrun.json!.checked, false);
+  assert.equal(unrun.json!.check, "skipped");
   assert.deepEqual(unrun.json!.outcomes.map((o) => o.kind), ["unrunnable"]);
   assert.equal(unrun.code, 1);
   const ill = jennyRunCli(D59_ILLTYPED, ["--fn", "main", "--unchecked", "--json"]);
