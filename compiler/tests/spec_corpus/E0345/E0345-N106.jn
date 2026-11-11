@@ -1,0 +1,8 @@
+// case: E0345-N106
+// spec: core/01 §1.1、§1.4（S2.1c D83）：结构体字段类型 T，构造头 `B<T> { v: true }`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct B<T> { v: T }
+fn f<T>(x: T) -> B<T> { return B<T> { v: true } }

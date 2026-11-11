@@ -1,0 +1,9 @@
+// case: E0345-N111
+// spec: core/01 §1.1、§1.4（S2.1c D83）：trait 默认方法里 `Self` 是形参，`return 1` 不是它的值
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Tr {
+  fn d(self) -> Self { return 1 }
+}

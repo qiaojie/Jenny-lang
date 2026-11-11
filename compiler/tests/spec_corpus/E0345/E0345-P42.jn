@@ -1,0 +1,24 @@
+// case: E0345-P42
+// spec: core/01 §1.1、§1.4（S2.1c D83）：E0345-N97～N112 的同构正例——类型形参位置合法的值照常接受：形参本身、绑定回传、泛型调用的字面量实参（由实参定型）、显式实例化后字面量进具体类型、`T?` 位置的 null、`impl Tr for i64` 里 `Self` 是 i64
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 id / nothing / first 驱动合成不出实参（go 已真执行）
+
+fn id<T>(x: T) -> T { return x }
+struct B<T> { v: T }
+trait Tr { fn one(self) -> Self }
+impl Tr for i64 {
+  fn one(self) -> Self { return 1 }
+}
+fn nothing<T>(x: T?) -> T? { return null }
+fn first<T>(x: T, y: i64) -> T { return x }
+
+fn go() -> i64 {
+  val a: i64 = id(3)
+  val b: B<i64> = B<i64> { v: 1 }
+  val c: i64 = 7
+  val d: i64 = c.one()
+  val n: i64? = nothing(null)
+  return a + b.v + d + first(c, 2)
+}

@@ -2794,6 +2794,8 @@ export function checkDeclRules(
     readonly typeParams: ReadonlyMap<string, ReadonlySet<string>>;
     readonly typeParamSets: ReadonlyMap<string, ReadonlySet<string>>;
     readonly constParams: ReadonlyMap<string, TypeExpr>;
+    /** `impl … for S` 里的 `Self` 就是 `S`：字面量进 `Self` 位置按它判；trait 默认方法里 `Self` 是形参（在 `typeParams` 里），其余为 null */
+    readonly selfImpl?: TypeExpr | null;
   }
   let ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
@@ -5902,6 +5904,16 @@ export function checkDeclRules(
    * S5b1-7（台账 T6）：字面量位的兼容判定与转换链是同一个判定——不兼容返回 `null`，
    * 兼容返回转换链（`null → T?`、`"s" → str`、字面量 → `dyn` …）。
    */
+  /**
+   * 字面量位置上“不比较”的名字：不透明的外部成员、已报错的禁用头、类型集约束的形参（候选集下字面量是否合法规范未写，维持现状）、
+   * 以及当前函数看不到的别处的类型形参（调用点上未代换的被调函数的形参）。**当前函数自己的类型形参（含 trait 默认方法里的 `Self`）
+   * 是刚性的，字面量不是它的值**——放行等于接受 `fn id<T>(x: T) -> T { return true }`（台账 D83）
+   */
+  function litOpenName(n: string): boolean {
+    if (n === "<opaque>" || FORBIDDEN_HEADS.has(n)) return true;
+    if (ctx.typeParams.has(n)) return ctx.typeParamSets.has(n);
+    return n === "Self" || anyTypeParamNames.has(n);
+  }
   function literalCompatCo(want0: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): readonly Coercion[] | null {
     const OK: readonly Coercion[] = [];
     const yes = (b: boolean): readonly Coercion[] | null => (b ? OK : null);
@@ -5917,7 +5929,8 @@ export function checkDeclRules(
       if (want.kind === "TypeRef") return yes(want.ctor !== "heap");
       if (want.kind !== "TypeName") return null;
       const n0 = nomName(want);
-      return yes(!knownName(n0) && (n0 === "<opaque>" || n0 === "Self" || FORBIDDEN_HEADS.has(n0) || ctx.typeParams.has(n0) || anyTypeParamNames.has(n0)));
+      if (n0 === "Self" && ctx.selfImpl != null) return literalCompatCo(ctx.selfImpl, fam);
+      return yes(!knownName(n0) && litOpenName(n0));
     }
     if (want.kind === "TypeNullable") return lift(literalCompatCo(want.inner, fam), { kind: "NullLift", to: want });
     if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
@@ -5939,7 +5952,8 @@ export function checkDeclRules(
     const n = nomName(want);
     if (!knownName(n)) {
       // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
-      return yes(n === "<opaque>" || n === "Self" || FORBIDDEN_HEADS.has(n) || ctx.typeParams.has(n) || anyTypeParamNames.has(n));
+      if (n === "Self" && ctx.selfImpl != null) return literalCompatCo(ctx.selfImpl, fam);
+      return yes(litOpenName(n));
     }
     const isInt = n in INT_RANGES;
     const isFloat = FLOATS.has(n);
@@ -6775,7 +6789,7 @@ export function checkDeclRules(
         const sn = scalarOf(expected);
         if (sn === null) return;
         if (e.litKind === "float") {
-          if (!FLOATS.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\``, e.span);
+          if (!FLOATS.has(sn) && !ctx.typeParams.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\``, e.span);
           return;
         }
         const v = intLitValue(e.value);
@@ -8248,6 +8262,7 @@ export function checkDeclRules(
       typeParams: extractBounds(d.typeParams, outerTypeParams),
       typeParamSets: extractCandidateSets(d.typeParams, outerTypeParamSets, false),
       constParams: nextConstParams,
+      selfImpl: selfType !== null && !outerTypeParams.has("Self") ? selfType : null,
     };
     activeCandidateSets = ctx.typeParamSets;
     if (d.ret !== null) env.set("result", d.ret.type);

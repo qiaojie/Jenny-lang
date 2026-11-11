@@ -1,0 +1,7 @@
+// case: E0345-N103
+// spec: core/01 §1.1、§1.4（S2.1c D83）：返回类型 T，`return 1.5`：与其他字面量同报 E0345，不再叠报 E0313
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f<T>(x: T) -> T { return 1.5 }

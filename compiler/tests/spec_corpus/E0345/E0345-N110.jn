@@ -1,0 +1,11 @@
+// case: E0345-N110
+// spec: core/01 §1.1、§1.4（S2.1c D83）：`impl Tr for S` 里 `Self` 就是结构体 S，`return 1` 按具体类型报
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Tr { fn m(self) -> Self }
+struct S { v: i64 }
+impl Tr for S {
+  fn m(self) -> Self { return 1 }
+}

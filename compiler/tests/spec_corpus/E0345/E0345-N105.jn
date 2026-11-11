@@ -1,0 +1,7 @@
+// case: E0345-N105
+// spec: core/01 §1.1、§1.4（S2.1c D83）：返回类型 `(T, i64)`，元组里 T 位放布尔字面量
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f<T>(x: T) -> (T, i64) { return (true, 1) }

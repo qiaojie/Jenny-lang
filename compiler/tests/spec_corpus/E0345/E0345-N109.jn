@@ -1,0 +1,10 @@
+// case: E0345-N109
+// spec: core/01 §1.1、§1.4（S2.1c D83）：闭包 `fn(y: T) -> T { return 7 }`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f<T>(x: T) -> T {
+  val g = fn(y: T) -> T { return 7 }
+  return x
+}

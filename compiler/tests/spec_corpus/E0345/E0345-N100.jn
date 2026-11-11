@@ -1,0 +1,7 @@
+// case: E0345-N100
+// spec: core/01 §1.1、§1.4（S2.1c D83）：返回类型 T，`return 'c'`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f<T>(x: T) -> T { return 'c' }

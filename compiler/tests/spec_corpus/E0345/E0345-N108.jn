@@ -1,0 +1,10 @@
+// case: E0345-N108
+// spec: core/01 §1.1、§1.4（S2.1c D83）：方法 `fn m<T>(self, x: T) -> T { return true }`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+impl S {
+  fn m<T>(self, x: T) -> T { return true }
+}
