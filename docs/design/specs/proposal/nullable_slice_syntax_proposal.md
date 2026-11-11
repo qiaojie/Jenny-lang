@@ -1,7 +1,7 @@
 # 可空切片写法 `[]? T` 提案（P-27）
 
 > **提案编号**：P-27（`v1`，2026-11-11）
-> **状态**：**待评审**。`v1` 初稿，未经独立评审，未拍板；不改现行规范、编译器和语料。
+> **状态**：**已评审，待修订到 `v2` 并拍板**。`v1` 初稿（`claude-code`，2026-11-11）；同日 `antigravity` 完成独立评审（见[附录 B](#附录-b评审意见)：检出 `B1`–`B2` 两项阻塞问题、`M1`–`M2` 两项主要问题、`m1`–`m3` 三项次要问题；§10 八项待裁定全部建议取 **A** 并补 1 项 `@safe` 边界确认）；未拍板，不改现行规范、编译器和语料。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：新增一种类型写法，并让一种现行写法开始报警告。
 > **来源**：[R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) `D71`（转提案）；[T4、T5 验收报告](../../../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3.5；用户 2026-11-11 决定（新增 `[]? T`，裸写 `[]T?` 报警告）。
 > **交接**：[`T-20261111-nullable-slice-syntax-proposal`](../../../handoff/T-20261111-nullable-slice-syntax-proposal.md)。
@@ -338,7 +338,68 @@ ArrayHead       = "[" , Expr , "]" , TypeExpr ;             (* 不变：构造�
 
 ## 附录 B：评审意见
 
-（待 `antigravity` 独立评审。）
+> **评审方**：`antigravity`（独立评审，按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步）
+> **评审对象**：`P-27 v1`（提交 `152c18a5` / `eb698d0f`）及配套探针目录 [`docs/tests/2026-11-11_nullable_slice_probes/`](../../../tests/2026-11-11_nullable_slice_probes/README.md)
+> **评审日期**：2026-11-11（基线 `S2.1c` @ `eb698d0f`）
+> **总体结论**：**有条件通过（须修订到 `v2` 并经用户拍板后落卷与实施）**。提案核心方向（新增前缀可空 `[]? T` / `[N]? T` ≡ `([]T)?` / `([N]T)?`、保留裸写 `[]T?` / `[N]T?` 的元素可空语义并报结构化警告 `W0304`、`fn(A) -> B?` 不动）简洁正交、零新公理与零运行时改动；现状探针与全仓影响面计数经独立重跑全部复现实测一致。但代码与边界复核发现 **2 项 `Blocker`**（编译器中另有两处与 `showType` 完全同源的类型序列化碰撞，其中 `implEntityKey` 已存在现行 `.jni`/`.jn` 配对绕过、私有方法越权公开与运行期 `illtyped` 崩溃；且 `NS-4`/`§4` 以首尾字符定义的 `W0304` 谓词在嵌套组合下同时存在漏报与双重误报）、**2 项 `Major`** 与 **3 项 `Minor`**，须在 `v2` 修订落清后再进入规范合入与编译器切片。
+
+### B.1 独立复验实测核对
+
+1. **现状探针与全仓扫描复跑**：在 `eb698d0f` 上独立复跑 `cases/` 代表探针（`a1`、`a5`、`a6`、`a7`、`d2`、`h1`、`r1`、`r3`）与 [`ns_impact.ts`](../../../tests/2026-11-11_nullable_slice_probes/ns_impact.ts)，并用修正后的语法产生式口径重扫全仓（`compiler/tests` 892 文件、`library` 150 文件、`benchmarks` 50 文件、`docs/design/specs` 178 文件），命中裸写后缀可空元素的切片 / 定长数组均为 **`0` 处**；[`compiler/tests/builtins/run_tests.ts`](../../../../compiler/tests/builtins/run_tests.ts) 第 851 行断言失配与 §9 附带发现（`id<i64?>(k)` 显式类型实参未走 `NullLift`）均独立复现属实。
+2. **新增独立探针（工作区外临时目录实测）**：针对全仓所有 `TypeNullable` 分支做同源排查并构造配对 `.jni`/`.jn` 与 `--allow-vnext` 探针，实测检出下文 **`B1`**、**`B2`**、**`M1`**、**`M2`**。
+
+### B.2 分级问题清单
+
+#### 🔴 Blocker（阻塞项，落卷与实施前必须修正）
+
+- **`B1`（健全性 / 同源漏项）：§1.4 与 §6 触点表漏掉与 `showType` 同根的 `implEntityKey` 与 `layoutInstKey` 后缀 `?` 序列化碰撞——其中 `implEntityKey` 已造成现行蓝图配对漏检、私有方法越权导出与运行期 `illtyped` 崩溃**
+  - **根因**：提案 §1.4 与 §6 触点 10 只识别出 [`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 第 5850 行 `showType` 直拼 `${showType(t.inner)}?`。实查全仓 `TypeNullable` 处理，另有三处序列化完全同源地把 `([]u8)?`（即新写法 `[]? u8`）与 `[](u8?)`（以及 `32B` 的 `([3]i64)?` 与 `48B` 的 `[3](i64?)`）压成同一个字符串：
+    1. **[`surface_ast.ts`](../../../../compiler/src/frontend/surface_ast.ts) 第 82 行与 [`core/ast.ts`](../../../../compiler/src/core/ast.ts) 第 232 行的 `implEntityKey`**：`impl W<([]u8)?>` 与 `impl W<[](u8?)>` 产出完全相同的实体键 `"|W<[]u8?>"`。独立探针实测触发三条现行破坏链：
+       - **(a) 漏报 `E0104` 直致运行期 `illtyped` 崩溃**：`m.jni` 声明 `impl W<([]u8)?> { pub fn f(self) -> i64 }` 并在 `jenny_test` 中调用 `w.f()`，配对 `m.jn` 误写为 `impl W<[](u8?)> { pub fn f(self) -> i64 { return 42 } }`（未实现 `W<([]u8)?>.f`）。[`syntax_checker.ts`](../../../../compiler/src/verify/syntax_checker.ts) 第 39 行 `checkMissingImpls` 因键碰撞误判已实现，`jenny check` **零诊断通过**；随即 `jenny run` 在运行期崩溃：`✗ call f：illtyped  jrt：未定义的方法 rec.f`。
+       - **(b) 包级蓝图合并静默丢弃不相交特化**：[`package.ts`](../../../../compiler/src/module/package.ts) 第 404 行 `mergePairedAst` 按 `implKeys.has(implEntityKey(it))` 去重。若 `m.jni` 同时声明合法的不相交特化 `impl W<([]u8)?>` 与 `impl W<[](u8?)>` 而 `m.jn` 只实现后者，`m.jni` 的 `impl W<([]u8)?>` 被合并器静默抹除且不报 `E0104`。
+       - **(c) 模块内私有特化静默继承 `pub` 可见性**：[`package.ts`](../../../../compiler/src/module/package.ts) 第 385、415 行 `bpImplVis` 以 `${owner}.${m.name}` 继承蓝图可见性。`m.jni` 导出 `impl W<([]u8)?> { pub fn f(self) -> i64 }`，而 `m.jn` 另写私有 `impl W<[](u8?)> { fn f(self) -> i64 { ... } }`（无 `pub`）时，后者因碰撞静默获得 `pub`，外部模块 `app.jn` 跨模块调用私有 `m.W<[](u8?)>.f()` 实测 `jenny check` **零诊断放行**。
+    2. **[`sema/type_id.ts`](../../../../compiler/src/sema/type_id.ts) 第 448 行的 `layoutInstKey`**：`case "TypeNullable": return "${layoutInstKey(t.inner)}?"` 同样将 `([3]i64)?` 与 `[3](i64?)` 压成同一串 `"[3]i64?"`（潜伏递归 `seen` 键碰撞）。
+    - *（其余类型键核查无恙：`type_id.ts:113` `canonicalTypeKey` 用 `Option<...>` 前缀无歧义；`decl_check.ts:1538` `tyNoteKey` 用 `Q:`/`S:`/`A:` 前缀无歧义；`type_terms.ts:82` 用 `?(...)` 前缀无歧义。）*
+  - **与本提案的关系**：`P-27` 将 `[]? T` / `[N]? T` 扶正为一等表面写法后，`impl W<[]? u8>` 与 `impl W<[](u8?)>` 成为直接受支持的正交写法，上述漏洞直接暴露在主路径上。
+  - **修订要求**：在 §1.4 与 §6 触点表中补入 `surface_ast.ts:82`、`core/ast.ts:232`（`implEntityKey`）与 `sema/type_id.ts:448`（`layoutInstKey`），将 `TypeNullable` 键格式改为无歧义前缀包裹（如 `?(${ser(t.inner)})`，一次根治切片、数组、函数类型、双重可空的全部后缀 `?` 碰撞），并在 §5 / §6 补入配对 `.jni`/`.jn` 特化正反例。
+
+- **`B2`（规则精确性）：`NS-4` 与 §4 对 `W0304` 触发条件的源码字符描述（“元素在源码里以 `?` 结尾、且外面没有圆括号”）在组合类型上同时存在漏报与双重误报**
+  - **反例 1（漏报 False Negative——前导括号只包了内层 `BaseType`、末尾 `?` 仍裸露）**：考虑 **`[](i64, i64)?`**、**`[]([]u8)?`**、**`[3]([]u8)?`**、**`[](fn(i64) -> i64)?`**（其中 `"[]([]u8)?"` 与 `"[3]([]u8)?"` 已存在于 [`compiler/tests/parser/run_tests.ts`](../../../../compiler/tests/parser/run_tests.ts) 第 428 行）。这里元素 `E` 是 `(i64, i64)?` / `([]u8)?` / `(fn(i64) -> i64)?`：左括号 `(` 只包裹了内层元组/切片/函数类型，**最外层的可空后缀 `?` 在右括号 `)` 之外裸露**，视觉歧义与 `[]u8?` 完全同构（读者同样分不清 `[]([]u8)?` 是“元素为可空切片”还是“二维切片整体可空”——§5 第 20 行自己也把无歧义括号写法写成了双层括号 `[](([]u8)?)`）。但按“外面没有圆括号”或 `ns_impact.ts:64` 的 `t.startsWith("(")` 口径，这批写法会被误判为已加括号而**漏报 `W0304`**。
+  - **反例 2（双重误报 False Positive——外层元素由前缀 `[]?` 构造但末尾碰巧是内层 `?`）**：考虑 **`[][]? u8?`**（外层切片的元素 `E` 为 `[]? u8?`，AST 为 `TypeNullable(TypeSlice(TypeNullable(u8)))`）。外层 `E` 既是 `TypeNullable`，源码 `"[]? u8?"` 又**不以 `(` 开头且以 `?` 结尾**！按 §4 文本规则，外层 `[]` 与内层 `[]?` 会**连报两次 `W0304`**，迫使用户把本来毫无歧义的 `[][]? (u8?)` 再套一层写成 `[]([]? (u8?))`，直接违背 §4 第 216 行“只在最内层报一次”的设计意图。
+  - **修订要求（按语法产生式直接定义，零字符启发式）**：将 `NS-4` 与 §4 判定改写为纯产生式口径——
+    > 切片 `"[" "]" E`、定长数组 `"[" Expr "]" E` 及数组构造头 `"[" Expr "]" E "{" ... "}"` 的直接元素类型 `E`，**当且仅当由未加外层分组括号的后缀产生式 `TypeExpr = BaseType "?"` 直接产出时**报 `W0304`；由前缀可空（`RefCtor "?" ...`、`[]? ...`、`[N]? ...`）或外层分组 `"(" TypeExpr ")"`（即括号包在 `?` 外侧，如 `[](u8?)`、`[]((i64, i64)?)`、`[](([]u8)?)`）产出的元素不报。
+    在 [`rd_parser.ts`](../../../../compiler/src/frontend/rd_parser.ts) 中，`parseTypeExpr` 是否走后缀 `if (this.at("?"))` 分支本就是解析期已知的布尔事实，无需回看源码首尾字符即可精确覆盖全部组合（建议 §5 正反例表同步补入 `[](i64, i64)?` → 报 `W0304`、`[][]? u8?` → 只在内层 `u8?` 报 1 次 `W0304`、`[][]? (u8?)` → 无警告）。
+
+#### 🟠 Major（主要问题，影响实现一致性与跨提案边界）
+
+- **`M1`（AST 标记与打印器往返门禁冲突）：§6 触点 7、10、11、14 未处理语法标记在 `SYNTAX_MARK_KEYS` / `canonicalize` 中的透明性，且元素加括号条件写得过宽**
+  1. **结构比较与 E8 往返断裂**：触点 7 计划在 `TypeSlice` / `TypeArray` / `ArrayHead` 上挂裸写标记，触点 11 同时要求 `ast_printer.ts` 把 `[]i64?` 打印成 `[](i64?)`。但实查 [`ast_printer.ts`](../../../../compiler/src/frontend/ast_printer.ts) 第 659–689 行 `canonicalize` 只跳过 `NON_CHILD_KEYS`（未跳过 `SYNTAX_MARK_KEYS`），且 [`run_tests.ts`](../../../../compiler/tests/parser/run_tests.ts) 第 426–442 行已包含 `"[]i64?"`、`"[3]u8?"`、`"[]([]u8)?"`、`"[3]([]u8)?"` 的 `astEquivalent` 往返测试与 `printedOf("[]i64?").includes("a: []i64?")` 断言：第一次解析带标记、打印成 `[](i64?)` 后再解析无标记，`astEquivalent` 会直接判不等失败！此外，若该标记未加入 [`core/ast.ts`](../../../../compiler/src/core/ast.ts) 第 85 行 `SYNTAX_MARK_KEYS`，`tyEquals`（`core/ast.ts:93`）与 `E0511` 签名比对 `keyOf`（`decl_check.ts:8633`）也会把 `[]u8?` 与 `[](u8?)` 误判为不同类型签名。
+  2. **元素套括号条件过宽会破坏 `[]heap? Node` 与 `[][]? u8`**：触点 11 写“元素可空打印成 `[](T?)`”。注意 `[]heap? Node`（已在 `run_tests.ts:427`）与 `[][]? u8` 的 `elem.kind` **同样是 `"TypeNullable"`**！若无条件对 `elem.kind === "TypeNullable"` 加括号，`[]heap? Node` 会退化为 `[](heap? Node)`，`[][]? u8`（在裁定项 3 选 A 下）也会退化为 `[]([]? u8)`。精确条件应与 **`B2`** 严格对偶：**仅当 `elem` 的打印文本会产生顶层后缀 `?` 时**（即 `elem.kind === "TypeNullable"` 且 `elem.inner.kind !== "TypeRef"`，并在裁定项 3 选 A 时排除 `TypeSlice` / `TypeArray`），`printType` 与 `showType` 才给 `elem` 套外层括号。
+  - **修订要求**：在 §6 触点 7、10、11、14 写明：(a) 新增语法标记须登记入 `SYNTAX_MARK_KEYS`，且 `ast_printer.ts:canonicalize` 同步跳过 `SYNTAX_MARK_KEYS`（或解析器经旁表按节点身份传给 `type_wellformed`）；(b) 收紧 `printType` / `showType` 的元素加括号条件，同步更新 `run_tests.ts:442` 断言。
+
+- **`M2`（规范边界）：未明确 `@safe("...")` 不可压制 `W0304`，且 `NS-5` 宜补齐与 `arena`（`P-07 §3.3`）/ `shared(m)` 的组合说明**
+  1. **`@safe` 不可消警**：[`next/08`](../next/08_diagnostics_registry.md) 与已拍板的 [`P-07` §3.4](./compile_time_spin_and_syntax_tail_proposal.md)（第 241 行）明确区分“逃逸/窄化人工背书警告”（如 `W0201`，`@safe` 生效）与“非规范/歧义写法警告”（`W0302`、`W0303`，必须改源码写法，`@safe` **不生效**）。`W0304` 属零成本可改写的纯表面消歧警告，§4 与 §6 触点 4–5（`next/00 §1.7`、`next/08`）须显式写明 **`@safe` 不消警**。
+  2. **`arena` 与 `shared(m)` 组合**：实测 `--allow-vnext` 下：(a) `arena('a) []? u8` 与无品牌 `arena []? u8` 均按 `NS-5` 命中 `E0304`，但现行 `E0304` 报文对无品牌 `arena` 提示“可空指针写 `arena? T`”会紧接着触发 `E0331_REDUNDANT_ARENA_NULLABLE`（衔接 `P-07 §3.3`：无品牌 `arena []T` 已内建空态，带品牌可空写 `arena('a)? []T`）；(b) `shared(mutex) []? u8` 因 `shared(m)` 允许内层为 `T?`（`next/00 §1.7.1`），合法表示“锁内装着可空切片”（与锁本身可空的 `shared(mutex)? []u8` 正交；跨域 `Send` 仍由并发域规则独立拦截）。建议在 §3.1 `NS-5` 补两句交代清楚（无品牌 `arena` 的 `E0304` 提示文案瑕疵可顺手修正或交台账）。
+
+#### 🟡 Minor（次要与表述精度建议）
+
+- **`m1`（§5 第 20 行现状列微瑕）**：§5 第 20 行将 `[][]? u8`、`[]? []u8`、`[](([]u8)?)` 合写在一行标现状 `E0105`；其中 `[](([]u8)?)` 单独解析在现状下本就合法接受（`p7` 报 `E0105` 是因为前两者同文件），建议拆开或括注以免误读。
+- **`m2`（诊断码号落卷口径括注）**：当前 `next/08` 中 `W03xx` 确仅占到 `W0303`，拟名 `W0304` 完全符合交接单要求；鉴于 [`stage2_proposal_integration_plan.md`](../../../plan/stage2_proposal_integration_plan.md) §1 第 3 条规定落卷时按 `next/08` 当时下一空号正式分配（`P-07 §3.3` 亦有待合入 `W03xx` 警告），建议在 §4 码号栏补半句“落卷时若 `W0304` 已被先合入切片占用则顺延取 `W03xx` 下一空号”。
+- **`m3`（`grammar-sync` 与覆盖表核验补充）**：核查 `jenny_grammar.spec.ts` 确认 `BaseType` 已含 `"?"` 与 `"["`，本案不新增产生式名（142 条不变）；§6 触点 14 可顺带点明在 `tests/parser/coverage_table.ts` 的 `BaseType` 正例片段中补入 `[]? i64` 与 `[3]? i64`。
+
+### B.3 对 §10 待裁定项的逐项评审意见
+
+| §10 项 | 评审建议 | 技术理由与补充说明 |
+| :-: | :-: | :-- |
+| **1**（`([]T)?` 去留） | 赞成 **A**（保留且不警告） | 圆括号 `(T)` 是全语言通用的正交类型分组机制，泛型展开解释与生成代码均依赖其组合透明性，不应单为切片制造禁令或噪音。 |
+| **2**（定长数组 `[N]T?`） | 强烈赞成 **A**（同批处理） | `[N]T` 与 `[]T` 在 `BaseType` 中紧邻同构，且 `([3]i64)?`（`32B`）与 `[3](i64?)`（`48B`）物理尺寸相差 `16B`，不同批处理会留下完全对称的视觉陷阱。 |
+| **3**（规范显示形态） | 赞成 **A**（显示 `[]? T` / `[N]? T`） | 除与 `heap? T` 对齐外，在嵌套类型 `[][]? u8` 上选 **A** 可无歧义直打 `[][]? u8`；若选 **B**，因内层打成以 `?` 结尾的 `([]u8)?`，外层为避免触发 `W0304` 被迫打成双层括号 `[](([]u8)?)`，可读性明显劣化。 |
+| **4**（`showType` 其它可空两义一并修） | 强烈赞成 **A**（一并修，并并入 **`B1`**） | 同根问题不应留半截；且按 **`B1`**，同源的 `implEntityKey`（`surface_ast.ts:82`、`core/ast.ts:232`）与 `layoutInstKey`（`type_id.ts:448`）已是健全性/配对漏洞而非纯显示瑕疵，必须同批根治。 |
+| **5**（`[]? T?` 是否报 `W0304`） | 赞成 **A**（报，建议写 `[]? (T?)`） | 与 **`B2`** 产生式口径完全一致：`[]?` 消费前缀 `?` 后，元素 `T?` 仍由未加外层括号的 `TypeExpr = BaseType "?"` 产出，在内层元素报 1 次 `W0304`（且 `[][]? T?` 也只在最内层 `T?` 报 1 次）。 |
+| **6**（`[N]? T { … }` 构造头报错） | 赞成 **A**（复用 `E0105` 给针对性报文） | 现状回退成数组字面量 `[N]` 加 `?` 传播后的级联 `E0311`/`E0314` 极难定位；在 `expr_core` 试探到 `[Expr] ?` 后跟类型与 `{` 时直接报清晰语法错误最省心智，且不污染诊断码表。 |
+| **7**（排期） | 赞成 **A**（拍板后独立小切片，不阻塞 `S2.2`） | 改动集中、与存储域正交，且可顺带把 `D71` 与 **`B1`** 的 `implEntityKey` 漏洞一次闭环，避免增大 `S2.2-0` 批次体积。 |
+| **8**（历史文档迁移） | 赞成 **A**（历史记录不迁，只改现行规范/示例/测试/工具） | 符合仓库一贯归档与日志只读纪律；已合入正文的 `P-01` 第 138 行按触点 15 更正即可。 |
+| **补 9**（建议拍板时一并确认） | **`ArrayHead` 同报 + `@safe` 不消警** | (a) 确认 `[3]i64? { ... }` 与 `new stack [n]u8? { ... }` 随第 2 项选 A 一并报 `W0304`（提案 §4 已写，确认即可）；(b) 确认 `W0304` 与 `W0302`、`W0303` 同属表面写法警告，`@safe("...")` 不消警（**`M2`**）。 |
 
 ## 附录 C：拍板结论
 
