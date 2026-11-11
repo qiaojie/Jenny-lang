@@ -2919,7 +2919,7 @@ export class JsGen {
   /** 构造泛型函数调用的字典、类型集候选序号 `__ts_T`（含子集转发 `__map[__ts_U]`）与实参并生成调用代码 */
   /** R7-B2：缺注解/发不出的泛型调用按 fail-closed 发射 unrunnable，不回退按值猜字典 */
   /**
-   * TEMP(D73 待验收线登记): `rt.extern` 桩的结果临时。jrt 对外部函数只有返回 void 的桩，在它之上取成员、下标、调方法的程序不可执行（记 unrunnable，不记 illtyped）。
+   * TEMP(D78 待验收线登记): `rt.extern` 桩的结果临时。jrt 对外部函数只有返回 void 的桩，在它之上取成员、下标、调方法的程序不可执行（记 unrunnable，不记 illtyped）。
    * 在 gen 里按临时名追踪是临时措施；根本解法是 `rt.extern` 返回“外部不透明值”哨兵、jrt 在消费它时抛 Unrunnable（随阶段 4 的外部成员实现一并做），届时删掉这张表。
    */
   private readonly externTmps = new Set<string>();
