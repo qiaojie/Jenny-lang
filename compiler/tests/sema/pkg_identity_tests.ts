@@ -662,3 +662,16 @@ test("矩阵：入口包自己的类型（泛型字典、静态、错误码）�
     assert.ok(r.ok, r.out);
   });
 });
+
+// ---- S2.1c T6 返工：测试块的错误通道与可空传播（台账 D90、surface/02 §2：测试块体按 `-> void!` 处理）----
+test("T6 D90：测试块里 `?` 作用于 T ! E 合法（AnyError 通道），作用于 T? 报 E0345（返回类型 void 不可空）", () => {
+  const decl = (testBody: string): string =>
+    "```jenny_decl\nmodule tb\n\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad\npub fn opt(n: i64) -> i64?\n```\n\n" +
+    "```jenny_test\ntest \"t\" {\n" + testBody + "}\n```\n";
+  withProject({ "tb.jni": decl("    val a: i64 = may(1)?\n    assert(a == a)\n"), "tb.jn": "module tb\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
+    assert.deepEqual(checkCodes(join(dir, "tb.jni")).codes, []);
+  });
+  withProject({ "tb.jni": decl("    val b: i64 = opt(1)?\n    assert(b == b)\n"), "tb.jn": "module tb\npub error Bad { X }\npub fn may(n: i64) -> i64 ! Bad { return n }\npub fn opt(n: i64) -> i64? { return n }\n" }, (dir) => {
+    assert.deepEqual(checkCodes(join(dir, "tb.jni")).codes, ["E0345"]);
+  });
+});

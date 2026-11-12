@@ -2339,6 +2339,14 @@ export class Runtime {
     return { k: "res", ok: false, v: e };
   }
 
+  /**
+   * 可失败函数的 `return v`：`v` 已经是 Result（转发 `return g()`、返回 `T ! E` 的绑定、壳臂里的转发）时原样返回，
+   * 否则装 ok。Result 不是一等值（只出现在返回与绑定的 `T ! E` 位置），所以不会和「值恰好是 Result」混淆（core/04 §4，D91）
+   */
+  retOk(v: Value): ResV {
+    return isRes(v) ? v : this.ok(v);
+  }
+
   /** 定长数组 [N]T：字段名 "0".."N-1" 的记录 */
   arr(items: readonly Value[]): Rec {
     const f: Record<string, Value> = {};

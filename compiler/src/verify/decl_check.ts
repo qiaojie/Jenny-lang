@@ -71,7 +71,7 @@ interface Noted<T> {
 import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
-import { downcastBindingType, dynDowncast } from "./dyn_downcast.ts";
+import { downcastBindingType, dynDowncast, dynFormOf } from "./dyn_downcast.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -2794,6 +2794,11 @@ export function checkDeclRules(
     readonly ret: TypeExpr | null;
     /** 返回规格带 `! E` 时的错误规格（S1.6：`return g()` 转发同错误的可失败调用） */
     readonly retError?: ReturnSpec["error"];
+    /**
+     * 当前函数 / 闭包的返回类型是否可空（作用于 `T?` 的 `expr?` 以 `null` 提前返回，须有可空的返回类型承载；core/04 §4，D90）：
+     * `no` = 声明了返回类型且不可空，或没有声明（`void`）；`unknown` = 闭包没写返回类型（推断）、非函数上下文（契约、不变式）
+     */
+    readonly nullableRet?: "yes" | "no" | "unknown";
     readonly typeParams: ReadonlyMap<string, ReadonlySet<string>>;
     readonly typeParamSets: ReadonlyMap<string, ReadonlySet<string>>;
     readonly constParams: ReadonlyMap<string, TypeExpr>;
@@ -4962,8 +4967,14 @@ export function checkDeclRules(
   // --- E0319 形状 ---
   const checkPattern = (p: Pattern, scrutTy: TypeExpr | null = null): void => {
     // D85（next/01 §2.3）：dyn 被匹配值上的 `Concrete(v)` 是向下转型，不按结构体位置模式判 E0319
-    const dc = dynDowncast(p, scrutTy === null ? null : expandTypeAlias(scrutTy) ?? scrutTy);
+    const dscrut = scrutTy === null ? null : expandTypeAlias(scrutTy) ?? scrutTy;
+    const dc = dynDowncast(p, dscrut);
     if (dc !== null) { checkPattern(dc.inner); return; }
+    // D92 ②（next/01 §2.3）：dyn 上的向下转型只有 `Concrete(v)` 一种写法，记录形态 `Concrete { f: x }` 不允许
+    if (p.kind === "PatternVariant" && p.record !== null && dynFormOf(dscrut) !== null) {
+      diag(E0319, `\`dyn\` 上的向下转型只有 \`${p.type.path.join(".")}(v)\` 一种写法，不能用记录形态 \`${p.type.path.join(".")} { … }\``, p.span);
+      return;
+    }
     if (p.kind === "PatternVariant") {
       const vi = variantOf(p.type);
       if (vi === null) {
@@ -5122,6 +5133,13 @@ export function checkDeclRules(
     // 具体类型是否实现该 trait 的判定，规范没写报什么码，待裁定（日志“没做 / 交接”）
     const dc = dynDowncast(p, ty);
     if (dc !== null) {
+      // D92 ①（next/01 §2.3）：还原成的具体类型须实现该 dyn 的 trait，否则这个向下转型永不命中——报 E0345。
+      // 具体类型解析不出（外部不透明、未声明）时不判，由名字解析与外部成员归因处理
+      const dynTy = ty.kind === "TypeRef" ? ty.inner : ty;
+      const cn = nomName(dc.concrete);
+      if (dynTy.kind === "TypeDyn" && (idx.structs.has(cn) || idx.enums.has(cn)) && !satisfiesTrait(dc.concrete as TypeExpr, nomName(dynTy.target), ctx.typeParams)) {
+        diag(E0345, `向下转型的具体类型 \`${showType(dc.concrete as TypeExpr)}\` 没有实现 \`${showType(dynTy.target as TypeExpr)}\`，这个 \`dyn\` 里永远装不到它`, p.span);
+      }
       checkPatternShape(dc.inner, OPAQUE, depth + 1);
       return;
     }
@@ -5630,6 +5648,8 @@ export function checkDeclRules(
     const lift = (cs: readonly Coercion[] | null, c: Coercion): readonly Coercion[] | null =>
       cs === null ? null : [...cs, c];
     if (want.kind === "TypeResult") {
+      // T ! E → T ! E'：值部分按壳内兼容，错误部分须相容（转发入口，D91；与 raise / expr? 同一判定）
+      if (act.kind === "TypeResult" && errorChannelRejects(want.error, errorNamesOf(act.error)).length > 0) return null;
       return act.kind === "TypeResult"
         ? liftIn(compatCo(want.ok, act.ok), want)
         : lift(compatCo(want.ok, act), { kind: "ResultLift", to: want });
@@ -5892,9 +5912,24 @@ export function checkDeclRules(
     const wl = wn(w), al = wn(a);
     return wl.length === al.length && [...wl].sort().join(",") === [...al].sort().join(",");
   }
+  /** 返回类型是否可空（别名展开后是 `T?`；未写返回类型 = `void`，不可空） */
+  const nullableRetOf = (t: TypeExpr | null): "yes" | "no" => {
+    const x = t === null ? null : expandTypeAlias(t) ?? t;
+    return x?.kind === "TypeNullable" ? "yes" : "no";
+  };
   /** 错误规格的成员名（`"any"` = `! AnyError`） */
   const errorNamesOf = (e: ErrorSpec): readonly string[] | "any" =>
     e.kind === "ErrorAny" ? "any" : e.kind === "ErrorSingle" ? [nomName(e.target)] : e.targets.map((b) => nomName(b));
+  /**
+   * 错误通道相容的唯一判定（core/04 §4，决策 `R5a`，台账 D64 ② / D91）：源错误（名字集合；`"any"` = 擦除的 `AnyError`）
+   * 进入目标错误规格 `dst`，返回不被接受的源错误名（空 = 相容）。`raise`、`expr?`（`checkErrorChannel`）和 `T ! E` 值的转发
+   * （`return g()`、块尾值、控制流壳各臂、箭头闭包体——经 `compatCo` 的 `T ! E → T ! E'`）都走这一处。
+   */
+  function errorChannelRejects(dst: ErrorSpec, src: readonly string[] | "any"): readonly string[] {
+    const names = errorNamesOf(dst);
+    if (names === "any" || names.includes("AnyError")) return [];
+    return src === "any" ? ["AnyError"] : src.filter((n) => !names.includes(n));
+  }
   /**
    * 错误通道相容（core/04 §4，决策 `R5a`）：`raise` 与作用于 `T ! E` 的 `expr?` 只能出现在声明了错误通道的函数 / 闭包里，
    * 源错误类型须与当前错误规格相容——单一错误须同型，联合错误须属于成员，`! AnyError` 接受任意错误类型，
@@ -5906,11 +5941,10 @@ export function checkDeclRules(
       diag(E0345, `${what}只能出现在声明了错误通道 \`! E\` 的函数或闭包里，当前函数没有`, span);
       return;
     }
-    const dst = errorNamesOf(ctx.retError);
-    if (dst === "any" || dst.includes("AnyError")) return;
-    const bad = src === "any" ? ["AnyError"] : src.filter((n) => !dst.includes(n));
+    const bad = errorChannelRejects(ctx.retError, src);
     if (bad.length === 0) return;
-    diag(E0345, `${what}的源错误类型 \`${bad.map(displayName).join(" | ")}\` 与当前函数的错误规格 \`${dst.map(displayName).join(" | ")}\` 不相容（单一错误须同型，联合错误须属于成员；只有 \`! AnyError\` 接受任意错误类型）`, span);
+    const dst = errorNamesOf(ctx.retError);
+    diag(E0345, `${what}的源错误类型 \`${bad.map(displayName).join(" | ")}\` 与当前函数的错误规格 \`${dst === "any" ? "AnyError" : dst.map(displayName).join(" | ")}\` 不相容（单一错误须同型，联合错误须属于成员；只有 \`! AnyError\` 接受任意错误类型）`, span);
   };
   /** `raise` 值的源错误类型名；推不出或不是错误类型（另有诊断）返回 null */
   const raiseSourceNames = (t: TypeExpr | null): readonly string[] | "any" | null => {
@@ -5940,7 +5974,10 @@ export function checkDeclRules(
         return `${displayName(nomName(t))}<${args.map(showArg).join(", ")}>`;
       }
       case "TypeNullable": return `${showType(t.inner)}?`;
-      case "TypeResult": return `${showType(t.ok)} ! E`;
+      case "TypeResult": {
+        const en = errorNamesOf(t.error);
+        return `${showType(t.ok)} ! ${en === "any" ? "AnyError" : en.length === 1 ? displayName(en[0]!) : `(${en.map(displayName).join(" | ")})`}`;
+      }
       case "TypeSlice": return `[]${showType(t.elem)}`;
       case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showType(t.elem)}`;
       case "TypeRef": return `${t.ctor} ${showType(t.inner)}`;
@@ -7516,6 +7553,7 @@ export function checkDeclRules(
         ctx = {
           ret: e.ret?.type ?? null,
           retError: e.ret?.error ?? undefined,
+          nullableRet: e.ret === null || e.ret === undefined ? "unknown" : nullableRetOf(e.ret.type),
           typeParams: saved.typeParams,
           typeParamSets: saved.typeParamSets,
           constParams: saved.constParams,
@@ -7527,7 +7565,14 @@ export function checkDeclRules(
           blockLits(e.body, e.ret?.type ?? null, env);
         } else {
           // S5b1-5（第 6 类值位置）：箭头体，去向是闭包返回类型
-          check(e.body, e.ret?.type ?? null, env, "闭包返回值");
+          check(
+            e.body,
+            e.ret !== null && e.ret !== undefined && e.ret.error !== null
+              ? ({ kind: "TypeResult", ok: e.ret.type, error: e.ret.error, span: e.span } as TypeExpr)
+              : e.ret?.type ?? null,
+            env,
+            "闭包返回值",
+          );
         }
         ctx = saved;
         activeCandidateSets = savedActiveSets;
@@ -7616,6 +7661,10 @@ export function checkDeclRules(
         const it = synth(e.inner, env);
         const ix = it === null ? null : expandTypeAlias(it) ?? it;
         if (ix?.kind === "TypeResult") checkErrorChannel("`expr?`", errorNamesOf(ix.error), e.span);
+        // D90（core/04 §4）：作用于 `T?` 的 `expr?` 在 null 时以 null 提前返回，当前函数 / 闭包的返回类型须可空
+        if (ix?.kind === "TypeNullable" && ctx.nullableRet === "no") {
+          diag(E0345, `\`expr?\` 作用于可空值，null 时以 null 提前返回，但当前函数的返回类型不可空（返回类型须是 \`T?\`）`, e.span);
+        }
         return;
       }
       case "TupleExpr": case "ArrayLitExpr": {
@@ -8338,6 +8387,7 @@ export function checkDeclRules(
     ctx = {
       ret: d.ret?.type ?? null,
       retError: d.ret?.error ?? undefined,
+      nullableRet: nullableRetOf(d.ret?.type ?? null),
       typeParams: extractBounds(d.typeParams, outerTypeParams),
       typeParamSets: extractCandidateSets(d.typeParams, outerTypeParamSets, false),
       constParams: nextConstParams,
@@ -8612,7 +8662,7 @@ export function checkDeclRules(
     } else if (d.kind === "BlueprintTestBlock") {
       // surface/02 §3：测试块体按 `-> void!` 函数体处理——`?` 传播出的错误即该测试失败，错误通道是 AnyError
       const savedCtx = ctx;
-      ctx = { ...ctx, retError: { kind: "ErrorAny", explicit: false, span: d.span } as ErrorSpec };
+      ctx = { ...ctx, retError: { kind: "ErrorAny", explicit: false, span: d.span } as ErrorSpec, nullableRet: "no" };
       blockLits(d.body, null, new Map());
       ctx = savedCtx;
     } else if (d.kind === "SpinFnDecl") {

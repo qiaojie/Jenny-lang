@@ -1,0 +1,47 @@
+// case: E0345-P47
+// spec: core/04 §4（S2.1c T6 返工，台账 D91，T6-M1）：T ! E 值的转发入口并入 R5a 的通道相容——E0345-N136～N141 的同构正例——相容的转发照常接受，且转发后调用方 `catch` 绑定名的类型与运行期一致：同通道、进更大的联合、进 `! AnyError` / `T!`、带注解的绑定、箭头闭包体、控制流壳；`catch e` 按真实错误类型解包得到可区分的值
+// expect: -
+// mode: run
+// milestone: M5
+
+error EA { X(i64) }
+error EB { Y(i64) }
+error EC { Z(i64) }
+fn src(n: i64) -> i64 ! EA {
+  if n < 0 { raise EA.X(n) }
+  return n
+}
+fn same(n: i64) -> i64 ! EA { return src(n) }
+fn wider(n: i64) -> i64 ! (EA | EB) { return src(n) }
+fn wide3(n: i64) -> i64 ! (EA | EB | EC) { return src(n) }
+fn erased(n: i64) -> i64! { return src(n) }
+fn erased2(n: i64) -> i64 ! AnyError { return src(n) }
+fn shell(c: bool, n: i64) -> i64 ! EA { return if c { src(n) } else { 2 } }
+fn bound(n: i64) -> i64 ! EA {
+  val r: i64 ! EA = src(n)
+  return r
+}
+fn closure(n: i64) -> i64 ! EA {
+  val g = fn[n]() -> i64 ! EA => src(n)
+  return g()?
+}
+fn catcher(n: i64) -> i64 {
+  val k: i64 = same(n) catch e {
+    match e { EA.X(m) -> { return m * 10 } }
+  }
+  return k + 1
+}
+fn go() -> i64 {
+  assert((same(3) catch 0) == 3)
+  assert((wider(4) catch 0) == 4)
+  assert((wide3(5) catch 0) == 5)
+  assert((erased(6) catch 0) == 6)
+  assert((erased2(7) catch 0) == 7)
+  assert((shell(true, 8) catch 0) == 8)
+  assert((shell(false, 8) catch 0) == 2)
+  assert((bound(9) catch 0) == 9)
+  assert((closure(10) catch 0) == 10)
+  assert(catcher(2) == 3)
+  assert(catcher(-4) == -40)
+  return 1
+}

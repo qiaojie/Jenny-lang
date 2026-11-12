@@ -1,0 +1,18 @@
+// case: E0345-N148
+// spec: next/01 §2.3（S2.1c T6 返工，台账 D92，用户 2026-11-12 裁定）：栈 `dyn Show` 的 `match` 臂 `Plain(o)`：同一判定在 `match` 位置
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+trait Other { fn other(self) -> i64 }
+struct Circle { r: i64 }
+struct Plain { r: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+impl Other for Plain { fn other(self) -> i64 { return self.r } }
+fn f(d: dyn Show) -> i64 {
+  return match d {
+    Plain(o) -> 1
+    _ -> 0
+  }
+}

@@ -352,6 +352,7 @@ fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
 2. **窄化绑定 = 借用绑定（S2-PATCH-4 落地）**[^5]：
    - `if elem is Button(b)` 中 `b` 为 [core/02 §4.6](../core/02_ownership_and_borrowing.md) 定义的**借用绑定**：类型为 `Button`、状态 $\sigma(b) = \texttt{Borrowed}(\text{elem})$，适用三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主 `elem` 在分支体期间锁定；
    - 对 `heap dyn Trait` 向下转型，`b` 借用原生堆对象，受借用方存活期保护；对 `gc dyn Trait` 向下转型，`b` 是 **retain 出的独立 `gc Concrete` 强引用**（类型保留 `gc` 构造器，与 core/02 §4.1 `SharedValue` 载荷 retain 一致），不是借用绑定；随后经 `b` 借用其内部位置，按 next/03 §8.6 登记访问（2026-10-26 全量推演 G1 / 附录 A R-3A：原规定 `b: Concrete` 褪去 `gc`，使后续借用看不出 `gc` 路径）；`gc dyn` 上调用 `own self` 方法报 `E0211`；
+   - **向下转型的两条校验（2026-11-12 `S2.1c` T6 返工，台账 D92，用户裁定）：** ① 还原成的具体类型 `Concrete` 必须实现该 `dyn` 的 trait，否则这个 `dyn` 里永远装不到它，报 `E0345_TYPE_MISMATCH`；② 向下转型**只有 `Concrete(v)` 一种写法**，记录形态 `d is Concrete { f: x }` 不允许，报 `E0319_PATTERN_SHAPE_MISMATCH`。
    - **`own` 消费型模式绑定可用**：`if e is E.Failed(own pkt)` 使绑定获得完整所有权（不受三禁忌约束），合法前提是该位置的值本身可消费（core/02 §4.6；core/04 §2.3 的错误载荷为先例）。对 `heap dyn Trait` 的消费绑定 `if x is Button(own b)` 中，`b: heap Button` **复用原堆壳**——不释放、不搬移，`x` 在 then 分支中视为已消费，else 分支照 φ-Join 规则（2026-10-26 全量推演 C-13）；对 `dyn Trait`（栈借用胖指针）不存在可消费值，`own` 标记一律报 `E0211` 绑定变体。
 
 ```jenny

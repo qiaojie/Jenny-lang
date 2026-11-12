@@ -1673,7 +1673,7 @@ export class JsGen {
     }
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
     this.emit(`rt.stackRestore(${f.smark}, ${st});`);
-    this.emit(`return ${f.fallible ? `rt.ok(${v})` : v};`);
+    this.emit(`return ${f.fallible ? `rt.retOk(${v})` : v};`);
   }
 
   // ---- 蓝图测试（surface/02 §2） ---------------------------------------------

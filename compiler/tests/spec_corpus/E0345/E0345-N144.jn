@@ -1,0 +1,9 @@
+// case: E0345-N144
+// spec: core/04 §4（S2.1c T6 返工，台账 D90）：作用于 `T?` 的 `expr?` 在 null 时以 null 提前返回，当前函数 / 闭包的返回类型须可空——没写返回类型（`void`）的函数
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f(p: i64?) {
+  val v: i64 = p?
+}
