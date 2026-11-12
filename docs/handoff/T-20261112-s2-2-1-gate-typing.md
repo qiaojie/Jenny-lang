@@ -38,3 +38,15 @@
 ## 完成后
 1. 补全任务日志 `docs/log/tasks/T-20261112-s2-2-1-gate-typing.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
 2. 状态只写到“自检通过，待独立验收”。下一步交 `claude-acceptance` 验收。
+
+---
+
+## 完成情况汇总（claude-code，2026-11-12）
+
+**状态：自检通过，待独立验收。** 提交 `eecc7697`（`feat(spec+compiler)`）、`ba68e852`（`test(corpus)`）、`20e06428`（`docs(regress)`），分支 `S2.2`；任务日志：[`docs/log/tasks/T-20261112-s2-2-1-gate-typing.md`](../log/tasks/T-20261112-s2-2-1-gate-typing.md)（触点清单、第 0 步红格、修复表、影响面、撤回变异、`skip` 对账都在里面）。
+
+**做完的：** 第 0 步 `P20-R14` 旁路清单、`D89`、`D88` 先做成 21 条反例（`--allow-vnext` 下全红），再放开 `handle` / `handle(own)` / `borrow` / `borrow(mut)` 类型头、`new handle`、`rcheck`、`PlaceCall` 的 E0109 门禁；句柄与 guard 有完整类型（`new handle` 得主柄、`.weak()` / `get()` / `get_mut()` / `is_borrowed()` 的签名与 next/10 逐项对照、`HandleError` 可匹配）；`compat` 写成肯定式（主柄 ↔ 弱柄、只读 ↔ 写 guard、裸值 ↔ 句柄 / guard 互不隐式转换，`E0345`）；句柄不脱壳（`E0339`）、guard 透明投射；guard 拷贝 `E0211`、二次移交 `E0201`；`TreeOnly` 擦除与句柄载荷 `E0335`；载荷是视图 `E0203`；引用构造器作 impl 目标 `E0516`；`E0305` 补全泛型别名与函数 / 方法类型实参路径。`handle` / `borrow` 的门禁内跳过点清零。
+
+**提交态实测：** `regress --full` 36 / 36（交叉校验 868 条差异 0），`--catalog` 309 = 309，四个 `*-check` 全过，语料 829 → 868（run 807 / gap 53 / known 8），E34 被接受单元 `capability` 0、门禁内跳过归属 `S2.2` 清零，E36 冲突 0，新种子 `20261801` `fuzz.ts --n 3000` 缺陷 0 / 0，`docs_links` 114，补丁指标增减 0；撤回变异 20 刀（19 刀变红，`PlaceCall` 失败关闭一刀幸存，原因是另有一层独立的 `E0348`，日志 §7）。修法性质：根本 12、补丁 0、临时措施 1（`rcheck` / `PlaceCall` 的 `E0348` 失败关闭，替换时点 `S2.2-2`）。
+
+**没做（交接）：** `S2.2-2` 的规则、`S2.2-3` 的 `jrt`（句柄正例都标 `exec: skip`）、矩阵与 fuzz 句柄算子（`S2.2-4`）；没推送。**请验收线判断：** `own self` 经 guard、guard 经 `return` 带出两处放开后检查器接受而规范要拒绝 / 告警的写法（日志 §6、§10 第 1 条）；`PlaceCall` 在只读形参上多报的 `E0106`；`E0109-N4` / `N15` 的处理与 `S2.2-0` 待裁定第 9 项的关系（日志 §5）。下一步交 `claude-acceptance` 验收。
