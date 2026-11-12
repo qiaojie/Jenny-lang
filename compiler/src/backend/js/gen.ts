@@ -124,7 +124,7 @@ interface VariantInfo {
   readonly tupleTypes: readonly TypeExpr[] | null;
   readonly record: readonly string[] | null;
   /** record 载荷字段（名 + 类型；dyn 字段位存借用，S1.3 B3） */
-  readonly recordTypes: readonly { readonly name: string; readonly type: TypeExpr }[] | null;
+  readonly recordTypes: readonly { readonly name: string; readonly type: TypeExpr; readonly default?: Expr | null; readonly span?: SourceSpan }[] | null;
 }
 
 interface FnInfo {
@@ -3521,6 +3521,13 @@ export class JsGen {
       for (const f of e.init.items) {
         const ft = v.recordTypes?.find((x) => x.name === f.name)?.type ?? null;
         vals.set(f.name, this.held(this.fieldValue(f.name, f.value, ft, f.span), f.span));
+      }
+      // 构造事务（core/02 §3.2 第 3 条）：书写式先求值，省略字段的默认式随后按声明序求值（与结构体同一口径）；
+      // 检查器已拒绝缺无默认值的字段（E0314），走到这里缺字段 = 生成缺陷，不再放 `undefined` 让 jrt 读到未初始化槽（D80）
+      for (const fd of v.recordTypes ?? []) {
+        if (vals.has(fd.name)) continue;
+        if (fd.default === null || fd.default === undefined) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
+        vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span ?? e.span), fd.span ?? e.span));
       }
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
       const vdd = this.ctorDicts(e, st);
