@@ -1,0 +1,23 @@
+// case: E0345-N150
+// spec: next/01 §2.3（台账 D92 保留项）：同一判定的另外三个入口——`match` 臂的 `String(s)`（内建字符串）、栈 `dyn Show` 上的 `f64(x)`（浮点标量）、`Vec<i64>(v)`（泛型内建）；都没实现 `Show`，各报一次 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+fn viaMatch(d: heap dyn Show) -> i64 {
+  return match d {
+    String(s) -> 1
+    _ -> 0
+  }
+}
+fn flt(d: dyn Show) -> i64 {
+  if d is f64(x) { return 1 }
+  return 0
+}
+fn vec(d: heap dyn Show) -> i64 {
+  if d is Vec<i64>(v) { return 1 }
+  return 0
+}

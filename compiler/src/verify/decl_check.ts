@@ -2127,7 +2127,12 @@ export function checkDeclRules(
     const rejectHeapViewErasure = (src0: TypeExpr): boolean => {
       if (heapFnWant) return false;
       let src = src0;
-      if (src.kind === "TypeRef" && (src.ctor === "heap" || src.ctor === "gc")) src = src.inner;
+      // 台账 D93：已经是 `heap dyn` / `gc dyn` 的值自己就是堆（托管）盒，不是擦除入口，不是视图；
+      // 只有裸 `dyn`（栈借用胖指针）才是视图。不能先剥壳再问内层：剥掉 `heap` 的 `dyn Tr` 会被当成栈视图
+      if (src.kind === "TypeRef" && (src.ctor === "heap" || src.ctor === "gc")) {
+        if (src.inner.kind === "TypeDyn") return false;
+        src = src.inner;
+      }
       if (src.kind === "TypeFn") return false;
       return isViewType(predIx, src) === "yes";
     };
@@ -5137,7 +5142,8 @@ export function checkDeclRules(
       // 具体类型解析不出（外部不透明、未声明）时不判，由名字解析与外部成员归因处理
       const dynTy = ty.kind === "TypeRef" ? ty.inner : ty;
       const cn = nomName(dc.concrete);
-      if (dynTy.kind === "TypeDyn" && (idx.structs.has(cn) || idx.enums.has(cn)) && !satisfiesTrait(dc.concrete as TypeExpr, nomName(dynTy.target), ctx.typeParams)) {
+      // 台账 D92 保留项：内建与标量（`i64`、`String`、`Vec<T>`……）同判——凡是名字能解析成已声明 / 内建类型的都判，泛型占位与外部名不判
+      if (dynTy.kind === "TypeDyn" && !ctx.typeParams.has(cn) && resolveTypeName(cn) === "declared" && !satisfiesTrait(dc.concrete as TypeExpr, nomName(dynTy.target), ctx.typeParams)) {
         diag(E0345, `向下转型的具体类型 \`${showType(dc.concrete as TypeExpr)}\` 没有实现 \`${showType(dynTy.target as TypeExpr)}\`，这个 \`dyn\` 里永远装不到它`, p.span);
       }
       checkPatternShape(dc.inner, OPAQUE, depth + 1);

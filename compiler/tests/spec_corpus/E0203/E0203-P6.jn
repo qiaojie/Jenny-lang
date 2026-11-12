@@ -1,0 +1,30 @@
+// case: E0203-P6
+// spec: next/01 §4.3、core/03 §3（台账 D93）：已经是 `heap dyn` 的值（局部变量、形参、字段、返回值、可空形参）再传进 `heap dyn` 位不是擦除入口，也不是视图，照常接受——只读 / `mut` / `own` 传参、`return`、`own` 绑定、结构体字段、`heap?` 形参；与 E0203-N8（栈 `dyn` 同形传入报 E0203）成对
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 参数是 heap dyn 的函数 f / fo / fm / pass / opt 驱动合成不出实参（go 已真执行）
+
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+struct Holder { d: heap dyn Show }
+fn f(d: heap dyn Show) -> i64 { return d.show() }
+fn fo(own d: heap dyn Show) -> i64 { return d.show() + 100 }
+fn fm(mut d: heap dyn Show) -> i64 { return d.show() + 1000 }
+fn pass(own d: heap dyn Show) -> heap dyn Show { return d }
+fn opt(d: heap? dyn Show) -> i64 { return 7 }
+fn go() -> i64 {
+  val a: heap dyn Show = new heap Circle { r: 6 }
+  assert(f(a) == 6)
+  assert(opt(a) == 7)
+  var m: heap dyn Show = new heap Circle { r: 7 }
+  assert(fm(mut m) == 1007)
+  val b: heap dyn Show = new heap Circle { r: 8 }
+  val c: heap dyn Show = pass(own b)
+  assert(fo(own c) == 108)
+  val e: heap dyn Show = new heap Circle { r: 9 }
+  val h: Holder = Holder { d: own e }
+  assert(h.d.show() == 9)
+  return 1
+}
