@@ -1,0 +1,11 @@
+// case: E0203-N8
+// spec: next/01 §4.3（台账 D93 的反例对）：栈 `dyn Show` 是借用胖指针（视图），传进 `heap dyn` 形参仍是擦除入口，报 E0203（视图借用在装箱后失效）；`dyn D` 是裸 `T`，进 `heap dyn D` 位按 T → heap U 一并报 E0345（P-22 §4 第 12 项）；与 E0203-P6（`heap dyn` 值同形传入接受）成对
+// expect: E0203, E0345
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+fn f(d: heap dyn Show) -> i64 { return d.show() }
+fn g(v: dyn Show) -> i64 { return f(v) }
