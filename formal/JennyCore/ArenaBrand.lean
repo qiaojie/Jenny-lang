@@ -197,6 +197,7 @@ def arenaStorableP07 : STy → Bool
   | .arena (.slice u) | .arenaMut (.slice u) | .arenaBrand (.slice u) => arenaStorableP07 u
   | .arena t | .arenaMut t | .arenaBrand t => arenaStorableP07 t
   | .prod a b => arenaStorableP07 a && arenaStorableP07 b
+  | .result a b => arenaStorableP07 a && arenaStorableP07 b
   | .struct hook f | .enum hook f => hook.isEmpty && arenaStorableP07 f
   | .opt t | .array t => arenaStorableP07 t
   | _ => false
@@ -214,6 +215,16 @@ theorem arenaStorableP07_implies_trivialCopy (t : STy) :
   | arenaMut _ _ => intro _; rfl
   | arenaBrand _ _ => intro _; rfl
   | prod _ _ iha ihb =>
+      intro h
+      simp only [arenaStorableP07] at h
+      have ⟨ha, hb⟩ := and2 h
+      have ia := iha ha
+      have ib := ihb hb
+      simp only [isTrivialCopy, needsDrop, isView] at ia ib ⊢
+      have ⟨hna, hia⟩ := and2 ia
+      have ⟨hnb, hib⟩ := and2 ib
+      exact and_bool (not_or_bool hna hnb) (not_or_bool hia hib)
+  | result _ _ iha ihb =>
       intro h
       simp only [arenaStorableP07] at h
       have ⟨ha, hb⟩ := and2 h
