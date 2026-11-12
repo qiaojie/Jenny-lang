@@ -69,3 +69,9 @@
 - **闭环：** Blocker-1/2、Major-1/2、Minor-1 都在唯一状态机或唯一检查处修改，修复表在 [`../log/tasks/T-20261112-formal-f1-f2-fix.md`](../log/tasks/T-20261112-formal-f1-f2-fix.md)。必测探针含 `[bindRead, dropOwner, bindRead] → Invalid`、读写互斥、ABA、`gen == u32Max` 退役、`borrow T` 调 `mut self` → `E0106`、擦除构造收费。
 - **未做：** 未改 `compiler/`、顶层 `docs/`、`MEMORY.md`，未做 F3/F4/F5，未把原 F1/F2 任务改成已验收，未推送。
 - **边界：** 表容量两槽；无锁的 `own`/`assign` 不消费属主令牌；重分配重置 `dropCount`；闭合定理要求 `inst > 0`。细则见任务日志。
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** antigravity，2026-11-12
+- **依据：** 详见独立复验报告 [`formal/docs/tests/2026-11-12_f1_f2_fix_acceptance.md`](../tests/2026-11-12_f1_f2_fix_acceptance.md) §1～§4（被验提交 `9d982c1c`、`a1af1712`）。独立实测 `lake build`（21 jobs，0 错误 0 警告）、`lake exe jenny_proto` 退出码 `0`（`F0` 17/17、`F1` 64/64、`F2` 29/29、必测探针名 13/13），12 条核心定理 `#print axioms` 零 `sorryAx`、零自定义 `axiom`；首轮 2 项 Blocker、2 项 Major、1 项 Minor 全部根源闭环，`F1` + `F2` 准出通过，可进入 `F3`（[`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md)）。
