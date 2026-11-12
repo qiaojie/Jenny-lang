@@ -49,3 +49,23 @@
 1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f3-fix2.md`，在本文档末尾写“完成情况汇总”，状态只写 `🔎 自检通过，待独立验收`，并更新 [`README.md`](./README.md) 的状态列。
 2. 先提交实现 `[grok-impl] feat(formal): ...`，再提交日志与汇总 `[grok-impl] docs(tasks): ...`，结尾带 `Agent: grok-impl`、`Task: T-20261112-formal-f3-fix2`，不推送。
 3. 告诉用户实测结果，交给 `claude-acceptance` 复验。
+
+## 完成情况汇总（`antigravity`，2026-11-12）
+
+- **当前状态：** 🔎 自检通过，待独立验收（移交 `claude-acceptance` 复验）
+- **实现提交：** `9acda009`（仅修改 [`formal/JennyCore/ArenaBrand.lean`](../../JennyCore/ArenaBrand.lean) 与 [`formal/README.md`](../../README.md)）
+- **任务日志：** [`formal/docs/log/tasks/T-20261112-formal-f3-fix2.md`](../log/tasks/T-20261112-formal-f3-fix2.md)
+- **完成要点：**
+  1. **Blocker-1（逐指针代际与 `KR` 授权 + 物理 `staleAccess` 故障）：**
+     - 新增物理故障 `Fault.staleAccess`、`Entry.birthGen`（`EInv.active_birth`）与物理层 `domMatch` / `physWrite` / `physRead` / `physClearOpt` / `physFlipSum` / `physCopyOpt` / `physMatchCopy`；新增未鉴权裸写 `Op.rawWriteAlias` 与配对裸故障复现定理 `raw_stale_alias_write_run_fault`（九步序列产生 `.fault .staleAccess` 且 `e0.cells = some 0`）。
+     - `World` 维护逐指针 `KR` 绑定 `ptrKr` / `aliasKr : Option (SlotId × Nat)`（`WInv` 保持 `KrBindOk`）；表层唯一授权函数 `ptrAccessAuth` 覆盖 `.write` / `.writeAlias` / `.readCopy` 及同类根因路径 `.aliasClearOpt` / `.aliasFlipSum` / `.copyOpt` / `.matchCopy`，别的指针持有的 `kr0` / `kr1` 不再为当前指针放行。
+     - 九步表层序列固化为必测探针 `"stale alias write with foreign KR = Invalid"`（加入 `requiredF3`）及定理 `surface_stale_alias_write_rejected`（返回 `.err .invalid` 且 `e0.cells = some 0` 不变）。
+  2. **Blocker-2（`Fault.typeConfusion` 可达出口与表层先按位复制判定）：**
+     - `Op` 与 `step` 接入 `.rawNarrowOpt`、`.rawReadOptInPlace`（真实调用 `readOptInPlace`）、`.rawBorrowSum`、`.rawReadSumInPlace`（真实调用 `readSumInPlace`），在 `aliasClearOpt` / `aliasFlipSum` 篡改后经 `run` 真实到达 `.fault .typeConfusion`（定理 `raw_opt_in_place_run_type_confusion`、`raw_sum_in_place_run_type_confusion` 及对应探针）。
+     - 以 `ArenaAccessMode`、`arenaAccessAllowed`、`wfOp`、`wfOps` 表达表层“窄化/匹配须先按位复制、禁止未鉴权裸写”规则，对 `wfOps ops = true` 证明 `arena_mut_alias_type_safe`（覆盖全部三类 `Fault`），并证无过滤反定理 `unfiltered_ops_not_type_safe` 与 `unfiltered_raw_write_not_safe`。
+     - 在仓库外 `git archive HEAD` 导出副本上执行两项撤回变异（`arenaAccessAllowed := fun _ => true`；以及把 `ptrAccessAuth` 退回 `krAt w sid != 0`），均实测确认 `lake build` 退出码 `1` 失败，失败定理名已记入任务日志 §4.2–§4.3。
+  3. **顺带对账（`m1`）：** 已实跑对比 `ArenaBrand` 在 `gen = u32Max - 1` 时 `killQuiet`（得 `Phase.Freed, gen = u32Max`）与 `killDefer + finishEntry`（得 `Phase.Retired, gen = u32Max`）差 1 代退役的现象，按要求只登记在任务日志 §6、未改模型退役语义。
+- **门禁实测：**
+  - `cd formal && lake build`：退出码 `0`（23 jobs，0 warning）；导出副本从零 `lake build` 退出码 `0`。
+  - `cd formal && lake exe jenny_proto`：退出码 `0`（`F0 17/17 AND F1 64/64 F2 29/29 F3 74/74 PROBES PASSED`）。
+  - `#print axioms` 审计：`ArenaBrand` 全部 190 条显式 `theorem` 仅依赖 `[propext, Quot.sound]`（0 `sorry` / `admit` / 自定义 `axiom` / `unsafe` / `native_decide`）。
