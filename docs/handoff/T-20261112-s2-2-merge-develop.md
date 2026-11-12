@@ -32,3 +32,15 @@
 ## 完成后
 1. 补全任务日志 `docs/log/tasks/T-20261112-s2-2-merge-develop.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
 2. 状态只写到“自检通过，待独立验收”。下一步交 `claude-acceptance` 验收；验收后由用户把 `S2.2` 合回 `develop`（届时是快进）。
+
+---
+
+## 完成情况汇总（claude-code，2026-11-12）
+
+**状态：自检通过，待独立验收。** 合并提交 `36867bfa`（`S2.2` 上 `git merge develop`，no-ff，两个父 `f8c3a418` / `238e0e4a`）；任务日志：[`docs/log/tasks/T-20261112-s2-2-merge-develop.md`](../log/tasks/T-20261112-s2-2-merge-develop.md)（逐个冲突文件的解法见 §2）。
+
+**做完的：** 7 个冲突文件全部解决——生成物三件套不手合并，重跑 `grammar-sync`，其后 `diag-sync` / `attr-sync` 幂等、`builtin-sync` 无差异；`core/01` §6 两边条文都留（3a、4、5）；R15 台账 `D88`～`D94` 与变更记录按序合并；回测清单 E15 / E16 / E34 / E36 按合流实测重写；`MEMORY.md` 合成（36 938 字节）。
+
+**提交态实测（导出副本）：** `regress --full` 36 / 36（语料 829 条，`--cross-check` 差异 0），`--catalog` 309 = 309，四个 `*-check` 全过，新种子 `20261601` `fuzz.ts --n 3000` 健全性缺陷 0 / 0，`docs_links` 找不到目标 114。合并前后的 `regress --full` 都是 36 / 36，没有合流引出的新红，没有额外的修正提交。
+
+**没做（交接）：** 没推送；`S2.2-0` 遗留的三项待裁定原样保留。下一步交 `claude-acceptance` 验收。
