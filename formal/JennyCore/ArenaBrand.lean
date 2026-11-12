@@ -96,6 +96,7 @@ inductive ObjKind where
 inductive Fault where
   | typeConfusion
   | danglingView
+  | staleAccess
   deriving DecidableEq, BEq, Repr
 
 inductive AErr where
@@ -131,6 +132,7 @@ inductive SumPayload where
 
 structure Entry where
   gen : Nat
+  birthGen : Nat
   readers : Nat
   cells : Option Nat
   phase : Phase
@@ -142,6 +144,7 @@ structure Entry where
 
 structure EInv (e : Entry) : Prop where
   gen_le : e.gen ≤ u32Max
+  active_birth : e.phase = .Active → e.birthGen = e.gen
   active_cells : e.phase = .Active → e.cells ≠ none ∧ e.dropCount = 0
   deferred_cells : e.phase = .DeferredFree → e.cells ≠ none ∧ e.readers > 0 ∧ e.dropCount = 0
   quiet : e.phase = .Freed ∨ e.phase = .Retired → e.cells = none ∧ e.readers = 0
@@ -322,6 +325,7 @@ theorem killQuiet_inv (e : Entry) (h : EInv e) (ha : e.phase = .Active) : EInv (
       rw [ite_eq_left hle]
     exact {
       gen_le := by simpa [killQuiet] using hgle
+      active_birth := by intro hp; rw [hphase] at hp; cases hp
       active_cells := by intro hp; rw [hphase] at hp; cases hp
       deferred_cells := by intro hp; rw [hphase] at hp; cases hp
       quiet := by intro _; exact ⟨by simp only [killQuiet], by simp only [killQuiet]⟩
@@ -337,6 +341,7 @@ theorem killQuiet_inv (e : Entry) (h : EInv e) (ha : e.phase = .Active) : EInv (
       rw [ite_eq_right (bool_not_true hbe)]
     exact {
       gen_le := by simpa [killQuiet] using hgle
+      active_birth := by intro hp; rw [hphase] at hp; cases hp
       active_cells := by intro hp; rw [hphase] at hp; cases hp
       deferred_cells := by intro hp; rw [hphase] at hp; cases hp
       quiet := by intro _; exact ⟨by simp only [killQuiet], by simp only [killQuiet]⟩
@@ -358,6 +363,7 @@ theorem killDefer_inv (e : Entry) (h : EInv e) (ha : e.phase = .Active) (hp : e.
   have hdc : (killDefer e).dropCount = e.dropCount := by simp only [killDefer]
   exact {
     gen_le := by simpa [killDefer] using satInc_le e.gen h.gen_le
+    active_birth := by intro hpa; rw [hphase] at hpa; cases hpa
     active_cells := by intro hpa; rw [hphase] at hpa; cases hpa
     deferred_cells := by
       intro _
@@ -407,6 +413,18 @@ theorem destroy_readers (e : Entry) : (destroy e).readers = e.readers := by
   | Freed => unfold destroy; simp only [hp]
   | Retired => unfold destroy; simp only [hp]
 
+theorem destroy_birthGen (e : Entry) : (destroy e).birthGen = e.birthGen := by
+  cases hp : e.phase with
+  | Active =>
+      unfold destroy
+      simp only [hp]
+      cases hz : (e.readers == 0) with
+      | true => rw [ite_eq_left (Eq.refl true)]; rfl
+      | false => rw [ite_eq_right Bool.false_ne_true]; rfl
+  | DeferredFree => unfold destroy; simp only [hp]
+  | Freed => unfold destroy; simp only [hp]
+  | Retired => unfold destroy; simp only [hp]
+
 theorem destroy_not_active (e : Entry) (ha : e.phase = .Active) : (destroy e).phase ≠ .Active := by
   unfold destroy
   simp only [ha]
@@ -449,6 +467,7 @@ theorem finishEntry_inv (e : Entry) (h : EInv e) (hd : e.dropCount = 0) : EInv (
     have hgen : (finishEntry e).gen = u32Max := by simp only [finishEntry]; exact hg
     exact {
       gen_le := by simpa [finishEntry] using hgle
+      active_birth := by intro hp; rw [hphase] at hp; cases hp
       active_cells := by intro hp; rw [hphase] at hp; cases hp
       deferred_cells := by intro hp; rw [hphase] at hp; cases hp
       quiet := by intro _; exact ⟨by simp only [finishEntry], by simp only [finishEntry]⟩
@@ -464,6 +483,7 @@ theorem finishEntry_inv (e : Entry) (h : EInv e) (hd : e.dropCount = 0) : EInv (
       rw [ite_eq_right (bool_not_true hbe)]
     exact {
       gen_le := by simpa [finishEntry] using hgle
+      active_birth := by intro hp; rw [hphase] at hp; cases hp
       active_cells := by intro hp; rw [hphase] at hp; cases hp
       deferred_cells := by intro hp; rw [hphase] at hp; cases hp
       quiet := by intro _; exact ⟨by simp only [finishEntry], by simp only [finishEntry]⟩
@@ -481,6 +501,7 @@ theorem decEntry_active (e : Entry) (h : EInv e) (hp : e.phase = .Active) : EInv
   have hc := h.active_cells hp
   exact {
     gen_le := h.gen_le
+    active_birth := by intro _; exact h.active_birth hp
     active_cells := by intro _; exact ⟨hc.1, hc.2⟩
     deferred_cells := by
       intro hd
@@ -509,6 +530,11 @@ theorem decEntry_deferred (e : Entry) (h : EInv e) (hp : e.phase = .DeferredFree
     omega
   exact {
     gen_le := h.gen_le
+    active_birth := by
+      intro ha
+      have : (decEntry e).phase = .DeferredFree := by simp only [decEntry]; exact hp
+      rw [this] at ha
+      cases ha
     active_cells := by
       intro ha
       have : (decEntry e).phase = .DeferredFree := by simp only [decEntry]; exact hp
@@ -536,6 +562,7 @@ theorem decEntry_deferred (e : Entry) (h : EInv e) (hp : e.phase = .DeferredFree
 
 def mintedEntry (e : Entry) : Entry :=
   { e with
+    birthGen := e.gen
     phase := .Active
     cells := some 0
     readers := 0
@@ -547,6 +574,7 @@ def mintedEntry (e : Entry) : Entry :=
 theorem minted_ent (e : Entry) (h : EInv e) : EInv (mintedEntry e) := by
   exact {
     gen_le := h.gen_le
+    active_birth := by intro _; rfl
     active_cells := by
       intro _
       refine ⟨?_, ?_⟩
@@ -580,6 +608,7 @@ theorem setCells_inv (e : Entry) (h : EInv e) (v : Nat)
   have hcell : ({ e with cells := some v }).cells = some v := rfl
   exact {
     gen_le := h.gen_le
+    active_birth := by intro hpa; rw [hphase] at hpa; exact h.active_birth hpa
     active_cells := by
       intro hpa
       rw [hphase] at hpa
@@ -618,6 +647,7 @@ theorem grant_ent (e : Entry) (h : EInv e) (hp : e.phase = .Active) :
   have hc := h.active_cells hp
   exact {
     gen_le := h.gen_le
+    active_birth := by intro _; exact h.active_birth hp
     active_cells := by intro _; exact ⟨hc.1, hc.2⟩
     deferred_cells := by
       intro hd
@@ -642,6 +672,14 @@ theorem cells_if_readers (e : Entry) (h : EInv e) (hr : e.readers > 0) : e.cells
   cases hp : e.phase with
   | Active => exact (h.active_cells hp).1
   | DeferredFree => exact (h.deferred_cells hp).1
+  | Freed => exact absurd (h.quiet (Or.inl hp)).2 (Nat.ne_of_gt hr)
+  | Retired => exact absurd (h.quiet (Or.inr hp)).2 (Nat.ne_of_gt hr)
+
+theorem phase_if_readers (e : Entry) (h : EInv e) (hr : e.readers > 0) :
+    e.phase = .Active ∨ e.phase = .DeferredFree := by
+  cases hp : e.phase with
+  | Active => exact Or.inl rfl
+  | DeferredFree => exact Or.inr rfl
   | Freed => exact absurd (h.quiet (Or.inl hp)).2 (Nat.ne_of_gt hr)
   | Retired => exact absurd (h.quiet (Or.inr hp)).2 (Nat.ne_of_gt hr)
 
@@ -685,6 +723,8 @@ structure World where
   aliasPtr : Fat
   proven : Bool
   aliasProven : Bool
+  ptrKr : Option (SlotId × Nat)
+  aliasKr : Option (SlotId × Nat)
   kr0 : Nat
   kr1 : Nat
   serial : Nat
@@ -696,6 +736,8 @@ structure World where
   localHeld : Bool
   localOpt : Option Nat
   localSum : Option SumPayload
+  inPlaceOpt : Option (SlotId × Option Nat)
+  inPlaceSum : Option (SlotId × SumPayload)
   viewOn : Option SlotId
   deriving Repr
 
@@ -773,6 +815,18 @@ def ViewOk (w : World) : Prop :=
   | none => True
   | some sid => (entryAt w sid).readers > 0
 
+def KrBindOk (w : World) : Option (SlotId × Nat) → Prop
+  | none => True
+  | some (sid, g) => (entryAt w sid).readers > 0 ∧ (entryAt w sid).birthGen = g
+
+def clearKrOn (sid : SlotId) : Option (SlotId × Nat) → Option (SlotId × Nat)
+  | none => none
+  | some (s, g) => if s == sid then none else some (s, g)
+
+def bumpKr (sid : SlotId) : Option (SlotId × Nat) → Option (SlotId × Nat)
+  | none => none
+  | some (s, g) => if s == sid then some (s, u32Max) else some (s, g)
+
 structure WInv (w : World) : Prop where
   e0 : EInv w.e0
   e1 : EInv w.e1
@@ -785,6 +839,9 @@ structure WInv (w : World) : Prop where
   ali : PtrOk w w.aliasPtr
   proven : w.proven = true → LivePtr w w.ptr
   aliP : w.aliasProven = true → LivePtr w w.aliasPtr
+  ptrKr : KrBindOk w w.ptrKr
+  aliasKr : KrBindOk w w.aliasKr
+  noInPlace : w.inPlaceOpt = none ∧ w.inPlaceSum = none
   ver : VerOk w
   view : ViewOk w
   distinct :
@@ -794,19 +851,22 @@ structure WInv (w : World) : Prop where
     (w.paramActive = true → w.paramHost.brand ≠ w.host1.brand)
 
 def initEntry : Entry :=
-  { gen := 0, readers := 0, cells := none, phase := .Freed, dropCount := 0,
+  { gen := 0, birthGen := 0, readers := 0, cells := none, phase := .Freed, dropCount := 0,
     optField := none, sumField := .intArm 0, sliceData := [] }
 
 def init : World :=
   { e0 := initEntry, e1 := initEntry, host0 := deadHost, host1 := deadHost,
     focus := .s0, ptr := nullFat, aliasPtr := nullFat, proven := false,
-    aliasProven := false, kr0 := 0, kr1 := 0, serial := 0, lastRead := 0,
+    aliasProven := false, ptrKr := none, aliasKr := none,
+    kr0 := 0, kr1 := 0, serial := 0, lastRead := 0,
     paramHost := deadHost, paramActive := false, prevParam := zeroBrand,
     pathDepth := 0, localHeld := false, localOpt := none, localSum := none,
+    inPlaceOpt := none, inPlaceSum := none,
     viewOn := none }
 
 theorem init_ent : EInv initEntry where
   gen_le := Nat.zero_le _
+  active_birth := by intro h; cases h
   active_cells := by intro h; cases h
   deferred_cells := by intro h; cases h
   quiet := by intro _; exact ⟨rfl, rfl⟩
@@ -825,16 +885,22 @@ theorem init_inv : WInv init where
   ali := ⟨(by intro h; cases h), (by intro h; cases h), (by intro h; cases h)⟩
   proven := by intro h; cases h
   aliP := by intro h; cases h
+  ptrKr := trivial
+  aliasKr := trivial
+  noInPlace := ⟨rfl, rfl⟩
   ver := ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
   view := trivial
   distinct := ⟨(by intro h; cases h), (by intro h; cases h), (by intro h; cases h)⟩
 
-def brandElide (w : World) : Bool :=
-  match w.ptr.brand with
+def ptrBrandElide (w : World) (p : Fat) : Bool :=
+  match p.brand with
   | none => false
   | some b =>
       brandHit w.host0 b || brandHit w.host1 b ||
         (w.paramActive && brandHit w.paramHost b)
+
+def brandElide (w : World) : Bool :=
+  ptrBrandElide w w.ptr
 
 /-- 静态免检。只读品牌、宿主是否存活、以及动态检查留下的标记。 -/
 def canElideStatic (w : World) : Bool :=
@@ -851,21 +917,21 @@ theorem cells_some (c : Option Nat) (h : c ≠ none) : ∃ n, c = some n := by
   | none => exact absurd rfl h
   | some n => exact ⟨n, rfl⟩
 
-theorem static_brand_implies_slot_live (w : World) (hw : WInv w)
-    (hb : brandElide w = true) : LivePtr w w.ptr := by
-  unfold brandElide at hb
-  cases hbr : w.ptr.brand with
+theorem ptr_brand_implies_live (w : World) (hw : WInv w) (p : Fat) (hpOk : PtrOk w p)
+    (hb : ptrBrandElide w p = true) : LivePtr w p := by
+  unfold ptrBrandElide at hb
+  cases hbr : p.brand with
   | none => simp only [hbr] at hb; cases hb
   | some b =>
       simp only [hbr] at hb
-      have hagree := hw.ptr.1
+      have hagree := hpOk.1
       cases h0 : brandHit w.host0 b with
       | true =>
           have hp := hit_alive w.host0 b h0
           have hs := hw.h0 hp.1
           have hg := hs.2.2 hp.2.1
-          have hslot : w.ptr.slot = some .s0 ∧ w.ptr.gen = w.host0.boundGen := by
-            have hb0 : w.ptr.brand = some w.host0.brand := by rw [hbr, hp.2.2]
+          have hslot : p.slot = some .s0 ∧ p.gen = w.host0.boundGen := by
+            have hb0 : p.brand = some w.host0.brand := by rw [hbr, hp.2.2]
             exact hagree hb0 hp.1 hp.2.1
           exact ⟨.s0, hslot.1, hs.2.1, by rw [hslot.2]; exact hg.1, hg.2⟩
       | false =>
@@ -874,9 +940,9 @@ theorem static_brand_implies_slot_live (w : World) (hw : WInv w)
               have hp := hit_alive w.host1 b h1
               have hs := hw.h1 hp.1
               have hg := hs.2.2 hp.2.1
-              have hslot : w.ptr.slot = some .s1 ∧ w.ptr.gen = w.host1.boundGen := by
-                have hb1 : w.ptr.brand = some w.host1.brand := by rw [hbr, hp.2.2]
-                exact hw.ptr.2.1 hb1 hp.1 hp.2.1
+              have hslot : p.slot = some .s1 ∧ p.gen = w.host1.boundGen := by
+                have hb1 : p.brand = some w.host1.brand := by rw [hbr, hp.2.2]
+                exact hpOk.2.1 hb1 hp.1 hp.2.1
               exact ⟨.s1, hslot.1, hs.2.1, by rw [hslot.2]; exact hg.1, hg.2⟩
           | false =>
               have hparam : (w.paramActive && brandHit w.paramHost b) = true := by
@@ -890,8 +956,8 @@ theorem static_brand_implies_slot_live (w : World) (hw : WInv w)
               have hok := hw.param hact
               have hex := hok.2.2
               obtain ⟨sid, hs, hph, hgen, hcell⟩ := hex
-              have hptr := hw.ptr.2.2 hact
-              have hbP : w.ptr.brand = some w.paramHost.brand := by rw [hbr, hp.2.2]
+              have hptr := hpOk.2.2 hact
+              have hbP : p.brand = some w.paramHost.brand := by rw [hbr, hp.2.2]
               obtain ⟨sid', hs', hps, hpg⟩ := hptr hbP
               cases sid with
               | s0 =>
@@ -906,6 +972,10 @@ theorem static_brand_implies_slot_live (w : World) (hw : WInv w)
                   | s0 =>
                       have hbad : some SlotId.s1 = some SlotId.s0 := by rw [← hs, hs']
                       cases hbad
+
+theorem static_brand_implies_slot_live (w : World) (hw : WInv w)
+    (hb : brandElide w = true) : LivePtr w w.ptr :=
+  ptr_brand_implies_live w hw w.ptr hw.ptr hb
 
 def readViewPhys (cells : Option Nat) : Except Fault Nat :=
   match cells with
@@ -940,7 +1010,7 @@ def flipSum (e : Entry) : Entry :=
   { e with sumField := .flagArm true }
 
 def demoEntry : Entry :=
-  { gen := 0, readers := 1, cells := some 1, phase := .Active, dropCount := 0,
+  { gen := 0, birthGen := 0, readers := 1, cells := some 1, phase := .Active, dropCount := 0,
     optField := some 3, sumField := .intArm 4, sliceData := [4] }
 
 theorem raw_opt_alias_type_confusion :
@@ -997,6 +1067,7 @@ theorem ver_ne_succ (v n : Nat) (hv : v = n + 1) (hle : v ≤ n) : False := by
 theorem einv_opt (e : Entry) (h : EInv e) : EInv (clearOptField e) := by
   exact {
     gen_le := h.gen_le
+    active_birth := h.active_birth
     active_cells := h.active_cells
     deferred_cells := h.deferred_cells
     quiet := h.quiet
@@ -1007,6 +1078,7 @@ theorem einv_opt (e : Entry) (h : EInv e) : EInv (clearOptField e) := by
 theorem einv_flip (e : Entry) (h : EInv e) : EInv (flipSum e) := by
   exact {
     gen_le := h.gen_le
+    active_birth := h.active_birth
     active_cells := h.active_cells
     deferred_cells := h.deferred_cells
     quiet := h.quiet
@@ -1020,6 +1092,7 @@ theorem einv_slice (e : Entry) (h : EInv e) (v : Nat) (xs : List Nat)
   have h0 := setCells_inv e h v hp
   exact {
     gen_le := h0.gen_le
+    active_birth := h0.active_birth
     active_cells := h0.active_cells
     deferred_cells := h0.deferred_cells
     quiet := h0.quiet
@@ -1033,6 +1106,7 @@ theorem einv_seed (e : Entry) (h : EInv e) (v : Nat)
   have h0 := einv_slice e h v [v] hp
   exact {
     gen_le := h0.gen_le
+    active_birth := h0.active_birth
     active_cells := h0.active_cells
     deferred_cells := h0.deferred_cells
     quiet := h0.quiet
@@ -1041,15 +1115,72 @@ theorem einv_seed (e : Entry) (h : EInv e) (v : Nat)
   }
 
 theorem einv_gen (e : Entry) (h : EInv e) :
-    EInv { e with gen := u32Max } := by
+    EInv { e with gen := u32Max, birthGen := u32Max } := by
   exact {
     gen_le := Nat.le_refl _
+    active_birth := by intro _; rfl
     active_cells := h.active_cells
     deferred_cells := h.deferred_cells
     quiet := h.quiet
     retired_gen := by intro _; rfl
     no_double := h.no_double
   }
+
+theorem krBind_frame (w w' : World) (kr : Option (SlotId × Nat))
+    (hok : KrBindOk w kr)
+    (hr0 : w'.e0.readers = w.e0.readers) (hb0 : w'.e0.birthGen = w.e0.birthGen)
+    (hr1 : w'.e1.readers = w.e1.readers) (hb1 : w'.e1.birthGen = w.e1.birthGen) :
+    KrBindOk w' kr := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok ⊢
+              rw [hr0, hb0]
+              exact hok
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok ⊢
+              rw [hr1, hb1]
+              exact hok
+
+theorem clearKrOn_ok0 (w w' : World) (kr : Option (SlotId × Nat))
+    (hok : KrBindOk w kr)
+    (hr1 : w'.e1.readers = w.e1.readers) (hb1 : w'.e1.birthGen = w.e1.birthGen) :
+    KrBindOk w' (clearKrOn .s0 kr) := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s0 => unfold clearKrOn; trivial
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              unfold clearKrOn
+              change w'.e1.readers > 0 ∧ w'.e1.birthGen = g
+              rw [hr1, hb1]
+              exact hok
+
+theorem clearKrOn_ok1 (w w' : World) (kr : Option (SlotId × Nat))
+    (hok : KrBindOk w kr)
+    (hr0 : w'.e0.readers = w.e0.readers) (hb0 : w'.e0.birthGen = w.e0.birthGen) :
+    KrBindOk w' (clearKrOn .s1 kr) := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s1 => unfold clearKrOn; trivial
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              unfold clearKrOn
+              change w'.e0.readers > 0 ∧ w'.e0.birthGen = g
+              rw [hr0, hb0]
+              exact hok
 
 def focusEntry (w : World) : Entry :=
   entryAt w w.focus
@@ -1087,6 +1218,40 @@ def doMint1 (w : World) (branded : Bool) (site : Nat) : World :=
     kr1 := 0
     serial := w.serial + 1 }
 
+theorem krBind_mint0 (w : World) (branded : Bool) (site : Nat) (kr : Option (SlotId × Nat))
+    (hok : KrBindOk w kr) (hr0 : w.e0.readers = 0) :
+    KrBindOk (doMint0 w branded site) kr := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              exact absurd hr0 (Nat.ne_of_gt hok.1)
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              simp only [KrBindOk, entryAt_s1, doMint0]
+              exact hok
+
+theorem krBind_mint1 (w : World) (branded : Bool) (site : Nat) (kr : Option (SlotId × Nat))
+    (hok : KrBindOk w kr) (hr1 : w.e1.readers = 0) :
+    KrBindOk (doMint1 w branded site) kr := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              exact absurd hr1 (Nat.ne_of_gt hok.1)
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              simp only [KrBindOk, entryAt_s0, doMint1]
+              exact hok
+
 theorem doMint0_inv (w : World) (hw : WInv w) (hf : w.e0.phase = .Freed)
     (branded : Bool) (site : Nat) : WInv (doMint0 w branded site) := by
   have hquiet := hw.e0.quiet (Or.inl hf)
@@ -1102,6 +1267,9 @@ theorem doMint0_inv (w : World) (hw : WInv w) (hf : w.e0.phase = .Freed)
     ali := ?_
     proven := ?_
     aliP := ?_
+    ptrKr := krBind_mint0 w branded site w.ptrKr hw.ptrKr hquiet.2
+    aliasKr := krBind_mint0 w branded site w.aliasKr hw.aliasKr hquiet.2
+    noInPlace := hw.noInPlace
     ver := ?_
     view := ?_
     distinct := ?_
@@ -1223,6 +1391,9 @@ theorem doMint1_inv (w : World) (hw : WInv w) (hf : w.e1.phase = .Freed)
     ali := ?_
     proven := ?_
     aliP := ?_
+    ptrKr := krBind_mint1 w branded site w.ptrKr hw.ptrKr hquiet.2
+    aliasKr := krBind_mint1 w branded site w.aliasKr hw.aliasKr hquiet.2
+    noInPlace := hw.noInPlace
     ver := ?_
     view := ?_
     distinct := ?_
@@ -1371,6 +1542,9 @@ theorem killHost0_inv (w : World) (hw : WInv w) (ha : w.host0.alive = true) :
     ali := ?_
     proven := by intro hpr; simp only [killHost0] at hpr; cases hpr
     aliP := by intro hpr; simp only [killHost0] at hpr; cases hpr
+    ptrKr := krBind_frame w (killHost0 w) w.ptrKr hw.ptrKr (destroy_readers w.e0) (destroy_birthGen w.e0) rfl rfl
+    aliasKr := krBind_frame w (killHost0 w) w.aliasKr hw.aliasKr (destroy_readers w.e0) (destroy_birthGen w.e0) rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [killHost0] using hw.ver.1,
             by simpa [killHost0] using hw.ver.2.1,
             by simpa [killHost0] using hw.ver.2.2.1,
@@ -1471,6 +1645,9 @@ theorem killHost1_inv (w : World) (hw : WInv w) (ha : w.host1.alive = true) :
     ali := ?_
     proven := by intro hpr; simp only [killHost1] at hpr; cases hpr
     aliP := by intro hpr; simp only [killHost1] at hpr; cases hpr
+    ptrKr := krBind_frame w (killHost1 w) w.ptrKr hw.ptrKr rfl rfl (destroy_readers w.e1) (destroy_birthGen w.e1)
+    aliasKr := krBind_frame w (killHost1 w) w.aliasKr hw.aliasKr rfl rfl (destroy_readers w.e1) (destroy_birthGen w.e1)
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [killHost1] using hw.ver.1, by simpa [killHost1] using hw.ver.2.1,
             by simpa [killHost1] using hw.ver.2.2.1, by simpa [killHost1] using hw.ver.2.2.2.1,
             by simpa [killHost1] using hw.ver.2.2.2.2⟩
@@ -1534,14 +1711,14 @@ def alloc0 (w : World) (mutable : Bool) (value : Nat) (k : ObjKind) : World :=
     e0 := { w.e0 with cells := some value, sliceData := [value], optField := some value, sumField := .intArm value }
     focus := .s0
     ptr := { slot := some .s0, gen := w.e0.gen, mutable := mutable, brand := if w.host0.branded then some w.host0.brand else none, kind := k }
-    proven := false, aliasProven := false, aliasPtr := nullFat, lastRead := value }
+    proven := false, aliasProven := false, ptrKr := none, aliasKr := none, aliasPtr := nullFat, lastRead := value }
 
 def alloc1 (w : World) (mutable : Bool) (value : Nat) (k : ObjKind) : World :=
   { w with
     e1 := { w.e1 with cells := some value, sliceData := [value], optField := some value, sumField := .intArm value }
     focus := .s1
     ptr := { slot := some .s1, gen := w.e1.gen, mutable := mutable, brand := if w.host1.branded then some w.host1.brand else none, kind := k }
-    proven := false, aliasProven := false, aliasPtr := nullFat, lastRead := value }
+    proven := false, aliasProven := false, ptrKr := none, aliasKr := none, aliasPtr := nullFat, lastRead := value }
 
 theorem alloc0_inv (w : World) (hw : WInv w) (mutable : Bool) (value : Nat) (k : ObjKind)
     (ha : w.host0.alive = true) (hp : w.e0.phase = .Active) : WInv (alloc0 w mutable value k) := by
@@ -1557,6 +1734,9 @@ theorem alloc0_inv (w : World) (hw : WInv w) (mutable : Bool) (value : Nat) (k :
     ali := ?_
     proven := by intro hpr; simp only [alloc0] at hpr; cases hpr
     aliP := by intro hpr; simp only [alloc0] at hpr; cases hpr
+    ptrKr := trivial
+    aliasKr := trivial
+    noInPlace := hw.noInPlace
     ver := ?_
     view := ?_
     distinct := ⟨hw.distinct.1, hw.distinct.2.1, hw.distinct.2.2⟩
@@ -1648,6 +1828,9 @@ theorem alloc1_inv (w : World) (hw : WInv w) (mutable : Bool) (value : Nat) (k :
     ali := ?_
     proven := by intro hpr; simp only [alloc1] at hpr; cases hpr
     aliP := by intro hpr; simp only [alloc1] at hpr; cases hpr
+    ptrKr := trivial
+    aliasKr := trivial
+    noInPlace := hw.noInPlace
     ver := ?_
     view := ?_
     distinct := ⟨hw.distinct.1, hw.distinct.2.1, hw.distinct.2.2⟩
@@ -1737,6 +1920,9 @@ theorem clearPtr_inv (w : World) (hw : WInv w) : WInv (clearPtrBrand w) := by
     ali := hw.ali
     proven := by intro h; simp only [clearPtrBrand] at h; cases h
     aliP := by intro h; simp only [clearPtrBrand] at h; cases h
+    ptrKr := krBind_frame w (clearPtrBrand w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (clearPtrBrand w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, by simp only [clearPtrBrand, brandVer]; exact Nat.zero_le _, hw.ver.2.2.2.2⟩
     view := hw.view
     distinct := hw.distinct
@@ -1747,7 +1933,7 @@ theorem clearPtr_inv (w : World) (hw : WInv w) : WInv (clearPtrBrand w) := by
     · intro _ hb; simp only [clearPtrBrand] at hb; cases hb
 
 def copyAlias (w : World) : World :=
-  { w with aliasPtr := w.ptr, aliasProven := w.proven }
+  { w with aliasPtr := w.ptr, aliasProven := w.proven, aliasKr := none }
 
 theorem copyAlias_inv (w : World) (hw : WInv w) : WInv (copyAlias w) := by
   refine {
@@ -1765,6 +1951,9 @@ theorem copyAlias_inv (w : World) (hw : WInv w) : WInv (copyAlias w) := by
       have live := hw.proven hp
       simp only [copyAlias, LivePtr]
       exact live
+    ptrKr := krBind_frame w (copyAlias w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := trivial
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, hw.ver.2.2.2.1, by simpa [copyAlias] using hw.ver.2.2.2.1⟩
     view := hw.view
     distinct := hw.distinct
@@ -1777,7 +1966,11 @@ theorem touch_inv (w : World) (hw : WInv w) (n : Nat) : WInv (touch w n) := by
   exact {
     e0 := hw.e0, e1 := hw.e1, sync0 := hw.sync0, sync1 := hw.sync1
     h0 := hw.h0, h1 := hw.h1, param := hw.param, ptr := hw.ptr, ali := hw.ali
-    proven := hw.proven, aliP := hw.aliP, ver := hw.ver, view := hw.view, distinct := hw.distinct
+    proven := hw.proven, aliP := hw.aliP
+    ptrKr := krBind_frame w (touch w n) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (touch w n) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
+    ver := hw.ver, view := hw.view, distinct := hw.distinct
   }
 
 def withDepth (w : World) (d : Nat) : World :=
@@ -1787,14 +1980,60 @@ theorem depth_inv (w : World) (hw : WInv w) (d : Nat) : WInv (withDepth w d) := 
   exact {
     e0 := hw.e0, e1 := hw.e1, sync0 := hw.sync0, sync1 := hw.sync1
     h0 := hw.h0, h1 := hw.h1, param := hw.param, ptr := hw.ptr, ali := hw.ali
-    proven := hw.proven, aliP := hw.aliP, ver := hw.ver, view := hw.view, distinct := hw.distinct
+    proven := hw.proven, aliP := hw.aliP
+    ptrKr := krBind_frame w (withDepth w d) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (withDepth w d) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
+    ver := hw.ver, view := hw.view, distinct := hw.distinct
   }
 
 def grant0 (w : World) : World :=
-  { w with e0 := { w.e0 with readers := w.e0.readers + 1 }, kr0 := w.kr0 + 1, proven := true }
+  { w with
+    e0 := { w.e0 with readers := w.e0.readers + 1 }
+    kr0 := w.kr0 + 1
+    proven := true
+    ptrKr := some (.s0, w.ptr.gen) }
 
 def grant1 (w : World) : World :=
-  { w with e1 := { w.e1 with readers := w.e1.readers + 1 }, kr1 := w.kr1 + 1, proven := true }
+  { w with
+    e1 := { w.e1 with readers := w.e1.readers + 1 }
+    kr1 := w.kr1 + 1
+    proven := true
+    ptrKr := some (.s1, w.ptr.gen) }
+
+theorem krBind_grant0_keep (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (grant0 w) kr := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              simp only [KrBindOk, entryAt_s0, grant0]
+              exact ⟨by omega, hok.2⟩
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              simp only [KrBindOk, entryAt_s1, grant0]
+              exact hok
+
+theorem krBind_grant1_keep (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (grant1 w) kr := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              simp only [KrBindOk, entryAt_s1, grant1]
+              exact ⟨by omega, hok.2⟩
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              simp only [KrBindOk, entryAt_s0, grant1]
+              exact hok
 
 theorem grant0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .Active)
     (hs : w.ptr.slot = some .s0) (hg : w.ptr.gen = w.e0.gen) : WInv (grant0 w) := by
@@ -1854,6 +2093,11 @@ theorem grant0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .Active)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [grant0]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [grant0]; exact hcell
+    ptrKr := by
+      simp only [grant0, KrBindOk, entryAt_s0]
+      exact ⟨by omega, by rw [hw.e0.active_birth hp, hg]⟩
+    aliasKr := krBind_grant0_keep w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [grant0] using hw.ver.1, by simpa [grant0] using hw.ver.2.1,
             by simpa [grant0] using hw.ver.2.2.1, by simpa [grant0] using hw.ver.2.2.2.1,
             by simpa [grant0] using hw.ver.2.2.2.2⟩
@@ -1929,6 +2173,11 @@ theorem grant1_inv (w : World) (hw : WInv w) (hp : w.e1.phase = .Active)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [grant1]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [grant1]; exact hcell
+    ptrKr := by
+      simp only [grant1, KrBindOk, entryAt_s1]
+      exact ⟨by omega, by rw [hw.e1.active_birth hp, hg]⟩
+    aliasKr := krBind_grant1_keep w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [grant1] using hw.ver.1, by simpa [grant1] using hw.ver.2.1,
             by simpa [grant1] using hw.ver.2.2.1, by simpa [grant1] using hw.ver.2.2.2.1,
             by simpa [grant1] using hw.ver.2.2.2.2⟩
@@ -2017,6 +2266,9 @@ theorem write0_inv (w : World) (hw : WInv w) (v : Nat)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [write0]; intro hn; cases hn
         | s1 => rw [entryAt_s1]; simp only [write0]; exact hcell
+    ptrKr := krBind_frame w (write0 w v) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (write0 w v) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [write0] using hw.ver.1, by simpa [write0] using hw.ver.2.1,
             by simpa [write0] using hw.ver.2.2.1, by simpa [write0] using hw.ver.2.2.2.1,
             by simpa [write0] using hw.ver.2.2.2.2⟩
@@ -2103,6 +2355,9 @@ theorem write1_inv (w : World) (hw : WInv w) (v : Nat)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [write1]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [write1]; intro hn; cases hn
+    ptrKr := krBind_frame w (write1 w v) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (write1 w v) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [write1] using hw.ver.1, by simpa [write1] using hw.ver.2.1,
             by simpa [write1] using hw.ver.2.2.1, by simpa [write1] using hw.ver.2.2.2.1,
             by simpa [write1] using hw.ver.2.2.2.2⟩
@@ -2125,10 +2380,68 @@ theorem write1_inv (w : World) (hw : WInv w) (v : Nat)
   }
 
 def dec0 (w : World) : World :=
-  { w with e0 := decEntry w.e0, kr0 := w.kr0 - 1, viewOn := none }
+  { w with
+    e0 := decEntry w.e0
+    kr0 := w.kr0 - 1
+    ptrKr := if (w.e0.readers - 1) == 0 then clearKrOn .s0 w.ptrKr else w.ptrKr
+    aliasKr := if (w.e0.readers - 1) == 0 then clearKrOn .s0 w.aliasKr else w.aliasKr
+    viewOn := none }
 
 def dec1 (w : World) : World :=
-  { w with e1 := decEntry w.e1, kr1 := w.kr1 - 1, viewOn := none }
+  { w with
+    e1 := decEntry w.e1
+    kr1 := w.kr1 - 1
+    ptrKr := if (w.e1.readers - 1) == 0 then clearKrOn .s1 w.ptrKr else w.ptrKr
+    aliasKr := if (w.e1.readers - 1) == 0 then clearKrOn .s1 w.aliasKr else w.aliasKr
+    viewOn := none }
+
+theorem krBind_dec0 (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (dec0 w) (if (w.e0.readers - 1) == 0 then clearKrOn .s0 kr else kr) := by
+  cases hz : ((w.e0.readers - 1) == 0) with
+  | true =>
+      rw [ite_eq_left (Eq.refl true)]
+      exact clearKrOn_ok0 w (dec0 w) kr hok rfl rfl
+  | false =>
+      rw [ite_eq_right Bool.false_ne_true]
+      have hpos : w.e0.readers - 1 > 0 := Nat.zero_lt_of_ne_zero (Nat.ne_of_beq_eq_false hz)
+      cases kr with
+      | none => trivial
+      | some pair =>
+          cases pair with
+          | mk sid g =>
+              cases sid with
+              | s0 =>
+                  simp only [KrBindOk, entryAt_s0] at hok
+                  simp only [KrBindOk, entryAt_s0, dec0, decEntry]
+                  exact ⟨hpos, hok.2⟩
+              | s1 =>
+                  simp only [KrBindOk, entryAt_s1] at hok
+                  simp only [KrBindOk, entryAt_s1, dec0]
+                  exact hok
+
+theorem krBind_dec1 (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (dec1 w) (if (w.e1.readers - 1) == 0 then clearKrOn .s1 kr else kr) := by
+  cases hz : ((w.e1.readers - 1) == 0) with
+  | true =>
+      rw [ite_eq_left (Eq.refl true)]
+      exact clearKrOn_ok1 w (dec1 w) kr hok rfl rfl
+  | false =>
+      rw [ite_eq_right Bool.false_ne_true]
+      have hpos : w.e1.readers - 1 > 0 := Nat.zero_lt_of_ne_zero (Nat.ne_of_beq_eq_false hz)
+      cases kr with
+      | none => trivial
+      | some pair =>
+          cases pair with
+          | mk sid g =>
+              cases sid with
+              | s1 =>
+                  simp only [KrBindOk, entryAt_s1] at hok
+                  simp only [KrBindOk, entryAt_s1, dec1, decEntry]
+                  exact ⟨hpos, hok.2⟩
+              | s0 =>
+                  simp only [KrBindOk, entryAt_s0] at hok
+                  simp only [KrBindOk, entryAt_s0, dec1]
+                  exact hok
 
 theorem dec0_inv (w : World) (hw : WInv w) (hr : w.e0.readers ≠ 0)
     (hstay : w.e0.phase = .DeferredFree → w.e0.readers ≠ 1) : WInv (dec0 w) := by
@@ -2195,6 +2508,9 @@ theorem dec0_inv (w : World) (hw : WInv w) (hr : w.e0.readers ≠ 0)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [dec0, decEntry]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [dec0]; exact hcell
+    ptrKr := krBind_dec0 w w.ptrKr hw.ptrKr
+    aliasKr := krBind_dec0 w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [dec0] using hw.ver.1, by simpa [dec0] using hw.ver.2.1,
             by simpa [dec0] using hw.ver.2.2.1, by simpa [dec0] using hw.ver.2.2.2.1,
             by simpa [dec0] using hw.ver.2.2.2.2⟩
@@ -2276,6 +2592,9 @@ theorem dec1_inv (w : World) (hw : WInv w) (hr : w.e1.readers ≠ 0)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [dec1]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [dec1, decEntry]; exact hcell
+    ptrKr := krBind_dec1 w w.ptrKr hw.ptrKr
+    aliasKr := krBind_dec1 w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [dec1] using hw.ver.1, by simpa [dec1] using hw.ver.2.1,
             by simpa [dec1] using hw.ver.2.2.1, by simpa [dec1] using hw.ver.2.2.2.1,
             by simpa [dec1] using hw.ver.2.2.2.2⟩
@@ -2293,10 +2612,24 @@ theorem dec1_inv (w : World) (hw : WInv w) (hr : w.e1.readers ≠ 0)
         exact absurd (hw.e1.quiet (Or.inr hp)).2 hr
 
 def finish0 (w : World) : World :=
-  { w with e0 := finishEntry w.e0, kr0 := 0, proven := false, aliasProven := false, viewOn := none }
+  { w with
+    e0 := finishEntry w.e0
+    kr0 := 0
+    proven := false
+    aliasProven := false
+    ptrKr := clearKrOn .s0 w.ptrKr
+    aliasKr := clearKrOn .s0 w.aliasKr
+    viewOn := none }
 
 def finish1 (w : World) : World :=
-  { w with e1 := finishEntry w.e1, kr1 := 0, proven := false, aliasProven := false, viewOn := none }
+  { w with
+    e1 := finishEntry w.e1
+    kr1 := 0
+    proven := false
+    aliasProven := false
+    ptrKr := clearKrOn .s1 w.ptrKr
+    aliasKr := clearKrOn .s1 w.aliasKr
+    viewOn := none }
 
 theorem finish0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .DeferredFree) :
     WInv (finish0 w) := by
@@ -2336,6 +2669,9 @@ theorem finish0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .DeferredFree) 
       exact h
     proven := by intro h; simp only [finish0] at h; cases h
     aliP := by intro h; simp only [finish0] at h; cases h
+    ptrKr := clearKrOn_ok0 w (finish0 w) w.ptrKr hw.ptrKr rfl rfl
+    aliasKr := clearKrOn_ok0 w (finish0 w) w.aliasKr hw.aliasKr rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [finish0] using hw.ver.1, by simpa [finish0] using hw.ver.2.1,
             by simpa [finish0] using hw.ver.2.2.1, by simpa [finish0] using hw.ver.2.2.2.1,
             by simpa [finish0] using hw.ver.2.2.2.2⟩
@@ -2381,6 +2717,9 @@ theorem finish1_inv (w : World) (hw : WInv w) (hp : w.e1.phase = .DeferredFree) 
       exact h
     proven := by intro h; simp only [finish1] at h; cases h
     aliP := by intro h; simp only [finish1] at h; cases h
+    ptrKr := clearKrOn_ok1 w (finish1 w) w.ptrKr hw.ptrKr rfl rfl
+    aliasKr := clearKrOn_ok1 w (finish1 w) w.aliasKr hw.aliasKr rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [finish1] using hw.ver.1, by simpa [finish1] using hw.ver.2.1,
             by simpa [finish1] using hw.ver.2.2.1, by simpa [finish1] using hw.ver.2.2.2.1,
             by simpa [finish1] using hw.ver.2.2.2.2⟩
@@ -2417,6 +2756,9 @@ theorem outside0_inv (w : World) (hw : WInv w) : WInv (outside0 w) := by
       exact h
     proven := by intro h; simp only [outside0] at h; cases h
     aliP := by intro h; simp only [outside0] at h; cases h
+    ptrKr := krBind_frame w (outside0 w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (outside0 w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [outside0] using hw.ver.1, by simpa [outside0] using hw.ver.2.1,
             by simpa [outside0] using hw.ver.2.2.1, by simpa [outside0] using hw.ver.2.2.2.1,
             by simpa [outside0] using hw.ver.2.2.2.2⟩
@@ -2447,6 +2789,9 @@ theorem outside1_inv (w : World) (hw : WInv w) : WInv (outside1 w) := by
       exact h
     proven := by intro h; simp only [outside1] at h; cases h
     aliP := by intro h; simp only [outside1] at h; cases h
+    ptrKr := krBind_frame w (outside1 w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (outside1 w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨by simpa [outside1] using hw.ver.1, by simpa [outside1] using hw.ver.2.1,
             by simpa [outside1] using hw.ver.2.2.1, by simpa [outside1] using hw.ver.2.2.2.1,
             by simpa [outside1] using hw.ver.2.2.2.2⟩
@@ -2497,6 +2842,9 @@ theorem proveOnly_inv (w : World) (hw : WInv w) (hl : LivePtr w w.ptr) : WInv (p
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [proveOnly]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [proveOnly]; exact hcell
+    ptrKr := krBind_frame w (proveOnly w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (proveOnly w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := hw.ver
     view := hw.view
     distinct := hw.distinct
@@ -2548,6 +2896,9 @@ theorem stamp0_inv (w : World) (hw : WInv w)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [stamp0]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [stamp0]; exact hcell
+    ptrKr := krBind_frame w (stamp0 w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (stamp0 w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, by simp only [stamp0, brandVer]; exact hw.ver.1, hw.ver.2.2.2.2⟩
     view := hw.view
     distinct := hw.distinct
@@ -2605,6 +2956,9 @@ theorem stamp1_inv (w : World) (hw : WInv w)
       · cases sid with
         | s0 => rw [entryAt_s0]; simp only [stamp1]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [stamp1]; exact hcell
+    ptrKr := krBind_frame w (stamp1 w) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (stamp1 w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, by simp only [stamp1, brandVer]; exact hw.ver.2.1, hw.ver.2.2.2.2⟩
     view := hw.view
     distinct := hw.distinct
@@ -2627,7 +2981,8 @@ def loadOther (w : World) : World :=
     ptr := { slot := some (otherSlot w.focus), gen := (entryAt w (otherSlot w.focus)).gen,
              mutable := false, brand := none, kind := .trivial }
     proven := false
-    aliasProven := false }
+    aliasProven := false
+    ptrKr := none }
 
 theorem loadOther_inv (w : World) (hw : WInv w) : WInv (loadOther w) := by
   refine {
@@ -2647,6 +3002,9 @@ theorem loadOther_inv (w : World) (hw : WInv w) : WInv (loadOther w) := by
       exact h
     proven := by intro h; simp only [loadOther] at h; cases h
     aliP := by intro h; simp only [loadOther] at h; cases h
+    ptrKr := trivial
+    aliasKr := krBind_frame w (loadOther w) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, by simp only [loadOther, brandVer]; exact Nat.zero_le _,
             by simpa [loadOther] using hw.ver.2.2.2.2⟩
     view := hw.view
@@ -2691,6 +3049,9 @@ theorem retag_inv (w : World) (hw : WInv w) (b : Brand)
       · cases sid2 with
         | s0 => rw [entryAt_s0]; simp only [retagTo]; exact hcell
         | s1 => rw [entryAt_s1]; simp only [retagTo]; exact hcell
+    ptrKr := krBind_frame w (retagTo w b) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (retagTo w b) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ⟨hw.ver.1, hw.ver.2.1, hw.ver.2.2.1, by simp only [retagTo, brandVer]; rw [hb]; exact hw.ver.2.2.1,
             hw.ver.2.2.2.2⟩
     view := hw.view
@@ -2765,6 +3126,9 @@ theorem enter0_inv (w : World) (hw : WInv w) (site : Nat) (ha : w.host0.alive = 
     ali := ?_
     proven := by intro h; simp only [enter0] at h; cases h
     aliP := by intro h; simp only [enter0] at h; cases h
+    ptrKr := krBind_frame w (enter0 w site) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (enter0 w site) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ?_
     view := hw.view
     distinct := ?_
@@ -2827,6 +3191,9 @@ theorem enter1_inv (w : World) (hw : WInv w) (site : Nat) (ha : w.host1.alive = 
     ali := ?_
     proven := by intro h; simp only [enter1] at h; cases h
     aliP := by intro h; simp only [enter1] at h; cases h
+    ptrKr := krBind_frame w (enter1 w site) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (enter1 w site) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := ?_
     view := hw.view
     distinct := ?_
@@ -2928,19 +3295,61 @@ theorem bumpHost_bound_ne (sid : SlotId) (h : Host) (hn : (h.slot == some sid) =
 
 def saturate0 (w : World) : World :=
   { w with
-    e0 := { w.e0 with gen := u32Max }
+    e0 := { w.e0 with gen := u32Max, birthGen := u32Max }
     host0 := { w.host0 with boundGen := u32Max }
     ptr := bumpFat .s0 w.ptr
     aliasPtr := bumpFat .s0 w.aliasPtr
+    ptrKr := bumpKr .s0 w.ptrKr
+    aliasKr := bumpKr .s0 w.aliasKr
     paramHost := bumpHost .s0 w.paramHost }
 
 def saturate1 (w : World) : World :=
   { w with
-    e1 := { w.e1 with gen := u32Max }
+    e1 := { w.e1 with gen := u32Max, birthGen := u32Max }
     host1 := { w.host1 with boundGen := u32Max }
     ptr := bumpFat .s1 w.ptr
     aliasPtr := bumpFat .s1 w.aliasPtr
+    ptrKr := bumpKr .s1 w.ptrKr
+    aliasKr := bumpKr .s1 w.aliasKr
     paramHost := bumpHost .s1 w.paramHost }
+
+theorem krBind_sat0 (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (saturate0 w) (bumpKr .s0 kr) := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              unfold bumpKr
+              change (saturate0 w).e0.readers > 0 ∧ (saturate0 w).e0.birthGen = u32Max
+              exact ⟨hok.1, rfl⟩
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              unfold bumpKr
+              change (saturate0 w).e1.readers > 0 ∧ (saturate0 w).e1.birthGen = g
+              exact hok
+
+theorem krBind_sat1 (w : World) (kr : Option (SlotId × Nat)) (hok : KrBindOk w kr) :
+    KrBindOk (saturate1 w) (bumpKr .s1 kr) := by
+  cases kr with
+  | none => trivial
+  | some pair =>
+      cases pair with
+      | mk sid g =>
+          cases sid with
+          | s1 =>
+              simp only [KrBindOk, entryAt_s1] at hok
+              unfold bumpKr
+              change (saturate1 w).e1.readers > 0 ∧ (saturate1 w).e1.birthGen = u32Max
+              exact ⟨hok.1, rfl⟩
+          | s0 =>
+              simp only [KrBindOk, entryAt_s0] at hok
+              unfold bumpKr
+              change (saturate1 w).e0.readers > 0 ∧ (saturate1 w).e0.birthGen = g
+              exact hok
 
 theorem saturate0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .Active) :
     WInv (saturate0 w) := by
@@ -2982,6 +3391,9 @@ theorem saturate0_inv (w : World) (hw : WInv w) (hp : w.e0.phase = .Active) :
     ali := ?_
     proven := ?_
     aliP := ?_
+    ptrKr := krBind_sat0 w w.ptrKr hw.ptrKr
+    aliasKr := krBind_sat0 w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ?_
     view := by
       cases hv : w.viewOn with
@@ -3205,6 +3617,9 @@ theorem saturate1_inv (w : World) (hw : WInv w) (hp : w.e1.phase = .Active) :
     ali := ?_
     proven := ?_
     aliP := ?_
+    ptrKr := krBind_sat1 w w.ptrKr hw.ptrKr
+    aliasKr := krBind_sat1 w w.aliasKr hw.aliasKr
+    noInPlace := hw.noInPlace
     ver := ?_
     view := by
       cases hv : w.viewOn with
@@ -3423,6 +3838,9 @@ theorem setView_inv (w : World) (hw : WInv w) (sid : SlotId)
     aliP := by
       intro h
       exact live_setView w sid w.aliasPtr (hw.aliP (by simpa [setView] using h))
+    ptrKr := krBind_frame w (setView w sid) w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w (setView w sid) w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
     ver := hw.ver
     view := by
       cases sid with
@@ -3443,14 +3861,20 @@ def flip0 (w : World) : World :=
 def flip1 (w : World) : World :=
   { w with e1 := flipSum w.e1 }
 
-def copyOpt (w : World) : World :=
-  { w with localOpt := (focusEntry w).optField, localHeld := true }
+def copyOpt0 (w : World) : World :=
+  { w with localOpt := w.e0.optField, localHeld := true }
+
+def copyOpt1 (w : World) : World :=
+  { w with localOpt := w.e1.optField, localHeld := true }
 
 def readLocalOpt (w : World) : World :=
   { w with lastRead := w.localOpt.getD 0 }
 
-def matchCopy (w : World) : World :=
-  { w with localSum := some (focusEntry w).sumField, localHeld := true }
+def matchCopy0 (w : World) : World :=
+  { w with localSum := some w.e0.sumField, localHeld := true }
+
+def matchCopy1 (w : World) : World :=
+  { w with localSum := some w.e1.sumField, localHeld := true }
 
 def readLocalSum (w : World) : World :=
   { w with lastRead := match w.localSum with | some s => readSumCopy s | none => 0 }
@@ -3461,17 +3885,27 @@ theorem meta_inv (w : World) (hw : WInv w)
   exact {
     e0 := hw.e0, e1 := hw.e1, sync0 := hw.sync0, sync1 := hw.sync1
     h0 := hw.h0, h1 := hw.h1, param := hw.param, ptr := hw.ptr, ali := hw.ali
-    proven := hw.proven, aliP := hw.aliP, ver := hw.ver, view := hw.view, distinct := hw.distinct
+    proven := hw.proven, aliP := hw.aliP
+    ptrKr := krBind_frame w { w with localHeld := localHeld, localOpt := localOpt, localSum := localSum, lastRead := lastRead } w.ptrKr hw.ptrKr rfl rfl rfl rfl
+    aliasKr := krBind_frame w { w with localHeld := localHeld, localOpt := localOpt, localSum := localSum, lastRead := lastRead } w.aliasKr hw.aliasKr rfl rfl rfl rfl
+    noInPlace := hw.noInPlace
+    ver := hw.ver, view := hw.view, distinct := hw.distinct
   }
 
-theorem copyOpt_inv (w : World) (hw : WInv w) : WInv (copyOpt w) := by
-  simpa [copyOpt] using meta_inv w hw true (focusEntry w).optField w.localSum w.lastRead
+theorem copyOpt0_inv (w : World) (hw : WInv w) : WInv (copyOpt0 w) := by
+  simpa [copyOpt0] using meta_inv w hw true w.e0.optField w.localSum w.lastRead
+
+theorem copyOpt1_inv (w : World) (hw : WInv w) : WInv (copyOpt1 w) := by
+  simpa [copyOpt1] using meta_inv w hw true w.e1.optField w.localSum w.lastRead
 
 theorem readLocalOpt_inv (w : World) (hw : WInv w) : WInv (readLocalOpt w) := by
   simpa [readLocalOpt] using meta_inv w hw w.localHeld w.localOpt w.localSum (w.localOpt.getD 0)
 
-theorem matchCopy_inv (w : World) (hw : WInv w) : WInv (matchCopy w) := by
-  simpa [matchCopy] using meta_inv w hw true w.localOpt (some (focusEntry w).sumField) w.lastRead
+theorem matchCopy0_inv (w : World) (hw : WInv w) : WInv (matchCopy0 w) := by
+  simpa [matchCopy0] using meta_inv w hw true w.localOpt (some w.e0.sumField) w.lastRead
+
+theorem matchCopy1_inv (w : World) (hw : WInv w) : WInv (matchCopy1 w) := by
+  simpa [matchCopy1] using meta_inv w hw true w.localOpt (some w.e1.sumField) w.lastRead
 
 theorem readLocalSum_inv (w : World) (hw : WInv w) : WInv (readLocalSum w) := by
   simpa [readLocalSum] using
@@ -3564,7 +3998,7 @@ theorem live_e1 (w : World) (p : Fat) (e1 : Entry) (h : LivePtr w p)
         exact hc
 
 theorem inv_e0 (w : World) (hw : WInv w) (e0 : Entry) (he : EInv e0)
-    (hph : e0.phase = w.e0.phase) (hgen : e0.gen = w.e0.gen)
+    (hph : e0.phase = w.e0.phase) (hgen : e0.gen = w.e0.gen) (hbg : e0.birthGen = w.e0.birthGen)
     (hcell : e0.cells = w.e0.cells) (hrd : e0.readers = w.e0.readers) :
     WInv { w with e0 := e0 } := by
   refine {
@@ -3626,6 +4060,9 @@ theorem inv_e0 (w : World) (hw : WInv w) (e0 : Entry) (he : EInv e0)
     aliP := by
       intro hp
       exact live_e0 w w.aliasPtr e0 (hw.aliP hp) hph hgen hcell
+    ptrKr := krBind_frame w { w with e0 := e0 } w.ptrKr hw.ptrKr hrd hbg rfl rfl
+    aliasKr := krBind_frame w { w with e0 := e0 } w.aliasKr hw.aliasKr hrd hbg rfl rfl
+    noInPlace := hw.noInPlace
     ver := by
       have h := hw.ver
       simp only [VerOk] at h ⊢
@@ -3649,7 +4086,7 @@ theorem inv_e0 (w : World) (hw : WInv w) (e0 : Entry) (he : EInv e0)
   }
 
 theorem inv_e1 (w : World) (hw : WInv w) (e1 : Entry) (he : EInv e1)
-    (hph : e1.phase = w.e1.phase) (hgen : e1.gen = w.e1.gen)
+    (hph : e1.phase = w.e1.phase) (hgen : e1.gen = w.e1.gen) (hbg : e1.birthGen = w.e1.birthGen)
     (hcell : e1.cells = w.e1.cells) (hrd : e1.readers = w.e1.readers) :
     WInv { w with e1 := e1 } := by
   refine {
@@ -3711,6 +4148,9 @@ theorem inv_e1 (w : World) (hw : WInv w) (e1 : Entry) (he : EInv e1)
     aliP := by
       intro hp
       exact live_e1 w w.aliasPtr e1 (hw.aliP hp) hph hgen hcell
+    ptrKr := krBind_frame w { w with e1 := e1 } w.ptrKr hw.ptrKr rfl rfl hrd hbg
+    aliasKr := krBind_frame w { w with e1 := e1 } w.aliasKr hw.aliasKr rfl rfl hrd hbg
+    noInPlace := hw.noInPlace
     ver := by
       have h := hw.ver
       simp only [VerOk] at h ⊢
@@ -3734,16 +4174,16 @@ theorem inv_e1 (w : World) (hw : WInv w) (e1 : Entry) (he : EInv e1)
   }
 
 theorem clearOpt0_inv (w : World) (hw : WInv w) : WInv (clearOpt0 w) :=
-  inv_e0 w hw (clearOptField w.e0) (einv_opt w.e0 hw.e0) rfl rfl rfl rfl
+  inv_e0 w hw (clearOptField w.e0) (einv_opt w.e0 hw.e0) rfl rfl rfl rfl rfl
 
 theorem clearOpt1_inv (w : World) (hw : WInv w) : WInv (clearOpt1 w) :=
-  inv_e1 w hw (clearOptField w.e1) (einv_opt w.e1 hw.e1) rfl rfl rfl rfl
+  inv_e1 w hw (clearOptField w.e1) (einv_opt w.e1 hw.e1) rfl rfl rfl rfl rfl
 
 theorem flip0_inv (w : World) (hw : WInv w) : WInv (flip0 w) :=
-  inv_e0 w hw (flipSum w.e0) (einv_flip w.e0 hw.e0) rfl rfl rfl rfl
+  inv_e0 w hw (flipSum w.e0) (einv_flip w.e0 hw.e0) rfl rfl rfl rfl rfl
 
 theorem flip1_inv (w : World) (hw : WInv w) : WInv (flip1 w) :=
-  inv_e1 w hw (flipSum w.e1) (einv_flip w.e1 hw.e1) rfl rfl rfl rfl
+  inv_e1 w hw (flipSum w.e1) (einv_flip w.e1 hw.e1) rfl rfl rfl rfl rfl
 
 theorem brand_ne_hit {h : Host} {b : Brand} (hne : h.brand ≠ b) : brandHit h b = false := by
   unfold brandHit
@@ -3942,6 +4382,156 @@ inductive Op where
   | aliasClearOpt
   | aliasFlipSum
   | inPlaceOpt
+  | rawWriteAlias (v : Nat)
+  | rawNarrowOpt
+  | rawReadOptInPlace
+  | rawBorrowSum
+  | rawReadSumInPlace
+
+def domMatch (e : Entry) (p : Fat) : Bool :=
+  (e.phase == .Active || e.phase == .DeferredFree) && e.cells.isSome && (p.gen == e.birthGen)
+
+theorem domMatch_phase {e : Entry} {p : Fat} (h : domMatch e p = true) :
+    e.phase = .Active ∨ e.phase = .DeferredFree :=
+  phase_or_prop (and3 h).1
+
+theorem domMatch_cells {e : Entry} {p : Fat} (h : domMatch e p = true) :
+    e.cells ≠ none :=
+  cells_ne_of_isSome (and3 h).2.1
+
+theorem livePtr_domMatch (w : World) (hw : WInv w) (sid : SlotId) (p : Fat)
+    (hslot : p.slot = some sid) (hl : LivePtr w p) :
+    domMatch (entryAt w sid) p = true := by
+  obtain ⟨s, hs, hph, hgen, hcell⟩ := hl
+  have hse : s = sid := Option.some.inj (by rw [← hs, hslot])
+  subst hse
+  cases s with
+  | s0 =>
+      rw [entryAt_s0] at hph hgen hcell ⊢
+      have hb : w.e0.birthGen = w.e0.gen := hw.e0.active_birth hph
+      have hphb : (w.e0.phase == .Active || w.e0.phase == .DeferredFree) = true := by
+        rw [hph]; rfl
+      have hcb : w.e0.cells.isSome = true := by
+        cases hc : w.e0.cells with
+        | none => exact absurd hc hcell
+        | some _ => rfl
+      have hgb : (p.gen == w.e0.birthGen) = true := nat_beq_true (by rw [hb, hgen])
+      simp only [domMatch, hphb, hcb, hgb]
+      rfl
+  | s1 =>
+      rw [entryAt_s1] at hph hgen hcell ⊢
+      have hb : w.e1.birthGen = w.e1.gen := hw.e1.active_birth hph
+      have hphb : (w.e1.phase == .Active || w.e1.phase == .DeferredFree) = true := by
+        rw [hph]; rfl
+      have hcb : w.e1.cells.isSome = true := by
+        cases hc : w.e1.cells with
+        | none => exact absurd hc hcell
+        | some _ => rfl
+      have hgb : (p.gen == w.e1.birthGen) = true := nat_beq_true (by rw [hb, hgen])
+      simp only [domMatch, hphb, hcb, hgb]
+      rfl
+
+def ptrKrAuth (sid : SlotId) (p : Fat) (pKr : Option (SlotId × Nat)) : Bool :=
+  match pKr with
+  | none => false
+  | some (ks, kg) => (ks == sid) && (p.gen == kg)
+
+def ptrGenCheck (e : Entry) (p : Fat) : Bool :=
+  e.phase == .Active && e.cells.isSome && (p.gen == e.gen)
+
+/-- 当前指针单步访问授权：动态已证 `proven`、静态品牌命中 `ptrBrandElide`、
+    当前指针自身取得的 `KR`（绑定同槽位与诞生代际）、或当步动态代际校验 `ptrGenCheck`。
+    别的指针持有的 `kr0` / `kr1` 不构成当前指针的授权。 -/
+def ptrAccessAuth (w : World) (sid : SlotId) (p : Fat)
+    (pProven : Bool) (pKr : Option (SlotId × Nat)) : Bool :=
+  pProven || ptrBrandElide w p || ptrKrAuth sid p pKr || ptrGenCheck (entryAt w sid) p
+
+theorem ptrAccessAuth_implies_domMatch (w : World) (hw : WInv w) (sid : SlotId) (p : Fat)
+    (pProven : Bool) (pKr : Option (SlotId × Nat))
+    (hslot : p.slot = some sid) (hpOk : PtrOk w p)
+    (hProv : pProven = true → LivePtr w p)
+    (hKr : KrBindOk w pKr)
+    (hauth : ptrAccessAuth w sid p pProven pKr = true) :
+    domMatch (entryAt w sid) p = true := by
+  unfold ptrAccessAuth at hauth
+  cases hp : pProven with
+  | true => exact livePtr_domMatch w hw sid p hslot (hProv hp)
+  | false =>
+      cases hb : ptrBrandElide w p with
+      | true => exact livePtr_domMatch w hw sid p hslot (ptr_brand_implies_live w hw p hpOk hb)
+      | false =>
+          cases hk : ptrKrAuth sid p pKr with
+          | true =>
+              unfold ptrKrAuth at hk
+              cases hpkr : pKr with
+              | none => simp only [hpkr] at hk; cases hk
+              | some pair =>
+                  obtain ⟨ks, kg⟩ := pair
+                  simp only [hpkr] at hk hKr
+                  have ⟨hks, hkg⟩ := and2 hk
+                  have hkse : ks = sid := slot_eq_of_beq hks
+                  subst hkse
+                  have hpgen : p.gen = kg := Nat.eq_of_beq_eq_true hkg
+                  obtain ⟨hrd, hbg⟩ := hKr
+                  cases ks with
+                  | s0 =>
+                      rw [entryAt_s0] at hrd hbg ⊢
+                      have hph := phase_if_readers w.e0 hw.e0 hrd
+                      have hcell := cells_if_readers w.e0 hw.e0 hrd
+                      have hphb : (w.e0.phase == .Active || w.e0.phase == .DeferredFree) = true := by
+                        cases hph with
+                        | inl ha => rw [ha]; rfl
+                        | inr hd => rw [hd]; rfl
+                      have hcb : w.e0.cells.isSome = true := by
+                        cases hc : w.e0.cells with
+                        | none => exact absurd hc hcell
+                        | some _ => rfl
+                      have hgb : (p.gen == w.e0.birthGen) = true := nat_beq_true (by rw [hpgen, hbg])
+                      simp only [domMatch, hphb, hcb, hgb]
+                      rfl
+                  | s1 =>
+                      rw [entryAt_s1] at hrd hbg ⊢
+                      have hph := phase_if_readers w.e1 hw.e1 hrd
+                      have hcell := cells_if_readers w.e1 hw.e1 hrd
+                      have hphb : (w.e1.phase == .Active || w.e1.phase == .DeferredFree) = true := by
+                        cases hph with
+                        | inl ha => rw [ha]; rfl
+                        | inr hd => rw [hd]; rfl
+                      have hcb : w.e1.cells.isSome = true := by
+                        cases hc : w.e1.cells with
+                        | none => exact absurd hc hcell
+                        | some _ => rfl
+                      have hgb : (p.gen == w.e1.birthGen) = true := nat_beq_true (by rw [hpgen, hbg])
+                      simp only [domMatch, hphb, hcb, hgb]
+                      rfl
+          | false =>
+              have hgenCk : ptrGenCheck (entryAt w sid) p = true := by
+                have hf0 : (pProven || ptrBrandElide w p || ptrKrAuth sid p pKr) = false := by
+                  rw [hp, hb, hk]; rfl
+                rw [hf0] at hauth
+                simp only [Bool.false_or] at hauth
+                exact hauth
+              unfold ptrGenCheck at hgenCk
+              have ⟨hph0, hcb, hgb0⟩ := and3 hgenCk
+              have hph : (entryAt w sid).phase = .Active := phaseOfBeq hph0
+              have hpgen : p.gen = (entryAt w sid).gen := Nat.eq_of_beq_eq_true hgb0
+              cases sid with
+              | s0 =>
+                  rw [entryAt_s0] at hph hcb hpgen ⊢
+                  have hb0 := hw.e0.active_birth hph
+                  have hphb : (w.e0.phase == .Active || w.e0.phase == .DeferredFree) = true := by
+                    rw [hph]; rfl
+                  have hgb : (p.gen == w.e0.birthGen) = true := nat_beq_true (by rw [hb0, hpgen])
+                  simp only [domMatch, hphb, hcb, hgb]
+                  rfl
+              | s1 =>
+                  rw [entryAt_s1] at hph hcb hpgen ⊢
+                  have hb1 := hw.e1.active_birth hph
+                  have hphb : (w.e1.phase == .Active || w.e1.phase == .DeferredFree) = true := by
+                    rw [hph]; rfl
+                  have hgb : (p.gen == w.e1.birthGen) = true := nat_beq_true (by rw [hb1, hpgen])
+                  simp only [domMatch, hphb, hcb, hgb]
+                  rfl
 
 def cellOf (w : World) : Nat :=
   match w.ptr.slot with
@@ -3963,13 +4553,19 @@ def derefUnchecked (w : World) : Trace :=
     match w.ptr.slot with
     | none => .fault .danglingView w
     | some .s0 =>
-        match w.e0.cells with
-        | none => .fault .danglingView w
-        | some n => .ok (touch w n)
+        if domMatch w.e0 w.ptr then
+          match w.e0.cells with
+          | none => .fault .danglingView w
+          | some n => .ok (touch w n)
+        else
+          .fault .staleAccess w
     | some .s1 =>
-        match w.e1.cells with
-        | none => .fault .danglingView w
-        | some n => .ok (touch w n)
+        if domMatch w.e1 w.ptr then
+          match w.e1.cells with
+          | none => .fault .danglingView w
+          | some n => .ok (touch w n)
+        else
+          .fault .staleAccess w
   else
     .err .E0329 w
 
@@ -4007,15 +4603,17 @@ theorem checked_of_live (w : World) (hl : LivePtr w w.ptr) : checkedLive w = tru
       simp only [checkedLive, hs, hphb, hgb, hcb]
       rfl
 
-theorem unchecked_of_live (w : World) (hl : LivePtr w w.ptr) (hc : canElideStatic w = true) :
+theorem unchecked_of_live (w : World) (hw : WInv w) (hl : LivePtr w w.ptr)
+    (hc : canElideStatic w = true) :
     derefUnchecked w = .ok (touch w (cellOf w)) := by
-  obtain ⟨sid, hs, _, _, hcell⟩ := hl
+  obtain ⟨sid, hs, hph, hgen, hcell⟩ := hl
+  have hdom := livePtr_domMatch w hw sid w.ptr hs ⟨sid, hs, hph, hgen, hcell⟩
   unfold derefUnchecked
   rw [ite_eq_left hc]
   cases sid with
   | s0 =>
-      rw [entryAt_s0] at hcell
-      rw [hs]
+      rw [entryAt_s0] at hcell hdom
+      rw [hs, ite_eq_left hdom]
       cases hcells : w.e0.cells with
       | none => exact absurd hcells hcell
       | some n =>
@@ -4025,8 +4623,8 @@ theorem unchecked_of_live (w : World) (hl : LivePtr w w.ptr) (hc : canElideStati
             rfl
           rw [hco]
   | s1 =>
-      rw [entryAt_s1] at hcell
-      rw [hs]
+      rw [entryAt_s1] at hcell hdom
+      rw [hs, ite_eq_left hdom]
       cases hcells : w.e1.cells with
       | none => exact absurd hcells hcell
       | some n =>
@@ -4041,7 +4639,7 @@ theorem deref_eq (w : World) (hw : WInv w) (hc : canElideStatic w = true) :
   have hl := elision_live w hw hc
   unfold derefChecked
   rw [ite_eq_left (checked_of_live w hl)]
-  exact unchecked_of_live w hl hc
+  exact unchecked_of_live w hw hl hc
 
 theorem stepUnchecked_inv (w : World) (hw : WInv w) : traceInv (derefUnchecked w) := by
   unfold derefUnchecked
@@ -4052,17 +4650,18 @@ theorem stepUnchecked_inv (w : World) (hw : WInv w) : traceInv (derefUnchecked w
   | true =>
       rw [ite_eq_left (Eq.refl true)]
       have hl := elision_live w hw hc
-      obtain ⟨sid, hs, _, _, hcell⟩ := hl
+      obtain ⟨sid, hs, hph, hgen, hcell⟩ := hl
+      have hdom := livePtr_domMatch w hw sid w.ptr hs ⟨sid, hs, hph, hgen, hcell⟩
       cases sid with
       | s0 =>
-          rw [entryAt_s0] at hcell
-          rw [hs]
+          rw [entryAt_s0] at hcell hdom
+          rw [hs, ite_eq_left hdom]
           cases hcells : w.e0.cells with
           | none => exact absurd hcells hcell
           | some n => exact touch_inv w hw n
       | s1 =>
-          rw [entryAt_s1] at hcell
-          rw [hs]
+          rw [entryAt_s1] at hcell hdom
+          rw [hs, ite_eq_left hdom]
           cases hcells : w.e1.cells with
           | none => exact absurd hcells hcell
           | some n => exact touch_inv w hw n
@@ -4081,17 +4680,6 @@ def lexBlocked (w : World) : Bool :=
   match w.focus with
   | .s0 => w.kr0 != 0 && w.host0.ownerOutside == false
   | .s1 => w.kr1 != 0 && w.host1.ownerOutside == false
-
-def writeGate (mutable auth : Bool) (e : Entry) : Bool :=
-  mutable && (e.phase == .Active || e.phase == .DeferredFree) && e.cells.isSome && auth
-
-def slotBrandAuth (w : World) (sid : SlotId) (p : Fat) : Bool :=
-  match p.brand with
-  | none => false
-  | some b =>
-      match sid with
-      | .s0 => brandHit w.host0 b
-      | .s1 => brandHit w.host1 b
 
 def narrowGate (e : Entry) (gen : Nat) (alive : Bool) : Bool :=
   e.phase == .Active && gen == e.gen && e.cells.isSome && alive
@@ -4186,34 +4774,47 @@ def stepRelease (w : World) : Trace :=
       else if (w.e1.readers - 1) == 0 && w.e1.phase == .DeferredFree then .ok (finish1 w)
       else .ok (dec1 w)
 
-def stepWriteAt (w : World) (sid : SlotId) (mutable auth : Bool) (v : Nat) : Trace :=
-  if writeGate mutable auth (entryAt w sid) then
-    match sid with
-    | .s0 => .ok (write0 w v)
-    | .s1 => .ok (write1 w v)
-  else if mutable == false then
+/-- 物理槽写入：不看表层授权，直接按槽位与诞生代际 `domMatch` 检查物理有效域；失配即产生 `.fault .staleAccess`。 -/
+def physWrite (w : World) (p : Fat) (v : Nat) : Trace :=
+  match p.slot with
+  | none => .fault .staleAccess w
+  | some .s0 =>
+      if domMatch w.e0 p then .ok (write0 w v) else .fault .staleAccess w
+  | some .s1 =>
+      if domMatch w.e1 p then .ok (write1 w v) else .fault .staleAccess w
+
+def stepWrite (w : World) (p : Fat) (pProven : Bool) (pKr : Option (SlotId × Nat)) (v : Nat) : Trace :=
+  if p.mutable == false then
     .err .E0324 w
   else
-    .err .E0329 w
+    match p.slot with
+    | none => .err .invalid w
+    | some sid =>
+        if ptrAccessAuth w sid p pProven pKr then physWrite w p v else .err .invalid w
 
-def stepWrite (w : World) (p : Fat) (proven : Bool) (v : Nat) : Trace :=
+def physRead (w : World) (p : Fat) : Trace :=
   match p.slot with
-  | none => if p.mutable == false then .err .E0324 w else .err .E0329 w
-  | some sid =>
-      stepWriteAt w sid p.mutable (proven || (krAt w sid != 0) || slotBrandAuth w sid p) v
-
-def readGate (w : World) : Bool :=
-  match w.ptr.slot with
-  | none => false
+  | none => .fault .staleAccess w
   | some .s0 =>
-      w.e0.cells.isSome && (w.proven || w.kr0 != 0 || slotBrandAuth w .s0 w.ptr) &&
-        (w.e0.phase == .Active || w.e0.phase == .DeferredFree)
+      if domMatch w.e0 p then
+        match w.e0.cells with
+        | none => .fault .staleAccess w
+        | some n => .ok (touch w n)
+      else
+        .fault .staleAccess w
   | some .s1 =>
-      w.e1.cells.isSome && (w.proven || w.kr1 != 0 || slotBrandAuth w .s1 w.ptr) &&
-        (w.e1.phase == .Active || w.e1.phase == .DeferredFree)
+      if domMatch w.e1 p then
+        match w.e1.cells with
+        | none => .fault .staleAccess w
+        | some n => .ok (touch w n)
+      else
+        .fault .staleAccess w
 
 def stepRead (w : World) : Trace :=
-  if readGate w then .ok (touch w (cellOf w)) else .err .invalid w
+  match w.ptr.slot with
+  | none => .err .invalid w
+  | some sid =>
+      if ptrAccessAuth w sid w.ptr w.proven w.ptrKr then physRead w w.ptr else .err .invalid w
 
 def stepTake (w : World) : Trace :=
   if w.ptr.kind == .trivial && w.ptr.slot.isSome then
@@ -4348,17 +4949,123 @@ def stepSat (w : World) : Trace :=
   | .s0 => if w.host0.alive && w.e0.phase == .Active then .ok (saturate0 w) else .err .stuck w
   | .s1 => if w.host1.alive && w.e1.phase == .Active then .ok (saturate1 w) else .err .stuck w
 
+def physClearOpt (w : World) (p : Fat) : Trace :=
+  match p.slot with
+  | none => .fault .staleAccess w
+  | some .s0 =>
+      if domMatch w.e0 p then .ok (clearOpt0 w) else .fault .staleAccess w
+  | some .s1 =>
+      if domMatch w.e1 p then .ok (clearOpt1 w) else .fault .staleAccess w
+
 def stepAliasClear (w : World) : Trace :=
-  match w.aliasPtr.slot with
-  | some .s0 => .ok (clearOpt0 w)
-  | some .s1 => .ok (clearOpt1 w)
-  | none => .err .stuck w
+  if w.aliasPtr.mutable == false then
+    .err .E0324 w
+  else
+    match w.aliasPtr.slot with
+    | none => .err .invalid w
+    | some sid =>
+        if ptrAccessAuth w sid w.aliasPtr w.aliasProven w.aliasKr then
+          physClearOpt w w.aliasPtr
+        else
+          .err .invalid w
+
+def physFlipSum (w : World) (p : Fat) : Trace :=
+  match p.slot with
+  | none => .fault .staleAccess w
+  | some .s0 =>
+      if domMatch w.e0 p then .ok (flip0 w) else .fault .staleAccess w
+  | some .s1 =>
+      if domMatch w.e1 p then .ok (flip1 w) else .fault .staleAccess w
 
 def stepAliasFlip (w : World) : Trace :=
-  match w.aliasPtr.slot with
-  | some .s0 => .ok (flip0 w)
-  | some .s1 => .ok (flip1 w)
+  if w.aliasPtr.mutable == false then
+    .err .E0324 w
+  else
+    match w.aliasPtr.slot with
+    | none => .err .invalid w
+    | some sid =>
+        if ptrAccessAuth w sid w.aliasPtr w.aliasProven w.aliasKr then
+          physFlipSum w w.aliasPtr
+        else
+          .err .invalid w
+
+def physCopyOpt (w : World) (p : Fat) : Trace :=
+  match p.slot with
+  | none => .fault .staleAccess w
+  | some .s0 =>
+      if domMatch w.e0 p then .ok (copyOpt0 w) else .fault .staleAccess w
+  | some .s1 =>
+      if domMatch w.e1 p then .ok (copyOpt1 w) else .fault .staleAccess w
+
+def stepCopyOpt (w : World) : Trace :=
+  match w.ptr.slot with
+  | none => .err .invalid w
+  | some sid =>
+      if ptrAccessAuth w sid w.ptr w.proven w.ptrKr then
+        physCopyOpt w w.ptr
+      else
+        .err .invalid w
+
+def physMatchCopy (w : World) (p : Fat) : Trace :=
+  match p.slot with
+  | none => .fault .staleAccess w
+  | some .s0 =>
+      if domMatch w.e0 p then .ok (matchCopy0 w) else .fault .staleAccess w
+  | some .s1 =>
+      if domMatch w.e1 p then .ok (matchCopy1 w) else .fault .staleAccess w
+
+def stepMatchCopy (w : World) : Trace :=
+  match w.ptr.slot with
+  | none => .err .invalid w
+  | some sid =>
+      if ptrAccessAuth w sid w.ptr w.proven w.ptrKr then
+        physMatchCopy w w.ptr
+      else
+        .err .invalid w
+
+/-- 绕过表层“先按值复制”规则的裸原位窄化：记录槽位与窄化时观测到的 `optField`。 -/
+def stepRawNarrowOpt (w : World) : Trace :=
+  match w.ptr.slot with
+  | none => .err .invalid w
+  | some sid =>
+      if ptrAccessAuth w sid w.ptr w.proven w.ptrKr then
+        if domMatch (entryAt w sid) w.ptr then
+          .ok { w with inPlaceOpt := some (sid, (entryAt w sid).optField) }
+        else
+          .fault .staleAccess w
+      else
+        .err .invalid w
+
+/-- 裸原位读窄化后的可选字段：真实调用 `readOptInPlace`，期间若被别名清空则产生 `.fault .typeConfusion`。 -/
+def stepRawReadOptInPlace (w : World) : Trace :=
+  match w.inPlaceOpt with
   | none => .err .stuck w
+  | some (sid, marked) =>
+      match readOptInPlace marked (entryAt w sid).optField with
+      | .ok n => .ok (touch w n)
+      | .error f => .fault f w
+
+/-- 绕过表层“先按值复制”规则的裸原位和类型变体借用：记录槽位与匹配时观测到的 `sumField`。 -/
+def stepRawBorrowSum (w : World) : Trace :=
+  match w.ptr.slot with
+  | none => .err .invalid w
+  | some sid =>
+      if ptrAccessAuth w sid w.ptr w.proven w.ptrKr then
+        if domMatch (entryAt w sid) w.ptr then
+          .ok { w with inPlaceSum := some (sid, (entryAt w sid).sumField) }
+        else
+          .fault .staleAccess w
+      else
+        .err .invalid w
+
+/-- 裸原位读和类型变体：真实调用 `readSumInPlace`，期间若被别名改写变体则产生 `.fault .typeConfusion`。 -/
+def stepRawReadSumInPlace (w : World) : Trace :=
+  match w.inPlaceSum with
+  | none => .err .stuck w
+  | some (sid, borrowed) =>
+      match readSumInPlace borrowed (entryAt w sid).sumField with
+      | .ok n => .ok (touch w n)
+      | .error f => .fault f w
 
 def stepInPlace (w : World) : Trace :=
   if w.ptr.slot.isSome then .err .E0329 w else .err .stuck w
@@ -4389,8 +5096,8 @@ def step (op : Op) (w : World) : Trace :=
   | .releaseKr => stepRelease w
   | .derefChecked => derefChecked w
   | .derefUnchecked => derefUnchecked w
-  | .write v => stepWrite w w.ptr w.proven v
-  | .writeAlias v => stepWrite w w.aliasPtr w.aliasProven v
+  | .write v => stepWrite w w.ptr w.proven w.ptrKr v
+  | .writeAlias v => stepWrite w w.aliasPtr w.aliasProven w.aliasKr v
   | .readCopy => stepRead w
   | .takeView => stepTake w
   | .readView => stepReadView w
@@ -4416,13 +5123,18 @@ def step (op : Op) (w : World) : Trace :=
   | .implicitNarrow => stepImplicit w
   | .loadOther => .ok (loadOther w)
   | .saturate => stepSat w
-  | .copyOpt => .ok (copyOpt w)
+  | .copyOpt => stepCopyOpt w
   | .readLocalOpt => .ok (readLocalOpt w)
-  | .matchCopy => .ok (matchCopy w)
+  | .matchCopy => stepMatchCopy w
   | .readLocalSum => .ok (readLocalSum w)
   | .aliasClearOpt => stepAliasClear w
   | .aliasFlipSum => stepAliasFlip w
   | .inPlaceOpt => stepInPlace w
+  | .rawWriteAlias v => physWrite w w.aliasPtr v
+  | .rawNarrowOpt => stepRawNarrowOpt w
+  | .rawReadOptInPlace => stepRawReadOptInPlace w
+  | .rawBorrowSum => stepRawBorrowSum w
+  | .rawReadSumInPlace => stepRawReadSumInPlace w
 
 theorem focus_hit_elide (w : World) (h : focusBrandHit w = true) : brandElide w = true := by
   cases hbr : w.ptr.brand with
@@ -4442,7 +5154,7 @@ theorem focus_hit_elide (w : World) (h : focusBrandHit w = true) : brandElide w 
           unfold focusBrandHit at h
           rw [hbr, hf] at h
           change (brandHit w.host0 b = true) at h
-          unfold brandElide
+          unfold brandElide ptrBrandElide
           rw [hbr]
           change (brandHit w.host0 b || brandHit w.host1 b ||
             (w.paramActive && brandHit w.paramHost b)) = true
@@ -4452,7 +5164,7 @@ theorem focus_hit_elide (w : World) (h : focusBrandHit w = true) : brandElide w 
           unfold focusBrandHit at h
           rw [hbr, hf] at h
           change (brandHit w.host1 b = true) at h
-          unfold brandElide
+          unfold brandElide ptrBrandElide
           rw [hbr]
           change (brandHit w.host0 b || brandHit w.host1 b ||
             (w.paramActive && brandHit w.paramHost b)) = true
@@ -4656,73 +5368,69 @@ theorem stepRelease_inv (w : World) (hw : WInv w) : traceInv (stepRelease w) := 
                 cases hfin
               exact dec1_inv w hw hr hstay
 
-theorem stepWriteAt_inv (w : World) (sid : SlotId) (mutable auth : Bool) (v : Nat) (hw : WInv w) :
-    traceInv (stepWriteAt w sid mutable auth v) := by
-  unfold stepWriteAt
-  cases sid with
-  | s0 =>
-      rw [entryAt_s0]
-      cases hg : writeGate mutable auth w.e0 with
-      | false =>
-          rw [ite_eq_right Bool.false_ne_true]
-          cases hm : (mutable == false) with
-          | true =>
-              rw [ite_eq_left (Eq.refl true)]
-              exact hw
-          | false =>
-              rw [ite_eq_right Bool.false_ne_true]
-              exact hw
-      | true =>
-          rw [ite_eq_left (Eq.refl true)]
-          have hgate : (mutable && (w.e0.phase == .Active || w.e0.phase == .DeferredFree) &&
-              w.e0.cells.isSome && auth) = true := by
-            simp only [writeGate] at hg
-            exact hg
-          exact write0_inv w hw v (phase_or_prop (and4 hgate).2.1)
-  | s1 =>
-      rw [entryAt_s1]
-      cases hg : writeGate mutable auth w.e1 with
-      | false =>
-          rw [ite_eq_right Bool.false_ne_true]
-          cases hm : (mutable == false) with
-          | true =>
-              rw [ite_eq_left (Eq.refl true)]
-              exact hw
-          | false =>
-              rw [ite_eq_right Bool.false_ne_true]
-              exact hw
-      | true =>
-          rw [ite_eq_left (Eq.refl true)]
-          have hgate : (mutable && (w.e1.phase == .Active || w.e1.phase == .DeferredFree) &&
-              w.e1.cells.isSome && auth) = true := by
-            simp only [writeGate] at hg
-            exact hg
-          exact write1_inv w hw v (phase_or_prop (and4 hgate).2.1)
-
-theorem stepWrite_inv (w : World) (p : Fat) (proven : Bool) (v : Nat) (hw : WInv w) :
-    traceInv (stepWrite w p proven v) := by
+theorem stepWrite_inv (w : World) (p : Fat) (pProven : Bool) (pKr : Option (SlotId × Nat))
+    (v : Nat) (hw : WInv w) (hpOk : PtrOk w p) (hProv : pProven = true → LivePtr w p)
+    (hKr : KrBindOk w pKr) :
+    traceInv (stepWrite w p pProven pKr v) := by
   unfold stepWrite
-  cases p.slot with
-  | none =>
-      cases hm : (p.mutable == false) with
-      | true =>
-          rw [ite_eq_left (Eq.refl true)]
-          exact hw
-      | false =>
-          rw [ite_eq_right Bool.false_ne_true]
-          exact hw
-  | some sid =>
-      exact stepWriteAt_inv w sid p.mutable (proven || (krAt w sid != 0) || slotBrandAuth w sid p) v hw
+  cases hm : (p.mutable == false) with
+  | true =>
+      rw [ite_eq_left (Eq.refl true)]
+      exact hw
+  | false =>
+      rw [ite_eq_right Bool.false_ne_true]
+      cases hslot : p.slot with
+      | none => exact hw
+      | some sid =>
+          dsimp only
+          cases hauth : ptrAccessAuth w sid p pProven pKr with
+          | false =>
+              rw [ite_eq_right Bool.false_ne_true]
+              exact hw
+          | true =>
+              rw [ite_eq_left (Eq.refl true)]
+              have hdom := ptrAccessAuth_implies_domMatch w hw sid p pProven pKr hslot hpOk hProv hKr hauth
+              unfold physWrite
+              rw [hslot]
+              cases sid with
+              | s0 =>
+                  rw [entryAt_s0] at hdom
+                  rw [ite_eq_left hdom]
+                  exact write0_inv w hw v (domMatch_phase hdom)
+              | s1 =>
+                  rw [entryAt_s1] at hdom
+                  rw [ite_eq_left hdom]
+                  exact write1_inv w hw v (domMatch_phase hdom)
 
 theorem stepRead_inv (w : World) (hw : WInv w) : traceInv (stepRead w) := by
   unfold stepRead
-  cases hr : readGate w with
-  | true =>
-      rw [ite_eq_left (Eq.refl true)]
-      exact touch_inv w hw (cellOf w)
-  | false =>
-      rw [ite_eq_right Bool.false_ne_true]
-      exact hw
+  cases hslot : w.ptr.slot with
+  | none => exact hw
+  | some sid =>
+      dsimp only
+      cases hauth : ptrAccessAuth w sid w.ptr w.proven w.ptrKr with
+      | false =>
+          rw [ite_eq_right Bool.false_ne_true]
+          exact hw
+      | true =>
+          rw [ite_eq_left (Eq.refl true)]
+          have hdom := ptrAccessAuth_implies_domMatch w hw sid w.ptr w.proven w.ptrKr
+            hslot hw.ptr hw.proven hw.ptrKr hauth
+          unfold physRead
+          rw [hslot]
+          cases sid with
+          | s0 =>
+              rw [entryAt_s0] at hdom
+              rw [ite_eq_left hdom]
+              cases hc : w.e0.cells with
+              | none => exact absurd hc (domMatch_cells hdom)
+              | some n => exact touch_inv w hw n
+          | s1 =>
+              rw [entryAt_s1] at hdom
+              rw [ite_eq_left hdom]
+              cases hc : w.e1.cells with
+              | none => exact absurd hc (domMatch_cells hdom)
+              | some n => exact touch_inv w hw n
 
 theorem stepTake_inv (w : World) (hw : WInv w) : traceInv (stepTake w) := by
   unfold stepTake
@@ -5152,21 +5860,119 @@ theorem stepSat_inv (w : World) (hw : WInv w) : traceInv (stepSat w) := by
 
 theorem stepAliasClear_inv (w : World) (hw : WInv w) : traceInv (stepAliasClear w) := by
   unfold stepAliasClear
-  cases w.aliasPtr.slot with
-  | none => exact hw
-  | some sid =>
-      cases sid with
-      | s0 => exact clearOpt0_inv w hw
-      | s1 => exact clearOpt1_inv w hw
+  cases hm : (w.aliasPtr.mutable == false) with
+  | true =>
+      rw [ite_eq_left (Eq.refl true)]
+      exact hw
+  | false =>
+      rw [ite_eq_right Bool.false_ne_true]
+      cases hslot : w.aliasPtr.slot with
+      | none => exact hw
+      | some sid =>
+          dsimp only
+          cases hauth : ptrAccessAuth w sid w.aliasPtr w.aliasProven w.aliasKr with
+          | false =>
+              rw [ite_eq_right Bool.false_ne_true]
+              exact hw
+          | true =>
+              rw [ite_eq_left (Eq.refl true)]
+              have hdom := ptrAccessAuth_implies_domMatch w hw sid w.aliasPtr w.aliasProven w.aliasKr
+                hslot hw.ali hw.aliP hw.aliasKr hauth
+              unfold physClearOpt
+              rw [hslot]
+              cases sid with
+              | s0 =>
+                  rw [entryAt_s0] at hdom
+                  rw [ite_eq_left hdom]
+                  exact clearOpt0_inv w hw
+              | s1 =>
+                  rw [entryAt_s1] at hdom
+                  rw [ite_eq_left hdom]
+                  exact clearOpt1_inv w hw
 
 theorem stepAliasFlip_inv (w : World) (hw : WInv w) : traceInv (stepAliasFlip w) := by
   unfold stepAliasFlip
-  cases w.aliasPtr.slot with
+  cases hm : (w.aliasPtr.mutable == false) with
+  | true =>
+      rw [ite_eq_left (Eq.refl true)]
+      exact hw
+  | false =>
+      rw [ite_eq_right Bool.false_ne_true]
+      cases hslot : w.aliasPtr.slot with
+      | none => exact hw
+      | some sid =>
+          dsimp only
+          cases hauth : ptrAccessAuth w sid w.aliasPtr w.aliasProven w.aliasKr with
+          | false =>
+              rw [ite_eq_right Bool.false_ne_true]
+              exact hw
+          | true =>
+              rw [ite_eq_left (Eq.refl true)]
+              have hdom := ptrAccessAuth_implies_domMatch w hw sid w.aliasPtr w.aliasProven w.aliasKr
+                hslot hw.ali hw.aliP hw.aliasKr hauth
+              unfold physFlipSum
+              rw [hslot]
+              cases sid with
+              | s0 =>
+                  rw [entryAt_s0] at hdom
+                  rw [ite_eq_left hdom]
+                  exact flip0_inv w hw
+              | s1 =>
+                  rw [entryAt_s1] at hdom
+                  rw [ite_eq_left hdom]
+                  exact flip1_inv w hw
+
+theorem stepCopyOpt_inv (w : World) (hw : WInv w) : traceInv (stepCopyOpt w) := by
+  unfold stepCopyOpt
+  cases hslot : w.ptr.slot with
   | none => exact hw
   | some sid =>
-      cases sid with
-      | s0 => exact flip0_inv w hw
-      | s1 => exact flip1_inv w hw
+      dsimp only
+      cases hauth : ptrAccessAuth w sid w.ptr w.proven w.ptrKr with
+      | false =>
+          rw [ite_eq_right Bool.false_ne_true]
+          exact hw
+      | true =>
+          rw [ite_eq_left (Eq.refl true)]
+          have hdom := ptrAccessAuth_implies_domMatch w hw sid w.ptr w.proven w.ptrKr
+            hslot hw.ptr hw.proven hw.ptrKr hauth
+          unfold physCopyOpt
+          rw [hslot]
+          cases sid with
+          | s0 =>
+              rw [entryAt_s0] at hdom
+              rw [ite_eq_left hdom]
+              exact copyOpt0_inv w hw
+          | s1 =>
+              rw [entryAt_s1] at hdom
+              rw [ite_eq_left hdom]
+              exact copyOpt1_inv w hw
+
+theorem stepMatchCopy_inv (w : World) (hw : WInv w) : traceInv (stepMatchCopy w) := by
+  unfold stepMatchCopy
+  cases hslot : w.ptr.slot with
+  | none => exact hw
+  | some sid =>
+      dsimp only
+      cases hauth : ptrAccessAuth w sid w.ptr w.proven w.ptrKr with
+      | false =>
+          rw [ite_eq_right Bool.false_ne_true]
+          exact hw
+      | true =>
+          rw [ite_eq_left (Eq.refl true)]
+          have hdom := ptrAccessAuth_implies_domMatch w hw sid w.ptr w.proven w.ptrKr
+            hslot hw.ptr hw.proven hw.ptrKr hauth
+          unfold physMatchCopy
+          rw [hslot]
+          cases sid with
+          | s0 =>
+              rw [entryAt_s0] at hdom
+              rw [ite_eq_left hdom]
+              exact matchCopy0_inv w hw
+          | s1 =>
+              rw [entryAt_s1] at hdom
+              rw [ite_eq_left hdom]
+              exact matchCopy1_inv w hw
 
 theorem stepInPlace_inv (w : World) (hw : WInv w) : traceInv (stepInPlace w) := by
   unfold stepInPlace
@@ -5214,7 +6020,38 @@ theorem tagDepth_inv (t : Trace) (d : Nat) (h : traceInv t) : traceInv (tagDepth
   | err _ w => exact depth_inv w h d
   | fault _ _ => exact h
 
-theorem step_preserves (op : Op) (w : World) (hw : WInv w) : traceInv (step op w) := by
+/-- Arena 载荷访问模式：表层允许的直接受检访问或先按值复制快照 vs 原位可选窄化/原位变体借用/未鉴权裸写。 -/
+inductive ArenaAccessMode where
+  | directOrCopySnapshot
+  | inPlaceOptNarrow
+  | inPlaceSumBorrow
+  | unauthRawWrite
+  deriving DecidableEq, BEq, Repr
+
+/-- 表层安全判定：窄化/匹配 Arena 载荷必须先按位复制到局部值，且禁止绕过当前指针代际鉴权的裸写。 -/
+def arenaAccessAllowed : ArenaAccessMode → Bool
+  | .directOrCopySnapshot => true
+  | .inPlaceOptNarrow => false
+  | .inPlaceSumBorrow => false
+  | .unauthRawWrite => false
+
+def opAccessMode : Op → ArenaAccessMode
+  | .rawNarrowOpt => .inPlaceOptNarrow
+  | .rawReadOptInPlace => .inPlaceOptNarrow
+  | .rawBorrowSum => .inPlaceSumBorrow
+  | .rawReadSumInPlace => .inPlaceSumBorrow
+  | .rawWriteAlias _ => .unauthRawWrite
+  | _ => .directOrCopySnapshot
+
+def wfOp (op : Op) : Bool :=
+  arenaAccessAllowed (opAccessMode op)
+
+def wfOps : List Op → Bool
+  | [] => true
+  | op :: rest => wfOp op && wfOps rest
+
+theorem step_preserves (op : Op) (hwf : wfOp op = true) (w : World) (hw : WInv w) :
+    traceInv (step op w) := by
   cases op with
   | mint b s => exact stepMint_inv w b s hw
   | alloc r p m v => exact stepAlloc_inv w r p m v hw
@@ -5225,8 +6062,8 @@ theorem step_preserves (op : Op) (w : World) (hw : WInv w) : traceInv (step op w
   | releaseKr => exact stepRelease_inv w hw
   | derefChecked => exact stepChecked_inv w hw
   | derefUnchecked => exact stepUnchecked_inv w hw
-  | write v => exact stepWrite_inv w w.ptr w.proven v hw
-  | writeAlias v => exact stepWrite_inv w w.aliasPtr w.aliasProven v hw
+  | write v => exact stepWrite_inv w w.ptr w.proven w.ptrKr v hw hw.ptr hw.proven hw.ptrKr
+  | writeAlias v => exact stepWrite_inv w w.aliasPtr w.aliasProven w.aliasKr v hw hw.ali hw.aliP hw.aliasKr
   | readCopy => exact stepRead_inv w hw
   | takeView => exact stepTake_inv w hw
   | readView => exact stepReadView_inv w hw
@@ -5252,13 +6089,18 @@ theorem step_preserves (op : Op) (w : World) (hw : WInv w) : traceInv (step op w
   | implicitNarrow => exact stepImplicit_inv w hw
   | loadOther => exact loadOther_inv w hw
   | saturate => exact stepSat_inv w hw
-  | copyOpt => exact copyOpt_inv w hw
+  | copyOpt => exact stepCopyOpt_inv w hw
   | readLocalOpt => exact readLocalOpt_inv w hw
-  | matchCopy => exact matchCopy_inv w hw
+  | matchCopy => exact stepMatchCopy_inv w hw
   | readLocalSum => exact readLocalSum_inv w hw
   | aliasClearOpt => exact stepAliasClear_inv w hw
   | aliasFlipSum => exact stepAliasFlip_inv w hw
   | inPlaceOpt => exact stepInPlace_inv w hw
+  | rawWriteAlias _ => cases hwf
+  | rawNarrowOpt => cases hwf
+  | rawReadOptInPlace => cases hwf
+  | rawBorrowSum => cases hwf
+  | rawReadSumInPlace => cases hwf
 
 def run : List Op → World → Trace
   | [], w => .ok w
@@ -5268,13 +6110,15 @@ def run : List Op → World → Trace
       | .err e w' => .err e w'
       | .fault f w' => .fault f w'
 
-theorem run_preserves (ops : List Op) (w : World) (hw : WInv w) : traceInv (run ops w) := by
+theorem run_preserves (ops : List Op) (hwf : wfOps ops = true) (w : World) (hw : WInv w) :
+    traceInv (run ops w) := by
   induction ops generalizing w with
   | nil =>
       simp only [run]
       exact hw
   | cons op rest ih =>
-      have hstep := step_preserves op w hw
+      have ⟨hop, hrest⟩ := and2 hwf
+      have hstep := step_preserves op hop w hw
       cases hs : step op w with
       | fault _ _ =>
           simp only [run, hs]
@@ -5287,7 +6131,7 @@ theorem run_preserves (ops : List Op) (w : World) (hw : WInv w) : traceInv (run 
       | ok w' =>
           simp only [run, hs]
           rw [hs] at hstep
-          exact ih w' hstep
+          exact ih hrest w' hstep
 
 def entrySafe (e : Entry) : Prop :=
   (e.readers > 0 → e.cells ≠ none) ∧
@@ -5309,14 +6153,15 @@ theorem entry_safe (e : Entry) (h : EInv e) : entrySafe e :=
 theorem kr_at_inv (w : World) (hw : WInv w) : krSafe w :=
   ⟨entry_safe w.e0 hw.e0, entry_safe w.e1 hw.e1, hw.sync0, hw.sync1⟩
 
-theorem brand_check_elision_sound (ops : List Op) (w : World) (hw : WInv w) :
+theorem brand_check_elision_sound (ops : List Op) (hwf : wfOps ops = true)
+    (w : World) (hw : WInv w) :
     match run ops w with
     | .ok w' => canElideStatic w' = true →
         derefUnchecked w' = derefChecked w' ∧ LivePtr w' w'.ptr
     | .err _ w' => canElideStatic w' = true →
         derefUnchecked w' = derefChecked w' ∧ LivePtr w' w'.ptr
     | .fault _ _ => False := by
-  have hrun := run_preserves ops w hw
+  have hrun := run_preserves ops hwf w hw
   cases hr : run ops w with
   | fault _ _ =>
       rw [hr] at hrun
@@ -5330,12 +6175,13 @@ theorem brand_check_elision_sound (ops : List Op) (w : World) (hw : WInv w) :
       intro hc
       exact ⟨deref_eq w' hrun hc, elision_live w' hrun hc⟩
 
-theorem arena_kr_deferred_free_sound (ops : List Op) (w : World) (hw : WInv w) :
+theorem arena_kr_deferred_free_sound (ops : List Op) (hwf : wfOps ops = true)
+    (w : World) (hw : WInv w) :
     match run ops w with
     | .ok w' => krSafe w'
     | .err _ w' => krSafe w'
     | .fault _ _ => False := by
-  have hrun := run_preserves ops w hw
+  have hrun := run_preserves ops hwf w hw
   cases hr : run ops w with
   | fault _ _ =>
       rw [hr] at hrun
@@ -5347,24 +6193,29 @@ theorem arena_kr_deferred_free_sound (ops : List Op) (w : World) (hw : WInv w) :
       rw [hr] at hrun
       exact kr_at_inv w' hrun
 
-theorem arena_mut_alias_type_safe (ops : List Op) (w : World) (hw : WInv w) :
+theorem arena_mut_alias_type_safe (ops : List Op) (hwf : wfOps ops = true)
+    (w : World) (hw : WInv w) :
     noFault (run ops w) ∧
+      (∀ f w', run ops w ≠ .fault f w') ∧
       match run ops w with
       | .ok w' => noFault (derefUnchecked w') ∧ noFault (stepReadView w')
       | .err _ w' => noFault (derefUnchecked w') ∧ noFault (stepReadView w')
       | .fault _ _ => False := by
-  have hrun := run_preserves ops w hw
-  refine ⟨trace_no_fault hrun, ?_⟩
-  cases hr : run ops w with
-  | fault _ _ =>
-      rw [hr] at hrun
-      exact hrun
-  | ok w' =>
-      rw [hr] at hrun
-      exact ⟨trace_no_fault (stepUnchecked_inv w' hrun), trace_no_fault (stepReadView_inv w' hrun)⟩
-  | err _ w' =>
-      rw [hr] at hrun
-      exact ⟨trace_no_fault (stepUnchecked_inv w' hrun), trace_no_fault (stepReadView_inv w' hrun)⟩
+  have hrun := run_preserves ops hwf w hw
+  refine ⟨trace_no_fault hrun, ?_, ?_⟩
+  · intro f w' hbad
+    rw [hbad] at hrun
+    exact hrun
+  · cases hr : run ops w with
+    | fault _ _ =>
+        rw [hr] at hrun
+        exact hrun
+    | ok w' =>
+        rw [hr] at hrun
+        exact ⟨trace_no_fault (stepUnchecked_inv w' hrun), trace_no_fault (stepReadView_inv w' hrun)⟩
+    | err _ w' =>
+        rw [hr] at hrun
+        exact ⟨trace_no_fault (stepUnchecked_inv w' hrun), trace_no_fault (stepReadView_inv w' hrun)⟩
 
 theorem join_unequal_clears_elision (w : World) (b1 b2 : Option Brand) (hne : (b1 == b2) = false) :
     match step (.joinBrand b1 b2) w with
@@ -5385,6 +6236,75 @@ theorem loop_back_clears_elision (w : World) :
     | .fault _ _ => False := by
   simp only [step, stepLoop, clearPtrBrand]
   exact ⟨trivial, trivial, trivial⟩
+
+/-! ### 配对反例序列与定理（Blocker-1 跨代裸写故障 / 表层拒绝；Blocker-2 原位窄化/借用类型混淆）。 -/
+
+def payI64 : Payload := .obj (.scalar .i64)
+
+def brand1 : Brand := { site := 1, ver := 1 }
+
+def fresh (branded mutable : Bool) (value : Nat) : List Op :=
+  [.mint branded 1, .alloc .p07 payI64 mutable value]
+
+def staleAliasPrefix : List Op :=
+  [.mint false 1, .alloc .p07 payI64 true 5, .copyAlias, .dynDrop,
+   .mint false 2, .mint false 3, .loadOther, .get]
+
+def staleAliasRawWriteSeq : List Op :=
+  staleAliasPrefix ++ [.rawWriteAlias 99]
+
+def staleAliasSurfaceWriteSeq : List Op :=
+  staleAliasPrefix ++ [.writeAlias 99]
+
+def rawOptTypeConfusionSeq : List Op :=
+  fresh true true 7 ++ [.copyAlias, .rawNarrowOpt, .aliasClearOpt, .rawReadOptInPlace]
+
+def rawSumTypeConfusionSeq : List Op :=
+  fresh true true 7 ++ [.copyAlias, .rawBorrowSum, .aliasFlipSum, .rawReadSumInPlace]
+
+theorem raw_stale_alias_write_run_fault :
+    match run staleAliasRawWriteSeq init with
+    | .fault .staleAccess w' => w'.e0.gen = 1 ∧ w'.e0.cells = some 0 ∧ w'.kr0 = 1
+    | _ => False :=
+  ⟨rfl, rfl, rfl⟩
+
+theorem surface_stale_alias_write_rejected :
+    wfOps staleAliasSurfaceWriteSeq = true ∧
+      match run staleAliasSurfaceWriteSeq init with
+      | .err .invalid w' => w'.e0.gen = 1 ∧ w'.e0.cells = some 0 ∧ w'.kr0 = 1
+      | _ => False :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
+theorem raw_opt_in_place_run_type_confusion :
+    match run rawOptTypeConfusionSeq init with
+    | .fault .typeConfusion w' => w'.e0.optField = none
+    | _ => False :=
+  rfl
+
+theorem raw_sum_in_place_run_type_confusion :
+    match run rawSumTypeConfusionSeq init with
+    | .fault .typeConfusion w' => w'.e0.sumField = .flagArm true
+    | _ => False :=
+  rfl
+
+theorem unfiltered_ops_not_type_safe :
+    ¬ (∀ ops : List Op, noFault (run ops init)) := by
+  intro hall
+  have hf := hall rawOptTypeConfusionSeq
+  have htc := raw_opt_in_place_run_type_confusion
+  cases hr : run rawOptTypeConfusionSeq init with
+  | ok _ => rw [hr] at htc; exact htc
+  | err _ _ => rw [hr] at htc; exact htc
+  | fault _ _ => rw [hr] at hf; exact hf
+
+theorem unfiltered_raw_write_not_safe :
+    ¬ noFault (run staleAliasRawWriteSeq init) := by
+  intro hf
+  have hst := raw_stale_alias_write_run_fault
+  cases hr : run staleAliasRawWriteSeq init with
+  | ok _ => rw [hr] at hst; exact hst
+  | err _ _ => rw [hr] at hst; exact hst
+  | fault _ _ => rw [hr] at hf; exact hf
 
 /-! ### 可执行探针。失败即 `jenny_proto` 非零。 -/
 
@@ -5419,16 +6339,9 @@ def cellsIs (e : Entry) (n : Nat) : Bool :=
   | some v => v == n
   | none => false
 
-def payI64 : Payload := .obj (.scalar .i64)
-
-def brand1 : Brand := { site := 1, ver := 1 }
-
-def fresh (branded mutable : Bool) (value : Nat) : List Op :=
-  [.mint branded 1, .alloc .p07 payI64 mutable value]
-
 def maxReadersWorld : World :=
   let entry : Entry :=
-    { gen := 0, readers := u32Max, cells := some 1, phase := .Active, dropCount := 0,
+    { gen := 0, birthGen := 0, readers := u32Max, cells := some 1, phase := .Active, dropCount := 0,
       optField := none, sumField := .intArm 0, sliceData := [] }
   let ptr : Fat :=
     { slot := some SlotId.s0, gen := 0, mutable := true, brand := none, kind := .trivial }
@@ -5642,7 +6555,29 @@ def f3Probes : List (String × Bool) := [
   ("release view clears before free",
     onOk (run [.mint false 1, .alloc .p07 (.obj .arenaStr) false 5, .takeView, .dynDrop, .releaseKr] init)
       (fun w => w.viewOn == none && w.e0.phase == .Freed && cellsNone w.e0 &&
-        errIs (step .readView w) .stuck))
+        errIs (step .readView w) .stuck)),
+  ("stale alias write with foreign KR = Invalid",
+    match run staleAliasSurfaceWriteSeq init with
+    | .err .invalid w => w.e0.gen == 1 && cellsIs w.e0 0 && w.kr0 == 1
+    | _ => false),
+  ("raw stale alias write = staleAccess",
+    match run staleAliasRawWriteSeq init with
+    | .fault .staleAccess w => w.e0.gen == 1 && cellsIs w.e0 0 && w.kr0 == 1
+    | _ => false),
+  ("deferred unheld alias write = Invalid",
+    match run (fresh false true 7 ++ [.copyAlias, .get, .dynDrop, .writeAlias 99]) init with
+    | .err .invalid w => w.e0.phase == .DeferredFree && cellsIs w.e0 7 && w.kr0 == 1
+    | _ => false),
+  ("deferred KR holder still writes",
+    onOk (run (fresh false true 7 ++ [.get, .dynDrop, .write 11, .readCopy]) init)
+      (fun w => w.e0.phase == .DeferredFree && cellsIs w.e0 11 && w.lastRead == 11)),
+  ("stale alias clearOpt and flipSum = Invalid",
+    errIs (run (staleAliasPrefix ++ [.aliasClearOpt]) init) .invalid &&
+      errIs (run (staleAliasPrefix ++ [.aliasFlipSum]) init) .invalid),
+  ("run raw opt in place = typeConfusion",
+    faultIs (run rawOptTypeConfusionSeq init) .typeConfusion),
+  ("run raw sum in place = typeConfusion",
+    faultIs (run rawSumTypeConfusionSeq init) .typeConfusion)
 ]
 
 def requiredF3 : List String := [
@@ -5665,7 +6600,8 @@ def requiredF3 : List String := [
   "safe escape still E0322",
   "slice elem string = E0327",
   "gen u32Max retires",
-  "rebind mints fresh brand"
+  "rebind mints fresh brand",
+  "stale alias write with foreign KR = Invalid"
 ]
 
 def probeHas (ps : List (String × Bool)) (name : String) : Bool :=
