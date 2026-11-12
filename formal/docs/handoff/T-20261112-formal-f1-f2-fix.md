@@ -5,7 +5,7 @@
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f1_f2_acceptance.md`](../tests/2026-11-12_f1_f2_acceptance.md) §3（逐条 Blocker / Major / Minor 根因与反例）
   2. [`formal/docs/handoff/T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md)（原任务目标）与 [`formal/docs/plan/formal_spec_verification_plan.md`](../plan/formal_spec_verification_plan.md) §3.1～§3.2
-  3. [`docs/design/specs/next/05_handle_and_borrow.md`](../../../docs/design/specs/next/05_handle_and_borrow.md) §1～§6 及 [`docs/design/specs/proposal/handle_own_and_drop_effect_proposal.md`](../../../docs/design/specs/proposal/handle_own_and_drop_effect_proposal.md)（`P-20` §2.4、§3.1～§3.6）
+  3. [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) §1～§6 及 [`docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（`P-20` §2.4、§3.1～§3.6）
 - **结构设计卡：** 不适用
 
 ## 要做什么
