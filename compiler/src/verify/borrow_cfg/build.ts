@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { lastTypeArgs } from "../../core/ast.ts";
+import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type {
   Block,
@@ -255,11 +256,27 @@ interface ProducedBind {
   readonly name: string;
   readonly borrow: "borrow" | "consume";
   readonly sel: readonly BindSel[];
+  /** 绑定值的类型（dyn 向下转型还原后的类型，D85）；缺省按选择路径从宿主类型下钻 */
+  readonly ty?: TypeExpr;
   readonly span: SourceSpan;
 }
 
 /** 收集模式的全部绑定，base 为从宿主到本模式的选择前缀 */
-function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[]): void {
+function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[], hostTy: TypeExpr | null = null): void {
+  // D85（next/01 §2.3）：dyn 被匹配值上的 `Concrete(v)` 是向下转型——`v` 借用 / 接管整个宿主，类型是还原后的具体类型
+  const dc = dynDowncast(p, hostTy);
+  if (dc !== null && dc.inner.kind === "PatternBinding") {
+    const own = dc.inner.mode === "own";
+    out.push({
+      name: dc.inner.name,
+      borrow: own ? "consume" : "borrow",
+      sel: base.length === 0 ? [{ kind: "whole" }] : base,
+      ty: downcastBindingType(dc, own),
+      span: dc.inner.span,
+    });
+    return;
+  }
+  if (dc !== null) return; // `Concrete(_)`：没有绑定
   switch (p.kind) {
     case "PatternBinding":
       out.push({
@@ -315,7 +332,7 @@ function bindStmt(b: ProducedBind, host: BcExpr): BcStmt {
     borrow: b.borrow,
     host,
     sel: b.sel,
-    ty: null,
+    ty: b.ty !== undefined ? toCoreType(b.ty) : null,
     init: opaque(b.span),
     span: b.span,
   };
@@ -336,7 +353,7 @@ function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
     case "IsTestExpr": {
       const host = buildBcExpr(cond.target);
       const local: ProducedBind[] = [];
-      patternBinds(cond.pattern, [], local);
+      patternBinds(cond.pattern, [], local, cond.target.ty ?? null);
       for (const b of local) out.push({ ...b, hostExpr: host });
       return;
     }
@@ -619,7 +636,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         cond: scrut,
         arms: e.arms.map((arm) => {
           const binds: ProducedBind[] = [];
-          patternBinds(arm.pattern, [], binds);
+          patternBinds(arm.pattern, [], binds, e.scrutinee.ty ?? null);
           const head: BcStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
           const body = armStmts(arm.body);
           if (arm.guard === null) return [...head, ...body];

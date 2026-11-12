@@ -71,6 +71,7 @@ interface Noted<T> {
 import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
+import { downcastBindingType, dynDowncast } from "./dyn_downcast.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -3034,6 +3035,8 @@ export function checkDeclRules(
     argFromCall?: readonly boolean[],
   ): readonly TypeExpr[] => {
     const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
+    /** 显式给出的类型实参位：已定，不再与实参推断合一（D81）；实参按兼容判定进代换后的形参位置（含可空提升） */
+    const given = typeParams.map(() => false);
     // 1) 显式实参：种类（常量位/类型位）与未知名逐位校验
     if (explicitArgs !== undefined) {
       for (let i = 0; i < Math.min(explicitArgs.length, typeParams.length); i++) {
@@ -3056,6 +3059,7 @@ export function checkDeclRules(
           }
         }
         out[i] = ta;
+        given[i] = true;
       }
     }
     // 2) 期望类型对返回模式合一（优先于按实参推导）
@@ -3076,6 +3080,7 @@ export function checkDeclRules(
     };
     const soft = typeParams.map(() => false);
     for (let i = 0; i < typeParams.length; i++) {
+      if (given[i]) continue;
       const tp = typeParams[i]!;
       for (let pi = 0; pi < paramPats.length; pi++) {
         const pt = paramPats[pi], at = argTys[pi];
@@ -4955,7 +4960,10 @@ export function checkDeclRules(
   }
 
   // --- E0319 形状 ---
-  const checkPattern = (p: Pattern): void => {
+  const checkPattern = (p: Pattern, scrutTy: TypeExpr | null = null): void => {
+    // D85（next/01 §2.3）：dyn 被匹配值上的 `Concrete(v)` 是向下转型，不按结构体位置模式判 E0319
+    const dc = dynDowncast(p, scrutTy === null ? null : expandTypeAlias(scrutTy) ?? scrutTy);
+    if (dc !== null) { checkPattern(dc.inner); return; }
     if (p.kind === "PatternVariant") {
       const vi = variantOf(p.type);
       if (vi === null) {
@@ -5009,7 +5017,10 @@ export function checkDeclRules(
       return;
     }
     // some/ok/err 的内层模式继续检查
-    if (p.kind === "PatternSome" || p.kind === "PatternOk" || p.kind === "PatternErr") checkPattern(p.inner);
+    if (p.kind === "PatternSome") {
+      const ex = scrutTy === null ? null : expandTypeAlias(scrutTy) ?? scrutTy;
+      checkPattern(p.inner, ex?.kind === "TypeNullable" ? ex.inner : null);
+    } else if (p.kind === "PatternOk" || p.kind === "PatternErr") checkPattern(p.inner);
   };
 
   const isRefutable = (p: Pattern): boolean => {
@@ -5027,6 +5038,12 @@ export function checkDeclRules(
   /** 模式绑定名入 env：绑定继承被匹配值类型，子位推不出按 OPAQUE（验收 B6） */
   const bindPattern = (p: Pattern, ty0: TypeExpr, env: Map<string, TypeExpr>): void => {
     const ty = expandTypeAlias(ty0) ?? ty0;
+    // D85：dyn 被匹配值上的 `Concrete(v)` 向下转型，绑定的类型按存储形态还原（next/01 §2.3 第 2 条）
+    const dc = dynDowncast(p, ty);
+    if (dc !== null) {
+      bindPattern(dc.inner, downcastBindingType(dc, dc.inner.kind === "PatternBinding" && dc.inner.mode === "own"), env);
+      return;
+    }
     switch (p.kind) {
       case "PatternBinding": env.set(p.name, ty); return;
       case "PatternVariant": {
@@ -5101,6 +5118,16 @@ export function checkDeclRules(
       }
       if (provableWrong("nullable")) diag(E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(ty)}\``, p.span);
     };
+    // D85：向下转型——栈 `dyn` 不存在可消费的值，`own` 一律报 E0211（绑定变体，next/01 §2.3）；
+    // 具体类型是否实现该 trait 的判定，规范没写报什么码，待裁定（日志“没做 / 交接”）
+    const dc = dynDowncast(p, ty);
+    if (dc !== null) {
+      if (dc.form === "dyn" && dc.inner.kind === "PatternBinding" && dc.inner.mode === "own") {
+        diag(E0211, `栈 \`dyn\` 上没有可消费的值：向下转型的绑定 \`${dc.inner.name}\` 不能标 \`own\``, dc.inner.span);
+      }
+      checkPatternShape(dc.inner, OPAQUE, depth + 1);
+      return;
+    }
     switch (p.kind) {
       case "PatternLiteral":
         if (p.litKind === "null") needNullable("null");
@@ -6929,10 +6956,10 @@ export function checkDeclRules(
       case "IsTestExpr":
         commitTy(e, BOOL);
         checkRules(e.target, null, env);
-        checkPattern(e.pattern);
         {
           // 二次复验 R-B3：is 测试对象须可证（`v.foo is some(x)` 不能绑 OPAQUE 蒙混）；形态不符判 E0345
           const tt = synth(e.target, env);
+          checkPattern(e.pattern, tt);
           if (tt === null && !literalOnly(e.target)) reportUnprovable(null, e.target, env, "is 测试对象");
           checkPatternShape(e.pattern, tt ?? OPAQUE);
         }
@@ -7708,7 +7735,7 @@ export function checkDeclRules(
         bindCond(a.scope.cond, aenv);
       }
       else if (a.scope.kind === "pattern") {
-        checkPattern(a.scope.pattern);
+        checkPattern(a.scope.pattern, st);
         checkPatternShape(a.scope.pattern, st);
         bindPattern(a.scope.pattern, st, aenv);
       } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
