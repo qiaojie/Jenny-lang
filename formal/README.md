@@ -69,5 +69,5 @@ import JennyCore
 - **总体计划（`F1` ～ `F5`，服务阶段 2 `handle` / `borrow` / `arena` / `gc`）**：[`docs/plan/formal_spec_verification_plan.md`](./docs/plan/formal_spec_verification_plan.md)
 - **任务交接索引**：[`docs/handoff/README.md`](./docs/handoff/README.md)
   - [`T-20261111-formal-f1-f2.md`](./docs/handoff/T-20261111-formal-f1-f2.md) 与返工收口 [`T-20261112-formal-f1-f2-fix.md`](./docs/handoff/T-20261112-formal-f1-f2-fix.md)（`F1` + `F2` ✅ 已验收：助攻 `S2.2-0` 与 `S2.2` Handle / `borrow` / `rcheck`）
-  - [`T-20261111-formal-f3.md`](./docs/handoff/T-20261111-formal-f3.md)（`F3`：助攻 `S2.3` Arena / `KR` / 品牌检查消除；2026-11-12 自检 F3 50/50，待独立验收）
+  - [`T-20261111-formal-f3.md`](./docs/handoff/T-20261111-formal-f3.md) 与待执行返工单 [`T-20261112-formal-f3-fix.md`](./docs/handoff/T-20261112-formal-f3-fix.md)（`F3`：助攻 `S2.3` Arena / `KR` / 品牌检查消除；首轮独立验收发现 2 项 Blocker + 2 项 Major，待返工收口）
   - [`T-20261111-formal-f4-f5.md`](./docs/handoff/T-20261111-formal-f4-f5.md)（`F4` + `F5`：助攻 `S2.4`～`S2.7` GC 引用计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`）
