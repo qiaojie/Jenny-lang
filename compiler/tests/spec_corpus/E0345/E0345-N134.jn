@@ -1,0 +1,11 @@
+// case: E0345-N134
+// spec: core/01 §1.1、§1.4（S2.1c T6，台账 D81）：显式 `T = i64` 后，`null` 实参不能进 `i64` 位置（可空提升只往可空位提）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn id<T>(x: T) -> T { return x }
+fn f() -> i64 {
+  val a: i64 = id<i64>(null)
+  return a
+}

@@ -160,6 +160,8 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 其中 $k$ 为借用者标识（参数、绑定或闭包），$s$ 为视图变量（见 03 卷）。
 
+**不可达代码不进状态机（2026-11-12 `S2.1c` T6，决策 `R5b`）：** 块内[终止语句](../next/00_syntax_and_control_flow.md)（`return`、`raise`、`break`、`continue`、返回 `never` 的调用）之后的同层语句是静态不可达代码，$\sigma$ 的转移与借用状态机不遍历它们——其中的移动、借用、`own` 不产生 `E0201` / `E0202` / `E0211` 等所有权与借用诊断。名字解析与类型检查照常（见 next/00 §2.2）。
+
 ### 3.1 状态转移规则
 
 1. **初始化**：`val x = ...` / `var x = ...` $\Rightarrow \sigma(x) := \texttt{Alive}$；

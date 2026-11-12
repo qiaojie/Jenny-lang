@@ -1,0 +1,17 @@
+// case: E0345-N121
+// spec: core/04 §4（S2.1c T6 `R5a`，台账 D64 ②）：闭包自己的错误通道（`! EB`）与源错误类型 `EA` 不符，外层函数的通道不替它兜底
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+error EB { X }
+error EC { X }
+fn src() -> i64 ! EA { return 1 }
+fn srcu() -> i64 ! (EA | EB) { return 1 }
+fn anysrc() -> i64! { return 1 }
+
+fn f() -> i64 ! EA {
+  val g = fn() -> i64 ! EB { return src()? }
+  return 1
+}

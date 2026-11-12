@@ -1,8 +1,7 @@
 // case: E0345-N70
-// spec: core/01 §1.4（S2.1b-4 D56 批 4 反例 X6）：经错误通道——`! a.Msg` 的调用在 `! b.Msg` 函数里传播
+// spec: core/01 §1.4、core/04 §4（S2.1b-4 D56 批 4 反例 X6；S2.1c T6 `R5a` 落地后由 known 升为 run）：经错误通道——`! a.Msg` 的调用在 `! b.Msg` 函数里传播，错误类型身份不同
 // expect: E0345
-// mode: known
-// known: 错误通道的传播（`g()?` 的错误类型须与当前函数的错误类型相容）今天没有检查：本地的 `error A` / `error B` 同样零诊断，与类型身份无关；规则没有对应的诊断码和条文判定，列给验收线（D56 日志批 4）
+// mode: run
 // milestone: M5
 // exec: skip 带 lib 依赖的包单元，驱动不装载
 

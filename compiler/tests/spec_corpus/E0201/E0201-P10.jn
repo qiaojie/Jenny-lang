@@ -1,0 +1,62 @@
+// case: E0201-P10
+// spec: next/00 §2.2、core/02（S2.1c T6 `R5b`，台账 D70）：终止语句之后的同层语句不进所有权与借用状态机——`return`、`raise`、`break`、`continue`、`if` 两分支都终止、`while true` 里 `break` 之后移动两次 `own v` 都不报 E0201；各函数的返回值可区分
+// expect: -
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn take(own v: Vec<i64>) -> i64 { return 1 }
+fn a1(own v: Vec<i64>) -> i64 {
+  return 11
+  val a: i64 = take(own v)
+  val b: i64 = take(own v)
+  return a + b
+}
+fn a2(own v: Vec<i64>) -> i64 ! EA {
+  raise EA.X
+  val a: i64 = take(own v)
+  val b: i64 = take(own v)
+  return a + b
+}
+fn a3(own v: Vec<i64>) -> i64 {
+  var n: i64 = 0
+  while n < 5 {
+    n = n + 1
+    if n == 3 { break }
+    val a: i64 = n
+  }
+  return n
+}
+fn a4(own v: Vec<i64>) -> i64 {
+  var n: i64 = 0
+  var s: i64 = 0
+  while n < 4 {
+    n = n + 1
+    if n == 2 { continue }
+    s = s + n
+  }
+  return s
+}
+fn a5(own v: Vec<i64>, c: bool) -> i64 {
+  if c { return 55 } else { return 66 }
+  val a: i64 = take(own v)
+  val b: i64 = take(own v)
+  return a + b
+}
+fn a7(own v: Vec<i64>) -> i64 {
+  while true {
+    val a: i64 = take(own v)
+    break
+    val b: i64 = take(own v)
+  }
+  return 77
+}
+fn go() -> i64 {
+  assert(a1(own Vec.new()) == 11)
+  assert((a2(own Vec.new()) catch 22) == 22)
+  assert(a3(own Vec.new()) == 3)
+  assert(a4(own Vec.new()) == 8)
+  assert(a5(own Vec.new(), true) == 55 && a5(own Vec.new(), false) == 66)
+  assert(a7(own Vec.new()) == 77)
+  return 1
+}

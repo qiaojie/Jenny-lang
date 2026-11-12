@@ -1,0 +1,16 @@
+// case: E0345-N147
+// spec: next/01 §2.3（S2.1c T6 返工，台账 D92，用户 2026-11-12 裁定）：`heap dyn Show` 上 `is Plain(o)`：`Plain` 没有实现 `Show`，这个 dyn 里永远装不到它
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+trait Other { fn other(self) -> i64 }
+struct Circle { r: i64 }
+struct Plain { r: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+impl Other for Plain { fn other(self) -> i64 { return self.r } }
+fn f(d: heap dyn Show) -> i64 {
+  if d is Plain(o) { return 1 }
+  return 0
+}

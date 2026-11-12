@@ -1,0 +1,11 @@
+// case: E0345-N143
+// spec: core/04 §4（S2.1c T6 返工，台账 D90）：作用于 `T?` 的 `expr?` 在 null 时以 null 提前返回，当前函数 / 闭包的返回类型须可空——返回类型 `i64 ! EA`：错误通道承载不了 null
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn f(p: i64?) -> i64 ! EA {
+  val v: i64 = p?
+  return v
+}

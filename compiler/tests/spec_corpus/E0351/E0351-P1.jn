@@ -1,0 +1,28 @@
+// case: E0351-P1
+// spec: next/00 §3.4、next/08（S2.1c T6 `R5c`，台账 D54）：近邻正例：`p?.field` 字段访问、先判空再调方法、`(p ?? d).m()` 都合法，结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+impl S { fn m(self) -> i64 { return self.x * 10 } }
+fn fld(p: S?) -> i64? { return p?.x }
+fn guarded(p: S?) -> i64 {
+  if p != null { return p.m() }
+  return -1
+}
+fn dflt(p: S?) -> i64 {
+  val d: S = S { x: 7 }
+  return (p ?? d).m()
+}
+fn go() -> i64 {
+  val a: S? = S { x: 3 }
+  val n: S? = null
+  assert((fld(a) ?? -9) == 3)
+  assert((fld(n) ?? -9) == -9)
+  assert(guarded(a) == 30)
+  assert(guarded(n) == -1)
+  assert(dflt(a) == 30)
+  assert(dflt(n) == 70)
+  return 1
+}

@@ -800,6 +800,15 @@ class Checker {
         break;
       case "expr":
         this.checkExpr(st.expr, tailDest ?? "discard");
+        // 返回 `never` 的调用是原子终止语句（next/00 §2.2 第 1 条，决策 R5b）：其后的同层语句静态不可达，
+        // 状态机不遍历——与 return / raise 同一出口（flow = "return"）
+        if (tailDest === undefined && this.flow === "fall" && st.expr.kind === "call") {
+          const ty = st.expr.src?.ty;
+          if (ty !== undefined && ty.kind === "TypeName" && ty.path.length === 1 && ty.path[0] === "never") {
+            this.dropAll();
+            this.flow = "return";
+          }
+        }
         break;
     }
   }

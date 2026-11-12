@@ -1,0 +1,12 @@
+// case: E0345-N130
+// spec: next/00 §5.1、core/01（S2.1c T6 `R5d`，台账 m4）：`match` 的 `null` 臂，被测表达式是裸类型形参 `T`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f<T>(x: T) -> i64 {
+  return match x {
+    null -> 1
+    _ -> 2
+  }
+}

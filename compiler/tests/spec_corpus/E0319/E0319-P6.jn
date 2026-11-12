@@ -1,0 +1,43 @@
+// case: E0319-P6
+// spec: next/01 §2.3、core/02 §4.6（S2.1c T6，台账 D85）：dyn / heap dyn 被匹配值上的 `Concrete(v)` 是向下转型：`if` 与 `match` 里命中 / 不命中的结果可区分，借用绑定读字段，`own v` 消费 `heap dyn`（复用堆壳），栈 `dyn` 借用绑定；不再报 E0348 / E0319
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 参数是 heap dyn / dyn 的函数 area / take / viaMatch / stack 驱动合成不出实参（go 已真执行）
+
+trait Show { fn show(self) -> i64 }
+struct Circle { r: i64 }
+struct Square { s: i64 }
+impl Show for Circle { fn show(self) -> i64 { return self.r } }
+impl Show for Square { fn show(self) -> i64 { return self.s * 2 } }
+fn area(d: heap dyn Show) -> i64 {
+  if d is Circle(c) { return c.r * 10 }
+  if d is Square(q) { return q.s * 100 }
+  return -1
+}
+fn take(own d: heap dyn Show) -> i64 {
+  if d is Square(own q) { return q.s + 1000 }
+  return -2
+}
+fn viaMatch(d: heap dyn Show) -> i64 {
+  return match d {
+    Circle(c) -> c.r
+    Square(q) -> q.s
+    _ -> -3
+  }
+}
+fn stack(d: dyn Show) -> i64 {
+  if d is Circle(c) { return c.r }
+  return -4
+}
+fn go() -> i64 {
+  assert(area(new heap Circle { r: 4 }) == 40)
+  assert(area(new heap Square { s: 3 }) == 300)
+  assert(viaMatch(new heap Circle { r: 4 }) == 4)
+  assert(viaMatch(new heap Square { s: 3 }) == 3)
+  assert(take(own new heap Square { s: 3 }) == 1003)
+  assert(take(own new heap Circle { r: 4 }) == -2)
+  val c: Circle = Circle { r: 12 }
+  assert(stack(c) == 12)
+  return 1
+}
