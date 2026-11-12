@@ -42,3 +42,22 @@
 1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f1-fix2.md`，在本文档末尾写“完成情况汇总”，状态只写 `🔎 自检通过，待独立验收`，更新 [`README.md`](./README.md) 状态列。
 2. 实现用 `[grok-impl] feat(formal): ...`，日志与汇总用 `[grok-impl] docs(tasks): ...`，结尾带 `Agent:`、`Task: T-20261112-formal-f1-fix2`，不推送。
 3. 告诉用户结果，交给 `claude-acceptance`。
+
+---
+
+## 完成情况汇总
+
+- **当前状态：** 🔎 自检通过，待独立验收
+- **实施 Agent：** `antigravity`（按 [`README.md`](./README.md) 2026-11-12 用户返工改派）
+- **实现提交：** `f20c9ccf`（`[antigravity] feat(formal): F1 二次补强——独立 Forbidden 组合矩阵完备性与精确码、擦除载体及六受控出口值级 DropEff、T ! E`）
+- **任务日志（含完整 `41 × 8` `predicates.ts` 对账表与差异清单）：** [`formal/docs/log/tasks/T-20261112-formal-f1-fix2.md`](../log/tasks/T-20261112-formal-f1-fix2.md)
+- **逐项完成摘要：**
+  1. **组合矩阵完备性与诊断码精确性：** 保留 `alias_subst_commutes_combination_check`；新增零调用 `checkNF`/`optOuter`/`cell` 的独立规约谓词 `Subterm`、`ForbiddenAt`（逐条标注 `next/00` §1.7/§1.7.1、`next/02` §5.1、`next/04` §4.1–§4.2/§6.2/§8.2、`P20-R1`/`R2`/`R6`/`R11` 出处）与 `Forbidden`，补齐 `opt .dyn => E0302` 与 `.alias1` 递归检查，完成 `checkNF_complete_no_forbidden`、`checkNF_nf_complete`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`checkNF_some_has_forbidden` 与 `checkNF_eq_none_iff_no_forbidden`。
+  2. **擦除点 `DropEff`：** 引入携带真实具体类型与载荷/环境值的值级语义 `DVal` / `ValTyped` / `execValDrop` / `execCarrierDestroy`（不读取静态 `dropEff`），完成 `erased_construct_dropEff_sound` 与未收费反例 `erased_construct_uncharged_unsound`。
+  3. **出口 `DropEff`：** 定义六类行为各异的受控出口 `CtrlExit` / `execCtrlExit`（块尾 LIFO、`return` 移走返回槽后 LIFO、`?` `ok`/`some` 续行与 `err`/`none` 早退 LIFO、`raise` 移走错误槽后 LIFO、覆写单槽、显式 `drop` 单槽），完成 `val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`explicitDrop_then_blockEnd_sound` 与 `dropEff_monotone_sound`；移除空洞 `fault_unwind_not_in_account` / `guard_return_not_recounted` 并转为显式模型边界文档。
+  4. **`T ! E`（`STy.result`）：** 补齐 `STy.result (ok err : STy)` 在八谓词、组合矩阵、`dropEff`、代换/展开与全部归纳证明中的分支；`ArenaBrand.lean` 仅做 `arenaStorableP07` 与 `arenaStorableP07_implies_trivialCopy` 的 `+11` 行最小编译适配。
+  5. **`predicates.ts` 全表对账：** 已在任务日志 §5 产出 `41 × 8` 完整对账表与 `D-1`～`D-7` 差异登记表（只读对账，未改 `compiler/`）。
+- **门禁与撤回变异实测：**
+  - 提交态与独立导出副本干净构建：`cd formal && lake build` 退出码 `0`（23 jobs，无 warning）；`lake exe jenny_proto` 退出码 `0`（`F0 17/17 AND F1 71/71 F2 29/29 F3 74/74 PROBES PASSED`）。
+  - 公理审计：`Predicates` 全部 43 条公开 `theorem` 仅依赖标准公理 `{propext, Classical.choice, Quot.sound}`（其中第 2、3 项新定理仅依赖 `[propext]`），0 `sorryAx` / `ofReduceBool`。
+  - 导出副本撤回变异：删去 `optOuter` 或 `cell` 禁止规则均使 `checkNF_complete_no_forbidden` 与 `checkNF_diag_exact` 编译失败；把 `constructDrop` 改成空列表使 `erased_construct_dropEff_sound` 编译失败。
