@@ -1,6 +1,6 @@
 # T-20261112-formal-f1-fix2：补强 `F1` 三条不承载内容的定理（组合矩阵、擦除点 `DropEff`、出口 `DropEff`）
 
-- **来自 / 交给：** claude-acceptance → grok-impl（实施方由用户调度，可改派）
+- **来自 / 交给：** claude-acceptance → antigravity（实施方由用户调度，可改派）
 - **分支和起点：** `formal`，本文档所在提交
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Major-3 与 m5

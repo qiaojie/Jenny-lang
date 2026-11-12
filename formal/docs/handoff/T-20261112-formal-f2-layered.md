@@ -1,6 +1,6 @@
 # T-20261112-formal-f2-layered：`F2` 按分层结构重做（`handle` / `borrow` 的程序语法、路径锁检查器、运行期句柄表）
 
-- **来自 / 交给：** claude-acceptance → grok-impl（实施方由用户调度，可改派）
+- **来自 / 交给：** claude-acceptance → antigravity（实施方由用户调度，可改派）
 - **分支和起点：** `formal`，本文档所在提交
 - **必读：**
   1. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md)（全文，本任务的结构约束）

@@ -1,6 +1,6 @@
 # T-20261112-formal-f3-layered：`F3` 按分层结构重做（带控制流的程序语法、品牌消除织入器、运行期 arena 表）
 
-- **来自 / 交给：** claude-acceptance → grok-impl（实施方由用户调度，可改派）
+- **来自 / 交给：** claude-acceptance → antigravity（实施方由用户调度，可改派）
 - **分支和起点：** `formal`；**前置：[`T-20261112-formal-f3-fix2`](./T-20261112-formal-f3-fix2.md) 已验收**（运行期的写入代际校验和类型混淆出口先修好，本任务在它之上分层）
 - **必读：**
   1. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md)（全文）

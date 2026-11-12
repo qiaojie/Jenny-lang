@@ -1,6 +1,6 @@
 # T-20261112-formal-f3-fix2：修复独立评审的两项 `F3` Blocker（写入不查代际、类型混淆故障不可达）
 
-- **来自 / 交给：** claude-acceptance → grok-impl
+- **来自 / 交给：** claude-acceptance → antigravity
 - **分支和起点：** `formal`，本文档所在提交
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Blocker-1、Blocker-2
