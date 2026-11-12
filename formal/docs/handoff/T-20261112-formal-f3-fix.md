@@ -63,3 +63,12 @@
 1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f3-fix.md`，在本文档末尾追加“完成情况汇总”（状态写 `🔎 自检通过，待独立验收`），并更新 [`formal/docs/handoff/README.md`](./README.md) 状态列。
 2. 先提交实现 `[grok-impl] feat(formal): F3 返工补丁——...`，再提交文档 `[grok-impl] docs(tasks): ...`，均附 `Agent: grok-impl` 与 `Task: T-20261112-formal-f3-fix`，不推送。
 3. 告诉用户实测结果，移交独立复验。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实现提交：** `ca1da9cf`（`formal/JennyCore/ArenaBrand.lean`、`formal/README.md`）
+- **日志：** [`T-20261112-formal-f3-fix.md`](../log/tasks/T-20261112-formal-f3-fix.md)
+- **实测：** `lake build` 退出码 0，23 个作业，日志无 `warning:`。`lake env lean` 单独编译 `ArenaBrand.lean` 与 `Main.lean` 均为退出码 0、无输出。`lake exe jenny_proto` 退出码 0，横幅 `F0 17/17 AND F1 64/64 F2 29/29 F3 67/67 PROBES PASSED`。`ArenaBrand` 163 条 `theorem` 的公理只有 `propext` 与 `Quot.sound`。`docs_links.ts` 退出码 0，断链来源不在 `formal/`。
+- **规范冲突：** 只登记。现行 next/04 §4.2 允许平凡 `arena(mut)` 上的 `mut self`；P-07 §3.3.1 待合入改判 `E0325`。模型按本交接，未改规范。
+- **未做：** 未改 `Predicates.lean`、`HandleBorrow.lean`、F0。未做 F4/F5。未推送。
