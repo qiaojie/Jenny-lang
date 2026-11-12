@@ -60,3 +60,12 @@
 1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f1-f2-fix.md`，在本文档末尾追加“完成情况汇总”（状态写 `🔎 自检通过，待独立验收`），并更新 [`formal/docs/handoff/README.md`](./README.md) 状态列。
 2. 先提交实现 `[grok-impl] feat(formal): F1/F2 返工补丁——...`，再提交文档 `[grok-impl] docs(tasks): ...`，均附 `Agent: grok-impl` 与 `Task: T-20261112-formal-f1-f2-fix`，不推送。
 3. 告诉用户实测结果，移交独立复验。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实现提交：** `9d982c1c`（`HandleBorrow.lean`、`Predicates.lean`、`Main.lean`、`README.md`）
+- **实测（2026-11-12，`formal/`）：** `lake build` 退出码 0，21 个作业，日志无 warning。`lake exe jenny_proto` 退出码 0，`F0 17/17`、`F1 64/64`、`F2 29/29`。十二条定理的 `#print axioms` 只有 `propext`、`Classical.choice`、`Quot.sound`，无 `sorryAx`。
+- **闭环：** Blocker-1/2、Major-1/2、Minor-1 都在唯一状态机或唯一检查处修改，修复表在 [`../log/tasks/T-20261112-formal-f1-f2-fix.md`](../log/tasks/T-20261112-formal-f1-f2-fix.md)。必测探针含 `[bindRead, dropOwner, bindRead] → Invalid`、读写互斥、ABA、`gen == u32Max` 退役、`borrow T` 调 `mut self` → `E0106`、擦除构造收费。
+- **未做：** 未改 `compiler/`、顶层 `docs/`、`MEMORY.md`，未做 F3/F4/F5，未把原 F1/F2 任务改成已验收，未推送。
+- **边界：** 表容量两槽；无锁的 `own`/`assign` 不消费属主令牌；重分配重置 `dropCount`；闭合定理要求 `inst > 0`。细则见任务日志。
