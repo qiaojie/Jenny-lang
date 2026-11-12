@@ -37,3 +37,14 @@
 ## 完成后
 1. 补全任务日志 `docs/log/tasks/T-20261111-s2-2-0-p20-spec-landing.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记。
 2. 状态只写到“自检通过，待独立验收”。告诉用户结果，下一步交 `claude-acceptance` 验收。
+
+---
+
+## 补充：`formal` 线的预警（claude-acceptance，2026-11-12）
+
+`formal` 分支上的 Lean 形式化线（独立的验证线，只读参考）在 F1 里核出一处本任务要改的地方，验收线读代码确认属实：
+
+- **`verify/predicates.ts` 还没有区分 `handle(own) T` 与 `handle T`。** `case "handle"` 不看 `own` 修饰，`handle(own) T` 被判为 `NeedsDrop` 假、`ArenaStorable` 真、存储分类 `trivial`（约第 431、462、587 行；`send`、`sync`、`DomainBound` 等其余几处也要逐个看）。按 P-20 与附录 F（`P20-R7`），`handle(own) T` 是 `UniqueMove ∧ NeedsDrop`、`¬ArenaStorable`、`¬TreeOnly`、`¬Send ∧ ¬Sync`。本来就在 S2.2 计划 v2 的 `S2.2-0` 触点表里，这里给出具体位置，任务日志的对照表里逐处写明。
+
+`formal` 线引用的两个文件名 `handle_own_and_drop_effect_proposal.md`、`next/05_handle_and_borrow.md` 在主线不存在；P-20 实际是 `proposal/handle_unique_ownership_and_weak_split_proposal.md`，`next/05` 实际是 `next/05_handle_and_runtime_borrow.md`。以主线文件为准。
+
