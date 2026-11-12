@@ -46,3 +46,13 @@
 
 1. 用户裁定报告 §4（甲：降名义；乙：按 `F0` 结构重做）。
 2. `grok-impl` 执行 `T-20261112-formal-f3-fix2`。
+
+## 裁定后续（2026-11-12）
+
+用户对报告 §4 选乙。新增：
+
+- 结构约束：[`formal/docs/plan/layered_restructure_requirements.md`](../../plan/layered_restructure_requirements.md)
+- 交接单：[`T-20261112-formal-f1-fix2`](../../handoff/T-20261112-formal-f1-fix2.md)、[`T-20261112-formal-f2-layered`](../../handoff/T-20261112-formal-f2-layered.md)、[`T-20261112-formal-f3-layered`](../../handoff/T-20261112-formal-f3-layered.md)
+- 总体计划头部加结构裁定一行；评审报告 §4、§5 追加裁定与派单补记；交接索引加三行，`F4` / `F5` 改为暂缓。
+
+没做：没有重写总体计划 §3.2～§3.5 的正文，也没有重写 `F4` / `F5` 的旧交接单；`rcheck` 通道、`handle(own)?` 窄化、跨函数品牌实例化在两份分层交接单里列为不做，尚无任务承接。

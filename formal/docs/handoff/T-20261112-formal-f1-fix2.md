@@ -1,0 +1,44 @@
+# T-20261112-formal-f1-fix2：补强 `F1` 三条不承载内容的定理（组合矩阵、擦除点 `DropEff`、出口 `DropEff`）
+
+- **来自 / 交给：** claude-acceptance → grok-impl（实施方由用户调度，可改派）
+- **分支和起点：** `formal`，本文档所在提交
+- **必读：**
+  1. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Major-3 与 m5
+  2. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md) §3（定理的形状）
+  3. [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7.1
+  4. [`docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §3.4 与附录 F（`P20-R1`、`R6`、`R11`）
+- **结构设计卡：** 不适用（第 2、3 项的定理陈述先写进任务日志开头，再动手）
+
+## 要做什么
+
+只改 [`formal/JennyCore/Predicates.lean`](../../JennyCore/Predicates.lean)，探针数变了再同步 `Main.lean` 与 `formal/README.md`。
+
+1. **组合矩阵的完备性。** 现在的 `alias_subst_commutes_combination_check` 只是 `congrArg`。保留它（可改名为交换律），另外证明矩阵本身的性质：
+   - 写一个与 `checkNF` 独立的规约谓词 `Forbidden : STy → Prop`，按 `next/00` §1.7.1 和 `P20-R1` / `R6` / `R11` 逐条列出禁止形态（`handle T?`、`borrow? T`、引用构造器直接嵌套等），每条注明出处；
+   - 证明 `checkNF phase t = none → ¬ ∃ 子项 s, Forbidden s`（对无别名、无参数的 `t`），再用交换律推到“别名展开加泛型代入之后仍然拦截”；
+   - 诊断码精确性：每类禁止形态得到的是规范写的那个码。
+2. **擦除点 `DropEff`。** 现在 `runtimeDrop` 就定义为 `constructDrop`。改成：定义带具体载荷类型的运行期值（擦除载体里记着真实的 `T` 或 `Env`），析构时跑真实载荷的钩子；定理是“构造点收费 ∪ 持有者的 `dropEff` ⊇ 这个值析构时实际跑的效果”。给一个配对反例：构造点不收费时，上界被突破。
+3. **出口 `DropEff`。** 现在“运行期”是静态函数加掩码，六种出口映射到同一个掩码。改成：定义一个小的值级析构语义（值按类型递归析构，已移走的部分跳过），六种出口各自说明哪些值被析构；定理是每种出口实际跑的效果 ⊆ 该作用域静态计入的 `DropEff`。故障展开那一条：如果只是“不记账”的约定，就写成文档里的边界，不要写成 `[] = []` 的定理。
+4. **`T ! E`。** 给 `STy` 加结果类型，六谓词和组合矩阵对它的行按 `predicates.ts` 的 `TypeResult` 分支。已有归纳证明要补这一支。
+5. **与 `predicates.ts` 的对账表。** 在任务日志里列出 `STy` 每个构造器 × 八个谓词的值，旁边写 `compiler/src/verify/predicates.ts` 对应分支的答案和行号，标出不一致的格。只读对账，不改 `predicates.ts`；不一致的格登记给用户。
+
+## 不做什么
+
+- 不改 `HandleBorrow.lean`、`ArenaBrand.lean`、`F0` 四个文件。`ArenaBrand.lean` 因第 4 项编译不过时，只做让它通过的最小改动并在日志里写明。
+- 不改 `compiler/`、顶层 `docs/`、仓库 `MEMORY.md`。
+- 不引入 `sorry`、`admit`、自定义 `axiom`、`unsafe`、`native_decide`。
+- 规范没写的组合不臆造答案，记为待裁定（沿用 `stage4Raw` 的做法）。
+
+## 完成标准
+
+1. `cd formal && lake build` 退出码 0，无 warning；`lake exe jenny_proto` 退出码 0。
+2. 第 1～3 项的新定理 `#print axioms` 只有三条标准公理。
+3. 撤回变异（导出副本上）：从 `checkNF` 里删掉任一条禁止规则，第 1 项的完备性定理编译失败；把构造点收费改成空，第 2 项的定理编译失败。日志记失败的定理名。
+4. 任务日志里有第 5 项的对账表。
+5. `git diff --name-only` 只出现 `formal/` 下的路径。
+
+## 完成后
+
+1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f1-fix2.md`，在本文档末尾写“完成情况汇总”，状态只写 `🔎 自检通过，待独立验收`，更新 [`README.md`](./README.md) 状态列。
+2. 实现用 `[grok-impl] feat(formal): ...`，日志与汇总用 `[grok-impl] docs(tasks): ...`，结尾带 `Agent:`、`Task: T-20261112-formal-f1-fix2`，不推送。
+3. 告诉用户结果，交给 `claude-acceptance`。

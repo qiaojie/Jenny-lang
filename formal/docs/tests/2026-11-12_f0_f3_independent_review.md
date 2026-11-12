@@ -120,9 +120,12 @@ Major-1 有两种处理，二选一：
 
 评审方倾向乙：`F4` / `F5` 的 `KA` / `KB`、根枚举和先析构后摘根，都是“静态织入对不对”的问题，在揉在一起的模型里同样证不出来。
 
+**裁定（用户，2026-11-12）：选乙。** 结构约束落在 [`layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md)；派单见 §5 第 5 条。
+
 ## 5. 处置
 
 1. Blocker-1、Blocker-2 两种裁定下都要修，已派返工单 [`T-20261112-formal-f3-fix2`](../handoff/T-20261112-formal-f3-fix2.md)。
 2. Major-1～Major-4 等 §4 裁定后再派单。
 3. `F4` / `F5`（[`T-20261111-formal-f4-f5`](../handoff/T-20261111-formal-f4-f5.md)）建议等 §4 裁定后再开工。
 4. [`handoff/README.md`](../handoff/README.md) 的状态列已加注本次评审结论；`antigravity` 写的验收结论原文未改。
+5. **裁定后补记（2026-11-12）：** Major-1、Major-2、Major-4 与 m1～m4 由 [`T-20261112-formal-f2-layered`](../handoff/T-20261112-formal-f2-layered.md)、[`T-20261112-formal-f3-layered`](../handoff/T-20261112-formal-f3-layered.md) 处理；Major-3 与 m5 由 [`T-20261112-formal-f1-fix2`](../handoff/T-20261112-formal-f1-fix2.md) 处理。第 2、3 条的“等裁定”至此关闭；`F4` / `F5` 待 `F2` / `F3` 分层重做验收后重派。
