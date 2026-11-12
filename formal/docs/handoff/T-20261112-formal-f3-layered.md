@@ -50,7 +50,7 @@
 
 1. 设计卡经确认（第 0 步）。
 2. `cd formal && lake build` 退出码 0，无 warning；`lake exe jenny_proto` 退出码 0。
-3. 第 4 步四条主定理的陈述与确认过的设计卡一致，`#print axioms` 只有三条标准公理。
+3. 第 4 步五条主定理的陈述与确认过的设计卡一致，`#print axioms` 只有三条标准公理。
 4. 任务日志里有：静态规则清单、每条规则的配对裸故障与撤回变异结果。
 5. `git diff --name-only` 只出现 `formal/` 下的路径。
 
