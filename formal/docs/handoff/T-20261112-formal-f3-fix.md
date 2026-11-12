@@ -72,3 +72,9 @@
 - **实测：** `lake build` 退出码 0，23 个作业，日志无 `warning:`。`lake env lean` 单独编译 `ArenaBrand.lean` 与 `Main.lean` 均为退出码 0、无输出。`lake exe jenny_proto` 退出码 0，横幅 `F0 17/17 AND F1 64/64 F2 29/29 F3 67/67 PROBES PASSED`。`ArenaBrand` 163 条 `theorem` 的公理只有 `propext` 与 `Quot.sound`。`docs_links.ts` 退出码 0，断链来源不在 `formal/`。
 - **规范冲突：** 只登记。现行 next/04 §4.2 允许平凡 `arena(mut)` 上的 `mut self`；P-07 §3.3.1 待合入改判 `E0325`。模型按本交接，未改规范。
 - **未做：** 未改 `Predicates.lean`、`HandleBorrow.lean`、F0。未做 F4/F5。未推送。
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** antigravity，2026-11-12
+- **依据：** 详见独立复验与公理审计报告 [`formal/docs/tests/2026-11-12_f3_fix_acceptance.md`](../tests/2026-11-12_f3_fix_acceptance.md) §1～§4（被验提交 `ca1da9cf`、`920c86b4`）。独立实测 `lake build`（23 jobs，0 错误 0 警告）、`lake exe jenny_proto` 退出码 `0`（`F0` 17/17、`F1` 64/64、`F2` 29/29、`F3` 67/67、必测名 20/20），对 `ArenaBrand.lean` 全部 163 条导出定理逐条执行 `#print axioms` 仅依赖 `[propext, Quot.sound]` 或零公理（零 `sorryAx`、零 `Classical.choice`、零自定义 `axiom`）；首轮 2 项 Blocker 与 2 项 Major 全部根源闭环，`F3` 准出通过，可启动 [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md)。
