@@ -5118,13 +5118,10 @@ export function checkDeclRules(
       }
       if (provableWrong("nullable")) diag(E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(ty)}\``, p.span);
     };
-    // D85：向下转型——栈 `dyn` 不存在可消费的值，`own` 一律报 E0211（绑定变体，next/01 §2.3）；
+    // D85：向下转型——子模式照常查；栈 `dyn` 上 `own` 的 E0211 由所有权检查器报（宿主只是借用，next/01 §2.3），这里不再重报。
     // 具体类型是否实现该 trait 的判定，规范没写报什么码，待裁定（日志“没做 / 交接”）
     const dc = dynDowncast(p, ty);
     if (dc !== null) {
-      if (dc.form === "dyn" && dc.inner.kind === "PatternBinding" && dc.inner.mode === "own") {
-        diag(E0211, `栈 \`dyn\` 上没有可消费的值：向下转型的绑定 \`${dc.inner.name}\` 不能标 \`own\``, dc.inner.span);
-      }
       checkPatternShape(dc.inner, OPAQUE, depth + 1);
       return;
     }
