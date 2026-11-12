@@ -4,6 +4,7 @@ open JennyCore
 open JennyCore.Examples
 open JennyCore.Predicates
 open JennyCore.HandleBorrow
+open JennyCore.ArenaBrand
 
 private def checkPos
     (name : String)
@@ -154,9 +155,26 @@ def main : IO Unit := do
       reqOk := false
 
   IO.println ""
-  if allOk && f1ok && f2ok && reqOk then
+  IO.println "--- [6] F3 Arena / KR / Brand Probes ---"
+  let mut f3ok := true
+  for (name, bit) in f3Probes do
+    if bit then
+      IO.println s!"[PASS] {name}"
+    else
+      IO.println s!"[FAIL] {name}"
+      f3ok := false
+
+  for name in requiredF3 do
+    if f3Probes.any (fun p => p.1 == name && p.2) then
+      IO.println s!"[PASS] required {name}"
+    else
+      IO.println s!"[MISSING] {name}"
+      reqOk := false
+
+  IO.println ""
+  if allOk && f1ok && f2ok && f3ok && reqOk then
     IO.println "========================================================================"
-    IO.println s!"  F0 17/17 AND F1 {f1Probes.length}/{f1Probes.length} F2 {f2Probes.length}/{f2Probes.length} PROBES PASSED"
+    IO.println s!"  F0 17/17 AND F1 {f1Probes.length}/{f1Probes.length} F2 {f2Probes.length}/{f2Probes.length} F3 {f3Probes.length}/{f3Probes.length} PROBES PASSED"
     IO.println "========================================================================"
   else
     IO.println "VERIFICATION SUITE FAILED!"

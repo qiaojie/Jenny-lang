@@ -5,3 +5,4 @@ import JennyCore.Soundness
 import JennyCore.Examples
 import JennyCore.Predicates
 import JennyCore.HandleBorrow
+import JennyCore.ArenaBrand
