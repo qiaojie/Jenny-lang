@@ -1,0 +1,21 @@
+// case: E0106-N7
+// spec: next/05 §4.1（M1）：写权限只随 `borrow(mut) T`——`var` 绑定的只读 guard 写字段同样报 E0106（字段写入与 mut self 方法调用共用 guard 写权限判定）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(h: handle S) -> void ! HandleError {
+  var g: borrow S = h.get()?
+  g.v = 3
+}

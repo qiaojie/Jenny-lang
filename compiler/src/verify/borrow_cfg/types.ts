@@ -29,7 +29,10 @@ export function peelNullable(ty: CoreType): CoreType {
 /** 方法接收者与字段访问脱一层壳（core/02 §2.5）。 */
 export function autoDeref(ty: CoreType): CoreType {
   const t = peelNullable(ty);
-  return t.kind === "star" ? peelNullable(t.inner) : t;
+  if (t.kind === "star") return peelNullable(t.inner);
+  // `borrow T` / `borrow(mut) T`（guard）透明投射：成员与方法落到 `T`（next/05 §4.1）；句柄 `handle T` 不脱壳（P-20 裁定 4）
+  if (t.kind === "name" && (t.name === GUARD_READ || t.name === GUARD_MUT) && t.args[0] !== undefined) return peelNullable(t.args[0]);
+  return t;
 }
 
 export function named(ty: CoreType): string | null {

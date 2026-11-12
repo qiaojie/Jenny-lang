@@ -1,0 +1,18 @@
+// case: E0106-N11
+// spec: next/05 §4.1（M1）：默认只读借入的 `g: borrow(mut) S` 只能读 `T`，调 `mut self` 报 E0106（与总则一致）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(g: borrow(mut) S) -> void { g.wr() }

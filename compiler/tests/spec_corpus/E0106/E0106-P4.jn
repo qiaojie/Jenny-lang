@@ -1,0 +1,38 @@
+// case: E0106-P4
+// spec: next/05 §4.1（M1，E0106-N5～N12、E0211-N21～N23 的同构正例）：只读 guard 读字段、调 `self` 方法（含 trait / 泛型的 `self` 方法不涉及）；`var` 绑定的写 guard、`mut` / `own` 形参的写 guard 写字段、调 `mut self` 方法（含 trait 与泛型方法、经字段路径）；`own` 移交 guard 给另一个绑定
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn readOnly(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.rd() + g.v
+}
+fn varMut(h: handle S) -> void ! HandleError {
+  var g: borrow(mut) S = h.get_mut()?
+  g.wr()
+  g.tw()
+  g.gen(1)
+  g.v = 3
+}
+fn paramMut(mut g: borrow(mut) S) -> void { g.wr()
+  g.v = 4 }
+fn paramOwn(own g: borrow(mut) S) -> void { g.wr() }
+fn nested(mut g: borrow(mut) O) -> void { g.s.wr()
+  g.s.v = 1 }
+fn moved(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  val k: borrow S = own g
+  return k.rd()
+}

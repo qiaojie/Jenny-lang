@@ -36,6 +36,8 @@ import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
   assocFnCandidate,
   autoDeref,
+  GUARD_MUT,
+  GUARD_READ,
   builtinSig,
   calleeClosureSig,
   elemType,
@@ -986,6 +988,15 @@ class Checker {
     }
     if (!b.mutable) {
       this.err(E0106, st.span, `不能给只读绑定 ${st.base} 赋值`);
+      return;
+    }
+    // 经只读 guard `borrow T` 写字段（含 `var` 绑定的只读 guard）：写权限只随 `borrow(mut) T`（next/05 §4.1；与 mut self 方法调用共用 guardAccess）
+    if ((st.fields.length > 0 || st.indexed) && this.guardAccess(
+      st.fields.reduce<BcExpr>(
+        (t, f) => ({ kind: "field", target: t, name: f, optional: false, span: st.span }),
+        st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span },
+      ), false) === "read") {
+      this.err(E0106, st.span, `不能经只读 guard ${st.base} 写字段（写要 borrow(mut) T，next/05 §4.1）`);
       return;
     }
     // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定）
@@ -2169,6 +2180,8 @@ class Checker {
       case "star": {
         // S1.3：star{closure} 即 `heap fn`、star{dyn} 即 `heap dyn`——擦除载体（拥有位），非借用视图
         const pk = peelNullable(ty.inner);
+        // 台账 D89 后半：`heap T?`（直接内层是 `T?`）已按 E0304 拒绝，不再因为内层的视图性多报一个不相干的 E0203（`heap str?`、内层是含视图的结构体）
+        if (ty.inner.kind === "nullable") return;
         if (pk.kind !== "closure" && !this.isDynTy(pk) && isViewTy(ty.inner)) {
           this.err(E0203, span, "视图不得驻留堆上（heap 视图禁构造）");
         }
@@ -2470,10 +2483,50 @@ class Checker {
     return peelNullable(ty).kind === "star";
   }
 
+  /**
+   * 经 guard 访问的写权限判定（next/05 §4.1，S2.2-1 返工 M1）——字段写入与方法接收者共用这一处：沿位置路径找 guard，
+   * 路径上任何一个只读 guard `borrow T` 都不许写（"read"）；只有写 guard `borrow(mut) T` 时写权限随绑定（"mut"，调用方再查绑定可变性）；
+   * 路径上没有 guard 返回 null。`includeTail`：位置自身的类型也算（方法接收者本身是 guard：方法作用在它指向的对象上）；字段写入的位置自身是字段，不算
+   */
+  private guardAccess(e: BcExpr, includeTail: boolean): "read" | "mut" | null {
+    let kind: "read" | "mut" | null = null;
+    const note = (ty: CoreType | null): void => {
+      if (ty === null || ty.kind !== "name") return;
+      if (ty.name === GUARD_READ) kind = "read";
+      else if (ty.name === GUARD_MUT && kind === null) kind = "mut";
+    };
+    const path = this.rootPath(e);
+    if (path === null) {
+      if (includeTail) note(this.tyOf(e));
+      return kind;
+    }
+    const b = this.lookup(path.name);
+    let ty: CoreType | null = b?.ty ?? null;
+    for (const f of path.fields) {
+      note(ty);
+      ty = ty === null ? null : this.fieldType(ty, f);
+    }
+    if (includeTail) note(ty);
+    return kind;
+  }
+
   private checkReceiver(expr: BcExpr, mode: ParamMode): void {
     if (this.alreadyMoved(expr)) {
       this.err(E0201, expr.span, "接收者已移交");
       return;
+    }
+    // guard 作接收者（经 guard 的透明投射）：`own self` 一律 E0211（guard 只持有表项的借用锁，不能把对象移出句柄表）；
+    // `mut self` 要写权限——只读 guard 不行，写 guard 随绑定（`val` / 默认只读形参不可写，由下面的 placeMutable 判）
+    const viaGuard = this.guardAccess(expr, true);
+    if (viaGuard !== null) {
+      if (mode === "own") {
+        this.err(E0211, expr.span, "经 guard 调用 own self 方法会把对象移出句柄表（guard 只持有借用锁，next/05 §4.1）");
+        return;
+      }
+      if (mode === "mut" && viaGuard === "read") {
+        this.err(E0106, expr.span, "只读 guard `borrow T` 不能调用 mut self 方法（写权限随 borrow(mut) T 的绑定，next/05 §4.1）");
+        return;
+      }
     }
     if (mode === "own") {
       // 非位置接收者（调用结果等）在调用处已经求过值（checkCallModes 先于预约域求），这里只处理位置；再求一次会把里面的
@@ -2564,6 +2617,10 @@ class Checker {
         if (payload !== null) {
           this.evalSiblings(call.args.map((a) => ({ expr: a.expr, mode: a.mode, span: a.span })));
           return;
+        }
+        // 接收者经 guard 而方法签名解析不出：接收者权限（mut self / own self）判不了，不能静默放行——记能力缺口（E34 门禁在被接受单元里要求为 0）
+        if (target !== null && call.callee.kind === "field" && this.guardAccess(target, true) !== null) {
+          skip("E0106-guard", "capability", `${call.span.file}:${call.span.startLine} [guard 接收者的方法签名解析不出，接收者权限未判]`);
         }
         if (target !== null) this.checkExpr(target);
         for (const a of call.args) this.checkExpr(a.expr);

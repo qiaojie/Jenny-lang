@@ -1,0 +1,21 @@
+// case: E0211-N21
+// spec: next/05 §4.1、P-20 裁定 4（S2.2-1 返工 M1，验收报告的程序）：经只读 guard 调 `own self` 方法报 E0211——guard 只持有表项的借用锁，不能把对象移出句柄表
+// expect: E0211
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.eat()
+}

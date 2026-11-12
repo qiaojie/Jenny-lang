@@ -1,0 +1,21 @@
+// case: E0106-N6
+// spec: next/05 §4.1（M1）：`val` 绑定的写 guard `borrow(mut) T` 不可写，调 `mut self` 方法同样报 E0106（与写字段同码，E0106-N7 的方法版）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(h: handle S) -> void ! HandleError {
+  val g: borrow(mut) S = h.get_mut()?
+  g.wr()
+}

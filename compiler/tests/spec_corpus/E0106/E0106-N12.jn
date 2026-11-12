@@ -1,0 +1,18 @@
+// case: E0106-N12
+// spec: next/05 §4.1（M1）：复合赋值经只读 guard 同判
+// expect: E0106
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(mut g: borrow S) -> void { g.v += 1 }

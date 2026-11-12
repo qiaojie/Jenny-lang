@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
-import { checkBuiltins, parseBuiltinRegistry } from "../../src/sema/builtin_sync.ts";
+import { checkBuiltins, handleMethodEntries, parseBuiltinRegistry } from "../../src/sema/builtin_sync.ts";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -881,24 +881,24 @@ test("P-20 §3.4 drops 契约标记：Vec<T> / SlotBuf<T> / T? 的每个 mut sel
   assert.equal(parseBuiltinRegistry(md).methodRows.filter((r) => r.rawHost.includes("Vec<T>") && /\(self\b/.test(r.rawParams)).length > 0, true);
 });
 
-test("S2.2-1 句柄内建方法闭集（verify/handle_builtins.ts）与 next/10 表 4 阶段 2 行逐项一致：名字、主柄 / 弱柄归属、返回形态；已放开的阶段 2 内建错误 HandleError 的变体与 next/10 表 2 一致", () => {
+test("S2.2-1 返工 m1：句柄内建方法闭集由 builtin-sync 从 next/10 表 4 阶段 2 行导出（生成物 STAGE2_HANDLE_METHODS），检查器不手写；已放开的阶段 2 内建错误 HandleError 的变体与表 2 一致", () => {
   const md = readFileSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), "utf8");
   const reg = parseBuiltinRegistry(md);
-  const hostOf = (r: { readonly rawHost: string }): string => r.rawHost.replace(/`/g, "").trim();
-  const rows = reg.methodRows.filter((r) => r.stage === 2 && (hostOf(r) === "handle(own) T" || hostOf(r) === "handle T"));
-  const fromReg = new Map<string, Map<string, string>>(); // 宿主 → 方法名 → 返回单元格
-  for (const r of rows) {
-    const m = fromReg.get(hostOf(r)) ?? new Map<string, string>();
-    for (const n of r.rawMethods) m.set(n, r.rawRet.replace(/`/g, "").trim());
-    fromReg.set(hostOf(r), m);
-  }
-  const retCell = { weak: "handle T", guard: "borrow T ! HandleError", guard_mut: "borrow(mut) T ! HandleError", bool: "bool" } as const;
-  for (const [host, table] of [["handle(own) T", OWNER_HANDLE_METHODS], ["handle T", WEAK_HANDLE_METHODS]] as const) {
-    const reg1 = fromReg.get(host) ?? new Map<string, string>();
-    assert.deepEqual([...table.map((m) => m.name)].sort(), [...reg1.keys()].sort(), `${host} 的方法名集合与 next/10 一致`);
-    for (const m of table) assert.equal(reg1.get(m.name), retCell[m.ret], `${host}.${m.name} 的返回形态与 next/10 一致`);
-  }
-  // 已放开的阶段 2 内建错误：变体来自 next/10 表 2（生成物 BUILTIN_ERRORS_ALL），不另写一份
+  // 表里每个阶段 2 句柄方法都在两张分桶表里（名字、返回形态、实参），反过来也一样
+  const fromReg = handleMethodEntries(reg).map((m) => `${m.host}.${m.name}:${m.ret}:${m.otherArg}`).sort();
+  const fromTables = [
+    ...OWNER_HANDLE_METHODS.map((m) => `handle(own) T.${m.name}:${m.ret}:${m.otherArg}`),
+    ...WEAK_HANDLE_METHODS.map((m) => `handle T.${m.name}:${m.ret}:${m.otherArg}`),
+  ].sort();
+  assert.deepEqual(fromTables, fromReg);
+  assert.deepEqual(OWNER_HANDLE_METHODS.map((m) => m.name).sort(), ["get", "get_mut", "is_borrowed", "weak"]);
+  assert.deepEqual(WEAK_HANDLE_METHODS.map((m) => m.name).sort(), ["eq", "get", "get_mut", "is_borrowed"]);
+  assert.equal(OWNER_HANDLE_METHODS.find((m) => m.name === "get")?.ret, "guard");
+  assert.equal(WEAK_HANDLE_METHODS.find((m) => m.name === "eq")?.otherArg, true);
+  // 登记里出现认不出的返回形态时，生成器抛错而不是静默漏行
+  const bad = md.replace("| `handle T` | `get` |", "| `handle T` | `get` |").replace(/(\| `handle T` \| `is_borrowed` \|[^\n]*?\| `)bool(` \|)/, "$1u8$2");
+  assert.notEqual(bad, md);
+  assert.throws(() => handleMethodEntries(parseBuiltinRegistry(bad)), /不在已知形态里/);
   const he = BUILTIN_ERRORS_ACTIVE.find((e) => e.name === "HandleError");
   assert.ok(he !== undefined && STAGE2_OPENED_ERRORS.has("HandleError"));
   assert.deepEqual([...he.variants], ["Invalid", "Borrowed"]);

@@ -1,0 +1,8 @@
+// case: E0304-N10
+// spec: next/00 §1.7.1 第 1 条、台账 D89 后半：`heap str?` 的直接内层是 `T?`，只报 E0304，不因内层 `str` 的视图性多报一个不相干的 E0203
+// expect: E0304
+// mode: run
+// milestone: M5
+
+
+fn f(h: heap str?) -> void { }

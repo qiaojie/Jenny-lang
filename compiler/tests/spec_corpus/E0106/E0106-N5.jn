@@ -1,0 +1,21 @@
+// case: E0106-N5
+// spec: next/05 §4.1（S2.2-1 返工 M1，验收报告的程序）：只读 guard `borrow T` 调 `mut self` 方法报可变性错误 E0106——只读 guard 可以同时有多个，经它写就破坏运行期借用计数的前提
+// expect: E0106
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(h: handle S) -> void ! HandleError {
+  val g: borrow S = h.get()?
+  g.wr()
+}

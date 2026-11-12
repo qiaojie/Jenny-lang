@@ -1,0 +1,9 @@
+// case: E0304-N11
+// spec: next/00 §1.7.1 第 1 条、台账 D89 后半：`heap V?`（`V` 是含视图字段的结构体）同样只报 E0304
+// expect: E0304
+// mode: run
+// milestone: M5
+
+
+struct V { s: str }
+fn f(h: heap V?) -> void { }

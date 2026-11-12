@@ -483,6 +483,64 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
   }
 ];
 
+/** 阶段 2 句柄方法行（next/10 表 4 的 `handle(own) T` / `handle T`）：检查器的句柄方法闭集由此生成，不手写（S2.2-1 返工 m1） */
+export interface GenHandleMethod {
+  readonly host: "handle(own) T" | "handle T";
+  readonly name: string;
+  readonly ret: "weak" | "guard" | "guard_mut" | "bool";
+  readonly otherArg: boolean;
+}
+export const STAGE2_HANDLE_METHODS: readonly GenHandleMethod[] = [
+  {
+    "host": "handle(own) T",
+    "name": "weak",
+    "ret": "weak",
+    "otherArg": false
+  },
+  {
+    "host": "handle(own) T",
+    "name": "get",
+    "ret": "guard",
+    "otherArg": false
+  },
+  {
+    "host": "handle(own) T",
+    "name": "get_mut",
+    "ret": "guard_mut",
+    "otherArg": false
+  },
+  {
+    "host": "handle(own) T",
+    "name": "is_borrowed",
+    "ret": "bool",
+    "otherArg": false
+  },
+  {
+    "host": "handle T",
+    "name": "get",
+    "ret": "guard",
+    "otherArg": false
+  },
+  {
+    "host": "handle T",
+    "name": "get_mut",
+    "ret": "guard_mut",
+    "otherArg": false
+  },
+  {
+    "host": "handle T",
+    "name": "is_borrowed",
+    "ret": "bool",
+    "otherArg": false
+  },
+  {
+    "host": "handle T",
+    "name": "eq",
+    "ret": "bool",
+    "otherArg": true
+  }
+];
+
 export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
   {
     "name": "BoundsError",

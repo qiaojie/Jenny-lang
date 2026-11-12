@@ -1,0 +1,18 @@
+// case: E0211-N23
+// spec: next/05 §4.1（M1）：`own g: borrow(mut) S` 形参持有 guard，仍不能经它调 `own self`
+// expect: E0211
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(own g: borrow(mut) S) -> i64 { return g.eat() }

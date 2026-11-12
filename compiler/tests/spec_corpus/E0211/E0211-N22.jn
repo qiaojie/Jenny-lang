@@ -1,0 +1,21 @@
+// case: E0211-N22
+// spec: next/05 §4.1（M1）：写 guard 也不行——`var g: borrow(mut) S` 调 `own self` 报 E0211（写权限不等于移出权限）
+// expect: E0211
+// mode: run
+// milestone: M5
+
+
+struct S { v: i64 }
+struct O { s: S, k: i64 }
+trait T { fn tw(mut self) -> void }
+impl S {
+  fn rd(self) -> i64 { return self.v }
+  fn wr(mut self) -> void { self.v = 1 }
+  fn eat(own self) -> i64 { return self.v }
+  fn gen<U>(mut self, u: U) -> void { self.v = 2 }
+}
+impl T for S { fn tw(mut self) -> void { self.v = 3 } }
+fn f(h: handle S) -> i64 ! HandleError {
+  var g: borrow(mut) S = h.get_mut()?
+  return g.eat()
+}

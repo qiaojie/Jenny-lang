@@ -644,6 +644,31 @@ export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAM
 
 const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T1, T2, ...)", "dyn Trait", "heap T"]);
 
+/**
+ * 阶段 2 句柄行（next/10 表 4 的 `handle(own) T` / `handle T`）→ 检查器用的方法闭集（S2.2-1 返工 m1）。
+ * 返回形态只认登记过的四种单元格，认不出的行直接抛错——登记新形态要同时扩这里，不会静默漏掉。
+ */
+export function handleMethodEntries(reg: ParsedBuiltinRegistry): { host: string; name: string; ret: string; otherArg: boolean }[] {
+  const RET: Record<string, string> = {
+    "handle T": "weak",
+    "borrow T ! HandleError": "guard",
+    "borrow(mut) T ! HandleError": "guard_mut",
+    bool: "bool",
+  };
+  const out: { host: string; name: string; ret: string; otherArg: boolean }[] = [];
+  for (const r of reg.methodRows) {
+    const host = r.rawHost.replace(/`/g, "").trim();
+    if (r.stage !== 2 || (host !== "handle(own) T" && host !== "handle T")) continue;
+    const ret = RET[r.rawRet.replace(/`/g, "").replace(/\*\(.*$/, "").trim()];
+    if (ret === undefined) throw new Error(`builtin-sync：句柄方法 ${host}.${r.rawMethods.join("/")} 的返回单元格 ${r.rawRet} 不在已知形态里`);
+    const params = r.rawParams.replace(/`/g, "").trim();
+    const otherArg = /^\(self, other: handle T\)/.test(params);
+    if (!otherArg && !/^\(self\)/.test(params)) throw new Error(`builtin-sync：句柄方法 ${host}.${r.rawMethods.join("/")} 的形参单元格 ${r.rawParams} 不在已知形态里`);
+    for (const m of r.rawMethods) out.push({ host, name: m, ret, otherArg });
+  }
+  return out;
+}
+
 export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
   const stage1Types = reg.types.filter((t) => t.stage === 1);
   const stage1Errors = reg.errors.filter((e) => e.stage === 1);
@@ -803,6 +828,15 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
       null,
       2,
     )};`,
+    "",
+    "/** 阶段 2 句柄方法行（next/10 表 4 的 `handle(own) T` / `handle T`）：检查器的句柄方法闭集由此生成，不手写（S2.2-1 返工 m1） */",
+    "export interface GenHandleMethod {",
+    "  readonly host: \"handle(own) T\" | \"handle T\";",
+    "  readonly name: string;",
+    "  readonly ret: \"weak\" | \"guard\" | \"guard_mut\" | \"bool\";",
+    "  readonly otherArg: boolean;",
+    "}",
+    `export const STAGE2_HANDLE_METHODS: readonly GenHandleMethod[] = ${JSON.stringify(handleMethodEntries(reg), null, 2)};`,
     "",
     `export const BUILTIN_ERRORS: readonly GenBuiltinError[] = ${JSON.stringify(
       stage1Errors.map((e) => ({

@@ -19,7 +19,7 @@
    * 用户包对名义内建类型（`Vec`、`String`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 五大自动标记特征（`TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）编写固有 `impl` 在语法层报 **`E0105_PARSE_ERROR`**；
    * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`；构造目标 `[2]i32`、`[]i32`、`(i32, i32)` 等按 [next/01 §1.5](../next/01_traits_and_generics.md) IT-1/IT-2 判定良构与实例适用性）。
 4. **机器生成 Schema 与阶段过滤规则**：
-   * 四张表均包含 **`状态`（`现行` | `vnext`）** 与 **`实施阶段 / 依赖提案`** 列。`builtin-sync` 仅将阶段 1 条目导出为阶段 1 生成物；归属阶段 2+ 的条目（如表 2 中的 `ArenaError`、`HandleError`）在阶段 1 仅保留登记而不进入阶段 1 默认可见集；
+   * 四张表均包含 **`状态`（`现行` | `vnext`）** 与 **`实施阶段 / 依赖提案`** 列。`builtin-sync` 仅将阶段 1 条目导出为阶段 1 生成物（例外：表 4 里阶段 2 的 `handle(own) T` / `handle T` 方法行导出为 `STAGE2_HANDLE_METHODS`，检查器的句柄方法闭集由它生成，2026-11-12 `S2.2-1` 返工；返回 / 形参单元格认不出时生成器报错）；归属阶段 2+ 的条目（如表 2 中的 `ArenaError`、`HandleError`）在阶段 1 仅保留登记而不进入阶段 1 默认可见集；
    * **`drops(...)` 契约标记**（P-20 §3.4，核心规则见 [core/04 §5.2](../core/04_errors_and_effects.md) 的 `DropEff`）：元素可能 `NeedsDrop` 的内建容器（`Vec<T>`、`SlotBuf<T>`、`T?`）的每个 `mut self` 方法，契约列必须写明 `drops(T)`（该方法会析构元素，如 `clear`、`truncate`）或 `drops(—)`（不析构元素，如 `push`、`pop`、`remove`、`take`——返回的元素交给调用方，由调用方的析构点计入），漏写由 `builtin-check` 拒绝；标记不进入生成物的 `requires` / `ensures` 契约；
    * 表 4 采用**一行一签名**或**齐次标量族笛卡尔积展开**（`isize` 与 `usize` 作为 `@builtin(target_alias)` 平台字长透明类型别名，自动继承目标定宽整数类型的全部常量、方法与 Trait）。
 
