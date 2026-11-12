@@ -7,10 +7,13 @@
 | 任务 ID | 接手方 | 对应形式化切片 | 助攻主线切片 | 交接文档 | 当前状态 |
 | :--- | :---: | :---: | :---: | :--- | :---: |
 | `T-20261111-formal-f1-f2` | `grok-impl` | `F1` + `F2` | `S2.2-0` + `S2.2`（`handle` / `borrow` / `rcheck`） | [`T-20261111-formal-f1-f2.md`](./T-20261111-formal-f1-f2.md) | ❌ 验收不通过（已由下条返工收口） |
-| `T-20261112-formal-f1-f2-fix` | `grok-impl` | `F1` + `F2` 返工 | `S2.2-0` + `S2.2`（修复多槽 `HandleTable`、`Deferred` 禁新借、读写互斥、擦除 `DropEff`） | [`T-20261112-formal-f1-f2-fix.md`](./T-20261112-formal-f1-f2-fix.md) | ✅ 已验收 |
+| `T-20261112-formal-f1-f2-fix` | `grok-impl` | `F1` + `F2` 返工 | `S2.2-0` + `S2.2`（修复多槽 `HandleTable`、`Deferred` 禁新借、读写互斥、擦除 `DropEff`） | [`T-20261112-formal-f1-f2-fix.md`](./T-20261112-formal-f1-f2-fix.md) | ✅ 已验收（`antigravity`）；⚠️ 独立评审有 Major 待用户裁定 |
 | `T-20261111-formal-f3` | `grok-impl` | `F3` | `S2.3`（`arena` / `KR` / 品牌检查消除） | [`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md) | ❌ 验收不通过（已由下条返工收口） |
-| `T-20261112-formal-f3-fix` | `grok-impl` | `F3` 返工 | `S2.3`（生成式品牌不变式、真实别名写故障语义、两槽 `ArenaTable`、`P-07` 载荷门禁） | [`T-20261112-formal-f3-fix.md`](./T-20261112-formal-f3-fix.md) | ✅ 已验收 |
-| `T-20261111-formal-f4-f5` | `grok-impl` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | 📋 待执行 |
+| `T-20261112-formal-f3-fix` | `grok-impl` | `F3` 返工 | `S2.3`（生成式品牌不变式、真实别名写故障语义、两槽 `ArenaTable`、`P-07` 载荷门禁） | [`T-20261112-formal-f3-fix.md`](./T-20261112-formal-f3-fix.md) | ✅ 已验收（`antigravity`）；⚠️ 独立评审查出 2 项 Blocker，由下条返工 |
+| `T-20261112-formal-f3-fix2` | `grok-impl` | `F3` 二次返工 | `S2.3`（写入与复制读校验当前指针代际、类型混淆故障的可达出口） | [`T-20261112-formal-f3-fix2.md`](./T-20261112-formal-f3-fix2.md) | 📋 待执行 |
+| `T-20261111-formal-f4-f5` | `grok-impl` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | 📋 待执行（建议等评审报告 §4 裁定后开工） |
+
+> **独立评审（2026-11-12，`claude-acceptance`）**：[`2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md)——`F3` 2 项 Blocker、`F1`～`F3` 5 项 Major；Major-1（静态检查与运行期揉在同一状态机）等用户裁定。
 
 ## `grok-impl` 执行环境与提交备忘
 
