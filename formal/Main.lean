@@ -138,9 +138,25 @@ def main : IO Unit := do
       f2ok := false
 
   IO.println ""
-  if allOk && f1ok && f2ok then
+  IO.println "--- [5] Required probe names ---"
+  let mut reqOk := true
+  for name in requiredF1 do
+    if f1Probes.any (fun p => p.1 == name && p.2) then
+      IO.println s!"[PASS] required {name}"
+    else
+      IO.println s!"[MISSING] {name}"
+      reqOk := false
+  for name in requiredF2 do
+    if f2Probes.any (fun p => p.1 == name && p.2) then
+      IO.println s!"[PASS] required {name}"
+    else
+      IO.println s!"[MISSING] {name}"
+      reqOk := false
+
+  IO.println ""
+  if allOk && f1ok && f2ok && reqOk then
     IO.println "========================================================================"
-    IO.println "  F0 17/17 AND F1/F2 PROBES PASSED"
+    IO.println s!"  F0 17/17 AND F1 {f1Probes.length}/{f1Probes.length} F2 {f2Probes.length}/{f2Probes.length} PROBES PASSED"
     IO.println "========================================================================"
   else
     IO.println "VERIFICATION SUITE FAILED!"

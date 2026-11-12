@@ -711,7 +711,7 @@ def unfold (env : AliasEnv) : STy → STy
 
 inductive PDiag where
   | E0202 | E0203 | E0211 | E0221 | E0227 | E0106
-  | E0301 | E0304 | E0305 | E0323 | E0326 | E0327 | E0331 | E0335 | E0339 | E0516 | E0704
+  | E0301 | E0302 | E0304 | E0305 | E0323 | E0326 | E0327 | E0331 | E0335 | E0339 | E0516 | E0704
   | stage4Raw
   | gapAtomicScalar
   deriving DecidableEq, Repr, Inhabited
@@ -811,9 +811,11 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
       else if ctor == "shared" || ctor == "sharedWeak" then sharedHere
       else none
 
-/-- 外层 `?`。合法：`heap`、`gc`、`arena('a)`、`handle(own)`、`raw`（P20-R6）。 -/
+/-- 外层 `?`。合法：`heap`、`gc`、`arena('a)`、`handle(own)`、`raw`（P20-R6）。
+    可空再套可空（`T?`、`heap?`、`gc?`、`handle(own)?`）是 `E0302`，先于引用嵌套 `E0304`。 -/
 def optOuter (phase : CheckPhase) (inner : STy) : Option PDiag :=
   match inner with
+  | .opt _ | .heapOpt _ | .gcOpt _ | .handleOwnOpt _ => some .E0302
   | .heap _ | .gc _ | .arenaBrand _ | .handleOwn _ | .raw _ => none
   | .handle _ => some .E0301
   | .arena _ | .arenaMut _ | .arenaStr => some .E0331
@@ -1061,10 +1063,48 @@ def dropEff : STy → List Effect
   | .heap t | .heapOpt t | .vec t | .handleOwn t | .handleOwnOpt t => dropEff t
   | _ => []
 
-/-- `gc` / `shared` / 擦除构造的载荷效果记在构造点，不进入持有者的 `dropEff`。 -/
+/-- `gc` / `shared` 的载荷效果记在构造点，不进入持有者的 `dropEff`。
+    `shared(weak)` 不构造 `T`，收费为空。 -/
 def constructCharge : STy → List Effect
-  | .gc t | .gcOpt t | .shared _ t | .sharedWeak _ t => dropEff t
+  | .gc t | .gcOpt t | .shared _ t => dropEff t
   | _ => []
+
+/-- 构造点与擦除点。擦除后的载体（`heap dyn` / `gc dyn` / `heap fn` / `gc fn`，
+    以及 `gc` / `shared` 持有者）自己的 `dropEff` 不含载荷，载荷记在本事件上。 -/
+inductive Construct where
+  | newGc (t : STy)
+  | newShared (m : SharedMode) (t : STy)
+  | eraseHeapDyn (t : STy)
+  | eraseGcDyn (t : STy)
+  | newHeapFn (env : STy)
+  | newGcFn (env : STy)
+  deriving DecidableEq, Repr
+
+def constructDrop : Construct → List Effect
+  | .newGc t | .newShared _ t | .eraseHeapDyn t | .eraseGcDyn t => dropEff t
+  | .newHeapFn env | .newGcFn env => dropEff env
+
+def erasedCarrier : Construct → STy
+  | .newGc t => .gc t
+  | .newShared m t => .shared m t
+  | .eraseHeapDyn _ => .heapDyn
+  | .eraseGcDyn _ => .gcDyn
+  | .newHeapFn _ => .heapFn
+  | .newGcFn _ => .gcFn
+
+def runtimeDrop (c : Construct) : List Effect :=
+  constructDrop c
+
+def staticBound (c : Construct) : List Effect :=
+  constructDrop c ++ dropEff (erasedCarrier c)
+
+theorem carrier_drop_empty (c : Construct) : dropEff (erasedCarrier c) = [] := by
+  cases c <;> rfl
+
+/-- 构造 / 擦除点前移的 `dropEff` 是运行期 `T.drop`（或捕获环境 `Env.drop`）的上界。 -/
+theorem erased_construct_dropEff_sound (c : Construct) (e : Effect) :
+    dropEff (erasedCarrier c) = [] ∧ (e ∈ runtimeDrop c → e ∈ staticBound c) := by
+  cases c <;> refine ⟨rfl, ?_⟩ <;> intro h <;> exact List.mem_append_left _ h
 
 inductive Mask where
   | here
@@ -1263,15 +1303,29 @@ theorem ctrl_exit_effects_subset (x : CtrlExit) (τ : STy) (e : Effect) :
 /-! ### 投影、绑定、impl 目标（P20-R4 / R8） -/
 
 inductive Access where
-  | field | method | ownMethod
+  | fieldRead
+  | readMethod
+  | fieldWrite
+  | mutMethod
+  | ownMethod
   deriving DecidableEq, Repr
 
+/-- `borrow` 只读可过，可变访问 `E0106`，`own` 方法 `E0211`。
+    `borrow(mut)` 只读与可变可过，`own` 方法 `E0211`。
+    `handle` / `handle(own)` / `handle(own)?` 不自动脱壳，一律 `E0339`。 -/
 def project (t : STy) (a : Access) : Option PDiag :=
-  match t, a with
-  | .handle _, _ | .handleOwn _, _ => some .E0339
-  | .borrow _, .ownMethod | .borrowMut _, .ownMethod => some .E0211
-  | .borrow _, _ | .borrowMut _, _ => none
-  | _, _ => none
+  match t with
+  | .handle _ | .handleOwn _ | .handleOwnOpt _ => some .E0339
+  | .borrow _ =>
+      match a with
+      | .fieldWrite | .mutMethod => some .E0106
+      | .ownMethod => some .E0211
+      | .fieldRead | .readMethod => none
+  | .borrowMut _ =>
+      match a with
+      | .ownMethod => some .E0211
+      | .fieldRead | .readMethod | .fieldWrite | .mutMethod => none
+  | _ => none
 
 inductive BindMode where
   | val | mut | own
@@ -1371,11 +1425,35 @@ def f1Probes : List (String × Bool) := [
   ("raw dyn = E0304",
     checkNF .source (.raw .dyn) == some .E0304),
   ("P20-R4 no auto unwrap",
-    project (.handle (.scalar .i64)) .field == some .E0339),
+    project (.handle (.scalar .i64)) .fieldRead == some .E0339),
+  ("P20-R4 handle(own) field = E0339",
+    project (.handleOwn (.scalar .i64)) .fieldRead == some .E0339),
+  ("P20-R4 handle(own)? field = E0339",
+    project (.handleOwnOpt (.scalar .i64)) .fieldRead == some .E0339),
   ("P20-R4 borrow own-method = E0211",
     project (.borrow (.scalar .i64)) .ownMethod == some .E0211),
+  ("P20-R4 borrow(mut) own-method = E0211",
+    project (.borrowMut (.scalar .i64)) .ownMethod == some .E0211),
   ("P20-R4 borrow(mut) method ok",
-    project (.borrowMut (.scalar .i64)) .method == none),
+    project (.borrowMut (.scalar .i64)) .readMethod == none),
+  ("borrow(mut) mut-method ok",
+    project (.borrowMut (.scalar .i64)) .mutMethod == none),
+  ("borrow(mut) fieldWrite ok",
+    project (.borrowMut (.scalar .i64)) .fieldWrite == none),
+  ("borrow T fieldRead ok",
+    project (.borrow (.scalar .i64)) .fieldRead == none),
+  ("borrow T fieldWrite = E0106",
+    project (.borrow (.scalar .i64)) .fieldWrite == some .E0106),
+  ("borrow T mut self = E0106",
+    project (.borrow (.scalar .i64)) .mutMethod == some .E0106),
+  ("opt opt = E0302",
+    checkNF .source (.opt (.opt (.scalar .i64))) == some .E0302),
+  ("opt heapOpt = E0302",
+    checkNF .source (.opt (.heapOpt (.scalar .i64))) == some .E0302),
+  ("opt gcOpt = E0302",
+    checkNF .source (.opt (.gcOpt (.scalar .i64))) == some .E0302),
+  ("opt handleOwnOpt = E0302",
+    checkNF .source (.opt (.handleOwnOpt (.scalar .i64))) == some .E0302),
   ("P20-R8 mut borrow = E0106",
     bindBorrow .mut (.borrow (.scalar .i64)) == some .E0106),
   ("P20-R8 impl handle = E0516",
@@ -1394,10 +1472,43 @@ def f1Probes : List (String × Bool) := [
     needsDrop (.vec (.scalar .i64)) && arenaStorable (.vec (.scalar .i64))),
   ("gc construct charges payload",
     dropEff (.gc (.struct [.io] .unit)) == [] &&
-      constructCharge (.gc (.struct [.io] .unit)) == [.io]),
+      constructCharge (.gc (.struct [.io] .unit)) == [.io] &&
+      constructDrop (.newGc (.struct [.io] .unit)) == [.io]),
+  ("sharedWeak construct charges nothing",
+    constructCharge (.sharedWeak .mutex (.struct [.io] .unit)) == []),
+  ("new shared charges payload",
+    constructDrop (.newShared .mutex (.struct [.io] .unit)) == [.io] &&
+      dropEff (.shared .mutex (.struct [.io] .unit)) == []),
+  ("erase heap dyn charges payload",
+    constructDrop (.eraseHeapDyn (.struct [.io] .unit)) == [.io] &&
+      dropEff .heapDyn == []),
+  ("erase gc dyn charges payload",
+    constructDrop (.eraseGcDyn (.struct [.io] .unit)) == [.io] &&
+      dropEff .gcDyn == []),
+  ("new heap fn charges env",
+    constructDrop (.newHeapFn (.struct [.io] .unit)) == [.io] &&
+      dropEff .heapFn == []),
+  ("new gc fn charges env",
+    constructDrop (.newGcFn (.struct [.io] .unit)) == [.io] &&
+      dropEff .gcFn == []),
   ("skip mask does not recount",
     runDropMasked .skip (.struct [.io] .unit) == [])
 ]
+
+def requiredF1 : List String := [
+  "borrow T mut self = E0106",
+  "erase heap dyn charges payload",
+  "opt opt = E0302",
+  "opt heapOpt = E0302",
+  "opt gcOpt = E0302",
+  "opt handleOwnOpt = E0302",
+  "sharedWeak construct charges nothing"
+]
+
+def probeHas (ps : List (String × Bool)) (name : String) : Bool :=
+  ps.any (fun p => p.1 == name && p.2)
+
+theorem requiredF1_present : requiredF1.all (probeHas f1Probes) = true := rfl
 
 theorem f1Probes_ok : f1Probes.all (fun p => p.2) = true := rfl
 
