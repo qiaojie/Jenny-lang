@@ -87,7 +87,7 @@
 **第八轮：运行期借用只读化（五条，2026-10-25，用户裁定；[裁定单](../../../plan/archive/arena_stack_batch_decisions.md) §5；增量推演 [09 号](../tests/09_arena_readonly_delta_dry_run.md)）**
 
 34. **非平凡 arena 对象创建后只读**（含带品牌的）：字段在 `new arena(a) T { … }` 初始化时写定；“修改”= 在 arena 中新申请对象并改写 arena **外**的绑定 / 字段（普通静态可变），arena 内对象中的指针不可改，深层替换沿路径重建；旧对象内存到域销毁才回收。理由：运行期借用是逃生手段，写入会带来扩容、元素删除、视图失效等大量边界情形（用户）。
-35. **平凡对象可写**：`T` 满足 `TrivialCopy(T) ∧ ¬IsView(T)`（标量、定长数组、只含这些及 `arena U` / `handle U` 字段的 struct；与 next/07 元素限定同口径）时，经 `arena(mut) T` / `arena(mut, 'a) T` 可写；`arena(mut)` 用于非平凡类型报 `E0323`；经 `arena T` 写入报 `E0324`；**平凡对象不可取视图 / 借用，读字段一律复制**（`E0325`），故写入不查计数、不违反视图冻结；`new arena(a) T` 对平凡 `T` 产出 `arena(mut) T`，`arena(mut) T` 可降级为 `arena T`、反向不可。已知边界：多个 `arena(mut)` 副本在 `mut self` 方法执行期间改写同一对象，只影响读到的值，不造成内存不安全。附带：只含标量与 `arena` 指针的节点可先建后回填边（父指针、CFG 回边）。
+35. **平凡对象可写**：`T` 满足 `TrivialCopy(T) ∧ ¬IsView(T)`（标量、定长数组、只含这些及 `arena U` / 弱柄 `handle U` 字段的 struct；与 next/07 元素限定同口径）时，经 `arena(mut) T` / `arena(mut, 'a) T` 可写；`arena(mut)` 用于非平凡类型报 `E0323`；经 `arena T` 写入报 `E0324`；**平凡对象不可取视图 / 借用，读字段一律复制**（`E0325`），故写入不查计数、不违反视图冻结；`new arena(a) T` 对平凡 `T` 产出 `arena(mut) T`，`arena(mut) T` 可降级为 `arena T`、反向不可。已知边界：多个 `arena(mut)` 副本在 `mut self` 方法执行期间改写同一对象，只影响读到的值，不造成内存不安全。附带：只含标量与 `arena` 指针的节点可先建后回填边（父指针、CFG 回边）。
 36. **域级计数只剩读者**：表项 `borrow` 为读者数；读者之间不冲突，唯一用途是第 27 条的销毁检查（参数直通返回的交接已于 2026-10-28 删除，M-K1-09）；第三轮第 12 条的写者协议废止。
 37. **容器冻结进 arena**：`Vec` 值进入 arena（作为对象 `new arena(a) own v`，或作为 arena 对象的字段）时，元素整体搬进 arena 内新分配的缓冲区，此后只读；元素需要析构时登记清理链，域销毁时析构；`String` 字段维持原表示（堆缓冲区 + RC，经清理链释放），不新增表示形态。§8.2 三级扩容 / Spill 降级协议与 §2 提前 `drop` 幂等摘除删除；容器在堆上构造好再冻结。
 38. **收口**：08 号推演 D-3（域级粒度误报面）随第 34–36 条消失；第七轮复查中的 AR-5 原案（所有类型可 `arena(mut)`）被第 35 条取代；附录第 6、11 条关闭，第 20 条按第 37 条改写。
@@ -97,7 +97,7 @@
 39. **`ArenaStorable(T) ⟹ ¬NeedsDrop(T) ∧ ¬GcTrace(T)`**（2026-10-26 勘误：等式只描述原值类型；冻结 `Vec<U>` 按搬入 arena 后的存储形态判定，原值 `Vec` 属 `UniqueMove` 不满足等式。2026-10-26 全量推演 C-31：改为单向，形式定义以 §6.2 末段的结构归纳为准，归纳基例含 `gc(weak) U`、不含 `raw U`）：arena 对象及其字段只能是不需要析构、不含 `gc` 内容的类型——标量、定长数组、`arena U`、`handle U`、`T?` 等平凡值及只含这些的 struct；`str` / `[]T` 视图字段（源须比域长寿，`E0203`）；元素满足 `ArenaStorable` 的冻结 `Vec<U>`（缓冲区在 arena 内，arena 对象从不单独析构，故无需析构）。禁止 `String`、`heap U`、`borrow T`、`shared(m) T`、自定义 `drop` 的类型与含 `gc U` 的类型；违者在 `new arena(a) T` 与 `arena T` 类型出现处报 `E0327`。理由：域整体回收若还要逐对象析构，arena 的批量回收价值即失（用户）。
 40. **域销毁不执行任何析构**：销毁序缩为“检查读者计数 → `gen++` → 释放全部块”，成本只与块数有关；清理链 `cleanup_head`、清理节点、销毁期 `in_finalizer` 守卫与 `E0213` 的 arena 投影删除——域销毁时不运行用户代码。
 41. **arena 与 gc 解耦**：arena 内无 `gc` 内容，`gc_trace_head` 追踪链与首块头部内嵌的复合根删除，arena 不再是 next/03 §3.2 的复合根宿主（第 3 类移除）；反方向（`gc` 对象字段持 `arena T`）不变（§6.1）；附录第 1 条（销毁跳过逐对象级联的完备性）随之关闭，不再依赖 next/03 回收路线。
-42. **取代**：第八轮第 37 条中“元素需要析构时登记清理链”“`String` 字段维持堆缓冲区 + RC”两句作废；需要拥有资源的数据放在 arena 外，以 `handle T` 或侧表关联；文本优先用指向源缓冲区的 `str` 视图或驻留表 ID。
+42. **取代**：第八轮第 37 条中“元素需要析构时登记清理链”“`String` 字段维持堆缓冲区 + RC”两句作废；需要拥有资源的数据放在 arena 外，以弱柄 `handle T`（主柄 `handle(own) T` 留在 arena 外管理寿命）或侧表关联；文本优先用指向源缓冲区的 `str` 视图或驻留表 ID。
 
 **第十轮：arena 字符串（两条，2026-10-25，用户裁定；[裁定单](../../../plan/archive/arena_stack_batch_decisions.md) §7）**
 
@@ -545,10 +545,11 @@ pub fn parse_document(src: str) -> Document ! ParseError {
 | `arena U`（同域或他域） | ✅ | 胖指针值存储；失效由解引用校验兜底（跨域先序律静态禁令已废止，§0.3） |
 | 视图（`str` / `[]T`） | ❌ `E0327`（`literal` 除外） | 2026-10-28 改（M-K1-12；core/00 A12）：`ArenaStorable ⟹ ¬IsView`。arena 对象不逐个析构，承载视图会使视图的寿命脱离 `Origin` 约束；文本用 `arena str` |
 | `gc U` | ❌ `E0327` | arena 与 gc 解耦（第九轮第 41 条） |
-| `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表（附录第 2 条关闭） |
+| 弱柄 `handle T` | ✅ | `TrivialCopy`、无析构，域销毁不触及句柄表（附录第 2 条关闭） |
+| 主柄 `handle(own) T` | ❌ `E0327` | `UniqueMove ∧ NeedsDrop`（P-20 `P20-R7`）：arena 整块释放不逐个析构，主柄放进 arena 会使句柄表中的对象泄漏；主柄留在外部容器或栈帧管理寿命，arena 节点只存弱柄 |
 | `borrow T` / `shared(m) T` | ❌ `E0327` | 需要析构（解锁 / RC） |
 
-**`ArenaStorable(T)` 的判定**按结构归纳（这是定义；第 39 条的等式只是推论：满足者必有 $\neg\text{NeedsDrop} \land \neg\text{GcTrace}$，2026-10-26 全量推演 C-31）：标量、`literal`、`arena U`、`arena str`、`handle U`、`gc(weak) U`（`TrivialCopy`、无析构，失效由侧表代际兜底，与 arena 同域；2026-10-26 加入）为基例（视图自 2026-10-28 起不再是基例，`literal` 除外，M-K1-12）；`raw U` 不在基例中，归阶段 4（next/06）；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
+**`ArenaStorable(T)` 的判定**按结构归纳（这是定义；第 39 条的等式只是推论：满足者必有 $\neg\text{NeedsDrop} \land \neg\text{GcTrace}$，2026-10-26 全量推演 C-31）：标量、`literal`、`arena U`、`arena str`、弱柄 `handle U`、`gc(weak) U`（`TrivialCopy`、无析构，失效由侧表代际兜底，与 arena 同域；2026-10-26 加入）为基例；主柄 `handle(own) U` 为 `NeedsDrop`，不在基例中（报 `E0327`）（视图自 2026-10-28 起不再是基例，`literal` 除外，M-K1-12）；`raw U` 不在基例中，归阶段 4（next/06）；struct / enum / 元组 / 定长数组 / `T?` 当且仅当全部成员满足；`Vec<U>` 当且仅当 `U` 满足（冻结形态）；其余类型构造与自定义 `drop` 的类型不满足。检查点：`new arena(a) T` 的 `T`、`arena T` / `arena(mut) T` 类型中的 `T`；源码写出的具体类型在定义处检查，泛型实例化后再检查一次（与 next/00 §1.7.1 两次检查同一时机，10 号推演 D-1），违者均报 `E0327`。
 
 ### 6.3 视图元素容器承载（core/03 §1.3 联动不变）
 
@@ -591,7 +592,7 @@ fn intern_ident(a: BumpArena<'a>, raw: str) -> arena('a) str {
 
 > **本节验证状态**：誊写自 core/00 §7.1；纤程迁移与 `WorkStealing` 于第七轮第 29/32 条关闭。
 
-- **落锤条款（core/00 §7.1）**：托管堆域、`handle T` 句柄表、**Arena 均 `!Send`**——计数非原子、表绑定执行载体；`arena T` 胖指针（`(idx, gen)` 指向本载体的 arena 表）、`BumpArena` 句柄一律不得跨线程；判定见 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 3 行（`¬Send ∧ ¬Sync`，2026-10-25）；
+- **落锤条款（core/00 §7.1）**：托管堆域、`handle(own) T` / `handle T` 句柄表、**Arena 均 `!Send`**——计数非原子、表绑定执行载体；`arena T` 胖指针（`(idx, gen)` 指向本载体的 arena 表）、`BumpArena` 句柄一律不得跨线程；判定见 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表第 3 行（`¬Send ∧ ¬Sync`，2026-10-25）；
 - **非原子性依据（第三轮后加强）**：表项读者计数 `borrow` 为普通非原子指令（§3.2、§4.2），与托管 `rc` 同款前提——跨线程发送即踩穿线程私有不变量；
 - **跨 `.await` 与纤程迁移**（第七轮第 29/32 条，附录第 10 条关闭）：`StrandSerial` 迁移时整个堆域（含 arena 表）随行，挂起帧中的胖指针与 `BumpArena` 仍有效；`mut a` 跨 `.await` 按普通借用规则；
 - **`WorkStealing`**：不拦截任务内创建 arena。任务推导集不含 `AllocGC`、`gc T` 为 `!Send`，任务内 arena 不可能含 `gc` 内容；`BumpArena` / `arena T` 跨 `.await` 使任务帧 `!Send` 而被投递入口拒绝，任务结果要求 `Send` 也带不出 `arena T`——任务内 arena 只在一次连续执行内创建、使用、销毁，使用该 worker 的 arena 表（§3.2）。

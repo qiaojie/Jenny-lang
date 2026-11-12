@@ -329,6 +329,7 @@ const treeOnly: P = (ctx, t) => {
     case "TypeBrand": case "TypeConstArg": return NO;
     case "TypeRef": {
       if (t.ctor === "borrow") return YES; // §5.3 基例：guard
+      if (t.ctor === "handle") return NO; // P-20 §4（next/05 §5.3，P20-R7）：handle(own) T 与 handle T 都非 TreeOnly，句柄表项不进词法树
       if (isErased(t)) return NO; // §4.3 R：擦除点拒绝 TreeOnly 内容
       return treeOnly(ctx, t.inner); // heap U / gc U / shared U 等按实参归纳
     }
@@ -428,7 +429,8 @@ const needsDrop: P = (ctx, t) => {
         case "heap": case "shared": return YES; // 释放堆壳 / RC
         case "gc": return t.params.includes("weak") ? NO : YES; // gc(weak) 是 TrivialCopy（8B entry_idx+gen，0 RC）；强 gc 需 RC 释放
         case "borrow": return YES; // guard 解锁义务视同合成析构
-        case "arena": case "handle": case "raw": return NO; // TrivialCopy
+        case "handle": return t.params.includes("own") ? YES : NO; // P-20：主柄 UniqueMove ∧ NeedsDrop（析构即槽位失效 + 销毁 T）；弱柄 TrivialCopy
+        case "arena": case "raw": return NO; // TrivialCopy
       }
     }
     case "TypeName": {
@@ -459,7 +461,7 @@ const arenaStorable: P = (ctx, t) => {
     case "TypeRef": {
       switch (t.ctor) {
         case "arena": return isErased(t) ? NO : YES; // §6.2 基例；`arena dyn`/`arena fn` 为 E0304 禁用形态
-        case "handle": return YES; // §6.2 基例
+        case "handle": return t.params.includes("own") ? NO : YES; // §6.2 基例：弱柄 TrivialCopy 可入 arena；主柄 NeedsDrop，arena 整块释放不逐个析构（P-20 §4，E0327）
         case "gc": return isErased(t) ? NO : t.params.includes("weak") ? YES : NO; // §6.2 基例含 gc(weak)；gc(weak) dyn 禁用；强 gc E0327
         case "heap": case "borrow": case "shared": case "raw": return NO; // NeedsDrop / GcTrace / 阶段 4
       }
@@ -584,7 +586,8 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
         case "heap": case "borrow": return "unique";
         case "shared": return "shared";
         case "gc": return t.params.includes("weak") ? "trivial" : "shared";
-        case "arena": case "handle": case "raw": return "trivial";
+        case "handle": return t.params.includes("own") ? "unique" : "trivial"; // P-20：主柄 UniqueMove，弱柄 TrivialCopy
+        case "arena": case "raw": return "trivial";
       }
     }
     case "TypeName": {

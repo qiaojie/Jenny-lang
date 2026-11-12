@@ -32,7 +32,7 @@ import type {
 import { lastTypeArgs, typeChildren } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
-import { checkTypeWellformed } from "./type_wellformed.ts";
+import { checkTypeWellformed, E0301 } from "./type_wellformed.ts";
 import { baseIndex, DEFERRED_HOSTS, domainBoundType, isViewType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
 import {
   canonicalTypeParts,
@@ -146,6 +146,7 @@ const FIX: Record<string, string> = {
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
   [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
+  [E0301]: "弱柄 handle T 已内建 null（idx = u32::MAX），去掉 ?：写 handle T；可空主柄写 handle(own)? T。",
   [E0304]: "引用构造器不能源码直接嵌套，直接内层也不能是 T?：想要二级指针或可空值写命名字段包装（如 struct Cell { inner: heap T }）；可空指针写 heap? T。",
   [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。",
   [E0306]: "p 已是 heap T，直接写 own p 即可，不必再包 new heap。",
@@ -1360,7 +1361,12 @@ function nestedRefAfterSubst(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>, 
       }
       return t.segArgs.some((args) => args.some((a) => nestedRefAfterSubst(a, subst, depth + 1)));
     }
-    case "TypeNullable": return nestedRefAfterSubst(t.inner, subst, depth + 1);
+    case "TypeNullable": {
+      // 裁定 P-20 第 6 项（禁止可空 guard）：类型形参被代入成 `borrow U` / `borrow(mut) U` 后得到外层 `borrow? U`（定义处直接写出的已在定义处报 E0304）
+      const inner = unwrap(t.inner);
+      if (inner !== t.inner && isRefCtor(inner) && inner.ctor === "borrow") return true;
+      return nestedRefAfterSubst(t.inner, subst, depth + 1);
+    }
     case "TypeArray": case "TypeSlice": return nestedRefAfterSubst(t.elem, subst, depth + 1);
     case "TypeResult": return nestedRefAfterSubst(t.ok, subst, depth + 1);
     case "TypeTuple": return t.items.some((i) => nestedRefAfterSubst(i, subst, depth + 1));
@@ -2627,6 +2633,18 @@ export function checkDeclRules(
           diag(E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, t.span);
         } else if (nullableInner(t.ctor, innerResolved)) {
           diag(E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`, t.span);
+        }
+      }
+      if (t.kind === "TypeNullable") {
+        // 裁定 P-20 第 6 项（附录 F）：引用构造器外层 `?` 仅对 heap / gc / arena('a) / handle(own) / raw 合法；
+        // `borrow? T`、`borrow(mut)? T`（含分组与别名展开）报 E0304（泛型实参代入后出现的由 nestedRefAfterSubst 报 E0305）
+        const innerResolved = expandTypeAlias(t.inner) ?? t.inner;
+        // 裁定 P-20 第 11 项（别名展开同查）：别名展开后的 `handle? T`（弱柄）同样报 E0301；直接写出的由 type_wellformed 报，这里只补别名路径
+        if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "handle" && !innerResolved.params.includes("own")) {
+          diag(E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null（类型别名展开后同样检查）", t.span);
+        }
+        if (isRefCtor(innerResolved) && innerResolved.ctor === "borrow") {
+          diag(E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / arena('a) / handle(own) / raw 合法）`, t.span);
         }
       }
       if (t.kind === "TypeArray") {

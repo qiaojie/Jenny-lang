@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
-import { checkBuiltins } from "../../src/sema/builtin_sync.ts";
+import { checkBuiltins, parseBuiltinRegistry } from "../../src/sema/builtin_sync.ts";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -855,6 +855,28 @@ enum E { P(u8, u64, u8), Q }
   // 元组与枚举载荷同规则
   assert.deepEqual(evalLayout(ty("(u8, u64, u8)"), ctx64), { size: 16, align: 8 });
   assert.deepEqual(evalLayout(ty("E"), ctx64), { size: 24, align: 8 });
+});
+
+test("P-20 §3.4 drops 契约标记：Vec<T> / SlotBuf<T> / T? 的每个 mut self 方法必须恰有一个 drops(T) 或 drops(—)，漏写、写错、重复都被拒绝", () => {
+  const md = readFileSync(join(root, "docs", "design", "specs", "next", "10_builtins_registry.md"), "utf8");
+  assert.deepEqual(parseBuiltinRegistry(md).violations, [], "现行登记表应零违例");
+  const clearRow = "| `Vec<T>` | `clear` |";
+  assert.ok(md.includes(clearRow));
+  const lineOf = (m: string, key: string): string => m.split("\n").find((l) => l.startsWith(key))!;
+  const clear = lineOf(md, clearRow);
+  const mutate = (line: string): string => md.replace(clear, line);
+  // 漏写
+  const noMark = parseBuiltinRegistry(mutate(clear.replace("<br>`drops(T)`", ""))).violations;
+  assert.equal(noMark.length, 1, noMark.join("\n"));
+  assert.match(noMark[0]!, /Vec<T>\.clear/);
+  // 写错形态
+  const badMark = parseBuiltinRegistry(mutate(clear.replace("`drops(T)`", "`drops(U)`"))).violations;
+  assert.equal(badMark.length, 1, badMark.join("\n"));
+  // 重复
+  const dup = parseBuiltinRegistry(mutate(clear.replace("`drops(T)`", "`drops(T)`<br>`drops(—)`"))).violations;
+  assert.equal(dup.length, 1, dup.join("\n"));
+  // 非 mut self 的方法不要求标记
+  assert.equal(parseBuiltinRegistry(md).methodRows.filter((r) => r.rawHost.includes("Vec<T>") && /\(self\b/.test(r.rawParams)).length > 0, true);
 });
 
 console.log(`\n${passed} passed (builtins)`);

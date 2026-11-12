@@ -205,3 +205,17 @@ test("T4-M4 配对文件门禁：被检 .jn 的配对 .jni 用了 handle 别名�
     assert.equal(run(join(dir, "c.jni")).status, 0);
   });
 });
+
+test("P-20 typeid：主柄 handle(own) S 与弱柄 handle S 是两个类型（无隐式退化），身份键不同", () => {
+  const src = "struct S { x: i64 }\nfn f(a: handle(own) S, b: handle S, c: handle(own) S) -> i64 { return 1 }\n";
+  const parsed = parseSource(src, "p20.jn");
+  const ast = parsed.inputs[0]!.ast;
+  const fn = coreOf(ast).items.find((d) => d.kind === "FnDecl" && d.name === "f");
+  assert.ok(fn !== undefined && fn.kind === "FnDecl");
+  const tys = fn.params.map((p) => p.type as TypeName);
+  const ctx = { structs: new Map(), enums: new Map(), errors: new Map() };
+  const keys = tys.map((t) => canonicalTypeParts(t, ctx).canonicalKey);
+  assert.notEqual(keys[0], keys[1], `主柄与弱柄身份键不应相同：${keys[0]} / ${keys[1]}`);
+  assert.equal(keys[0], keys[2], "同为 handle(own) S 的两处写法身份键相同");
+  assert.ok(keys[0]!.startsWith("handle_own<") && keys[1]!.startsWith("handle<"), `${keys[0]} / ${keys[1]}`);
+});

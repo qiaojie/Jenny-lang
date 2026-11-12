@@ -48,14 +48,15 @@ typedef struct jn_arena_chunk {
 
 ### 2.1 每域统一 `HandleTable` 状态机（对应 [`next/05`](../next/05_handle_and_runtime_borrow.md)）
 
-`handle T` 为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`）。每个执行域维护一张跨类型共享的 `HandleTable`：
+主柄 `handle(own) T` 与弱柄 `handle T` 同为固定 8 字节 `{ idx: u32, gen: u32 }`（`idx == UINT32_MAX` 表示 `null`；2026-11-12 P-20 并入：主柄 `UniqueMove ∧ NeedsDrop` 是表项与对象的唯一所有者，弱柄 `TrivialCopy` 只观察；`invalidate()` 已删除，销毁走主柄析构，见下）。每个执行域维护一张跨类型共享的 `HandleTable`：
 
 ```c
 typedef struct jn_handle_entry {
-    void*    ptr;       // 指向单独分配的对象（已 invalidate 时为 NULL）
+    void*    ptr;       // 指向单独分配的对象（对象释放后为 NULL；Deferred 时仍保留）
     uint32_t gen;       // 代际号（饱和至 JN_GEN_SATURATED 即退役槽位）
     uint32_t type_id;   // 低 32 位类型标识（供跨类型槽位复用后的类型安全校验）
     int32_t  borrow;    // 0: 空闲 | >0: 活跃读守卫数 | -1: 活跃写守卫独占 | INT32_MIN: Drained/正在销毁
+    uint8_t  state;     // Free | Live | Deferred（P-20：主柄已析构、guard 未归还，gen 已递增，对象保留）
 } jn_handle_entry_t;
 ```
 
@@ -67,16 +68,18 @@ typedef struct jn_handle_entry {
   1. 同上校验有效性；
   2. 校验 `entry.borrow == 0`，若 `entry.borrow != 0` 则返回 `err(HandleError.Borrowed)`；
   3. 置 `entry.borrow = -1`，返回可写守卫 `borrow(mut) T`（守卫死亡时恢复 `entry.borrow = 0`）。
-* **`invalidate(h)`（即时回收）**：
-  1. 校验有效性与 `entry.borrow == 0`（若有活跃守卫则返回 `err(HandleError.Borrowed)`）；
-  2. 置 `entry.borrow = INT32_MIN`（防止析构函数重入访问同一句柄！），取出 `void* p = entry.ptr; entry.ptr = NULL`；
-  3. 推进 `entry.gen`（未饱和则回收槽位），随后调用对象的 `drop_fn(p)` 并释放内存。
-* **域退出检查**：执行域销毁句柄表时，若发现任何槽位 `entry.borrow != 0`，立即 `abort`（`HANDLE_DOMAIN_TEARDOWN_VIOLATION`）。
+* **`weak(h_own)`**：只复制 `{ idx, gen }`，不访问表项；`is_borrowed(h)`：主柄返回 `entry.borrow != 0`，弱柄先按 C15 校验，有效且 `borrow != 0` 为真，空 / 失效为假。
+* **`release_owner(h_own)`（主柄析构 / `drop h`，P-20 取代 `invalidate(h)`）**：`null`（`idx == UINT32_MAX`）为空操作；否则
+  1. **`entry.borrow == 0`**：置 `entry.borrow = INT32_MIN`（防止析构函数重入访问同一句柄），取出 `void* p = entry.ptr; entry.ptr = NULL`，推进 `entry.gen`（饱和则永久退役，否则槽位归还 freelist），随后调用 `drop_fn(p)` 并释放内存；
+  2. **`entry.borrow != 0`**：推进 `entry.gen`，`entry.state = Deferred`，**不析构、不释放对象、不入 freelist**，记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`（析构点、`{ idx, gen }`、各存活 guard 的加锁点位与 `@safe` 申明；严格模式按可恢复级处理）；
+  3. **最后一个 guard 归还**（`entry.borrow` 归零，`state == Deferred`）：在归还点同步执行第 1 款的析构与释放；每个对象恰好析构一次。
+  析构不返回错误，没有 `Borrowed` 失败路径。
+* **域退出检查**（next/05 §2.2.1）：句柄表进入 `Destroying`，所有占用表项（含 `Deferred`）构成工作集，按表项序号升序处理：`borrow == 0` 则析构并释放；`borrow != 0`（合法程序中不可达，防御分支）则 `gen++`、移出工作集、**不析构**并记录轻微级事件 `HANDLE_DESTROY_WITH_LIVE_GUARD`，不做延后析构；`Destroying` 中 guard 归还只减计数、不触发析构。工作集清空后进入 `Drained`：`get` / `get_mut` 返回 `HandleError.Invalid`，`==` 判全部弱柄相等，`is_borrowed` 为 `false`，`weak` 只复制 `{ idx, gen }`；表头保留到域结束第 7 步（next/03 §12）。
 
 ### 2.2 `rcheck(x) { ... }` 普通对象动态借用计数表与统一 `borrow T` 守卫设计
 
 对应 [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4–§7 的拍板规则：
-* `rcheck(x, ...) { ... }` 只产生**只读借用守卫 `borrow T`**（写借用 `borrow(mut) T` 仅由 `handle T` 的 `get_mut()` 产生，`rcheck` 内写 `borrow(mut) T` 报 `E0326`）；
+* `rcheck(x, ...) { ... }` 只产生**只读借用守卫 `borrow T`**（写借用 `borrow(mut) T` 仅由句柄（主柄或弱柄）的 `get_mut()` 产生，`rcheck` 内写 `borrow(mut) T` 报 `E0326`）；
 * `rcheck` 产出的 `borrow T` **严禁逃逸出围栏块**（报 `E0227_RCHECK_GUARD_ESCAPES_FENCE`）；
 * 读者与读者之间绝不冲突；运行期唯一需要拦截的是：**在 `borrow T` 存活期间，通过静态无法判明别名的路径对被借根对象执行了析构（`drop`）、所有权移动（`own`）或可变修改（`mut`）**（触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`）。
 

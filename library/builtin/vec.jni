@@ -16,16 +16,16 @@
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | `Vec<T>` | `new` | `()` | `Vec<T>` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
 | `Vec<T>` | `with_capacity` | `(cap: isize)` | `Vec<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
-| `Vec<T>` | `push` | `(mut self, own item: T)` | `void` | `—` | `ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `pop` | `(mut self)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §2` |
+| `Vec<T>` | `push` | `(mut self, own item: T)` | `void` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `pop` | `(mut self)` | `T?` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §2` |
 | `Vec<T>` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §2` |
 | `Vec<T>` | `cap` | `(self)` | `isize` | `—` | `ensures result >= self.len()` | `surface/03 §2` |
 | `Vec<T>` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `Vec<T>` | `clear` | `(mut self)` | `void` | `—` | `ensures self.len() == 0` | `surface/03 §2` |
-| `Vec<T>` | `reserve` | `(mut self, additional: isize)` | `void` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional` | `surface/03 §2` |
-| `Vec<T>` | `truncate` | `(mut self, len: isize)` | `void` | `—` | `requires len >= 0`<br>`ensures self.len() <= len` | `surface/03 §2` |
-| `Vec<T>` | `insert` | `(mut self, index: isize, own item: T)` | `void` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `remove` | `(mut self, index: isize)` | `T` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1` | `surface/03 §2` |
+| `Vec<T>` | `clear` | `(mut self)` | `void` | `—` | `ensures self.len() == 0`<br>`drops(T)` | `surface/03 §2` |
+| `Vec<T>` | `reserve` | `(mut self, additional: isize)` | `void` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `truncate` | `(mut self, len: isize)` | `void` | `—` | `requires len >= 0`<br>`ensures self.len() <= len`<br>`drops(T)` | `surface/03 §2` |
+| `Vec<T>` | `insert` | `(mut self, index: isize, own item: T)` | `void` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `remove` | `(mut self, index: isize)` | `T` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1`<br>`drops(—)` | `surface/03 §2` |
 | `Vec<T>` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §2` |

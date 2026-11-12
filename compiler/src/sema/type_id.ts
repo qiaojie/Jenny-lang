@@ -746,7 +746,8 @@ export function canonicalTypeParts(
         return { pkgModKey: "builtin", canonicalKey: `${tag}<${mode},${full(t.inner)}>` };
       }
       if (t.ctor === "handle") {
-        return { pkgModKey: "builtin", canonicalKey: `handle<${full(t.inner)}>` };
+        // P-20：主柄 handle(own) T 与弱柄 handle T 是两个类型（无隐式退化），身份键必须区分
+        return { pkgModKey: "builtin", canonicalKey: `${t.params.includes("own") ? "handle_own" : "handle"}<${full(t.inner)}>` };
       }
       if (t.ctor === "borrow") {
         const tag = t.params.includes("mut") ? "borrow_mut" : "borrow";

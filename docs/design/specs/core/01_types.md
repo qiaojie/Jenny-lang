@@ -79,6 +79,7 @@
    - `S \preceq T ! E`（当 `S \preceq T`），`S ! E \preceq T ! E`（当 `S \preceq T`）；
    - `literal` 兼容 `str` 与 `String`（零成本静态池退化，§3）；`[N]T` 与 `Vec<T>` **不**隐式兼容 `[]T`（须显式写 `.as_slice()` 或区间切片 `a[i..j]`），`String` 与 `str` **互不**隐式兼容（`String → str` 须显式写 `.as_str()`，`str → String` 须显式写 `String.from_str(s)`），`str` 与 `String` 均不隐式兼容 `literal`；
    - 元组逐分量；定长数组须**长度相等且元素类型相同**，元素不按拓宽转换（2026-11-03 `P-22` §4 第 10 项；字面量元素仍按期望类型定向，§1.1 约束来源 ⑩）（长度按编译期常量求值比较：`[0x3]T` 与 `[3]T` 相等，`[sizeof<U>()]T` 走 CTFE）；
+   - 【vNext】主柄 `handle(own) T` 与弱柄 `handle T` 是两个类型，**互不兼容**：主柄值进入弱柄位置、弱柄值进入主柄位置都报 `E0345_TYPE_MISMATCH`，修复建议提示写 `owner.weak()`（P-20 §2.3 / 附录 F；没有隐式退化）；
    - 擦除到 `dyn` / `heap dyn` / `gc dyn`、闭包转换由 next/01 §2.1、next/00 §6 判定，不在本节；`heap T` 到 `T` 由 core/02 §2.3（`E0216`）判定。
 3. **字面量**：`bool` 字面量只兼容 `bool`；整数字面量只兼容整数与浮点（范围与精度归 `E0313`）；字符串字面量定型为 `literal`，按本节第 2 条兼容 `literal`、`str` 与 `String`；位置数组字面量 `[e1, ..., eN]` 定型为 `[N]T`，只兼容长度相等的 `[N]T`（不直接兼容 `[]T`）；`null` 只兼容可空类型；字面量进 `dyn Trait` 位时，其可定型的标量（或字符串字面量可退化的 `str` / `String` / `literal`）须实现该 Trait；字面量不进引用类型位（`heap T`、`heap dyn` 等须走 `new`）。无上下文归 `E0312`。
 4. **泛型**：函数体按定义处检查：类型形参 `T` 只与 `T` 兼容（字面量进类型集形参位按候选集判定）；调用点先由实参推出实例，再比较其余形参；推不出的形参不比较；写了显式实参（next/00 §1.5.1）时以显式实参为准。
@@ -99,7 +100,7 @@
 | `heap T`、`gc T`、`shared T`、`raw T`、函数指针 | $P$ | 8B | 4B | $P$ |
 | `[]T`、`str`、`String`、`literal`、`dyn Trait`、`heap dyn` / `gc dyn`、`fn(...)`、`gc fn` | $2P$ | 16B | 8B | $P$ |
 | `Vec<T>`、`SlotBuf<T>`、`heap fn` | $3P$ | 24B | 12B | $P$ |
-| `handle T`、`gc(weak) T` | 固定 8B | 8B | 8B | 4B |
+| `handle(own) T`、`handle T`、`gc(weak) T` | 固定 8B | 8B | 8B | 4B |
 | `arena T` | $8 + P$ | 16B | 12B | $P$ |
 | `arena str` | $8 + 2P$ | 24B | 16B | $P$ |
 | `AnyError` 及具名 `error` | 固定 16B | 16B | 16B | 8B |
@@ -248,13 +249,14 @@ pub enum NetEvent {
 | :--- | :--- | :--- |
 | `heap U` / 函数指针 | 全零地址 `0x0` = `null` | 8B（零膨胀） |
 | `heap dyn Trait` / `gc dyn Trait`（书写 `heap? dyn Trait` / `gc? dyn Trait`） | `{ data_ptr: 0, vtable_ptr: 0 }`（`vtable_ptr == 0` 哨兵 = `null`，见 [next/01 §2.1](../next/01_traits_and_generics.md) `01/🟡-1`） | 16B（零膨胀） |
+| `handle(own) T`（vNext，P-20；写 `handle(own)? T`） | `idx == u32::MAX` = `null` | 8B（零膨胀） |
 | `bool` / 有限 `enum` | 非法位模式（`0x02` / 判别式空值） | 与原类型等大 |
 | `String` / `str` / `literal` / `[]T` | `ptr == 0x0` = `null`（`ptr` 恒非空，空串指向静态池，空切片取非空悬垂地址；2026-11-02 `P-01`） | $2P$（零膨胀） |
 | `char` | `0x110000` = `null` | 4B（零膨胀） |
 | `i64` 等满位宽值、无空位 `struct` | `{ tag, val: T }` 宽带标签 | 按对齐拓宽 |
 
-4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 是唯一能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
-5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者**禁止**（2026-11-09 R15 台账 D25 用户裁定，取代原 `W0301` 警告）：引用构造器的直接内层不得为 `T?`，含分组形式 `heap (T?)` 与别名展开后的 `T?`，源码写出报 `E0304_NESTED_REF_CTOR`，泛型实参代入后出现报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`；可空指针写 `heap? T`，确需堆上装一个可空值时经具名 struct 字段表达。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7、§1.7.1。
+4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 与 `handle(own)? T`（【vNext】，P-20 `P20-R3`，同构）是能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
+5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者**禁止**（2026-11-09 R15 台账 D25 用户裁定，取代原“可疑嵌套”警告（该警告码已退役））：引用构造器的直接内层不得为 `T?`，含分组形式 `heap (T?)` 与别名展开后的 `T?`，源码写出报 `E0304_NESTED_REF_CTOR`，泛型实参代入后出现报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`；可空指针写 `heap? T`，确需堆上装一个可空值时经具名 struct 字段表达。【vNext】引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法：`handle? T` 报 `E0301`，`handle T?` / `handle(own) T?` 报 `E0304`（泛型实例化后 `E0305`，P20-R1），`borrow? T` / `borrow(mut)? T`（含分组与别名展开）报 `E0304` / `E0305`（P20-R6，禁止可空 guard）。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7、§1.7.1。
 6. **引用构造器不得直接嵌套**（2026-10-25 表面统一 S5；编译器待补）：MVP 只有 `heap` 一个构造器，其直接内层只能是值类型（标量、struct、enum、数组、元组、容器）；`heap heap T` 报 `E0304_NESTED_REF_CTOR`，需要两级间接时经具名 struct 字段表达；`heap str` / `heap []T` 等视图装盒仍按 `E0203`。全部构造器的组合矩阵、泛型实例化后检查（`E0305`）见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
 
 ## 7. 元组

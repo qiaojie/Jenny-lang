@@ -72,12 +72,13 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
        - **`struct` 合成算法**：严格按**字段声明顺序**依次短路比较 `self.f1 == other.f1 && ...`（空结构体恒为 `true`），或以 64 位 FNV-1a 基态按字段声明顺序依次混入 `self.fi.hash()`；
        - **`enum` 合成算法**：`Eq` **先比较活跃变体判别标签 `self.tag == other.tag`**，不同立即返回 `false`，相同再按声明顺序比较该变体的载荷字段；`Hash` **先将活跃变体判别标签 `tag: u32` 混入哈希状态**，再按声明顺序混入该变体的载荷字段（保证同载荷不同变体如 `E.A(1)` 与 `E.B(1)` 不相等且不发生必然哈希碰撞）；
        - **名义 `struct`/`enum` 不自动合成 `Ord`**：领域类型无唯一天然全序，需排序或用于 `<`/`<=`/`>`/`>=` 时由用户显式编写 `impl Ord for T`；
-     - **句柄 `handle T`、独占/托管容器与堆盒（`heap T`、`gc T`、`Vec<T>`、`SlotBuf<T>`、具名 `error` / `AnyError`）**：**严禁自动合成 `Eq`、`Ord` 或 `Hash`**（`handle T` 受 [next/05 §1.2](./05_handle_and_runtime_borrow.md) C15 观测置空规则约束，失效后相等与哈希随时间跳变；直接作 `<T: Eq>` / `<T: Hash>` 实参报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）。
+     - **主柄 `handle(own) T`、独占/托管容器与堆盒（`heap T`、`gc T`、`Vec<T>`、`SlotBuf<T>`、具名 `error` / `AnyError`）**：**严禁自动合成 `Eq`、`Ord` 或 `Hash`**（主柄是唯一所有者，主柄与弱柄判等写 `owner.weak() == w`；直接作 `<T: Eq>` / `<T: Hash>` 实参报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；
+     - **弱柄 `handle T`**（P-20 §6.2，2026-11-02 用户裁定接受；2026-11-11 随 P-20 整案拍板）：**内建满足 `Eq`**（支持 `==`、`!=`、`.eq()`，可参与外层 `struct` / `enum` 的自动 `Eq` 合成），**不满足 `Ord` 与 `Hash`**。判等语义：`w1 == w2` 先按 [next/05 §1.2](./05_handle_and_runtime_borrow.md) C15 分别校验并规范化两个操作数，再比较 `{ idx, gen }`——空句柄或已失效弱柄之间恒得 `true`，两个有效弱柄当且仅当 `idx`、`gen` 都相同时得 `true`。`Hash` 与 `Ord` 仍禁止，防止句柄失效等价为 `null` 后破坏哈希键与有序容器的不变量。**`gc(weak) T` 不随之开放 `Eq`**，它的语义由 [next/03](./03_gc_and_managed_heap.md) 规定；
    - **自定义覆写的成组一致性铁律（Group Override Coherence）**：
      - **相等比较桥接**：在 `impl T` 中编写 `@operator("==") pub fn eq(self, other: T) -> bool` 与显式编写 `impl Eq for T` 语义完全等价（自动登记 `T: Eq` 满足性，`a != b` 恒脱糖为 `!(a == b)`；二者在同一包内互斥，重复声明报 **`E0317_DUPLICATE_NAME`**）；
      - **规则 1（显式覆写 `Eq` 自动关闭自动 `Hash`）**：若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**；若需 `T: Hash`，必须同时显式编写 `impl Hash for T`（否则传入 `<K: Hash>` 上下文报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；
      - **规则 2（显式覆写 `Hash` 或 `Ord` 必须显式配对 `Eq`）**：若用户为名义类型 `T` 显式编写了 `impl Hash for T` 或 `impl Ord for T`，则**必须同时在同一包内显式提供 `impl Eq for T`（或 `@operator("==")`）**；严禁手写 `Hash`/`Ord` 却混用编译器自动合成的全字段 `Eq`，违者静态报 **`E0511_IMPL_TRAIT_METHOD_MISSING`**。**按实例判定（§1.5 IT-8）**：`impl Ord for W<i64>` 要求存在目标模式能匹配 `W<i64>` 的显式 `Eq` 提供者。
-   - **三大数学契约义务**：自动合成实现在构造上恒满足，用户显式手写时作为契约与 `fuzz.ts` 属性测试检验义务：① `Eq` 等价关系（自反、对称、传递）；② `Ord` 严格全序且 `(x.cmp(y) is Ordering.Equal) ⇔ (x == y)`；③ `Hash` 同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
+   - **三大数学契约义务**：自动合成实现在构造上恒满足，用户显式手写时作为契约与 `fuzz.ts` 属性测试检验义务：① `Eq` 等价关系（自反、对称、传递）——**唯一例外是弱柄 `handle T` 的 `Eq`**：它的等价关系只在同一时刻成立，两个不等的有效弱柄在各自失效后变为相等，这种跳变单调，只从 `false` 变为 `true`；自动合成的 `Eq`（含外层 `struct` / `enum` 对含弱柄字段的合成）继承这一例外，依赖“元素两两不等”的线性结构不得假设它长期成立；② `Ord` 严格全序且 `(x.cmp(y) is Ordering.Equal) ⇔ (x == y)`；③ `Hash` 同余公理 `(x == y) ⇒ (x.hash() == y.hash())`。
    - **`Default` 与 `Clone` 内建特征完整语义规则（2026-11-01 `P-17 v9` §2.6 落地）**：
      - **`Default`（`pub fn default() -> Self`）**：10 个定宽整数与 `isize`/`usize`（`0`）、`f32`/`f64`（`0.0`）、`bool`（`false`）、`char`（`'\0'`）、`String`/`str`/`literal`（空串 `""`）、`T?`（`null`）、`[N]T`（当 `T: Default` 时生成 $N$ 个 `T.default()`）、`(T1, ..., Tn)`（当各元素满足 `Default` 时）以及 `Vec<T>`（空容器 `Vec.new()`）内建自动满足；非空独占/托管指针 `heap T`、`gc T`、`arena T`、`shared(mode) T` 与 `SlotBuf<T>` 不自动满足 `Default`；用户 `struct` 可显式 `impl Default for MyStruct`；
      - **`Clone`（`pub fn clone(self) -> Self`）**：所有满足 `TrivialCopy` 的类型（按位浅拷贝）、满足 `SharedValue` 的类型（`String`、`gc T`、`shared(mode) T`，递增引用计数或复制句柄）、`Vec<T>`（当 `T: Clone` 时分配新缓冲区并逐元素 `.clone()` 深拷贝）以及 `T?`、`T ! E`、`[N]T`、`(T1, ..., Tn)`（内部元素满足 `Clone` 时递归满足）内建满足；`UniqueMove` 类型严禁隐式按位复制（`E0211`），须显式调用 `x.clone()` 执行深拷贝。
@@ -182,6 +183,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 | (e) | 泛型类型头不得裸写（`impl W`），要写 `impl<T> W<T>` |
 | (f) | 类型别名先展开，常量实参先按 §3.3 第 4 条求值；类型集别名照旧报 `E0343` |
 | (g) | 允许具体实参、部分特化、换序、嵌套、数组目标和非线性目标（`impl<T> Pr<T, T>`） |
+| (h) | 【vNext，P-20 `P20-R9`】引用构造器类型（`heap` / `gc` / `gc(weak)` / `arena` / `handle` / `handle(own)` / `borrow` / `borrow(mut)` / `shared` / `raw`）不得作固有 `impl` 或 trait `impl` 的目标，违者报 `E0516`；方法只声明在名义类型（或本条之外的内建类型）上，对引用构造器的调用点自动脱壳见 core/02 §2.5（句柄不脱壳，须先取 guard） |
 
 #### IT-2 适用性（Applicability）
 
@@ -457,12 +459,14 @@ fn demo() -> usize {
 | 特征 | 定义 | 典型成员 |
 | :--- | :--- | :--- |
 | `TrivialCopy` | 纯位模式，按位拷贝即语义拷贝，无析构义务 | 标量、`bool`、定长数组 `[N]i64`、纯标量 struct（如 `Vec3`） |
-| `UniqueMove` | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct |
+| `UniqueMove` | 含唯一所有权资源，移动必须显式 `own`，赋值即转移 | `heap U`、`Vec<T>`、`StringBuf`、含 `heap U` 字段的 struct、主柄 `handle(own) U` |
 | `SharedValue` | 赋值自动 `retain` 共享拷贝（零 `E0211` 报错），`own` 为零计数移动 | **`String`（S1-PATCH-12 裁定归此类）**、`gc T`、`shared(mode) T` |
 | `GcTrace`（vNext 新增，随 GC 回归） | 本身为 `gc U` 或内部含有 `gc U` 的类型；2026-10-26 起按 `MayContainStrongGc` 判定（擦除类型 `heap fn` / `heap dyn` 保守为真，除非构造点能证明不含 `gc`；泛型定义处与实例化后各查一次，next/03 §11 第 1 条） | `gc User`、含 `gc U` 字段的 struct、`gc dyn Trait` |
 | `NeedsDrop` | $\text{UniqueMove} \lor \text{SharedValue} \lor$ 定义了 `pub fn drop(own self)` | 上两类的并集加自定义 drop |
 
 判定规则（沿用 MVP core/02 §1，扩一条）：
+
+- **句柄的谓词**（P-20 `P20-R7`，2026-11-11 拍板；本节即 `Send` / `Sync` 判定的落点之一，§4.3 的擦除载体封闭表没有 `handle` 行，不在那里增行）：主柄 `handle(own) T` 为 $\text{UniqueMove} \land \text{NeedsDrop}$（`¬TrivialCopy`，转移须写 `own`），$\lnot\text{Send} \land \lnot\text{Sync}$（句柄表域私有、计数非原子）；弱柄 `handle T` 为 $\text{TrivialCopy} \land \lnot\text{NeedsDrop}$，同样 $\lnot\text{Send} \land \lnot\text{Sync}$。两者的 `DomainBound`、`ArenaStorable`、`TreeOnly` 判定分别见 next/02 §5.1、next/04 §6.2、next/05 §5.3；原单一 `handle T` 行已拆为这两行。
 
 - 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$；
 - **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/拆边协议"（`trace_fn` / `detach_fn`，next/03 §7）两个维度；

@@ -833,11 +833,13 @@ export class Parser {
       ((ctor === "gc" && p1.value === "weak") ||
         (ctor === "arena" && (p1.kind === "brand" || p1.value === "mut")) ||
         (ctor === "borrow" && p1.value === "mut") ||
+        (ctor === "handle" && p1.value === "own") || // P-20：handle(own) T 唯一所有权主柄（弱柄写 handle T）
         (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
     // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) / handle('a) …）：针对性诊断（提案 §5.3 第 1 条）
-    if (!hasParams && this.at("(") && (p1.kind === "brand" || p1.value === "weak" || p1.value === "mut" || SHARED_MODES.has(p1.value))) {
+    if (!hasParams && this.at("(") && (p1.kind === "brand" || p1.value === "weak" || p1.value === "mut" || p1.value === "own" || SHARED_MODES.has(p1.value))) {
       const allowed: Record<string, string> = {
         gc: "只接受 `gc(weak)`",
+        handle: "只接受 `handle(own)`（唯一所有权主柄；弱柄写 `handle T`）",
         arena: "只接受 `arena(mut)`、品牌 `arena('a)` 或 `arena(mut, 'a)`",
         borrow: "只接受 `borrow(mut)`",
         shared: "只接受 Mode 与尾置 `weak`",

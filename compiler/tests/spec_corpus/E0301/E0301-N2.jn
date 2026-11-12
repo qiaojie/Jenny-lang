@@ -1,0 +1,9 @@
+// case: E0301-N2
+// spec: next/00 §1.7.1 第 3 条（P20-R11）：类型别名展开后的 `handle? T`（弱柄）同样报 E0301
+// expect: E0109,E0301
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+type H = handle Node
+fn bad(a: H?) {}

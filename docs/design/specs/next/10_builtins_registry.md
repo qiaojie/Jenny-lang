@@ -20,6 +20,7 @@
    * 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`；构造目标 `[2]i32`、`[]i32`、`(i32, i32)` 等按 [next/01 §1.5](../next/01_traits_and_generics.md) IT-1/IT-2 判定良构与实例适用性）。
 4. **机器生成 Schema 与阶段过滤规则**：
    * 四张表均包含 **`状态`（`现行` | `vnext`）** 与 **`实施阶段 / 依赖提案`** 列。`builtin-sync` 仅将阶段 1 条目导出为阶段 1 生成物；归属阶段 2+ 的条目（如表 2 中的 `ArenaError`、`HandleError`）在阶段 1 仅保留登记而不进入阶段 1 默认可见集；
+   * **`drops(...)` 契约标记**（P-20 §3.4，核心规则见 [core/04 §5.2](../core/04_errors_and_effects.md) 的 `DropEff`）：元素可能 `NeedsDrop` 的内建容器（`Vec<T>`、`SlotBuf<T>`、`T?`）的每个 `mut self` 方法，契约列必须写明 `drops(T)`（该方法会析构元素，如 `clear`、`truncate`）或 `drops(—)`（不析构元素，如 `push`、`pop`、`remove`、`take`——返回的元素交给调用方，由调用方的析构点计入），漏写由 `builtin-check` 拒绝；标记不进入生成物的 `requires` / `ensures` 契约；
    * 表 4 采用**一行一签名**或**齐次标量族笛卡尔积展开**（`isize` 与 `usize` 作为 `@builtin(target_alias)` 平台字长透明类型别名，自动继承目标定宽整数类型的全部常量、方法与 Trait）。
 
 ---
@@ -42,6 +43,9 @@
 | `Range<T>`, `RangeInclusive<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
 | `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 末 (`P-15` / `P-17`) | `marker.jni` | `type_ctor` | `View` | `fields: { data: ptr<u8>, vtable: ptr<u8> } (2P)` | 特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`） | `next/01 §2.1` |
 | `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)` | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
+| `handle(own) T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `8B { idx: u32, gen: u32 }` | 唯一所有权主柄，经 `new handle T { ... }` 创建（`new handle(own)` 报 `E0308`）；析构（出作用域、`drop`、覆写、容器移除）时 `gen++` 并销毁 `T`，有存活 guard 时 `Deferred` 延迟析构；可空形式 `handle(own)? T` 复用 `idx = u32::MAX` 空位；不自动脱壳（`E0339`）；`¬TreeOnly`、`¬ArenaStorable`（`E0327`）、`¬Send ∧ ¬Sync`、入 `DomainBound`；不实现 `Eq` / `Ord` / `Hash`；`handle(own) T?` 报 `E0304`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
+| `handle T` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `8B { idx: u32, gen: u32 }` | 默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
+| `borrow T`, `borrow(mut) T` | `vnext` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `实现定义 (TreeOnly)` | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
 | `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
 | `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
 | `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
@@ -138,16 +142,16 @@
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :---: | :--- | :--- |
 | `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `()` | `Vec<T>` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
 | `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(cap: isize)` | `Vec<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
-| `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `pop` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §2` |
+| `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `pop` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §2` |
 | `Vec<T>` | `len` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
 | `Vec<T>` | `cap` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= self.len()` | `surface/03 §2` |
 | `Vec<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `Vec<T>` | `clear` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0` | `surface/03 §2` |
-| `Vec<T>` | `reserve` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, additional: isize)` | `void` | `—` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional` | `surface/03 §2` |
-| `Vec<T>` | `truncate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, len: isize)` | `void` | `—` | `—` | `requires len >= 0`<br>`ensures self.len() <= len` | `surface/03 §2` |
-| `Vec<T>` | `insert` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize, own item: T)` | `void` | `—` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1` | `surface/03 §2` |
-| `Vec<T>` | `remove` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize)` | `T` | `—` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1` | `surface/03 §2` |
+| `Vec<T>` | `clear` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0`<br>`drops(T)` | `surface/03 §2` |
+| `Vec<T>` | `reserve` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, additional: isize)` | `void` | `—` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `truncate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, len: isize)` | `void` | `—` | `—` | `requires len >= 0`<br>`ensures self.len() <= len`<br>`drops(T)` | `surface/03 §2` |
+| `Vec<T>` | `insert` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize, own item: T)` | `void` | `—` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
+| `Vec<T>` | `remove` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize)` | `T` | `—` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1`<br>`drops(—)` | `surface/03 §2` |
 | `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §2` |
@@ -155,8 +159,8 @@
 | `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
 | `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `SlotBuf<T>` | `new` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(cap: isize)` | `SlotBuf<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
-| `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `—` | `ensures self.len() <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, idx: isize)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
+| `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `—` | `ensures self.len() <= self.cap()`<br>`drops(—)` | `surface/03 §3` |
+| `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, idx: isize)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §3` |
 | `SlotBuf<T>` | `is_occupied` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self, idx: isize)` | `bool` | `—` | `—` | `—` | `surface/03 §3` |
 | `SlotBuf<T>` | `len` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
 | `SlotBuf<T>` | `cap` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §3` |
@@ -204,7 +208,7 @@
 | `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
-| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
+| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
@@ -256,4 +260,12 @@
 | *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
 | *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
 | *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
+| `handle(own) T` | `weak` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `handle T` | `—` | `—` | `—` *(只复制 `8B { idx, gen }`，不访问句柄表，不移动 `self`)* | `next/05 §1.1` |
+| `handle(own) T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `—` *(`retView` 为 `—`：不冻结持有主柄的容器，可同时借用不同实体)* | `next/05 §2.3` |
+| `handle(own) T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
+| `handle(own) T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
+| `handle T` | `get` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
+| `handle T` | `get_mut` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
+| `handle T` | `is_borrowed` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
+| `handle T` | `eq` | `vnext` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self, other: handle T)` | `bool` | `—` | `—` | `—` *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
 <!-- BUILTIN_METHODS_END -->

@@ -1,0 +1,7 @@
+// case: E0301-P2
+// spec: next/00 §1.7（P20-R1，2026-11-11）：`handle(own)? T` 是合法的可空主柄，不报 E0301；`handle` 在 MVP 为延迟域属主，只报 E0109
+// expect: E0109
+// mode: run
+// milestone: M1
+struct Node { v: i64 }
+fn good(a: handle(own)? Node) {}

@@ -127,6 +127,10 @@
 4. **消费式解壳的唯一性论证**（为何不需要 `own heap self`）：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
 5. **析构闭环同源**：`drop p`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `heap T` 即"先内后外 + 释放堆块"）。
 6. **冻结交互**：宿主处于 $\texttt{FrozenByView}$ 时仅可调用 `self` 方法；`mut self` / `own self` 报 `E0202`。
+7. **句柄不参与自动脱壳，guard 透明投射成员**【vNext】（P-20 附录 F，`P20-R4`，2026-11-11 拍板）：
+   - 第 2 条的“调用点自动脱壳一层”只对 `heap T`（及本节已列的栈值）成立；**`handle(own) T` 与 `handle T` 不脱壳**，对句柄值直接写 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，修复建议提示先调 `h.get()?` / `h.get_mut()?` 取 guard；句柄自身的内建方法（`weak`、`get`、`get_mut`、`is_borrowed`、`take` 等，[next/10](../next/10_builtins_registry.md)）不受此限；
+   - **`borrow T`** 透明投射 `T` 的字段读取与 `self` 方法调用（调 `mut self` 方法报可变性错误）；**`borrow(mut) T`** 在绑定自身具 `mut` 或 `own` 权限（[next/05 §4.1](../next/05_handle_and_runtime_borrow.md)）时透明支持字段读写及 `self` / `mut self` 方法调用；
+   - 经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**：guard 只持表项借用锁，不得把表内对象移出，这与第 3 条矩阵中 `heap T` 的“消费式解壳”不同（`heap T` 的堆壳有唯一所有者，句柄表项的对象仍归主柄）。
 
 ### 2.6 物理层传参约定（2026-10-22 F9 落地）
 
@@ -186,6 +190,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 - 词法块退出 `}`、`return`、`?` 分支处，对作用域内所有 $\sigma(x) == \texttt{Alive}$ 的 $\text{NeedsDrop}$ 变量按**声明逆序**织入析构；
 - 类型可定义 `pub fn drop(own self) -> void` 定制清理；编译器合成析构分两阶段：（1）执行用户 `drop` 体（**仅允许在 `drop` 体内** `own self.f` 移交字段）；（2）末尾对仍处于 $\texttt{Alive}$ 的 $\text{NeedsDrop}$ 字段按声明逆序自动追加析构；
+- **句柄成员**【vNext】（P-20）：`handle(own) T` 是 `UniqueMove ∧ NeedsDrop`，作为字段、元组组件、容器元素或局部绑定出现时，按声明逆序随宿主析构；其析构动作是表项失效（`gen++`）并回收对象——无存活 guard 时同步完成合成析构，否则延迟到最后一个 guard 归还（[next/05 §2.2](../next/05_handle_and_runtime_borrow.md)，P-20 §3.2）；值为 `null` 的 `handle(own)? T` 析构为空操作。弱柄 `handle T`（`TrivialCopy ∧ ¬NeedsDrop`）不参与；
 - 在 `drop` 之外的任何位置对结构性活位置（字段/元组组件/`[N]T` 元素）执行 `own x.field` 拆解，报 **`E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP`**（2026-10-22 落锤：规则从「仅自定义 drop 类型」扩展为全类型，**一码两档文案**——宿主含自定义 `drop` 用原义文案，否则用「禁止留下类型层面不可表示的空洞」文案；判据与豁免见 §3.3）；
 - **隐式守卫**【vNext】（2026-10-28 落地，M-K3-01；core/00 A9、A10）：编译器在共享路径（`gc`、arena）借用点生成的不可命名守卫局部（`UniqueMove ∧ NeedsDrop`，不可 `own`、复制、捕获或逃逸），按本节 LIFO 在每个运行析构的出口恰好释放一次；`async fn` 中跨挂起点时是帧字段。声明方式见 core/00 §6 第 4 条“存储类别即声明”，获取、释放与消除细则见 next/03 §8.6、next/04 §4.2。
 - 显式 `drop x` 语句提前销毁（2026-10-25 S4 起取代方法调用形态）：执行后 $\sigma(x) := \texttt{Moved}$，作用域出口自动跳过；完整规则见 §3.4。
@@ -219,6 +224,8 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `gc T`（vNext） | 放掉这个强引用（`rc--`）；归零即立即析构，否则对象仍被其他引用持有；不可达的环由后备追踪回收（[next/03](../next/03_gc_and_managed_heap.md) §2.2、§4，2026-10-26） |
 | `shared(mode) T`（vNext） | `strong_rc--`；归零析构 `T`，`strong_rc` 与 `weak_rc` 皆归零才释放整块（[next/02 §6](../next/02_concurrency_and_fiber.md)） |
 | `shared(mode, weak) T`（vNext） | `weak_rc--`（它持有计数；`gc(weak) T` 靠侧表代际号、不计数，`drop` 报 `E0221`） |
+| `handle(own) T`（vNext，主柄） | 合法：表项 `gen++`；无存活 guard 时同步完成合成析构并回收对象，有存活 guard 时延迟到最后一个 guard 归还（`Deferred`，轻微级诊断，P-20 §3.2）；`handle(own)? T` 为 `null` 时空操作；主柄位置锁存活期间 `drop` 该路径报 `E0202`（本卷 §4.3） |
+| `handle T`（vNext，弱柄） | 无销毁权，报 `E0221`（提示销毁对应的主柄 `drop owner`） |
 | guard `borrow T` / `borrow(mut) T`（vNext） | 提前解锁 |
 | `BumpArena`（vNext） | 整域销毁（[next/04 §2](../next/04_arena.md)） |
 
@@ -230,7 +237,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
    - 字段释放：可以 `own self.f` 移出再 `drop`，也可以直接 `drop self.f`，二者等价（§3.3 豁免 (a)），第 2 阶段跳过该字段；
    - **移出字段后不得整体使用 `self`**：一旦 `own self.f` / `drop self.f`，此后 `self` 只能按其余字段逐个访问；整体借用（`self` / `mut self` 方法、`f(self)`、`f(mut self)`）报 `E0201` 的部分移出变体——被调方若整体覆写 `self`，会析构已移出字段的残留位，与移出后的新主各释放一次；
    - 未移出字段时，经 `mut self` 被调方**间接**整体覆写 `self` 静态不可见、不报错，行为有界：内层再次运行钩子并析构旧值字段，回到外层后析构新值字段（新值的钩子不运行），每个字段恰好析构一次；无条件覆写则递归至调用栈溢出（致命级故障 `STACK_OVERFLOW`，core/04 §7）。与 Rust 在 `Drop::drop` 内 `*self = …` 同类。
-6. **无可释放内容的值**（`E0221` 只在书写处的静态类型是具体的 `TrivialCopy` 或视图时报；泛型代码中对类型形参的 `drop x` 一律表示“经类型字典 `drop_fn` 析构”，平凡类型的 `drop_fn` 为 null 即空操作，实例化处不报——next/01 §4.1 K1，2026-10-26 全量推演 C-20）：对 `TrivialCopy` 值或视图写 `drop` 没有效果，基本都是误以为能释放背后的对象，报 `E0221_DROP_NOTHING_TO_RELEASE` 并指向正确写法：`handle T` → `h.invalidate()`；`arena T` → 释放拥有它的 `BumpArena`；切片 / 视图 → 不拥有内存（`new stack` 数组在帧出口自动回拨）；`raw T` → 在 `mask [Unsafe]` 内调用 C 侧 free；`gc(weak) T` → 弱引用不持有对象；标量与纯标量 struct → 平凡值无需释放。
+6. **无可释放内容的值**（`E0221` 只在书写处的静态类型是具体的 `TrivialCopy` 或视图时报；泛型代码中对类型形参的 `drop x` 一律表示“经类型字典 `drop_fn` 析构”，平凡类型的 `drop_fn` 为 null 即空操作，实例化处不报——next/01 §4.1 K1，2026-10-26 全量推演 C-20）：对 `TrivialCopy` 值或视图写 `drop` 没有效果，基本都是误以为能释放背后的对象，报 `E0221_DROP_NOTHING_TO_RELEASE` 并指向正确写法：弱柄 `handle T` → 弱柄无所有权，销毁对应的主柄 `drop owner`（`handle(own) T` 的 `drop` 合法，不报 `E0221`；原 `invalidate` 方法 已随 P-20 删除）；`arena T` → 释放拥有它的 `BumpArena`；切片 / 视图 → 不拥有内存（`new stack` 数组在帧出口自动回拨）；`raw T` → 在 `mask [Unsafe]` 内调用 C 侧 free；`gc(weak) T` → 弱引用不持有对象；标量与纯标量 struct → 平凡值无需释放。
 7. **同步析构公理（L0）**：所有析构动作同步完成，不含挂起点——作用域出口、`drop x`、取消步进中的 LIFO 析构都不会在 `}` 或 `drop` 处挂起。析构钩子不得为 `async`，钩子体内不得出现 `.await`，违者报 `E0222_ASYNC_DROP_FORBIDDEN`。某类资源的清理确需等待（汇合子任务、刷写远端）时，必须暴露为显式可 `.await` 的 API，由调用方在写出的挂起点完成（如 [next/02 §4](../next/02_concurrency_and_fiber.md) `fiber.scope`）。理由：异步析构会在作用域结束处制造看不见的挂起点，使以 `.await` 为锚点的静态检查（`E0705` 及跨挂起点的借用与视图检查）漏检，并迫使“含异步析构”属性传染所有容器与字段。
 8. **取出类方法不属释放**：`opt.take()`、`buf.take(idx)`、`v.pop()` 把值取出交给调用方，取出的值随后按其绑定的作用域规则释放。
 9. **钩子与析构序**（2026-10-28 落地，M-K1-11；2026-11-05 用户裁定 R1-D 取代 P-24 §10 第 12 项的可达性四条；core/00 A6、A12）：
@@ -302,6 +309,12 @@ core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法�
 | `if x is P` / `guard x is P else` | `if x is E.A(v) { ... }`：`v` 借用绑定 | 对应分支体期间锁定 `x` |
 | `for` 元素 | `for item in c { ... }`：`item` 为元素的借用绑定 | 整个循环期间锁定容器 `c`（见 4.4 冻结公理） |
 | `dyn` 向下转型（deferred） | `if d is Concrete(v)`：`v` 借用绑定 | 规则相同，随 `dyn` 回归直接适用 |
+
+**主柄位置锁与可空主柄**【vNext】（P-20 §3.1、附录 F `P20-R3`、`P20-R5`；规则全文见 [next/05 §2.3](../next/05_handle_and_runtime_borrow.md)）：
+
+1. **主柄位置锁**（机制同上文窄化锁的路径规则）：经主柄取 guard 并绑定（`val g: borrow T = <路径>.get()?`）后，`g` 持有该路径的锁直到 `g` 死亡；路径限局部绑定、形参及其字段路径，不经动态下标、不经解引用，判定范围是同一函数。锁存活期间对该路径或其持有前缀做 `drop`、`own` 移交、覆写，报 `E0202`。动态下标与容器方法、`mut` 传递、没有绑定的 guard 不加锁，走运行期 `Deferred`（P-20 §3.2）。局部主柄（含窄化后的局部 `handle(own)? T`）派生的 guard（含同块 `o.weak().get()?` 链式可判情形）经词法块尾表达式或 `return` 逃出主柄所在作用域的，同样报 `E0202`；形参、容器元素、结构体字段或 `heap` 间接持有的主柄仍走运行期。
+2. **可空主柄 `handle(own)? T`**（与 `heap? T` 同构，`P20-R3`）：不支持 `?.` 方法调用，对 `o` 直接调 `.weak()` / `.get()` / `.get_mut()` / `.is_borrowed()` 报类型错误；经 `if o != null` / `guard o != null else` 窄化为 `handle(own) T` 后可调用这些方法，**窄化区内适用上文窄化锁：对 `o` 的 `own` / `mut` / 重赋值报 `E0202`**。槽位腾空复用泛型内建 `T?.take(mut self) -> T?`（原地留 `null`，返回 `handle(own)? T`）；剥离可空层得到 `handle(own) T` 走 [core/01 §6](./01_types.md) 第 4 条与上节消费型 `own` 模式三通道：`if o is some(own h)` / `match o { some(own h) -> ... }`（字段写 `if s.slot.take() is some(own h)`）、`o ?? fallback`、`o?`。`null` 在作用域出口析构、`drop o`、覆写旧值与 `.take()` 留下的空槽上均为空操作。
+3. **弱柄判空不是窄化**（`P20-R10`）：`w != null` / `w == null`（`w: handle T`）只是普通布尔判等，不改变静态类型，也不加窄化锁。
 
 共同推论：借用绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
 

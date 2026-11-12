@@ -50,8 +50,9 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
       if (!brandOk) diag(out, E0303, `品牌实参 '${t.name} 不在 BumpArena<'a> 位置`, t.span);
       return;
     case "TypeNullable":
-      if (t.inner.kind === "TypeRef" && t.inner.ctor === "handle") {
-        diag(out, E0301, "handle? T 叠加了冗余的可空：句柄自身已含 null", t.span);
+      // P20-R1：只有弱柄 `handle? T` 冗余（弱柄自身已含 null）；`handle(own)? T` 是合法的可空主柄（复用 idx = u32::MAX 空位）
+      if (t.inner.kind === "TypeRef" && t.inner.ctor === "handle" && !t.inner.params.includes("own")) {
+        diag(out, E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null", t.span);
       }
       if (t.inner.kind === "TypeDyn") diag(out, E0302, "dyn 对象不能作 Option 载荷", t.span);
       checkType(t.inner, out, false, localTypes);

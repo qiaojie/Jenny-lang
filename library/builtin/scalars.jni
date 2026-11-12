@@ -87,7 +87,7 @@
 | `[N]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
-| `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null` | `core/01 §6`, `surface/03 §1` |
+| `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>`, `RangeInclusive<T>` | `is_empty` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>`, `RangeInclusive<T>` | `contains` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |

@@ -326,7 +326,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | :-: | :--- | :--- | :--- |
 | 1 | 标量、`bool`、`char`、`literal`、`String` | 是 | 是（`String` 的前提：`0b01` 态 RC 原子增减，[core/01 §3.2](../core/01_types.md)） |
 | 2 | 视图：`str`、`[]T`、`fn(A) -> B`（栈接口与栈闭包）、`dyn Trait` / `mut dyn Trait`（栈胖指针）、含视图字段或载荷的聚合 | 否 | 否 |
-| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`arena(mut) U`、`arena(mut, 'a) U`、`arena str`、`arena('a) str`、`BumpArena`、`BumpArena<'a>`（`arena(mut)` 与 `arena str` 2026-10-26 补行，同 [next/04](./04_arena.md) 的 `!Send`） | 否 | 否 |
+| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle(own) U`、`handle U`（主柄与弱柄，P-20，`P20-R7`）、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`arena(mut) U`、`arena(mut, 'a) U`、`arena str`、`arena('a) str`、`BumpArena`、`BumpArena<'a>`（`arena(mut)` 与 `arena str` 2026-10-26 补行，同 [next/04](./04_arena.md) 的 `!Send`） | 否 | 否 |
 | 4 | `raw U` | 否（默认；豁免机制见 next/06 §B.4） | 否 |
 | 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
 | 6 | 聚合与和类型：struct、元组、`[N]T`、enum、`T?`、`T ! E`、具名 `error` | 全部字段 / 元素 / 变体载荷均 `Send` | 全部均 `Sync` |
@@ -506,7 +506,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 
 | 存储 | 局部性 | 跨 `.await` 借用 |
 | :--- | :--- | :--- |
-| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
+| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
 | `@tls static` | **堆域局部**（随 `JnGcHeapDomain`，Strand 迁移时随域走） | `WorkStealing` 中**任何访问**均禁止（worker 无域、无实例）：访问产生推导诊断事实 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-25 裁定单 F-17）；`StrandSerial` 中允许 |
 | `FiberLocal<T>` | Fiber 控制块内嵌，随纤程迁移执行载体，控制块地址不变（S3-PATCH-3c 补定义；2026-10-30 M-S1）；纤程终止时在帧局部之后按初始化逆序析构，逐项封闭（next/03 §12 第 1 步，2026-10-26） | 槽与值跨 `.await` 保持存活，挂起恢复后可重新访问；一次访问内部的借用不能跨 `.await`（访问闭包非 async）。`WorkStealing` 中访问承载 `DomainBound(T)` 的槽产生 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-28 M-CD-01） |
 

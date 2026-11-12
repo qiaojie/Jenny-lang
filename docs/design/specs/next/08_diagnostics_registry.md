@@ -41,7 +41,7 @@
 | `E0103` | `E0103_FORBIDDEN_RUST_CAST_AS` | E | 现行 | next/00 §1.3 | 出现 `x as T` 截断转换（已实现） |
 | `E0104` | `E0104_MISSING_FUNCTION_IMPLEMENTATION` | E | 现行 | surface/02 §1 | `.jni` 声明的 `pub fn` / `pkg fn` 在配对 `.jn` 中无函数体（已实现） |
 | `E0105` | `E0105_PARSE_ERROR` | E | 现行 | next/00 附录 A、§1.7 | 词法 / 语法错误，含构造器参数表取值与顺序错误；按文件种类分 `.jn` / `.jni` 两个变体名（§3）（已实现） |
-| `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§4.2 | 经只读形参 / 只读借用绑定修改，或 `mut` 命中已借用位置（已实现直线情形） |
+| `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§4.2 | 经只读形参 / 只读借用绑定修改，或 `mut` 命中已借用位置（已实现直线情形）；句柄 guard 变体：形参写 `mut g: borrow T`（只读守卫不能经 `mut` 授权写，`borrow T` 形参只允许默认只读借入或 `own` 易主；next/05 §4.1，`P20-R8`，随 S2.2-2 落地） |
 | `E0107` | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | E | 现行 | next/00 §1.3 | 写出 `Option<T>` / `Result<T, E>` 显式枚举名（已实现） |
 | `E0108` | `E0108_MISSING_ENSURES_FIELD_MUTATION` | E | 现行 | surface/02 §3 | 修改字段的 `pub fn (mut self)` 缺 `ensures`（已实现） |
 | `E0109` | `E0109_DEFERRED_FEATURE_NOT_IN_MVP` | E | 现行 | next/00 附录 A（产生式 tier）、MVP 计划 §3.2 | 使用 MVP 范围外（`vnext`）的构造（已实现） |
@@ -50,13 +50,13 @@
 | `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0113` | `E0113_PIPE_MULTIPLE_PLACEHOLDERS` | E | 现行 | next/00 §8.1 | 管道右侧实参表出现多于一个 `_` 占位（解析阶段报出；2026-11-08 S5b0-5 落地，台账 D24） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
-| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`） |
+| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，随 S2.2-2 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议 |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1、§3.3a | 视图驻留于比其 Origin 更长寿的位置；`mut` 去向混入非法令牌（2026-10-28 B3） |
-| `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`） |
+| `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`）；析构点等于一次对 `DropEff(T)` 的调用（P-20 §3.4，core/04 §5.2）：持有带析构钩子（含经 `handle(own) U`、`heap U`、容器成员递归可达）的值的函数，其析构点上钩子的能力标签并入推导集，诊断指出析构点与钩子所在类型 |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
 | `E0207` | `E0207_LOCAL_VIEW_RETURN_ESCAPE` | E | 现行 | core/03 §3.3、§3.4、§3.7 | 返回 Origin 含非法令牌的视图（含块尾视图经 `return` 或函数尾逃逸）；`Temp_stmt` 混入寿命超出本语句的位置（2026-10-28 B3 按令牌改写；2026-11-06 `P-25`） |
 | `E0208` | `E0208_MOVE_OUT_OF_SHARED_GC` | E | vnext | next/03 §9 第 5 条 | `own` 的操作数路径经过 `gc` 引用（共享宿主），单独移出任何字段；宿主独占时归 `E0214`（2026-10-25 界定） |
-| `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现） |
+| `E0211` | `E0211_IMPLICIT_MOVE_FORBIDDEN` | E | 现行 | core/02 §3.1 第 5 条 | `UniqueMove` 值无 `own` 的隐式移动；绑定变体：借用绑定或借用来源交出所有权，含 `for` 两处 `own` 不配对（2026-10-25 补，编译器待补）（主体已实现）；句柄 guard 变体：经 `borrow T` / `borrow(mut) T` 调用 `own self` 消费方法（guard 只持表项借用锁，不得移出表内对象；core/02 §2.5、next/05 §4.1，`P20-R4`，随 S2.2-2 落地） |
 | `E0212` | `E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN` | E | 现行 | core/02 §4.6、next/00 §6.1 | 闭包体引用未列入捕获清单的外层变量 |
 | `E0213` | `E0213_DROP_HOOK_ON_GC_TYPE` | E | vnext | next/03 §11 | 满足 `MayContainStrongGc(T)` 的类型定义用户 `drop` 钩子（含泛型实例化后满足）；合成析构与原生 teardown 不受限（2026-10-26 重定，原“终结期副作用禁区”取消） |
 | `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对**独占宿主**的结构性活位置单独 `own`（两档文案）；经 `gc` 路径的归 `E0208`（已实现） |
@@ -66,21 +66,21 @@
 | `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.3、§2.4 | 错误变体 `parent` 字段声明违规；错误类型的 `impl` 手写合成方法族（`format`/`declared_message`/`into_parent`/`variant_name`/`error_code`/`to_any_error`，`message` 可覆写除外）（S1-7，2026-10-29） |
 | `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 现行 | core/02 §3.4 第 5 条 | 析构钩子体内整体消费或整体覆写 `self`（规范已落地，编译器待补） |
 | `E0220` | `E0220_DIRECT_DROP_HOOK_CALL` | E | 现行 | core/02 §3.4 第 4 条 | 直接调用析构钩子 `x.drop()`（规范已落地，编译器待补） |
-| `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 现行 | core/02 §3.4 第 6 条 | 对 `TrivialCopy` 值或视图写 `drop`（规范已落地，编译器待补） |
+| `E0221` | `E0221_DROP_NOTHING_TO_RELEASE` | E | 现行 | core/02 §3.4 第 6 条 | 对 `TrivialCopy` 值或视图写 `drop`（规范已落地，编译器待补）；弱柄 `w: handle T`（`TrivialCopy`）写 `drop w` 同报本码（弱柄无所有权，提示销毁对应的主柄 `drop owner`）；主柄 `handle(own) T`（`UniqueMove ∧ NeedsDrop`）写 `drop owner` 合法（P-20 §5.2 第 1 条） |
 | `E0222` | `E0222_ASYNC_DROP_FORBIDDEN` | E | vnext | core/02 §3.4 第 7 条（随 `async fn` 文法） | 析构钩子为 `async` 或含 `.await`（规范已落地，编译器待补） |
 | `E0223` | `E0223_OWN_REPEATED` | E | 现行 | next/00 §1.3、附录 A `NewOperand` | `own` 连续叠用（已实现） |
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
 | `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；只判定义处静态 `IsView` 的类型，实例化不再报（2026-11-05 R1-D） |
 | `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard 被 `return`、存入围栏外的位置或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
-| `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 冗余可空（已实现） |
+| `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 弱柄冗余可空（已实现）；`handle(own)? T` 是合法的可空主柄，不报本码（`P20-R1`） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
-| `E0304` | `E0304_NESTED_REF_CTOR` | E | 现行 | next/00 §1.7.1、core/01 §6 第 6 条 | 源码写出的引用构造器直接嵌套，或引用构造器的直接内层为 `T?`（含分组、别名展开后；2026-11-09 R15 台账 D25；已实现） |
-| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，或引用构造器的直接内层为 `T?`，报在实例化点（2026-11-09 R15 台账 D25；已实现） |
+| `E0304` | `E0304_NESTED_REF_CTOR` | E | 现行 | next/00 §1.7.1、core/01 §6 第 6 条 | 源码写出的引用构造器直接嵌套，或引用构造器的直接内层为 `T?`（含分组、别名展开后；2026-11-09 R15 台账 D25；已实现）；P-20 新增的同类形态（`P20-R1`、`R6`，2026-11-11）：`handle(own) T?`；外层 `?` 加在 `borrow` / `borrow(mut)` 上（`borrow? T`、`borrow(mut)? T`，含分组与别名展开）——引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法 |
+| `E0305` | `E0305_NESTED_REF_CTOR_IN_INSTANTIATION` | E | 现行 | next/00 §1.7.1 第 3 条 | 泛型实例化后出现引用构造器直接嵌套，或引用构造器的直接内层为 `T?`，报在实例化点（2026-11-09 R15 台账 D25；已实现）；含 `handle(own) T?`、`borrow? T`、`borrow(mut)? T` 经类型实参代入后出现的情形（`P20-R1`、`R6`） |
 | `E0306` | `E0306_NEW_REDUNDANT_HEAP_BOX` | E | 现行 | core/02 §2.2.1 第 4 条 | `new heap own p`，`p: heap T`（规范已落地，编译器待补） |
 | `E0307` | `E0307_NEW_NOT_CONSTRUCTIBLE` | E | 现行 | next/00 §3.3、new 提案 §2.3 | `new` 作用于弱引用 / `borrow` / `raw` 类型头（规范已落地，编译器待补） |
-| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 现行 | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（S2.1 落地：当前只有 shared 头接受 `level`） |
+| `E0308` | `E0308_NEW_UNKNOWN_OPTION` | E | 现行 | next/00 §3.3、next/02 §6.4 | 未知 `new(...)` 选项或对不接受选项的类型头写选项（S2.1 落地：当前只有 shared 头接受 `level`）；`new handle(own) T { ... }` 冗余写法同报本码（提示直接写 `new handle T`，其静态类型为 `handle(own) T`；P-20 §2.2，随 S2.2-2 落地） |
 | `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | 现行 | next/07 §2 第 5 条 | `new stack` 操作数不是 `[n]T { fill: v }`（S2.1 落地） |
 | `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | 现行 | next/07 §2 第 5 条 | `new stack` 元素需要析构或含视图（S2.1 落地） |
 | `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 现行 | next/00 §2.1 | 声明的结果类型不在本行可见（规范已落地，编译器待补） |
@@ -98,12 +98,12 @@
 | `E0323` | `E0323_ARENA_MUT_NON_TRIVIAL` | E | vnext | next/04 §4.2 | `arena(mut) T` 的 `T` 不满足 `TrivialCopy ∧ ¬IsView`（2026-10-25） |
 | `E0324` | `E0324_ARENA_WRITE_THROUGH_READONLY` | E | vnext | next/04 §4.2 | 经只读 `arena T` 写字段或调用 `mut self` 方法，或把 `arena T` 当作 `arena(mut) T` 使用（2026-10-25） |
 | `E0325` | `E0325_ARENA_BORROW_OF_TRIVIAL` | E | vnext | next/04 §4.2 | 从平凡 arena 对象取视图 / 借用（平凡对象读字段一律复制，2026-10-25） |
-| `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25） |
+| `E0326` | `E0326_RCHECK_MUT_BORROW` | E | vnext | next/05 §5.1 | `rcheck` 围栏内把借用绑定写成 `borrow(mut) T`（围栏只产生读借用，2026-10-25）；`mut g: borrow T` 形参的写授权问题报 `E0106`（`P20-R8`），不归本码 |
 | `E0327` | `E0327_ARENA_TYPE_NOT_STORABLE` | E | vnext | next/04 §6.2 | arena 对象或其成员类型不满足 `ArenaStorable`（需要析构或含 `gc` 内容；2026-10-25） |
 | `E0328` | `E0328_ARENA_VIEW_ESCAPES_CALL` | E | vnext | next/04 §4.2；core/03 §3.3、§3.3a | 从 arena 派生的视图（来源为借用绑定或直接访问的域所有者，均为局部令牌）经返回或 `mut` 去向逃出所在函数（D6-a′，M-K1-10；2026-10-28 B6b 改义，原名入 §3 退役名） |
 | `E0329` | `E0329_ARENA_ACCESS_UNPROVEN` | E | vnext | next/04 §4.1 | 直接访问 `arena T` 的字段 / 方法，但不能静态证明域存活且非空；改写 `get()?` / `get_opt()`（2026-10-26 abort 盘点 R8） |
 | `E0330` | `E0330_ARENA_NARROW_REQUIRES_CALL` | E | vnext | next/04 §4.1（2026-10-30 M-S2 由附录 D.9 移入） | 存入品牌字段而品牌不能静态匹配，未写 `narrow_to()`（2026-10-26 abort 盘点 R10） |
-| `E0331` | `E0331_REDUNDANT_ARENA_NULLABLE` | E | vnext | next/00 §1.7、next/04 §4.1 | 不带品牌的 `arena? T`：已内建 null，再叠加 Option 冗余（2026-10-26） |
+| `E0331` | `E0331_REDUNDANT_ARENA_NULLABLE` | E | vnext | next/00 §1.7、next/04 §4.1 | 不带品牌的 `arena? T`：已内建 null，再叠加 Option 冗余（2026-10-26）；`arena('a)? T` 合法，可空主柄 `handle(own)? T` 同样合法（`P20-R1`，不触发本码也不触发 `E0301`） |
 | `E0332` | `E0332_MULTIPLE_BRAND_FIELDS` | E | vnext | next/04 §0.1 第 48 条 | struct 声明了多于一个 `BumpArena<'x>` 品牌字段（2026-10-26 收口裁定 K3） |
 | `E0333` | `E0333_BRAND_HOST_ARENA_FIELD_WRITE` | E | vnext | next/04 §0.1 第 22 条 | 品牌宿主的 `BumpArena<'a>` 字段被置空、单独销毁或单独覆写（写一次三件套；2026-10-26 全量推演 C-29） |
 | `E0334` | `E0334_BRAND_HOST_PARTIAL_DESTRUCTURE` | E | vnext | next/04 §0.1 第 24 条 | 部分解构品牌宿主（只能整体 `own` 移交；2026-10-26 全量推演 C-29） |
@@ -111,13 +111,13 @@
 | `E0336` | `E0336_MISSING_EXPLICIT_RETURN` | E | 现行 | next/00 §2.2 | 非 `void` 具名函数与多行闭包存在未显式 `return expr` 的控制流出口（R6-F1；2026-10-30 S1.1） |
 | `E0337` | `E0337_NON_EXHAUSTIVE_MATCH` | E | 现行 | next/00 §5.2 | `match` 缺分支未穷尽：枚举缺变体、可空/结果只覆一侧、bool 缺值、不可枚举类型无 `_` 通配或不可反驳绑定；守卫臂不计入穷尽（S1-4，2026-10-29，自 E0319 拆出） |
 | `E0338` | `E0338_GUARD_ELSE_NOT_DIVERGING` | E | 现行 | next/00 §4.2 | `guard … else {…}` 的 `else` 块按 S1-6 语法级终止性判定不发散（必须 `return`/`raise`/`break`/`continue`/`never` 调用等终止）（2026-10-30 补充裁定 S1-6 第 2 条） |
-| `E0339` | `E0339_UNKNOWN_MEMBER_OR_METHOD` | E | 现行 | surface/01 §7、surface/03、next/01 §1.5 | 在已知类型上访问不存在的字段、调用不存在的实例方法或关联函数；亦含方法/算符调用没有任何 impl 目标模式匹配接收者实例（含部分特化、交换、嵌套、数组、非线性目标；2026-10-31 S1.4b-3 登记，2026-11-04 P-24 扩充） |
+| `E0339` | `E0339_UNKNOWN_MEMBER_OR_METHOD` | E | 现行 | surface/01 §7、surface/03、next/01 §1.5 | 在已知类型上访问不存在的字段、调用不存在的实例方法或关联函数；句柄不自动脱壳：对 `handle(own) T` / `handle T` 直接访问 `T` 的字段或方法（`h.id`、`h.m()`）报本码，提示先调 `h.get()?` / `h.get_mut()?`（core/02 §2.5、next/05 §4.1，`P20-R4`，随 S2.2-2 落地）；亦含方法/算符调用没有任何 impl 目标模式匹配接收者实例（含部分特化、交换、嵌套、数组、非线性目标；2026-10-31 S1.4b-3 登记，2026-11-04 P-24 扩充） |
 | `E0340` | `E0340_INVALID_TYPE_QUERY_TARGET` | E | 现行 | next/01 §3.2、§3.2.1 | `sizeof<T>()` / `alignof<T>()` 作用于无静态定长的类型（`void`/`never`/裸 `dyn Trait`），或 `typeid<T>()` 作用于含视图/品牌的类型（`IsView(T) ∨ ContainsBrand(T)`）（2026-10-31 S1.4c-2 落地） |
 | `E0341` | `E0341_TYPE_ID_COLLISION` | E | 现行 | next/01 §3.2.1 | 全构建图存在两个不同规范化类型键产生相同的 64 位 `typeid` 指纹（2026-10-31 S1.4c-2 落地） |
 | `E0342` | `E0342_CYCLIC_TYPE_OR_CONST` | E | 现行 | next/00 §2.4、next/01 §1.1 | `type` 类型别名或 `const` 编译期常量声明存在直接或间接循环依赖（2026-11-01 `P-17` 落地） |
 | `E0343` | `E0343_TYPE_SET_IN_VALUE_POSITION` | E | 现行 | next/00 §2.4、next/01 §1.1 | 将类型并集（如 `i32` 与 `i64` 并集）或类型集别名（如 `SignedInt`、`Numeric`）用于变量、参数、返回值、字段等值类型位置（仅允许出现在泛型约束 `<T: ...>` 或 `type` 右侧）（2026-11-01 `P-17` 落地） |
 | `E0344` | `E0344_NON_CONST_EXPR` | E | 现行 | next/00 §2.4、next/01 §3.1 | `const` 初值、定长数组长度 `[N]T` 或受控常量泛型实参不是合法的编译期常量表达式，或常量求值出现整数除零/溢出/负数数组长度（2026-11-01 `P-17` 落地） |
-| `E0345` | `E0345_TYPE_MISMATCH` | E | 现行 | core/01 §1.4 | 赋值、实参、返回、构造字段、条件或二元操作数的类型不兼容（2026-11-02 `S1.6` 落地） |
+| `E0345` | `E0345_TYPE_MISMATCH` | E | 现行 | core/01 §1.4 | 赋值、实参、返回、构造字段、条件或二元操作数的类型不兼容（2026-11-02 `S1.6` 落地）；主柄 `handle(own) T` 与弱柄 `handle T` 互入（无隐式退化，修复提示写 `.weak()`；反向同样不成立；P-20 §2.3，随 S2.2-1 落地） |
 | `E0346` | `E0346_ARG_COUNT_MISMATCH` | E | 现行 | core/01 §1.4 | 调用实参个数与签名形参个数不符，或显式泛型实参个数与泛型形参个数不符（next/00 §1.5.1）（2026-11-02 `S1.6` 落地） |
 | `E0347` | `E0347_UNDECLARED_NAME` | E | 现行 | surface/02 §7 第 7 条 | 值位置的名字在可见作用域中找不到（2026-11-02 `S1.6` 落地）；类型 / 构造位置的未声明裸名同样报本码，外部类型须经已导入模块限定（2026-11-09 R15 台账 D29，由 resolver 报）；值位置与类型 / 构造位置都允许导入路径的完整限定（`geo.shapes.area()`，2026-11-10 台账 D43）；蓝图可用的模块上，导入处（`import std.io.{nope}`、`import std.nope`）、模块限定引用（未知成员、没导入的路径、函数当类型、类型当值）、单独的模块名或模块路径出现在值 / 类型位置都报本码（2026-11-10 台账 D48、D55，由 resolver 报）；管道占位 `_` 出现在右侧调用顶层实参位以外（2026-11-09 R15 台账 D34）；有清单的包里 `import` 的首段既不是内置 `std`、也不是本包 `[dependencies]` 声明的别名、也不是本包自己的模块（含传递依赖、绕过局部别名写被调包内部 `module` 名、声明了本地 `path` 但路径无效的依赖别名）也报本码；别名下不存在的成员 / 子模块同报（2026-11-11 `S2.1c T3b`，台账 D60，用户裁定 R2） |
 | `E0348` | `E0348_TYPE_NOT_PROVABLE` | E | 现行 | core/01 §1.4 | 值位置的表达式类型在检查器现行建模下推不出（证明义务无法满足）；程序已有其他诊断或特性未放开时不重复报（2026-11-02 `S2.1b-3` 落地，码号 S1.6 预留后由本切片分配） |
@@ -136,7 +136,7 @@
 | `E0513` | `E0513_ORPHAN_IMPL` | E | 现行 | next/01 §1.1、§1.4、next/10 §1 | 包级孤儿规则违例：`impl Trait for Type` 既不在 trait 所属包也不在 type 所属包声明；或对非本包名义类型（含 `ownerPkg = "<builtin>"` 的内建名义类型 `Vec`/`String`/`SlotBuf` 等）编写固有 `impl`；或用户手写 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）（2026-10-31 S1.4c-1 升格为现行并扩充覆盖范围） |
 | `E0514` | `E0514_INVALID_PACKAGE_MANIFEST` | E | 现行 | surface/02 §4 | `Tapestry.toml` 清单配置非法（`[package]` 字段非法、`[modules]` 路径不存在或 `vis` 取值不在 `"pub"` / `"pkg"` 内、`[ffi]` 字段/能力名非法或含重复/悬空未使用别名等；2026-10-31 S1.4b 由 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 扩充更名）；扩触发（2026-11-11 `S2.1c T3b`，台账 D60）：`[modules]` / `[dependencies]` 表内重复键、两个 `[modules]` 键指向同一文件、`[dependencies]` 别名与本包名或本包模块首段同名、`std` 被绑到别的目录或被用户包的 `module` 首段占用、声明了本地 `path` 的依赖路径不存在 |
 | `E0515` | `E0515_TRAIT_BOUND_UNSATISFIED` | E | 现行 | next/01 §1.1、§1.2、§4.1、next/10 §1 | 泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）的类型实参不满足所需的 Trait 约束（含 `Eq`/`Ord`/`Hash`）；亦含 impl 目标模式匹配后 impl 形参约束不满足（2026-10-31 S1.4c-1 登记，S1.4c-3 升格为现行；2026-11-04 P-24 扩充） |
-| `E0516` | `E0516_IMPL_TARGET_MALFORMED` | E | 现行 | next/01 §1.5、P-24 §5 | `impl` 目标模式非法：impl 形参未出现在目标中、目标含未声明的名字或关联类型投影、裸 impl 形参或裸泛型类型头作目标、trait impl 目标为裸形参（2026-11-04 P-24 登记） |
+| `E0516` | `E0516_IMPL_TARGET_MALFORMED` | E | 现行 | next/01 §1.5、P-24 §5 | `impl` 目标模式非法：impl 形参未出现在目标中、目标含未声明的名字或关联类型投影、裸 impl 形参或裸泛型类型头作目标、trait impl 目标为裸形参；引用构造器（`heap` / `gc` / `handle` / `handle(own)` / `borrow` 等）作固有 / trait `impl` 的目标统一报本码（`P20-R9`，2026-11-11，随 S2.2-2 落地；数组、元组、切片目标按 next/01 IT-1 的现行规定，不在本条范围）（2026-11-04 P-24 登记） |
 | `E0517` | `E0517_DROP_ON_SPECIALIZED_IMPL` | E | 现行 | next/01 §1.5、P-24 §5 | 在特化目标（含具体实参的 impl 目标模式）上编写 `drop` 钩子；`drop` 只允许出现在非泛型 impl 或目标实参全为互不相同 impl 形参（不要求顺序）的 impl 上（2026-11-04 P-24 登记；§10 第 10 项改措辞） |
 | `E0518` | `E0518_AMBIGUOUS_ASSOC_FN_CALL` | E | 现行 | next/01 §1.5、P-24 §5 | 经裸类型头调用关联函数/常量时存在多个目标模式可匹配的候选 impl，期望类型与返回类型均无法唯一选定（2026-11-04 P-24 登记） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
@@ -147,11 +147,11 @@
 | `E0707` | `E0707_REENTRANT_LOCK_ACQUIRE` | E | vnext | next/02 §8.1、§9 | 静态可证的同锁重入 / 读→写升级 |
 | `E0709` | `E0709_MASKED_LOCK_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
-| `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽） |
+| `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽；`handle(own) U` 入 `DomainBound`，`P20-R7`） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
-| `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard 被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
+| `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard（经弱柄、临时、函数返回等无法词法判定主柄位置的 guard；主柄位置锁能判的走 `E0202`）被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
-| `W0301` | — | W | 退役 | core/01 §6、next/00 §1.7.1 | 2026-11-09 R15 台账 D25 用户裁定退役：`heap T?` / `gc T?` / `gc(weak) T?` / `handle T?` / `arena T?` / `borrow T?`（含分组 `(T?)`）不再是警告，一律报 `E0304`（源码写出）或 `E0305`（泛型实参代入后）；码号不复用；最后全名入 §3 退役名 |
+| `W0301` | — | W | 退役 | core/01 §6、next/00 §1.7.1 | 2026-11-09 R15 台账 D25 用户裁定退役：`heap T?` / `gc T?` / `gc(weak) T?` / `handle T?` / `arena T?` / `borrow T?`（含分组 `(T?)`）不再是警告，一律报 `E0304`（源码写出）或 `E0305`（泛型实参代入后）；码号不复用；最后全名入 §3 退役名。P-20 的 `handle(own) T?`、`borrow? T` 同按 `E0304` / `E0305`，不复活本码（`P20-R1`、`R6`） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 现行 | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（S2.1 落地） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
@@ -169,7 +169,7 @@
 
 | 名 | 所属码 | 种类 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `W0301_BOXED_OPTION_SUSPECT` | `W0301` | 退役 | 2026-11-09 R15 台账 D25 随码退役：引用构造器的直接内层为 `T?` 改为错误 `E0304` / `E0305`（`heap T?`、`handle T?` 等；可空指针写 `heap? T`） |
+| `W0301_BOXED_OPTION_SUSPECT` | `W0301` | 退役 | 2026-11-09 R15 台账 D25 随码退役：引用构造器的直接内层为 `T?` 改为错误 `E0304` / `E0305`（`heap T?`、`handle T?`、`handle(own) T?` 等；可空指针写 `heap? T`，可空主柄写 `handle(own)? T`） |
 | `E0213_FINALIZER_SIDE_EFFECT_FORBIDDEN` | `E0213` | 退役 | 2026-10-26 重定为 `E0213_DROP_HOOK_ON_GC_TYPE` |
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
@@ -198,10 +198,10 @@
 | :--- | :-: | :--- | :--- | :--- |
 | `RUNTIME_BORROW_VIOLATION` | 可恢复 | vnext | next/05 §3.1、§7；next/03 §8.6 | `gc` 域访问独占（2026-10-26）：经 `gc` 路径的借用登记期间，经别名写入该对象字段、进入 `mut` 借用或登记冲突访问；普通对象通道：guard 存活（含逃逸后）时根对象被析构、`own` 移交、`mut` 改写（`rcheck` 只产生读借用，2026-10-25）（2026-10-25；handle 通道的同类冲突改为返回 `HandleError.Borrowed`） |
 | `HANDLE_BORROW_VIOLATION` | — | 退役 | next/05 §3.1 | 2026-10-25：handle 通道冲突改为返回错误，普通对象通道改名为 `RUNTIME_BORROW_VIOLATION` |
-| `HANDLE_STALE_RELEASE` | — | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` → `h.invalidate()` 更名为下一行 |
-| `HANDLE_STALE_INVALIDATE` | — | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的 `invalidate` 改为返回 `HandleError.Invalid` |
+| `HANDLE_STALE_RELEASE` | — | 退役 | next/05 §2.2 | 2026-10-25 S4 随 `h.release()` 更名为下一行（该方法族已随 P-20 删除，销毁只经主柄析构或 `drop`） |
+| `HANDLE_STALE_INVALIDATE` | — | 退役 | next/05 §2.2 | 2026-10-25：空句柄或失效句柄的销毁方法改为返回 `HandleError.Invalid`（该方法已随 P-20 删除，不再有失败路径） |
 | `HANDLE_POOL_DESTROYING` | 致命 | vnext | next/05 §2.2.1 | 域销毁、句柄表处于 `Destroying` 期间执行 `new handle`（发生在销毁路径上，无法再隔离） |
-| `HANDLE_DESTROY_WITH_LIVE_GUARD` | 轻微 | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零：跳过该表项、不释放句柄表、记录诊断事件（2026-10-26 故障分级：由 D-3 的 abort 改为轻微级，根因见 next/05 附录 A 风险项 RISK-1） |
+| `HANDLE_DESTROY_WITH_LIVE_GUARD` | 轻微 | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零：跳过该表项、不释放句柄表、记录诊断事件（2026-10-26 故障分级：由 D-3 的 abort 改为轻微级，根因见 next/05 附录 A 风险项 RISK-1）；**P-20 增加触发条件**：主柄析构（出作用域、`drop`、覆写、容器移除）时借用计数非零，表项 `gen++` 后进入 `Deferred`，对象延迟到最后一个 guard 归还时析构（next/05 §3.2；严格模式按可恢复级，core/04 §7） |
 | `ARENA_STALE_ACCESS` | — | 退役 | next/04 §4.1 | 2026-10-26 abort 盘点 R8：`arena T` 改为可空，访问前 `get()` 检查，失效返回 `ArenaError.Invalid` |
 | `ARENA_BORROW_VIOLATION` | — | 退役 | next/04 §2、§4.2 | 2026-10-26 abort 盘点 P1：派生借用存活时销毁域改为延迟释放块 |
 | `BORROW_COUNT_OVERFLOW` | 可恢复 | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |

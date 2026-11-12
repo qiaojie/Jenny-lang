@@ -785,7 +785,7 @@ fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
 }
 ```
 
-guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。◐ 待 M5（C2 + K-4 + K-6）。
+guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。`h` 是弱柄 `handle Session`（`P-20`：弱柄 `get()` 不经主柄位置锁，`next/05` §3.1 第 5 条“经弱柄取的 guard”走运行期协议；经主柄取 guard 的同形程序受主柄位置锁约束，见 `next/05` §3.5）。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。◐ 待 M5（C2 + K-4 + K-6）。
 
 ```jenny k0 A10-N1 mode=parse expect=E0335
 struct Session { user_id: i64 }
@@ -840,14 +840,16 @@ fn title_of(node: arena Node) -> i64 ! ArenaError {
 
 ```jenny k0 A11-N2 mode=parse expect=HandleError.Invalid
 struct Session { user_id: i64 }
-fn stale(h: handle Session) -> i64 ! HandleError {
-  h.invalidate()?
-  val g: borrow Session = h.get()?
+fn stale() -> i64 ! HandleError {
+  val owner: handle(own) Session = new handle Session { user_id: 1 }
+  val w: handle Session = owner.weak()
+  drop owner
+  val g: borrow Session = w.get()?
   return g.user_id
 }
 ```
 
-句柄失效后再解析：代际号不匹配，确定性检出，永不解析到另一个对象（Ω₁ 第 2 款）。期望运行期 `HandleError.Invalid`。◐ 待 M5（K-6）。
+主柄 `drop owner` 后弱柄 `w` 再解析：代际号不匹配，确定性检出，永不解析到另一个对象（Ω₁ 第 2 款）。期望运行期 `HandleError.Invalid`（`P-20`：销毁只经主柄析构或 `drop`，原 `h.invalidate()` 已随 `P-20` 删除，2026-11-12 `S2.2-0` 迁移）。◐ 待 M5（K-6）。
 
 ### A12　边界守恒
 

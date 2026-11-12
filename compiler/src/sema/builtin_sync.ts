@@ -589,8 +589,24 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     }
   }
 
+  // 5. drops(...) 契约标记（P-20 §3.4、next/10 §0）：元素可能 NeedsDrop 的内建容器，其每个 mut self 方法必须写明
+  //    drops(T)（会析构元素）或 drops(—)（不析构元素）。漏写或写成别的形态都拒绝，使 DropEff 的“内建容器方法”计入点
+  //    有登记可依。标记不进入 requires / ensures 契约（parseContractsCell 已过滤）。
+  for (const row of methodRows) {
+    if (!DROPS_CONTAINER_HOSTS.has(stripBackticks(row.rawHost)) || !/^\(\s*mut self\b/.test(stripBackticks(row.rawParams))) continue;
+    const marks = [...row.rawContracts.matchAll(/`(drops\([^`]*\))`/g)].map((m) => m[1]);
+    if (marks.length !== 1 || (marks[0] !== "drops(T)" && marks[0] !== "drops(—)")) {
+      violations.push(
+        `BUILTIN_METHODS ${stripBackticks(row.rawHost)}.${row.rawMethods.join("/")}：mut self 方法的契约列必须恰有一个 \`drops(T)\` 或 \`drops(—)\` 标记（P-20 §3.4），得到 ${marks.length === 0 ? "无" : marks.join("、")}`,
+      );
+    }
+  }
+
   return { types, errors, constRows, consts, methodRows, methods, violations };
 }
+
+/** 元素可能 NeedsDrop 的内建容器宿主（`drops(...)` 契约标记的适用范围） */
+const DROPS_CONTAINER_HOSTS: ReadonlySet<string> = new Set(["Vec<T>", "SlotBuf<T>", "T?"]);
 
 export const BUILTIN_TYPE_SET_MAP: Readonly<Record<string, readonly string[]>> = {
   SignedInt: ["i8", "i16", "i32", "i64"],

@@ -1,6 +1,6 @@
 // case: E0109-N15
-// spec: next/00 §1.7；surface/02 §1（台账 T4-M4，S2.1c T4 返工）：被检文件 `case.jn` 自己配对的 `case.jni` 里有 `pub type HS = handle S`，`.jn` 只写 `pub fn f(h: HS?)`、全文没有 `handle` 字样——配对文件的门禁命中算被检文件的命中，报 E0109（落点在 `.jni` 的类型位置）
-// expect: E0109
+// spec: next/00 §1.7；surface/02 §1（台账 T4-M4，S2.1c T4 返工）：被检文件 `case.jn` 自己配对的 `case.jni` 里有 `pub type HS = handle S`，`.jn` 只写 `pub fn f(h: HS?)`、全文没有 `handle` 字样——配对文件的门禁命中算被检文件的命中，报 E0109（落点在 `.jni` 的类型位置）；2026-11-12 S2.2-0（P20-R11）：别名展开后的弱柄 `HS?` 同样报 E0301，期望码由 E0109 增为 E0109,E0301（程序未改，门禁用意不变）
+// expect: E0109,E0301
 // mode: run
 // milestone: M5
 // exec: skip 报 E0109 的反例，不执行

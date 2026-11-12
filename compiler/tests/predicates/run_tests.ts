@@ -20,7 +20,9 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
-import { baseIndex, predicate, withTypeParams, type PredIndex, type PredName } from "../../src/verify/predicates.ts";
+import {
+  baseIndex, predicate, trivialCopyType, uniqueMoveType, withTypeParams, type PredIndex, type PredName,
+} from "../../src/verify/predicates.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -104,6 +106,8 @@ function ixWith(params: Record<string, string[]>): PredIndex {
   }));
   return withTypeParams(ix, tps);
 }
+const P_UNIQUE = (src: string): ReturnType<typeof predicate> => uniqueMoveType(ix, parseType(src));
+const P_TRIVIAL = (src: string): ReturnType<typeof predicate> => trivialCopyType(ix, parseType(src));
 function expectIn(ix2: PredIndex, pred: PredName, src: string, want: ReturnType<typeof predicate>): void {
   assert.equal(predicate(ix2, pred, parseType(src)), want, `${pred}(${src}) = ${predicate(ix2, pred, parseType(src))}，期望 ${want}`);
 }
@@ -398,6 +402,49 @@ test("未知名按 Q4 不出结论", () => {
   expect("send", "Undeclared", "deferred");
   expect("isView", "Undeclared", "deferred");
   expect("needsDrop", "Undeclared", "deferred");
+});
+
+// ---------------- P-20：handle(own) T 主柄 与 handle T 弱柄（S2.2-0，P20-R7；core/00 §3.2 表示矩阵拆两行） ----------------
+
+test("主柄 handle(own) T：UniqueMove ∧ NeedsDrop、¬ArenaStorable、¬TreeOnly、¬Send ∧ ¬Sync、DomainBound", () => {
+  for (const t of ["handle(own) Vec3", "handle(own)? Vec3"]) {
+    expect("needsDrop", t, "yes"); // 析构即槽位失效 + 销毁 T
+    expect("arenaStorable", t, "no"); // arena 整块释放不逐个析构（E0327）
+    expect("treeOnly", t, "no"); // 非 TreeOnly：可作 handle / gc 载荷字段与容器元素
+    expect("domainBound", t, "yes");
+    expect("send", t, "no"); expect("sync", t, "no");
+    expect("isView", t, "no");
+    expect("mayContainStrongGc", t, "no"); // 句柄表自身是第 5 类复合根
+    assert.equal(P_UNIQUE(t), "yes", `uniqueMove(${t})`);
+    assert.equal(P_TRIVIAL(t), "no", `trivialCopy(${t})`);
+  }
+});
+
+test("弱柄 handle T：TrivialCopy ∧ ¬NeedsDrop、ArenaStorable、¬TreeOnly、¬Send ∧ ¬Sync、DomainBound", () => {
+  expect("needsDrop", "handle Vec3", "no");
+  expect("arenaStorable", "handle Vec3", "yes");
+  expect("treeOnly", "handle Vec3", "no");
+  expect("domainBound", "handle Vec3", "yes");
+  expect("send", "handle Vec3", "no"); expect("sync", "handle Vec3", "no");
+  assert.equal(P_TRIVIAL("handle Vec3"), "yes");
+  assert.equal(P_UNIQUE("handle Vec3"), "no");
+});
+
+test("handle 一族不随内层 TreeOnly 传染：句柄表项不进词法树（P20-R7，next/05 §5.3）", () => {
+  expect("treeOnly", "Box<borrow i64>", "yes"); // 对照：内层含 guard 的 struct 是 TreeOnly
+  expect("treeOnly", "handle(own) Box<borrow i64>", "no");
+  expect("treeOnly", "handle Box<borrow i64>", "no");
+  expect("treeOnly", "borrow i64", "yes"); // guard 本身保持 TreeOnly
+});
+
+test("主柄经结构传染：struct / Vec / 元组含主柄即 NeedsDrop、¬ArenaStorable；含弱柄不传染", () => {
+  expect("needsDrop", "Vec<handle(own) Vec3>", "yes");
+  expect("needsDrop", "(i64, handle(own) Vec3)", "yes");
+  expect("needsDrop", "Box<handle(own) Vec3>", "yes");
+  expect("arenaStorable", "Box<handle(own) Vec3>", "no");
+  expect("needsDrop", "Box<handle Vec3>", "no");
+  expect("arenaStorable", "Box<handle Vec3>", "yes");
+  expect("send", "Box<handle(own) Vec3>", "no");
 });
 
 console.log(`\n${passed} 个测试全部通过`);

@@ -78,7 +78,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 | :--- | :--- | :--- |
 | **所有权边** | 内联字段、元组组件、`[N]T` 元素、`heap T` 解引用、`Vec` / `SlotBuf` 元素、`heap dyn` / `heap fn` 解引用、guard（`borrow T`）解引用 | 能：目标只有这一条所有者链 |
 | **视图边** | 解引用视图值：`str`、`[]T`、视图字段、栈 `dyn` | 目标是外部存储，已有自己的 `Origin` |
-| **共享边** | `String` 内容（计数母串，[core/05 §5](./05_storage_classes.md) 第 2 行）、`gc T` / `gc dyn` / `gc fn` 解引用、`arena T` 解引用、`handle T`（只经 guard）、`shared(mode) T`（只经临界区绑定）、`raw T` | 不能：目标另有别名或另有所有者 |
+| **共享边** | `String` 内容（计数母串，[core/05 §5](./05_storage_classes.md) 第 2 行）、`gc T` / `gc dyn` / `gc fn` 解引用、`arena T` 解引用、`handle(own) T` / `handle T`（主柄与弱柄，只经 guard）、`shared(mode) T`（只经临界区绑定）、`raw T` | 不能：目标另有别名或另有所有者 |
 
 自左向右扫描路径，以**最后一条视图边或共享边**为准：
 
@@ -89,7 +89,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
    - **`gc`**：从托管对象派生视图禁止（`E0215`，next/03 §8.1）；调用点一侧见 §3.7；
    - **`arena`，经 `get()` / `get_opt()` / `get_mut()`**：借用绑定 `b` 持有域读者计数，只覆盖 `b` 的存活区间，**`b` 是自己的来源根**，`Origin = {b}`（局部令牌）；
    - **`arena`，直接访问**（品牌或同作用域证明，next/04 §4.1）：来源是能证明域存活的域所有者位置，一律为局部令牌（D6-a′：被调方自己派生的 arena 来源不流出，读者计数不跨函数移交）；
-   - **`handle` / `shared` / `raw`**：`handle` 只能经 guard 访问，guard 解引用是所有权边；`shared` 只在临界区闭包内可达，闭包返回类型被 `E0709` 限为非视图；`raw` 属用户担保区。
+   - **`handle` / `shared` / `raw`**：`handle`（主柄 `handle(own) T` 与弱柄 `handle T`）只能经 guard 访问，不自动脱壳（core/02 §2.5 第 7 条），guard 解引用是所有权边；`shared` 只在临界区闭包内可达，闭包返回类型被 `E0709` 限为非视图；`raw` 属用户担保区。
 
 由此：
 
@@ -377,7 +377,7 @@ Arena 第三轮收敛后，`from` 标注获得**独立于 R2 误拒修复的第�
 | **R2 签名级 `from` 契约收窄标注**（`-> str from haystack`，deferred） | **精准收窄 `FlowContract(sig)`**：在 `trait` 方法签名、`fn(...)` 类型、`.jni` 外部接口上显式裁剪掉无关形参的 `In(p) / Place(p) → ret` 边；定义处校验 $\text{FlowImpl}(f) \subseteq \text{FlowContract}_{\text{from}}(sig)$ | 规范與检查器各增 1 条 `FlowContract` 过滤规则 | **仅 ②（`dyn` / 函数值 / 泛型约束 / 纯 `.jni` 边界的多源选择）**；普通直接调用已由 `FlowImpl` 解决，无需标注 |
 | **R3 字段级 Origin 精度** | 消除 ⑤ 中同一结构体内长短视图字段互相绑架 | 编译器需把绑定 `Origin` 从 `Set<Token>` 升格为字段路径树，复杂度显著上升 | ⑤；MVP 不启用，视真实语料需求评估 |
 | **R4 Arena 域化与品牌染色**（`BumpArena<'a>` / `arena('a) T`，vNext `next/04`） | 将节点间不同寿命转为同域批量寿命；品牌参数 `'a` 静态消除运行期域归属检查 | 依赖 `next/04` 落地；分配策略变为整域释放 | ⑤ 的解析器 AST / IR 图等复杂互指结构 |
-| **R5 运行期借用**（`rcheck` / `borrow T` / `handle T`，vNext `next/05`） | 可表达静态不可判定的动态图与条件别名 | 运行期计数/代际校验开销、可恢复级故障风险 | **II 类专属**；严禁用来修补 I 类静态契约缺口 |
+| **R5 运行期借用**（`rcheck` / `borrow T` / `handle(own) T` / `handle T`，vNext `next/05`） | 可表达静态不可判定的动态图与条件别名 | 运行期计数/代际校验开销、可恢复级故障风险 | **II 类专属**；严禁用来修补 I 类静态契约缺口 |
 
 ### B′.3 M4 启用 `R2`（`from` 标注）的修订版判据
 

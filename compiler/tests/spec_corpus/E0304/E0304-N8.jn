@@ -1,0 +1,8 @@
+// case: E0304-N8
+// spec: next/00 §1.7.1 第 1 条（P20-R6）：`borrow(mut)? T` 外层 `?` 不合法；E0109 与 E0304 同报
+// expect: E0109,E0304
+// mode: run
+// milestone: M1
+
+struct Node { v: i64 }
+fn bad(a: borrow(mut)? Node) {}

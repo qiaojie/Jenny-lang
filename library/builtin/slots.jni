@@ -16,8 +16,8 @@
 | 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
 | :--- | :--- | :--- | :--- | :---: | :--- | :--- |
 | `SlotBuf<T>` | `new` | `(cap: isize)` | `SlotBuf<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
-| `SlotBuf<T>` | `put` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `ensures self.len() <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `take` | `(mut self, idx: isize)` | `T?` | `—` | `ensures self.len() <= old(self.len())` | `surface/03 §3` |
+| `SlotBuf<T>` | `put` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `ensures self.len() <= self.cap()`<br>`drops(—)` | `surface/03 §3` |
+| `SlotBuf<T>` | `take` | `(mut self, idx: isize)` | `T?` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §3` |
 | `SlotBuf<T>` | `is_occupied` | `(self, idx: isize)` | `bool` | `—` | `—` | `surface/03 §3` |
 | `SlotBuf<T>` | `len` | `(self)` | `isize` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
 | `SlotBuf<T>` | `cap` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §3` |
