@@ -1,0 +1,34 @@
+// case: E0345-P60
+// spec: next/05 §1.1、§1.4、§2.3、§4.1（S2.2-1，E0339-N30～N33、E0345-N160～N163 的同构正例）：`new handle T` 得主柄 `handle(own) T`，`.weak()` 得弱柄，弱柄可复制、可为 `null`；`h.get()?` / `h.get_mut()?` 得 guard（主柄与弱柄签名相同），guard 透明投射字段与 `self` 方法；`is_borrowed()`；弱柄 `==` 判等；可空主柄 `handle(own)? T`；返回类型带 `! HandleError`
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+
+fn read(w: handle S) -> i64 ! HandleError {
+  val g: borrow S = w.get()?
+  return g.id + g.touch()
+}
+fn write(w: handle S) -> void ! HandleError {
+  var g: borrow(mut) S = w.get_mut()?
+  g.id = 9
+}
+fn owner() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { id: 3 }
+  val w: handle S = o.weak()
+  val w2: handle S = w
+  val b: bool = o.is_borrowed()
+  val same: bool = w == w2
+  val r: i64 = read(w)?
+  val g: borrow S = o.get()?
+  return r + g.id
+}
+fn nul() -> bool {
+  val w: handle S = null
+  return w == w
+}
+fn slot(own o: handle(own)? S) -> void { }
+fn pass(own g: borrow S) -> i64 { return g.id }

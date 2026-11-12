@@ -14,6 +14,8 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/sema/type_id.ts";
+import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
+import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType } from "../../src/verify/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { loadPackage } from "../../src/module/package.ts";
@@ -390,7 +392,7 @@ const C: i64 = rt_fn()
   assert.ok(
     checkCodes(`
 struct Node { v: i64 }
-static BAD_H: ThreadLocal<handle Node> = ThreadLocal.define(fn() -> handle Node {
+static BAD_H: ThreadLocal<handle(own) Node> = ThreadLocal.define(fn() -> handle(own) Node {
   return new handle Node { v: 0 }
 })
 `).includes("E0713_DOMAIN_BOUND_IN_THREAD_LOCAL"),
@@ -877,6 +879,29 @@ test("P-20 §3.4 drops 契约标记：Vec<T> / SlotBuf<T> / T? 的每个 mut sel
   assert.equal(dup.length, 1, dup.join("\n"));
   // 非 mut self 的方法不要求标记
   assert.equal(parseBuiltinRegistry(md).methodRows.filter((r) => r.rawHost.includes("Vec<T>") && /\(self\b/.test(r.rawParams)).length > 0, true);
+});
+
+test("S2.2-1 句柄内建方法闭集（verify/handle_builtins.ts）与 next/10 表 4 阶段 2 行逐项一致：名字、主柄 / 弱柄归属、返回形态；已放开的阶段 2 内建错误 HandleError 的变体与 next/10 表 2 一致", () => {
+  const md = readFileSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), "utf8");
+  const reg = parseBuiltinRegistry(md);
+  const hostOf = (r: { readonly rawHost: string }): string => r.rawHost.replace(/`/g, "").trim();
+  const rows = reg.methodRows.filter((r) => r.stage === 2 && (hostOf(r) === "handle(own) T" || hostOf(r) === "handle T"));
+  const fromReg = new Map<string, Map<string, string>>(); // 宿主 → 方法名 → 返回单元格
+  for (const r of rows) {
+    const m = fromReg.get(hostOf(r)) ?? new Map<string, string>();
+    for (const n of r.rawMethods) m.set(n, r.rawRet.replace(/`/g, "").trim());
+    fromReg.set(hostOf(r), m);
+  }
+  const retCell = { weak: "handle T", guard: "borrow T ! HandleError", guard_mut: "borrow(mut) T ! HandleError", bool: "bool" } as const;
+  for (const [host, table] of [["handle(own) T", OWNER_HANDLE_METHODS], ["handle T", WEAK_HANDLE_METHODS]] as const) {
+    const reg1 = fromReg.get(host) ?? new Map<string, string>();
+    assert.deepEqual([...table.map((m) => m.name)].sort(), [...reg1.keys()].sort(), `${host} 的方法名集合与 next/10 一致`);
+    for (const m of table) assert.equal(reg1.get(m.name), retCell[m.ret], `${host}.${m.name} 的返回形态与 next/10 一致`);
+  }
+  // 已放开的阶段 2 内建错误：变体来自 next/10 表 2（生成物 BUILTIN_ERRORS_ALL），不另写一份
+  const he = BUILTIN_ERRORS_ACTIVE.find((e) => e.name === "HandleError");
+  assert.ok(he !== undefined && STAGE2_OPENED_ERRORS.has("HandleError"));
+  assert.deepEqual([...he.variants], ["Invalid", "Borrowed"]);
 });
 
 console.log(`\n${passed} passed (builtins)`);

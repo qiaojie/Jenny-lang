@@ -1,0 +1,9 @@
+// case: E0339-N32
+// spec: next/05 §2.3、§4.1（P20-R4）：句柄不自动脱壳，`h.touch()` 即使 `S` 有该方法也报 E0339（提示先 `h.get()?`）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(h: handle S) -> i64 { return h.touch() }

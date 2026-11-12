@@ -1,0 +1,15 @@
+// case: E0201-N20
+// spec: next/05 §4.1（旁路清单 `own` 二次移交）：guard 已 `own` 移交之后再次 `own g` 报 E0201（σ 自动机零扩展，§4.2）
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn take(own g: borrow S) -> i64 { return g.id }
+fn f(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  val a: i64 = take(own g)
+  val b: i64 = take(own g)
+  return a + b
+}

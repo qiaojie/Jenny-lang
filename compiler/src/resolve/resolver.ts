@@ -16,7 +16,7 @@ import { declKeyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stam
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
-import { BUILTIN_ERRORS, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
+import { BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../verify/predicates.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
@@ -77,6 +77,7 @@ const PRELUDE_TYPES = [
   "f16", "f32", "f64", "bool", "char", "str", "String", "literal",
   "Vec", "SlotBuf", "SlotPut", "BumpArena", "AnyError",
   ...PRELUDE_BUILTIN_NAMES,
+  ...STAGE2_OPENED_ERRORS, // 阶段 2 登记、已放开的内建名（S2.2-1：HandleError）
 ];
 const PRELUDE_MODULES = ["std"];
 /**
@@ -115,7 +116,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   const unstamped: TypeName[] = [];
   const visitedTypes = new Set<object>();
   const variants = new Map<string, Set<string>>(); // 枚举 / 错误类型 → 变体名
-  for (const err of BUILTIN_ERRORS) {
+  for (const err of BUILTIN_ERRORS_ACTIVE) {
     variants.set(err.name, new Set(err.variants));
   }
   variants.set("Ordering", new Set(["Less", "Equal", "Greater"]));

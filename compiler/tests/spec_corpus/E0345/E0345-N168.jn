@@ -1,0 +1,8 @@
+// case: E0345-N168
+// spec: next/05 §1.1：`heap T` 与 `handle T` 是不同的引用构造器，互相不能进对方的位置
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn f(own h: heap S) -> void { val w: handle S = own h }

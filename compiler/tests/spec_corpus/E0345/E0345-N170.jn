@@ -1,0 +1,8 @@
+// case: E0345-N170
+// spec: next/05 §4.1：裸值 `S` 不能直接进 guard 位置——guard 只经 `get()` / `get_mut()` 取得
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn f() -> void { val g: borrow S = S { id: 1 } }

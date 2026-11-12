@@ -1,0 +1,8 @@
+// case: E0345-N167
+// spec: next/05 §4.1：弱柄不能当 guard 用——`handle T` 进 `borrow T` 位置不成立（guard 只经 `get()` / `get_mut()` 取得）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn f(w: handle S) -> void { val g: borrow S = w }

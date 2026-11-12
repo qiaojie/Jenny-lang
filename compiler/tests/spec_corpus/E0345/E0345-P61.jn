@@ -1,0 +1,35 @@
+// case: E0345-P61
+// spec: next/05 §2.3、§4.1（S2.2-1，E0339-N34～N36、E0345-N164～N166 的同构正例）：`catch` 就地处理 `HandleError` 并按变体穷尽匹配、结构体字段持有主柄与弱柄、`Vec<handle(own) T>` 元素取 guard、弱柄与 `null` 判等、`owner.weak() == w`、`guard` 作只读形参传递、`own` guard 形参
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+
+fn viaCatch(w: handle S) -> i64 {
+  val g: borrow S = w.get() catch e {
+    match e {
+      HandleError.Invalid -> { return 1 }
+      HandleError.Borrowed -> { return 2 }
+    }
+  }
+  return g.id
+}
+fn viaField(h: Holder) -> i64 ! HandleError {
+  val g: borrow S = h.h.get()?
+  val g2: borrow S = h.w.get()?
+  return g.id + g2.id
+}
+fn viaVec(v: Vec<handle(own) S>) -> i64 ! HandleError {
+  val g: borrow S = v[0].get()?
+  return g.id
+}
+fn compare(o: handle(own) S, w: handle S) -> bool { return o.weak() == w }
+fn isNull(w: handle S) -> bool { return w == null }
+fn readOnly(g: borrow S) -> i64 { return g.id }
+fn viaParam(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  return readOnly(g)
+}

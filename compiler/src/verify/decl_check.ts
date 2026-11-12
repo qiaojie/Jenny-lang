@@ -33,7 +33,8 @@ import { lastTypeArgs, typeChildren } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed, E0301 } from "./type_wellformed.ts";
-import { baseIndex, DEFERRED_HOSTS, domainBoundType, isViewType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
+import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "./handle_builtins.ts";
+import { baseIndex, DEFERRED_HOSTS, domainBoundType, isViewType, treeOnlyType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
 import {
   canonicalTypeParts,
   containsBrand,
@@ -49,7 +50,7 @@ import {
   AUTO_MARKER_TRAITS,
   BUILTIN_CONST_EXPR_MAP,
   BUILTIN_CONST_MAP,
-  BUILTIN_ERRORS,
+  BUILTIN_ERRORS_ACTIVE,
   BUILTIN_FUNCS,
   BUILTIN_METHODS,
   BUILTIN_TRAITS,
@@ -109,6 +110,7 @@ export const E0217 = "E0217_PAYLOAD_NOT_PLAIN";
 export const E0218 = "E0218_ERROR_PARENT_CHAIN_VIOLATION";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
 export const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
+export const E0335 = "E0335_TREE_ONLY_IN_NON_TREE_STORAGE";
 export const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
 export const E0336 = "E0336_MISSING_EXPLICIT_RETURN";
 export const E0337 = "E0337_NON_EXHAUSTIVE_MATCH";
@@ -170,6 +172,7 @@ const FIX: Record<string, string> = {
   [E0217]: "错误载荷必须 Tier-1（TrivialCopy∧Send、总宽 ≤8B，parent 与 String 字段经节点豁免）；换 String/标量。",
   [E0218]: "parent 字段类型必须是错误类型（AnyError 或具名 error）。",
   [E0501]: "禁通配符导入，写具名导入 import a.b.{x}；module 声明需要配对的 .jni/.jn 文件。",
+  [E0335]: "TreeOnly 值（guard、冷 Fiber 及含它们的类型）只能留在树形存储：不要擦除进 heap dyn / gc dyn，也不要放进句柄载荷、gc 对象等非树宿主；长期持有时存 handle T，用时再 get()。",
   [E0203]: "视图是借用，不能存进堆上擦除载体：改用栈上 dyn 参数、泛型静态分派，或先用堆值装箱再擦除。",
   [E0205]: "堆闭包只允许 own/copy 捕获：借用捕获随宿主栈帧失效。改用 own（移入）或 copy（复制）捕获。",
   [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
@@ -592,7 +595,7 @@ function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string
   idx.enums.set("SlotPut", slotPutDecl);
   idx.onlyEnums.set("SlotPut", slotPutDecl);
   for (const v of slotPutDecl.variants) idx.variants.set(`SlotPut.${v.name}`, { owner: slotPutDecl, ownerName: "SlotPut", variant: v });
-  for (const err of BUILTIN_ERRORS) {
+  for (const err of BUILTIN_ERRORS_ACTIVE) {
     const ed: ErrorDecl = {
       kind: "ErrorDecl",
       vis: "pub",
@@ -2142,6 +2145,12 @@ export function checkDeclRules(
       return;
     }
     if (dynWant === null) return;
+    // next/05 §5.3（旁路清单：持有 guard 的类型擦除为 `heap dyn`）：`TreeOnly` 值（guard、冷 Fiber 及含它们的类型）在擦除点报 E0335，`@safe` 不豁免；
+    // 于是四种擦除类型的 TreeOnly 恒为假。已经是 dyn 的值续传不是擦除
+    if (heapWrap && act.kind !== "TypeDyn" && treeOnlyType(predIx, act) === "yes") {
+      diag(E0335, `\`${showType(act)}\` 含 \`TreeOnly\` 值（guard 等），不能擦除进 \`heap dyn\`（next/05 §5.3，\`@safe\` 不豁免）`, leaf.span);
+      return;
+    }
     const traitName0 = nomName(dynWant.target);
     const eraseTy = act.kind === "TypeRef" ? act.inner : act;
     const dynPass = eraseTy.kind === "TypeDyn"
@@ -2183,6 +2192,9 @@ export function checkDeclRules(
       }
     } else if (d.kind === "ErrorDecl") {
       checkErrorDecl(d, idx, diag);
+    } else if (d.kind === "TypeAliasDecl" && d.typeParams.length > 0 && d.targets.length === 1) {
+      // 台账 D88：泛型别名也是实例化路径——`type Opt<T> = T?` 后 `Opt<borrow S>`、`type HB<T> = heap T` 后 `HB<S?>` 在使用处报 E0305
+      generics.set(uOf(d.name), { params: d.typeParams.map((p) => p.name), types: [d.targets[0]!] });
     }
   }
 
@@ -2637,6 +2649,11 @@ export function checkDeclRules(
         } else if (nullableInner(t.ctor, innerResolved)) {
           diag(E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`, t.span);
         }
+        // 台账 D89（next/00 §1.7.1 矩阵“视图”列）：句柄与 guard 的载荷是视图（切片、`str`、栈 `dyn` 等）报 E0203；
+        // `heap` 一族的同一条禁令在所有权检查器（checkViewContainer）按核心类型判
+        if ((t.ctor === "handle" || t.ctor === "borrow") && isViewType(predIx, innerResolved) === "yes") {
+          diag(E0203, `\`${t.ctor}\` 的载荷不得是视图类型 \`${showType(innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, t.span);
+        }
       }
       if (t.kind === "TypeNullable") {
         // 裁定 P-20 第 6 项（附录 F）：引用构造器外层 `?` 仅对 heap / gc / arena('a) / handle(own) / raw 合法；
@@ -2861,6 +2878,24 @@ export function checkDeclRules(
       },
       span,
     } as TypeExpr;
+  };
+
+  /**
+   * 句柄的内建方法（闭集，next/05 §1.4、§2.2、§2.3，登记在 next/10 表 4）：`weak`（只有主柄）、`get`、`get_mut`、`is_borrowed`、`eq`（只有弱柄，C15 规范化判等）。
+   * 句柄不自动脱壳（P20-R4）：除此之外的成员都不存在（调用方报 E0339）。成员查找与签名推导共用这一处
+   */
+  const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name: string, span: SourceSpan): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+    const own = h.params.includes("own");
+    const m = (own ? OWNER_HANDLE_METHODS : WEAK_HANDLE_METHODS).find((x) => x.name === name);
+    if (m === undefined) return null;
+    const guard = (params: readonly string[]): TypeExpr => ({ kind: "TypeRef", ctor: "borrow", params, brand: null, inner: h.inner, span } as TypeExpr);
+    const bool = { kind: "TypeName", path: ["bool"], segArgs: [[]], span } as TypeExpr;
+    const ret: TypeExpr | null =
+      m.ret === "weak" ? ({ kind: "TypeRef", ctor: "handle", params: [], brand: null, inner: h.inner, span } as TypeExpr)
+      : m.ret === "guard" ? wrapBuiltinRet(guard([]), "HandleError", span)
+      : m.ret === "guard_mut" ? wrapBuiltinRet(guard(["mut"]), "HandleError", span)
+      : bool;
+    return { params: m.otherArg ? [h] : [], ret };
   };
 
   const memCallKind = (e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {
@@ -3153,6 +3188,18 @@ export function checkDeclRules(
         }
       }
     }
+    // 台账 D88：函数 / 方法的类型实参（显式给出的与推断出的）代入形参 / 返回类型后同样查引用构造器直接嵌套与可空 guard（E0305），
+    // 与泛型结构体字段、泛型别名共用 nestedRefAfterSubst 这一处判定
+    {
+      const substMap = new Map<string, TypeExpr>();
+      typeParams.forEach((tp, i) => {
+        const a = out[i];
+        if (a !== undefined && a.kind !== "TypeConstArg") substMap.set(tp.name, expandTypeAlias(a) ?? a);
+      });
+      if (substMap.size > 0 && [...paramPats, retPat].some((pt) => pt !== null && pt !== undefined && nestedRefAfterSubst(pt, substMap))) {
+        diag(E0305, `\`${label}\` 的类型实参代入后出现引用构造器直接嵌套或可空 guard（实例化点）`, span);
+      }
+    }
     effect(() => { instUndet = out.map((a) => a === undefined); });
     return out.map((a, i) => a ?? ({ kind: "TypeName", path: [typeParams[i]!.name], segArgs: [[]], span } as TypeExpr));
   };
@@ -3266,7 +3313,9 @@ export function checkDeclRules(
       }
       // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
       const bt0 = expandTypeAlias(synth(c.target, env) ?? inferLiteralTargetType(c.target));
-      const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
+      // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
+      if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
+      const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
       let recvKey: string | null = null;
       let recvTargs: readonly TypeExpr[] = [];
       let dynTrait: string | null = null;
@@ -3760,7 +3809,7 @@ export function checkDeclRules(
 
   const BUILTIN_HOSTS = new Set([
     "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
-    "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS.map((e) => e.name), ...SCALARS,
+    "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
   ]);
 
   const inferLiteralTargetType = (e: Expr): TypeExpr | null => {
@@ -3847,13 +3896,21 @@ export function checkDeclRules(
     const bt0 = expandTypeAlias(synth(c.target, env) ?? inferLiteralTargetType(c.target));
     // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
     if (bt0 === null) { unresolvedHost(c.target, env, c.span, "方法接收者"); return; }
-    if (bt0.kind === "TypeRef" && bt0.ctor !== "heap") {
+    if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
+      // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；`h.touch()` 即使 `T` 有该方法也不成立，先 `h.get()?`
+      if (handleMethodSig(bt0, c.name, c.span) === null) {
+        diag(E0339, `句柄 \`${showType(bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq"}）`, c.span);
+      }
+      return;
+    }
+    if (bt0.kind === "TypeRef" && bt0.ctor !== "heap" && bt0.ctor !== "borrow") {
       if (c.name === "eq" || c.name === "cmp" || c.name === "hash") {
         diag(E0339, `引用/句柄类型 \`${bt0.ctor} ${typeHeadName(bt0.inner)}\` 没有方法 \`${c.name}\``, c.span);
       }
       return;
     }
-    const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
+    // `borrow T`（guard）透明投射：成员查找落到 `T`（own self 方法的 E0211 归 S2.2-2）
+    const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
     if (bt.kind === "TypeSlice") {
       if (
         !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
@@ -4005,7 +4062,11 @@ export function checkDeclRules(
     const bt00 = expandTypeAlias(synth(e.target, env));
     const bt0 = e.kind === "OptChainExpr" && bt00?.kind === "TypeNullable" ? expandTypeAlias(bt00.inner) : bt00;
     if (bt0 === null) { unresolvedHost(e.target, env, e.span, "字段访问接收者"); return; }
-    const bt = bt0.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
+    if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
+      diag(E0339, `句柄 \`${showType(bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
+      return;
+    }
+    const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
     if (bt.kind === "TypeName") {
       const tname = nomName(bt);
       if (tname === "<opaque>" || tname === "Self") return;
@@ -4067,6 +4128,8 @@ export function checkDeclRules(
     for (const seg of t.path) {
       if (cur === null) return null;
       if (seg.kind === "field") {
+        // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
+        if (cur.kind === "TypeRef" && cur.ctor === "borrow") cur = expandTypeAlias(cur.inner) ?? cur.inner;
         if (cur.kind !== "TypeName") return null;
         const st = idx.structs.get(nomName(cur));
         const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
@@ -4314,6 +4377,7 @@ export function checkDeclRules(
     // S2.1b-3 复验 B5：剥 heap 等 TypeRef——字段投影按宿主名义类型走；
     // 二次复验 R-B1：不剥 TypeNullable——`o.x` 于 `o: T?` 必须先窄化（core/01 §1.4 第 2 条）
     while (bt !== null && bt.kind === "TypeRef") {
+      if (bt.ctor === "handle") return null; // 句柄不自动脱壳（P-20 裁定 4）；guard `borrow T` 透明投射到 `T`
       bt = expandTypeAlias(bt.inner);
     }
     if (bt === null || bt.kind !== "TypeName") return null;
@@ -4870,7 +4934,9 @@ export function checkDeclRules(
         // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
         if (inner !== null) {
           // S5b0（S5 设计 §3.2“还要一起修的三处”第 1 条）：保留 `shared(mutex)` 等模式参数
-          return { kind: "TypeRef", ctor: e.head.ctor, params: e.head.params, brand: null, inner, span: e.span } as TypeExpr;
+          // next/05 §1.1：`new handle T { … }` / `new handle own v` 返回主柄 `handle(own) T`（弱柄只经 `.weak()` 得到）
+          const hp = e.head.ctor === "handle" && !e.head.params.includes("own") ? [...e.head.params, "own"] : e.head.params;
+          return { kind: "TypeRef", ctor: e.head.ctor, params: hp, brand: null, inner, span: e.span } as TypeExpr;
         }
         // 操作数是纯字面量族时定型依赖上下文（`new heap 1` 进 `heap i64`）——内层按 <opaque>，内容由 checkRules 裁定
         if (literalOnly(e.operand)) {
@@ -5685,17 +5751,36 @@ export function checkDeclRules(
     }
     if (want.kind === "TypeRef") {
       if (act.kind === "TypeRef") {
+        // S2.2-1（next/05 §1.4、§4.1）：句柄与 guard 的放行规则写成肯定式——同构造器、同模式（主柄 / 弱柄；只读 / 写 guard）、内层兼容才放行，
+        // 其余（主柄 ↔ 弱柄无隐式退化、只读 ↔ 写 guard、句柄 / guard 与其他引用构造器互入）一律不兼容（E0345）
+        if (want.ctor === "handle" || want.ctor === "borrow" || act.ctor === "handle" || act.ctor === "borrow") {
+          if (want.ctor !== act.ctor) return null;
+          const flag = want.ctor === "handle" ? "own" : "mut";
+          return want.params.includes(flag) === act.params.includes(flag) ? yes(compat(want.inner, act.inner)) : null;
+        }
         if (want.ctor !== act.ctor) return OK; // 跨存储类别归各卷规则
         return yes(compat(want.inner, act.inner));
       }
       // P-22 §4 第 12 项（已裁定）：裸值 T 进 `heap U` 位一律拒；未知名按能力域放行；
       // 其他存储类别的 `T → ref T`（borrow 借用、gc/arena/handle/raw 门禁内域）归各卷规则，能力域放行
       // 延迟域构造器位（gc / raw / arena / handle / borrow / shared）：特性门禁（E0109）已拦，由对应切片放开并补兼容规则
-      if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.2–S2.4"}]`); return OK; }
+      // 裸值进句柄 / guard 位置不成立（句柄只经 `new handle`、`.weak()`，guard 只经 `get()` / `get_mut()` 取得）；未知名按能力域放行
+      if (want.ctor === "handle" || want.ctor === "borrow") {
+        if (unknownTypeName(act)) { skip("compat/ref", unkCat(want, act), `${showType(act)}→${want.ctor}`); return OK; }
+        return null;
+      }
+      if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.3–S4.1"}]`); return OK; }
       if (unknownTypeName(act)) { skip("compat/ref", unkCat(want, act), `${showType(act)}→heap`); return OK; }
       return null;
     }
-    if (act.kind === "TypeRef") return OK; // heap T → T 归 E0216
+    if (act.kind === "TypeRef") {
+      // 句柄 / guard 不会脱壳成裸值（`val g: i64 = h.get()?` 是 E0345）；其余引用构造器 `heap T → T` 归 E0216
+      if (act.ctor === "handle" || act.ctor === "borrow") {
+        if (unknownTypeName(want)) { skip("compat/ref", unkCat(want, act), `${act.ctor}→${showType(want)}`); return OK; }
+        return null;
+      }
+      return OK;
+    }
     // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷（已是 dyn 值不记擦除）
     if (want.kind === "TypeDyn") {
       return act.kind === "TypeDyn" ? OK : [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
@@ -6045,7 +6130,11 @@ export function checkDeclRules(
       // null 只进可空位（`T?`、`heap? T` 都是 TypeNullable）；类型形参与未知名字不比较
       if (want.kind === "TypeNullable") return [{ kind: "NullLift", to: want }];
       // vnext 引用（arena / gc …）的可空规则归各卷，S2 放开门禁时再比较；此处 E0109 已拦
-      if (want.kind === "TypeRef") return yes(want.ctor !== "heap");
+      // 弱柄内建 null（C15）；主柄只有 `handle(own)? T` 可空，guard 没有空位（P-20 裁定 6）
+      if (want.kind === "TypeRef") {
+        if (want.ctor === "handle") return yes(!want.params.includes("own"));
+        return yes(want.ctor !== "heap" && want.ctor !== "borrow");
+      }
       if (want.kind !== "TypeName") return null;
       const n0 = nomName(want);
       if (n0 === "Self" && ctx.selfImpl != null) return literalCompatCo(ctx.selfImpl, fam);
@@ -6094,7 +6183,8 @@ export function checkDeclRules(
    * - "reported"：命中已登记的诊断域（值位未知名=E0347、可见宿主未知成员=E0339）——由对应管线报告。
    * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
    */
-  const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "handle", "borrow", "shared"]);
+  // S2.2-1（2026-11-12）：`handle` / `borrow` 放开，类型有完整判定，不再是门禁内构造器
+  const DEFERRED_CTORS = new Set(["gc", "raw", "arena", "shared"]);
   const importedNames = new Set<string>();
   /** 导入路径里出现的全部段名（surface/02 §7 第 7 条：外部模块的限定路径首段） */
   const importPathSegs = new Set<string>();
@@ -6168,12 +6258,12 @@ export function checkDeclRules(
     ctx.typeParams.has(h) || BUILTIN_HOSTS.has(h) || idx.structs.has(h) || idx.enums.has(h) ||
     idx.traits.has(h) || idx.typeAliases.has(h) || idx.typeSets.has(h);
   /** 最近一次 probeRef 判为门禁内的原因归属（S2.1b-4 第 6 步：跳过点写明由哪一片放开） */
-  let lastGatedOwner = "S2.2–S2.4";
+  let lastGatedOwner = "S2.3–S4.1";
   const gatedBy = (owner: string): "gated" => { lastGatedOwner = owner; return "gated"; };
   /** 类型里第一个延迟域构造器 / 属主名的归属切片；没有则 null（`containsDeferredTy` 就是它非 null——一个遍历，不另写一份） */
   const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string | null => {
     if (t === null || t === undefined || d > 8) return null;
-    if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.2–S2.4" : deferredOwnerIn(t.inner, d + 1);
+    if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.3–S4.1" : deferredOwnerIn(t.inner, d + 1);
     if (t.kind === "TypeName") {
       if (DEFERRED_HOSTS.has(nomName(t))) return gatedOwnerOfHost(nomName(t));
       for (const seg of t.segArgs) for (const a of seg) { const o = deferredOwnerIn(a, d + 1); if (o !== null) return o; }
@@ -6206,7 +6296,7 @@ export function checkDeclRules(
           // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
           if (!nameResolvable(x)) { verdict = importedNames.has(x.name) || importPathSegs.has(x.name) ? "external" : "reported"; return; }
           // 绑定类型落在延迟域（`s: arena str`、`node: arena Node`、`static c: FiberLocal<i64>`）→ gated（S2.1b-3 复验；二次复验补 static 声明类型）
-          { const bt = env.get(x.name) ?? idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(deferredOwnerIn(bt) ?? "S2.2–S2.4"); }
+          { const bt = env.get(x.name) ?? idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(deferredOwnerIn(bt) ?? "S2.3–S4.1"); }
           return;
         case "FieldExpr": {
           if (x.target.kind === "IdentExpr") {
@@ -6215,7 +6305,7 @@ export function checkDeclRules(
           }
           // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
           const tt = synth(x.target, env);
-          if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(GATED_CTOR_OWNER[tt.ctor] ?? "S2.2–S2.4"); return; }
+          if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(GATED_CTOR_OWNER[tt.ctor] ?? "S2.3–S4.1"); return; }
           const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
           if (bt?.kind === "TypeName") {
             const h = nomName(bt);
@@ -6236,7 +6326,7 @@ export function checkDeclRules(
             } else {
               // 成员本身可见但其声明类型是延迟域（如 `root: arena AstNode` 字段、`Vec<gc T>`）→ gated
               const fd = idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
-              if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(deferredOwnerIn(fd.type) ?? "S2.2–S2.4");
+              if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(deferredOwnerIn(fd.type) ?? "S2.3–S4.1");
             }
           } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
             verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类
@@ -7124,9 +7214,11 @@ export function checkDeclRules(
           e.right.kind !== "NullExpr" &&
           lt0 !== null &&
           lt0.kind === "TypeRef" &&
-          (lt0.ctor === "handle" || lt0.ctor === "raw")
+          (lt0.ctor === "handle" || lt0.ctor === "raw") &&
+          // 弱柄 `handle T` 实现内建 C15 规范化 `Eq`（next/05 §1.2 第 8 条，P-20）：`==` / `!=` 合法；主柄不实现 Eq，`Ord` / `Hash` 一律禁
+          !(lt0.ctor === "handle" && !lt0.params.includes("own") && (e.op === "==" || e.op === "!="))
         ) {
-          diag(E0339, `类型 \`${lt0.ctor} ${typeHeadName(lt0.inner)}\` 不支持比较运算符 \`${e.op}\``, e.span);
+          diag(E0339, `类型 \`${lt0.ctor}${lt0.params.includes("own") ? "(own)" : ""} ${typeHeadName(lt0.inner)}\` 不支持比较运算符 \`${e.op}\`${lt0.ctor === "handle" && lt0.params.includes("own") ? "（主柄不实现 Eq；与弱柄判等写 owner.weak() == w）" : ""}`, e.span);
         }
         if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
           // core/01 §1.1 第 2 条：已定型操作数窄于数值期望类型时拓宽到期望类型（`small + 200` 进 i16）
@@ -7535,6 +7627,14 @@ export function checkDeclRules(
             if (c.mode !== "own" && c.mode !== "copy") {
               diag(E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
             }
+          }
+        }
+        // next/05 §5.3（非树宿主）：句柄载荷（`new handle T` 的 `T`）须 ¬TreeOnly——含 guard 的类型不能进句柄表，报 E0335（`@safe` 不豁免）
+        if (e.head.ctor === "handle") {
+          const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+          const pt = synth(opnd, env);
+          if (pt !== null && treeOnlyType(predIx, pt) === "yes") {
+            diag(E0335, `\`${showType(pt)}\` 含 \`TreeOnly\` 值（guard 等），不能作句柄载荷（句柄表不是树形存储，next/05 §5.3）`, e.span);
           }
         }
         if (e.head.ctor === "heap") {
@@ -7971,6 +8071,11 @@ export function checkDeclRules(
         {
           let cur = env.get(s.target.base) ?? null;
           for (const seg of s.target.path) {
+            if (seg.kind === "PlaceCall") {
+              // S2.2-1：位置调用前缀 `.get_mut()?` 放开了门禁，白名单与类型规则属 S2.2-2；此前失败关闭
+              diag(E0348, `位置调用 \`.${seg.name}()?\` 的检查规则随 S2.2-2 落地（core/02 §3.5），当前检查器对它失败关闭`, seg.span);
+              break;
+            }
             if (cur === null) break;
             const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
             // R3-B1：赋值/复合赋值目标与字段读同一条可空判定——`o.x =`/`o.x +=`/`o[i] =` 于 `o: T?`/`heap? T` 未窄化拒绝
@@ -8307,7 +8412,12 @@ export function checkDeclRules(
         blockLits(s.body, null, bodyEnv);
         return;
       }
-      case "MaskStmt": case "UncheckStmt": case "RcheckStmt":
+      case "RcheckStmt":
+        // S2.2-1（2026-11-12）：`rcheck` 围栏放开了门禁，但它的借用规则（只读 guard、E0326、出围栏逃逸 E0227、@safe）属 S2.2-2；
+        // 规则落地前失败关闭——报 E0348，不放行也不检查围栏体（程序已被拒绝）
+        diag(E0348, "`rcheck` 运行期借用围栏的检查规则随 S2.2-2 落地（next/05 §5.1），当前检查器对它失败关闭", s.span);
+        return;
+      case "MaskStmt": case "UncheckStmt":
         blockLits(s.body, null, env);
         return;
       default: return;
@@ -8559,7 +8669,8 @@ export function checkDeclRules(
           const illegalTarget = (p: ImplPat): boolean =>
             p.k === "p" || p.k === "oth" ||
             (p.k === "nul" && p.inner.k === "p") ||
-            (p.k === "ref" && p.inner.k === "p");
+            // P-20 裁定 9（next/05 §1.1）：引用构造器（heap / handle / handle(own) / borrow 等）一律不是 impl 目标，不止裸形参内层
+            p.k === "ref";
           if (illegalTarget(me.target) || me.malformed !== null) {
             const why = me.malformed !== null ? `（${me.malformed}）` : "（裸形参/dyn/不可匹配形态不允许作 impl 目标，P-24 IT-1…9）";
             diag(E0516, `impl 目标 \`${showType(me.forType)}\` 不是合法实现目标${why}`, d.target.span);

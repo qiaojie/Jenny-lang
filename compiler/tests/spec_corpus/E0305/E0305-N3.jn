@@ -1,6 +1,6 @@
 // case: E0305-N3
-// spec: next/00 §1.7.1 第 3 条（P20-R6）：类型实参代入 `borrow U` 后字段 `T?` 成为外层 `borrow? U`，报在实例化点；`borrow` 在 MVP 为延迟域构造器，E0109 同报
-// expect: E0109,E0305
+// spec: next/00 §1.7.1 第 3 条（P20-R6）：类型实参代入 `borrow U` 后字段 `T?` 成为外层 `borrow? U`，报在实例化点；2026-11-12 S2.2-1 放开 `borrow`，不再叠报 E0109
+// expect: E0305
 // mode: run
 // milestone: M1
 

@@ -121,19 +121,6 @@ export const feature: SyntaxFeature = {
       return { kind: "RcheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
     },
   },
-  gate: [
-    {
-      nodeKind: "RcheckStmt",
-      production: "RcheckStmt",
-      reason: "`rcheck` 运行期借用围栏为 vNext deferred（next/05 §5.1）",
-      fixRecipe: "MVP 替代：静态借用（借用绑定、`mut` 传参）；需要长期持有的引用改用 `handle T`（vNext）",
-    },
-    {
-      nodeKind: "PlaceCall",
-      production: "PlaceCall",
-      reason: "内建位置调用前缀（`a.get_mut()?.f = v`）随 handle / arena 回归，deferred（core/02 §3.5）",
-      fixRecipe: "MVP 中赋值目标只能是标识符 / self / 字段 / 下标链",
-    },
-  ],
+  // 2026-11-12 S2.2-1：`rcheck` 围栏与 `PlaceCall` 位置调用前缀放开门禁；检查规则随 S2.2-2，此前 decl_check 对二者失败关闭（E0348）
   corpusDir: "tests/parser/corpus",
 };

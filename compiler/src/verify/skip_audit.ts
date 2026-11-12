@@ -58,7 +58,7 @@ export function withSkipsMuted<T>(fn: () => T): T {
  * 否则该点退成静默放行。存储域构造器按 next_full_implementation_plan §4 的切片表；宿主名按其所属特性。
  */
 export const GATED_CTOR_OWNER: Readonly<Record<string, string>> = {
-  handle: "S2.2", borrow: "S2.2", arena: "S2.3", gc: "S2.4", shared: "S3.3", raw: "S4.1",
+  arena: "S2.3", gc: "S2.4", shared: "S3.3", raw: "S4.1", // handle / borrow 随 S2.2-1 放开，不再有门禁内跳过点
 };
 export function gatedOwnerOfHost(name: string): string {
   if (name === "BumpArena") return "S2.3";

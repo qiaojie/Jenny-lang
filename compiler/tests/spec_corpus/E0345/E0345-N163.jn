@@ -1,0 +1,9 @@
+// case: E0345-N163
+// spec: next/05 §4.1：`borrow T` 与 `borrow(mut) T` 是两个 guard；只读 guard 进写 guard 位置不成立
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(own g: borrow S) -> void { val m: borrow(mut) S = own g }

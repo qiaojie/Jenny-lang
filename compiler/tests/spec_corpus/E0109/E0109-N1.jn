@@ -1,8 +1,8 @@
 // case: E0109-N1
-// spec: next/00 附录 A；MVP 计划 §3.2
+// spec: next/00 附录 A；MVP 计划 §3.2（2026-11-12 S2.2-1：`handle` 放开，门禁基本形态改用仍 deferred 的 `gc`）
 // expect: E0109
 // mode: run
 // milestone: M1
 
 struct Node { v: i64 }
-fn bad(a: handle Node) {}
+fn bad(a: gc Node) {}

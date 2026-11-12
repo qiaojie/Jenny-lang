@@ -1,0 +1,9 @@
+// case: E0305-N12
+// spec: next/00 §1.7.1 第 3 条（台账 D88）：函数显式类型实参 `g<borrow S>`，形参 `T?` 代入后成为 `borrow? S`
+// expect: E0305
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn g<T>(x: T?) -> void { }
+fn f(s: borrow S) -> void { g<borrow S>(s) }

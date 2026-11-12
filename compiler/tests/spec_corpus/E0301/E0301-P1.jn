@@ -1,9 +1,9 @@
 // case: E0301-P1
 // spec: next/00 §1.7
-// expect: E0109
+// expect: -
 // mode: run
 // milestone: M1
-// exec: driver handle（vnext）实参合成未实现
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
 
 struct Node { v: i64 }
 fn good(a: handle Node) {}

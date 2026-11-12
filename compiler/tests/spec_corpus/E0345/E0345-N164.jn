@@ -1,0 +1,10 @@
+// case: E0345-N164
+// spec: next/05 §2.3：`get()` 返回 `borrow S ! HandleError`，不写 `?` / `catch` 直接绑成 guard 类型不符
+// expect: E0345
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(o: handle(own) S) -> void { val g: borrow S = o.get() }

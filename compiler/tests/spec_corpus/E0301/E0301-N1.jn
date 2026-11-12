@@ -1,6 +1,6 @@
 // case: E0301-N1
 // spec: next/00 §1.7
-// expect: E0109,E0301
+// expect: E0301
 // mode: run
 // milestone: M1
 

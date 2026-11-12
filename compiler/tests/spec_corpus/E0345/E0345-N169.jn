@@ -1,0 +1,8 @@
+// case: E0345-N169
+// spec: next/05 §1.1：裸值 `S` 不能直接进句柄位置——句柄只经 `new handle S { … }`（得主柄）或 `.weak()`（得弱柄）取得
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn f() -> void { val w: handle S = S { id: 1 } }

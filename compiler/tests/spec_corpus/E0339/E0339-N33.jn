@@ -1,0 +1,9 @@
+// case: E0339-N33
+// spec: next/05 §4.1（P20-R4）：主柄 `handle(own) S` 同样不脱壳，`o.id` 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(o: handle(own) S) -> i64 { return o.id }

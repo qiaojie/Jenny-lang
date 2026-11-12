@@ -1,0 +1,7 @@
+// case: E0203-N23
+// spec: next/00 §1.7.1（台账 D89）：`borrow(mut) str`
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn f(h: borrow(mut) str) -> void { }

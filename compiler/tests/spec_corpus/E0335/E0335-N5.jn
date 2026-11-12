@@ -1,0 +1,12 @@
+// case: E0335-N5
+// spec: next/05 §5.3（旁路清单：持有 guard 的类型擦除为 `heap dyn`）：`TreeOnly` 值（含 guard 字段的 struct）擦除点报 E0335，`@safe` 不豁免
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+trait T { fn x(self) -> void }
+struct W { g: borrow S }
+impl T for W { fn x(self) -> void { } }
+fn f(own w: W) -> void { val d: heap dyn T = new heap own w }

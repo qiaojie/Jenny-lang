@@ -120,8 +120,7 @@ const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   ["arena T 类型", M(`fn f(p: arena Node) {}`), "RefCtor"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
   ["new arena(a) 只读借用分配（M-F2-01）", M(`fn f(a: BumpArena) {\n  val n = new arena(a) Node { k: 1 }\n}`), "NewHead"],
-  ["内建位置调用前缀 a.get_mut()?.f = v（M-K8-02）", M(`fn f(a: arena(mut) Cell, b: i64) {\n  a.get_mut()?.succ = b\n}`), "PlaceCall"],
-];
+]; // 2026-11-12 S2.2-1：`PlaceCall`、`rcheck`、`handle` / `borrow` 类型头与 `new handle` 放开，见下面的“放开”用例
 
 test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
@@ -153,6 +152,22 @@ test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} /
   const pr = parseTokens(lex(src, "<mvp>").tokens, "<mvp>");
   assert.deepEqual(pr.diagnostics, []);
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
+});
+
+test("③ 门禁放开（S2.2-1，2026-11-12）：handle / handle(own) / borrow / borrow(mut) 类型、new handle、rcheck 围栏、PlaceCall 不再命中 E0109；gc / arena / shared / raw 仍拦", () => {
+  const open = M(
+    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node) -> void ! HandleError {\n` +
+      `  val h = new handle Node { v: 0 }\n` +
+      `  rcheck(v) {\n    val x = 1\n  }\n` +
+      `  w.get_mut()?.v = 1\n}`,
+  );
+  const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
+  assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
+  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 放开的构造不得触发 E0109");
+  for (const [name, src] of [["gc", "fn f(p: gc Node) {}"], ["arena", "fn f(p: arena Node) {}"], ["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new gc", "fn f() {\n  val n = new gc Node { v: 0 }\n}"]] as const) {
+    const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
+    assert.ok(featureGate(q.file).length > 0, `${name} 仍须被门禁拦下`);
+  }
 });
 
 test("③ 迁移诊断：new arena(mut a) 报一条 E0105（带修复建议、不连锁），普通调用作赋值目标仍拒（2026-10-28 B4）", () => {

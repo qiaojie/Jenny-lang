@@ -1,0 +1,10 @@
+// case: E0346-N10
+// spec: next/05 §2.3：`get()` 不带实参，多给实参报 E0346
+// expect: E0346
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(w: handle S) -> void ! HandleError { w.get(1)? }

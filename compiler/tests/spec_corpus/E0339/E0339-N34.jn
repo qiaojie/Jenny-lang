@@ -1,0 +1,10 @@
+// case: E0339-N34
+// spec: next/05 §1.2 第 8 条（P-20）：主柄 `handle(own) T` 不实现 Eq，`o == o2` 报 E0339（与弱柄判等写 `o.weak() == w`）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(o: handle(own) S, p: handle(own) S) -> bool { return o == p }

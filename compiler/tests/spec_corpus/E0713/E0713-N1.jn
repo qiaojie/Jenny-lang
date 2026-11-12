@@ -6,6 +6,6 @@
 // vnext: true
 
 struct Node { v: i64 }
-static LAST: ThreadLocal<handle Node> = ThreadLocal.define(fn() -> handle Node {
+static LAST: ThreadLocal<handle(own) Node> = ThreadLocal.define(fn() -> handle(own) Node {
   return new handle Node { v: 0 }
 })

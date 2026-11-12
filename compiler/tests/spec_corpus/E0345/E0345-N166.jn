@@ -1,0 +1,10 @@
+// case: E0345-N166
+// spec: next/05 §4.1（P20-R6）：guard 没有空位，`null` 不能进 `borrow S`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f() -> void { val g: borrow S = null }

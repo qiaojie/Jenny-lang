@@ -1,0 +1,10 @@
+// case: E0345-N165
+// spec: next/05 §1.1：主柄本身非空——`null` 只进弱柄与可空主柄 `handle(own)? T`，`val o: handle(own) S = null` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f() -> void { val o: handle(own) S = null }

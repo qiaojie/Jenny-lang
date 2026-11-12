@@ -1,0 +1,9 @@
+// case: E0345-N161
+// spec: next/05 §1.4（P-20 §2.3）：主柄进弱柄位置没有隐式退化，报 E0345（写 `.weak()`）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(own o: handle(own) S) -> void { val w: handle S = own o }

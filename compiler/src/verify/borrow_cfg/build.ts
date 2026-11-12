@@ -14,7 +14,7 @@
 
 import { lastTypeArgs } from "../../core/ast.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
-import { BUILTIN_ERRORS, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
+import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type {
   Block,
   EnumDecl,
@@ -42,6 +42,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
 import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
+import { refSentinel } from "./types.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
 const opaque = (span: SourceSpan, path: readonly string[] | null = null): BcExpr => ({
@@ -124,6 +125,11 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
         const f = t.inner;
         return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
+      }
+      // S2.2-1（2026-11-12）：句柄与 guard 有完整的核心类型——以哨兵名 + 内层实参表示（storageClass / hasUnknown / isView 按名判，见 borrow_cfg/types.ts）；
+      // 其余构造器（gc / arena / shared / raw）仍 deferred，按未知处理
+      if (t.ctor === "handle" || t.ctor === "borrow") {
+        return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(t.inner, seenAliases) ?? unknown()] };
       }
       return unknown();
     case "TypeNullable":
@@ -1191,7 +1197,7 @@ export function buildBorrowCfg(
     ],
   });
   enumNames.add("SlotPut");
-  for (const err of BUILTIN_ERRORS) {
+  for (const err of BUILTIN_ERRORS_ACTIVE) {
     enums.set(err.name, {
       name: err.name,
       typeParams: [],

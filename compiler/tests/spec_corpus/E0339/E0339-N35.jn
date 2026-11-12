@@ -1,0 +1,10 @@
+// case: E0339-N35
+// spec: next/05 §1.2 第 8 条：弱柄只开放 `==` / `!=`，`Ord` 与 `Hash` 仍禁，`w < w2` 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(w: handle S, v: handle S) -> bool { return w < v }

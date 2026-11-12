@@ -118,9 +118,9 @@ export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
   "SyncContext", "WorkPool", "Atomic", "WaitGroup",
 ]);
 /** resolver 认识但特性未放开的延迟域内建错误名（next/02–05 各卷）；类型位置（`! HandleError`、`err(HandleError)`）出现不报未声明，特性回归时进 next/10 */
-export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["HandleError", "ArenaError", "ChannelError", "SyncError", "TaskError"]);
+export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["ArenaError", "ChannelError", "SyncError", "TaskError"]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
-const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", ...DEFERRED_ERRORS]);
+const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", "HandleError", ...DEFERRED_ERRORS]); // HandleError：S2.2-1 放开（不再在 DEFERRED_ERRORS 里）
 /** 域槽描述符：槽内值不属槽本身成员，按类型实参归纳（E0713 由载荷检查另行承担） */
 const SLOT_TYPES = new Set(["FiberLocal", "ThreadLocal"]);
 

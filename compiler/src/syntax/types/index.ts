@@ -18,11 +18,14 @@ export const feature: SyntaxFeature = {
     {
       nodeKind: "TypeRef",
       // S1.3：`heap T` / `heap dyn` / `heap fn` 已放开；gc 系（含 gc dyn / gc fn
-      // 托管擦除载体）与其余存储构造器仍 deferred
-      matches: (n) => (n as { ctor: string }).ctor !== "heap",
+      // 托管擦除载体）与其余存储构造器仍 deferred。S2.2-1（2026-11-12）：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 放开
+      matches: (n) => {
+        const c = (n as { ctor: string }).ctor;
+        return c !== "heap" && c !== "handle" && c !== "borrow";
+      },
       production: "RefCtor",
-      reason: "`gc` / `raw` / `arena` / `handle` / `borrow` / `shared` 存储/引用构造器 deferred（随 next/02–06 卷回归）",
-      fixRecipe: "MVP 替代：`heap T` 原生独占堆",
+      reason: "`gc` / `raw` / `arena` / `shared` 存储/引用构造器 deferred（随 next/02–04、06 卷回归）",
+      fixRecipe: "MVP 替代：`heap T` 原生独占堆；句柄写 `handle(own) T` / `handle T`",
     },
     {
       nodeKind: "TypeBrand",

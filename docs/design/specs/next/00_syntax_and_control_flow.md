@@ -657,7 +657,7 @@ VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
 LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
-PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归，deferred *)
+PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归；2026-11-12 S2.2-1 放开门禁，检查规则随 S2.2-2，此前检查器对它失败关闭（E0348） *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338（2026-10-30 补充裁定 S1-6 第 2 条） *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
 ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历仅限单绑定，双绑定任何绑定位均不带 own：语义层判定 E0211，core/02 §4.5 *)
@@ -670,7 +670,7 @@ BreakStmt       = "break" , [ ":" , Ident ] ;
 ContinueStmt    = "continue" , [ ":" , Ident ] ;
 MaskStmt        = "mask" , "[" , IdentList , "]" , Block ;          (* S2-PATCH-7 *)
 UncheckStmt     = "uncheck" , "(" , IdentList , ")" , Block ;       (* MVP 免检围栏，core/04 §5.3 *)
-RcheckStmt      = "rcheck" , "(" , IdentList , ")" , Block ;        (* 运行期借用围栏（deferred，next/05 §5.1）；rcheck 为上下文关键字，2026-10-25 *)
+RcheckStmt      = "rcheck" , "(" , IdentList , ")" , Block ;        (* 运行期借用围栏（next/05 §5.1）；2026-11-12 S2.2-1 放开门禁，检查规则随 S2.2-2，此前检查器对它失败关闭（E0348）；rcheck 为上下文关键字，2026-10-25 *)
 DropStmt        = "drop" , PostfixExpr ;                 (* 提前执行作用域出口动作；语义阶段只接受局部绑定名与 self *)
 ExprStmt        = Expr ;
 

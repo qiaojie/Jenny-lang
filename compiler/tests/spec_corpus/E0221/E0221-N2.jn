@@ -1,0 +1,10 @@
+// case: E0221-N2
+// spec: next/05 §1.1（P-20）：弱柄没有销毁权限，`drop w` 报 E0221（销毁对应的主柄）
+// expect: E0221
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(w: handle S) -> void { drop w }

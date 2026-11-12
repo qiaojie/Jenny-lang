@@ -1,8 +1,8 @@
 // case: E0109-N16
-// spec: next/00 附录 A（P-20）：`handle(own) T` 可解析，门禁仍报 E0109（S2.2-0 不放开门禁）
+// spec: next/00 附录 A（P-20）：`shared T` 可解析，门禁仍报 E0109（2026-11-12 S2.2-1 放开 `handle(own) T`，此例改用仍 deferred 的 `shared`）
 // expect: E0109
 // mode: run
 // milestone: M1
 
 struct Node { v: i64 }
-fn bad(a: handle(own) Node) {}
+fn bad(a: shared Node) {}

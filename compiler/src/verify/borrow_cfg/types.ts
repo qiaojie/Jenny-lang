@@ -179,6 +179,21 @@ function combine(parts: readonly Storage[]): Storage {
   return "trivial";
 }
 
+/**
+ * 句柄与 guard 的核心类型哨兵名（S2.2-1，next/05 §1.1、§4.1）：`handle(own) T`、弱柄 `handle T`、`borrow T`、`borrow(mut) T`，
+ * 内层类型放在 `args[0]`。主柄与 guard 是 UniqueMove ∧ NeedsDrop（拷贝报 E0211、`own` 移交由 σ 跟踪），弱柄是 TrivialCopy ∧ ¬NeedsDrop
+ */
+export const HANDLE_OWN = "<handle_own>";
+export const HANDLE_WEAK = "<handle>";
+export const GUARD_READ = "<borrow>";
+export const GUARD_MUT = "<borrow_mut>";
+export function refSentinel(ctor: "handle" | "borrow", params: readonly string[]): string {
+  return ctor === "handle" ? (params.includes("own") ? HANDLE_OWN : HANDLE_WEAK) : params.includes("mut") ? GUARD_MUT : GUARD_READ;
+}
+export function isRefSentinel(name: string): boolean {
+  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT;
+}
+
 /** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify） */
 export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): Storage {
   if (ty === null) return "trivial";
@@ -199,6 +214,8 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
       return combine(ty.items.map((t) => storageClass(model, t, seen)));
     case "name": {
       if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal") return "trivial";
+      if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
+      if (ty.name === HANDLE_WEAK) return "trivial";
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
@@ -261,7 +278,7 @@ export function hasUnknown(
       return [ty.ret, ...ty.params].some((t) => hasUnknown(model, t, typeParams, seen));
     case "name": {
       if (typeParams.has(ty.name)) return true;
-      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") {
+      if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
@@ -320,6 +337,7 @@ export function isView(
     case "name": {
       if (typeParams.has(ty.name)) return true;
       if (ty.name === "str") return true;
+      if (isRefSentinel(ty.name)) return false; // 句柄与 guard 是值，不是视图（载荷是视图已在类型层报 E0203）
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
       if (ty.name === "dyn" || ty.name === "mutdyn") return true;
       if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") return false;

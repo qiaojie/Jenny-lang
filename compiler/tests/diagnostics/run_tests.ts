@@ -80,7 +80,7 @@ test("编译器全部全名已登记（现有 88 个名字全覆盖，R15 S6-4 �
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 90);
+  assert.equal(used.size, 91); // S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

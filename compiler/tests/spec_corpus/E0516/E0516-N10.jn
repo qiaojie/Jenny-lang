@@ -1,0 +1,10 @@
+// case: E0516-N10
+// spec: next/05 §1.1（P20-R9，旁路清单 `impl Tr for handle S`）：引用构造器作 trait impl 目标报 E0516
+// expect: E0516
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+trait T { fn x(self) -> void }
+impl T for handle S { fn x(self) -> void { } }

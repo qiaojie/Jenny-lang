@@ -52,6 +52,8 @@
 
 ### S2.2-1：门禁与定型
 
+> **状态（2026-11-12）**：`claude-code` 已在 `S2.2` 分支实施，自检通过，待独立验收（[任务日志](../log/tasks/T-20261112-s2-2-1-gate-typing.md)）。`rcheck` 与 `PlaceCall` 放开门禁后由检查器失败关闭（`E0348`），规则归 `S2.2-2`。
+
 **前置条件（来自 [S2.1c 落盘计划](./s2_1c_retro_landing_plan.md) §8.3）：** T2～T5 与 T3b 已验收（T3b 改类型身份键，拖到本片之后会和句柄类型的定型冲突）；T6 至少 `R5a`、`R5d` 已落地；台账 `D75`（跨包类型别名绕过 `E0109` 门禁）已处理。**开工第一步：** 把终检报告 §4.2 的旁路放行清单（`P20-R14`：`h.nonexistent()`、`val g: i64 = h.get()`、`borrow T` 复制与二次移交、guard 持有者擦除、`impl Tr for handle S`、别名加 `?`、`borrow? T`）逐项做成失败关闭的反例语料并跑红，再放开门禁。
 
 1. 放开 `handle T`、`handle(own) T`、`borrow T`、`borrow(mut) T`、`rcheck`、`PlaceCall`（`.get_mut()?`）门禁；

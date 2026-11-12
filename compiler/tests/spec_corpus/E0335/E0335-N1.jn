@@ -1,13 +1,12 @@
 // case: E0335-N1
-// spec: next/05 §5.3
+// spec: next/05 §5.3（非树宿主：句柄载荷含 guard；2026-11-12 S2.2-1 实现）
 // expect: E0335
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 struct Session { user_id: i64 }
 struct Cache { g: borrow Session }
-fn bad(h: handle Session) -> handle Cache ! HandleError {
+fn bad(h: handle Session) -> handle(own) Cache ! HandleError {
   val g: borrow Session = h.get()?
   return new handle Cache { g: own g }
 }

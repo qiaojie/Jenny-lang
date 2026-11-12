@@ -1,0 +1,10 @@
+// case: E0339-N36
+// spec: next/05 §1.4：`.weak()` 只有主柄有；弱柄上没有 `weak`，报 E0339（弱柄不能再派生弱柄）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+
+struct S { id: i64 }
+struct Holder { h: handle(own) S, w: handle S }
+fn f(w: handle S) -> void { val x: handle S = w.weak() }

@@ -1,0 +1,9 @@
+// case: E0345-N162
+// spec: next/05 §1.4：弱柄进主柄位置同样不成立
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(w: handle S) -> void { val o: handle(own) S = w }

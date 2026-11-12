@@ -1,0 +1,9 @@
+// case: E0345-N160
+// spec: next/05 §2.3（旁路清单 `val g: i64 = h.get()`）：`h.get()?` 的类型是 `borrow S`，标注 `i64` 类型不符
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(h: handle S) -> void ! HandleError { val g: i64 = h.get()? }

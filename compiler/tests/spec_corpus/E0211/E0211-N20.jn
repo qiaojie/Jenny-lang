@@ -1,0 +1,13 @@
+// case: E0211-N20
+// spec: next/05 §4.1（旁路清单 `borrow T` 复制）：guard 是 UniqueMove，拷贝 `val g2 = g` 报 E0211（core/02 §3.1.5）
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+impl S { fn touch(self) -> i64 { return self.id } }
+fn f(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  val g2: borrow S = g
+  return g2.id
+}
