@@ -1,0 +1,13 @@
+// case: E0201-N14
+// spec: next/00 §2.2、core/02（S2.1c T6 `R5b`，台账 D70）：近邻反例：同样两次 `own v`，在可达位置（`if` 分支不全终止）仍报 E0201——不可达的豁免只给终止语句之后
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn take(own v: Vec<i64>) -> i64 { return 1 }
+fn f(own v: Vec<i64>, c: bool) -> i64 {
+  if c { return 0 }
+  val a: i64 = take(own v)
+  val b: i64 = take(own v)
+  return a + b
+}

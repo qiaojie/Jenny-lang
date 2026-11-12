@@ -131,6 +131,34 @@ function bindingNames(stmts: readonly Stmt[], upto: number): string[] {
   return out;
 }
 
+/**
+ * 终止语句（next/00 §2.2 第 1 条的语法可见部分，决策 R5b）：`return` / `raise` / `break` / `continue`，发散的 `?:` 语句，
+ * 以及含终止语句的块（第 2 条）。其后的同层语句静态不可达，所有权状态机不遍历——变异算子不往那里插语句，
+ * 否则差分里的「接受」「拒绝」在不可达代码上没有对照意义。返回 `never` 的调用需要类型，AST 上看不出，不判。
+ */
+function terminates(x: Stmt | W | undefined): boolean {
+  if (x === undefined || x === null) return false;
+  const k = (x as W).kind;
+  if (k === "ReturnStmt" || k === "RaiseStmt" || k === "BreakStmt" || k === "ContinueStmt") return true;
+  if (k === "Block") return ((x as W).stmts as Stmt[]).some((y) => terminates(y));
+  return false;
+}
+/** 插入点 `at`（插到 `st[at]` 之前）是否落在某条终止语句之后 */
+function afterTerminator(st: readonly Stmt[], at: number): boolean {
+  return st.slice(0, at).some((x) => terminates(x));
+}
+
+/** 各块里排在第一条终止语句之后的语句数之和（不可达语句，决策 R5b）；变异不得让它变大 */
+function deadStmtCount(ast: ModuleFile): number {
+  let n = 0;
+  for (const b of collect(ast).blocks) {
+    const st = b.stmts as Stmt[];
+    const k = st.findIndex((x) => terminates(x));
+    if (k >= 0) n += st.length - 1 - k;
+  }
+  return n;
+}
+
 /** S2.1b-5 之前的算子个数；新算子都排在后面，`--legacy-ops` 只取前面这些 */
 const LEGACY_OPS = 16;
 
@@ -180,6 +208,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
           value: { kind: "OwnExpr", inner: structuredClone(hit.field), span },
           span,
         }) as unknown as Stmt;
+      if (afterTerminator(hit.st, hit.i + 1)) return null;
       hit.st.splice(hit.i + 1, 0, mk("__mv0"), mk("__mv1"));
       return "字段路径 own 两次";
     },
@@ -187,6 +216,8 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const hit = pickFieldStmt();
       if (hit === null) return null;
       const span = hit.field.span;
+      // 插入的 return 自己是终止语句：只在块尾插（否则其后的原有语句成了不可达代码）
+      if (hit.i + 1 !== hit.st.length || afterTerminator(hit.st, hit.i + 1)) return null;
       hit.st.splice(hit.i + 1, 0, { kind: "ReturnStmt", value: structuredClone(hit.field), span } as unknown as Stmt);
       return "返回字段";
     },
@@ -249,6 +280,11 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const i = Math.floor(rng() * (st.length - 1));
       const [x, y] = [st[i], st[i + 1]];
       if (x === undefined || y === undefined) return null;
+      // 交换后某条终止语句若不在块尾，其后的语句就成了不可达代码
+      const swapped = st.slice();
+      swapped[i] = y;
+      swapped[i + 1] = x;
+      if (swapped.some((z, k) => terminates(z) && k < swapped.length - 1) && !st.some((z, k) => terminates(z) && k < st.length - 1)) return null;
       st[i] = y;
       st[i + 1] = x;
       return "交换相邻语句";
@@ -260,6 +296,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const i = Math.floor(rng() * st.length);
       const x = st[i];
       if (x === undefined || (x.kind !== "ExprStmt" && x.kind !== "AssignStmt")) return null;
+      if (afterTerminator(st, i + 1)) return null;
       st.splice(i + 1, 0, structuredClone(x));
       return "复制语句";
     },
@@ -272,6 +309,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (name === undefined) return null;
       const span = (st[at - 1] ?? st[0])?.span;
       if (span === undefined) return null;
+      if (afterTerminator(st, at)) return null;
       st.splice(at, 0, { kind: "DropStmt", target: { kind: "IdentExpr", name, span }, span });
       return `插入 drop ${name}`;
     },
@@ -284,6 +322,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (name === undefined) return null;
       const span = (st[at - 1] ?? st[0])?.span;
       if (span === undefined) return null;
+      if (afterTerminator(st, at)) return null;
       st.splice(at, 0, { kind: "ExprStmt", expr: { kind: "IdentExpr", name, span }, span });
       return `插入使用 ${name}`;
     },
@@ -310,6 +349,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const name = pick(rng, bindingNames(st, ui));
       if (name === undefined) return null;
       const span = st[ui]!.span;
+      if (afterTerminator(st, ui)) return null;
       st.splice(ui, 0, {
         kind: "AssignStmt",
         target: { kind: "LValue", base: name, path: [], span },
@@ -329,6 +369,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const name = pick(rng, [...u.names]);
       if (name === undefined) return null;
       const span = u.span;
+      if (afterTerminator(st, ui + 1)) return null;
       st.splice(ui + 1, 0, {
         kind: "AssignStmt",
         target: { kind: "LValue", base: name, path: [], span },
@@ -372,6 +413,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const br = wrapBranch(rng, inner as unknown as Stmt[], span, rng() < 0.3);
       const form = Math.floor(rng() * 3);
       const after: W[] = form === 1 ? [{ kind: "ExprStmt", expr: ident(nb), span }] : form === 2 ? [{ kind: "ExprStmt", expr: ident(src), span }] : [];
+      if (afterTerminator(st, at)) return null;
       st.splice(at, 0, br, ...(after as unknown as Stmt[]));
       return ["分支内新绑定（只在分支内用）", "分支内新绑定（分支外再用新绑定）", "分支内新绑定（分支外再用源绑定）"][form]!;
     },
@@ -545,6 +587,8 @@ function main(argv: readonly string[]): number {
     mutants: 0, skipped: 0, accepted: 0, acceptedClean: 0, acceptedUnverified: 0,
     rejected: 0, rejectedBad: 0, rejectedIlltyped: 0,
     memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, memRejectedIlltyped: 0, nonMemReject: 0,
+    /** 变异后不可达语句变多的变异体（R5b：算子不得在终止语句之后插入变异；应恒为 0） */
+    deadIntroduced: 0,
   };
   const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
@@ -572,6 +616,10 @@ function main(argv: readonly string[]): number {
     if (desc === null) {
       stat.skipped += 1;
       continue;
+    }
+    if (deadStmtCount(ast) > deadStmtCount(sd.ast)) {
+      stat.deadIntroduced += 1;
+      console.log(`⚠ 变异在终止语句之后插入了语句（${desc}，种子 ${sd.unit.id}）——违反 R5b，算子须避开`);
     }
     const kind = desc.startsWith("插入") ? desc.replace(/ [A-Za-z_][A-Za-z0-9_]*$/, "") : desc;
     opCount.set(kind, (opCount.get(kind) ?? 0) + 1);
@@ -663,12 +711,13 @@ function main(argv: readonly string[]): number {
   const rate = memVerified > 0 ? ((100 * stat.memRejectedClean) / memVerified).toFixed(1) : "-";
   console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
   if (coverageErrors > 0) console.log(`其中无包模式覆盖断言内部错误 ${coverageErrors} 个（外部成员值缺 ty，已知缺陷，记为跳过不入判定）。`);
+  console.log(`变异后不可达语句变多的变异体 ${stat.deadIntroduced}（R5b，须为 0）。`);
   console.log(
     `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，未验证 ${stat.acceptedUnverified}，健全性缺陷 ${defects.length}（内存）/ ${typeDefects.length}（类型））；` +
       `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，illtyped ${stat.rejectedIlltyped}，内存规则拒绝且无违例 ${stat.memRejectedClean}，内存规则拒绝但未验证 ${stat.memRejectedUnverified}，非内存规则 ${stat.nonMemReject}）；` +
       `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${memVerified}）。`,
   );
-  return defects.length > 0 || typeDefects.length > 0 ? 1 : 0;
+  return defects.length > 0 || typeDefects.length > 0 || stat.deadIntroduced > 0 ? 1 : 0;
 }
 
 process.exit(main(process.argv.slice(2)));

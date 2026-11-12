@@ -136,12 +136,14 @@ export const E0346 = "E0346_ARG_COUNT_MISMATCH";
 export const E0348 = "E0348_TYPE_NOT_PROVABLE";
 export const E0347 = "E0347_UNDECLARED_NAME";
 export const E0349 = "E0349_ITER_CALL_NOT_VALUE";
+export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
 const FIX: Record<string, string> = {
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
+  [E0351]: "`?.` 只支持字段访问 `p?.field`，不能接调用：先判空再调——`if p != null { p.m(...) }`、`match p { null -> … some(q) -> q.m(...) }`，或 `(p ?? default).m(...)`。",
   [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
@@ -4158,12 +4160,16 @@ export function checkDeclRules(
     bindPattern(p, ty ?? OPAQUE, m);
     return m;
   };
-  /** S5b2：`catch` 绑定名的类型——被检式错误位是类型表达式时取它，否则按 AnyError（S2.1b-3 复验 B1） */
+  /**
+   * S5b2：`catch` 绑定名的类型——被捕获调用的错误规格：单一错误是它的类型，`T!` 是 `AnyError`；
+   * 联合错误没有对应的类型表达式，按不透明处理（`raise err` 原样再抛不做通道比较，`is` 模式不判属主）
+   */
   const catchBinderTy = (inner: Expr, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): TypeExpr => {
     const it = expandTypeAlias(synth(inner, env));
-    return it !== null && it !== undefined && it.kind === "TypeResult" && TYPE_KINDS.has(it.error.kind)
-      ? (it.error as unknown as TypeExpr)
-      : ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span } as TypeName);
+    const es = it !== null && it !== undefined && it.kind === "TypeResult" ? it.error : null;
+    if (es?.kind === "ErrorSingle") return es.target;
+    if (es?.kind === "ErrorUnion") return OPAQUE;
+    return { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span } as TypeName;
   };
   /** S5b2：壳臂的作用域 env（`shellOf` 的 `scope`）：条件窄化、模式绑定、catch 绑定名。块臂的块内绑定由调用方另加。 */
   const armScopeEnv = (sc: ShellScope, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): ReadonlyMap<string, TypeExpr> => {
@@ -5087,14 +5093,21 @@ export function checkDeclRules(
       return ty.kind === "TypeArray" || ty.kind === "TypeSlice" || ty.kind === "TypeTuple" ||
         ty.kind === "TypeFn" || ty.kind === "TypeRef";
     };
+    /** R5d（next/00 §5.1、core/01）：`some(...)` 与 `null` 模式要求被测表达式的静态类型可空——两个模式共用这一处判定 */
+    const needNullable = (tag: string): void => {
+      if (ty.kind === "TypeName" && ctx.typeParams.has(nomName(ty))) {
+        diag(E0345, `模式 \`${tag}\` 要求静态类型已知可空（\`T?\`），类型形参 \`${lastSeg(ty)}\` 未知可空`, p.span);
+        return;
+      }
+      if (provableWrong("nullable")) diag(E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(ty)}\``, p.span);
+    };
     switch (p.kind) {
+      case "PatternLiteral":
+        if (p.litKind === "null") needNullable("null");
+        return;
       case "PatternSome":
         if (ty.kind === "TypeNullable") { checkPatternShape(p.inner, ty.inner, depth + 1); return; }
-        if (ty.kind === "TypeName" && ctx.typeParams.has(nomName(ty))) {
-          diag(E0345, `模式 \`some\` 要求静态类型已知可空（\`T?\`），类型形参 \`${lastSeg(ty)}\` 未知可空`, p.span);
-          return;
-        }
-        if (provableWrong("nullable")) diag(E0345, `模式 \`some\` 要求可空类型 \`T?\`，实得 \`${showType(ty)}\``, p.span);
+        needNullable("some");
         return;
       case "PatternOk": case "PatternErr": {
         const tag = p.kind === "PatternOk" ? "ok" : "err";
@@ -5855,6 +5868,33 @@ export function checkDeclRules(
     const wl = wn(w), al = wn(a);
     return wl.length === al.length && [...wl].sort().join(",") === [...al].sort().join(",");
   }
+  /** 错误规格的成员名（`"any"` = `! AnyError`） */
+  const errorNamesOf = (e: ErrorSpec): readonly string[] | "any" =>
+    e.kind === "ErrorAny" ? "any" : e.kind === "ErrorSingle" ? [nomName(e.target)] : e.targets.map((b) => nomName(b));
+  /**
+   * 错误通道相容（core/04 §4，决策 `R5a`）：`raise` 与作用于 `T ! E` 的 `expr?` 只能出现在声明了错误通道的函数 / 闭包里，
+   * 源错误类型须与当前错误规格相容——单一错误须同型，联合错误须属于成员，`! AnyError` 接受任意错误类型，
+   * 源是 `AnyError`（擦除值）则目标也须是 `AnyError`。规则只在这里定义；`raise` 与 `?` 两个入口共用。
+   * 作用于 `T?` 的 `expr?` 不经过这里。
+   */
+  const checkErrorChannel = (what: string, src: readonly string[] | "any", span: SourceSpan): void => {
+    if (ctx.retError === undefined || ctx.retError === null) {
+      diag(E0345, `${what}只能出现在声明了错误通道 \`! E\` 的函数或闭包里，当前函数没有`, span);
+      return;
+    }
+    const dst = errorNamesOf(ctx.retError);
+    if (dst === "any" || dst.includes("AnyError")) return;
+    const bad = src === "any" ? ["AnyError"] : src.filter((n) => !dst.includes(n));
+    if (bad.length === 0) return;
+    diag(E0345, `${what}的源错误类型 \`${bad.map(displayName).join(" | ")}\` 与当前函数的错误规格 \`${dst.map(displayName).join(" | ")}\` 不相容（单一错误须同型，联合错误须属于成员；只有 \`! AnyError\` 接受任意错误类型）`, span);
+  };
+  /** `raise` 值的源错误类型名；推不出或不是错误类型（另有诊断）返回 null */
+  const raiseSourceNames = (t: TypeExpr | null): readonly string[] | "any" | null => {
+    const x = t === null ? null : expandTypeAlias(t) ?? t;
+    if (x === null || x.kind !== "TypeName") return null;
+    const n = nomName(x);
+    return n === "AnyError" ? "any" : idx.enums.get(n)?.kind === "ErrorDecl" ? [n] : null;
+  };
   function isScalarLike(t: TypeExpr): boolean {
     return t.kind === "TypeName" && (SCALARS.has(nomName(t)) || STR_NAMES.has(nomName(t)));
   }
@@ -7082,6 +7122,13 @@ export function checkDeclRules(
             return;
           }
         }
+        // R5c（next/00 §3.4）：`?.` 只支持字段访问，`p?.m(...)` / `p?.f(x)` 报专用码，不再落入 E0348；宿主照常检查
+        if (e.callee.kind === "OptChainExpr") {
+          diag(E0351, `\`?.\` 只支持字段访问，不能接调用 \`${e.callee.name}(...)\`：先判空再调`, e.callee.span);
+          // 宿主照常检查；实参没有形参类型可对（调用本身已拒），不另做定型，免得字面量实参级联 E0312
+          checkRules(e.callee.target, null, env);
+          return;
+        }
         // S5e（覆盖不变式）：被调者本身是值（fn 类型字段、闭包绑定、函数值）时写它的 `ty`，所有权检查按 fn 类型取模态；
         // 方法名、静态路径探不出 fn 类型，不写（S5 设计 §3.3“非值语法位置”）
         if (!probing() && e.callee.ty === undefined) {
@@ -7542,6 +7589,9 @@ export function checkDeclRules(
             } as TypeExpr)
           : null;
         checkRules(e.inner, innerWant === null ? expected : expected, env);
+        const it = synth(e.inner, env);
+        const ix = it === null ? null : expandTypeAlias(it) ?? it;
+        if (ix?.kind === "TypeResult") checkErrorChannel("`expr?`", errorNamesOf(ix.error), e.span);
         return;
       }
       case "TupleExpr": case "ArrayLitExpr": {
@@ -7963,7 +8013,12 @@ export function checkDeclRules(
           );
         }
         return;
-      case "RaiseStmt": check(s.value, null, env, "raise 值"); return;
+      case "RaiseStmt": {
+        check(s.value, null, env, "raise 值");
+        const src = raiseSourceNames(synth(s.value, env));
+        if (src !== null) checkErrorChannel("`raise`", src, s.span);
+        return;
+      }
       case "DropStmt": check(s.target, null, env, "drop 目标"); return;
       case "ExprStmt": {
         check(s.expr, null, env, "表达式语句");
@@ -8531,7 +8586,11 @@ export function checkDeclRules(
         check(d.expected, lt === null ? OPAQUE : lt.kind === "TypeResult" ? lt.ok : lt, new Map(), "蓝图断言的期望值"); // 左侧推不出时不再级联
       }
     } else if (d.kind === "BlueprintTestBlock") {
+      // surface/02 §3：测试块体按 `-> void!` 函数体处理——`?` 传播出的错误即该测试失败，错误通道是 AnyError
+      const savedCtx = ctx;
+      ctx = { ...ctx, retError: { kind: "ErrorAny", explicit: false, span: d.span } as ErrorSpec };
       blockLits(d.body, null, new Map());
+      ctx = savedCtx;
     } else if (d.kind === "SpinFnDecl") {
       blockLits(d.body, null, new Map());
     }

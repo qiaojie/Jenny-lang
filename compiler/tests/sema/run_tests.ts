@@ -842,7 +842,7 @@ struct Node { v: i64 }
 error Err { X }
 fn take(own p: heap Node) {}
 fn use(p: heap Node) {}
-fn good(flag: bool, own p: heap Node) {
+fn good(flag: bool, own p: heap Node) -> void ! Err {
   if flag {
     take(own p)
     raise Err.X

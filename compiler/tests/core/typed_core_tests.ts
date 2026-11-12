@@ -90,8 +90,8 @@ test("循环绑定与 catch 绑定的类型写到 Core 节点（S2.1b-4 第 2 �
   walk(r.cores[0]);
   const nm = (t: { kind: string; path?: string[] } | undefined): string | null => (t === undefined ? null : t.kind === "TypeName" ? t.path!.join(".") : t.kind);
   assert.deepEqual(fors.map((f) => [f.item, nm(f.itemTy), nm(f.secondTy)]), [["x", "i64", null], ["e", "i64", null], ["i", "i64", "i64"]]);
-  // 被检式错误位写的是错误名列表（不是类型表达式），绑定名按 AnyError（catchBinderTy 的既有口径）
-  assert.deepEqual(catches.map((c) => nm(c.binderTy)), ["AnyError"]);
+  // 绑定名的类型是被捕获调用的错误规格：单一错误取它的类型（S2.1c T6 R5a：`catch err { raise err }` 原样再抛要按真实源错误类型比较通道），`T!` 取 AnyError
+  assert.deepEqual(catches.map((c) => nm(c.binderTy)), ["Bad"]);
 });
 
 test("ty：synth 推出的类型写到 Core 节点上（二元运算、局部名、调用）", () => {

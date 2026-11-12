@@ -1,0 +1,43 @@
+// case: E0345-P44
+// spec: next/00 §5.1、core/01（S2.1c T6 `R5d`，台账 m4）：E0345-N124～N131 的同构正例——被测表达式静态类型可空（`i64?`、`heap? S`、`T?`、结构体字段 `i64?`）时 `is null`、`== null`、`!= null`、`match` 的 `null` 臂与 `some(...)` 照常接受，且命中与不命中的结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 带可空形参的函数 isn / eqn 等驱动合成不出实参（go 已真执行）
+
+struct S { a: i64, g: i64? }
+fn isn(x: i64?) -> i64 {
+  if x is null { return 1 }
+  return 2
+}
+fn eqn(x: i64?) -> i64 {
+  if x == null { return 3 }
+  return 4
+}
+fn nen(x: i64?) -> i64 {
+  if x != null { return 5 }
+  return 6
+}
+fn arms(x: i64?) -> i64 {
+  return match x {
+    null -> 7
+    some(v) -> v
+  }
+}
+fn gen<T>(x: T?) -> i64 {
+  if x is null { return 8 }
+  return 9
+}
+fn fld(s: S) -> i64 {
+  if s.g is null { return 10 }
+  return 11
+}
+fn go() -> i64 {
+  assert(isn(null) == 1 && isn(4) == 2)
+  assert(eqn(null) == 3 && eqn(4) == 4)
+  assert(nen(null) == 6 && nen(4) == 5)
+  assert(arms(null) == 7 && arms(40) == 40)
+  assert(gen<i64>(null) == 8 && gen<i64>(1) == 9)
+  assert(fld(S { a: 1, g: null }) == 10 && fld(S { a: 1, g: 2 }) == 11)
+  return 1
+}

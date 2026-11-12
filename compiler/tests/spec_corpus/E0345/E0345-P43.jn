@@ -1,0 +1,52 @@
+// case: E0345-P43
+// spec: core/04 §4（S2.1c T6 `R5a`，台账 D64 ②）：E0345-N113～N123 的同构正例——相容的通道照常接受，且传播 / 抛出的结果可区分：同型、成员进更大的联合、联合进同成员联合、任意错误进 `! AnyError` / `T!`、`catch err { raise err }` 原样再抛进同型通道、作用于 `T?` 的 `expr?` 不要求错误通道
+// expect: -
+// mode: run
+// milestone: M5
+
+error EA { X }
+error EB { X }
+error EC { X }
+fn src(n: i64) -> i64 ! EA {
+  if n < 0 { raise EA.X }
+  return n
+}
+fn srcu(n: i64) -> i64 ! (EA | EB) {
+  if n < 0 { raise EA.X }
+  if n == 0 { raise EB.X }
+  return n
+}
+fn same(n: i64) -> i64 ! EA { return src(n)? + 1 }
+fn widen(n: i64) -> i64 ! (EA | EB) { return src(n)? + 10 }
+fn widen3(n: i64) -> i64 ! (EA | EB | EC) { return srcu(n)? + 100 }
+fn erase(n: i64) -> i64! { return src(n)? + 1000 }
+fn erase2(n: i64) -> i64 ! AnyError { return srcu(n)? + 2000 }
+fn again(n: i64) -> i64 ! EA {
+  val r: i64 = src(n) catch err { raise err }
+  return r + 7
+}
+fn pick(n: i64) -> i64 ! (EA | EB) {
+  if n > 0 { raise EB.X }
+  raise EA.X
+}
+fn nul(p: i64?) -> i64? {
+  val v: i64 = p?
+  return v + 1
+}
+fn go() -> i64 {
+  assert((same(1) catch 0) == 2)
+  assert((same(-1) catch 99) == 99)
+  assert((widen(2) catch 0) == 12)
+  assert((widen3(3) catch 0) == 103)
+  assert((widen3(0) catch 55) == 55)
+  assert((erase(4) catch 0) == 1004)
+  assert((erase(-4) catch 77) == 77)
+  assert((erase2(5) catch 0) == 2005)
+  assert((again(5) catch 0) == 12)
+  assert((again(-5) catch 31) == 31)
+  assert((pick(1) catch 8) == 8)
+  assert((pick(-1) catch 9) == 9)
+  assert((nul(4) ?? -1) == 5)
+  assert((nul(null) ?? -1) == -1)
+  return 1
+}

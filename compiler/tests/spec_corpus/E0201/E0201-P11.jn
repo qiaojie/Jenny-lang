@@ -1,0 +1,15 @@
+// case: E0201-P11
+// spec: next/00 §2.2、core/02（S2.1c T6 `R5b`，台账 D70）：返回 `never` 的调用是原子终止语句（§2.2 第 1 条）：其后移动两次 `own v` 不报 E0201（`die` 是死循环，驱动不执行）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip die 是死循环（返回 never），驱动不执行
+
+fn take(own v: Vec<i64>) -> i64 { return 1 }
+fn die() -> never { while true { } }
+fn f(own v: Vec<i64>) -> i64 {
+  die()
+  val a: i64 = take(own v)
+  val b: i64 = take(own v)
+  return a + b
+}
