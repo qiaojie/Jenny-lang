@@ -11,7 +11,7 @@
 | `T-20261111-formal-f3` | `grok-impl` | `F3` | `S2.3`（`arena` / `KR` / 品牌检查消除） | [`T-20261111-formal-f3.md`](./T-20261111-formal-f3.md) | ❌ 验收不通过（已由下条返工收口） |
 | `T-20261112-formal-f3-fix` | `grok-impl` | `F3` 返工 | `S2.3`（生成式品牌不变式、真实别名写故障语义、两槽 `ArenaTable`、`P-07` 载荷门禁） | [`T-20261112-formal-f3-fix.md`](./T-20261112-formal-f3-fix.md) | ✅ 已验收（`antigravity`）；⚠️ 独立评审查出 2 项 Blocker，由下条返工 |
 | `T-20261112-formal-f3-fix2` | `antigravity` | `F3` 二次返工 | `S2.3`（写入与复制读校验当前指针代际、类型混淆故障的可达出口） | [`T-20261112-formal-f3-fix2.md`](./T-20261112-formal-f3-fix2.md) | ✅ 已验收（[报告](../tests/2026-11-12_f3_fix2_acceptance.md)；遗留 `N1` 并入 `f3-layered`） |
-| `T-20261112-formal-f1-fix2` | `antigravity` | `F1` 补强 | `S2.2-0`（组合矩阵完备性、擦除点与出口 `DropEff`、`T ! E`、`predicates.ts` 对账表） | [`T-20261112-formal-f1-fix2.md`](./T-20261112-formal-f1-fix2.md) | 🔎 自检通过，待独立验收 |
+| `T-20261112-formal-f1-fix2` | `antigravity` | `F1` 补强 | `S2.2-0`（组合矩阵完备性、擦除点与出口 `DropEff`、`T ! E`、`predicates.ts` 对账表） | [`T-20261112-formal-f1-fix2.md`](./T-20261112-formal-f1-fix2.md) | ✅ 已验收（[报告](../tests/2026-11-12_f1_fix2_acceptance.md)；遗留 `N1`、`N2` 诊断码两格） |
 | `T-20261112-formal-f2-layered` | `antigravity` | `F2` 分层重做 | `S2.2`（程序语法、路径锁检查器、运行期句柄表三层分离；C15 双相似、轨迹级 ABA） | [`T-20261112-formal-f2-layered.md`](./T-20261112-formal-f2-layered.md) | 📋 待执行（先交设计卡） |
 | `T-20261112-formal-f3-layered` | `antigravity` | `F3` 分层重做 | `S2.3`（带控制流的程序语法、品牌消除织入器、裸访问运行期） | [`T-20261112-formal-f3-layered.md`](./T-20261112-formal-f3-layered.md) | 📋 待执行（前置 `f3-fix2` 已验收；先交设计卡） |
 | `T-20261111-formal-f4-f5` | `grok-impl` | `F4` + `F5` | `S2.4`～`S2.7`（`gc` 计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`） | [`T-20261111-formal-f4-f5.md`](./T-20261111-formal-f4-f5.md) | ⏸ 暂缓（原交接单按旧结构写成；待 `F2` / `F3` 分层重做验收后按分层要求重派） |
