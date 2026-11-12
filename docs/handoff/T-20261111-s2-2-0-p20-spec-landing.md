@@ -48,3 +48,22 @@
 
 `formal` 线引用的两个文件名 `handle_own_and_drop_effect_proposal.md`、`next/05_handle_and_borrow.md` 在主线不存在；P-20 实际是 `proposal/handle_unique_ownership_and_weak_split_proposal.md`，`next/05` 实际是 `next/05_handle_and_runtime_borrow.md`。以主线文件为准。
 
+---
+
+## 完成情况汇总（claude-code，2026-11-12）
+
+**状态：自检通过，待独立验收。** 提交 `ac85b7b`（`feat(spec+compiler)`）；任务日志：[`docs/log/tasks/T-20261111-s2-2-0-p20-spec-landing.md`](../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)，里面有交接文档要求的两张对照表（附录 F 第 1～9 条 → 卷节；`S2.2-0` 计划表每行 → 改动文件）和 `predicates.ts` 逐处对照。
+
+**做完的：** 真值源（`next/00` 文法与 §1.7 / §1.7.1、`next/08` 诊断描述 21 处、`next/10` 三行类型与八行方法、`drops(...)` 契约标记）及四个 `*-sync` / `*-check`；规范卷 `core/00～05`、`next/00～06`、`next/08`、`next/10`、`runtime/03` 同批改写，`next/05` 全卷改写；解析器认 `handle(own)`；`predicates.ts`、`type_id.ts`、`type_wellformed.ts`、`decl_check.ts` 的随真值源改动；`builtin-check` 校验 `drops(...)` 标记；35 号 `A11-N2` 迁移、新增 8 条语料；P-20 卷首与提案总表改为“已合入”。`handle` / `borrow` 仍报 `E0109`。
+
+**提交态实测（`ac85b7b` 导出副本）：** `regress --full` 36 / 36，`--catalog` 309 = 309；`grammar-check`、`diag-check`、`attr-check`、`builtin-check` 全过；语料 764 → 772；`zero_diff` 对 `5946d67` 的 21 项差异已逐条登记（8 条新语料、`E0109-N4` / `N15` 期望码增 `E0301`、`E0301` 文案“弱柄”）；新种子 20261224 × 3000，健全性缺陷 0 / 0，与起点输出相同；补丁指标零增减；撤回变异 11 刀全红；`docs_links` 找不到目标 114（不高于起点）。
+
+**没做（交接）：**
+1. **`DropEff` 推导器**（`effect_inferencer.ts`、`.jnsum` 的 `dropCalls`）——用户 2026-11-12 裁定拆成独立任务；规范与 `drops(...)` 登记已落。
+2. 门禁后的检查规则与弱柄 `==` 的编译器放开——归 `S2.2-1`、`S2.2-2`。
+3. `P20-R12`、`R14`——按本文档“不做什么”。
+
+**请用户裁定（任务日志“待裁定”第 1～9 条）：** `P20-R7` 的 `E0711` 按 `E0327` 落卷；`P20-R9` 与 `next/01` IT-1 (g) 的冲突；`P20-R6` 外层 `?` 与 `shared`；`runtime/03` 的 `abort` 旧规定；`core/00` §4.1 一格未逐条推演；`.invalidate()` 旧术语基线是否清除；`E0109-N4` / `N15` 期望码。
+
+下一步交 `claude-acceptance` 独立验收。
+
