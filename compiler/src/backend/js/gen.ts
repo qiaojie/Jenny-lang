@@ -3524,11 +3524,7 @@ export class JsGen {
       }
       // 构造事务（core/02 §3.2 第 3 条）：书写式先求值，省略字段的默认式随后按声明序求值（与结构体同一口径）；
       // 检查器已拒绝缺无默认值的字段（E0314），走到这里缺字段 = 生成缺陷，不再放 `undefined` 让 jrt 读到未初始化槽（D80）
-      for (const fd of v.recordTypes ?? []) {
-        if (vals.has(fd.name)) continue;
-        if (fd.default === null || fd.default === undefined) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-        vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span ?? e.span), fd.span ?? e.span));
-      }
+      this.fillOmitted(v.recordTypes ?? [], vals, e.span);
       const ps = v.record.map((n) => vals.get(n) ?? "undefined");
       const vdd = this.ctorDicts(e, st);
       return this.tmp(`rt.enumv(${JSON.stringify(owner)}, ${JSON.stringify(v.name)}, [${ps.join(", ")}]${vdd !== null ? `, ${vdd}` : ""})`);
@@ -3546,15 +3542,27 @@ export class JsGen {
       const fd = fields.find((x) => x.name === f.name);
       vals.set(f.name, this.held(this.coerce(this.fieldValue(f.name, f.value, fd?.type ?? null, f.span), fd?.type ?? null, f.span), f.span));
     }
-    for (const fd of fields) {
-      if (vals.has(fd.name)) continue;
-      if (fd.default === null) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, e.span);
-      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span), fd.span));
-    }
+    this.fillOmitted(fields, vals, e.span);
     const init = fields.map((fd) => `${JSON.stringify(fd.name)}: ${vals.get(fd.name) ?? "undefined"}`).join(", ");
     // R7-B2：泛型结构体的实例字典（ctorInst）；非泛型留 undefined
     const dd = this.ctorDicts(e, st);
     return this.tmp(`rt.rec(${JSON.stringify(name)}, { ${init} }, ${st}${dd !== null ? `, ${dd}` : ""})`);
+  }
+
+  /**
+   * 构造事务的省略字段（core/02 §3.2 第 3 条）：书写式求值之后，按声明序求默认式。结构体与变体记录载荷共用这一处；
+   * 缺无默认值的字段是生成缺陷（检查器已报 E0314），抛 Unsupported，不放 `undefined`（D80）
+   */
+  private fillOmitted(
+    fields: readonly { readonly name: string; readonly type: TypeExpr; readonly default?: Expr | null; readonly span?: SourceSpan }[],
+    vals: Map<string, string>,
+    span: SourceSpan,
+  ): void {
+    for (const fd of fields) {
+      if (vals.has(fd.name)) continue;
+      if (fd.default === null || fd.default === undefined) throw new Unsupported(`构造不完整：缺字段 ${fd.name}`, span);
+      vals.set(fd.name, this.held(this.coerce(this.gv(fd.default, fd.type), fd.type, fd.span ?? span), fd.span ?? span));
+    }
   }
 
   /** 字段初始化式：`{ f }` 简写取同名绑定；own 显式移交，否则按字段类型取值（dyn 位 = 借用） */
