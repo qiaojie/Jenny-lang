@@ -1,0 +1,9 @@
+// case: E0301-N4
+// spec: next/00 §1.7.1 第 3 条（P20-R11）；surface/02 §1（台账 T4-M4）：被检文件 `case.jn` 自己配对的 `case.jni` 里有 `pub type HS = handle S`，`.jn` 只写 `pub fn f(h: HS?)`、全文没有 `handle` 字样——配对文件里的别名展开后的弱柄 `HS?` 同样报 E0301（2026-11-12 S2.2-1：原 E0109-N15 的 `handle` 版本改由本例承接；E0109-N15 改用仍 deferred 的 `gc`）
+// expect: E0301
+// mode: run
+// milestone: M5
+// exec: skip 报 E0301 的反例，不执行
+
+module case
+pub fn f(h: HS?) -> i64 { return 0 }

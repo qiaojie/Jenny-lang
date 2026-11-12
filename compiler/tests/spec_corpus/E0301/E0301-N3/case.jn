@@ -1,0 +1,10 @@
+// case: E0301-N3
+// spec: next/00 §1.7.1 第 3 条（P20-R11，台账 D75 的跨包路径）：依赖包里 `pub type HS = handle S`，使用方只写 `a.HS?`、文件里没有 `handle` 字样——别名展开后的弱柄 `HS?` 同样报 E0301（2026-11-12 S2.2-1：`handle` 放开门禁后，原 E0109-N4 的 `handle` 版本改由本例承接；E0109-N4 改用仍 deferred 的 `gc`）
+// expect: E0301
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元，驱动不装载
+
+module case
+import lib.a
+fn f(h: a.HS?) -> i64 { return 0 }
