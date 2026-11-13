@@ -1,0 +1,29 @@
+// case: E0201-P12
+// spec: core/02 §2.1「求值顺序与调用内进入序」第 2 条（台账 D102）：正例——顺序的两条语句（`n.peek(2)` 之后 `n.eat()`）、`f(n.eat())`、不同根（`a.set_x(b.eat())`）、链式（`make().eat()`）都不误拒
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+impl Node {
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn peek(self, v: i64) -> i64 { return self.x + v }
+  fn eat(own self) -> i64 { return self.x }
+}
+fn two(a: Node, v: i64) -> i64 { return v }
+fn sink(own n: Node) -> i64 { return n.x }
+fn use1(v: i64) -> i64 { return v }
+fn make() -> Node { return Node { x: 1 } }
+fn good() -> i64 {
+  var n: Node = make()
+  val r1: i64 = n.peek(2)
+  val r2: i64 = n.eat()
+  var m: Node = make()
+  val r3: i64 = use1(m.eat())
+  var a: Node = make()
+  var b: Node = make()
+  a.set_x(b.eat())
+  val r4: i64 = make().eat()
+  val r5: i64 = two(a, make().eat())
+  return r1 + r2 + r3 + r4 + r5
+}

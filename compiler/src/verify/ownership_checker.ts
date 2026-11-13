@@ -1950,6 +1950,14 @@ class Checker {
     for (const key of this.borrowRoots(e, "read")) res.read.add(key);
   }
 
+  /**
+   * 移交（`own` 实参、`own self` 接收者）进入本次调用前的预约判定，两处共用（台账 D102，core/02 §2.1 第 2 条“求值即进入”）：
+   * 同根已被本次或外层调用预约（只读、`mut`、接收者预订）报 E0201；视图来源已被 `mut` 借用同样报 E0201
+   */
+  private ownHitsReserve(e: BcExpr, span: SourceSpan): boolean {
+    return this.reserveConflict(e, "own", span) || this.ownHitsMutReserve(e, span);
+  }
+
   /** 实参与既有预约的冲突判定（含外层调用预约链）；无冲突返回 false。 */
   private reserveConflict(e: BcExpr, want: "mut" | "read" | "own", span: SourceSpan): boolean {
     const roots = this.borrowRoots(e, want);
@@ -2382,10 +2390,9 @@ class Checker {
         return;
       }
       // C3.3：同根已有借用预约时移交报 E0201（A3-N5）
-      const hit = this.reserveConflict(eff.expr, "own", arg.span) || this.ownHitsMutReserve(eff.expr, arg.span);
+      this.ownHitsReserve(eff.expr, arg.span);
       this.ownPlace(eff.expr);
       this.reserveOriginRoots(eff.expr);
-      if (hit) return;
       return;
     }
     if (eff.mode === "own") {
@@ -2518,7 +2525,11 @@ class Checker {
       // `own` 实参算成二次移交
       let cur = expr;
       while (cur.kind === "own") cur = cur.inner;
-      if (this.rootPath(cur) !== null) this.ownPlace(expr);
+      // D102：与 `own` 实参同判——先查本次与外层调用的预约（`n.set_x(n.eat())`、`n.peek(n.eat())`、`two(n, n.eat())` 都报 E0201）
+      if (this.rootPath(cur) !== null) {
+        this.ownHitsReserve(cur, expr.span);
+        this.ownPlace(expr);
+      }
       return;
     }
     if (mode === "mut") {

@@ -1,0 +1,20 @@
+// case: E0201-N22
+// spec: core/02 §2.1「求值顺序与调用内进入序」第 2 条（求值即进入，台账 D102）：只读接收者的预订挡住实参里同根 `own self`（`n.peek(n.eat())`）报 E0201
+// expect: E0201
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+impl Node {
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn peek(self, v: i64) -> i64 { return self.x + v }
+  fn eat(own self) -> i64 { return self.x }
+}
+fn two(a: Node, v: i64) -> i64 { return v }
+fn twom(mut a: Node, v: i64) {}
+struct Box2 { n: Node }
+fn make() -> Node { return Node { x: 1 } }
+fn bad() -> i64 {
+  var n: Node = make()
+  return n.peek(n.eat())
+}
