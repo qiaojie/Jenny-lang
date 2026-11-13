@@ -4425,46 +4425,30 @@ export function checkDeclRules(
    */
   /**
    * D96（next/00 §3.4，用户 2026-11-12 裁定选项 ①）：`?.` 按左侧静态类型分派。
-   * 左侧是 `T ! E`：`x?.f` / `x?.m(…)` 是“先 `?` 传播、再访问成员”，去糖成 `FieldExpr(PropagateExpr(x), f)`，此后通道相容（R5a）、
-   * 成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，没有第二套规则；左侧是 `T?` 时仍是可空链（R5c）。
-   * 去糖是类型决定的，解析器不猜。探阶段（`probeType`）不能写节点：返回同形的缓存副本（实参子节点共享）；提交阶段（`effect` 执行）
-   * 把 `OptChainExpr` 节点原地改成 `FieldExpr`，下游（`borrow_cfg`、`gen`）看到的就是去糖后的树。
-   * 返回值：探阶段需要换成副本时返回副本，否则返回 `e` 本身（提交阶段原地改完，调用方继续按 `e` 处理）
+   * 左侧是 `T ! E`：`x?.f` / `x?.m(…)` 是“先 `?` 传播、再访问成员”，提交阶段把 `OptChainExpr` 节点原地改成
+   * `FieldExpr(PropagateExpr(x), f)`，此后通道相容（R5a）、成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，
+   * 没有第二套规则；下游（`borrow_cfg`、`gen`）看到的就是去糖后的树。左侧是 `T?` 时仍是可空链（R5c）。
+   * 去糖由类型决定，解析器不猜。写节点经 `effect`：探阶段（`probeType`）不执行，返回不变（探阶段的结果只作提示，提交阶段的
+   * `synth` / `checkRules` 入口会去糖后再定型；方法调用的 callee 也是经 `synth(callee)` 递归到这里）。
    */
-  const optChainCopies = new WeakMap<Expr, Expr>();
   function classifyOptChain(o: Extract<Expr, { kind: "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): "result" | "result-nullable" | "other" {
     const t = expandTypeAlias(synth(o.target, env));
     if (t === null || t === undefined || t.kind !== "TypeResult") return "other";
     return expandTypeAlias(t.ok)?.kind === "TypeNullable" ? "result-nullable" : "result";
   }
-  function normalizeOptChain(e: Expr, env: ReadonlyMap<string, TypeExpr>): Expr {
-    const o = e.kind === "OptChainExpr" ? e : e.kind === "CallExpr" && e.callee.kind === "OptChainExpr" ? e.callee : null;
-    if (o === null || classifyOptChain(o, env) !== "result") return e;
-    const propagate = (): Expr => ({ kind: "PropagateExpr", inner: o.target, span: o.target.span } as Expr);
+  function normalizeOptChain(e: Expr, env: ReadonlyMap<string, TypeExpr>): void {
+    if (e.kind !== "OptChainExpr" || classifyOptChain(e, env) !== "result") return;
+    const target = e.target;
     effect(() => {
-      const m = o as unknown as { kind: string; target: Expr };
+      const m = e as unknown as { kind: string; target: Expr };
       m.kind = "FieldExpr";
-      m.target = propagate();
+      m.target = { kind: "PropagateExpr", inner: target, span: target.span } as Expr;
     });
-    if (!probing()) return e;
-    let c = optChainCopies.get(o);
-    if (c === undefined) {
-      c = { kind: "FieldExpr", target: propagate(), name: o.name, span: o.span } as Expr;
-      optChainCopies.set(o, c);
-    }
-    if (e === o) return c;
-    let cc = optChainCopies.get(e);
-    if (cc === undefined) {
-      cc = { ...e, callee: c } as Expr;
-      optChainCopies.set(e, cc);
-    }
-    return cc;
   }
 
   function synth(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     // D96：`?.` 左侧是 `T ! E` 时去糖成“传播后访问成员”，其余按可空链（探阶段用同形副本，提交阶段原地去糖，见 normalizeOptChain）
-    const n = normalizeOptChain(e, env);
-    if (n !== e) return synth(n, env);
+    normalizeOptChain(e, env);
     const t = synthRaw(e, env);
     effect(() => {
       tyWriteAudit.cb?.(e, e.ty, t);
