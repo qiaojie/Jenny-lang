@@ -4423,7 +4423,48 @@ export function checkDeclRules(
    * 由 probing() 区分探 / 提交；规则检查改名 `checkRules`。只写不读：推不出不写，
    * 同一节点多次求值时后写的覆盖先写的；缺口与分歧由 tools/ty_audit.ts 统计。
    */
+  /**
+   * D96（next/00 §3.4，用户 2026-11-12 裁定选项 ①）：`?.` 按左侧静态类型分派。
+   * 左侧是 `T ! E`：`x?.f` / `x?.m(…)` 是“先 `?` 传播、再访问成员”，去糖成 `FieldExpr(PropagateExpr(x), f)`，此后通道相容（R5a）、
+   * 成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，没有第二套规则；左侧是 `T?` 时仍是可空链（R5c）。
+   * 去糖是类型决定的，解析器不猜。探阶段（`probeType`）不能写节点：返回同形的缓存副本（实参子节点共享）；提交阶段（`effect` 执行）
+   * 把 `OptChainExpr` 节点原地改成 `FieldExpr`，下游（`borrow_cfg`、`gen`）看到的就是去糖后的树。
+   * 返回值：探阶段需要换成副本时返回副本，否则返回 `e` 本身（提交阶段原地改完，调用方继续按 `e` 处理）
+   */
+  const optChainCopies = new WeakMap<Expr, Expr>();
+  function classifyOptChain(o: Extract<Expr, { kind: "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): "result" | "result-nullable" | "other" {
+    const t = expandTypeAlias(synth(o.target, env));
+    if (t === null || t === undefined || t.kind !== "TypeResult") return "other";
+    return expandTypeAlias(t.ok)?.kind === "TypeNullable" ? "result-nullable" : "result";
+  }
+  function normalizeOptChain(e: Expr, env: ReadonlyMap<string, TypeExpr>): Expr {
+    const o = e.kind === "OptChainExpr" ? e : e.kind === "CallExpr" && e.callee.kind === "OptChainExpr" ? e.callee : null;
+    if (o === null || classifyOptChain(o, env) !== "result") return e;
+    const propagate = (): Expr => ({ kind: "PropagateExpr", inner: o.target, span: o.target.span } as Expr);
+    effect(() => {
+      const m = o as unknown as { kind: string; target: Expr };
+      m.kind = "FieldExpr";
+      m.target = propagate();
+    });
+    if (!probing()) return e;
+    let c = optChainCopies.get(o);
+    if (c === undefined) {
+      c = { kind: "FieldExpr", target: propagate(), name: o.name, span: o.span } as Expr;
+      optChainCopies.set(o, c);
+    }
+    if (e === o) return c;
+    let cc = optChainCopies.get(e);
+    if (cc === undefined) {
+      cc = { ...e, callee: c } as Expr;
+      optChainCopies.set(e, cc);
+    }
+    return cc;
+  }
+
   function synth(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    // D96：`?.` 左侧是 `T ! E` 时去糖成“传播后访问成员”，其余按可空链（探阶段用同形副本，提交阶段原地去糖，见 normalizeOptChain）
+    const n = normalizeOptChain(e, env);
+    if (n !== e) return synth(n, env);
     const t = synthRaw(e, env);
     effect(() => {
       tyWriteAudit.cb?.(e, e.ty, t);
@@ -6993,6 +7034,7 @@ export function checkDeclRules(
    * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
    */
   function checkRules(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+    normalizeOptChain(e, env);
     checkRulesAt(e, expected0, env);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
   }
@@ -7362,8 +7404,18 @@ export function checkDeclRules(
           }
         }
         // R5c（next/00 §3.4）：`?.` 只支持字段访问，`p?.m(...)` / `p?.f(x)` 报专用码，不再落入 E0348；宿主照常检查
+        // D96：左侧是 `T ! E` 的 `?.` 已在 checkRules 入口去糖成字段 / 方法调用；走到这里的是 `T?`（E0351）、`T? ! E`（规范未定，失败关闭
+        // E0348）或左侧类型推不出（失败关闭 E0348，不猜）
         if (e.callee.kind === "OptChainExpr") {
-          diag(E0351, `\`?.\` 只支持字段访问，不能接调用 \`${e.callee.name}(...)\`：先判空再调`, e.callee.span);
+          const optKind = classifyOptChain(e.callee, env);
+          const tt = optKind === "other" ? expandTypeAlias(synth(e.callee.target, env)) : null;
+          if (optKind === "result-nullable") {
+            diag(E0348, `\`?.\` 的左侧是 \`T? ! E\`：先传播得到 \`T?\` 之后接成员，规范没有规定是可空链还是报错，检查器不猜（失败关闭）`, e.callee.span);
+          } else if (optKind === "other" && (tt === null || tt === undefined)) {
+            reportUnprovable(null, e.callee.target, env, "`?.` 的左侧");
+          } else {
+            diag(E0351, `\`?.\` 只支持字段访问，不能接调用 \`${e.callee.name}(...)\`：先判空再调`, e.callee.span);
+          }
           // 宿主照常检查；实参没有形参类型可对（调用本身已拒），不另做定型，免得字面量实参级联 E0312
           checkRules(e.callee.target, null, env);
           return;
@@ -7819,7 +7871,14 @@ export function checkDeclRules(
         }
         return;
       }
-      case "OptChainExpr": checkRules(e.target, null, env); checkFieldAccess(e, env); return;
+      case "OptChainExpr": {
+        if (classifyOptChain(e, env) === "result-nullable") {
+          diag(E0348, `\`?.\` 的左侧是 \`T? ! E\`：先传播得到 \`T?\` 之后接成员，规范没有规定是可空链还是报错，检查器不猜（失败关闭）`, e.span);
+          checkRules(e.target, null, env);
+          return;
+        }
+        checkRules(e.target, null, env); checkFieldAccess(e, env); return;
+      }
       case "DivergeExpr":
         // S5e（S5 设计 §4 表第 6 类，覆盖不变式）：`x ?? return e` 的 `e` 与 `return` 语句同一去向——函数的返回类型 `T ! E`
         if (e.form === "return" && e.value !== null) {

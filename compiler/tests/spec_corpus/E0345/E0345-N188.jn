@@ -1,0 +1,26 @@
+// case: E0345-N188
+// spec: next/00 §3.4、core/04 §4（台账 D96，用户 2026-11-12 裁定选项 ①）：通道不相容：`mk(1)?.x`（`! EA`）进 `! EB` 的函数报 E0345，与 `mk(1)?` 同判
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+struct W { s: S? }
+impl S { fn m(self) -> i64 { return self.x * 10 } fn add(self, k: i64) -> i64 { return self.x + k } }
+error EA { X(i64) }
+error EB { Y(i64) }
+fn mk(v: i64) -> S ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v }
+}
+fn mkw(v: i64) -> W ! EA {
+  if v < 0 { raise EA.X(v) }
+  return W { s: S { x: v } }
+}
+fn mkn(v: i64) -> S? ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v }
+}
+fn bad() -> i64 ! EB {
+  return mk(1)?.x
+}

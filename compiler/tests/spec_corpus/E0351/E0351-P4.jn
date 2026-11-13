@@ -1,0 +1,12 @@
+// case: E0351-P4
+// spec: next/00 §3.4、next/05 §2.3（台账 D96，S2.2-1 验收报告 §7 的三行）：`h.get()?.rd()`、`h.get()?.v`——`get()` 返回 `borrow S ! HandleError`，`?.` 左侧是 `T ! E`，先传播再访问成员，字段与方法都接受（原先 `?.rd()` 报 E0351、`?.v` 报 E0348）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { v: i64 }
+impl S { fn rd(self) -> i64 { return self.v } }
+fn viaMethod(h: handle S) -> i64 ! HandleError { return h.get()?.rd() }
+fn viaField(h: handle S) -> i64 ! HandleError { return h.get()?.v }
+fn viaParen(h: handle S) -> i64 ! HandleError { return (h.get()?).v }
