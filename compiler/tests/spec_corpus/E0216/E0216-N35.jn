@@ -1,0 +1,11 @@
+// case: E0216-N35
+// spec: core/02 §2.3 第 2 条（存储跨越永远显式，台账 D101）：复合赋值右值 `k += p`报 E0216
+// expect: E0216
+// mode: run
+// milestone: M2
+
+fn bad(p: heap i64) -> i64 {
+  var k: i64 = 0
+  k += p
+  return k
+}

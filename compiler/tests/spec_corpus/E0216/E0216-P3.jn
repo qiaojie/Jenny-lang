@@ -1,0 +1,20 @@
+// case: E0216-P3
+// spec: core/02 §2.3 第 2 条（存储跨越永远显式，台账 D101）：正例——用户 `@operator` 的形参声明为 `heap Pt` 时，右操作数传 `heap Pt` 合法（操作数按算符签名判，不是一律拒 `heap`）；`heap? T` 与 `null` 比较、栈值算术不受影响
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Pt { x: i64 }
+impl Pt {
+  @operator("+")
+  fn add(self, rhs: heap Pt) -> Pt { return Pt { x: self.x + rhs.x } }
+}
+fn good(a: Pt, b: heap Pt, n: heap? Pt) -> i64 {
+  val c: Pt = a + b
+  var k: i64 = 1
+  k = k + 2
+  if n != null {
+    k = k + 1
+  }
+  return c.x + k
+}

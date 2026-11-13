@@ -1,0 +1,9 @@
+// case: E0216-N22
+// spec: core/02 §2.3 第 2 条（存储跨越永远显式，台账 D101）：内建二元算术左操作数 `p + 1`（`p: heap i64`）报 E0216
+// expect: E0216
+// mode: run
+// milestone: M2
+
+fn bad(p: heap i64) -> i64 {
+  return p + 1
+}

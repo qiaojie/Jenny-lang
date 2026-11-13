@@ -6574,26 +6574,38 @@ export function checkDeclRules(
       if (wn !== null && an !== null && heapUnboxSite(wn, an)) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "HeapUnbox", to: wn }]; });
       return false;
     }
-    if (cs.some((c) => c.kind === "HeapUnbox")) {
-      diag(E0216, `${where}：\`${showType(act)}\` 不能隐式解引用进入 \`${showType(want)}\` 位置；存储跨越永远显式（按堆签名传，或显式解引用）`, e.span);
-    }
+    reportHeapUnbox(cs, e, want, act, where);
     if (cs.length > 0) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
     return true;
   }
+  /** 转换链里有 `HeapUnbox` 就报 E0216（叶子 `noteCompat` 与下标位置的 isize 判定共用这一处文案与码） */
+  function reportHeapUnbox(cs: readonly Coercion[], e: Expr, want: TypeExpr, act: TypeExpr, where: string): void {
+    if (cs.some((c) => c.kind === "HeapUnbox")) {
+      diag(E0216, `${where}：\`${showType(act)}\` 不能隐式解引用进入 \`${showType(want)}\` 位置；存储跨越永远显式（按堆签名传，或显式解引用）`, e.span);
+    }
+  }
   /**
-   * TEMP(T8): 用户 `@operator` 的操作数（二元左右、一元）不经 `leafCompat`——算符定型按“`heap T` 透明到 `T`”取操作数类型（`lt` / `ot`）。
-   * 这些操作数仍是 `T` 位置，隐式脱壳照样封死（core/02 §2.3 第 2 条，现行行为：原由所有权检查器按算符签名报）：
-   * 只判隐式脱壳形态，其余类型问题仍由算符自己的 E0339 判定负责，不在这里重复报。
-   * 为什么是临时的：规则只有 `heapUnboxSite` / `noteCompat` 一处，但这里是在三个算符站点（二元、一元，复合赋值与下标算符已经走叶子）
-   * 各调一次——按位置补入口，不是把算符操作数并入 `check`。根本解法是算符操作数按算符签名走 `leafCompat`，
-   * 前提是算符定型不再对 `heap T` 操作数透明剥壳（`lt` / `ot` 的取法），属 `P-28` 的 `S2.2b`（显式 `*`）范围；退役时删本函数与三处调用
+   * 算符操作数的存储判定（core/02 §2.3 第 2 条，台账 D101；原 `T8` 的 `noteHeapUnboxOperand` 在此退役）。
+   * 算符定型按“`heap T` 透明到 `T`”取操作数类型（恢复定型，免得一个错级联成一串），但操作数仍是 `T` 位置：
+   * 这里把“剥壳”与“判定”放在同一个函数里，内建与用户算符、一元与二元、左右操作数都从这一处过，没有不判就剥的路径。
+   * `declared`：用户算符声明的形参类型——声明成 `heap T` 的形参收 `heap T` 实参（兼容判定自然放行）；内建算符与接收者位没有声明，
+   * 按操作数自身的值类型判（`heap i64` 进 `i64` 位 → E0216）。返回剥壳后的类型，供算符定型继续用
    */
-  function noteHeapUnboxOperand(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
-    if (want === null) return;
-    const act = synth(e, env);
-    const wn = normalize(want), an = normalize(act);
-    if (wn === null || an === null || !heapUnboxSite(wn, an)) return;
-    noteCompat(compatCo(wn, an), e, wn, an, where);
+  function valueOperand(x: Expr, t0: TypeExpr | null, where: string, declared: TypeExpr | null = null): TypeExpr | null {
+    if (t0 === null || t0.kind !== "TypeRef" || t0.ctor !== "heap") return t0;
+    const want = declared ?? t0.inner;
+    const wn = normalize(want), an = normalize(t0);
+    if (wn !== null && an !== null) noteCompat(compatCo(wn, an), x, wn, an, where);
+    return t0.inner;
+  }
+  /** 二元算符的用户提供者（形参 / 返回按签名）；内建算符与类型形参无约束算符返回 null。前奏与分派共用同一次查找 */
+  function userBinaryOp(lt: TypeExpr | null, op: string): FnDecl | null {
+    if (lt === null || lt.kind !== "TypeName") return null;
+    const tname = nomName(lt);
+    const lookupOp = op === "!=" ? "==" : op;
+    // P-24/R8：算符提供者按完整目标模式选（`impl W<i32>` 的 `+` 不罩 W<u8>`）
+    return selectOpProvider(idx, lookupOp, 2, lt)?.prov.fn ??
+      (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null) ?? null;
   }
   function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
@@ -6923,9 +6935,10 @@ export function checkDeclRules(
         if (literalOnly(ep)) continue;
         const et = expandTypeAlias(synth(ep, env));
         if (et === null || et === undefined) { reportUnprovable(ISIZE, ep, env, "区间下标端点"); continue; }
-        if (!compat(ISIZE, et)) {
+        const cs = compatCo(ISIZE, et);
+        if (cs === null) {
           diag(E0345, `区间下标端点：\`${showType(et)}\` 不能作为下标端点（须兼容 \`isize\`，无符号整型写 \`.as<isize>()\`）`, ep.span);
-        }
+        } else reportHeapUnbox(cs, ep, ISIZE, et, "区间下标端点");
       }
       return;
     }
@@ -6949,8 +6962,13 @@ export function checkDeclRules(
       }
       return;
     }
-    if (!compat(ISIZE, ixTy)) {
+    // 下标是 `isize` 位置的值：`heap T` 下标与其他值位置同判（E0216，台账 D101；用户 `[]` 算符的下标走 check，同一规则）
+    const ics = compatCo(ISIZE, ixTy);
+    if (ics === null) {
       diag(E0345, `下标表达式：\`${showType(ixTy)}\` 不能作为下标（须兼容 \`isize\`，无符号整型写 \`.as<isize>()\`）`, ix.span);
+    } else {
+      reportHeapUnbox(ics, ix, ISIZE, ixTy, "下标表达式");
+      if (ics.some((c) => c.kind === "HeapUnbox")) effect(() => { (ix as { coerce?: readonly Coercion[] }).coerce = ics; });
     }
   }
 
@@ -7108,8 +7126,7 @@ export function checkDeclRules(
           }
           return;
         }
-        const ot0 = synth(e.operand, env);
-        const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
+        const ot = valueOperand(e.operand, synth(e.operand, env), `运算符 \`${e.op}\` 操作数`);
         if (ot !== null && (e.op === "-" || e.op === "~")) {
           if (ot.kind === "TypeName") {
             const tname = nomName(ot);
@@ -7125,7 +7142,6 @@ export function checkDeclRules(
               }
             } else if (tname !== "<opaque>" && tname !== "Self") {
               const hasUserOp = idx.operators.has(`${tname}.${e.op}.1`);
-              if (hasUserOp) noteHeapUnboxOperand(ot, e.operand, env, `运算符 \`${e.op}\` 操作数`);
               const okBuiltin =
                 e.op === "-"
                   ? ["i8", "i16", "i32", "i64", "isize", "f32", "f64"].includes(tname)
@@ -7194,8 +7210,9 @@ export function checkDeclRules(
         }
         const lt0 = synth(e.left, env);
         const rt0 = synth(e.right, env);
-        const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
-        const rt = rt0?.kind === "TypeRef" && rt0.ctor === "heap" ? rt0.inner : rt0;
+        const lt = valueOperand(e.left, lt0, `运算符 \`${e.op}\` 左操作数`);
+        const opFn = userBinaryOp(lt, e.op);
+        const rt = valueOperand(e.right, rt0, `运算符 \`${e.op}\` 右操作数`, opFn !== null && lt !== null ? substSelf(opFn.params[1]?.type ?? null, lt) : null);
         checkBinaryCompat(e, lt, rt, env);
         if (e.op === "+" && (lt?.kind === "TypeSlice" || rt?.kind === "TypeSlice")) {
           diag(E0339, `切片类型 \`[]T\` 不支持 \`+\` 拼接运算符`, e.span);
@@ -7205,16 +7222,8 @@ export function checkDeclRules(
         }
         if (lt?.kind === "TypeName") {
           const tname = nomName(lt);
-          const lookupOp = e.op === "!=" ? "==" : e.op;
-          // P-24/R8：算符提供者按完整目标模式选（`impl W<i32>` 的 `+` 不罩 W<u8>`）
-          const opProv = selectOpProvider(idx, lookupOp, 2, lt);
-          const opFn =
-            opProv?.prov.fn ??
-            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null);
-          if (opFn !== null && opFn !== undefined) {
+          if (opFn !== null) {
             const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
-            noteHeapUnboxOperand(lt, e.left, env, `运算符 \`${e.op}\` 左操作数`);
-            noteHeapUnboxOperand(rhsWant, e.right, env, `运算符 \`${e.op}\` 右操作数`);
             checkRules(e.left, lt, env);
             checkRules(e.right, rhsWant ?? OPAQUE, env);
             const rtAfter = synth(e.right, env);
