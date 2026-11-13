@@ -2409,7 +2409,6 @@ class Checker {
         this.err(E0106, arg.span, "mut 实参必须是 var 或 mut 形参");
         return;
       }
-      if (this.heapUnbox(eff.expr)) return; // D97：隐式脱壳已在叶子上报（E0216 / E0345）
       // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
@@ -2421,7 +2420,6 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
-    if (this.heapUnbox(eff.expr)) return; // D97：同上
     // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
     if (this.reserveConflict(eff.expr, "read", arg.span)) return;
     this.checkExpr(eff.expr);

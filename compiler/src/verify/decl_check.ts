@@ -5718,7 +5718,7 @@ export function checkDeclRules(
   // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
   /**
    * 隐式脱壳的位置形态（core/02 §2.3，台账 D97）：`heap T`（含 `heap? T`）进入非引用位置。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，
-   * 维持现状；未知名 / 类型形参位（被调泛型函数的形参，待实例化）按能力域放行。内层 `T` 是否相容另判（相容 E0216，不相容 E0345）。
+   * 维持现状；未知名位（被调泛型函数尚未实例化的形参名、外部成员类型）按能力域放行；当前函数自己的类型形参是已知的刚性类型，照常判。内层 `T` 是否相容另判（相容 E0216，不相容 E0345）。
    * `compatCo` 的 heap 分支与 `noteCompat` 的不相容分支共用这一处，两处对“哪些位置算隐式脱壳”不会各说各话
    */
   function heapUnboxSite(want0: TypeExpr, act0: TypeExpr): boolean {
@@ -5726,7 +5726,7 @@ export function checkDeclRules(
     const want = peel(want0);
     const act = peel(act0);
     if (act.kind !== "TypeRef" || act.ctor !== "heap" || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
-    return !unknownTypeName(want) && !(want.kind === "TypeName" && ctx.typeParams.has(nomName(want)));
+    return !unknownTypeName(want);
   }
   /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {

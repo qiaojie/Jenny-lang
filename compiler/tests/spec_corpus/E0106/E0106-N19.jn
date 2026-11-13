@@ -1,0 +1,18 @@
+// case: E0106-N19
+// spec: core/02 §2.5 第 6 条 + core/03 预约规则（台账 D98）：同一调用里外层实参已预约 `mut p`（`heap Node`），内层 `p.bump()`（`mut self`）撞预约报 E0106——`heap T` 接收者与栈值同判（原先零诊断）
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.x = self.x + 1
+    return self.x
+  }
+}
+fn two(mut a: heap Node, b: i64) {}
+fn bad() {
+  var p: heap Node = new heap Node { x: 1 }
+  two(mut p, p.bump())
+}

@@ -1,0 +1,18 @@
+// case: E0106-N20
+// spec: core/02 §2.5 第 6 条 + core/03 预约规则（台账 D98）：与 N19 成对同构的栈值版本，结论一致：E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.x = self.x + 1
+    return self.x
+  }
+}
+fn two(mut a: Node, b: i64) {}
+fn bad() {
+  var p: Node = Node { x: 1 }
+  two(mut p, p.bump())
+}
