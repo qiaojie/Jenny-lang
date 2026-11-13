@@ -6581,9 +6581,12 @@ export function checkDeclRules(
     return true;
   }
   /**
-   * 用户 `@operator` 的操作数（二元左右、一元）不经 `leafCompat`——算符定型按“`heap T` 透明到 `T`”取操作数类型（`lt` / `ot`）。
+   * TEMP(T8): 用户 `@operator` 的操作数（二元左右、一元）不经 `leafCompat`——算符定型按“`heap T` 透明到 `T`”取操作数类型（`lt` / `ot`）。
    * 这些操作数仍是 `T` 位置，隐式脱壳照样封死（core/02 §2.3 第 2 条，现行行为：原由所有权检查器按算符签名报）：
-   * 只判隐式脱壳形态，其余类型问题仍由算符自己的 E0339 判定负责，不在这里重复报
+   * 只判隐式脱壳形态，其余类型问题仍由算符自己的 E0339 判定负责，不在这里重复报。
+   * 为什么是临时的：规则只有 `heapUnboxSite` / `noteCompat` 一处，但这里是在三个算符站点（二元、一元，复合赋值与下标算符已经走叶子）
+   * 各调一次——按位置补入口，不是把算符操作数并入 `check`。根本解法是算符操作数按算符签名走 `leafCompat`，
+   * 前提是算符定型不再对 `heap T` 操作数透明剥壳（`lt` / `ot` 的取法），属 `P-28` 的 `S2.2b`（显式 `*`）范围；退役时删本函数与三处调用
    */
   function noteHeapUnboxOperand(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null) return;
