@@ -133,6 +133,7 @@
 | **T5** | S4 验收补登 | `pipe` 标记的 4 个读取点：`decl_check` 的 `typeOf`（管道调用不展开别名）和 `checkLit` 的整段管道分支，`gen` 的左端模态合成，`borrow_cfg/build` 还原 `pipe` 节点 | 把原 `PipeExpr` 分支原样挂到 `CallExpr.pipe` 上，保证 S4 零差异 | next/00 §8 要求管道去糖后与直接调用同一条规则；这 4 处是旧的平行分支，`typeOf` 不展开别名还不在 S4 设计 §4.2 列的四种用处里 | S5d（管道并入普通调用，D11） | [S4 验收留出](./2026-11-07_r15_s4_holdout.cases) `A12b`～`A12f`、`C1`～`C4`；`r13/-L2`、`-L5` | 已退役（`cde6134`：4 个读取点删去 3 个，剩下的 E0109 流源判定是条文规则；`borrow_cfg/build` 只记 `pipeAt` 供 `mut` 合成） |
 | **T6** | S5b 中途验收补登（S5b1-2，`b82740a`） | `decl_check.ts` 的 `coerceChain`、`literalCoerce` | 另写一份“与 `compat` 同一判定结构的证据版”，求叶子的转换链 | 两套判定靠人工保持一致；S5 的目标是只有一个判定 | S5b2 / S5b3（`compat` 直接返回转换链，删除平行版） | `E31` 的 `coerce` 组；网格 v2 | 已退役（`06a5f1a`：`compat` 直接返回转换链，`coerceChain`、`literalCoerce` 删除，grep 为 0） |
 | **T7** | S5b 中途验收补登（S5b1-3～6） | `check` 的 `compatGate`、`compatWant` 两个开关；8 处 `compatGate = false` 调用 | 把旧的两趟遍历（`assertCompat`、`checkLit` 各看一个 `want`）编码成参数，保证零差异 | 设计 §4.1 的 `check` 只有一个 `want`；关掉开关的地方是还没收口的兼容位（D32 在其中） | S5b1 收尾至 S5b3（合并为单趟 `check` 后删除两个开关） | 留出 `O3`、`O4`、`C1` | 已退役（`1db5b2c`：`check` 只剩一个 `want`，grep `compatGate`、`compatWant` 为 0；5 处非兼容位各注明理由） |
+| **T8** | `T-20261113-heap-box-soundness`（D97） | `decl_check.ts` 的 `noteHeapUnboxOperand` 及其 3 处调用（二元左 / 右操作数、一元操作数），代码标 `// TEMP(T8)` | 用户 `@operator` 的操作数不经 `leafCompat`，在三个算符站点各调一次隐式脱壳判定（规则本身仍只在 `heapUnboxSite` / `noteCompat`），保住所有权检查器按实参位检查退役前这批位置已有的 `E0216` | 按位置补入口。算符定型对 `heap T` 操作数透明剥壳（`lt` / `ot`），操作数没有 `want`，进不了叶子 | `P-28` 的 `S2.2b`（显式 `*` 落地时重写算符操作数定型，操作数按算符签名走 `leafCompat`）；暂定，待用户确认 | `E0216-N17`～`N19`（`N20`、`N21` 复合赋值与下标算符已走叶子，作守卫）；撤回变异 M7 红 3 条 | 待处理（临时措施在用） |
 
 ## 变更记录
 
@@ -197,3 +198,4 @@
 - 2026-11-13：`P-28` 评审中在 `develop` 复现三项 `heap T` 缺陷，新增 **D97**（`heap T` 进入非堆位置漏检，`illtyped`）、**D98**（`heap T` 接收者的 `mut self` 不查冻结，`[UAF]`）、**D99**（只读 `heap T` 绑定可调 `mut self`，待 `P-28` `Q2` 裁定）。派修复单 [`T-20261113-heap-box-soundness`](../handoff/T-20261113-heap-box-soundness.md)。
 - 2026-11-13：`P-28` 整案拍板（提案附录 C）。`Q2` 取 A，`D99` 由“待裁定”改为“已派单”，并入 [`T-20261113-heap-box-soundness`](../handoff/T-20261113-heap-box-soundness.md) 第 2 批。
 - 2026-11-13：新增 **D100**（`heap T` 被测值上变体模式不查属主类型，`D64` ① 的漏口；`P-28` `R2` 已裁定显式写 `*`，随 `S2.2b` 关闭）。
+- 2026-11-13：`T-20261113-heap-box-soundness` 自检通过，待独立验收（`D97`、`D98`、`D99` 的状态由验收线改）。登记临时措施 **T8**（算符操作数的隐式脱壳入口，随 `S2.2b` 退役）；观察项见任务日志“观察与已知未做”。
