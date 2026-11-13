@@ -1,0 +1,36 @@
+// case: E0106-P5
+// spec: core/02 §2.5 第 3 条矩阵 + §2.1（台账 D99，P-28 Q2 = A 已裁定）：正例——可变绑定（`var` 局部、`mut` 形参、`own` 形参）上的 `heap T` / `heap dyn P` 调 `mut self` 合法；只读绑定上调 `self`（只读）方法合法
+// expect: -
+// mode: run
+// milestone: M2
+// exec: driver 带 heap dyn 形参的辅助函数驱动合成不出实参；入口 good() 无形参，已由 jrt 直接执行
+
+struct Node { x: i64 }
+trait Bump { fn bump(mut self) -> void }
+impl Bump for Node { fn bump(mut self) -> void { self.x = self.x + 1 } }
+impl Node {
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn get_x(self) -> i64 { return self.x }
+}
+fn use_mut(mut p: heap Node) {
+  p.set_x(2)
+  p.bump()
+}
+fn use_own(own p: heap Node) {
+  p.set_x(3)
+}
+fn use_dyn(mut d: heap dyn Bump) {
+  d.bump()
+}
+fn read_only(p: heap Node) -> i64 {
+  return p.get_x()
+}
+fn good() -> i64 {
+  var q: heap Node = new heap Node { x: 1 }
+  q.set_x(4)
+  q.bump()
+  var d: heap dyn Bump = new heap Node { x: 5 }
+  d.bump()
+  use_mut(mut q)
+  return read_only(q)
+}

@@ -1,0 +1,16 @@
+// case: E0106-N16
+// spec: core/02 §2.5 第 3 条矩阵 + §2.1（台账 D99，P-28 Q2 = A 已裁定）：默认只读形参 `p: heap dyn Bump` 调 `mut self` 虚方法报 E0106（`heap dyn` 接收者同判）
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+trait Bump { fn bump(mut self) -> void }
+impl Bump for Node { fn bump(mut self) -> void { self.x = self.x + 1 } }
+impl Node {
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn get_x(self) -> i64 { return self.x }
+}
+fn bad(p: heap dyn Bump) {
+  p.bump()
+}

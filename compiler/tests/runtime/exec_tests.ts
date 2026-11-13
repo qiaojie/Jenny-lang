@@ -669,7 +669,7 @@ fn a() -> i64 {
   return d.finish()
 }
 fn b() -> i64 {
-  val d: heap dyn Bump = new heap W { n: 5 }
+  var d: heap dyn Bump = new heap W { n: 5 }
   d.bump()
   if d is W(w) {
     return w.n

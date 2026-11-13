@@ -121,7 +121,7 @@
 | 接收者 | 实参：栈值 `v: T` | 实参：`p: heap T` |
 | :--- | :--- | :--- |
 | `self` | 只读借用栈值 | 只读借用 pointee（传 8B 指针）；调用期 $\sigma(p) = \texttt{Borrowed}$ |
-| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: heap T` 形参的自由函数） |
+| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee（**同样要求可变绑定**：`var` 局部、`mut` 或 `own` 形参；默认只读形参与 `val` 上调用报 `E0106`，`heap dyn P` 同判；与同一绑定上写字段同口径，2026-11-13 `P-28` `Q2` 裁定，台账 D99）；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: heap T` 形参的自由函数） |
 | `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ |
 
 4. **消费式解壳的唯一性论证**（为何不需要 `own heap self`）：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。

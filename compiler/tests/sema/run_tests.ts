@@ -154,7 +154,7 @@ fn good(mut s: S) {
   );
 });
 
-test("正例：分组 (own x) 仍算移交；heap T 上的 mut self 不要求壳是 var", () => {
+test("正例：分组 (own x) 仍算移交；heap T 上的 mut self 要求可变绑定（var / mut / own 形参）", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
@@ -167,15 +167,41 @@ impl Node {
 fn good(own p: heap Node) {
   take((own p))
 }
-fn ok_ptr(p: heap Node) {
+fn ok_mut(mut p: heap Node) {
+  p.bump()
+}
+fn ok_own(own p: heap Node) {
   p.bump()
 }
 fn ok_var() {
+  var q: heap Node = new heap Node { v: 0 }
+  q.bump()
   var s = Node { v: 0 }
   s.bump()
 }
 `),
     [],
+  );
+});
+
+test("反例：只读形参与局部 val 上的 heap T 调 mut self 报 E0106（D99，P-28 Q2 = A；与同一绑定上写字段同判）", () => {
+  assert.deepEqual(
+    check(`
+struct Node { v: i64 }
+impl Node {
+  fn bump(mut self) {
+    self.v = 1
+  }
+}
+fn bad_param(p: heap Node) {
+  p.bump()
+}
+fn bad_val() {
+  val q: heap Node = new heap Node { v: 0 }
+  q.bump()
+}
+`),
+    [E0106, E0106],
   );
 });
 

@@ -2470,16 +2470,6 @@ class Checker {
     }
   }
 
-  private receiverIsStar(e: BcExpr): boolean {
-    const path = this.rootPath(e);
-    if (path === null) return false;
-    const b = this.lookup(path.name);
-    if (b?.ty == null) return false;
-    const ty = path.fields.length === 0 ? b.ty : this.placeType(b, path.fields);
-    if (ty === null) return false;
-    return peelNullable(ty).kind === "star";
-  }
-
   /**
    * 经 guard 访问的写权限判定（next/05 §4.1，S2.2-1 返工 M1）——字段写入与方法接收者共用这一处：沿位置路径找 guard，
    * 路径上任何一个只读 guard `borrow T` 都不许写（"read"）；只有写 guard `borrow(mut) T` 时写权限随绑定（"mut"，调用方再查绑定可变性）；
@@ -2535,8 +2525,9 @@ class Checker {
     }
     if (mode === "mut") {
       // D98（core/02 §2.5 第 6 条）：`heap T` 接收者与栈值同判——预约冲突与冻结（视图冻结、窄化冻结）都查，不因脱壳整段跳过。
-      // 仍豁免的只有“要求可变绑定”（`placeMutable`）：`heap T` 的 `mut self` 在只读绑定上放行，这一条随 D99（P-28 Q2 = A）第 2 批去掉
-      if (!this.receiverIsStar(expr) && !this.placeMutable(expr)) this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
+      // D99（P-28 Q2 = A，core/02 §2.5 第 3 条矩阵）：`heap T` 的 `mut self` 同样要求可变绑定（`var` / `mut` / `own` 形参）：
+      // 默认只读形参与 `val` 上的 `heap T`（含 `heap dyn P`）调 `mut self` 报 E0106，与同一绑定上写字段同判
+      if (!this.placeMutable(expr)) this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
       else if (this.reserveConflict(expr, "mut", expr.span)) return; // C3.3：撞外层预约
       else this.checkFrozen(expr, expr.span, "mut self 借用"); // C3.3：冻结位置禁 mut 出借
       this.reserveAdd(expr, "reservedMut"); // C3.3：接收者预订（两阶段，A3-N6/N7）
