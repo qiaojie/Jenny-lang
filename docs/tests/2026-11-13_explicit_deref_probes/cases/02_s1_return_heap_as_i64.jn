@@ -1,0 +1,10 @@
+pub struct Node { pub x: i64 }
+
+fn leak_as_int() -> i64 {
+    val p: heap Node = new heap Node { x: 42 }
+    return p
+}
+
+pub fn main() -> i64 {
+    return leak_as_int()
+}

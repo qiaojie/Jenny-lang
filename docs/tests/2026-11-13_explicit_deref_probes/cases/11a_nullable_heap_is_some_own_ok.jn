@@ -1,0 +1,9 @@
+pub struct Node { pub x: i64 }
+fn take_box(own q: heap Node) -> i64 { return q.x }
+
+pub fn ok_consumptive_is(own p_opt: heap? Node) -> i64 {
+    if p_opt is some(own q) {
+        return take_box(own q)
+    }
+    return 0
+}

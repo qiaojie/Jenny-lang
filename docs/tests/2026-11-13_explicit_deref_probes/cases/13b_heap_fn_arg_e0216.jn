@@ -1,0 +1,5 @@
+pub fn call_it(f: fn() -> i64) -> i64 { return f() }
+
+pub fn pass_heap_fn_err(p: heap fn() -> i64) -> i64 {
+    return call_it(p)
+}

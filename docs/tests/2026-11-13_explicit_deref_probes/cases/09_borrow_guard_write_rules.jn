@@ -1,0 +1,13 @@
+pub struct Inner { pub v: i64 }
+pub struct Node { pub x: i64, pub inner: Inner }
+
+impl Node {
+    fn set_x(mut self, v: i64) { self.x = v }
+}
+
+fn mut_inner(mut i: Inner) { i.v += 1 }
+
+pub fn test_readonly_guard(g: borrow(mut) Node) {
+    mut_inner(mut g.inner)
+    g.set_x(10)
+}

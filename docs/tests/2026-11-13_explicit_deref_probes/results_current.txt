@@ -1,0 +1,261 @@
+# P-28 现状实测探针输出（基线提交：develop @ aad06855）
+# 复现命令：node docs/tests/2026-11-13_explicit_deref_probes/run_probes.ts
+
+=== 01_s1_own_heap_to_i64.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn（lineOffset=1）：2 顶层声明，26 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=1
+✗ main：illtyped  jrt：box 不能定型为 i64 @docs/tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn:5:5
+run：1 项，通过 0，未通过 1（illtyped 1）。
+
+=== 02_s1_return_heap_as_i64.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/02_s1_return_heap_as_i64.jn（lineOffset=1）：3 顶层声明，28 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl leak_as_int; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=1
+✗ main：illtyped  jrt：box 不能定型为 i64 @docs/tests/2026-11-13_explicit_deref_probes/cases/02_s1_return_heap_as_i64.jn:5:5
+run：1 项，通过 0，未通过 1（illtyped 1）。
+
+=== 03_s1_own_heap_to_value.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/03_s1_own_heap_to_value.jn（lineOffset=1）：3 顶层声明，56 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl sink_node; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=0
+✓ main：pass
+run：1 项，通过 1，未通过 0。
+
+=== 04_s2_view_freeze_mut_self.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn（lineOffset=1）：3 顶层声明，59 AST 节点，0 诊断
+  声明：StructDecl Node; ImplDecl; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=1
+✗ main：violation  [UAF] 字符串缓冲（分配于 docs/tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn:9:43）已释放 @docs/tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn:12:12
+run：1 项，通过 0，未通过 1（violation 1）。
+
+=== 05a_s2_narrow_freeze_mut_self_leak.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/05a_s2_narrow_freeze_mut_self_leak.jn（lineOffset=1）：4 顶层声明，36 AST 节点，0 诊断
+  声明：StructDecl Inner; StructDecl Node; ImplDecl; FnDecl ok_in_status_quo
+check：零诊断通过。
+
+=== 05b_s2_narrow_freeze_field_e0202.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn（lineOffset=1）：4 顶层声明，37 AST 节点，3 诊断
+  声明：StructDecl Inner; StructDecl Node; FnDecl mut_inner; FnDecl frozen_field_write
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn:9:9
+  |
+9 |         p.x = 5
+  |         ^^^^^^^ [E0202_VIEW_INVALIDATION] 位置 p.x 被绑定 __narrow_0 冻结，冻结期禁 赋值
+  = 修复建议：该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut 出借、禁 own / drop。让视图的生命先结束，或改用拥有值。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn:10:19
+   |
+10 |         mut_inner(mut p.inner)
+   |                   ^^^^^^^^^^^ [E0202_VIEW_INVALIDATION] 位置 p.inner 被绑定 __narrow_0 冻结，冻结期禁 mut 出借
+  = 修复建议：该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut 出借、禁 own / drop。让视图的生命先结束，或改用拥有值。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn:9:9
+  |
+9 |         p.x = 5
+  |         ^^^^^^^ [E0348_TYPE_NOT_PROVABLE] 赋值目标 `p` 的类型在本位置推不出（检查器能力缺口）
+  = 修复建议：检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。
+check：共 3 条诊断（3 错误，0 警告）。
+
+=== 06a_s3_readonly_param_and_val_mut_self_leak.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn（lineOffset=1）：5 顶层声明，82 AST 节点，0 诊断
+  声明：StructDecl Inner; StructDecl Node; ImplDecl; FnDecl leak_mut_self; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=0
+✓ main：pass
+run：1 项，通过 1，未通过 0。
+
+=== 06b_s3_readonly_field_write_e0106.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn（lineOffset=1）：4 顶层声明，53 AST 节点，5 诊断
+  声明：StructDecl Inner; StructDecl Node; FnDecl mut_inner; FnDecl field_and_submut_rejected
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn:8:5
+  |
+8 |     p.x = 10
+  |     ^^^^^^^^ [E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 p 赋值
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn:9:15
+  |
+9 |     mut_inner(mut p.inner)
+  |               ^^^^^^^^^^^ [E0106_READONLY_PARAM_MUTATION] mut 实参必须是 var 或 mut 形参
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn:11:5
+   |
+11 |     q.x = 3
+   |     ^^^^^^^ [E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 q 赋值
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn:8:5
+  |
+8 |     p.x = 10
+  |     ^^^^^^^^ [E0348_TYPE_NOT_PROVABLE] 赋值目标 `p` 的类型在本位置推不出（检查器能力缺口）
+  = 修复建议：检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn:11:5
+   |
+11 |     q.x = 3
+   |     ^^^^^^^ [E0348_TYPE_NOT_PROVABLE] 赋值目标 `q` 的类型在本位置推不出（检查器能力缺口）
+  = 修复建议：检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。
+check：共 5 条诊断（5 错误，0 警告）。
+
+=== 07a_subfields_penetrate_ok.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/07a_subfields_penetrate_ok.jn（lineOffset=1）：5 顶层声明，99 AST 节点，0 诊断
+  声明：StructDecl Inner; StructDecl Node; FnDecl read_inner; FnDecl mut_inner; FnDecl demo
+check：零诊断通过。
+
+=== 07b_top_level_deref_parse_err.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn（lineOffset=1）：3 顶层声明，20 AST 节点，3 诊断
+  声明：StructDecl Node; FnDecl read_node; FnDecl try_deref
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn:5:5
+  |
+5 |     *p = Node { x: 2 }
+  |     ^ [E0105_JN_PARSE_ERROR] 期望表达式，得到 `*`（op，5:5）
+  = 修复建议：按这条诊断补上缺失的记号，或删掉非法记号。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn:6:5
+  |
+6 |     return read_node(*p)
+  |     ^^^^^^ [E0105_JN_PARSE_ERROR] 期望表达式，得到 `return`（keyword，6:5）
+  = 修复建议：按这条诊断补上缺失的记号，或删掉非法记号。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn:7:1
+  |
+7 | }
+  | ^ [E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，7:1）
+  = 修复建议：按这条诊断补上缺失的记号，或删掉非法记号。
+check：共 3 条诊断（3 错误，0 警告）。
+
+=== 08_implicit_deref_e0216_and_borrow_e0345.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn（lineOffset=1）：3 顶层声明，41 AST 节点，2 诊断
+  声明：StructDecl Node; FnDecl read_node; FnDecl test_implicit
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn:5:28
+  |
+5 |     val a: i64 = read_node(p)
+  |                            ^ [E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN] heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传
+  = 修复建议：heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn:6:28
+  |
+6 |     val b: i64 = read_node(g)
+  |                            ^ [E0345_TYPE_MISMATCH] 绑定初值 的第 1 个实参：`borrow Node` 不能进入 `Node` 位置
+  = 修复建议：值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。
+check：共 2 条诊断（2 错误，0 警告）。
+
+=== 09_borrow_guard_write_rules.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn（lineOffset=1）：5 顶层声明，44 AST 节点，2 诊断
+  声明：StructDecl Inner; StructDecl Node; ImplDecl; FnDecl mut_inner; FnDecl test_readonly_guard
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn:11:15
+   |
+11 |     mut_inner(mut g.inner)
+   |               ^^^^^^^^^^^ [E0106_READONLY_PARAM_MUTATION] mut 实参必须是 var 或 mut 形参
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn:12:5
+   |
+12 |     g.set_x(10)
+   |     ^ [E0106_READONLY_PARAM_MUTATION] mut self 方法需要 var 或 mut 绑定
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+check：共 2 条诊断（2 错误，0 警告）。
+
+=== 10_unique_move_copy_e0211_and_partial_move_e0214.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn（lineOffset=1）：5 顶层声明，35 AST 节点，2 诊断
+  声明：StructDecl UNode; StructDecl BoxHolder; StructDecl HeapHolder; ImplDecl; FnDecl test_copy_and_partial
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn:10:20
+   |
+10 |     val c: UNode = bu.u
+   |                    ^^^^ [E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 bu.u。UniqueMove 需要 own
+  = 修复建议：UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn:11:29
+   |
+11 |     val x: heap UNode = own s.b
+   |                             ^^^ [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] 不能单独移出 s 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()
+  = 修复建议：结构性位置不能单独 own：只能在 fn drop(own self) 里拆字段。请整体 own 宿主，或改用 T? 字段配合 .take()。
+check：共 2 条诊断（2 错误，0 警告）。
+
+=== 11a_nullable_heap_is_some_own_ok.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/11a_nullable_heap_is_some_own_ok.jn（lineOffset=1）：3 顶层声明，36 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl take_box; FnDecl ok_consumptive_is
+check：零诊断通过。
+
+=== 11b_nullable_heap_own_scrutinee_e0201.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/11b_nullable_heap_own_scrutinee_e0201.jn（lineOffset=1）：3 顶层声明，38 AST 节点，1 诊断
+  声明：StructDecl Node; FnDecl take_box; FnDecl bad_double_own_scrutinee
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/11b_nullable_heap_own_scrutinee_e0201.jn:5:13
+  |
+5 |     if (own p_opt) is some(own q) {
+  |             ^^^^^ [E0201_USE_AFTER_OWN] 绑定 p_opt 已移交，不能再 own
+  = 修复建议：该绑定已经 own 移交。请删掉这次使用，或在使用前重新赋值。
+check：共 1 条诊断（1 错误，0 警告）。
+
+=== 12a_heap_dyn_direct_pass_ok.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/12a_heap_dyn_direct_pass_ok.jn（lineOffset=1）：6 顶层声明，73 AST 节点，0 诊断
+  声明：TraitDecl P; StructDecl Impl; ImplDecl; FnDecl use_dyn; FnDecl use_mut_dyn; FnDecl main
+check：零诊断通过。
+[run --fn main] exit=0
+✓ main：pass
+run：1 项，通过 1，未通过 0。
+
+=== 12b_borrow_to_dyn_e0345.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn（lineOffset=1）：5 顶层声明，43 AST 节点，1 诊断
+  声明：TraitDecl P; StructDecl Impl; ImplDecl; FnDecl use_dyn; FnDecl borrow_to_dyn_err
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn:11:20
+   |
+11 |     return use_dyn(g)
+   |                    ^ [E0345_TYPE_MISMATCH] 返回值 的第 1 个实参：`borrow Impl` 不能进入 `dyn` 位置
+  = 修复建议：值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。
+check：共 1 条诊断（1 错误，0 警告）。
+
+=== 13a_heap_fn_direct_call_ok.jn ===
+[check] exit=0
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/13a_heap_fn_direct_call_ok.jn（lineOffset=1）：2 顶层声明，24 AST 节点，0 诊断
+  声明：FnDecl call_it; FnDecl direct_call_ok
+check：零诊断通过。
+
+=== 13b_heap_fn_arg_e0216.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn（lineOffset=1）：2 顶层声明，26 AST 节点，1 诊断
+  声明：FnDecl call_it; FnDecl pass_heap_fn_err
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn:4:20
+  |
+4 |     return call_it(p)
+  |                    ^ [E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN] heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传
+  = 修复建议：heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。
+check：共 1 条诊断（1 错误，0 警告）。
+
+=== 14a_operator_plus_heap_e0216.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn（lineOffset=1）：3 顶层声明，38 AST 节点，2 诊断
+  声明：StructDecl Pt; ImplDecl; FnDecl add_heap_err
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn:11:12
+   |
+11 |     return a + b
+   |            ^ [E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN] heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传
+  = 修复建议：heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn:11:16
+   |
+11 |     return a + b
+   |                ^ [E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN] heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传
+  = 修复建议：heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。
+check：共 2 条诊断（2 错误，0 警告）。
+
+=== 14b_operator_plus_borrow_e0345.jn ===
+[check] exit=1
+段 docs/tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn（lineOffset=1）：3 顶层声明，38 AST 节点，1 诊断
+  声明：StructDecl Pt; ImplDecl; FnDecl add_borrow_err
+ --> docs/tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn:11:12
+   |
+11 |     return a + b
+   |            ^^^^^ [E0345_TYPE_MISMATCH] 返回值：`borrow Pt` 不能进入 `Pt` 位置
+  = 修复建议：值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。
+check：共 1 条诊断（1 错误，0 警告）。

@@ -1,0 +1,19 @@
+pub struct Inner { pub v: i64 }
+pub struct Node { pub x: i64, pub inner: Inner }
+
+pub fn read_inner(i: Inner) -> i64 { return i.v }
+pub fn mut_inner(mut i: Inner)
+    ensures i.v == old(i.v) + 1
+{
+    i.v += 1
+}
+
+pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
+    ensures p.inner.v == old(p.inner.v) + 1 && g.inner.v == old(g.inner.v) + 1
+{
+    val a: i64 = read_inner(p.inner)
+    mut_inner(mut p.inner)
+    val b: i64 = read_inner(g.inner)
+    mut_inner(mut g.inner)
+    return a + b
+}

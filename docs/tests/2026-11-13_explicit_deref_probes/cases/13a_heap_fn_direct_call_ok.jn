@@ -1,0 +1,5 @@
+pub fn call_it(f: fn() -> i64) -> i64 { return f() }
+
+pub fn direct_call_ok(p: heap fn() -> i64) -> i64 {
+    return p()
+}

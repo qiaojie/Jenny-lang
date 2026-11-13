@@ -1,0 +1,12 @@
+pub struct Inner { pub v: i64 }
+pub struct Node { pub x: i64, pub inner: Inner }
+
+fn mut_inner(mut i: Inner) { i.v += 1 }
+
+// 对照：同一窄化期内写字段或传 mut p.inner 现状报 E0202
+pub fn frozen_field_write(mut p: heap? Node) {
+    if p != null {
+        p.x = 5
+        mut_inner(mut p.inner)
+    }
+}

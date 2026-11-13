@@ -1,0 +1,12 @@
+pub trait P {
+    pub fn get(self) -> i64
+}
+pub struct Impl { pub x: i64 }
+impl P for Impl {
+    pub fn get(self) -> i64 { return self.x }
+}
+pub fn use_dyn(d: dyn P) -> i64 { return d.get() }
+
+pub fn borrow_to_dyn_err(g: borrow Impl) -> i64 {
+    return use_dyn(g)
+}

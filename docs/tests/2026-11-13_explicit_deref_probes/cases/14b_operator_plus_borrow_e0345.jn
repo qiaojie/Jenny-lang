@@ -1,0 +1,12 @@
+pub struct Pt { pub x: i64 }
+
+impl Pt {
+    @operator("+")
+    pub fn add(self, rhs: Pt) -> Pt {
+        return Pt { x: self.x + rhs.x }
+    }
+}
+
+pub fn add_borrow_err(a: borrow Pt, b: borrow Pt) -> Pt {
+    return a + b
+}

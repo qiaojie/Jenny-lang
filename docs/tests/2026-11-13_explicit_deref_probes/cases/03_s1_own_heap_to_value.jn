@@ -1,0 +1,11 @@
+pub struct Node { pub x: i64 }
+
+fn sink_node(own n: Node) -> i64 { return n.x }
+
+pub fn main() -> i64 {
+    val p1: heap Node = new heap Node { x: 10 }
+    val n1: Node = own p1
+    val p2: heap Node = new heap Node { x: 32 }
+    val r2: i64 = sink_node(own p2)
+    return n1.x + r2
+}

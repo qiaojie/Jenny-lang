@@ -1,0 +1,8 @@
+pub struct Node { pub x: i64 }
+pub fn read_node(n: Node) -> i64 { return n.x }
+
+pub fn test_implicit(p: heap Node, g: borrow Node) -> i64 {
+    val a: i64 = read_node(p)
+    val b: i64 = read_node(g)
+    return a + b
+}

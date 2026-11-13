@@ -1,0 +1,13 @@
+pub struct Node { pub s: String }
+
+impl Node {
+    fn view_s(self) -> str { return self.s.as_str() }
+    fn reset_s(mut self) { self.s = String.from_str("reallocated_buffer_content") }
+}
+
+pub fn main() -> isize {
+    var p: heap Node = new heap Node { s: String.from_str("initial_heap_string_buffer") }
+    val sv: str = p.view_s()
+    p.reset_s()
+    return sv.len()
+}

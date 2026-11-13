@@ -1,0 +1,12 @@
+pub struct UNode { pub v: Vec<i64> }
+pub struct BoxHolder { pub u: UNode }
+pub struct HeapHolder { pub b: heap UNode }
+
+impl HeapHolder {
+    pub fn drop(own self) {}
+}
+
+pub fn test_copy_and_partial(bu: BoxHolder, own s: HeapHolder) {
+    val c: UNode = bu.u
+    val x: heap UNode = own s.b
+}

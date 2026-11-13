@@ -1,0 +1,19 @@
+trait P {
+    fn get(self) -> i64
+    fn inc(mut self)
+}
+
+struct Impl { x: i64 }
+impl P for Impl {
+    fn get(self) -> i64 { return self.x }
+    fn inc(mut self) { self.x += 1 }
+}
+
+fn use_dyn(d: dyn P) -> i64 { return d.get() }
+fn use_mut_dyn(mut d: mut dyn P) { d.inc() }
+
+pub fn main() -> i64 {
+    var p: heap dyn P = new heap Impl { x: 41 }
+    use_mut_dyn(mut p)
+    return use_dyn(p)
+}

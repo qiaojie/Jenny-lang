@@ -1,0 +1,19 @@
+pub struct Inner { pub v: i64 }
+pub struct Node { pub x: i64, pub inner: Inner }
+
+impl Node {
+    fn set_x(mut self, v: i64) { self.x = v }
+}
+
+// S-3：只读形参 p 与局部 val q 上调 mut self 现状 check 0 诊断漏过，且运行期静默改写调用方堆对象
+fn leak_mut_self(p: heap Node) {
+    p.set_x(10)
+    val q: heap Node = new heap Node { x: 1, inner: Inner { v: 2 } }
+    q.set_x(4)
+}
+
+pub fn main() -> i64 {
+    val box_n: heap Node = new heap Node { x: 1, inner: Inner { v: 2 } }
+    leak_mut_self(box_n)
+    return box_n.x
+}

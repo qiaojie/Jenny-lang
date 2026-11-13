@@ -1,0 +1,13 @@
+pub struct Inner { pub v: i64 }
+pub struct Node { pub x: i64, pub inner: Inner }
+
+impl Node {
+    fn set_x(mut self, v: i64) { self.x = v }
+}
+
+// S-2 变体（附录 B.1 #2）：窄化期内 mut p: heap? Node 调 mut self 现状 check 0 诊断漏过
+pub fn ok_in_status_quo(mut p: heap? Node) {
+    if p != null {
+        p.set_x(6)
+    }
+}
