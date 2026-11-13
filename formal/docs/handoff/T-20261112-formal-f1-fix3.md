@@ -44,3 +44,20 @@
 1. 建任务日志 `formal/docs/log/tasks/T-20261112-formal-f1-fix3.md`，在本文档末尾写“完成情况汇总”，状态只写 `🔎 自检通过，待独立验收`，更新 [`README.md`](./README.md) 状态列。
 2. 实现用 `[<Agent>] fix(formal): ...`，日志与汇总用 `[<Agent>] docs(tasks): ...`，结尾带 `Agent:`、`Task: T-20261112-formal-f1-fix3`，不推送。
 3. 告诉用户结果，交给 `claude-acceptance`。
+
+---
+
+## 完成情况汇总（2026-11-13，`antigravity`）
+
+- **状态：** `🔎 自检通过，待独立验收`（待 `claude-acceptance` 独立验收）
+- **实现提交：** `a002af06`（`[antigravity] fix(formal): 修正 F1 组合矩阵 arena(mut) 套视图专码 E0323 与 dyn P? 内层诊断码 E0302`）
+- **任务日志：** [`formal/docs/log/tasks/T-20261112-formal-f1-fix3.md`](../log/tasks/T-20261112-formal-f1-fix3.md)
+- **逐项完成摘要：**
+  1. **`N1`（`arena(mut)` 套视图报 `E0323`）：** 已将 [`Predicates.lean`](../../JennyCore/Predicates.lean) 中 `cell` 的 `.view` 分支（`ctor == "arenaMut"`）与 `ForbiddenAt.view_in_arenaMut` 统一改为 `.E0323`（对齐 `next/00` §1.7.1 第 163、172 行）。
+  2. **`N2`（引用构造器直接内层为 `dyn P?` 报 `E0302`）：** 新增 `isOptDyn` 并在 `cell` 的 `.nullable` 分支与 `checkNF` 的 `shared`/`sharedWeak` `atomic` 前置判断中对 `.opt .dyn` 放行，交由内层递归命中 `opt_dyn` 报 `.E0302`；同步 `ForbiddenAt` 的 14 条 `opt_in_*`（加 `u ≠ .dyn`）与 2 条 `shared*_atomic_non_scalar`（加 `u ≠ .opt .dyn`）。除 `heap`/`gc` 外其余构造器按 §1.7 一般触发条件推定的说明已登记在任务日志 §3.2 供用户确认。
+  3. **探针与 `requiredF1`：** 新增 `arena(mut) str = E0323`、`arena(mut) []i64 = E0323`、`heap dyn? = E0302`、`gc dyn? = E0302`（均列入 `requiredF1`）及覆盖其余引用构造器的 `other ref ctors dyn? = E0302`，`F1` 探针由 `71` 增至 `76`（同步更新 [`formal/README.md`](../../README.md)）。
+  4. **`P1` 勘误：** 已在任务日志 §3.1 核实 `type_wellformed.ts` 行号并正式更正旧日志 §5.2 附记（未改动旧日志正文）。
+  5. **门禁与撤回变异：**
+     - `cd formal && lake build` 退出码 `0`（23 jobs，0 warning）；`lake exe jenny_proto` 退出码 `0`（`F0 17/17 AND F1 76/76 F2 29/29 F3 74/74 PROBES PASSED`）。
+     - `checkNF_eq_none_iff_no_forbidden`、`checkNF_diag_exact`、`checkNF_complete_no_forbidden` 等全部 `43` 条公开定理 `#print axioms` 仅含 `[propext, Classical.choice, Quot.sound]`，零违禁词。
+     - 导出副本撤回变异：将 `cell` `.view` 分支的 `arenaMut` 诊断码改回 `E0203`，`lake build` 退出码 `1`，失败定理为 `checkNF_complete_no_forbidden`、`checkNF_diag_exact`、`checkNF_some_has_forbidden`、`requiredF1_present`、`f1Probes_ok`。
