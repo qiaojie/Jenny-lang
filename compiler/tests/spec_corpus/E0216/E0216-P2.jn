@@ -1,0 +1,36 @@
+// case: E0216-P2
+// spec: core/02 §2.3 第 2 条 + §2.5（台账 D97）：正例——`heap T → heap T` 在各位置（实参、绑定初值、赋值、字段 / 载荷 / 元素初值、return）不涉及脱壳，不报 E0216 / E0345；`heap dyn P → dyn P` 的现行擦除入口、被调泛型形参 `T` 位（实例化为 `heap Node`）与接收者脱壳同样放行
+// expect: -
+// mode: run
+// milestone: M2
+// exec: driver 辅助函数含泛型形参 / dyn 形参，驱动合成不出实参；入口 good() 无形参，已由 jrt 直接执行并返回
+
+struct Node { x: i64 }
+trait Pr { fn f(self) -> i64 }
+impl Pr for Node { fn f(self) -> i64 { return self.x } }
+impl Node { fn get(self) -> i64 { return self.x } }
+struct S { v: heap Node }
+enum E { A(heap Node), B }
+fn take(own n: heap Node) -> i64 { return 1 }
+fn peek(n: heap Node) -> i64 { return 2 }
+fn ident<T>(x: T) -> i64 { return 3 }
+fn erase(d: dyn Pr) -> i64 { return d.f() }
+fn pass_back(own p: heap Node) -> heap Node { return p }
+fn good() -> i64 {
+  val a: heap Node = new heap Node { x: 1 }
+  val b: heap Node = new heap Node { x: 2 }
+  val c: heap Node = new heap Node { x: 3 }
+  val d: heap Node = new heap Node { x: 4 }
+  val h: heap dyn Pr = new heap Node { x: 5 }
+  val r1: i64 = peek(a)
+  val r2: i64 = ident(a)
+  val r3: i64 = erase(h)
+  val r4: i64 = a.get()
+  val r5: i64 = take(own b)
+  val s: S = S { v: own c }
+  val e: E = E.A(own d)
+  val arr: [1]heap Node = [own pass_back(own new heap Node { x: 6 })]
+  var m: heap Node = new heap Node { x: 7 }
+  m = new heap Node { x: 8 }
+  return r1 + r2 + r3 + r4 + r5 + m.get()
+}
