@@ -1,0 +1,27 @@
+// case: E0202-P9
+// spec: core/02 §2.5 第 6 条（冻结交互，台账 D98）：正例——冻结期只调 `self` 方法（只读借用叠加）合法；视图在内层块结束后宿主解冻，`mut self` 合法
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Node { s: String, x: i64 }
+impl Node {
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated_buffer_content") }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn get_x(self) -> i64 { return self.x }
+  fn take_str(mut self, t: str) { self.x = 1 }
+}
+fn mk() -> Node { return Node { s: String.from_str("initial_string_buffer_value"), x: 1 } }
+fn good() -> isize {
+  var p: heap Node = new heap Node { s: String.from_str("initial_heap_string_buffer"), x: 1 }
+  var n: isize = 0
+  if n == 0 {
+    val sv: str = p.view_s()
+    val sv2: str = p.view_s()
+    n = sv.len() + sv2.len()
+  }
+  p.set_x(3)
+  p.reset_s()
+  return n + p.get_x()
+}

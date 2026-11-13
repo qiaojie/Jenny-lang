@@ -50,7 +50,12 @@ export type Coercion =
   | { readonly kind: "NullLift"; readonly to: Ty }
   | { readonly kind: "ResultLift"; readonly to: Ty }
   | { readonly kind: "ToDyn"; readonly trait: TypeName; readonly mut: boolean; readonly eraseTy: Ty; readonly to: Ty }
-  | { readonly kind: "ToHeapDyn"; readonly trait: TypeName; readonly eraseTy: Ty; readonly to: Ty };
+  | { readonly kind: "ToHeapDyn"; readonly trait: TypeName; readonly eraseTy: Ty; readonly to: Ty }
+  /**
+   * `heap T` 值进入 `T` 位（core/02 §2.3，台账 D97）：兼容判定发现内层相容时给出这一步，恒为错——叶子上报 `E0216`，
+   * 所有权检查器见到它就不再追加移动 / 借用诊断。只有判定为兼容的链里才有，内层不相容走 `E0345`，不产生这一步
+   */
+  | { readonly kind: "HeapUnbox"; readonly to: Ty };
 
 /** 调用点泛型实例化 */
 export interface CallInst {

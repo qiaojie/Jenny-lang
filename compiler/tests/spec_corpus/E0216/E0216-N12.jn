@@ -1,0 +1,11 @@
+// case: E0216-N12
+// spec: core/02 §2.3 第 2 条（`E0216` 一条规则封死全部位置，台账 D97）：位置「枚举载荷」，`heap Node` 进 `Node` 位——内层 `Node` 与目标 `Node` 相容 → E0216（存储跨越永远显式）
+// expect: E0216
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+enum E { A(Node), B }
+fn bad(p: heap Node) {
+  val e: E = E.A(p)
+}

@@ -135,6 +135,7 @@ export const E0704 = "E0704_CROSS_DOMAIN_SEND";
 export const E0706 = "E0706_TLS_BORROW_ACROSS_AWAIT";
 export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
 export const E0345 = "E0345_TYPE_MISMATCH";
+export const E0216 = "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN";
 export const E0346 = "E0346_ARG_COUNT_MISMATCH";
 export const E0348 = "E0348_TYPE_NOT_PROVABLE";
 export const E0347 = "E0347_UNDECLARED_NAME";
@@ -143,6 +144,7 @@ export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
 const FIX: Record<string, string> = {
+  [E0216]: "heap T 不能隐式解引用进入 T 位置。把目标改成 heap T（按堆签名传），或显式解引用；存储跨越在每个位置都要显式。",
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
@@ -5714,6 +5716,18 @@ export function checkDeclRules(
   }
   const normalize = normalizeTy;
   // --- R5-B6（§10.7 第 1 项）：compat 改肯定式默认拒绝表——两侧已知且未命中放行规则即拒（core/01 §1.4 第 2 条） ---
+  /**
+   * 隐式脱壳的位置形态（core/02 §2.3，台账 D97）：`heap T`（含 `heap? T`）进入非引用位置。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，
+   * 维持现状；未知名 / 类型形参位（被调泛型函数的形参，待实例化）按能力域放行。内层 `T` 是否相容另判（相容 E0216，不相容 E0345）。
+   * `compatCo` 的 heap 分支与 `noteCompat` 的不相容分支共用这一处，两处对“哪些位置算隐式脱壳”不会各说各话
+   */
+  function heapUnboxSite(want0: TypeExpr, act0: TypeExpr): boolean {
+    const peel = (t: TypeExpr): TypeExpr => (t.kind === "TypeNullable" ? peel(t.inner) : t);
+    const want = peel(want0);
+    const act = peel(act0);
+    if (act.kind !== "TypeRef" || act.ctor !== "heap" || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
+    return !unknownTypeName(want) && !(want.kind === "TypeName" && ctx.typeParams.has(nomName(want)));
+  }
   /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */
   function compat(want0: TypeExpr | null, act0: TypeExpr | null): boolean {
     return compatCo(want0, act0) !== null;
@@ -5785,7 +5799,14 @@ export function checkDeclRules(
         if (unknownTypeName(want)) { skip("compat/ref", unkCat(want, act), `${act.ctor}→${showType(want)}`); return OK; }
         return null;
       }
-      return OK;
+      // 其余存储域（gc / arena / raw / shared）：门禁内域，兼容规则随各域放开
+      if (act.ctor !== "heap") return OK;
+      // D97（core/02 §2.3）：`heap T → T` 位不脱壳。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，维持现状；
+      // 未知名 / 类型形参位（被调泛型函数的形参）按能力域放行；其余先问内层 `T` 能否进这个位置——不相容是类型不符（E0345），
+      // 相容才是隐式脱壳（E0216，由叶子上的 `HeapUnbox` 报）
+      if (!heapUnboxSite(want, act)) return OK;
+      const inner = compatCo(want, act.inner);
+      return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
     }
     // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷（已是 dyn 值不记擦除）
     if (want.kind === "TypeDyn") {
@@ -6540,6 +6561,37 @@ export function checkDeclRules(
    * S5e（S5 设计 §4.1，单趟 check）：叶子上的兼容判定——控制流壳、`own`、元组 / 数组字面量的下推都在 checkNode 里，
    * 这里只判叶子：写 `coerce`、校验擦除（E0203、E0512、E0515）、按期望类型细化 `ty`。
    */
+  /**
+   * 叶子兼容判定结果的唯一落点（叶子与壳的成功侧共用）：不相容报 E0345；`heap T → T` 的隐式脱壳（`HeapUnbox`，台账 D97）报 E0216——
+   * 实参三态、绑定初值、赋值右侧、return、字段 / 载荷 / 元素初值都经叶子，一处封死（core/02 §2.3 第 2 条）；转换链写回节点。
+   * 返回 false 表示已报错（调用方不再写别的注解）
+   */
+  function noteCompat(cs: readonly Coercion[] | null, e: Expr, want: TypeExpr, act: TypeExpr, where: string): boolean {
+    if (cs === null) {
+      diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
+      // 内层不相容的隐式脱壳：类型错已报，同样打上 HeapUnbox 标记，让所有权检查器不再追加 E0211 / E0216（一个错一条诊断）
+      const wn = normalize(want), an = normalize(act);
+      if (wn !== null && an !== null && heapUnboxSite(wn, an)) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "HeapUnbox", to: wn }]; });
+      return false;
+    }
+    if (cs.some((c) => c.kind === "HeapUnbox")) {
+      diag(E0216, `${where}：\`${showType(act)}\` 不能隐式解引用进入 \`${showType(want)}\` 位置；存储跨越永远显式（按堆签名传，或显式解引用）`, e.span);
+    }
+    if (cs.length > 0) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
+    return true;
+  }
+  /**
+   * 用户 `@operator` 的操作数（二元左右、一元）不经 `leafCompat`——算符定型按“`heap T` 透明到 `T`”取操作数类型（`lt` / `ot`）。
+   * 这些操作数仍是 `T` 位置，隐式脱壳照样封死（core/02 §2.3 第 2 条，现行行为：原由所有权检查器按算符签名报）：
+   * 只判隐式脱壳形态，其余类型问题仍由算符自己的 E0339 判定负责，不在这里重复报
+   */
+  function noteHeapUnboxOperand(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
+    if (want === null) return;
+    const act = synth(e, env);
+    const wn = normalize(want), an = normalize(act);
+    if (wn === null || an === null || !heapUnboxSite(wn, an)) return;
+    noteCompat(compatCo(wn, an), e, wn, an, where);
+  }
   function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
@@ -6678,12 +6730,7 @@ export function checkDeclRules(
     // S5b1-9：擦除校验（E0203、E0512、E0515）在叶子上做
     checkErasureLeaf(want, e, actInst);
     // S5b1-7：叶子的兼容判定与转换链是同一次判定（compatCo，台账 T6）
-    const cs = compatCo(want, actInst);
-    if (cs === null) {
-      diag(E0345, `${where}：\`${showType(act)}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
-      return;
-    }
-    if (cs.length > 0) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
+    if (!noteCompat(compatCo(want, actInst), e, want, act, where)) return;
     // S5e（覆盖不变式）：按期望类型才定得下的叶子（`val w: W<i32> = W.mk()` 的多候选关联函数等），`synth` 自下而上推不出，
     // 兼容判定用的 `act` 就是它的类型
     effect(() => { if (e.ty === undefined && !tyHasOpaque(act)) (e as { ty?: TypeExpr }).ty = normalizeTy(act) ?? act; });
@@ -7075,6 +7122,7 @@ export function checkDeclRules(
               }
             } else if (tname !== "<opaque>" && tname !== "Self") {
               const hasUserOp = idx.operators.has(`${tname}.${e.op}.1`);
+              if (hasUserOp) noteHeapUnboxOperand(ot, e.operand, env, `运算符 \`${e.op}\` 操作数`);
               const okBuiltin =
                 e.op === "-"
                   ? ["i8", "i16", "i32", "i64", "isize", "f32", "f64"].includes(tname)
@@ -7162,6 +7210,8 @@ export function checkDeclRules(
             (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null);
           if (opFn !== null && opFn !== undefined) {
             const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
+            noteHeapUnboxOperand(lt, e.left, env, `运算符 \`${e.op}\` 左操作数`);
+            noteHeapUnboxOperand(rhsWant, e.right, env, `运算符 \`${e.op}\` 右操作数`);
             checkRules(e.left, lt, env);
             checkRules(e.right, rhsWant ?? OPAQUE, env);
             const rtAfter = synth(e.right, env);
@@ -7839,9 +7889,7 @@ export function checkDeclRules(
       return;
     }
     checkErasureLeaf(want, x, ok);
-    const cs = compatCo(want, ok);
-    if (cs === null) diag(E0345, `${where}：\`${showType(ok)}\` 不能进入 \`${showType(want)}\` 位置`, x.span);
-    else if (cs.length > 0) effect(() => { (x as { coerce?: readonly Coercion[] }).coerce = cs; });
+    noteCompat(compatCo(want, ok), x, want, ok, where);
   }
 
   /**

@@ -1,0 +1,21 @@
+// case: E0202-N20
+// spec: core/02 §2.5 第 6 条（冻结交互，台账 D98）：视图冻结期 `heap T` 接收者调 `own self` 方法报 E0202（消费式解壳也不能越过冻结）
+// expect: E0202
+// mode: run
+// milestone: M2
+
+struct Node { s: String, x: i64 }
+impl Node {
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated_buffer_content") }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn eat(own self) -> i64 { return self.x }
+  fn take_str(mut self, t: str) { self.x = 1 }
+}
+fn mk() -> Node { return Node { s: String.from_str("initial_string_buffer_value"), x: 1 } }
+fn bad() -> isize {
+  var p: heap Node = new heap Node { s: String.from_str("initial_heap_string_buffer"), x: 1 }
+  val sv: str = p.view_s()
+  val k: i64 = p.eat()
+  return sv.len()
+}

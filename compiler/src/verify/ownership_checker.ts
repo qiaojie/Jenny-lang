@@ -276,6 +276,14 @@ class Checker {
   }
 
   /**
+   * `heap T → T` 隐式脱壳（core/02 §2.3，台账 D97）：decl_check 在叶子上写 `coerce` 的 `HeapUnbox` 并报 `E0216`（所有位置一处判定）。
+   * 这里只读标记：带它的值已经是错的，不再追加 E0211 / 借用冲突这类二次诊断。
+   */
+  private heapUnbox(e: BcExpr): boolean {
+    return e.src?.coerce?.some((c) => c.kind === "HeapUnbox") === true;
+  }
+
+  /**
    * P-25 DO-1：Origin(dyn(x)) = PlaceRoot(x) ∪ Origin(x)。PlaceRoot：字符串字面量取 Static（.rodata 静态头），
    * 左值位置取其位置根，其余右值（含 own 移出的值）取 Temp_stmt。`mut dyn` 要求可变且未冻结的位置（DO-3）。
    * e 不带 `ToDyn` 时返回 false，由调用方按路径规则溯源。
@@ -1175,6 +1183,11 @@ class Checker {
     }
     // 用户下标算符：返回的是调用结果，不是容器。先走调用，避免 rootPath 把 `p[own v]` 当成返回 p。
     if (value.kind === "index" && this.indexOpCall(value) !== null) {
+      this.checkExpr(value);
+      return;
+    }
+    // D97：`return p`（`p: heap T`，返回类型 `T`）是隐式脱壳，叶子上已报 E0216；不再按“返回借用的拥有值”追加 E0211
+    if (this.heapUnbox(value)) {
       this.checkExpr(value);
       return;
     }
@@ -2234,6 +2247,7 @@ class Checker {
     const ty = this.tyOf(e);
     // 位置类型解析不到就判不了 unique 移动（E0211）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
     if (ty === null) { skip("E0211-copy", "capability", `${e.span.file}:${e.span.startLine}`); return; }
+    if (this.heapUnbox(e)) return; // D97：隐式脱壳已在叶子上报 E0216
     if (this.classify(ty) === "unique") {
       const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
       this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);
@@ -2395,7 +2409,7 @@ class Checker {
         this.err(E0106, arg.span, "mut 实参必须是 var 或 mut 形参");
         return;
       }
-      if (this.implicitStorageDeref(eff.expr, param.ty, arg.span)) return;
+      if (this.heapUnbox(eff.expr)) return; // D97：隐式脱壳已在叶子上报（E0216 / E0345）
       // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
@@ -2407,29 +2421,12 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
-    if (this.implicitStorageDeref(eff.expr, param.ty, arg.span)) return;
+    if (this.heapUnbox(eff.expr)) return; // D97：同上
     // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
     if (this.reserveConflict(eff.expr, "read", arg.span)) return;
     this.checkExpr(eff.expr);
     this.reserveOriginRoots(eff.expr);
     this.reserveAdd(eff.expr, "read");
-  }
-
-  /**
-   * E0216 隐式存储解引用（core/02 §2.3）：实参位置的类型是 heap T（含 heap T?），
-   * 形参类型不是 *T 时，传值须经显式解引用——编译器不暗中补 *。
-   */
-  private implicitStorageDeref(expr: BcExpr, paramTy: CoreType | null, span: SourceSpan): boolean {
-    if (paramTy === null) return false;
-    // S1.3：`heap T` → `dyn`/`mut dyn`/`heap dyn` 是借用/装箱擦除（next/01 §2.1），不是隐式解引用
-    const pk = peelNullable(paramTy);
-    if (pk.kind === "name" && (pk.name === "dyn" || pk.name === "mutdyn")) return false;
-    if (pk.kind === "star" && this.isDynTy(pk.inner)) return false;
-    const at = this.tyOf(expr);
-    if (at === null) return false;
-    if (peelNullable(at).kind !== "star" || peelNullable(paramTy).kind === "star") return false;
-    this.err(E0216, span, "heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传");
-    return true;
   }
 
   /**
@@ -2537,11 +2534,11 @@ class Checker {
       return;
     }
     if (mode === "mut") {
-      if (!this.receiverIsStar(expr)) {
-        if (!this.placeMutable(expr)) this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
-        else if (this.reserveConflict(expr, "mut", expr.span)) return; // C3.3：撞外层预约
-        else this.checkFrozen(expr, expr.span, "mut self 借用"); // C3.3：冻结位置禁 mut 出借
-      }
+      // D98（core/02 §2.5 第 6 条）：`heap T` 接收者与栈值同判——预约冲突与冻结（视图冻结、窄化冻结）都查，不因脱壳整段跳过。
+      // 仍豁免的只有“要求可变绑定”（`placeMutable`）：`heap T` 的 `mut self` 在只读绑定上放行，这一条随 D99（P-28 Q2 = A）第 2 批去掉
+      if (!this.receiverIsStar(expr) && !this.placeMutable(expr)) this.err(E0106, expr.span, "mut self 方法需要 var 或 mut 绑定");
+      else if (this.reserveConflict(expr, "mut", expr.span)) return; // C3.3：撞外层预约
+      else this.checkFrozen(expr, expr.span, "mut self 借用"); // C3.3：冻结位置禁 mut 出借
       this.reserveAdd(expr, "reservedMut"); // C3.3：接收者预订（两阶段，A3-N6/N7）
       return;
     }

@@ -1,0 +1,19 @@
+// case: E0106-N13
+// spec: core/02 §2.5 第 6 条 + core/03 预约规则（台账 D98）：`heap T` 接收者 `mut self` 与同调用实参视图撞预约报 E0106，与栈值版本同判（成对同构：栈值版本已报 E0106）
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Node { s: String, x: i64 }
+impl Node {
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated_buffer_content") }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn get_x(self) -> i64 { return self.x }
+  fn take_str(mut self, t: str) { self.x = 1 }
+}
+fn mk() -> Node { return Node { s: String.from_str("initial_string_buffer_value"), x: 1 } }
+fn bad() {
+  var p: heap Node = new heap Node { s: String.from_str("initial_heap_string_buffer"), x: 1 }
+  p.take_str(p.view_s())
+}
