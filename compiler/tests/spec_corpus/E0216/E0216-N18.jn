@@ -1,0 +1,16 @@
+// case: E0216-N18
+// spec: core/02 §2.3 第 2 条（存储跨越永远显式，台账 D97）：用户 `@operator` 的操作数也是 `T` 位置，二元右操作数 `heap Pt` 报 E0216
+// expect: E0216
+// mode: run
+// milestone: M2
+
+struct Pt { x: i64 }
+impl Pt {
+  @operator("+")
+  fn add(self, rhs: Pt) -> Pt { return Pt { x: self.x + rhs.x } }
+  @operator("-")
+  fn neg(self) -> Pt { return Pt { x: 0 - self.x } }
+}
+fn bad(a: Pt, b: heap Pt) -> Pt {
+  return a + b
+}

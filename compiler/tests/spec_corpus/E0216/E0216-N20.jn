@@ -1,0 +1,14 @@
+// case: E0216-N20
+// spec: core/02 §2.3 第 2 条（存储跨越永远显式，台账 D97）：复合赋值 `a += b` 的右操作数 `heap Pt` 报 E0216
+// expect: E0216
+// mode: run
+// milestone: M2
+
+struct Pt { x: i64 }
+impl Pt {
+  @operator("+")
+  fn add(self, rhs: Pt) -> Pt { return Pt { x: self.x + rhs.x } }
+}
+fn bad(mut a: Pt, b: heap Pt) {
+  a += b
+}
