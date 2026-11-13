@@ -1,0 +1,16 @@
+// case: E0348-N23
+// spec: next/00 §3.4、core/01 §1.4 第 5 条（台账 D96）：`?.` 左侧类型推不出且是外部成员（`import c` 的 C 函数结果）时不猜，失败关闭报 E0348（原先一律报 E0351）；不能按外部成员例外放行，因为这里的 `?.` 调用本身没有定型
+// expect: E0348
+// mode: run
+// milestone: M5
+
+module case
+import c "libm.so" as m
+
+pub fn root(x: f64) -> f64 {
+  var y: f64 = 0.0
+  mask [Unsafe] {
+    y = m.sqrt(x)?.foo() ?? 0.0
+  }
+  return y
+}

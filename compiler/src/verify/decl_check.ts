@@ -7018,7 +7018,6 @@ export function checkDeclRules(
    * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
    */
   function checkRules(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
-    normalizeOptChain(e, env);
     checkRulesAt(e, expected0, env);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
   }
@@ -7396,7 +7395,8 @@ export function checkDeclRules(
           if (optKind === "result-nullable") {
             diag(E0348, `\`?.\` 的左侧是 \`T? ! E\`：先传播得到 \`T?\` 之后接成员，规范没有规定是可空链还是报错，检查器不猜（失败关闭）`, e.callee.span);
           } else if (optKind === "other" && (tt === null || tt === undefined)) {
-            reportUnprovable(null, e.callee.target, env, "`?.` 的左侧");
+            // 直接报 E0348，不经 reportUnprovable：外部成员那条路径会按“外部例外”跳过，而这里的 `?.` 调用本身没有定型，放行会让覆盖不变式断言
+            diag(E0348, `\`?.\` 的左侧类型在本位置推不出（检查器能力缺口）：给左侧加显式标注，或先判空 / 先传播再访问；检查器不猜 \`?.\` 是可空链还是传播`, e.callee.span);
           } else {
             diag(E0351, `\`?.\` 只支持字段访问，不能接调用 \`${e.callee.name}(...)\`：先判空再调`, e.callee.span);
           }
