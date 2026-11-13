@@ -766,6 +766,10 @@ def isPlainOpt : STy → Bool
   | .opt _ => true
   | _ => false
 
+def isOptDyn : STy → Bool
+  | .opt .dyn => true
+  | _ => false
+
 def isRefCtor : STy → Bool
   | .heap _ | .heapOpt _ | .gc _ | .gcOpt _ | .gcWeak _ | .gcDyn | .gcFn
   | .heapDyn | .heapFn | .raw _ | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr
@@ -811,7 +815,9 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
     | none => if send inner && sync inner then none else some .E0704
   match innerKind inner with
   | .view =>
-      if ctor == "shared" || ctor == "sharedWeak" then some .E0704 else some .E0203
+      if ctor == "shared" || ctor == "sharedWeak" then some .E0704
+      else if ctor == "arenaMut" then some .E0323
+      else some .E0203
   | .dyn =>
       if allowsDynFn ctor then none else some nest
   | .fn =>
@@ -820,7 +826,7 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
       else some nest
   | .ref => some nest
   | .nullable =>
-      if ctor == "shared" || ctor == "sharedWeak" then none
+      if isOptDyn inner || ctor == "shared" || ctor == "sharedWeak" then none
       else if ctor == "raw" then some .stage4Raw
       else some nest
   | .container =>
@@ -877,11 +883,11 @@ def checkNF (phase : CheckPhase) : STy → Option PDiag
   | .borrow t => cell phase "borrow" t <|> checkNF phase t
   | .borrowMut t => cell phase "borrowMut" t <|> checkNF phase t
   | .shared m t =>
-      (if m == .atomic && !isScalar t then some .gapAtomicScalar
+      (if m == .atomic && !isScalar t && !isOptDyn t then some .gapAtomicScalar
        else cell phase "shared" t (some m))
         <|> checkNF phase t
   | .sharedWeak m t =>
-      (if m == .atomic && !isScalar t then some .gapAtomicScalar
+      (if m == .atomic && !isScalar t && !isOptDyn t then some .gapAtomicScalar
        else cell phase "sharedWeak" t (some m))
         <|> checkNF phase t
   | .prod a b => checkNF phase a <|> checkNF phase b
@@ -1221,7 +1227,7 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
       ForbiddenAt phase (.opt (.shared m u)) (nestDiag phase)
   | opt_sharedWeak (m : SharedMode) (u : STy) :
       ForbiddenAt phase (.opt (.sharedWeak m u)) (nestDiag phase)
-  -- [7] core/03 E0203、next/00 §1.7.1 第 3 列、P20-R2：非 `shared` 引用构造器直接内层为视图
+  -- [7] core/03 E0203、next/00 §1.7.1 第 3 列、P20-R2：引用构造器直接内层为视图（`arena(mut)` 专码 E0323，其余非 `shared` 报 E0203）
   | view_in_heap {u : STy} : ViewPayload u → ForbiddenAt phase (.heap u) .E0203
   | view_in_heapOpt {u : STy} : ViewPayload u → ForbiddenAt phase (.heapOpt u) .E0203
   | view_in_gc {u : STy} : ViewPayload u → ForbiddenAt phase (.gc u) .E0203
@@ -1229,7 +1235,7 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | view_in_gcWeak {u : STy} : ViewPayload u → ForbiddenAt phase (.gcWeak u) .E0203
   | view_in_raw {u : STy} : ViewPayload u → ForbiddenAt phase (.raw u) .E0203
   | view_in_arena {u : STy} : ViewPayload u → ForbiddenAt phase (.arena u) .E0203
-  | view_in_arenaMut {u : STy} : ViewPayload u → ForbiddenAt phase (.arenaMut u) .E0203
+  | view_in_arenaMut {u : STy} : ViewPayload u → ForbiddenAt phase (.arenaMut u) .E0323
   | view_in_arenaBrand {u : STy} : ViewPayload u → ForbiddenAt phase (.arenaBrand u) .E0203
   | view_in_handle {u : STy} : ViewPayload u → ForbiddenAt phase (.handle u) .E0203
   | view_in_handleOwn {u : STy} : ViewPayload u → ForbiddenAt phase (.handleOwn u) .E0203
@@ -1281,21 +1287,22 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
       m ≠ .atomic → RefCtorTy u → ForbiddenAt phase (.shared m u) (nestDiag phase)
   | ref_in_sharedWeak {m : SharedMode} {u : STy} :
       m ≠ .atomic → RefCtorTy u → ForbiddenAt phase (.sharedWeak m u) (nestDiag phase)
-  -- [11] next/00 §1.7.1 第 1 条第 7 列（台账 D25）、P20-R1/R2：引用构造器直接内层不得为 `T?`（`shared` 豁免，`raw` 阶段 4）
-  | opt_in_raw (u : STy) : ForbiddenAt phase (.raw (.opt u)) .stage4Raw
-  | opt_in_heap (u : STy) : ForbiddenAt phase (.heap (.opt u)) (nestDiag phase)
-  | opt_in_heapOpt (u : STy) : ForbiddenAt phase (.heapOpt (.opt u)) (nestDiag phase)
-  | opt_in_gc (u : STy) : ForbiddenAt phase (.gc (.opt u)) (nestDiag phase)
-  | opt_in_gcOpt (u : STy) : ForbiddenAt phase (.gcOpt (.opt u)) (nestDiag phase)
-  | opt_in_gcWeak (u : STy) : ForbiddenAt phase (.gcWeak (.opt u)) (nestDiag phase)
-  | opt_in_arena (u : STy) : ForbiddenAt phase (.arena (.opt u)) (nestDiag phase)
-  | opt_in_arenaMut (u : STy) : ForbiddenAt phase (.arenaMut (.opt u)) (nestDiag phase)
-  | opt_in_arenaBrand (u : STy) : ForbiddenAt phase (.arenaBrand (.opt u)) (nestDiag phase)
-  | opt_in_handle (u : STy) : ForbiddenAt phase (.handle (.opt u)) (nestDiag phase)
-  | opt_in_handleOwn (u : STy) : ForbiddenAt phase (.handleOwn (.opt u)) (nestDiag phase)
-  | opt_in_handleOwnOpt (u : STy) : ForbiddenAt phase (.handleOwnOpt (.opt u)) (nestDiag phase)
-  | opt_in_borrow (u : STy) : ForbiddenAt phase (.borrow (.opt u)) (nestDiag phase)
-  | opt_in_borrowMut (u : STy) : ForbiddenAt phase (.borrowMut (.opt u)) (nestDiag phase)
+  -- [11] next/00 §1.7 / §1.7.1 第 1 条第 7 列（台账 D25）、P20-R1/R2：引用构造器直接内层不得为 `T?`
+  --      （内层恰为 `dyn P?` 时归 [1] `opt_dyn` 报 E0302；`shared` 豁免，`raw` 阶段 4）
+  | opt_in_raw {u : STy} : u ≠ .dyn → ForbiddenAt phase (.raw (.opt u)) .stage4Raw
+  | opt_in_heap {u : STy} : u ≠ .dyn → ForbiddenAt phase (.heap (.opt u)) (nestDiag phase)
+  | opt_in_heapOpt {u : STy} : u ≠ .dyn → ForbiddenAt phase (.heapOpt (.opt u)) (nestDiag phase)
+  | opt_in_gc {u : STy} : u ≠ .dyn → ForbiddenAt phase (.gc (.opt u)) (nestDiag phase)
+  | opt_in_gcOpt {u : STy} : u ≠ .dyn → ForbiddenAt phase (.gcOpt (.opt u)) (nestDiag phase)
+  | opt_in_gcWeak {u : STy} : u ≠ .dyn → ForbiddenAt phase (.gcWeak (.opt u)) (nestDiag phase)
+  | opt_in_arena {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arena (.opt u)) (nestDiag phase)
+  | opt_in_arenaMut {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arenaMut (.opt u)) (nestDiag phase)
+  | opt_in_arenaBrand {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arenaBrand (.opt u)) (nestDiag phase)
+  | opt_in_handle {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handle (.opt u)) (nestDiag phase)
+  | opt_in_handleOwn {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handleOwn (.opt u)) (nestDiag phase)
+  | opt_in_handleOwnOpt {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handleOwnOpt (.opt u)) (nestDiag phase)
+  | opt_in_borrow {u : STy} : u ≠ .dyn → ForbiddenAt phase (.borrow (.opt u)) (nestDiag phase)
+  | opt_in_borrowMut {u : STy} : u ≠ .dyn → ForbiddenAt phase (.borrowMut (.opt u)) (nestDiag phase)
   -- [12] next/00 §1.7.1 第 2 列、next/04 §4.2 / §6.2 / §8.2：容器内层规则
   | raw_vec (u : STy) : ForbiddenAt phase (.raw (.vec u)) .stage4Raw
   | raw_string : ForbiddenAt phase (.raw .string) .stage4Raw
@@ -1315,11 +1322,11 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | arenaMut_value_non_trivial {u : STy} :
       ValuePayload u → (isTrivialCopy u && arenaStorable u) = false →
       ForbiddenAt phase (.arenaMut u) .E0323
-  -- [14] next/00 §1.7.1 `shared` 行、next/02 §5.1：`shared(atomic)` 非标量待裁定缺口（gapAtomicScalar），其余校验视图与 Send/Sync（E0704）
+  -- [14] next/00 §1.7.1 `shared` 行、next/02 §5.1：`shared(atomic)` 非标量待裁定缺口（gapAtomicScalar；`dyn P?` 归 [1] E0302），其余校验视图与 Send/Sync（E0704）
   | shared_atomic_non_scalar {u : STy} :
-      isScalar u = false → ForbiddenAt phase (.shared .atomic u) .gapAtomicScalar
+      u ≠ .opt .dyn → isScalar u = false → ForbiddenAt phase (.shared .atomic u) .gapAtomicScalar
   | sharedWeak_atomic_non_scalar {u : STy} :
-      isScalar u = false → ForbiddenAt phase (.sharedWeak .atomic u) .gapAtomicScalar
+      u ≠ .opt .dyn → isScalar u = false → ForbiddenAt phase (.sharedWeak .atomic u) .gapAtomicScalar
   | view_in_shared {m : SharedMode} {u : STy} :
       m ≠ .atomic → ViewPayload u → ForbiddenAt phase (.shared m u) .E0704
   | view_in_sharedWeak {m : SharedMode} {u : STy} :
@@ -1384,6 +1391,16 @@ theorem innerKind_eq_container_iff (t : STy) :
 private theorem mode_ne_atomic_beq {m : SharedMode} (hm : m ≠ .atomic) :
     (m == .atomic) = false := by
   cases m <;> simp_all
+
+private theorem isOptDyn_opt_eq_false {u : STy} (hu : u ≠ .dyn) :
+    isOptDyn (.opt u) = false := by
+  cases u <;> simp_all [isOptDyn]
+
+private theorem isOptDyn_eq_false {t : STy} (ht : t ≠ .opt .dyn) :
+    isOptDyn t = false := by
+  cases t with
+  | opt u => exact isOptDyn_opt_eq_false (fun h => ht (congrArg STy.opt h))
+  | _ => rfl
 
 theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
     (hf : ForbiddenAt p1 t d) :
@@ -1486,8 +1503,8 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | arena_value_not_storable hv ha => exact ⟨_, .arena_value_not_storable hv ha⟩
   | arenaBrand_value_not_storable hv ha => exact ⟨_, .arenaBrand_value_not_storable hv ha⟩
   | arenaMut_value_non_trivial hv ha => exact ⟨_, .arenaMut_value_non_trivial hv ha⟩
-  | shared_atomic_non_scalar hs => exact ⟨_, .shared_atomic_non_scalar hs⟩
-  | sharedWeak_atomic_non_scalar hs => exact ⟨_, .sharedWeak_atomic_non_scalar hs⟩
+  | shared_atomic_non_scalar hu hs => exact ⟨_, .shared_atomic_non_scalar hu hs⟩
+  | sharedWeak_atomic_non_scalar hu hs => exact ⟨_, .sharedWeak_atomic_non_scalar hu hs⟩
   | view_in_shared hm hv => exact ⟨_, .view_in_shared hm hv⟩
   | view_in_sharedWeak hm hv => exact ⟨_, .view_in_sharedWeak hm hv⟩
   | shared_vec_bad_payload hm hp => exact ⟨_, .shared_vec_bad_payload hm hp⟩
@@ -1512,12 +1529,14 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
     | dyn_in_handle | dyn_in_handleOwn | dyn_in_handleOwnOpt | dyn_in_borrow | dyn_in_borrowMut
     | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut | fn_in_arenaBrand
     | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-    | opt_in_raw _ | opt_in_heap _ | opt_in_heapOpt _ | opt_in_gc _ | opt_in_gcOpt _
-    | opt_in_gcWeak _ | opt_in_arena _ | opt_in_arenaMut _ | opt_in_arenaBrand _
-    | opt_in_handle _ | opt_in_handleOwn _ | opt_in_handleOwnOpt _
-    | opt_in_borrow _ | opt_in_borrowMut _
     | raw_vec _ | raw_string | arena_string | arenaBrand_string
     | arenaMut_vec _ | arenaMut_string => rfl
+    | opt_in_raw hu | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
+    | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu | opt_in_arenaBrand hu
+    | opt_in_handle hu | opt_in_handleOwn hu | opt_in_handleOwnOpt hu
+    | opt_in_borrow hu | opt_in_borrowMut hu =>
+        have hod := isOptDyn_opt_eq_false hu
+        simp [checkNF, cell, innerKind, isRefCtor, isPlainOpt, hod]
     | view_in_heap hv | view_in_heapOpt hv | view_in_gc hv | view_in_gcOpt hv
     | view_in_gcWeak hv | view_in_raw hv | view_in_arena hv | view_in_arenaMut hv
     | view_in_arenaBrand hv | view_in_handle hv | view_in_handleOwn hv
@@ -1549,8 +1568,9 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
         have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
         simp only [Bool.and_eq_false_iff] at ha
         rcases ha with h | h <;> simp [checkNF, cell, hik, h]
-    | shared_atomic_non_scalar hs | sharedWeak_atomic_non_scalar hs =>
-        simp [checkNF, hs]
+    | shared_atomic_non_scalar hu hs | sharedWeak_atomic_non_scalar hu hs =>
+        have hod := isOptDyn_eq_false hu
+        simp [checkNF, hs, hod]
     | view_in_shared hm hv | view_in_sharedWeak hm hv =>
         have hmb := mode_ne_atomic_beq hm
         have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
@@ -1637,12 +1657,14 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
   | dyn_in_handle | dyn_in_handleOwn | dyn_in_handleOwnOpt | dyn_in_borrow | dyn_in_borrowMut
   | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut | fn_in_arenaBrand
   | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-  | opt_in_raw _ | opt_in_heap _ | opt_in_heapOpt _ | opt_in_gc _ | opt_in_gcOpt _
-  | opt_in_gcWeak _ | opt_in_arena _ | opt_in_arenaMut _ | opt_in_arenaBrand _
-  | opt_in_handle _ | opt_in_handleOwn _ | opt_in_handleOwnOpt _
-  | opt_in_borrow _ | opt_in_borrowMut _
   | raw_vec _ | raw_string | arena_string | arenaBrand_string
   | arenaMut_vec _ | arenaMut_string => rfl
+  | opt_in_raw hu | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
+  | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu | opt_in_arenaBrand hu
+  | opt_in_handle hu | opt_in_handleOwn hu | opt_in_handleOwnOpt hu
+  | opt_in_borrow hu | opt_in_borrowMut hu =>
+      have hod := isOptDyn_opt_eq_false hu
+      simp [checkNF, cell, innerKind, isRefCtor, isPlainOpt, hod]
   | view_in_heap hv | view_in_heapOpt hv | view_in_gc hv | view_in_gcOpt hv
   | view_in_gcWeak hv | view_in_raw hv | view_in_arena hv | view_in_arenaMut hv
   | view_in_arenaBrand hv | view_in_handle hv | view_in_handleOwn hv
@@ -1674,8 +1696,9 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
       have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
       simp only [Bool.and_eq_false_iff] at ha
       rcases ha with h | h <;> simp [checkNF, cell, hik, h]
-  | shared_atomic_non_scalar hs | sharedWeak_atomic_non_scalar hs =>
-      simp [checkNF, hs]
+  | shared_atomic_non_scalar hu hs | sharedWeak_atomic_non_scalar hu hs =>
+      have hod := isOptDyn_eq_false hu
+      simp [checkNF, hs, hod]
   | view_in_shared hm hv | view_in_sharedWeak hm hv =>
       have hmb := mode_ne_atomic_beq hm
       have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
@@ -1753,9 +1776,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_heap ((innerKind_eq_view_iff u).mp hik)⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_heap ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; cases hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_heap w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_heap hw⟩
         | dyn | fn | container | value => rw [hik] at hroot; simp [allowsDynFn] at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .heap hs, hf⟩
   | heapOpt u ih =>
@@ -1765,9 +1791,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_heapOpt ((innerKind_eq_view_iff u).mp hik)⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_heapOpt ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; cases hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_heapOpt w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_heapOpt hw⟩
         | dyn | fn | container | value => rw [hik] at hroot; simp [allowsDynFn] at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .heapOpt hs, hf⟩
   | gc u ih =>
@@ -1777,9 +1806,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_gc ((innerKind_eq_view_iff u).mp hik)⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_gc ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; cases hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_gc w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_gc hw⟩
         | dyn | fn | container | value => rw [hik] at hroot; simp [allowsDynFn] at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .gc hs, hf⟩
   | gcOpt u ih =>
@@ -1789,9 +1821,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_gcOpt ((innerKind_eq_view_iff u).mp hik)⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_gcOpt ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; cases hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_gcOpt w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_gcOpt hw⟩
         | dyn | fn | container | value => rw [hik] at hroot; simp [allowsDynFn] at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .gcOpt hs, hf⟩
   | gcWeak u ih =>
@@ -1803,9 +1838,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_gcWeak⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_gcWeak ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_gcWeak w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_gcWeak hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .gcWeak hs, hf⟩
   | raw u ih =>
@@ -1817,9 +1855,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_raw⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_raw ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_raw w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_raw hw⟩
         | container =>
             rw [hik] at hroot; simp at hroot; subst hroot
             rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
@@ -1836,9 +1877,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arena⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arena ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_arena w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_arena hw⟩
         | container =>
             rw [hik] at hroot
             rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
@@ -1863,9 +1907,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaBrand⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arenaBrand ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_arenaBrand w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_arenaBrand hw⟩
         | container =>
             rw [hik] at hroot
             rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
@@ -1890,9 +1937,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaMut⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arenaMut ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_arenaMut w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_arenaMut hw⟩
         | container =>
             rw [hik] at hroot; simp at hroot; subst hroot
             rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
@@ -1919,9 +1969,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handle⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handle ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_handle w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_handle hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .handle hs, hf⟩
   | handleOwn u ih =>
@@ -1933,9 +1986,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwn⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handleOwn ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_handleOwn w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_handleOwn hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .handleOwn hs, hf⟩
   | handleOwnOpt u ih =>
@@ -1947,9 +2003,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwnOpt⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handleOwnOpt ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_handleOwnOpt w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_handleOwnOpt hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .handleOwnOpt hs, hf⟩
   | borrow u ih =>
@@ -1961,9 +2020,12 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrow⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_borrow ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_borrow w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_borrow hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .borrow hs, hf⟩
   | borrowMut u ih =>
@@ -1975,19 +2037,26 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrowMut⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_borrowMut ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
-            rw [hik] at hroot; simp at hroot; subst hroot
+            rw [hik] at hroot
             rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            exact ⟨_, .refl _, .opt_in_borrowMut w⟩
+            by_cases hw : w = .dyn
+            · subst hw; simp [isOptDyn] at hroot
+            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
+              exact ⟨_, .refl _, .opt_in_borrowMut hw⟩
         | container | value => rw [hik] at hroot; simp at hroot
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .borrowMut hs, hf⟩
   | shared m u ih =>
       rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
       · by_cases hm : m = .atomic
         · subst hm
-          cases hs : isScalar u with
-          | false => simp [hs] at hroot; subst hroot; exact ⟨_, .refl _, .shared_atomic_non_scalar hs⟩
-          | true =>
-              cases u <;> simp [isScalar] at hs <;> simp [cell, innerKind, isRefCtor, isPlainOpt, isView, sharedPayloadOk, isScalar] at hroot
+          by_cases hod : u = .opt .dyn
+          · subst hod
+            simp [isOptDyn, cell, innerKind, isRefCtor, isPlainOpt] at hroot
+          · have hodf := isOptDyn_eq_false hod
+            cases hs : isScalar u with
+            | false => simp [hs, hodf] at hroot; subst hroot; exact ⟨_, .refl _, .shared_atomic_non_scalar hod hs⟩
+            | true =>
+                cases u <;> simp [isScalar] at hs <;> simp [hodf, cell, innerKind, isRefCtor, isPlainOpt, isView, sharedPayloadOk, isScalar] at hroot
         · have hmb := mode_ne_atomic_beq hm
           simp only [hmb, Bool.false_and, cell] at hroot
           cases hik : innerKind u with
@@ -2015,10 +2084,14 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
       · by_cases hm : m = .atomic
         · subst hm
-          cases hs : isScalar u with
-          | false => simp [hs] at hroot; subst hroot; exact ⟨_, .refl _, .sharedWeak_atomic_non_scalar hs⟩
-          | true =>
-              cases u <;> simp [isScalar] at hs <;> simp [cell, innerKind, isRefCtor, isPlainOpt, isView, sharedPayloadOk, isScalar] at hroot
+          by_cases hod : u = .opt .dyn
+          · subst hod
+            simp [isOptDyn, cell, innerKind, isRefCtor, isPlainOpt] at hroot
+          · have hodf := isOptDyn_eq_false hod
+            cases hs : isScalar u with
+            | false => simp [hs, hodf] at hroot; subst hroot; exact ⟨_, .refl _, .sharedWeak_atomic_non_scalar hod hs⟩
+            | true =>
+                cases u <;> simp [isScalar] at hs <;> simp [hodf, cell, innerKind, isRefCtor, isPlainOpt, isView, sharedPayloadOk, isScalar] at hroot
         · have hmb := mode_ne_atomic_beq hm
           simp only [hmb, Bool.false_and, cell] at hroot
           cases hik : innerKind u with
@@ -2735,7 +2808,31 @@ def f1Probes : List (String × Bool) := [
       execCtrlExit .blockEnd (moveAt probeFrame2 1) == [.io]),
   ("moved value and partial prod skip dropped parts",
     execValDrop (.prod .moved (.structVal [.env_] .triv)) == [.env_] &&
-      execValDrop .optNone == [])
+      execValDrop .optNone == []),
+  ("arena(mut) str = E0323",
+    checkNF .source (.arenaMut .str) == some .E0323),
+  ("arena(mut) []i64 = E0323",
+    checkNF .source (.arenaMut (.slice (.scalar .i64))) == some .E0323),
+  ("heap dyn? = E0302",
+    checkNF .source (.heap (.opt .dyn)) == some .E0302),
+  ("gc dyn? = E0302",
+    checkNF .source (.gc (.opt .dyn)) == some .E0302),
+  ("other ref ctors dyn? = E0302",
+    checkNF .source (.heapOpt (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.gcOpt (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.gcWeak (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.arena (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.arenaMut (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.arenaBrand (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.handle (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.handleOwn (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.handleOwnOpt (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.borrow (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.borrowMut (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.shared .mutex (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.shared .atomic (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.sharedWeak .readonly (.opt .dyn)) == some .E0302 &&
+      checkNF .source (.raw (.opt .dyn)) == some .E0302)
 ]
 
 def requiredF1 : List String := [
@@ -2745,7 +2842,11 @@ def requiredF1 : List String := [
   "opt heapOpt = E0302",
   "opt gcOpt = E0302",
   "opt handleOwnOpt = E0302",
-  "sharedWeak construct charges nothing"
+  "sharedWeak construct charges nothing",
+  "arena(mut) str = E0323",
+  "arena(mut) []i64 = E0323",
+  "heap dyn? = E0302",
+  "gc dyn? = E0302"
 ]
 
 def probeHas (ps : List (String × Bool)) (name : String) : Bool :=
