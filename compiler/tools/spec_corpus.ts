@@ -28,11 +28,20 @@
 //                                               三种方式各跑一遍，逐条比对退出码与
 //                                               诊断码，任何差异即失败（回归提速切片
 //                                               §3.1 等价性验收）
+//                                               第三腿（逐条起进程）并发跑：并发数默认
+//                                               os.availableParallelism()，可用
+//                                               `--jobs=N` 或环境变量 JENNY_XCHECK_JOBS=N
+//                                               覆盖（命令行优先；1 = 串行，与并发前相同）。
+//                                               每条语料仍是独立的 CLI 进程，结果按语料
+//                                               原顺序归位；进程内两条腿保持串行
+//                                               `--dump=<文件>`：另把“语料 ID → 三条腿的键”逐行写成 JSON，
+//                                               供改前 / 改后逐条比对
 // 退出码：run 失败、gap 误报、元数据错误，或 --strict 下覆盖缺失，即为 1。
 // ============================================================================
 
-import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkFile, loadFile, siblingPath } from "../src/check_file.ts";
@@ -291,22 +300,79 @@ function execLabel(c: Case): { ok: boolean; label: string } | null {
   }
 }
 
-/** 逐条起进程（cross-check 第三腿）：CLI --ai-json 真实路径。 */
-function probeCli(c: Case): Probe {
+/** 一条语料的 CLI 进程结果（stdout 整段、退出状态、起不来 / 被信号杀掉的原因） */
+interface CliRun { readonly stdout: string; readonly stderr: string; readonly status: number | null; readonly fail: string | null }
+
+/** 起一个 `node src/jenny.ts check <file> --ai-json` 进程并等它结束；起不来（`error`）、被信号杀掉都落成 `fail`，不抛 */
+function runCli(c: Case): Promise<CliRun> {
   const args = ["src/jenny.ts", "check", c.file, "--ai-json"];
   if (c.vnext) args.push("--allow-vnext");
-  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8" });
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const done = (r: CliRun): void => { if (!settled) { settled = true; resolve(r); } };
+    let child;
+    try {
+      child = spawn(process.execPath, args, { cwd: compilerDir, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      done({ stdout, stderr, status: null, fail: `起不来：${(e as Error).message}` });
+      return;
+    }
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => { stdout += d; });
+    child.stderr.on("data", (d: string) => { stderr += d; });
+    child.on("error", (e) => done({ stdout, stderr, status: null, fail: `起不来：${e.message}` }));
+    child.on("close", (code, signal) => done({ stdout, stderr, status: code, fail: signal !== null ? `被信号 ${signal} 杀掉` : null }));
+  });
+}
+
+/** CLI 进程的结果 → 诊断码集合与退出码（cross-check 第三腿的键） */
+function cliProbe(r: CliRun): Probe {
+  if (r.fail !== null) return { codes: [`<CLI 子进程${r.fail}>`], exit: r.status ?? 1 };
   let json: CliJson;
   try {
     json = JSON.parse(r.stdout) as CliJson;
   } catch {
-    return { codes: [`<CLI 输出无法解析：${(r.stderr ?? "").split("\n")[0] ?? ""}>`], exit: r.status ?? 1 };
+    return { codes: [`<CLI 输出无法解析：${r.stderr.split("\n")[0] ?? ""}>`], exit: r.status ?? 1 };
   }
   const codes: string[] = [];
   if (json.fenceDiagnostics.length > 0) codes.push("E0105");
   for (const s of json.segments) for (const d of s.diagnostics) codes.push(short(d.code));
   for (const d of json.pairedDiagnostics) codes.push(short(d.code));
   return { codes: [...new Set(codes)], exit: r.status ?? 1 };
+}
+
+/** 逐条起进程（cross-check 第三腿）：CLI --ai-json 真实路径；`jobs` 个进程并发，结果按 `cases` 原顺序归位。
+ *  结束前核对：每个槽位都有结果（没有“没跑但也没报”的条目）。 */
+async function probeCliAll(cases: readonly Case[], jobs: number): Promise<Probe[]> {
+  const out: (Probe | undefined)[] = new Array(cases.length).fill(undefined);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const i = next;
+      next += 1;
+      if (i >= cases.length) return;
+      out[i] = cliProbe(await runCli(cases[i]!));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, cases.length)) }, () => worker()));
+  const missing = out.flatMap((p, i) => (p === undefined ? [cases[i]!.id] : []));
+  if (missing.length > 0) throw new Error(`内部错误：${missing.length} 条语料的 CLI 进程没有结果（${missing.slice(0, 3).join("、")}…）`);
+  return out as Probe[];
+}
+
+/** 并发数：`--jobs=N` > 环境变量 JENNY_XCHECK_JOBS > os.availableParallelism()；非正整数报错退出 */
+function crossJobs(argv: readonly string[]): number {
+  const raw = argv.find((a) => a.startsWith("--jobs="))?.slice("--jobs=".length) ?? process.env.JENNY_XCHECK_JOBS;
+  if (raw === undefined || raw === "") return availableParallelism();
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) {
+    console.error(`并发数须是正整数：${raw}`);
+    process.exit(2);
+  }
+  return n;
 }
 
 function registryCodes(): Map<string, string> {
@@ -330,11 +396,11 @@ function exemptions(): Map<string, { kinds: Set<string>; why: string }> {
 
 /** --cross-check：顺序进程内 / 倒序进程内 / 逐条起进程三跑，逐条比对退出码
  *  与诊断码集合——进程内等价性的独立验证腿，任何差异即失败。 */
-function crossCheck(cases: readonly Case[]): number {
+async function crossCheck(cases: readonly Case[], jobs: number, dumpPath: string | null): Promise<number> {
   const t0 = performance.now();
   const fwd = cases.map((c) => probe(c));
   const rev = [...cases].reverse().map((c) => probe(c));
-  const cli = cases.map((c) => probeCli(c));
+  const cli = await probeCliAll(cases, jobs);
   const diffs: string[] = [];
   const key = (v: Probe): string => `${v.exit}|${[...v.codes].sort().join(",")}`;
   for (let i = 0; i < cases.length; i += 1) {
@@ -346,9 +412,13 @@ function crossCheck(cases: readonly Case[]): number {
       diffs.push(`${c.id}：顺序 ${ka} / 倒序 ${kb} / 进程 ${kp}`);
     }
   }
+  if (dumpPath !== null) {
+    const lines = cases.map((c, i) => JSON.stringify({ id: c.id, fwd: key(fwd[i]!), rev: key(rev[cases.length - 1 - i]!), cli: key(cli[i]!) }));
+    writeFileSync(dumpPath, `${lines.join("\n")}\n`);
+  }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   if (diffs.length === 0) {
-    console.log(`cross-check：${cases.length} 条 × 3 方式（顺序进程内 / 倒序进程内 / 逐条起进程）差异 0，耗时 ${secs} 秒。`);
+    console.log(`cross-check：${cases.length} 条 × 3 方式（顺序进程内 / 倒序进程内 / 逐条起进程）差异 0，耗时 ${secs} 秒。逐条起进程并发 ${jobs}。`);
     return 0;
   }
   console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码 三列比对）：`);
@@ -356,7 +426,7 @@ function crossCheck(cases: readonly Case[]): number {
   return 1;
 }
 
-function main(argv: readonly string[]): number {
+async function main(argv: readonly string[]): Promise<number> {
   if (argv.includes("--self-test")) return selfTest();
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
@@ -381,7 +451,7 @@ function main(argv: readonly string[]): number {
 
   if (xcheck) {
     for (const e of errors) console.log(`❌ ${e}`);
-    const rc = crossCheck(cases);
+    const rc = await crossCheck(cases, crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
     return errors.length > 0 ? 1 : rc;
   }
 
@@ -459,4 +529,4 @@ function main(argv: readonly string[]): number {
   return failed ? 1 : 0;
 }
 
-process.exit(main(process.argv.slice(2)));
+process.exit(await main(process.argv.slice(2)));
