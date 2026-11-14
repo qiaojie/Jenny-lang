@@ -49,3 +49,15 @@
 
 1. 建任务日志 `docs/log/tasks/T-20261114-corpus-crosscheck-parallel.md`，在本文档末尾写“完成情况汇总”，提交带 `Agent:`、`Task:` 标记，不推送。
 2. 状态只写到“自检通过，待独立验收”，交 `claude-acceptance` 验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-14
+- **结果：** `spec_corpus.ts --cross-check` 的逐条起进程腿改成并发池（默认 `os.availableParallelism()`，`--jobs=N` / `JENNY_XCHECK_JOBS` 覆盖，1 = 串行），结果按语料原顺序归位，进程内两条腿不变；异常（起不来、被信号杀掉、输出解析失败）仍落成差异，结束前核对条数；新增 `--dump=<文件>`。
+- **提交：** `feat(tools)` 一次，文档提交在其后；分支 `S2.2`，未推送。
+- **验证：** 改前与改后（并发 1、2、8，默认 5 次，冷缓存 1 次）991 条三条腿的键逐字节相同；注入三种差异都被报出、退出码 1；2 核上 `--cross-check` 由约 176～179 秒降到约 108～111 秒（冷缓存 113.7 秒）；`regress --full` 36 / 36、总耗时 258.3 秒；`tsc` 0 错误；`--catalog` 309 / 309。
+- **没做 / 遗留：** 没做方案 B；没在 >2 核机器上测；缓存并发写只有实测、没查到 Node 文档保证（日志 §2）。
+- **任务日志：** [`docs/log/tasks/T-20261114-corpus-crosscheck-parallel.md`](../log/tasks/T-20261114-corpus-crosscheck-parallel.md)
