@@ -1,0 +1,14 @@
+struct S { x: i64 }
+struct N { y: i64 }
+error EA { X(i64) }
+fn mkopt(v: i64) -> S? { if v < 0 { return null }
+  return S { x: v } }
+fn mk(v: i64) -> S ! EA { if v < 0 { raise EA.X(v) }
+  return S { x: v } }
+fn apS(g: fn(String) -> i64, n: i64) -> i64 { return g("ab".to_string()) + n }
+fn apN(g: fn(N) -> i64, n: i64) -> i64 { return g(N { y: 5 }) + n }
+fn f(c: bool) -> i64 { val s: i64 = 1
+  if c { return 0 } else { val s: String = "abc".to_string()
+    return s.len().as<i64>() } }
+fn go() -> i64 { assert(f(false) == 3)
+  return 1 }
