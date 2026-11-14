@@ -1,0 +1,54 @@
+// case: E0345-P63
+// spec: surface/02 §3 第 3 条（跨作用域遮蔽合法）、台账 D105：闭包 / 块里的绑定只在各自体内可见，外层同名局部的类型不被覆盖：外层 `s: i64` 在闭包形参、捕获重命名、体内绑定、同一次调用里闭包之后的实参、else 块、guard 的 else 块、catch 体之后仍是 i64——外层使用点零诊断，值也对
+// expect: -
+// mode: run
+// milestone: M5
+
+struct N { y: i64 }
+error EA { X(i64) }
+fn mkv(v: i64) -> i64 ! EA { return v }
+fn apS(g: fn(String) -> i64, n: i64) -> i64 { return n + 10 }
+fn ap0(g: fn() -> i64, n: i64) -> i64 { return n + 10 }
+fn paramShadow() -> i64 {
+  val s: i64 = 1
+  val c = fn[](s: String) -> i64 { return 7 }
+  return s + 1
+}
+fn sameCallLaterArg() -> i64 {
+  val s: i64 = 1
+  return apS(fn[](s: String) -> i64 { return 7 }, s)
+}
+fn capRename() -> i64 {
+  val s: i64 = 1
+  val q: String = "x"
+  val r: i64 = ap0(fn[s = q]() -> i64 { return 7 }, s)
+  return s + r
+}
+fn bodyLocal() -> i64 {
+  val s: i64 = 1
+  val r: i64 = ap0(fn[]() -> i64 { val s: String = "x"; return 7 }, s)
+  val d = fn[s]() -> i64 { return s + 1 }
+  return s + r
+}
+fn arrowNoRet() -> i64 {
+  val s: i64 = 1
+  val c: fn(N) -> i64 = fn[](s: N) => s.y
+  return s
+}
+fn elseBlock() -> i64 {
+  val s: i64 = 1
+  val c: bool = false
+  if c { val a: i64 = 0 } else { val s: String = "x" }
+  guard c == false else { val s: String = "y"; return 0 }
+  val t: i64 = mkv(1) catch { val s: String = "z"; 0 }
+  return s + t
+}
+fn go() -> i64 {
+  assert(paramShadow() == 2)
+  assert(sameCallLaterArg() == 11)
+  assert(capRename() == 12)
+  assert(bodyLocal() == 12)
+  assert(arrowNoRet() == 1)
+  assert(elseBlock() == 2)
+  return 1
+}

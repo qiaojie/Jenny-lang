@@ -1,0 +1,13 @@
+// case: E0345-N194
+// spec: surface/02 §3 第 3 条（跨作用域遮蔽合法）、台账 D105：闭包 / 块里的绑定只在各自体内可见，外层同名局部的类型不被覆盖——闭包体里的局部 `val s: String`，之后外层 `s` 仍是 i64
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn ap0(g: fn() -> i64, n: i64) -> i64 { return n + 10 }
+fn f() -> i64 {
+  val s: i64 = 1
+  val r: i64 = ap0(fn[]() -> i64 { val s: String = "x"; return 7 }, 0)
+  val k: String = s
+  return r
+}

@@ -4279,6 +4279,23 @@ export function checkDeclRules(
     }
   };
   /**
+   * D105（surface/02 §3 第 3 条，跨作用域遮蔽合法）：闭包体的绑定环境，**唯一构造处**——`synth`（未标返回类型的箭头体定型）与
+   * `checkRules`（闭包体检查）共用。返回的是外层 `env` 的副本：捕获名（`k = init` 取 init 在**外层**的类型，`fn[k]` 简写取外层同名类型）
+   * 和形参（无标注的占位 OPAQUE，同 blockTailEnv 的约定）写进副本，所以闭包里的一切绑定只在闭包体内可见，外层 `env` 不变。
+   */
+  const closureBodyEnv = (e: Extract<Expr, { kind: "ClosureExpr" }>, env: ReadonlyMap<string, TypeExpr>): Map<string, TypeExpr> => {
+    const m = new Map(env);
+    for (const c of e.captures) {
+      const init = c.init !== null && c.init !== undefined ? c.init : null;
+      const ct = init !== null ? synth(init, env) : synth({ ...e, kind: "IdentExpr", name: c.name } as Expr, env);
+      if (ct !== null) m.set(c.name, ct);
+      else if (init !== null) m.set(c.name, OPAQUE); // `k = init` 是新名字：推不出也占位，外层同名不穿过
+    }
+    for (const p of e.params) if (!p.isSelf) m.set(p.name, p.type ?? OPAQUE);
+    if (e.variadic !== null) m.set(e.variadic.name, e.variadic.type);
+    return m;
+  };
+  /**
    * S2.1b-3：块内 `val/var` 绑定顺序收进 env，返回用于尾表达式定型的新 env。
    * 只做顺序收集（无控制流），类型以标注或值推导为准；推不出的绑定跳过。
    */
@@ -5086,7 +5103,7 @@ export function checkDeclRules(
         // S2.1b-3：闭包定型为 fn(...) -> Ret；未标注返回时块体按 void、表达式体按体定型
         const retTy = e.ret !== null ? e.ret.type : (
           e.body.kind === "Block" ? ({ kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr)
-          : synth(e.body, env));
+          : synth(e.body, closureBodyEnv(e, env)));
         if (retTy === null) return null;
         return {
           kind: "TypeFn",
@@ -7800,12 +7817,8 @@ export function checkDeclRules(
       }
       case "ClosureExpr": {
         for (const c of e.captures) if (c.init) checkRules(c.init, null, env);
-        // S2.1b-3：捕获名进闭包内 env——`k = init` 取 init 定型，`fn[k]` 简写取外层同名类型
-        for (const c of e.captures) {
-          const ct = c.init !== null && c.init !== undefined ? synth(c.init, env) : synth({ ...e, kind: "IdentExpr", name: c.name } as Expr, env);
-          if (ct !== null) env.set(c.name, ct);
-        }
-        for (const p of e.params) if (p.type !== null) env.set(p.name, p.type);
+        // D105：闭包体的环境是外层 env 的副本（closureBodyEnv），闭包里的一切绑定不泄漏到外层
+        const cenv = closureBodyEnv(e, env);
         const saved = ctx;
         const savedActiveSets = activeCandidateSets;
         ctx = {
@@ -7819,8 +7832,8 @@ export function checkDeclRules(
         activeCandidateSets = ctx.typeParamSets;
         if (e.body.kind === "Block") {
           // R6-F1：块体即多行闭包，全出口须显式 return；单行简写为 `=> expr` 表达式体（S1.1 验收 B3，撤销尾值块豁免）
-          if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, env, false);
-          blockLits(e.body, e.ret?.type ?? null, env);
+          if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits("闭包", e.ret.type, e.body, e.span, cenv, false);
+          blockLits(e.body, e.ret?.type ?? null, cenv);
         } else {
           // S5b1-5（第 6 类值位置）：箭头体，去向是闭包返回类型
           check(
@@ -7828,7 +7841,7 @@ export function checkDeclRules(
             e.ret !== null && e.ret !== undefined && e.ret.error !== null
               ? ({ kind: "TypeResult", ok: e.ret.type, error: e.ret.error, span: e.span } as TypeExpr)
               : e.ret?.type ?? null,
-            env,
+            cenv,
             "闭包返回值",
           );
         }
@@ -8054,7 +8067,9 @@ export function checkDeclRules(
       // S5b1-5（第 11 类值位置）：match 臂守卫按条件位判 bool（core/01 §1.4 第 1 条「条件」）
       if (a.scope.kind === "pattern" && a.scope.guard !== null) check(a.scope.guard, BOOL, aenv, "match 守卫");
       // 作用域照原 checkRules：外层作用域的臂（if 的 else、`??` 右侧）与无绑定名的 catch 体直接用外层 env，其余用副本
-      const useEnv = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
+      const useEnv0 = a.scope.kind === "outer" || (a.scope.kind === "catch" && a.scope.binder === null) ? env : aenv;
+      // D105：块臂的块内绑定写进副本（外层作用域的臂——if 的 else、无绑定名的 catch 体——此前直接用外层 env）
+      const useEnv = a.kind === "block" ? new Map(useEnv0) : useEnv0;
       if (unified) {
         if (a.kind === "block") {
           for (const st of a.block.stmts) stmtCheck(st, useEnv);
@@ -8091,7 +8106,10 @@ export function checkDeclRules(
       }
     }
   };
-  const blockLits = (b: Block, tailExpected: TypeExpr | null, env: Map<string, TypeExpr>): void => {
+  const blockLits = (b: Block, tailExpected: TypeExpr | null, env0: Map<string, TypeExpr>): void => {
+    // D105：块有自己的作用域，块内绑定写进副本，不写进调用方给的 env（else 块、guard 的 else 块、无绑定名的 catch 体、mask / uncheck 块
+    // 此前直接用外层 env）。调用方想让块外可见的绑定（guard 条件的绑定）在块之外自己写
+    const env = new Map(env0);
     for (const s of b.stmts) stmtCheck(s, env);
     if (b.tail) {
       checkRules(b.tail, tailExpected, env);

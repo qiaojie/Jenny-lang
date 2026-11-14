@@ -3222,6 +3222,97 @@ function optChainCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+// ---- 作用域矩阵（`D105`：闭包 / 块里的绑定不得写进外层 env） ----------------------------------------------
+//
+// 不变式：闭包的捕获名、形参、体内一切绑定，以及 else 块 / guard 的 else 块 / 无绑定名的 catch 体 / mask 块里的绑定，只在各自体内可见；
+// 检查完它们，外层每个名字的类型与检查前相同。外层 `val s: i64 = 1`，内层同名 `s` 取 `String`（或 `N`）：
+// 外层之后写 `val k: i64 = s + 1` 必须接受并算出正确值，写 `val k: String = s` 必须报 E0345。
+// 维度：绑定来源（闭包形参 / 捕获重命名 / 体内 val、var / for / match 模式 / 内层闭包形参）× 闭包体形态（块体、标返回类型的箭头体、
+// 未标返回类型的箭头体）× 闭包所在位置（绑定初值、实参、同一次调用里闭包之后的实参、结构字面量字段）× 外层使用点
+// （闭包之后的语句、之后的另一个闭包里、同一表达式里靠后的实参）；块作用域另有 else / guard-else / catch 体 / mask 块 × 两种使用，
+// 以及 while / if-then / match 臂 / for 的回归格。
+
+interface ScCl { readonly id: string; readonly text: string; /** 闭包的函数类型家族：0=无参，S=String 形参，N=N 形参 */ readonly fam: "0" | "S" | "N" }
+
+function scopeCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const prelude = [
+    `struct N { y: i64 }`,
+    `struct H0 { f: fn() -> i64 }`,
+    `struct HS { f: fn(String) -> i64 }`,
+    `struct HN { f: fn(N) -> i64 }`,
+    `error EA { X(i64) }`,
+    `fn mkv(v: i64) -> i64 ! EA { return v }`,
+    `fn ap0(g: fn() -> i64, n: i64) -> i64 { return n + 10 }`,
+    `fn apS(g: fn(String) -> i64, n: i64) -> i64 { return n + 10 }`,
+    `fn apN(g: fn(N) -> i64, n: i64) -> i64 { return n + 10 }`,
+  ];
+  const cls: ScCl[] = [
+    { id: "param_blk", text: `fn[](s: String) -> i64 { return 7 }`, fam: "S" },
+    { id: "param_arrow", text: `fn[](s: String) -> i64 => 7`, fam: "S" },
+    { id: "param_arrow_noret", text: `fn[](s: N) => s.y`, fam: "N" },
+    { id: "cap_rename", text: `fn[s = q]() -> i64 { return 7 }`, fam: "0" },
+    { id: "body_val", text: `fn[]() -> i64 { val s: String = "x"; return 7 }`, fam: "0" },
+    { id: "body_var", text: `fn[]() -> i64 { var s: String = "x"; return 7 }`, fam: "0" },
+    { id: "body_for", text: `fn[]() -> i64 { val b = [2]String { fill: "a" }; for s in b { }; return 7 }`, fam: "0" },
+    { id: "body_match", text: `fn[]() -> i64 { val o: String? = null; match o { some(s) -> { } null -> { } }; return 7 }`, fam: "0" },
+    { id: "inner_closure", text: `fn[]() -> i64 { val g = fn[](s: String) -> i64 { return 1 }; return 7 }`, fam: "0" },
+  ];
+  const typeOf = (f: ScCl["fam"]): string => (f === "0" ? "fn() -> i64" : f === "S" ? "fn(String) -> i64" : "fn(N) -> i64");
+  const apOf = (f: ScCl["fam"]): string => (f === "0" ? "ap0" : f === "S" ? "apS" : "apN");
+  const hOf = (f: ScCl["fam"]): string => (f === "0" ? "H0" : f === "S" ? "HS" : "HN");
+  const poses: { id: string; line: (c: ScCl) => string; r: (c: ScCl) => number }[] = [
+    { id: "bind", line: (c) => (c.id === "param_arrow_noret" ? `val c: ${typeOf(c.fam)} = ${c.text}` : `val c = ${c.text}`), r: () => 0 },
+    { id: "arg", line: (c) => `val r: i64 = ${apOf(c.fam)}(${c.text}, 0)`, r: () => 10 },
+    { id: "arg_later", line: (c) => `val r: i64 = ${apOf(c.fam)}(${c.text}, s)`, r: () => 11 },
+    { id: "field", line: (c) => `val h = ${hOf(c.fam)} { f: ${c.text} }`, r: () => 0 },
+  ];
+  const uses: { id: string; valid: boolean; line: string }[] = [
+    { id: "after", valid: true, line: `val k: i64 = s + 1` },
+    { id: "after_bad", valid: false, line: `val k: String = s` },
+    { id: "later_closure", valid: true, line: `val d = fn[s]() -> i64 { return s + 1 }` },
+  ];
+  const add = (id: string, lines: string[], valid: boolean, ret: number): void => {
+    const text = [...prelude, `fn f() -> i64 {`, ...lines.map((l) => `  ${l}`), `}`].join("\n");
+    if (valid) out.push({ cell: { id, source: text, expect: "accept", expectRet: String(ret), forbid: ["E0345", "E0348", "E0347"] }, unit: unitOf(`rule/${id}`, text) });
+    else out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0345" }, unit: unitOf(`rule/${id}`, text) });
+  };
+  for (const c of cls) {
+    for (const p of poses) {
+      // 没有形参、不依赖外层 s 的闭包放进“实参、同一次调用里靠后的 s”照样要判对；唯一不可表达的是 noret 箭头体放字段（HN 家族已覆盖）
+      for (const u of uses) {
+        const rv = p.r(c);
+        const lines = [`val s: i64 = 1`, `val q: String = "x"`, `val b: i64 = s`, p.line(c)];
+        if (p.id.startsWith("arg") && !p.line(c).includes("val r")) lines.push(`val r: i64 = 0`);
+        if (!p.id.startsWith("arg")) lines.push(`val r: i64 = 0`);
+        lines.push(u.line);
+        lines.push(u.valid ? `return s + 1 + r` : `return 0`);
+        add(`SC/${c.id}/${p.id}/${u.id}`, lines, u.valid, 2 + rv);
+      }
+    }
+  }
+  // 块作用域：内层 `val s: String`，外层 s: i64
+  const blocks: { id: string; pre: string[]; stmt: string }[] = [
+    { id: "if_else", pre: [`val c: bool = true`], stmt: `if c { val a: i64 = 0 } else { val s: String = "x" }` },
+    { id: "if_else_value", pre: [`val c: bool = true`], stmt: `val t: i64 = if c { 1 } else { val s: String = "x"; 2 }` },
+    { id: "guard_else", pre: [`val c: bool = true`], stmt: `guard c else { val s: String = "x"; return 0 }` },
+    { id: "catch_body", pre: [], stmt: `val t: i64 = mkv(1) catch { val s: String = "x"; 0 }` },
+    { id: "mask_block", pre: [], stmt: `mask [Unsafe] { val s: String = "x" }` },
+    { id: "while_body", pre: [`var i: i64 = 0`], stmt: `while i < 1 { val s: String = "x"; i = i + 1 }` },
+    { id: "if_then", pre: [`val c: bool = true`], stmt: `if c { val s: String = "x" }` },
+    { id: "match_arm", pre: [`val m: i64 = 0`], stmt: `match m { 0 -> { val s: String = "x" } _ -> { } }` },
+    { id: "for_body", pre: [`val b = [2]String { fill: "a" }`], stmt: `for e in b { val s: String = "x" }` },
+    { id: "for_bind", pre: [`val b = [2]String { fill: "a" }`], stmt: `for s in b { }` },
+  ];
+  for (const b of blocks) {
+    for (const u of [uses[0]!, uses[1]!, uses[2]!]) {
+      const lines = [`val s: i64 = 1`, ...b.pre, b.stmt, u.line, u.valid ? `return s + 1` : `return 0`];
+      add(`SC/blk_${b.id}/${u.id}`, lines, u.valid, 2);
+    }
+  }
+  return out;
+}
+
 // ---- 已知缺口（基线 @S2.1b-0 合并后） -----------------------------------------
 //
 // 登记格式：<矩阵>/<id>，存 tools/soundness_matrix.known.json。
@@ -3368,7 +3459,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -3380,7 +3471,7 @@ function main(argv: readonly string[]): number {
   const type = only === undefined || only === "type"
     ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

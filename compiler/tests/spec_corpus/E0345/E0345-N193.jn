@@ -1,0 +1,12 @@
+// case: E0345-N193
+// spec: surface/02 §3 第 3 条（跨作用域遮蔽合法）、台账 D105：闭包 / 块里的绑定只在各自体内可见，外层同名局部的类型不被覆盖——闭包形参 `s: String` 遮蔽外层 `s: i64`，闭包之后外层 `s` 仍是 i64，写进 String 位置报 E0345（原先零诊断，`k.len()` 运行 illtyped）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn f() -> i64 {
+  val s: i64 = 1
+  val c = fn[](s: String) -> i64 { return 7 }
+  val k: String = s
+  return 0
+}

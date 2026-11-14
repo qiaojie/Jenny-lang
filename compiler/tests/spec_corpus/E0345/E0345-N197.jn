@@ -1,0 +1,14 @@
+// case: E0345-N197
+// spec: surface/02 §3 第 3 条（跨作用域遮蔽合法）、台账 D105：闭包 / 块里的绑定只在各自体内可见，外层同名局部的类型不被覆盖——无绑定名的 `catch` 体与 `mask [..]` 块各有自己的作用域
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X(i64) }
+fn mkv(v: i64) -> i64 ! EA { return v }
+fn f() -> i64 {
+  val s: i64 = 1
+  val t: i64 = mkv(1) catch { val s: String = "x"; 0 }
+  val k: String = s
+  return t
+}
