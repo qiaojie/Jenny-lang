@@ -1,0 +1,14 @@
+// case: E0202-N63
+// spec: next/05 §3.5 第 6 条（主柄位置锁：经主柄取的 guard 存活期内对该路径 own 移交 / drop 报 E0202）；台账 D108 结构方案阶段 A：guard 存活时把主柄所在的 `h` 经 `[own h]` 捕获进闭包，报 E0202（在捕获处）。闭包体里的 `drop h` 丢的是闭包环境盒里那份值，不再与外层 guard 的锁撞号误报第二条（闭包环境盒绑定的声明序改为全局单调）
+// expect: E0202
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct T { v: i64 }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+fn f(own h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  val c = fn[own h]() -> void { drop h }
+  c()
+}

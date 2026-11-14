@@ -1,5 +1,5 @@
 // case: E0202-P13
-// spec: next/05 §4.2、§6 A-12（裁定第 2 条，E0202-N39～N44 的成对对照）：guard 存活期内只读使用根对象、操作不相交的另一个清单对象 / 同一结构体的另一个字段、guard 已 `drop` 或围栏已结束后再做冲突操作，都不报
+// spec: next/05 §4.2、§6 A-12（裁定第 2 条，E0202-N39～N44 的成对对照；`D110` 用户 2026-11-14 裁定锁整个根对象后，原“同一结构体的另一个字段”一格移作反例 E0202-N62）：guard 存活期内只读使用根对象、操作不相交的另一个清单对象、guard 已 `drop` 或围栏已结束后再做冲突操作，都不报
 // expect: -
 // mode: run
 // milestone: M5
@@ -18,13 +18,6 @@ fn other(mut v: Vec<T>, mut w: Vec<T>, i: i64) -> i64 {
   rcheck(v, w) {
     val g: borrow T = v[i]
     w.clear()
-    return g.v
-  }
-}
-fn sibling(mut s: S, i: i64) -> i64 {
-  rcheck(s) {
-    val g: borrow T = s.f[i]
-    s.h = Vec.new()
     return g.v
   }
 }

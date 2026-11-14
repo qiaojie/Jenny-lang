@@ -1,0 +1,19 @@
+// case: E0202-N55
+// spec: next/05 §4.2（围栏 guard 存活期内对清单根对象 own / drop / 覆写 / mut 出借报 E0202，2026-11-14 用户裁定）、§6 条件 4（锁粒度 = 根对象）；台账 D108——guard 经字段写（`k.slot = v[i]`，弱更新）装进围栏内局部，存活期间 `v.clear()` 报 E0202（设计卡 M-LCK-03）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct S2 { f: Vec<T>, g: i64, h: Vec<T> }
+enum Eg { A(borrow T), B }
+fn clear_vec(mut v: Vec<T>) -> void {}
+fn f(mut v: Vec<T>, i: i64, own p: borrow T) -> i64 {
+  rcheck(v) {
+    var k: Hold = Hold { slot: own p }
+    k.slot = v[i]
+    v.clear()
+    return k.slot.v
+  }
+}

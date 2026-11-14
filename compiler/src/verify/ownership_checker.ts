@@ -31,7 +31,7 @@ import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { toCoreType } from "../verify/borrow_cfg/build.ts";
-import { skip } from "./skip_audit.ts";
+import { skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import {
   assocFnCandidate,
@@ -203,8 +203,26 @@ interface GuardSrc {
   readonly name: string;
   readonly seq: number;
   readonly fields: readonly string[];
+  /** 只对 `fence`：来源所属围栏入口时的声明序水位（“围栏外的位置”判定用，结构设计卡 §2.6；接入之前为 -1） */
+  readonly fenceSeq?: number;
+}
+const guardSrcKey = (g: GuardSrc): string => `${g.kind}|${g.name}|${g.seq}|${g.fields.join(".")}|${g.fenceSeq ?? ""}`;
+/** 来源集合去重。来源数组一律不可变：更新都产生新数组，所以栈克隆的浅拷贝共享数组是安全的（结构设计卡 §2.1 第 2 条） */
+function dedupGuardSrc(srcs: readonly GuardSrc[]): GuardSrc[] {
+  const seen = new Set<string>();
+  const out: GuardSrc[] = [];
+  for (const g of srcs) {
+    const k = guardSrcKey(g);
+    if (!seen.has(k)) { seen.add(k); out.push(g); }
+  }
+  return out;
+}
+function unionGuardSrc(a: readonly GuardSrc[] | undefined, b: readonly GuardSrc[]): GuardSrc[] {
+  return dedupGuardSrc([...(a ?? []), ...b]);
 }
 const GUARD_OTHER: GuardSrc = { kind: "other", name: "", seq: -1, fields: [] };
+/** 循环回边不动点每层的趟数上限（结构设计卡 §2.5 第 5 条、FC-9） */
+const LOOP_GUARD_PASS_CAP = 8;
 
 class Checker {
   readonly diagnostics: SemaDiagnostic[] = [];
@@ -632,6 +650,9 @@ class Checker {
           for (const t of alt[i]?.[j]?.origin ?? []) u.add(t);
         }
         slot.origin = u;
+        // guard 来源按 may 并集汇合（任一路径装进去的 guard 都可能还活着，结构设计卡 §2.5 第 4 条）
+        const gs = alts.map((alt) => alt[i]?.[j]?.guardSrc).filter((g): g is readonly GuardSrc[] => g !== undefined);
+        if (gs.length > 0) slot.guardSrc = dedupGuardSrc(gs.flat());
       }
     }
   }
@@ -723,27 +744,110 @@ class Checker {
     }
     const parent = this.stack;
     const entry = this.cloneOf(parent);
-    const bucket: LoopExits = { label: e.label, breaks: [], continues: [] };
-    this.loops.push(bucket);
-    const saved = this.flow;
-    this.stack = this.cloneOf(parent);
-    this.flow = "fall";
-    if (iterOnce) this.frameScopeSeqs.push(this.seqCounter);
-    this.checkStmts(e.body);
-    this.frameScopeSeqs.pop();
-    const bodyFlow = this.flow;
-    const bodyStack = this.stack;
-    this.loops.pop();
-    this.stack = parent;
-    this.flow = saved;
-    const backEdges = [...bucket.continues];
-    if (bodyFlow === "fall") backEdges.push(bodyStack);
+    // 回边不动点（结构设计卡 §2.5 第 5 条）：循环体跑完，回边上循环前已存在的绑定若多了 guard 来源，下一轮迭代一进来就带着它，
+    // 循环体里在重新赋值之前的锁操作 / 交出都要按它判。于是回滚这一趟的全部结论、把增量并进入口再跑；没有增量的循环只跑一趟
+    const aug = this.cloneOf(parent);
+    const rollback = this.loopRollbackPoint();
+    let bucket: LoopExits;
+    let bodyFlow: Flow;
+    let bodyStack: Binding[][];
+    let backEdges: Binding[][][];
+    for (let pass = 1; ; pass++) {
+      bucket = { label: e.label, breaks: [], continues: [] };
+      this.loops.push(bucket);
+      const saved: Flow = this.flow;
+      this.stack = this.cloneOf(aug);
+      this.flow = "fall";
+      if (iterOnce) this.frameScopeSeqs.push(this.seqCounter);
+      this.checkStmts(e.body);
+      this.frameScopeSeqs.pop();
+      bodyFlow = this.flow;
+      bodyStack = this.stack;
+      this.loops.pop();
+      this.stack = parent;
+      this.flow = saved;
+      backEdges = [...bucket.continues];
+      if (bodyFlow === "fall") backEdges.push(bodyStack);
+      if (!this.mergeGuardDelta(aug, backEdges) || pass > LOOP_GUARD_PASS_CAP) break;
+      if (pass === LOOP_GUARD_PASS_CAP) {
+        // FC-9：到上限仍有增量——把出现过的全部围栏来源并进所有可携带 guard 的循环前绑定，再跑最后一趟（宁可多报不少报），并记能力缺口
+        skip("guard-loop-cap", "capability", `${e.span.file}:${e.span.startLine}`);
+        this.saturateFenceSrc(aug, backEdges);
+      }
+      rollback();
+    }
     this.noteBackEdges(parent, entry, backEdges, e.span);
     // S2.1b-2 O1：出环汇合 = 父栈 ∪ 体尾 ∪ 各 break / continue 边——
     // 循环体内对外层绑定的视图源吸收（克隆栈上）必须写回父栈，否则 `return o` 漏查
     const alts: Binding[][][] = [parent, ...bucket.breaks, ...bucket.continues];
     if (bodyFlow === "fall") alts.push(bodyStack);
     this.phiMoved(parent, alts);
+  }
+
+  /**
+   * 循环不动点的回滚点（结构设计卡 §2.5 第 5 条）：记下循环体会改写的检查器状态，返回恢复函数。栈本身由 checkLoop 每趟从入口克隆，不在这里。
+   * 不需要回滚的成员字段及理由见设计卡同条（`curImpl` 只增并集；`inDrop` 等函数级；`erasing` / `callReserve` 进出成对），
+   * `tests/sema/run_tests.ts` 的 FC-10 用例按这两张清单核对 Checker 的可变成员字段
+   */
+  private loopRollbackPoint(): () => void {
+    const nDiag = this.diagnostics.length;
+    const nUnknown = this.unknownSites;
+    const skips = skipMark();
+    const arm = new Map(this.armOrg);
+    const seq = this.seqCounter;
+    const nHooks = this.stmtHooks.length;
+    const nHookMarks = this.stmtHookMarks.length;
+    const frames = [...this.frameScopeSeqs];
+    const reported = this.closureBoundary !== null ? [...this.closureBoundary.reported] : null;
+    const contract = this.contractAccum !== null ? [...this.contractAccum] : null;
+    return () => {
+      this.diagnostics.length = nDiag;
+      this.unknownSites = nUnknown;
+      skipRollback(skips);
+      this.armOrg = new Map(arm);
+      this.seqCounter = seq;
+      this.stmtHooks.length = nHooks;
+      this.stmtHookMarks.length = nHookMarks;
+      this.frameScopeSeqs = [...frames];
+      if (reported !== null && this.closureBoundary !== null) {
+        this.closureBoundary.reported.clear();
+        for (const r of reported) this.closureBoundary.reported.add(r);
+      }
+      if (contract !== null && this.contractAccum !== null) {
+        this.contractAccum.clear();
+        for (const c of contract) this.contractAccum.add(c);
+      }
+    };
+  }
+
+  /** 回边上循环前已存在的绑定新增的 guard 来源并进循环入口栈 `aug`（新数组）；有新增返回 true */
+  private mergeGuardDelta(aug: Binding[][], edges: readonly Binding[][][]): boolean {
+    let grew = false;
+    for (let i = 0; i < aug.length; i++) {
+      const frame = aug[i];
+      if (frame === undefined) continue;
+      for (let j = 0; j < frame.length; j++) {
+        const slot = frame[j];
+        if (slot === undefined) continue;
+        for (const edge of edges) {
+          const now = edge[i]?.[j];
+          if (now === undefined || now.name !== slot.name || now.seq !== slot.seq || now.guardSrc === undefined) continue;
+          const have = new Set((slot.guardSrc ?? []).map(guardSrcKey));
+          if (now.guardSrc.some((g) => !have.has(guardSrcKey(g)))) {
+            slot.guardSrc = unionGuardSrc(slot.guardSrc, now.guardSrc);
+            grew = true;
+          }
+        }
+      }
+    }
+    return grew;
+  }
+
+  /** FC-9：回边上出现过的全部 `fence` 来源并进入口栈里每个可携带 guard 的绑定 */
+  private saturateFenceSrc(aug: Binding[][], edges: readonly Binding[][][]): void {
+    const all: GuardSrc[] = [];
+    for (const st of [aug, ...edges]) for (const fr of st) for (const b of fr) for (const g of b.guardSrc ?? []) if (g.kind === "fence") all.push(g);
+    for (const fr of aug) for (const b of fr) if (this.mayCarryGuard(b.ty)) b.guardSrc = unionGuardSrc(b.guardSrc, all);
   }
 
   private noteBackEdges(
@@ -901,6 +1005,12 @@ class Checker {
       // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
       // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
       if (ty === null) skip("borrow-classify", "capability", `${st.name}@${st.span.startLine}`);
+      // 模式 / for 绑定的 guard 来源取自宿主（结构设计卡 §2.5 第 2 条）；标量分量不挂来源
+      if (st.host === null) {
+        // FC-4：这类绑定只由 bindStmt（borrow_cfg/build.ts）产出，总带宿主
+        throw new Error(`内部错误：模式绑定 ${st.name} 没有宿主（${st.span.file}:${st.span.startLine}）`);
+      }
+      const hostSrcs = this.mayCarryGuard(ty) ? this.guardSources(st.host) : [];
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -913,11 +1023,14 @@ class Checker {
         isParam: false,
         mode: null,
         seq: this.seqCounter++,
+        ...(hostSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(hostSrcs) } : {}),
       });
       return;
     }
     const peeled = this.peelOwn(st.init);
     const ty = st.ty ?? this.tyOf(st.consuming || peeled.owned ? peeled.expr : st.init);
+    // 初值的 guard 来源在消费初值之前取（`own g` 把 g 标成已移交，但它的来源还要传给新绑定，结构设计卡 §2.5 第 1 条）
+    const initSrcs = this.guardSources(st.init);
     if (ty !== null && ty.kind === "unknown") {
       // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
@@ -951,7 +1064,7 @@ class Checker {
       isParam: false,
       mode: null,
       seq: this.seqCounter++,
-      ...(containsGuard(this.model, ty) ? { guardSrc: this.guardSources(st.init) } : {}),
+      ...(initSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(initSrcs) } : {}),
     });
   }
 
@@ -1001,6 +1114,7 @@ class Checker {
         this.checkArg({ mode: null, expr: idxExpr, span: idxExpr.span }, sig.params[1]!);
         this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[2]!);
         this.callReserve = saved;
+        this.noteAssignGuard(b, st);
         return;
       }
     }
@@ -1091,6 +1205,7 @@ class Checker {
       if (before === "moved" && b.state === "moved" && this.diagnostics.length > n0) return;
       b.state = "alive";
       this.absorbAssign(b, st);
+      this.noteAssignGuard(b, st);
       return;
     }
     if (b.state === "moved") {
@@ -1098,6 +1213,20 @@ class Checker {
       return;
     }
     this.absorbAssign(b, st);
+    this.noteAssignGuard(b, st);
+  }
+
+  /**
+   * 赋值对目标绑定 guard 来源的更新（结构设计卡 §2.5 第 3 条）：整变量覆写旧值已析构，强更新；字段 / 下标写其余槽位的 guard 可能还活着，
+   * 弱更新（并集）。来源数组都是新的
+   */
+  private noteAssignGuard(b: Binding, st: Extract<BcStmt, { kind: "assign" }>): void {
+    const rhs = this.guardSources(st.value);
+    if (st.fields.length === 0 && !st.indexed && (st.op === undefined || st.op === "=")) {
+      b.guardSrc = rhs.length > 0 || containsGuard(this.model, b.ty) ? dedupGuardSrc(rhs) : undefined;
+    } else if (rhs.length > 0) {
+      b.guardSrc = unionGuardSrc(b.guardSrc, rhs);
+    }
   }
 
   /**
@@ -2621,37 +2750,67 @@ class Checker {
   private guardSources(e: BcExpr): GuardSrc[] {
     const rg = e.src?.coerce?.find((c) => c.kind === "RcheckGuard");
     if (rg !== undefined && rg.kind === "RcheckGuard") {
-      // `rcheck` 围栏取出的读 guard：锁住被借的清单根对象（根名与路径由兼容判定记在转换上），存活期内对它的 own / drop / 覆写 / mut 静态报 E0202
+      // `rcheck` 围栏取出的读 guard：锁住被借的清单根对象（根名由兼容判定记在转换上），存活期内对它的 own / drop / 覆写 / mut 静态报 E0202
       const root = this.lookup(rg.root);
-      return [{ kind: "fence", name: root?.name ?? "", seq: root?.seq ?? -1, fields: rg.fields }];
+      if (root === null) {
+        // FC-1（锁侧）：根名在 decl_check 里已确认是当前作用域的绑定，这里查不到说明两边作用域不一致，是实现缺陷
+        throw new Error(`内部错误：围栏 guard 的根 ${rg.root} 在所有权检查器里查不到（${e.span.file}:${e.span.startLine}）`);
+      }
+      return [{ kind: "fence", name: root.name, seq: root.seq, fields: rg.fields, fenceSeq: -1 }];
     }
+    const typed = (): GuardSrc[] => (containsGuard(this.model, this.effTyOf(e)) ? [GUARD_OTHER] : []);
     switch (e.kind) {
+      case "literal":
+      case "opaque":
+      case "loop":
+        return typed();
       case "own":
         return this.guardSources(e.inner);
       case "ident":
       case "self": {
         const b = this.lookup(e.kind === "self" ? "self" : e.name);
-        if (b === null || !containsGuard(this.model, b.ty)) return [];
-        return b.guardSrc !== undefined ? [...b.guardSrc] : [GUARD_OTHER];
+        if (b === null) return [];
+        // 绑定上记着的来源优先（闭包变量的类型不含 guard，但值可以装着）
+        if (b.guardSrc !== undefined) return [...b.guardSrc];
+        return containsGuard(this.model, b.ty) ? [GUARD_OTHER] : [];
       }
+      case "field":
+        return this.mayCarryGuard(this.effTyOf(e)) ? this.guardSources(e.target) : [];
+      case "index":
+        if (this.indexOpCall(e) !== null) return typed();
+        return this.mayCarryGuard(this.effTyOf(e)) ? this.guardSources(e.target) : [];
       case "struct":
       case "alloc":
         return e.fields.flatMap((f) => this.guardSources(f));
-      case "seq":
-        // 元组字面量（没有 `op`）装着各分量；带 `op` 的是算符运算，结果是普通值，不是 guard
-        return e.op === undefined ? e.exprs.flatMap((x) => this.guardSources(x)) : [];
       case "arrlit":
-        return e.items.flatMap((x) => this.guardSources(x));
-      case "branch":
-        // 分支值是各臂尾值之一；臂内绑定可能已弹栈，优先取臂作用域内记下的来源
-        return e.arms.flatMap((arm) => {
+        return [...e.items.flatMap((x) => this.guardSources(x)), ...(e.fill !== null ? this.guardSources(e.fill) : [])];
+      case "stackalloc":
+        return e.fill !== null && this.mayCarryGuard(this.effTyOf(e)) ? this.guardSources(e.fill) : [];
+      case "seq":
+        // 元组字面量（没有 `op`）与 `a ?? b` 的值是某个分量；其余算符的结果是新算出的普通值，不是 guard 的来源
+        // （返工 m3，语料 E0345-N206：返回值已有类型错误时也不叠 W0201）
+        return e.op === undefined || e.op === "??" ? e.exprs.flatMap((x) => this.guardSources(x)) : [];
+      case "coalesce":
+        // `left ?? return / break / continue`：结果是解包后的 left
+        return this.guardSources(e.left);
+      case "branch": {
+        // 分支值是各臂尾值之一；臂内绑定可能已弹栈，优先取臂作用域内记下的来源。`catch` 成功直落时值是被尝试的表达式
+        const arms = e.arms.flatMap((arm) => {
           const t = armTailExpr(arm);
           return t === null ? [] : (this.armOrg.get(t)?.guards ?? this.guardSources(t));
+        });
+        return e.fallthrough && this.mayCarryGuard(this.effTyOf(e)) ? [...arms, ...this.guardSources(e.cond)] : arms;
+      }
+      case "closure":
+        // 闭包是一等载体：装着它捕获的 guard（结构设计卡 §2.4）
+        return e.captures.flatMap((c) => {
+          if (c.init !== null) return this.guardSources(c.init);
+          return [...(this.lookup(c.name)?.guardSrc ?? [])];
         });
       case "call":
         // 枚举变体构造装着载荷里的 guard；其余调用的结果来源不可词法判定
         if (this.variantPayload(e.callee) !== null) return e.args.flatMap((a) => this.guardSources(a.expr));
-        return containsGuard(this.model, this.tyOf(e)) ? [GUARD_OTHER] : [];
+        return typed();
       case "unwrap": {
         const call = e.inner;
         if (e.await !== true && call.kind === "call" && call.callee.kind === "field" && call.args.length === 0 &&
@@ -2672,9 +2831,31 @@ class Checker {
         }
         return this.guardSources(e.inner);
       }
-      default:
-        return containsGuard(this.model, this.tyOf(e)) ? [GUARD_OTHER] : [];
+      default: {
+        // FC-2：新增的 BcExpr 变体必须在这里写明来源规则
+        const _exhaustive: never = e;
+        return _exhaustive;
+      }
     }
+  }
+
+  /**
+   * 有效类型：转换之后的类型（结构设计卡 §2.4）。`tyOf` 读的是转换前的 `ty`，围栏取值 `v[i]` 在那里是 `T`，转换后才是 `borrow T`
+   */
+  private effTyOf(e: BcExpr): CoreType | null {
+    const co = e.src?.coerce;
+    if (co !== undefined && co.length > 0) {
+      const rg = co.find((c) => c.kind === "RcheckGuard");
+      return toCoreType(rg !== undefined ? rg.to : co[co.length - 1]!.to);
+    }
+    return this.tyOf(e);
+  }
+
+  /** 类型能不能装 guard：未知类型保守为能（FC-3）；闭包类型不写捕获清单，值可以装着 guard；其余按类型判 */
+  private mayCarryGuard(ty: CoreType | null): boolean {
+    if (ty === null || hasUnknown(this.model, ty, this.curTypeParams)) return true;
+    if (ty.kind === "closure") return true;
+    return containsGuard(this.model, ty);
   }
 
   /** 位置 `(b, fields)` 上的主柄位置锁：存活的 guard 绑定若经 `owner` 来源取自该路径，且 `fields` 是锁路径的前缀（含相等），返回 guard 名 */
@@ -2687,9 +2868,9 @@ class Checker {
           // （`mut` 可能搬移缓冲区使 guard 悬垂，next/05 §3.5 第 6 条、§4.2、§6 A-12）
           if (src.kind === "owner" ? forMut || viaIndex : src.kind !== "fence") continue;
           if (src.name !== b.name || src.seq !== b.seq) continue;
+          // 围栏锁的粒度是根对象（next/05 §6 条件 4；台账 D110，用户 2026-11-14 裁定 R1 取 A）：对根上任何路径的冲突操作都拦
+          if (src.kind === "fence") return cand.name;
           if (fields.every((f, i) => src.fields[i] === f)) return cand.name;
-          // 围栏锁的粒度是根对象（next/05 §6 条件 4）：对锁住路径内部的写（`v.f = …`、`v[j] = …`）同样是冲突
-          if (src.kind === "fence" && src.fields.every((f, i) => fields[i] === f)) return cand.name;
         }
       }
     }
@@ -2715,7 +2896,7 @@ class Checker {
 
   /** 臂 / 块尾值的 guard 来源，在臂内绑定还没弹栈时算好（与 `armOrg` 的来源令牌同一时机、同一张表） */
   private tailGuards(e: BcExpr): GuardSrc[] {
-    return containsGuard(this.model, this.tyOf(e)) ? this.guardSources(e) : [];
+    return this.guardSources(e);
   }
 
   private warnGuard(span: SourceSpan, message: string): void {
@@ -3109,11 +3290,14 @@ class Checker {
             lockSrc: new Set(),
             isParam: false,
             mode: null,
-            seq: 0,
+            seq: this.seqCounter++,
+            // 环境盒绑定继承捕获前外层绑定的 guard 来源（结构设计卡 §2.5 第 6 条）
+            ...(c.init !== null ? (() => { const g = this.guardSources(c.init); return g.length > 0 ? { guardSrc: g } : {}; })()
+              : b?.guardSrc !== undefined ? { guardSrc: b.guardSrc } : {}),
           });
         }
         // 闭包形参是体内的局部绑定（台账 D53）：与外层同名时遮蔽外层，不是隐式捕获
-        const paramBinds = e.params.map((p, i) => this.paramBinding(p, i));
+        const paramBinds = e.params.map((p) => this.paramBinding(p, this.seqCounter++));
         this.checkClosureBody(e.body, [...capBinds, ...paramBinds]);
         this.curFn = sFn;
         this.curRet = sRet;

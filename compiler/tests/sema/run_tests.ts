@@ -1192,3 +1192,21 @@ await import("../operators/run_tests.ts");
 // S1.4c-3 std.mem 白盒内存原语、Eq/Ord/Hash 结构化自动合成与标量位/字节序自检（P-03 v3）
 await import("../mem_and_traits/run_tests.ts");
 
+
+// 结构设计卡 §5 FC-10：循环不动点重跑前要回滚检查器状态。Checker 的每个可变成员字段必须在下面两张清单之一里，
+// 新增字段忘了归类（因而可能忘了回滚）时这条用例失败
+test("FC-10 Checker 可变成员字段都已归入“回滚点覆盖 / 明确无需回滚”", () => {
+  const src = readFileSync(new URL("../../src/verify/ownership_checker.ts", import.meta.url), "utf8");
+  const cls = src.slice(src.indexOf("class Checker {"), src.indexOf("\nexport function checkOwnership"));
+  const fields = new Set<string>();
+  for (const m of cls.matchAll(/^ {2}(?:private\s+)?(?!readonly)([A-Za-z_]\w*)\s*(?::[^=(]*)?=(?!>)/gm)) fields.add(m[1]!);
+  for (const m of cls.matchAll(/^ {2}readonly\s+([A-Za-z_]\w*)\s*(?::[^=(]*)?=/gm)) fields.add(m[1]!);
+  // loopRollbackPoint 记下并恢复的
+  const covered = ["diagnostics", "unknownSites", "armOrg", "seqCounter", "stmtHooks", "stmtHookMarks", "frameScopeSeqs", "closureBoundary", "contractAccum"];
+  // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段只在 checkFn / 闭包出入口成对设定；
+  // erasing / callReserve 进出成对保存恢复；impls 只在 checkFn 末尾写；model / env 不变
+  const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curSafe", "curFn", "curRet", "curTypeParams", "viewParams",
+    "legalRet", "erasing", "callReserve", "impls", "model", "env"];
+  const unclassified = [...fields].filter((f) => !covered.includes(f) && !exempt.includes(f));
+  assert.deepEqual(unclassified, []);
+});

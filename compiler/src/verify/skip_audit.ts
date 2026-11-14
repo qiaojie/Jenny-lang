@@ -94,6 +94,15 @@ export function skipByRule(): ReadonlyMap<string, number> {
   return m;
 }
 
+/** 回滚点（所有权检查器的循环不动点重跑用，结构设计卡 §2.5 第 5 条）：记下当前事件数 */
+export function skipMark(): number {
+  return events.length;
+}
+/** 回到 `skipMark()` 记下的位置：丢掉之后记的事件（那一趟检查的结论整体作废、会重跑） */
+export function skipRollback(mark: number): void {
+  if (mark < events.length) events.length = mark;
+}
+
 export function skipEvents(): readonly SkipEvent[] {
   return events;
 }

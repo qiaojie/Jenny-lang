@@ -1,0 +1,12 @@
+// case: W0201-N11
+// spec: next/05 §5.2（句柄 guard 被存入更长寿的树形结构报 W0201）；台账 D108 结构方案阶段 A（闭包形参的声明序改为全局单调）：闭包体里把 `own` 形参收到的句柄 guard 写进 `mut` 捕获的外层形参 `s`（比闭包的这次调用更长寿），报 W0201。原先闭包形参用下标作声明序，与外层形参的声明序撞号，这条警告被漏掉
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(mut s: Hold) -> void {
+  val c = fn[mut s](own x: borrow T) -> void { s.slot = own x }
+}
