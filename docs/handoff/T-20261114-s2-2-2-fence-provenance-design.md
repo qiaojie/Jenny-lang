@@ -82,3 +82,21 @@
 
 1. 建任务日志 `docs/log/tasks/T-20261114-s2-2-2-fence-provenance-design.md`，在本文档末尾写“完成情况汇总”，一起提交，都带 `Agent:`、`Task:` 标记；不推送。
 2. 状态只写到“自检通过，待独立评审”。告诉用户结果，下一步交 `claude-acceptance` 评审设计卡。
+
+
+---
+
+## 完成情况汇总
+
+- **执行 Agent**：`antigravity`（2026-11-14）
+- **状态**：🔎 自检通过，待独立评审
+- **基准核对**：`HEAD = 067ddf4f`（分支 `S2.2`，`compiler/` 与 `docs/design/` 树与 `264bebb0` 一致）
+- **交付物**：
+  1. 结构设计卡：[`docs/plan/s2_2_2_fence_provenance_design.md`](../plan/s2_2_2_fence_provenance_design.md)
+     - 满足 SOP §4.2 四项必含要求（§1 基准哈希、规范逐字引用、`文件:行号` 与实测 CLI 输出；§3 按架构指南 §1 四阶段逐模块消费方核对，确认零平行表与零裸名副表；§4 全仓 `coerce`/`BcExpr`/`Binding` 构造与浅拷贝触点保留策略；§5 编号防线清单 `FC-1`～`FC-8`）；
+     - 核实并补齐验收线建议方向：将 `RcheckStmt` 从会吞掉外层状态变更的 `island` 拆为显式 `BcStmt.fence` + 水位 `fenceSeq`，在 `ownership_checker.ts` 单一 `Binding.guardSrc` 状态上打通全部绑定写法、强/弱赋值、`cloneOf`、`phiMoved`、循环回边不动点、闭包一等载体与内岛写回，统一 `E0227`/`E0202`/`W0201` 消费出口，同批删除 `decl_check.ts` 平行名字表与逃逸遍历（预期 `patch_census` `W -1`，`T +0`）；
+     - §6 矩阵完整映射第 2 轮验收报告 §2 全部 15 行与 `results.tsv` 全部 22 个 `❌`（含 5 个 `safe_*`）、3 个 `待裁定`（`b01`～`b03`）及 `d06` 多叠警告；
+     - §7 单列 `D110` 选项 A / B 在单一判定点 `guardLockHit` 的改动、语料 `E0202-P13.jn` 改动与规范条文改动（不替用户选）；
+     - §8 给出 Batch 0（G2 先红）→ Batch 1（落地 + 退役）、`impact_scan` 零丢格证明与 4 刀撤回变异；§9 汇总待裁定项 `R1`～`R3` 并附建议。
+  2. 任务日志：[`docs/log/tasks/T-20261114-s2-2-2-fence-provenance-design.md`](../log/tasks/T-20261114-s2-2-2-fence-provenance-design.md)
+- **范围确认**：未改编译器代码、规范或测试语料；下一步交 `claude-acceptance` 独立评审设计卡，并请用户确认设计卡 §9 的 `R1`～`R3`。
