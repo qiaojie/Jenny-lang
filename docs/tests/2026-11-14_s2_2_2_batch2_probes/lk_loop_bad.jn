@@ -1,0 +1,16 @@
+struct In { n: i64 }
+struct S { v: i64, arr: [3]i64, i: In, name: String }
+struct T { v: i64 }
+struct Session { user_id: i64, name: String }
+struct W { h: handle S }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+struct Deep { b: Holder, c: i64 }
+struct Hold { slot: borrow T }
+struct HoldS { g: borrow Session }
+error EB { Y(i64) }
+fn sinkg(own g: borrow T) -> void {}
+fn consume(own h: Holder) -> void {}
+fn f(own h: Holder, own h2: Holder) -> void ! HandleError { val g: borrow T = h.owner.get()?
+  var i: i64 = 0
+  while i < 1 { consume(own h)
+    i = i + 1 } }

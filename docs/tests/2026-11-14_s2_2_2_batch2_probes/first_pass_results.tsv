@@ -1,0 +1,81 @@
+pc_nochan	E0345	[E0345_TYPE_MISMATCH] 位置调用 `.get_mut()?`只能出现在声明了错误通道 `! E` 的函数或闭包里，当前函数没有;	
+pc_EB	E0345	[E0345_TYPE_MISMATCH] 位置调用 `.get_mut()?`的源错误类型 `HandleError` 与当前函数的错误规格 `EB` 不相容（单一错误须同型，联合;	
+pc_get	E0106	[E0106_READONLY_PARAM_MUTATION] `.get()?` 返回只读 guard `borrow T`，不能经它形成可写位置（写要 `get_mut()`，core/02 §3.;	
+pc_get_compound	E0106	[E0106_READONLY_PARAM_MUTATION] `.get()?` 返回只读 guard `borrow T`，不能经它形成可写位置（写要 `get_mut()`，core/02 §3.;	
+pc_type	E0345	[E0345_TYPE_MISMATCH] 赋值：`string 字面量` 不能进入 `i64` 位置;	
+pc_nofield	E0339	[E0348_TYPE_NOT_PROVABLE] 赋值目标 `h` 的类型在本位置推不出（检查器能力缺口）;	
+pc_closure_ok	ok	none	
+pc_closure_nochan	E0345	[E0345_TYPE_MISMATCH] 位置调用 `.get_mut()?`只能出现在声明了错误通道 `! E` 的函数或闭包里，当前函数没有;	
+pc_method_self	ok	none	
+pc_val_local	ok	none	
+pc_in_if	ok	none	
+pc_owner_dropped	E0201	[E0201_USE_AFTER_OWN] 接收者已移交;	
+pc_paren	obs	[E0105_JN_PARSE_ERROR] 赋值目标必须是标识符 / self / 字段 / 下标链（LValue）;[E0105_JN_PARSE_ERROR] 未闭合的块（缺少 `}`）;	
+pc_rhs_same	obs	none	
+pc_stmt_method	obs	[E0106_READONLY_PARAM_MUTATION] mut self 方法需要 var 或 mut 绑定;	
+pc_stmt_method_get	E0106	[E0106_READONLY_PARAM_MUTATION] mut self 方法需要 var 或 mut 绑定;	
+pc_nullable_owner	E0339	[E0339_UNKNOWN_MEMBER_OR_METHOD] 可空类型 `T?` 没有方法 `get_mut`（先窄化再调用，next/05 §1.5）;	
+pc_nullable_narrowed	ok	none	
+pc_user_type	obs	[E0348_TYPE_NOT_PROVABLE] 位置调用 `.get_mut()?` 的接收者不是句柄：位置调用前缀只收内建白名单（core/02 §3.5），规范未规定其余写法的诊断码;	
+pc_moved_rhs	E0201	[E0201_USE_AFTER_OWN] 绑定 x 已移交，不能再复制;	
+pc_any	ok	none	
+pc_call_recv	obs	[E0105_JN_PARSE_ERROR] 赋值目标必须是标识符 / self / 字段 / 下标链（LValue）;[E0105_JN_PARSE_ERROR] 未闭合的块（缺少 `}`）;	
+gv_temp_guard_view	reject	[E0207_LOCAL_VIEW_RETURN_ESCAPE] 返回视图的来源 temp 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）;	
+gv_local_guard_view	reject	[E0207_LOCAL_VIEW_RETURN_ESCAPE] 返回视图的来源 local:g@1:name 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）;	
+gv_view_then_drop_guard	reject	[E0202_VIEW_INVALIDATION] 位置 g 被冻结，冻结期禁 own;	
+gv_fence_view	reject	[E0203_VIEW_STRUCT_ESCAPE] 视图来源 keep 先于其源绑定死亡：目标比来源更长寿;	
+rc_field	ok	none	
+rc_write_guard	E0106	[E0106_READONLY_PARAM_MUTATION] 不能经只读 guard g 写字段（写要 borrow(mut) T，next/05 §4.1）;	
+rc_mut	E0326	[E0326_RCHECK_MUT_BORROW] 绑定初值：`rcheck` 围栏只产生读借用，不能写成 `borrow(mut) T`（普通对象的修改走静态 `mut`，next/05 ;	
+rc_nested_escape	E0227	[E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `h`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next;	
+rc_nested_same_ok	ok	none	
+rc_push_outer	E0227	[E0211_IMPLICIT_MOVE_FORBIDDEN] 调用 own 形参 item 必须写 own;	
+rc_pass_own_fn	obs	none	
+rc_store_param_field	E0227	[E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `s`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next;	
+rc_store_local_before	E0227	[E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `s`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next;	
+rc_closure_inside_ok	ok	none	
+rc_closure_assigned_out	E0227	[E0203_VIEW_STRUCT_ESCAPE] 视图来源 c 先于其源绑定死亡：目标比来源更长寿;[E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `c`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next;	
+rc_return_tuple	E0227	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+rc_return_if	E0227	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;[E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能经 `return` 带出围栏（普通对象的计数槽是函数内的编译期槽位，离开围栏后调用方的析;	
+rc_whole	obs	[E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 v。UniqueMove 需要 own;[E0345_TYPE_MISMATCH] 绑定初值：`Vec<T>` 不能进入 `borrow Vec<T>` 位置;	
+rc_unlisted_name	E0347	[E0347_UNDECLARED_NAME] `rcheck` 围栏清单里的 `zz` 没有声明;	
+rc_no_annot	obs	[E0311_DECL_TYPE_NOT_VISIBLE] 绑定的结果类型在本行不可见;	
+rc_arg_direct	obs	none	
+rc_outside_fence	E0345	[E0345_TYPE_MISMATCH] 绑定初值：`T` 不能进入 `borrow T` 位置;	
+rc_in_closure_fence	obs	[E0345_TYPE_MISMATCH] 绑定初值：`T` 不能进入 `borrow T` 位置;	
+w_ret_bind	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_ret_struct	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_ret_struct_bind	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_ret_tuple	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）;	
+w_ret_if	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_ret_mut	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_local_use	ok	none	
+w_safe_ok	ok	none	
+w_safe_empty	E0112	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_push	obs	[E0211_IMPLICIT_MOVE_FORBIDDEN] 调用 own 形参 item 必须写 own;	
+w_param_guard_back	obs	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_weak_bound_local	obs	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+w_closure_ret	obs	[W0201_GUARD_ESCAPE] guard g 被闭包捕获：闭包的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安;	
+lk_nested_block	E0202	[E0202_VIEW_INVALIDATION] 位置 h 被 guard g 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;	
+lk_moved_guard	E0202	[E0202_VIEW_INVALIDATION] 位置 h 被 guard k 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;	
+lk_moved_guard_released	ok	none	
+lk_deep_prefix	E0202	[E0202_VIEW_INVALIDATION] 位置 d.b 被 guard g 的主柄位置锁定，guard 存活期间禁覆写（next/05 §3.5）;	
+lk_deep_sibling	ok	none	
+lk_closure_own	E0202	[E0202_VIEW_INVALIDATION] 位置 h 被 guard g 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;[E0202_VIEW_INVALIDATION] 位置 h 被 guard g 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;	
+lk_loop_ok	ok	none	
+lk_loop_bad	E0202	[E0202_VIEW_INVALIDATION] 位置 h 被 guard g 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;	
+lk_getmut	E0202	[E0202_VIEW_INVALIDATION] 位置 h.owner 被 guard g 的主柄位置锁定，guard 存活期间禁覆写（next/05 §3.5）;	
+lk_struct_wrapped	obs	[E0202_VIEW_INVALIDATION] 位置 h 被 guard w 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）;	
+lk_self_path	E0202	[E0202_VIEW_INVALIDATION] 位置 self.owner 被 guard g 的主柄位置锁定，guard 存活期间禁覆写（next/05 §3.5）;	
+r5_blocktail	E0202	[E0202_VIEW_INVALIDATION] guard 取自局部主柄 o，经块尾带出后主柄在块出口先于 guard 析构（next/05 §3.5 第 5 条）；让 guard 在主;	
+r5_blocktail_bind	E0202	[E0202_VIEW_INVALIDATION] guard 取自局部主柄 o，经块尾带出后主柄在块出口先于 guard 析构（next/05 §3.5 第 5 条）；让 guard 在主;	
+r5_struct_ret	E0202	[E0202_VIEW_INVALIDATION] guard 取自局部主柄 o，经 return 带出后主柄在函数出口先于 guard 析构（next/05 §3.5 第 5 条）；让 g;	
+r5_struct_ret_bind	E0202	[E0202_VIEW_INVALIDATION] guard 取自局部主柄 o，经 return 带出后主柄在函数出口先于 guard 析构（next/05 §3.5 第 5 条）；让 g;	
+r5_inner_scope_ok	ok	none	
+r5_param_owner	W0201	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+r5_moved_guard	E0202	[E0202_VIEW_INVALIDATION] guard 取自局部主柄 o，经 return 带出后主柄在函数出口先于 guard 析构（next/05 §3.5 第 5 条）；让 g;	
+r5_weak_bound	obs	[W0201_GUARD_ESCAPE] guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿;	
+r8_alias	E0106	[E0106_READONLY_PARAM_MUTATION] 形参 `g`：只读 guard `borrow T` 不能经 `mut` 授权写——写权限随 `borrow(mut) T`；`borro;	
+r8_closure	E0106	[E0106_READONLY_PARAM_MUTATION] 形参 `g`：只读 guard `borrow T` 不能经 `mut` 授权写——写权限随 `borrow(mut) T`；`borro;	
+r8_own_ok	ok	none	
+r8_mutguard_ok	ok	none	

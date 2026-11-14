@@ -1,0 +1,15 @@
+struct In { n: i64 }
+struct S { v: i64, arr: [3]i64, i: In, name: String }
+struct T { v: i64 }
+struct Session { user_id: i64, name: String }
+struct W { h: handle S }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+struct Deep { b: Holder, c: i64 }
+struct Hold { slot: borrow T }
+struct HoldS { g: borrow Session }
+error EB { Y(i64) }
+fn sinkg(own g: borrow T) -> void {}
+fn consume(own h: Holder) -> void {}
+fn f(v: Vec<T>, i: i64) -> i64 { rcheck(v) { val g: borrow T = v[i]
+    val c: fn() -> i64 = fn[g]() -> i64 { return g.v }
+    return c() } }
