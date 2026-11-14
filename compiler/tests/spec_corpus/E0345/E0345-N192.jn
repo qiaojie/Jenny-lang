@@ -1,0 +1,16 @@
+// case: E0345-N192
+// spec: next/00 §3.4、core/04 §4（台账 D96 返工，用户 2026-11-14 裁定）：左侧是 `T? ! E` 的 `?.` 先经 `expr?` 传播，当前函数没有错误通道报 E0345（与 `T ! E` 同一套通道判定）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+impl S { fn m(self) -> i64 { return self.x * 10 } }
+struct W { s: S? }
+error EA { X(i64) }
+fn mkn(v: i64) -> S? ! EA {
+  if v < 0 { raise EA.X(v) }
+  if v == 0 { return null }
+  return S { x: v }
+}
+fn bad(v: i64) -> i64? { return mkn(v)?.x }

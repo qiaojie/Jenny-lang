@@ -1,0 +1,26 @@
+// case: E0345-N189
+// spec: next/00 §3.4、core/04 §4（台账 D96 返工，验收报告 M1）：语句位置的 `mk(v)?.x;` 与 `return mk(v)?.x` 同一套通道判定——当前函数没有错误通道报 E0345（原先零诊断，运行 illtyped）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { x: i64, t: String }
+struct Acc { n: i64 }
+impl S {
+  fn m(self) -> i64 { return self.x * 10 }
+  fn again(self) -> S ! EA { return S { x: self.x + 1, t: "b".to_string() } }
+}
+error EA { X(i64) }
+error EB { Y(i64) }
+fn mk(v: i64) -> S ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v, t: "a".to_string() }
+}
+fn mka(v: i64) -> S! {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v, t: "a".to_string() }
+}
+fn bad(v: i64) -> i64 {
+  mk(v)?.x;
+  return 1
+}

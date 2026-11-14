@@ -1,0 +1,16 @@
+module lib.a
+pub struct S { pub x: i64 }
+pub error EA { X(i64) }
+impl S {
+  pub fn m(self) -> i64 { return self.x * 10 }
+  pub fn again(self) -> S ! EA { return S { x: self.x + 1 } }
+}
+pub fn mk(v: i64) -> S ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v }
+}
+// 依赖体里的 `?.`：字段、方法、链都落在 `T ! E` 上，由 `a` 自己的检查去糖，运行时被主模块调用
+pub fn fld(v: i64) -> i64 ! EA { return mk(v)?.x }
+pub fn call(v: i64) -> i64 ! EA { return mk(v)?.m() }
+pub fn chain(v: i64) -> i64 ! EA { return mk(v)?.again()?.x }
+pub fn chainm(v: i64) -> i64 ! EA { return mk(v)?.again()?.m() }

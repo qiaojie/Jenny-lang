@@ -4424,31 +4424,67 @@ export function checkDeclRules(
    * 同一节点多次求值时后写的覆盖先写的；缺口与分歧由 tools/ty_audit.ts 统计。
    */
   /**
-   * D96（next/00 §3.4，用户 2026-11-12 裁定选项 ①）：`?.` 按左侧静态类型分派。
-   * 左侧是 `T ! E`：`x?.f` / `x?.m(…)` 是“先 `?` 传播、再访问成员”，提交阶段把 `OptChainExpr` 节点原地改成
-   * `FieldExpr(PropagateExpr(x), f)`，此后通道相容（R5a）、成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，
-   * 没有第二套规则；下游（`borrow_cfg`、`gen`）看到的就是去糖后的树。左侧是 `T?` 时仍是可空链（R5c）。
-   * 去糖由类型决定，解析器不猜。写节点经 `effect`：探阶段（`probeType`）不执行，返回不变（探阶段的结果只作提示，提交阶段的
-   * `synth` / `checkRules` 入口会去糖后再定型；方法调用的 callee 也是经 `synth(callee)` 递归到这里）。
+   * D96（next/00 §3.4，用户 2026-11-12 裁定选项 ①；`T? ! E` 左侧用户 2026-11-14 裁定）：`?.` 按左侧静态类型分派。
+   *
+   * 规则只有一处：左侧静态类型是 `T ! E` 时，`x?.f` / `x?.m(…)` 就是“先 `?` 传播、再访问成员”，节点原地改成
+   * `FieldExpr(PropagateExpr(x), f)`（调用时 `CallExpr` 的 callee 随之是 `FieldExpr`）；左侧是 `T? ! E` 时先传播得到 `T?`，
+   * 之后仍是可空链：节点保持 `OptChainExpr`，只把 `x` 换成 `PropagateExpr(x)`。左侧是 `T?` 时就是可空链（R5c，`?.` 不接调用 E0351）。
+   * 此后通道相容（R5a）、成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，没有第二套规则。
+   *
+   * 不变式：提交阶段，任何一个 `OptChainExpr`，在它被定型（`synth`）、检查（`check`、`checkRules`）之前，左侧是 `T ! E` / `T? ! E` 的
+   * 都已按上面改写。做法是 `settleOptChains`：三个入口（`synth`、`check`、`checkRules`）一进来就对整棵操作数子树（不跨绑定构造）
+   * **由内向外**一次改写完；改写由类型决定、幂等（改写后左侧不再是 `T ! E`）；入口先于任何对子节点 `kind` 的读取（成员调用、
+   * 迭代源、接收者形态等），所以不存在“看到未去糖的 `?.`”的路径。跨绑定构造（闭包、`if` / `match` / `catch` 壳）的子树由壳自己的入口
+   * 再进入时处理，那时 `env` 已经带上绑定。去糖由类型决定，解析器不猜。写节点经 `effect`：探阶段（`probeType`）不执行，
+   * 探阶段的结果只作提示。
    */
   function classifyOptChain(o: Extract<Expr, { kind: "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): "result" | "result-nullable" | "other" {
     const t = expandTypeAlias(synth(o.target, env));
     if (t === null || t === undefined || t.kind !== "TypeResult") return "other";
     return expandTypeAlias(t.ok)?.kind === "TypeNullable" ? "result-nullable" : "result";
   }
-  function normalizeOptChain(e: Expr, env: ReadonlyMap<string, TypeExpr>): void {
-    if (e.kind !== "OptChainExpr" || classifyOptChain(e, env) !== "result") return;
-    const target = e.target;
+  function rewriteOptChain(o: Extract<Expr, { kind: "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): void {
+    const k = classifyOptChain(o, env);
+    if (k === "other") return;
+    const target = o.target;
     effect(() => {
-      const m = e as unknown as { kind: string; target: Expr };
-      m.kind = "FieldExpr";
+      const m = o as unknown as { kind: string; target: Expr };
+      if (k === "result") m.kind = "FieldExpr";
       m.target = { kind: "PropagateExpr", inner: target, span: target.span } as Expr;
     });
   }
+  /** 不变式的断言：提交阶段走到这里的 `?.` 左侧不能还是 `T ! E`（入口去糖漏了就是内部错误，不静默当可空链放行） */
+  function assertSettled(o: Extract<Expr, { kind: "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): void {
+    if (probing()) return;
+    if (classifyOptChain(o, env) !== "other") {
+      throw new Error(`内部错误：\`?.\` 左侧是 \`T ! E\` 却未去糖就进入检查（${o.span.file}:${o.span.startLine}）`);
+    }
+  }
+  /** 另起绑定域的表达式：子树的 `env` 与外层不同，不在这里改写（由壳的入口再进入时处理） */
+  const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || shellOf(x) !== null;
+  function settleOptChains(root: Expr, env: ReadonlyMap<string, TypeExpr>): void {
+    if (probing()) return;
+    const visit = (x: unknown): void => {
+      if (x === null || typeof x !== "object") return;
+      if (Array.isArray(x)) { for (const y of x) visit(y); return; }
+      const o = x as { kind?: unknown };
+      if (typeof o.kind === "string") {
+        if (!EXPR_KINDS.has(o.kind)) return; // 类型、模式、语句：不是操作数
+        const ex = x as Expr;
+        if (bindsOwnScope(ex)) return;
+        for (const k in ex) if (!NON_CHILD_KEYS.has(k)) visit((ex as unknown as Record<string, unknown>)[k]);
+        if (ex.kind === "OptChainExpr") rewriteOptChain(ex, env);
+        return;
+      }
+      // 没有 kind 的容器（实参项 `{ value }`、字段初值 `{ name, value }` 等）：继续往里找
+      for (const k in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(k)) visit((x as Record<string, unknown>)[k]);
+    };
+    visit(root);
+  }
 
   function synth(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
-    // D96：`?.` 左侧是 `T ! E` 时去糖成“传播后访问成员”，其余按可空链（探阶段用同形副本，提交阶段原地去糖，见 normalizeOptChain）
-    normalizeOptChain(e, env);
+    // D96：入口先去糖（见 settleOptChains 的不变式）
+    settleOptChains(e, env);
     const t = synthRaw(e, env);
     effect(() => {
       tyWriteAudit.cb?.(e, e.ty, t);
@@ -7018,6 +7054,7 @@ export function checkDeclRules(
    * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
    */
   function checkRules(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+    settleOptChains(e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
     checkRulesAt(e, expected0, env);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
   }
@@ -7387,14 +7424,12 @@ export function checkDeclRules(
           }
         }
         // R5c（next/00 §3.4）：`?.` 只支持字段访问，`p?.m(...)` / `p?.f(x)` 报专用码，不再落入 E0348；宿主照常检查
-        // D96：左侧是 `T ! E` 的 `?.` 已在 checkRules 入口去糖成字段 / 方法调用；走到这里的是 `T?`（E0351）、`T? ! E`（规范未定，失败关闭
-        // E0348）或左侧类型推不出（失败关闭 E0348，不猜）
+        // D96：左侧是 `T ! E` 的 `?.` 在入口已去糖成字段 / 方法调用（`T? ! E` 先传播成 `T?`）；走到这里的左侧是 `T?`（E0351）或类型推不出
+        // （失败关闭 E0348，不猜）。左侧仍是 `T ! E` 说明入口去糖有漏——内部错误，不静默放行
         if (e.callee.kind === "OptChainExpr") {
-          const optKind = classifyOptChain(e.callee, env);
-          const tt = optKind === "other" ? expandTypeAlias(synth(e.callee.target, env)) : null;
-          if (optKind === "result-nullable") {
-            diag(E0348, `\`?.\` 的左侧是 \`T? ! E\`：先传播得到 \`T?\` 之后接成员，规范没有规定是可空链还是报错，检查器不猜（失败关闭）`, e.callee.span);
-          } else if (optKind === "other" && (tt === null || tt === undefined)) {
+          assertSettled(e.callee, env);
+          const tt = expandTypeAlias(synth(e.callee.target, env));
+          if (tt === null || tt === undefined) {
             // 直接报 E0348，不经 reportUnprovable：外部成员那条路径会按“外部例外”跳过，而这里的 `?.` 调用本身没有定型，放行会让覆盖不变式断言
             diag(E0348, `\`?.\` 的左侧类型在本位置推不出（检查器能力缺口）：给左侧加显式标注，或先判空 / 先传播再访问；检查器不猜 \`?.\` 是可空链还是传播`, e.callee.span);
           } else {
@@ -7856,11 +7891,7 @@ export function checkDeclRules(
         return;
       }
       case "OptChainExpr": {
-        if (classifyOptChain(e, env) === "result-nullable") {
-          diag(E0348, `\`?.\` 的左侧是 \`T? ! E\`：先传播得到 \`T?\` 之后接成员，规范没有规定是可空链还是报错，检查器不猜（失败关闭）`, e.span);
-          checkRules(e.target, null, env);
-          return;
-        }
+        assertSettled(e, env);
         checkRules(e.target, null, env); checkFieldAccess(e, env); return;
       }
       case "DivergeExpr":
@@ -8073,6 +8104,7 @@ export function checkDeclRules(
    * 后规则检查（checkRules）。推不出类型的 E0348 挂起到整趟结束再结算（台账 D17）。
    */
   function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
+    settleOptChains(e, env); // D96：值位入口，先于下面对节点 kind 的任何读取
     // S5b1-8（台账 D33）：自检模式下，同一趟检查先在探阶段以真实 env 的副本跑一遍，断言零效应
     if (probeInvariantCheck.on && !probing()) {
       probeGuard(e, () => checkNode(e, want, new Map(env), where));

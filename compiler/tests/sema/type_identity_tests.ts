@@ -219,3 +219,16 @@ test("P-20 typeid：主柄 handle(own) S 与弱柄 handle S 是两个类型（�
   assert.equal(keys[0], keys[2], "同为 handle(own) S 的两处写法身份键相同");
   assert.ok(keys[0]!.startsWith("handle_own<") && keys[1]!.startsWith("handle<"), `${keys[0]} / ${keys[1]}`);
 });
+
+test("D96 依赖包：依赖模块里 `T ! E` 上的 `?.f` / `?.m()` / 链各自去糖，主模块调用并断言出错路径与正常路径；主模块对依赖里 `T ! E` 值的 `?.` 链也成立；`check` 与 `run` 都过", () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "d96_dep_optchain");
+  const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const c = spawnSync(process.execPath, ["src/jenny.ts", "check", join(dir, "case.jn")], { cwd: compilerDir, encoding: "utf8" });
+  assert.equal(c.status, 0, c.stdout + c.stderr);
+  assert.match(c.stdout, /零诊断通过/);
+  const r = jennyRun(join(dir, "case.jn"), ["--all"]);
+  assert.deepEqual(r.unsupported, []);
+  const names = r.outcomes.map((o) => o.name).sort();
+  for (const n of ["dep_fld", "dep_call", "dep_chain", "dep_here"]) assert.ok(names.includes(n), `${n} 未被驱动：${names.join(",")}`);
+  assert.ok(r.outcomes.every((o) => o.kind === "pass"), JSON.stringify(r.outcomes));
+});

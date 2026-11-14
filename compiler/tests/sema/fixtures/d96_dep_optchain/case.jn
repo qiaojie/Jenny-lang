@@ -1,0 +1,23 @@
+module case
+import lib.a
+
+fn dep_fld() -> void {
+  assert((a.fld(3) catch -9) == 3)
+  assert((a.fld(-1) catch -9) == -9)
+}
+fn dep_call() -> void {
+  assert((a.call(3) catch -9) == 30)
+  assert((a.call(-1) catch -9) == -9)
+}
+fn dep_chain() -> void {
+  assert((a.chain(3) catch -9) == 4)
+  assert((a.chain(-1) catch -9) == -9)
+  assert((a.chainm(3) catch -9) == 40)
+  assert((a.chainm(-1) catch -9) == -9)
+}
+// 主模块自己对依赖里 `T ! E` 值的 `?.`（跨包的左侧类型）
+fn here(v: i64) -> i64 ! a.EA { return a.mk(v)?.again()?.m() }
+fn dep_here() -> void {
+  assert((here(3) catch -9) == 40)
+  assert((here(-1) catch -9) == -9)
+}

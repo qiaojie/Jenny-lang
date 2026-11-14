@@ -3070,6 +3070,158 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+// ---- `?.` 去糖矩阵（S2.2-2 第 1 批 `D96`，返工 T-20261114-s2-2-2-batch1-rework） ----------------
+//
+// 不变式：左侧静态类型是 `T ! E` 的 `?.`，在它被定型或检查之前已经去糖，且去糖出来的传播一定过通道相容检查。
+// 维度：位置（11）× 当前函数返回类型（6）× 形态（字段 / 方法 / 链 / 括号链）× 来源（`T ! EA`、`T!`）。
+// 期望：通道相容的零诊断、运行结果可区分（正常路径与出错路径都断言）；没有通道或不相容的报 E0345；任何一格都不得出现 E0351 / E0348。
+// 观察量：g(v, mut acc) 的返回值与 acc.n（语句位置里 `X;` 之后才 `acc.n += 1`，出错路径不增）；f 把正常路径返回值 p、
+// 出错路径返回值 q（catch -9）和 acc.n 编成一个数。
+
+interface OcRet { readonly id: string; readonly ret: string; /** 有错误通道 */ readonly chan: "none" | "EA" | "EB" | "any"; readonly value: boolean }
+const OC_RETS: readonly OcRet[] = [
+  { id: "plain", ret: ` -> i64`, chan: "none", value: true },
+  { id: "unit", ret: ``, chan: "none", value: false },
+  { id: "void_EA", ret: ` -> void ! EA`, chan: "EA", value: false },
+  { id: "i64_EA", ret: ` -> i64 ! EA`, chan: "EA", value: true },
+  { id: "i64_EB", ret: ` -> i64 ! EB`, chan: "EB", value: true },
+  { id: "i64_any", ret: ` -> i64!`, chan: "any", value: true },
+];
+
+/** 来源 `T ! EA`（src=ea）能否进当前通道；`T!`（src=any）只能进 `i64!`（AnyError 不收窄） */
+function ocCompat(src: "ea" | "any", ch: OcRet["chan"]): boolean {
+  return src === "ea" ? ch === "EA" || ch === "any" : ch === "any";
+}
+
+interface OcForm { readonly id: string; readonly src: "ea" | "any"; /** v 的函数 → 表达式文本 */ readonly x: (v: string) => string; /** v=3 时的值 */ readonly val: number; readonly chain: boolean }
+
+function ocForms(): OcForm[] {
+  const out: OcForm[] = [];
+  for (const [sid, mkf] of [["ea", "mk"], ["any", "mka"]] as const) {
+    out.push({ id: `${sid}_f`, src: sid, x: (v) => `${mkf}(${v})?.x`, val: 3, chain: false });
+    out.push({ id: `${sid}_m`, src: sid, x: (v) => `${mkf}(${v})?.m()`, val: 30, chain: false });
+  }
+  // 链（来源 `T ! EA`）：每个 again() 把 x 加 1；括号写法与不加括号等价
+  out.push({ id: "c2_f", src: "ea", x: (v) => `mk(${v})?.again()?.x`, val: 4, chain: true });
+  out.push({ id: "c2_m", src: "ea", x: (v) => `mk(${v})?.again()?.m()`, val: 40, chain: true });
+  out.push({ id: "c3_f", src: "ea", x: (v) => `mk(${v})?.again()?.again()?.x`, val: 5, chain: true });
+  out.push({ id: "c3_m", src: "ea", x: (v) => `mk(${v})?.again()?.again()?.m()`, val: 50, chain: true });
+  out.push({ id: "p2_f", src: "ea", x: (v) => `((mk(${v})?).again()?).x`, val: 4, chain: true });
+  out.push({ id: "p2_m", src: "ea", x: (v) => `((mk(${v})?).again()?).m()`, val: 40, chain: true });
+  out.push({ id: "p3_f", src: "ea", x: (v) => `(((mk(${v})?).again()?).again()?).x`, val: 5, chain: true });
+  out.push({ id: "p3_m", src: "ea", x: (v) => `(((mk(${v})?).again()?).again()?).m()`, val: 50, chain: true });
+  return out;
+}
+
+interface OcPos {
+  readonly id: string;
+  /** 是否需要有值的返回类型 */
+  readonly needValue: boolean;
+  /** 渲染函数体；x 是表达式文本（v 为形参名），value=当前返回类型有值 */
+  readonly body: (x: (v: string) => string, value: boolean, chan: boolean) => string[];
+  /** 正常路径返回值（value=true 时）：null 表示 x 的值本身 */
+  readonly rv: number | null;
+  /** 正常路径 acc.n 的增量 */
+  readonly incs: number;
+}
+
+const OC_POS: readonly OcPos[] = [
+  { id: "stmt", needValue: false, rv: 7, incs: 1, body: (x, val) => [`${x("v")};`, `acc.n = acc.n + 1`, ...(val ? [`return 7`] : [])] },
+  { id: "stmt_if", needValue: false, rv: 7, incs: 1, body: (x, val) => [`if v > -5 { ${x("v")}; }`, `acc.n = acc.n + 1`, ...(val ? [`return 7`] : [])] },
+  { id: "stmt_while", needValue: false, rv: 7, incs: 1, body: (x, val) => [`var i: i64 = 0`, `while i < 1 { ${x("v")}; i = i + 1 }`, `acc.n = acc.n + 1`, ...(val ? [`return 7`] : [])] },
+  { id: "stmt_match", needValue: false, rv: 7, incs: 1, body: (x, val) => [`match v { _ -> { ${x("v")}; } }`, `acc.n = acc.n + 1`, ...(val ? [`return 7`] : [])] },
+  // 闭包体：闭包有自己的返回类型（与外层同一通道），外层把它的结果带出去
+  {
+    id: "stmt_closure", needValue: false, rv: 7, incs: 1,
+    body: (x, val, chan) => {
+      const cret = val ? ` -> i64` : ` -> void`;
+      return [
+        `val c = fn[](w: i64)${cret}@@CH@@ { ${x("w")}; ${val ? "return 7 " : ""}}`,
+        val ? `val r: i64 = c(v)${chan ? "?" : ""}` : `c(v)${chan ? "?" : ""}`,
+        `acc.n = acc.n + 1`,
+        ...(val ? [`return r`] : []),
+      ];
+    },
+  },
+  { id: "tail", needValue: true, rv: null, incs: 0, body: (x) => [`val r: i64 = if v > -5 { ${x("v")} } else { 0 }`, `return r`] },
+  { id: "return", needValue: true, rv: null, incs: 0, body: (x) => [`return ${x("v")}`] },
+  { id: "arg", needValue: false, rv: null, incs: 1, body: (x, val) => [`val r: i64 = id(${x("v")})`, `acc.n = acc.n + 1`, ...(val ? [`return r`] : [])] },
+  { id: "bind", needValue: false, rv: null, incs: 1, body: (x, val) => [`val r: i64 = ${x("v")}`, `acc.n = acc.n + 1`, ...(val ? [`return r`] : [])] },
+  { id: "assign", needValue: false, rv: null, incs: 1, body: (x, val) => [`var r: i64 = 0`, `r = ${x("v")}`, `acc.n = acc.n + 1`, ...(val ? [`return r`] : [])] },
+  { id: "cond", needValue: false, rv: 7, incs: 1, body: (x, val) => [`if ${x("v")} > 0 { acc.n = acc.n + 1 }`, ...(val ? [`return 7`] : [])] },
+];
+
+function optChainCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const prelude = [
+    `struct S { x: i64, t: String }`,
+    `struct Acc { n: i64 }`,
+    `error EA { X(i64) }`,
+    `error EB { Y(i64) }`,
+    `impl S {`,
+    `  fn m(self) -> i64 { return self.x * 10 }`,
+    `  fn again(self) -> S ! EA { return S { x: self.x + 1, t: "b".to_string() } }`,
+    `}`,
+    `fn id(a: i64) -> i64 { return a }`,
+    `fn mk(v: i64) -> S ! EA {`,
+    `  if v < 0 { raise EA.X(v) }`,
+    `  return S { x: v, t: "a".to_string() }`,
+    `}`,
+    `fn mka(v: i64) -> S! {`,
+    `  if v < 0 { raise EA.X(v) }`,
+    `  return S { x: v, t: "a".to_string() }`,
+    `}`,
+  ];
+  for (const form of ocForms()) {
+    for (const pos of OC_POS) {
+      for (const r of OC_RETS) {
+        if (pos.needValue && !r.value) continue;
+        // 链与括号链只配 EA 通道的几种返回类型，避免组合爆炸（链的位置覆盖由 return / stmt 两个位置完成）
+        if (form.chain && !["stmt", "return", "arg", "stmt_closure"].includes(pos.id)) continue;
+        const compat = ocCompat(form.src, r.chan);
+        const chanText = r.chan === "none" ? "" : r.chan === "any" ? "!" : ` ! ${r.chan}`;
+        const lines = pos.body(form.x, r.value, r.chan !== "none").map((l) => l.replace("@@CH@@", chanText.startsWith(" !") ? chanText : chanText === "!" ? "!" : ""));
+        const g = [`fn g(v: i64, mut acc: Acc)${r.ret} {`, ...lines.map((l) => `  ${l}`), `}`];
+        const id = `OC/${form.id}/${pos.id}/${r.id}`;
+        if (!compat) {
+          const text = [...prelude, ...g].join("\n");
+          out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0345", forbid: ["E0351", "E0348"] }, unit: unitOf(`rule/${id}`, text) });
+          continue;
+        }
+        const rv = pos.rv ?? form.val;
+        const f = r.value
+          ? [
+              `fn f() -> i64 {`,
+              `  var a = Acc { n: 0 }`,
+              `  val p: i64 = g(3, mut a) catch -9`,
+              `  val q: i64 = g(-1, mut a) catch -9`,
+              `  return p * 10000 + a.n * 100 + (q + 50)`,
+              `}`,
+            ]
+          : [
+              `fn f() -> i64 {`,
+              `  var a = Acc { n: 0 }`,
+              `  g(3, mut a) catch {}`,
+              `  g(-1, mut a) catch {}`,
+              `  return a.n`,
+              `}`,
+            ];
+        const expectRet = r.value ? String(rv * 10000 + pos.incs * 100 + 41) : String(pos.incs);
+        const text = [...prelude, ...g, ...f].join("\n");
+        out.push({ cell: { id, source: text, expect: "accept", expectRet, forbid: ["E0351", "E0348", "E0345"] }, unit: unitOf(`rule/${id}`, text) });
+      }
+    }
+  }
+  // 链中段通道不相容：`mk(v)?.toB()?.x` 里 `toB` 的通道是 EB，进 `! EA` 报 E0345（括号写法同判）
+  const mid = (x: string): { cell: Cell; unit: Unit } => {
+    const text = [...prelude, `impl S { fn toB(self) -> S ! EB { return S { x: self.x, t: "c".to_string() } } }`, `fn g(v: i64) -> i64 ! EA { return ${x} }`].join("\n");
+    const id = `OC/mid_${x.includes("(mk(v)?)") ? "paren" : "plain"}`;
+    return { cell: { id, source: text, expect: "reject", expectCode: "E0345", forbid: ["E0351", "E0348"] }, unit: unitOf(`rule/${id}`, text) };
+  };
+  out.push(mid(`mk(v)?.toB()?.x`), mid(`((mk(v)?).toB()?).x`));
+  return out;
+}
+
 // ---- 已知缺口（基线 @S2.1b-0 合并后） -----------------------------------------
 //
 // 登记格式：<矩阵>/<id>，存 tools/soundness_matrix.known.json。
@@ -3213,12 +3365,22 @@ function main(argv: readonly string[]): number {
   }
 
   const empty = { results: [] as Verdict[], bad: [] as Verdict[], skipped: [] as Verdict[] };
+  // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
+  const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
+  if (showId !== undefined) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells()]) {
+      if (!cell.id.includes(showId)) continue;
+      const { verdict, codes } = checkerVerdict(unit);
+      console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
+    }
+    return 0;
+  }
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
   const type = only === undefined || only === "type"
     ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", ruleCells(), verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

@@ -1,0 +1,35 @@
+// case: E0351-P5
+// spec: next/00 §3.4、core/04 §4（台账 D96 返工，用户 2026-11-14 裁定）：左侧是 `T? ! E`：先 `?` 传播得到 `T?`，之后接可空链——`mkn(v)?.x` 与 `(mkn(v)?)?.x` 等价，结果 `i64?`；有值、null、出错三条路径都断言
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+impl S { fn m(self) -> i64 { return self.x * 10 } }
+struct W { s: S? }
+error EA { X(i64) }
+fn mkn(v: i64) -> S? ! EA {
+  if v < 0 { raise EA.X(v) }
+  if v == 0 { return null }
+  return S { x: v }
+}
+fn viaField(v: i64) -> i64? ! EA { return mkn(v)?.x }
+fn viaParen(v: i64) -> i64? ! EA { return (mkn(v)?)?.x }
+fn viaStmt(v: i64) -> void ! EA { mkn(v)?.x; }
+fn go() -> i64 {
+  val a: i64? = viaField(3) catch null
+  assert((a ?? -9) == 3)
+  val b: i64? = viaField(0) catch 5
+  assert(b == null)
+  val c: i64? = viaField(-1) catch 5
+  assert((c ?? -9) == 5)
+  val d: i64? = viaParen(3) catch null
+  assert((d ?? -9) == 3)
+  val e: i64? = viaParen(0) catch 5
+  assert(e == null)
+  val f: i64? = viaParen(-1) catch 5
+  assert((f ?? -9) == 5)
+  viaStmt(3) catch {}
+  viaStmt(-1) catch {}
+  return 1
+}

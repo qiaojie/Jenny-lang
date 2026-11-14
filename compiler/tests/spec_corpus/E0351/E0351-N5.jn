@@ -1,0 +1,16 @@
+// case: E0351-N5
+// spec: next/00 §3.4、core/04 §4（台账 D96 返工，用户 2026-11-14 裁定）：左侧是 `T? ! E`：先传播得到 `T?` 之后是可空链，可空链只接字段——`mkn(v)?.m()` 报 E0351（与 `T?` 上 `?.m()` 同判）
+// expect: E0351
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+impl S { fn m(self) -> i64 { return self.x * 10 } }
+struct W { s: S? }
+error EA { X(i64) }
+fn mkn(v: i64) -> S? ! EA {
+  if v < 0 { raise EA.X(v) }
+  if v == 0 { return null }
+  return S { x: v }
+}
+fn bad(v: i64) -> i64? ! EA { return mkn(v)?.m() }
