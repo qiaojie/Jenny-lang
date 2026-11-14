@@ -1,0 +1,13 @@
+// case: E0202-N36
+// spec: next/05 §1.5 第 2 条（P20-R3，S2.2-2）：窄化区内 `own o` 移交报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn eat(own x: handle(own) S) -> void {}
+fn f(own o: handle(own)? S) -> void {
+  if o != null {
+    eat(own o)
+  }
+}

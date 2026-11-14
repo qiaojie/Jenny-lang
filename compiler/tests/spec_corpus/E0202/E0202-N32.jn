@@ -1,0 +1,16 @@
+// case: E0202-N32
+// spec: next/05 §3.5 第 5 条（P20-R5，S2.2-2）：局部主柄声明在分支臂块内，guard 经块尾表达式流出该块，E0202；`else` 臂用形参主柄的 guard 不受影响
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn f(flag: bool, p: handle T) -> i64 ! HandleError {
+  val g: borrow T = if flag {
+    val o: handle(own) T = new handle T { v: 1 }
+    o.get()?
+  } else {
+    p.get()?
+  }
+  return g.v
+}

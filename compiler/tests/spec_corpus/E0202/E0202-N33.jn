@@ -1,0 +1,13 @@
+// case: E0202-N33
+// spec: next/05 §3.5 第 4 条（S2.2-2）：声明在主柄之前的 guard 槽比主柄长寿，把取自该主柄的 guard 赋给它报 E0202（LIFO：主柄先于槽析构）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn f(p: handle T) -> i64 ! HandleError {
+  var g: borrow T = p.get()?
+  val o: handle(own) T = new handle T { v: 1 }
+  g = o.get()?
+  return g.v
+}

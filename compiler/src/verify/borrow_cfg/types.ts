@@ -250,6 +250,50 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
   }
 }
 
+/**
+ * 类型里是否含 guard（`borrow T` / `borrow(mut) T`，直接是、或经结构体字段 / 枚举载荷 / 类型实参 / 元组 / 数组 / 可空含有）：
+ * 带着 guard 的值离开持有位置时要查逃逸（next/05 §5.2、§3.5）。句柄本身不算 guard
+ */
+export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): boolean {
+  if (ty === null) return false;
+  switch (ty.kind) {
+    case "unknown":
+    case "slice":
+    case "closure":
+      return false;
+    case "star":
+    case "nullable":
+      return containsGuard(model, ty.inner, seen);
+    case "array":
+      return containsGuard(model, ty.elem, seen);
+    case "tuple":
+      return ty.items.some((t) => containsGuard(model, t, seen));
+    case "name": {
+      if (ty.name === GUARD_READ || ty.name === GUARD_MUT) return true;
+      if (isRefSentinel(ty.name)) return false;
+      if (ty.args.some((a) => containsGuard(model, a, seen))) return true;
+      if (seen.has(ty.name)) return false;
+      const st = model.structs.get(ty.name);
+      if (st !== undefined) {
+        seen.add(ty.name);
+        const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
+        const r = st.fields.some((f) => containsGuard(model, env !== undefined ? subst(f.ty, env) : f.ty, seen));
+        seen.delete(ty.name);
+        return r;
+      }
+      const en = model.enums.get(ty.name);
+      if (en !== undefined) {
+        seen.add(ty.name);
+        const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
+        const r = en.variants.some((v) => v.payload.some((t) => containsGuard(model, env !== undefined ? subst(t, env) : t, seen)));
+        seen.delete(ty.name);
+        return r;
+      }
+      return false;
+    }
+  }
+}
+
 export function needsDrop(model: BcModule, ty: CoreType | null): boolean {
   return storageClass(model, ty) !== "trivial";
 }

@@ -1,0 +1,12 @@
+// case: W0201-N2
+// spec: next/05 §5.2（S2.2-2）：guard 先绑定再经 `return g` 带出（来源是形参弱柄，词法不可判），默认警告 W0201
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+fn checkout(h: handle Session) -> borrow Session ! HandleError {
+  val g: borrow Session = h.get()?
+  return g
+}

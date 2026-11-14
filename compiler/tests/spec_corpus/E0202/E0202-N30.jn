@@ -1,0 +1,12 @@
+// case: E0202-N30
+// spec: next/05 §3.5 第 5 条（P20-R5，S2.2-2）：guard 先绑定到局部再 `return g`，来源仍是局部主柄，同样 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn escape() -> borrow T ! HandleError {
+  val o: handle(own) T = new handle T { v: 1 }
+  val g: borrow T = o.get()?
+  return g
+}

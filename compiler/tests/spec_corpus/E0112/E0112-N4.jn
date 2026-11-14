@@ -1,0 +1,8 @@
+// case: E0112-N4
+// spec: next/09、next/05 §5.2（S2.2-2）：`@safe` 无申明文字——参数形态不符（必填字符串），报 E0112（`@safe` 转现行后不再有 E0109 门禁）
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@safe
+fn bad() {}

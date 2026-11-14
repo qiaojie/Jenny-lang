@@ -291,7 +291,7 @@ test("1C 反例：属性按 next/09 校验（未登记 / 退役 / 位置 / 参�
   assert.deepEqual(ok.diagnostics, [], fmtDiags(ok.diagnostics));
   const fn = ok.ast.items[0];
   assert.ok(fn.kind === "FnDecl" && fn.attrs.length === 1 && fn.vis === "pub", "属性在可见性之前");
-  assert.equal(featureGate(ok.ast).filter((g) => g.production === "Attribute").length, 2, "@safe / @tls 为 vnext");
+  assert.equal(featureGate(ok.ast).filter((g) => g.production === "Attribute").length, 1, "只有 @tls 仍为 vnext（@safe 随 S2.2-2 转现行，门禁放开）");
 });
 
 test("1C 反例：具名函数形参仍须写类型；static 须写类型与初始化式", () => {

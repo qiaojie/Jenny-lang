@@ -1,0 +1,12 @@
+// case: E0106-P7
+// spec: next/05 §4.1（P20-R8，S2.2-2，E0106-N23 的成对正例）：`borrow T` 形参只允许默认只读借入或 `own` 易主；`borrow(mut) T` 形参的 `mut` / `own` 授权照常
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { v: i64 }
+fn byDefault(g: borrow S) -> i64 { return g.v }
+fn byOwn(own g: borrow S) -> i64 { return g.v }
+fn mutWrite(mut g: borrow(mut) S) -> void { g.v = 1 }
+fn ownWrite(own g: borrow(mut) S) -> void { g.v = 2 }

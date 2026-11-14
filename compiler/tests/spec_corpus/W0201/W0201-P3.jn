@@ -1,0 +1,27 @@
+// case: W0201-P3
+// spec: next/05 §5.2（S2.2-2）：不逃逸的 guard 不报 W0201——区间内用完、传给形参、读出标量返回、`.await` 之前 `drop g`、`.await` 之后才取 guard
+// expect: -
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+async fn tick() -> void ! AnyError {}
+fn show(n: borrow Session) -> i64 { return n.user_id }
+fn local(h: handle Session) -> i64 ! HandleError {
+  val g: borrow Session = h.get()?
+  return show(g) + g.user_id
+}
+async fn dropped(h: handle Session) -> i64 ! AnyError {
+  val g: borrow Session = h.get()?
+  val n: i64 = g.user_id
+  drop g
+  tick().await?
+  return n
+}
+async fn after(h: handle Session) -> i64 ! AnyError {
+  tick().await?
+  val g: borrow Session = h.get()?
+  return g.user_id
+}

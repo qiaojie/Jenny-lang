@@ -41,7 +41,7 @@
 | `E0103` | `E0103_FORBIDDEN_RUST_CAST_AS` | E | 现行 | next/00 §1.3 | 出现 `x as T` 截断转换（已实现） |
 | `E0104` | `E0104_MISSING_FUNCTION_IMPLEMENTATION` | E | 现行 | surface/02 §1 | `.jni` 声明的 `pub fn` / `pkg fn` 在配对 `.jn` 中无函数体（已实现） |
 | `E0105` | `E0105_PARSE_ERROR` | E | 现行 | next/00 附录 A、§1.7 | 词法 / 语法错误，含构造器参数表取值与顺序错误；按文件种类分 `.jn` / `.jni` 两个变体名（§3）（已实现） |
-| `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§4.2 | 经只读形参 / 只读借用绑定修改，或 `mut` 命中已借用位置（已实现直线情形）；句柄 guard 变体：形参写 `mut g: borrow T`（只读守卫不能经 `mut` 授权写，`borrow T` 形参只允许默认只读借入或 `own` 易主；next/05 §4.1，`P20-R8`，随 S2.2-2 落地） |
+| `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§4.2 | 经只读形参 / 只读借用绑定修改，或 `mut` 命中已借用位置（已实现直线情形）；句柄 guard 变体：形参写 `mut g: borrow T`（只读守卫不能经 `mut` 授权写，`borrow T` 形参只允许默认只读借入或 `own` 易主；next/05 §4.1，`P20-R8`，2026-11-14 `S2.2-2` 落地；声明处就报，不等写入） |
 | `E0107` | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | E | 现行 | next/00 §1.3 | 写出 `Option<T>` / `Result<T, E>` 显式枚举名（已实现） |
 | `E0108` | `E0108_MISSING_ENSURES_FIELD_MUTATION` | E | 现行 | surface/02 §3 | 修改字段的 `pub fn (mut self)` 缺 `ensures`（已实现） |
 | `E0109` | `E0109_DEFERRED_FEATURE_NOT_IN_MVP` | E | 现行 | next/00 附录 A（产生式 tier）、MVP 计划 §3.2 | 使用 MVP 范围外（`vnext`）的构造（已实现） |
@@ -50,7 +50,7 @@
 | `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0113` | `E0113_PIPE_MULTIPLE_PLACEHOLDERS` | E | 现行 | next/00 §8.1 | 管道右侧实参表出现多于一个 `_` 占位（解析阶段报出；2026-11-08 S5b0-5 落地，台账 D24） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
-| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，随 S2.2-2 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议 |
+| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，2026-11-14 `S2.2-2` 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议 |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1、§3.3a | 视图驻留于比其 Origin 更长寿的位置；`mut` 去向混入非法令牌（2026-10-28 B3）；句柄与 guard 的载荷是视图（`handle []T`、`handle(own) str`、`borrow(mut) []T`，next/00 §1.7.1 矩阵“视图”列，2026-11-12 `S2.2-1`，台账 D89） |
 | `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`）；析构点等于一次对 `DropEff(T)` 的调用（P-20 §3.4，core/04 §5.2）：持有带析构钩子（含经 `handle(own) U`、`heap U`、容器成员递归可达）的值的函数，其析构点上钩子的能力标签并入推导集，诊断指出析构点与钩子所在类型 |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |

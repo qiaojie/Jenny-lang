@@ -1,0 +1,13 @@
+// case: E0335-N6
+// spec: next/05 §5.3（非树宿主：`gc` 对象类型须 ¬TreeOnly；S2.2-2 第 6 项核对：随 `gc` 域放开，归属 S2.4）
+// expect: E0335
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+struct Cache { g: borrow Session }
+fn bad(h: handle Session) -> gc Cache ! HandleError {
+  val g: borrow Session = h.get()?
+  return new gc Cache { g: own g }
+}

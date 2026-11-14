@@ -1,0 +1,12 @@
+// case: E0202-N35
+// spec: next/05 §1.5 第 2 条（P20-R3，core/02 §4.3 窄化锁，S2.2-2）：`if o != null` 窄化为 `handle(own) T` 的区间内对 `o` 重新赋值报 E0202（与 `heap? T` 同构）
+// expect: E0202,E0345
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(own o: handle(own)? S) -> void {
+  if o != null {
+    o = null
+  }
+}

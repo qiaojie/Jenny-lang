@@ -1,7 +1,7 @@
 // case: W0201-N1
 // spec: next/05 §5.2
 // expect: W0201
-// mode: gap
+// mode: run
 // milestone: M5
 // vnext: true
 

@@ -1,0 +1,13 @@
+// case: W0201-N5
+// spec: next/05 §5.2（S2.2-2）：guard 存入更长寿的位置（形参的字段）默认警告 W0201
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+struct Hold { slot: borrow Session }
+fn store(h: handle Session, mut s: Hold) -> void ! HandleError {
+  val g: borrow Session = h.get()?
+  s.slot = own g
+}

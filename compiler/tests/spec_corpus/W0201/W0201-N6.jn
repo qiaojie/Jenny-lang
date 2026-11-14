@@ -1,0 +1,15 @@
+// case: W0201-N6
+// spec: next/05 §5.2（S2.2-2）：guard 跨越 `.await` 存活于续体帧，默认警告 W0201（`async` 属 vNext 门禁，须 `--allow-vnext`）
+// expect: W0201
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+async fn tick() -> void ! AnyError {}
+async fn bad(h: handle Session) -> i64 ! AnyError {
+  val g: borrow Session = h.get()?
+  tick().await?
+  return g.user_id
+}

@@ -13,7 +13,7 @@
 > **MVP 边界衔接**：MVP 无 `handle T`/`borrow T`；本卷引用 MVP 公理层条文（σ 状态机、级联析构、特征四分法）而不复制，凡冲突以 MVP 裁定为准。
 > **记号约定**：命名统一提案（[`docs/plan/backlog/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)）已于 2026-10-24 拍板并完成 N2 迁移：本卷记号为 `heap T`、`gc T`、`handle T`、`borrow T` / `borrow(mut) T`（旧写法 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` / `MutBorrowGuard<T>` 仅见于历史记录）。
 
-> **2026-11-12 门禁放开（`S2.2-1`）**：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 类型头、`new handle`、`rcheck` 围栏、`PlaceCall` 位置调用前缀不再被 E0109 门禁拦下，检查器给出完整类型：`new handle T { … }` 是 `handle(own) T`，`.weak()` / `get()` / `get_mut()` / `is_borrowed()` 的签名按 [next/10](./10_builtins_registry.md) 表 4（检查器的闭集表与登记逐项对照，`tests/builtins`），句柄不自动脱壳（`E0339`），`borrow T` 透明投射成员，主柄与弱柄、只读与写 guard 之间没有隐式转换（`E0345`），guard 拷贝 `E0211`、二次 `own` 移交 `E0201`，含 guard 的类型擦除为 `heap dyn` 或作句柄载荷报 `E0335`，载荷是视图报 `E0203`。guard 的接收者权限（经 guard 调 `mut self` / `own self`、写字段）在 `S2.2-1` 返工里补齐：只读 guard `borrow T` 不可写（`E0106`），写 guard 随绑定（`val` / 默认只读形参不可写，`var` / `mut` / `own` 可写），经任何 guard 调 `own self` 报 `E0211`，字段写入与方法调用共用同一处判定。**`rcheck` 与 `PlaceCall` 的检查规则（`E0326`、`E0227`、`W0201`、`@safe`、位置调用白名单）属 `S2.2-2`，在它落地前检查器对这两种写法失败关闭（`E0348`）；`jrt` 属 `S2.2-3`。**
+> **2026-11-12 门禁放开（`S2.2-1`）**：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 类型头、`new handle`、`rcheck` 围栏、`PlaceCall` 位置调用前缀不再被 E0109 门禁拦下，检查器给出完整类型：`new handle T { … }` 是 `handle(own) T`，`.weak()` / `get()` / `get_mut()` / `is_borrowed()` 的签名按 [next/10](./10_builtins_registry.md) 表 4（检查器的闭集表与登记逐项对照，`tests/builtins`），句柄不自动脱壳（`E0339`），`borrow T` 透明投射成员，主柄与弱柄、只读与写 guard 之间没有隐式转换（`E0345`），guard 拷贝 `E0211`、二次 `own` 移交 `E0201`，含 guard 的类型擦除为 `heap dyn` 或作句柄载荷报 `E0335`，载荷是视图报 `E0203`。guard 的接收者权限（经 guard 调 `mut self` / `own self`、写字段）在 `S2.2-1` 返工里补齐：只读 guard `borrow T` 不可写（`E0106`），写 guard 随绑定（`val` / 默认只读形参不可写，`var` / `mut` / `own` 可写），经任何 guard 调 `own self` 报 `E0211`，字段写入与方法调用共用同一处判定。**`rcheck` 与 `PlaceCall` 的检查规则（`E0326`、`E0227`、`W0201`、`@safe`、位置调用白名单）2026-11-14 随 `S2.2-2` 落地（`rcheck` 围栏体与 `h.get_mut()?.f = v` 不再失败关闭），主柄位置锁与 `P20-R5` 的 `E0202`、形参 `mut g: borrow T` 的 `E0106`（`P20-R8`）同批落地；`@safe` 属性转现行（next/09）；`jrt` 属 `S2.2-3`。** 仍然失败关闭、规范没有给诊断码的两处写法见 core/02 §3.5 末段与 §5.1 第 2 条的“待裁定”。
 >
 > **2026-11-12 P-20 已合入（`S2.2-0`）**：主柄 `handle(own) T` / 弱柄 `handle T` 双轨取代“无主 `handle T` + `invalidate()` 方法”；`invalidate()` 整体删除，销毁只经主柄析构（作用域出口、覆写、容器移除）或 `drop`；新增主柄位置锁、`Deferred` 延迟析构、`.weak()`、`is_borrowed()`、弱柄 `Eq`、可空主柄 `handle(own)? T`。依据 [P-20 v3.1](../proposal/handle_unique_ownership_and_weak_split_proposal.md) 正文与附录 F（两者不一致以附录 F 为准，裁定全文见[终检报告](../../../tests/2026-11-11_p20_precheck_report.md) §7）。**本次只改规范，不放开门禁**：`handle`、`borrow` 现行仍报 `E0109`；本卷成熟度不变（候选）。下文凡标注“（P-20）”的条文来自该合入；旧条文中与之冲突者已改写。
 >
@@ -396,6 +396,7 @@ guard 经 `idx` 寻址句柄表项（Handle 通道）或编译期槽位 / 堆对
    - `rcheck` 为**上下文关键字**，只在语句开头、其后紧跟 `(` 时生效（保留字仍为 49 个），文法 `RcheckStmt`（next/00 附录 A，deferred）；
    - 与 `uncheck(seq1, ..., seqN)` 的“列出集合 = 义务全集”（core/04 §5.3）反向对偶；计数在被借对象上，围栏列出的正是被借对象集合；
    - **围栏内取 guard 的形态**：对清单内对象的下标、字段访问与只读方法调用，在围栏内产生运行期**读**借用，绑定须写明 `borrow T`（声明处类型可见本就要求标注）；
+   - **围栏内取 guard 的路径（S2.2-2 实现口径）**：清单对象的**下标与字段路径**（`v[i]`、`v.f`、`v.f[i].g`）进 `borrow T` 位时产生读借用；清单对象上的**只读方法调用**（上一条也提到）规范没有写出它的返回类型怎样变成 guard，检查器不识别，落到普通兼容判定（`borrow T` 位置收到裸值报 `E0345`，失败关闭）——**待用户裁定**，裁定前不自行补规则；
    - **只允许读借用**（2026-10-25 用户裁定：运行期借用是逃生手段，不宜添加过多特性）：`rcheck` 内不产生 `borrow(mut) T`（绑定写成 `borrow(mut) T` 报 `E0326`），普通对象的修改走静态 `mut`；因此本通道计数只有读者，读者之间不冲突，只剩根对象的析构、`own` 移交、`mut` 改写与存活 guard 的冲突（§3.1 第 3 条、§7）。`borrow(mut) T` 只由 handle 的 `get_mut()` 产生——handle 是规范指定的可变图机制。
 
 ```jenny fragment
@@ -447,6 +448,8 @@ fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
 - `shared` 载荷——本已被 `Send` 排除，这里只是重申；
 - `@tls static` 的类型；
 - `LocalChannel<T>` 的 `T`、`CompletionFuture<T, E>` / `CompletionSender<T, E>` 的 `T`、`E`（计数共享状态，next/02 §3、§7.1，M-K4-05）。
+
+**实现归属（S2.2-2 第 6 项核对，2026-11-14）**：句柄载荷已实现（`S2.2-1`，`E0335-N1`）；其余宿主都在门禁之内，随各自特性放开时补判定、不在 `S2.2`：`gc` 对象类型（`S2.4`，语料 `E0335-N6` 为 gap）、`shared` 载荷（`S3.3`，本已被 `Send` 排除）、`@tls static`（`@tls` 属性仍是 vnext，随 `S3.4`；今天含 guard 的载荷先被 `E0713` 拦下）、`LocalChannel<T>` / `CompletionFuture` / `CompletionSender`（`std.sync` 尚无，`S3.3`）。
 
 全局 `static` 与 arena 对象本已禁止（`E0704`、`E0327`）。`FiberLocal` 不在其中：它在域结束第 1 步随纤程析构，早于句柄表（next/03 §12）。
 

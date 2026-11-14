@@ -1,0 +1,8 @@
+// case: E0112-N5
+// spec: next/09（S2.2-2）：`@safe("…")` 只能附着在函数上，附着在结构体上报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+@safe("申明")
+struct S { v: i64 }

@@ -1178,6 +1178,9 @@ await import("./flow_summary_tests.ts");
 await import("./type_identity_tests.ts");
 await import("./pkg_identity_tests.ts");
 
+// S2.2-2：`new handle` 产生 AllocHandle 推导事实（core/04 §5.1、next/05 §8）
+await import("./handle_effect_tests.ts");
+
 // S1.4c-1 内建类型、常量、方法与第四单一真值源自检（P-14 v5）
 await import("../builtins/run_tests.ts");
 

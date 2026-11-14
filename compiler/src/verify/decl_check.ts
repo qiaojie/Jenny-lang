@@ -27,7 +27,7 @@ import { armValue, moduleKeyOf, NON_CHILD_KEYS, shellOf, SYNTAX_MARK_KEYS, type 
 import type { SourceSpan } from "../frontend/span.ts";
 import type {
   Block, CallArg, ConstDecl, ConstructExpr, EnumDecl, ErrorDecl, ErrorSpec, Expr, FieldDecl, FnDecl, ImplDecl, MatchExpr, ModuleFile,
-  Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
+  Param, Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../core/ast.ts";
 import { lastTypeArgs, typeChildren } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
@@ -8001,6 +8001,7 @@ export function checkDeclRules(
         for (const c of e.captures) if (c.init) checkRules(c.init, null, env);
         // D105：闭包体的环境是外层 env 的副本（closureBodyEnv），闭包里的一切绑定不泄漏到外层
         const cenv = closureBodyEnv(e, env);
+        checkGuardParamModes(e.params);
         const saved = ctx;
         const savedActiveSets = activeCandidateSets;
         ctx = {
@@ -8858,6 +8859,20 @@ export function checkDeclRules(
     }
   };
 
+  /**
+   * 只读 guard 形参不接受 `mut` 授权（next/05 §4.1，P20-R8）：`mut g: borrow T` 无意义（`borrow T` 不能经 `mut` 授权写），报 E0106；
+   * `borrow T` 形参只允许默认只读借入或 `own` 易主。`borrow(mut) T` 的 `mut` / `own` 授权照常。函数与闭包形参共用这一处
+   */
+  const checkGuardParamModes = (params: readonly Param[]): void => {
+    for (const p of params) {
+      if (p.mode !== "mut" || p.type === null) continue;
+      const t = expandTypeAlias(p.type);
+      if (t?.kind === "TypeRef" && t.ctor === "borrow" && !t.params.includes("mut")) {
+        diag(E0106, `形参 \`${p.name}\`：只读 guard \`borrow T\` 不能经 \`mut\` 授权写——写权限随 \`borrow(mut) T\`；\`borrow T\` 形参只允许默认只读借入或 \`own\` 易主（next/05 §4.1，P20-R8）`, p.span);
+      }
+    }
+  };
+
   const visitFn = (
     d: FnDecl,
     selfType: TypeExpr | null = null,
@@ -8866,6 +8881,7 @@ export function checkDeclRules(
     outerConstParams: ReadonlyMap<string, TypeExpr> = new Map(),
   ): void => {
     const env = new Map<string, TypeExpr>();
+    checkGuardParamModes(d.params);
     const nextConstParams = extractConstParams(d.typeParams, outerConstParams);
     for (const [cpName, cpTy] of nextConstParams) env.set(cpName, cpTy);
     for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);

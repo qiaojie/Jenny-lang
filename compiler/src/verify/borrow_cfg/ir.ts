@@ -35,7 +35,7 @@ type BcExprNode =
   | { readonly kind: "field"; readonly target: BcExpr; readonly name: string; readonly optional: boolean; readonly span: SourceSpan }
   | { readonly kind: "index"; readonly target: BcExpr; readonly index: BcExpr; readonly span: SourceSpan }
   /** `expr?`：T!E / T? 解包为 T（PropagateExpr） */
-  | { readonly kind: "unwrap"; readonly inner: BcExpr; readonly span: SourceSpan }
+  | { readonly kind: "unwrap"; readonly inner: BcExpr; readonly span: SourceSpan; /** `x.await`：对来源、借用与所有权的影响与 `expr?` 一样透明，只多一个“挂起点”标记（跨 `.await` 存活的 guard 报 W0201） */ readonly await?: boolean }
   /** 栈闭包字面量 fn[...](...)：捕获表随节点携带（零捕获豁免在构造点判定） */
   | {
       readonly kind: "closure";
@@ -181,6 +181,8 @@ export interface BcFn {
   /** impl 实体方法的 FlowImpl 键 `${implId}#${name}`；自由函数/trait 成员为 null（回退 owner.name/name） */
   readonly implKey: string | null;
   readonly isDrop: boolean;
+  /** 带非空申明文字的 `@safe("…")`（next/05 §5.2）：消 W0201 逃逸警告；空串不消警，`@safe` 不豁免 E0202 / E0227 / E0335 */
+  readonly safe?: boolean;
   readonly typeParams: readonly string[];
   readonly typeParamBounds?: Readonly<Record<string, readonly string[]>>;
   readonly params: readonly BcParam[];

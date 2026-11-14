@@ -1,0 +1,11 @@
+// case: W0201-N3
+// spec: next/05 §3.5 第 5 条、§5.2（S2.2-2，E0202-N29 的成对对照）：形参主柄的 guard 经 `return` 带出不报 E0202（形参、容器元素、字段、`heap` 间接持有的主柄按 §2.2 `Deferred` 兜底），按 W0201 警告
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct T { v: i64 }
+fn viaParam(o: handle(own) T) -> borrow T ! HandleError {
+  return o.get()?
+}

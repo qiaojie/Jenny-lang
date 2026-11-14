@@ -4,5 +4,6 @@
 // mode: run
 // milestone: M1
 
-@safe("guard 随会话表归还")
+// `@safe` 已随 S2.2-2 转现行（门禁放开），改用仍是 vnext 的 `@dynamic`：登记过的 vnext 属性只报 E0109，不报 E0112
+@dynamic
 fn good() {}

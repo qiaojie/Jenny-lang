@@ -1,0 +1,17 @@
+// case: E0202-P12
+// spec: next/05 §1.5 第 3 条（P20-R3，S2.2-2）：可空主柄的取出与消费解包——`s.cur.take()` 腾空、`is some(own h)` 解包，窄化锁不拦（合法的出口）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { v: i64 }
+struct Slot { cur: handle(own)? S }
+fn release(mut s: Slot) -> void {
+  if s.cur.take() is some(own h) {
+  }
+}
+fn unwrap(own o: handle(own)? S) -> void {
+  if o is some(own h) {
+  }
+}

@@ -1,0 +1,8 @@
+// case: E0106-N23
+// spec: next/05 §4.1（P20-R8，S2.2-2）：只读 guard `borrow T` 不接受 `mut` 授权——形参写 `mut g: borrow T` 无意义，声明处就报 E0106（不必等到写入）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(mut g: borrow S) -> void {}

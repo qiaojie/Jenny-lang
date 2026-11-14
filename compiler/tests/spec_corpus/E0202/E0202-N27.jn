@@ -1,0 +1,14 @@
+// case: E0202-N27
+// spec: next/05 §3.5 第 3 条（S2.2-2）：锁存活期间 `own` 移交持有前缀（`consume(own h)`，next/05 §3.5 示例）报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+
+fn consume(own h: Holder) -> void {}
+fn f(own h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  consume(own h)
+}

@@ -1,0 +1,13 @@
+// case: E0202-N25
+// spec: next/05 §3.5 第 3 条（S2.2-2）：锁存活期间覆写被锁路径本身（`h.owner = …`）报 E0202——覆写会销毁旧主柄
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+
+fn f(mut h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  h.owner = new handle T { v: 1 }
+}

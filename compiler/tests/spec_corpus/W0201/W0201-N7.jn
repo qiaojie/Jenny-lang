@@ -1,0 +1,12 @@
+// case: W0201-N7
+// spec: next/05 §5.2、next/09（S2.2-2）：`@safe("")` 空申明文字不消警（申明文字必填且非空）
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+@safe("")
+fn checkout(h: handle Session) -> borrow Session ! HandleError {
+  return h.get()?
+}

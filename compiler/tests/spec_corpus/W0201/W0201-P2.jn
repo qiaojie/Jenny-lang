@@ -1,0 +1,30 @@
+// case: W0201-P2
+// spec: next/05 §5.2（S2.2-2，W0201 各触发点的成对消警正例）：`@safe("…")` 带非空申明文字消除返回、闭包捕获、存入、跨 `.await` 的逃逸警告
+// expect: -
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct Session { user_id: i64 }
+struct Hold { slot: borrow Session }
+async fn tick() -> void ! AnyError {}
+@safe("会话表保证 guard 在主柄析构前全部归还")
+fn ret(h: handle Session) -> borrow Session ! HandleError { return h.get()? }
+@safe("闭包只在本函数内调用")
+fn cap(h: handle Session) -> i64 ! HandleError {
+  val g: borrow Session = h.get()?
+  val f: fn() -> i64 = fn[g]() -> i64 { return g.user_id }
+  return f()
+}
+@safe("调用方保证 Hold 先于会话表销毁")
+fn store(h: handle Session, mut s: Hold) -> void ! HandleError {
+  val g: borrow Session = h.get()?
+  s.slot = own g
+}
+@safe("续体持有期间会话表不会被销毁")
+async fn wait(h: handle Session) -> i64 ! AnyError {
+  val g: borrow Session = h.get()?
+  tick().await?
+  return g.user_id
+}

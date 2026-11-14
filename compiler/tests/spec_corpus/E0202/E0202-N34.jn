@@ -1,0 +1,12 @@
+// case: E0202-N34
+// spec: next/05 §3.5 第 5 条、§5.2（S2.2-2）：`@safe("…")` 不豁免 E0202——局部主柄的 guard 经 `return` 带出，申明了也报错
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+@safe("以为主柄活得够久")
+fn escape() -> borrow T ! HandleError {
+  val o: handle(own) T = new handle T { v: 1 }
+  return o.get()?
+}

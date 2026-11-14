@@ -502,6 +502,7 @@ function buildBcExprNode(e: Expr): BcExpr {
       }
       return buildBcExpr(e.operand);
     case "AwaitExpr":
+      return { kind: "unwrap", inner: buildBcExpr(e.inner), await: true, span: e.span };
     case "OldExpr":
       return buildBcExpr(e.inner);
     case "PropagateExpr":
@@ -1131,6 +1132,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       owner,
       implKey,
       isDrop,
+      safe: fn.attrs.some((a) => a.name === "safe" && a.args.length === 1 && a.args[0]?.kind === "string" && a.args[0].text.length > 2),
       typeParams: allTps.map((tp) => tp.name),
       typeParamBounds,
       params,

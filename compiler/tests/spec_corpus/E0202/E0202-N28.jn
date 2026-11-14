@@ -1,0 +1,13 @@
+// case: E0202-N28
+// spec: next/05 §3.5 第 3 条（S2.2-2）：`get_mut()` 取的写 guard 同样持锁（`borrow(mut) T`）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+
+fn f(own h: Holder) -> void ! HandleError {
+  val g: borrow(mut) T = h.owner.get_mut()?
+  drop h
+}

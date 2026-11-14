@@ -1,0 +1,45 @@
+// case: E0202-P11
+// spec: next/05 §3.5 第 6 条（S2.2-2，E0202-N24～N28 的成对同构正例）：不可判的情形不拦——`mut` 传递（被调方是否销毁主柄不可判）、不相交字段、动态下标与容器方法（`v[i].get()?` 后 `v.push`）、经弱柄取的 guard 不加锁；锁随 guard 死亡解除（作用域出口、`drop g`、`own g` 易主后由新持有者持锁）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct T { v: i64 }
+struct Holder { owner: handle(own) T, other: handle(own) T }
+
+fn reset(mut h: Holder) -> void {}
+fn passmut(mut h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  reset(mut h)
+}
+fn disjoint(mut h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  h.other = new handle T { v: 2 }
+}
+fn dynamic(mut v: Vec<handle(own) T>, i: i64) -> void ! HandleError {
+  val g: borrow T = v[i].get()?
+  val n: handle(own) T = new handle T { v: 3 }
+  v.push(own n)
+  val h: borrow(mut) T = v[1].get_mut()?
+}
+fn weakNoLock(mut w: handle T) -> void ! HandleError {
+  val g: borrow T = w.get()?
+  w = null
+}
+fn released(own h: Holder) -> void ! HandleError {
+  val g: borrow T = h.owner.get()?
+  drop g
+  drop h
+}
+fn scoped(own h: Holder, flag: bool) -> void ! HandleError {
+  if flag {
+    val g: borrow T = h.owner.get()?
+  }
+  drop h
+}
+fn lifo() -> i64 ! HandleError {
+  val o: handle(own) T = new handle T { v: 1 }
+  val g: borrow T = o.get()?
+  return g.v
+}

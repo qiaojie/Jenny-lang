@@ -1,0 +1,14 @@
+// case: E0202-N37
+// spec: next/05 §1.5 第 2 条（P20-R3，S2.2-2）：窄化区内 `mut o` 出借报 E0202
+// expect: E0202,E0211
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn m(mut x: handle(own)? S) -> void {}
+fn f(own o: handle(own)? S) -> void {
+  var p: handle(own)? S = o
+  if p != null {
+    m(mut p)
+  }
+}

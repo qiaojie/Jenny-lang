@@ -1,0 +1,10 @@
+// case: E0106-N24
+// spec: next/05 §4.1（P20-R8，S2.2-2，E0106-N23 的闭包形参同构探针）：闭包形参 `mut g: borrow T` 同判
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f() -> void {
+  val c: fn(mut borrow S) -> void = fn(mut g: borrow S) -> void {}
+}
