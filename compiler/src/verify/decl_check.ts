@@ -6438,6 +6438,16 @@ export function checkDeclRules(
           walk(x.target, d + 1);
           return;
         }
+        case "ClosureExpr": {
+          // D105：捕获的初始化器在外层环境里判；闭包体里的名字按闭包体的环境（捕获名、形参遮蔽外层同名局部）判，不用外层 env
+          for (const c of x.captures) if (c.init !== null && c.init !== undefined) walk(c.init, d + 1);
+          const inner = x.body.kind === "Block" ? x.body.tail : x.body;
+          if (inner !== null && inner !== undefined) {
+            const r = probeRef(inner, closureBodyEnv(x, env), d + 1);
+            if (r !== null) verdict = r;
+          }
+          return;
+        }
         case "CallExpr": case "IndexExpr": case "OptChainExpr": {
           const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
           if (callee.kind === "IdentExpr" && !env.has(callee.name) && !idx.fns.has(identName(callee)) &&
