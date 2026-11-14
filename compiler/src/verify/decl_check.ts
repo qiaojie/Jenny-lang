@@ -6811,15 +6811,16 @@ export function checkDeclRules(
     if (e.kind !== "IdentExpr") return false;
     return (ctx.fences ?? []).some((f) => f.guards.has(e.name));
   }
-  /** 表达式子树里（含闭包捕获表与闭包体）有没有围栏 guard 的来源 */
+  /** 表达式子树里（含闭包捕获表与闭包体）有没有围栏 guard 的来源——逐节点问 `fenceSource`，捕获表项按名字问 */
   function mentionsFenceSource(e: Expr): boolean {
-    if ((ctx.fences ?? []).length === 0) return false;
+    const fences = ctx.fences ?? [];
+    if (fences.length === 0) return false;
     const visit = (x: unknown): boolean => {
       if (x === null || typeof x !== "object") return false;
       if (Array.isArray(x)) return x.some(visit);
-      const o = x as { kind?: unknown; name?: unknown; coerce?: readonly Coercion[] };
-      if (o.coerce?.some((c) => c.kind === "RcheckGuard") === true) return true;
-      if ((o.kind === "IdentExpr" || o.kind === "CaptureItem") && typeof o.name === "string") return (ctx.fences ?? []).some((f) => f.guards.has(o.name as string));
+      const o = x as { kind?: string; name?: unknown };
+      if (o.kind === "CaptureItem" && typeof o.name === "string") return fences.some((f) => f.guards.has(o.name as string));
+      if (typeof o.kind === "string" && EXPR_KINDS.has(o.kind) && fenceSource(x as Expr)) return true;
       for (const key in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(key) && visit((x as Record<string, unknown>)[key])) return true;
       return false;
     };
@@ -6835,8 +6836,8 @@ export function checkDeclRules(
     return false;
   }
   /**
-   * 值 `e` 是不是围栏产生的 guard，或装着它（E0227 的判定对象，`@safe` 不豁免）。组合构造（`own`、元组、数组、结构 / 记录变体构造、
-   * 变体调用）按子值递归——所以类型推不出的元组也成立；其余形态（`if` 表达式臂值、返回 guard 的函数调用等）值里有来源且整个值的类型是 `TreeOnly`
+   * 值 `e` 是不是围栏产生的 guard，或装着它（E0227 的判定对象，`@safe` 不豁免）。类型推不出的组合构造（`own`、元组、数组）和控制流壳（臂值）按子值递归；
+   * 其余形态（结构体 / 变体构造、返回 guard 的函数调用、闭包等）值里有来源且整个值的类型是 `TreeOnly`
    * （guard 本身、装着 guard 的类型、捕获了 guard 的闭包）才算——`g.user_id` 读出标量不是带出
    */
   function carriesFenceGuard(e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
@@ -6848,13 +6849,6 @@ export function checkDeclRules(
     switch (e.kind) {
       case "OwnExpr": return carriesFenceGuard(e.inner, env);
       case "TupleExpr": case "ArrayLitExpr": return e.items.some((x) => carriesFenceGuard(x, env));
-      case "ConstructExpr":
-        return e.init.kind === "FieldInits" ? e.init.items.some((f) => carriesFenceGuard(f.value, env))
-          : e.init.kind === "PosInits" ? e.init.items.some((x) => carriesFenceGuard(x, env))
-          : carriesFenceGuard(e.init.value, env);
-      case "CallExpr":
-        if (isVariantCtorCall(e.callee, env)) return e.args.some((a) => carriesFenceGuard(a.value, env));
-        break;
       default: break;
     }
     const t = expandTypeAlias(synth(e, env));

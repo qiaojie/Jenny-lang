@@ -1,0 +1,12 @@
+// case: E0227-N15
+// spec: next/05 §5.2（返工 M1）：直接 `return v[i]`（返回类型 `borrow T`）是围栏取值带出，只报 E0227——不能再叠一条“把借用的 v 当拥有值返回”的 E0211（取 guard 不是移出元素）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn f(v: Vec<T>, i: i64) -> borrow T {
+  rcheck(v) {
+    return v[i]
+  }
+}
