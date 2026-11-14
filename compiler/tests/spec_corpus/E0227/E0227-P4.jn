@@ -1,0 +1,15 @@
+// case: E0227-P4
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——正例（误报守卫，M-POS-05）：围栏内 `borrow T` 局部的整体覆写 `k = v[i]` 只是换掉绑定自己槽里的值，guard 留在围栏内（§2.6 条件 ③：整体覆写不看类型），零诊断（探针 c04）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3；本条只验检查器
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct S2 { f: Vec<T>, g: i64, h: Vec<T> }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64) -> i64 { rcheck(v) { var k: borrow T = v[0]
+  k = v[i]
+  return k.v } }

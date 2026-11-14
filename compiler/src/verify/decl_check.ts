@@ -2853,14 +2853,12 @@ export function checkDeclRules(
     readonly fences?: readonly Fence[];
   }
   /**
-   * `rcheck(x, …) { … }` 围栏（next/05 §5.1、§5.2）：`roots` 是清单里的对象（进入围栏时的绑定类型，用来认“取的还是不是清单里的那个对象”）；
-   * `guards` 是围栏内由清单对象取出的 guard 绑定，以及初值带着它们、类型是 `TreeOnly` 的绑定（装着 guard 的结构体、捕获了 guard 的闭包），
-   * 它们离开围栏就是 E0227；`outer` 是进入围栏时已存在的名字，赋值目标在其中就是“围栏外的位置”
+   * `rcheck(x, …) { … }` 围栏（next/05 §5.1）：`roots` 是清单里的对象（进入围栏时的绑定类型，用来认“取的还是不是清单里的那个对象”）。
+   * 本检查器只做产生点（清单路径进 `borrow T` 位写 `RcheckGuard` 转换，`borrow(mut) T` 报 E0326）；guard 的来源传递与逃逸（E0227）
+   * 全部在所有权检查器里判（结构设计卡 §2.1，台账 D108），这里不再维护 guard 名字表
    */
   interface Fence {
     readonly roots: ReadonlyMap<string, TypeExpr | undefined>;
-    readonly guards: Set<string>;
-    readonly outer: ReadonlySet<string>;
   }
   let ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
@@ -6801,76 +6799,6 @@ export function checkDeclRules(
     }
     return null;
   }
-  /**
-   * **围栏 guard 的来源，唯一定义处**：节点本身就是围栏产生的 guard——兼容判定把它转成了围栏读 guard（转换链有 `RcheckGuard`，
-   * 直接取值 `v[i]` 进 `borrow T` 位置走这条），或是已登记的围栏 guard 绑定名。所有“带出围栏”的判定（`return`、围栏外位置赋值、
-   * `own` 实参交出、绑定登记）都从它出，不再各自认名字或认形状
-   */
-  function fenceSource(e: Expr): boolean {
-    if ((e.coerce as readonly Coercion[] | undefined)?.some((c) => c.kind === "RcheckGuard") === true) return true;
-    if (e.kind !== "IdentExpr") return false;
-    return (ctx.fences ?? []).some((f) => f.guards.has(e.name));
-  }
-  /** 表达式子树里（含闭包捕获表与闭包体）有没有围栏 guard 的来源——逐节点问 `fenceSource`，捕获表项按名字问 */
-  function mentionsFenceSource(e: Expr): boolean {
-    const fences = ctx.fences ?? [];
-    if (fences.length === 0) return false;
-    const visit = (x: unknown): boolean => {
-      if (x === null || typeof x !== "object") return false;
-      if (Array.isArray(x)) return x.some(visit);
-      const o = x as { kind?: string; name?: unknown };
-      if (o.kind === "CaptureItem" && typeof o.name === "string") return fences.some((f) => f.guards.has(o.name as string));
-      if (typeof o.kind === "string" && EXPR_KINDS.has(o.kind) && fenceSource(x as Expr)) return true;
-      for (const key in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(key) && visit((x as Record<string, unknown>)[key])) return true;
-      return false;
-    };
-    return visit(e);
-  }
-  /** `Eg.A(…)` / 裸变体名的调用是枚举变体构造，不是函数调用 */
-  function isVariantCtorCall(c: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
-    if (c.kind === "IdentExpr") return !env.has(c.name) && idx.variants.has(c.name);
-    if (c.kind === "FieldExpr" && c.target.kind === "IdentExpr" && !env.has(c.target.name)) {
-      const en = idx.enums.get(c.target.name);
-      return en !== undefined && en.variants.some((v) => v.name === c.name);
-    }
-    return false;
-  }
-  /**
-   * 值 `e` 是不是围栏产生的 guard，或装着它（E0227 的判定对象，`@safe` 不豁免）。类型推不出的组合构造（`own`、元组、数组）和控制流壳（臂值）按子值递归；
-   * 其余形态（结构体 / 变体构造、返回 guard 的函数调用、闭包等）值里有来源且整个值的类型是 `TreeOnly`
-   * （guard 本身、装着 guard 的类型、捕获了 guard 的闭包）才算——`g.user_id` 读出标量不是带出
-   */
-  function carriesFenceGuard(e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
-    if (fenceSource(e)) return true;
-    if (!mentionsFenceSource(e)) return false;
-    // 控制流壳（`if` / `match` / `catch` / `??`）的值是各臂值之一，按臂值递归（臂值是元组等类型推不出的载体时也成立）
-    const sh = shellOf(e);
-    if (sh !== null) return sh.arms.some((a) => { const v = armValue(a); return v !== null && carriesFenceGuard(v, env); });
-    switch (e.kind) {
-      case "OwnExpr": return carriesFenceGuard(e.inner, env);
-      case "TupleExpr": case "ArrayLitExpr": return e.items.some((x) => carriesFenceGuard(x, env));
-      default: break;
-    }
-    const t = expandTypeAlias(synth(e, env));
-    return t !== null && t !== undefined && treeOnlyType(predIx, t) === "yes";
-  }
-  /** 把围栏内新绑定的名字登记为 guard：初值是围栏 guard 或装着它（`carriesFenceGuard`） */
-  function noteFenceBinding(name: string, value: Expr, env: ReadonlyMap<string, TypeExpr>): void {
-    const fences = ctx.fences;
-    if (fences === undefined || fences.length === 0) return;
-    if (!carriesFenceGuard(value, env)) return;
-    const root = fenceRootInfo(value, env);
-    (root !== null ? root.fence : fences[fences.length - 1]!).guards.add(name);
-  }
-  /** 围栏 guard 经 `own` 实参交给被调函数（自由函数、方法、内建容器方法）：被调方把它存到哪里调用方看不到，算带出围栏（E0227，裁定 2026-11-14） */
-  function checkFenceOwnArgs(e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): void {
-    if ((ctx.fences ?? []).length === 0 || isVariantCtorCall(e.callee, env)) return;
-    for (const a of e.args) {
-      if (a.mode === "own" && carriesFenceGuard(a.value, env)) {
-        diag(E0227, `\`rcheck\` 围栏内取出的 guard 不能经 \`own\` 实参交给被调函数（被调方把它存到哪里调用方看不到，等于带出围栏；\`@safe\` 不豁免；只读传参不受影响，next/05 §5.2）`, a.span);
-      }
-    }
-  }
   function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
@@ -7280,7 +7208,6 @@ export function checkDeclRules(
     inSettleExtent(() => {
       settleOptChains(e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
       checkRulesAt(e, expected0, env);
-      if (e.kind === "CallExpr") checkFenceOwnArgs(e, env); // 实参的兼容判定（`RcheckGuard` 转换）在 checkRulesAt 里完成，来源此时可认
       if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
     });
   }
@@ -8423,7 +8350,6 @@ export function checkDeclRules(
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
         //   含 iter 调用时 E0349 已报，assertCompat 入口不再做兼容判定）
         check(s.value, s.typeAnn, env, "绑定初值");
-        if (name !== null) noteFenceBinding(name, s.value, env);
         if (name !== null) {
           const t = s.typeAnn ?? synth(s.value, env);
           // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
@@ -8575,12 +8501,6 @@ export function checkDeclRules(
         for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
         };
         assignBody();
-        // 把围栏内取出的 guard 写进围栏外的位置（目标根是进入围栏之前就存在的名字）：E0227，`@safe` 不豁免。值的兼容判定（`RcheckGuard` 转换）
-        // 在 `assignBody` 里完成，所以判定放在它之后——直接取值 `s.slot = v[i]` 才有来源可认
-        const outerFence = (ctx.fences ?? []).find((f) => f.outer.has(s.target.base) && !f.guards.has(s.target.base));
-        if (outerFence !== undefined && carriesFenceGuard(s.value, env)) {
-          diag(E0227, `\`rcheck\` 围栏内取出的 guard 不能存入围栏外的位置 \`${s.target.base}\`（离开围栏后它的计数槽已无人负责；\`@safe\` 不豁免，next/05 §5.2）`, s.span);
-        }
         return;
       }
       case "ReturnStmt":
@@ -8595,10 +8515,6 @@ export function checkDeclRules(
             env,
             "返回值",
           );
-        }
-        // 判定在返回值的兼容判定之后：直接取值 `return Hold { slot: v[i] }` 才有来源可认
-        if (s.value && carriesFenceGuard(s.value, env)) {
-          diag(E0227, `\`rcheck\` 围栏内取出的 guard 不能经 \`return\` 带出围栏（普通对象的计数槽是函数内的编译期槽位，离开围栏后调用方的析构、\`own\`、\`mut\` 看不到它；\`@safe\` 不豁免。需要跨函数持有时改用 \`handle T\`，next/05 §5.2）`, s.span);
         }
         return;
       case "RaiseStmt": {
@@ -8811,7 +8727,7 @@ export function checkDeclRules(
           if (!env.has(n)) diag(E0347, `\`rcheck\` 围栏清单里的 \`${n}\` 没有声明`, s.span);
           else roots.set(n, env.get(n));
         }
-        const fence: Fence = { roots, guards: new Set(), outer: new Set(env.keys()) };
+        const fence: Fence = { roots };
         const saved = ctx;
         ctx = { ...ctx, fences: [...(ctx.fences ?? []), fence] };
         try { blockLits(s.body, null, env); } finally { ctx = saved; }

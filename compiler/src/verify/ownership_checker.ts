@@ -43,6 +43,7 @@ import {
   builtinSig,
   calleeClosureSig,
   elemType,
+  isRefSentinel,
   fieldType,
   hasCustomDrop,
   hasUnknown,
@@ -77,6 +78,7 @@ export type SemaCode =
   | "E0225_COPY_CAPTURE_NOT_COPYABLE"
   | "E0226_DROP_HOOK_ON_VIEW_TYPE"
   | "W0201_GUARD_ESCAPE"
+  | "E0227_RCHECK_GUARD_ESCAPES_FENCE"
   | "W0202_FLOW_IMPL_WIDENED";
 
 export interface SemaDiagnostic {
@@ -102,6 +104,7 @@ const FIX: Record<SemaCode, string> = {
   E0221_DROP_NOTHING_TO_RELEASE: "drop 只收 NeedsDrop 值。TrivialCopy 与视图没有要释放的所有权，删掉这条 drop。",
   E0225_COPY_CAPTURE_NOT_COPYABLE: "copy 捕获只收 TrivialCopy / SharedValue 值（视图不算）。改用默认借用捕获 [x]、own 捕获，或在闭包外先取可拷贝的副本。",
   E0226_DROP_HOOK_ON_VIEW_TYPE: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。把字段换成拥有值类型（如 String）。",
+  E0227_RCHECK_GUARD_ESCAPES_FENCE: "`rcheck` 产出的普通对象 guard（以及装着它的结构体 / 元组 / 枚举 / 数组、捕获它的闭包）不能离开围栏：不能 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（含管道左端、`own self` 接收者），`@safe` 不豁免（next/05 §5.2）。只在围栏内使用；需要跨函数或入容器持有时改用 `handle T`。",
   W0201_GUARD_ESCAPE: "句柄 guard 逃出了词法可判的借用区间（返回、存入更长寿的位置、被闭包捕获或跨 .await 存活）：改成在区间内用完，或在函数上写 @safe(\"申明 guard 寿命为什么安全\")（申明文字必填，next/05 §5.2）。",
   W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
@@ -124,6 +127,7 @@ const E0221 = "E0221_DROP_NOTHING_TO_RELEASE";
 const E0225 = "E0225_COPY_CAPTURE_NOT_COPYABLE";
 const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
 const W0201 = "W0201_GUARD_ESCAPE";
+const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
 const W0202 = "W0202_FLOW_IMPL_WIDENED";
 
 type Flow = "fall" | "return" | "break" | "continue";
@@ -270,7 +274,9 @@ class Checker {
    * 外层绑定且未列入捕获清单，即隐式捕获（next/00 §6.1）。
    * depth 为进入岛时的栈深；allowed 为捕获名；reported 去重。
    */
-  private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string> } | null = null;
+  private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string>; entrySeq?: number } | null = null;
+  /** 正在检查的 `rcheck` 围栏（由外向内）：入口时的声明序水位与清单根的声明序（结构设计卡 §2.6 末段；“围栏外的位置”判定用） */
+  private fences: { readonly startSeq: number; readonly rootSeqs: ReadonlyMap<string, number> }[] = [];
   /**
    * C3.5 契约令牌追踪：originSet 求值期内经 FlowContract 回退
    * 路径产出的令牌集，用于在诊断里注明“此处使用签名契约”（K1 §5.4）。
@@ -912,8 +918,13 @@ class Checker {
         break;
       case "fence":
         // `rcheck` 围栏是词法块（next/00 §2.2 第 5 条）：在当前栈上压一层普通块帧，块内对外层绑定的移交、drop、
-        // break / continue、return 都对外层生效（台账 D111；围栏帧在结构设计卡 Batch 3 接入）
-        this.checkBlock(st.body);
+        // break / continue、return 都对外层生效（台账 D111）。入口记下水位与清单根的声明序，供围栏 guard 的来源定位所属围栏
+        {
+          const rootSeqs = new Map<string, number>();
+          for (const n of st.names) { const r = this.lookup(n); if (r !== null) rootSeqs.set(n, r.seq); }
+          this.fences.push({ startSeq: this.seqCounter, rootSeqs });
+          try { this.checkBlock(st.body); } finally { this.fences.pop(); }
+        }
         break;
       case "bind":
         this.checkBind(st);
@@ -1095,6 +1106,7 @@ class Checker {
       for (const ix of st.indexes) this.checkExpr(ix);
       this.consumeInit(st.value, false, null);
       this.callReserve = saved;
+      this.noteFenceStore(st, b);
       return;
     }
     // c[i] = v 且容器实现了 @operator("[]=")：按 (mut self, idx, val) 方法调用检查
@@ -1114,6 +1126,7 @@ class Checker {
         this.checkArg({ mode: null, expr: idxExpr, span: idxExpr.span }, sig.params[1]!);
         this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[2]!);
         this.callReserve = saved;
+        this.noteFenceStore(st, b);
         this.noteAssignGuard(b, st);
         return;
       }
@@ -1149,6 +1162,7 @@ class Checker {
     } else {
       this.consumeInit(st.value, false, destTy);
     }
+    this.noteFenceStore(st, b);
     if (b !== null && this.rejectSameRootValue(b, st.value, st.span)) return;
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
@@ -1220,6 +1234,55 @@ class Checker {
    * 赋值对目标绑定 guard 来源的更新（结构设计卡 §2.5 第 3 条）：整变量覆写旧值已析构，强更新；字段 / 下标写其余槽位的 guard 可能还活着，
    * 弱更新（并集）。来源数组都是新的
    */
+  /** 围栏 guard 经 return 带出：报 E0227，返回是否报了（结构设计卡 §2.6 第 1 行；函数与闭包体的 return 同判） */
+  private noteFenceReturn(value: BcExpr, span: SourceSpan): boolean {
+    if (!this.guardSources(value).some((s) => s.kind === "fence")) return false;
+    this.err(E0227, span, "`rcheck` 围栏内取出的 guard 不能经 `return` 带出围栏（普通对象的计数槽是函数内的编译期槽位，离开围栏后调用方的析构、`own`、`mut` 看不到它；`@safe` 不豁免。需要跨函数持有时改用 `handle T`，next/05 §5.2）");
+    return true;
+  }
+
+  /** 围栏 guard 存入围栏外的位置：报 E0227（结构设计卡 §2.6 第 2 行；赋值目标查不到或经位置调用前缀时一律算围栏外，FC-5） */
+  private noteFenceStore(st: Extract<BcStmt, { kind: "assign" }>, b: Binding | null): void {
+    const src = this.guardSources(st.value).find((g) => g.kind === "fence");
+    if (src === undefined || this.fenceLocalOwner(st, b, src)) return;
+    this.err(E0227, st.span, `\`rcheck\` 围栏内取出的 guard 不能存入围栏外的位置 \`${st.base}\`（离开围栏后它的计数槽已无人负责；\`@safe\` 不豁免，next/05 §5.2）`);
+  }
+
+  /**
+   * 写入是否留在来源所属围栏之内（结构设计卡 §2.6 第 2 行，五条全成立才算）：① 不经位置调用前缀、目标绑定在栈上；② 不是形参；
+   * ③ 整体覆写不看类型；字段 / 下标写要求目标拥有存储，且从根到最后一段之前的每个前缀类型已知、不是引用（每段先判再下钻，推不出算围栏外，FC-12）；
+   * ④ 目标在该围栏入口之后声明；⑤ 闭包体里只认闭包体内新建的绑定
+   */
+  private fenceLocalOwner(st: Extract<BcStmt, { kind: "assign" }>, b: Binding | null, src: GuardSrc): boolean {
+    if (st.placeCall !== undefined || b === null) return false;
+    if (b.isParam) return false;
+    if (st.fields.length > 0 || st.indexed) {
+      if (!b.owned) return false;
+      let ty: CoreType | null = b.ty;
+      for (let k = 0; k < st.path.length - 1; k++) {
+        if (!this.ownedPrefix(ty)) return false;
+        const seg = st.path[k]!;
+        ty = seg.kind === "field" ? this.fieldType(ty!, seg.name) : elemType(ty!);
+      }
+      if (!this.ownedPrefix(ty)) return false;
+    }
+    if (b.seq < (src.fenceSeq ?? Number.MAX_SAFE_INTEGER)) return false;
+    const entry = this.closureBoundary?.entrySeq;
+    if (entry !== undefined && b.seq < entry) return false;
+    return true;
+  }
+
+  /** 写入路径上的前缀：类型已知（不含未知类型与泛型形参——它们可能被实例化成引用）且本身不是引用（borrow / borrow(mut) / handle / handle(own)）；否则 FC-12 */
+  private ownedPrefix(ty: CoreType | null): boolean {
+    if (ty === null || hasUnknown(this.model, ty, this.curTypeParams)) return false;
+    return !(ty.kind === "name" && isRefSentinel(ty.name));
+  }
+
+  /** 调用签名推不出时，显式写出的 own 实参（含管道降出的 own）照样判围栏 / 句柄 guard 交出（FC-6） */
+  private noteUnknownSigOwnArgs(args: readonly BcArg[]): void {
+    for (const a of args) if (a.mode === "own" || a.expr.kind === "own") this.noteGuardOwnArg(a.expr, a.span);
+  }
+
   private noteAssignGuard(b: Binding, st: Extract<BcStmt, { kind: "assign" }>): void {
     const rhs = this.guardSources(st.value);
     if (st.fields.length === 0 && !st.indexed && (st.op === undefined || st.op === "=")) {
@@ -1368,15 +1431,17 @@ class Checker {
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
-    // 围栏取值（`return v[i]`）是取 guard，不是把元素移出容器：带出围栏的错由 decl_check 报 E0227，这里不再叠 E0211
-    if (value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
-      this.checkExpr(value);
-      return;
-    }
     // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
     if (value.kind === "branch") {
       this.checkExpr(value, "ret");
+      this.noteFenceReturn(value, span);
       if (!skipView) this.checkRetView(value, span);
+      return;
+    }
+    // 围栏 guard 经 return 带出（next/05 §5.2，结构设计卡 §2.6 第 1 行）报 E0227；返回值的其余检查照常（如栈闭包离开本次调用的 E0205）。
+    // 只有围栏取值叶子 `return v[i]` 不再按拥有值移交判：那是取 guard，不是把元素移出容器，不叠 E0211
+    if (this.noteFenceReturn(value, span) && value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
+      this.checkExpr(value);
       return;
     }
     if (!skipView) this.checkRetView(value, span);
@@ -2756,7 +2821,12 @@ class Checker {
         // FC-1（锁侧）：根名在 decl_check 里已确认是当前作用域的绑定，这里查不到说明两边作用域不一致，是实现缺陷
         throw new Error(`内部错误：围栏 guard 的根 ${rg.root} 在所有权检查器里查不到（${e.span.file}:${e.span.startLine}）`);
       }
-      return [{ kind: "fence", name: root.name, seq: root.seq, fields: rg.fields, fenceSeq: -1 }];
+      // 所属围栏：由内向外第一个把这个根（同一声明序）列在清单里的围栏；找不到按最严水位处理（FC-1：一切外存 / 交出都判围栏外）
+      let fenceSeq = Number.MAX_SAFE_INTEGER;
+      for (let k = this.fences.length - 1; k >= 0; k--) {
+        if (this.fences[k]!.rootSeqs.get(rg.root) === root.seq) { fenceSeq = this.fences[k]!.startSeq; break; }
+      }
+      return [{ kind: "fence", name: root.name, seq: root.seq, fields: rg.fields, fenceSeq }];
     }
     const typed = (): GuardSrc[] => (containsGuard(this.model, this.effTyOf(e)) ? [GUARD_OTHER] : []);
     switch (e.kind) {
@@ -2889,8 +2959,12 @@ class Checker {
 
   /** 带着句柄 guard 的值经 `own` 实参交给被调函数（next/05 §5.2）：被调方把它存到哪里调用方看不到，W0201（`@safe` 消警）；围栏 guard 归 E0227（decl_check） */
   private noteGuardOwnArg(e: BcExpr, span: SourceSpan): void {
-    if (!containsGuard(this.model, this.tyOf(e))) return;
-    if (this.guardSources(e).some((s) => s.kind === "fence")) return;
+    // 围栏 guard（含装着它的值）经 own 交给被调方：E0227，`@safe` 不豁免（next/05 §5.2，结构设计卡 §2.6 第 3 行）
+    if (this.guardSources(e).some((s) => s.kind === "fence")) {
+      this.err(E0227, span, "`rcheck` 围栏内取出的 guard 不能经 `own` 实参交给被调函数（被调方把它存到哪里调用方看不到，等于带出围栏；`@safe` 不豁免；只读传参不受影响，next/05 §5.2）");
+      return;
+    }
+    if (!containsGuard(this.model, this.effTyOf(e))) return;
     this.warnGuard(span, "guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe(\"申明寿命为什么安全\")");
   }
 
@@ -2951,6 +3025,8 @@ class Checker {
       }
     }
     if (mode === "own") {
+      // 装着 guard 的载体经 `own self` 交给被调方法（结构设计卡 §2.6 第 3 行）：与 own 实参同一判定（围栏 E0227 / 句柄 W0201）
+      this.noteGuardOwnArg(expr, expr.span);
       // 非位置接收者（调用结果等）在调用处已经求过值（checkCallModes 先于预约域求），这里只处理位置；再求一次会把里面的
       // `own` 实参算成二次移交
       let cur = expr;
@@ -3050,6 +3126,7 @@ class Checker {
           skip("E0106-guard", "capability", `${call.span.file}:${call.span.startLine} [guard 接收者的方法签名解析不出，接收者权限未判]`);
         }
         if (target !== null) this.checkExpr(target);
+        this.noteUnknownSigOwnArgs(call.args);
         for (const a of call.args) this.checkExpr(a.expr);
         return;
       }
@@ -3097,6 +3174,7 @@ class Checker {
       return;
     }
     if (call.callee.kind !== "ident") this.checkExpr(call.callee);
+    this.noteUnknownSigOwnArgs(call.args);
     for (const a of call.args) this.checkExpr(a.expr);
   }
 
@@ -3298,6 +3376,8 @@ class Checker {
         }
         // 闭包形参是体内的局部绑定（台账 D53）：与外层同名时遮蔽外层，不是隐式捕获
         const paramBinds = e.params.map((p) => this.paramBinding(p, this.seqCounter++));
+        // 闭包体的入口水位取在环境盒绑定与形参之后：闭包体里写进不是闭包体内新建的绑定，按围栏外判（结构设计卡 §2.6 第 2 行条件 ⑤）
+        this.closureBoundary.entrySeq = this.seqCounter;
         this.checkClosureBody(e.body, [...capBinds, ...paramBinds]);
         this.curFn = sFn;
         this.curRet = sRet;

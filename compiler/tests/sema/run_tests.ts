@@ -1204,9 +1204,9 @@ test("FC-10 Checker 可变成员字段都已归入“回滚点覆盖 / 明确无
   // loopRollbackPoint 记下并恢复的
   const covered = ["diagnostics", "unknownSites", "armOrg", "seqCounter", "stmtHooks", "stmtHookMarks", "frameScopeSeqs", "closureBoundary", "contractAccum"];
   // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段只在 checkFn / 闭包出入口成对设定；
-  // erasing / callReserve 进出成对保存恢复；impls 只在 checkFn 末尾写；model / env 不变
+  // erasing / callReserve / fences（围栏帧）进出成对保存恢复；impls 只在 checkFn 末尾写；model / env 不变
   const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curSafe", "curFn", "curRet", "curTypeParams", "viewParams",
-    "legalRet", "erasing", "callReserve", "impls", "model", "env"];
+    "legalRet", "erasing", "callReserve", "fences", "impls", "model", "env"];
   const unclassified = [...fields].filter((f) => !covered.includes(f) && !exempt.includes(f));
   assert.deepEqual(unclassified, []);
 });

@@ -1,0 +1,16 @@
+// case: E0227-P5
+// spec: next/05 §5.2（围栏 guard 存入围栏外的位置 / 经 own 实参交出报 E0227，@safe 不豁免）；台账 D108 结构方案阶段 B——正例：围栏内拥有存储的定长数组局部 `a: [1]Hold`，下标写 `a[0].slot = v[i]` 的前缀 `a`、`a[0]` 都不是引用，值留在围栏内，零诊断（§2.6 条件 ③ 的下标路径）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3；本条只验检查器
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f<U>(v: Vec<T>, i: i64, own p: borrow T, own u: U) -> i64 {
+  rcheck(v) {
+    var a: [1]Hold = [Hold { slot: own p }]
+    a[0].slot = v[i]
+    return a[0].slot.v
+  }
+}

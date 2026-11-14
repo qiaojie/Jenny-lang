@@ -1,0 +1,14 @@
+// case: E0227-N20
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——赋值进来的围栏 guard 经 `own` 实参交出（M-ESC-04）（探针 a03_assign_then_ownarg）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct S2 { f: Vec<T>, g: i64, h: Vec<T> }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64, own p: borrow T) -> void { rcheck(v) { var k: borrow T = own p
+  k = v[i]
+  sinkg(own k) } }

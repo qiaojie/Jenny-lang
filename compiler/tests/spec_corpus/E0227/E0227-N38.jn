@@ -1,0 +1,17 @@
+// case: E0227-N38
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——闭包体内把捕获的围栏 guard 写进 `mut` 捕获的外层绑定（即便它是围栏内拥有存储的局部）：闭包体里写不是闭包体内新建的绑定，按围栏外判（§2.6 条件 ⑤、R2 取 A，M-ESC-02c）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(v: Vec<T>, i: i64, own p: borrow T) -> i64 {
+  rcheck(v) {
+    var box: Hold = Hold { slot: v[0] }
+    val g: borrow T = v[i]
+    val c = fn[own g, mut box]() -> void { box = Hold { slot: own g } }
+    c()
+    return 0
+  }
+}

@@ -149,6 +149,11 @@ export type BcStmt =
        * `recv` 是调用的接收者（`a.p`，默认只读形式）；此时 `base` / `fields` 只描述接收者路径，`indexes` 只含调用之后的下标。
        */
       readonly placeCall?: { readonly recv: BcExpr };
+      /**
+       * 左值路径的有序段（第一个 PlaceCall 之前）：`fields` 是扁平的字段名（`a[i].g` 记成 `fields: ["g"]`、`indexed: true`），丢了段的次序；
+       * “围栏外的位置”判定要逐段看前缀是不是引用（结构设计卡 §2.6 第 2 行条件 ③），所以另记一份有序路径
+       */
+      readonly path: readonly ({ readonly kind: "field"; readonly name: string } | { readonly kind: "index" })[];
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: BcExpr | null; readonly span: SourceSpan }

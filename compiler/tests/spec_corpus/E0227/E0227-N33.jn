@@ -1,0 +1,14 @@
+// case: E0227-N33
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——载体 `own self` 接收者 `w.put(mut acc)` 交出，调用方报 E0227；被调方法体内 `acc.push(own self)` 的 `W0201` 不变（M-ESC-13）（探针 a10_own_self_recv）
+// expect: E0227,W0201
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct S2 { f: Vec<T>, g: i64, h: Vec<T> }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+impl Hold { fn put(own self, mut acc: Vec<Hold>) -> void { acc.push(own self) } }
+fn f(v: Vec<T>, i: i64, mut acc: Vec<Hold>) -> void { rcheck(v) { val w: Hold = Hold { slot: v[i] }
+  w.put(mut acc) } }

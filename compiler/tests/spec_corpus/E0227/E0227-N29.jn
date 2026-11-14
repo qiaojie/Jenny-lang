@@ -1,0 +1,13 @@
+// case: E0227-N29
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——围栏内局部字段赋值（弱更新）后 `push` 交出（M-ESC-05）（探针 d15_struct_field_assign_reg）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64, own p: borrow T, mut acc: Vec<Hold>) -> void { rcheck(v) { var k: Hold = Hold { slot: own p }
+  k.slot = v[i]
+  acc.push(own k) } }

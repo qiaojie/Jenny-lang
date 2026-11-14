@@ -1,0 +1,11 @@
+// case: E0227-N27
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——`is` 模式绑定后存入围栏外（M-ESC-09）（探针 d12_is_direct）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64, mut s: Hold) -> void { rcheck(v) { if Eg.A(v[i]) is Eg.A(own g) { s.slot = own g } } }

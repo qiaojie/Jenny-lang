@@ -1,0 +1,14 @@
+// case: E0227-N25
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——`match` 臂绑定后经 `own` 实参交出（M-ESC-08）（探针 d01_match_direct_ownarg）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64) -> void { rcheck(v) { match Eg.A(v[i]) {
+    Eg.A(own g) -> sinkg(own g)
+    Eg.B -> {}
+  } } }

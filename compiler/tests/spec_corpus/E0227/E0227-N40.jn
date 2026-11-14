@@ -1,0 +1,17 @@
+// case: E0227-N40
+// spec: next/05 §5.2（围栏 guard 存入围栏外的位置 / 经 own 实参交出报 E0227，@safe 不豁免）；台账 D108 结构方案阶段 B——FC-12：写入路径的前缀类型是泛型形参（可能被实例化成引用），说不清写进去的存储是否随绑定在围栏出口析构，判围栏外报 E0227（本程序另有 E0339：类型形参不能直接访问字段；这一格锁的是所有权检查器的失败关闭）
+// expect: E0227,E0339
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct W<U> { r: U }
+fn f<U>(v: Vec<T>, i: i64, own w0: W<U>) -> i64 {
+  rcheck(v) {
+    var w: W<U> = own w0
+    val g: borrow T = v[i]
+    w.r.slot = own g
+    return 0
+  }
+}

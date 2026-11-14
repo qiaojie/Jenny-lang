@@ -1,0 +1,15 @@
+// case: E0227-N37
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——写 guard 装在围栏内拥有存储局部的字段里，`w.r.slot = v[i]` 经过引用 `w.r`，判围栏外（§2.6 条件 ③ 按路径，M-ESC-02n）（探针 n1_struct_wguard_field）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct W { r: borrow(mut) Hold }
+fn f(v: Vec<T>, i: i64, mut hh: handle(own) Hold) -> void ! HandleError {
+  rcheck(v) {
+    var w: W = W { r: hh.get_mut()? }
+    w.r.slot = v[i]
+  }
+}
