@@ -1,0 +1,15 @@
+// case: E0202-N48
+// spec: next/05 §4.2、§6 条件 4（返工裁定第 2 条）：锁住的是 `p.arr`，对它内部元素的字段写（`p.arr[0].v = …`，目标路径比锁路径更长）同样 E0202——锁粒度是根对象，不只是路径本身 / 持有前缀
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct P { arr: [3]T }
+fn f(own p: P, i: i64) -> i64 {
+  rcheck(p) {
+    val g: borrow T = p.arr[i]
+    p.arr[0].v = 9
+    return g.v
+  }
+}

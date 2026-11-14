@@ -1051,7 +1051,7 @@ class Checker {
     {
       const lockedBy = this.guardLockHit(b, st.fields, false, st.indexed);
       if (lockedBy !== null) {
-        this.err(E0202, st.span, `位置 ${st.base}${st.fields.length > 0 ? "." + st.fields.join(".") : ""} 被 guard ${lockedBy} 的主柄位置锁定，guard 存活期间禁覆写（next/05 §3.5）`);
+        this.err(E0202, st.span, `位置 ${st.base}${st.fields.length > 0 ? "." + st.fields.join(".") : ""} 被存活的 guard ${lockedBy} 锁定（主柄位置锁 / rcheck 围栏锁），guard 存活期间禁覆写（next/05 §3.5、§4.2）`);
         return;
       }
     }
@@ -2384,7 +2384,7 @@ class Checker {
     // 主柄位置锁（next/05 §3.5 第 3 条）：存活的 guard 锁着该路径或它的持有前缀时，`own` 移交与 `drop` 必然销毁或移走主柄
     const lockedBy = this.guardLockHit(b, path.fields);
     if (lockedBy !== null) {
-      this.err(E0202, cur.span, `位置 ${path.name}${path.fields.length > 0 ? "." + path.fields.join(".") : ""} 被 guard ${lockedBy} 的主柄位置锁定，guard 存活期间禁 own 移交 / drop（next/05 §3.5）`);
+      this.err(E0202, cur.span, `位置 ${path.name}${path.fields.length > 0 ? "." + path.fields.join(".") : ""} 被存活的 guard ${lockedBy} 锁定（主柄位置锁 / rcheck 围栏锁），guard 存活期间禁 own 移交 / drop（next/05 §3.5、§4.2）`);
       return;
     }
     if (this.hasProjection(cur)) {
