@@ -1,0 +1,9 @@
+探针	期望	fd422349（起点）	9941b5b0（提交态）	判定	说明
+q1_break_exit_ok	零诊断	零诊断	零诊断	✅	循环内 rcheck 块 own x 后 break；撤回变异 B1-M3（清空 loops）下误报 E0201，可区分
+q2_mask_break_ok	零诊断	零诊断	零诊断	✅	q1 的 mask 版
+q3_return_in_loop_ok	零诊断	零诊断	零诊断	✅	循环内 uncheck 块 own x 后 return
+q5_nested_blocks	E0201	零诊断	E0201	✅	三种块嵌套，块内 own、块后再 own
+q6_closure_in_block	E0201	零诊断	E0201	✅	rcheck 块内闭包 own 捕获 x，块后再 own x
+q7_block_in_closure_ok	零诊断	零诊断	零诊断	✅	闭包体内的 mask 块里 own 捕获值（闭包体仍隔离）
+r1_closure_mask_tail	E0336	E0336	E0336	✅	非 void 闭包以 mask 块收尾：decl_check 报缺显式 return，闭包尾改写走不到
+r2_closure_mask_tail_void	零诊断	零诊断	零诊断	✅	void 闭包以 mask 块收尾：尾改写只丢弃值，无观察差异

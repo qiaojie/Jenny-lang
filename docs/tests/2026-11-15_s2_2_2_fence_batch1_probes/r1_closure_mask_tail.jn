@@ -1,0 +1,7 @@
+struct T { v: i64 }
+fn mk() -> Vec<T> { return Vec.new() }
+fn f() -> i64 {
+  val g = fn() -> Vec<T> { mask [Unsafe] { mk() } }
+  val w: Vec<T> = g()
+  return w.len()
+}

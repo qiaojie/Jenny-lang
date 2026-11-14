@@ -1,0 +1,6 @@
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f(own x: Vec<T>) -> void {
+  val g = fn[own x]() -> void { mask [Unsafe] { sinkv(own x) } }
+  g()
+}

@@ -1,0 +1,6 @@
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f(v: Vec<T>, own x: Vec<T>) -> void {
+  rcheck(v) { val g = fn[own x]() -> i64 { return x.len() } }
+  sinkv(own x)
+}
