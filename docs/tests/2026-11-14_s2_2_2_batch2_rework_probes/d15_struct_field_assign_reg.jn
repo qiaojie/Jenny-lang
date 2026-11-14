@@ -1,0 +1,7 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn f(v: Vec<T>, i: i64, own p: borrow T, mut acc: Vec<Hold>) -> void { rcheck(v) { var k: Hold = Hold { slot: own p }
+  k.slot = v[i]
+  acc.push(own k) } }

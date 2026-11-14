@@ -1,0 +1,7 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+@safe("probe") fn f(v: Vec<T>, i: i64) -> i64 { rcheck(v) { val g: borrow T = v[i]
+  own g |> sinkg()
+  return 1 } }

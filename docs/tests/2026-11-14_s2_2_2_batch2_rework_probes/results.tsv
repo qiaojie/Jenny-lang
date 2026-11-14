@@ -1,0 +1,57 @@
+探针	期望	起点 5a752e66	提交态 264bebb0	判定	说明
+a01_raise_err	n/a	E0217×1 W0201×1	E0217×1	—	错误类型载荷须是纯值（E0217），raise 路线本身不通
+a02_assign_then_store	E0227	W0201×1	W0201×1	❌	围栏内局部先装别的 guard，再 k = v[i]，然后存入围栏外
+a03_assign_then_ownarg	E0227	0	W0201×1	❌	同上，经 own 实参交出
+a04_assign_then_return	E0227	0	W0201×1	❌	结构体整体赋值后 push
+a05_val_struct_pattern	E0227	W0201×1	W0201×1	❌	val 解构模式绑定
+a06_match_bind	E0227	W0201×1	W0201×1	❌	match 臂模式绑定后存入
+a09_for_own	E0227	0	W0201×1	❌	for own 绑定
+a10_own_self_recv	E0227	0	W0201×1	❌	own self 接收者交出（f 内零诊断，W0201 在被调方 put 内）
+a11_pipe_own	E0227	0	0	❌	own g |> sinkg()
+a12_pass_return	E0227	E0211×1 W0201×2	E0211×1 E0227×2 W0201×2	✅	对照，已报
+a13_pass_store	E0227	E0211×1 W0201×1	E0211×1 E0227×2 W0201×1	✅	对照，已报
+a14b_mut_callee_store_own	callee 拒	E0211×1 W0201×1	E0211×1 W0201×1	—	同上
+a14_mut_callee_store	callee 拒	E0211×1 W0201×1	E0211×1 W0201×1	—	只读形参存入被调方拒（E0211），路线不通
+a15_closure_in_fence_return	E0227	E0211×1 E0311×1 W0201×1	E0211×1 E0227×1 E0311×1 W0201×1	✅	对照，已报
+a16_catch_arm	E0227	E0339×1	E0227×1 E0339×1	✅	对照，已报
+a17_index_outer	E0227	0	E0227×1	✅	对照，已报
+a18_compound_path	E0227	0	E0227×1	✅	对照，已报
+a19_err_return	n/a	E0217×1 E0347×1	E0217×1 E0347×1	—	同上
+b01_disjoint_field_write	待裁定	0	0	待裁定	§6 条件 4 借字段锁整对象 → E0202；实现按路径锁
+b02_disjoint_field_mut	待裁定	0	0	待裁定	同上
+b03_disjoint_field_overwrite	待裁定	0	0	待裁定	同上
+b04_assign_reg_lock	E0202	0	0	❌	赋值进来的 guard 不加锁
+b05_pass_lock	E0227	E0211×1	E0211×1 E0227×1	✅	own 实参先报，锁路线不通
+b07_loop_lock	E0202	E0211×1	E0202×1 E0211×1	✅	对照，已报
+b08_elem_field_write	E0202	0	E0202×1	✅	对照，已报
+b09_elem_compound	E0202	0	E0202×1	✅	对照，已报
+b10_moved_guard_lock	E0202	0	E0202×1	✅	对照，已报
+b11_tuple_struct_lock	E0202	0	E0202×1	✅	对照，已报
+b12_closure_own_root	E0202	0	E0202×1	✅	对照，已报
+b13_closure_mut_capture	E0202	E0311×1	E0202×1 E0311×1	✅	对照，已报
+b14_if_arm_guard	E0202	0	0	❌	if 臂值产生的 guard 不加锁（E0227 一侧认得）
+b16_field_root_whole	E0202	0	E0202×1	✅	对照，已报
+c01_read_len	0	0	0	✅	对照正例
+c02_dropped	0	0	0	✅	对照正例
+c03_scalar_out	0	0	0	✅	对照正例
+c04_assign_inner_local	0	0	0	✅	对照正例
+c05_shadow_outer_name	0	0	0	✅	对照正例
+c06_disjoint_root	0	0	0	✅	对照正例
+d01_match_direct_ownarg	E0227	0	W0201×1	❌	match 臂绑定后 own 实参
+d02_match_direct_lock	E0202	0	0	❌	match 臂绑定的 guard 不加锁
+d03_pipe_own_then_use	E0227	E0201×1	E0201×1	❌	管道 own 交出（E0201 是之后再用 g）
+d04_pipe_own_handle	W0201	0	W0201×1	✅	句柄对照
+d05_call_own_handle	W0201	0	W0201×1	✅	句柄对照
+d06_if_arm_escape	E0227	W0201×1	E0227×1 W0201×1	✅	对照
+d07_if_arm_return	E0227	W0201×2	E0227×1 W0201×1	✅	对照
+d10_val_pattern_lock	E0202	0	0	❌	解构绑定的 guard 不加锁
+d11_for_own_lock	E0202	0	0	❌	for own 绑定的 guard 不加锁
+d12_is_direct	E0227	W0201×1	W0201×1	❌	is 模式绑定后存入
+d13_assign_arm	E0227	W0201×1	E0227×1 W0201×1	✅	对照
+d14_var_reassign_lock_whole	E0202	0	E0202×1	✅	对照（初值就是围栏 guard）
+d15_struct_field_assign_reg	E0227	0	W0201×1	❌	围栏内局部字段赋值后 push
+safe_a02_assign_then_store	E0227	0	0	❌	加 @safe 后零诊断
+safe_a05_val_struct_pattern	E0227	0	0	❌	加 @safe 后零诊断
+safe_a10_own_self_recv	E0227	0	W0201×1	❌	W0201 在被调方
+safe_d01	E0227	0	0	❌	加 @safe 后零诊断
+safe_d03_pipe	E0227	0	0	❌	加 @safe 后零诊断

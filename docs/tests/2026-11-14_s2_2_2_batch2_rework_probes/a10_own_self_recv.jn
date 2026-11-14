@@ -1,0 +1,8 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+struct S2 { f: Vec<T>, g: i64, h: Vec<T> }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+impl Hold { fn put(own self, mut acc: Vec<Hold>) -> void { acc.push(own self) } }
+fn f(v: Vec<T>, i: i64, mut acc: Vec<Hold>) -> void { rcheck(v) { val w: Hold = Hold { slot: v[i] }
+  w.put(mut acc) } }
