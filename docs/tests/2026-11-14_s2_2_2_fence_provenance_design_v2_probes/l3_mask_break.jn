@@ -1,0 +1,10 @@
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f(own x: Vec<T>, n: i64) -> void {
+  var k: i64 = 0
+  while k < n {
+    mask [Unsafe] { sinkv(own x); break }
+    k = k + 1
+  }
+  sinkv(own x)
+}

@@ -1,0 +1,7 @@
+探针	7e34e34d 实测	说明
+k5_mut_param_alias_inside	E0227×1	对照：围栏内写进 mut 形参的字段，现状已报
+k6_local_owner_inside	0	正例：围栏内新建的拥有存储的局部 var h: Hold 装 v[i]、只在围栏内用；v2 的 fenceLocalOwner 规则下仍须零诊断
+l0_block_break	E0201×1	对照：普通 if 块里 own x; break，出循环后再 own x
+l1_rcheck_break	0	rcheck 块里 own x; break，出循环后再 own x：岛内 break 被 jumpLoop 忽略、移交随整栈还原丢失（D111）
+l2_uncheck_continue	0	uncheck 块里 own x; continue：回边上已移交看不见（D111）
+l3_mask_break	0	mask 块里 own x; break，出循环后再 own x（D111）

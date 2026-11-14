@@ -1,0 +1,7 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(v: Vec<T>, i: i64, mut out: Hold) -> void {
+  rcheck(v) {
+    out.slot = v[i]
+  }
+}

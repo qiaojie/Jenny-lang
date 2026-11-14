@@ -1,0 +1,11 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(v: Vec<T>, i: i64, own p: borrow T) -> i64 {
+  var n: i64 = 0
+  rcheck(v) {
+    var h: Hold = Hold { slot: own p }
+    h.slot = v[i]
+    n = h.slot.v
+  }
+  return n
+}
