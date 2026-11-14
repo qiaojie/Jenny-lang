@@ -943,7 +943,7 @@ class Checker {
           this.err(E0203, st.span, "视图不得进入错误载荷：错误去向比一切栈源长寿");
         }
         // 与 return 同构：投递值按返回规则消费，随后全量析构并发散。
-        this.checkReturn(st.value, st.span, true);
+        this.checkReturn(st.value, st.span, true, true);
         this.dropAll();
         this.flow = "return";
         break;
@@ -1428,19 +1428,20 @@ class Checker {
     else this.checkExpr(expr);
   }
 
-  private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
+  private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false, isRaise = false): void {
     if (value === null) return;
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
     // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
     if (value.kind === "branch") {
       this.checkExpr(value, "ret");
-      this.noteFenceReturn(value, span);
+      if (!isRaise) this.noteFenceReturn(value, span);
       if (!skipView) this.checkRetView(value, span);
       return;
     }
     // 围栏 guard 经 return 带出（next/05 §5.2，结构设计卡 §2.6 第 1 行）报 E0227；返回值的其余检查照常（如栈闭包离开本次调用的 E0205）。
     // 只有围栏取值叶子 `return v[i]` 不再按拥有值移交判：那是取 guard，不是把元素移出容器，不叠 E0211
-    if (this.noteFenceReturn(value, span) && value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
+    // `raise` 不是流出点：错误载荷只能是平凡值，装 guard 的错误类型在声明处已报 E0217（core/04，设计卡 §6.1）
+    if (!isRaise && this.noteFenceReturn(value, span) && value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
       this.checkExpr(value);
       return;
     }
@@ -2878,9 +2879,16 @@ class Checker {
           return [...(this.lookup(c.name)?.guardSrc ?? [])];
         });
       case "call":
-        // 枚举变体构造装着载荷里的 guard；其余调用的结果来源不可词法判定
+        // 枚举变体构造装着载荷里的 guard；其余调用的结果来源不可词法判定，但经 `own` 交给被调方的围栏 guard 可能被原样返回，
+        // 一并算进结果的来源（比设计卡 §2.4 的“只按类型”更保守：`s.slot = idg(own g)`、`return pass(own v[i])` 的存出 / 返回处仍是 E0227）
         if (this.variantPayload(e.callee) !== null) return e.args.flatMap((a) => this.guardSources(a.expr));
-        return typed();
+        {
+          const t = typed();
+          if (t.length === 0) return t;
+          const ownFence = e.args.filter((a) => a.mode === "own" || a.expr.kind === "own")
+            .flatMap((a) => this.guardSources(a.expr)).filter((g) => g.kind === "fence");
+          return ownFence.length > 0 ? [...t, ...ownFence] : t;
+        }
       case "unwrap": {
         const call = e.inner;
         if (e.await !== true && call.kind === "call" && call.callee.kind === "field" && call.args.length === 0 &&

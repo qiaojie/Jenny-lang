@@ -1,0 +1,15 @@
+// case: E0227-N43
+// spec: next/05 §5.2（围栏 guard 存入围栏外的位置 / 经 own 实参交出报 E0227）；台账 D108 结构方案阶段 B——被调方收到 `own` 的围栏 guard 后可以原样返回，所以调用结果也带着这个围栏来源：`s.slot = idg(own g)` 在 `own` 实参处与存出处都报 E0227，存出处不降成 `W0201`（`idg` 写了 `@safe`，体内的返回不再报警告；撤回“调用结果并入 own 实参的围栏来源”时存出处会变成 `W0201`）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+@safe("测试：形参原样返回") fn idg(own g: borrow T) -> borrow T { return g }
+fn f(v: Vec<T>, i: i64, mut s: Hold) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    s.slot = idg(own g)
+  }
+}
