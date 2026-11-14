@@ -1,0 +1,14 @@
+// case: E0217-N3
+// spec: core/04（错误载荷只能是 TrivialCopy ∧ Send：装 `borrow T` 的错误类型在声明处报 E0217）；next/05 §5.2——`raise` 不是围栏 guard 的流出点（结构设计卡 §6.1 维度 O、M-ESC-16）：`raise Er.A(v[i])` 只报声明处的 E0217，不叠 E0227（把 raise 当流出点时这里多报 E0227）
+// expect: E0217
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+error Er { A(borrow T) }
+fn f(v: Vec<T>, i: i64) -> i64 ! Er {
+  rcheck(v) {
+    raise Er.A(v[i])
+  }
+  return 0
+}
