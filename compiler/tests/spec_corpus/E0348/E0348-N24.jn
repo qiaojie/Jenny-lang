@@ -1,0 +1,12 @@
+// case: E0348-N24
+// spec: surface/02 §3 第 3 条、台账 D105：未标类型的闭包形参 `s` 也遮蔽外层同名局部（占位 OPAQUE），闭包体不按外层 `s: i64` 定型——能力缺口失败关闭报 E0348，不是外层类型引出的 E0339
+// expect: E0348
+// mode: run
+// milestone: M5
+
+fn ap(g: fn(String) -> i64, n: i64) -> i64 { return n }
+fn f() -> i64 {
+  val s: i64 = 1
+  val r: i64 = ap(fn[](s) => s.len().as<i64>(), 2)
+  return s + r
+}

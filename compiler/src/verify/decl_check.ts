@@ -4289,10 +4289,8 @@ export function checkDeclRules(
       const init = c.init !== null && c.init !== undefined ? c.init : null;
       const ct = init !== null ? synth(init, env) : synth({ ...e, kind: "IdentExpr", name: c.name } as Expr, env);
       if (ct !== null) m.set(c.name, ct);
-      else if (init !== null) m.set(c.name, OPAQUE); // `k = init` 是新名字：推不出也占位，外层同名不穿过
     }
     for (const p of e.params) if (!p.isSelf) m.set(p.name, p.type ?? OPAQUE);
-    if (e.variadic !== null) m.set(e.variadic.name, e.variadic.type);
     return m;
   };
   /**
