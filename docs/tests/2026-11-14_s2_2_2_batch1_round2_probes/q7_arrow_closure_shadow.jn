@@ -1,0 +1,50 @@
+struct S { x: i64, t: String }
+struct N { y: i64 }
+struct H { o: N?, s: S }
+impl S {
+  fn m(self) -> i64 { return self.x * 10 }
+  fn add(self, k: i64) -> i64 { return self.x + k }
+  fn again(self) -> S ! EA { if self.x > 100 { raise EA.X(self.x) }
+    return S { x: self.x + 1, t: "b".to_string() } }
+  fn maybe(self) -> N? ! EA { if self.x > 100 { raise EA.X(self.x) }
+    if self.x == 0 { return null }
+    return N { y: self.x } }
+  fn viaSelf(self) -> i64 ! EA { return self.again()?.x }
+}
+impl N { fn k(self) -> i64 { return self.y } }
+error EA { X(i64) }
+error EB { Y(i64) }
+fn mk(v: i64) -> S ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v, t: "a".to_string() }
+}
+fn mkany(v: i64) -> S! {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v, t: "a".to_string() }
+}
+fn mkn(v: i64) -> N? ! EA {
+  if v < 0 { raise EA.X(v) }
+  if v == 0 { return null }
+  return N { y: v }
+}
+fn mkh(v: i64) -> H ! EA {
+  if v < 0 { raise EA.X(v) }
+  if v == 0 { return H { o: null, s: S { x: 0, t: "h".to_string() } } }
+  return H { o: N { y: v }, s: S { x: v, t: "h".to_string() } }
+}
+fn mkopt(v: i64) -> S? { if v < 0 { return null }
+  return S { x: v, t: "a".to_string() } }
+fn idf(a: i64) -> i64 { return a }
+fn gid<T>(a: T) -> T { return a }
+fn apply(g: fn(S?) -> i64, o: S?) -> i64 { return g(o) }
+fn applyn(g: fn(N?) -> i64, o: N?) -> i64 { return g(o) }
+fn f(v: i64) -> i64 ! EA {
+  val s: S ! EA = mk(v)
+  val t: S = s?
+  return applyn(fn[](s: N?) -> i64 => s?.y ?? -6, mkn(v)?) + t.x
+}
+fn go() -> i64 {
+  assert((f(3) catch -9) == 6)
+  assert((f(0) catch -9) == -6)
+  return 1
+}

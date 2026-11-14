@@ -1,0 +1,7 @@
+fn f(v: i64) -> i64 {
+  val s: i64 = 1
+  val c = fn[](s: String) -> i64 { return 7 }
+  val k: String = s
+  return k.len().as<i64>()
+}
+fn go() -> i64 { return f(1) }

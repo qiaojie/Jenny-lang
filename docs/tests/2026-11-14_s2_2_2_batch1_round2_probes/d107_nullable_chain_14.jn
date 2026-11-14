@@ -1,0 +1,19 @@
+struct A0 { a: A1, x: i64 }
+struct A1 { a: A2, x: i64 }
+struct A2 { a: A3, x: i64 }
+struct A3 { a: A4, x: i64 }
+struct A4 { a: A5, x: i64 }
+struct A5 { a: A6, x: i64 }
+struct A6 { a: A7, x: i64 }
+struct A7 { a: A8, x: i64 }
+struct A8 { a: A9, x: i64 }
+struct A9 { a: A10, x: i64 }
+struct A10 { a: A11, x: i64 }
+struct A11 { a: A12, x: i64 }
+struct A12 { a: A13, x: i64 }
+struct A13 { a: A14, x: i64 }
+struct A14 { x: i64 }
+fn f(o: A0?) -> i64 {
+  val k: i64? = o?.a?.a?.a?.a?.a?.a?.a?.a?.a?.a?.a?.a?.a?.a?.x
+  return k ?? -1
+}
