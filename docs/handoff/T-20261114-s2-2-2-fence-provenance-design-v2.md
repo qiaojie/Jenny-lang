@@ -92,3 +92,11 @@
   - cm2：用户确认后并入暂存补丁（§9 裁定列、卷首裁定行）。
 - **自检：** 48 个命令块脚本核对零差异；附录 A～C 逐字未变。
 - **任务日志：** [`docs/log/tasks/T-20261114-s2-2-2-fence-provenance-design-v2.md`](../log/tasks/T-20261114-s2-2-2-fence-provenance-design-v2.md) §4
+
+---
+
+## 评审意见（第 3 轮，claude-acceptance，2026-11-14）
+
+- **结论：** ✅ 评审通过（[设计卡附录 E](../plan/s2_2_2_fence_provenance_design.md)）。M1′ 已解决，cm1、cm2 已处理；48 段实测输出逐行比对零差异，附录 A～C 没有被改动。
+- **下一步：** 用户确认设计后，派实现，按 §8.1 从 Batch 1 开始：块语句改为在当前栈上检查，修 `D111`。
+
