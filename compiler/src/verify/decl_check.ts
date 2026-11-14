@@ -2854,12 +2854,12 @@ export function checkDeclRules(
   }
   /**
    * `rcheck(x, …) { … }` 围栏（next/05 §5.1、§5.2）：`roots` 是清单里的对象（进入围栏时的绑定类型，用来认“取的还是不是清单里的那个对象”）；
-   * `guards` 是围栏内由清单对象取出的 guard 绑定（`guard`）与带着 guard 的载体绑定（`carrier`：闭包捕获了 guard、或持有 guard 的值），
+   * `guards` 是围栏内由清单对象取出的 guard 绑定，以及初值带着它们、类型是 `TreeOnly` 的绑定（装着 guard 的结构体、捕获了 guard 的闭包），
    * 它们离开围栏就是 E0227；`outer` 是进入围栏时已存在的名字，赋值目标在其中就是“围栏外的位置”
    */
   interface Fence {
     readonly roots: ReadonlyMap<string, TypeExpr | undefined>;
-    readonly guards: Map<string, "guard" | "carrier">;
+    readonly guards: Set<string>;
     readonly outer: ReadonlySet<string>;
   }
   let ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
@@ -6793,59 +6793,44 @@ export function checkDeclRules(
     }
     return null;
   }
-  /** 表达式里（含闭包捕获表与闭包体）提到的、属于某个正在检查的围栏的 guard / 载体名 */
-  function fenceGuardMentions(e: Expr): { readonly name: string; readonly kind: "guard" | "carrier"; readonly viaClosure: boolean }[] {
+  /** 表达式里（含闭包捕获表与闭包体）提到的、属于某个正在检查的围栏的 guard 名 */
+  function fenceGuardMentions(e: Expr): string[] {
     const fences = ctx.fences;
-    const out: { name: string; kind: "guard" | "carrier"; viaClosure: boolean }[] = [];
+    const out: string[] = [];
     if (fences === undefined || fences.length === 0) return out;
-    const look = (name: string): "guard" | "carrier" | undefined => {
-      for (let i = fences.length - 1; i >= 0; i--) { const k = fences[i]!.guards.get(name); if (k !== undefined) return k; }
-      return undefined;
-    };
-    const visit = (x: unknown, inClosure: boolean): void => {
+    const isGuard = (name: string): boolean => fences.some((f) => f.guards.has(name));
+    const visit = (x: unknown): void => {
       if (x === null || typeof x !== "object") return;
-      if (Array.isArray(x)) { for (const y of x) visit(y, inClosure); return; }
+      if (Array.isArray(x)) { for (const y of x) visit(y); return; }
       const o = x as { kind?: unknown; name?: unknown };
-      if (o.kind === "IdentExpr" && typeof o.name === "string") {
-        const k = look(o.name);
-        if (k !== undefined) out.push({ name: o.name, kind: k, viaClosure: inClosure });
+      if ((o.kind === "IdentExpr" || o.kind === "CaptureItem") && typeof o.name === "string") {
+        if (isGuard(o.name)) out.push(o.name);
         return;
       }
-      if (o.kind === "CaptureItem" && typeof o.name === "string") {
-        const k = look(o.name);
-        if (k !== undefined) out.push({ name: o.name, kind: k, viaClosure: true });
-      }
-      const closure = o.kind === "ClosureExpr";
-      for (const key in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(key)) visit((x as Record<string, unknown>)[key], inClosure || closure);
+      for (const key in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(key)) visit((x as Record<string, unknown>)[key]);
     };
-    visit(e, false);
+    visit(e);
     return out;
   }
   /**
-   * 值 `e`（要被 `return` 或写进围栏外的位置）是不是把围栏内的 guard 带出去了（E0227，`@safe` 不豁免）：被闭包捕获的 guard，
-   * 或带着 guard 的载体名，一提到就算；直接提到 guard 绑定则要求整个值的类型是 `TreeOnly`（guard 本身或含 guard 的类型）——
-   * `return g.user_id`（读出一个标量）不是把 guard 带出去
+   * 值 `e`（要被 `return` 或写进围栏外的位置）是不是把围栏内的 guard 带出去了（E0227，`@safe` 不豁免）：值里提到了围栏的 guard，
+   * 且整个值的类型是 `TreeOnly`（guard 本身、装着 guard 的结构体、捕获了 guard 的闭包）——`return g.user_id`（读出一个标量）不是把 guard 带出去
    */
   function carriesFenceGuard(e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
-    const ms = fenceGuardMentions(e);
-    if (ms.length === 0) return false;
-    if (ms.some((m) => m.viaClosure || m.kind === "carrier")) return true;
+    if (fenceGuardMentions(e).length === 0) return false;
     const t = expandTypeAlias(synth(e, env));
     return t !== null && t !== undefined && treeOnlyType(predIx, t) === "yes";
   }
-  /** 把围栏内新绑定的名字登记为 guard / 载体（`val g: borrow T = v[i]`，或初值带着已登记的 guard） */
+  /** 把围栏内新绑定的名字登记为 guard（`val g: borrow T = v[i]`，或初值带着已登记的 guard 且类型是 `TreeOnly`） */
   function noteFenceBinding(name: string, typeAnn: TypeExpr | null, value: Expr, env: ReadonlyMap<string, TypeExpr>): void {
     const fences = ctx.fences;
     if (fences === undefined || fences.length === 0) return;
     const ann = typeAnn === null ? null : expandTypeAlias(typeAnn);
     const root = fenceRootOf(value, env);
-    if (root !== null && ann?.kind === "TypeRef" && ann.ctor === "borrow") { root.guards.set(name, "guard"); return; }
-    const ms = fenceGuardMentions(value);
-    if (ms.length === 0) return;
-    const inner = fences[fences.length - 1]!;
+    if (root !== null && ann?.kind === "TypeRef" && ann.ctor === "borrow") { root.guards.add(name); return; }
+    if (fenceGuardMentions(value).length === 0) return;
     const bt = expandTypeAlias(typeAnn ?? synth(value, env));
-    if (ms.some((m) => m.viaClosure || m.kind === "carrier")) inner.guards.set(name, "carrier");
-    else if (bt !== null && bt !== undefined && treeOnlyType(predIx, bt) === "yes") inner.guards.set(name, "guard");
+    if (bt !== null && bt !== undefined && treeOnlyType(predIx, bt) === "yes") fences[fences.length - 1]!.guards.add(name);
   }
   function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
@@ -8772,7 +8757,7 @@ export function checkDeclRules(
           if (!env.has(n)) diag(E0347, `\`rcheck\` 围栏清单里的 \`${n}\` 没有声明`, s.span);
           else roots.set(n, env.get(n));
         }
-        const fence: Fence = { roots, guards: new Map(), outer: new Set(env.keys()) };
+        const fence: Fence = { roots, guards: new Set(), outer: new Set(env.keys()) };
         const saved = ctx;
         ctx = { ...ctx, fences: [...(ctx.fences ?? []), fence] };
         try { blockLits(s.body, null, env); } finally { ctx = saved; }

@@ -1,0 +1,17 @@
+// case: E0351-P7
+// spec: next/00 §3.4、core/04 §4（台账 D96；第 1 批验收 Q7 的转正语料）：`?.` 的去糖由左侧**当处**的静态类型决定——箭头闭包的形参 `r: S?` 遮蔽了外层 `T ! E` 局部 `r` 时，闭包体里的 `r?.x` 按形参的类型（`S?`，可空链）判，不被外层的 `r` 带偏；绑定域另起（闭包、`if` / `match` 壳）的子树由壳自己的入口带着正确的 `env` 再处理
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+error EA { X(i64) }
+fn mk(v: i64) -> S ! EA {
+  if v < 0 { raise EA.X(v) }
+  return S { x: v }
+}
+fn f() -> i64 {
+  val r: S ! EA = mk(1)
+  val g: fn(S?) -> i64? = fn(r: S?) -> i64? => r?.x
+  return 1
+}
