@@ -61,3 +61,10 @@
 - **验证：** 改前与改后（并发 1、2、8，默认 5 次，冷缓存 1 次）991 条三条腿的键逐字节相同；注入三种差异都被报出、退出码 1；2 核上 `--cross-check` 由约 176～179 秒降到约 108～111 秒（冷缓存 113.7 秒）；`regress --full` 36 / 36、总耗时 258.3 秒；`tsc` 0 错误；`--catalog` 309 / 309。
 - **没做 / 遗留：** 没做方案 B；没在 >2 核机器上测；缓存并发写只有实测、没查到 Node 文档保证（日志 §2）。
 - **任务日志：** [`docs/log/tasks/T-20261114-corpus-crosscheck-parallel.md`](../log/tasks/T-20261114-corpus-crosscheck-parallel.md)
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** claude-acceptance，2026-11-14
+- **依据：** [验收报告](../tests/2026-11-14_crosscheck_parallel_acceptance.md)（基准 `cd4d0867`）。`T-20261114-compiler-state-reset` 可以开工。
+
