@@ -63,3 +63,9 @@
 - **待用户裁定（§9）：** `R1`（`D110` 锁粒度，建议 A）、`R2`（围栏内闭包带出，建议 A）、`R3`（规范措辞，建议 A）、`R4`（`mask` / `uncheck` 同批，建议 A）、`R5`（`E0326` 范围，建议 A）。
 - **没做：** 没有改编译器、规范、语料、矩阵脚本；矩阵的“先红”留给实现阶段每批开工时跑。
 - **任务日志：** [`docs/log/tasks/T-20261114-s2-2-2-fence-provenance-design-v2.md`](../log/tasks/T-20261114-s2-2-2-fence-provenance-design-v2.md)
+
+## 用户裁定（2026-11-14）
+
+- 设计卡 §9 的 `R1`～`R5` 均按建议取 A。已记入台账（`D110`、`D111` 状态与 2026-11-14 日志行）与 `MEMORY.md`。
+- 设计卡正在第 2 轮评审，正文暂不改；§9 的裁定结果暂存在 [`s2_2_2_fence_provenance_design_pending.md`](../plan/s2_2_2_fence_provenance_design_pending.md)（附补丁），评审返回后并入。
+- 裁定不改变设计内容（v2 正文已按 A 支写，B 支只是对照）；对评审的影响：`R4` 取 A 后 FC-11 与 `island` 分支不再需要，`R5` 取 A 后 `M-ESC-02k` 的期望是 `E0227`。
