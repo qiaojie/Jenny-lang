@@ -132,3 +132,8 @@ S2.1c 已于 2026-11-12 全部验收、合回 `develop`（`e5bdd5d`）；P-26、
 - **`S2.2-2` 已派发**：[`T-20261112-s2-2-2-checker-rules`](../handoff/T-20261112-s2-2-2-checker-rules.md)，分两批：第 1 批落地 `D96`（`?.` 两义，用户裁定按左侧类型区分），第 2 批是计划 §3 的 `S2.2-2` 规则（`PlaceCall` 依赖第 1 批）。
 - P-27 与 `DropEff` 仍等用户把 `S2.2` 合回 `develop` 后开工。
 
+### 7.2 更新（2026-11-14）：回归提速
+
+- 用户 2026-11-14 定：`D107` 并入 `S2.2-2` 第 2 批第 0 步。
+- 回归提速两张工具单（都在 `S2.2`，与主线不冲突）：[`T-20261114-corpus-crosscheck-parallel`](../handoff/T-20261114-corpus-crosscheck-parallel.md)（逐条起进程改并发，进行中）→ [`T-20261114-compiler-state-reset`](../handoff/T-20261114-compiler-state-reset.md)（编译器模块级状态统一复位加登记守卫；之后平常验收的交叉校验不再逐条起进程，只在合入 `develop` 前与里程碑复验时跑）。验收线实测 `regress --full` 143 秒，交叉校验占 72 秒，本机 2 核限制并发收益。
+
