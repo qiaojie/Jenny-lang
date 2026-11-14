@@ -732,7 +732,9 @@ fn f() {
 // C2.5 独立评审修复：B1 + M1–M7
 // ---------------------------------------------------------------------------
 
-test("B1 岛语义：mask / uncheck / 闭包内移交不外溢", () => {
+// 台账 D111（围栏来源设计卡 R4 = A，用户 2026-11-14）：`mask` / `uncheck` 是词法块（next/00 §2.2 第 5 条“透明块”），块内移交对外层生效；
+// C2.1～C2.5 时“克隆整栈、体内移交不外溢”是实现口径上的下近似（docs/log/2026-10-22_c2_1_ownership_slice.md），已随 Batch 1 退役。闭包体仍隔离（闭包在调用时才执行）
+test("B1 块与闭包：mask / uncheck 块内移交外溢（D111），闭包内移交不外溢", () => {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
@@ -745,7 +747,7 @@ fn good(own p: heap Node) {
   use(p)
 }
 `),
-    [],
+    ["E0201_USE_AFTER_OWN"],
   );
   assert.deepEqual(
     check(`
@@ -759,7 +761,7 @@ fn good(own p: heap Node) {
   use(p)
 }
 `),
-    [],
+    ["E0201_USE_AFTER_OWN"],
   );
   assert.deepEqual(
     check(`
