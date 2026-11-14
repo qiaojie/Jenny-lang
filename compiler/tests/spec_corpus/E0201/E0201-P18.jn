@@ -1,0 +1,33 @@
+// case: E0201-P18
+// spec: next/00 §2.2 第 5 条（`mask`、`uncheck`、`rcheck` 是透明块，透传内块终止性）与附录 A（`MaskStmt` / `UncheckStmt` / `RcheckStmt` 的体都是 `Block`）、core/04 §5.3（`uncheck` 词法块）、core/02 §3（σ：`own` / `drop` 后为 Moved，循环回边、汇合按普通块处理）；台账 D111——正例：块内 `break` 对外层循环生效：`while` 体里先进块 `break`，块后的 `sinkv(own x)` 永远走不到，循环后再 `own x` 合法（块内 `break` 被忽略时会把块后的移交算进回边而误报 E0201；设计卡 M-BLK-03 的区分格）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3；本条只验检查器
+
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f_rcheck(v: Vec<T>, own x: Vec<T>, n: i64) -> void {
+  var k: i64 = 0
+  while k < n {
+    rcheck(v) { break }
+    sinkv(own x)
+  }
+  sinkv(own x)
+}
+fn f_mask(v: Vec<T>, own x: Vec<T>, n: i64) -> void {
+  var k: i64 = 0
+  while k < n {
+    mask [Unsafe] { break }
+    sinkv(own x)
+  }
+  sinkv(own x)
+}
+fn f_uncheck(v: Vec<T>, own x: Vec<T>, n: i64) -> void {
+  var k: i64 = 0
+  while k < n {
+    uncheck(v) { break }
+    sinkv(own x)
+  }
+  sinkv(own x)
+}
