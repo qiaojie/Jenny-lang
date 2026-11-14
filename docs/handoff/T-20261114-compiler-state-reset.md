@@ -48,3 +48,15 @@
 
 1. 建任务日志 `docs/log/tasks/T-20261114-compiler-state-reset.md`，在本文档末尾写“完成情况汇总”，提交带 `Agent:`、`Task:` 标记，不推送。
 2. 状态只写到“自检通过，待独立验收”，交 `claude-acceptance` 验收。验收线会在导出副本上跑带逐条起进程的完整版本。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-14
+- **结果：** 新增 `src/state_reset.ts`（`STATE_REGISTRY` + `resetCompilerState()`），`frontendRun` 每次检查开头调用；盘点 15 项模块级状态（与交接单清单一致），12 项复位、3 项（以 AST / 包对象为键的 WeakMap / WeakSet）豁免并写理由；新增回归项 E37（`tools/state_scan.ts` 扫描 + `tools/state_guard.ts` 比对，自检 18 项）；交叉校验平常改为进程内顺序 / 倒序 / 3 个固定种子随机排列，逐条起进程改 `--with-cli`（`regress --full --with-cli`）。
+- **提交：** 实现 `b21b43f0`，日志与文档 `f91497f8`（本汇总在其后的提交里）；分支 `S2.2`，未推送。
+- **验证（导出副本，2 核）：** 起点与改后带逐条起进程的完整交叉校验 991 条差异 0（三列逐条相同）；`regress --full` 37 / 37、总耗时 80.5 秒、E16x 5.2 秒；`--full --with-cli` 37 / 37、120.4 秒（E16x 47.0 秒）；`--catalog` 309 / 309；`tsc` 0 错误；补丁指标 0 增减；fuzz 种子 20262801 缺陷 0 / 0；撤回变异 M1～M8 全部符合预期（种残留 + 去掉复位调用 / 复位漏写 → 829 条差异；新增未登记状态、复位漏写、登记过期、停用扫描规则 → E37 红）。
+- **没做 / 遗留：** 不经 `frontendRun` 的进程内入口（`checkModule` 直调的工具与测试）不在复位范围；扫描有若干扫不到的形态（日志 §2）；起点上本来就没有可见差异，本单是结构性保证而非修已暴露缺陷。
+- **任务日志：** [`docs/log/tasks/T-20261114-compiler-state-reset.md`](../log/tasks/T-20261114-compiler-state-reset.md)
