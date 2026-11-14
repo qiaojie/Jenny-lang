@@ -1,0 +1,11 @@
+探针	期望	067ddf4f 实测	判定	说明
+i0_block_own_twice	E0201	E0201	✅	对照：普通 if 块内 own 后再 own，报 E0201
+i1_rcheck_drop_then_use	E0201	零诊断	❌	rcheck 块内 drop x，块后 x.len() 不报（island 克隆还原外层栈，D111）
+i2_rcheck_own_twice	E0201	零诊断	❌	rcheck 块内 own x，块后再 own x（双重移交，D111）
+i3_uncheck_own_twice	E0201	零诊断	❌	uncheck 块同因（D111；设计卡 v1 只改 rcheck，未覆盖）
+i5_mask_own_twice	E0201	零诊断	❌	mask 块同因（D111；设计卡 v1 未覆盖）
+i6_rcheck_loop_own	E0201	零诊断	❌	循环内 rcheck 块 own x，回边看不到移交（D111）
+k1_alias_getmut_inside	E0227	零诊断	❌	围栏内新建 var r: borrow(mut) Hold = hh.get_mut()?，r.slot = v[i] 存进活过围栏的句柄表对象；设计卡 v1 的水位规则 r.seq ≥ fenceSeq 判为围栏内，同样漏
+k2_alias_getmut_outside	E0227	E0227	✅	对照：r 在围栏外声明
+k3_placecall	E0227	E0227	✅	对照：hh.get_mut()?.slot = v[i]
+k4_safe_inside	E0227	零诊断	❌	k1 加 @safe（E0227 不该被豁免）

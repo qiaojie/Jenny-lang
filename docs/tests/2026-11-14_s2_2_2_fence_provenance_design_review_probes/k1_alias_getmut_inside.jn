@@ -1,0 +1,8 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(v: Vec<T>, i: i64, mut hh: handle(own) Hold) -> void ! HandleError {
+  rcheck(v) {
+    var r: borrow(mut) Hold = hh.get_mut()?
+    r.slot = v[i]
+  }
+}

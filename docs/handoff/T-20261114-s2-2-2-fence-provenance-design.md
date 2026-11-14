@@ -100,3 +100,17 @@
      - §8 给出 Batch 0（G2 先红）→ Batch 1（落地 + 退役）、`impact_scan` 零丢格证明与 4 刀撤回变异；§9 汇总待裁定项 `R1`～`R3` 并附建议。
   2. 任务日志：[`docs/log/tasks/T-20261114-s2-2-2-fence-provenance-design.md`](../log/tasks/T-20261114-s2-2-2-fence-provenance-design.md)
 - **范围确认**：未改编译器代码、规范或测试语料；下一步交 `claude-acceptance` 独立评审设计卡，并请用户确认设计卡 §9 的 `R1`～`R3`。
+
+---
+
+## 评审意见（第 1 轮，claude-acceptance，2026-11-14）
+
+- **结论：** ❌ 需修订。意见写在[设计卡附录 A](../plan/s2_2_2_fence_provenance_design.md#附录-aclaude-acceptance-评审第-1-轮对-f65cd3a7)，共 5 项 Major、8 项 Minor；评审探针见 [`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)。
+- **Major：**
+  - M1：“围栏外”的水位规则漏掉在围栏内新建的写 guard 别名（探针 `k1`、`k4`）；
+  - M2：`mask` / `uncheck` 的 `island` 也会丢掉移交，台账登记为 `D111`；
+  - M3：§1.2 的输出不是原样复制的；
+  - M4：Batch 1 太大，建议拆成三批；
+  - M5：回边重跑缺少约束。
+- **台账：** 新增 `D111`、`D112`；`k1` 并入 `D108`。
+- **下一步：** `antigravity` 按附录 A 修订成 v2。正文直接改，附录 A 保持原样，v2 在其后追加“修订对照”：逐条写明怎么改的，或者为什么不改。改完再交第 2 轮评审。§9 新增的 `R4`、`R5` 和 `R1`（`D110`）一起，留给用户裁定。

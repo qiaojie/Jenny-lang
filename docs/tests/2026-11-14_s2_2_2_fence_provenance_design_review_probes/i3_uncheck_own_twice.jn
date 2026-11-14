@@ -1,0 +1,6 @@
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f(buf: Vec<T>, own x: Vec<T>) -> void {
+  uncheck(buf) { sinkv(own x) }
+  sinkv(own x)
+}
