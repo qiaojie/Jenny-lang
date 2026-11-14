@@ -4432,9 +4432,10 @@ export function checkDeclRules(
    * 此后通道相容（R5a）、成员查找、方法调用、所有权与生成全部走既有的 `expr?` 与字段 / 方法路径，没有第二套规则。
    *
    * 不变式：提交阶段，任何一个 `OptChainExpr`，在它被定型（`synth`）、检查（`check`、`checkRules`）之前，左侧是 `T ! E` / `T? ! E` 的
-   * 都已按上面改写。做法是 `settleOptChains`：三个入口（`synth`、`check`、`checkRules`）一进来就对整棵操作数子树（不跨绑定构造）
-   * **由内向外**一次改写完；改写由类型决定、幂等（改写后左侧不再是 `T ! E`）；入口先于任何对子节点 `kind` 的读取（成员调用、
-   * 迭代源、接收者形态等），所以不存在“看到未去糖的 `?.`”的路径。跨绑定构造（闭包、`if` / `match` / `catch` 壳）的子树由壳自己的入口
+   * 都已按上面改写。做法是 `settleOptChains`：两个入口（`synth`、`checkRules`；`check` 经 `checkNode` 一定落到这两处之一，撤回变异证明它自己的入口去糖没有观察效果，不设）
+   * 一进来就对整棵操作数子树（不跨绑定构造）改写完；改写由类型决定、幂等（改写后左侧不再是 `T ! E`）；先后顺序由 `classifyOptChain` →
+   * `synth(左侧)` → 入口去糖的递归保证由内向外；入口先于任何对子节点 `kind` 的读取（成员调用、迭代源、接收者形态等）。
+   * 兜底：提交阶段走到 `OptChainExpr` 的检查分支时左侧仍是 `T ! E`，`assertSettled` 抛内部错误，不静默当可空链。跨绑定构造（闭包、`if` / `match` / `catch` 壳）的子树由壳自己的入口
    * 再进入时处理，那时 `env` 已经带上绑定。去糖由类型决定，解析器不猜。写节点经 `effect`：探阶段（`probeType`）不执行，
    * 探阶段的结果只作提示。
    */
@@ -8104,7 +8105,6 @@ export function checkDeclRules(
    * 后规则检查（checkRules）。推不出类型的 E0348 挂起到整趟结束再结算（台账 D17）。
    */
   function check(e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
-    settleOptChains(e, env); // D96：值位入口，先于下面对节点 kind 的任何读取
     // S5b1-8（台账 D33）：自检模式下，同一趟检查先在探阶段以真实 env 的副本跑一遍，断言零效应
     if (probeInvariantCheck.on && !probing()) {
       probeGuard(e, () => checkNode(e, want, new Map(env), where));
