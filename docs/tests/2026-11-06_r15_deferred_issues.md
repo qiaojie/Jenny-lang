@@ -236,3 +236,4 @@
 - 2026-11-14：用户确认 `D108` 结构设计卡 v3 定稿；Batch 1（块语句改为在当前栈上检查，修 `D111`）派给 `claude-code`：[`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)。
 - 2026-11-14：围栏来源结构方案 Batch 1（[`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)，`claude-code`）自检通过，待独立验收：`rcheck` 降为 `fence`、`mask` / `uncheck` 降为 `block`，都在当前栈上检查；`D111` 已修待关闭。`impact_scan` 新增拒绝 8（`i1`、`i2`、`i3`、`i5`、`i6`、`l1`、`l2`、`l3`），新增接受 0。
 - 2026-11-15：围栏来源结构方案 Batch 1（`T-20261114-s2-2-2-fence-batch1`）**已验收**（[报告](./2026-11-15_s2_2_2_fence_batch1_acceptance.md)），`D111` 关闭：`regress --full` 38/38，影响面新增拒绝 8（均为预期两类）/ 新增接受 0，撤回变异 3 刀全红（B1-M3 在补 `P18` / `P19` 后变红），补丁指标 0 增减。可以开工 Batch 2。
+- 2026-11-15：用户定 Batch 2、Batch 3 合成一个任务、分两段提交，派给 `claude-code`：[`T-20261115-s2-2-2-fence-batch2-3`](../handoff/T-20261115-s2-2-2-fence-batch2-3.md)（阶段 A 来源传递 + 根对象锁，修 `D110`；阶段 B 搬迁 `E0227` 并退役旧判定，修 `D108`、`D112`）。

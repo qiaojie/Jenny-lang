@@ -5,7 +5,7 @@
 - **分支与基准提交**：`S2.2`，v2 基准 `HEAD = 7e34e34d`（v2 修订单所在提交）。`compiler/` 树与 v1 基准 `067ddf4f`、第 2 轮被验提交 `264bebb0` 完全一致（`git diff --stat 067ddf4f 7e34e34d -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都在 `7e34e34d` 上重新核对、重新运行。v3 在 `2997909d` 上修订，`compiler/` 与 `7e34e34d` 相同（`git diff --stat 7e34e34d 2997909d -- compiler` 为空），§1.2 的位置与输出仍然成立；附录 D 新贴的三段输出在 `2997909d` 上运行
 - **关联验收报告**：[第 2 批第 1 轮验收](../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../tests/2026-11-14_s2_2_2_batch2_rework_probes/)、[结果表](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)（[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/)（`n1`、`n3`）
 - **合规依据**：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2 第 3 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1
-- **状态**：✅ **定稿**（`v3`；第 3 轮评审通过，见附录 E；用户 2026-11-14 确认）。Batch 1 已派：[`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)
+- **状态**：✅ **定稿**（`v3`；第 3 轮评审通过，见附录 E；用户 2026-11-14 确认）。Batch 1 已验收（[`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)）；Batch 2 + 3 合成一个任务、分两段提交，已派：[`T-20261115-s2-2-2-fence-batch2-3`](../handoff/T-20261115-s2-2-2-fence-batch2-3.md)
 - **用户裁定**：§9 的 `R1`～`R5` 用户 2026-11-14 均按建议取 A（见 §9 “裁定”列）。正文里写成“取 A / 取 B”两支的地方，实现按 A 支执行，B 支保留作记录
 
 ---
