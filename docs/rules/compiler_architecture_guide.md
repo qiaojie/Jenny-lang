@@ -136,6 +136,10 @@ flowchart TD
 
 两道都在 `node tools/regress.ts` 里（E34、E36），撤回相关修复时应变红。
 
+### 2.8 模块级状态与统一复位（E37）
+
+同一进程连续检查多个文件时，模块级可变状态会把上一次的残留带进下一次。统一做法：[`src/state_reset.ts`](../../compiler/src/state_reset.ts) 的 `STATE_REGISTRY` 登记每一处模块级可变状态——要么所属模块导出复位函数、由 `resetCompilerState()` 调用（`check_file.ts` 的 `frontendRun` 每次检查开头调），要么写理由豁免（目前只有以 AST / 包对象为键的 `WeakMap` / `WeakSet`）。**新增模块级 `let`、会被运行期写入的顶层 `Map` / `Set` / 数组、类静态字段时，同批接复位并登记**；[`tools/state_scan.ts`](../../compiler/tools/state_scan.ts)（扫描规则与扫不到的形态写在文件头）+ [`tools/state_guard.ts`](../../compiler/tools/state_guard.ts)（regress E37）会拦住漏登记、登记过期、复位函数漏写某个变量。复位后的初值必须与声明处一致。语料交叉校验（`--full`）在进程内换顺序跑，查的是复位有没有漏。
+
 ---
 
 ## 3. 诊断码前缀 → 源码定位速查表
