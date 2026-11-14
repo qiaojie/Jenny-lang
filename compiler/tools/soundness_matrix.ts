@@ -3222,6 +3222,110 @@ function optChainCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+
+// ---- 围栏 guard 逃逸与根对象冲突矩阵（`S2.2-2` 第 2 批返工：`E0227` 按值的来源判；围栏 guard 存活期内根对象的 `E0202`） ----------------
+//
+// 不变式 1：`rcheck` 围栏里产生的 guard，以及任何装着它的值，不能到达围栏之外——不能 `return`，不能写进围栏外已存在的位置，不能经 `own` 实参交给被调函数。
+// 维度：guard 来源（具名绑定 / 直接取值进 `borrow T` 位置 / 易主后的绑定）× 载体（裸 guard / 结构体 / 元组 / 枚举 / 定长数组 /
+// 结构体里的元组 / 捕获它的闭包）× 流出点（return / 赋给围栏外的参数 / 赋给围栏外参数的字段 / `if` 表达式臂值再流出 / `own` 实参交给自由函数 / `own` 实参交给容器 push）。
+// 每格期望 `E0227`，且不得只有 `W0201`（`W0201` 可被 `@safe` 压掉，所以不算拦住）：forbid `W0201`。
+// 不变式 2：围栏 guard 存活期内，对清单根对象（或它的持有前缀 / 内部）做 `own` 移交、`drop`、整体覆写、内部覆写、`mut` 实参、`mut self` 方法都是 `E0202`。
+// 维度：操作 × 根的形态（形参 / 局部 / 字段路径 `rcheck(s)` 里取 `s.f[i]`）。对照正例（只读使用、不相交的另一个清单对象、围栏外、guard 已 drop / 已结束）
+// 需要 jrt 之外的 `rcheck` 支持，进语料（`E0202-P13`），不进本矩阵（本矩阵的接受格要 jrt 干净）。
+
+function fenceCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const prelude = [
+    `struct T { v: i64 }`,
+    `struct Hold { slot: borrow T }`,
+    `enum Eg { A(borrow T), B }`,
+    `struct Deep { p: (i64, borrow T) }`,
+  ];
+  interface Src { id: string; pre: string[]; gv: string; named: boolean }
+  const srcs: Src[] = [
+    { id: "named", pre: [`val g: borrow T = v[i]`], gv: `own g`, named: true },
+    { id: "direct", pre: [], gv: `v[i]`, named: false },
+    { id: "moved", pre: [`val g0: borrow T = v[i]`, `val g: borrow T = own g0`], gv: `own g`, named: true },
+  ];
+  interface Car { id: string; ty: string; mk: (gv: string, named: boolean) => string | null }
+  const cars: Car[] = [
+    { id: "bare", ty: `borrow T`, mk: (gv) => gv },
+    { id: "struct", ty: `Hold`, mk: (gv) => `Hold { slot: ${gv} }` },
+    { id: "tuple", ty: `(i64, borrow T)`, mk: (gv) => `(1, ${gv})` },
+    { id: "enum", ty: `Eg`, mk: (gv) => `Eg.A(${gv})` },
+    { id: "array", ty: `[1]borrow T`, mk: (gv) => `[${gv}]` },
+    { id: "nested", ty: `Deep`, mk: (gv) => `Deep { p: (1, ${gv}) }` },
+    { id: "closure", ty: `fn() -> i64`, mk: (_gv, named) => (named ? `fn[g]() -> i64 { return g.v }` : null) },
+  ];
+  for (const sr of srcs) {
+    for (const c of cars) {
+      const e = c.mk(sr.gv, sr.named);
+      if (e === null) continue;
+      const sink = `fn sink(own x: ${c.ty}) -> void {}`;
+      const exits: { id: string; params: string; ret: string; stmts: string[]; extra?: string[] }[] = [
+        { id: "return", params: ``, ret: c.ty, stmts: [`return ${e}`] },
+        { id: "assign", params: `, mut out: ${c.ty}`, ret: `void`, stmts: [`out = ${e}`] },
+        { id: "assign_field", params: `, mut w: W`, ret: `void`, stmts: [`w.c = ${e}`], extra: [`struct W { c: ${c.ty} }`] },
+        { id: "if_value", params: `, mut out: ${c.ty}, k: bool`, ret: `void`, stmts: [`out = if k { ${e} } else { ${e} }`] },
+        { id: "own_arg", params: ``, ret: `void`, stmts: [`sink(own ${e.replace(/^own /, "")})`], extra: [sink] },
+        { id: "own_push", params: `, mut acc: Vec<${c.ty}>`, ret: `void`, stmts: [`acc.push(own ${e.replace(/^own /, "")})`] },
+      ];
+      for (const ex of exits) {
+        if (ex.id === "own_arg" && !sr.named) continue; // `own` 实参需要一个可易主的值：直接取值的位置不是 own 值
+        if (ex.id === "own_push" && !sr.named) continue;
+        const lines = [...prelude, ...(ex.extra ?? []), `fn f(v: Vec<T>, i: i64${ex.params}) -> ${ex.ret} {`, `  rcheck(v) {`, ...sr.pre.map((l) => `    ${l}`), ...ex.stmts.map((l) => `    ${l}`), `  }`, ...(ex.ret === "void" ? [] : [`  raise_unreachable()`]), `}`];
+        // 非 void 返回：围栏之后要有一条合法出口，用 `fn` 外的 unreachable 占位会引入别的错误——改成围栏里 return 后不再需要出口：
+        const text = ex.ret === "void"
+          ? lines.join("\n")
+          : [...prelude, ...(ex.extra ?? []), `fn f(v: Vec<T>, i: i64${ex.params}) -> ${ex.ret} {`, `  rcheck(v) {`, ...sr.pre.map((l) => `    ${l}`), ...ex.stmts.map((l) => `    ${l}`), `  }`, `}`].join("\n");
+        const id = `FG/${sr.id}/${c.id}/${ex.id}`;
+        out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0227", forbid: ["W0201"] }, unit: unitOf(`rule/${id}`, text) });
+      }
+    }
+  }
+  // 嵌套围栏：内层 guard 写进外层围栏里的位置（内层围栏之外）
+  for (const sr of srcs.filter((x) => x.named)) {
+    const text = [...prelude, `fn f(v: Vec<T>, w: Vec<T>, i: i64, mut out: Hold) -> void {`, `  rcheck(v) {`, `    rcheck(w) {`, ...sr.pre.map((l) => `      ${l.replace(/v\[i\]/, "w[i]")}`), `      out = Hold { slot: ${sr.gv} }`, `    }`, `  }`, `}`].join("\n");
+    const id = `FG/${sr.id}/nested_fence`;
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0227", forbid: ["W0201"] }, unit: unitOf(`rule/${id}`, text) });
+  }
+  // 根对象冲突：存活的围栏 guard 之后做冲突操作
+  interface Root { id: string; params: string; open: string; guard: string; ops: { id: string; stmt: string; extra?: string[] }[] }
+  const cOps = (r: string, inner: string): { id: string; stmt: string; extra?: string[] }[] => [
+    { id: "own", stmt: `consume(own ${r})`, extra: [`fn consume(own x: ${r === "v" ? "Vec<T>" : "S"}) -> void {}`] },
+    { id: "drop", stmt: `drop ${r}` },
+    { id: "assign_whole", stmt: `${r} = ${r === "v" ? "Vec.new()" : "other"}` },
+    { id: "mut_arg", stmt: `grow(mut ${r})`, extra: [`fn grow(mut x: ${r === "v" ? "Vec<T>" : "S"}) -> void {}`] },
+    ...(r === "v" ? [{ id: "mut_self", stmt: `v.clear()` }, { id: "mut_self_push", stmt: `v.push(T { v: 1 })` }, { id: "assign_index", stmt: `v[0] = T { v: 2 }` }] : [{ id: "assign_inner", stmt: `${inner} = Vec.new()` }]),
+  ];
+  const roots: Root[] = [
+    { id: "param", params: `own v: Vec<T>, i: i64`, open: `rcheck(v)`, guard: `val g: borrow T = v[i]`, ops: cOps("v", "") },
+    { id: "local", params: `i: i64`, open: `rcheck(v)`, guard: `val g: borrow T = v[i]`, ops: cOps("v", "") },
+    { id: "field", params: `own s: S, own other: S, i: i64`, open: `rcheck(s)`, guard: `val g: borrow T = s.f[i]`, ops: cOps("s", "s.f") },
+  ];
+  for (const r of roots) {
+    for (const op of r.ops) {
+      const decl = r.id === "local" ? [`  var v: Vec<T> = Vec.new()`] : [];
+      const text = [
+        `struct T { v: i64 }`,
+        `struct S { f: Vec<T> }`,
+        ...(op.extra ?? []),
+        `fn f(${r.params}) -> i64 {`,
+        ...decl,
+        `  ${r.open} {`,
+        `    ${r.guard}`,
+        `    ${op.stmt}`,
+        `    return g.v`,
+        `  }`,
+        `}`,
+      ].join("\n");
+      const id = `FG/root/${r.id}/${op.id}`;
+      out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0202" }, unit: unitOf(`rule/${id}`, text) });
+    }
+  }
+  return out;
+}
+
 // ---- 作用域矩阵（`D105`：闭包 / 块里的绑定不得写进外层 env） ----------------------------------------------
 //
 // 不变式：闭包的捕获名、形参、体内一切绑定，以及 else 块 / guard 的 else 块 / 无绑定名的 catch 体 / mask 块里的绑定，只在各自体内可见；
@@ -3459,7 +3563,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -3471,7 +3575,7 @@ function main(argv: readonly string[]): number {
   const type = only === undefined || only === "type"
     ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

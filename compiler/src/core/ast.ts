@@ -58,9 +58,9 @@ export type Coercion =
   | { readonly kind: "HeapUnbox"; readonly to: Ty }
   /**
    * `rcheck` 围栏内清单对象的取值路径（`v[i]`）进 `borrow T` 位（next/05 §5.1，S2.2-2）：值不被移出，而是在运行期取读借用 guard。
-   * `to` 是 `borrow T`（围栏只产生读借用）。只有兼容判定在围栏里发现“清单对象路径 → borrow T”时才有这一步
+   * `to` 是 `borrow T`（围栏只产生读借用）；`root` / `fields` 是被借的清单根名与它锁住的路径（所有权检查据此在 guard 存活期内拦根对象的冲突操作）。只有兼容判定在围栏里发现“清单对象路径 → borrow T”时才有这一步
    */
-  | { readonly kind: "RcheckGuard"; readonly to: Ty };
+  | { readonly kind: "RcheckGuard"; readonly to: Ty; readonly root: string; readonly fields: readonly string[] };
 
 /** 调用点泛型实例化 */
 export interface CallInst {

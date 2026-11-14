@@ -1,0 +1,14 @@
+// case: W0201-N10
+// spec: next/05 §5.2（返工 m1）：句柄 guard 装进结构体 / 元组直接存入形参（目标是形参整体）同样 W0201——来源判定对载体一视同仁
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { id: i64 }
+struct Hold { slot: borrow S }
+fn f(h: handle S, mut s: Hold, mut out: (i64, borrow S)) -> void ! HandleError {
+  s = Hold { slot: h.get()? }
+  val g: borrow S = h.get()?
+  out = (1, own g)
+}

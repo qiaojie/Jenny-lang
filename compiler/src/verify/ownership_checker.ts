@@ -1048,8 +1048,8 @@ class Checker {
     // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定）
     if (this.frozenPlace(st.base, st.fields, st.span, "赋值")) return;
     // 主柄位置锁（next/05 §3.5 第 3 条）：覆写被 guard 锁着的路径或它的持有前缀
-    if (!st.indexed) {
-      const lockedBy = this.guardLockHit(b, st.fields);
+    {
+      const lockedBy = this.guardLockHit(b, st.fields, false, st.indexed);
       if (lockedBy !== null) {
         this.err(E0202, st.span, `位置 ${st.base}${st.fields.length > 0 ? "." + st.fields.join(".") : ""} 被 guard ${lockedBy} 的主柄位置锁定，guard 存活期间禁覆写（next/05 §3.5）`);
         return;
@@ -1059,9 +1059,9 @@ class Checker {
     // 或来源是别的 guard 绑定、目标槽比它声明得更早，目标比 guard 长寿
     if (containsGuard(this.model, this.tyOf(st.value))) {
       const srcs = this.guardSources(st.value);
-      const outlived = srcs.find((src) => src.kind === "owner" && st.fields.length === 0 && !st.indexed && src.seq > b.seq);
+      const outlived = srcs.find((src) => src.kind === "owner" && src.seq > b.seq);
       if (outlived !== undefined) {
-        this.err(E0202, st.span, `guard 槽 ${st.base} 声明在主柄 ${outlived.name} 之前，比主柄长寿，不能把取自该主柄的 guard 赋给它（next/05 §3.5 第 4 条）`);
+        this.err(E0202, st.span, `位置 ${st.base} 声明在主柄 ${outlived.name} 之前，比主柄长寿，不能把取自该主柄的 guard 存进它（next/05 §3.5 第 4 条）`);
         return;
       }
       if (!srcs.some((src) => src.kind === "fence")) {
@@ -1070,7 +1070,7 @@ class Checker {
           while (cur.kind === "own") cur = cur.inner;
           return cur.kind === "ident" ? this.lookup(cur.name) : null;
         })();
-        const longer = valueBinding !== null ? b.seq < valueBinding.seq : b.isParam && (st.fields.length > 0 || st.indexed);
+        const longer = valueBinding !== null ? b.seq < valueBinding.seq : b.isParam;
         if (longer) this.warnGuard(st.span, `guard 被存入比它更长寿的位置 ${st.base}：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")`);
       }
     }
@@ -1229,6 +1229,11 @@ class Checker {
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false): void {
     if (value === null) return;
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
+    // 围栏取值（`return v[i]`）是取 guard，不是把元素移出容器：带出围栏的错由 decl_check 报 E0227，这里不再叠 E0211
+    if (value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
+      this.checkExpr(value);
+      return;
+    }
     // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
     if (value.kind === "branch") {
       this.checkExpr(value, "ret");
@@ -1905,7 +1910,15 @@ class Checker {
   private checkFrozen(e: BcExpr, span: SourceSpan, what: string): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
-    return this.frozenPlace(path.name, path.fields, span, what);
+    if (this.frozenPlace(path.name, path.fields, span, what)) return true;
+    // 围栏 guard 存活期内对清单根对象的 `mut` 出借（含 `mut self` 方法，如 `v.clear()`、`v.push(…)`）：E0202
+    const b = this.lookup(path.name);
+    const lockedBy = b === null ? null : this.guardLockHit(b, path.fields, true);
+    if (lockedBy !== null) {
+      this.err(E0202, span, `位置 ${path.name}${path.fields.length > 0 ? "." + path.fields.join(".") : ""} 被 \`rcheck\` 围栏 guard ${lockedBy} 锁定，guard 存活期间禁 ${what}（next/05 §4.2、§6 A-12）`);
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -2463,6 +2476,7 @@ class Checker {
       }
       // C3.3：同根已有借用预约时移交报 E0201（A3-N5）
       this.ownHitsReserve(eff.expr, arg.span);
+      this.noteGuardOwnArg(eff.expr, arg.span);
       this.ownPlace(eff.expr);
       this.reserveOriginRoots(eff.expr);
       return;
@@ -2596,7 +2610,12 @@ class Checker {
    * `own x` 透明；结构体 / 分配构造取各字段的并集；其余（弱柄、形参、容器元素、函数返回的 guard）→ `other`
    */
   private guardSources(e: BcExpr): GuardSrc[] {
-    if (e.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) return [{ kind: "fence", name: "", seq: -1, fields: [] }];
+    const rg = e.src?.coerce?.find((c) => c.kind === "RcheckGuard");
+    if (rg !== undefined && rg.kind === "RcheckGuard") {
+      // `rcheck` 围栏取出的读 guard：锁住被借的清单根对象（根名与路径由兼容判定记在转换上），存活期内对它的 own / drop / 覆写 / mut 静态报 E0202
+      const root = this.lookup(rg.root);
+      return [{ kind: "fence", name: root?.name ?? "", seq: root?.seq ?? -1, fields: rg.fields }];
+    }
     switch (e.kind) {
       case "own":
         return this.guardSources(e.inner);
@@ -2609,6 +2628,21 @@ class Checker {
       case "struct":
       case "alloc":
         return e.fields.flatMap((f) => this.guardSources(f));
+      case "seq":
+        // 元组字面量（没有 `op`）装着各分量；带 `op` 的是算符运算，结果是普通值，不是 guard
+        return e.op === undefined ? e.exprs.flatMap((x) => this.guardSources(x)) : [];
+      case "arrlit":
+        return e.items.flatMap((x) => this.guardSources(x));
+      case "branch":
+        // 分支值是各臂尾值之一；臂内绑定可能已弹栈，优先取臂作用域内记下的来源
+        return e.arms.flatMap((arm) => {
+          const t = armTailExpr(arm);
+          return t === null ? [] : (this.armOrg.get(t)?.guards ?? this.guardSources(t));
+        });
+      case "call":
+        // 枚举变体构造装着载荷里的 guard；其余调用的结果来源不可词法判定
+        if (this.variantPayload(e.callee) !== null) return e.args.flatMap((a) => this.guardSources(a.expr));
+        return containsGuard(this.model, this.tyOf(e)) ? [GUARD_OTHER] : [];
       case "unwrap": {
         const call = e.inner;
         if (e.await !== true && call.kind === "call" && call.callee.kind === "field" && call.args.length === 0 &&
@@ -2635,13 +2669,18 @@ class Checker {
   }
 
   /** 位置 `(b, fields)` 上的主柄位置锁：存活的 guard 绑定若经 `owner` 来源取自该路径，且 `fields` 是锁路径的前缀（含相等），返回 guard 名 */
-  private guardLockHit(b: Binding, fields: readonly string[]): string | null {
+  private guardLockHit(b: Binding, fields: readonly string[], forMut = false, viaIndex = false): string | null {
     for (const frame of this.stack) {
       for (const cand of frame) {
         if (cand.state !== "alive" || cand.guardSrc === undefined) continue;
         for (const src of cand.guardSrc) {
-          if (src.kind !== "owner" || src.name !== b.name || src.seq !== b.seq) continue;
+          // 主柄位置锁（`owner`）只拦 own / drop / 覆写（§3.5 第 6 条：`mut` 传递不拦）；围栏锁（`fence`，普通对象通道）连 `mut` 也拦
+          // （`mut` 可能搬移缓冲区使 guard 悬垂，next/05 §3.5 第 6 条、§4.2、§6 A-12）
+          if (src.kind === "owner" ? forMut || viaIndex : src.kind !== "fence") continue;
+          if (src.name !== b.name || src.seq !== b.seq) continue;
           if (fields.every((f, i) => src.fields[i] === f)) return cand.name;
+          // 围栏锁的粒度是根对象（next/05 §6 条件 4）：对锁住路径内部的写（`v.f = …`、`v[j] = …`）同样是冲突
+          if (src.kind === "fence" && src.fields.every((f, i) => fields[i] === f)) return cand.name;
         }
       }
     }
@@ -2656,6 +2695,13 @@ class Checker {
     }
     if (alive.length === 0) return;
     this.warnGuard(span, `guard ${[...new Set(alive)].join("、")} 跨越 .await 存活于续体帧：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")`);
+  }
+
+  /** 带着句柄 guard 的值经 `own` 实参交给被调函数（next/05 §5.2）：被调方把它存到哪里调用方看不到，W0201（`@safe` 消警）；围栏 guard 归 E0227（decl_check） */
+  private noteGuardOwnArg(e: BcExpr, span: SourceSpan): void {
+    if (!containsGuard(this.model, this.tyOf(e))) return;
+    if (this.guardSources(e).some((s) => s.kind === "fence")) return;
+    this.warnGuard(span, "guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe(\"申明寿命为什么安全\")");
   }
 
   /** 臂 / 块尾值的 guard 来源，在臂内绑定还没弹栈时算好（与 `armOrg` 的来源令牌同一时机、同一张表） */
@@ -2691,7 +2737,7 @@ class Checker {
       );
       return;
     }
-    if (toRet && !srcs.some((s) => s.kind === "fence")) {
+    if (toRet && srcs.length > 0 && !srcs.some((s) => s.kind === "fence")) {
       this.warnGuard(span, "guard 经 return 逃出函数：它的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe(\"申明寿命为什么安全\")");
     }
   }

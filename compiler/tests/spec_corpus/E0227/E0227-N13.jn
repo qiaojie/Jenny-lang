@@ -1,0 +1,15 @@
+// case: E0227-N13
+// spec: next/05 §5.2（返工 M1）：`if` 表达式的臂值是元组载体，再赋给围栏外的参数——按臂值递归，不依赖整个 if 的类型能推出
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64, k: bool, mut out: (i64, borrow T)) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    out = if k { (1, own g) } else { (2, v[i]) }
+  }
+}

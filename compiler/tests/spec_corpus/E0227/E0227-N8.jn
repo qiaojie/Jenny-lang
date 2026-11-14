@@ -1,0 +1,14 @@
+// case: E0227-N8
+// spec: next/05 §5.2（返工 M1）：直接取值装进结构体 `return Hold { slot: v[i] }`，带出围栏（成对：具名绑定的写法见 `E0227-N6`）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64) -> Hold {
+  rcheck(v) {
+    return Hold { slot: v[i] }
+  }
+}

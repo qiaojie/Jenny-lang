@@ -50,7 +50,7 @@
 | `E0112` | `E0112_UNKNOWN_ATTRIBUTE` | E | 现行 | next/00 §2.4、next/09 | 属性名未在 next/09 登记、附着位置不在登记范围内或参数形态不符；退役属性同码并给出替代写法（2026-10-25） |
 | `E0113` | `E0113_PIPE_MULTIPLE_PLACEHOLDERS` | E | 现行 | next/00 §8.1 | 管道右侧实参表出现多于一个 `_` 占位（解析阶段报出；2026-11-08 S5b0-5 落地，台账 D24） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
-| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，2026-11-14 `S2.2-2` 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议 |
+| `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，2026-11-14 `S2.2-2` 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议；`rcheck` 围栏 guard 变体（2026-11-14 裁定）：guard 存活期内对清单根对象 `own` 移交 / `drop` / 覆写 / `mut` 出借（含 `mut self` 方法） |
 | `E0203` | `E0203_VIEW_STRUCT_ESCAPE` | E | 现行 | core/03 §3.1、§3.3a | 视图驻留于比其 Origin 更长寿的位置；`mut` 去向混入非法令牌（2026-10-28 B3）；句柄与 guard 的载荷是视图（`handle []T`、`handle(own) str`、`borrow(mut) []T`，next/00 §1.7.1 矩阵“视图”列，2026-11-12 `S2.2-1`，台账 D89） |
 | `E0204` | `E0204_EFFECT_GRANT_VIOLATION` | E | 现行 | core/04 §5.1 | 效果推导集超出模块授予（合并旧 `E0503`）；析构点等于一次对 `DropEff(T)` 的调用（P-20 §3.4，core/04 §5.2）：持有带析构钩子（含经 `handle(own) U`、`heap U`、容器成员递归可达）的值的函数，其析构点上钩子的能力标签并入推导集，诊断指出析构点与钩子所在类型 |
 | `E0205` | `E0205_STACK_CLOSURE_ESCAPE` | E | 现行 | core/03 §3.5 | 含借用捕获的栈闭包逃逸（`return`、存入、`fn` 形参被存储） |
@@ -72,7 +72,7 @@
 | `E0224` | `E0224_SPAWN_LOCAL_REQUIRES_CLOSURE_LITERAL` | E | vnext | next/02 §4 规则 4.3 | `spawn_local` 实参不是闭包字面量（规范已落地，编译器待补） |
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
 | `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；只判定义处静态 `IsView` 的类型，实例化不再报（2026-11-05 R1-D） |
-| `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard 被 `return`、存入围栏外的位置或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
+| `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard（或装着它的结构体 / 元组 / 枚举 / 数组 / 捕获它的闭包）被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（2026-11-14 裁定）或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 弱柄冗余可空（已实现）；`handle(own)? T` 是合法的可空主柄，不报本码（`P20-R1`） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |
@@ -150,7 +150,7 @@
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
 | `E0713` | `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` | E | vnext | next/02 §7.2、next/03 §11 | `ThreadLocal<T>` 的 `T` 含域绑定类型（`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 由“托管引用”放宽；`handle(own) U` 入 `DomainBound`，`P20-R7`） |
 | `E0714` | `E0714_LOCAL_SLOT_SAME_KEY_REENTRY` | E | vnext | next/02 §7.2 | 对同一 `FiberLocal` / `ThreadLocal` 键的冲突嵌套访问（`read` 内 `write`、`write` 内任意访问）经摘要可证时编译期拒绝；判不了的由槽状态在运行期检出 `RUNTIME_BORROW_VIOLATION`（M-K2-11、M-CD-06；2026-10-28 B5 落地） |
-| `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard（经弱柄、临时、函数返回等无法词法判定主柄位置的 guard；主柄位置锁能判的走 `E0202`）被 `return`、存入更长寿的树形结构、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
+| `W0201` | `W0201_GUARD_ESCAPE` | W | vnext | next/05 §5.2 | 句柄 guard（经弱柄、临时、函数返回等无法词法判定主柄位置的 guard；主柄位置锁能判的走 `E0202`）被 `return`、存入更长寿的树形结构、经 `own` 实参交给被调函数（2026-11-14 裁定）、被闭包捕获或跨 `.await` 存活；`@safe("…")` 消警。`rcheck` guard 逃出围栏块是错误 `E0227`（C-68、M-K8-01；2026-10-28 B6c 落地） |
 | `W0202` | `W0202_FLOW_IMPL_WIDENED` | W | 现行 | core/04 §5.1；core/03 §3.6 | 上游 `FlowImpl` 的边集相对上次构建扩大，提示可能影响下游；只是提示，失效由缓存依赖键保证（M-K1-06；2026-10-28 B3 落地，规范已落地，编译器待补） |
 | `W0301` | — | W | 退役 | core/01 §6、next/00 §1.7.1 | 2026-11-09 R15 台账 D25 用户裁定退役：`heap T?` / `gc T?` / `gc(weak) T?` / `handle T?` / `arena T?` / `borrow T?`（含分组 `(T?)`）不再是警告，一律报 `E0304`（源码写出）或 `E0305`（泛型实参代入后）；码号不复用；最后全名入 §3 退役名。P-20 的 `handle(own) T?`、`borrow? T` 同按 `E0304` / `E0305`，不复活本码（`P20-R1`、`R6`） |
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |

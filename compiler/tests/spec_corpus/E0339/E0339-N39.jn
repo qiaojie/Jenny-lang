@@ -1,0 +1,10 @@
+// case: E0339-N39
+// spec: core/02 §3.5（返工 m2）：位置调用前缀之后写不存在的字段报 E0339（原先落进笼统的 E0348 “类型推不出”）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(h: handle S) -> void ! HandleError {
+  h.get_mut()?.zz = 1
+}

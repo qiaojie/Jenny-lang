@@ -1,0 +1,16 @@
+// case: E0227-N11
+// spec: next/05 §5.2（裁定 2026-11-14 第 1 条）：围栏 guard 经 `own` 实参交给被调函数（这里是自由函数）算带出——被调方把它存到哪里调用方看不到，`@safe` 不豁免
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn stash(own g: borrow T, mut s: Hold) -> void { s.slot = own g }
+fn f(v: Vec<T>, i: i64, mut s: Hold) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    stash(own g, mut s)
+  }
+}

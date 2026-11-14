@@ -1,0 +1,16 @@
+// case: E0227-N14
+// spec: next/05 §5.2（返工 M1）：易主后的绑定（`val h: borrow T = own g`）仍是围栏 guard 的来源，`return h` 报 E0227（`E0227-N4` 的元组载体同构）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64) -> (i64, borrow T) {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    val h: borrow T = own g
+    return (1, own h)
+  }
+}

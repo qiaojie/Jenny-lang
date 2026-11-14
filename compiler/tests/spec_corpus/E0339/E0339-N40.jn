@@ -1,0 +1,11 @@
+// case: E0339-N40
+// spec: next/05 §4.1（返工 m2）：经具名写 guard 写不存在的字段同样 E0339（与位置调用前缀成对）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(h: handle S) -> void ! HandleError {
+  var g: borrow(mut) S = h.get_mut()?
+  g.zz = 1
+}

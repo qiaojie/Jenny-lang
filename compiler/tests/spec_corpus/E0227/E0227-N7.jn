@@ -1,0 +1,14 @@
+// case: E0227-N7
+// spec: next/05 §5.2（S2.2 第 2 批返工 M1）：guard 不经名字、直接取值进 `borrow T` 位置（`s.slot = v[i]`），来源是围栏取值本身，同样不能存入围栏外的位置
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64, mut s: Hold) -> void {
+  rcheck(v) {
+    s.slot = v[i]
+  }
+}

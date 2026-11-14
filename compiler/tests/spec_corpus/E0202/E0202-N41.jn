@@ -1,0 +1,16 @@
+// case: E0202-N41
+// spec: next/05 §4.2（裁定第 2 条）：`own` 移交清单根对象（`consume(own v)`）报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+
+fn consume(own x: Vec<T>) -> void {}
+fn f(own v: Vec<T>, i: i64) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    consume(own v)
+    return g.v
+  }
+}

@@ -1,0 +1,16 @@
+// case: E0227-N12
+// spec: next/05 §5.2（裁定第 1 条）：`own` 实参交给内建容器方法（`acc.push(own w)`，`w` 是装着 guard 的绑定）同判
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64, mut acc: Vec<Hold>) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    val w: Hold = Hold { slot: own g }
+    acc.push(own w)
+  }
+}

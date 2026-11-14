@@ -1,0 +1,14 @@
+// case: W0201-N9
+// spec: next/05 §5.2（裁定第 1 条，句柄 guard 的同类写法）：句柄 guard 经 `own` 实参交给被调函数报 W0201（`@safe` 可消）；围栏 guard 的同类写法是 E0227
+// expect: W0201
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct S { id: i64 }
+struct Hold { slot: borrow S }
+fn stash(own g: borrow S, mut s: Hold) -> void { s.slot = own g }
+fn f(h: handle S, mut s: Hold) -> void ! HandleError {
+  val g: borrow S = h.get()?
+  stash(own g, mut s)
+}

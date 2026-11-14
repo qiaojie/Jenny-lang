@@ -7,6 +7,7 @@
 struct S { id: i64 }
 impl S { fn touch(self) -> i64 { return self.id } }
 fn take(own g: borrow S) -> i64 { return g.id }
+@safe("本用例测二次 own 移交；句柄 guard 经 own 实参交出的 W0201 由 @safe 消掉")
 fn f(h: handle S) -> i64 ! HandleError {
   val g: borrow S = h.get()?
   val a: i64 = take(own g)

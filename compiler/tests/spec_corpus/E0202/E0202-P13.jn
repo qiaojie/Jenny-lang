@@ -1,0 +1,49 @@
+// case: E0202-P13
+// spec: next/05 §4.2、§6 A-12（裁定第 2 条，E0202-N39～N44 的成对对照）：guard 存活期内只读使用根对象、操作不相交的另一个清单对象 / 同一结构体的另一个字段、guard 已 `drop` 或围栏已结束后再做冲突操作，都不报
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip `rcheck` / 句柄的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
+
+struct T { v: i64 }
+
+struct S { f: Vec<T>, h: Vec<T> }
+fn readonly(v: Vec<T>, i: i64) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    return g.v + v.len()
+  }
+}
+fn other(mut v: Vec<T>, mut w: Vec<T>, i: i64) -> i64 {
+  rcheck(v, w) {
+    val g: borrow T = v[i]
+    w.clear()
+    return g.v
+  }
+}
+fn sibling(mut s: S, i: i64) -> i64 {
+  rcheck(s) {
+    val g: borrow T = s.f[i]
+    s.h = Vec.new()
+    return g.v
+  }
+}
+fn afterDrop(mut v: Vec<T>, i: i64) -> i64 {
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[i]
+    n = g.v
+    drop g
+    v.clear()
+  }
+  return n
+}
+fn afterFence(mut v: Vec<T>, i: i64) -> i64 {
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[i]
+    n = g.v
+  }
+  v.clear()
+  return n
+}

@@ -1,0 +1,15 @@
+// case: E0227-N10
+// spec: next/05 §5.2（返工 M1）：元组载体存入围栏外的参数 `out = (1, own g)`
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64, mut out: (i64, borrow T)) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    out = (1, own g)
+  }
+}

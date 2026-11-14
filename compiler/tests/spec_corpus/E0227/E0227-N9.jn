@@ -1,0 +1,15 @@
+// case: E0227-N9
+// spec: next/05 §5.2（返工 M1）：元组作载体——`return (1, own g)` 原先类型推不出、只报 `W0201`（可被 `@safe` 压掉），现按来源判，`E0227` 且不叠 `W0201`
+// expect: E0227
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+
+fn f(v: Vec<T>, i: i64) -> (i64, borrow T) {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    return (1, own g)
+  }
+}
