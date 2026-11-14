@@ -4,10 +4,12 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts              跑清单 §1 的 E1–E36，逐项打印摘要
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E37，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
-//                                           （进程内/倒序进程内/逐条进程三跑比对）
+//                                           （进程内顺序 / 倒序 / 3 个固定种子随机排列，逐条比对；不逐条起进程）
+//       node tools/regress.ts --full --with-cli
+//                                           同上，交叉校验再加逐条起进程一遍（合入 develop 前、里程碑复验）
 //       node tools/regress.ts --catalog     校验各出处的用例 ID 都已在清单 §3 / §4 登记
 // 退出码：任一可执行项失败，或覆盖校验发现漏登 / 多登，即为 1；
 //        未知参数 / 未知项号 / --only 缺参数即报用法错误，退出 2 不启动测试。
@@ -157,6 +159,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E34", "能力缺口门禁", () => simple(["tools/skip_gate.ts"])],
   ["E35", "语法自检（禁用写法与结构良构）", () => simple(["tests/sema/syntax_tests.ts"])],
   ["E36", "typeOf 写入冲突", () => simple(["tools/ty_audit.ts", "--gate"])],
+  ["E37", "模块级状态登记守卫", () => simple(["tools/state_guard.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -240,9 +243,11 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E36）
+  node tools/regress.ts                  全量门禁（E1–E37）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
-  node tools/regress.ts --full           全量 + spec_corpus --cross-check
+  node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内各遍，不逐条起进程）
+  node tools/regress.ts --full --with-cli
+                                         同上，交叉校验再加逐条起进程一遍（合入 develop 前、里程碑复验）
   node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
   node tools/regress.ts --help           打印本说明`;
 
@@ -255,11 +260,13 @@ const argv = process.argv.slice(2);
 const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
 let wantCatalog = false;
 let wantFull = false;
+let wantWithCli = false;
 let onlyIds: Set<string> | null = null;
 for (let i = 0; i < argv.length; i += 1) {
   const a = argv[i]!;
   if (a === "--catalog") wantCatalog = true;
   else if (a === "--full") wantFull = true;
+  else if (a === "--with-cli") wantWithCli = true;
   else if (a === "--help" || a === "-h") {
     console.log(REGRESS_USAGE);
     process.exit(0);
@@ -276,6 +283,7 @@ for (let i = 0; i < argv.length; i += 1) {
     usageError(`未知参数 ${a}`);
   }
 }
+if (wantWithCli && !wantFull) usageError("--with-cli 只能与 --full 一起用");
 if (onlyIds !== null) {
   for (const id of onlyIds) {
     if (!KNOWN_ITEM_IDS.has(id)) usageError(`未知项号 ${id}（可选：${[...KNOWN_ITEM_IDS].join(", ")}）`);
@@ -301,10 +309,10 @@ for (const [id, name, run] of selected) {
 let extraFailed = 0;
 if (wantFull) {
   const t0 = performance.now();
-  const r = simple(["tools/spec_corpus.ts", "--cross-check"]);
+  const r = simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : [])]);
   const secs = (performance.now() - t0) / 1000;
   if (!r.ok) extraFailed += 1;
-  rows.push(`| E16x | 语料交叉校验（--full） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
+  rows.push(`| E16x | 语料交叉校验（--full${wantWithCli ? " --with-cli" : ""}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
 }
 const totalSecs = (performance.now() - tStart) / 1000;
 console.log(rows.join("\n"));
@@ -312,7 +320,7 @@ if (onlyIds !== null) {
   console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒。`);
 } else {
   console.log(
-    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${wantWithCli ? " --with-cli" : ""} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
       `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒。`,
   );
 }

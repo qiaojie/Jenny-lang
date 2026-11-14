@@ -1452,6 +1452,10 @@ function firstTokenText(expr: Expr): string {
 // ---------------------------------------------------------------------------
 
 let defaultRegistry: Registry | null = null;
+/** 统一复位入口（`state_reset.ts`）：丢掉惰性缓存，下次 `getRegistry()` 重建（由生成式特性表一次建成，重建结果相同） */
+export function resetParserRegistry(): void {
+  defaultRegistry = null;
+}
 export function getRegistry(): Registry {
   defaultRegistry ??= buildRegistry(features);
   return defaultRegistry;

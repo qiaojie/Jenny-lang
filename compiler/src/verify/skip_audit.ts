@@ -70,6 +70,13 @@ export function resetSkips(): void {
   events.length = 0;
 }
 
+/** 统一复位入口（`state_reset.ts`）：累加器清空，静音 / 探阶段深度归零（检查中途抛异常没走到 finally / probeEnd 也不会残留） */
+export function resetSkipAuditState(): void {
+  events.length = 0;
+  muteDepth = 0;
+  probeDepth = 0;
+}
+
 /** 四类各自的累计次数（按记录顺序返回类别） */
 export function skipCounts(): ReadonlyMap<SkipCategory, number> {
   const m = new Map<SkipCategory, number>();

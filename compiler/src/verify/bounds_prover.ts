@@ -93,6 +93,11 @@ const CMP_OPS = new Set(["<", "<=", ">", ">=", "=="]);
 /** 事实序号时钟：边/下界事实建立时刻；失效墓碑记时刻——墓碑晚于事实=死，事实晚于墓碑=活（先杀后建） */
 let SEQ = 0;
 
+/** 统一复位入口（`state_reset.ts`）：事实序号时钟归零（只有相对先后有意义，各次检查的事实表互不相通） */
+export function resetBoundsProverState(): void {
+  SEQ = 0;
+}
+
 /** 比较谓词 → 约束边。`a <= b + c` 形（右侧可含常量偏移）；原子含 .c 的全部折入边权 */
 function edgesOfCond(e: Expr | null, out: Edge[], loOut?: Map<string, { v: bigint; seq: number }>): void {
   if (e === null) return;

@@ -24,18 +24,20 @@
 //       node tools/spec_corpus.ts --verbose     另打印逐条结果表
 //       node tools/spec_corpus.ts --strict      覆盖缺失也算失败（T5 起由 regress 使用）
 //       node tools/spec_corpus.ts --self-test   判定逻辑的锁定测试
-//       node tools/spec_corpus.ts --cross-check 顺序进程内 / 倒序进程内 / 逐条起进程
-//                                               三种方式各跑一遍，逐条比对退出码与
-//                                               诊断码，任何差异即失败（回归提速切片
-//                                               §3.1 等价性验收）
-//                                               第三腿（逐条起进程）并发跑：并发数默认
-//                                               os.availableParallelism()，可用
-//                                               `--jobs=N` 或环境变量 JENNY_XCHECK_JOBS=N
-//                                               覆盖（命令行优先；1 = 串行，与并发前相同）。
-//                                               每条语料仍是独立的 CLI 进程，结果按语料
-//                                               原顺序归位；进程内两条腿保持串行
-//                                               `--dump=<文件>`：另把“语料 ID → 三条腿的键”逐行写成 JSON，
-//                                               供改前 / 改后逐条比对
+//       node tools/spec_corpus.ts --cross-check 进程内顺序 / 进程内倒序 / 进程内固定种子随机排列（3 个种子）
+//                                               各跑一遍，逐条比对退出码与诊断码，任何差异即失败（回归提速切片
+//                                               §3.1 等价性验收）。进程内连续检查的干净状态由
+//                                               `src/state_reset.ts` 的统一复位保证（T-20261114-compiler-state-reset），
+//                                               所以平常**不再逐条起进程**
+//       node tools/spec_corpus.ts --cross-check --with-cli
+//                                               另加逐条起进程一遍（CLI --ai-json 真实路径，标准答案）：
+//                                               合入 develop 前、里程碑复验、以及改了复位 / 登记表之后跑。
+//                                               逐条起进程并发跑：并发数默认 os.availableParallelism()，可用
+//                                               `--jobs=N` 或环境变量 JENNY_XCHECK_JOBS=N 覆盖（命令行优先；
+//                                               1 = 串行）。每条语料仍是独立的 CLI 进程，结果按语料原顺序归位；
+//                                               进程内各遍保持串行
+//                                               `--dump=<文件>`：另把“语料 ID → 各遍的键”逐行写成 JSON
+//                                               （fwd / rev / perm 各种子 / cli），供改前 / 改后逐条比对
 // 退出码：run 失败、gap 误报、元数据错误，或 --strict 下覆盖缺失，即为 1。
 // ============================================================================
 
@@ -394,34 +396,74 @@ function exemptions(): Map<string, { kinds: Set<string>; why: string }> {
   return out;
 }
 
-/** --cross-check：顺序进程内 / 倒序进程内 / 逐条起进程三跑，逐条比对退出码
- *  与诊断码集合——进程内等价性的独立验证腿，任何差异即失败。 */
-async function crossCheck(cases: readonly Case[], jobs: number, dumpPath: string | null): Promise<number> {
+/** 随机排列用的固定种子（须固定：交叉校验的结果要可复现；换种子要同步改文档与日志） */
+export const CROSS_PERM_SEEDS: readonly number[] = [20261114, 20260901, 7];
+
+/** mulberry32：小而确定的伪随机数发生器（同一种子在任何机器上给出同一排列） */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 0..n-1 的确定性随机排列（Fisher–Yates）：`order[k]` = 第 k 个被检查的语料下标 */
+export function seededOrder(n: number, seed: number): number[] {
+  const rnd = mulberry32(seed);
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i -= 1) {
+    const j = Math.floor(rnd() * (i + 1));
+    [order[i], order[j]] = [order[j]!, order[i]!];
+  }
+  return order;
+}
+
+/** --cross-check：进程内顺序 / 倒序 / 固定种子随机排列各一遍（`withCli` 时再加逐条起进程一遍），逐条比对退出码
+ *  与诊断码集合——进程内等价性的独立验证腿，任何差异即失败。以顺序一遍为参照，其余各遍逐条与之比对。
+ *  进程内各遍之间不手工清状态：状态隔离靠 `checkFile` 开头的 `resetCompilerState()`，这里查的就是它有没有漏。 */
+async function crossCheck(cases: readonly Case[], withCli: boolean, jobs: number, dumpPath: string | null): Promise<number> {
   const t0 = performance.now();
-  const fwd = cases.map((c) => probe(c));
-  const rev = [...cases].reverse().map((c) => probe(c));
-  const cli = await probeCliAll(cases, jobs);
-  const diffs: string[] = [];
   const key = (v: Probe): string => `${v.exit}|${[...v.codes].sort().join(",")}`;
+  // 各遍的键，下标统一按语料原顺序归位
+  const legs: { readonly name: string; readonly keys: string[] }[] = [];
+  legs.push({ name: "顺序", keys: cases.map((c) => key(probe(c))) });
+  {
+    const keys: string[] = new Array(cases.length);
+    for (let i = cases.length - 1; i >= 0; i -= 1) keys[i] = key(probe(cases[i]!));
+    legs.push({ name: "倒序", keys });
+  }
+  for (const seed of CROSS_PERM_SEEDS) {
+    const keys: string[] = new Array(cases.length);
+    for (const i of seededOrder(cases.length, seed)) keys[i] = key(probe(cases[i]!));
+    legs.push({ name: `随机#${seed}`, keys });
+  }
+  if (withCli) legs.push({ name: "逐条起进程", keys: (await probeCliAll(cases, jobs)).map(key) });
+  const diffs: string[] = [];
   for (let i = 0; i < cases.length; i += 1) {
-    const c = cases[i]!;
-    const ka = key(fwd[i]!);
-    const kb = key(rev[cases.length - 1 - i]!);
-    const kp = key(cli[i]!);
-    if (!(ka === kb && ka === kp)) {
-      diffs.push(`${c.id}：顺序 ${ka} / 倒序 ${kb} / 进程 ${kp}`);
+    const ref = legs[0]!.keys[i]!;
+    if (legs.some((l) => l.keys[i] !== ref)) {
+      diffs.push(`${cases[i]!.id}：${legs.map((l) => `${l.name} ${l.keys[i]}`).join(" / ")}`);
     }
   }
   if (dumpPath !== null) {
-    const lines = cases.map((c, i) => JSON.stringify({ id: c.id, fwd: key(fwd[i]!), rev: key(rev[cases.length - 1 - i]!), cli: key(cli[i]!) }));
+    const field = (name: string): string => (name === "顺序" ? "fwd" : name === "倒序" ? "rev" : name === "逐条起进程" ? "cli" : `perm${name.slice("随机#".length)}`);
+    const lines = cases.map((c, i) => JSON.stringify({ id: c.id, ...Object.fromEntries(legs.map((l) => [field(l.name), l.keys[i]])) }));
     writeFileSync(dumpPath, `${lines.join("\n")}\n`);
   }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  const names = legs.map((l) => l.name).join(" / ");
   if (diffs.length === 0) {
-    console.log(`cross-check：${cases.length} 条 × 3 方式（顺序进程内 / 倒序进程内 / 逐条起进程）差异 0，耗时 ${secs} 秒。逐条起进程并发 ${jobs}。`);
+    console.log(
+      `cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）差异 0，耗时 ${secs} 秒。` +
+        (withCli ? `含逐条起进程，并发 ${jobs}。` : "不含逐条起进程（加 --with-cli 才跑）。"),
+    );
     return 0;
   }
-  console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码 三列比对）：`);
+  console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码，各遍逐条比对，参照为顺序一遍）：`);
   for (const d of diffs) console.log(`  ${d}`);
   return 1;
 }
@@ -431,6 +473,10 @@ async function main(argv: readonly string[]): Promise<number> {
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
   const xcheck = argv.includes("--cross-check");
+  if (argv.includes("--with-cli") && !xcheck) {
+    console.error("--with-cli 只能与 --cross-check 一起用");
+    return 2;
+  }
 
   const errors: string[] = [];
   const cases: Case[] = [];
@@ -451,7 +497,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (xcheck) {
     for (const e of errors) console.log(`❌ ${e}`);
-    const rc = await crossCheck(cases, crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
+    const rc = await crossCheck(cases, argv.includes("--with-cli"), crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
     return errors.length > 0 ? 1 : rc;
   }
 

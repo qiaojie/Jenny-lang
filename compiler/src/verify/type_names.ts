@@ -19,6 +19,10 @@ let activeNames: ReadonlyMap<string, string> = new Map();
 export function setActiveNames(table: ReadonlyMap<string, string>): void {
   activeNames = table;
 }
+/** 统一复位入口（`state_reset.ts`）：回到刚加载时的空表 */
+export function resetTypeNamesState(): void {
+  activeNames = new Map();
+}
 /** 当前的“键 → 唯一名”表（生成捕获本次的表，运行期查询时再绑回去） */
 export function getActiveNames(): ReadonlyMap<string, string> {
   return activeNames;

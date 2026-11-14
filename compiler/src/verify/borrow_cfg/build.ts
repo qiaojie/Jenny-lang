@@ -201,6 +201,16 @@ let enumNames: Set<string> = new Set();
 let selfAlias: CoreType | null = null;
 let typeAliases: Map<string, TypeAliasDecl> = new Map();
 
+/** 统一复位入口（`state_reset.ts`）：各项回到刚加载时的初值（与上面的声明一致；`buildBorrowCfg` 每次调用仍会自行重设，这里保证两次检查之间不留上一次的表） */
+export function resetBorrowCfgState(): void {
+  opaquePaths = new Set();
+  chainRefs = new Map();
+  enumNames = new Set();
+  selfAlias = null;
+  typeAliases = new Map();
+  narrowSeq = 0;
+}
+
 function isOpaquePath(e: Expr): boolean {
   return opaquePaths.has(e);
 }

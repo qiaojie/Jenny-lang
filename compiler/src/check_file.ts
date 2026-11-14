@@ -19,6 +19,7 @@ import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode, moduleGateDiags } from "./sema/check.ts";
 import { loadPackage } from "./module/package.ts";
+import { resetCompilerState } from "./state_reset.ts";
 
 export interface CliDiagnostic {
   readonly message: string;
@@ -121,6 +122,8 @@ function fileClean(loaded: LoadedFile): boolean {
 
 /** 原 cmdFrontend 检查内核：runSema=false 等价 parse 子命令，true 等价 check。 */
 export function frontendRun(file: string, runSema: boolean, allowVnext: boolean): FrontendResult {
+  // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
+  resetCompilerState();
   const current = loadFile(file, allowVnext);
   const sibPath = siblingPath(file);
   const sibling = runSema && sibPath !== null && existsSync(sibPath) ? loadFile(sibPath, allowVnext) : null;
