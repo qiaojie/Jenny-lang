@@ -4478,8 +4478,22 @@ export function checkDeclRules(
   }
   /** 另起绑定域的表达式：子树的 `env` 与外层不同，不在这里改写（由壳的入口再进入时处理） */
   const bindsOwnScope = (x: Expr): boolean => x.kind === "ClosureExpr" || x.kind === "SpinExpr" || shellOf(x) !== null;
+  /**
+   * D107：去糖的遍历只做一次——按最外层入口（`synth` / `checkRules`）的动态范围记“这些节点本范围内已经遍历并去糖过”。
+   * 嵌套进入（`synthRaw` 对子表达式的递归、`classifyOptChain` 给左侧定型）时，已遍历过的子树整棵跳过；没遍历过的只有另起绑定域的壳 / 闭包体，
+   * 它们由自己的入口带着正确的 `env` 再进入。范围一结束就丢弃，不跨入口、不跨检查存活（不是旁注表，也无需登记复位）。
+   * 去糖的定义仍只有 `rewriteOptChain` 一处，这里只决定“哪些节点要走一遍”。
+   */
+  let settleCover: Set<object> | null = null;
+  function inSettleExtent<R>(f: () => R): R {
+    if (settleCover !== null) return f();
+    settleCover = new Set();
+    try { return f(); } finally { settleCover = null; }
+  }
   function settleOptChains(root: Expr, env: ReadonlyMap<string, TypeExpr>): void {
     if (probing()) return;
+    const cover = settleCover;
+    if (cover === null) throw new Error("内部错误：settleOptChains 必须在 inSettleExtent 内调用");
     const visit = (x: unknown): void => {
       if (x === null || typeof x !== "object") return;
       if (Array.isArray(x)) { for (const y of x) visit(y); return; }
@@ -4487,7 +4501,8 @@ export function checkDeclRules(
       if (typeof o.kind === "string") {
         if (!EXPR_KINDS.has(o.kind)) return; // 类型、模式、语句：不是操作数
         const ex = x as Expr;
-        if (bindsOwnScope(ex)) return;
+        if (bindsOwnScope(ex) || cover.has(ex)) return;
+        cover.add(ex);
         for (const k in ex) if (!NON_CHILD_KEYS.has(k)) visit((ex as unknown as Record<string, unknown>)[k]);
         if (ex.kind === "OptChainExpr") rewriteOptChain(ex, env);
         return;
@@ -4499,6 +4514,9 @@ export function checkDeclRules(
   }
 
   function synth(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+    return inSettleExtent(() => synthSettled(e, env));
+  }
+  function synthSettled(e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
     // D96：入口先去糖（见 settleOptChains 的不变式）
     settleOptChains(e, env);
     const t = synthRaw(e, env);
@@ -7080,9 +7098,11 @@ export function checkDeclRules(
    * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
    */
   function checkRules(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
-    settleOptChains(e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    checkRulesAt(e, expected0, env);
-    if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
+    inSettleExtent(() => {
+      settleOptChains(e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
+      checkRulesAt(e, expected0, env);
+      if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
+    });
   }
   function checkRulesAt(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
     // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
