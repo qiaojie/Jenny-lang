@@ -1,0 +1,13 @@
+// case: E0326-N2
+// spec: next/05 §5.1（S2.2-2）：围栏里取清单对象的字段路径也只产生读借用，`var g: borrow(mut) i64 = v[i].user_id` 报 E0326
+// expect: E0326
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) {
+  rcheck(v) {
+    var g: borrow(mut) i64 = v[i].user_id
+  }
+}

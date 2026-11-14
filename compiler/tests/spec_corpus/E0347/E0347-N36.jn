@@ -1,0 +1,12 @@
+// case: E0347-N36
+// spec: next/05 §5.1（S2.2-2）：`rcheck` 围栏清单里的名字必须是已声明的绑定
+// expect: E0347
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>) {
+  rcheck(w) {
+  }
+}

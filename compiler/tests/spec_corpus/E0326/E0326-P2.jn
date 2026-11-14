@@ -1,0 +1,17 @@
+// case: E0326-P2
+// spec: next/05 §5.1（S2.2-2，E0326-N1 的成对同构正例）：`borrow(mut) T` 只由句柄的 `get_mut()` 产生——围栏里的句柄写 guard 不受 E0326 约束；`v[i]` 取读 guard 与 `v[i].user_id` 字段路径取读 guard 都合法
+// expect: -
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
+
+struct Session { user_id: i64 }
+fn mixed(v: Vec<Session>, h: handle Session, i: i64) -> void ! HandleError {
+  rcheck(v) {
+    val r: borrow Session = v[i]
+    val f: borrow i64 = v[i].user_id
+    var w: borrow(mut) Session = h.get_mut()?
+    w.user_id = 1
+  }
+}

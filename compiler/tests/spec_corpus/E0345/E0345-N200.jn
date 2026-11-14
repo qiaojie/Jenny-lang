@@ -1,0 +1,11 @@
+// case: E0345-N200
+// spec: core/02 §3.5、core/04 §4（S2.2-2）：位置调用前缀的 `?` 传播 `HandleError`，当前函数的错误通道不相容（单一错误须同型）时报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+error Other { X }
+fn f(h: handle S) -> void ! Other {
+  h.get_mut()?.v = 3
+}

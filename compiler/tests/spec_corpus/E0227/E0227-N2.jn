@@ -1,0 +1,15 @@
+// case: E0227-N2
+// spec: next/05 §5.2（S2.2-2）：围栏内取出的 guard 存入围栏外的位置（赋给进入围栏前就存在的绑定）报 E0227，`@safe` 不豁免
+// expect: E0227
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+struct Hold { g: borrow Session }
+fn bad(v: Vec<Session>, i: i64, mut slot: Hold) {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    slot = Hold { g: own g }
+  }
+}

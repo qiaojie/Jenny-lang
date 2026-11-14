@@ -1,0 +1,10 @@
+// case: E0339-N38
+// spec: next/05 §1.5 第 2 条（S2.2-2）：可空主柄 `handle(own)? T` 未窄化不能调方法，位置调用前缀同判——与 `o.get_mut()` 作普通调用一致报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(o: handle(own)? S) -> void ! HandleError {
+  o.get_mut()?.v = 3
+}

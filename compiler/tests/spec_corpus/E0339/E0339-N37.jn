@@ -1,0 +1,10 @@
+// case: E0339-N37
+// spec: next/05 §4.1、core/02 §3.5（S2.2-2）：位置调用前缀的方法必须是句柄的内建方法，句柄没有的名字报 E0339（句柄不自动脱壳，成员只有闭集）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(h: handle S) -> void ! HandleError {
+  h.nonexistent()?.v = 3
+}

@@ -1,0 +1,15 @@
+// case: E0227-N3
+// spec: next/05 §5.2（S2.2-2）：围栏内取出的 guard 被闭包捕获、闭包又经 `return` 带出围栏，报 E0227（同时栈闭包本身不得离开本次调用，E0205）
+// expect: E0205,E0227
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) -> fn() -> i64 {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    val f: fn() -> i64 = fn[g]() -> i64 { return g.user_id }
+    return f
+  }
+}

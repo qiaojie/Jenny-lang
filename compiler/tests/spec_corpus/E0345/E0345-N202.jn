@@ -1,0 +1,11 @@
+// case: E0345-N202
+// spec: next/05 §5.1（S2.2-2）：围栏外同一写法（`val g: borrow Session = v[i]`）是裸值进 guard 位，仍是 E0345——只有围栏内清单对象的取值路径才产生 guard
+// expect: E0345
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) {
+  val g: borrow Session = v[i]
+}

@@ -936,6 +936,18 @@ class Checker {
 
   private checkAssign(st: Extract<BcStmt, { kind: "assign" }>): void {
     const b = this.lookup(st.base);
+    // 位置调用前缀（core/02 §3.5，`h.get_mut()?.f = v`）：写入落在 guard 临时根覆盖的位置上，不写接收者所在的绑定；
+    // 接收者是 `get_mut()` 的默认只读接收者形式（next/05 §2.3：只读宿主不传递到句柄对象），所以不要求绑定可变。
+    // 右值照常求值并按赋值消费（`own x` / 移交），调用之后路径上的下标求值
+    if (st.placeCall !== undefined) {
+      const saved = this.callReserve;
+      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.checkReceiver(st.placeCall.recv, null);
+      for (const ix of st.indexes) this.checkExpr(ix);
+      this.consumeInit(st.value, false, null);
+      this.callReserve = saved;
+      return;
+    }
     // c[i] = v 且容器实现了 @operator("[]=")：按 (mut self, idx, val) 方法调用检查
     if ((st.op === undefined || st.op === "=") && st.indexed && b !== null && st.indexes.length > 0) {
       const containerTy = st.fields.length > 0 ? this.placeType(b, st.fields) : b.ty;

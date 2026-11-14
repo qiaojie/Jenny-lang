@@ -142,6 +142,9 @@ export const E0347 = "E0347_UNDECLARED_NAME";
 export const E0349 = "E0349_ITER_CALL_NOT_VALUE";
 export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
+export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
+export const E0326 = "E0326_RCHECK_MUT_BORROW";
+const E0106 = "E0106_READONLY_PARAM_MUTATION";
 
 const FIX: Record<string, string> = {
   [E0216]: "heap T 不能隐式解引用进入 T 位置。把目标改成 heap T（按堆签名传），或显式解引用；存储跨越在每个位置都要显式。",
@@ -2846,6 +2849,18 @@ export function checkDeclRules(
     readonly constParams: ReadonlyMap<string, TypeExpr>;
     /** `impl … for S` 里的 `Self` 就是 `S`：字面量进 `Self` 位置按它判；trait 默认方法里 `Self` 是形参（在 `typeParams` 里），其余为 null */
     readonly selfImpl?: TypeExpr | null;
+    /** 正在检查的 `rcheck` 围栏（由外向内）。闭包 / 函数体另起 `ctx`，围栏随之“挂起”（闭包体里的 `return` 是闭包的出口，不是围栏的出口） */
+    readonly fences?: readonly Fence[];
+  }
+  /**
+   * `rcheck(x, …) { … }` 围栏（next/05 §5.1、§5.2）：`roots` 是清单里的对象（进入围栏时的绑定类型，用来认“取的还是不是清单里的那个对象”）；
+   * `guards` 是围栏内由清单对象取出的 guard 绑定（`guard`）与带着 guard 的载体绑定（`carrier`：闭包捕获了 guard、或持有 guard 的值），
+   * 它们离开围栏就是 E0227；`outer` 是进入围栏时已存在的名字，赋值目标在其中就是“围栏外的位置”
+   */
+  interface Fence {
+    readonly roots: ReadonlyMap<string, TypeExpr | undefined>;
+    readonly guards: Map<string, "guard" | "carrier">;
+    readonly outer: ReadonlySet<string>;
   }
   let ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
@@ -4130,6 +4145,44 @@ export function checkDeclRules(
   };
 
   /** 位置类型：base 沿 field/index 段下钻（用于赋值目标约束） */
+  /**
+   * 位置调用前缀 `.name()?` 的类型规则（core/02 §3.5、next/05 §2.3，S2.2-2）：位置的形成只收内建白名单——接收者是句柄（主柄 / 弱柄）、
+   * 方法是返回写 guard 的 `get_mut`（登记表 `STAGE2_HANDLE_METHODS` 里 `ret` 为 `guard_mut` 的项，不手写方法名）；`?` 按 `expr?` 的通道规则
+   * （`HandleError` 须被当前函数的错误通道接收）；结果位置是 guard 之后的 `T`（字段 / 下标继续往下走）。
+   * 返回 null 表示已报诊断（或接收者类型推不出，由赋值目标那一层的 E0348 兜底），调用方停止沿路径往下走。
+   * 只读 `get()` 的 guard 不形成可写位置（`E0106`，与“经只读 guard 写字段”同判）；句柄上不是 guard 的内建方法与非句柄接收者：
+   * 规范只说“仅内建白名单”、没有给诊断码，**失败关闭 `E0348`，登记待用户裁定**；句柄没有的方法名 `E0339`。
+   */
+  const placeCallType = (cur: TypeExpr | null, seg: { readonly name: string; readonly span: SourceSpan }): TypeExpr | null => {
+    const rc = cur === null ? null : expandTypeAlias(cur);
+    if (rc === null) return null;
+    if (rc.kind === "TypeNullable") {
+      // 与普通方法调用同判（next/05 §1.5 第 2 条：可空主柄未窄化不能调方法）
+      diag(E0339, `可空类型 \`T?\` 没有方法 \`${seg.name}\`（先窄化再调用，next/05 §1.5）`, seg.span);
+      return null;
+    }
+    if (rc.kind !== "TypeRef" || rc.ctor !== "handle") {
+      diag(E0348, `位置调用 \`.${seg.name}()?\` 的接收者不是句柄：位置调用前缀只收内建白名单（core/02 §3.5），规范未规定其余写法的诊断码，检查器失败关闭`, seg.span);
+      return null;
+    }
+    const sig = handleMethodSig(rc, seg.name, seg.span);
+    if (sig === null) {
+      diag(E0339, `句柄没有方法 \`${seg.name}\`（句柄不自动脱壳，成员只有内建闭集，next/05 §4.1）`, seg.span);
+      return null;
+    }
+    const rt = sig.ret === null ? null : expandTypeAlias(sig.ret);
+    const guard = rt?.kind === "TypeResult" ? expandTypeAlias(rt.ok) : null;
+    if (guard === null || guard === undefined || guard.kind !== "TypeRef" || guard.ctor !== "borrow") {
+      diag(E0348, `位置调用 \`.${seg.name}()?\` 不是返回 guard 的内建方法：位置调用前缀只收内建白名单（core/02 §3.5），规范未规定其余写法的诊断码，检查器失败关闭`, seg.span);
+      return null;
+    }
+    if (!guard.params.includes("mut")) {
+      diag(E0106, `\`.${seg.name}()?\` 返回只读 guard \`borrow T\`，不能经它形成可写位置（写要 \`get_mut()\`，core/02 §3.5、next/05 §4.1）`, seg.span);
+      return null;
+    }
+    if (rt?.kind === "TypeResult") checkErrorChannel(`位置调用 \`.${seg.name}()?\``, errorNamesOf(rt.error), seg.span);
+    return expandTypeAlias(guard.inner) ?? guard.inner;
+  };
   const lvalueType = (t: Extract<Stmt, { kind: "AssignStmt" }>["target"], env: ReadonlyMap<string, TypeExpr>): TypeExpr | null => {
     let cur = expandTypeAlias(env.get(t.base) ?? null);
     for (const seg of t.path) {
@@ -4141,6 +4194,12 @@ export function checkDeclRules(
         const st = idx.structs.get(nomName(cur));
         const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
         cur = f?.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+      } else if (seg.kind === "PlaceCall") {
+        // 位置调用前缀：诊断由 AssignStmt 的逐段检查（placeCallType）报，这里只推类型（失败静默，不叠报）
+        const sig = cur.kind === "TypeRef" && cur.ctor === "handle" ? handleMethodSig(cur, seg.name, seg.span) : null;
+        const rt = sig?.ret === null || sig === null ? null : expandTypeAlias(sig.ret);
+        const g = rt?.kind === "TypeResult" ? expandTypeAlias(rt.ok) : null;
+        cur = g !== null && g !== undefined && g.kind === "TypeRef" && g.ctor === "borrow" && g.params.includes("mut") ? expandTypeAlias(g.inner) ?? g.inner : null;
       } else if (seg.kind === "index") {
         if (cur.kind === "TypeName") {
           const tname = nomName(cur);
@@ -5634,7 +5693,7 @@ export function checkDeclRules(
     for (const s of stmts) {
       if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
       // while true { B }：B 无指向本循环的 break → 无落出出口
-      // `while (true)` 与 `while true` 同样发散（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
+      // `while (true)` 与 `while true` 同样发散（D12：括号只决定优先级，不改变判定，next/00 §2 括号在核心树里本就透明）
       if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
           !loopHasBreak(s.body, s.label, false)) return true;
       if (s.kind === "ExprStmt" && exprDiverges(s.expr, env)) return true;
@@ -6712,6 +6771,82 @@ export function checkDeclRules(
     return selectOpProvider(idx, lookupOp, 2, lt)?.prov.fn ??
       (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null) ?? null;
   }
+  /**
+   * 表达式是不是“围栏清单里对象的取值路径”（`v[i]`、`v.f`、`v.f[i].g`，括号透明）：根是某个正在检查的围栏清单里的标识符，
+   * 且它的绑定还是进入围栏时的那个（围栏内同名重绑定是另一个对象，不算）。是则返回该围栏。
+   * 只认下标与字段路径；清单对象上的只读方法调用（next/05 §5.1 也提到）规范没有给出它的返回类型怎样变成 guard，不在此认，
+   * 落到普通兼容判定（`borrow T` 位置收到裸值 → E0345，失败关闭），登记待裁定
+   */
+  function fenceRootOf(e0: Expr, env: ReadonlyMap<string, TypeExpr>): Fence | null {
+    const fences = ctx.fences;
+    if (fences === undefined || fences.length === 0) return null;
+    let e: Expr = e0;
+    let steps = 0;
+    for (;;) {
+      if (e.kind === "IndexExpr" || e.kind === "FieldExpr") { e = e.target; steps++; }
+      else break;
+    }
+    if (steps === 0 || e.kind !== "IdentExpr") return null;
+    for (let i = fences.length - 1; i >= 0; i--) {
+      const f = fences[i]!;
+      if (f.roots.has(e.name) && f.roots.get(e.name) === env.get(e.name)) return f;
+    }
+    return null;
+  }
+  /** 表达式里（含闭包捕获表与闭包体）提到的、属于某个正在检查的围栏的 guard / 载体名 */
+  function fenceGuardMentions(e: Expr): { readonly name: string; readonly kind: "guard" | "carrier"; readonly viaClosure: boolean }[] {
+    const fences = ctx.fences;
+    const out: { name: string; kind: "guard" | "carrier"; viaClosure: boolean }[] = [];
+    if (fences === undefined || fences.length === 0) return out;
+    const look = (name: string): "guard" | "carrier" | undefined => {
+      for (let i = fences.length - 1; i >= 0; i--) { const k = fences[i]!.guards.get(name); if (k !== undefined) return k; }
+      return undefined;
+    };
+    const visit = (x: unknown, inClosure: boolean): void => {
+      if (x === null || typeof x !== "object") return;
+      if (Array.isArray(x)) { for (const y of x) visit(y, inClosure); return; }
+      const o = x as { kind?: unknown; name?: unknown };
+      if (o.kind === "IdentExpr" && typeof o.name === "string") {
+        const k = look(o.name);
+        if (k !== undefined) out.push({ name: o.name, kind: k, viaClosure: inClosure });
+        return;
+      }
+      if (o.kind === "CaptureItem" && typeof o.name === "string") {
+        const k = look(o.name);
+        if (k !== undefined) out.push({ name: o.name, kind: k, viaClosure: true });
+      }
+      const closure = o.kind === "ClosureExpr";
+      for (const key in x as Record<string, unknown>) if (!NON_CHILD_KEYS.has(key)) visit((x as Record<string, unknown>)[key], inClosure || closure);
+    };
+    visit(e, false);
+    return out;
+  }
+  /**
+   * 值 `e`（要被 `return` 或写进围栏外的位置）是不是把围栏内的 guard 带出去了（E0227，`@safe` 不豁免）：被闭包捕获的 guard，
+   * 或带着 guard 的载体名，一提到就算；直接提到 guard 绑定则要求整个值的类型是 `TreeOnly`（guard 本身或含 guard 的类型）——
+   * `return g.user_id`（读出一个标量）不是把 guard 带出去
+   */
+  function carriesFenceGuard(e: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
+    const ms = fenceGuardMentions(e);
+    if (ms.length === 0) return false;
+    if (ms.some((m) => m.viaClosure || m.kind === "carrier")) return true;
+    const t = expandTypeAlias(synth(e, env));
+    return t !== null && t !== undefined && treeOnlyType(predIx, t) === "yes";
+  }
+  /** 把围栏内新绑定的名字登记为 guard / 载体（`val g: borrow T = v[i]`，或初值带着已登记的 guard） */
+  function noteFenceBinding(name: string, typeAnn: TypeExpr | null, value: Expr, env: ReadonlyMap<string, TypeExpr>): void {
+    const fences = ctx.fences;
+    if (fences === undefined || fences.length === 0) return;
+    const ann = typeAnn === null ? null : expandTypeAlias(typeAnn);
+    const root = fenceRootOf(value, env);
+    if (root !== null && ann?.kind === "TypeRef" && ann.ctor === "borrow") { root.guards.set(name, "guard"); return; }
+    const ms = fenceGuardMentions(value);
+    if (ms.length === 0) return;
+    const inner = fences[fences.length - 1]!;
+    const bt = expandTypeAlias(typeAnn ?? synth(value, env));
+    if (ms.some((m) => m.viaClosure || m.kind === "carrier")) inner.guards.set(name, "carrier");
+    else if (bt !== null && bt !== undefined && treeOnlyType(predIx, bt) === "yes") inner.guards.set(name, "guard");
+  }
   function leafCompat(want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
     if (want === null || want === OPAQUE) return;
     // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
@@ -6738,6 +6873,25 @@ export function checkDeclRules(
       return;
     }
     let act = synth(e, env);
+    // `rcheck` 围栏内取 guard（next/05 §5.1）：清单对象的下标 / 字段路径进 `borrow T` 位，产生运行期读借用——这是一条值到 guard 的转换，
+    // 不是 `T` 与 `borrow T` 的类型相容（裸值进 guard 仍是 E0345）。围栏只产生读借用，写成 `borrow(mut) T` 报 E0326
+    {
+      const wg = expandTypeAlias(want);
+      if (wg?.kind === "TypeRef" && wg.ctor === "borrow" && fenceRootOf(e, env) !== null) {
+        if (wg.params.includes("mut")) {
+          diag(E0326, `${where}：\`rcheck\` 围栏只产生读借用，不能写成 \`borrow(mut) ${showType(wg.inner)}\`（普通对象的修改走静态 \`mut\`，next/05 §5.1）`, e.span);
+          return;
+        }
+        if (act !== null) {
+          const inner = expandTypeAlias(wg.inner) ?? wg.inner;
+          const cs = compatCo(inner, act);
+          if (noteCompat(cs, e, inner, act, `${where}（围栏内取 guard）`)) {
+            effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [...(cs ?? []), { kind: "RcheckGuard", to: wg }]; });
+          }
+          return;
+        }
+      }
+    }
     // R5-M1：字面量容器按期望类型逐项下放——`[(1,true)]` 进 `[N](i32,bool)` 时 `1` 按 i32 定向，
     // 不再让未定向的 `(i64,bool)` 与期望元组做值级相容（字面量收窄仍由 checkRules 在各位校验）
     const wantE1 = expandTypeAlias(want);
@@ -8242,6 +8396,7 @@ export function checkDeclRules(
         // （初值表达式的作用域本就不含本绑定名，check 先于 env.set 是作用域修正而非行为变更；
         //   含 iter 调用时 E0349 已报，assertCompat 入口不再做兼容判定）
         check(s.value, s.typeAnn, env, "绑定初值");
+        if (name !== null) noteFenceBinding(name, s.typeAnn, s.value, env);
         if (name !== null) {
           const t = s.typeAnn ?? synth(s.value, env);
           // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
@@ -8256,12 +8411,19 @@ export function checkDeclRules(
       }
       case "AssignStmt": {
         {
+          // 把围栏内取出的 guard 写进围栏外的位置（目标根是进入围栏之前就存在的名字）：E0227，`@safe` 不豁免
+          const outerFence = (ctx.fences ?? []).find((f) => f.outer.has(s.target.base) && !f.guards.has(s.target.base));
+          if (outerFence !== undefined && carriesFenceGuard(s.value, env)) {
+            diag(E0227, `\`rcheck\` 围栏内取出的 guard 不能存入围栏外的位置 \`${s.target.base}\`（离开围栏后它的计数槽已无人负责；\`@safe\` 不豁免，next/05 §5.2）`, s.span);
+          }
+        }
+        {
           let cur = env.get(s.target.base) ?? null;
           for (const seg of s.target.path) {
             if (seg.kind === "PlaceCall") {
-              // S2.2-1：位置调用前缀 `.get_mut()?` 放开了门禁，白名单与类型规则属 S2.2-2；此前失败关闭
-              diag(E0348, `位置调用 \`.${seg.name}()?\` 的检查规则随 S2.2-2 落地（core/02 §3.5），当前检查器对它失败关闭`, seg.span);
-              break;
+              cur = placeCallType(cur, seg);
+              if (cur === null) break;
+              continue;
             }
             if (cur === null) break;
             const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
@@ -8383,6 +8545,9 @@ export function checkDeclRules(
         return;
       }
       case "ReturnStmt":
+        if (s.value && carriesFenceGuard(s.value, env)) {
+          diag(E0227, `\`rcheck\` 围栏内取出的 guard 不能经 \`return\` 带出围栏（普通对象的计数槽是函数内的编译期槽位，离开围栏后调用方的析构、\`own\`、\`mut\` 看不到它；\`@safe\` 不豁免。需要跨函数持有时改用 \`handle T\`，next/05 §5.2）`, s.span);
+        }
         if (s.value) {
           // S5b3-1（台账 T7）：返回值的去向就是函数的返回类型 `T ! E`（可失败调用可直接转发）；
           // 字面量定型时 check 剥掉 `! E`；iter 调用（E0349 已报）在 assertCompat 入口跳过
@@ -8599,11 +8764,19 @@ export function checkDeclRules(
         blockLits(s.body, null, bodyEnv);
         return;
       }
-      case "RcheckStmt":
-        // S2.2-1（2026-11-12）：`rcheck` 围栏放开了门禁，但它的借用规则（只读 guard、E0326、出围栏逃逸 E0227、@safe）属 S2.2-2；
-        // 规则落地前失败关闭——报 E0348，不放行也不检查围栏体（程序已被拒绝）
-        diag(E0348, "`rcheck` 运行期借用围栏的检查规则随 S2.2-2 落地（next/05 §5.1），当前检查器对它失败关闭", s.span);
+      case "RcheckStmt": {
+        // next/05 §5.1：围栏清单里的名字是被借的根对象，必须是已声明的绑定；围栏内由它们取出的 guard 只读（E0326），不得出围栏（E0227）
+        const roots = new Map<string, TypeExpr | undefined>();
+        for (const n of s.names) {
+          if (!env.has(n)) diag(E0347, `\`rcheck\` 围栏清单里的 \`${n}\` 没有声明`, s.span);
+          else roots.set(n, env.get(n));
+        }
+        const fence: Fence = { roots, guards: new Map(), outer: new Set(env.keys()) };
+        const saved = ctx;
+        ctx = { ...ctx, fences: [...(ctx.fences ?? []), fence] };
+        try { blockLits(s.body, null, env); } finally { ctx = saved; }
         return;
+      }
       case "MaskStmt": case "UncheckStmt":
         blockLits(s.body, null, env);
         return;

@@ -787,12 +787,28 @@ function desugarStmt(s: Stmt): BcStmt[] {
       const fields: string[] = [];
       const indexes: BcExpr[] = [];
       let indexed = false;
+      // 位置调用前缀（core/02 §3.5）：第一个 PlaceCall 之前的路径是调用的接收者，之后的段是 guard 覆盖位置内的写入路径
+      let recv: BcExpr | null = null;
+      let recvExpr: BcExpr = s.target.base === "self"
+        ? { kind: "self", span: s.span }
+        : { kind: "ident", name: s.target.base, span: s.span };
       for (const seg of s.target.path) {
-        if (seg.kind === "field") fields.push(seg.name);
-        else if (seg.kind === "PlaceCall") indexed = true; // 经 guard 投影的位置：保守按非整体覆写（deferred，E0109 已门禁）
-        else {
+        if (seg.kind === "PlaceCall") {
+          if (recv === null) {
+            recv = recvExpr;
+            indexed = false;
+            indexes.length = 0;
+          }
+        } else if (seg.kind === "field") {
+          if (recv === null) {
+            fields.push(seg.name);
+            recvExpr = { kind: "field", target: recvExpr, name: seg.name, optional: false, span: s.span };
+          }
+        } else {
+          const ix = buildBcExpr(seg.index);
+          if (recv === null) recvExpr = { kind: "index", target: recvExpr, index: ix, span: s.span };
           indexed = true;
-          indexes.push(buildBcExpr(seg.index));
+          indexes.push(ix);
         }
       }
       return [
@@ -804,6 +820,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           indexes,
           op: s.op,
           value: buildBcExpr(s.value),
+          ...(recv !== null ? { placeCall: { recv } } : {}),
           span: s.span,
         },
       ];

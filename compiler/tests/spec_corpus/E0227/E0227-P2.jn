@@ -1,0 +1,35 @@
+// case: E0227-P2
+// spec: next/05 §5.1、§5.2（S2.2-2，E0227 的成对同构正例）：围栏内的 guard 只在围栏里用——传给形参、读出标量 `return` 或写进围栏外的标量、多个清单对象、嵌套围栏，都不是把 guard 带出去
+// expect: -
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
+
+struct Session { user_id: i64 }
+fn sum(a: borrow Session, b: borrow Session) -> i64 { return a.user_id + b.user_id }
+fn two(v: Vec<Session>, w: Vec<Session>, i: i64, j: i64) -> i64 {
+  rcheck(v, w) {
+    val a: borrow Session = v[i]
+    val b: borrow Session = w[j]
+    val s: i64 = sum(a, b)
+    return s
+  }
+}
+fn nested(v: Vec<Session>, w: Vec<Session>, i: i64) -> i64 {
+  rcheck(v) {
+    val a: borrow Session = v[i]
+    rcheck(w) {
+      val b: borrow Session = w[i]
+      return a.user_id + b.user_id
+    }
+  }
+}
+fn outerScalar(v: Vec<Session>, i: i64) -> i64 {
+  var r: i64 = 0
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    r = g.user_id
+  }
+  return r
+}

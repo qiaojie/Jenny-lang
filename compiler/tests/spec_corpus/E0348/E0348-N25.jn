@@ -1,0 +1,10 @@
+// case: E0348-N25
+// spec: core/02 §3.5（S2.2-2）：位置调用前缀“仅内建白名单”，接收者不是句柄的写法规范没有给诊断码，检查器失败关闭 E0348（登记待用户裁定）
+// expect: E0348
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(s: S) -> void ! HandleError {
+  s.get_mut()?.v = 3
+}

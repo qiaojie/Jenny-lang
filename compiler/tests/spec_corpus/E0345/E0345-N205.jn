@@ -1,0 +1,14 @@
+// case: E0345-N205
+// spec: next/05 §5.1（S2.2-2）：围栏内清单对象的取值路径进 `borrow T` 位时内层仍按 `T` 判兼容——元素类型是 `Session`，写 `borrow Other` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+struct Other { k: i64 }
+fn bad(v: Vec<Session>, i: i64) {
+  rcheck(v) {
+    val g: borrow Other = v[i]
+  }
+}

@@ -1,0 +1,13 @@
+// case: E0345-N203
+// spec: next/05 §5.1（S2.2-2）：围栏内取的不是清单对象（`o[i]`，`o` 不在清单里）不产生 guard，E0345；与清单对象 `v[i]` 成对
+// expect: E0345
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, o: Vec<Session>, i: i64) {
+  rcheck(v) {
+    val g: borrow Session = o[i]
+  }
+}

@@ -1,0 +1,15 @@
+// case: E0227-N4
+// spec: next/05 §5.2（S2.2-2）：guard 经 `own` 易主给围栏内的另一个绑定，该绑定带出围栏同样是 E0227（传递：载体不是只看第一个名字）
+// expect: E0227
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) -> borrow Session {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    val h: borrow Session = own g
+    return h
+  }
+}

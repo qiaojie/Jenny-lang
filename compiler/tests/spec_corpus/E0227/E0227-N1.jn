@@ -1,8 +1,7 @@
 // case: E0227-N1
 // spec: next/05 §5.2
 // expect: E0227
-// mode: known
-// known: 2026-11-12 S2.2-1 放开 `rcheck` 门禁后，围栏的检查规则随 S2.2-2 落地，此前检查器对它失败关闭（E0348）；落地后改为 run
+// mode: run
 // milestone: M5
 // vnext: true
 

@@ -1,0 +1,27 @@
+// case: E0106-P6
+// spec: core/02 §3.5、next/05 §2.3（S2.2-2 `PlaceCall`）：内建位置调用 `h.get_mut()?` 作左值前缀——写入落在 guard 覆盖的位置，不写接收者所在的绑定，所以接收者是默认只读形参 / `val` / 只读字段 / 下标都合法（`get_mut` 的接收者是默认只读形式，原先误报 E0106）；主柄与弱柄同判；字段、复合赋值、嵌套字段、定长数组下标、`own` 值移交；与具名 guard 写法（`var g: borrow(mut) S = h.get_mut()?; g.v = 3`）同构
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+
+struct In { n: i64 }
+struct S { v: i64, arr: [3]i64, i: In, slot: heap In }
+struct W { h: handle S }
+fn viaWeak(h: handle S) -> void ! HandleError { h.get_mut()?.v = 3 }
+fn viaOwner(o: handle(own) S) -> void ! HandleError { o.get_mut()?.v = 3 }
+fn compound(h: handle S) -> void ! HandleError { h.get_mut()?.v += 4 }
+fn nested(h: handle S) -> void ! HandleError { h.get_mut()?.i.n = 5 }
+fn indexed(h: handle S, k: i64) -> void ! HandleError { h.get_mut()?.arr[k] = 6 }
+fn moveIn(h: handle S, own x: heap In) -> void ! HandleError { h.get_mut()?.slot = own x }
+fn viaField(x: W) -> void ! HandleError { x.h.get_mut()?.v = 7 }
+fn viaVec(hs: Vec<handle S>, k: i64) -> void ! HandleError { hs[k].get_mut()?.v = 8 }
+fn anyErr(h: handle S) -> void ! AnyError { h.get_mut()?.v = 9 }
+fn named(h: handle S) -> void ! HandleError {
+  var g: borrow(mut) S = h.get_mut()?
+  g.v = 3
+}
+fn nullWeak() -> void ! HandleError {
+  var h: handle S = null
+  h.get_mut()?.v = 3
+}

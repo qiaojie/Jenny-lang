@@ -1,0 +1,11 @@
+// case: E0201-N29
+// spec: core/02 §3.5、next/05 §3.5（S2.2-2）：位置调用前缀的接收者是普通接收者——已 `drop` / 移交的主柄再作位置调用接收者报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(own o: handle(own) S) -> void ! HandleError {
+  drop o
+  o.get_mut()?.v = 3
+}

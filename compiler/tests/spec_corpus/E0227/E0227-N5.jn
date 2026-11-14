@@ -1,0 +1,15 @@
+// case: E0227-N5
+// spec: next/05 §5.2（S2.2-2）：`@safe("…")` 不豁免 E0227（句柄 guard 的 W0201 可被它消警，rcheck guard 不行）
+// expect: E0227
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+@safe("guard 寿命受会话表约束")
+fn bad(v: Vec<Session>, i: i64) -> borrow Session {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    return g
+  }
+}

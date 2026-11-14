@@ -1,0 +1,14 @@
+// case: E0345-N204
+// spec: next/05 §5.1（S2.2-2）：围栏内同名重绑定（`val v = …`）是另一个对象，不再是清单里的 `v`，取它的下标不产生 guard，E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+fn bad(v: Vec<Session>, i: i64) {
+  rcheck(v) {
+    val v: Vec<Session> = Vec.new()
+    val g: borrow Session = v[i]
+  }
+}

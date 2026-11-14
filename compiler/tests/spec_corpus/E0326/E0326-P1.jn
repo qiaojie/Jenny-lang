@@ -1,10 +1,10 @@
 // case: E0326-P1
 // spec: next/05 §5.1
 // expect: -
-// mode: known
-// known: 2026-11-12 S2.2-1 放开 `rcheck` 门禁后，围栏的检查规则随 S2.2-2 落地，此前检查器对它失败关闭（E0348）；落地后改为 run
+// mode: run
 // milestone: M5
 // vnext: true
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
 
 struct Session { user_id: i64 }
 fn show(n: i64) {}

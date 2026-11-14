@@ -55,7 +55,12 @@ export type Coercion =
    * `heap T` 值进入 `T` 位（core/02 §2.3，台账 D97）：兼容判定发现内层相容时给出这一步，恒为错——叶子上报 `E0216`，
    * 所有权检查器见到它就不再追加移动 / 借用诊断。只有判定为兼容的链里才有，内层不相容走 `E0345`，不产生这一步
    */
-  | { readonly kind: "HeapUnbox"; readonly to: Ty };
+  | { readonly kind: "HeapUnbox"; readonly to: Ty }
+  /**
+   * `rcheck` 围栏内清单对象的取值路径（`v[i]`）进 `borrow T` 位（next/05 §5.1，S2.2-2）：值不被移出，而是在运行期取读借用 guard。
+   * `to` 是 `borrow T`（围栏只产生读借用）。只有兼容判定在围栏里发现“清单对象路径 → borrow T”时才有这一步
+   */
+  | { readonly kind: "RcheckGuard"; readonly to: Ty };
 
 /** 调用点泛型实例化 */
 export interface CallInst {

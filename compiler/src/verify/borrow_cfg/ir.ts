@@ -144,6 +144,11 @@ export type BcStmt =
       readonly indexes: readonly BcExpr[];
       readonly op?: string;
       readonly value: BcExpr;
+      /**
+       * 位置调用前缀（PlaceCall，core/02 §3.5）：`a.p.get_mut()?.f[i] = v` 的写入落在 guard 临时根覆盖的位置上，不写 `a`。
+       * `recv` 是调用的接收者（`a.p`，默认只读形式）；此时 `base` / `fields` 只描述接收者路径，`indexes` 只含调用之后的下标。
+       */
+      readonly placeCall?: { readonly recv: BcExpr };
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: BcExpr | null; readonly span: SourceSpan }

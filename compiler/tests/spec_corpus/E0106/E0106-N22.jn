@@ -1,0 +1,11 @@
+// case: E0106-N22
+// spec: next/05 §4.1（S2.2-2，E0106-N21 的成对同构探针）：具名只读 guard 写字段同样报 E0106——位置调用 `h.get()?.v = 3` 与 `val g: borrow S = h.get()?; g.v = 3` 结论一致
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn f(h: handle S) -> void ! HandleError {
+  var g: borrow S = h.get()?
+  g.v = 3
+}

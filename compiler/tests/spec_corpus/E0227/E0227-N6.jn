@@ -1,0 +1,16 @@
+// case: E0227-N6
+// spec: next/05 §5.2（S2.2-2）：guard 装进结构体再 `return` 该结构体，带着 guard 的值出围栏同样是 E0227
+// expect: E0227
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct Session { user_id: i64 }
+struct Hold { g: borrow Session }
+fn bad(v: Vec<Session>, i: i64) -> Hold {
+  rcheck(v) {
+    val g: borrow Session = v[i]
+    val w: Hold = Hold { g: own g }
+    return w
+  }
+}
