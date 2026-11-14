@@ -141,6 +141,8 @@ rm -rf "$D"
 
 **`--full` 归验收线（2026-11-14 用户裁定；同日改口径：交叉校验平常不再逐条起进程）：** `--full` 比全量 `regress` 只多一项语料交叉校验（E16x）：同一批语料在**同一进程内**按顺序、倒序、3 个固定种子的随机排列各检查一遍，逐条比对退出码与诊断码，查的是检查器跨用例的残留状态；干净状态由 `src/state_reset.ts` 的 `resetCompilerState()` 在每次检查开头统一复位保证，E37（`tools/state_guard.ts`）守着“模块级可变状态都已登记”。**逐条起新进程那一遍**（CLI 真实路径，标准答案）改成显式开关：`regress --full --with-cli`（即 `spec_corpus --cross-check --with-cli`）。分工：实施线的 G4 不跑 `--full`；验收线每次验收在导出副本上跑 `regress --full`（不含逐条起进程）；**合入 `develop` 前和里程碑复验跑 `regress --full --with-cli`**。例外：改动 `tools/spec_corpus.ts`、`tools/regress.ts`、`src/state_reset.ts`、`tools/state_scan.ts` / `state_guard.ts`，或给检查器加 / 改模块级、跨调用存活的状态（缓存、计数器、注册表；新增时按 `state_reset.ts` 文件头的做法接复位并登记，E37 会拦）时，实施线的 G4 也要跑 `--full --with-cli`。
 
+**影响面对比用 `tools/impact_scan.ts`：** 改动检查器时，把改动前后各导出一个副本（`git archive`），在任一树的 `compiler/` 下执行 `node tools/impact_scan.ts <基准树根> <当前树根>`，一次比出全部 `.jn` / `.jni` 的诊断前后差异（新增拒绝、新增接受、其他诊断变化；全量约 1.5～2 分钟），不要再逐文件起 `jenny check` 进程。用法与口径写在文件头；两边内容不同的文件不比较，另列出来。
+
 改动涉及检查器或 `jrt` 时，再跑一个新种子：`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`，结果写进日志。
 
 **G5 交接内容（写在任务日志的“没做 / 交接”一节）：**
