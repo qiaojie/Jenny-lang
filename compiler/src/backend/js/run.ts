@@ -136,8 +136,10 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if (e instanceof TestFail) return { name, kind: "fail", detail: e.message };
     if (e instanceof StepLimit) return { name, kind: "timeout", detail: e.message };
     if (e instanceof TypeConfusion) return { name, kind: "illtyped", detail: e.message };
-    // JS 栈溢出：深递归或析构链（core/04 §7.5 STACK_OVERFLOW，致命级故障）
-    if (e instanceof RangeError && /call stack/.test(e.message)) {
+    // JS 栈溢出：深递归或析构链（core/04 §7.5 STACK_OVERFLOW，致命级故障）。生成代码跑在 vm 上下文里，那里抛的 RangeError 来自另一 realm，
+    // `instanceof RangeError` 判不出来（同下面的 ReferenceError），按名字判
+    const errName = (e as { name?: unknown } | null)?.name;
+    if ((e instanceof RangeError || errName === "RangeError") && /call stack/.test(String((e as { message?: unknown }).message))) {
       return { name, kind: "fault", detail: "STACK_OVERFLOW: 调用栈溢出" };
     }
     // S1.6：`val a = a` 这类自引用读到未初始化的 JS 绑定：与未声明名字同类，归不可执行，不算干净

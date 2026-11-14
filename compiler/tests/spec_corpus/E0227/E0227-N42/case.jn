@@ -1,0 +1,19 @@
+// case: E0227-N42
+// spec: next/05 §5.2（围栏 guard 经 own 实参交给被调函数报 E0227，@safe 不豁免）；台账 D108 结构方案阶段 B——FC-6：被调方是 `import c` 的外部函数，所有权检查器拿不到签名，显式写出的 `own g` 照样判交出，报 E0227（撤回 FC-6 时这里零诊断）
+// expect: E0227
+// mode: run
+// milestone: M5
+
+module case
+import c "libm.so" as m
+
+struct T { v: i64 }
+pub fn f(v: Vec<T>, i: i64) -> i64 {
+  mask [Unsafe] {
+    rcheck(v) {
+      val g: borrow T = v[i]
+      m.keep(own g)
+    }
+  }
+  return 0
+}
