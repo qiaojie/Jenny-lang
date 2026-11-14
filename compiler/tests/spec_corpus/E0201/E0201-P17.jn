@@ -1,0 +1,24 @@
+// case: E0201-P17
+// spec: next/00 §2.2 第 5 条（透明块透传内块终止性）、core/02 §3 “不可达代码不进状态机”（`R5b`）；台账 D111——块内 `return` 终止外层控制流：块后的 `drop x; return x.len()` 静态不可达，不再做所有权检查，零诊断（设计卡 M-BLK-05）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3；本条只验检查器
+
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f_rcheck(v: Vec<T>, own x: Vec<T>) -> i64 {
+  rcheck(v) { return 1 }
+  drop x
+  return x.len()
+}
+fn f_mask(v: Vec<T>, own x: Vec<T>) -> i64 {
+  mask [Unsafe] { return 1 }
+  drop x
+  return x.len()
+}
+fn f_uncheck(v: Vec<T>, own x: Vec<T>) -> i64 {
+  uncheck(v) { return 1 }
+  drop x
+  return x.len()
+}

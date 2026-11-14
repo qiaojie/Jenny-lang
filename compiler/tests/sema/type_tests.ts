@@ -96,10 +96,12 @@ function bindTypes(model: BcModule, fnName: string): Map<string, CoreType | null
         out.set(s.name, ty);
       } else if (s.kind === "block") {
         walk(s.stmts);
+      } else if (s.kind === "fence") {
+        walk(s.body);
       } else if (s.kind === "expr") {
         const e = s.expr;
         if (e.kind === "branch") for (const arm of e.arms) walk(arm);
-        if (e.kind === "loop" || e.kind === "island") walk(e.body);
+        if (e.kind === "loop") walk(e.body);
       }
     }
   };
@@ -107,7 +109,7 @@ function bindTypes(model: BcModule, fnName: string): Map<string, CoreType | null
   return out;
 }
 
-/** 收集 fn 内的全部 bind 语句（含岛与臂内） */
+/** 收集 fn 内的全部 bind 语句（含块、围栏与臂内） */
 function bindsOf(model: BcModule, fnName: string): Extract<BcStmt, { kind: "bind" }>[] {
   const fn = model.fns.find((f) => f.name === fnName);
   assert.ok(fn !== undefined, `找不到函数 ${fnName}`);
@@ -116,10 +118,11 @@ function bindsOf(model: BcModule, fnName: string): Extract<BcStmt, { kind: "bind
     for (const s of stmts) {
       if (s.kind === "bind") out.push(s);
       else if (s.kind === "block") walk(s.stmts);
+      else if (s.kind === "fence") walk(s.body);
       else if (s.kind === "expr") {
         const e: BcExpr = s.expr;
         if (e.kind === "branch") for (const arm of e.arms) walk(arm);
-        if (e.kind === "loop" || e.kind === "island") walk(e.body);
+        if (e.kind === "loop") walk(e.body);
       }
     }
   };

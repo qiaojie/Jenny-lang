@@ -1,0 +1,15 @@
+// case: E0201-N49
+// spec: next/00 §2.2 第 5 条（`mask`、`uncheck`、`rcheck` 是透明块，透传内块终止性）与附录 A（`MaskStmt` / `UncheckStmt` / `RcheckStmt` 的体都是 `Block`）、core/04 §5.3（`uncheck` 词法块）、core/02 §3（σ：`own` / `drop` 后为 Moved，循环回边、汇合按普通块处理）；台账 D111——`uncheck(v) { … }` 围栏：块内 `own x; continue`（`continue` 对外层循环生效，回边上已移交）报 E0201（设计卡 M-BLK-04；块内的移交出块后仍然生效）；与普通 `if` 块的同构对照（同 M-BLK-04 组）诊断一致
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn sinkv(own v: Vec<T>) -> void {}
+fn f(v: Vec<T>, own x: Vec<T>, n: i64, c: bool) -> void {
+  var k: i64 = 0
+  while k < n {
+    k = k + 1
+    uncheck(v) { sinkv(own x); continue }
+  }
+}

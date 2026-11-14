@@ -2,7 +2,7 @@
 // borrow_cfg/build —— 构造借用控制流表示（原 hir/desugar.ts，Surface → C2.1 Core 的集中 walker；S4 改名迁入）
 // 特性模块的 desugar 钩子不启用：feature.ts 若 import 本目录，
 // 而本目录再回到注册表，会成环。C2.2 的诊断不走这些钩子。
-// 控制流体收成 island / branch / loop。汇合在 ownership_checker，不在这里做。
+// 控制流体收成 branch / loop；`mask` / `uncheck` 降成 block、`rcheck` 降成 fence（都按词法块在当前栈上检查，台账 D111）。汇合在 ownership_checker，不在这里做。
 // C2.5：&&/|| 收成 branch 短路模型，?? + Diverge 收成 coalesce，
 // |> 收成 pipe，raise / 标号跳转各自成节点，enum/error 负载进 model。
 // C3.1：闭包带捕获表成节点；if/match/guard/for 的载荷绑定脱糖为
@@ -961,14 +961,10 @@ function desugarStmt(s: Stmt): BcStmt[] {
     }
     case "MaskStmt":
     case "UncheckStmt":
+      // 词法块（next/00 §2.2 第 5 条“透明块”）：块内的移交、drop、break / continue、return 都对外层生效（台账 D111）
+      return [desugarBlock(s.body)];
     case "RcheckStmt":
-      return [
-        {
-          kind: "expr",
-          expr: { kind: "island", body: [desugarBlock(s.body)], span: s.span },
-          span: s.span,
-        },
-      ];
+      return [{ kind: "fence", names: s.names, body: desugarBlock(s.body).stmts, span: s.span }];
     case "BreakStmt":
       return [{ kind: "break", label: s.label, span: s.span }];
     case "ContinueStmt":

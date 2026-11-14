@@ -774,11 +774,11 @@ class Checker {
     }
   }
 
-  /** 岛：mask / uncheck / 闭包。栈、控制流和 break 都不外溢。
+  /** 闭包体：独立执行帧，栈、控制流和 break 都不外溢到定义处（闭包体在调用时才执行）。
    *  extraBinds：闭包环境盒绑定（own / copy 捕获）压栈顶，体内解析到捕获值而非外层已移交位。
-   *  freshFrame：闭包是独立执行帧（其 new stack 分配死于闭包返回），压新的 LocalFrame 水位；
-   *  mask / uncheck 岛与宿主同帧，不压。 */
-  private island(body: readonly BcStmt[], extraBinds: Binding[] = [], freshFrame = false): void {
+   *  压新的 LocalFrame 水位（闭包的 new stack 分配死于闭包返回）。
+   *  `mask` / `uncheck` / `rcheck` 块不走这里：它们是词法块，在当前栈上按块检查（台账 D111） */
+  private checkClosureBody(body: readonly BcStmt[], extraBinds: Binding[]): void {
     const savedStack = this.stack;
     const savedFlow = this.flow;
     const savedLoops = this.loops;
@@ -786,9 +786,9 @@ class Checker {
     if (extraBinds.length > 0) this.stack.push(extraBinds);
     this.flow = "fall";
     this.loops = [];
-    if (freshFrame) this.frameScopeSeqs.push(this.seqCounter);
+    this.frameScopeSeqs.push(this.seqCounter);
     this.checkStmts(body);
-    if (freshFrame) this.frameScopeSeqs.pop();
+    this.frameScopeSeqs.pop();
     this.stack = savedStack;
     this.flow = savedFlow;
     this.loops = savedLoops;
@@ -805,6 +805,11 @@ class Checker {
     switch (st.kind) {
       case "block":
         this.checkBlock(st.stmts);
+        break;
+      case "fence":
+        // `rcheck` 围栏是词法块（next/00 §2.2 第 5 条）：在当前栈上压一层普通块帧，块内对外层绑定的移交、drop、
+        // break / continue、return 都对外层生效（台账 D111；围栏帧在结构设计卡 Batch 3 接入）
+        this.checkBlock(st.body);
         break;
       case "bind":
         this.checkBind(st);
@@ -845,6 +850,11 @@ class Checker {
           }
         }
         break;
+      default: {
+        // FC-8（结构设计卡 §5）：新增的 BcStmt 变体必须在这里显式处理，不能静默跳过
+        const _exhaustive: never = st;
+        return _exhaustive;
+      }
     }
   }
 
@@ -1514,7 +1524,6 @@ class Checker {
         }
         return;
       case "loop":
-      case "island":
       case "opaque":
         // P-22 §2.2 / 验收 M2：这几类表达式的视图来源不可证 ——
         // 一律记 unknown（fail-closed），非视图位从不被消费故无害
@@ -3105,7 +3114,7 @@ class Checker {
         }
         // 闭包形参是体内的局部绑定（台账 D53）：与外层同名时遮蔽外层，不是隐式捕获
         const paramBinds = e.params.map((p, i) => this.paramBinding(p, i));
-        this.island(e.body, [...capBinds, ...paramBinds], true);
+        this.checkClosureBody(e.body, [...capBinds, ...paramBinds]);
         this.curFn = sFn;
         this.curRet = sRet;
         this.curImpl = sImpl;
@@ -3163,9 +3172,6 @@ class Checker {
         break;
       case "loop":
         this.checkLoop(e);
-        break;
-      case "island":
-        this.island(e.body);
         break;
       case "stackalloc":
         // S2.1：len / fill 只读求值，其内部 own / 调用照常检查（§2.5 求值次序 n → v）

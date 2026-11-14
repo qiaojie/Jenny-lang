@@ -1,8 +1,9 @@
 // ============================================================================
 // borrow_cfg/ir —— 借用控制流表示（原 hir/core_ast.ts，C2.1 的 Core 子集；S4 改名迁入）
 // ownership_checker 的内部输入，由 build.ts 构造。核心类型 CoreType、签名见 core/types.ts。
-// 控制流收成 branch / loop / island。branch 的 fallthrough 表示
+// 控制流收成 branch / loop。branch 的 fallthrough 表示
 // 还有一条不进入任何臂的路径（无 else 的 if、guard、catch）。
+// 块语句（`mask` / `uncheck` 是 block，`rcheck` 是 fence）都在当前栈上检查，块内的移交、`break` / `continue`、`return` 照常生效（台账 D111）。
 // 本文件不 import 语法注册表，避免和 syntax/feature.ts 成环。
 // ============================================================================
 
@@ -77,7 +78,6 @@ type BcExprNode =
       readonly iter: BcExpr | null;
       readonly span: SourceSpan;
     }
-  | { readonly kind: "island"; readonly body: readonly BcStmt[]; readonly span: SourceSpan }
   | {
       /** `left ?? return/break/continue`：失败边投递到目标，成功边还原现场 */
       readonly kind: "coalesce";
@@ -156,7 +156,12 @@ export type BcStmt =
   | { readonly kind: "break"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "expr"; readonly expr: BcExpr; readonly span: SourceSpan }
-  | { readonly kind: "block"; readonly stmts: readonly BcStmt[]; readonly span: SourceSpan };
+  | { readonly kind: "block"; readonly stmts: readonly BcStmt[]; readonly span: SourceSpan }
+  /**
+   * `rcheck(names) { body }` 运行期借用围栏（next/05 §5.1）：与 block 一样在当前栈上检查（围栏是词法块，next/00 §2.2 第 5 条）；
+   * 单列一种语句是为了让所有权检查器看得见围栏边界（`names` 是清单里的根对象，围栏帧在结构设计卡 Batch 3 接入）
+   */
+  | { readonly kind: "fence"; readonly names: readonly string[]; readonly body: readonly BcStmt[]; readonly span: SourceSpan };
 
 /** 值位置臂的产出表达式：末条 expr 语句；块形态臂（`{ … }`）递归取其块尾（S2.1 验收 B2）。 */
 export function armTailExpr(stmts: readonly BcStmt[]): BcExpr | null {
