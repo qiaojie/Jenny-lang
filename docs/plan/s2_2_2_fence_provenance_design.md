@@ -1,11 +1,12 @@
 # `S2.2-2` 结构设计卡：`rcheck` 围栏 guard 来源单一化与统一流分析（台账 `D108` / `D110` / `D111` / `D112`）
 
-- **任务 ID**：[`T-20261114-s2-2-2-fence-provenance-design`](../handoff/T-20261114-s2-2-2-fence-provenance-design.md)（v1）；[`T-20261114-s2-2-2-fence-provenance-design-v2`](../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（v2 修订）
-- **起草 / 修订 / 评审**：`antigravity` 起草 v1（`f65cd3a7`）→ `claude-acceptance` 第 1 轮评审需修订（`385e71e0`，附录 A）→ `claude-code` 修订为 v2（附录 B 是逐条对照）→ 交 `claude-acceptance` 第 2 轮评审。评审通过并经用户确认后再派编码，默认 `claude-code`
-- **分支与基准提交**：`S2.2`，v2 基准 `HEAD = 7e34e34d`（v2 修订单所在提交）。`compiler/` 树与 v1 基准 `067ddf4f`、第 2 轮被验提交 `264bebb0` 完全一致（`git diff --stat 067ddf4f 7e34e34d -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都在 `7e34e34d` 上重新核对、重新运行
-- **关联验收报告**：[第 2 批第 1 轮验收](../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../tests/2026-11-14_s2_2_2_batch2_rework_probes/)、[结果表](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)（[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）
+- **任务 ID**：[`T-20261114-s2-2-2-fence-provenance-design`](../handoff/T-20261114-s2-2-2-fence-provenance-design.md)（v1）；[`T-20261114-s2-2-2-fence-provenance-design-v2`](../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（v2、v3 修订）
+- **起草 / 修订 / 评审**：`antigravity` 起草 v1（`f65cd3a7`）→ `claude-acceptance` 第 1 轮评审需修订（`385e71e0`，附录 A）→ `claude-code` 修订为 v2（附录 B 是逐条对照）→ 第 2 轮评审需小修（`ddb772e2`，附录 C）→ `claude-code` 修订为 v3（附录 D）→ 交 `claude-acceptance` 第 3 轮评审。评审通过并经用户确认后再派编码，默认 `claude-code`
+- **分支与基准提交**：`S2.2`，v2 基准 `HEAD = 7e34e34d`（v2 修订单所在提交）。`compiler/` 树与 v1 基准 `067ddf4f`、第 2 轮被验提交 `264bebb0` 完全一致（`git diff --stat 067ddf4f 7e34e34d -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都在 `7e34e34d` 上重新核对、重新运行。v3 在 `2997909d` 上修订，`compiler/` 与 `7e34e34d` 相同（`git diff --stat 7e34e34d 2997909d -- compiler` 为空），§1.2 的位置与输出仍然成立；附录 D 新贴的三段输出在 `2997909d` 上运行
+- **关联验收报告**：[第 2 批第 1 轮验收](../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../tests/2026-11-14_s2_2_2_batch2_rework_probes/)、[结果表](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)（[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/)（`n1`、`n3`）
 - **合规依据**：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2 第 3 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1
-- **状态**：🔎 自检通过，待独立评审（`v2`）
+- **状态**：🔎 自检通过，待独立评审（`v3`）
+- **用户裁定**：§9 的 `R1`～`R5` 用户 2026-11-14 均按建议取 A（见 §9 “裁定”列）。正文里写成“取 A / 取 B”两支的地方，实现按 A 支执行，B 支保留作记录
 
 ---
 
@@ -320,7 +321,7 @@ check：共 1 条诊断（1 错误，0 警告）。
 1. **执行次序保证产生点先写入：** 见 §1.2 表最后一行。依赖实现的那一遍（`sema/check.ts:120`）包在 `withSkipsMuted` 里，诊断丢弃、只取 `flowImpls`；`rcheck` guard 不能跨函数，对 `flowImpls` 无影响。
 2. **所有权检查器里有没有围栏边界、“围栏外”怎么判：** 现在没有，`rcheck` 被降成 `island`（§1.2）。v2 的做法：
    - `rcheck` 降成新的 **`BcStmt`** 变体 `{ kind: "fence", names, body, span }`，在当前栈上按普通块检查（§2.3）；
-   - “围栏外的位置”**不再用纯水位判定**（附录 A M1）。只有“本围栏内新建的、拥有存储的局部”算围栏内，判定式见 §2.6 第 2 行的 `fenceLocalOwner`。
+   - “围栏外的位置”**不再用纯水位判定**（附录 A M1）。只有“本围栏内新建的、拥有存储的局部”、且字段 / 下标写的路径上不经过引用，才算围栏内（整体覆写绑定自己的槽不看类型），判定式见 §2.6 第 2 行的 `fenceLocalOwner`。
 3. **管道与 `own self` 在所有权检查器里的形态：** 管道在 `core/lower.ts:65` 的 `lowerPipe` 降成 `CallExpr`，左端是 `mode: null` 的 `OwnExpr`，`effective`（`ownership_checker.ts:2446`）把它归一成 `own`，`checkArg`（`:2461`）在 `:2479` 调 `noteGuardOwnArg`；漏报只因 `:2703` 对 `fence` 让路。载体 `own self` 接收者经 `:2879` 进 `checkReceiver`（`:2745`），`:2763` 的 `own` 分支没有调 `noteGuardOwnArg`。
 4. **模式绑定与 `for` 绑定的入口：** `borrow_cfg/build.ts` 里 `val` 解构、`match` 臂、`is` 条件、`for` 元素都先由 `patternBinds`（`build.ts:281`）或 `narrowBind`（`:438`）产出 `ProducedBind`，再由 `bindStmt`（`:342`）统一造成 `{ kind: "bind", borrow: "borrow" | "consume", host, sel, … }`；所有权检查器里统一进 `checkBind` 的 `:871–907` 分支。在这一个分支从 `st.host` 取来源，所有模式写法一次覆盖。
 5. **`E0227` 搬到所有权检查器后 `span` 与文案是否变化：** v1 断言“完全一致”，没有实测，v2 撤回这个断言（附录 A m7）。改为 Batch 3 的验证项：§8.1 Batch 3 列出存量 `E0227` 语料迁移前的 `span`（已在 `7e34e34d` 上实测，见 §8.4），迁移后逐条对照，有变化的逐个说明。文案沿用 `decl_check.ts:6870`、`:8582`、`:8601` 三条原文，同批给所有权检查器的 `FIX` 表（`ownership_checker.ts:89`）补 `E0227` 条目，修掉 `D112` 的 `undefined`。
@@ -436,7 +437,7 @@ flowchart LR
 5. **循环：回边不动点，带回滚的重跑**（附录 A M5 的第一种选择）。
    - **为什么不能照 `noteBackEdges` 做增量补报**：`noteBackEdges`（`:749–775`）只需回答“回边上某绑定是否已移交”，答案只看回边状态，报在循环 `span` 上就够。围栏锁和 `E0227` 要回答的是“下一轮迭代里，在 `k` 被重新赋值之前，有没有对根对象的冲突操作 / 有没有把 `k` 交出去”，答案取决于循环体内每个操作点上 `k` 是否仍持有旧来源。要增量补报，就得在第一趟里把每个锁查询点、每个流出点连同当时的栈快照记成事件表，再用回边增量重放一遍判定——那是一张以 AST 节点为键的旁注表（`patch_census` 的 `T`），并且在事件重放里复制了一份锁 / 流出判定逻辑，正是要消除的平行实现。重跑循环体复用同一份判定，不复制逻辑。
    - **算法**（`checkLoop`，`:709`）：
-     1. 进入循环时照旧 `entry = cloneOf(parent)`，再取一个**回滚点**：`diagnostics.length`、`unknownSites`、`skipMark()`（skip_audit 新增的两个导出 `skipMark()` / `skipRollback(mark)`，截断事件数组；它在 `compiler/src/verify/skip_audit.ts`，不在 `patch_census` 的统计文件里）、`armOrg` 的副本、`seqCounter`、`stmtHooks.length`、`stmtHookMarks.length`、`frameScopeSeqs.length`、当前 `closureBoundary.reported` 与 `contractAccum` 的副本。回滚点是 `checkLoop` 的局部变量，不新增成员字段。
+     1. 进入循环时照旧 `entry = cloneOf(parent)`，再取一个**回滚点**：`diagnostics.length`、`unknownSites`、`skipMark()`（skip_audit 新增的两个导出 `skipMark()` / `skipRollback(mark)`，截断事件数组；它在 `compiler/src/verify/skip_audit.ts`，不在 `patch_census` 的统计文件里）、`armOrg` 的副本、`seqCounter`、`stmtHooks.length`、`stmtHookMarks.length`、`frameScopeSeqs.length`、当前 `closureBoundary.reported` 与 `contractAccum` 的副本。回滚点是 `checkLoop` 的局部变量，不新增成员字段。`Checker` 其余可变成员字段**明确无需回滚**（附录 C cm1）：`stack`、`flow`、`loops` 由 `checkLoop` 自己克隆与还原；`curImpl`（`:233`）是只增不减的并集（循环体里的 `return` 与形参写入往 `ret` / `dests` 加元素，`:1189–1194`、`:1316–1317`），重跑时同样的元素再加一遍，结果不变；`inDrop`、`selfType`、`curSafe`、`curFn`、`curRet`、`curTypeParams`、`viewParams`、`legalRet` 是函数级的，只在 `checkFn` 入口 / 出口（`:482–534`）与闭包入口 / 出口成对设定，循环体内不改；`erasing`（`:322–324`）、`callReserve`（各处 `const saved = this.callReserve … this.callReserve = saved`）进出成对保存恢复，循环体结束时已回到进入时的值；`closureBoundary` 对象本身同理，只有它的 `reported` 集合要进回滚点；`impls` 只在 `checkFn` 末尾（`:525`）写。
      2. 用 `aug = entry` 跑一趟循环体（这一趟就是正式的一趟，诊断照常写）。
      3. 对回边集合（体尾 fallthrough 栈与各 `continue` 栈）逐个比较循环前已存在的绑定：回边上某绑定的 `guardSrc` 有 `aug` 里没有的项，就是增量 `Δ`。
      4. `Δ` 为空：结束（**没有 guard 流动的循环零额外开销**，存量代码几乎全部走这条路）。`Δ` 非空：回滚到回滚点（截断诊断与 skip 事件、恢复上述字段），`aug = aug ⊕ Δ`（对应绑定的来源取并集，新数组），回到第 2 步再跑一趟。
@@ -461,12 +462,12 @@ flowchart LR
 | 出口 | 唯一拦截位置 | 触发条件 | 诊断与 `W0201` 的关系 |
 | :--- | :--- | :--- | :--- |
 | **1. `return`**（函数与闭包体） | `checkReturn`（`:1229`）：`branch` 值先 `checkExpr(value, "ret")` 填好各臂的 `armOrg`，再取 `srcs = guardSources(value)`；同时删掉 `:1233–1236` 为回避 `E0211` 叠报而加的 `RcheckGuard` 特判，改为“`fenceSrcOf(srcs) !== null` 时报 `E0227` 后只做 `checkExpr`，不进 `ownPlace`” | `fenceSrcOf(srcs) !== null` | `E0227` 报在 `return` 语句的 `span`，文案沿用 `decl_check.ts:8601`；`guardFlowOut`（`:2740`）已经只对非 `fence` 来源报 `W0201`，不叠 |
-| **2. 存入围栏外的位置**（整变量、字段、下标、`@operator("[]=")`、复合赋值、`placeCall`） | `checkAssign`（`:963`）：在右值求值之后、各分支之前统一判（`placeCall` 分支 `:968` 与 `[]=` 分支 `:977` 也先过这一判） | `s = fenceSrcOf(guardSources(st.value))` 非空，且 `!fenceLocalOwner(b, s)`，其中 `fenceLocalOwner(b, s)` 当且仅当下面五条**全部**成立：① `st.placeCall === undefined` 且 `b !== null`；② `!b.isParam`；③ `b.owned === true`，且 `b.ty` 已知、不是 `unknown`、本身不是引用哨兵（`ty.kind === "name" && isRefSentinel(ty.name)` 为假，`borrow_cfg/types.ts:196`：`borrow T`、`borrow(mut) T`、`handle T`、`handle(own) T` 都是）；④ `b.seq >= s.fenceSeq`；⑤ 不在闭包体内，或 `b.seq >= 闭包入口水位`（`closureBoundary` 对象上新增 `entrySeq` 属性，闭包入口 `:3079` 写入） | `E0227` 报在赋值语句 `span`，目标名取 `st.base`，文案沿用 `decl_check.ts:8582`；`:1060–1076` 的 `W0201` 已经只对非 `fence` 来源报，不叠 |
+| **2. 存入围栏外的位置**（整变量、字段、下标、`@operator("[]=")`、复合赋值、`placeCall`） | `checkAssign`（`:963`）：在右值求值之后、各分支之前统一判（`placeCall` 分支 `:968` 与 `[]=` 分支 `:977` 也先过这一判） | `s = fenceSrcOf(guardSources(st.value))` 非空，且 `!fenceLocalOwner(b, s)`，其中 `fenceLocalOwner(b, s)` 当且仅当下面五条**全部**成立：① `st.placeCall === undefined` 且 `b !== null`；② `!b.isParam`；③ **写入路径不经过引用**（v3 按附录 C M1′ 改为按路径判）：**整体覆写**（`st.fields` 为空且不是下标写）时本条自动成立——写进的是绑定自己的槽，不看它是什么类型（围栏内 `var k: borrow T` 的 `k = v[i]` 只是换掉 `k` 自己槽里的值，`c04`）；**字段或下标写**时要求 `b.owned === true`，并且沿写入路径（Batch 3 给 `assign` 加的有序路径 `st.path`，见 §4.2）从根开始、到**最后一段之前**的每个前缀（含根本身）的类型都已知、不是 `unknown`、本身不是引用哨兵（`ty.kind === "name" && isRefSentinel(ty.name)` 为假，`borrow_cfg/types.ts:196`：`borrow T`、`borrow(mut) T`、`handle T`、`handle(own) T` 都是）。前缀类型从 `b.ty` 起逐段下钻：字段段用 `fieldType`（`ownership_checker.ts:371`），下标段用 `elemType`（`borrow_cfg/types.ts:127`）；**每段先判哨兵再下钻**（`elemType` 内部会 `autoDeref`，不能让它把引用剥掉以后再判）；任何一段类型推不出 → 判围栏外（FC-12）。`k1` 根是 `borrow(mut) Hold`、`n1` 经 `w.r: borrow(mut) Hold`，都在最后一段之前经过引用，判围栏外；④ `b.seq >= s.fenceSeq`；⑤ 不在闭包体内，或 `b.seq >= 闭包入口水位`（`closureBoundary` 对象上新增 `entrySeq` 属性，闭包入口 `:3079` 写入） | `E0227` 报在赋值语句 `span`，目标名取 `st.base`，文案沿用 `decl_check.ts:8582`；`:1060–1076` 的 `W0201` 已经只对非 `fence` 来源报，不叠 |
 | **3. `own` 交出**（自由函数、方法、容器 `push`、管道左端、闭包调用、载体 `own self` 接收者、签名未知时显式写出的 `own`） | `noteGuardOwnArg`（`:2701`）：调用点 `checkArg`（`:2479`）不变，**新增** `checkReceiver` 的 `own` 分支（`:2763`，非 guard 接收者时）与签名未知分支（`:2851`，FC-6） | `fenceSrcOf(guardSources(e)) !== null` → `E0227`；否则 `containsGuard(model, effTyOf(e))` → `W0201` | `E0227` 报在实参 / 管道左端 / 接收者的 `span`，文案沿用 `decl_check.ts:6870`；`:2703` 的“见 `fence` 让路”改成“见 `fence` 报 `E0227`” |
 | **4. 闭包捕获逃逸** | 不单设出口：闭包值的来源含所捕获的 `fence` 来源（§2.4），闭包经 1～3 离开围栏时在那里报；留在围栏内用完的闭包零诊断 | 经 1～3 | `E0227`；`:3008` 的捕获 `W0201` 已只对非 `fence` 来源报 |
 | **5. 清单根对象冲突锁**（`own`、`drop`、整体覆写、字段 / 下标覆写、复合赋值、`mut` 实参、`mut self`、`[own v]` / `[mut v]` 捕获、`mut dyn` 擦除） | `guardLockHit`（`:2672`），调用点 `:1052`（赋值）、`:1916`（`checkFrozen`）、`:2385`（`ownPlace`）不变 | 栈上存在 `state === "alive"` 的绑定，其 `guardSrc` 含 `{ kind: "fence", name: b.name, seq: b.seq }`；粒度由 §7 决定 | `E0202`；持有者 `drop`、易主后不再存活、被非围栏值整体覆写、出作用域弹栈后立即解锁 |
 
-**“围栏外的位置”为什么这样判**（附录 A M1）：v1 的纯水位规则 `dst.seq < fenceSeq` 假设“围栏内新建的绑定在出口前析构，所以写进它不算带出”。但析构的是绑定，不一定是它指向的存储：`k1` 里 `r: borrow(mut) Hold` 是围栏内新建的，写进 `r.slot` 的值落在句柄表对象里，活过围栏。只有**拥有存储**的局部，存储才随绑定一起在围栏出口析构，写进它才算留在围栏内；借用类绑定（`borrow` / `borrow(mut)` / `handle` 哨兵）、形参、`placeCall`、闭包体里的外层绑定，写进去的都可能活过围栏。拥有存储的局部本身再被交出（`return`、存入围栏外、`own` 交出），它的来源（§2.5）会让那个流出点报 `E0227`，所以“写进围栏内拥有存储的局部”不会成为旁路。
+**“围栏外的位置”为什么这样判**（附录 A M1）：v1 的纯水位规则 `dst.seq < fenceSeq` 假设“围栏内新建的绑定在出口前析构，所以写进它不算带出”。但析构的是绑定，不一定是它指向的存储：`k1` 里 `r: borrow(mut) Hold` 是围栏内新建的，写进 `r.slot` 的值落在句柄表对象里，活过围栏。只有写进**拥有存储**的局部、且写入路径上**不经过任何引用**，值才真正落在随绑定一起在围栏出口析构的存储里，才算留在围栏内。v2 只看根绑定的类型，第 2 轮评审指出两种判错（附录 C M1′）：写 guard 装在拥有存储局部的字段里（`n1`：`w: W` 拥有存储，但 `w.r` 是 `borrow(mut) Hold`，`w.r.slot = v[i]` 写进的是句柄表对象）会漏报；围栏内 `borrow T` 局部的整体覆写（`c04` 的 `k = v[i]`）会误报。所以条件 ③ 分两种写法：整体覆写换的是绑定自己的槽，guard 跟着绑定走，绑定在围栏内析构，不看类型；字段 / 下标写落在路径终点的存储里，路径上任何一个前缀是引用，终点就可能是别处的存储，判围栏外。形参、`placeCall`、闭包体里的外层绑定同理判围栏外（条件 ①、②、⑤）。拥有存储的局部本身再被交出（`return`、存入围栏外、`own` 交出），它的来源（§2.5）会让那个流出点报 `E0227`；围栏内的 `borrow T` 局部同样带着来源（§2.5 第 3 条强更新），它被交出时也会报——所以“写进围栏内的局部”不会成为旁路。
 
 **嵌套围栏**：`guardSources` 遇到 `RcheckGuard` 时从内向外找第一个 `rootSeqs.get(rg.root) === root.seq` 的围栏帧，取它的 `startSeq` 作 `fenceSeq`（与 `decl_check.ts:6782` 起 `fenceRootInfo` 由内向外的查找同序）。内层围栏取的 guard 写进外层围栏声明的局部 → `b.seq < fenceSeq` → `E0227`（`rc_nested_escape.jn`）；内层围栏里取外层清单对象 → 命中外层帧 → 写进外层围栏内的拥有存储局部合法（`M-POS-04`）。
 
@@ -514,6 +515,7 @@ flowchart LR
 | `build.ts:526–528` | `??` 加发散右侧 → `coalesce` | `left` 经 `buildBcExpr`，保留 | 不变 |
 | `build.ts:538–543` | `&&` / `\|\|` → `branch` | 子项经 `buildBcExpr` | 不变 |
 | `build.ts:552` | 其余二元算符（含 `??` 值合并）→ `seq(op)` | 子项经 `buildBcExpr` | 不变 |
+| `build.ts:787–828`（`case "AssignStmt"`）、`ir.ts:139–153` 的 `assign` 变体 | 赋值左值：`fields` 是扁平的字段名（下标之后的字段也并进来，`a[i].g` 记成 `fields: ["g"]`、`indexed: true`），丢了段的次序 | 与 `src` 无关 | **Batch 3 新增**有序路径 `path: readonly ({ kind: "field"; name: string } \| { kind: "index" })[]`（只含第一个 `PlaceCall` 之前的段），在同一个 `for (const seg of s.target.path)` 循环里顺手填；供 §2.6 条件 ③ 逐段下钻。`fields` / `indexed` / `indexes` 保留不动，其他读者不受影响；遍历 `path` 用 `if` 判段种类，不写 `switch (seg.kind)`（`patch_census` 的 `W` 不变） |
 | `build.ts:438` | `narrowBind` 合成 `__narrow_N` 绑定，`hostExpr: buildBcExpr(e)` | 宿主保留 `src` | 不变 |
 | `ownership_checker.ts:948–960` | `indexOpCall` 合成 `call` | 原样引用 `e.target` / `e.index` | 不变 |
 | `ownership_checker.ts:983–985`、`:1014–1016` | `checkAssign` 为算符合成的左值 `lvExpr` | 只作接收者检查，右值 `st.value` 原样传入 | 不变 |
@@ -549,7 +551,8 @@ flowchart LR
 | **FC-7** | 围栏内对清单对象的只读方法调用进 `borrow T` 位（`next/05` §5.1 待裁定），或闭包体内用清单名 | `fenceRootInfo` 只认清单对象的字段 / 下标链，闭包体 `ctx` 不带 `fences`，其余返回 `null`，落普通兼容判定报 `E0345` | 不变 / `decl_check.ts:6781`、`:6874` |
 | **FC-8** | `checkStmtBody`（`:804`）遇到新的 `BcStmt` 变体（含 `fence`） | 末尾加 `const _exhaustive: never = st`；不允许把 `fence` 再降回 `island` | Batch 1 / `checkStmtBody` |
 | **FC-9** | 循环不动点到达每层 8 趟上限仍有增量 | 不再重跑：把本函数内出现过的全部 `fence` 来源并入所有可携带 guard 的循环前绑定，再跑最后一趟（宁可多报 `E0202` / `E0227`，不少报），并记 `skip("guard-loop-cap", "capability", …)` 让 E34 门禁看得见 | Batch 2 / `checkLoop` |
-| **FC-10** | 循环回滚点漏掉了某个会被循环体改写的成员字段 | Batch 2 的单元测试对 `Checker` 的可变成员字段做清单比对（`private x = …` 全部列出，新增字段不在“回滚点已覆盖 / 明确无需回滚”两张清单里时测试失败），防止以后加字段忘了回滚 | Batch 2 / `tests/sema` |
+| **FC-10** | 循环回滚点漏掉了某个会被循环体改写的成员字段 | Batch 2 的单元测试对 `Checker` 的可变成员字段做清单比对（`private x = …` 全部列出，新增字段不在“回滚点已覆盖 / 明确无需回滚”两张清单里时测试失败），防止以后加字段忘了回滚。两张清单的初值见 §2.5 第 5 条（“明确无需回滚”含 `curImpl`、`inDrop`、`erasing`、`callReserve` 等，各写理由） | Batch 2 / `tests/sema` |
+| **FC-12** | 字段 / 下标写的写入路径上某个前缀的类型推不出（`fieldType` / `elemType` 返回 `null`，或是 `unknown`），右值来源含 `fence` | 判围栏外，报 `E0227`（附录 C M1′）：说不清路径经不经过引用时，不能认为值留在围栏内 | Batch 3 / `checkAssign` |
 | **FC-11** | 仅 `R4` 取 B：`mask` / `uncheck` 仍是 `island`，围栏 guard 在岛内写进岛外的绑定（岛出口会把这次来源更新丢掉） | 在岛内的赋值里，目标绑定位于岛入口之前的栈帧、右值来源含 `fence` 时直接报 `E0227`（与闭包体内写外层同一口径）；`R4` 取 A 时这条不需要 | Batch 3（仅 `R4` = B） |
 
 ---
@@ -565,7 +568,7 @@ flowchart LR
 - **C 载体**：`C1` 裸 `borrow T`；`C2` 结构体；`C3` 元组；`C4` 枚举变体；`C5` 定长数组（列表与 `fill`）；`C6` 多层嵌套（含 `heap Hold`）；`C7` 闭包捕获。
 - **O 流出点**（期望 `E0227`，加 `@safe` 仍 `E0227`，不叠 `W0201`）：
   - `O1` `return`（含 `return if / match …`）；
-  - `O2` 存入围栏外的位置：外层 `var`、外层 `mut` / `own` 形参、字段、下标、`@operator("[]=")`、`placeCall`、**`O2-k` 围栏内新建的写 guard 别名**（`var r: borrow(mut) Hold = hh.get_mut()?; r.slot = v[i]`，探针 `k1`、`k4`；`R5` 取 B 时这一格先报 `E0326`，见 §9）、**`O2-c` 闭包体内写外层绑定**（`fn[own g, mut box]() { box = Hold { slot: own g } }`，§2.5 第 6 条）；
+  - `O2` 存入围栏外的位置：外层 `var`、外层 `mut` / `own` 形参、字段、下标、`@operator("[]=")`、`placeCall`、**`O2-k` 围栏内新建的写 guard 别名，根就是写 guard**（`var r: borrow(mut) Hold = hh.get_mut()?; r.slot = v[i]`，探针 `k1`、`k4`）、**`O2-n` 写 guard 装在围栏内拥有存储局部的字段里**（`var w: W = W { r: hh.get_mut()? }; w.r.slot = v[i]`，探针 `n1`）、**`O2-c` 闭包体内写外层绑定**（`fn[own g, mut box]() { box = Hold { slot: own g } }`，§2.5 第 6 条）；
   - `O3a` `own` 实参给自由函数；`O3b` 给方法 / 内建容器方法；`O3c` 管道 `own x |> f()`；`O3d` 载体 `own self` 接收者（裸 guard 调 `own self` 仍是 `E0211`）；
   - `O4` 内层围栏流向外层围栏声明的局部；
   - `O5` 闭包体内流出：`fn[own g]() -> borrow T { return own g }`、`fn[own g](mut dst: Hold) { dst.slot = own g }`。
@@ -578,7 +581,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | `M-ESC-01` | `S1/S2/S3 × B0/B1 × C1..C7 × O1` | 各载体经 `return` 带出（含 `E0227-N1`、`N3`，第 1 轮 M1 表） | `E0227` |
 | `M-ESC-02` | `S1/S2/S3 × B0/B1 × C1..C7 × O2`（不含 `O2-k`、`O2-c`） | 存入外层 `var` / `s.slot` / `out[0]` / 复合路径（`E0227-N2`、`a17`、`a18`、`rc_closure_assigned_out`、`k2`、`k3`、`k5`） | `E0227` |
-| `M-ESC-02k` | `S1/S2 × B1 × C1/C2 × O2-k` | 围栏内新建 `var r: borrow(mut) Hold = hh.get_mut()?`，`r.slot = v[i]`（`k1`），加 `@safe`（`k4`） | `R5` 取 A：`E0227`；取 B：`E0326`（见 §9） |
+| `M-ESC-02k` | `S1/S2 × B1 × C1/C2 × O2-k` | 围栏内新建 `var r: borrow(mut) Hold = hh.get_mut()?`，`r.slot = v[i]`（`k1`），加 `@safe`（`k4`） | `E0227`（`R5` 取 A） |
+| `M-ESC-02n` | `S1/S2 × B1 × C2 × O2-n` | 围栏内新建 `var w: W = W { r: hh.get_mut()? }`（`struct W { r: borrow(mut) Hold }`），`w.r.slot = v[i]`（`n1`），同测 `@safe`；对照 `w` 在围栏外声明（`n3`）归 `M-ESC-02` | `E0227` |
 | `M-ESC-02c` | `S2 × B1 × C2 × O2-c` | 围栏内 `var box: Hold = Hold { slot: own p }`，闭包 `fn[own g, mut box]() { box = Hold { slot: own g } }` 定义并调用 | `E0227`（报在闭包体内的赋值） |
 | `M-ESC-03` | `S1/S2/S3 × B0/B1 × C1..C7 × O3a/O3b` | 自由函数、方法、`acc.push(own x)` | `E0227` |
 | `M-ESC-04` | `S1/S2 × B2a × C1/C2/C7 × O1/O2/O3a/O3b` | `var k = own p; k = v[i]` 后各流出（`a02`、`a03`） | `E0227` |
@@ -620,6 +624,7 @@ flowchart LR
 | `M-POS-01` | 各写法、各载体的 guard 只在围栏内读标量、调只读方法、只读传参、调用捕获它的闭包，标量结果 `return` | 零诊断 |
 | `M-POS-02` | `rcheck(v, w)` 取 `v[i]` 存活期间对 `w` 做 `K1..K6` | 零诊断 |
 | `M-POS-03` | 围栏内新建的拥有存储的局部 `var h: Hold` 装进 `v[i]`、只在围栏内用（`k6`）；围栏内同名遮蔽外层 | 零诊断 |
+| `M-POS-05` | 围栏内 `borrow T` 局部的整体覆写：`var k: borrow T = v[0]; k = v[i]; return k.v`（`c04`）；以及 `a02`、`a03`、`b04`、`d14` 里围栏内局部 `k = v[i]` 那一行 | `c04` 零诊断；`a02` 等在 `k = v[i]` 这一行不报 `E0227`（它们的期望码只出现在后面的流出 / 冲突行） |
 | `M-POS-04` | 外层 `rcheck(v)` 声明 `var h: Hold`，内层 `rcheck(w)` 里 `h.slot = v[i]`（外层清单），外层围栏内用完 | 零诊断 |
 | `M-HDL-01` | 句柄 guard 经 `B1..B7` 后走 `O1` / `O2` / `O3a..O3d`（含管道 `d04`、`d05`） | 无 `@safe` → `W0201`；有 `@safe` → 零诊断 |
 | `M-BLK-01` | `rcheck` / `mask` / `uncheck` 块内 `own x` 或 `drop x`，块后再 `own x` / 读 `x`（`i1`、`i2`、`i3`、`i5`） | `E0201`（`mask` / `uncheck` 两格随 `R4`：取 A 报，取 B 保持零诊断并在 `D111` 登记） |
@@ -631,7 +636,7 @@ flowchart LR
 
 ### 6.5 映射表：报告 §2 的 15 行、`results.tsv` 的全部 `❌`、评审探针与 v2 探针
 
-报告 §2 的 15 行、第 2 轮 [`results.tsv`](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），以及 v2 新增探针：
+报告 §2 的 15 行、第 2 轮 [`results.tsv`](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），v2 新增探针，以及第 2 轮设计评审的 `n1`、`n3` 与误报守卫 `c04`：
 
 | 来源 | 探针 | `7e34e34d` 实测（§1.2） | 修完期望 | 矩阵格 | 收口批次 / 位置 |
 | :- | :--- | :--- | :--- | :--- | :--- |
@@ -653,7 +658,10 @@ flowchart LR
 | 报告 §3 | `b01`、`b02`、`b03`（待裁定） | 零诊断 | 随 `R1` | `M-LCK-11` | B2 `guardLockHit` 粒度 |
 | 评审 M2 | `i1`、`i2`、`i6` | 零诊断 | `E0201` | `M-BLK-01`、`M-BLK-02` | B1 `rcheck` 进当前栈 |
 | 评审 M2 | `i3`、`i5` | 零诊断 | `R4` 取 A：`E0201`；取 B：不变（`D111` 留开） | `M-BLK-01` | B1（随 `R4`） |
-| 评审 M1 | `k1`、`k4` | 零诊断 | `R5` 取 A：`E0227`；取 B：`E0326` | `M-ESC-02k` | B3 `fenceLocalOwner`（`R5` 取 B 时另在 `decl_check` 加 `E0326`） |
+| 评审 M1 | `k1`、`k4` | 零诊断 | `E0227` | `M-ESC-02k` | B3 `fenceLocalOwner` 条件 ③（根是引用哨兵） |
+| 评审 2 M1′ | `n1` | 零诊断 | `E0227` | `M-ESC-02n` | B3 `fenceLocalOwner` 条件 ③（路径前缀 `w.r` 是引用哨兵） |
+| 评审 2 对照 | `n3` | `E0227` | 不变 | `M-ESC-02` | 回归守卫 |
+| 评审 2 误报守卫 | `c04`；`a02`、`a03`、`b04`、`d14` 的 `k = v[i]` 行 | `c04` 零诊断 | `c04` 零诊断；`a02` 等 `k = v[i]` 行不报 `E0227` | `M-POS-05` | B3 `fenceLocalOwner` 条件 ③（整体覆写不看类型） |
 | v2 | `l1`、`l2`、`l3` | 零诊断 | `E0201`（`l2`、`l3` 随 `R4`） | `M-BLK-03`、`M-BLK-04` | B1 |
 | v2 / 对照 | `i0`、`l0`、`k2`、`k3`、`k5`、`k6`、`a01`、`d07` 第 7 行 | 已正确（`E0201` / `E0227` / 零诊断 / `E0217` / 句柄 `W0201`） | 不变 | `M-BLK-00`、`M-ESC-02`、`M-POS-03`、`M-ESC-16`、`M-HDL-01` | 回归守卫 |
 
@@ -719,16 +727,19 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 
 #### Batch 3：`E0227` 搬进所有权检查器，同批删除 `decl_check` 的平行判定（`D108` 的逃逸一侧、`D112`）
 
-- **改动**：`fences` 帧栈与 `fenceSeq`（§2.6 末段）；`fenceLocalOwner`（§2.6 第 2 行）与 `closureBoundary.entrySeq`；§2.6 第 1～3 行的三个出口（含 `checkReceiver` 的 `own` 分支、签名未知分支）；`noteGuardOwnArg` 不再让路；`checkReturn` 删 `:1233–1236` 的特判；`FIX` 表补 `E0227`；§2.2 删除 `decl_check` 的平行判定；FC-1 的 `fenceSeq` 部分、FC-5、FC-6（`R4` 取 B 时另有 FC-11）；按 `R5` 决定 `k1` 走 `E0227` 还是在 `decl_check` 加 `E0326`。
-- **先红**：`M-ESC-01`～`M-ESC-16` 中起点不报 `E0227` 的格；起点预期红的探针：`a02`、`safe_a02`、`a03`、`a04`、`a05`、`safe_a05`、`a06`、`d01`、`safe_d01`、`d12`、`a09`、`d15`、`a11`、`d03`、`safe_d03`、`a10`、`safe_a10`、`k1`、`k4`；`M-ESC-01`～`03` 的大部分、`k2`、`k3`、`k5`、`E0227-N1`～`N15` 起点即绿（它们是退役前后零丢格的对照）。
+- **改动**：`fences` 帧栈与 `fenceSeq`（§2.6 末段）；`fenceLocalOwner`（§2.6 第 2 行，条件 ③ 按写入路径判）与 `closureBoundary.entrySeq`；`assign` 的有序路径 `path`（§4.2）；§2.6 第 1～3 行的三个出口（含 `checkReceiver` 的 `own` 分支、签名未知分支）；`noteGuardOwnArg` 不再让路；`checkReturn` 删 `:1233–1236` 的特判；`FIX` 表补 `E0227`；§2.2 删除 `decl_check` 的平行判定；FC-1 的 `fenceSeq` 部分、FC-5、FC-6、FC-12（`R4` 已取 A，FC-11 不需要）；`R5` 已取 A，`k1` 走 `E0227`，不改 `E0326`。
+- **先红**：`M-ESC-01`～`M-ESC-16` 中起点不报 `E0227` 的格；起点预期红的探针：`a02`、`safe_a02`、`a03`、`a04`、`a05`、`safe_a05`、`a06`、`d01`、`safe_d01`、`d12`、`a09`、`d15`、`a11`、`d03`、`safe_d03`、`a10`、`safe_a10`、`k1`、`k4`、`n1`；`M-ESC-01`～`03` 的大部分、`k2`、`k3`、`k5`、`n3`、`E0227-N1`～`N15` 起点即绿（它们是退役前后零丢格的对照）；误报守卫 `c04`（`M-POS-05`）起点零诊断，本批之后必须仍零诊断，`a02`、`a03`、`b04`、`d14` 的 `k = v[i]` 行不得新增 `E0227`。
 - **撤回变异**：
   - B3-M1：`checkReceiver` 的 `own` 分支不调 `noteGuardOwnArg` → `a10`、`safe_a10`（`M-ESC-13`）变红；
   - B3-M2：`noteGuardOwnArg` 恢复“见 `fence` 让路” → `a11`、`d03`、`safe_d03`（`M-ESC-12`）与 `M-ESC-03` 变红；
-  - B3-M3：`fenceLocalOwner` 去掉条件 ③（只看水位）→ `k1`、`k4`（`M-ESC-02k`，`R5` 取 A 时）变红；
+  - B3-M3a：条件 ③ 只看根绑定的类型、不沿路径查前缀（即 v2 的写法）→ `n1`（`M-ESC-02n`）变红；
+  - B3-M3b：整体覆写也套用哨兵检查 → `c04`（`M-POS-05`）变红，`a02`、`b04` 在 `k = v[i]` 行多出 `E0227`（误报方向的守卫）；
+  - B3-M3c：去掉条件 ③（只看水位）→ `k1`、`k4`（`M-ESC-02k`）变红；
   - B3-M4：`fenceLocalOwner` 去掉条件 ④（只看拥有存储）→ `M-ESC-14`（`rc_nested_escape`）变红；
   - B3-M5：`fenceLocalOwner` 去掉条件 ⑤ → `M-ESC-02c` 变红；
   - B3-M6：签名未知分支不判 `own` 交出 → FC-6 对应的格变红；
-  - B3-M7：`checkReturn` 不报 `E0227` → `M-ESC-01`、`E0227-N1` 等变红。
+  - B3-M7：`checkReturn` 不报 `E0227` → `M-ESC-01`、`E0227-N1` 等变红；
+  - B3-M8：前缀类型推不出时判围栏内（撤回 FC-12）→ FC-12 对应的格（路径经过类型未知的字段）变红。
 - **`patch_census` 预期**：**W −1**（删 `decl_check.ts:6849` `carriesFenceGuard` 里的 `switch (e.kind)`），**K +1**（`private fences: … = []`），S 0（被删的 `decl_check` 围栏代码经 `shellOf` / `armValue` 处理壳，没有 `SHAPE` 记号；新增出口不写 `SHAPE` 记号），F 0，T 0（被删的 `guards` / `outer` 是 `new Set<string>`，不以节点为键，`TABLE` 不计），R 0，G 0。
 - **三批合计**：S +2、W −1、K +1，其余 0。
 - **零丢格与诊断变化判据**：见 §8.2。
@@ -773,17 +784,17 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 
 ---
 
-## 9. 待裁定项（请用户一次拍板）
+## 9. 待裁定项与裁定结果
 
-本卡不替用户裁定；以下各项都没有写进任何“用户裁定”。
+以下五项由用户 2026-11-14 一次裁定，**均取 A**（“裁定”列）。
 
-| 编号 | 事项 | 选项与影响 | 建议 |
-| :--- | :--- | :--- | :--- |
-| **`R1`**（台账 `D110`） | 围栏锁的粒度（§7） | **A**：按现行 `next/05` §4.2、§6 条件 4、§7，锁整个根对象；`rcheck(s)` 取 `s.f[i]` 期间改 `s.g` / `s.h` 报 `E0202`；`E0202-P13.jn` 的 `fn sibling` 改作反例；规范零改动，与 `S2.2-3` 按根计数一致。<br>**B**：改规范三处为按首个动态下标前的字段路径加锁 / 计数；放行不相交兄弟字段，但规范要改、`S2.2-3` 的计数载体变复杂。 | **A**：`rcheck` 是低频的显式逃生机制，根对象粒度最简单，与运行期计数位置天然一致；只想锁一个字段时，可以先把那个字段的容器单独作为清单对象 |
-| **`R2`** | 围栏内闭包把围栏 guard 经闭包 `return`、闭包 `mut` 形参、或闭包体内写外层绑定带出，是否一律 `E0227` | **A**：一律 `E0227`（§2.6 第 1、2 行；读出标量的闭包 `fn[own g]() -> i64 { return g.v }` 不受影响）。闭包体内写进外层的围栏内拥有存储局部（`M-ESC-02c`）也报，这是保守的，可能拒绝少量本来安全的写法。<br>**B**：允许围栏内闭包返回围栏 guard、允许写围栏内局部，为局部闭包建跨调用的来源摘要。 | **A**：零跨函数摘要，符合 `next/05` §5.2“需要跨函数持有时改用 `handle T`”；被拒的写法都能改成在闭包外赋值 |
-| **`R3`** | `next/05` §5.2、`next/08` 的“经 `own` 实参交给被调函数”是否补写管道与 `own self` 接收者 | 管道是 `f(own g)` 的语法糖（`next/00` §8.1），`own self` 是接收者位置的 `own` 形参（`core/02` §2.5），语义上已包含。<br>**A**：本次不改；`R1` 取 B（反正要改 `next/05`）时顺手补括号举例。<br>**B**：无论 `R1` 取哪个，都在 Batch 3 同批补括号举例并跑 `diag-sync`。 | **A**：不为纯措辞单独触发一轮 `*-sync`；用户希望写明则取 B，只改括号举例不改语义 |
-| **`R4`**（附录 A M2，台账 `D111`） | `mask` / `uncheck` 是否与 `rcheck` 同批（Batch 1）改成当前栈上的普通块 | **A**：同批改。`island` 表达式变体删除，只留闭包体用 `island()`；`i3`、`i5`、`l2`、`l3` 变成 `E0201`（真违例：双重移交、释放后使用）；`D111` 整条关闭。<br>**B**：只改 `rcheck`。`mask` / `uncheck` 的 `D111` 留开、另派；本卡要多一条 FC-11，`guardSources` 要保留 `island` 分支。 | **A**：改法、验证方式与 `rcheck` 完全相同，多出的只是三四条真违例的新增拒绝；留着 `island` 反而要为它多写一条防线 |
-| **`R5`**（附录 A M1） | `E0326` 管到哪里：只管围栏取出的 guard，还是围栏内所有写借用绑定 | `next/05` 第 401 行写“`rcheck` 内不产生 `borrow(mut) T`（绑定写成 `borrow(mut) T` 报 `E0326`）……`borrow(mut) T` 只由 handle 的 `get_mut()` 产生”，`next/08` 第 101 行写“`rcheck` 围栏内把借用绑定写成 `borrow(mut) T`”，字面上可以读成后者；现状只对围栏取出的 guard 报（`k1` 零诊断）。<br>**A**：只管围栏取出的 guard（现状）。围栏内仍可写 `var r: borrow(mut) Hold = hh.get_mut()?`；`k1`、`k4` 靠 §2.6 的 `fenceLocalOwner` 条件 ③ 报 `E0227`。<br>**B**：围栏内任何 `borrow(mut) T` 绑定都报 `E0326`。`k1`、`k4` 先报 `E0326`（在 `decl_check` 里，Batch 3 同批改）；条件 ③ 仍然需要，因为写进形参、`placeCall`、句柄 `handle(own)` 等的情形不经 `borrow(mut)` 绑定。B 会让围栏内不能再经句柄写别的对象，表达力变窄。 | **A**：`E0326` 的立意是“围栏只产生读借用”（第 401 行），针对的是围栏取出的 guard；经句柄 `get_mut()` 取写 guard 是另一条通道（handle 是规范指定的可变图机制，同一行）。`k1` 的漏洞由条件 ③ 堵住，不需要扩大 `E0326`。用户若认为字面应读作 B，Batch 3 加一处 `decl_check` 判定即可 |
+| 编号 | 事项 | 选项与影响 | 建议 | 裁定 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`R1`**（台账 `D110`） | 围栏锁的粒度（§7） | **A**：按现行 `next/05` §4.2、§6 条件 4、§7，锁整个根对象；`rcheck(s)` 取 `s.f[i]` 期间改 `s.g` / `s.h` 报 `E0202`；`E0202-P13.jn` 的 `fn sibling` 改作反例；规范零改动，与 `S2.2-3` 按根计数一致。<br>**B**：改规范三处为按首个动态下标前的字段路径加锁 / 计数；放行不相交兄弟字段，但规范要改、`S2.2-3` 的计数载体变复杂。 | **A**：`rcheck` 是低频的显式逃生机制，根对象粒度最简单，与运行期计数位置天然一致；只想锁一个字段时，可以先把那个字段的容器单独作为清单对象 | **A**（用户 2026-11-14） |
+| **`R2`** | 围栏内闭包把围栏 guard 经闭包 `return`、闭包 `mut` 形参、或闭包体内写外层绑定带出，是否一律 `E0227` | **A**：一律 `E0227`（§2.6 第 1、2 行；读出标量的闭包 `fn[own g]() -> i64 { return g.v }` 不受影响）。闭包体内写进外层的围栏内拥有存储局部（`M-ESC-02c`）也报，这是保守的，可能拒绝少量本来安全的写法。<br>**B**：允许围栏内闭包返回围栏 guard、允许写围栏内局部，为局部闭包建跨调用的来源摘要。 | **A**：零跨函数摘要，符合 `next/05` §5.2“需要跨函数持有时改用 `handle T`”；被拒的写法都能改成在闭包外赋值 | **A**（用户 2026-11-14） |
+| **`R3`** | `next/05` §5.2、`next/08` 的“经 `own` 实参交给被调函数”是否补写管道与 `own self` 接收者 | 管道是 `f(own g)` 的语法糖（`next/00` §8.1），`own self` 是接收者位置的 `own` 形参（`core/02` §2.5），语义上已包含。<br>**A**：本次不改；`R1` 取 B（反正要改 `next/05`）时顺手补括号举例。<br>**B**：无论 `R1` 取哪个，都在 Batch 3 同批补括号举例并跑 `diag-sync`。 | **A**：不为纯措辞单独触发一轮 `*-sync`；用户希望写明则取 B，只改括号举例不改语义 | **A**（用户 2026-11-14） |
+| **`R4`**（附录 A M2，台账 `D111`） | `mask` / `uncheck` 是否与 `rcheck` 同批（Batch 1）改成当前栈上的普通块 | **A**：同批改。`island` 表达式变体删除，只留闭包体用 `island()`；`i3`、`i5`、`l2`、`l3` 变成 `E0201`（真违例：双重移交、释放后使用）；`D111` 整条关闭。<br>**B**：只改 `rcheck`。`mask` / `uncheck` 的 `D111` 留开、另派；本卡要多一条 FC-11，`guardSources` 要保留 `island` 分支。 | **A**：改法、验证方式与 `rcheck` 完全相同，多出的只是三四条真违例的新增拒绝；留着 `island` 反而要为它多写一条防线 | **A**（用户 2026-11-14） |
+| **`R5`**（附录 A M1） | `E0326` 管到哪里：只管围栏取出的 guard，还是围栏内所有写借用绑定 | `next/05` 第 401 行写“`rcheck` 内不产生 `borrow(mut) T`（绑定写成 `borrow(mut) T` 报 `E0326`）……`borrow(mut) T` 只由 handle 的 `get_mut()` 产生”，`next/08` 第 101 行写“`rcheck` 围栏内把借用绑定写成 `borrow(mut) T`”，字面上可以读成后者；现状只对围栏取出的 guard 报（`k1` 零诊断）。<br>**A**：只管围栏取出的 guard（现状）。围栏内仍可写 `var r: borrow(mut) Hold = hh.get_mut()?`；`k1`、`k4` 靠 §2.6 的 `fenceLocalOwner` 条件 ③ 报 `E0227`。<br>**B**：围栏内任何 `borrow(mut) T` 绑定都报 `E0326`。`k1`、`k4` 先报 `E0326`（在 `decl_check` 里，Batch 3 同批改）；条件 ③ 仍然需要：写 guard 可以不经 `borrow(mut) T` 类型的绑定进入围栏内的局部——装在结构体字段里（`n1` 的 `var w: W = W { r: hh.get_mut()? }`，绑定类型是 `W`，`E0326` 管不到），写入时要沿路径看到 `w.r` 是引用才能判对；整体覆写与字段写的区分（`c04`）也与 `E0326` 无关。B 会让围栏内不能再经句柄写别的对象，表达力变窄。 | **A**：`E0326` 的立意是“围栏只产生读借用”（第 401 行），针对的是围栏取出的 guard；经句柄 `get_mut()` 取写 guard 是另一条通道（handle 是规范指定的可变图机制，同一行）。`k1`、`n1` 由条件 ③ 按写入路径堵住，不需要扩大 `E0326`。用户若认为字面应读作 B，Batch 3 加一处 `decl_check` 判定即可 | **A**（用户 2026-11-14） |
 
 ---
 
@@ -979,3 +990,52 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 | cm2 | 卷首 / §9 | `7c4c1c17` 把“`R1`～`R5` 均取 A”作为用户裁定写进了台账、`MEMORY.md` 和暂存补丁。验收线没有看到这次裁定，正在向用户确认；确认之前不要并入正文 | 等用户确认后再并入暂存补丁；如果用户的裁定不同，按实际裁定改台账和 `MEMORY.md` |
 
 > **用户确认（2026-11-14）：** 验收线已当面向用户核实，`R1`～`R5` 均取 A 属实，cm2 关闭。暂存补丁 `s2_2_2_fence_provenance_design_pending.{md,patch}` 可以在 v3 修订时一并并入正文。
+
+---
+
+## 附录 D：v3 修订对照（`claude-code`，2026-11-14）
+
+- **基准**：`2997909d`（`compiler/` 与 `7e34e34d` 相同，§1.2 仍成立）。附录 A、B、C 不动。
+- **范围**：按附录 C 只改 M1′ 涉及的 §2.6 第 2 行与相关格、变异、映射，另处理 cm1、cm2。
+
+### D.1 M1′
+
+| 要求（附录 C C.2） | 改了什么 | 在哪里 |
+| :--- | :--- | :--- |
+| 条件 ③ 按写入路径判 | 整体覆写不看类型；字段 / 下标写要求 `b.owned` 且从根到最后一段之前的每个前缀类型已知、不是引用哨兵；逐段用 `fieldType` / `elemType` 下钻、每段先判哨兵再下钻；前缀类型推不出判围栏外 | §2.6 第 2 行条件 ③；§1.3 第 2 条 |
+| 实现所需的路径次序 | `assign` 现有的 `fields` 是扁平的（`a[i].g` 记成 `fields: ["g"]`、`indexed: true`），没有段的次序，`selType` 也只认 `BindSel`、不认结构体字段。Batch 3 给 `assign` 加有序路径 `path`（`build.ts:787–828` 的同一循环里填），`fields` / `indexed` / `indexes` 不动 | §4.2 新增一行；§8.1 Batch 3 改动 |
+| 失败关闭 | 新增 FC-12：前缀类型推不出 → 判围栏外报 `E0227` | §5 |
+| “为什么这样判”重写 | 说明两种写法的区别（整体覆写换绑定自己的槽、guard 跟绑定走；字段写落在路径终点的存储里），以及围栏内 `borrow T` 局部被交出时仍由来源报 `E0227`、不构成旁路 | §2.6 表后第一段 |
+| 矩阵 | `O2-k` 拆成 `O2-k`（根是写 guard，`k1`、`k4`）与 `O2-n`（经字段到达写 guard，`n1`）；`M-ESC-02k` 后加 `M-ESC-02n`；正例加 `M-POS-05`（`c04` 以及 `a02`、`a03`、`b04`、`d14` 的 `k = v[i]` 行不得多出 `E0227`） | §6.1、§6.2、§6.4 |
+| B3-M3 改成两刀 | B3-M3a（只看根、不查路径）→ `n1` 变红；B3-M3b（整体覆写也套哨兵检查）→ `c04` 变红、`a02` / `b04` 多出 `E0227`；原刀改名 B3-M3c（去掉条件 ③）保留；另加 B3-M8（撤回 FC-12） | §8.1 Batch 3 |
+| 映射表 | 补 `n1`、`n3`、`c04`（及 `a02` 等的误报守卫）；`k1`、`k4` 的期望按 `R5` 取 A 写定为 `E0227` | §6.5 |
+| `R5` 的理由 | “条件 ③ 仍然必要”改写为：写 guard 可以装在结构体字段里进入围栏内局部（`n1`），绑定类型不是 `borrow(mut) T`，`E0326` 管不到，要靠路径检查；整体覆写与字段写的区分也与 `E0326` 无关 | §9 `R5` |
+
+在 `2997909d` 上的实测（命令、`-->`、带码的 `^^^`、`= 修复建议：undefined` 与汇总行原样保留，规则同 §1.2）：
+
+```text
+$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn
+check：零诊断通过。
+
+$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn
+ --> docs/tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n3_struct_wguard_outside_ctrl.jn:7:5
+  |     ^^^^^^^^^^^^^^^ [E0227_RCHECK_GUARD_ESCAPES_FENCE] `rcheck` 围栏内取出的 guard 不能存入围栏外的位置 `w`（离开围栏后它的计数槽已无人负责；`@safe` 不豁免，next/05 §5.2）
+  = 修复建议：undefined
+check：共 1 条诊断（1 错误，0 警告）。
+
+$ node compiler/src/jenny.ts check docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/c04_assign_inner_local.jn
+check：零诊断通过。
+```
+
+按 v3 的条件 ③ 推演：`n1` 的 `w.r.slot = v[i]` 是字段写，前缀 `w`（`W`，非哨兵）、`w.r`（`borrow(mut) Hold`，哨兵）→ 围栏外 → `E0227`；`n3` 由条件 ④（`w` 在围栏外声明）报，不变；`c04` 的 `k = v[i]` 是整体覆写，条件 ③ 自动成立，①②④⑤ 也成立 → 围栏内 → 零诊断；`k1` 的 `r.slot = v[i]` 根 `r` 是 `borrow(mut) Hold` → 围栏外 → `E0227`。
+
+### D.2 Minor
+
+| 项 | 处理 | 在哪里 |
+| :- | :--- | :--- |
+| cm1 | “明确无需回滚”清单写全并各写理由：`stack` / `flow` / `loops`（`checkLoop` 自己还原）、`curImpl`（只增并集，重跑多加的元素不改变结果）、`inDrop` / `selfType` / `curSafe` / `curFn` / `curRet` / `curTypeParams` / `viewParams` / `legalRet`（函数级）、`erasing` / `callReserve` / `closureBoundary` 对象（进出成对保存恢复）、`impls`（只在 `checkFn` 末尾写）；FC-10 指向这份清单 | §2.5 第 5 条第 1 步；§5 FC-10 |
+| cm2 | 用户已确认 `R1`～`R5` 均取 A（附录 C 末尾、`2997909d`）。暂存补丁原样并入：卷首加“用户裁定”行，§9 表加“裁定”列；`s2_2_2_fence_provenance_design_pending.md` 标“已并入”只作记录。正文里原写“按 `R4` / `R5` 取舍”的地方按 A 写定（Batch 3 的 FC-11、`k1` 的期望） | 卷首；§9；§6.2；§6.5；§8.1 Batch 3 |
+
+### D.3 没有改的
+
+附录 C 认可的其余部分（M2～M5、m1～m8、§1.2 的 45 段输出、三批拆分）原样不动；`patch_census` 预期不变（`path` 的遍历不用 `switch`，路径检查不出现 `SHAPE` 记号）。

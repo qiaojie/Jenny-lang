@@ -1,5 +1,7 @@
 # 围栏来源结构设计卡：评审期间暂存的修订
 
+> **已并入（2026-11-14，v3）**：第 2 轮评审返回、用户确认裁定属实后，本补丁已原样并入设计卡正文（卷首“用户裁定”行与 §9“裁定”列）。本文件只作记录。
+
 - **对应文档**：[`s2_2_2_fence_provenance_design.md`](./s2_2_2_fence_provenance_design.md)，v2（`18b75ba7`），第 2 轮评审进行中
 - **为什么暂存**：评审期间不改被评审文档的正文，修订先放这里，评审意见回来后与评审答复一起并入（同 R15 S5 设计的做法）
 - **补丁**：[`s2_2_2_fence_provenance_design_pending.patch`](./s2_2_2_fence_provenance_design_pending.patch)，针对 `18b75ba7`，已 `git apply --check` 通过
