@@ -2868,7 +2868,7 @@ class Checker {
           // （`mut` 可能搬移缓冲区使 guard 悬垂，next/05 §3.5 第 6 条、§4.2、§6 A-12）
           if (src.kind === "owner" ? forMut || viaIndex : src.kind !== "fence") continue;
           if (src.name !== b.name || src.seq !== b.seq) continue;
-          // 围栏锁的粒度是根对象（next/05 §6 条件 4；台账 D110，用户 2026-11-14 裁定 R1 取 A）：对根上任何路径的冲突操作都拦
+          // 围栏锁的粒度是根对象（next/05 §6 条件 4；台账 D110，用户 2026-11-14 裁定按条件 4 取 A）：对根上任何路径的冲突操作都拦
           if (src.kind === "fence") return cand.name;
           if (fields.every((f, i) => src.fields[i] === f)) return cand.name;
         }
