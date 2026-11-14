@@ -1,0 +1,4 @@
+探针	期望	7e34e34d 实测	v2 规则（§2.6 第 2 行）推演	说明
+n1_struct_wguard_field	E0227	零诊断	漏报：w 是围栏内新建、拥有存储、类型 W 不是引用哨兵，五条全成立 → 判围栏内	写 guard 装在拥有存储局部的字段里，w.r.slot = v[i] 经 w.r（borrow(mut) Hold）写进句柄表对象
+n3_struct_wguard_outside_ctrl	E0227	E0227	报（w.seq < fenceSeq）	对照：w 在围栏外声明
+（存量）c04_assign_inner_local	零诊断	零诊断	误报 E0227：k 的类型 borrow T 是引用哨兵，条件 ③ 不成立 → k = v[i] 判围栏外	第 2 轮返工探针里的正例；同理 a02/a03/b04/d14 会在 k = v[i] 处多出一条 E0227
