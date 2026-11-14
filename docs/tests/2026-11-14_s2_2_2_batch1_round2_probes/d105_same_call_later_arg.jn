@@ -1,0 +1,5 @@
+fn ap(g: fn(String) -> i64, n: i64) -> i64 { return n }
+fn f() -> i64 {
+  val s: i64 = 1
+  return ap(fn[](s: String) -> i64 { return 7 }, s)
+}

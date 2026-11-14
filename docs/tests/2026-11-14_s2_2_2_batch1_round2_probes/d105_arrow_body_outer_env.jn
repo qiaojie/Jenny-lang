@@ -1,0 +1,6 @@
+struct N { y: i64 }
+fn f() -> i64 {
+  val s: i64 = 1
+  val c: fn(N) -> i64 = fn[](s: N) => s.y
+  return s
+}
