@@ -135,9 +135,11 @@ G4 时日志逐号对照防线清单填 `文件:行号`（§5）；想省略某�
 ```bash
 D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" \
   && ln -s "$PWD/compiler/node_modules" "$D/compiler/node_modules" \
-  && (cd "$D/compiler" && node tools/regress.ts --full && node tools/regress.ts --catalog)
+  && (cd "$D/compiler" && node tools/regress.ts && node tools/regress.ts --catalog)
 rm -rf "$D"
 ```
+
+**`--full` 归验收线（2026-11-14 用户裁定）：** `--full` 比全量 `regress` 只多一项语料交叉校验（同一批语料按顺序进程内、倒序进程内、逐条起进程三种方式跑，比对结果），查的是检查器跨用例的残留状态。实施线的 G4 不跑它；验收线每次验收在导出副本上跑 `regress --full`，合入 `develop` 前和里程碑复验也跑。例外：改动 `tools/spec_corpus.ts`、`tools/regress.ts`，或给检查器加模块级、跨调用存活的状态（缓存、计数器、注册表）时，实施线的 G4 也要跑 `--full`。
 
 改动涉及检查器或 `jrt` 时，再跑一个新种子：`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`，结果写进日志。
 
@@ -158,7 +160,7 @@ rm -rf "$D"
 
 1. 纯去糖、纯重构段的 `zero_diff` 有差异；
 2. 等价替换的硬关口出现行为差异；
-3. 门禁 `regress --full` 或 `regress --catalog` 没有全过；
+3. 门禁全量 `regress`、`regress --catalog`，或验收线的 `regress --full` 没有全过；
 4. 缺陷直接阻塞下一段开工。
 
 发现任何运行期违例（`STALE_REF`、`UAF` 等）都要在验收报告里单列并报告用户。重构收尾段和大阶段切换前必须安排台账清收，不许跨阶段无限累积。
@@ -187,10 +189,10 @@ R5 基线：94% 的轮次只调一个工具；约一半轮次在读和搜（379 
    | 时机 | 命令 |
    | :--- | :--- |
    | 改一批之后 | 探针、单项脚本或 `regress --only <相关项>` |
-   | 准备提交 | `tsc` 和全量 `regress`（约 30 秒） |
-   | 交付前 | §5 G4（约 90 秒） |
+   | 准备提交 | `tsc` 和全量 `regress`（不带 `--full`，2026-11-14 实测约 3 分钟） |
+   | 交付前 | §5 G4（导出副本上全量 `regress` 加 `--catalog`，不带 `--full`） |
 
-   提交前全量 `regress` 必须全过。`--only` 的输出标着“部分运行，非门禁结论”，不能据此记录门禁通过。合入 `develop` 前和里程碑复验跑 `regress --full`。
+   提交前全量 `regress` 必须全过。`--only` 的输出标着“部分运行，非门禁结论”，不能据此记录门禁通过。`regress --full` 由验收线在每次验收时跑，合入 `develop` 前和里程碑复验也跑（§5 G4 之后的说明）。
 
 7. **问题一次问完。** 待裁定项合并提问，问的时候给出建议。
 8. **分批提交，每批开新会话。** 按修复表的根因类或子段分批，每批做完就提交，并写进计划或日志。下一批新开会话，靠计划交接，不要在压缩过的长会话里硬扛。R6 这一轮沿用旧会话，36 分钟压缩 2 次，压缩后还要重新查文档路径；`R15` 拆成 S0～S6 与 S5a～S5f、`D56` 拆 3 批之后，没有再出现单会话失控长跑。
