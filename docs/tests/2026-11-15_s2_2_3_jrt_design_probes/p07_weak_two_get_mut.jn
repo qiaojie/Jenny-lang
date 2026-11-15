@@ -1,0 +1,9 @@
+struct S { v: i64 }
+fn f() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val a: handle S = o.weak()
+  val b: handle S = a
+  val g: borrow(mut) S = a.get_mut()?
+  val k: borrow(mut) S = b.get_mut()?
+  return k.v
+}

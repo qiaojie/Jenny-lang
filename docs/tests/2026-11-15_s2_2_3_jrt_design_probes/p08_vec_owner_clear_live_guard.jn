@@ -1,0 +1,8 @@
+struct S { v: i64 }
+fn f(mut v: Vec<handle(own) S>) -> i64 ! HandleError {
+  val n: handle(own) S = new handle S { v: 3 }
+  v.push(own n)
+  val g: borrow S = v[0].get()?
+  v.clear()
+  return g.v
+}

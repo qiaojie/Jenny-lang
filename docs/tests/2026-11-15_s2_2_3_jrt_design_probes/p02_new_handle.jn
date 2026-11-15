@@ -1,0 +1,6 @@
+struct S { v: i64 }
+fn mk() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  return g.v
+}

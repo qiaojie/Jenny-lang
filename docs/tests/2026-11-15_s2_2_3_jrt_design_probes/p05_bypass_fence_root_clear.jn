@@ -1,0 +1,8 @@
+struct T { v: i64 }
+fn f(mut v: Vec<T>, i: i64) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    v.clear()
+    return g.v
+  }
+}

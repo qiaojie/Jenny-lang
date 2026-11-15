@@ -1,0 +1,6 @@
+struct S { v: i64 }
+fn f() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  o.get_mut()?.v = 3
+  return o.get()?.v
+}
