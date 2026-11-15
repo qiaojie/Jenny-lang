@@ -494,7 +494,7 @@ class Checker {
   }
 
   /**
-   * `own` 的作用对象（core/02 §2.1，R3-B；台账 D114）：`own` 是“从具名位置移走一个有析构义务的值”的动词，只作用于
+   * `own` 的作用对象（core/02 §2.1，2026-11-05 调用点同形裁定；台账 D114）：`own` 是“从具名位置移走一个有析构义务的值”的动词，只作用于
    * **具名位置（绑定、字段、元素）∧ NeedsDrop**（`UniqueMove`、`SharedValue`、带 `drop` 钩子的类型及装着它们的复合类型）
    * 或未定泛型 `T`（`classify` 把无约束的 `T` 判为 unique）。TrivialCopy、视图、临时值（字面量、构造表达式、调用返回值、区间切片、
    * 用户下标算符的结果）按值传递，不写 `own`。按存储分类判，不按语法形状或具体类型名判。
@@ -2738,7 +2738,7 @@ class Checker {
       this.reserveAdd(eff.expr, "read");
     };
     if (param.mode === "own") {
-      // D114（core/02 §2.1，R3-B）：own 只作用于具名位置上的 NeedsDrop 值或未定泛型 T；其余（TrivialCopy、视图、临时值）按值传递，
+      // D114（core/02 §2.1，2026-11-05 调用点同形裁定）：own 只作用于具名位置上的 NeedsDrop 值或未定泛型 T；其余（TrivialCopy、视图、临时值）按值传递，
       // 不要求写 own，多写的 own 是空操作（W0203）。`mut` 实参传给 own 形参仍是写法错误，走下面的 E0211
       if (eff.mode !== "mut" && !this.ownMoves(eff.expr)) {
         if (eff.mode === "own") this.redundantOwn(eff.expr, arg.span);
