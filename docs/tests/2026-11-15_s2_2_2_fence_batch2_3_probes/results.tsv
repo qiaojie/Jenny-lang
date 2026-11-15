@@ -1,0 +1,29 @@
+探针	期望	b307a9ae（起点）	9bad9d16（提交态）
+h02_guard_is	E0227	W0201×1	E0227×1
+h04_match_borrow_lock	E0202	0	E0202×1
+h05_drop_unlock	0	0	0
+h06_reassign_unlock	0	E0202×1	0
+h07_nested_loop_lock	E0202	0	E0202×1
+h08_closure_escape_ownarg	E0227	E0227×1	E0227×1
+h09_closure_lock	E0202	0	E0202×1
+h10_closure_inside_ok	0	0	0
+h12_nested_fence_escape	E0227	E0227×1	E0227×1
+h12p_nested_fence_ok	0	E0227×1	0
+h15_other_root_ok	0	0	0
+h17_if_one_side_lock	E0202	0	E0202×1
+h18_closure_return_guard	E0227	W0201×1	E0227×1
+h21_readonly_arg_ok	0	0	0
+h22_moved_guard_lock	E0202	E0202×1	E0202×1
+h23_after_handoff	E0227	E0227×1	E0227×1
+h24_block_scope_unlock	0	0	0
+h25_struct_val_escape_return	E0227	E0227×1	E0227×1
+x01_return_closure	E0205+E0227	E0205×1 E0227×1	E0205×1 E0227×1
+x02_if_value_store	E0227	E0227×1 W0201×1	E0227×1
+x04_push_struct	E0227	E0227×1	E0227×1
+x07_loop_ownarg	E0227	W0201×1	E0227×1
+x08_pipe_struct	E0227	0	E0227×1
+x10_safe_push	E0227	E0227×1	E0227×1
+x11_closure_mut_outer	E0227(+捕获 s 的 W0201，起点已有)	W0201×1	E0227×1 W0201×1
+x12_lock_mut_arg	E0202	E0202×1	E0202×1
+x13_lock_capture_own	E0202	E0202×1	E0202×1
+z_stress_nested6	E0202×6（6 层嵌套循环，0.5 秒）	0	E0202×6

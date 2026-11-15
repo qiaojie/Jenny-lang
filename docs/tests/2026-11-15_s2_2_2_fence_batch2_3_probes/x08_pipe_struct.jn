@@ -1,0 +1,8 @@
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+enum Eg { A(borrow T), B }
+fn sinkg(own g: borrow T) -> void {}
+fn sinkh(own h: Hold) -> void {}
+fn clr(mut xs: Vec<T>) -> void {}
+fn f(v: Vec<T>, i: i64) -> void { rcheck(v) {
+  own Hold { slot: v[i] } |> sinkh() } }
