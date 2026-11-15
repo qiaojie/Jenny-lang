@@ -1,6 +1,7 @@
 # `S2.2-3` 结构设计卡：`jrt` 句柄表与运行期借用
 
 > **状态：** v2，`claude-code` 按第 1 轮评审（附录 A）修订（2026-11-15），**自检通过，待第 2 轮评审**（`claude-acceptance`）。评审通过、用户确认后才能编码。v1 → v2 的对照见附录 B。
+> **用户裁定（2026-11-15）：** §10 的 `J1`～`J8` 全部按建议：J1 A、J2 A、J3 A、J4 A、J5 A、**J6 B**、J7 A、J8 A（见附录 D）。正文里写成“取 A / 取 B”两支的地方，按这里的裁定执行。
 > **任务：** [`T-20261115-s2-2-3-jrt-design`](../handoff/T-20261115-s2-2-3-jrt-design.md)
 > **所属：** [S2.2 计划](./s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-3`；准出见同卷 §4。
 > **规范：** [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷）、[P-20 v3.1 附录 F](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)、[`core/04` §7](../design/specs/core/04_errors_and_effects.md)、[`next/08` §4](../design/specs/next/08_diagnostics_registry.md)。
@@ -815,3 +816,21 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
   - **m1：** 审计放在本层析构之后，与 `jrt.ts:577` `exit` 的实际顺序一致（先 `tend`，再逆序析构）；有 `F-EXIT-1` / `F-EXIT-2` 和撤回变异 B2-M9。
   - **m2～m4：** 都已处理；`patch_census` 的口径改成如实写。
   - 附录 A 与 `29bf4823` 逐字一致；本次修订没有改动代码、规范和语料。
+
+---
+
+## 附录 D：用户裁定（2026-11-15）
+
+用户对 §10 的 8 项全部按建议裁定，由验收线当面记录：
+
+| 号 | 裁定 | 落到哪一批 |
+| :- | :--- | :--- |
+| J1 | A：严格模式是 `Runtime` 的构造选项，`jenny run --strict-handles` 透传；语料与 `fuzz` 默认关闭，`jrt` 测试开、关两组都跑 | Batch 1 |
+| J2 | A：轻微级事件进 `rt.minorEvents`，`TestOutcome` 附条数，`run` 的文本与 `--json` 输出列出，不改 `pass` 判定 | Batch 1 |
+| J3 | A：`borrowCap` / `genCap` 可在构造时调小，**只给 `jrt` 单元测试用** | Batch 1（`genCap`）、Batch 2（`borrowCap`） |
+| J4 | A：新增 `jrt` 内部违例 `FENCE_ESCAPE`，计入 `BAD`，不改规范 | Batch 2 |
+| J5 | A：`destroyHandleTable` 只在 `jrt_tests` 里调用，`run.ts` 不模拟域结束 | Batch 3 |
+| J6 | **B**：本片只写设计（§2.11），运行期借用类型集的推导事实随阶段 4 的 C 后端实现；Batch 3 不做 | —— |
+| J7 | A：`W0201-N6`、`P2`、`P3` 继续 `skip`，理由改为 `async`；`P2`、`P3` 的非 `async` 函数拆成新正例真跑 | Batch 1 |
+| J8 | A：本片只提供数据（§2.12）与期望后果（§7.4），归类与全量执行在 `S2.2-4` 第 4 项 | —— |
+
