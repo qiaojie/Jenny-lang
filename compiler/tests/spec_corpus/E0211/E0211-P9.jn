@@ -11,11 +11,13 @@ fn s_arr(v: [2]String, i: i64) -> String { return v[i] }
 fn p_vec(v: Vec<Pt>, i: i64) -> Pt { return v[i] }
 fn p_slice(v: []Pt, i: i64) -> Pt { return v[i] }
 fn p_arr(v: [2]Pt, i: i64) -> Pt { return v[i] }
-fn run() -> i64 {
+fn run() {
   var v: Vec<String> = Vec.new()
   v.push(own String.from_str("ab"))
   var w: Vec<Pt> = Vec.new()
   w.push(own Pt { x: 5 })
   val a: [2]Pt = [Pt { x: 3 }, Pt { x: 4 }]
-  return s_vec(v, 0).len() + p_vec(w, 0).x + p_arr(a, 1).x
+  assert(s_vec(v, 0).len() == 2)
+  assert(p_vec(w, 0).x == 5)
+  assert(p_arr(a, 1).x == 4)
 }

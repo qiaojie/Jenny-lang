@@ -26,12 +26,19 @@ fn r_field(v: Vec<i64>, i: i64) -> i64 {
 }
 fn r_own(own v: Vec<i64>, i: i64) -> i64 { return v[i] }
 fn r_mut(mut v: Vec<i64>, i: i64) -> i64 { return v[i] }
-fn run() -> i64 {
+fn run() {
   var v: Vec<i64> = Vec.new()
   v.push(own 7)
   v.push(own 9)
   val a: [3]i64 = [1, 2, 3]
   val b: Bx = Bx { f: 5 }
   val s: []i64 = a[0..3]
-  return r_vec(v, 1) + r_vec_sum(v, 0) + r_slice(s, 2) + r_arr(a, 1) + r_user(b, 0) + r_val(v, 0) + r_field(v, 1)
+  assert(r_vec(v, 1) == 9)
+  assert(r_vec_sum(v, 0) == 7)
+  assert(r_slice(s, 2) == 3)
+  assert(r_arr(a, 1) == 2)
+  assert(r_user(b, 0) == 5)
+  assert(r_val(v, 0) == 7)
+  assert(r_field(v, 1) == 9)
+  assert(r_own(own v, 0) == 7)
 }
