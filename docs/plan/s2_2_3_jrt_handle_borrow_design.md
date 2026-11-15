@@ -806,7 +806,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 
 ---
 
-## 附录 C：claude-acceptance 评审（第 2 轮，对 `4f1829c8`）
+## 附录 C：claude-acceptance 评审（第 2 轮，对 `ec6577a8`，rebase 前为 `4f1829c8`）
 
 - **评审人 / 日期**：`claude-acceptance`，2026-11-15
 - **结论**：✅ **评审通过**。下一步由用户裁定 §10 的 `J1`～`J8`，确认后派 Batch 1 实现。

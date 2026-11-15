@@ -1,0 +1,4 @@
+fn gid<T>(a: T) -> T { return a }
+fn f(v: i64) -> i64? { return gid(v) }
+fn g(v: i64) -> i64? { val k: i64? = gid(v)
+  return k }

@@ -1,0 +1,2 @@
+fn gid<T>(a: T) -> T { return a }
+fn f() -> (u8, fn(i64) -> i64) { return (1, gid) }
