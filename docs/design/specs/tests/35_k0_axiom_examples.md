@@ -241,7 +241,7 @@ fn keep<T>(x: T) {}
 struct Elem { v: i64 }
 fn bad(own v: Vec<Elem>, own e: Elem) {
   val s: []Elem = v.as_slice()
-  v.push(own e)
+  v.push(e)
   keep(s[0])
 }
 ```
@@ -252,7 +252,7 @@ fn bad(own v: Vec<Elem>, own e: Elem) {
 struct Elem { v: i64 }
 fn bad(own v: Vec<Elem>, own e: Elem) {
   for item in v {
-    v.push(own e)
+    v.push(e)
   }
 }
 ```

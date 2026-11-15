@@ -7,5 +7,5 @@
 fn ge<F>(own f: F) -> F { return f }
 fn bad(base: []i64) -> fn() -> i64 {
   val c: fn() -> i64 = fn[base]() -> i64 { return base.len() }
-  return ge(own c)
+  return ge(c)
 }

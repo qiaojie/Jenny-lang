@@ -6,6 +6,6 @@
 
 fn bad_vec_method() {
   var v: Vec<i64> = Vec.new()
-  v.push(own 1)
+  v.push(1)
   v.nonexistent_method()
 }

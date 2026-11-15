@@ -9,6 +9,6 @@ fn use_slice(s: []Elem) {}
 fn bad(own e: Elem) {
   var v: Vec<Elem> = Vec.new()
   val s: []Elem = v.as_slice()
-  v.push(own e)
+  v.push(e)
   use_slice(s)
 }

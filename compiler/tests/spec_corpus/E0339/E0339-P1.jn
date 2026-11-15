@@ -10,9 +10,9 @@ fn vec_and_string_methods() -> i64 {
     return -1
   }
   v.reserve(4)
-  v.push(own 10)
-  v.push(own 30)
-  v.insert(1, own 20)
+  v.push(10)
+  v.push(30)
+  v.insert(1, 20)
   val removed: i64 = v.remove(0)
   v.truncate(1)
   guard v.len() > 0 else {

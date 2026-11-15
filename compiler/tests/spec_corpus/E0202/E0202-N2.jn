@@ -8,6 +8,6 @@ struct Elem { v: i64 }
 fn bad(own e: Elem) {
   var v: Vec<Elem> = Vec.new()
   for item in v {
-    v.push(own e)
+    v.push(e)
   }
 }

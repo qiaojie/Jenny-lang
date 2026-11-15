@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(7); return a }
 fn f() -> i64 {
     val c: bool = true
     var v: Vec<i64> = mkv7()

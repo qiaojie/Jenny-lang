@@ -7,6 +7,6 @@
 fn take(own n: i64) {}
 fn good(m: i64?) {
   if m is some(x) {
-    take(own x)
+    take(x)
   }
 }

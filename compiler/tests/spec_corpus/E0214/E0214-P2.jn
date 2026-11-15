@@ -7,7 +7,7 @@
 struct P { a: i64, s: String }
 struct O { q: heap? i64 }
 fn ok(own x: P, mut o: O) -> String {
-  val n: i64 = own x.a
+  val n: i64 = x.a
   val t: heap? i64 = o.q.take()
   return own x.s
 }

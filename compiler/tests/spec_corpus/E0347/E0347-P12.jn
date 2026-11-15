@@ -14,7 +14,7 @@ fn id<T>(own x: T) -> T { return x }
 fn ret_err() -> i64 ! Er { return 1 }
 fn ret_union() -> i64 ! (A | Er) { return 2 }
 fn pick() -> i64 {
-  val t: Thing = id<Thing>(own Thing { v: 5 })
+  val t: Thing = id<Thing>(Thing { v: 5 })
   val a: i64 = ret_err() catch { 0 }
   val b: i64 = ret_union() catch { 0 }
   val n: usize = sizeof<Thing>()

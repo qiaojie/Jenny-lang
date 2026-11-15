@@ -18,5 +18,5 @@ fn h<U>(own a: U) -> i64 {
 }
 fn f() -> i64 {
   val b: [2]i64 = [1, 2]
-  return h(own b[0..2])
+  return h(b[0..2])
 }

@@ -6,5 +6,5 @@
 
 struct Node { v: i64 }
 fn good(own n: Node) -> heap Node {
-  return new heap own n
+  return new heap n
 }

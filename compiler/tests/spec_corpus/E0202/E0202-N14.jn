@@ -5,10 +5,10 @@
 // milestone: M5
 
 enum E { A(Vec<i64>), B }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(7); return a }
 fn f() -> i64 {
     var w: Vec<i64> = mkv7()
-    var e: E = E.A(own mkv7())
+    var e: E = E.A(mkv7())
     val t: []i64 = match e { E.A(x) -> { x.as_slice() } _ -> { w.as_slice() } }
     e = E.B
     return t[0]

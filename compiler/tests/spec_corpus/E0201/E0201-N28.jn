@@ -1,11 +1,12 @@
 // case: E0201-N28
-// spec: core/02 §2.1「求值顺序与调用内进入序」第 2 条（台账 D102）：对照守卫：`p.set_x(sink(own p))`（`own` 实参）起点已报 E0201，本次修法后仍报
+// spec: core/02 §2.1「求值顺序与调用内进入序」第 2 条（台账 D102）：对照守卫：`p.set_x(sink(own p))`（`own` 实参）起点已报 E0201，本次修法后仍报；Node 带 drop 钩子（NeedsDrop）才需要写 own，D114 之后纯标量结构体的多写 own 只是空操作（W0203）、不再冲突
 // expect: E0201
 // mode: run
 // milestone: M2
 
 struct Node { x: i64 }
 impl Node {
+  fn drop(own self) -> void {}
   fn set_x(mut self, v: i64) { self.x = v }
   fn peek(self, v: i64) -> i64 { return self.x + v }
   fn eat(own self) -> i64 { return self.x }

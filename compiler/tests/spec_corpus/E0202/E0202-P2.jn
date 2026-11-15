@@ -11,5 +11,5 @@ fn good(own e: Elem) {
   for item in v {
     look(item)
   }
-  v.push(own e)
+  v.push(e)
 }

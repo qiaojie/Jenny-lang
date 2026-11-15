@@ -12,5 +12,5 @@ fn good(flag: bool, own e: Elem) {
     val s: []Elem = v.as_slice()
     use_slice(s)
   }
-  v.push(own e)
+  v.push(e)
 }

@@ -11,7 +11,7 @@ struct Vo { s: []i64 }
 impl Tq for Vo { fn q(self) -> i64 { return self.s[0] } }
 impl Tq for []i64 { fn q(self) -> i64 { return self[0] } }
 impl Tq for str { fn q(self) -> i64 { return self.len().as<i64>() } }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(7); return a }
 fn f() -> i64 {
     var v: Vec<i64> = mkv7()
     var w: Vec<i64> = mkv7()

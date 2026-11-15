@@ -29,7 +29,7 @@ fn good() -> i64 {
   val r5: i64 = take(own b)
   val s: S = S { v: own c }
   val e: E = E.A(own d)
-  val arr: [1]heap Node = [own pass_back(own new heap Node { x: 6 })]
+  val arr: [1]heap Node = [pass_back(new heap Node { x: 6 })]
   var m: heap Node = new heap Node { x: 7 }
   m = new heap Node { x: 8 }
   return r1 + r2 + r3 + r4 + r5 + m.get()

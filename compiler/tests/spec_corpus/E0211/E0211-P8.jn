@@ -28,8 +28,8 @@ fn r_own(own v: Vec<i64>, i: i64) -> i64 { return v[i] }
 fn r_mut(mut v: Vec<i64>, i: i64) -> i64 { return v[i] }
 fn run() {
   var v: Vec<i64> = Vec.new()
-  v.push(own 7)
-  v.push(own 9)
+  v.push(7)
+  v.push(9)
   val a: [3]i64 = [1, 2, 3]
   val b: Bx = Bx { f: 5 }
   val s: []i64 = a[0..3]

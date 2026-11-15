@@ -5,8 +5,8 @@
 // milestone: M5
 
 enum E { A(Vec<i64>), B }
-fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(own 7); return a }
-fn mke() -> E { return E.A(own mkv7()) }
+fn mkv7() -> Vec<i64> { var a: Vec<i64> = Vec.new(); a.push(7); return a }
+fn mke() -> E { return E.A(mkv7()) }
 fn f() -> i64 {
     match mke() {
         E.A(x) -> {

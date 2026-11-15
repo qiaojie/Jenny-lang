@@ -14,7 +14,7 @@ fn go() -> i64 {
   val t: (i64, i64) = (4, 5)
   val a: ([]u8)? = id<([]u8)?>(bytes)
   val b: (i64, i64)? = id<(i64, i64)?>(t)
-  val c: heap? S = idown<heap? S>(own new heap S { n: 9 })
+  val c: heap? S = idown<heap? S>(new heap S { n: 9 })
   val d: i64? = id<i64?>(null)
   assert(a != null)
   assert(d == null)

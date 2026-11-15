@@ -52,11 +52,11 @@ fn a7(own v: Vec<i64>) -> i64 {
   return 77
 }
 fn go() -> i64 {
-  assert(a1(own Vec.new()) == 11)
-  assert((a2(own Vec.new()) catch 22) == 22)
-  assert(a3(own Vec.new()) == 3)
-  assert(a4(own Vec.new()) == 8)
-  assert(a5(own Vec.new(), true) == 55 && a5(own Vec.new(), false) == 66)
-  assert(a7(own Vec.new()) == 77)
+  assert(a1(Vec.new()) == 11)
+  assert((a2(Vec.new()) catch 22) == 22)
+  assert(a3(Vec.new()) == 3)
+  assert(a4(Vec.new()) == 8)
+  assert(a5(Vec.new(), true) == 55 && a5(Vec.new(), false) == 66)
+  assert(a7(Vec.new()) == 77)
   return 1
 }

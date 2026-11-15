@@ -13,9 +13,9 @@ fn p_slice(v: []Pt, i: i64) -> Pt { return v[i] }
 fn p_arr(v: [2]Pt, i: i64) -> Pt { return v[i] }
 fn run() {
   var v: Vec<String> = Vec.new()
-  v.push(own String.from_str("ab"))
+  v.push(String.from_str("ab"))
   var w: Vec<Pt> = Vec.new()
-  w.push(own Pt { x: 5 })
+  w.push(Pt { x: 5 })
   val a: [2]Pt = [Pt { x: 3 }, Pt { x: 4 }]
   assert(s_vec(v, 0).len() == 2)
   assert(p_vec(w, 0).x == 5)

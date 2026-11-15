@@ -8,6 +8,6 @@
 fn ge<F>(own f: F) -> F { return f }
 fn good() -> void {
   val c: fn() -> i64 = fn() -> i64 { return 3 }
-  val g: fn() -> i64 = ge(own c)
+  val g: fn() -> i64 = ge(c)
   assert(g() == 3)
 }

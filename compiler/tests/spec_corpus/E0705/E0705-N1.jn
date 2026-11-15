@@ -14,6 +14,6 @@ fn release(own g: Guard) {}
 async fn bad() -> void ! AnyError {
   val g: Guard = Guard { n: 1 }
   tick().await?
-  release(own g)
+  release(g)
   return
 }

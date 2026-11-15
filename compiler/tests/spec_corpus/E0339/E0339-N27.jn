@@ -7,6 +7,6 @@
 error Lm { A, B }
 fn g(own x: Lm) -> AnyError { return x.into_parent() }
 fn main() -> i64 {
-  val e: AnyError = g(own Lm.A)
+  val e: AnyError = g(Lm.A)
   return e.error_code() - e.error_code()
 }

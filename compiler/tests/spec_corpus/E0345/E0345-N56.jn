@@ -7,6 +7,6 @@
 fn take_slice(s: []i64) -> i64 { return s[0] }
 fn f() -> i64 {
   var v: Vec<i64> = Vec.new()
-  v.push(own 7)
+  v.push(7)
   return take_slice(v)
 }

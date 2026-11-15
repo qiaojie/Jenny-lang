@@ -8,7 +8,7 @@ fn gslice(s: []i64) -> i64 { return s[0] }
 fn f() -> i64 {
     val n: i64 = 0
     var w: Vec<i64> = Vec.new()
-    w.push(own 1)
+    w.push(1)
     val r: []i64 = w.as_slice()
     return gslice(match n {
         0 -> {

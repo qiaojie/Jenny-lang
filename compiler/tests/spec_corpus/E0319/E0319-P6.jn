@@ -35,8 +35,8 @@ fn go() -> i64 {
   assert(area(new heap Square { s: 3 }) == 300)
   assert(viaMatch(new heap Circle { r: 4 }) == 4)
   assert(viaMatch(new heap Square { s: 3 }) == 3)
-  assert(take(own new heap Square { s: 3 }) == 1003)
-  assert(take(own new heap Circle { r: 4 }) == -2)
+  assert(take(new heap Square { s: 3 }) == 1003)
+  assert(take(new heap Circle { r: 4 }) == -2)
   val c: Circle = Circle { r: 12 }
   assert(stack(c) == 12)
   return 1

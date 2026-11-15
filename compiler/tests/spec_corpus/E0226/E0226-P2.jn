@@ -15,5 +15,5 @@ fn g<T>(own a: T) -> i64 {
 }
 fn f() -> i64 {
   val w: W<i64> = W<i64> { v: 3 }
-  return g<i64>(own 5)
+  return g<i64>(5)
 }

@@ -1,8 +1,8 @@
 // case: E0211-N15
-// spec: core/02 §3.1 第 5 条（台账 D104 保留面）：Vec<i64> 借用形参上 take(own v[i]) 没有可移交的所有权，仍报 E0211
+// spec: core/02 §3.1 第 5 条（台账 D104 保留面）：Vec<Vec<i64>> 借用形参上 take(own v[i]) 没有可移交的所有权，仍报 E0211（元素是 UniqueMove，own 才有对象；D114 之后 Vec<i64> 的标量元素多写 own 只是空操作，不再是本条的对象）
 // expect: E0211
 // mode: run
 // milestone: M2
 
-fn take(own a: i64) {}
-fn bad(v: Vec<i64>, i: i64) { take(own v[i]) }
+fn take(own a: Vec<i64>) {}
+fn bad(v: Vec<Vec<i64>>, i: i64) { take(own v[i]) }

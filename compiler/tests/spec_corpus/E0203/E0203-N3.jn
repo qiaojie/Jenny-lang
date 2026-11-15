@@ -7,5 +7,5 @@
 struct Header { name: str }
 fn bad(own n: String) -> heap Header {
   val h: Header = Header { name: n.as_str() }
-  return new heap own h
+  return new heap h
 }
