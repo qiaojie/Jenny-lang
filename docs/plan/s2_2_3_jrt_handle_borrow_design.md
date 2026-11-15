@@ -1,6 +1,6 @@
 # `S2.2-3` 结构设计卡：`jrt` 句柄表与运行期借用
 
-> **状态：** v1，`claude-code` 起草（2026-11-15），**自检通过，待独立评审**（`claude-acceptance`）。评审通过、用户确认后才能编码。
+> **状态：** v2，`claude-code` 按第 1 轮评审（附录 A）修订（2026-11-15），**自检通过，待第 2 轮评审**（`claude-acceptance`）。评审通过、用户确认后才能编码。v1 → v2 的对照见附录 B。
 > **任务：** [`T-20261115-s2-2-3-jrt-design`](../handoff/T-20261115-s2-2-3-jrt-design.md)
 > **所属：** [S2.2 计划](./s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-3`；准出见同卷 §4。
 > **规范：** [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷）、[P-20 v3.1 附录 F](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)、[`core/04` §7](../design/specs/core/04_errors_and_effects.md)、[`next/08` §4](../design/specs/next/08_diagnostics_registry.md)。
@@ -15,7 +15,7 @@
 2. **出口解锁只挂在 `dropValue` 上。** guard 是一种新的值（`GuardV`），自带一个 `Res`。解锁就是这个值的析构动作。`jrt` 现有的全部出口（作用域出口 `exit`、`return` / `?` / `raise` / `break` / `continue` 的 `unwindTo`、语句级临时 `tend`、`drop`、覆写、宿主析构、容器清空）本来就都汇到 `dropValue`，新出口形态只要去糖到这些原语就自动覆盖。“恰好一次”由 `Res` 的既有判定兜底：解两次是 `DOUBLE_DROP`，漏解是 `LEAK`（§2.6）。
 3. **`own` 易主不需要新机制。** guard 的身份是这个值本身；谁持有它，由哪个单元处于 `alive ∧ owned` 决定。`move` / `take` 把旧单元置 `moved`，旧单元在出口跳过，新单元析构一次（§2.6.2）。
 4. **句柄通道失败返回 `HandleError`，普通对象通道冲突抛可恢复级故障。** 句柄操作“先校验、后改状态”。`rcheck` 根对象的析构、移交、`mut` 改写在一个统一的写入关口 `writeGate` 里查计数（§2.7）。
-5. **改动只在后端与运行期。** 不改检查器、规范、生成物。`impact_scan` 预期零差异；`patch_census` 预期全 0（§9）。
+5. **改动只在后端与运行期。** 不改检查器、规范、生成物。`impact_scan` 预期零差异；`patch_census` 各项按正则计数预期为 0。新增的运行期状态（句柄表、计数、轻微事件）都在 `Runtime` 实例上，§9 逐批列出（§9）。
 6. **分三批：** Batch 1 句柄通道；Batch 2 `rcheck` 普通对象通道；Batch 3 销毁期协议、代际退役与故障注入。41 条 `exec: skip` 中 25 条随 Batch 1、2 改成真跑，另有 2 条在起点就已跑通、标注陈旧，直接删除（§8）。
 
 ---
@@ -145,7 +145,12 @@ run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1
 ### 2.1 总原则
 
 1. **抽象机语义。** `jrt` 只按 `next/05` 规定的运行期语义判违例与故障，不依赖物理布局或 ABI；凡借用了“表示事实”的地方都标 `RF-n`（§2.2 末），并写理由。
-2. **不复判静态规则。** `jrt.ts` 文件头第 12 行：“只判真实的内存错误（R0 §0 第 1 条），不复判静态规则”。静态反例送进 `jrt` 后，后果从运行期语义里自然得出（例如围栏根对象被清空 → `RUNTIME_BORROW_VIOLATION`；guard 被复制两份 → 第二次解锁 `DOUBLE_DROP`），不为某条静态码专写分支。唯一例外是 §10 J4 提议的 `FENCE_ESCAPE`，它照搬 `UNCHECKED_OOB`（`jrt.ts:26`）的先例：编译期证明与运行期观测不一致，记为健全性违例。
+2. **不复判静态规则。** `jrt.ts` 文件头第 12 行：“只判真实的内存错误（R0 §0 第 1 条），不复判静态规则”。静态反例送进 `jrt` 后，后果从**运行期计数与存储的语义**里自然得出，不为某条静态码专写分支。例如：
+   - 围栏根对象被清空 → `RUNTIME_BORROW_VIOLATION`；
+   - 经只读围栏 guard 写元素 → 同样是 `RUNTIME_BORROW_VIOLATION`：这是“根对象计数非 0 时被 `mut` 改写”（S-11），不是在复判 `E0106`；同一写法在句柄通道上没有内存后果（§3.1）；
+   - guard 被复制两份 → 第二次解锁 `DOUBLE_DROP`。
+
+   唯一例外是 §10 J4 提议的 `FENCE_ESCAPE`，它照搬 `UNCHECKED_OOB`（`jrt.ts:26`）的先例：编译期证明与运行期观测不一致，记为健全性违例。
 3. **单一真值源。** 运行期状态（句柄表、两条通道的计数、轻微事件）只在 `Runtime` 实例里；`gen.ts` 只维护编译期的围栏清单栈，用作失败关闭（FC-5）。
 4. **没跑完的单元不算干净。** 沿用 `corpus.ts:175` `unitOutcome`：故障、不可执行、超时都是“未验证”，不是 `clean`。
 
@@ -200,14 +205,20 @@ guard 的通道字段：
 | 原语 | 行为 |
 | :--- | :--- |
 | `rt.newHandle(typeId, typeName, v, site)` | 表 `Destroying` / `Drained` → `Fault("HANDLE_POOL_DESTROYING")`（致命）；否则取空闲表项，`cell` 装入 `v`，`gen` 沿用表项原值，`state = Live`，返回主柄 |
-| `get` / `get_mut`（`builtin` 按值种类分派，收到接收者**位置**） | 先校验：`null` → `Invalid`；`idx` 越界、`gen` 失配、`typeId` 失配 → 弱柄把接收者槽位写回 `null`（C15，S-7），返回 `Invalid`；主柄校验失败且表为 `Open` → 内部断言（FC-7，S-9）。再判冲突：读遇 `-1`、写遇非 0 → `Borrowed`。读者数已达 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`。全部通过后才改计数、记 `lockSites`、新建 guard 资源，返回 `ok(guard)`。失败不改任何状态（S-8，§6 条件 1） |
+| `get` / `get_mut`（`builtin` 按值种类分派，收到接收者**位置**） | 先校验：`null` → `Invalid`；`idx` 越界、`gen` 失配、`typeId` 失配 → 弱柄经 `normalizeWeakSlot` 把接收者槽位写回 `null`（C15，S-7，见下文），返回 `Invalid`；主柄校验失败且表为 `Open` → 内部断言（FC-7，S-9）。再判冲突：读遇 `-1`、写遇非 0 → `Borrowed`。读者数已达 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`。全部通过后才改计数、记 `lockSites`、新建 guard 资源，返回 `ok(guard)`。失败不改任何状态（S-8，§6 条件 1） |
 | `.weak()` | 只复制 `{ idx, gen }`，不访问表（§1.4 第 1 条） |
-| `is_borrowed()` | 主柄：`borrow != 0`；弱柄：有效且 `borrow != 0` 为真，空或失效先规范化再返回假（§2.2 查询） |
+| `is_borrowed()` | 主柄：`borrow != 0`；弱柄：有效且 `borrow != 0` 为真，空或失效先经 `normalizeWeakSlot` 规范化再返回假（§2.2 查询） |
 | `==` / `!=`（弱柄） | `rt.eq` 增加一支：两边各自先判有效（失效按空），再比 `{ idx, gen }`。`eq` 收到的是值，不是槽位，所以不写回；按 S-7 第 7 条，写回与否不改变结果（RF-2 下“失效”与“空”同为 `null` 语义） |
 
 `HandleError` 在 `Runtime` 构造函数里与 `BoundsError` 同处登记（`jrt.ts:462` 起），变体文案取 `next/05` §2.3 的声明文案。
 
-**C15 写回只在拿到槽位时做。** `rt.call` 传给 `builtin` 的接收者是 `gplace` 取得的位置（§1.3 E），命名槽位、字段、下标元素都能写回；右值接收者在语句级临时里，写回落在临时上（S-7 第 4 条“编译器物化的临时槽位”）。Batch 1 用成对探针锁住“经命名槽位观测”与“经临时值观测”结果一致（S-7 第 7 条）。
+**C15 写回只在拿到槽位时做。** `rt.call` 传给 `builtin` 的接收者是 `gplace` 取得的位置（§1.3 E），命名槽位、字段、下标元素都能写回；右值接收者在语句级临时里，写回落在临时上（S-7 第 4 条“编译器物化的临时槽位”）。
+
+**C15 写回走专用的内部原语 `normalizeWeakSlot(loc)`，不经过任何用户写入路径。** `get`、`get_mut`、`is_borrowed()` 三处观测发现弱柄失效时都调它，只做一件事：把位置末端的值换成 `null`。它不调 `store` / `lwrite` / `assign`，不过 `writeGate`（§2.7.2），不析构旧值（弱柄是 `trivial`），不 `gen++`（否则指向同一槽位、仍然合法的位置引用会被误判 `STALE_REF`）。理由：
+- S-7 第 5 条：写回“不要求 `get(mut self)`、不改变 `val` 的绑定语义”，它不是用户的 `mut` 改写；
+- S-7 第 7 条：写回不改变任何可观察结果，所以对写入关口不可见才对。否则，围栏根对象里的失效弱柄在围栏内被只读观测时，会在合法程序里误报 `RUNTIME_BORROW_VIOLATION`（评审探针 `r1`：`rcheck(s)` 里 guard 取自 `s.f[i]`，同时观测 `s.h.is_borrowed()`）。
+
+Batch 1 用成对探针锁住“经命名槽位观测”与“经临时值观测”的**结果一致**（S-7 第 7 条）。这对探针锁的是结果，不是写回本身；写回是否发生只能用 `jrt` 内部状态断言检查（§9 B1-M7）。
 
 ### 2.5 主柄析构、`Deferred`、轻微事件与严格模式
 
@@ -267,7 +278,8 @@ guard 的通道字段：
 
 #### 2.7.1 取 guard 与计数位置
 
-- **围栏帧：** `RcheckStmt` 去糖为普通块，入口发 `rt.fenceEnter([<各清单根的位置>], site)`，返回的令牌挂在 `jrt` 当前作用域上（作用域记录增加可选字段 `fence`）。块的任何出口（块尾、`return`、`?`、`break` …）都经 `exit` 弹出这一层，`exit` 在这里统一做围栏出口审计（§10 J4）。
+- **围栏帧：** `RcheckStmt` 去糖为普通块，入口发 `rt.fenceEnter([<各清单根的位置>], site)`，返回的令牌（各根单元与入口时的 `rbc`）挂在 `jrt` 当前作用域上（作用域记录增加可选字段 `fence`）。块的任何出口（块尾、`return`、`?`、`break` …）都经 `exit` 弹出这一层，`exit` 在这里统一做围栏出口审计（§10 J4）。
+- **审计在本层析构之后：** `exit` 的顺序是：① `tend` 析构本层的语句临时；② 本层单元按声明逆序析构（围栏内局部 guard 在这里解锁）；③ **然后**才比较各根单元的 `rbc` 与入口值。经 `unwindTo` 穿过围栏（`return`、`?`、`raise`、`break`、`continue`）时，`unwindTo` 逐层调 `exit`：围栏内更深的块先退出，到围栏这一层时同样先析构、后审计。所以围栏里持有局部 guard 时 `return g.v`、`break` 都不会被误判 `FENCE_ESCAPE`：`g.v` 在退栈前已求值成标量，`g` 在第 ② 步解锁。只有 guard 真被带出（`return g`、存进围栏外的位置）时，计数才回不到入口值。
 - **取 guard：** `gen.ts` 在**唯一的取值入口 `gp`**（`gen.ts:2349`）开头判断：表达式的 `coerce` 链里有 `RcheckGuard` 时，发 `rt.fenceBorrow(<表达式位置>, <根绑定的位置>, site)`，结果作为右值（`isPlace: false`）返回。所以绑定初值、实参、结构体字段、返回值等去向全部经过这一处，不按去向分别特判。根绑定按 `RcheckGuard.root` 在 `gen.ts` 的作用域表里查，查不到或不在当前围栏清单里 → `Unsupported`（FC-5）。
 - **计数位置（RF-5）：** `fenceBorrow` 把根绑定的位置解析到对象所在的单元 `root`，`root.rbc++`（`Cell` 新增字段，默认 0）。读者数达到 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`（S-10）。围栏只产生读借用，读者之间不冲突，取 guard 本身不会失败（S-11）。
 
@@ -290,10 +302,11 @@ writeGate(target: Cell | Loc, op: "drop" | "move" | "write", site)
 | 覆写 | `assign` `:681`、`store` `:3684`、`lwrite` `:720`、`swapWriteLoc` `:762`、`indexSet` `:2455`、`compoundAssign` `:2479` | `write` |
 | 容器改写 | `push` `:1428`、`pop` `:1442`、`clearVec` `:1453`、`reserveVec` `:1467`、`truncateVec` `:1482`、`insertVec` `:1498`、`removeVec` `:1517`、`builtin` 里的 `T?.take()`（`:3093`）与 `SlotBuf` 的 `put` / `take`（`:3128`～`:3146`） | `write` |
 | 不接入 | `decl`、`allocStack`、`stackRestore`、`dropValue` 内部递归、`unbox`、`dynOf`、`index` | 新建存储、帧栈恢复或只读定位，不改写已有根对象；`dropValue` 的递归由外层原语已查过 |
+| 不接入 | `normalizeWeakSlot`（新增，C15 写回，§2.4） | 内部规范化，不是用户的 `mut` 改写（S-7 第 5 条），对程序不可观察（S-7 第 7 条）；过关口会让围栏根对象里的失效弱柄被只读观测时误报 `RBV` |
 
 - **`mut` 实参与 `mut self`：** `gen.ts:3466` `arg` 对 `mode === "mut"` 的实参改发 `rt.mutPlace(<位置>)`（= `gplace` + `writeGate(…, "write")`）；`jrt.ts:2976` `call` 在 `m.self === "mut"` / `"own"` 时对接收者位置过关口。被调方经别名改写同一对象时，别名里的位置引用解析到同一个 `root`，同样被拦。
 - **位置引用的根（RF-6）：** `loc` / `subLoc` 原样带 `root`；`index` / `elemLoc` / `boxLoc` 产出的元素或堆内容位置把 `root` 设为宿主位置的 `root ?? cell`。
-- **防漏：** `jrt_tests` 加一条结构测试，枚举上表“接入”一列的函数，逐个构造“根已被围栏借用 → 调用该原语”，断言抛 `RUNTIME_BORROW_VIOLATION`；另加一条源码扫描测试，凡出现上述写存储语句的 `Runtime` 方法必须在“接入”或“不接入”清单之一（与围栏来源设计卡 FC-10 同法），新增写存储的函数不登记即红（FC-16）。
+- **防漏：** `jrt_tests` 加一条结构测试，枚举上表“接入”一列的函数，逐个构造“根已被围栏借用 → 调用该原语”，断言抛 `RUNTIME_BORROW_VIOLATION`；另加一条源码扫描测试，凡出现上述写存储语句的 `Runtime` 方法必须在“接入”或“不接入”清单之一（与围栏来源设计卡 FC-10 同法），新增写存储的函数不登记即红（FC-16）。`normalizeWeakSlot` 登记在“不接入”一栏；另有一条反向测试：在围栏根对象里观测失效弱柄，断言得到 `Invalid` / `false` 且没有 `RBV`，防止有人把写回改成经 `lwrite` 走（§9 B2-M8）。
 
 #### 2.7.3 合法程序里的可达性
 
@@ -357,7 +370,8 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | `E0211` | guard 复制 | 两份同一 guard，第二次解锁 `DOUBLE_DROP` | §2.6.2 |
 | `E0211` | 经 guard 调 `own self` | 接收者 guard 被移给方法，方法结束时解锁；方法若移出字段则表内对象该字段记为已移出，主柄析构时跳过、之后再读得 `READ_MOVED` | 不另写分支 |
 | `E0201` | guard 移交后再用 | `READ_MOVED` | 既有 |
-| `E0106` | 经只读 guard 写 | **没有内存后果**（单线程下读者看到新值，不是内存错误），`jrt` 不判 | §2.1 第 2 条；记为“静态规则无对应内存后果” |
+| `E0106`（围栏通道） | 经只读围栏 guard 写（`g.v = 3`，`g` 取自 `v[i]`） | **`RUNTIME_BORROW_VIOLATION`**，在写入处：`lwrite` 经 `deref` 写到 guard 的 `at`（`v[i]` 的元素位置），其 `root` 回指 `v` 的单元（RF-6），`writeGate` 看到 `rbc > 0`。这是“根对象计数非 0 时被 `mut` 改写” | S-11；来自运行期计数的语义，不是复判 `E0106`（§2.1 第 2 条） |
+| `E0106`（句柄通道） | 经只读句柄 guard 写 | **没有内存后果**：guard 的 `at` 指向表项的对象单元，那个单元的 `rbc` 为 0，写入不触发任何检查；单线程下读者看到新值，不是内存错误 | 记为“静态规则无对应内存后果” |
 | `E0335` | guard 进句柄载荷 / `heap fn` | 载体析构照样解锁；进句柄载荷时计数可能到域结束仍非 0，由 §2.8 防御分支记轻微事件 | `next/05` §5.3 |
 
 ### 3.2 静态放行、留给运行期：由哪条检查兜住
@@ -437,7 +451,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | `coerce` | `:1919` | 增加 `"guard"` 断言（FC-9） |
 | 构造函数错误登记 | `:462` 起 | 登记 `HandleError` |
 | `describe` / `J.typeName` / `dictOf` | 同文件 | 句柄与 guard 的名字与字典（guard 的字典取所指对象的字典，供 `self` 方法分派） |
-| 新增 | — | `HandleTable`、`newHandle`、`fenceEnter`、`fenceBorrow`、`mutPlace`、`writeGate`、`destroyHandleTable`、`minorEvents`、构造选项 `strict` / `genCap` / `borrowCap` |
+| 新增 | — | `HandleTable`、`newHandle`、`normalizeWeakSlot`（C15 写回，不过 `writeGate`）、`fenceEnter`、`fenceBorrow`、`mutPlace`、`writeGate`、`destroyHandleTable`、`minorEvents`、构造选项 `strict` / `genCap` / `borrowCap` |
 
 ### 5.2 `gen.ts`
 
@@ -486,8 +500,8 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | FC-13 | 认不出的出口形态（`gen.ts` 某条控制转移没有经 `exit` / `unwindTo` / `tend`） | guard 资源在驱动结束时存活 → `run.ts:153` 报 `LEAK`（`BAD`） | —— |
 | FC-14 | `Deferred` 表项被补做析构两次 | 对象资源第二次 `release` → `DOUBLE_DROP` | —— |
 | FC-15 | 主柄析构时表项代际与主柄不符 | `Violation("DOUBLE_DROP")` | 静默忽略 |
-| FC-16 | 新增了改写存储的 `Runtime` 方法却没登记到 `writeGate` 接入 / 不接入清单 | `jrt_tests` 源码扫描测试变红 | —— |
-| FC-17 | 围栏出口时根对象计数没有回到入口值（guard 被带出了围栏） | §10 J4 取 A：`Violation("FENCE_ESCAPE")`；取 B：不判，之后对根的冲突操作报 `RUNTIME_BORROW_VIOLATION` | —— |
+| FC-16 | 新增了改写存储的 `Runtime` 方法却没登记到 `writeGate` 接入 / 不接入清单 | `jrt_tests` 源码扫描测试变红；扫描认得 `normalizeWeakSlot`（登记在“不接入”） | —— |
+| FC-17 | 围栏出口时根对象计数没有回到入口值（guard 被带出了围栏） | §10 J4 取 A：`Violation("FENCE_ESCAPE")`；取 B：不判，之后对根的冲突操作报 `RUNTIME_BORROW_VIOLATION`。审计在本层语句临时与单元全部析构之后进行（§2.7.1），穿过围栏的 `unwindTo` 同样如此 | 在析构前审计（会把围栏内局部 guard 的正常出口误判为逃逸） |
 | FC-18 | `fenceBorrow` 的根绑定解析不到单元（位置引用失效） | 照 `checkLoc` 抛 `UAF` / `STALE_REF` | 跳过加计数 |
 
 ---
@@ -540,6 +554,14 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | 两个根 `rcheck(v, w)` | 只锁各自的根：改写 `w` 不影响 `v` 的 guard | | | | | | |
 | 读者计数达上限 | 再取 `BCO` | | | | | | |
 
+另加三格（v2）：
+
+| 格 | 写法 | 期望 |
+| :--- | :--- | :--- |
+| `F-C15` | 围栏根对象里装着已失效的弱柄，围栏内 guard 存活期间对它做只读观测（`s.h.is_borrowed()`、`s.h.get()`，评审探针 `r1` 形态；正例自带失效：先 `s.h = o.weak()`、`drop o`，再进 `rcheck(s)`） | `is_borrowed()` 得 `false`，`get()` 得 `Inv`，**没有 `RBV`**；`s.h` 被规范化为 `null` |
+| `F-EXIT-1` | 围栏里持有局部 guard，`return g.v` | 正常返回 `g.v`，**没有 `FENCE_ESCAPE`**，出口后根对象计数回到入口值 |
+| `F-EXIT-2` | 循环体里的围栏持有局部 guard，`break` / `continue` 穿过围栏 | 同上，没有 `FENCE_ESCAPE`；下一趟的 `v.clear()`（围栏外）不报 `RBV` |
+
 ### 7.4 反例运行级验证格（总计划 §3.1 第 4 条）
 
 静态反例经 `run --unchecked` 送进 `jrt`，记录后果。下表是本片要求有结论的最小集合，期望后果按 §3.1：
@@ -555,7 +577,8 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | `NV-7` | guard 复制（`E0211` 一族） | `DOUBLE_DROP` |
 | `NV-8` | guard 移交后再用（`E0201` 一族） | `READ_MOVED` |
 | `NV-9` | 围栏里写成 `borrow(mut) T`（`E0326-N1`） | `illtyped`（FC-9） |
-| `NV-10` | 经只读 guard 写（`E0106` 一族） | 无后果，记“静态规则无对应内存后果” |
+| `NV-10a` | 经只读**围栏** guard 写元素（`E0106` 一族） | `RBV`，在写入处（S-11） |
+| `NV-10b` | 经只读**句柄** guard 写字段（`E0106` 一族） | 无后果，记“静态规则无对应内存后果” |
 | `NV-11` | `E0202-N63`：闭包体里 `drop h`，`h` 装着被锁的主柄 | `Def` + 轻微事件 |
 
 `NV-*` 的归类与全量执行属 `S2.2-4` 第 4 项；本片的 `jrt` 测试直接以这些程序为输入，断言上列后果，作为 Batch 2 / Batch 1 的撤回变异区分格（§9）。
@@ -611,7 +634,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 - **改动：** §2.2～§2.6、§2.9 的句柄部分与位置调用左值、§2.10 驱动、§2.12 结果数据、FC-1～FC-4、FC-6、FC-7、FC-9～FC-15；`HandleError` 登记；`minorEvents`、严格模式选项（J1、J2 取 A 时）。
 - **先红（起点 `15aa486d` 实测）：** §8 B1 的 10 条正例删掉 `skip` 后全部跑不通（§1.3 D）。另新增：
   - 语料正例：`p07` 形态（两副本写借用，`catch` 返回区分值）、`p08` 形态（容器清空撞 guard → `Deferred`，guard 仍读到原值）、陈旧弱柄得 `Invalid`、`drop g` 后 `get_mut` 成功、guard 在结构体 / 枚举 / 数组 / `Vec` 里随宿主析构后 `get_mut` 成功，以及成对探针“命名槽位观测 vs 临时值观测”；
-  - `jrt` 测试：§7.1 每格、§7.2 每格、`NV-5`～`NV-8`、`NV-11`、严格模式开 / 关两组。
+  - `jrt` 测试：§7.1 每格、§7.2 每格、`NV-5`～`NV-8`、`NV-10b`、`NV-11`、严格模式开 / 关两组。
 
   起点上这些新格一律因 `new handle` / 驱动不可执行而红，具体条数在实现前于起点实测后写进日志。
 - **撤回变异（每个新机制至少一刀，各配区分格）：**
@@ -624,18 +647,18 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
   | B1-M4 | `get_mut` 不判冲突 | `p07` 形态格返回值不对 |
   | B1-M5 | `Deferred` 表项最后归还时不补做析构 | `p08` 形态格：对象资源结束时存活 → `LEAK` |
   | B1-M6 | 位置调用左值的 guard 不进语句临时 | `E0106-P6`：guard 资源存活 → `LEAK` |
-  | B1-M7 | C15 不写回 | 规范化写回格：同一槽位第二次观测的内部状态断言 |
+  | B1-M7 | C15 不写回 | 规范化写回格：`jrt` 测试直接断言观测后槽位里的值是 `null`。写回按 S-7 第 7 条对程序不可观察，语料格区分不出，只能靠这条内部状态断言；成对探针“命名槽位观测 vs 临时值观测”锁的是结果一致，不锁写回本身 |
   | B1-M8 | 不校验 `type_id` | `jrt` 测试伪造跨类型句柄 → 应得 `Invalid` |
   | B1-M9 | `gen` 饱和不退役 | `jrt` 测试（`genCap` 调小）：退役表项被复用 |
 
-- **`patch_census` 预期：** 全 0。新增成员一律 `private readonly`（`K` 不计）；不写 `switch (x.kind)`（`W`）；不出现 `SHAPE` 正则命中的形状（`S`）；不写轮次注释（`R`）。有出入逐项说明。
+- **`patch_census` 预期：** 各项按正则计数为 0：不写 `switch (x.kind)`（`W`），不出现 `SHAPE` 正则命中的形状（`S`），不写轮次注释（`R`）；`K` 按 `patch_census.py:26` 的 `FIELD` 正则不计 `private readonly` 成员。**这不是“没有新增状态”的证据**：本批确实新增运行期状态 `htab`（句柄表）、`minorEvents`（轻微事件）与构造选项 `strict` / `genCap` / `borrowCap`。它们都是 `Runtime` 实例的成员，随单元装载新建，是规范要求的运行期模型本身，不是跨调用传信息的侧信道。有出入逐项说明。
 - **`impact_scan` 预期：** 检查器未改，可比文件**零差异**（新增接受 0、新增拒绝 0、其他变化 0）。
 - **`regress` 预期变化：** `spec_corpus` 的 run 正例数随删除的 `skip` 增加；`ref_exec` / `fuzz` 的“未验证”里句柄程序转为可验证。基线变化逐项写进日志并更新回测清单 §1、`regression_catalog.md`。
 
 ### Batch 2：`rcheck` 普通对象通道
 
 - **改动：** §2.7 全部、FC-5、FC-8（与 B3 共用）、FC-16～FC-18；`gen.ts` 的 `RcheckStmt`、`gp` 的 `RcheckGuard`、`arg` 的 `mutPlace`。
-- **先红：** §8 B2 的 15 条正例（起点删掉 `skip` 后全部跑不通，§1.3 D）；`jrt` 测试 `NV-1`～`NV-4`、`NV-9`、§7.3 每格、`writeGate` 接入清单逐项测试（FC-16）。
+- **先红：** §8 B2 的 15 条正例（起点删掉 `skip` 后全部跑不通，§1.3 D）；语料正例 `F-C15`、`F-EXIT-1`、`F-EXIT-2`（§7.3）；`jrt` 测试 `NV-1`～`NV-4`、`NV-9`、`NV-10a`、§7.3 每格、`writeGate` 接入清单逐项测试（FC-16）。
 - **撤回变异：**
 
   | 刀 | 撤回 | 应变红的格 |
@@ -647,15 +670,17 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
   | B2-M5 | `gp` 不处理 `RcheckGuard`（按值复制） | FC-9：`borrow T` 绑定收到普通值 → 正例 `illtyped` |
   | B2-M6 | 围栏出口不审计（J4 取 A 时） | `NV-3` 不再报 `FENCE_ESCAPE` |
   | B2-M7 | 读者上限不判 | `jrt` 测试（`borrowCap` 调小）：应得 `BCO` |
+  | B2-M8 | C15 写回改走 `lwrite`（经过 `writeGate`） | `F-C15`：围栏内只读观测失效弱柄误报 `RBV`，正例跑不通 |
+  | B2-M9 | 围栏出口审计挪到本层析构之前（J4 取 A 时） | `F-EXIT-1`、`F-EXIT-2`：正常出口误报 `FENCE_ESCAPE` |
 
-- **`patch_census` / `impact_scan` 预期：** 同 Batch 1，全 0 / 零差异。
+- **`patch_census` / `impact_scan` 预期：** 各项按正则计数为 0，口径同 Batch 1；本批新增的运行期状态是 `Cell.rbc`、`Loc.root` 与作用域记录上的 `fence` 令牌，都在 `jrt` 的运行期数据结构上，不是侧信道。`impact_scan` 零差异。
 
 ### Batch 3：销毁期协议、代际退役与故障注入
 
 - **改动：** §2.8；FC-8 的销毁期部分；J6 取 A 时加运行期借用类型集事实与工具层对比。
 - **先红：** `jrt` 测试：`Destroying` 工作集按序号升序、计数非 0 跳过并记事件、钩子里 `new handle` 致命、钩子里级联析构已处理项静默忽略、`Drained` 后四种操作的结果。
 - **撤回变异：** 工作集不排序（顺序断言格）；计数非 0 照样析构（`UAF` 格）；钩子 `new handle` 不拦（致命故障格）；`Drained` 后 `get` 访问已释放对象（`UAF` 格）。
-- **`patch_census` 预期：** 全 0（J6 取 A 时 `effect_inferencer.ts` 可能 `+0`～`+1` 个 `W`，届时说明）。**`impact_scan` 预期：** 零差异。
+- **`patch_census` 预期：** 各项按正则计数为 0，口径同 Batch 1；本批新增的状态是句柄表的 `Open` / `Destroying` / `Drained` 状态字段，在 `htab` 上（J6 取 A 时 `effect_inferencer.ts` 可能 `+0`～`+1` 个 `W`，届时说明）。**`impact_scan` 预期：** 零差异。
 
 ### 依赖
 
@@ -670,7 +695,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | **J1** | 严格模式怎么开 | A. `Runtime` 构造选项，`jenny run --strict-handles` 透传；语料、`fuzz` 默认关，`jrt` 测试开关两组都跑。B. 等项目配置（`next/02` §11.6 的 `panic` 配置）落地再做，本片只实现默认模式 | **A**：规范把严格模式写成 CI 用的开关（S-5），今天没有项目配置可挂；CLI 开关不进语言表面 |
 | **J2** | 轻微级事件怎么观测 | A. 进 `rt.minorEvents`；`TestOutcome` 附条数，`run` 的文本与 `--json` 输出列出；不改 `pass` 判定，`fuzz` / `ref_exec` 单列计数。B. 当作故障，归“未验证” | **A**：轻微级按 `core/04` §7.2 是“记录、继续执行”，归成故障会把合法程序（`p08`）判成未验证 |
 | **J3** | 计数宽度与测试可达性 | 宽度规范已定（读者上限 `u32::MAX − 1`、`gen` 为 `u32`）。待定的是：A. 允许 `Runtime` 构造选项把 `borrowCap` / `genCap` 调小，**只给 `jrt` 单元测试用**，语料与工具不暴露。B. 不设选项，溢出与退役只做代码审查 | **A**：否则 `BORROW_COUNT_OVERFLOW` 与饱和退役在测试里不可达，撤回变异 B1-M9、B2-M7 没有区分格 |
-| **J4** | 围栏出口审计 | A. 新增 `ViolationKind` `FENCE_ESCAPE`：围栏出口时根对象计数没回到入口值即违例，按 `UNCHECKED_OOB` 先例记为“编译期证明与运行期观测不一致”，计入 `BAD`。B. 不审计，只靠之后对根对象的冲突操作报 `RUNTIME_BORROW_VIOLATION`（guard 逃出后若根对象再无冲突操作，则看不到） | **A**：`E0227` 是 L0 规则，B 下逃逸的 guard 可能一直观察不到，检查器漏报就无从发现 |
+| **J4** | 围栏出口审计 | A. 新增 `ViolationKind` `FENCE_ESCAPE`：围栏出口时根对象计数没回到入口值即违例，按 `UNCHECKED_OOB` 先例记为“编译期证明与运行期观测不一致”，计入 `BAD`。B. 不审计，只靠之后对根对象的冲突操作报 `RUNTIME_BORROW_VIOLATION`（guard 逃出后若根对象再无冲突操作，则看不到） | **A**：`E0227` 是 L0 规则，B 下逃逸的 guard 可能一直观察不到，检查器漏报就无从发现。`FENCE_ESCAPE` 与 `UNCHECKED_OOB` 一样只是 `jrt` 内部的违例种类（`UNCHECKED_OOB` 只在 `jrt.ts:26` 定义，规范没有登记），**不改规范** |
 | **J5** | 域结束是否进 `run.ts` | A. 本片只在 `jrt_tests` 里调用 `destroyHandleTable`，`run.ts` 不模拟域结束。B. `run.ts` 每个单元结束时调用 | **A**：域结束的完整顺序在 `next/03` §12，涉及 `@tls static`、`FiberLocal`，不在本段；合法程序在域结束时计数必为 0，B 只会多出一个永远走不到的分支 |
 | **J6** | 运行期借用类型集何时实现 | A. Batch 3 实现推导事实（`effect_inferencer`）与工具层“动态集 ⊆ 静态集”对比。B. 本片只写设计（§2.11），事实随阶段 4 的 C 后端实现 | **B**：`jrt` 不消费它、今天没有消费方；A 产出一个无人使用的事实。若用户希望 L0 的这条现在就有校验，取 A |
 | **J7** | `async` 语料 | A. `W0201-N6`、`P2`、`P3` 继续 `skip`，理由改为 `async`；Batch 1 把 `P2`、`P3` 的非 `async` 函数拆成新正例真跑。B. 三条原样继续 `skip`，只改理由 | **A**：`P2`、`P3` 的 `ret`、`cap`、`store`、`local` 等函数不依赖 `async`，拆出来就能执行 |
@@ -749,3 +774,31 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | m2 | §9 各批的 `patch_census` 预期 | “新增成员一律 `private readonly`，`K` 不计”只是正则的口径。`htab`、`minorEvents` 确实是新增的运行期状态，只是放在 `Runtime` 里，这是合理的 | 改成如实写：`K` 按正则不计；新增的运行期状态有 `htab`、`minorEvents`、构造选项，都在 `Runtime` 实例上，不是跨调用的侧信道。不要把“全 0”写成没有新增状态的证据 |
 | m3 | §9 B1-M7 | C15 写回按 S-7 第 7 条对程序不可观察，所以这一刀只能靠 `jrt` 内部状态断言来区分 | 写明这一点，可以接受；另外写明成对探针“命名槽位观测 vs 临时值观测”锁的是结果一致，不是写回本身 |
 | m4 | §2.4 / §2.7.2 | `is_borrowed()` 同样会规范化写回，它也是 M1 的入口之一 | 并入 M1 一起写 |
+
+---
+
+## 附录 B：v2 修订对照（`claude-code`，2026-11-15）
+
+- **基准：** `29bf4823`（`compiler/` 与 v1 基准 `15aa486d` 相同）。正文直接改写为 v2，附录 A 原样保留。
+- **前提核实：** 评审探针 `r1_stale_weak_in_fenced_root.jn` 在 `29bf4823` 上 `jenny check` 零诊断通过（检查器接受，M1 的反例成立）；`jrt.ts:577` `exit` 的顺序是先 `tend` 后逆序析构本层单元（m1 的审计顺序据此写）。
+
+### B.1 Major
+
+| 项 | 改了什么 | 在哪里 |
+| :- | :--- | :--- |
+| **M1** | C15 写回改走新增的内部原语 `normalizeWeakSlot`：只把位置末端换成 `null`，不过 `writeGate`，不析构旧值，不 `gen++`；`get`、`get_mut`、`is_borrowed()` 三个入口都用它（并入 m4）。登记在 §2.7.2 “不接入”一栏并写理由（S-7 第 5、7 条）；FC-16 的源码扫描认得它，另加反向测试；矩阵加格 `F-C15`（围栏根对象里的失效弱柄被只读观测：`false` / `Inv`，没有 `RBV`）；加撤回变异 B2-M8（写回改走 `lwrite`，`F-C15` 变红） | §2.4（表与“C15 写回走专用的内部原语”段）、§2.7.2 表与“防漏”段、§5.1 新增行、§6 FC-16、§7.3 补充格、§9 Batch 2 先红与 B2-M8 |
+| **M2** | §3.1 的 `E0106` 一行按通道拆成两行：围栏通道 `RBV`（在写入处，依据 S-11，经 RF-6 的 `root` 回指与 `writeGate` 得出）；句柄通道无内存后果（guard 的 `at` 指向表项对象单元，`rbc` 为 0）。`NV-10` 拆成 `NV-10a`（围栏，归 Batch 2）与 `NV-10b`（句柄，归 Batch 1）。§2.1 第 2 条改写：这里的 `RBV` 来自运行期计数的语义，不是复判 `E0106` | §2.1 第 2 条、§3.1、§7.4、§9 两批的先红 |
+
+### B.2 Minor
+
+| 项 | 改了什么 | 在哪里 |
+| :- | :--- | :--- |
+| **m1** | 写明 `exit` 的顺序：① `tend` 本层临时；② 本层单元逆序析构（围栏内局部 guard 解锁）；③ 然后才审计根对象计数。穿过围栏的 `unwindTo` 逐层 `exit`，同一顺序。矩阵加 `F-EXIT-1`（`return g.v`）、`F-EXIT-2`（`break` / `continue` 穿过围栏），期望没有 `FENCE_ESCAPE`；加撤回变异 B2-M9（审计挪到析构前，两格变红）；FC-17 写明“不允许在析构前审计” | §2.7.1“审计在本层析构之后”、§6 FC-17、§7.3 补充格、§9 B2-M9 |
+| **m2** | 三批的 `patch_census` 预期都改成如实写：各项按正则计数为 0，`K` 不计 `private readonly` 只是正则口径；逐批列出新增的运行期状态（B1：`htab`、`minorEvents`、构造选项；B2：`Cell.rbc`、`Loc.root`、作用域上的 `fence` 令牌；B3：表的销毁期状态），都在 `Runtime` 的运行期模型上，不是跨调用侧信道。§0 第 5 条同步改写 | §0 第 5 条、§9 三批 |
+| **m3** | B1-M7 写明只能靠 `jrt` 内部状态断言（观测后槽位里是 `null`）区分；成对探针锁的是结果一致，不锁写回本身 | §2.4 末段、§9 B1-M7 |
+| **m4** | 并入 M1：`is_borrowed()` 与 `get` / `get_mut` 一样经 `normalizeWeakSlot` 写回 | §2.4 表、M1 的各处 |
+
+### B.3 其他
+
+- §10 J4 补一句：`FENCE_ESCAPE` 与 `UNCHECKED_OOB` 同为 `jrt` 内部的违例种类，不改规范（评审 A.1 的核实结论）。
+- 没有采纳或有偏差的地方：无。范围没有缩小，§8 的 41 条去向、§10 的 J1～J8 不变，等 v2 一起交用户裁定。
