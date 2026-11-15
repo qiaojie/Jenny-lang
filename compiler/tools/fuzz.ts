@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome } from "../src/backend/js/corpus.ts";
+import { isBad, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome } from "../src/backend/js/corpus.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
 import { printModule } from "../src/frontend/ast_printer.ts";
 import { TyCoverageError } from "../src/verify/ty_coverage.ts";
@@ -498,14 +498,14 @@ function evaluate(u: Unit): Eval {
     for (let k = 0; k < VARIANTS; k++) {
       const o = drive(ld, decl, d, k);
       outcomes.push(o);
-      if (BAD.has(o.kind)) return done(o);
+      if (isBad(o)) return done(o);
       if (o.kind === "illtyped" && ill === null) ill = o;
     }
   }
   for (const t of ld.tests) {
     const o = runOne(ld, t.name, t.fn);
     outcomes.push(o);
-    if (BAD.has(o.kind)) return done(o);
+    if (isBad(o)) return done(o);
     if (o.kind === "illtyped" && ill === null) ill = o;
   }
   return done(null);
@@ -514,7 +514,8 @@ function evaluate(u: Unit): Eval {
 function whyUnverified(outcomes: readonly TestOutcome[]): string[] {
   if (outcomes.length === 0) return ["无运行"];
   const passed = new Set(outcomes.filter((o) => o.kind === "pass").map((o) => o.name));
-  return [...new Set(outcomes.filter((o) => !passed.has(o.name)).map((o) => o.kind))].sort();
+  // 台账 D103：依赖外部桩结果的 READ_UNINIT 单列成“外部桩”，不混进 violation
+  return [...new Set(outcomes.filter((o) => !passed.has(o.name)).map((o) => (o.viaExtern === true ? "外部桩" : o.kind)))].sort();
 }
 
 function withMain(u: Unit, mainName: string, text: string): Unit {

@@ -20,7 +20,7 @@
 // 退出码：健全性缺陷（内存或类型）非 0 即为 1。
 // ============================================================================
 
-import { BAD, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome, type Verdict } from "../src/backend/js/corpus.ts";
+import { isBad, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome, type Verdict } from "../src/backend/js/corpus.ts";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { collectDecls, dependencyInputs, drive, load, runOne, type TestOutcome } from "../src/backend/js/run.ts";
@@ -110,7 +110,7 @@ function main(argv: readonly string[]): number {
     console.log("❌ 内存健全性缺陷（检查器接受，参考执行报违例或泄漏）：");
     for (const r of cell.soundness) {
       console.log(show(r));
-      for (const o of r.outcomes) if (BAD.has(o.kind)) console.log(`      ${o.detail}`);
+      for (const o of r.outcomes) if (isBad(o)) console.log(`      ${o.detail}`);
     }
   }
   if (cell.typeSoundness.length > 0) {

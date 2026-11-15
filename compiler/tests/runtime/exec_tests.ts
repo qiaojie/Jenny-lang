@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
+import { isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
 import type { Value } from "../../runtime/jrt.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -1194,6 +1195,76 @@ test("D59：--unchecked 绕过检查器把程序送进 jrt；unrunnable、illtyp
   assert.deepEqual(decl.json!.outcomes, []);
   assert.equal(decl.json!.unsupported.length, 1);
   assert.equal(decl.code, 1);
+});
+
+// ---- D103：外部函数桩的结果不是抽象机里真实存在的值，依赖它的 READ_UNINIT 不判违例 ----------------
+
+const D103_STUB = (tailRead: string): string => `
+import c "libm.so" as m
+fn t() -> f64 {
+  var y: f64 = 0.0
+  y = m.sqrt(4.0)
+  val b: f64 = own y
+  ${tailRead}
+  return y
+}
+fn u() -> f64 {
+  var y: f64 = 0.0
+  y = 4.0 * 0.5
+  val b: f64 = own y
+  ${tailRead}
+  return y
+}
+`;
+
+test("D103：桩结果读出的 READ_UNINIT 标 viaExtern，差分口径不算违例、单元归入未验证；同形的非桩程序照常干净", () => {
+  const ld = compile(D103_STUB("val k: f64 = b"));
+  const stub = run(ld, "t");
+  assert.equal(stub.kind, "violation");
+  assert.match(stub.detail, /READ_UNINIT/);
+  assert.equal(stub.viaExtern, true);
+  assert.equal(isBad(stub), false);
+  assert.equal(unitOutcome([stub]), "unverified");
+  // 同一函数别的输入组恰好通过，单元仍是未验证，不算干净
+  assert.equal(unitOutcome([stub, { name: "t", kind: "pass", detail: "" }]), "unverified");
+  // 对照：把桩换成普通算术，同一结构的程序运行通过，viaExtern 不出现
+  const plain = run(ld, "u");
+  assert.equal(plain.kind, "pass");
+  assert.equal(plain.viaExtern, undefined);
+  assert.equal(unitOutcome([plain]), "clean");
+});
+
+test("D103：不笼统放宽 READ_UNINIT——没调过桩的 READ_UNINIT、调过桩之后的其他违例种类都照常判违例", () => {
+  const ld = compile(D103_STUB("val k: f64 = b"));
+  const rt = ld.rt;
+  // 没调过桩的真 READ_UNINIT：直接用 jrt 造一个未初始化槽再读
+  const bare = runOne(ld, "bare", () => {
+    const x = rt.decl("x", undefined, true, "t.jn:1");
+    return rt.read(x, "t.jn:2");
+  });
+  assert.equal(bare.kind, "violation");
+  assert.match(bare.detail, /READ_UNINIT/);
+  assert.equal(bare.viaExtern, undefined);
+  assert.equal(isBad(bare), true);
+  assert.equal(unitOutcome([bare]), "bad");
+  // 同一次运行里调过桩，但违例是别的种类（READ_MOVED）：仍判违例
+  const other = runOne(ld, "other", () => {
+    rt.extern("m.sqrt", [], "t.jn:3");
+    const x = rt.decl("x", { k: "int", v: 1n, t: "i64" } as unknown as Value, true, "t.jn:4");
+    rt.move(x, "t.jn:5");
+    return rt.read(x, "t.jn:6");
+  });
+  assert.equal(other.kind, "violation");
+  assert.match(other.detail, /READ_MOVED/);
+  assert.equal(other.viaExtern, undefined);
+  assert.equal(isBad(other), true);
+  // 桩的调用计数只在调过桩的那次运行之后为真：上一次运行调桩不影响下一次
+  const later = runOne(ld, "later", () => {
+    const x = rt.decl("x", undefined, true, "t.jn:7");
+    return rt.read(x, "t.jn:8");
+  });
+  assert.equal(later.viaExtern, undefined);
+  assert.equal(isBad(later), true);
 });
 
 console.log(`\n${passed} passed`);

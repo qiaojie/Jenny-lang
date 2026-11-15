@@ -95,6 +95,12 @@ export interface TestOutcome {
   readonly name: string;
   readonly kind: "pass" | "fail" | "violation" | "leak" | "fault" | "unrunnable" | "timeout" | "illtyped";
   readonly detail: string;
+  /**
+   * 台账 D103：违例是 `READ_UNINIT`，且这次运行在违例之前调过外部函数桩（`rt.extern`，返回 `undefined`）。桩的结果不是抽象机里真实存在的值，
+   * 读它报未初始化是桩的产物，不是程序的内存违例；差分工具（`corpus.ts` 的 `isBad`）据此把这次运行归入“未验证”。`kind` 仍是 `violation`
+   * （`jenny run` 照旧报告）。只覆盖 `READ_UNINIT`：其他违例种类、没调过桩的运行里的 `READ_UNINIT` 都照常判违例。
+   */
+  readonly viaExtern?: true;
 }
 
 export interface Loaded {
@@ -124,6 +130,7 @@ export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: Loade
 export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const rt = ld.rt;
   const mark = rt.mark();
+  const externBefore = rt.externCalls;
   try {
     const r = fn();
     if (r !== null && typeof r === "object" && "k" in r && r.k === "res" && !r.ok) {
@@ -131,7 +138,10 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     }
     rt.discard(r, "<驱动>");
   } catch (e) {
-    if (e instanceof Violation) return { name, kind: "violation", detail: e.message };
+    if (e instanceof Violation) {
+      const viaExtern = e.kind === "READ_UNINIT" && rt.externCalls > externBefore;
+      return viaExtern ? { name, kind: "violation", detail: e.message, viaExtern: true } : { name, kind: "violation", detail: e.message };
+    }
     if (e instanceof Fault) return { name, kind: "fault", detail: e.message };
     if (e instanceof TestFail) return { name, kind: "fail", detail: e.message };
     if (e instanceof StepLimit) return { name, kind: "timeout", detail: e.message };

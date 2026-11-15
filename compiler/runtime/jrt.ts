@@ -3908,10 +3908,17 @@ export class Runtime {
     return (f as (...a: Value[]) => Value)(...args);
   }
 
+  /**
+   * 外部函数桩调用次数（台账 D103）：桩返回 `undefined`，不是抽象机里真实存在的值；`undefined` 绑进槽会被记成 uninit，
+   * 之后读它报 `READ_UNINIT`。运行归类（`runOne`）靠这个计数判断一次违例是否发生在调过桩的运行里。
+   */
+  externCalls = 0;
+
   /** 外部函数桩（R0 §3 末行、G5）：校验实参可读，返回 void */
   extern(name: string, args: readonly Value[], site: string): Value {
     for (const a of args) this.val(a, site);
     void name;
+    this.externCalls += 1;
     return undefined;
   }
 }

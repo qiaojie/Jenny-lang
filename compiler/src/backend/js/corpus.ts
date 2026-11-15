@@ -167,15 +167,27 @@ export const MEMORY_CODES = new Set([
 export const BAD: ReadonlySet<string> = new Set(["violation", "leak"]);
 
 /**
+ * 一次运行是否算内存违例：`BAD` 类且不是桩的产物。台账 D103：外部函数桩返回 `undefined`，不是抽象机里真实存在的值，
+ * 依赖它的 `READ_UNINIT` 不判违例（`TestOutcome.viaExtern`），这样的运行既不是干净也不是缺陷，单元归入“未验证”。
+ * 判据只有这一条：违例种类是 `READ_UNINIT` 且同一次运行里先调过桩；其余违例、没调过桩的 `READ_UNINIT` 都照常判违例。
+ */
+export function isBad(o: TestOutcome): boolean {
+  return BAD.has(o.kind) && o.viaExtern !== true;
+}
+
+/**
  * 单元的执行结论（2026-10-29 独立复验 M1；2026-10-30 验收 M6 增 "illtyped"）：任一运行
  * 违例或泄漏为 "bad"（内存健全性缺陷）；任一运行 illtyped 为 "illtyped"（类型健全性缺陷，
  * 检查器接受但参考执行报类型混淆）；否则每个函数与测试至少有一次运行为 pass 才为 "clean"；
- * 其余（含无任何运行）为 "unverified"
+ * 其余（含无任何运行）为 "unverified"；任一运行依赖外部桩结果（`viaExtern`，台账 D103）也是 "unverified"
  */
 export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "illtyped" | "clean" | "unverified" {
-  if (outcomes.some((o) => BAD.has(o.kind))) return "bad";
+  if (outcomes.some(isBad)) return "bad";
   if (outcomes.some((o) => o.kind === "illtyped")) return "illtyped";
   if (outcomes.length === 0) return "unverified";
+  // 台账 D103：任一运行的违例依赖外部桩结果（viaExtern）——这个单元的行为不能由参考执行确认，不算干净，也不是缺陷；
+  // 别的输入组恰好通过也不改变这一点（桩的结果没有真实值，通过的那几组只是没走到桩）
+  if (outcomes.some((o) => o.viaExtern === true)) return "unverified";
   const passed = new Map<string, boolean>();
   for (const o of outcomes) passed.set(o.name, (passed.get(o.name) ?? false) || o.kind === "pass");
   return [...passed.values()].every((p) => p) ? "clean" : "unverified";
