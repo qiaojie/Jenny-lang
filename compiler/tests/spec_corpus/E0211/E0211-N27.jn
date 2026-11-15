@@ -1,0 +1,8 @@
+// case: E0211-N27
+// spec: core/02 §2.1、§3.1 第 4 条（台账 D114，R3-B）：未定泛型 T（无约束）的具名位置传给 own 形参必须写 own；`<T: TrivialCopy>` 才不写（W0203-P2）
+// expect: E0211
+// mode: run
+// milestone: M2
+
+fn hold<U>(own x: U) -> i64 { return 1 }
+fn bad<T>(own a: T) -> i64 { return hold(a) }

@@ -1,0 +1,23 @@
+// case: W0203-N1
+// spec: core/02 §2.1（台账 D114，R3-B）：TrivialCopy 的具名位置写了 own 是空操作，报 W0203；值按位复制，位置仍是 Alive，之后照常可用，运行结果与不写 own 相同
+// expect: W0203
+// mode: run
+// milestone: M2
+
+struct Sc { a: i64 }
+fn bump_i(own x: i64) -> i64 {
+  x = x + 1
+  return x
+}
+fn bump_s(own x: Sc) -> i64 {
+  x.a = 50
+  return x.a
+}
+fn run() {
+  val n: i64 = 3
+  var s: Sc = Sc { a: 1 }
+  assert(bump_i(own n) == 4)
+  assert(n == 3)
+  assert(bump_s(own s) == 50)
+  assert(s.a == 1)
+}

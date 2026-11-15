@@ -187,7 +187,7 @@ fn f(v: Vec<i64>) -> i64 {
     `
 fn check_err_channels() -> i64 {
   var v: Vec<i64> = Vec.new()
-  v.push(own 42)
+  v.push(42)
   val c1: i64 = match v.get(5) {
     ok(x) -> x
     err(BoundsError.OutOfBounds) -> BoundsError.OutOfBounds.error_code()
@@ -315,7 +315,7 @@ test("T10 SlotBuf<T> / SlotPut<T> 结构化谓词与 put/take/is_occupied/len/ca
     checkCodes(`
 fn slot_ops() -> i64 {
   var b: SlotBuf<i64> = SlotBuf.new(2)
-  val i0: isize = match b.put(own 10) {
+  val i0: isize = match b.put(10) {
     SlotPut.Placed(index) -> index
     SlotPut.Full(evicted) -> -1
   }
@@ -333,11 +333,11 @@ fn slot_ops() -> i64 {
     `
 fn slot_ops_exec() -> i64 {
   var b: SlotBuf<i64> = SlotBuf.new(1)
-  val i0: isize = match b.put(own 10) {
+  val i0: isize = match b.put(10) {
     SlotPut.Placed(index) -> index
     SlotPut.Full(_) -> -1
   }
-  val full_ev: i64 = match b.put(own 99) {
+  val full_ev: i64 = match b.put(99) {
     SlotPut.Placed(_) -> 0
     SlotPut.Full(evicted) -> evicted
   }

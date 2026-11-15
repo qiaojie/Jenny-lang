@@ -1411,7 +1411,9 @@ export class JsGen {
               ? `a${i}`
               : this.resolveType(p.type)?.kind === "TypeSlice"
                 ? `rt.demote(a${i}, ${this.site(p.span)})`
-                : `rt.stabilize(a${i}, ${this.site(p.span)})`;
+                : p.mode === "own" && !p.isSelf
+                  ? `rt.stabilizeOwn(a${i}, ${this.site(p.span)})` // D114：调用点不写 own 的平凡值实参按位复制入槽
+                  : `rt.stabilize(a${i}, ${this.site(p.span)})`;
       // 物化后的槽（demote/stabilize/use 产物）归槽所有；loc 值析构为 no-op，置真安全
       const owns = s !== null || tsAllScalar || owned || (p.mode !== "mut" && !p.isSelf);
       this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${owns}, ${this.site(p.span)});`);

@@ -162,7 +162,7 @@ test("T12 for 结束后修改容器合法", () => {
   for x in v {
     print(x.n)
   }
-  v.push(own e)
+  v.push(e)
 }`);
 });
 

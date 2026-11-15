@@ -78,6 +78,7 @@ export type SemaCode =
   | "E0225_COPY_CAPTURE_NOT_COPYABLE"
   | "E0226_DROP_HOOK_ON_VIEW_TYPE"
   | "W0201_GUARD_ESCAPE"
+  | "W0203_REDUNDANT_OWN"
   | "E0227_RCHECK_GUARD_ESCAPES_FENCE"
   | "W0202_FLOW_IMPL_WIDENED";
 
@@ -105,6 +106,7 @@ const FIX: Record<SemaCode, string> = {
   E0225_COPY_CAPTURE_NOT_COPYABLE: "copy 捕获只收 TrivialCopy / SharedValue 值（视图不算）。改用默认借用捕获 [x]、own 捕获，或在闭包外先取可拷贝的副本。",
   E0226_DROP_HOOK_ON_VIEW_TYPE: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。把字段换成拥有值类型（如 String）。",
   E0227_RCHECK_GUARD_ESCAPES_FENCE: "`rcheck` 产出的普通对象 guard（以及装着它的结构体 / 元组 / 枚举 / 数组、捕获它的闭包）不能离开围栏：不能 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（含管道左端、`own self` 接收者），`@safe` 不豁免（next/05 §5.2）。只在围栏内使用；需要跨函数或入容器持有时改用 `handle T`。",
+  W0203_REDUNDANT_OWN: "去掉 own：`own` 只用来从具名位置移走 NeedsDrop 的值（或未定泛型 T）；TrivialCopy、视图、临时值按值传递，多写的 own 是空操作，位置照常可用。",
   W0201_GUARD_ESCAPE: "句柄 guard 逃出了词法可判的借用区间（返回、存入更长寿的位置、被闭包捕获或跨 .await 存活）：改成在区间内用完，或在函数上写 @safe(\"申明 guard 寿命为什么安全\")（申明文字必填，next/05 §5.2）。",
   W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
@@ -127,6 +129,7 @@ const E0221 = "E0221_DROP_NOTHING_TO_RELEASE";
 const E0225 = "E0225_COPY_CAPTURE_NOT_COPYABLE";
 const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
 const W0201 = "W0201_GUARD_ESCAPE";
+const W0203 = "W0203_REDUNDANT_OWN";
 const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
 const W0202 = "W0202_FLOW_IMPL_WIDENED";
 
@@ -488,6 +491,43 @@ class Checker {
       cur = cur.inner;
     }
     return { owned, expr: cur };
+  }
+
+  /**
+   * `own` 的作用对象（core/02 §2.1，R3-B；台账 D114）：`own` 是“从具名位置移走一个有析构义务的值”的动词，只作用于
+   * **具名位置（绑定、字段、元素）∧ NeedsDrop**（`UniqueMove`、`SharedValue`、带 `drop` 钩子的类型及装着它们的复合类型）
+   * 或未定泛型 `T`（`classify` 把无约束的 `T` 判为 unique）。TrivialCopy、视图、临时值（字面量、构造表达式、调用返回值、区间切片、
+   * 用户下标算符的结果）按值传递，不写 `own`。按存储分类判，不按语法形状或具体类型名判。
+   * 这是“要不要写 own”的唯一判定处：调用实参、字面量字段、`val y = own x`、`return own x` 都经它。
+   */
+  private ownMoves(e: BcExpr): boolean {
+    if (!this.isPlaceExpr(e)) return false;
+    const ty = this.tyOf(e);
+    // 位置类型解析不到：判不了，按移交（保持“要求写 own”的旧口径），经 skip() 记能力缺口
+    if (ty === null) { skip("own-target", "capability", `${e.span.file}:${e.span.startLine}`); return true; }
+    // gc / shared / arena 等未放开的构造器在 CoreType 里记 unknown：存储类不可靠，同样保持旧口径
+    if (deferredIn(ty)) return true;
+    // `rcheck` 围栏取值叶子（`v[i]`、`o.f`）的静态类型是元素类型，值本身是 guard（UniqueMove，next/05 §5.2）：必须写 own。
+    // 擦除为 `dyn` / `heap dyn`（ToDyn / ToHeapDyn）的位置上 own 不是空操作：own 的值是语句级临时，`val d: dyn T = own g` 报 E0207，
+    // 去掉 own 则 d 借用 g 本身（core/03 §3.4）。这两类保持旧口径，不按“多写 own”处理（交验收线裁定，见任务日志）
+    if (e.src?.coerce?.some((c) => c.kind === "RcheckGuard" || c.kind === "ToDyn" || c.kind === "ToHeapDyn") === true) return true;
+    // 类型里还有存储类判不了的成分（泛型复合 `W<U>`、模型里没有的外部类型名）：`storageClass` 对它们回落 trivial，不可靠，保持旧口径；
+    // 裸的类型形参 `T` 由 classify 按界精确判（无界 unique、`T: TrivialCopy` trivial），不在此列
+    const bareParam = ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name);
+    if (!bareParam && hasUnknown(this.model, ty, this.curTypeParams)) return true;
+    // 视图（str、[]T、只含视图字段的结构体）的存储类是 trivial，不另判 isViewTy：泛型 `T` 可能被视图实例化（viewParams），
+    // 但定义处的未定 `T` 按 unique 要求写 own（core/02 §1 收口裁定 K1）；带 drop 钩子的视图类型是 E0226 的错误程序，不在这里改它的判定
+    return this.classify(ty) !== "trivial";
+  }
+
+  /**
+   * 显式写出的 `own` 落在不会移交的对象上（TrivialCopy / 视图 / 临时值）：空操作，报 W0203，调用方改走“不带 own”的路径——
+   * 值照常复制或原地构造，具名位置仍是 Alive，不记 Moved。返回 true 表示已按空操作处理。
+   */
+  private redundantOwn(cur: BcExpr, span: SourceSpan): boolean {
+    if (this.ownMoves(cur)) return false;
+    this.err(W0203, span, `多写的 own：${this.isPlaceExpr(cur) ? "可平凡复制的值或视图" : "临时值"}按值传递，不需要 own（空操作，位置之后照常可用）`);
+    return true;
   }
 
   /** 形参的绑定：函数形参与闭包形参共用这一处（台账 D53：闭包形参此前没有绑定，体内同名引用解析到外层绑定） */
@@ -1428,7 +1468,13 @@ class Checker {
    * 纯路径按复制规则，其余只检查内部调用。
    */
   private consumeInit(expr: BcExpr, consuming: boolean, destTy: CoreType | null = null): void {
-    const peeled = this.peelOwn(expr);
+    let peeled = this.peelOwn(expr);
+    // D114：`val y = own x` / `val own y = x` 里多写的 own 是空操作（W0203），按复制处理
+    if ((consuming || peeled.owned) && this.redundantOwn(peeled.expr, expr.span)) {
+      expr = peeled.expr;
+      peeled = { owned: false, expr };
+      consuming = false;
+    }
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
     else if (this.toDyn(expr) !== null || (destTy !== null && this.isDynTy(peelNullable(destTy)))) this.checkExpr(expr);
     // 用户下标算符的操作数是调用实参。rootPath 会把它收成容器本身，copyPlace 就不再看 own。
@@ -1457,8 +1503,11 @@ class Checker {
     if (!skipView) this.checkRetView(value, span);
     const peeled = this.peelOwn(value);
     if (peeled.owned) {
-      this.ownPlace(peeled.expr);
-      return;
+      if (!this.redundantOwn(peeled.expr, value.span)) {
+        this.ownPlace(peeled.expr);
+        return;
+      }
+      value = peeled.expr; // D114：多写的 own 是空操作（W0203），按不带 own 的 return 处理
     }
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
@@ -2680,7 +2729,24 @@ class Checker {
     const nested = (): void => {
       if (this.rootPath(eff.expr) === null) this.checkExpr(eff.expr);
     };
+    // 只读传参：同一调用里先查 mut 预约冲突，再求值，再记只读预约（值按位复制 / retain / 视图复制，位置不动）
+    const readArg = (): void => {
+      // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
+      if (this.reserveConflict(eff.expr, "read", arg.span)) return;
+      this.checkExpr(eff.expr);
+      this.reserveOriginRoots(eff.expr);
+      this.reserveAdd(eff.expr, "read");
+    };
     if (param.mode === "own") {
+      // D114（core/02 §2.1，R3-B）：own 只作用于具名位置上的 NeedsDrop 值或未定泛型 T；其余（TrivialCopy、视图、临时值）按值传递，
+      // 不要求写 own，多写的 own 是空操作（W0203）。`mut` 实参传给 own 形参仍是写法错误，走下面的 E0211
+      if (eff.mode !== "mut" && !this.ownMoves(eff.expr)) {
+        if (eff.mode === "own") this.redundantOwn(eff.expr, arg.span);
+        // 值照样交给 own 形参：装着 guard 的临时值（`Hold { slot: g }`）逃出词法区间的判定与写不写 own 无关
+        this.noteGuardOwnArg(eff.expr, arg.span);
+        readArg();
+        return;
+      }
       if (eff.mode !== "own") {
         if (this.alreadyMoved(eff.expr)) this.err(E0201, arg.span, "实参已移交");
         else this.err(E0211, arg.span, `调用 own 形参 ${param.name} 必须写 own`);
@@ -2726,11 +2792,7 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
-    // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
-    if (this.reserveConflict(eff.expr, "read", arg.span)) return;
-    this.checkExpr(eff.expr);
-    this.reserveOriginRoots(eff.expr);
-    this.reserveAdd(eff.expr, "read");
+    readArg();
   }
 
   /**
@@ -2753,6 +2815,12 @@ class Checker {
         cur = cur.inner;
       }
       const span = slot.span ?? cur.span;
+      // D114：多写的 own（TrivialCopy / 视图 / 临时值）是空操作，W0203，按不带 own 的字段初始化处理
+      if (owned && this.redundantOwn(cur, slot.span ?? slot.expr.span)) {
+        this.consumeInit(cur, false);
+        this.reserveOriginRoots(cur);
+        continue;
+      }
       if (owned) {
         if (!this.reserveConflict(cur, "own", span)) this.ownHitsMutReserve(cur, span);
         this.ownPlace(cur);

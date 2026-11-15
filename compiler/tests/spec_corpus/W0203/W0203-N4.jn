@@ -1,0 +1,25 @@
+// case: W0203-N4
+// spec: core/02 §3.1 第 4 条（台账 D114，R3-B）：字面量字段、元组、数组元素、`val y = own x`、`return own x`、`new heap own n`、管道左端里 TrivialCopy 位置上的 own 都是空操作，各报一次 W0203；位置之后照常可用
+// expect: W0203
+// mode: run
+// milestone: M2
+
+struct Sc { a: i64 }
+struct W { f: i64, g: Sc }
+fn id(own x: i64) -> i64 { return x }
+fn ret(n: i64) -> i64 { return own n }
+fn run() {
+  val n: i64 = 3
+  val sc: Sc = Sc { a: 1 }
+  val w: W = W { f: own n, g: own sc }
+  val t: (i64, Sc) = (own n, own sc)
+  val arr: [2]i64 = [own n, own n]
+  val y: i64 = own n
+  val h: heap i64 = new heap own n
+  val k: i64 = own n |> id()
+  assert(w.f + w.g.a == 4)
+  assert(arr[0] + y + k == 9)
+  assert(ret(n) == 3)
+  assert(n == 3)
+  assert(sc.a == 1)
+}

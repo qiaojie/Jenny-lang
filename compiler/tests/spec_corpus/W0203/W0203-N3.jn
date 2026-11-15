@@ -1,0 +1,15 @@
+// case: W0203-N3
+// spec: core/02 §2.1（台账 D114，R3-B）：只读形参、mut 形参上的 TrivialCopy 位置没有可移交的所有权，起点上 own 报 E0211“只是借用”；own 是空操作之后改报 W0203，值照常复制
+// expect: W0203
+// mode: run
+// milestone: M2
+
+fn id(own x: i64) -> i64 { return x }
+fn ro(n: i64) -> i64 { return id(own n) }
+fn mu(mut n: i64) -> i64 { return id(own n) }
+fn run() {
+  var m: i64 = 8
+  assert(ro(m) == 8)
+  assert(mu(mut m) == 8)
+  assert(m == 8)
+}

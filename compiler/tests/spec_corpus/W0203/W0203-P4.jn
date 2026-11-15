@@ -1,0 +1,22 @@
+// case: W0203-P4
+// spec: core/02 §2.1（台账 D114，R3-B）：内建方法的 own 形参（Vec.push / Vec.insert / SlotBuf.put）收可平凡复制的具名位置与临时值时不写 own，入槽按值复制，之后改源绑定不影响容器里的值（SlotBuf.put 起点上直接存位置引用，临时值释放后 UAF）
+// expect: -
+// mode: run
+// milestone: M2
+
+fn run() {
+  var v: Vec<i64> = Vec.new()
+  var n: i64 = 5
+  v.push(n)
+  v.insert(0, n)
+  v.insert(1, 7)
+  var b: SlotBuf<i64> = SlotBuf.new(2)
+  val i0: isize = match b.put(n) {
+    SlotPut.Placed(index) -> index
+    SlotPut.Full(_) -> -1
+  }
+  n = 9
+  assert(v[0] == 5 && v[1] == 7 && v[2] == 5)
+  assert(i0 == 0)
+  assert(b.take(0) is some(x))
+}

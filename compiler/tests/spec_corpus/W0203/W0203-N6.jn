@@ -1,0 +1,20 @@
+// case: W0203-N6
+// spec: core/02 §2.1（台账 D114，R3-B）：带 drop 钩子的结构体是 NeedsDrop，具名位置要写 own（写了正常、之后 Moved）；纯标量结构体、同形的无钩子类型写 own 才是 W0203。本例的两个调用用同形的两种类型对照，只有无钩子的那个报 W0203
+// expect: W0203
+// mode: run
+// milestone: M2
+
+struct Plain { a: i64 }
+struct Hook { a: i64 }
+impl Hook {
+  fn drop(own self) -> void {}
+}
+fn take_p(own p: Plain) -> i64 { return p.a }
+fn take_h(own h: Hook) -> i64 { return h.a }
+fn run() {
+  val p: Plain = Plain { a: 1 }
+  val h: Hook = Hook { a: 2 }
+  assert(take_p(own p) == 1)
+  assert(p.a == 1)
+  assert(take_h(own h) == 2)
+}

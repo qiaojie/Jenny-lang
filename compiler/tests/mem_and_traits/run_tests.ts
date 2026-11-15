@@ -59,7 +59,7 @@ test("std.mem.swap / replace / take 运行期语义与 UniqueMove 单次析构�
       mem.swap(mut a, mut b)
       assert(a == 20 && b == 10)
 
-      val prev: i64 = mem.replace(mut a, own 99)
+      val prev: i64 = mem.replace(mut a, 99)
       assert(prev == 20 && a == 99)
 
       var opt: String? = String.from_str("jenny")
@@ -76,7 +76,7 @@ test("std.mem.swap / replace / take 运行期语义与 UniqueMove 单次析构�
       mem.swap(mut r1, mut r2)
       assert(r1.id == 2 && r2.id == 1)
 
-      val old_r: BoxedRes = mem.replace(mut r1, own BoxedRes { id: 3 })
+      val old_r: BoxedRes = mem.replace(mut r1, BoxedRes { id: 3 })
       assert(old_r.id == 2 && r1.id == 3)
     }
   `);

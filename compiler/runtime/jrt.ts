@@ -107,6 +107,8 @@ export class Cell {
   dead = false;
   /** 语句级右值临时（自定义 @operator("[]") 或区间切片产出）：rt.use 时移出而非复制 */
   rval = false;
+  /** `rt.tmp` 产出的语句级临时（纯右值，没有具名位置）：传给 own 形参时由被调方移出（D114，`stabilizeOwn`） */
+  stmtTemp = false;
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string) {
     this.id = id;
     this.name = name;
@@ -1429,7 +1431,7 @@ export class Runtime {
     const v = this.vecOf(target, site);
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, this.use(item, site), "alive", true, site));
+    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     for (const c of old.cells) {
       c.dead = true;
@@ -1504,7 +1506,7 @@ export class Runtime {
     }
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, this.use(item, site), "alive", true, site));
+    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     for (const c of old.cells) {
       c.dead = true;
@@ -1586,6 +1588,29 @@ export class Runtime {
   stabilize(place: Value, site: string): Value {
     if (isLoc(place) && place.path.length === 0 && place.cell.rval) return this.use(place, site);
     return place;
+  }
+
+  /**
+   * own 形参 / 内建 own 形参的实参取值（core/02 §2.1，D114）：调用点对 TrivialCopy 的具名位置、视图、临时值不写 `own`，实参以位置引用到达，
+   * 与写了 `own` 的 `take` 要得到同样的结果——
+   * - 语句级临时（`rt.tmp` 产出的纯右值，如 `pass_back(new heap Node {…})`、`v.push(mk())`）：非平凡值移出（语句出口不再析构它），平凡值复制；
+   * - 右值临时（`tmpRval`）：`use` 移出；
+   * - 具名位置：平凡值按位复制（own 形参归被调方、可重赋值，位置引用会让被调方的写回到调用方的槽；源保持 Alive）；
+   *   非平凡值保持位置引用（检查器已拒绝不写 own 的具名 NeedsDrop 实参，这里不改它的旧行为）。
+   * 非位置值原样返回。
+   */
+  ownArg(a: Value, site: string): Value {
+    if (!isLoc(a)) return a;
+    if (a.path.length === 0 && a.cell.stmtTemp) return this.take(a, site);
+    if (a.path.length === 0 && a.cell.rval) return this.use(a, site);
+    this.checkLoc(a, site);
+    if (this.storage(this.lread(a, site)) === "trivial") return this.copy(this.lread(a, site));
+    return a;
+  }
+
+  /** own 形参入槽：调用点不写 own 的实参按 `ownArg` 归一（D114）；其余同 `stabilize` */
+  stabilizeOwn(place: Value, site: string): Value {
+    return this.ownArg(place, site);
   }
 
   private viewCells(w: View, site: string): readonly Cell[] {
@@ -1726,6 +1751,7 @@ export class Runtime {
   /** 右值当位置用：放入语句级临时 */
   tmp(v: Value, site: string): Loc {
     const c = new Cell(this.nextId++, "<临时>", v, "alive", true, site);
+    c.stmtTemp = true;
     this.temps.push(c);
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
@@ -3126,9 +3152,11 @@ export class Runtime {
           return base.cells[Number(i.v)] !== null;
         }
         case "put": {
+          // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
+          const item = this.use(this.ownArg(a0, site), site);
           const idx = base.cells.findIndex((c) => c === null);
-          if (idx < 0) return this.enumv("SlotPut", "Full", [a0]);
-          base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, a0, "alive", true, site);
+          if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
+          base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site);
           return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
         }
         case "take": {

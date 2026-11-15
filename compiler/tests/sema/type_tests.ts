@@ -453,7 +453,7 @@ test("T16 mut self 内建方法：own 形参与 var 合法，val 报 E0106", () 
   const ok = checkModuleReport(
     parseSrc(`
 fn f(own v: Vec<i64>) {
-  v.push(own 1)
+  v.push(1)
 }
 fn g() {
   var s: String = String.from_str("a")
@@ -551,13 +551,13 @@ fn f() {
 // C3.7 复验修复（M2 独立复验 M2-1、m-1）
 // --------------------------------------------------------------------------
 
-test("T21 借用绑定按载荷分流：TrivialCopy / SharedValue 载荷在四个产生点都可 own（core/02 §4.1）", () => {
+test("T21 借用绑定按载荷分流：TrivialCopy 载荷不写 own、SharedValue 载荷可 own，四个产生点一致（core/02 §4.1，D114）", () => {
   const cases: [string, string][] = [
-    ["if is / i64", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  if m is some(x) { take(own x) }\n}`],
+    ["if is / i64", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  if m is some(x) { take(x) }\n}`],
     ["if is / String", `fn keep(own s: String) {}\nfn f(m: String?) {\n  if m is some(s) { keep(own s) }\n}`],
-    ["guard is", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  guard m is some(x) else { return }\n  take(own x)\n}`],
-    ["match", `enum Msg { Num(i64), Nop }\nfn take(own n: i64) {}\nfn f(m: Msg) {\n  match m {\n    Msg.Num(x) -> take(own x)\n    Msg.Nop -> {}\n  }\n}`],
-    ["for", `fn take(own n: i64) {}\nfn f(v: Vec<i64>) {\n  for x in v { take(own x) }\n}`],
+    ["guard is", `fn take(own n: i64) {}\nfn f(m: i64?) {\n  guard m is some(x) else { return }\n  take(x)\n}`],
+    ["match", `enum Msg { Num(i64), Nop }\nfn take(own n: i64) {}\nfn f(m: Msg) {\n  match m {\n    Msg.Num(x) -> take(x)\n    Msg.Nop -> {}\n  }\n}`],
+    ["for", `fn take(own n: i64) {}\nfn f(v: Vec<i64>) {\n  for x in v { take(x) }\n}`],
   ];
   for (const [name, src] of cases) {
     const { diagnostics } = checkModuleReport(parseSrc(src).ast);

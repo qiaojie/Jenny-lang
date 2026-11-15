@@ -1,0 +1,32 @@
+// case: W0203-P3
+// spec: core/02 §3.1 第 4 条（台账 D114，R3-B）：字面量字段、元组、数组元素、`val y = x`、`return x`、`new heap n`、管道左端里，TrivialCopy 的具名位置与临时值都不写 own；NeedsDrop 的具名位置仍写 own（`val y = own v`、`new heap own p`、字段 `own v`），写了之后位置 Moved
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Sc { a: i64 }
+struct W { f: i64, g: Sc, v: Vec<i64> }
+fn id(own x: i64) -> i64 { return x }
+fn ret(n: i64) -> i64 { return n }
+fn mkv() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v
+}
+fn run() {
+  val n: i64 = 3
+  val sc: Sc = Sc { a: 1 }
+  val v: Vec<i64> = mkv()
+  val w: W = W { f: n, g: sc, v: own v }
+  val t: (i64, Sc) = (n, sc)
+  val arr: [2]i64 = [n, n]
+  val y: i64 = n
+  val h: heap i64 = new heap n
+  val k: i64 = n |> id()
+  assert(w.f + w.g.a + w.v[0] == 5)
+  assert(arr[0] == 3)
+  assert(arr[1] + y + k == 9)
+  assert(ret(n) == 3)
+  assert(n == 3)
+  assert(sc.a == 1)
+}

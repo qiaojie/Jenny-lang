@@ -1,0 +1,31 @@
+// case: W0203-P5
+// spec: core/02 §2.1（台账 D114，R3-B）：NeedsDrop 的临时值（new heap、构造表达式、函数返回值）传给 own 形参、内建 own 形参、字面量字段、数组元素时不写 own，由接收方移出；语句出口不再析构它（起点上不写 own 报 E0211；先放行后不处理移出会 DOUBLE_DROP）
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Node { x: i64 }
+struct Hold { n: heap Node, k: i64 }
+fn mk() -> heap Node { return new heap Node { x: 2 } }
+fn pass_back(own p: heap Node) -> heap Node { return p }
+fn eat(own p: heap Node) -> i64 { return p.x }
+fn eath(own h: Hold) -> i64 { return h.k }
+fn mkv() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v
+}
+fn run() -> i64 {
+  val x: heap Node = pass_back(new heap Node { x: 6 })
+  val arr: [1]heap Node = [pass_back(mk())]
+  var vs: Vec<heap Node> = Vec.new()
+  vs.push(mk())
+  vs.push(new heap Node { x: 3 })
+  vs.insert(0, mk())
+  var vv: Vec<Vec<i64>> = Vec.new()
+  vv.push(mkv())
+  assert(eat(mk()) == 2)
+  assert(eath(Hold { n: mk(), k: 5 }) == 5)
+  assert(x.x == 6 && arr[0].x == 2 && vs.len() == 3 && vv.len() == 1)
+  return 1
+}

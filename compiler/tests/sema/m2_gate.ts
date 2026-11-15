@@ -130,14 +130,14 @@ fn bad(own b: heap Bag) {
   for item in v {
     val x: i64 = item
   }
-  v.push(own 1)
+  v.push(1)
 }
 `),
     negative: () =>
       codesOf(`fn bad() {
   var v: Vec<i64> = Vec.new()
   for item in v {
-    v.push(own 1)
+    v.push(1)
   }
 }
 `),

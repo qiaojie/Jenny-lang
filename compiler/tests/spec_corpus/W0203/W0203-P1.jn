@@ -1,0 +1,39 @@
+// case: W0203-P1
+// spec: core/02 §2.1、§3.1 第 4 条（台账 D114，R3-B）：`own` 只作用于具名位置上的 NeedsDrop 值或未定泛型 T；TrivialCopy 的具名位置（标量、定长数组、纯标量结构体）与临时值传给 own 形参时不写 own，按位复制，调用方位置不变、被调方对形参的写不回到调用方
+// expect: -
+// mode: run
+// milestone: M2
+
+struct Sc { a: i64 }
+fn bump_i(own x: i64) -> i64 {
+  x = x + 1
+  return x
+}
+fn bump_a(own x: [3]i64) -> i64 {
+  x[0] = 99
+  return x[0]
+}
+fn bump_s(own x: Sc) -> i64 {
+  x.a = 50
+  return x.a
+}
+fn run() {
+  var n: i64 = 3
+  var a: [3]i64 = [1, 2, 3]
+  var s: Sc = Sc { a: 1 }
+  assert(bump_i(n) == 4)
+  assert(n == 3)
+  assert(bump_a(a) == 99)
+  assert(a[0] == 1)
+  assert(bump_s(s) == 50)
+  assert(s.a == 1)
+  assert(bump_i(5) == 6)
+  assert(bump_s(Sc { a: 7 }) == 50)
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  v.push(7)
+  n = 10
+  assert(v[0] == 3)
+  assert(v[1] == 7)
+  assert(n == 10)
+}

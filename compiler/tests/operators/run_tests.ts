@@ -209,7 +209,7 @@ impl Buf {
 fn ok() -> i64 {
   val a: Buf = Buf { v: 15, tag: new heap 1 }
   val b: Buf = Buf { v: 25, tag: new heap 2 }
-  val c: Buf = own (-own a) + own b
+  val c: Buf = (-own a) + own b
   return c.v
 }
 `,
@@ -296,9 +296,9 @@ fn run() -> i64 {
   val s1: []i64 = arr[1..4]
   val s2: []i64 = s1[0..=1]
   var v: Vec<i64> = Vec.new()
-  v.push(own 100)
-  v.push(own 200)
-  v.push(own 300)
+  v.push(100)
+  v.push(200)
+  v.push(300)
   val sv: []i64 = v[1..3]
   val text: String = String.from_str("abcdef")
   val sub1: str = text[1..4]

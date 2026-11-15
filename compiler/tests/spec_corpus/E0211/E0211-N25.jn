@@ -1,0 +1,11 @@
+// case: E0211-N25
+// spec: core/02 §2.1、§3.1 第 4 条（台账 D114，R3-B）：具名位置上 SharedValue（String）传给 own 形参必须写 own
+// expect: E0211
+// mode: run
+// milestone: M2
+
+fn sink(own s: String) -> i64 { return 0 }
+fn bad() -> i64 {
+  val s: String = String.from_str("a")
+  return sink(s)
+}

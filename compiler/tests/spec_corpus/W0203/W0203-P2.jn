@@ -1,0 +1,26 @@
+// case: W0203-P2
+// spec: core/02 §2.1（台账 D114，R3-B）：视图（str、[]T）传给 own 形参、含视图的泛型 own 形参都不写 own；`<T: TrivialCopy>` 的具名位置同样不写；无约束的泛型 T 仍要写 own（E0211-N24）
+// expect: -
+// mode: run
+// milestone: M2
+// exec: driver 泛型函数 hold / pass 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+fn hold<T>(own x: T) -> i64 { return 1 }
+fn pass<T: TrivialCopy>(own x: T) -> i64 { return hold(x) }
+fn first(own s: []i64) -> i64 {
+  if s.len() == 0 { return 0 }
+  return s[0]
+}
+fn run() {
+  val a: [3]i64 = [4, 5, 6]
+  val s: []i64 = a[0..3]
+  val t: str = "abc"
+  assert(first(s) == 4)
+  assert(first(s) == 4)
+  assert(hold(s) == 1)
+  assert(hold(t) == 1)
+  assert(pass(7) == 1)
+  val n: i64 = 9
+  assert(pass(n) == 1)
+  assert(n == 9)
+}

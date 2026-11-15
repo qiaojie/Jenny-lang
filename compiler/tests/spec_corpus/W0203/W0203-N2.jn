@@ -1,0 +1,17 @@
+// case: W0203-N2
+// spec: core/02 §2.1（台账 D114，R3-B）：临时值（字面量、构造表达式、函数返回值、区间切片）写 own 是空操作，报 W0203；NeedsDrop 的临时值也一样——原地构造或按值进入形参，位置本来就不存在
+// expect: W0203
+// mode: run
+// milestone: M2
+
+struct Sc { a: i64 }
+fn id(own x: i64) -> i64 { return x }
+fn sc_a(own x: Sc) -> i64 { return x.a }
+fn mk() -> Sc { return Sc { a: 4 } }
+fn vlen(own v: Vec<i64>) -> i64 { return v.len() }
+fn run() {
+  assert(id(own 5) == 5)
+  assert(sc_a(own Sc { a: 2 }) == 2)
+  assert(sc_a(own mk()) == 4)
+  assert(vlen(own Vec.new()) == 0)
+}

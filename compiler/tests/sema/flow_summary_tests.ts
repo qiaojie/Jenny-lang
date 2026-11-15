@@ -468,7 +468,7 @@ test("T32 Vec/String 补齐方法：clear/reserve/truncate/insert/remove 要求 
 fn use_slice(s: []i64) {}
 fn bad() {
   var v: Vec<i64> = Vec.new()
-  v.push(own 1)
+  v.push(1)
   val s: []i64 = v.as_slice()
   v.clear()
   use_slice(s)

@@ -111,13 +111,24 @@ fn good(x: i64) {
   );
 });
 
-test("正例：平凡 own 不把源标成 Moved", () => {
+test("正例：平凡 own 是空操作（W0203），不把源标成 Moved；不写 own 零诊断（D114）", () => {
   assert.deepEqual(
     check(`
 fn take(own x: i64) {}
 fn use(x: i64) {}
 fn good(own x: i64) {
   take(own x)
+  use(x)
+}
+`),
+    ["W0203_REDUNDANT_OWN"],
+  );
+  assert.deepEqual(
+    check(`
+fn take(own x: i64) {}
+fn use(x: i64) {}
+fn good(own x: i64) {
+  take(x)
   use(x)
 }
 `),

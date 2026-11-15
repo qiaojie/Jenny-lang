@@ -1,0 +1,22 @@
+// case: W0203-N5
+// spec: core/02 §2.1（台账 D114，R3-B）：`<T: TrivialCopy>` 的具名位置、视图（str、[]T）写 own 同样是空操作，报 W0203
+// expect: W0203
+// mode: run
+// milestone: M2
+// exec: driver 泛型函数 hold / pass 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+fn hold<T>(own x: T) -> i64 { return 1 }
+fn pass<T: TrivialCopy>(own a: T) -> i64 { return hold(own a) }
+fn first(own s: []i64) -> i64 {
+  if s.len() == 0 { return 0 }
+  return s[0]
+}
+fn run() {
+  val a: [3]i64 = [4, 5, 6]
+  val s: []i64 = a[0..3]
+  val t: str = "abc"
+  assert(first(own s) == 4)
+  assert(first(s) == 4)
+  assert(hold(own t) == 1)
+  assert(pass(7) == 1)
+}
