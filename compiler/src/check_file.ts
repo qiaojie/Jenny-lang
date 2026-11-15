@@ -69,6 +69,18 @@ export function toFileSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
   );
 }
 
+/**
+ * 修复建议是诊断契约的一部分（台账 D113）。语义检查器给出的诊断类型上都是 `string`，但表驱动的 `FIX[code]` 查不到时是 `undefined`，
+ * 曾被 CLI 打印成“修复建议：undefined”。缺（`undefined` / 非字符串 / 空串）就是检查器的登记缺口：失败关闭，抛内部错误，
+ * 不带着缺口往下走。语义检查器的诊断全部经此一处转成 CLI 诊断。
+ */
+export function needFix(code: string, fix: unknown): string {
+  if (typeof fix !== "string" || fix.trim() === "") {
+    throw new Error(`内部错误：诊断 ${code} 没有修复建议（检查器的修复建议表漏登记该码，台账 D113）`);
+  }
+  return fix;
+}
+
 function fromParse(file: string, d: ParseDiagnostic): CliDiagnostic {
   if (d.code !== undefined) {
     return { message: d.message, span: d.span, code: d.code, fixRecipe: d.fixRecipe ?? null };
@@ -157,7 +169,7 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
           message: `[${s.code}] ${s.message}`,
           span: s.span,
           code: s.code,
-          fixRecipe: s.fixRecipe,
+          fixRecipe: needFix(s.code, s.fixRecipe),
         };
         if (resolve(s.span.file) === resolve(file) || !existsSync(s.span.file)) {
           seg.diagnostics.push(diag);
@@ -178,7 +190,7 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
             message: `[${d.code}] ${d.message}`,
             span: d.span,
             code: d.code,
-            fixRecipe: d.fixRecipe,
+            fixRecipe: needFix(d.code, d.fixRecipe),
           };
           if (jniSide === current) seg.diagnostics.push(diag);
           else paired.push({ lines: jniSide.lines, diag: { ...diag, span: toFileSpan(d.span, seg.segment) } });
@@ -194,7 +206,7 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
                 message: `[${d.code}] ${d.message}`,
                 span: toFileSpan(d.span, seg.segment),
                 code: d.code,
-                fixRecipe: d.fixRecipe,
+                fixRecipe: needFix(d.code, d.fixRecipe),
               },
             });
           }

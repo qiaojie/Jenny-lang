@@ -20,19 +20,20 @@ export const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 export const W0302 = "W0302_NONCANONICAL_SHARED";
 
-const FIX: Record<string, string> = {
+// 台账 D113：封闭表，`diag` 的码限定为表里的键（报了没登记的码是 tsc 错误），与 decl_check 的 FIX 同做法
+const FIX = {
   [E0109]: "该延迟域属主类型随对应 vNext 卷回归；MVP 内的共享/同步需求暂以 heap T 与值语义表达。",
   [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值经具名 struct 字段表达。",
   [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
   [E0303]: "品牌实参 'a 只能写在 BumpArena<'a> 与 arena('a) T 里；其余位置去掉品牌。",
   [W0302]: "写规范形：shared(readonly) T 写成 shared T，shared Atomic<T> 写成 shared(atomic) T。",
-};
+} as const satisfies Record<string, string>;
 
 const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn", "TypeResult",
 ]);
 
-function diag(out: SemaDiagnostic[], code: string, message: string, span: SourceSpan): void {
+function diag(out: SemaDiagnostic[], code: keyof typeof FIX, message: string, span: SourceSpan): void {
   out.push({ code, message, fixRecipe: FIX[code], span });
 }
 

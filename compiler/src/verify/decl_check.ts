@@ -73,6 +73,7 @@ import type { Coercion, ExtSource, Inst } from "../core/ast.ts";
 import type { DeclRef } from "../resolve/module_paths.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probeBegin, probeEnd, probing, skip, skipEvents } from "./skip_audit.ts";
 import { downcastBindingType, dynDowncast, dynFormOf } from "./dyn_downcast.ts";
+import { FIX_E0347 } from "../resolve/resolver.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -146,7 +147,12 @@ export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
 export const E0326 = "E0326_RCHECK_MUT_BORROW";
 const E0106 = "E0106_READONLY_PARAM_MUTATION";
 
-const FIX: Record<string, string> = {
+/**
+ * 本检查器报出的每个码的修复建议。台账 D113：原来是 `Record<string, string>`，查不到的码取到 `undefined`，CLI 打印“修复建议：undefined”。
+ * 现在是封闭表：`diag` 的码参数限定为这张表的键（`FixCode`），报了表里没有的码是 `tsc` 错误（regress E19）；
+ * 运行时 `check_file.ts` 的 `needFix` 再兜一层（动态拼出的码也不会静默带出 `undefined`）。
+ */
+const FIX = {
   [E0216]: "heap T 不能隐式解引用进入 T 位置。把目标改成 heap T（按堆签名传），或显式解引用；存储跨越在每个位置都要显式。",
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
@@ -202,7 +208,11 @@ const FIX: Record<string, string> = {
   [E0704]: "顶层 static 必须显式包装为 shared(mode) T、FiberLocal<T> 或 ThreadLocal<T>；编译期不可变常量请改用 const。",
   [E0706]: "禁止在 ThreadLocal 访问闭包或 @tls 借用存活期间跨越 .await 挂起点。",
   [E0713]: "ThreadLocal<T> 或 @tls 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T）。",
-};
+  [E0106]: "只读 guard `borrow T`（`get()` 取出的、`borrow T` 形参）不能形成可写位置，也不能经 `mut` 授权写：要写就取写 guard（`get_mut()`），形参写成 `borrow(mut) T`；只读使用就去掉写操作。",
+  [E0326]: "`rcheck` 围栏只产生读借用，不能写成 `borrow(mut) T`：把目标改成 `borrow T`；要修改对象，在围栏外走静态 `mut`（next/05 §5.1）。",
+  [E0347]: FIX_E0347,
+} as const satisfies Record<string, string>;
+type FixCode = keyof typeof FIX;
 
 /** S1-7：错误类型自动合成、impl 中禁止手写的合成方法族（`message` 不在内，可覆写） */
 const SYNTH_ERROR_METHODS = ["format", "declared_message", "into_parent", "variant_name", "error_code", "to_any_error"] as const;
@@ -1538,7 +1548,7 @@ export function checkDeclRules(
     if (probing()) return;
     apply();
   };
-  const diag = (code: string, msg: string, span: SourceSpan): void => effect(() => {
+  const diag = (code: FixCode, msg: string, span: SourceSpan): void => effect(() => {
     // sigOf/synth 对同一表达式会反复求值（assertCompat → checkRules → synth），同码同文同位诊断只留一条
     if (out.some((d) => d.code === code && d.message === msg &&
       d.span.startLine === span.startLine && d.span.startCol === span.startCol &&
@@ -9438,7 +9448,7 @@ function provablyNotImplies(i: Expr, t: Expr): boolean {
 function checkTraitImpl(
   d: ImplDecl,
   idx: DeclIndex,
-  diag: (code: string, msg: string, span: SourceSpan) => void,
+  diag: (code: FixCode, msg: string, span: SourceSpan) => void,
   isImported: (name: string) => boolean,
 ): void {
   const tname = nomName(d.target);
@@ -9522,7 +9532,7 @@ function checkTraitImpl(
 function checkErrorDecl(
   d: ErrorDecl,
   idx: DeclIndex,
-  diag: (code: string, msg: string, span: SourceSpan) => void,
+  diag: (code: FixCode, msg: string, span: SourceSpan) => void,
 ): void {
   const isErrorTypeName = (t: TypeExpr): boolean =>
     t.kind === "TypeName" && (nomName(t) === "AnyError" || idx.enums.get(nomName(t))?.kind === "ErrorDecl");

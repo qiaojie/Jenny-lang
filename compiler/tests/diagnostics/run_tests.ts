@@ -5,8 +5,10 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { frontendRun, needFix } from "../../src/check_file.ts";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import {
   checkRegistry,
@@ -144,6 +146,47 @@ test("规范引用未登记码 / 全名不符 → 检出；退役名与裸码放
     reg,
   );
   assert.deepEqual(out, ["s.md:1 码未登记 E0299", "s.md:2 全名与注册表不符 E0201_USE_AFTER_MOVE（登记为 E0201_USE_AFTER_OWN）"]);
+});
+
+// ---- 台账 D113：每条诊断都带修复建议，缺了失败关闭而不是打印 undefined ------------------------
+
+test("D113：needFix 对缺失 / 非字符串 / 空串的修复建议抛内部错误，字符串原样通过", () => {
+  assert.equal(needFix("E0106", "只读借用不能改"), "只读借用不能改");
+  for (const bad of [undefined, null, "", "  ", 3]) {
+    assert.throws(() => needFix("E0347", bad), /内部错误：诊断 E0347 没有修复建议/);
+  }
+});
+
+const D113_PRELUDE = `struct In { n: i64 }
+struct S { v: i64, arr: [3]i64, i: In, name: String }
+struct T { v: i64 }
+`;
+const D113_CASES: ReadonlyArray<readonly [string, string, string]> = [
+  ["pc_get：经只读 guard 写字段", "E0106", "fn f(h: handle S) -> void ! HandleError { h.get()?.v = 3 }"],
+  ["pc_get_compound：经只读 guard 复合赋值", "E0106", "fn f(h: handle S) -> void ! HandleError { h.get()?.i.n += 3 }"],
+  ["r8_alias：别名后的 borrow T 形参写 mut", "E0106", "type G = borrow T\nfn f(mut g: G) -> i64 { return g.v }"],
+  ["r8_closure：闭包里 mut borrow T 形参", "E0106", "fn f() -> i64 { val c = fn[](mut g: borrow T) -> i64 { return g.v }\n  return 1 }"],
+  ["rc_mut：围栏里写 borrow(mut) T", "E0326", "fn f(v: Vec<T>, i: i64) -> void { rcheck(v) { var g: borrow(mut) T = v[i]\n    g.v = 3 } }"],
+  ["rc_unlisted_name：围栏清单里未声明的名字", "E0347", "fn f(v: Vec<T>) -> void { rcheck(zz) { } }"],
+];
+
+test("D113：六个探针（E0106 ×4、E0326、E0347）的每条诊断都带非空修复建议，且文字里没有 undefined", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d113-"));
+  try {
+    for (const [name, code, body] of D113_CASES) {
+      const file = join(dir, `${code}_${name.split("：")[0]}.jn`);
+      writeFileSync(file, `${D113_PRELUDE}${body}\n`);
+      const { current, paired } = frontendRun(file, true, false);
+      const diags = [...current.segs.flatMap((sg) => sg.diagnostics), ...paired.map((p) => p.diag)];
+      assert.ok(diags.some((d) => d.code?.startsWith(code)), `${name}：应报 ${code}，实际 ${diags.map((d) => d.code).join(",")}`);
+      for (const d of diags) {
+        assert.equal(typeof d.fixRecipe, "string", `${name}：${d.code} 缺修复建议`);
+        assert.ok((d.fixRecipe ?? "").trim().length > 0 && !(d.fixRecipe ?? "").includes("undefined"), `${name}：${d.code} 的修复建议为空或含 undefined`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} 项全部通过`);

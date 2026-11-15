@@ -66,7 +66,7 @@ const E0339 = "E0339_UNKNOWN_MEMBER_OR_METHOD";
 const MEMBER_TEXT: Record<MemberKind, string> = { fn: "函数", const: "常量", static: "静态变量", type: "类型", module: "模块" };
 /** 末段相同、路径不同的两个模块同时导入后，只写末段的引用有歧义（台账 D43，2026-11-10 用户裁定；surface/02 §7 第 7 条） */
 export const E0350 = "E0350_AMBIGUOUS_MODULE_NAME";
-const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。";
+export const FIX_E0347 = "名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。";
 
 /**
  * prelude：现行内建名（core/01 标量与字符串、surface/03 Vec / SlotBuf / SlotPut、next/04 BumpArena、
