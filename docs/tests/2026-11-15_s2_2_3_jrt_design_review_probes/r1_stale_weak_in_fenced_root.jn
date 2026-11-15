@@ -1,0 +1,11 @@
+struct T { v: i64 }
+struct S { f: Vec<T>, h: handle T }
+// 围栏 rcheck(s) 里 guard 存活期间，对同一根对象 s 的弱柄字段做只读观测 s.h.get()（读方法，静态放行）。
+// 弱柄失效时 C15 要把 s.h 规范化为 null；按设计卡 v1，这次写回经过 writeGate，会在合法程序里误报 RUNTIME_BORROW_VIOLATION。
+fn f(s: S, i: i64) -> i64 {
+  rcheck(s) {
+    val g: borrow T = s.f[i]
+    val n: i64 = if s.h.is_borrowed() { 1 } else { 0 }
+    return g.v + n
+  }
+}
