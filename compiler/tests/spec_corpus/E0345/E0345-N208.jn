@@ -1,0 +1,9 @@
+// case: E0345-N208
+// spec: next/01 §10.7 第 2 项（台账 D106 保留面）：`-> bool ! EA` 里 return gid(v)（v: i64），T 绑为 i64，与 ok 类型 bool 不符，仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn gid<T>(a: T) -> T { return a }
+fn bad(v: i64) -> bool ! EA { return gid(v) }

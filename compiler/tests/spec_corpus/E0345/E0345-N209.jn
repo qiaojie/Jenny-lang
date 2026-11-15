@@ -1,0 +1,9 @@
+// case: E0345-N209
+// spec: next/01 §10.7 第 2 项（台账 D106 保留面）：返回位的泛型调用 two(v, true) 两个实参把同一个 T 绑成 i64 与 bool，在 `-> i64 ! EA` 里仍报 E0345 绑定冲突
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn two<T>(a: T, b: T) -> T { return a }
+fn bad(v: i64) -> i64 ! EA { return two(v, true) }

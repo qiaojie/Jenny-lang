@@ -3237,6 +3237,15 @@ export function checkDeclRules(
     return hasParent ? BUILTIN_METHODS.get(`<error_parent>.${name}`) : undefined;
   };
 
+  /**
+   * 值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上，S5b3-1）：期望类型交给泛型实例化 / 构造定型之前，先剥掉错误通道。
+   * 台账 D106：规则检查（`checkRulesAt`）与兼容检查（`leafCompat`）各自算一份期望类型时，后者没剥，同一调用点的 `T` 在两条路径上
+   * 一边绑 `i64`、一边绑 `i64 ! EA`；现在两处都从这里取，期望类型的“去通道”口径只此一处。
+   */
+  const okWant = (w: TypeExpr | null): TypeExpr | null => {
+    const e = expandTypeAlias(w);
+    return e?.kind === "TypeResult" ? expandTypeAlias(e.ok) : e;
+  };
   const sigOf = (e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
     const mk = memCallKind(e);
@@ -6682,7 +6691,7 @@ export function checkDeclRules(
     // R9-M1：多候选关联函数调用点的 E0518 在结算时报（或被另一趟按期望类型消解），不级联 E0348
     if (assocAmbig.has(e)) { skip("E0348", "reported", siteOf(e.span)); return; }
     if (literalOnly(e)) {
-      const w = expandTypeAlias(want);
+      const w = okWant(want); // D106：目的地是 `T ! E` 时数值位按 `T` 判（`return 1 + 1` 进 `u8 ! E`）
       // 纯字面量 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判
       if (w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
       // 纯字面量 + 非数值位：按自然型判（`1 + 1` → i64，进 str/bool 位即 E0345）；
@@ -6847,9 +6856,17 @@ export function checkDeclRules(
     }
     // R5-M1：字面量容器按期望类型逐项下放——`[(1,true)]` 进 `[N](i32,bool)` 时 `1` 按 i32 定向，
     // 不再让未定向的 `(i64,bool)` 与期望元组做值级相容（字面量收窄仍由 checkRules 在各位校验）
-    const wantE1 = expandTypeAlias(want);
+    // D106：元组 / 数组字面量逐项下放按 `T ! E` 的 `T` 判；逐项各自记自己的转换，错误通道的提升（ResultLift）记在字面量节点自己身上
+    const wantE1 = okWant(want);
+    const liftResult = (): void => {
+      const top = expandTypeAlias(want);
+      if (top?.kind === "TypeResult") {
+        effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [...((e as { coerce?: readonly Coercion[] }).coerce ?? []), { kind: "ResultLift", to: top }]; });
+      }
+    };
     if (wantE1?.kind === "TypeTuple" && e.kind === "TupleExpr" && e.items.length === wantE1.items.length) {
       for (const [i, it] of e.items.entries()) leafCompat(wantE1.items[i]!, it, env, where);
+      liftResult();
       return;
     }
     if (wantE1?.kind === "TypeArray" && e.kind === "ArrayLitExpr") {
@@ -6860,6 +6877,7 @@ export function checkDeclRules(
         return;
       }
       for (const it of e.items) leafCompat(wantE1.elem, it, env, where);
+      liftResult();
       return;
     }
     // R8：泛型枚举的单元变体同样按期望类型定型——`O.N` 在 `O<i32>`/`O<T>` 位取属主实参（§10.7 第 2 项同规）
@@ -6872,14 +6890,13 @@ export function checkDeclRules(
           segArgs: [vTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
           span: e.span,
         };
-        const resolved = instantiateSig(e.span, `${vi.ownerName}.${e.name}`, vTps, undefined, [], [], ownerPat, expandTypeAlias(want));
+        const resolved = instantiateSig(e.span, `${vi.ownerName}.${e.name}`, vTps, undefined, [], [], ownerPat, okWant(want));
         act = { kind: "TypeName", path: [vi.ownerName], segArgs: [[...resolved]], span: e.span };
       }
     }
     // §10.7 第 2 项（R5-B5）：调用表达式按期望类型定型——`O.S(1)` 在 `O<u8>` 位实例化为 `O<u8>`，不再靠裸头回填
     if (e.kind === "CallExpr") {
-      const wantE0 = expandTypeAlias(want);
-      const sigE = sigOf(e, env, wantE0);
+      const sigE = sigOf(e, env, okWant(want));
       if (sigE?.ret !== null && sigE?.ret !== undefined) {
         act = expandTypeAlias(sigE.ret) ?? act;
         // R6-C：期望优先推导下实参仍须按实例化形参校验——`if p.m(n)`（T:=bool）不许 `n: i64` 静默进 T 位；
@@ -6924,7 +6941,7 @@ export function checkDeclRules(
       return;
     }
     // R4-B1：枚举构造对期望类型——裸 `O`（`O.N`、未推出实参的构造）在 `O<i64>` 位按 `O<i64>` 定型
-    const wantE = expandTypeAlias(want);
+    const wantE = okWant(want); // D106：枚举构造按 `T ! E` 的 `T` 补属主实参，错误通道的提升由下面的 compatCo(want, …) 记
     if (act.kind === "TypeName" && wantE?.kind === "TypeName"
       && nomName(act) === nomName(wantE) && wantE.segArgs.some((s) => s.length > 0)) {
       if (idx.enums.has(nomName(act)) && act.segArgs.every((s) => s.length === 0)) {
@@ -7213,8 +7230,7 @@ export function checkDeclRules(
   }
   function checkRulesAt(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
     // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
-    const expected1 = expandTypeAlias(expected0);
-    const expected = expected1?.kind === "TypeResult" ? expandTypeAlias(expected1.ok) : expected1;
+    const expected = okWant(expected0);
     // S5b3-2：控制流壳经 shellOf 统一处理（规则一侧）：头部（条件、被匹配值、成功侧）按各自的去向，各臂按期望类型
     {
       const sh = shellOf(e);
@@ -8138,9 +8154,7 @@ export function checkDeclRules(
     // S5e（单趟 check）：从 check 进入时带 `where`，`expected0` 是原始去向（可能是 `T ! E`）；规则一侧与 checkRules 入口同口径剥 `! E`。
     // 是兼容位时各臂走 checkNode（规则 + 兼容一趟完成），缺 else、无尾值块臂、成功侧的兼容判定也在这里（原 assertCompat 的壳分支）
     const want = where !== undefined ? expected0 : null;
-    const expected = where !== undefined
-      ? ((): TypeExpr | null => { const x = expandTypeAlias(expected0); return x?.kind === "TypeResult" ? expandTypeAlias(x.ok) : x; })()
-      : expected0;
+    const expected = where !== undefined ? okWant(expected0) : expected0;
     const unified = where !== undefined && compatOn(want, e, env);
     const voidOk = (w: TypeExpr | null): boolean => {
       const x = expandTypeAlias(w);

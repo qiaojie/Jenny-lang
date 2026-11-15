@@ -1,0 +1,21 @@
+// case: E0345-P66
+// spec: next/01 §10.7 第 2 项（台账 D106）：返回位期望类型 `T? ! E`、`T ! E` 与 `idf(gid(v))` 的嵌套泛型调用——同一调用点在各条定型路径上的期望类型相同，不再出现“内部错误：同一调用点的泛型实例化注解冲突”
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 gid / idf 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+error EA { X }
+struct S { n: i64 }
+impl S { fn add(self, k: i64) -> i64 { return self.n + k } }
+fn gid<T>(a: T) -> T { return a }
+fn idf<T>(a: T) -> T { return a }
+fn a1(v: i64) -> i64 ! EA { return idf(gid(v)) }
+fn a2(s: S) -> i64 ! EA { return idf(gid(s.add(2))) }
+fn a3(s: S) -> i64 ! EA { return gid(s.add(0)) }
+fn run() {
+  val s: S = S { n: 7 }
+  assert((a1(3) catch { 0 }) == 3)
+  assert((a2(s) catch { 0 }) == 9)
+  assert((a3(s) catch { 0 }) == 7)
+}

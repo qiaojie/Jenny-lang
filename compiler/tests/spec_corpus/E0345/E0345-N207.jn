@@ -1,0 +1,9 @@
+// case: E0345-N207
+// spec: next/01 §10.7 第 2 项（台账 D106 保留面）：返回位 `-> i64 ! EA` 的泛型调用 gid(true)，T 由实参绑为 bool，与返回类型 i64 不符，仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn gid<T>(a: T) -> T { return a }
+fn bad(v: i64) -> i64 ! EA { return gid(true) }

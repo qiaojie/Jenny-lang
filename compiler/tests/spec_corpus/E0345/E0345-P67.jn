@@ -1,0 +1,27 @@
+// case: E0345-P67
+// spec: next/01 §10.7 第 2 项、surface/02（台账 D106 同类路径）：返回位去向是 `T ! E` 时，元组 / 数组字面量逐项下放、纯字面量算术（return 1 + 1 进 u8）、泛型结构体构造补实参，都按 `T` 判，与不带 `! E` 的位置同口径；错误通道的提升记在字面量自己身上，运行结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+
+error EA { X }
+struct W<T> { a: T }
+fn t1() -> (u8, bool) ! EA { return (7, true) }
+fn t2() -> [2]u8 ! EA { return [3, 4] }
+fn t3() -> u8 ! EA { return 20 + 2 }
+fn t4() -> W<u8> ! EA { return W { a: 9 } }
+fn t5() -> (u8, [2]u8) ! EA { return (1, [5, 6]) }
+fn run() {
+  val a: (u8, bool) = t1() catch { (0, false) }
+  val b: [2]u8 = t2() catch { [0, 0] }
+  val c: u8 = t3() catch { 0 }
+  val d: W<u8> = t4() catch { W { a: 0 } }
+  val e: (u8, [2]u8) = t5() catch { (0, [0, 0]) }
+  val ea: (u8, bool) = (7, true)
+  val ee: (u8, [2]u8) = (1, [5, 6])
+  assert(a == ea)
+  assert(b[1] == 4)
+  assert(c == 22)
+  assert(d.a == 9)
+  assert(e == ee)
+}

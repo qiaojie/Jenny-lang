@@ -1,0 +1,30 @@
+// case: E0345-P65
+// spec: next/01 §10.7 第 2 项、surface/02（台账 D106）：值进 `T ! E` 去向时按 `T` 定型——返回位的泛型调用 gid(x) 不把 T 绑到带错误通道的返回类型；实参是标识符、方法调用、字面量、嵌套泛型调用都与 val 绑定位同口径，运行结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 gid / idf 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+error EA { X }
+struct S { n: i64 }
+impl S { fn add(self, k: i64) -> i64 { return self.n + k } }
+fn gid<T>(a: T) -> T { return a }
+fn consume_r(x: i64) -> i64 ! EA { return x }
+fn r_ident(v: i64) -> i64 ! EA { return gid(v) }
+fn r_method(s: S) -> i64 ! EA { return gid(s.add(1)) }
+fn r_lit() -> i64 ! EA { return gid(5) }
+fn r_nested(v: i64) -> i64 ! EA { return gid(gid(v)) }
+fn r_farg(v: i64) -> i64 ! EA { return consume_r(gid(v))? }
+fn r_val(v: i64) -> i64 ! EA {
+  val k: i64 = gid(v)
+  return k
+}
+fn run() {
+  val s: S = S { n: 10 }
+  assert((r_ident(1) catch { 0 }) == 1)
+  assert((r_method(s) catch { 0 }) == 11)
+  assert((r_lit() catch { 0 }) == 5)
+  assert((r_nested(2) catch { 0 }) == 2)
+  assert((r_farg(3) catch { 0 }) == 3)
+  assert((r_val(4) catch { 0 }) == 4)
+}

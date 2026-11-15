@@ -1,0 +1,8 @@
+// case: E0345-N210
+// spec: next/01 §10.7 第 2 项（台账 D106 保留面）：返回位 `-> [3]u8 ! EA` 里 return [1, 2]，元素个数不符，仍报 E0345（逐项下放按 `T` 判，长度照常比）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+error EA { X }
+fn bad() -> [3]u8 ! EA { return [1, 2] }
