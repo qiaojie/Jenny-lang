@@ -1,0 +1,13 @@
+struct P { v: i64 }
+struct H { b: heap P }
+struct M { b: heap P, x: i64 }
+struct Pair { a: i64, s: String }
+fn takei(own x: i64) -> void {}
+fn takeP(own p: P) -> void {}
+fn takeH(own h: H) -> void {}
+fn takeS(own s: String) -> void {}
+fn takev(own s: str) -> void {}
+fn takeg<T>(own x: T) -> void {}
+fn takec<T: TrivialCopy>(own x: T) -> void {}
+fn f(s: str) -> void { takev(s)
+  takev(own s) }
