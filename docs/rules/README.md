@@ -45,7 +45,7 @@
 | 规范入口、成熟度、MVP 范围 | [`specs/README.md`](../design/specs/README.md)；成熟度看卷首“成熟度”行（现行才是实现依据），目录不代表成熟度 |
 | 进行中的语言变更 | [提案总表](../design/specs/proposal/README.md)和 `docs/plan/` 下已拍板或进行中的计划，以各自的“拍板结论”为准 |
 | MVP 实施计划 | [`mvp_minimal_verifiable_plan.md`](../plan/mvp_minimal_verifiable_plan.md) |
-| 演进阶段和里程碑 | [`ROADMAP.md`](../../ROADMAP.md)（暂缓修订，当前状态以 `MEMORY.md` 为准）；准出指标见[`演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)，严禁跨阶段过度工程化 |
+| 演进阶段和里程碑 | [`ROADMAP.md`](../../ROADMAP.md) 与 [`docs/roadmap/`](../roadmap/)（切片实时进度以 `MEMORY.md` §1 为准）；最小验证集方法论见[`演进路线与最小验证集.md`](../design/演进路线与最小验证集.md)，严禁跨阶段过度工程化 |
 | 关键字、优先级、文法 | [`next/00`](../design/specs/next/00_syntax_and_control_flow.md) §1.2、§1.5、附录 A |
 | 诊断码 | [`next/08`](../design/specs/next/08_diagnostics_registry.md) |
 | 属性 | [`next/09`](../design/specs/next/09_attributes_registry.md) |

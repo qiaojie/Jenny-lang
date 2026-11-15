@@ -1,119 +1,137 @@
-# 🗺️ Spinning Jenny `v0.2` 演进路线图 (`Jenny-Std`: 以标准库建设为真实业务战场的实证演进)
+# Spinning Jenny `v0.2` 演进路线图 (`Jenny-Sync & Native v1`：同步语言规范闭环、默认拒绝检查器与第一版 C99 原生后端/运行时)
 
-> **版本代号**：`v0.2.0` (`Jenny-Std`: Real-World Standard Library Construction Benchmarked Against Rust `std`)  
-> **版本状态**：🟡 **规划就绪 / 待启动 (Planned — Next Target Release)**  
-> **核心战略转向（告别生造测试题，以 `std` 标准库建设作为真实业务演练场）**：  
-> 在 `v0.1` 原型阶段，我们使用 25 道人工构造的微基准（`B01`~`B25`）跑通了概念验证，但生造测试题在规模、复杂度与外部效度上天然存在局限。  
-> 进入 **`v0.2`**，我们将 **“从零构建 Jenny 官方核心标准库（`std::*`），并直接对标 Rust `core` / `alloc` / `std`”** 作为核心真实业务场景。每一份 `.jni` 蓝图与 `.jn` 实现都不再是一次性的跑分玩具，而是沉淀为 Jenny 语言的永久核心资产，同时在最硬核的系统级真实场景中检验 **多模块联编、双轨内存（`*T` / `*in(arena)` / `^T` Immix GC）、有状态 Fuzzing 与同模型跨语言（Jenny `std` vs Rust `std`）生成自愈率**。  
-> **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **上一版本归档**：[`roadmap_v0.1.md`](./roadmap_v0.1.md)
-
----
-
-## 1. 为什么选择“建设 `std` 标准库（对标 Rust `std`）”作为 `v0.2` 的主战场？
-
-1. **一石二鸟：既是最高含金量的真实系统业务，又是语言走向实用的必经基石**
-   * 标准库（动态数组、哈希表、双向链表/LRU、UTF-8 字符串、缓冲 I/O、路径解析、格式化与二进制编解码）浓缩了系统编程中 **最真实的内存重分配（Realloc/Grow）、切片借用边界、哈希冲突处理、游标状态机与性能极限压榨**。
-   * 相比人为编造的微基准，直接拿 **Jenny `std`** 对标 **Rust `std` (`alloc::vec`, `std::collections`, `std::io`, `core::str`)**，任何系统程序员和审稿人都能直观评判其真实含金量。
-2. **天然契合 `.jni` 形式化契约与有状态结构体 Fuzzing (`--fuzz v2`)**
-   * 标准库容器与 I/O 组件拥有极其严谨的数学不变量（例如 `Vec`: `len <= cap`；`HashMap`: 负载因子与键值一致性；`BufReader`: 缓冲区游标 `pos <= filled <= cap`；`String`: UTF-8 字节边界不变量）。
-   * 用 `.jni` 的 `invariant` + `requires` + `ensures(old)` 表达 `std` 规范，再用有状态方法序列模糊测试（随机执行 10,000 次 `push / pop / insert / remove / reserve / seek`）与 Rust `std` 做差分对比，是最严苛的工业级实战检验。
-3. **倒逼编译器补齐“泛型容器、多模块 `import std::*` 与真实 Immix GC”三大能力**
-   * 要写出真正可用的 `std::collections` 和 `std::io`，编译器必须支持跨文件模块导入（`import std::mem` $\rightarrow$ `std::collections` $\rightarrow$ `std::io`）、参数化容器类型以及真正的 64KB 块结构 Immix 回收器。
+> **版本代号**：`v0.2.0` (`Jenny-Sync & Native v1`: Synchronous Language Closure, Fail-Closed Checker & First-Edition Native C99 Backend / Runtime)
+> **版本状态**：**进行中（当前处于阶段 `S2` 同步存储域：`S2.0`、`S2.1+S2.1b`、`S2.1c` 已验收完成，即将进入 `S2.2`）**
+> **路线演进说明**：
+> 1. 早期基于 `v2.0` 规范的旧版 `v0.2` 规划已废弃归档（见 [`archive/roadmap_v0.2_v2.0_abandoned.md`](./archive/roadmap_v0.2_v2.0_abandoned.md)）。
+> 2. 按 2026-11-15 最新路线调整：**在完成阶段 `S2`（同步存储域）后，不立即切入多线程与异步纤程，而是在本 `v0.2` 版本内直接实现并验证第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（覆盖 `runtime/01`–`04` 单线程同步核心）**，使整个同步语言子集率先实现“公理层 $\rightarrow$ 默认拒绝检查器 $\rightarrow$ `jrt` 审计运行时 $\rightarrow$ C99 原生机器码”的完整纵向贯通，为 `v0.3` 建设第一版标准库提供坚实可靠的原生编译器底座。
+> **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **上一版本**：[`roadmap_v0.1.md`](./roadmap_v0.1.md) · **下一版本**：[`roadmap_v0.3.md`](./roadmap_v0.3.md)
 
 ---
 
-## 2. `v0.2` 双轨全景架构图（以 `std::*` 建设为核心驱动）
+## 1. 为什么在 `v0.2` 的 `S2` 之后立刻落地第一版 C99 后端与运行时？
+
+1. **在引入并发交错复杂度之前，先把同步多存储域的原生表示彻底做实**：
+   * 经过 `S0`、`S1` 与 `S2`，Jenny 同步语言子集的核心机制——三态参数、$\sigma$ 所有权状态机、`Origin` 视图溯源、三层错误通道、Trait/泛型字典/`dyn`、以及五类同步存储域（`heap`、`new stack`、`handle(own)`/`handle`、`arena`、`gc`）已在默认拒绝检查器与 `jrt` 中全部定型。
+   * 此时趁热打铁落地第一版 C99 后端与单线程运行时 `libjenny_rt v1`，无需背负无栈协程状态机拆帧、多线程工作窃取、锁等待图和双字原子 CAS 的干扰，能够以最小复杂度把物理内存布局、LIFO 析构序与 GC 影子栈根枚举在真实机器码与 ASan/UBSan 下验证透彻。
+2. **复用 `S2.6` 共用降级层与 `jrt` 黄金事件流，零盲猜构建 C99 v1**：
+   * `S2.6` 已抽出后端中立的降级层 `compiler/src/backend/lower/`（含 `gc_roots` 安全点根布局与 `gc_typeinfo` 追踪/拆边描述符）并经 `jrt` 独立真值审计；
+   * [`docs/design/specs/runtime/README.md`](../design/specs/runtime/README.md)（`P-12`）本身即将运行期库严格划分为 `L0/L1`（同步内存与错误底座，`runtime/01`–`04`）与 `L2`（并发纤程，`runtime/05`–`06`），天然支持在 `v0.2` 独立交付零并发膨胀的 `libjenny_rt v1`。
+3. **为 `v0.3` 第一版官方标准库提供真实原生验证能力**：
+   * 有了 `v0.2` 交付的 C99 原生后端与同步运行时，`v0.3` 开发第一版标准库（容器、字符串、缓冲 I/O 等）时即可直接编译为原生 `-O3` 机器码跑万步级 Fuzzing 与性能测试，避免标准库长期停留在 JS 解释器上。
+
+---
+
+## 2. `v0.2` 双轨演进架构图 (`M0.2.0` $\rightarrow$ `M0.2.3`)
 
 ```mermaid
 flowchart TB
-    subgraph CompilerTrackV02["🛠️ 第一轨：面向 std 建设的编译器与运行时硬化轨 (Compiler & Runtime Track v0.2)"]
+    subgraph Track1["第一轨：同步规范成熟化、默认拒绝检查器与第一版 C99 原生后端轨"]
         direction LR
-        C1["📦 M0.2.1: 多模块包系统与泛型容器支持\n【import std::* + 跨文件 .jni 防火墙 + 容器单态化/字典传递】"]
-        C2["♻️ M0.2.2: 64KB 块结构 Immix GC 与底层内存原语\n【std::mem (*T 扩容/拷贝 + *in(arena) + ^T 64KB Immix 块回收)】"]
-        C3["🎲 M0.2.3: 有状态容器方法序列 Fuzzing 与差分验真\n【随机 10,000 步 push/insert/remove/read + --diff 对标验真】"]
-        C4["⚙️ M0.2.4: 统一 jenny CLI 与全分支 E0108 契约检查\n【合并 jenny_nano/flow + 全控制流路径 ensures 赋值校验】"]
-        C1 ==> C2 ==> C3 ==> C4
+        M0["M0.2.0 (已完成)\n三层规范重写与编译器底座\n【C1-C3 + M2b-1 jrt 独立复验】"]
+        M1["M0.2.1 / 阶段 S1 (已完成)\n类型良构、Trait/泛型、Effect 与包系统\n【next/00,08,09,10 四真值源 + next/01 升现行】"]
+        M2["M0.2.2 / 阶段 S2 (进行中)\nM5 同步存储域与 jrt 闭环\n【new stack + 默认拒绝 P-22 + Handle/Arena/GC\nnext/07,05,04 升现行 + GC 共用降级层】"]
+        M3["M0.2.3 / C99 v1 (S2 后启动)\n第一版 C99 后端与同步运行时\n【P-01 §4 物理 ABI + C99 代码生成\n+ libjenny_rt v1 (runtime/01-04)】"]
+        M0 ==> M1 ==> M2 ==> M3
     end
 
-    subgraph StdAndModelTrackV02["🏛️ 第二轨：Jenny `std` 标准库实战建设与对标 Rust `std` 实证轨 (Std & PL-LLM Track v0.2)"]
+    subgraph Track2["第二轨：形式化公理、健全性矩阵与双后端黄金差分验真轨"]
         direction LR
-        S1["🧱 P0.2.1: 核心五大标准库模块集群建设 (std/*)\n【std::mem / std::str / std::collections / std::io / std::codec】"]
-        S2["⚖️ P0.2.2: 同模型跨语言真实对标实验 (Jenny std vs Rust std)\n【qwen2.5-coder 3B/7B 实现同规格标准库组件 + 快修消融实验】"]
-        S3["🤝 P0.2.3: 双 Agent 协同构建标准库实战\n【Architect 大模型撰写 std/*.jni 契约 -> 本地 3B 模型合成 std/*.jn】"]
-        S4["🚀 P0.2.4: 原生性能对标 (Jenny C99 -O3 vs Rust std -O3)\n【吞吐量、延迟、峰值内存 RSS 与跨模块 .jni ECC 上下文节省率】"]
-        S1 ==> S2 ==> S3 ==> S4
+        V0["V0.2.0 (已达成)\n四大真值源同步门禁\n【grammar/diag/attr/builtin-check】"]
+        V1["V0.2.1 (已达成)\n默认拒绝与三维健全性矩阵\n【视图逃逸 E27 / 类型 E28 / 规则 E29\n转换网格 E32 + capability skip=0 (E34)】"]
+        V2["V0.2.2 (持续扩面)\n同步语料与 K0 公理全覆盖\n【全码正反例 run + 反例绕检后果验证\n+ GC 安全点四项根枚举独立审计】"]
+        V3["V0.2.3 (v0.2 准出)\njrt vs C99 v1 黄金差分与消毒器门禁\n【输出与析构/GC 事件流 100% 一致\n+ ASan/UBSan/LSan 零报错 + L2 首轮回填】"]
+        V0 ==> V1 ==> V2 ==> V3
     end
 
-    C1 -.-> S1
-    C2 -.-> S1
-    C3 -.-> S2
-    C4 -.-> S3
+    M0 -.-> V0
+    M1 -.-> V1
+    M2 -.-> V2
+    M3 -.-> V3
 ```
 
 ---
 
-## 3. `v0.2` 核心实战标的：Jenny 标准库五大模块集群 (`std/`) 对标 Rust `std`
+## 3. `v0.2` 四大里程碑拆解与推进状态
 
-我们将建立仓库根目录下的 **[`std/`](../../std/)** 官方标准库目录，分五大真实模块集群直接对标 Rust `core` / `alloc` / `std`，彻底取代生造测试题：
+前三个里程碑的切片细节参见 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §4.1–§4.3 与 [`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md)；第四个里程碑（`M0.2.3`）在 `S2.8` 准出后紧接启动。
 
-| 标准库模块集群 (`std/`) | 包含的核心组件 (`.jni` + `.jn`) | 直接对标的 Rust `std` 模块 | 核心考察的真实系统痛点与 Jenny 特性 |
-| :--- | :--- | :--- | :--- |
-| **1. `std::mem` & `std::slice`**<br>底层内存、动态缓冲区与区域池 | • `RawBuf` / `ByteBuf` (`*T` 动态扩容、`reserve`、`split_at`)<br>• `Arena` (`*in(arena) T` 区域分配器与批量重置)<br>• `GcPool` (`^T` 64KB Immix 块分配与统计接口) | `alloc::raw_vec::RawVec`<br>`core::slice`<br>`typed_arena` | • 原生堆 `*T` 2 倍扩容重分配与异常安全（零泄漏）<br>• 切片边界 `invariant (len <= cap)` 与零拷贝子切片视图 |
-| **2. `std::collections`**<br>核心数据结构与容器库 | • `Vec<T>` / `IntVec`（动态连续数组）<br>• `VecDeque`（双端环形队列，升级自 `B01`）<br>• `HashMap`（开放寻址 Robin Hood / SwissTable 哈希表）<br>• `LruCache`（**基于 `^T` 双向链表 + 哈希表** 的全功能容量淘汰缓存，升级自 `B16`）<br>• `BTreeMap` / `Skiplist`（有序映射，用 `^T` 或 Arena 节点实现） | `alloc::vec::Vec`<br>`std::collections::VecDeque`<br>`std::collections::HashMap`<br>`std::collections::LinkedList` / `BTreeMap` | • **最残酷的跨语言对标场**：Rust 写 `LinkedList` / `LruCache` / `BTreeMap` 充斥 `unsafe` 裸指针与复杂生命周期；Jenny 用 `*T`（独占缓冲）与 `^T`（托管图节点）+ `invariant` 零 `unsafe` 安全实现 |
-| **3. `std::str` & `std::fmt`**<br>字符串视图、构建器与格式化 | • `StrView`（UTF-8 校验、零拷贝 `split` / `trim` / `find` / `parse_int`）<br>• `StringBuf`（独占堆 `*StringBuf` 动态拼接与格式化 `fmt`）<br>• `InternPool`（基于 `*in(arena)` 的字符串驻留池） | `core::str`<br>`alloc::string::String`<br>`core::fmt` | • 自动推导含 `str` 的栈绑定视图 `struct`（`E0203` 逃逸拦截）<br>• 零分配切片解析与确定性堆字符串构建 |
-| **4. `std::io` & `std::path`**<br>缓冲流式 I/O、游标与路径规范化 | • `Cursor`（内存字节流读写游标，`seek` / `read_exact`）<br>• `BufReader` & `BufWriter`（带内部缓冲区的流式读写器，`delegate` 组合转发）<br>• `PathBuf` & `PathView`（跨平台路径分割、规范化与父子拼接） | `std::io::Cursor`<br>`std::io::{BufReader, BufWriter}`<br>`std::path::{Path, PathBuf}` | • 多模块依赖（`std::io` 导入 `std::mem` 与 `std::str`）<br>• 三层错误截断 `T ! (IoError \| AnyError)` 与 `delegate` 零样板包装 |
-| **5. `std::sync` & `std::codec`**<br>并发通道、状态机与标准编解码 | • `MpscRing`（有界多生产者单消费者通道）<br>• `Varint` / `JsonScanner` / `Crc32`（标准二进制与文本编解码器，`@spin` 白盒生成 + C FFI 硬件加速） | `std::sync::mpsc`<br>`serde` / `prost` 核心子集 | • `@spin` 白盒代码生成在标准库协议层的真实应用<br>• 零胶水 C FFI (`import c`) 封装底层系统调用与硬件指令 |
+### 3.1 `M0.2.0`：规范重构与表驱动编译器/`jrt` 底座（阶段 `S0` 及前置 —— 已完成）
 
----
+* **规范底座**：完成 [`mvp_minimal_verifiable_plan.md`](../plan/mvp_minimal_verifiable_plan.md) 三层冻结誊写、类型记号命名统一（`heap` / `gc` / `arena` / `handle` / `borrow` / `shared` / `raw` 上下文关键字）、语言表面统一四提案（`.` 唯一分隔符、`new` 统一构造、声明处类型可见、`drop x` 语句）以及内存模型公理层 `B0`–`B7` 全卷落盘（`core/00`–`05`）。
+* **编译器与 `jrt` 底座**（[`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md)）：建成 `next/00` EBNF 驱动的可插拔模块化前端（`C1`）、三态参数与 $\sigma$ 五态所有权检查器（`C2` / `M1`）、`Origin` 视图溯源与两层流摘要（`C3` / `M2`），以及 `M2b-1` JS 参考执行与 `jrt` 审计运行时（`S0.1` 独立复验通过）。
 
-## 4. `v0.2` 详细里程碑与准出门禁 (Milestones & Gate Criteria)
+### 3.2 `M0.2.1`：类型良构、Trait/泛型、谓词封闭表、Effect 与包模块系统（阶段 `S1`：`S1.1`–`S1.6` + `P-17` —— 已完成）
 
-### 🛠️ 第一轨：编译器与运行时硬化轨 (`Compiler Track v0.2`)
+* **语言与检查器交付**：
+  * `S1.1`：声明处类型可见（`E0311`/`E0312`）、`new` 组合矩阵（`E0304`–`E0307`）、`match` 穷尽（`E0337`）、语法级终止性（`E0336`）与错误平凡载荷（`E0217`/`E0218`）；
+  * `S1.2`：八谓词封闭判定表（组件 `K-2`：`IsView`、`TreeOnly`、`DomainBound`、`ArenaStorable`、`MayContainStrongGc`、`NeedsDrop`、`Send`、`Sync`）；
+  * `S1.3`：Trait、泛型字典传递、`dyn` 擦除载体、`heap fn` 装箱闭包与 `.try_as<T>()` 向下转型；
+  * `S1.4` + `S1.4b`：全函数图 Effect 推导与边界授予（`E0204`）、朴素区间证明 `BoundsProver`（`E0711`）、`Tapestry.toml` 包与三平面编译元数据 `.jnsum`（`P-13`）、`[ffi]` 显式登记（`E0505`）及 Stage 1 最小标准库 [`library/std/`](../../library/std/CHECKLIST.md)；
+  * `S1.4c` + `P-17`：确立第四真值源 `next/10` 与 `builtin-sync` 双路生成（`P-14`）、14 个 `@operator` 受控重载与 `sizeof`/`alignof`/`typeid`（`P-15`）、`Eq`/`Ord`/`Hash` 自动合成与 `std.mem` 原语（`P-03 Part A`）、编译期常量 `const` / 受控常量泛型 `<T, const N: isize>` / `type` 别名 / 类型集约束 `<T: A | B>`（`P-17`）。
+* **阶段准出**：`S1.6` 独立复验通过，**`next/01`（Traits 与泛型）正式升格为现行**。
 
-1. **`M0.2.1`：包管理系统（`spindle` & `Tapestry.toml`）、跨文件 `import std::*` 与容器类型支持（参见 [模块十二规范](../design/specs/12_package_management_and_module_system.md)）**
-   * 实现 `Tapestry.toml` 清单解析、`Tapestry.lock` 双哈希锁定（`jni_abi_hash` + `jn_impl_hash`）与包级 `allow_effects` 供应链权限防火墙（**`E0503_PACKAGE_EFFECT_ESCALATION`**）；
-   * 实现 `import std::mem`、`import std::collections::{Vec, HashMap}` 与 `pkg.jni` 门面重导出（`pub import`），静态拦截通配符导入（**`E0501`**）、模块循环依赖（**`E0502`**）与跨包可见性越权（**`E0505`**），自动生成 C99 接口头文件 `.jenny-cache/c99/<pkg>__<mod>.h`；
-   * 支持标准库容器所需的基础泛型/单态化或类型参数化模板（如 `Vec<T>`、`HashMap<K, V>`、`Option<T>`）。
-2. **`M0.2.2`：真正的 64KB 块/行结构 Immix 回收器 (`jenny_rt.h`) 与 Sanitizer 安全门禁**
-   * 彻底替换 `jenny_rt.h` 中 1,024 槽位的 `calloc` 注册表，实现 **64KB Block + 128B Line 线性碰撞分配（Bump Allocation）与标记-区域回收（Mark-Region Sweep）**，支撑 `std::collections::LruCache` 和 `BTreeMap` 进行 **$\ge 100,000$ 次动态节点分配、淘汰与循环回收**。
-   * 集成 `clang -fsanitize=address,undefined`（ASan/UBSan）编译门禁，确保整个 `std/` 零内存越界、零未定义行为。
-3. **`M0.2.3`：面向 `std` 容器的有状态方法序列 Fuzzing (`--fuzz v2`) 与差分验真 (`--diff`)**
-   * 针对 `std::collections::{Vec, VecDeque, HashMap, LruCache}` 与 `std::io::{Cursor, BufReader}`，编译器自动合成 **10,000 步随机方法调用序列（如随机交替 `insert` / `get` / `remove` / `len`）**，并在每一步前后动态校验 `.jni` 中的 `invariant` 与 `ensures(old)`。
-   * 实现 `jenny diff`：将 Jenny `std` 容器与参考实现在相同随机操作流下的输出逐项比对。
-4. **`M0.2.4`：统一 `jenny` CLI 与全路径控制流契约检查 (`E0108 v2`)**
-   * 合并 `jenny_nano.py` 与 `jenny_flow.py` 为统一的 `jenny` CLI，并将 `E0108` 升级为全分支路径赋值覆盖检查。
+### 3.3 `M0.2.2`：`M5` 同步存储域与 `jrt` 闭环（阶段 `S2`：`S2.0`–`S2.8` —— 当前进行中）
 
----
+| 切片序列 | 核心范围与关联提案 | 当前状态 |
+| :--- | :--- | :---: |
+| **`S2.0`** | 批次 2A 规范前置：裁撤 `try`/`@spin dsl`、字符串位域与 UTF-8 不变式（`P-05 §3.1`）、32/64 位物理布局与默认 `struct` 重排（`P-01 §2–§3`） | **已完成** |
+| **`S2.1 + S2.1b`** | `next/07` 栈动态分配 `new stack [n]T { fill: v }` + 检查器默认拒绝架构升级（`P-22`：带类型 Core AST、全函数 `Origin`、三维健全性矩阵、`capability` 跳过归零）+ 不相交特化（`P-24`）+ 取消隐式视图转换与统一栈 `dyn` 来源（`P-25`）+ 内建 `iter fn` 协议第 1 步（`P-23`） | **已完成** |
+| **`S2.1c` 及紧随小切片** | S2.1 复盘落盘 T1～T8（工程 SOP 转正、`jenny run` 先检门禁、跨包类型身份键 `D60`、错误通道转发相容与 `dyn` 向下转型闭环、`P-20`/`P-26`/`P-27` 拍板）；紧随 `S2.2-0` 合流后独立小切片落地可空切片写法 `[]? T`（`P-27`）与结构体字段可见性（`P-26`，`S2.2` 后独立切片） | **T1～T8 已完成**<br>`P-27`/`P-26` 待独立切片 |
+| **`S2.2`** | `next/05` Handle 与运行期借用：合入 `P-20 v3.1` 唯一所有权主柄 `handle(own) T` 与默认弱柄 `handle T` 分离、延迟析构 `Deferred`、`borrow` / `borrow(mut)` 守卫、`rcheck` 围栏与 `HandleTable` C15 规范化 | **下一启动切片**<br>（[`s2_2_handle_runtime_borrow_plan.md`](../plan/s2_2_handle_runtime_borrow_plan.md)） |
+| **`S2.3`** | `next/04` Arena 区域存储域：合入 `P-07 §3.3/§3.4`（`arena []T` / `arena(mut) []T`、语句级 `@safe`）与 `P-21 乙`（`ArenaTable` 表项结构），实现 `BumpArena<'a>` 品牌染色、kill 点溯源、`ArenaStorable` 检查与隐式守卫 `KR` 读者计数 | **待启动** |
+| **`S2.4`–`S2.7`** | `next/03` 单线程同步 GC 与托管堆闭环：统一引用计数与弱引用 `WeakTable`（`S2.4`）$\rightarrow$ 共享路径隐式守卫 `KA`/`KB`（`S2.5`）$\rightarrow$ 共用降级层 `backend/lower/` 根布局 `gc_roots` 与 `trace_fn`/`detach_fn` 描述符合成及 `jrt` 独立四项安全点审计（`S2.6`）$\rightarrow$ 确定性后备追踪器、同步域结束第 2–7 步续点状态机及 `gc_policy = "rc_only"` 编译选项（`S2.7`，需先完成 `P-04 v4` 修订拍板） | **待启动** |
+| **`S2.8`** | 阶段 `S2` 独立复验、全卷复审与升格核对：**将 `next/07`、`next/05`、`next/04` 正式升格为现行**（注：原弹性批次 2D 的标准库容器/字符串增量归入 `v0.3` 第一版标准库统一落地；`next/03` 同步主体在此闭环，其异步帧与线程局部部分随 `v0.4` 最终升格） | **阶段准出门禁** |
 
-### 🏛️ 第二轨：`std` 标准库实战建设与对标 Rust `std` 实证轨 (`Std & PL-LLM Track v0.2`)
+### 3.4 `M0.2.3`：第一版 C99 原生后端与同步运行时 `libjenny_rt v1`（`S2.8` 后紧接 —— 待启动）
 
-1. **`P0.2.1`：完成 Jenny `std` 五大核心模块集群（15~20 个真实标准库组件）的落地与验真**
-   * 交付完整的 `std/{mem,collections,str,io,codec}`（含 `.jni` 文学化规范蓝图、`.jn` 实现与对标的 Rust 标准库等价实现基准）。
-   * **准出门禁**：全部 `std` 模块通过 C99 `-O3` 与 ASan/UBSan 编译，100% 通过内嵌 `@example` 与 10,000 步有状态容器 Fuzzing。
-2. **`P0.2.2`：同模型跨语言实战对标实验（用 `qwen2.5-coder:3b/7b` 写 Jenny `std` vs 写 Rust `std` 组件）+ 消融实验**
-   * **实验场景**：给定上述 15~20 个真实标准库组件的功能规范与接口契约（如实现 `RobinHoodHashMap`、`LruCache`、`BufReader`、`PathBuf`、`VecDeque`），让同一个本地模型（`qwen2.5-coder:3b` 与 `7b`）分别编写：
-     * **Rust 实现**（用 `rustc --error-format=json` 驱动自愈，观察其在 `LruCache` / `BufReader` / 切片借用上的 `E0502`/`E0382`/`E0597` 报错率与 `unsafe` 崩溃率）；
-     * **Go 实现**（用 `go test` 驱动自愈）；
-     * **Jenny 实现（分“纯 LLM 重试”与“开启 `--ai-json` 确定性快修”两个消融组）**。
-   * **准出门禁**：产出极具说服力的真实标准库跨语言同模型对比报告（直接回应论文审稿意见的核心关切）。
-3. **`P0.2.3`：基于 `std` 的多模块构建与双 Agent 端到端演练**
-   * 验证当上层业务或 `std::io` 导入底层 `std::mem` / `std::collections` 时，仅读取 `std/*.jni` 蓝图带来的真实跨模块上下文节省率（目标 $\text{ECC} \ge 75\%$）；
-   * 演练由 **Architect 大模型撰写 `std/*.jni` 契约规范 $\rightarrow$ 本地 3B 模型合成 `std/*.jn` 实现 $\rightarrow$ `--fuzz` 10,000 步容器状态机自动验收** 的完整工业流水线。
-4. **`P0.2.4`：Jenny `std` (`clang -O3`) vs Rust `std` (`rustc -O3`) 原生运行时性能对标**
-   * 在 `Vec` 连续百万次 `push/pop`、`HashMap` 十万次随机查找、`LruCache` 十万次淘汰更新、`BufReader` 流式扫描四个真实标准库负载上，实测 Jenny C99 后端与 Rust `-O3` 的执行耗时与内存占用对比。
+在 `S2.8` 独立复验通过后立专项计划实施，覆盖全量已放开同步语言特性（不含 `async`/`Fiber`/`shared`/多线程）：
+
+| 子阶段 | 核心工程交付 | 对应规范 / 运行期专卷 |
+| :--- | :--- | :--- |
+| **`C99-0`：物理 ABI 与共用降级层贯通** | • 拍板并冻结 32/64 位数据模型下宿主调用约定与结构体/错误通道/胖指针物理布局（[`P-01 §4`](../design/specs/proposal/target_abi_and_32_64_layout_proposal.md)），生成 `_Static_assert` 布局核验套件；<br>• 扩展 `compiler/src/backend/lower/`，在 `S2.6` GC 根/追踪描述符之上贯通构造事务次序、LIFO 两阶段析构、三步覆写协议与 `JnTypeDict` 字典传递。 | `core/01`–`05`、`next/01`、`P-01` |
+| **`C99-1`：同步运行时 `libjenny_rt v1`（`L0 + L1`）** | 实现 [`P-12`](../design/specs/proposal/runtime_library_architecture_proposal.md) 架构下的单线程同步运行期核心（支持按需裁剪宏，零并发调度器开销）：<br>• **`runtime/01`**：对齐分配器（`__jn_alloc` / `try_alloc`）、`ptr - 8` 字符串 RC 头与溢出撤回、旁路可扩容帧栈 `local_arena`（承载 `new stack`）；<br>• **`runtime/02`**：64 位复合错误注册表、`ErrorNode` 链式释放、同步 `ErrorTrace` 轨迹槽、契约断言拆栈与 `--ai-json` 遥测；<br>• **`runtime/03`**：分块 `ArenaTable`（`{gen, readers}` + `KR` 守卫）、代际 `HandleTable`（跨类型复用、`gen` 饱和退役、`Deferred` 延迟析构）、`rcheck` 借用计数侧表；<br>• **`runtime/04`**：单线程双模式托管堆引擎——`tracing`（`KA`/`KB` 守卫、影子帧链、复合根双链表、两遍清扫、同步域退出第 2–7 步）与 `rc_only`（调试版第 5 步精确环检测 `W_RT_GC_CYCLE`、发布版零追踪器裁剪）。 | [`runtime/01`–`04`](../design/specs/runtime/README.md) |
+| **`C99-2`：第一版 C99 代码生成器与 CLI 集成** | • 从带类型 Core AST 与共用降级层生成确定性、可读的标准 C99/C11 代码，支持跨模块 `.jni` 增量头文件（`.h`）防火墙与多包联编；<br>• 打通 `jenny build` / `jenny test --backend=c99` 原生编译运行管线（支持 Clang 与 GCC，Linux / Windows 双宿主），并保留首版不做激进静态消除的保守健全基线（静态消除优化留给 `v0.3` 标准库负载驱动）。 | `surface/02`、`P-13` |
+| **`C99-3`：双后端黄金差分与消毒器独立复验** | • 将全量已放开 `spec_corpus` 正例、35 号同步公理语料（含同步拆除故障注入）与 `benchmarks/seed_10` 编译为原生二进制，开启 **ASan / UBSan / LSan**；<br>• 审计构建输出分配/析构/守卫/GC 根枚举事件序列，与 `jrt` 黄金真值做端到端自动差分，并实测回填同步卷 L2 基础指标。 | `regression_catalog` |
 
 ---
 
-## 5. `v0.2` 分阶段推进与完成状态
+## 4. 第二轨：形式化验真体系与当前实测基线快照（2026-11-15）
 
-1. ✅ **第一阶段 `v0.2-alpha1`（已完成 2026-10-18：白盒包管理 `Spindle` Phase 1–2 + 64KB Immix GC + `std::mem` & `std::collections`）**：
-   * 验收报告：[`docs/tests/archive/v0.2_alpha1_std_and_spindle_report.md`](../tests/archive/v0.2_alpha1_std_and_spindle_report.md)
-   * 已打通跨模块 `import std::*` (`M0.2.1`)、`Tapestry.toml` 包级 `allow_effects` 供应链权限沙箱（`E0501`~`E0505` 5/5 100% 拦截）、按需可达子图裁剪 `spindle context`（上下文压缩 **81.08%**）、跨文件 `.jni` C99 头文件防火墙（上游修改 `.jn` 下游 0 重检）与真正的 64KB Block + 128B Line Immix 回收器 (`M0.2.2`)；
-   * 已建成 **`std::mem` (`raw_buf`, `arena`)** 与 **`std::collections` (`vec`, `vec_deque`, `hash_map`, `lru_cache`)** 六大标准库模块（对标 Rust `alloc`/`std`，$\text{TCR}_{\text{impl}} = 0.4919$，$\text{ECC}_{\text{self}} = 67.62\%$），100% 通过 **12,000 步有状态容器方法序列 `--fuzz v2`** (`M0.2.3`) 与零内存泄漏审计。
-2. ✅ **第二阶段 `v0.2-alpha2`（已完成 2026-10-18：扩展标准库 `std::str` + `std::io` + `std::codec` 与 `Spindle` Phase 3–4）**：
-   * 验收报告：[`docs/tests/archive/v0.2_alpha2_std_and_semver_report.md`](../tests/archive/v0.2_alpha2_std_and_semver_report.md)
-   * 已完成 **`std::str` (`str_view`, `string_buf`)**、**`std::io` (`cursor`, `buf_io`, `path_buf`)** 与 **`std::codec` (`varint`)** 6 大扩展标准库模块（Phase 2 $\text{TCR}_{\text{impl}} = 0.3587$，全量 12 模块 $\text{TCR}_{\text{impl}} = 0.4388$，$\text{ECC}_{\text{saving}} = 60.96\%$，共 187 条形式化契约）；
-   * 已落地 `Spindle` Phase 3 (`Tapestry.lock` 双哈希锁定 + `spindle semver-check` 契约语义版本验证 `E0506`–`E0509` 4/4 拦截 + `SAFE_PATCH_HOT_SWAP` 热替换识别) 与 Phase 4 (`spindle synthesize` 接口即包按需合成)；
-   * 全仓 37 模块、73 个 `@example`、**27,160 次 `--fuzz v2` 调用（含 12 个 `std` 模块 24,000 步有状态序列）** 100% 零泄漏通过。
-3. 🎯 **第三阶段 `v0.2.0`（下一目标：跨语言同模型大战——Jenny `std` vs Rust `std` 实证与性能评测）**：
-   * 在全套 `std` 真实组件上运行 `qwen2.5-coder:3b/7b` 的 **Jenny vs Rust (`rustc`) vs Go 同模型反事实对照实验、消融实验与 `-O3` 运行时性能跑分**，产出 `v0.2` 旗舰实验报告与下一版论文。
+遵循 [`AGENTS.md`](../../AGENTS.md) §3 第 7 条实测纪律，以下为当前分支提交态（`e5bdd5d3`）已建立并持续守卫的量化验证基线（详见 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)）：
+
+1. **全自动回归门禁（`node compiler/tools/regress.ts --full`）**：**`36 / 36` 项套件全绿**（含 TypeScript 严格模式 `typecheck` 0 错误）。
+2. **四大单一真值源零漂移**：
+   * 文法真值源（`next/00` / `E1`、`E5`）：`142` 条 EBNF 产生式、`49` 个保留字，往返打印恒等通过；
+   * 诊断真值源（`next/08` / `E2`）：`127` 个登记诊断码（含 7 退役）、`20` 个别名、`23` 个运行期故障名；
+   * 属性真值源（`next/09` / `E3`）：`11` 个登记属性；
+   * 内建真值源（`next/10` / `E26`）：`27` 类内建类型、`3` 类内建错误、`50` 个标量常量、`352` 个内建方法（`.jni` 展示蓝图与编译器表双路生成一致）。
+3. **可执行语料与公理覆盖**：
+   * 规范诊断语料（`spec_corpus` / `E16`）：共 **`821` 条**，已放开范围 **`run 758 / 758` 100% 通过**（待后续切片放开 `gap` 59 条、`known` 4 条）；
+   * K0 内存公理语料（[`35_k0_axiom_examples.md`](../design/specs/tests/35_k0_axiom_examples.md) / `E14`）：共 **`74` 条**，已放开范围 **`run 32 / 32` 通过**、`parse 39 / 39` 通过；
+   * 基准冒烟（`benchmarks/seed_10` / `E13`）：**`20 / 20`** 个 `.jni` / `.jn` 文件零诊断通过检查。
+4. **默认拒绝健全性矩阵与差分模糊（零漏报铁证）**：
+   * 视图逃逸矩阵（`E27`）：**`1,155` 格**，异常 **0**；
+   * 类型健全性矩阵（`E28`）：**`3,099` 格**，异常 **0**；
+   * 规则健全性矩阵（`E29`）：**`67` 格**，漏报 **0**、码不符 **0**；
+   * 视图转换网格 v2（`E32`）：**`3,143` 格**（正向 `2,483/2,483`，负向 `660/660`）；
+   * 参考执行差分（`E23`）与多算子 AST 变异模糊（`E24`）：内存健全性缺陷 **0**、类型健全性缺陷 **0**；
+   * 能力缺口门禁（`E34`）：被接受单元中 `capability` 类 `skip()` 与本地/已装载模块 `external` 放行均为 **0**。
+
+---
+
+## 5. `v0.2` 准出门禁与后置边界
+
+### 5.1 `v0.2` 版本准出硬门禁（Gate Criteria）
+
+1. **同步规范卷成熟度门禁**：`core/00`–`05`、`surface/01`–`03`、`next/00`、`next/01`、`next/04`、`next/05`、`next/07`、`next/08`–`10` 全部为 **“现行”**，`next/03` 同步单线程部分纸面推演与实现未决项清零。
+2. **检查器与 `jrt` 健全性门禁**：同步范围全部 `spec_corpus` 正反例与 35 号公理语料 `run` 100% 通过；三维矩阵、`ref_exec` 与多种子 `fuzz` 保持 **0 内存违例 / 0 类型违例**；被接受单元 `capability` 跳过为 **0**。
+3. **第一版 C99 后端与 `libjenny_rt v1` 原生门禁**：
+   * 全量同步正例语料、35 号同步公理与 `seed_10` 在 C99 后端编译运行通过，与 `jrt` 返回值、故障码及审计事件流（析构次序、守卫进出、GC 根四项审计）**差异为 0（目标值，待实测）**；
+   * Clang / GCC 开启 **ASan / UBSan / LSan 报错为 0（目标值，待实测）**；`libjenny_rt v1` 按需裁剪（无 GC 程序不链 GC、`rc_only` 发布版不链追踪器）验证通过。
+4. **独立复验通过**：`S2.8` 与 `M0.2.3`（第一版 C99 后端）均经独立验收线只读复验通过并落盘报告。
+
+### 5.2 明确后置到后续版本的非目标
+
+* **后置至 `v0.3` (`Jenny-Std v1`)**：`next/06` C FFI 完整规范闭环与同步宿主 OS PAL、批次 2D 语言表面与容器增量（`iter fn`/`yield`、枚举判别值、多行/原始串、`StringBuf`/`Format`、`HashMap`/`VecDeque`）、第一版官方标准库 `library/std` 全模块建设、静态检查消除优化，以及同步场景跨语言大模型对照实验。
+* **后置至 `v0.4` (`Jenny-Fiber & Concurrency`)**：`next/02` 多线程同步与结构化异步纤程（`async fn`、`Fiber`、`shared`、`AtomicHeap`/`AtomicShared`、`FiberLocal`/`ThreadLocal`）、`libjenny_rt v2`（`runtime/05`–`07` 工作窃取调度器、等待图、双字 CAS 与异步 I/O 反应器）及并发标准库。

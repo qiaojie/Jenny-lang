@@ -2,8 +2,9 @@
 
 > **版本代号**：`v0.1.0` (`Jenny-Proto`: AI-Native Language Core & C99 Transpiler Prototype)  
 > **版本状态**：🟢 **全部完成并封版归档 (Completed & Archived, 2026-10-17)**  
-> **核心定位**：完成 **Jenny 语言规范 v2.0** 的最小闭环原型验证——跑通“`.jni` 文学化契约蓝图 + `.jn` 幕后实现物理分离”、“无符号三态参数与双轨三态内存/闭包”、“三层错误截断 + `@spin` 白盒元编程”、“AST $\rightarrow$ C99 原生后端 + 四层契约测试原型”以及“本地 `3B` 模型（`qwen2.5-coder:3b`）骨架补全与 `--ai-json` 辅助自愈实证”，产出 [`Jenny-Bench-25`](../../benchmarks/) 基准集与技术论文 [`spinning_jenny_paper_zh.md`](../paper/spinning_jenny_paper_zh.md)。  
-> **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **下一版本规划**：[`roadmap_v0.2.md`](./roadmap_v0.2.md)
+> **历史边界说明（2026-11-15）**：本文件完整保留 `v0.1` 概念验证原型的历史实测数据与交付记录。此后在 2026-10-21 的六步纸面推演中，早期 `v2.0` 规范（含本文中的 `*T` / `^T` / `::` 旧记号与行级原型编译器）因确认 100 项结构性缺陷已整体归档冻结于 [`docs/design/archive/v2.0/`](../design/archive/v2.0/)；旧版 `v0.2` 路线图存档于 [`archive/roadmap_v0.2_v2.0_abandoned.md`](./archive/roadmap_v0.2_v2.0_abandoned.md)。项目现行规范体系与新版 `v0.2 -> v1.0` 演进规划以 [`ROADMAP.md`](../../ROADMAP.md) 和新版 [`roadmap_v0.2.md`](./roadmap_v0.2.md) 为准。  
+> **核心定位**：完成 **Jenny 早期规范 v2.0** 的最小闭环原型验证——跑通“`.jni` 文学化契约蓝图 + `.jn` 幕后实现物理分离”、“无符号三态参数与双轨三态内存/闭包”、“三层错误截断 + `@spin` 白盒元编程”、“AST $\rightarrow$ C99 原生后端 + 四层契约测试原型”以及“本地 `3B` 模型（`qwen2.5-coder:3b`）骨架补全与 `--ai-json` 辅助自愈实证”，产出 [`Jenny-Bench-25`](../../benchmarks/) 基准集与技术论文 [`spinning_jenny_paper_zh.md`](../paper/spinning_jenny_paper_zh.md)。  
+> **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **下一版本现行规划**：[`roadmap_v0.2.md`](./roadmap_v0.2.md)
 
 ---
 
