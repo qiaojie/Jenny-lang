@@ -1,0 +1,37 @@
+// case: E0211-P8
+// spec: core/02 §3.1 第 5 条（台账 D104）：Vec / 切片 / 定长数组 / 用户 @operator("[]") 容器的下标读出 TrivialCopy 元素，在 return、val、字段赋值位置都零诊断（读出的是元素，不是移交容器本身）
+// expect: -
+// mode: run
+// milestone: M2
+
+struct H { n: i64 }
+struct Bx { f: i64 }
+impl Bx {
+  @operator("[]")
+  fn at(self, i: i64) -> i64 { return self.f }
+}
+fn r_vec(v: Vec<i64>, i: i64) -> i64 { return v[i] }
+fn r_vec_sum(v: Vec<i64>, i: i64) -> i64 { return v[i] + 0 }
+fn r_slice(v: []i64, i: i64) -> i64 { return v[i] }
+fn r_arr(v: [3]i64, i: i64) -> i64 { return v[i] }
+fn r_user(v: Bx, i: i64) -> i64 { return v[i] }
+fn r_val(v: Vec<i64>, i: i64) -> i64 {
+  val k: i64 = v[i]
+  return k
+}
+fn r_field(v: Vec<i64>, i: i64) -> i64 {
+  var h: H = H { n: 0 }
+  h.n = v[i]
+  return h.n
+}
+fn r_own(own v: Vec<i64>, i: i64) -> i64 { return v[i] }
+fn r_mut(mut v: Vec<i64>, i: i64) -> i64 { return v[i] }
+fn run() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(own 7)
+  v.push(own 9)
+  val a: [3]i64 = [1, 2, 3]
+  val b: Bx = Bx { f: 5 }
+  val s: []i64 = a[0..3]
+  return r_vec(v, 1) + r_vec_sum(v, 0) + r_slice(s, 2) + r_arr(a, 1) + r_user(b, 0) + r_val(v, 0) + r_field(v, 1)
+}

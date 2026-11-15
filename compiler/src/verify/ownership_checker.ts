@@ -199,6 +199,13 @@ export interface FlowImpl {
 interface Place {
   readonly name: string;
   readonly fields: readonly string[];
+  /** 路径上经过下标（`rootPath` 把下标折回容器根，`fields` 不含它）。D104：整体绑定 = 无字段且未经下标，见 `isWhole` */
+  readonly indexed: boolean;
+}
+
+/** `Place` 指的是整个绑定（`v`，而不是 `v.f` / `v[i]`）。“整体移交 / 整体消费”的判定唯一定义处（台账 D104） */
+function isWhole(p: Place): boolean {
+  return p.fields.length === 0 && !p.indexed;
 }
 
 /** guard 的来源（见 `Binding.guardSrc`）；`name` / `seq` / `fields` 只对 `owner` / `owner-weak` 有意义（根绑定与主柄的字段路径） */
@@ -441,13 +448,15 @@ class Checker {
 
   private rootPath(e: BcExpr): Place | null {
     const fields: string[] = [];
+    let indexed = false;
     let cur = e;
     for (;;) {
       if (cur.kind === "field") {
         fields.unshift(cur.name);
         cur = cur.target;
       } else if (cur.kind === "index") {
-        // 下标折回当前路径根（元素级精度属 R3，预约 / 冻结按容器根判定）
+        // 下标折回当前路径根（元素级精度属 R3，预约 / 冻结按容器根判定）；是否经过下标记在 indexed 上，整体判定不能把它当成整个绑定
+        indexed = true;
         cur = cur.target;
       } else if (cur.kind === "unwrap") {
         cur = cur.inner;
@@ -456,7 +465,7 @@ class Checker {
     if (cur.kind === "ident" || cur.kind === "self") {
       const nm = cur.kind === "self" ? "self" : cur.name;
       this.captureGuard(nm, cur.span);
-      return { name: nm, fields };
+      return { name: nm, fields, indexed };
     }
     return null;
   }
@@ -1468,7 +1477,7 @@ class Checker {
       return;
     }
     const path = this.rootPath(value);
-    if (path !== null && path.fields.length === 0) {
+    if (path !== null && isWhole(path)) {
       const b = this.lookup(path.name);
       if (b === null) return;
       if (b.state === "moved") {
@@ -2576,7 +2585,7 @@ class Checker {
       return;
     }
     // E0219：drop 钩子里禁整体消费 self（core/02 §3.4 第 5 条；字段级拆出属 E0214 豁免）
-    if (this.inDrop && path.name === "self" && path.fields.length === 0) {
+    if (this.inDrop && path.name === "self" && isWhole(path)) {
       this.err(E0219, cur.span, "drop 钩子里不能整体消费 self");
       return;
     }
@@ -2804,7 +2813,7 @@ class Checker {
       fields.unshift(cur.name);
       cur = cur.target;
     }
-    if (cur.kind === "ident" || cur.kind === "self") return { name: cur.kind === "self" ? "self" : cur.name, fields };
+    if (cur.kind === "ident" || cur.kind === "self") return { name: cur.kind === "self" ? "self" : cur.name, fields, indexed: false };
     return null;
   }
 

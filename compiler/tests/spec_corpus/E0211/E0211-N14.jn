@@ -1,0 +1,7 @@
+// case: E0211-N14
+// spec: core/02 §3.1 第 5 条（台账 D104）：own 形参的 Vec<Vec<i64>> 上 return v[i] 同样是把唯一所有的元素移出容器（起点把它当“整体返回 v”放行，漏报）
+// expect: E0211
+// mode: run
+// milestone: M2
+
+fn bad(own v: Vec<Vec<i64>>, i: i64) -> Vec<i64> { return v[i] }
