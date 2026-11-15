@@ -130,6 +130,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0714", fullName: "E0714_LOCAL_SLOT_SAME_KEY_REENTRY", level: "E", status: "vnext" },
   { code: "W0201", fullName: "W0201_GUARD_ESCAPE", level: "W", status: "vnext" },
   { code: "W0202", fullName: "W0202_FLOW_IMPL_WIDENED", level: "W", status: "现行" },
+  { code: "W0203", fullName: "W0203_REDUNDANT_OWN", level: "W", status: "现行" },
   { code: "W0301", fullName: null, level: "W", status: "退役" },
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
   { code: "W0303", fullName: "W0303_NEW_STACK_CONSTANT_LENGTH", level: "W", status: "现行" },
