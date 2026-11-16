@@ -1,0 +1,22 @@
+// 检查器保守拒绝（E0106：同一调用里 s 已被 mut 借用）；绕过时按 D110 锁整个根对象：a 经 s.inner 写撞上 s 的计数 → RBV
+struct T { v: i64 }
+struct S { n: i64, items: Vec<T>, inner: T }
+fn mk() -> S {
+  var s: S = S { n: 1, items: Vec.new(), inner: T { v: 2 } }
+  s.items.push(T { v: 3 })
+  return s
+}
+fn split(mut a: T, b: Vec<T>) -> i64 {
+  rcheck(b) {
+    val g: borrow T = b[0]
+    a.v = 10
+    return g.v + a.v
+  }
+}
+fn callSplit() -> i64 {
+  var s: S = mk()
+  val r: i64 = split(mut s.inner, s.items)
+  s.items.clear()
+  assert(r == 13)
+  return r
+}

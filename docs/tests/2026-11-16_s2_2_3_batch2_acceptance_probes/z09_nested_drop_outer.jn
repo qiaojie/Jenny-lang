@@ -1,0 +1,42 @@
+// 合法程序？外层围栏取的 guard 在内层围栏（同一根）里被 drop ：出口计数比入口少，不是逃逸
+struct T { v: i64 }
+fn mk() -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  v.push(T { v: 5 })
+  return v
+}
+fn dropOuterInInner() -> i64 {
+  var v: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v) {
+      val h: borrow T = v[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  assert(n == 9)
+  return n
+}
+fn dropOuterInInnerOtherRoot() -> i64 {
+  var v: Vec<T> = mk()
+  var w: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v, w) {
+      val h: borrow T = w[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  assert(n == 9)
+  return n
+}
+// 另：内层围栏里把内层 guard 赋给外层 guard 变量，检查器报 E0227（不测）

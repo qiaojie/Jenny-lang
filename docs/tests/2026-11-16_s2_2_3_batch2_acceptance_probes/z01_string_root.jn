@@ -1,0 +1,40 @@
+// 绕过检查器：围栏根是 String / 含 String 字段的结构体，guard 存活时 push_str / clear 改写根对象
+// 期望（S-11）：RUNTIME_BORROW_VIOLATION，先于破坏
+struct T { v: i64 }
+struct P { name: String, items: Vec<T> }
+struct Q { s: String }
+fn pushStr() -> i64 {
+  var q: Q = Q { s: "ab".to_string() }
+  rcheck(q) {
+    val g: borrow String = q.s
+    q.s.push_str("x")
+    return g.len()
+  }
+}
+fn clearStr() -> i64 {
+  var q: Q = Q { s: "ab".to_string() }
+  rcheck(q) {
+    val g: borrow String = q.s
+    q.s.clear()
+    return g.len()
+  }
+}
+fn fieldPush() -> i64 {
+  var p: P = P { name: "ab".to_string(), items: Vec.new() }
+  p.items.push(T { v: 3 })
+  rcheck(p) {
+    val g: borrow T = p.items[0]
+    p.name.push_str("x")
+    return g.v
+  }
+}
+// 对照：Vec 根上的 push 报 RBV（NV-2 已有）
+fn vecPush() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 3 })
+  rcheck(v) {
+    val g: borrow T = v[0]
+    v.push(T { v: 4 })
+    return g.v
+  }
+}

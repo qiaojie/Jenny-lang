@@ -1,0 +1,30 @@
+// 清单根在围栏内被同名绑定遮蔽：guard 取自内层同名绑定；FC-5 / fenceStack 按名字判
+struct T { v: i64 }
+fn mk(k: i64) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: k })
+  return v
+}
+fn shadow() -> i64 {
+  var v: Vec<T> = mk(1)
+  var n: i64 = 0
+  rcheck(v) {
+    var v: Vec<T> = mk(2)
+    val g: borrow T = v[0]
+    n = g.v
+  }
+  v.clear()
+  assert(n == 2)
+  return n
+}
+fn shadowWrite() -> i64 {
+  var v: Vec<T> = mk(1)
+  var n: i64 = 0
+  rcheck(v) {
+    var v: Vec<T> = mk(2)
+    val g: borrow T = v[0]
+    v.clear()
+    n = g.v
+  }
+  return n
+}

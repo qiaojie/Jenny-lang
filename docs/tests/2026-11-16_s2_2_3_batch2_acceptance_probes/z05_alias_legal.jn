@@ -1,0 +1,27 @@
+// 合法性边界：围栏根与别的 mut 形参来自调用方同一对象的不相交部分（`rcheck(self)` 文法不接受，不测）；元素 mut 实参作被调方的清单根
+struct T { v: i64 }
+struct S { n: i64, items: Vec<T>, inner: T }
+fn mk() -> S {
+  var s: S = S { n: 1, items: Vec.new(), inner: T { v: 2 } }
+  s.items.push(T { v: 3 })
+  return s
+}
+fn inner(mut t: Vec<T>) -> i64 {
+  var k: i64 = 0
+  rcheck(t) {
+    val g: borrow T = t[0]
+    k = g.v
+  }
+  t.push(T { v: 1 })
+  return k
+}
+fn elemRoot() -> i64 {
+  var vv: Vec<Vec<T>> = Vec.new()
+  var a: Vec<T> = Vec.new()
+  a.push(T { v: 6 })
+  vv.push(own a)
+  val r: i64 = inner(mut vv[0])
+  assert(r == 6)
+  assert(vv[0].len() == 2)
+  return r
+}

@@ -1,0 +1,32 @@
+// D119：句柄值带的类型与观测处的静态类型不符（绕过检查器），各种来源：Vec 元素、函数返回值、无标注绑定、is_borrowed、主柄
+// 期望：弱柄 → Invalid（这里 catch 成 -1）/ is_borrowed false；主柄 → 类型混淆（illtyped）
+struct A { v: i64 }
+struct B { v: i64 }
+fn asB(h: handle B) -> handle B { return h }
+fn mkB(o: handle(own) A) -> handle B { return o.weak() }
+fn vecGet(o: handle(own) A) -> i64 ! HandleError {
+  var vs: Vec<handle B> = Vec.new()
+  vs.push(o.weak())
+  return vs[0].get()?.v
+}
+fn viaVec() -> i64 { val o: handle(own) A = new handle A { v: 7 }; return vecGet(o) catch -1 }
+fn retGet(o: handle(own) A) -> i64 ! HandleError { return mkB(o).get()?.v }
+fn viaRet() -> i64 { val o: handle(own) A = new handle A { v: 7 }; return retGet(o) catch -1 }
+fn untypedGet(o: handle(own) A) -> i64 ! HandleError {
+  val h = asB(o.weak())
+  return h.get()?.v
+}
+fn viaUntyped() -> i64 { val o: handle(own) A = new handle A { v: 7 }; return untypedGet(o) catch -1 }
+fn viaIsBorrowed() -> i64 {
+  val o: handle(own) A = new handle A { v: 7 }
+  val h: handle B = o.weak()
+  if h.is_borrowed() { return 1 }
+  return 0
+}
+fn mainGet(o: handle(own) B) -> i64 ! HandleError { return o.get()?.v }
+fn mainMismatch() -> i64 { val o: handle(own) A = new handle A { v: 7 }; return mainGet(o) catch -1 }
+// 期望：弱柄失配得 Invalid（-1）；is_borrowed 得 false（0）；主柄失配是类型混淆（mainMismatch 得 illtyped）
+fn eVec() -> i64 { assert(viaVec() == -1); return 1 }
+fn eRet() -> i64 { assert(viaRet() == -1); return 1 }
+fn eUntyped() -> i64 { assert(viaUntyped() == -1); return 1 }
+fn eIsB() -> i64 { assert(viaIsBorrowed() == 0); return 1 }

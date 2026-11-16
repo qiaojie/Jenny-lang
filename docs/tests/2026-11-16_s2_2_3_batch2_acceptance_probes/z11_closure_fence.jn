@@ -1,0 +1,35 @@
+// 闭包与围栏：围栏里定义并立即调用读 guard 的闭包；闭包体里开围栏（根是捕获的变量）
+struct T { v: i64 }
+fn mk() -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  return v
+}
+fn useInside() -> i64 {
+  var v: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    val f = fn[g]() -> i64 { return g.v * 2 }
+    n = f()
+  }
+  v.clear()
+  assert(n == 8)
+  return n
+}
+fn viaClosure(v: Vec<T>) -> i64 {
+  val f = fn[v]() -> i64 {
+    rcheck(v) {
+      val g: borrow T = v[0]
+      return g.v + 1
+    }
+  }
+  return f()
+}
+fn fenceInClosure() -> i64 {
+  var v: Vec<T> = mk()
+  val n: i64 = viaClosure(v)
+  v.clear()
+  assert(n == 5)
+  return n
+}

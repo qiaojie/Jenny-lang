@@ -1,0 +1,20 @@
+// 29794026 只给可空的具名 error / AnyError 拆内层；一般的可空类型与值比较呢？
+// S 自动合成 Eq（next/01 §1.2 第 2 条），不合成 Ord；F 的字段是 f64，不满足 Eq
+struct S { a: i64 }
+struct F { x: f64 }
+enum E { X, Y }
+error Lm { A, B }
+fn sEq(x: S?, y: S) -> bool { return x == y }
+fn sLt(x: S?, y: S) -> bool { return x < y }
+fn eLt(x: E?, y: E) -> bool { return x < y }
+fn eEq(x: E?, y: E) -> bool { return x == y }
+fn lmEq(x: Lm?, y: Lm) -> bool { return x == y }
+fn lmEqR(x: Lm, y: Lm?) -> bool { return x == y }
+fn lmEqNN(x: Lm?, y: Lm?) -> bool { return x == y }
+fn lmNull(x: Lm?) -> bool { return x == null }
+fn fEq(x: F?, y: F) -> bool { return x == y }
+fn fEqPlain(x: F, y: F) -> bool { return x == y }
+fn runSLt() -> i64 { val x: S? = S { a: 1 }; val y: S = S { a: 2 }; if sLt(x, y) { return 1 } return 2 }
+fn runELt() -> i64 { val x: E? = E.X; if eLt(x, E.Y) { return 1 } return 2 }
+fn runSEq() -> i64 { val x: S? = S { a: 1 }; val y: S = S { a: 1 }; if sEq(x, y) { return 1 } return 2 }
+fn runFEq() -> i64 { val x: F? = F { x: 1.0 }; val y: F = F { x: 1.0 }; if fEq(x, y) { return 1 } return 2 }

@@ -1,0 +1,9 @@
+// D137 ① 的同一处判定：AnyError 有序比较、可空 error 有序比较、error 作 Vec 元素再比较、struct 字段是 error 时的 <
+error Lm { A, B }
+struct W { e: Lm }
+fn anyOrd(x: AnyError, y: AnyError) -> bool { return x < y }
+fn optOrd(x: Lm?, y: Lm) -> bool { return x < y }
+fn optEq(x: Lm?, y: Lm?) -> bool { return x == y }
+fn elemOrd(v: Vec<Lm>) -> bool { return v[0] >= v[1] }
+fn fieldOrd(a: W, b: W) -> bool { return a.e > b.e }
+fn structEq(a: W, b: W) -> bool { return a == b }

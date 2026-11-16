@@ -1,0 +1,15 @@
+// 绕过检查器：被调方两个形参别名调用方同一个对象（f(x, mut x)），在只读形参上开围栏、经 mut 形参改写
+// 期望：计数记在调用方对象所在的单元上（RF-5，objectCellOf 沿引用穿透），经 w 的改写撞上计数 → RUNTIME_BORROW_VIOLATION
+struct T { v: i64 }
+fn f(v: Vec<T>, mut w: Vec<T>) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    w.clear()
+    return g.v
+  }
+}
+fn alias() -> i64 {
+  var x: Vec<T> = Vec.new()
+  x.push(T { v: 3 })
+  return f(x, mut x)
+}

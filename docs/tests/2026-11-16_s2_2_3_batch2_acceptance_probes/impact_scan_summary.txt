@@ -1,0 +1,23 @@
+# impact_scan 基准 f5ddd59c → 当前 0067a132（导出副本）
+## 门禁
+影响面对比：基准 /tmp/claude-1000/-home-ubuntu-workspace-jenny/7f8c4a35-a722-4937-8490-389d6b0c92dd/scratchpad/baseB
+            当前 /tmp/claude-1000/-home-ubuntu-workspace-jenny/7f8c4a35-a722-4937-8490-389d6b0c92dd/scratchpad/accB
+文件：当前树 2542 个；可比（两边都有且内容相同）2505 个；只在当前有 19；只在基准有 0；内容不同 18
+结果：相同 2501；新增拒绝 3；新增接受 0；其他诊断变化 1
+
+新增拒绝（3）：
+    + docs/tests/2026-11-16_checker_small_acceptance_probes/y01_error_ord.jn:3:30 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `Lm` 未实现 `impl Ord`，不支持有序比较运算符 `<`；具名 error `Lm` 不自动合成 `Eq` / `Ord`（next/01 §1.2 第 23 条），判变体写 `x is Lm.Variant` 或用 `match`
+    + docs/tests/2026-11-16_checker_small_acceptance_probes/y01b_run.jn:4:6 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `Lm` 未实现 `impl Ord`，不支持有序比较运算符 `<`；具名 error `Lm` 不自动合成 `Eq` / `Ord`（next/01 §1.2 第 23 条），判变体写 `x is Lm.Variant` 或用 `match`
+    + docs/tests/2026-11-16_rulings_d115_d118_probes/r03_generic_method.jn:3:10 E0228_DROP_HOOK_ILLEGAL  [E0228_DROP_HOOK_ILLEGAL] `drop` 成员非法：固有 impl 上的钩子必须是 `fn drop(own self) -> void`（恰好一个 `own self` 形参，没有自己的类型形参，返回 `void` 或省略）
+
+其他诊断变化（1）：
+    + docs/tests/2026-11-16_checker_small_acceptance_probes/y05_d82_generic_enum.jn:7:22 E0319_PATTERN_SHAPE_MISMATCH  [E0319_PATTERN_SHAPE_MISMATCH] 被匹配值的类型就是结构体 `Bx`，`Bx` 是恒成立的类型测试，没有可解构的内容：去掉这次测试，或写 `Bx { v }` 解构
+
+只在当前有（未比较）（19）：
+
+两边内容不同（未比较）（18）：
+
+耗时：总 119.5 秒（两个子进程并发；基准检查 116.2 秒，当前检查 117.8 秒）
+## --allow-vnext
+文件：当前树 2542 个；可比（两边都有且内容相同）2505 个；只在当前有 19；只在基准有 0；内容不同 18
+结果：相同 2501；新增拒绝 3；新增接受 0；其他诊断变化 1

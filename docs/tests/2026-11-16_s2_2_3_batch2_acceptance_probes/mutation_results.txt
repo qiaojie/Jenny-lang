@@ -1,0 +1,458 @@
+# 验收线独立撤回变异（终态 0067a132 导出副本）。第一部分：b2a_run.sh 全量输出（规范语料、矩阵、单测退出码、探针）；注意 Q1～Q3 跑的时候探针表里还没有 z14、z02
+
+NONE: ok
+### NONE
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q1: ok
+### Q1
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=1
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✓ guardWrite：pass
+Q2: ok
+### Q2
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q3: ok
+### Q3
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q4: ok
+### Q4
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q5: ok
+### Q5
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q6: ok
+### Q6
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=1
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q7: ok
+### Q7
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=1
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q8: ok
+### Q8
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=1
+-- tests/runtime/exec_tests.ts rc=1
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：violation  [UAF] 位置 T[0] 的存储已释放 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q9: ok
+### Q9
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=1
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q10: ok
+### Q10
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=1
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q11: ok
+### Q11
+-- spec_corpus
+| E0339-N50 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） |
+共 1278 条：run 1221/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✗ dropOuterInInner：violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rch
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+Q12: ok
+### Q12
+-- spec_corpus
+共 1278 条：run 1222/1222 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/jrt_tests.ts rc=0
+-- tests/runtime/exec_tests.ts rc=0
+-- tests/diagnostics/run_tests.ts rc=0
+-- probes
+   z03_exits_legal:loopBreak ✓ loopBreak：pass
+   z03_exits_legal:tryExit ✓ tryExit：pass
+   z03_exits_legal:nested ✓ nested：pass
+   z03_exits_legal:passGuard ✓ passGuard：pass
+   z03_exits_legal:ifBoth ✓ ifBoth：pass
+   z03_exits_legal:manyIter ✓ manyIter：pass
+   z03_exits_legal:twoRoots ✓ twoRoots：pass
+   z05_alias_legal:elemRoot ✓ elemRoot：pass
+   z07_d121_enum_hook:checkAll ✓ checkAll：pass
+   z06_d119_sources:eVec ✓ eVec：pass
+   z06_d119_sources:eRet ✓ eRet：pass
+   z06_d119_sources:eUntyped ✓ eUntyped：pass
+   z09_nested_drop_outer:dropOuterInInner ✓ dropOuterInInner：pass
+   z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+   z02_deep_chain:good40 ✓ good40：pass
+   z04:mutSelf ✗ mutSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:ownSelf ✗ ownSelf：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交�
+   z04:compound ✗ compound：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写�
+   z04:dropRoot ✗ dropRoot：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构 
+   z04:guardWrite ✗ guardWrite：fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改�
+ALLDONE
+
+# 第二部分：b2a_unit.sh Q1 Q3 Q6 Q7 Q8 Q9 Q10（单测第一处失败的测试名；Q3 补跑 z14、z02）
+### Q1
+  tests/runtime/jrt_tests.ts 通过
+  tests/runtime/exec_tests.ts 红：第 64 项「NV-10a：经只读围栏 guard 写元素 → RUNTIME_BORROW_VIOLATION，在写入处（S-1」 AssertionError [ERR_ASSERTION]: NV-10a：应是故障，实际 pass    actual: 'pass', 
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+### Q3
+  tests/runtime/jrt_tests.ts 通过
+  tests/runtime/exec_tests.ts 通过
+  z14_param_alias:alias ✗ alias：violation  [UAF] 位置 T[0] 的存储已释放 
+  z02_deep_chain:bad40 ✗ bad40：violation  [UAF] 位置 T[0] 的存储已释放 
+### Q6
+  tests/runtime/jrt_tests.ts 红：第 67 项「FC-16 结构测试：每个接入 writeGate 的原语，对被围栏借用的根都抛 RUN」 Error: use（右值临时）：应报故障 RUNTIME_BORROW_VIOLATION 
+  tests/runtime/exec_tests.ts 通过
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+### Q7
+  tests/runtime/jrt_tests.ts 红：第 67 项「FC-16 结构测试：每个接入 writeGate 的原语，对被围栏借用的根都抛 RUN」 Error: tend（语句临时）：应报故障 RUNTIME_BORROW_VIOLATION 
+  tests/runtime/exec_tests.ts 通过
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+### Q8
+  tests/runtime/jrt_tests.ts 红：第 67 项「FC-16 结构测试：每个接入 writeGate 的原语，对被围栏借用的根都抛 RUN」 Error: dropCell：应报故障 RUNTIME_BORROW_VIOLATION 
+  tests/runtime/exec_tests.ts 红：第 61 项「NV-1 / NV-2：围栏 guard 存活期内对清单根对象的冲突操作（clear、drop、」 AssertionError [ERR_ASSERTION]: NV-2 drop v：应是故障，实际 violation [UAF] 位置 T[0] 的存储已释放 @t.jn:18:10 + actual - expected 
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+### Q9
+  tests/runtime/jrt_tests.ts 通过
+  tests/runtime/exec_tests.ts 红：第 59 项「D119：生成程序里，句柄值带的类型与观测处的静态类型不符 → Invali」 AssertionError [ERR_ASSERTION]: 位置调用前缀（左值）同口径：写没有落到 A 的对象上   actual: 9n, 
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m
+### Q10
+  tests/runtime/jrt_tests.ts 红：第 66 项「D121 ①：枚举登记了钩子时，dropValue 先跑钩子再析构载荷；同一值再」 AssertionError [ERR_ASSERTION]: 应报 DOUBLE_DROP，实际无违例   actual: undefined, 
+  tests/runtime/exec_tests.ts 通过
+  z14_param_alias:alias ✗ alias：fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（m
+  z02_deep_chain:bad40 ✗ bad40：fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（m

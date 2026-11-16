@@ -1,0 +1,124 @@
+// 合法程序：围栏各种出口形态，结束后计数回 0（出口后对根做 clear 不报），返回值能区分对错
+struct T { v: i64 }
+error Ex { Bad }
+fn mk(n: i64) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  var i: i64 = 0
+  while i < n { v.push(T { v: i + 1 }); i = i + 1 }
+  return v
+}
+fn loopBreak() -> i64 {
+  var v: Vec<T> = mk(3)
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 10 {
+    rcheck(v) {
+      val g: borrow T = v[i % 3]
+      s = s + g.v
+      if i == 4 { break }
+      if i % 2 == 0 { i = i + 1; continue }
+    }
+    i = i + 1
+  }
+  v.clear()
+  assert(s == 1 + 2 + 3 + 1 + 2)
+  return s
+}
+fn get(v: Vec<T>, i: i64) -> i64 ! Ex {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    if g.v > 2 { raise Ex.Bad }
+    return g.v
+  }
+}
+fn viaTry(v: Vec<T>, i: i64) -> i64 ! Ex {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    val x: i64 = get(v, i)?
+    return g.v + x
+  }
+}
+fn tryExit() -> i64 {
+  var v: Vec<T> = mk(3)
+  val a: i64 = viaTry(v, 1) catch -1
+  val b: i64 = viaTry(v, 2) catch -1
+  v.clear()
+  assert(a == 3)
+  assert(b == -1)
+  return a * 10 + b
+}
+fn nested() -> i64 {
+  var v: Vec<T> = mk(2)
+  var s: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    rcheck(v) {
+      val h: borrow T = v[1]
+      s = g.v + h.v
+    }
+    s = s + g.v
+  }
+  v.clear()
+  assert(s == 4)
+  return s
+}
+fn readG(t: borrow T) -> i64 { return t.v }
+fn passGuard() -> i64 {
+  var v: Vec<T> = mk(2)
+  var s: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[1]
+    s = readG(g) + readG(g)
+  }
+  v.clear()
+  assert(s == 4)
+  return s
+}
+fn ifExpr(c: bool) -> i64 {
+  var v: Vec<T> = mk(2)
+  var s: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    val h: borrow T = v[1]
+    s = if c { g.v } else { h.v }
+  }
+  v.clear()
+  return s
+}
+fn ifBoth() -> i64 {
+  val a: i64 = ifExpr(true)
+  val b: i64 = ifExpr(false)
+  assert(a == 1)
+  assert(b == 2)
+  return a + b
+}
+fn manyIter() -> i64 {
+  var v: Vec<T> = mk(4)
+  var s: i64 = 0
+  var k: i64 = 0
+  while k < 50 {
+    rcheck(v) {
+      val g: borrow T = v[k % 4]
+      s = s + g.v
+    }
+    k = k + 1
+  }
+  v.clear()
+  v.push(T { v: 9 })
+  assert(s == 123)
+  return s
+}
+fn twoRoots() -> i64 {
+  var v: Vec<T> = mk(2)
+  var w: Vec<T> = mk(3)
+  var s: i64 = 0
+  rcheck(v, w) {
+    val g: borrow T = v[1]
+    val h: borrow T = w[2]
+    s = g.v * 10 + h.v
+  }
+  v.clear()
+  w.clear()
+  assert(s == 23)
+  return s
+}

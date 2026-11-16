@@ -1,0 +1,14 @@
+// D122：null 实参落在类型形参位——自由函数、方法、关联函数各一格，看诊断与修复建议
+struct Bx<T> { x: T }
+fn gid<T>(x: T) -> T { return x }
+impl<T> Bx<T> {
+  fn mk(x: T) -> Bx<T> { return Bx { x: x } }
+  fn put(mut self, x: T) { self.x = x }
+}
+fn a() -> i64? { return gid(null) }
+fn b() -> i64 {
+  var bx: Bx<i64> = Bx { x: 1 }
+  bx.put(null)
+  return bx.x
+}
+fn c() -> Bx<i64?> { return Bx.mk(null) }

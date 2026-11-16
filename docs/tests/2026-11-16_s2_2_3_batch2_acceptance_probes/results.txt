@@ -1,0 +1,147 @@
+# 终态 0067a132
+## z01_string_root  check:  4 [E0202_VIEW_INVALIDATION] 
+   pushStr                      pass
+   clearStr                     pass
+   fieldPush                    pass
+   vecPush                      fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（mut）
+## z02_deep_chain  check:  1 [E0202_VIEW_INVALIDATION] 
+   bad5                         fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（mut）
+   bad20                        fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（mut）
+   bad40                        fault  RUNTIME_BORROW_VIOLATION: 根对象 v 上有 1 个存活的 rcheck guard，不能改写（mut）
+   good40                       pass
+## z03_exits_legal  check: 零诊断
+   loopBreak                    pass
+   tryExit                      pass
+   nested                       pass
+   passGuard                    pass
+   ifBoth                       pass
+   manyIter                     pass
+   twoRoots                     pass
+## z04_bypass_forms  check:  1 [E0106_READONLY_PARAM_MUTATION]  11 [E0202_VIEW_INVALIDATION] 
+   mutSelf                      fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   ownSelf                      fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交（own）
+   ownArg                       fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能移交（own）
+   mutArg                       fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   compound                     fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   otherField                   fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   elemField                    fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   reassign                     fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   dropRoot                     fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能析构
+   swapElem                     fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   heapRoot                     fault  RUNTIME_BORROW_VIOLATION: 根对象 b 上有 1 个存活的 rcheck guard，不能改写（mut）
+   guardWrite                   fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+   optTake                      pass
+## z05_alias_legal  check: 零诊断
+   elemRoot                     pass
+## z05b_alias_overlap  check:  1 [E0106_READONLY_PARAM_MUTATION] 
+   callSplit                    fault  RUNTIME_BORROW_VIOLATION: 根对象 s 上有 1 个存活的 rcheck guard，不能改写（mut）
+## z06_d119_sources  check:  1 [E0311_DECL_TYPE_NOT_VISIBLE]  5 [E0345_TYPE_MISMATCH] 
+   viaVec                       pass
+   viaRet                       pass
+   viaUntyped                   pass
+   viaIsBorrowed                pass
+   mainMismatch                 illtyped  jrt：主柄指向的对象类型与观测处的静态句柄类型不符
+   eVec                         pass
+   eRet                         pass
+   eUntyped                     pass
+   eIsB                         pass
+## z07_d121_enum_hook  check: 零诊断
+   scopeOnce                    pass
+   moveOnce                     pass
+   vecClear                     pass
+   overwrite                    pass
+   checkAll                     pass
+## z08_d137_more  check:  6 [E0339_UNKNOWN_MEMBER_OR_METHOD] 
+## z09_nested_drop_outer  check: 零诊断
+   dropOuterInInner             violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rcheck guard 逃出了围栏
+   dropOuterInInnerOtherRoot    violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rcheck guard 逃出了围栏
+## z10_nullable_cmp  check:  4 [E0339_UNKNOWN_MEMBER_OR_METHOD] 
+   runSLt                       illtyped  jrt：不支持的全序比较 rec cmp rec
+   runELt                       illtyped  jrt：不支持的全序比较 enum cmp enum
+   runSEq                       pass
+   runFEq                       pass
+## z11_closure_fence  check: 零诊断
+   useInside                    pass
+   fenceInClosure               pass
+## z12_d122_text  check:  2 [E0211_IMPLICIT_MOVE_FORBIDDEN]  2 [E0345_TYPE_MISMATCH] 
+   a                            pass
+   b                            pass
+## z13_shadow_root  check:  2 [E0345_TYPE_MISMATCH] 
+   shadow                       illtyped  jrt：borrow 位置收到 rec，不是 guard
+   shadowWrite                  illtyped  jrt：borrow 位置收到 rec，不是 guard
+## z14_param_alias  check:  1 [E0106_READONLY_PARAM_MUTATION] 
+   alias                        fault  RUNTIME_BORROW_VIOLATION: 根对象 x 上有 1 个存活的 rcheck guard，不能改写（mut）
+
+# 起点 f5ddd59c
+## z01_string_root  check:  4 [E0202_VIEW_INVALIDATION] 
+   pushStr                      unrunnable  pushStr：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   clearStr                     unrunnable  clearStr：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   fieldPush                    unrunnable  fieldPush：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_
+   vecPush                      unrunnable  vecPush：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+## z02_deep_chain  check:  1 [E0202_VIEW_INVALIDATION] 
+   bad5                         unrunnable  deepBad：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   bad20                        unrunnable  deepBad：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   bad40                        unrunnable  deepBad：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   good40                       unrunnable  deepGood：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+## z03_exits_legal  check: 零诊断
+   loopBreak                    unrunnable  loopBreak：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_
+   tryExit                      unrunnable  viaTry：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   nested                       unrunnable  nested：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   passGuard                    unrunnable  passGuard：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_
+   ifBoth                       unrunnable  ifExpr：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   manyIter                     unrunnable  manyIter：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   twoRoots                     unrunnable  twoRoots：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+## z04_bypass_forms  check:  1 [E0106_READONLY_PARAM_MUTATION]  11 [E0202_VIEW_INVALIDATION] 
+   mutSelf                      unrunnable  mutSelf：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   ownSelf                      unrunnable  ownSelf：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+   ownArg                       unrunnable  ownArg：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   mutArg                       unrunnable  mutArg：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   compound                     unrunnable  compound：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   otherField                   unrunnable  otherField：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance
+   elemField                    unrunnable  elemField：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_
+   reassign                     unrunnable  reassign：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   dropRoot                     unrunnable  dropRoot：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   swapElem                     unrunnable  swapElem：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   heapRoot                     unrunnable  heapRoot：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_p
+   guardWrite                   unrunnable  guardWrite：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance
+   optTake                      unrunnable  optTake：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pr
+## z05_alias_legal  check: 零诊断
+   elemRoot                     unrunnable  inner：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_prob
+## z05b_alias_overlap  check:  1 [E0106_READONLY_PARAM_MUTATION] 
+   callSplit                    unrunnable  split：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_prob
+## z06_d119_sources  check:  1 [E0311_DECL_TYPE_NOT_VISIBLE]  5 [E0345_TYPE_MISMATCH] 
+   viaVec                       pass
+   viaRet                       pass
+   viaUntyped                   pass
+   viaIsBorrowed                pass
+   mainMismatch                 pass
+   eVec                         fail  assert 失败
+   eRet                         fail  assert 失败
+   eUntyped                     fail  assert 失败
+   eIsB                         pass
+## z07_d121_enum_hook  check: 零诊断
+   scopeOnce                    pass
+   moveOnce                     pass
+   vecClear                     pass
+   overwrite                    pass
+   checkAll                     fail  assert 失败
+## z08_d137_more  check:  2 [E0339_UNKNOWN_MEMBER_OR_METHOD] 
+## z09_nested_drop_outer  check: 零诊断
+   dropOuterInInner             unrunnable  dropOuterInInner：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acce
+   dropOuterInInnerOtherRoot    unrunnable  dropOuterInInnerOtherRoot：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_ba
+## z10_nullable_cmp  check:  4 [E0339_UNKNOWN_MEMBER_OR_METHOD] 
+   runSLt                       illtyped  jrt：不支持的全序比较 rec cmp rec
+   runELt                       illtyped  jrt：不支持的全序比较 enum cmp enum
+   runSEq                       pass
+   runFEq                       pass
+## z11_closure_fence  check: 零诊断
+   useInside                    unrunnable  useInside：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_
+   fenceInClosure               unrunnable  viaClosure：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance
+## z12_d122_text  check:  2 [E0211_IMPLICIT_MOVE_FORBIDDEN]  2 [E0345_TYPE_MISMATCH] 
+   a                            pass
+   b                            pass
+## z13_shadow_root  check:  2 [E0345_TYPE_MISMATCH] 
+   shadow                       unrunnable  shadow：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_pro
+   shadowWrite                  unrunnable  shadowWrite：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptanc
+## z14_param_alias  check:  1 [E0106_READONLY_PARAM_MUTATION] 
+   alias                        unrunnable  f：语句 RcheckStmt（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch2_acceptance_probes/z

@@ -1,0 +1,59 @@
+// D121 ①：枚举钩子恰好执行一次——按 own 移交给被调方、装进 Vec 后 clear、覆写、match 移出载荷、泛型枚举；用句柄计数器观测次数
+struct C { n: i64 }
+enum E { A(handle C), B(handle C) }
+impl E {
+  fn drop(own self) {
+    match self {
+      E.A(h) -> { bump(h) }
+      E.B(h) -> { bump(h) }
+    }
+  }
+}
+fn bump(h: handle C) { val r: i64 = inc(h) catch -100 }
+fn inc(h: handle C) -> i64 ! HandleError {
+  val k: i64 = h.get()?.n
+  h.get_mut()?.n = k + 1
+  return 0
+}
+fn peekN(c: handle(own) C) -> i64 ! HandleError { return c.get()?.n }
+fn count(c: handle(own) C) -> i64 { return peekN(c) catch -1 }
+fn sink(own e: E) -> i64 { return 1 }
+fn mkDrop(c: handle C) -> i64 {
+  val e: E = E.A(c)
+  return 0
+}
+fn scopeOnce() -> i64 {
+  val c: handle(own) C = new handle C { n: 0 }
+  val z: i64 = mkDrop(c.weak())
+  return count(c)
+}
+fn moveOnce() -> i64 {
+  val c: handle(own) C = new handle C { n: 0 }
+  val e: E = E.A(c.weak())
+  val k: i64 = sink(own e)
+  return count(c) * 10 + k
+}
+fn vecClear() -> i64 {
+  val c: handle(own) C = new handle C { n: 0 }
+  var v: Vec<E> = Vec.new()
+  v.push(E.A(c.weak()))
+  v.push(E.B(c.weak()))
+  v.clear()
+  return count(c)
+}
+fn overwrite() -> i64 {
+  val c: handle(own) C = new handle C { n: 0 }
+  var e: E = E.A(c.weak())
+  e = E.B(c.weak())
+  val before: i64 = count(c)
+  drop e
+  return before * 10 + count(c)
+}
+// 期望值：作用域出口 1 次；own 移交后被调方出口 1 次（10 + 1）；Vec clear 两个元素各 1 次；覆写时旧值 1 次、drop e 再 1 次（10 + 2）
+fn checkAll() -> i64 {
+  assert(scopeOnce() == 1)
+  assert(moveOnce() == 11)
+  assert(vecClear() == 2)
+  assert(overwrite() == 12)
+  return 1
+}
