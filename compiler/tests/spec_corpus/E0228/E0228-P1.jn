@@ -1,0 +1,18 @@
+// case: E0228-P1
+// spec: core/02 §3.4 第 4 条（台账 D115，用户 2026-11-15 裁定）：固有 impl 上的标准写法：写不写 pub、写不写 -> void 都是钩子，零诊断
+// expect: -
+// mode: run
+// milestone: M2
+
+struct A { n: i64 }
+struct B { n: i64 }
+struct C { n: i64 }
+impl A { fn drop(own self) -> void {} }
+impl B { pub fn drop(own self) {} }
+impl C { pub fn drop(own self) -> void {} }
+fn run() {
+  val a: A = A { n: 1 }
+  val b: B = B { n: 2 }
+  val c: C = C { n: 3 }
+  assert(a.n + b.n + c.n == 6)
+}

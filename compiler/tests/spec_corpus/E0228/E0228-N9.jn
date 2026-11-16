@@ -1,0 +1,8 @@
+// case: E0228-N9
+// spec: core/02 §3.4 第 4 条（台账 D115，用户 2026-11-15 裁定）：固有 impl 里带错误通道的 drop 非法（钩子不能失败）
+// expect: E0228
+// mode: run
+// milestone: M2
+
+struct X { a: i64 }
+impl X { fn drop(own self) -> void ! AnyError {} }

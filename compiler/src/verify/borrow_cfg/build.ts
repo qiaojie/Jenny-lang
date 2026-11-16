@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { lastTypeArgs } from "../../core/ast.ts";
+import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type {
@@ -1068,6 +1069,7 @@ function registerSig(
   viaDefault: boolean,
   tab: SigTables,
   freeKey: string | null = null,
+  host: DropHost | null = null,
 ): void {
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1096,8 +1098,8 @@ function registerSig(
           }
         }
       }
-      const isDrop = fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
-      if (isDrop) pushBucket(tab.userDrop, owner, ms);
+      // 钩子认定只此一处（core/drop_hook.ts）：固有 impl 上的 `fn drop(own self) -> void`；trait 里的、`impl Trait for X` 里的、形状不对的都不算（E0228 在 decl_check 报）
+      if (isDropHook(fn, host)) pushBucket(tab.userDrop, owner, ms);
       return;
     }
     tab.sigs.set(owner !== null ? `${owner}.${fn.name}` : (freeKey ?? fn.name), sig);
@@ -1107,7 +1109,7 @@ function registerSig(
 }
 
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
-function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], implKey: string | null = null): void {
+function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], implKey: string | null = null, host: DropHost | null = null): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1119,7 +1121,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
       span: p.span,
     }));
-    const isDrop = owner !== null && fn.name === "drop" && params[0]?.isSelf === true && params[0]?.mode === "own";
+    const isDrop = owner !== null && isDropHook(fn, host);
     const allTps = [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst);
     const typeParamBounds: Record<string, string[]> = {};
     for (const tp of allTps) {
@@ -1276,13 +1278,13 @@ export function buildBorrowCfg(
           const implId = `${traitName ?? ""}|${serCore(target)}`;
           implDecls.push({ d: item, owner, target, implTps, implId });
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab);
+            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item));
           }
           break;
         }
         case "TraitDecl":
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: U(mod, item.name), args: [] }, null, false, tab);
+            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: U(mod, item.name), args: [] }, null, false, tab, null, "trait");
           }
           break;
         default:
@@ -1304,7 +1306,7 @@ export function buildBorrowCfg(
           matchCorePattern(h.target, new Set(h.implTps), ie.target) !== null,
       );
       if (covered) continue;
-      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab);
+      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl");
     }
   }
   // 第 2 遍：函数体
@@ -1319,13 +1321,13 @@ export function buildBorrowCfg(
         const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = `${traitName ?? ""}|${serCore(target)}`;
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, `${implId}#${m.name}`);
+          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, `${implId}#${m.name}`, hostOfImpl(item));
         }
         break;
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns);
+          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns, null, "trait");
         }
         break;
       default:

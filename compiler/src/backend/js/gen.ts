@@ -45,6 +45,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
+import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
 import { checkDeclRules, expandAliasWithMap, patOfType, serPat, typedCore, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
@@ -1038,7 +1039,9 @@ export class JsGen {
   private emitType(s: StructDecl): void {
     const fields = s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.name);
     const sn = this.declNames.get(s) ?? s.name; // 运行期标签 = 唯一名
-    const hook = (this.methods.get(sn)?.get("drop")?.length ?? 0) > 0;
+    // 钩子认定只此一处（core/drop_hook.ts，台账 D115）：与检查器同一判定——固有 impl 上的 `fn drop(own self) -> void`；
+    // 其余名为 drop 的方法（形状不对、trait 里、`impl Trait for X` 里）是普通方法，不当钩子执行（起点上后端按名字认，与检查器结论相反）
+    const hook = (this.methods.get(sn)?.get("drop") ?? []).some((fi) => fi.viaDefault !== true && fi.implDecl !== undefined && isDropHook(fi.decl, hostOfImpl(fi.implDecl)));
     // R8：drop 钩子按接收者字典树做目标模式分派（`impl<X> Pr<i32,X>` 的 X 是模式绑定非位置切片）
     const h = hook ? `(self) => rt.dropDispatch(self, "drop", ${this.site(s.span)})` : "null";
     let meta = "";
@@ -1335,7 +1338,7 @@ export class JsGen {
           `const ${js} = rt.decl(${JSON.stringify(tp.name)}, rt.coerce(__td${i}, ${JSON.stringify(s)}, ${this.site(tp.span)}), false, ${this.site(tp.span)});`,
         );
       });
-      this.declParams(d.params, owner !== null && d.name === "drop");
+      this.declParams(d.params, owner !== null && info.viaDefault !== true && info.implDecl !== undefined && isDropHook(d, hostOfImpl(info.implDecl)));
       for (const c of contracts) {
         if (c.kind !== "RequiresClause") continue;
         const m = `$m${this.tmpN++}`;

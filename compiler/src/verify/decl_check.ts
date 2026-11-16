@@ -30,6 +30,7 @@ import type {
   Param, Pattern, ReturnSpec, StaticDecl, Stmt, StructDecl, TraitDecl, TypeAliasDecl, TypeDyn, TypeExpr, TypeName, TypeParam, VariantDecl,
 } from "../core/ast.ts";
 import { lastTypeArgs, typeChildren } from "../core/ast.ts";
+import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../core/drop_hook.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed, E0301 } from "./type_wellformed.ts";
@@ -130,6 +131,7 @@ export const E0513 = "E0513_ORPHAN_IMPL";
 export const E0515 = "E0515_TRAIT_BOUND_UNSATISFIED";
 export const E0516 = "E0516_IMPL_TARGET_MALFORMED";
 export const E0517 = "E0517_DROP_ON_SPECIALIZED_IMPL";
+export const E0228 = "E0228_DROP_HOOK_ILLEGAL";
 export const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
 export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
 export const E0704 = "E0704_CROSS_DOMAIN_SEND";
@@ -201,6 +203,7 @@ const FIX = {
   [E0513]: "impl 须遵守包级孤儿规则（next/01 §1.4）：禁止为内建类型写固有 impl、禁止手写自动派生标记 trait、禁止在外部包同时为外部 trait 与外部类型写 impl。",
   [E0515]: "泛型类型实参不满足形参声明的 trait 约束或候选类型集约束（如 Range<T> 要求 T: Ord）：为该类型实现所需 trait 或换用集合内类型。",
   [E0516]: "impl 目标非法：须是名义头/元组/切片/数组/闭包/可空等完整类型，禁止 dyn/heap/shared 等引用构造器与 never/void。",
+  [E0228]: "只有固有 impl 上的 `fn drop(own self) -> void` 是析构钩子（`pub` 不强制）：固有 impl 里把形状改成 `(own self) -> void`，或改名；trait 里和 `impl Trait for X` 里不能写 `drop`；自由函数 `drop` 不受限。",
   [E0517]: "drop impl 禁止特化：只能为不可实例化目标（非泛型，或目标的每个实参都是 impl 形参且互不相同，不要求顺序）写 impl drop。",
   [E0226]: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。泛型钩子类型不要以视图实参实例化，或把字段换成拥有值类型（如 String）。",
   [E0518]: "经类型头调用关联函数/常量时多个 impl 目标可匹配且无法唯一选定：改写目标模式使其不相交，或给出期望类型使返回类型只匹配一个 impl（如 `val w: W<i32> = W.mk()`），或经接收者分派。",
@@ -669,9 +672,7 @@ function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string
           } else if (m.kind === "FnDecl") {
             idx.methods.set(`${owner}.${m.name}`, m);
             idx.methodImpls.set(`${owner}.${m.name}`, d);
-            if (m.name === "drop" && m.params.length === 1 && m.params[0].isSelf && m.params[0].mode === "own") {
-              idx.customDrops.add(owner);
-            }
+            if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
             const opAttr = m.attrs.find((a) => a.name === "operator");
             if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0].kind === "string") {
               const op = opAttr.args[0].text.slice(1, -1);
@@ -1252,6 +1253,8 @@ function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | null {
   const all = idx.memberAll.get("drop") ?? [];
   for (const p of all) {
     if (p.viaDefault) continue;
+    // 钩子认定只此一处（core/drop_hook.ts）：非钩子的同名成员（E0228 另报）不让类型变成“有 drop”
+    if (!isDropHook(p.fn, hostOfImpl(p.entity.decl))) continue;
     if (matchPat(p.entity.target, ty, new Map(), new Set(p.entity.tps), idx.typeAliases)) return p;
   }
   return null;
@@ -9018,6 +9021,12 @@ export function checkDeclRules(
           }
         }
       }
+      // E0228（core/02 §3.4 第 4 条，台账 D115）：名为 drop 的成员位置或形状非法——钩子只能是固有 impl 上的 `fn drop(own self) -> void`
+      for (const m of d.members) {
+        if (m.kind === "FnDecl" && dropMemberKind(m, hostOfImpl(d)) === "illegal") {
+          diag(E0228, `\`drop\` 成员非法：${dropIllegalReason(m, hostOfImpl(d))}`, m.span);
+        }
+      }
       // P-24/R8：impl 目标模式合法性（E0516）、特化 drop（E0517）、同名成员目标重叠（E0317）
       {
         if (me !== undefined) {
@@ -9041,7 +9050,7 @@ export function checkDeclRules(
             me.target.args.every((a) => a.k === "p") &&
             new Set(me.target.args.map((a) => (a as { name: string }).name)).size === me.target.args.length;
           for (const m of d.members) {
-            if (m.kind === "FnDecl" && m.name === "drop" && m.params[0]?.isSelf === true && m.params[0]?.mode === "own" && !isDropTgtOk) {
+            if (m.kind === "FnDecl" && isDropHook(m, hostOfImpl(d)) && !isDropTgtOk) {
               diag(E0517, `drop 只能定义在非泛型目标或「每个实参都是互不相同的 impl 形参」的目标上（\`${showType(me.forType)}\` 是特化目标，next/01 §1.5 IT-7）`, m.span);
             }
           }
@@ -9102,6 +9111,9 @@ export function checkDeclRules(
       const trSets = extractCandidateSets(d.typeParams, undefined, false);
       const trConstParams = extractConstParams(d.typeParams);
       for (const m of d.members) {
+        if (m.kind === "FnDecl" && dropMemberKind(m, "trait") === "illegal") {
+          diag(E0228, `\`drop\` 成员非法：${dropIllegalReason(m, "trait")}`, m.span);
+        }
         if (m.kind === "FnDecl") {
           validateOperatorMethod(m, "Self", null, null);
           visitFn(m, m.params.some((p) => p.isSelf) ? selfTy : null, trBounds, trSets, trConstParams);

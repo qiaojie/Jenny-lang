@@ -1,0 +1,8 @@
+// case: E0228-N5
+// spec: core/02 §3.4 第 4 条（台账 D115，用户 2026-11-15 裁定）：固有 impl 里没有 self 的 drop（关联函数）非法
+// expect: E0228
+// mode: run
+// milestone: M2
+
+struct X { a: i64 }
+impl X { fn drop() -> void {} }

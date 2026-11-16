@@ -1443,4 +1443,27 @@ fn nv11() -> i64 ! HandleError {
   assert.equal(nv11.minor, 1);
 });
 
+// ---- D115：析构钩子的认定与后端一致（core/drop_hook.ts 是唯一定义处） -------------------------
+
+test("D115：后端只把固有 impl 上的 fn drop(own self) -> void 当钩子执行；只读 self / 额外参数 / 无 self / trait 实现里的 drop 是普通方法，出口不执行（起点上后端按名字认）", () => {
+  // 每个程序的 drop 体都 assert(false)：被当钩子执行，作用域出口就会失败
+  const shapes: readonly [string, string][] = [
+    ["只读 self", "struct X { a: i64 }\nimpl X { fn drop(self) -> void { assert(false) } }"],
+    ["mut self", "struct X { a: i64 }\nimpl X { fn drop(mut self) -> void { assert(false) } }"],
+    ["额外参数", "struct X { a: i64 }\nimpl X { fn drop(own self, k: i64) -> void { assert(false) } }"],
+    ["无 self", "struct X { a: i64 }\nimpl X { fn drop() -> void { assert(false) } }"],
+    ["trait 实现里", "trait Tr { fn go(self) -> i64 }\nstruct X { a: i64 }\nimpl Tr for X {\n  fn go(self) -> i64 { return 0 }\n  fn drop(own self) -> void { assert(false) }\n}"],
+  ];
+  for (const [what, decls] of shapes) {
+    const ld = compile(`${decls}\nfn run() {\n  val x: X = X { a: 1 }\n}\n`);
+    const out = run(ld, "run");
+    assert.equal(out.kind, "pass", `${what}：不应被当钩子执行，得到 ${out.kind} ${out.detail}`);
+  }
+  // 标准钩子照常执行（体里 assert(false) → 出口失败）：三种写法
+  for (const decl of ["fn drop(own self) -> void", "pub fn drop(own self) -> void", "pub fn drop(own self)"]) {
+    const ld = compile(`struct X { a: i64 }\nimpl X { ${decl} { assert(false) } }\nfn run() {\n  val x: X = X { a: 1 }\n}\n`);
+    assert.equal(run(ld, "run").kind, "fail", `${decl}：应作为钩子执行`);
+  }
+});
+
 console.log(`\n${passed} passed`);
