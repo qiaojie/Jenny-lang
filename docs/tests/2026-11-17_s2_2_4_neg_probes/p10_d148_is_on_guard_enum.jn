@@ -1,0 +1,17 @@
+// D148 最小复现：围栏里对 borrow 载荷的枚举构造表达式直接 is 解包。check 零诊断，run 得 illtyped（起点 bdb163ef 同）
+struct T { v: i64 }
+enum Eg { A(borrow T), B }
+fn f(mut v: Vec<T>, i: i64) -> i64 {
+  rcheck (v) {
+    if Eg.A(v[i]) is Eg.A(own g) {}
+    return 0
+  }
+}
+fn run0() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    if Eg.A(v[0]) is Eg.A(own g) {}
+    return 0
+  }
+}
