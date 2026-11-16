@@ -1,0 +1,7 @@
+// D122（用户 2026-11-16 裁定取 B）：null 推不出 T，显式写类型实参即可
+fn gid<T>(a: T) -> T { return a }
+fn choose<T>(c: bool, a: T, b: T) -> T { if c { return a }
+  return b }
+fn f(v: i64) -> i64 { val k: i64? = gid<i64?>(null)
+  val r: i64? = choose<i64?>(false, null, v)
+  return (k ?? 1) + (r ?? 0) }
