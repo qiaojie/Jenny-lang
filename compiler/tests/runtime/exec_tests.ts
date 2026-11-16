@@ -1711,12 +1711,30 @@ fn netZero() -> i64 {
   val h: Hold = make(v)
   return 1
 }
+fn keepInOuter() -> i64 {
+  var v: Vec<T> = mk()
+  rcheck(v) {
+    val g: borrow T = v[0]
+    var keep: borrow T = v[0]
+    rcheck(v) {
+      val h: borrow T = v[1]
+      drop g
+      keep = own h
+    }
+  }
+  return 1
+}
 `);
   assert.equal(call(ld, "dropOuterInInner"), 3n, "z09 第一格（1 + 2）");
   assert.equal(call(ld, "dropOuterInInnerOtherRoot"), 3n, "z09 第二格");
   const nz = run(ld, "netZero");
   assert.equal(nz.kind, "violation", `净零逃逸：${nz.kind} ${nz.detail}`);
   assert.match(nz.detail, /FENCE_ESCAPE/);
+  // 计数还变少的净零逃逸：内层 drop 外层的 g、又把内层的 h 存进外层的局部 keep（覆写 keep 析构旧 guard）——出口时根的计数比内层入口少，
+  // 只看“计数比入口多”的审计漏掉它（撤回变异 D140-b），按令牌记账抓得到：内层围栏发出的 h 仍活着
+  const keep = run(ld, "keepInOuter");
+  assert.equal(keep.kind, "violation", `${keep.kind} ${keep.detail}`);
+  assert.match(keep.detail, /FENCE_ESCAPE/);
 });
 
 test("D141 ③ / 验收线 Q3：经引用别名的围栏根——被调方两个形参别名同一对象（z14）、40 层 mut 形参转交（z02 bad40）都在冲突处报 RUNTIME_BORROW_VIOLATION；合法的 40 层只读转交 pass，出围栏后 clear 不报", () => {
