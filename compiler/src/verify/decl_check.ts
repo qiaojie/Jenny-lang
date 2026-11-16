@@ -5585,7 +5585,7 @@ export function checkDeclRules(
   };
 
   // --- E0314 / E0315 ---
-  const checkConstruct = (e: ConstructExpr, inNew = false): void => {
+  const checkConstruct = (e: ConstructExpr, env: ReadonlyMap<string, TypeExpr>, inNew = false): void => {
     const h = e.head;
     if (h.kind === "ScalarHead") {
       if (!SCALARS.has(h.name)) diag(E0315, `\`${h.name}\` 不是可构造标量头`, h.span);
@@ -5628,9 +5628,12 @@ export function checkDeclRules(
         // 判定与点名都走 predicates 的存储分类（trivialCopyType / trivialCopyBlame 同源）；
         // `new stack [n]T { fill: v }`（inNew）同一要求由 E0310 报，不重复
         const pix = { ...predIx, typeParams: ctx.typeParams };
-        // 视图元素按位复制得到同源新视图，不拦（E0207-P10）；字符串字面量是静态文本、不带计数，
-        // 按位复制进 `String` 元素是独立的零成本值（`literal <: String`，core/01 §3；E29 矩阵 SC/body_for 的写法）
-        const litFill = e.init.value.kind === "LiteralExpr" && e.init.value.litKind === "string";
+        // 视图元素按位复制得到同源新视图，不拦（E0207-P10，用户 2026-11-16 确认）；
+        // 填充值的静态类型是 `literal`（静态文本、不带计数，`literal <: String`，core/01 §3）时，按位复制进 `String`
+        // 元素是独立的零成本值——按值的类型判，不按表达式形状判（台账 D136，用户 2026-11-16 裁定 A；
+        // E29 矩阵 SC/body_for 的 `fill: "a"`、`fill: ("a")`、`fill: if c { "a" } else { "b" }`、`fill: l` 同理）
+        const fv = probeType(e.init.value, env) ?? inferLiteralTargetType(e.init.value); // 裸字面量 synth 不定型（由上下文定向），取其自然型
+        const litFill = fv !== null && fv.kind === "TypeName" && nomName(fv) === "literal";
         const b = litFill ? null : trivialCopyBlame(pix, h.elem, true);
         if (b !== null) {
           const leaf = showType(b.leaf);
@@ -7845,7 +7848,7 @@ export function checkDeclRules(
         return;
       }
       case "ConstructExpr": {
-        checkConstruct(e, newStackOperand === e);
+        checkConstruct(e, env, newStackOperand === e);
         const h = e.head;
         // B5：长度表达式内的构造（如 [n]u8 字面量）同样走完整检查——
         // 嵌套构造的 newStackOperand !== e，动态长度按 E0344 拦。

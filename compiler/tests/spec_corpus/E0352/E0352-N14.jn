@@ -1,0 +1,10 @@
+// case: E0352-N14
+// spec: core/01 §2.1（台账 D136，用户 2026-11-16 裁定 A）：填充值是 S 类型的构造（字段是字符串字面量）：填充值类型是 S 而不是 literal，S 含 String 字段，仍报；对照 P7 / P8 / P9
+// expect: E0352
+// mode: run
+// milestone: M3
+
+struct S { name: String }
+fn bad() {
+  val a: [2]S = [2]S { fill: S { name: "ab" } }
+}

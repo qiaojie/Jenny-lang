@@ -219,4 +219,31 @@ test("D124：E0352 的位置在 fill 值上，原因点名字段 / 层级，修�
   }
 });
 
+// 台账 D73 / D82 / D86（用户 2026-11-16 裁定）：位置、码、文案点名（候选 / 改写写法 / 解构提示）
+test("D73 / D82 / D86：E0339 改写成 is、E0319 提示解构、E0313 点名候选", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d73-"));
+  try {
+    const cases: readonly { name: string; src: string; code: string; line: number; col: number; endCol: number; must: readonly string[] }[] = [
+      { name: "d73_eq", src: "error Lm { A, B }\nfn f(x: Lm) -> bool { return x == Lm.A }\n", code: "E0339", line: 2, col: 30, endCol: 38, must: ["具名 error `Lm`", "改写成 `x is Lm.A`"] },
+      { name: "d73_ne", src: "error Lm { A, B }\nfn f(x: Lm) -> bool { return x != Lm.A }\n", code: "E0339", line: 2, col: 30, endCol: 38, must: ["改写成 `!(x is Lm.A)`"] },
+      { name: "d73_any", src: "fn f(x: AnyError, y: AnyError) -> bool { return x == y }\n", code: "E0339", line: 1, col: 49, endCol: 54, must: ["`AnyError`", "next/01 §1.2 第 23 条"] },
+      { name: "d82_is", src: "struct R { a: i64 }\nfn f(r: R) -> bool { return r is R {} }\n", code: "E0319", line: 2, col: 34, endCol: 37, must: ["结构体 `R`", "恒成立的类型测试", "写 `R { a }` 解构"] },
+      { name: "d82_bare", src: "struct R { a: i64 }\nfn f(r: R) -> bool { return r is R }\n", code: "E0319", line: 2, col: 34, endCol: 34, must: ["`R` 是恒成立的类型测试"] },
+      { name: "d86_ret", src: "fn g<T: i64 | u8>(x: T) -> T { return 300 }\n", code: "E0313", line: 1, col: 39, endCol: 41, must: ["超出 `u8` 范围", "类型集约束 `T` 的候选 `u8`"] },
+    ];
+    for (const c of cases) {
+      const file = join(dir, `${c.name}.jn`);
+      writeFileSync(file, c.src);
+      const { current, paired } = frontendRun(file, true, false);
+      const diags = [...current.segs.flatMap((sg) => sg.diagnostics), ...paired.map((p) => p.diag)].filter((d) => d.code?.startsWith(c.code));
+      assert.equal(diags.length, 1, `${c.name}：应恰报 1 条 ${c.code}，实际 ${diags.length}`);
+      const d = diags[0]!;
+      assert.deepEqual([d.span.startLine, d.span.startCol, d.span.endCol], [c.line, c.col, c.endCol], `${c.name}：位置`);
+      for (const m of c.must) assert.ok(d.message.includes(m), `${c.name}：消息应含「${m}」，实际：${d.message}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} 项全部通过`);

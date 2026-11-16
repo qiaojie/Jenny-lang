@@ -1,0 +1,12 @@
+// case: E0352-P9
+// spec: core/01 §2.1（台账 D136，用户 2026-11-16 裁定 A）：元素类型是 literal，或填充值是 literal 类型的绑定 l：静态类型都是 literal，放行
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() {
+  val a: [2]literal = [2]literal { fill: "ab" }
+  val l: literal = "ab"
+  val b: [2]String = [2]String { fill: l }
+  assert(b[0].len() == 2)
+}

@@ -1,0 +1,12 @@
+// case: E0352-P8
+// spec: core/01 §2.1（台账 D136，用户 2026-11-16 裁定 A）：填充值的静态类型是 literal 时 String 元素放行——括号包住的字符串字面量、if 选字面量，都按值的类型判，不按表达式形状判
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good(c: bool) {
+  val a: [2]String = [2]String { fill: ("ab") }
+  assert(a[0].len() == 2)
+  val b: [2]String = [2]String { fill: if c { "a" } else { "b" } }
+  assert(b[1].len() == 1)
+}
