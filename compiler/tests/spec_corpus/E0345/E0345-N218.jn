@@ -1,0 +1,7 @@
+// case: E0345-N218
+// spec: next/01 §2.4（台账 D86 / D137 ②）：i64 | f64 上字符串字面量在候选 i64 下不相容，点名候选
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad<T: i64 | f64>(x: T) -> T { return "s" }

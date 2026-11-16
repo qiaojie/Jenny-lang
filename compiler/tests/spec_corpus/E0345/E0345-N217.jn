@@ -1,0 +1,7 @@
+// case: E0345-N217
+// spec: next/01 §2.4（台账 D86 / D137 ②）：类型集约束 i64 | bool 上整数字面量在候选 bool 下不相容，报 E0345，消息点名候选 bool
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad<T: i64 | bool>(x: T) -> T { return 1 }

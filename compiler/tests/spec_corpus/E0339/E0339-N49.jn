@@ -1,0 +1,8 @@
+// case: E0339-N49
+// spec: next/01 §1.2 第 23 条（台账 D137 ③）：变体写在左边（Lm.A == err），修复建议按实际操作数文本给出 err is Lm.A，变量名不固定写 x
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn bad(err: Lm) -> bool { return Lm.A == err }

@@ -1,8 +1,8 @@
 // case: E0339-N45
-// spec: next/01 §1.2 第 23 条（台账 D73）：可空具名 error Lm? 与 Lm 值比较同报（与 null 比较不报，见 P10）
+// spec: next/01 §1.2 第 23 条（台账 D137 ①）：具名 error 上的 <（有序比较）同报 E0339——与 == 同在运算符可用性的 Eq / Ord 判定里，不另设 error 分支
 // expect: E0339
 // mode: run
 // milestone: M3
 
 error Lm { A, B }
-fn bad(x: Lm?, y: Lm) -> bool { return x == y }
+fn bad(x: Lm) -> bool { return x < Lm.B }

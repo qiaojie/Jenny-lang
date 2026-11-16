@@ -3866,6 +3866,24 @@ export function checkDeclRules(
     return 0;
   };
 
+  /**
+   * 具名 `error` / `AnyError` 上比较运算符的提示后缀（台账 D73 / D137）：说明依据（next/01 §1.2 第 23 条不自动合成 `Eq` / `Ord` / `Hash`），
+   * `==` / `!=` 一侧是 `Lm.A` 这样的变体写法、另一侧是简单位置（名字 / 字段路径）时，按实际操作数文本给 `is` 改写；其余给通用写法。
+   * 不是 error / AnyError 的类型返回空串
+   */
+  const errorCmpHint = (e: Extract<Expr, { kind: "BinaryExpr" }>, tname: string): string => {
+    if (!idx.errors.has(tname) && tname !== "AnyError") return "";
+    const base = `；${tname === "AnyError" ? "`AnyError`" : `具名 error \`${tname}\``} 不自动合成 \`Eq\` / \`Ord\`（next/01 §1.2 第 23 条）`;
+    if (e.op !== "==" && e.op !== "!=") return `${base}，判变体写 \`x is ${tname}.Variant\` 或用 \`match\``;
+    const variantOf2 = (x: Expr): string | null => (x.kind === "FieldExpr" && x.target.kind === "IdentExpr" && x.target.name === tname ? `${tname}.${x.name}` : null);
+    const lv = variantOf2(e.left);
+    const rv = variantOf2(e.right);
+    const place = rv !== null ? placeKey(e.left) : lv !== null ? placeKey(e.right) : null;
+    const variant = rv ?? lv;
+    if (place !== null && variant !== null) return `${base}，改写成 \`${e.op === "==" ? `${place} is ${variant}` : `!(${place} is ${variant})`}\``;
+    return `${base}，判变体写 \`x is ${tname}.Variant\` 或用 \`match\``;
+  };
+
   const BUILTIN_HOSTS = new Set([
     "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
     "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
@@ -5432,7 +5450,14 @@ export function checkDeclRules(
     const rName = ty.kind === "TypeName" ? nomName(ty) : null;
     const rDecl = rName !== null ? idx.structs.get(rName) : undefined;
     if (rDecl !== undefined && rName !== null) {
-      const bare = p.kind === "PatternBinding" && p.mode === null && p.name === rName && !(depth === 0 && matchArmTop);
+      // 裸名可以是结构体名，也可以是指向它的类型别名名（`type A = Bx<i64>`，`a is A`，台账 D137 ④）：被匹配类型 `ty` 在函数开头已展开别名，
+      // 绑定名这一侧同样展开后比较
+      const bareName = (n: string): boolean => {
+        if (n === rName) return true;
+        const target = expandTypeAlias({ kind: "TypeName", path: [n], segArgs: [[]], span: p.span } as TypeExpr);
+        return target !== null && target.kind === "TypeName" && nomName(target) === rName && idx.rawTypeAliases.has(n);
+      };
+      const bare = p.kind === "PatternBinding" && p.mode === null && bareName(p.name) && !(depth === 0 && matchArmTop);
       const emptyRec = p.kind === "PatternVariant" && p.tuple === null && p.record !== null && p.record.length === 0 && patHeadName(p.type) === rName;
       if (bare || emptyRec) {
         const fld = rDecl.members.find((m) => m.kind === "FieldDecl");
@@ -6430,6 +6455,14 @@ export function checkDeclRules(
     if (cs === undefined || cs.size === 0) return [[sn, ""]];
     return [...cs].map((c) => [c, `（类型集约束 \`${sn}\` 的候选 \`${c}\`）`] as const);
   }
+  /** D137 ②：类型集约束形参上字面量被拒时，第一个不接受它的候选（与 `literalCompatCo` 对候选逐个判是同一份判定）；不是类型集形参时 null */
+  function badLitCandidate(want: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): string | null {
+    if (want.kind !== "TypeName" || !ctx.typeParams.has(nomName(want))) return null;
+    for (const c of ctx.typeParamSets.get(nomName(want)) ?? []) {
+      if (literalCompatCo({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, fam) === null) return c;
+    }
+    return null;
+  }
   function litOpenName(n: string): boolean {
     if (n === "<opaque>" || FORBIDDEN_HEADS.has(n)) return true;
     if (ctx.typeParams.has(n)) return ctx.typeParamSets.has(n);
@@ -6963,7 +6996,9 @@ export function checkDeclRules(
       const cs = literalCompatCo(want, fam);
       if (cs === null) {
         const shown = fam === "null" ? "null" : `${fam} 字面量`;
-        diag(E0345, `${where}：\`${shown}\` 不能进入 \`${showType(want)}\` 位置`, e.span);
+        // 台账 D86 / D137 ②：类型集约束形参 `T` 上，哪个候选不接受这个字面量要点名
+        const bad = badLitCandidate(want, fam);
+        diag(E0345, `${where}：\`${shown}\` 不能进入 \`${showType(want)}\` 位置${bad !== null ? `（类型集约束 \`${showType(want)}\` 的候选 \`${bad}\` 不接受）` : ""}`, e.span);
       } else if (cs.length > 0) {
         effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = cs; });
       }
@@ -7609,39 +7644,22 @@ export function checkDeclRules(
             tname !== "<opaque>" &&
             tname !== "Self" &&
             !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.onlyEnums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
+            (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
             !satisfiesTrait(lt, "Eq", ctx.typeParams)
           ) {
-            diag(E0339, `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\``, e.span);
+            // 台账 D73 / D137（next/01 §1.2 第 23 条，用户 2026-11-16 裁定）：具名 `error`（`idx.enums` 含 error，`onlyEnums` 不含）与 `AnyError`
+            // 不自动合成 `Eq`，与别的未定义算符的类型同在这一处判；这两类给 `is` 改写建议
+            diag(E0339, `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\`${errorCmpHint(e, tname)}`, e.span);
           }
           if (
             (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
             tname !== "<opaque>" &&
             tname !== "Self" &&
             !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.onlyEnums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
+            (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
             !satisfiesTrait(lt, "Ord", ctx.typeParams)
           ) {
-            diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\``, e.span);
-          }
-        }
-        // 台账 D73（用户 2026-11-16 裁定）：具名 `error` / `AnyError` 不自动合成 `Eq`（next/01 §1.2 第 23 条），
-        // `==` / `!=` 与未定义对应算符的类型同口径报 E0339；判变体写 `x is Lm.A`。与同一处的 struct / 枚举 Eq 判定并列
-        // （那一处的 `onlyEnums` 把 error 排除在外，是原先放行的地方）；`x == null`（`Lm?`）按可空规则，不在此列
-        if ((e.op === "==" || e.op === "!=") && e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr" && lt !== null && opFn === null) {
-          const eb = lt.kind === "TypeNullable" ? lt.inner : lt;
-          if (eb.kind === "TypeName") {
-            const en = nomName(eb);
-            if ((idx.errors.has(en) || en === "AnyError") && !satisfiesTrait(eb, "Eq", ctx.typeParams)) {
-              // 右侧正好是 `Lm.A` 这样的变体写法时，建议原样改写成 `x is Lm.A`
-              const rv = e.right.kind === "FieldExpr" && e.right.target.kind === "IdentExpr" && e.right.target.name === en ? `${en}.${e.right.name}` : null;
-              const hint = rv !== null ? `改写成 \`${e.op === "==" ? `x is ${rv}` : `!(x is ${rv})`}\`` : `判变体写 \`x is ${en === "AnyError" ? "SomeError.Variant" : `${en}.Variant`}\`，或用 \`match\``;
-              diag(
-                E0339,
-                `${en === "AnyError" ? "`AnyError`" : `具名 error \`${en}\``} 不自动具备 \`Eq\`（next/01 §1.2 第 23 条），不能用 \`${e.op}\` 比较；${hint}`,
-                e.span,
-              );
-            }
+            diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(e, tname)}`, e.span);
           }
         }
         if (

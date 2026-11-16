@@ -1,0 +1,9 @@
+// case: E0319-N20
+// spec: next/00 §5.1（台账 D137 ④）：裸模式写的是指向结构体的类型别名名（type A = Bx<i64>，a is A），判定前展开别名，同样是恒成立的类型测试，报 E0319
+// expect: E0319
+// mode: run
+// milestone: M3
+
+struct Bx<T> { v: T }
+type A = Bx<i64>
+fn bad(a: A) -> bool { return a is A }
