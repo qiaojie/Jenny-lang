@@ -24,6 +24,7 @@ export type ViolationKind =
   | "READ_UNINIT" //    读未初始化的槽
   | "STALE_REF" //      经失效的位置引用或视图访问（存储已移出、覆写或重新分配）
   | "UNCHECKED_OOB" //  uncheck 列出序列下标越界——编译期证明与运行期观测不一致（健全性缺陷）
+  | "FENCE_ESCAPE" //   rcheck 围栏出口时被借根对象的计数没回到入口值：guard 逃出了围栏，E0227 的编译期证明与运行期观测不一致（健全性缺陷，设计卡 J4）
   | "LEAK"; //          结束时仍存活的资源
 
 export class Violation extends Error {
@@ -109,6 +110,11 @@ export class Cell {
   rval = false;
   /** `rt.tmp` 产出的语句级临时（纯右值，没有具名位置）：传给 own 形参时由被调方移出（D114，`stabilizeOwn`） */
   stmtTemp = false;
+  /**
+   * `rcheck` 围栏的读借用计数（普通对象通道，next/05 §3.1 第 3 条、§7；设计卡 RF-5）：记在被借**根对象所在的单元**上，
+   * 围栏内取 guard 加一、guard 析构减一；非 0 期间根对象的析构、`own` 移交、`mut` 改写经 `writeGate` 报 `RUNTIME_BORROW_VIOLATION`
+   */
+  rbc = 0;
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string) {
     this.id = id;
     this.name = name;
@@ -198,11 +204,22 @@ export interface View {
   dicts?: readonly Value[];
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
+/** `rcheck` 围栏入口记下的令牌：各清单根的根单元与入口时的计数；出口审计（设计卡 §2.7.1、J4）用 */
+interface FenceToken {
+  readonly roots: readonly { readonly cell: Cell; readonly rbc0: number }[];
+  readonly site: string;
+}
+
 export interface Loc {
   readonly k: "loc";
   readonly cell: Cell;
   readonly gen: number;
   readonly path: readonly string[];
+  /**
+   * 被访问对象的**根单元**（设计卡 RF-6）：下标位置 / 堆块内容位置 / 切片元素位置的 `cell` 是元素自己的单元，丢了宿主；
+   * 这里回指宿主的根单元，写入关口 `writeGate` 靠它找到被围栏借用的根。省略表示根就是 `cell`（命名绑定与字段路径）
+   */
+  readonly root?: Cell;
 }
 /** `heap fn` 的装箱闭包载荷：生成的函数体 + 环境盒（own/copy 捕获的拥有单元，next/01 §2.2） */
 export interface HfnV {
@@ -225,15 +242,25 @@ export interface HandleV {
  * guard 值（`borrow T` / `borrow(mut) T`，next/05 §4）：自带一个资源 `res`，解锁就是它的析构动作（§2.6）。`at` 是指向被借对象的位置引用（RF-4）；
  * `idx` / `gen0` 是句柄通道的表项序号与取得时的代际快照（只用于内部自校验，FC-1）。
  */
-export interface GuardV {
+/** guard 的公共部分（next/05 §4.2；设计卡 §2.2）：解锁就是它的析构动作 */
+interface GuardBase {
   readonly k: "guard";
-  readonly chan: "handle";
   readonly mode: "read" | "mut";
   readonly res: Res;
   readonly at: Loc;
+}
+/** 句柄通道：计数在句柄表项上 */
+export interface HandleGuardV extends GuardBase {
+  readonly chan: "handle";
   readonly idx: number;
   readonly gen0: number;
 }
+/** 围栏（`rcheck`）通道：计数在被借根对象所在的单元 `Cell.rbc` 上（设计卡 §2.7） */
+export interface FenceGuardV extends GuardBase {
+  readonly chan: "fence";
+  readonly root: Cell;
+}
+export type GuardV = HandleGuardV | FenceGuardV;
 /** 泛型实例化类型字典与见证字典（next/01 §3.2 JnTypeDict / §3.4 JnWitnessDict 的参考执行形态） */
 export interface TypeDict {
   readonly k: "tdict";
@@ -479,7 +506,7 @@ interface HandleTable {
 export class Runtime {
   private nextId = 1;
   private readonly res: Res[] = [];
-  private readonly scopes: { cells: Cell[]; tmp0: number }[] = [];
+  private readonly scopes: { cells: Cell[]; tmp0: number; fence?: FenceToken }[] = [];
   /** 语句级临时（core/03 §3.4 Temp_stmt）：拥有的单元，在语句出口或作用域出口逆序析构 */
   private readonly temps: Cell[] = [];
   private readonly types = new Map<string, TypeDesc>();
@@ -795,6 +822,89 @@ export class Runtime {
     return this.handleBuiltin(recv, base, name, args, site, this.typeId(staticType));
   }
 
+  // ---- `rcheck` 普通对象通道（设计卡 §2.7；S-11） -----------------------------------------
+
+  /**
+   * 清单根绑定指向的根对象所在的单元（RF-5）：只读 / `mut` 形参的槽里是调用方位置的引用、借用绑定存位置引用——被借的对象在调用方的单元里，
+   * 沿引用穿过去；槽自己拥有对象时就是槽本身
+   */
+  private objectCellOf(b: Cell): Cell {
+    let c = b;
+    for (let hops = 0; hops < 16; hops++) {
+      const v = c.value;
+      if (c.state === "alive" && isLoc(v)) c = v.root ?? v.cell;
+      else break;
+    }
+    return c;
+  }
+
+  /**
+   * 写入关口的根单元（RF-5、RF-6）：被改写 / 析构 / 移出的存储属于哪个根对象。
+   * 单元（析构、移交、覆写绑定本身）：就是这个单元——槽里存的是位置引用（引用形参、借用绑定）时它不拥有对象，析构 / 覆写它不碰被借的对象，没有根；
+   * 位置：`root`（下标、堆块内容等丢了宿主的位置回指宿主），省略时是 `cell`，再沿引用绑定穿到对象所在的单元。右值没有根
+   */
+  private gateRoot(target: Cell | Value): Cell | null {
+    if (target instanceof Cell) return target.state === "alive" && isLoc(target.value) ? null : target;
+    if (!isLoc(target)) return null;
+    const c = this.objectCellOf(target.root ?? target.cell);
+    // 位置落在 guard 绑定上且带字段路径（`g.v = 3`）：写经 guard 的透明投射落在被借对象上，根是 guard 的 `at` 的根（路径为空是对 guard 本身的操作——移交、重绑定——不是写被借对象）——
+    // 围栏通道的 `at` 回指被借根对象（RF-6），所以经只读围栏 guard 写会撞上根上的计数；句柄通道的 `at` 是表项对象单元（计数为 0），无后果（设计卡 §3.1）
+    const v = c.value;
+    if (target.path.length > 0 && c.state === "alive" && isGuard(v)) return this.gateRoot(v.at);
+    return c;
+  }
+
+  /**
+   * 统一写入关口（设计卡 §2.7.2）：围栏计数非 0 的根对象，其析构、`own` 移交、`mut` 改写抛可恢复级 `RUNTIME_BORROW_VIOLATION`（S-11），
+   * 检查先于破坏（core/04 §7.2）。所有改写已有存储的原语在动手前调它；新增这类原语不登记，`jrt_tests` 的源码扫描变红（FC-16）。
+   * 合法程序里 guard 存活期内这条通道的冲突不可达（静态 `E0202` / `E0227` 已拒，设计卡 §2.7.3），所以这里是反例运行级验证与健全性兜底
+   */
+  writeGate(target: Cell | Value, op: "drop" | "move" | "write", site: string): void {
+    const root = this.gateRoot(target);
+    if (root === null || root.rbc <= 0) return;
+    throw new Fault(
+      "RUNTIME_BORROW_VIOLATION",
+      `根对象 ${root.name} 上有 ${root.rbc} 个存活的 rcheck guard，不能${op === "drop" ? "析构" : op === "move" ? "移交（own）" : "改写（mut）"}`,
+      site,
+    );
+  }
+
+  /** `mut` 实参的位置：取位置并过写入关口（被调方经它改写根对象，设计卡 §2.7.2 “`mut` 实参”） */
+  mutPlace(p: Value, site: string): Value {
+    this.writeGate(p, "write", site);
+    return p;
+  }
+
+  /**
+   * `rcheck` 围栏入口（设计卡 §2.7.1）：令牌挂在当前作用域上，记各清单根的根单元与入口计数。`roots` 是清单根的绑定单元。
+   * 出口审计在 `exit` 里、本层析构之后（J4、FC-17）
+   */
+  fenceEnter(roots: readonly Cell[], site: string): void {
+    const top = this.scopes[this.scopes.length - 1];
+    if (top === undefined) throw new Error("jrt：fenceEnter 前须 enter");
+    const cells: { cell: Cell; rbc0: number }[] = [];
+    for (const b of roots) {
+      const r = this.objectCellOf(b);
+      cells.push({ cell: r, rbc0: r.rbc });
+    }
+    top.fence = { roots: cells, site };
+  }
+
+  /**
+   * 围栏内取 guard（next/05 §5.1；设计卡 §2.7.1，唯一取值入口 `gp` 发）：被借的清单对象路径 `at` 记读借用，计数记在根绑定指向的根单元上。
+   * 读者数达到 `borrowCap` 再取是可恢复级 `BORROW_COUNT_OVERFLOW`（S-10，计数不变）；围栏只产生读借用，读者之间不冲突，取 guard 本身不会失败（S-11）
+   */
+  fenceBorrow(at: Value, rootBinding: Cell, site: string): GuardV {
+    if (!isLoc(at)) throw new TypeConfusion(`jrt：围栏内取 guard 的操作数不是位置 @${site}`);
+    this.checkLoc(at, site); // FC-18：位置失效照 checkLoc 抛 UAF / STALE_REF，不跳过加计数
+    const root = this.objectCellOf(rootBinding);
+    if (root.rbc >= this.borrowCap) {
+      throw new Fault("BORROW_COUNT_OVERFLOW", `根对象 ${root.name} 的围栏读者数已达上限 ${this.borrowCap}`, site);
+    }
+    root.rbc++;
+    return { k: "guard", chan: "fence", mode: "read", res: this.newRes("guard", `borrow ${root.name}`, site), at, root };
+  }
+
   /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
   private dropMainHandle(h: HandleV, site: string): void {
     const e = this.entryOf(h);
@@ -842,6 +952,12 @@ export class Runtime {
   /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
   private dropGuard(g: GuardV, site: string): void {
     this.release(g.res, "guard", site);
+    if (g.chan === "fence") {
+      // 围栏通道：计数记在根单元上；下溢是 jrt 自身的不变量被破坏（FC-1）
+      if (g.root.rbc <= 0) this.assertion(`围栏 guard 解锁时根单元 ${g.root.name} 的计数为 ${g.root.rbc}`);
+      g.root.rbc--;
+      return;
+    }
     const e = this.htab.entries[g.idx];
     if (e === undefined) this.assertion(`guard 的表项 ${g.idx} 不存在`);
     if (g.mode === "read") {
@@ -920,10 +1036,22 @@ export class Runtime {
     for (let i = top.cells.length - 1; i >= 0; i--) {
       const c = top.cells[i];
       if (c === undefined) continue;
-      if (c.owned && c.state === "alive") this.dropValue(c.value, site);
+      if (c.owned && c.state === "alive") {
+        this.writeGate(c, "drop", site);
+        this.dropValue(c.value, site);
+      }
       c.state = "moved";
       c.dead = true;
       c.gen++;
+    }
+    // rcheck 围栏出口审计（J4、FC-17）：必须在本层语句临时与单元全部析构之后——围栏内局部 guard 的正常出口已在上面解锁，
+    // 穿过围栏的 return / ? / break 经 unwindTo 逐层 exit，同一顺序；只有 guard 真被带出围栏，计数才回不到入口值
+    if (top.fence !== undefined) {
+      for (const r of top.fence.roots) {
+        if (r.cell.rbc !== r.rbc0) {
+          throw new Violation("FENCE_ESCAPE", `根对象 ${r.cell.name} 的围栏计数出口时为 ${r.cell.rbc}，入口为 ${r.rbc0}：rcheck guard 逃出了围栏`, site);
+        }
+      }
     }
   }
 
@@ -1000,6 +1128,7 @@ export class Runtime {
   /** own x：取值并置 Moved（core/02 §2.2） */
   move(c: Cell, site: string): Value {
     this.checkCell(c, site);
+    this.writeGate(c, "move", site);
     const v = c.value;
     c.state = "moved";
     c.gen++;
@@ -1011,7 +1140,10 @@ export class Runtime {
     this.checkCell(c, site);
     // 对 TrivialCopy 值或视图写 drop 没有效果（core/02 §3.4 第 6 条；静态为 E0221），绑定保持 Alive
     if (this.storage(c.value) === "trivial" && !isLoc(c.value)) return;
-    if (c.owned) this.dropValue(c.value, site);
+    if (c.owned) {
+      this.writeGate(c, "drop", site);
+      this.dropValue(c.value, site);
+    }
     c.state = "moved";
     c.gen++;
   }
@@ -1019,6 +1151,7 @@ export class Runtime {
   /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值 */
   assign(c: Cell, v: Value, site: string): void {
     if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
+    this.writeGate(c, "write", site);
     const old = c.state === "alive" ? c.value : undefined;
     const hadOld = c.state === "alive";
     c.value = v;
@@ -1036,7 +1169,7 @@ export class Runtime {
 
   /** 位置引用的子路径（字段访问不改变根） */
   subLoc(l: Loc, field: string): Loc {
-    return { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field] };
+    return l.root !== undefined ? { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field], root: l.root } : { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field] };
   }
 
   private checkLoc(l: Loc, site: string): void {
@@ -1058,6 +1191,7 @@ export class Runtime {
   /** 经位置引用写（覆写三步，作用于路径末端） */
   lwrite(l: Loc, v: Value, site: string): void {
     this.checkLoc(l, site);
+    this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
       l.cell.value = v;
@@ -1101,6 +1235,7 @@ export class Runtime {
   private swapWriteLoc(l0: Value, v: Value, site: string): Value {
     const l = this.resolveTargetLoc(l0, site);
     this.checkLoc(l, site);
+    this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
       const next =
@@ -1210,9 +1345,11 @@ export class Runtime {
   }
 
   /** 堆块内容的位置引用 */
-  boxLoc(b: Box, site: string): Loc {
+  boxLoc(b: Box, site: string, host?: Value): Loc {
     if (!b.res.live) throw new Violation("UAF", `堆块 ${b.res.type} 已释放`, site);
-    return { k: "loc", cell: b.cell, gen: b.cell.gen, path: [] };
+    // 堆块内容的位置回指持有这个 `heap T` 的单元（RF-6）：围栏根是 `x: heap T` 时，经内容位置的写要被 `x` 上的计数拦住
+    const root = host === undefined ? null : this.gateRoot(host);
+    return root !== null && root !== b.cell ? { k: "loc", cell: b.cell, gen: b.cell.gen, path: [], root } : { k: "loc", cell: b.cell, gen: b.cell.gen, path: [] };
   }
 
   /**
@@ -1575,7 +1712,7 @@ export class Runtime {
     const e = this.deref(v, site);
     const hit = e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === name;
     if (!hit) return this.err(this.enumv("CastError", "OutOfRange", []));
-    if (isBox(v)) return this.ok(this.boxLoc(v, site));
+    if (isBox(v)) return this.ok(this.boxLoc(v, site, place));
     return this.ok(isLoc(place) ? place : this.tmpBorrow(e, site));
   }
 
@@ -1792,6 +1929,7 @@ export class Runtime {
   }
 
   push(target: Value, item: Value, site: string): void {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
@@ -1806,6 +1944,7 @@ export class Runtime {
   }
 
   pop(target: Value, site: string): Value {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const c = v.buf.cells.pop();
     if (c === undefined) return null;
@@ -1817,6 +1956,7 @@ export class Runtime {
   }
 
   clearVec(target: Value, site: string): void {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const old = v.buf;
     const elems = old.cells.splice(0, old.cells.length);
@@ -1831,6 +1971,7 @@ export class Runtime {
   }
 
   reserveVec(target: Value, add0: Value, site: string): void {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const add = this.val(add0, site);
     if (!isInt(add) || add.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", `reserve 参数不在 >= 0 范围`, site);
@@ -1846,6 +1987,7 @@ export class Runtime {
   }
 
   truncateVec(target: Value, len0: Value, site: string): void {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const n = this.val(len0, site);
     if (!isInt(n) || n.v < 0n) return;
@@ -1862,6 +2004,7 @@ export class Runtime {
   }
 
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const idx = this.val(idx0, site);
     if (!isInt(idx) || idx.v < 0n || idx.v > BigInt(v.buf.cells.length)) {
@@ -1881,6 +2024,7 @@ export class Runtime {
   }
 
   removeVec(target: Value, idx0: Value, site: string): Value {
+    this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const idx = this.val(idx0, site);
     if (!isInt(idx) || idx.v < 0n || idx.v >= BigInt(v.buf.cells.length)) {
@@ -2105,7 +2249,10 @@ export class Runtime {
     while (this.temps.length > mark) {
       const c = this.temps.pop();
       if (c === undefined) break;
-      if (c.owned && c.state === "alive") this.dropValue(c.value, site);
+      if (c.owned && c.state === "alive") {
+        this.writeGate(c, "drop", site);
+        this.dropValue(c.value, site);
+      }
       c.state = "moved";
       c.dead = true;
       c.gen++;
@@ -2140,6 +2287,7 @@ export class Runtime {
    * 提前退出时剩余元素随容器残骸按 RAII 析构（Vec 析构只析构仍 Alive 的元素）
    */
   drainAt(place: Value, i: bigint, site: string): Value {
+    this.writeGate(place, "move", site);
     // R6-A2：`for own x in own a`——定长数组（含 heap [N]T）元素按字段移出
     const d0 = this.deref(this.val(place, site), site);
     if (d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "rec" && d0.t === "[]") {
@@ -2159,6 +2307,7 @@ export class Runtime {
   use(p: Value, site: string): Value {
     if (isLoc(p) && p.path.length === 0 && p.cell.rval) {
       this.checkLoc(p, site);
+      this.writeGate(p, "move", site);
       const v = p.cell.value;
       p.cell.state = "moved";
       p.cell.gen++;
@@ -2178,6 +2327,7 @@ export class Runtime {
     this.checkLoc(p, site);
     // TrivialCopy 的 own 是按位复制，源保持 Alive（core/02 §2.2.1 第 1 条）
     if (this.storage(this.lread(p, site)) === "trivial") return this.copy(this.lread(p, site));
+    this.writeGate(p, "move", site);
     if (p.path.length === 0) {
       const v = p.cell.value;
       p.cell.state = "moved";
@@ -2350,11 +2500,12 @@ export class Runtime {
 
   private prepOpSelf(opDef: OperatorDef, recv: Value, site: string): Value {
     const v0 = this.val(recv, site);
-    const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+    const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : recv;
     if (opDef.self === "own") {
       if (isBox(v0)) return this.unbox(this.take(recv, site), site);
       return this.take(recv, site);
     }
+    if (opDef.self === "mut") this.writeGate(place, "write", site);
     return isLoc(place) ? place : this.tmp(place, site);
   }
 
@@ -2763,6 +2914,16 @@ export class Runtime {
 
   /** 下标位置或切片/自定义索引结果：越界为故障，先于访问（core/01 §2；next/01 §1.7 @operator("[]")） */
   index(place: Value, i0: Value, site: string): Loc {
+    return this.withRoot(this.indexAt(place, i0, site), place);
+  }
+
+  /** 下标位置带上宿主的根单元（RF-6）：元素单元自己丢了宿主，围栏根上的计数靠它拦住元素写 */
+  private withRoot(l: Loc, host: Value): Loc {
+    const root = this.gateRoot(host);
+    return root !== null && root !== l.cell && l.root === undefined ? { ...l, root } : l;
+  }
+
+  private indexAt(place: Value, i0: Value, site: string): Loc {
     const base = this.deref(this.val(place, site), site);
     if (
       base !== null &&
@@ -2901,6 +3062,7 @@ export class Runtime {
         const rhsArg = this.prepOpArg(opDef.argModes[0], rhs0, site);
         if (opDef.self === "own") {
           this.checkLoc(loc, site);
+          this.writeGate(loc, "write", site);
           if (loc.path.length === 0) {
             const oldVal = loc.cell.value;
             loc.cell.state = "moved";
@@ -2943,6 +3105,10 @@ export class Runtime {
 
   /** uncheck 列出序列的下标（core/04 §5.3）：编译期已证界内，运行期仍校验——越界属健全性违例而非普通故障（验收 M4：UNCHECKED_OOB 单列） */
   uindex(place: Value, i0: Value, site: string): Loc {
+    return this.withRoot(this.uindexAt(place, i0, site), place);
+  }
+
+  private uindexAt(place: Value, i0: Value, site: string): Loc {
     const iv = this.val(i0, site);
     if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
     const base = this.deref(this.val(place, site), site);
@@ -3392,12 +3558,15 @@ export class Runtime {
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
       // heap T 接收者自动脱壳一层：位置改指堆块内容；guard 接收者同处取 `g.at`（经 guard 的透明投射，§2.2）
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : isGuard(v0) ? v0.at : recv;
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : isGuard(v0) ? v0.at : recv;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
       }
-      if (m.self === "mut") return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      if (m.self === "mut") {
+        this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+        return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      }
       return m.fn(...lead, place, ...args);
     }
     return this.builtin(recv, base, name, args, site, scalarHint);
@@ -3448,12 +3617,15 @@ export class Runtime {
     if (sel !== null) {
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : recv;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
       }
-      if (m.self === "mut") return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      if (m.self === "mut") {
+        this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+        return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+      }
       return m.fn(...lead, place, ...args);
     }
     return this.builtin(recv, base0, name, args, site, typeName === "f32" ? "f32" : undefined);
@@ -3476,6 +3648,34 @@ export class Runtime {
     const b = this.val(b0, site);
     if (typeof a === "number" && typeof b === "number") return a < b;
     return this.valCmp(a0, b0, site) === "Less";
+  }
+
+  /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2） */
+  private slotPut(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
+    this.writeGate(recv, "write", site);
+    // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
+    const item = this.use(this.ownArg(a0, site), site);
+    const idx = base.cells.findIndex((c) => c === null);
+    if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
+    base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site);
+    return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
+  }
+
+  /** `SlotBuf.take`（改写存储：过写入关口） */
+  private slotTake(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
+    this.writeGate(recv, "write", site);
+    const i = this.val(a0, site);
+    if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf.take 下标不在 [0, ${base.cap})`, site);
+    }
+    const c = base.cells[Number(i.v)] ?? null;
+    if (c === null) return null;
+    const out = c.value;
+    c.state = "moved";
+    c.dead = true;
+    c.gen++;
+    base.cells[Number(i.v)] = null;
+    return out;
   }
 
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
@@ -3541,28 +3741,10 @@ export class Runtime {
           if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) return false;
           return base.cells[Number(i.v)] !== null;
         }
-        case "put": {
-          // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
-          const item = this.use(this.ownArg(a0, site), site);
-          const idx = base.cells.findIndex((c) => c === null);
-          if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
-          base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site);
-          return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
-        }
-        case "take": {
-          const i = this.val(a0, site);
-          if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) {
-            throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf.take 下标不在 [0, ${base.cap})`, site);
-          }
-          const c = base.cells[Number(i.v)] ?? null;
-          if (c === null) return null;
-          const out = c.value;
-          c.state = "moved";
-          c.dead = true;
-          c.gen++;
-          base.cells[Number(i.v)] = null;
-          return out;
-        }
+        case "put":
+          return this.slotPut(recv, base, a0, site);
+        case "take":
+          return this.slotTake(recv, base, a0, site);
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {

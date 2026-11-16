@@ -1,0 +1,22 @@
+// case: E0202-P21
+// spec: next/05 §4.2、§6 条件 4，设计卡 S2.2-3 §7.3 `F-EXIT-1`：围栏里持有局部 guard 时 `return g.v` ——g.v 在退栈前已求值成标量，g 在 exit 的第 ② 步解锁，
+//        围栏出口审计在本层析构之后，所以**没有** FENCE_ESCAPE，出口后根对象计数回到入口值（随后围栏外的 v.clear() 不报 RUNTIME_BORROW_VIOLATION）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn first(v: Vec<T>) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    return g.v
+  }
+}
+fn good() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 7 })
+  val r: i64 = first(v)
+  v.clear()
+  assert(r == 7)
+  return r
+}

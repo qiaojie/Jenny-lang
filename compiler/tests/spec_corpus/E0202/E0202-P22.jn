@@ -1,0 +1,26 @@
+// case: E0202-P22
+// spec: next/05 §4.2、§6 条件 4，设计卡 S2.2-3 §7.3 `F-EXIT-2`：循环体里的围栏持有局部 guard，`continue` / `break` 穿过围栏——同样没有 FENCE_ESCAPE；
+//        下一趟的围栏外 v.clear() 不报 RUNTIME_BORROW_VIOLATION（区分格：i = 1 加 1、i = 2 continue、i = 3 加 3、i = 4 break，合计 4）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn good() -> i64 {
+  var v: Vec<T> = Vec.new()
+  var sum: i64 = 0
+  var i: i64 = 0
+  while i < 5 {
+    i = i + 1
+    v.clear()
+    v.push(T { v: i })
+    rcheck(v) {
+      val g: borrow T = v[0]
+      if i == 2 { continue }
+      if i == 4 { break }
+      sum = sum + g.v
+    }
+  }
+  assert(sum == 4)
+  return sum
+}

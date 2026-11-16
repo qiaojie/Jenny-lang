@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip `rcheck` / 句柄的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
 
 struct T { v: i64 }
 struct Hold { slot: borrow T }

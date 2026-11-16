@@ -3,7 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3；本条只验检查器
+// exec: driver 泛型函数无法自动合成实参；`rcheck` 已可执行，剩下的只是驱动限制
 
 struct T { v: i64 }
 struct Hold { slot: borrow T }

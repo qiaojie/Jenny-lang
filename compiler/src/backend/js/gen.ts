@@ -566,6 +566,9 @@ export class JsGen {
 
   // ---- 作用域 ----------------------------------------------------------------
 
+  /** `rcheck` 围栏的编译期清单栈（词法信息，不是运行期状态；设计卡 §4）：`gp` 取 guard 时按 `RcheckGuard.root` 校验根名在栈里（FC-5） */
+  private readonly fenceStack: Set<string>[] = [];
+
   private pushScope(): void {
     this.scopes.push(new Map());
   }
@@ -1789,8 +1792,11 @@ export class JsGen {
   // ---- 语句 ------------------------------------------------------------------
 
   /** 块：新作用域；out 非 null 时把块尾值写入该 JS 变量 */
-  private block(b: Block, out: string | null): void {
+  private block(b: Block, out: string | null, fence: readonly string[] | null = null): void {
     this.emit(`rt.enter();`);
+    // `rcheck` 围栏帧（设计卡 §2.7.1）：令牌挂在这一层作用域上，出口审计在 jrt 的 exit 里（本层析构之后）；
+    // 清单根压进编译期围栏栈，`gp` 取 guard 时据此失败关闭（FC-5）
+    if (fence !== null) this.emit(`rt.fenceEnter([${fence.join(", ")}], ${this.site(b.span)});`);
     this.pushScope();
     for (const s of b.stmts) this.stmt(s);
     if (b.tail !== null) {
@@ -1952,6 +1958,21 @@ export class JsGen {
       case "MaskStmt":
         this.block(s.body, null);
         break;
+      case "RcheckStmt": {
+        // `rcheck(v, w) { … }` 去糖为普通块 + 围栏帧；清单根必须是当前作用域里的绑定（FC-5）
+        const roots = s.names.map((n) => {
+          const c = this.lookup(n);
+          if (c === null) throw new Unsupported(`rcheck 清单根 ${n} 不在作用域内`, s.span);
+          return c;
+        });
+        this.fenceStack.push(new Set(s.names));
+        try {
+          this.block(s.body, null, roots);
+        } finally {
+          this.fenceStack.pop();
+        }
+        break;
+      }
       case "DropStmt": {
         if (s.target.kind === "FieldExpr") {
           // 钩子体内 drop self.f（core/02 §3.4 第 5 条）：移出字段并析构，第 2 阶段跳过
@@ -2431,7 +2452,24 @@ export class JsGen {
     return null;
   }
 
+  /**
+   * 唯一的取值入口（设计卡 §2.7.1）：检查器在围栏内把“清单对象路径 → `borrow T`”记成 `RcheckGuard` 转换时，这里发 `rt.fenceBorrow`，
+   * 结果是 guard 右值——绑定初值、实参、字段、返回值等去向都经过这一处，不按去向分别特判。根名不在编译期围栏栈里 → `Unsupported`（FC-5）
+   */
   private gp(e: Expr, want: TypeExpr | null = null): { code: string; isPlace: boolean } {
+    const rg = e.coerce?.find((c): c is Extract<Coercion, { kind: "RcheckGuard" }> => c.kind === "RcheckGuard");
+    if (rg !== undefined) {
+      const rootCell = this.lookup(rg.root);
+      if (rootCell === null || !this.fenceStack.some((f) => f.has(rg.root))) {
+        throw new Unsupported(`rcheck guard 的根 ${rg.root} 不在围栏清单里`, e.span);
+      }
+      const place = this.gpPlain(e, want);
+      return { code: this.tmp(`rt.fenceBorrow(${place.code}, ${rootCell}, ${this.site(e.span)})`), isPlace: false };
+    }
+    return this.gpPlain(e, want);
+  }
+
+  private gpPlain(e: Expr, want: TypeExpr | null = null): { code: string; isPlace: boolean } {
     const st = this.site(e.span);
     switch (e.kind) {
       case "LiteralExpr":
@@ -3569,6 +3607,8 @@ export class JsGen {
     // S5e：`mut` 实参带 ToDyn（擦除为 `mut dyn`）——就地擦除位置：dynOf 返回同一位置（写透），并按检查器记下的源类型挂字典、
     // 规范化具名槽里的静态串（P-25 DO-3；切片、`str` 的 `impl` 分派要它）
     if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
+    // `mut` 实参：被调方经它改写，根对象被围栏借用时拦在传参处（设计卡 §2.7.2；别名里的位置解析到同一个根）
+    if (a.mode === "mut") return this.tmp(`rt.mutPlace(${this.gplace(a.value)}, ${this.site(a.value.span)})`);
     return this.gplace(a.value);
   }
 

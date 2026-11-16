@@ -1004,4 +1004,196 @@ test("D121 ①：枚举登记了钩子时，dropValue 先跑钩子再析构载�
   rt.exit(S);
 });
 
+// ---- S2.2-3 Batch 2：rcheck 普通对象通道（设计卡 §2.7；FC-16～FC-18、§7.3） ------------------------------
+
+import { Cell, type GuardV } from "../../runtime/jrt.ts";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const T1 = (rt: Runtime): Value => rt.rec("T", { v: rt.int(1n, "i64") }, S);
+
+/** 围栏里的根：一个装着 2 个元素的 Vec 单元，已入围栏并取了一个读 guard（`at` 是第 0 个元素位置，root 回指根单元） */
+function fenced(rt: Runtime, opts?: { rootValue?: Value; at?: (vloc: Loc) => Loc }): { root: Cell; vloc: Loc; g: GuardV } {
+  const v = opts?.rootValue ?? rt.vec("T", S);
+  if (opts?.rootValue === undefined) {
+    rt.push(v, T1(rt), S);
+    rt.push(v, T1(rt), S);
+  }
+  const root = rt.decl("v", v, true, S);
+  rt.fenceEnter([root], S);
+  const vloc = rt.loc(root, [], S);
+  const g = rt.fenceBorrow(opts?.at !== undefined ? opts.at(vloc) : rt.index(vloc, rt.int(0n, "i64"), S), root, S);
+  return { root, vloc, g };
+}
+
+test("FC-16 结构测试：每个接入 writeGate 的原语，对被围栏借用的根都抛 RUNTIME_BORROW_VIOLATION，先于破坏", () => {
+  const cases: [string, (rt: Runtime, f: ReturnType<typeof fenced>) => void][] = [
+    ["dropCell", (rt, f) => rt.dropCell(f.root, S)],
+    ["move", (rt, f) => rt.move(f.root, S)],
+    ["take", (rt, f) => rt.take(f.vloc, S)],
+    ["drainAt", (rt, f) => rt.drainAt(f.vloc, 0n, S)],
+    ["assign", (rt, f) => rt.assign(f.root, rt.vec("T", S), S)],
+    ["lwrite", (rt, f) => rt.lwrite(f.vloc, rt.vec("T", S), S)],
+    ["lwrite（下标位置，RF-6）", (rt, f) => rt.lwrite(rt.index(f.vloc, rt.int(1n, "i64"), S), T1(rt), S)],
+    ["indexSet", (rt, f) => rt.indexSet(f.vloc, rt.int(1n, "i64"), T1(rt), false, S)],
+    ["memReplace（swapWriteLoc）", (rt, f) => rt.memReplace(f.vloc, rt.vec("T", S), S)],
+    ["push", (rt, f) => rt.push(f.vloc, T1(rt), S)],
+    ["pop", (rt, f) => rt.pop(f.vloc, S)],
+    ["clearVec", (rt, f) => rt.clearVec(f.vloc, S)],
+    ["reserveVec", (rt, f) => rt.reserveVec(f.vloc, rt.int(4n, "i64"), S)],
+    ["truncateVec", (rt, f) => rt.truncateVec(f.vloc, rt.int(1n, "i64"), S)],
+    ["insertVec", (rt, f) => rt.insertVec(f.vloc, rt.int(0n, "i64"), T1(rt), S)],
+    ["removeVec", (rt, f) => rt.removeVec(f.vloc, rt.int(0n, "i64"), S)],
+    ["mutPlace（mut 实参）", (rt, f) => rt.mutPlace(f.vloc, S)],
+    ["call：mut self 方法", (rt, f) => rt.call(f.vloc, "clear", [], S)],
+    ["exit（根所在作用域出口）", (rt) => {
+      // 围栏 guard 放在外层作用域的拥有单元里，根在内层作用域：内层出口析构根时计数仍为 1
+      rt.enter();
+      const holder = rt.decl("holder", undefined, true, S);
+      rt.enter();
+      const f = fenced(rt);
+      rt.assign(holder, f.g, S);
+      rt.exit(S);
+    }],
+    ["tend（语句临时）", (rt) => {
+      const m = rt.tmark();
+      const t = rt.tmp(rt.vec("T", S), S);
+      rt.push(t, T1(rt), S);
+      // 根是临时单元本身：围栏借用后语句出口析构
+      const g = rt.fenceBorrow(rt.index(t, rt.int(0n, "i64"), S), t.cell, S);
+      void g;
+      rt.tend(m, S);
+    }],
+    ["use（右值临时）", (rt) => {
+      const t = rt.tmpRval(T1(rt), S);
+      rt.fenceBorrow(t, t.cell, S);
+      rt.use(t, S);
+    }],
+  ];
+  for (const [name, act] of cases) {
+    const rt = new Runtime();
+    rt.enter();
+    let f: ReturnType<typeof fenced> | null = null;
+    try {
+      expectFault("RUNTIME_BORROW_VIOLATION", () => {
+        if (name.startsWith("exit") || name.startsWith("tend") || name.startsWith("use")) act(rt, null as never);
+        else {
+          f = fenced(rt);
+          act(rt, f);
+        }
+      });
+    } catch (e) {
+      throw new Error(`${name}：${(e as Error).message}`);
+    }
+    // 先于破坏：关口抛出时根对象的存储原样（前两个元素都在、计数未被改）
+    if (f !== null) {
+      const fx = f as ReturnType<typeof fenced>;
+      assert.equal(fx.root.rbc, 1, `${name}：计数不变`);
+      assert.equal(fx.root.state, "alive", `${name}：根未被移交`);
+    }
+  }
+});
+
+test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入 writeGate”或“不接入”清单；新增不登记即红", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "runtime", "jrt.ts"), "utf8");
+  const body = src.slice(src.indexOf("export class Runtime"));
+  const pat = /^ {2}(?:(?:private|public|protected|static)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\(/gm;
+  const starts: { name: string; at: number }[] = [];
+  for (let m = pat.exec(body); m !== null; m = pat.exec(body)) starts.push({ name: m[1]!, at: m.index });
+  const write = /\.value = |cells\.splice\(|cells\.push\(|cells\.pop\(|\.f\[[^\]]*\] = |\.p\[[^\]]*\] = |state = "moved"|\.buf = |\.cells = |cells\[[^\]]*\] = |\.mv\.add\(/;
+  const found = new Map<string, boolean>(); // 方法名 → 方法体里有 writeGate
+  starts.forEach((st, i) => {
+    const text = body.slice(st.at, i + 1 < starts.length ? starts[i + 1]!.at : body.length);
+    if (write.test(text)) found.set(st.name, text.includes("writeGate("));
+  });
+  // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "compoundAssign", "slotPut", "slotTake"];
+  // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
+  const UNGATED: Record<string, string> = {
+    normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
+    fenceEnter: "写的是作用域上的围栏令牌，不是用户存储",
+    finishHandleDestroy: "句柄表项的合成析构与归还（主柄协议，next/05 §2.2），不是围栏根",
+    decl: "新建槽",
+    allocStack: "新建帧栈缓冲区",
+    stackRestore: "帧栈水位恢复",
+    moveField: "钩子内 own self.f 的字段移出；调用方 take / drainAt 已过关口",
+    dropValue: "析构递归；外层原语（exit / dropCell / tend / …）已查过",
+    dynOf: "栈 dyn 擦除位的静态串规范化（P-25 DO-3），不是用户改写",
+    indexAt: "只读定位；构造数组视图单元（新建）",
+    unbox: "heap 壳移出内容；调用方 take 已过关口",
+  };
+  for (const [name, gated] of found) {
+    if (GATED.includes(name)) assert.equal(gated, true, `${name} 应调用 writeGate`);
+    else assert.ok(name in UNGATED, `Runtime.${name} 写存储但没有登记到 writeGate 接入 / 不接入清单（FC-16）：接入则调 writeGate，不接入则登记理由`);
+  }
+  for (const n of GATED) assert.ok(found.has(n), `清单里的 ${n} 在 jrt.ts 里没有写存储的语句（清单陈旧）`);
+  for (const n of Object.keys(UNGATED)) assert.ok(found.has(n), `不接入清单里的 ${n} 在 jrt.ts 里没有写存储的语句（清单陈旧）`);
+});
+
+test("B2-M8 / F-C15 反向：围栏根对象里的失效弱柄被只读观测——Invalid / false，槽位规范化为 null，没有 RBV（normalizeWeakSlot 不过写入关口）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { h, loc } = mkHandle(rt);
+  const w = rt.call(loc, "weak", [], S) as HandleV;
+  const items = rt.vec("T", S);
+  rt.push(items, T1(rt), S);
+  const holder = rt.rec("Obj", { h: w, items }, S);
+  rt.dropValue(h, S); // 主柄析构：holder.h 失效
+  const f = fenced(rt, { rootValue: holder, at: (vloc) => rt.index(rt.subLoc(vloc, "items"), rt.int(0n, "i64"), S) });
+  const hloc = rt.subLoc(f.vloc, "h");
+  assert.equal(rt.call(hloc, "is_borrowed", [], S), false);
+  assert.equal(errVariant(rt.call(hloc, "get", [], S) as ResV), "Invalid");
+  assert.equal((holder as unknown as { f: Record<string, Value> }).f.h, null, "弱柄槽位被规范化为 null");
+  assert.equal(f.root.rbc, 1, "围栏计数不受影响");
+  rt.dropValue(f.g, S);
+  assert.equal(f.root.rbc, 0);
+});
+
+test("B2-M7：borrowCap 调小后，围栏读者数达上限再取 guard → BORROW_COUNT_OVERFLOW，计数不变；guard 析构后计数回落", () => {
+  const rt = new Runtime(1_000_000, { borrowCap: 2 });
+  rt.enter();
+  const f = fenced(rt);
+  const g2 = rt.fenceBorrow(rt.index(f.vloc, rt.int(1n, "i64"), S), f.root, S);
+  assert.equal(f.root.rbc, 2);
+  expectFault("BORROW_COUNT_OVERFLOW", () => rt.fenceBorrow(rt.index(f.vloc, rt.int(0n, "i64"), S), f.root, S));
+  assert.equal(f.root.rbc, 2, "溢出时计数不变");
+  rt.dropValue(g2, S);
+  rt.dropValue(f.g, S);
+  assert.equal(f.root.rbc, 0, "B2-M2：guard 析构减计数");
+});
+
+test("FC-17 / J4 / B2-M9：围栏出口审计在本层析构之后——局部 guard 正常出口不算逃逸；guard 被带出围栏才报 FENCE_ESCAPE", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const root = rt.decl("v", rt.vec("T", S), true, S);
+  rt.push(rt.loc(root, [], S), T1(rt), S);
+  // 正常：围栏内局部 guard，块出口先析构（解锁）再审计
+  rt.enter();
+  rt.fenceEnter([root], S);
+  const g = rt.fenceBorrow(rt.index(rt.loc(root, [], S), rt.int(0n, "i64"), S), root, S);
+  rt.decl("g", g, true, S);
+  rt.exit(S);
+  assert.equal(root.rbc, 0);
+  // 逃逸：guard 放进围栏外的单元，出口审计时计数回不到入口值
+  const outer = rt.decl("keep", undefined, true, S);
+  rt.enter();
+  rt.fenceEnter([root], S);
+  const g2 = rt.fenceBorrow(rt.index(rt.loc(root, [], S), rt.int(0n, "i64"), S), root, S);
+  rt.assign(outer, g2, S);
+  expectViolation("FENCE_ESCAPE", () => rt.exit(S));
+});
+
+test("FC-18：fenceBorrow 的位置失效（元素所在缓冲区已重分配）→ STALE_REF / UAF，不跳过加计数；操作数不是位置 → 类型混淆", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const f0 = fenced(rt);
+  const old = rt.index(f0.vloc, rt.int(0n, "i64"), S);
+  rt.dropValue(f0.g, S);
+  rt.push(f0.vloc, T1(rt), S); // push 重分配缓冲区，旧元素位置失效
+  assert.throws(() => rt.fenceBorrow(old, f0.root, S), (e: unknown) => e instanceof Violation);
+  assert.equal(f0.root.rbc, 0, "失败的取值不加计数");
+  assert.throws(() => rt.fenceBorrow(rt.int(1n, "i64"), f0.root, S), TypeConfusion);
+});
+
 console.log(`\n${passed} passed`);

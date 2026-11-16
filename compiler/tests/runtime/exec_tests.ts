@@ -1569,4 +1569,95 @@ ${tail}
   assert.equal(quiet.kind, "fail", `泛型枚举的钩子也执行：${quiet.kind} ${quiet.detail}`);
 });
 
+// ---- S2.2-3 Batch 2：rcheck 普通对象通道的反例运行级验证（设计卡 §7.4 NV-1～NV-4、NV-9、NV-10a；绕过检查器） --------------
+
+const RC_PRELUDE = `
+struct T { v: i64 }
+struct S { f: Vec<T> }
+fn consume(own x: Vec<T>) -> void {}
+fn grow(mut x: Vec<T>) -> void {}
+fn take(own x: S) -> void {}
+fn mk() -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 1 })
+  v.push(T { v: 2 })
+  return v
+}
+`;
+
+/** 反例程序：返回结果必须是可恢复级故障 RUNTIME_BORROW_VIOLATION（在冲突操作处，先于破坏） */
+function expectRbv(body: string, what: string): void {
+  const out = run(compile(RC_PRELUDE + body), "f");
+  assert.equal(out.kind, "fault", `${what}：应是故障，实际 ${out.kind} ${out.detail}`);
+  assert.equal(out.fault, "RUNTIME_BORROW_VIOLATION", `${what}：${out.detail}`);
+}
+
+test("NV-1 / NV-2：围栏 guard 存活期内对清单根对象的冲突操作（clear、drop、own 移交、mut 实参、整体 / 元素覆写、mut self、字段路径根 own）→ RUNTIME_BORROW_VIOLATION", () => {
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  v.clear()\n  return g.v\n }\n}", "NV-1 clear（mut self 方法）");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  v.push(T { v: 3 })\n  return g.v\n }\n}", "push");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  drop v\n  return g.v\n }\n}", "NV-2 drop v");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  consume(own v)\n  return g.v\n }\n}", "NV-2 own 移交");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  grow(mut v)\n  return g.v\n }\n}", "NV-2 mut 实参（B2-M3）");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  v = Vec.new()\n  return g.v\n }\n}", "NV-2 整体覆写");
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow T = v[0]\n  v[1] = T { v: 9 }\n  return g.v\n }\n}", "NV-2 元素覆写（B2-M4：下标位置回指根）");
+  expectRbv("fn f() -> i64 {\n var s: S = S { f: mk() }\n rcheck(s) {\n  val g: borrow T = s.f[0]\n  take(own s)\n  return g.v\n }\n}", "NV-2 字段路径根 own");
+  // 对照：同样的操作在围栏外（guard 已解锁）不报
+  const quiet = run(compile(RC_PRELUDE + "fn f() -> i64 {\n var v: Vec<T> = mk()\n var n: i64 = 0\n rcheck(v) {\n  val g: borrow T = v[0]\n  n = g.v\n }\n v.clear()\n return n\n}"), "f");
+  assert.equal(quiet.kind, "pass", `${quiet.kind} ${quiet.detail}`);
+});
+
+test("NV-3 / NV-4：围栏 guard 逃出围栏（return、own 实参交出并存起来）→ FENCE_ESCAPE（J4），审计在本层析构之后", () => {
+  const ret = run(compile(RC_PRELUDE + "fn f() -> i64 {\n var v: Vec<T> = mk()\n val h: borrow T = leak(v)\n return 1\n}\nfn leak(v: Vec<T>) -> borrow T {\n rcheck(v) {\n  val g: borrow T = v[0]\n  return g\n }\n}"), "f");
+  assert.equal(ret.kind, "violation", `NV-3：${ret.kind} ${ret.detail}`);
+  assert.match(ret.detail, /FENCE_ESCAPE/);
+  const stash = run(compile(RC_PRELUDE + "struct Hold { slot: borrow T }\nfn make(v: Vec<T>) -> Hold {\n rcheck(v) {\n  val g: borrow T = v[0]\n  return Hold { slot: own g }\n }\n}\nfn f() -> i64 {\n var v: Vec<T> = mk()\n val h: Hold = make(v)\n return 1\n}"), "f");
+  assert.equal(stash.kind, "violation", `NV-4：${stash.kind} ${stash.detail}`);
+  assert.match(stash.detail, /FENCE_ESCAPE/);
+});
+
+test("NV-9：围栏里写成 borrow(mut) T（检查器不写 RcheckGuard）——值按普通值进 guard 位 → 类型混淆（illtyped，FC-9）", () => {
+  const out = run(compile(RC_PRELUDE + "fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  val g: borrow(mut) T = v[0]\n  return 1\n }\n}"), "f");
+  assert.equal(out.kind, "illtyped", `${out.kind} ${out.detail}`);
+});
+
+test("NV-10a：经只读围栏 guard 写元素 → RUNTIME_BORROW_VIOLATION，在写入处（S-11：根对象计数非 0 时被 mut 改写）", () => {
+  expectRbv("fn f() -> i64 {\n var v: Vec<T> = mk()\n rcheck(v) {\n  var g: borrow T = v[0]\n  g.v = 3\n  return 1\n }\n}", "NV-10a");
+});
+
+test("F-EXIT / B2-M9 区分格：围栏里持有局部 guard 时 return g.v / break / continue 穿过围栏，出口审计在本层析构之后——没有 FENCE_ESCAPE，出口后根对象计数回到入口值", () => {
+  const ld = compile(RC_PRELUDE + `
+fn first(v: Vec<T>) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    return g.v
+  }
+}
+fn f1() -> i64 {
+  var v: Vec<T> = mk()
+  val r: i64 = first(v)
+  v.clear()
+  return r
+}
+fn f2() -> i64 {
+  var v: Vec<T> = Vec.new()
+  var sum: i64 = 0
+  var i: i64 = 0
+  while i < 5 {
+    i = i + 1
+    v.clear()
+    v.push(T { v: i })
+    rcheck(v) {
+      val g: borrow T = v[0]
+      if i == 2 { continue }
+      if i == 4 { break }
+      sum = sum + g.v
+    }
+  }
+  return sum
+}
+`);
+  assert.equal(call(ld, "f1"), 1n);
+  assert.equal(call(ld, "f2"), 4n);
+});
+
 console.log(`\n${passed} passed`);

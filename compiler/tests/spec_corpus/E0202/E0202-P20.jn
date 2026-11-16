@@ -1,0 +1,28 @@
+// case: E0202-P20
+// spec: next/05 §6 条件 5（C15）、设计卡 S2.2-3 §7.3 `F-C15`：围栏根对象里装着已失效的弱柄，围栏内 guard 存活期间对它只读观测（is_borrowed()、get()）——
+//        返回 false / Invalid，**没有** RUNTIME_BORROW_VIOLATION；C15 的规范化写回是内部规范化，不是用户的 mut 改写，不过写入关口（S-7 第 5、7 条）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Obj { h: handle T, items: Vec<T> }
+fn peek(x: handle T) -> i64 ! HandleError {
+  val g: borrow T = x.get()?
+  return g.v
+}
+fn good() -> i64 {
+  val o: handle(own) T = new handle T { v: 1 }
+  var s: Obj = Obj { h: o.weak(), items: Vec.new() }
+  s.items.push(T { v: 5 })
+  drop o
+  var n: i64 = 0
+  rcheck(s) {
+    val g: borrow T = s.items[0]
+    if !s.h.is_borrowed() { n = n + 1 }
+    n = n + (peek(s.h) catch 10)
+    n = n + g.v
+  }
+  assert(n == 16)
+  return n
+}

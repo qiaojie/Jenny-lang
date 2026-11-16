@@ -4,7 +4,6 @@
 // mode: run
 // milestone: M5
 // vnext: true
-// exec: skip `rcheck` 的运行期借用 jrt 属 S2.2-3，检查器零诊断即可
 
 struct Session { user_id: i64 }
 fn read_id(v: Vec<Session>, i: i64) -> i64 {
