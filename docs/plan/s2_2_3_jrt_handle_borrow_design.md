@@ -834,3 +834,20 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | J7 | A：`W0201-N6`、`P2`、`P3` 继续 `skip`，理由改为 `async`；`P2`、`P3` 的非 `async` 函数拆成新正例真跑 | Batch 1 |
 | J8 | A：本片只提供数据（§2.12）与期望后果（§7.4），归类与全量执行在 `S2.2-4` 第 4 项 | —— |
 
+---
+
+## 附录 E：Batch 2 实施记录（`claude-code`，2026-11-16；`T-20261116-s2-2-3-batch2`）
+
+只记设计卡正文需要对照实现读的口径；逐项证据在[任务日志](../log/tasks/T-20261116-s2-2-3-batch2.md)。
+
+| 项 | 实现口径 | 与正文的关系 |
+| :- | :--- | :--- |
+| **D120 ③** | §2.4 与 FC-7 的“内部断言”已改成 `Violation("UAF")`（正文同批改，`84d1dd88`）；`handleGet` 与 `handleIsBorrowed` 的主柄校验失败路径都是 `UAF`，有测试 | 设计卡口径与 `6e56b3d4` 之后的实现一致 |
+| 写入关口的根 | `gateRoot(target)`：位置取 `root ?? cell` 再沿引用绑定穿到对象所在的单元；**单元**目标（析构 / 移交 / 覆写绑定本身）槽里存的是位置引用时没有根（引用绑定不拥有对象，析构它不碰被借对象）；位置带字段路径且落在 guard 绑定上（`g.v = 3`）时根是 guard 的 `at` 的根 | 细化 §2.7.2 的 `root = target.root ?? target.cell`：补了“引用绑定”与“经 guard 写”两条，否则引用形参在出口被误判析构根对象、`NV-10a` 得不到 `RBV` |
+| 清单根解析 | `objectCellOf(binding)`：只读 / `mut` 形参的槽里是调用方位置的引用，沿它走到对象所在的单元（RF-5）；`fenceEnter` 与 `fenceBorrow` 共用 | 同 RF-5 |
+| `Loc.root` | `index` / `uindex` 经 `withRoot` 回指宿主根（`indexAt` / `uindexAt` 是原函数体）；`boxLoc(b, site, host?)` 可带宿主；命名绑定与字段路径位置省略 `root`（根就是 `cell`） | §5.1“传递 `root`”；`elemLoc` 没有宿主位置，不带 |
+| 防漏扫描 | 写存储的方法按正则扫描：接入 20 个（`exit`、`move`、`dropCell`、`assign`、`lwrite`、`swapWriteLoc`、`push`、`pop`、`clearVec`、`reserveVec`、`truncateVec`、`insertVec`、`removeVec`、`tend`、`drainAt`、`use`、`take`、`compoundAssign`、`slotPut`、`slotTake`），不接入 11 个并各写理由（`normalizeWeakSlot`、`fenceEnter`、`finishHandleDestroy`、`decl`、`allocStack`、`stackRestore`、`moveField`、`dropValue`、`dynOf`、`indexAt`、`unbox`）；`store` / `indexSet` / `lwriteDyn` 没有直接写，经 `lwrite` / `assign` 过关口 | §2.7.2 表的实际落点；`SlotBuf.put` / `take` 从 `builtin` 里拆成 `slotPut` / `slotTake` 以便登记 |
+| 围栏入口 | `rt.fenceEnter` 不另开作用域，令牌挂在紧随其前的 `rt.enter()` 那一层（`gen` 的 `block(b, null, roots)`）；出口审计在 `exit` 的单元析构循环之后 | §2.7.1 |
+| `FENCE_ESCAPE` | `ViolationKind` 新增，走 `corpus.ts` 的 `BAD`（`violation` 一类），不改规范（J4） | §10 J4 |
+| 编译期围栏栈 | `gen.ts` 的 `fenceStack`（`Set<string>[]`，`RcheckStmt` 入栈出栈，`finally` 弹出）；`gp` 改名 `gpPlain`，新的 `gp` 先处理 `RcheckGuard`；根名不在栈里 → `Unsupported`（FC-5） | §2.9 |
+
