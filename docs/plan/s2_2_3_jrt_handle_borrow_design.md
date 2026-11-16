@@ -206,7 +206,7 @@ guard 的通道字段：
 | 原语 | 行为 |
 | :--- | :--- |
 | `rt.newHandle(typeId, typeName, v, site)` | 表 `Destroying` / `Drained` → `Fault("HANDLE_POOL_DESTROYING")`（致命）；否则取空闲表项，`cell` 装入 `v`，`gen` 沿用表项原值，`state = Live`，返回主柄 |
-| `get` / `get_mut`（`builtin` 按值种类分派，收到接收者**位置**） | 先校验：`null` → `Invalid`；`idx` 越界、`gen` 失配、`typeId` 失配 → 弱柄经 `normalizeWeakSlot` 把接收者槽位写回 `null`（C15，S-7，见下文），返回 `Invalid`；主柄校验失败且表为 `Open` → 内部断言（FC-7，S-9）。再判冲突：读遇 `-1`、写遇非 0 → `Borrowed`。读者数已达 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`。全部通过后才改计数、记 `lockSites`、新建 guard 资源，返回 `ok(guard)`。失败不改任何状态（S-8，§6 条件 1） |
+| `get` / `get_mut`（`builtin` 按值种类分派，收到接收者**位置**） | 先校验：`null` → `Invalid`；`idx` 越界、`gen` 失配、`typeId` 失配 → 弱柄经 `normalizeWeakSlot` 把接收者槽位写回 `null`（C15，S-7，见下文），返回 `Invalid`；主柄校验失败且表为 `Open` → `Violation("UAF")`（FC-7，S-9；台账 D120 ③：绕过 `E0211` 复制主柄后其中一份先析构，另一份观测就是经已析构对象访问，是内存违例，不是 jrt 的内部断言）。再判冲突：读遇 `-1`、写遇非 0 → `Borrowed`。读者数已达 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`。全部通过后才改计数、记 `lockSites`、新建 guard 资源，返回 `ok(guard)`。失败不改任何状态（S-8，§6 条件 1） |
 | `.weak()` | 只复制 `{ idx, gen }`，不访问表（§1.4 第 1 条） |
 | `is_borrowed()` | 主柄：`borrow != 0`；弱柄：有效且 `borrow != 0` 为真，空或失效先经 `normalizeWeakSlot` 规范化再返回假（§2.2 查询） |
 | `==` / `!=`（弱柄） | `rt.eq` 增加一支：两边各自先判有效（失效按空），再比 `{ idx, gen }`。`eq` 收到的是值，不是槽位，所以不写回；按 S-7 第 7 条，写回与否不改变结果（RF-2 下“失效”与“空”同为 `null` 语义） |
@@ -492,7 +492,7 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | FC-4 | 句柄原语收到的不是句柄值（`get` 的接收者是记录等） | `TypeConfusion`（`illtyped`） | 当作空句柄 |
 | FC-5 | `gen.ts` 遇到 `RcheckGuard`，但根名不在编译期围栏栈里 | `Unsupported`（归“不可执行”） | 按普通值复制 |
 | FC-6 | 句柄方法名不在 `STAGE2_HANDLE_METHODS` | `Unsupported` | 落进通用 `builtin` 兜底 |
-| FC-7 | 主柄 `get` / `get_mut` 校验失败而表为 `Open`（S-9 说不可能） | 内部断言 | 返回 `Invalid` |
+| FC-7 | 主柄 `get` / `get_mut` / `is_borrowed` 校验失败而表为 `Open`（S-9 说合法程序里不可能） | `Violation("UAF")`（台账 D120 ③，`6e56b3d4` 起；原写“内部断言”） | 返回 `Invalid` |
 | FC-8 | 表 `Destroying` / `Drained` 期间：`new handle` | `Fault("HANDLE_POOL_DESTROYING")`（致命） | 照常分配 |
 | FC-9 | 声明为 `borrow T` / `borrow(mut) T` 的绑定或形参收到的不是 guard（`E0326` 绕过、`gen` 漏处理 `RcheckGuard`） | `rt.coerce(v, "guard")` 抛 `TypeConfusion` | 把普通值当 guard 用 |
 | FC-10 | `type_id` 失配 | `HandleError.Invalid` 并规范化（S-8） | 跳过类型校验 |
