@@ -1,0 +1,13 @@
+// case: E0106-N25
+// spec: next/05 §4.1、§5.1（S2.2-4，设计卡 §3.1 / `NV-10a`）：围栏通道的只读 guard `val g: borrow T = v[i]` 不能写字段，E0106；绕过检查器时 jrt 在写入处得 RUNTIME_BORROW_VIOLATION（根对象计数非 0 时被写）
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn bad(v: Vec<T>, i: i64) -> void {
+  rcheck(v) {
+    val g: borrow T = v[i]
+    g.v = 3
+  }
+}
