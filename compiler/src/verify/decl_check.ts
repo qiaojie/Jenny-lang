@@ -7650,11 +7650,14 @@ export function checkDeclRules(
           checkRules(e.right, null, env);
           return;
         }
-        if (lt?.kind === "TypeName") {
-          const tname = nomName(lt);
+        // 台账 D73 / D137：可空的具名 `error` / `AnyError` 与值比较（`Lm? == Lm`）按内层判，进同一处判定（`x == null` 的一侧是 NullExpr，不进这里）
+        const ltCmp: TypeExpr | null =
+          lt?.kind === "TypeNullable" && lt.inner.kind === "TypeName" && (idx.errors.has(nomName(lt.inner)) || nomName(lt.inner) === "AnyError") ? lt.inner : lt;
+        if (ltCmp?.kind === "TypeName") {
+          const tname = nomName(ltCmp);
           if (opFn !== null) {
-            const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
-            checkRules(e.left, lt, env);
+            const rhsWant = substSelf(opFn.params[1]?.type ?? null, ltCmp);
+            checkRules(e.left, ltCmp, env);
             checkRules(e.right, rhsWant ?? OPAQUE, env);
             const rtAfter = synth(e.right, env);
             if (
@@ -7691,7 +7694,7 @@ export function checkDeclRules(
             tname !== "Self" &&
             !allCandsSupportBinOp &&
             (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
-            !satisfiesTrait(lt, "Eq", ctx.typeParams)
+            !satisfiesTrait(ltCmp, "Eq", ctx.typeParams)
           ) {
             // 台账 D73 / D137（next/01 §1.2 第 23 条，用户 2026-11-16 裁定）：具名 `error`（`idx.enums` 含 error，`onlyEnums` 不含）与 `AnyError`
             // 不自动合成 `Eq`，与别的未定义算符的类型同在这一处判；这两类给 `is` 改写建议
@@ -7703,7 +7706,7 @@ export function checkDeclRules(
             tname !== "Self" &&
             !allCandsSupportBinOp &&
             (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
-            !satisfiesTrait(lt, "Ord", ctx.typeParams)
+            !satisfiesTrait(ltCmp, "Ord", ctx.typeParams)
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(e, tname)}`, e.span);
           }

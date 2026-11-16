@@ -1,0 +1,8 @@
+// case: E0339-N50
+// spec: next/01 §1.2 第 23 条（台账 D73，D137 ① 之后）：可空的具名 error Lm? 与 Lm 值比较同样报 E0339——与 == 同在运算符可用性的 Eq 判定里按内层判（Lm? == null 的一侧是 null，不进这一处）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn bad(x: Lm?, y: Lm) -> bool { return x == y }
