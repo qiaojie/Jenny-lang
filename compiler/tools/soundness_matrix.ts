@@ -3422,6 +3422,248 @@ function scopeCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+// ---- S2.2-4：句柄与借用形态（next/05；P-20；S2.2 计划 §3 第 1 项） --------------------------------------------
+//
+// 三个矩阵各加一族格，期望都由规范条文推出（不照抄检查器行为）：
+//   E27（`GV/`）  局部主柄派生的 guard 逃出主柄所在作用域（P20-R5，next/05 §3.5 第 5 条）：必须被拒（E0202）
+//   E28（`HT/`、`CMP/`） 主柄 / 弱柄 / guard / 值 / 可空主柄之间的转换（没有隐式转换，next/05 §2.3 / S2.2-1）；
+//                        组合类型 × 比较运算符（next/01 §1.2 第 1、2 条，台账 D144）
+//   E29（`HL/`、`FP/`、`HF/`） 主柄位置锁（next/05 §3.5 第 1～4 条：E0202）与锁解除后的对照正例；围栏对照正例
+//                        （next/05 §3.2 / §6 条件 4：只读使用、另一个清单对象、围栏外、guard 已 drop、围栏已结束——`rcheck` 能执行了，
+//                        进本矩阵，接受格要 jrt 干净）；`E0326`、`E0335` 的格
+
+const H_PRELUDE = [
+  `struct T { v: i64 }`,
+  `struct P { owner: handle(own) T }`,
+  `fn consume(own x: handle(own) T) -> void {}`,
+  `fn consumeP(own x: P) -> void {}`,
+];
+
+/** 驱动只看 f 的返回值：带 `! HandleError` 的被测函数改名 gw，外包一个不可失败的 f（`catch` 兜底 0） */
+function wrapFallible(lines: string[]): string[] {
+  const i = lines.findIndex((l) => l.startsWith("fn f(") && l.includes("! HandleError"));
+  if (i < 0) return lines;
+  const out = [...lines];
+  out[i] = out[i]!.replace("fn f(", "fn gw(");
+  out.push(`fn f() -> i64 { return gw() catch { 0 } }`);
+  return out;
+}
+
+/** E29：主柄位置锁（reject E0202）与锁解除后的对照（accept，jrt 干净，返回值断言） */
+function handleRuleCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const guards: { id: string; line: string; use: string }[] = [
+    { id: "read", line: `val g: borrow T = o.get()?`, use: `g.v` },
+    { id: "write", line: `val g: borrow(mut) T = o.get_mut()?`, use: `g.v` },
+  ];
+  interface Root { id: string; head: string; setup: string[]; path: string; ops: { id: string; stmt: string }[] }
+  const roots: Root[] = [
+    {
+      id: "local", head: `fn f() -> i64 ! HandleError {`, setup: [`var o: handle(own) T = new handle T { v: 1 }`], path: `o`,
+      ops: [{ id: "drop", stmt: `drop o` }, { id: "own", stmt: `consume(own o)` }, { id: "assign", stmt: `o = new handle T { v: 2 }` }],
+    },
+    {
+      id: "param", head: `fn f(own o: handle(own) T) -> i64 ! HandleError {`, setup: [], path: `o`,
+      ops: [{ id: "drop", stmt: `drop o` }, { id: "own", stmt: `consume(own o)` }, { id: "assign", stmt: `o = new handle T { v: 2 }` }],
+    },
+    {
+      id: "field", head: `fn f(own p: P) -> i64 ! HandleError {`, setup: [], path: `p.owner`,
+      ops: [{ id: "own_prefix", stmt: `consumeP(own p)` }, { id: "own_field", stmt: `consume(own p.owner)` }, { id: "assign", stmt: `p.owner = new handle T { v: 2 }` }],
+    },
+  ];
+  const emit = (id: string, lines: string[], expect: "reject" | "accept", ret?: string): void => {
+    const text = [...H_PRELUDE, ...(expect === "accept" ? wrapFallible(lines) : lines)].join("\n");
+    out.push({
+      cell: expect === "reject" ? { id, source: text, expect, expectCode: "E0202" } : { id, source: text, expect, expectRet: ret, forbid: ["E0202", "E0345", "E0348", "E0347"] },
+      unit: unitOf(`rule/${id}`, text),
+    });
+  };
+  for (const r of roots) {
+    for (const g of guards) {
+      const gline = g.line.replace(/\bo\b/, r.path);
+      for (const op of r.ops) {
+        // 锁存活期内的 drop / own 移交 / 覆写：E0202
+        emit(`HL/lock/${r.id}/${g.id}/${op.id}`, [r.head, ...r.setup.map((l) => `  ${l}`), `  ${gline}`, `  ${op.stmt}`, `  return ${g.use}`, `}`], "reject");
+      }
+    }
+  }
+  // 锁解除后的对照正例（只有局部根能由驱动合成）：guard 先 drop，再做同样的操作；返回 guard 取出的值
+  for (const g of guards) {
+    for (const op of roots[0]!.ops) {
+      emit(`HL/unlock/local/${g.id}/${op.id}`, [
+        `fn f() -> i64 ! HandleError {`, `  var o: handle(own) T = new handle T { v: 1 }`, `  var n: i64 = 0`, `  ${g.line}`, `  n = ${g.use}`, `  drop g`, `  ${op.stmt}`, `  return n`, `}`,
+      ], "accept", "1");
+    }
+  }
+  // 另一个主柄不受锁：锁住 o 时对 o2 的 drop / own / 覆写合法
+  emit(`HL/other_root/drop`, [
+    `fn f() -> i64 ! HandleError {`, `  var o: handle(own) T = new handle T { v: 1 }`, `  var o2: handle(own) T = new handle T { v: 5 }`, `  val g: borrow T = o.get()?`, `  drop o2`, `  return g.v`, `}`,
+  ], "accept", "1");
+  // 动态下标不加锁（next/05 §3.5 第 6 条）：v[i].get()? 之后 v.clear() 合法，走 §2.2 的 Deferred；guard 仍读到完好的对象
+  emit(`HL/dynamic_index/clear`, [
+    `fn f() -> i64 ! HandleError {`, `  var v: Vec<handle(own) T> = Vec.new()`, `  v.push(new handle T { v: 7 })`, `  val g: borrow T = v[0].get()?`, `  v.clear()`, `  return g.v`, `}`,
+  ], "accept", "7");
+  // 声明在主柄之前的 guard 槽比主柄长寿：赋值报 E0202（next/05 §3.5 第 4 条）
+  emit(`HL/outlives/assign`, [
+    `fn f() -> i64 ! HandleError {`, `  var g: borrow T? = null`, `  val o: handle(own) T = new handle T { v: 1 }`, `  g = o.get()?`, `  return 0`, `}`,
+  ], "reject");
+  // P20-R5：局部主柄的 guard 经 return / 块尾逃出，主柄先析构：E0202（next/05 §3.5 第 5 条）
+  const r5: { id: string; body: string[] }[] = [
+    { id: "return_get", body: [`  val o: handle(own) T = new handle T { v: 1 }`, `  return o.get()?`] },
+    { id: "return_named", body: [`  val o: handle(own) T = new handle T { v: 1 }`, `  val g: borrow T = o.get()?`, `  return g`] },
+    { id: "return_weak_chain", body: [`  val o: handle(own) T = new handle T { v: 1 }`, `  return o.weak().get()?`] },
+    { id: "block_tail", body: [`  val o: handle(own) T = new handle T { v: 1 }`, `  val k: bool = true`, `  if k { return o.get()? }`, `  return o.get()?`] },
+  ];
+  for (const c of r5) emit(`HL/r5/${c.id}`, [`fn f() -> borrow T ! HandleError {`, ...c.body, `}`], "reject");
+  return out;
+}
+
+/** E29：`rcheck` 围栏对照正例（接受格要 jrt 干净）与 `E0326`、`E0335` 的格 */
+function handleFenceRuleCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const pre = [`struct T { v: i64 }`, `fn mk() -> Vec<T> {`, `  var v: Vec<T> = Vec.new()`, `  v.push(T { v: 4 })`, `  v.push(T { v: 5 })`, `  return v`, `}`];
+  const acc = (id: string, lines: string[], ret: string): void => {
+    const text = [...pre, ...lines].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0202", "E0227", "E0326", "E0345", "E0347", "E0348"] }, unit: unitOf(`rule/${id}`, text) });
+  };
+  const rej = (id: string, lines: string[], code: string): void => {
+    const text = [...pre, ...lines].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: code }, unit: unitOf(`rule/${id}`, text) });
+  };
+  acc(`FP/readonly_use`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    return g.v + v.len()`, `  }`, `}`], "6");
+  acc(`FP/other_list`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var w: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v, w) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `  }`, `  w.clear()`, `  return n`, `}`], "4");
+  acc(`FP/other_list_inside`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var w: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `    w.clear()`, `  }`, `  return n`, `}`], "4");
+  acc(`FP/after_fence`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `  }`, `  v.clear()`, `  return n`, `}`], "4");
+  acc(`FP/after_drop_clear`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `    drop g`, `    v.clear()`, `  }`, `  return n`, `}`], "4");
+  acc(`FP/after_drop_own`, [`fn consume(own x: Vec<T>) -> void {}`, `fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[1]`, `    n = g.v`, `    drop g`, `    consume(own v)`, `  }`, `  return n`, `}`], "5");
+  acc(`FP/after_drop_assign`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `    drop g`, `    v = Vec.new()`, `  }`, `  return n`, `}`], "4");
+  acc(`FP/exit_return`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  rcheck(v) {`, `    val g: borrow T = v[1]`, `    return g.v`, `  }`, `}`], "5");
+  acc(`FP/exit_break`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  var i: i64 = 0`, `  while i < 3 {`, `    i = i + 1`, `    rcheck(v) {`, `      val g: borrow T = v[0]`, `      n = n + g.v`, `      if i == 2 { break }`, `    }`, `  }`, `  v.clear()`, `  return n`, `}`], "8");
+  acc(`FP/two_roots`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var w: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v, w) {`, `    val a: borrow T = v[0]`, `    val b: borrow T = w[1]`, `    n = a.v + b.v`, `  }`, `  return n`, `}`], "9");
+  acc(`FP/nested_same_root`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  var n: i64 = 0`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    n = g.v`, `    rcheck(v) {`, `      val h: borrow T = v[1]`, `      n = n + h.v`, `      drop g`, `    }`, `  }`, `  v.clear()`, `  return n`, `}`], "9");
+  // E0326：围栏只产生读借用，borrow(mut) 位报 E0326
+  rej(`HF/e0326/bare`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  rcheck(v) {`, `    val g: borrow(mut) T = v[0]`, `    return 1`, `  }`, `}`], "E0326");
+  rej(`HF/e0326/tuple`, [`fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  rcheck(v) {`, `    val t: (i64, borrow(mut) T) = (1, v[0])`, `    return 1`, `  }`, `}`], "E0326");
+  // E0335：guard 进句柄载荷（非树宿主）
+  const hp = [`struct Cache { g: borrow T }`];
+  rej(`HF/e0335/handle_payload_fence`, [...hp, `fn f() -> i64 {`, `  var v: Vec<T> = mk()`, `  rcheck(v) {`, `    val g: borrow T = v[0]`, `    val c: handle(own) Cache = new handle Cache { g: own g }`, `    return 1`, `  }`, `}`], "E0335");
+  rej(`HF/e0335/handle_payload_main`, [...hp, `fn f() -> i64 ! HandleError {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val g: borrow T = o.get()?`, `  val c: handle(own) Cache = new handle Cache { g: own g }`, `  return 1`, `}`], "E0335");
+  return out;
+}
+
+/** E27：局部主柄派生的 guard 逃出主柄所在作用域（必须被拒，E0202）——与视图逃逸同法：来源 × 中转 × 去向里 next/05 §3.5 第 5 条有明文的那几格 */
+function handleViewCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const pre = [`struct T { v: i64 }`];
+  const srcs: { id: string; lines: string[]; e: string }[] = [
+    { id: "get", lines: [`val o: handle(own) T = new handle T { v: 1 }`], e: `o.get()?` },
+    { id: "get_mut", lines: [`val o: handle(own) T = new handle T { v: 1 }`], e: `o.get_mut()?` },
+    { id: "weak_chain", lines: [`val o: handle(own) T = new handle T { v: 1 }`], e: `o.weak().get()?` },
+    { id: "named", lines: [`val o: handle(own) T = new handle T { v: 1 }`, `val g: borrow T = o.get()?`], e: `g` },
+  ];
+  for (const sr of srcs) {
+    const ret = sr.id === "get_mut" ? `borrow(mut) T` : `borrow T`;
+    const bodies: { id: string; stmts: string[] }[] = [
+      { id: "return", stmts: [`return ${sr.e}`] },
+      { id: "if_return", stmts: [`val k: bool = true`, `if k { return ${sr.e} }`, `return ${sr.e}`] },
+    ];
+    for (const b of bodies) {
+      const text = [...pre, `fn f() -> ${ret} ! HandleError {`, ...sr.lines.map((l) => `  ${l}`), ...b.stmts.map((l) => `  ${l}`), `}`].join("\n");
+      const id = `GV/${sr.id}/${b.id}`;
+      out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0202" }, unit: unitOf(`view/${id}`, text) });
+    }
+  }
+  return out;
+}
+
+/** E28：主柄 / 弱柄 / guard / 值 / 可空主柄之间的转换格——没有隐式转换：同型接受（unique 类型写 own），异型 E0345 */
+function handleTypeCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  interface Ty { id: string; ty: string; mk: string[]; src: string; unique: boolean; read: boolean }
+  const tys: Ty[] = [
+    { id: "main", ty: `handle(own) T`, mk: [`var o: handle(own) T = new handle T { v: 1 }`], src: `o`, unique: true, read: false },
+    { id: "weak", ty: `handle T`, mk: [`val o0: handle(own) T = new handle T { v: 1 }`, `val w: handle T = o0.weak()`], src: `w`, unique: false, read: false },
+    { id: "guard", ty: `borrow T`, mk: [`val o1: handle(own) T = new handle T { v: 1 }`, `val g: borrow T = o1.get()?`], src: `g`, unique: true, read: true },
+    { id: "guard_mut", ty: `borrow(mut) T`, mk: [`val o2: handle(own) T = new handle T { v: 1 }`, `val gm: borrow(mut) T = o2.get_mut()?`], src: `gm`, unique: true, read: true },
+    { id: "value", ty: `T`, mk: [`val s: T = T { v: 1 }`], src: `s`, unique: false, read: false },
+    { id: "nullable_main", ty: `handle(own)? T`, mk: [`var n: handle(own)? T = null`], src: `n`, unique: true, read: false },
+  ];
+  for (const a of tys) {
+    for (const b of tys) {
+      const srcExpr = a.unique ? `own ${a.src}` : a.src;
+      const lines = [`fn f() -> i64 ! HandleError {`, ...a.mk.map((l) => `  ${l}`), `  var t: ${b.ty} = ${srcExpr}`, `  return 1`, `}`];
+      const id = `HT/${a.id}_to_${b.id}`;
+      // `T` 到 `T?` 的提升是合法的（next/01 §1.2）：主柄到可空主柄接受
+      const same = a.id === b.id || (a.id === "main" && b.id === "nullable_main");
+      const text = [`struct T { v: i64 }`, ...(same ? wrapFallible(lines) : lines)].join("\n");
+      if (same) out.push({ cell: { id, source: text, expect: "accept", expectRet: "1", forbid: ["E0345", "E0348", "E0347", "E0211"] }, unit: unitOf(`type/${id}`, text) });
+      else out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0345" }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  return out;
+}
+
+/** E28：组合类型 × 比较运算符（台账 D144）——期望按 next/01 §1.2 第 1、2 条推出：数组 / 元组按元素递归，`T?` 的 `Eq` 按内层、`Ord` 一律不满足，浮点只有标量例外 */
+function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  interface El { id: string; ty: string; mk: (n: number) => string; eq: boolean; ord: boolean }
+  const els: El[] = [
+    { id: "int", ty: `i64`, mk: (n) => `${n}`, eq: true, ord: true },
+    { id: "S", ty: `S`, mk: (n) => `S { a: ${n} }`, eq: true, ord: false },
+    { id: "F", ty: `F`, mk: (n) => `F { x: ${n}.0 }`, eq: false, ord: false },
+    { id: "E", ty: `E`, mk: (n) => (n === 1 ? `E.X` : `E.Y`), eq: true, ord: false },
+    { id: "nint", ty: `i64?`, mk: (n) => `${n}`, eq: true, ord: false },
+  ];
+  const prelude = [`struct S { a: i64 }`, `struct F { x: f64 }`, `enum E { X, Y }`];
+  interface Con { id: string; wrap: (t: string) => string; val: (e: El, n: number) => string }
+  const cons: Con[] = [
+    { id: "arr", wrap: (t) => `[2]${t}`, val: (e, n) => `[2]${e.ty} { ${e.mk(n)}, ${e.mk(1)} }` },
+    { id: "tup", wrap: (t) => `(${t}, i64)`, val: (e, n) => `(${e.mk(n)}, 5)` },
+    { id: "nullable", wrap: (t) => `${t}?`, val: (e, n) => `${e.mk(n)}` },
+    { id: "arr_nullable", wrap: (t) => `[2]${t}?`, val: (e, n) => `[2]${e.ty}? { ${e.mk(n)}, null }` },
+    { id: "nested", wrap: (t) => `([2]${t}, i64)`, val: (e, n) => `([2]${e.ty} { ${e.mk(n)}, ${e.mk(1)} }, 5)` },
+  ];
+  /** 满足性：内层规则；容器规则——数组 / 元组按元素，可空 `Eq` 按内层、`Ord` 不满足 */
+  const sat = (c: Con, e: El, need: "eq" | "ord"): boolean => {
+    const inner = need === "eq" ? e.eq : e.ord;
+    if (c.id === "nullable") return need === "eq" ? inner : false;
+    if (c.id === "arr_nullable") return need === "eq" ? inner : false;
+    return inner; // arr / tup / nested：元素满足则满足（元组另一分量 i64 满足 Eq / Ord）
+  };
+  for (const c of cons) {
+    for (const e of els) {
+      // 元素类型 `i64?` 再套可空没有意义（T?? 不是类型），跳过
+      if (e.id === "nint" && (c.id === "nullable" || c.id === "arr_nullable")) continue;
+      const ty = c.wrap(e.ty);
+      for (const op of ["==", "<"] as const) {
+        const need = op === "==" ? "eq" : "ord";
+        const ok = sat(c, e, need);
+        const id = `CMP/${c.id}/${e.id}/${op === "==" ? "eq" : "lt"}`;
+        if (ok) {
+          const text = [...prelude, `fn f() -> i64 {`, `  val a: ${ty} = ${c.val(e, 1)}`, `  val b: ${ty} = ${c.val(e, 2)}`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
+          out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+        } else {
+          const text = [...prelude, `fn f(a: ${ty}, b: ${ty}) -> bool {`, `  return a ${op} b`, `}`].join("\n");
+          out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/${id}`, text) });
+        }
+      }
+    }
+  }
+  // 浮点标量例外（规范明文）：f64 的 == / < 照常接受
+  for (const op of ["==", "<"] as const) {
+    const id = `CMP/scalar_float/${op === "==" ? "eq" : "lt"}`;
+    const text = [`fn f() -> i64 {`, `  val a: f64 = 1.5`, `  val b: f64 = 2.5`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339"] }, unit: unitOf(`type/${id}`, text) });
+  }
+  // 数组里的浮点：不满足（例外只写给标量）
+  for (const op of ["==", "<"] as const) {
+    const id = `CMP/arr/float/${op === "==" ? "eq" : "lt"}`;
+    const text = [`fn f(a: [2]f64, b: [2]f64) -> bool {`, `  return a ${op} b`, `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/${id}`, text) });
+  }
+  return out;
+}
+
 // ---- 已知缺口（基线 @S2.1b-0 合并后） -----------------------------------------
 //
 // 登记格式：<矩阵>/<id>，存 tools/soundness_matrix.known.json。
@@ -3568,7 +3810,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleViewCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -3576,11 +3818,11 @@ function main(argv: readonly string[]): number {
     return 0;
   }
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
-  const view = only === undefined || only === "view" ? runCells("view", viewMatrixCells(), verbose) : empty;
+  const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells()], verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {
