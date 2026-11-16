@@ -84,7 +84,7 @@
 
 **死槽澄清三句（2026-10-22 F8/I1 修订）**：(a) 置 NULL 仅适用于 $\texttt{Moved}$ 死槽；$\texttt{Alive}$ 绑定只有出口析构一个动作，无置 NULL；(b) 置 NULL 不得早于任何 Origin 含该绑定的视图的 $\text{Live}$（`E0202` 已蕴含，写明备查）；(c) 严禁读成「`Moved` 槽留到出口才置 NULL」——vNext GC 影子帧语义下旧槽残留指针会被追踪，而新主可能已释放对象（追踪已释放指针 = 崩溃）。
 
-### 2.2.1 `new` 接管操作数（2026-10-25 表面统一 S5；编译器待补）
+### 2.2.1 `new` 接管操作数（2026-10-25 表面统一 S5；第 3 条的 `gc` / `shared` 类型头随 vNext 回归）
 
 `new <类型头> <值>`（[next/00 §3.3](../next/00_syntax_and_control_flow.md)；MVP 只有 `new heap`）把操作数移交给新对象，但**不是普通传参**：普通只读传参对 `SharedValue` 会隐式 retain，`new` 不会。
 
@@ -212,7 +212,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 覆写三步在字段/下标左值上的安全性由本禁令保证：被写位置在写入前总是 $\texttt{Alive}$，§3.1.7 三步永不面对空洞。
 
-### 3.4 `drop x` 语句与析构钩子（2026-10-25 表面统一 S5；编译器待补）
+### 3.4 `drop x` 语句与析构钩子（2026-10-25 表面统一 S5；第 7 条 `E0222` 编译器待补，台账 `D131`）
 
 > 拍板：用户 2026-10-24（“三条都按你的建议来”）与 2026-10-25（异步析构完全禁止）。来源 [drop 提案](../../../plan/archive/drop_statement_proposal.md) v3.1；S1 推演第 1、2 项（[报告](../../../tests/archive/2026-10-25_surface_unification_l0_dry_run.md)）。
 

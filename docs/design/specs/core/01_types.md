@@ -45,7 +45,7 @@
 3. **整数范围**：一元负号直接作用于整数字面量时（`-(128)` 不算直接作用，是 [next/00 §3.8](../next/00_syntax_and_control_flow.md) 括号透明的例外），先在任意精度整数域组合为负值再检查范围（`val x: i8 = -128`、`i64` 最小值、`u64` 最大值均合法）；超出范围报 `E0313_LITERAL_OUT_OF_RANGE`，不做隐式截断；实现以任意精度整数表示字面量值，不得依赖 53 位安全整数。
 4. **浮点**：浮点字面量只能定型为浮点类型，出现在整数上下文报 `E0313`；整数字面量可定型为浮点类型，前提是其值能被目标类型**精确表示**（`val x: f64 = 3`），否则报 `E0313`；定型按 IEEE 754 就近取偶舍入，舍入后溢出为无穷或非零字面量下溢为零报 `E0313`，非规格化数结果合法。
 
-### 1.2 类型构造 `T { v }`（2026-10-25 表面统一 S5；编译器待补）
+### 1.2 类型构造 `T { v }`（2026-10-25 表面统一 S5；部分拼写的诊断码编译器待补，台账 `D123`）
 
 - 构造头限 `ConstructableScalar`：整数、浮点、`bool`、`char`（[next/00 附录 A](../next/00_syntax_and_control_flow.md)）。`literal` / `str` / `String` / `void` / `never` 不能用 `T { v }`，报 `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`：`String` 走既有构造函数（`String.from_str(s)` 等）；`str` / `literal` 是视图，Origin 来自源值，没有“构造”；`void` / `never` 没有可构造的值。
 - 初始化项恰好一个位置值：`i64 { 42 }`、`i64 { small }`；只允许无损拓宽（同转换铁律），不允许窄化（窄化写 `.as<T>()`）——它不是类型转换。
@@ -134,7 +134,7 @@
 | `SharedValue` | 自动 `retain` 拷贝 |
 | `UniqueMove` | 返回**借用绑定**（core/02 §4.6：宿主 = 容器，三禁忌，锁定至绑定死亡）——`Vec<heap T>` 等独占元素**禁止**经下标/`get` 按值取出（否则与 `E0211` 自相矛盾）；拿走元素只走 `pop(mut self) -> T?` / `heap? T` 位置的 `.take()` / `for own` 整消费 drain（位置分类立法见 core/02 §3.3） |
 
-### 2.1 数组构造 `[N]T { … }`（2026-10-25 表面统一 S5；编译器待补）
+### 2.1 数组构造 `[N]T { … }`（2026-10-25 表面统一 S5；编译器待补，台账 `D123`、`D124`）
 
 - 形态：`[N]T { e1, …, eN }`（逐元素，元素数须恰好等于 `N`）或 `[N]T { fill: v }`（`N` 个元素均为 `v`，`v` 求值一次后按位复制，要求 `TrivialCopy(T)`）。`N` 须为编译期常量；运行期长度的栈数组只能写 `new stack [n]T { fill: v }`（[next/07](../next/07_stack_dynamic_alloc.md)）。
 - 初始化项种类与个数不符（字段 / 位置 / `fill` 混用、个数不等、`fill` 用于非数组构造头）报 `E0314_CONSTRUCT_INIT_MISMATCH`；构造头为 struct 时 `Brush { fill: c }` 按字段初始化解释。
@@ -259,7 +259,7 @@ pub enum NetEvent {
 3a. **判空要求可空类型（2026-11-12 `S2.1c` T6，决策 `R5d`）：** `null` 模式（`x is null`、`match` 的 `null` 臂）、`some(...)` 模式与 `x == null` / `x != null` 要求被测表达式的静态类型是可空类型（`U?`，或可空引用 `heap? U` 等）；作用于非空类型或裸类型形参 `T`（`T` 可能是任何类型，不能当可空）报 `E0345_TYPE_MISMATCH`。需要判空的泛型写 `T?`。规则见 [next/00 §5.1](../next/00_syntax_and_control_flow.md)。
 4. **解包三分流（2026-10-22 F3 修订）**：`x ?? default` 与 `expr?` 的 some 路径对载荷按类型分流——`UniqueMove` 载荷 = **消费**（宿主置 `Moved`）；`TrivialCopy` 拷贝；`SharedValue` retain——与 core/02 §3.1.5 同一条三分流的延伸。`heap? T` 与 `handle(own)? T`（【vNext】，P-20 `P20-R3`，同构）是能「置 `null` 留下合法空槽」的特例（空位优化）；无空位类型（`String?` 宽带标签等）消费解包后宿主整体 `Moved`，出口只析构新根。
 5. **引用构造器上的可空挂载（2026-10-24 命名统一提案 P3）**：`?` 挂在紧邻的完整引用构造器上——`heap? T` = `Option<heap T>`（指针本身可空，享受上表空位优化）；`heap T?` = `heap Option<T>`（堆上装一个可空值）。后者**禁止**（2026-11-09 R15 台账 D25 用户裁定，取代原“可疑嵌套”警告（该警告码已退役））：引用构造器的直接内层不得为 `T?`，含分组形式 `heap (T?)` 与别名展开后的 `T?`，源码写出报 `E0304_NESTED_REF_CTOR`，泛型实参代入后出现报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`；可空指针写 `heap? T`，确需堆上装一个可空值时经具名 struct 字段表达。【vNext】引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法：`handle? T` 报 `E0301`，`handle T?` / `handle(own) T?` 报 `E0304`（泛型实例化后 `E0305`，P20-R1），`borrow? T` / `borrow(mut)? T`（含分组与别名展开）报 `E0304` / `E0305`（P20-R6，禁止可空 guard）。不得写 `heap Option<T>`（`Option` 显式名为 `E0107`）。良构规则全集见 next/00 §1.7、§1.7.1。
-6. **引用构造器不得直接嵌套**（2026-10-25 表面统一 S5；编译器待补）：MVP 只有 `heap` 一个构造器，其直接内层只能是值类型（标量、struct、enum、数组、元组、容器）；`heap heap T` 报 `E0304_NESTED_REF_CTOR`，需要两级间接时经具名 struct 字段表达；`heap str` / `heap []T` 等视图装盒仍按 `E0203`。全部构造器的组合矩阵、泛型实例化后检查（`E0305`）见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
+6. **引用构造器不得直接嵌套**（2026-10-25 表面统一 S5）：MVP 只有 `heap` 一个构造器，其直接内层只能是值类型（标量、struct、enum、数组、元组、容器）；`heap heap T` 报 `E0304_NESTED_REF_CTOR`，需要两级间接时经具名 struct 字段表达；`heap str` / `heap []T` 等视图装盒仍按 `E0203`。全部构造器的组合矩阵、泛型实例化后检查（`E0305`）见 [next/00 §1.7.1](../next/00_syntax_and_control_flow.md)。
 
 ## 7. 元组
 
