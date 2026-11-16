@@ -52,10 +52,13 @@ interface Sites {
   readonly values: { holder: W; key: string }[]; // 值位置上的表达式（ValStmt.value、ReturnStmt.value）
   readonly closures: W[]; // ClosureExpr（S2.1b-5：块体改箭头）
   readonly typed: W[]; // 带类型标注的 ValStmt / VarStmt（S2.1b-5：去掉标注）
+  readonly bodies: { block: W; params: W[] }[]; // 自由函数 / 方法体与其非 self 形参（S2.2-4：句柄算子要看形参类型）
+  readonly rchecks: W[]; // RcheckStmt（S2.2-4）
+  readonly places: W[]; // 目标带路径的 AssignStmt（S2.2-4：位置调用前缀）
 }
 
 function collect(ast: ModuleFile): Sites {
-  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [] };
+  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [], bodies: [], rchecks: [], places: [] };
   const fns: FnDecl[] = [];
   for (const it of ast.items) {
     if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
@@ -72,12 +75,15 @@ function collect(ast: ModuleFile): Sites {
     if (w.kind === "CallArg") s.args.push(w);
     if (w.kind === "CallExpr") s.calls.push(w);
     if (w.kind === "ClosureExpr") s.closures.push(w);
+    if (w.kind === "RcheckStmt") s.rchecks.push(w);
+    if (w.kind === "AssignStmt" && ((w.target as W).path as unknown[]).length > 0) s.places.push(w);
     if ((w.kind === "ValStmt" || w.kind === "VarStmt") && w.typeAnn !== null && w.typeAnn !== undefined) s.typed.push(w);
     if ((w.kind === "ValStmt" || w.kind === "ReturnStmt") && w.value !== null && w.value !== undefined) s.values.push({ holder: w, key: "value" });
     for (const [k, v] of Object.entries(w)) if (k !== "span") walk(v);
   };
   for (const f of fns) {
     for (const p of f.params) if (!p.isSelf) s.params.push(p as unknown as W);
+    s.bodies.push({ block: f.body as unknown as W, params: f.params.filter((p) => !p.isSelf && p.kind === "Param") as unknown as W[] });
     walk(f.body);
   }
   return s;
@@ -158,6 +164,47 @@ function deadStmtCount(ast: ModuleFile): number {
   }
   return n;
 }
+
+
+// ---- S2.2-4：句柄与借用算子的辅助 ----------------------------------------------------
+
+interface HBind { readonly name: string; readonly ty: W; readonly main: boolean; readonly nullable: boolean; readonly inner: W }
+
+/** 类型 `handle T` / `handle(own) T` / `handle(own)? T`（可空主柄解析为 TypeNullable(TypeRef)）的识别 */
+function handleOf(ty: unknown): { main: boolean; nullable: boolean; inner: W } | null {
+  const t = ty as W | null | undefined;
+  if (t === null || t === undefined) return null;
+  if (t.kind === "TypeNullable") {
+    const r = handleOf(t.inner);
+    return r !== null && r.main ? { ...r, nullable: true } : null;
+  }
+  if (t.kind === "TypeRef" && t.ctor === "handle") return { main: (t.params as string[]).includes("own"), nullable: false, inner: t.inner as W };
+  return null;
+}
+
+/** 位置 `upto` 之前可见的句柄绑定：带标注的局部 `val` / `var` 与函数形参（同名后者遮蔽前者的情况由检查器判，这里不管） */
+function handleBindings(b: W, bodies: Sites["bodies"], upto: number): HBind[] {
+  const out: HBind[] = [];
+  const params = bodies.find((x) => x.block === b)?.params ?? [];
+  for (const p of params) {
+    const h = handleOf(p.type);
+    if (h !== null) out.push({ name: p.name as string, ty: p.type as W, ...h });
+  }
+  const st = b.stmts as W[];
+  for (let i = 0; i < upto && i < st.length; i++) {
+    const x = st[i]!;
+    const name = x.kind === "ValStmt" && (x.pattern as W).kind === "PatternBinding" ? ((x.pattern as W).name as string) : x.kind === "VarStmt" ? (x.name as string) : null;
+    if (name === null) continue;
+    const h = handleOf(x.typeAnn);
+    if (h !== null) out.push({ name, ty: x.typeAnn as W, ...h });
+  }
+  return out;
+}
+
+const hIdent = (name: string, span: unknown): W => ({ kind: "IdentExpr", name, span });
+const hCall = (target: W, method: string, span: unknown): W => ({ kind: "CallExpr", callee: { kind: "FieldExpr", target, name: method, span }, args: [], span });
+const hVal = (name: string, typeAnn: W | null, value: W, span: unknown): W => ({ kind: "ValStmt", pattern: { kind: "PatternBinding", mode: null, name, span }, typeAnn, value, span });
+const hBorrow = (inner: W, mut: boolean, span: unknown): W => ({ kind: "TypeRef", ctor: "borrow", params: mut ? ["mut"] : [], brand: null, inner, span });
 
 /** S2.1b-5 之前的算子个数；新算子都排在后面，`--legacy-ops` 只取前面这些 */
 const LEGACY_OPS = 16;
@@ -434,6 +481,162 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (v === undefined) return null;
       v.typeAnn = null;
       return "去掉类型标注";
+    },
+
+    // ---- S2.2-4：句柄操作算子（S2.2 计划 §3 第 2 项）。排在 S2.1b-5 的四个结构算子之后：`--legacy-ops` 只取前 LEGACY_OPS 个 ----
+    // 5. 取 guard：对句柄绑定 / 形参插入 `val __hgN: borrow T = h.get()?`（或 `borrow(mut) T` 与 `get_mut()?`）；主柄、弱柄都取
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const h = pick(rng, handleBindings(b, s.bodies, at));
+      if (h === undefined || h.nullable) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const mut = rng() < 0.4;
+      st.splice(at, 0, hVal(`__hg${Math.floor(rng() * 1_000_000)}`, hBorrow(structuredClone(h.inner), mut, span), { kind: "PropagateExpr", inner: hCall(hIdent(h.name, span), mut ? "get_mut" : "get", span), span }, span));
+      return mut ? "取 guard（get_mut）" : "取 guard（get）";
+    },
+    // 6. drop 主柄：对句柄绑定插入 `drop h`（与既有的“插入 drop”不同：只落在句柄上，且倾向于放在已有 guard 绑定之后——主柄位置锁的探针）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const h = pick(rng, handleBindings(b, s.bodies, at));
+      if (h === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      st.splice(at, 0, { kind: "DropStmt", target: hIdent(h.name, span), span });
+      return "drop 主柄";
+    },
+    // 7. 移交主柄：`val __hmN: <同型> = own h`，之后可能再用 h（E0211 / 移后读由检查器与 jrt 的差分判）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.main));
+      if (h === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__hm${Math.floor(rng() * 1_000_000)}`;
+      const ins: W[] = [hVal(nm, structuredClone(h.ty), { kind: "OwnExpr", inner: hIdent(h.name, span), span }, span)];
+      if (rng() < 0.5) ins.push({ kind: "ExprStmt", expr: hIdent(h.name, span), span });
+      st.splice(at, 0, ...ins);
+      return "移交主柄";
+    },
+    // 8. `.weak()`：对主柄插入 `val __hwN: handle T = h.weak()`，有时再从弱柄取 guard `__hw.get()?`
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.main && !x.nullable));
+      if (h === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__hw${Math.floor(rng() * 1_000_000)}`;
+      const weakTy: W = { kind: "TypeRef", ctor: "handle", params: [], brand: null, inner: structuredClone(h.inner), span };
+      const ins: W[] = [hVal(nm, weakTy, hCall(hIdent(h.name, span), "weak", span), span)];
+      if (rng() < 0.5) ins.push(hVal(`${nm}g`, hBorrow(structuredClone(h.inner), false, span), { kind: "PropagateExpr", inner: hCall(hIdent(nm, span), "get", span), span }, span));
+      st.splice(at, 0, ...ins);
+      return ".weak()";
+    },
+    // 9. 可空主柄 `.take()`：`val __htN: handle(own)? T = h.take()`
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.nullable));
+      if (h === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      st.splice(at, 0, hVal(`__ht${Math.floor(rng() * 1_000_000)}`, structuredClone(h.ty), hCall(hIdent(h.name, span), "take", span), span));
+      return "可空主柄 take";
+    },
+    // 10. 插入围栏：把一条非绑定语句包进 `rcheck (v) { … }`，v 取自已有的 `Vec<…>` 标注绑定 / 形参
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).some((y) => y.kind !== "ValStmt" && y.kind !== "VarStmt")));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const i = pick(rng, st.map((_, k) => k).filter((k) => st[k]!.kind !== "ValStmt" && st[k]!.kind !== "VarStmt" && st[k]!.kind !== "ReturnStmt"));
+      if (i === undefined) return null;
+      const vecs: string[] = [];
+      for (const p of s.bodies.find((x) => x.block === b)?.params ?? []) if (((p.type as W | null)?.kind === "TypeName") && ((p.type as W).path as string[]).at(-1) === "Vec") vecs.push(p.name as string);
+      for (let k = 0; k < i; k++) {
+        const x = st[k]!;
+        const ann = x.typeAnn as W | null | undefined;
+        const nm = x.kind === "VarStmt" ? (x.name as string) : x.kind === "ValStmt" && (x.pattern as W).kind === "PatternBinding" ? ((x.pattern as W).name as string) : null;
+        if (nm !== null && ann?.kind === "TypeName" && (ann.path as string[]).at(-1) === "Vec") vecs.push(nm);
+      }
+      const v = pick(rng, vecs);
+      if (v === undefined) return null;
+      const x = st[i]!;
+      st[i] = { kind: "RcheckStmt", names: [v], body: { kind: "Block", stmts: [x], tail: null, span: x.span }, span: x.span };
+      return "插入围栏";
+    },
+    // 11. 围栏内取 guard：在已有 `rcheck (v)` 的体首插入 `val __rgN: borrow E = v[0]`（E 取 Vec<E> 的元素类型；取不到就跳过）
+    () => {
+      const r = pick(rng, s.rchecks);
+      if (r === undefined) return null;
+      const body = r.body as W;
+      const names = r.names as string[];
+      const v = pick(rng, names);
+      if (v === undefined) return null;
+      // 元素类型：向外找 v 的标注
+      let elem: W | null = null;
+      for (const bd of s.bodies) {
+        const p = bd.params.find((q) => q.name === v);
+        const ann = (p?.type as W | undefined) ?? ((bd.block.stmts as W[]).find((x) => (x.kind === "VarStmt" && x.name === v) || (x.kind === "ValStmt" && (x.pattern as W).kind === "PatternBinding" && (x.pattern as W).name === v))?.typeAnn as W | undefined);
+        if (ann?.kind === "TypeName" && (ann.path as string[]).at(-1) === "Vec") {
+          const segs = ann.segArgs as W[][];
+          elem = (segs[segs.length - 1]?.[0] as W | undefined) ?? null;
+          if (elem !== null) break;
+        }
+      }
+      if (elem === null) return null;
+      const span = r.span;
+      const st = body.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      st.splice(at, 0, hVal(`__rg${Math.floor(rng() * 1_000_000)}`, hBorrow(structuredClone(elem), false, span), { kind: "IndexExpr", target: hIdent(v, span), index: { kind: "LiteralExpr", litKind: "int", value: "0", span }, span }, span));
+      return "围栏内取 guard";
+    },
+    // 12. 围栏内冲突操作：在 `rcheck (v)` 体内（有时在 guard 绑定之后）插入对 v 的冲突操作 `v.clear()` / `drop v`
+    () => {
+      const r = pick(rng, s.rchecks);
+      if (r === undefined) return null;
+      const v = pick(rng, r.names as string[]);
+      if (v === undefined) return null;
+      const span = r.span;
+      const st = (r.body as W).stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const drop = rng() < 0.4;
+      st.splice(at, 0, drop ? { kind: "DropStmt", target: hIdent(v, span), span } : { kind: "ExprStmt", expr: hCall(hIdent(v, span), "clear", span), span });
+      return drop ? "围栏内 drop 根" : "围栏内冲突操作";
+    },
+    // 13. 位置调用前缀：`h.f = v` ↔ `h.get_mut()?.f = v`（句柄绑定上的字段赋值加前缀；非主柄 / 弱柄 / 只读 get 的变体由检查器与 jrt 判）
+    () => {
+      const a = pick(rng, s.places.filter((x) => ((x.target as W).path as W[])[0]?.kind === "field"));
+      if (a === undefined) return null;
+      const lv = a.target as W;
+      const seg = { kind: "PlaceCall", name: rng() < 0.75 ? "get_mut" : "get", span: lv.span };
+      (lv.path as W[]).unshift(seg);
+      return "位置调用前缀";
+    },
+    // 14. borrow 绑定与形参：把带 TypeName 标注的绑定 / 形参改成 `borrow T` 或 `borrow(mut) T`
+    () => {
+      const cands = [...s.typed.filter((x) => (x.typeAnn as W).kind === "TypeName").map((x) => ({ h: x, key: "typeAnn" })), ...s.params.filter((p) => (p.type as W | null)?.kind === "TypeName").map((p) => ({ h: p, key: "type" }))];
+      const c = pick(rng, cands);
+      if (c === undefined) return null;
+      const ty = c.h[c.key] as W;
+      const mut = rng() < 0.4;
+      c.h[c.key] = hBorrow(ty, mut, ty.span);
+      return mut ? "借用类型（borrow(mut)）" : "借用类型（borrow）";
     },
   ];
   const active = legacy ? ops.slice(0, LEGACY_OPS) : ops;

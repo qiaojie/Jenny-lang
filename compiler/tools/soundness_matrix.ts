@@ -3573,6 +3573,30 @@ function handleViewCells(): { cell: Cell; unit: Unit }[] {
       out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0202" }, unit: unitOf(`view/${id}`, text) });
     }
   }
+  // 中转：guard 装进载体再逃出（next/05 §3.5 第 5 条对“guard 经 return 逃出”不分裸值或载体；E0202 或 E0227 之一必须拦下）
+  const carriers: { id: string; ty: string; decl: string[]; wrap: (g: string) => string }[] = [
+    { id: "struct", ty: `Hold`, decl: [`struct Hold { slot: borrow T }`], wrap: (g) => `Hold { slot: ${g} }` },
+    { id: "tuple", ty: `(i64, borrow T)`, decl: [], wrap: (g) => `(1, ${g})` },
+    { id: "enum", ty: `Eg`, decl: [`enum Eg { A(borrow T), B }`], wrap: (g) => `Eg.A(${g})` },
+    { id: "array", ty: `[1]borrow T`, decl: [], wrap: (g) => `[${g}]` },
+  ];
+  for (const c of carriers) {
+    for (const sr of srcs.filter((x) => x.id === "named")) {
+      const text = [...pre, ...c.decl, `fn f() -> ${c.ty} ! HandleError {`, ...sr.lines.map((l) => `  ${l}`), `  return ${c.wrap(`own ${sr.e}`)}`, `}`].join("\n");
+      const id = `GV/carrier/${c.id}/return`;
+      out.push({ cell: { id, source: text, expect: "reject" }, unit: unitOf(`view/${id}`, text) });
+    }
+  }
+  // 去向：存进外层位置（形参 / 字段）——局部主柄先于外层位置析构，guard 不许存活到出口
+  const dests: { id: string; params: string; stmt: string; decl: string[] }[] = [
+    { id: "param_mut", params: `mut out: borrow T?`, stmt: `out = own g`, decl: [] },
+    { id: "field_mut", params: `mut w: W`, stmt: `w.slot = own g`, decl: [`struct W { slot: borrow T? }`] },
+  ];
+  for (const d of dests) {
+    const text = [...pre, ...d.decl, `fn f(${d.params}) -> void ! HandleError {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val g: borrow T = o.get()?`, `  ${d.stmt}`, `}`].join("\n");
+    const id = `GV/dest/${d.id}`;
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0202" }, unit: unitOf(`view/${id}`, text) });
+  }
   return out;
 }
 
