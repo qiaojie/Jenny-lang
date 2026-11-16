@@ -1,0 +1,9 @@
+// case: E0319-N18
+// spec: next/00 §5.1（台账 D82）：嵌套位置的裸 R（字段模式 inner: R）同报
+// expect: E0319
+// mode: run
+// milestone: M3
+
+struct R { a: i64 }
+struct O { inner: R }
+fn bad(o: O) -> bool { return o is O { inner: R } }

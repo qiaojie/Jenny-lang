@@ -1,0 +1,2 @@
+struct R { a: i64, b: i64 }
+fn f(r: R) -> bool { return r is R { a, .. } }

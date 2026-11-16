@@ -5386,7 +5386,7 @@ export function checkDeclRules(
   };
 
   /** 二次复验 R-B3：`some`/`ok`/`err` 模式用在可证不符的类型上报 E0345，不绑 OPAQUE 蒙混；推不出/不透明的宿主不判 */
-  const checkPatternShape = (p: Pattern, ty0: TypeExpr, depth = 0): void => {
+  const checkPatternShape = (p: Pattern, ty0: TypeExpr, depth = 0, matchArmTop = false): void => {
     if (depth > 16) return;
     const ty = expandTypeAlias(ty0) ?? ty0;
     if (ty === null || ty === undefined) return;
@@ -5425,6 +5425,24 @@ export function checkDeclRules(
       }
       checkPatternShape(dc.inner, OPAQUE, depth + 1);
       return;
+    }
+    // 台账 D82（next/00 §5.1，用户 2026-11-16 裁定 ②）：被匹配位置的静态类型就是结构体 `R` 时，
+    // 裸 `R`（`r is R`，文法里是名字恰为类型名的绑定）与空记录 `R {}` 是恒真的类型测试，没有可解构的内容——报 E0319。
+    // `match` 臂顶层单独写的 `R` 仍是绑定名（现行规则，E0316 管），不在此列；`dyn` 向下转型已在上面按 D92 处理
+    const rName = ty.kind === "TypeName" ? nomName(ty) : null;
+    const rDecl = rName !== null ? idx.structs.get(rName) : undefined;
+    if (rDecl !== undefined && rName !== null) {
+      const bare = p.kind === "PatternBinding" && p.mode === null && p.name === rName && !(depth === 0 && matchArmTop);
+      const emptyRec = p.kind === "PatternVariant" && p.tuple === null && p.record !== null && p.record.length === 0 && patHeadName(p.type) === rName;
+      if (bare || emptyRec) {
+        const fld = rDecl.members.find((m) => m.kind === "FieldDecl");
+        diag(
+          E0319,
+          `被匹配值的类型就是结构体 \`${rName}\`，\`${bare ? rName : `${rName} {}`}\` 是恒成立的类型测试，没有可解构的内容：去掉这次测试，或写 \`${rName} { ${fld !== undefined && fld.kind === "FieldDecl" ? fld.name : "字段"} }\` 解构`,
+          p.span,
+        );
+        return;
+      }
     }
     switch (p.kind) {
       case "PatternLiteral":
@@ -8290,7 +8308,7 @@ export function checkDeclRules(
       }
       else if (a.scope.kind === "pattern") {
         checkPattern(a.scope.pattern, st);
-        checkPatternShape(a.scope.pattern, st);
+        checkPatternShape(a.scope.pattern, st, 0, sh.form === "match");
         bindPattern(a.scope.pattern, st, aenv);
       } else if (a.scope.kind === "catch" && a.scope.binder !== null) {
         // S5e：catch 绑定名的类型与 armScopeEnv 同一个求法（catchBinderTy），兼容判定与规则检查看到同一个错误类型

@@ -1,0 +1,12 @@
+// case: E0316-N3
+// spec: next/00 §5.1（台账 D82，用户 2026-11-16 裁定）：match 臂顶层单独写的 R 仍是绑定名，按现行规则报 E0316（与类型 R 同名），不按 D82 的恒真类型测试报 E0319
+// expect: E0316
+// mode: run
+// milestone: M3
+
+struct R { a: i64 }
+fn bad(r: R) -> i64 {
+  return match r {
+    R -> 1
+  }
+}

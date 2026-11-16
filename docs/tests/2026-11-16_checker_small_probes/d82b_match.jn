@@ -1,0 +1,6 @@
+struct R { a: i64 }
+fn f(r: R) -> i64 {
+  return match r {
+    R {} -> 1
+  }
+}

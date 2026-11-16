@@ -1,0 +1,4 @@
+trait Show { fn show(self) -> i64 }
+struct R { a: i64 }
+impl Show for R { fn show(self) -> i64 { return self.a } }
+fn f(d: dyn Show) -> bool { return d is R(v) }

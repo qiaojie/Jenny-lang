@@ -1,0 +1,10 @@
+struct R { a: i64 }
+struct O { inner: R }
+fn f(r: R) -> bool { return r is R { a } }
+fn g(r: R) -> i64 {
+  return match r {
+    R { a } -> a
+  }
+}
+fn h(o: O) -> bool { return o is O { inner } }
+fn k(r: R) -> bool { return r is R { a: 1 } }

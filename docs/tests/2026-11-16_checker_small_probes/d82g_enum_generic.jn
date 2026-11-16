@@ -1,0 +1,10 @@
+struct R { a: i64 }
+enum E { P(R), Q }
+fn f(e: E) -> bool { return e is E.P(R {}) }
+fn g<T>(x: T) -> bool { return x is R }
+fn h(e: E) -> i64 {
+  return match e {
+    E.P(R {}) -> 1
+    E.Q -> 2
+  }
+}

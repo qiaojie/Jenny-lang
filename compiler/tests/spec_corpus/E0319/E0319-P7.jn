@@ -1,0 +1,23 @@
+// case: E0319-P7
+// spec: next/00 §5.1（台账 D82）：写出字段的解构 R { a } 合法（is / match / 嵌套 / 带字段值），dyn 向下转型 R(v) 不受影响
+// expect: -
+// mode: run
+// milestone: M3
+// exec: skip 结构体字段模式的 is 测试 jrt 尚不能执行（gen 报“变体 R 没有字段 a”，起点既有缺口，见任务日志）；本条只验检查器零诊断
+
+trait Show { fn show(self) -> i64 }
+struct R { a: i64 }
+struct O { inner: R }
+impl Show for R { fn show(self) -> i64 { return self.a } }
+fn viaDyn(d: dyn Show) -> bool { return d is R(v) }
+fn good() {
+  val r: R = R { a: 1 }
+  assert(r is R { a })
+  assert(r is R { a: 1 })
+  val o: O = O { inner: R { a: 2 } }
+  assert(o is O { inner })
+  val n: i64 = match r {
+    R { a } -> a
+  }
+  assert(n == 1)
+}

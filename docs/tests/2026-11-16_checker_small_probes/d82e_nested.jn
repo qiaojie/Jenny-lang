@@ -1,0 +1,4 @@
+struct R { a: i64 }
+struct O { inner: R }
+fn f(o: O) -> bool { return o is O { inner: R {} } }
+fn g(o: O) -> bool { return o is O { inner: R } }

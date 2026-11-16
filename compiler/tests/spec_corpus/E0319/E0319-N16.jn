@@ -1,0 +1,12 @@
+// case: E0319-N16
+// spec: next/00 §5.1（台账 D82）：match 臂里的空记录 R {}
+// expect: E0319
+// mode: run
+// milestone: M3
+
+struct R { a: i64 }
+fn bad(r: R) -> i64 {
+  return match r {
+    R {} -> 1
+  }
+}

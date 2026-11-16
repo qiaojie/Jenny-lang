@@ -1,0 +1,5 @@
+struct R { a: i64 }
+fn f(r: R) -> i64 {
+  guard r is R else { return 0 }
+  return 1
+}
