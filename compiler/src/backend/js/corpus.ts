@@ -69,10 +69,11 @@ function unitOf(id: string, files: { name: string; text: string }[]): Unit {
   return { id, corpus: "spec_corpus", files, knownGap: isNeg && (mode === "gap" || mode === "known") };
 }
 
+/** 围栏信息串：`mode=<…> expect=<…>` 之后可带其他属性（如运行级驱动 `rt=<名>`，S2.2-4）；漏掉它们会让单元悄悄退出 ref_exec / fuzz / E34 */
 export function corpus35(): Unit[] {
   const text = readFileSync(join(repo, "docs", "design", "specs", "tests", "35_k0_axiom_examples.md"), "utf8");
   const out: Unit[] = [];
-  for (const m of text.matchAll(/^```jenny k0 (\S+) mode=(\S+) expect=(\S+)\n([\s\S]*?)^```/gm)) {
+  for (const m of text.matchAll(/^```jenny k0 (\S+) mode=(\S+) expect=(\S+)(?: [^\n]*)?\n([\s\S]*?)^```/gm)) {
     const [, id = "", mode = "", expect = "", body = ""] = m;
     out.push({
       id,

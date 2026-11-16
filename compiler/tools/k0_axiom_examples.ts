@@ -22,7 +22,7 @@ import { featureGate } from "../src/frontend/feature_gate.ts";
 import { lex } from "../src/frontend/lexer.ts";
 import { parseTokens } from "../src/frontend/rd_parser.ts";
 import { blocksSema, checkModule } from "../src/sema/check.ts";
-import { checkerVerdict, type Unit } from "../src/backend/js/corpus.ts";
+import { checkerVerdict, corpus35, type Unit } from "../src/backend/js/corpus.ts";
 import { collectDecls, driveRet, load } from "../src/backend/js/run.ts";
 
 type Mode = "run" | "gap" | "parse";
@@ -275,4 +275,8 @@ console.log(
     `gap ${gapMissed + gapHit + gapFalse} 条（待组件 ${gapMissed}，已命中 ${gapHit}，误报 ${gapFalse}）；` +
     `parse ${nParse} 条（解析通过 ${parseClean}）。`,
 );
-process.exit(runFail > 0 || gapFalse > 0 ? 1 : 0);
+// 守卫（S2.2-4）：差分工具读的 `corpus35()` 与本脚本解析的条数必须一致——围栏信息串多一个属性就被正则漏掉的事发生过一次（`rt=`）
+const nUnits = corpus35().length;
+const defaultRun = corpus === defaultCorpus;
+if (defaultRun && nUnits !== examples.length) console.log(`❌ corpus35() 只读到 ${nUnits} 条，本脚本解析到 ${examples.length} 条：有围栏信息串没被差分工具的正则认出`);
+process.exit(runFail > 0 || gapFalse > 0 || (defaultRun && nUnits !== examples.length) ? 1 : 0);
