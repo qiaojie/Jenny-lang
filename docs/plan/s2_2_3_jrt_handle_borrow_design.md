@@ -279,8 +279,8 @@ Batch 1 用成对探针锁住“经命名槽位观测”与“经临时值观测
 
 #### 2.7.1 取 guard 与计数位置
 
-- **围栏帧：** `RcheckStmt` 去糖为普通块，入口发 `rt.fenceEnter([<各清单根的位置>], site)`，返回的令牌（各根单元与入口时的 `rbc`）挂在 `jrt` 当前作用域上（作用域记录增加可选字段 `fence`）。块的任何出口（块尾、`return`、`?`、`break` …）都经 `exit` 弹出这一层，`exit` 在这里统一做围栏出口审计（§10 J4）。
-- **审计在本层析构之后：** `exit` 的顺序是：① `tend` 析构本层的语句临时；② 本层单元按声明逆序析构（围栏内局部 guard 在这里解锁）；③ **然后**才比较各根单元的 `rbc` 与入口值。经 `unwindTo` 穿过围栏（`return`、`?`、`raise`、`break`、`continue`）时，`unwindTo` 逐层调 `exit`：围栏内更深的块先退出，到围栏这一层时同样先析构、后审计。所以围栏里持有局部 guard 时 `return g.v`、`break` 都不会被误判 `FENCE_ESCAPE`：`g.v` 在退栈前已求值成标量，`g` 在第 ② 步解锁。只有 guard 真被带出（`return g`、存进围栏外的位置）时，计数才回不到入口值。
+- **围栏帧：** `RcheckStmt` 去糖为普通块，入口发 `rt.fenceEnter([<各清单根的位置>], site)`，返回的令牌（各清单根的根单元，和这一层围栏发出、尚未释放的 guard 数 `outstanding`；台账 D140，原写“与入口时的 `rbc`”）挂在 `jrt` 当前作用域上（作用域记录增加可选字段 `fence`）。块的任何出口（块尾、`return`、`?`、`break` …）都经 `exit` 弹出这一层，`exit` 在这里统一做围栏出口审计（§10 J4）。
+- **审计在本层析构之后：** `exit` 的顺序是：① `tend` 析构本层的语句临时；② 本层单元按声明逆序析构（围栏内局部 guard 在这里解锁）；③ **然后**才审计——**这一层围栏发出的 guard 是否都已释放**（`outstanding`，台账 D140；原写“比较各根单元的 `rbc` 与入口值”，会把“内层围栏里结束外层 guard”误判成逃逸，也会漏掉净变化为 0 的逃逸，见附录 F）。经 `unwindTo` 穿过围栏（`return`、`?`、`raise`、`break`、`continue`）时，`unwindTo` 逐层调 `exit`：围栏内更深的块先退出，到围栏这一层时同样先析构、后审计。所以围栏里持有局部 guard 时 `return g.v`、`break` 都不会被误判 `FENCE_ESCAPE`：`g.v` 在退栈前已求值成标量，`g` 在第 ② 步解锁。只有 guard 真被带出（`return g`、存进围栏外的位置）时，计数才回不到入口值。
 - **取 guard：** `gen.ts` 在**唯一的取值入口 `gp`**（`gen.ts:2349`）开头判断：表达式的 `coerce` 链里有 `RcheckGuard` 时，发 `rt.fenceBorrow(<表达式位置>, <根绑定的位置>, site)`，结果作为右值（`isPlace: false`）返回。所以绑定初值、实参、结构体字段、返回值等去向全部经过这一处，不按去向分别特判。根绑定按 `RcheckGuard.root` 在 `gen.ts` 的作用域表里查，查不到或不在当前围栏清单里 → `Unsupported`（FC-5）。
 - **计数位置（RF-5）：** `fenceBorrow` 把根绑定的位置解析到对象所在的单元 `root`，`root.rbc++`（`Cell` 新增字段，默认 0）。读者数达到 `borrowCap` → `Fault("BORROW_COUNT_OVERFLOW")`（S-10）。围栏只产生读借用，读者之间不冲突，取 guard 本身不会失败（S-11）。
 
@@ -850,4 +850,17 @@ D110 取 A 之后，围栏 guard 存活期内同函数对根对象的 `own` / `d
 | 围栏入口 | `rt.fenceEnter` 不另开作用域，令牌挂在紧随其前的 `rt.enter()` 那一层（`gen` 的 `block(b, null, roots)`）；出口审计在 `exit` 的单元析构循环之后 | §2.7.1 |
 | `FENCE_ESCAPE` | `ViolationKind` 新增，走 `corpus.ts` 的 `BAD`（`violation` 一类），不改规范（J4） | §10 J4 |
 | 编译期围栏栈 | `gen.ts` 的 `fenceStack`（`Set<string>[]`，`RcheckStmt` 入栈出栈，`finally` 弹出）；`gp` 改名 `gpPlain`，新的 `gp` 先处理 `RcheckGuard`；根名不在栈里 → `Unsupported`（FC-5） | §2.9 |
+
+---
+
+## 附录 F：Batch 3 实施记录（`claude-code`，2026-11-16；`T-20261116-s2-2-3-batch3`）
+
+| 项 | 实现口径 | 与正文的关系 |
+| :-- | :--- | :--- |
+| **D140 围栏归属** | 每个围栏帧的令牌 `FenceToken` 记 `roots`（根单元）与 `outstanding`（这一层发出、尚未释放的 guard 数）；`fenceBorrow` 由内向外找作用域栈上第一个把该根单元列在清单里的围栏，guard 记 `token`，`dropGuard` 从同一令牌减；`exit` 在本层析构之后查 `outstanding !== 0`。口径与检查器 `E0227` 的“所属围栏”（`ownership_checker.ts` 的 `fences` 由内向外找第一个清单含该根的围栏）一致。`Cell.rbc` 只给 `writeGate` 用，不参与审计。找不到令牌（闭包体在围栏外被调用等）时 guard 的 `token` 为 null，不参与审计 | 修订 §2.7.1 第三步与 FC-17 |
+| **D141 补漏** | `pushStr` / `clearStr` 过 `writeGate`；FC-16 源码扫描的正则补 `\.sb = `；`gateRoot` 里“单元目标存引用就没有根”只是防御（引用绑定的单元上 `rbc` 恒为 0） | 补 §2.7.2 接入表 |
+| **句柄表状态** | `HandleTable.state`：`Open` → `Destroying` → `Drained`；`pending`：销毁期工作集（尚未处理的表项序号，只减不增） | §2.3 “表状态”、§2.8 |
+| **`destroyHandleTable`** | 进入时把全部 `Live` 与 `Deferred` 表项放进工作集，按序号升序逐项 `destroyEntry`（先移出工作集再动手）；计数为 0 → `gen++`（`Deferred` 不重复）、合成析构、释放；计数非 0 → 记轻微事件（严格模式抛 `HANDLE_DESTROY_WITH_LIVE_GUARD`）、`gen++`、不析构，状态保持 `Deferred`，之后不补做；工作集清空后 `Drained`。只在 `jrt_tests` 里调用（J5） | §2.8 |
+| **销毁期其余规则** | `newHandle` 在非 `Open` 抛 `HANDLE_POOL_DESTROYING`（FC-8）；`dropGuard` 在非 `Open` 只减计数；`dropMainHandle` 在非 `Open`：目标仍在工作集 → `destroyEntry`，否则静默忽略；`get` / `get_mut` / `is_borrowed` 对已失效的**主柄**在非 `Open` 得 `Invalid` / `false`（`Open` 时仍是 `UAF`，FC-7）；`==` 因表项状态不再 `Live` 自然全相等 | §2.5、§2.8 |
+| **D142 `null` 哈希** | `valHash` 的 `null`（JS `null`，可空类型的空值）返回 `0xffffffff`；`undefined`（`void`）保持 FNV 基值，两者不混；非空值的哈希本来就是内层哈希，不加标签 | next/01 §1.2 第 2 条“可空类型 `T?`” |
 
