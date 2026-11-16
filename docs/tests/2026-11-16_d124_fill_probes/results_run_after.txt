@@ -1,0 +1,27 @@
+=== p01_i64 (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p02_bool (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p03_struct (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p04_u8x4 (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p05_nullable (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p06_weak (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p07_float (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p08_tuple_triv (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== g02_trivialcopy (--fn g)
+✓ g：pass
+run：1 项，通过 1，未通过 0。
