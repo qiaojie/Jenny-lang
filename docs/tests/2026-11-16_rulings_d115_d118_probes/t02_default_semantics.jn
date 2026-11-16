@@ -1,0 +1,4 @@
+// D116：无实参、返回模式不可空的泛型调用进 T? 去向：T 绑成内层（i64）还是 i64?——运行值是否随之改变
+fn zero<T: Default>() -> T { return T.default() }
+fn f() -> i64 { val k: i64? = zero()
+  return k ?? 99 }

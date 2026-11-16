@@ -1,0 +1,8 @@
+// D115 旁：检查器是否把带钩子的枚举当 NeedsDrop（复制后再用原值应报 E0201）
+enum E { A(i64), B }
+impl E { fn drop(own self) {} }
+fn f() -> i64 { val a: E = E.A(1)
+  val b: E = a
+  val r: i64 = match a { E.A(x) -> x
+    E.B -> 0 }
+  return r }

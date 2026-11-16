@@ -1,0 +1,12 @@
+// D118：own 进 dyn 后 d 借 p 本身——p 被写时与不写 own 的同形诊断一致（f 写 own、g 不写）
+trait Show { fn show(self) -> i64 }
+struct P { a: i64 }
+impl Show for P { fn show(self) -> i64 { return self.a } }
+fn f() -> i64 { var p: P = P { a: 1 }
+  val d: dyn Show = own p
+  p.a = 10
+  return d.show() }
+fn g() -> i64 { var p: P = P { a: 1 }
+  val d: dyn Show = p
+  p.a = 10
+  return d.show() }

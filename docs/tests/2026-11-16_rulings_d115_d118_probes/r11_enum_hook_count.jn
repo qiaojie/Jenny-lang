@@ -1,0 +1,6 @@
+// D115 旁：枚举钩子在 drop e 处是否执行（钩子体 assert(false)）
+enum E { A(i64), B }
+impl E { fn drop(own self) { assert(false) } }
+fn f() -> i64 { val e: E = E.A(1)
+  drop e
+  return 1 }

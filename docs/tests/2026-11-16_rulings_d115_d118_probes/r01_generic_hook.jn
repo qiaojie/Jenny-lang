@@ -1,0 +1,5 @@
+// D115：泛型固有 impl 上的标准钩子仍是钩子（检查零诊断；运行时钩子执行——体里 assert(false) 应导致失败）
+struct W<T> { v: T }
+impl<T> W<T> { fn drop(own self) { assert(false) } }
+fn f() -> i64 { val w: W<i64> = W { v: 1 }
+  return w.v }

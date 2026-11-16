@@ -1,0 +1,24 @@
+// D118：擦除位置多写 own，各种平凡值种类：结构、枚举、元组宿主、视图字段、嵌套结构；赋值与 return 位置
+trait Show { fn show(self) -> i64 }
+struct P { a: i64, b: i64 }
+impl Show for P { fn show(self) -> i64 { return self.a + self.b } }
+enum K { X(i64), Y }
+impl Show for K { fn show(self) -> i64 { return match self { K.X(n) -> n
+    K.Y -> 0 } } }
+struct Vw { s: str, n: i64 }
+impl Show for Vw { fn show(self) -> i64 { return self.n } }
+struct Outer { p: P }
+impl Show for Outer { fn show(self) -> i64 { return self.p.a } }
+fn f() -> i64 {
+  val p: P = P { a: 1, b: 2 }
+  val k: K = K.X(4)
+  val w: Vw = Vw { s: "hi", n: 8 }
+  val o: Outer = Outer { p: P { a: 16, b: 0 } }
+  val d1: dyn Show = own p
+  val d2: dyn Show = own k
+  val d3: dyn Show = own w
+  val d4: dyn Show = own o
+  var d5: dyn Show = p
+  d5 = own o.p
+  return d1.show() + d2.show() + d3.show() + d4.show() + d5.show() + p.a
+}

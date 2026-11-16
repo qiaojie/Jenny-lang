@@ -1,0 +1,9 @@
+// D118：含弱柄（运行期 trivial）的记录 own 进 dyn
+trait Show { fn show(self) -> i64 }
+struct N { v: i64 }
+struct R { h: handle N, k: i64 }
+impl Show for R { fn show(self) -> i64 { return self.k } }
+fn f() -> i64 { val o: handle(own) N = new handle N { v: 1 }
+  val r: R = R { h: o.weak(), k: 9 }
+  val d: dyn Show = own r
+  return d.show() + r.k }

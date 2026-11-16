@@ -1,0 +1,6 @@
+// D115 与 E0226：视图类型上的钩子形状仍报 E0226；非钩子形状只报 E0228
+struct V { s: str }
+impl V { fn drop(own self) {} }
+struct U { s: str }
+impl U { fn drop(mut self) {} }
+fn f() -> i64 { return 1 }

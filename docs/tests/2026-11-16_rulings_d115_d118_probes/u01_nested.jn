@@ -1,0 +1,14 @@
+// D117：嵌套元组 / 数组里的泛型函数值，结构字段、枚举载荷、if 表达式分支
+fn gid<T>(a: T) -> T { return a }
+struct H { f: fn(i64) -> i64, k: i64 }
+enum Ef { A(fn(i64) -> i64), B }
+fn f() -> i64 {
+  val t: ((fn(i64) -> i64, i64), fn(bool) -> bool) = ((gid, 1), gid)
+  val a: [2][1]fn(i64) -> i64 = [[gid], [gid]]
+  val h: H = H { f: gid, k: 2 }
+  val e: Ef = Ef.A(gid)
+  val c: fn(i64) -> i64 = if true { gid } else { gid }
+  val r: i64 = match e { Ef.A(g) -> g(4)
+    Ef.B -> 0 }
+  return a[1][0](8) + h.f(16) + r + c(32)
+}

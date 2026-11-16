@@ -1,0 +1,7 @@
+// D115：同一类型既有固有钩子又有 impl Tr for S 里的 drop（后者 E0228；--unchecked 运行时只执行固有钩子）
+trait Tr { fn drop(own self) }
+struct S { n: i64 }
+impl S { fn drop(own self) {} }
+impl Tr for S { fn drop(own self) { assert(false) } }
+fn f() -> i64 { val s: S = S { n: 1 }
+  return s.n }

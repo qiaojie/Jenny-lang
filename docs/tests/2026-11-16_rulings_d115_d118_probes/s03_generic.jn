@@ -1,0 +1,10 @@
+// D118：泛型 T: TrivialCopy + Show 上多写 own 进 dyn
+trait Show { fn show(self) -> i64 }
+struct P { a: i64 }
+impl Show for P { fn show(self) -> i64 { return self.a } }
+fn g<T: TrivialCopy + Show>(x: T) -> i64 {
+  val d: dyn Show = own x
+  return d.show()
+}
+fn f() -> i64 { val p: P = P { a: 5 }
+  return g(p) }

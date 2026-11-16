@@ -1,0 +1,6 @@
+// D115：特化目标上：钩子形状报 E0517；非钩子形状只报 E0228（不再叠 E0517）
+struct W<T> { v: T }
+impl W<i64> { fn drop(own self) {} }
+struct X<T> { v: T }
+impl X<i64> { fn drop(self) {} }
+fn f() -> i64 { return 1 }

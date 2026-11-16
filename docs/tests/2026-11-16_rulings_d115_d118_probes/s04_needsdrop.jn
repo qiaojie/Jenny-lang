@@ -1,0 +1,10 @@
+// D118 保留面：含 Vec 的宿主 own 进 dyn 后语句外再用 → E0207；同一语句里用、或改不写 own → 合法
+trait Show { fn show(self) -> i64 }
+struct G { v: Vec<i64> }
+impl Show for G { fn show(self) -> i64 { return 1 } }
+fn f() -> i64 { val g: G = G { v: Vec.new() }
+  val d: dyn Show = own g
+  return d.show() }
+fn h() -> i64 { val g: G = G { v: Vec.new() }
+  val d: dyn Show = g
+  return d.show() }

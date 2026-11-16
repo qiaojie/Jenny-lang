@@ -1,0 +1,5 @@
+// D115 区分：mut self 的 drop 绕过检查器运行时不执行（与 exec_tests 同形，验收线自写）
+struct S { n: i64 }
+impl S { fn drop(mut self) { assert(false) } }
+fn f() -> i64 { val s: S = S { n: 1 }
+  return s.n }

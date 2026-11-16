@@ -1,0 +1,10 @@
+// D116 回归候选：两个 T 形参，一个实参是 null、另一个是 i64，去向 i64?
+fn choose<T>(c: bool, a: T, b: T) -> T { if c { return a }
+  return b }
+fn f1(v: i64) -> i64? { return choose(true, null, v) }
+fn f2(v: i64) -> i64 { val r: i64? = choose(false, null, v)
+  return r ?? 0 }
+fn f3(v: i64) -> i64 { val r: i64? = choose(false, v, v)
+  return r ?? 0 }
+fn f() -> i64 { val a: i64? = f1(3)
+  return (a ?? 0) + f2(4) + f3(5) }

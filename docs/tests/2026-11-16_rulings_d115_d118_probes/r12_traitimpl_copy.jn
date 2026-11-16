@@ -1,0 +1,9 @@
+// D115 区分（诊断集合）：impl Tr for S 里的 drop(own self) 不是钩子 → S 仍可平凡复制，只报 E0228；
+// 若 decl_check / 借用检查仍按旧判据把它当钩子，S 变 NeedsDrop，复制会多报 E0211
+trait Tr { fn go(self) -> i64 }
+struct S { n: i64 }
+impl Tr for S { fn go(self) -> i64 { return self.n }
+  fn drop(own self) {} }
+fn f() -> i64 { val a: S = S { n: 1 }
+  val b: S = a
+  return a.n + b.n }

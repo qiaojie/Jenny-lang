@@ -1,0 +1,6 @@
+// D115：fn drop(self) 不是钩子 → S 仍可平凡复制；E0228 之外不应有别的连带诊断
+struct S { n: i64 }
+impl S { fn drop(self) {} }
+fn f() -> i64 { val a: S = S { n: 1 }
+  val b: S = a
+  return a.n + b.n }

@@ -1,0 +1,3 @@
+// D116：Vec.new() 进 Vec<i64>? 去向
+fn f() -> i64 { val v: Vec<i64>? = Vec.new()
+  return 0 }

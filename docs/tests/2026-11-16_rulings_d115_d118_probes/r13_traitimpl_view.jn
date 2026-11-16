@@ -1,0 +1,10 @@
+// D115 区分（诊断集合）：视图类型上 impl Tr for V 里的 drop(own self) 不是钩子 → 只报 E0228，不报 E0226；
+// 泛型特化目标 impl Tr for W<i64> 里的同名成员不是钩子 → 不报 E0517
+trait Tr { fn go(self) -> i64 }
+struct V { s: str }
+impl Tr for V { fn go(self) -> i64 { return 0 }
+  fn drop(own self) {} }
+struct W<T> { v: T }
+impl Tr for W<i64> { fn go(self) -> i64 { return 0 }
+  fn drop(own self) {} }
+fn f() -> i64 { return 1 }

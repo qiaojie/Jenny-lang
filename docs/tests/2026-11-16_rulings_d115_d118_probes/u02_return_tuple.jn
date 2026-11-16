@@ -1,0 +1,7 @@
+// D117：return 元组 / 数组 + 反例（元素位期望不符、绑不出）
+fn gid<T>(a: T) -> T { return a }
+fn mk<T>() -> i64 { return 0 }
+fn p1() -> (i64, fn(i64) -> i64) { return (1, gid) }
+fn p2() -> [2]fn(str) -> str { return [gid, gid] }
+fn n1() -> (i64, fn(i64) -> bool) { return (1, gid) }
+fn n2() -> (i64, fn() -> i64) { return (1, mk) }

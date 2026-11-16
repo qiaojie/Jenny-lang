@@ -1,0 +1,10 @@
+// D116：实参是 null 字面量 / 实参本身可空 / 无实参 —— 期望 T? 去向
+fn gid<T>(a: T) -> T { return a }
+fn mk<T>() -> T? { return null }
+fn f1() -> i64 { val k: i64? = gid(null)
+  return k ?? 3 }
+fn f2() -> i64 { val n: i64? = null
+  val k: i64? = gid(n)
+  return k ?? 4 }
+fn f3() -> i64 { val k: i64? = mk()
+  return k ?? 5 }

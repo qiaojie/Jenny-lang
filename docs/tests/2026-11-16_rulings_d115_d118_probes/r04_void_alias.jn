@@ -1,0 +1,6 @@
+// D115：返回类型写成 void 的别名
+type V = void
+struct S { n: i64 }
+impl S { fn drop(own self) -> V {} }
+fn f() -> i64 { val s: S = S { n: 1 }
+  return s.n }

@@ -1,0 +1,5 @@
+// D115：钩子带自己的类型形参 fn drop<U>(own self)
+struct S { n: i64 }
+impl S { fn drop<U>(own self) {} }
+fn f() -> i64 { val s: S = S { n: 1 }
+  return s.n }

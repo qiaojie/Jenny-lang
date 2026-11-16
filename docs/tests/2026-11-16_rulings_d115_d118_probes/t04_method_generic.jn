@@ -1,0 +1,8 @@
+// D116：泛型方法与 T? ! E 去向
+enum Er { Bad }
+struct S { n: i64 }
+impl S { fn pick<T>(self, x: T) -> T { return x } }
+fn ff(s: S, v: i64) -> i64? ! Er { return s.pick(v) }
+fn f() -> i64 { val s: S = S { n: 1 }
+  val r: i64? = ff(s, 7) catch null
+  return r ?? 0 }

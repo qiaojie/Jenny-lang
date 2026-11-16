@@ -1,0 +1,13 @@
+// D116：无实参、返回模式是裸 T 的泛型调用进 S? 去向——终态按 next/01 §3.5 后备步骤 3′ 绑 T = S（f 失败、g 通过）；起点报 E0515。撤回变异 C2 只有这格区分
+trait Mk { fn mk() -> Self }
+struct S { n: i64 }
+impl Mk for S { fn mk() -> S { return S { n: 1 } } }
+impl Mk for S? { fn mk() -> Self { return null } }
+fn make<T: Mk>() -> T { return T.mk() }
+fn f() -> i64 { val k: S? = make()
+  if k is some(x) { assert(false) }
+  return 0 }
+fn g() -> i64 { val k: S? = make()
+  if k is some(x) { return x.n }
+  assert(false)
+  return 0 }

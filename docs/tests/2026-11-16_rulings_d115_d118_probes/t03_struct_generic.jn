@@ -1,0 +1,7 @@
+// D116：泛型结构的关联函数进可空去向
+struct Bx<T> { v: T }
+impl<T> Bx<T> { fn mk(own v: T) -> Bx<T> { return Bx { v: own v } } }
+fn f() -> i64 { val a: i64 = 6
+  val b: Bx<i64>? = Bx.mk(a)
+  if b is some(x) { return x.v }
+  return 0 }

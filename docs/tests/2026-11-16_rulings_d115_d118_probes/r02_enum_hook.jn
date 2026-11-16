@@ -1,0 +1,5 @@
+// D115：枚举固有 impl 上的钩子（运行时应执行 → 失败）
+enum E { A(i64), B }
+impl E { fn drop(own self) { assert(false) } }
+fn f() -> i64 { val e: E = E.A(1)
+  return 1 }
