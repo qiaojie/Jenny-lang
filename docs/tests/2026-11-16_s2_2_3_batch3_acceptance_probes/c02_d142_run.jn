@@ -1,0 +1,32 @@
+// D142 运行：判等语义、哈希值（null 恒 0xffffffff，非空与内层相同）、结构体字段里的 null 参与合成哈希与判等
+struct S { a: i64? }
+enum E { X, Y }
+fn hk<K: Hash>(k: K) -> u64 { return k.hash() }
+fn good() -> i64 {
+  val n: i64? = null
+  val m: i64? = null
+  val s: i64? = 7
+  val k: i64 = 7
+  assert(n == m)
+  assert(!(n == k))
+  assert(n != k)
+  assert(s == k)
+  assert(k == s)
+  assert(hk(n) == 4294967295)
+  assert(hk(s) == hk(k))
+  val ns: String? = null
+  assert(hk(ns) == 4294967295)
+  val t: String? = "ab".to_string()
+  val u: String = "ab".to_string()
+  assert(hk(t) == hk(u))
+  val p: S = S { a: null }
+  val q: S = S { a: null }
+  val r: S = S { a: 1 }
+  assert(p == q)
+  assert(p != r)
+  assert(hk(p) == hk(q))
+  val ex: E? = E.Y
+  assert(ex == E.Y)
+  assert(ex != E.X)
+  return 1
+}

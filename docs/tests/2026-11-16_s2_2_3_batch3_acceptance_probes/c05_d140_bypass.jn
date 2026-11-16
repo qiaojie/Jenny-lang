@@ -1,0 +1,22 @@
+// D140 绕过检查器：被调方把自己围栏里的 guard 原样带出（E0227），调用方在同一对象上也开着围栏——应在被调方围栏出口报 FENCE_ESCAPE
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn leak(v: Vec<T>) -> Hold {
+  rcheck(v) {
+    val h: borrow T = v[1]
+    return Hold { slot: own h }
+  }
+}
+fn outer() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 2 })
+  v.push(T { v: 3 })
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    val k: Hold = leak(v)
+    drop g
+    n = k.slot.v
+  }
+  return n
+}

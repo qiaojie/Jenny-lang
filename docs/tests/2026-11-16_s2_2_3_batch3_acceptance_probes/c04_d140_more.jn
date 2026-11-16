@@ -1,0 +1,59 @@
+// D140 的边角（合法程序）：递归里每层开围栏；被调方在同一对象上开围栏、调用方外层 guard 存活；循环里内层围栏 drop 外层 guard 后 continue
+struct T { v: i64 }
+fn mk() -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 2 })
+  v.push(T { v: 3 })
+  return v
+}
+fn rec(v: Vec<T>, n: i64) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[n % 2]
+    if n == 0 { return g.v }
+    return g.v + rec(v, n - 1)
+  }
+}
+fn recur() -> i64 {
+  var v: Vec<T> = mk()
+  val r: i64 = rec(v, 5)
+  v.clear()
+  assert(r == 15)
+  return r
+}
+fn peek(v: Vec<T>) -> i64 {
+  rcheck(v) {
+    val h: borrow T = v[1]
+    return h.v
+  }
+}
+fn callee() -> i64 {
+  var v: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v + peek(v)
+  }
+  v.clear()
+  assert(n == 5)
+  return n
+}
+fn loopDrop() -> i64 {
+  var v: Vec<T> = mk()
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 4 {
+    rcheck(v) {
+      val g: borrow T = v[0]
+      rcheck(v) {
+        val h: borrow T = v[1]
+        s = s + g.v + h.v
+        drop g
+        if i % 2 == 0 { i = i + 1; continue }
+      }
+    }
+    i = i + 1
+  }
+  v.clear()
+  assert(s == 20)
+  return s
+}

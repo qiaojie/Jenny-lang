@@ -1,0 +1,21 @@
+# impact_scan 基准 6bafffbd → 当前 9fff3189（导出副本）
+## 门禁
+文件：当前树 2572 个；可比（两边都有且内容相同）2557 个；只在当前有 15；只在基准有 0；内容不同 0
+结果：相同 2556；新增拒绝 0；新增接受 0；其他诊断变化 1
+
+其他诊断变化（1）：
+  docs/tests/2026-11-16_s2_2_3_batch2_acceptance_probes/z10_nullable_cmp.jn（错误 4→7，警告 0→0）
+    + docs/tests/2026-11-16_s2_2_3_batch2_acceptance_probes/z10_nullable_cmp.jn:8:38 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 可空类型 `S?` 不满足 `Ord`，不支持有序比较运算符 `<`（next/01 §1.2 第 2 条，台账 D142：`T?` 一律不满足 `Ord`）；先判空（`x != null`、`is some(v)`）再比较内层值
+    + docs/tests/2026-11-16_s2_2_3_batch2_acceptance_probes/z10_nullable_cmp.jn:9:38 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 可空类型 `E?` 不满足 `Ord`，不支持有序比较运算符 `<`（next/01 §1.2 第 2 条，台账 D142：`T?` 一律不满足 `Ord`）；先判空（`x != null`、`is some(v)`）再比较内层值
+    + docs/tests/2026-11-16_s2_2_3_batch2_acceptance_probes/z10_nullable_cmp.jn:15:38 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `F` 不满足 `Eq` 约束且未实现 `impl Eq` 或 `@operator("==")`
+
+只在当前有（未比较）（15）：
+  docs/tests/2026-11-16_s2_2_3_batch3_probes/c01_constraints.jn
+  docs/tests/2026-11-16_s2_2_3_batch3_probes/c02_values.jn
+  docs/tests/2026-11-16_s2_2_3_batch3_probes/c03_hash.jn
+  docs/tests/2026-11-16_s2_2_3_batch3_probes/z10_nullable_cmp.jn
+
+耗时：总 167.5 秒（两个子进程并发；基准检查 159.8 秒，当前检查 165.9 秒）
+## --allow-vnext
+文件：当前树 2572 个；可比（两边都有且内容相同）2557 个；只在当前有 15；只在基准有 0；内容不同 0
+结果：相同 2556；新增拒绝 0；新增接受 0；其他诊断变化 1

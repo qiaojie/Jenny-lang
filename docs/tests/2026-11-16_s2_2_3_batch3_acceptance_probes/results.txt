@@ -1,0 +1,33 @@
+# 终态 9fff3189
+## c01_d142_more  check:  5 [E0339_UNKNOWN_MEMBER_OR_METHOD] 
+## c02_d142_run  check: 零诊断
+   good                         pass
+## c04_d140_more  check: 零诊断
+   recur                        pass
+   callee                       pass
+   loopDrop                     pass
+## c05_d140_bypass  check:  1 [E0227_RCHECK_GUARD_ESCAPES_FENCE] 
+   outer                        violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c0
+## c03_destroy.ts（直接调 Runtime，引用主检出的 jrt.ts）
+ok - c03-1 主柄循环持有（a.next = 主柄 b，b.next = 主柄 a）：外部没有主柄，销毁期每个钩子恰好一次、无 DOUBLE_DROP、无泄漏
+ok - c03-2 写 guard（计数 -1）的表项同样跳过：记事件、不析构；guard 之后归还不补做
+ok - c03-3 钩子里对未处理表项取 guard 并在钩子内归还：该项轮到时计数已回 0，照常析构
+ok - c03-4 钩子里对已处理表项 get 得 Invalid，弱柄槽位规范化为 null
+ok - c03-5 destroyHandleTable 调两次：第二次无动作
+ok - c03-6 Drained 之后：弱柄与 null 的 == 为真（全部弱柄视为相等），两个不同对象的弱柄 == 为真
+   抛出：HANDLE_DESTROY_WITH_LIVE_GUARD: 句柄表销毁时表项 1#0 仍有存活 guard（取得于 c03） @c03
+   state=Destroying order=[10] pending=[2]
+   再调一次：state=Destroying order=[10]
+ok - c03-7 严格模式：销毁中途抛故障后表停在 Destroying；再调一次不会继续处理剩下的表项（观察，不判对错）
+7 passed
+
+# 起点 6bafffbd
+## c01_d142_more  check: 零诊断
+## c02_d142_run  check: 零诊断
+   good                         fail  assert 失败
+## c04_d140_more  check: 零诊断
+   recur                        pass
+   callee                       pass
+   loopDrop                     violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 0，入口为 1：rcheck guard 逃出了围栏
+## c05_d140_bypass  check:  1 [E0227_RCHECK_GUARD_ESCAPES_FENCE] 
+   outer                        violation  [FENCE_ESCAPE] 根对象 v 的围栏计数出口时为 2，入口为 1：rcheck guard 逃出了围栏

@@ -1,0 +1,15 @@
+// D142 的边角：泛型里的 T?、数组 / 元组里的 T?、别名、右侧可空、Vec 元素、结构体字段、String? 的哈希
+struct S { a: i64? }
+enum E { X, Y }
+type O = i64?
+fn gOrd<T: Ord>(x: T?, y: T) -> bool { return x < y }
+fn gEq<T: Eq>(x: T?, y: T) -> bool { return x == y }
+fn gFree<T>(x: T?, y: T?) -> bool { return x == y }
+fn arrLt(a: [2]i64?, b: [2]i64?) -> bool { return a < b }
+fn arrEq(a: [2]i64?, b: [2]i64?) -> bool { return a == b }
+fn tupLt(a: (i64?, i64), b: (i64?, i64)) -> bool { return a < b }
+fn aliasLt(x: O, y: i64) -> bool { return x < y }
+fn rightLt(x: i64, y: i64?) -> bool { return x > y }
+fn vecLt(v: Vec<i64?>) -> bool { return v[0] < v[1] }
+fn fieldEq(p: S, q: S) -> bool { return p == q }
+fn eEq(x: E?, y: E) -> bool { return x == y }

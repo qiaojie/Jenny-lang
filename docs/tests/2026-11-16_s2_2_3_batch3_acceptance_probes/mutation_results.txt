@@ -1,0 +1,91 @@
+### NONE
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R1
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: NOT OK - c03-2 写 guard（计数 -1）的表项同样跳过：记事件、不析构；guard 之后归还不补做: Expe 6 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R2
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 红：第 81 项「S-18 第 3 条 / B3-M5 / FC-14：Deferred 表项计入工作集；Destroying 期」
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R3
+-- spec_corpus: | E0202-P19 | run | M5 | - | - | ❌ 接受但跑不通：run:fail assert 失败 @/tmp/claude-1000/-home-ubuntu-workspace-jenny/7f8c4a35-a722-4937-8490-389d6b0c92 | 共 1289 条：run 1232/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 红：第 56 项「句柄 7.1：C15 写回对只读形参槽——形参槽存的是调用方槽位」
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: NOT OK - c03-6 Drained 之后：弱柄与 null 的 == 为真（全部弱柄视为相等），两个不同对象的弱柄 6 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R4
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 红：第 66 项「D140：外层围栏的 guard 在内层同根围栏里被 drop——没有 FENCE_」
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✓ outer：pass
+### R5
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 红：第 68 项「FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入 write」
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R6
+-- spec_corpus: | E0515-P2 | run | M3 | - | E0515 | ❌ 失败（多 E0515） | 共 1289 条：run 1232/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R7
+-- spec_corpus: | E0339-N54 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | 共 1289 条：run 1232/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+### R8
+-- spec_corpus: 共 1289 条：run 1233/1233 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- tests/runtime/jrt_tests.ts 通过
+-- tests/runtime/exec_tests.ts 通过
+-- tests/diagnostics/run_tests.ts 通过
+-- c03: 7 passed 
+-- c01 check: 5,7,11,12,13,
+-- c02_d142_run:good ✓ good：pass
+-- c04_d140_more:loopDrop ✓ loopDrop：pass
+-- c05_d140_bypass:outer ✗ outer：violation  [FENCE_ESCAPE] 围栏（/home/ubuntu/workspace/jenny/docs/tests/2026-11-16_s2_2_3_batch
+ALLDONE
