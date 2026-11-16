@@ -970,6 +970,8 @@ test("D120 ①：句柄值上闭集外的方法名直接是类型混淆，不落
   const { h, loc } = mkHandle(rt);
   assert.throws(() => rt.call(loc, "frobnicate", [], S), TypeConfusion);
   assert.throws(() => rt.call(loc, "len", [], S), TypeConfusion);
+  // 起点上落进通用 builtin、静默返回一个 u64 的名字（区分格，D120 ① 撤回变异的红格）
+  assert.throws(() => rt.call(loc, "dyn_type_id", [], S), TypeConfusion);
   const wk = rt.call(loc, "weak", [], S) as HandleV;
   assert.equal(rt.call(loc, "eq", [wk], S), true, "eq 走通用判等（主柄与自己的弱柄指向同一对象）");
   assert.equal(isOk(callH(rt, loc, "get")), true);
@@ -1006,7 +1008,7 @@ test("D121 ①：枚举登记了钩子时，dropValue 先跑钩子再析构载�
 
 // ---- S2.2-3 Batch 2：rcheck 普通对象通道（设计卡 §2.7；FC-16～FC-18、§7.3） ------------------------------
 
-import { Cell, type GuardV } from "../../runtime/jrt.ts";
+import { Cell } from "../../runtime/jrt.ts";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
