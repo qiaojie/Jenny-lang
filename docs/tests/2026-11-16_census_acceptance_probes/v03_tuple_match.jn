@@ -1,0 +1,4 @@
+// D134 扩大（验收线）：match 里的元组模式同样 E0105（附录 A Pattern 无元组产生式）
+fn f(t: (i64, i64)) -> i64 {
+  return match t { (a, b) -> a }
+}

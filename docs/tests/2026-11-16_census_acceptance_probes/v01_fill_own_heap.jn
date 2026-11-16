@@ -1,0 +1,9 @@
+// D124 扩大复现（验收线）：具名值写 own、heap 值作 fill，检查零诊断，运行 DOUBLE_DROP
+struct S { v: Vec<i64> }
+fn f() {
+  val s: S = S { v: Vec.new() }
+  val a: [2]S = [2]S { fill: own s }
+}
+fn g() {
+  val a: [3]heap i64 = [3]heap i64 { fill: new heap i64 { 1 } }
+}

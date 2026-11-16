@@ -72,3 +72,12 @@
 - **产物：** [清点报告](../tests/2026-11-15_spec_pending_markers_census.md)（逐处结论、实测、总表、归属建议）；[探针与原样输出](../tests/2026-11-15_spec_pending_markers_census_probes/)；台账 `D123`～`D134`；6 卷规范的状态标注；[任务日志](../log/tasks/T-20261115-spec-pending-markers-census.md)。
 - **建议顺序：** 先请用户裁定 `D124`（码）、`D128`、`D134`、`D123` 的 `void` / `never` 口径；再派“构造 / 字面量小单”（`D124`、`D123`、`D129`、`D126` ①）；“泛型实例化检查”（`D125`、`D127`）与 `DropEff`（`D133`）按用户排期。
 - **需要验收线确认：** 日志 §5 六点，主要是 `core/02` §3.4 标题收窄、§2.2.1 按“已实现（MVP 范围）”处理而不登记 vNext 部分、`D133` 在已有交接单时仍补登台账。
+
+## 验收结论（claude-acceptance，2026-11-16）
+
+**✅ 已验收，带已知项。** 报告：[`docs/tests/2026-11-16_spec_pending_markers_census_acceptance.md`](../tests/2026-11-16_spec_pending_markers_census_acceptance.md)。
+
+- 清单 26 处与验收线独立 grep 一致；规范改动只动状态文字；6 个确认项都同意。
+- 新登记 `D135`（Minor）：3 条子规则删了标记但没有语料（`new heap p` 不写 `own`、`for x in own v`、`E0217` 的 `literal` / `parent`）。
+- `D124` 上调：`own` 具名值、`heap` 值作 `fill` 同样检查通过、运行 `DOUBLE_DROP`，L0 健全性漏洞，建议 Batch 2 之前单独修。
+- `D134` 上调：元组 `.0` 访问、`match` / `is` 元组模式也都 `E0105`，元组分量没有任何读法。
