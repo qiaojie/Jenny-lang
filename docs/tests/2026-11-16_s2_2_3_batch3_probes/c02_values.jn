@@ -1,0 +1,8 @@
+struct S { a: i64 }
+fn nullNull() -> bool { val x: i64? = null; val y: i64? = null; return x == y }
+fn nullInt() -> bool { val x: i64? = null; val y: i64 = 3; return x == y }
+fn intInt() -> bool { val x: i64? = 3; val y: i64 = 3; return x == y }
+fn neNull() -> bool { val x: S? = null; val y: S = S { a: 1 }; return x != y }
+fn eqNull() -> bool { val x: S? = null; val y: S = S { a: 1 }; return x == y }
+fn mixedR() -> bool { val x: i64 = 3; val y: i64? = 3; return x == y }
+fn bothNN() -> bool { val x: S? = S { a: 1 }; val y: S? = S { a: 1 }; return x == y }

@@ -1,0 +1,9 @@
+struct F { x: f64 }
+fn needOrd<K: Ord>(a: K, b: K) -> bool { return a < b }
+fn needHash<K: Hash>(a: K) -> u64 { return a.hash() }
+fn needEq<K: Eq>(a: K, b: K) -> bool { return a == b }
+fn t1(a: i64?, b: i64?) -> bool { return needOrd(a, b) }
+fn t2(a: F?) -> u64 { return needHash(a) }
+fn t3(a: i64?) -> u64 { return needHash(a) }
+fn t4(a: i64?, b: i64?) -> bool { return needEq(a, b) }
+fn t5(a: F?, b: F?) -> bool { return needEq(a, b) }

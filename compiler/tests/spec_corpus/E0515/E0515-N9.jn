@@ -1,0 +1,9 @@
+// case: E0515-N9
+// spec: next/01 §1.2 第 2 条“可空类型 T?”（台账 D142，用户 2026-11-16 裁定）：F? 作 <K: Eq> 实参报 E0515
+// expect: E0515
+// mode: run
+// milestone: M3
+
+struct F { x: f64 }
+fn needEq<K: Eq>(a: K, b: K) -> bool { return a == b }
+fn bad(a: F?, b: F?) -> bool { return needEq(a, b) }

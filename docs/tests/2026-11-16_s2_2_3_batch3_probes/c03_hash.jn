@@ -1,0 +1,4 @@
+fn needHash<K: Hash>(a: K) -> u64 { return a.hash() }
+fn hNull() -> u64 { val a: i64? = null; return needHash(a) }
+fn hVal() -> u64 { val a: i64? = 7; return needHash(a) }
+fn hPlain() -> u64 { val a: i64 = 7; return needHash(a) }

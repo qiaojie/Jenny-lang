@@ -1,0 +1,9 @@
+// case: E0515-N8
+// spec: next/01 §1.2 第 2 条“可空类型 T?”（台账 D142，用户 2026-11-16 裁定）：F? 作 <K: Hash> 实参报 E0515（F 的字段是 f64，不满足 Eq / Hash，T 不满足 Hash 时 T? 也不满足）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+struct F { x: f64 }
+fn needHash<K: Hash>(a: K) -> u64 { return a.hash() }
+fn bad(a: F?) -> u64 { return needHash(a) }

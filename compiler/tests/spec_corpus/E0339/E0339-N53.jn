@@ -1,0 +1,7 @@
+// case: E0339-N53
+// spec: next/01 §1.2 第 2 条“可空类型 T?”（台账 D142，用户 2026-11-16 裁定）：即使内层 i64 满足 Ord，i64? < i64 也报 E0339（T? 一律不满足 Ord）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(x: i64?, y: i64) -> bool { return x < y }

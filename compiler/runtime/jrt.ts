@@ -2845,7 +2845,11 @@ export class Runtime {
   /** Hash 哈希计算（next/01 §1.2；core/01 §3.1/§3.2）：支持标量、字符串非零 FNV-1a、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
   valHash(v0: Value, site: string): bigint {
     const v = this.deref(this.val(v0, site), site);
-    if (v === null || v === undefined) return FNV64_BASIS;
+    // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（现行 `u64` 签名下即 `0x00000000ffffffff`）；
+    // 非空值直接取内层 `T.hash()`、不混标签——下面各分支对非空值本来就是内层的哈希。区分：`null`（可空类型的空值）在 jrt 里是 JS `null`，
+    // `void`（单元值）是 `undefined`（`decl` 以 `undefined` 表示未初始化 / 无值），两者不混——`void` 保持原基值
+    if (v === null) return NULL_HASH;
+    if (v === undefined) return FNV64_BASIS;
     if (isInt(v)) return mixHash(FNV64_BASIS, v.v);
     if (typeof v === "boolean") return mixHash(FNV64_BASIS, v ? 1n : 0n);
     if (isChar(v)) return mixHash(FNV64_BASIS, BigInt(v.c.codePointAt(0) ?? 0));
@@ -4639,6 +4643,8 @@ function fnv1a32NonZero(s: string): bigint {
   return h === 0n ? 1n : h;
 }
 
+/** 可空类型 `null` 的哈希（台账 D142）：`0xffffffff` */
+const NULL_HASH = 0xffff_ffffn;
 const FNV64_BASIS = 0xcbf29ce484222325n;
 const FNV64_PRIME = 0x100000001b3n;
 

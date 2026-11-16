@@ -2401,12 +2401,8 @@ export function checkDeclRules(
         return false;
       case "TypeNullable":
         if (traitName === "Eq") return satisfiesTrait(t.inner, "Eq", tpBounds, depth + 1);
-        if (traitName === "Ord") {
-          return (
-            satisfiesTrait(t.inner, "Eq", tpBounds, depth + 1) &&
-            satisfiesTrait(t.inner, "Ord", tpBounds, depth + 1)
-          );
-        }
+        // 台账 D142：`T?` 一律不满足 `Ord`（`null` 没有天然的排位），即使 `T: Ord`
+        if (traitName === "Ord") return false;
         if (traitName === "Hash") {
           return (
             satisfiesTrait(t.inner, "Eq", tpBounds, depth + 1) &&
@@ -7650,9 +7646,19 @@ export function checkDeclRules(
           checkRules(e.right, null, env);
           return;
         }
-        // 台账 D73 / D137：可空的具名 `error` / `AnyError` 与值比较（`Lm? == Lm`）按内层判，进同一处判定（`x == null` 的一侧是 NullExpr，不进这里）
-        const ltCmp: TypeExpr | null =
-          lt?.kind === "TypeNullable" && lt.inner.kind === "TypeName" && (idx.errors.has(nomName(lt.inner)) || nomName(lt.inner) === "AnyError") ? lt.inner : lt;
+        // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定；退役 T9）：所有可空类型 `T?` 的 `Eq` 按内层 `T` 判（`T: Eq` 时 `T?` 满足，
+        // `T?` 与 `T` 混写时 `T` 一侧当作非空的 `T?`）；`Ord` 一律不满足（任一侧可空的有序比较报 E0339）。`x == null` 的一侧是 NullExpr，不进这里
+        const ltx = lt === null ? null : (expandTypeAlias(lt) ?? lt);
+        const rtx = rt === null ? null : (expandTypeAlias(rt) ?? rt);
+        const ltCmp: TypeExpr | null = ltx?.kind === "TypeNullable" && ltx.inner.kind === "TypeName" ? ltx.inner : lt;
+        const nullOrd =
+          (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
+          e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr" &&
+          (ltx?.kind === "TypeNullable" || rtx?.kind === "TypeNullable");
+        if (nullOrd) {
+          const nt = ltx?.kind === "TypeNullable" ? ltx : rtx;
+          diag(E0339, `可空类型 \`${showType(nt)}\` 不满足 \`Ord\`，不支持有序比较运算符 \`${e.op}\`（next/01 §1.2 第 2 条，台账 D142：\`T?\` 一律不满足 \`Ord\`）；先判空（\`x != null\`、\`is some(v)\`）再比较内层值`, e.span);
+        }
         if (ltCmp?.kind === "TypeName") {
           const tname = nomName(ltCmp);
           if (opFn !== null) {
@@ -7702,6 +7708,7 @@ export function checkDeclRules(
           }
           if (
             (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
+            !nullOrd &&
             tname !== "<opaque>" &&
             tname !== "Self" &&
             !allCandsSupportBinOp &&
