@@ -1,0 +1,8 @@
+// case: E0339-N56
+// spec: next/01 §1.2 第 1、2 条（台账 D144，用户 2026-11-16 排期）：比较运算符的可用性统一走 satisfiesTrait（与 <K: Eq> / <K: Ord> 约束同一处规则）：[2]S < [2]S，S 没有 impl Ord（数组按元素递归）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct S { a: i64 }
+fn bad(x: [2]S, y: [2]S) -> bool { return x < y }

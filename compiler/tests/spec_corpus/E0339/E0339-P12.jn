@@ -1,0 +1,30 @@
+// case: E0339-P12
+// spec: next/01 §1.2 第 1、2 条（台账 D144，用户 2026-11-16 排期）：比较运算符的可用性统一走 satisfiesTrait（与 <K: Eq> / <K: Ord> 约束同一处规则）：元素 / 分量满足 Eq / Ord 时数组、元组可比较——[2]i64 的 < 与 ==、(i64, bool) 的 ==、(i64, i64) 的 <、自动合成 Eq 的 [2]S 的 ==、[2]i64? 的 ==（T? 的 Eq 按内层）、嵌套 ([2]i64, i64) 的 <；浮点标量的 < 与 == 照常（规范明文例外）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct S { a: i64 }
+fn good() {
+  val a: [2]i64 = [2]i64 { 1, 2 }
+  val b: [2]i64 = [2]i64 { 1, 3 }
+  assert(a < b)
+  assert(a != b)
+  assert(a == a)
+  val t: (i64, bool) = (1, true)
+  assert(t == t)
+  val p: (i64, i64) = (1, 2)
+  val q: (i64, i64) = (1, 3)
+  assert(p < q)
+  val s: [2]S = [2]S { S { a: 1 }, S { a: 2 } }
+  assert(s == s)
+  val n: [2]i64? = [2]i64? { 1, null }
+  assert(n == n)
+  val x: ([2]i64, i64) = (a, 5)
+  val y: ([2]i64, i64) = (b, 5)
+  assert(x < y)
+  val f: f64 = 1.5
+  val g: f64 = 2.5
+  assert(f < g)
+  assert(f != g)
+}

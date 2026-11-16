@@ -7646,24 +7646,22 @@ export function checkDeclRules(
           checkRules(e.right, null, env);
           return;
         }
-        // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定；退役 T9）：所有可空类型 `T?` 的 `Eq` 按内层 `T` 判（`T: Eq` 时 `T?` 满足，
-        // `T?` 与 `T` 混写时 `T` 一侧当作非空的 `T?`）；`Ord` 一律不满足（任一侧可空的有序比较报 E0339）。`x == null` 的一侧是 NullExpr，不进这里
+        // 台账 D144（next/01 §1.2 第 1、2 条；退役 T9 / T10）：比较运算符 `==` / `!=` / `<` / `<=` / `>` / `>=` 的可用性统一判
+        // `satisfiesTrait(操作数类型, "Eq" / "Ord")`，与泛型约束 `<K: Eq>` / `<K: Ord>` 同一处规则：具名类型、数组 / 切片 / 元组（按元素递归）、
+        // 可空 `T?`（`Eq` 按内层、`Ord` 一律不满足，台账 D142）都走它。规范明文的例外只有浮点**标量**（`f32` / `f64` 表达式层支持 IEEE 754 比较，
+        // next/01 §1.2 第 2 条“浮点数”一行），所以 `f64 < f64` 照常接受，`[2]f64 == [2]f64` 与含 `f64` 字段的结构体判等一样被拒。
+        // `x == null` 的一侧是 NullExpr，不进这里（core/01 §6 第 3a 条）；用户 `@operator("==")`、类型集约束形参的逐候选判定（`allCandsSupportBinOp`）、
+        // 弱柄 / 主柄的 `Eq` 各有自己的路径，保持不变
         const ltx = lt === null ? null : (expandTypeAlias(lt) ?? lt);
         const rtx = rt === null ? null : (expandTypeAlias(rt) ?? rt);
-        const ltCmp: TypeExpr | null = ltx?.kind === "TypeNullable" && ltx.inner.kind === "TypeName" ? ltx.inner : lt;
-        const nullOrd =
-          (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
-          e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr" &&
-          (ltx?.kind === "TypeNullable" || rtx?.kind === "TypeNullable");
-        if (nullOrd) {
-          const nt = ltx?.kind === "TypeNullable" ? ltx : rtx;
-          diag(E0339, `可空类型 \`${showType(nt)}\` 不满足 \`Ord\`，不支持有序比较运算符 \`${e.op}\`（next/01 §1.2 第 2 条，台账 D142：\`T?\` 一律不满足 \`Ord\`）；先判空（\`x != null\`、\`is some(v)\`）再比较内层值`, e.span);
-        }
-        if (ltCmp?.kind === "TypeName") {
-          const tname = nomName(ltCmp);
+        const cmpNeed: "Eq" | "Ord" | null = e.op === "==" || e.op === "!=" ? "Eq" : e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" ? "Ord" : null;
+        const cmpOperands = cmpNeed !== null && e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr";
+        const ltName = ltx?.kind === "TypeName" ? nomName(ltx) : null;
+        if (ltx?.kind === "TypeName") {
+          const tname = ltName!;
           if (opFn !== null) {
-            const rhsWant = substSelf(opFn.params[1]?.type ?? null, ltCmp);
-            checkRules(e.left, ltCmp, env);
+            const rhsWant = substSelf(opFn.params[1]?.type ?? null, ltx);
+            checkRules(e.left, ltx, env);
             checkRules(e.right, rhsWant ?? OPAQUE, env);
             const rtAfter = synth(e.right, env);
             if (
@@ -7692,31 +7690,45 @@ export function checkDeclRules(
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${e.op}")\``, e.span);
           }
-          if (
-            (e.op === "==" || e.op === "!=") &&
-            e.left.kind !== "NullExpr" &&
-            e.right.kind !== "NullExpr" &&
-            tname !== "<opaque>" &&
-            tname !== "Self" &&
-            !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
-            !satisfiesTrait(ltCmp, "Eq", ctx.typeParams)
-          ) {
-            // 台账 D73 / D137（next/01 §1.2 第 23 条，用户 2026-11-16 裁定）：具名 `error`（`idx.enums` 含 error，`onlyEnums` 不含）与 `AnyError`
-            // 不自动合成 `Eq`，与别的未定义算符的类型同在这一处判；这两类给 `is` 改写建议
-            diag(E0339, `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\`${errorCmpHint(e, tname)}`, e.span);
-          }
-          if (
-            (e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
-            !nullOrd &&
-            tname !== "<opaque>" &&
-            tname !== "Self" &&
-            !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname))) &&
-            !satisfiesTrait(ltCmp, "Ord", ctx.typeParams)
-          ) {
-            diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(e, tname)}`, e.span);
-          }
+        }
+        if (cmpOperands && opFn === null) {
+          // 具名左操作数先判；左侧满足或不是具名类型时再判右侧的组合类型（右侧是具名类型的写法历来不单独判，类型不符归 E0345）
+          const typeSetOk = (t: TypeExpr): boolean => {
+            if (t.kind !== "TypeName") return false;
+            const cs = ctx.typeParams.has(nomName(t)) ? ctx.typeParamSets.get(nomName(t)) : undefined;
+            return cs !== undefined && cs.size > 0 && [...cs].every((cand) => candidateSupportsBinaryOp(cand, e.op, e.span));
+          };
+          const mentionsUnresolved = (t: TypeExpr): boolean =>
+            (t.kind === "TypeName" && ctx.typeParams.has(nomName(t)) && hasUnresolvedTraitBound(nomName(t))) || typeChildren(t).some(mentionsUnresolved);
+          const judge = (t: TypeExpr, named: boolean): boolean => {
+            if (t.kind === "TypeName") {
+              if (!named) return false;
+              const tname = nomName(t);
+              if (tname === "<opaque>" || tname === "Self" || typeSetOk(t)) return false;
+              if (!(idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))) return false;
+              if (satisfiesTrait(t, cmpNeed!, ctx.typeParams)) return false;
+              diag(
+                E0339,
+                cmpNeed === "Eq"
+                  ? `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\`${errorCmpHint(e, tname)}`
+                  : `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(e, tname)}`,
+                e.span,
+              );
+              return true;
+            }
+            if (t.kind !== "TypeNullable" && t.kind !== "TypeArray" && t.kind !== "TypeSlice" && t.kind !== "TypeTuple") return false;
+            if (mentionsUnresolved(t)) return false;
+            if (satisfiesTrait(t, cmpNeed!, ctx.typeParams)) return false;
+            const inner = t.kind === "TypeNullable" && t.inner.kind === "TypeName" ? nomName(t.inner) : "";
+            const hint = inner !== "" ? errorCmpHint(e, inner) : "";
+            const why =
+              t.kind === "TypeNullable" && cmpNeed === "Ord"
+                ? `可空类型 \`${showType(t)}\` 不满足 \`Ord\`，不支持有序比较运算符 \`${e.op}\`（next/01 §1.2 第 2 条，台账 D142：\`T?\` 一律不满足 \`Ord\`）；先判空（\`x != null\`、\`is some(v)\`）再比较内层值`
+                : `类型 \`${showType(t)}\` 不满足 \`${cmpNeed}\`${t.kind === "TypeNullable" ? "（可空类型按内层 `T` 判，next/01 §1.2 第 2 条）" : "（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外）"}，不支持运算符 \`${e.op}\`${hint}`;
+            diag(E0339, why, e.span);
+            return true;
+          };
+          if (ltx !== null && !judge(ltx, true) && rtx !== null) judge(rtx, false);
         }
         if (
           (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
