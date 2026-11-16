@@ -1434,4 +1434,24 @@ test("S-18 第 6 条 / FC-11 / B3-M4：Drained 之后 get / get_mut 得 Invalid�
   rt.exit(S);
 });
 
+test("D145 / R1：销毁期遇到写 guard（计数 -1）的表项同样跳过——记一条轻微事件、不析构、guard 归还也不补做；其余表项照常", () => {
+  const { rt, order } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10);
+  const b = mkH(rt, 11);
+  const c = mkH(rt, 12);
+  rt.decl("a", a, true, S);
+  const bloc = slotOf(rt, "b", b);
+  rt.decl("c", c, true, S);
+  hold(rt, rt.call(bloc, "get_mut", [], S) as ResV, "gm"); // b 上有存活的写 guard：计数 -1
+  assert.equal((rt as unknown as { htab: { entries: { borrow: number }[] } }).htab.entries[b.idx]!.borrow, -1);
+  rt.destroyHandleTable(S);
+  assert.deepEqual(order, [10, 12], "a、c 照常析构，b（写 guard）被跳过");
+  assert.equal(rt.minorEvents.length, 1);
+  assert.equal(rt.minorEvents[0]!.idx, b.idx);
+  assert.ok(rt.leaks().some((l) => l.message.includes("hobj")), "被跳过的对象没有释放");
+  rt.exit(S); // 写 guard 归还只把 -1 回到 0；主柄已处理
+  assert.deepEqual(order, [10, 12], "之后不补做析构");
+});
+
 console.log(`\n${passed} passed`);
