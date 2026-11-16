@@ -3154,7 +3154,13 @@ export function checkDeclRules(
       }
     }
     // 2) 期望类型对返回模式合一（优先于按实参推导）
-    if (retPat !== null && expected !== null) {
+    // 台账 D116（用户 2026-11-15 裁定）：去向是 `T?` 而返回模式本身不可空时，那一层 `?` 不属于 `T`——值先按 `T` 定型、再经 NullLift 提升到可空
+    // （与 `val k: i64? = v` 同口径），所以期望只作为后备：先让实参绑定，没绑出来的形参再用去掉可空层的期望合一（步骤 3 之后）。
+    // 期望类型对泛型推断的影响只在这一处：去通道（`okWant`，D106）与去可空层都在这里取，不另开路径
+    const expN = expected !== null ? (expandTypeAlias(expected) ?? expected) : null;
+    const retN = retPat !== null ? (expandTypeAlias(retPat) ?? retPat) : null;
+    const liftedWant = expN !== null && expN.kind === "TypeNullable" && retN !== null && retN.kind !== "TypeNullable" ? expN.inner : null;
+    if (retPat !== null && expected !== null && liftedWant === null) {
       const expE = expandTypeAlias(expected) ?? expected;
       for (let i = 0; i < typeParams.length; i++) {
         if (out[i] !== undefined) continue;
@@ -3195,6 +3201,14 @@ export function checkDeclRules(
           diag(E0345, `\`${label}\` 的泛型形参 \`${tp.name}\` 绑定冲突：\`${showType(prev)}\` 与 \`${showType(f)}\``, span);
           break;
         }
+      }
+    }
+    // 3′) D116：去掉可空层的期望只补实参没绑出来的形参（步骤 2 的说明）
+    if (retPat !== null && liftedWant !== null) {
+      for (let i = 0; i < typeParams.length; i++) {
+        if (out[i] !== undefined) continue;
+        const f = unifyForParam(retPat, expandTypeAlias(liftedWant) ?? liftedWant, typeParams[i]!, span);
+        if (f !== null) out[i] = f;
       }
     }
     // 4) 约束校验：代入实参须满足形参 bound / 类型集（含显式实参——`g<i64>` 对 `T: Tr` 也拒）

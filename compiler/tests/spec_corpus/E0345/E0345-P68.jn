@@ -1,0 +1,30 @@
+// case: E0345-P68
+// spec: next/01 泛型实例化（台账 D116，用户 2026-11-15 裁定）：泛型调用在 `T?` 去向时，先由实参推出 `T`，再经 NullLift 提升到可空（与 `val k: i64? = v` 同口径）——`gid(v)` 进 `i64?` 的 return、val、函数实参，嵌套 `gid(gid(v))`、`T? ! E` 去向、实参本身可空（`T := i64?`）都零诊断，运行结果区分对错
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 gid 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+error EA { X }
+fn gid<T>(a: T) -> T { return a }
+fn consume(x: i64?) -> i64? { return x }
+fn ret(v: i64) -> i64? { return gid(v) }
+fn retN(v: i64) -> i64? { return gid(gid(v)) }
+fn viaVal(v: i64) -> i64? {
+  val k: i64? = gid(v)
+  return k
+}
+fn viaArg(v: i64) -> i64? { return consume(gid(v)) }
+fn res(v: i64) -> i64? ! EA { return gid(v) }
+fn nullIn() -> i64? {
+  val n: i64? = null
+  return gid(n)
+}
+fn run() {
+  assert(ret(7) == 7)
+  assert(retN(8) == 8)
+  assert(viaVal(9) == 9)
+  assert(viaArg(10) == 10)
+  assert((res(11) catch null) == 11)
+  assert(nullIn() == null)
+}
