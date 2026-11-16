@@ -1514,4 +1514,40 @@ test("D124：绕过检查器，非平凡元素的 fill 在 jrt 里 DOUBLE_DROP�
   assert.equal(call(ld, "f"), 14n);
 });
 
+// ---- S2.2-3 Batch 2 第 0 步：D119 / D121（生成出来的程序，绕过检查器） ---------------------------
+test("D119：生成程序里，句柄值带的类型与观测处的静态类型不符 → Invalid（B1-M8 的区分格不再靠手工伪造 tid）", () => {
+  const src = `
+struct A { v: i64 }
+struct B { v: i64 }
+fn peekA(h: handle A) -> i64 ! HandleError { return h.get()?.v }
+fn peekB(h: handle B) -> i64 ! HandleError { return h.get()?.v }
+fn ok() -> i64 {
+  val o: handle(own) A = new handle A { v: 7 }
+  return peekA(o.weak()) catch -1
+}
+fn confuse() -> i64 {
+  val o: handle(own) A = new handle A { v: 7 }
+  return peekB(o.weak()) catch -1
+}
+struct W { h: handle B }
+fn peekF(w: W) -> i64 ! HandleError { return w.h.get()?.v }
+fn viaField() -> i64 {
+  val o: handle(own) A = new handle A { v: 7 }
+  val w: W = W { h: o.weak() }
+  return peekF(w) catch -1
+}
+fn put(h: handle B) -> void ! HandleError { h.get_mut()?.v = 9 }
+fn viaPlaceCall() -> i64 {
+  val o: handle(own) A = new handle A { v: 7 }
+  val r: void = put(o.weak()) catch 0
+  return peekA(o.weak()) catch -2
+}
+`;
+  const ld = compile(src);
+  assert.equal(call(ld, "ok"), 7n);
+  assert.equal(call(ld, "confuse"), -1n, "静态类型是 handle B，装的是 A 的句柄：Invalid");
+  assert.equal(call(ld, "viaField"), -1n, "经字段观测同口径");
+  assert.equal(call(ld, "viaPlaceCall"), 7n, "位置调用前缀（左值）同口径：写没有落到 A 的对象上");
+});
+
 console.log(`\n${passed} passed`);

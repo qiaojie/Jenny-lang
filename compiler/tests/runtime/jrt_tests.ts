@@ -938,4 +938,30 @@ test("句柄 FC-2 / FC-3 / FC-9：未知值种类的 dropValue / storage 抛内�
   rt.exit(S);
 });
 
+// ---- S2.2-3 Batch 2 第 0 步：D119 / D120 / D121 --------------------------------------------
+test("D119：观测处按静态句柄类型校验 type_id——类型不符的弱柄得 Invalid 并规范化，符合的照常；主柄类型不符是类型混淆", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const first = mkHandle(rt); // 对象类型名 "S"
+  const weak = rt.call(first.loc, "weak", [], S) as HandleV;
+  const wc = rt.decl("w", weak, true, S);
+  // 观测处声明的静态类型也是 S：通过
+  assert.equal(isOk(rt.callHandle(rt.loc(wc, [], S), "get", [], S, "S") as ResV), true);
+  rt.exit(S);
+  rt.enter();
+  const m = mkHandle(rt);
+  const w2 = rt.call(m.loc, "weak", [], S) as HandleV;
+  const w2c = rt.decl("w2", w2, true, S);
+  // 观测处声明的静态类型是 T（句柄值里装的是 S）：Invalid，槽位规范化为 null
+  const bad = rt.callHandle(rt.loc(w2c, [], S), "get", [], S, "T") as ResV;
+  assert.equal(errVariant(bad), "Invalid");
+  assert.equal(w2c.value, null, "弱柄观测发现类型失配后槽位规范化为 null（C15）");
+  // is_borrowed 同口径：失配得 false
+  const w3c = rt.decl("w3", rt.call(m.loc, "weak", [], S), true, S);
+  assert.equal(rt.callHandle(rt.loc(w3c, [], S), "is_borrowed", [], S, "T"), false);
+  // 主柄：静态类型与对象类型不符是类型混淆，不是 Invalid
+  assert.throws(() => rt.callHandle(m.loc, "get", [], S, "T"), TypeConfusion);
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

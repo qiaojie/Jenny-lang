@@ -109,6 +109,9 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
   }
 }
 
+/** 句柄观测方法（next/05 §2.3 的 type_id 校验落点；台账 D119） */
+const HANDLE_OBSERVERS: ReadonlySet<string> = new Set(["get", "get_mut", "is_borrowed"]);
+
 class Unsupported extends Error {
   readonly span: SourceSpan;
   constructor(message: string, span: SourceSpan) {
@@ -1473,6 +1476,18 @@ export class JsGen {
     return f.type;
   }
 
+  /**
+   * 台账 D119：`handle T` / `handle(own) T` 的被指类型名（与 `new handle` 传给 jrt 的类型名同口径：`nomName`）；
+   * 不是句柄类型、或被指类型是类型形参 / 不是具名类型时返回 null（不传静态类型，只剩 jrt 的表项校验）
+   */
+  private handlePointee(t: TypeExpr | null): string | null {
+    const rt = this.resolveType(t);
+    if (rt === null || rt.kind !== "TypeRef" || rt.ctor !== "handle") return null;
+    const inner = this.resolveType(rt.inner);
+    if (inner === null || inner.kind !== "TypeName" || this.bareTypeParamIdx(inner) >= 0) return null;
+    return nomName(inner);
+  }
+
   /** S5c-4：表达式的类型一律读检查器写在 Core 节点上的 `ty`（S5 设计 §5.4；gen 不再自行推导类型） */
   private tyOf(e: Expr): TypeExpr | null {
     return e.ty ?? null;
@@ -1959,14 +1974,38 @@ export class JsGen {
    * （guard 的透明投射让后面的字段 / 下标落在被借对象上；临时在语句出口析构、解锁，§2.6.1）。
    * 方法按值种类在 jrt 分派，gen 只要求名字在句柄方法闭集里（FC-6）
    */
-  private lvalueSeg(p: string, seg: LValue["path"][number], st: string): string {
+  /**
+   * 左值路径逐段求值（`lvalueSeg` 的循环）：同时沿声明类型下钻——绑定的声明类型 → 字段 / 下标元素的类型——给位置调用段提供接收者的静态类型
+   * （台账 D119）。声明类型缺失或下钻不出时为 null，位置调用段退回只靠表项校验
+   */
+  private lvaluePath(t: LValue, segs: readonly LValue["path"][number][], p0: string, st: string): string {
+    let p = p0;
+    let ty: TypeExpr | null = this.declTypes.get(t.base === "self" ? (this.lookup("self") ?? "") : (this.lookup(t.base) ?? "")) ?? null;
+    for (const seg of segs) {
+      p = this.lvalueSeg(p, seg, st, ty);
+      if (ty === null) continue;
+      if (seg.kind === "field") ty = this.memberTy(ty, seg.name);
+      else if (seg.kind === "index") {
+        const r = this.resolveType(ty);
+        ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
+          : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+      } else ty = null;
+    }
+    return p;
+  }
+
+  private lvalueSeg(p: string, seg: LValue["path"][number], st: string, recvTy: TypeExpr | null = null): string {
     if (seg.kind === "field") return this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
     if (seg.kind === "index") return this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
     if (!STAGE2_HANDLE_METHODS.some((m) => m.name === seg.name)) {
       throw new Unsupported(`左值中的位置调用 ${seg.name}（不在句柄方法闭集里）`, seg.span);
     }
     const stSeg = this.site(seg.span);
-    const r = this.tmp(`rt.call(${p}, ${JSON.stringify(seg.name)}, [], ${stSeg})`);
+    // 台账 D119：路径前缀的静态类型能定出来且是句柄类型时，同 CallExpr 一样带上被指类型名
+    const hp = HANDLE_OBSERVERS.has(seg.name) ? this.handlePointee(recvTy) : null;
+    const r = hp !== null
+      ? this.tmp(`rt.callHandle(${p}, ${JSON.stringify(seg.name)}, [], ${stSeg}, ${JSON.stringify(hp)})`)
+      : this.tmp(`rt.call(${p}, ${JSON.stringify(seg.name)}, [], ${stSeg})`);
     this.open(`if (rt.isFail(${r}, ${stSeg}))`);
     this.emit(`const $pv = rt.propagate(${r}, ${this.fn?.fallible ?? false}, ${stSeg});`);
     this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${stSeg});`);
@@ -2008,7 +2047,7 @@ export class JsGen {
         const rv = this.gp(value);
         const hold = this.holdRhs(t, rv, st);
         let p = this.tmp(`rt.place(${c}, ${st})`);
-        for (const seg of t.path.slice(0, -1)) p = this.lvalueSeg(p, seg, st);
+        p = this.lvaluePath(t, t.path.slice(0, -1), p, st);
         const unchk = t.path.length === 1 && this.uncheckSeqs.has(t.base);
         const ix = this.gp(lastSeg.index).code;
         this.emit(`rt.indexSet(${p}, ${ix}, ${hold()}, ${unchk}, ${st});`);
@@ -2019,7 +2058,7 @@ export class JsGen {
       const rv = erased ? { code: this.gv(value), isPlace: false } : this.gp(value);
       const hold = this.holdRhs(t, rv, st);
       let p = this.tmp(`rt.place(${c}, ${st})`);
-      for (const seg of t.path) p = this.lvalueSeg(p, seg, st);
+      p = this.lvaluePath(t, t.path, p, st);
       this.emit(erased ? `rt.lwrite(${p}, ${hold()}, ${st});` : `rt.lwriteDyn(${p}, ${hold()}, ${st});`);
       return;
     }
@@ -2031,7 +2070,7 @@ export class JsGen {
       return;
     }
     let p = this.tmp(`rt.place(${c}, ${st})`);
-    for (const seg of t.path) p = this.lvalueSeg(p, seg, st);
+    p = this.lvaluePath(t, t.path, p, st);
     const rhs = this.gp(value).code;
     this.emit(`rt.compoundAssign(${binOp}, ${p}, false, ${rhs}, ${st});`);
   }
@@ -3449,6 +3488,9 @@ export class JsGen {
         const fv = this.tmp(this.gp(c).code);
         return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
       }
+      // 台账 D119：句柄观测方法在接收者静态类型是 `handle T` / `handle(own) T` 时，把 `T` 的类型名带给 jrt 校验 type_id
+      const hp = HANDLE_OBSERVERS.has(c.name) ? this.handlePointee(recvDeclTy) : null;
+      if (hp !== null) return this.tmp(`rt.callHandle(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}, ${JSON.stringify(hp)})`);
       // R7-B2：静态可解析的泛型方法直接调 M_ 发射体（注解建字典）
       const direct = this.emitGenericMethodCall(c, e, recv, args, st, want, null);
       if (direct !== null) return direct;

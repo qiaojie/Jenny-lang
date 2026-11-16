@@ -693,9 +693,11 @@ export class Runtime {
    * `get` / `get_mut`（next/05 §2.3）：先校验、后改状态，失败不加计数、不产生 guard（S-8）。
    * 弱柄失效 → 接收者槽位规范化后 `Invalid`；主柄校验失败而表是 `Open`（S-9 说不可能）→ 内部断言（FC-7）
    */
-  private handleGet(recv: Value, h: HandleV | null, mut: boolean, site: string): Value {
+  private handleGet(recv: Value, h: HandleV | null, mut: boolean, site: string, expectTid?: bigint): Value {
     if (h === null) return this.err(this.enumv("HandleError", "Invalid", []));
     const e = this.entryOf(h);
+    // 观测处的静态句柄类型（台账 D119）：句柄值带的类型与观测处声明的类型不符，同表项类型失配一样处理
+    if (expectTid !== undefined && h.tid !== expectTid) return this.handleTypeMismatch(recv, h, site);
     if (e !== null && e.typeId !== h.tid) {
       // 类型不符（FC-10）：与 gen 失配同口径，Invalid
       if (!h.own) this.normalizeWeakSlot(recv);
@@ -731,8 +733,12 @@ export class Runtime {
   }
 
   /** `is_borrowed()`：主柄 `borrow != 0`；弱柄有效且 `borrow != 0`，空或失效先规范化再返回假（§2.2 查询） */
-  private handleIsBorrowed(recv: Value, h: HandleV | null): boolean {
+  private handleIsBorrowed(recv: Value, h: HandleV | null, expectTid?: bigint): boolean {
     if (h === null) return false;
+    if (expectTid !== undefined && h.tid !== expectTid) {
+      this.handleTypeMismatch(recv, h, "<is_borrowed>");
+      return false;
+    }
     if (!this.handleValid(h)) {
       if (h.own) throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, "<is_borrowed>");
       this.normalizeWeakSlot(recv);
@@ -742,15 +748,15 @@ export class Runtime {
   }
 
   /** 句柄方法分派：按值种类（HandleV 或空弱柄 null），不按语法形状 */
-  private handleBuiltin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
+  private handleBuiltin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, expectTid?: bigint): Value {
     const h = base === null ? null : (base as HandleV);
     switch (name) {
       case "get":
-        return this.handleGet(recv, h, false, site);
+        return this.handleGet(recv, h, false, site, expectTid);
       case "get_mut":
-        return this.handleGet(recv, h, true, site);
+        return this.handleGet(recv, h, true, site, expectTid);
       case "is_borrowed":
-        return this.handleIsBorrowed(recv, h);
+        return this.handleIsBorrowed(recv, h, expectTid);
       case "weak":
         // 只主柄有 weak()；空值不是主柄
         if (h === null || !h.own) throw new TypeConfusion(`jrt：弱柄 / 空值没有 weak() @${site}`);
@@ -759,6 +765,26 @@ export class Runtime {
         void args;
         return this.assertion(`handleBuiltin 收到非句柄方法 ${name} @${site}`);
     }
+  }
+
+  /**
+   * 观测处的静态类型与句柄值带的类型不符（台账 D119，next/05 §2.3 “type_id 失配 → Invalid”，设计卡 FC-10）：
+   * 弱柄规范化成 `null` 后得 `Invalid`；主柄不可能失效（S-9），对象与静态类型不符是类型混淆，失败关闭为 `illtyped`
+   */
+  private handleTypeMismatch(recv: Value, h: HandleV, site: string): Value {
+    if (h.own) throw new TypeConfusion(`jrt：主柄指向的对象类型与观测处的静态句柄类型不符 @${site}`);
+    this.normalizeWeakSlot(recv);
+    return this.err(this.enumv("HandleError", "Invalid", []));
+  }
+
+  /**
+   * 静态类型已知的句柄观测（`get` / `get_mut` / `is_borrowed`）：`gen` 在接收者静态类型是 `handle T` / `handle(own) T` 时发这一条，
+   * `staticType` 是 `T` 的类型名（与 `new handle` 登记的类型名同口径）。观测处按静态类型校验 `type_id`（台账 D119）
+   */
+  callHandle(recv: Value, name: string, args: readonly Value[], site: string, staticType: string): Value {
+    const base = this.deref(this.val(recv, site), site);
+    if (!(isHandleV(base) || base === null) || !HANDLE_METHODS.has(name)) return this.call(recv, name, args, site);
+    return this.handleBuiltin(recv, base, name, args, site, this.typeId(staticType));
   }
 
   /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
