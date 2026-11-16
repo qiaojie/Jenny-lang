@@ -857,6 +857,21 @@ test("句柄 7.1：C15 写回对只读形参槽——形参槽存的是调用方
   rt.exit(S);
 });
 
+test("句柄 B1-M3：表项被新对象复用后，旧弱柄（代际失配）得 Invalid，不解析到新对象", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const o = rt.newHandle("S", OBJ(rt), S);
+  const old: HandleV = { k: "handle", own: false, idx: o.idx, gen: o.gen, tid: o.tid };
+  rt.dropValue(o, S);
+  const o2 = rt.newHandle("S", OBJ(rt), S);
+  assert.equal(o2.idx, o.idx, "表项被复用");
+  assert.notEqual(o2.gen, old.gen);
+  const c = rt.decl("w", old, true, S);
+  assert.equal(errVariant(callH(rt, rt.loc(c, [], S), "get")), "Invalid");
+  rt.dropValue(o2, S);
+  rt.exit(S);
+});
+
 test("句柄 FC-10 / B1-M8：伪造跨类型句柄（type_id 失配）得 Invalid，不返回 guard", () => {
   const rt = new Runtime();
   rt.enter();

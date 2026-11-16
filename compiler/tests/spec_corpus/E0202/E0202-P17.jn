@@ -1,5 +1,5 @@
 // case: E0202-P17
-// spec: next/05 §2.3、§1.2（S2.2-3 Batch 1）：主柄析构后弱柄观测得 `HandleError.Invalid`（用 `catch` 返回能区分对错的值）；`drop g` 提前解锁后同一句柄的 `get_mut` 成功，`is_borrowed()` 随之从真变假
+// spec: next/05 §2.3、§1.2（S2.2-3 Batch 1）：主柄析构后弱柄观测得 `HandleError.Invalid`（含表项被新对象复用之后：代际号区分新旧，旧弱柄不会解析到新对象）（用 `catch` 返回能区分对错的值）；`drop g` 提前解锁后同一句柄的 `get_mut` 成功，`is_borrowed()` 随之从真变假
 // expect: -
 // mode: run
 // milestone: M5
@@ -18,6 +18,13 @@ fn stale() -> i64 {
   val again: i64 = peek(w) catch -1
   return before * 100 + after + again
 }
+fn reused() -> i64 {
+  val o: handle(own) S = new handle S { v: 7 }
+  val w: handle S = o.weak()
+  drop o
+  val o2: handle(own) S = new handle S { v: 8 }
+  return peek(w) catch -1
+}
 fn dropped() -> i64 ! HandleError {
   val o: handle(own) S = new handle S { v: 1 }
   val g: borrow S = o.get()?
@@ -32,5 +39,6 @@ fn dropped() -> i64 ! HandleError {
 }
 fn run() {
   assert(stale() == 698)
+  assert(reused() == -1)
   assert((dropped() catch 0) == 4)
 }
