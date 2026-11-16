@@ -1,0 +1,7 @@
+error Lm { A, B }
+enum Col { Red, Green }
+fn f(x: Lm) -> bool { return x == Lm.A }
+fn g(x: Lm) -> bool { return x.eq(Lm.A) }
+fn h(c: Col) -> bool { return c == Col.Red }
+fn k(c: Col) -> bool { return c.eq(Col.Red) }
+fn main() -> i64 { return 0 }

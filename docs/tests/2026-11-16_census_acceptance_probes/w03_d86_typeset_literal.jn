@@ -1,0 +1,6 @@
+fn g<T: i64 | u8>(x: T) -> T { return 300 }
+fn main() -> i64 {
+  val b: u8 = g<u8>(1)
+  val c: u8 = 300
+  return 0
+}
