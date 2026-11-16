@@ -5621,7 +5621,7 @@ export function checkDeclRules(
             switch (b.reason) {
               case "param": return `类型形参 \`${leaf}\` 没有 \`TrivialCopy\` 约束，按保守假设需要析构（泛型定义处写 \`<${leaf}: TrivialCopy>\`）；各份副本出口各析构一次，同一份存储会被重复释放`;
               case "drop-hook": return `\`${leaf}\` 定义了 \`drop\` 钩子；各份副本出口各执行一次，同一份存储会被重复释放`;
-              case "shared": return `\`${leaf}\` 是共享值，复制要 retain，按位复制不增计数；各份副本出口各 release 一次，计数会被减成负数`;
+              case "shared": return `\`${leaf}\` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配`;
               case "view": return `\`${leaf}\` 是视图，不属于 TrivialCopy（视图与四特征正交，core/02 §1）`;
               case "owned": return b.leaf.kind === "TypeRef" && b.leaf.ctor === "heap"
                 ? `\`${leaf}\` 拥有堆存储；各份副本出口各释放一次，同一块存储会被重复释放`
