@@ -42,6 +42,7 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     pass（违例、泄漏、失败、故障、超时、不可执行、类型混淆），或有
                                     不可执行的声明，即非零退出；--json 输出机器可读结果，其中
                                     check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
+                                    --strict-handles：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置（CI 用）。
                                     --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
                                     工具把反例送进运行时用），结果不代表程序合法
   node src/jenny.ts type-terms <file...>
@@ -164,7 +165,7 @@ const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail
 function cmdRun(args: string[]): number {
   const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--fn");
   if (file === undefined) {
-    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked]");
+    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles]");
     return 1;
   }
   const json = args.includes("--json");
@@ -209,7 +210,8 @@ function cmdRun(args: string[]): number {
     return 1;
   }
   // 把装载的包图交给生成：各输入带自己的包身份与 `[dependencies]` 别名，多包执行不串
-  const ld = load(inputs, undefined, pkg);
+  // `--strict-handles`（J1）：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置，供 CI 拦下这类程序
+  const ld = load(inputs, undefined, pkg, { strict: args.includes("--strict-handles") });
   const decls = collectDecls(inputs.map((i) => i.ast));
   const outcomes: TestOutcome[] = [];
   if (fnName !== null) {
@@ -229,10 +231,11 @@ function cmdRun(args: string[]): number {
     console.log(JSON.stringify({ files, check: args.includes("--unchecked") ? "skipped" : "passed", unsupported: ld.unsupported, outcomes }, null, 2));
   } else {
     for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
-    for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}`);
+    for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}${o.minor !== undefined ? `（轻微事件 ${o.minor} 条）` : ""}`);
     const byKind = RUN_NOT_PASS.map((k) => [k, bad.filter((o) => o.kind === k).length] as const).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join("、");
+    const minorTotal = outcomes.reduce((n, o) => n + (o.minor ?? 0), 0);
     console.log(
-      `run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，未通过 ${bad.length}${byKind === "" ? "" : `（${byKind}）`}` +
+      `run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，未通过 ${bad.length}${byKind === "" ? "" : `（${byKind}）`}${minorTotal > 0 ? `；轻微事件 ${minorTotal} 条` : ""}` +
         `${ld.unsupported.length > 0 ? `；不可执行的声明 ${ld.unsupported.length} 个` : ""}${args.includes("--unchecked") ? "；未经 check（--unchecked）" : ""}。`,
     );
   }

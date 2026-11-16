@@ -1,0 +1,36 @@
+// case: E0202-P17
+// spec: next/05 §2.3、§1.2（S2.2-3 Batch 1）：主柄析构后弱柄观测得 `HandleError.Invalid`（用 `catch` 返回能区分对错的值）；`drop g` 提前解锁后同一句柄的 `get_mut` 成功，`is_borrowed()` 随之从真变假
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn peek(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.v
+}
+fn stale() -> i64 {
+  val o: handle(own) S = new handle S { v: 7 }
+  val w: handle S = o.weak()
+  val before: i64 = peek(w) catch -1
+  drop o
+  val after: i64 = peek(w) catch -1
+  val again: i64 = peek(w) catch -1
+  return before * 100 + after + again
+}
+fn dropped() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  val busy: bool = o.is_borrowed()
+  assert(busy)
+  drop g
+  val free: bool = o.is_borrowed()
+  assert(!free)
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = 4
+  return k.v
+}
+fn run() {
+  assert(stale() == 698)
+  assert((dropped() catch 0) == 4)
+}

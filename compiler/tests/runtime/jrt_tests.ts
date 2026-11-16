@@ -717,4 +717,209 @@ test("R15 D35：标量位只收标量值——coerce 与字段写入核对抽象
   rt.exit(S);
 });
 
+// ---- S2.2-3 Batch 1：句柄表、guard、轻微事件（设计卡 §2.3～§2.6、§7.1） ------------------------
+
+import { type GuardV, type HandleV, type Loc, type ResV, type Value } from "../../runtime/jrt.ts";
+
+const OBJ = (rt: Runtime): Value => rt.rec("S", { v: rt.int(1n, "i64") }, S);
+
+/** 新建一个主柄并放进绑定单元，返回 { h, loc }；`loc` 是槽位引用（观测方法的接收者） */
+function mkHandle(rt: Runtime): { h: HandleV; loc: Loc } {
+  const h = rt.newHandle("S", OBJ(rt), S);
+  const c = rt.decl("o", h, true, S);
+  return { h, loc: rt.loc(c, [], S) };
+}
+
+/** 对接收者位置调句柄方法，返回结果值（ok / err） */
+function callH(rt: Runtime, recv: Value, name: string): ResV {
+  return rt.call(recv, name, [], S) as ResV;
+}
+function isOk(r: ResV): boolean {
+  return r.ok;
+}
+function errVariant(r: ResV): string {
+  assert.ok(!r.ok);
+  return (r.v as { v: string }).v;
+}
+/** 取出 guard 放进绑定单元（出口自动解锁） */
+function hold(rt: Runtime, r: ResV, name: string): GuardV {
+  assert.ok(r.ok, "应取得 guard");
+  rt.decl(name, r.v, true, S);
+  return r.v as GuardV;
+}
+
+test("句柄 7.1：主柄无 guard——get 读计数 +1、get_mut 置写者、weak 复制、出口立即析构且无泄漏", () => {
+  const rt = new Runtime();
+  const mark = rt.mark();
+  rt.enter();
+  const { h, loc } = mkHandle(rt);
+  const first = callH(rt, loc, "get");
+  assert.ok(isOk(first));
+  rt.discard(first, S); // 丢弃的 Result 立即析构，guard 解锁
+  rt.enter();
+  const g = hold(rt, callH(rt, loc, "get"), "g");
+  assert.equal(callH(rt, loc, "is_borrowed"), true as never);
+  assert.equal(g.mode, "read");
+  rt.exit(S);
+  assert.equal(callH(rt, loc, "is_borrowed"), false as never);
+  const w = callH(rt, loc, "weak") as unknown as HandleV;
+  assert.equal(w.own, false);
+  assert.equal(w.idx, h.idx);
+  const k = hold(rt, callH(rt, loc, "get_mut"), "k");
+  assert.equal(k.mode, "mut");
+  rt.exit(S); // k 与 o 一起析构（k 后声明、先析构）
+  assert.deepEqual(rt.leaks(mark), []);
+});
+
+test("句柄 7.1：主柄有读 guard——get 成功、get_mut 得 Borrowed、weak 成功；有写 guard——get / get_mut 都得 Borrowed；失败不加计数、不产生 guard", () => {
+  const rt = new Runtime();
+  const mark = rt.mark();
+  rt.enter();
+  const { loc } = mkHandle(rt);
+  rt.enter();
+  hold(rt, callH(rt, loc, "get"), "g1");
+  hold(rt, callH(rt, loc, "get"), "g2");
+  assert.equal(errVariant(callH(rt, loc, "get_mut")), "Borrowed");
+  assert.equal(callH(rt, loc, "is_borrowed"), true as never);
+  rt.exit(S); // 两个读 guard 归还
+  assert.equal(callH(rt, loc, "is_borrowed"), false as never, "失败的 get_mut 没有加计数，读 guard 归还后计数回 0");
+  rt.enter();
+  hold(rt, callH(rt, loc, "get_mut"), "k");
+  assert.equal(errVariant(callH(rt, loc, "get")), "Borrowed");
+  assert.equal(errVariant(callH(rt, loc, "get_mut")), "Borrowed");
+  rt.exit(S);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(mark), []);
+});
+
+test("句柄 7.1：主柄析构撞存活 guard → Deferred、记 1 条轻微事件，guard 仍读到完好原值，归还时补做析构（无泄漏、对象恰好析构一次）；严格模式开则抛故障", () => {
+  for (const strict of [false, true]) {
+    const rt = new Runtime(1_000_000, { strict });
+    const mark = rt.mark();
+    rt.enter();
+    const { loc } = mkHandle(rt);
+    rt.enter();
+    const g = hold(rt, callH(rt, loc, "get"), "g");
+    if (strict) {
+      expectFault("HANDLE_DESTROY_WITH_LIVE_GUARD", () => rt.dropCell(loc.cell, S));
+      continue;
+    }
+    rt.dropCell(loc.cell, S); // drop o
+    assert.equal(rt.minorEvents.length, 1);
+    assert.equal(rt.minorEvents[0]?.kind, "HANDLE_DESTROY_WITH_LIVE_GUARD");
+    assert.equal(rt.minorEvents[0]?.lockSites.length, 1, "事件带 guard 的取得点位（逻辑点位）");
+    // guard 读到完好的对象
+    assert.equal((rt.field(g, "v", S) as { v: bigint }).v, 1n);
+    rt.exit(S); // g 归还 → 补做析构
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(mark), []);
+    assert.equal(rt.events.filter((e) => e.what === "hobj").length, 1, "对象恰好析构一次");
+  }
+});
+
+test("句柄 7.1：弱柄——有效可观测；主柄析构后得 Invalid 且槽位规范化为 null（C15，B1-M7 的内部状态断言）；表项 Deferred 后同样 Invalid；空弱柄 Invalid", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { loc } = mkHandle(rt);
+  const w = callH(rt, loc, "weak") as unknown as HandleV;
+  const wc = rt.decl("w", w, true, S);
+  const wloc = rt.loc(wc, [], S);
+  const okRes = callH(rt, wloc, "get");
+  assert.equal(isOk(okRes), true);
+  rt.discard(okRes, S);
+  rt.enter();
+  hold(rt, callH(rt, wloc, "get"), "g");
+  rt.dropCell(loc.cell, S); // Deferred：gen 已递增，弱柄失效
+  assert.equal(errVariant(callH(rt, wloc, "get")), "Invalid");
+  assert.equal(rt.lread(wloc, S), null, "观测发现失效 → 槽位写回 null（规范化）");
+  rt.exit(S);
+  // 空弱柄（null）直接 Invalid
+  const nc = rt.decl("n", null, true, S);
+  assert.equal(errVariant(callH(rt, rt.loc(nc, [], S), "get_mut")), "Invalid");
+  assert.equal(callH(rt, rt.loc(nc, [], S), "is_borrowed"), false as never);
+  rt.exit(S);
+});
+
+test("句柄 7.1：C15 写回对只读形参槽——形参槽存的是调用方槽位的位置引用，写回落在被观测的调用方槽位上；is_borrowed 同样规范化；== 不写回", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { h, loc } = mkHandle(rt);
+  const wc = rt.decl("w", rt.call(loc, "weak", [], S), true, S);
+  rt.dropCell(loc.cell, S);
+  const param = rt.decl("p", rt.loc(wc, [], S), false, S); // 只读形参：槽里是调用方槽位的位置引用
+  assert.equal(callH(rt, rt.loc(param, [], S), "is_borrowed"), false as never);
+  assert.equal(rt.lread(rt.loc(wc, [], S), S), null, "写回落在调用方槽位，不是形参自己的槽");
+  // == 对失效弱柄按空判，且不写回
+  const stale: HandleV = { k: "handle", own: false, idx: h.idx, gen: h.gen, tid: h.tid };
+  const sc = rt.decl("s", stale, true, S);
+  assert.equal(rt.eq(rt.loc(sc, [], S), null, S), true);
+  assert.deepEqual(rt.lread(rt.loc(sc, [], S), S), stale, "== 不写回");
+  rt.exit(S);
+});
+
+test("句柄 FC-10 / B1-M8：伪造跨类型句柄（type_id 失配）得 Invalid，不返回 guard", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { h } = mkHandle(rt);
+  const forged: HandleV = { k: "handle", own: false, idx: h.idx, gen: h.gen, tid: h.tid + 1n };
+  const c = rt.decl("f", forged, true, S);
+  assert.equal(errVariant(callH(rt, rt.loc(c, [], S), "get")), "Invalid");
+  rt.exit(S);
+});
+
+test("句柄 FC-7 / FC-1 / FC-15：主柄校验失败而表是 Open → 内部断言；复制的主柄析构两次 → DOUBLE_DROP；伪造弱柄 idx 越界按失效处理（FC-11）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { h, loc } = mkHandle(rt);
+  const out: HandleV = { k: "handle", own: false, idx: 999, gen: 0, tid: h.tid };
+  assert.equal(errVariant(callH(rt, rt.loc(rt.decl("o2", out, true, S), [], S), "get")), "Invalid");
+  const copy: HandleV = { ...h };
+  rt.dropCell(loc.cell, S);
+  assert.throws(() => callH(rt, rt.loc(rt.decl("c", copy, true, S), [], S), "get"), /jrt 内部断言/);
+  expectViolation("DOUBLE_DROP", () => rt.dropValue(copy, S));
+});
+
+test("句柄 B1-M9 / J3：genCap 调小——gen 到上限的表项退役、永不复用；未到上限的表项按序号升序复用", () => {
+  const rt = new Runtime(1_000_000, { genCap: 2 });
+  rt.enter();
+  const a = rt.newHandle("S", OBJ(rt), S);
+  rt.dropValue(a, S);
+  const b = rt.newHandle("S", OBJ(rt), S);
+  assert.equal(b.idx, a.idx, "gen 1 < 上限 2：复用同一表项");
+  assert.equal(b.gen, 1);
+  rt.dropValue(b, S);
+  const c = rt.newHandle("S", OBJ(rt), S);
+  assert.notEqual(c.idx, a.idx, "gen 到上限 2：表项退役、永不复用");
+  rt.dropValue(c, S);
+  rt.exit(S);
+});
+
+test("句柄 FC-12 / J3：borrowCap 调小——读者数已达上限再取为 BORROW_COUNT_OVERFLOW，计数不变", () => {
+  const rt = new Runtime(1_000_000, { borrowCap: 2 });
+  rt.enter();
+  const { loc } = mkHandle(rt);
+  rt.enter();
+  hold(rt, callH(rt, loc, "get"), "g1");
+  hold(rt, callH(rt, loc, "get"), "g2");
+  expectFault("BORROW_COUNT_OVERFLOW", () => callH(rt, loc, "get"));
+  rt.exit(S); // 两个 guard 归还，计数回 0（上限判定没有改计数）
+  assert.equal(callH(rt, loc, "is_borrowed"), false as never);
+  rt.exit(S);
+});
+
+test("句柄 FC-2 / FC-3 / FC-9：未知值种类的 dropValue / storage 抛内部断言；borrow 位置收到非 guard 抛类型混淆", () => {
+  const rt = new Runtime();
+  const bogus = { k: "nope" } as unknown as Value;
+  assert.throws(() => rt.dropValue(bogus, S), /jrt 内部断言/);
+  assert.throws(() => rt.storage(bogus), /jrt 内部断言/);
+  assert.throws(() => rt.coerce(rt.int(1n, "i64"), "guard", S), TypeConfusion);
+  rt.enter();
+  const { loc } = mkHandle(rt);
+  rt.enter();
+  const g = hold(rt, callH(rt, loc, "get"), "g");
+  assert.equal(rt.coerce(g, "guard", S), g);
+  rt.exit(S);
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

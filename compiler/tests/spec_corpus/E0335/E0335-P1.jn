@@ -2,7 +2,6 @@
 // spec: next/05 §5.3（E0335-N1 的同构正例：句柄载荷里放弱柄 `handle Session` 不是 TreeOnly；2026-11-12 S2.2-1）
 // expect: -
 // mode: run
-// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
 // milestone: M5
 
 struct Session { user_id: i64 }

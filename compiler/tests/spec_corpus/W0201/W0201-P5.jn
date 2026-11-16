@@ -1,0 +1,12 @@
+// case: W0201-P5
+// spec: next/05 §5.2（S2.2-2；S2.2-3 起真跑）：不逃逸的 guard 不报 W0201——区间内用完、传给形参、读出标量返回；`W0201-P3` 里不依赖 `async` 的函数拆在这里
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Session { user_id: i64 }
+fn show(n: borrow Session) -> i64 { return n.user_id }
+fn local(h: handle Session) -> i64 ! HandleError {
+  val g: borrow Session = h.get()?
+  return show(g) + g.user_id
+}

@@ -1,0 +1,43 @@
+// case: E0202-P15
+// spec: next/05 §2.3、§3.1（S2.2-3 Batch 1，设计卡 §3.2 `p07` 形态）：两个弱柄副本先后写借用——第二个得 `HandleError.Borrowed`（用 `catch` 返回能区分对错的值）；写 guard 归还后第二个成功（证明解锁恰好发生）；读读不冲突；`is_borrowed()` 随 guard 存亡
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn second(b: handle S) -> i64 ! HandleError {
+  val k: borrow(mut) S = b.get_mut()?
+  return k.v
+}
+fn bump(h: handle S) -> void ! HandleError { h.get_mut()?.v += 5 }
+fn clash() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val a: handle S = o.weak()
+  val b: handle S = a
+  val g: borrow(mut) S = a.get_mut()?
+  val r: i64 = second(b) catch 200
+  return r + g.v
+}
+fn released() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val a: handle S = o.weak()
+  val b: handle S = a
+  bump(a)?
+  bump(b)?
+  val g: borrow S = o.get()?
+  return g.v
+}
+fn readers() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 4 }
+  val a: handle S = o.weak()
+  val g1: borrow S = a.get()?
+  val g2: borrow S = o.get()?
+  val busy: bool = o.is_borrowed()
+  assert(busy)
+  return g1.v + g2.v
+}
+fn run() {
+  assert((clash() catch 0) == 201)
+  assert((released() catch 0) == 11)
+  assert((readers() catch 0) == 8)
+}

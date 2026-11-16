@@ -42,7 +42,7 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.gen.ts";
+import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
@@ -437,6 +437,9 @@ export class JsGen {
     this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("BoundsError.OutOfBounds", { owner: "BoundsError", name: "OutOfBounds", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    for (const v of ["Invalid", "Borrowed"]) {
+      this.variants.set(`HandleError.${v}`, { owner: "HandleError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    }
     this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     for (const v of ["OutOfRange", "InvalidUtf8", "InvalidUtf8Boundary", "OutOfBounds", "DynamicLiteralPoolDisabled", "InvalidSyntax", "Overflow"]) {
       this.variants.set(`StrError.${v}`, { owner: "StrError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
@@ -771,6 +774,8 @@ export class JsGen {
   /** 在类型边界定型（R0 §8）：标量直接定型；类型集形参走 `switch (__ts_T)`；泛型裸 T 按字典定型；定长数组逐元素定型 */
   private coerce(v: string, t: TypeExpr | null, span: SourceSpan): string {
     const rt = this.resolveType(t);
+    // 声明为 `borrow T` / `borrow(mut) T` 的绑定与形参只收 guard（FC-9）：jrt 断言值是 guard，失败关闭为类型混淆
+    if (rt !== null && rt.kind === "TypeRef" && rt.ctor === "borrow") return `rt.coerce(${v}, "guard", ${this.site(span)})`;
     const s = this.scalarOf(rt);
     if (s !== null) return `rt.coerce(${v}, ${JSON.stringify(s)}, ${this.site(span)})`;
     const tsParam = this.bareTypeSetParam(rt);
@@ -1416,7 +1421,9 @@ export class JsGen {
                   : `rt.stabilize(a${i}, ${this.site(p.span)})`;
       // 物化后的槽（demote/stabilize/use 产物）归槽所有；loc 值析构为 no-op，置真安全
       const owns = s !== null || tsAllScalar || owned || (p.mode !== "mut" && !p.isSelf);
-      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${init}, ${owns}, ${this.site(p.span)});`);
+      const rtp = this.resolveType(p.type);
+      const initC = rtp !== null && rtp.kind === "TypeRef" && rtp.ctor === "borrow" ? this.coerce(init, p.type, p.span) : init;
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(p.name)}, ${initC}, ${owns}, ${this.site(p.span)});`);
     });
   }
 
@@ -1943,6 +1950,40 @@ export class JsGen {
     if (!r.isPlace) this.emit(`rt.discard(${r.code}, ${this.site(e.span)});`);
   }
 
+  /**
+   * 左值路径的一段：字段与下标照旧；内建位置调用前缀 `.get_mut()?`（PlaceCall，core/02 §3.5）= 在当前位置上调句柄方法，
+   * 失败按 `?` 传出（与 `PropagateExpr` 同一套去糖），成功得到的 guard 放进语句级临时，路径从这个临时继续
+   * （guard 的透明投射让后面的字段 / 下标落在被借对象上；临时在语句出口析构、解锁，§2.6.1）。
+   * 方法按值种类在 jrt 分派，gen 只要求名字在句柄方法闭集里（FC-6）
+   */
+  private lvalueSeg(p: string, seg: LValue["path"][number], st: string): string {
+    if (seg.kind === "field") return this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
+    if (seg.kind === "index") return this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
+    if (!STAGE2_HANDLE_METHODS.some((m) => m.name === seg.name)) {
+      throw new Unsupported(`左值中的位置调用 ${seg.name}（不在句柄方法闭集里）`, seg.span);
+    }
+    const stSeg = this.site(seg.span);
+    const r = this.tmp(`rt.call(${p}, ${JSON.stringify(seg.name)}, [], ${stSeg})`);
+    this.open(`if (rt.isFail(${r}, ${stSeg}))`);
+    this.emit(`const $pv = rt.propagate(${r}, ${this.fn?.fallible ?? false}, ${stSeg});`);
+    this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${stSeg});`);
+    this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${stSeg});`);
+    this.emit(`return $pv;`);
+    this.close();
+    return this.tmp(`rt.tmp(rt.unwrap(${r}, ${stSeg}), ${stSeg})`);
+  }
+
+  /**
+   * 右值先于左值定位求值（core/02 §3.1 第 7 条）。左值带位置调用前缀时，前缀可能失败传出（`?`），此时已求值的拥有值（`own x`、构造表达式）
+   * 不能悬在 JS 常量里漏析构：先放进语句级临时，失败的出口由 `unwindTo` / `tend` 析构它；成功时再从临时移出写入。
+   * 返回“取出写入值”的函数（前缀求值之后调用）。右值是位置（只读复制）或左值没有位置调用时原样返回
+   */
+  private holdRhs(t: LValue, rv: { code: string; isPlace: boolean }, st: string): () => string {
+    if (rv.isPlace || !t.path.some((seg) => seg.kind === "PlaceCall")) return () => rv.code;
+    const held = this.tmp(`rt.tmp(${rv.code}, ${st})`);
+    return () => this.tmp(`rt.take(${held}, ${st})`);
+  }
+
   private assign(t: LValue, op: string, value: Expr, span: SourceSpan): void {
     const st = this.site(span);
     const c = t.base === "self" ? this.lookup("self") : this.lookup(t.base);
@@ -1961,28 +2002,22 @@ export class JsGen {
       }
       const lastSeg = t.path[t.path.length - 1];
       if (lastSeg !== undefined && lastSeg.kind === "index") {
-        const rhs = this.gp(value).code;
+        const rv = this.gp(value);
+        const hold = this.holdRhs(t, rv, st);
         let p = this.tmp(`rt.place(${c}, ${st})`);
-        for (const seg of t.path.slice(0, -1)) {
-          if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
-          else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
-          else throw new Unsupported("左值中的内建位置调用", seg.span);
-        }
+        for (const seg of t.path.slice(0, -1)) p = this.lvalueSeg(p, seg, st);
         const unchk = t.path.length === 1 && this.uncheckSeqs.has(t.base);
         const ix = this.gp(lastSeg.index).code;
-        this.emit(`rt.indexSet(${p}, ${ix}, ${rhs}, ${unchk}, ${st});`);
+        this.emit(`rt.indexSet(${p}, ${ix}, ${hold()}, ${unchk}, ${st});`);
         return;
       }
       // S5c-1：右值带 ToDyn（或壳的臂带）——检查器定了这是栈 dyn 擦除位：先擦除，再按值写入字段（胖指针原样存）
       const erased = this.leafDyn(value) !== null || this.shellHasDyn(value);
-      const rhs = erased ? this.gv(value) : this.gp(value).code;
+      const rv = erased ? { code: this.gv(value), isPlace: false } : this.gp(value);
+      const hold = this.holdRhs(t, rv, st);
       let p = this.tmp(`rt.place(${c}, ${st})`);
-      for (const seg of t.path) {
-        if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
-        else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
-        else throw new Unsupported("左值中的内建位置调用", seg.span);
-      }
-      this.emit(erased ? `rt.lwrite(${p}, ${rhs}, ${st});` : `rt.lwriteDyn(${p}, ${rhs}, ${st});`);
+      for (const seg of t.path) p = this.lvalueSeg(p, seg, st);
+      this.emit(erased ? `rt.lwrite(${p}, ${hold()}, ${st});` : `rt.lwriteDyn(${p}, ${hold()}, ${st});`);
       return;
     }
     // 复合赋值 lv op= rhs（next/00 §4.2 / next/01 §1.7）：lv 仅定位求值一次
@@ -1993,11 +2028,7 @@ export class JsGen {
       return;
     }
     let p = this.tmp(`rt.place(${c}, ${st})`);
-    for (const seg of t.path) {
-      if (seg.kind === "field") p = this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
-      else if (seg.kind === "index") p = this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
-      else throw new Unsupported("左值中的内建位置调用", seg.span);
-    }
+    for (const seg of t.path) p = this.lvalueSeg(p, seg, st);
     const rhs = this.gp(value).code;
     this.emit(`rt.compoundAssign(${binOp}, ${p}, false, ${rhs}, ${st});`);
   }
@@ -2592,9 +2623,9 @@ export class JsGen {
           const v = this.gv(op.init.value);
           return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st})`), isPlace: false };
         }
-        if (e.head.ctor !== "heap") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
+        if (e.head.ctor !== "heap" && e.head.ctor !== "handle") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
         // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
-        if (e.operand.kind === "ClosureExpr") {
+        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
           const cl = this.closure(e.operand, true);
           return { code: this.tmp(`rt.boxFn(${cl.fn}, ${cl.env ?? "[]"}, ${st})`), isPlace: false };
         }
@@ -2605,6 +2636,8 @@ export class JsGen {
           op.kind === "ConstructExpr" && op.head.kind === "ScalarHead" ? JSON.stringify(op.head.name)
           : op.kind === "ConstructExpr" && op.head.kind === "RecordHead" ? JSON.stringify(nomName(op.head.type))
           : `J.typeName(${v})`;
+        // `new handle T { … }`：句柄表里分配对象，结果是主柄 `handle(own) T`（next/05 §2.1；运行期状态全在 jrt 的句柄表里）
+        if (e.head.ctor === "handle") return { code: this.tmp(`rt.newHandle(${tn}, ${v}, ${st})`), isPlace: false };
         return { code: this.tmp(`rt.box(${tn}, ${v}, ${st})`), isPlace: false };
       }
       default:
@@ -3091,10 +3124,13 @@ export class JsGen {
       case "TypeDyn":
         return `rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`;
       case "TypeRef": {
-        if (r.ctor !== "heap") return null;
+        // `heap T` 之外：句柄与 guard（S2.2-3）。字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)`），
+        // 类型指纹与布局由模板经 typeQuery 求（求不出时读取处报不可执行，不给兜底值）
+        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
-        return `rt.dictOfInst("heap", [${inn}], ${st}${al}${tm(null)})`;
+        const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+        return `rt.dictOfInst(${JSON.stringify(head)}, [${inn}], ${st}${al}${tm(null)})`;
       }
       default:
         return null;

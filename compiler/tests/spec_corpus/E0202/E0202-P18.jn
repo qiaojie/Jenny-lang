@@ -1,0 +1,55 @@
+// case: E0202-P18
+// spec: next/05 §4.2、§2.6（S2.2-3 Batch 1）：guard 装在结构体 / 枚举 / 数组 / Vec 里，随宿主在作用域出口析构并解锁恰好一次——宿主离开之后同一主柄的 `get_mut` 成功（能区分“解了”与“没解”）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct Hold { slot: borrow S, n: i64 }
+enum Eg { A(borrow S), B }
+@safe("guard 只活在本函数内")
+fn inStruct(o: handle(own) S) -> i64 ! HandleError {
+  val h: Hold = Hold { slot: o.get()?, n: 1 }
+  assert(h.n == 1)
+  return 0
+}
+@safe("guard 只活在本函数内")
+fn inEnum(o: handle(own) S) -> i64 ! HandleError {
+  val e: Eg = Eg.A(o.get()?)
+  match e {
+    Eg.A(g) -> assert(g.v > 0)
+    Eg.B -> assert(false)
+  }
+  return 0
+}
+@safe("guard 只活在本函数内")
+fn inArray(o: handle(own) S) -> i64 ! HandleError {
+  val g1: borrow S = o.get()?
+  val g2: borrow S = o.get()?
+  val a: [2]borrow S = [own g1, own g2]
+  assert(a[0].v + a[1].v == 2 * o.get()?.v)
+  return 0
+}
+@safe("guard 只活在本函数内")
+fn inVec(o: handle(own) S) -> i64 ! HandleError {
+  var v: Vec<borrow S> = Vec.new()
+  v.push(o.get()?)
+  assert(v.len() == 1)
+  return 0
+}
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+fn run() {
+  val o: handle(own) S = new handle S { v: 2 }
+  assert((inStruct(o) catch 0) == 0)
+  assert((after(o) catch -1) == 3)
+  assert((inEnum(o) catch 0) == 0)
+  assert((after(o) catch -1) == 4)
+  assert((inArray(o) catch 0) == 0)
+  assert((after(o) catch -1) == 5)
+  assert((inVec(o) catch 0) == 0)
+  assert((after(o) catch -1) == 6)
+}

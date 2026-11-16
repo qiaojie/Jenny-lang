@@ -1,0 +1,40 @@
+// case: E0202-P19
+// spec: next/05 §1.2 第 4、7 条（S2.2-3 Batch 1，C15 成对探针）：失效弱柄经命名槽位观测与经临时值观测，返回结果一致——\`get\` 得 Invalid、\`is_borrowed()\` 得 false、\`==\` 与 null 同判；锁的是“语义不依赖写回时机”（写回本身对程序不可观察，由 jrt 单元测试的内部状态断言锁）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn peek(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.v
+}
+fn mkstale() -> handle S {
+  val o: handle(own) S = new handle S { v: 1 }
+  return o.weak()
+}
+fn named() -> i64 {
+  val w: handle S = mkstale()
+  val a: bool = w.is_borrowed()
+  val b: i64 = peek(w) catch -1
+  val c: i64 = peek(w) catch -1
+  assert(!a)
+  return b + c
+}
+fn viaTemp() -> i64 {
+  val a: bool = mkstale().is_borrowed()
+  val b: i64 = peek(mkstale()) catch -1
+  val c: i64 = peek(mkstale()) catch -1
+  assert(!a)
+  return b + c
+}
+fn eqNull() -> bool {
+  val n: handle S = null
+  val w: handle S = mkstale()
+  return w == n
+}
+fn run() {
+  assert(named() == -2)
+  assert(viaTemp() == -2)
+  assert(eqNull())
+}

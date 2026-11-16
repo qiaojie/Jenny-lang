@@ -72,7 +72,7 @@ export class StepLimit extends Error {}
 // 资源与存储单元
 // ---------------------------------------------------------------------------
 
-export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node" | "stackbuf";
+export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node" | "stackbuf" | "guard" | "hobj";
 
 export class Res {
   readonly id: number;
@@ -208,6 +208,30 @@ export interface HfnV {
   readonly fn: (...args: Value[]) => Value;
   readonly env: Cell[];
 }
+/**
+ * 句柄值（next/05 §1.1；RF-1、RF-2）：主柄 `handle(own) T` 带 `own`，弱柄 `handle T` 不带；`idx` 是句柄表项序号，`gen` 是取得时的代际号，
+ * `tid` 是句柄静态类型对应的类型指纹（RF-3，观测时与表项的类型比较）。空弱柄是 JS `null`，不是 HandleV
+ */
+export interface HandleV {
+  readonly k: "handle";
+  readonly own: boolean;
+  readonly idx: number;
+  readonly gen: number;
+  readonly tid: bigint;
+}
+/**
+ * guard 值（`borrow T` / `borrow(mut) T`，next/05 §4）：自带一个资源 `res`，解锁就是它的析构动作（§2.6）。`at` 是指向被借对象的位置引用（RF-4）；
+ * `idx` / `gen0` 是句柄通道的表项序号与取得时的代际快照（只用于内部自校验，FC-1）。
+ */
+export interface GuardV {
+  readonly k: "guard";
+  readonly chan: "handle";
+  readonly mode: "read" | "mut";
+  readonly res: Res;
+  readonly at: Loc;
+  readonly idx: number;
+  readonly gen0: number;
+}
 /** 泛型实例化类型字典与见证字典（next/01 §3.2 JnTypeDict / §3.4 JnWitnessDict 的参考执行形态） */
 export interface TypeDict {
   readonly k: "tdict";
@@ -252,6 +276,8 @@ export type Value =
   | CharV
   | ResV
   | HfnV
+  | HandleV
+  | GuardV
   | TypeDict
   | ((...args: never[]) => unknown);
 
@@ -412,6 +438,40 @@ const STACK_ALLOC_CAP = 1 << 22;
 // 运行时
 // ---------------------------------------------------------------------------
 
+/** `Runtime` 构造选项：全部只用于测试与 CLI 开关，语料和差分工具不开放 `genCap` / `borrowCap`（J1、J3） */
+export interface RuntimeOptions {
+  readonly strict?: boolean;
+  readonly genCap?: number;
+  readonly borrowCap?: number;
+}
+
+/** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
+export interface MinorEvent {
+  readonly kind: "HANDLE_DESTROY_WITH_LIVE_GUARD";
+  readonly idx: number;
+  readonly gen: number;
+  readonly site: string;
+  readonly lockSites: readonly string[];
+}
+
+/** 句柄表项（next/05 §2.1）：对象单独分配、不移动，表可扩容；guard 解锁时经 `idx` 重新定位 */
+interface HandleEntry {
+  cell: Cell | null;
+  obj: Res | null;
+  gen: number;
+  typeId: bigint;
+  typeName: string;
+  /** 0 无借用，> 0 读者数，-1 写者 */
+  borrow: number;
+  state: "Free" | "Live" | "Deferred" | "Retired";
+  lockSites: string[];
+}
+interface HandleTable {
+  readonly entries: HandleEntry[];
+  /** 空闲表项序号，升序复用（确定性，§3.2） */
+  readonly free: number[];
+}
+
 export class Runtime {
   private nextId = 1;
   private readonly res: Res[] = [];
@@ -457,8 +517,26 @@ export class Runtime {
     this.typeQuery = q;
   }
 
-  constructor(budget = 1_000_000) {
+  /** 严格模式（J1）：轻微级事件按可恢复级处置（抛 Fault）；默认关 */
+  private readonly strict: boolean;
+  /** 代际号上限：到上限的表项退役、永不复用（next/05 §2.2；J3，只给 jrt 单元测试调小） */
+  private readonly genCap: number;
+  /** 读者数上限（next/05 §3.1 第 1 条；J3，只给 jrt 单元测试调小） */
+  private readonly borrowCap: number;
+  /** 句柄表：第一次 `new handle` 才创建（S-17，无全民税） */
+  private htab: HandleTable | null = null;
+  /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
+  readonly minorEvents: MinorEvent[] = [];
+
+  constructor(budget = 1_000_000, opts: RuntimeOptions = {}) {
     this.budget = budget;
+    this.strict = opts.strict ?? false;
+    this.genCap = opts.genCap ?? 0xffff_ffff;
+    this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
+    this.errors.set("HandleError", {
+      Invalid: { msg: "句柄为空、已失效或类型不符", rec: null },
+      Borrowed: { msg: "借用冲突：读借用遇写者，或写借用遇任何非零计数", rec: null },
+    });
     this.types.set("Range", { fields: ["start", "end"], hook: null });
     this.types.set("RangeInclusive", { fields: ["start", "end"], hook: null });
     this.errors.set("BoundsError", { OutOfBounds: { msg: "索引或切片区间越界", rec: null } });
@@ -532,6 +610,229 @@ export class Runtime {
 
   get stepCount(): number {
     return this.steps;
+  }
+
+  // ---- 句柄表与 guard（next/05 §1.2、§2；设计卡 S2.2-3 §2.3～§2.6） ---------------------
+
+  /** 内部断言：运行期自身的不变量被破坏（FC-1、FC-7、FC-2、FC-3），不是程序的违例；`run.ts` 不归类、直接中止 */
+  private assertion(msg: string): never {
+    throw new Error(`jrt 内部断言：${msg}`);
+  }
+
+  /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
+  newHandle(typeName: string, v: Value, site: string): HandleV {
+    const t = (this.htab ??= { entries: [], free: [] });
+    const tid = this.typeId(typeName);
+    let idx: number;
+    let e: HandleEntry;
+    const reuse = t.free.shift();
+    if (reuse !== undefined) {
+      idx = reuse;
+      e = t.entries[idx]!;
+    } else {
+      idx = t.entries.length;
+      e = { cell: null, obj: null, gen: 0, typeId: tid, typeName, borrow: 0, state: "Free", lockSites: [] };
+      t.entries.push(e);
+    }
+    e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, v, "alive", true, site);
+    e.obj = this.newRes("hobj", typeName, site);
+    e.typeId = tid;
+    e.typeName = typeName;
+    e.borrow = 0;
+    e.state = "Live";
+    e.lockSites = [];
+    return { k: "handle", own: true, idx, gen: e.gen, tid };
+  }
+
+  /** 主柄 `.weak()`：只复制 `{ idx, gen }`，不访问表（§1.4 第 1 条） */
+  private weakOf(h: HandleV): HandleV {
+    return { k: "handle", own: false, idx: h.idx, gen: h.gen, tid: h.tid };
+  }
+
+  /** 句柄指向的表项；`idx` 越界（伪造）或空表按失效处理（FC-11） */
+  private entryOf(h: HandleV): HandleEntry | null {
+    return this.htab?.entries[h.idx] ?? null;
+  }
+
+  /** 句柄是否有效：表项 `Live`、代际一致、类型一致（S-8） */
+  private handleValid(h: HandleV): boolean {
+    const e = this.entryOf(h);
+    return e !== null && e.state === "Live" && e.gen === h.gen && e.typeId === h.tid;
+  }
+
+  /**
+   * C15 规范化写回（next/05 §1.2 第 1、4 条）：把接收者槽位的失效弱柄换成 `null`。它是内部原语，**不经过任何用户写入路径**：
+   * 不调 `store` / `lwrite` / `assign`，不析构旧值（弱柄是 trivial），不 `gen++`（否则指向同一槽位的合法位置引用会被误判 `STALE_REF`）。
+   * 写回不改变任何可观察结果（S-7 第 7 条），所以对后面的写入关口也必须不可见。接收者不是位置（右值）时无槽位可写
+   */
+  private normalizeWeakSlot(recv: Value): void {
+    if (!isLoc(recv)) return;
+    let l: Loc = recv;
+    // 只读形参的槽里存的是调用方槽位的位置引用：写回落在被观测的那个槽位上，不是形参自己的槽（逐槽位规范化，S-7 第 4 条）
+    for (let hops = 0; hops < 64; hops++) {
+      if (l.cell.dead || l.cell.state !== "alive") return;
+      let cur: Value = l.cell.value;
+      for (const f of l.path) cur = this.field(cur, f, "<规范化>");
+      if (!isLoc(cur)) break;
+      l = cur;
+    }
+    if (l.cell.dead || l.cell.state !== "alive") return;
+    if (l.path.length === 0) {
+      l.cell.value = null;
+      return;
+    }
+    let host: Value = l.cell.value;
+    for (const f of l.path.slice(0, -1)) host = this.field(host, f, "<规范化>");
+    const last = l.path[l.path.length - 1] ?? "";
+    const b = this.deref(host, "<规范化>");
+    if (b !== null && typeof b === "object" && "k" in b && b.k === "enum") b.p[Number(last)] = null;
+    else this.recOf(b, "<规范化>").f[last] = null;
+  }
+
+  /**
+   * `get` / `get_mut`（next/05 §2.3）：先校验、后改状态，失败不加计数、不产生 guard（S-8）。
+   * 弱柄失效 → 接收者槽位规范化后 `Invalid`；主柄校验失败而表是 `Open`（S-9 说不可能）→ 内部断言（FC-7）
+   */
+  private handleGet(recv: Value, h: HandleV | null, mut: boolean, site: string): Value {
+    if (h === null) return this.err(this.enumv("HandleError", "Invalid", []));
+    const e = this.entryOf(h);
+    if (e !== null && e.typeId !== h.tid) {
+      // 类型不符（FC-10）：与 gen 失配同口径，Invalid
+      if (!h.own) this.normalizeWeakSlot(recv);
+      return this.err(this.enumv("HandleError", "Invalid", []));
+    }
+    if (!this.handleValid(h)) {
+      if (h.own) this.assertion(`主柄 ${h.idx}#${h.gen} 校验失败而句柄表是 Open（next/05 §2.3 错误面：主柄存活时不会得到 Invalid） @${site}`);
+      this.normalizeWeakSlot(recv);
+      return this.err(this.enumv("HandleError", "Invalid", []));
+    }
+    const ent = e!;
+    // 借用冲突：读遇写者、写遇任何非零计数
+    if (mut ? ent.borrow !== 0 : ent.borrow === -1) return this.err(this.enumv("HandleError", "Borrowed", []));
+    if (!mut && ent.borrow >= this.borrowCap) {
+      throw new Fault("BORROW_COUNT_OVERFLOW", `句柄 ${h.idx} 的读者数已达上限 ${this.borrowCap}`, site);
+    }
+    ent.borrow = mut ? -1 : ent.borrow + 1;
+    ent.lockSites.push(site);
+    const cell = ent.cell!;
+    const at: Loc = { k: "loc", cell, gen: cell.gen, path: [] };
+    const g: GuardV = {
+      k: "guard",
+      chan: "handle",
+      mode: mut ? "mut" : "read",
+      res: this.newRes("guard", `${mut ? "borrow(mut)" : "borrow"} ${ent.typeName}`, site),
+      at,
+      idx: h.idx,
+      gen0: ent.gen,
+    };
+    return this.ok(g);
+  }
+
+  /** `is_borrowed()`：主柄 `borrow != 0`；弱柄有效且 `borrow != 0`，空或失效先规范化再返回假（§2.2 查询） */
+  private handleIsBorrowed(recv: Value, h: HandleV | null): boolean {
+    if (h === null) return false;
+    if (!this.handleValid(h)) {
+      if (h.own) this.assertion(`主柄 ${h.idx}#${h.gen} 校验失败而句柄表是 Open`);
+      this.normalizeWeakSlot(recv);
+      return false;
+    }
+    return this.entryOf(h)!.borrow !== 0;
+  }
+
+  /** 句柄方法分派：按值种类（HandleV 或空弱柄 null），不按语法形状 */
+  private handleBuiltin(recv: Value, base: Value, name: string, args: readonly Value[], site: string): Value {
+    const h = base === null ? null : (base as HandleV);
+    switch (name) {
+      case "get":
+        return this.handleGet(recv, h, false, site);
+      case "get_mut":
+        return this.handleGet(recv, h, true, site);
+      case "is_borrowed":
+        return this.handleIsBorrowed(recv, h);
+      case "weak":
+        // 只主柄有 weak()；空值不是主柄
+        if (h === null || !h.own) throw new TypeConfusion(`jrt：弱柄 / 空值没有 weak() @${site}`);
+        return this.weakOf(h);
+      default:
+        void args;
+        return this.assertion(`handleBuiltin 收到非句柄方法 ${name} @${site}`);
+    }
+  }
+
+  /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
+  private dropMainHandle(h: HandleV, site: string): void {
+    const e = this.entryOf(h);
+    if (e === null || e.gen !== h.gen || e.state !== "Live") {
+      throw new Violation("DOUBLE_DROP", `主柄 ${h.idx}#${h.gen} 的对象已析构（主柄被复制后析构了两次）`, site);
+    }
+    if (e.borrow !== 0) {
+      // 有存活 guard：先记事件（严格模式改抛，先于任何状态改动），再 gen++、进入 Deferred；已有 guard 继续有效，读写的是完好的对象
+      const ev: MinorEvent = { kind: "HANDLE_DESTROY_WITH_LIVE_GUARD", idx: h.idx, gen: h.gen, site, lockSites: [...e.lockSites] };
+      if (this.strict) {
+        throw new Fault("HANDLE_DESTROY_WITH_LIVE_GUARD", `主柄 ${h.idx}#${h.gen} 析构时仍有存活 guard（取得于 ${e.lockSites.join("、")}）`, site);
+      }
+      this.minorEvents.push(ev);
+      e.gen++;
+      e.state = "Deferred";
+      return;
+    }
+    e.gen++;
+    this.finishHandleDestroy(e, h.idx, site);
+  }
+
+  /** 合成析构、释放对象、归还表项（`gen` 已递增）；到 `genCap` 退役，永不复用（S-6） */
+  private finishHandleDestroy(e: HandleEntry, idx: number, site: string): void {
+    const cell = e.cell!;
+    const obj = e.obj!;
+    e.state = "Free";
+    if (cell.state === "alive") this.dropValue(cell.value, site);
+    cell.state = "moved";
+    cell.dead = true;
+    cell.gen++;
+    this.release(obj, "hobj", site);
+    e.cell = null;
+    e.obj = null;
+    e.borrow = 0;
+    e.lockSites = [];
+    if (e.gen >= this.genCap) {
+      e.state = "Retired";
+    } else {
+      const free = this.htab!.free;
+      free.push(idx);
+      free.sort((a, b) => a - b);
+    }
+  }
+
+  /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
+  private dropGuard(g: GuardV, site: string): void {
+    this.release(g.res, "guard", site);
+    const e = this.htab?.entries[g.idx];
+    if (e === undefined) this.assertion(`guard 的表项 ${g.idx} 不存在`);
+    if (g.mode === "read") {
+      if (e.borrow <= 0) this.assertion(`读 guard 解锁时计数为 ${e.borrow}`);
+      e.borrow--;
+    } else {
+      if (e.borrow !== -1) this.assertion(`写 guard 解锁时计数为 ${e.borrow}（应为 -1）`);
+      e.borrow = 0;
+    }
+    if (e.gen < g.gen0) this.assertion(`guard 的代际快照 ${g.gen0} 大于表项代际 ${e.gen}`);
+    if (e.borrow === 0 && e.state === "Deferred") this.finishHandleDestroy(e, g.idx, site);
+  }
+
+  /** 驱动用（`run.ts` 自动驱动，§2.10）：对主柄取一个读 / 写 guard；校验失败是驱动自己的错，抛内部断言 */
+  sampleGuard(h: HandleV, mut: boolean, site: string): Value {
+    const r = this.handleGet(h, h, mut, site);
+    if (!isRes(r) || !r.ok) this.assertion(`驱动取 guard 失败 @${site}`);
+    return r.v;
+  }
+
+  /** 弱柄 `==`：两边各自先判有效（失效按空），再比 `{ idx, gen }`；不写回（`eq` 收到的是值，S-7 第 7 条） */
+  private handleEq(a: Value, b: Value): boolean {
+    const norm = (x: Value): HandleV | null => (isHandleV(x) && this.handleValid(x) ? x : null);
+    const na = norm(a);
+    const nb = norm(b);
+    if (na === null || nb === null) return na === nb;
+    return na.idx === nb.idx && na.gen === nb.gen;
   }
 
   // ---- 资源 ------------------------------------------------------------------
@@ -866,6 +1167,8 @@ export class Runtime {
         return v.cell.value;
       }
       if (v.k === "loc") return this.deref(this.lread(v, site), site);
+      // guard 透明投射（§2.2）：字段读取、方法调用取接收者值、写入下钻都穿过 guard 落在被借对象上
+      if (v.k === "guard") return this.deref(this.lread(v.at, site), site);
     }
     return v;
   }
@@ -1197,6 +1500,9 @@ export class Runtime {
         return "char";
       case "hfn":
         return "fn";
+      case "handle":
+      case "guard":
+        return null;
       case "view":
         return d.sb !== null ? "str" : "[]";
       default:
@@ -1344,8 +1650,22 @@ export class Runtime {
           }
         }
         return;
+      case "handle":
+        // 弱柄不拥有；主柄析构走 §2.5 协议
+        if (v.own) this.dropMainHandle(v, site);
+        return;
+      case "guard":
+        this.dropGuard(v, site);
+        return;
+      case "view":
+      case "loc":
+      case "int":
+      case "char":
+      case "tdict":
+        return; // 视图、位置引用、整数、字符、类型字典：不拥有
       default:
-        return; // 视图、位置引用、闭包、类型字典：不拥有
+        // FC-2：认不出的值种类不静默吞掉（现状的 default: return 会让新种类漏析构）
+        return this.assertion(`dropValue 遇到未知值种类 ${describe(v)} @${site}`);
     }
   }
 
@@ -1944,6 +2264,12 @@ export class Runtime {
   /** 类型边界定型：字面量取声明位宽并检查范围；整数到浮点按值转换 */
   coerce(v: Value, ty: string | null, site: string): Value {
     if (ty === null) return v;
+    // FC-9：声明为 `borrow T` / `borrow(mut) T` 的绑定与形参只收 guard（`E0326` 绕过、gen 漏处理 `RcheckGuard` 时的失败关闭）
+    if (ty === "guard") {
+      const x = isLoc(v) ? this.lread(v, site) : v;
+      if (!isGuard(x)) throw new TypeConfusion(`jrt：borrow 位置收到 ${describe(x)}，不是 guard @${site}`);
+      return v;
+    }
     if (isIntTy(ty) && isInt(v)) return this.int(this.fit(v.v, ty, site), ty);
     if ((ty === "f32" || ty === "f64") && isInt(v)) return ty === "f32" ? Math.fround(Number(v.v)) : Number(v.v);
     // S1.6 B2：标量边界独立定型（不依赖检查器）：bool 与数值互不相容
@@ -2178,6 +2504,8 @@ export class Runtime {
     const b = this.val(b0, site);
     // Result 不能直接参与比较：须先 ? / catch 解包（core/04 §4）
     if (isRes(a) || isRes(b)) throw new TypeConfusion(`jrt：Result 未解包就参与比较 @${site}`);
+    // 弱柄判等：失效按空，再比 { idx, gen }
+    if (isHandleV(a) || isHandleV(b)) return this.handleEq(a, b);
     if (a === null || b === null || a === undefined || b === undefined) return a === b;
     if (isInt(a) && isInt(b)) return a.v === b.v;
     if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);
@@ -3010,8 +3338,8 @@ export class Runtime {
     if (sel !== null) {
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
-      // heap T 接收者自动脱壳一层：位置改指堆块内容
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : recv;
+      // heap T 接收者自动脱壳一层：位置改指堆块内容；guard 接收者同处取 `g.at`（经 guard 的透明投射，§2.2）
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site) : isGuard(v0) ? v0.at : recv;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
@@ -3100,6 +3428,10 @@ export class Runtime {
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const a0 = args[0];
+    // 句柄方法按值种类分派：HandleV，或空弱柄（`null`）上的观测方法（`eq` 走下面的通用判等）
+    if (HANDLE_METHODS.has(name) && (isHandleV(base) || (base === null && name !== "weak"))) {
+      return this.handleBuiltin(recv, base, name, args, site);
+    }
     // Eq.eq / Ord.cmp / Hash.hash 内建与合成方法分派（next/01 §1.2）
     if (name === "eq" && args.length === 1) {
       return this.eq(recv, a0, site);
@@ -3724,7 +4056,10 @@ export class Runtime {
       case "box":
       case "vec":
       case "slotbuf":
+      case "guard":
         return "unique";
+      case "handle":
+        return v.own ? "unique" : "trivial";
       case "rec": {
         if (v.res !== null) return "unique";
         return combine(Object.values(v.f).map((x) => this.storage(x)));
@@ -3735,8 +4070,17 @@ export class Runtime {
         if (this.errors.has(v.t) && c !== "trivial") return "unique";
         return c;
       }
-      default:
+      case "view":
+      case "loc":
+      case "int":
+      case "char":
+      case "res":
+      case "hfn":
+      case "tdict":
         return "trivial";
+      default:
+        // FC-3：认不出的值种类不默认按 trivial
+        return this.assertion(`storage 遇到未知值种类 ${describe(v)}`);
     }
   }
 
@@ -3971,6 +4315,17 @@ function isRes(v: Value): v is ResV {
 
 function isChar(v: Value): v is CharV {
   return v !== null && typeof v === "object" && "k" in v && v.k === "char";
+}
+
+/** 句柄方法闭集（`builtins.gen.ts` 的 `STAGE2_HANDLE_METHODS` 去掉 `eq`，`eq` 走通用判等）；其余方法名（`take`、`cmp` …）按值种类落回通用内建 */
+const HANDLE_METHODS = new Set(["get", "get_mut", "is_borrowed", "weak"]);
+
+function isHandleV(v: Value): v is HandleV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "handle";
+}
+
+function isGuard(v: Value): v is GuardV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "guard";
 }
 
 function isBox(v: Value): v is Box {

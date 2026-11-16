@@ -1,0 +1,31 @@
+// case: E0202-P16
+// spec: next/05 §2.2 第 2 条、§3.2（S2.2-3 Batch 1，`p08` 形态）：容器清空撞存活 guard——主柄析构进入 Deferred（记轻微事件、不报错），guard 仍读到完好的原值，guard 归还时补做析构（无泄漏、无重复析构）；无 guard 时同一写法立即析构
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn peek(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.v
+}
+fn deferred() -> i64 ! HandleError {
+  var v: Vec<handle(own) S> = Vec.new()
+  val n: handle(own) S = new handle S { v: 3 }
+  v.push(own n)
+  val g: borrow S = v[0].get()?
+  v.clear()
+  return g.v
+}
+fn immediate() -> i64 ! HandleError {
+  var v: Vec<handle(own) S> = Vec.new()
+  val n: handle(own) S = new handle S { v: 3 }
+  val w: handle S = n.weak()
+  v.push(own n)
+  v.clear()
+  return peek(w) catch -1
+}
+fn run() {
+  assert((deferred() catch 0) == 3)
+  assert((immediate() catch -2) == -1)
+}

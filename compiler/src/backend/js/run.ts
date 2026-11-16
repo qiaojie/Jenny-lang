@@ -13,6 +13,7 @@ import {
   Fault,
   isInt,
   Runtime,
+  type RuntimeOptions,
   StepLimit,
   TestFail,
   TypeConfusion,
@@ -95,6 +96,10 @@ export interface TestOutcome {
   readonly name: string;
   readonly kind: "pass" | "fail" | "violation" | "leak" | "fault" | "unrunnable" | "timeout" | "illtyped";
   readonly detail: string;
+  /** `kind === "fault"` 时的故障名（core/04 §7，如 `BORROW_COUNT_OVERFLOW`）；`detail` 里是同一个名字加说明 */
+  readonly fault?: string;
+  /** 本次运行记录的轻微级事件条数（`HANDLE_DESTROY_WITH_LIVE_GUARD` 等，core/04 §7.2：记录、继续执行）；0 条时省略。不改变 `pass` 判定（J2） */
+  readonly minor?: number;
   /**
    * 台账 D103：违例是 `READ_UNINIT`，且这次运行在违例之前调过外部函数桩（`rt.extern`，返回 `undefined`）。桩的结果不是抽象机里真实存在的值，
    * 读它报未初始化是桩的产物，不是程序的内存违例；差分工具（`corpus.ts` 的 `isBad`）据此把这次运行归入“未验证”。`kind` 仍是 `violation`
@@ -111,13 +116,13 @@ export interface Loaded {
   readonly unsupported: readonly string[];
 }
 
-export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: LoadedPackage | null = null): Loaded {
+export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: LoadedPackage | null = null, opts: RuntimeOptions = {}): Loaded {
   const { code, unsupported, typeQuery } = generateJs(inputs, pkg);
   const install = runInNewContext(`(function () {\n${code}\n})()`, {}) as (
     rt: Runtime,
     j: typeof J,
   ) => { fns: Record<string, (...args: Value[]) => Value>; tests: { name: string; fn: () => Value; site: string }[] };
-  const rt = new Runtime(budget);
+  const rt = new Runtime(budget, opts);
   // R9-B2：字典布局 / typeid 与静态 sizeof/alignof/typeid 共用同一组查询函数
   rt.setTypeQuery(typeQuery);
   rt.enter(); // 全局作用域（调用实参的临时与驱动绑定）
@@ -126,8 +131,15 @@ export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: Loade
   return { rt, fns: m.fns, tests: Array.from(m.tests, (t) => ({ ...t })), code, unsupported };
 }
 
-/** 执行一个零参函数并归类（蓝图测试与驱动共用） */
+/** 执行一个零参函数并归类（蓝图测试与驱动共用）；本次运行记录的轻微级事件条数附在结果里（J2） */
 export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
+  const before = ld.rt.minorEvents.length;
+  const o = runOneInner(ld, name, fn);
+  const minor = ld.rt.minorEvents.length - before;
+  return minor > 0 ? { ...o, minor } : o;
+}
+
+function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const rt = ld.rt;
   const mark = rt.mark();
   const externBefore = rt.externCalls;
@@ -142,7 +154,7 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
       const viaExtern = e.kind === "READ_UNINIT" && rt.externCalls > externBefore;
       return viaExtern ? { name, kind: "violation", detail: e.message, viaExtern: true } : { name, kind: "violation", detail: e.message };
     }
-    if (e instanceof Fault) return { name, kind: "fault", detail: e.message };
+    if (e instanceof Fault) return { name, kind: "fault", detail: e.message, fault: e.fault };
     if (e instanceof TestFail) return { name, kind: "fail", detail: e.message };
     if (e instanceof StepLimit) return { name, kind: "timeout", detail: e.message };
     if (e instanceof TypeConfusion) return { name, kind: "illtyped", detail: e.message };
@@ -150,7 +162,7 @@ export function runOne(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     // `instanceof RangeError` 判不出来（同下面的 ReferenceError），按名字判
     const errName = (e as { name?: unknown } | null)?.name;
     if ((e instanceof RangeError || errName === "RangeError") && /call stack/.test(String((e as { message?: unknown }).message))) {
-      return { name, kind: "fault", detail: "STACK_OVERFLOW: 调用栈溢出" };
+      return { name, kind: "fault", detail: "STACK_OVERFLOW: 调用栈溢出", fault: "STACK_OVERFLOW" };
     }
     // S1.6：`val a = a` 这类自引用读到未初始化的 JS 绑定：与未声明名字同类，归不可执行，不算干净
     // 生成代码跑在 vm 上下文里，异常来自另一 realm，只能按名字判
@@ -277,6 +289,20 @@ function substTy(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
   }
 }
 
+/** `handle T` / `handle(own) T` / `borrow T` / `borrow(mut) T` 的样本值 */
+function sampleHandleLike(rt: Runtime, t: Extract<TypeExpr, { kind: "TypeRef" }>, d: Decls, depth: number, variant: number): Value {
+  const own = t.ctor === "handle" && t.params.includes("own");
+  // 组 1 的弱柄给空值（与 `T?` 的 null 组同一轮换）
+  if (t.ctor === "handle" && !own && variant % VARIANTS === 1) return null;
+  const inner = t.inner.kind === "TypeName" && t.inner.path.length === 1 ? driverTypeName(t.inner) : "?";
+  const main = rt.newHandle(inner, sampleValue(rt, t.inner, d, depth + 1, variant), DS);
+  if (own) return main;
+  // 主柄由驱动作用域持有（先登记、后析构：之后登记的 guard 先于它析构）
+  rt.decl("<句柄主柄>", main, true, DS);
+  if (t.ctor === "handle") return rt.call(main, "weak", [], DS);
+  return rt.sampleGuard(main, t.params.includes("mut"), DS);
+}
+
 export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0, variant = 0): Value {
   if (t === null) throw new NoDriver("形参无类型");
   if (depth > 6) throw new NoDriver("类型嵌套过深（可能递归）");
@@ -298,7 +324,9 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
       if (n === "Vec") {
         // 两个元素：驱动的整数默认取 1，下标 1 落在界内
         const v = rt.vec("?", DS, args.length > 0 ? [sampleDict(rt, args[0]!, d)] : undefined);
-        const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
+        // 句柄 / guard 元素的容器至少一个元素：空容器上 `hs[k].get()?` 之类的下标取元素只会越界，观察不到句柄通道的任何后果（S2.2-3 §8 `E0345-P61`）
+        const handleElem = args[0]?.kind === "TypeRef" && (args[0].ctor === "handle" || args[0].ctor === "borrow");
+        const len = Math.max([2, 0, 3, 1][variant % VARIANTS] ?? 2, handleElem ? 1 : 0);
         for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1, variant), DS);
         return v;
       }
@@ -324,6 +352,9 @@ export function sampleValue(rt: Runtime, t: TypeExpr | null, d: Decls, depth = 0
     case "TypeNullable":
       return variant % VARIANTS === 1 ? null : sampleValue(rt, t.inner, d, depth + 1, variant);
     case "TypeRef":
+      // 句柄与 guard（next/05，S2.2-3 §2.10）：驱动在自己的作用域里建样本对象，持有主柄；弱柄传 `.weak()`，guard 取自主柄。
+      // 驱动作用域退出时逆序析构（guard 先、主柄后），泄漏检查照常覆盖
+      if (t.ctor === "handle" || t.ctor === "borrow") return sampleHandleLike(rt, t, d, depth, variant);
       if (t.ctor !== "heap") throw new NoDriver(`${t.ctor} 类型（vnext）`);
       if (t.inner.kind === "TypeFn") {
         const f = sampleValue(rt, t.inner, d, depth + 1, variant) as (...args: Value[]) => Value;

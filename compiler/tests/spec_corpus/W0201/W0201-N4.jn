@@ -3,7 +3,6 @@
 // expect: W0201
 // mode: run
 // milestone: M5
-// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
 
 struct Session { user_id: i64 }
 fn cap(h: handle Session) -> i64 ! HandleError {

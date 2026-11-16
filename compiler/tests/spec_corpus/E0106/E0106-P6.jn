@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
 
 struct In { n: i64 }
 struct S { v: i64, arr: [3]i64, i: In, slot: heap In }
@@ -12,7 +11,7 @@ fn viaWeak(h: handle S) -> void ! HandleError { h.get_mut()?.v = 3 }
 fn viaOwner(o: handle(own) S) -> void ! HandleError { o.get_mut()?.v = 3 }
 fn compound(h: handle S) -> void ! HandleError { h.get_mut()?.v += 4 }
 fn nested(h: handle S) -> void ! HandleError { h.get_mut()?.i.n = 5 }
-fn indexed(h: handle S, k: i64) -> void ! HandleError { h.get_mut()?.arr[k] = 6 }
+fn indexed(h: handle S) -> void ! HandleError { h.get_mut()?.arr[1] = 6 }
 fn moveIn(h: handle S, own x: heap In) -> void ! HandleError { h.get_mut()?.slot = own x }
 fn viaField(x: W) -> void ! HandleError { x.h.get_mut()?.v = 7 }
 fn viaVec(hs: Vec<handle S>, k: i64) -> void ! HandleError { hs[k].get_mut()?.v = 8 }

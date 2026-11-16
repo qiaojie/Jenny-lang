@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 // vnext: true
-// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
+// exec: skip `async` 未进参考执行（`gen.ts` 没有 `AwaitExpr`），检查器零诊断即可
 
 struct Session { user_id: i64 }
 async fn tick() -> void ! AnyError {}

@@ -1267,4 +1267,180 @@ test("D103：不笼统放宽 READ_UNINIT——没调过桩的 READ_UNINIT、调�
   assert.equal(isBad(later), true);
 });
 
+
+// ---- S2.2-3 Batch 1：句柄通道（设计卡 §2.6、§7.2 guard 出口 × 持有形态） ------------------
+
+/** 句柄测试共用的声明：对象 S、装 guard 的结构体 / 枚举、总是失败的函数、取写借用并改值的函数 */
+const H_PRELUDE = `struct S { v: i64 }
+struct Hold { slot: borrow S, n: i64 }
+enum Eg { A(borrow S), B }
+fn failing() -> i64 ! HandleError { raise HandleError.Invalid }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+`;
+
+const H_HOLDERS: readonly { id: string; hold: string; ty: string; kill: string | null }[] = [
+  { id: "local", hold: "val h: borrow S = o.get()?", ty: "borrow S", kill: "drop h" },
+  { id: "temp", hold: "val n0: i64 = o.get()?.v", ty: "i64", kill: null },
+  { id: "field", hold: "val h: Hold = Hold { slot: o.get()?, n: 1 }", ty: "Hold", kill: "drop h" },
+  { id: "enum", hold: "val h: Eg = Eg.A(o.get()?)", ty: "Eg", kill: "drop h" },
+  { id: "array", hold: "val h: [1]borrow S = [o.get()?]", ty: "[1]borrow S", kill: "drop h" },
+  { id: "vec", hold: "var h: Vec<borrow S> = Vec.new()\n  h.push(o.get()?)", ty: "Vec<borrow S>", kill: "h.clear()" },
+  { id: "closure", hold: "val g0: borrow S = o.get()?\n  val h: fn() -> i64 = fn[g0]() -> i64 { return g0.v }", ty: "fn() -> i64", kill: null },
+];
+
+const H_EXITS: readonly { id: string; wrap: (hold: string, h: { ty: string; kill: string | null }) => string | null }[] = [
+  { id: "blockend", wrap: (hold) => `if true {\n  ${hold}\n  }\n  return 0` },
+  { id: "return", wrap: (hold) => `${hold}\n  return 0` },
+  { id: "propagate", wrap: (hold) => `${hold}\n  val r: i64 = failing()?\n  return r` },
+  { id: "raise", wrap: (hold) => `${hold}\n  raise HandleError.Invalid` },
+  { id: "break", wrap: (hold) => `while true {\n  ${hold}\n  break\n  }\n  return 0` },
+  { id: "continue", wrap: (hold) => `var i: i64 = 0\n  while i < 1 {\n  i = i + 1\n  ${hold}\n  continue\n  }\n  return 0` },
+  { id: "catch", wrap: (hold) => `val r: i64 = failing() catch {\n  ${hold}\n  7\n  }\n  return r` },
+  { id: "drop", wrap: (hold, h) => (h.kill === null ? null : `${hold}\n  ${h.kill}\n  return 0`) },
+  { id: "own", wrap: (hold, h) => (h.kill === null ? null : `${hold}\n  val h2: ${h.ty} = own h\n  return 0`) },
+];
+
+test("句柄 guard 出口 × 持有形态（§7.2）：每个出口解锁恰好一次——之后 get_mut 成功、计数为 0、无泄漏", () => {
+  let cells = 0;
+  for (const h of H_HOLDERS) {
+    for (const x of H_EXITS) {
+      const body = x.wrap(h.hold, h);
+      if (body === null) continue;
+      const src = `${H_PRELUDE}fn cell(o: handle(own) S) -> i64 ! HandleError {\n  ${body}\n}
+fn run() {
+  val o: handle(own) S = new handle S { v: 2 }
+  val r: i64 = cell(o) catch 77
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 3)
+}
+`;
+      const ld = compile(src);
+      const out = run(ld, "run");
+      assert.equal(out.kind, "pass", `${h.id} × ${x.id}：${out.kind} ${out.detail}`);
+      assert.equal(out.minor, undefined, `${h.id} × ${x.id}：不应有轻微事件`);
+      cells += 1;
+    }
+  }
+  assert.equal(cells, 7 * 9 - 2 * 2 - 0, "格数");
+});
+
+test("句柄 guard 出口 × 持有形态：形参（own）持有——被调方各出口解锁", () => {
+  for (const x of H_EXITS) {
+    if (x.id === "drop" || x.id === "own") continue;
+    const body = x.wrap("", { ty: "borrow S", kill: null });
+    const src = `${H_PRELUDE}fn cell(o: handle(own) S, own h: borrow S) -> i64 ! HandleError {\n  ${body}\n}
+fn drive(o: handle(own) S) -> i64 ! HandleError { return cell(o, o.get()?) }
+fn run() {
+  val o: handle(own) S = new handle S { v: 2 }
+  val r: i64 = drive(o) catch 77
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 3)
+}
+`;
+    const ld = compile(src);
+    const out = run(ld, "run");
+    assert.equal(out.kind, "pass", `param × ${x.id}：${out.kind} ${out.detail}`);
+  }
+});
+
+test("句柄通道：主柄析构撞存活 guard → Deferred（轻微事件，读到完好原值，归还时补做析构）；严格模式开 / 关两组（J1、J2）", () => {
+  const src = `${H_PRELUDE}fn deferred() -> i64 ! HandleError {
+  var v: Vec<handle(own) S> = Vec.new()
+  val n: handle(own) S = new handle S { v: 3 }
+  v.push(own n)
+  val g: borrow S = v[0].get()?
+  v.clear()
+  return g.v
+}
+fn run() { assert((deferred() catch 0) == 3) }
+`;
+  const lax = compile(src);
+  const a = run(lax, "run");
+  assert.equal(a.kind, "pass", a.detail);
+  assert.equal(a.minor, 1, "默认模式：记 1 条轻微事件，不改 pass 判定");
+  assert.equal(lax.rt.minorEvents[0]?.kind, "HANDLE_DESTROY_WITH_LIVE_GUARD");
+  // 严格模式：同一程序按可恢复级故障处置
+  const { inputs } = parseSource(src, "t.jn");
+  const strict = load(inputs, undefined, null, { strict: true });
+  const f = strict.fns.run;
+  assert.ok(f !== undefined);
+  const b = runOne(strict, "run", () => f());
+  assert.equal(b.kind, "fault");
+  assert.equal(b.fault, "HANDLE_DESTROY_WITH_LIVE_GUARD");
+});
+
+test("反例运行级验证（§7.4，句柄通道）：NV-5 / NV-6 / NV-7 / NV-8 / NV-10b / NV-11 绕过检查器送进 jrt 的后果", () => {
+  const src = `struct S { v: i64 }
+fn nv5() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  drop o
+  return g.v
+}
+fn mkg() -> borrow S ! HandleError {
+  val o: handle(own) S = new handle S { v: 6 }
+  val g: borrow S = o.get()?
+  return g
+}
+fn nv6() -> i64 ! HandleError {
+  val g: borrow S = mkg()?
+  return g.v
+}
+fn nv7() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  val g2: borrow S = g
+  return g2.v
+}
+fn nv8() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  val g2: borrow S = own g
+  return g.v
+}
+fn nv10b() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  g.v = 3
+  return o.get()?.v
+}
+fn nv11() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  val c: heap fn() -> void = new heap fn[own o]() -> void { drop o }
+  c()
+  return g.v
+}
+`;
+  const ld = compile(src);
+  // NV-5：主柄 guard 存活期内 drop o → Deferred + 轻微事件，guard 读到完好对象，无违例（guard 归还时补做析构，无泄漏）
+  const nv5 = run(ld, "nv5");
+  assert.equal(nv5.kind, "pass", nv5.detail);
+  assert.equal(nv5.minor, 1);
+  // NV-6：局部主柄的 guard 经 return 带出：主柄在出口先析构 → Deferred，调用方析构 guard 时补做析构
+  const nv6 = run(ld, "nv6");
+  assert.equal(nv6.kind, "pass", nv6.detail);
+  assert.equal(nv6.minor, 1);
+  // NV-7：guard 被复制成两份 → 第二次解锁 DOUBLE_DROP
+  const nv7 = run(ld, "nv7");
+  assert.equal(nv7.kind, "violation");
+  assert.match(nv7.detail, /DOUBLE_DROP/);
+  // NV-8：guard 移交后再用 → READ_MOVED
+  const nv8 = run(ld, "nv8");
+  assert.equal(nv8.kind, "violation");
+  assert.match(nv8.detail, /READ_MOVED/);
+  // NV-10b：经只读句柄 guard 写字段——句柄通道没有内存后果（静态规则无对应运行期后果）
+  const nv10 = run(ld, "nv10b");
+  assert.equal(nv10.kind, "pass", nv10.detail);
+  assert.equal(intOf(ld.fns.nv10b!()), 3n);
+  // NV-11：闭包体里 drop 装着被锁主柄的 h（用 heap fn：栈闭包的 own 捕获 gen 不支持，`gen.ts` 对 `fn[own x]` 抛不可执行）→ Deferred + 轻微事件
+  const nv11 = run(ld, "nv11");
+  assert.equal(nv11.kind, "pass", nv11.detail);
+  assert.equal(nv11.minor, 1);
+});
+
 console.log(`\n${passed} passed`);

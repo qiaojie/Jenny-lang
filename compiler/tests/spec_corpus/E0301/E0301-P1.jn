@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M1
-// exec: skip 句柄类型 jrt 未实现（S2.2-3），检查器零诊断即可
 
 struct Node { v: i64 }
 fn good(a: handle Node) {}
