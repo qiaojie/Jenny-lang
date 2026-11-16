@@ -1,0 +1,17 @@
+// E0202-N56 的零参数变体：循环里 clear 撞上一轮取得的围栏 guard。期望：RUNTIME_BORROW_VIOLATION（NV-1）
+struct T { v: i64 }
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  var c: i64 = 0
+  rcheck(v) {
+    var k: borrow T = v[0]
+    while c < 2 {
+      v.clear()
+      v.push(T { v: 6 })
+      k = v[0]
+      c = c + 1
+    }
+    return k.v
+  }
+}

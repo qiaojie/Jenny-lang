@@ -1,0 +1,10 @@
+// E0326-N1 的零参数变体（裸 borrow(mut) T）。设计卡 NV-9 期望：illtyped（FC-9）
+struct T { v: i64 }
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck(v) {
+    val g: borrow(mut) T = v[0]
+    return 1
+  }
+}

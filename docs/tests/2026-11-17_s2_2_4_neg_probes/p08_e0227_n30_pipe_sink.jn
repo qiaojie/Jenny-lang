@@ -1,0 +1,16 @@
+// E0227-N30 的零参数变体：管道 `own g |> sinkg()` 把围栏 guard 交给把它存起来的被调函数。期望：FENCE_ESCAPE
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn keep(own g: borrow T, mut h: Hold) -> void { h.slot = own g }
+fn f() -> i64 ! HandleError {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  val o: handle(own) T = new handle T { v: 9 }
+  val g0: borrow T = o.get()?
+  var h: Hold = Hold { slot: own g0 }
+  rcheck(v) {
+    val g: borrow T = v[0]
+    keep(own g, mut h)
+  }
+  return 1
+}

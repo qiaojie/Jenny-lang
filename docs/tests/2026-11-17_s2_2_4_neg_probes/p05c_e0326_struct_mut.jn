@@ -1,0 +1,11 @@
+// E0326-N4 的零参数变体（结构体字段位 borrow(mut) T）。期望：illtyped
+struct T { v: i64 }
+struct Hold { slot: borrow(mut) T }
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck(v) {
+    val h: Hold = Hold { slot: v[0] }
+    return 1
+  }
+}

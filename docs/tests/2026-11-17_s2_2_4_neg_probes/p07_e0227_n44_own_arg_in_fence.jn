@@ -1,0 +1,11 @@
+// E0227-N44 的零参数变体：围栏取值 `pass(own v[i])` 经 @safe 函数原样回来，仍只在围栏里用。设计卡 §3.1 / D114 区分格：期望无违例（静态规则比运行期后果保守）
+struct T { v: i64 }
+@safe("probe") fn pass(own x: borrow T) -> borrow T { return x }
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck(v) {
+    val g: borrow T = pass(own v[0])
+    return g.v
+  }
+}

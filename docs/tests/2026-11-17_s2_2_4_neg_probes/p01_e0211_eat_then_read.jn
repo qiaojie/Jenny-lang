@@ -1,0 +1,11 @@
+// E0211-N21 的零参数变体：经只读 guard 调 `own self` 方法，之后再读同一对象。期望（设计卡 §3.1 E0211 行）：READ_MOVED
+struct S { v: i64 }
+impl S { fn eat(own self) -> i64 { return self.v } }
+fn f() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 5 }
+  val g: borrow S = o.get()?
+  val a: i64 = g.eat()
+  drop g
+  val g2: borrow S = o.get()?
+  return a + g2.v
+}

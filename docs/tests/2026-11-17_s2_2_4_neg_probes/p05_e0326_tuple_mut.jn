@@ -1,0 +1,10 @@
+// E0326-N3 的零参数变体：围栏里元组载体的 borrow(mut) 位。期望：illtyped（FC-9）
+struct T { v: i64 }
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck(v) {
+    val t: (i64, borrow(mut) T) = (1, v[0])
+    return 1
+  }
+}

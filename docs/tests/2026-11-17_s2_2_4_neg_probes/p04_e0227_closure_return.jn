@@ -1,0 +1,15 @@
+// E0227-N3 的零参数变体：围栏 guard 被闭包捕获、闭包经 return 带出围栏。期望：FENCE_ESCAPE
+struct T { v: i64 }
+fn mk(v: Vec<T>) -> fn() -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    val f: fn() -> i64 = fn[g]() -> i64 { return g.v }
+    return f
+  }
+}
+fn f() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  val h: fn() -> i64 = mk(v)
+  return h()
+}

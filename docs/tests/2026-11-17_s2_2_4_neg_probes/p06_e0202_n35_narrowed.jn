@@ -1,0 +1,9 @@
+// E0202-N35 的零参数变体：窄化区内对 o 重新赋值。设计卡 §3.1：与 T? 同，值被覆写，无句柄层后果（期望：无违例）
+struct S { v: i64 }
+fn f() -> i64 {
+  var o: handle(own)? S = new handle S { v: 1 }
+  if o != null {
+    o = null
+  }
+  return 1
+}

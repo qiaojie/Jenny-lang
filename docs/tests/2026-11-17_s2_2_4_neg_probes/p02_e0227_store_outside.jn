@@ -1,0 +1,15 @@
+// E0227-N20 的零参数变体：围栏 guard 存入围栏外的位置（结构体字段，初值是句柄 guard）。期望：FENCE_ESCAPE
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f() -> i64 ! HandleError {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  val o: handle(own) T = new handle T { v: 9 }
+  val g0: borrow T = o.get()?
+  var h: Hold = Hold { slot: own g0 }
+  rcheck(v) {
+    val g: borrow T = v[0]
+    h.slot = own g
+  }
+  return 1
+}
