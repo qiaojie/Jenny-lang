@@ -1,0 +1,14 @@
+// case: E0352-P1
+// spec: core/01 §2.1（台账 D124）：标量元素 i64 / bool / f64 填充，值正确（近邻正例：与 N1～N13 只差元素类型）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() {
+  val a: [3]i64 = [3]i64 { fill: 7 }
+  assert(a[0] + a[2] == 14)
+  val b: [3]bool = [3]bool { fill: true }
+  assert(b[1])
+  val c: [2]f64 = [2]f64 { fill: 1.5 }
+  assert(c[1] == 1.5)
+}

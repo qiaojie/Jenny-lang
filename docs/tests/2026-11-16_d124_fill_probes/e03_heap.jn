@@ -1,0 +1,4 @@
+// 元素 heap i64，填充值 new heap
+fn f() {
+  val a: [3]heap i64 = [3]heap i64 { fill: new heap i64 { 1 } }
+}

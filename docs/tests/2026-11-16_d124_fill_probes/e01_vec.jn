@@ -1,0 +1,4 @@
+// 元素 Vec<i64>，填充值临时值 Vec.new()
+fn f() {
+  val a: [2]Vec<i64> = [2]Vec<i64> { fill: Vec.new() }
+}

@@ -1,0 +1,6 @@
+// 同上，不写 own
+struct S { v: Vec<i64> }
+fn f() {
+  val s: S = S { v: Vec.new() }
+  val a: [2]S = [2]S { fill: s }
+}

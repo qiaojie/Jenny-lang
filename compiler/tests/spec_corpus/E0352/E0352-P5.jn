@@ -1,0 +1,14 @@
+// case: E0352-P5
+// spec: core/01 §2.1（台账 D124）：泛型定义处声明 T: TrivialCopy 约束后放行；调用点实例化为 i64
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数 dup 自动驱动合成不出实参；good 经调用点实例化为 i64 执行
+
+fn dup<T: TrivialCopy>(x: T) -> [2]T {
+  return [2]T { fill: x }
+}
+fn good() {
+  val a: [2]i64 = dup(5)
+  assert(a[0] + a[1] == 10)
+}

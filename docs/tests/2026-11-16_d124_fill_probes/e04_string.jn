@@ -1,0 +1,4 @@
+// 元素 String，填充值 String.from_str
+fn f() {
+  val a: [2]String = [2]String { fill: String.from_str("a") }
+}

@@ -1,0 +1,8 @@
+// 带 drop 钩子的类型
+struct D { n: i64 }
+impl D {
+  fn drop(own self) { }
+}
+fn f() {
+  val a: [2]D = [2]D { fill: D { n: 1 } }
+}

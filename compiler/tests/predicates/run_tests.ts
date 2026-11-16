@@ -21,7 +21,7 @@ import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import {
-  baseIndex, predicate, trivialCopyType, uniqueMoveType, withTypeParams, type PredIndex, type PredName,
+  baseIndex, predicate, trivialCopyBlame, trivialCopyType, uniqueMoveType, withTypeParams, type PredIndex, type PredName,
 } from "../../src/verify/predicates.ts";
 
 let passed = 0;
@@ -445,6 +445,45 @@ test("主柄经结构传染：struct / Vec / 元组含主柄即 NeedsDrop、¬Ar
   expect("needsDrop", "Box<handle Vec3>", "no");
   expect("arenaStorable", "Box<handle Vec3>", "yes");
   expect("send", "Box<handle(own) Vec3>", "no");
+});
+
+// 台账 D124（E0352）：TrivialCopy 点名与判定同源
+test("D124：trivialCopyBlame 与 trivialCopyType 同源——凡判 no 必能点名到叶子，判 yes 必无点名（含视图）", () => {
+  const all = [
+    "i64", "bool", "f64", "Vec3", "[4]u8", "(i64, bool)", "i64?", "handle Vec3", "gc(weak) Vec3", "WeakRef", // 平凡
+    "str", "[]u8", "Link", "Holder", "Viewy",                                                           // 视图（含聚合）
+    "Vec<i64>", "String", "heap i64", "handle(own) Vec3", "gc Vec3", "Node", "WithDrop",
+    "Box<Vec<i64>>", "Box<i64>", "Opt<String>", "Opt<i64>", "Shape", "(i64, Vec<i64>)", "[2][2]Vec<i64>", "Vec<i64>?",
+  ];
+  for (const src of all) {
+    const t = parseType(src);
+    const ans = trivialCopyType(ix, t);
+    const b = trivialCopyBlame(ix, t);
+    assert.equal(b !== null, ans === "no", `${src}: trivialCopyType=${ans}，blame=${b === null ? "null" : b.reason}`);
+  }
+  // allowViews：纯视图元素放行，但视图和 Vec 同在一个聚合里时仍点到 Vec
+  for (const src of ["str", "[]u8", "Link", "Viewy"]) assert.equal(trivialCopyBlame(ix, parseType(src), true), null, `${src} allowViews`);
+  assert.notEqual(trivialCopyBlame(ix, parseType("(str, Vec<i64>)"), true), null);
+});
+
+test("D124：点名的位置链与原因", () => {
+  const show = (t: TypeExpr): string => (t.kind === "TypeName" ? t.path.join(".") : t.kind);
+  const b1 = trivialCopyBlame(ix, parseType("Vec<i64>"))!;
+  assert.deepEqual([b1.path.length, b1.reason, show(b1.leaf)], [0, "owned", "Vec"]);
+  const b2 = trivialCopyBlame(ix, parseType("Holder"))!; // n: i64, link: Link（str 视图）
+  assert.deepEqual([b2.path.map((p) => `${show(p.owner)}:${p.label}`), b2.reason], [["Holder:字段 `link`", "Link:字段 `name`"], "view"]);
+  assert.equal(trivialCopyBlame(ix, parseType("Holder"), true), null);
+  const b3 = trivialCopyBlame(ix, parseType("WithDrop"))!;
+  assert.deepEqual([b3.path.length, b3.reason], [0, "drop-hook"]);
+  const b4 = trivialCopyBlame(ix, parseType("(i64, Vec<i64>)"))!;
+  assert.deepEqual([b4.path.map((p) => p.label), b4.reason], [["第 2 个分量"], "owned"]);
+  const b5 = trivialCopyBlame(ix, parseType("Opt<String>"))!;
+  assert.deepEqual([b5.path.map((p) => p.label), b5.reason], [["变体 `some` 的第 1 个载荷"], "shared"]);
+  const b6 = trivialCopyBlame(ix, parseType("[2][2]Vec<i64>"))!;
+  assert.deepEqual([b6.path.map((p) => p.label), b6.reason], [["元素", "元素"], "owned"]);
+  const pix = ixWith({ T: [] });
+  assert.deepEqual([trivialCopyBlame(pix, parseType("T"))!.reason], ["param"]);
+  assert.equal(trivialCopyBlame(ixWith({ T: ["TrivialCopy"] }), parseType("T")), null);
 });
 
 console.log(`\n${passed} 个测试全部通过`);

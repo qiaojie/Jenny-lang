@@ -1,0 +1,6 @@
+// 含 Vec 字段的结构体 S，填充值 own s
+struct S { v: Vec<i64> }
+fn f() {
+  val s: S = S { v: Vec.new() }
+  val a: [2]S = [2]S { fill: own s }
+}

@@ -1,0 +1,5 @@
+// 填充值是函数调用结果
+fn mk() -> Vec<i64> { return Vec.new() }
+fn f() {
+  val a: [2]Vec<i64> = [2]Vec<i64> { fill: mk() }
+}

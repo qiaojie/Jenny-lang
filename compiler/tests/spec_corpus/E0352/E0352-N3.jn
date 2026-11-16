@@ -1,0 +1,9 @@
+// case: E0352-N3
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素 heap i64 拥有堆存储，new heap 填充
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val a: [3]heap i64 = [3]heap i64 { fill: new heap i64 { 1 } }
+}

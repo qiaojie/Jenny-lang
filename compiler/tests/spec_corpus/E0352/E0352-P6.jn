@@ -1,0 +1,13 @@
+// case: E0352-P6
+// spec: core/01 §2.1（台账 D124）：逐元素写法是 fill 的替代：每个元素各自求值，非 TrivialCopy 元素也合法
+// expect: -
+// mode: run
+// milestone: M3
+
+struct S { v: Vec<i64> }
+fn good() {
+  val a: [2]S = [2]S { S { v: Vec.new() }, S { v: Vec.new() } }
+  assert(a[0].v.len() == 0)
+  val b: [2]Vec<i64> = [2]Vec<i64> { Vec.new(), Vec.new() }
+  assert(b[1].len() == 0)
+}

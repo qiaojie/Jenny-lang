@@ -1,0 +1,4 @@
+// Vec<i64>?
+fn f() {
+  val a: [2]Vec<i64>? = [2]Vec<i64>? { fill: null }
+}

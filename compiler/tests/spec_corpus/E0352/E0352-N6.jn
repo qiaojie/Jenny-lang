@@ -1,0 +1,10 @@
+// case: E0352-N6
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素是带析构载荷的枚举，填充值携带载荷
+// expect: E0352
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>), B }
+fn bad() {
+  val a: [2]E = [2]E { fill: E.A(Vec.new()) }
+}

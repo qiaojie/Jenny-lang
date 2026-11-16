@@ -1,0 +1,9 @@
+// case: E0352-N12
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：可空元素 Vec<i64>?：可空不改变存储分类
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val a: [2]Vec<i64>? = [2]Vec<i64>? { fill: null }
+}

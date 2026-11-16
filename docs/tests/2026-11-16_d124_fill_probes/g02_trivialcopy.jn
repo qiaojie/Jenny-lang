@@ -1,0 +1,7 @@
+fn f<T: TrivialCopy>(x: T) -> [2]T {
+  return [2]T { fill: x }
+}
+fn g() -> i64 {
+  val a: [2]i64 = f(5)
+  return a[0]
+}

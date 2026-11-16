@@ -1,0 +1,7 @@
+struct S { v: i64 }
+fn f() -> i64 {
+  val o: handle(own) S = new handle S { v: 1 }
+  val w: handle S = o.weak()
+  val a: [2]handle S = [2]handle S { fill: w }
+  return 1
+}

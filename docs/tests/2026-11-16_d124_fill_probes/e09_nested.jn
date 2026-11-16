@@ -1,0 +1,4 @@
+// 嵌套数组 [2][2]Vec<i64>
+fn f() {
+  val a: [2][2]Vec<i64> = [2][2]Vec<i64> { fill: [2]Vec<i64> { Vec.new(), Vec.new() } }
+}

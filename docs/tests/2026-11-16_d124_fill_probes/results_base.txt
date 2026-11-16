@@ -1,0 +1,118 @@
+=== e01_vec
+段 docs/tests/2026-11-16_d124_fill_probes/e01_vec.jn（lineOffset=1）：1 顶层声明，16 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e02b_struct_noown
+段 docs/tests/2026-11-16_d124_fill_probes/e02b_struct_noown.jn（lineOffset=1）：2 顶层声明，26 AST 节点，1 诊断
+  声明：StructDecl S; FnDecl f
+ --> docs/tests/2026-11-16_d124_fill_probes/e02b_struct_noown.jn:5:30
+  |
+5 |   val a: [2]S = [2]S { fill: s }
+  |                              ^ [E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 s。UniqueMove 需要 own
+  = 修复建议：UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。
+check：共 1 条诊断（1 错误，0 警告）。
+=== e02c_struct_lit
+段 docs/tests/2026-11-16_d124_fill_probes/e02c_struct_lit.jn（lineOffset=1）：2 顶层声明，22 AST 节点，0 诊断
+  声明：StructDecl S; FnDecl f
+check：零诊断通过。
+=== e02_struct_own
+段 docs/tests/2026-11-16_d124_fill_probes/e02_struct_own.jn（lineOffset=1）：2 顶层声明，27 AST 节点，0 诊断
+  声明：StructDecl S; FnDecl f
+check：零诊断通过。
+=== e03_heap
+段 docs/tests/2026-11-16_d124_fill_probes/e03_heap.jn（lineOffset=1）：1 顶层声明，18 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e04b_string_lit
+段 docs/tests/2026-11-16_d124_fill_probes/e04b_string_lit.jn（lineOffset=1）：1 顶层声明，12 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e04_string
+段 docs/tests/2026-11-16_d124_fill_probes/e04_string.jn（lineOffset=1）：1 顶层声明，16 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e05_drop_hook
+段 docs/tests/2026-11-16_d124_fill_probes/e05_drop_hook.jn（lineOffset=1）：3 顶层声明，24 AST 节点，0 诊断
+  声明：StructDecl D; ImplDecl; FnDecl f
+check：零诊断通过。
+=== e06_enum_payload
+段 docs/tests/2026-11-16_d124_fill_probes/e06_enum_payload.jn（lineOffset=1）：2 顶层声明，18 AST 节点，0 诊断
+  声明：EnumDecl E; FnDecl f
+check：零诊断通过。
+=== e07_tuple
+段 docs/tests/2026-11-16_d124_fill_probes/e07_tuple.jn（lineOffset=1）：1 顶层声明，22 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e08_handle_own
+段 docs/tests/2026-11-16_d124_fill_probes/e08_handle_own.jn（lineOffset=1）：2 顶层声明，29 AST 节点，0 诊断
+  声明：StructDecl S; FnDecl f
+check：零诊断通过。
+=== e09_nested
+段 docs/tests/2026-11-16_d124_fill_probes/e09_nested.jn（lineOffset=1）：1 顶层声明，26 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e10_fn_result
+段 docs/tests/2026-11-16_d124_fill_probes/e10_fn_result.jn（lineOffset=1）：2 顶层声明，24 AST 节点，0 诊断
+  声明：FnDecl mk; FnDecl f
+check：零诊断通过。
+=== e11_nullable
+段 docs/tests/2026-11-16_d124_fill_probes/e11_nullable.jn（lineOffset=1）：1 顶层声明，16 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== e12_struct_nested
+段 docs/tests/2026-11-16_d124_fill_probes/e12_struct_nested.jn（lineOffset=1）：3 顶层声明，33 AST 节点，0 诊断
+  声明：StructDecl In; StructDecl Out; FnDecl f
+check：零诊断通过。
+=== g01_unbounded
+段 docs/tests/2026-11-16_d124_fill_probes/g01_unbounded.jn（lineOffset=1）：1 顶层声明，16 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== g02_trivialcopy
+段 docs/tests/2026-11-16_d124_fill_probes/g02_trivialcopy.jn（lineOffset=1）：2 顶层声明，32 AST 节点，0 诊断
+  声明：FnDecl f; FnDecl g
+check：零诊断通过。
+=== p01_i64
+段 docs/tests/2026-11-16_d124_fill_probes/p01_i64.jn（lineOffset=1）：1 顶层声明，22 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== p02_bool
+段 docs/tests/2026-11-16_d124_fill_probes/p02_bool.jn（lineOffset=1）：1 顶层声明，18 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== p03_struct
+段 docs/tests/2026-11-16_d124_fill_probes/p03_struct.jn（lineOffset=1）：2 顶层声明，35 AST 节点，0 诊断
+  声明：StructDecl P; FnDecl f
+check：零诊断通过。
+=== p04_u8x4
+段 docs/tests/2026-11-16_d124_fill_probes/p04_u8x4.jn（lineOffset=1）：1 顶层声明，26 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== p05_nullable
+段 docs/tests/2026-11-16_d124_fill_probes/p05_nullable.jn（lineOffset=1）：1 顶层声明，18 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== p06_weak
+段 docs/tests/2026-11-16_d124_fill_probes/p06_weak.jn（lineOffset=1）：2 顶层声明，39 AST 节点，0 诊断
+  声明：StructDecl S; FnDecl f
+check：零诊断通过。
+=== p07_float
+段 docs/tests/2026-11-16_d124_fill_probes/p07_float.jn（lineOffset=1）：1 顶层声明，18 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== p08_tuple_triv
+段 docs/tests/2026-11-16_d124_fill_probes/p08_tuple_triv.jn（lineOffset=1）：1 顶层声明，22 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。
+=== s01_stack_vec
+段 docs/tests/2026-11-16_d124_fill_probes/s01_stack_vec.jn（lineOffset=1）：1 顶层声明，20 AST 节点，1 诊断
+  声明：FnDecl f
+ --> docs/tests/2026-11-16_d124_fill_probes/s01_stack_vec.jn:2:33
+  |
+2 |   val a: []Vec<i64> = new stack [n]Vec<i64> { fill: Vec.new() }
+  |                                 ^^^^^^^^^^^ [E0310_NEW_STACK_ELEMENT_NOT_PLAIN] `new stack` 元素类型 `Vec` 需要析构或含视图
+  = 修复建议：new stack 元素须为 TrivialCopy 且不含视图（按位复制填充，帧出口零析构）：换标量 / 平凡聚合元素，或改用堆上 Vec。
+check：共 1 条诊断（1 错误，0 警告）。
+=== s02_stack_i64
+段 docs/tests/2026-11-16_d124_fill_probes/s02_stack_i64.jn（lineOffset=1）：1 顶层声明，20 AST 节点，0 诊断
+  声明：FnDecl f
+check：零诊断通过。

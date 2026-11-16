@@ -1,0 +1,5 @@
+// 同上，填充值是构造字面量
+struct S { v: Vec<i64> }
+fn f() {
+  val a: [2]S = [2]S { fill: S { v: Vec.new() } }
+}

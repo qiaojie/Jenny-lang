@@ -1,0 +1,4 @@
+// 元素 String，填充值字面量（literal <: String）
+fn f() {
+  val a: [2]String = [2]String { fill: "a" }
+}

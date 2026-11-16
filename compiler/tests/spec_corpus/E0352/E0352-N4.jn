@@ -1,0 +1,9 @@
+// case: E0352-N4
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素 String 是引用计数的共享值，按位复制不增计数
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val a: [2]String = [2]String { fill: String.from_str("a") }
+}

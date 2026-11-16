@@ -1,0 +1,5 @@
+// 泛型 + 调用点实例化为 Vec：约束 TrivialCopy 在调用点由 E0515 拦（现行），fill 在定义处按约束放行
+fn dup<T: TrivialCopy>(x: T) -> [2]T { return [2]T { fill: x } }
+fn g() {
+  val a: [2]Vec<i64> = dup(Vec.new())
+}

@@ -1,0 +1,6 @@
+// 结构体字段是结构体，内层字段 Vec（点名要点到内层）
+struct In { v: Vec<i64> }
+struct Out { k: i64, i: In }
+fn f() {
+  val a: [2]Out = [2]Out { fill: Out { k: 1, i: In { v: Vec.new() } } }
+}

@@ -189,13 +189,17 @@ function declEnv(params: readonly TypeParam[], args: readonly TypeExpr[]): Map<s
   return env;
 }
 
-function structMemberTypes(s: StructDecl): TypeExpr[] {
-  return s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl").map((f) => f.type);
+/** 具名声明的一个组成部分及其在声明里的称呼（`TrivialCopy` 点名位置用，D124） */
+interface NamedPart { readonly label: string; readonly type: TypeExpr }
+
+function structMemberParts(s: StructDecl): NamedPart[] {
+  return s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl")
+    .map((f) => ({ label: `字段 \`${f.name}\``, type: f.type }));
 }
-function enumPayloadTypes(e: EnumDecl | ErrorDecl): TypeExpr[] {
+function enumPayloadParts(e: EnumDecl | ErrorDecl): NamedPart[] {
   return e.variants.flatMap((v) => [
-    ...(v.tuplePayload ?? []),
-    ...(v.recordPayload ?? []).map((f) => f.type),
+    ...(v.tuplePayload ?? []).map((t, i) => ({ label: `变体 \`${v.name}\` 的第 ${i + 1} 个载荷`, type: t })),
+    ...(v.recordPayload ?? []).map((f) => ({ label: `变体 \`${v.name}\` 的字段 \`${f.name}\``, type: f.type })),
   ]);
 }
 
@@ -210,30 +214,37 @@ function resultParts(t: Extract<TypeExpr, { kind: "TypeResult" }>): TypeExpr[] {
 
 /** 具名声明各部分类型（实参代换后）：未知名 null；自递归命中 CYCLIC */
 const CYCLIC: unique symbol = Symbol("cyclic");
-function namedParts(
+function namedPartsLabeled(
   ix: PredIndex, t: TypeName, seen: Set<string>,
-): TypeExpr[] | null | typeof CYCLIC {
+): NamedPart[] | null | typeof CYCLIC {
   const name = nomName(t);
   if (seen.has(name)) return CYCLIC;
+  const sub = (parts: NamedPart[], env: ReadonlyMap<string, TypeExpr>): NamedPart[] =>
+    parts.map((p) => ({ label: p.label, type: subst(p.type, env) }));
   const st = ix.struct(name);
   if (st !== undefined) {
     seen.add(name);
-    const env = declEnv(st.typeParams, lastArgs(t));
-    return structMemberTypes(st).map((f) => subst(f, env));
+    return sub(structMemberParts(st), declEnv(st.typeParams, lastArgs(t)));
   }
   const en = ix.enum(name);
   if (en !== undefined) {
     seen.add(name);
-    const env = en.kind === "EnumDecl" ? declEnv(en.typeParams, lastArgs(t)) : new Map();
-    return enumPayloadTypes(en).map((f) => subst(f, env));
+    return sub(enumPayloadParts(en), en.kind === "EnumDecl" ? declEnv(en.typeParams, lastArgs(t)) : new Map());
   }
   const ta = ix.typeAlias?.(name);
   if (ta !== undefined && ta.targets.length === 1) {
     seen.add(name);
     const env = declEnv(ta.typeParams, lastArgs(t));
-    return [subst(ta.targets[0]!, env)];
+    return [{ label: "别名目标", type: subst(ta.targets[0]!, env) }];
   }
   return null;
+}
+/** 只要类型的版本：全部谓词折叠走这个，与点名走同一份枚举 */
+function namedParts(
+  ix: PredIndex, t: TypeName, seen: Set<string>,
+): TypeExpr[] | null | typeof CYCLIC {
+  const parts = namedPartsLabeled(ix, t, seen);
+  return parts === null || parts === CYCLIC ? parts : parts.map((p) => p.type);
 }
 
 type PredCtx = { ix: PredIndex; seen: Set<string> };
@@ -657,4 +668,80 @@ export function uniqueMoveType(ix: PredIndex, t: TypeExpr): PredAnswer {
   const s = classifyStorage({ ix, seen: new Set() }, t);
   if (s === "deferred") return DEF;
   return s === "unique" ? YES : NO;
+}
+
+// ---------------- TrivialCopy 点名（台账 D124，E0352） ----------------
+
+/**
+ * `TrivialCopy` 不成立的首个原因：判定与 `trivialCopyType` 共用 `classifyStorage`，
+ * 这里只负责“下钻定位”——逐层展开组成部分，在叶子上问 `classifyStorage`：
+ * unique / shared 必是原因；视图默认也是原因，`allowViews` 时放过（视图按位复制得到同源新视图，
+ * core/02 §1，`fill` 用它：`[2][]u8 { fill: p }` 合法）。没有第二份“需要析构”的规则。
+ *
+ * reason：
+ *   param      无 `TrivialCopy` 约束的类型形参（next/01 §4.1 K1，按保守假设）
+ *   drop-hook  类型定义了 `drop` 钩子
+ *   shared     共享值（`String`、`gc`、`shared`）：复制要 `retain`，按位复制不增计数
+ *   view       视图（切片、`str`、`fn`、`dyn`）：与四特征正交，不属于 `TrivialCopy`
+ *   owned      拥有存储 / 句柄（`Vec`、`heap T`、主柄、…），出口要析构
+ */
+export type NonTrivialReason = "param" | "drop-hook" | "shared" | "view" | "owned";
+
+export interface TrivialCopyBlame {
+  /** 从元素类型逐层下钻到原因所在处：每步是“某类型的某个组成部分”；空 = 元素类型本身就是原因 */
+  readonly path: readonly { readonly owner: TypeExpr; readonly label: string }[];
+  readonly leaf: TypeExpr;
+  readonly reason: NonTrivialReason;
+}
+
+export function trivialCopyBlame(ix: PredIndex, t: TypeExpr, allowViews = false): TrivialCopyBlame | null {
+  const cls = (x: TypeExpr): StorageKind => classifyStorage({ ix, seen: new Set() }, x);
+  const find = (cur: TypeExpr, path: { owner: TypeExpr; label: string }[], depth: number): TrivialCopyBlame | null => {
+    const kids = depth < 32 ? blameChildren(ix, cur) : [];
+    if (kids.length === 0) {
+      const c = cls(cur);
+      const bad = c === "unique" || c === "shared" || (c === "view" && !allowViews);
+      return bad ? { path, leaf: cur, reason: blameReason(ix, cur) } : null;
+    }
+    for (const k of kids) {
+      const hit = find(k.type, k.label === "" ? path : [...path, { owner: cur, label: k.label }], depth + 1);
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  return find(t, [], 0);
+}
+
+/** 组成部分（带称呼）；叶子类型返回空表。可空 `T?` 对存储分类透明，label 为空表示不入路径 */
+function blameChildren(ix: PredIndex, t: TypeExpr): NamedPart[] {
+  switch (t.kind) {
+    case "TypeNullable": return [{ label: "", type: t.inner }];
+    case "TypeArray": return [{ label: "元素", type: t.elem }];
+    case "TypeTuple": return t.items.map((type, i) => ({ label: `第 ${i + 1} 个分量`, type }));
+    case "TypeResult": return resultParts(t).map((type, i) => ({ label: i === 0 ? "成功类型" : "错误类型", type }));
+    case "TypeName": {
+      const n = nomName(t);
+      if (isParam(ix, t) !== null || ix.hasUserDrop(n)) return [];
+      if (STRUCTURAL_BUILTIN.has(n)) return lastArgs(t).map((type, i) => ({ label: `第 ${i + 1} 个类型实参`, type }));
+      const parts = namedPartsLabeled(ix, t, new Set());
+      return parts === null || parts === CYCLIC ? [] : parts;
+    }
+    default: return [];
+  }
+}
+
+function blameReason(ix: PredIndex, t: TypeExpr): NonTrivialReason {
+  switch (t.kind) {
+    case "TypeSlice": case "TypeFn": case "TypeDyn": return "view";
+    case "TypeRef": return t.ctor === "shared" || t.ctor === "gc" ? "shared" : "owned";
+    case "TypeName": {
+      if (isParam(ix, t) !== null) return "param";
+      const n = nomName(t);
+      if (n === "str") return "view";
+      if (n === "String") return "shared";
+      if (ix.hasUserDrop(n)) return "drop-hook";
+      return "owned";
+    }
+    default: return "owned";
+  }
 }

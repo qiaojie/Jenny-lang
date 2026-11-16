@@ -1,0 +1,9 @@
+// case: E0352-N1
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素 Vec<i64> 拥有堆缓冲区，临时值填充
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val a: [2]Vec<i64> = [2]Vec<i64> { fill: Vec.new() }
+}

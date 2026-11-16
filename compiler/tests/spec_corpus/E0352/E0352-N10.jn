@@ -1,0 +1,11 @@
+// case: E0352-N10
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：结构体套结构体：外层 Out 的字段 i 是 In，In 的字段 v 需要析构（点名两层）
+// expect: E0352
+// mode: run
+// milestone: M3
+
+struct In { v: Vec<i64> }
+struct Out { k: i64, i: In }
+fn bad() {
+  val a: [2]Out = [2]Out { fill: Out { k: 1, i: In { v: Vec.new() } } }
+}

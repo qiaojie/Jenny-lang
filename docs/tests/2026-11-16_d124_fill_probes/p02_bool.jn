@@ -1,0 +1,4 @@
+fn f() -> bool {
+  val a: [3]bool = [3]bool { fill: true }
+  return a[1]
+}

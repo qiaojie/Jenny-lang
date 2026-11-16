@@ -7,6 +7,7 @@
 //   E0313 字面量超出目标范围 / 不可精确表示
 //   E0314 构造初始化项与构造头种类不符（字段重复/缺失/未知、数组个数）
 //   E0315 构造头不可构造
+//   E0352 数组构造 `{ fill: v }` 的元素类型不是 TrivialCopy（台账 D124）
 //   E0319 模式形状不符 + match 缺分支（next/00 §5.1–§5.2）
 //   E0320 val 中可反驳模式
 //   E0304 源码写出的 ref ctor 直接嵌套，或直接内层为 T?（next/00 §1.7.1，台账 D25）
@@ -35,7 +36,7 @@ import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed, E0301 } from "./type_wellformed.ts";
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "./handle_builtins.ts";
-import { baseIndex, DEFERRED_HOSTS, domainBoundType, isViewType, treeOnlyType, trivialCopyType, uniqueMoveType } from "./predicates.ts";
+import { baseIndex, DEFERRED_HOSTS, domainBoundType, isViewType, treeOnlyType, trivialCopyBlame, trivialCopyType, uniqueMoveType } from "./predicates.ts";
 import {
   canonicalTypeParts,
   containsBrand,
@@ -144,6 +145,7 @@ export const E0348 = "E0348_TYPE_NOT_PROVABLE";
 export const E0347 = "E0347_UNDECLARED_NAME";
 export const E0349 = "E0349_ITER_CALL_NOT_VALUE";
 export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
+export const E0352 = "E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
 export const E0326 = "E0326_RCHECK_MUT_BORROW";
@@ -160,6 +162,7 @@ const FIX = {
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
   [E0351]: "`?.` 只支持字段访问 `p?.field`，不能接调用：先判空再调——`if p != null { p.m(...) }`、`match p { null -> … some(q) -> q.m(...) }`，或 `(p ?? default).m(...)`。",
+  [E0352]: "`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。",
   [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
@@ -5602,6 +5605,36 @@ export function checkDeclRules(
         }
       } else if (e.init.kind === "FieldInits") {
         diag(E0314, `数组构造不接受字段初始化项（写位置项或 { fill: v }）`, e.span);
+      } else if (e.init.kind === "FillInit" && !inNew) {
+        // D124（core/01 §2.1，用户 2026-11-16 裁定新开 E0352）：fill 按位复制 N 份，元素须 TrivialCopy。
+        // 判定与点名都走 predicates 的存储分类（trivialCopyType / trivialCopyBlame 同源）；
+        // `new stack [n]T { fill: v }`（inNew）同一要求由 E0310 报，不重复
+        const pix = { ...predIx, typeParams: ctx.typeParams };
+        const b = trivialCopyBlame(pix, h.elem, true); // 视图元素按位复制得到同源新视图，不拦（E0207-P10）
+        if (b !== null) {
+          const leaf = showType(b.leaf);
+          const chain = b.path.map((p) => `\`${showType(p.owner)}\` 的${p.label}`).join(" → ");
+          const why = ((): string => {
+            switch (b.reason) {
+              case "param": return `类型形参 \`${leaf}\` 没有 \`TrivialCopy\` 约束，按保守假设需要析构（泛型定义处写 \`<${leaf}: TrivialCopy>\`）；各份副本出口各析构一次，同一份存储会被重复释放`;
+              case "drop-hook": return `\`${leaf}\` 定义了 \`drop\` 钩子；各份副本出口各执行一次，同一份存储会被重复释放`;
+              case "shared": return `\`${leaf}\` 是共享值，复制要 retain，按位复制不增计数；各份副本出口各 release 一次，计数会被减成负数`;
+              case "view": return `\`${leaf}\` 是视图，不属于 TrivialCopy（视图与四特征正交，core/02 §1）`;
+              case "owned": return b.leaf.kind === "TypeRef" && b.leaf.ctor === "heap"
+                ? `\`${leaf}\` 拥有堆存储；各份副本出口各释放一次，同一块存储会被重复释放`
+                : b.leaf.kind === "TypeRef" && b.leaf.ctor === "handle"
+                  ? `主柄 \`${leaf}\` 析构时回收对象；各份副本各析构一次，同一个对象会被重复回收`
+                  : `\`${leaf}\` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放`;
+            }
+          })();
+          diag(
+            E0352,
+            `\`fill\` 把填充值按位复制成${n === null ? " N " : ` ${n} `}份，元素类型 \`${showType(h.elem)}\` 不满足 TrivialCopy：${chain === "" ? "" : `${chain}：`}${why}`,
+            e.init.value.span,
+          );
+        } else if (trivialCopyType(pix, h.elem) === "deferred") {
+          skip("E0352", unkCat(h.elem), siteOf(h.span));
+        }
       }
       return;
     }

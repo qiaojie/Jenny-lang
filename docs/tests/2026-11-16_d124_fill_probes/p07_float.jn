@@ -1,0 +1,4 @@
+fn f() -> f64 {
+  val a: [2]f64 = [2]f64 { fill: 1.5 }
+  return a[1]
+}

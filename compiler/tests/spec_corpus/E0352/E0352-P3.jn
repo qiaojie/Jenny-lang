@@ -1,0 +1,12 @@
+// case: E0352-P3
+// spec: core/01 §2.1（台账 D124）：可空标量元素 i64?
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() {
+  val a: [2]i64? = [2]i64? { fill: null }
+  assert(a[0] == null)
+  val b: [2]i64? = [2]i64? { fill: 5 }
+  assert(b[1] == 5)
+}

@@ -1,0 +1,3 @@
+fn f<T>(own x: T) -> [2]T {
+  return [2]T { fill: own x }
+}

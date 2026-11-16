@@ -1,0 +1,4 @@
+// 元组 (i64, Vec<i64>)
+fn f() {
+  val a: [2](i64, Vec<i64>) = [2](i64, Vec<i64>) { fill: (1, Vec.new()) }
+}

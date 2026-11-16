@@ -1,0 +1,9 @@
+// case: E0352-N7
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素是元组 (i64, Vec<i64>)，第 2 个分量需要析构
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad() {
+  val a: [2](i64, Vec<i64>) = [2](i64, Vec<i64>) { fill: (1, Vec.new()) }
+}

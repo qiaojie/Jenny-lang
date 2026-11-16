@@ -1495,4 +1495,23 @@ fn viaArg(own d: dyn Show) -> i64 { return d.show() }
   }
 });
 
+// 台账 D124（E0352 区分格）：compile() 不经检查器，直接把 fill 非平凡元素送进 jrt——
+// 证明 E0352 拦的是真问题（同一份存储被析构 N 次），平凡元素的 fill 照常跑通
+test("D124：绕过检查器，非平凡元素的 fill 在 jrt 里 DOUBLE_DROP；平凡元素的 fill 通过", () => {
+  const bad: readonly [string, string, RegExp][] = [
+    ["Vec", "fn f() { val a: [2]Vec<i64> = [2]Vec<i64> { fill: Vec.new() } }", /DOUBLE_DROP/],
+    ["含 Vec 字段的结构体", "struct S { v: Vec<i64> }\nfn f() { val s: S = S { v: Vec.new() }\n val a: [2]S = [2]S { fill: own s } }", /DOUBLE_DROP/],
+    ["heap i64", "fn f() { val a: [3]heap i64 = [3]heap i64 { fill: new heap i64 { 1 } } }", /DOUBLE_DROP/],
+    ["带 drop 钩子的类型", "struct D { n: i64 }\nimpl D { fn drop(own self) { } }\nfn f() { val a: [2]D = [2]D { fill: D { n: 1 } } }", /DOUBLE_DROP/],
+  ];
+  for (const [name, src, want] of bad) {
+    const out = run(compile(src), "f");
+    assert.equal(out.kind, "violation", `${name}：应是 violation，实际 ${out.kind} ${out.detail}`);
+    assert.match(out.detail, want, name);
+  }
+  const ld = compile("fn f() -> i64 { val a: [3]i64 = [3]i64 { fill: 7 }\n return a[0] + a[2] }");
+  assert.equal(run(ld, "f").kind, "pass");
+  assert.equal(call(ld, "f"), 14n);
+});
+
 console.log(`\n${passed} passed`);

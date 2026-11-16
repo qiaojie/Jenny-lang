@@ -1,0 +1,5 @@
+// 带析构载荷的枚举，填充值携带载荷
+enum E { A(Vec<i64>), B }
+fn f() {
+  val a: [2]E = [2]E { fill: E.A(Vec.new()) }
+}

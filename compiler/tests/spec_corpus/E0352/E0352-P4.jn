@@ -1,0 +1,20 @@
+// case: E0352-P4
+// spec: core/01 §2.1（台账 D124）：弱柄 handle S 是 TrivialCopy（主柄才是 UniqueMove）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct S { v: i64 }
+fn peek(h: handle S) -> i64 ! HandleError {
+  val g: borrow S = h.get()?
+  return g.v
+}
+fn good() {
+  val o: handle(own) S = new handle S { v: 1 }
+  val w: handle S = o.weak()
+  val a: [2]handle S = [2]handle S { fill: w }
+  val x0: i64 = peek(a[0]) catch -1
+  val x1: i64 = peek(a[1]) catch -1
+  assert(x0 == 1)
+  assert(x1 == 1)
+}

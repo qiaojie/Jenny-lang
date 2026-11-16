@@ -1,0 +1,11 @@
+// case: E0352-N8
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素是主柄 handle(own) S：复制主柄会析构两次
+// expect: E0352
+// mode: run
+// milestone: M3
+
+struct S { v: i64 }
+fn bad() {
+  val o: handle(own) S = new handle S { v: 1 }
+  val a: [2]handle(own) S = [2]handle(own) S { fill: own o }
+}

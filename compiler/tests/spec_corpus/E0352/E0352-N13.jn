@@ -1,0 +1,9 @@
+// case: E0352-N13
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：泛型定义处：没有 TrivialCopy 约束的 T 按保守假设需要析构（core/02 §1 泛型形参、next/01 §4.1 K1）
+// expect: E0352
+// mode: run
+// milestone: M3
+
+fn bad<T>(own x: T) -> [2]T {
+  return [2]T { fill: own x }
+}

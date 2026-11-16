@@ -1,0 +1,79 @@
+=== e01_vec
+  |                                            ^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Vec<i64>` 不满足 TrivialCopy：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e02b_struct_noown
+  |                              ^ [E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 s。UniqueMove 需要 own
+  |                              ^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `S` 不满足 TrivialCopy：`S` 的字段 `v`：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 2 条诊断（2 错误，0 警告）。
+=== e02c_struct_lit
+  |                              ^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `S` 不满足 TrivialCopy：`S` 的字段 `v`：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e02_struct_own
+  |                              ^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `S` 不满足 TrivialCopy：`S` 的字段 `v`：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e03_heap
+  |                                            ^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 3 份，元素类型 `heap i64` 不满足 TrivialCopy：`heap i64` 拥有堆存储；各份副本出口各释放一次，同一块存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e04b_string_lit
+  |                                        ^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `String` 不满足 TrivialCopy：`String` 是共享值，复制要 retain，按位复制不增计数；各份副本出口各 release 一次，计数会被减�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e04_string
+  |                                        ^^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `String` 不满足 TrivialCopy：`String` 是共享值，复制要 retain，按位复制不增计数；各份副本出口各 release 一次，
+check：共 1 条诊断（1 错误，0 警告）。
+=== e05_drop_hook
+  |                              ^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `D` 不满足 TrivialCopy：`D` 定义了 `drop` 钩子；各份副本出口各执行一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e06b_enum_payload_live
+  |                              ^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `E` 不满足 TrivialCopy：`E` 的变体 `A` 的第 1 个载荷：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e06_enum_payload
+  |                              ^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `E` 不满足 TrivialCopy：`E` 的变体 `A` 的第 1 个载荷：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e07_tuple
+  |                                                          ^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `(i64, Vec<i64>)` 不满足 TrivialCopy：`(i64, Vec<i64>)` 的第 2 个分量：`Vec<i64>` 拥有存储，需要析构；各份�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e08_handle_own
+  |                                                      ^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `handle S` 不满足 TrivialCopy：主柄 `handle S` 析构时回收对象；各份副本各析构一次，同一个对象会被重复回收
+check：共 1 条诊断（1 错误，0 警告）。
+=== e09_nested
+  |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `[2]Vec<i64>` 不满足 TrivialCopy：`[2]Vec<i64>` 的元素：`Vec<i64>` 拥有存储，需要析构；各份副�
+check：共 1 条诊断（1 错误，0 警告）。
+=== e10_fn_result
+  |                                            ^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Vec<i64>` 不满足 TrivialCopy：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e11_nullable
+  |                                              ^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Vec<i64>?` 不满足 TrivialCopy：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== e12_struct_nested
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Out` 不满足 TrivialCopy：`Out` 的字段 `i` → `In` 的字段 `v`：`Vec<i64>` 拥有存储，需要析构；各份副本出�
+check：共 1 条诊断（1 错误，0 警告）。
+=== g01b_generic_bounded_vec
+  |                        ^^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `dup` 的泛型实参 `Vec<<opaque>>` 不满足形参 `T: TrivialCopy` 约束
+  |                            ^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `dup` 的实参类型 `Vec` 不满足形参 `T: TrivialCopy` 约束
+check：共 2 条诊断（2 错误，0 警告）。
+=== g01_unbounded
+  |                       ^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `T` 不满足 TrivialCopy：类型形参 `T` 没有 `TrivialCopy` 约束，按保守假设需要析构（泛型定义处写 `<T: TrivialCopy>`）；各份副本出口各析�
+check：共 1 条诊断（1 错误，0 警告）。
+=== g02_trivialcopy
+check：零诊断通过。
+=== p01_i64
+check：零诊断通过。
+=== p02_bool
+check：零诊断通过。
+=== p03_struct
+check：零诊断通过。
+=== p04_u8x4
+check：零诊断通过。
+=== p05_nullable
+check：零诊断通过。
+=== p06_weak
+check：零诊断通过。
+=== p07_float
+check：零诊断通过。
+=== p08_tuple_triv
+check：零诊断通过。
+=== s01_stack_vec
+  |                                 ^^^^^^^^^^^ [E0310_NEW_STACK_ELEMENT_NOT_PLAIN] `new stack` 元素类型 `Vec` 需要析构或含视图
+check：共 1 条诊断（1 错误，0 警告）。
+=== s02_stack_i64
+check：零诊断通过。

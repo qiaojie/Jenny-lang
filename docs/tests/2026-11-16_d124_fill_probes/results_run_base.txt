@@ -1,0 +1,76 @@
+=== e01_vec (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e01_vec.jn:3:44）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e01_vec.jn:2:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e02b_struct_noown (--fn f)
+ --> docs/tests/2026-11-16_d124_fill_probes/e02b_struct_noown.jn:5:30
+  |
+5 |   val a: [2]S = [2]S { fill: s }
+  |                              ^ [E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 s。UniqueMove 需要 own
+  = 修复建议：UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。
+run：check 未通过（1 错误），拒绝执行。
+=== e02c_struct_lit (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e02c_struct_lit.jn:4:37）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e02c_struct_lit.jn:3:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e02_struct_own (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e02_struct_own.jn:4:21）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e02_struct_own.jn:3:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e03_heap (--fn f)
+✗ f：violation  [DOUBLE_DROP] 堆块 i64（分配于 docs/tests/2026-11-16_d124_fill_probes/e03_heap.jn:3:44）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e03_heap.jn:2:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e04b_string_lit (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== e04_string (--fn f)
+✗ f：leak  [LEAK] strbuf String（分配于 docs/tests/2026-11-16_d124_fill_probes/e04_string.jn:3:40）结束时仍存活 @docs/tests/2026-11-16_d124_fill_probes/e04_string.jn:3:40
+run：1 项，通过 0，未通过 1（leak 1）。
+=== e05_drop_hook (--fn f)
+✗ f：violation  [DOUBLE_DROP] D（分配于 docs/tests/2026-11-16_d124_fill_probes/e05_drop_hook.jn:7:30）被重复析构 @docs/tests/2026-11-16_d124_fill_probes/e05_drop_hook.jn:6:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e06_enum_payload (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== e07_tuple (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e07_tuple.jn:3:62）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e07_tuple.jn:2:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e08_handle_own (--fn f)
+✗ f：violation  [DOUBLE_DROP] 主柄 0#0 的对象已析构（主柄被复制后析构了两次） @docs/tests/2026-11-16_d124_fill_probes/e08_handle_own.jn:3:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e09_nested (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e09_nested.jn:3:75）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e09_nested.jn:2:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e10_fn_result (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e10_fn_result.jn:2:30）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e10_fn_result.jn:3:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== e11_nullable (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== e12_struct_nested (--fn f)
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 docs/tests/2026-11-16_d124_fill_probes/e12_struct_nested.jn:5:57）被重复释放 @docs/tests/2026-11-16_d124_fill_probes/e12_struct_nested.jn:4:8
+run：1 项，通过 0，未通过 1（violation 1）。
+=== g02_trivialcopy (--fn g)
+✓ g：pass
+run：1 项，通过 1，未通过 0。
+=== p01_i64 (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p02_bool (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p03_struct (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p04_u8x4 (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p05_nullable (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p06_weak (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p07_float (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+=== p08_tuple_triv (--fn f)
+✓ f：pass
+run：1 项，通过 1，未通过 0。

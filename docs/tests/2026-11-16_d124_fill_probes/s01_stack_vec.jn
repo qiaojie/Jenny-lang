@@ -1,0 +1,3 @@
+fn f(n: isize) {
+  val a: []Vec<i64> = new stack [n]Vec<i64> { fill: Vec.new() }
+}

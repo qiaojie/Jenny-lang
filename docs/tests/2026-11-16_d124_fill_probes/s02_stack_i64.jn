@@ -1,0 +1,4 @@
+fn f(n: isize) -> i64 {
+  val a: []i64 = new stack [n]i64 { fill: 0 }
+  return 1
+}

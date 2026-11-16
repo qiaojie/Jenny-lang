@@ -1,0 +1,11 @@
+// case: E0352-N2
+// spec: core/01 §2.1（台账 D124，用户 2026-11-16 裁定新开 E0352）：元素是含 Vec 字段的结构体，具名值 own 填充（点名字段 v）
+// expect: E0352
+// mode: run
+// milestone: M3
+
+struct S { v: Vec<i64> }
+fn bad() {
+  val s: S = S { v: Vec.new() }
+  val a: [2]S = [2]S { fill: own s }
+}

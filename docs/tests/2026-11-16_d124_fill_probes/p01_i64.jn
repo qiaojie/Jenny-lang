@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  val a: [3]i64 = [3]i64 { fill: 7 }
+  return a[0] + a[2]
+}

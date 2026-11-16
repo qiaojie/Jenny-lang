@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  val a: [2](i64, bool) = [2](i64, bool) { fill: (1, true) }
+  return 1
+}
