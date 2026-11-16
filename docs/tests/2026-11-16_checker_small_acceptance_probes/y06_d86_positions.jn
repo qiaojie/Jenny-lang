@@ -1,0 +1,8 @@
+// D86：各位置与别名
+fn a<T: i64 | u8>(x: T) -> T { val y: T = 300; return y }
+fn b<T: i64 | u8>(x: T) -> bool { return x == 300 }
+fn c<T: i64 | u8>(x: T) -> T { return x + 300 }
+fn d<T: i64 | i32>(x: T) -> T { return x + 1 }
+fn h<T: i64 | u8>(x: T) -> i64 { return 0 }
+fn e() -> i64 { return h<u8>(300) }
+fn g<T: UnsignedInt>(x: T) -> T { return -1 }

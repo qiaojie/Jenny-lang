@@ -1,0 +1,4 @@
+// D73 同类：含 error 字段的结构体，自动合成 Eq 应不成立
+error Lm { A, B }
+struct S { e: Lm, k: i64 }
+fn f(a: S, b: S) -> bool { return a == b }

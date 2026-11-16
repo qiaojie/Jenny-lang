@@ -1,0 +1,6 @@
+error Lm { A, B }
+fn f() -> i64 {
+  val x: Lm = Lm.A
+  if x < Lm.B { return 1 }
+  return 2
+}

@@ -1,0 +1,4 @@
+// D73：变体写在左边、变量名不是 x 时的修复建议
+error Lm { A, B }
+fn f(err: Lm) -> bool { return Lm.A == err }
+fn g(err: Lm) -> bool { return err != Lm.B }

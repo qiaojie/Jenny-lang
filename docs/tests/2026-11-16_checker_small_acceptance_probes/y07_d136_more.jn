@@ -1,0 +1,5 @@
+// D136：const literal 作填充值
+const K: literal = "k"
+fn f() {
+  val a: [2]String = [2]String { fill: K }
+}

@@ -1,0 +1,7 @@
+// 结构体字段模式的 is 测试在 jrt 里能否执行（E0319-P7 带 exec: skip 的原因）
+struct R { a: i64 }
+fn f() -> i64 {
+  val r: R = R { a: 3 }
+  if r is R { a } { return a }
+  return 0
+}

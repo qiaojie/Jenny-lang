@@ -1,0 +1,4 @@
+// D73 同类：具名 error 作 <T: Eq> 实参（规范写报 E0515）
+error Lm { A, B }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn f(x: Lm) -> bool { return same(x, Lm.A) }

@@ -1,0 +1,5 @@
+// D86：候选里有种类不容的类型（字面量在该候选下本来就报 E0345）
+fn a<T: i64 | bool>(x: T) -> T { return 1 }
+fn b<T: i64 | f64>(x: T) -> T { return "s" }
+fn c<T: i64 | f64>(x: T) -> T { return true }
+fn d<T: i32 | u8>(x: T) -> T { return 1.5 }

@@ -1,0 +1,10 @@
+// D82 边界：泛型结构体空记录、类型别名名作裸模式、枚举单元变体不受影响
+struct Bx<T> { v: T }
+type A = Bx<i64>
+enum E { U, W(i64) }
+fn f(b: Bx<i64>, a: A, e: E) -> bool {
+  val p: bool = b is Bx {}
+  val q: bool = a is A
+  val r: bool = e is E.U
+  return p && q && r
+}

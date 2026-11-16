@@ -1,0 +1,68 @@
+=== y01b_run.jn check（终态 df0cd83e）
+check：零诊断通过。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y01_error_ord.jn check（终态 df0cd83e）
+check：零诊断通过。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y02_error_bound.jn check（终态 df0cd83e）
+|                              ^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `same` 的泛型实参 `Lm` 不满足形参 `T: Eq` 约束
+|                                   ^ [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `Lm` 不满足形参 `T: Eq` 约束
+|                                      ^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `Lm` 不满足形参 `T: Eq` 约束
+check：共 3 条诊断（3 错误，0 警告）。
+--- 起点 c82c0c10
+|                              ^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `same` 的泛型实参 `Lm` 不满足形参 `T: Eq` 约束
+|                                   ^ [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `Lm` 不满足形参 `T: Eq` 约束
+|                                      ^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `Lm` 不满足形参 `T: Eq` 约束
+check：共 3 条诊断（3 错误，0 警告）。
+=== y03_struct_with_error.jn check（终态 df0cd83e）
+|                                   ^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `S` 不满足 `Eq` 约束且未实现 `impl Eq` 或 `@operator("==")`
+check：共 1 条诊断（1 错误，0 警告）。
+--- 起点 c82c0c10
+|                                   ^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `S` 不满足 `Eq` 约束且未实现 `impl Eq` 或 `@operator("==")`
+check：共 1 条诊断（1 错误，0 警告）。
+=== y04_error_left_variant.jn check（终态 df0cd83e）
+|                                ^^^^^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 具名 error `Lm` 不自动具备 `Eq`（next/01 §1.2 第 23 条），不能用 `==` 比较；判变体写 `x is Lm.Variant`，或用 `match`
+|                                ^^^^^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 具名 error `Lm` 不自动具备 `Eq`（next/01 §1.2 第 23 条），不能用 `!=` 比较；改写成 `!(x is Lm.B)`
+check：共 2 条诊断（2 错误，0 警告）。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y05_d82_generic_enum.jn check（终态 df0cd83e）
+|                      ^^^^^ [E0319_PATTERN_SHAPE_MISMATCH] 被匹配值的类型就是结构体 `Bx`，`Bx {}` 是恒成立的类型测试，没有可解构的内容：去掉这次测试，或写 `Bx { v }` 解构
+check：共 1 条诊断（1 错误，0 警告）。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y06_d86_positions.jn check（终态 df0cd83e）
+|                                           ^^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `300` 超出 `u8` 范围（类型集约束 `T` 的候选 `u8`）
+|                                               ^^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `300` 超出 `u8` 范围（类型集约束 `T` 的候选 `u8`）
+|                                           ^^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `300` 超出 `u8` 范围（类型集约束 `T` 的候选 `u8`）
+|                              ^^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `300` 超出 `u8` 范围
+|                                          ^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `-1` 超出 `u8` 范围（类型集约束 `T` 的候选 `u8`）
+check：共 5 条诊断（5 错误，0 警告）。
+--- 起点 c82c0c10
+|                              ^^^ [E0313_LITERAL_OUT_OF_RANGE] 整数字面量 `300` 超出 `u8` 范围
+check：共 1 条诊断（1 错误，0 警告）。
+=== y07_d136_more.jn check（终态 df0cd83e）
+check：零诊断通过。
+--- 起点 c82c0c10
+|                                        ^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `String` 不满足 TrivialCopy：`String` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配
+check：共 1 条诊断（1 错误，0 警告）。
+=== y08_is_struct_fields.jn check（终态 df0cd83e）
+check：零诊断通过。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y09_d86_kind.jn check（终态 df0cd83e）
+|                                         ^ [E0345_TYPE_MISMATCH] 返回值：`int 字面量` 不能进入 `T` 位置
+|                                        ^^^ [E0345_TYPE_MISMATCH] 返回值：`string 字面量` 不能进入 `T` 位置
+|                                        ^^^^ [E0345_TYPE_MISMATCH] 返回值：`bool 字面量` 不能进入 `T` 位置
+|                                       ^^^ [E0313_LITERAL_OUT_OF_RANGE] 浮点字面量 `1.5` 不能定型为 `i32`（类型集约束 `T` 的候选 `i32`）
+check：共 4 条诊断（4 错误，0 警告）。
+--- 起点 c82c0c10
+check：零诊断通过。
+=== y01b run --fn f
+✗ f：illtyped  jrt：不支持的全序比较 enum cmp enum @y01b_run.jn:4:6
+run：1 项，通过 0，未通过 1（illtyped 1）。
+=== y08 run --fn f
+✗ f：unrunnable  f：变体 R 没有字段 a（y08_is_struct_fields.jn:5）
+run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1 个。

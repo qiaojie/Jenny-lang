@@ -1,0 +1,3 @@
+// D73 同类：具名 error 上的有序比较（next/01 §1.2 第 23 条同样禁止 Ord）
+error Lm { A, B }
+fn f(x: Lm) -> bool { return x < Lm.B }
