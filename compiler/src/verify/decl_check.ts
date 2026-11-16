@@ -6385,6 +6385,45 @@ export function checkDeclRules(
    * 以及当前函数看不到的别处的类型形参（调用点上未代换的被调函数的形参）。**当前函数自己的类型形参（含 trait 默认方法里的 `Self`）
    * 是刚性的，字面量不是它的值**——放行等于接受 `fn id<T>(x: T) -> T { return true }`（台账 D83）
    */
+  /**
+   * 数值字面量的范围 / 精度检查（E0313）。台账 D86（next/01 §2.4、core/01 §1.1，用户 2026-11-16 裁定 ①）：类型集约束形参上的字面量
+   * 对每个候选逐个按普通规则判，有一个不成立就报该候选下本来的码并点名候选；单一类型走同一段，via 为空。
+   * **独立成函数而不是写在 `checkRulesAt` 的 case 里：** `checkRulesAt` 沿左深二元树递归，帧上的局部变量每多一个，
+   * 500 项加法（E38 `add500`）就离栈溢出近一步——在 case 里直接写这段循环曾让它溢出。
+   */
+  function litRangeCheck(e: Extract<Expr, { kind: "LiteralExpr" }>, expected: TypeExpr): void {
+    const sn0 = scalarOf(expected);
+    if (sn0 === null) return;
+    for (const [sn, via] of litTargets(sn0)) {
+      if (e.litKind === "float") {
+        if (!FLOATS.has(sn) && !ctx.typeParams.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\`${via}`, e.span);
+        continue;
+      }
+      const v = intLitValue(e.value);
+      if (v === null) continue;
+      if (sn in INT_RANGES) {
+        const [lo, hi] = INT_RANGES[sn];
+        if (v < lo || v > hi) diag(E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
+      } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
+        diag(E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
+      }
+    }
+  }
+  /** 负整数字面量 `-N` 的同一检查（`span` 取整个一元表达式） */
+  function negLitRangeCheck(e: Expr, digits: string, expected: TypeExpr): void {
+    const sn0 = scalarOf(expected);
+    const v0 = intLitValue(digits);
+    if (sn0 === null || v0 === null) return;
+    const v = -v0;
+    for (const [sn, via] of litTargets(sn0)) {
+      if (sn in INT_RANGES) {
+        const [lo, hi] = INT_RANGES[sn];
+        if (v < lo || v > hi) diag(E0313, `整数字面量 \`-${digits}\` 超出 \`${sn}\` 范围${via}`, e.span);
+      } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
+        diag(E0313, `整数字面量 \`-${digits}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
+      }
+    }
+  }
   /** D86：字面量的定型目标——类型集约束形参 `T` 展开成各候选（附“候选”点名后缀），其余原样一个（后缀为空） */
   function litTargets(sn: string): readonly (readonly [string, string])[] {
     const cs = ctx.typeParams.has(sn) ? ctx.typeParamSets.get(sn) : undefined;
@@ -7401,24 +7440,7 @@ export function checkDeclRules(
           return;
         }
         if (expected === null) { diag(E0312, `字面量 \`${e.value}\` 没有任何类型约束`, e.span); return; }
-        const sn0 = scalarOf(expected);
-        if (sn0 === null) return;
-        // 台账 D86（next/01 §2.4、core/01 §1.1，用户 2026-11-16 裁定 ①）：类型集约束形参上的字面量对每个候选逐个按普通规则判，
-        // 有一个不成立就报该候选下本来的码并点名候选；单一类型走同一段，via 为空
-        for (const [sn, via] of litTargets(sn0)) {
-          if (e.litKind === "float") {
-            if (!FLOATS.has(sn) && !ctx.typeParams.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\`${via}`, e.span);
-            continue;
-          }
-          const v = intLitValue(e.value);
-          if (v === null) continue;
-          if (sn in INT_RANGES) {
-            const [lo, hi] = INT_RANGES[sn];
-            if (v < lo || v > hi) diag(E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
-          } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
-            diag(E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
-          }
-        }
+        litRangeCheck(e, expected);
         return;
       }
       case "NullExpr": {
@@ -7450,18 +7472,7 @@ export function checkDeclRules(
             commitTy(e, lt);
           }
           if (expected === null) { diag(E0312, `字面量 \`-${e.operand.value}\` 没有任何类型约束`, e.span); return; }
-          const sn0 = scalarOf(expected);
-          const v0 = intLitValue(e.operand.value);
-          if (sn0 === null || v0 === null) return;
-          const v = -v0;
-          for (const [sn, via] of litTargets(sn0)) {
-            if (sn in INT_RANGES) {
-              const [lo, hi] = INT_RANGES[sn];
-              if (v < lo || v > hi) diag(E0313, `整数字面量 \`-${e.operand.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
-            } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
-              diag(E0313, `整数字面量 \`-${e.operand.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
-            }
-          }
+          negLitRangeCheck(e, e.operand.value, expected);
           return;
         }
         const ot = valueOperand(e.operand, synth(e.operand, env), `运算符 \`${e.op}\` 操作数`);
