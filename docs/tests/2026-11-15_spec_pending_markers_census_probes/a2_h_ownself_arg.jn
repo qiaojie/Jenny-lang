@@ -1,0 +1,7 @@
+struct R { a: Vec<i64> }
+fn eat(own r: R) {}
+impl R {
+  fn drop(own self) -> void {
+    eat(own self)
+  }
+}

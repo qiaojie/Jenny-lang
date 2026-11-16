@@ -1,0 +1,3 @@
+fn boxed<T>(own x: T) -> heap T {
+  return new heap own x
+}

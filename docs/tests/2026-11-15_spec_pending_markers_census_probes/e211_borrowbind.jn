@@ -1,0 +1,5 @@
+fn f(v: Vec<Vec<i64>>) {
+  for x in v {
+    val y: Vec<i64> = x
+  }
+}

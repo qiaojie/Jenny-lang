@@ -1,0 +1,1 @@
+pub error Pe { Msg(String), Lit(literal), Mixed(i64, String) }

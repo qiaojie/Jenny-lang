@@ -1,0 +1,190 @@
+# 起点 1bd9343d；命令 check [--allow-vnext]；逐文件诊断码
+a1_mis2.jn                     --allow-vnext  零诊断通过 
+a1_mis.jn                      --allow-vnext  [E0304_NESTED_REF_CTOR] 
+a1_new_drop_type_noown.jn                     [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+a1_new_generic_ok.jn                          [E0311_DECL_TYPE_NOT_VISIBLE] [E0311_DECL_TYPE_NOT_VISIBLE] 
+a1_new_generic_T.jn                           [E0203_VIEW_STRUCT_ESCAPE] 
+a1_new_own_ok.jn                              零诊断通过 
+a1_new_own_then_use2.jn                       [E0201_USE_AFTER_OWN] [E0311_DECL_TYPE_NOT_VISIBLE] 
+a1_new_shared_noown.jn                        [E0211_IMPLICIT_MOVE_FORBIDDEN] [E0306_NEW_REDUNDANT_HEAP_BOX] 
+a1_new_temp.jn                                零诊断通过 
+a1_new_trivial.jn                             零诊断通过 
+a1_new_unique_noown.jn                        [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+a1_new_unique_own_then_use.jn                 [E0201_USE_AFTER_OWN] [E0311_DECL_TYPE_NOT_VISIBLE] [E0311_DECL_TYPE_NOT_VISIBLE] 
+a1_new_unwrap_gc.jn            --allow-vnext  零诊断通过 
+a1_new_unwrap_shared.jn        --allow-vnext  零诊断通过 
+a1_unwrap_run.jn                              [E0109_DEFERRED_FEATURE_NOT_IN_MVP] [E0109_DEFERRED_FEATURE_NOT_IN_MVP] [E0109_DEFERRED_FEATURE_NOT_IN_MVP] 
+a2_async.jn                                   [E0109_DEFERRED_FEATURE_NOT_IN_MVP] 
+a2_await_in_hook.jn            --allow-vnext  零诊断通过 
+a2_call_form.jn                               [E0111_FORBIDDEN_FN_STYLE_DROP] 
+a2_direct_hook.jn                             [E0220_DIRECT_DROP_HOOK_CALL] 
+a2_field.jn                                   [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] 
+a2_gen_drop.jn                                零诊断通过 
+a2_h_consume.jn                               [E0219_DROP_HOOK_CONSUMES_SELF] 
+a2_heap.jn                                    零诊断通过 
+a2_h_field_ok.jn                              零诊断通过 
+a2_h_field_then_whole.jn                      [E0201_USE_AFTER_OWN] 
+a2_h_overwrite.jn                             [E0219_DROP_HOOK_CONSUMES_SELF] 
+a2_h_ownself_arg.jn                           [E0219_DROP_HOOK_CONSUMES_SELF] 
+a2_h_self_method_ok.jn                        零诊断通过 
+a2_h_valown.jn                                [E0219_DROP_HOOK_CONSUMES_SELF] 
+a2_loop2.jn                                   [E0201_USE_AFTER_OWN] 
+a2_loop_drop.jn                               [E0201_USE_AFTER_OWN] [E0311_DECL_TYPE_NOT_VISIBLE] [E0312_LITERAL_TYPE_UNDETERMINED] 
+a2_mut_param.jn                               [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+a2_ok_basic.jn                                零诊断通过 
+a2_phi_join.jn                                零诊断通过 
+a2_readonly_param.jn                          [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+a2_reinit_var.jn                              零诊断通过 
+a2_run_cnt.jn                                 零诊断通过 
+a2_run_phi.jn                                 零诊断通过 
+a2_run_timing.jn                              零诊断通过 
+a2_spec_hook.jn                               [E0517_DROP_ON_SPECIALIZED_IMPL] 
+a2_string.jn                                  零诊断通过 
+a2_trivial.jn                                 [E0221_DROP_NOTHING_TO_RELEASE] 
+a2_use_after.jn                               [E0201_USE_AFTER_OWN] 
+a2_vec.jn                                     零诊断通过 
+a2_view_hook.jn                               [E0226_DROP_HOOK_ON_VIEW_TYPE] 
+a2_view.jn                                    [E0221_DROP_NOTHING_TO_RELEASE] 
+a2_weak.jn                                    [E0221_DROP_NOTHING_TO_RELEASE] 
+a3_i_field.jn                                 [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_i_fill.jn                                  [E0314_CONSTRUCT_INIT_MISMATCH] 
+a3_lit2.jn                                    [E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE] 
+a3_lit.jn                                     [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_narrow.jn                                  [E0345_TYPE_MISMATCH] 
+a3_never.jn                                   [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_nodecl.jn                                  零诊断通过 
+a3_ok2.jn                                     零诊断通过 
+a3_ok.jn                                      [E0103_FORBIDDEN_RUST_CAST_AS] [E0312_LITERAL_TYPE_UNDETERMINED] 
+a3_s_ident.jn                                 [E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE] 
+a3_s_lit.jn                                   [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_st_lit.jn                                  [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_string.jn                                  [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_str.jn                                     [E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE] 
+a3_two.jn                                     [E0314_CONSTRUCT_INIT_MISMATCH] 
+a3_void2.jn                                   [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_void.jn                                    [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a3_widen.jn                                   零诊断通过 
+a3_zero.jn                                    [E0314_CONSTRUCT_INIT_MISMATCH] 
+a4_arr_field.jn                               [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a4_few.jn                                     [E0314_CONSTRUCT_INIT_MISMATCH] 
+a4_fill_nonarr.jn                             [E0314_CONSTRUCT_INIT_MISMATCH] 
+a4_fill_nontriv.jn                            零诊断通过 
+a4_fill_once.jn                               零诊断通过 
+a4_fill_run.jn                                零诊断通过 
+a4_fill_struct.jn                             [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+a4_many.jn                                    [E0314_CONSTRUCT_INIT_MISMATCH] 
+a4_mix.jn                                     [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a4_nodecl.jn                                  零诊断通过 
+a4_n_runtime.jn                               [E0344_NON_CONST_EXPR] 
+a4_ok.jn                                      零诊断通过 
+a4_oldsyntax.jn                               [E0105_JN_PARSE_ERROR] [E0105_JN_PARSE_ERROR] 
+a4_struct_fill.jn                             零诊断通过 
+a8_assoc.jn                                   [W0203_REDUNDANT_OWN] 
+a8_body_local.jn                              [E0203_VIEW_STRUCT_ESCAPE] 
+a8_body_only.jn                               零诊断通过 
+a8_body_opt.jn                                零诊断通过 
+a8_bound.jn                                   [E0347_UNDECLARED_NAME] [E0203_VIEW_STRUCT_ESCAPE] [E0203_VIEW_STRUCT_ESCAPE] 
+a8_boxed.jn                                   零诊断通过 
+a8_boxed_ret.jn                               [E0203_VIEW_STRUCT_ESCAPE] [E0311_DECL_TYPE_NOT_VISIBLE] [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] 
+a8_explicit.jn                                [E0203_VIEW_STRUCT_ESCAPE] [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] 
+a8_field_inst.jn                              [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] 
+a8_local.jn                                   [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] [E0345_TYPE_MISMATCH] 
+a8_nonheap_ok.jn                              [E0203_VIEW_STRUCT_ESCAPE] 
+a8_spec_ex.jn                                 [E0203_VIEW_STRUCT_ESCAPE] 
+a.jn                                          [W0203_REDUNDANT_OWN] [E0201_USE_AFTER_OWN] 
+e211_bind.jn                                  [E0211_IMPLICIT_MOVE_FORBIDDEN] [E0311_DECL_TYPE_NOT_VISIBLE] 
+e211_bind_own2.jn                             [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] 
+e211_bind_own.jn                              [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] [E0311_DECL_TYPE_NOT_VISIBLE] 
+e211_borrowbind.jn                            [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+e211_for2.jn                                  [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+e211_for3.jn                                  [E0211_IMPLICIT_MOVE_FORBIDDEN] [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+e211_for4.jn                                  零诊断通过 
+e211_for5.jn                                  [E0211_IMPLICIT_MOVE_FORBIDDEN] [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+e211_for.jn                                   零诊断通过 
+e211_srcmove.jn                               [E0211_IMPLICIT_MOVE_FORBIDDEN] 
+e217_run.jn                                   零诊断通过 
+e217_str.jn                                   [E0217_PAYLOAD_NOT_PLAIN] 
+e217_str_ok.jn                                零诊断通过 
+e217_struct_big.jn                            [E0217_PAYLOAD_NOT_PLAIN] 
+e217_struct.jn                                零诊断通过 
+e217_vec.jn                                   [E0217_PAYLOAD_NOT_PLAIN] 
+e217_view.jn                                  [E0203_VIEW_STRUCT_ESCAPE] 
+e225_a.jn                                     [E0225_COPY_CAPTURE_NOT_COPYABLE] 
+e225_b.jn                                     [E0225_COPY_CAPTURE_NOT_COPYABLE] 
+e225_ok.jn                                    零诊断通过 
+e307_b.jn                      --allow-vnext  [W0203_REDUNDANT_OWN] [E0307_NEW_NOT_CONSTRUCTIBLE] 
+e307_gw2.jn                    --allow-vnext  [W0203_REDUNDANT_OWN] [E0307_NEW_NOT_CONSTRUCTIBLE] 
+e307_h.jn                      --allow-vnext  [E0345_TYPE_MISMATCH] 
+e307_r.jn                      --allow-vnext  [W0203_REDUNDANT_OWN] [E0307_NEW_NOT_CONSTRUCTIBLE] 
+e311_a.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] 
+e311_b.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] 
+e311_c.jn                                     零诊断通过 
+e311_d.jn                                     零诊断通过 
+e312_a.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] [E0312_LITERAL_TYPE_UNDETERMINED] 
+e312_b.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] [E0312_LITERAL_TYPE_UNDETERMINED] [E0312_LITERAL_TYPE_UNDETERMINED] 
+e312_c.jn                                     零诊断通过 
+e312_d.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] [E0312_LITERAL_TYPE_UNDETERMINED] 
+e313_big.jn                                   [E0313_LITERAL_OUT_OF_RANGE] 
+e313_char.jn                                  [E0345_TYPE_MISMATCH] 
+e313_f32_exact.jn                             零诊断通过 
+e313_f32.jn                                   零诊断通过 
+e313_f_int.jn                                 [E0313_LITERAL_OUT_OF_RANGE] 
+e313_i8.jn                                    [E0313_LITERAL_OUT_OF_RANGE] 
+e313_min.jn                                   零诊断通过 
+e313_ok.jn                                    零诊断通过 
+e313_u8neg.jn                                 [E0313_LITERAL_OUT_OF_RANGE] 
+e320_a.jn                                     [E0105_JN_PARSE_ERROR] 
+e320_b.jn                                     [E0320_REFUTABLE_PATTERN_IN_VAL] 
+e320_c.jn                                     [E0311_DECL_TYPE_NOT_VISIBLE] 
+e320_d.jn                                     零诊断通过 
+e320_e.jn                                     [E0320_REFUTABLE_PATTERN_IN_VAL] 
+f10.jn                                        零诊断通过 
+f1.jn                                         [E0313_LITERAL_OUT_OF_RANGE] 
+f2.jn                                         零诊断通过 
+f3.jn                                         零诊断通过 
+f4.jn                                         零诊断通过 
+f5.jn                                         零诊断通过 
+f6.jn                                         [E0313_LITERAL_OUT_OF_RANGE] 
+f7.jn                                         零诊断通过 
+f8.jn                                         零诊断通过 
+f9.jn                                         零诊断通过 
+rt1.jn                                        [W0203_REDUNDANT_OWN] [W0203_REDUNDANT_OWN] [W0203_REDUNDANT_OWN] 
+rt2.jn                                        零诊断通过 
+rt3.jn                                        零诊断通过 
+t1.jn                                         [E0105_JN_PARSE_ERROR] 
+
+## run
+-- a1_new_own_ok.jn --fn main
+✓ main：pass
+-- a2_run_timing.jn --fn early
+✗ early：fail  assert 失败 @a2_run_timing.jn:4:5
+-- a2_run_timing.jn --fn notdropped
+✗ notdropped：fail  assert 失败 @a2_run_timing.jn:4:5
+-- a2_run_cnt.jn --fn once
+✗ once：fault  INDEX_OUT_OF_BOUNDS: 下标 3 不在 [0, 1) @a2_run_cnt.jn:6:18
+-- a2_run_cnt.jn --fn t
+✗ t：fault  INDEX_OUT_OF_BOUNDS: 下标 3 不在 [0, 1) @a2_run_cnt.jn:6:18
+-- a2_run_cnt.jn --fn f
+✗ f：fault  INDEX_OUT_OF_BOUNDS: 下标 3 不在 [0, 1) @a2_run_cnt.jn:6:18
+-- a2_run_phi.jn --fn t
+✓ t：pass
+-- a2_run_phi.jn --fn f
+✓ f：pass
+-- a2_run_phi.jn --fn reinit
+✓ reinit：pass
+-- a2_run_phi.jn --fn loopdrop
+✓ loopdrop：pass
+-- a2_run_phi.jn --fn heapdrop
+✓ heapdrop：pass
+-- a2_run_phi.jn --fn strdrop
+✓ strdrop：pass
+-- a4_fill_run.jn --fn f
+✗ f：violation  [DOUBLE_DROP] Vec 缓冲区（分配于 a4_fill_run.jn:3:44）被重复释放 @a4_fill_run.jn:2:8
+-- e217_run.jn --fn run
+✓ run：pass
+-- a1_unwrap_run --unchecked
+◇ 不可执行：f：new gc（vnext）（a1_unwrap_run.jn:3）
+✗ main：unrunnable  f：new gc（vnext）（a1_unwrap_run.jn:3）
+## DropEff（含 Tapestry 的包）
+case.jn: 零诊断通过 
+ctl.jn（对照：根包直接 io.println，授予 []）: [E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE] [E0204_EFFECT_GRANT_VIOLATION] [E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE] 

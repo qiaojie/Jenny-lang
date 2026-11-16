@@ -1,0 +1,3 @@
+enum E { A(i64), B }
+fn f() { val a = E.A(1)
+ val b = E.B }

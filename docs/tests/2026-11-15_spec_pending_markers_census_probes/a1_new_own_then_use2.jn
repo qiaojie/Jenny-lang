@@ -1,0 +1,6 @@
+struct P { v: Vec<i64> }
+fn bad(own p: P) -> heap P {
+  val h: heap P = new heap own p
+  val n = p.v.len()
+  return h
+}

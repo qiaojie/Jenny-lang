@@ -1,0 +1,5 @@
+struct R { fd: i64 }
+impl R { fn drop(own self) -> void {} }
+fn bad(r: R) -> heap R {
+  return new heap r
+}

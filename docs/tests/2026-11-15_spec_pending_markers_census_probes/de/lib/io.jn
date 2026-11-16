@@ -1,0 +1,10 @@
+module lib.io
+import std.io
+
+pub struct Res { fd: i64 }
+impl Res {
+  pub fn drop(own self) -> void {
+    io.println("x")
+  }
+}
+pub fn mk() -> Res { return Res { fd: 1 } }

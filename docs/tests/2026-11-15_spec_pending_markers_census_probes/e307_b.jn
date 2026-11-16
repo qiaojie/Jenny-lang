@@ -1,0 +1,2 @@
+struct Node { v: i64 }
+fn f(own n: Node) { val w: borrow Node = new borrow own n }

@@ -1,0 +1,2 @@
+fn mk<T: Copy>(own x: T) -> heap T { return new heap own x }
+fn mk2<T: Eq>(own x: T) -> heap T { return new heap own x }

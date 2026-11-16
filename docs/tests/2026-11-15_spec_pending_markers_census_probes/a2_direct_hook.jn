@@ -1,0 +1,8 @@
+struct R { fd: i64 }
+impl R { fn drop(own self) -> void {} }
+struct W { r: R, n: i64 }
+
+fn bad(own r: R) -> i64 {
+  r.drop()
+  return 0
+}

@@ -1,0 +1,2 @@
+struct R { a: Vec<i64> }
+fn f(r: R) { val y = r.a }

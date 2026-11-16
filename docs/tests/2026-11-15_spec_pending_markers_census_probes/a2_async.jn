@@ -1,0 +1,4 @@
+struct C { fd: i64 }
+impl C {
+  async fn drop(own self) -> void ! AnyError { return }
+}

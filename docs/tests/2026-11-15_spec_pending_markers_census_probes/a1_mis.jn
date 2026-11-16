@@ -1,0 +1,4 @@
+struct A { v: i64 }
+fn g(own h: heap A) -> heap A { return new gc own h }
+fn g2(own h: heap A) -> gc heap A { return new gc own h }
+fn g3(own h: heap A) -> gc A { return new gc own h }

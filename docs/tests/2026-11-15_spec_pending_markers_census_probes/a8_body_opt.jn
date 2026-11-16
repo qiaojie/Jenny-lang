@@ -1,0 +1,6 @@
+struct S { id: i64 }
+fn f<T>(own x: T) -> i64 {
+  val y: heap T = new heap own x
+  return 0
+}
+fn main(own s: heap S) -> i64 { return f(own s) }

@@ -1,0 +1,6 @@
+fn f<T>(own x: T) -> i64 {
+  val y: Vec<T> = Vec.new()
+  return 0
+}
+struct U { v: i64 }
+fn main() -> i64 { return f(5) }

@@ -1,0 +1,2 @@
+struct B { a: i64 }
+fn f() { val s: B = B { 1 } }

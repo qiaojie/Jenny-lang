@@ -1,0 +1,7 @@
+module case
+import lib.{mk}
+import std.io
+
+pub fn root() {
+  io.println("y")
+}

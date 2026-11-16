@@ -1,0 +1,2 @@
+struct Brush { fill: i64 }
+fn f() { val b = Brush { fill: 1 } }

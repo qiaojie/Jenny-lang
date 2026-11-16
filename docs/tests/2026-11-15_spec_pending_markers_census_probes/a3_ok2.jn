@@ -1,0 +1,8 @@
+fn f() -> i64 {
+  val s: i16 = 3
+  val a = i64 { 42 }
+  val b: i64 = i64 { s }
+  val c = bool { true }
+  val d = f64 { 1.5 }
+  return a
+}

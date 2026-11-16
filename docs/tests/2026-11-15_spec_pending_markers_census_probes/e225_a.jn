@@ -1,0 +1,2 @@
+fn f() { val v: Vec<i64> = Vec.new()
+  val c = fn[copy v]() -> i64 => 1 }

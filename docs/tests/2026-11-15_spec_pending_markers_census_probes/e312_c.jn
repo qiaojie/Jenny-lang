@@ -1,0 +1,2 @@
+fn f() { var v: Vec<i64> = Vec.new()
+ v.push(1) }

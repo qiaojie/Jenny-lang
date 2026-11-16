@@ -1,0 +1,8 @@
+struct R { a: Vec<i64>, b: Vec<i64> }
+fn look(r: R) {}
+impl R {
+  fn drop(own self) -> void {
+    drop self.a
+    look(self)
+  }
+}

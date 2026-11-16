@@ -1,0 +1,1 @@
+pub error Pe { Bad(str) }

@@ -1,0 +1,9 @@
+struct P { v: Vec<i64> }
+fn good(own p: P) -> heap P {
+  val h: heap P = new heap own p
+  return h
+}
+fn main() -> i64 {
+  val h: heap P = good(P { v: Vec.new() })
+  return 0
+}

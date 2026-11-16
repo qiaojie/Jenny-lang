@@ -1,0 +1,8 @@
+struct B<T> { v: T }
+fn wrap<T>(own x: T) -> heap T {
+  return new heap own x
+}
+fn main() -> i64 {
+  val h: heap i64 = wrap(3)
+  return 0
+}

@@ -1,0 +1,28 @@
+struct Sc { a: i64 }
+struct Hk { a: i64 }
+impl Hk { fn drop(own self) -> void {} }
+fn bump_i(own x: i64) -> i64 { x = x + 1
+  return x }
+fn bump_a(own x: [3]i64) -> i64 { x[0] = 99
+  return x[0] }
+fn bump_s(own x: Sc) -> i64 { x.a = 50
+  return x.a }
+fn bump_g<T: TrivialCopy>(own x: T) -> T { return x }
+fn run() {
+  var n: i64 = 3
+  var a: [3]i64 = [1, 2, 3]
+  var s: Sc = Sc { a: 1 }
+  assert(bump_i(n) == 4)
+  assert(n == 3)
+  assert(bump_a(a) == 99)
+  assert(a[0] == 1)
+  assert(bump_s(s) == 50)
+  assert(s.a == 1)
+  assert(bump_i(5) == 6)
+  assert(bump_s(Sc { a: 7 }) == 50)
+  assert(bump_g(n) == 3)
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  assert(v.len() == 2)
+}

@@ -1,0 +1,4 @@
+struct A { v: i64 }
+fn g() -> heap A { return new gc A { v: 1 } }
+fn h() -> i64 { val x: gc A = new heap A { v: 1 }
+ return 0 }

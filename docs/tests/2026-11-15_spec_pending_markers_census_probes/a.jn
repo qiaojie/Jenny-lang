@@ -1,0 +1,18 @@
+struct P { v: i64 }
+fn takei(own x: i64) -> i64 { return x }
+fn takep(own p: P) -> i64 { return p.v }
+fn takes(own s: String) -> i64 { return 0 }
+fn takeg<T>(own x: T) -> i64 { return 0 }
+fn run() {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val n: i64 = 3
+  takei(5)
+  takei(n)
+  takei(own n)
+  takep(P { v: 1 })
+  val s: String = "a"
+  takes(own s)
+  takes(s)
+  assert(n == 3)
+}

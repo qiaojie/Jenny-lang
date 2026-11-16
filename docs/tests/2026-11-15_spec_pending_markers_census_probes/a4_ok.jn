@@ -1,0 +1,3 @@
+fn f() -> i64 { val buf = [4]u8 { fill: 0 }
+ val a: [3]i64 = [3]i64 { 1, 2, 3 }
+ return 0 }

@@ -1,0 +1,4 @@
+struct U { v: i64 }
+fn boxed<T>(own x: T) -> i64 { val h: heap T = new heap own x
+  return 0 }
+fn main(own u: heap U) -> i64 { return boxed(own u) }

@@ -1,0 +1,2 @@
+fn f() { val n: i64 = 3
+  val c = fn[copy n]() -> i64 => n }

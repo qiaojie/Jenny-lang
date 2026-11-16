@@ -1,0 +1,2 @@
+struct P { a: i64, b: i64 }
+fn f(p: P) { val P { a, b } = p }

@@ -1,0 +1,15 @@
+外层 | Node Vec<i64> str dyn_Tq fn()_->_void heap_Node i64?
+heap | ok | ok | E0203, | ok | ok | E0304, | E0304,
+heap? | ok | ok | E0203, | ok | ok | E0304, | E0304,
+gc | ok | ok | ok | ok | ok | E0304, | E0304,
+gc? | ok | ok | ok | ok | ok | E0304, | E0304,
+gc(weak) | ok | ok | ok | ok | ok | E0304, | E0304,
+raw | ok | ok | ok | ok | ok | E0304, | ok
+arena | ok | ok | ok | ok | ok | E0304, | E0304,
+arena(mut) | ok | ok | ok | ok | ok | E0304, | E0304,
+handle | ok | ok | E0203, | E0203, | E0203, | E0304, | E0304,
+handle(own) | ok | ok | E0203, | E0203, | E0203, | E0304, | E0304,
+borrow | ok | ok | E0203, | E0203, | E0203, | E0304, | E0304,
+borrow(mut) | ok | ok | E0203, | E0203, | E0203, | E0304, | E0304,
+shared(mutex) | ok | ok | ok | ok | ok | E0304, | ok
+shared(mutex, weak) | ok | ok | ok | ok | ok | E0304, | ok

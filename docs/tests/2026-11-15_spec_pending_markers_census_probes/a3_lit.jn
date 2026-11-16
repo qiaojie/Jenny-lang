@@ -1,0 +1,1 @@
+fn f() -> literal { return literal { "a" } }

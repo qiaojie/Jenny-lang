@@ -1,0 +1,7 @@
+fn f() -> i64 { val a = i64 { 42 }
+  val s: i16 = 3
+  val b: i64 = i64 { s }
+  val c = bool { true }
+  val d = f64 { 1.5 }
+  val e = char { (65 as u8).as<char>() }
+  return a }

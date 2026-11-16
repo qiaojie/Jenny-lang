@@ -1,0 +1,1 @@
+fn f() { val a: [2]Vec<i64> = [2]Vec<i64> { fill: Vec.new() } }

@@ -1,0 +1,1 @@
+fn f(t: str) { val s: String = String { t } }

@@ -1,0 +1,10 @@
+struct R { v: Vec<i64> }
+impl R { fn drop(own self) -> void { } }
+fn bad() {
+  val r: R = R { v: Vec.new() }
+  var i: i64 = 0
+  while i < 3 {
+    drop r
+    i = i + 1
+  }
+}

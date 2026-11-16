@@ -1,0 +1,1 @@
+fn f(o: i64?) { val x = o }

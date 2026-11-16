@@ -1,0 +1,3 @@
+fn bad(w: handle i64) {
+  drop w
+}

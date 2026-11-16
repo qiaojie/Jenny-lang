@@ -1,0 +1,4 @@
+struct A { v: i64 }
+fn f(own raw: heap A) -> gc A {
+  return new gc own raw
+}

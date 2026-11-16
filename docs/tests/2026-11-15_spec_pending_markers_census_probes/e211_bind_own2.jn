@@ -1,0 +1,2 @@
+struct R { a: Vec<i64> }
+fn f(own r: R) { val y: Vec<i64> = own r.a }

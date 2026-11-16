@@ -1,0 +1,5 @@
+struct P { x: i64 }
+fn f() { val a = P { x: 1 }
+ val b = i64 { 1 }
+ val c = [2]i64 { 1, 2 }
+ val d = fn(x: i64) -> i64 => x + 1 }

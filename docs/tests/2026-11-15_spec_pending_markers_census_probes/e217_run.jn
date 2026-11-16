@@ -1,0 +1,9 @@
+pub error Pe { Msg(String), Mixed(i64, String) }
+fn thrower() -> void ! Pe {
+  raise Pe.Mixed(7, String.from_str("boom"))
+}
+fn run() {
+  thrower() catch err {
+    val m: String = err.message()
+  }
+}

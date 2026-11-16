@@ -1,0 +1,7 @@
+struct C { fd: i64 }
+async fn w() -> void ! AnyError { return }
+impl C {
+  fn drop(own self) -> void {
+    w().await
+  }
+}

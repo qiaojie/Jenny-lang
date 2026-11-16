@@ -1,0 +1,3 @@
+fn f(v: Vec<Vec<i64>>) {
+  for x in own v { }
+}

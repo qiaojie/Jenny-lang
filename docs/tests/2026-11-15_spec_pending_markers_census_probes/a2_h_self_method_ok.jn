@@ -1,0 +1,7 @@
+struct R { a: Vec<i64> }
+impl R {
+  fn n(self) -> i64 { return 1 }
+  fn drop(own self) -> void {
+    val k: i64 = self.n()
+  }
+}

@@ -1,0 +1,29 @@
+struct R { v: Vec<i64> }
+impl R { fn drop(own self) -> void { } }
+fn phi(c: bool) {
+  val r: R = R { v: Vec.new() }
+  if c { drop r }
+}
+fn t() { phi(true) }
+fn f() { phi(false) }
+fn reinit() {
+  var r: R = R { v: Vec.new() }
+  drop r
+  r = R { v: Vec.new() }
+}
+fn loopdrop() {
+  var i: i64 = 0
+  while i < 3 {
+    val r: R = R { v: Vec.new() }
+    drop r
+    i = i + 1
+  }
+}
+fn heapdrop() {
+  val h: heap R = new heap R { v: Vec.new() }
+  drop h
+}
+fn strdrop() {
+  val s: String = String.from_str("abc")
+  drop s
+}

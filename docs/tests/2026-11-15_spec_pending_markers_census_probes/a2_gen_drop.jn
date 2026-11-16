@@ -1,0 +1,4 @@
+fn d<T>(own x: T) {
+  drop x
+}
+fn main() { d(3) }

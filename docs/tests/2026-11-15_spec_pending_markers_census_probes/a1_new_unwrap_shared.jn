@@ -1,0 +1,7 @@
+struct A { v: i64 }
+fn f(own raw: heap A) -> gc A {
+  return new gc own raw
+}
+fn g(own raw: heap A) -> shared A {
+  return new shared own raw
+}

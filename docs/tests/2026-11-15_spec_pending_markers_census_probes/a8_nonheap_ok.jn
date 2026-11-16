@@ -1,0 +1,4 @@
+struct U { v: i64 }
+fn mk<T>(own x: T) -> heap T { return new heap own x }
+fn main() -> i64 { val r: heap U = mk(U { v: 1 })
+  return 0 }

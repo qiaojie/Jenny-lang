@@ -1,0 +1,9 @@
+trait Tk { type Out
+  fn get(self) -> Self.Out }
+struct S { v: i64 }
+struct U { v: i64 }
+impl Tk for S { type Out = heap U
+  fn get(self) -> heap U { return new heap U { v: 1 } } }
+struct Bx<T> { v: heap T }
+fn h<A: Tk>(a: A) -> i64 { val b: Bx<A.Out> = Bx { v: new heap own a.get() }
+  return 0 }

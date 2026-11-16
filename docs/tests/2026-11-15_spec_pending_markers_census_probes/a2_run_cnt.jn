@@ -1,0 +1,18 @@
+struct R { v: Vec<i64> }
+impl R {
+  fn drop(own self) -> void {
+    val a: [1]i64 = [1]i64 { fill: 0 }
+    var k: i64 = 3
+    var x: i64 = a[k]
+  }
+}
+fn phi(c: bool) {
+  val r: R = R { v: Vec.new() }
+  if c { drop r }
+}
+fn t() { phi(true) }
+fn f() { phi(false) }
+fn once() {
+  val r: R = R { v: Vec.new() }
+  drop r
+}

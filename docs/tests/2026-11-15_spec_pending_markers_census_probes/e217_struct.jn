@@ -1,0 +1,2 @@
+struct Pt { a: i32, b: i32 }
+pub error Pe { Ok1(Pt) }

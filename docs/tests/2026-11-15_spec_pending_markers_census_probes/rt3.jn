@@ -1,0 +1,13 @@
+struct Sc { a: i64 }
+fn run() {
+  var n: i64 = 3
+  var s: Sc = Sc { a: 1 }
+  var v: Vec<i64> = Vec.new()
+  var w: Vec<Sc> = Vec.new()
+  v.push(n)
+  w.push(s)
+  n = 10
+  s.a = 20
+  assert(v[0] == 3)
+  assert(w[0].a == 1)
+}

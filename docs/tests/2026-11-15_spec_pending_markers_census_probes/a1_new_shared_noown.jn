@@ -1,0 +1,4 @@
+struct P { v: Vec<i64> }
+fn bad(own p: heap P) -> heap P {
+  return new heap p
+}

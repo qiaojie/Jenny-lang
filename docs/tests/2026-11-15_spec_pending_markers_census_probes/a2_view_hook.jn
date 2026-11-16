@@ -1,0 +1,2 @@
+struct V { s: []i64 }
+impl V { fn drop(own self) -> void {} }
