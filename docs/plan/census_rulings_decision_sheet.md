@@ -139,6 +139,8 @@ Jenny 的泛型没有可变个数的类型形参，没法写一个 `struct Tuple
 - 用户代码只通过 `(A, B)` 写法使用元组，内部名 `Tuple<...T>` 不公开；`fn f<A, B>(t: (A, B))` 这种普通泛型照常可用，它不是参数包；
 - `Eq` / `Ord` / `Hash` 由编译器按分量合成，`Structural` 所有权、布局、`type_id` 按分量逐个归纳。
 
+**`P-29` 起草已派 `claude-code`**（[`T-20261116-p29-variadic-type-params-proposal`](../handoff/T-20261116-p29-variadic-type-params-proposal.md)）；3b、3d 并入 `P-29` 的待裁定项，届时随提案一起拍板。
+
 **裁定：** 3a **B（`t.p0`，用户 2026-11-16）**；3b ＿＿；3c **`...T` 可变个数泛型参数，另立提案 `P-29`：现在只用于内建声明，后期开放给 `@spin`，普通泛型不可用（用户 2026-11-16）**；3d ＿＿
 
 ## 4. `D128`：泛型 `heap T` 在定义处被拒
