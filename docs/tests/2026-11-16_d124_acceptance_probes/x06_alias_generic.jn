@@ -1,0 +1,9 @@
+type A = Vec<i64>
+struct Bx<T> { v: T }
+fn g<T: TrivialCopy>(own x: T) -> [2]Bx<T> { return [2]Bx<T> { fill: Bx<T> { v: x } } }
+fn main() -> i64 {
+  val a: [2]A = [2]A { fill: Vec.new() }
+  val b: [2]Bx<Vec<i64>> = [2]Bx<Vec<i64>> { fill: Bx<Vec<i64>> { v: Vec.new() } }
+  val c: [2]Bx<i64> = g<i64>(1)
+  return 0
+}

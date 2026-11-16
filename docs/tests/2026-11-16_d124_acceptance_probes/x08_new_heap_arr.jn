@@ -1,0 +1,5 @@
+// heap 数组构造里的 fill
+fn main() -> i64 {
+  val h: heap [2]Vec<i64> = new heap [2]Vec<i64> { fill: Vec.new() }
+  return 0
+}

@@ -1,0 +1,8 @@
+// 字面量填充后把一个元素移交出去、另一个留在数组里
+fn take(own s: String) -> i64 { return s.len() }
+fn f() -> i64 {
+  var a: [2]String = [2]String { fill: "ab" }
+  a[0].push_str("cd")
+  val b: [2]String = own a
+  return 0
+}

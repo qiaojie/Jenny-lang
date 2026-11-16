@@ -1,0 +1,6 @@
+// 括号字面量（检查器拒）绕过检查器后运行是否真的有问题：判断拒绝是否多余
+fn f() -> i64 {
+  var a: [2]String = [2]String { fill: ("ab") }
+  a[0].push_str("cd")
+  return a[0].len() * 10 + a[1].len()
+}

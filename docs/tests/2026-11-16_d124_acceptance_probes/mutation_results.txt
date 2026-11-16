@@ -1,0 +1,80 @@
+### NONE
+-- spec_corpus
+共 1232 条：run 1176/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=0 0 fails
+-- tests/predicates/run_tests.ts rc=0 0 fails
+### M1
+-- spec_corpus
+| E0352-N1 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N10 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N11 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N12 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N13 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N2 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N3 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N4 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N5 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N6 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N7 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N8 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+| E0352-N9 | run | M3 | E0352 | - | ❌ 失败（缺 E0352） |
+共 1232 条：run 1163/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=1 1 fails
+-- tests/predicates/run_tests.ts rc=0 0 fails
+### M2
+-- spec_corpus
+| E0352-P7 | run | M3 | - | E0352 | ❌ 失败（多 E0352） |
+共 1232 条：run 1175/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 252、拒绝但码不符 0、显式跳过 0）；异常 12，其中已登记 0、新发现 12、名单内已修 0
+  ❌ 新发现：
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=0 0 fails
+-- tests/predicates/run_tests.ts rc=0 0 fails
+### M3
+-- spec_corpus
+| E0207-N22 | run | M5 | E0207 | E0207, E0352 | ❌ 失败（多 E0352） |
+| E0207-N23 | run | M5 | E0207 | E0207, E0352 | ❌ 失败（多 E0352） |
+| E0207-P10 | run | M5 | - | E0352 | ❌ 失败（多 E0352） |
+共 1232 条：run 1173/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 343、拒绝但码不符 0、显式跳过 0）；异常 33，其中已登记 0、新发现 33、名单内已修 0
+  ❌ 新发现：
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=0 0 fails
+-- tests/predicates/run_tests.ts rc=0 0 fails
+### M4
+-- spec_corpus
+共 1232 条：run 1176/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=1 1 fails
+-- tests/predicates/run_tests.ts rc=1 1 fails
+### M5
+-- spec_corpus
+| E0310-N1 | run | M5 | E0310 | E0310, E0352 | ❌ 失败（多 E0352） |
+共 1232 条：run 1175/1176 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+-- soundness_matrix(rule)
+E27 视图逃逸矩阵：1155 组合（接受 376、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E28 类型矩阵：3099 组合（接受 1400、拒绝但码不符 0、显式跳过 1）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+E29 规则矩阵：760 组合（接受 264、拒绝但码不符 0、显式跳过 0）；异常 0，其中已登记 0、新发现 0、名单内已修 0
+-- tests/runtime/exec_tests.ts rc=0 0 fails
+-- tests/diagnostics/run_tests.ts rc=0 0 fails
+-- tests/predicates/run_tests.ts rc=0 0 fails

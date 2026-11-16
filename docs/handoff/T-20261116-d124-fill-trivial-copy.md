@@ -99,3 +99,12 @@
 2. **字符串字面量填充 `String` 元素放行：** 第一版按类型一律拦，E29 矩阵 12 格（`[2]String { fill: "a" }`）新拒绝；字面量是静态文本，实测安全，所以按值放过，堆串（`String.from_str`）仍报。备选是改矩阵写法并一律拦。
 3. **上一单遗留：** 起点 `grammar-check` 红（清点单 `5cf84660` 改了 `next/00` 标注没 `grammar-sync`），已在 `82592be7` 补跑；是我上一单的遗漏。
 4. **`deferred`（外部类型）跳过路径没有语料。**
+
+## 验收结论（claude-acceptance，2026-11-16）
+
+**✅ 已验收，带待裁定项。** 报告：[`docs/tests/2026-11-16_d124_fill_trivial_copy_acceptance.md`](../tests/2026-11-16_d124_fill_trivial_copy_acceptance.md)。
+
+- `D124`、`D135` 关闭。提交态复跑：`regress` 38 / 38、`--catalog` 309 / 309；`impact_scan` 两遍新增拒绝 3、新增接受 0，都是遗留的 `fill` 探针；`patch_census` 0 变化；验收线独立 5 刀变异全红。
+- **视图元素放行：** 有 core/02 §1 第 32 行作依据，内容同意；规范之间的出入应先请用户定，已提请确认。
+- **字符串字面量放行：** 按语法形状判，`("ab")`、`l: literal`、`S { name: "ab" }` 同样安全却被拒绝。登记 `D136`，属临时补丁，待用户在 A（按填充值类型 `literal` 判，建议）、B（一律拒）、C（维持）中裁定。
+- 清点单 `grammar-check` 红是验收线当时的漏检（只核对了 `diag-check`），报告 §3 第 3 条已记录。

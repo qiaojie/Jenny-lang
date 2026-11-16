@@ -1,0 +1,60 @@
+=== x01_lit_mutate.jn check
+check：零诊断通过。
+--- run --fn f
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+--- run --fn f --unchecked
+✓ f：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。
+=== x02_lit_paren.jn check
+|                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `String` 不满足 TrivialCopy：`String` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配
+check：共 1 条诊断（1 错误，0 警告）。
+=== x03_struct_lit_string.jn check
+|                              ^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `S` 不满足 TrivialCopy：`S` 的字段 `name`：`String` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配
+check：共 1 条诊断（1 错误，0 警告）。
+=== x04_view_struct.jn check
+check：零诊断通过。
+=== x06_alias_generic.jn check
+|                              ^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `A` 不满足 TrivialCopy：`A` 的别名目标：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+|                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Bx<Vec<i64>>` 不满足 TrivialCopy：`Bx<Vec<i64>>` 的字段 `v`：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 2 条诊断（2 错误，0 警告）。
+=== x07_heapdyn_dyn.jn check
+|                                                  ^^^^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `heap dyn` 不满足 TrivialCopy：`heap dyn` 拥有堆存储；各份副本出口各释放一次，同一块存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== x08_new_heap_arr.jn check
+|                                                          ^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `Vec<i64>` 不满足 TrivialCopy：`Vec<i64>` 拥有存储，需要析构；各份副本出口各析构一次，同一份存储会被重复释放
+check：共 1 条诊断（1 错误，0 警告）。
+=== x09_lit_move_out.jn check
+check：零诊断通过。
+--- run --fn f
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+--- run --fn f --unchecked
+✓ f：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。
+=== x10_unchecked_paren.jn check
+check：零诊断通过。
+--- run --fn f
+✓ f：pass
+run：1 项，通过 1，未通过 0。
+--- run --fn f --unchecked
+✓ f：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。
+=== x11_unchecked_struct_lit.jn check
+|                              ^^^^^^^^^^^^^^^^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `S` 不满足 TrivialCopy：`S` 的字段 `name`：`String` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配
+check：共 1 条诊断（1 错误，0 警告）。
+--- run --fn f
+  = 修复建议：`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。
+run：check 未通过（1 错误），拒绝执行。
+--- run --fn f --unchecked
+✓ f：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。
+=== x12_literal_elem.jn check
+|                                        ^ [E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY] `fill` 把填充值按位复制成 2 份，元素类型 `String` 不满足 TrivialCopy：`String` 是共享值，复制要 retain，按位复制不增加引用计数；各份副本出口各 release 一次，计数与持有者个数失配
+check：共 1 条诊断（1 错误，0 警告）。
+--- run --fn f
+  = 修复建议：`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。
+run：check 未通过（1 错误），拒绝执行。
+--- run --fn f --unchecked
+✓ f：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。

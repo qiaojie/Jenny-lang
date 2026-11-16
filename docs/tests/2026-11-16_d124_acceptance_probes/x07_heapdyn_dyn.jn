@@ -1,0 +1,7 @@
+trait Sh { fn n(self) -> i64 }
+struct Q { k: i64 }
+impl Sh for Q { pub fn n(self) -> i64 { return self.k } }
+fn main() -> i64 {
+  val h: [2]heap dyn Sh = [2]heap dyn Sh { fill: new heap Q { k: 1 } }
+  return 0
+}

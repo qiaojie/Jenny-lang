@@ -1,0 +1,6 @@
+// 结构体字段是 String、用字面量初始化：与 [2]String { fill: "a" } 同理是否一致
+struct S { name: String }
+fn main() -> i64 {
+  val a: [2]S = [2]S { fill: S { name: "ab" } }
+  return 0
+}

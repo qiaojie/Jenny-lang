@@ -1,0 +1,6 @@
+// 括号包住的字面量、if 选字面量：按值判的例外接不接
+fn main() -> i64 {
+  val a: [2]String = [2]String { fill: ("ab") }
+  val b: [2]String = [2]String { fill: if true { "a" } else { "b" } }
+  return 0
+}

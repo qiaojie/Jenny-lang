@@ -1,0 +1,6 @@
+struct S { name: String }
+fn f() -> i64 {
+  var a: [2]S = [2]S { fill: S { name: "ab" } }
+  a[0].name.push_str("cd")
+  return a[0].name.len() * 10 + a[1].name.len()
+}

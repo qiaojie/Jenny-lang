@@ -1,0 +1,6 @@
+// 字符串字面量填充 String 后改其中一个元素：另一个不受影响、无泄漏 / 重复释放
+fn f() -> i64 {
+  var a: [2]String = [2]String { fill: "ab" }
+  a[0].push_str("cd")
+  return a[0].len() * 10 + a[1].len()
+}

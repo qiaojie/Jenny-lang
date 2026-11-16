@@ -1,0 +1,6 @@
+fn f() -> i64 {
+  val a: [2]literal = [2]literal { fill: "ab" }
+  val l: literal = "ab"
+  val b: [2]String = [2]String { fill: l }
+  return 0
+}
