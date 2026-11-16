@@ -73,6 +73,7 @@
 | `E0225` | `E0225_COPY_CAPTURE_NOT_COPYABLE` | E | 现行 | core/02 §1、§4.6 | `fn[copy k]` 的 `k` 不满足 `TrivialCopy ∨ SharedValue`（含视图）（2026-10-25，规范已落地，编译器待补） |
 | `E0226` | `E0226_DROP_HOOK_ON_VIEW_TYPE` | E | 现行 | core/02 §3.4 第 9 条 | 满足 `IsView` 的类型定义用户 `drop` 钩子（M-K1-11；2026-10-28 B2 落地）；只判定义处静态 `IsView` 的类型，实例化不再报（2026-11-05 R1-D） |
 | `E0227` | `E0227_RCHECK_GUARD_ESCAPES_FENCE` | E | vnext | next/05 §5.2 | `rcheck` 产出的普通对象 guard（或装着它的结构体 / 元组 / 枚举 / 数组 / 捕获它的闭包）被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（2026-11-14 裁定）或被围栏外存活的闭包捕获；`@safe` 不豁免（M-K3-08；2026-10-28 B6c 登记，按落地批次计划 §7 码号规则取 E02xx 最大号之后） |
+| `E0228` | `E0228_DROP_HOOK_ILLEGAL` | E | 现行 | core/02 §3.4 第 4 条 | 名为 `drop` 的成员位置或形状非法：只有固有 `impl` 上的 `fn drop(own self) -> void` 是析构钩子；固有 `impl` 里形状不对（只读 / `mut self`、带额外参数、返回非 `void`、没有 `self`）、`trait` 里的 `drop`（声明与带默认体）、`impl Trait for X` 里的 `drop` 一律报本码。自由函数 `drop` 不是成员，按普通调用，不报（2026-11-05 R8 裁定 R5-A；2026-11-15 用户裁定码与范围，台账 D115） |
 | `E0301` | `E0301_REDUNDANT_HANDLE_NULLABLE` | E | 现行 | next/00 §1.7 | `handle? T` 弱柄冗余可空（已实现）；`handle(own)? T` 是合法的可空主柄，不报本码（`P20-R1`） |
 | `E0302` | `E0302_NULLABLE_DYN` | E | 现行 | next/00 §1.7 | `dyn P?`（已实现） |
 | `E0303` | `E0303_BRAND_OUTSIDE_BUMPARENA` | E | 现行 | next/00 §1.7 | 品牌实参不在 `BumpArena<'a>` 位置（已实现） |

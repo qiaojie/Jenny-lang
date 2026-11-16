@@ -51,6 +51,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0225", fullName: "E0225_COPY_CAPTURE_NOT_COPYABLE", level: "E", status: "现行" },
   { code: "E0226", fullName: "E0226_DROP_HOOK_ON_VIEW_TYPE", level: "E", status: "现行" },
   { code: "E0227", fullName: "E0227_RCHECK_GUARD_ESCAPES_FENCE", level: "E", status: "vnext" },
+  { code: "E0228", fullName: "E0228_DROP_HOOK_ILLEGAL", level: "E", status: "现行" },
   { code: "E0301", fullName: "E0301_REDUNDANT_HANDLE_NULLABLE", level: "E", status: "现行" },
   { code: "E0302", fullName: "E0302_NULLABLE_DYN", level: "E", status: "现行" },
   { code: "E0303", fullName: "E0303_BRAND_OUTSIDE_BUMPARENA", level: "E", status: "现行" },

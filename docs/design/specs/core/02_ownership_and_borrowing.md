@@ -43,7 +43,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `x: T` / `x: heap T`（默认） | 只读借用 | `f(x)` | 无。调用后 `x` 100% 继续有效 | $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}, \texttt{FrozenByView}\}$ |
 | `mut x: T` / `mut x: heap T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复；`async` 调用见下文第 4 条 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
-| `own x: T` / `own x: heap T` | 所有权移交 | `f(own x)`。`own` 是移交动词，只作用于**具名位置（绑定、字段、元素）上的 `NeedsDrop` 值**或尚未定下的泛型 `T`（2026-11-05 R3-B）。临时右值（字面量、构造表达式、函数返回值）、`TrivialCopy`、视图（含把视图传给泛型 `own` 形参）不写 `own`，按值传递；判定按实参的存储分类，不按形参类型或语法形状。**多写的 `own`（写在 `TrivialCopy`、视图或临时值上）是空操作**（2026-11-15 用户裁定，台账 D114）：值照常复制或原地构造，具名位置仍是 $\texttt{Alive}$、之后照常可用，报警告 `W0203_REDUNDANT_OWN`（不影响 `check` 退出码）；漏写仍报 `E0211`。例外：擦除为 `dyn` / `heap dyn` 的位置上 `own` 不是空操作（语句级临时，core/03 §3.4），不按本条处理。`mut` 实参传给 `own` 形参、`own` 实参传给非 `own` 形参仍是 `E0211` | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
+| `own x: T` / `own x: heap T` | 所有权移交 | `f(own x)`。`own` 是移交动词，只作用于**具名位置（绑定、字段、元素）上的 `NeedsDrop` 值**或尚未定下的泛型 `T`（2026-11-05 R3-B）。临时右值（字面量、构造表达式、函数返回值）、`TrivialCopy`、视图（含把视图传给泛型 `own` 形参）不写 `own`，按值传递；判定按实参的存储分类，不按形参类型或语法形状。**多写的 `own`（写在 `TrivialCopy`、视图或临时值上）是空操作**（2026-11-15 用户裁定，台账 D114）：值照常复制或原地构造，具名位置仍是 $\texttt{Alive}$、之后照常可用，报警告 `W0203_REDUNDANT_OWN`（不影响 `check` 退出码）；漏写仍报 `E0211`。擦除为 `dyn` / `heap dyn` 的位置同样适用（2026-11-15 用户裁定，台账 D118；`NeedsDrop` 的值在那里 `own` 才得到语句级临时，core/03 §3.4）。`mut` 实参传给 `own` 形参、`own` 实参传给非 `own` 形参仍是 `E0211` | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
 
 **求值顺序与调用内进入序**（2026-10-22 F7；2026-10-26 全量推演 C-16 改为“求值即进入”）：
 
@@ -233,7 +233,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 2. **文法与操作数**：`DropStmt = "drop" PostfixExpr`；`drop` 是上下文关键字，只在语句开头、后随标识符或 `self` 时生效。操作数只能是**局部绑定名或 `self`**；字段、元组组件、数组元素是结构性活位置，单独释放报 `E0214`（钩子体内的 `self.f` 例外，见第 5 条）；要提前释放字段，整体释放宿主或改用 `T?` 字段配合 `.take()`。函数调用形态 `drop(x)` 报 `E0111`（名字解析命中用户自定义的 `drop` 函数时按普通调用）。
 3. **所有权前提**：只能 `drop` 自己拥有且处于 `Alive` 的绑定。默认只读形参、`mut` 形参不拥有值，报现有所有权诊断；冻结中的宿主报 `E0202`；已 Moved 报 `E0201`；处于 `rcheck` 围栏借出状态的对象按 [next/05](../next/05_handle_and_runtime_borrow.md) 规则——词法可判的冲突编译报错，动态别名冲突为可恢复级故障 `RUNTIME_BORROW_VIOLATION`（core/04 §7）。
-4. **析构钩子不可直接调用**：用户定义的 `fn drop(own self) -> void` 仅作为钩子，由编译器在作用域出口与 `drop x` 处调用；直接写 `x.drop()` 报 `E0220_DIRECT_DROP_HOOK_CALL`（直接调用只执行钩子体，剩余字段不析构且绕过 σ 迁移）。fix_recipe 只在 `drop x` 前提满足时建议“改写 `drop x`”。**什么算钩子（2026-11-05 R5-A，编译器待实施）**：只有固有 `impl` 上的 `fn drop(own self) -> void` 算钩子，`pub` 不强制；trait 里声明 `drop`，或其他同名形状，报错。现行检查器尚未按这条收口。
+4. **析构钩子不可直接调用**：用户定义的 `fn drop(own self) -> void` 仅作为钩子，由编译器在作用域出口与 `drop x` 处调用；直接写 `x.drop()` 报 `E0220_DIRECT_DROP_HOOK_CALL`（直接调用只执行钩子体，剩余字段不析构且绕过 σ 迁移）。fix_recipe 只在 `drop x` 前提满足时建议“改写 `drop x`”。**什么算钩子（2026-11-05 R5-A；2026-11-15 用户裁定码与范围，台账 D115）**：只有固有 `impl` 上的 `fn drop(own self) -> void` 算钩子，`pub` 不强制，返回类型可省略。其余名为 `drop` 的**成员**一律报 `E0228_DROP_HOOK_ILLEGAL`：固有 `impl` 里形状不对（只读 / `mut self`、带额外参数、返回非 `void` 或带错误通道、没有 `self`）、`trait` 里的 `drop`（声明与带默认体）、`impl Trait for X` 里的 `drop`。自由函数 `drop` 不是成员，按第 2 条是普通调用，不报。认定只有一处定义（检查器与后端共用），后端不再按名字认；`async fn drop(own self)` 仍按钩子认定，违反的是第 7 条（`E0222`）。
 5. **钩子体内的 `self`**（S1 推演 S-4、S-8、S-14）：
    - `self` 不得**整体消费或整体覆写**：`drop self`、`own self` 实参、`val y = own self`、调用 `own self` 方法、`self = rhs`，一律报 `E0219_DROP_HOOK_CONSUMES_SELF`——这些写法都会对正在析构的 `self` 再执行一次合成析构，即再次调用钩子；`self` / `mut self` 方法照常可调；
    - 字段释放：可以 `own self.f` 移出再 `drop`，也可以直接 `drop self.f`，二者等价（§3.3 豁免 (a)），第 2 阶段跳过该字段；

@@ -178,6 +178,8 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 
 ### 3.4 语句级临时对象封锁
 
+**擦除位置上的 `own`（2026-11-15 用户裁定，台账 D118）：** `own x` 把值移交出来，产出的是语句级临时，`dyn` 借的是这个临时，视图活跃区间超出语句即 `E0207`——这只对 `NeedsDrop` 的 `x` 成立（`val d: dyn Show = own v`，`v` 带 `drop` 钩子或含 `Vec`）。`x` 是 `TrivialCopy` 或视图时 `own` 是空操作（[core/02 §2.1](./02_ownership_and_borrowing.md)，报 `W0203`），来源与不写 `own` 相同：`val d: dyn Show = own g` 与 `= g` 一样，`d` 借 `g` 本身（`PlaceRoot(g)`），合法。
+
 若实参/接收者是未绑定局部变量的非视图右值临时对象（`val r = get_name().as_str()`），其在语句分号处销毁；视图活跃区间超出该语句即报 `E0207`，fix_recipe 引导拆两行（`val n = get_name()` 先绑定）。经调用吸收时同样适用（2026-10-28 落地，M-K1-08）：`Temp_stmt` 经 §3.7 并入寿命超出本语句的位置——新建绑定、已有绑定的 `mut` 去向或返回值——在调用点报 `E0207`。“语句”指脱糖后的完整外层语句（core/02 §4.7）。
 
 `for` 语句头部迭代源表达式求值产生的临时值，其生命周期延伸覆盖整个 `for` 循环，在循环退出时按逆序销毁（P-23，回应 R-m4）：`for x in mk()`、`for i, x in mk().enumerate()` 中 `mk()` 的结果在循环期间一直存活，元素位借用合法。
