@@ -1,0 +1,8 @@
+error Lm { A, B }
+fn f(x: Lm) -> bool { return x is Lm.A }
+fn g(x: Lm) -> i64 {
+  return match x {
+    Lm.A -> 1
+    Lm.B -> 2
+  }
+}

@@ -7574,6 +7574,25 @@ export function checkDeclRules(
             diag(E0339, `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\``, e.span);
           }
         }
+        // 台账 D73（用户 2026-11-16 裁定）：具名 `error` / `AnyError` 不自动合成 `Eq`（next/01 §1.2 第 23 条），
+        // `==` / `!=` 与未定义对应算符的类型同口径报 E0339；判变体写 `x is Lm.A`。与同一处的 struct / 枚举 Eq 判定并列
+        // （那一处的 `onlyEnums` 把 error 排除在外，是原先放行的地方）；`x == null`（`Lm?`）按可空规则，不在此列
+        if ((e.op === "==" || e.op === "!=") && e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr" && lt !== null && opFn === null) {
+          const eb = lt.kind === "TypeNullable" ? lt.inner : lt;
+          if (eb.kind === "TypeName") {
+            const en = nomName(eb);
+            if ((idx.errors.has(en) || en === "AnyError") && !satisfiesTrait(eb, "Eq", ctx.typeParams)) {
+              // 右侧正好是 `Lm.A` 这样的变体写法时，建议原样改写成 `x is Lm.A`
+              const rv = e.right.kind === "FieldExpr" && e.right.target.kind === "IdentExpr" && e.right.target.name === en ? `${en}.${e.right.name}` : null;
+              const hint = rv !== null ? `改写成 \`${e.op === "==" ? `x is ${rv}` : `!(x is ${rv})`}\`` : `判变体写 \`x is ${en === "AnyError" ? "SomeError.Variant" : `${en}.Variant`}\`，或用 \`match\``;
+              diag(
+                E0339,
+                `${en === "AnyError" ? "`AnyError`" : `具名 error \`${en}\``} 不自动具备 \`Eq\`（next/01 §1.2 第 23 条），不能用 \`${e.op}\` 比较；${hint}`,
+                e.span,
+              );
+            }
+          }
+        }
         if (
           (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
           e.left.kind !== "NullExpr" &&

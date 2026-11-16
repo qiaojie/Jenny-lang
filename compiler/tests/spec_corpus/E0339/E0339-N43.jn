@@ -1,0 +1,7 @@
+// case: E0339-N43
+// spec: next/01 §1.2 第 23 条（台账 D73）：AnyError 同理，两个 AnyError 之间的 == 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(x: AnyError, y: AnyError) -> bool { return x == y }

@@ -1,0 +1,8 @@
+// case: E0339-N44
+// spec: next/01 §1.2 第 23 条（台账 D73）：带载荷变体的具名 error，== 同报
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Pe { Code(i64), Msg(String), Plain }
+fn bad(x: Pe, y: Pe) -> bool { return x == y }

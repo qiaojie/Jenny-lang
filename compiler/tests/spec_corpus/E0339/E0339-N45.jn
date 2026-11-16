@@ -1,0 +1,8 @@
+// case: E0339-N45
+// spec: next/01 §1.2 第 23 条（台账 D73）：可空具名 error Lm? 与 Lm 值比较同报（与 null 比较不报，见 P10）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn bad(x: Lm?, y: Lm) -> bool { return x == y }

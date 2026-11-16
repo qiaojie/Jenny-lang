@@ -1,0 +1,22 @@
+// case: E0339-P10
+// spec: next/01 §1.2 第 23 条（台账 D73）：判具名 error 的变体用 is / match；Lm? 与 null 比较按可空规则，不受影响；.eq() / .hash() 仍是 E0339（N 类另有语料）
+// expect: -
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn isa(x: Lm) -> bool { return x is Lm.A }
+fn num(x: Lm) -> i64 {
+  return match x {
+    Lm.A -> 1
+    Lm.B -> 2
+  }
+}
+fn good() {
+  val a: Lm = Lm.A
+  assert(isa(a))
+  assert(num(a) == 1)
+  val n: Lm? = null
+  assert(n == null)
+  assert(!(n != null))
+}

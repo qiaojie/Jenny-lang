@@ -1,0 +1,3 @@
+error Pe { Code(i64), Msg(String), Plain }
+fn f(x: Pe) -> bool { return x == Pe.Plain }
+fn g(x: Pe, y: Pe) -> bool { return x == y }

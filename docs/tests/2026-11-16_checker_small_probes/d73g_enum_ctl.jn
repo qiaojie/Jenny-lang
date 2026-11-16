@@ -1,0 +1,2 @@
+enum Col { Red, Green }
+fn f(c: Col) -> bool { return c == Col.Red }

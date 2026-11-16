@@ -1,0 +1,8 @@
+// case: E0339-N42
+// spec: next/01 §1.2 第 23 条（台账 D73）：!= 同 ==
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn bad(x: Lm) -> bool { return x != Lm.A }

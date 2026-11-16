@@ -1,0 +1,8 @@
+// case: E0339-N41
+// spec: next/01 §1.2 第 23 条（台账 D73，用户 2026-11-16 裁定）：具名 error 不自动合成 Eq，== 与未定义对应算符的类型同报 E0339；改写成 x is Lm.A
+// expect: E0339
+// mode: run
+// milestone: M3
+
+error Lm { A, B }
+fn bad(x: Lm) -> bool { return x == Lm.A }

@@ -1,0 +1,2 @@
+error Lm { A, B }
+fn f(x: Lm?, y: Lm) -> bool { return x == y }
