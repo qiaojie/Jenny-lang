@@ -1,0 +1,22 @@
+// case: E0345-P69
+// spec: next/01 §3.4（台账 D117）：泛型函数名作值放进元组 / 数组字面量，逐项按期望的 fn 类型绑出类型实参（元组内各位互不影响：同一个 gid 在两个位置实例化为 i64 与 bool），零诊断、不崩溃；数组元素取出后调用，运行结果区分对错
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数 gid 驱动合成不出实参；run() 里逐项 assert 实际结果
+
+fn gid<T>(a: T) -> T { return a }
+fn pair() -> (u8, fn(i64) -> i64) { return (1, gid) }
+fn tup() -> void {
+  val t: (u8, fn(i64) -> i64, fn(bool) -> bool) = (1, gid, gid)
+}
+fn arr() -> i64 {
+  val a: [2]fn(i64) -> i64 = [gid, gid]
+  val g: fn(i64) -> i64 = a[1]
+  return g(5)
+}
+fn run() {
+  assert(arr() == 5)
+  pair()
+  tup()
+}

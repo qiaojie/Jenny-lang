@@ -1,0 +1,8 @@
+// case: E0345-N213
+// spec: next/01 §3.4（台账 D117）：元组里的泛型函数值按期望 fn 类型实例化后与期望不符——`gid` 实例化为 fn(i64) -> i64，期望位是 fn(i64) -> bool，报 E0345，不崩溃
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn gid<T>(a: T) -> T { return a }
+fn f() -> (u8, fn(i64) -> bool) { return (1, gid) }

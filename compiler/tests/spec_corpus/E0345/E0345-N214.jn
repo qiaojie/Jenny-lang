@@ -1,0 +1,10 @@
+// case: E0345-N214
+// spec: next/01 §3.4（台账 D117）：数组里的泛型函数值绑不出全部类型实参（`mk<T>() -> i64` 的 T 在期望 fn() -> i64 里没有出处）报 E0345，不崩溃
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn mk<T>() -> i64 { return 0 }
+fn f() -> void {
+  val a: [1]fn() -> i64 = [mk]
+}

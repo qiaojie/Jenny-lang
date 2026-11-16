@@ -7048,7 +7048,11 @@ export function checkDeclRules(
     const modesOk = fd.params.every((p, i) => (p.mode ?? null) === (w.paramModes[i] ?? null));
     if (!modesOk || !ps.every((p, i) => same(p, w.params[i] ?? null)) || !same(rt, w.ret.type)) {
       diag(E0345, `${where}：泛型函数 \`${e.name}\` 实例化为 \`fn(${ps.map((p) => (p !== null ? showType(p) : "?")).join(", ")}) -> ${showType(rt)}\`，与期望 \`${showType(w)}\` 不符`, e.span);
+      return;
     }
+    // 台账 D117：泛型函数值的类型是实例化后的 fn 类型，等于期望（上面逐位相同已核对）——在这里写 `ty`。不依赖调用方之后再 synth 一遍：
+    // 元组 / 数组字面量逐项下放的路径不经那一遍，节点会缺 `ty`，覆盖不变式断言失败（内部崩溃）
+    commitTy(e, w);
   }
 
 
