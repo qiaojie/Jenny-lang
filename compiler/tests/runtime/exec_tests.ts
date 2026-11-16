@@ -1466,4 +1466,33 @@ test("D115：后端只把固有 impl 上的 fn drop(own self) -> void 当钩子�
   }
 });
 
+test("D118：擦除为 dyn 的位置上，平凡值多写的 own 是空操作——运行结果与不写 own 相同（d 借 g 本身，不是语句级临时，不 UAF）；NeedsDrop 的值 own 才移交成临时", () => {
+  const prelude = `trait Show { fn show(self) -> i64 }
+struct Good { n: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.n } }
+struct Hb { d: dyn Show, k: i64 }
+enum Ed { A(dyn Show), B }
+fn viaArg(own d: dyn Show) -> i64 { return d.show() }
+`;
+  const body = (own: string): string => `fn run() {
+  val g: Good = Good { n: 5 }
+  val d: dyn Show = ${own}g
+  assert(d.show() == 5)
+  val h: Hb = Hb { d: ${own}g, k: 1 }
+  assert(h.d.show() + h.k == 6)
+  val e: Ed = Ed.A(${own}g)
+  match e {
+    Ed.A(x) -> assert(x.show() == 5)
+    Ed.B -> assert(false)
+  }
+  assert(viaArg(${own}g) == 5)
+  assert(g.n == 5)
+}
+`;
+  for (const own of ["", "own "]) {
+    const out = run(compile(prelude + body(own)), "run");
+    assert.equal(out.kind, "pass", `${own === "" ? "不写 own" : "多写 own"}：${out.kind} ${out.detail}`);
+  }
+});
+
 console.log(`\n${passed} passed`);
