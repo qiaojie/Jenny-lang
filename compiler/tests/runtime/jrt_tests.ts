@@ -882,7 +882,7 @@ test("句柄 FC-10 / B1-M8：伪造跨类型句柄（type_id 失配）得 Invali
   rt.exit(S);
 });
 
-test("句柄 FC-7 / FC-1 / FC-15：主柄校验失败而表是 Open → 内部断言；复制的主柄析构两次 → DOUBLE_DROP；伪造弱柄 idx 越界按失效处理（FC-11）", () => {
+test("句柄 FC-7 / FC-15：主柄校验失败而表是 Open → UAF（复制的主柄经另一份观测）；复制的主柄析构两次 → DOUBLE_DROP；伪造弱柄 idx 越界按失效处理（FC-11）", () => {
   const rt = new Runtime();
   rt.enter();
   const { h, loc } = mkHandle(rt);
@@ -890,7 +890,8 @@ test("句柄 FC-7 / FC-1 / FC-15：主柄校验失败而表是 Open → 内部�
   assert.equal(errVariant(callH(rt, rt.loc(rt.decl("o2", out, true, S), [], S), "get")), "Invalid");
   const copy: HandleV = { ...h };
   rt.dropCell(loc.cell, S);
-  assert.throws(() => callH(rt, rt.loc(rt.decl("c", copy, true, S), [], S), "get"), /jrt 内部断言/);
+  // 主柄被复制、其中一份先析构后再经另一份观测：经已析构对象的主柄访问，UAF（不是内部断言：差分 / 模糊的变异体会走到这里，不能中止工具）
+  expectViolation("UAF", () => callH(rt, rt.loc(rt.decl("c", copy, true, S), [], S), "get"));
   expectViolation("DOUBLE_DROP", () => rt.dropValue(copy, S));
 });
 

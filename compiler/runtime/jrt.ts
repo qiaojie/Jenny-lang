@@ -702,7 +702,9 @@ export class Runtime {
       return this.err(this.enumv("HandleError", "Invalid", []));
     }
     if (!this.handleValid(h)) {
-      if (h.own) this.assertion(`主柄 ${h.idx}#${h.gen} 校验失败而句柄表是 Open（next/05 §2.3 错误面：主柄存活时不会得到 Invalid） @${site}`);
+      // 主柄校验失败（FC-7）：合法程序里不会发生（next/05 §2.3 错误面：主柄存活时不会得到 Invalid）。绕过 E0211 复制主柄、其中一份先析构之后
+      // 再经另一份观测，就是经已析构对象的主柄访问——这是内存违例（UAF），不是运行期自身的不变量被破坏；差分 / 模糊工具把它归“违例”，不能中止
+      if (h.own) throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, site);
       this.normalizeWeakSlot(recv);
       return this.err(this.enumv("HandleError", "Invalid", []));
     }
@@ -732,7 +734,7 @@ export class Runtime {
   private handleIsBorrowed(recv: Value, h: HandleV | null): boolean {
     if (h === null) return false;
     if (!this.handleValid(h)) {
-      if (h.own) this.assertion(`主柄 ${h.idx}#${h.gen} 校验失败而句柄表是 Open`);
+      if (h.own) throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, "<is_borrowed>");
       this.normalizeWeakSlot(recv);
       return false;
     }
