@@ -246,4 +246,33 @@ test("D73 / D82 / D86：E0339 改写成 is、E0319 提示解构、E0313 点名�
   }
 });
 
+// S2.2-3 Batch 2 第 0 步（台账 D121 ② / D122 / D137）：位置与文案
+test("D121 ② / D122 / D137：钩子带类型形参报 E0228；null 实参的诊断与修复建议指向显式类型实参；error 有序比较与左侧变体按实际操作数给 is 改写；类型集候选点名；别名裸模式", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-b2z-"));
+  try {
+    const cases: readonly { name: string; src: string; code: string; line: number; col: number; endCol: number; must: readonly string[]; fixMust?: readonly string[] }[] = [
+      { name: "d121", src: "struct S { n: i64 }\nimpl S { fn drop<U>(own self) {} }\n", code: "E0228", line: 2, col: 10, endCol: 32, must: ["没有自己的类型形参"] },
+      { name: "d122", src: "fn gid<T>(a: T) -> T { return a }\nfn f() -> i64 {\n  val k: i64? = gid(null)\n  return k ?? 3\n}\n", code: "E0345", line: 3, col: 21, endCol: 24, must: ["`null` 不参与类型实参推断", "gid<i64?>"], fixMust: ["gid<i64?>(null)", "choose<i64?>(c, null, v)"] },
+      { name: "d137_ord", src: "error Lm { A, B }\nfn f(x: Lm) -> bool { return x < Lm.B }\n", code: "E0339", line: 2, col: 30, endCol: 37, must: ["未实现 `impl Ord`", "具名 error `Lm` 不自动合成"] },
+      { name: "d137_left", src: "error Lm { A, B }\nfn f(err: Lm) -> bool { return Lm.A == err }\n", code: "E0339", line: 2, col: 32, endCol: 42, must: ["改写成 `err is Lm.A`"] },
+      { name: "d137_ne", src: "error Lm { A, B }\nfn f(err: Lm) -> bool { return err != Lm.B }\n", code: "E0339", line: 2, col: 32, endCol: 42, must: ["改写成 `!(err is Lm.B)`"] },
+      { name: "d137_kind", src: "fn bad<T: i64 | bool>(x: T) -> T { return 1 }\n", code: "E0345", line: 1, col: 43, endCol: 43, must: ["类型集约束 `T` 的候选 `bool` 不接受"] },
+      { name: "d137_alias", src: "struct Bx<T> { v: T }\ntype A = Bx<i64>\nfn bad(a: A) -> bool { return a is A }\n", code: "E0319", line: 3, col: 36, endCol: 36, must: ["恒成立的类型测试"] },
+    ];
+    for (const c of cases) {
+      const file = join(dir, `${c.name}.jn`);
+      writeFileSync(file, c.src);
+      const { current, paired } = frontendRun(file, true, false);
+      const diags = [...current.segs.flatMap((sg) => sg.diagnostics), ...paired.map((p) => p.diag)].filter((d) => d.code?.startsWith(c.code));
+      assert.equal(diags.length, 1, `${c.name}：应恰报 1 条 ${c.code}，实际 ${diags.length}`);
+      const d = diags[0]!;
+      assert.deepEqual([d.span.startLine, d.span.startCol, d.span.endCol], [c.line, c.col, c.endCol], `${c.name}：位置`);
+      for (const m of c.must) assert.ok(d.message.includes(m), `${c.name}：消息应含「${m}」，实际：${d.message}`);
+      for (const m of c.fixMust ?? []) assert.ok((d.fixRecipe ?? "").includes(m), `${c.name}：修复建议应含「${m}」，实际：${d.fixRecipe}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} 项全部通过`);

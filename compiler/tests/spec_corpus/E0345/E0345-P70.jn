@@ -1,0 +1,17 @@
+// case: E0345-P70
+// spec: next/01 §3.5（台账 D122）：显式写类型实参 gid<i64?>(null)、choose<i64?>(c, null, v) 合法
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数无法自动合成实参；good 经调用点实例化执行
+
+fn gid<T>(a: T) -> T { return a }
+fn choose<T>(c: bool, a: T, b: T) -> T {
+  if c { return a }
+  return b
+}
+fn good(v: i64) -> i64 {
+  val k: i64? = gid<i64?>(null)
+  val r: i64? = choose<i64?>(false, null, v)
+  return (k ?? 1) + (r ?? 0)
+}

@@ -1,0 +1,11 @@
+// case: E0345-N215
+// spec: next/01 §3.5（台账 D122，用户 2026-11-16 裁定）：null 字面量不参与类型实参推断；去向是 i64? 时 T 由期望定成 i64，null 进不去——报 E0345，诊断与修复建议指向显式类型实参 gid<i64?>(null)
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn gid<T>(a: T) -> T { return a }
+fn bad() -> i64 {
+  val k: i64? = gid(null)
+  return k ?? 3
+}

@@ -1,0 +1,11 @@
+// case: E0345-N216
+// spec: next/01 §3.5（台账 D122）：两个 T 形参，一个实参是 null、另一个是 i64，同样要求显式写 choose<i64?>
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn choose<T>(c: bool, a: T, b: T) -> T {
+  if c { return a }
+  return b
+}
+fn bad(v: i64) -> i64? { return choose(true, null, v) }

@@ -1,0 +1,18 @@
+// case: E0345-P71
+// spec: next/01 §3.5 后备步骤 3′（台账 D116 / D122）：没有实参、返回裸 T 的泛型调用进 S? 去向，T 绑成 S（不是 S?）——make() 得到 S { n: 1 }；对照撤回变异 C2（后备步骤整体不做，T 会绑成 S?，得 null，assert 失败）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数无法自动合成实参；good 经调用点实例化执行
+
+trait Mk { fn mk() -> Self }
+struct S { n: i64 }
+impl Mk for S { fn mk() -> S { return S { n: 1 } } }
+impl Mk for S? { fn mk() -> Self { return null } }
+fn make<T: Mk>() -> T { return T.mk() }
+fn good() -> i64 {
+  val k: S? = make()
+  if k is some(x) { return x.n }
+  assert(false)
+  return 0
+}

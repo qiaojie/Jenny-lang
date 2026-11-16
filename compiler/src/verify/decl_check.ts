@@ -1554,12 +1554,12 @@ export function checkDeclRules(
     if (probing()) return;
     apply();
   };
-  const diag = (code: FixCode, msg: string, span: SourceSpan): void => effect(() => {
+  const diag = (code: FixCode, msg: string, span: SourceSpan, fix?: string): void => effect(() => {
     // sigOf/synth 对同一表达式会反复求值（assertCompat → checkRules → synth），同码同文同位诊断只留一条
     if (out.some((d) => d.code === code && d.message === msg &&
       d.span.startLine === span.startLine && d.span.startCol === span.startCol &&
       d.span.endLine === span.endLine && d.span.endCol === span.endCol)) return;
-    out.push({ code, message: msg, fixRecipe: FIX[code], span });
+    out.push({ code, message: msg, fixRecipe: fix ?? FIX[code], span });
   });
 
   // --- B-α 注解写入（R7-B2）：显式实参/期望类型推导优先级高于无期望推导；低优先级
@@ -3883,6 +3883,47 @@ export function checkDeclRules(
     if (place !== null && variant !== null) return `${base}，改写成 \`${e.op === "==" ? `${place} is ${variant}` : `!(${place} is ${variant})`}\``;
     return `${base}，判变体写 \`x is ${tname}.Variant\` 或用 \`match\``;
   };
+
+  /**
+   * 被调用户声明（自由函数 / 关联函数 / 实例方法）的 `FnDecl`，只给诊断提示用（台账 D122）：解析口径同 `genericArityOf`，
+   * 解析不出（内建、外部、类型形参接收者）返回 null
+   */
+  const calleeDeclOf = (e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): FnDecl | null => {
+    const c = e.callee;
+    if (memCallKind(e) !== null) return null;
+    if (c.kind === "IdentExpr") return env.has(c.name) ? null : (idx.fns.get(identName(c)) ?? null);
+    if (c.kind === "FieldExpr") {
+      const hostName2 = hostNameOf(c.target);
+      if (hostName2 !== null && !(c.target.kind === "IdentExpr" && env.has(c.target.name))) {
+        return idx.methods.get(`${resolveNominalHost(hostName2)}.${c.name}`) ?? null;
+      }
+      const bt0 = expandTypeAlias(synth(c.target, env) ?? inferLiteralTargetType(c.target));
+      const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
+      if (bt?.kind !== "TypeName" || ctx.typeParams.has(nomName(bt))) return null;
+      return idx.methods.get(`${nomName(bt)}.${c.name}`) ?? null;
+    }
+    return null;
+  };
+
+  /**
+   * 台账 D122（next/01 §3.5，用户 2026-11-16 裁定取 B）：`null` 字面量不参与类型实参推断。实参是 `null`、被调形参的声明类型是它自己的
+   * 裸类型形参 `T`、调用没写显式类型实参，而这次调用已按去向 / 别的实参把 `T` 定成非可空类型时，通用的“`null` 不能进入 `i64` 位置”
+   * 会误导——真正的修法是显式写类型实参（`gid<i64?>(null)`）。命中返回提示文案，其余 null
+   */
+  const NULL_ARG_FIX = "把类型实参显式写出来，如 `gid<i64?>(null)`、`choose<i64?>(c, null, v)`：`null` 不参与类型实参推断（next/01 §3.5）。";
+  const nullArgTypeParamHint = (e: Extract<Expr, { kind: "CallExpr" }>, a: CallArg, i: number, want: TypeExpr, env: ReadonlyMap<string, TypeExpr>): string | null => {
+    if (a.value.kind !== "NullExpr" || (e.typeArgs?.length ?? 0) > 0) return null;
+    if (want === OPAQUE || want.kind === "TypeNullable" || literalCompat(want, "null")) return null;
+    const d = calleeDeclOf(e, env);
+    if (d === null || d.typeParams.length === 0) return null;
+    const ps = d.params.filter((p) => !p.isSelf);
+    const pt = ps[i]?.type ?? null;
+    if (pt === null || pt.kind !== "TypeName" || pt.path.length !== 1 || (pt.segArgs[0]?.length ?? 0) > 0) return null;
+    if (!d.typeParams.some((tp) => tp.name === pt.path[0])) return null;
+    const tps = d.typeParams.map((tp) => (tp.name === pt.path[0] ? `${showType(want)}?` : "_")).join(", ");
+    return `\`null\` 不参与类型实参推断：形参 \`${pt.path[0]}\` 在这次调用里已按去向或别的实参定成 \`${showType(want)}\`，\`null\` 进不去；类型实参只能由 \`null\` 决定时必须显式写，如 \`${d.name}<${tps}>(…)\``;
+  };
+
 
   const BUILTIN_HOSTS = new Set([
     "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
@@ -7075,6 +7116,11 @@ export function checkDeclRules(
         for (const [i, a] of e.args.entries()) {
           const p = sigE.params[i];
           if (p !== null && p !== undefined && iterCallInfo(a.value, env) === null) {
+            const nh = nullArgTypeParamHint(e, a, i, p, env);
+            if (nh !== null) {
+              diag(E0345, `${where} 的第 ${i + 1} 个实参：${nh}`, a.value.span, NULL_ARG_FIX);
+              continue;
+            }
             leafCompat(p, a.value, env, `${where} 的第 ${i + 1} 个实参`);
           }
         }
@@ -7872,6 +7918,13 @@ export function checkDeclRules(
           const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
           // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
           // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
+          const nh = nullArgTypeParamHint(e, a, i, want, env);
+          if (nh !== null) {
+            // 台账 D122：同码 E0345，文案与修复建议指向显式类型实参；实参仍走一次不带期望的 check 以便定型
+            diag(E0345, `第 ${i + 1} 个实参：${nh}`, a.value.span, NULL_ARG_FIX);
+            check(a.value, OPAQUE, env, `第 ${i + 1} 个实参`);
+            continue;
+          }
           check(a.value, want, env, `第 ${i + 1} 个实参`);
         }
         return;
