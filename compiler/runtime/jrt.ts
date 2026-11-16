@@ -523,8 +523,8 @@ export class Runtime {
   private readonly genCap: number;
   /** 读者数上限（next/05 §3.1 第 1 条；J3，只给 jrt 单元测试调小） */
   private readonly borrowCap: number;
-  /** 句柄表：第一次 `new handle` 才创建（S-17，无全民税） */
-  private htab: HandleTable | null = null;
+  /** 句柄表：初始为空表（没有 `new handle` 就没有表项，S-17“无全民税”：没有句柄的程序不付任何代价） */
+  private readonly htab: HandleTable = { entries: [], free: [] };
   /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
   readonly minorEvents: MinorEvent[] = [];
 
@@ -621,7 +621,7 @@ export class Runtime {
 
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
   newHandle(typeName: string, v: Value, site: string): HandleV {
-    const t = (this.htab ??= { entries: [], free: [] });
+    const t = this.htab;
     const tid = this.typeId(typeName);
     let idx: number;
     let e: HandleEntry;
@@ -651,7 +651,7 @@ export class Runtime {
 
   /** 句柄指向的表项；`idx` 越界（伪造）或空表按失效处理（FC-11） */
   private entryOf(h: HandleV): HandleEntry | null {
-    return this.htab?.entries[h.idx] ?? null;
+    return this.htab.entries[h.idx] ?? null;
   }
 
   /** 句柄是否有效：表项 `Live`、代际一致、类型一致（S-8） */
@@ -797,7 +797,7 @@ export class Runtime {
     if (e.gen >= this.genCap) {
       e.state = "Retired";
     } else {
-      const free = this.htab!.free;
+      const free = this.htab.free;
       free.push(idx);
       free.sort((a, b) => a - b);
     }
@@ -806,7 +806,7 @@ export class Runtime {
   /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
   private dropGuard(g: GuardV, site: string): void {
     this.release(g.res, "guard", site);
-    const e = this.htab?.entries[g.idx];
+    const e = this.htab.entries[g.idx];
     if (e === undefined) this.assertion(`guard 的表项 ${g.idx} 不存在`);
     if (g.mode === "read") {
       if (e.borrow <= 0) this.assertion(`读 guard 解锁时计数为 ${e.borrow}`);
