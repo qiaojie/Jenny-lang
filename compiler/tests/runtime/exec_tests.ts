@@ -1719,4 +1719,49 @@ fn netZero() -> i64 {
   assert.match(nz.detail, /FENCE_ESCAPE/);
 });
 
+test("D141 ③ / 验收线 Q3：经引用别名的围栏根——被调方两个形参别名同一对象（z14）、40 层 mut 形参转交（z02 bad40）都在冲突处报 RUNTIME_BORROW_VIOLATION；合法的 40 层只读转交 pass，出围栏后 clear 不报", () => {
+  const src = RC_PRELUDE + `
+fn f2(v: Vec<T>, mut w: Vec<T>) -> i64 {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    w.clear()
+    return g.v
+  }
+}
+fn alias() -> i64 {
+  var x: Vec<T> = mk()
+  return f2(x, mut x)
+}
+fn deepBad(mut v: Vec<T>, n: i64) -> i64 {
+  if n > 0 { return deepBad(mut v, n - 1) }
+  rcheck(v) {
+    val g: borrow T = v[0]
+    v.clear()
+    return g.v
+  }
+}
+fn deepGood(v: Vec<T>, n: i64) -> i64 {
+  if n > 0 { return deepGood(v, n - 1) }
+  rcheck(v) {
+    val g: borrow T = v[0]
+    return g.v
+  }
+}
+fn bad40() -> i64 { var v: Vec<T> = mk(); return deepBad(mut v, 40) }
+fn good40() -> i64 {
+  var v: Vec<T> = mk()
+  val r: i64 = deepGood(v, 40)
+  v.clear()
+  return r
+}
+`;
+  const ld = compile(src);
+  for (const name of ["alias", "bad40"]) {
+    const out = run(ld, name);
+    assert.equal(out.kind, "fault", `${name}：${out.kind} ${out.detail}`);
+    assert.equal(out.fault, "RUNTIME_BORROW_VIOLATION", `${name}：${out.detail}`);
+  }
+  assert.equal(call(ld, "good40"), 1n);
+});
+
 console.log(`\n${passed} passed`);

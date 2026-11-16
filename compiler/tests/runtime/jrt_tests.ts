@@ -1103,14 +1103,14 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
   const pat = /^ {2}(?:(?:private|public|protected|static)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\(/gm;
   const starts: { name: string; at: number }[] = [];
   for (let m = pat.exec(body); m !== null; m = pat.exec(body)) starts.push({ name: m[1]!, at: m.index });
-  const write = /\.value = |cells\.splice\(|cells\.push\(|cells\.pop\(|\.f\[[^\]]*\] = |\.p\[[^\]]*\] = |state = "moved"|\.buf = |\.cells = |cells\[[^\]]*\] = |\.mv\.add\(/;
+  const write = /\.sb = |\.value = |cells\.splice\(|cells\.push\(|cells\.pop\(|\.f\[[^\]]*\] = |\.p\[[^\]]*\] = |state = "moved"|\.buf = |\.cells = |cells\[[^\]]*\] = |\.mv\.add\(/;
   const found = new Map<string, boolean>(); // 方法名 → 方法体里有 writeGate
   starts.forEach((st, i) => {
     const text = body.slice(st.at, i + 1 < starts.length ? starts[i + 1]!.at : body.length);
     if (write.test(text)) found.set(st.name, text.includes("writeGate("));
   });
   // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
-  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "compoundAssign", "slotPut", "slotTake"];
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
@@ -1195,6 +1195,39 @@ test("FC-18：fenceBorrow 的位置失效（元素所在缓冲区已重分配）
   assert.throws(() => rt.fenceBorrow(old, f0.root, S), (e: unknown) => e instanceof Violation);
   assert.equal(f0.root.rbc, 0, "失败的取值不加计数");
   assert.throws(() => rt.fenceBorrow(rt.int(1n, "i64"), f0.root, S), TypeConfusion);
+});
+
+test("D141：String 的 push_str / clear 过写入关口（z01 三格：根字段 pushStr、clearStr、另一个字段 fieldPush），先于破坏——字符串内容不变", () => {
+  const text = (rt: Runtime, v: Value): string => rt.text(v, S);
+  // pushStr：根 Q { s: String }，guard 取 q.s
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const q = rt.rec("Q", { s: rt.string("ab", S) }, S);
+    const f = fenced(rt, { rootValue: q, at: (vloc) => rt.subLoc(vloc, "s") });
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.pushStr(rt.subLoc(f.vloc, "s"), rt.literal("x"), S));
+    assert.equal(text(rt, (q as unknown as { f: Record<string, Value> }).f.s), "ab", "pushStr 先于破坏：内容不变");
+  }
+  // clearStr
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const q = rt.rec("Q", { s: rt.string("ab", S) }, S);
+    const f = fenced(rt, { rootValue: q, at: (vloc) => rt.subLoc(vloc, "s") });
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.clearStr(rt.subLoc(f.vloc, "s"), S));
+    assert.equal(text(rt, (q as unknown as { f: Record<string, Value> }).f.s), "ab", "clearStr 先于破坏：内容不变");
+  }
+  // fieldPush：根 P { name: String, items: Vec<T> }，guard 取 items[0]，改写的是同一根里的另一个 String 字段
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const items = rt.vec("T", S);
+    rt.push(items, T1(rt), S);
+    const p = rt.rec("P", { name: rt.string("ab", S), items }, S);
+    const f = fenced(rt, { rootValue: p, at: (vloc) => rt.index(rt.subLoc(vloc, "items"), rt.int(0n, "i64"), S) });
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.pushStr(rt.subLoc(f.vloc, "name"), rt.literal("x"), S));
+    assert.equal(text(rt, (p as unknown as { f: Record<string, Value> }).f.name), "ab", "fieldPush 先于破坏：内容不变");
+  }
 });
 
 console.log(`\n${passed} passed`);

@@ -851,6 +851,8 @@ export class Runtime {
    * 位置：`root`（下标、堆块内容等丢了宿主的位置回指宿主），省略时是 `cell`，再沿引用绑定穿到对象所在的单元。右值没有根
    */
   private gateRoot(target: Cell | Value): Cell | null {
+    // 单元目标：引用绑定（槽里存的是位置引用）不拥有对象。这条分支**只是防御**——引用绑定的单元上 `rbc` 恒为 0（`objectCellOf` 总是穿过它），
+    // 返回 target 与返回 null 结果相同（验收线 Q2 是等价变异，台账 D141 ④），保留是为了让“析构 / 覆写引用绑定不碰被借对象”读得出来
     if (target instanceof Cell) return target.state === "alive" && isLoc(target.value) ? null : target;
     if (!isLoc(target)) return null;
     const c = this.objectCellOf(target.root ?? target.cell);
@@ -1906,6 +1908,7 @@ export class Runtime {
 
   /** s.push_str(t)（surface/03 §4，R0 G2）：self 改指新缓冲区，原缓冲区释放一份持有 */
   pushStr(target: Loc, t: Value, site: string): void {
+    this.writeGate(target, "write", site); // 改写 String 的内容（`cur.sb`）：根对象被围栏借用时拦在动手前（台账 D141）
     const cur = this.lread(target, site);
     if (!isStr(cur)) throw new TypeConfusion(`jrt：push_str 期望 String @${site}`);
     // 最坏情况（R0 §11）：先换缓冲区并释放旧持有，再读实参——实参若是自身的视图即暴露 UAF
@@ -1918,6 +1921,7 @@ export class Runtime {
 
   /** s.clear()（surface/03 §4）：清空字符串内容，释放旧缓冲持有 */
   clearStr(target: Loc, site: string): void {
+    this.writeGate(target, "write", site); // 同 pushStr（台账 D141）
     const cur = this.lread(target, site);
     if (!isStr(cur)) throw new TypeConfusion(`jrt：clear 期望 String @${site}`);
     this.liveText(cur.sb, site);
