@@ -1,0 +1,9 @@
+// case: E0211-N33
+// spec: core/02 §4.5（台账 D135②）：只在绑定写 `for own x in v`（来源是借用的 v，没有 own）同样不成立
+// expect: E0211
+// mode: run
+// milestone: M2
+
+fn bad(own v: Vec<Vec<i64>>) {
+  for own x in v { }
+}

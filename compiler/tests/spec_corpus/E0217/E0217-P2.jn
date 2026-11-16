@@ -1,0 +1,8 @@
+// case: E0217-P2
+// spec: core/04 §2.2、§2.3（台账 D135③）：错误载荷里 `String` / `literal` 字段经节点豁免，混合载荷不触发 E0217（`parent` 字段属 vNext 门禁内，不补）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: skip 仅声明用例，无自由函数入口
+
+pub error Pe { Msg(String), Lit(literal), Mixed(i64, String) }

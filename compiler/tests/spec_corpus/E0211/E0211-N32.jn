@@ -1,0 +1,9 @@
+// case: E0211-N32
+// spec: core/02 §4.5（台账 D135②）：消费式遍历要求 `own` 同时出现在绑定与迭代源两处；只在来源写 `for x in own v` 不成立
+// expect: E0211
+// mode: run
+// milestone: M2
+
+fn bad(own v: Vec<Vec<i64>>) {
+  for x in own v { }
+}

@@ -1,0 +1,10 @@
+// case: E0211-N31
+// spec: core/02 §2.2.1 第 2 条（台账 D135①）：`new heap p` 的操作数是 UniqueMove 具名值时必须写 `own`，否则隐式移动
+// expect: E0211
+// mode: run
+// milestone: M2
+
+struct P { v: Vec<i64> }
+fn bad(own p: P) -> heap P {
+  return new heap p
+}
