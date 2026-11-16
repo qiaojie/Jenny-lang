@@ -1,0 +1,4 @@
+fn h<T: i64 | i32>(x: T) -> T { return x }
+fn k<T: i64 | u8>(x: T) -> T { return x }
+fn f() -> i64 { return h<i64>(1) }
+fn g<T: i64 | u8>(x: T) -> T { return k<T>(300) }

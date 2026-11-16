@@ -6382,6 +6382,12 @@ export function checkDeclRules(
    * 以及当前函数看不到的别处的类型形参（调用点上未代换的被调函数的形参）。**当前函数自己的类型形参（含 trait 默认方法里的 `Self`）
    * 是刚性的，字面量不是它的值**——放行等于接受 `fn id<T>(x: T) -> T { return true }`（台账 D83）
    */
+  /** D86：字面量的定型目标——类型集约束形参 `T` 展开成各候选（附“候选”点名后缀），其余原样一个（后缀为空） */
+  function litTargets(sn: string): readonly (readonly [string, string])[] {
+    const cs = ctx.typeParams.has(sn) ? ctx.typeParamSets.get(sn) : undefined;
+    if (cs === undefined || cs.size === 0) return [[sn, ""]];
+    return [...cs].map((c) => [c, `（类型集约束 \`${sn}\` 的候选 \`${c}\`）`] as const);
+  }
   function litOpenName(n: string): boolean {
     if (n === "<opaque>" || FORBIDDEN_HEADS.has(n)) return true;
     if (ctx.typeParams.has(n)) return ctx.typeParamSets.has(n);
@@ -6427,6 +6433,13 @@ export function checkDeclRules(
     }
     if (want.kind !== "TypeName") return OK;
     const n = nomName(want);
+    // D86：类型集约束形参——字面量须与每个候选都兼容（逐个调用本函数，同一份判定）
+    if (ctx.typeParams.has(n) && (ctx.typeParamSets.get(n)?.size ?? 0) > 0) {
+      for (const c of ctx.typeParamSets.get(n)!) {
+        if (literalCompatCo({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, fam) === null) return null;
+      }
+      return OK;
+    }
     if (!knownName(n)) {
       // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
       if (n === "Self" && ctx.selfImpl != null) return literalCompatCo(ctx.selfImpl, fam);
@@ -7385,19 +7398,23 @@ export function checkDeclRules(
           return;
         }
         if (expected === null) { diag(E0312, `字面量 \`${e.value}\` 没有任何类型约束`, e.span); return; }
-        const sn = scalarOf(expected);
-        if (sn === null) return;
-        if (e.litKind === "float") {
-          if (!FLOATS.has(sn) && !ctx.typeParams.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\``, e.span);
-          return;
-        }
-        const v = intLitValue(e.value);
-        if (v === null) return;
-        if (sn in INT_RANGES) {
-          const [lo, hi] = INT_RANGES[sn];
-          if (v < lo || v > hi) diag(E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围`, e.span);
-        } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
-          diag(E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示`, e.span);
+        const sn0 = scalarOf(expected);
+        if (sn0 === null) return;
+        // 台账 D86（next/01 §2.4、core/01 §1.1，用户 2026-11-16 裁定 ①）：类型集约束形参上的字面量对每个候选逐个按普通规则判，
+        // 有一个不成立就报该候选下本来的码并点名候选；单一类型走同一段，via 为空
+        for (const [sn, via] of litTargets(sn0)) {
+          if (e.litKind === "float") {
+            if (!FLOATS.has(sn) && !ctx.typeParams.has(sn)) diag(E0313, `浮点字面量 \`${e.value}\` 不能定型为 \`${sn}\`${via}`, e.span);
+            continue;
+          }
+          const v = intLitValue(e.value);
+          if (v === null) continue;
+          if (sn in INT_RANGES) {
+            const [lo, hi] = INT_RANGES[sn];
+            if (v < lo || v > hi) diag(E0313, `整数字面量 \`${e.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
+          } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
+            diag(E0313, `整数字面量 \`${e.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
+          }
         }
         return;
       }
@@ -7430,15 +7447,17 @@ export function checkDeclRules(
             commitTy(e, lt);
           }
           if (expected === null) { diag(E0312, `字面量 \`-${e.operand.value}\` 没有任何类型约束`, e.span); return; }
-          const sn = scalarOf(expected);
+          const sn0 = scalarOf(expected);
           const v0 = intLitValue(e.operand.value);
-          if (sn === null || v0 === null) return;
+          if (sn0 === null || v0 === null) return;
           const v = -v0;
-          if (sn in INT_RANGES) {
-            const [lo, hi] = INT_RANGES[sn];
-            if (v < lo || v > hi) diag(E0313, `整数字面量 \`-${e.operand.value}\` 超出 \`${sn}\` 范围`, e.span);
-          } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
-            diag(E0313, `整数字面量 \`-${e.operand.value}\` 不能被 \`${sn}\` 精确表示`, e.span);
+          for (const [sn, via] of litTargets(sn0)) {
+            if (sn in INT_RANGES) {
+              const [lo, hi] = INT_RANGES[sn];
+              if (v < lo || v > hi) diag(E0313, `整数字面量 \`-${e.operand.value}\` 超出 \`${sn}\` 范围${via}`, e.span);
+            } else if (FLOATS.has(sn) && !exactInFloat(v, sn)) {
+              diag(E0313, `整数字面量 \`-${e.operand.value}\` 不能被 \`${sn}\` 精确表示${via}`, e.span);
+            }
           }
           return;
         }

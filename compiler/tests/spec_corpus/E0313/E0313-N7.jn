@@ -1,0 +1,10 @@
+// case: E0313-N7
+// spec: core/01 §1.1、next/01 §2.4（台账 D86）：val y: T = 300，T: i64 | u8
+// expect: E0313
+// mode: run
+// milestone: M3
+
+fn bad<T: i64 | u8>(x: T) -> T {
+  val y: T = 300
+  return y
+}

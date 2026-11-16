@@ -1,0 +1,8 @@
+// case: E0313-N8
+// spec: core/01 §1.1、next/01 §2.4（台账 D86）：实参位置——形参类型是 T: i64 | u8 的被调函数传 300
+// expect: E0313
+// mode: run
+// milestone: M3
+
+fn k<T: i64 | u8>(x: T) -> T { return x }
+fn bad<T: i64 | u8>(x: T) -> T { return k<T>(300) }

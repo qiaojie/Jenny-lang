@@ -1,0 +1,2 @@
+fn f<T: SignedInt>(x: T) -> T { return 1 }
+fn g<T: SignedInt>(x: T) -> T { return 200 }

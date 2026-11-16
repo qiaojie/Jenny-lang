@@ -1,0 +1,7 @@
+// case: E0313-N11
+// spec: core/01 §1.1、next/01 §2.4（台账 D86）：浮点字面量 1.5 在候选 i64 下不能定型，T: i64 | f64
+// expect: E0313
+// mode: run
+// milestone: M3
+
+fn bad<T: i64 | f64>(x: T) -> T { return 1.5 }

@@ -1,0 +1,23 @@
+// case: E0313-P3
+// spec: core/01 §1.1、next/01 §2.4（台账 D86）：i64 | i32 上字面量在每个候选下都合法，各位置接受（return / val / 实参 / 二元运算 / 比较）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数无法自动合成实参；good 经调用点实例化执行
+
+fn k<T: i64 | i32>(x: T) -> T { return x }
+fn id1<T: i64 | i32>(x: T) -> T { return 1 }
+fn val1<T: i64 | i32>(x: T) -> T {
+  val y: T = 1
+  return y
+}
+fn arg1<T: i64 | i32>(x: T) -> T { return k<T>(1) }
+fn add1<T: i64 | i32>(x: T) -> T { return x + 1 }
+fn eq1<T: i64 | i32>(x: T) -> bool { return x == 1 }
+fn good() {
+  assert(id1<i64>(5) == 1)
+  assert(val1<i32>(5) == 1)
+  assert(arg1<i64>(5) == 1)
+  assert(add1<i64>(5) == 6)
+  assert(eq1<i64>(1))
+}
