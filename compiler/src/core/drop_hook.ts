@@ -3,7 +3,7 @@
 //
 // 只有**固有 `impl` 上的 `fn drop(own self) -> void`** 算钩子（`pub` 不强制，返回类型可省略）。
 // 其余名为 `drop` 的成员一律非法，报 `E0228_DROP_HOOK_ILLEGAL`：
-//   · 固有 `impl` 里形状不对：只读 / `mut self`、带额外参数、返回非 `void`（或带错误通道）、没有 `self`；
+//   · 固有 `impl` 里形状不对：只读 / `mut self`、带额外参数、返回非 `void`（或带错误通道）、没有 `self`、自己带类型形参（`fn drop<U>`，台账 D121 ②）；
 //   · `trait` 里的 `drop`（声明与带默认体都算）；
 //   · `impl Trait for X` 里的 `drop`。
 // 自由函数 `drop` 不是成员，按条文是普通调用，不在这里判。
@@ -26,6 +26,8 @@ export function hostOfImpl(d: { readonly forType: unknown }): DropHost {
 /** 形状：`fn drop(own self) -> void`——恰好一个形参且是 `own self`，没有可变参数，返回类型省略或是不带错误通道的 `void` */
 export function hasDropHookShape(fn: FnDecl): boolean {
   if (fn.params.length !== 1 || fn.variadic !== null) return false;
+  // 台账 D121 ②：钩子没有自己的类型形参（`fn drop<U>(own self)` 非法）；宿主 `impl<T> Box<T>` 的类型形参不算
+  if (fn.typeParams.length > 0) return false;
   const p = fn.params[0]!;
   if (!p.isSelf || p.mode !== "own") return false;
   // `async fn drop(own self)` 仍按钩子认定：它违反的是 E0222（异步析构禁止，core/02 §3.4 第 7 条，vnext），不是位置或形状问题
@@ -52,5 +54,5 @@ export function dropIllegalReason(fn: FnDecl, host: DropHost): string {
   if (host === "trait") return "trait 里不能写 `drop`（析构钩子只能在固有 impl 上）";
   if (host === "traitImpl") return "`impl Trait for X` 里不能写 `drop`（析构钩子只能在固有 impl 上）";
   void fn;
-  return "固有 impl 上的钩子必须是 `fn drop(own self) -> void`（恰好一个 `own self` 形参，返回 `void` 或省略）";
+  return "固有 impl 上的钩子必须是 `fn drop(own self) -> void`（恰好一个 `own self` 形参，没有自己的类型形参，返回 `void` 或省略）";
 }

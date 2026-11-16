@@ -988,4 +988,20 @@ test("D120 ③ / FC-7：主柄被复制、其中一份先析构，经另一份�
   rt.exit(S);
 });
 
+test("D121 ①：枚举登记了钩子时，dropValue 先跑钩子再析构载荷；同一值再次析构是 DOUBLE_DROP", () => {
+  const rt = new Runtime();
+  let runs = 0;
+  rt.defineEnum("E", { variants: ["A", "B"], hook: () => { runs += 1; } });
+  rt.enter();
+  const c = rt.decl("e", rt.enumv("E", "A", [rt.int(1n, "i64")]), true, S);
+  assert.equal(rt.storage(c.value as Value), "unique", "带钩子的枚举是 unique（要析构）");
+  rt.dropCell(c, S);
+  assert.equal(runs, 1);
+  const v = rt.enumv("E", "B", []);
+  rt.dropValue(v, S);
+  assert.equal(runs, 2);
+  expectViolation("DOUBLE_DROP", () => rt.dropValue(v, S));
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

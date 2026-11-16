@@ -1,0 +1,19 @@
+// case: E0214-P3
+// spec: core/02 §3.4 第 4 条、§3.2（台账 D121 ①）：枚举固有 impl 上的 fn drop(own self) 是钩子，作用域出口与 drop e 都会执行（执行与否由 exec_tests 的区分格证明，这里证明检查器接受且程序跑通）
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(i64), B }
+impl E {
+  fn drop(own self) {}
+}
+fn scope() -> i64 {
+  val e: E = E.A(1)
+  return 1
+}
+fn explicit() -> i64 {
+  val e: E = E.B
+  drop e
+  return 2
+}

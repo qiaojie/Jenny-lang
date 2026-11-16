@@ -1,0 +1,8 @@
+// case: E0228-N10
+// spec: core/02 §3.4 第 4 条（台账 D121 ②，用户 2026-11-16 裁定）：钩子没有自己的类型形参，fn drop<U>(own self) 非法，报 E0228（起点检查器当钩子、jrt 调用时实参个数不符 illtyped）
+// expect: E0228
+// mode: run
+// milestone: M3
+
+struct S { n: i64 }
+impl S { fn drop<U>(own self) {} }

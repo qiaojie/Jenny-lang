@@ -1044,9 +1044,7 @@ export class JsGen {
     const sn = this.declNames.get(s) ?? s.name; // 运行期标签 = 唯一名
     // 钩子认定只此一处（core/drop_hook.ts，台账 D115）：与检查器同一判定——固有 impl 上的 `fn drop(own self) -> void`；
     // 其余名为 drop 的方法（形状不对、trait 里、`impl Trait for X` 里）是普通方法，不当钩子执行（起点上后端按名字认，与检查器结论相反）
-    const hook = (this.methods.get(sn)?.get("drop") ?? []).some((fi) => fi.viaDefault !== true && fi.implDecl !== undefined && isDropHook(fi.decl, hostOfImpl(fi.implDecl)));
-    // R8：drop 钩子按接收者字典树做目标模式分派（`impl<X> Pr<i32,X>` 的 X 是模式绑定非位置切片）
-    const h = hook ? `(self) => rt.dropDispatch(self, "drop", ${this.site(s.span)})` : "null";
+    const h = this.dropHookArg(sn, s.span);
     let meta = "";
     if (s.typeParams.length === 0 && s.name !== "Range" && s.name !== "RangeInclusive") {
       const qCtx = this.queryCtx();
@@ -1060,6 +1058,16 @@ export class JsGen {
     this.emit(`rt.defineType(${JSON.stringify(sn)}, { fields: ${JSON.stringify(fields)}, hook: ${h}${meta} });`);
   }
 
+  /**
+   * 类型的用户 drop 钩子装配（结构体与枚举共用，台账 D121 ①）：登记名下固有 impl 上有认定的钩子（`core/drop_hook.ts` 唯一判定）时
+   * 返回 `(self) => rt.dropDispatch(…)` 源码，否则 `"null"`。
+   * R8：drop 钩子按接收者字典树做目标模式分派（`impl<X> Pr<i32,X>` 的 X 是模式绑定非位置切片）
+   */
+  private dropHookArg(sn: string, span: SourceSpan): string {
+    const hook = (this.methods.get(sn)?.get("drop") ?? []).some((fi) => fi.viaDefault !== true && fi.implDecl !== undefined && isDropHook(fi.decl, hostOfImpl(fi.implDecl)));
+    return hook ? `(self) => rt.dropDispatch(self, "drop", ${this.site(span)})` : "null";
+  }
+
   /** 声明的类型名节点：路径写声明名，身份键写在 `declKey` 上（布局、`typeid` 取键，不看写法） */
   private declTypeExpr(d: StructDecl | EnumDecl | ErrorDecl): TypeName {
     const key = this.declKeys.get(d);
@@ -1069,8 +1077,10 @@ export class JsGen {
   private emitEnum(d: EnumDecl): void {
     const dn = this.declNames.get(d) ?? d.name;
     const vnames = JSON.stringify(d.variants.map((v) => v.name));
+    const hk = this.dropHookArg(dn, d.span);
+    const hookMeta = hk !== "null" ? `, hook: ${hk}` : "";
     if (d.typeParams.length > 0) {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames} });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta} });`);
       return;
     }
     const qCtx = this.queryCtx();
@@ -1078,9 +1088,9 @@ export class JsGen {
     const layout = evalLayout(tExpr, qCtx);
     const id = evalTypeId(tExpr, qCtx).id;
     if (layout !== null) {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}, size: ${layout.size}n, align: ${layout.align}n, id: ${id}n${hookMeta} });`);
     } else {
-      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames} });`);
+      this.emit(`rt.defineEnum(${JSON.stringify(dn)}, { variants: ${vnames}${hookMeta} });`);
     }
   }
 

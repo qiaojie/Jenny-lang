@@ -143,6 +143,8 @@ export interface EnumV {
   readonly anyError?: boolean;
   /** R7-B2：同 Rec.dicts */
   readonly dicts?: readonly Value[];
+  /** 台账 D121 ①：带用户 drop 钩子的枚举值已进入析构（钩子只跑一次；再次析构是 DOUBLE_DROP） */
+  hooked?: boolean;
 }
 export interface Box {
   readonly k: "box";
@@ -378,6 +380,8 @@ export interface DropEvent {
 }
 
 export interface TypeLayoutMeta {
+  /** 枚举的用户 drop 钩子（台账 D121 ①；结构体的钩子在 `TypeDesc.hook`） */
+  readonly hook?: ((self: Value) => void) | null;
   readonly size?: bigint;
   readonly align?: bigint;
   readonly id?: bigint;
@@ -565,7 +569,11 @@ export class Runtime {
     if (meta?.variants !== undefined) {
       this.enumVariants.set(name, meta.variants);
     }
+    if (meta?.hook != null) this.enumHooks.set(name, meta.hook);
   }
+
+  /** 枚举类型的用户 drop 钩子（`defineEnum` 登记，台账 D121 ①） */
+  private readonly enumHooks = new Map<string, (self: Value) => void>();
 
   private readonly errors = new Map<string, ErrorDesc>();
 
@@ -1618,9 +1626,17 @@ export class Runtime {
         }
         return;
       }
-      case "enum":
+      case "enum": {
+        // 带用户钩子的枚举（台账 D121 ①）：与结构体同序——先跑钩子（第 1 阶段），再按声明逆序析构载荷
+        const hook = this.enumHooks.get(v.t);
+        if (hook !== undefined) {
+          if (v.hooked === true) throw new Violation("DOUBLE_DROP", `${v.t}.${v.v} 被重复析构`, site);
+          v.hooked = true;
+          hook(v);
+        }
         for (let i = v.p.length - 1; i >= 0; i--) this.dropValue(v.p[i], site);
         return;
+      }
       case "box": {
         if (!v.res.live) throw new Violation("DOUBLE_DROP", `堆块 ${v.res.type}（分配于 ${v.res.site}）被重复释放`, site);
         if (v.cell.state === "alive") this.dropValue(v.cell.value, site);
@@ -4108,6 +4124,7 @@ export class Runtime {
       }
       case "enum": {
         if (v.anyError === true || this.errorParent(v) !== null) return "unique";
+        if (this.enumHooks.has(v.t)) return "unique";
         const c = combine(v.p.map((x) => this.storage(x)));
         if (this.errors.has(v.t) && c !== "trivial") return "unique";
         return c;

@@ -1550,4 +1550,23 @@ fn viaPlaceCall() -> i64 {
   assert.equal(call(ld, "viaPlaceCall"), 7n, "位置调用前缀（左值）同口径：写没有落到 A 的对象上");
 });
 
+test("D121 ①：枚举固有 impl 的 fn drop(own self) 在作用域出口和 drop e 都执行（钩子体 assert(false) 作区分格）", () => {
+  const body = (tail: string): string => `
+enum E { A(i64), B }
+impl E { fn drop(own self) { assert(false) } }
+fn f() -> i64 {
+  val e: E = E.A(1)
+${tail}
+  return 1
+}`;
+  const scope = run(compile(body("")), "f");
+  assert.equal(scope.kind, "fail", `作用域出口应执行钩子：${scope.kind} ${scope.detail}`);
+  assert.match(scope.detail, /assert/);
+  const explicit = run(compile(body("  drop e")), "f");
+  assert.equal(explicit.kind, "fail", `drop e 应执行钩子：${explicit.kind} ${explicit.detail}`);
+  // 对照：钩子体是空的，程序照常跑通；钩子在泛型枚举上同样装配
+  const quiet = run(compile("enum G<T> { A(T), B }\nimpl<T> G<T> { fn drop(own self) { assert(false) } }\nfn f() -> i64 { val e: G<i64> = G.A(1)\n return 1 }"), "f");
+  assert.equal(quiet.kind, "fail", `泛型枚举的钩子也执行：${quiet.kind} ${quiet.detail}`);
+});
+
 console.log(`\n${passed} passed`);
