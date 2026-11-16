@@ -5610,7 +5610,10 @@ export function checkDeclRules(
         // 判定与点名都走 predicates 的存储分类（trivialCopyType / trivialCopyBlame 同源）；
         // `new stack [n]T { fill: v }`（inNew）同一要求由 E0310 报，不重复
         const pix = { ...predIx, typeParams: ctx.typeParams };
-        const b = trivialCopyBlame(pix, h.elem, true); // 视图元素按位复制得到同源新视图，不拦（E0207-P10）
+        // 视图元素按位复制得到同源新视图，不拦（E0207-P10）；字符串字面量是静态文本、不带计数，
+        // 按位复制进 `String` 元素是独立的零成本值（`literal <: String`，core/01 §3；E29 矩阵 SC/body_for 的写法）
+        const litFill = e.init.value.kind === "LiteralExpr" && e.init.value.litKind === "string";
+        const b = litFill ? null : trivialCopyBlame(pix, h.elem, true);
         if (b !== null) {
           const leaf = showType(b.leaf);
           const chain = b.path.map((p) => `\`${showType(p.owner)}\` 的${p.label}`).join(" → ");
