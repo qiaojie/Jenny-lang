@@ -1,11 +1,12 @@
 // case: E0207-N5
-// spec: core/03 §3.4
+// spec: core/03 §3.4（台账 D118：擦除位置上 own 一个 NeedsDrop 值才是移交——得到语句级临时，d 借临时报 E0207；平凡值多写的 own 是空操作，见 W0203-N7）
 // expect: E0207
 // mode: run
 // milestone: M2
 
 trait Show { fn show(self) -> i64 }
 struct Good { n: i64 }
+impl Good { fn drop(own self) -> void {} }
 impl Show for Good { fn show(self) -> i64 { return self.n } }
 fn bad() -> i64 {
   var g = Good { n: 1 }

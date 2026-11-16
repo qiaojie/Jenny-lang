@@ -508,9 +508,9 @@ class Checker {
     // gc / shared / arena 等未放开的构造器在 CoreType 里记 unknown：存储类不可靠，同样保持旧口径
     if (deferredIn(ty)) return true;
     // `rcheck` 围栏取值叶子（`v[i]`、`o.f`）的静态类型是元素类型，值本身是 guard（UniqueMove，next/05 §5.2）：必须写 own。
-    // 擦除为 `dyn` / `heap dyn`（ToDyn / ToHeapDyn）的位置上 own 不是空操作：own 的值是语句级临时，`val d: dyn T = own g` 报 E0207，
-    // 去掉 own 则 d 借用 g 本身（core/03 §3.4）。这两类保持旧口径，不按“多写 own”处理（交验收线裁定，见任务日志）
-    if (e.src?.coerce?.some((c) => c.kind === "RcheckGuard" || c.kind === "ToDyn" || c.kind === "ToHeapDyn") === true) return true;
+    // 擦除为 `dyn` / `heap dyn` 的位置不再是例外（台账 D118，用户 2026-11-15 裁定）：平凡值多写的 own 同样是空操作，
+    // `val d: dyn T = own g` 与 `= g` 一样 d 借 g 本身（来源按 `originOf` 的 own 分支，core/03 §3.4）
+    if (e.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) return true;
     // 类型里还有存储类判不了的成分（泛型复合 `W<U>`、模型里没有的外部类型名）：`storageClass` 对它们回落 trivial，不可靠，保持旧口径；
     // 裸的类型形参 `T` 由 classify 按界精确判（无界 unique、`T: TrivialCopy` trivial），不在此列
     const bareParam = ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name);
@@ -1648,7 +1648,8 @@ class Checker {
         return;
       }
       case "own":
-        if (e.inner !== this.erasing && this.erasedOrigin(e.inner, out, true)) return;
+        // 擦除位置上的 own：移交 NeedsDrop 的值得到语句级临时（来源 Temp）；平凡值多写的 own 是空操作（台账 D118），来源与不写 own 相同
+        if (e.inner !== this.erasing && this.erasedOrigin(e.inner, out, this.ownMoves(e.inner))) return;
         this.originOf(e.inner, out);
         return;
       case "unwrap":

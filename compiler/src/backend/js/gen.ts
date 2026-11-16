@@ -2757,6 +2757,9 @@ export class JsGen {
         this.dynHoist = saved;
       }
     }
+    // 擦除位置上的 `own x`（台账 D118）：x 是 NeedsDrop 时移交（语句级临时，d 借临时）；x 是平凡值时多写的 own 是空操作，d 借 x 本身。
+    // 平凡与否在运行期按值种类判（`rt.dynOfOwn`），与写了 own 的 `rt.take` 同一口径，gen 不另判存储类
+    if (e.kind === "OwnExpr") return `rt.dynOfOwn(${this.gplace(e.inner)}, ${st}${this.dynHintArg(e)})`;
     return `rt.dynOf(${this.gplace(e)}, ${st}${this.dynHintArg(e)})`;
   }
 

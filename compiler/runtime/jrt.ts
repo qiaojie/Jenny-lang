@@ -2187,6 +2187,15 @@ export class Runtime {
    *   出作用域 UAF、覆写 STALE_REF（`P25-G2-N9`）；
    * - 其余（切片、`str` 视图、只含视图的记录、有存储的记录、非视图值、右值临时）返回 `Loc`。
    */
+  /**
+   * 擦除位置上的 `own x`（台账 D118，core/03 §3.4）：x 是平凡值时 own 是空操作，擦除借 x 所在的位置（等同不写 own）；
+   * 其余值按移交处理——`take` 移出成语句级临时，d 借临时
+   */
+  dynOfOwn(place: Value, site: string, hint?: Value): Value {
+    if (isLoc(place) && this.storage(this.lread(place, site)) === "trivial") return this.dynOf(place, site, hint);
+    return this.dynOf(this.take(place, site), site, hint);
+  }
+
   dynOf(v: Value, site: string, hint?: Value): Value {
     if (!isLoc(v) && isStr(v) && v.sb.res === null) return this.staticStrView(v);
     let cur = v;

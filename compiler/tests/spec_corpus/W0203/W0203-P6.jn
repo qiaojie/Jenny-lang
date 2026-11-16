@@ -1,0 +1,27 @@
+// case: W0203-P6
+// spec: core/03 §3.4（台账 D118）：擦除为 `dyn` 的位置上不写 `own` 的同一组写法零诊断、运行结果相同（与 W0203-N7 成对：多写 own 与不写等价）
+// expect: -
+// mode: run
+// milestone: M2
+// exec: driver viaArg 的 dyn 形参驱动合成不出实参；run() 里逐项 assert 实际结果
+
+trait Show { fn show(self) -> i64 }
+struct Good { n: i64 }
+impl Show for Good { fn show(self) -> i64 { return self.n } }
+struct Hb { d: dyn Show, k: i64 }
+enum Ed { A(dyn Show), B }
+fn viaArg(own d: dyn Show) -> i64 { return d.show() }
+fn run() {
+  val g: Good = Good { n: 5 }
+  val d: dyn Show = g
+  assert(d.show() == 5)
+  val h: Hb = Hb { d: g, k: 1 }
+  assert(h.d.show() + h.k == 6)
+  val e: Ed = Ed.A(g)
+  match e {
+    Ed.A(x) -> assert(x.show() == 5)
+    Ed.B -> assert(false)
+  }
+  assert(viaArg(g) == 5)
+  assert(g.n == 5)
+}
