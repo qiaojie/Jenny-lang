@@ -1660,4 +1660,63 @@ fn f2() -> i64 {
   assert.equal(call(ld, "f2"), 4n);
 });
 
+// ---- S2.2-3 Batch 3 第 0 步：D140（围栏出口审计按令牌记账）、D141 ③（引用别名的根穿透） ---------------------------
+
+test("D140：外层围栏的 guard 在内层同根围栏里被 drop——没有 FENCE_ESCAPE（z09 两格）；净零逃逸（内层 drop g 的同时内层 guard 逃出）仍报 FENCE_ESCAPE", () => {
+  const ld = compile(RC_PRELUDE + `
+fn dropOuterInInner() -> i64 {
+  var v: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v) {
+      val h: borrow T = v[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  return n
+}
+fn dropOuterInInnerOtherRoot() -> i64 {
+  var v: Vec<T> = mk()
+  var w: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v, w) {
+      val h: borrow T = w[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  return n
+}
+struct Hold { slot: borrow T }
+fn make(v: Vec<T>) -> Hold {
+  rcheck(v) {
+    val g: borrow T = v[0]
+    rcheck(v) {
+      val h: borrow T = v[1]
+      drop g
+      return Hold { slot: own h }
+    }
+  }
+}
+fn netZero() -> i64 {
+  var v: Vec<T> = mk()
+  val h: Hold = make(v)
+  return 1
+}
+`);
+  assert.equal(call(ld, "dropOuterInInner"), 3n, "z09 第一格（1 + 2）");
+  assert.equal(call(ld, "dropOuterInInnerOtherRoot"), 3n, "z09 第二格");
+  const nz = run(ld, "netZero");
+  assert.equal(nz.kind, "violation", `净零逃逸：${nz.kind} ${nz.detail}`);
+  assert.match(nz.detail, /FENCE_ESCAPE/);
+});
+
 console.log(`\n${passed} passed`);

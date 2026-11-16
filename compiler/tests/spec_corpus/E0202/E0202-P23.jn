@@ -1,0 +1,47 @@
+// case: E0202-P23
+// spec: next/05 §4.2、§5.1（S2.2-3 Batch 2 验收 D140）：外层围栏取的 guard 在内层同根围栏里被 drop——合法（`E0202` / `E0227` 都不报：guard 没有离开取得它的围栏）；
+//        运行期出口审计按围栏令牌记账（这一层发出的 guard 出口时仍有未释放的才是逃逸），内层结束外层 guard 让根的计数比内层入口少，不是逃逸；清单换成 `rcheck(v, w)`、guard 取自 `w` 同理
+// expect: -
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn mk() -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  v.push(T { v: 5 })
+  return v
+}
+fn dropOuterInInner() -> i64 {
+  var v: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v) {
+      val h: borrow T = v[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  assert(n == 9)
+  return n
+}
+fn dropOuterInInnerOtherRoot() -> i64 {
+  var v: Vec<T> = mk()
+  var w: Vec<T> = mk()
+  var n: i64 = 0
+  rcheck(v) {
+    val g: borrow T = v[0]
+    n = g.v
+    rcheck(v, w) {
+      val h: borrow T = w[1]
+      n = n + h.v
+      drop g
+    }
+  }
+  v.clear()
+  assert(n == 9)
+  return n
+}

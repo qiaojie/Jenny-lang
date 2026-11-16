@@ -204,9 +204,14 @@ export interface View {
   dicts?: readonly Value[];
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
-/** `rcheck` 围栏入口记下的令牌：各清单根的根单元与入口时的计数；出口审计（设计卡 §2.7.1、J4）用 */
+/**
+ * `rcheck` 围栏入口记下的令牌（设计卡 §2.7.1、J4；台账 D140）：各清单根的根单元，和**这一层围栏发出、尚未释放的 guard 数**（`outstanding`）。
+ * 出口审计看 `outstanding`——这一层的 guard 出口时仍有没释放的才是逃逸；根单元上的 `Cell.rbc` 只给写入关口用，不参与审计
+ * （内层围栏里结束外层 guard 会让根的计数比入口少，计数快照对不上，但这一层没有任何 guard 逃出）
+ */
 interface FenceToken {
-  readonly roots: readonly { readonly cell: Cell; readonly rbc0: number }[];
+  readonly roots: readonly Cell[];
+  outstanding: number;
   readonly site: string;
 }
 
@@ -259,6 +264,8 @@ export interface HandleGuardV extends GuardBase {
 export interface FenceGuardV extends GuardBase {
   readonly chan: "fence";
   readonly root: Cell;
+  /** 取得它的那一层围栏（台账 D140）；围栏已不在作用域栈上（闭包体在围栏外被调用等）时为 null，不参与审计 */
+  readonly token: FenceToken | null;
 }
 export type GuardV = HandleGuardV | FenceGuardV;
 /** 泛型实例化类型字典与见证字典（next/01 §3.2 JnTypeDict / §3.4 JnWitnessDict 的参考执行形态） */
@@ -882,12 +889,7 @@ export class Runtime {
   fenceEnter(roots: readonly Cell[], site: string): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：fenceEnter 前须 enter");
-    const cells: { cell: Cell; rbc0: number }[] = [];
-    for (const b of roots) {
-      const r = this.objectCellOf(b);
-      cells.push({ cell: r, rbc0: r.rbc });
-    }
-    top.fence = { roots: cells, site };
+    top.fence = { roots: roots.map((b) => this.objectCellOf(b)), outstanding: 0, site };
   }
 
   /**
@@ -901,8 +903,19 @@ export class Runtime {
     if (root.rbc >= this.borrowCap) {
       throw new Fault("BORROW_COUNT_OVERFLOW", `根对象 ${root.name} 的围栏读者数已达上限 ${this.borrowCap}`, site);
     }
+    // 取得它的围栏：由内向外第一个把这个根单元列在清单里的围栏——与检查器 E0227 认定“所属围栏”同一口径
+    // （`ownership_checker.ts` 的 `fences` 由内向外找第一个清单含该根的围栏）
+    let token: FenceToken | null = null;
+    for (let i = this.scopes.length - 1; i >= 0; i--) {
+      const t = this.scopes[i]!.fence;
+      if (t !== undefined && t.roots.includes(root)) {
+        token = t;
+        break;
+      }
+    }
     root.rbc++;
-    return { k: "guard", chan: "fence", mode: "read", res: this.newRes("guard", `borrow ${root.name}`, site), at, root };
+    if (token !== null) token.outstanding++;
+    return { k: "guard", chan: "fence", mode: "read", res: this.newRes("guard", `borrow ${root.name}`, site), at, root, token };
   }
 
   /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
@@ -956,6 +969,10 @@ export class Runtime {
       // 围栏通道：计数记在根单元上；下溢是 jrt 自身的不变量被破坏（FC-1）
       if (g.root.rbc <= 0) this.assertion(`围栏 guard 解锁时根单元 ${g.root.name} 的计数为 ${g.root.rbc}`);
       g.root.rbc--;
+      if (g.token !== null) {
+        if (g.token.outstanding <= 0) this.assertion(`围栏 guard 解锁时它的围栏令牌记账为 ${g.token.outstanding}`);
+        g.token.outstanding--;
+      }
       return;
     }
     const e = this.htab.entries[g.idx];
@@ -1044,14 +1061,10 @@ export class Runtime {
       c.dead = true;
       c.gen++;
     }
-    // rcheck 围栏出口审计（J4、FC-17）：必须在本层语句临时与单元全部析构之后——围栏内局部 guard 的正常出口已在上面解锁，
-    // 穿过围栏的 return / ? / break 经 unwindTo 逐层 exit，同一顺序；只有 guard 真被带出围栏，计数才回不到入口值
-    if (top.fence !== undefined) {
-      for (const r of top.fence.roots) {
-        if (r.cell.rbc !== r.rbc0) {
-          throw new Violation("FENCE_ESCAPE", `根对象 ${r.cell.name} 的围栏计数出口时为 ${r.cell.rbc}，入口为 ${r.rbc0}：rcheck guard 逃出了围栏`, site);
-        }
-      }
+    // rcheck 围栏出口审计（J4、FC-17；台账 D140 改按令牌记账）：必须在本层语句临时与单元全部析构之后——围栏内局部 guard 的正常出口已在上面解锁，
+    // 穿过围栏的 return / ? / break 经 unwindTo 逐层 exit，同一顺序；这一层发出的 guard 出口时仍有没释放的，才是逃出了围栏
+    if (top.fence !== undefined && top.fence.outstanding !== 0) {
+      throw new Violation("FENCE_ESCAPE", `围栏（${top.fence.site}）发出的 ${top.fence.outstanding} 个 rcheck guard 出口时仍未释放：guard 逃出了围栏`, site);
     }
   }
 

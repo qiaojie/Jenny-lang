@@ -1114,7 +1114,6 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
-    fenceEnter: "写的是作用域上的围栏令牌，不是用户存储",
     finishHandleDestroy: "句柄表项的合成析构与归还（主柄协议，next/05 §2.2），不是围栏根",
     decl: "新建槽",
     allocStack: "新建帧栈缓冲区",
