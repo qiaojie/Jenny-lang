@@ -145,7 +145,7 @@ S2.1c 已于 2026-11-12 全部验收、合回 `develop`（`e5bdd5d`）；P-26、
   - `D108` 第 2 轮叫停，转为[结构设计卡](./s2_2_2_fence_provenance_design.md)，分三批落地：Batch 1（[报告](../tests/2026-11-15_s2_2_2_fence_batch1_acceptance.md)，`D111`），Batch 2 + 3（[报告](../tests/2026-11-15_s2_2_2_fence_batch2_3_acceptance.md)，`D108`、`D110`、`D112`）。
 - **合回 `develop`：** 用户 2026-11-15 把 `S2.2` 合回 `develop`。§7 表里的 2′（P-27 落地）、2″（`DropEff`，先交设计卡）可以开工。
 - **`S2.2-3`：** 先交结构设计卡，用户指定 `claude-code` 写：[`T-20261115-s2-2-3-jrt-design`](../handoff/T-20261115-s2-2-3-jrt-design.md)。评审归 `claude-acceptance`，用户确认后再派实现。
-  - 设计卡 [v2](./s2_2_3_jrt_handle_borrow_design.md) 第 2 轮评审通过；用户 2026-11-15 裁定 `J1`～`J8` 全部按建议（J6 取 B）。Batch 1（句柄通道）已派：[`T-20261115-s2-2-3-batch1`](../handoff/T-20261115-s2-2-3-batch1.md)，排在小缺陷单之后开工；Batch 2（`rcheck` 通道）、Batch 3（销毁期协议）依次派。
+  - 设计卡 [v2](./s2_2_3_jrt_handle_borrow_design.md) 第 2 轮评审通过；用户 2026-11-15 裁定 `J1`～`J8` 全部按建议（J6 取 B）。Batch 1（句柄通道，[`T-20261115-s2-2-3-batch1`](../handoff/T-20261115-s2-2-3-batch1.md)）✅ 2026-11-16 已验收，带已知项 `D119`、`D120`（[报告](../tests/2026-11-16_s2_2_3_batch1_acceptance.md)，挂到 Batch 2 修）；Batch 2（`rcheck` 通道）、Batch 3（销毁期协议）依次派。
 - **小单已派（2026-11-15）：** [`T-20261115-small-fixes-d103-d104-d106-d113`](../handoff/T-20261115-small-fixes-d103-d104-d106-d113.md)，修 `D104`、`D106`、`D113`，查明 `D103`；最好在 `S2.2-3` 派实现之前做完。
 - **仍待用户裁定：** `S2.2-0` 验收报告 §4 第 1、2、9 项；`D73`、`D82`、`D86`。不挡 `S2.2-3`，但应在 `S2.2` 准出前清掉。
 - **2026-11-15 插入的两张单：** [`T-20261115-own-callsite-d114-d115`](../handoff/T-20261115-own-callsite-d114-d115.md)（`D114` 已验收）排在 Batch 1 之前；[`T-20261115-rulings-d115-d116-d117-d118`](../handoff/T-20261115-rulings-d115-d116-d117-d118.md) 排在 Batch 1 之后、Batch 2 之前。

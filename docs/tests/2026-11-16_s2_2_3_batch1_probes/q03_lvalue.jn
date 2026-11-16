@@ -1,0 +1,42 @@
+struct S { v: i64, arr: [3]i64 }
+struct B { s: S }
+error E { Bad }
+fn fail(x: i64) -> i64 ! E {
+  if x > 0 { raise E.Bad }
+  return x
+}
+fn mkS(v: i64) -> S { return S { v: v, arr: [0, 0, 0] } }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+// RHS 先求值且自己取读 guard，然后左值 get_mut
+fn rhsReads(o: handle(own) S) -> i64 ! HandleError {
+  o.get_mut()?.v = o.get()?.v + 10
+  return o.get()?.v
+}
+// 复合赋值
+fn compound(o: handle(own) S) -> i64 ! HandleError {
+  o.get_mut()?.v += 5
+  o.get_mut()?.arr[2] += 1
+  return o.get()?.v * 10 + o.get()?.arr[2]
+}
+// 左值前缀失败（Borrowed）时右值已求值的拥有值不能漏
+struct Own { b: heap i64 }
+struct HS { o: Own, v: i64 }
+fn prefixFails(o: handle(own) HS) -> i64 ! HandleError {
+  val g: borrow HS = o.get()?
+  o.get_mut()?.o = Own { b: new heap 5 }
+  return 0
+}
+fn run() {
+  val o: handle(own) S = new handle S { v: 1, arr: [0, 0, 0] }
+  val a: i64 = rhsReads(o) catch -1
+  assert((after(o) catch -1) > 0)
+  val b: i64 = compound(o) catch -1
+  assert((after(o) catch -1) > 0)
+  val o2: handle(own) HS = new handle HS { o: Own { b: new heap 1 }, v: 0 }
+  val c: i64 = prefixFails(o2) catch -9
+  assert(c == -9)
+}

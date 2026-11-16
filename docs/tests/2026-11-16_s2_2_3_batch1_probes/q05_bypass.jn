@@ -1,0 +1,36 @@
+struct S { v: i64 }
+struct H2 { a: borrow S, b: borrow S }
+fn nv7copy(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  val h: H2 = H2 { a: g, b: g }
+  return 0
+}
+fn nv8moved(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  val g2: borrow S = own g
+  return g.v
+}
+fn nv10b(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  g.v = 9
+  return g.v
+}
+fn mainCopy(o: handle(own) S) -> i64 {
+  val a: [2]handle(own) S = [o, o]
+  return 0
+}
+fn dropMainTwiceViaVec() -> i64 {
+  val o: handle(own) S = new handle S { v: 1 }
+  var v: Vec<handle(own) S> = Vec.new()
+  v.push(o)
+  v.push(o)
+  return 0
+}
+fn ownSelfViaGuard(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  val s: S = g.consume()
+  return s.v
+}
+impl S {
+  fn consume(own self) -> S { return self }
+}

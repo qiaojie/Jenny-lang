@@ -1,0 +1,125 @@
+struct S { v: i64 }
+error E { Bad }
+struct Hold { slot: borrow S, n: i64 }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+fn failIf(x: bool) -> i64 ! E {
+  if x { raise E.Bad }
+  return 1
+}
+fn viaQ(o: handle(own) S) -> i64 ! E {
+  val g: borrow S = o.get() catch { return 0 }
+  val x: i64 = failIf(g.v > 0)?
+  return x
+}
+fn viaRaise(o: handle(own) S) -> i64 ! E {
+  val g: borrow S = o.get() catch { return 0 }
+  if g.v > 0 { raise E.Bad }
+  return 1
+}
+fn viaLoop(o: handle(own) S) -> i64 {
+  var n: i64 = 0
+  for i in 0..3 {
+    for j in 0..3 {
+      val g: borrow S = o.get() catch { return -1 }
+      n = n + g.v
+      if j == 1 { continue }
+      if i == 2 { break }
+    }
+  }
+  return n
+}
+fn viaCatch(o: handle(own) S) -> i64 {
+  val r: i64 = failIf(true) catch {
+    val g: borrow S = o.get() catch { return -1 }
+    return g.v
+  }
+  return r
+}
+fn viaCoalesce(o: handle(own) S, w: i64?) -> i64 {
+  val g: borrow S = o.get() catch { return -1 }
+  val x: i64 = w ?? return g.v
+  return 0
+}
+fn take(own g: borrow S) -> i64 { return g.v }
+@safe("probe")
+fn viaOwnParam(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  return take(own g)
+}
+@safe("probe")
+fn passBack(own g: borrow S) -> borrow S { return g }
+@safe("probe")
+fn viaReturnedGuard(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  val g2: borrow S = passBack(own g)
+  return g2.v
+}
+@safe("probe")
+fn viaFieldOverwrite(o: handle(own) S, p: handle(own) S) -> i64 ! HandleError {
+  var h: Hold = Hold { slot: o.get()?, n: 0 }
+  h.slot = p.get()?
+  return after(o)
+}
+@safe("probe")
+fn viaVecPop(o: handle(own) S) -> i64 ! HandleError {
+  var v: Vec<borrow S> = Vec.new()
+  v.push(o.get()?)
+  v.push(o.get()?)
+  if v.pop() is some(x) { assert(x.v > 0) }
+  v.clear()
+  return 0
+}
+@safe("probe")
+fn viaForOwnBreak(o: handle(own) S) -> i64 ! HandleError {
+  var v: Vec<borrow S> = Vec.new()
+  v.push(o.get()?)
+  v.push(o.get()?)
+  v.push(o.get()?)
+  for own g in own v {
+    if g.v > 0 { break }
+  }
+  return 0
+}
+@safe("probe")
+fn viaClosure(o: handle(own) S) -> i64 ! HandleError {
+  val g: borrow S = o.get()?
+  val f = fn[g]() -> i64 { return g.v }
+  return f()
+}
+fn viaDiscard(o: handle(own) S) -> i64 ! HandleError {
+  o.get()?
+  o.get_mut()?
+  return 0
+}
+fn run() {
+  val o: handle(own) S = new handle S { v: 1 }
+  val p: handle(own) S = new handle S { v: 1 }
+  assert((viaQ(o) catch 9) == 9)
+  assert((after(o) catch -1) == 2)
+  assert((viaRaise(o) catch 9) == 9)
+  assert((after(o) catch -1) == 3)
+  assert(viaLoop(o) > 0)
+  assert((after(o) catch -1) == 4)
+  assert(viaCatch(o) == 4)
+  assert((after(o) catch -1) == 5)
+  assert(viaCoalesce(o, null) == 5)
+  assert((after(o) catch -1) == 6)
+  assert((viaOwnParam(o) catch -1) == 6)
+  assert((after(o) catch -1) == 7)
+  assert((viaReturnedGuard(o) catch -1) == 7)
+  assert((after(o) catch -1) == 8)
+  assert((viaFieldOverwrite(o, p) catch -1) == 9)
+  assert((after(p) catch -1) == 2)
+  assert((viaVecPop(o) catch -1) == 0)
+  assert((after(o) catch -1) == 10)
+  assert((viaForOwnBreak(o) catch -1) == 0)
+  assert((after(o) catch -1) == 11)
+  assert((viaClosure(o) catch -1) == 11)
+  assert((after(o) catch -1) == 12)
+  assert((viaDiscard(o) catch -1) == 0)
+  assert((after(o) catch -1) == 13)
+}

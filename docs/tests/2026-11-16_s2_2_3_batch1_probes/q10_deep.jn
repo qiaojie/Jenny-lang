@@ -1,0 +1,16 @@
+struct S { v: i64 }
+fn deep(h: handle S, n: i64) -> i64 {
+  if n > 0 { return deep(h, n - 1) }
+  val a: bool = h.is_borrowed()
+  val b: bool = h.is_borrowed()
+  return 0
+}
+fn mk() -> handle S {
+  val o: handle(own) S = new handle S { v: 1 }
+  return o.weak()
+}
+fn run() {
+  val w: handle S = mk()
+  assert(deep(w, 100) == 0)
+  assert(w == null)
+}

@@ -1,0 +1,55 @@
+struct S { v: i64 }
+struct W { h: handle S }
+struct T2 { a: i64, w: W }
+fn mk() -> handle S {
+  val o: handle(own) S = new handle S { v: 1 }
+  return o.weak()
+}
+fn fieldSlot() -> i64 ! HandleError {
+  val w: W = W { h: mk() }
+  val b: bool = w.h.is_borrowed()
+  assert(!b)
+  assert(w.h == null)
+  return w.h.get()?.v
+}
+fn nestedSlot() -> i64 ! HandleError {
+  val t: T2 = T2 { a: 0, w: W { h: mk() } }
+  return t.w.h.get()?.v
+}
+fn arrSlot() -> i64 ! HandleError {
+  val arr: [2]handle S = [mk(), mk()]
+  val b: bool = arr[0].is_borrowed()
+  assert(!b)
+  return arr[1].get()?.v
+}
+fn vecSlot() -> i64 ! HandleError {
+  var v: Vec<handle S> = Vec.new()
+  v.push(mk())
+  val b: bool = v[0].is_borrowed()
+  assert(!b)
+  return v[0].get()?.v
+}
+fn heapSlot() -> i64 ! HandleError {
+  val b: heap W = new heap W { h: mk() }
+  return b.h.get()?.v
+}
+fn viaParam(w: W) -> i64 ! HandleError {
+  return w.h.get()?.v
+}
+fn viaMutParam(mut w: W) -> i64 ! HandleError {
+  return w.h.get_mut()?.v
+}
+fn paramSlot() -> i64 {
+  var w: W = W { h: mk() }
+  val a: i64 = viaParam(w) catch -1
+  val b: i64 = viaMutParam(mut w) catch -1
+  return a + b
+}
+fn run() {
+  assert((fieldSlot() catch -1) == -1)
+  assert((nestedSlot() catch -1) == -1)
+  assert((arrSlot() catch -1) == -1)
+  assert((vecSlot() catch -1) == -1)
+  assert((heapSlot() catch -1) == -1)
+  assert(paramSlot() == -2)
+}

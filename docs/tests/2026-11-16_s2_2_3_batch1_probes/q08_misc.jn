@@ -1,0 +1,58 @@
+struct S { v: i64 }
+struct Inner { v: i64 }
+struct Outer { inner: handle(own) Inner, n: i64 }
+struct Counted { v: i64 }
+impl Counted {
+  fn drop(own self) -> void { }
+}
+fn nullableOwn() -> i64 {
+  var o: handle(own)? S = null
+  drop o
+  var p: handle(own)? S = new handle S { v: 1 }
+  p = null
+  var q: handle(own)? S = new handle S { v: 2 }
+  val t: handle(own)? S = q.take()
+  return 0
+}
+fn peekI(h: handle Inner) -> i64 ! HandleError {
+  return h.get()?.v
+}
+fn nested() -> i64 ! HandleError {
+  val o: handle(own) Outer = new handle Outer { inner: new handle Inner { v: 5 }, n: 1 }
+  val w: handle Inner = o.get()?.inner.weak()
+  val r: i64 = w.get()?.v
+  drop o
+  val dead: bool = w.is_borrowed()
+  val after: i64 = peekI(w) catch -1
+  return r * 10 + after
+}
+fn nestedGuardOnInner() -> i64 ! HandleError {
+  val o: handle(own) Outer = new handle Outer { inner: new handle Inner { v: 5 }, n: 1 }
+  val w: handle Inner = o.get()?.inner.weak()
+  val g: borrow Inner = w.get()?
+  drop o
+  return g.v
+}
+fn eqs() -> bool {
+  val o: handle(own) S = new handle S { v: 1 }
+  val a: handle S = o.weak()
+  val b: handle S = o.weak()
+  val same: bool = a == b
+  drop o
+  val n: handle S = null
+  return same && a == b && a == n
+}
+fn hook() -> i64 ! HandleError {
+  var v: Vec<handle(own) Counted> = Vec.new()
+  v.push(new handle Counted { v: 3 })
+  val g: borrow Counted = v[0].get()?
+  v.clear()
+  return g.v
+}
+fn run() {
+  assert(nullableOwn() == 0)
+  assert((nested() catch -9) == 49)
+  assert((nestedGuardOnInner() catch -9) == 5)
+  assert(eqs())
+  assert((hook() catch -9) == 3)
+}

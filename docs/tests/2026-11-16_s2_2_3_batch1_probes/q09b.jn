@@ -1,0 +1,7 @@
+struct A { v: i64 }
+struct B { v: i64 }
+fn confuse() -> i64 {
+  val a: A = A { v: 7 }
+  val b: B = a
+  return b.v
+}
