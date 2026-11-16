@@ -2,8 +2,11 @@
 // k0_axiom_examples —— K0 公理正反例语料（35 号）实跑脚本，只读
 //
 // 依据：docs/plan/k0_c5_landing_plan.md §5、§8.4。不改编译器、不改规范。
-// 语料围栏的信息串：```jenny k0 <ID> mode=<run|gap|parse> expect=<码,码|->
-//   run   ：现行编译器须给出且只给出 expect 中的码（"-" 表示零诊断）；不符即失败
+// 语料围栏的信息串：```jenny k0 <ID> mode=<run|gap|parse> expect=<码,码|-> [rt=<驱动名>]
+//   run   ：现行编译器须给出且只给出 expect 中的诊断码（"-" 表示零诊断）；不符即失败。
+//           expect 里不是诊断码的项（`HandleError.Invalid` 之类运行期结果）归运行级断言：围栏带 `rt=<驱动名>`，
+//           工具在示例后追加该驱动的 Jenny 函数（HARNESS 表），整体经主流水线检查须被接受，再在 jrt 上逐个运行驱动函数，
+//           返回值须等于表里写的值（S2.2-4：A9-P1 / A10-P1 / A11-N2 / A15-P1 的运行级断言）
 //   gap   ：expect 是目标码，现行编译器尚未实现；报告实际码，意外码记误报，命中则提示升为 run
 //   parse ：vNext 待验证语料；只报告词法 / 语法 / 门禁 / 语义的实际码，不断言
 //
@@ -19,6 +22,8 @@ import { featureGate } from "../src/frontend/feature_gate.ts";
 import { lex } from "../src/frontend/lexer.ts";
 import { parseTokens } from "../src/frontend/rd_parser.ts";
 import { blocksSema, checkModule } from "../src/sema/check.ts";
+import { checkerVerdict, type Unit } from "../src/backend/js/corpus.ts";
+import { collectDecls, driveRet, load } from "../src/backend/js/run.ts";
 
 type Mode = "run" | "gap" | "parse";
 
@@ -28,6 +33,8 @@ interface Example {
   readonly expect: readonly string[];
   readonly code: string;
   readonly line: number;
+  /** 运行级驱动名（HARNESS 的键）；没有则只判检查器诊断码 */
+  readonly rt: string | null;
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -52,7 +59,7 @@ function readExamples(path: string): Example[] {
     const body: string[] = [];
     let j = i + 1;
     for (; j < lines.length && !(lines[j] ?? "").startsWith("```"); j += 1) body.push(lines[j] ?? "");
-    out.push({ id, mode, expect, code: body.join("\n") + "\n", line: i + 1 });
+    out.push({ id, mode, expect, code: body.join("\n") + "\n", line: i + 1, rt: attrs.get("rt") ?? null });
     i = j;
   }
   return out;
@@ -79,6 +86,131 @@ function codesOf(src: string): { parse: string[]; sema: string[] } {
   return { parse, sema };
 }
 
+
+// ---- 运行级驱动（rt=<名>） ---------------------------------------------------------
+//
+// 每个驱动：追加到示例之后的 Jenny 源码，加上要逐个运行的无参函数及其期望返回值（rt.val 压平后的串）。
+// 驱动函数自己造主柄 / 弱柄、调示例里的函数，再用“能否取到写 guard”观察表项计数——`get_mut()` 在计数非 0 时得 `HandleError.Borrowed`，
+// 取到即计数为 0（next/05 §2.2）。驱动里的 `catch` 返回负数码表示驱动自己的前置失败，期望值里不会出现。
+
+interface Harness {
+  readonly src: string;
+  readonly runs: readonly { readonly fn: string; readonly value: string; readonly why: string }[];
+}
+
+const HARNESS: Readonly<Record<string, Harness>> = {
+  // A9-P1：弱柄 `get()` 的读 guard 持有表项读锁（句柄卡片第 6 行）；返回后计数归零，存活期间 get_mut() 得 Borrowed
+  "A9-P1": {
+    src: `
+fn __rt_a9_released() -> i64 {
+  val owner: handle(own) Session = new handle Session { user_id: 7 }
+  val w: handle Session = owner.weak()
+  val r: i64 = read_id(w) catch e { return -1 }
+  val m: borrow(mut) Session = owner.get_mut() catch e { return -2 }
+  return r
+}
+fn __rt_a9_held() -> i64 {
+  val owner: handle(own) Session = new handle Session { user_id: 7 }
+  val w: handle Session = owner.weak()
+  val g: borrow Session = w.get() catch e { return -1 }
+  val m: borrow(mut) Session = owner.get_mut() catch e {
+    match e {
+      HandleError.Borrowed -> { return 2 }
+      HandleError.Invalid -> { return 3 }
+    }
+  }
+  return g.user_id
+}
+`,
+    runs: [
+      { fn: "__rt_a9_released", value: "7", why: "read_id 返回后表项读计数归零（随后取得写 guard）" },
+      { fn: "__rt_a9_held", value: "2", why: "g 存活期间同一表项上的 get_mut() 得 HandleError.Borrowed" },
+    ],
+  },
+  // A10-P1：三个出口各恰好解锁一次（catch 出口没取到 guard；flag 分支返回；own 易主后返回），表项计数均为 0
+  "A10-P1": {
+    src: `
+fn __rt_a10_flag_true() -> i64 {
+  val owner: handle(own) Session = new handle Session { user_id: 7, quota: 9 }
+  val w: handle Session = owner.weak()
+  val r: i64 = all_exits(w, true) catch e { return -1 }
+  val m: borrow(mut) Session = owner.get_mut() catch e { return -2 }
+  return r
+}
+fn __rt_a10_flag_false() -> i64 {
+  val owner: handle(own) Session = new handle Session { user_id: 7, quota: 9 }
+  val w: handle Session = owner.weak()
+  val r: i64 = all_exits(w, false) catch e { return -1 }
+  val m: borrow(mut) Session = owner.get_mut() catch e { return -2 }
+  return r
+}
+fn __rt_a10_catch() -> i64 {
+  val dead: handle(own) Session = new handle Session { user_id: 1, quota: 1 }
+  val w: handle Session = dead.weak()
+  drop dead
+  val r: i64 = all_exits(w, true) catch e { return -1 }
+  val live: handle(own) Session = new handle Session { user_id: 5, quota: 6 }
+  val m: borrow(mut) Session = live.get_mut() catch e { return -2 }
+  return r
+}
+`,
+    runs: [
+      { fn: "__rt_a10_flag_true", value: "7", why: "flag 分支返回后计数为 0（随后取得写 guard）" },
+      { fn: "__rt_a10_flag_false", value: "9", why: "own 易主后返回，解锁义务随 g2，计数为 0" },
+      { fn: "__rt_a10_catch", value: "0", why: "catch 出口返回 0（弱柄已失效，没取到 guard），表里没有遗留计数" },
+    ],
+  },
+  // A11-N2：主柄 drop 后弱柄再解析得 HandleError.Invalid（运行期检出先于访问）
+  "A11-N2": {
+    src: `
+fn __rt_a11_invalid() -> i64 {
+  val r: i64 = stale() catch e {
+    match e {
+      HandleError.Invalid -> { return 1 }
+      HandleError.Borrowed -> { return 2 }
+    }
+  }
+  return r
+}
+`,
+    runs: [{ fn: "__rt_a11_invalid", value: "1", why: "stale() 得 HandleError.Invalid（不是 Borrowed，也没有成功读到对象）" }],
+  },
+  // A15-P1：围栏内动态下标读，下标合法时区间干净通过（驱动随机下标的越界另得 INDEX_OUT_OF_BOUNDS，是运行期边界检查，不是借用违例）
+  "A15-P1": {
+    src: `
+fn __rt_a15_in_range() -> i64 {
+  var v: Vec<Session> = Vec.new()
+  v.push(Session { user_id: 3 })
+  coherence(v, 0)
+  v.clear()
+  return 1
+}
+`,
+    runs: [{ fn: "__rt_a15_in_range", value: "1", why: "围栏出口 guard 级联析构，随后 v.clear() 不冲突" }],
+  },
+};
+
+/** 运行级断言：返回失败说明；通过返回 null */
+function runHarness(ex: Example): string | null {
+  const h = HARNESS[ex.rt ?? ""];
+  if (h === undefined) return `rt=${ex.rt} 没有对应驱动`;
+  const unit: Unit = { id: `${ex.id}.rt`, corpus: "35 号", files: [{ name: `${ex.id}.rt.jn`, text: ex.code + h.src }], knownGap: false };
+  const v = checkerVerdict(unit);
+  if (v.verdict !== "accepted") return `示例加驱动未被检查器接受（${v.verdict} ${v.codes.join(",")}）`;
+  const ld = load(v.asts.map((a) => ({ file: a.span.file, ast: a })), 50_000);
+  const d = collectDecls(v.asts);
+  for (const r of h.runs) {
+    const decl = d.fns.get(r.fn);
+    if (decl === undefined) return `驱动函数 ${r.fn} 不存在`;
+    const o = driveRet(ld, decl, d, 0);
+    if (o.outcome.kind !== "pass") return `${r.fn} 未跑到 pass（${o.outcome.kind} ${o.outcome.detail}）`;
+    if (o.value !== r.value) return `${r.fn} 返回 ${o.value}，期望 ${r.value}（${r.why}）`;
+  }
+  return null;
+}
+
+const isDiagCode = (c: string): boolean => /^[EW]\d{4}$/.test(c);
+
 function sameSet(a: readonly string[], b: readonly string[]): boolean {
   const sa = new Set(a);
   const sb = new Set(b);
@@ -101,12 +233,14 @@ for (const ex of examples) {
   const want = ex.expect.length === 0 ? "-" : ex.expect.join(", ");
   let verdict: string;
   if (ex.mode === "run") {
-    if (sameSet(actual, ex.expect)) {
+    const wantCodes = ex.expect.filter(isDiagCode);
+    const rtFail = ex.rt !== null ? runHarness(ex) : ex.expect.some((c) => !isDiagCode(c)) ? `expect 含运行期结果 ${ex.expect.filter((c) => !isDiagCode(c)).join(",")} 但没有 rt=` : null;
+    if (sameSet(actual, wantCodes) && rtFail === null) {
       runPass += 1;
-      verdict = "✅ 通过";
+      verdict = ex.rt !== null ? `✅ 通过（含运行级 ${HARNESS[ex.rt]!.runs.length} 项）` : "✅ 通过";
     } else {
       runFail += 1;
-      verdict = "❌ 失败";
+      verdict = rtFail !== null ? `❌ 失败（运行级：${rtFail}）` : "❌ 失败";
     }
   } else if (ex.mode === "gap") {
     // 正例零诊断不构成验证（组件未实现时本来就不报）；只有反例命中才算已实现。

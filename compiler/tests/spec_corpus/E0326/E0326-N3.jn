@@ -1,0 +1,13 @@
+// case: E0326-N3
+// spec: next/05 §5.1（S2.2-4，设计卡 §3.1 E0326 行）：围栏只产生读借用，元组载体里的 `borrow(mut) T` 位同样报 E0326——不只裸 `val g: borrow(mut) T`
+// expect: E0326
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+fn bad(v: Vec<T>) -> i64 {
+  rcheck(v) {
+    val t: (i64, borrow(mut) T) = (1, v[0])
+    return 1
+  }
+}

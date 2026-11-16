@@ -663,7 +663,7 @@ fn bad(d: gc Doc) -> i64 {
 
 托管对象不派生视图（托管堆卡片第 2 行）。期望 `E0215`。◐ 待 M5（K-4）。
 
-```jenny k0 A9-P1 mode=parse expect=-
+```jenny k0 A9-P1 mode=run expect=- rt=A9-P1
 struct Session { user_id: i64 }
 fn read_id(h: handle Session) -> i64 ! HandleError {
   val g: borrow Session = h.get()?
@@ -671,7 +671,7 @@ fn read_id(h: handle Session) -> i64 ! HandleError {
 }
 ```
 
-`handle Session` → 对象是共享边（句柄可复制），借用路径是共享路径；见证是表项读锁（句柄卡片第 6 行），持有者 `g` 位于栈上。期望零诊断；运行级断言：`g` 存活期间同一表项上的 `get_mut()` 得 `HandleError.Borrowed`，`g` 析构后计数归零。◐ 待 M5（K-4 + K-6）。
+`handle Session` → 对象是共享边（句柄可复制），借用路径是共享路径；见证是表项读锁（句柄卡片第 6 行），持有者 `g` 位于栈上。期望零诊断；运行级断言：`g` 存活期间同一表项上的 `get_mut()` 得 `HandleError.Borrowed`，`g` 析构后计数归零。✅ S2.2-4 实跑（`rt=A9-P1`）。
 
 ```jenny k0 A9-N2 mode=parse expect=E0714
 static COUNTER: FiberLocal<i64> =
@@ -772,7 +772,7 @@ async fn good(g: gc Obj) -> i64 ! AnyError {
 
 依据：A10；各卡片第 11 行；next/05 §4.2、§5.3。
 
-```jenny k0 A10-P1 mode=parse expect=-
+```jenny k0 A10-P1 mode=run expect=- rt=A10-P1
 struct Session { user_id: i64, quota: i64 }
 error DbError { Down }
 fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
@@ -785,7 +785,7 @@ fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
 }
 ```
 
-guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。`h` 是弱柄 `handle Session`（`P-20`：弱柄 `get()` 不经主柄位置锁，`next/05` §3.1 第 5 条“经弱柄取的 guard”走运行期协议；经主柄取 guard 的同形程序受主柄位置锁约束，见 `next/05` §3.5）。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。◐ 待 M5（C2 + K-4 + K-6）。
+guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。`h` 是弱柄 `handle Session`（`P-20`：弱柄 `get()` 不经主柄位置锁，`next/05` §3.1 第 5 条“经弱柄取的 guard”走运行期协议；经主柄取 guard 的同形程序受主柄位置锁约束，见 `next/05` §3.5）。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。✅ S2.2-4 实跑（`rt=A10-P1`）。
 
 ```jenny k0 A10-N1 mode=parse expect=E0335
 struct Session { user_id: i64 }
@@ -798,7 +798,7 @@ fn bad(h: handle Session) -> gc Cache ! HandleError {
 
 guard 进入 `gc` 对象（非树宿主）。期望 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（2026-10-28 B6c 改名）。◐ 待 M5（K-2）。
 
-```jenny k0 A10-N2 mode=parse expect=E0227
+```jenny k0 A10-N2 mode=run expect=E0227
 struct Session { user_id: i64 }
 @safe("调用方保证 v 存活")
 fn leak(v: Vec<Session>, i: i64) -> borrow Session {
@@ -809,7 +809,7 @@ fn leak(v: Vec<Session>, i: i64) -> borrow Session {
 }
 ```
 
-`rcheck` guard 经 `return` 逃出围栏块：普通对象的计数槽是函数内的编译期槽位，调用方的 `v.clear()` 看不到它（AX-G-6）。期望 `E0227_RCHECK_GUARD_ESCAPES_FENCE`，`@safe` 不豁免（next/05 §5.2，M-K3-08）。◐ 待 M5（K-4）。
+`rcheck` guard 经 `return` 逃出围栏块：普通对象的计数槽是函数内的编译期槽位，调用方的 `v.clear()` 看不到它（AX-G-6）。期望 `E0227_RCHECK_GUARD_ESCAPES_FENCE`，`@safe` 不豁免（next/05 §5.2，M-K3-08）。✅ S2.2-4 实跑。
 
 ### A11　两段死亡与失效检出
 
@@ -838,7 +838,7 @@ fn title_of(node: arena Node) -> i64 ! ArenaError {
 
 `get()` 先查表项代际号再访问对象（情形 2）；所属域已销毁时得到 `ArenaError.Invalid`，表项元数据保留到域结束第 7 步。期望静态零诊断；运行级断言陈旧引用得 `ArenaError.Invalid` 而非访问已释放块。◐ 待 M5（K-6）。
 
-```jenny k0 A11-N2 mode=parse expect=HandleError.Invalid
+```jenny k0 A11-N2 mode=run expect=HandleError.Invalid rt=A11-N2
 struct Session { user_id: i64 }
 fn stale() -> i64 ! HandleError {
   val owner: handle(own) Session = new handle Session { user_id: 1 }
@@ -849,7 +849,7 @@ fn stale() -> i64 ! HandleError {
 }
 ```
 
-主柄 `drop owner` 后弱柄 `w` 再解析：代际号不匹配，确定性检出，永不解析到另一个对象（Ω₁ 第 2 款）。期望运行期 `HandleError.Invalid`（`P-20`：销毁只经主柄析构或 `drop`，原 `h.invalidate()` 已随 `P-20` 删除，2026-11-12 `S2.2-0` 迁移）。◐ 待 M5（K-6）。
+主柄 `drop owner` 后弱柄 `w` 再解析：代际号不匹配，确定性检出，永不解析到另一个对象（Ω₁ 第 2 款）。期望运行期 `HandleError.Invalid`（`P-20`：销毁只经主柄析构或 `drop`，原 `h.invalidate()` 已随 `P-20` 删除，2026-11-12 `S2.2-0` 迁移）。✅ S2.2-4 实跑（`rt=A11-N2`）。
 
 ### A12　边界守恒
 
@@ -1067,7 +1067,7 @@ fn leak() -> arena Node {
 
 `drop a` 之后返回必然失效的引用：可判，不得降级为运行期检出。期望 `E0322`。◐ 待 M5（K-4）。
 
-```jenny k0 A15-P1 mode=parse expect=-
+```jenny k0 A15-P1 mode=run expect=- rt=A15-P1
 fn keep<T>(x: T) {}
 struct Session { user_id: i64 }
 fn coherence(v: Vec<Session>, i: i64) -> void {
@@ -1078,7 +1078,7 @@ fn coherence(v: Vec<Session>, i: i64) -> void {
 }
 ```
 
-`v` 经全所有权路径到达，不属 A9 的共享路径；动态下标使区间内的元素身份静态不可判，`rcheck` 围栏显式申请运行期借用，围栏出口 guard 级联析构（next/05）。期望零诊断；冲突时 `RUNTIME_BORROW_VIOLATION`。◐ 待 M5（K-4 + K-6）。
+`v` 经全所有权路径到达，不属 A9 的共享路径；动态下标使区间内的元素身份静态不可判，`rcheck` 围栏显式申请运行期借用，围栏出口 guard 级联析构（next/05）。期望零诊断；冲突时 `RUNTIME_BORROW_VIOLATION`。✅ S2.2-4 实跑（`rt=A15-P1`；冲突形态的运行期违例由 `jrt_tests` / `exec_tests` 与 E0227 / E0202 语料承担）。
 
 ### A16　强共享边守恒
 
@@ -1129,13 +1129,13 @@ fn many(n: gc Node) -> void {
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ✅ 实跑 4/4（A6-N3 的 `E0226` 随 C3.5 提前落地） | C3 |
 | A7 | 3 | 4 | 2 | `E0202`、`E0203`（`E0712` 随 2026-10-30 M-S1 退役：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3 / N4） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ✅ run（S1.4 C4 BoundsProver 落地） | — |
-| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | ◐ 待 M5 / M6 | K-4、K-6（M5）；K-7（M6） |
-| A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ◐ 待 M5 | C2（σ 析构点）；K-2、K-4、K-6（M5） |
-| A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ◐ 待 M5 | K-4、K-6（M5） |
+| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | A9-P1 ✅ 实跑（S2.2-4，句柄 + 运行级）；A9-N1（`gc`）◐ 待 S2.3；其余 ◐ 待 M6 | K-4、K-6（M5）；K-7（M6） |
+| A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | A10-P1、A10-N2 ✅ 实跑（S2.2-4）；A10-N1（`gc Cache`）◐ 待 S2.3（句柄形态见 `E0335-N1`） | C2（σ 析构点）；K-2、K-4、K-6（M5） |
+| A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | A11-N2 ✅ 实跑（S2.2-4，运行级）；A11-N1、A11-P1（`arena`）◐ 待 S2.3 | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | ◐ 待 M5 / M6 | K-2（M5）；K-3（M6） |
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
 | A14 | 3 | 2 | 4 | `E0704`（含域绑定槽变体）、`E0713` | ◐ 待 M6 | K-7（M6） |
-| A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ◐ 待 M5 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
+| A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | A15-P1 ✅ 实跑（S2.2-4）；A15-N1（`arena`）◐ 待 S2.3 | K-4、K-6（M5）；元规则由全部检查器分工体现 |
 | A16 | 3 | 1 | 1 | `REFCOUNT_OVERFLOW` | ◐ 待 M5 | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
 
@@ -1211,19 +1211,19 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A7-N3 | parse | E0202 | E0109, E0202 | 解析通过（门禁 E0109；M2 冻结检查已命中 E0202） |
 | A7-N4 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
 | A9-N1 | parse | E0215 | E0109 | 解析通过（门禁 E0109） |
-| A9-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A9-P1 | run | - | - | ✅ 通过（S2.2-4：含运行级 2 项——返回后表项读计数归零、g 存活期间 `get_mut()` 得 `HandleError.Borrowed`） |
 | A9-N2 | parse | E0714 | - | 解析通过 |
 | A9-P2 | parse | - | - | 解析通过 |
 | A9-N3 | parse | RUNTIME_BORROW_VIOLATION | E0109 | 解析通过（门禁 E0109） |
 | A9-N4 | parse | E0207 | E0109 | 解析通过（门禁 E0109） |
 | A9-N5 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
 | A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A10-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A10-P1 | run | - | - | ✅ 通过（S2.2-4：含运行级 3 项——flag 分支、`own` 易主后、`catch` 三个出口计数均为 0） |
 | A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
-| A10-N2 | parse | E0227 | E0109 | 解析通过（门禁 E0109） |
+| A10-N2 | run | E0227 | E0227 | ✅ 通过（S2.2-4） |
 | A11-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A11-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A11-N2 | parse | HandleError.Invalid | E0109 | 解析通过（门禁 E0109） |
+| A11-N2 | run | HandleError.Invalid | - | ✅ 通过（S2.2-4：静态零诊断；运行级 `stale()` 得 `HandleError.Invalid`） |
 | A12-N1 | parse | E0327 | E0109 | 解析通过（门禁 E0109） |
 | A12-N2 | parse | E0224 | E0109 | 解析通过（门禁 E0109） |
 | A12-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
@@ -1236,15 +1236,15 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A14-N4 | parse | E0704 | E0109 | 解析通过（门禁 E0109） |
 | A14-P2 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A15-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
-| A15-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
+| A15-P1 | run | - | - | ✅ 通过（S2.2-4：静态零诊断；运行级围栏内合法下标干净通过，驱动合成的越界下标得 `INDEX_OUT_OF_BOUNDS`，是边界检查，不是借用违例） |
 | A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A16-N1 | parse | REFCOUNT_OVERFLOW | E0109 | 解析通过（门禁 E0109） |
 
 ### 6.2 汇总
 
-共 71 条：run 29/29 通过；gap 6 条（待组件 6，已命中 0，误报 0）；parse 36 条（解析通过 36）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 74 条：run 37/37 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 34 条（解析通过 34）（2026-11-17 `S2.2-4` 重跑；此前条数停在 2026-10-28）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
-- **`run`**：29/29 通过——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
+- **`run`**：37/37 通过。其中 2026-11-17 `S2.2-4` 把句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）由 `parse` 翻成 `run`：工具对带 `rt=<驱动名>` 的围栏追加 Jenny 驱动函数，整体经主流水线检查须被接受，再在 `jrt` 上逐个运行并断言返回值（`expect` 里的 `HandleError.Invalid` 之类运行期结果由此判定）；仍留在 `parse` 的 M5 条目含 `gc` / `arena`（A9-N1、A10-N1、A11-N1、A11-P1、A12-N1、A15-N1、A16-P1、A16-N1），归 `S2.3` 以后。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
 - **`gap`**：4 条——A2-P3 待 C3b 后端（M2b）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。（A8-P1/N1/P2 于 S1.4 随 BoundsProver 转正。）
 - **`parse`**：36 条全部可解析，其中 34 条被 `E0109` 门禁按 deferred 特性拦截，符合预期；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1，已于 2026-10-28 落地批次 B4 随文法切换为“解析通过（门禁 E0109）”。
 

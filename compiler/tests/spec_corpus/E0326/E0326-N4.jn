@@ -1,0 +1,14 @@
+// case: E0326-N4
+// spec: next/05 §5.1（S2.2-4，设计卡 §3.1 E0326 行）：围栏只产生读借用，结构体字段位是 `borrow(mut) T` 的载体同样报 E0326
+// expect: E0326
+// mode: run
+// milestone: M5
+
+struct T { v: i64 }
+struct Hold { slot: borrow(mut) T }
+fn bad(v: Vec<T>) -> i64 {
+  rcheck(v) {
+    val h: Hold = Hold { slot: v[0] }
+    return 1
+  }
+}
