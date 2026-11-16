@@ -134,9 +134,9 @@
 | `SharedValue` | 自动 `retain` 拷贝 |
 | `UniqueMove` | 返回**借用绑定**（core/02 §4.6：宿主 = 容器，三禁忌，锁定至绑定死亡）——`Vec<heap T>` 等独占元素**禁止**经下标/`get` 按值取出（否则与 `E0211` 自相矛盾）；拿走元素只走 `pop(mut self) -> T?` / `heap? T` 位置的 `.take()` / `for own` 整消费 drain（位置分类立法见 core/02 §3.3） |
 
-### 2.1 数组构造 `[N]T { … }`（2026-10-25 表面统一 S5；编译器待补，台账 `D123`、`D124`）
+### 2.1 数组构造 `[N]T { … }`（2026-10-25 表面统一 S5；编译器待补，台账 `D123`）
 
-- 形态：`[N]T { e1, …, eN }`（逐元素，元素数须恰好等于 `N`）或 `[N]T { fill: v }`（`N` 个元素均为 `v`，`v` 求值一次后按位复制，要求 `TrivialCopy(T)`）。`N` 须为编译期常量；运行期长度的栈数组只能写 `new stack [n]T { fill: v }`（[next/07](../next/07_stack_dynamic_alloc.md)）。
+- 形态：`[N]T { e1, …, eN }`（逐元素，元素数须恰好等于 `N`）或 `[N]T { fill: v }`（`N` 个元素均为 `v`，`v` 求值一次后按位复制，要求 `TrivialCopy(T)`：元素需要析构、复制要 `retain`（`String`、`gc` / `shared`），或是没有 `TrivialCopy` 约束的泛型形参时，报 `E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY`，标在 `fill:` 后面的值上并点名使元素不平凡的字段或层级；视图元素（`[]T`、`str`）按位复制得到同源新视图，不在此限，来源由视图规则管（core/03）；2026-11-16 用户裁定新开码、不并入 `E0314`，台账 `D124`）。`N` 须为编译期常量；运行期长度的栈数组只能写 `new stack [n]T { fill: v }`（[next/07](../next/07_stack_dynamic_alloc.md)）。
 - 初始化项种类与个数不符（字段 / 位置 / `fill` 混用、个数不等、`fill` 用于非数组构造头）报 `E0314_CONSTRUCT_INIT_MISMATCH`；构造头为 struct 时 `Brush { fill: c }` 按字段初始化解释。
 - 删除重复初始化写法 `[v; N]`（原本表中的 `[0; 256]`，附录 A 从未收录），统一写 `[256]u8 { fill: 0 }`。
 - 数组构造是名义构造，声明可免标注（`val buf = [256]u8 { fill: 0 }`）。
