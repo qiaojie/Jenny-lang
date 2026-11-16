@@ -508,6 +508,13 @@ interface HandleTable {
   readonly entries: HandleEntry[];
   /** 空闲表项序号，升序复用（确定性，§3.2） */
   readonly free: number[];
+  /**
+   * 表状态（next/05 §2.2.1；设计卡 §2.8，台账 S2.2-3 Batch 3）：`Open` → `Destroying`（域销毁中，工作集推进）→ `Drained`（工作集清空）。
+   * 只有 `destroyHandleTable` 能离开 `Open`（J5：`run.ts` 不模拟域结束，只在 `jrt_tests` 里调用）
+   */
+  state: "Open" | "Destroying" | "Drained";
+  /** 销毁期的工作集：尚未处理的表项序号（进入 `Destroying` 时所有 `Live` 与 `Deferred` 表项）；处理一项就移出，工作集只减不增 */
+  readonly pending: Set<number>;
 }
 
 export class Runtime {
@@ -562,7 +569,7 @@ export class Runtime {
   /** 读者数上限（next/05 §3.1 第 1 条；J3，只给 jrt 单元测试调小） */
   private readonly borrowCap: number;
   /** 句柄表：初始为空表（没有 `new handle` 就没有表项，S-17“无全民税”：没有句柄的程序不付任何代价） */
-  private readonly htab: HandleTable = { entries: [], free: [] };
+  private readonly htab: HandleTable = { entries: [], free: [], state: "Open", pending: new Set() };
   /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
   readonly minorEvents: MinorEvent[] = [];
 
@@ -664,6 +671,8 @@ export class Runtime {
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
   newHandle(typeName: string, v: Value, site: string): HandleV {
     const t = this.htab;
+    // FC-8（S-18 第 1 条）：域销毁中（Destroying）与销毁完（Drained）的 `new handle` 是致命级故障——`new` 不可失败，只会发生在销毁中运行的析构钩子里
+    if (t.state !== "Open") throw new Fault("HANDLE_POOL_DESTROYING", `句柄表已进入销毁（${t.state}），不能再 new handle`, site);
     const tid = this.typeId(typeName);
     let idx: number;
     let e: HandleEntry;
@@ -748,8 +757,9 @@ export class Runtime {
     if (!this.handleValid(h)) {
       // 主柄校验失败（FC-7）：合法程序里不会发生（next/05 §2.3 错误面：主柄存活时不会得到 Invalid）。绕过 E0211 复制主柄、其中一份先析构之后
       // 再经另一份观测，就是经已析构对象的主柄访问——这是内存违例（UAF），不是运行期自身的不变量被破坏；差分 / 模糊工具把它归“违例”，不能中止
-      if (h.own) throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, site);
-      this.normalizeWeakSlot(recv);
+      // 句柄表销毁期 / 销毁完（S-18 第 5、6 条）：主柄指向的对象已在销毁中析构，观测得 `Invalid`，不是 UAF
+      if (h.own && this.htab.state === "Open") throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, site);
+      if (!h.own) this.normalizeWeakSlot(recv);
       return this.err(this.enumv("HandleError", "Invalid", []));
     }
     const ent = e!;
@@ -782,8 +792,8 @@ export class Runtime {
       return false;
     }
     if (!this.handleValid(h)) {
-      if (h.own) throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, "<is_borrowed>");
-      this.normalizeWeakSlot(recv);
+      if (h.own && this.htab.state === "Open") throw new Violation("UAF", `主柄 ${h.idx}#${h.gen} 指向的对象已析构（主柄被复制后其中一份先析构）`, "<is_borrowed>");
+      if (!h.own) this.normalizeWeakSlot(recv);
       return false;
     }
     return this.entryOf(h)!.borrow !== 0;
@@ -920,9 +930,55 @@ export class Runtime {
     return { k: "guard", chan: "fence", mode: "read", res: this.newRes("guard", `borrow ${root.name}`, site), at, root, token };
   }
 
+  /**
+   * 句柄表的销毁期协议（next/05 §2.2.1 第 1～6 条 = S-18；设计卡 §2.8）：表置 `Destroying`；工作集 = 全部 `Live` 与 `Deferred` 表项，
+   * 按**表项序号升序**逐项处理（钩子里的级联析构可能提前把后面的项处理掉并移出工作集，轮到时已不在）；处理完表进入 `Drained`。
+   * 只在 `jrt_tests` 里调用（J5 取 A）：域结束的完整顺序在 next/03 §12，`run.ts` 不模拟
+   */
+  destroyHandleTable(site: string): void {
+    const t = this.htab;
+    if (t.state !== "Open") return;
+    t.state = "Destroying";
+    t.entries.forEach((e, i) => {
+      if (e.state === "Live" || e.state === "Deferred") t.pending.add(i);
+    });
+    for (const idx of [...t.pending].sort((a, b) => a - b)) {
+      if (t.pending.has(idx)) this.destroyEntry(idx, site);
+    }
+    t.state = "Drained";
+  }
+
+  /**
+   * 销毁期处理一个表项（先移出工作集再动手，钩子里再级联到它时已判为“已处理”）：计数为 0 → `gen++`（`Deferred` 已递增不重复）→ 完整合成析构并释放；
+   * 计数非 0（合法程序不可达，防御分支）→ `gen++`、不析构不释放、记轻微事件（严格模式抛可恢复级故障），跳过即定局，之后也不补做析构
+   */
+  private destroyEntry(idx: number, site: string): void {
+    const t = this.htab;
+    t.pending.delete(idx);
+    const e = t.entries[idx]!;
+    if (e.borrow !== 0) {
+      const ev: MinorEvent = { kind: "HANDLE_DESTROY_WITH_LIVE_GUARD", idx, gen: e.gen, site, lockSites: [...e.lockSites] };
+      if (this.strict) {
+        throw new Fault("HANDLE_DESTROY_WITH_LIVE_GUARD", `句柄表销毁时表项 ${idx}#${e.gen} 仍有存活 guard（取得于 ${e.lockSites.join("、")}）`, site);
+      }
+      this.minorEvents.push(ev);
+      if (e.state === "Live") e.gen++;
+      e.state = "Deferred";
+      return;
+    }
+    if (e.state === "Live") e.gen++;
+    this.finishHandleDestroy(e, idx, site);
+  }
+
   /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
   private dropMainHandle(h: HandleV, site: string): void {
     const e = this.entryOf(h);
+    // 销毁期 / 销毁完（S-18 第 4 条）：目标仍在工作集里 → 立即按销毁期协议处理并移出工作集；已处理（gen 已递增或表已 Drained）→ 静默忽略，
+    // 保证每个表项至多析构一次（不报 DOUBLE_DROP）
+    if (this.htab.state !== "Open") {
+      if (e !== null && e.gen === h.gen && e.state === "Live" && this.htab.pending.has(h.idx)) this.destroyEntry(h.idx, site);
+      return;
+    }
     if (e === null || e.gen !== h.gen || e.state !== "Live") {
       throw new Violation("DOUBLE_DROP", `主柄 ${h.idx}#${h.gen} 的对象已析构（主柄被复制后析构了两次）`, site);
     }
@@ -987,7 +1043,8 @@ export class Runtime {
       e.borrow = 0;
     }
     if (e.gen < g.gen0) this.assertion(`guard 的代际快照 ${g.gen0} 大于表项代际 ${e.gen}`);
-    if (e.borrow === 0 && e.state === "Deferred") this.finishHandleDestroy(e, g.idx, site);
+    // 最后一个 guard 归还且表项 `Deferred`：表 `Open` 时在归还点补做析构；销毁期 / 销毁完只减计数（S-18 第 3 条：析构一律由工作集推进）
+    if (e.borrow === 0 && e.state === "Deferred" && this.htab.state === "Open") this.finishHandleDestroy(e, g.idx, site);
   }
 
   /** 驱动用（`run.ts` 自动驱动，§2.10）：对主柄取一个读 / 写 guard；校验失败是驱动自己的错，抛内部断言 */

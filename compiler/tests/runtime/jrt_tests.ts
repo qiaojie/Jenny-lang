@@ -1230,4 +1230,208 @@ test("D141：String 的 push_str / clear 过写入关口（z01 三格：根字�
   }
 });
 
+// ---- S2.2-3 Batch 3：句柄表销毁期协议（next/05 §2.2.1 第 1～6 条 = S-18；设计卡 §2.8、§9 Batch 3；J5：只在测试里调用） ----------------
+
+/** 带钩子的对象类型 `H { id, next }`：钩子里记录析构顺序，`extra` 可挂测试专用动作 */
+function destroyRt(opts?: { strict?: boolean }): { rt: Runtime; order: number[]; extra: Map<number, () => void> } {
+  const rt = new Runtime(1_000_000, opts ?? {});
+  const order: number[] = [];
+  const extra = new Map<number, () => void>();
+  rt.defineType("H", {
+    fields: ["id", "next"],
+    hook: (self) => {
+      const id = Number(((self as { f: Record<string, { v: bigint }> }).f.id as { v: bigint }).v);
+      order.push(id);
+      extra.get(id)?.();
+    },
+  });
+  return { rt, order, extra };
+}
+const mkH = (rt: Runtime, id: number, next: Value = null): HandleV => rt.newHandle("H", rt.rec("H", { id: rt.int(BigInt(id), "i64"), next }, S), S);
+const slotOf = (rt: Runtime, name: string, v: Value): Loc => rt.loc(rt.decl(name, v, true, S), [], S);
+
+test("S-18 第 2 条 / B3-M1：工作集按表项序号升序处理（不按创建序）；每个对象恰好析构一次，表进入 Drained", () => {
+  const { rt, order } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10); // idx 0
+  const b = mkH(rt, 11); // idx 1
+  const c = mkH(rt, 12); // idx 2
+  rt.decl("a", a, true, S);
+  rt.decl("c", c, true, S);
+  rt.dropValue(b, S); // idx 1 空出，钩子立即跑一次（11）
+  assert.deepEqual(order, [11]);
+  const d = mkH(rt, 13); // 复用 idx 1
+  assert.equal(d.idx, 1, "freelist 升序复用");
+  rt.decl("d", d, true, S);
+  order.length = 0;
+  rt.destroyHandleTable(S);
+  assert.deepEqual(order, [10, 13, 12], "按表项序号 0、1、2：a、d、c，不是创建序 a、c、d");
+  assert.equal(rt.leaks().length, 0, "全部对象都释放了");
+  rt.exit(S); // 主柄随作用域析构：已处理，静默忽略
+  assert.deepEqual(order, [10, 13, 12], "出口再析构主柄不重复跑钩子");
+});
+
+test("S-18 第 2 条 / B3-M2：借用计数非零的表项跳过——记轻微事件、不析构不释放，之后 guard 归还也不补做析构；其余表项照常", () => {
+  const { rt, order } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10);
+  const b = mkH(rt, 11);
+  const cc = rt.decl("a", a, true, S);
+  const bloc = slotOf(rt, "b", b);
+  const g = hold(rt, rt.call(bloc, "get", [], S) as ResV, "g"); // b 上有存活的读 guard
+  rt.destroyHandleTable(S);
+  assert.deepEqual(order, [10], "只有 a 被析构");
+  assert.equal(rt.minorEvents.length, 1);
+  assert.equal(rt.minorEvents[0]!.kind, "HANDLE_DESTROY_WITH_LIVE_GUARD");
+  assert.equal(rt.minorEvents[0]!.idx, b.idx);
+  assert.ok(rt.leaks().some((l) => l.message.includes("hobj")), "被跳过的对象没有释放（代价是泄漏，轻微级）");
+  void cc;
+  rt.exit(S); // guard 归还只减计数；主柄 b 已处理、静默忽略
+  assert.deepEqual(order, [10], "被跳过的表项之后也不补做析构");
+  assert.equal(g.k, "guard");
+});
+
+test("S-5 / S-18：严格模式下，销毁期遇到存活 guard 抛可恢复级故障 HANDLE_DESTROY_WITH_LIVE_GUARD（同主柄析构的严格口径）", () => {
+  const { rt } = destroyRt({ strict: true });
+  rt.enter();
+  const b = mkH(rt, 11);
+  const bloc = slotOf(rt, "b", b);
+  hold(rt, rt.call(bloc, "get", [], S) as ResV, "g");
+  expectFault("HANDLE_DESTROY_WITH_LIVE_GUARD", () => rt.destroyHandleTable(S));
+});
+
+test("S-18 第 1 条 / FC-8 / B3-M3：Destroying 期间（钩子里）new handle 是致命故障 HANDLE_POOL_DESTROYING；Drained 之后同样", () => {
+  const { rt, extra } = destroyRt();
+  rt.enter();
+  rt.decl("a", mkH(rt, 10), true, S);
+  extra.set(10, () => {
+    mkH(rt, 99);
+  });
+  expectFault("HANDLE_POOL_DESTROYING", () => rt.destroyHandleTable(S));
+  // 另起一张表：正常销毁完（Drained）后 new handle 同样致命
+  const r2 = destroyRt();
+  r2.rt.enter();
+  r2.rt.decl("a", mkH(r2.rt, 10), true, S);
+  r2.rt.destroyHandleTable(S);
+  expectFault("HANDLE_POOL_DESTROYING", () => mkH(r2.rt, 11));
+});
+
+test("S-18 第 4 条 / B3-M6：钩子里级联析构——目标仍在工作集里就立即析构并移出（不再按序号处理第二次），已处理的静默忽略（不报 DOUBLE_DROP）", () => {
+  const { rt, order } = destroyRt();
+  rt.enter();
+  // a(idx0).next = main b(idx1)；b.next = main a 的副本不可能（唯一主柄），所以另用 c(idx2).next = main d(idx3)、d 在 c 之后才到序号
+  const d = mkH(rt, 13);
+  const c = mkH(rt, 12, d);
+  const b = mkH(rt, 11);
+  const a = mkH(rt, 10, b);
+  // 表项序号：d 0、c 1、b 2、a 3（创建序反过来）；a 的钩子之后字段 next（主柄 b）随 a 的对象级联析构
+  rt.decl("a", a, true, S);
+  rt.decl("c", c, true, S);
+  rt.destroyHandleTable(S);
+  // 序号升序：d(0) → c(1) 的钩子，c.next 是 d 的主柄：d 已处理，静默忽略 → b(2) → a(3)：a.next 是 b 的主柄：b 已处理，静默忽略
+  assert.deepEqual(order, [13, 12, 11, 10], "每个钩子恰好一次，顺序按序号");
+  assert.equal(rt.leaks().length, 0);
+  // 反向：先处理的对象持有后处理对象的主柄 → 级联立即析构并移出工作集
+  const r2 = destroyRt();
+  r2.rt.enter();
+  const y = mkH(r2.rt, 21); // idx 0
+  const x = mkH(r2.rt, 20, y); // idx 1：x.next = main y；y 的序号更小，先处理 → x 的级联目标 y 已处理
+  const z = mkH(r2.rt, 31); // idx 2
+  const w = mkH(r2.rt, 30, z); // idx 3
+  void w;
+  r2.rt.decl("x", x, true, S);
+  r2.rt.decl("w", w, true, S);
+  r2.rt.decl("z", z, false, S); // z 的主柄由 w 持有，这里只是占位（不拥有）
+  r2.rt.destroyHandleTable(S);
+  assert.deepEqual(r2.order, [21, 20, 31, 30], "y(0)、x(1)、z(2)、w(3)；w 的级联目标 z 已处理，静默忽略");
+});
+
+test("S-18 第 4 条（级联到未处理项）：序号小的对象持有序号大的对象的主柄——级联时立即析构并移出工作集，之后不再处理第二次", () => {
+  const { rt, order } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10); // idx 0，先创建，稍后把 next 指向 b
+  const b = mkH(rt, 11); // idx 1
+  // a.next = b：从 a 的对象里写入主柄字段（序号小的持有序号大的）
+  const aObj = (rt as unknown as { htab: { entries: { cell: Cell }[] } }).htab.entries[0]!.cell;
+  (aObj.value as unknown as { f: Record<string, Value> }).f.next = b;
+  rt.decl("a", a, true, S);
+  rt.destroyHandleTable(S);
+  assert.deepEqual(order, [10, 11], "a 的钩子 → a 的字段级联析构 b（立即）→ 序号 1 已移出工作集，不再处理");
+  assert.equal(rt.leaks().length, 0);
+});
+
+test("S-18 第 5 条：钩子里 get / get_mut——已处理表项得 Invalid，未处理表项照常返回 guard", () => {
+  const { rt, extra } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10); // idx 0
+  const b = mkH(rt, 11); // idx 1
+  rt.decl("a", a, true, S);
+  rt.decl("b", b, true, S);
+  const wa = rt.call(slotOf(rt, "ta", a), "weak", [], S) as HandleV;
+  const wb = rt.call(slotOf(rt, "tb", b), "weak", [], S) as HandleV;
+  const seen: string[] = [];
+  extra.set(10, () => {
+    const r = rt.call(slotOf(rt, "wb1", wb), "get", [], S) as ResV; // b 未处理
+    seen.push(r.ok ? "ok" : "err");
+    if (r.ok) rt.dropValue(r.v, S);
+  });
+  extra.set(11, () => {
+    const r = rt.call(slotOf(rt, "wa1", wa), "get", [], S) as ResV; // a 已处理
+    seen.push(r.ok ? "ok" : errVariant(r));
+  });
+  rt.destroyHandleTable(S);
+  assert.deepEqual(seen, ["ok", "Invalid"]);
+});
+
+test("S-18 第 3 条 / B3-M5 / FC-14：Deferred 表项计入工作集；Destroying 期间 guard 归还只减计数、不触发补做析构，由工作集推进恰好析构一次", () => {
+  const { rt, order, extra } = destroyRt();
+  rt.enter();
+  const x = mkH(rt, 10); // idx 0
+  const d = mkH(rt, 11); // idx 1
+  rt.decl("x", x, true, S);
+  const dloc = slotOf(rt, "dloc", d);
+  const gcell = rt.decl("g", (rt.call(dloc, "get", [], S) as ResV).v, true, S);
+  rt.dropValue(d, S); // 主柄先析构：Deferred（gen 已递增，对象保留），记轻微事件
+  assert.equal(rt.minorEvents.length, 1);
+  assert.deepEqual(order, [], "Deferred：钩子还没跑");
+  extra.set(10, () => {
+    const before = order.length;
+    rt.dropCell(gcell, S); // 销毁期 guard 归还：只减计数
+    assert.equal(order.length, before, "归还 guard 没有触发对象的析构");
+  });
+  rt.destroyHandleTable(S);
+  assert.deepEqual(order, [10, 11], "d（Deferred，计数已归零）按序号 1 处理，恰好一次");
+  assert.equal(rt.leaks().length, 0);
+  rt.exit(S);
+  assert.deepEqual(order, [10, 11], "之后不再补做第二次");
+});
+
+test("S-18 第 6 条 / FC-11 / B3-M4：Drained 之后 get / get_mut 得 Invalid（主柄也不再 UAF）、is_borrowed 为 false、.weak() 只复制、== 把全部弱柄视为相等，都不访问已释放的存储；越界 idx 按失效处理", () => {
+  const { rt } = destroyRt();
+  rt.enter();
+  const a = mkH(rt, 10);
+  const b = mkH(rt, 11);
+  const wa = rt.call(slotOf(rt, "ta", a), "weak", [], S) as HandleV;
+  const wb = rt.call(slotOf(rt, "tb", b), "weak", [], S) as HandleV;
+  rt.decl("a", a, true, S);
+  rt.decl("b", b, true, S);
+  rt.destroyHandleTable(S);
+  const w = (h: HandleV, name: string): Loc => slotOf(rt, name, h);
+  assert.equal(errVariant(rt.call(w(wa, "x1"), "get", [], S) as ResV), "Invalid");
+  assert.equal(errVariant(rt.call(w(wa, "x2"), "get_mut", [], S) as ResV), "Invalid");
+  assert.equal(rt.call(w(wb, "x3"), "is_borrowed", [], S), false);
+  // 主柄（所属作用域尚未出口，对象已在销毁中析构）：不再是 UAF，同样得 Invalid
+  assert.equal(errVariant(rt.call(rt.loc(rt.decl("m", a, false, S), [], S), "get", [], S) as ResV), "Invalid");
+  assert.equal(rt.call(rt.loc(rt.decl("m2", a, false, S), [], S), "is_borrowed", [], S), false);
+  // .weak() 只复制 { idx, gen }
+  const w2 = rt.call(rt.loc(rt.decl("m3", a, false, S), [], S), "weak", [], S) as HandleV;
+  assert.deepEqual([w2.idx, w2.gen, w2.own], [a.idx, a.gen, false]);
+  // 全部弱柄相等（两个指向不同对象的弱柄、以及与空弱柄）
+  assert.equal(rt.call(w(wa, "x4"), "eq", [wb], S), true);
+  // 越界 idx：失效
+  const bogus: HandleV = { k: "handle", own: false, idx: 999, gen: 0, tid: a.tid };
+  assert.equal(errVariant(rt.call(w(bogus, "x5"), "get", [], S) as ResV), "Invalid");
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);
