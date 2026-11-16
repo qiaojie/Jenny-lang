@@ -964,4 +964,28 @@ test("D119：观测处按静态句柄类型校验 type_id——类型不符的�
   rt.exit(S);
 });
 
+test("D120 ①：句柄值上闭集外的方法名直接是类型混淆，不落进通用 builtin；eq 与句柄闭集方法不受影响", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const { h, loc } = mkHandle(rt);
+  assert.throws(() => rt.call(loc, "frobnicate", [], S), TypeConfusion);
+  assert.throws(() => rt.call(loc, "len", [], S), TypeConfusion);
+  const wk = rt.call(loc, "weak", [], S) as HandleV;
+  assert.equal(rt.call(loc, "eq", [wk], S), true, "eq 走通用判等（主柄与自己的弱柄指向同一对象）");
+  assert.equal(isOk(callH(rt, loc, "get")), true);
+  void h;
+  rt.exit(S);
+});
+
+test("D120 ③ / FC-7：主柄被复制、其中一份先析构，经另一份调 is_borrowed → UAF（不是内部断言）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const h = rt.newHandle("S", OBJ(rt), S);
+  const copy: HandleV = { ...h };
+  rt.dropValue(h, S);
+  const c = rt.decl("dup", copy, false, S);
+  expectViolation("UAF", () => callH(rt, rt.loc(c, [], S), "is_borrowed"));
+  rt.exit(S);
+});
+
 console.log(`\n${passed} passed`);

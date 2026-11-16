@@ -3469,6 +3469,11 @@ export class Runtime {
     if (HANDLE_METHODS.has(name) && (isHandleV(base) || (base === null && name !== "weak"))) {
       return this.handleBuiltin(recv, base, name, args, site);
     }
+    // 句柄值上只有句柄方法闭集与两个通用方法（`eq` 判等、可空主柄的 `take`）合法；其余方法名落进通用内建只会得到“未定义的方法”，
+    // 直接按类型混淆失败关闭（台账 D120 ①，设计卡 FC-6 “不允许落进通用 builtin 兜底”）
+    if (isHandleV(base) && name !== "eq" && name !== "take") {
+      throw new TypeConfusion(`jrt：句柄值上没有方法 ${name} @${site}`);
+    }
     // Eq.eq / Ord.cmp / Hash.hash 内建与合成方法分派（next/01 §1.2）
     if (name === "eq" && args.length === 1) {
       return this.eq(recv, a0, site);
