@@ -1975,4 +1975,153 @@ fn host_temp_drop_once() -> i64 {
   assert.deepEqual(red, [], `D148 反例 / 析构红格 ${red.length}/4`);
 });
 
+
+// ---- T-20261117-s2-2-exit-fixes-2 D155：Result 载荷的 own 模式解包（core/02 §4.3 + F3；与 D148 同一套已移出记法） ----------------
+
+const D155_PRELUDE = `struct S { v: i64 }
+struct T { v: i64 }
+error DbError { Down }
+fn mkv(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn mkr(n: i64) -> Vec<i64> ! AnyError { return mkv(n) }
+fn mkh(n: i64) -> heap T ! AnyError { return new heap T { v: n } }
+fn fail() -> i64 ! DbError { raise DbError.Down }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+`;
+
+const D155_POS: readonly { id: string; fn: string; want: bigint }[] = [
+  { id: "if-get-guard", want: 4n, fn: `fn h(o: handle(own) S) -> i64 {
+  if o.get() is ok(own g) { return g.v }
+  return 0
+}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 4 }
+  val r: i64 = h(o)
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 5)
+  return r
+}` },
+  { id: "match-get-guard", want: 4n, fn: `fn h(o: handle(own) S) -> i64 {
+  var r: i64 = 0
+  match o.get() {
+    ok(own g) -> { r = g.v }
+    err(e) -> { r = -1 }
+  }
+  return r
+}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 4 }
+  val r: i64 = h(o)
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 5)
+  return r
+}` },
+  { id: "named-result-guard", want: 4n, fn: `fn h(o: handle(own) S) -> i64 {
+  val r: borrow S ! HandleError = o.get()
+  if r is ok(own g) { return g.v }
+  return 0
+}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 4 }
+  val r: i64 = h(o)
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 5)
+  return r
+}` },
+  { id: "match-named-vec", want: 1n, fn: `fn run() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  match r {
+    ok(own v) -> { return v.len() }
+    err(e) -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "if-temp-vec", want: 1n, fn: `fn run() -> i64 {
+  if mkr(3) is ok(own v) { return v.len() }
+  return 0
+}` },
+  { id: "if-heap", want: 5n, fn: `fn run() -> i64 {
+  val r: heap T ! AnyError = mkh(5)
+  if r is ok(own h) { return h.v }
+  return 0
+}` },
+  { id: "match-err-own", want: 7n, fn: `fn run() -> i64 {
+  match fail() {
+    ok(v) -> { return v }
+    err(own e) -> { return 7 }
+  }
+  return -1
+}` },
+  { id: "borrow-ok-unchanged", want: 1n, fn: `fn run() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(v) { return v.len() }
+  return 0
+}` },
+  { id: "nullable-some-own-unchanged", want: 1n, fn: `fn run() -> i64 {
+  val o: Vec<i64>? = mkv(3)
+  if o is some(own v) { return v.len() }
+  return 0
+}` },
+];
+
+test("D155 正例：Result 载荷的 own 模式解包（guard / Vec / heap T / err；if is / match；具名与临时宿主）与不带 own、some(own) 的对照——检查器接受，jrt 跑通且返回值对", () => {
+  const red: string[] = [];
+  for (const c of D155_POS) {
+    try {
+      const ld = acceptedCompile(D155_PRELUDE + c.fn + "\n", "d155-" + c.id);
+      const out = run(ld, "run");
+      assert.equal(out.kind, "pass", `${out.kind} ${out.detail}`);
+      assert.equal(out.minor, undefined, "不应有轻微事件");
+      assert.equal(call(ld, "run"), c.want, "返回值");
+    } catch (e) {
+      red.push(`${c.id}：${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(red, [], `D155 正例红格 ${red.length}/${D155_POS.length}`);
+});
+
+test("D155 反例（绕过检查器）：载荷移出后再读 / 再移出 → READ_MOVED；宿主析构跳过已移出的载荷（不 DOUBLE_DROP、不泄漏）", () => {
+  const src = `${D155_PRELUDE}fn reread() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(own g) { var n: i64 = g.len() }
+  if r is ok(h) { return h.len() }
+  return 0
+}
+fn remove_twice() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(own g) { var n: i64 = g.len() }
+  if r is ok(own h) { return h.len() }
+  return 0
+}
+fn host_drop_once() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(own g) { var n: i64 = g.len() }
+  return 1
+}
+fn host_temp_drop_once() -> i64 {
+  if mkr(3) is ok(own g) { return g.len() }
+  return 0
+}
+`;
+  const ld = compile(src);
+  const red: string[] = [];
+  for (const name of ["reread", "remove_twice"]) {
+    const out = run(ld, name);
+    if (out.kind !== "violation" || !/READ_MOVED/.test(out.detail)) red.push(`${name}：${out.kind} ${out.detail}`);
+  }
+  for (const name of ["host_drop_once", "host_temp_drop_once"]) {
+    const out = run(ld, name);
+    if (out.kind !== "pass") red.push(`${name}：${out.kind} ${out.detail}`);
+    else if (call(ld, name) !== 1n) red.push(`${name}：返回值不对`);
+  }
+  assert.deepEqual(red, [], `D155 反例 / 析构红格 ${red.length}/4`);
+});
+
 console.log(`\n${passed} passed`);

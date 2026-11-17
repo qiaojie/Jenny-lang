@@ -334,6 +334,8 @@ export interface ResV {
   readonly k: "res";
   readonly ok: boolean;
   readonly v: Value;
+  /** 台账 D155：载荷已被 own 模式移出（与 EnumV.mv 同口径；Result 只有一个载荷位置 "0"）；宿主析构与再读都认它 */
+  mv?: boolean;
 }
 
 export type SelfMode = "read" | "mut" | "own";
@@ -1383,6 +1385,10 @@ export class Runtime {
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */
   field(v: Value, name: string, site: string): Value {
     const base = this.deref(v, site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "res") {
+      if (base.mv === true) throw new Violation("READ_MOVED", `Result 的载荷已移出`, site);
+      return base.v;
+    }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum") {
       if (base.mv?.has(name) === true) throw new Violation("READ_MOVED", `枚举 ${base.t}.${base.v} 的载荷 ${name} 已移出`, site);
       return base.p[Number(name)];
@@ -1395,6 +1401,12 @@ export class Runtime {
   /** 钩子体内 own self.f（core/02 §3.4 第 5 条）：第 2 阶段跳过该字段 */
   moveField(v: Value, name: string, site: string): Value {
     const host = this.deref(v, site);
+    // 台账 D155：Result 的载荷位置（own 模式的 ok(own g) / err(own e)）同一入口
+    if (host !== null && typeof host === "object" && "k" in host && host.k === "res") {
+      if (host.mv === true) throw new Violation("READ_MOVED", `Result 的载荷已移出`, site);
+      host.mv = true;
+      return host.v;
+    }
     // 台账 D148：枚举载荷位置（own 模式绑定，core/02 §4.3 + F3）与记录字段同一语义——槽置 Moved，宿主析构跳过它
     if (host !== null && typeof host === "object" && "k" in host && host.k === "enum") {
       if (host.mv?.has(name) === true) throw new Violation("READ_MOVED", `枚举 ${host.t}.${host.v} 的载荷 ${name} 已移出`, site);
@@ -1900,8 +1912,8 @@ export class Runtime {
         this.releaseStr(v.sb, site);
         return;
       case "res":
-        // 被丢弃或出作用域的 Result：析构其中的值或错误值（错误节点含 String / parent，core/04 §2.3）
-        this.dropValue(v.v, site);
+        // 被丢弃或出作用域的 Result：析构其中的值或错误值（错误节点含 String / parent，core/04 §2.3）；已被 own 模式移出的载荷跳过（D155）
+        if (v.mv !== true) this.dropValue(v.v, site);
         return;
       case "hfn":
         // heap fn 环境盒：own/copy 捕获的拥有单元逆序析构（next/01 §2.2）
@@ -4485,8 +4497,11 @@ export class Runtime {
 
   /** Result 的载荷位置：放入临时（Result 是调用返回的右值） */
   private resLoc(p: Loc, r: ResV, site: string): Loc {
-    void p;
-    return this.tmpBorrow(r.v, site);
+    void r;
+    void site;
+    // 台账 D155：载荷是宿主 Result 里的真实位置（路径 "0"），own 绑定经 take → moveField 移出并在宿主上记 mv；
+    // 此前放进临时格，own 绑定移走载荷后宿主仍持有它，出口再析构一次
+    return this.subLoc(p, "0");
   }
 
   /** ? / catch 的判定与解包（core/04 §4） */
@@ -4588,6 +4603,7 @@ export class Runtime {
         for (const c of v0.cells) if (c !== null && c.state === "alive") this.probe(c.value, site, seen);
         return;
       case "res":
+        if (v0.mv === true) return;
         return this.probe(v0.v, site, seen);
       default:
         return;
