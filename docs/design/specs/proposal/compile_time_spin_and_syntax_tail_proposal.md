@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **说明**：**§2.1、§2.2 由 [`P-30`（`spin_metaprogramming_proposal.md`）](./spin_metaprogramming_proposal.md) 接续**。
+> **说明**：**§2.1、§2.2（及 §2.3 中 `@spin dsl` 的两阶段 `.spun` 架构重评）由 [`P-30`（`spin_metaprogramming_proposal.md`）](./spin_metaprogramming_proposal.md) 接续**。
 > **状态（2026-11-17 用户拍板修订）**：§2.3、§3.1、§3.2 已合入（S2.0）。**§3.3 与 §3.4 已整节拍板，待随 `S2.3` 前置批次 2B′ 合入**：① §3.3.1 改为在 Arena 分配器内部维护活跃 `mut` 根对象首地址小栈（只存 8B `void* obj`，不存 `size`），放开 `arena(mut)` 的 `mut self` / `mut` 实参，同对象别名冲突报 `RUNTIME_BORROW_VIOLATION`；② §3.3.2 统一 `arena X`（`X` 为 `T`、`[]T`、`str`）为指针语义——`p == t` 统一比较胖指针身份（无品牌按 C15 规范化失效视同 `null`，满足 `Eq`、禁 `Hash`；带品牌满足指针级 `Eq` + `Hash`），按内容比较统一写 `*p == *t`（带品牌）或 `p.get()? == t.get()?`（无品牌）；带品牌取顶层值或借出 `[]T` / `str` 视图统一写显式解引用 `*s`（无品牌写 `s.get()?`），取消隐式转 `[]T` / `str` 视图（与 `P-25`、`P-28` 对齐）。§2.1、§2.2 `@spin if` / `@spin expr` / `@spin fn` 语义由 [`P-30`](./spin_metaprogramming_proposal.md) 接续。下一行是此前的状态记录。
 > **状态（2026-11-10 核对）**：§2.3、§3.1、§3.2 已合入（S2.0）。§3.4 语句级 `@safe` 已拍板，**待合入**。§3.3 `arena []T` / `arena(mut) []T`：[39 号](../tests/39_arena_alias_write_rederivation.md)重新推演已过独立复审（39 号附录 A），切片模型乙与窄化警告协议已裁定（2026-11-02，P-21 附录 B 第 A3 项），P-21 附录 E 认定可按批次 2B′ 在 S2.3 前合入——**待合入**，未见整节拍板记录，合入前须用户确认。`@spin if` / `@spin fn` 语义留到阶段 3 之后。下一行是此前的状态记录。
 > **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.4 语句级 `@safe` 已拍板，待合入（2026-11-02）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
@@ -64,9 +64,11 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
   2. 函数体内**严禁任何副作用与动态堆域操作**：禁止 `Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe` effect，禁止 `new heap` / `new gc` / `new arena` / `fiber`，仅允许局部变量、`while`/`for` 循环与纯算术/位运算（违者报 `E0344_SPIN_FN_IMPURE`）；
   3. **有界步数上限（Fuel Limit）**：编译期解释器默认设置单次 `@spin expr` 求值上限为 $10^6$ 步基本指令，超出上限报编译错误 `E0345_SPIN_EVAL_STEP_LIMIT`（防止编译期死循环卡死编译器）。
 
-### 2.3 裁撤 `@spin dsl` 与 `@apply`（销项 `next/00` 附录 B.2 #6）
+### 2.3 `@spin dsl` 与 `@apply` 的阶段 2 暂置与 `P-30` 两阶段 `.spun` 架构接续（原销项 `next/00` 附录 B.2 #6）
 
-* **拍板结论**：
+> **2026-11-17 重新评估更正**：本节与 §1 第 19 行此前在未做实测与两阶段推演的情况下断定 `@spin dsl` 不可行（“导致 `SHR` 飙升”），结论过于草率，予以撤回。`@spin dsl` 的完整设计已并入 **[`P-30`（`spin_metaprogramming_proposal.md` §3.1、§3.6）](./spin_metaprogramming_proposal.md)**：采用**“第一阶段仅解析 DSL 语法树 $\rightarrow$ 遇到具体实例化点时运行 DSL 落盘 `.spun/<mod>.spun.jn` $\rightarrow$ 第二阶段二次解析 `.spun` 实例函数并走现行全量检查器”**的两阶段架构，随阶段 3 `S3-Spin-4` 落地。
+
+* **阶段 2（`S2.0`）历史处置记录**：
   * 从 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A.7 中**移除 `@spin dsl` 产生式与悬空的 `DslRule`**，并将上下文关键字表中的 `dsl` 移除；
   * 将 [`next/09_attributes_registry.md`](../next/09_attributes_registry.md) 中的 `@apply(<spin_fn>)` 标记为 **退役/不进入 v1.0**（相等/哈希/格式化已由编译器按规则自动合成；需要读取字段结构与 `@meta` 描述信息生成序列化/ORM/反射表的场景，统一使用 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 定义的 **`@spin for` 编译期结构展开 + `typeinfo<T>()` + `@meta(key[, value])`**，无需黑盒 AST 过程宏）。
 

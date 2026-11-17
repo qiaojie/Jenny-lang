@@ -23,9 +23,11 @@
      1. **非块尾语句位置 `@spin if` 触发 `TyCoverageError` 编译器内部错误（ICE）**（探针 `p02b_spin_if_stmt_ice.jn`、`p15_spin_if_ownership_sigma_neg.jn`）；
      2. **`resolver.ts` 的 `walkTop` 漏处理 `SpinFnDecl`**，导致 `@spin fn` 的形参未进入函数体作用域，函数体内引用任何形参均报 `E0347_UNDECLARED_NAME`（探针 `p09`～`p14`、`p16`）；
      3. **`core_decl` 与 `spin_meta` 分发 `pub @spin fn` 时静默丢弃 `pub`/`pkg` 可见性修饰**（探针 `p14a_pub_spin_fn_syntax.jn`）。
-3. **完成 `P-30` 提案起草与索引更新**：
-   - 起草 [`docs/design/specs/proposal/spin_metaprogramming_proposal.md`](../../design/specs/proposal/spin_metaprogramming_proposal.md)，八节齐全，逐题回答交接单全部 10 个问题，给出 `@spin if T is <IntrinsicPredicate>` 的定义处双分支检查（Dual-Branch Sema）+ 10 项闭合内建谓词环境精化推演，证明其与 `next/01` 定义处检查及 `JnTypeDict` 字典传递模式的严格兼容性，并在 §8 汇总 5 项待裁定项。
-   - 更新 [`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`P-07`）卷首说明“§2.1、§2.2 由 `P-30` 接续”，并在 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../../design/specs/README.md) 登记 `P-30`（状态“待评审”）。
+3. **完成 `P-30` 提案起草、索引更新与 `@spin dsl` 两阶段 `.spun` 架构纳入**：
+   - 起草 [`docs/design/specs/proposal/spin_metaprogramming_proposal.md`](../../design/specs/proposal/spin_metaprogramming_proposal.md)，八节齐全，逐题回答交接单全部 10 个问题：
+     - **模式 I（内联折叠：`@spin if` / `@spin expr` / 纯值 `@spin fn`）**：普通泛型函数内采用定义处双分支检查（Dual-Branch Sema）+ 10 项闭合内建谓词环境精化，证明其与 `next/01` 定义处检查及 `JnTypeDict` 字典传递模式的严格兼容性；
+     - **模式 II（两阶段 `.spun` 代码纺纱：`@spin dsl` 与 `@spin` 泛型模板函数）**：依据用户反馈纠偏 `P-07` §2.3 当初草率裁撤 `@spin dsl` 的结论，确立“第一阶段仅解析 DSL 语法树 $\rightarrow$ 遇到具体类型实例化点时运行 DSL 落盘 `.spun/<mod>.spun.jn` $\rightarrow$ 第二阶段二次解析 `.spun` 实例函数并走现行全量检查器与 `jrt`”的两阶段架构（附探针 `p17_spin_dsl_two_phase.jn`），并在 §8 汇总 5 项待裁定项。
+   - 更新 [`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`P-07`）卷首与 §2.3 说明由 `P-30` 接续，并在 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../../design/specs/README.md) 登记 `P-30`（状态“待评审”）。
 4. **链接与门禁自检**：
    - 运行 `node docs/tests/2026-11-17_p30_spin_probes/run_all.ts`，生成 [`results_current.txt`](../../tests/2026-11-17_p30_spin_probes/results_current.txt)；
    - 运行 `node compiler/tools/docs_links.ts`，找不到目标数保持基线 `110`（零新增断链）。
