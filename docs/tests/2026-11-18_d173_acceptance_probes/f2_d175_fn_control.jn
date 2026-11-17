@@ -1,0 +1,8 @@
+struct V2 { x: i64 }
+fn sub(a: V2, o: borrow V2) -> V2 { return V2 { x: a.x } }
+fn main() -> i64 {
+  val a: V2 = V2 { x: 3 }
+  val b: V2 = V2 { x: 1 }
+  val c: V2 = sub(a, b)
+  return c.x
+}
