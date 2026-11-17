@@ -101,7 +101,7 @@ export function seed10(): Unit[] {
 
 // ---- 检查器结论（与 jenny check 同序：解析、门禁、语义；进程内） -------------------
 
-export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; asts: ModuleFile[] } {
+export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[] } {
   const codes: string[] = [];
   const asts: ModuleFile[] = [];
   let parseFail = false;
@@ -121,8 +121,8 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
     }
     return { name: f.name, segs, clean };
   });
-  if (parseFail) return { verdict: "parse", codes: ["E0105"], asts };
-  if (gated) return { verdict: "vnext", codes: ["E0109"], asts };
+  if (parseFail) return { verdict: "parse", codes: ["E0105"], asts, warnings: [] };
+  if (gated) return { verdict: "vnext", codes: ["E0109"], asts, warnings: [] };
 
   const stemOf = (n: string): string => n.replace(/\.(jn|jni)$/, "");
   // .jni 文件 → 同主干 .jn 的配对蓝图域（.jni 的非蓝图段以同文件蓝图段为域，与 jenny.ts 共用 segBlueprints）
@@ -154,7 +154,8 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
     }
   }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));
-  return { verdict: errors.length > 0 ? "rejected" : "accepted", codes: [...new Set(errors)], asts };
+  // 告警码单列（T-20261117 D152：矩阵要能断言 W0201 这类告警出现 / 不出现；codes 仍只含错误码，各工具的判定口径不变）
+  return { verdict: errors.length > 0 ? "rejected" : "accepted", codes: [...new Set(errors)], asts, warnings: [...new Set(codes.filter((c) => isWarningCode(c)))] };
 }
 
 /** 内存安全规则：其拒绝才参与差分（其余为语法、名字、契约、类型良构等，参考执行不判） */

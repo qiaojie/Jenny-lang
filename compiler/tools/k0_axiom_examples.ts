@@ -144,20 +144,26 @@ fn __rt_a10_flag_false() -> i64 {
   val m: borrow(mut) Session = owner.get_mut() catch e { return -2 }
   return r
 }
+fn __rt_a10_state(o: handle(own) Session) -> i64 {
+  val g: borrow Session = o.get() catch e { return 1 }
+  return 0
+}
 fn __rt_a10_catch() -> i64 {
-  val dead: handle(own) Session = new handle Session { user_id: 1, quota: 1 }
-  val w: handle Session = dead.weak()
-  drop dead
+  val owner: handle(own) Session = new handle Session { user_id: 5, quota: 6 }
+  val w: handle Session = owner.weak()
+  val m: borrow(mut) Session = owner.get_mut() catch e { return -2 }
   val r: i64 = all_exits(w, true) catch e { return -1 }
-  val live: handle(own) Session = new handle Session { user_id: 5, quota: 6 }
-  val m: borrow(mut) Session = live.get_mut() catch e { return -2 }
-  return r
+  val held: i64 = __rt_a10_state(owner)
+  drop m
+  val free: i64 = __rt_a10_state(owner)
+  return r * 100 + held * 10 + free
 }
 `,
     runs: [
       { fn: "__rt_a10_flag_true", value: "7", why: "flag 分支返回后计数为 0（随后取得写 guard）" },
       { fn: "__rt_a10_flag_false", value: "9", why: "own 易主后返回，解锁义务随 g2，计数为 0" },
-      { fn: "__rt_a10_catch", value: "0", why: "catch 出口返回 0（弱柄已失效，没取到 guard），表里没有遗留计数" },
+      // 同一表项上观察：写 guard m 持锁期间 all_exits 的 get() 撞 Borrowed 走 catch 出口（返回 0）——出口不得替 m 解锁（held = 1），也不得多加计数（m 释放后 free = 0）
+      { fn: "__rt_a10_catch", value: "10", why: "catch 出口在被占用的表项上：返回 0，写锁仍在（held = 1），m 释放后计数为 0（free = 0）；出口多减 → held = 0，少减 / 泄漏 → free = 1" },
     ],
   },
   // A11-N2：主柄 drop 后弱柄再解析得 HandleError.Invalid（运行期检出先于访问）

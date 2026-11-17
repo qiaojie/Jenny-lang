@@ -39,6 +39,8 @@ interface Cell {
   readonly fresh?: boolean;
   /** R11：这些码出现即算未通过（级联诊断锁；expectCode 只要求出现，不管多出来的码） */
   readonly forbid?: readonly string[];
+  /** 台账 D152：这些告警码出现即算未通过（接受格里断言“告警被消掉 / 没有多余告警”）；告警码由 checkerVerdict 的 warnings 给出 */
+  readonly forbidWarn?: readonly string[];
 }
 
 function unitOf(id: string, text: string): Unit {
@@ -3504,8 +3506,9 @@ function handleRuleCells(): { cell: Cell; unit: Unit }[] {
     `fn f() -> i64 ! HandleError {`, `  var v: Vec<handle(own) T> = Vec.new()`, `  v.push(new handle T { v: 7 })`, `  val g: borrow T = v[0].get()?`, `  v.clear()`, `  return g.v`, `}`,
   ], "accept", "7");
   // 声明在主柄之前的 guard 槽比主柄长寿：赋值报 E0202（next/05 §3.5 第 4 条）
+  // 台账 D152 ②：外层 guard 槽由另一个更早的主柄初始化（`borrow T?` 不是合法类型），再赋以较晚声明的主柄派生的 guard
   emit(`HL/outlives/assign`, [
-    `fn f() -> i64 ! HandleError {`, `  var g: borrow T? = null`, `  val o: handle(own) T = new handle T { v: 1 }`, `  g = o.get()?`, `  return 0`, `}`,
+    `fn f() -> i64 ! HandleError {`, `  val o0: handle(own) T = new handle T { v: 2 }`, `  var g: borrow T = o0.get()?`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val n: borrow T = o.get()?`, `  g = own n`, `  return 0`, `}`,
   ], "reject");
   // P20-R5：局部主柄的 guard 经 return / 块尾逃出，主柄先析构：E0202（next/05 §3.5 第 5 条）
   const r5: { id: string; body: string[] }[] = [
@@ -3589,8 +3592,9 @@ function handleViewCells(): { cell: Cell; unit: Unit }[] {
   }
   // 去向：存进外层位置（形参 / 字段）——局部主柄先于外层位置析构，guard 不许存活到出口
   const dests: { id: string; params: string; stmt: string; decl: string[] }[] = [
-    { id: "param_mut", params: `mut out: borrow T?`, stmt: `out = own g`, decl: [] },
-    { id: "field_mut", params: `mut w: W`, stmt: `w.slot = own g`, decl: [`struct W { slot: borrow T? }`] },
+    // 台账 D152 ②：去向用合法类型——guard 没有可空形式（`borrow T?` 报 E0304），改成定长数组元素 / 结构体字段 `borrow T`，经 `mut` 形参写入
+    { id: "param_mut", params: `mut a: [1]borrow T`, stmt: `a[0] = own g`, decl: [] },
+    { id: "field_mut", params: `mut w: W`, stmt: `w.slot = own g`, decl: [`struct W { slot: borrow T }`] },
   ];
   for (const d of dests) {
     const text = [...pre, ...d.decl, `fn f(${d.params}) -> void ! HandleError {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val g: borrow T = o.get()?`, `  ${d.stmt}`, `}`].join("\n");
@@ -3719,6 +3723,173 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+
+// ---- T-20261117 D152：E29 的 W0201 / 实参三态 / 擦除去向，E28 的 E0211 / E0203 ------------------------------------------
+//
+// 期望都由条文推出：
+//   W0201  next/05 §5.2：经弱柄、形参主柄等无法词法判定主柄位置的 guard 被 return、存入更长寿的位置、经 own 实参交出、被闭包捕获时默认警告；
+//          `@safe("…")` 带非空申明文字消警，空串不消警；guard 只在本函数内使用不警告
+//   实参三态  core/02 §3.1 第 5 条（无 own 的隐式移动 E0211）、core/02 §2.1（经只读绑定 / 形参修改 E0106）：读 guard 与写 guard 各自的只读 / mut / own
+//          形参 × 实参标记 9 格——匹配的接受，own 形参缺 own 报 E0211，读 guard 上写 mut 报 E0106，其余不匹配拒绝
+//   擦除去向  next/05 §5.3：从含 guard 的具体类型构造 heap dyn 在擦除点报 E0335；不擦除的 heap 独占树、栈 dyn 仍然允许
+//   E0211 / E0203  unique 值（主柄、guard、可空主柄）同型移动缺 own 报 E0211；句柄 / guard 的载荷是视图（handle []T、handle(own) str、borrow(mut) []T）报 E0203
+
+/** E29：W0201 告警格（accept + 告警出现 / 消警后不出现 / 空申明不消警 / 无逃逸无告警） */
+function handleWarnCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const pre = [`struct T { v: i64 }`, `struct Hold { slot: borrow T }`, `fn sink(own g: borrow T) -> i64 { return g.v }`];
+  interface Shape { id: string; sig: string; body: string[]; ret: "guard" | "int" | "void"; hold?: boolean }
+  const weak = (id: string, sig: string, body: string[], ret: Shape["ret"], hold = false): Shape => ({ id: `weak/${id}`, sig: `h: handle T${sig}`, body, ret, hold });
+  const shapes: Shape[] = [
+    weak("return_direct", "", [`return h.get()?`], "guard"),
+    weak("return_named", "", [`val g: borrow T = h.get()?`, `return g`], "guard"),
+    weak("store_field", ", mut s: Hold", [`val g: borrow T = h.get()?`, `s.slot = own g`], "void", true),
+    weak("closure", "", [`val g: borrow T = h.get()?`, `val c: fn() -> i64 = fn[g]() -> i64 { return g.v }`, `return c()`], "int"),
+    weak("own_arg", "", [`val g: borrow T = h.get()?`, `return sink(own g)`], "int"),
+    { id: "main/return_direct", sig: `o: handle(own) T`, body: [`return o.get()?`], ret: "guard" },
+    { id: "main/return_named", sig: `o: handle(own) T`, body: [`val g: borrow T = o.get()?`, `return g`], ret: "guard" },
+  ];
+  const retTy = (r: Shape["ret"]): string => (r === "guard" ? `borrow T ! HandleError` : r === "int" ? `i64 ! HandleError` : `void ! HandleError`);
+  /** 驱动 f：造主柄 / 弱柄调 gw，取回的 guard 在 f 里读一次；读到 1 */
+  const driver = (sh: Shape): string[] => {
+    const arg = sh.id.startsWith("weak/") ? `o.weak()` : `o`;
+    if (sh.ret === "guard") return [`fn f() -> i64 {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val g: borrow T = gw(${arg}) catch e { return 0 }`, `  return g.v`, `}`];
+    if (sh.ret === "int") return [`fn f() -> i64 {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val r: i64 = gw(${arg}) catch e { return 0 }`, `  return r`, `}`];
+    return [`fn f() -> i64 {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  val o2: handle(own) T = new handle T { v: 2 }`, `  var s: Hold = Hold { slot: o2.get() catch e { return 0 } }`, `  gw(${arg}, mut s) catch e { return 0 }`, `  return s.slot.v`, `}`];
+  };
+  for (const sh of shapes) {
+    for (const v of [
+      { id: "bare", attr: "", warn: true },
+      { id: "safe", attr: `@safe("会话表保证 guard 在主柄析构前全部归还")\n`, warn: false },
+      { id: "safe_empty", attr: `@safe("")\n`, warn: true },
+    ]) {
+      const id = `HW/${sh.id}/${v.id}`;
+      const text = [...pre, `${v.attr}fn gw(${sh.sig}) -> ${retTy(sh.ret)} {`, ...sh.body.map((l) => `  ${l}`), `}`, ...driver(sh)].join("\n");
+      const ret = sh.ret === "void" ? "1" : "1";
+      out.push({
+        cell: v.warn ? { id, source: text, expect: "accept", expectCode: "W0201", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"] } : { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"], forbidWarn: ["W0201"] },
+        unit: unitOf(`rule/${id}`, text),
+      });
+    }
+  }
+  // 无逃逸：guard 只在本函数内读一次，没有告警
+  for (const [id, sig, line] of [[`weak`, `h: handle T`, `h.get()?`], [`main`, `o: handle(own) T`, `o.get()?`]] as const) {
+    const arg = id === "weak" ? `o.weak()` : `o`;
+    const text = [...pre, `fn gw(${sig}) -> i64 ! HandleError {`, `  val g: borrow T = ${line}`, `  return g.v`, `}`, `fn f() -> i64 {`, `  val o: handle(own) T = new handle T { v: 1 }`, `  return gw(${arg}) catch e { 0 }`, `}`].join("\n");
+    out.push({ cell: { id: `HW/${id}/no_escape`, source: text, expect: "accept", expectRet: "1", forbid: ["E0202", "E0345", "E0348"], forbidWarn: ["W0201"] }, unit: unitOf(`rule/HW/${id}/no_escape`, text) });
+  }
+  return out;
+}
+
+/** E29：guard 经实参交给被调函数——只读 / mut / own 三种形参 × 三种实参标记（读 guard、写 guard 各 9 格） */
+function handleArgModeCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const modes = ["ro", "mut", "own"] as const;
+  type Mode = (typeof modes)[number];
+  const kinds: { id: "read" | "write"; ty: string; bind: string; get: string }[] = [
+    { id: "read", ty: `borrow T`, bind: `val g: borrow T = o.get()?`, get: `o.get()?` },
+    { id: "write", ty: `borrow(mut) T`, bind: `var g: borrow(mut) T = o.get_mut()?`, get: `o.get_mut()?` },
+  ];
+  for (const k of kinds) {
+    for (const pm of modes) {
+      for (const cm of modes) {
+        const id = `HA/${k.id}/param_${pm}/call_${cm}`;
+        const pmark = pm === "ro" ? "" : `${pm} `;
+        const cmark = cm === "ro" ? "" : `${cm} `;
+        // mut 形参里改值只对写 guard 合法
+        const body = pm === "mut" && k.id === "write" ? [`  g.v = 5`, `  return g.v`] : [`  return g.v`];
+        const text = [
+          `struct T { v: i64 }`,
+          `fn use(${pmark}g: ${k.ty}) -> i64 {`, ...body, `}`,
+          `fn f() -> i64 {`,
+          `  val o: handle(own) T = new handle T { v: 1 }`,
+          `  ${k.bind.replace("= o.", "= o.").replace("?", "?")}`,
+          `  val r: i64 = use(${cmark}g)`,
+          `  return r`,
+          `}`,
+        ].join("\n").replace(`fn f() -> i64 {`, `fn gw() -> i64 ! HandleError {`).replace(/\n\}$/, `\n}\nfn f() -> i64 { return gw() catch { 0 } }`);
+        const match = pm === cm;
+        if (match && !(pm === "mut" && k.id === "read")) {
+          // 匹配：读 guard 的 mut 不合法（读 guard 是只读绑定）；其余接受，jrt 干净，返回值断言
+          const ret = pm === "mut" ? "5" : "1";
+          out.push({ cell: { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0106", "E0202", "E0211", "E0345", "E0347", "E0348"] }, unit: unitOf(`rule/${id}`, text) });
+        } else if (pm === "own" && cm !== "own") {
+          out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0211" }, unit: unitOf(`rule/${id}`, text) });
+        } else if (k.id === "read" && (pm === "mut" || cm === "mut")) {
+          out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0106" }, unit: unitOf(`rule/${id}`, text) });
+        } else {
+          out.push({ cell: { id, source: text, expect: "reject" }, unit: unitOf(`rule/${id}`, text) });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** E29：guard 的去向 heap dyn（擦除点 E0335）与不擦除的对照（heap 独占树、栈 dyn 允许） */
+function handleErasureCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const srcs: { id: string; ty: string; setup: string[]; get: string }[] = [
+    { id: "read", ty: `borrow T`, setup: [`val o: handle(own) T = new handle T { v: 1 }`], get: `o.get()?` },
+    { id: "write", ty: `borrow(mut) T`, setup: [`val o: handle(own) T = new handle T { v: 1 }`], get: `o.get_mut()?` },
+    { id: "weak", ty: `borrow T`, setup: [`val o: handle(own) T = new handle T { v: 1 }`, `val w: handle T = o.weak()`], get: `w.get()?` },
+  ];
+  for (const sr of srcs) {
+    const pre = [`struct T { v: i64 }`, `struct Hold { slot: ${sr.ty} }`, `trait Show { fn show(self) -> i64 }`, `impl Show for Hold { fn show(self) -> i64 { return self.slot.v } }`];
+    const mk = (id: string, tail: string[], expect: "reject" | "accept"): void => {
+      const lines = [...pre, `fn gw() -> i64 ! HandleError {`, ...sr.setup.map((l) => `  ${l}`), `  val g: ${sr.ty} = ${sr.get}`, ...tail.map((l) => `  ${l}`), `}`, `fn f() -> i64 { return gw() catch { 0 } }`];
+      const text = lines.join("\n");
+      out.push({
+        cell: expect === "reject" ? { id, source: text, expect, expectCode: "E0335" } : { id, source: text, expect, expectRet: "1", forbid: ["E0335", "E0202", "E0345", "E0347", "E0348"] },
+        unit: unitOf(`rule/${id}`, text),
+      });
+    };
+    mk(`HD/${sr.id}/heap_dyn`, [`val d: heap dyn Show = new heap Hold { slot: own g }`, `return 1`], "reject");
+    mk(`HD/${sr.id}/heap_plain`, [`val h: heap Hold = new heap Hold { slot: own g }`, `return h.slot.v`], "accept");
+    mk(`HD/${sr.id}/stack_dyn`, [`val h: Hold = Hold { slot: own g }`, `val d: dyn Show = h`, `return d.show()`], "accept");
+  }
+  return out;
+}
+
+/** E28：unique 值同型移动缺 own（E0211）与句柄 / guard 载荷是视图（E0203） */
+function handleMoveViewCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  interface Ty { id: string; ty: string; mk: string[]; src: string; unique: boolean }
+  const tys: Ty[] = [
+    { id: "main", ty: `handle(own) T`, mk: [`var o: handle(own) T = new handle T { v: 1 }`], src: `o`, unique: true },
+    { id: "guard", ty: `borrow T`, mk: [`val o1: handle(own) T = new handle T { v: 1 }`, `val g: borrow T = o1.get()?`], src: `g`, unique: true },
+    { id: "guard_mut", ty: `borrow(mut) T`, mk: [`val o2: handle(own) T = new handle T { v: 1 }`, `val gm: borrow(mut) T = o2.get_mut()?`], src: `gm`, unique: true },
+    { id: "nullable_main", ty: `handle(own)? T`, mk: [`var n: handle(own)? T = null`], src: `n`, unique: true },
+    { id: "weak", ty: `handle T`, mk: [`val o0: handle(own) T = new handle T { v: 1 }`, `val w: handle T = o0.weak()`], src: `w`, unique: false },
+  ];
+  for (const a of tys) {
+    const lines = [`struct T { v: i64 }`, `fn f() -> i64 ! HandleError {`, ...a.mk.map((l) => `  ${l}`), `  var t: ${a.ty} = ${a.src}`, `  return 1`, `}`];
+    const id = `HT/${a.id}_to_${a.id}_noown`;
+    if (a.unique) out.push({ cell: { id, source: lines.join("\n"), expect: "reject", expectCode: "E0211" }, unit: unitOf(`type/${id}`, lines.join("\n")) });
+    else {
+      const text = wrapFallible(lines).join("\n");
+      out.push({ cell: { id, source: text, expect: "accept", expectRet: "1", forbid: ["E0211", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  // 载荷是视图：三种类型 × 两个位置（形参、结构体字段）报 E0203；对照：载荷是结构体的句柄 / guard 合法
+  const views = [`handle []i64`, `handle(own) str`, `borrow(mut) []i64`];
+  for (const [i, vt] of views.entries()) {
+    const param = [`fn f(h: ${vt}) -> i64 { return 1 }`];
+    const field = [`struct W { h: ${vt} }`, `fn f(w: W) -> i64 { return 1 }`];
+    for (const [pos, lines] of [["param", param], ["field", field]] as const) {
+      const id = `HV/view_payload${i}/${pos}`;
+      const text = lines.join("\n");
+      out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0203" }, unit: unitOf(`type/${id}`, text) });
+    }
+  }
+  for (const [pos, lines] of [["param", [`struct T { v: i64 }`, `fn f(h: handle T, g: borrow T, m: borrow(mut) T) -> i64 { return 1 }`]], ["field", [`struct T { v: i64 }`, `struct W { h: handle T, g: borrow T }`, `fn f(w: W) -> i64 { return 1 }`]]] as const) {
+    const id = `HV/struct_payload/${pos}`;
+    const text = lines.join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", forbid: ["E0203", "E0345", "E0347", "E0348"] }, unit: unitOf(`type/${id}`, text) });
+  }
+  return out;
+}
+
 // ---- 已知缺口（基线 @S2.1b-0 合并后） -----------------------------------------
 //
 // 登记格式：<矩阵>/<id>，存 tools/soundness_matrix.known.json。
@@ -3788,7 +3959,9 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
   const bad: Verdict[] = [];
   const skipped: Verdict[] = [];
   for (const { cell, unit } of cells) {
-    const { verdict, codes, asts } = checkerVerdict(unit);
+    const { verdict, codes, asts, warnings } = checkerVerdict(unit);
+    // 台账 D152：expectCode 是告警码（W 开头）的格——被接受（零错误）、jrt 干净，且告警必须出现；矩阵此前不记告警
+    const warnCell = cell.expectCode !== undefined && cell.expectCode.startsWith("W");
     let v: Verdict;
     if (verdict === "rejected") {
       const codeOk = cell.expectCode === undefined || codes.some((c) => c.startsWith(cell.expectCode!));
@@ -3825,8 +3998,18 @@ function runCells(matrix: string, cells: { cell: Cell; unit: Unit }[], verbose: 
     // 验收 Minor2：非法格里的 parse/vnext 不算通过——记显式跳过（理由=状态本身），
     // 单列统计；合法格里 parse/vnext 仍是缺陷（生成器坏格）。
     // R11：forbid 命中即缺陷（级联诊断锁）。expectCode 只要求出现，多出来的码本来不算失败。
-    const forbidHit = cell.forbid?.find((fc) => codes.some((c) => c.startsWith(fc)));
-    if (forbidHit !== undefined) {
+    const forbidHit = cell.forbid?.find((fc) => [...codes, ...warnings].some((c) => c.startsWith(fc)));
+    const warnHit = cell.forbidWarn?.find((fc) => warnings.some((c) => c.startsWith(fc)));
+    if (warnCell) {
+      const got = warnings.some((c) => c.startsWith(cell.expectCode!));
+      if (v.status !== "accept_clean" || !got || forbidHit !== undefined) {
+        v = { ...v, status: "wrongcode", detail: [v.detail, got ? "" : `期望告警 ${cell.expectCode} 未出现（告警：${warnings.join(",") || "无"}）`, forbidHit !== undefined ? `出现禁止码 ${forbidHit}` : ""].filter((x) => x !== "").join(" ") };
+        bad.push(v);
+      }
+    } else if (warnHit !== undefined) {
+      v = { ...v, status: "wrongcode", detail: [v.detail, `出现禁止告警 ${warnHit}`].filter((x) => x !== "").join(" ") };
+      bad.push(v);
+    } else if (forbidHit !== undefined) {
       v = {
         ...v,
         status: "wrongcode",
@@ -3865,7 +4048,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleViewCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...handleViewCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -3875,9 +4058,9 @@ function main(argv: readonly string[]): number {
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells()], verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

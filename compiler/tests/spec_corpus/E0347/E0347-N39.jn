@@ -1,0 +1,7 @@
+// case: E0347-N39
+// spec: next/01 §1.2 第 2 条（台账 D152 ③）：同上，可空 T? 的 ==
+// expect: E0347
+// mode: run
+// milestone: M3
+
+fn g<T: Nope>(a: T?, b: T?) -> bool { return a == b }

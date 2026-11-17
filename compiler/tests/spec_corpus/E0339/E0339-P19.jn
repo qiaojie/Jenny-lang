@@ -1,0 +1,15 @@
+// case: E0339-P19
+// spec: next/01 §1.2 第 2 条（台账 D152 ③）：类型集约束 T: i64 | f64 的标量比较——候选类型都支持 == / <（浮点标量例外），不报 E0339（撤回 typeSetOk 要变红）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数无法自动合成实参；good 经调用点实例化执行
+
+fn lt<T: i64 | f64>(a: T, b: T) -> bool { return a < b }
+fn eq<T: i64 | f64>(a: T, b: T) -> bool { return a == b }
+fn good() {
+  assert(lt(1, 2))
+  assert(!lt(2, 2))
+  assert(eq(3, 3))
+  assert(lt(1.5, 2.5))
+}

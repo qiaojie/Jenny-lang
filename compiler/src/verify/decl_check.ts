@@ -7695,7 +7695,7 @@ export function checkDeclRules(
             diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${e.op}")\``, e.span);
           }
         }
-        if (cmpOperands && opFn === null) {
+        if (cmpOperands) {
           // 具名左操作数先判；左侧满足或不是具名类型时再判右侧的组合类型（右侧是具名类型的写法历来不单独判，类型不符归 E0345）
           const typeSetOk = (t: TypeExpr): boolean => {
             if (t.kind !== "TypeName") return false;
