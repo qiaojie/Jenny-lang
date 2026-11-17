@@ -1,0 +1,9 @@
+// P-30 v2 探针 p07d（M2 跨平台反例）：未选中的平台分支虽然跳过名字解析与类型检查，
+// 但仍须通过词法与语法解析（防死分支语法腐烂）；此处死分支含语法错误须报 E0105
+pub fn bad_dead_syntax() -> i32 {
+    @spin if spin.target_os == "windows" {
+        return 1
+    } else {
+        val = ;
+    }
+}

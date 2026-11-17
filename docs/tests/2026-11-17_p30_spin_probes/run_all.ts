@@ -4,15 +4,15 @@
 // 2. 对含 `// run: f1 ...` 的探针，分别测试默认（仅 accepted 运行）与强行进入 jrt 后端（load + runOne）的实测表现。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
 const cdir = join(repoRoot, "compiler");
 
-const run = await import(join(cdir, "src/backend/js/run.ts"));
-const corpus = await import(join(cdir, "src/backend/js/corpus.ts"));
-const oc = await import(join(cdir, "src/sema/check.ts"));
+const run = await import(pathToFileURL(join(cdir, "src/backend/js/run.ts")).href);
+const corpus = await import(pathToFileURL(join(cdir, "src/backend/js/corpus.ts")).href);
+const oc = await import(pathToFileURL(join(cdir, "src/sema/check.ts")).href);
 
 function splitVirtualFiles(src: string, defaultName: string): { name: string; text: string }[] {
   const lines = src.split(/\r?\n/);

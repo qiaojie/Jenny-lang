@@ -1,6 +1,6 @@
 # 编译期元编程 `@spin` 语义边界与语法遗留项收口提案（Compile-Time `@spin` & Syntax Tail Closure Proposal）
 
-> **说明**：**§2.1、§2.2（及 §2.3 中 `@spin dsl` 的两阶段 `.spun` 架构重评）由 [`P-30`（`spin_metaprogramming_proposal.md`）](./spin_metaprogramming_proposal.md) 接续**。
+> **说明**：**§2.1、§2.2 由 [`P-30`（`spin_metaprogramming_proposal.md`）](./spin_metaprogramming_proposal.md) 接续并取代**；§2.3 中 `@spin dsl` 经用户 2026-11-17 重新评估与 `P-30 v2` 讨论后，认定永久裁撤不成立，但鉴于元语言、跨包卫生与 `.jni` 配对复杂度高，现阶段暂缓不做、留待后续想透后另案设计。
 > **状态（2026-11-17 按复审修订）**：§2.3、§3.1、§3.2 已合入（S2.0）；§3.4 语句级 `@safe` 已拍板，待合入。**§3.3 按附录 B 修订完成，待定点复核**（对账表见[附录 C](#附录-c修订对账表)，L0 增量推演见 [39 号 §7](../tests/39_arena_alias_write_rederivation.md#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等)；用户已确认运行期写独占方向、B.1 方案 (a) 与指针 `==` 总原则见[附录 B.6](#b6-用户确认2026-11-17)，细化建议见 [§3.3.6](#336-本次修订涉及的待确认细项建议)；定点复核通过后随 `S2.3` 前置批次 2B′ 合入）。§2.1、§2.2 `@spin if` / `@spin expr` / `@spin fn` 语义由 [`P-30`](./spin_metaprogramming_proposal.md) 接续。下一行是此前的状态记录。
 > **状态（2026-11-10 核对）**：§2.3、§3.1、§3.2 已合入（S2.0）。§3.4 语句级 `@safe` 已拍板，**待合入**。§3.3 `arena []T` / `arena(mut) []T`：[39 号](../tests/39_arena_alias_write_rederivation.md)重新推演已过独立复审（39 号附录 A），切片模型乙与窄化警告协议已裁定（2026-11-02，P-21 附录 B 第 A3 项），P-21 附录 E 认定可按批次 2B′ 在 S2.3 前合入——**待合入**，未见整节拍板记录，合入前须用户确认。`@spin if` / `@spin fn` 语义留到阶段 3 之后。下一行是此前的状态记录。
 > **状态**：**§2.3、§3.1、§3.2 已合入 next/00、next/04、next/09（2026-11-02，S2.0）**；**§3.4 语句级 `@safe` 已拍板，待合入（2026-11-02）**；**§3.3 复审通过后发现依据有误，§3.3.1 已更正，待增量复验（[39 号](../tests/39_arena_alias_write_rederivation.md)）**；§2.1、§2.2 `@spin if` / `@spin fn` 语义待阶段 3 之后修订（须解决与 P-17 CTFE 的关系；诊断码不预占）
@@ -64,9 +64,9 @@ val TABLE: [256]u32 = @spin expr { crc32_table() }
   2. 函数体内**严禁任何副作用与动态堆域操作**：禁止 `Net`/`FileSystem`/`Env`/`Process`/`IO`/`Unsafe` effect，禁止 `new heap` / `new gc` / `new arena` / `fiber`，仅允许局部变量、`while`/`for` 循环与纯算术/位运算（违者报 `E0344_SPIN_FN_IMPURE`）；
   3. **有界步数上限（Fuel Limit）**：编译期解释器默认设置单次 `@spin expr` 求值上限为 $10^6$ 步基本指令，超出上限报编译错误 `E0345_SPIN_EVAL_STEP_LIMIT`（防止编译期死循环卡死编译器）。
 
-### 2.3 `@spin dsl` 与 `@apply` 的阶段 2 暂置与 `P-30` 两阶段 `.spun` 架构接续（原销项 `next/00` 附录 B.2 #6）
+### 2.3 `@spin dsl` 与 `@apply` 的阶段 2 暂置及 2026-11-17 用户重评说明（原销项 `next/00` 附录 B.2 #6）
 
-> **2026-11-17 重新评估更正**：本节与 §1 第 19 行此前在未做实测与两阶段推演的情况下断定 `@spin dsl` 不可行（“导致 `SHR` 飙升”），结论过于草率，予以撤回。`@spin dsl` 的完整设计已并入 **[`P-30`（`spin_metaprogramming_proposal.md` §3.1、§3.6）](./spin_metaprogramming_proposal.md)**：采用**“第一阶段仅解析 DSL 语法树 $\rightarrow$ 遇到具体实例化点时运行 DSL 落盘 `.spun/<mod>.spun.jn` $\rightarrow$ 第二阶段二次解析 `.spun` 实例函数并走现行全量检查器”**的两阶段架构，随阶段 3 `S3-Spin-4` 落地。
+> **2026-11-17 用户重新评估与范围说明**：用户 2026-11-17 重新评估后认定 `S2.0` 对 `@spin dsl` 的永久裁撤不再成立；同日在 [`P-30`（`spin_metaprogramming_proposal.md`）](./spin_metaprogramming_proposal.md) `v2` 方案讨论中进一步确定：鉴于 `@spin dsl` 涉及元语言、跨包卫生与 `.jni` 契约配对等高复杂度设计，`P-30 v2` 暂缓不做 `@spin dsl`（聚焦前四类核心编译期场景：`@spin if`、`const fn` / `const { ... }`、`@spin fn<T>` 模板与 `@spin for $i` `.spun` 纺纱），`@spin dsl` 维持暂置、留待后续想透后独立开案。`@apply` 维持退役不变。
 
 * **阶段 2（`S2.0`）历史处置记录**：
   * 从 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) 附录 A.7 中**移除 `@spin dsl` 产生式与悬空的 `DslRule`**，并将上下文关键字表中的 `dsl` 移除；

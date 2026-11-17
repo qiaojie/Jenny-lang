@@ -40,10 +40,43 @@
    jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p07_spin_if_platform_cfg_pos.jn:4）"]
    jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p07_spin_if_platform_cfg_pos.jn:4）)
 
+== p07b_spin_if_cross_platform_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0336_MISSING_EXPLICIT_RETURN]
+   sema: [E0347_UNDECLARED_NAME] main.jn:5 名字 `spin` 未声明
+   sema: [E0347_UNDECLARED_NAME] main.jn:8 名字 `posix_only` 未声明
+   sema: [E0336_MISSING_EXPLICIT_RETURN] main.jn:5 `r1` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）
+   jrt: 解析失败，不运行
+
+== p07c_spin_if_top_level_decl_pos.jn  检查器：parse [E0105]
+   parse: p07c_spin_if_top_level_decl_pos.jn:3 `@spin` 后期望 `fn`
+   parse: p07c_spin_if_top_level_decl_pos.jn:7 期望表达式，得到 `}`（punct，7:1）
+   parse: p07c_spin_if_top_level_decl_pos.jn:7 期望表达式，得到 `else`（keyword，7:3）
+   parse: p07c_spin_if_top_level_decl_pos.jn:11 期望表达式，得到 `}`（punct，11:1）
+   sema: [E0317_DUPLICATE_NAME] p07c_spin_if_top_level_decl_pos.jn:8 `platform_sep` 在同一作用域内重复声明
+   jrt: 解析失败，不运行
+
+== p07d_spin_if_platform_syntax_err_neg.jn  检查器：parse [E0105]
+   parse: p07d_spin_if_platform_syntax_err_neg.jn:7 期望类型名，得到 `=`（op，7:13）
+   sema: [E0347_UNDECLARED_NAME] p07d_spin_if_platform_syntax_err_neg.jn:4 名字 `spin` 未声明
+   sema: [E0336_MISSING_EXPLICIT_RETURN] p07d_spin_if_platform_syntax_err_neg.jn:4 `bad_dead_syntax` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）
+
 == p08_spin_expr_basic_pos.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
    sema: [E0348_TYPE_NOT_PROVABLE] p08_spin_expr_basic_pos.jn:4 绑定初值：值的类型在本位置推不出（检查器能力缺口）
    jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p08_spin_expr_basic_pos.jn:4）"]
    jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p08_spin_expr_basic_pos.jn:4）)
+
+== p08b_const_fn_and_const_block_pos.jn  检查器：parse [E0105]
+   parse: p08b_const_fn_and_const_block_pos.jn:4 期望const 常量名，得到 `fn`（keyword，4:7）
+   parse: p08b_const_fn_and_const_block_pos.jn:5 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `IfExpr`
+   parse: p08b_const_fn_and_const_block_pos.jn:8 期望表达式，得到 `return`（keyword，8:5）
+   parse: p08b_const_fn_and_const_block_pos.jn:9 期望表达式，得到 `}`（punct，9:1）
+   parse: p08b_const_fn_and_const_block_pos.jn:15 期望表达式，得到 `const`（keyword，15:25）
+   parse: p08b_const_fn_and_const_block_pos.jn:16 期望表达式，得到 `return`（keyword，16:5）
+   parse: p08b_const_fn_and_const_block_pos.jn:17 期望表达式，得到 `}`（punct，17:1）
+   sema: [E0347_UNDECLARED_NAME] p08b_const_fn_and_const_block_pos.jn:11 名字 `fib` 未声明
+   sema: [E0344_NON_CONST_EXPR] p08b_const_fn_and_const_block_pos.jn:11 表达式不是合法的编译期常量表达式（禁止函数调用、动态控制流或堆分配）
+   sema: [E0336_MISSING_EXPLICIT_RETURN] p08b_const_fn_and_const_block_pos.jn:13 `r1` 存在未显式 return 的控制流出口
+   sema: [E0345_TYPE_MISMATCH] p08b_const_fn_and_const_block_pos.jn:14 绑定初值：`[8]i32` 不能进入 `[BUF_LEN]i32` 位置
+   jrt: 解析失败，不运行
 
 == p09_spin_fn_pure_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME]
    sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:4 名字 `n` 未声明
@@ -99,7 +132,53 @@
 
 == p17_spin_dsl_two_phase.jn  检查器：parse [E0105]
    parse: p17_spin_dsl_two_phase.jn:3 `@spin` 后期望 `fn`
-   parse: p17_spin_dsl_two_phase.jn:4 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `state_enum_and_transitions`
+   parse: p17_spin_dsl_two_phase.jn:4 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `Draft`
    parse: p17_spin_dsl_two_phase.jn:5 期望表达式，得到 `}`（punct，5:1）
+   parse: p17_spin_dsl_two_phase.jn:7 `@spin` 后期望 `fn`
+   parse: p17_spin_dsl_two_phase.jn:8 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `Draft`
+   parse: p17_spin_dsl_two_phase.jn:9 期望表达式，得到 `}`（punct，9:1）
    jrt: 解析失败，不运行
+
+== p18_spin_template_two_phase_pos.jn  检查器：parse [E0105]
+   parse: p18_spin_template_two_phase_pos.jn:8 无法识别的字符 "$"
+   parse: p18_spin_template_two_phase_pos.jn:9 无法识别的字符 "$"
+   parse: p18_spin_template_two_phase_pos.jn:5 期望 `(`，得到 `<`（op，5:22）
+   parse: p18_spin_template_two_phase_pos.jn:6 `@spin` 后期望 `fn`
+   parse: p18_spin_template_two_phase_pos.jn:7 期望表达式，得到 `var`（keyword，7:9）
+   parse: p18_spin_template_two_phase_pos.jn:8 `@spin` 后期望 `fn`
+   parse: p18_spin_template_two_phase_pos.jn:9 期望表达式，得到 `val`（keyword，9:13）
+   parse: p18_spin_template_two_phase_pos.jn:10 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `total`
+   parse: p18_spin_template_two_phase_pos.jn:11 期望表达式，得到 `}`（punct，11:9）
+   parse: p18_spin_template_two_phase_pos.jn:12 期望表达式，得到 `return`（keyword，12:9）
+   parse: p18_spin_template_two_phase_pos.jn:13 期望表达式，得到 `}`（punct，13:5）
+   parse: p18_spin_template_two_phase_pos.jn:13 期望表达式，得到 `else`（keyword，13:7）
+   parse: p18_spin_template_two_phase_pos.jn:14 期望表达式，得到 `return`（keyword，14:9）
+   parse: p18_spin_template_two_phase_pos.jn:15 期望表达式，得到 `}`（punct，15:5）
+   parse: p18_spin_template_two_phase_pos.jn:16 期望表达式，得到 `}`（punct，16:1）
+   sema: [E0347_UNDECLARED_NAME] p18_spin_template_two_phase_pos.jn:25 名字 `sum4_or_zero` 未声明
+   sema: [E0347_UNDECLARED_NAME] p18_spin_template_two_phase_pos.jn:25 名字 `sum4_or_zero` 未声明
+   jrt: 解析失败，不运行
+
+== p18b_spin_template_spun_err_neg.jn  检查器：parse [E0105]
+   parse: p18b_spin_template_spun_err_neg.jn:12 期望 `(`，得到 `<`（op，12:24）
+   parse: p18b_spin_template_spun_err_neg.jn:13 期望表达式，得到 `val`（keyword，13:5）
+   parse: p18b_spin_template_spun_err_neg.jn:14 期望表达式，得到 `val`（keyword，14:5）
+   parse: p18b_spin_template_spun_err_neg.jn:15 期望表达式，得到 `return`（keyword，15:5）
+   parse: p18b_spin_template_spun_err_neg.jn:16 期望表达式，得到 `}`（punct，16:1）
+   sema: [E0347_UNDECLARED_NAME] p18b_spin_template_spun_err_neg.jn:20 名字 `bad_double_use` 未声明
+
+== p19_spin_for_break_neg.jn  检查器：parse [E0105]
+   parse: p19_spin_for_break_neg.jn:6 无法识别的字符 "$"
+   parse: p19_spin_for_break_neg.jn:7 无法识别的字符 "$"
+   parse: p19_spin_for_break_neg.jn:3 期望 `(`，得到 `<`（op，3:31）
+   parse: p19_spin_for_break_neg.jn:4 期望表达式，得到 `var`（keyword，4:5）
+   parse: p19_spin_for_break_neg.jn:5 期望表达式，得到 `while`（keyword，5:5）
+   parse: p19_spin_for_break_neg.jn:6 `@spin` 后期望 `fn`
+   parse: p19_spin_for_break_neg.jn:7 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `IfExpr`
+   parse: p19_spin_for_break_neg.jn:10 期望表达式，得到 `}`（punct，10:9）
+   parse: p19_spin_for_break_neg.jn:11 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `i`
+   parse: p19_spin_for_break_neg.jn:12 期望表达式，得到 `}`（punct，12:5）
+   parse: p19_spin_for_break_neg.jn:13 期望表达式，得到 `return`（keyword，13:5）
+   parse: p19_spin_for_break_neg.jn:14 期望表达式，得到 `}`（punct，14:1）
+   sema: [E0347_UNDECLARED_NAME] p19_spin_for_break_neg.jn:18 名字 `bad_break_in_spin_for` 未声明
 

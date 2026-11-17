@@ -1,0 +1,1018 @@
+﻿diff --git a/compiler/src/frontend/lexer.ts b/compiler/src/frontend/lexer.ts
+index a4686f6..1cb745e 100644
+--- a/compiler/src/frontend/lexer.ts
++++ b/compiler/src/frontend/lexer.ts
+@@ -199,6 +199,14 @@ class Scanner {
+         this.scanIdentOrKeyword();
+         continue;
+       }
++      if (c === "$" && isIdentStart(this.peek(1))) {
++        const sl = this.line;
++        const sc = this.col;
++        let v = this.advance();
++        while (isIdentPart(this.peek())) v += this.advance();
++        this.push("ident", v, this.spanFrom(sl, sc));
++        continue;
++      }
+       if (c === '"') {
+         this.scanString();
+         continue;
+diff --git a/compiler/src/frontend/surface_ast.ts b/compiler/src/frontend/surface_ast.ts
+index 120297f..5f67c02 100644
+--- a/compiler/src/frontend/surface_ast.ts
++++ b/compiler/src/frontend/surface_ast.ts
+@@ -422,13 +422,16 @@ export interface TupleExpr extends Node {
+   readonly kind: "TupleExpr"; // (a, b, ...)
+   readonly items: readonly Expr[];
+ }
+-/** @spin if c {..} [else {..}] / @spin expr {..} */
++/** @spin if c {..} [else {..}] / @spin expr {..} / @spin for $k in lo..hi {..} */
+ export interface SpinExpr extends Node {
+   readonly kind: "SpinExpr";
+-  readonly form: "if" | "expr";
++  readonly form: "if" | "expr" | "for";
+   readonly cond: Expr | null;
+   readonly then: Block;
+   readonly elseBranch: Block | null;
++  readonly metaVar?: string;
++  readonly iterLo?: Expr;
++  readonly iterHi?: Expr;
+ }
+ /** 解析失败的占位节点（错误恢复后继续收集诊断，不首错即死） */
+ export interface ErrorExpr extends Node {
+@@ -792,14 +795,23 @@ export interface StaticDecl extends Node {
+   readonly type: TypeExpr;
+   readonly value: Expr;
+ }
+-/** @spin fn name(...) -> T { ... } */
++/** [vis] @spin fn name[<T>](...) -> T { ... } */
+ export interface SpinFnDecl extends Node {
+   readonly kind: "SpinFnDecl";
++  readonly vis?: Visibility | null;
+   readonly name: string;
++  readonly typeParams?: readonly TypeParam[];
+   readonly params: readonly Param[];
+   readonly ret: TypeExpr;
+   readonly body: Block;
+ }
++/** 顶层声明位 @spin if cond { TopDecl* } [else { TopDecl* }] */
++export interface SpinIfDecl extends Node {
++  readonly kind: "SpinIfDecl";
++  readonly cond: Expr;
++  readonly thenItems: readonly TopDecl[];
++  readonly elseItems: readonly TopDecl[];
++}
+ /** 蓝图断言：expr => expected / expr => err(TypePath) */
+ export interface BlueprintAssert extends Node {
+   readonly kind: "BlueprintAssert";
+diff --git a/compiler/src/sema/spin_weave_proto.ts b/compiler/src/sema/spin_weave_proto.ts
+new file mode 100644
+index 0000000..e4219a8
+--- /dev/null
++++ b/compiler/src/sema/spin_weave_proto.ts
+@@ -0,0 +1,624 @@
++// ============================================================================
++// spin_weave_proto.ts —— P-30 v2 两阶段 .spun 纺纱与平台条件裁剪最小原型（仅在导出副本上运行）
++// ============================================================================
++import { mkdirSync, writeFileSync } from "node:fs";
++import { join } from "node:path";
++import { printModule } from "../frontend/ast_printer.ts";
++import type { SourceSpan } from "../frontend/span.ts";
++import {
++  hasTypeArgs,
++  type Block,
++  type Expr,
++  type FnDecl,
++  type ModuleFile,
++  type Param,
++  type SpinExpr,
++  type SpinFnDecl,
++  type SpinIfDecl,
++  type Stmt,
++  type TopDecl,
++  type TypeExpr,
++} from "../frontend/surface_ast.ts";
++import { coreNodeOf } from "../core/lower.ts";
++import type { Expr as CoreExpr } from "../core/ast.ts";
++import { parseSource } from "../backend/js/run.ts";
++import { checkModule, type SemaDiagnostic } from "./check.ts";
++
++const MAX_SPIN_UNROLL = 256;
++const MAX_SPIN_INST_DEPTH = 32;
++
++export interface SpunLineOrigin {
++  readonly fnName: string;
++  readonly templateName: string;
++  readonly typeKey: string;
++  readonly templateFile: string;
++  readonly templateLine: number;
++  readonly callFile: string;
++  readonly callLine: number;
++}
++
++export interface WeaveResult {
++  readonly prunedMain: ModuleFile;
++  readonly spunPath: string | null;
++  readonly spunText: string | null;
++  readonly combinedAst: ModuleFile;
++  readonly preDiagnostics: SemaDiagnostic[];
++  readonly origins: ReadonlyMap<string, SpunLineOrigin>;
++}
++
++/** 求值纯平台 / 布尔常量条件；若含类型谓词 `T is ...` 返回 null（留给泛型或 .spun 阶段） */
++function evalPlatformCond(e: Expr, targetOs = "windows", targetArch = "x86_64"): boolean | null {
++  switch (e.kind) {
++    case "LiteralExpr":
++      return e.litKind === "bool" ? e.value === "true" : null;
++    case "GroupExpr":
++      return evalPlatformCond(e.inner, targetOs, targetArch);
++    case "UnaryExpr":
++      if (e.op === "!") {
++        const v = evalPlatformCond(e.operand, targetOs, targetArch);
++        return v === null ? null : !v;
++      }
++      return null;
++    case "BinaryExpr": {
++      if (e.op === "&&") {
++        const l = evalPlatformCond(e.left, targetOs, targetArch);
++        if (l === false) return false; // 布尔短路部分求值：false && X => false
++        const r = evalPlatformCond(e.right, targetOs, targetArch);
++        if (r === false) return false;
++        return l === true && r === true ? true : null;
++      }
++      if (e.op === "||") {
++        const l = evalPlatformCond(e.left, targetOs, targetArch);
++        if (l === true) return true; // 布尔短路部分求值：true || X => true
++        const r = evalPlatformCond(e.right, targetOs, targetArch);
++        if (r === true) return true;
++        return l === false && r === false ? false : null;
++      }
++      if (e.op === "==" || e.op === "!=") {
++        const lv = evalPlatformAtom(e.left, targetOs, targetArch);
++        const rv = evalPlatformAtom(e.right, targetOs, targetArch);
++        if (lv !== null && rv !== null) return e.op === "==" ? lv === rv : lv !== rv;
++      }
++      return null;
++    }
++    default:
++      return null;
++  }
++}
++
++function evalPlatformAtom(e: Expr, targetOs: string, targetArch: string): string | null {
++  if (e.kind === "LiteralExpr" && e.litKind === "string") {
++    return e.value.slice(1, -1);
++  }
++  if (e.kind === "FieldExpr" && e.target.kind === "IdentExpr" && e.target.name === "spin") {
++    if (e.name === "target_os") return targetOs;
++    if (e.name === "target_arch") return targetArch;
++  }
++  return null;
++}
++
++/** 检查 `@spin for` 体内是否含有指向或跨越 `@spin for` 边界的 `break` / `continue`（盲区 4 防御） */
++function checkSpinForBreakBarrier(node: unknown, insideSpinFor: boolean, out: SemaDiagnostic[]): void {
++  if (node === null || typeof node !== "object") return;
++  if (Array.isArray(node)) {
++    for (const item of node) checkSpinForBreakBarrier(item, insideSpinFor, out);
++    return;
++  }
++  const rec = node as Record<string, unknown>;
++  if (rec.kind === "SpinExpr" && rec.form === "for") {
++    checkSpinForBreakBarrier(rec.then, true, out);
++    return;
++  }
++  // 内层独立运行期循环形成自己的局部循环边界（无标签 break 归属内层循环；带标签仍拦）
++  if (rec.kind === "WhileStmt" || rec.kind === "ForStmt") {
++    checkSpinForBreakBarrier(rec.body, false, out);
++    return;
++  }
++  if (insideSpinFor && (rec.kind === "BreakStmt" || rec.kind === "ContinueStmt")) {
++    out.push({
++      code: "E0344_NON_CONST_EXPR",
++      message: `\`@spin for\` 编译期展开块内禁止 \`${rec.kind === "BreakStmt" ? "break" : "continue"}\`（展开后无运行期循环边界，易错绑外层循环；编译期跳过请用 \`@spin if\`，提前返回请用 \`return\`）`,
++      fixRecipe: "改用 `@spin if` 过滤展开轮次，或使用 `return` 从函数返回",
++      span: rec.span as SourceSpan,
++    });
++    return;
++  }
++  for (const [k, val] of Object.entries(rec)) {
++    if (k === "span") continue;
++    checkSpinForBreakBarrier(val, insideSpinFor, out);
++  }
++}
++
++/** 阶段 1a：在名字解析（resolver）前裁剪平台与常量 `@spin if` */
++function prunePlatformInBlock(b: Block, targetOs: string): Block {
++  const stmts: Stmt[] = [];
++  for (const s of b.stmts) {
++    if (s.kind === "ExprStmt" && s.expr.kind === "SpinExpr" && s.expr.form === "if" && s.expr.cond !== null) {
++      const cv = evalPlatformCond(s.expr.cond, targetOs);
++      if (cv !== null) {
++        const chosen = cv ? s.expr.then : s.expr.elseBranch;
++        if (chosen !== null) {
++          const pc = prunePlatformInBlock(chosen, targetOs);
++          stmts.push(...pc.stmts);
++          if (pc.tail !== null) stmts.push({ kind: "ExprStmt", expr: pc.tail, span: pc.tail.span });
++        }
++        continue;
++      }
++    }
++    stmts.push(prunePlatformInStmt(s, targetOs));
++  }
++  let tail = b.tail !== null ? prunePlatformInExpr(b.tail, targetOs) : null;
++  if (tail !== null && tail.kind === "SpinExpr" && tail.form === "if" && tail.cond !== null) {
++    const cv = evalPlatformCond(tail.cond, targetOs);
++    if (cv !== null) {
++      const chosen = cv ? tail.then : tail.elseBranch;
++      if (chosen !== null) {
++        const pc = prunePlatformInBlock(chosen, targetOs);
++        stmts.push(...pc.stmts);
++        tail = pc.tail;
++      } else {
++        tail = null;
++      }
++    }
++  }
++  return { ...b, stmts, tail };
++}
++
++function prunePlatformInStmt(s: Stmt, targetOs: string): Stmt {
++  switch (s.kind) {
++    case "ValStmt":
++      return { ...s, value: prunePlatformInExpr(s.value, targetOs) };
++    case "VarStmt":
++      return { ...s, value: prunePlatformInExpr(s.value, targetOs) };
++    case "AssignStmt":
++      return { ...s, value: prunePlatformInExpr(s.value, targetOs) };
++    case "ReturnStmt":
++      return { ...s, value: s.value ? prunePlatformInExpr(s.value, targetOs) : null };
++    case "WhileStmt":
++      return { ...s, cond: prunePlatformInExpr(s.cond, targetOs), body: prunePlatformInBlock(s.body, targetOs) };
++    case "ExprStmt":
++      return { ...s, expr: prunePlatformInExpr(s.expr, targetOs) };
++    default:
++      return s;
++  }
++}
++
++function prunePlatformInExpr(e: Expr, targetOs: string): Expr {
++  if (e.kind === "SpinExpr" && e.form === "if" && e.cond !== null) {
++    const cv = evalPlatformCond(e.cond, targetOs);
++    if (cv !== null) {
++      const chosen = cv ? e.then : e.elseBranch;
++      if (chosen !== null && chosen.stmts.length === 0 && chosen.tail !== null) {
++        return prunePlatformInExpr(chosen.tail, targetOs);
++      }
++    }
++  }
++  if (e.kind === "IfExpr") {
++    return {
++      ...e,
++      cond: prunePlatformInExpr(e.cond, targetOs),
++      then: prunePlatformInBlock(e.then, targetOs),
++      elseBranch: e.elseBranch
++        ? e.elseBranch.kind === "Block"
++          ? prunePlatformInBlock(e.elseBranch, targetOs)
++          : (prunePlatformInExpr(e.elseBranch, targetOs) as Extract<Expr, { kind: "IfExpr" }>)
++        : null,
++    };
++  }
++  return e;
++}
++
++function pruneTopItems(items: readonly TopDecl[], targetOs: string): TopDecl[] {
++  const out: TopDecl[] = [];
++  for (const it of items) {
++    if ((it as unknown as SpinIfDecl).kind === "SpinIfDecl") {
++      const sid = it as unknown as SpinIfDecl;
++      const cv = evalPlatformCond(sid.cond, targetOs);
++      if (cv === true) out.push(...pruneTopItems(sid.thenItems, targetOs));
++      else if (cv === false) out.push(...pruneTopItems(sid.elseItems, targetOs));
++      continue;
++    }
++    if (it.kind === "FnDecl" && it.body !== null) {
++      out.push({ ...it, body: prunePlatformInBlock(it.body, targetOs) });
++      continue;
++    }
++    out.push(it);
++  }
++  return out;
++}
++
++/** 将 TypeExpr 格式化为标识符安全键（用于生成确定性 `.spun` 实例函数名） */
++function typeKeyOf(t: TypeExpr): string {
++  switch (t.kind) {
++    case "TypeName": {
++      const flatArgs = t.segArgs.flat();
++      return t.path.join("_") + (flatArgs.length ? "_" + flatArgs.map(typeKeyOf).join("_") : "");
++    }
++    case "TypeRef":
++      return `${t.ctor}_${typeKeyOf(t.inner)}`;
++    case "TypeArray":
++      return `arr_${t.len}_${typeKeyOf(t.elem)}`;
++    default:
++      return t.kind;
++  }
++}
++
++/** 从 Core `ty` 字符串（如 `[4]i32`、`heap Boxed`、`i32`）解析回 Surface `TypeExpr` */
++function parseTyString(tyStr: string, span: SourceSpan): TypeExpr {
++  const wrapped = `fn __p(x: ${tyStr}) -> void {}`;
++  const r = parseSource(wrapped, "<ty>");
++  const fn = r.inputs[0]?.ast.items[0] as FnDecl | undefined;
++  return fn?.params[0]?.type ?? { kind: "TypeName", path: [tyStr], segArgs: [[]], span };
++}
++
++/** 模板形参 TypeExpr 与实参具体 TypeExpr 合一绑定类型参数 `T -> ConcreteType` */
++function unifyTypeParam(pat: TypeExpr, actual: TypeExpr, tpNames: ReadonlySet<string>, subst: Map<string, TypeExpr>): void {
++  if (pat.kind === "TypeName" && pat.path.length === 1 && !hasTypeArgs(pat) && tpNames.has(pat.path[0])) {
++    subst.set(pat.path[0], actual);
++    return;
++  }
++  if (pat.kind === "TypeArray" && actual.kind === "TypeArray") {
++    unifyTypeParam(pat.elem, actual.elem, tpNames, subst);
++  } else if (pat.kind === "TypeRef" && actual.kind === "TypeRef" && pat.ctor === actual.ctor) {
++    unifyTypeParam(pat.inner, actual.inner, tpNames, subst);
++  }
++}
++
++function substType(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>): TypeExpr {
++  if (t.kind === "TypeName" && t.path.length === 1 && !hasTypeArgs(t)) {
++    const hit = subst.get(t.path[0]);
++    if (hit !== undefined) return hit;
++  }
++  if (t.kind === "TypeArray") return { ...t, elem: substType(t.elem, subst) };
++  if (t.kind === "TypeRef") return { ...t, inner: substType(t.inner, subst) };
++  return t;
++}
++
++function evalTypeCondInTemplate(e: Expr, subst: ReadonlyMap<string, TypeExpr>): boolean {
++  if (e.kind === "IsTestExpr" && e.target.kind === "IdentExpr") {
++    const actual = subst.get(e.target.name);
++    if (actual !== undefined && e.pattern.kind === "PatternVariant") {
++      const targetName = e.pattern.type.path.join(".");
++      const actualName = actual.kind === "TypeName" ? actual.path.join(".") : typeKeyOf(actual);
++      return actualName === targetName;
++    }
++    if (actual !== undefined && e.pattern.kind === "PatternBinding") {
++      const actualName = actual.kind === "TypeName" ? actual.path.join(".") : typeKeyOf(actual);
++      return actualName === e.pattern.name;
++    }
++  }
++  const pv = evalPlatformCond(e);
++  return pv ?? false;
++}
++
++function substMetaInExpr(e: Expr, subst: ReadonlyMap<string, TypeExpr>, metaInts: ReadonlyMap<string, number>): Expr {
++  switch (e.kind) {
++    case "IdentExpr": {
++      const mv = metaInts.get(e.name);
++      if (mv !== undefined) return { kind: "LiteralExpr", litKind: "int", value: String(mv), span: e.span };
++      return e;
++    }
++    case "IndexExpr":
++      return { ...e, target: substMetaInExpr(e.target, subst, metaInts), index: substMetaInExpr(e.index, subst, metaInts) };
++    case "BinaryExpr":
++      return { ...e, left: substMetaInExpr(e.left, subst, metaInts), right: substMetaInExpr(e.right, subst, metaInts) };
++    case "CallExpr":
++      return {
++        ...e,
++        callee: substMetaInExpr(e.callee, subst, metaInts),
++        args: e.args.map((a) => ({ ...a, value: substMetaInExpr(a.value, subst, metaInts) })),
++      };
++    case "OwnExpr":
++      return { ...e, operand: substMetaInExpr(e.operand, subst, metaInts) };
++    default:
++      return e;
++  }
++}
++
++function expandSpinBlock(
++  b: Block,
++  subst: ReadonlyMap<string, TypeExpr>,
++  metaInts: ReadonlyMap<string, number>,
++  diags: SemaDiagnostic[],
++): Block {
++  const stmts: Stmt[] = [];
++  for (const s of b.stmts) {
++    if (s.kind === "ExprStmt" && s.expr.kind === "SpinExpr") {
++      const se = s.expr as SpinExpr;
++      if (se.form === "if" && se.cond !== null) {
++        const chosen = evalTypeCondInTemplate(se.cond, subst) ? se.then : se.elseBranch;
++        if (chosen !== null) {
++          const sub = expandSpinBlock(chosen, subst, metaInts, diags);
++          stmts.push(...sub.stmts);
++          if (sub.tail !== null) stmts.push({ kind: "ExprStmt", expr: sub.tail, span: sub.tail.span });
++        }
++        continue;
++      }
++      if (se.form === "for" && se.metaVar && se.iterLo && se.iterHi) {
++        const lo = se.iterLo.kind === "LiteralExpr" ? Number(se.iterLo.value) : 0;
++        const hi = se.iterHi.kind === "LiteralExpr" ? Number(se.iterHi.value) : 0;
++        if (hi - lo > MAX_SPIN_UNROLL) {
++          diags.push({
++            code: "E0344_NON_CONST_EXPR",
++            message: `\`@spin for\` 展开次数 ${hi - lo} 超出单次上限 ${MAX_SPIN_UNROLL}`,
++            fixRecipe: "大循环请改用运行期 `for` 或 `const fn`",
++            span: se.span,
++          });
++          continue;
++        }
++        for (let k = lo; k < hi; k++) {
++          const nextMeta = new Map(metaInts);
++          nextMeta.set(se.metaVar, k);
++          const iterBlock = expandSpinBlock(se.then, subst, nextMeta, diags);
++          // 每轮包裹独立 `if true { ... }` 块作用域，隔离局部 val 名字并保持每轮末尾确定性析构（盲区 4 防御）
++          stmts.push({
++            kind: "ExprStmt",
++            expr: {
++              kind: "IfExpr",
++              cond: { kind: "LiteralExpr", litKind: "bool", value: "true", span: se.span },
++              then: iterBlock,
++              elseBranch: null,
++              span: se.span,
++            },
++            span: se.span,
++          });
++        }
++        continue;
++      }
++    }
++    stmts.push(expandSpinStmt(s, subst, metaInts, diags));
++  }
++  let tail = b.tail !== null ? substMetaInExpr(b.tail, subst, metaInts) : null;
++  if (tail !== null && tail.kind === "SpinExpr" && tail.form === "if" && tail.cond !== null) {
++    const chosen = evalTypeCondInTemplate(tail.cond, subst) ? tail.then : tail.elseBranch;
++    if (chosen !== null) {
++      const sub = expandSpinBlock(chosen, subst, metaInts, diags);
++      stmts.push(...sub.stmts);
++      tail = sub.tail;
++    } else {
++      tail = null;
++    }
++  }
++  return { ...b, stmts, tail };
++}
++
++function expandSpinStmt(
++  s: Stmt,
++  subst: ReadonlyMap<string, TypeExpr>,
++  metaInts: ReadonlyMap<string, number>,
++  diags: SemaDiagnostic[],
++): Stmt {
++  switch (s.kind) {
++    case "ValStmt":
++      return { ...s, typeAnn: s.typeAnn ? substType(s.typeAnn, subst) : null, value: substMetaInExpr(s.value, subst, metaInts) };
++    case "VarStmt":
++      return { ...s, typeAnn: s.typeAnn ? substType(s.typeAnn, subst) : null, value: substMetaInExpr(s.value, subst, metaInts) };
++    case "AssignStmt":
++      return { ...s, value: substMetaInExpr(s.value, subst, metaInts) };
++    case "ReturnStmt":
++      return { ...s, value: s.value ? substMetaInExpr(s.value, subst, metaInts) : null };
++    case "IfExpr" as never:
++      return s;
++    case "WhileStmt":
++      return { ...s, cond: substMetaInExpr(s.cond, subst, metaInts), body: expandSpinBlock(s.body, subst, metaInts, diags) };
++    case "ExprStmt":
++      if (s.expr.kind === "IfExpr") {
++        return {
++          ...s,
++          expr: {
++            ...s.expr,
++            cond: substMetaInExpr(s.expr.cond, subst, metaInts),
++            then: expandSpinBlock(s.expr.then, subst, metaInts, diags),
++            elseBranch: s.expr.elseBranch && s.expr.elseBranch.kind === "Block"
++              ? expandSpinBlock(s.expr.elseBranch, subst, metaInts, diags)
++              : s.expr.elseBranch,
++          },
++        };
++      }
++      return { ...s, expr: substMetaInExpr(s.expr, subst, metaInts) };
++    default:
++      return s;
++  }
++}
++
++/**
++ * 执行完整两阶段闭环：
++ * 1. 平台条件裁剪（先于 resolver） + `@spin for` 边界屏障预检；
++ * 2. 若含 `@spin fn<T>` 模板与具体调用点：按签名先行定型收集实参类型 → 生成 `.spun/<stem>.spun.jn` →
++ *    二次解析 `.spun` 实例函数并合入模块 AST → 交现行检查器与 `jrt` 执行。
++ */
++export function weaveModuleProto(
++  rawFile: ModuleFile,
++  blueprints: readonly ModuleFile[],
++  stem: string,
++  spunOutDir: string,
++  targetOs = "windows",
++): WeaveResult {
++  const preDiagnostics: SemaDiagnostic[] = [];
++  checkSpinForBreakBarrier(rawFile, false, preDiagnostics);
++
++  const prunedItems = pruneTopItems(rawFile.items, targetOs);
++  const templates = new Map<string, SpinFnDecl>();
++  const nonSpinItems: TopDecl[] = [];
++  for (const it of prunedItems) {
++    if (it.kind === "SpinFnDecl") {
++      templates.set(it.name, it);
++    } else {
++      nonSpinItems.push(it);
++    }
++  }
++  const prunedMain: ModuleFile = { ...rawFile, items: nonSpinItems };
++  if (templates.size === 0 || preDiagnostics.length > 0) {
++    return { prunedMain, spunPath: null, spunText: null, combinedAst: prunedMain, preDiagnostics, origins: new Map() };
++  }
++
++  // 第一阶段签名先行定型：将 SpinFnDecl 临时映射为同签名无体契约桩（带发散块满足返回检查），让 decl_check 定型调用实参
++  const stubFns: FnDecl[] = [...templates.values()].map((tpl) => ({
++    kind: "FnDecl",
++    attrs: [],
++    isAsync: false,
++    isIter: false,
++    vis: tpl.vis ?? null,
++    name: tpl.name,
++    typeParams: tpl.typeParams ?? [],
++    params: tpl.params,
++    variadic: null,
++    ret: { kind: "ReturnSpec", type: tpl.ret, error: null, span: tpl.ret.span },
++    mask: null,
++    contracts: [],
++    body: {
++      kind: "Block",
++      stmts: [{
++        kind: "WhileStmt",
++        label: null,
++        cond: { kind: "LiteralExpr", litKind: "bool", value: "true", span: tpl.span },
++        body: { kind: "Block", stmts: [], tail: null, span: tpl.span },
++        span: tpl.span,
++      }],
++      tail: null,
++      span: tpl.span,
++    },
++    span: tpl.span,
++  }));
++  const probeFile: ModuleFile = { ...prunedMain, items: [...nonSpinItems, ...stubFns] };
++  checkModule(probeFile, blueprints, stem, null);
++
++  // 扫描调用点，读取 decl_check 写入 Core 实参节点的 `ty`，收集待纺实例队列
++  const instances = new Map<string, { fnDecl: FnDecl; origin: SpunLineOrigin }>();
++  const callRewrites = new Map<Expr, string>();
++
++  function scanCalls(node: unknown, depth: number): void {
++    if (depth > MAX_SPIN_INST_DEPTH || node === null || typeof node !== "object") return;
++    if (Array.isArray(node)) {
++      for (const x of node) scanCalls(x, depth);
++      return;
++    }
++    const rec = node as Record<string, unknown>;
++    if (rec.kind === "CallExpr") {
++      const ce = rec as unknown as Extract<Expr, { kind: "CallExpr" }>;
++      if (ce.callee.kind === "IdentExpr" && templates.has(ce.callee.name)) {
++        const tpl = templates.get(ce.callee.name)!;
++        const tpNames = new Set((tpl.typeParams ?? []).map((tp) => tp.name));
++        const subst = new Map<string, TypeExpr>();
++        const coreCall = coreNodeOf(ce) as CoreExpr;
++        const dictArgs = coreCall.inst?.call?.dictArgs;
++        if (dictArgs && dictArgs.length === (tpl.typeParams ?? []).length) {
++          (tpl.typeParams ?? []).forEach((tp, idx) => {
++            subst.set(tp.name, dictArgs[idx] as unknown as TypeExpr);
++          });
++        } else {
++          ce.args.forEach((arg, idx) => {
++            const coreArg = coreNodeOf(arg.value) as CoreExpr;
++            if (coreArg?.ty && idx < tpl.params.length) {
++              unifyTypeParam(tpl.params[idx].type!, coreArg.ty as unknown as TypeExpr, tpNames, subst);
++            }
++          });
++        }
++        const keyParts = (tpl.typeParams ?? []).map((tp) => {
++          const bound = subst.get(tp.name);
++          return bound ? typeKeyOf(bound) : tp.name;
++        });
++        const typeKey = keyParts.join("__") || "mono";
++        const instName = `${tpl.name}__spin_${typeKey}`;
++        callRewrites.set(ce, instName);
++        if (!instances.has(instName)) {
++          const params: Param[] = tpl.params.map((p) => ({
++            ...p,
++            type: p.type ? substType(p.type, subst) : null,
++          }));
++          const retType = substType(tpl.ret, subst);
++          const expandedBody = expandSpinBlock(tpl.body, subst, new Map(), preDiagnostics);
++          const instFn: FnDecl = {
++            kind: "FnDecl",
++            attrs: [],
++            isAsync: false,
++            isIter: false,
++            vis: null,
++            name: instName,
++            typeParams: [],
++            params,
++            variadic: null,
++            ret: { kind: "ReturnSpec", type: retType, error: null, span: retType.span },
++            mask: null,
++            contracts: [],
++            body: expandedBody,
++            span: tpl.span,
++          };
++          instances.set(instName, {
++            fnDecl: instFn,
++            origin: {
++              fnName: instName,
++              templateName: tpl.name,
++              typeKey,
++              templateFile: tpl.span.file,
++              templateLine: tpl.span.startLine,
++              callFile: ce.span.file,
++              callLine: ce.span.startLine,
++            },
++          });
++        }
++      }
++    }
++    for (const [k, val] of Object.entries(rec)) {
++      if (k === "span") continue;
++      scanCalls(val, depth);
++    }
++  }
++  scanCalls(nonSpinItems, 0);
++
++  if (instances.size === 0) {
++    return { prunedMain, spunPath: null, spunText: null, combinedAst: prunedMain, preDiagnostics, origins: new Map() };
++  }
++
++  // 生成并落盘 `.spun/<stem>.spun.jn`（白盒标准 Jenny 源码 + 溯源头注释）
++  const spunItems = [...instances.values()].map((x) => x.fnDecl);
++  const spunAstToPrint: ModuleFile = { kind: "ModuleFile", module: null, items: spunItems, span: rawFile.span };
++  const headerLines = [
++    `// @generated by jenny @spin — DO NOT EDIT (.spun 编译产物，不入 Git)`,
++    ...[...instances.values()].map(
++      (x) =>
++        `// @spun-origin ${x.origin.fnName} <= template ${x.origin.templateName} (${x.origin.templateFile}:${x.origin.templateLine}) @ call (${x.origin.callFile}:${x.origin.callLine})`,
++    ),
++    ``,
++  ];
++  const spunText = headerLines.join("\n") + printModule(spunAstToPrint);
++  mkdirSync(spunOutDir, { recursive: true });
++  const spunFileName = `${stem}.spun.jn`;
++  const spunPath = join(spunOutDir, spunFileName);
++  writeFileSync(spunPath, spunText, "utf8");
++
++  // 第二阶段：调用标准词法器与递归下降解析器对 `.spun/<stem>.spun.jn` 做二次解析！
++  const reparsed = parseSource(spunText, `.spun/${spunFileName}`);
++  const reparsedFns = reparsed.inputs[0]?.ast.items ?? [];
++
++  // 重写主模块调用点指向具体 `.spun` 实例函数，合入模块 AST 送入现行全量检查管线
++  function rewriteNode<T>(n: T): T {
++    if (n === null || typeof n !== "object") return n;
++    if (Array.isArray(n)) return n.map(rewriteNode) as unknown as T;
++    const rec = n as unknown as Record<string, unknown>;
++    const mappedName = callRewrites.get(n as unknown as Expr);
++    if (mappedName !== undefined && rec.kind === "CallExpr") {
++      const ce = n as unknown as Extract<Expr, { kind: "CallExpr" }>;
++      return {
++        ...ce,
++        callee: { kind: "IdentExpr", name: mappedName, span: ce.callee.span },
++        args: ce.args.map(rewriteNode),
++      } as unknown as T;
++    }
++    const copy: Record<string, unknown> = {};
++    for (const [k, val] of Object.entries(rec)) {
++      copy[k] = k === "span" ? val : rewriteNode(val);
++    }
++    return copy as unknown as T;
++  }
++
++  const rewrittenItems = rewriteNode(nonSpinItems);
++  const combinedAst: ModuleFile = {
++    ...prunedMain,
++    items: [...rewrittenItems, ...reparsedFns],
++  };
++  const origins = new Map<string, SpunLineOrigin>();
++  for (const [k, v] of instances) origins.set(k, v.origin);
++
++  return { prunedMain, spunPath, spunText, combinedAst, preDiagnostics, origins };
++}
+diff --git a/compiler/src/syntax/spin_meta/index.ts b/compiler/src/syntax/spin_meta/index.ts
+index 3c21509..d31ac76 100644
+--- a/compiler/src/syntax/spin_meta/index.ts
++++ b/compiler/src/syntax/spin_meta/index.ts
+@@ -5,7 +5,7 @@
+ 
+ import { mergeSpans } from "../../frontend/span.ts";
+ import type { Parser } from "../../frontend/rd_parser.ts";
+-import type { Expr, TopDecl } from "../../frontend/surface_ast.ts";
++import type { Block, Expr, TopDecl, Visibility } from "../../frontend/surface_ast.ts";
+ import type { SyntaxFeature } from "../feature.ts";
+ 
+ /** 消费并校验 `@` 后的 `spin` 上下文关键字 */
+@@ -15,14 +15,27 @@ function expectSpin(p: Parser, at: ReturnType<Parser["peek"]>): void {
+   void at;
+ }
+ 
+-/**
+- * 顶层 `@`：`@spin` 走元编程声明；其余为属性列表（next/00 §2.4，2026-10-25 1C G4），
+- * 解析后经骨架注册表分发其后的声明并挂上属性（特性间不互相 import）。
+- */
+-function parseAtDecl(p: Parser): TopDecl {
+-  if (p.peek(1).value === "spin") return parseSpinDecl(p);
++function parseTopDeclGroup(p: Parser): TopDecl[] {
++  p.expect("{", "顶层 `@spin if` 分支起始 `{`");
++  const items: TopDecl[] = [];
++  while (!p.at("}") && !p.atEof()) {
++    p.skipSemis();
++    if (p.at("}") || p.atEof()) break;
++    let vis: Visibility | null = null;
++    if (p.at("pub") || p.at("pkg")) {
++      vis = p.next().value as Visibility;
++    }
++    items.push(p.dispatchDecl(vis));
++    p.skipSemis();
++  }
++  p.expect("}", "顶层 `@spin if` 分支结束 `}`");
++  return items;
++}
++
++function parseAtDecl(p: Parser, vis: Visibility | null = null): TopDecl {
++  if (p.peek(1).value === "spin") return parseSpinDecl(p, vis);
+   const attrs = p.parseAttributeList();
+-  const decl = p.dispatchDecl(null);
++  const decl = p.dispatchDecl(vis);
+   if (
+     decl.kind === "FnDecl" ||
+     decl.kind === "StructDecl" ||
+@@ -40,34 +53,56 @@ function parseAtDecl(p: Parser): TopDecl {
+   return decl;
+ }
+ 
+-function parseSpinDecl(p: Parser): TopDecl {
++function parseSpinDecl(p: Parser, vis: Visibility | null): TopDecl {
+   const at = p.next(); // @
+   expectSpin(p, at);
+   if (p.at("fn")) {
+     p.next();
+     const name = p.expectIdent("@spin fn 名");
++    const typeParams = p.at("<") ? p.parseTypeParams() : [];
+     p.expect("(");
+     const { params } = p.parseParamList();
+     p.expect(")");
+     p.expect("->");
+     const ret = p.parseTypeExpr();
+     const body = p.parseBlock();
+-    return { kind: "SpinFnDecl", name: name.value, params, ret, body, span: mergeSpans(at.span, body.span) };
++    return { kind: "SpinFnDecl", vis, name: name.value, typeParams, params, ret, body, span: mergeSpans(at.span, body.span) };
++  }
++  if (p.at("if")) {
++    if (vis !== null) p.error("顶层 `@spin if` 前不允许写可见性修饰符", at.span);
++    p.next();
++    const cond = p.parseCondExpr();
++    const thenItems = parseTopDeclGroup(p);
++    let elseItems: TopDecl[] = [];
++    if (p.at("else")) {
++      p.next();
++      if (p.at("@") && p.peek(1).value === "spin") {
++        elseItems = [parseSpinDecl(p, null)];
++      } else {
++        elseItems = parseTopDeclGroup(p);
++      }
++    }
++    return { kind: "SpinIfDecl", cond, thenItems, elseItems, span: mergeSpans(at.span, p.peek(-1).span) } as unknown as TopDecl;
+   }
+-  p.error("`@spin` 后期望 `fn`", p.peek().span);
++  p.error("`@spin` 顶层声明后期望 `fn` 或 `if`", p.peek().span);
+ }
+ 
+ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
+-  p.next(); // `@`（nud 钩子自行消费触发 token）
++  p.next(); // `@`
+   expectSpin(p, at);
+   if (p.at("if")) {
+     p.next();
+-    const cond = p.parseCondExpr(); // 抑制 StructInit：then 块 `{` 归属 @spin if
++    const cond = p.parseCondExpr();
+     const then = p.parseBlock();
+-    let elseBranch = null;
++    let elseBranch: Block | null = null;
+     if (p.at("else")) {
+       p.next();
+-      elseBranch = p.parseBlock();
++      if (p.at("@") && p.peek(1).value === "spin") {
++        const nested = parseSpinExpr(p, p.peek());
++        elseBranch = { kind: "Block", stmts: [], tail: nested, span: nested.span };
++      } else {
++        elseBranch = p.parseBlock();
++      }
+     }
+     return {
+       kind: "SpinExpr",
+@@ -78,12 +113,37 @@ function parseSpinExpr(p: Parser, at: ReturnType<Parser["peek"]>): Expr {
+       span: mergeSpans(at.span, (elseBranch ?? then).span),
+     };
+   }
++  if (p.at("for")) {
++    p.next();
++    const mv = p.expectIdent("`@spin for` 后期望 `$` 开头的编译期元变量（如 `$i`）");
++    if (!mv.value.startsWith("$")) {
++      p.error(`\`@spin for\` 循环绑定必须以 \`$\` 开头（如 \`$${mv.value}\`），以区分运行期变量`, mv.span);
++    }
++    p.expect("in");
++    const rangeExpr = p.parseCondExpr();
++    if (rangeExpr.kind !== "BinaryExpr" || rangeExpr.op !== "..") {
++      p.error("`@spin for` 原型当前仅接受半开区间 `lo..hi`", rangeExpr.span);
++    }
++    const body = p.parseBlock();
++    const bin = rangeExpr as Extract<Expr, { kind: "BinaryExpr" }>;
++    return {
++      kind: "SpinExpr",
++      form: "for",
++      cond: null,
++      then: body,
++      elseBranch: null,
++      metaVar: mv.value,
++      iterLo: bin.left,
++      iterHi: bin.right,
++      span: mergeSpans(at.span, body.span),
++    };
++  }
+   if (p.at("expr")) {
+     p.next();
+     const then = p.parseBlock();
+     return { kind: "SpinExpr", form: "expr", cond: null, then, elseBranch: null, span: mergeSpans(at.span, then.span) };
+   }
+-  p.error("`@spin` 表达式后期望 `if` 或 `expr`", p.peek().span);
++  p.error("`@spin` 后期望 `if` 或 `for`", p.peek().span);
+ }
+ 
+ export const feature: SyntaxFeature = {
+@@ -91,7 +151,7 @@ export const feature: SyntaxFeature = {
+   tier: "mvp",
+   covers: ["SpinDecl", "SpinExpr", "BlueprintTest"],
+   declParser: {
+-    "@": (p) => parseAtDecl(p),
++    "@": (p, vis) => parseAtDecl(p, vis),
+     test: (p): TopDecl => {
+       const kw = p.next();
+       const desc = p.peek();
+diff --git a/run_proto.ts b/run_proto.ts
+new file mode 100644
+index 0000000..15e0525
+--- /dev/null
++++ b/run_proto.ts
+@@ -0,0 +1,155 @@
++// 在导出副本上运行两阶段 .spun 原型实测，输出保存到探针目录 results_proto_spun.txt
++import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { dirname, join, resolve } from "node:path";
++import { fileURLToPath, pathToFileURL } from "node:url";
++
++// 用法：将 proto_two_phase_spun.patch 应用到导出副本后，传入探针目录路径（默认读取仓库内探针目录）
++const protoRoot = dirname(fileURLToPath(import.meta.url));
++const cdir = join(protoRoot, "compiler");
++const probeDir = process.argv[2] ? resolve(process.argv[2]) : resolve(protoRoot, "docs/tests/2026-11-17_p30_spin_probes");
++const spunDir = join(protoRoot, ".spun_out");
++
++const run = await import(pathToFileURL(join(cdir, "src/backend/js/run.ts")).href);
++const oc = await import(pathToFileURL(join(cdir, "src/sema/check.ts")).href);
++const weave = await import(pathToFileURL(join(cdir, "src/sema/spin_weave_proto.ts")).href);
++const pkgMod = await import(pathToFileURL(join(cdir, "src/module/package.ts")).href);
++
++function splitVirtualFiles(src: string, defaultName: string): { name: string; text: string }[] {
++  const lines = src.split(/\r?\n/);
++  const files: { name: string; text: string }[] = [];
++  let curName: string | null = null;
++  let buf: string[] = [];
++  for (const line of lines) {
++    const m = line.match(/^\/\/\s*---\s*([^\s-]+)\s*---\s*$/);
++    if (m) {
++      if (curName !== null) files.push({ name: curName, text: buf.join("\n") });
++      curName = m[1];
++      buf = [];
++    } else {
++      buf.push(line);
++    }
++  }
++  if (curName !== null) {
++    files.push({ name: curName, text: buf.join("\n") });
++    return files;
++  }
++  return [{ name: defaultName, text: src }];
++}
++
++const targets = [
++  "p07b_spin_if_cross_platform_pos.jn",
++  "p07c_spin_if_top_level_decl_pos.jn",
++  "p07d_spin_if_platform_syntax_err_neg.jn",
++  "p18_spin_template_two_phase_pos.jn",
++  "p18b_spin_template_spun_err_neg.jn",
++  "p19_spin_for_break_neg.jn",
++];
++
++const out: string[] = [
++  "# P-30 v2 导出副本原型实测结果（平台 @spin if 裁剪 + @spin fn<T> / @spin for $k 两阶段 .spun 纺纱与二次解析闭环）",
++  "# 导出副本运行命令：node <scratch>/proto_repo/run_proto.ts",
++  "",
++];
++
++const emit = (s: string) => {
++  console.log(s);
++  out.push(s);
++};
++
++for (const f of targets) {
++  const src = readFileSync(join(probeDir, f), "utf8");
++  const vfiles = splitVirtualFiles(src, f);
++  const stem = f.replace(/\.jn$/, "");
++  emit(`================================================================================`);
++  emit(`== ${f}`);
++
++  // 1. 解析全部虚拟文件（验证死分支语法错误如 p07d 在解析期即被捕获）
++  const parsedFiles: { name: string; ast: any; text: string }[] = [];
++  const parseErrs: string[] = [];
++  for (const vf of vfiles) {
++    const p = run.parseSource(vf.text, vf.name);
++    for (const pe of p.parseErrors) parseErrs.push(pe);
++    if (p.inputs[0]) parsedFiles.push({ name: vf.name, ast: p.inputs[0].ast, text: vf.text });
++  }
++  if (parseErrs.length > 0) {
++    emit(`   [阶段 1 解析拦截] parse errors (${parseErrs.length}):`);
++    for (const pe of parseErrs) emit(`     - ${pe}`);
++    emit(``);
++    continue;
++  }
++
++  // 取入口模块（单文件或 main.jn）与依赖蓝图/实现
++  const mainEntry = parsedFiles[parsedFiles.length - 1];
++  const depBps = parsedFiles.filter((x) => x.name.endsWith(".jni")).map((x) => x.ast);
++
++  // 2. 运行两阶段平台裁剪与 .spun 纺纱
++  const wr = weave.weaveModuleProto(mainEntry.ast, depBps, stem, spunDir, "windows");
++  if (wr.preDiagnostics.length > 0) {
++    emit(`   [阶段 1 静态屏障拦截] diagnostics (${wr.preDiagnostics.length}):`);
++    for (const d of wr.preDiagnostics) {
++      emit(`     - [${d.code}] ${d.span.file}:${d.span.startLine}:${d.span.startCol} ${d.message}`);
++    }
++    emit(``);
++    continue;
++  }
++
++  if (wr.spunText !== null) {
++    emit(`   [阶段 1->2 纺出 .spun 产物] .spun/${stem}.spun.jn:`);
++    for (const sl of wr.spunText.trimEnd().split("\n")) {
++      emit(`     | ${sl}`);
++    }
++  }
++
++  // 3. 第二阶段：送入未改动的现行检查器（resolver -> decl_check -> ty_coverage -> ownership_checker）
++  let pkg: any = null;
++  if (parsedFiles.length > 1) {
++    const pkgDir = join(protoRoot, "tmp_pkg_" + stem);
++    rmSync(pkgDir, { recursive: true, force: true });
++    mkdirSync(pkgDir, { recursive: true });
++    writeFileSync(join(pkgDir, "Tapestry.toml"), `[package]\nname = "proto_app"\nversion = "0.1.0"\n`, "utf8");
++    for (const vf of vfiles) {
++      writeFileSync(join(pkgDir, vf.name), vf.text, "utf8");
++    }
++    pkg = pkgMod.loadPackage(join(pkgDir, mainEntry.name));
++  }
++
++  const diags = oc.checkModule(wr.combinedAst, [], stem, pkg);
++  if (diags.length > 0) {
++    emit(`   [阶段 2 标准检查器拒绝] diagnostics (${diags.length}):`);
++    for (const d of diags) {
++      emit(`     - [${d.code}] ${d.span.file}:${d.span.startLine}:${d.span.startCol} ${d.message}`);
++      if (d.span.file.startsWith(".spun/")) {
++        for (const orig of wr.origins.values()) {
++          emit(`       ↳ 模板源位置: ${orig.templateFile}:${orig.templateLine} (@spin fn ${orig.templateName}<${orig.typeKey}>)`);
++          emit(`       ↳ 实例化调用点: ${orig.callFile}:${orig.callLine}`);
++        }
++      }
++    }
++    emit(``);
++    continue;
++  }
++  emit(`   [阶段 2 标准检查器通过] verdict = accepted (0 diagnostics, E36 ty_coverage 通过)`);
++
++  // 4. 送入未改动的 jrt 参考执行器运行
++  const m = src.match(/^\/\/ run: (.*)$/m);
++  if (m) {
++    const fns = m[1].trim().split(/\s+/);
++    const loadInputs = parsedFiles
++      .filter((x) => x !== mainEntry && x.name.endsWith(".jn"))
++      .map((x) => ({ name: x.name, ast: x.ast }))
++      .concat([{ name: mainEntry.name, ast: wr.combinedAst }]);
++    const ld = run.load(loadInputs);
++    for (const fn of fns) {
++      let val = "?";
++      const o = run.runOne(ld, fn, () => {
++        const r = ld.fns[fn]();
++        val = typeof r === "object" && r !== null && "v" in r ? String(r.v) : String(r);
++        return r;
++      });
++      emit(`   [阶段 3 jrt 运行实测] ${fn}() => ${o.kind}, return = ${val}`);
++    }
++  }
++  emit(``);
++}
++
++writeFileSync(join(probeDir, "results_proto_spun.txt"), out.join("\n") + "\n", "utf8");

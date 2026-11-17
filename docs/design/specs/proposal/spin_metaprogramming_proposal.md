@@ -1,399 +1,463 @@
-# P-30：`@spin` 编译期元编程完整提案（`@spin if` / `@spin expr` / `@spin fn` / `@spin dsl` 与 `.spun` 两阶段架构）
+# P-30：`@spin` 编译期代码纺纱与 `const fn` / `const { ... }` 编译期求值完整提案（`v2`）
 
 - **提案编号**：`P-30`
-- **提案级别**：A 级（跨核心语义、表面文法、泛型特化、编译期求值与 `.spun` 两阶段代码生成架构的语言设计提案）
-- **状态**：待评审（自检通过，待独立评审）
-- **起草日期**：2026-11-17
-- **关联任务**：[`docs/handoff/T-20261117-spin-proposal.md`](../../../handoff/T-20261117-spin-proposal.md)
+- **版本**：`v2`
+- **提案级别**：A 级（跨核心语义、表面文法、泛型特化、编译期常量求值与 `.spun` 两阶段代码生成架构的语言设计提案）
+- **状态**：`v2` 修订完成，待复审
+- **起草与修订日期**：2026-11-17（`v1` 初稿；同日按独立评审[附录 B](#附录-b独立评审claude-acceptance2026-11-17) 及与用户的方案架构讨论修订至 `v2`，对账表见[附录 C](#附录-cv2-修订对账表)）
+- **关联任务**：[`docs/handoff/T-20261117-spin-proposal.md`](../../../handoff/T-20261117-spin-proposal.md)、[`docs/handoff/T-20261117-p30-v2-revision.md`](../../../handoff/T-20261117-p30-v2-revision.md)
 - **前置与关联文档**：
-  - 现行规范：[`next/00_syntax_and_control_flow.md` §3.6、附录 A.7、附录 B.2](../next/00_syntax_and_control_flow.md)、[`next/01_traits_and_generics.md` §2.2、§3.1–§3.5、§4.1、§4.2](../next/01_traits_and_generics.md)、[`next/09_attributes_registry.md` §1.1](../next/09_attributes_registry.md)、[`surface/02_modules_and_blueprint.md` §2](../surface/02_modules_and_blueprint.md)、[`core/01_types.md` §1.4](../core/01_types.md)、[`core/02_ownership_and_borrowing.md` §3.1](../core/02_ownership_and_borrowing.md)
+  - 现行规范：[`next/00_syntax_and_control_flow.md` §1.2、§3.6、附录 A.5、附录 A.7、附录 B.2](../next/00_syntax_and_control_flow.md)、[`next/01_traits_and_generics.md` §2.2、§3.1–§3.5、§4.1、§4.2](../next/01_traits_and_generics.md)、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`next/09_attributes_registry.md` §1–§2](../next/09_attributes_registry.md)、[`surface/02_modules_and_blueprint.md` §1–§4](../surface/02_modules_and_blueprint.md)、[`core/01_types.md` §1–§3](../core/01_types.md)、[`core/02_ownership_and_borrowing.md` §3.1](../core/02_ownership_and_borrowing.md)、[`core/03_views_and_origin.md` §3.3a、§3.6–§3.7](../core/03_views_and_origin.md)、[`core/04_errors_and_effects.md` §5](../core/04_errors_and_effects.md)
   - 关联提案：
-    - [`P-07`（`compile_time_spin_and_syntax_tail_proposal.md`）](./compile_time_spin_and_syntax_tail_proposal.md)：§2.1–§2.3 关于 `@spin if`、`@spin expr`、`@spin fn`、`@spin dsl` 的设计及 §5 待裁定项 1–3 由本提案（`P-30`）正式接续并整体收口（同时纠偏 `P-07` §1/§2.3 当初未经实测即裁撤 `@spin dsl` 的草率结论）。
-    - [`P-16`（`compile_time_reflection_and_meta_attributes_proposal.md`）](./compile_time_reflection_and_meta_attributes_proposal.md) 及评审报告 [`docs/tests/2026-11-02_stage2_proposals_review.md` §3.3](../../../tests/2026-11-02_stage2_proposals_review.md)：本提案通过“两阶段解析 → 按需实例化落盘 `.spun` → 二次解析实例函数”的架构，从根源上消解了编译期结构展开与 [`next/01` §3.2](../next/01_traits_and_generics.md#L305-L344) 字典传递模式的冲突。
-    - [`P-17`（`const_and_executable_builtin_jni_proposal.md`）](./const_and_executable_builtin_jni_proposal.md)：已拍板并合入标量编译期常量求值（`evalConstVal`）与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`，并在 §2.4 预留与 `@spin` 的衔接接口。
-    - [`P-29`（`variadic_type_params_and_tuple_declaration_proposal.md`）](./variadic_type_params_and_tuple_declaration_proposal.md)：在 §1.1、§4.5、§8 项 1 中将变长类型包 `...T` 的编译期展开留给 `P-30` 裁定边界。
-  - 关联台账：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../../../tests/2026-11-06_r15_deferred_issues.md) `D166`（第 274 行）
-  - 实测探针集：[`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md)（含 [`run_all.ts`](../../../tests/2026-11-17_p30_spin_probes/run_all.ts) 与 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)）
+    - [`P-07`（`compile_time_spin_and_syntax_tail_proposal.md`）](./compile_time_spin_and_syntax_tail_proposal.md)：§2.1、§2.2 及 §5 待裁定项 1–3 由本提案（`P-30`）正式接续并取代；§2.3 中 `@spin dsl` 的范围处置按 2026-11-17 用户讨论确定为现阶段暂缓不做、后续独立开案。
+    - [`P-13`（`package_and_module_system_proposal.md`）](./package_and_module_system_proposal.md)：§2.3 模块三平面模型（蓝图 `.jni` + 实现 `.jn` + 编译产物第三平面 AST / 摘要元数据）。
+    - [`P-16`（`compile_time_reflection_and_meta_attributes_proposal.md`）](./compile_time_reflection_and_meta_attributes_proposal.md) 及评审报告 [`docs/tests/2026-11-02_stage2_proposals_review.md` §3.3](../../../tests/2026-11-02_stage2_proposals_review.md)：本提案定死 `@spin fn<T>` 两阶段 `.spun` 纺纱管线与 `$` 元变量语法底座；结构体字段反射 `fields_of<T>()` / `variants_of<T>()` / `@meta` 的具体 API 留给 `P-16` 后续修订接入（2026-11-17 用户讨论选 B）。
+    - [`P-17`（`const_and_executable_builtin_jni_proposal.md`）](./const_and_executable_builtin_jni_proposal.md)：已拍板并合入标量编译期常量求值（`evalConstVal`）、受控常量泛型 `<T, const N: isize>` 与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`，本提案将纯值编译期函数合流至 `const fn` 与 `const { ... }`。
+    - [`P-29`（`variadic_type_params_and_tuple_declaration_proposal.md`）](./variadic_type_params_and_tuple_declaration_proposal.md)：§4.5 预留的变长类型参数包 `...T` 编译期展开接入本提案 `@spin fn` 两阶段 `.spun` 底座。
+    - [`P-04`（`gc_acyclic_compile_option_proposal.md`）](./gc_acyclic_compile_option_proposal.md)：状态为“未拍板，待修订到 `v4`”，`spin.gc_policy` 候选值集随 `P-04` 最终定稿对齐。
+  - 关联台账：[`docs/tests/2026-11-06_r15_deferred_issues.md` 第 187 行 `D166`](../../../tests/2026-11-06_r15_deferred_issues.md#L187)
+  - 实测探针与导出副本原型集：[`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md)（含 26 个探针、[`run_all.ts`](../../../tests/2026-11-17_p30_spin_probes/run_all.ts)、现行基线输出 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)、导出副本两阶段 `.spun` 原型补丁 [`proto_two_phase_spun.patch`](../../../tests/2026-11-17_p30_spin_probes/proto_two_phase_spun.patch) 与原型实测输出 [`results_proto_spun.txt`](../../../tests/2026-11-17_p30_spin_probes/results_proto_spun.txt)）
+
+> **2026-11-17 用户讨论确认的范围边界与职责切分（`v2` 修订依据）**：
+> 在 [`T-20261117-p30-v2-revision.md`](../../../handoff/T-20261117-p30-v2-revision.md) 修订前，经与用户从使用场景与能力边界重新推演并完成红队审查，用户确认以下范围调整（其余未决设计细项均作为建议列入 [§8 待裁定项](#8-待裁定项pending-decisions) 供最终拍板）：
+> 1. **`@spin dsl` 本版暂缓不做**：用户重新评估后认定 `S2.0` 的永久裁撤不成立，但鉴于[附录 B.7](#b7-spin-dsl-方案评审) 揭示的元语言、调用位置、跨包卫生与 `.jni` 契约分裂复杂度高，当前前四类场景已足够覆盖标准库与工程需求，确定**本版暂不做 `@spin dsl`**，留待后续想透后另案设计。
+> 2. **编译期纯值求值归入 `const`（`const fn` + `const { ... }`）**：将原先用于算常量的 `@spin fn` 与 `@spin expr` 改为 **`const fn`** 与内联 **`const { ... }`**（退役 `@spin expr`），彻底消除“编译期算常量的函数”与“编译期纺出 `.spun` 代码并在运行期执行的模板函数”共用 `@spin fn` 造成的语义混淆。
+> 3. **普通受约束泛型 `fn<T: Trait>` vs 无约束模板泛型 `@spin fn<T>`**：普通泛型函数必须受 Trait 约束（仅允许闭合内建谓词分流），在定义处完成 100% 静态检查，不生成 `.spun`；标有 `@spin fn` 的泛型模板无需预先写 Trait 约束，按调用实参类型纺出白盒 `.spun/<mod>.spun.jn` 平铺源码后再执行完整类型与所有权检查，使报错直观可读、避免 C++ 式难懂的模板报错。
+> 4. **`@spin for` 元变量加 `$` 前缀、禁用跨越边界的 `break`/`continue`、结构反射分案（选 B）**：编译期展开绑定强制带 `$` 前缀（如 `@spin for $i in 0..4`），视觉与作用域均与运行期变量隔离；禁用 `@spin for` 内的 `break` / `continue`；`fields_of<T>()` / `@meta` 选 B 留给 `P-16` 后续单独修订。
+> 5. **`.spun/` 纯编译产物属性**：`.spun/` 属于编译器生成的只读编译产物，不入 Git 版本库，禁止人为修改。
 
 ---
 
 ## 1. 动机与现状实测
 
-### 1.1 规范承诺与历史演进脉络（含对 `@spin dsl` 历史裁定的复盘纠偏）
+### 1.1 规范承诺与演进脉络
 
-Spinning Jenny 在 [`next/00_syntax_and_control_flow.md` §3.6 第 302–304 行](../next/00_syntax_and_control_flow.md#L302-L304) 中以织布机纺纱（Spinning）为隐喻定义了 `@spin` 编译期元编程机制：
+Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.spun/` 代码生成的顶层约定，但一直缺少统一的语义闭环：
 
-> 原文摘录（[`next/00_syntax_and_control_flow.md` 第 302–304 行](../next/00_syntax_and_control_flow.md#L302-L304)）：
-> “`@spin if cond { ... } else { ... }`（编译期条件分支，**取代旧 `#if`**）、`@spin expr { ... }`、`@spin fn` 声明；落盘目录 `.spun/`。文法见附录 A §A.7，语义见 [`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) 与元编程卷。”
+1. **语法卷 [`next/00_syntax_and_control_flow.md` §3.6 第 302–304 行](../next/00_syntax_and_control_flow.md#L302-L304)** 原文照录：
+   > “`@spin if cond { ... } else { ... }`（编译期条件分支，**取代旧 `#if`**）、`@spin expr { ... }`、`@spin fn` 声明；落盘目录 `.spun/`。文法见附录 A §A.7，语义见 [`./01_traits_and_generics.md`](./01_traits_and_generics.md) 与元编程卷。”
+   （注：该处引用的“元编程卷”在现行规范目录中并不存在，见台账 [`D166`](../../../tests/2026-11-06_r15_deferred_issues.md#L187)。）
+2. **泛型卷 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)** 将 `@spin if T is <特征>` 作为通用容器消除双套实现的抓手：
+   - [`next/01` §4.1 第 498 行](../next/01_traits_and_generics.md#L498) 原文照录：“`@spin if T is <特征>` 分支内按收窄后的特征判定（标准库容器的特征分流即依赖此条，§4.2）；”
+   - [`next/01` §4.2 第 566–579 行](../next/01_traits_and_generics.md#L566-L579) 给出了容器 `push` 内部用 `@spin if T is GcTrace` 与 `@spin if T is SharedValue` 分流复合根登记与计数协议的示例。
+3. **模块卷 [`surface/02_modules_and_blueprint.md` §4.3 第 69 行](../surface/02_modules_and_blueprint.md#L69)** 原文照录：
+   > “**永久禁绝图灵完备构建脚本**（`build.rs` / `postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`。”
+4. **关于 `@spin dsl` 与 `P-16` 历史问题的梳理**：
+   - **`@spin dsl` 的重评与暂缓**：2026-11-02 `S2.0`（提交 `a2ef4ca8`）按 [`P-07` §2.3](./compile_time_spin_and_syntax_tail_proposal.md#L67-L74) 从 [`next/00` 附录 A.7](../next/00_syntax_and_control_flow.md#L775-L780) 及[附录 B.2 第 6 条（第 819 行）](../next/00_syntax_and_control_flow.md#L819) 删除了悬空的 `DslRule` 与 `@spin dsl`。2026-11-17 用户重新评估后认定永久裁撤不成立，但在 `v2` 讨论中确认：跨平台裁剪、容器特征分流、编译期常量计算（`const fn` / `const { ... }`）与无约束泛型模板展开（`@spin fn<T>` + `@spin for $k` $\rightarrow$ `.spun/`）四类能力已满足现阶段全部需求；`@spin dsl` 涉及复杂的元语言、卫生与 `.jni` 配对问题，本版暂缓不做，待后续独立立项。
+   - **消解 `v1` 中 `@spin fn` 的双重含义与 `P-16` 冲突**：`v1` 将“编译期运行算常量的函数”与“编译期展开 `.spun` 代码、运行期执行的函数”都写成 `@spin fn`，使读者无法判断实参应为编译期常量还是运行期变量。`v2` 将**编译期算值**归入 `const fn` + `const { ... }`（不生 `.spun`），将 **`@spin`** 纯粹收敛于**编译期代码裁剪与 `.spun` 纺纱**，同时解决了 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 在普通字典传递泛型内无法展开异构代码的根因。
 
-与此同时，泛型卷 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) 将 `@spin if T is <IntrinsicPredicate>` 作为**泛型所有权与生命周期派发的核心抓手**：
-- [`next/01` §2.2 第 287–291 行](../next/01_traits_and_generics.md#L287-L291)：将 `@spin if` / `@spin expr` 列为类型级分支在编译期折叠的配套能力；
-- [`next/01` §4.1 第 498 行](../next/01_traits_and_generics.md#L498)：规定泛型参数默认按保守假设（`UniqueMove ∧ NeedsDrop`）检查，“只有显式标注 `T: TrivialCopy` 约束，或在 `@spin if T is TrivialCopy` 分支内，才允许按值隐式复制”；
-- [`next/01` §4.2 第 569–577 行](../next/01_traits_and_generics.md#L569-L577)：给出泛型容器利用 `@spin if T is GcTrace` 与 `@spin if T is SharedValue` 在编译期消除无用 GC 扫描路径、特化引用计数克隆路径的规范示例。
+### 1.2 现行编译器（基线 `S2.2`）与导出副本两阶段 `.spun` 原型实测
 
-回顾 `@spin` 在阶段 1～2 的演进，曾出现过两处因“尚未想清楚 `@spin` 两阶段实现机制”而留下的历史遗留问题：
+#### 1.2.1 现行编译器与 `jrt` 现状实测（26 个探针）
+在分支 `P30-v2`（起点 `S2.2` @ `22fc9b6e`）上运行 [`docs/tests/2026-11-17_p30_spin_probes/run_all.ts`](../../../tests/2026-11-17_p30_spin_probes/run_all.ts)（完整输出见 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)），**实测**暴露五处断链：
 
-1. **对 `P-07` 草率裁撤 `@spin dsl` 的复盘与纠偏**：
-   - 在 `next/00` 初版附录 A.7 中曾列有 `SpinDecl = ... | "@spin" , "dsl" , Ident , "{" , { DslRule } , "}" ;`，但因当时尚未设计 `DslRule` 的两阶段解析机制，在 `next/00` 附录 B.2 第 6 条挂账为“EBNF 产生式缺口”。
-   - 2026-11-01 起草 [`P-07`（`compile_time_spin_and_syntax_tail_proposal.md`）§1 第 19 行、§2.3](./compile_time_spin_and_syntax_tail_proposal.md#L19) 时，为了快速清空附录 B.2 挂账，在未做任何实测或架构推演的情况下写下了“导致大模型幻觉率（`SHR`）飙升”的定性断语，并在提交 `a2ef4ca8`（`S2.0-1`）中将 `@spin dsl` 从附录 A.7 删去。
-   - **重新评估结论**：这一断语缺乏实测依据（违反 [`AGENTS.md` §3 铁律 7](../../../../AGENTS.md)）。事实上，`@spin dsl` 与泛型编译期模板只要采用**“第一阶段仅解析 DSL 语法树 $\rightarrow$ 遇到具体类型实例化点时运行 DSL 并落盘 `.spun/<mod>.spun.jn` $\rightarrow$ 第二阶段对 `.spun` 生成的具体实例函数再做一次标准解析与全量语义/借用检查”**的两阶段架构，既不需要改造现有的所有权/借用检查器，也不会绕过任何内存安全门禁。
-2. **对 `P-16` 与 `next/01` 字典传递模式冲突的根因复盘**：
-   - 在 [`docs/tests/2026-11-02_stage2_proposals_review.md` §3.3](../../../tests/2026-11-02_stage2_proposals_review.md#L123-L141) 中，`P-16` 之所以被指出与 [`next/01` §3.2](../next/01_traits_and_generics.md#L305-L344) 冲突，是因为当时试图在**不落盘 `.spun`、靠 `JnTypeDict` 字典传递单次编译的普通运行期泛型函数 `fn`** 内部直接做任意字段反射展开。
-   - 一旦区分**“模式 I：普通运行期函数内的内联 `@spin if` / `@spin expr`（兼容 `JnTypeDict` 字典传递，内存内折叠）”**与**“模式 II：`@spin dsl` 及 `@spin` 泛型模板函数（按具体类型实参两阶段展开落盘 `.spun`，二次解析为具体实例函数）”**，两条路径各司其职，冲突迎刃而解。
+1. **解析与门禁层**：
+   - [`compiler/src/syntax/spin_meta/index.ts:91`](../../../../compiler/src/syntax/spin_meta/index.ts#L91) 设 `tier: "mvp"` 且无门禁规则，`@spin if` / `@spin expr` / 无泛型形参 `@spin fn` 不报 `E0109`（台账 `D166`）；
+   - `parseAtDecl`（[`spin_meta/index.ts:22`](../../../../compiler/src/syntax/spin_meta/index.ts#L22)）未接收 `vis` 参数，静默丢弃 `pub` / `pkg`（**实测**：[`p14a_pub_spin_fn_syntax.jn`](../../../tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn)）；
+   - 顶层声明位写 `@spin if` 报 `E0105`（`@spin 后期望 fn`）并穿透导致两分支同名函数报 `E0317`（**实测**：[`p07c_spin_if_top_level_decl_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07c_spin_if_top_level_decl_pos.jn)）；`@spin fn<T>` 缺 `[TypeParams]` 报 `E0105`（**实测**：`p18`、`p18b`）；`const fn` 与表达式位 `const { ... }` 报 `E0105`（**实测**：[`p08b_const_fn_and_const_block_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn)）；词法器对 `$` 报 `无法识别的字符 "$"`（**实测**：`p18`、`p19`）。
+2. **名字解析层（`resolver.ts`）**：
+   - 未登记 `SpinFnDecl` 且未为其建立形参作用域，函数名与形参均报 `E0347_UNDECLARED_NAME`（**实测**：`p09`～`p14`、`p16`）；
+   - `@spin if T is TrivialCopy` 将类型参数 `T` 当值位置标识符，报 `[E0347] T 是类型，不是值`（**实测**：`p05`、`p06`）；
+   - 未选中的跨平台分支未在 `resolver` 前裁剪，引用另一平台模块报 `[E0347] 名字 posix_only 未声明`（**实测**：[`p07b_spin_if_cross_platform_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07b_spin_if_cross_platform_pos.jn)）。
+3. **定型与覆盖门禁层（`decl_check.ts` / `ty_coverage.ts`）**：
+   - `synthRaw` 对 `SpinExpr` 返回 `null`：值位置报 `E0348`（**实测**：`p01`、`p03`、`p08`），块尾语句位报 `E0336`（**实测**：`p02`），**非块尾语句位触发 `TyCoverageError` 编译器内部错误（ICE）**（**实测**：[`p02b_spin_if_stmt_ice.jn`](../../../tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn)、[`p15_spin_if_ownership_sigma_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn)）。
+4. **借用检查层**：`borrow_cfg/build.ts` 未在 `T is TrivialCopy` 分支内精化 `T` 的复制类别。
+5. **后端生成层**：`backend/js/gen.ts` 对 `SpinExpr` 抛 `Unsupported("表达式 SpinExpr")`。
 
-### 1.2 编译器与参考执行（`jrt`）现状实测
-
-通过走查编译器源码并运行 [`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md) 下的 18 个探针（实测输出见 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)），现行实现（分支 `S2.2`）在五个环节存在结构性断链：
-
-1. **语法解析与门禁层（`SpinFnDecl` / `SpinExpr` 无门禁放行，但丢弃可见性且拒解析 `@spin dsl`）**：
-   - [`compiler/src/syntax/spin_meta/index.ts:43-95`](../../../../compiler/src/syntax/spin_meta/index.ts#L43-L95) 将 `spin_meta` 特性的 `tier` 设为 `"mvp"`（第 91 行），无 `gate` 规则，因此 `@spin fn`（`SpinFnDecl`）、`@spin if` 与 `@spin expr`（`SpinExpr`）均正常产出 AST，不报 `E0109`。
-   - [`compiler/src/syntax/core_decl/index.ts:80-81`](../../../../compiler/src/syntax/core_decl/index.ts#L80-L81) 消费 `pub` / `pkg` 后调用 `p.dispatchDecl(vis)`，但 [`spin_meta/index.ts:22`](../../../../compiler/src/syntax/spin_meta/index.ts#L22) 的 `parseAtDecl(p: Parser)` 未接收 `vis` 参数，静默丢弃 `pub` / `pkg`（**实测**：[`p14a_pub_spin_fn_syntax.jn`](../../../tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn)）；且 [`spin_meta/index.ts:57`](../../../../compiler/src/syntax/spin_meta/index.ts#L57) 遇到 `@spin dsl` 直接报 `E0105`（**实测**：[`p17_spin_dsl_two_phase.jn`](../../../tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn)）。
-2. **名字解析层（`resolver.ts` 完全漏接 `SpinFnDecl`，导致形参与函数名均报 `E0347`）**：
-   - 在 [`compiler/src/resolve/resolver.ts:188`](../../../../compiler/src/resolve/resolver.ts#L188)（`valueKeys`）与 [`resolver.ts:815-832`](../../../../compiler/src/resolve/resolver.ts#L815-L832)（`collectTop`）中未登记 `SpinFnDecl`，导致任何对 `@spin fn` 的调用均报 `E0347_UNDECLARED_NAME`（**实测**：[`p09_spin_fn_pure_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p09_spin_fn_pure_pos.jn)）。
-   - 在 [`resolver.ts:729-763`](../../../../compiler/src/resolve/resolver.ts#L729-L763) 的 `walkTop` 中，`SpinFnDecl` 落入 `default: walkChildren(stack, d)`，**未建立函数形参作用域**，导致 `@spin fn` 体内引用自身形参全部报 `E0347_UNDECLARED_NAME`（**实测**：`p09`～`p14`、`p16`）。
-   - 在 `@spin if T is TrivialCopy` 中，`IsTestExpr` 的左操作数 `T` 被当作值位置标识符检查，报 `[E0347_UNDECLARED_NAME] T 是类型，不是值`（**实测**：[`p05_spin_if_generic_intrinsic_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn)）。
-3. **双向类型检查与常量求值层（`decl_check.ts` 拒绝定型且触发 `TyCoverageError` 内部错误）**：
-   - [`compiler/src/verify/decl_check.ts:5296-5297`](../../../../compiler/src/verify/decl_check.ts#L5296-L5297) 的 `synthRaw` 对 `SpinExpr` 直接返回 `null`，且未纳入 `shellOf`（第 4618 行）：
-     - 值位置 `SpinExpr` 报 `E0348_TYPE_NOT_PROVABLE`（**实测**：`p01`、`p08`）；
-     - 块尾语句位置 `SpinExpr` 报 `E0336_MISSING_EXPLICIT_RETURN`（**实测**：`p02`）；
-     - **非块尾语句位置 `SpinExpr`（后跟显式 `return`）触发 [`compiler/src/verify/ty_coverage.ts:55-60`](../../../../compiler/src/verify/ty_coverage.ts#L55-L60) 的 `TyCoverageError` 编译器内部错误（ICE）**（**实测**：[`p02b_spin_if_stmt_ice.jn`](../../../tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn)、[`p15_spin_if_ownership_sigma_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn)）。
-   - `evalConstVal`（[`decl_check.ts:1811-2126`](../../../../compiler/src/verify/decl_check.ts#L1811-L2126)）对 `SpinExpr` 与 `@spin fn` 调用一律报 `E0344_NON_CONST_EXPR`（**实测**：`p12`）。
-4. **借用与所有权 CFG 层**：[`compiler/src/verify/borrow_cfg/build.ts:742-747`](../../../../compiler/src/verify/borrow_cfg/build.ts#L742-L747) 将 `SpinExpr` 当作运行期双分支降级，未精化 `T is TrivialCopy` 等内建谓词。
-5. **代码生成与 `jrt` 后端层**：[`compiler/src/backend/js/gen.ts:2807-2808`](../../../../compiler/src/backend/js/gen.ts#L2807-L2808) 对 `SpinExpr` 抛 `Unsupported("表达式 SpinExpr")`。
+#### 1.2.2 导出副本最小两阶段 `.spun` 原型实测
+遵照 [`AGENTS.md` 铁律 9](../../../../AGENTS.md) 在工作区外导出副本上应用 [`proto_two_phase_spun.patch`](../../../tests/2026-11-17_p30_spin_probes/proto_two_phase_spun.patch) 并运行 `run_proto.ts`（完整原始输出见 [`results_proto_spun.txt`](../../../tests/2026-11-17_p30_spin_probes/results_proto_spun.txt)），**实测**跑通以下闭环：
+- **跨平台与顶层 `@spin if` 裁剪**：`p07b` 未选中分支 `posix_only.nonexistent_syscall()` 在 `resolver` 前裁剪，零诊断通过并在 `jrt` 返回 `65001`；`p07c` 顶层 `@spin if` 注入 `platform_sep()` 在 `jrt` 返回 `92`；`p07d` 未选中分支语法错误 `val = ;` 仍在解析阶段被 `E0105` 拦截。
+- **两阶段 `.spun` 纺纱与二次解析执行**：`p18` 中 `@spin fn sum4_or_zero<T>(arr: [4]T)` 直接复用 `decl_check` 写入 `CallExpr.inst.call.dictArgs`（[`compiler/src/core/ast.ts:69`](../../../../compiler/src/core/ast.ts#L69)）的类型实参推断结果（`i32` 与 `bool`），通过现行 [`ast_printer.ts`](../../../../compiler/src/frontend/ast_printer.ts#L642) `printModule` 格式化落盘 `.spun/p18_spin_template_two_phase_pos.spun.jn`（将 `@spin for $i in 0..4` 展开为 4 个独立 `if true { ... }` 作用域块，避免局部 `val item` 同层重名 `E0317`），经标准 `lex → parse → checkModule` 零诊断通过（含 `E36` `ty_coverage`），`jrt` 实测返回 `100`。
+- **`.spun` 安全检查与三段式回指**：`p18b` 传入 `heap Boxed` 纺出 `bad_double_use__spin_heap_Boxed` 后，现行 `ownership_checker` 零改动在 `.spun/p18b_spin_template_spun_err_neg.spun.jn:5:27` 捕获 `[E0201_USE_AFTER_OWN]`，并同步输出 `.spun` 展开行、模板源位置（`p18b...:12`）与实例化调用点（`p18b...:20`）；`p19` 在 `@spin for` 内写 `break` 被静态屏障在 `p19...:8:17` 拦截。
 
 ---
 
-## 2. 三方取舍：主流系统语言对比与 Jenny 的双层 `@spin` 架构
+## 2. 三方取舍（`AGENTS.md` §4 第 1 条）与主流语言对比
 
-| 维度 | Rust（`#[cfg]` + `const fn` + `macro_rules!`/`proc_macro`） | Zig（`comptime` 全语言统一解释） | C++20（`if constexpr` + `consteval` + 模板元编程） | Jenny（`P-30`：内联折叠 + 两阶段 `.spun` 白盒纺纱） |
+### 2.1 A / B / C 三角取舍分析
+
+| 维度 | 取舍决策与代价透明化（对照 [`design_principles.md`](../../../rules/design_principles.md) 与 [`lessons.md`](../../../rules/lessons.md)） |
+| :--- | :--- |
+| **A（低心智负担与 AI 编码友好）** | 1. **概念正交不撞名**：`const fn` / `const { ... }` 专管**编译期算常量值**（不生 `.spun`）；`@spin` 专管**编译期裁代码 / 纺代码**；编译期展开元变量强制写 `$i` 前缀，从词法外观杜绝与运行期局部变量混淆。<br>2. **实例化时检查的代价与缓解（回应评审 `M1`）**：`@spin fn<T>` 不要求预先写 Trait 约束，允许灵活特化与展开，其**明确代价**是：① 定义处无法静态检出依赖具体 `T` 成员/运算符的错误，错误推迟到调用点实例化时才暴露；② 报错主位置落在生成的 `.spun` 代码中，偏离了 [`next/01` §3.3](../next/01_traits_and_generics.md#L417-L423) 普通泛型的“定义处 100% 检查”原则。本方案通过两项硬措施控制代价：**（a）默认优先用普通受约束泛型 `fn<T: Trait>`**，仅当需要无约束异构特化/展开时才显式标 `@spin fn`（`.jni` 签名一眼可见）；**（b）白盒落盘平铺 `.spun` 源码 + 强制三段式诊断回指**（同时给出 `.spun` 行、模板源行、调用点），让人类与编码 AI 直接阅读展开后的普通代码定位问题，彻底避免 C++ 嵌套模板天书。 |
+| **B（L0 静态形式化安全保证）** | **100% 守恒 L0 公理**：① 普通泛型内 `@spin if T is <内建谓词>` 定义处双分支全量检查；② `const fn` / `const { ... }` 定义处全量类型检查，禁止一切外部 Effect 与运行期堆分配，且构造带 `invariant` 的 `struct` 时强制编译期核验 `invariant`；③ `@spin fn<T>` 纺出的 `.spun/*.spun.jn` 在 `decl_check` 后、`checkOwnership` 与 `inferEffects` **之前**并入管线，100% 经过现行类型检查、借用状态机、精确视图流摘要 `FlowImpl`（[`core/03` §3.6](../core/03_views_and_origin.md#L191-L210)）与效果推导（[`core/04` §5](../core/04_errors_and_effects.md)），零安全豁免。 |
+| **C（运行期性能与编译开销）** | 平台 `@spin if`、`const { ... }` 与 `.spun` 实例函数在运行期无解释开销（L2 目标值，待 C99 后端实测）；普通泛型 `@spin if T is <内建谓词>` 在 Debug 下读 `JnTypeDict.pred_mask` 保持单份代码编译、Release 下单态化静态折叠；`.spun/` 按内容哈希增量写入，不作全量盲目重编。 |
+
+### 2.2 与主流系统语言的对比
+
+| 维度 | Rust（`#[cfg]` + `const fn` + 宏） | Zig（`comptime` 全语言统一解释） | C++20（`if constexpr` + `consteval` + 模板） | Jenny（`P-30 v2`：`const` 算值 + `@spin` 裁剪与 `.spun` 白盒纺纱） |
 | :--- | :--- | :--- | :--- | :--- |
-| **语法体系** | 三套割裂体系：属性 `#[cfg]`、`const fn`、外置 `proc_macro` crate | 单一 `comptime` 关键字 | `if constexpr` + `consteval` + `<typename...>` 模板 | 统一收敛于 `@spin` 四种形态：`@spin if`、`@spin expr`、`@spin fn`、`@spin dsl` |
-| **普通泛型内联分支** | 不支持在泛型内按 `T is Copy` 改变所有权移动规则 | 放弃泛型定义处类型检查，全靠单态化后鸭子类型检查 | `if constexpr` 未选中分支不查依赖类型，靠单态化展开 | **模式 I（内联折叠）**：定义处双分支全量检查（Dual-Branch Sema）+ 10 项闭合内建谓词精化，兼容 `--debug` 字典传递模式 |
-| **DSL 与模板代码生成** | `proc_macro` 黑盒操纵 `TokenStream`，生成代码不落盘，报错行号与单步调试困难 | `comptime` 返回 `type` 匿名合成，无落盘源码 | 模板递归展开错误信息极长，无落盘源码 | **模式 II（两阶段 `.spun` 纺纱）**：阶段 1 只解析 DSL/模板语法树；遇到具体实例化点时运行 DSL 落盘 `.spun/<mod>.spun.jn`；阶段 2 二次解析 `.spun` 实例函数并走标准检查器 |
-| **安全检查复用度** | `proc_macro` 展开后走类型检查，但宏定义本身跨 crate 编译慢 | 展开后按具体实例检查 | 展开后按模板实例检查 | `.spun/*.spun.jn` 为 100% 标准具体类型 Jenny 源码，**零改动复用现行 `resolver`、`decl_check`、`borrow_cfg` 与 `jrt`** |
+| **算值 vs 纺代码** | `const fn` / `const {}` 算值；`macro_rules!` / `proc_macro` 生代码 | 全部混用 `comptime` 关键字 | `constexpr` / `consteval` 算值；`<typename T>` 模板生代码 | **`const fn` / `const {}` 算纯值**；**`@spin if / for / fn` 裁代码与纺代码**（职责严格正交） |
+| **泛型与模板边界** | 只有受约束泛型，容器内无法按 `T is Copy` 分支改变移动规则 | 全靠单态化鸭子类型，放弃泛型定义处检查 | 模板实例化时报错，深层展开天书 | **双轨显式分流**：普通 `fn<T: Trait>` 定义处全检 + 闭合内建谓词分流；显式 `@spin fn<T>` 无约束模板落盘白盒 `.spun/` 后全检 |
+| **展开可观测性** | 宏展开驻留内存，需外部 `cargo-expand` 查看 | `comptime` 合成匿名类型无源码落盘 | 无展开源码落盘 | `.spun/<mod>.spun.jn` 为格式化标准 Jenny 源码，诊断三段回指 |
 
 ---
 
-## 3. 语义与推演（逐项回答交接文档 10 个核心问题）
+## 3. 语义与推演（逐项回答十问、评审意见与红队健全性闭环）
 
-### 3.1 问题 1：`@spin` 的完整能力边界与双模式分层架构
+### 3.1 范围、正交职责切分与场景分工判定表（问题 1 & 评审 `B.7.2 #6`）
 
-`P-30` 将 `@spin` 完整定义为四个正交语法构造，按其是否生成新声明/新实例函数划分为**两层执行模式**：
+`P-30 v2` 覆盖前四类核心编译期能力，明确后置第 5、6 类（确保同一需求只有唯一推荐写法）：
 
-#### 模式 I：编译期值求值与内建条件裁剪（In-Place Folding，不生成新声明）
-1. **`@spin if <SpinCond> { ... } [ else { ... } | else @spin if ... ]`**：编译期条件分支（平台配置与泛型内建属性分派）。
-2. **`@spin expr { ... }`**：编译期求值块（静态表生成、复杂常量计算，结果原位折叠为常量字面量/构造式 AST）。
-3. **纯值 `@spin fn name(...) -> RetType { ... }`**：返回标量、字符串、定长数组、元组或纯值 `struct`/`enum` 的纯编译期函数（与 `P-17` `evalConstVal` 统一求值引擎）。
-
-#### 模式 II：两阶段 `.spun/` 代码纺纱（Two-Phase `.spun` Code Weaving，按具体实例化点生成代码）
-4. **`@spin dsl <name>(...) { ... }` 与带类型/结构展开的 `@spin fn <name><T>(...)`**：
-   - **第一阶段（初遍解析）**：编译器仅将 `@spin dsl` 定义与块级调用（或带结构展开的 `@spin` 模板函数）解析为编译期语法树节点（`SpinDslDecl` / `SpinTemplateDecl`），登记入模块编译期符号表，**不对未实例化的模板体强跑普通运行期函数的 `decl_check`**；
-   - **按需实例化与 `.spun/` 落盘**：当且仅当遇到顶层/语句级 `@spin <dsl>` 调用或带**具体类型实参**的 `@spin` 模板调用时，编译期解释器运行该 DSL 语法树，按 `(模板标识, 规范化实参元组)` 计算哈希去重，将生成的标准 Jenny 源码格式化写入 **`.spun/<module>.spun.jn`**；
-   - **第二阶段（二次解析实例函数 + 标准全量检查）**：编译器对 `.spun/<module>.spun.jn` 再次执行标准的 `lex -> parseTokens`，产出普通的具名 `FnDecl` / `StructDecl` / `ImplDecl`，并入模块 AST 后送入现行 `resolver` $\rightarrow$ `decl_check` $\rightarrow$ `ownership_checker`（`borrow_cfg`）$\rightarrow$ `effect_inferencer` $\rightarrow$ `jrt` / C99 后端。
+| 场景类别 | 唯一推荐机制 | 本案状态 | 是否生成 `.spun/` | 理由与边界 |
+| :--- | :--- | :---: | :---: | :--- |
+| **1. 跨平台 / 构建配置裁剪**（替代 `#if`） | `@spin if <PlatformCond> { ... }`（顶层声明位 + 语句/表达式位） | **纳入（切片 1）** | 否 | `resolver` 前静态裁剪，允许未选中分支引用其他平台专属模块 |
+| **2. 普通泛型底层内存特征分流** | 普通 `fn<T: ...>` 内 `@spin if T is <10项内建谓词>` | **纳入（切片 2）** | 否 | 定义处双分支全检，兼容 Debug `JnTypeDict.pred_mask` 单份代码 |
+| **3. 编译期纯数据计算与静态查找表** | `const fn` + `const { ... }`（退役原 `@spin expr`） | **纳入（切片 3）** | 否 | 产出 `TrivialCopy` 常量值，进 `const` / `[N]T`，无需生新代码 |
+| **4. 无约束异构泛型特化与定界循环展开** | `@spin fn f<T>(...)` + `@spin if`（含具体类型/任意 Trait）+ `@spin for $k in lo..hi` | **纳入（切片 4）** | **是** | 调用点代入具体类型纺出白盒 `.spun/<mod>.spun.jn`，二次解析走全量检查 |
+| **5. 结构体字段 / 变体反射与 `@meta` 序列化** | `@spin fn<T>` + `@spin for $f in fields_of<T>()` + `x.$f` + `@meta` | **接口预留，细则归 `P-16 v2`** | 是（复用切片 4 通道） | 底座与 `$` 元变量已在切片 4 定死，`TypeInfo` / `@meta` Schema 留 `P-16` 独立复审 |
+| **6. 变长类型包 `...T` 展开 / 自定义领域 `@spin dsl`** | `@spin fn<...T>` / `@spin dsl` | **明确后置** | — | `...T` 待 `P-29` 第一步落地后开放；`@spin dsl` 待元语言、卫生与 `.jni` 配对想透后另案立项（`next/09` 的 `@apply` 维持退役） |
 
 ---
 
-### 3.2 问题 2：`@spin if` 的条件谓词集、分支语义与泛型交互（核心纸面推演）
+### 3.2 `@spin if` 的两类条件分流、短路部分求值与泛型字典对接（问题 2、评审 `M2`、`B.3 #1–#4`、红队盲区 5）
 
-#### 3.2.1 允许的条件谓词集（`SpinCond`）
+#### 3.2.1 两类原子条件与严格分流规则（回应 `M2`）
+`@spin if` 的条件表达式 `cond` 由以下两类原子谓词经 `!`、`&&`、`||` 与括号组合而成，**检查时机按条件种类严格分流**：
 
-`@spin if` 的条件表达式 `cond` 必须是类型为 `bool` 的**编译期可判定谓词表达式（`SpinCond`）**，由以下三类原子谓词经逻辑运算符 `!`、`&&`、`||` 及括号组合而成：
+1. **第一类：编译期静态布尔与平台/配置谓词（Static & Platform Predicates）**：
+   - 布尔常量表达式：`true`、`false`、模块级 `const` 布尔值、`const fn` 调用、以及具体类型 `sizeof<Concrete>()` / `alignof<Concrete>()` / `typeid<Concrete>()` 的关系比较；
+   - 编译器内置只读命名空间 `spin`（注意：值命名空间现仅作内建伪模块查询，字符串类型严格对齐 Jenny 静态字面量类型 **`literal`**，可隐式作 `str` 使用，修正 `v1` 误写的 `string`，回应 `B.3 #2`）：
+     - `spin.target_os: literal`：`{"linux", "macos", "windows", "wasi", "freestanding"}`；
+     - `spin.target_arch: literal`：`{"x86_64", "aarch64", "riscv64", "wasm32"}`；
+     - `spin.target_pointer_width: usize`：`{32, 64}`；
+     - `spin.target_endian: literal`：`{"little", "big"}`；
+     - `spin.profile: literal`：`{"debug", "release", "test"}`；
+     - `spin.gc_policy: literal`：候选集对齐 [`P-04`](./gc_acyclic_compile_option_proposal.md)（注：`P-04` 当前状态为“未拍板，待修订到 `v4`”，[`P-07` §2.1](./compile_time_spin_and_syntax_tail_proposal.md#L44) 曾写 `{"tracing", "rc_only"}`、[`P-04`](./gc_acyclic_compile_option_proposal.md) 讨论 `"rc_only"`，最终枚举值集随 `P-04` 拍板同步锁死，与未知字符串字面量比较时报编译期错误；回应 `B.3 #1`）；
+     - `spin.feature(name: literal) -> bool`：`name` 须为字符串字面量且已在当前包 `Tapestry.toml` 的 `[features]` 表中声明（无清单模式下无任何开启的 feature）。
+   - **裁剪时机与死分支规则（回应 `M2`）**：
+     - **所有分支（含未选中分支）必须 100% 通过词法与语法解析（Parser）**，杜绝 C `#ifdef` 未激活分支语法腐烂（探针 [`p07d`](../../../tests/2026-11-17_p30_spin_probes/p07d_spin_if_platform_syntax_err_neg.jn)，原型已实测拦截）；
+     - **在名字解析（`resolver.ts`）之前完成静态求值与 AST 裁剪**：未选中的平台分支**不进入** `resolver`、`decl_check`、`borrow_cfg` 与 `effect_inferencer`，允许未选中分支合法引用其他平台特有的模块或 FFI 符号（如 Windows 分支调 `win_api`，POSIX 分支调 `posix_only`，探针 [`p07b`](../../../tests/2026-11-17_p30_spin_probes/p07b_spin_if_cross_platform_pos.jn)，原型已实测通过）；
+     - **CI 多目标检查口径**：跨平台库（如 `std`）在 CI 中应按支持的目标三元组矩阵分别执行 `jenny check --target=<triple>`，确保每个平台分支在对应目标配置下均通过完整语义与所有权检查。
 
-1. **普通编译期布尔常量表达式**：
-   - 布尔字面量 `true`、`false`；
-   - 引用模块级 `const`、调用纯值 `@spin fn`、或对 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 进行算术与关系比较（`==`、`!=`、`<`、`<=`、`>`、`>=`）所得的 `bool` 表达式。
-2. **闭合的平台与构建配置谓词（`spin.<key>` 内建只读查询）**：
-   编译器内置只读命名空间 `spin`，仅提供以下闭合属性与查询，且其与字符串/整数常量比较时静态校验候选值合法性：
-   - `spin.target_os: string`：`{"linux", "macos", "windows", "wasi", "freestanding"}`；
-   - `spin.target_arch: string`：`{"x86_64", "aarch64", "riscv64", "wasm32"}`；
-   - `spin.target_pointer_width: usize`：`{32, 64}`；
-   - `spin.target_endian: string`：`{"little", "big"}`；
-   - `spin.profile: string`：`{"debug", "release", "test"}`；
-   - `spin.gc_policy: string`：`{"cyclic", "rc_only", "forbid"}`（严格对齐 [`P-04` §3.1](./gc_acyclic_compile_option_proposal.md) 已拍板的三档 `gc_policy` 值）；
-   - `spin.feature(name: string) -> bool`：实参必须是字符串字面量，且必须在当前包 `Tapestry.toml` 的 `[features]` 表中已声明。
-3. **类型谓词测试（`T is <Predicate>`）——区分普通运行期泛型函数与 `.spun` 模板函数**：
-   - **在普通运行期泛型函数 `fn f<T>(...)` 内（模式 I，须兼容 `--debug` 字典传递单次编译）**：
-     - 右侧 `<Predicate>` 仅限 **10 项闭合编译器内建属性谓词**：
-       - 所有权三态与析构类（[`core/01` §3](../core/01_types.md)、[`next/01` §4.1](../next/01_traits_and_generics.md#L490-L520)）：`TrivialCopy`、`UniqueMove`、`SharedValue`、`NeedsDrop`；
-       - GC 追踪类（[`next/01` §4.2](../next/01_traits_and_generics.md#L568-L577)、[`next/03` §2.5](../next/03_gc_and_managed_heap.md)）：`GcTrace`；
-       - 并发与存储域内建标记类（[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni)）：`Send`、`Sync`、`ArenaStorable`、`TreeOnly`、`DomainBound`；
-       - 以及具体类型（如 `T is i32`，等价于 `typeid<T>() == typeid<i32>()`）。
-     - **在普通泛型 `fn` 内禁止 `T is <UserTrait>`**：因为普通泛型 `fn` 在字典传递模式下只编译一份代码，未在签名 `TraitBounds` 中声明的用户 `Trait` 没有传入 `JnWitnessDict` 见证表（探针 [`p06`](../../../tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn)）。
-   - **在 `@spin` 模板函数 / `@spin dsl` 内（模式 II，走两阶段 `.spun` 按需实例化落盘）**：
-     - 因为模式 II 在遇到具体实参类型时才展开落盘为 `.spun/<mod>.spun.jn` 中的具体实例函数，展开时具体类型 $\tau$ 已经确定，因此模式 II 内还允许测试 $\tau$ 是否实现了任意已知 `Trait`（`T is MyTrait`），并在选中分支内生成对 `x.my_method()` 的调用——该调用在阶段 2 二次解析 `.spun` 实例函数时作为具体类型方法调用接受 `decl_check` 检验！
+2. **第二类：泛型类型谓词测试（`T is <Predicate>`）——严格区分普通泛型 `fn<T>` 与模板 `@spin fn<T>`（回应 `B.3 #3` 与盲区 5C）**：
+   - 左操作数必须为当前作用域内的泛型类型形参标识符 `T`；
+   - **在普通运行期泛型函数 `fn f<T>(...)` 内（模式 I）**：
+     - 右侧 `<Predicate>` **严格限定为 10 项闭合编译器内建属性谓词**：
+       - 所有权与析构类（[`core/01` §3](../core/01_types.md)、[`next/01` §4.1](../next/01_traits_and_generics.md#L478-L498)）：`TrivialCopy`、`UniqueMove`、`SharedValue`、`NeedsDrop`；
+       - GC 追踪类（[`next/01` §4.1–§4.2](../next/01_traits_and_generics.md#L486-L579)）：`GcTrace`；
+       - 并发与存储域标记类（[`next/01` §4.3](../next/01_traits_and_generics.md#L508-L537)）：`Send`、`Sync`、`ArenaStorable`、`TreeOnly`、`DomainBound`。
+     - **普通 `fn<T>` 内禁止写具体类型测试 `T is i32` 或用户特征 `T is MyTrait`**（报 `E0344_NON_CONST_EXPR` 并提示改用 `@spin fn` 模板或声明 `T: MyTrait` 约束，探针 [`p06`](../../../tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn)）。理由：普通 `fn<T>` 在 Debug 字典模式下只编译 1 份代码，`x: T` 不能在单份擦除代码内收窄为 `i32` 执行 `x + 1`，也无未声明约束的 `JnWitnessDict` 虚表。
+   - **在 `@spin fn f<T>(...)` 模板函数内（模式 II，走 `.spun` 展开）**：
+     - 除上述 10 项内建谓词外，**允许写具体类型 `T is ConcreteType`（如 `T is i32`）及任意可见特征 `T is AnyTrait`**：在纺出 `.spun/<mod>.spun.jn` 时，`T` 已被替换为具体实参类型（如 `i32`），选中分支内的 `T` 自然收窄为 `i32`（可直接写 `x + 1` 或调用 `AnyTrait` 方法，探针 [`p18`](../../../tests/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn) 原型已实测验证），未选中分支在写入 `.spun` 前直接裁去！
 
-#### 3.2.2 普通泛型函数内 `@spin if T is <IntrinsicPredicate>` 的定义处双分支检查与字典传递兼容推演
+#### 3.2.2 混合条件短路部分求值、顶层声明位与 `.jni` 边界（红队盲区 5 防御）
+1. **混合条件的布尔短路部分求值（Partial Evaluation）**：
+   当同一条件混写平台谓词与类型谓词（如 `@spin if spin.target_os == "windows" && T is TrivialCopy`）时，在 `resolver` 之前先代入全部静态已知布尔值执行短路化简（`false && X => false`、`true || X => true`、`true && X => X`、`false || X => X`）：
+   - 若化简结果为常量 `true` 或 `false`：直接按平台裁剪规则丢弃未选中分支（未选中分支不跑 `resolver` / `decl_check`）；
+   - 若化简后仍剩余 `T is ...` 动态谓词：剩余的两分支**全部进入** `resolver` / `decl_check` / `ownership_checker` 检查。
+2. **模块顶层声明位 `@spin if` 与 `.jni` 禁令**：
+   - 允许在 `.jn` 模块顶层编写 `@spin if <PlatformCond> { TopDecl* } [ else ... ]`（条件仅限第一类静态/平台谓词）；花括号仅作声明分组，不引入块作用域，选中分支内的 `import` / `import c` / `struct` / `fn` 等透明并入当前模块顶层（探针 [`p07c`](../../../tests/2026-11-17_p30_spin_probes/p07c_spin_if_top_level_decl_pos.jn)）；
+   - **`.jni` 蓝图文件中禁止编写 `@spin if`**（保证模块对外公开契约跨平台 100% 静态一致；平台差异封装在 `.jn` 实现侧，确需平台专属公开 API 的置于如 `std.os.windows` 独立模块中）。
+3. **值位置与语句位置完备性**：
+   - **值位置 `@spin if` 强制要求携带 `else` 分支**（即使当前平台条件为 `true` 亦不豁免，防止切换到另一平台时表达式缺失右值）；在双检模式下两分支类型须合一为 $\tau$（`never` 底类型自动兼容，否则报 `E0345`，探针 [`p03`](../../../tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn)）；
+   - 语句位置允许省略 `else`；双检模式下：在 `T is TrivialCopy` 的 `then` 分支内精化 `T` 为可平凡复制，在 `T is SharedValue` 的 `then` 分支内精化 `T` 为共享值，汇合点按 $\sigma_{\text{out}} = \sigma_{\text{then}} \sqcup \sigma_{\text{else}}$ 合并（解决 [`next/01` §4.1 第 498 行](../next/01_traits_and_generics.md#L498)，并消除探针 `p02b`、`p15` 的 `TyCoverageError` ICE）。
 
-针对普通运行期泛型函数 `fn f<T>(x: T)` 内的 `@spin if`（[`next/01` §4.1–§4.2](../next/01_traits_and_generics.md#L490-L577)），对比三种候选方案：
-
-| 维度 | 候选方案 A：死分支仅解析不查类型 | 候选方案 B（推荐）：**定义处双分支全量检查 + 内建所有权谓词精化（Dual-Branch Sema）** | 候选方案 C：普通泛型内禁止 `@spin if T is ...` |
-| :--- | :--- | :--- | :--- |
-| **死分支语义检查** | 未选中分支不跑 `resolver` 与 `decl_check`，死分支错误逃逸 | **`then` 与 `else` 均完整跑过 `resolver`、`decl_check`、`ownership_checker`** | 同 B |
-| **与 `next/01 §3.2` 字典传递模式兼容性** | **不兼容**：字典传递模式下单份代码无法跳过死分支 | **完全兼容**：两分支均已通过定义处类型检查且不依赖额外 witness 方法，`--debug` 字典模式读 `JnTypeDict.pred_mask` 即可单份代码运行 | 虽兼容，但迫使 `next/01 §4.1–§4.2` 的容器全部退化为 `.spun` 模板 |
-
-**方案 B 的形式化推演**：
-1. **双向定型（`decl_check`）**：
-   - 值位置 `@spin if` 必须带 `else`，且 $\Gamma, \Theta \vdash B_{\text{then}} : \tau_1$ 与 $\Gamma, \Theta \vdash B_{\text{else}} : \tau_2$ 同时成立并统一为同一类型 $\tau$（否则报 `E0345_TYPE_MISMATCH`，探针 [`p03`](../../../tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn)）；任一分支出现未声明名字或未约束成员调用立即报 `E0347` / `E0339`（探针 [`p04`](../../../tests/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn)、[`p06`](../../../tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn)）。
-   - 语句位置 `@spin if` 允许省略 `else`；两侧均显式 `return`/发散时整体视为已收敛出口（消除探针 [`p02`](../../../tests/2026-11-17_p30_spin_probes/p02_spin_if_stmt_pos.jn) 的 `E0336` 误报與 [`p02b`](../../../tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn) 的 `TyCoverageError` ICE）。
-2. **所有权状态 $\sigma$ 与内建谓词精化（`ownership_checker` / `borrow_cfg`）**：
-   - 在 `@spin if T is TrivialCopy` 的 `then` 分支内，类型参数属性环境精化为 $\Delta_{\text{pred}}[T \mapsto \text{TrivialCopy}]$，允许对 `x: T` 按位隐式复制而不移动 $\sigma(x)$（兑现 [`next/01` §4.1 第 498 行](../next/01_traits_and_generics.md#L498)）；在 `else` 分支保持保守态 $\text{UniqueMove} \land \text{NeedsDrop}$。
-   - 汇合点按 [`core/02` §3.1](../core/02_ownership_and_borrowing.md) 的 $\varphi$-Join 合并 $\sigma_{\text{out}} = \sigma_{\text{then}} \sqcup \sigma_{\text{else}}$（若常量条件已静态确定，仅选中分支向汇合点传播出口状态，但未选中分支仍独立检查内部所有权合法性，探针 [`p15`](../../../tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn)）。
-3. **与 [`next/01` §3.2](../next/01_traits_and_generics.md#L331-L344) `JnTypeDict` 的指令级等价对接**：
-   - `JnTypeDict` 提供 `pred_mask: u32`（及现有的 `drop_fn` / `retain_fn` / `trace_fn` 钩子）：`--debug` / `jrt` 字典传递模式读取 `__tdict_T.pred_mask & PRED_P` 执行分支，泛型函数仍只编译一份代码；`--release` 单态化模式在代换具体类型后直接折叠为常量 `true`/`false` 并消除死分支，双模式可观测行为 100% 等价。
-
----
-
-### 3.3 问题 3：`@spin fn` 的纯度边界、能力集与类型系统定位
-
-1. **允许的纯计算子集**：
-   - 标量类型（`i8`..`u64`, `isize`, `usize`, `f32`, `f64`, `bool`, `char`）、不可变字符串 `string`、切片视图 `[]T`（借用编译期局部/常量数组）、定长数组 `[N]T`、元组 `(T1, ...)`、无自定义运行期 `drop` 的纯值 `struct`/`enum`，以及模式 II 中的 AST 片段类型（`TokenStream` / `CodeFragment` / `Ident`）；
-   - 局部 `val` / `var`、`if` / `match`、`for` / `while` / `loop`、调用其他 `@spin fn`、读取 `const` 与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`。
-2. **明确禁止的构造**（探针 [`p11`](../../../tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn)）：
-   - 外部效果调用（`io`、`fs`、`net`、`time`、`rand`、`env`、`ffi`）及调用普通运行期函数；
-   - 运行期区域内存分配（`new heap`、`new gc`、`new arena`、`new handle`）；
-   - 读写全局 `static`、并发原语（`spawn`、`async`/`await`、通道与锁）、运行期动态擦除（`dyn Trait`、`heap fn`）。
-3. **类型系统定位**：
-   - `@spin fn` 不是运行期一等函数值（不可赋给 `fn(...) -> R` 变量或闭包装箱）；
-   - 在编译期上下文（`const`、`[N]T`、`@spin if` 条件、`@spin expr`、另一 `@spin fn`）中可直接调用；在普通运行期函数值位置调用纯值 `@spin fn` 建议用 `@spin expr { f(...) }` 显式标出编译期求值边界（见 §8 裁定项 2）。
+#### 3.2.3 与 [`next/01` §3.2](../next/01_traits_and_generics.md#L396-L415) `JnTypeDict` 布局及 `type_id` 的关系（回应 `B.3 #4`）
+- 现行 [`next/01` §3.2](../next/01_traits_and_generics.md#L396-L412) 的 `JnTypeDict` 经 `S1.4c-2`（扩为九元组，前置槽 0 `type_id: u64`）与 `P-01`（追加槽 9 `is_direct_gc: bool`）后为**十元组**（槽 0..9）。
+- 本提案在 `JnTypeDict` 末尾新增槽 10 **`pred_mask: u32`**（按固定位序编码 10 项闭合内建属性谓词：`bit 0 = TrivialCopy`、`bit 1 = UniqueMove`、`bit 2 = SharedValue`、`bit 3 = NeedsDrop`、`bit 4 = GcTrace`、`bit 5 = Send`、`bit 6 = Sync`、`bit 7 = ArenaStorable`、`bit 8 = TreeOnly`、`bit 9 = DomainBound`；亦可将现行槽 9 `is_direct_gc` 并入 `bit 10` 保持十元组，见 §8 裁定 1）：
+  - **对 `type_id` 的影响：零影响**。`typeid<T>()` 的计算公式完全由 [`next/01` §2.2 第 345–350 行](../next/01_traits_and_generics.md#L345-L350) 的 `(PkgModKey, CanonicalTypeKey)` FNV-1a 散列决定，不依赖 `JnTypeDict` 槽数；
+  - **双模式等价性**：Debug 字典模式读取 `(__td_T.pred_mask & MASK) != 0` 执行分支，Release 单态化模式直接折叠为布尔常量消除死分支，`retain` / `release` / `drop` 触发序列 100% 等价。
 
 ---
 
-### 3.4 问题 4：`@spin expr` 的求值时机、可产出值域与回填规则
+### 3.3 `const fn` 与 `const { ... }` 纯确定性编译期求值及与 `P-17` 合流（问题 3、4、5、7，评审 `DM1 #4`，红队盲区 6）
 
-1. **求值时机**：在 `resolver` 与 `decl_check` 完成类型检查后、进入 `borrow_cfg` 与代码生成前，由编译期求值器 `SpinEval` 执行块内语句并将结果回填为常量 AST 节点。
-2. **编译期作用域隔离屏障**：`@spin expr` 可访问模块级 `const`、`@spin fn`、类型名及外层泛型参数 `T`（用于 `sizeof<T>()` 等），但**严禁捕获外层运行期函数的形参或局部 `val`/`var` 绑定**（违者报 `E0344_NON_CONST_EXPR`，探针 [`p16`](../../../tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn)）。
-3. **可回填值域（Liftable Types）**：标量、`string`、定长数组 `[N]T`、元组、以及递归由上述类型构成的纯值 `struct` / `enum` 构造式（如生成 `[256]u32` CRC 查找表）；禁止回填指向编译期局部栈帧的借用切片或运行期指针类型。
+#### 3.3.1 取代 `P-07 §2.2` 条目与撞号诊断码清理（回应 `DM1 #4` & `B.3 #5`）
+本节连同 §3.2 **完整接续并取代 [`P-07` §2.1 与 §2.2](./compile_time_spin_and_syntax_tail_proposal.md#L33-L65)**：
+1. **语法正交化**：用 `[Visibility] const fn name(...) -> RetType { ... }` 取代原用于算常量的 `@spin fn`；用表达式位置的 **`const { ... }`** 内联常量求值块取代原 `@spin expr { ... }`（`const` 为现行 48 个保留字之一，原本不出现在 `PrimaryExpr` 起始位，LL(1) 零语法歧义；原 `@spin expr` 退役）。
+2. **废除 `P-07 §2.2` 中的两个撞号诊断码**：`P-07 §2.2` 草案曾写的 `E0344_SPIN_FN_IMPURE`、`E0345_SPIN_EVAL_STEP_LIMIT` 与 [`next/08`](../next/08_diagnostics_registry.md#L120-L121) 现行已分配码 `E0344_NON_CONST_EXPR`、`E0345_TYPE_MISMATCH` 撞号，予以正式废除；编译期非常量表达式复用现行 `E0344_NON_CONST_EXPR`，纯度违例与步数/展开超限建议新分配 **`SPIN_EVAL_ERROR`**（码号合入时由 `next/08` 在 `E03xx` 码族取下一空号，不预占号）。
+3. **统一步数上限**：消除 `P-07 §2.2`（$10^6$ 步）与 `P-30 v1`（$10^5$ 步）的不一致，统一建议默认单次根求值上限 **`MAX_CONST_STEPS = 1,000,000` 步**、最大调用栈深度 **`MAX_CONST_CALL_DEPTH = 128` 层**（见 §8 裁定 6）。
+
+#### 3.3.2 纯度沙箱、可回填值域与红队盲区 6 四条防御
+1. **定义处 100% 静态检查与双栖调用**：
+   - `const fn` 在定义处走完整的 `resolver`、`decl_check` 与 `ownership_checker`；
+   - 在编译期常量位置（`const X: T = ...`、`[N]T` 数组长度、受控常量泛型实参、枚举显式判别值、`@spin if` 条件、`@spin for` 区间端点、`const { ... }` 块内）可直接调用 `const fn`（无需外包块，探针 [`p08b`](../../../tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn)）；
+   - 在普通运行期表达式中调用 `const fn` 时作为普通纯运行期函数执行；若需强制编译期求值并折叠为常量字面量，显式写 `const { f(...) }`。
+2. **禁止的副作用与构造（编译期纯度边界，对照 [`core/04` §5](../core/04_errors_and_effects.md)）**：
+   - `const fn` 与 `const { ... }` 体内严禁任何外部能力标签（`Net` / `FileSystem` / `Env` / `Process` / `IO` / `Unsafe`）、严禁调用非 `const fn` 的运行期函数、严禁运行期存储域分配（`new heap` / `new gc` / `new arena` / `new handle` / `new shared` / `new stack`）、严禁读写全局 `static`、严禁并发/挂起原语（`fiber` / `.await`）及动态擦除（`dyn`）（探针 [`p11`](../../../tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn)）；
+   - `const { ... }` 严禁捕获外层运行期函数的形参或局部 `val` / `var` 绑定（报 `E0344_NON_CONST_EXPR`，探针 [`p16`](../../../tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn)）。
+3. **红队盲区 6 防御规则**：
+   - **可回填值域（Liftable Types）与 `literal` 类型修正**：`const { ... }` 及顶层 `const` 产出的最终值类型必须满足 **`TrivialCopy ∧ ¬IsView`** 或静态驻留字符串字面量 **`literal`**（含标量、`bool`、`char`、`literal`、定长数组 `[N]T`、元组、以及字段递归满足该条件的纯值 `struct` / `enum`；**严禁返回堆引用计数 `String` 或借用局部栈帧的切片 `[]T`**；函数内部局部计算允许借用局部定长数组切片）；
+   - **编译期强制校验 `struct invariant`**：在 `const fn` / `const { ... }` 中构造带有 `invariant` 子句（[`surface/02` §3](../surface/02_modules_and_blueprint.md#L43-L47)）的 `struct` 时，编译期求值器 `ConstEval` 必须求值全部 `invariant` 断言，为假则立即报编译期错误，防止构造违反不变式的静态常量绕过运行期检查；
+   - **普通泛型内禁引未实例化 `T`**：在普通泛型函数 `fn g<T>(...)` 内的 `const { ... }` 中，禁止对未单态化的外层类型形参 `T` 求 `sizeof<T>()` / `typeid<T>()`（对齐 [`next/01` §2.2 第 342 行](../next/01_traits_and_generics.md#L342) `E0340`）；在 `@spin fn<T>` 模板内则允许（展开至 `.spun` 时 `T` 已替换为具体类型）；
+   - **跨模块装载 `.jn` 函数体与 `trait` 限制**：检查器在求值跨模块 `pub const fn` 时须从已装载依赖模块的 `implFile`（`.jn`）或发布包第三平面 AST 读取函数体（修正现行 [`sema/check.ts:102`](../../../../compiler/src/sema/check.ts#L102) 只读 `.jni` 蓝图的限制；若目标为无实现体的外部声明则失败关闭报错；跨模块常量求值环报 `E0342`）；第一版允许自由函数与固有 `impl` 方法声明为 `const fn`，**禁止在 `trait` 与 `impl Trait` 中声明 `const fn`**。
+4. **与 [`P-17`](./const_and_executable_builtin_jni_proposal.md) 的统一与确定性保证**：
+   - 升级 [`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 的 `evalConstVal` 为统一的 `ConstEval` 引擎，整数除零/溢出/移位越界编译期静态报错，IEEE 754 binary32/binary64 浮点运算规范化静默正 NaN（`0x7ff8_0000_0000_0000`），跨平台构建比特级确定。
 
 ---
 
-### 3.5 问题 5：求值终止性、步数预算与确定性保证
+### 3.4 `@spin fn<T>` 无约束模板、`$` 元变量（`@spin for $k`）与 `.spun/` 两阶段架构（问题 3、6，评审 `M1`、`DM3`、`B.7.2 #1–#3, #5`，红队盲区 1、3、4）
 
-1. **双维度硬上限**（探针 [`p10`](../../../tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn)）：
-   - 默认最大调用栈深度 **`MAX_SPIN_CALL_DEPTH = 128`**；
-   - 单次 `@spin` 根求值（含单次 `@spin dsl` 展开）默认最大步数 **`MAX_SPIN_STEPS = 100,000` 步**（可通过 `--spin-step-limit=<N>` 或 `Tapestry.toml` `[build] spin_step_limit` 调整，硬封顶 `10,000,000` 步）。
-   - 超限立即中止求值并报编译期诊断（指向触发超限的调用点与根 `@spin` 入口）。
-2. **算术与浮点确定性**：
-   - 编译期整数除零、模零、溢出、移位越界静态捕获报错，绝不静默回绕；
-   - 编译期浮点运算遵循 IEEE 754 binary32/binary64 标准舍入并将 NaN 规范化为静默正标准 NaN（`f64` 为 `0x7ff8_0000_0000_0000`），保证跨平台构建 100% 比特级一致。
+#### 3.4.1 为什么区分 `fn<T: Trait>` 与 `@spin fn<T>`，以及更小替代方案的对比（回应 `M1`）
+在评估“如何支持异构特化与编译期展开”时，本提案对比了三种方案：
+1. **推荐方案（`@spin fn<T>` 无约束模板 + 两阶段落盘 `.spun/` 后全量检查）**：
+   - 普通泛型 `fn<T: Trait>` 保持定义处 100% 检查；需要无约束类型特化（`T is i32`、`T is AnyTrait`）或编译期循环展开（`@spin for $k`）时显式声明为 `@spin fn<T>`，在实例化点纺出 `.spun/<mod>.spun.jn` 平铺函数再做完整类型、借用、视图与效果检查。
+   - **不做此方案的后果**：序列化/反序列化、异构容器桥接、后续 `P-29` 变长参数包格式化等无法在一个函数模板内针对不同具体类型写出差异化代码。
+2. **替代方案 A（仅允许带 Trait 约束的参数包展开，定义处仍全量检查）**：
+   - 优点：保留定义处 100% 检查，无实例化期类型错误；
+   - 局限：无法表达“若 `T` 实现了可选 `FastEncode` 则走快路径、否则走通用路径”的条件特化，也无法衔接后续 `P-16` 的任意结构体字段展开（不同 `struct` 字段名与字段类型各异，无法用单一 Trait Bound 在定义处刻画）。
+3. **替代方案 B（完全不引入 `@spin fn<T>`，仅保留模式 I）**：
+   - 局限：完全丧失语言内类型驱动代码生成能力，与 [`surface/02` §4.3](../surface/02_modules_and_blueprint.md#L69) 禁绝 `build.rs` 后的工程需求矛盾。
+（完整对比列入 [§8 裁定 2](#8-待裁定项pending-decisions) 供用户拍板。）
 
----
-
-### 3.6 问题 6：`@spin dsl` 与 `.spun/` 两阶段解析落盘架构（核心设计）
-
-针对 [`next/00` §3.6](../next/00_syntax_and_control_flow.md#L302-L304) 的 `.spun/` 落盘机制与 `@spin dsl`，本提案确立**“按需两阶段解析 + `.spun` 白盒落盘 + 二次解析实例函数”**的完整工程方案：
-
-#### 3.6.1 为什么“两阶段解析 + `.spun` 二次解析”没有任何架构阻碍？
+#### 3.4.2 精确流水线卡位：零重入保卫 `FlowImpl` 视图溯源与 Effect 推导（回应 `DM3` & 红队盲区 1）
+对照 [`compiler_architecture_guide.md` §1](../../../rules/compiler_architecture_guide.md) 与 [`sema/check.ts:127-155`](../../../../compiler/src/sema/check.ts#L127-L155)，`.spun` 展开**绝不能**晚于 `checkOwnership`（否则调用点拿不到 `.spun` 实例函数的精确 `FlowImpl` 视图流摘要，会漏检悬垂视图 `E0207` 或错误效果 `E0204`），也无需把 `decl_check` 改造成边跑边插 AST 的复杂重入结构。完整五步单向阶段模型如下：
 
 ```mermaid
 flowchart TD
-    P1["第一阶段：初遍解析 (.jn)<br>1. 普通声明解析为常规 AST<br>2. @spin dsl 与 @spin 模板仅解析为 Spin AST 节点<br>（不强跑未实例化模板的 decl_check）"]
-    P1 --> Trigger{"扫描到具体实例化点？<br>1. 顶层/块级 @spin dsl 调用<br>2. @spin 模板传入具体类型实参 (τ₁, τ₂, ...)"}
-    Trigger -- "无实例化点" --> Normal["仅检查普通 AST"]
-    Trigger -- "有具体实例化点" --> Eval["运行 Spin 解释器 (100,000 步沙箱)<br>按 (模板键, 规范化实参元组) 计算短哈希<br>生成具体 Jenny 源码写入 .spun/<mod>.spun.jn"]
-    Eval --> P2["第二阶段：二次解析 .spun/<mod>.spun.jn<br>经标准 lex → parseTokens 产出普通 FnDecl / StructDecl / ImplDecl"]
-    P2 --> Sema["并入当前模块 AST，走现行全量检查与后端<br>resolver → decl_check → borrow_cfg → effect_inferencer → jrt / C99"]
+    S1["第 1 步：词法与语法解析 (lex -> rd_parser)<br>全部分支（含平台死分支与 @spin fn 原体）均须语法良构"]
+    S2["第 2 步：平台 @spin if 静态裁剪 & 模板预检<br>1. 在 resolver 前裁去未选中平台分支<br>2. 检查 @spin for 禁 break/continue 屏障及 pub @spin fn 定义处自包含性"]
+    S3["第 3 步：主模块 resolve + decl_check（签名先行定型）<br>@spin fn 按签名参与调用点与【函数作值点】类型推断（instantiateSig）<br>ty_coverage 跳过未展开 SpinFnDecl 原体；收集待纺队列 (模板, 具体实参元组)"]
+    S4["第 4 步：迭代纺出 .spun/<caller>.spun.jn 并二次解析定型<br>代入具体类型（嵌套调用 @spin fn 迭代至不动点，深度 <= 32）<br>ast_printer 格式化落盘 -> 标准 lex + parse -> resolve + decl_check + ty_coverage<br>将调用点与作值点重绑至具体 .spun 实例函数"]
+    S5["第 5 步：全模块统一所有权、视图流与效果检查及后端生成<br>主模块与 .spun 实例函数共同进入：<br>buildBorrowCfg -> checkOwnership (精确推导 FlowImpl) -> inferEffects -> jrt / C99"]
+    S1 --> S2 --> S3 --> S4 --> S5
 ```
 
-1. **第一阶段：初遍解析 DSL 语法树（解决当年 `DslRule` 无产生式的问题）**：
-   - **声明端（`@spin dsl` 定义）**：
-     ```jenny
-     @spin dsl fsm(machine_name: Ident, body: TokenStream) -> CodeFragment {
-         // 在编译期解析 body 中的状态转移记号，用 quote { ... } 生成 enum 与 impl 代码片段
-         ...
-     }
-     ```
-   - **调用端（`@spin <dsl_name>` 块或 `@spin` 泛型模板调用）**：
-     ```jenny
-     @spin fsm(InvoiceFsm) {
-         Draft  -> Issued : on(Issue)
-         Issued -> Paid   : on(Pay)
-     }
-     ```
-   - 在第一阶段解析时，词法器仍使用标准 Jenny Lexer；解析器遇到 `@spin <dsl_name>(...) { ... }` 时，只需按花括号 `{ ... }` 配对深度将块内记号收集为平衡记号树 **`TokenTree`**（标识符、字面量、标点与嵌套 `()`/`[]`/`{}` 分组），**无需在 EBNF 中为每种业务 DSL 编写专门的 `DslRule` 产生式**！
-   - 同理，带有 `@spin` 编译期结构展开的泛型模板函数在第一阶段只保存其函数体 AST，不在未给定具体类型 `T` 时强行送入 `decl_check`。
+- **覆盖两类实例化入口**：除直接调用 `tpl(x)` 外，将 `@spin fn` **作为函数值**赋给期望 `fn` 类型的位置（`val f: fn(Order) -> String = encode`，[`next/01` §3.4](../next/01_traits_and_generics.md#L436-L445)）同样由 `instantiateSig` 推出具体类型实参并入待纺队列，重绑至生成的具体实例函数；
+- **禁止普通泛型转发未知类型形参（具体类型可达律）**：在普通运行期泛型函数 `fn normal<U>(u: U)` 内禁止拿未具体化的 `U` 调用 `@spin fn<T>`（报 `E0344`，提示将外层函数亦声明为 `@spin fn`）；
+- **`trait` 与 `impl Trait` 禁令**：`trait` 声明与 `impl Trait for Type` 中**禁止**声明 `@spin fn`（虚表 `VTable` 槽位要求固定函数指针，模板无法入表）；仅允许模块级自由函数与固有 `impl` 方法声明为 `@spin fn`；
+- **对 `E31` / `E36` / `E37` 门禁的守恒**：
+  - `E36`（`ty_coverage.ts`）：跳过未展开的 `SpinFnDecl` 模板原体，对二次解析并入的所有 `.spun` 具体 `FnDecl` 执行 100% 节点定型单次写入断言（已在导出副本原型实测验证通过）；
+  - `E37`（`state_guard.ts`）：待纺队列与实例表全部挂在单次 `checkModuleReport` 局部上下文对象上，**零新增模块级可变全局变量**，天然满足进程内多文件连续检查与 `E31` 交叉校验。
 
-2. **按需触发与 `.spun/<module>.spun.jn` 白盒落盘**：
-   - **模式 I（内联常量 `@spin expr` 与普通函数内 `@spin if`）**：仅涉及标量/复合字面量折叠或已有分支二选一，不生成新函数或新类型，直接在内存 AST 中原位折叠，**不写盘**，保持高频小编译零磁盘开销。
-   - **模式 II（`@spin dsl` 与 `@spin` 模板函数实例化）**：当遇到具体调用点（如 `@spin fsm(InvoiceFsm) { ... }` 或调用 `@spin fn format_with` 传入具体实参类型 `(i64, str)`）时：
-     - 编译期解释器执行 DSL/模板函数，生成 `CodeFragment`（由 `quote { ... }` 构造的标准 Jenny 代码树，内部局部变量自动附加卫生前缀 `_spin_hyg_<id>` 防止名字污染）；
-     - 编译器按 `(module_path, template_name, canonical_args_key)` 计算确定性短哈希（如 `format_with__spin_7f3a9c12`），格式化输出至 **`.spun/<module>.spun.jn`**（采用内容哈希比对：若磁盘上已存在同内容文件则跳过写入，兼顾只读缓存与增量构建），并将原调用点改写为调用该具体实例函数。
+#### 3.4.3 `$` 编译期元变量与 `@spin for $k in lo..hi` 展开规则（红队盲区 3、4 防御）
+1. **词法与作用域隔离（`$` 前缀）**：
+   - `@spin for` 的循环绑定变量**必须以 `$` 开头**（如 `@spin for $i in 0..4 { ... }`，写普通标识符如 `for i` 在解析期直接报错提示改为 `$i`）；
+   - `$ident` 仅允许在外围 `@spin for` 作用域内引用，编译期展开写入 `.spun` 时原地替换为对应编译期常量字面量（不产生任何运行期绑定，视觉与作用域均与运行期变量彻底隔离）；
+   - 禁止嵌套 `@spin for` 使用同名 `$i` 遮蔽外层元变量（对齐 `E0111` 禁遮蔽铁律）；`@spin for` 之外出现悬空 `$ident` 静态报错；区间端点 `lo..hi`（及 `lo..=hi`）须为编译期整型常量。
+2. **每轮独立块作用域（防 `E0317` 局部重名，原型实测发现）**：
+   - 现行 [`next/00` 附录 A.5 第 661–663 行](../next/00_syntax_and_control_flow.md#L661-L663) 的 `Stmt` 无裸 `{ ... }` 块语句；因此 `@spin for` 每轮展开在 `.spun` 中**规范化包裹为 `if true { ... }` 独立子块**（探针 [`p18`](../../../tests/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn) 原型实测验证：既隔离每轮内部的 `val item` 避免同层重复声明 `E0317`，又严格保持每轮末尾 LIFO 确定性析构时点）。
+3. **严禁跨越或指向 `@spin for` 的 `break` / `continue`（2026-11-17 用户确认）**：
+   - 在 `@spin for` 体内（除其内部完整嵌套的独立运行期 `while` / `for` 循环自身内部无标签跳出该内层运行期循环外），**一律禁止任何指向或跨越 `@spin for` 边界的 `break` / `continue`（无论是否带 `:label` 标签）**，静态报错提示“编译期跳过某轮请用 `@spin if`，运行期提前退出函数请用 `return`”（探针 [`p19`](../../../tests/2026-11-17_p30_spin_probes/p19_spin_for_break_neg.jn) 原型已实测拦截）。
+4. **防编译期膨胀的三重硬上限（回应 `B.7.2 #5` & 红队盲区 3）**：
+   - **模板实例化链深度上限** `MAX_SPIN_INST_DEPTH = 32`（拦截 `@spin fn bomb<T>(x: T) { bomb((x, x)) }` 无限类型繁殖）；
+   - **单次 `@spin for` 展开迭代上限** `MAX_SPIN_UNROLL = 256`；
+   - **单模块 `.spun` 最大实例函数数** `MAX_SPUN_INSTANCES_PER_MOD = 1,024`（及单文件产出上限 `65,536` 个 Token）。超限立即中止并打印实例化膨胀链。
 
-3. **第二阶段：二次解析 `.spun/<module>.spun.jn` 实例函数并走标准检查管线**：
-   - 编译器对生成的 `.spun/<module>.spun.jn` 调用现有的 `lex` 与 `parseTokens`，解析出标准的 `StructDecl`、`EnumDecl`、`ImplDecl`、`FnDecl`；
-   - 将这些具体声明并入当前模块 AST，随后**原封不动送入现有的 `resolver.ts` $\rightarrow$ `decl_check.ts` $\rightarrow$ `ownership_checker.ts`（`borrow_cfg`）$\rightarrow$ `effect_inferencer.ts` $\rightarrow$ `gen.ts`（`jrt` / C99）**！
-   - **架构收益**：
-     - **零安全漏检**：生成的 `.spun` 代码也是普通 Jenny 代码，任何类型不匹配（`E0345`）、移动后使用（`E0201`）、视图悬垂逃逸（`E0207`）都会被现行检查器 100% 拦截；
-     - **真实行号与调试体验**：编译器诊断直接指向 `.spun/<module>.spun.jn:行号`（同时附带展开源点 `@spin` 的位置提示），IDE 跳转定义与 `jrt` 单步调试直接停在 `.spun` 真实源码行上。
-
-4. **具体类型可达律（Concrete-Type Reachability Rule）**：
-   - 由于模式 II 的 `.spun` 展开需要已知具体类型实参：
-     - 允许从普通运行期函数传入具体类型（如 `i64`、`OrderRecord`）调用 `@spin` 模板函数；
-     - 允许从一个 `@spin` 模板函数内部将类型参数 `T` 转发给另一个 `@spin` 模板函数（因为外层 `@spin` 模板在实例化时 `T` 已代换为具体类型）；
-     - **禁止在未标记 `@spin` 的普通运行期泛型函数 `fn normal<T>(x: T)` 内部，拿擦除态的 `T` 调用需要 `.spun` 实例化的 `@spin` 模板/DSL**（编译器直接报错提示：将外层 `fn normal<T>` 标记为 `@spin fn`，或改用 `TraitBounds` 约束）。
+#### 3.4.4 `.spun/` 编译产物的生命周期、缓存键与三段式诊断回指（回应 `B.7.2 #2, #3`）
+1. **编译产物属性与生命周期（2026-11-17 用户确认）**：
+   - **不入版本库**：`.spun/` 列入项目默认 `.gitignore`，属纯编译产物；无模式 II 实例化的模块不创建 `.spun/<mod>.spun.jn`；
+   - **确定性排序**：同一模块内多个实例函数按 `(template_decl_order, CanonicalTypeKey_lex_order)` 确定性排序输出，多轮构建字节级稳定；
+   - **禁止手改与自动覆盖/清理**：文件首行固定写入 `// @generated by jenny @spin — DO NOT EDIT`；编译器每次构建计算期望内容 SHA-256，若磁盘文件缺失或哈希不符（含被人为修改）则直接原子覆盖重写；当前模块不再产生任何 `.spun` 实例时自动删除陈旧的 `.spun/<mod>.spun.jn`；
+   - **增量缓存键组成**：`CacheKey = SHA256(compiler_version, target_triple_and_features, template_ast_hash, transitive_const_fn_hashes, canonical_type_args_key)`。
+2. **三段式诊断回指格式（回应 `B.7.2 #3`）**：
+   生成的 `.spun/<mod>.spun.jn` 通过源位置映射表记录每个语句节点对应的模板源行与触发实例化的调用点；当二阶段检查器在 `.spun` 内报错时，结构化文本与 `--ai-json` 同时输出**三处位置**（已在探针 [`p18b`](../../../tests/2026-11-17_p30_spin_probes/p18b_spin_template_spun_err_neg.jn) 原型实测验证）：
+   - **主位置**：`.spun/<mod>.spun.jn:<line>:<col>`（展开后的具体平铺代码行，直观展示具体类型与违例点）；
+   - **关联位置 1（模板源位置）**：`<template_file>.jn:<line>:<col>`（提示模板作者或 AI 可修改的源码行）；
+   - **关联位置 2（实例化调用点）**：`<caller_file>.jn:<line>:<col>`（附具体类型实参绑定表，如 `T = heap Boxed`）。
 
 ---
 
-### 3.7 问题 7：与 `const`（`P-17`）、固定长数组 `[N]T`、枚举判别值、类型位置的关系
+### 3.5 `.jni` 蓝图、包发布第三平面（`P-13` AST）与跨模块可见性守恒（问题 8 & 红队盲区 2）
 
-[`P-17` §2.4](./const_and_executable_builtin_jni_proposal.md#L95-L152) 的 `evalConstVal`（[`decl_check.ts:1811-2126`](../../../../compiler/src/verify/decl_check.ts#L1811-L2126)）与模式 I 的 `@spin` 求值器统一合流：
-- **`const X: T = <init>` 初值、`[N]T` 固定长数组长度 `N`、枚举显式判别值 `Variant = <expr>`**：均支持 `@spin expr { ... }`、直接调用纯值 `@spin fn(...)`、以及值位置 `@spin if`（探针 [`p12`](../../../tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn)）。
-- **类型表达式位置（`TypeExpr`）**：不在类型位置写 `@spin if`（类型级生成统一由顶层 `@spin dsl` 生成具名类型声明到 `.spun/`）。
+结合 [`surface/02` §1–§4](../surface/02_modules_and_blueprint.md) 与 [`P-13` §2.3](./package_and_module_system_proposal.md#L59-L80)“发布 `.jni` + 编译产物第三平面 AST”的分发模型，严格区分两种跨模块情形：
 
----
-
-### 3.8 问题 8：与 `.jni` 蓝图与模块可见性的关系
-
-1. **可见性修饰与文法**：
-   - `@spin fn` 与 `@spin dsl` 均支持可选可见性前缀 `[ Visibility ]`（`pub` / `pkg` / 私有），修复现行解析器丢弃 `pub` 的缺陷（探针 [`p14a`](../../../tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn)）。
-2. **`.jni` 蓝图双平面边界（遵守 [`surface/02` §2](../surface/02_modules_and_blueprint.md)“`.jni` 是模块对外唯一完整契约”铁律）**：
-   - **纯增量铁律（Additive-Only）**：任何 `@spin dsl` 严禁暗中篡改、删除或重命名已手写声明的 `struct` 字段或函数签名；
-   - **公开契约在 `.jni`、生成实现在 `.jn` $\rightarrow$ `.spun/*.spun.jn`**：
-     - `.jni` 的 `jenny_decl` 围栏中禁止直接写 `@spin fn` 的实现函数体或未展开的 `@spin dsl` 块（探针 [`p13`](../../../tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn)）；
-     - 若模块通过 `@spin dsl` 生成供跨模块调用的公开类型或公开函数，其对外公开签名须声明在 `.jni` 中（或通过 `pub @spin fn` / `pub @spin dsl` 在 `.jni` 中声明签名契约），而 `.jn` 中的 `@spin dsl` 负责在 `.spun/<mod>.spun.jn` 中纺出对应的实现体（由现行 `checkMissingImpls` `E0104` 自动校验配对完整性）。
+1. **`.jni` 签名契约规则**：
+   - 跨模块公开的 `pub const fn` 与 `pub @spin fn<T>`（及包内 `pkg` 级）必须在 `.jni` 的 `jenny_decl` 区声明**无函数体签名**（含可选 `requires` / `ensures` 契约：契约表达式本身在定义处按签名静态检查，展开时自动织入 `.spun` 实例函数），并在配对 `.jn` 中提供函数体实现（缺实现报 `E0104`）；
+   - `.jni` 中严禁直接写 `const fn` / `@spin fn` 的函数体、`const { ... }` 块或 `@spin if`（探针 [`p13`](../../../tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn)）。
+2. **包发布时的两类产物归属（2026-11-17 讨论确认）**：
+   - **情况 A（包内部已触发的 `.spun` 实例）**：库包 `lib` 在自身 `.jn` 实现内部调用 `@spin fn` 产生的 `.spun` 实例，在 `lib` 构建打包时已确定具体类型并完成检查，直接作为普通已编译函数封入 `lib` 发布的编译产物与目标库中，下游无需重纺；此时包内私有 `@spin fn` 调用本模块私有函数完全自由。
+   - **情况 B（导出 `pub @spin fn<T>` / `pub const fn` 供下游传新类型调用）**：`lib` 发布时，将 `pub @spin fn<T>` 的**未展开模板 AST** 与 `pub const fn` 的**函数体 AST** 纳入模块第三平面产物（`.jnast`）随 `.jni` 一并发布；当下游包 `app` 以自身新定义的 `struct MyOrder` 调用 `lib.encode(my_order)` 时，编译器读取该模板 AST，在**调用方 `app` 的 `.spun/<app_mod>.spun.jn`** 中纺出实例（顺着依赖 DAG 单向流动，绝不反向污染 `lib` 或触发 `E0502` 循环依赖）。
+3. **跨模块可见性双向守恒（红队盲区 2 防御）**：
+   - **定义处自包含预检**：因 `pub @spin fn` 的实例在下游包生成并链接，其函数体内**禁止引用可见性低于自身的本模块私有函数/私有类型/私有常量**（`pub @spin fn` 仅可引用 `pub` 项，`pkg @spin fn` 仅可引用 `pub`/`pkg` 项），在**模板定义处**直接静态报错拦截，杜绝留到下游发生符号不可见或 C 链接器 `undefined symbol`；
+   - **实参成员可见性守恒**：`.spun` 实例函数虽物理落在调用方 `.spun/` 目录，但模板体内部对类型形参 `T` 成员（如字段访问）的可见性判定，严格按**模板定义所在模块**的权限核验（外部包模板无法越权偷读调用方 `MyOrder` 的模块私有字段，违者报 `P-26` 的 `E0519_FIELD_NOT_VISIBLE`）。
 
 ---
 
-### 3.9 问题 9：与 `P-29` 变长类型参数 `...T` 及 `P-16` 结构展开的衔接边界
+### 3.6 规范归宿、门禁放开计划与 `jrt` 差分验证机制（补答评审 `M4` 三问）
 
-得益于 §3.6 的**两阶段 `.spun` 实例化落盘架构**，`P-29` 与 `P-16` 的衔接变得极其清晰自然：
-1. **在模式 I（内联折叠，不落盘 `.spun`）下**：
-   - 当 `P-29` 的 `(...T)` 元组物化落地后，`sizeof<(...T)>()`、`alignof<(...T)>()`、`typeid<(...T)>()` 与 `@spin if (...T) is TrivialCopy` 直接可用。
-2. **在模式 II（两阶段 `.spun` 实例化落盘）下**：
-   - 无论是 `P-29` §4.5 预留的变长参数包逐元素展开（`@spin fn format_with<...T>(...args: T)`），还是 `P-16` 的结构体字段展开（`@spin for field in fields_of<T>()`），**只要声明为 `@spin fn` 模板，均可直接走两阶段 `.spun` 路线**：
-     - 第一阶段仅解析模板 AST；
-     - 在调用点拿到具体类型元组 `(i64, str)` 或具体结构体 `OrderRecord` 后，展开生成 `.spun` 中的具体函数 `format_with__spin_7f3a9c12(a0: i64, a1: str)` 或 `to_json__spin_OrderRecord(v: OrderRecord)`；
-     - 第二阶段解析该 `.spun` 具体函数并走标准检查器与 `jrt`！
-   - 这样既完全保留了 `next/01` 普通泛型函数的字典传递单次编译，又为 `P-29` 第二步与 `P-16` 提供了零冲突的落地底座。
+#### 3.6.1 规范归宿论证：新建专卷 `next/11` vs 并入 `next/00`、`next/01`（`M4 #1`）
+
+| 维度 | 方案 A（推荐）：**新建专卷 `next/11_comptime_and_spin.md`** | 方案 B：拆散并入 `next/00` §3.6 与 `next/01` §4.2 |
+| :--- | :--- | :--- |
+| **与现行规范承诺的一致性** | **直接兑现 [`next/00` §3.6 第 304 行](../next/00_syntax_and_control_flow.md#L304)“语义见……与元编程卷”**，彻底消除 `D166` 悬空引用 | 须删改 `next/00` 对元编程卷的引用 |
+| **体量与职责内聚性** | `const fn`/`const {}` 沙箱、平台与泛型 `@spin if`、`.spun` 两阶段流水线、`$` 元变量、跨包第三平面规则及未来 `P-16`/`P-29` 钩子合计逾 350 行，独立成卷结构清晰 | `next/00`（已 839 行，专司基础语法与控制流）与 `next/01`（已 656 行，专司 Trait 与泛型）严重膨胀且跨两卷割裂 `.spun` 规则 |
+
+**推荐方案 A（新建 `next/11_comptime_and_spin.md`）**，配套最小改动：
+- `next/00`：§3.6 缩为 5 行导览并指向 `next/11`；附录 A.2/A.4/A.7 更新 `ConstFnDecl`、`ConstBlockExpr`、`SpinDecl`、`SpinExpr` 产生式；附录 B.2 第 6 条（第 819 行）补注 `2026-11-17 P-30 v2` 状态；
+- `next/01`：§3.2 `JnTypeDict` 补 `pred_mask: u32`；§4.1 第 498 行与 §4.2 容器示例指向 `next/11`；
+- `next/09`：第 35 行 `@spin` 保留名摘要更新为“`@spin if` / `@spin for` / `@spin fn`（原 `@spin expr` 退役改归 `const { ... }`）”；
+- `surface/02`：§2 与 §4.3 第 69 行补 `.jni` 签名契约与 `.spun/` 编译产物边界引用。
+
+#### 3.6.2 从 `D166` `E0109` 开始的分切片门禁放开计划（`M4 #2`）
+
+| 阶段节点 | 已放开（正常编译执行）的形态 | 继续由 `feature_gate.ts` / 解析器报 **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**（或语法拒绝）的形态 |
+| :--- | :--- | :--- |
+| **起点（`D166` 落地后）** | 无 | 全部 `SpinDecl`（`@spin fn`）、全部 `SpinExpr`（`@spin if`、`@spin expr`）均报 `E0109` |
+| **切片 1（`S3-Spin-1`）** | 顶层与语句/表达式位**第一类静态/平台条件** `@spin if`（含 `spin.*`） | 普通泛型内 `@spin if T is ...`、`@spin fn`、`@spin for`、`const fn`、`const { ... }` 仍报 `E0109`；`@spin expr` 报退役迁移提示 |
+| **切片 2（`S3-Spin-2`）** | 切片 1 + 普通泛型 `fn<T>` 内 **`@spin if T is <10项闭合内建谓词>`** | `@spin fn`、`@spin for`、`const fn`、`const { ... }` 仍报 `E0109` |
+| **切片 3（`S3-Spin-3`）** | 切片 1–2 + **`const fn` 与 `const { ... }`**（打通 `const` / `[N]T`） | `@spin fn`、`@spin for` 仍报 `E0109` |
+| **切片 4（`S3-Spin-4`）** | 切片 1–3 + **`@spin fn<T>` 模板、`@spin for $k in lo..hi` 与 `.spun/` 两阶段管线** | 未来后置特性（`@spin dsl`、`fields_of<T>()` 结构反射、`...T` 变长包展开）继续保持门禁拦截，直至对应提案拍板落地 |
+
+#### 3.6.3 `jrt` 参考执行如何建模与差分验证结果（`M4 #3`）
+`jrt` 从三个正交层面验证编译期求值与 `@spin` 纺纱的正确性，杜绝“编译期求值器自说自话无裁判”：
+1. **模式 I 字典传递建模与双模式差分（`TypeDict.predMask`）**：
+   - 在 [`compiler/src/backend/js/gen.ts`](../../../../compiler/src/backend/js/gen.ts) 的 `dictTmpl` 与 [`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts) 的 `TypeDict` 中增加 `predMask: number`（按具体实参类型静态算出 10 位掩码传入 `__td`）；
+   - 普通泛型函数内的 `@spin if T is P` 在 `jrt` 字典传递模式下编译为 `if ((__td_T.predMask & MASK_P) !== 0)`；测试矩阵对同一泛型函数对比“直接读字典运行”与“手动特化折叠版运行”的返回值与析构计数（验证双模式逐指令等价不变式）。
+2. **`ConstEval` 编译期求值器的运行期 `jrt` 差分裁判（Differential Oracle）**：
+   - 因为每一个 `const fn f(x1, ...)` 同时也是合法的纯运行期 Jenny 函数，`gen.ts` 照常为 `const fn` 生成运行期 JS 函数；
+   - 回归套件对每个 `const fn` 测试用例同时生成 `val a = const { f(args) }`（走编译期 `ConstEval` 折叠为常量字面量）与 `val b = f(args)`（走运行期 `jrt` 逐指令执行），在运行期强断言 **`a == b`**（浮点连符号位与 NaN 位模式比对），使 `jrt` 直接充当 `ConstEval` 的独立精确裁判！
+3. **模式 II `.spun` 实例的 `jrt` 全量运行期校验**：
+   - `.spun/<mod>.spun.jn` 经二次解析后与手写 `FnDecl` 走完全相同的 `gen.ts` 代码生成路径，直接接受 `jrt` 的移动槽位追踪（`READ_MOVED` / `DOUBLE_DROP`）、句柄/围栏运行期借用校验与 `requires`/`ensures` 契约断言检验（已在导出副本原型 `p18` 实测跑通）。
 
 ---
 
-### 3.10 问题 10：文法、属性、诊断码与内建真值源影响
+### 3.7 与 `P-29` `...T`、`P-16` 结构反射的预留接口（问题 9、10）
 
-#### 3.10.1 表面文法（[`next/00_syntax_and_control_flow.md` 附录 A.7](../next/00_syntax_and_control_flow.md#L774-L780) 与 [`compiler/src/grammar/jenny_grammar.spec.ts`](../../../../compiler/src/grammar/jenny_grammar.spec.ts#L1520-L1540)）
-将 `SpinDecl` 与 `SpinExpr` 产生式修订为（解决当年 `DslRule` 悬空问题，用平衡块 `Block` / `TokenTree` 闭合）：
+本提案（选 B）在切片 4 铺好 `.spun` 两阶段管线与 `$` 元变量底座，只预留以下精确挂载槽位、不在本案展开其内部语义：
+1. **对接 [`P-29`](./variadic_type_params_and_tuple_declaration_proposal.md) §4.5 变长类型包 `...T`**：未来开放用户级 `...T` 时，仅对 `@spin fn f<...T>(...)` 放开 `PackGenericParam`，在 `.spun` 纺纱阶段将 `...T` 按调用点元组实参展开为定长形参列表 `p0: T0, p1: T1, ...`，复用 `$i` 元变量索引；普通 `fn` 继续禁止 `...T`。
+2. **对接 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 结构反射**：未来 `P-16 v2` 只需在 `SpinIterable` 中增补 `fields_of<T>()` / `variants_of<T>()` 并在 `PostfixOp` 增补成员拼接 `expr.$f`（在 `.spun` 中直接打印为普通字段访问 `expr.<field_name>`），即可零冲突复用本案 `.spun` 二阶段类型、可见性（`E0519`）与借用检查。
+
+---
+
+### 3.8 文法、关键字、属性与诊断码真值源影响（问题 10）
+
+#### 3.8.1 表面文法增量（[`next/00` 附录 A](../next/00_syntax_and_control_flow.md#L775-L780)）
 
 ```ebnf
-SpinDecl = [ Visibility ] , "@spin" , "fn" , Ident , [ TypeParams ] ,
-           "(" , [ ParamList ] , ")" , "->" , TypeExpr , Block
-         | [ Visibility ] , "@spin" , "dsl" , Ident ,
-           "(" , [ ParamList ] , ")" , [ "->" , TypeExpr ] , Block ;
-SpinExpr = "@spin" , "if" , Expr , Block , [ "else" , ( Block | SpinExpr ) ]
-         | "@spin" , "expr" , Block
-         | "@spin" , TypePath , [ "(" , [ ArgList ] , ")" ] , Block ;   (* @spin <dsl_name>(...) { ... } 块级 DSL 调用 *)
+(* A.2 / A.4 新增 const fn 声明：与 ConstDecl 共享 [Visibility] "const" 前缀，按第 2 记号 "fn" vs Ident LL(2) 消歧 *)
+ConstFnDecl     = [ AttributeList ] , [ Visibility ] , "const" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , "->" , TypeExpr , [ ContractList ] , Block ;
+
+(* A.3 PrimaryExpr 新增内联常量求值块，退役 @spin expr *)
+ConstBlockExpr  = "const" , Block ;
+
+(* A.7 @spin 条件裁剪、模板函数与编译期展开循环 *)
+SpinDecl        = [ AttributeList ] , [ Visibility ] , "@spin" , "fn" , Ident , [ TypeParams ] ,
+                  "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] , [ ContractList ] , Block
+                | "@spin" , "if" , Expr , TopDeclBlock , [ "else" , ( TopDeclBlock | SpinDecl ) ] ;
+TopDeclBlock    = "{" , { TopLevelItem } , "}" ;
+
+SpinExpr        = "@spin" , "if" , Expr , Block , [ "else" , ( Block | SpinExpr ) ]
+                | "@spin" , "for" , MetaIdent , "in" , Expr , Block ;
+
+(* A.8 词法新增编译期元变量标识符：仅在 @spin for 绑定与体内合法 *)
+MetaIdent       = "$" , Ident ;
 ```
 
-> 注：当 `@spin <dsl_name>(...) { ... }` 的花括号内部采用自定义声明式记号时，词法器按标准 Token 扫描，解析器在 `@spin <dsl_name>` 语境下按平衡花括号 `{ ... }` 捕获为 `DslBlock`（`TokenTree` 序列），不再遗留悬空的未定义非终结符 `DslRule`。
+- **`@spin` 后的保留上下文词规则（回应 `DM2`）**：`@spin` 之后紧跟的标识符位置封闭保留给语言元编程引导词（当前有效：`fn`、`if`、`for`；历史退役提示：`expr`；未来预留：`dsl`），不允许将普通标识符紧跟在 `@spin` 后。
 
-#### 3.10.2 属性登记表（[`next/09_attributes_registry.md` §1.1](../next/09_attributes_registry.md#L25-L45)）
-- `@spin` 维持为元编程语法前缀（走 `SpinDecl` / `SpinExpr`），不走普通 `Attribute` 表。
-
-#### 3.10.3 诊断码设计（见 §8 裁定项 3）
-- 复用现行 `E0344_NON_CONST_EXPR` 报告 `@spin if` 条件非常量、`@spin expr` 捕获运行期局部变量、普通泛型函数内误用非内建谓词或违反“具体类型可达律”；
-- 建议新增 **`E0355_SPIN_EVAL_ERROR`** 报告 `@spin fn` / `@spin dsl` 体内出现非纯操作（I/O、堆分配）、编译期求值超出递归深度（128）/步数上限（100,000）或编译期算术除零/溢出（备选：零新增码，全部复用 `E0344`）。
+#### 3.8.2 属性与诊断码影响
+- **[`next/09_attributes_registry.md`](../next/09_attributes_registry.md#L35)**：`@spin` 保持为“保留名”（元编程语法前缀，不入普通 `Attribute` 表）。
+- **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
+  - 扩充现行 `E0344_NON_CONST_EXPR`：覆盖 `const { ... }` 捕获运行期变量、`@spin if` 非法条件谓词、普通泛型内误写 `T is ConcreteType / UserTrait` 或转发未知 `U` 给 `@spin fn`；
+  - 建议新增 **`SPIN_EVAL_ERROR`**（合入时由 `next/08` 分配 `E03xx` 下一空号，不预占号）：报告 `const fn` 纯度违例（含外部效果、堆分配、违反 `struct invariant`）、`const` 求值超步数/递归深度上限、`@spin fn` / `@spin for` 超展开上限、`@spin for` 内违禁 `break`/`continue`、以及 `pub @spin fn` 定义处引用模块私有项（备选：零新增码，并入 `E0344` / `E0504`）。
 
 ---
 
-## 4. 正反例表（含现行编译器 + `jrt` 实测对照）
+## 4. 正反例表（26 个探针：现行实测 + 导出副本原型实测 + 目标推导）
 
-全部 18 个探针位于 [`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md)，原始实测输出见 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)。
+全部探针与脚本位于 [`docs/tests/2026-11-17_p30_spin_probes/`](../../../tests/2026-11-17_p30_spin_probes/README.md)，现行实测见 [`results_current.txt`](../../../tests/2026-11-17_p30_spin_probes/results_current.txt)，导出副本原型实测见 [`results_proto_spun.txt`](../../../tests/2026-11-17_p30_spin_probes/results_proto_spun.txt)。
 
-| 编号 | 探针文件与场景 | 核心代码片段 | 现行编译器（`check`）与 `jrt`（`run`）**实测表现** | `P-30` 拍板后**目标表现（推导）** |
+| 编号 | 探针文件与场景 | 核心代码片段 | 现行编译器（`S2.2`）与 `jrt` **实测** | `P-30 v2` 落地后表现（标注**原型实测**或**推导**） |
 | :--- | :--- | :--- | :--- | :--- |
-| **P01**（正例） | [`p01_spin_if_expr_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p01_spin_if_expr_pos.jn)<br>值位置 `@spin if` | `val x: i32 = @spin if true { 10 } else { 20 }`<br>`return x` | **实测**：`check` 拒绝 `[E0348_TYPE_NOT_PROVABLE]`；`jrt` 报 `UNSUPPORTED: 表达式 SpinExpr` | **推导**：`check` 接受，编译期折叠为 `10`，`jrt` 返回 `10` |
-| **P02**（正例） | [`p02_spin_if_stmt_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p02_spin_if_stmt_pos.jn)<br>块尾语句位置 `@spin if` | `@spin if true { return 11 } else { return 22 }` | **实测**：`check` 拒绝 `[E0336_MISSING_EXPLICIT_RETURN]`；`jrt` 报 `UNSUPPORTED: 表达式 SpinExpr` | **推导**：`check` 接受，折叠为 `return 11`，`jrt` 返回 `11` |
-| **P02b**（正例） | [`p02b_spin_if_stmt_ice.jn`](../../../tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn)<br>非块尾语句位置 `@spin if` | `var x: i32 = 0`<br>`@spin if true { x = 11 } else { x = 22 }`<br>`return x` | **实测**：`check` 触发**编译器内部错误（ICE）** `TyCoverageError: 3 个值位置的表达式没有类型` | **推导**：`check` 接受（完整标定两分支 `ty`），折叠后 `jrt` 返回 `11` |
-| **P03**（反例） | [`p03_spin_if_branch_type_mismatch_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn)<br>`@spin if` 两分支类型不同 | `val x: i32 = @spin if true { 42 } else { "hello" }` | **实测**：`check` 误报 `[E0348_TYPE_NOT_PROVABLE]` | **推导**：`check` 因 Dual-Branch Sema 在 `else` 分支报 `[E0345_TYPE_MISMATCH]` |
-| **P04**（反例） | [`p04_spin_if_unselected_branch_err_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn)<br>`@spin if` 未选中分支含错误 | `val x: i32 = @spin if true { 42 } else { undeclared_ident + "bad" }` | **实测**：`check` 拒绝 `[E0347_UNDECLARED_NAME]` | **推导**：`check` 拒绝 `[E0347]` 及 `[E0345]`（死分支错误不逃逸） |
-| **P05**（正例） | [`p05_spin_if_generic_intrinsic_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn)<br>普通泛型内 `@spin if T is TrivialCopy` | `pub fn classify<T>(x: T) -> i32 {`<br>`  @spin if T is TrivialCopy { return 1 } ...`<br>`}` | **实测**：`check` 拒绝 `[E0347] T 是类型，不是值` 及 `[E0336]` | **推导**：`check` 接受；`classify<i32>(100)` 在单态化与字典传递模式下均返回 `1` |
-| **P06**（反例） | [`p06_spin_if_generic_user_trait_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn)<br>普通泛型内无约束 `T is MyTrait` | `pub fn bad_dispatch<T>(x: T) -> i32 {`<br>`  @spin if T is MyTrait { return x.tag() } else { return 0 }`<br>`}` | **实测**：`check` 拒绝 `[E0347] T 是类型，不是值` 及 `[E0336]` | **推导**：普通 `fn` 内拒绝并报 `[E0344]` / `[E0339]`（提示加 `T: MyTrait` 约束或改标为 `@spin fn` 走 `.spun` 两阶段实例化） |
-| **P07**（正例） | [`p07_spin_if_platform_cfg_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07_spin_if_platform_cfg_pos.jn)<br>平台与配置谓词查询 | `val bits: i32 = @spin if spin.target_arch == "x86_64" { 64 } else { 32 }` | **实测**：`check` 拒绝 `[E0347] 名字 spin 未声明` | **推导**：`check` 接受，在 x86_64 目标上折叠为 `64` |
-| **P08**（正例） | [`p08_spin_expr_basic_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn)<br>`@spin expr` 编译期块求值 | `val x: i32 = @spin expr { val a: i32 = 6; val b: i32 = 7; a * b }` | **实测**：`check` 拒绝 `[E0348_TYPE_NOT_PROVABLE]` | **推导**：`check` 接受，折叠为 `42`，`jrt` 返回 `42` |
-| **P09**（正例） | [`p09_spin_fn_pure_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p09_spin_fn_pure_pos.jn)<br>`@spin fn` 纯递归函数求值 | `@spin fn fib(n: i32) -> i32 { ... }`<br>`val x: i32 = @spin expr { fib(10) }` | **实测**：`check` 报 7 处 `[E0347_UNDECLARED_NAME]`（形参 `n` 与 `fib` 未注册） | **推导**：`check` 接受，编译期求得 `fib(10) = 55`，`jrt` 返回 `55` |
-| **P10**（反例） | [`p10_spin_fn_recursion_limit_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn)<br>`@spin fn` 递归超上限 | `@spin fn inf(n: i64) -> i64 { return inf(n + 1) }`<br>`val x: i64 = @spin expr { inf(0) }` | **实测**：`check` 因未绑定名字报 `[E0347]` | **推导**：`check` 在递归深度达 `128` 层时中止并报 `[E0355]`（或 `[E0344]`） |
-| **P11**（反例） | [`p11_spin_fn_side_effect_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn)<br>`@spin fn` 含 I/O 副作用与堆分配 | `@spin fn impure_io(x: i32) -> i32 { io.println("..."); return x }`<br>`@spin fn impure_alloc(x: i32) -> heap i32 { return new heap 1 }` | **实测**：`check` 报 `[E0347, E0312]`，未查纯度 | **推导**：`check` 拒绝，报 `[E0355]`（禁止 `io` 效果与 `new heap` 分配） |
-| **P12**（正例） | [`p12_spin_const_and_array_len_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn)<br>用于 `const` 与固定长数组 `[N]T` | `const BUF_LEN: usize = @spin expr { calc_size(2) }`<br>`pub struct Packet { pub data: [BUF_LEN]i32 }` | **实测**：`check` 拒绝 `[E0347, E0344_NON_CONST_EXPR]` | **推导**：`check` 接受，`BUF_LEN = 8`，`[BUF_LEN]i32` 定型为 `[8]i32`，`jrt` 返回 `1` |
-| **P13**（反例） | [`p13_spin_in_jni_blueprint_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn)<br>`.jni` 蓝图中写 `@spin fn` 体与 `@spin expr` | `.jni` 的 `jenny_decl` 段含 `@spin fn bad(...) { ... }` 与 `pub const C: i32 = @spin expr { 1 + 2 }` | **实测**：`check` 拒绝 `[E0347, E0344]` | **推导**：`check` 拒绝 `.jni` 中带函数体的 `@spin fn` 与 `@spin expr` 块 |
-| **P14a**（正例） | [`p14a_pub_spin_fn_syntax.jn`](../../../tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn)<br>`pub @spin fn` 顶层可见性修饰 | `pub @spin fn exported_add(a: i32, b: i32) -> i32 { return a + b }` | **实测**：解析器丢弃 `pub`；`check` 报 `[E0347]` | **推导**：解析器保留 `vis: "pub"`，`check` 接受 |
-| **P14b**（反例/边界） | [`p14b_spin_fn_cross_module.jn`](../../../tests/2026-11-17_p30_spin_probes/p14b_spin_fn_cross_module.jn)<br>跨模块调私有 `@spin fn` | `util/meta.jn` 定义私有 `@spin fn helper`，`main.jn` 调 `meta.helper(21)` | **实测**：`check` 拒绝 `[E0347_UNDECLARED_NAME]` | **推导**：私有 `@spin fn` 跨模块不可见报 `[E0347]`；标为 `pub @spin fn` 后跨模块可调用 |
-| **P15**（反例） | [`p15_spin_if_ownership_sigma_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn)<br>`@spin if` 分支内消耗线性资源后继续使用 | `val p: heap Boxed = new heap Boxed { v: 42 }`<br>`@spin if true { val a: i32 = consume(own p) } else { ... }`<br>`return p.v` | **实测**：`check` 触发**编译器内部错误（ICE）** `TyCoverageError` | **推导**：`check` 无 ICE，在 `return p.v` 处准确报 `[E0201_USE_AFTER_MOVE]` |
-| **P16**（反例） | [`p16_spin_fn_non_const_arg_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn)<br>`@spin expr` 捕获运行期变量 | `pub fn compute(rt_arg: i32) -> i32 {`<br>`  val y: i32 = @spin expr { double_it(rt_arg) } ...`<br>`}` | **实测**：`check` 因 `double_it` 未注册报 `[E0347]` | **推导**：`check` 在 `rt_arg` 处报 `[E0344_NON_CONST_EXPR]` |
-| **P17**（正例） | [`p17_spin_dsl_two_phase.jn`](../../../tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn)<br>`@spin dsl` 两阶段解析与 `.spun` 落盘 | `@spin dsl fsm(name: Ident) { ... }`<br>及具体调用点生成 `.spun` 实例 | **实测**：`parse` 拒绝 `[E0105]`（`@spin` 后期望 `fn`） | **推导**：阶段 1 解析 `SpinDslDecl`；有具体实例化时运行 DSL 落盘 `.spun/<mod>.spun.jn`；阶段 2 二次解析 `.spun` 实例函数并通过全量检查与 `jrt` 运行 |
+| **P01**（正例） | [`p01_spin_if_expr_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p01_spin_if_expr_pos.jn)<br>值位置常量 `@spin if` | `val x: i32 = @spin if true { 10 } else { 20 }` | **实测**：`check` 拒 `[E0348]`；`jrt` 报 `UNSUPPORTED` | **推导**：`resolver` 前折叠为 `10`，`check` 接受，`jrt` 返回 `10` |
+| **P02**（正例） | [`p02_spin_if_stmt_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p02_spin_if_stmt_pos.jn)<br>块尾语句位 `@spin if` | `@spin if true { return 11 } else { return 22 }` | **实测**：`check` 拒 `[E0336]`；`jrt` 报 `UNSUPPORTED` | **推导**：折叠为 `return 11`，`check` 接受，`jrt` 返回 `11` |
+| **P02b**（正例） | [`p02b_spin_if_stmt_ice.jn`](../../../tests/2026-11-17_p30_spin_probes/p02b_spin_if_stmt_ice.jn)<br>非块尾语句位 `@spin if` | `var x: i32 = 0`<br>`@spin if true { x = 11 } else { x = 22 }` | **实测**：触发 **`TyCoverageError` ICE** | **推导**：消除 ICE，`check` 接受，`jrt` 返回 `11` |
+| **P03**（反例） | [`p03_spin_if_branch_type_mismatch_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p03_spin_if_branch_type_mismatch_neg.jn)<br>双检值位分支类型不符 | `@spin if T is TrivialCopy { 42 } else { "hello" }`（原探针为常量条件对照） | **实测**：`check` 报 `[E0348]` | **推导**：类型谓词双检下报 `[E0345]`；纯静态条件裁剪后按选中分支类型核对去向 |
+| **P04**（反例） | [`p04_spin_if_unselected_branch_err_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p04_spin_if_unselected_branch_err_neg.jn)<br>未选中分支含未声明名 | `val x: i32 = @spin if true { 42 } else { undeclared_ident + "bad" }` | **实测**：`check` 拒 `[E0347]` | **推导**：纯静态条件（第一类）在 `resolver` 前裁去死分支故不报 `E0347`（见 `p07b`）；泛型 `T is P`（第二类）两分支全检仍报 `[E0347]` |
+| **P05**（正例） | [`p05_spin_if_generic_intrinsic_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p05_spin_if_generic_intrinsic_pos.jn)<br>普通泛型 `@spin if T is TrivialCopy` | `pub fn classify<T>(x: T) -> i32 { @spin if T is TrivialCopy { return 1 } ... }` | **实测**：`check` 拒 `[E0347, E0336]` | **推导**：`check` 接受；`jrt` 读 `TypeDict.predMask` 与单态化均返回 `1` |
+| **P06**（反例） | [`p06_spin_if_generic_user_trait_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p06_spin_if_generic_user_trait_neg.jn)<br>普通泛型无约束 `T is MyTrait` | `pub fn bad_dispatch<T>(x: T) -> i32 { @spin if T is MyTrait { return x.tag() } ... }` | **实测**：`check` 拒 `[E0347, E0336]` | **推导**：普通 `fn` 内拒绝报 `[E0344]`（提示加 `T: MyTrait` 约束或改标 `@spin fn`） |
+| **P07**（正例） | [`p07_spin_if_platform_cfg_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07_spin_if_platform_cfg_pos.jn)<br>`spin.target_arch` 查询 | `val bits: i32 = @spin if spin.target_arch == "x86_64" { 64 } else { 32 }` | **实测**：`check` 拒 `[E0347] 名字 spin 未声明` | **推导**：x86_64 目标上 `resolver` 前折叠为 `64`，`jrt` 返回 `64` |
+| **P07b**（正例） | [`p07b_spin_if_cross_platform_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07b_spin_if_cross_platform_pos.jn)<br>`M2` 跨平台分支引不存在模块 | `@spin if spin.target_os == "windows" { return win_api.current_codepage() } else { return posix_only.nonexistent_syscall() }` | **实测**：`check` 拒 `[E0347]`（报 `spin` 与 `posix_only` 未声明）及 `[E0336]` | **原型实测**：`resolver` 前裁去 `else`，`check` 零诊断通过（含 `E36`），`jrt` 运行返回 `65001` |
+| **P07c**（正例） | [`p07c_spin_if_top_level_decl_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p07c_spin_if_top_level_decl_pos.jn)<br>顶层声明位 `@spin if` | `@spin if spin.target_os == "windows" { fn platform_sep() -> i32 { return 92 } } else { ... }` | **实测**：`parse` 拒 `[E0105]` 且两分支穿透触发 `[E0317]` 重名 | **原型实测**：顶层透明注入选中分支声明，`check` 零诊断通过，`jrt` 返回 `92` |
+| **P07d**（反例） | [`p07d_spin_if_platform_syntax_err_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p07d_spin_if_platform_syntax_err_neg.jn)<br>`M2` 跨平台死分支语法错误 | `@spin if spin.target_os == "windows" { return 1 } else { val = ; }` | **实测**：`parse` 拒 `[E0105]` | **原型实测**：死分支仍过 Parser，第 1 阶段直接报 `[E0105]` 拦截语法腐烂 |
+| **P08**（退役反例） | [`p08_spin_expr_basic_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p08_spin_expr_basic_pos.jn)<br>旧 `@spin expr` 写法 | `val x: i32 = @spin expr { ... }` | **实测**：`check` 拒 `[E0348]` | **推导**：`v2` 退役 `@spin expr`，解析报诊断提示改为 `const { ... }` |
+| **P08b**（正例） | [`p08b_const_fn_and_const_block_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p08b_const_fn_and_const_block_pos.jn)<br>`const fn` 与 `const { ... }` | `const fn fib(n: i32) -> i32 { ... }`<br>`const BUF_LEN: isize = fib(6).as<isize>()`<br>`val inline_c: i32 = const { fib(10) }` | **实测**：`parse` 拒 `[E0105]`（`期望 const 常量名，得到 fn`；`期望表达式，得到 const`） | **推导**：`BUF_LEN = 8`、`inline_c = 55`，`check` 接受，且 `jrt` 差分验证 `const { fib(10) } == fib(10)` 返回 `56` |
+| **P09**（历史对照） | [`p09_spin_fn_pure_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p09_spin_fn_pure_pos.jn)<br>`v1` `@spin fn` 算常量 | `@spin fn fib(n: i32) -> i32` + `@spin expr { fib(10) }` | **实测**：`check` 报 7 处 `[E0347]` | **推导**：`v2` 迁移为 `p08b` 的 `const fn` + `const { ... }` |
+| **P10**（反例） | [`p10_spin_fn_recursion_limit_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p10_spin_fn_recursion_limit_neg.jn)<br>编译期递归超上限 | `const fn inf(n: i64) -> i64 { return inf(n + 1) }`（原探针作 `@spin fn`） | **实测**：`check` 报 `[E0347]` | **推导**：`ConstEval` 达深度上限 `128` 中止并报 `[SPIN_EVAL_ERROR]` |
+| **P11**（反例） | [`p11_spin_fn_side_effect_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p11_spin_fn_side_effect_neg.jn)<br>编译期纯函数含 I/O 或堆分配 | 函数体内调 `io.println` 或 `new heap 1` | **实测**：`check` 报 `[E0347, E0312]` | **推导**：定义处纯度检查拒绝并报 `[SPIN_EVAL_ERROR]` |
+| **P12**（正例） | [`p12_spin_const_and_array_len_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p12_spin_const_and_array_len_pos.jn)<br>用于 `const` 与 `[N]T` 长度 | `const BUF_LEN: usize = calc_size(2)`，`pub data: [BUF_LEN]i32` | **实测**：`check` 拒 `[E0347, E0344]` | **推导**：`ConstEval` 求得 `BUF_LEN = 8`，`[8]i32` 定型通过 |
+| **P13**（反例） | [`p13_spin_in_jni_blueprint_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p13_spin_in_jni_blueprint_neg.jn)<br>`.jni` 写函数体或求值块 | `.jni` 的 `jenny_decl` 含带体 `@spin fn` | **实测**：`check` 拒 `[E0347, E0344]` | **推导**：蓝图语法检查拒绝 `.jni` 中的函数体、`@spin if` 与 `const { ... }` |
+| **P14a**（正例） | [`p14a_pub_spin_fn_syntax.jn`](../../../tests/2026-11-17_p30_spin_probes/p14a_pub_spin_fn_syntax.jn)<br>`pub @spin fn` 可见性语法 | `pub @spin fn exported_add...` | **实测**：解析器丢弃 `pub`；`check` 报 `[E0347]` | **原型实测（解析）+ 推导**：`parseAtDecl` 保留 `vis: "pub"`，通过检查 |
+| **P14b**（反例） | [`p14b_spin_fn_cross_module.jn`](../../../tests/2026-11-17_p30_spin_probes/p14b_spin_fn_cross_module.jn)<br>跨模块调私有 `@spin fn` | `util/meta.jn` 私有 `@spin fn helper`，`main.jn` 调 `meta.helper(21)` | **实测**：`check` 拒 `[E0347]` | **推导**：私有 `@spin fn` 跨模块不可见报 `[E0347]`；标 `pub` 并在 `.jni` 声明签名后跨模块可实例化 |
+| **P15**（反例） | [`p15_spin_if_ownership_sigma_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p15_spin_if_ownership_sigma_neg.jn)<br>`@spin if` 内移走资源后复用 | `@spin if true { val a = consume(own p) } ... return p.v` | **实测**：触发 **`TyCoverageError` ICE** | **推导**：无 ICE，在 `return p.v` 准确报 `[E0201_USE_AFTER_OWN]` |
+| **P16**（反例） | [`p16_spin_fn_non_const_arg_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p16_spin_fn_non_const_arg_neg.jn)<br>内联求值块捕获运行期形参 | `fn compute(rt_arg: i32) { val y = const { double_it(rt_arg) } }` | **实测**：`check` 报 `[E0347]` | **推导**：捕获屏障拦截 `rt_arg`，报 `[E0344_NON_CONST_EXPR]` |
+| **P17**（反例/暂缓） | [`p17_spin_dsl_two_phase.jn`](../../../tests/2026-11-17_p30_spin_probes/p17_spin_dsl_two_phase.jn)<br>暂缓项 `@spin dsl` 声明与调用 | `@spin dsl fsm(...)` + `@spin fsm(InvoiceFsm) { ... }` | **实测**：`parse` 拒 `[E0105]` | **原型实测 + 推导**：本版不做 `@spin dsl`，维持解析拒绝（或 `E0109` 门禁） |
+| **P18**（正例） | [`p18_spin_template_two_phase_pos.jn`](../../../tests/2026-11-17_p30_spin_probes/p18_spin_template_two_phase_pos.jn)<br>`@spin fn<T>` + `T is i32` + `@spin for $i` | `@spin fn sum4_or_zero<T>(arr: [4]T) -> i32` 含 `@spin if T is i32` 与 `@spin for $i in 0..4`，以 `[4]i32` 和 `[4]bool` 调用 | **实测**：词法拒 `"$"`，解析拒 `<T>` 与 `@spin for`，报 `[E0105, E0347]` | **原型实测**：纺出 `.spun/p18_spin_template_two_phase_pos.spun.jn` 两个实例函数，二次解析后全量 `check` 零诊断通过（含 `E36`），`jrt` 运行返回 `100` |
+| **P18b**（反例） | [`p18b_spin_template_spun_err_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p18b_spin_template_spun_err_neg.jn)<br>`.spun` 实例二次移动线性值 | `@spin fn bad_double_use<T>(own x: T)` 以 `heap Boxed` 调用，体内两次 `sink(own x)` | **实测**：解析拒 `<T>`，报 `[E0105, E0347]` | **原型实测**：纺出 `.spun` 后由现行 `ownership_checker` 捕获 `[E0201_USE_AFTER_OWN]`，同时输出 `.spun:5` + 模板行 `:12` + 调用点 `:20` 三段位置 |
+| **P19**（反例） | [`p19_spin_for_break_neg.jn`](../../../tests/2026-11-17_p30_spin_probes/p19_spin_for_break_neg.jn)<br>`@spin for` 内写 `break` | `while i < 1 { @spin for $k in 0..4 { if i == $k { break } } }` | **实测**：词法拒 `"$"`，报 `[E0105]` | **原型实测**：第 1 阶段静态屏障直接拒绝 `break`（防展开后静默跳出外层 `while`） |
 
 ---
 
 ## 5. 落地触点清单（Touchpoint Checklist）
 
 ### 5.1 规范卷触点
-1. **[`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)**：
-   - **§3.6（第 302–304 行）**：扩充为 `@spin` 双模式完整规范（模式 I 内联折叠 `@spin if` / `@spin expr` / 纯值 `@spin fn`；模式 II 两阶段 `.spun/` 实例化落盘与二次解析 `@spin dsl` / `@spin` 模板函数）；
-   - **附录 A.7（第 774–780 行）**：更新 `SpinDecl`（补齐 `[ Visibility ]`、`[ TypeParams ]` 及 `@spin dsl` 分支）与 `SpinExpr`（补齐 `else @spin if` 与 `@spin <dsl_name>` 块调用）；
-   - **附录 B.2 第 6 条（第 815 行）**：将原“裁撤 `@spin dsl`”更正为“由 `P-30` 采用两阶段解析 + `.spun` 实例化落盘 + 二次解析架构闭环”。
-2. **[`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)**：
-   - **§2.2、§3.2、§4.1、§4.2**：明确普通运行期泛型函数内 `@spin if T is <IntrinsicPredicate>` 的定义处双分支检查与 `JnTypeDict.pred_mask` 对接，以及模式 II `@spin` 模板函数按具体类型两阶段生成 `.spun` 实例函数的分界（具体类型可达律）。
-3. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)**：
-   - **§2**：明确 `.jni` 蓝图与 `.jn` / `.spun` 的配对规则（公开契约签名在 `.jni`，`.spun` 仅承载生成实现体或模块内部辅助声明）。
-4. **[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
-   - 按 §8 裁定项 3 更新 `E0344` 说明或登记 `E0355_SPIN_EVAL_ERROR`。
-5. **[`docs/design/specs/tests/regression_catalog.md`](../tests/regression_catalog.md)**：
-   - 新增 `@spin if`、`@spin expr`、`@spin fn`、`@spin dsl` 的正反例回归条目。
+1. **新建 [`docs/design/specs/next/11_comptime_and_spin.md`](../next/)（待拍板创建）**：承载 `const fn` / `const { ... }`、两类 `@spin if`、`@spin fn<T>` 模板、`$` 元变量与 `@spin for $k`、`.spun/` 生命周期及跨包第三平面规则，并在 [`docs/design/specs/README.md`](../README.md) §2 登记。
+2. **[`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)**：
+   - **§3.6（第 302–304 行）**：改为导览并指向 `next/11`，注明 `@spin expr` 退役改归 `const { ... }`；
+   - **附录 A.2 / A.3 / A.7 / A.8（第 775–790 行）**：更新 `ConstFnDecl`、`ConstBlockExpr`、`SpinDecl`（补 `[Visibility]`、`[TypeParams]`、顶层 `@spin if`）、`SpinExpr`（补 `else @spin if`、`@spin for $k`）与 `MetaIdent`；
+   - **附录 B.2 第 6 条（第 819 行）**：补注 `@spin dsl` 经 2026-11-17 用户重评后暂缓留待后续独立提案。
+3. **[`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)**：
+   - **§3.2（第 396–415 行）**：在十元组 `JnTypeDict` 登记 `pred_mask: u32`，写明不影响 `type_id`（§2.2）；
+   - **§3.3、§4.1（第 498 行）、§4.2（第 566–579 行）**：写明普通泛型 `fn<T>` 仅接 10 项闭合内建谓词（定义处双检），无约束模板走 `next/11` `@spin fn<T>` $\rightarrow$ `.spun/`。
+4. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)**：
+   - **§2、§4.3（第 69 行）**：补充 `.jni` 声明无体 `pub const fn` / `pub @spin fn<T>` 签名、禁止在 `.jni` 写 `@spin if` / `const { ... }`、第三平面携带模板 AST、以及 `.spun/` 不入版本库规则。
+5. **[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)** & **[`next/09_attributes_registry.md`](../next/09_attributes_registry.md#L35)**：
+   - `next/08` 更新 `E0344` 说明并按裁定分配 `SPIN_EVAL_ERROR`；`next/09` 第 35 行更新 `@spin` 保留名摘要。
+6. **[`docs/design/specs/tests/regression_catalog.md`](../tests/regression_catalog.md)**：补齐 `const fn` / `const {}` / `@spin if` / `@spin fn` / `@spin for $k` 正反例条目。
 
-### 5.2 单一真值源与同步工具触点
-1. **[`compiler/src/grammar/jenny_grammar.spec.ts`](../../../../compiler/src/grammar/jenny_grammar.spec.ts#L1520-L1540)**：更新 `SpinDecl` 与 `SpinExpr` 产生式，运行 `ebnf-sync`；
-2. **[`compiler/src/grammar/production_probes.ts`](../../../../compiler/src/grammar/production_probes.ts#L69)**：同步验证 `SpinDecl` / `SpinExpr` 产生式探针；
-3. **[`compiler/src/diagnostics/registry.gen.ts`](../../../../compiler/src/diagnostics/registry.gen.ts)**：若新增诊断码，经 `diag-sync` 自动生成。
+### 5.2 单一真值源与生成物触点
+1. `compiler/src/grammar/jenny_grammar.spec.ts`、`compiler/GRAMMAR_CHECKLIST.md`、`compiler/src/syntax/index.gen.ts`：由 `next/00` 经 `grammar-sync` 生成；
+2. `compiler/src/diagnostics/registry.gen.ts`：由 `next/08` 经 `diag-sync` 生成；
+3. `compiler/src/attributes/` 生成物：由 `next/09` 经 `attr-sync` 校验。
 
 ### 5.3 编译器与 `jrt` 实现触点
-1. **AST 与前端第一阶段解析**：
-   - [`compiler/src/frontend/surface_ast.ts:426-434, 796-803`](../../../../compiler/src/frontend/surface_ast.ts#L426-L434) 与 [`compiler/src/core/ast.ts:630-638, 986-993`](../../../../compiler/src/core/ast.ts#L630-L638)：为 `SpinFnDecl` 增加 `vis`、`typeParams`；新增 `SpinDslDecl` 与 `SpinExpr(form: "dsl")`；
-   - [`compiler/src/syntax/spin_meta/index.ts:22-87`](../../../../compiler/src/syntax/spin_meta/index.ts#L22-L87)：支持 `pub`/`pkg`、`[TypeParams]`、`@spin dsl`（块体按平衡 `{ ... }` 收集 `TokenTree` 或 AST）与 `else @spin if`。
-2. **两阶段 `.spun` 展开驱动与第二阶段二次解析**：
-   - [`compiler/src/check_file.ts`](../../../../compiler/src/check_file.ts) 与 [`compiler/src/backend/js/run.ts`](../../../../compiler/src/backend/js/run.ts)：在初遍解析后扫描具体 `@spin dsl` / `@spin` 模板实例化点，执行 `spin_eval` 生成 `.spun/<module>.spun.jn`，再调用 `lex` + `parseTokens` 二次解析 `.spun` 实例函数并合入模块 AST。
-3. **名字解析、类型检查与编译期求值**：
-   - [`compiler/src/resolve/resolver.ts`](../../../../compiler/src/resolve/resolver.ts) 与 [`compiler/src/resolve/module_paths.ts`](../../../../compiler/src/resolve/module_paths.ts)：接通 `SpinFnDecl` / `SpinDslDecl` 作用域与跨模块导出；支持 `T is <IntrinsicPredicate>`；
-   - [`compiler/src/verify/decl_check.ts`](../../../../compiler/src/verify/decl_check.ts)：支持 `SpinExpr` 定型（消除 `TyCoverageError` ICE）、`@spin if` 双分支检查、以及与 `evalConstVal` 合流的 `SpinEval` 解释器（128 层深度、100,000 步预算）。
-4. **借用检查与 `jrt` 后端**：
-   - [`compiler/src/verify/borrow_cfg/build.ts:742-747`](../../../../compiler/src/verify/borrow_cfg/build.ts#L742-L747) 与 [`compiler/src/verify/ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts)：在 `T is TrivialCopy` / `SharedValue` 分支内精化 `T` 的复制语义；
-   - [`compiler/src/backend/js/gen.ts`](../../../../compiler/src/backend/js/gen.ts) 与 [`compiler/runtime/jrt.ts`](../../../../compiler/runtime/jrt.ts)：支持内联 `SpinExpr` 代码生成；`.spun` 二次解析出的具体实例函数直接走现有 `FnDecl` 生成路径，零特判。
+1. **词法、解析与门禁（`lexer.ts`、`surface_ast.ts`、`core/ast.ts`、`spin_meta/index.ts`、`core_decl/index.ts`、`expr_core/index.ts`、`feature_gate.ts`）**：支持 `$ident`、`const fn`、`const { ... }`、`SpinDecl`（`vis`、`typeParams`、顶层 `@spin if`）、`@spin for $k`，按 §3.6.2 分片切换 `E0109` 门禁。
+2. **阶段 1 平台裁剪与阶段 2 `.spun` 纺纱器（新增 `sema/spin_weaver.ts`，接入 `sema/check.ts`）**：
+   - 在 `resolveModule` 前裁剪静态/平台 `@spin if`；
+   - 在 `checkDeclRules` 后、`buildBorrowCfg` / `checkOwnership` / `inferEffects` **之前**执行 `.spun` 队列纺纱（复用 `coreCall.inst.call.dictArgs` 与 [`ast_printer.ts`](../../../../compiler/src/frontend/ast_printer.ts) `printModule`），二次解析并重绑调用点与函数作值点；`ty_coverage.ts` 跳过未实例化 `SpinFnDecl` 原体；全部状态挂局部上下文（守 `E37` `state_reset.ts`）。
+3. **检查器与 `ConstEval`（`resolver.ts`、`decl_check.ts`、`ownership_checker.ts`）**：
+   - `resolver.ts` 识别 `T is <IntrinsicPredicate>`、登记 `SpinFnDecl` / `ConstFnDecl` 作用域、校验 `pub @spin fn` 定义处自包含性与实参成员可见性；
+   - `decl_check.ts` 升级 `evalConstVal` 为 `ConstEval`（装入依赖 `.jn` 实现体、强校验 `struct invariant`、深度 128 / 步数 $10^6$）；
+   - `ownership_checker.ts` 在普通泛型 `T is TrivialCopy / SharedValue` 分支内精化复制语义。
+4. **`jrt` 后端与差分测试（`backend/js/gen.ts`、`runtime/jrt.ts`）**：`TypeDict` 增加 `predMask`；接入 `const { f(x) } == f(x)` 运行期差分套件。
 
 ---
 
-## 6. 实施拆分（Implementation Staging）
+## 6. 实施拆分（Implementation Staging & Gate Plan）
 
-建议拍板后分 **4 个递进实施切片** 推进：
+前置：`D166` 先为现行未实现的 `SpinDecl` / `SpinExpr` 补齐 `E0109` 门禁。本提案拍板后分 **4 个独立可验收切片** 递进放开：
 
-| 切片编号 | 切片目标 | 覆盖范围与准出标准 |
-| :--- | :--- | :--- |
-| **切片 S3-Spin-1**<br>（文法、名字解析与语句位 ICE 修复 + `@spin if` 基础与平台谓词） | 打通 `SpinDecl` / `SpinExpr` 前端到检查器主干，消除 `TyCoverageError` ICE，落地非泛型 `@spin if` 与 `spin.*` 平台/配置谓词 | 1. 补齐 `SpinDecl` 的 `pub`/`pkg` 与泛型参数解析，以及 `else @spin if`；<br>2. `resolver.ts` 完整接通 `SpinFnDecl` 与 `SpinExpr`；<br>3. `decl_check.ts` 与 `gen.ts` 支持 `@spin if` 双分支检查与静态折叠；<br>4. 探针 `p01`、`p02`、`p02b`、`p03`、`p04`、`p07`、`p14a`、`p15` 全部达到目标表现。 |
-| **切片 S3-Spin-2**<br>（普通泛型 `@spin if T is <IntrinsicPredicate>` 与 `JnTypeDict` 对接） | 落地 [`next/01` §4.1–§4.2](../next/01_traits_and_generics.md#L490-L577) 的泛型内建谓词分派与所有权环境精化 | 1. `resolver.ts` 与 `decl_check.ts` 识别 `T is <IntrinsicPredicate>`（10 项闭合集），在普通 `fn` 内拦截 `T is UserTrait`；<br>2. `ownership_checker.ts` 在 `T is TrivialCopy` / `SharedValue` 的 `then` 分支精化 `T` 的复制语义；<br>3. `gen.ts` 与 `jrt` 字典传递模式支持读取类型字典谓词；<br>4. 探针 `p05`、`p06` 达到目标表现。 |
-| **切片 S3-Spin-3**<br>（`@spin expr` 与纯值 `@spin fn` 编译期解释器及 `const` 合流） | 落地编译期纯函数与块求值引擎，打通 `const` 与 `[N]T` 数组长度 | 1. 实现带 128 层深度与 100,000 步预算的 `spin_eval` 解释器，并与 `evalConstVal` 合流；<br>2. 校验 `@spin fn` 纯度（拦截 I/O、堆分配、全局状态）与 `@spin expr` 变量捕获屏障；<br>3. 校验 `.jni` 蓝图约束与跨模块调用；<br>4. 探针 `p08`～`p13`、`p14b`、`p16` 达到目标表现。 |
-| **切片 S3-Spin-4**<br>（`@spin dsl`、`quote` 与两阶段 `.spun/` 实例化落盘 + 二次解析管线） | 落地两阶段解析 → 按需实例化落盘 `.spun/<mod>.spun.jn` → 二次解析实例函数并走标准检查器与 `jrt` | 1. 解析 `@spin dsl` 与 `@spin` 模板语法树（平衡 `{ ... }` `TokenTree` 与 `quote { ... }` 插值）；<br>2. 在具体实例化点运行 DSL 并按哈希去重写入 `.spun/<mod>.spun.jn`；<br>3. 对 `.spun/<mod>.spun.jn` 执行二次解析并送入现行 `resolver` → `decl_check` → `borrow_cfg` → `jrt`；<br>4. 探针 `p17` 及 `P-29`/`P-16` 联动模板用例全部通过。 |
+| 切片 | 目标 | 放开门禁范围（其余保持 `E0109`） | 准出标准 |
+| :--- | :--- | :--- | :--- |
+| **`S3-Spin-1`** | 平台与静态 `@spin if`（顶层 + 语句/表达式位）及语句位 ICE 修复 | 仅放开第一类静态/平台条件 `@spin if`（含 `spin.*`）；`T is ...`、`@spin fn`、`@spin for`、`const fn`/`const {}` 保持 `E0109` | 消除 `p02b`/`p15` `TyCoverageError` ICE；`.jni` 禁写 `@spin if`；探针 `p01`、`p02`、`p02b`、`p07`、`p07b`、`p07c`、`p07d`、`p15` 全部通过，`regress --full` 全绿 |
+| **`S3-Spin-2`** | 普通受约束泛型内 `@spin if T is <内建谓词>` 与 `JnTypeDict.pred_mask` | 增开普通 `fn<T>` 内 10 项闭合内建谓词 `@spin if`；拦截 `T is Concrete / UserTrait` | 定义处双分支全检 + 所有权精化；`gen.ts` / `jrt` `predMask` 双模式等价验证通过；探针 `p03`～`p06` 达标 |
+| **`S3-Spin-3`** | `const fn` 与 `const { ... }` 编译期求值引擎及 `jrt` 差分 | 增开 `const fn` 与 `const { ... }`，正式退役 `@spin expr` | `ConstEval`（含跨模块 `.jn` 装载、`struct invariant` 核验、深度 128 / 步数 $10^6$）打通 `const` 与 `[N]T`；`const { f(x) } == f(x)` `jrt` 差分全绿；探针 `p08`、`p08b`、`p10`～`p12`、`p16` 达标 |
+| **`S3-Spin-4`** | `@spin fn<T>` 无约束模板、`@spin for $k` 与 `.spun/` 两阶段管线 | 增开 `@spin fn<T>` 与 `@spin for $k in lo..hi`；`@spin dsl`、`fields_of<T>()`、`...T` 继续保持门禁 | 落实 `decl_check → .spun → checkOwnership(FlowImpl) → inferEffects` 五步管线、三重防膨胀上限、跨模块可见性双向守恒与三段式回指；探针 `p13`、`p14a`、`p14b`、`p17`～`p19` 及视图逃逸 `E0207` 联动用例全部通过 |
 
 ---
 
 ## 7. 回测反查（Regression & Cross-Spec Verification）
 
-1. **与 [`docs/design/specs/tests/regression_catalog.md`](../tests/regression_catalog.md) 及现有 `compiler/tests/spec_corpus/` 反查**：
-   - 现行 `compiler/tests/spec_corpus/` 中无依赖 `@spin` 旧报错的用例，落地不会破坏任何现行语料。
-2. **与 [`docs/design/specs/tests/35_k0_axiom_examples.md`](../tests/35_k0_axiom_examples.md) 及 [`37_p20_v3_arena_slice_delta_dry_run.md`](../tests/37_p20_v3_arena_slice_delta_dry_run.md) 反查**：
-   - 模式 I 在 `@spin fn` 与 `@spin expr` 中禁止 `new arena` 与 `arena T` 逃逸；模式 II 生成的 `.spun/*.spun.jn` 经二次解析后 100% 走现行 Arena / Handle / GC 检查器，不会产生任何内存安全豁免后门。
-3. **与 `P-04`、`P-07`、`P-16`、`P-17`、`P-29` 反查**：
-   - `spin.gc_policy` 候选值 `{"cyclic", "rc_only", "forbid"}` 与 `P-04` 对齐；
-   - 完整接续 `P-07` §2.1–§2.3 与 §5，纠偏了 `P-07` 对 `@spin dsl` 的草率裁撤；
-   - 通过两阶段 `.spun` 实例化落盘 + 二次解析架构，同时打通了 `P-16` 结构展开与 `P-29` §4.5 变长参数包展开的落地路径。
+按 [`regression_catalog.md`](../tests/regression_catalog.md) §2 从受影响章节反查核心公理：
+1. **视图不逃逸公理（`core/03` K1-I0 / `E0203` / `E0207` / `FlowImpl`）**：
+   - `const fn` / `const { ... }` 可回填值域严格排除一切 `IsView` 类型；
+   - `.spun` 实例函数在 `checkOwnership` 之前并入模块，直接产出精确 `FlowImpl` 参与调用方吸收检验，杜绝借道 `@spin fn` 泄漏局部视图。
+2. **唯一所有权与借用冻结公理（`core/02` `E0201` / `E0202` / `E0214`）**：
+   - 普通泛型 `T is TrivialCopy` 仅在精化成立的 `then` 分支放行按位复制，`else` 分支维持保守 `UniqueMove ∧ NeedsDrop`；
+   - `.spun` 实例代码 100% 经过 `ownership_checker`（原型 `p18b` 已实测拦住 `heap Boxed` 二次移动 `E0201`），`@spin for` 每轮 `if true { ... }` 保持作用域出口析构。
+3. **结构体不变式与字段可见性（`surface/02` §3 `invariant`、`P-26` `E0519`）**：
+   - `ConstEval` 构造结构体强制核验 `invariant`；跨模块 `@spin fn` 对实参字段按模板定义模块核验可见性。
+4. **效果边界授予（`core/04` §5 `E0204`）**：
+   - `inferEffects` 在 `.spun` 实例合入后运行，模板展开引入的任何效果均精确计入调用方并受 `Tapestry.toml` `allow_effects` 约束。
+5. **现行语料兼容性**：扫描 `compiler/tests/spec_corpus/` 与 `benchmarks/seed_10/`，无任何现行用例使用 `@spin` 或 `$ident`，零存量破坏。
 
 ---
 
 ## 8. 待裁定项（Pending Decisions）
 
-请用户对以下 5 项设计决策进行裁定（直接回复“按推荐裁定”或针对具体编号指定选项）：
+除卷首已记录的 2026-11-17 用户讨论范围结论（暂不做 `@spin dsl`、编译期算值归 `const fn`/`const {}`、`fields_of` 选 B 留 `P-16`、`.spun` 不入 Git 禁手改、`@spin for` 禁 `break`/`continue`）外，请对以下 **7 项独立设计细项** 裁定（回应评审 `M1` 不捆绑要求）：
 
 | 编号 | 裁定议题 | 关联章节 | 候选方案对比 | 推荐方案 |
 | :--- | :--- | :--- | :--- | :--- |
-| **裁定 1** | **普通泛型函数内 `@spin if` vs `@spin` 模板/DSL 的双轨分界**<br>（接续 `P-07` §5 项 1 与 `P-16`） | §3.1、§3.2、§3.6 | - **方案 1A（推荐：模式 I 内联双分支检查 + 模式 II 两阶段 `.spun` 实例化二次解析）**：<br>  ① 在普通运行期泛型函数 `fn f<T>` 内（模式 I，兼容 `--debug` 字典传递单次编译），`@spin if` 采用定义处双分支全量检查（Dual-Branch Sema），`T is P` 限定为 10 项闭合内建属性谓词（读 `JnTypeDict.pred_mask`）；<br>  ② 在 `@spin dsl` 与 `@spin fn` 泛型模板内（模式 II），采用**两阶段解析**：第一阶段只解析语法树；当遇到具体类型实例化点时运行 DSL 落盘 `.spun/<mod>.spun.jn`；第二阶段对 `.spun` 实例函数做二次解析并送入现行全量检查器与 `jrt`（遵守“具体类型可达律”）。<br>- **方案 1B（仅做模式 I，不做 `@spin dsl` 与两阶段 `.spun`）**：砍掉 `@spin dsl`（不推荐）。 | **方案 1A** |
-| **裁定 2** | **普通运行期函数中调用纯值 `@spin fn` 的语法边界** | §3.3 | - **方案 2A（推荐：显式编译期边界）**：在 `const`、`[N]T`、`@spin if` 条件、`@spin expr` 块、以及另一个 `@spin fn` 体内可直接调用 `f(x)`；在普通运行期函数的值位置调用纯值 `@spin fn` 写 `@spin expr { f(x) }` 显式标出编译期求值边界。<br>- **方案 2B（隐式编译期提升）**：允许在普通运行期表达式中裸写 `f(10)`，只要实参全为编译期常量即隐式在编译期求值，否则报 `E0344`。 | **方案 2A** |
-| **裁定 3** | **编译期求值上限与诊断码分配**<br>（接续 `P-07` §5 项 2） | §3.5、§3.10.3 | - **方案 3A（推荐：深度 128 + 步数 100,000 + 新增 `E0355_SPIN_EVAL_ERROR`）**：默认最大调用栈深度 `128`、单次根求值最大步数 `100,000`（支持 `--spin-step-limit` 覆盖）；非常量表达式/捕获运行期变量复用 `E0344_NON_CONST_EXPR`，`@spin fn`/`@spin dsl` 非纯操作或求值超上限/算术故障新增 `E0355_SPIN_EVAL_ERROR`。<br>- **方案 3B（零新增诊断码）**：深度与步数上限同 3A，但所有 `@spin` 错误全部复用 `E0344_NON_CONST_EXPR`。 | **方案 3A** |
-| **裁定 4** | **`pub @spin fn` / `@spin dsl` 与 `.jni` 蓝图的配对规则** | §3.8 | - **方案 4A（推荐：公开契约签名在 `.jni`，生成实现在 `.jn` $\rightarrow$ `.spun`）**：跨模块公开的 `pub @spin fn` / `pub @spin dsl` 在 `.jni` 中声明无体签名，在配对 `.jn` 中提供定义；`@spin dsl` 生成的公开类型/方法在 `.jni` 中声明签名契约，`.jn` 中用 `@spin dsl` 纺出 `.spun/<mod>.spun.jn` 实现体；`.jni` 中禁止直接写 `@spin fn` 函数体或未展开的 `@spin expr`。<br>- **方案 4B（`@spin` 不进 `.jni`）**：`.jni` 中完全禁止出现 `@spin`，只允许模块内或同包 `.jn` 直接共享。 | **方案 4A** |
-| **裁定 5** | **`.spun/` 隐藏目录落盘的触发粒度**<br>（接续 `P-07` §5 项 3） | §3.6 | - **方案 5A（推荐：按模式分流——模式 II 生成代码必落盘 `.spun/`，模式 I 纯标量内联折叠不写盘）**：`@spin dsl` 与生成新实例函数的 `@spin` 模板在实例化时格式化写入 `.spun/<module>.spun.jn`（带内容哈希比对缓存）并执行二次解析；仅做标量/常量值折叠的 `@spin expr` 与普通函数内 `@spin if` 在内存 AST 中直接折叠（可通过 `--dump-spun` 按需导出）。<br>- **方案 5B（无论模式 I/II 每次编译一律重写 `.spun/`）**：连简单的 `@spin if true { 1 } else { 2 }` 也整文件重写 `.spun/`。 | **方案 5A** |
+| **裁定 1** | **模式 I：普通泛型 `fn<T>` 内的 `@spin if` 谓词边界与 `JnTypeDict` 槽位** | §3.2.1、§3.2.3 | - **方案 1A（推荐）**：普通 `fn<T>` 内 `@spin if` 仅允许 10 项闭合内建属性谓词（禁止 `T is ConcreteType` 与 `T is UserTrait`），定义处两分支全量检查；`JnTypeDict` 新增槽 10 `pred_mask: u32`（`type_id` 不受影响）。<br>- **方案 1B**：同 1A，但将 `JnTypeDict` 现行槽 9 `is_direct_gc` 并入 `pred_mask` 的 `bit 10`，维持 `JnTypeDict` 十元组总槽数不变。<br>- **方案 1C**：普通 `fn<T>` 内完全禁止 `T is ...`，容器分流也强行走 `.spun` 模板。 | **方案 1A**（或 **1B**） |
+| **裁定 2** | **模式 II：`@spin fn<T>` 无约束模板的“实例化时检查”取舍** | §2.1、§3.4.1 | - **方案 2A（推荐：开放无约束 `@spin fn<T>` + 白盒 `.spun` 全量检查 + 三段回指）**：允许 `@spin fn<T>` 不写 Trait 约束，使用 `T is ConcreteType / AnyTrait` 与 `@spin for $k`，在具体实例化点纺出 `.spun/<caller>.spun.jn` 后走全量检查；接受“定义处看不全依赖 `T` 的错误”的代价，以 `.spun` 可读源码 + 三段式回指兜底。<br>- **方案 2B（受约束小模板）**：`@spin fn<T: Bounds>` 仍要求写全 Trait 约束并在定义处完成类型检查，仅用于参数包或常量循环展开（无法支持可选特征分派与后续 `P-16` 任意结构体反射）。<br>- **方案 2C（不做模式 II）**：不引入 `@spin fn<T>` 与 `.spun` 管线。 | **方案 2A** |
+| **裁定 3** | **平台/配置 `@spin if` 的位置、混合条件求值与 `.jni` 禁令** | §3.2.1、§3.2.2 | - **方案 3A（推荐）**：允许出现在 `.jn` 顶层声明位与函数内语句/表达式位；在 `resolver` 前按布尔短路部分求值裁剪未选中分支（未选中分支只过 Parser）；值位置强制要求 `else`；`.jni` 蓝图中禁止写 `@spin if`。<br>- **方案 3B**：不允许顶层声明位 `@spin if`，仅限函数体内部。 | **方案 3A** |
+| **裁定 4** | **`const fn` 在普通运行期表达式中的调用规则与 `@spin expr` 处置** | §3.3.1、§3.3.2 | - **方案 4A（推荐：双栖 `const fn` + 显式 `const { ... }` 强制折叠 + 退役 `@spin expr`）**：在 `const` / `[N]T` 等常量上下文直接写 `f(x)` 编译期求值；在运行期表达式写 `f(x)` 作普通纯函数运行，写 `const { f(x) }` 强制编译期求值并回填常量；`@spin expr` 退役。<br>- **方案 4B（仅限编译期调用）**：`const fn` 禁止在运行期直接调用，运行期函数内调用必须包 `const { f(x) }`。 | **方案 4A** |
+| **裁定 5** | **跨模块 `pub @spin fn<T>` / `pub const fn` 与 `.jni` + 第三平面 AST 配对及可见性** | §3.5 | - **方案 5A（推荐）**：`.jni` 声明无函数体签名，包发布时将 `pub @spin fn` 模板 AST 与 `pub const fn` 体 AST 存入第三平面产物（`.jnast`）；包内已触发实例封入本包产物，下游新类型实例纺入下游 `.spun/`；`pub @spin fn` 定义处禁止引用本模块私有项，展开体按模板定义模块核验实参成员可见性。<br>- **方案 5B**：禁止跨包导出 `pub @spin fn`（模板仅限包内 `pkg` 或模块内私有使用）。 | **方案 5A** |
+| **裁定 6** | **编译期资源硬上限与诊断码分配** | §3.3.1、§3.4.3、§3.8.2 | - **方案 6A（推荐）**：`ConstEval` 栈深上限 `128`、单次根求值步数上限 `1,000,000`（对齐 `P-07`）；模板实例化链深度上限 `32`、`@spin for` 单次展开上限 `256`、单模块 `.spun` 实例上限 `1,024`；在 `next/08` 新分配 `SPIN_EVAL_ERROR`（取 `E03xx` 下一空号，不预占号），废除 `P-07 §2.2` 撞号的旧码名。<br>- **方案 6B**：上限参数同 6A，但零新增诊断码，全部并入现行 `E0344_NON_CONST_EXPR`。 | **方案 6A** |
+| **裁定 7** | **规范归宿** | §3.6.1、§5.1 | - **方案 7A（推荐）**：新建专卷 `docs/design/specs/next/11_comptime_and_spin.md`（兑现 `next/00 §3.6`“元编程卷”承诺），`next/00`、`next/01`、`surface/02` 只保留语法产生式、字典槽位与导览链接。<br>- **方案 7B**：不建新卷，将 `const fn` / `@spin if` / `.spun` 拆散写入 `next/00` §3.6 与 `next/01` §4.2。 | **方案 7A** |
 
 ---
 
@@ -588,3 +652,34 @@ SpinExpr = "@spin" , "if" , Expr , Block , [ "else" , ( Block | SpinExpr ) ]
 
 建议第一版只做声明式，命令式放到后续切片。S3-Spin-4 相应拆成两个切片。
 
+---
+
+## 附录 C：`v2` 修订对账表（`antigravity`，2026-11-17）
+
+> **修订背景说明**：在执行 [`T-20261117-p30-v2-revision.md`](../../../handoff/T-20261117-p30-v2-revision.md) 前，与用户围绕 `@spin` 的真实使用场景、能力边界及红队对抗审查进行了深入讨论，用户确定了卷首所列 5 条范围调整（特别是**本版暂缓不做 `@spin dsl`、将编译期纯值求值归入 `const fn` + `const { ... }`、建立 `@spin fn<T>` 无约束模板 + `$` 元变量两阶段 `.spun` 纺纱管线**）。下表逐项说明附录 B 全部评审条目的处理落点。
+
+| 评审条目 | 评审要求摘要 | `v2` 处理方式与正文落点 |
+| :--- | :--- | :--- |
+| **`B.2 M1`**（第 1、2 项） | 拆分原“裁定 1”：分开模式 I 与模式 II `@spin fn<T>` 模板，写清“实例化时检查”的三项代价（定义处看不到错、报错在生成代码、与 `next/01 §3.3` 及 AI 友好原则的关系）及更小替代方案 | **已落实**（§2.1、§3.4.1、§8 裁定 1 & 裁定 2）：拆分为独立裁定项；在 §2.1 与 §3.4.1 明确写出三项代价、对比受约束小模板（2B）与不做模式 II（2C），并给出以 `.spun` 平铺源码 + 三段式回指缓解代价的机制。 |
+| **`B.2 M2`** | 区分平台/配置条件（`resolver` 前裁剪，死分支只解析不检查，附 CI 口径）与类型谓词条件（两分支全检），补跨平台正反例 | **已落实并经导出副本原型实测**（§3.2.1、§3.2.2、§4 `P07b`～`P07d`）：补齐混合条件布尔短路部分求值规则、顶层声明位透明注入规则及 CI 多目标检查口径；新增跨平台正例 `p07b`、顶层正例 `p07c` 与死分支语法错误反例 `p07d` 并在导出副本跑通实测。 |
+| **`B.6`**（取代 `M3` / `B.5`） | 删去 `P-07 §2.3` 与 `P-30 §1.1` 中“草率裁撤 / 违反铁律 7”等定性措辞，改为引用用户重新评估结论并保留 `S2.0` 历史记录 | **已落实**（[`P-07` 卷首第 3 行与 §2.3 第 67–71 行](./compile_time_spin_and_syntax_tail_proposal.md)、本提案 §1.1 第 4 条、[`proposal/README.md`](./README.md)）：已全部删去不当定性措辞，如实记录用户 2026-11-17 重评认定永久裁撤不成立、同时确定本版暂缓不做 `@spin dsl`，保留 `S2.0` 历史处置记录。 |
+| **`B.2 M4 #1`** | 补答规范归宿：比较新建专卷 vs 并入 `next/00`、`next/01` 并给理由与配套改法 | **已落实**（§3.6.1、§5.1、§8 裁定 7）：对比两方案，推荐新建 `next/11_comptime_and_spin.md`（兑现 `next/00 §3.6` 承诺、避免 `next/00`/`01` 膨胀割裂），并列出四卷精确配套改法。 |
+| **`B.2 M4 #2`** | 补答门禁计划：从 `D166` `E0109` 开始，各切片分别放开哪些形态、其余继续门禁 | **已落实**（§3.6.2、§6）：给出从 `D166` 起点经 `S3-Spin-1`～`4` 的逐切片放开矩阵，未到切片及后置项（`@spin dsl`、`fields_of`、`...T`）持续保持门禁。 |
+| **`B.2 M4 #3`** | 补答 `jrt` 如何验证结果：字典模式 `pred_mask` 建模与编译期求值器差分裁判 | **已落实**（§3.6.3、§5.3 第 4 条）：① `jrt` `TypeDict.predMask` 建模并验证字典/单态化等价；② 利用双栖 `const fn` 在 `jrt` 运行期执行 `f(x)` 与编译期 `const { f(x) }` 做比特级相等差分裁判；③ `.spun` 实例直接跑 `jrt` 全量检查。 |
+| **`B.3 Minor 1`** | 修正 `next/01` 第 287–291 行错误引用、第 498 行失真引文，以及 `P-04` 未拍板状态 | **已落实**（卷首、§1.1 第 2 条、§3.2.1）：删去无关的第 287–291 行引用；逐字照录 `next/01` 第 498 行原文；明确标注 `P-04` 状态为“未拍板，待修订到 `v4`”，`spin.gc_policy` 候选集随 `P-04` 定稿锁死；一并修正台账 `D166` 行号（187 行）与 `next/00` 附录 B.2 #6 行号（819 行）。 |
+| **`B.3 Minor 2`** | 将非 Jenny 类型名 `string` 修正为静态字面量类型 | **已落实**（§3.2.1、§3.3.2、§4）：全部修正为 `literal`（可隐式作 `str` 使用），并明确区分 `literal`（`TrivialCopy`，允许编译期回填）与堆 `String`（`SharedValue ∧ NeedsDrop`，禁止回填）。 |
+| **`B.3 Minor 3`** | 写明 `T is i32` 是否将选中分支中的 `T` 收窄为 `i32` | **已落实**（§3.2.1 第 2 条）：一刀切划清——普通 `fn<T>` 禁止 `T is i32`（因单份擦除代码无法收窄类型）；`@spin fn<T>` 模板允许 `T is i32`，在 `.spun` 中 `T` 直接代换为 `i32`，选中分支天然收窄为 `i32`（原型 `p18` 已实测验证）。 |
+| **`B.3 Minor 4`** | 将 `JnTypeDict.pred_mask` 列入 `next/01 §3.2` 触点，写明对 `type_id` 与十元组的影响 | **已落实**（§3.2.3、§5.1 第 3 条、§8 裁定 1）：核实 `next/01 §3.2` 现行实为十元组（`P-01` 已加槽 9 `is_direct_gc`），给出新增槽 10 `pred_mask: u32`（或并入槽 9）方案，并明文写清不影响 `type_id` 散列。 |
+| **`B.3 Minor 5`** | 新诊断码只写建议名，不预占号 | **已落实**（§3.3.1、§3.8.2、§8 裁定 6）：统一改写为建议名 `SPIN_EVAL_ERROR`，码号在合入时由 `next/08` 取 `E03xx` 下一空号。 |
+| **`B.7.1 DM1`** | `@spin dsl` 元语言；以及与 `P-07 §2.2` 步数上限（$10^6$ vs $10^5$）和撞号码 `E0344`/`E0345` 的关系 | **部分归档后置 + 通用部分已落实**：用户 2026-11-17 讨论定本版暂不做 `@spin dsl`（`Ident`/`TokenStream`/`quote` 元语言随 `@spin dsl` 后置）；关于 `P-07 §2.2` 的步数上限统一（$10^6$ 步）及撞号码 `E0344_SPIN_FN_IMPURE` / `E0345_SPIN_EVAL_STEP_LIMIT` 废除已在 §3.3.1 完整落实。 |
+| **`B.7.1 DM2`** | `@spin dsl` 调用位置、文法矛盾及 `@spin` 后保留词规则 | **通用部分已落实，DSL 部分后置**（§3.8.1）：本版已移除 `@spin dsl` 产生式消除 `Block` vs `TokenTree` 矛盾，并在 §3.8.1 明文规定 `@spin` 后的封闭引导词列表（`fn` / `if` / `for`，退役 `expr`，预留 `dsl`）。 |
+| **`B.7.1 DM3`** | 展开顺序与名字解析/检查的阶段模型，以及对 `E31`、`E37` 的影响 | **针对 `@spin fn<T>` 模板已完整落实**（§3.4.2）：给出五步单向阶段模型（`decl_check` 签名先行定型 → 纺出 `.spun` 二次解析定型 → 统一进 `checkOwnership(FlowImpl)` 与 `inferEffects`），写明对 `E31`、`E36`、`E37` 门禁零副作用。 |
+| **`B.7.1 DM4`** | 生成代码跨包自由名字与可见性卫生规则 | **针对跨包 `pub @spin fn<T>` 已完整落实**（§3.5 第 3 条）：确立“定义处自包含预检（禁引模块私有项）+ 实参成员按模板定义模块判可见性（`E0519`）”双向守恒规则；DSL `quote` 卫生随 `@spin dsl` 后置。 |
+| **`B.7.1 DM5`** | 生成代码与 `.jni` 蓝图配对规则 | **针对 `pub @spin fn<T>` / `pub const fn` 已落实**（§3.5、§8 裁定 5）：结合 `P-13` 第三平面（`.jnast`）区分包内已展开实例与跨包未展开模板 AST；DSL 生成公开类型的 `.jni` 三方案留作未来 `@spin dsl` 提案核心议题。 |
+| **`B.7.2 Minor 1`** | 在导出副本上做最小两阶段 `.spun` 原型并补带调用点的真实正反例探针 | **已落实（实测）**（§1.2.2、§4 `P18`/`P18b`/`P19`）：在工作区外导出副本完成 `@spin fn<T>` + `@spin if` + `@spin for $i` $\rightarrow$ `.spun` 落盘 $\rightarrow$ 二次解析 $\rightarrow$ 现行检查器（`E0201` 拦截）与 `jrt` 运行（返回 `100`）闭环，存档补丁 [`proto_two_phase_spun.patch`](../../../tests/2026-11-17_p30_spin_probes/proto_two_phase_spun.patch) 与实测输出 [`results_proto_spun.txt`](../../../tests/2026-11-17_p30_spin_probes/results_proto_spun.txt)。 |
+| **`B.7.2 Minor 2`** | `.spun` 生命周期（是否入库、多调用点顺序、清理、手改后果、缓存键） | **已落实**（§3.4.4 第 1 条）：不入版本库、确定性字典序输出、哈希比对自动覆盖手改与清理过期文件、五元组完整 SHA-256 缓存键。 |
+| **`B.7.2 Minor 3`** | 诊断回指格式（同时给出 `.spun` 行、调用点、模板源位置） | **已落实并经原型实测**（§3.4.4 第 2 条、`p18b`）：同时给出 `.spun` 展开行、模板源位置与实例化调用点三处位置。 |
+| **`B.7.2 Minor 4` & `B.7.3`** | DSL 块词法约束与 DSL 第一版声明式 vs 命令式裁定项 | **随 `@spin dsl` 后置归档**：用户 2026-11-17 讨论定本版不做 `@spin dsl`，此两项随未来独立 DSL 提案承接；`p17` 更新为含声明与调用点的暂缓拦截探针。 |
+| **`B.7.2 Minor 5`** | 单次展开产出规模上限 | **已落实**（§3.4.3 第 4 条）：设定实例化链深度 `32`、单次 `@spin for` 展开 `256` 次、单模块实例数 `1,024`（及 `65,536` Token）硬上限。 |
+| **`B.7.2 Minor 6`** | 与 `P-16` `@spin for`/`@meta`、`@spin fn` 模板、`@apply` 的分工判定表 | **已落实**（§3.1）：给出 6 类场景 × 唯一推荐机制的分工判定表。 |
+| **红队对抗审查新增（6 项）** | 2026-11-17 与用户联合对抗审查检出的潜在漏洞 | **已全部补入 `v2`**：① `.spun` 先于 `checkOwnership` 合入保卫 `FlowImpl` 与函数作值入口（§3.4.2）；② 跨包第三平面 AST 分发与可见性双向守恒（§3.5）；③ 递归类型繁殖炸弹深度上限（§3.4.3）；④ `$` 元变量前缀、每轮 `if true { ... }` 作用域隔离与禁 `break`/`continue`（§3.4.3，`p18`/`p19` 实测）；⑤ 混合条件短路部分求值与 `.jni` 禁 `@spin if`（§3.2.2）；⑥ `ConstEval` 跨模块读 `.jn`、强制校验 `struct invariant`、普通泛型内禁引外层 `T`、`trait` 禁 `const fn` 与 `@spin fn`（§3.3.2、§3.4.2）。 |
