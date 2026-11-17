@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 050f6ea7c4fb）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 2d2468d830e8）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -150,7 +150,7 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 10,
     category: "逻辑与",
     associativity: "left" as Associativity,
-    note: "短路；`&&` 支持左侧 `x is P(v)` 向右侧传递绑定 `v`",
+    note: "短路；`&&` 支持左侧 `x is P(v)` 向右侧传递绑定 `v`（`own` 绑定在右侧按只读借用，整条为真才移出，见 core/02 §4.3）",
     operators: [{ token: "&&", deferred: false }],
   },
   {

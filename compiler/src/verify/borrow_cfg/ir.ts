@@ -128,6 +128,8 @@ export type BcStmt =
        * 普通 val/var 为 null。
        */
       readonly borrow: "borrow" | "consume" | null;
+      /** 台账 D156 / D158：这是 own 绑定“移出之前”的借用阶段（match 臂守卫 / && 右侧求值期间，core/02 §4.3）；只用于诊断文案 */
+      readonly deferredOwn?: boolean;
       /** 借用绑定的宿主表达式（scrutinee / 容器）；普通绑定为 null */
       readonly host: BcExpr | null;
       /** 从宿主类型下钻到绑定类型的选择路径（普通绑定为 null） */

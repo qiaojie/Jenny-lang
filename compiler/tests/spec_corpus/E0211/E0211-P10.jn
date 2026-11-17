@@ -1,0 +1,47 @@
+// case: E0211-P10
+// spec: core/02 §4.3（台账 D156 / D158，用户 2026-11-17 裁定）：match 臂守卫只读使用 own 绑定、守卫为假时值不动：后一臂 own 取到载荷；守卫为真选中该臂；落到 _ 臂宿主出口析构不泄漏；T? 的 some(own v) 加守卫
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+struct T { v: i64 }
+enum H { A(heap T), B }
+fn good() {
+  val e1: E = E.A(mk(4), 1)
+  var r1: i64 = 0
+  match e1 {
+    E.A(own v, k) if k > 10 -> { r1 = 100 }
+    E.A(own v, k) -> { r1 = v.len() + k }
+    E.B -> { r1 = 0 }
+  }
+  assert(r1 == 2)
+  val e2: E = E.A(mk(4), 1)
+  var r2: i64 = 0
+  match e2 {
+    E.A(own v, k) if v.len() == 1 -> { r2 = v.len() }
+    E.A(own v, k) -> { r2 = 100 }
+    E.B -> { r2 = 0 }
+  }
+  assert(r2 == 1)
+  val e3: H = H.A(new heap T { v: 3 })
+  var r3: i64 = 0
+  match e3 {
+    H.A(own b) if b.v > 10 -> { r3 = 1 }
+    _ -> { r3 = 2 }
+  }
+  assert(r3 == 2)
+  val o: Vec<i64>? = mk(3)
+  var r4: i64 = 0
+  match o {
+    some(own v) if v.len() > 5 -> { r4 = 100 }
+    some(own v) -> { r4 = v.len() }
+    null -> { r4 = 0 }
+  }
+  assert(r4 == 1)
+}

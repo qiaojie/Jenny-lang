@@ -2124,4 +2124,194 @@ fn host_temp_drop_once() -> i64 {
   assert.deepEqual(red, [], `D155 反例 / 析构红格 ${red.length}/4`);
 });
 
+
+// ---- T-20261117-s2-2-exit-fixes-2 D156 / D158：臂守卫与 && 链里的 own 绑定（core/02 §4.3，2026-11-17 裁定）-------------------
+
+const D156_PRELUDE = `enum E { A(Vec<i64>, i64), B }
+struct T { v: i64 }
+struct S { v: i64 }
+enum H { A(heap T), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+`;
+
+const D156_POS: readonly { id: string; fn: string; want: bigint }[] = [
+  { id: "arm-guard-false-next-own", want: 2n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if k > 10 -> { return 100 }
+    E.A(own v, k) -> { return v.len() + k }
+    E.B -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-true", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if k == 1 -> { return v.len() }
+    E.A(own v, k) -> { return 100 }
+    E.B -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-reads-own", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if v.len() > 5 -> { return 100 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-false-wildcard-heap", want: 2n, fn: `fn run() -> i64 {
+  val e: H = H.A(new heap T { v: 3 })
+  match e {
+    H.A(own b) if b.v > 10 -> { return 1 }
+    _ -> { return 2 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-nullable", want: 1n, fn: `fn run() -> i64 {
+  val o: Vec<i64>? = mk(3)
+  match o {
+    some(own v) if v.len() > 5 -> { return 100 }
+    some(own v) -> { return v.len() }
+    null -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-borrow-first-own-second", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(v, k) if k > 10 -> { return 100 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}` },
+  { id: "arm-guard-guard-payload", want: 4n, fn: `fn h(o: handle(own) S) -> i64 {
+  var r: i64 = 0
+  match o.get() {
+    ok(own g) if g.v > 100 -> { r = 100 }
+    ok(own g) -> { r = g.v }
+    err(e) -> { r = -1 }
+  }
+  return r
+}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 4 }
+  val r: i64 = h(o)
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 5)
+  return r
+}` },
+  { id: "and-false-then-own", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && k > 5 { return 100 }
+  if e is E.A(own w, j) { return w.len() }
+  return 3
+}` },
+  { id: "and-true", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && v.len() == 1 { return v.len() }
+  return 3
+}` },
+  { id: "and-false-nullable", want: 1n, fn: `fn run() -> i64 {
+  val o: Vec<i64>? = mk(3)
+  if o is some(own v) && v.len() > 5 { return 100 }
+  if o is some(own w) { return w.len() }
+  return 3
+}` },
+  { id: "and-while", want: 1n, fn: `fn run() -> i64 {
+  var e: E = E.A(mk(4), 1)
+  var n: i64 = 0
+  while e is E.A(own v, k) && k > 0 {
+    n = n + v.len()
+    e = E.B
+  }
+  return n
+}` },
+  { id: "and-guard-stmt", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  guard e is E.A(own v, k) && k > 0 else { return 0 }
+  return v.len()
+}` },
+  { id: "and-guard-stmt-false", want: 1n, fn: `fn run() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  guard e is E.A(own v, k) && k > 5 else {
+    if e is E.A(own w, j) { return w.len() }
+    return 0
+  }
+  return 100
+}` },
+  { id: "and-while-false", want: 1n, fn: `fn run() -> i64 {
+  var e: E = E.A(mk(4), 1)
+  while e is E.A(own v, k) && k > 5 { e = E.B }
+  if e is E.A(own w, j) { return w.len() }
+  return 0
+}` },
+  { id: "and-guard-payload", want: 4n, fn: `fn h(o: handle(own) S) -> i64 {
+  if o.get() is ok(own g) && g.v > 100 { return 100 }
+  return 0
+}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 4 }
+  val r: i64 = h(o)
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 5)
+  return 4
+}` },
+];
+
+test("D156 / D158 正例：守卫 / && 链右侧里 own 绑定只读可见，选中后才移出（守卫为假值不动、后续臂 / 后续 is 照常取到）——检查器接受，jrt 跑通且返回值对", () => {
+  const red: string[] = [];
+  for (const c of D156_POS) {
+    try {
+      const ld = acceptedCompile(D156_PRELUDE + c.fn + "\n", "d156-" + c.id);
+      const out = run(ld, "run");
+      assert.equal(out.kind, "pass", `${out.kind} ${out.detail}`);
+      assert.equal(out.minor, undefined, "不应有轻微事件");
+      assert.equal(call(ld, "run"), c.want, "返回值");
+    } catch (e) {
+      red.push(`${c.id}：${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(red, [], `D156 / D158 正例红格 ${red.length}/${D156_POS.length}`);
+});
+
+test("D156 反例（绕过检查器）：守卫里 own 掉绑定（g5 形态）与 && 右侧 own 掉绑定——jrt 记 READ_MOVED（后一臂 / 后续取载荷时载荷已被守卫移走）", () => {
+  const src = `${D156_PRELUDE}fn g5() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if sink(own v) -> { return 1 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+fn a5() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && sink(own v) { return 1 }
+  if e is E.A(own w, j) { return w.len() }
+  return 3
+}
+`;
+  const ld = compile(src);
+  const red: string[] = [];
+  for (const name of ["g5", "a5"]) {
+    const out = run(ld, name);
+    if (out.kind !== "violation" || !/READ_MOVED/.test(out.detail)) red.push(`${name}：${out.kind} ${out.detail}`);
+  }
+  assert.deepEqual(red, [], `D156 反例红格 ${red.length}/2`);
+});
+
 console.log(`\n${passed} passed`);

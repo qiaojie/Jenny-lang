@@ -2132,6 +2132,20 @@ export class JsGen {
       this.close();
       return;
     }
+    if (cond.kind === "BinaryExpr" && cond.op === "&&") {
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      this.seqCond(cond, () => this.emit(`rt.tend(${m}, ${st}); rt.exit(${st}); rt.stackRestore(${lp.smark}, ${st}); break;`), st);
+      this.emit(`rt.tend(${m}, ${st});`);
+      this.loops.push(lp);
+      this.loopBodyStmts(s.body);
+      this.loops.pop();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+      this.close();
+      return;
+    }
     const c = this.gp(s.cond).code;
     this.emit(`const $c${this.tmpN} = rt.truth(${c}, ${st});`);
     this.emit(`rt.tend(${m}, ${st});`);
@@ -2279,6 +2293,10 @@ export class JsGen {
       this.declareMatches(mm, c.pattern, st);
       return;
     }
+    if (c.kind === "BinaryExpr" && c.op === "&&") {
+      this.seqCond(c, () => this.divergingBlock(s.elseBlock), st);
+      return;
+    }
     const t = this.gp(c).code;
     this.open(`if (!rt.truth(${t}, ${st}))`);
     this.divergingBlock(s.elseBlock);
@@ -2292,12 +2310,53 @@ export class JsGen {
   }
 
   /** 模式命中后按名字在当前作用域声明绑定（core/02 §4.1） */
-  private declareMatches(mm: string, p: Pattern, st: string): void {
+  /**
+   * `all`：按模式声明全部绑定（own 绑定当场移出）；`borrowAll`：全部按借用声明（own 绑定也只是指向载荷位置的借用）；
+   * `ownOnly`：只对 own 绑定补做移出（台账 D156 / D158：own 绑定在守卫 / && 右侧求值期间只读可见，选中后才移出，core/02 §4.3）
+   */
+  private declareMatches(mm: string, p: Pattern, st: string, mode: "all" | "borrowAll" | "ownOnly" = "all"): void {
     const names = this.patNames(p);
     names.forEach((n, i) => {
+      if (mode === "ownOnly" && !n.own) return;
       const js = this.bind(n.name);
-      this.emit(`const ${js} = rt.bindPayload(${JSON.stringify(n.name)}, ${mm}[${i}].place, ${n.own}, ${st});`);
+      this.emit(`const ${js} = rt.bindPayload(${JSON.stringify(n.name)}, ${mm}[${i}].place, ${mode === "borrowAll" ? false : n.own}, ${st});`);
     });
+  }
+
+  private hasOwnBinding(p: Pattern): boolean {
+    return this.patNames(p).some((n) => n.own);
+  }
+
+  /** `a && b && c` 摊平成合取项列表（只摊 `&&`） */
+  private conjuncts(c: Expr): Expr[] {
+    return c.kind === "BinaryExpr" && c.op === "&&" ? [...this.conjuncts(c.left), ...this.conjuncts(c.right)] : [c];
+  }
+
+  /**
+   * 顺序求值 `&&` 链条件，任一项为假就走 `fail`（guard 的发散 else、while 的退出）；命中的 `is` 绑定留在当前作用域。
+   * 后面还有合取项时，前面 `is` 的 own 绑定先按借用声明，整条为真之后才移出（台账 D158）
+   */
+  private seqCond(c: Expr, fail: () => void, st: string): void {
+    const parts = this.conjuncts(c);
+    const pend: { mm: string; pat: Pattern }[] = [];
+    parts.forEach((q, i) => {
+      if (q.kind === "IsTestExpr") {
+        const p = this.gplace(q.target);
+        const mm = this.tmp(`rt.match(${p}, ${this.pat(q.pattern)}, ${this.site(q.span)})`);
+        this.open(`if (${mm} === null)`);
+        fail();
+        this.close();
+        const defer = i < parts.length - 1 && this.hasOwnBinding(q.pattern);
+        this.declareMatches(mm, q.pattern, st, defer ? "borrowAll" : "all");
+        if (defer) pend.push({ mm, pat: q.pattern });
+      } else {
+        const t = this.gp(q).code;
+        this.open(`if (!rt.truth(${t}, ${this.site(q.span)}))`);
+        fail();
+        this.close();
+      }
+    });
+    for (const q of pend) this.declareMatches(q.mm, q.pat, st, "ownOnly");
   }
 
   private patNames(p: Pattern): { name: string; own: boolean }[] {
@@ -2369,12 +2428,20 @@ export class JsGen {
 
   /** 条件跳转：is 模式的绑定只在命中分支可见；&& / || 展开为嵌套分支 */
   private cond(c: Expr, then: () => void, els: (() => void) | null): void {
+    // 台账 D158：`&&` 链里前面 `is` 的 own 绑定先按借用声明（右侧只读可见），整条为真之后才移出
+    this.condP(c, (pend) => {
+      for (const q of pend) this.declareMatches(q.mm, q.pat, this.site(c.span), "ownOnly");
+      then();
+    }, els, [], false);
+  }
+
+  private condP(c: Expr, then: (pend: { mm: string; pat: Pattern }[]) => void, els: (() => void) | null, pend: { mm: string; pat: Pattern }[], deferOwn: boolean): void {
     const st = this.site(c.span);
     if (c.kind === "BinaryExpr" && c.op === "&&") {
-      return this.cond(c.left, () => this.cond(c.right, then, els), els);
+      return this.condP(c.left, (p1) => this.condP(c.right, then, els, p1, deferOwn), els, pend, true);
     }
     if (c.kind === "BinaryExpr" && c.op === "||") {
-      return this.cond(c.left, then, () => this.cond(c.right, then, els));
+      return this.condP(c.left, then, () => this.condP(c.right, then, els, pend, deferOwn), pend, deferOwn);
     }
     if (c.kind === "IsTestExpr") {
       const p = this.gplace(c.target);
@@ -2382,8 +2449,9 @@ export class JsGen {
       this.open(`if (${mm} !== null)`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      this.declareMatches(mm, c.pattern, st);
-      then();
+      const defer = deferOwn && this.hasOwnBinding(c.pattern);
+      this.declareMatches(mm, c.pattern, st, defer ? "borrowAll" : "all");
+      then(defer ? [...pend, { mm, pat: c.pattern }] : pend);
       this.popScope();
       this.emit(`rt.exit(${st});`);
       this.close(els === null ? "" : " else {");
@@ -2396,7 +2464,7 @@ export class JsGen {
     }
     const t = this.gp(c).code;
     this.open(`if (rt.truth(${t}, ${st}))`);
-    then();
+    then(pend);
     this.close(els === null ? "" : " else {");
     if (els !== null) {
       this.indent++;
@@ -2424,15 +2492,21 @@ export class JsGen {
       this.open(`if (${mm} !== null)`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      this.declareMatches(mm, arm.pattern, st);
+      // 台账 D156：带守卫的臂里 own 绑定先按借用声明（守卫只读使用），守卫为真、选中该臂之后才移出
+      const guardedOwn = arm.guard !== null && this.hasOwnBinding(arm.pattern);
+      this.declareMatches(mm, arm.pattern, st, guardedOwn ? "borrowAll" : "all");
       const body = (): void => {
         this.emit(`${done} = true;`);
         if (arm.body.kind === "Block") this.block(arm.body, out);
         else if (out !== null) this.emit(`${out} = ${this.armTail(arm.body)};`);
         else this.exprStmt(arm.body);
       };
-      if (arm.guard !== null) this.cond(arm.guard, body, null);
-      else body();
+      if (arm.guard !== null) {
+        this.cond(arm.guard, () => {
+          if (guardedOwn) this.declareMatches(mm, arm.pattern, st, "ownOnly");
+          body();
+        }, null);
+      } else body();
       this.popScope();
       this.emit(`rt.exit(${st});`);
       this.close();

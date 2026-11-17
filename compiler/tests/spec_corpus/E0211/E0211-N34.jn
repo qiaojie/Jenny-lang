@@ -1,0 +1,22 @@
+// case: E0211-N34
+// spec: core/02 §4.3（台账 D156 / D158，用户 2026-11-17 裁定）：match 臂守卫里对 own 绑定写 own（own 绑定在守卫求值期间只是只读借用，选中该臂后才移出）
+// expect: E0211
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+fn bad() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if sink(own v) -> { return 1 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}

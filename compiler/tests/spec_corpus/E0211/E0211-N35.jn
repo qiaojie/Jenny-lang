@@ -1,0 +1,18 @@
+// case: E0211-N35
+// spec: core/02 §4.3（台账 D156 / D158，用户 2026-11-17 裁定）：&& 链右侧对 own 绑定写 own
+// expect: E0211
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+fn bad() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && sink(own v) { return 1 }
+  return 2
+}

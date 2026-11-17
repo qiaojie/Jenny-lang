@@ -1,0 +1,37 @@
+// case: E0211-P11
+// spec: core/02 §4.3（台账 D156 / D158，用户 2026-11-17 裁定）：&& 链：右侧只读使用 own 绑定；条件为假时值不动，其后的 if x is P(own w) 照常合法；条件为真才移出；while 条件同理
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn a1() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && k > 5 { return 100 }
+  if e is E.A(own w, j) { return w.len() }
+  return 3
+}
+fn a2() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) && v.len() == 1 { return v.len() }
+  return 3
+}
+fn a3() -> i64 {
+  var e: E = E.A(mk(4), 1)
+  var n: i64 = 0
+  while e is E.A(own v, k) && k > 0 {
+    n = n + v.len()
+    e = E.B
+  }
+  return n
+}
+fn good() {
+  assert(a1() == 1)
+  assert(a2() == 1)
+  assert(a3() == 1)
+}

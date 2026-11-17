@@ -275,6 +275,8 @@ interface ProducedBind {
   readonly sel: readonly BindSel[];
   /** 绑定值的类型（dyn 向下转型还原后的类型，D85）；缺省按选择路径从宿主类型下钻 */
   readonly ty?: TypeExpr;
+  /** 台账 D156 / D158：own 绑定移出之前的借用阶段（守卫 / && 右侧） */
+  readonly deferredOwn?: boolean;
   readonly span: SourceSpan;
 }
 
@@ -347,6 +349,7 @@ function bindStmt(b: ProducedBind, host: BcExpr): BcStmt {
     mutable: false,
     consuming: false,
     borrow: b.borrow,
+    ...(b.deferredOwn === true ? { deferredOwn: true } : {}),
     host,
     sel: b.sel,
     ty: b.ty !== undefined ? toCoreType(b.ty) : null,
@@ -537,7 +540,12 @@ function buildBcExprNode(e: Expr): BcExpr {
       const right = buildBcExpr(e.right);
       // && / || 收成 branch：右臂只在条件满足时求值，复用 branch 的路径汇合。
       if (e.op === "&&") {
-        return { kind: "branch", cond: left, arms: [[exprStmt(right)]], fallthrough: true, span: e.span };
+        // 台账 D158（core/02 §4.3）：左侧 `is` 的 own 绑定在右侧只是只读借用（整条为真才移出，移出由 if / while / guard 的真侧绑定语句承担）——
+        // 右臂开头先把它们按借用绑定登记，右侧里对它写 own / mut 才会被借用绑定规则（E0211 / E0106）看见
+        const leftOwn: ProducedBindWithHost[] = [];
+        collectCond(e.left, leftOwn);
+        const asBorrow = leftOwn.filter((b) => b.borrow === "consume").map((b) => bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr));
+        return { kind: "branch", cond: left, arms: [[...asBorrow, exprStmt(right)]], fallthrough: true, span: e.span };
       }
       if (e.op === "||") {
         return { kind: "branch", cond: left, arms: [[], [exprStmt(right)]], fallthrough: false, span: e.span };
@@ -658,7 +666,14 @@ function buildBcExprNode(e: Expr): BcExpr {
           const head: BcStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
           const body = armStmts(arm.body);
           if (arm.guard === null) return [...head, ...body];
-          return [...head, { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span }, ...body];
+          const guardStmt: BcStmt = { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span };
+          // 台账 D156（core/02 §4.3）：带 own 绑定的臂，守卫求值期间 own 绑定是只读借用，选中该臂之后才移出（被匹配值这时才整体置 Moved）
+          if (binds.some((b) => b.borrow === "consume")) {
+            // 借用阶段放进自己的块：块出口借用结束，之后的 own 移出才不与它冲突
+            const guardBlock: BcStmt = { kind: "block", stmts: [...binds.map((b) => bindStmt({ ...b, borrow: "borrow", ...(b.borrow === "consume" ? { deferredOwn: true } : {}) }, scrut)), guardStmt], span: arm.guard.span };
+            return [guardBlock, ...head, ...body];
+          }
+          return [...head, guardStmt, ...body];
         }),
         span: e.span,
       };

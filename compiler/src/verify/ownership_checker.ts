@@ -189,6 +189,8 @@ interface Binding {
    * `fence` = `rcheck` 围栏取出的读 guard（逃逸归 E0227）；`other` = 来源不可词法判定（弱柄、形参、容器元素、函数返回值）
    */
   guardSrc?: readonly GuardSrc[];
+  /** 台账 D156 / D158：own 绑定移出之前的借用阶段（守卫 / && 右侧）；E0211 文案据此指出“选中后才移出” */
+  deferredOwn?: boolean;
   /** S1.6 B1：drop 钩子内已 own / drop 移出的字段路径（core/02 §3.4 第 5 条）；may 并集汇合 */
   movedFields?: Set<string>;
 }
@@ -1083,6 +1085,7 @@ class Checker {
         isParam: false,
         mode: null,
         seq: this.seqCounter++,
+        ...(st.deferredOwn === true ? { deferredOwn: true } : {}),
         ...(hostSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(hostSrcs) } : {}),
       });
       return;
@@ -2631,7 +2634,9 @@ class Checker {
       return;
     }
     if (!b.owned) {
-      this.err(E0211, cur.span, `绑定 ${path.name} 只是借用，没有可移交的所有权`);
+      this.err(E0211, cur.span, b.deferredOwn === true
+        ? `绑定 ${path.name} 在守卫 / && 右侧里只是借用，没有可移交的所有权：own 绑定要等该臂被选中（整个条件为真）之后才移出（core/02 §4.3）`
+        : `绑定 ${path.name} 只是借用，没有可移交的所有权`);
       return;
     }
     // E0219：drop 钩子里禁整体消费 self（core/02 §3.4 第 5 条；字段级拆出属 E0214 豁免）
