@@ -1,0 +1,9 @@
+// case: E0339-P31
+// spec: P-31 v2 §3.2.1 浮点行（附录 C 拍板）、next/01 §1.2 第 1 条第三类、core/01 §1.1 第 38、39 行（台账 D173，T11 范围内扩展）：类型集 `T: Float` / `T: Numeric` 的 `+ - * / %` 合法，`T: Int` 的位运算与移位合法
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数驱动不实例化
+fn fl<T: Float>(a: T, b: T) -> T { return a * b + a / b - a % b }
+fn nm<T: Numeric>(a: T, b: T) -> T { return a + b - a * b }
+fn bits<T: Int>(a: T, b: T) -> T { return (a & b) | (a ^ b) | (a << b) | (a >> b) }

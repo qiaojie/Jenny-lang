@@ -1,0 +1,9 @@
+// case: E0339-N136
+// spec: P-31 v2 §3.2.1 浮点行（附录 C 拍板）、next/01 §1.2 第 1 条第三类、core/01 §1.1 第 38、39 行（台账 D173，T11 范围内扩展）：浮点的字段与数组元素同判：`s.x & s.y`、`arr[0] << 1`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct S { x: f64, y: f64 }
+fn bad(s: S, arr: [2]f64) -> f64 { val a: f64 = s.x & s.y
+  return arr[0] << 1 }
