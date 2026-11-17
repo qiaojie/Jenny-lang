@@ -1,0 +1,5 @@
+fn f(v: Vec<(i64, bool)>) -> i64 {
+  var n: i64 = 0
+  for (a, b) in v { n = n + a }
+  return n
+}

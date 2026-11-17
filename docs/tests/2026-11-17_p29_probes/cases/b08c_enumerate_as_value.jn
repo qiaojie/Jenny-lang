@@ -1,0 +1,6 @@
+fn r3() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val e = v.enumerate()
+  return 1
+}

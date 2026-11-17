@@ -1,0 +1,7 @@
+fn eq<K: Eq>(a: K, b: K) -> bool { return a == b }
+fn ord<K: Ord>(a: K, b: K) -> bool { return a < b }
+fn hs<K: Hash>(a: K) -> u64 { return a.hash() }
+fn f(t: (i64, i64), u: (i64, i64)) -> bool {
+  val h: u64 = hs(t)
+  return eq(t, u) && ord(t, u)
+}

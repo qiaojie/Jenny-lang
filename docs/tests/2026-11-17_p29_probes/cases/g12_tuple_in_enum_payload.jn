@@ -1,0 +1,8 @@
+enum E { A((i64, bool)), B }
+fn f(e: E) -> i64 {
+  match e {
+    E.A(t) -> { return 1 }
+    E.B -> { return 0 }
+  }
+  return 0
+}

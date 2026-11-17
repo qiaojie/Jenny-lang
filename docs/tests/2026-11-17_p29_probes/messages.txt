@@ -1,0 +1,164 @@
+# 各探针的 jenny check 诊断文案（起点 5ca82b00）。命令：cd compiler && node src/jenny.ts check <文件>
+## a01_basic.jn
+（零诊断）
+## a02_generic.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## a03_generic_noread.jn
+（零诊断）
+## a04_struct_field.jn
+（零诊断）
+## a05_unique.jn
+（零诊断）
+## a06_nullable_heap.jn
+（零诊断）
+## a07_view.jn
+（零诊断）
+## b01_dot0.jn
+[E0105_JN_PARSE_ERROR] `.` 后期望字段/方法名，得到 `0`
+## b02_dotp0.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## b03_dot0_nested.jn
+[E0105_JN_PARSE_ERROR] `.` 后期望字段/方法名，得到 `0.1`
+## b04_val_destructure.jn
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，2:7）
+## b05_match.jn
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，3:5）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，4:3）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `return`（keyword，5:3）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，6:1）
+## b06_is.jn
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，2:11）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `return`（keyword，3:3）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，4:1）
+## b07_for_pattern.jn
+[E0105_JN_PARSE_ERROR] 期望迭代变量名，得到 `(`（punct，3:7）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `return`（keyword，4:3）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，5:1）
+## b08a_enumerate_ok.jn
+（零诊断）
+## b08b_enumerate_single.jn
+[E0345_TYPE_MISMATCH] `iter fn enumerate` 声明为二元负载，须双绑定（`for i, x in c.enumerate()`）
+## b08c_enumerate_as_value.jn
+[E0349_ITER_CALL_NOT_VALUE] `iter fn enumerate` 调用不是值，只能直接作 `for ... in <iter-call>` 迭代源（或 `|>` 左端流源）
+## b09_write.jn
+[E0348_TYPE_NOT_PROVABLE] 赋值目标 `t` 的类型在本位置推不出（检查器能力缺口）
+## b10_write0.jn
+[E0105_JN_PARSE_ERROR] `.` 后期望字段/方法名，得到 `0`
+## b11_dot0_literal.jn
+[E0105_JN_PARSE_ERROR] `.` 后期望字段/方法名，得到 `0`
+## b12_val_lit.jn
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，2:7）
+## c01_unit_param.jn
+（零诊断）
+## c02_unit_val.jn
+[E0105_JN_PARSE_ERROR] 空分组 `()` 不是表达式（元组至少一个元素）
+## c03_unit_ret.jn
+[E0336_MISSING_EXPLICIT_RETURN] `f` 存在未显式 return 的控制流出口
+## c04_unit_expr.jn
+[E0105_JN_PARSE_ERROR] 空分组 `()` 不是表达式（元组至少一个元素）
+## c05_unit_ret_value.jn
+[E0105_JN_PARSE_ERROR] 空分组 `()` 不是表达式（元组至少一个元素）
+## c06_unit_generic.jn
+[E0105_JN_PARSE_ERROR] 空分组 `()` 不是表达式（元组至少一个元素）
+## d01_eq.jn
+throw new TyCoverageError(`内部错误：覆盖不变式不成立——decl_check 未报错，但 ${gaps.length} 个值位置的表达式没有类型（${at}）`);
+TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 4 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:2:26、Tuple
+## d03_methods.jn
+[E0348_TYPE_NOT_PROVABLE] 方法接收者：类型在本位置推不出（检查器能力缺口）
+## d04_arity9.jn
+[E0515_TRAIT_BOUND_UNSATISFIED] `eq` 的泛型实参 `(i64, i64, i64, i64, i64, i64, i64, i64, i64)` 不满足形参 `K: Eq` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `eq` 的实参类型 `tuple` 不满足形参 `K: Eq` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `eq` 的实参类型 `tuple` 不满足形参 `K: Eq` 约束
+## d05_arity_big.jn
+（零诊断）
+## d06_single.jn
+（零诊断）
+## d07_cmp_typed.jn
+（零诊断）
+## d08_cmp_literal.jn
+throw new TyCoverageError(`内部错误：覆盖不变式不成立——decl_check 未报错，但 ${gaps.length} 个值位置的表达式没有类型（${at}）`);
+TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 2 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn:1:2
+## d09_cmp_literal_lt.jn
+[E0345_TYPE_MISMATCH] `<` 的操作数须为数值类型，实得 `(i64, i64)`
+## d10_bounds_typed.jn
+（零诊断）
+## d11_hash_run.jn
+（零诊断）
+## e01_value_variadic.jn
+[E0348_TYPE_NOT_PROVABLE] 关联调用宿主：类型在本位置推不出（检查器能力缺口）
+[E0346_ARG_COUNT_MISMATCH] 调用实参 3 个，签名要求 0 个
+## e02_generic_pack.jn
+[E0105_JN_PARSE_ERROR] 期望类型形参名，得到 `...`（punct，1:6）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，1:38）
+## e03_struct_pack.jn
+[E0105_JN_PARSE_ERROR] 期望类型形参名，得到 `...`（punct，1:14）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，1:34）
+## e04_lex.jn
+（零诊断）
+## e05_lex_dots3.jn
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `...`（punct，2:12）
+## e06_variadic_nonlast.jn
+[E0105_JN_PARSE_ERROR] 期望 形参列表闭合 `)`，得到 `,`（punct，1:16）
+[E0105_JN_PARSE_ERROR] 期望表达式，得到 `}`（punct，1:44）
+## f01_tuple_name.jn
+[E0347_UNDECLARED_NAME] 名字 `Tuple` 未声明
+## f02_array_name.jn
+[E0339_UNKNOWN_MEMBER_OR_METHOD] 编译器内部哨兵类型 `Array` 不允许在用户源码中直接引用
+## f03_nullable_name.jn
+[E0339_UNKNOWN_MEMBER_OR_METHOD] 编译器内部哨兵类型 `Nullable` 不允许在用户源码中直接引用
+## f04_slice_name.jn
+[E0339_UNKNOWN_MEMBER_OR_METHOD] 编译器内部哨兵类型 `Slice` 不允许在用户源码中直接引用
+## f05_option_name.jn
+[E0107_FORBIDDEN_RUST_OPTION_RESULT] 禁用 Rust 类型名 Option
+## f06_tuple_ctor_expr.jn
+[E0347_UNDECLARED_NAME] 名字 `Tuple` 未声明
+## g01_nullable_chain.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## g02_heap_tuple.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## g03_own_field.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## g04_implicit_move.jn
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 t。UniqueMove 需要 own
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 不能隐式复制 t。UniqueMove 需要 own
+[E0311_DECL_TYPE_NOT_VISIBLE] 绑定的结果类型在本行不可见
+## g05_view_origin.jn
+[E0207_LOCAL_VIEW_RETURN_ESCAPE] 返回视图的来源 local:s@0 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）
+## g06_tuple_vec_elem_ctor.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## g07_mut_param.jn
+（零诊断）
+## g08_tuple_assign_whole.jn
+（零诊断）
+## g09_tuple_mismatch.jn
+[E0345_TYPE_MISMATCH] 绑定初值：`(i64, i64, i64)` 不能进入 `(i64, i64)` 位置
+[E0345_TYPE_MISMATCH] 返回值 的第 1 个实参：`bool 字面量` 不能进入 `i64` 位置
+## g10_dyn_closure_tuple.jn
+（零诊断）
+## g11_array_of_tuple.jn
+（零诊断）
+## g12_tuple_in_enum_payload.jn
+（零诊断）
+## g13_tuple_result.jn
+（零诊断）
+## h01_struct_unknown_field.jn
+[E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `S` 没有字段或成员 `c`
+## h02_struct_field_refs.jn
+（零诊断）
+## h03_own_field_partial.jn
+[E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] 不能单独移出 w 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()
+## h04_struct_destructure.jn
+（零诊断）
+## h05_struct_destructure_own.jn
+（零诊断）
+## h06_builtin_range_fields.jn
+（零诊断）
+## h07_is_tuple_variant_payload.jn
+（零诊断）
+## i01_user_builtin_attr.jn
+[E0112_UNKNOWN_ATTRIBUTE] 属性 `@builtin` 仅限语言内建声明（ownerPkg === "<builtin>"）使用，用户代码禁止使用。
+## j01_pn_args.jn
+[E0348_TYPE_NOT_PROVABLE] 第 1 个实参：值的类型在本位置推不出（检查器能力缺口）
+## j02_view_field.jn
+[E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）

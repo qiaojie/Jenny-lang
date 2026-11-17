@@ -1,0 +1,2 @@
+// run: r1
+fn r1() -> (i64, bool) ! AnyError { return (1, true) }

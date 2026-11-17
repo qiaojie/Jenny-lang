@@ -1,0 +1,10 @@
+// run: r1 r2 r3
+fn mk() -> (i64, bool) { return (1, true) }
+fn pass(t: (i64, bool)) -> (i64, bool) { return t }
+fn r1() -> (i64, bool) { return pass(mk()) }
+fn r2() -> ((i64, i64), bool) { return ((1, 2), false) }
+fn r3() -> i64 {
+  val t: (i64, bool) = (1, true)
+  val u: (i64, bool) = t
+  return 7
+}

@@ -1,0 +1,5 @@
+// run: r1
+fn r1() -> i64 {
+  val r: Range<i64> = 1..5
+  return r.start + r.end
+}

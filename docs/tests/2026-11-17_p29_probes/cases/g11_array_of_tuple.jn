@@ -1,0 +1,2 @@
+// run: r1
+fn r1() -> [2](i64, bool) { return [2](i64, bool) { fill: (1, true) } }

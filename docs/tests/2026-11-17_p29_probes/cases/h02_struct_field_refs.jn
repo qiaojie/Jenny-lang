@@ -1,0 +1,27 @@
+// run: r1 r2 r4 r5
+struct S { a: i64, b: bool }
+struct W { v: Vec<i64>, n: i64 }
+fn mkv() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v
+}
+fn r1() -> i64 {
+  var s: S = S { a: 1, b: true }
+  s.a = 5
+  return s.a
+}
+fn bump(mut s: S) -> void { s.a = s.a + 1 }
+fn r2() -> i64 {
+  var s: S = S { a: 1, b: true }
+  bump(mut s)
+  return s.a
+}
+fn r4() -> i64? {
+  val s: S? = S { a: 9, b: true }
+  return s?.a
+}
+fn r5() -> i64 {
+  val h: heap S = new heap S { a: 4, b: true }
+  return h.a
+}

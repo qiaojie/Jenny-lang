@@ -1,0 +1,9 @@
+// run: r1
+fn r1() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  var n: i64 = 0
+  for i, x in v.enumerate() { n = n + x * i.as<i64>() }
+  return n
+}

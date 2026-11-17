@@ -1,0 +1,1 @@
+fn f(t: Slice<i64>) -> i64 { return 1 }

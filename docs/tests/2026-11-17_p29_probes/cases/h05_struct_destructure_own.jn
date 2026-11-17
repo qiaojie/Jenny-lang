@@ -1,0 +1,12 @@
+// run: r1
+struct H { v: Vec<i64>, n: i64 }
+fn mkv() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v
+}
+fn r1() -> i64 {
+  val h: H = H { v: mkv(), n: 2 }
+  val H { own v, n } = h
+  return n
+}

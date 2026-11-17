@@ -1,0 +1,8 @@
+fn f(own t: (Vec<i64>, i64)) -> i64 {
+  val u = t
+  return 1
+}
+fn g(own t: (Vec<i64>, i64)) -> i64 {
+  val u: (Vec<i64>, i64) = t
+  return 1
+}

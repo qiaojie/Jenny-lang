@@ -1,0 +1,4 @@
+fn f(t: (i64, bool)) -> i64 {
+  if t is (a, b) { return a }
+  return 0
+}

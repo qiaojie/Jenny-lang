@@ -1,0 +1,3 @@
+// run: r1
+fn sum(...xs: i64) -> i64 { return xs.len() }
+fn r1() -> i64 { return sum(1, 2, 3) }

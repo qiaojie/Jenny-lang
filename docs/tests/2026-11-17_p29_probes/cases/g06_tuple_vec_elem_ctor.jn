@@ -1,0 +1,5 @@
+fn f() -> i64 {
+  var v: Vec<(i64, i64)> = Vec.new()
+  v.push((1, 2))
+  return v[0].p0
+}

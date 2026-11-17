@@ -1,0 +1,7 @@
+// run: r1
+enum E { A(i64, bool), B }
+fn r1() -> i64 {
+  val e: E = E.A(1, true)
+  if e is E.A(a, b) { return a }
+  return 0
+}

@@ -1,0 +1,6 @@
+struct S { a: i64, v: Vec<i64> }
+fn f() -> i64 {
+  val s: S = S { a: 1, v: Vec.new() }
+  s.a = 2
+  return 1
+}

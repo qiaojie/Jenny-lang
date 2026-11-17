@@ -1,0 +1,3 @@
+// run: r1 r2 r3
+fn r1() -> bool { return (1, 2) == (1, 2) }
+fn r3() -> bool { return (1, true) != (1, false) }

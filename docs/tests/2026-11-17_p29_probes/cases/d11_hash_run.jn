@@ -1,0 +1,9 @@
+// run: r1
+fn hs<K: Hash>(a: K) -> u64 { return a.hash() }
+fn r1() -> bool {
+  val a: (i64, i64) = (1, 2)
+  val b: (i64, i64) = (1, 2)
+  val h1: u64 = hs(a)
+  val h2: u64 = hs(b)
+  return h1 == h2
+}

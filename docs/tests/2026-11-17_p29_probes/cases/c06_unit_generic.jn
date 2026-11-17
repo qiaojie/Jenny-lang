@@ -1,0 +1,5 @@
+fn g<T>(x: T) -> T { return x }
+fn f() -> i64 {
+  val u = g(())
+  return 1
+}

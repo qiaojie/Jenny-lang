@@ -1,0 +1,2 @@
+struct S { a: i64, b: bool }
+fn f(s: S) -> i64 { return s.c }

@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  val t = Tuple(1, 2)
+  return 1
+}

@@ -1,0 +1,2 @@
+fn f() -> (u8, fn(i64) -> bool) { return (1, gid) }
+fn gid(x: i64) -> bool { return true }

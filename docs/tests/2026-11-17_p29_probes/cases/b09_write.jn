@@ -1,0 +1,5 @@
+fn f() -> i64 {
+  var t: (i64, bool) = (1, true)
+  t.p0 = 5
+  return 0
+}

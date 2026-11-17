@@ -1,0 +1,6 @@
+fn f(t: (i64, bool)) -> void { t.p0 = 1 }
+fn g() -> i64 {
+  val t: (i64, bool) = (1, true)
+  t.p0 = 2
+  return 1
+}

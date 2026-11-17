@@ -1,0 +1,6 @@
+// run: r1
+struct S { t: (i64, bool), n: i64 }
+fn r1() -> (i64, bool) {
+  val s = S { t: (3, true), n: 1 }
+  return s.t
+}

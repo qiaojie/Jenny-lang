@@ -1,0 +1,10 @@
+// run: r1 r2
+fn r1() -> i64 {
+  val t: (i64, i64)? = null
+  if t == null { return 1 }
+  return 0
+}
+fn r2() -> i64 {
+  val h: heap (i64, i64) = new heap (1, 2)
+  return 1
+}

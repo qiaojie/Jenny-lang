@@ -1,0 +1,1 @@
+fn swap<A, B>(t: (A, B)) -> (B, A) { return (t.p1, t.p0) }

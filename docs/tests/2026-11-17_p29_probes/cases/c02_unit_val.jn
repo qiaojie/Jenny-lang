@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  val u: () = ()
+  return 1
+}

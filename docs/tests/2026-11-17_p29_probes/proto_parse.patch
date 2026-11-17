@@ -1,0 +1,54 @@
+--- compiler/src/syntax/expr_core/index.ts	2026-11-03 14:32:36.655589293 +0900
++++ compiler/src/syntax/expr_core/index.ts	2026-11-17 15:01:23.766943096 +0900
+@@ -276,6 +276,15 @@
+               p.reset(mark); // 非 cast 形态：回落字段访问，`<` 交给中缀比较
+             }
+           }
++          // 原型（P-29）：元组分量 `t.0` / `t.0.1`——专用诊断，按“.0.1”被词法切成浮点的情形拆成两个分量
++          if ((t.kind === "int" || t.kind === "float") && /^[0-9]+(\.[0-9]+)?$/.test(t.value)) {
++            const parts = t.value.split(".");
++            p.error(`元组分量写 \`.p${parts[0]}\`，不写 \`.${parts[0]}\`（E01xx 原型）：\`${parts.map((x) => ".p" + x).join("")}\``, t.span);
++            p.next();
++            let acc: any = { kind: "FieldExpr", target: left, name: "p" + parts[0], span: mergeSpans(left.span, t.span) };
++            if (parts[1] !== undefined) acc = { kind: "FieldExpr", target: acc, name: "p" + parts[1], span: mergeSpans(left.span, t.span) };
++            return acc;
++          }
+           if (t.kind !== "ident") {
+             p.error(`\`.\` 后期望字段/方法名，得到 \`${t.value}\``, t.span);
+           }
+--- compiler/src/frontend/rd_parser.ts	2026-11-15 21:36:22.850309961 +0900
++++ compiler/src/frontend/rd_parser.ts	2026-11-17 15:01:24.015936386 +0900
+@@ -915,6 +915,11 @@
+           constType,
+           span: mergeSpans(constTok.span, constType.span),
+         });
++      } else if (this.at("...")) {
++        // 原型（P-29）：参数包形参 `...T`（只解析；“只能用于内建声明”由检查层判）
++        const dots = this.next();
++        const nameTok = this.expectTypeDeclName("参数包形参名");
++        params.push({ kind: "TypeParam", name: nameTok.value, bounds: null, unionBounds: null, isPack: true, span: mergeSpans(dots.span, nameTok.span) } as unknown as TypeParam);
+       } else {
+         const nameTok = this.expectTypeDeclName("类型形参名");
+         let bounds: TypeName[] | null = null;
+@@ -1243,6 +1248,21 @@
+         span: mergeSpans(modeTok.span, name.span),
+       };
+     }
++    // 原型（P-29）：元组模式 "(" Pattern "," Pattern { "," Pattern } ")"；单元素圆括号是分组
++    if (tok.value === "(") {
++      this.next();
++      const items: Pattern[] = [];
++      this.skipSemis();
++      for (;;) {
++        items.push(this.parsePattern());
++        if (!this.at(",")) break;
++        this.next();
++        this.skipSemis();
++      }
++      const close = this.expect(")");
++      if (items.length === 1) return items[0]!;
++      return { kind: "PatternTuple", items, span: mergeSpans(tok.span, close.span) } as unknown as Pattern;
++    }
+     // some / ok / err：上下文关键字，仅当其后紧跟 `(` 时是结果 / 可空模式（2026-10-25 E1）
+     if ((tok.value === "some" || tok.value === "ok" || tok.value === "err") && this.peek(1).value === "(") {
+       this.next();

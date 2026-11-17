@@ -1,0 +1,19 @@
+val 解构	docs/design/specs/core/02_ownership_and_borrowing.md:484	val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
+t.0 / t.1 访问	docs/design/specs/next/04_arena.md:711	// 候选语法 A：brand 关键字轨（未取——第六轮第 20 条拍板候选 C，见 D.5/D.10；本示例为史证形态，现行形态见 §4.4）
+t.0 / t.1 访问	docs/design/specs/next/06_domain_boundary.md:59	next: heap? Node    // 原生子图：穿透深拷贝（§A.3 规则 1）
+val 解构	docs/design/specs/tests/02_concurrency_dry_run.md:44	val (tx, rx) = completion_channel<i64 ! AnyError>()
+t.0 / t.1 访问	docs/design/specs/tests/04_arena_brand_dry_run.md:33	parent: arena('a) Node              // D.9 候选下：字段存储 8B（瘦）
+t.0 / t.1 访问	docs/design/specs/tests/04_arena_brand_dry_run.md:88	return *dyn AnyNode from p          // 擦除点：品牌不可穿透（D.7 已预判）
+t.0 / t.1 访问	docs/design/specs/tests/04_arena_brand_dry_run.md:127	d1.root = d2.root                   // 名义匹配放行；D.9 下瘦→瘦 8B 拷贝，无 ctrl 比较
+t.0 / t.1 访问	docs/design/specs/tests/04_arena_brand_dry_run.md:230	val cached = doc.root               // D.9 展宽：{ctrl: doc.arena.ctrl(#1), obj}
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:135	val (tx, rx) = local_channel<str>(1)
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:170	val (tx, rx) = local_channel<String>(1)
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:184	val (tx, rx) = channel<str>(1)       // Channel<T: Send>
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:210	val (tx, rx) = local_channel<[]u8>(1)
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:236	val (tx_a, rx_a) = local_channel<Cell>(1)
+val 解构	docs/design/specs/tests/axiom_r1/A/X1_pending_dry_runs.md:237	val (tx_b, rx_b) = local_channel<Cell>(1)
+val 解构	docs/design/specs/tests/axiom_r1/B/X1_pending_dry_runs.md:400	val (tx, rx) = completion_channel<FutLoop, TaskError>()
+val 解构	docs/design/specs/tests/axiom_r1/M/X1_pending_dry_runs.md:103	val (tx0, rx0) = local_channel<str>(1)
+val 解构	docs/design/specs/tests/axiom_r1/M/X1_pending_dry_runs.md:166	val (tx, rx) = local_channel<Msg>(1)
+val 解构	docs/design/specs/tests/reverify/B/W4_concurrency_storage.md:385	val (tx, rx) = fiber.completion_channel<i64, MyError>()
+合计 18 处

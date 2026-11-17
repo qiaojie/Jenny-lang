@@ -1,0 +1,15 @@
+// run: r1 r2 r3 r4
+fn eqt(a: (i64, i64), b: (i64, i64)) -> bool { return a == b }
+fn lt(a: (i64, i64), b: (i64, i64)) -> bool { return a < b }
+fn r1() -> bool { val a: (i64, i64) = (1, 2)
+  val b: (i64, i64) = (1, 2)
+  return eqt(a, b) }
+fn r2() -> bool { val a: (i64, i64) = (1, 2)
+  val b: (i64, i64) = (1, 3)
+  return lt(a, b) }
+fn r3() -> bool { val a: (i64, i64) = (1, 2)
+  val b: (i64, i64) = (1, 3)
+  return a != b }
+fn r4() -> bool { val a: (i64, i64) = (1, 2)
+  val b: (i64, i64) = (1, 3)
+  return a >= b }

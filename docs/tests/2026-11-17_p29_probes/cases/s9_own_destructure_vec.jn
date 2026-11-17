@@ -1,0 +1,5 @@
+struct H { v: Vec<i64>, n: i64 }
+fn f(own h: H) -> i64 {
+  val H { own v, n } = h
+  return n
+}

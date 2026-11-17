@@ -1,0 +1,9 @@
+fn eq<K: Eq>(a: K, b: K) -> bool { return a == b }
+fn f() -> bool {
+  val t: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+  return eq(t, t)
+}
+fn g() -> bool {
+  val t: (i64, i64, i64, i64, i64, i64, i64, i64) = (1, 2, 3, 4, 5, 6, 7, 8)
+  return eq(t, t)
+}

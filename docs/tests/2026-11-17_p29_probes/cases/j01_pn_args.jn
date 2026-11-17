@@ -1,0 +1,6 @@
+fn bump(mut x: i64) -> void { }
+fn f() -> i64 {
+  var t: (i64, bool) = (1, true)
+  bump(mut t.p0)
+  return 1
+}

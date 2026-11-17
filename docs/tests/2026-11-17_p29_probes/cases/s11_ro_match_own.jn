@@ -1,0 +1,11 @@
+struct H { v: Vec<i64>, n: i64 }
+fn f(h: H) -> i64 {
+  match h {
+    H { own v, n } -> { return n }
+  }
+  return 0
+}
+fn g(h: H) -> i64 {
+  if h is H { own v, n } { return n }
+  return 0
+}

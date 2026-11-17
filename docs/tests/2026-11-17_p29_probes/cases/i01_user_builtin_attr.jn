@@ -1,0 +1,6 @@
+@builtin(type_ctor, syntax = "(T0, T1)", ownership = "Structural", layout = "fields")
+struct Mine<T0, T1> {
+  pub p0: T0,
+  pub p1: T1,
+}
+fn f() -> i64 { return 1 }

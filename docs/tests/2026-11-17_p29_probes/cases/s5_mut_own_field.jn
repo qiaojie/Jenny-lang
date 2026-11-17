@@ -1,0 +1,2 @@
+struct S { a: i64, v: Vec<i64> }
+fn f(mut s: S) -> Vec<i64> { return own s.v }
