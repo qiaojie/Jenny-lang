@@ -1,0 +1,26 @@
+// run: r1
+// P-30 v2 探针 p18（两阶段 `.spun` 正例）：无 Trait 约束的 `@spin fn<T>` 模板函数，
+// 结合具体类型收窄 `@spin if T is i32` 与 `$` 元变量展开 `@spin for $i in 0..4`，
+// 在具体调用点纺出 `.spun/<mod>.spun.jn` 实例函数后通过二次解析、全量检查与 jrt 运行
+@spin fn sum4_or_zero<T>(arr: [4]T) -> i32 {
+    @spin if T is i32 {
+        var total: i32 = 0
+        @spin for $i in 0..4 {
+            val item: i32 = arr[$i]
+            total = total + item
+        }
+        return total
+    } else {
+        return 0
+    }
+}
+
+pub fn r1() -> i32 {
+    val nums: [4]i32 = [10, 20, 30, 40]
+    val flags: [4]bool = [true, false, true, false]
+    return sum4_unroll_check(nums, flags)
+}
+
+fn sum4_unroll_check(a: [4]i32, b: [4]bool) -> i32 {
+    return sum4_or_zero(a) + sum4_or_zero(b)
+}

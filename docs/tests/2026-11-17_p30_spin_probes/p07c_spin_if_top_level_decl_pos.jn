@@ -1,0 +1,15 @@
+// run: r1
+// P-30 v2 探针 p07c：模块顶层声明位 `@spin if` 按平台条件透明裁剪顶层辅助声明
+@spin if spin.target_os == "windows" {
+    fn platform_sep() -> i32 {
+        return 92
+    }
+} else {
+    fn platform_sep() -> i32 {
+        return 47
+    }
+}
+
+pub fn r1() -> i32 {
+    return platform_sep()
+}

@@ -1,0 +1,17 @@
+// run: r1
+// P-30 v2 探针 p08b：`const fn` 纯编译期常量函数与 `const { ... }` 内联常量求值块
+// （取代 v1 中用于算常量的 `@spin fn` 与 `@spin expr`）
+const fn fib(n: i32) -> i32 {
+    if n <= 1 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+const BUF_LEN: isize = fib(6).as<isize>()
+
+pub fn r1() -> i32 {
+    val arr: [BUF_LEN]i32 = [8]i32 { fill: 1 }
+    val inline_c: i32 = const { fib(10) }
+    return inline_c + arr[0]
+}

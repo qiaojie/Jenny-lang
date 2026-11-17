@@ -1,0 +1,19 @@
+// P-30 v2 探针 p19（盲区 4 反例）：禁止在 `@spin for` 体内写指向或跨越 `@spin for` 边界的 `break` / `continue`
+// （防止展开后静默错绑外层运行期循环 `while`）
+@spin fn bad_break_in_spin_for<T>(arr: [4]T) -> i32 {
+    var i: i32 = 0
+    while i < 1 {
+        @spin for $k in 0..4 {
+            if i == $k {
+                break
+            }
+        }
+        i = i + 1
+    }
+    return i
+}
+
+pub fn trigger() -> i32 {
+    val nums: [4]i32 = [1, -1, 2, 3]
+    return bad_break_in_spin_for(nums)
+}

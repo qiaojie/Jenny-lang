@@ -1,0 +1,21 @@
+// P-30 v2 探针 p18b（两阶段 `.spun` 反例）：`@spin fn<T>` 在调用点传入线性类型 `heap Boxed` 后，
+// 纺出的 `.spun` 实例函数对同一线性值移动两次，二次解析后由现行 `ownership_checker` 捕获 E0201，
+// 并同时回指 `.spun` 展开行、模板源行与实例化调用点
+pub struct Boxed {
+    pub v: i32,
+}
+
+fn sink(own b: heap Boxed) -> i32 {
+    return b.v
+}
+
+@spin fn bad_double_use<T>(own x: T) -> i32 {
+    val a: i32 = sink(own x)
+    val b: i32 = sink(own x)
+    return a + b
+}
+
+pub fn trigger() -> i32 {
+    val p: heap Boxed = new heap Boxed { v: 21 }
+    return bad_double_use(own p)
+}

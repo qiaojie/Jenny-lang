@@ -1,0 +1,26 @@
+// P-30 v2 探针 p07b（M2 跨平台正例）：未选中平台分支引用当前平台不存在的模块 `posix_only`，
+// 平台条件在名字解析（resolver）前裁剪，未选中分支仅做语法解析、不报 E0347
+// --- win_api.jni ---
+```jenny_decl
+module win_api
+pub fn current_codepage() -> i32
+    ensures result > 0
+```
+
+// --- win_api.jn ---
+module win_api
+pub fn current_codepage() -> i32 {
+    return 65001
+}
+
+// --- main.jn ---
+// run: r1
+import win_api
+
+pub fn r1() -> i32 {
+    @spin if spin.target_os == "windows" {
+        return win_api.current_codepage()
+    } else {
+        return posix_only.nonexistent_syscall()
+    }
+}
