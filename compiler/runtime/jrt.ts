@@ -151,6 +151,8 @@ export interface EnumV {
   readonly dicts?: readonly Value[];
   /** 台账 D121 ①：带用户 drop 钩子的枚举值已进入析构（钩子只跑一次；再次析构是 DOUBLE_DROP） */
   hooked?: boolean;
+  /** 台账 D148：已被 own 模式移出的载荷位置（下标的字符串形式，与 Rec.mv 同口径）；宿主析构与再读都认它。惰性创建 */
+  mv?: Set<string>;
 }
 export interface Box {
   readonly k: "box";
@@ -1381,7 +1383,10 @@ export class Runtime {
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */
   field(v: Value, name: string, site: string): Value {
     const base = this.deref(v, site);
-    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum") return base.p[Number(name)];
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "enum") {
+      if (base.mv?.has(name) === true) throw new Violation("READ_MOVED", `枚举 ${base.t}.${base.v} 的载荷 ${name} 已移出`, site);
+      return base.p[Number(name)];
+    }
     const r = this.recOf(base, site);
     if (r.mv.has(name)) throw new Violation("READ_MOVED", `字段 ${r.t}.${name} 已移出`, site);
     return r.f[name];
@@ -1389,7 +1394,14 @@ export class Runtime {
 
   /** 钩子体内 own self.f（core/02 §3.4 第 5 条）：第 2 阶段跳过该字段 */
   moveField(v: Value, name: string, site: string): Value {
-    const r = this.recOf(this.deref(v, site), site);
+    const host = this.deref(v, site);
+    // 台账 D148：枚举载荷位置（own 模式绑定，core/02 §4.3 + F3）与记录字段同一语义——槽置 Moved，宿主析构跳过它
+    if (host !== null && typeof host === "object" && "k" in host && host.k === "enum") {
+      if (host.mv?.has(name) === true) throw new Violation("READ_MOVED", `枚举 ${host.t}.${host.v} 的载荷 ${name} 已移出`, site);
+      (host.mv ??= new Set()).add(name);
+      return host.p[Number(name)];
+    }
+    const r = this.recOf(host, site);
     if (r.mv.has(name)) throw new Violation("READ_MOVED", `字段 ${r.t}.${name} 已移出`, site);
     r.mv.add(name);
     return r.f[name];
@@ -1796,7 +1808,7 @@ export class Runtime {
       case "rec":
         return { k: "rec", t: v.t, f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])), res: v.res, mv: new Set(v.mv), dicts: v.dicts };
       case "enum":
-        return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)), dicts: v.dicts };
+        return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)), dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
@@ -1843,7 +1855,7 @@ export class Runtime {
           v.hooked = true;
           hook(v);
         }
-        for (let i = v.p.length - 1; i >= 0; i--) this.dropValue(v.p[i], site);
+        for (let i = v.p.length - 1; i >= 0; i--) if (v.mv?.has(String(i)) !== true) this.dropValue(v.p[i], site);
         return;
       }
       case "box": {
@@ -4567,7 +4579,7 @@ export class Runtime {
         for (const n of Object.keys(v0.f)) if (!v0.mv.has(n)) this.probe(v0.f[n], site, seen);
         return;
       case "enum":
-        for (const x of v0.p) this.probe(x, site, seen);
+        for (let i = 0; i < v0.p.length; i++) if (v0.mv?.has(String(i)) !== true) this.probe(v0.p[i], site, seen);
         return;
       case "vec":
         for (const c of this.vecOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);

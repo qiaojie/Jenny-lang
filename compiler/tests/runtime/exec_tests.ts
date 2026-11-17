@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
-import { isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
+import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
 import type { Value } from "../../runtime/jrt.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -1780,6 +1780,199 @@ fn good40() -> i64 {
     assert.equal(out.fault, "RUNTIME_BORROW_VIOLATION", `${name}：${out.detail}`);
   }
   assert.equal(call(ld, "good40"), 1n);
+});
+
+
+// ---- T-20261117-s2-2-exit-fixes D148：own 模式解出枚举载荷（core/02 §4.3 + F3） ----------------------------------
+
+/** 检查器须接受（零诊断），再编译；用于“合法程序”的正例格 */
+function acceptedCompile(src: string, id: string): Loaded {
+  const v = checkerVerdict({ id, corpus: "spec_corpus", files: [{ name: `${id}.jn`, text: src }], knownGap: false });
+  assert.equal(v.verdict, "accepted", `${id}：检查器应接受，得 ${v.verdict} ${v.codes.join(",")}`);
+  return compile(src, `${id}.jn`);
+}
+
+const D148_PRELUDE = `struct T { v: i64 }
+struct S { v: i64 }
+enum Message { Data(Vec<u8>), Text(String), Quit }
+enum Ex { A(heap T), B }
+enum Ev { A(Vec<i64>), B }
+enum Er { A(T), B }
+enum Eg { A(borrow S), B }
+enum Em { A(Vec<i64>, i64), B }
+fn after(o: handle(own) S) -> i64 ! HandleError {
+  var k: borrow(mut) S = o.get_mut()?
+  k.v = k.v + 1
+  return k.v
+}
+`;
+
+/** 正例格：id、函数体、期望返回值（整数） */
+const D148_POS: readonly { id: string; fn: string; want: bigint }[] = [
+  { id: "spec-if-vec", want: 2n, fn: `fn take(own msg: Message) -> i64 {
+  if msg is Message.Data(own buf) { return buf.len() }
+  return 0
+}
+fn run() -> i64 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  v.push(2)
+  return take(Message.Data(own v))
+}` },
+  { id: "spec-match-string", want: 3n, fn: `fn takeText(own msg: Message) -> i64 {
+  match msg {
+    Message.Text(own s) -> { return s.len() }
+    _ -> { return 0 }
+  }
+}
+fn run() -> i64 { return takeText(Message.Text("abc")) }` },
+  { id: "if-heap", want: 6n, fn: `fn run() -> i64 {
+  val e = Ex.A(new heap T { v: 6 })
+  if e is Ex.A(own g) { return g.v }
+  return 0
+}` },
+  { id: "match-heap", want: 6n, fn: `fn run() -> i64 {
+  val e = Ex.A(new heap T { v: 6 })
+  match e {
+    Ex.A(own g) -> { return g.v }
+    _ -> { return 0 }
+  }
+}` },
+  { id: "if-ctor-vec", want: 3n, fn: `fn mk() -> Vec<i64> {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  return w
+}
+fn run() -> i64 {
+  if Ev.A(mk()) is Ev.A(own g) { return g[0] }
+  return 0
+}` },
+  { id: "match-named-vec", want: 3n, fn: `fn run() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  val e = Ev.A(own w)
+  var n: i64 = 0
+  match e {
+    Ev.A(own g) -> { n = g[0] }
+    Ev.B -> { n = 0 }
+  }
+  return n
+}` },
+  { id: "record-payload", want: 3n, fn: `fn run() -> i64 {
+  val e = Er.A(T { v: 3 })
+  if e is Er.A(own g) { return g.v }
+  return 0
+}` },
+  { id: "partial-two-payloads", want: 5n, fn: `fn run() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(4)
+  val e = Em.A(own w, 5)
+  if e is Em.A(own g, n) { return n }
+  return 0
+}` },
+  { id: "fence-guard-if-ctor", want: 4n, fn: `fn run() -> i64 {
+  var v: Vec<S> = Vec.new()
+  v.push(S { v: 4 })
+  var n: i64 = 0
+  rcheck (v) {
+    if Eg.A(v[0]) is Eg.A(own g) { n = g.v }
+  }
+  v.clear()
+  return n
+}` },
+];
+
+test("D148 正例：own 模式解出枚举载荷（Vec / String / heap T / 记录 / 多载荷部分移出；if is / match；构造表达式与具名绑定）——检查器接受，jrt 跑通且返回值对", () => {
+  const red: string[] = [];
+  for (const c of D148_POS) {
+    const src = D148_PRELUDE + c.fn + "\n";
+    try {
+      const ld = acceptedCompile(src, c.id);
+      const out = run(ld, "run");
+      assert.equal(out.kind, "pass", `${out.kind} ${out.detail}`);
+      assert.equal(out.minor, undefined, "不应有轻微事件");
+      assert.equal(call(ld, "run"), c.want, "返回值");
+    } catch (e) {
+      red.push(`${c.id}：${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(red, [], `D148 正例红格 ${red.length}/${D148_POS.length}`);
+});
+
+test("D148 guard 载荷：具名绑定（取自主柄 get()?）经 if is / match 的 own 模式移出——解锁义务随值转给新绑定，作用域结束后表项计数归零（随后取得写 guard）", () => {
+  const red: string[] = [];
+  const shapes: { id: string; body: string }[] = [
+    { id: "if-named", body: "val e: Eg = Eg.A(o.get()?)\n  if e is Eg.A(own g) { return g.v }\n  return 0" },
+    { id: "match-named", body: "val e: Eg = Eg.A(o.get()?)\n  match e {\n    Eg.A(own g) -> { return g.v }\n    _ -> { return 0 }\n  }" },
+    { id: "if-ctor", body: "if Eg.A(o.get()?) is Eg.A(own g) { return g.v }\n  return 0" },
+    { id: "if-then-fallthrough", body: "val e: Eg = Eg.A(o.get()?)\n  var n: i64 = 0\n  if e is Eg.A(own g) { n = g.v }\n  return n" },
+  ];
+  for (const s of shapes) {
+    const src = `${D148_PRELUDE}fn use(o: handle(own) S) -> i64 ! HandleError {\n  ${s.body}\n}
+fn run() -> i64 {
+  val o: handle(own) S = new handle S { v: 2 }
+  val r: i64 = use(o) catch 77
+  assert(!o.is_borrowed())
+  assert((after(o) catch -1) == 3)
+  return r
+}
+`;
+    try {
+      const ld = acceptedCompile(src, `guard-${s.id}`);
+      const out = run(ld, "run");
+      assert.equal(out.kind, "pass", `${out.kind} ${out.detail}`);
+      assert.equal(out.minor, undefined, "不应有轻微事件");
+      assert.equal(call(ld, "run"), 2n);
+    } catch (e) {
+      red.push(`${s.id}：${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(red, [], `D148 guard 红格 ${red.length}/${shapes.length}`);
+});
+
+test("D148 反例（绕过检查器）：载荷移出后再读 / 再移出 → READ_MOVED；宿主析构跳过已移出的载荷（不 DOUBLE_DROP、不泄漏）", () => {
+  const src = `${D148_PRELUDE}fn reread() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  val e = Ev.A(own w)
+  if e is Ev.A(own g) { var n: i64 = g.len() }
+  if e is Ev.A(h) { return h.len() }
+  return 0
+}
+fn remove_twice() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  val e = Ev.A(own w)
+  if e is Ev.A(own g) { var n: i64 = g.len() }
+  if e is Ev.A(own h) { return h.len() }
+  return 0
+}
+fn host_drop_once() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  val e = Ev.A(own w)
+  if e is Ev.A(own g) { var n: i64 = g.len() }
+  return 1
+}
+fn host_temp_drop_once() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  if Ev.A(own w) is Ev.A(own g) { return g.len() }
+  return 0
+}
+`;
+  const ld = compile(src);
+  const red: string[] = [];
+  for (const name of ["reread", "remove_twice"]) {
+    const out = run(ld, name);
+    if (out.kind !== "violation" || !/READ_MOVED/.test(out.detail)) red.push(`${name}：${out.kind} ${out.detail}`);
+  }
+  for (const [name, want] of [["host_drop_once", 1n], ["host_temp_drop_once", 1n]] as const) {
+    const out = run(ld, name);
+    if (out.kind !== "pass") red.push(`${name}：${out.kind} ${out.detail}`);
+    else if (call(ld, name) !== want) red.push(`${name}：返回值不对`);
+  }
+  assert.deepEqual(red, [], `D148 反例 / 析构红格 ${red.length}/4`);
 });
 
 console.log(`\n${passed} passed`);
