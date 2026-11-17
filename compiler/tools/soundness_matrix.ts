@@ -3677,10 +3677,37 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
       }
     }
   }
+  // 台账 D150：内建名义类型直接作操作数——Vec / SlotBuf 严禁 Eq 与 Ord（next/01 §1.2 第 2 条），String 满足两者，Range 只满足 Eq
+  const builtins: { id: string; ty: string; mk: string[]; eq: boolean; ord: boolean }[] = [
+    { id: "Vec_i64", ty: `Vec<i64>`, mk: [], eq: false, ord: false },
+    { id: "Vec_String", ty: `Vec<String>`, mk: [], eq: false, ord: false },
+    { id: "SlotBuf_i64", ty: `SlotBuf<i64>`, mk: [], eq: false, ord: false },
+    { id: "String", ty: `String`, mk: [`val a: String = String.from_str("ab")`, `val b: String = String.from_str("ac")`], eq: true, ord: true },
+    { id: "Range_i64", ty: `Range<i64>`, mk: [`val a: Range<i64> = 1..3`, `val b: Range<i64> = 1..4`], eq: true, ord: false },
+  ];
+  for (const bt of builtins) {
+    for (const op of ["==", "<"] as const) {
+      const ok = op === "==" ? bt.eq : bt.ord;
+      const id = `CMP/builtin/${bt.id}/${op === "==" ? "eq" : "lt"}`;
+      if (ok) {
+        const text = [`fn f() -> i64 {`, ...bt.mk.map((l) => `  ${l}`), `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
+        out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+      } else {
+        const text = [`fn f(a: ${bt.ty}, b: ${bt.ty}) -> bool {`, `  return a ${op} b`, `}`].join("\n");
+        out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/${id}`, text) });
+      }
+    }
+  }
   // 浮点标量例外（规范明文）：f64 的 == / < 照常接受
   for (const op of ["==", "<"] as const) {
     const id = `CMP/scalar_float/${op === "==" ? "eq" : "lt"}`;
     const text = [`fn f() -> i64 {`, `  val a: f64 = 1.5`, `  val b: f64 = 2.5`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339"] }, unit: unitOf(`type/${id}`, text) });
+  }
+  // f32 同样是标量例外
+  for (const op of ["==", "<"] as const) {
+    const id = `CMP/scalar_float32/${op === "==" ? "eq" : "lt"}`;
+    const text = [`fn f() -> i64 {`, `  val a: f32 = 1.5`, `  val b: f32 = 2.5`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
     out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339"] }, unit: unitOf(`type/${id}`, text) });
   }
   // 数组里的浮点：不满足（例外只写给标量）

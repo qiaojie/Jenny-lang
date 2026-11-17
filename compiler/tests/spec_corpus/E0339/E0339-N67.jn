@@ -1,0 +1,7 @@
+// case: E0339-N67
+// spec: next/01 §1.2 第 2 条（台账 D150）：内建名义类型的比较走 satisfiesTrait——Vec / SlotBuf / 主柄严禁 Eq 与 Ord，浮点标量 == / < 是显式例外：Vec<i64> 的 < 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(a: Vec<i64>, b: Vec<i64>) -> bool { return a < b }

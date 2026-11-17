@@ -1,0 +1,7 @@
+// case: E0339-N68
+// spec: next/01 §1.2 第 2 条（台账 D150）：内建名义类型的比较走 satisfiesTrait——Vec / SlotBuf / 主柄严禁 Eq 与 Ord，浮点标量 == / < 是显式例外：Vec<String> 的 == 报 E0339（元素满足 Eq 也不带来容器的 Eq）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(a: Vec<String>, b: Vec<String>) -> bool { return a == b }

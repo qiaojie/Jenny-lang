@@ -7709,7 +7709,10 @@ export function checkDeclRules(
               if (!named) return false;
               const tname = nomName(t);
               if (tname === "<opaque>" || tname === "Self" || typeSetOk(t)) return false;
-              if (!(idx.structs.has(tname) || idx.enums.has(tname) || tname === "AnyError" || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))) return false;
+              // 台账 D150：浮点标量显式例外——表达式层支持 IEEE 754 的 == / != / < / <= / > / >=（next/01 §1.2“浮点数”一行），虽然 f32 / f64 不满足 Eq / Ord
+              if (FLOATS.has(tname)) return false;
+              // 其余具名类型（含内建名义类型 Vec / SlotBuf / Range / String 等）一律走 satisfiesTrait；未解析约束的类型形参不判（Q4）
+              if (ctx.typeParams.has(tname) && hasUnresolvedTraitBound(tname)) return false;
               if (satisfiesTrait(t, cmpNeed!, ctx.typeParams)) return false;
               diag(
                 E0339,

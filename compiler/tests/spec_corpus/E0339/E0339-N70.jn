@@ -1,0 +1,8 @@
+// case: E0339-N70
+// spec: next/01 §1.2 第 2 条（台账 D150）：内建名义类型的比较走 satisfiesTrait——Vec / SlotBuf / 主柄严禁 Eq 与 Ord，浮点标量 == / < 是显式例外：主柄 handle(own) N 的 == 报 E0339（与弱柄判等写 owner.weak() == w）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct N { v: i64 }
+fn bad(a: handle(own) N, b: handle(own) N) -> bool { return a == b }

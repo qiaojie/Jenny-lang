@@ -1,0 +1,22 @@
+// case: E0339-P18
+// spec: next/01 §1.2 第 2 条（台账 D150）：内建名义类型的比较走 satisfiesTrait——Vec / SlotBuf / 主柄严禁 Eq 与 Ord，浮点标量 == / < 是显式例外：正例守住——String / str / Range 的 ==，f64 的 <，f32 的 ==（浮点标量显式例外）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() {
+  val a: String = String.from_str("ab")
+  val b: String = String.from_str("ab")
+  assert(a == b)
+  val s: str = "xy"
+  assert(s == "xy")
+  val r: Range<i64> = 1..3
+  val q: Range<i64> = 1..3
+  assert(r == q)
+  val x: f64 = 1.5
+  val y: f64 = 2.5
+  assert(x < y)
+  val u: f32 = 1.5
+  val v: f32 = 1.5
+  assert(u == v)
+}
