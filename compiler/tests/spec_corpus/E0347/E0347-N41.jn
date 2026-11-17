@@ -1,0 +1,7 @@
+// case: E0347-N41
+// spec: next/01 §1.2 第 2 条（台账 D157，D150 的 judge 里未解析约束形参一行）：类型形参的约束 trait 未声明（T: Nope）时，标量位置的 == 只报 E0347，不叠 E0339（约束未解析，比较的可用性无从判定）
+// expect: E0347
+// mode: run
+// milestone: M3
+
+fn f<T: Nope>(a: T, b: T) -> bool { return a == b }

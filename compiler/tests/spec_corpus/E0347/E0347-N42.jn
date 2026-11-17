@@ -1,0 +1,7 @@
+// case: E0347-N42
+// spec: next/01 §1.2 第 2 条（台账 D157，D150 的 judge 里未解析约束形参一行）：同上，<
+// expect: E0347
+// mode: run
+// milestone: M3
+
+fn f<T: Nope>(a: T, b: T) -> bool { return a < b }
