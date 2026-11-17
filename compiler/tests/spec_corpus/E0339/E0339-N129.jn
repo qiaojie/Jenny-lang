@@ -1,0 +1,7 @@
+// case: E0339-N129
+// spec: P-31 v2 §3.2.1 浮点行（附录 C 拍板）、next/01 §1.2 第 1 条第三类、core/01 §1.1 第 38、39 行（台账 D173，T11 范围内扩展）：`f64 << i64`（验收探针 e3）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(a: f64, n: i64) -> f64 { return a << n }

@@ -256,7 +256,7 @@ const BINARY_ARITH_BIT_OPS = new Set([
 /**
  * TEMP(D169 / D172)：内建的非数值类型不开放二元算术 / 位 / 移位算符（next/01 §1.2 第 1 条第三类：这些算符只对数值标量、`bool` 的 `& | ^`、
  * `String + String` 内建拼接和用户 `@operator` 开放）。判的是：
- * - 具名类型：内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、`char`、`bool`、字符串族 `str` / `literal`、`void` / `never`；
+ * - 具名类型：内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、`char`、`bool`、字符串族 `str` / `literal`、`void` / `never`；浮点 `f32` / `f64` 的 `& | ^ << >>`（D173）；
  * - 类型构造器（D172，next/10 表 1）：`[N]T`、`[]T`、元组、`T?`、`T ! E`、`dyn Trait`、`handle` / `borrow` 等引用构造器（`heap T` 由 `E0216` 管，不在此）。
  * 二元表达式、复合赋值、二元算符的右操作数三处共用这一个判定。
  * 退役：P-31 `P31-2` 让 decl_check 统一查询内建声明（`@operator` 白名单也由内建声明给出）后，本函数由统一查询取代，随之删除。
@@ -268,6 +268,8 @@ function builtinLacksBinaryOp(t: TypeExpr, op: string): boolean {
       if (tname === "String") return op !== "+";
       if (NOMINAL_BUILTIN_TYPES.has(tname) || tname === "char" || tname === "str" || tname === "literal" || tname === "void" || tname === "never") return true;
       if (tname === "bool") return op !== "&" && op !== "|" && op !== "^";
+      // D173（P-31 v2 §3.2.1 浮点行）：`f32` / `f64` 只开放二元 `+ - * / %`，位运算与移位不开放（与类型集候选 `candidateSupportsBinaryOp` 一致）
+      if (tname === "f32" || tname === "f64") return op === "&" || op === "|" || op === "^" || op === "<<" || op === ">>";
       return false;
     }
     case "TypeArray":
