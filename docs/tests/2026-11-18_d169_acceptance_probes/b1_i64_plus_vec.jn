@@ -1,0 +1,6 @@
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  val n: i64 = 1
+  val w: i64 = n + v
+  return w
+}

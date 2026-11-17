@@ -1,0 +1,7 @@
+struct N { v: i64 }
+fn main() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val w: handle N = o.weak()
+  val z: handle N = w + w
+  return 0
+}

@@ -1,0 +1,6 @@
+struct S { c: char }
+fn main() -> i64 {
+  var s: S = S { c: 'a' }
+  s.c += 'b'
+  return 0
+}

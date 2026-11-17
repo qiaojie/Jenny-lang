@@ -1,0 +1,5 @@
+fn main() -> i64 {
+  var a: [2]char = ['a', 'b']
+  a[0] += 'c'
+  return 0
+}

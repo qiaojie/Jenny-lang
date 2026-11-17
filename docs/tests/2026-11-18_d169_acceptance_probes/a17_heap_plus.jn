@@ -1,0 +1,5 @@
+fn main() -> i64 {
+  val a: heap i64 = new heap 1
+  val b: heap i64 = new heap 2
+  return a + b
+}
