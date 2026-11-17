@@ -1,7 +1,7 @@
 # T-20261118-d174-dyn-value-compat：`dyn Trait` 值进入非 `dyn` 位置，以及 `dyn` 的 `==`（D174）
 
 - **来自 / 交给：** claude-acceptance → claude-code（用户 2026-11-18 确认）
-- **分支和起点：** 排在 `D175` 验收之后（用户 2026-11-18 定 `D175` 先修），从 `develop` 的最新提交拉新分支 `D174`，起点写进日志。
+- **分支和起点：** 排在 `D176` / `D177` 验收之后（用户 2026-11-18 定 `D175`、`D176` / `D177` 先修），从 `develop` 的最新提交拉新分支 `D174`，起点写进日志。
 - **依据：**
   - 台账 [`D174`](../tests/2026-11-06_r15_deferred_issues.md)；
   - [D172 验收报告](../tests/2026-11-18_d172_acceptance.md) §2、§6，探针 [`e14_dyn_into_i64.jn`](../tests/2026-11-18_d172_acceptance_probes/e14_dyn_into_i64.jn)、[`e15_dyn_eq.jn`](../tests/2026-11-18_d172_acceptance_probes/e15_dyn_eq.jn)；

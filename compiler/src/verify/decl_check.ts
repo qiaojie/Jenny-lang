@@ -7708,18 +7708,9 @@ export function checkDeclRules(
           if (opFn !== null) {
             const rhsWant = substSelf(opFn.params[1]?.type ?? null, ltx);
             checkRules(e.left, ltx, env);
-            checkRules(e.right, rhsWant ?? OPAQUE, env);
-            const rtAfter = synth(e.right, env);
-            if (
-              rtAfter !== null &&
-              rhsWant !== null &&
-              rtAfter.kind === "TypeName" &&
-              rhsWant.kind === "TypeName" &&
-              nomName(rtAfter) !== "<opaque>" &&
-              nomName(rtAfter) !== nomName(rhsWant)
-            ) {
-              diag(E0339, `运算符 \`${e.op}\` 右操作数类型 \`${lastSeg(rtAfter)}\` 与声明形参类型 \`${lastSeg(rhsWant)}\` 不符`, e.right.span);
-            }
+            // 台账 D175：右操作数是算符调用的实参位（core/01 §1.4 第 1 条），按形参类型走与普通实参、复合赋值 `op=` 右值同一条兼容判定
+            // （`check`）。此前只比 `TypeName` 形参（E0339 “与声明形参类型不符”），`borrow T` / `handle T` 等 `TypeRef` 形参没有任何判定
+            check(e.right, rhsWant ?? OPAQUE, env, "算符右操作数");
             return;
           }
           const cands = ctx.typeParams.has(tname) ? ctx.typeParamSets.get(tname) : undefined;

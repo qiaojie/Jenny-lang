@@ -1,0 +1,17 @@
+// case: E0345-P72
+// spec: core/01 §1.4 第 1 条（算符调用的右操作数是实参位）、next/01 §1.2 第 3 条（台账 D175）：形参 `borrow V2` 传入真实 guard（`o.get()?`）合法，结果值断言（`borrow` 形参不退化成值形参）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+trait Tr { fn m(self) -> i64 }
+impl V2 { @operator("+") pub fn add(self, o: borrow V2) -> V2 { return V2 { x: self.x + o.x } } }
+fn good() -> i64 ! HandleError {
+  val a: V2 = V2 { x: 3 }
+  val h: handle(own) V2 = new handle V2 { x: 4 }
+  val g: borrow V2 = h.get()?
+  val c: V2 = a + g
+  assert(c.x == 7)
+  return c.x
+}

@@ -1,0 +1,24 @@
+// case: E0345-P73
+// spec: core/01 §1.4 第 1 条（算符调用的右操作数是实参位）、next/01 §1.2 第 3 条（台账 D175）：形参 `handle V2` 传入弱柄值合法；形参 `V2?` 传入 `V2` 值合法（值进可空位置）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+trait Tr { fn m(self) -> i64 }
+struct W { x: i64 }
+impl W { @operator("+") pub fn add(self, o: handle V2) -> W { return W { x: self.x + 1 } } }
+struct N { x: i64 }
+impl N { @operator("+") pub fn add(self, o: V2?) -> N { return N { x: self.x + 2 } } }
+fn good() -> i64 {
+  val h: handle(own) V2 = new handle V2 { x: 4 }
+  val w: handle V2 = h.weak()
+  val a: W = W { x: 10 }
+  val b: W = a + w
+  val n: N = N { x: 20 }
+  val v: V2 = V2 { x: 1 }
+  val m: N = n + v
+  assert(b.x == 11)
+  assert(m.x == 22)
+  return b.x + m.x
+}
