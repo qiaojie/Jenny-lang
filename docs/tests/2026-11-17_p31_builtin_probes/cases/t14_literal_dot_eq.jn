@@ -1,0 +1,7 @@
+pub fn main() -> i64 {
+  val eq_lit: bool = "abc".eq("abc")
+  if eq_lit {
+    return 1
+  }
+  return 0
+}

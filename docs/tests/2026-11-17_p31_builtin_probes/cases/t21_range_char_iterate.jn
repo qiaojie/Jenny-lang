@@ -1,0 +1,8 @@
+pub fn main() -> i64 {
+  var n: i64 = 0
+  val r: Range<char> = 'a'..'c'
+  for ch in r {
+    n += 1
+  }
+  return n
+}

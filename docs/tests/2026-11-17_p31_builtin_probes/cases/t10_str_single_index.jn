@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  val s: str = "hello"
+  val x: u8 = s[0]
+  return x.as<i64>()
+}

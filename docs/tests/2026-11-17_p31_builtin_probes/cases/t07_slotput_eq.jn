@@ -1,0 +1,8 @@
+pub fn main() -> i64 {
+  val a: SlotPut<i64> = SlotPut.Placed(0)
+  val b: SlotPut<i64> = SlotPut.Placed(0)
+  if a == b {
+    return 1
+  }
+  return 0
+}

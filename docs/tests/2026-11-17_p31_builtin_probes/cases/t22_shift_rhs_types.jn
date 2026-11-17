@@ -1,0 +1,8 @@
+pub fn main() -> i64 {
+  val x: i64 = 1
+  val s1: u32 = 3
+  val s2: i64 = 2
+  val a: i64 = x << s1
+  val b: i64 = x << s2
+  return a + b
+}

@@ -1,0 +1,9 @@
+pub fn main() -> i64 {
+  var outer: Vec<Vec<i64>> = Vec.new()
+  var inner: Vec<i64> = Vec.new()
+  inner.push(10)
+  outer.push(own inner)
+  val n1: isize = outer[0].len()
+  val sub: []Vec<i64> = outer[0..1]
+  return n1 + sub.len()
+}

@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  var sb: SlotBuf<i64> = SlotBuf.new(4)
+  sb[0] = 99
+  return sb.len()
+}

@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  val a: i64 = i64.default()
+  val b: i64 = a.clone()
+  return a + b
+}

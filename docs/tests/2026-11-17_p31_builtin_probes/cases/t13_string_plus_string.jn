@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  val a: String = String.from_str("ab")
+  val b: String = String.from_str("cd")
+  val c: String = a + b
+  return c.len()
+}

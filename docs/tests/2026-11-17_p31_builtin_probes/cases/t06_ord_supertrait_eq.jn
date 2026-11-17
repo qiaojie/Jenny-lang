@@ -1,0 +1,12 @@
+fn eq_via_ord<T: Ord>(a: T, b: T) -> bool {
+  return a == b
+}
+
+pub fn main() -> i64 {
+  val x: i64 = 3
+  val y: i64 = 3
+  if eq_via_ord(x, y) {
+    return 1
+  }
+  return 0
+}

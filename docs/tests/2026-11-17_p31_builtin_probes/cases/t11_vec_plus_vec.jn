@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  var b: Vec<i64> = Vec.new()
+  val c: Vec<i64> = a + b
+  return c.len()
+}

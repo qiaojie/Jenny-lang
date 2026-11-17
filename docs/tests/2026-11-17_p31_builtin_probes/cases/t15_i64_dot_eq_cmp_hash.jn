@@ -1,0 +1,13 @@
+pub fn main() -> i64 {
+  val a: i64 = 3
+  val b: i64 = 5
+  if a.eq(b) {
+    return 0
+  }
+  val ord: Ordering = a.cmp(b)
+  val h: u64 = a.hash()
+  if ord == Ordering.Less && h != 0 {
+    return 1
+  }
+  return 0
+}

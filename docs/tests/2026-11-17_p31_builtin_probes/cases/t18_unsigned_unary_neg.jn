@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  val u: u64 = 5
+  val y: u64 = -u
+  return y.as<i64>()
+}

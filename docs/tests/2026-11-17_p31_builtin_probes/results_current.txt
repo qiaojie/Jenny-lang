@@ -1,0 +1,25 @@
+t01_bound_default_i64.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|          ^^^^^^^^^^^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `need_default` 的泛型实参 `i64` 不满足形参 `T: Default` 约束	run=—
+t02_bound_clone_i64.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|          ^^^^^^^^^^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `need_clone` 的泛型实参 `i64` 不满足形参 `T: Clone` 约束	run=—
+t03_bound_clone_vec.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|          ^^^^^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `need_clone_vec` 的泛型实参 `Vec<i64>` 不满足形参 `T: Clone` 约束	run=—
+t04_call_default_clone_i64.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|                ^^^^^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 内建类型 `i64` 没有关联函数 `default`	run=—
+t05_call_vec_clone.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|                      ^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 内建类型 `Vec` 没有方法 `clone`	run=—
+t06_ord_supertrait_eq.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t07_slotput_eq.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|      ^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `SlotPut` 不满足 `Eq` 约束且未实现 `impl Eq` 或 `@operator("==")`	run=—
+t08_slotbuf_index_read.jn	check_exit=1	codes=[E0348_TYPE_NOT_PROVABLE]	first=|                ^^^^^ [E0348_TYPE_NOT_PROVABLE] 绑定初值：值的类型在本位置推不出（检查器能力缺口）	run=—
+t09_slotbuf_index_write.jn	check_exit=1	codes=[E0348_TYPE_NOT_PROVABLE]	first=|   ^^^^^^^^^^ [E0348_TYPE_NOT_PROVABLE] 赋值目标 `sb` 的类型在本位置推不出（检查器能力缺口）	run=—
+t10_str_single_index.jn	check_exit=1	codes=[E0345_TYPE_MISMATCH]	first=|               ^^^^ [E0345_TYPE_MISMATCH] 绑定初值：`char` 不能进入 `u8` 位置	run=—
+t10b_str_single_index_char.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t11_vec_plus_vec.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=1 | ✗ main：illtyped  jrt：不支持的运算 vec + vec @docs/tests/2026-11-17_p31_builtin_probes/cases/t11_vec_plus_vec.jn:4:21
+t12_string_minus_string.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=1 | ✗ main：illtyped  jrt：不支持的运算 str - str @docs/tests/2026-11-17_p31_builtin_probes/cases/t12_string_minus_string.jn:4:19
+t13_string_plus_string.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t14_literal_dot_eq.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t15_i64_dot_eq_cmp_hash.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t16_vec_unique_place_and_slice_index.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t17_bool_bitops.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t18_unsigned_unary_neg.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|                ^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `u64` 未定义一元运算符 `-`	run=—
+t19_char_plus_char.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=1 | ✗ main：illtyped  jrt：不支持的运算 char + char @docs/tests/2026-11-17_p31_builtin_probes/cases/t19_char_plus_char.jn:4:17
+t20_bool_plus_bool.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=1 | ✗ main：illtyped  jrt：不支持的运算 boolean + boolean @docs/tests/2026-11-17_p31_builtin_probes/cases/t20_bool_plus_bool.jn:4:17
+t21_range_char_iterate.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|             ^ [E0515_TRAIT_BOUND_UNSATISFIED] 区间迭代要求元素类型满足 `Int` 约束，实际为 `char`	run=—
+t22_shift_rhs_types.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+
+[AST 预解析基线实测] 文件数=5, 顶层声明数=80, AST节点数=2734, 含span JSON=448613B, 去span紧凑AST JSON=190657B, 单次解析耗时=17.66ms

@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  var sb: SlotBuf<i64> = SlotBuf.new(4)
+  val r: SlotPut<i64> = sb.put(42)
+  val x: i64 = sb[0]
+  return x
+}
