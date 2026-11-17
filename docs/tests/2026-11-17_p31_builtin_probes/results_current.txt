@@ -21,5 +21,13 @@ t19_char_plus_char.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run
 t20_bool_plus_bool.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=1 | ✗ main：illtyped  jrt：不支持的运算 boolean + boolean @docs/tests/2026-11-17_p31_builtin_probes/cases/t20_bool_plus_bool.jn:4:17
 t21_range_char_iterate.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|             ^ [E0515_TRAIT_BOUND_UNSATISFIED] 区间迭代要求元素类型满足 `Int` 约束，实际为 `char`	run=—
 t22_shift_rhs_types.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t23a_bound_clone_vec_slotbuf.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|          ^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `need_clone` 的泛型实参 `Vec<SlotBuf<i64>>` 不满足形参 `T: Clone` 约束	run=—
+t23b_call_clone_vec_slotbuf.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|                               ^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 内建类型 `Vec` 没有方法 `clone`	run=—
+t24a_call_default_string_str_vec.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|                   ^^^^^^^^^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 内建类型 `String` 没有关联函数 `default`	run=—
+t24b_bound_default_nullable.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|                 ^^^^^^^^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `mk_default` 的泛型实参 `i64?` 不满足形参 `T: Default` 约束	run=—
+t25a_f64_lt_expr.jn	check_exit=0	codes=[]	first=check：零诊断通过。	run=exit=0 | ✓ main：pass
+t25b_f64_ord_bound.jn	check_exit=1	codes=[E0515_TRAIT_BOUND_UNSATISFIED]	first=|          ^^^^^^^^^^^ [E0515_TRAIT_BOUND_UNSATISFIED] `need_ord` 的泛型实参 `f64` 不满足形参 `T: Ord` 约束	run=—
+t25c_arr_f64_eq.jn	check_exit=1	codes=[E0339_UNKNOWN_MEMBER_OR_METHOD]	first=|      ^^^^^^ [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `[2]f64` 不满足 `Eq`（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外），不支持运算符 `==`	run=—
+t26_user_builtin_attr.jn	check_exit=1	codes=[E0112_UNKNOWN_ATTRIBUTE]	first=|   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0112_UNKNOWN_ATTRIBUTE] 属性 `@builtin` 仅限语言内建声明（ownerPkg === "<builtin>"）使用，用户代码禁止使用。	run=—
 
-[AST 预解析基线实测] 文件数=5, 顶层声明数=80, AST节点数=2734, 含span JSON=448613B, 去span紧凑AST JSON=190657B, 单次解析耗时=17.66ms
+[AST 规模与 2A vs 2C 实测] 文件数=5, 顶层声明数=80, AST节点数=2734, 含span JSON=448613B, 去span JSON=190657B, 共享span TS生成文件(builtins_ast.gen.ts)=183057B; 启动时冷解析耗时(N=11独立子进程)=中位数 27.26ms (范围 23.98..35.20ms), 同进程热态解析(N=21)=中位数 4.60ms
