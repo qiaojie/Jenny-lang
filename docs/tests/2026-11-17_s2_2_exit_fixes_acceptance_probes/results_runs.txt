@@ -1,0 +1,106 @@
+# vrun.ts：先给检查器结论（CHECK），再逐个零参函数在 jrt 上跑（一律 --unchecked，以便起点、终态同法比较；CHECK 为 accepted 的才代表合法程序）
+
+## d148x/a.jn
+### 终态 7e843750
+CHECK accepted  
+n1 pass = 3  
+n2 pass = 7  
+n3 violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:29:3 
+n5 pass = 8  
+n6 pass = 6  
+n7 pass = 7  
+n8 pass = 3  
+n9 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:75:23 
+n10 pass = 2
+### 起点 17208359
+CHECK accepted  
+n1 illtyped = ? jrt：期望记录，得到 enum @t.jn:17:6 
+n2 pass = 7  
+n3 illtyped = ? jrt：期望记录，得到 enum @t.jn:29:3 
+n5 illtyped = ? jrt：期望记录，得到 enum @t.jn:38:6 
+n6 illtyped = ? jrt：期望记录，得到 enum @t.jn:48:6 
+n7 illtyped = ? jrt：期望记录，得到 enum @t.jn:58:3 
+n8 illtyped = ? jrt：期望记录，得到 enum @t.jn:66:8 
+n9 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:75:23 
+n10 pass = 2
+
+## d148x/b.jn
+### 终态 7e843750
+CHECK accepted  
+g1 violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:16:3 
+g2 pass = 4  
+g3 pass = 2  
+g4 pass = 4  
+r1 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:7:17）被重复释放 @t.jn:56:20 
+r2 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:7:17）被重复释放 @t.jn:63:28 
+r3 violation = ? [DOUBLE_DROP] 堆块 T（分配于 t.jn:12:46）被重复释放 @t.jn:69:23 
+r4 pass = 3
+### 起点 17208359
+CHECK accepted  
+g1 illtyped = ? jrt：期望记录，得到 enum @t.jn:16:3 
+g2 illtyped = ? jrt：期望记录，得到 enum @t.jn:26:3 
+g3 illtyped = ? jrt：期望记录，得到 enum @t.jn:36:3 
+g4 illtyped = ? jrt：期望记录，得到 enum @t.jn:45:3 
+r1 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:7:17）被重复释放 @t.jn:56:20 
+r2 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:7:17）被重复释放 @t.jn:63:28 
+r3 violation = ? [DOUBLE_DROP] 堆块 T（分配于 t.jn:12:46）被重复释放 @t.jn:69:23 
+r4 pass = 3
+
+## d148x/c.jn
+### 终态 7e843750
+CHECK accepted  
+g5 violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:10:3 
+g6 violation = ? [STALE_REF] 位置 o 取得后已被移出、覆写或重新分配 @t.jn:19:3
+### 起点 17208359
+CHECK accepted  
+g5 illtyped = ? jrt：期望记录，得到 enum @t.jn:10:3 
+g6 violation = ? [STALE_REF] 位置 o 取得后已被移出、覆写或重新分配 @t.jn:19:3
+
+## d148x/d.jn
+### 终态 7e843750
+CHECK accepted  
+h1 violation = ? [DOUBLE_DROP] guard（borrow N，分配于 t.jn:4:6）被重复析构 @t.jn:4:29 
+h2 violation = ? [DOUBLE_DROP] guard（borrow N，分配于 t.jn:10:9）被重复析构 @t.jn:10:3 
+h3 pass = 4
+### 起点 17208359
+CHECK accepted  
+h1 violation = ? [DOUBLE_DROP] guard（borrow N，分配于 t.jn:4:6）被重复析构 @t.jn:4:29 
+h2 violation = ? [DOUBLE_DROP] guard（borrow N，分配于 t.jn:10:9）被重复析构 @t.jn:10:3 
+h3 pass = 4
+
+## d149x/sem.jn
+### 终态 7e843750
+CHECK accepted  
+p_arr pass = 1  
+p_tup pass = 1  
+p_null pass = 1  
+p_struct pass = 1  
+p_enum pass = 1  
+p_generic pass = 1  
+p_wgen pass = 1  
+w_dead_scalar pass = 1  
+w_dead_arr pass = 1  
+w_dead_tup pass = 1  
+w_dead_struct pass = 1  
+w_dead_enum pass = 1  
+w_dead_generic pass = 1  
+w_live_dead_struct pass = 0  
+w_null_vs_dead pass = 1
+### 起点 17208359
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD,E0515_TRAIT_BOUND_UNSATISFIED 
+p_arr pass = 1  
+p_tup pass = 1  
+p_null pass = 1  
+p_struct pass = 1  
+p_enum pass = 1  
+p_generic pass = 1  
+p_wgen pass = 1  
+w_dead_scalar pass = 1  
+w_dead_arr pass = 1  
+w_dead_tup pass = 1  
+w_dead_struct pass = 1  
+w_dead_enum pass = 1  
+w_dead_generic pass = 1  
+w_live_dead_struct pass = 0  
+w_null_vs_dead pass = 1
+

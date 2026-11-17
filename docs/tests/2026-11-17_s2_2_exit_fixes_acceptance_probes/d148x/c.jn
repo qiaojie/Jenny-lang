@@ -1,0 +1,25 @@
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+fn g5() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if sink(own v) -> { return 1 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+fn g6() -> i64 {
+  val o: Vec<i64>? = mk(3)
+  match o {
+    some(own v) if v.len() > 5 -> { return 1 }
+    some(own v) -> { return v.len() }
+    null -> { return 0 }
+  }
+  return -1
+}

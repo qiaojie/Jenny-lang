@@ -1,0 +1,77 @@
+struct T { v: i64 }
+enum E { A(Vec<i64>, i64), B }
+enum H { A(heap T), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  while i < n { v.push(i)
+    i = i + 1 }
+  return v
+}
+fn mkr(n: i64) -> Vec<i64> ! AnyError { return mk(n) }
+fn mkh(n: i64) -> heap T ! AnyError { return new heap T { v: n } }
+// guard on k only (does not read v), false
+fn g1() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if k > 10 -> { return 1 }
+    E.A(own v, k) -> { return v.len() + k }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+// guard true on first arm
+fn g2() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if k == 1 -> { return v.len() }
+    E.A(own v, k) -> { return 100 }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+// guard false, falls to wildcard arm, e dropped at scope exit
+fn g3() -> i64 {
+  val e: H = H.A(new heap T { v: 3 })
+  match e {
+    H.A(own b) if b.v > 10 -> { return 1 }
+    _ -> { return 2 }
+  }
+  return -1
+}
+// non-own first arm with guard, own second
+fn g4() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(v, k) if k > 10 -> { return 1 }
+    E.A(own v, k) -> { return v.len() }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+// Result: match form
+fn r1() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  match r {
+    ok(own v) -> { return v.len() }
+    err(e) -> { return 0 }
+  }
+  return -1
+}
+// Result: temp scrutinee
+fn r2() -> i64 {
+  if mkr(3) is ok(own v) { return v.len() }
+  return 0
+}
+// Result heap payload
+fn r3() -> i64 {
+  val r: heap T ! AnyError = mkh(5)
+  if r is ok(own h) { return h.v }
+  return 0
+}
+// Result: non-own binding (borrow) for contrast
+fn r4() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(v) { return v.len() }
+  return 0
+}

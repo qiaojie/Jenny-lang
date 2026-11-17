@@ -1,0 +1,130 @@
+struct N { v: i64 }
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a % 10 == other.a % 10 } }
+struct HP { p: P, k: i64 }
+enum EP { A(P), B }
+struct HW { w: handle N }
+enum EW { A(handle N), B }
+struct W<T> { x: T }
+fn same<T: Eq>(x: T, y: T) -> bool { return x == y }
+// user eq used inside composites (non-structural: 1 ~ 11)
+fn p_arr() -> i64 {
+  val a: [2]P = [2]P { P { a: 1 }, P { a: 2 } }
+  val b: [2]P = [2]P { P { a: 11 }, P { a: 12 } }
+  if a == b { return 1 }
+  return 0
+}
+fn p_tup() -> i64 {
+  val a: (P, i64) = (P { a: 1 }, 5)
+  val b: (P, i64) = (P { a: 21 }, 5)
+  if a == b { return 1 }
+  return 0
+}
+fn p_null() -> i64 {
+  val a: P? = P { a: 3 }
+  val b: P? = P { a: 13 }
+  if a == b { return 1 }
+  return 0
+}
+fn p_struct() -> i64 {
+  val a: HP = HP { p: P { a: 4 }, k: 1 }
+  val b: HP = HP { p: P { a: 14 }, k: 1 }
+  if a == b { return 1 }
+  return 0
+}
+fn p_enum() -> i64 {
+  val a: EP = EP.A(P { a: 4 })
+  val b: EP = EP.A(P { a: 24 })
+  if a == b { return 1 }
+  return 0
+}
+fn p_generic() -> i64 {
+  val x: P = P { a: 7 }
+  val y: P = P { a: 17 }
+  if same(x, y) { return 1 }
+  return 0
+}
+fn p_wgen() -> i64 {
+  val a: W<P> = W<P> { x: P { a: 1 } }
+  val b: W<P> = W<P> { x: P { a: 11 } }
+  if a == b { return 1 }
+  return 0
+}
+// weak handle C15: dead handles compare equal, in composites too
+fn w_dead_scalar() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: handle N = o.weak()
+  val b: handle N = p.weak()
+  drop o
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_dead_arr() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: [1](handle N) = [1](handle N) { o.weak() }
+  val b: [1](handle N) = [1](handle N) { p.weak() }
+  drop o
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_dead_tup() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: (handle N, i64) = (o.weak(), 3)
+  val b: (handle N, i64) = (p.weak(), 3)
+  drop o
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_dead_struct() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: HW = HW { w: o.weak() }
+  val b: HW = HW { w: p.weak() }
+  drop o
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_dead_enum() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: EW = EW.A(o.weak())
+  val b: EW = EW.A(p.weak())
+  drop o
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_dead_generic() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: handle N = o.weak()
+  val b: handle N = p.weak()
+  drop o
+  drop p
+  if same(a, b) { return 1 }
+  return 0
+}
+fn w_live_dead_struct() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: HW = HW { w: o.weak() }
+  val b: HW = HW { w: p.weak() }
+  drop p
+  if a == b { return 1 }
+  return 0
+}
+fn w_null_vs_dead() -> i64 {
+  val o: handle(own) N = new handle N { v: 1 }
+  val a: HW = HW { w: o.weak() }
+  val b: HW = HW { w: null }
+  drop o
+  if a == b { return 1 }
+  return 0
+}

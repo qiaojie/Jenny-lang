@@ -1,0 +1,83 @@
+struct T { v: i64 }
+struct S { e: E }
+enum E { A(Vec<i64>, i64), B }
+enum F { X(Vec<i64>), Y }
+enum G { A(F), B }
+enum H { A(heap T), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  while i < n { v.push(i)
+    i = i + 1 }
+  return v
+}
+// nested own: outer enum G holds inner enum F whose payload Vec is moved
+fn n1() -> i64 {
+  val g: G = G.A(F.X(mk(3)))
+  if g is G.A(F.X(own v)) { return v.len() }
+  return 0
+}
+// failing sub-pattern after own: no move must happen
+fn n2() -> i64 {
+  val e: E = E.A(mk(2), 1)
+  if e is E.A(own v, 0) { return 100 }
+  return 7
+}
+// match guard false on first own arm, second own arm must still get payload
+fn n3() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  match e {
+    E.A(own v, k) if v.len() > 10 -> { return 1 }
+    E.A(own v, k) -> { return v.len() + k }
+    E.B -> { return 0 }
+  }
+  return -1
+}
+// own param: move out on one path, drop on other
+fn take_h(own h: H) -> i64 {
+  if h is H.A(own b) { return b.v }
+  return 0
+}
+fn n5() -> i64 {
+  val a: i64 = take_h(H.A(new heap T { v: 8 }))
+  val b: i64 = take_h(H.B)
+  return a + b
+}
+// return the moved payload out of the function
+fn get_vec(own e: E) -> Vec<i64> {
+  if e is E.A(own v, k) { return v }
+  return mk(1)
+}
+fn n6() -> i64 {
+  val v: Vec<i64> = get_vec(E.A(mk(6), 0))
+  return v.len()
+}
+// guard-stmt with own
+fn n7() -> i64 {
+  val e: E = E.A(mk(3), 4)
+  guard e is E.A(own v, k) else { return 0 }
+  return v.len() + k
+}
+// loop: repeated own extraction from fresh enum
+fn n8() -> i64 {
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 3 {
+    if F.X(mk(i)) is F.X(own v) { s = s + v.len() }
+    i = i + 1
+  }
+  return s
+}
+// Result payload own
+fn mkr(n: i64) -> Vec<i64> ! AnyError { return mk(n) }
+fn n9() -> i64 {
+  val r: Vec<i64> ! AnyError = mkr(3)
+  if r is ok(own v) { return v.len() }
+  return 0
+}
+// nullable own
+fn n10() -> i64 {
+  val o: Vec<i64>? = mk(2)
+  if o is some(own v) { return v.len() }
+  return 0
+}

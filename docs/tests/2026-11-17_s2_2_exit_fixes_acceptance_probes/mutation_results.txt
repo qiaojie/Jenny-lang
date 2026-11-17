@@ -1,0 +1,44 @@
+# 撤回变异（终态 7e843750 的导出副本上每刀单独改；跑 regress --only E14,E16,E18,E20,E23,E28,E29，外加 378 格扫表与 d148x/a.jn）
+
+## C1_field_noReadMoved：D148：field() 去掉枚举载荷已移出的 READ_MOVED —— 红
+  regress: | E20 | 参考执行 | ❌ | 12.9s | Node.js v26.12.1
+
+## C2_move_noRemoveCheck：D148：moveField 去掉枚举载荷再移出的检查 —— 不红
+
+## C3_copy_noMv：D148：copy 不复制 mv —— 不红
+
+## C4_drop_noSkip：D148：dropValue 不跳过已移出的载荷 —— 红
+  regress: | E20 | 参考执行 | ❌ | 12.9s | Node.js v26.12.1
+  d148x/a: n1 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:17:29  | n5 violation = ? [DOUBLE_DROP] 堆块 T（分配于 t.jn:42:27）被重复释放 @t.jn:38:24  | n6 violation = ? [UAF] Vec 缓冲区（分配于 t.jn:10:17）已释放 @t.jn:53:10  | n7 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:59:3  | n8 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:8:21）被重复释放 @t.jn:66:5 
+
+## C5_probe_noSkip：D148：probe 不跳过已移出的载荷 —— 不红
+
+## C6_D148a_noMark：D148-a（实施方刀复现）：moveField 不标记已移出 —— 红
+  regress: | E20 | 参考执行 | ❌ | 14.2s | Node.js v26.12.1
+  d148x/a: n1 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:17:29  | n5 violation = ? [DOUBLE_DROP] 堆块 T（分配于 t.jn:42:27）被重复释放 @t.jn:38:24  | n6 violation = ? [UAF] Vec 缓冲区（分配于 t.jn:10:17）已释放 @t.jn:53:10  | n7 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:10:17）被重复释放 @t.jn:59:3  | n8 violation = ? [DOUBLE_DROP] Vec 缓冲区（分配于 t.jn:8:21）被重复释放 @t.jn:66:5 
+
+## C7_D149d_opHash：D149-d（实施方刀复现）：@operator("==") 误带来 Hash —— 红
+  regress: | E16 | 规范语料 | ❌ | 17.4s | 共 1325 条：run 1268/1269 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+  扫表: P__bHash:rE0515->a Wi64__bHash:rE0515->a
+
+## C8_D150b_noFloat：D150-b（实施方刀复现）：去掉浮点显式例外 —— 红
+  regress: | E16 | 规范语料 | ❌ | 17.5s | 共 1325 条：run 1266/1269 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+  regress: | E28 | 健全性矩阵·类型 | ❌ | 37.1s |     CMP/scalar_float32/lt 出现禁止码 E0339
+  扫表: f64__eq:a->rE0339 f64__lt:a->rE0339 f32__eq:a->rE0339 f32__lt:a->rE0339
+
+## C9_mainEq：D149：主柄也满足 Eq（去掉 !params.includes("own")） —— 红
+  regress: | E16 | 规范语料 | ❌ | 16.6s | 共 1325 条：run 1267/1269 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+  扫表: own__arr_eq:rE0339->a own__tup_eq:rE0339->a own__slice_eq:rE0339->a own__field_eq:rE0339->a own__bEq:rE0515->a
+
+## C12_unresolvedScalar：D150：judge 去掉“未解析约束的类型形参不判”一行 —— 不红
+
+## C13_opProvOrd：D149：@operator("==") 误带来 Ord —— 红
+  regress: | E16 | 规范语料 | ❌ | 24.8s | 共 1325 条：run 1268/1269 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。
+  regress: | E23 | 参考执行·差分 | ❌ | 30.2s | 差分：接受且干净 296；接受但未验证 106；健全性缺陷 0（内存）/ 1（类型）；已知缺口 0；拒绝且违例 154；拒绝且 illtyped 130（类型层，单列）；疑似误拒 103（内存规则）；内存规则拒绝但未验证 38；非内存规则拒绝 470（不参与差分）。
+  regress: | E28 | 健全性矩阵·类型 | ❌ | 55.4s |     CMP/nested/P/lt accept_illtyped f:illtyped f:illtyped f:illtyped f:illtyped
+  扫表: P__lt:rE0339->a P__arr_lt:rE0339->a P__bOrd:rE0515->a Wi64__lt:rE0339->a Wi64__arr_lt:rE0339->a Wi64__bOrd:rE0515->a
+
+## 判读
+- C2：等价变异。take() 先经 lread → field() 读路径，已移出的载荷在 field() 就报 READ_MOVED，走不到 moveField 的检查（C1 红即说明这条路有守卫）。
+- C3、C5：合法程序里观察不到。own 模式之后宿主整体 Moved（检查器保证），不会再被 copy 或被驱动 probe；与 Rec.mv 同口径的防御写法。
+- C12：未覆盖。`fn f<T: Nope>(a: T, b: T) -> bool { return a == b }` 终态只报 E0347，撤掉这一行多报 E0339（unres/），语料里没有标量形态（E0347-N37～N40 都是组合形态）。

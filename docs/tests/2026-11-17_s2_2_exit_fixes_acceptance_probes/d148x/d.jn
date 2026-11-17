@@ -1,0 +1,26 @@
+struct N { v: i64 }
+fn h1() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  if o.get() is ok(own g) { return g.v }
+  return 0
+}
+fn h2() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  var r: i64 = 0
+  match o.get() {
+    ok(own g) -> { r = g.v }
+    err(e) -> { r = -1 }
+  }
+  val m: borrow(mut) N = o.get_mut() catch e { return -2 }
+  return r
+}
+fn h3() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  var r: i64 = 0
+  match o.get() {
+    ok(g) -> { r = g.v }
+    err(e) -> { r = -1 }
+  }
+  val m: borrow(mut) N = o.get_mut() catch e { return -2 }
+  return r
+}
