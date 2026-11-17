@@ -1,0 +1,6 @@
+error E { A }
+fn g() -> i64 ! E { return 1 }
+fn main() -> i64 {
+  val c: i64 = g()? + 1
+  return c
+}

@@ -1,0 +1,5 @@
+fn main() -> i64 {
+  val x: i64 = 1
+  val s: u8 = 200
+  return x << s
+}

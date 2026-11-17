@@ -1,0 +1,14 @@
+struct Pt { x: i64 }
+impl Pt {
+  @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } }
+}
+fn f(o: handle(own) Pt) -> i64 ! HandleError {
+  val p: Pt = Pt { x: 1 }
+  val g: borrow Pt = o.get()?
+  val r: Pt = p + g
+  return r.x
+}
+fn main() -> i64 ! HandleError {
+  val o: handle(own) Pt = new handle Pt { x: 2 }
+  return f(o)
+}

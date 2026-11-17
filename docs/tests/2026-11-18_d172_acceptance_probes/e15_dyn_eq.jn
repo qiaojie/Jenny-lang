@@ -1,0 +1,12 @@
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn f(c: dyn Tr, d: dyn Tr) -> bool {
+  return c == d
+}
+fn main() -> i64 {
+  val s: S = S { v: 41 }
+  val t: S = S { v: 41 }
+  if f(s, t) { return 1 }
+  return 0
+}

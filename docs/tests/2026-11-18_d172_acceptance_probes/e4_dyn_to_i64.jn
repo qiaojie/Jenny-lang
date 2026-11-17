@@ -1,0 +1,8 @@
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn g(c: heap dyn Tr) -> i64 {
+  val y: i64 = c
+  return y
+}
+fn main() -> i64 { return g(new heap S { v: 1 }) }

@@ -1,0 +1,5 @@
+trait Tr { fn t(self) -> i64 }
+fn f(c: dyn Tr) -> i64 {
+  return c.t()
+}
+fn main() -> i64 { return 0 }

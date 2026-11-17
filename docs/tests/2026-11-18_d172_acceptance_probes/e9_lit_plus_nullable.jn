@@ -1,0 +1,5 @@
+fn main() -> i64 {
+  val a: i64? = 1
+  val c: i64? = 1 + a
+  return 0
+}
