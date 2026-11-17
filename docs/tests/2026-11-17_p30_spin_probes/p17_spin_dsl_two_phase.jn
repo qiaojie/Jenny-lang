@@ -1,0 +1,9 @@
+// run: r1
+// P-30 探针 p17：`@spin dsl` 声明与块级调用（两阶段解析 → 落盘 .spun → 二次解析实例函数）
+@spin dsl fsm(name: Ident) {
+    state_enum_and_transitions
+}
+
+pub fn r1() -> i32 {
+    return 0
+}

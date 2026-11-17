@@ -34,3 +34,4 @@ node docs/tests/2026-11-17_p30_spin_probes/run_all.ts
 | [`p14b_spin_fn_cross_module.jn`](./p14b_spin_fn_cross_module.jn) | 反例 | 跨模块调用 `@spin fn` |
 | [`p15_spin_if_ownership_sigma_neg.jn`](./p15_spin_if_ownership_sigma_neg.jn) | 反例 | `@spin if` 单分支消耗线性资源后在汇合点继续使用（所有权 `σ` 汇合） |
 | [`p16_spin_fn_non_const_arg_neg.jn`](./p16_spin_fn_non_const_arg_neg.jn) | 反例 | `@spin expr` 捕获运行期变量参与编译期求值 |
+| [`p17_spin_dsl_two_phase.jn`](./p17_spin_dsl_two_phase.jn) | 正例 | `@spin dsl` 两阶段解析、按需实例化落盘 `.spun` 与二次解析 |

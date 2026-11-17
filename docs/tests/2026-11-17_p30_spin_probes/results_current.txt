@@ -97,3 +97,9 @@
    jrt codegen UNSUPPORTED: ["compute：表达式 SpinExpr（p16_spin_fn_non_const_arg_neg.jn:8）"]
    jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (compute：表达式 SpinExpr（p16_spin_fn_non_const_arg_neg.jn:8）)
 
+== p17_spin_dsl_two_phase.jn  检查器：parse [E0105]
+   parse: p17_spin_dsl_two_phase.jn:3 `@spin` 后期望 `fn`
+   parse: p17_spin_dsl_two_phase.jn:4 期望顶层声明（module/import/struct/enum/error/trait/impl/fn/test 等），得到表达式 `state_enum_and_transitions`
+   parse: p17_spin_dsl_two_phase.jn:5 期望表达式，得到 `}`（punct，5:1）
+   jrt: 解析失败，不运行
+
