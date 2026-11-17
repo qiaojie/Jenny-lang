@@ -55,10 +55,15 @@ interface Sites {
   readonly bodies: { block: W; params: W[] }[]; // 自由函数 / 方法体与其非 self 形参（S2.2-4：句柄算子要看形参类型）
   readonly rchecks: W[]; // RcheckStmt（S2.2-4）
   readonly places: W[]; // 目标带路径的 AssignStmt（S2.2-4：位置调用前缀）
+  /** T-20261117 D151：块在父块里的位置（函数体为 null）与语句在所属块里的位置——句柄算子按“此处可见的绑定及其类型”挑目标 */
+  readonly blockLoc: Map<W, Loc | null>;
+  readonly stmtLoc: Map<W, Loc>;
 }
 
+interface Loc { readonly block: W; readonly idx: number }
+
 function collect(ast: ModuleFile): Sites {
-  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [], bodies: [], rchecks: [], places: [] };
+  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [], bodies: [], rchecks: [], places: [], blockLoc: new Map(), stmtLoc: new Map() };
   const fns: FnDecl[] = [];
   for (const it of ast.items) {
     if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
@@ -81,10 +86,30 @@ function collect(ast: ModuleFile): Sites {
     if ((w.kind === "ValStmt" || w.kind === "ReturnStmt") && w.value !== null && w.value !== undefined) s.values.push({ holder: w, key: "value" });
     for (const [k, v] of Object.entries(w)) if (k !== "span") walk(v);
   };
+  // 位置索引（与上面的收集分开遍历，不改 blocks 等列表的顺序——`--legacy-ops` 的随机序列依赖它）
+  const locate = (n: unknown, ctx: Loc | null): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (const x of n) locate(x, ctx);
+      return;
+    }
+    const w = n as W;
+    if (w.kind === "Block") {
+      s.blockLoc.set(w, ctx);
+      (w.stmts as W[]).forEach((st, i) => {
+        s.stmtLoc.set(st, { block: w, idx: i });
+        locate(st, { block: w, idx: i });
+      });
+      locate(w.tail, { block: w, idx: (w.stmts as W[]).length });
+      return;
+    }
+    for (const [k, v] of Object.entries(w)) if (k !== "span") locate(v, ctx);
+  };
   for (const f of fns) {
     for (const p of f.params) if (!p.isSelf) s.params.push(p as unknown as W);
     s.bodies.push({ block: f.body as unknown as W, params: f.params.filter((p) => !p.isSelf && p.kind === "Param") as unknown as W[] });
     walk(f.body);
+    locate(f.body, null);
   }
   return s;
 }
@@ -182,23 +207,54 @@ function handleOf(ty: unknown): { main: boolean; nullable: boolean; inner: W } |
   return null;
 }
 
-/** 位置 `upto` 之前可见的句柄绑定：带标注的局部 `val` / `var` 与函数形参（同名后者遮蔽前者的情况由检查器判，这里不管） */
-function handleBindings(b: W, bodies: Sites["bodies"], upto: number): HBind[] {
-  const out: HBind[] = [];
-  const params = bodies.find((x) => x.block === b)?.params ?? [];
-  for (const p of params) {
-    const h = handleOf(p.type);
-    if (h !== null) out.push({ name: p.name as string, ty: p.type as W, ...h });
+/** 一个可见绑定：名字、标注类型（检查器对类型不可见的绑定报 E0311，所以被接受的种子里带句柄的绑定都有标注）、形态（形参 / val / var）、形参模态 */
+interface VisBind { readonly name: string; readonly ty: W | null; readonly kind: "param" | "val" | "var"; readonly mode: string | null }
+
+/**
+ * 块 `b` 的第 `upto` 条语句之前可见的绑定，由外向内排列（同名者内层遮蔽外层）：沿块的父链上行，
+ * 每层只算那条“含本块的语句”之前的绑定，函数体一层再加形参（T-20261117 D151：此前只看本块，嵌套块里的句柄绑定与形参都看不见，
+ * 目标选择又完全不看类型，句柄算子的变异体大多落在错误的目标上）
+ */
+function visibleBindings(s: Sites, b: W, upto: number): VisBind[] {
+  const layers: VisBind[][] = [];
+  let cur: W | undefined = b;
+  let u = upto;
+  while (cur !== undefined) {
+    const layer: VisBind[] = [];
+    const st = cur.stmts as W[];
+    for (let i = 0; i < u && i < st.length; i++) {
+      const x = st[i]!;
+      if (x.kind === "VarStmt") layer.push({ name: x.name as string, ty: (x.typeAnn as W | null) ?? null, kind: "var", mode: null });
+      else if (x.kind === "ValStmt" && (x.pattern as W).kind === "PatternBinding") layer.push({ name: (x.pattern as W).name as string, ty: (x.typeAnn as W | null) ?? null, kind: "val", mode: null });
+    }
+    const body = s.bodies.find((x) => x.block === cur);
+    if (body !== undefined) layer.unshift(...body.params.map((p) => ({ name: p.name as string, ty: (p.type as W | null) ?? null, kind: "param" as const, mode: (p.mode as string | null) ?? null })));
+    layers.push(layer);
+    const loc: Loc | null | undefined = s.blockLoc.get(cur);
+    if (loc === null || loc === undefined) break;
+    cur = loc.block;
+    u = loc.idx;
   }
-  const st = b.stmts as W[];
-  for (let i = 0; i < upto && i < st.length; i++) {
-    const x = st[i]!;
-    const name = x.kind === "ValStmt" && (x.pattern as W).kind === "PatternBinding" ? ((x.pattern as W).name as string) : x.kind === "VarStmt" ? (x.name as string) : null;
-    if (name === null) continue;
-    const h = handleOf(x.typeAnn);
-    if (h !== null) out.push({ name, ty: x.typeAnn as W, ...h });
+  return layers.reverse().flat();
+}
+
+/** 位置 `upto` 之前可见的句柄绑定：每个名字取最内层的那一个，且它的类型是句柄（被同名的非句柄绑定遮蔽的不算） */
+function handleBindings(s: Sites, b: W, upto: number): HBind[] {
+  const byName = new Map<string, VisBind>();
+  for (const v of visibleBindings(s, b, upto)) byName.set(v.name, v);
+  const out: HBind[] = [];
+  for (const v of byName.values()) {
+    const h = handleOf(v.ty);
+    if (h !== null) out.push({ name: v.name, ty: v.ty!, ...h });
   }
   return out;
+}
+
+/** 围栏的根里“自有”的：局部 `var`、`own` 形参（`drop v` / `v.clear()` 这类对根的写操作只有自有的根才合法；`val`、只读 / `mut` 形参上写它们只会得到 E0106 / E0211） */
+function ownedRoot(s: Sites, block: W, upto: number, name: string): boolean {
+  let hit: VisBind | undefined;
+  for (const v of visibleBindings(s, block, upto)) if (v.name === name) hit = v;
+  return hit !== undefined && (hit.kind === "var" || (hit.kind === "param" && hit.mode === "own"));
 }
 
 const hIdent = (name: string, span: unknown): W => ({ kind: "IdentExpr", name, span });
@@ -230,6 +286,24 @@ function typedBindings(stmts: readonly Stmt[], upto: number): { name: string; ty
   }
   return out;
 }
+
+/**
+ * 句柄算子各自要测的规则码（T-20261117 D151）：逐算子拒绝码分布里算“规则码占比”的口径。变异体被拒绝时，诊断码里有这些码之一，说明算子落到了它要测的规则上；
+ * 占比低说明目标挑错了（落在 E0348 / E0221 / E0106 这类“目标不对”的码上）
+ */
+const HANDLE_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
+  "取 guard（get）": ["E0201", "E0202", "E0203", "E0227", "E0335"],
+  "取 guard（get_mut）": ["E0201", "E0202", "E0203", "E0227", "E0335"],
+  "drop 主柄": ["E0201", "E0202", "E0211"],
+  "移交主柄": ["E0201", "E0202", "E0211"],
+  ".weak()": ["E0201", "E0202", "E0203"],
+  "可空主柄 take": ["E0201", "E0202", "E0211"],
+  "插入围栏": ["E0202", "E0227", "E0326"],
+  "围栏内取 guard": ["E0202", "E0227", "E0326"],
+  "围栏内冲突操作": ["E0202", "E0227"],
+  "围栏内 drop 根": ["E0202", "E0227"],
+  "位置调用前缀": ["E0106", "E0201", "E0202", "E0227", "E0335"],
+};
 
 /** 在克隆上施加一次变异，返回描述；没有可变异位置时返回 null */
 function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | null {
@@ -490,7 +564,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (b === undefined) return null;
       const st = b.stmts as W[];
       const at = Math.floor(rng() * (st.length + 1));
-      const h = pick(rng, handleBindings(b, s.bodies, at));
+      const h = pick(rng, handleBindings(s, b, at));
       if (h === undefined || h.nullable) return null;
       const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
@@ -504,7 +578,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (b === undefined) return null;
       const st = b.stmts as W[];
       const at = 1 + Math.floor(rng() * st.length);
-      const h = pick(rng, handleBindings(b, s.bodies, at));
+      const h = pick(rng, handleBindings(s, b, at).filter((x) => x.main)); // 只挑主柄绑定：drop 弱柄是 TrivialCopy 上的 drop（E0221），测不到主柄位置锁
       if (h === undefined) return null;
       const span = (st[at - 1] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
@@ -517,7 +591,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (b === undefined) return null;
       const st = b.stmts as W[];
       const at = Math.floor(rng() * (st.length + 1));
-      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.main));
+      const h = pick(rng, handleBindings(s, b, at).filter((x) => x.main));
       if (h === undefined) return null;
       const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
@@ -533,7 +607,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (b === undefined) return null;
       const st = b.stmts as W[];
       const at = Math.floor(rng() * (st.length + 1));
-      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.main && !x.nullable));
+      const h = pick(rng, handleBindings(s, b, at).filter((x) => x.main && !x.nullable));
       if (h === undefined) return null;
       const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
@@ -550,7 +624,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       if (b === undefined) return null;
       const st = b.stmts as W[];
       const at = Math.floor(rng() * (st.length + 1));
-      const h = pick(rng, handleBindings(b, s.bodies, at).filter((x) => x.nullable));
+      const h = pick(rng, handleBindings(s, b, at).filter((x) => x.nullable));
       if (h === undefined) return null;
       const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
@@ -605,11 +679,13 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       st.splice(at, 0, hVal(`__rg${Math.floor(rng() * 1_000_000)}`, hBorrow(structuredClone(elem), false, span), { kind: "IndexExpr", target: hIdent(v, span), index: { kind: "LiteralExpr", litKind: "int", value: "0", span }, span }, span));
       return "围栏内取 guard";
     },
-    // 12. 围栏内冲突操作：在 `rcheck (v)` 体内（有时在 guard 绑定之后）插入对 v 的冲突操作 `v.clear()` / `drop v`
+    // 12. 围栏内冲突操作：在 `rcheck (v)` 体内（有时在 guard 绑定之后）插入对 v 的冲突操作 `v.clear()` / `drop v`；v 只挑自有的根（局部 var、own 形参）
     () => {
       const r = pick(rng, s.rchecks);
       if (r === undefined) return null;
-      const v = pick(rng, r.names as string[]);
+      const rl = s.stmtLoc.get(r);
+      if (rl === undefined) return null;
+      const v = pick(rng, (r.names as string[]).filter((n) => ownedRoot(s, rl.block, rl.idx, n)));
       if (v === undefined) return null;
       const span = r.span;
       const st = (r.body as W).stmts as W[];
@@ -619,13 +695,24 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       st.splice(at, 0, drop ? { kind: "DropStmt", target: hIdent(v, span), span } : { kind: "ExprStmt", expr: hCall(hIdent(v, span), "clear", span), span });
       return drop ? "围栏内 drop 根" : "围栏内冲突操作";
     },
-    // 13. 位置调用前缀：`h.f = v` ↔ `h.get_mut()?.f = v`（句柄绑定上的字段赋值加前缀；非主柄 / 弱柄 / 只读 get 的变体由检查器与 jrt 判）
+    // 13. 位置调用前缀：`h.f = v` ↔ `h.get_mut()?.f = v`——只挑根绑定是主柄 / 弱柄的字段赋值（别的根上加前缀只会得到 E0348，测不到位置调用的规则）；
+    //     已带前缀的赋值则在 get_mut / get 之间翻转（get 是只读位置，写它由 E0106 拦）
     () => {
-      const a = pick(rng, s.places.filter((x) => ((x.target as W).path as W[])[0]?.kind === "field"));
-      if (a === undefined) return null;
-      const lv = a.target as W;
-      const seg = { kind: "PlaceCall", name: rng() < 0.75 ? "get_mut" : "get", span: lv.span };
-      (lv.path as W[]).unshift(seg);
+      const hit = pick(rng, s.places.flatMap((a) => {
+        const loc = s.stmtLoc.get(a);
+        const path = (a.target as W).path as W[];
+        if (loc === undefined || (path[0]?.kind !== "field" && path[0]?.kind !== "PlaceCall")) return [];
+        const root = handleBindings(s, loc.block, loc.idx).find((x) => x.name === ((a.target as W).base as string));
+        return root !== undefined && !root.nullable ? [a] : [];
+      }));
+      if (hit === undefined) return null;
+      const lv = hit.target as W;
+      const path = lv.path as W[];
+      if (path[0]?.kind === "PlaceCall") {
+        path[0] = { ...path[0], name: path[0].name === "get_mut" ? "get" : "get_mut" };
+        return "位置调用前缀";
+      }
+      path.unshift({ kind: "PlaceCall", name: rng() < 0.75 ? "get_mut" : "get", span: lv.span });
       return "位置调用前缀";
     },
     // 14. borrow 绑定与形参：把带 TypeName 标注的绑定 / 形参改成 `borrow T` 或 `borrow(mut) T`
@@ -658,6 +745,8 @@ interface Eval {
   readonly bad: TestOutcome | null;
   /** 首个 illtyped 运行（类型健全性缺陷，2026-10-30 验收 M6 单列） */
   readonly ill: TestOutcome | null;
+  /** 检查器给出的全部诊断码（5 位短码，去重）；逐算子拒绝码分布用（T-20261117 D151） */
+  readonly allCodes: readonly string[];
   /** 无违例且无 illtyped，但有函数或测试的各组输入都未执行完成（unitOutcome 为 unverified） */
   readonly unverified: boolean;
   /** 未验证的原因：未执行完成的函数各组输入的结果种类（去重）；无任何运行记“无运行” */
@@ -677,17 +766,18 @@ function evaluate(u: Unit): Eval {
   } catch (e) {
     if (!(e instanceof TyCoverageError)) throw e;
     coverageErrors += 1;
-    return { verdict: "skip", memoryReject: false, memCodes: [], bad: null, ill: null, unverified: false, why: [] };
+    return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], bad: null, ill: null, unverified: false, why: [] };
   }
   const { verdict, codes, asts } = cv;
-  if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], bad: null, ill: null, unverified: false, why: [] };
+  if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], bad: null, ill: null, unverified: false, why: [] };
   const memCodes = [...new Set(codes.map((c) => c.slice(0, 5)).filter((c) => MEMORY_CODES.has(c)))];
+  const allCodes = [...new Set(codes.map((c) => c.slice(0, 5)))].sort();
   const memoryReject = memCodes.length > 0;
   let ld;
   try {
     ld = load(asts.map((ast) => ({ file: ast.span.file, ast })), 50_000);
   } catch {
-    return { verdict: "skip", memoryReject, memCodes, bad: null, ill: null, unverified: false, why: [] };
+    return { verdict: "skip", memoryReject, memCodes, allCodes, bad: null, ill: null, unverified: false, why: [] };
   }
   const d = collectDecls(asts);
   const outcomes: TestOutcome[] = [];
@@ -695,7 +785,7 @@ function evaluate(u: Unit): Eval {
   const done = (bad: TestOutcome | null): Eval => {
     totalSteps += ld.rt.stepCount;
     const unverified = bad === null && ill === null && unitOutcome(outcomes) === "unverified";
-    return { verdict, memoryReject, memCodes, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [] };
+    return { verdict, memoryReject, memCodes, allCodes, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [] };
   };
   for (const decl of d.fns.values()) {
     for (let k = 0; k < VARIANTS; k++) {
@@ -808,6 +898,8 @@ function main(argv: readonly string[]): number {
     e[idx] += 1;
     opStat.set(k, e);
   };
+  /** 逐句柄算子：[变异体, 接受, 拒绝, 拒绝里含本算子规则码的]，及拒绝码分布（一个变异体可计入多个码）（T-20261117 D151） */
+  const handleStat = new Map<string, { m: number; acc: number; rej: number; rule: number; codes: Map<string, number> }>();
   /** 未验证变异体按原因计数（一个变异体可计入多个原因） */
   const whyCount = new Map<string, number>();
   /** 按拒绝码：[拒绝数, 其中有违例数, 其中未验证数, 其中 illtyped 数]（一个变异体可计入多个码） */
@@ -845,6 +937,18 @@ function main(argv: readonly string[]): number {
       continue;
     }
     stat.mutants += 1;
+    const rules = HANDLE_RULE_CODES[kind];
+    if (rules !== undefined) {
+      const hs = handleStat.get(kind) ?? { m: 0, acc: 0, rej: 0, rule: 0, codes: new Map<string, number>() };
+      hs.m += 1;
+      if (ev.verdict === "accepted") hs.acc += 1;
+      else {
+        hs.rej += 1;
+        if (ev.allCodes.some((c) => rules.includes(c))) hs.rule += 1;
+        for (const c of ev.allCodes) hs.codes.set(c, (hs.codes.get(c) ?? 0) + 1);
+      }
+      handleStat.set(kind, hs);
+    }
     bump(kind, 0);
     bump(kind, ev.verdict === "accepted" ? 1 : 2);
     for (const w of ev.why) whyCount.set(w, (whyCount.get(w) ?? 0) + 1);
@@ -909,6 +1013,13 @@ function main(argv: readonly string[]): number {
   console.log(`未验证原因（变异体数，可重叠）：${[...whyCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、") || "无"}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
   console.log(`逐算子（变异体 / 接受 / 拒绝 / 跳过）：${[...opStat.entries()].sort((a, b) => b[1][0] - a[1][0]).map(([k, [m, a, r, sk]]) => `${k} ${m}/${a}/${r}/${sk}`).join("、")}。`);
+  // T-20261117 D151：逐句柄算子的拒绝码分布——前三名、本算子规则码占拒绝的比例、接受数
+  console.log("逐句柄算子拒绝码分布（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）：");
+  for (const [k, hs] of [...handleStat.entries()].sort((a, b) => b[1].m - a[1].m)) {
+    const top = [...hs.codes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([c, v]) => `${c} ${v}`).join("、") || "-";
+    const pct = hs.rej > 0 ? `${((100 * hs.rule) / hs.rej).toFixed(0)}%` : "-";
+    console.log(`  ${k}：${hs.m} / 接受 ${hs.acc} / 拒绝 ${hs.rej}；前三 ${top}；规则码 {${HANDLE_RULE_CODES[k]!.join(",")}} ${hs.rule}/${hs.rej} = ${pct}`);
+  }
   // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；
   // illtyped 单列后同样出列（验收 m1）
   const memVerified = stat.memRejected - stat.memRejectedUnverified - stat.memRejectedIlltyped;
