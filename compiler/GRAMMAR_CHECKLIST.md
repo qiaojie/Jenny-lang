@@ -1,205 +1,230 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
-> **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；
+> **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
 > 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 2d2468d830e8）。
-> 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。
+> 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
-- 产生式总数：**142**（附录 A 全量）
-- 关键字：**49** 个（§1.2）；运算符优先级：**14** 级（§1.5）
-- vnext（deferred）产生式：`DelegateClause`、`YieldStmt`、`NewHeadRecovery`
-- 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；
-  **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅
-  （A.8 词法元素 Parser 列记 `—`，由 lexer 持有）；其余列保持 ⬜，随 C2+ 切片回填。
+- 产生式总数：**142**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
+- vnext（整个 deferred）产生式：`DelegateClause`、`YieldStmt`、`NewHeadRecovery`
+- 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
+  - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
+  - **门禁**：`syntax/*/index.ts` 的 gate 规则（`feature_gate` 同一数据源，命中报 `E0109`）：🚫 整个产生式门禁（vnext），◐ 部分分支门禁（明细见文末），— 无门禁；
+  - **Parser**：特性模块 `covers` 登记且 `tests/parser/coverage_table.ts` 有正例；A.8 词法元素记 —；
+  - **检查器**：`spec_corpus` 里有用到该产生式的 `mode: run` 正例（E16 保证被检查器接受；带 `vnext: true` 的用例是放开门禁检查的，不计入）；
+  - **jrt**：上述正例里有不带 `// exec:` 豁免的（E16 保证在 `jrt` 上执行干净）；
+  - **C99**：后端未开工（总计划 `S4.2`），一律 —；
+  - 选择产生式（`Expr`、`Stmt` 等）与词法元素在证据列记 —，看各备选；产生式识别只在 `src/grammar/production_probes.ts` 定义，grammar-check 用 coverage_table 正例自检。
+  - 只记“有没有”，不记条数；✅ 表示至少有一个被接受（并执行干净）的程序用到它，**不等于该产生式的全部语义规则都已实现**——规则层面的进度看 next/08 诊断码与 `spec_corpus` 的 `gap` 条目。
 
 ## A.1 模块与导入
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `ModuleFile` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ModuleDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ModulePath` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ImportDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `IdentList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TopLevelDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeAliasDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `StaticDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AttributeList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Attribute` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AttrArg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `ModuleFile` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ModuleDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ModulePath` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ImportDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `IdentList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TopLevelDecl` | mvp | — | ✅ | — | — | — |
+| `ConstDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TypeAliasDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `StaticDecl` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `AttributeList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Attribute` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `AttrArg` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.2 类型与契约声明
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Visibility` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ErrorDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ErrorVariant` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `EnumDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `EnumVariant` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `StructDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `InvariantClause` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `InvariantBlock` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `DelegateClause` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TraitDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AssocTypeDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TraitMethodDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ImplDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AssocTypeBinding` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `Visibility` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ErrorDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ErrorVariant` | mvp | — | ✅ | ✅ | ✅ | — |
+| `EnumDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `EnumVariant` | mvp | — | ✅ | ✅ | ✅ | — |
+| `StructDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FieldDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FieldList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `InvariantClause` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `InvariantBlock` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `DelegateClause` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
+| `TraitDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `AssocTypeDecl` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TraitMethodDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ImplDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `AssocTypeBinding` | mvp | — | ✅ | ✅ | ⬜ | — |
 
 ## A.3 函数、参数与契约
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `FnDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FnHeader` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ParamList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Param` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ParamMode` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `VariadicParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ReturnSpec` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ErrorSpec` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `MaskClause` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ContractClause` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `FnDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FnHeader` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `ParamList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Param` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ParamMode` | mvp | — | ✅ | ✅ | ✅ | — |
+| `VariadicParam` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `ReturnSpec` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ErrorSpec` | mvp | — | ✅ | ✅ | ✅ | — |
+| `MaskClause` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `ContractClause` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.4 类型表达式
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `TypeParams` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `GenericParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstGenericParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeParamConstraint` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TraitBounds` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeUnionBound` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `BaseType` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `RefCtor` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ArenaArgs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `SharedArgs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `SharedMode` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypePath` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PathHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PathSeg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeArgList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeArg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstArgExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FnTypeParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ScalarType` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `TypeParams` | mvp | — | ✅ | ✅ | ✅ | — |
+| `GenericParam` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ConstGenericParam` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TypeParamConstraint` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TraitBounds` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TypeUnionBound` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TypeExpr` | mvp | — | ✅ | — | — | — |
+| `BaseType` | mvp | — | ✅ | — | — | — |
+| `RefCtor` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `ArenaArgs` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `SharedArgs` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `SharedMode` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `TypePath` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PathHead` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PathSeg` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TypeArgList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TypeArg` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `ConstArgExpr` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `FnTypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TypeList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ScalarType` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.5 语句与控制流
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Block` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Stmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ValStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `VarStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AssignStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AssignOp` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `LValue` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PlaceCall` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `GuardStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ForStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ForBinding` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `WhileStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Label` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ReturnStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `RaiseStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `YieldStmt` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `BreakStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ContinueStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `MaskStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `UncheckStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `RcheckStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `DropStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ExprStmt` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `Block` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Stmt` | mvp | — | ✅ | — | — | — |
+| `ValStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `VarStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `AssignStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `AssignOp` | mvp | — | ✅ | ✅ | ✅ | — |
+| `LValue` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PlaceCall` | mvp | — | ✅ | ✅ | ✅ | — |
+| `GuardStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ForStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ForBinding` | mvp | — | ✅ | ✅ | ✅ | — |
+| `WhileStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Label` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `ReturnStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `RaiseStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `YieldStmt` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
+| `BreakStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ContinueStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `MaskStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `UncheckStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `RcheckStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `DropStmt` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ExprStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.6 表达式、模式与闭包
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `Expr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CatchExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PipeExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PipeRhs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PipeArg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NullCoalesceExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CoalesceRhs` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `LogicOrExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `LogicAndExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CompareExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `RangeExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `BitOrExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `BitAndExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ShiftExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `AddExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `MulExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `UnaryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewOption` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewHeadRecovery` | ✅ | vnext | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `NewOperand` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PostfixExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PostfixOp` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ArgList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Arg` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PrimaryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `TypeQueryExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Literal` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ArrayLit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstructExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstructHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ConstructableScalar` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ArrayHead` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `InitList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldInit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PosInit` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `IfExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `MatchExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `MatchArm` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ClosureExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ClosureParamList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `ClosureParam` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CaptureList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CaptureItem` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Pattern` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `PatternList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldPatternList` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FieldPattern` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `Expr` | mvp | — | ✅ | — | — | — |
+| `CatchExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PipeExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PipeRhs` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PipeArg` | mvp | — | ✅ | ✅ | ✅ | — |
+| `NullCoalesceExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `CoalesceRhs` | mvp | — | ✅ | ✅ | ✅ | — |
+| `LogicOrExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `LogicAndExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `CompareExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `RangeExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `BitOrExpr` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `BitAndExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ShiftExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `AddExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `MulExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `UnaryExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `NewExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `NewOption` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `NewHead` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `NewHeadRecovery` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
+| `NewOperand` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PostfixExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PostfixOp` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `ArgList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Arg` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PrimaryExpr` | mvp | — | ✅ | — | — | — |
+| `TypeQueryExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Literal` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ArrayLit` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ConstructExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ConstructHead` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ConstructableScalar` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ArrayHead` | mvp | — | ✅ | ✅ | ✅ | — |
+| `InitList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FieldInit` | mvp | — | ✅ | ✅ | ✅ | — |
+| `PosInit` | mvp | — | ✅ | ✅ | ✅ | — |
+| `IfExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `MatchExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `MatchArm` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ClosureExpr` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ClosureParamList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `ClosureParam` | mvp | — | ✅ | ✅ | ✅ | — |
+| `CaptureList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `CaptureItem` | mvp | — | ✅ | ✅ | ✅ | — |
+| `Pattern` | mvp | — | ✅ | — | — | — |
+| `PatternList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FieldPatternList` | mvp | — | ✅ | ✅ | ✅ | — |
+| `FieldPattern` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.7 @spin 元编程与 .jni 验收测试
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `SpinDecl` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `SpinExpr` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `BlueprintTest` | ✅ | mvp | ✅ | ✅ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `SpinDecl` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `SpinExpr` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `BlueprintTest` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.8 词法元素（示意）
 
-| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |
-| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `IntLit` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `FloatLit` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `StringLit` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `CharLit` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `EscapeSeq` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Ident` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
-| `Brand` | ✅ | mvp | ✅ | — | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |
+| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| `IntLit` | mvp | — | — | — | — | — |
+| `FloatLit` | mvp | — | — | — | — | — |
+| `StringLit` | mvp | — | — | — | — | — |
+| `CharLit` | mvp | — | — | — | — | — |
+| `EscapeSeq` | mvp | — | — | — | — | — |
+| `Ident` | mvp | — | — | — | — | — |
+| `Brand` | mvp | — | — | — | — | — |
+
+## 门禁明细（gate 规则原因）
+
+- `Attribute`（部分）：该属性随 vNext 特性回归（状态见 next/09 属性登记表）
+- `DelegateClause`（整个）：`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）
+- `FnHeader`（部分）：`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）；`async fn` 为 vNext deferred（next/02 §1.1）
+- `RefCtor`（部分）：`gc` / `raw` / `arena` / `shared` 存储/引用构造器 deferred（随 next/02–04、06 卷回归）
+- `TypeArg`（部分）：Arena 品牌实参 `'a` deferred（随 next/04 卷回归）
+- `YieldStmt`（整个）：`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）
+- `NewHead`（部分）：`new` 的 gc / shared / arena 类型头 deferred（随对应 vNext 卷回归）
+- `NewHeadRecovery`（整个）：弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）
+- `PostfixOp`（部分）：`.await` 后缀 deferred（随 next/02 并发卷回归）
+
+## 规范注释与门禁对照
+
+附录 A 注释标了 deferred 的产生式与门禁规则逐条对照。规范注 deferred 却没有门禁规则的，要么该写法已经放开、注释过时，要么是门禁缺口，需要人工分诊（台账 D161 / D162）。
+
+- `YieldStmt`：规范注释“附录 A 注释：仅 iter fn 体内合法，deferred，§7”；有门禁规则
+- `DelegateClause`：规范注释“附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）”；有门禁规则
+- `NewHeadRecovery`：规范注释“附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）”；有门禁规则
+- `FnHeader`：规范注释“"iter" 前缀 deferred（产生式尾注）”；有门禁规则
+- `BaseType`：规范注释“heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）”；**没有门禁规则**
+- `RefCtor`：规范注释“heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）”；有门禁规则
+- `TypeArg`：规范注释“Brand 实参 deferred（行尾注释）”；有门禁规则
+- `NewHead`：规范注释“heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）”；有门禁规则
+- `PostfixOp`：规范注释“".await" 后缀 deferred（行内注释）”；有门禁规则
+- `ScalarType`：规范注释“i128 / u128 / f16 deferred（尾注）”；**没有门禁规则**
 
 ## 已知留白与白名单（ebnf_sync 内置，附规范出处）
 
 - 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：`heap` `gc` `raw` `arena` `handle` `borrow` `shared` `new` `stack` `drop` `fill` `weak` `readonly` `mutex` `rwlock` `atomic` `c` `to` `copy` `expr` `await` `async` `static` `rcheck` `some` `ok` `err` `sizeof` `alignof` `typeid` `e` `E` `n` `t` `r`
-- `FnHeader` 部分 deferred："iter" 前缀 deferred（产生式尾注）
-- `BaseType` 部分 deferred：heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）
-- `RefCtor` 部分 deferred：heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）
-- `TypeArg` 部分 deferred：Brand 实参 deferred（行尾注释）
-- `NewHead` 部分 deferred：heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）
-- `PostfixOp` 部分 deferred：".await" 后缀 deferred（行内注释）
-- `ScalarType` 部分 deferred：i128 / u128 / f16 deferred（尾注）

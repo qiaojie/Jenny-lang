@@ -20,11 +20,11 @@
 
 | # | 项 | 命令 | 覆盖 | 基线（2026-10-28） |
 | :-: | :--- | :--- | :--- | :--- |
-| E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致 | 通过 |
+| E1 | 文法真值源 | `src/jenny.ts grammar-check` | next/00 §1.2、§1.5、附录 A 与生成物四方一致；`GRAMMAR_CHECKLIST` 证据列（门禁 / 检查器 / jrt）与证据一致、产生式识别谓词在 coverage_table 正例上自检零问题（2026-11-17 D163） | 通过 |
 | E2 | 诊断登记 | `src/jenny.ts diag-check` | next/08 与编译器码表、规范引用一致 | 通过（129 码含 7 退役、2026-11-16 D115：登记 E0228_DROP_HOOK_ILLEGAL。此前 128 码含 7 退役、20 别名、23 故障名；2026-11-15 D114：登记 W0203_REDUNDANT_OWN（多写的 own）。此前 127 码含 7 退役；2026-11-12 S2.1c T6（决策 R5c）：登记 E0351_OPT_CHAIN_METHOD_CALL（`p?.m(...)` 专用码）。此前 126 码含 7 退役；2026-11-10 S2.1b-4 第 4 步（台账 D43）：登记 E0350_AMBIGUOUS_MODULE_NAME。此前 125 码含 7 退役；2026-11-09 R15 S6-4（台账 D25）：W0301 退役，最后全名入退役名，E0304 / E0305 判定扩到直接内层为 `T?`。此前 124 码含 6 退役（实测已是 125 码，E0113 登记时没同步本格）；2026-11-04 P-24：登记 E0516/E0517/E0518；2026-11-03 P-23：登记 E0349；2026-11-02 S2.1b-3：登记 E0348；S1.6：登记 E0345 / E0346 / E0347；此前 116 码含 6 退役 / 19 别名 / 23 故障名含 2 退役；2026-10-31 S1.4b-1：E0905 退役；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4b-4：E0505 由预留升格为现行；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；2026-11-01 S1.5：E0509 移入退役名，E0506–E0508 与 E0512 随 next/01 升格现行；P-17：E0342/E0343/E0344 登记现行） |
 | E3 | 属性登记 | `src/jenny.ts attr-check` | next/09 与编译器属性表、规范引用一致 | 通过（11 属性；2026-11-01 P-17：登记 `@builtin` 内部属性） |
 | E4 | C1 门禁 | `tests/c1_gate/run_tests.ts` | 前端准出：解析、往返、deferred 门禁（15 条反例）、`new arena(mut a)` 迁移诊断 | 8 通过（2026-11-12 S2.2-1：新增“门禁放开”用例——handle / handle(own) / borrow / borrow(mut) 类型、`new handle`、`rcheck`、`PlaceCall` 不再命中 E0109，gc / arena / shared / raw 仍拦；`PlaceCall` 反例随放开撤出；此前 7 通过） |
-| E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 142 条产生式、49 关键字（2026-11-02 P-07 删 `try`）；2026-10-28 B4 增 `PlaceCall`，2026-10-30 S1-10 裁定增 `AssocTypeBinding`，2026-10-31 S1.4c-2 增 `TypeQueryExpr`，2026-11-01 P-17 增 `const` 关键字与 `ConstDecl`/`TypeAliasDecl`/`ConstGenericParam`/`TypeUnionBound`/`ConstArgExpr` 等 7 条产生式） | 12 通过 |
+| E5 | 文法自检 | `tests/grammar/run_tests.ts` | 语法表生成器（附录 A 142 条产生式、49 关键字（2026-11-02 P-07 删 `try`）；2026-10-28 B4 增 `PlaceCall`，2026-10-30 S1-10 裁定增 `AssocTypeBinding`，2026-10-31 S1.4c-2 增 `TypeQueryExpr`，2026-11-01 P-17 增 `const` 关键字与 `ConstDecl`/`TypeAliasDecl`/`ConstGenericParam`/`TypeUnionBound`/`ConstArgExpr` 等 7 条产生式）；2026-11-17 D163 增清单证据列 5 项（识别谓词全覆盖与自检、二元运算符区分、无 span 子节点、清单行抽查、空证据回落） | 17 通过 |
 | E6 | 词法 | `tests/lexer/run_tests.ts` | 词法与 ASI | 28 通过 |
 | E7 | 命名基线 | `tests/naming/run_tests.ts` | 命名统一迁移的语义基线 | 6 通过 |
 | E8 | 解析 | `tests/parser/run_tests.ts` | 产生式覆盖、往返 | 31 通过（2026-11-09 R15 S6-6 台账 D26：加打印器往返 1 组——20 种类型写法打印后再解析得到同一 AST，可空切片 / 数组 / fn / 嵌套可空要加括号；此前 30 通过） |

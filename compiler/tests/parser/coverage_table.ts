@@ -72,7 +72,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TypeArg", M(`fn f(mut a: BumpArena<'a>, n: arena('a) Node, k: Fiber<void ! AnyError>, c: Sink<i64!>) {}`)],
   ["ConstArgExpr", M(`fn f(a: SmallBuf<i32, 4>, b: SmallBuf<i32, (2 + 2)>) {}`)],
   ["FnTypeParam", M(`fn scope(body: fn(mut FiberScope, i64) -> void ! TaskError) {}`)],
-  ["TypeList", M(`fn f(v: Vec<(i64, bool), String>) {}`)],
+  ["TypeList", M(`enum E {\n  A(i64, bool)\n}\nfn f(v: Vec<(i64, bool), String>) {}`)], // TypeList 只出现在变体的元组载荷位（EBNF ErrorVariant / EnumVariant）；后半是原片段
   ["ScalarType", M(`fn f(a: i8, b: u128, cc: f64, d: bool, e: char, s: str, g: String, h: literal) -> void {}`)],
   // ---- A.5 语句与控制流
   ["Block", M(`fn f() -> i64 {\n  42\n}`)],

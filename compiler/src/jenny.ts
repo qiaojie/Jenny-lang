@@ -276,7 +276,7 @@ async function main(argv: string[]): Promise<number> {
   const root = repoRoot();
   switch (cmd) {
     case "grammar-sync": {
-      const { written } = syncArtifacts(root);
+      const { written } = await syncArtifacts(root);
       if (written.length === 0) {
         console.log("grammar-sync：生成物已是最新，无写入（幂等）。");
       } else {

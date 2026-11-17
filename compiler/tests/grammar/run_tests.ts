@@ -15,10 +15,17 @@ import {
   diffLines,
   SPEC_DOC_REL,
   SPEC_TABLE_REL,
+  CHECKLIST_REL,
+  loadEvidence,
 } from "../../src/grammar/ebnf_sync.ts";
+import { collectProductions, PRODUCTION_PROBES } from "../../src/grammar/production_probes.ts";
+import { extractSegments } from "../../src/frontend/fence_extractor.ts";
+import { lex } from "../../src/frontend/lexer.ts";
+import { parseTokens } from "../../src/frontend/rd_parser.ts";
 
 const root = repoRoot();
 const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
+const ev = await loadEvidence(root);
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>): Promise<void> {
   await fn();
@@ -59,14 +66,56 @@ await test("checkArtifacts：真实工作区零漂移", async () => {
 
 // ---- 正例 3：生成幂等 --------------------------------------------------------
 await test("generateArtifacts 两次生成逐字节一致（幂等）", () => {
-  const a = generateArtifacts(root);
-  const b = generateArtifacts(root);
+  const a = generateArtifacts(root, ev);
+  const b = generateArtifacts(root, ev);
   assert.deepEqual([...a.entries()], [...b.entries()]);
+});
+
+
+// ---- 正例 4：清单证据列（T-20261117 D163） -----------------------------------
+const productionsUsed = (src: string): Set<string> => {
+  const out = new Set<string>();
+  for (const seg of extractSegments(src, "t.jn").segments) collectProductions(parseTokens(lex(seg.code, "t.jn").tokens, "t.jn").file, out);
+  return out;
+};
+const checklistRow = (name: string): string[] => {
+  const text = generateArtifacts(root, ev).get(CHECKLIST_REL)!;
+  const line = text.split("\n").find((l) => l.startsWith(`| \`${name}\` |`));
+  assert.ok(line !== undefined, `清单缺 ${name} 行`);
+  return line.split("|").slice(1, -1).map((c) => c.trim());
+};
+await test("识别谓词覆盖附录 A 全部产生式，且在 coverage_table 正例上自检零问题", () => {
+  assert.deepEqual(Object.keys(PRODUCTION_PROBES).sort(), analysis.productions.map((p) => p.name).sort());
+  assert.deepEqual(ev.problems, []);
+});
+await test("识别谓词按运算符区分二元产生式：&& 链里的比较算 LogicAndExpr / CompareExpr，不算 AddExpr", () => {
+  const got = productionsUsed("module t\nfn f(k: i64) -> bool {\n  return k > 0 && k < 9\n}\n");
+  assert.ok(got.has("LogicAndExpr") && got.has("CompareExpr"));
+  assert.ok(!got.has("AddExpr") && !got.has("LogicOrExpr"));
+});
+await test("识别谓词看得到没有 span 的子节点：PlaceCall 段、标量构造头", () => {
+  const got = productionsUsed("module t\nfn f(o: handle(own) N) {\n  o.get_mut()?.v = i64 { 1 }\n}\n");
+  assert.ok(got.has("PlaceCall") && got.has("ConstructableScalar"));
+});
+await test("清单行：门禁 / 检查器 / jrt 三列与证据一致（抽查）", () => {
+  // 列序：产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99
+  assert.deepEqual(checklistRow("RcheckStmt").slice(1), ["mvp", "—", "✅", "✅", "✅", "—"]); // S2.2 放开并落地
+  assert.deepEqual(checklistRow("YieldStmt").slice(1), ["vnext", "🚫", "✅", "⬜", "⬜", "—"]); // 整个门禁，无正例
+  assert.equal(checklistRow("RefCtor")[2], "◐"); // gc / raw / arena / shared 分支门禁，heap / handle / borrow 放开
+  assert.equal(checklistRow("RefCtor")[4], "✅");
+  assert.deepEqual(checklistRow("Expr").slice(4), ["—", "—", "—"]); // 选择产生式
+  assert.deepEqual(checklistRow("Ident").slice(3, 6), ["—", "—", "—"]); // 词法元素
+});
+await test("证据为空时清单全部回落为 ⬜（证据列不是写死的）", () => {
+  const empty = { ...ev, checker: new Set<string>(), jrt: new Set<string>() };
+  const text = generateArtifacts(root, empty).get(CHECKLIST_REL)!;
+  const line = text.split("\n").find((l) => l.startsWith("| `RcheckStmt` |"))!;
+  assert.ok(line.includes("| ⬜ | ⬜ |"), line);
 });
 
 // ---- 反例 1：篡改语法表生成物 → 漂移检出 ------------------------------------
 await test("篡改关键字表某行（module → modul）被 diff 检出并点名", () => {
-  const expected = generateArtifacts(root).get(SPEC_TABLE_REL)!;
+  const expected = generateArtifacts(root, ev).get(SPEC_TABLE_REL)!;
   const tampered = expected.replace('{ word: "module"', '{ word: "modul"');
   assert.notEqual(tampered, expected);
   const diff = diffLines(expected, tampered).join("\n");

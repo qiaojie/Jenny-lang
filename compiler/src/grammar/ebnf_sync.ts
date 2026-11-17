@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { ChecklistEvidence } from "./checklist_evidence.ts";
 
 // ---------------------------------------------------------------------------
 // 路径与真值源定位
@@ -692,21 +693,34 @@ function generateSpecTable(a: GrammarAnalysis): string {
   return out.join("\n");
 }
 
-function generateChecklist(a: GrammarAnalysis, parserReady: ReadonlySet<string>): string {
+/** 清单证据列的符号：识别谓词把选择产生式与词法元素记为“—”（production_probes.ts） */
+function evidenceMark(name: string, set: ReadonlySet<string>, probes: ReadonlyMap<string, string>): string {
+  const k = probes.get(name);
+  if (k === "union" || k === "lexical") return "—";
+  return set.has(name) ? "✅" : "⬜";
+}
+
+function generateChecklist(a: GrammarAnalysis, parserReady: ReadonlySet<string>, ev: ChecklistEvidence): string {
+  const probeKinds = ev.probeKinds;
   const vnext = a.productions.filter((p) => p.tier === "vnext");
   const out: string[] = [
     "# GRAMMAR_CHECKLIST —— 语法特性实现清单",
     "",
-    "> **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成；",
+    "> **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；",
     `> 真值源：\`${SPEC_DOC_REL}\`（sha256 前 12 位: ${a.specHash}）。`,
-    "> 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`。",
+    "> 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。",
     "",
-    `- 产生式总数：**${a.productions.length}**（附录 A 全量）`,
-    `- 关键字：**${a.keywords.length}** 个（§1.2）；运算符优先级：**${a.operatorLevels.length}** 级（§1.5）`,
-    `- vnext（deferred）产生式：${vnext.map((p) => `\`${p.name}\``).join("、") || "（无）"}`,
-    "- 状态列回填规则（C1.4 起）：**Lexer** = 词法器表驱动全覆盖（✅ 全部）；",
-    "  **Parser** = 产生式已被特性模块 covers 登记且 `tests/parser/coverage_table.ts` 有正例 → ✅",
-    "  （A.8 词法元素 Parser 列记 `—`，由 lexer 持有）；其余列保持 ⬜，随 C2+ 切片回填。",
+    `- 产生式总数：**${a.productions.length}**（附录 A 全量）；关键字 **${a.keywords.length}** 个（§1.2）；运算符优先级 **${a.operatorLevels.length}** 级（§1.5）`,
+    `- vnext（整个 deferred）产生式：${vnext.map((p) => `\`${p.name}\``).join("、") || "（无）"}`,
+    "- 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：",
+    "  - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；",
+    "  - **门禁**：`syntax/*/index.ts` 的 gate 规则（`feature_gate` 同一数据源，命中报 `E0109`）：🚫 整个产生式门禁（vnext），◐ 部分分支门禁（明细见文末），— 无门禁；",
+    "  - **Parser**：特性模块 `covers` 登记且 `tests/parser/coverage_table.ts` 有正例；A.8 词法元素记 —；",
+    "  - **检查器**：`spec_corpus` 里有用到该产生式的 `mode: run` 正例（E16 保证被检查器接受；带 `vnext: true` 的用例是放开门禁检查的，不计入）；",
+    "  - **jrt**：上述正例里有不带 `// exec:` 豁免的（E16 保证在 `jrt` 上执行干净）；",
+    "  - **C99**：后端未开工（总计划 `S4.2`），一律 —；",
+    "  - 选择产生式（`Expr`、`Stmt` 等）与词法元素在证据列记 —，看各备选；产生式识别只在 `src/grammar/production_probes.ts` 定义，grammar-check 用 coverage_table 正例自检。",
+    "  - 只记“有没有”，不记条数；✅ 表示至少有一个被接受（并执行干净）的程序用到它，**不等于该产生式的全部语义规则都已实现**——规则层面的进度看 next/08 诊断码与 `spec_corpus` 的 `gap` 条目。",
     "",
   ];
   let section = "";
@@ -715,20 +729,36 @@ function generateChecklist(a: GrammarAnalysis, parserReady: ReadonlySet<string>)
       section = p.section;
       out.push(`## ${p.section} ${p.sectionTitle}`);
       out.push("");
-      out.push(
-        "| 产生式 | EBNF 对齐 | tier | Lexer | Parser | Printer | Desugar | TypeCheck | Ownership | Codegen | 正反例 | 验证 |",
-      );
-      out.push("| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |");
+      out.push("| 产生式 | tier | 门禁 | Parser | 检查器 | jrt | C99 |");
+      out.push("| :--- | :--- | :---: | :---: | :---: | :---: | :---: |");
       out.push("");
     }
     // 表内空行保持一行一产生式；markdown 表格行之间不留空行
     out.pop();
     const parserMark = LEXICAL_PRODUCTION_NAMES.has(p.name) ? "—" : parserReady.has(p.name) ? "✅" : "⬜";
+    const gateMark = p.tier === "vnext" ? "🚫" : ev.gate.has(p.name) ? "◐" : "—";
     out.push(
-      `| \`${p.name}\` | ✅ | ${p.tier} | ✅ | ${parserMark} | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | ⬜ | — |`,
+      `| \`${p.name}\` | ${p.tier} | ${gateMark} | ${parserMark} | ${evidenceMark(p.name, ev.checker, probeKinds)} | ${evidenceMark(p.name, ev.jrt, probeKinds)} | — |`,
     );
     out.push("");
   }
+  out.push("## 门禁明细（gate 规则原因）");
+  out.push("");
+  for (const p of a.productions) {
+    const g = ev.gate.get(p.name);
+    if (g === undefined) continue;
+    out.push(`- \`${p.name}\`（${p.tier === "vnext" ? "整个" : "部分"}）：${g.reasons.join("；")}`);
+  }
+  out.push("");
+  out.push("## 规范注释与门禁对照");
+  out.push("");
+  out.push("附录 A 注释标了 deferred 的产生式与门禁规则逐条对照。规范注 deferred 却没有门禁规则的，要么该写法已经放开、注释过时，要么是门禁缺口，需要人工分诊（台账 D161 / D162）。");
+  out.push("");
+  for (const [name, reason] of [...WHOLE_DEFERRED_PRODUCTIONS, ...B3_DEFERRED_UNANNOTATED, ...PARTIAL_DEFERRED_PRODUCTIONS]) {
+    const gated = ev.gate.has(name);
+    out.push(`- \`${name}\`：规范注释“${reason}”；${gated ? "有门禁规则" : "**没有门禁规则**"}`);
+  }
+  out.push("");
   out.push("## 已知留白与白名单（ebnf_sync 内置，附规范出处）");
   out.push("");
   for (const [word, reason] of KEYWORD_UNREFERENCED_WHITELIST) {
@@ -737,12 +767,6 @@ function generateChecklist(a: GrammarAnalysis, parserReady: ReadonlySet<string>)
   out.push(
     `- 上下文关键字 / 词法示意字面量（非 §1.2 保留字）：${[...CONTEXTUAL_LITERAL_WHITELIST].map((c) => `\`${c}\``).join(" ")}`,
   );
-  for (const [name, reason] of B3_DEFERRED_UNANNOTATED) {
-    out.push(`- \`${name}\`：${reason}`);
-  }
-  for (const [name, reason] of PARTIAL_DEFERRED_PRODUCTIONS) {
-    out.push(`- \`${name}\` 部分 deferred：${reason}`);
-  }
   out.push("");
   return out.join("\n");
 }
@@ -829,14 +853,29 @@ export function parserReadyProductions(root: string): Set<string> {
   return new Set([...covered].filter((n) => corpus.has(n)));
 }
 
-export function generateArtifacts(root: string): Map<string, string> {
-  const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
-  const analysis = analyzeSpec(doc);
+/**
+ * 清单证据列（T-20261117 D163）：动态导入 checklist_evidence.ts（它依赖解析器与特性注册表，
+ * 而注册表正是本模块的生成物，所以不静态导入，生成物损坏时 grammar-sync 仍能先重写语法表与注册表）
+ */
+export async function loadEvidence(root: string): Promise<ChecklistEvidence> {
+  const mod = (await import("./checklist_evidence.ts")) as typeof import("./checklist_evidence.ts");
+  return mod.loadChecklistEvidence(root);
+}
+
+/** 不依赖证据的两份生成物：语法表与特性注册表 */
+function generateGrammarArtifacts(root: string, analysis: GrammarAnalysis): Map<string, string> {
   return new Map([
     [SPEC_TABLE_REL, generateSpecTable(analysis)],
-    [CHECKLIST_REL, generateChecklist(analysis, parserReadyProductions(root))],
     [REGISTRY_REL, generateRegistry(analysis, scanFeatureDirs(root))],
   ]);
+}
+
+export function generateArtifacts(root: string, ev: ChecklistEvidence): Map<string, string> {
+  const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
+  const analysis = analyzeSpec(doc);
+  const out = generateGrammarArtifacts(root, analysis);
+  out.set(CHECKLIST_REL, generateChecklist(analysis, parserReadyProductions(root), ev));
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -900,15 +939,21 @@ export function diffLines(expected: string, actual: string, context = 2): string
 // sync / check
 // ---------------------------------------------------------------------------
 
-export function syncArtifacts(root: string): { written: string[] } {
-  const artifacts = generateArtifacts(root);
+export async function syncArtifacts(root: string): Promise<{ written: string[] }> {
   const written: string[] = [];
-  for (const [rel, content] of artifacts) {
+  const put = (rel: string, content: string): void => {
     const abs = join(root, rel);
-    if (existsSync(abs) && readFileSync(abs, "utf8") === content) continue; // 幂等：无变化不重写
+    if (existsSync(abs) && readFileSync(abs, "utf8") === content) return; // 幂等：无变化不重写
     writeFileSync(abs, content);
     written.push(rel);
-  }
+  };
+  // 先写语法表与注册表，再读证据写清单（证据依赖注册表；同一进程里已加载的旧注册表不会刷新，
+  // 新增 / 删除特性模块后若 grammar-check 仍报清单漂移，再跑一次 grammar-sync）
+  const analysis = analyzeSpec(readFileSync(join(root, SPEC_DOC_REL), "utf8"));
+  for (const [rel, content] of generateGrammarArtifacts(root, analysis)) put(rel, content);
+  const ev = await loadEvidence(root);
+  if (ev.problems.length > 0) throw new Error(`grammar-sync：清单证据列有问题，未写 ${CHECKLIST_REL}：\n${ev.problems.join("\n")}`);
+  put(CHECKLIST_REL, generateChecklist(analysis, parserReadyProductions(root), ev));
   return { written };
 }
 
@@ -970,7 +1015,9 @@ export async function checkArtifacts(root: string): Promise<CheckResult> {
   const doc = readFileSync(join(root, SPEC_DOC_REL), "utf8");
   const analysis = analyzeSpec(doc);
   problems.push(...analysis.violations);
-  const artifacts = generateArtifacts(root);
+  const ev = await loadEvidence(root);
+  problems.push(...ev.problems);
+  const artifacts = generateArtifacts(root, ev);
   for (const [rel, expected] of artifacts) {
     const abs = join(root, rel);
     if (!existsSync(abs)) {
@@ -991,5 +1038,5 @@ export async function checkArtifacts(root: string): Promise<CheckResult> {
 
 /** 供测试与调试：当前工作区相对路径清单 */
 export function artifactPaths(root: string): string[] {
-  return [...generateArtifacts(root).keys()].map((p) => relative(root, join(root, p)));
+  return [SPEC_TABLE_REL, CHECKLIST_REL, REGISTRY_REL].map((p) => relative(root, join(root, p)));
 }
