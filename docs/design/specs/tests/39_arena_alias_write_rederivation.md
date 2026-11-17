@@ -50,6 +50,8 @@
 
 第一种代价局部，并且保住了 A3“可写即独占”在全语言成立。**建议维持裁定，依据改为本节。**
 
+> **2026-11-17 用户拍板修订（见 [`P-07 §3.3.1`](../proposal/compile_time_spin_and_syntax_tail_proposal.md)）**：静态取消 `arena(mut)` 上 `mut self` / `mut` 实参的代价过大（与 `P-26` 字段默认模块私有叠加后跨模块无法调用修改器）。改为对齐 `next/03 §8.6`（`gc` 域访问独占），在每个 Arena 分配器内部维护按根对象首地址 `void* obj`（8B，无需 `size`）索引的**活跃 `mut` 借用小栈**：`mut_depth == 0` 时写入走零开销快路径；活跃 `mut` 借用期间若经另一 `arena(mut)` 别名写入或重入同一根对象 `obj`，触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`，从而在不禁止 `mut self` / `mut` 实参的前提下保住方法体内的字段窄化与 A3 公理。
+
 BoundsProver 不受影响：它的事实只针对局部整型变量和序列长度（core/04 §5.3），不涉及字段内容。
 
 ### 3.3 `arena(mut) []T` 取只读 `[]T` 视图
