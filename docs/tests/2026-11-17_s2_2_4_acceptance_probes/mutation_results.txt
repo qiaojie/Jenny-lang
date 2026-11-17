@@ -1,0 +1,38 @@
+### a
+-- spec_corpus: | E0339-N56 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N57 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N58 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N59 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N60 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N61 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N62 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | 共 1300 条：run 1237/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+-- d144 探针变化: > arr_q_lt 得A > arr_p_eq 得A > tup_p_eq 得A > arr_e_lt 得A > slice_f_eq 得A > arr_f32_eq 得A > tup_f64_lt 得A > alias_fp_eq 得A > alias_fp_eq_arr 得A > nested_arr_tup_q_lt 得A > right_composite_left_unknown 得A > lit_arr_f_eq 得A > lit_arr_f64_eq 得A > unit_eq 得A > gen_eq_tup_lt 得A > gen_free_arr_eq 得A > gen_typeset_float_arr_eq 得A > weak_arr_eq 得A > weak_tup_eq 得A > weak_arr_lt 得A > arr_vec_eq 得A > error_arr_eq 得A > anyerr_tup_eq 得A 
+### b
+-- spec_corpus: | E0339-P12 | run | M3 | - | E0339 | ❌ 失败（多 E0339） | | E0352-P1 | run | M3 | - | E0339 | ❌ 失败（多 E0339） | 共 1300 条：run 1242/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+-- d144 探针变化: > f32_lt 得R 
+### c
+-- spec_corpus: | E0339-N50 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N51 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N52 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N53 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N54 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | | E0339-N55 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | 共 1300 条：run 1238/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+-- d144 探针变化: > nullable_arr_f_eq 得A > nullable_tup_lt 得A > right_only_nullable_lt 得A 
+### d_right
+-- spec_corpus: | E0339-N54 | run | M3 | E0339 | - | ❌ 失败（缺 E0339） | 共 1300 条：run 1243/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+-- d144 探针变化: > right_only_nullable_lt 得A 
+### e_unres
+-- spec_corpus: 共 1300 条：run 1244/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+
+### f_typeset
+-- spec_corpus: 共 1300 条：run 1244/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+-- d144 探针变化: > gen_typeset_scalar_lt 得R 
+### g_nullop
+-- spec_corpus: | E0106-N18 | run | M2 | E0106 | E0106, E0339 | ❌ 失败（多 E0339） | | E0202-N19 | run | M2 | E0202 | E0202, E0339 | ❌ 失败（多 E0339） | | E0202-N21 | run | M2 | E0202 | E0202, E0339 | ❌ 失败（多 E0339） | | E0202-N35 | run | M5 | E0202, E0345 | E0202, E0339, E0345 | ❌ 失败（多 E0339） | | E0202-N36 | run | M5 | E0202 | E0202, E0339 | ❌ 失败（多 E0339） | | E0202-N37 | run | M5 | E0202, E0211 | E0211, E0202, E0339 | ❌ 失败（多 E0339） | | E0202-N38 | run | M5 | E0202 | E0202, E0339 | ❌ 失败（多 E0339） | | E0202-P10 | run | M2 | - | E0339 | ❌
+-- E28: 
+
+### h_opfn
+-- spec_corpus: 共 1300 条：run 1244/1244 通过；gap 52 条（待实现 52，已命中 0，误报 0）；known 4 条（未修 4，已修 0）。 
+-- E28: 
+
+
+### D145-R1（destroyEntry 只把计数 > 0 当非 0）
+-- jrt_tests 退出 1：AssertionError a、c 照常析构，b（写 guard）被跳过
+### J1（读 guard 归还不减计数）
+-- k0：A9-P1、A10-P1 运行级失败（leak），run 35/37；spec_corpus run 1224/1244
+### h_opfn 为等价变异：opFn 非空时上方分支已 return，opFn === null 条件恒真

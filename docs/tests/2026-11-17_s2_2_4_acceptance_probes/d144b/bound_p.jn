@@ -1,0 +1,6 @@
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }
+struct N { v: i64 }
+struct HW { w: handle N }
+fn g<T: Eq>(x: T, y: T) -> bool { return x == y }
+fn t(a: P, b: P) -> bool { return g(a, b) }

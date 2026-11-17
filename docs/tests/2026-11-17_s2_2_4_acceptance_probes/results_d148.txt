@@ -1,0 +1,43 @@
+# D148 探针：check 后为空即零诊断（各文件都被检查器接受）；run 一律加 --unchecked 以便起点终态同法比较
+== head
+# a_is_variants.jn check: 
+   run1: illtyped  jrt：期望记录，得到 enum
+   run2: pass
+   run3: pass
+   run4: pass
+   run5: pass
+# b_record_payload_ok.jn check: 
+   run6: pass
+   run7: pass
+   run8: pass
+# d_named_and_match.jn check: 
+   run10: illtyped  jrt：期望记录，得到 enum
+   run12: illtyped  jrt：期望记录，得到 enum
+# e_heap_vec_payload.jn check: 
+   run20: pass
+   run21: illtyped  jrt：期望记录，得到 enum
+   run22: illtyped  jrt：期望记录，得到 enum
+# f_spec_message_data.jn check: 
+   run30: illtyped  jrt：期望记录，得到 enum
+   run31: pass
+== base
+# a_is_variants.jn check: 
+   run1: illtyped  jrt：期望记录，得到 enum
+   run2: pass
+   run3: pass
+   run4: pass
+   run5: pass
+# b_record_payload_ok.jn check: 
+   run6: pass
+   run7: pass
+   run8: pass
+# d_named_and_match.jn check: 
+   run10: illtyped  jrt：期望记录，得到 enum
+   run12: illtyped  jrt：期望记录，得到 enum
+# e_heap_vec_payload.jn check: 
+   run20: pass
+   run21: illtyped  jrt：期望记录，得到 enum
+   run22: illtyped  jrt：期望记录，得到 enum
+# f_spec_message_data.jn check: 
+   run30: illtyped  jrt：期望记录，得到 enum
+   run31: pass

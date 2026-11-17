@@ -1,0 +1,20 @@
+// core/02 §3.x 的原文写法：if msg is Message.Data(own buf)，载荷是 Vec / String
+enum Message { Data(Vec<u8>), Text(String), Quit }
+fn take(own msg: Message) -> i64 {
+  if msg is Message.Data(own buf) { return buf.len() }
+  return 0
+}
+fn takeText(own msg: Message) -> i64 {
+  match msg {
+    Message.Text(own s) -> { return s.len() }
+    _ -> { return 0 }
+  }
+}
+fn run30() -> i64 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  return take(Message.Data(own v))
+}
+fn run31() -> i64 {
+  return takeText(Message.Text("abc"))
+}

@@ -1,0 +1,23 @@
+// 标量 Vec 判等 / 有序比较：next/01 §1.2 第 2 条 Vec 严禁 Eq / Ord；检查器放行（起点同），看 jrt
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }
+fn r1() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  var b: Vec<i64> = Vec.new()
+  a.push(1)
+  b.push(1)
+  if a == b { return 1 }
+  return 0
+}
+fn r2() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  var b: Vec<i64> = Vec.new()
+  if a < b { return 1 }
+  return 0
+}
+fn r3() -> i64 {
+  val a: [2]P = [2]P { P { a: 1 }, P { a: 2 } }
+  val b: [2]P = [2]P { P { a: 1 }, P { a: 2 } }
+  if a == b { return 1 }
+  return 0
+}

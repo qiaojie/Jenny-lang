@@ -1,0 +1,21 @@
+struct T { v: i64 }
+enum Eg { A(borrow T), B }
+fn run10() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    val e = Eg.A(v[0])
+    if e is Eg.A(own g) { return g.v }
+    return 0
+  }
+}
+fn run12() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    match Eg.A(v[0]) {
+      Eg.A(own g) -> { return g.v }
+      Eg.B -> { return 0 }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+struct T { v: i64 }
+enum Eg { A(borrow T), B }
+enum Ei { A(i64), B }
+fn run1() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    if Eg.A(v[0]) is Eg.A(own g) { return g.v }
+    return 0
+  }
+}
+fn run2() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    if Eg.A(v[0]) is Eg.A(g) { return g.v }
+    return 0
+  }
+}
+fn run3() -> i64 {
+  if Ei.A(3) is Ei.A(own g) { return g }
+  return 0
+}
+fn run4() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    val e = Eg.A(v[0])
+    if e is Eg.A(g) { return g.v }
+    return 0
+  }
+}
+fn run5() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 4 })
+  rcheck (v) {
+    match Eg.A(v[0]) {
+      Eg.A(g) -> { return g.v }
+      Eg.B -> { return 0 }
+    }
+  }
+}

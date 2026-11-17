@@ -1,0 +1,23 @@
+struct T { v: i64 }
+struct H { s: String, n: i64 }
+enum Eh { A(H), B }
+enum Ex { A(heap T), B }
+enum Ev { A(Vec<i64>), B }
+fn mkH() -> H { return H { s: "ab", n: 7 } }
+fn run20() -> i64 {
+  val e = Eh.A(mkH())
+  if e is Eh.A(own g) { return g.n }
+  return 0
+}
+fn run21() -> i64 {
+  val e = Ex.A(new heap T { v: 6 })
+  if e is Ex.A(own g) { return g.v }
+  return 0
+}
+fn run22() -> i64 {
+  var w: Vec<i64> = Vec.new()
+  w.push(3)
+  val e = Ev.A(own w)
+  if e is Ev.A(own g) { return g[0] }
+  return 0
+}

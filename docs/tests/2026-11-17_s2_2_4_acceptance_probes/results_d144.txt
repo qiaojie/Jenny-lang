@@ -1,0 +1,68 @@
+# d144 邻格：终态 0c76b34b（左）| 起点 bdb163ef（右，只列得 A / R 与码）
+# 注：unit_eq（() 判等）规范未定义 0 元组，不计；weak_nullable_eq 写成 (handle N)? 本身非法（E0301，弱柄自带 null），不计
+  arr_q_eq                       期望A 得A  |    
+  arr_q_lt                       期望R 得R   1 E0339 |得A    
+  arr_s_lt                       期望A 得A  |    
+✗ arr_p_eq                       期望A 得R   1 E0339 |    
+✗ tup_p_eq                       期望A 得R   1 E0339 |    
+  arr_e_eq                       期望A 得A  |    
+  arr_e_lt                       期望R 得R   1 E0339 |得A    
+  slice_f_eq                     期望R 得R   1 E0339 |得A    
+  slice_i_lt                     期望A 得A  |    
+  arr_str_lt                     期望A 得A  |    
+  arr_string_eq                  期望A 得A  |    
+  tup_bool_char_lt               期望A 得A  |    
+  arr_f32_eq                     期望R 得R   1 E0339 |得A    
+  tup_f64_lt                     期望R 得R   1 E0339 |得A    
+  f32_lt                         期望A 得A  |    
+  alias_pair_eq_arr              期望A 得A  |    
+  alias_fp_eq                    期望R 得R   1 E0339 |得A    
+  alias_fp_eq_arr                期望R 得R   1 E0339 |得A    
+  nested_arr_tup_lt              期望A 得A  |    
+  nested_arr_tup_q_lt            期望R 得R   1 E0339 |得A    
+  nullable_arr_eq                期望A 得A  |    
+  nullable_arr_f_eq              期望R 得R   1 E0339 |得A    
+  nullable_tup_lt                期望R 得R   1 E0339 |1 E0339   
+  mix_nullable_arr               期望A 得A  |    
+  right_only_nullable_lt         期望R 得R   1 E0339 |1 E0339   
+  right_composite_left_unknown   期望R 得R   1 E0339 |得A    
+  lit_arr_f_eq                   期望R 得R   1 E0339 |得A    
+  lit_tup_f_eq                   期望R 得R   2 E0348 |2 E0348   
+  lit_arr_f64_eq                 期望R 得R   1 E0339 |得A    
+✗ unit_eq                        期望A 得R   1 E0339 |    
+  gen_eq_arr                     期望A 得A  |    
+  gen_ord_tup                    期望A 得A  |    
+  gen_eq_tup_lt                  期望R 得R   1 E0339 |得A    
+  gen_free_arr_eq                期望R 得R   1 E0339 |得A    
+  gen_free_eq                    期望R 得R   1 E0339 |1 E0339   
+  gen_eq_nullable                期望A 得A  |    
+  gen_typeset_arr_eq             期望A 得A  |    
+  gen_typeset_arr_lt             期望A 得A  |    
+  gen_typeset_float_arr_eq       期望R 得R   1 E0339 |得A    
+  gen_typeset_scalar_lt          期望A 得A  |    
+  weak_eq                        期望A 得A  |    
+✗ weak_arr_eq                    期望A 得R   1 E0339 |    
+✗ weak_tup_eq                    期望A 得R   1 E0339 |    
+  weak_lt                        期望R 得R   1 E0339 |1 E0339   
+  weak_arr_lt                    期望R 得R   1 E0339 |得A    
+✗ weak_nullable_eq               期望A 得R   2 E0301  1 E0339 |得R 2 E0301  
+  own_eq                         期望R 得R   1 E0339 |1 E0339   
+✗ vec_eq                         期望R 得A  |得A    
+  arr_vec_eq                     期望R 得R   1 E0339 |得A    
+  heap_eq                        期望R 得R   2 E0216 |2 E0216   
+  range_lt                       期望R 得R   1 E0339 |1 E0339   
+  range_eq                       期望A 得A  |    
+  arr_range_eq                   期望A 得A  |    
+  error_arr_eq                   期望R 得R   1 E0339 |得A    
+  anyerr_tup_eq                  期望R 得R   1 E0339 |得A    
+
+# d144b：satisfiesTrait 的既有缺口（终态）
+✗ bound_p                        期望A 得R   3 E0515 
+✗ bound_weak                     期望A 得R   3 E0515 
+✗ struct_weak_eq                 期望A 得R   1 E0339 
+  scalar_p                       期望A 得A  
+✗ nullable_p                     期望A 得R   1 E0339 
+✗ nullable_weak                  期望A 得R   2 E0301  1 E0339 
+✗ vec_lt                         期望R 得A  
+✗ string_vec_eq                  期望R 得A  
+✗ slotbuf_eq                     期望R 得A  

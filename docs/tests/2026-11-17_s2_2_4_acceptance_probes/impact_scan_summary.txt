@@ -1,0 +1,23 @@
+== impact_scan 基准 bdb163ef / 当前 0c76b34b
+-- gate
+文件：当前树 2598 个；可比（两边都有且内容相同）2576 个；只在当前有 22；只在基准有 0；内容不同 0
+结果：相同 2575；新增拒绝 0；新增接受 0；其他诊断变化 1
+
+其他诊断变化（1）：
+  docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn（错误 5→7，警告 0→0）
+    + docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn:8:51 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `[2]i64?` 不满足 `Ord`（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外），不支持运算符 `<`
+    + docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn:10:59 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `(i64?, i64)` 不满足 `Ord`（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外），不支持运算符 `<`
+
+只在当前有（未比较）（22）：
+  compiler/tests/spec_corpus/E0106/E0106-N25.jn
+-- vnext
+文件：当前树 2598 个；可比（两边都有且内容相同）2576 个；只在当前有 22；只在基准有 0；内容不同 0
+结果：相同 2575；新增拒绝 0；新增接受 0；其他诊断变化 1
+
+其他诊断变化（1）：
+  docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn（错误 5→7，警告 0→0）
+    + docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn:8:51 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `[2]i64?` 不满足 `Ord`（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外），不支持运算符 `<`
+    + docs/tests/2026-11-16_s2_2_3_batch3_acceptance_probes/c01_d142_more.jn:10:59 E0339_UNKNOWN_MEMBER_OR_METHOD  [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `(i64?, i64)` 不满足 `Ord`（数组 / 切片 / 元组按元素递归判，next/01 §1.2 第 2 条；浮点只有标量例外），不支持运算符 `<`
+
+只在当前有（未比较）（22）：
+  compiler/tests/spec_corpus/E0106/E0106-N25.jn

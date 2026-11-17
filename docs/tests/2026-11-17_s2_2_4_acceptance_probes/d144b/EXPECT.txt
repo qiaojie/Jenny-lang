@@ -1,0 +1,9 @@
+bound_p A
+bound_weak A
+struct_weak_eq A
+scalar_p A
+nullable_p A
+nullable_weak A
+vec_lt R
+string_vec_eq R
+slotbuf_eq R

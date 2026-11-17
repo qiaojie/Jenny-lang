@@ -1,0 +1,11 @@
+struct S { a: i64 }
+impl Eq for S { pub fn eq(self, other: S) -> bool { return self.a == other.a } }
+impl Ord for S { pub fn cmp(self, other: S) -> Ordering { if self.a < other.a { return Ordering.Less } if self.a > other.a { return Ordering.Greater } return Ordering.Equal } }
+struct F { x: f64 }
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }
+struct Q { a: i64 }
+enum E { X, Y }
+type Pair = (S, i64)
+type FP = (F, i64)
+fn t(a: [2](i64, [2]S), b: [2](i64, [2]S)) -> bool { return a < b }
