@@ -1,0 +1,24 @@
+// case: E0345-P74
+// spec: core/01 §1.4 第 1 条（算符调用的右操作数是实参位）、next/01 §1.2 第 3 条（台账 D175）：右操作数形参 `i64`，传入更窄的整数 `i32`：按实参位拓宽合法（此前被 `E0339` 误拒）；`dyn Tr` 形参传入实现了 `Tr` 的值合法
+// expect: -
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+trait Tr { fn m(self) -> i64 }
+impl Tr for V2 { fn m(self) -> i64 { return self.x } }
+struct A { x: i64 }
+impl A { @operator("+") pub fn add(self, o: i64) -> A { return A { x: self.x + o } } }
+struct D { x: i64 }
+impl D { @operator("+") pub fn add(self, o: dyn Tr) -> D { return D { x: self.x + o.m() } } }
+fn good() -> i64 {
+  val n: i32 = 5
+  val a: A = A { x: 1 }
+  val b: A = a + n
+  val d: D = D { x: 10 }
+  val v: V2 = V2 { x: 3 }
+  val e: D = d + v
+  assert(b.x == 6)
+  assert(e.x == 13)
+  return b.x + e.x
+}

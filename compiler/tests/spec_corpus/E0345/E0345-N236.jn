@@ -1,0 +1,10 @@
+// case: E0345-N236
+// spec: core/01 §1.4 第 1 条（算符调用的右操作数是实参位）、next/01 §1.2 第 3 条（台账 D175）：右操作数形参是 `borrow V2`，传入 `V2` 值（验收探针 f1，E24 红例的最小形）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+trait Tr { fn m(self) -> i64 }
+impl V2 { @operator("+") pub fn add(self, o: borrow V2) -> V2 { return V2 { x: self.x } } }
+fn bad(a: V2, b: V2) -> V2 { return a + b }
