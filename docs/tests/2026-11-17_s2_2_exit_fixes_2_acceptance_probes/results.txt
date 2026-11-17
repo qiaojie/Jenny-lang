@@ -1,0 +1,33 @@
+# 终态 a98f5800 / 起点 af83a405 的检查器结论；接受的在终态 jrt 上跑 t()（--unchecked 的 x_* 用来看后果）
+
+## r2
+p_guard_peek         终态 accepted       起点 accepted       jrt: t pass = 2
+p_opt_guard          终态 accepted       起点 accepted       jrt: t pass = 1
+p_paren_chain        终态 accepted       起点 accepted       jrt: t pass = 2
+p_string_guard       终态 accepted       起点 accepted       jrt: t pass = 3
+p_two_vals           终态 accepted       起点 accepted       jrt: t pass = 1
+p_while_chain        终态 accepted       起点 accepted       jrt: t pass = 1
+p_while_chain_false  终态 accepted       起点 accepted       jrt: t pass = 1
+x_guard_mutself      终态 rejected E0106 起点 accepted       jrt: t pass = 2
+x_guard_partial      终态 rejected E0211 起点 rejected E0214 jrt: t violation = ? [READ_MOVED] 字段 S.f 已移出 @t.jn:23:28
+x_res_use_after      终态 rejected E0201 起点 rejected E0201 jrt: t violation = ? [DOUBLE_DROP] guard（borrow N，分配于 t.jn:22:35）被重复析构 @t.jn:25:3
+x_same_val_chain     终态 rejected E0201 起点 rejected E0201 jrt: t violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:21:6
+
+## r3
+p_or_inside_and      终态 accepted       起点 accepted       jrt: t pass = 1
+ref_borrow_ownself   终态 rejected E0211 起点 rejected E0211 jrt: t pass = 2
+x_and_ownself        终态 rejected E0211 起点 accepted       jrt: t violation = ? [READ_MOVED] 枚举 G.A 的载荷 0 已移出 @t.jn:22:6
+x_guard_ownself      终态 rejected E0211 起点 accepted       jrt: t violation = ? [READ_MOVED] 枚举 G.A 的载荷 0 已移出 @t.jn:21:3
+x_or_noreturn        终态 accepted       起点 accepted       jrt: t violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:24:6
+
+## r4
+c23_pin              终态 accepted       起点 accepted       jrt: t pass = 4   ; t2 pass = 4
+x_bool_val           终态 rejected E0211 起点 rejected E0211 jrt: t pass = 1
+x_not                终态 accepted       起点 accepted       jrt: t pass = 1
+x_or_match_guard     终态 accepted       起点 accepted       jrt: t violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:28:6
+x_or_right           终态 accepted       起点 accepted       jrt: t violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:24:6
+
+## C23 撤回变异下的 c23_pin（`gen.ts` cond 不再补做 ownOnly 移出）
+CHECK accepted  
+t pass = -2  
+t2 pass = -2

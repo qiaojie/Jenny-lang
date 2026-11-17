@@ -1,0 +1,28 @@
+enum E { A(Vec<i64>, i64), B }
+enum F { A(Vec<i64>), B }
+struct C { n: i64 }
+impl C {
+  pub fn eat(own self) -> i64 { return self.n }
+  fn bump(mut self) -> bool { self.n = self.n + 1
+    return false }
+  pub fn peek(self) -> i64 { return self.n }
+}
+enum G { A(C), B }
+struct S { f: Vec<i64> }
+enum H { A(S), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+enum Q { A(String), B }
+fn t() -> i64 {
+  val q: Q = Q.A(String.from_str("abc"))
+  match q {
+    Q.A(own s) if s.len() > 5 -> { return 1 }
+    Q.A(own s) -> { return s.len() }
+    Q.B -> { return 0 }
+  }
+  return -1
+}

@@ -1,0 +1,19 @@
+struct N { v: i64 }
+enum Eg { A(borrow N), B }
+fn t() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  val r: borrow N ! HandleError = o.get()
+  var n: i64 = 0
+  if r is ok(own g) && g.v > 0 { n = g.v }
+  val m: borrow(mut) N = o.get_mut() catch e { return -2 }
+  return n
+}
+fn t2() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  val g0: borrow N = o.get() catch e { return -3 }
+  val e: Eg = Eg.A(own g0)
+  var n: i64 = 0
+  if e is Eg.A(own g) && g.v > 0 { n = g.v }
+  val m: borrow(mut) N = o.get_mut() catch e2 { return -2 }
+  return n
+}

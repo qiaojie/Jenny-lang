@@ -1,0 +1,5 @@
+# 撤回变异（终态 a98f5800 的导出副本，每刀单独改，跑 regress --only E14,E16,E18,E20,E23）
+C21 jrt field() 去掉 Result 载荷已移出的 READ_MOVED —— 红：E20
+C22 jrt probe 不跳过已移出的 Result 载荷 —— 不红：合法程序里宿主整体 Moved 后不会再被驱动观察（与 D148 的 C5 同理）
+C23 gen.ts cond 不补做 ownOnly 移出（if 的 && 链 own 绑定永远只是借用）—— 不红：仓库里没有观察移出时机的格；留出 r4/c23_pin.jn 能区分（终态 4 / 4，撤回后 -2 / -2），登记 D160
+C24 build.ts 守卫借用阶段不放进块 —— 红：E16（4 条）、E20

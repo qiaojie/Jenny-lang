@@ -1,0 +1,26 @@
+enum E { A(Vec<i64>, i64), B }
+enum F { A(Vec<i64>), B }
+struct C { n: i64 }
+impl C {
+  pub fn eat(own self) -> i64 { return self.n }
+  fn bump(mut self) -> bool { self.n = self.n + 1
+    return false }
+  pub fn peek(self) -> i64 { return self.n }
+}
+enum G { A(C), B }
+struct S { f: Vec<i64> }
+enum H { A(S), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+struct N { v: i64 }
+fn t() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  val r: borrow N ! HandleError = o.get()
+  if r is ok(own g) { val a: i64 = g.v }
+  val g2: borrow N = r catch e { return -1 }
+  return g2.v
+}
