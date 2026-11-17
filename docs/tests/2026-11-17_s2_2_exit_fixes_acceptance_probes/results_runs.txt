@@ -104,3 +104,12 @@ w_dead_generic pass = 1
 w_live_dead_struct pass = 0  
 w_null_vs_dead pass = 1
 
+## d148x/e.jn（D158，裁定后补）
+### 终态 7e843750
+CHECK accepted  
+c1 pass = 2  
+c2 violation = ? [READ_MOVED] 枚举 E.A 的载荷 0 已移出 @t.jn:15:6
+### 起点 17208359
+CHECK accepted  
+c1 illtyped = ? jrt：期望记录，得到 enum @t.jn:9:6 
+c2 illtyped = ? jrt：期望记录，得到 enum @t.jn:14:6
