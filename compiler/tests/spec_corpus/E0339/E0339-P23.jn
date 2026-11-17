@@ -1,0 +1,14 @@
+// case: E0339-P23
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：String + String 是内建拼接（next/01 §1.2 第 3 类），含复合赋值 +=，P-31 探针 t13
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() -> i64 {
+  val a: String = String.from_str("ab")
+  val b: String = String.from_str("cde")
+  var c: String = a + b
+  c += a
+  assert(c.len() == 7)
+  return c.len()
+}

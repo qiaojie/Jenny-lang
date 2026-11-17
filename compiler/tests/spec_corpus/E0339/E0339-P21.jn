@@ -1,0 +1,17 @@
+// case: E0339-P21
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：浮点的算术照常通过（浮点不在位运算 / 移位里，不在本用例内）
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() -> i64 {
+  val x: f64 = 1.5
+  val y: f64 = 2.0
+  val z: f64 = x * y + x / y - x
+  var w: f64 = 1.0
+  w += x
+  w *= y
+  assert(z == 3.0 + 0.75 - 1.5)
+  assert(w == 5.0)
+  return 0
+}

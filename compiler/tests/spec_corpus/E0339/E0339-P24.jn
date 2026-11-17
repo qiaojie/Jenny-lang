@@ -1,0 +1,25 @@
+// case: E0339-P24
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：用户 @operator 重载不受影响：结构体 + - * 与复合赋值照常通过
+// expect: -
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64, y: i64 }
+impl V2 {
+  @operator("+")
+  fn add(self, o: V2) -> V2 { return V2 { x: self.x + o.x, y: self.y + o.y } }
+  @operator("-")
+  fn sub(self, o: V2) -> V2 { return V2 { x: self.x - o.x, y: self.y - o.y } }
+  @operator("*")
+  fn mul(self, o: V2) -> V2 { return V2 { x: self.x * o.x, y: self.y * o.y } }
+}
+fn good() -> i64 {
+  val a: V2 = V2 { x: 3, y: 4 }
+  val b: V2 = V2 { x: 1, y: 2 }
+  var c: V2 = a + b - b
+  c += b
+  val d: V2 = a * b
+  assert(c.x == 4 && c.y == 6)
+  assert(d.x == 3 && d.y == 8)
+  return c.x + d.y
+}

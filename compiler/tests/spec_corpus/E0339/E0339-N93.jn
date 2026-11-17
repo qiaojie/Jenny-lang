@@ -1,0 +1,8 @@
+// case: E0339-N93
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：二元算术 / 位 / 移位算符只对数值标量、`bool` 的 `& | ^`、`String + String` 和用户 `@operator` 开放：类型别名展开后同判：type V = Vec<i64>，a + b
+// expect: E0339
+// mode: run
+// milestone: M3
+
+type V = Vec<i64>
+fn bad(a: V, b: V) -> V { return a + b }

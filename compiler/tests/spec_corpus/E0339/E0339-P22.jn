@@ -1,0 +1,17 @@
+// case: E0339-P22
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：bool 的 & / | / ^ 是内建运算（next/01 §1.2 第 3 类），P-31 探针 t17
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() -> i64 {
+  val t: bool = true
+  val f: bool = false
+  val x: bool = (t & f) | (t ^ f)
+  val y: bool = t & f
+  val z: bool = t ^ t
+  if x && !y && !z {
+    return 1
+  }
+  return 0
+}

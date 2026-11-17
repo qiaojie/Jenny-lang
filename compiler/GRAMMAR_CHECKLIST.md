@@ -139,7 +139,7 @@
 | `LogicAndExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `CompareExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `RangeExpr` | mvp | — | ✅ | ✅ | ✅ | — |
-| `BitOrExpr` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `BitOrExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `BitAndExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ShiftExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `AddExpr` | mvp | — | ✅ | ✅ | ✅ | — |

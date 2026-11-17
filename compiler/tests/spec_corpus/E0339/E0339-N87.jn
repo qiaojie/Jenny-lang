@@ -1,0 +1,7 @@
+// case: E0339-N87
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：二元算术 / 位 / 移位算符只对数值标量、`bool` 的 `& | ^`、`String + String` 和用户 `@operator` 开放：str - str
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(a: str, b: str) -> str { return a - b }

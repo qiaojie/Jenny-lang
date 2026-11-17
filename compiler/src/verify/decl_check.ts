@@ -253,6 +253,18 @@ const ALLOWED_OPERATORS = new Set([
 const BINARY_ARITH_BIT_OPS = new Set([
   "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>",
 ]);
+/**
+ * TEMP(D169)：内建的非数值类型不开放二元算术 / 位 / 移位算符（next/01 §1.2 第 1 条第三类：这些算符只对数值标量、`bool` 的 `& | ^`、
+ * `String + String` 内建拼接和用户 `@operator` 开放）。判的是内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、
+ * `char`、`bool` 与字符串族 `str` / `literal`。二元表达式与复合赋值两处共用这一个判定。
+ * 退役：P-31 `P31-2` 让 decl_check 统一查询内建声明（`@operator` 白名单也由内建声明给出）后，本函数由统一查询取代，随之删除。
+ */
+function builtinLacksBinaryOp(tname: string, op: string): boolean {
+  if (tname === "String") return op !== "+";
+  if (NOMINAL_BUILTIN_TYPES.has(tname) || tname === "char" || tname === "str" || tname === "literal") return true;
+  if (tname === "bool") return op !== "&" && op !== "|" && op !== "^";
+  return false;
+}
 
 // ---------------- 声明索引 ----------------
 
@@ -7690,7 +7702,7 @@ export function checkDeclRules(
             tname !== "<opaque>" &&
             tname !== "Self" &&
             !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+            (idx.structs.has(tname) || idx.enums.has(tname) || builtinLacksBinaryOp(tname, e.op) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${e.op}")\``, e.span);
           }
@@ -8731,7 +8743,7 @@ export function checkDeclRules(
               tname !== "<opaque>" &&
               tname !== "Self" &&
               !allCandsSupportBinOp &&
-              (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+              (idx.structs.has(tname) || idx.enums.has(tname) || builtinLacksBinaryOp(tname, binOp) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
             ) {
               diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${binOp}")\`，不能使用 \`${s.op}\``, s.span);
             }

@@ -1,0 +1,17 @@
+// case: E0339-P25
+// spec: next/01 §1.2 第 1 条第三类（台账 D169，P-31 裁定 #8A）：带 T: Int 类型集约束的泛型：算术 / 位 / 移位按候选逐个判，通过
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数驱动不实例化
+
+fn add3<T: Int>(a: T, b: T) -> T { return a + b + a }
+fn mix<T: Int>(a: T, b: T) -> T { return (a & b) | (a ^ b) }
+fn shl<T: Int>(a: T) -> T { return a << a }
+fn good() -> i64 {
+  val s: i64 = add3(2, 3)
+  val m: i64 = mix(6, 3)
+  assert(s == 7)
+  assert(m == 7)
+  return s + m
+}
