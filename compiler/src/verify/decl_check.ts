@@ -2313,6 +2313,9 @@ export function checkDeclRules(
           }
           return false;
         }
+        // 台账 D149：名义类型带 `@operator("==")`（按实例的提供者，与 explicitEqFor 同口径）满足 Eq，与 `impl Eq` 等价（next/01 §1.2 第 2 条“相等比较桥接”）；
+        // 不自动带来 Hash（成组一致性规则 1），Ord 仍要求显式 impl Ord
+        if (traitName === "Eq" && selectOpProvider(idx, "==", 2, t) !== null) return true;
         if (n === "Vec" || n === "SlotBuf" || n === "SlotPut" || n === "AnyError" || idx.errors.has(n)) {
           return traitImplFor(traitName, t, tpBounds, depth) !== null;
         }
@@ -2382,7 +2385,8 @@ export function checkDeclRules(
         return true;
       }
       case "TypeRef":
-        return false;
+        // 台账 D149：弱柄 `handle T` 内建满足 Eq（next/01 §1.2 第 2 条、next/05 §1.2 第 8 条），不满足 Ord、Hash；主柄 `handle(own) T`、borrow、raw 三者都不满足
+        return traitName === "Eq" && t.ctor === "handle" && !t.params.includes("own");
       case "TypeSlice":
       case "TypeArray":
         if (traitName === "Eq") return satisfiesTrait(t.elem, "Eq", tpBounds, depth + 1);

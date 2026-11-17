@@ -1,0 +1,15 @@
+// case: E0515-P4
+// spec: next/01 §1.2 第 2 条（台账 D149）：`@operator("==")` 与 `impl Eq` 等价（相等比较桥接）、弱柄 `handle T` 满足 `Eq`：弱柄 handle N 作 <T: Eq> 实参
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数 same 无法自动合成实参；good 经调用点实例化执行
+
+struct N { v: i64 }
+fn same<T: Eq>(x: T, y: T) -> bool { return x == y }
+fn good() {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  assert(same(o.weak(), o.weak()))
+  assert(!same(o.weak(), p.weak()))
+}

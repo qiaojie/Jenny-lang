@@ -1,0 +1,14 @@
+// case: E0515-P3
+// spec: next/01 §1.2 第 2 条（台账 D149）：`@operator("==")` 与 `impl Eq` 等价（相等比较桥接）、弱柄 `handle T` 满足 `Eq`：P（只写 @operator("==")）作 <T: Eq> 实参
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数 same 无法自动合成实参；good 经调用点实例化执行
+
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }
+fn same<T: Eq>(x: T, y: T) -> bool { return x == y }
+fn good() {
+  assert(same(P { a: 1 }, P { a: 1 }))
+  assert(!same(P { a: 1 }, P { a: 2 }))
+}

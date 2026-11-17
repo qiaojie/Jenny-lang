@@ -1,0 +1,15 @@
+// case: E0339-P14
+// spec: next/01 §1.2 第 2 条（台账 D149）：`@operator("==")` 与 `impl Eq` 等价（相等比较桥接）、弱柄 `handle T` 满足 `Eq`：(P, i64) 的 ==
+// expect: -
+// mode: run
+// milestone: M3
+
+struct P { a: i64 }
+impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }
+fn good() {
+  val a: (P, i64) = (P { a: 1 }, 5)
+  val b: (P, i64) = (P { a: 1 }, 5)
+  val c: (P, i64) = (P { a: 2 }, 5)
+  assert(a == b)
+  assert(a != c)
+}

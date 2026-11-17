@@ -1,0 +1,16 @@
+// case: E0339-P15
+// spec: next/01 §1.2 第 2 条（台账 D149）：`@operator("==")` 与 `impl Eq` 等价（相等比较桥接）、弱柄 `handle T` 满足 `Eq`：[2](handle N) 的 ==（弱柄 Eq，规范化比较）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct N { v: i64 }
+fn good() {
+  val o: handle(own) N = new handle N { v: 1 }
+  val p: handle(own) N = new handle N { v: 2 }
+  val a: [2](handle N) = [2](handle N) { o.weak(), o.weak() }
+  val b: [2](handle N) = [2](handle N) { o.weak(), o.weak() }
+  val c: [2](handle N) = [2](handle N) { o.weak(), p.weak() }
+  assert(a == b)
+  assert(a != c)
+}

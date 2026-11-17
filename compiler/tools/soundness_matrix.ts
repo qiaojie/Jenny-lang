@@ -3630,15 +3630,18 @@ function handleTypeCells(): { cell: Cell; unit: Unit }[] {
 /** E28：组合类型 × 比较运算符（台账 D144）——期望按 next/01 §1.2 第 1、2 条推出：数组 / 元组按元素递归，`T?` 的 `Eq` 按内层、`Ord` 一律不满足，浮点只有标量例外 */
 function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
-  interface El { id: string; ty: string; mk: (n: number) => string; eq: boolean; ord: boolean }
+  interface El { id: string; ty: string; mk: (n: number) => string; eq: boolean; ord: boolean; same?: boolean; pre?: string[]; noNullable?: boolean }
   const els: El[] = [
     { id: "int", ty: `i64`, mk: (n) => `${n}`, eq: true, ord: true },
     { id: "S", ty: `S`, mk: (n) => `S { a: ${n} }`, eq: true, ord: false },
     { id: "F", ty: `F`, mk: (n) => `F { x: ${n}.0 }`, eq: false, ord: false },
     { id: "E", ty: `E`, mk: (n) => (n === 1 ? `E.X` : `E.Y`), eq: true, ord: false },
     { id: "nint", ty: `i64?`, mk: (n) => `${n}`, eq: true, ord: false },
+    // 台账 D149：只写 @operator("==") 的类型（与 impl Eq 等价，不带来 Ord / Hash）；弱柄（内建 Eq，不满足 Ord / Hash）。弱柄不能再套可空（E0301：弱柄自身已含 null）
+    { id: "P", ty: `P`, mk: (n) => `P { a: ${n} }`, eq: true, ord: false },
+    { id: "W", ty: `(handle N)`, mk: () => `w`, eq: true, ord: false, same: true, pre: [`val o: handle(own) N = new handle N { v: 1 }`, `val w: handle N = o.weak()`], noNullable: true },
   ];
-  const prelude = [`struct S { a: i64 }`, `struct F { x: f64 }`, `enum E { X, Y }`];
+  const prelude = [`struct S { a: i64 }`, `struct F { x: f64 }`, `enum E { X, Y }`, `struct P { a: i64 }`, `impl P { @operator("==") pub fn eq(self, other: P) -> bool { return self.a == other.a } }`, `struct N { v: i64 }`];
   interface Con { id: string; wrap: (t: string) => string; val: (e: El, n: number) => string }
   const cons: Con[] = [
     { id: "arr", wrap: (t) => `[2]${t}`, val: (e, n) => `[2]${e.ty} { ${e.mk(n)}, ${e.mk(1)} }` },
@@ -3657,15 +3660,16 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
   for (const c of cons) {
     for (const e of els) {
       // 元素类型 `i64?` 再套可空没有意义（T?? 不是类型），跳过
-      if (e.id === "nint" && (c.id === "nullable" || c.id === "arr_nullable")) continue;
+      if ((e.id === "nint" || e.noNullable === true) && (c.id === "nullable" || c.id === "arr_nullable")) continue;
       const ty = c.wrap(e.ty);
       for (const op of ["==", "<"] as const) {
         const need = op === "==" ? "eq" : "ord";
         const ok = sat(c, e, need);
         const id = `CMP/${c.id}/${e.id}/${op === "==" ? "eq" : "lt"}`;
         if (ok) {
-          const text = [...prelude, `fn f() -> i64 {`, `  val a: ${ty} = ${c.val(e, 1)}`, `  val b: ${ty} = ${c.val(e, 2)}`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
-          out.push({ cell: { id, source: text, expect: "accept", expectRet: op === "==" ? "2" : "1", forbid: ["E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+          const text = [...prelude, `fn f() -> i64 {`, ...(e.pre ?? []).map((l) => `  ${l}`), `  val a: ${ty} = ${c.val(e, 1)}`, `  val b: ${ty} = ${c.val(e, 2)}`, `  if a ${op} b { return 1 }`, `  return 2`, `}`].join("\n");
+          // 两个操作数相同（弱柄元素）时 == 得真
+          out.push({ cell: { id, source: text, expect: "accept", expectRet: (op === "==") !== (e.same === true) ? "2" : "1", forbid: ["E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
         } else {
           const text = [...prelude, `fn f(a: ${ty}, b: ${ty}) -> bool {`, `  return a ${op} b`, `}`].join("\n");
           out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/${id}`, text) });
