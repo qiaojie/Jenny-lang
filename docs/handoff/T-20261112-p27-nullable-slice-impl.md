@@ -1,7 +1,13 @@
 # T-20261112-p27-nullable-slice-impl：P-27 可空切片 / 数组写法落地
 
 - **来自 / 交给：** claude-acceptance → claude-code
-- **分支和起点：** 新分支 `P27`，从**合流后的 `develop`** 拉出（即 `T-20261112-s2-2-merge-develop` 验收通过、用户把 `S2.2` 合回 `develop` 之后）。P-27 附录 C 第 7 项要求在 S2.1c 与 `S2.2-0` 合流后的基线上一次性落地
+- **分支和起点（2026-11-17 修订）：** 在主检出的当前分支（`S2.2`，`S2.2` 已于 2026-11-17 准出）上做，起点是本次修订所在的提交；若用户先把 `S2.2` 合回 `develop` 再开新分支，就在新分支上做。原写法“新分支 `P27`，从合流后的 `develop` 拉出”作废：附录 C 第 7 项要的“S2.1c 与 `S2.2-0` 合流后的基线”在 `S2.2` 上早已满足（`develop` 已于 2026-11-12 合入 `S2.2`）。
+- **建议顺序：** P-27 → P-28（[`T-20261117-p28-explicit-deref`](./T-20261117-p28-explicit-deref.md)）→ `S2.3` → P-26（[`T-20261117-p26-field-visibility`](./T-20261117-p26-field-visibility.md)）。三者都改 next/00 与 next/08，**不要并行**，以免生成物和码号冲突；本单占用 `W0304`，P-28 接着用 `W0305`。
+- **2026-11-17 补充（起草后基线有变化）：**
+  - `GRAMMAR_CHECKLIST.md` 已改为按证据生成（`D163`）：改完 next/00、加完语料后跑 `grammar-sync`；新写法第一次有正例时清单会变，属预期；
+  - G4 按现行口径：提交态导出副本上 `regress`、`--catalog`；四个 `*-check`；`impact_scan` 门禁与 `--allow-vnext` 各一遍；`patch_census` 对本单起点；两个没用过的种子 `fuzz --n 3000`；
+  - `impact_scan` 判据：**新增拒绝 0**（`W0304` 是警告，不改判定）；**新增接受 0**；只允许出现 `W0304` 告警与显示文案的变化。`library/`、`benchmarks/` 里出现 `W0304` 的逐条列出（按 #8 迁移的除外）；
+  - 下文“`docs_links.ts` 不高于 114”改为“不高于起点”。
 - **必读：** [P-27](../design/specs/proposal/nullable_slice_syntax_proposal.md) §3（规则 `NS-1`～`NS-n`）、§4（`W0304`）、§5（正反例表）、§6（落地触点 1～16）、§7、§8（回测反查）、附录 C（10 项拍板与执行约束）、附录 E（`E-N1`、`E-N2`）；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3、4 步；R15 台账 `D71`、`D94`
 - **结构设计卡：** 不适用
 

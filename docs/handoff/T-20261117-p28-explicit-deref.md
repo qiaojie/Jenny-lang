@@ -1,0 +1,104 @@
+# T-20261117-p28-explicit-deref：P-28 显式顶层解引用 `*expr` 落地（切片 `S2.2b`）
+
+- **来自 / 交给：** claude-acceptance → claude-code（实施方由用户调度，可以改派）
+- **分支和起点：** 主检出的当前分支（`S2.2`），起点是 P-27 单（[`T-20261112-p27-nullable-slice-impl`](./T-20261112-p27-nullable-slice-impl.md)）验收通过后的提交。若用户先把 `S2.2` 合回 `develop` 再开新分支，就在新分支上做。
+- **开工条件：** P-27 单已验收。两单都改 next/00 附录 A 与 next/08，**不并行**；P-27 占用 `W0304`，本单用 `W0305`。
+- **规范变更级别：** A（已拍板）。按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步，在一个切片里同批切换规范、生成物、编译器、`jrt`、语料。
+- **依据：**
+  - [P-28](../design/specs/proposal/explicit_deref_place_proposal.md) `v2`：§3（文法与语义矩阵）、§4（诊断）、§5（正反例 `P1`～`P16`、`N1`～`N17`）、§6（落地触点 1～7）、§8（回测反查）；
+  - **附录 C（10 项拍板，正文与附录 C 不一致时以附录 C 为准）**、附录 E.3 / E.5；
+  - 台账 `D100`（随本单关闭）；
+  - 现状探针 [`2026-11-13_explicit_deref_probes/`](../tests/2026-11-13_explicit_deref_probes/)。
+- **必读：** [实施 SOP](../rules/implementation_sop.md) §4.1、§5；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5；next/05 §4.1。
+
+## 1. 起草后基线的变化（开工前先对一遍，不要照抄提案里的行号）
+
+- **台账 `D97`～`D99` 已由 `T-20261113-heap-box-soundness` 修好，`Q2 = A` 已落地**：`heap T` 接收者调 `mut self` 要求可变绑定。本单不再处理这三项，补格守住即可。临时措施 `T8` 已于 `T-20261114-heap-operand-own-receiver` 退役，算符操作数的隐式脱壳现在走 `valueOperand`。
+- **`S2.2` 已落地 `borrow T` / `borrow(mut) T`、`rcheck` 与位置调用 `PlaceCall`**。提案写的“`borrow` 侧现状 `E0345`”要按现行实测重写，guard 解引用的写法都用真实 guard 跑 `jrt`：`*g`、`mut *g`、`*g = v`、`*h.get_mut()? = v`。
+- 提案里 `decl_check.ts` 等文件的行号都是旧的，以函数名为准。
+- `GRAMMAR_CHECKLIST.md` 已改为按证据生成（`D163`）：改完 next/00 并加完语料后跑 `grammar-sync`，`UnaryExpr` / `LValue` 的清单行会变，属预期。
+- next/00 §3.1 第 4 条正文写“丢弃型 `*e` 报 `E0105`”，已被附录 C `R1` 改为 `W0305_UNUSED_VALUE`（语义层警告，`@safe` 不消警），**以附录 C 为准**。
+- 附录 C.2 的 `R4` 四处引用勘误，写进规范卷时照改。
+
+## 2. 要做什么
+
+### 2.1 规范与生成物
+
+按提案 §6 触点 1、2：
+- **next/00：**
+  - §1.4：括号内外换行与前缀 `*` 的交互；
+  - §1.5：第 2 级加一元 `*`，写明 `*p.f` 与 `(*p).f` 的区别；
+  - §3.2：丢弃型 `*e` 报 `W0305`；
+  - 附录 A：`UnaryExpr` 加 `"*"`，`LValue` 改为递归形（`"*" , LValue | ( "self" | Ident | "(" , LValue , ")" ) , …`），产生式总数仍为 142。
+- **next/08：** 登记 `W0305_UNUSED_VALUE`；补 `E0216` 的修复建议（指向 `*p` / `mut *p` / `own *p`）。
+- **core/02 §2.3、§2.5 第 3 条、§3.1 第 7 条、§3.5；core/03 §2；core/05 卡片 3、7；next/05 §4.1；surface/01：** 按 §6 触点 1 同步。
+- 跑 `grammar-sync`、`diag-sync`，四个 `*-check` 都要过。
+
+### 2.2 编译器与 `jrt`
+
+按 §6 触点 3～5：
+- `UnaryExpr` 的 `*`、递归 `LValue` 的解析、打印、降级；
+- `decl_check` 定型；非法目标按附录 C `Q4` 复用 `E0345` 并给定制提示，覆盖未窄化 `T?`、`handle` / `handle(own)`、`heap dyn P`、`shared`、弱引用、非指针；
+- 所有权检查贯通 `deref` 节点：`rootPath`、`placeRoots`、`placeMutable`、`ownPlace`、`copyPlace`、`checkAssign`、`originOf` 等；
+- `jrt`：读取；`own *p` 拆盒释壳；`*e = rhs` / `*e op= rhs` 按 core/02 §3.1 第 7 条先写后析构。
+
+**规则唯一定义处：** `*e` 的定型、可变性与所有权各只在一处判定，不在每个消费方另开分支。修法性质按 SOP §4.1 写进日志。
+
+### 2.3 附录 C 逐项必须体现
+
+- **`Q1`：** `val b: T = *e` 在 `T: UniqueMove` 时报 `E0211`。
+- **`Q3`：** 只做 `heap`（含窄化后的 `heap? T`、`heap fn` 只读借出）与 `borrow` / `borrow(mut)`；`arena` / `gc` / `raw` 不动。
+- **`Q5`：** 支持 `*p = v`、`*p.next = v`、`*arr[i] = v`、`(*p).f = v`、`*h.get_mut()? = v`、`*p op= v`；`drop *p` 是 `E0105`。
+- **`R1`：** 丢弃型 `*e`（含语句位置块尾）报 `W0305`，`@safe` 不消警。
+- **`R2`：** 对 `heap` / `borrow` 包着的枚举或结构体匹配内层模式，必须写 `*p`。不写 `*` 的 `if p is W.Wrap(u)` / `match p { … }` 一律拒绝，关闭 `D100`。外层壳自身的模式（`some(q)` / `null`、`dyn` 向下转型）照旧不写 `*`。
+- **`R3`：** `call_it(*p)`（`p: heap fn`）只读借出栈闭包；`mut *p` 报 `E0106`，`own *p` 报 `E0211`，`val` 存储报 `E0205`。
+
+### 2.4 语料与测试
+
+- 提案 §5 的 `P1`～`P16`、`N1`～`N17` 每行一条语料，正例断言返回值。`N17` 拆成 `drop *p`（`E0105`）与独立的 `*p;`（`W0305`）两条。
+- `coverage_table` 的 `UnaryExpr` / `LValue` 片段补 `*p`、`own *p`、`*p = v`、`(*p).f = v`。
+- **成对同构探针**（SOP G2）：`(*p).f` 与 `p.f`；`*p.next` 与 `*(p.next)`；`*h.get_mut()? = v` 与先绑定 guard 再写。两边结论须一致。
+- `exec_tests`：
+  - 先写后析构的次序：旧值析构在新值写入之后，盒地址不变；
+  - `own *p` 后壳已释放、`p` 是 Moved；
+  - guard 上 `*g = v` 之后表项计数归零。
+
+## 3. G4 与验收口径
+
+- **常规：**
+  - 提交态导出副本上 `regress`、`--catalog`；
+  - 四个 `*-check`；
+  - `patch_census` 对本单起点（S / W 增加逐项写理由）；
+  - 两个没用过的种子 `fuzz --n 3000`，健全性缺陷 0；
+  - `impact_scan` 门禁与 `--allow-vnext` 各一遍。
+- **`impact_scan` 判据：**
+  - **新增拒绝：** 只能来自 `R2`（`heap` / `borrow` 被测位置不写 `*` 匹配内层模式）。`library/`、`benchmarks/`、既有语料里出现的逐条列出：按 `R2` 改写成 `*p` 的写清楚，拿不准就停；
+  - **新增接受：** 0（`*` 是新写法，现有文件里没有）；
+  - 判据之外的差异都停下。
+- **撤回变异（每刀单独，至少这几刀）：**
+  - 先写后析构改成先析构后写；
+  - `own *p` 不释放壳；
+  - `*e` 的可变性不查根绑定；
+  - `R2` 不拒绝；
+  - `W0305` 不报；
+  - 非法目标（`handle`）放行。
+
+## 不做什么
+
+- 不做 `arena` / `gc` / `raw` 上的 `*`（`Q3`，§3.6 只是方向约定）；
+- 不改 next/03、next/04、next/06；
+- 不做 `D76`、P-26、`S2.3`；
+- 不缩小范围，工作量超出预期先问。
+
+## 停止条件
+
+- `impact_scan` 判据之外的差异；
+- 撤回变异有一刀不红；
+- 合法程序在 `jrt` 里违例，或被接受单元出现健全性缺陷；
+- 提案条文与现行规范冲突：特别是 `S2.2` 以后 core/02 §3.5 的 guard 规则，以及 `D156` / `D158` / `D159` 的 `own` 绑定时序规则与 `match *p` 的交互。
+
+## 完成后
+
+1. 任务日志 `docs/log/tasks/T-20261117-p28-explicit-deref.md`：修复表与修法性质、先红格数、G4、撤回变异、基线变化；按 SOP 更新回测清单与 `regression_catalog.md`。
+2. 提案卷首与总表状态改为“已合入，待独立验收”；台账 `D100` 改“已修，待验收线关闭”；本文末写“完成情况汇总”。
+3. 提交带 `Agent:`、`Task:`，不推送。状态只写到“自检通过，待独立验收”。
