@@ -1,0 +1,10 @@
+struct H { v: Vec<i64>, n: i64 }
+fn f(own h: H) -> i64 {
+  val H { own v, n } = h
+  return h.v.len()
+}
+fn g(own h: H) -> i64 {
+  val H { own v, n } = h
+  val w: Vec<i64> = own h.v
+  return w.len()
+}

@@ -1,0 +1,16 @@
+struct H { v: Vec<i64>, n: i64 }
+fn mk() -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v
+}
+fn s_val_no_own(own h: H) -> i64 {
+  val H { v, n } = h
+  return h.n + v.len()
+}
+fn s_val_own(own h: H) -> i64 {
+  val H { own v, n } = h
+  return v.len() + n
+}
+fn t1() -> i64 { return s_val_no_own(H { v: mk(), n: 2 }) }
+fn t2() -> i64 { return s_val_own(H { v: mk(), n: 2 }) }

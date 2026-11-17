@@ -1,0 +1,119 @@
+== a01_basic.jn  检查器：accepted []
+   r1: pass = []{0: 1, 1: true} 
+   r2: pass = []{0: []{0: 1, 1: 2}, 1: false} 
+   r3: pass = 7 
+== a02_generic.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== a03_generic_noread.jn  检查器：accepted []
+   r1: pass = []{0: 1, 1: true} 
+   r2: pass = 2 
+== a04_struct_field.jn  检查器：accepted []
+   r1: pass = []{0: 3, 1: true} 
+== a05_unique.jn  检查器：accepted []
+   r1: pass = 1 
+   r2: pass = 2 
+== a06_nullable_heap.jn  检查器：accepted []
+   r1: pass = 1 
+   r2: pass = 1 
+== a07_view.jn  检查器：accepted []
+   r1: pass = []{0: str, 1: 1} 
+== b01_dot0.jn  检查器：parse [E0105]
+== b02_dotp0.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== b03_dot0_nested.jn  检查器：parse [E0105]
+== b04_val_destructure.jn  检查器：parse [E0105]
+== b05_match.jn  检查器：parse [E0105]
+== b06_is.jn  检查器：parse [E0105]
+== b07_for_pattern.jn  检查器：parse [E0105]
+== b08a_enumerate_ok.jn  检查器：accepted []
+   r1: pass = 20 
+== b08b_enumerate_single.jn  检查器：rejected [E0345_TYPE_MISMATCH]
+== b08c_enumerate_as_value.jn  检查器：rejected [E0349_ITER_CALL_NOT_VALUE]
+== b09_write.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== b10_write0.jn  检查器：parse [E0105]
+== b11_dot0_literal.jn  检查器：parse [E0105]
+== b12_val_lit.jn  检查器：parse [E0105]
+== c01_unit_param.jn  检查器：accepted []
+== c02_unit_val.jn  检查器：parse [E0105]
+== c03_unit_ret.jn  检查器：rejected [E0336_MISSING_EXPLICIT_RETURN]
+== c04_unit_expr.jn  检查器：parse [E0105]
+== c05_unit_ret_value.jn  检查器：parse [E0105]
+== c06_unit_generic.jn  检查器：parse [E0105]
+== d01_eq.jn  检查器：内部错误 Error：内部错误：覆盖不变式不成立——decl_check 未报错，但 4 个值位置的表达式没有类型（TupleExpr@d01_eq.jn:2:26、TupleExpr@d01_eq.jn:2:36、TupleExpr@d01_eq.jn:3:26、TupleExpr@d01_eq.jn:3:39）
+== d03_methods.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== d04_arity9.jn  检查器：rejected [E0515_TRAIT_BOUND_UNSATISFIED]
+== d05_arity_big.jn  检查器：accepted []
+   r1: pass = []{0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8, 8: 9, 9: 10, 10: 11, 11: 12} 
+== d06_single.jn  检查器：accepted []
+== d07_cmp_typed.jn  检查器：accepted []
+   r1: pass = true 
+   r2: pass = true 
+   r3: pass = true 
+   r4: pass = false 
+== d08_cmp_literal.jn  检查器：内部错误 Error：内部错误：覆盖不变式不成立——decl_check 未报错，但 2 个值位置的表达式没有类型（TupleExpr@d08_cmp_literal.jn:1:26、TupleExpr@d08_cmp_literal.jn:1:36）
+== d09_cmp_literal_lt.jn  检查器：rejected [E0345_TYPE_MISMATCH]
+== d10_bounds_typed.jn  检查器：accepted []
+== d11_hash_run.jn  检查器：accepted []
+   r1: pass = true 
+== e01_value_variadic.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE,E0346_ARG_COUNT_MISMATCH]
+   UNSUPPORTED ["sum：未定义的名字 xs（e01_value_variadic.jn:2）"]
+   r1: 跳过（检查器没接受；加 --unchecked 强行运行）
+== e02_generic_pack.jn  检查器：parse [E0105]
+== e03_struct_pack.jn  检查器：parse [E0105]
+== e04_lex.jn  检查器：accepted []
+   r1: pass = 3 
+   r2: pass = 6 
+== e05_lex_dots3.jn  检查器：parse [E0105]
+== e06_variadic_nonlast.jn  检查器：parse [E0105]
+== f01_tuple_name.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+== f02_array_name.jn  检查器：rejected [E0339_UNKNOWN_MEMBER_OR_METHOD]
+== f03_nullable_name.jn  检查器：rejected [E0339_UNKNOWN_MEMBER_OR_METHOD]
+== f04_slice_name.jn  检查器：rejected [E0339_UNKNOWN_MEMBER_OR_METHOD]
+== f05_option_name.jn  检查器：rejected [E0107_FORBIDDEN_RUST_OPTION_RESULT]
+== f06_tuple_ctor_expr.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+== g01_nullable_chain.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== g02_heap_tuple.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== g03_own_field.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== g04_implicit_move.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN,E0311_DECL_TYPE_NOT_VISIBLE]
+== g05_view_origin.jn  检查器：rejected [E0207_LOCAL_VIEW_RETURN_ESCAPE]
+== g06_tuple_vec_elem_ctor.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== g07_mut_param.jn  检查器：accepted []
+== g08_tuple_assign_whole.jn  检查器：accepted []
+== g09_tuple_mismatch.jn  检查器：rejected [E0345_TYPE_MISMATCH]
+== g10_dyn_closure_tuple.jn  检查器：accepted []
+== g11_array_of_tuple.jn  检查器：accepted []
+   r1: pass = []{0: []{0: 1, 1: true}, 1: []{0: 1, 1: true}} 
+== g12_tuple_in_enum_payload.jn  检查器：accepted []
+== g13_tuple_result.jn  检查器：accepted []
+   r1: pass = ok([]{0: 1, 1: true}) 
+== h01_struct_unknown_field.jn  检查器：rejected [E0339_UNKNOWN_MEMBER_OR_METHOD]
+== h02_struct_field_refs.jn  检查器：accepted []
+   r1: pass = 5 
+   r2: pass = 2 
+   r4: pass = 9 
+   r5: pass = 4 
+== h03_own_field_partial.jn  检查器：rejected [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP]
+== h04_struct_destructure.jn  检查器：accepted []
+   UNSUPPORTED ["r1：val 解构模式（h04_struct_destructure.jn:5）"]
+   r1: unrunnable = ? r1：val 解构模式（h04_struct_destructure.jn:5）
+== h05_struct_destructure_own.jn  检查器：accepted []
+   UNSUPPORTED ["r1：val 解构模式（h05_struct_destructure_own.jn:10）"]
+   r1: unrunnable = ? r1：val 解构模式（h05_struct_destructure_own.jn:10）
+== h06_builtin_range_fields.jn  检查器：accepted []
+   r1: pass = 6 
+== h07_is_tuple_variant_payload.jn  检查器：accepted []
+   r1: pass = 1 
+== i01_user_builtin_attr.jn  检查器：parse [E0105]
+== j01_pn_args.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== j02_view_field.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== j03_ro_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION,E0348_TYPE_NOT_PROVABLE]
+== k01_user_struct_named_array.jn  检查器：rejected [E0317_DUPLICATE_NAME,E0339_UNKNOWN_MEMBER_OR_METHOD]
+== s10_ro_destructure_vec.jn  检查器：accepted []
+== s11_ro_match_own.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s1_ro_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION]
+== s2_mut_write.jn  检查器：accepted []
+== s3_own_write.jn  检查器：accepted []
+== s4_ro_own_field.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s5_mut_own_field.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s6_ro_read.jn  检查器：accepted []
+== s7_val_binding_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION]
+== s8_ro_destructure.jn  检查器：accepted []
+== s9_own_destructure_vec.jn  检查器：accepted []
