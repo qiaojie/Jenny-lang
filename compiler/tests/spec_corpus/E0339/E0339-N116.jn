@@ -1,0 +1,12 @@
+// case: E0339-N116
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：验收探针 b3 原形：`val` 绑定的数组相加
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad() -> i64 {
+  val a: [2]i64 = [1, 2]
+  val b: [2]i64 = [3, 4]
+  val c: [2]i64 = a + b
+  return 0
+}

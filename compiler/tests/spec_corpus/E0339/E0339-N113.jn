@@ -1,0 +1,9 @@
+// case: E0339-N113
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：`borrow(mut) N - borrow(mut) N`（写借用 guard）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct N { v: i64 }
+trait Tr { fn m(self) -> i64 }
+fn bad(a: borrow(mut) N, b: borrow(mut) N) -> borrow(mut) N { return a - b }

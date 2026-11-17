@@ -254,16 +254,36 @@ const BINARY_ARITH_BIT_OPS = new Set([
   "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>",
 ]);
 /**
- * TEMP(D169)：内建的非数值类型不开放二元算术 / 位 / 移位算符（next/01 §1.2 第 1 条第三类：这些算符只对数值标量、`bool` 的 `& | ^`、
- * `String + String` 内建拼接和用户 `@operator` 开放）。判的是内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、
- * `char`、`bool` 与字符串族 `str` / `literal`。二元表达式与复合赋值两处共用这一个判定。
+ * TEMP(D169 / D172)：内建的非数值类型不开放二元算术 / 位 / 移位算符（next/01 §1.2 第 1 条第三类：这些算符只对数值标量、`bool` 的 `& | ^`、
+ * `String + String` 内建拼接和用户 `@operator` 开放）。判的是：
+ * - 具名类型：内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、`char`、`bool`、字符串族 `str` / `literal`、`void` / `never`；
+ * - 类型构造器（D172，next/10 表 1）：`[N]T`、`[]T`、元组、`T?`、`T ! E`、`dyn Trait`、`handle` / `borrow` 等引用构造器（`heap T` 由 `E0216` 管，不在此）。
+ * 二元表达式、复合赋值、二元算符的右操作数三处共用这一个判定。
  * 退役：P-31 `P31-2` 让 decl_check 统一查询内建声明（`@operator` 白名单也由内建声明给出）后，本函数由统一查询取代，随之删除。
  */
-function builtinLacksBinaryOp(tname: string, op: string): boolean {
-  if (tname === "String") return op !== "+";
-  if (NOMINAL_BUILTIN_TYPES.has(tname) || tname === "char" || tname === "str" || tname === "literal") return true;
-  if (tname === "bool") return op !== "&" && op !== "|" && op !== "^";
-  return false;
+function builtinLacksBinaryOp(t: TypeExpr, op: string): boolean {
+  switch (t.kind) {
+    case "TypeName": {
+      const tname = nomName(t);
+      if (tname === "String") return op !== "+";
+      if (NOMINAL_BUILTIN_TYPES.has(tname) || tname === "char" || tname === "str" || tname === "literal" || tname === "void" || tname === "never") return true;
+      if (tname === "bool") return op !== "&" && op !== "|" && op !== "^";
+      return false;
+    }
+    case "TypeArray":
+    case "TypeSlice":
+    case "TypeTuple":
+    case "TypeNullable":
+    case "TypeResult":
+    case "TypeDyn":
+      return true;
+    case "TypeRef":
+      return t.ctor !== "heap";
+    case "TypeFn":
+      return true;
+    default:
+      return false; // TypeBrand / TypeConstArg 不是操作数
+  }
 }
 
 // ---------------- 声明索引 ----------------
@@ -7350,6 +7370,13 @@ export function checkDeclRules(
     if (ltF.kind === "TypeName" && idx.operators.has(`${nomName(ltF)}.${e.op}.2`)) return;
     if (ltF.kind === "TypeName" && (e.op === "!=" || e.op === "==") && idx.operators.has(`${nomName(ltF)}.==.2`)) return;
     if (ltF.kind === "TypeName" && ctx.typeParams.has(nomName(ltF))) return; // T 的算符按 bound 签名（E0339 路径）
+    // TEMP(D172)：算术 / 位算符的右操作数是内建非数值类型或类型构造器（`i64 + i64?`、`i64 + dyn Tr`）：`compat` 会把 `i64` 拓宽进 `i64?` 放行，算符不接受。
+    // 左操作数已被 E0339 拦下的（`Vec + Vec`）不叠报
+    const rtFx = expandTypeAlias(rtF) ?? rtF;
+    if (BINARY_ARITH_BIT_OPS.has(e.op) && !builtinLacksBinaryOp(expandTypeAlias(ltF) ?? ltF, e.op) && builtinLacksBinaryOp(rtFx, e.op) && rtFx.kind !== "TypeName") {
+      diag(E0345, `\`${e.op}\` 的右操作数须为数值类型，实得 \`${showType(rtFx)}\``, e.span);
+      return;
+    }
     if (compat(ltF, rtF) || compat(rtF, ltF)) return;
     // 复验：标量字面量侧按对方类型定向——`u64 == 0` 的字面量自然型是 i64 但能定向到 u64，不按自然型判
     const litFits = (x: Expr, other: TypeExpr, d = 0): boolean => {
@@ -7673,6 +7700,7 @@ export function checkDeclRules(
         const cmpNeed: "Eq" | "Ord" | null = e.op === "==" || e.op === "!=" ? "Eq" : e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=" ? "Ord" : null;
         const cmpOperands = cmpNeed !== null && e.left.kind !== "NullExpr" && e.right.kind !== "NullExpr";
         const ltName = ltx?.kind === "TypeName" ? nomName(ltx) : null;
+        let leftBad = false; // 左操作数已报 E0339：右操作数（移位的整数要求）不再叠报
         if (ltx?.kind === "TypeName") {
           const tname = ltName!;
           if (opFn !== null) {
@@ -7702,10 +7730,16 @@ export function checkDeclRules(
             tname !== "<opaque>" &&
             tname !== "Self" &&
             !allCandsSupportBinOp &&
-            (idx.structs.has(tname) || idx.enums.has(tname) || builtinLacksBinaryOp(tname, e.op) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+            (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
           ) {
             diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${e.op}")\``, e.span);
+            leftBad = true;
           }
+        }
+        // TEMP(D169 / D172)：内建非数值类型与类型构造器（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）做左操作数；用户 `@operator` 已在上面返回
+        if (!leftBad && BINARY_ARITH_BIT_OPS.has(e.op) && ltx !== null && builtinLacksBinaryOp(ltx, e.op)) {
+          diag(E0339, `类型 \`${showType(ltx)}\` 不支持内建二元运算符 \`${e.op}\`（只对数值标量、\`bool\` 的 \`& | ^\`、\`String + String\` 和用户 \`@operator\` 开放，next/01 §1.2 第 1 条第三类）`, e.span);
+          leftBad = true;
         }
         if (cmpOperands) {
           // 具名左操作数先判；左侧满足或不是具名类型时再判右侧的组合类型（右侧是具名类型的写法历来不单独判，类型不符归 E0345）
@@ -7783,6 +7817,19 @@ export function checkDeclRules(
           // 二次复验 R-B3：移位两侧操作数同样须可证（`v.foo << 2` 不能静默）
           if (lt === null) assertProvableOperand(e.left, env, `\`${e.op}\` 左操作数`);
           if (rt === null) assertProvableOperand(e.right, env, `\`${e.op}\` 右操作数`);
+          // TEMP(D172)：移位右操作数须为整数（core/01 第 39 行）；左操作数已报 E0339 时不叠报
+          if (!leftBad && rt !== null) {
+            const rtS = expandTypeAlias(rt) ?? rt;
+            const rtName = rtS.kind === "TypeName" ? nomName(rtS) : null;
+            const tpCands = rtName !== null && ctx.typeParams.has(rtName) ? ctx.typeParamSets.get(rtName) : undefined;
+            const intOperand =
+              rtName !== null &&
+              (rtName in INT_RANGES ||
+                rtName === "<opaque>" ||
+                rtName === "Self" ||
+                (ctx.typeParams.has(rtName) && (hasUnresolvedTraitBound(rtName) || (tpCands !== undefined && tpCands.size > 0 && [...tpCands].every((c) => c in INT_RANGES)))));
+            if (!intOperand) diag(E0345, `移位运算符 \`${e.op}\` 的右操作数须为整数类型，实得 \`${showType(rtS)}\`（core/01 §1.1）`, e.right.span);
+          }
           const lhsWant = lt ?? expected;
           const rhsWant = rt ?? lhsWant;
           // B-α：移位结果宽随左操作数定型
@@ -8743,10 +8790,17 @@ export function checkDeclRules(
               tname !== "<opaque>" &&
               tname !== "Self" &&
               !allCandsSupportBinOp &&
-              (idx.structs.has(tname) || idx.enums.has(tname) || builtinLacksBinaryOp(tname, binOp) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
+              (idx.structs.has(tname) || idx.enums.has(tname) || (ctx.typeParams.has(tname) && !hasUnresolvedTraitBound(tname)))
             ) {
               diag(E0339, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${binOp}")\`，不能使用 \`${s.op}\``, s.span);
+            } else {
+              // TEMP(D169 / D172)：内建非数值类型 / 经别名展开的内建类型
+              const ltc = expandTypeAlias(lt) ?? lt;
+              if (builtinLacksBinaryOp(ltc, binOp)) diag(E0339, `类型 \`${showType(ltc)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
             }
+          } else if (lt !== null) {
+            // TEMP(D172)：类型构造器做复合赋值目标（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）
+            if (builtinLacksBinaryOp(lt, binOp)) diag(E0339, `类型 \`${showType(lt)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
           }
         }
         // 目标类型推不出（S2.1b-4 第 5 步，core/01 §1.4 第 5 条）：已有实体级诊断（E0347 / E0339）→ 已报；

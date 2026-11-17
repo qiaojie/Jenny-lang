@@ -1,0 +1,12 @@
+// case: E0345-N229
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：验收探针 b11 原形：`x = x >> c`，`c` 是 `char`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad() -> i64 {
+  var x: i64 = 1
+  val c: char = 'a'
+  x = x >> c
+  return x
+}

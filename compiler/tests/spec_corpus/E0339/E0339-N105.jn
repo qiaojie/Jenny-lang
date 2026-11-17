@@ -1,0 +1,7 @@
+// case: E0339-N105
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：`[]i64 - []i64`（切片只有 `+` 另有诊断，其余算符此前零诊断）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(a: []i64, b: []i64) -> []i64 { return a - b }

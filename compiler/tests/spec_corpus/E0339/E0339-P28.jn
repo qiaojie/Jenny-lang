@@ -1,0 +1,22 @@
+// case: E0339-P28
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：先判空再运算合法：`a != null && b != null` 窄化之后 `i64?` 的加法与移位
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() -> i64 {
+  val a: i64? = 5
+  val b: i64? = 2
+  var r: i64 = 0
+  if a != null && b != null {
+    r = a + b
+    r = r + (a << b)
+  }
+  assert(r == 27)
+  val c: i64? = null
+  if c != null {
+    r = r + c
+  }
+  assert(r == 27)
+  return r
+}

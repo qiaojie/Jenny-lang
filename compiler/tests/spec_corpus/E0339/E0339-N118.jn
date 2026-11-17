@@ -1,0 +1,10 @@
+// case: E0339-N118
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：复合赋值：元组 `a -= b`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad(b: (i64, i64)) {
+  var a: (i64, i64) = b
+  a -= b
+}

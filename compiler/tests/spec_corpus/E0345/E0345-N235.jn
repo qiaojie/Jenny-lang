@@ -1,0 +1,7 @@
+// case: E0345-N235
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：位算符右操作数是可空类型：`bool & bool?`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(x: bool, c: bool?) -> bool { return x & c }

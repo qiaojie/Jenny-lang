@@ -1,0 +1,9 @@
+// case: E0339-N110
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：`handle N + handle N`（弱柄，验收探针 b14）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct N { v: i64 }
+trait Tr { fn m(self) -> i64 }
+fn bad(a: handle N, b: handle N) -> handle N { return a + b }

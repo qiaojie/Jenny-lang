@@ -1,0 +1,24 @@
+// case: E0339-P26
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：移位右操作数是任意宽度整数、`isize` / `usize`、别名整数：结果值按左操作数宽（断言具体值）
+// expect: -
+// mode: run
+// milestone: M3
+
+type Idx = u32
+fn good() -> i64 {
+  val a: i64 = 3
+  val n: isize = 2
+  val m: usize = 1
+  val k: u8 = 3
+  val j: i8 = 1
+  val i: Idx = 4
+  assert((a << n) == 12)
+  assert((a >> m) == 1)
+  assert((a << k) == 24)
+  assert((a << j) == 6)
+  assert((a << i) == 48)
+  var x: i64 = 1
+  x = x << k
+  assert(x == 8)
+  return (a << n) + (a >> m) + (a << k) + (a << j)
+}

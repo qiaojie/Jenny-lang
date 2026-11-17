@@ -1,0 +1,9 @@
+// case: E0339-P27
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：类型集约束形参：`T: Int` 作移位右操作数合法；`T: Int` 的算术也合法
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数驱动不实例化
+
+fn shr<T: Int>(a: i64, n: T) -> i64 { return a >> n }
+fn mix<T: Int>(a: T, b: T) -> T { return (a << b) + (a >> b) }

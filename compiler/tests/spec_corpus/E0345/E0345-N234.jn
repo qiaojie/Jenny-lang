@@ -1,0 +1,9 @@
+// case: E0345-N234
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：算术右操作数是特征对象：`i64 + dyn Tr`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct N { v: i64 }
+trait Tr { fn m(self) -> i64 }
+fn bad(x: i64, c: dyn Tr) -> i64 { return x + c }

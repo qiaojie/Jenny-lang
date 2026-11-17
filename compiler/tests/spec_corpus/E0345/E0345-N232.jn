@@ -1,0 +1,7 @@
+// case: E0345-N232
+// spec: next/01 §1.2 第 1 条第三类、core/01 §1.1 第 39 行（台账 D172，T11 范围内扩展）：左操作数是字面量时同判：`1 << c`，`c` 是 `char`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(c: char) -> i64 { return 1 << c }

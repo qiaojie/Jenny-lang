@@ -1,8 +1,9 @@
 // case: E0345-N206
 // spec: next/05 §5.2（返工 m3）：返回语句已有类型错误时不再叠报 W0201——算符运算 `a + b` 的结果是普通值，不是 guard 的来源
-// expect: E0345
+// expect: E0339, E0345
 // mode: run
 // milestone: M5
+// note: D172 起 `borrow Pt + borrow Pt` 另报 E0339（引用构造器不是内建算符的操作数，next/01 §1.2 第 1 条第三类）；本例要锁的仍是“返回类型错误已报，不叠报 W0201”
 
 struct Pt { x: i64 }
 fn f(a: borrow Pt, b: borrow Pt) -> Pt { return a + b }
