@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  val a: String = String.default()
+  val b: str = str.default()
+  val c: Vec<i64> = Vec.default()
+  return a.len() + b.len() + c.len()
+}

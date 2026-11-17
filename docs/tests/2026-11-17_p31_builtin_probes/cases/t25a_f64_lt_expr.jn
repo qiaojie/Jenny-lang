@@ -1,0 +1,8 @@
+pub fn main() -> i64 {
+  val a: f64 = 1.5
+  val b: f64 = 2.5
+  if a < b {
+    return 1
+  }
+  return 0
+}

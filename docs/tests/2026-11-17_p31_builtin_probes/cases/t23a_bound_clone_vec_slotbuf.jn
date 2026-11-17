@@ -1,0 +1,8 @@
+fn need_clone<T: Clone>(x: T) -> i64 {
+  return 1
+}
+
+pub fn main() -> i64 {
+  val v: Vec<SlotBuf<i64>> = Vec.new()
+  return need_clone(v)
+}

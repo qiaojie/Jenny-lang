@@ -1,0 +1,14 @@
+struct BoxI64 {
+  x: i64
+}
+
+impl BoxI64 {
+  @builtin(builtin_op, op = "index_place")
+  pub fn index(self, i: isize) -> i64 {
+    return self.x + i
+  }
+}
+
+pub fn main() -> i64 {
+  return 0
+}

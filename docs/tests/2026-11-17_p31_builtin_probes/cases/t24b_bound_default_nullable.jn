@@ -1,0 +1,11 @@
+fn mk_default<T: Default>() -> T {
+  return T.default()
+}
+
+pub fn main() -> i64 {
+  val x: i64? = mk_default<i64?>()
+  if x == null {
+    return 1
+  }
+  return 0
+}

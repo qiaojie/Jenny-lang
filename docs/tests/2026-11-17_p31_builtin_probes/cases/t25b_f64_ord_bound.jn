@@ -1,0 +1,8 @@
+fn need_ord<T: Ord>(x: T) -> i64 {
+  return 1
+}
+
+pub fn main() -> i64 {
+  val a: f64 = 1.5
+  return need_ord(a)
+}
