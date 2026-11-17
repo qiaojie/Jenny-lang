@@ -1,0 +1,9 @@
+// case: E0345-N267
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：D177 守卫：形参 `V2`（不可空）传 `null` 仍拒绝，不因跳过公共类型判定而放行
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add(self, o: V2) -> V2 { return self } }
+fn f(a: V2) -> V2 { return a + null }

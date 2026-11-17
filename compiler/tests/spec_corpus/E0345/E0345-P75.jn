@@ -1,0 +1,37 @@
+// case: E0345-P75
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：泛型 `impl<T> W<T>` 的算符同实例通过，形参 / 返回按实例代入（`-> T` 得 `i64`，断言具体值）；`impl<K, V>` 多形参；具体实例的 `impl W<i64>`（next/01 §1.5 实例匹配）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  @operator("+") pub fn add(self, o: W<T>) -> T { return o.v }
+}
+struct M<K, V> { k: K, v: V }
+impl<K, V> M<K, V> {
+  @operator("+") pub fn add(self, o: M<K, V>) -> V { return o.v }
+}
+struct C { v: i64 }
+impl C {
+  @operator("+") pub fn add(self, o: C) -> i64 { return self.v + o.v }
+}
+fn good() -> i64 {
+  val a: W<i64> = W { v: 3 }
+  val b: W<i64> = W { v: 4 }
+  val s: i64 = a + b
+  val p: W<bool> = W { v: true }
+  val q: W<bool> = W { v: false }
+  val t: bool = p + q
+  val m: M<i64, bool> = M { k: 1, v: true }
+  val n: M<i64, bool> = M { k: 2, v: false }
+  val u: bool = m + n
+  val c: C = C { v: 5 }
+  val d: C = C { v: 6 }
+  val w: i64 = c + d
+  assert(s == 4)
+  assert(!t)
+  assert(!u)
+  assert(w == 11)
+  return s + w
+}
