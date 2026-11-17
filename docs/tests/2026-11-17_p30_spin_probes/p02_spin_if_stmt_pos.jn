@@ -1,0 +1,9 @@
+// run: r1
+// P-30 探针 p02：语句位置的 `@spin if`（含提前 return）
+pub fn r1() -> i32 {
+    @spin if true {
+        return 11
+    } else {
+        return 22
+    }
+}

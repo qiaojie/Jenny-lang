@@ -1,0 +1,11 @@
+// run: r1
+// P-30 探针 p02b：非块尾语句位置的 `@spin if`（触发当前编译器 TyCoverageError 内部错误）
+pub fn r1() -> i32 {
+    var x: i32 = 0
+    @spin if true {
+        x = 11
+    } else {
+        x = 22
+    }
+    return x
+}

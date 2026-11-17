@@ -1,0 +1,10 @@
+// run: r1
+// P-30 探针 p03（反例）：`@spin if` 两分支类型不同（i32 vs string）
+pub fn r1() -> i32 {
+    val x: i32 = @spin if true {
+        42
+    } else {
+        "hello"
+    }
+    return x
+}

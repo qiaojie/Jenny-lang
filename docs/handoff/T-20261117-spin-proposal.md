@@ -77,3 +77,31 @@
 
 1. 任务日志写在 `docs/log/tasks/T-20261117-spin-proposal.md`；在本文档末尾写“完成情况汇总”。提交带 `Agent:`、`Task:`，不推送。
 2. 状态只写到“自检通过，待独立评审”。下一步由 `claude-acceptance` 评审，评审通过后交用户拍板。
+
+---
+
+## 完成情况汇总（2026-11-17，`antigravity`）
+
+- **当前状态**：**自检通过，待独立评审**（下一步交 `claude-acceptance` 评审）
+- **交付产物清单**：
+  1. **`P-30` 提案正文**：[`docs/design/specs/proposal/spin_metaprogramming_proposal.md`](../design/specs/proposal/spin_metaprogramming_proposal.md)
+     - 按 [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步写齐八节（动机与现状实测、三方取舍、语义与推演、正反例表、落地触点清单、实施拆分、回测反查、待裁定项），并逐条回答本单全部 10 个问题：
+       - **问题 1（范围）**：纳入 `@spin if`、`@spin expr`、`@spin fn`；维持 `@spin dsl` 退役（`P-07` §2.3）与 `@spin for` / `typeinfo<T>()` / `@meta` 顺延（`P-16`）。
+       - **问题 2（`@spin if` 条件与泛型交互）**：定义闭合条件谓词集（布尔常量表达式、`spin.*` 闭合平台/配置查询、以及 10 项闭合编译器内建属性谓词 `T is <IntrinsicPredicate>`）；给出 **Dual-Branch Sema + 内建所有权谓词环境精化** 纸面推演，证明两分支在泛型定义处均完成完整类型与所有权检查、严禁 `T is UserTrait` 与未约束成员调用（`E0339`），并通过读取 `JnTypeDict.pred_mask` 同时满足 `next/01` §3.2 字典传递单份代码执行与单态化编译期折叠的指令级等价。
+       - **问题 3（`@spin fn` 纯度与定位）**：界定纯值计算子集，严禁外部效果（`io`/`fs`/`ffi` 等）、区域堆分配（`new heap`/`gc`/`arena`/`handle`）、全局状态与并发原语；明确 `@spin fn` 不作为运行期一等函数值。
+       - **问题 4（`@spin expr` 求值与回填）**：在 `decl_check` 后执行编译期解释求值，开启编译期变量捕获屏障（禁捕获运行期局部绑定），产出值限定为可静态物化类型（标量、`string`、`[N]T`、元组、纯值 `struct`/`enum`）。
+       - **问题 5（终止性与确定性）**：默认最大递归深度 `128` 层、单次根求值步数预算 `100,000` 步（支持 `--spin-step-limit` 调整），算术除零/溢出编译期捕获报错，浮点采用 IEEE 754 标准舍入与规范化静默 NaN。
+       - **问题 6（`.spun/` 去留）**：建议移除 `next/00` §3.6 默认写入 `.spun/` 隐藏目录的要求，改为内存 AST 折叠并保留原文件 `SourceSpan`。
+       - **问题 7（与 `const` / `[N]T` / 枚举判别值 / 类型位置的关系）**：与 `P-17` `evalConstVal` 统一求值引擎，允许进 `const`、`[N]T` 长度与枚举判别值，禁止进入 `TypeExpr` 类型位置。
+       - **问题 8（`.jni` 与跨模块可见性）**：补齐 `SpinDecl` 的 `[Visibility]` 与 `[TypeParams]` 文法，明确 `.jni` 禁止写 `@spin fn` 函数体与 `@spin expr` 块，并给出跨模块 `pub @spin fn` 配对方案。
+       - **问题 9（与 `P-29` `...T` 的边界）**：支持已物化元组 `(...T)` 上的 `sizeof` / `alignof` / `typeid` 与 `(...T) is TrivialCopy`，将逐元素 `@spin for` 展开留归阶段 3 之后。
+       - **问题 10（真值源与诊断码）**：给出 `SpinDecl` / `SpinExpr` EBNF 修订，对比复用 `E0344` 与新增 `E0355_SPIN_EVAL_ERROR` 方案。
+  2. **现状实测探针集（17 个探针 + 运行脚本 + 原始输出）**：[`docs/tests/2026-11-17_p30_spin_probes/`](../tests/2026-11-17_p30_spin_probes/README.md)（含 [`run_all.ts`](../tests/2026-11-17_p30_spin_probes/run_all.ts) 与 [`results_current.txt`](../tests/2026-11-17_p30_spin_probes/results_current.txt)），实测额外检出非块尾语句位置 `@spin if` 触发 `TyCoverageError` ICE（`p02b`、`p15`）及 `resolver.ts` 漏绑 `@spin fn` 形参作用域（`p09`～`p14`）等实现断链。
+  3. **提案索引与 `P-07` 卷首更新**：
+     - [`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 卷首已加注“§2.1、§2.2 由 `P-30` 接续”；
+     - [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../design/specs/README.md) 已登记 `P-30`（状态“待评审”）。
+  4. **任务日志**：[`docs/log/tasks/T-20261117-spin-proposal.md`](../log/tasks/T-20261117-spin-proposal.md)。
+- **门禁自检结果**：
+  - `node compiler/tools/docs_links.ts`：找不到目标数 `110`（与起点持平，新增文档零断链）；
+  - 未修改现行规范卷、`compiler/`、`compiler/tests/spec_corpus/` 及任何生成物。
+

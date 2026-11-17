@@ -1,0 +1,19 @@
+// run: r1
+// P-30 探针 p15（反例）：`@spin if` 单侧消耗线性资源 `heap Boxed` 后在汇合点继续使用（检验所有权状态 σ 汇合）
+pub struct Boxed {
+    pub v: i32
+}
+
+pub fn consume(own p: heap Boxed) -> i32 {
+    return p.v
+}
+
+pub fn r1() -> i32 {
+    val p: heap Boxed = new heap Boxed { v: 42 }
+    @spin if true {
+        val a: i32 = consume(own p)
+    } else {
+        val b: i32 = 0
+    }
+    return p.v
+}

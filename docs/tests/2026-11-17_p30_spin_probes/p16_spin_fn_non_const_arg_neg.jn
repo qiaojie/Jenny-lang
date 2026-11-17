@@ -1,0 +1,16 @@
+// run: r1
+// P-30 探针 p16（反例）：`@spin expr` 捕获运行期局部变量
+@spin fn double_it(x: i32) -> i32 {
+    return x * 2
+}
+
+pub fn compute(rt_arg: i32) -> i32 {
+    val y: i32 = @spin expr {
+        double_it(rt_arg)
+    }
+    return y
+}
+
+pub fn r1() -> i32 {
+    return compute(5)
+}

@@ -1,0 +1,20 @@
+// run: r1
+// P-30 探针 p12：`@spin expr` 与 `@spin fn` 结果用于 `const` 初值和固定长数组长度 `[N]T`
+@spin fn calc_size(k: usize) -> usize {
+    return k * 4
+}
+
+const BUF_LEN: usize = @spin expr {
+    calc_size(2)
+}
+
+const DIRECT_LEN: usize = calc_size(2)
+
+pub struct Packet {
+    pub data: [BUF_LEN]i32
+}
+
+pub fn r1() -> i32 {
+    val arr: [BUF_LEN]i32 = [1, 2, 3, 4, 5, 6, 7, 8]
+    return arr[0]
+}

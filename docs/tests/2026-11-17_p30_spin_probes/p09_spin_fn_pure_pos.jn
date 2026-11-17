@@ -1,0 +1,15 @@
+// run: r1
+// P-30 探针 p09：`@spin fn` 纯编译期函数定义与调用
+@spin fn fib(n: i32) -> i32 {
+    if n <= 1 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+pub fn r1() -> i32 {
+    val x: i32 = @spin expr {
+        fib(10)
+    }
+    return x
+}

@@ -1,0 +1,17 @@
+// run: r1
+// P-30 探针 p05：泛型函数内 `@spin if T is <IntrinsicPredicate>`（next/01 §4.1, §4.2）
+pub fn classify<T>(x: T) -> i32 {
+    @spin if T is TrivialCopy {
+        return 1
+    } else {
+        @spin if T is SharedValue {
+            return 2
+        } else {
+            return 3
+        }
+    }
+}
+
+pub fn r1() -> i32 {
+    return classify<i32>(100)
+}

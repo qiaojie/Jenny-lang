@@ -1,0 +1,16 @@
+// run: r1
+// P-30 探针 p11（反例）：`@spin fn` 调含 I/O 副作用函数与堆分配
+import std.io
+
+@spin fn impure_io(x: i32) -> i32 {
+    io.println("side effect in spin fn")
+    return x
+}
+
+@spin fn impure_alloc(x: i32) -> heap i32 {
+    return new heap 1
+}
+
+pub fn r1() -> i32 {
+    return impure_io(1)
+}

@@ -1,0 +1,12 @@
+// run: r1
+// P-30 探针 p10（反例）：`@spin fn` 无限递归超出编译期递归/步数上限
+@spin fn inf(n: i64) -> i64 {
+    return inf(n + 1)
+}
+
+pub fn r1() -> i64 {
+    val x: i64 = @spin expr {
+        inf(0)
+    }
+    return x
+}

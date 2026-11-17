@@ -1,0 +1,18 @@
+// P-30 探针 p13（反例）：在 `.jni` 蓝图文件中写 `@spin fn`（带函数体）和 `@spin expr`
+// --- mod_a.jni ---
+```jenny_decl
+@spin fn bad_blueprint_spin(x: i32) -> i32 {
+    return x + 1
+}
+
+pub const C: i32 = @spin expr {
+    1 + 2
+}
+
+pub fn f() -> i32
+```
+
+// --- mod_a.jn ---
+pub fn f() -> i32 {
+    return 0
+}

@@ -1,0 +1,10 @@
+// run: r1
+// P-30 探针 p07：平台与配置谓词查询（spin.target_arch / spin.gc_policy）
+pub fn r1() -> i32 {
+    val bits: i32 = @spin if spin.target_arch == "x86_64" {
+        64
+    } else {
+        32
+    }
+    return bits
+}

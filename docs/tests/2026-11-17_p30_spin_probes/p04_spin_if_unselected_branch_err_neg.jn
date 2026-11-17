@@ -1,0 +1,10 @@
+// run: r1
+// P-30 探针 p04（反例）：`@spin if` 未选中分支含未声明名字与类型错误
+pub fn r1() -> i32 {
+    val x: i32 = @spin if true {
+        42
+    } else {
+        undeclared_ident + "bad_type"
+    }
+    return x
+}

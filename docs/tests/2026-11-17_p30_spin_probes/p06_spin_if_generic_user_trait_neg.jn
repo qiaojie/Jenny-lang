@@ -1,0 +1,17 @@
+// run: r1
+// P-30 探针 p06（反例）：泛型函数内无约束 `T` 用 `@spin if T is MyTrait` 并调未约束方法
+pub trait MyTrait {
+    fn tag(self) -> i32
+}
+
+pub fn bad_dispatch<T>(x: T) -> i32 {
+    @spin if T is MyTrait {
+        return x.tag()
+    } else {
+        return 0
+    }
+}
+
+pub fn r1() -> i32 {
+    return bad_dispatch<i32>(1)
+}

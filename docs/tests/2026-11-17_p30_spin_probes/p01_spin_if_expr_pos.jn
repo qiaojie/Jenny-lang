@@ -1,0 +1,10 @@
+// run: r1
+// P-30 探针 p01：表达式位置的 `@spin if`（基础布尔常量条件）
+pub fn r1() -> i32 {
+    val x: i32 = @spin if true {
+        10
+    } else {
+        20
+    }
+    return x
+}

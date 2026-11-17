@@ -1,0 +1,19 @@
+// P-30 探针 p14b：跨模块调用 `@spin fn`
+// --- util/meta.jni ---
+pub fn dummy() -> i32
+
+// --- util/meta.jn ---
+@spin fn helper(x: i32) -> i32 {
+    return x * 2
+}
+
+pub fn dummy() -> i32 {
+    return 0
+}
+
+// --- main.jn ---
+import util.meta
+
+pub fn r1() -> i32 {
+    return meta.helper(21)
+}

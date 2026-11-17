@@ -1,0 +1,8 @@
+// P-30 探针 p14a：测试 `pub @spin fn` 顶层可见性修饰文法
+pub @spin fn exported_add(a: i32, b: i32) -> i32 {
+    return a + b
+}
+
+pub fn r1() -> i32 {
+    return 0
+}

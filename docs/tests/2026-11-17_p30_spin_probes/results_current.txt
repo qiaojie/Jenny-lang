@@ -1,0 +1,99 @@
+# P-30 (@spin 编译期元编程) 现状探针实测结果
+# 命令：node docs/tests/2026-11-17_p30_spin_probes/run_all.ts
+
+== p01_spin_if_expr_pos.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+   sema: [E0348_TYPE_NOT_PROVABLE] p01_spin_if_expr_pos.jn:4 绑定初值：值的类型在本位置推不出（检查器能力缺口）
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p01_spin_if_expr_pos.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p01_spin_if_expr_pos.jn:4）)
+
+== p02_spin_if_stmt_pos.jn  检查器：rejected [E0336_MISSING_EXPLICIT_RETURN]
+   sema: [E0336_MISSING_EXPLICIT_RETURN] p02_spin_if_stmt_pos.jn:4 `r1` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p02_spin_if_stmt_pos.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p02_spin_if_stmt_pos.jn:4）)
+
+== p02b_spin_if_stmt_ice.jn  检查器：内部错误 Error：内部错误：覆盖不变式不成立——decl_check 未报错，但 3 个值位置的表达式没有类型（SpinExpr@p02b_spin_if_stmt_ice.jn:5:5、LiteralExpr@p02b_spin_if_stmt_ice.jn:6:13、LiteralExpr@p02b_spin_if_stmt_ice.jn:8:13）
+== p03_spin_if_branch_type_mismatch_neg.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+   sema: [E0348_TYPE_NOT_PROVABLE] p03_spin_if_branch_type_mismatch_neg.jn:4 绑定初值：值的类型在本位置推不出（检查器能力缺口）
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p03_spin_if_branch_type_mismatch_neg.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p03_spin_if_branch_type_mismatch_neg.jn:4）)
+
+== p04_spin_if_unselected_branch_err_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p04_spin_if_unselected_branch_err_neg.jn:7 名字 `undeclared_ident` 未声明
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p04_spin_if_unselected_branch_err_neg.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p04_spin_if_unselected_branch_err_neg.jn:4）)
+
+== p05_spin_if_generic_intrinsic_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0336_MISSING_EXPLICIT_RETURN]
+   sema: [E0347_UNDECLARED_NAME] p05_spin_if_generic_intrinsic_pos.jn:4 `T` 是类型，不是值
+   sema: [E0347_UNDECLARED_NAME] p05_spin_if_generic_intrinsic_pos.jn:7 `T` 是类型，不是值
+   sema: [E0336_MISSING_EXPLICIT_RETURN] p05_spin_if_generic_intrinsic_pos.jn:4 `classify` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）
+   jrt codegen UNSUPPORTED: ["classify：表达式 SpinExpr（p05_spin_if_generic_intrinsic_pos.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (classify：表达式 SpinExpr（p05_spin_if_generic_intrinsic_pos.jn:4）)
+
+== p06_spin_if_generic_user_trait_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0336_MISSING_EXPLICIT_RETURN]
+   sema: [E0347_UNDECLARED_NAME] p06_spin_if_generic_user_trait_neg.jn:8 `T` 是类型，不是值
+   sema: [E0336_MISSING_EXPLICIT_RETURN] p06_spin_if_generic_user_trait_neg.jn:8 `bad_dispatch` 的函数体块尾值不是显式 return（非 void 出口必须写 return expr）
+   jrt codegen UNSUPPORTED: ["bad_dispatch：表达式 SpinExpr（p06_spin_if_generic_user_trait_neg.jn:8）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (bad_dispatch：表达式 SpinExpr（p06_spin_if_generic_user_trait_neg.jn:8）)
+
+== p07_spin_if_platform_cfg_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p07_spin_if_platform_cfg_pos.jn:4 名字 `spin` 未声明
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p07_spin_if_platform_cfg_pos.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p07_spin_if_platform_cfg_pos.jn:4）)
+
+== p08_spin_expr_basic_pos.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+   sema: [E0348_TYPE_NOT_PROVABLE] p08_spin_expr_basic_pos.jn:4 绑定初值：值的类型在本位置推不出（检查器能力缺口）
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p08_spin_expr_basic_pos.jn:4）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p08_spin_expr_basic_pos.jn:4）)
+
+== p09_spin_fn_pure_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:4 名字 `n` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:5 名字 `n` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:7 名字 `fib` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:7 名字 `n` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:7 名字 `fib` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:7 名字 `n` 未声明
+   sema: [E0347_UNDECLARED_NAME] p09_spin_fn_pure_pos.jn:12 名字 `fib` 未声明
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p09_spin_fn_pure_pos.jn:11）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p09_spin_fn_pure_pos.jn:11）)
+
+== p10_spin_fn_recursion_limit_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p10_spin_fn_recursion_limit_neg.jn:4 名字 `inf` 未声明
+   sema: [E0347_UNDECLARED_NAME] p10_spin_fn_recursion_limit_neg.jn:4 名字 `n` 未声明
+   sema: [E0347_UNDECLARED_NAME] p10_spin_fn_recursion_limit_neg.jn:9 名字 `inf` 未声明
+   jrt codegen UNSUPPORTED: ["r1：表达式 SpinExpr（p10_spin_fn_recursion_limit_neg.jn:8）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (r1：表达式 SpinExpr（p10_spin_fn_recursion_limit_neg.jn:8）)
+
+== p11_spin_fn_side_effect_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0312_LITERAL_TYPE_UNDETERMINED]
+   sema: [E0347_UNDECLARED_NAME] p11_spin_fn_side_effect_neg.jn:7 名字 `x` 未声明
+   sema: [E0347_UNDECLARED_NAME] p11_spin_fn_side_effect_neg.jn:15 名字 `impure_io` 未声明
+   sema: [E0312_LITERAL_TYPE_UNDETERMINED] p11_spin_fn_side_effect_neg.jn:11 字面量 `1` 没有任何类型约束
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：已生成
+   jrt (r1): pass = undefined
+
+== p12_spin_const_and_array_len_pos.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0344_NON_CONST_EXPR]
+   sema: [E0347_UNDECLARED_NAME] p12_spin_const_and_array_len_pos.jn:4 名字 `k` 未声明
+   sema: [E0347_UNDECLARED_NAME] p12_spin_const_and_array_len_pos.jn:8 名字 `calc_size` 未声明
+   sema: [E0347_UNDECLARED_NAME] p12_spin_const_and_array_len_pos.jn:11 名字 `calc_size` 未声明
+   sema: [E0344_NON_CONST_EXPR] p12_spin_const_and_array_len_pos.jn:7 表达式不是合法的编译期常量表达式（禁止函数调用、动态控制流或堆分配）
+   sema: [E0344_NON_CONST_EXPR] p12_spin_const_and_array_len_pos.jn:11 表达式不是合法的编译期常量表达式（禁止函数调用、动态控制流或堆分配）
+   jrt codegen UNSUPPORTED: ["const BUF_LEN：表达式 SpinExpr（p12_spin_const_and_array_len_pos.jn:7）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (const BUF_LEN：表达式 SpinExpr（p12_spin_const_and_array_len_pos.jn:7）)
+
+== p13_spin_in_jni_blueprint_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME,E0344_NON_CONST_EXPR]
+   sema: [E0347_UNDECLARED_NAME] mod_a.jni:3 名字 `x` 未声明
+   sema: [E0344_NON_CONST_EXPR] mod_a.jni:6 表达式不是合法的编译期常量表达式（禁止函数调用、动态控制流或堆分配）
+
+== p14a_pub_spin_fn_syntax.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p14a_pub_spin_fn_syntax.jn:3 名字 `a` 未声明
+   sema: [E0347_UNDECLARED_NAME] p14a_pub_spin_fn_syntax.jn:3 名字 `b` 未声明
+
+== p14b_spin_fn_cross_module.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] util/meta.jn:2 名字 `x` 未声明
+
+== p15_spin_if_ownership_sigma_neg.jn  检查器：内部错误 Error：内部错误：覆盖不变式不成立——decl_check 未报错，但 4 个值位置的表达式没有类型（SpinExpr@p15_spin_if_ownership_sigma_neg.jn:13:5、CallExpr@p15_spin_if_ownership_sigma_neg.jn:14:22、IdentExpr@p15_spin_if_ownership_sigma_neg.jn:14:34、LiteralExpr@p15_spin_if
+== p16_spin_fn_non_const_arg_neg.jn  检查器：rejected [E0347_UNDECLARED_NAME]
+   sema: [E0347_UNDECLARED_NAME] p16_spin_fn_non_const_arg_neg.jn:4 名字 `x` 未声明
+   sema: [E0347_UNDECLARED_NAME] p16_spin_fn_non_const_arg_neg.jn:9 名字 `double_it` 未声明
+   jrt codegen UNSUPPORTED: ["compute：表达式 SpinExpr（p16_spin_fn_non_const_arg_neg.jn:8）"]
+   jrt (r1): 检查器未放行 (rejected)；强行进入后端结果：UNSUPPORTED (compute：表达式 SpinExpr（p16_spin_fn_non_const_arg_neg.jn:8）)
+
