@@ -1,6 +1,7 @@
 # 内建类型 Trait 与运算符蓝图全量显式化及预解析 AST 单一真值源提案（P-31）
 
 > **提案编号**：P-31（`v2`，2026-11-17）
+> **状态（2026-11-17 用户拍板）**：**`v2` 已整案拍板，待合入**（15 项全部按验收线建议，见[附录 C](#附录-c拍板结论)；`D169` 独立先修）。下一行是此前的状态记录。
 > **状态**：**v2 修订完成，待复审**（起草者 `antigravity`；2026-11-17 `v1` 经 `claude-acceptance` 独立评审见[附录 B](#附录-b独立评审意见)，本版已按 `M1`～`M3` 与 `Minor 1`～`6` 逐项修订至 `v2`，对账表见[附录 D](#附录-dv2-修订对账表)。本案尚无用户已拍板项，待复审通过后交用户对 [§9](#9-待用户裁定项一次列完) 的 13 项一次拍板；拍板前不改现行规范、编译器和语料）
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：扩充 `@builtin` 封闭 Schema、在 `library/builtin/*.jni` 全量声明内建类型支持的 Trait 与运算符、收口 `builtin-sync` 与检查器的内建 AST 消费管线，并修复现行检查器与规范的多处能力缺口及健全性漏检（其中 4 处二元算符健全性漏检已登记台账 **`D169`**）。
 > **前置与协同提案**：建立在 [`P-14`](./builtin_types_jni_blueprint_proposal.md)（`next/10` 与 `builtin-sync`；注：本案 §9 裁定项 `#1` 的 `1A` 选项建议推翻 `P-14 v5` 与 `P-17 v9` 的手改真值源方向）、[`P-15`](./operators_and_overloading_proposal.md)（`@operator` 14 项白名单）、[`P-17`](./const_and_executable_builtin_jni_proposal.md)（可执行 `@builtin` 蓝图与透明别名）、[`P-20`](./handle_unique_ownership_and_weak_split_proposal.md)（主柄/弱柄分离）之上；元组 `Tuple<...T>` 声明协同 [`P-29`](./variadic_type_params_and_tuple_declaration_proposal.md)；指针判等总原则与显式解引用协同 [`P-07` 附录 B.6 / §3.3](./compile_time_spin_and_syntax_tail_proposal.md) 与 [`P-28`](./explicit_deref_place_proposal.md)。
@@ -561,7 +562,31 @@ flowchart LR
 
 ## 附录 C：拍板结论
 
-（待用户拍板后填写。）
+**2026-11-17，用户拍板：“全部按建议拍板”**。“建议”指验收线复审（[附录 E.4](#附录-ev2-复审claude-acceptance2026-11-17)）的意见。其中裁定项 #2 取 **2C**，不是 §9 写的推荐项 2A。
+
+| # | 事项 | 拍板 |
+| :-: | :--- | :--- |
+| 1 | 手改真值源入口 | **1A**：手改源改为 `library/builtin/*.jni`，由它生成 next/10 起止标记内的表格和编译器的消费物。**推翻 P-14 `v5` / P-17 `v9` 的真值源方向**，§4.1 列出的 5 项连带改动同批完成。 |
+| 2 | 内建 AST 的装载方式 | **2C**：不生成 `builtins_ast.gen.ts`，编译器启动时解析 `.jni`，在进程内冻结缓存（登记到 E37）。 |
+| 3 | 内建算符方法的点号可见性 | **3A**：内建的 `@operator` / `builtin_op` 函数不注册为点号方法。 |
+| 4 | `Send` / `Sync` | **4A**：不在 `.jni` 中写出。 |
+| 5 | 字符串单点下标 `s[i]` | **5A**：禁止，报 `E0339`，提示改用 `s[i..j]`、`.slice` 或 `for ch in s`。 |
+| 6 | `SlotPut<T>` | **6A**：条件实现 `Eq`、`Hash`、`Clone`。 |
+| 7 | `heap T` 的 `Clone` | **7A**：`impl<T: Clone> Clone for HeapBox<T>`。 |
+| 8 | `D169` 的修复时点 | **8A**：独立先修，不等本案。 |
+| 9 | 视图与 `literal` 的 `Default` / `Clone` | **9A**：`literal` 提供 `Clone`；`[]T`、`str` 不提供 `Clone`；`[]T` 不提供 `Default`。 |
+| 10 | `Range` / `RangeInclusive` 的 `Clone` | **10A**：`impl<T: Clone> Clone`，并补进 next/01 第 88 行。 |
+| 11 | `Ordering`、`FaultCode`、Tier-1 `error` | **11A**：见 §9 #11。 |
+| 12 | 弱柄的 `Default` / `Clone` | **12A**：`Default` 为 `null`，提供 `Clone`。 |
+| 13 | `@operator` 方法带类型参数 | **13A**：只有内建可以；用户代码写了报 `E0112`。 |
+| 14 | 无符号一元负号（附录 E.2，`D171`） | **14A**：无符号整数没有一元负号。改 core/01 第 58 行，检查器维持 `E0339`。 |
+| 15 | `s[i..j]` 落在非码点边界时的故障（附录 E.2） | **15A**：`INDEX_OUT_OF_BOUNDS`，写进 core/01 第 152 行。按字节判定的实测要等 `D170` 修好。 |
+
+**落地顺序：**
+1. `D169` 独立先修（#8）。
+2. `P31-1`、`P31-2` 排在 P-27、P-28、P-07 §3.3 之后（§7）。
+3. #15 的 `jrt` 实测以 `D170` 修复为前提。
+4. 拍板前不改现行规范的约束随本次拍板解除，按[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 3 步同批切换。
 
 ---
 
