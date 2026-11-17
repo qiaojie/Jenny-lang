@@ -1,0 +1,10 @@
+struct W<T> { v: T }
+impl<T> W<T> {
+  @operator("+") pub fn add(self, o: W<T>) -> T { return o.v }
+}
+fn main() -> i64 {
+  val a: W<i64> = W<i64> { v: 1 }
+  val b: W<bool> = W<bool> { v: true }
+  val c: i64 = a + b
+  return c + 1
+}

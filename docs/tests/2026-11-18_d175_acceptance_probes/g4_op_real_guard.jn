@@ -1,0 +1,14 @@
+struct V2 { x: i64 }
+impl V2 {
+  @operator("-") pub fn sub(self, o: borrow V2) -> V2 { return V2 { x: self.x - o.x } }
+}
+fn f(h: handle(own) V2) -> i64 ! HandleError {
+  val a: V2 = V2 { x: 10 }
+  val g: borrow V2 = h.get()?
+  val c: V2 = a - g
+  return c.x
+}
+fn main() -> i64 ! HandleError {
+  val h: handle(own) V2 = new handle V2 { x: 3 }
+  return f(h)
+}
