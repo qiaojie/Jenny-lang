@@ -60,7 +60,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TraitBounds", M(`trait A {\n  type T: Clone + Send + Sync\n}`)],
   ["TypeUnionBound", M(`fn clamp<T: i32 | i64 | f64>(x: T) -> T {\n  return x\n}`)],
   ["TypeExpr", M(`fn f(x: i64?) {}`)],
-  ["BaseType", M(`fn f(a: heap i64, b: arena Node, cc: gc Node, d: gc(weak) Node, e: [4]i64, f: []i64, g: dyn Show, h: mut dyn Show, i: heap dyn Show, t: (i64, bool), cb: heap fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
+  ["BaseType", M(`fn f(a: heap i64, b: arena Node, cc: gc Node, d: gc(weak) Node, e: [4]i64, f: []i64, nq: []? i64, na: [3]? i64, g: dyn Show, h: mut dyn Show, i: heap dyn Show, t: (i64, bool), cb: heap fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
   ["RefCtor", M(`fn f(a: heap i64, b: gc(weak) Node, c: raw u8, d: arena('a) Node, e: handle Node, g: borrow(mut) Node, h: shared(mutex) Node) {}`)],
   ["ArenaArgs", M(`fn f(a: arena(mut) Cell, b: arena('a) Node, c: arena(mut, 'a) Cell) {}`)],
   ["SharedArgs", M(`fn f(a: shared(rwlock, weak) Node, b: shared(weak) Node) {}`)],

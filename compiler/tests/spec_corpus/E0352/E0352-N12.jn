@@ -5,5 +5,5 @@
 // milestone: M3
 
 fn bad() {
-  val a: [2]Vec<i64>? = [2]Vec<i64>? { fill: null }
+  val a: [2](Vec<i64>?) = [2](Vec<i64>?) { fill: null }
 }

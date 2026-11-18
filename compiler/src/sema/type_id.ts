@@ -448,7 +448,7 @@ function layoutInstKey(t: TypeExpr): string {
     case "TypeArray": return `[${t.lenExpr !== undefined ? "?" : t.len}]${layoutInstKey(t.elem)}`;
     case "TypeSlice": return `[]${layoutInstKey(t.elem)}`;
     case "TypeTuple": return `(${t.items.map(layoutInstKey).join(",")})`;
-    case "TypeNullable": return `${layoutInstKey(t.inner)}?`;
+    case "TypeNullable": return `?(${layoutInstKey(t.inner)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
     case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner)}`;
     default: return t.kind;
   }

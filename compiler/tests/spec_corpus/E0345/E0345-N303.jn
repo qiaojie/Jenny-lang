@@ -1,0 +1,10 @@
+// case: E0345-N303
+// spec: core/01 §1.4 / core/04 §1（台账 D71，P-27）：`[]u8?` 是元素可空的切片，`[]u8` 不能进入它的位置（E0345）；同时按 NS-4 报 W0304，建议写 `[]? u8`
+// expect: E0345,W0304
+// mode: run
+// milestone: M5
+
+fn bad(p: []u8) -> i64 {
+  val o: []u8? = p
+  return 0
+}

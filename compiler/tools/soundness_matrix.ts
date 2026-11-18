@@ -581,11 +581,15 @@ function extraCells(): { cell: Cell; unit: Unit }[] {
   add("heap/call_result", `return mk2().x`, "accept", undefined, `fn f() -> i64 {`);
   add("heap/alias", `val h: HP = new heap Ib2 { x: 1 }; return h.x`, "accept", undefined, `type HP = heap Ib2\nfn f() -> i64 {`);
   add("heap/nullable", `if h != null { return h.x }`, "accept", undefined, `fn f(h: heap? Ib2) -> i64 {`);
-  // 台账 D71（S2.1c T4）：切片视图进可空位。`?` 属于紧邻的完整类型（core/04 类型修饰符结合规则）：`([]T)?` 是可空切片，`[]T?` 是元素可空的切片，
-  // 所以 `[]T → ([]T)?` 是可空提升（接受），`[]T → []T?` 是元素类型不同（切片元素位不变式，拒）。str 的对照格同在
+  // 台账 D71（S2.1c T4）：切片视图进可空位。`?` 属于紧邻的完整类型（core/04 类型修饰符结合规则）：`([]T)?` 与 `[]? T` 是可空切片，`[](T?)`（裸写 `[]T?`，报 W0304）是元素可空的切片，
+  // 所以 `[]T → ([]T)?` 是可空提升（接受），`[]T → [](T?)` 是元素类型不同（切片元素位不变式，拒）。str 的对照格同在
   add("slice/nullable_promote", `val o: ([]u8)? = p; return 0`, "accept", undefined, `fn f(p: []u8) -> i64 {`);
   add("slice/nullable_promote_new_stack", `val o: ([]u8)? = new stack [n]u8 { fill: 0 }; return 0`, "accept", undefined, `fn f(n: isize) -> i64 {`);
-  add("slice/nullable_elem_invariant", `val o: []u8? = p; return 0`, "reject", "E0345", `fn f(p: []u8) -> i64 {`);
+  add("slice/nullable_elem_invariant", `val o: [](u8?) = p; return 0`, "reject", "E0345", `fn f(p: []u8) -> i64 {`);
+  // P-27：前缀形 `[]? u8` 与括号形 `([]u8)?` 是同一个类型——可空提升接受、`new stack` 结果同样接受；null 进入接受
+  add("slice/nullable_prefix_promote", `val o: []? u8 = p; return 0`, "accept", undefined, `fn f(p: []u8) -> i64 {`);
+  add("slice/nullable_prefix_promote_new_stack", `val o: []? u8 = new stack [n]u8 { fill: 0 }; return 0`, "accept", undefined, `fn f(n: isize) -> i64 {`);
+  add("slice/nullable_prefix_null", `val o: []? u8 = null; return 0`, "accept", undefined, `fn f() -> i64 {`);
   add("str/nullable_promote", `val o: str? = p; return 0`, "accept", undefined, `fn f(p: str) -> i64 {`);
   // 二次复验 R-B1：可空宿主未窄化读字段须拒（memberTyOf 不再剥 TypeNullable）；窄化与 ?. 链仍接受
   add("nullh/field", `return h.x`, "reject", "E0345", `fn f(h: heap? Ib2) -> i64 {`);
@@ -3071,7 +3075,7 @@ function ruleCells(): { cell: Cell; unit: Unit }[] {
   // `v[0] != null` 不窄化后续 `v[0]` 的类型：i64? 进 i64 位置 → E0345
   add(
     "E0345_idx_narrow", "direct",
-    body([`var v = [2]i64? { fill: 1 }`], `if v[0] != null { val t: i64 = v[0] }`),
+    body([`var v = [2](i64?) { fill: 1 }`], `if v[0] != null { val t: i64 = v[0] }`),
     "E0345",
   );
   return out;

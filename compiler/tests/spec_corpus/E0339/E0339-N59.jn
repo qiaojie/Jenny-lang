@@ -4,4 +4,4 @@
 // mode: run
 // milestone: M3
 
-fn bad(x: [2]i64?, y: [2]i64?) -> bool { return x < y }
+fn bad(x: [2](i64?), y: [2](i64?)) -> bool { return x < y }

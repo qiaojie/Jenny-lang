@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct W<T> { pub v: T }
+
+impl W<([]u8)?> {
+  pub fn f(self) -> i64
+}
+```

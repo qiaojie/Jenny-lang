@@ -2224,7 +2224,7 @@ fn mkw(s: []i64) -> W<S> { return W<S> { v: S { s: s } } }
 fn u(w: W<S>) -> i64 { return 1 }
 fn tk(w: W<S>, own v: Vec<i64>) -> i64 { return 1 }
 fn tkm(w: W<S>, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }
-struct P9 { t: [1]W<S>?, src: Vec<i64> }
+struct P9 { t: [1](W<S>?), src: Vec<i64> }
 fn f() -> i64 { var p: P9 = P9 { t: [null], src: mkv7() }; p.t = [W<S> { v: S { s: p.src.as_slice() } }]; return 1 }
 //# b-E11b 用户 mut 方法 | 拒绝
 fn kv(own v: Vec<i64>) { }

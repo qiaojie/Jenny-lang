@@ -1,0 +1,17 @@
+// case: E0345-P82
+// spec: core/01 §1.4（台账 D71 的原程序改写，P-27）：`[]u8` 可空提升进 `[]? u8`；`null` 进入；some 里取回切片
+// expect: -
+// mode: run
+// milestone: M5
+
+fn f(p: []u8, take: bool) -> i64 {
+  val o: []? u8 = if take { p } else { null }
+  if o is some(s) { return s.len().as<i64>() }
+  return -1
+}
+fn good() {
+  var buf = [3]u8 { 1, 2, 3 }
+  val s: []u8 = buf[0..3]
+  assert(f(s, true) == 3)
+  assert(f(s, false) == -1)
+}

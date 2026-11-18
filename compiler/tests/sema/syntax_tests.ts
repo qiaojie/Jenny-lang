@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,7 +16,7 @@ import { parseErrorCode } from "../../src/frontend/forbid.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
-import type { ModuleFile } from "../../src/frontend/surface_ast.ts";
+import { implEntityKey, type ImplDecl, type ModuleFile } from "../../src/frontend/surface_ast.ts";
 import { blocksSema, checkMissingImpls, checkModule } from "../../src/sema/check.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -580,6 +580,16 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   expectCodes("W0302 反例：shared(readonly) T 非规范形", "fn f(a: shared(readonly) Node) {}\n", [G, W0302]);
   expectCodes("W0302 反例：shared Atomic<T> 非规范形", "fn f(a: shared Atomic<i64>) {}\n", [G, W0302, G]); // Atomic 属主名同上也计 E0109
   expectCodes("W0302 近邻：shared(atomic) T 规范形", "fn f(a: shared(atomic) i64) {}\n", [G]);
+  // P-27：切片 / 定长数组 / 数组构造头的直接元素由后缀 ? 直接产出报 W0304（解析器直接发）；前缀形与括号形不报
+  const W0304 = "W0304_AMBIGUOUS_NULLABLE_ELEMENT";
+  expectCodes("W0304 反例：裸写 []u8?（元素可空，不是可空切片）", "fn f(a: []u8?) {}\n", [W0304]);
+  expectCodes("W0304 反例：裸写 [3]i64?", "fn f(a: [3]i64?) {}\n", [W0304]);
+  expectCodes("W0304 反例：构造头 [3]i64? { … } 与 new stack [n]u8? { … } 各报一次", "fn f(n: i64) { val a = [3]i64? { 1, null, 3 }\n val s = new stack [n]u8? { fill: null } }\n", [W0304, W0304]);
+  expectCodes("W0304 反例：[]? u8? 与 [][]? u8? 只在最内层元素上报 1 次", "fn f(a: []? u8?, b: [][]? u8?) {}\n", [W0304, W0304]);
+  expectCodes("W0304 反例：括号只包内层 [](i64, i64)?、[]([]u8)?", "fn f(a: [](i64, i64)?, b: []([]u8)?) {}\n", [W0304, W0304]);
+  expectCodes("W0304 近邻：[]? u8、([]u8)?、[3]? i64、[][]? u8 前缀 / 括号形不报", "fn f(a: []? u8, b: ([]u8)?, c: [3]? i64, d: [][]? u8) {}\n", []);
+  expectCodes("W0304 近邻：[](u8?)、[]((i64, i64)?)、[]? (u8?)、[]heap? Node 元素已写清不报", "fn f(a: [](u8?), b: []((i64, i64)?), c: []? (u8?), d: []heap? Node) {}\n", []);
+  expectCodes("E0105 针对性报文：[N]? T { … } 不是构造头（不级联 E0311 / E0314）", "fn f() { val a = [3]? i64 { 1, 2, 3 } }\n", ["E0105_JN_PARSE_ERROR"]);
 
   test("警告不计入 jenny check 退出码；错误照常退出 1", () => {
     const dir = mkdtempSync(join(tmpdir(), "jenny-wf-"));
@@ -600,6 +610,88 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
       status = (e as { status: number }).status;
     }
     assert.equal(status, 1, "含 E0107 时仍应退出 1");
+  });
+
+  // 台账 D94（P-27 附录 C #10 = B）：impl 实体键对可空无歧义——([]u8)? 与 [](u8?)、([3]i64)? 与 [3](i64?)、(fn() -> i64)? 与 fn() -> i64? 是不同的键
+  test("D94：implEntityKey 对可空无歧义（前缀包裹），同一类型的两种拼写同键", () => {
+    const keyOf = (target: string): string => {
+      const pr = parseTokens(lex(`module t\nimpl W<${target}> { pub fn f(self) -> i64 { return 0 } }\n`, "<k>").tokens, "<k>");
+      return implEntityKey(pr.file.items.find((i) => i.kind === "ImplDecl") as ImplDecl);
+    };
+    assert.notEqual(keyOf("([]u8)?"), keyOf("[](u8?)"));
+    assert.notEqual(keyOf("([3]i64)?"), keyOf("[3](i64?)"));
+    assert.notEqual(keyOf("(fn() -> i64)?"), keyOf("fn() -> i64?"));
+    assert.equal(keyOf("([]u8)?"), keyOf("[]? u8"), "前缀形与括号形是同一个类型");
+    assert.equal(keyOf("([3]i64)?"), keyOf("[3]? i64"));
+  });
+
+  test("D94：导入方看到 .jni 里不相交的特化块（mergePairedAst 不再因键碰撞误删）", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-d94-"));
+    const w = (rel: string, text: string): void => {
+      mkdirSync(dirname(join(dir, rel)), { recursive: true });
+      writeFileSync(join(dir, rel), text);
+    };
+    w("Tapestry.toml", '[package]\nname = "app"\n\n[dependencies]\nlib = { path = "lib" }\n');
+    w("lib/Tapestry.toml", '[package]\nname = "lib"\n\n[modules]\nb = { path = "b.jn", vis = "pub" }\n');
+    w("lib/mod.jni", "```jenny_decl\nmodule lib\n\npub import lib.b\n```\n");
+    w("lib/b.jni", "```jenny_decl\nmodule lib.b\n\npub struct W<T> { pub v: T }\n\nimpl W<([]u8)?> {\n  pub fn f(self) -> i64\n}\n\nimpl W<[](u8?)> {\n  pub fn h(self) -> i64\n}\n```\n");
+    w("lib/b.jn", "module lib.b\n\nimpl W<[](u8?)> {\n  pub fn h(self) -> i64 { return 7 }\n}\n");
+    w("app.jn", "module app\nimport lib.b\nfn t() -> i64 { val w: b.W<([]u8)?> = b.W { v: null }; return w.f() }\n");
+    const cli = join(here, "..", "..", "src", "jenny.ts");
+    const report = execFileSync(process.execPath, [cli, "check", join(dir, "app.jn"), "--ai-json"], { encoding: "utf8" });
+    assert.ok(!report.includes("E0339"), "起点上 .jni 的 W<([]u8)?> 块被误删，导入方报 E0339“没有方法 f”");
+  });
+
+  // 附录 C #3、#4：诊断里的类型显示按结合规则，不再把 ([]u8)? 与 [](u8?)、heap? P 与 heap P?、(fn) -> R)? 与 fn -> R? 拼成同一个串
+  test("P-27：诊断显示可空切片 / 数组前缀形，元素可空显示 [](T?)；heap? P 与可空函数类型各自区分", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-show-"));
+    const file = join(dir, "show.jn");
+    writeFileSync(file, [
+      "module show",
+      "struct P { v: i64 }",
+      "fn a(p: ([]u8)?) -> i64 { val x: i64 = p\n return x }",
+      "fn b(p: [](u8?)) -> i64 { val x: i64 = p\n return x }",
+      "fn c(p: heap? P) -> i64 { val x: i64 = p\n return x }",
+      "fn d(p: (fn(i64) -> i64)?) -> i64 { val x: i64 = p\n return x }",
+      "fn e(p: fn(i64) -> i64?) -> i64 { val x: i64 = p\n return x }",
+      "fn f(p: ([3]i64)?) -> i64 { val x: i64 = p\n return x }",
+      "fn g(p: [3](i64?)) -> i64 { val x: i64 = p\n return x }",
+      "",
+    ].join("\n"));
+    const cli = join(here, "..", "..", "src", "jenny.ts");
+    let out = "";
+    try {
+      out = execFileSync(process.execPath, [cli, "check", file, "--ai-json"], { encoding: "utf8" });
+    } catch (err) {
+      out = String((err as { stdout?: string }).stdout ?? "");
+    }
+    const msgs: string[] = JSON.parse(out).segments.flatMap((s: { diagnostics: { message: string }[] }) => s.diagnostics.map((d) => d.message));
+    for (const want of ["`[]? u8`", "`[](u8?)`", "`heap? P`", "`(fn(i64) -> i64)?`", "`fn(i64) -> i64?`", "`[3]? i64`", "`[3](i64?)`"]) {
+      assert.ok(msgs.some((m) => m.includes(want)), `诊断里应显示 ${want}：\n${msgs.join("\n")}`);
+    }
+  });
+
+  test("W0304 是警告：jenny check 退出码 0，且不阻断同文件里的语义错误（E0345 照报）", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-w0304-"));
+    const warnOnly = join(dir, "w0304.jn");
+    const withErr = join(dir, "w0304e.jn");
+    writeFileSync(warnOnly, "module w0304\nfn f(a: []u8?) -> i64 { return 0 }\n");
+    writeFileSync(withErr, "module w0304e\nfn f(p: []u8) -> i64 { val o: []u8? = p\n return 0 }\n");
+    const cli = join(here, "..", "..", "src", "jenny.ts");
+    const report = JSON.parse(execFileSync(process.execPath, [cli, "check", warnOnly, "--ai-json"], { encoding: "utf8" }));
+    assert.equal(report.warningCount, 1);
+    assert.equal(report.errorCount, 0);
+    let out = "";
+    let status = 0;
+    try {
+      execFileSync(process.execPath, [cli, "check", withErr, "--ai-json"], { encoding: "utf8" });
+    } catch (e) {
+      status = (e as { status: number }).status;
+      out = String((e as { stdout?: string }).stdout ?? "");
+    }
+    assert.equal(status, 1, "含 E0345 时退出 1");
+    const rep2 = JSON.parse(out);
+    assert.ok(rep2.warningCount >= 1 && rep2.errorCount >= 1, "警告与错误同时给出");
   });
 }
 

@@ -51,7 +51,8 @@ import {
   type SyntaxFeature,
 } from "../syntax/feature.ts";
 import { features } from "../syntax/index.gen.ts";
-import { E0101, E0102, E0103, E0110, E0112, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0110, FIX_E0112, FIX_E0223, parseErrorCode } from "./forbid.ts";
+import { E0101, E0102, E0103, E0110, E0112, E0223, FIX_E0101, FIX_E0102, FIX_E0103, FIX_E0105_NULLABLE_HEAD, FIX_E0110, FIX_E0112, FIX_E0223, W0304, parseErrorCode } from "./forbid.ts";
+import { printType } from "./ast_printer.ts";
 import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 
 // ---------------------------------------------------------------------------
@@ -195,6 +196,30 @@ export class Parser {
   /** 记下一条 E0105 解析错误并继续解析（旧写法迁移提示等可局部恢复的情形，避免连锁报错）。 */
   noteParseError(message: string, fixRecipe: string, span: SourceSpan): void {
     this.diagnostics.push({ code: parseErrorCode(this.file), message, fixRecipe, span });
+  }
+  /**
+   * P-27 NS-4：由后缀产生式 `TypeExpr = BaseType "?"` 直接产出的类型节点（解析期集合，不往语法树加标记）。
+   * 分组 `(T?)` 返回的是新节点、前缀可空（`[]? T`、`heap? T`）不经后缀分支，天然不在集合里；试探回溯时诊断随 `reset` 一起撤回。
+   */
+  private readonly postfixNullable = new WeakSet<object>();
+  /**
+   * P-27 NS-4：切片 / 定长数组 / 数组构造头的直接元素由后缀 `?` 直接产出时报 W0304（含义不变，仍是元素可空）。
+   * `head` 是 `[]` 或 `[N]`；`elem` 是已解析的元素；诊断落在元素类型上。
+   */
+  warnBareNullableElem(head: string, elem: TypeExpr, whole = false): void {
+    if (!this.postfixNullable.has(elem)) return;
+    const what = head === "[]" ? "切片" : "定长数组";
+    const bare: TypeExpr = head === "[]" ? { kind: "TypeSlice", elem, span: elem.span } : { kind: "TypeArray", len: head.slice(1, -1), elem, span: elem.span };
+    // `whole`：`[]? T?`——整体可空、元素也可空，规范写法保留整体的 `?`（`[]? (T?)`）
+    const canonical = printType(whole ? { kind: "TypeNullable", inner: bare, span: elem.span } : bare);
+    this.note(
+      W0304,
+      whole
+        ? `这里的 \`?\` 属于元素：这是整体可空、元素也可空的${what} \`${canonical}\``
+        : `这里的 \`?\` 属于元素：这是元素可空的${what} \`${canonical}\`，不是可空的${what} \`${head}? T\``,
+      `这个写法等价于 \`${canonical}\`，请明确写成 \`${canonical}\`，以免和 \`${head}? T\` 混淆；要可空的${what}写 \`${head}? T\`。`,
+      elem.span,
+    );
   }
   /** 记下一条禁用语法并继续解析。不抛，避免把 E0101–E0103 淹没在连锁 E0105 里。 */
   note(code: string, message: string, fixRecipe: string, span: SourceSpan): void {
@@ -626,6 +651,7 @@ export class Parser {
     if (this.at("?")) {
       const q = this.next();
       out = { kind: "TypeNullable", inner: base, span: mergeSpans(base.span, q.span) };
+      this.postfixNullable.add(out); // P-27：后缀产生式直接产出的节点
     }
     if (!allowPipeAfter && this.at("|")) {
       let endSpan = out.span;
@@ -661,20 +687,27 @@ export class Parser {
     // "[" Expr "]" TypeExpr / "[" "]" TypeExpr
     if (tok.value === "[") {
       this.next();
+      // P-27 NS-1 / NS-2：`[]? T` ≡ `([]T)?`、`[N]? T` ≡ `([N]T)?`——`?` 紧跟构造器，与 `heap? T` 同构（整体可空）
+      const wrapQ = (t: TypeExpr, q: boolean): TypeExpr => (q ? { kind: "TypeNullable", inner: t, span: t.span } : t);
       if (this.at("]")) {
         this.next();
+        const q = this.at("?") ? (this.next(), true) : false;
         const elem = this.parseTypeExpr();
-        return { kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) };
+        this.warnBareNullableElem("[]", elem, q);
+        return wrapQ({ kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) }, q);
       }
       const lenTok = this.peek();
       const lenExpr = this.parseExpr(0);
       this.expect("]");
+      const q = this.at("?") ? (this.next(), true) : false;
       const elem = this.parseTypeExpr();
+      const lenSrc = lenExpr.kind === "LiteralExpr" ? lenExpr.value : lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
+      this.warnBareNullableElem(`[${lenSrc}]`, elem, q);
       if (lenExpr.kind === "LiteralExpr" && lenExpr.litKind === "int") {
-        return { kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) };
+        return wrapQ({ kind: "TypeArray", len: lenExpr.value, elem, span: mergeSpans(tok.span, elem.span) }, q);
       }
       const rawLen = lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
-      return { kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) };
+      return wrapQ({ kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) }, q);
     }
     // "(" [TypeExpr {"," TypeExpr}] ")"
     if (tok.value === "(") {

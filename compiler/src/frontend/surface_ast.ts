@@ -79,7 +79,7 @@ export function implEntityKey(d: ImplDecl): string {
         });
         return segs.join(".");
       }
-      case "TypeNullable": return `${ser(t.inner)}?`;
+      case "TypeNullable": return `?(${ser(t.inner)})`; // 台账 D94：前缀包裹，`([]u8)?` 与 `[](u8?)` 不再拼成同一个串
       case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""}${t.brand !== null ? `('${t.brand})` : ""} ${ser(t.inner)}`;
       case "TypeBrand": return `'${t.name}`;
       case "TypeConstArg": return `#${serAny(t.expr)}`;

@@ -94,15 +94,26 @@ function printTypeName(t: TypeName): string {
   return t.path.map((seg, i) => (t.segArgs[i].length > 0 ? `${seg}<${t.segArgs[i].map(printType).join(", ")}>` : seg)).join(".");
 }
 
+/**
+ * 切片 / 数组元素的打印（P-27 NS-7）：元素是可空、且打印出来以后缀 `?` 结尾时加一层分组括号（`[](i64?)`、`[]((fn(i64) -> i64)?)`），
+ * 否则重新解析会把 `?` 当成元素的后缀产出而报 W0304；`heap? T`、`[]? T` 这类前缀形元素不加（`[]heap? Node`、`[][]? u8`）。
+ */
+function printElem(e: TypeExpr): string {
+  const s = printType(e);
+  return e.kind === "TypeNullable" && s.endsWith("?") ? `(${s})` : s;
+}
+
 export function printType(t: TypeExpr): string {
   switch (t.kind) {
     case "TypeName":
       return printTypeName(t);
     case "TypeNullable":
-      // ? 挂紧邻的完整引用构造器（P3）：heap? T。切片、数组、函数类型的元素 / 返回类型贪婪吸收后面的 `?`（`[]i64?` 是
-      // 可空元素的切片），整体可空须加括号；`T??` 解析不出来，写 `(T?)?`（台账 D26）
+      // ? 挂紧邻的完整引用构造器（P3）：heap? T；可空切片 / 数组同构，写前缀形 []? T / [N]? T（P-27 NS-1 / NS-2 / NS-7）。
+      // 函数类型的返回类型贪婪吸收后面的 `?`，整体可空须加括号；`T??` 解析不出来，写 `(T?)?`（台账 D26）
       if (t.inner.kind === "TypeRef") return `${printRefHead(t.inner)}? ${printType(t.inner.inner)}`;
-      if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeSlice" || t.inner.kind === "TypeArray" || t.inner.kind === "TypeNullable") {
+      if (t.inner.kind === "TypeSlice") return `[]? ${printElem(t.inner.elem)}`;
+      if (t.inner.kind === "TypeArray") return `[${t.inner.lenExpr !== undefined ? printExpr(t.inner.lenExpr, 0, "") : t.inner.len}]? ${printElem(t.inner.elem)}`;
+      if (t.inner.kind === "TypeFn" || t.inner.kind === "TypeNullable") {
         return `(${printType(t.inner)})?`;
       }
       return `${printType(t.inner)}?`;
@@ -113,9 +124,9 @@ export function printType(t: TypeExpr): string {
     case "TypeConstArg":
       return t.expr.kind === "LiteralExpr" ? t.expr.value : `(${printExpr(t.expr, 0, "")})`;
     case "TypeArray":
-      return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printType(t.elem)}`;
+      return `[${t.lenExpr !== undefined ? printExpr(t.lenExpr, 0, "") : t.len}]${printElem(t.elem)}`;
     case "TypeSlice":
-      return `[]${printType(t.elem)}`;
+      return `[]${printElem(t.elem)}`;
     case "TypeDyn":
       return `${t.mode !== null ? "mut " : ""}dyn ${printTypeName(t.target)}`;
     case "TypeTuple":

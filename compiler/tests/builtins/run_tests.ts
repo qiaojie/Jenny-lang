@@ -850,7 +850,8 @@ enum E { P(u8, u64, u8), Q }
   assert.equal(off("G", ctx64, [ty("gc Other")]), "inner@0 n@8");
   assert.equal(off("G", ctx64, [ty("i64")]), "n@0 inner@8");
   // 可空空位：字符串族与切片 2P 零膨胀，char 4B 零膨胀（core/01 §6）
-  for (const t of ["String?", "str?", "literal?", "[]i64?"]) assert.deepEqual(evalLayout(ty(t), ctx64), { size: 16, align: 8 }, t);
+  // 可空切片写 `[]? i64`（P-27；原先这里写的 `[]i64?` 是元素可空的切片，测的不是可空切片的空位）；元素可空的切片另列，同样 16B
+  for (const t of ["String?", "str?", "literal?", "[]? i64", "[](i64?)"]) assert.deepEqual(evalLayout(ty(t), ctx64), { size: 16, align: 8 }, t);
   assert.deepEqual(evalLayout(ty("String?"), ctx32), { size: 8, align: 4 });
   assert.deepEqual(evalLayout(ty("char?"), ctx64), { size: 4, align: 4 });
   assert.deepEqual(evalLayout(ty("i64?"), ctx64), { size: 16, align: 8 });

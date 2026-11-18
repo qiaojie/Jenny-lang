@@ -10,7 +10,7 @@ import { makeSpan, mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type { Token } from "../../frontend/lexer.ts";
 import type { ConstructHead, Expr, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
-import { E0110, E0223, FIX_E0110, FIX_E0223 } from "../../frontend/forbid.ts";
+import { E0110, E0223, FIX_E0105_NULLABLE_HEAD, FIX_E0110, FIX_E0223 } from "../../frontend/forbid.ts";
 import { binaryLed, NUD_IDENT, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
 
 /** §1.5 第 3~13 级中缀（is→patterns、??→errors_propagation、|>→pipeline） */
@@ -170,10 +170,17 @@ export const feature: SyntaxFeature = {
           const mark = p.mark();
           try {
             p.next();
+            const lenTok = p.peek();
             const len = p.parseExpr(0);
             p.expect("]");
+            // P-27 NS-6：构造头命名被构造的值，不接受 `?`；`[N]? T { … }` 不是构造头——针对性 E0105，按去掉 `?` 的构造头继续（不再级联 E0311 / E0314）
+            const q = p.at("?") ? p.next() : null;
             const elem = p.parseTypeExpr();
-            if (p.at("{")) return finishConstruct(p, { kind: "ArrayHead", len, elem, span: mergeSpans(tok.span, elem.span) });
+            if (p.at("{")) {
+              if (q !== null) p.noteParseError("构造头不能是可空类型：`[N]? T { … }` 不是构造头", FIX_E0105_NULLABLE_HEAD, q.span);
+              else p.warnBareNullableElem(`[${len.kind === "LiteralExpr" ? len.value : len.kind === "IdentExpr" ? len.name : lenTok.value}]`, elem); // P-27 NS-4：构造头里的元素同报 W0304
+              return finishConstruct(p, { kind: "ArrayHead", len, elem, span: mergeSpans(tok.span, elem.span) });
+            }
           } catch {
             // 不是数组构造头：回溯
           }

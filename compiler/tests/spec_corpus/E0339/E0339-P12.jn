@@ -18,7 +18,7 @@ fn good() {
   assert(p < q)
   val s: [2]S = [2]S { S { a: 1 }, S { a: 2 } }
   assert(s == s)
-  val n: [2]i64? = [2]i64? { 1, null }
+  val n: [2](i64?) = [2](i64?) { 1, null }
   assert(n == n)
   val x: ([2]i64, i64) = (a, 5)
   val y: ([2]i64, i64) = (b, 5)

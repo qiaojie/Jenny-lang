@@ -17,6 +17,7 @@ export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0113 = "E0113_PIPE_MULTIPLE_PLACEHOLDERS";
 export const E0114 = "E0114_BLUEPRINT_SIGNATURE_MISMATCH";
 export const E0223 = "E0223_OWN_REPEATED";
+export const W0304 = "W0304_AMBIGUOUS_NULLABLE_ELEMENT";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
 
 export const FIX_E0101 = "删掉 `&` / `&mut`。只读借用直接写类型或 self，要改就写 mut。";
@@ -27,6 +28,9 @@ export const FIX_E0105 = "按这条诊断补上缺失的记号，或删掉非法
 export const FIX_E0107 = "可空写 T?，失败写 T ! E。不要写 Option 或 Result。";
 export const FIX_E0110 = "路径分隔符已统一为 `.`：把 `::` 改成 `.`（如 `RingError.Full`、`import std.io.{read}`）。";
 export const FIX_E0111 = "释放写成语句 `drop x`，不要写 `drop(x)`。";
+/** W0304 的修复句按实际写法生成（rd_parser 的 warnBareNullableElem）；这里只放通用部分 */
+export const FIX_W0304 = "元素可空写 [](T?)（数组 [N](T?)）；要可空的切片写 []? T（数组 [N]? T）。";
+export const FIX_E0105_NULLABLE_HEAD = "数组构造头命名的是被构造的值，不能是可空类型：去掉 `?`，写 [N]T { … }。";
 export const FIX_E0112 = "属性以 next/09 属性登记表为准：检查拼写、附着位置（函数 / 结构体 / static 声明）与参数形态。";
 export const FIX_E0113 = "每个管道右侧至多一个 `_` 占位：删去多余的 `_`，左端值只注入一个实参位。";
 export const FIX_E0223 = "`own` 只写一次。";

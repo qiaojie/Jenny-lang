@@ -151,6 +151,7 @@
 | `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
 | `E0331_REDUNDANT_ARENA_NULLABLE` | 错误 | `arena? T` / `arena(mut)? T`：不带品牌的 arena 指针已内建 null（next/04 §4.1），再叠加 Option 冗余 | 写 `arena T`；带品牌的指针才写 `arena('a)? T` |
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
+| `W0304_AMBIGUOUS_NULLABLE_ELEMENT` | 警告 | 切片 / 定长数组 / 数组构造头（含 `new stack` 的操作数）的直接元素由后缀产生式 `TypeExpr = BaseType "?"` 直接产出：`[]u8?`、`[3]i64?`、`[3]i64? { … }`、`[]([]u8)?`、`[]? u8?`（P-27 NS-4；括号包住 `T?`——`[](u8?)`——或由前缀 `?`——`[]? u8`、`heap? T`——产出的不报；别名展开与泛型代入得到的类型不是源码，不报）。含义不变，仍是元素可空；**`@safe` 不可消**（改写法即可消，不属“编译器证不出”） | 元素可空写 `[](T?)`，可空的切片写 `[]? T`（数组同理 `[N](T?)` / `[N]? T`） |
 
 - **构造器参数表**的取值与顺序错误（`heap(weak) T`、`gc(mut) T`、`shared(weak, mutex) T`、`shared(mutex, rwlock) T`）在解析阶段报针对性 `E0105`：`weak` 只用于 `gc` / `shared` 且在 `shared` 中固定尾置。
 - **不在本节**：`shared(mode) T` 的前提（next/02 §5.1 判定表第 7 行：按模式要求 `Send(T)` 或 `Send(T) ∧ Sync(T)`）需要具名类型解析与谓词推导，随 C3 之后的类型检查器落地。（`heap gc T` 一类直接嵌套已由 §1.7.1 结构规则禁止。）
@@ -626,8 +627,8 @@ TypeUnionBound  = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;
 TypeExpr        = BaseType , [ "?" ] ;
 BaseType        = ScalarType
                 | RefCtor , [ "?" ] , TypeExpr                        (* 存储/引用构造器（命名统一提案）：内层 TypeExpr 贪婪吸收 ?——heap T? 解析为 heap 套 T?（语义层禁止，E0304，§1.7.1 第 1 条），heap? T = Option<heap T>；heap dyn / heap fn 与 heap 以外的构造器 deferred *)
-                | "[" , Expr , "]" , TypeExpr                         (* 定长栈数组 [N]T：长度位支持编译期常量表达式 Expr，如 [4]i32、[N]T、[2 + 2]i32 *)
-                | "[" , "]" , TypeExpr                                (* 切片视图 []T *)
+                | "[" , Expr , "]" , [ "?" ] , TypeExpr               (* 定长栈数组 [N]T：长度位支持编译期常量表达式 Expr，如 [4]i32、[N]T、[2 + 2]i32；[N]? T ≡ ([N]T)? 是可空数组（P-27 NS-2）；元素由后缀 ? 直接产出时报 W0304（NS-4，§1.7） *)
+                | "[" , "]" , [ "?" ] , TypeExpr                      (* 切片视图 []T；[]? T ≡ ([]T)? 是可空切片，与 heap? T 同构（P-27 NS-1）；[]T? 的 ? 属于元素，等价 [](T?)，元素由后缀 ? 直接产出时报 W0304（NS-4，§1.7） *)
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)
                 | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
                 | "fn" , "(" , [ FnTypeParam , { "," , FnTypeParam } ] , ")" , "->" , ReturnSpec (* 栈闭包接口类型；参数可带模式 fn(mut T)（2026-10-25 1C G2） *)
@@ -746,7 +747,7 @@ ConstructHead   = TypePath                               (* struct / 变体记�
 ConstructableScalar = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
                 | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
                 | "f16" | "f32" | "f64" | "bool" | "char" ;   (* 不含 literal / str / String / void / never，E0315 *)
-ArrayHead       = "[" , Expr , "]" , TypeExpr ;          (* 长度须为编译期常量；仅 new stack 操作数可为运行期值 *)
+ArrayHead       = "[" , Expr , "]" , TypeExpr ;          (* 长度须为编译期常量；仅 new stack 操作数可为运行期值；构造头命名被构造的值，不接受 ?——[N]? T { … } 不是构造头，解析器报 E0105（P-27 NS-6） *)
 InitList        = FieldInit , { "," , FieldInit }
                 | PosInit , { "," , PosInit }
                 | "fill" , ":" , Expr ;                  (* 按构造头种类在语义阶段解释 *)

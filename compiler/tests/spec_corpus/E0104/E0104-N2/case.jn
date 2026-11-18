@@ -1,0 +1,11 @@
+// case: E0104-N2
+// spec: surface/02 §1（台账 D94，P-27 附录 C #10 = B）：impl 实体键对可空的序列化无歧义——.jni 声明 impl W<([]u8)?>.f（可空切片），.jn 只实现 impl W<[](u8?)>.f（元素可空的切片）是两个不同的 impl，蓝图里的 f 在 .jn 里没有函数体，报 E0104（起点上键碰撞，零诊断放行，jrt 报 illtyped）
+// expect: E0104
+// mode: run
+// milestone: M5
+// exec: skip 报 E0104 的反例，不执行
+
+module case
+impl W<[](u8?)> {
+  pub fn f(self) -> i64 { return 42 }
+}

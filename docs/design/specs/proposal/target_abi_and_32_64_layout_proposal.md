@@ -135,7 +135,7 @@ $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 
    * 若为带载荷枚举（ADT），布局为 `{ tag: D, pad, payload: union }`（为了減少填充，若 $\text{alignof}(\text{payload}) > \text{sizeof}(D)$，按默认重排规则可将 `payload` 置于偏移 `0`、`tag` 置于末尾或嵌入变体头部空隙）。
 2. **`T?`（`Option<T>`）空位编码表（参数化字宽版）**：
    * **指针零值空位（大小 = $1P$，零膨胀）**：`heap? T`、`gc? T`、`shared? T`、`raw? T`、`raw(mut)? T`、函数指针 `fn(...)?`；
-   * **胖引用零指针空位（大小 = $2P$，零膨胀）**：`str?`、`literal?`、`String?`（注：2026-10-30 M-S1 删去 SSO 后，`String` 的 `ptr` 恒非空，故 **`String?` 正式升级为以 `ptr == 0x0` 作空位编码，保持 $2P$（64 位 16B / 32 位 8B）零膨胀**，消除旧版 24B 宽带标签开销！）、`[]T?`（`dyn P?` 报 `E0302`；擦除胖指针的可空形式只有 `heap? dyn` / `gc? dyn`）；
+   * **胖引用零指针空位（大小 = $2P$，零膨胀）**：`str?`、`literal?`、`String?`（注：2026-10-30 M-S1 删去 SSO 后，`String` 的 `ptr` 恒非空，故 **`String?` 正式升级为以 `ptr == 0x0` 作空位编码，保持 $2P$（64 位 16B / 32 位 8B）零膨胀**，消除旧版 24B 宽带标签开销！）、`[]? T`（可空切片；2026-11-12 P-27 更正：此处原写 `[]T?`，按文法那是元素可空的切片 `[](T?)`，本身就是 $2P$，并非可空切片的空位，`dyn P?` 报 `E0302`；擦除胖指针的可空形式只有 `heap? dyn` / `gc? dyn`）；
    * **句柄全一空位（大小不变，零膨胀）**：`handle(own)? T`（`8B`，`idx == u32.MAX`，见 P-20）、`arena? T` / `arena('a)? T`（`idx == u32.MAX`）；
    * **非法位模式空位（大小不变，零膨胀）**：`bool?`（`1B`，`0x02` 为 `null`）、`char?`（`4B`，`0x110000` 为 `null`，因合法 Unicode 标量值 $\le \text{0x10FFFF}$）、有限 `enum?`（取最大变体序号 + 1 为 `null`）；
    * **满位宽值（带外标签）**：`i8?`..`i64?`、`u8?`..`u64?`、`f32?`/`f64?`、无空位 `struct?`，布局为 `{ val: T, has_val: bool }`（按 $\text{alignof}(T)$ 对齐拓宽）。

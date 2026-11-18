@@ -134,4 +134,12 @@ test("compareExports：篡改语义项 / 增删段 / 缺文件均被检出并点
   assert.ok(compareExports(base, diagShift)[0].includes("诊断数 2 → 3"));
 });
 
+test("P-27：[]? T 与 ([]T)?、[N]? T 与 ([N]T)? 的语义项相同（只是同一类型的另一种拼写）；[](T?) 是另一个项", () => {
+  assert.equal(termOf("[]? u8"), termOf("([]u8)?"));
+  assert.equal(termOf("[3]? i64"), termOf("([3]i64)?"));
+  assert.equal(termOf("[][]? u8"), termOf("[](([]u8)?)"));
+  assert.notEqual(termOf("[]? u8"), termOf("[](u8?)"));
+  assert.notEqual(termOf("[3]? i64"), termOf("[3](i64?)"));
+});
+
 console.log(`\n${passed} 个自检用例全部通过。`);

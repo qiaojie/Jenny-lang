@@ -6502,6 +6502,11 @@ export function checkDeclRules(
   function isScalarLike(t: TypeExpr): boolean {
     return t.kind === "TypeName" && (SCALARS.has(nomName(t)) || STR_NAMES.has(nomName(t)));
   }
+  /** P-27 NS-7：元素可空且显示以后缀 `?` 结尾时加一层分组括号（`[](i64?)`），前缀形元素不加（`[]heap? Node`、`[][]? u8`），与 ast_printer 的 printElem 对偶 */
+  function showElem(e: TypeExpr): string {
+    const s = showType(e);
+    return e.kind === "TypeNullable" && s.endsWith("?") ? `(${s})` : s;
+  }
   function showType(t: TypeExpr | null): string {
     if (t === null) return "?";
     switch (t.kind) {
@@ -6519,13 +6524,21 @@ export function checkDeclRules(
         };
         return `${displayName(nomName(t))}<${args.map(showArg).join(", ")}>`;
       }
-      case "TypeNullable": return `${showType(t.inner)}?`;
+      case "TypeNullable": {
+        // P-27 NS-7 / 附录 C #3、#4：可空按结合规则显示——`?` 紧跟构造器：`heap? P`、`[]? T`、`[N]? T`；函数类型与双重可空整体加括号
+        const x = t.inner;
+        if (x.kind === "TypeRef") return `${x.ctor}? ${showType(x.inner)}`;
+        if (x.kind === "TypeSlice") return `[]? ${showElem(x.elem)}`;
+        if (x.kind === "TypeArray") return `[${x.len === "" ? "_" : x.len}]? ${showElem(x.elem)}`;
+        if (x.kind === "TypeFn" || x.kind === "TypeNullable") return `(${showType(x)})?`;
+        return `${showType(x)}?`;
+      }
       case "TypeResult": {
         const en = errorNamesOf(t.error);
         return `${showType(t.ok)} ! ${en === "any" ? "AnyError" : en.length === 1 ? displayName(en[0]!) : `(${en.map(displayName).join(" | ")})`}`;
       }
-      case "TypeSlice": return `[]${showType(t.elem)}`;
-      case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showType(t.elem)}`;
+      case "TypeSlice": return `[]${showElem(t.elem)}`;
+      case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showElem(t.elem)}`;
       case "TypeRef": return `${t.ctor} ${showType(t.inner)}`;
       case "TypeTuple": return `(${t.items.map(showType).join(", ")})`;
       case "TypeFn": return `fn(${t.params.map(showType).join(", ")}) -> ${showType(t.ret.type)}`;

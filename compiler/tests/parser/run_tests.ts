@@ -421,25 +421,43 @@ test("CLI：非法文件退出码 1，--ai-json 诊断带映射后 span", () => 
   assert.ok(report.segments[0].diagnostics[0].span.startLine >= 1);
 });
 
-test("打印器往返（台账 D26）：类型打印后再解析得到同一个 AST——可空切片 / 数组 / fn 要加括号，`[]i64?` 是可空元素的切片", () => {
-  const types = [
-    "([]i64)?", "[]i64?", "([3]u8)?", "[3]u8?", "(fn(i64) -> i64)?", "fn(i64?) -> i64?", "([]i64?)?", "(i64?)?",
-    "heap? Node", "heap Node?", "heap ([]i64)?", "[]heap? Node", "([](i64?))?", "(i64, bool?)?", "dyn Show?", "Vec<([]u8)?>",
-    "[]([]u8)?", "([][]u8)?", "[3]([]u8)?", "(Vec<i64>)?",
+test("打印器往返（台账 D26，P-27）：类型打印后再解析得到同一个 AST；裸写的 []T? 首次解析报 W0304（按产生式次数），打印出来的写法再解析零诊断", () => {
+  // [类型写法, 首次解析的 W0304 次数]：次数按 P-27 NS-4 的产生式口径——元素由后缀 ? 直接产出才报，括号包住 T? 或前缀 []? 产出的不报
+  const types: readonly (readonly [string, number])[] = [
+    ["([]i64)?", 0], ["[]i64?", 1], ["([3]u8)?", 0], ["[3]u8?", 1], ["(fn(i64) -> i64)?", 0], ["fn(i64?) -> i64?", 0], ["([]i64?)?", 1], ["(i64?)?", 0],
+    ["heap? Node", 0], ["heap Node?", 0], ["heap ([]i64)?", 0], ["[]heap? Node", 0], ["([](i64?))?", 0], ["(i64, bool?)?", 0], ["dyn Show?", 0], ["Vec<([]u8)?>", 0],
+    ["[]([]u8)?", 1], ["([][]u8)?", 0], ["[3]([]u8)?", 1], ["(Vec<i64>)?", 0],
+    // P-27 新写法与组合
+    ["[]? i64", 0], ["[3]? u8", 0], ["[][]? u8", 0], ["[]? []u8", 0], ["[]? i64?", 1], ["[][]? u8?", 1], ["[]? (u8?)", 0], ["[][]? (u8?)", 0],
+    ["[](i64, i64)?", 1], ["[]((i64, i64)?)", 0], ["[](([]u8)?)", 0], ["[]((fn(i64) -> i64)?)", 0], ["[](fn(i64) -> i64)?", 1], ["[](i64?)", 0], ["[3](i64?)", 0],
   ];
-  for (const ty of types) {
+  for (const [ty, warns] of types) {
     const src = M(`fn f(a: ${ty}) {}`);
     const first = parse(src, "<rt1>");
-    assert.deepEqual(first.diagnostics, [], `${ty}：${fmtDiags(first.diagnostics)}`);
+    assert.deepEqual(first.diagnostics.filter((d) => d.code !== "W0304_AMBIGUOUS_NULLABLE_ELEMENT"), [], `${ty}：${fmtDiags(first.diagnostics)}`);
+    assert.equal(first.diagnostics.length, warns, `${ty}：W0304 应 ${warns} 次：${fmtDiags(first.diagnostics)}`);
     const printed = printModule(first.ast);
     const second = parse(printed, "<rt2>");
     assert.deepEqual(second.diagnostics, [], `${ty} 打印成 ${printed}：${fmtDiags(second.diagnostics)}`);
     assert.ok(astEquivalent(first.ast, second.ast), `${ty} 往返后 AST 不同：打印成\n${printed}`);
   }
-  // 打印结果要保留括号：可空切片不能退化成"切片里的可空元素"
+  // 打印结果：可空切片 / 数组显示前缀形（与 heap? T 同构），元素可空显示 [](T?)；不能退化成另一个类型
   const printedOf = (ty: string): string => printModule(parse(M(`fn f(a: ${ty}) {}`), "<p>").ast);
-  assert.ok(printedOf("([]i64)?").includes("a: ([]i64)?"), printedOf("([]i64)?"));
-  assert.ok(printedOf("[]i64?").includes("a: []i64?"), printedOf("[]i64?"));
+  const shows: readonly (readonly [string, string])[] = [
+    ["([]i64)?", "a: []? i64"], ["[]? i64", "a: []? i64"], ["[]i64?", "a: [](i64?)"], ["([3]u8)?", "a: [3]? u8"], ["[3]u8?", "a: [3](u8?)"],
+    ["[]([]u8)?", "a: [][]? u8"], ["[][]? u8?", "a: [][]? (u8?)"], ["[](fn(i64) -> i64)?", "a: []((fn(i64) -> i64)?)"], ["[]heap? Node", "a: []heap? Node"],
+    ["[](i64, i64)?", "a: []((i64, i64)?)"],
+  ];
+  for (const [ty, want] of shows) assert.ok(printedOf(ty).includes(want), `${ty} 应打印成 ${want}：${printedOf(ty)}`);
+  // 前缀可空与括号可空是同一棵语法树（`[]? T` 不加语法树标记）
+  assert.ok(astEquivalent(parse(M("fn f(a: []? i64) {}"), "<a>").ast, parse(M("fn f(a: ([]i64)?) {}"), "<b>").ast));
+  assert.ok(astEquivalent(parse(M("fn f(a: [3]? u8) {}"), "<a>").ast, parse(M("fn f(a: ([3]u8)?) {}"), "<b>").ast));
+  // 数组构造头不接受 ?：[N]? T { … } 给针对性 E0105，不级联
+  const head = parse(M("fn f() { val a = [3]? i64 { 1, 2, 3 } }"), "<h>").diagnostics.map((d) => d.code);
+  assert.deepEqual(head, ["E0105_JN_PARSE_ERROR"], `构造头可空：${head.join(",")}`);
+  // 构造头里元素由后缀 ? 直接产出同报 W0304；new stack 的操作数同
+  const bare = parse(M("fn f(n: i64) { val a = [3]i64? { 1, null, 3 }\n val s = new stack [n]u8? { fill: null } }"), "<n>").diagnostics.map((d) => d.code);
+  assert.deepEqual(bare, ["W0304_AMBIGUOUS_NULLABLE_ELEMENT", "W0304_AMBIGUOUS_NULLABLE_ELEMENT"], `构造头：${bare.join(",")}`);
 });
 
 console.log(`\n${passed} 个自检用例全部通过。`);

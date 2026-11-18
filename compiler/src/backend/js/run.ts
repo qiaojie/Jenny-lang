@@ -85,6 +85,8 @@ export function parseSource(text: string, file: string): Parsed {
     const lx = lex(code, file);
     const pr = parseTokens(lx.tokens, file);
     for (const d of [...lx.diagnostics, ...pr.diagnostics]) {
+      // 解析阶段的警告（W 码，如 W0304）不阻断：与 jenny check 一致，只有错误才算“解析失败”（P-27 触点 14：免得每条新的表面警告都要改探针）
+      if ((d as { code?: string }).code?.startsWith("W") === true) continue;
       parseErrors.push(`${file}:${d.span.startLine} ${d.message}`);
     }
     inputs.push({ file, ast: pr.file, fenceKind: seg.fenceKind });

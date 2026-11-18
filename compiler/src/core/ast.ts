@@ -252,53 +252,6 @@ export function hasTypeArgs(t: TypeName): boolean {
   return t.segArgs.some((a) => a.length > 0);
 }
 
-/**
- * impl 实体键（P-24：.jni/.jn 配对、蓝图覆盖与跨层 impl 定位都按 impl 实体，不只按类型头）。
- * 已声明的 impl 形参按位置归一为 `?i`（形参改名后仍同键），其余名字按字面序列化。
- * `impl<T> W<T>` → `|W<?0>`；`impl<T> Tr for W<T>` → `Tr|W<?0>`；`impl W<i32>` → `|W<i32>`。
- */
-export function implEntityKey(d: ImplDecl): string {
-  const idx = new Map(d.typeParams.map((tp, i) => [tp.name, `?${i}`] as const));
-  const serAny = (x: unknown): string => {
-    if (x === null || x === undefined) return "";
-    if (typeof x !== "object") return String(x);
-    if (Array.isArray(x)) return x.map(serAny).join(",");
-    const o = x as Record<string, unknown>;
-    if (o.kind === "IdentExpr" && typeof o.name === "string") return idx.get(o.name) ?? o.name;
-    return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k])}`).join(",")}}`;
-  };
-  const ser = (t: TypeExpr): string => {
-    switch (t.kind) {
-      case "TypeName": {
-        if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
-          const p = idx.get(t.path[0]);
-          if (p !== undefined) return p;
-        }
-        const segs = t.path.map((s, i) => {
-          const args = t.segArgs[i] ?? [];
-          return args.length === 0 ? s : `${s}<${args.map(ser).join(",")}>`;
-        });
-        return segs.join(".");
-      }
-      case "TypeNullable": return `${ser(t.inner)}?`;
-      case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""}${t.brand !== null ? `('${t.brand})` : ""} ${ser(t.inner)}`;
-      case "TypeBrand": return `'${t.name}`;
-      case "TypeConstArg": return `#${serAny(t.expr)}`;
-      case "TypeArray": {
-        const lenId = t.lenExpr === undefined ? null : t.lenExpr.kind === "IdentExpr" ? t.lenExpr.name : null;
-        const len = lenId !== null ? (idx.get(lenId) ?? lenId) : t.lenExpr !== undefined ? `#${serAny(t.lenExpr)}` : t.len;
-        return `[${len}]${ser(t.elem)}`;
-      }
-      case "TypeSlice": return `[]${ser(t.elem)}`;
-      case "TypeDyn": return `dyn ${t.target.path.join(".")}`;
-      case "TypeTuple": return `(${t.items.map(ser).join(",")})`;
-      case "TypeFn": return `fn(${t.params.map(ser).join(",")})->${ser(t.ret.type)}`;
-      case "TypeResult": return `${ser(t.ok)}!${serAny(t.error)}`;
-    }
-  };
-  const trait = d.forType !== null ? ser(d.target) : "";
-  return `${trait}|${ser(d.forType ?? d.target)}`;
-}
 export interface TypeNullable extends Node {
   readonly kind: "TypeNullable";
   readonly inner: TypeExpr; // T?

@@ -5,8 +5,8 @@
 // milestone: M3
 
 fn good() {
-  val a: [2]i64? = [2]i64? { fill: null }
+  val a: [2](i64?) = [2](i64?) { fill: null }
   assert(a[0] == null)
-  val b: [2]i64? = [2]i64? { fill: 5 }
+  val b: [2](i64?) = [2](i64?) { fill: 5 }
   assert(b[1] == 5)
 }
