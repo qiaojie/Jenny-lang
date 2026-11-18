@@ -1,0 +1,8 @@
+trait Addable { @operator("+") fn add(own self, o: Self) -> Self }
+struct B { s: String }
+impl Addable for B { fn add(own self, o: B) -> B { return o } }
+fn main() -> i64 { val a: B = B { s: String.from_str("a") }
+ val b: B = B { s: String.from_str("b") }
+ val c: B = (own a) + (own b)
+ val n: i64 = a.s.len().as<i64>()
+ return n }

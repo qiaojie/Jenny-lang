@@ -1,0 +1,5 @@
+struct W<T> { v: T }
+impl W<i64> { pub fn m(self) -> i64 { return self.v } }
+impl W<bool> { pub fn m(self) -> i64 { return 9 } }
+fn g<T: W<i64> | W<bool>>(a: T) -> i64 { return a.m() }
+fn main() -> i64 { return g(W<bool> { v: true }) }
