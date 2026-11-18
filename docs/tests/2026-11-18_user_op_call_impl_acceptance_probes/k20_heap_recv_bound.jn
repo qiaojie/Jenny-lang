@@ -1,0 +1,7 @@
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { @operator("+") pub fn add(self, o: W<T>) -> i64 { return self.v.act() } }
+fn main() -> i64 { val h: heap W<bool> = new heap W<bool> { v: true }
+ val c: i64 = h + W<bool> { v: false }
+ return c }

@@ -1,0 +1,5 @@
+trait Addable { @operator("+") fn add(self, o: Self) -> Self }
+struct V2 { x: i64 }
+impl Addable for V2 { @operator("+") fn add(self, o: V2) -> V2 { return V2 { x: self.x * 10 + o.x } } }
+fn g<T: Addable>(a: T, b: T) -> T { return a + b }
+fn main() -> i64 { return g(V2 { x: 1 }, V2 { x: 2 }).x }

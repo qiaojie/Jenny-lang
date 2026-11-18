@@ -1,0 +1,7 @@
+trait Addable { @operator("+") fn add(self, o: Self) -> Self { return o } }
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add(self, o: V2) -> V2 { return V2 { x: self.x + o.x } } }
+impl Addable for V2 {}
+fn main() -> i64 { val a: V2 = V2 { x: 3 }
+ val c: V2 = a + a
+ return c.x }

@@ -1,0 +1,5 @@
+trait Neg { @operator("-") fn neg(self) -> i64 { return 42 } }
+enum E { A, B }
+impl Neg for E {}
+fn main() -> i64 { val e: E = E.A
+ return -e }
