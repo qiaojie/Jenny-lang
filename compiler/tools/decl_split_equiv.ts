@@ -54,11 +54,20 @@ function collect(root: string): Tree {
 const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
 const REV: Map<string, string> = new Map(Object.entries(SHARED).map(([n, p]) => [p, n])); // "state.ctx" → "ctx"
 let wrapCount = 0;
+function hasLocalDc(node: ts.Node): boolean {
+  let found = false;
+  const walk = (n: ts.Node): void => { if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === "dc") found = true; if (!found) ts.forEachChild(n, walk); };
+  walk(node);
+  return found;
+}
 function normalize(node: ts.Node, sf: ts.SourceFile, side: "old" | "new", name: string | null): string {
   const ann = name !== null && ANNOTATE[name] !== undefined;
+  // 旧侧的函数里若有名为 dc 的局部变量（第 2 段之前的 dynDowncast 结果），整个函数里的 dc 都先改名 dcast，再做 dc 还原
+  const renameDc = side === "old" && hasLocalDc(node);
   const f = ts.factory;
   const tf: ts.TransformerFactory<ts.Node> = (ctx) => (rootNode) => {
     const visit = (n: ts.Node): ts.Node => {
+      if (renameDc && ts.isIdentifier(n) && n.text === "dc" && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) return f.createIdentifier(RENAME_LOCAL["dc"]);
       // 补只读标注
       if (ann && ts.isVariableDeclaration(n) && n.name.getText(sf) === name)
         return f.updateVariableDeclaration(n, n.name, n.exclamationToken, undefined, n.initializer ? ts.visitNode(n.initializer, visit) as ts.Expression : undefined);
@@ -69,8 +78,8 @@ function normalize(node: ts.Node, sf: ts.SourceFile, side: "old" | "new", name: 
         const full = side === "old" ? nm : nm;
         return f.createPropertyAssignment(nm, f.createIdentifier(full));
       }
-      if (side === "new") {
-        // dc.<分组>.<字段> → 旧名
+      if (!renameDc) {
+        // dc.<分组>.<字段> → 旧名（两侧都做：第 2 段之后的上一段副本里已经是 dc 写法）
         if (ts.isPropertyAccessExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === "dc") {
           const key = n.expression.name.text + "." + n.name.text;
           const old = REV.get(key);
@@ -95,17 +104,16 @@ function normalize(node: ts.Node, sf: ts.SourceFile, side: "old" | "new", name: 
       // 回调包装 / 手写的单层转发箭头 (a, b) => F([dc,] a, b) → F（两侧都做；新侧带 dc 实参的计入回调包装）
       if (ts.isArrowFunction(n) && ts.isCallExpression(n.body) && ts.isIdentifier(n.body.expression)) {
         const all = [...n.body.arguments];
-        const hasDc = side === "new" && all.length > 0 && ts.isIdentifier(all[0]) && all[0].text === "dc";
+        const hasDc = all.length > 0 && ts.isIdentifier(all[0]) && all[0].text === "dc";
         const args2 = hasDc ? all.slice(1) : all;
         if (args2.length === n.parameters.length && n.parameters.every((p, i) => ts.isIdentifier(p.name) && !p.dotDotDotToken && ts.isIdentifier(args2[i]) && (args2[i] as ts.Identifier).text === (p.name as ts.Identifier).text)) {
-          if (hasDc) wrapCount++;
+          if (hasDc && side === "new") wrapCount++;
           const callee = n.body.expression.text;
           return f.createIdentifier(side === "old" ? (Object.hasOwn(ALIASES, callee) ? ALIASES[callee] : callee) : callee);
         }
       }
       if (side === "old" && ts.isIdentifier(n)) {
         if (Object.hasOwn(ALIASES, n.text)) return f.createIdentifier(ALIASES[n.text]);
-        if (Object.hasOwn(RENAME_LOCAL, n.text)) return f.createIdentifier(RENAME_LOCAL[n.text]);
       }
       return ts.visitEachChild(n, visit, ctx);
     };
@@ -172,7 +180,7 @@ if (seg !== undefined) {
   }
   // 工厂
   const fac = (cur.defs.get("createDeclCheckCtx") ?? [])[0];
-  if (fac && ts.isFunctionDeclaration(fac.node) && fac.node.body) {
+  if ((FACTORY_MAINS[seg] ?? []).length > 0 && fac && ts.isFunctionDeclaration(fac.node) && fac.node.body) {
     const sharedDecl = new Set([...Object.keys(SHARED).filter((n) => !n.includes(".")), "notes"]);
     const oldDecls = [...prev.closure!.statements].filter((s) => declNames(s, prev.entrySf!).some((n) => sharedDecl.has(n)));
     const oldFactoryMains = (FACTORY_MAINS[seg] ?? []).map((k) => pm[k]);
@@ -199,9 +207,9 @@ if (seg !== undefined) {
   } else if ((FACTORY_MAINS[seg] ?? []).length) diffs.push("createDeclCheckCtx：--cur 里没有");
   // 闭包里余下的执行块：与旧侧未被配方 / 工厂拿走的执行块按序对应
   const taken = new Set<number>([...(RECIPES[seg] ?? []).flatMap((r) => r.parts.flatMap((p) => ("main" in p ? [p.main] : []))), ...(FACTORY_MAINS[seg] ?? [])]);
-  const oldRest = pm.filter((_, i) => !taken.has(i));
-  const newRest = [...cur.closure!.statements].filter((s) => declNames(s, cur.entrySf!).length === 0 &&
-    !(ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && ts.isIdentifier(s.expression.expression) && recipeNames.has(s.expression.expression.text) && s.expression.arguments.length === 1));
+  const isRecipeCall = (s: ts.Statement): boolean => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && ts.isIdentifier(s.expression.expression) && recipeNames.has(s.expression.expression.text) && s.expression.arguments.length === 1;
+  const oldRest = pm.filter((s, i) => !taken.has(i) && !isRecipeCall(s));
+  const newRest = [...cur.closure!.statements].filter((s) => declNames(s, cur.entrySf!).length === 0 && !isRecipeCall(s));
   cmpLists("闭包里余下的执行块", listOf(oldRest, prev.entrySf!, "old"), listOf(newRest, cur.entrySf!, "new"));
 }
 

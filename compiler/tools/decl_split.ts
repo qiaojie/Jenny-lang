@@ -88,8 +88,12 @@ for (const it of items) if (it.scope === "inner" && (it.name in SHARED || it.nam
   const d = (it.stmt as ts.VariableStatement).declarationList.declarations[0];
   const s = checker.getSymbolAtLocation(d.name); if (s) sharedVarSyms.set(s, it.name);
 }
+// 第 2 段之后闭包里有唯一的 const dc；引用它的函数也算“碰共享状态”（需要 dc），但读写已经是 dc.<分组>.<字段> 写法，不再改写
+let closureDcSym: ts.Symbol | undefined;
+for (const st of closureBody.statements) if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) if (d.name.getText(sf) === "dc") closureDcSym = checker.getSymbolAtLocation(d.name);
 const sharedOfSymbol = (sym: ts.Symbol | undefined): string | undefined => {
   if (!sym) return undefined;
+  if (sym === closureDcSym) return "<dc>";
   const p = paramSyms.get(sym); if (p !== undefined && p in SHARED) return p;
   return sharedVarSyms.get(sym);
 };
@@ -123,7 +127,7 @@ function analyze(rootNode: ts.Node, opts: { rewrite: boolean; skipDeclName?: ts.
         (ts.isLabeledStatement(p) && p.label === n) || (ts.isBreakOrContinueStatement(p) && p.label === n);
       if (!isDeclName || (n.text === "dc" && !ts.isPropertyAccessExpression(p))) {
         // 与 dc 同名的既有局部变量（checkPattern / bindPattern / checkPatternShape 里的向下转型结果）改名 dcast，免得遮蔽 dc 形参
-        if (n.text === "dc" && opts.rewrite && !(ts.isPropertyAccessExpression(p) && p.name === n)) a.edits.push({ pos: n.getStart(sf), end: n.getEnd(), repl: "dcast" });
+        if (n.text === "dc" && opts.rewrite && !(ts.isPropertyAccessExpression(p) && p.name === n) && checker.getSymbolAtLocation(n) !== closureDcSym) a.edits.push({ pos: n.getStart(sf), end: n.getEnd(), repl: "dcast" });
       }
       if (!isDeclName) {
         let sym = checker.getSymbolAtLocation(n);
@@ -133,7 +137,7 @@ function analyze(rootNode: ts.Node, opts: { rewrite: boolean; skipDeclName?: ts.
         const sh = sharedOfSymbol(sym);
         if (sh !== undefined) {
           a.shared.add(sh);
-          if (opts.rewrite) {
+          if (opts.rewrite && sh !== "<dc>") {
             if (sh === "notes") {
               const pa = p;
               if (ts.isPropertyAccessExpression(pa) && pa.expression === n && (pa.name.text === "callInst" || pa.name.text === "ctorInst")) {
@@ -543,11 +547,13 @@ const outerEdits: Edit[] = [];
 const needFromMoved = new Map<string, Map<string, boolean>>();
 const remainingAn: Analysis = { imports: new Set(), items: new Set(), shared: new Set(), edits: [], problems: [], callsDc: new Set(), wrapped: [] };
 const remainingStmts: ts.Statement[] = [];
+const isDcDecl = (s: ts.Statement): boolean => ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => d.name.getText(sf) === "dc");
 for (const st of sf.statements) {
   if (ts.isImportDeclaration(st)) continue;
-  if (st === closureFn) { for (const s2 of closureBody.statements) if (!removeStmts.has(s2)) remainingStmts.push(s2); continue; }
+  if (st === closureFn) { for (const s2 of closureBody.statements) if (!removeStmts.has(s2) && !isDcDecl(s2)) remainingStmts.push(s2); continue; }
   if (!removeStmts.has(st)) remainingStmts.push(st);
 }
+for (const s2 of closureBody.statements) if (isDcDecl(s2)) for (const v of analyze(s2, { rewrite: false }).imports) remainingAn.imports.add(v); // dc 声明本身不改写，只算它用到的 import
 for (const st of remainingStmts) {
   const a = analyze(st, { rewrite: true });
   problems.push(...a.problems);
@@ -563,12 +569,13 @@ for (const st of remainingStmts) {
 if (problems.length > 0) { for (const p of problems) console.error("问题：" + p); fail(problems.length + " 个问题（入口文件），已写的模块文件请人工回滚"); }
 // 配方入口与 createDeclCheckCtx 在闭包里的引用
 for (const r of recipes) { const per = needFromMoved.get(r.module) ?? needFromMoved.set(r.module, new Map()).get(r.module)!; per.set(r.name, false); }
-{ const per = needFromMoved.get("decl_check/context.ts") ?? needFromMoved.set("decl_check/context.ts", new Map()).get("decl_check/context.ts")!; per.set("createDeclCheckCtx", false); }
+if (!closureBody.statements.some((s) => ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => d.name.getText(sf) === "dc"))) { const per = needFromMoved.get("decl_check/context.ts") ?? needFromMoved.set("decl_check/context.ts", new Map()).get("decl_check/context.ts")!; per.set("createDeclCheckCtx", false); }
 // 被删语句：整段（含前导注释）删除；配方入口调用留在 at 指定的 part 原位
 for (const st of removeStmts) cuts.push({ pos: st.getFullStart(), end: st.getEnd(), repl: "" });
 const firstStmt = closureBody.statements[0];
-// 闭包第一句前插入 dc 创建
-cuts.push({ pos: closureBody.getStart(sf) + 1, end: closureBody.getStart(sf) + 1, repl: "\n  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels);" });
+const closureHasDc = closureBody.statements.some((s) => ts.isVariableStatement(s) && s.declarationList.declarations.some((d) => d.name.getText(sf) === "dc"));
+// 闭包第一句前插入 dc 创建（第 2 段；之后的段闭包里已经有）
+if (!closureHasDc) cuts.push({ pos: closureBody.getStart(sf) + 1, end: closureBody.getStart(sf) + 1, repl: "\n  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels);" });
 void firstStmt;
 for (const r of recipes) {
   const at = r.at ?? 0;
