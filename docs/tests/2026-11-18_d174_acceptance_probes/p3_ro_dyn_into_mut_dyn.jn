@@ -1,0 +1,9 @@
+trait Tr { fn bump(mut self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn bump(mut self) -> i64 { self.v = self.v + 1
+ return self.v } }
+fn w(x: mut dyn Tr) -> i64 { return x.bump() }
+fn f(c: dyn Tr) -> i64 { return w(c) }
+fn main() -> i64 { val s: S = S { v: 4 }
+ val r: i64 = f(s)
+ return s.v + r }
