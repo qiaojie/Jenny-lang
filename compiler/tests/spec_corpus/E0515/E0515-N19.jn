@@ -1,0 +1,11 @@
+// case: E0515-N19
+// spec: next/01 §1.5 IT-4 提供者次序 ③ trait 默认方法体、IT-2 第 5 条（台账 D186 + D180，用户裁定 R6：trait 默认体的 `@operator` 算提供者）：织入的默认体算符，impl 约束不满足（探针 v13）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+trait Addable { @operator("+") fn add(self, o: Self) -> i64 { return 7 } }
+struct W<T> { v: T }
+impl<T: Act> Addable for W<T> {}
+fn f(a: W<bool>) -> i64 { return a + a }

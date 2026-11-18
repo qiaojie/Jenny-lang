@@ -1,0 +1,29 @@
+// case: E0515-P5
+// spec: next/01 §1.5 IT-2 第 5 条（impl 约束匹配后校验）、next/08 E0515（台账 D180；用户算符调用统一判定设计卡 §5、§7.1）：约束满足时五类算符站点照常可用，断言具体值
+// expect: -
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T, n: i64 }
+impl<T: Act> W<T> {
+  @operator("+") pub fn add(self, o: W<T>) -> W<T> { val k: i64 = self.v.act()
+    return o }
+  @operator("-") pub fn neg(self) -> i64 { return 0 - self.v.act() }
+  @operator("[]") pub fn get(self, i: i64) -> i64 { return self.v.act() + i }
+  @operator("[]=") fn set(mut self, i: i64, x: i64) { self.n = x + i }
+}
+fn good() -> i64 {
+  var a: W<i64> = W<i64> { v: 3, n: 0 }
+  val b: W<i64> = W<i64> { v: 4, n: 0 }
+  val c: W<i64> = a + b
+  assert(c.v == 4)
+  assert(-a == -3)
+  assert(a[2] == 5)
+  a[1] = 9
+  assert(a.n == 10)
+  a += b
+  assert(a.v == 4)
+  return a.v
+}

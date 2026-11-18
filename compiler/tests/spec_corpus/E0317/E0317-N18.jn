@@ -1,0 +1,11 @@
+// case: E0317-N18
+// spec: next/01 §1.5 IT-4(c)、提供者次序（织入的默认体同样算提供者）（台账 D188 + D186，用户裁定 R6、R9）：两个 trait 的默认体都提供 `+`（探针 v17）
+// expect: E0317
+// mode: run
+// milestone: M3
+
+trait A1 { @operator("+") fn add(self, o: Self) -> i64 { return 1 } }
+trait B1 { @operator("+") fn plus(self, o: Self) -> i64 { return 2 } }
+struct V2 { x: i64 }
+impl A1 for V2 {}
+impl B1 for V2 {}

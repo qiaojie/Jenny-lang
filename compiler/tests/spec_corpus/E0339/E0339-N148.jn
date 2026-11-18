@@ -1,0 +1,9 @@
+// case: E0339-N148
+// spec: next/01 §3.3 第 429 行、IT-2 第 6 条（台账 D181 类型集变体）：类型集候选 `W<bool>` 没有 `+`（探针 r08c）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { @operator("+") pub fn add(self, o: W<i64>) -> W<i64> { return o } }
+fn g<T: W<bool> | i64>(a: T, b: T) -> T { return a + b }

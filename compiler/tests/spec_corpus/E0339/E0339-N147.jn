@@ -1,0 +1,9 @@
+// case: E0339-N147
+// spec: next/01 §3.3 第 429 行（候选集按规范类型键）、IT-2 第 6 条（台账 D181 类型集变体）：类型集候选 `W<bool>` 没有一元 `-`（探针 v05）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { @operator("-") pub fn neg(self) -> W<i64> { return W<i64> { v: 0 - self.v } } }
+fn g<T: W<bool> | i64>(a: T) -> T { return -a }

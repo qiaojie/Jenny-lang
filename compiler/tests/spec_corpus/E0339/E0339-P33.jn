@@ -1,0 +1,25 @@
+// case: E0339-P33
+// spec: core/02 §3.1 第 7 条（返回类型为 `T`，按 `val __new: T = …` 的兼容判定）（台账 D185）：返回同一实例；返回别名写法的同一实例（探针 v10、v11）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+type WI = W<i64>
+struct U { v: i64 }
+impl<T> W<T> { @operator("+") pub fn add(self, o: W<T>) -> W<T> { return o } }
+impl U { @operator("+") pub fn add(self, o: U) -> U { return o } }
+struct X<T> { v: T }
+impl X<i64> { @operator("+") pub fn add(self, o: WI) -> X<i64> { return X<i64> { v: o.v } } }
+struct Y<T> { v: T }
+type YI = Y<i64>
+impl Y<i64> { @operator("+") pub fn add(self, o: Y<i64>) -> YI { return o } }
+fn good() -> i64 {
+  var a: W<i64> = W<i64> { v: 1 }
+  a += W<i64> { v: 9 }
+  assert(a.v == 9)
+  var y: Y<i64> = Y<i64> { v: 1 }
+  y += Y<i64> { v: 8 }
+  assert(y.v == 8)
+  return a.v + y.v
+}

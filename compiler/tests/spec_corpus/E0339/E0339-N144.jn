@@ -1,0 +1,9 @@
+// case: E0339-N144
+// spec: next/01 §1.5 IT-2 第 6 条（无匹配 impl：算符调用报 E0339）、next/08 E0339（台账 D181）：一元 `-` 用在无匹配 impl 的实例上（探针 a1）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { @operator("-") pub fn neg(self) -> W<i64> { return W<i64> { v: 0 - self.v } } }
+fn f(a: W<bool>) -> W<bool> { return -a }

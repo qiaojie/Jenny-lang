@@ -1,0 +1,11 @@
+// case: E0515-N20
+// spec: next/01 §1.2 规则 1（第 83 行：显式 `@operator("==")` 关闭自动 `Hash`，含经 trait 默认体织入的，用户裁定 R6；设计卡附录 C `C-M1`）：默认体 `==` 的类型进 `<K: Hash>`（探针 q1，对照 q1b）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait EqT { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct S { v: i64 }
+impl EqT for S {}
+fn need<K: Hash>(k: K) -> i64 { return 1 }
+fn f(s: S) -> i64 { return need(s) }

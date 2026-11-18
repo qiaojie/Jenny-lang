@@ -1,0 +1,22 @@
+// case: E0339-P35
+// spec: next/01 §3.3 第 429 行（类型集候选按完整类型判）（设计卡 M5 守卫）：候选是正确的泛型实例 `W<i64>`（探针 r08d、v07）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数 g / h 驱动合成不出实参（good 已真执行）
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  @operator("+") pub fn add(self, o: W<T>) -> W<T> { return o }
+  @operator("==") pub fn eq(self, o: W<T>) -> bool { return true }
+}
+fn g<T: W<i64> | i64>(a: T, b: T) -> T { return a + b }
+fn h<T: W<i64> | i64>(a: T, b: T) -> bool { return a == b }
+fn good() -> i64 {
+  val a: W<i64> = W<i64> { v: 4 }
+  val c: W<i64> = g(a, a)
+  assert(c.v == 4)
+  assert(h(a, a))
+  assert(g(2, 3) == 5)
+  return c.v
+}

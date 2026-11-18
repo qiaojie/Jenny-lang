@@ -1,0 +1,10 @@
+// case: E0339-N146
+// spec: next/01 §1.5 IT-2 第 6 条（台账 D181 别名变体）：别名接收者 `type WB = W<bool>` 上的一元 `-`（探针 r05）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+type WB = W<bool>
+impl W<i64> { @operator("-") pub fn neg(self) -> W<i64> { return W<i64> { v: 0 - self.v } } }
+fn f(a: WB) -> WB { return -a }

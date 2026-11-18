@@ -1,0 +1,11 @@
+// case: E0515-N16
+// spec: next/01 §1.5 IT-2 第 5 条（impl 约束匹配后校验）、next/08 E0515（台账 D180；用户算符调用统一判定设计卡 §5、§7.1）：下标读 `[]`（探针 b3）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { @operator("[]") pub fn get(self, i: i64) -> i64 { return self.v.act() } }
+fn f(a: W<bool>) -> i64 { return a[0] }

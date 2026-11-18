@@ -1,0 +1,9 @@
+// case: E0339-N145
+// spec: next/01 §1.5 IT-2 第 6 条（台账 D181）：一元 `~` 用在无匹配 impl 的实例上
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { @operator("~") pub fn inv(self) -> W<i64> { return self } }
+fn f(a: W<bool>) -> W<bool> { return ~a }

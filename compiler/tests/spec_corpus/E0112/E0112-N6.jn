@@ -1,0 +1,9 @@
+// case: E0112-N6
+// spec: next/01 §1.2 第 3 条（签名形态 `(self, rhs: Rhs)`，违例报 E0112；用户裁定 R5：`@operator` 方法不能带方法级类型形参）（台账 D184）：`fn add<U>(self, o: U)`，调用点不叠报（探针 r03）
+// expect: E0112
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add<U>(self, o: U) -> i64 { return 1 } }
+fn f(a: V2) -> i64 { return a + true }

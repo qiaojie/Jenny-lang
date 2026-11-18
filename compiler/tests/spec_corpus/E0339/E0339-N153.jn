@@ -1,0 +1,10 @@
+// case: E0339-N153
+// spec: next/01 §1.2 第 1 条第三类（切片 `[]T` 不支持 `+` 拼接）（台账 D179 守卫：用户算符先于内建拦截后，切片左操作数仍报 E0339）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn f(a: []i64, b: []i64) -> i64 {
+  val c: []i64 = a + b
+  return 0
+}

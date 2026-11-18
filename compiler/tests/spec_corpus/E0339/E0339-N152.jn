@@ -1,0 +1,14 @@
+// case: E0339-N152
+// spec: next/01 §3.3 第 429 行、IT-2 第 5 条（设计卡附录 C `C-m1`：候选的 impl 约束不满足算该候选不支持，只报 E0339）：`T: W<bool> | W<i64>`，提供者 `impl<T: Act> W<T>`（探针 q2）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { @operator("+") pub fn add(self, o: W<T>) -> i64 { return self.v.act() } }
+fn h<T: W<bool> | W<i64>>(a: T, b: T) -> i64 {
+  val c: i64 = a + b
+  return c
+}

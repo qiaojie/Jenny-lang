@@ -1,0 +1,16 @@
+// case: E0515-N17
+// spec: next/01 §1.5 IT-2 第 5 条（impl 约束匹配后校验）、next/08 E0515（台账 D180；用户算符调用统一判定设计卡 §5、§7.1）：复合赋值 `+=`（探针 b4）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { @operator("+") pub fn add(self, o: W<T>) -> W<T> { val k: i64 = o.v.act()
+  return o } }
+fn f() -> i64 {
+  var a: W<bool> = W<bool> { v: true }
+  a += W<bool> { v: false }
+  return 0
+}

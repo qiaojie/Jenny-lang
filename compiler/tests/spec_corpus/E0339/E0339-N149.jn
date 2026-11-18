@@ -1,0 +1,12 @@
+// case: E0339-N149
+// spec: next/01 §1.5 IT-2 第 6 条（台账 D181）：一元错实例写进 `i64` 位置只报 E0339，不叠报 E0345（探针 v19；守“synth 不回退成操作数类型”，设计卡 §3.5）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { @operator("-") pub fn neg(self) -> W<i64> { return W<i64> { v: 0 - self.v } } }
+fn f(a: W<bool>) -> i64 {
+  val c: i64 = -a
+  return c
+}

@@ -77,8 +77,8 @@
 | `GenericParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ConstGenericParam` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `TypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
-| `TypeParamConstraint` | mvp | — | ✅ | ✅ | ⬜ | — |
-| `TraitBounds` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TypeParamConstraint` | mvp | — | ✅ | ✅ | ✅ | — |
+| `TraitBounds` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeUnionBound` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `TypeExpr` | mvp | — | ✅ | — | — | — |
 | `BaseType` | mvp | — | ✅ | — | — | — |

@@ -1,0 +1,16 @@
+// case: E0339-P32
+// spec: core/01 §1.4 第 1 条（定义了 `@operator` 的类型按其签名）（台账 D179）：用户 `+` 的形参是 `[]i64`，右操作数是切片（探针 k1）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add(self, o: []i64) -> V2 { return V2 { x: self.x + o[0] } } }
+fn good() -> i64 {
+  val a: V2 = V2 { x: 1 }
+  val arr: [2]i64 = [5, 6]
+  val s: []i64 = arr.as_slice()
+  val c: V2 = a + s
+  assert(c.x == 6)
+  return c.x
+}

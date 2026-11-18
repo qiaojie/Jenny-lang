@@ -1,0 +1,29 @@
+// case: E0339-P34
+// spec: next/01 §1.5 IT-4 提供者次序（① impl 写出的方法体 → ③ trait 默认方法体）、§1.2 第 3 条（用户裁定 R6：trait 默认体的 `@operator` 算提供者）（台账 D186）：默认体的二元、一元、下标、`==` 算符；impl 覆写默认体（探针 r01、v14、v15、v18、v12）
+// expect: -
+// mode: run
+// milestone: M3
+
+trait Addable { @operator("+") fn add(self, o: Self) -> i64 { return 7 } }
+trait Ng { @operator("-") fn neg(self) -> i64 { return 9 } }
+trait Ix { @operator("[]") fn at(self, i: i64) -> i64 { return i + 1 } }
+trait Q { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct V2 { x: i64 }
+impl Addable for V2 {}
+impl Ng for V2 {}
+impl Ix for V2 {}
+impl Q for V2 {}
+struct V3 { x: i64 }
+impl Addable for V3 { @operator("+") fn add(self, o: V3) -> i64 { return self.x + o.x } }
+fn good() -> i64 {
+  val a: V2 = V2 { x: 1 }
+  val b: V2 = V2 { x: 2 }
+  assert(a + b == 7)
+  assert(-a == 9)
+  assert(a[4] == 5)
+  assert(a == b)
+  val c: V3 = V3 { x: 1 }
+  val d: V3 = V3 { x: 2 }
+  assert(c + d == 3)
+  return a + b
+}
