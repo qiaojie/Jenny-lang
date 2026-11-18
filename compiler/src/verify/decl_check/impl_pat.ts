@@ -1,0 +1,322 @@
+// decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+import { type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
+import { nomName } from "../type_names.ts";
+import { lastTypeArgs } from "../../core/ast.ts";
+import { keyOf, expandAliasWithMap } from "./type_utils.ts";
+
+// ============================================================================
+// P-24 / R8：impl 实体层——完整目标模式 + 匹配/合一 + 提供者解析
+// 方法/算符/drop/关联函数一律按 impl 实体分派；head 键仅作分桶粗筛。
+// ============================================================================
+
+export type ImplPatArg =
+  | { readonly k: "p"; readonly name: string }
+  | { readonly k: "c"; readonly s: string; readonly bind: boolean }
+  | ImplPat;
+
+export type ImplPat =
+  | { readonly k: "p"; readonly name: string }
+  | { readonly k: "t"; readonly name: string; readonly args: readonly ImplPatArg[] }
+  | { readonly k: "arr"; readonly len: string; readonly bindLen: boolean; readonly elem: ImplPat }
+  | { readonly k: "slice"; readonly elem: ImplPat }
+  | { readonly k: "tup"; readonly items: readonly ImplPat[] }
+  | { readonly k: "nul"; readonly inner: ImplPat }
+  | { readonly k: "ref"; readonly ctor: string; readonly inner: ImplPat }
+  | { readonly k: "fn"; readonly params: readonly ImplPat[]; readonly ret: ImplPat | null }
+  | { readonly k: "oth"; readonly s: string };
+
+export interface ImplEntity {
+  readonly id: number;
+  readonly decl: ImplDecl;
+  readonly target: ImplPat;
+  readonly head: string;
+  readonly tps: readonly string[];
+  readonly trait: string | null;
+  /** trait impl 目标 TypeExpr（forType）；固有 impl 为裸 target 的 TypeName 形态 */
+  readonly forType: TypeExpr;
+  /** P-24 IT-2/IT-3：目标含未声明名/投影或 impl 形参未出现在目标 → malformed，不注册提供者 */
+  readonly malformed: string | null;
+}
+
+export interface ImplProvider {
+  readonly entity: ImplEntity;
+  readonly fn: FnDecl;
+  readonly viaDefault: boolean;
+}
+
+/** 目标模式中的变量名集（`{k:"p"}` 与可绑常量位）——impl 形参是模式变量时缺绑定即未定；
+    非变量名（`impl W<i32>` 派生的 `i32`）由运行期 tpPos 取节点实参回退 */
+export function patVarsOf(p: ImplPat | ImplPatArg, acc: Set<string> = new Set()): Set<string> {
+  if (p.k === "p") acc.add(p.name);
+  else if (p.k === "c" && p.bind === true) acc.add(p.s);
+  else if (p.k === "t") for (const a of p.args) patVarsOf(a, acc);
+  else if (p.k === "arr") { patVarsOf(p.elem, acc); if (p.bindLen) acc.add(p.len); }
+  else if (p.k === "slice") patVarsOf(p.elem, acc);
+  else if (p.k === "tup") for (const a of p.items) patVarsOf(a, acc);
+  else if (p.k === "nul" || p.k === "ref") patVarsOf(p.inner, acc);
+  else if (p.k === "fn") { for (const a of p.params) patVarsOf(a, acc); if (p.ret !== null) patVarsOf(p.ret, acc); }
+  return acc;
+}
+
+export const normHead = (n: string): string => (n === "isize" ? "i64" : n === "usize" ? "u64" : n);
+
+export function constKeyOf(a: TypeExpr | undefined, tpNames: ReadonlySet<string>): { s: string; bind: boolean } {
+  if (a === undefined) return { s: "?", bind: false };
+  if (a.kind === "TypeConstArg") {
+    const x = a.expr;
+    if (x.kind === "LiteralExpr") return { s: `#${x.value}`, bind: false };
+    if (x.kind === "IdentExpr") return { s: x.name, bind: tpNames.has(x.name) };
+    return { s: `expr:${keyOf(x)}`, bind: false };
+  }
+  if (a.kind === "TypeName" && a.path.length === 1 && (a.segArgs[0]?.length ?? 0) === 0) {
+    const n = a.path[0]!;
+    return { s: n, bind: tpNames.has(n) };
+  }
+  return { s: `ty:${keyOf(a)}`, bind: false };
+}
+
+/** impl 目标里可辨认的具体名（标量/声明头/别名）：非此即未声明名（P-24 IT-1(b) → E0516） */
+export type KnownName = (n: string) => boolean;
+
+export function patOfType(
+  t: TypeExpr,
+  tpNames: ReadonlySet<string>,
+  aliases: ReadonlyMap<string, TypeAliasDecl>,
+  known?: KnownName,
+  implicitOut?: Set<string>,
+): ImplPat {
+  const x = expandAliasWithMap(t, aliases) ?? t;
+  const asVar = (n: string): boolean => {
+    if (tpNames.has(n)) return true;
+    if (known !== undefined && !known(n)) {
+      implicitOut?.add(n);
+      return true;
+    }
+    return false;
+  };
+  switch (x.kind) {
+    case "TypeName": {
+      const n = nomName(x);
+      const args = lastTypeArgs(x);
+      if (args.length === 0 && asVar(n)) return { k: "p", name: n };
+      return {
+        k: "t", name: normHead(n),
+        args: args.map((a) => {
+          if (a.kind !== "TypeConstArg") return patOfType(a, tpNames, aliases, known, implicitOut);
+          const ck = constKeyOf(a, tpNames);
+          // 常量位的未声明名同样是 IT-1(b) 违例（已声明形参走 bind，已知常量名不算）
+          if (!ck.bind && known !== undefined && a.expr.kind === "IdentExpr" && !known(a.expr.name)) implicitOut?.add(a.expr.name);
+          return { k: "c", ...ck };
+        }),
+      };
+    }
+    case "TypeArray": {
+      // 长度位只有标识符形才可绑定（`[N]u8` 的 N）；`[2]u8` 的数字字面量是常量长度，不是绑定名
+      const lenIdent = x.lenExpr === undefined ? x.len : x.lenExpr.kind === "IdentExpr" ? x.lenExpr.name : null;
+      const bindLen =
+        lenIdent !== null &&
+        (tpNames.has(lenIdent) ||
+          (known !== undefined && /^[A-Za-z_]/.test(lenIdent) && !known(lenIdent) && (implicitOut?.add(lenIdent), true)));
+      return {
+        k: "arr",
+        len: bindLen ? lenIdent : x.lenExpr !== undefined ? `expr:${keyOf(x.lenExpr)}` : x.len,
+        bindLen,
+        elem: patOfType(x.elem, tpNames, aliases, known, implicitOut),
+      };
+    }
+    case "TypeSlice":
+      return { k: "slice", elem: patOfType(x.elem, tpNames, aliases, known, implicitOut) };
+    case "TypeTuple":
+      return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut)) };
+    case "TypeNullable":
+      return { k: "nul", inner: patOfType(x.inner, tpNames, aliases, known, implicitOut) };
+    case "TypeRef":
+      return { k: "ref", ctor: x.ctor, inner: patOfType(x.inner, tpNames, aliases, known, implicitOut) };
+    case "TypeFn":
+      return {
+        k: "fn",
+        params: x.params.map((p) => patOfType(p, tpNames, aliases, known, implicitOut)),
+        ret: x.ret !== null ? patOfType(x.ret.type, tpNames, aliases, known, implicitOut) : null,
+      };
+    default:
+      return { k: "oth", s: keyOf(x) };
+  }
+}
+
+export function patBucket(p: ImplPat): string {
+  switch (p.k) {
+    case "t": return p.name;
+    case "slice": return "[]T";
+    case "arr": return "[N]T";
+    case "fn": return "fn";
+    case "nul": case "ref": return patBucket(p.inner);
+    default: return "*";
+  }
+}
+
+export function serPat(p: ImplPat | ImplPatArg): string {
+  switch (p.k) {
+    case "p": return `?${p.name}`;
+    case "c": return `#${p.s}`;
+    case "t": return p.args.length === 0 ? p.name : `${p.name}<${p.args.map(serPat).join(",")}>`;
+    case "arr": return `[${p.len}]${serPat(p.elem)}`;
+    case "slice": return `[]${serPat(p.elem)}`;
+    case "tup": return `(${p.items.map(serPat).join(",")})`;
+    case "nul": return `${serPat(p.inner)}?`;
+    case "ref": return `${p.ctor} ${serPat(p.inner)}`;
+    case "fn": return `fn(${p.params.map(serPat).join(",")})->${p.ret !== null ? serPat(p.ret) : "void"}`;
+    case "oth": return `~${p.s}`;
+  }
+}
+
+/** 目标模式匹配：pat 形参位绑定到 ty 的具体 TypeExpr；aliases 展开 ty 侧别名 */
+export function matchPat(
+  pat: ImplPat,
+  ty: TypeExpr,
+  env: Map<string, TypeExpr>,
+  tpNames: ReadonlySet<string>,
+  aliases: ReadonlyMap<string, TypeAliasDecl>,
+): boolean {
+  const x = expandAliasWithMap(ty, aliases) ?? ty;
+  if (pat.k === "p") {
+    const prev = env.get(pat.name);
+    if (prev !== undefined) return keyOf(prev) === keyOf(x);
+    env.set(pat.name, x);
+    return true;
+  }
+  switch (pat.k) {
+    case "t": {
+      if (x.kind !== "TypeName") return false;
+      if (normHead(nomName(x)) !== pat.name) return false;
+      const xs = lastTypeArgs(x);
+      if (xs.length !== pat.args.length) return false;
+      for (let i = 0; i < pat.args.length; i++) {
+        const pa = pat.args[i]!, xa = xs[i]!;
+        if (pa.k === "c") {
+          if (pa.bind) {
+            const prevC = env.get(pa.s);
+            if (prevC !== undefined) { if (keyOf(prevC) !== keyOf(xa)) return false; continue; }
+            env.set(pa.s, xa);
+            continue;
+          }
+          const k = constKeyOf(xa, tpNames);
+          if (k.s !== pa.s || k.bind) return false;
+          continue;
+        }
+        if (pa.k === "p") {
+          const prev = env.get(pa.name);
+          if (prev !== undefined) { if (keyOf(prev) !== keyOf(xa)) return false; continue; }
+          env.set(pa.name, xa);
+          continue;
+        }
+        if (!matchPat(pa, xa, env, tpNames, aliases)) return false;
+      }
+      return true;
+    }
+    case "arr": {
+      if (x.kind !== "TypeArray") return false;
+      if (pat.bindLen) env.set(pat.len, xa_lenOf(x));
+      else {
+        const xl = x.lenExpr !== undefined ? `expr:${keyOf(x.lenExpr)}` : x.len;
+        if (xl !== pat.len) return false;
+      }
+      return matchPat(pat.elem, x.elem, env, tpNames, aliases);
+    }
+    case "slice": return x.kind === "TypeSlice" && matchPat(pat.elem, x.elem, env, tpNames, aliases);
+    case "tup": {
+      if (x.kind !== "TypeTuple" || x.items.length !== pat.items.length) return false;
+      return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases));
+    }
+    case "nul": return x.kind === "TypeNullable" && matchPat(pat.inner, x.inner, env, tpNames, aliases);
+    case "ref": return x.kind === "TypeRef" && x.ctor === pat.ctor && matchPat(pat.inner, x.inner, env, tpNames, aliases);
+    case "fn": {
+      if (x.kind !== "TypeFn" || x.params.length !== pat.params.length) return false;
+      if (!pat.params.every((pp, i) => matchPat(pp, x.params[i]!, env, tpNames, aliases))) return false;
+      if (pat.ret !== null) return matchPat(pat.ret, x.ret.type, env, tpNames, aliases);
+      return true;
+    }
+    default:
+      return keyOf(x) === pat.s;
+  }
+}
+
+export function xa_lenOf(x: Extract<TypeExpr, { kind: "TypeArray" }>): TypeExpr {
+  return { kind: "TypeName", path: [x.len], segArgs: [[]], span: x.span } as TypeExpr;
+}
+
+/** 模式对模式合一（双侧变量位都可绑；用于 E0317 重叠判定） */
+export function unifyPat(
+  a: ImplPatArg,
+  b: ImplPatArg,
+  env: Map<string, ImplPatArg>,
+): boolean {
+  if (a.k === "p") { const p = env.get(`L${a.name}`); if (p !== undefined) return patEq(p, b); env.set(`L${a.name}`, b); return true; }
+  if (b.k === "p") { const p = env.get(`R${b.name}`); if (p !== undefined) return patEq(a, p); env.set(`R${b.name}`, a); return true; }
+  if (a.k === "c" || b.k === "c") {
+    if (a.k === "c" && a.bind) { env.set(`LC${a.s}`, b); return true; }
+    if (b.k === "c" && b.bind) { env.set(`RC${b.s}`, a); return true; }
+    return a.k === "c" && b.k === "c" && a.s === b.s;
+  }
+  if (a.k !== b.k) return false;
+  switch (a.k) {
+    case "t": {
+      const bb = b as { k: "t"; name: string; args: readonly ImplPatArg[] };
+      return a.name === bb.name && a.args.length === bb.args.length && a.args.every((x, i) => unifyPat(x, bb.args[i]!, env));
+    }
+    case "arr": {
+      const bb = b as { k: "arr"; len: string; bindLen: boolean; elem: ImplPat };
+      const lenOk = a.bindLen || bb.bindLen || a.len === bb.len;
+      return lenOk && unifyPat(a.elem, bb.elem, env);
+    }
+    case "slice": return unifyPat(a.elem, (b as { elem: ImplPat }).elem, env);
+    case "tup": {
+      const bb = b as { items: readonly ImplPat[] };
+      return a.items.length === bb.items.length && a.items.every((x, i) => unifyPat(x, bb.items[i]!, env));
+    }
+    case "nul": return unifyPat(a.inner, (b as { inner: ImplPat }).inner, env);
+    case "ref": {
+      const bb = b as { ctor: string; inner: ImplPat };
+      return a.ctor === bb.ctor && unifyPat(a.inner, bb.inner, env);
+    }
+    case "fn": {
+      const bb = b as { params: readonly ImplPat[]; ret: ImplPat | null };
+      return a.params.length === bb.params.length && a.params.every((x, i) => unifyPat(x, bb.params[i]!, env)) &&
+        (a.ret === null || bb.ret === null || unifyPat(a.ret, bb.ret, env));
+    }
+    default: return a.k === "oth" && b.k === "oth" && a.s === b.s;
+  }
+}
+
+export function patEq(a: ImplPatArg, b: ImplPatArg): boolean {
+  return serPat(a as ImplPat) === serPat(b as ImplPat);
+}
+
+export function implIdOf(e: ImplEntity): string {
+  return `${e.trait ?? ""}|${serPat(e.target)}`;
+}
+
+/** 接收者 TypeExpr 的分桶键（与 patBucket 同口径） */
+export function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string | null {
+  const x = expandAliasWithMap(t, aliases) ?? t;
+  switch (x.kind) {
+    case "TypeName": return normHead(nomName(x));
+    case "TypeSlice": return "[]T";
+    case "TypeArray": return "[N]T";
+    case "TypeFn": return "fn";
+    case "TypeNullable": return recvBucketOf(x.inner, aliases);
+    case "TypeRef": return recvBucketOf(x.inner, aliases);
+    default: return null;
+  }
+}
+
+/** 用户算符调用的分类（用户算符调用统一判定设计卡 §3.3） */
+export type OpResolution =
+  | { readonly k: "user"; readonly fn: FnDecl; readonly params: readonly (TypeExpr | null)[]; readonly ret: TypeExpr | null }
+  | { readonly k: "declBad" }
+  | { readonly k: "missing"; readonly recv: TypeExpr; readonly why: "none" | "inst" | "bound" | "tp" }
+  | { readonly k: "tpOk" }
+  | { readonly k: "builtin"; readonly recv: TypeExpr }
+  | { readonly k: "opaque" };
+
+/** 提供者表的键：成员名，或 `(算符, 元数)`（用户算符调用统一判定设计卡 §3.2） */
+export type ProvKey = { readonly kind: "member"; readonly name: string } | { readonly kind: "op"; readonly op: string; readonly arity: number };

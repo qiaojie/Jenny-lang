@@ -26,9 +26,17 @@ SUGAR = re.compile(r'\.(grouped|pipe)\b')
 FIELD = re.compile(r'^\s+private\s+(?!readonly)[A-Za-z_]\w*\s*(:[^=(]*)?=')
 FUNC = re.compile(r'^\s*(?:private |public |static |export )*(?:function\s+([A-Za-z_]\w*)|(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*(?:\(|function)|([A-Za-z_]\w*)\s*\([^)]*\)\s*(?::[^{]*)?\{\s*$)')
 
+def decl_check_split_files(root):
+    # 2026-11-19 decl_check 拆分（T-20261119-decl-check-split-impl 第 1 段，设计卡 §5.1、R3）：
+    # src/verify/decl_check/ 存在时，把其下全部 .ts 并入扫描，新旧树对照时“合计”行直接对单文件与文件组求和
+    d = os.path.join(root, "src", "verify", "decl_check")
+    if not os.path.isdir(d):
+        return []
+    return ["verify/decl_check/" + f for f in sorted(os.listdir(d)) if f.endswith(".ts")]
+
 def census(root):
     out = {}
-    for rel in FILES:
+    for rel in FILES + decl_check_split_files(root):
         p = os.path.join(root, "src", rel)
         if not os.path.exists(p):
             continue

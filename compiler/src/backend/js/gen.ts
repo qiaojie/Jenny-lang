@@ -49,7 +49,9 @@ import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
-import { checkDeclRules, expandAliasWithMap, patOfType, serPat, typedCore, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
+import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
+import { expandAliasWithMap } from "../../verify/decl_check/type_utils.ts";
+import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 
 /** 生成入口的输入：Surface 模块（与检查器同一份解析结果；generate 内经 coreOf 取 Core） */
 export interface GenInput {

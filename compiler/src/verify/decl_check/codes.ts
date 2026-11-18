@@ -1,0 +1,194 @@
+// decl_check/codes.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+import { E0301 } from "../type_wellformed.ts";
+import { FIX_E0347 } from "../../resolve/resolver.ts";
+
+export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
+
+export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
+
+export const E0304 = "E0304_NESTED_REF_CTOR";
+
+export const E0305 = "E0305_NESTED_REF_CTOR_IN_INSTANTIATION";
+
+export const E0306 = "E0306_NEW_REDUNDANT_HEAP_BOX";
+
+export const E0307 = "E0307_NEW_NOT_CONSTRUCTIBLE";
+
+export const E0308 = "E0308_NEW_UNKNOWN_OPTION";
+
+export const E0309 = "E0309_NEW_STACK_REQUIRES_FILL_ARRAY";
+
+export const E0310 = "E0310_NEW_STACK_ELEMENT_NOT_PLAIN";
+
+export const W0303 = "W0303_NEW_STACK_CONSTANT_LENGTH";
+
+export const W0305 = "W0305_UNUSED_VALUE";
+
+export const E0311 = "E0311_DECL_TYPE_NOT_VISIBLE";
+
+export const E0312 = "E0312_LITERAL_TYPE_UNDETERMINED";
+
+export const E0313 = "E0313_LITERAL_OUT_OF_RANGE";
+
+export const E0314 = "E0314_CONSTRUCT_INIT_MISMATCH";
+
+export const E0315 = "E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE";
+
+export const E0317 = "E0317_DUPLICATE_NAME";
+
+export const E0319 = "E0319_PATTERN_SHAPE_MISMATCH";
+
+export const E0320 = "E0320_REFUTABLE_PATTERN_IN_VAL";
+
+export const E0217 = "E0217_PAYLOAD_NOT_PLAIN";
+
+export const E0218 = "E0218_ERROR_PARENT_CHAIN_VIOLATION";
+
+export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
+
+export const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
+
+export const E0335 = "E0335_TREE_ONLY_IN_NON_TREE_STORAGE";
+
+export const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
+
+export const E0336 = "E0336_MISSING_EXPLICIT_RETURN";
+
+export const E0337 = "E0337_NON_EXHAUSTIVE_MATCH";
+
+export const E0338 = "E0338_GUARD_ELSE_NOT_DIVERGING";
+
+export const E0339 = "E0339_UNKNOWN_MEMBER_OR_METHOD";
+
+export const E0340 = "E0340_INVALID_TYPE_QUERY_TARGET";
+
+export const E0341 = "E0341_TYPE_ID_COLLISION";
+
+export const E0342 = "E0342_CYCLIC_TYPE_OR_CONST";
+
+export const E0343 = "E0343_TYPE_SET_IN_VALUE_POSITION";
+
+export const E0344 = "E0344_NON_CONST_EXPR";
+
+export const E0507 = "E0507_IMPL_PRECONDITION_STRENGTHENED";
+
+export const E0508 = "E0508_IMPL_POSTCONDITION_WEAKENED";
+
+export const E0511 = "E0511_IMPL_TRAIT_METHOD_MISSING";
+
+export const E0512 = "E0512_DYN_ERASURE_WITHOUT_IMPL";
+
+export const E0513 = "E0513_ORPHAN_IMPL";
+
+export const E0515 = "E0515_TRAIT_BOUND_UNSATISFIED";
+
+export const E0516 = "E0516_IMPL_TARGET_MALFORMED";
+
+export const E0517 = "E0517_DROP_ON_SPECIALIZED_IMPL";
+
+export const E0228 = "E0228_DROP_HOOK_ILLEGAL";
+
+export const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
+
+export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
+
+export const E0704 = "E0704_CROSS_DOMAIN_SEND";
+
+export const E0706 = "E0706_TLS_BORROW_ACROSS_AWAIT";
+
+export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
+
+export const E0345 = "E0345_TYPE_MISMATCH";
+
+export const E0216 = "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN";
+
+export const E0346 = "E0346_ARG_COUNT_MISMATCH";
+
+export const E0348 = "E0348_TYPE_NOT_PROVABLE";
+
+export const E0347 = "E0347_UNDECLARED_NAME";
+
+export const E0349 = "E0349_ITER_CALL_NOT_VALUE";
+
+export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
+
+export const E0352 = "E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY";
+
+export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
+
+export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
+
+export const E0326 = "E0326_RCHECK_MUT_BORROW";
+
+export const E0106 = "E0106_READONLY_PARAM_MUTATION";
+
+/**
+ * 本检查器报出的每个码的修复建议。台账 D113：原来是 `Record<string, string>`，查不到的码取到 `undefined`，CLI 打印“修复建议：undefined”。
+ * 现在是封闭表：`diag` 的码参数限定为这张表的键（`FixCode`），报了表里没有的码是 `tsc` 错误（regress E19）；
+ * 运行时 `check_file.ts` 的 `needFix` 再兜一层（动态拼出的码也不会静默带出 `undefined`）。
+ */
+export const FIX = {
+  [E0216]: "heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p（只读）、mut *p（可变）或 own *p（拆盒），或把目标改成 heap T（按堆签名传）；存储跨越在每个位置都要显式。",
+  [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
+  [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
+  [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
+  [E0351]: "`?.` 只支持字段访问 `p?.field`，不能接调用：先判空再调——`if p != null { p.m(...) }`、`match p { null -> … some(q) -> q.m(...) }`，或 `(p ?? default).m(...)`。",
+  [E0352]: "`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。",
+  [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
+  [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
+  [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
+  [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
+  [E0301]: "弱柄 handle T 已内建 null（idx = u32::MAX），去掉 ?：写 handle T；可空主柄写 handle(own)? T。",
+  [E0304]: "引用构造器不能源码直接嵌套，直接内层也不能是 T?：想要二级指针或可空值写命名字段包装（如 struct Cell { inner: heap T }）；可空指针写 heap? T。",
+  [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。",
+  [E0306]: "p 已是 heap T，直接写 own p 即可，不必再包 new heap。",
+  [E0307]: "new 只接受可构造头；weak/borrow/raw 请从已有引用派生，不能用 new。",
+  [E0308]: "new(...) 选项按类型头白名单：当前只有 shared 头接受 level: u16（next/02 §6.4）；其他头删去选项括号。",
+  [E0309]: "new stack 的唯一合法操作数是 [n]T { fill: v }：填充值必写，逐元素列表不合法；单对象用 val / var。",
+  [E0310]: "new stack 元素须为 TrivialCopy 且不含视图（按位复制填充，帧出口零析构）：换标量 / 平凡聚合元素，或改用堆上 Vec。",
+  [W0303]: "new stack 长度是编译期常量时栈数组更省：改写 var buf = [N]T { fill: v }。",
+  [W0305]: "丢弃型 *e 没有任何效果：检查上一行末尾的二元乘法 * 是否被换行截断，或是否漏写了 = rhs；要把盒内容交出去写 foo(*p) / own *p。",
+  [E0311]: "本行写出结果类型：给绑定加类型标注，或改用名义构造（T{…} / E.V(…) / 标量构造）。",
+  [E0312]: "字面量没有任何类型约束：给绑定/形参/构造头写类型标注，或让对侧操作数带类型。",
+  [E0313]: "字面量超出目标类型范围或不能被目标类型精确表示：换类型或换字面量。",
+  [E0314]: "构造初始化项与构造头种类不符：记录写命名字段、变体按声明形态、数组按声明个数。",
+  [E0315]: "该类型头不能用 T{…} 形式构造：str/String/void 等不可构造头请走相应 API。",
+  [E0317]: "同一作用域或同一 (OwnerType, op, arity) / (Trait, OwnerType) 禁止重复声明；结构体的字段名与方法名共享成员命名空间，改其中一个名字。",
+  [E0319]: "模式形状与变体声明不符：具名字段变体用 {…}、元组变体用 (…)、个数一致。",
+  [E0337]: "match 必须穷尽：枚举覆盖全部变体、可空/结果覆盖两侧、bool 覆盖两值；不可枚举类型写通配 `_`。",
+  [E0320]: "val 只接受不可反驳模式；可反驳模式改写 guard x is P else {…} 或 if x is P {…}。",
+  [E0217]: "错误载荷必须 Tier-1（TrivialCopy∧Send、总宽 ≤8B，parent 与 String 字段经节点豁免）；换 String/标量。",
+  [E0218]: "parent 字段类型必须是错误类型（AnyError 或具名 error）。",
+  [E0501]: "禁通配符导入，写具名导入 import a.b.{x}；module 声明需要配对的 .jni/.jn 文件。",
+  [E0335]: "TreeOnly 值（guard、冷 Fiber 及含它们的类型）只能留在树形存储：不要擦除进 heap dyn / gc dyn，也不要放进句柄载荷、gc 对象等非树宿主；长期持有时存 handle T，用时再 get()。",
+  [E0203]: "视图是借用，不能存进堆上擦除载体：改用栈上 dyn 参数、泛型静态分派，或先用堆值装箱再擦除。",
+  [E0205]: "堆闭包只允许 own/copy 捕获：借用捕获随宿主栈帧失效。改用 own（移入）或 copy（复制）捕获。",
+  [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
+  [E0338]: "guard 的 else 块必须发散：以 return/raise/break/continue 或 never 调用等终止语句结束。",
+  [E0339]: "该类型或接收者未声明此成员或方法：核对 surface/03 内建与 std 签名，或检查拼写与 impl 声明。",
+  [E0340]: "sizeof/alignof 目标须具编译期静态定长布局（禁止 void/never/dyn）；typeid 目标禁止视图类型与含 ~brand 的类型。",
+  [E0341]: "两个不同规范化类型键产生了相同的 64 位 type_id 指纹：重命名其中一个冲突类型或模块。",
+  [E0342]: "消除 type 别名展开图或 const 常量依赖图中的循环引用。",
+  [E0343]: "类型集别名（如 Int / Numeric）与内联并集（A | B）仅允许用于泛型类型形参约束位 <T: ...>，禁止直接用作值类型。",
+  [E0344]: "const 初始值、[Expr]T 数组长度与 const 泛型实参必须为编译期可求值常量表达式（禁止运行期调用、除零、整数溢出或非负越界）。",
+  [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
+  [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",
+  [E0511]: "impl Trait for Type 须提供 trait 要求的全部抽象方法（块内书写或类型自身方法签名全覆盖）。",
+  [E0512]: "擦除为 dyn Trait / heap dyn Trait 前须先声明 `impl Trait for 该具体类型`（或由类型自身方法经空块 impl 盖章）。",
+  [E0513]: "impl 须遵守包级孤儿规则（next/01 §1.4）：禁止为内建类型写固有 impl、禁止手写自动派生标记 trait、禁止在外部包同时为外部 trait 与外部类型写 impl。",
+  [E0515]: "泛型类型实参不满足形参声明的 trait 约束或候选类型集约束（如 Range<T> 要求 T: Ord）：为该类型实现所需 trait 或换用集合内类型。",
+  [E0516]: "impl 目标非法：须是名义头/元组/切片/数组/闭包/可空等完整类型，禁止 dyn/heap/shared 等引用构造器与 never/void。",
+  [E0228]: "只有固有 impl 上的 `fn drop(own self) -> void` 是析构钩子（`pub` 不强制）：固有 impl 里把形状改成 `(own self) -> void`，或改名；trait 里和 `impl Trait for X` 里不能写 `drop`；自由函数 `drop` 不受限。",
+  [E0517]: "drop impl 禁止特化：只能为不可实例化目标（非泛型，或目标的每个实参都是 impl 形参且互不相同，不要求顺序）写 impl drop。",
+  [E0226]: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。泛型钩子类型不要以视图实参实例化，或把字段换成拥有值类型（如 String）。",
+  [E0518]: "经类型头调用关联函数/常量时多个 impl 目标可匹配且无法唯一选定：改写目标模式使其不相交，或给出期望类型使返回类型只匹配一个 impl（如 `val w: W<i32> = W.mk()`），或经接收者分派。",
+
+  [E0704]: "顶层 static 必须显式包装为 shared(mode) T、FiberLocal<T> 或 ThreadLocal<T>；编译期不可变常量请改用 const。",
+  [E0706]: "禁止在 ThreadLocal 访问闭包或 @tls 借用存活期间跨越 .await 挂起点。",
+  [E0713]: "ThreadLocal<T> 或 @tls 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T）。",
+  [E0106]: "只读 guard `borrow T`（`get()` 取出的、`borrow T` 形参）不能形成可写位置，也不能经 `mut` 授权写：要写就取写 guard（`get_mut()`），形参写成 `borrow(mut) T`；只读使用就去掉写操作。",
+  [E0326]: "`rcheck` 围栏只产生读借用，不能写成 `borrow(mut) T`：把目标改成 `borrow T`；要修改对象，在围栏外走静态 `mut`（next/05 §5.1）。",
+  [E0347]: FIX_E0347,
+} as const satisfies Record<string, string>;
+
+export type FixCode = keyof typeof FIX;
