@@ -1,0 +1,9 @@
+// case: E0339-N155
+// spec: next/01 §3.3 第 429 行（类型集候选按 `(PkgModKey, CanonicalTypeKey)` 规范化，实例各自一个候选）、§1.5 IT-2（impl 按实例匹配）（台账 D189；设计卡 §3.6）：方法存在性——两个候选都是 `W` 的实例，只有 `W<i64>` 有 `m`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { pub fn m(self) -> i64 { return self.v } }
+fn g<T: W<i64> | W<bool>>(a: T) -> i64 { return a.m() }
