@@ -5,7 +5,7 @@
 - **分支与基准提交：** 分支 `D180-v2`，基准 `develop` = `cf6622ba`（含 `D174` 实现与第 1 轮评审）。`git diff --stat 85757488 cf6622ba -- compiler/src` 只有 `verify/decl_check.ts` 一个文件（+10 / −2，`D174`），行号漂移为：`:6172` 之前不变，`:6173`～`:7789` +1，`:7790`～`:7802` +7，`:7803` 起 +8；`compiler/` 下其他文件与 `85757488` 相同。**本卡所有 `文件:行号` 与实测输出都取自 `cf6622ba`**
 - **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4 第 4 条（停止规则）、§4.1 第 7 条（真结构方案判据）、§4.2 第 3 条；[规范变更 SOP](../rules/spec_change_sop.md)（`R6` 的措辞修订）；`AGENTS.md` §3 铁律 3、5
 - **关联：** [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §5；台账 [`D175`、`D176`、`D179`～`D181`、`D183`～`D189`](../tests/2026-11-06_r15_deferred_issues.md)；探针 [v1](../tests/2026-11-18_user_op_call_design_probes/)、[D176 / D177 验收](../tests/2026-11-18_d176_d177_acceptance_probes/)（`h1`、`h1m`、`k1`）、[第 1 轮评审](../tests/2026-11-18_user_op_call_design_review_probes/)（`r*`）、[v2 补测](../tests/2026-11-18_user_op_call_design_v2_probes/)（`v*`，原样输出见同目录 `results_runs.txt`）
-- **状态：** 草案 v2；第 2 轮评审（`claude-acceptance`，附录 C）结论：**小修后通过**（`C-M1`、`C-m1`、`C-m2` 作为编码第 0 步补写）；用户 2026-11-18 确认，编码已派（[`T-20261118-user-op-call-impl`](../handoff/T-20261118-user-op-call-impl.md)）
+- **状态：** v2 + 附录 C 小修，编码中（[`T-20261118-user-op-call-impl`](../handoff/T-20261118-user-op-call-impl.md)）。第 2 轮评审（`claude-acceptance`，附录 C）结论为小修后通过；`C-M1`、`C-m1`、`C-m2` 已在正文补写，补写处标“附录 C”出处，待验收线定点核对
 - **用户裁定：** §9 的 `R1`～`R4`、附录 A.10 的 `R5`～`R8`，用户 2026-11-18 均按建议取 A；`R9`（附录 B.6）用户 2026-11-18 取 A
 
 ---
@@ -289,7 +289,8 @@ type OpResolution =
   | { k: "tpOk" }                        // 类型形参：候选集全部支持该算符，交站点按 T 定型
   | { k: "builtin"; recv: TypeExpr }     // 不是用户名义类型：交内建规则
   | { k: "opaque" };                     // <opaque> / Self（无约束命中）/ 推不出 / 有未解析 trait 约束：不判
-function opCallOf(recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: SourceSpan): OpResolution
+function opCallOf(recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: SourceSpan,
+  opts?: { probe?: boolean }): OpResolution // probe：只判不报（附录 C `C-m1`），供 candOk 用
 ```
 
 判定次序（每一步只在这里写一次）：
@@ -306,6 +307,7 @@ function opCallOf(recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: So
    - `[]` / `[]=` → 有未解析 trait 约束（`hasUnresolvedTraitBound`）时 `opaque`，否则 `missing`（现在 `:8353`、`:8765` 不看候选集，保持）；
    - 其余（一元 `-` `~`、二元算术与位运算、`op=`）→ 候选集非空且**每个候选** `c` 都满足 `candOk` 时 `tpOk`；否则有未解析约束时 `opaque`（有文档的例外，不扩大）；否则 `missing`（沿用现有三处“类型形参 `T` 的候选集或 Trait 约束未定义……”文案）。
    - `candOk(c, op, arity)` = `opCallOf(c 的完整类型, op, arity, span)` 为 `user`，或为 `builtin` 且内建规则支持该算符（现 `:5954`、`:5955`、`:5962`～`:5974` 的内建部分；比较算符的内建部分用 `satisfiesTrait(c 的完整类型, …)`，不再按名重建 `:5968`）。
+   - **`candOk` 只判不报（附录 C `C-m1`，取 (a)）：** `candOk` 以 `opts.probe = true` 调 `opCallOf`。`opCallOf` 本身从不报诊断，唯一会报的是 `memberCallSig` 里的 `E0515`；probe 模式下 `memberCallSig` 照常用同一个 `implBoundFailures` 判约束，但不报，有失败就返回“约束不满足”，`opCallOf` 把这个命中当作“该候选不支持”（给 `missing`）。所以候选的 impl 约束不满足时，结论是候选集不全支持，由站点报 `E0339`（与“候选集全部支持才可用”的现行口径一致），不在类型形参站点报 `E0515`。判定只有一份，probe 只关掉报告。例：`q2`（`fn h<T: W<bool> \| W<i64>>` 里 `val c: i64 = a + b`，提供者 `impl<T: Act> W<T>`，`bool` 没有 `impl Act`）由现在的 `E0345` 变为只报 `E0339`（`missing` 时 `synth` 给 `null`，赋值处不再叠报 `E0345`）。
 7. `<opaque>` → `opaque`。
 8. **失败关闭：** `recv` 是用户名义类型（`idx.structs` / `idx.enums` 有该名）且算符不是比较算符 → `missing`。比较算符 → `builtin`（结构体、枚举可以自动合成 `Eq`，由 `judge` 判；IT-8 的 `explicitEq` 也在那里生效，`r06` 现报 `E0339` 即此路径）。`missing` 的文案按 IT-2 第 6 条：`opCands` 在该桶有候选时写“类型 `W<bool>` 没有算符 `+`（已声明的 impl 目标不覆盖本实例）”，与方法路径 `:3609` 对齐（`m12`）；没有候选时沿用现有“未定义 / 未实现”文案。接收者名一律由 `showType(recv)` 生成（`m5`），同一个表达式上 `synth` 与 `checkRulesAt` 的诊断逐字相同，由 `diag` 的同码同文同位去重（`:1613`～`:1619`）。
 9. 其余 `TypeName`（内建标量、`Vec`、`String` 等内建宿主）→ `builtin`。
@@ -326,12 +328,14 @@ memberCallSig(
     expected: TypeExpr | null;
   },
   span: SourceSpan,
-): { fn: FnDecl; params: readonly (TypeExpr | null)[]; ret: TypeExpr | null }
+  report: boolean,                                        // false：只判不报，约束不满足返回 null（附录 C `C-m1`）
+): { fn: FnDecl; params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null
 ```
 
 - **抽取范围：** `:3558`～`:3601` 原样搬进函数体。`E0515` 文案与 `instantiateSig` 标签里的接收者名，在函数内由 `nomName(recv.ty)` 生成。这正是现在 `recvKey` 的来源（`:3438`：`recvKey = nomName(bt)`，`bt` 已规范化），所以方法调用的文案也不变；`impact_scan` 本来就只比“文件:行:列 码”。
 - **`argTys` 惰性（`m3`）：** 现在只有 `m.typeParams.length > 0` 时才对实参 `synth`（`:3581`）。改成预先算好的数组，会让每个方法调用多 `synth` 一遍实参，诊断入列的先后可能变化，第 1 段零差异就有风险。改成闭包后，求值时机与现在相同。
 - **`instUndet`：** 模块级 `let`（`:3170`），由 `instantiateSig` 在 `effect` 里写（`:3309`）。`memberCallSig` 定义在同一个闭包内，读写仍在同一函数的相邻位置，侧信道指标 `K` 不增。
+- **`report` 参数（附录 C `C-m1`）：** 签名再加 `report: boolean`（方法调用与 `opCallOf` 的普通调用为 `true`）。为 `false` 时 `implBoundFailures` 有结果就返回 `null`（“约束不满足”），不调 `diag`、不调 `noteCall`；约束判定仍是同一处。
 - **`node === null`：** 不写 `noteCall`。算符节点现在本来也没有 `callInst`，`mergeArgs`（`:1695`）与 `recvDicts` 冲突检查（`:1697`）都不受影响。
 - **`fullRet`（`m4`）：** 返回统一经 `fullRet` 包装：带 `! E` 的给 `TypeResult`，`ret === null` 给 `void`。算符站点不再手写 `TypeResult` 包装（`:5036`、`:5053`、`:5083`、`:5208` 四处删除）。`[]=` 的提供者返回 `void`，`[]=` 站点**不读** `ret`。
 - **`boundMemberSig(fn, recv)`：** 类型形参接收者的约束成员，只代入 `Self`，与现在 `userOpFor` 的 `:7047` 相同；方法侧 `findTraitBoundMethod` 的签名构造同样改调它。
@@ -396,10 +400,12 @@ const candHeads = (cs: CandSet): ReadonlySet<string> => new Set([...cs.values()]
 | 消费方 | 位置 | 本卡怎么改 |
 | :--- | :--- | :--- |
 | 算符：一元 / 二元 / 比较 / `op=` 的候选判定 | `:7633`、`:7746`、`:7768`、`:8809`（经 `:5952`、`:5959`） | **第 2 段改**：`opCallOf` 第 5 步对每个候选的**完整类型**调 `candOk`（关闭 `r08c`、`v05`；守住 `r08d`、`v07`） |
-| 类型形参的 `satisfiesTrait` 分支、trait 过滤 | `:2339`～`:2345`、`:2538`～`:2545`（按名重建 `:2341`、`:2542`） | 第 1 段机械改成遍历 `candHeads`，**语义不变**；两处加 `// TEMP(D189)` 注释 |
+| 类型形参的 `satisfiesTrait` 分支、trait 过滤 | `:2339`～`:2345`、`:2538`～`:2545`（按名重建 `:2341`、`:2542`） | 第 1 段机械改成遍历 `candHeads`，**语义不变**；两处加 `// TEMP(D189)` 注释（性质见下方 `C-m2` 一段） |
 | 实参准入 `satisfiesCandidateSet` | `:2570`～`:2587`（调用 `:2613`、`:2812`、`:3288`、`:7975`、`:8182`、`:8900`、`:8901`、`:8942`、`:8975`） | 同上，用 `candHeads`；加 `TEMP(D189)` |
 | 方法 / 关联函数 / 关联常量 / 字段 | `:3510`～`:3530`、`:3670`～`:3680`、`:4003`～`:4010`、`:4026`～`:4033`、`:4131`～`:4136`、`:4193`～`:4200`、`:4244`～`:4250`、`:4615`～`:4622`、`:5140`～`:5150` | 同上，用 `candHeads`；`:4004` 加 `TEMP(D189)` |
 | 右操作数整数候选 | `:7850`～`:7856` | 同上，用 `candHeads` |
+
+**三处 `TEMP(D189)` 的性质（附录 C `C-m2`）：** 它们是给既有缺陷 `D189` 做的定位标记，代码行为不变，不是本卡新增的补丁；**不另登记临时措施编号**，由 `D189` 单在修复时退役（删去标记）。
 
 **`:2542` 等非算符消费方不并入，另登记 `D189`**（`v01`～`v04` 实测，含一处接受后 `illtyped` 的 `v04`）。理由见附录 B.4：它们是方法、trait 满足、实参准入的判定，不是算符调用；并入会让第 2 段的 `impact_scan` 混进与算符无关的新增接受 / 拒绝，无法逐条归因。第 1 段换好表示后，`D189` 只剩逐个消费方从 `candHeads` 换成完整类型，代价很小。
 
@@ -427,12 +433,15 @@ function operatorShapeErrors(m: FnDecl, selfT: TypeExpr | null, ownerName: strin
 
 其余部分（14 项白名单、签名形态、报码）不变。
 
+**next/01 §1.2 规则 1（第 83 行，附录 C `C-M1`）**，在“若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`）”之后补“（含经 `trait` 默认体织入的 `@operator("==")`）”，写明织入的默认体同样关闭自动 `Hash`。这是 `R6` 的直接推论：默认体 `==` 进统一登记后写 `explicitEq`（§3.1 第 3 条），`Hash` 的自动合成判定（`:2394`、`:2424`）随之不再成立。
+
 **受影响的规范与登记位置：**
 
 | 位置 | 现文 | 改动 |
 | :--- | :--- | :--- |
 | next/01 第 90 行 | 见上 | 按草案改 |
 | next/01 第 82 行（相等比较桥接） | “在 `impl T` 中编写 `@operator("==")` ……与显式编写 `impl Eq for T` 语义完全等价” | 补一句：经 trait 默认体织入的 `@operator("==")` 同样等价（`v18` 现在检查侧按自动合成判 `Eq`、`jrt` 调默认体，`R6` 后两侧一致） |
+| next/01 第 83 行（§1.2 规则 1，附录 C `C-M1`） | “若用户为名义类型 `T` 显式编写了 `impl Eq for T`（或 `@operator("==")`），编译器**停止为 `T` 自动合成 `Hash`**” | 按上文补“含经 `trait` 默认体织入的 `@operator("==")`”（`q1` 由接受变为 `E0515`，与 `q1b` 同判） |
 | next/01 第 75 行、第 237 行（IT-8） | “显式写了 `impl Eq for H<…>`（或 `@operator("==")`）” | 不改字；“显式写了 `@operator("==")`”按新第 90 行含织入的默认体，在第 90 行草案里已写明提供者口径 |
 | next/09 第 28 行 `@operator` 登记 | 附着位置 `FnDecl`；说明“把 `impl` 中的方法绑定到运算符” | 说明改为“把 `impl` 或 `trait` 中的方法绑定到运算符”（附着位置一栏不变） |
 | next/08 `E0112`（第 50 行）、`E0339`（第 115 行）、`E0317` | — | 不改：报码与触发条件不变 |
@@ -492,6 +501,8 @@ function operatorShapeErrors(m: FnDecl, selfT: TypeExpr | null, ownerName: strin
 | 新增接受 | 用户 `+` 的形参是 `[]T`，右操作数是切片（`k1`）；`[]T + []T` 仍 `E0339` | `E0339` | 接受 | `D179` |
 | 新增接受 | trait 默认体的二元 / 一元 / 下标算符（`r01`、`v14`、`v15`） | `E0345`、`E0339` | 接受，`jrt` 分别 `pass = 7`、`9`、`5` | `D186`、`R6` |
 | 诊断变化 | 默认体算符、impl 约束不满足（`v13`） | `E0345`、`E0339` | `E0515` | `D186` + `D180` |
+| 新增拒绝（附录 C `C-M1`） | trait 默认体的 `@operator("==")` 使类型不再自动满足 `Hash`：`q1`（`impl EqT for S {}`，`need<K: Hash>(s)`） | 接受 | `E0515`，与固有 `@operator("==")` 的 `q1b` 同判 | `D186`、`R6`；next/01 §1.2 规则 1（第 83 行） |
+| 诊断变化（附录 C `C-m1`） | 类型集候选的 impl 约束不满足：`q2`（`fn h<T: W<bool> \| W<i64>>` 里 `val c: i64 = a + b`） | `E0345` | 只报 `E0339` | `D181`（`M5`）；`candOk` 只判不报 |
 | 新增拒绝（`R9` 取 A 时） | 可合一目标上同一 `(算符, 元数)` 的两个提供者，方法名不同（`v16`、`v17`） | 接受 | `E0317` | `D188` |
 | **不变（守卫）** | 类型集候选是正确的泛型实例：`r08`、`r08d`（`pass = 4`）、`v07`（`==`，`pass = 1`）；`op=` 返回同实例 `v10`（`pass = 9`）；impl 覆写默认体 `v12`（`pass = 3`）；`c1`～`c3`；`r06`（`E0339`）、`r10`、`r12`（`pass = -3`）；`v18`（接受、`pass = 1`，`Eq` 来源由自动合成变为默认体 `==`） | — | — | `M5` 等 |
 | **不变** | 其余全部，含 `library/`、`benchmarks/`、既有语料、历次验收探针；`D189` 的 `v01`～`v04`（不在本卡） | — | — | — |
@@ -533,6 +544,8 @@ G4 时日志逐号填 `文件:行号`。
 | `D185` | `r04`、`v09`；对照 `r04b`（`a = a + b`）保持 `E0345` | `E0339` / `E0345` | 接受（红）/ `E0345` |
 | `D185` 正例 | `v10`、`v11` | 接受，断言 `9`、`8` | `v11` `E0339`（红） |
 | `D186` | `r01`、`v14`、`v15` 正例；`v12` 覆写正例；`v13` | 接受（断言 `7`、`9`、`5`、`3`）/ `E0515` | `r01`、`v13`～`v15` 红 |
+| `C-M1` | `q1`；对照 `q1b` | `E0515` / `E0515` | 接受（红）/ `E0515` |
+| `C-m1` | `q2` | **只有** `E0339` | `E0345`（红） |
 | `M5` 守卫 | `r08`、`r08d`（断言 `4`）、`v07`（`==`） | 接受 | 接受 |
 | `R9` 取 A 时 | `v16`、`v17` | `E0317` | 接受（红） |
 
@@ -575,7 +588,7 @@ G4 时日志逐号填 `文件:行号`。
 - 先红格：无（行为不变）。
 - 门禁：`regress` 38 / 38；`impact_scan` 对基准**零差异**（四类都为 0，含“其他诊断变化”）。
 - 撤回变异：不适用（无行为变化）；以 `impact_scan` 零差异代替。
-- `patch_census` 预期：`T`、`W`、`K` 不增；`F` 不增（两个选择函数合一，`-1`）；`S` 不增（目标值，待实测）。
+- `patch_census` 预期：`T`、`W`、`K` 不增；`F` 不增（两个选择函数合一，`-1`）；`S` 不增（目标值，待实测）。`R` 列可能因三处 `TEMP(D189)` 注释增加（至多 +3），这是给既有缺陷的标记，不另登记临时措施（附录 C `C-m2`）。
 
 **第 2 段：算符统一（关闭 `D179`、`D180`、`D181` 含三个变体、`D184`、`D185`、`D186`；`R9` 取 A 时含 `D188`）**
 
