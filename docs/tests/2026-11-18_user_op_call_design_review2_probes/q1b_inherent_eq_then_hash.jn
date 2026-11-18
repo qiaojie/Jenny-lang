@@ -1,0 +1,5 @@
+struct S { v: i64 }
+impl S { @operator("==") pub fn eq(self, o: S) -> bool { return true } }
+fn need<K: Hash>(k: K) -> i64 { return 1 }
+fn main() -> i64 { val s: S = S { v: 1 }
+ return need(s) }

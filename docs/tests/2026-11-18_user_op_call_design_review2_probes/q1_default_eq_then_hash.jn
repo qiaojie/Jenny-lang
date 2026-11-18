@@ -1,0 +1,6 @@
+trait EqT { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct S { v: i64 }
+impl EqT for S {}
+fn need<K: Hash>(k: K) -> i64 { return 1 }
+fn main() -> i64 { val s: S = S { v: 1 }
+ return need(s) }

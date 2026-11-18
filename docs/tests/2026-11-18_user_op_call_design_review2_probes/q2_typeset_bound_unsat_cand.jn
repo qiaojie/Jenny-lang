@@ -1,0 +1,8 @@
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { @operator("+") pub fn add(self, o: W<T>) -> i64 { return self.v.act() } }
+fn g<T: W<bool> | i64>(a: T, b: T) -> i64 { return 0 }
+fn h<T: W<bool> | W<i64>>(a: T, b: T) -> i64 { val c: i64 = a + b
+ return c }
+fn main() -> i64 { return h(W<bool> { v: true }, W<bool> { v: false }) }
