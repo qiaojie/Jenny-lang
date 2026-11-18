@@ -27,6 +27,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0111", fullName: "E0111_FORBIDDEN_FN_STYLE_DROP", level: "E", status: "现行" },
   { code: "E0112", fullName: "E0112_UNKNOWN_ATTRIBUTE", level: "E", status: "现行" },
   { code: "E0113", fullName: "E0113_PIPE_MULTIPLE_PLACEHOLDERS", level: "E", status: "现行" },
+  { code: "E0114", fullName: "E0114_BLUEPRINT_SIGNATURE_MISMATCH", level: "E", status: "现行" },
   { code: "E0201", fullName: "E0201_USE_AFTER_OWN", level: "E", status: "现行" },
   { code: "E0202", fullName: "E0202_VIEW_INVALIDATION", level: "E", status: "现行" },
   { code: "E0203", fullName: "E0203_VIEW_STRUCT_ESCAPE", level: "E", status: "现行" },

@@ -25,7 +25,8 @@ import { parseTokens } from "../frontend/rd_parser.ts";
 import type { FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import { E0501 } from "../frontend/forbid.ts";
+import { E0114, E0501 } from "../frontend/forbid.ts";
+import { blueprintSignatureMismatches, FIX_E0114 } from "../frontend/blueprint_signature.ts";
 import { coreOf } from "../core/lower.ts";
 import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
 
@@ -439,7 +440,8 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
 // 模块文件解析与同干 (.jni + .jn) 配对装载
 // ---------------------------------------------------------------------------
 
-function parseRawModuleFile(path: string): ModuleFile | null {
+/** 读一个物理文件的声明域；`clean` 为 false 表示词法或解析有错（残缺的 AST 不拿去做配对比较） */
+function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly clean: boolean } | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -450,19 +452,24 @@ function parseRawModuleFile(path: string): ModuleFile | null {
   const { segments } = extractSegments(text, path);
   const items: TopDecl[] = [];
   let moduleDecl: ModuleDecl | null = null;
+  let clean = true;
   for (const seg of segments) {
     if (seg.fenceKind === "jenny_test") continue;
     if (isBp && seg.fenceKind === "jn") continue; // .jni 的实现段不进声明域
     const lx = lex("\n".repeat(Math.max(0, seg.lineOffset - 1)) + seg.code, path);
     const pr = parseTokens(lx.tokens, path);
+    if (lx.diagnostics.length > 0 || pr.diagnostics.length > 0) clean = false;
     moduleDecl ??= pr.file.module;
     items.push(...pr.file.items);
   }
   return {
-    kind: "ModuleFile",
-    module: moduleDecl,
-    items,
-    span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+    file: {
+      kind: "ModuleFile",
+      module: moduleDecl,
+      items,
+      span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
+    },
+    clean,
   };
 }
 
@@ -561,8 +568,10 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
   const bpPath = existsSync(bpCandidate) ? resolve(bpCandidate) : null;
   const implPath = existsSync(implCandidate) ? resolve(implCandidate) : null;
   if (bpPath === null && implPath === null) return null;
-  const bpFile = bpPath !== null ? parseRawModuleFile(bpPath) : null;
-  const implFile = implPath !== null ? parseRawModuleFile(implPath) : null;
+  const bpRaw = bpPath !== null ? parseRawModuleFile(bpPath) : null;
+  const implRaw = implPath !== null ? parseRawModuleFile(implPath) : null;
+  const bpFile = bpRaw?.file ?? null;
+  const implFile = implRaw?.file ?? null;
   if (bpFile === null && implFile === null) return null;
   // 同干配对的两个文件都写了 `module` 头却不一致：硬报，不让 `.jn` 静默盖掉 `.jni`（P-13 §2.3、防线 FC-4 ③）
   if (bpFile?.module != null && implFile?.module != null && bpFile.module.path.join(".") !== implFile.module.path.join(".")) {
@@ -572,6 +581,14 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
       fixRecipe: FIX_E0501_PAIR,
       span: implFile.module.span,
     });
+  }
+  // 台账 D178：配对的 .jni 声明与 .jn 实现签名各成分一致，否则 E0114。比较只有 frontend/blueprint_signature 这一个定义处；
+  // 单文件 check 与包装载都经 parsePairedModule（frontendRun 先 loadPackage），诊断经包级通道落在 .jn 的函数声明上。
+  // 任一侧有词法 / 解析错误时不比较（残缺的 AST 会造出伪不一致，解析错误本身已报）
+  if (bpFile !== null && implFile !== null && bpRaw!.clean && implRaw!.clean) {
+    for (const mm of blueprintSignatureMismatches(bpFile, implFile)) {
+      ctx.diags.push({ code: E0114, message: mm.message, fixRecipe: FIX_E0114, span: mm.span });
+    }
   }
   const primaryPath = implPath ?? bpPath!;
   const merged = mergePairedAst(bpFile, implFile, primaryPath);

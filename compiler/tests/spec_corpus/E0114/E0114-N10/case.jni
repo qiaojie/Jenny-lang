@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+pub fn width<const N: i64>() -> i64
+
+```

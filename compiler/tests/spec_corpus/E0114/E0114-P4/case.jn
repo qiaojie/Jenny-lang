@@ -1,0 +1,17 @@
+// case: E0114-P4
+// spec: surface/02 §1（签名一致，台账 D178，用户 2026-11-18 裁定：`.jni` 声明与 `.jn` 实现的签名各成分必须一致，违例报 E0114；形参名也要一致，契约按名字织入）：类型形参与 impl 形参按位置对应，改名不算不一致（`impl<T> W<T>` ↔ `impl<U> W<U>`，`fn id<T>` ↔ `fn id<V>`），断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+impl<U> W<U> {
+  pub fn get(self) -> U { return self.v }
+  pub fn put(self, o: W<U>) -> bool { return true }
+}
+pub fn good() -> i64 {
+  val w: W<i64> = W<i64> { v: 9 }
+  val x: W<i64> = W<i64> { v: 1 }
+  assert(w.put(x))
+  return w.get()
+}

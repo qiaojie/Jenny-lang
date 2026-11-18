@@ -1,0 +1,12 @@
+// case: E0114-P3
+// spec: surface/02 §1（签名一致，台账 D178，用户 2026-11-18 裁定：`.jni` 声明与 `.jn` 实现的签名各成分必须一致，违例报 E0114；形参名也要一致，契约按名字织入）：`.jn` 省略可见性修饰符（继承 `.jni`，现行规则）不算不一致，断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+fn add(a: i64, b: i64) -> i64 { return a + b }
+fn good() -> i64 {
+  assert(add(1, 2) == 3)
+  return add(1, 2)
+}

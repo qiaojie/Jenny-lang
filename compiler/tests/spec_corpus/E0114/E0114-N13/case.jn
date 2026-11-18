@@ -1,0 +1,10 @@
+// case: E0114-N13
+// spec: surface/02 §1（签名一致，台账 D178）：任一侧文件本身有语法错误（E0105）时，配对签名比较不进行——坏文件的 AST 不完整，比出来的差异是级联假象。`.jn` 里 `get` 的形参类型与 `.jni` 不同，同时有一处语法错误：只报 E0105，不叠加 E0114（package.ts 的 clean 判断是防御性守卫；实测去掉它输出不变，本例不区分守卫，只固定“解析错时不叠加签名差异”这个可见行为）
+// expect: E0105
+// mode: run
+// milestone: M5
+// exec: skip 报 E0105 的反例，不执行
+
+module case
+impl S { pub fn get(mut self, k: bool, t: i64) -> i64 ! CE { return 1 } }
+fn broken( { return 1 }

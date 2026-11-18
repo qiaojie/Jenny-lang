@@ -1,0 +1,9 @@
+// case: E0114-N5
+// spec: surface/02 §1（签名一致，台账 D178，用户 2026-11-18 裁定：`.jni` 声明与 `.jn` 实现的签名各成分必须一致，违例报 E0114；形参名也要一致，契约按名字织入）：返回类型不同（`.jn` 写 `i32`；改法⑤，起点只因函数体偶然报别的码）
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl S { pub fn get(mut self, k: i64, t: i64) -> i32 ! CE { return 1 } }

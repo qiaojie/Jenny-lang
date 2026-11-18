@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct W<T> { pub v: T }
+impl<T> W<T> {
+    pub fn same(self, o: W<T>) -> bool
+}
+
+```

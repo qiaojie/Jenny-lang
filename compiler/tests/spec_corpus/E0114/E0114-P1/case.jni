@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub error CE { A }
+pub struct S { pub n: i64 }
+
+impl S {
+    pub fn get(mut self, k: i64, t: i64) -> i64 ! CE
+}
+pub fn add(a: i64, b: i64) -> i64
+pub fn pick<T: Eq>(a: T, b: T) -> bool
+pub fn good() -> i64
+
+```

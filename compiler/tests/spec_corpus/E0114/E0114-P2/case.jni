@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub type Id = i64
+pub fn f(x: Id) -> i64
+pub fn g(x: i64) -> Id
+pub fn good() -> i64
+
+```

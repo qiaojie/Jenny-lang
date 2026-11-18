@@ -1,0 +1,15 @@
+// case: E0114-P2
+// spec: surface/02 §1（签名一致，台账 D178，用户 2026-11-18 裁定：`.jni` 声明与 `.jn` 实现的签名各成分必须一致，违例报 E0114；形参名也要一致，契约按名字织入）：类型按展开别名后的身份比较——`.jni` 写别名 `Id`、`.jn` 写原类型 `i64`，反过来也成立，断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 带参函数驱动合成不出实参（good 已真执行）
+
+module case
+pub fn f(x: i64) -> i64 { return x + 1 }
+pub fn g(x: Id) -> i64 { return x * 2 }
+pub fn good() -> i64 {
+  assert(f(4) == 5)
+  assert(g(4) == 8)
+  return f(4)
+}

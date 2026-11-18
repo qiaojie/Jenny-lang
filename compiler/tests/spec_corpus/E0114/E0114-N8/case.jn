@@ -1,0 +1,9 @@
+// case: E0114-N8
+// spec: surface/02 §1（签名一致，台账 D178，用户 2026-11-18 裁定：`.jni` 声明与 `.jn` 实现的签名各成分必须一致，违例报 E0114；形参名也要一致，契约按名字织入）：类型形参的约束不同（`.jni` 是 `<T: Eq>`，`.jn` 是 `<T>`）
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn pick<T>(a: T, b: T) -> bool { return true }
