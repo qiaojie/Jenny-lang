@@ -1,0 +1,8 @@
+struct W<T> { v: T }
+impl W<i64> { pub fn add2(self, o: W<i64>) -> i64 { return 1 } }
+impl W<i32> { pub fn add2(self, o: W<i32>) -> i64 { return 2 } }
+fn main() -> i64 {
+  val a: W<i32> = W<i32> { v: 1 }
+  val b: W<i32> = W<i32> { v: 2 }
+  return a.add2(b)
+}

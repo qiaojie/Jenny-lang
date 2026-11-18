@@ -1,0 +1,7 @@
+struct W<T> { v: T }
+impl W<i64> { @operator("[]") pub fn get(self, i: i64) -> i64 { return 1 } }
+impl W<i32> { @operator("[]") pub fn get(self, i: i64) -> i64 { return 2 } }
+fn main() -> i64 {
+  val a: W<i32> = W<i32> { v: 1 }
+  return a[0]
+}
