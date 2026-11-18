@@ -1,0 +1,11 @@
+// case: E0345-N273
+// spec: next/01 §2.1（栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针，只进 `dyn` 位，没有向下转型到具体类型或标量的隐式路径）、core/01 §1.4 第 1、2 条（台账 D174）：实参：形参 `i64`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn take(x: i64) -> i64 { return x }
+fn f(c: dyn Tr) -> i64 { return take(c) }

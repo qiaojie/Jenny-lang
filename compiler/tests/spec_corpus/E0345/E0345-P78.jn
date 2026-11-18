@@ -1,0 +1,40 @@
+// case: E0345-P78
+// spec: next/01 §2.1（7 类擦除入口；栈 `dyn` 转发给 `dyn` 位保持原样，`mut dyn` 降为只读 `dyn`）、core/01 §1.4（台账 D174 正例：栈 `dyn` 只能进 `dyn` 位，其余合法用法不被误拒；断言值区分擦除、转发与降级）
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 自由函数带 dyn 形参，驱动合成不出实参；`good()` 自己构造并断言
+
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+struct H { d: dyn Tr }
+enum E { A(dyn Tr) }
+fn call(c: dyn Tr) -> i64 { return c.t() }
+fn fwd(c: dyn Tr) -> i64 { return call(c) + 1 }
+fn bind(c: dyn Tr) -> i64 { val d: dyn Tr = c  return d.t() + 2 }
+fn ro(c: dyn Tr) -> i64 { return c.t() + 3 }
+fn down(c: mut dyn Tr) -> i64 { return ro(c) }
+fn up(c: heap dyn Tr) -> i64 { return ro(c) + 4 }
+fn good() -> i64 {
+  val s: S = S { v: 10 }
+  var m: S = S { v: 20 }
+  val a: i64 = call(s)
+  val b: i64 = fwd(s)
+  val c: i64 = bind(s)
+  val d: i64 = down(mut m)
+  val e: dyn Tr = s
+  val f: i64 = e.t()
+  val g: [1]dyn Tr = [s]
+  val h: i64 = g[0].t()
+  assert(a == 10)
+  assert(b == 11)
+  assert(c == 12)
+  assert(d == 23)
+  assert(f == 10)
+  assert(h == 10)
+  val hs: heap dyn Tr = new heap S { v: 30 }
+  val u: i64 = up(hs)
+  assert(u == 37)
+  return a + b + c + d + f + h + u
+}
