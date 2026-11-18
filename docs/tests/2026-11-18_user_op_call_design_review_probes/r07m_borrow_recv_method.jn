@@ -1,0 +1,6 @@
+struct V2 { x: i64 }
+impl V2 {
+  pub fn add2(self, o: V2) -> V2 { return V2 { x: self.x + o.x } }
+}
+fn f(g: borrow V2, b: V2) -> V2 { return g.add2(b) }
+fn main() -> i64 { return 0 }

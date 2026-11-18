@@ -1,0 +1,4 @@
+error MyErr { X }
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add(self, o: V2) -> V2 ! MyErr { return V2 { x: self.x + o.x } } }
+fn main() -> i64 { return 0 }

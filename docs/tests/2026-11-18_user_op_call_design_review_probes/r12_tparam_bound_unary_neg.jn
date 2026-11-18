@@ -1,0 +1,9 @@
+trait Neg { @operator("-") fn neg(self) -> Self }
+fn g<T: Neg>(a: T) -> T { return -a }
+struct V2 { x: i64 }
+impl Neg for V2 { @operator("-") fn neg(self) -> V2 { return V2 { x: 0 - self.x } } }
+fn main() -> i64 {
+  val a: V2 = V2 { x: 3 }
+  val b: V2 = g(a)
+  return b.x
+}
