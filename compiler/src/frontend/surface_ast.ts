@@ -239,7 +239,8 @@ export interface OldExpr extends Node {
 }
 export interface UnaryExpr extends Node {
   readonly kind: "UnaryExpr";
-  readonly op: "!" | "-" | "~";
+  /** `*`：显式顶层解引用（P-28，next/00 §1.5 第 2 级前缀）：`heap T` / `borrow T` 的整值位置；中缀位置的 `*` 仍是乘法 */
+  readonly op: "!" | "-" | "~" | "*";
   readonly operand: Expr;
 }
 /** `own expr`：表达式位置易主（core/02 §2.2）。调用点 `f(own x)` 不走本节点，见 CallArg.mode。 */
@@ -530,7 +531,9 @@ export type LValueSeg =
   | { readonly kind: "field"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "index"; readonly index: Expr; readonly span: SourceSpan }
   // 内建位置调用前缀 `.get_mut()?`（PlaceCall，deferred；白名单在语义层，core/02 §3.5）
-  | { readonly kind: "PlaceCall"; readonly name: string; readonly span: SourceSpan };
+  | { readonly kind: "PlaceCall"; readonly name: string; readonly span: SourceSpan }
+  // 前缀 `*` 的顶层解引用（P-28）：`*p` = base p + [deref]；`*p.next` = [field next, deref]；`(*p).f` = [deref, field f]；`*h.get_mut()? = v` = [PlaceCall get_mut, deref]
+  | { readonly kind: "deref"; readonly span: SourceSpan };
 export interface LValue extends Node {
   readonly kind: "LValue";
   readonly base: string;

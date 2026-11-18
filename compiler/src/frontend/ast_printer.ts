@@ -444,7 +444,14 @@ function printBlock(b: Block, ind: string): string {
 
 function printLValue(lv: LValue, ind: string): string {
   let s = lv.base;
+  // 前缀 `*` 的结果再接后缀段（`.` `[]` `?`）要加括号：`(*p).f`；`*p.next` 是对 `p.next` 解引用（后缀先于前缀）
+  let prefixed = false;
+  const post = (): void => {
+    if (prefixed) { s = `(${s})`; prefixed = false; }
+  };
   for (const seg of lv.path) {
+    if (seg.kind === "deref") { s = `*${s}`; prefixed = true; continue; }
+    post();
     if (seg.kind === "field") s += `.${seg.name}`;
     else if (seg.kind === "PlaceCall") s += `.${seg.name}()?`;
     else s += `[${printExpr(seg.index, 0, ind)}]`;

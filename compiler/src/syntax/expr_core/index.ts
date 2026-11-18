@@ -69,7 +69,7 @@ function pathNud(p: Parser, tok: Token): Expr {
   return { kind: "IdentExpr", name: tok.value, span: tok.span };
 }
 
-function unaryNud(op: "!" | "-" | "~") {
+function unaryNud(op: "!" | "-" | "~" | "*") {
   return (p: Parser, tok: Token): Expr => {
     p.next();
     const operand = p.parseExpr(130); // §1.5 第 2 级 bp=(15-2)*10
@@ -203,6 +203,8 @@ export const feature: SyntaxFeature = {
       "!": unaryNud("!"),
       "-": unaryNud("-"),
       "~": unaryNud("~"),
+      // P-28：前缀 `*` 是显式顶层解引用（§1.5 第 2 级）；中缀位置的 `*` 仍走 MulExpr 的 led
+      "*": unaryNud("*"),
       // own expr（core/02 §2.2）。调用实参上的 own 由 parseCallArgs 吃掉，不进这里。
       own: (p, tok) => {
         p.next();

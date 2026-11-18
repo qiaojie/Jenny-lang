@@ -99,7 +99,7 @@ const FIX: Record<SemaCode, string> = {
   E0211_IMPLICIT_MOVE_FORBIDDEN: "UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。",
   E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN: "闭包体引用了未列入捕获清单的外层绑定。在 fn[...] 里写出捕获（默认借用 / mut / own / copy）。",
   E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP: "结构性位置不能单独 own：只能在 fn drop(own self) 里拆字段。请整体 own 宿主，或改用 T? 字段配合 .take()。",
-  E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN: "heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。",
+  E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN: "heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p、mut *p 或 own *p，或改被调签名为 heap T。",
   E0219_DROP_HOOK_CONSUMES_SELF: "drop 钩子里不能整体消费或覆写 self——钩子在析构路径上执行，self 的残体由运行期收尾。只读写字段，需要移交的值在调用 drop 前取走。",
   E0220_DIRECT_DROP_HOOK_CALL: "不得直接调用 drop 钩子。写 drop x 提前析构；钩子只能由析构路径调用。",
   E0221_DROP_NOTHING_TO_RELEASE: "drop 只收 NeedsDrop 值。TrivialCopy 与视图没有要释放的所有权，删掉这条 drop。",
@@ -369,7 +369,7 @@ class Checker {
   private isPlaceExpr(e: BcExpr): boolean {
     let cur = e;
     for (;;) {
-      if (cur.kind === "field" || cur.kind === "unwrap") cur = cur.kind === "field" ? cur.target : cur.inner;
+      if (cur.kind === "field" || cur.kind === "unwrap" || cur.kind === "deref") cur = cur.kind === "field" ? cur.target : cur.inner;
       else if (cur.kind === "index") {
         const ix = cur.index.kind === "seq" && cur.index.exprs.length === 1 ? cur.index.exprs[0]! : cur.index;
         if (ix.kind === "struct" && (ix.typeName === "Range" || ix.typeName === "RangeInclusive")) return false;
@@ -463,8 +463,8 @@ class Checker {
         // 下标折回当前路径根（元素级精度属 R3，预约 / 冻结按容器根判定）；是否经过下标记在 indexed 上，整体判定不能把它当成整个绑定
         indexed = true;
         cur = cur.target;
-      } else if (cur.kind === "unwrap") {
-        cur = cur.inner;
+      } else if (cur.kind === "unwrap" || cur.kind === "deref") {
+        cur = cur.inner; // P-28：`*e` 的位置就是 `e` 的位置（路径透明，和 `unwrap` 一样）
       } else break;
     }
     if (cur.kind === "ident" || cur.kind === "self") {
@@ -480,7 +480,7 @@ class Checker {
     let cur = e;
     for (;;) {
       if (cur.kind === "field" || cur.kind === "index") return true;
-      if (cur.kind === "unwrap") cur = cur.inner;
+      if (cur.kind === "unwrap" || cur.kind === "deref") cur = cur.inner;
       else return false;
     }
   }
@@ -1186,11 +1186,13 @@ class Checker {
     for (const ix of st.indexes) this.checkExpr(ix);
     const before = b?.state;
     const n0 = this.diagnostics.length;
-    const destTy =
+    const destTy0 =
       b === null ? null
       : st.fields.length > 0 ? this.placeType(b, st.fields)
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
+    // P-28：写穿 `*`——目标位置是壳里的内层 T（`*p = v`；`*p.next = v` 是字段 `next` 这个盒里的内层）
+    const destTy = st.deref === true && destTy0 !== null ? autoDeref(destTy0) : destTy0;
     if (st.op !== undefined && st.op !== "=") {
       if (b !== null && b.state === "moved") {
         this.err(E0201, st.span, `绑定 ${st.base} 已移交，不能参与复合赋值 ${st.op}`);
@@ -1218,7 +1220,7 @@ class Checker {
     if (b !== null && this.rejectSameRootValue(b, st.value, st.span)) return;
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
-    if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed) {
+    if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed && st.deref !== true) {
       this.err(E0219, st.span, "drop 钩子里不能整体覆写 self");
       return;
     }
@@ -1227,7 +1229,7 @@ class Checker {
       return;
     }
     // 经只读 guard `borrow T` 写字段（含 `var` 绑定的只读 guard）：写权限只随 `borrow(mut) T`（next/05 §4.1；与 mut self 方法调用共用 guardAccess）
-    if ((st.fields.length > 0 || st.indexed) && this.guardAccess(
+    if ((st.fields.length > 0 || st.indexed || st.deref === true) && this.guardAccess(
       st.fields.reduce<BcExpr>(
         (t, f) => ({ kind: "field", target: t, name: f, optional: false, span: st.span }),
         st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span },
@@ -1264,7 +1266,7 @@ class Checker {
         if (longer) this.warnGuard(st.span, `guard 被存入比它更长寿的位置 ${st.base}：寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")`);
       }
     }
-    if (st.fields.length === 0 && !st.indexed) {
+    if (st.fields.length === 0 && !st.indexed && st.deref !== true) {
       // 覆写三步：右值已经求过。仍 Alive 的旧值在此静默析构，然后标回 Alive。
       // 右值用 own 消费了左值时，状态已是 Moved，不再析构旧值，直接标回 Alive。
       // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
@@ -1308,7 +1310,7 @@ class Checker {
   private fenceLocalOwner(st: Extract<BcStmt, { kind: "assign" }>, b: Binding | null, src: GuardSrc): boolean {
     if (st.placeCall !== undefined || b === null) return false;
     if (b.isParam) return false;
-    if (st.fields.length > 0 || st.indexed) {
+    if (st.fields.length > 0 || st.indexed || st.deref === true) {
       if (!b.owned) return false;
       let ty: CoreType | null = b.ty;
       for (let k = 0; k < st.path.length - 1; k++) {
@@ -1337,7 +1339,7 @@ class Checker {
 
   private noteAssignGuard(b: Binding, st: Extract<BcStmt, { kind: "assign" }>): void {
     const rhs = this.guardSources(st.value);
-    if (st.fields.length === 0 && !st.indexed && (st.op === undefined || st.op === "=")) {
+    if (st.fields.length === 0 && !st.indexed && st.deref !== true && (st.op === undefined || st.op === "=")) {
       b.guardSrc = rhs.length > 0 || containsGuard(this.model, b.ty) ? dedupGuardSrc(rhs) : undefined;
     } else if (rhs.length > 0) {
       b.guardSrc = unionGuardSrc(b.guardSrc, rhs);
@@ -1363,7 +1365,7 @@ class Checker {
   /** 表达式是否借用 name 的存储。整值 own 和纯视图字段转手不算。 */
   private borrowsParamStorage(e: BcExpr, name: string, moved = false): boolean {
     if (e.kind === "own") return this.borrowsParamStorage(e.inner, name, true);
-    if (e.kind === "unwrap") return this.borrowsParamStorage(e.inner, name, moved);
+    if (e.kind === "unwrap" || e.kind === "deref") return this.borrowsParamStorage(e.inner, name, moved);
     switch (e.kind) {
       case "ident":
       case "self": {
@@ -1373,7 +1375,7 @@ class Checker {
       }
       case "field": {
         let host: BcExpr = e.target;
-        while (host.kind === "own" || host.kind === "unwrap") host = host.inner;
+        while (host.kind === "own" || host.kind === "unwrap" || host.kind === "deref") host = host.inner;
         if (host.kind === "ident" || host.kind === "self") {
           const n = host.kind === "self" ? "self" : host.name;
           if (n === name) {
@@ -1471,6 +1473,17 @@ class Checker {
    * 纯路径按复制规则，其余只检查内部调用。
    */
   private consumeInit(expr: BcExpr, consuming: boolean, destTy: CoreType | null = null): void {
+    // P-28 附录 C `R3`：`heap fn` 上的 `*p` 只读借出栈闭包视图（Origin = PlaceRoot(p)），只能进实参位；绑定 / 赋值存储它报 E0205
+    {
+      let x = expr;
+      while (x.kind === "own") x = x.inner;
+      if (x.kind === "deref") {
+        const ot = this.tyOf(x.inner);
+        if (ot !== null && ot.kind === "star" && ot.inner.kind === "closure") {
+          this.err(E0205, expr.span, "`*p`（p: heap fn）借出的是栈闭包视图，不得绑定存储或赋给更长寿的位置（只能直接作实参，如 call_it(*p)）");
+        }
+      }
+    }
     let peeled = this.peelOwn(expr);
     // D114：`val y = own x` / `val own y = x` 里多写的 own 是空操作（W0203），按复制处理
     if ((consuming || peeled.owned) && this.redundantOwn(peeled.expr, expr.span)) {
@@ -1656,6 +1669,7 @@ class Checker {
         this.originOf(e.inner, out);
         return;
       case "unwrap":
+      case "deref": // P-28：`*e` 的来源就是 `e` 的来源（PlaceRoot(*e) = PlaceRoot(e)，提案 §3.4）
         this.originOf(e.inner, out);
         return;
       case "coalesce":
@@ -1815,7 +1829,7 @@ class Checker {
       } else if (cur.kind === "index") {
         path.length = 0;
         cur = cur.target;
-      } else if (cur.kind === "unwrap" || cur.kind === "own") {
+      } else if (cur.kind === "unwrap" || cur.kind === "own" || cur.kind === "deref") {
         cur = cur.inner;
       } else break;
     }
@@ -1978,6 +1992,7 @@ class Checker {
       }
       case "own":
       case "unwrap":
+      case "deref":
         return this.nonViewBorrowOf(e.inner, name, viaNonView);
       case "index":
         if (this.pureViewTy(this.tyOf(e.target))) return this.nonViewBorrowOf(e.index, name, false);
@@ -2080,7 +2095,7 @@ class Checker {
   private provenNonViewExpr(e: BcExpr): boolean {
     let cur = e;
     if (this.toDyn(cur) !== null) return false;
-    while (cur.kind === "own" || cur.kind === "unwrap") {
+    while (cur.kind === "own" || cur.kind === "unwrap" || cur.kind === "deref") {
       cur = cur.inner;
       if (this.toDyn(cur) !== null) return false;
     }
@@ -2602,8 +2617,9 @@ class Checker {
     if (ty === null) { skip("E0211-copy", "capability", `${e.span.file}:${e.span.startLine}`); return; }
     if (this.heapUnbox(e)) return; // D97：隐式脱壳已在叶子上报 E0216
     if (this.classify(ty) === "unique") {
-      const where = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
-      this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own`);
+      const where0 = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
+      const where = e.kind === "deref" ? `*${where0}` : where0; // P-28：显式解引用的整值读取
+      this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own${e.kind === "deref" ? "（拆盒写 own *p；只读借用直接传 foo(*p)）" : ""}`);
     }
   }
 
@@ -2622,6 +2638,15 @@ class Checker {
   private ownPlace(e: BcExpr): void {
     let cur = e;
     while (cur.kind === "own") cur = cur.inner;
+    // P-28：`own *e`——guard（`borrow T` / `borrow(mut) T`）只持表项的借用锁，不拥有表内对象，`own *g` 会把对象移出句柄表：E0211
+    // （与经 guard 调 own self 方法同口径，core/02 §2.5 第 7 条）；更新整值请写 `*g = rhs`。`heap T` 才是消费式拆盒，走下面的拥有绑定判定
+    if (cur.kind === "deref") {
+      const ot = this.tyOf(cur.inner);
+      if (ot !== null && ot.kind === "name" && (ot.name === GUARD_READ || ot.name === GUARD_MUT)) {
+        this.err(E0211, cur.span, "guard 不拥有表项对象（只持借用锁），own *g 会把对象移出句柄表；更新整值请写 *g = rhs（core/02 §2.5 第 7 条）");
+        return;
+      }
+    }
     const path = this.rootPath(cur);
     if (path === null) {
       this.checkExpr(cur);
@@ -2700,7 +2725,7 @@ class Checker {
         cur = cur.target;
       } else if (cur.kind === "index") {
         cur = cur.target;
-      } else if (cur.kind === "unwrap") {
+      } else if (cur.kind === "unwrap" || cur.kind === "deref") {
         cur = cur.inner;
       } else break;
     }
@@ -2995,6 +3020,9 @@ class Checker {
       case "unscopedOwn":
         // 值是 bool（is 的结果），不携带 guard
         return [];
+      case "deref":
+        // P-28：`*g` 取出的是 guard 指向的 T，不是 guard 本身；T 里装着 guard 时才随 e 传递
+        return this.mayCarryGuard(this.effTyOf(e)) ? this.guardSources(e.inner) : [];
       default: {
         // FC-2：新增的 BcExpr 变体必须在这里写明来源规则
         const _exhaustive: never = e;
@@ -3331,6 +3359,10 @@ class Checker {
       case "unwrap":
         this.checkExpr(e.inner);
         if (e.await === true) this.noteAwaitWithGuards(e.span);
+        break;
+      case "deref":
+        // P-28：`*e` 作为值 / 实参使用时，位置语义随 `e`（读 e 的位置）；类型是内层 T（节点 src 的类型），复制 / 移出的判定按 T 走
+        this.checkExpr(e.inner);
         break;
       case "unscopedOwn":
         // 台账 D159（core/02 §4.3）：这个位置没有 is 绑定的作用域，own 只会消费被测值

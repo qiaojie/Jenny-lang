@@ -1,0 +1,33 @@
+// case: W0305-N1
+// spec: next/00 §3.2、next/08（P-28 附录 C R1）：丢弃型 `*e` 表达式语句报 W0305（自动分号把上一行被换行截断的乘法变成独立的前缀解引用语句）
+// expect: W0305
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+fn bad() -> i64 {
+  val a: heap Node = new heap mk_node(1)
+  val b: heap Node = new heap mk_node(2)
+  *b
+  return read_node(*a)
+}

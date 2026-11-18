@@ -531,6 +531,8 @@ function buildBcExprNode(e: Expr): BcExpr {
       if (e.op === "-" || e.op === "~") {
         return { kind: "seq", exprs: [buildBcExpr(e.operand)], op: e.op, span: e.span };
       }
+      // P-28：显式顶层解引用是位置投影，单列节点（`!` 仍透明）
+      if (e.op === "*") return { kind: "deref", inner: buildBcExpr(e.operand), span: e.span };
       return buildBcExpr(e.operand);
     case "AwaitExpr":
       return { kind: "unwrap", inner: buildBcExpr(e.inner), await: true, span: e.span };
@@ -831,6 +833,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       const fields: string[] = [];
       const indexes: BcExpr[] = [];
       let indexed = false;
+      let throughDeref = false;
       // 位置调用前缀（core/02 §3.5）：第一个 PlaceCall 之前的路径是调用的接收者，之后的段是 guard 覆盖位置内的写入路径
       let recv: BcExpr | null = null;
       const path: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
@@ -838,7 +841,11 @@ function desugarStmt(s: Stmt): BcStmt[] {
         ? { kind: "self", span: s.span }
         : { kind: "ident", name: s.target.base, span: s.span };
       for (const seg of s.target.path) {
-        if (seg.kind === "PlaceCall") {
+        if (seg.kind === "deref") {
+          // P-28：`*` 在路径上透明（`p.f` 本就穿透 heap 壳 / guard）；只记“写穿”，让 checkAssign 不把 `*p = v` 当作重绑 p
+          throughDeref = true;
+          if (recv === null) recvExpr = { kind: "deref", inner: recvExpr, span: s.span };
+        } else if (seg.kind === "PlaceCall") {
           if (recv === null) {
             recv = recvExpr;
             indexed = false;
@@ -871,6 +878,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           value: buildBcExpr(s.value),
           ...(recv !== null ? { placeCall: { recv } } : {}),
           path,
+          ...(throughDeref ? { deref: true } : {}),
           span: s.span,
         },
       ];

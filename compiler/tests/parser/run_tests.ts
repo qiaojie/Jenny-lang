@@ -460,4 +460,32 @@ test("打印器往返（台账 D26，P-27）：类型打印后再解析得到同
   assert.deepEqual(bare, ["W0304_AMBIGUOUS_NULLABLE_ELEMENT", "W0304_AMBIGUOUS_NULLABLE_ELEMENT"], `构造头：${bare.join(",")}`);
 });
 
+test("P-28 打印器往返：前缀 * 表达式与递归左值打印后再解析得到同一个 AST（*p.f 与 (*p).f 的括号还原）", () => {
+  const body = [
+    "val a: i64 = *p",
+    "val b: i64 = (*p).f + *p.f",
+    "val c: Node = own *p",
+    "foo(*p, mut *q)",
+    "*p = v",
+    "*p.next = v",
+    "(*p).f = v",
+    "(*p).f.g[1] = v",
+    "*arr[i] = v",
+    "*h.get_mut()?.f = v",
+    "*(h.get_mut()?) = v",
+    "*p += 1",
+    "(*p).v += 2",
+  ];
+  const src = M(`fn f() {\n${body.map((l) => "  " + l).join("\n")}\n}`);
+  const first = parse(src, "<d1>");
+  assert.deepEqual(first.diagnostics, [], fmtDiags(first.diagnostics));
+  const printed = printModule(first.ast);
+  const second = parse(printed, "<d2>");
+  assert.deepEqual(second.diagnostics, [], `打印成 ${printed}：${fmtDiags(second.diagnostics)}`);
+  assert.ok(astEquivalent(first.ast, second.ast), `往返后 AST 不同：打印成\n${printed}`);
+  assert.ok(printed.includes("(*p).f = v"), printed);
+  assert.ok(printed.includes("*p.next = v"), printed);
+  assert.ok(!printed.includes("(*p.next)"), printed);
+});
+
 console.log(`\n${passed} 个自检用例全部通过。`);

@@ -62,7 +62,7 @@
 | `E0213` | `E0213_DROP_HOOK_ON_GC_TYPE` | E | vnext | next/03 §11 | 满足 `MayContainStrongGc(T)` 的类型定义用户 `drop` 钩子（含泛型实例化后满足）；合成析构与原生 teardown 不受限（2026-10-26 重定，原“终结期副作用禁区”取消） |
 | `E0214` | `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` | E | 现行 | core/02 §3.2–§3.3 | 钩子外对**独占宿主**的结构性活位置单独 `own`（两档文案）；经 `gc` 路径的归 `E0208`（已实现） |
 | `E0215` | `E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN` | E | vnext | next/03 §8；调用点变体 core/03 §3.7 | 从 `gc T` 托管对象创建视图 |
-| `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳进入 `T` 位置：实参（只读 / `mut` / `own`）、`val` / `var` 初值、赋值右侧、`return`、字段 / 载荷 / 数组 / 元组元素初值、内建与用户算符的操作数（一元、二元左右）、内建下标与区间下标端点（用户 `@operator` 形参声明成 `heap T` 的收 `heap T`）；内层 `T` 与目标类型不相容时报 `E0345`（台账 D97、D101） |
+| `E0216` | `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` | E | 现行 | core/02 §2.3 | `heap T` 隐式脱壳进入 `T` 位置：实参（只读 / `mut` / `own`）、`val` / `var` 初值、赋值右侧、`return`、字段 / 载荷 / 数组 / 元组元素初值、内建与用户算符的操作数（一元、二元左右）、内建下标与区间下标端点（用户 `@operator` 形参声明成 `heap T` 的收 `heap T`）；内层 `T` 与目标类型不相容时报 `E0345`（台账 D97、D101）；显式写 `*p`（只读借出）、`mut *p`（可变借出）、`own *p`（消费式拆盒）、`*p = rhs`（原位覆写）才是合法的跨壳写法（P-28，core/02 §2.3），修复建议据此指引 |
 | `E0217` | `E0217_PAYLOAD_NOT_PLAIN` | E | 现行 | core/04 §2.2、§2.3 | 寄存器载荷超过 Tier-1 的 8B，或字段不满足 `TrivialCopy ∧ Send` 且不是可进节点的 `String` / `literal` / `parent`（2026-10-25 扩义并改名；字符串字段进节点见 core/04 §2.2；已实现） |
 | `E0218` | `E0218_ERROR_PARENT_CHAIN_VIOLATION` | E | 现行 | core/04 §2.3、§2.4 | 错误变体 `parent` 字段声明违规；错误类型的 `impl` 手写合成方法族（`format`/`declared_message`/`into_parent`/`variant_name`/`error_code`/`to_any_error`，`message` 可覆写除外）（S1-7，2026-10-29） |
 | `E0219` | `E0219_DROP_HOOK_CONSUMES_SELF` | E | 现行 | core/02 §3.4 第 5 条 | 析构钩子体内整体消费或整体覆写 `self`（已实现） |
@@ -160,6 +160,7 @@
 | `W0302` | `W0302_NONCANONICAL_SHARED` | W | 现行 | next/00 §1.7 | `shared(readonly) T` / `shared Atomic<T>` 非规范形（已实现） |
 | `W0303` | `W0303_NEW_STACK_CONSTANT_LENGTH` | W | 现行 | next/07 §2 第 5 条 | `new stack` 长度为编译期常量（S2.1 落地） |
 | `W0304` | `W0304_AMBIGUOUS_NULLABLE_ELEMENT` | W | 现行 | core/04 §1、next/00 §1.7 | 切片 / 定长数组 / 数组构造头的直接元素由后缀 `?` 直接产出（`[]u8?`、`[3]i64?`、`[3]i64? { … }`）；含义不变（元素可空），`@safe` 不可消（P-27，解析器直接发） |
+| `W0305` | `W0305_UNUSED_VALUE` | W | 现行 | next/00 §3.2 | 丢弃型表达式语句 `*e`（含语句位块尾）：自动分号常把上一行被换行截断的乘法 `*` 变成独立的前缀解引用语句；是否处于丢弃位依赖外层上下文，属语义检查（P-28 附录 C `R1`）；`@safe` 不消警 |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级 |
 | `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | W | vnext | next/02 §8.2 | `mask [Lock]` 下的外部调用 |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |

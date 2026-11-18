@@ -42,6 +42,15 @@ export const feature: SyntaxFeature = {
     // self 时生效；`drop(x)`、`drop = 1`、`drop.x` 等回落为普通表达式 / 赋值语句。
     drop: (p): Stmt => {
       const n1 = p.peek(1);
+      // P-28 Q5：`drop *p` 不是合法写法（DropStmt 只吃 PostfixExpr，语义只接受局部绑定名与 self）：提前销毁盒子写 `drop p`，提前归还卫兵锁写 `drop g`。
+      // 同一行里 `drop` 后紧跟前缀 `*` 时按 DropStmt 给针对性 E0105，不当成乘法 `drop * p`
+      if (n1.value === "*" && !n1.newlineBefore) {
+        const kw = p.next();
+        p.noteParseError("`drop *e` 不是合法写法：drop 只接受局部绑定名或 self", "提前销毁 heap 盒子写 `drop p`，提前归还 guard 的借用锁写 `drop g`；要销毁盒内的值请 `own *p` 拆盒后让它离开作用域", n1.span);
+        p.next();
+        const operand = p.parseExpr(130);
+        return { kind: "DropStmt", target: operand, span: mergeSpans(kw.span, operand.span) };
+      }
       if (!(n1.kind === "ident" || n1.value === "self") || n1.newlineBefore) return p.parseExprOrAssignStmt();
       const kw = p.next();
       const target = p.parseExpr(140); // PostfixExpr：只吃后缀链，不吃中缀

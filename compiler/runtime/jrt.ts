@@ -3733,6 +3733,28 @@ export class Runtime {
     return this.builtin(recv, base0, name, args, site, typeName === "f32" ? "f32" : undefined);
   }
 
+  /**
+   * P-28：显式顶层解引用 `*e` 的位置（core/02 §3.5）：`heap T` 取盒内容的位置，guard 取被借表项的位置。
+   * 操作数是位置（取它当前的值）或值（临时）；类型已由检查器判过，这里只防类型混淆
+   */
+  derefPlace(p: Value, site: string): Loc {
+    const v = isLoc(p) ? this.lread(p, site) : p;
+    if (isBox(v)) return this.boxLoc(v, site, p);
+    if (isGuard(v)) return v.at;
+    throw new TypeConfusion(`jrt：解引用的操作数不是堆盒或 guard，得到 ${describe(v)} @${site}`);
+  }
+
+  /**
+   * P-28：`own *p` 消费式拆盒（与 own self 作用于 heap T 同源，core/02 §2.5 第 3 条、§3.3.2）：内层 TrivialCopy 时 own 是空操作（W0203），
+   * 按位复制、p 保持存活；否则盒本身移出（p 置 Moved）、内层交给消费者、堆壳立即释放，不运行内层的析构
+   */
+  takeDeref(p: Value, site: string): Value {
+    const loc = this.derefPlace(p, site);
+    const inner = this.lread(loc, site);
+    if (this.storage(inner) === "trivial") return this.copy(inner);
+    return this.unbox(this.take(p, site), site);
+  }
+
   /** own self 作用于 heap T：pointee 移出，堆壳释放（消费式解壳，core/02 §2.5 第 3 条） */
   unbox(b0: Value, site: string): Value {
     if (!isBox(b0)) return b0;

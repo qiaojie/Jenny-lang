@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 425a1145773e）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 7e9b62b11a40）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================
@@ -94,8 +94,8 @@ export const OPERATOR_LEVELS: readonly OperatorLevel[] = [
     level: 2,
     category: "一元前缀",
     associativity: "right" as Associativity,
-    note: "逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b`",
-    operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }],
+    note: "逻辑非、取负、按位取反、显式顶层解引用（P-28，`heap T` / `borrow T` 的整值位置；`*p.f` 解析为 `*(p.f)`，`(*p).f` 等价于 `p.f`；中缀位置的 `*` 仍是第 3 级乘法）；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b`",
+    operators: [{ token: "!", deferred: false }, { token: "-", deferred: false }, { token: "~", deferred: false }, { token: "*", deferred: false }],
   },
   {
     level: 3,
@@ -862,8 +862,8 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "语句与控制流",
     tier: "mvp" as Tier,
     keywords: ["self"],
-    operators: ["."],
-    literals: ["self", ".", "[", "]"],
+    operators: ["*", "."],
+    literals: ["*", "self", "(", ")", ".", "[", "]"],
     deferredAnnotated: false,
   },
   {
@@ -1192,8 +1192,8 @@ export const PRODUCTIONS: readonly ProductionSpec[] = [
     sectionTitle: "表达式、模式与闭包",
     tier: "mvp" as Tier,
     keywords: ["own"],
-    operators: ["!", "-", "~"],
-    literals: ["!", "-", "~", "own"],
+    operators: ["!", "-", "~", "*"],
+    literals: ["!", "-", "~", "*", "own"],
     deferredAnnotated: false,
   },
   {

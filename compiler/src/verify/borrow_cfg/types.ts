@@ -817,6 +817,7 @@ function fnTypeOfExpr(model: BcModule, e: BcExpr, env: TypeEnv): CoreType | null
     }
     case "own":
     case "unwrap":
+    case "deref":
       return fnTypeOfExpr(model, e.inner, env);
     case "coalesce":
       return fnTypeOfExpr(model, e.left, env);

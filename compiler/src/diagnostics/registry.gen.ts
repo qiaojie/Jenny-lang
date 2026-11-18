@@ -138,6 +138,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
   { code: "W0303", fullName: "W0303_NEW_STACK_CONSTANT_LENGTH", level: "W", status: "现行" },
   { code: "W0304", fullName: "W0304_AMBIGUOUS_NULLABLE_ELEMENT", level: "W", status: "现行" },
+  { code: "W0305", fullName: "W0305_UNUSED_VALUE", level: "W", status: "现行" },
   { code: "W0708", fullName: "W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER", level: "W", status: "vnext" },
   { code: "W0710", fullName: "W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK", level: "W", status: "vnext" },
   { code: "E0209", fullName: null, level: "E", status: "退役" },

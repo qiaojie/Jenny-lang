@@ -102,6 +102,7 @@ export const E0308 = "E0308_NEW_UNKNOWN_OPTION";
 export const E0309 = "E0309_NEW_STACK_REQUIRES_FILL_ARRAY";
 export const E0310 = "E0310_NEW_STACK_ELEMENT_NOT_PLAIN";
 export const W0303 = "W0303_NEW_STACK_CONSTANT_LENGTH";
+export const W0305 = "W0305_UNUSED_VALUE";
 export const E0311 = "E0311_DECL_TYPE_NOT_VISIBLE";
 export const E0312 = "E0312_LITERAL_TYPE_UNDETERMINED";
 export const E0313 = "E0313_LITERAL_OUT_OF_RANGE";
@@ -158,7 +159,7 @@ const E0106 = "E0106_READONLY_PARAM_MUTATION";
  * 运行时 `check_file.ts` 的 `needFix` 再兜一层（动态拼出的码也不会静默带出 `undefined`）。
  */
 const FIX = {
-  [E0216]: "heap T 不能隐式解引用进入 T 位置。把目标改成 heap T（按堆签名传），或显式解引用；存储跨越在每个位置都要显式。",
+  [E0216]: "heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p（只读）、mut *p（可变）或 own *p（拆盒），或把目标改成 heap T（按堆签名传）；存储跨越在每个位置都要显式。",
   [E0345]: "值的类型与该位置不兼容：改用正确类型的值；取切片或字符串视图写 .as_slice() / .as_str()，从 str 构造 String 写 String.from_str(s)；需要窄化或跨符号时显式写 .as<T>()；可空值先窄化。",
   [E0348]: "检查器推不出该表达式的类型（能力缺口）：给值加显式标注或拆开复合表达式；若属未放开特性则由门禁先拦。",
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
@@ -177,6 +178,7 @@ const FIX = {
   [E0309]: "new stack 的唯一合法操作数是 [n]T { fill: v }：填充值必写，逐元素列表不合法；单对象用 val / var。",
   [E0310]: "new stack 元素须为 TrivialCopy 且不含视图（按位复制填充，帧出口零析构）：换标量 / 平凡聚合元素，或改用堆上 Vec。",
   [W0303]: "new stack 长度是编译期常量时栈数组更省：改写 var buf = [N]T { fill: v }。",
+  [W0305]: "丢弃型 *e 没有任何效果：检查上一行末尾的二元乘法 * 是否被换行截断，或是否漏写了 = rhs；要把盒内容交出去写 foo(*p) / own *p。",
   [E0311]: "本行写出结果类型：给绑定加类型标注，或改用名义构造（T{…} / E.V(…) / 标量构造）。",
   [E0312]: "字面量没有任何类型约束：给绑定/形参/构造头写类型标注，或让对侧操作数带类型。",
   [E0313]: "字面量超出目标类型范围或不能被目标类型精确表示：换类型或换字面量。",
@@ -4427,21 +4429,30 @@ export function checkDeclRules(
   };
   const lvalueType = (t: Extract<Stmt, { kind: "AssignStmt" }>["target"], env: ReadonlyMap<string, TypeExpr>): TypeExpr | null => {
     let cur = expandTypeAlias(env.get(t.base) ?? null);
+    let prevPlaceCall = false;
     for (const seg of t.path) {
       if (cur === null) return null;
+      if (seg.kind !== "PlaceCall" && seg.kind !== "deref") prevPlaceCall = false;
       if (seg.kind === "field") {
         // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
-        if (cur.kind === "TypeRef" && cur.ctor === "borrow") cur = expandTypeAlias(cur.inner) ?? cur.inner;
+        // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
+        if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap")) cur = expandTypeAlias(cur.inner) ?? cur.inner;
         if (cur.kind !== "TypeName") return null;
         const st = idx.structs.get(nomName(cur));
         const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
         cur = f?.kind === "FieldDecl" ? expandTypeAlias(f.type) : null;
+      } else if (seg.kind === "deref") {
+        // P-28：前缀 `*`——类型取内层；诊断由 AssignStmt 的逐段检查报，这里只推类型（失败静默）。
+        // 紧跟 PlaceCall 的 `*`（`*h.get_mut()? = v`）是对 guard 解引用：PlaceCall 一段已经给出 guard 覆盖位置的类型 T，这里不再变
+        if (prevPlaceCall) { prevPlaceCall = false; continue; }
+        cur = derefOf(cur, seg.span, false)?.inner ?? null;
       } else if (seg.kind === "PlaceCall") {
         // 位置调用前缀：诊断由 AssignStmt 的逐段检查（placeCallType）报，这里只推类型（失败静默，不叠报）
         const sig = cur.kind === "TypeRef" && cur.ctor === "handle" ? handleMethodSig(cur, seg.name, seg.span) : null;
         const rt = sig?.ret === null || sig === null ? null : expandTypeAlias(sig.ret);
         const g = rt?.kind === "TypeResult" ? expandTypeAlias(rt.ok) : null;
         cur = g !== null && g !== undefined && g.kind === "TypeRef" && g.ctor === "borrow" && g.params.includes("mut") ? expandTypeAlias(g.inner) ?? g.inner : null;
+        prevPlaceCall = true;
       } else if (seg.kind === "index") {
         if (cur.kind === "TypeName") {
           // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf（约束校验、代入都在 memberCallSig）
@@ -5137,6 +5148,10 @@ export function checkDeclRules(
           // 设计卡 §3.5（M2）：与 checkRulesAt 共用 unaryOp，失败关闭时给 null，不回退成操作数类型
           return ot0 === null ? null : unaryOp(ot0, e.op, e.span).ty;
         }
+        if (e.op === "*") {
+          // P-28：`*e` 的类型是 `heap T` / `borrow T` 的内层 `T`；操作数不可解引用时失败关闭（诊断在 checkRules 报一次）
+          return derefOf(synth(e.operand, env), e.span, false)?.inner ?? null;
+        }
         return null;
       }
       case "BinaryExpr": {
@@ -5601,6 +5616,17 @@ export function checkDeclRules(
       checkPatternShape(dc.inner, OPAQUE, depth + 1);
       return;
     }
+    // P-28 附录 C `R2`（台账 D100）：被测值是 heap / borrow 壳时，匹配内层变体 / 结构体模式必须显式写 `*e`（`match *p { … }`、`if *p is Pat`、
+    // `guard *p is …`）——不写 `*` 的 `if p is W.Wrap(u)` 是 `D64` ① 只拦 TypeName 留下的偶然脱壳。匹配外层壳自身的写法（`some(q)` / `null`：被测类型是 `T?`；
+    // `dyn` 向下转型：上面已返回）不受影响。heap 报 E0216（隐式脱壳），borrow 报 E0345（卫兵不进 T 位）
+    if (depth === 0 && ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow") && p.kind === "PatternVariant" && (expandTypeAlias(ty.inner) ?? ty.inner).kind !== "TypeDyn") {
+      diag(
+        ty.ctor === "heap" ? E0216 : E0345,
+        `被测值是 \`${showType(ty)}\`：匹配它里面的 \`${p.type.path.join(".")}\` 要显式写 \`*\`（match *p { … } / if *p is …）；不写 * 的模式匹配是隐式脱壳（P-28）`,
+        p.span,
+      );
+      return;
+    }
     // 台账 D82（next/00 §5.1，用户 2026-11-16 裁定 ②）：被匹配位置的静态类型就是结构体 `R` 时，
     // 裸 `R`（`r is R`，文法里是名字恰为类型名的绑定）与空记录 `R {}` 是恒真的类型测试，没有可解构的内容——报 E0319。
     // `match` 臂顶层单独写的 `R` 仍是绑定名（现行规则，E0316 管），不在此列；`dyn` 向下转型已在上面按 D92 处理
@@ -5726,6 +5752,8 @@ export function checkDeclRules(
       if (!(ok && er)) diag(E0337, `match 未穷尽：缺少 ${!ok ? "ok(…)" : "err(…)"} 分支或通配 \`_\``, m.span);
       return;
     }
+    // P-28 R2：heap / borrow 壳上写了变体模式，臂上已按“要显式写 *”报过，不再叠一条“不可枚举”
+    if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow") && (expandTypeAlias(st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
     if (st.kind !== "TypeName") {
       // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref/brand）值域不可枚举 → 必须通配
       diag(E0337, `match 未穷尽：\`${typeHeadName(st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
@@ -7083,7 +7111,7 @@ export function checkDeclRules(
   /** 转换链里有 `HeapUnbox` 就报 E0216（叶子 `noteCompat` 与下标位置的 isize 判定共用这一处文案与码） */
   function reportHeapUnbox(cs: readonly Coercion[], e: Expr, want: TypeExpr, act: TypeExpr, where: string): void {
     if (cs.some((c) => c.kind === "HeapUnbox")) {
-      diag(E0216, `${where}：\`${showType(act)}\` 不能隐式解引用进入 \`${showType(want)}\` 位置；存储跨越永远显式（按堆签名传，或显式解引用）`, e.span);
+      diag(E0216, `${where}：\`${showType(act)}\` 不能隐式脱壳进入 \`${showType(want)}\` 位置；存储跨越永远显式（写 *p / mut *p / own *p，或按堆签名传）${/运算符 `(==|!=|<|<=|>|>=)`/.test(where) ? "；比较内容写 *a == *b" : ""}`, e.span);
     }
   }
   /**
@@ -7099,6 +7127,43 @@ export function checkDeclRules(
     const wn = normalize(want), an = normalize(t0);
     if (wn !== null && an !== null) noteCompat(compatCo(wn, an), x, wn, an, where);
     return t0.inner;
+  }
+  /**
+   * P-28：`*e` 的操作数分流（附录 C `Q3`、`Q4`；提案 §4.2）——整个检查器里“哪些类型能解引用”只在这一处判。
+   * `heap T`、`borrow T`、`borrow(mut) T`（含 `heap fn`）→ 内层类型；其余（未窄化 `T?`、`handle` / `handle(own)`、`shared(mode)`、
+   * 弱引用、`heap dyn P`、非指针类型）→ `E0345`，按操作数种类给定制修复提示（`report` 为假时只取类型，synth 用），返回 null。
+   * 类型推不出（OPAQUE / null）不报：由调用处按“推不出”的通用路径处理。
+   */
+  function derefOf(t0: TypeExpr | null, span: SourceSpan, report: boolean): { inner: TypeExpr; ctor: "heap" | "borrow"; mut: boolean } | null {
+    if (t0 === null) return null;
+    const t = expandTypeAlias(t0) ?? t0;
+    const bad = (msg: string): null => {
+      if (report) diag(E0345, msg, span);
+      return null;
+    };
+    if (t.kind === "TypeName" && nomName(t) === "<opaque>") return null;
+    if (t.kind === "TypeRef") {
+      const inner = expandTypeAlias(t.inner) ?? t.inner;
+      if (t.ctor === "heap") {
+        if (inner.kind === "TypeDyn") return bad(`擦除特征对象 \`${showType(t)}\` 无静态大小，不支持 \`*\`；传给 dyn P / mut dyn P 请直接写 p / mut p，替换对象请重绑 p = new heap …`);
+        return { inner, ctor: "heap", mut: false };
+      }
+      if (t.ctor === "borrow") return { inner, ctor: "borrow", mut: t.params.includes("mut") };
+      if (t.ctor === "handle") return bad(`句柄不直接指向内存槽，不能写 \`*h\`；请先取借用卫兵写 \`*(h.get()?)\` 或 \`*(h.get_mut()?)\``);
+      if (t.ctor === "shared") return bad(`并发共享容器 \`${showType(t)}\` 不能直接解引用；请通过 s.lock(fn(x) { … }) 访问`);
+      return bad(`\`${showType(t)}\` 不是可解引用的堆盒或借用卫兵，不能使用前缀 \`*\``);
+    }
+    if (t.kind === "TypeNullable") return bad(`可空类型 \`${showType(t)}\` 不能直接解引用；请先用 guard p != null else … 或 if p is some(q) 窄化后再写 *p`);
+    return bad(`类型 \`${showType(t)}\` 不是可解引用的堆盒或借用卫兵，不能使用前缀 \`*\``);
+  }
+  /**
+   * P-28 附录 C `R1`：被丢弃的 `*e`（表达式语句、没有期望类型的块尾——函数体尾部、语句位 if / match 各臂的块尾）报 W0305：
+   * 自动分号常把上一行被换行截断的乘法变成独立的前缀解引用语句。取值位置（初值、实参、有期望类型的块尾）的 `*e` 不是丢弃型，调用处不调这里
+   */
+  function warnDiscardedDeref(x: Expr): void {
+    if (x.kind === "UnaryExpr" && x.op === "*") {
+      diag(W0305, "丢弃型 `*e` 没有任何效果：多半是上一行末尾的二元乘法 `*` 被换行截断，或漏写了 `= rhs`", x.span);
+    }
   }
   /** 比较算符：存在性由 `judge` 的 `satisfiesTrait(…, Eq / Ord)` 判（台账 D144），用户名义类型无提供者时不是“缺失”（可自动合成 Eq） */
   const CMP_OPS: ReadonlySet<string> = new Set(["==", "!=", "<", "<=", ">", ">="]);
@@ -7813,6 +7878,24 @@ export function checkDeclRules(
           negLitRangeCheck(e, e.operand.value, expected);
           return;
         }
+        if (e.op === "*") {
+          // P-28（core/02 §2.3、§3.5）：显式顶层解引用。操作数先按位置求值（不加期望类型，也不触发 heap → T 的隐式脱壳判定），再由 derefOf 一处判可解引用性；
+          // 节点的 ty 取内层 T，叶子上的兼容判定按 T 比较
+          const ot = synth(e.operand, env);
+          checkRules(e.operand, null, env);
+          // `*own p` 解析为 `*(own p)`：`own p` 是消费右值而不是位置，拆盒写 `own *p`（提案 §3.1）
+          if (e.operand.kind === "OwnExpr") {
+            diag(E0211, "`*own p` 的操作数 `own p` 是消费右值，不是位置；拆盒写 `own *p`", e.span);
+            return;
+          }
+          if (ot === null) {
+            if (!literalOnly(e.operand)) reportUnprovable(null, e.operand, env, "`*` 操作数");
+            return;
+          }
+          const dr = derefOf(ot, e.span, true);
+          effect(() => { if (e.ty === undefined && dr !== null) (e as { ty?: TypeExpr }).ty = dr.inner; });
+          return;
+        }
         if (e.op === "!") {
           // 台账 D183（core/01 §1.4 第 1 条：`&&` / `||` / `!` 操作数须为 bool）：与 `&&` / `||` 同一条条件位判定（`check(…, BOOL)`）；
           // `!` 不在 @operator 白名单（声明处 E0112），没有用户算符分支
@@ -7930,7 +8013,7 @@ export function checkDeclRules(
         }
         // TEMP(D169 / D172)：内建非数值类型与类型构造器（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）做左操作数；用户 `@operator` 已在上面返回
         if (!leftBad && BINARY_ARITH_BIT_OPS.has(e.op) && ltx !== null && builtinLacksBinaryOp(ltx, e.op)) {
-          diag(E0339, `类型 \`${showType(ltx)}\` 不支持内建二元运算符 \`${e.op}\`（只对数值标量、\`bool\` 的 \`& | ^\`、\`String + String\` 和用户 \`@operator\` 开放，next/01 §1.2 第 1 条第三类）`, e.span);
+          diag(E0339, `类型 \`${showType(ltx)}\` 不支持内建二元运算符 \`${e.op}\`（只对数值标量、\`bool\` 的 \`& | ^\`、\`String + String\` 和用户 \`@operator\` 开放，next/01 §1.2 第 1 条第三类）${ltx.kind === "TypeRef" && (ltx.ctor === "borrow" || ltx.ctor === "heap") ? `；内层类型有该算符时显式解引用，写 \`*a ${e.op} *b\`（P-28）` : ""}`, e.span);
           leftBad = true;
         }
         if (cmpOperands) {
@@ -7981,6 +8064,18 @@ export function checkDeclRules(
           };
           // D174：左操作数是还没定型的字面量（`1 == c`）时 `ltx` 为 null，右操作数照样要判（此前整段跳过）
           if ((ltx === null || !judge(ltx, true)) && rtx !== null) judge(rtx, false);
+        }
+        // 台账 D168（P-28，next/01 §1.2 总则：存储 / 引用构造器类型的 == 只比较指针，比较内容要显式解引用）：guard `borrow T` / `borrow(mut) T` 不提供 == / < 等，
+        // 内容比较写 `*g == *h`（`heap T` 的 == 走 valueOperand 的 E0216，修复建议同样指向 `*a == *b`）
+        if (
+          (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
+          e.left.kind !== "NullExpr" &&
+          e.right.kind !== "NullExpr" &&
+          lt0 !== null &&
+          lt0.kind === "TypeRef" &&
+          lt0.ctor === "borrow"
+        ) {
+          diag(E0339, `guard \`${showType(lt0)}\` 不提供比较运算符 \`${e.op}\`（指针 == 总则：存储 / 引用构造器类型只比较指针，比较内容要显式解引用）；内容比较写 \`*g ${e.op} *h\``, e.span);
         }
         if (
           (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
@@ -8720,7 +8815,10 @@ export function checkDeclRules(
       else {
         checkRules(a.expr, armWant, useEnv);
         // S5e（覆盖不变式）：语句位壳的表达式臂（`match x { P -> f(y) }`）值被丢弃，按丢弃位置定型
-        if (armWant === null && !probing()) commitDiscardedTy(a.expr, useEnv);
+        if (armWant === null && !probing()) {
+          commitDiscardedTy(a.expr, useEnv);
+          warnDiscardedDeref(a.expr);
+        }
       }
     }
   }
@@ -8749,7 +8847,10 @@ export function checkDeclRules(
     for (const s of b.stmts) stmtCheck(s, env);
     if (b.tail) {
       checkRules(b.tail, tailExpected, env);
-      if (tailExpected === null) commitDiscardedTy(b.tail, env);
+      if (tailExpected === null) {
+        commitDiscardedTy(b.tail, env);
+        warnDiscardedDeref(b.tail);
+      }
     }
   };
 
@@ -8866,12 +8967,23 @@ export function checkDeclRules(
         const assignBody = (): void => {
         {
           let cur = env.get(s.target.base) ?? null;
+          let afterPlaceCall = false;
           for (const seg of s.target.path) {
             if (seg.kind === "PlaceCall") {
               cur = placeCallType(cur, seg);
               if (cur === null) break;
+              afterPlaceCall = true;
               continue;
             }
+            if (seg.kind === "deref") {
+              // P-28：赋值目标里的前缀 `*`——可解引用性与表达式位置同一个判定（derefOf）。紧跟 PlaceCall 的 `*` 是对 guard 解引用，
+              // PlaceCall 一段已给出 guard 覆盖位置的类型 T，这里不再变
+              if (afterPlaceCall) { afterPlaceCall = false; continue; }
+              cur = derefOf(cur, seg.span, true)?.inner ?? null;
+              if (cur === null) break;
+              continue;
+            }
+            afterPlaceCall = false;
             if (cur === null) break;
             const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
             // R3-B1：赋值/复合赋值目标与字段读同一条可空判定——`o.x =`/`o.x +=`/`o[i] =` 于 `o: T?`/`heap? T` 未窄化拒绝
@@ -9018,6 +9130,8 @@ export function checkDeclRules(
       case "ExprStmt": {
         check(s.expr, null, env, "表达式语句");
         commitDiscardedTy(s.expr, env);
+        // P-28 附录 C `R1`：丢弃型 `*e` 报 W0305（语句位 if / match 各臂的块尾由 blockLits 与臂的表达式分支各自判）
+        warnDiscardedDeref(s.expr);
         return;
       }
       case "GuardStmt":

@@ -671,6 +671,40 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     }
   });
 
+  // P-28 成对同构探针（SOP G2）：同一件事的两种写法，结论必须一致——(*p).f 与 p.f、*p.next 与 *(p.next)、*h.get_mut()? = v 与先绑 guard 再 *g = v
+  test("P-28 成对同构：(*p).f 与 p.f、*p.next 与 *(p.next)、内联临时卫兵与具名卫兵，诊断码一致", () => {
+    const pre = "struct Inner { v: i64 }\nstruct Node { x: i64, inner: Inner }\nstruct L { next: heap Node }\nfn read_inner(i: Inner) -> i64 { return i.v }\nfn mut_inner(mut i: Inner) { i.v += 1 }\nfn mk(x: i64) -> Node { return Node { x: x, inner: Inner { v: 1 } } }\n";
+    const dir = mkdtempSync(join(tmpdir(), "jenny-p28-"));
+    const codes = (body: string, n: number): string => {
+      const f = join(dir, `pp${n}.jn`);
+      writeFileSync(f, `module pp${n}\n${pre}${body}\n`);
+      const cli = join(here, "..", "..", "src", "jenny.ts");
+      let out = "";
+      try {
+        out = execFileSync(process.execPath, [cli, "check", f, "--ai-json"], { encoding: "utf8" });
+      } catch (err) {
+        out = String((err as { stdout?: string }).stdout ?? "");
+      }
+      const rep = JSON.parse(out) as { segments: { diagnostics: { code: string }[] }[] };
+      return rep.segments.flatMap((s) => s.diagnostics.map((d) => d.code)).sort().join(",");
+    };
+    const pairs: readonly (readonly [string, string, string])[] = [
+      ["读：(*p).inner 与 p.inner（var p）", "fn f(var p: heap Node) -> i64 { return read_inner((*p).inner) }", "fn f(var p: heap Node) -> i64 { return read_inner(p.inner) }"],
+      ["可变借出：mut (*p).inner 与 mut p.inner（只读形参，都 E0106）", "fn f(p: heap Node) { mut_inner(mut (*p).inner) }", "fn f(p: heap Node) { mut_inner(mut p.inner) }"],
+      ["可变借出：mut (*p).inner 与 mut p.inner（mut 形参，都通过）", "fn f(mut p: heap Node) { mut_inner(mut (*p).inner) }", "fn f(mut p: heap Node) { mut_inner(mut p.inner) }"],
+      ["写字段：(*p).x = v 与 p.x = v（val 局部，都 E0106）", "fn f() { val p: heap Node = new heap mk(1)\n (*p).x = 2 }", "fn f() { val p: heap Node = new heap mk(1)\n p.x = 2 }"],
+      ["写字段：(*p).x = v 与 p.x = v（var 局部，都通过）", "fn f() { var p: heap Node = new heap mk(1)\n (*p).x = 2 }", "fn f() { var p: heap Node = new heap mk(1)\n p.x = 2 }"],
+      ["*l.next = v 与 *(l.next) = v", "fn f(mut l: L) { *l.next = mk(2) }", "fn f(mut l: L) { *(l.next) = mk(2) }"],
+      ["内联临时卫兵与具名卫兵：*h.get_mut()? = v 与 var g = h.get_mut()?; *g = v", "fn f(h: handle(own) Node) -> i64 ! HandleError { *h.get_mut()? = mk(3)\n return 0 }", "fn f(h: handle(own) Node) -> i64 ! HandleError { var g: borrow(mut) Node = h.get_mut()?\n *g = mk(3)\n return 0 }"],
+    ];
+    const bad: string[] = [];
+    pairs.forEach(([what, a, b], i) => {
+      const ca = codes(a, i * 2), cb = codes(b, i * 2 + 1);
+      if (ca !== cb) bad.push(`${what}：${ca === "" ? "通过" : ca} ≠ ${cb === "" ? "通过" : cb}`);
+    });
+    assert.deepEqual(bad, [], bad.join("\n"));
+  });
+
   test("W0304 是警告：jenny check 退出码 0，且不阻断同文件里的语义错误（E0345 照报）", () => {
     const dir = mkdtempSync(join(tmpdir(), "jenny-w0304-"));
     const warnOnly = join(dir, "w0304.jn");

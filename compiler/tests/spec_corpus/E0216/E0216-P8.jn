@@ -1,0 +1,35 @@
+// case: E0216-P8
+// spec: P-28 `*expr`（显式顶层解引用，用户 2026-11-13 拍板，附录 C；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5）：提案 §5 P5：`*p = rhs` 原位整值覆写（先写后析构，盒地址不变）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+fn good() {
+  var p: heap Node = new heap mk_node(1)
+  *p = mk_node(9)
+  assert(p.x == 9)
+  *p = Node { x: p.x + 1, s: String.from_str("z"), inner: Inner { v: 5 } }
+  assert(p.x == 10)
+  assert(p.inner.v == 5)
+}

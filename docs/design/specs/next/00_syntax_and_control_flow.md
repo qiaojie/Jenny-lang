@@ -67,6 +67,8 @@
 2. 当前行处于未闭合的 `(...)`、`[...]` 内部；
 3. 下一行第一个有效 Token 为 `.`、`|>` 或契约子句关键字（`mask`、`requires`、`ensures`、`else`）。
 
+> **前缀 `*` 与续行（P-28）**：括号内换行不插分号（规则 2），所以 `foo(a\n *p)` 在上一行漏写逗号时按中缀乘法 `a * p` 解析（与 Go / Rust 的括号内续行同则）；多行实参每行以 `,` 结尾。括号外上一行以标识符 / 字面量 / 右括号结尾时自动补分号，下一行开头的 `*b` 是独立的前缀解引用语句，丢弃型 `*e` 报 `W0305_UNUSED_VALUE`（§3.2），提示检查上一行的乘法是否被换行截断或漏写了 `= rhs`。
+
 > **裁定（2026-10-21，C1.3 前置落锤）**：规则②删去 `<...>`——词法层 `<`（小于号）与泛型实参列表的 `<` 不可区分，跟踪 `<...>` 深度会把 `a < b` 换行误判为续行。泛型实参列表跨行由规则①的逗号续行覆盖（类型实参以 `,` 分隔，实际写法无损）。词法器只跟踪 `(`/`[` 深度。
 
 ### 1.5 运算符优先级与结合律全表（14 级，高 → 低）
@@ -74,7 +76,7 @@
 | 级 | 类别 | 运算符 | 结合律 | 说明 |
 | :---: | :--- | :--- | :---: | :--- |
 | 1 | 后缀访问与传播 | `.` `()` `[]` `?.` `?` `.await` (deferred) | 左 | 字段/方法调用、下标、可空链式访问、错误/可空传播、异步挂起；显式泛型调用 `f<A>(x)` 同级，与比较 `<` 的消歧见 §1.5.1 |
-| 2 | 一元前缀 | `!` `-` `~` | 右 | 逻辑非、取负、按位取反；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
+| 2 | 一元前缀 | `!` `-` `~` `*` | 右 | 逻辑非、取负、按位取反、显式顶层解引用（P-28，`heap T` / `borrow T` 的整值位置；`*p.f` 解析为 `*(p.f)`，`(*p).f` 等价于 `p.f`；中缀位置的 `*` 仍是第 3 级乘法）；`own` 与对象创建 `new <类型头> <值>`（上下文关键字，不属算符）同级结合：`new heap a + b` 解析为 `(new heap a) + b` |
 | 3 | 乘除模 | `*` `/` `%` | 左 | 整数溢出、除零为故障，开发与发布构建一致（core/01 §1.3） |
 | 4 | 加减 | `+` `-` | 左 | 算术加减、`String + String` 内建拼接（切片 `[]T` 不支持 `+` 拼接）；全语言 14 级算符的四类语义与 `@operator` 可重载边界见 [next/01 §1.2](./01_traits_and_generics.md) |
 | 5 | 位移 | `<<` `>>` | 左 | |
@@ -260,7 +262,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 `Block = "{" { Stmt } [ Expr ] "}"`：块的**尾表达式**（无 `;`、无 `return`）即该块的值。约束：
 
 - 尾表达式仅在**值位置**的块中有意义：`if`/`match` 分支块、`fn(...) => expr` 的多行等价块；
-- **具名函数体与多行闭包体不受尾值规则豁免**：返回非 `void` 时所有出口仍须显式 `return`（§2.2）；函数体尾部的裸表达式不产生返回值（报"未使用的值"警告，不写 `return` 即视为丢弃）；
+- **具名函数体与多行闭包体不受尾值规则豁免**：返回非 `void` 时所有出口仍须显式 `return`（§2.2）；函数体尾部的裸表达式不产生返回值（报"未使用的值"警告，不写 `return` 即视为丢弃）；**丢弃型 `*e`**（独立成行的表达式语句，含语句位 `if c { *p1 } else { *p2 }` 的块尾）报 `W0305_UNUSED_VALUE`（P-28 附录 C `R1`：是否处于丢弃位依赖外层上下文，属语义检查而非语法错误；`@safe` 不消警），提示检查上一行是否因自动分号截断了二元乘法 `*` 或漏写了 `= rhs`；
 - `@apply(...)` 块切面已退役（2026-11-02 `P-07`），不进入 v1.0；需要按字段结构生成代码的场景留待 `P-16` 重新设计。
 
 ### 3.3 字面量与构造表达式
@@ -666,7 +668,8 @@ ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注
 VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
-LValue          = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v *)
+LValue          = "*" , LValue
+                | ( "self" | Ident | "(" , LValue , ")" ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v；前缀 "*" 是显式顶层解引用（P-28）：*p = v、*p.next = v（即 *(p.next)）、*arr[i] = v、(*p).f = v、*h.get_mut()? = v、*p += v；DropStmt 不接受（drop *p 是 E0105） *)
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归；2026-11-12 S2.2-1 放开门禁，2026-11-14 S2.2-2 落地检查规则（白名单见 core/02 §3.5） *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338（2026-10-30 补充裁定 S1-6 第 2 条） *)
 ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
@@ -703,7 +706,7 @@ BitAndExpr      = ShiftExpr , { "&" , ShiftExpr } ;
 ShiftExpr       = AddExpr , { ( "<<" | ">>" ) , AddExpr } ;
 AddExpr         = MulExpr , { ( "+" | "-" ) , MulExpr } ;
 MulExpr         = UnaryExpr , { ( "*" | "/" | "%" ) , UnaryExpr } ;
-UnaryExpr       = ( "!" | "-" | "~" | "own" ) , UnaryExpr (* own expr：core/02 §2.2；C2.1 回填。mut 不是表达式前缀 *)
+UnaryExpr       = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr (* own expr：core/02 §2.2；C2.1 回填。mut 不是表达式前缀；前缀 "*" 是显式顶层解引用（P-28，core/02 §2.3、§3.5）：*p.f 是 *(p.f)，(*p).f 与 p.f 等价；*mut p 是 E0105，*own p 解析为 *(own p) 由语义层拒绝（应写 own *p） *)
                 | NewExpr
                 | PostfixExpr ;
 NewExpr         = "new" , [ "(" , NewOption , { "," , NewOption } , ")" ] , NewHead , NewOperand ;

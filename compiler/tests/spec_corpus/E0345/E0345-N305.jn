@@ -1,0 +1,35 @@
+// case: E0345-N305
+// spec: P-28 `*expr`（显式顶层解引用，用户 2026-11-13 拍板，附录 C；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5）：提案 §5 N15：`heap dyn P` 无静态大小，写 `*d` 报 E0345（提示直接写 `use_dyn(d)`）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+trait P { fn m(self) -> i64 }
+struct W { n: i64 }
+impl P for W { fn m(self) -> i64 { return self.n } }
+fn use_dyn(d: dyn P) -> i64 { return d.m() }
+fn bad() -> i64 {
+  val d: heap dyn P = new heap W { n: 1 }
+  return use_dyn(*d)
+}

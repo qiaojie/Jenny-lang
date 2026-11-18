@@ -1,0 +1,35 @@
+// case: E0216-P13
+// spec: P-28 `*expr`（显式顶层解引用，用户 2026-11-13 拍板，附录 C；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5）：提案 §5 P15：`*a + *b` 跨载体（heap Pt 与 heap Pt）对称调用用户算符
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn good() {
+  val a: heap Pt = new heap Pt { x: 1 }
+  val b: heap Pt = new heap Pt { x: 2 }
+  val s: Pt = *a + *b
+  assert(s.x == 3)
+}

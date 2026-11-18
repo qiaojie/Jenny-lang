@@ -2354,4 +2354,87 @@ test("D178：差分工具对内存里的配对单元（变异体）也报 E0114�
   assert.ok(bad.codes.includes("E0114"), `应报 E0114：${bad.codes.join(",")}`);
 });
 
+test("P-28：*p = rhs 先写后析构（带 drop 钩子的内层）——旧值恰好析构一次，不泄漏、不双释，盒内是新值；*p op= v 在盒内标量上原位复合赋值", () => {
+  const ld = compile(`struct D { id: i64 }
+impl D { fn drop(own self) { } }
+fn t() -> i64 {
+  var p: heap D = new heap D { id: 1 }
+  *p = D { id: 2 }
+  *p = D { id: p.id + 40 }
+  return p.id
+}
+fn s() -> i64 {
+  var q: heap i64 = new heap 5
+  *q += 3
+  val x: i64 = *q
+  return x
+}
+`);
+  const out = run(ld, "t");
+  assert.equal(out.kind, "pass", `${out.kind} ${out.detail}`);
+  assert.equal(call(ld, "t"), 42n);
+  assert.equal(call(ld, "s"), 8n);
+});
+
+test("P-28：own *p 消费式拆盒——内层交给消费者、堆壳释放、p 置 Moved（绕过检查器再用 p 得 READ_MOVED）；内层 TrivialCopy 时 own 是空操作、p 仍可用", () => {
+  const ld = compile(`struct UNode { v: Vec<i64> }
+struct Inner { v: i64 }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn ok() -> i64 {
+  val p: heap UNode = new heap mk_u()
+  val u: UNode = own *p
+  return u.v.len()
+}
+fn after() -> i64 {
+  val p: heap UNode = new heap mk_u()
+  val u: UNode = own *p
+  return take_u(*p) + u.v.len()
+}
+fn triv() -> i64 {
+  val p: heap Inner = new heap Inner { v: 3 }
+  val c: Inner = own *p
+  return p.v + c.v
+}
+`);
+  const okOut = run(ld, "ok");
+  assert.equal(okOut.kind, "pass", `${okOut.kind} ${okOut.detail}`);
+  assert.equal(call(ld, "ok"), 1n);
+  const bad = run(ld, "after");
+  assert.ok(bad.kind === "violation" && /READ_MOVED|UAF/.test(bad.detail), `拆盒后再读 p 应记违例：${bad.kind} ${bad.detail}`);
+  assert.equal(call(ld, "triv"), 6n);
+});
+
+test("P-28：*g = rhs 经 borrow(mut) 卫兵覆写句柄表项并归还卫兵；*h.get_mut()? = rhs 写后卫兵已解锁，随后 get_mut 成功（不是 Borrowed）", () => {
+  const ld = compile(`struct N { x: i64 }
+fn viaGuard(h: handle(own) N) -> i64 ! HandleError {
+  var g: borrow(mut) N = h.get_mut()?
+  *g = N { x: g.x + 9 }
+  return g.x
+}
+fn inline(h: handle(own) N) -> i64 ! HandleError {
+  *h.get_mut()? = N { x: 77 }
+  return 0
+}
+fn t() -> i64 {
+  val h: handle(own) N = new handle N { x: 1 }
+  val a: i64 = viaGuard(h) catch e { return -1 }
+  val m: borrow(mut) N = h.get_mut() catch e2 { return -2 }
+  return a
+}
+fn u() -> i64 {
+  val h: handle(own) N = new handle N { x: 1 }
+  val z: i64 = inline(h) catch e { return -1 }
+  val m: borrow(mut) N = h.get_mut() catch e2 { return -2 }
+  return m.x + z
+}
+`);
+  assert.equal(call(ld, "t"), 10n);
+  assert.equal(call(ld, "u"), 77n);
+});
+
 console.log(`\n${passed} passed`);

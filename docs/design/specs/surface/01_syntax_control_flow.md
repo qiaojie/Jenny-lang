@@ -143,6 +143,7 @@ val report = raw_text
 
 ## 附录 B：deferred 特性衔接承诺
 
+- **显式顶层解引用 `*e`**（2026-11-18 P-28 落地，next/00 §1.5 第 2 级前缀，规则见 core/02 §2.3.1）：`foo(*p)` 只读借出、`mut *p` 可变借出、`own *p` 消费式拆盒、`*p = v` 原位覆写（`heap T` 与 `borrow T` / `borrow(mut) T`）；`p.f` / `p.m()` 的后缀穿透不变，不写 `*` 的 `heap T → T` 仍是 `E0216`；
 - **`heap fn` / `gc fn` 堆闭包**：回归时恢复 `[own p]` 捕获、旧卷公理三（宿主绑定律）与 24B/16B 胖指针 ABI 行；
 - **`.await`**：随并发章节回归，届时补 `AwaitExpr` 产生式；
 - **`while true` 的 MIR 等价性**：L2 性能主张，实测回填。

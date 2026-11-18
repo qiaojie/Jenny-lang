@@ -1,0 +1,35 @@
+// case: W0305-P1
+// spec: next/00 §3.2（P-28 附录 C R1）：值位置的 `*e` 不是丢弃型——赋值右侧、实参、块尾取值的 if 表达式都不报 W0305；`*p = v` 是赋值语句
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+fn good() {
+  var p: heap Node = new heap mk_node(1)
+  val c: bool = true
+  val n: Node = if c { *p } else { *p }
+  assert(n.x == 1)
+  *p = mk_node(4)
+  assert(read_node(*p) == 4)
+}

@@ -86,7 +86,7 @@
 
 | # | 卡片项 | 内容 | 出处 |
 | :-: | :--- | :--- | :--- |
-| 1 | 定位与所有者 | 单一所有者：`heap T`（8B，`UniqueMove`）的堆壳，`Vec` / `SlotBuf` / `HashMap` 等白盒容器的缓冲。所有者是一个绑定、字段或容器元素 | core/02 §2.5；surface/03 §2、§3 |
+| 1 | 定位与所有者 | 单一所有者：`heap T`（8B，`UniqueMove`）的堆壳，`Vec` / `SlotBuf` / `HashMap` 等白盒容器的缓冲。所有者是一个绑定、字段或容器元素。跨壳访问整值写显式前缀 `*p`（`foo(*p)` 只读借出、`mut *p` 可变借出、`own *p` 消费式拆盒释放堆壳、`*p = rhs` 原位覆写，core/02 §2.3.1） | core/02 §2.5；surface/03 §2、§3 |
 | 2 | 进入边与路径分类 | 所有者 → 堆壳或缓冲：所有权边（堆间接）。路径是全所有权路径，归 `A3` / `A5`。`Vec` 的元素活性由外置边界 `[0, len)` 界定 | core/02 §3.3 |
 | 3 | 创建与分配 | `new heap` 按构造事务。`Vec` 扩容会搬移全部元素（缓冲地址改变）；扩容只经 `mut` 方法发生，视图存活时源被冻结，`push` 等报 `E0202` | core/02 §3.2；core/03 §3.2 |
 | 4 | 逻辑死亡 | 所有者死亡即死亡：作用域出口、`drop`、覆写三步中的旧值、`own` 移交终点。`pop`、`take` 先收缩边界或清占用位再交出值 | core/02 §3.1、§3.4 |
@@ -182,7 +182,7 @@
 
 | # | 卡片项 | 内容 | 出处 |
 | :-: | :--- | :--- | :--- |
-| 1 | 定位与所有者 | 每个堆域一张统一句柄表；对象单独分配、地址不变，表本身可扩容搬移（guard 经 `idx` 重新定位表项，不缓存表项地址）。**主柄 `handle(own) T`**（8B `{idx, gen}`，`UniqueMove ∧ NeedsDrop`，本身非空，可空写 `handle(own)? T`）是表项与对象的**唯一生命周期所有者**；**弱柄 `handle T`**（8B `{idx, gen}`，`TrivialCopy ∧ ¬NeedsDrop`，内建空值，只经 `owner.weak()` 派生）是无销毁权的世代观察者；用户经 guard `borrow T` / `borrow(mut) T`（`UniqueMove`）接触对象，句柄本身不自动脱壳（core/02 §2.5 第 7 条） | next/05 §1.1、§2.1 |
+| 1 | 定位与所有者 | 每个堆域一张统一句柄表；对象单独分配、地址不变，表本身可扩容搬移（guard 经 `idx` 重新定位表项，不缓存表项地址）。**主柄 `handle(own) T`**（8B `{idx, gen}`，`UniqueMove ∧ NeedsDrop`，本身非空，可空写 `handle(own)? T`）是表项与对象的**唯一生命周期所有者**；**弱柄 `handle T`**（8B `{idx, gen}`，`TrivialCopy ∧ ¬NeedsDrop`，内建空值，只经 `owner.weak()` 派生）是无销毁权的世代观察者；用户经 guard `borrow T` / `borrow(mut) T`（`UniqueMove`）接触对象，句柄本身不自动脱壳（core/02 §2.5 第 7 条） | next/05 §1.1、§2.1；guard 的整值位置写 `*g`（`*(h.get()?)` / `*(h.get_mut()?)` 内联临时卫兵），只读 `borrow T` 不可写，`own *g` 报 `E0211`，core/02 §2.3.1 |
 | 2 | 进入边与路径分类 | 句柄表 → 对象：所有权边。主柄 / 弱柄 → 对象：**共享边**（弱柄副本之间没有任何词法关联；主柄的持有位置可词法命名，见第 8 行主柄位置锁）。经 guard 访问时，guard 是见证锚定根，之后的路径是所有权路径（K6 §2.2） | next/05 §1.1、§4.1 |
 | 3 | 创建与分配 | `new handle T { ... }` / `new handle own v` 返回 `handle(own) T`（不写 `new handle(own)`），按构造事务：分配对象、占用空闲表项（`gen` 沿用原值，写入 `type_id`）。`WorkStealing` 任务没有句柄表，推导事实 `AllocHandle` 在投递入口拦截；句柄表 `Destroying` 期间 `new handle` 为致命级 `HANDLE_POOL_DESTROYING` | next/05 §2.1、§2.2.1、§8 |
 | 4 | 逻辑死亡 | 唯一触发是**主柄析构**：作用域出口、被覆写、从容器移除、`drop h`（原 `invalidate` 方法 已随 P-20 删除）；析构不能失败，立即 `gen++`（此后所有句柄得 `Invalid`，不再产生新 guard）；`gen` 到上限的表项退役，不再进 freelist（M-V4-02）。`null` 的 `handle(own)? T` 析构为空操作。域结束第 2.1 步按工作集逐项失效。持有弱柄副本不能触发死亡 | next/05 §2.2、§2.2.1 |

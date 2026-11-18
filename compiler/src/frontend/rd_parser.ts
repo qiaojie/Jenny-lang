@@ -445,7 +445,13 @@ export class Parser {
     const path: LValue["path"][number][] = [];
     let cur: Expr = expr;
     for (;;) {
-      if (cur.kind === "FieldExpr") {
+      if (cur.kind === "GroupExpr") {
+        cur = cur.inner; // `(*p).f = v`：括号只分组
+      } else if (cur.kind === "UnaryExpr" && cur.op === "*") {
+        // P-28：前缀解引用，操作数是更靠近基部的路径
+        path.unshift({ kind: "deref", span: cur.span });
+        cur = cur.operand;
+      } else if (cur.kind === "FieldExpr") {
         path.unshift({ kind: "field", name: cur.name, span: cur.span });
         cur = cur.target;
       } else if (cur.kind === "IndexExpr") {
@@ -476,7 +482,7 @@ export class Parser {
         const base = cur.kind === "SelfExpr" ? "self" : cur.name;
         return { kind: "LValue", base, path, span: expr.span };
       } else {
-        this.error("赋值目标必须是标识符 / self / 字段 / 下标链（LValue）", expr.span);
+        this.error("赋值目标必须是标识符 / self / 字段 / 下标 / 前缀 * 解引用链（LValue）", expr.span);
       }
     }
   }

@@ -2021,6 +2021,9 @@ export class JsGen {
         const r = this.resolveType(ty);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
           : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+      } else if (seg.kind === "deref") {
+        const r = ty === null ? null : this.resolveType(ty);
+        ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
       } else ty = null;
     }
     return p;
@@ -2029,6 +2032,8 @@ export class JsGen {
   private lvalueSeg(p: string, seg: LValue["path"][number], st: string, recvTy: TypeExpr | null = null): string {
     if (seg.kind === "field") return this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
     if (seg.kind === "index") return this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
+    // P-28：前缀 `*` 取盒内容 / guard 被借表项的位置，之后的字段、下标、写入都落在它上面
+    if (seg.kind === "deref") return this.tmp(`rt.derefPlace(${p}, ${st})`);
     if (!STAGE2_HANDLE_METHODS.some((m) => m.name === seg.name)) {
       throw new Unsupported(`左值中的位置调用 ${seg.name}（不在句柄方法闭集里）`, seg.span);
     }
@@ -2585,8 +2590,14 @@ export class JsGen {
         return { code: this.tmp(`rt.place(${js}, ${st})`), isPlace: true };
       }
       case "OwnExpr":
+        // P-28：`own *p` = 消费式拆盒（内层 TrivialCopy 时 jrt 按空操作复制）
+        if (e.inner.kind === "UnaryExpr" && e.inner.op === "*") {
+          return { code: this.tmp(`rt.takeDeref(${this.gplace(e.inner.operand)}, ${st})`), isPlace: false };
+        }
         return { code: this.tmp(`rt.take(${this.gplace(e.inner)}, ${st})`), isPlace: false };
       case "UnaryExpr": {
+        // P-28：前缀 `*` 是位置投影：操作数的盒内容 / guard 被借表项的位置（当值用时由 gv 的 rt.use 复制）
+        if (e.op === "*") return { code: this.tmp(`rt.derefPlace(${this.gplace(e.operand)}, ${st})`), isPlace: true };
         const tsParam = this.exprTypeSetParam(e.operand);
         if (tsParam !== null) {
           const cands = this.fn?.typeSetParams.get(tsParam);

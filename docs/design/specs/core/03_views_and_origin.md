@@ -76,7 +76,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 | 边 | 例 | 冻结根能否稳住目标 |
 | :--- | :--- | :--- |
-| **所有权边** | 内联字段、元组组件、`[N]T` 元素、`heap T` 解引用、`Vec` / `SlotBuf` 元素、`heap dyn` / `heap fn` 解引用、guard（`borrow T`）解引用 | 能：目标只有这一条所有者链 |
+| **所有权边** | 内联字段、元组组件、`[N]T` 元素、`heap T` 解引用（后缀穿透 `p.f` 与显式前缀 `*p` 是同一条边，`PlaceRoot(*e) = PlaceRoot(e)`，core/02 §2.3.1）、`Vec` / `SlotBuf` 元素、`heap dyn` / `heap fn` 解引用、guard（`borrow T`）解引用（`*g` 同）| 能：目标只有这一条所有者链 |
 | **视图边** | 解引用视图值：`str`、`[]T`、视图字段、栈 `dyn` | 目标是外部存储，已有自己的 `Origin` |
 | **共享边** | `String` 内容（计数母串，[core/05 §5](./05_storage_classes.md) 第 2 行）、`gc T` / `gc dyn` / `gc fn` 解引用、`arena T` 解引用、`handle(own) T` / `handle T`（主柄与弱柄，只经 guard）、`shared(mode) T`（只经临界区绑定）、`raw T` | 不能：目标另有别名或另有所有者 |
 

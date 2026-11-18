@@ -29,6 +29,11 @@ type BcExprNode =
   /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
   | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly span: SourceSpan }
   /**
+   * P-28：显式顶层解引用 `*e`（core/02 §2.3、§3.5）。位置语义与 `e` 相同（根、冻结、来源都沿用 `e` 的），类型是 `e` 的内层 `T`
+   * （取自节点的 `src` 类型）；`own *e` 是消费式拆盒。与 `unwrap` 一样对路径透明，但没有错误传播边。
+   */
+  | { readonly kind: "deref"; readonly inner: BcExpr; readonly span: SourceSpan }
+  /**
    * 台账 D159（core/02 §4.3）：`is` 的模式带 `own` 绑定，却不在有作用域的位置（`||` 的操作数、`!` 下面、值位置、match 臂守卫……：
    * 只有 if / while / guard 语句条件的顶层或 && 链上的 `is` 才由 `isBindStmts` 产生绑定）。检查器报 E0211；`inner` 是被测值，照常按读取求值。`span` 是第一个 own 绑定。
    */
@@ -161,6 +166,8 @@ export type BcStmt =
        * “围栏外的位置”判定要逐段看前缀是不是引用（结构设计卡 §2.6 第 2 行条件 ③），所以另记一份有序路径
        */
       readonly path: readonly ({ readonly kind: "field"; readonly name: string } | { readonly kind: "index" })[];
+      /** P-28：左值路径里出现前缀 `*`（`*p = v`、`*p.next = v`、`(*p).f = v`）：写穿 `heap` 盒 / guard，不是重绑绑定本身；`*` 在路径上透明，不进 fields / path */
+      readonly deref?: boolean;
       readonly span: SourceSpan;
     }
   | { readonly kind: "return"; readonly value: BcExpr | null; readonly span: SourceSpan }

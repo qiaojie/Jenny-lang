@@ -346,6 +346,7 @@ fn escape() -> borrow T ! HandleError {
   - `handle(own) T` 与 `handle T` **不参与** core/02 §2.5 的接收者自动脱壳：对句柄直接访问 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，修复建议提示先 `h.get()?` 或 `h.get_mut()?`；
   - `borrow T` 透明支持 `T` 的字段读取与 `self` 方法调用（调 `mut self` 方法报可变性错误）；`borrow(mut) T` 在绑定自身具 `mut` 或 `own` 权限（上条）时透明支持字段读写及 `self` / `mut self` 方法调用；
   - 经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**：guard 仅持表项借用锁，不得移出表内对象。规则写入 core/02 §2.5。
+- **整值位置写 `*g`（P-28，core/02 §2.3.1）**：`*g` 是 guard 覆盖位置上的 `T`：`foo(*g)` 只读借出（派生视图的来源是局部卫兵，内联 `*(h.get()?)` 的来源是语句级临时，存入局部绑定或返回报 `E0207`）；`mut *g` 与 `*g = rhs` 要求 `borrow(mut) T` 且 guard 绑定具 `mut` / `own` 权限（同上条），`*g = rhs` 对表项槽原位先写后析构，写完归还卫兵；`borrow T` 只读卫兵上写报 `E0106`，`own *g` 报 **`E0211`**（guard 不拥有表项对象）；`*h.get_mut()? = rhs` 的临时可变卫兵保活到新值写入之后、旧值析构之前释放。guard 的 `==` / `<` 报 `E0339`，内容比较写 `*g == *h`（台账 `D168`，指针 `==` 总则）。
 - **禁止可空 guard（P20-R6）**：`borrow? T`、`borrow(mut)? T`（含括号分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 **`E0304`**、泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1 条：引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法）。Jenny 禁用显式 `Option<...>`（`E0107`），`(borrow T)?` 字段同禁；确需栈帧局部条件持锁，可由用户自定义 `TreeOnly` 枚举表达。
 - **统一形态**：`h.get()`/`get_mut()` 与普通对象 `rcheck` 围栏内的借用返回**同一 guard 类型族**（`borrow T` / `borrow(mut) T`；`rcheck` 只产生 `borrow T`，2026-10-25），同一运行期原语、同一计数（方案 §8.3）。
 
