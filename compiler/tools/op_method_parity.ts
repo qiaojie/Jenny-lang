@@ -105,6 +105,8 @@ const FORMS: readonly Form[] = [
   { name: "别名接收者·同实例", sites: ALL, impl: "impl W<i64>", r: "W<i64>", recv: "WI", arg: "WI", exp: "-" },
   { name: "部分具体 impl·匹配", sites: EXPR, impl: "impl<T> P<T, i64>", r: "P<T, i64>", recv: "P<bool, i64>", arg: "P<bool, i64>", exp: "-" },
   { name: "部分具体 impl·不匹配", sites: EXPR, impl: "impl<T> P<T, i64>", r: "P<T, i64>", recv: "P<bool, bool>", arg: "P<bool, bool>", exp: "E0339" },
+  { name: "形参名交叉·同实例", sites: EXPR, impl: "impl<A, B> P<B, A>", r: "P<B, A>", recv: "P<i64, bool>", arg: "P<i64, bool>", exp: "-" },
+  { name: "形参名交叉·实参按代入判", sites: ["bin", "idx"], impl: "impl<A, B> P<B, A>", r: "P<B, A>", recv: "P<i64, bool>", arg: "P<bool, i64>", exp: "E0345" },
   { name: "嵌套泛型·匹配", sites: EXPR, impl: "impl<T> W<W<T>>", r: "W<W<T>>", recv: "W<W<i64>>", arg: "W<W<i64>>", exp: "-" },
   { name: "嵌套泛型·不匹配", sites: EXPR, impl: "impl<T> W<W<T>>", r: "W<W<T>>", recv: "W<i64>", arg: "W<i64>", exp: "E0339" },
   { name: "调用方类型形参", sites: EXPR, impl: "impl<T> W<T>", r: "W<T>", recv: "W<U>", arg: "W<U>", cellGen: "U", exp: "-" },
