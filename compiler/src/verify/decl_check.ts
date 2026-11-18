@@ -1210,16 +1210,36 @@ function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>):
   }
 }
 
-/** impl 成员选择：分桶粗筛 + 完整目标模式匹配；非默认提供者优先（P-24 §10.8） */
-function selectMemberProvider(
+/**
+ * 类型集候选集（用户算符调用统一判定设计卡 §3.6）：键是规范化候选的身份键（next/01 §3.3 `CanonicalTypeKey`），值是完整类型。
+ * 名字视图 `candHeads` 与旧表示（类型头名集合）逐元素相同，非算符消费方经它取名字（台账 D189 待改按完整类型判）。
+ */
+type CandSet = ReadonlyMap<string, TypeExpr>;
+function candHeads(cs: CandSet): ReadonlySet<string> {
+  return new Set([...cs.values()].map(typeHeadName));
+}
+function candHeadsOpt<N extends null | undefined>(cs: CandSet | N): ReadonlySet<string> | N {
+  return cs === null || cs === undefined ? (cs as N) : candHeads(cs);
+}
+
+/** 提供者表的键：成员名，或 `(算符, 元数)`（用户算符调用统一判定设计卡 §3.2） */
+type ProvKey = { readonly kind: "member"; readonly name: string } | { readonly kind: "op"; readonly op: string; readonly arity: number };
+
+/**
+ * impl 提供者选择的唯一入口（设计卡 §3.2）：分桶粗筛（接收者桶与 `*` 桶）+ 完整目标模式匹配；非默认提供者优先（P-24 §10.8，
+ * next/01 §1.5 IT-4 提供者次序）。方法调用与用户算符共用，成员表 `memberCands` 与算符表 `opCands` 由同一段登记写入。
+ */
+function pickProvider(
   idx: DeclIndex,
-  name: string,
+  key: ProvKey,
   recvTy: TypeExpr,
 ): { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null {
   const b = recvBucketOf(recvTy, idx.typeAliases);
+  const table = key.kind === "member" ? idx.memberCands : idx.opCands;
+  const suffix = key.kind === "member" ? key.name : `${key.op}.${key.arity}`;
   const cands = [
-    ...(b !== null ? (idx.memberCands.get(`${b}.${name}`) ?? []) : []),
-    ...(idx.memberCands.get(`*.${name}`) ?? []),
+    ...(b !== null ? (table.get(`${b}.${suffix}`) ?? []) : []),
+    ...(table.get(`*.${suffix}`) ?? []),
   ];
   const hits: { prov: ImplProvider; env: Map<string, TypeExpr> }[] = [];
   for (const p of cands) {
@@ -1235,28 +1255,6 @@ function selectMemberProvider(
 interface UserOp {
   readonly fn: FnDecl;
   readonly inst: (t: TypeExpr | null) => TypeExpr | null;
-}
-
-function selectOpProvider(
-  idx: DeclIndex,
-  op: string,
-  arity: number,
-  recvTy: TypeExpr,
-): { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> } | null {
-  const b = recvBucketOf(recvTy, idx.typeAliases);
-  const cands = [
-    ...(b !== null ? (idx.opCands.get(`${b}.${op}.${arity}`) ?? []) : []),
-    ...(idx.opCands.get(`*.${op}.${arity}`) ?? []),
-  ];
-  for (const pass of [cands.filter((p) => !p.viaDefault), cands]) {
-    for (const p of pass) {
-      const env = new Map<string, TypeExpr>();
-      if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases)) {
-        return { prov: p, theta: env };
-      }
-    }
-  }
-  return null;
 }
 
 /**
@@ -1321,7 +1319,7 @@ function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | null {
 
 /** 显式相等实现（实例级）：`impl Eq for P` 或 `@operator("==")` 提供者覆盖 ty */
 function explicitEqFor(idx: DeclIndex, ty: TypeExpr): boolean {
-  return traitImplMatch(idx, "Eq", ty, null) !== null || selectOpProvider(idx, "==", 2, ty) !== null;
+  return traitImplMatch(idx, "Eq", ty, null) !== null || pickProvider(idx, { kind: "op", op: "==", arity: 2 }, ty) !== null;
 }
 
 // ---------------- 类型小工具 ----------------
@@ -2314,7 +2312,7 @@ export function checkDeclRules(
   const substTypeParams = (t: TypeExpr, params: readonly TypeParam[], args: readonly TypeExpr[]): TypeExpr =>
     substTypeParamsStatic(t, params, args);
 
-  let activeCandidateSets: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+  let activeCandidateSets: ReadonlyMap<string, CandSet> = new Map();
 
   const satisfiesTrait = (
     t0: TypeExpr,
@@ -2334,8 +2332,9 @@ export function checkDeclRules(
         if (n === "<opaque>" || n === "Self") return true;
         if (tpBounds.has(n)) {
           if (tpBounds.get(n)!.has(traitName)) return true;
-          const cands = activeCandidateSets.get(n);
+          const cands = candHeadsOpt(activeCandidateSets.get(n));
           if (cands !== undefined && cands.size > 0) {
+            // TEMP(D189)：按候选名重建不带实参的类型判 trait，丢实例实参（台账 D189 改按候选的完整类型判）
             return [...cands].every((c) =>
               satisfiesTrait(
                 { kind: "TypeName", path: [c], segArgs: [[]], span: t.span },
@@ -2371,7 +2370,7 @@ export function checkDeclRules(
         }
         // 台账 D149：名义类型带 `@operator("==")`（按实例的提供者，与 explicitEqFor 同口径）满足 Eq，与 `impl Eq` 等价（next/01 §1.2 第 2 条“相等比较桥接”）；
         // 不自动带来 Hash（成组一致性规则 1），Ord 仍要求显式 impl Ord
-        if (traitName === "Eq" && selectOpProvider(idx, "==", 2, t) !== null) return true;
+        if (traitName === "Eq" && pickProvider(idx, { kind: "op", op: "==", arity: 2 }, t) !== null) return true;
         if (n === "Vec" || n === "SlotBuf" || n === "SlotPut" || n === "AnyError" || idx.errors.has(n)) {
           return traitImplFor(traitName, t, tpBounds, depth) !== null;
         }
@@ -2500,22 +2499,24 @@ export function checkDeclRules(
   /** P-23 §2.3 第 5 条：区间「迭代」的 T: Int 约束（isize/usize 经 expandTypeAlias 展开入集） */
   const INT_SET: ReadonlySet<string> = new Set(BUILTIN_TYPE_SET_ALIASES["Int"] ?? []);
 
-  const computeCandidateSet = (tp: TypeParam, emitEmptyDiag: boolean): ReadonlySet<string> | null => {
+  const computeCandidateSet = (tp: TypeParam, emitEmptyDiag: boolean): CandSet | null => {
     if (tp.isConst) return null;
-    let cands: Set<string> | null = null;
+    const nameTy = (n: string): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span: tp.span }) as TypeExpr;
+    let cands: Map<string, TypeExpr> | null = null;
+    const put = (m: Map<string, TypeExpr>, t: TypeExpr): void => { m.set(keyOf(t), t); };
     if (tp.unionBounds && tp.unionBounds.length > 0) {
-      cands = new Set<string>();
+      cands = new Map<string, TypeExpr>();
       for (const ub of tp.unionBounds) {
         if (ub.kind === "TypeName" && ub.path.length === 1 && (ub.segArgs[0]?.length ?? 0) === 0) {
           const bName = ub.path[0]!;
           const setMembers = idx.typeSets.get(bName);
           if (setMembers !== undefined) {
-            for (const m of setMembers) cands.add(m);
+            for (const m of setMembers) put(cands, nameTy(m));
             continue;
           }
         }
         const resolved = expandTypeAlias(ub) ?? ub;
-        cands.add(typeHeadName(resolved));
+        put(cands, resolved);
       }
     }
     const traitBounds: string[] = [];
@@ -2525,10 +2526,11 @@ export function checkDeclRules(
         const setMembers = idx.typeSets.get(bName);
         if (setMembers !== undefined) {
           if (cands === null) {
-            cands = new Set(setMembers);
+            cands = new Map<string, TypeExpr>();
+            for (const m of setMembers) put(cands, nameTy(m));
           } else {
             const setLookup = new Set(setMembers);
-            cands = new Set([...cands].filter((x) => setLookup.has(x)));
+            cands = new Map([...cands].filter(([, t]) => setLookup.has(typeHeadName(t))));
           }
         } else {
           traitBounds.push(bName);
@@ -2536,10 +2538,11 @@ export function checkDeclRules(
       }
     }
     if (cands !== null && traitBounds.length > 0) {
-      cands = new Set(
-        [...cands].filter((c) =>
+      cands = new Map(
+        [...cands].filter(([, t]) =>
           traitBounds.every((tr) =>
-            satisfiesTrait({ kind: "TypeName", path: [c], segArgs: [[]], span: tp.span }, tr, new Map()),
+            // TEMP(D189)：按候选名重建不带实参的类型判 trait，丢实例实参（台账 D189 改按完整类型 t 判）
+            satisfiesTrait({ kind: "TypeName", path: [typeHeadName(t)], segArgs: [[]], span: tp.span }, tr, new Map()),
           ),
         ),
       );
@@ -2556,10 +2559,10 @@ export function checkDeclRules(
 
   const extractCandidateSets = (
     tps: readonly TypeParam[],
-    base?: ReadonlyMap<string, ReadonlySet<string>>,
+    base?: ReadonlyMap<string, CandSet>,
     emitEmptyDiag = false,
-  ): Map<string, ReadonlySet<string>> => {
-    const outMap = new Map<string, ReadonlySet<string>>(base);
+  ): Map<string, CandSet> => {
+    const outMap = new Map<string, CandSet>(base);
     for (const tp of tps) {
       const s = computeCandidateSet(tp, emitEmptyDiag);
       if (s !== null) outMap.set(tp.name, s);
@@ -2570,14 +2573,14 @@ export function checkDeclRules(
   const satisfiesCandidateSet = (
     arg0: TypeExpr,
     cands: ReadonlySet<string>,
-    curSets: ReadonlyMap<string, ReadonlySet<string>>,
+    curSets: ReadonlyMap<string, CandSet>,
   ): boolean => {
     // P-23：isize/usize 是目标别名（isize→i64、usize→u64）——先规范化再查候选集
     const arg = expandTargetAlias(expandTypeAlias(arg0) ?? arg0);
     if (arg.kind === "TypeName" && arg.path.length === 1 && (arg.segArgs[0]?.length ?? 0) === 0) {
       const n = arg.path[0]!;
       if ( n === "<opaque>" || n === "Self") return true;
-      const subSet = curSets.get(n);
+      const subSet = candHeadsOpt(curSets.get(n));
       if (subSet !== undefined) {
         return [...subSet].every((x) => cands.has(x));
       }
@@ -2609,7 +2612,7 @@ export function checkDeclRules(
       const arg = theta.get(tp.name);
       if (arg === undefined || arg.kind === "TypeConstArg") continue;
       const aE = expandTypeAlias(arg) ?? arg;
-      const reqSet = computeCandidateSet(tp, false);
+      const reqSet = candHeadsOpt(computeCandidateSet(tp, false));
       if (reqSet !== null && !satisfiesCandidateSet(aE, reqSet, activeCandidateSets)) {
         fails.push({ tp, arg: aE, bound: null });
         if (!all) return fails;
@@ -2680,7 +2683,7 @@ export function checkDeclRules(
   const walkTypes = (
     v: unknown,
     tpBounds: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-    tpSets: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+    tpSets: ReadonlyMap<string, CandSet> = new Map(),
     constParams: ReadonlyMap<string, TypeExpr> = new Map(),
     inBoundOrAliasDef = false,
   ): void => {
@@ -2808,7 +2811,7 @@ export function checkDeclRules(
               diag(E0344, `类型形参 \`${tp.name}\` 不能传入常量表达式实参`, arg.span);
               return;
             }
-            const reqSet = computeCandidateSet(tp, false);
+            const reqSet = candHeadsOpt(computeCandidateSet(tp, false));
             if (reqSet !== null && !satisfiesCandidateSet(arg, reqSet, curSets)) {
               diag(E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, t.span);
             }
@@ -2917,7 +2920,7 @@ export function checkDeclRules(
      */
     readonly nullableRet?: "yes" | "no" | "unknown";
     readonly typeParams: ReadonlyMap<string, ReadonlySet<string>>;
-    readonly typeParamSets: ReadonlyMap<string, ReadonlySet<string>>;
+    readonly typeParamSets: ReadonlyMap<string, CandSet>;
     readonly constParams: ReadonlyMap<string, TypeExpr>;
     /** `impl … for S` 里的 `Self` 就是 `S`：字面量进 `Self` 位置按它判；trait 默认方法里 `Self` 是形参（在 `typeParams` 里），其余为 null */
     readonly selfImpl?: TypeExpr | null;
@@ -3284,7 +3287,7 @@ export function checkDeclRules(
       if (a === undefined || a.kind === "TypeConstArg") continue;
       const aE = expandTypeAlias(a) ?? a;
       if (aE.kind === "TypeName" && !ctx.typeParams.has(nomName(aE)) && !knownName(nomName(aE))) continue; // 占位/未知名不校验
-      const reqSet = candSets.get(typeParams[i]!.name);
+      const reqSet = candHeadsOpt(candSets.get(typeParams[i]!.name));
       if (reqSet !== undefined && !satisfiesCandidateSet(aE, reqSet, ctx.typeParamSets)) {
         diag(E0515, `\`${label}\` 的泛型实参 \`${showType(aE)}\` 不在形参 \`${typeParams[i]!.name}\` 的候选类型集内`, span);
       }
@@ -3332,6 +3335,96 @@ export function checkDeclRules(
     const e = expandTypeAlias(w);
     return e?.kind === "TypeResult" ? expandTypeAlias(e.ok) : e;
   };
+  /** 接收者的标签键（诊断文案、实例化标签；内建方法表的宿主键同此口径） */
+  const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
+    if (bt?.kind === "TypeName") return nomName(bt);
+    if (bt?.kind === "TypeSlice") return "[]T";
+    if (bt?.kind === "TypeArray") return "[N]T";
+    if (bt?.kind === "TypeNullable") return "T?";
+    if (bt?.kind === "TypeDyn") return "dyn";
+    return null;
+  };
+
+  /**
+   * 成员调用签名的唯一定义处（用户算符调用统一判定设计卡 §3.4）：选中 impl 提供者之后，
+   * impl 约束（E0515）→ impl 形参代入 → Self 代入 → 方法级类型形参实例化 → 注解 → fullRet。
+   * 方法调用与用户算符共用。`recv.ty` 是已规范化的接收者（剥 heap / borrow、展开别名），`noteTy` 只作注解 recvTy 的回退；
+   * `call.node === null`（算符调用）不写 noteCall；`argTys` 惰性，只在有方法级类型形参时求值。
+   * `report === false`：只判不报（附录 C `C-m1`），约束不满足返回 null，不报诊断、不写注解。
+   */
+  const memberCallSig = (
+    sel: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> },
+    recv: { ty: TypeExpr | null | undefined; noteTy?: TypeExpr | null | undefined },
+    call: {
+      node: Expr | null;
+      typeArgs: readonly TypeExpr[] | undefined;
+      argTys: () => readonly (TypeExpr | null)[];
+      expected: TypeExpr | null;
+    },
+    span: SourceSpan,
+    report: boolean,
+  ): { fn: FnDecl; params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+    const m = sel.prov.fn;
+    const bt = recv.ty;
+    const label = recvKeyOf(bt);
+    // R8：impl 形参列表顺序即注解 implArgs 序（算符站点共用同一处，台账 D176）
+    const { implTps, implArgs } = implInstOf(sel, span);
+    // R5-B11：impl 层约束在方法调用处校验——接收者实参须满足 impl 形参 bound / 类型集
+    // S5b1-11（台账 D5）：与擦除、`<T: Tr>` 实参同一个校验（implBoundFailures）
+    const fails = implBoundFailures(sel.prov.entity, sel.theta, ctx.typeParams, -1, true);
+    if (!report) {
+      if (fails.length > 0) return null;
+      if (m.typeParams.length > 0 || call.node !== null) throw new Error("内部错误：memberCallSig 只判不报模式只用于无方法级类型形参的算符调用");
+    }
+    for (const f of fails) {
+      diag(E0515, f.bound === null
+        ? `接收者 \`${label}\` 的实参 \`${showType(f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
+        : `接收者 \`${label}\` 的实参 \`${showType(f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`, span);
+    }
+    const sub = (t: TypeExpr | null): TypeExpr | null => {
+      if (t === null || bt === undefined) return t;
+      const s1 = implTps.length > 0
+        ? substTypeParams(t, implTps, implArgs)
+        : t;
+      return bt !== null ? substSelf(s1, bt) ?? s1 : s1;
+    };
+    const subbedParams = m.params.filter((p) => !p.isSelf).map((p) => sub(p.type));
+    const subbedRet = sub(m.ret?.type ?? null);
+    if (m.typeParams.length > 0) {
+      // §10.7 第 2 项：方法级类型形参走统一实例化——显式实参 > 期望类型 > 实参合一
+      const mArgs = instantiateSig(span, `${label}.${m.name}`, m.typeParams, call.typeArgs,
+        subbedParams,
+        call.argTys(),
+        subbedRet, call.expected);
+      // R7-B2：静态可解的方法调用——impl 层实参与方法层实参都记入注解（__td 序）
+      // impl 层未定判定：形参是目标模式变量且 theta 未绑定才记占位（`W.az()` 的 T 无来源）；
+      // `impl W<i32>` 派生名不在模式中，走 tpPos 回退不记
+      const implPh = implTps.map((tp) => sel.theta.get(tp.name) === undefined && patVarsOf(sel.prov.entity.target).has(tp.name));
+      if (call.node !== null) noteCall(call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(sel.prov.entity) }, [...implPh, ...[...instUndet]], call.expected);
+      return {
+        fn: m,
+        params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs) : null)),
+        ret: fullRet(m.ret !== null
+          ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs) : m.ret.type }
+          : null, span),
+      };
+    }
+    // P-24/R8：非泛型方法同样记注解——impl 字典运行期由目标匹配取自接收者值（recvDicts），
+    // implId 定位发射体，杜绝「检查器证 impl A、生成器发 impl B」的 wrong-code 通道。
+    if (call.node !== null) noteCall(call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs: [], dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) }, [], call.expected);
+    return {
+      fn: m,
+      params: subbedParams,
+      ret: fullRet(m.ret !== null ? { ...m.ret, type: subbedRet ?? m.ret.type } : null, span),
+    };
+  };
+
+  /** 类型形参接收者的约束成员签名（设计卡 §3.4）：只代入 Self；返回类型不包装 */
+  const boundMemberSig = (fn: FnDecl, recvTy: TypeExpr): { params: (TypeExpr | null)[]; ret: TypeExpr | null } => ({
+    params: fn.params.filter((p) => !p.isSelf).map((p) => substSelf(p.type, recvTy)),
+    ret: substSelf(fn.ret?.type ?? null, recvTy),
+  });
+
   const sigOf = (e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
     const mk = memCallKind(e);
@@ -3431,24 +3524,19 @@ export function checkDeclRules(
       // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
       if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
       const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(bt0.inner) ?? bt0.inner) : bt0;
-      let recvKey: string | null = null;
+      const recvKey: string | null = recvKeyOf(bt);
       let recvTargs: readonly TypeExpr[] = [];
       let dynTrait: string | null = null;
       if (bt?.kind === "TypeName") {
-        recvKey = nomName(bt);
         recvTargs = bt.segArgs[bt.segArgs.length - 1] ?? [];
       } else if (bt?.kind === "TypeSlice") {
-        recvKey = "[]T";
         recvTargs = [bt.elem];
       } else if (bt?.kind === "TypeArray") {
-        recvKey = "[N]T";
         recvTargs = [bt.elem];
       } else if (bt?.kind === "TypeNullable") {
-        recvKey = "T?";
         recvTargs = [bt.inner];
       } else if (bt?.kind === "TypeDyn") {
         dynTrait = nomName(bt.target);
-        recvKey = "dyn";
       }
       // S1.3：dyn/heap dyn 接收者 → trait 成员签名（self 已剔除）
       if (dynTrait !== null) {
@@ -3481,8 +3569,7 @@ export function checkDeclRules(
         if (c.name === "dyn_type_id") return { params: [], ret: U64 };
         const tm = findTraitBoundMethod(recvKey, c.name, false);
         if (tm !== null) {
-          const subbedP = tm.params.filter((p) => !p.isSelf).map((p) => substSelf(p.type, bt0));
-          const okRet = substSelf(tm.ret?.type ?? null, bt0);
+          const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt0);
           // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
           if (tm.typeParams.length > 0) {
             const mArgs = instantiateSig(e.span, `${recvKey}.${c.name}`, tm.typeParams, e.typeArgs,
@@ -3507,7 +3594,7 @@ export function checkDeclRules(
             ret,
           };
         }
-        const cands = ctx.typeParamSets.get(recvKey);
+        const cands = candHeadsOpt(ctx.typeParamSets.get(recvKey));
         if (cands !== undefined && cands.size > 0) {
           const cand0 = [...cands][0]!;
           const b0 = BUILTIN_METHODS.get(`${cand0}.${c.name}`);
@@ -3553,52 +3640,13 @@ export function checkDeclRules(
       if (recvKey !== null) {
         // P-24/R8：impl 实体级选择——按完整目标模式匹配接收者类型（`impl Pr<Y,X>`、嵌套/数组/元组目标）
         const recvTySel = bt ?? bt0;
-        const sel = recvTySel !== null && recvTySel !== undefined ? selectMemberProvider(idx, c.name, recvTySel) : null;
+        const sel = recvTySel !== null && recvTySel !== undefined ? pickProvider(idx, { kind: "member", name: c.name }, recvTySel) : null;
         const m = sel?.prov.fn ?? null;
         if (sel !== null && m !== null) {
-          // R8：impl 形参列表顺序即注解 implArgs 序（算符站点共用同一处，台账 D176）
-          const { implTps, implArgs } = implInstOf(sel, e.span);
-          // R5-B11：impl 层约束在方法调用处校验——接收者实参须满足 impl 形参 bound / 类型集
-          // S5b1-11（台账 D5）：与擦除、`<T: Tr>` 实参同一个校验（implBoundFailures）
-          for (const f of implBoundFailures(sel.prov.entity, sel.theta, ctx.typeParams, -1, true)) {
-            diag(E0515, f.bound === null
-              ? `接收者 \`${recvKey}\` 的实参 \`${showType(f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
-              : `接收者 \`${recvKey}\` 的实参 \`${showType(f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`, e.span);
-          }
-          const sub = (t: TypeExpr | null): TypeExpr | null => {
-            if (t === null || bt === undefined) return t;
-            const s1 = implTps.length > 0
-              ? substTypeParams(t, implTps, implArgs)
-              : t;
-            return bt !== null ? substSelf(s1, bt) ?? s1 : s1;
-          };
-          const subbedParams = m.params.filter((p) => !p.isSelf).map((p) => sub(p.type));
-          const subbedRet = sub(m.ret?.type ?? null);
-          if (m.typeParams.length > 0) {
-            // §10.7 第 2 项：方法级类型形参走统一实例化——显式实参 > 期望类型 > 实参合一
-            const mArgs = instantiateSig(e.span, `${recvKey}.${c.name}`, m.typeParams, e.typeArgs,
-              subbedParams,
-              e.args.map((a) => expandTypeAlias(synth(a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-              subbedRet, expected);
-            // R7-B2：静态可解的方法调用——impl 层实参与方法层实参都记入注解（__td 序）
-            // impl 层未定判定：形参是目标模式变量且 theta 未绑定才记占位（`W.az()` 的 T 无来源）；
-            // `impl W<i32>` 派生名不在模式中，走 tpPos 回退不记
-            const implPh = implTps.map((tp) => sel.theta.get(tp.name) === undefined && patVarsOf(sel.prov.entity.target).has(tp.name));
-            noteCall(e, { recvTy: bt ?? bt0 ?? null, implArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(sel.prov.entity) }, [...implPh, ...[...instUndet]], expected);
-            return {
-              params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs) : null)),
-              ret: fullRet(m.ret !== null
-                ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs) : m.ret.type }
-                : null, e.span),
-            };
-          }
-          // P-24/R8：非泛型方法同样记注解——impl 字典运行期由目标匹配取自接收者值（recvDicts），
-          // implId 定位发射体，杜绝「检查器证 impl A、生成器发 impl B」的 wrong-code 通道。
-          noteCall(e, { recvTy: bt ?? bt0 ?? null, implArgs: [], dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) }, [], expected);
-          return {
-            params: subbedParams,
-            ret: fullRet(m.ret !== null ? { ...m.ret, type: subbedRet ?? m.ret.type } : null, e.span),
-          };
+          // 设计卡 §3.4：选中提供者之后的成员调用签名只有一处（方法调用与用户算符共用）
+          return memberCallSig(sel, { ty: bt, noteTy: bt0 },
+            { node: e, typeArgs: e.typeArgs, argTys: () => e.args.map((a) => expandTypeAlias(synth(a.value, env) ?? inferLiteralTargetType(a.value)) ?? null), expected },
+            e.span, true)!;
         }
         if (sel === null && recvTySel !== null && recvTySel !== undefined) {
           const rb = recvBucketOf(recvTySel, idx.typeAliases);
@@ -3667,7 +3715,7 @@ export function checkDeclRules(
               ret,
             };
           }
-          const cands = ctx.typeParamSets.get(host);
+          const cands = candHeadsOpt(ctx.typeParamSets.get(host));
           if (cands !== undefined && cands.size > 0) {
             const cand0 = [...cands][0]!;
             const b0 = BUILTIN_FUNCS.get(`${cand0}.${c.name}`);
@@ -4001,6 +4049,7 @@ export function checkDeclRules(
   };
 
   const candidateSupportsMethod = (cand: string, methodName: string, span: SourceSpan): boolean => {
+    // TEMP(D189)：按候选名查裸名方法表、重建不带实参的类型，丢实例实参（台账 D189 改按候选的完整类型判）
     const candTy: TypeExpr = { kind: "TypeName", path: [cand], segArgs: [[]], span };
     return (
       BUILTIN_METHODS.has(`${cand}.${methodName}`) ||
@@ -4023,7 +4072,7 @@ export function checkDeclRules(
       }
       const host = resolveNominalHost(hostName0);
       if (ctx.typeParams.has(host)) {
-        const cands = ctx.typeParamSets.get(host);
+        const cands = candHeadsOpt(ctx.typeParamSets.get(host));
         if (cands !== undefined) {
           const allHaveAssoc =
             cands.size > 0 &&
@@ -4046,7 +4095,7 @@ export function checkDeclRules(
         // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
         // trait 默认体提供的关联函数（`impl Mk for P {}` 之后的 `P.mk()`）是存在的成员，只是现行不开启——由调用定型按 E0348 收口，不是 E0339
         const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
-        if (!memberVisible(host, c.name) && selectMemberProvider(idx, c.name, hostTy) === null) {
+        if (!memberVisible(host, c.name) && pickProvider(idx, { kind: "member", name: c.name }, hostTy) === null) {
           diag(E0339, `类型 \`${host}\` 没有关联函数或变体 \`${c.name}\``, c.span);
         }
       } else if (idx.traits.has(host)) {
@@ -4128,7 +4177,7 @@ export function checkDeclRules(
       const tname = nomName(bt);
       if (tname === "<opaque>" || tname === "Self") return;
       if (ctx.typeParams.has(tname)) {
-        const cands = ctx.typeParamSets.get(tname);
+        const cands = candHeadsOpt(ctx.typeParamSets.get(tname));
         if (cands !== undefined) {
           const allOk = cands.size > 0 && [...cands].every((cand) => candidateSupportsMethod(cand, c.name, c.span));
           if (!allOk && !hasUnresolvedTraitBound(tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(tname, c.name, false) === null) {
@@ -4160,10 +4209,10 @@ export function checkDeclRules(
           !memberVisible(tname, c.name) &&
           !isTraitValueMethodAllowed(bt0, c.name) &&
           errorSynthMethod(tname, c.name) === undefined &&
-          selectMemberProvider(idx, c.name, bt) === null
+          pickProvider(idx, { kind: "member", name: c.name }, bt) === null
         ) {
           // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的方法 / 字段（字段里的函数值与方法共享成员命名空间，
-          // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 selectMemberProvider；
+          // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 pickProvider；
           // 错误类型的合成方法族经 errorSynthMethod（台账 D68：此前错误类型落到下面的外部成员分支）
           diag(E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
         }
@@ -4190,7 +4239,7 @@ export function checkDeclRules(
       }
       const host = resolveNominalHost(hostName0);
       if (ctx.typeParams.has(host)) {
-        const cands = ctx.typeParamSets.get(host);
+        const cands = candHeadsOpt(ctx.typeParamSets.get(host));
         if (cands !== undefined && cands.size > 0) {
           const allHaveConst = [...cands].every(
             (cand) => BUILTIN_CONST_MAP[`${cand}.${e.name}`] !== undefined || idx.constDecls.has(`${cand}.${e.name}`),
@@ -4241,7 +4290,7 @@ export function checkDeclRules(
       const tname = nomName(bt);
       if (tname === "<opaque>" || tname === "Self") return;
       if (ctx.typeParams.has(tname)) {
-        const cands = ctx.typeParamSets.get(tname);
+        const cands = candHeadsOpt(ctx.typeParamSets.get(tname));
         if (cands !== undefined && cands.size > 0) {
           const allHaveField = [...cands].every((cand) => {
             const st = idx.structs.get(cand);
@@ -4262,7 +4311,7 @@ export function checkDeclRules(
         diag(E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
       } else if (idx.structs.has(tname) || idx.enums.has(tname)) {
         // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
-        if (!memberVisible(tname, e.name) && selectMemberProvider(idx, e.name, bt) === null) {
+        if (!memberVisible(tname, e.name) && pickProvider(idx, { kind: "member", name: e.name }, bt) === null) {
           diag(E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
         }
       } else if (!isExternalType(bt)) {
@@ -4613,7 +4662,7 @@ export function checkDeclRules(
       return expandTypeAlias(bt.segArgs[bt.segArgs.length - 1]?.[0] ?? null);
     }
     if (ctx.typeParams.has(tname)) {
-      const cands = ctx.typeParamSets.get(tname);
+      const cands = candHeadsOpt(ctx.typeParamSets.get(tname));
       if (cands !== undefined && cands.size > 0) {
         const cand0 = [...cands][0]!;
         const st0 = idx.structs.get(cand0);
@@ -5138,7 +5187,7 @@ export function checkDeclRules(
         if (hostName1 !== null && !(e.target.kind === "IdentExpr" && (env.has(e.target.name) || idx.constDecls.has(identName(e.target)) || ctx.constParams.has(e.target.name)))) {
           const host = resolveNominalHost(hostName1);
           if (ctx.typeParams.has(host)) {
-            const cands = ctx.typeParamSets.get(host);
+            const cands = candHeadsOpt(ctx.typeParamSets.get(host));
             if (cands !== undefined && cands.size > 0) {
               const candList = [...cands];
               const allSelfConst = candList.every((c) => {
@@ -6539,14 +6588,14 @@ export function checkDeclRules(
   }
   /** D86：字面量的定型目标——类型集约束形参 `T` 展开成各候选（附“候选”点名后缀），其余原样一个（后缀为空） */
   function litTargets(sn: string): readonly (readonly [string, string])[] {
-    const cs = ctx.typeParams.has(sn) ? ctx.typeParamSets.get(sn) : undefined;
+    const cs = ctx.typeParams.has(sn) ? candHeadsOpt(ctx.typeParamSets.get(sn)) : undefined;
     if (cs === undefined || cs.size === 0) return [[sn, ""]];
     return [...cs].map((c) => [c, `（类型集约束 \`${sn}\` 的候选 \`${c}\`）`] as const);
   }
   /** D137 ②：类型集约束形参上字面量被拒时，第一个不接受它的候选（与 `literalCompatCo` 对候选逐个判是同一份判定）；不是类型集形参时 null */
   function badLitCandidate(want: TypeExpr, fam: NonNullable<ReturnType<typeof literalFamily>>): string | null {
     if (want.kind !== "TypeName" || !ctx.typeParams.has(nomName(want))) return null;
-    for (const c of ctx.typeParamSets.get(nomName(want)) ?? []) {
+    for (const c of candHeadsOpt(ctx.typeParamSets.get(nomName(want))) ?? []) {
       if (literalCompatCo({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, fam) === null) return c;
     }
     return null;
@@ -6597,8 +6646,8 @@ export function checkDeclRules(
     if (want.kind !== "TypeName") return OK;
     const n = nomName(want);
     // D86：类型集约束形参——字面量须与每个候选都兼容（逐个调用本函数，同一份判定）
-    if (ctx.typeParams.has(n) && (ctx.typeParamSets.get(n)?.size ?? 0) > 0) {
-      for (const c of ctx.typeParamSets.get(n)!) {
+    if (ctx.typeParams.has(n) && (candHeadsOpt(ctx.typeParamSets.get(n))?.size ?? 0) > 0) {
+      for (const c of candHeadsOpt(ctx.typeParamSets.get(n))!) {
         if (literalCompatCo({ kind: "TypeName", path: [c], segArgs: [[]], span: want.span } as TypeExpr, fam) === null) return null;
       }
       return OK;
@@ -6756,7 +6805,7 @@ export function checkDeclRules(
             const h = nomName(bt);
             if (DEFERRED_HOSTS.has(h)) { verdict = gatedBy(gatedOwnerOfHost(h)); return; }
             if (ctx.typeParams.has(h)) {
-              const cands = ctx.typeParamSets.get(h);
+              const cands = candHeadsOpt(ctx.typeParamSets.get(h));
               if (cands === undefined || cands.size === 0) verdict = "external";
               else for (const cname of cands) {
                 if (!hostVisible(cname)) { verdict = "external"; break; }
@@ -7037,7 +7086,7 @@ export function checkDeclRules(
    * 各算符站点只经这一处取签名，不再各自 `substSelf`。
    */
   function userOpFor(recv: TypeName, op: string, arity: number): UserOp | null {
-    const sel = selectOpProvider(idx, op, arity, recv);
+    const sel = pickProvider(idx, { kind: "op", op, arity }, recv);
     if (sel !== null) {
       const { implTps, implArgs } = implInstOf(sel, recv.span);
       return { fn: sel.prov.fn, inst: (t) => (t === null ? null : substSelf(implTps.length > 0 ? substTypeParams(t, implTps, implArgs) : t, recv)) };
@@ -7514,6 +7563,26 @@ export function checkDeclRules(
       if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(e, env);
     });
   }
+  /**
+   * 调用实参的唯一判定处（用户算符调用统一判定设计卡 §3.9）：每个实参按形参类型走 `check`（含 `null` 进类型形参位的提示）。
+   * `params === null`：签名不可见，实参按 OPAQUE 判（不报 E0312）。
+   */
+  function checkArgs(e: Extract<Expr, { kind: "CallExpr" }>, params: readonly (TypeExpr | null)[] | null, env: Map<string, TypeExpr>): void {
+    for (const [i, a] of e.args.entries()) {
+      const want = params === null ? OPAQUE : params[i] ?? OPAQUE;
+      // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
+      // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
+      const nh = nullArgTypeParamHint(e, a, i, want, env);
+      if (nh !== null) {
+        // 台账 D122：同码 E0345，文案与修复建议指向显式类型实参；实参仍走一次不带期望的 check 以便定型
+        diag(E0345, `第 ${i + 1} 个实参：${nh}`, a.value.span, NULL_ARG_FIX);
+        check(a.value, OPAQUE, env, `第 ${i + 1} 个实参`);
+        continue;
+      }
+      check(a.value, want, env, `第 ${i + 1} 个实参`);
+    }
+  }
+
   function checkRulesAt(e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
     // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
     const expected = okWant(expected0);
@@ -7626,7 +7695,7 @@ export function checkDeclRules(
           if (ot.kind === "TypeName") {
             const tname = nomName(ot);
             if (ctx.typeParams.has(tname)) {
-              const cands = ctx.typeParamSets.get(tname);
+              const cands = candHeadsOpt(ctx.typeParamSets.get(tname));
               const allCandsOk =
                 cands !== undefined &&
                 cands.size > 0 &&
@@ -7739,7 +7808,7 @@ export function checkDeclRules(
             check(e.right, rhsWant ?? OPAQUE, env, "算符右操作数");
             return;
           }
-          const cands = ctx.typeParams.has(tname) ? ctx.typeParamSets.get(tname) : undefined;
+          const cands = ctx.typeParams.has(tname) ? candHeadsOpt(ctx.typeParamSets.get(tname)) : undefined;
           const allCandsSupportBinOp =
             cands !== undefined &&
             cands.size > 0 &&
@@ -7764,7 +7833,7 @@ export function checkDeclRules(
           // 具名左操作数先判；左侧满足或不是具名类型时再判右侧的组合类型（右侧是具名类型的写法历来不单独判，类型不符归 E0345）
           const typeSetOk = (t: TypeExpr): boolean => {
             if (t.kind !== "TypeName") return false;
-            const cs = ctx.typeParams.has(nomName(t)) ? ctx.typeParamSets.get(nomName(t)) : undefined;
+            const cs = ctx.typeParams.has(nomName(t)) ? candHeadsOpt(ctx.typeParamSets.get(nomName(t))) : undefined;
             return cs !== undefined && cs.size > 0 && [...cs].every((cand) => candidateSupportsBinaryOp(cand, e.op, e.span));
           };
           const mentionsUnresolved = (t: TypeExpr): boolean =>
@@ -7847,7 +7916,7 @@ export function checkDeclRules(
           if (!leftBad && rt !== null) {
             const rtS = expandTypeAlias(rt) ?? rt;
             const rtName = rtS.kind === "TypeName" ? nomName(rtS) : null;
-            const tpCands = rtName !== null && ctx.typeParams.has(rtName) ? ctx.typeParamSets.get(rtName) : undefined;
+            const tpCands = rtName !== null && ctx.typeParams.has(rtName) ? candHeadsOpt(ctx.typeParamSets.get(rtName)) : undefined;
             const intOperand =
               rtName !== null &&
               (rtName in INT_RANGES ||
@@ -7967,7 +8036,7 @@ export function checkDeclRules(
               const pt = fnDecl.params[i]?.type ?? null;
               if (pt?.kind === "TypeName" && pt.path.length === 1) {
                 const tpName = pt.path[0];
-                const reqSet = tpCandSets.get(tpName);
+                const reqSet = candHeadsOpt(tpCandSets.get(tpName));
                 const reqBounds = tpBoundsMap.get(tpName);
                 if (reqSet !== undefined || reqBounds !== undefined) {
                   const at = synth(a.value, env) ?? inferLiteralTargetType(a.value);
@@ -8028,19 +8097,7 @@ export function checkDeclRules(
         if (sig !== null && (userCallee(e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
           diag(E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
         }
-        for (const [i, a] of e.args.entries()) {
-          const want = sig === null ? OPAQUE : sig.params[i] ?? OPAQUE;
-          // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
-          // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
-          const nh = nullArgTypeParamHint(e, a, i, want, env);
-          if (nh !== null) {
-            // 台账 D122：同码 E0345，文案与修复建议指向显式类型实参；实参仍走一次不带期望的 check 以便定型
-            diag(E0345, `第 ${i + 1} 个实参：${nh}`, a.value.span, NULL_ARG_FIX);
-            check(a.value, OPAQUE, env, `第 ${i + 1} 个实参`);
-            continue;
-          }
-          check(a.value, want, env, `第 ${i + 1} 个实参`);
-        }
+        checkArgs(e, sig === null ? null : sig.params, env);
         return;
       }
       case "ConstructExpr": {
@@ -8069,7 +8126,7 @@ export function checkDeclRules(
               .map((b) => nomName(b));
             if (bs.length > 0) stBoundsMap.set(tp.name, bs);
           }
-          const stCandSets = st ? extractCandidateSets(st.typeParams, undefined, false) : new Map<string, ReadonlySet<string>>();
+          const stCandSets = st ? extractCandidateSets(st.typeParams, undefined, false) : new Map<string, CandSet>();
           // R3-B2：构造头实参逐形参求解——头写出的实参 → 标注位实参 → 按字段声明类型与初值类型统一推导（`A { d: b }` 推 `N:=3`）
           const ctorArgs: (TypeExpr | undefined)[] | null = (() => {
             if (!st || st.typeParams.length === 0) return null;
@@ -8174,7 +8231,7 @@ export function checkDeclRules(
               const fDecl = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
               if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName") {
                 const tpName = fDecl.type.path[0];
-                const reqSet = stCandSets.get(tpName);
+                const reqSet = candHeadsOpt(stCandSets.get(tpName));
                 const reqBounds = stBoundsMap.get(tpName);
                 if ((reqSet !== undefined || reqBounds !== undefined) && !checkedBounds.has(tpName)) {
                   const valTy = synth(fi.value, env) ?? inferLiteralTargetType(fi.value) ?? ft;
@@ -8802,7 +8859,7 @@ export function checkDeclRules(
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               return;
             }
-            const cands = ctx.typeParams.has(tname) ? ctx.typeParamSets.get(tname) : undefined;
+            const cands = ctx.typeParams.has(tname) ? candHeadsOpt(ctx.typeParamSets.get(tname)) : undefined;
             const allCandsSupportBinOp =
               cands !== undefined &&
               cands.size > 0 &&
@@ -9078,31 +9135,17 @@ export function checkDeclRules(
     }
   }
 
-  const validateOperatorMethod = (
-    m: FnDecl,
-    ownerName: string,
-    selfT: TypeExpr | null,
-    seenOps: Set<string> | null,
-    implKey: string = ownerName,
-  ): void => {
-    const opAttrs = m.attrs.filter((a) => a.name === "operator");
-    if (opAttrs.length === 0) return;
-    if (opAttrs.length > 1) {
-      diag(E0112, `函数 \`${m.name}\` 不允许重复标注 \`@operator\``, opAttrs[1].span);
-    }
-    const attr = opAttrs[0];
-    if (attr.args.length !== 1 || attr.args[0].kind !== "string") {
-      diag(E0112, `\`@operator\` 须且仅须接收单个字符串字面量参数（如 \`@operator("+")\`）`, attr.span);
-      return;
-    }
-    const op = attr.args[0].text.slice(1, -1);
+  /**
+   * `@operator` 方法签名形态的唯一判定（用户算符调用统一判定设计卡 §3.7）：声明处 `validateOperatorMethod` 按它报 E0112，
+   * 算符调用点 `opCallOf` 按它判提供者是否可用。返回第一条违例（文案与位置），合法返回 null。
+   * 不含同一 impl 内的重复判定（E0317，`seenOps`）与属性实参形态（属性层，非签名）。
+   */
+  const operatorShapeError = (m: FnDecl, op: string, attrSpan: SourceSpan, selfT: TypeExpr | null, ownerName: string): { msg: string; span: SourceSpan } | null => {
     if (!ALLOWED_OPERATORS.has(op)) {
-      diag(E0112, `\`@operator("${op}")\` 不在允许重载的 14 个运算符白名单内（next/01 §1.8.1）`, attr.span);
-      return;
+      return { msg: `\`@operator("${op}")\` 不在允许重载的 14 个运算符白名单内（next/01 §1.8.1）`, span: attrSpan };
     }
     if (m.params.length === 0 || !m.params[0].isSelf) {
-      diag(E0112, `\`@operator("${op}")\` 方法的首形参必须为 \`self\` 或 \`own self\` / \`mut self\``, m.span);
-      return;
+      return { msg: `\`@operator("${op}")\` 方法的首形参必须为 \`self\` 或 \`own self\` / \`mut self\``, span: m.span };
     }
     const arity = m.params.length;
     const selfMode = m.params[0].mode;
@@ -9138,9 +9181,35 @@ export function checkDeclRules(
     }
 
     if (!validSig) {
-      diag(E0112, `\`@operator("${op}")\` 在函数 \`${m.name}\` 上的形参个数、参数模式或返回类型不符合规范（next/01 §1.8）`, m.span);
+      return { msg: `\`@operator("${op}")\` 在函数 \`${m.name}\` 上的形参个数、参数模式或返回类型不符合规范（next/01 §1.8）`, span: m.span };
+    }
+    return null;
+  };
+
+  const validateOperatorMethod = (
+    m: FnDecl,
+    ownerName: string,
+    selfT: TypeExpr | null,
+    seenOps: Set<string> | null,
+    implKey: string = ownerName,
+  ): void => {
+    const opAttrs = m.attrs.filter((a) => a.name === "operator");
+    if (opAttrs.length === 0) return;
+    if (opAttrs.length > 1) {
+      diag(E0112, `函数 \`${m.name}\` 不允许重复标注 \`@operator\``, opAttrs[1].span);
+    }
+    const attr = opAttrs[0];
+    if (attr.args.length !== 1 || attr.args[0].kind !== "string") {
+      diag(E0112, `\`@operator\` 须且仅须接收单个字符串字面量参数（如 \`@operator("+")\`）`, attr.span);
       return;
     }
+    const op = attr.args[0].text.slice(1, -1);
+    const shapeErr = operatorShapeError(m, op, attr.span, selfT, ownerName);
+    if (shapeErr !== null) {
+      diag(E0112, shapeErr.msg, shapeErr.span);
+      return;
+    }
+    const arity = m.params.length;
 
     if (seenOps !== null) {
       // P-24：重复判定按 impl 实体（结构目标）而非裸头——`impl W<i32>`/`impl W<u8>` 同 op 合法
@@ -9170,7 +9239,7 @@ export function checkDeclRules(
     d: FnDecl,
     selfType: TypeExpr | null = null,
     outerTypeParams: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
-    outerTypeParamSets: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+    outerTypeParamSets: ReadonlyMap<string, CandSet> = new Map(),
     outerConstParams: ReadonlyMap<string, TypeExpr> = new Map(),
   ): void => {
     const env = new Map<string, TypeExpr>();
