@@ -1,8 +1,8 @@
 # T-20261118-d178-blueprint-signature：配对的 `.jni` 与 `.jn` 签名不一致报新码 `E0114`（D178）
 
 - **来自 / 交给：** claude-acceptance → claude-code（用户 2026-11-18 确认）
-- **排期：** 排在 [`T-20261118-user-op-call-impl`](./T-20261118-user-op-call-impl.md) 之后，同一实施线。两单的文件基本不重叠：本单在 `verify/syntax_checker.ts` 与配对装载，那一单在 `verify/decl_check.ts`。用户如果另派一条线并行做，也可以。
-- **分支和起点：** 从 `develop` 的最新提交拉新分支 `D178`，起点写进日志。
+- **排期：** `fix-1118` 分支上的第三单，排在 [`T-20261118-small-fixes-d182-d183-d187-d192`](./T-20261118-small-fixes-d182-d183-d187-d192.md)、[`T-20261118-d189-typeset-cand-full-type`](./T-20261118-d189-typeset-cand-full-type.md) 之后（用户 2026-11-18 定三单合到一个分支，串行做，不再另派并行线）。
+- **分支和起点：** 与小单、`D189` 单共用分支 `fix-1118`，接在 `D189` 单最后一个提交之后继续做，起点写进日志。不另拉分支，也不直接提交在 `develop` 上。
 - **依据：**
   - 台账 `D178`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
   - [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §4；

@@ -1,8 +1,8 @@
 # T-20261118-d189-typeset-cand-full-type：类型集候选的非算符消费方改按完整类型判（D189）
 
 - **来自 / 交给：** claude-acceptance → claude-code（用户 2026-11-18 确认）
-- **排期：** 排在 [`T-20261118-small-fixes-d182-d183-d187-d192`](./T-20261118-small-fixes-d182-d183-d187-d192.md) 之后（都改 `decl_check.ts`，不并行）。
-- **分支和起点：** 从 `develop` 的最新提交拉新分支 `D189`，起点写进日志。按交接单拉分支，不直接提交在 `develop` 上。
+- **排期：** `fix-1118` 分支上的第二单，排在 [`T-20261118-small-fixes-d182-d183-d187-d192`](./T-20261118-small-fixes-d182-d183-d187-d192.md) 之后、[`T-20261118-d178-blueprint-signature`](./T-20261118-d178-blueprint-signature.md) 之前。
+- **分支和起点：** 与小单、`D178` 单共用分支 `fix-1118`，接在小单最后一个提交之后继续做，起点写进日志。不另拉分支，也不直接提交在 `develop` 上。
 - **依据：**
   - 台账 `D189`；
   - [设计卡](../plan/user_op_call_unification_design.md) §3.6、附录 B.4、附录 C `C-m2`；
