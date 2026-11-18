@@ -1,0 +1,8 @@
+// case: E0345-N300
+// spec: core/01 §1.4 第 1 条（`&&` / `||` / `!` 操作数须为 bool）（台账 D183）：`!` 的操作数是栈 `dyn`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> i64 }
+fn f(c: dyn Tr) -> bool { return !c }

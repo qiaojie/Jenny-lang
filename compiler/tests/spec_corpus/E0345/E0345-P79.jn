@@ -1,0 +1,26 @@
+// case: E0345-P79
+// spec: core/01 §1.4 第 2 条、next/01 §2.1（台账 D182，用户 2026-11-18 裁定：栈 dyn 之间只认同一 trait 同实参，另允许 mut dyn → 只读 dyn 的降级；不做跨 trait / 超 trait 的 dyn 转换）：同 trait 转发（栈 dyn、heap dyn → dyn）、mut dyn 降为只读 dyn，断言具体值
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver dyn 形参的函数 fwd / fromHeap / down 驱动合成不出实参（good 已真执行）
+
+trait Tr { fn t(self) -> i64 }
+trait Mt { fn bump(mut self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+impl Mt for S { fn bump(mut self) -> i64 { self.v = self.v + 1
+  return self.v } }
+fn leaf(x: dyn Tr) -> i64 { return x.t() }
+fn fwd(c: dyn Tr) -> i64 { return leaf(c) }
+fn fromHeap(c: heap dyn Tr) -> i64 { return leaf(c) }
+fn ro(x: dyn Mt) -> i64 { return 0 }
+fn down(c: mut dyn Mt) -> i64 { return ro(c) }
+fn good() -> i64 {
+  var s: S = S { v: 4 }
+  val h: heap dyn Tr = new heap S { v: 5 }
+  assert(fwd(s) == 4)
+  assert(fromHeap(h) == 5)
+  assert(down(mut s) == 0)
+  return fwd(s) + fromHeap(h)
+}

@@ -46,6 +46,7 @@ import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } 
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
 import { checkDeclRules, expandAliasWithMap, patOfType, serPat, typedCore, type ImplPat, type ImplPatArg } from "../../verify/decl_check.ts";
@@ -1225,7 +1226,8 @@ export class JsGen {
     return c !== undefined ? `rt.val(${c}, ${this.site(span)}).v` : null;
   }
 
-  private emitMethodAndOp(owner: string, m: FnDecl, viaDefault: boolean): void {
+  /** `traitMember`：impl 方法实现的 trait 成员——算符属性随 trait 声明（台账 D192，`core/operator_attr.ts` 一处读） */
+  private emitMethodAndOp(owner: string, m: FnDecl, viaDefault: boolean, traitMember: FnDecl | null = null): void {
     const self = m.params.find((p) => p.isSelf);
     const mode = self === undefined ? "null" : JSON.stringify(self.mode === null ? "read" : self.mode);
     this.emitFn(m, owner);
@@ -1242,9 +1244,8 @@ export class JsGen {
     this.emit(
       `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js}, ${implArity}, ${dictArity}, ${JSON.stringify(tsCands)}${implMeta});`,
     );
-    const opAttr = m.attrs.find((a) => a.name === "operator");
-    if (opAttr !== undefined && opAttr.args.length === 1 && opAttr.args[0]?.kind === "string") {
-      const opSym = unquote(opAttr.args[0].text);
+    const opSym = operatorOf(m, traitMember);
+    if (opSym !== null) {
       const arity = m.params.length;
       const selfMode = self === undefined || self.mode === null ? "read" : self.mode;
       const argModes = m.params.filter((p) => !p.isSelf).map((p) => (p.mode === null ? "read" : p.mode));
@@ -1292,7 +1293,7 @@ export class JsGen {
     }
     for (const m of d.members) {
       if (m.kind !== "FnDecl" || m.body === null) continue;
-      this.emitMethodAndOp(owner, m, false);
+      this.emitMethodAndOp(owner, m, false, traitMemberOf(trait, m));
     }
     if (trait !== undefined) {
       for (const m of trait.members) {

@@ -5,7 +5,7 @@
 // 1. @operator 白名单与非白名单/签名错误拦截（E0112 / E0317）
 // 2. 自定义一元/二元算符（-、!、~、+、*、==）及 != 自动取反
 // 3. 算符操作数显式 own（-own x、own a + own b）与缺省 own 拦截（E0211）
-// 4. 自定义 @operator("[]")（含可失败 V ! E 与视图返回 Origin 传播 E0203）与 @operator("[]=")
+// 4. 自定义 @operator("[]")（返回无 ! E，带 ! E 报 E0112，台账 D187；视图返回 Origin 传播 E0203）与 @operator("[]=")
 // 5. 内建容器区间切片 c[start..end] / c[start..=end]（[N]T、[]T、Vec<T>、String、str）及越界故障
 // 6. 复合赋值 lv op= rhs（左值单次求值、支持 own rhs、own self 隐式移动拦截 E0211、同根借用冲突 E0202）
 // 7. sizeof<T>() / alignof<T>() / typeid<T>() / .dyn_type_id()（静态常量、泛型字典读取、[sizeof<T>()]u8、E0340 / E0341）
@@ -218,13 +218,9 @@ fn ok() -> i64 {
   assert.equal(okVal, 10n);
 });
 
-test("4. 自定义 @operator(\"[]\")（含可失败 V ! E 与视图返回 Origin 传播 E0203）与 @operator(\"[]=\")", () => {
+test("4. 自定义 @operator(\"[]\")（返回无 ! E，带 ! E 报 E0112；视图返回 Origin 传播 E0203）与 @operator(\"[]=\")", () => {
   const res = compileAndCall(
     `
-error KeyErr {
-  Missing
-}
-
 struct PairMap {
   k0: i64
   v0: i64
@@ -234,14 +230,14 @@ struct PairMap {
 
 impl PairMap {
   @operator("[]")
-  fn get(self, k: i64) -> i64 ! KeyErr {
+  fn get(self, k: i64) -> i64 {
     if k == self.k0 {
       return self.v0
     }
     if k == self.k1 {
       return self.v1
     }
-    raise KeyErr.Missing
+    return 7
   }
 
   @operator("[]=")
@@ -256,19 +252,36 @@ impl PairMap {
   }
 }
 
-fn run() -> i64 ! KeyErr {
+fn run() -> i64 {
   var m: PairMap = PairMap { k0: 0, v0: 0, k1: 1, v1: 0 }
   m[0] = 42
   m[1] = 58
-  val a: i64 = m[0]?
-  val b: i64 = m[1]?
-  val c: i64 = m[99] catch { 7 }
+  val a: i64 = m[0]
+  val b: i64 = m[1]
+  val c: i64 = m[99]
   return a + b + c
 }
 `,
     "run",
   );
   assert.equal(res, 107n);
+
+  // 台账 D187（next/01 §1.2 第 3 条）：`[]` 返回带 `! E`（可失败下标）在声明处报 E0112
+  const failableIndex = checkCodes(`
+error KeyErr {
+  Missing
+}
+struct PairMap {
+  k0: i64
+}
+impl PairMap {
+  @operator("[]")
+  fn get(self, k: i64) -> i64 ! KeyErr {
+    raise KeyErr.Missing
+  }
+}
+`);
+  assert.ok(failableIndex.some((c) => c.startsWith("E0112")), `[] 返回带 ! E 应报 E0112，实际: ${failableIndex}`);
 
   const danglingSlice = checkCodes(`
 struct Holder {

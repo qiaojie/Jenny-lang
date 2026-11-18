@@ -1,0 +1,9 @@
+// case: E0112-N12
+// spec: next/01 §1.2 第 3 条（台账 D192，用户 2026-11-18 裁定取 A：impl 实现 trait 中带 @operator 的成员时属性随 trait 声明，不必重写；写了不同的算符报 E0112）：impl 方法写了与 trait 成员不同的算符（trait 声明 `+`，impl 写 `-`）
+// expect: E0112
+// mode: run
+// milestone: M3
+
+trait Addable { @operator("+") fn add(self, o: Self) -> Self }
+struct V2 { x: i64 }
+impl Addable for V2 { @operator("-") fn add(self, o: V2) -> V2 { return o } }

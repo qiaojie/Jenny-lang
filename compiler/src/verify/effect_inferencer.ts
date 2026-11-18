@@ -17,6 +17,7 @@ import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
 import { declKeyOfDecl } from "./type_names.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
+import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
 import type {
   Block,
   Expr,
@@ -179,12 +180,9 @@ interface ModCtx {
   readonly fnByName: Map<string, FnNode>; // 跨模块：member 别名解析
 }
 
-function extractOperatorSymbol(decl: FnDecl): string | null {
-  const opAttr = decl.attrs.find(
-    (a) => a.name === "operator" && a.args.length === 1 && a.args[0]?.kind === "string",
-  );
-  if (opAttr === undefined || opAttr.args[0]?.kind !== "string") return null;
-  return opAttr.args[0].text.slice(1, -1);
+/** 方法的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员） */
+function extractOperatorSymbol(decl: FnDecl, traitDecl: TraitDecl | null = null): string | null {
+  return operatorOf(decl, traitMemberOf(traitDecl, decl));
 }
 
 /** 收集模块里的全部函数节点（顶层 fn + impl/trait 成员 + static 初始化伪节点） */
@@ -249,6 +247,12 @@ function collectNodes(pkg: LoadedPackage): {
     if (!arr.includes(n)) arr.push(n);
     map.set(key, arr);
   };
+  // 台账 D192：impl 方法的算符属性随 trait 声明——先按 trait 声明键收一遍，impl 可能出现在 trait 之前
+  const traitDeclByKey = new Map<string, TraitDecl>();
+  for (const m of pkg.modules) {
+    const mk0 = moduleKeyOf(coreOf(m.file));
+    for (const it of coreOf(m.file).items) if (it.kind === "TraitDecl") traitDeclByKey.set(declKeyOfDecl(mk0, it.name), it);
+  }
   for (const m of pkg.modules) {
     const ctx: ModCtx = {
       aliases: aliasTable(pkg, m),
@@ -322,7 +326,7 @@ function collectNodes(pkg: LoadedPackage): {
           const n = mk(mem, ownerType || null, implTps, it.typeParams.filter((tp) => !tp.isConst), implArgNames, it);
           members.push(n);
           pushMap(ctx.methods, mem.name, n);
-          const opSym = extractOperatorSymbol(mem);
+          const opSym = extractOperatorSymbol(mem, isTraitImpl ? (traitDeclByKey.get(trait) ?? null) : null);
           if (ownerType !== "") {
             pushMap(methodsByType, `${ownerType}.${mem.name}`, n);
             if (opSym !== null) pushMap(methodsByType, `${ownerType}.${opSym}`, n);

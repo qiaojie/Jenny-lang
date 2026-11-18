@@ -32,6 +32,7 @@ import type {
 } from "../core/ast.ts";
 import { lastTypeArgs, typeChildren } from "../core/ast.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../core/drop_hook.ts";
+import { operatorOf, ownOperatorOf, traitMemberOf } from "../core/operator_attr.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { checkTypeWellformed, E0301 } from "./type_wellformed.ts";
@@ -848,11 +849,9 @@ function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string
       }
       return null;
     };
-    /** 成员的 `@operator("op")` 算符串（属性形态非法的不算，声明处报 E0112） */
-    const opOf = (m: FnDecl): string | null => {
-      const a = m.attrs.find((x) => x.name === "operator" && x.args.length === 1 && x.args[0].kind === "string");
-      return a !== undefined && a.args[0].kind === "string" ? a.args[0].text.slice(1, -1) : null;
-    };
+    /** 提供者的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员；织入的默认体就是 trait 成员自己） */
+    const opOfProv = (p: ImplProvider): string | null =>
+      operatorOf(p.fn, p.viaDefault || p.entity.trait === null ? null : traitMemberOf(idx.traits.get(p.entity.trait), p.fn));
     // 用户算符调用统一判定设计卡 §3.1：提供者统一登记——每个 impl 实体先求提供者列表（① impl 写出的成员；③ trait 默认体，
     // 被固有方法覆盖的除外，next/01 §1.5 IT-4 提供者次序），再由同一段写成员表与算符表；默认体的 `@operator` 同样是算符提供者（用户裁定 R6）
     for (const e of idx.implEntities) {
@@ -875,7 +874,7 @@ function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string
         }
       }
       // IT-8：类型头上任一实例显式提供 `==`（含织入的默认体），全族不再自动合成 Eq / Hash（next/01 §1.2 规则 1）
-      for (const p of provs) if (opOf(p.fn) === "==" && p.fn.params.length === 2) idx.explicitEq.add(owner);
+      for (const p of provs) if (opOfProv(p) === "==" && p.fn.params.length === 2) idx.explicitEq.add(owner);
       if (e.malformed !== null) continue; // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）
       for (const m of e.decl.members) {
         if (m.kind !== "ConstDecl") continue;
@@ -886,7 +885,7 @@ function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string
       for (const p of provs) {
         pushP(idx.memberCands, `${e.head}.${p.fn.name}`, p);
         pushP(idx.memberAll, p.fn.name, p);
-        const op = opOf(p.fn);
+        const op = opOfProv(p);
         if (op !== null) pushP(idx.opCands, `${e.head}.${op}.${p.fn.params.length}`, p);
       }
     }
@@ -3056,12 +3055,7 @@ export function checkDeclRules(
       const tr = idx.traits.get(bName);
       if (tr === undefined) continue;
       for (const m of tr.members) {
-        if (m.kind === "FnDecl" && m.params.length === arity) {
-          const opAttr = m.attrs.find(
-            (a) => a.name === "operator" && a.args.length === 1 && a.args[0]?.kind === "string" && a.args[0].text.slice(1, -1) === op,
-          );
-          if (opAttr !== undefined) return m;
-        }
+        if (m.kind === "FnDecl" && m.params.length === arity && operatorOf(m, null) === op) return m;
       }
     }
     return null;
@@ -6161,13 +6155,16 @@ export function checkDeclRules(
       // D97（core/02 §2.3）：`heap T → T` 位不脱壳。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，维持现状；
       // 未知名 / 类型形参位（被调泛型函数的形参）按能力域放行；其余先问内层 `T` 能否进这个位置——不相容是类型不符（E0345），
       // 相容才是隐式脱壳（E0216，由叶子上的 `HeapUnbox` 报）
+      // 台账 D182：`heap dyn Tr` → `dyn Tr2` 与栈 dyn 同一条 trait 身份判定（不是脱壳，不走 HeapUnbox）
+      if (want.kind === "TypeDyn" && act.inner.kind === "TypeDyn") return yes(dynTraitSame(want, act.inner));
       if (!heapUnboxSite(want, act)) return OK;
       const inner = compatCo(want, act.inner);
       return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
     }
-    // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值、dyn 值归各卷（已是 dyn 值不记擦除）
+    // dyn 擦除维持现状（P-22 §5）：dyn 位收任意值；dyn 值之间只认同一 trait、同泛型实参（台账 D182，用户 2026-11-18 裁定：
+    // 不做跨 trait / 超 trait 的 dyn 转换；mut dyn → 只读 dyn 的降级由调用点按权限判，这里不看 mode）
     if (want.kind === "TypeDyn") {
-      return act.kind === "TypeDyn" ? OK : [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
+      return act.kind === "TypeDyn" ? yes(dynTraitSame(want, act)) : [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
     }
     // D174（next/01 §2.1）：栈 `dyn` / `mut dyn` 值只进 `dyn` 位（上面的分支）；进其他位置不再无条件放行——
     // 与其他 act 形态一样落到下面按 want 类别的分支（fn / 元组 / 切片 / 数组 / 具名类型各自判，want 是未知名才按能力域放行）
@@ -6381,13 +6378,23 @@ export function checkDeclRules(
       }
       case "TypeDyn": {
         const aa = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
-        return showType(w.target) === showType(aa.target);
+        return dynTraitSame(w, aa);
       }
       case "TypeBrand":
         return w.name === (a as Extract<TypeExpr, { kind: "TypeBrand" }>).name;
       default:
         return true;
     }
+  }
+  /**
+   * 两个 dyn 类型指向同一个 trait（按身份名 `nomName`，不按裸名）且泛型实参逐个相同（台账 D182）。`mode`（mut / 只读）不在此判。
+   * dyn 值之间兼容与 `typeSame` 的 `TypeDyn` 比较共用这一处。
+   */
+  function dynTraitSame(w: TypeDyn, a: TypeDyn): boolean {
+    if (nomName(w.target) !== nomName(a.target)) return false;
+    const wa = w.target.segArgs[w.target.segArgs.length - 1] ?? [];
+    const aa = a.target.segArgs[a.target.segArgs.length - 1] ?? [];
+    return wa.length === aa.length && wa.every((x, i) => typeSame(x, aa[i]!));
   }
   /** ErrorSpec 相同：ErrorAny≡ErrorAny；单一/联合按成员名集合比较（联合无序） */
   function errorSpecSame(w: ErrorSpec | null, a: ErrorSpec | null): boolean {
@@ -7065,6 +7072,9 @@ export function checkDeclRules(
     if (ctx.typeParams.has(name)) {
       const bound = findTraitBoundOperator(name, lop, arity);
       if (bound !== null) {
+        // 约束里的算符成员同样过签名形态谓词（声明处已报 E0112 的，调用点不叠报）
+        const bAttr = bound.attrs.find((x) => x.name === "operator");
+        if (operatorShapeError(bound, lop, bAttr?.span ?? bound.span, null, "Self") !== null) return { k: "declBad" };
         const s = boundMemberSig(bound, recv);
         return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
       }
@@ -7738,17 +7748,23 @@ export function checkDeclRules(
           negLitRangeCheck(e, e.operand.value, expected);
           return;
         }
+        if (e.op === "!") {
+          // 台账 D183（core/01 §1.4 第 1 条：`&&` / `||` / `!` 操作数须为 bool）：与 `&&` / `||` 同一条条件位判定（`check(…, BOOL)`）；
+          // `!` 不在 @operator 白名单（声明处 E0112），没有用户算符分支
+          check(e.operand, BOOL, env, "`!` 操作数");
+          commitTy(e, BOOL);
+          return;
+        }
         const ot = valueOperand(e.operand, synth(e.operand, env), `运算符 \`${e.op}\` 操作数`);
         // 设计卡 §3.5（M2）：一元 `-` / `~` 的报码与 synth 共用 unaryOp（同一次 opCallOf 分类），按展开别名后的接收者判
         const ures = ot !== null && (e.op === "-" || e.op === "~") ? unaryOp(ot, e.op, e.span) : null;
         if (ures !== null && ures.err !== null) diag(E0339, ures.err, e.span);
         checkRules(e.operand, expected, env);
-        // S5e（覆盖不变式）：`!x` 是 bool；`-x`、`~x` 命中用户算符时取其返回类型，内建时与操作数同型（`-0.0` 等浮点字面量取反）；
+        // S5e（覆盖不变式）：`-x`、`~x` 命中用户算符时取其返回类型，内建时与操作数同型（`-0.0` 等浮点字面量取反）；
         // 失败关闭（已报 E0339）时不回填（提交阶段，没写过才写）
         effect(() => {
           if (e.ty !== undefined) return;
-          const t = e.op === "!" ? BOOL
-            : ures === null ? e.operand.ty
+          const t = ures === null ? e.operand.ty
             : ures.res.k === "user" ? (ures.ty ?? undefined)
             : ures.res.k === "missing" ? undefined
             : e.operand.ty;
@@ -8866,7 +8882,7 @@ export function checkDeclRules(
               }
               // 台账 D185（设计卡 §3.5，M4）：core/02 §3.1 第 7 条把 `lv op= rhs` 脱糖为 `val __new: T = (*p).<op_method>(rhs)`，
               // 返回按与左值类型的兼容判定（完整实例、别名展开），不再只比头名
-              const retOk = !cr.fn.ret?.error && cr.ret !== null && compat(lt, cr.ret);
+              const retOk = cr.ret !== null && compat(lt, cr.ret);
               if (!retOk) {
                 diag(
                   E0339,
@@ -9181,8 +9197,7 @@ export function checkDeclRules(
         m.params[1].mode === null &&
         isSameRhs &&
         retType !== null &&
-        scalarOf(retType) === "bool" &&
-        retErr === null;
+        scalarOf(retType) === "bool";
     } else if (op === "[]" && arity === 2) {
       const concreteRet = selfT !== null ? substSelf(retType, selfT) : retType;
       const isUniqueRet = concreteRet !== null && uniqueMoveType(predIx, concreteRet) === "yes";
@@ -9198,6 +9213,11 @@ export function checkDeclRules(
     if (!validSig) {
       return { msg: `\`@operator("${op}")\` 在函数 \`${m.name}\` 上的形参个数、参数模式或返回类型不符合规范（next/01 §1.8）`, span: m.span };
     }
+    // 台账 D187（用户裁定 R7：按规范）：next/01 §1.2 第 3 条——二元、一元、`==`、`[]`、`[]=` 的返回都无 `! E` 错误通道
+    // （`==` 原来单独判的 retErr 并进这一条，不留两份）
+    if (retErr !== null) {
+      return { msg: `\`@operator("${op}")\` 在函数 \`${m.name}\` 上不能带错误通道 \`! E\`（next/01 §1.2 第 3 条）`, span: m.span };
+    }
     // 用户裁定 R5（台账 D184）：算符调用点没有写类型实参的位置，`@operator` 方法不能带方法级类型形参（next/01 §1.2 第 3 条的签名形态）
     if (m.typeParams.length > 0) {
       return { msg: `\`@operator("${op}")\` 方法 \`${m.name}\` 不能带方法级类型形参（算符调用点没有写类型实参的位置，next/01 §1.2 第 3 条）`, span: m.span };
@@ -9211,19 +9231,36 @@ export function checkDeclRules(
     selfT: TypeExpr | null,
     seenOps: Set<string> | null,
     implKey: string = ownerName,
+    /** impl 方法实现的 trait 成员（台账 D192：算符属性随 trait 声明，impl 不必重写） */
+    traitMember: FnDecl | null = null,
   ): void => {
     const opAttrs = m.attrs.filter((a) => a.name === "operator");
-    if (opAttrs.length === 0) return;
-    if (opAttrs.length > 1) {
-      diag(E0112, `函数 \`${m.name}\` 不允许重复标注 \`@operator\``, opAttrs[1].span);
+    const traitOp = traitMember !== null ? operatorOf(traitMember, null) : null;
+    let op: string;
+    let attrSpan: SourceSpan;
+    if (opAttrs.length === 0) {
+      // impl 方法没写 @operator、它实现的 trait 成员写了：按 trait 的算符校验 impl 方法的签名形态与重复（它就是该算符的提供者）
+      if (traitOp === null) return;
+      op = traitOp;
+      attrSpan = m.span;
+    } else {
+      if (opAttrs.length > 1) {
+        diag(E0112, `函数 \`${m.name}\` 不允许重复标注 \`@operator\``, opAttrs[1].span);
+      }
+      const attr = opAttrs[0];
+      if (attr.args.length !== 1 || attr.args[0].kind !== "string") {
+        diag(E0112, `\`@operator\` 须且仅须接收单个字符串字面量参数（如 \`@operator("+")\`）`, attr.span);
+        return;
+      }
+      op = attr.args[0].text.slice(1, -1);
+      attrSpan = attr.span;
+      // 台账 D192（用户裁定 A）：impl 写了与 trait 声明不同的算符属于签名形态违例
+      if (traitOp !== null && traitOp !== op) {
+        diag(E0112, `函数 \`${m.name}\` 的 \`@operator("${op}")\` 与它实现的 trait 成员声明的 \`@operator("${traitOp}")\` 不同（算符属性随 trait 声明，next/01 §1.2 第 3 条）`, attr.span);
+        return;
+      }
     }
-    const attr = opAttrs[0];
-    if (attr.args.length !== 1 || attr.args[0].kind !== "string") {
-      diag(E0112, `\`@operator\` 须且仅须接收单个字符串字面量参数（如 \`@operator("+")\`）`, attr.span);
-      return;
-    }
-    const op = attr.args[0].text.slice(1, -1);
-    const shapeErr = operatorShapeError(m, op, attr.span, selfT, ownerName);
+    const shapeErr = operatorShapeError(m, op, attrSpan, selfT, ownerName);
     if (shapeErr !== null) {
       diag(E0112, shapeErr.msg, shapeErr.span);
       return;
@@ -9394,7 +9431,7 @@ export function checkDeclRules(
         seenTraitImpls.add(traitImplKey);
         if (trName === "Eq") {
           const hasOpEqInBlock = d.members.some(
-            (m) => m.kind === "FnDecl" && m.attrs.some((a) => a.name === "operator" && a.args[0]?.kind === "string" && a.args[0].text === '"=="'),
+            (m) => m.kind === "FnDecl" && operatorOf(m, null) === "==",
           );
           if (!hasOpEqInBlock) {
             if (seenEqSources.has(implKey)) {
@@ -9508,8 +9545,9 @@ export function checkDeclRules(
       const implConstParams = extractConstParams(d.typeParams);
       for (const m of d.members) {
         if (m.kind === "FnDecl") {
-          validateOperatorMethod(m, ownerName, selfT, seenOperators, implKey);
-          if (m.attrs.some((a) => a.name === "operator" && a.args[0]?.kind === "string" && a.args[0].text === '"=="')) {
+          const implTraitMember = d.forType !== null ? traitMemberOf(idx.traits.get(nomName(d.target)), m) : null;
+          validateOperatorMethod(m, ownerName, selfT, seenOperators, implKey, implTraitMember);
+          if (operatorOf(m, implTraitMember) === "==") {
             if (seenEqSources.has(implKey)) {
               diag(E0317, `类型 \`${ownerName}\` 重复定义了相等比较（\`@operator("==")\` 与 \`impl Eq\` 冲突）`, m.span);
             }

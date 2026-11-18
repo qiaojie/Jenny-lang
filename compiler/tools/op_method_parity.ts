@@ -150,6 +150,18 @@ const PAIRS: readonly Pair[] = [
     exp: "E0515",
   },
   {
+    name: "trait 不带体的算符 / 方法，impl 不写属性（D192，具体类型路径）",
+    op: `trait Ad { @operator("+") fn add(self, o: Self) -> Self }\nstruct V { x: i64 }\nimpl Ad for V { fn add(self, o: V) -> V { return o } }\nfn cell(a: V, b: V) -> i64 {\n  val c: V = a + b\n  return 0\n}\nfn main() {}\n`,
+    meth: `trait Ad { fn m(self, o: Self) -> Self }\nstruct V { x: i64 }\nimpl Ad for V { fn m(self, o: V) -> V { return o } }\nfn cell(a: V, b: V) -> i64 {\n  val c: V = a.m(b)\n  return 0\n}\nfn main() {}\n`,
+    exp: "-",
+  },
+  {
+    name: "trait 不带体的算符 / 方法，impl 不写属性（D192，约束路径）",
+    op: `trait Ad { @operator("+") fn add(self, o: Self) -> Self }\nfn cell<T: Ad>(a: T, b: T) -> T { return a + b }\nfn main() {}\n`,
+    meth: `trait Ad { fn m(self, o: Self) -> Self }\nfn cell<T: Ad>(a: T, b: T) -> T { return a.m(b) }\nfn main() {}\n`,
+    exp: "-",
+  },
+  {
     name: "== 错实例（IT-8：任一实例显式 ==，全族不再自动合成）",
     op: `struct W<T> { v: T }\nimpl W<i64> { @operator("==") pub fn eq(self, o: W<i64>) -> bool { return true } }\nfn cell(a: W<bool>, b: W<bool>) -> bool { return a == b }\nfn main() {}\n`,
     meth: `struct W<T> { v: T }\nimpl W<i64> { pub fn m(self, o: W<i64>) -> bool { return true } }\nfn cell(a: W<bool>, b: W<bool>) -> bool { return a.m(b) }\nfn main() {}\n`,

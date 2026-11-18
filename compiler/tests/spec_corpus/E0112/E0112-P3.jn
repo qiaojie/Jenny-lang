@@ -1,0 +1,19 @@
+// case: E0112-P3
+// spec: next/01 §1.2 第 3 条（算符返回无 `! E` 错误通道，违例 E0112）（台账 D187，用户裁定 R7）：算符不带 `! E` 合法；同一类型上带 `! E` 的**普通方法**不受限，断言具体值
+// expect: -
+// mode: run
+// milestone: M3
+
+error MyErr { X }
+struct V2 { x: i64 }
+impl V2 {
+  @operator("+") pub fn add(self, o: V2) -> V2 { return V2 { x: self.x + o.x } }
+  pub fn checked(self, o: V2) -> V2 ! MyErr { return V2 { x: self.x + o.x } }
+}
+fn good() -> i64 {
+  val a: V2 = V2 { x: 1 }
+  val b: V2 = V2 { x: 2 }
+  val c: V2 = a + b
+  assert(c.x == 3)
+  return c.x
+}

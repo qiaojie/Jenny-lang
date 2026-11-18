@@ -1,0 +1,13 @@
+// case: E0112-N7
+// spec: next/01 §1.2 第 3 条（算符返回无 `! E` 错误通道，违例 E0112）（台账 D187，用户裁定 R7）：二元 `+` 返回 `V2 ! MyErr`，只报声明处 E0112，调用点不叠报（探针 r09）
+// expect: E0112
+// mode: run
+// milestone: M3
+
+error MyErr { X }
+struct V2 { x: i64 }
+impl V2 { @operator("+") pub fn add(self, o: V2) -> V2 ! MyErr { return V2 { x: self.x + o.x } } }
+fn f(a: V2, b: V2) -> V2 {
+  val c: V2 = a + b
+  return c
+}

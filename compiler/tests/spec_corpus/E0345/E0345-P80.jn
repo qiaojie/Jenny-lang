@@ -1,0 +1,20 @@
+// case: E0345-P80
+// spec: core/01 §1.4 第 1 条（`&&` / `||` / `!` 操作数须为 bool）（台账 D183）：`!` 的操作数是 bool（变量、比较、返回 bool 的方法调用），断言具体值
+// expect: -
+// mode: run
+// milestone: M3
+
+struct S { x: i64 }
+impl S { pub fn ok(self) -> bool { return self.x == 1 } }
+fn neg(b: bool) -> bool { return !b }
+fn good() -> i64 {
+  val a: i64 = 1
+  val b: i64 = 2
+  val c: S = S { x: 2 }
+  assert(neg(false))
+  assert(!(a == b))
+  assert(!c.ok())
+  assert(!!neg(false))
+  if !c.ok() { return 7 }
+  return 0
+}

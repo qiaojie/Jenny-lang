@@ -14,6 +14,7 @@
 
 import { lastTypeArgs } from "../../core/ast.ts";
 import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type {
@@ -1085,6 +1086,8 @@ function registerSig(
   tab: SigTables,
   freeKey: string | null = null,
   host: DropHost | null = null,
+  /** impl 方法实现的 trait 成员（台账 D192：算符属性随 trait 声明，由 `core/operator_attr.ts` 一处读） */
+  traitMember: FnDecl | null = null,
 ): void {
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1105,14 +1108,8 @@ function registerSig(
     if (implCtx !== null && owner !== null) {
       const ms: MethodSig = { implId: implCtx.implId, owner, member: fn.name, target: implCtx.target, implTps: implCtx.implTps, sig, viaDefault };
       pushBucket(tab.methodSigs, `${owner}.${fn.name}`, ms);
-      for (const a of fn.attrs) {
-        if (a.name === "operator" && a.args.length === 1) {
-          const raw = a.args[0]?.text ?? "";
-          if (raw.startsWith('"') && raw.endsWith('"')) {
-            pushBucket(tab.operators, `${owner}.${raw.slice(1, -1)}.${params.length}`, ms);
-          }
-        }
-      }
+      const opSym = operatorOf(fn, traitMember);
+      if (opSym !== null) pushBucket(tab.operators, `${owner}.${opSym}.${params.length}`, ms);
       // 钩子认定只此一处（core/drop_hook.ts）：固有 impl 上的 `fn drop(own self) -> void`；trait 里的、`impl Trait for X` 里的、形状不对的都不算（E0228 在 decl_check 报）
       if (isDropHook(fn, host)) pushBucket(tab.userDrop, owner, ms);
       return;
@@ -1292,8 +1289,9 @@ export function buildBorrowCfg(
           const traitName = item.forType !== null ? nomName(item.target) : null;
           const implId = `${traitName ?? ""}|${serCore(target)}`;
           implDecls.push({ d: item, owner, target, implTps, implId });
+          const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item));
+            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m));
           }
           break;
         }

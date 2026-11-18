@@ -1,0 +1,9 @@
+// case: E0112-N10
+// spec: next/01 §1.2 第 3 条（算符返回无 `! E` 错误通道，违例 E0112）（台账 D187，用户裁定 R7）：下标写 `[]=` 返回 `void ! E`（规范原文“返回 void 且无 ! E”）
+// expect: E0112
+// mode: run
+// milestone: M3
+
+error MyErr { X }
+struct V2 { x: i64 }
+impl V2 { @operator("[]=") pub fn set(mut self, i: i64, v: i64) -> void ! MyErr {} }

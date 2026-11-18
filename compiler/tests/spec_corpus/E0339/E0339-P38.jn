@@ -1,0 +1,22 @@
+// case: E0339-P38
+// spec: next/01 §1.2 第 3 条（台账 D192，用户 2026-11-18 裁定取 A：impl 实现 trait 中带 @operator 的成员时属性随 trait 声明，不必重写；写了不同的算符报 E0112）：一元 `-`、下标 `[]` 与 `==` 同样随 trait 声明，impl 不写属性，断言具体值
+// expect: -
+// mode: run
+// milestone: M3
+
+trait Ng { @operator("-") fn neg(self) -> Self }
+trait Ix { @operator("[]") fn at(self, i: i64) -> i64 }
+trait Qe { @operator("==") fn eq(self, o: Self) -> bool }
+struct V2 { x: i64 }
+impl Ng for V2 { fn neg(self) -> V2 { return V2 { x: 0 - self.x } } }
+impl Ix for V2 { fn at(self, i: i64) -> i64 { return self.x + i } }
+impl Qe for V2 { fn eq(self, o: V2) -> bool { return self.x == o.x } }
+fn good() -> i64 {
+  val a: V2 = V2 { x: 3 }
+  val b: V2 = V2 { x: 3 }
+  val n: V2 = -a
+  assert(n.x == -3)
+  assert(a[4] == 7)
+  assert(a == b)
+  return a[1]
+}

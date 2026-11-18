@@ -87,7 +87,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **`Default`（`pub fn default() -> Self`）**：10 个定宽整数与 `isize`/`usize`（`0`）、`f32`/`f64`（`0.0`）、`bool`（`false`）、`char`（`'\0'`）、`String`/`str`/`literal`（空串 `""`）、`T?`（`null`）、`[N]T`（当 `T: Default` 时生成 $N$ 个 `T.default()`）、`(T1, ..., Tn)`（当各元素满足 `Default` 时）以及 `Vec<T>`（空容器 `Vec.new()`）内建自动满足；非空独占/托管指针 `heap T`、`gc T`、`arena T`、`shared(mode) T` 与 `SlotBuf<T>` 不自动满足 `Default`；用户 `struct` 可显式 `impl Default for MyStruct`；
      - **`Clone`（`pub fn clone(self) -> Self`）**：所有满足 `TrivialCopy` 的类型（按位浅拷贝）、满足 `SharedValue` 的类型（`String`、`gc T`、`shared(mode) T`，递增引用计数或复制句柄）、`Vec<T>`（当 `T: Clone` 时分配新缓冲区并逐元素 `.clone()` 深拷贝）以及 `T?`、`T ! E`、`[N]T`、`(T1, ..., Tn)`（内部元素满足 `Clone` 时递归满足）内建满足；`UniqueMove` 类型严禁隐式按位复制（`E0211`），须显式调用 `x.clone()` 执行深拷贝。
 3. **`@operator("...")` 14 项白名单、签名良构与包级唯一性**：
-   - 避免将算符拆碎成二十多个单方法 Trait。`@operator` 仅允许附着在 `impl` 块或 `trait` 块内的 `FnDecl` 上：`trait` 中带默认体的 `@operator` 成员与普通默认方法一样，经 `impl Trait for τ` 织入后作为 `τ` 的算符提供者（提供者次序与重叠判定按 §1.5 IT-4），不带体的作为约束 `T: Trait` 下可用的算符（§3.3）（2026-11-18 用户裁定 `R6`，台账 `D186`）；参数必须属于以下 **14 个合法算符字符串字面量**之一（非法位置、非白名单字符串或签名形态违例统一报 **`E0112_UNKNOWN_ATTRIBUTE`**；对未定义对应算符的类型使用运算符报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**）：
+   - 避免将算符拆碎成二十多个单方法 Trait。`@operator` 仅允许附着在 `impl` 块或 `trait` 块内的 `FnDecl` 上：`trait` 中带默认体的 `@operator` 成员与普通默认方法一样，经 `impl Trait for τ` 织入后作为 `τ` 的算符提供者（提供者次序与重叠判定按 §1.5 IT-4），不带体的作为约束 `T: Trait` 下可用的算符（§3.3）（2026-11-18 用户裁定 `R6`，台账 `D186`）；**`impl Trait for τ` 中的方法实现该 trait 里带 `@operator` 的成员时，算符属性随 trait 声明、impl 不必重写，该方法自动成为 `τ` 的算符提供者；impl 写了同一个 `@operator` 也可以，写了与 trait 声明不同的算符属于签名形态违例，报 `E0112`（2026-11-18 用户裁定，台账 `D192`）**；参数必须属于以下 **14 个合法算符字符串字面量**之一（非法位置、非白名单字符串或签名形态违例统一报 **`E0112_UNKNOWN_ATTRIBUTE`**；对未定义对应算符的类型使用运算符报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**）：
      - **二元算术/位运算**（`"+"`, `"-"`, `"*"`, `"/"`, `"%"`, `"&"`, `"|"`, `"^"`, `"<<"`, `">>"`）：恰好 2 个形参 `(self, rhs: Rhs)` 或 `(own self, rhs: Rhs)`（严禁 `mut self`），返回非 `void` 且无 `! E` 错误通道；
      - **一元前缀**（`"-"` 单参, `"~"`）：恰好 1 个形参 `(self)` 或 `(own self)`（严禁 `mut self`），返回非 `void` 且无 `! E`；
      - **相等比较**（`"=="`）：恰好 2 个形参 `(self, other: Self)`，返回 `bool` 且无 `! E`（禁止单独重载 `"!="`）；
@@ -252,7 +252,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 
 | 动态多态类型 | 物理归属与生命周期 | 核心工程特性 |
 | :--- | :--- | :--- |
-| **`dyn Trait` / `mut dyn Trait`**<br>（用于函数参数） | **栈绑定借用胖指针**<br>（无需写 `&`） | **调用处隐式擦除 & 零堆分配（设计目标，待实测）**：只要 `T` 声明了 `impl Trait for T`，调用方手头是栈上值 `v` 或原生堆值（`v: heap T`），均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）；借用关系锚定唯一词法宿主，调用期间宿主进入 `Borrowed` 锁定（core/02 §3.1）。**托管对象（`v: gc T`）不在此列**（见下条）。 |
+| **`dyn Trait` / `mut dyn Trait`**<br>（用于函数参数） | **栈绑定借用胖指针**<br>（无需写 `&`） | **调用处隐式擦除 & 零堆分配（设计目标，待实测）**：只要 `T` 声明了 `impl Trait for T`，调用方手头是栈上值 `v` 或原生堆值（`v: heap T`），均可像 Go 一样**直接隐式传入 `elem: dyn Drawable`**（无需写 `as dyn Trait` 或装箱）；借用关系锚定唯一词法宿主，调用期间宿主进入 `Borrowed` 锁定（core/02 §3.1）。**`dyn` 值之间（含 `heap dyn` 转发给 `dyn`）只认同一个 trait、泛型实参相同；不同 trait 一律报 `E0345`，不做跨 trait / 超 trait 的 `dyn` 转换（`mut dyn Tr` → `dyn Tr` 的权限降级除外，2026-11-18 用户裁定，台账 `D182`）。****托管对象（`v: gc T`）不在此列**（见下条）。 |
 | **`heap dyn Trait`** | **Native 堆唯一所有权多态对象** | `vtable` 头部固定内嵌具体类型的 `drop_and_dealloc` 函数指针；当 `heap dyn Trait` 离开作用域时，通过虚表精准执行底层具体结构体的析构与原生堆释放。 |
 | **`gc dyn Trait`** | **GC 托管堆共享多态指针** | 布局 `{ data_ptr, vtable_ptr }` 直接成立：`data_ptr` 为托管堆对象 8B 裸指针（地址恒定，跨 `AllocGC` 安全点驻留合法）；`gc dyn` 局部变量进影子帧槽位参与根枚举（GC 计划 §2.2），`data_ptr` 经虚表头部类型描述参与 GC 追踪。支持构建复杂异构对象图（如 `gc Vec<gc dyn Widget>`）。 |
 

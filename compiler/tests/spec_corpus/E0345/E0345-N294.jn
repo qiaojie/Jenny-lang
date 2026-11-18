@@ -1,0 +1,12 @@
+// case: E0345-N294
+// spec: core/01 §1.4 第 2 条、next/01 §2.1（台账 D182，用户 2026-11-18 裁定：栈 dyn 之间只认同一 trait 同实参，另允许 mut dyn → 只读 dyn 的降级；不做跨 trait / 超 trait 的 dyn 转换）：`heap dyn Tr` → `dyn Tr2` 形参（同一条 dyn 身份判定）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> i64 }
+trait Tr2 { fn u(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn tk(x: dyn Tr2) -> i64 { return x.u() }
+fn f(c: heap dyn Tr) -> i64 { return tk(c) }
