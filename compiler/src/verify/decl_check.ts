@@ -8423,8 +8423,14 @@ export function checkDeclRules(
             tname === "<opaque>" ||
             tname === "Self";
           // 失败关闭（防线 1）：用户名义类型 / 类型形参无提供者由 opCallOf 判为 missing；其余内建宿主沿用内建规则
-          if (ir.k === "missing" || (ir.k === "builtin" && !builtinIndexable && BUILTIN_HOSTS.has(tname))) {
-            diag(E0339, ir.k === "missing" ? missingOpMsg(ir, "[]", `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``) : `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
+          if (ir.k === "missing") {
+            // 失败关闭（防线 1）：只报 E0339，下标不再按内建容器的 isize 规则判（不是内建容器，不叠报）
+            diag(E0339, missingOpMsg(ir, "[]", `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``), e.span);
+            checkRules(e.index, null, env);
+            return;
+          }
+          if (ir.k === "builtin" && !builtinIndexable && BUILTIN_HOSTS.has(tname)) {
+            diag(E0339, `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
           }
         }
         // S2.1b-3 复验 B2：下标位置按 isize 域（P-22 §4 裁定 3——u8/u32 等要写 `.as<isize>()`）

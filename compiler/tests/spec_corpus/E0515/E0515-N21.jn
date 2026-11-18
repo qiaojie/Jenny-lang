@@ -1,0 +1,11 @@
+// case: E0515-N21
+// spec: next/01 §1.5 IT-2 第 5 条（impl 约束匹配后校验）、next/08 E0515（台账 D180；用户算符调用统一判定设计卡 §7.3 第 1 刀）：同签名写成方法调用 `a.add2(b)`，与算符 `a + b`（E0515-N14）由同一处 memberCallSig 报（探针 h1m）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait Act { fn act(self) -> i64 }
+impl Act for i64 { fn act(self) -> i64 { return self } }
+struct W<T> { v: T }
+impl<T: Act> W<T> { pub fn add2(self, o: W<T>) -> i64 { return self.v.act() + o.v.act() } }
+fn f(a: W<bool>, b: W<bool>) -> i64 { return a.add2(b) }
