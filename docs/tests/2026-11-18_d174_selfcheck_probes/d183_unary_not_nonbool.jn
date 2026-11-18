@@ -1,0 +1,7 @@
+// D183 探针：`!` 的操作数不是 bool——检查零诊断，jrt 报 illtyped（不支持的一元运算 !int）。
+// 与 dyn 无关：`!c`（c: i64 / 具体结构体 / dyn）都零诊断；对照 `c && b`（c: i64）报 E0345。
+fn f(c: i64) -> bool { return !c }
+fn main() -> i64 {
+  if f(3) { return 1 }
+  return 0
+}

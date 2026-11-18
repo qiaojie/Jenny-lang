@@ -1,0 +1,14 @@
+// D182 探针：`dyn Tr` 值传给 `dyn Tr2` 形参——检查零诊断，jrt 报 illtyped（未定义的方法 rec.u）。
+// 对照：同位置 `dyn Tr` 传 `dyn Tr` 合法。
+trait Tr { fn t(self) -> i64 }
+trait Tr2 { fn u(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+struct Q { w: i64 }
+impl Tr2 for Q { fn u(self) -> i64 { return self.w } }
+fn tk(x: dyn Tr2) -> i64 { return x.u() }
+fn f(c: dyn Tr) -> i64 { return tk(c) }
+fn main() -> i64 {
+  val s: S = S { v: 41 }
+  return f(s)
+}
