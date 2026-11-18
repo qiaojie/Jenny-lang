@@ -1,11 +1,21 @@
-// decl_check/type_utils.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/decl_check_split_design.md §3.2）。
-import { type ErrorSpec, type Expr, type TypeAliasDecl, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
+
+import {
+  type ErrorSpec,
+  type Expr,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
+  type TypeParam,
+  typeChildren,
+  NON_CHILD_KEYS,
+  SYNTAX_MARK_KEYS,
+  type ReturnSpec,
+} from "../../core/ast.ts";
 import { nomName } from "../type_names.ts";
-import { NOMINAL_BUILTIN_TYPES, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
+import { NOMINAL_BUILTIN_TYPES, OPAQUE_BUILTIN_STRUCTS, BUILTIN_ERRORS_ACTIVE } from "../../sema/builtins.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { typeChildren } from "../../core/ast.ts";
 import { type CoreType } from "../../core/types.ts";
-import { NON_CHILD_KEYS, SYNTAX_MARK_KEYS } from "../../core/ast.ts";
+import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../handle_builtins.ts";
 
 /** S1-7：错误类型自动合成、impl 中禁止手写的合成方法族（`message` 不在内，可覆写） */
 export const SYNTH_ERROR_METHODS: readonly string[] = ["format", "declared_message", "into_parent", "variant_name", "error_code", "to_any_error"] as const;
@@ -444,3 +454,110 @@ export function keyOf(x: unknown): string {
   // 台账 D23：结构比较跳过 `grouped`、`pipe`（括号透明，D12）——`requires (k) > -1` 与 `requires k > -1` 同键
   return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
+
+export const substTypeParams = (t: TypeExpr, params: readonly TypeParam[], args: readonly TypeExpr[]): TypeExpr =>
+  substTypeParamsStatic(t, params, args);
+
+export const wrapBuiltinRet = (okRet: TypeExpr | null, err: string | null, span: SourceSpan): TypeExpr | null => {
+  if (okRet === null) return null;
+  if (err === null) return okRet;
+  return {
+    kind: "TypeResult",
+    ok: okRet,
+    error: {
+      kind: "ErrorSingle",
+      target: { kind: "TypeName", path: [err], segArgs: [[]], span },
+      span,
+    },
+    span,
+  } as TypeExpr;
+};
+
+/**
+ * 句柄的内建方法（闭集，next/05 §1.4、§2.2、§2.3，登记在 next/10 表 4）：`weak`（只有主柄）、`get`、`get_mut`、`is_borrowed`、`eq`（只有弱柄，C15 规范化判等）。
+ * 句柄不自动脱壳（P20-R4）：除此之外的成员都不存在（调用方报 E0339）。成员查找与签名推导共用这一处
+ */
+export const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name: string, span: SourceSpan): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+  const own = h.params.includes("own");
+  const m = (own ? OWNER_HANDLE_METHODS : WEAK_HANDLE_METHODS).find((x) => x.name === name);
+  if (m === undefined) return null;
+  const guard = (params: readonly string[]): TypeExpr => ({ kind: "TypeRef", ctor: "borrow", params, brand: null, inner: h.inner, span } as TypeExpr);
+  const bool = { kind: "TypeName", path: ["bool"], segArgs: [[]], span } as TypeExpr;
+  const ret: TypeExpr | null =
+    m.ret === "weak" ? ({ kind: "TypeRef", ctor: "handle", params: [], brand: null, inner: h.inner, span } as TypeExpr)
+    : m.ret === "guard" ? wrapBuiltinRet(guard([]), "HandleError", span)
+    : m.ret === "guard_mut" ? wrapBuiltinRet(guard(["mut"]), "HandleError", span)
+    : bool;
+  return { params: m.otherArg ? [h] : [], ret };
+};
+
+export const substSelfOrName = (t: TypeExpr | null, fromName: string, toType: TypeExpr): TypeExpr | null => {
+  if (t === null) return null;
+  if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+    if (t.path[0] === "Self" || t.path[0] === fromName) return toType;
+  }
+  if (t.kind === "TypeNullable") {
+    return { ...t, inner: substSelfOrName(t.inner, fromName, toType) ?? t.inner };
+  }
+  if (t.kind === "TypeResult") {
+    return { ...t, ok: substSelfOrName(t.ok, fromName, toType) ?? t.ok };
+  }
+  if (t.kind === "TypeSlice") {
+    return { ...t, elem: substSelfOrName(t.elem, fromName, toType) ?? t.elem };
+  }
+  if (t.kind === "TypeArray") {
+    return { ...t, elem: substSelfOrName(t.elem, fromName, toType) ?? t.elem };
+  }
+  return t;
+};
+
+/** 调用签名（参数类型 + 返回类型；self 形参已剔除）；自由函数 / impl 方法 / 变体载荷 / 内建 */
+/** 调用结果的完整类型：`T ! E` 包成 TypeResult，未处理的错误才会在 §1.4 位置被查出。 */
+export const fullRet = (r: ReturnSpec | null | undefined, span: SourceSpan): TypeExpr | null => {
+  // S2.1b-3：无 `->` 标注 = void 返回（surface/01 §2）——不给 null 让调用点按「推不出」兜底
+  if (r === null || r === undefined) return { kind: "TypeName", path: ["void"], segArgs: [[]], span } as TypeExpr;
+  if (r.error !== null && r.error !== undefined && r.type !== null) {
+    return { kind: "TypeResult", ok: r.type, error: r.error, span } as TypeExpr;
+  }
+  return r.type;
+};
+
+/** 接收者的标签键（诊断文案、实例化标签；内建方法表的宿主键同此口径） */
+export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
+  if (bt?.kind === "TypeName") return nomName(bt);
+  if (bt?.kind === "TypeSlice") return "[]T";
+  if (bt?.kind === "TypeArray") return "[N]T";
+  if (bt?.kind === "TypeNullable") return "T?";
+  if (bt?.kind === "TypeDyn") return "dyn";
+  return null;
+};
+
+export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
+    "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
+    "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
+]);
+
+export const nameTy = (n: string, span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span } as TypeName);
+
+/** 可窄化位置的路径键：`p`、`self.f`、`p.a.b`；其余表达式不窄化。 */
+export function placeKey(e: Expr): string | null {
+  if (e.kind === "IdentExpr") return e.name;
+  if (e.kind === "SelfExpr") return "self";
+  if (e.kind === "FieldExpr") {
+    const base = placeKey(e.target);
+    return base === null ? null : `${base}.${e.name}`;
+  }
+  return null;
+}
+
+export const STR_NAMES: ReadonlySet<string> = new Set(["str", "String", "literal"]);
+
+/** 错误规格的成员名（`"any"` = `! AnyError`） */
+export const errorNamesOf = (e: ErrorSpec): readonly string[] | "any" =>
+  e.kind === "ErrorAny" ? "any" : e.kind === "ErrorSingle" ? [nomName(e.target)] : e.targets.map((b) => nomName(b));
+
+/** S2.1b-3：发散定型判定——`never` 在合流处被吸收（synth IfExpr/MatchExpr、compat） */
+export const isNeverTy = (t: TypeExpr | null | undefined): boolean =>
+  t !== null && t !== undefined && scalarOf(t) === "never";
+
+export const NUMERIC_WANTS: ReadonlySet<string> = new Set([...Object.keys(INT_RANGES), "f32", "f64"]);

@@ -1,0 +1,853 @@
+// decl_check/bounds.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+import { type ErrorDecl, type Expr, type FnDecl, type TypeDyn, type TypeExpr, type TypeParam, typeChildren, NON_CHILD_KEYS } from "../../core/ast.ts";
+import { type SourceSpan } from "../../frontend/span.ts";
+import { nomName } from "../type_names.ts";
+import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
+import { operatorOf } from "../../core/operator_attr.ts";
+import { E0301 } from "../type_wellformed.ts";
+import { evalArrayLen } from "../../sema/type_id.ts";
+import { type FixCode, E0218, E0217, E0203, E0335, E0515, E0512, E0344, E0343, E0304, E0340, E0339, E0305 } from "./codes.ts";
+import {
+  INT_BYTES,
+  intLitValue,
+  SCALARS,
+  lastSeg,
+  typeHeadName,
+  candTypes,
+  FLOATS,
+  substTypeParams,
+  type CandSet,
+  keyOf,
+  scalarOf,
+  INT_RANGES,
+  TYPE_KINDS,
+  isRefCtor,
+  nullableInner,
+  ISIZE,
+  nestedRefAfterSubst,
+} from "./type_utils.ts";
+import { type ImplEntity } from "./impl_pat.ts";
+import { type DeclIndex, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
+import { diag, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
+import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt } from "./ctfe.ts";
+
+export function checkErrorDecl(
+  d: ErrorDecl,
+  idx: DeclIndex,
+  diag: (code: FixCode, msg: string, span: SourceSpan) => void,
+): void {
+  const isErrorTypeName = (t: TypeExpr): boolean =>
+    t.kind === "TypeName" && (nomName(t) === "AnyError" || idx.enums.get(nomName(t))?.kind === "ErrorDecl");
+  const isStringField = (t: TypeExpr): boolean =>
+    t.kind === "TypeName" && nomName(t) === "String";
+  const isViewType = (t: TypeExpr): boolean =>
+    (t.kind === "TypeName" && nomName(t) === "str") || t.kind === "TypeSlice";
+
+  const byteOf = (t: TypeExpr, depth = 0): number | null => {
+    if (depth > 6) return null;
+    switch (t.kind) {
+      case "TypeName": {
+        const n = nomName(t);
+        if (n in INT_BYTES) return INT_BYTES[n];
+        if (n === "String") return 0;
+        const st = idx.structs.get(n);
+        if (st) {
+          let sum = 0;
+          for (const m of st.members) {
+            if (m.kind !== "FieldDecl") continue;
+            const b = byteOf(m.type, depth + 1);
+            if (b === null) return null;
+            sum += b;
+          }
+          return sum;
+        }
+        if (idx.enums.has(n)) return 16;
+        return null;
+      }
+      case "TypeArray": {
+        const n = intLitValue(t.len);
+        const e = byteOf(t.elem, depth + 1);
+        return n !== null && e !== null ? Number(n) * e : null;
+      }
+      case "TypeTuple": {
+        let sum = 0;
+        for (const i of t.items) {
+          const b = byteOf(i, depth + 1);
+          if (b === null) return null;
+          sum += b;
+        }
+        return sum;
+      }
+      default: return null;
+    }
+  };
+  const isNonTier1 = (t: TypeExpr): boolean => {
+    if (isViewType(t) || isStringField(t)) return false;
+    if (t.kind === "TypeRef") return true;
+    if (t.kind === "TypeName") {
+      const n = nomName(t);
+      if (SCALARS.has(n)) return false;
+      if (n === "Vec" || n === "AnyError") return true;
+      const st = idx.structs.get(n);
+      if (st) return st.members.some((m) => m.kind === "FieldDecl" && isNonTier1(m.type));
+      if (idx.enums.has(n)) return true;
+      return false;
+    }
+    if (t.kind === "TypeTuple") return t.items.some(isNonTier1);
+    if (t.kind === "TypeArray") return isNonTier1(t.elem);
+    return false;
+  };
+
+  for (const v of d.variants) {
+    const fields: { readonly name: string; readonly type: TypeExpr; readonly span: SourceSpan }[] = [
+      ...(v.tuplePayload ?? []).map((t, i) => ({ name: `#${i}`, type: t, span: t.span })),
+      ...(v.recordPayload ?? []).map((f) => ({ name: f.name, type: f.type, span: f.span })),
+    ];
+    for (const f of fields) {
+      if (f.name === "parent") {
+        if (!isErrorTypeName(f.type)) {
+          diag(E0218, `\`${d.name}.${v.name}\` 的 parent 字段类型 \`${f.type.kind === "TypeName" ? lastSeg(f.type) : typeHeadName(f.type)}\` 不是错误类型`, f.span);
+        }
+        continue;
+      }
+      if (isStringField(f.type)) continue;
+      if (isViewType(f.type)) {
+        diag("E0203_VIEW_STRUCT_ESCAPE", `\`${d.name}.${v.name}\` 的载荷含视图类型（视图不能随错误逃逸）`, f.span);
+        continue;
+      }
+      if (isNonTier1(f.type)) {
+        diag(E0217, `\`${d.name}.${v.name}\` 的载荷字段 \`${f.name}\` 不是 Tier-1 纯值`, f.span);
+      }
+    }
+    let budget = 0;
+    let unknown = false;
+    for (const f of fields) {
+      if (f.name === "parent" || isStringField(f.type) || isViewType(f.type)) continue;
+      const b = byteOf(f.type);
+      if (b === null) { unknown = true; break; }
+      budget += b;
+    }
+    if (!unknown && budget > 8) {
+      diag(E0217, `\`${d.name}.${v.name}\` 的载荷总宽 ${budget}B 超出 Tier-1 8B 预算`, v.span);
+    }
+  }
+}
+
+export const DISCRETE_CONST_SCALARS: ReadonlySet<string> = new Set([
+    "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "bool", "char",
+]);
+
+/** 擦除去向：剥掉 `T ! E`、`T?` 后的 `dyn` / `heap dyn` / `heap fn` 位。 */
+export const erasureWant = (want: TypeExpr): { wantU: TypeExpr; heapWrap: boolean; dynWant: TypeDyn | null; heapFnWant: boolean } | null => {
+  let wantU = want.kind === "TypeResult" ? want.ok : want;
+  if (wantU.kind === "TypeNullable") wantU = wantU.inner;
+  const ref = wantU.kind === "TypeRef" && wantU.ctor === "heap" ? wantU : null;
+  const heapWrap = ref !== null;
+  const dynWant: TypeDyn | null = wantU.kind === "TypeDyn" ? wantU
+    : ref !== null && ref.inner.kind === "TypeDyn" ? ref.inner : null;
+  const heapFnWant = ref !== null && ref.inner.kind === "TypeFn";
+  return dynWant === null && !heapFnWant ? null : { wantU, heapWrap, dynWant, heapFnWant };
+};
+
+/**
+ * S5b1-9：擦除校验在叶子上（S5 设计 §4“叶子……在这里校验 E0203、E0512、E0515”）。由 `assertCompat`
+ * 在叶子上调用：`want` 已经过壳下推和元组 / 数组逐位拆分，`act` 是叶子自己的类型。
+ * - 视图（含 heap/gc 壳里的视图）擦进 `heap dyn` 报 E0203（`heap fn` 不是这条禁令）；
+ * - 具体类型擦除为 `dyn` / `heap dyn` 须存在 `impl Trait for T`：目标能匹配而约束不满足报 E0515，都不匹配报 E0512
+ *   （裁定 2026-10-30，只查关系存在）。dyn 续传和类型未知不查。
+ * 字面量叶子不经这里：`literalCompatCo` 只收能定型为实现了该 trait 的标量的字面量。
+ */
+export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, act: TypeExpr): void => {
+  const ew = erasureWant(want);
+  if (ew === null) return;
+  const { wantU, heapWrap, dynWant, heapFnWant } = ew;
+  /** 变异点 (b2)：视图（含 heap/gc 壳里的视图）擦进 heap dyn 报 E0203。heap fn 不是这条禁令。清空函数体则放行。 */
+  const rejectHeapViewErasure = (src0: TypeExpr): boolean => {
+    if (heapFnWant) return false;
+    let src = src0;
+    // 台账 D93：已经是 `heap dyn` / `gc dyn` 的值自己就是堆（托管）盒，不是擦除入口，不是视图；
+    // 只有裸 `dyn`（栈借用胖指针）才是视图。不能先剥壳再问内层：剥掉 `heap` 的 `dyn Tr` 会被当成栈视图
+      if (src.kind === "TypeRef" && (src.ctor === "heap" || src.ctor === "gc")) {
+      if (src.inner.kind === "TypeDyn") return false;
+      src = src.inner;
+    }
+      if (src.kind === "TypeFn") return false;
+    return isViewType(dc.in.predIx, src) === "yes";
+  };
+  if (heapWrap && rejectHeapViewErasure(act)) {
+      diag(dc, E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, leaf.span);
+    return;
+  }
+  if (dynWant === null) return;
+  // next/05 §5.3（旁路清单：持有 guard 的类型擦除为 `heap dyn`）：`TreeOnly` 值（guard、冷 Fiber 及含它们的类型）在擦除点报 E0335，`@safe` 不豁免；
+  // 于是四种擦除类型的 TreeOnly 恒为假。已经是 dyn 的值续传不是擦除
+    if (heapWrap && act.kind !== "TypeDyn" && treeOnlyType(dc.in.predIx, act) === "yes") {
+      diag(dc, E0335, `\`${showType(dc, act)}\` 含 \`TreeOnly\` 值（guard 等），不能擦除进 \`heap dyn\`（next/05 §5.3，\`@safe\` 不豁免）`, leaf.span);
+    return;
+  }
+  const traitName0 = nomName(dynWant.target);
+  const eraseTy = act.kind === "TypeRef" ? act.inner : act;
+  const dynPass = eraseTy.kind === "TypeDyn"
+    || (eraseTy.kind === "TypeName" && (nomName(eraseTy) === "dyn" || nomName(eraseTy) === "mutdyn"));
+  const unknown = eraseTy.kind === "TypeName" && (eraseTy.path[0] === "<opaque>" || (!knownName(dc, nomName(eraseTy)) && !dc.state.ctx.typeParams.has(nomName(eraseTy))));
+  if (!dynPass && !unknown && traitImplFor(dc, traitName0, eraseTy) === null) {
+    // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
+    const byPattern = traitImplMatch(dc.in.idx, traitName0, eraseTy, null);
+      if (byPattern !== null) {
+        diag(dc, E0515, `\`${showType(dc, eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(dc, byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
+      } else {
+        diag(dc, E0512, `\`${showType(dc, eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
+    }
+  }
+};
+
+export const extractBounds = (dc: DeclCheckCtx, tps: readonly TypeParam[], base?: ReadonlyMap<string, ReadonlySet<string>>): Map<string, ReadonlySet<string>> => {
+  const outMap = new Map<string, ReadonlySet<string>>(base);
+  for (const tp of tps) {
+    if (tp.isConst) continue;
+    const s = new Set<string>();
+    for (const b of tp.bounds ?? []) {
+        if (b.kind === "TypeName") {
+        const bn = nomName(b);
+        if (dc.in.idx.typeSets.has(bn)) continue;
+        s.add(bn);
+        if (bn === "Ord") s.add("Eq");
+      }
+    }
+    outMap.set(tp.name, s);
+  }
+  return outMap;
+};
+
+export const extractConstParams = (dc: DeclCheckCtx, 
+  tps: readonly TypeParam[],
+  base?: ReadonlyMap<string, TypeExpr>,
+): Map<string, TypeExpr> => {
+  const outMap = new Map<string, TypeExpr>(base);
+  for (const tp of tps) {
+    if (tp.isConst && tp.constType !== undefined && tp.constType !== null) {
+      outMap.set(tp.name, expandTypeAlias(dc, tp.constType) ?? tp.constType);
+    }
+  }
+  return outMap;
+};
+
+export const satisfiesTrait = (dc: DeclCheckCtx, 
+  t0: TypeExpr,
+  traitName: string,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  depth = 0,
+): boolean => {
+  if (depth > 8) return true;
+  const t = expandTypeAlias(dc, t0) ?? t0;
+  // R5-M4：`TrivialCopy` 不是 trait impl 而是内建平凡复制性——走存储分类谓词，标量/平凡聚合满足
+    if (traitName === "TrivialCopy") {
+    return trivialCopyType({ ...dc.in.predIx, typeParams: dc.state.ctx.typeParams }, t) !== "no";
+    }
+  switch (t.kind) {
+    case "TypeName": {
+      const n = nomName(t);
+        if (n === "<opaque>" || n === "Self") return true;
+      if (tpBounds.has(n)) {
+        if (tpBounds.get(n)!.has(traitName)) return true;
+        const cands = dc.state.activeCandidateSets.get(n);
+        if (cands !== undefined && cands.size > 0) {
+          // 台账 D189：逐候选按完整类型判 trait 满足（`W<bool>` 与 `W<i64>` 各看各的 impl 目标）
+          return candTypes(cands).every((c) => satisfiesTrait(dc, c, traitName, new Map(), depth + 1));
+        }
+        return false;
+      }
+      if (FLOATS.has(n)) {
+        if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return false;
+        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+      }
+      if (SCALARS.has(n) || n === "str" || n === "String" || n === "literal" || n === "Ordering") {
+        if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return true;
+        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+      }
+      if (n === "Range" || n === "RangeInclusive") {
+        const args = t.segArgs[t.segArgs.length - 1] ?? [];
+        if (traitName === "Eq") {
+            return args.length === 0 || satisfiesTrait(dc, args[0], "Eq", tpBounds, depth + 1);
+        }
+        if (traitName === "Hash") {
+          return (
+            args.length === 0 ||
+            (satisfiesTrait(dc, args[0], "Eq", tpBounds, depth + 1) &&
+              satisfiesTrait(dc, args[0], "Hash", tpBounds, depth + 1))
+          );
+        }
+        return false;
+      }
+      // 台账 D149：名义类型带 `@operator("==")`（按实例的提供者，与 explicitEqFor 同口径）满足 Eq，与 `impl Eq` 等价（next/01 §1.2 第 2 条“相等比较桥接”）；
+      // 不自动带来 Hash（成组一致性规则 1），Ord 仍要求显式 impl Ord
+      if (traitName === "Eq" && pickProvider(dc.in.idx, { kind: "op", op: "==", arity: 2 }, t) !== null) return true;
+      if (n === "Vec" || n === "SlotBuf" || n === "SlotPut" || n === "AnyError" || dc.in.idx.errors.has(n)) {
+        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+      }
+      if (traitImplFor(dc, traitName, t, tpBounds, depth) !== null) return true;
+      const stDecl = dc.in.idx.structs.get(n);
+      if (stDecl !== undefined) {
+        if (traitName === "Ord") return false;
+        if (traitName === "Eq") {
+          // P-24：类型头已有显式 Eq impl 的实例族不再走自动派生（`impl Eq for W<i64>` 后 W<u8> 不白得 ==）
+          if (dropProviderFor(dc.in.idx, t) !== null || dc.in.idx.explicitEq.has(n)) return false;
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+          const fields = stDecl.members.filter(
+            (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
+          );
+          return fields.every((f) =>
+            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args), "Eq", tpBounds, depth + 1),
+          );
+        }
+        if (traitName === "Hash") {
+          if (dropProviderFor(dc.in.idx, t) !== null || explicitEqFor(dc.in.idx, t) || dc.in.idx.explicitEq.has(n)) return false;
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+            const fields = stDecl.members.filter(
+            (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
+          );
+          return fields.every((f) => {
+              const ft = substTypeParams(f.type, stDecl.typeParams, args);
+            return (
+              satisfiesTrait(dc, ft, "Eq", tpBounds, depth + 1) &&
+              satisfiesTrait(dc, ft, "Hash", tpBounds, depth + 1)
+            );
+          });
+        }
+          return false;
+      }
+      const enDecl = dc.in.idx.onlyEnums.get(n);
+      if (enDecl !== undefined) {
+        if (traitName === "Ord") return false;
+        if (traitName === "Eq") {
+          if (dropProviderFor(dc.in.idx, t) !== null || dc.in.idx.explicitEq.has(n)) return false;
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+          const payloads = enDecl.variants.flatMap((v) => [
+            ...(v.tuplePayload ?? []),
+            ...(v.recordPayload ?? []).map((f) => f.type),
+          ]);
+          return payloads.every((pt) =>
+              satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, depth + 1),
+          );
+        }
+        if (traitName === "Hash") {
+          if (dropProviderFor(dc.in.idx, t) !== null || explicitEqFor(dc.in.idx, t) || dc.in.idx.explicitEq.has(n)) return false;
+          const args = t.segArgs[t.segArgs.length - 1] ?? [];
+          const payloads = enDecl.variants.flatMap((v) => [
+            ...(v.tuplePayload ?? []),
+            ...(v.recordPayload ?? []).map((f) => f.type),
+          ]);
+          return payloads.every((pt) => {
+            const ft = substTypeParams(pt, enDecl.typeParams, args);
+            return (
+              satisfiesTrait(dc, ft, "Eq", tpBounds, depth + 1) &&
+              satisfiesTrait(dc, ft, "Hash", tpBounds, depth + 1)
+            );
+          });
+        }
+        return false;
+      }
+      if (NOMINAL_BUILTIN_TYPES.has(n)) return false;
+      return true;
+      }
+    case "TypeRef":
+      // 台账 D149：弱柄 `handle T` 内建满足 Eq（next/01 §1.2 第 2 条、next/05 §1.2 第 8 条），不满足 Ord、Hash；主柄 `handle(own) T`、borrow、raw 三者都不满足
+      return traitName === "Eq" && t.ctor === "handle" && !t.params.includes("own");
+    case "TypeSlice":
+    case "TypeArray":
+      if (traitName === "Eq") return satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1);
+      if (traitName === "Ord") {
+          return (
+          satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1) &&
+          satisfiesTrait(dc, t.elem, "Ord", tpBounds, depth + 1)
+        );
+      }
+      if (traitName === "Hash") {
+          return (
+          satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1) &&
+          satisfiesTrait(dc, t.elem, "Hash", tpBounds, depth + 1)
+        );
+      }
+      return false;
+      case "TypeNullable":
+      if (traitName === "Eq") return satisfiesTrait(dc, t.inner, "Eq", tpBounds, depth + 1);
+      // 台账 D142：`T?` 一律不满足 `Ord`（`null` 没有天然的排位），即使 `T: Ord`
+      if (traitName === "Ord") return false;
+      if (traitName === "Hash") {
+          return (
+          satisfiesTrait(dc, t.inner, "Eq", tpBounds, depth + 1) &&
+          satisfiesTrait(dc, t.inner, "Hash", tpBounds, depth + 1)
+        );
+      }
+      return false;
+    case "TypeTuple":
+      if (t.items.length === 1) return satisfiesTrait(dc, t.items[0], traitName, tpBounds, depth + 1);
+      if (t.items.length < 1 || t.items.length > 8) return false;
+        if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1));
+      if (traitName === "Ord") {
+        return t.items.every(
+          (i) =>
+            satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1) &&
+            satisfiesTrait(dc, i, "Ord", tpBounds, depth + 1),
+        );
+      }
+      if (traitName === "Hash") {
+        return t.items.every(
+          (i) =>
+            satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1) &&
+            satisfiesTrait(dc, i, "Hash", tpBounds, depth + 1),
+        );
+      }
+      return false;
+    default:
+      return false;
+  }
+};
+
+export const satisfiesOrd = (dc: DeclCheckCtx, t: TypeExpr, tpBounds: ReadonlyMap<string, ReadonlySet<string>>): boolean =>
+    satisfiesTrait(dc, t, "Ord", tpBounds);
+
+export const computeCandidateSet = (dc: DeclCheckCtx, tp: TypeParam, emitEmptyDiag: boolean): CandSet | null => {
+  if (tp.isConst) return null;
+  let cands: Map<string, TypeExpr> | null = null;
+  const put = (m: Map<string, TypeExpr>, t: TypeExpr): void => { m.set(keyOf(t), t); };
+  if (tp.unionBounds && tp.unionBounds.length > 0) {
+    cands = new Map<string, TypeExpr>();
+    for (const ub of tp.unionBounds) {
+        if (ub.kind === "TypeName" && ub.path.length === 1 && (ub.segArgs[0]?.length ?? 0) === 0) {
+        const bName = ub.path[0]!;
+        const setMembers = dc.in.idx.typeSets.get(bName);
+        if (setMembers !== undefined) {
+          for (const m of setMembers) put(cands, expandTypeAlias(dc, m) ?? m);
+          continue;
+        }
+      }
+      const resolved = expandTypeAlias(dc, ub) ?? ub;
+      put(cands, resolved);
+    }
+  }
+  const traitBounds: string[] = [];
+  for (const b of tp.bounds ?? []) {
+    if (b.kind === "TypeName") {
+      const bName = nomName(b);
+      const setMembers = dc.in.idx.typeSets.get(bName);
+      if (setMembers !== undefined) {
+        if (cands === null) {
+          cands = new Map<string, TypeExpr>();
+          for (const m of setMembers) put(cands, expandTypeAlias(dc, m) ?? m);
+        } else {
+          const setLookup = new Set(setMembers.map((m) => keyOf(expandTypeAlias(dc, m) ?? m)));
+          cands = new Map([...cands].filter(([k]) => setLookup.has(k)));
+        }
+      } else {
+        traitBounds.push(bName);
+      }
+    }
+  }
+  if (cands !== null && traitBounds.length > 0) {
+    cands = new Map(
+      [...cands].filter(([, t]) =>
+        traitBounds.every((tr) =>
+          // 台账 D189：按候选的完整类型判（不丢实例实参）
+          satisfiesTrait(dc, t, tr, new Map()),
+        ),
+      ),
+    );
+    if (cands.size === 0 && emitEmptyDiag) {
+        diag(dc, 
+          E0515,
+          `类型形参 \`${tp.name}\` 的候选类型集与 Trait 约束 \`${traitBounds.join(" + ")}\` 交集为空`,
+        tp.span,
+      );
+    }
+  }
+  return cands;
+};
+
+export const extractCandidateSets = (dc: DeclCheckCtx, 
+  tps: readonly TypeParam[],
+  base?: ReadonlyMap<string, CandSet>,
+  emitEmptyDiag = false,
+): Map<string, CandSet> => {
+  const outMap = new Map<string, CandSet>(base);
+  for (const tp of tps) {
+    const s = computeCandidateSet(dc, tp, emitEmptyDiag);
+    if (s !== null) outMap.set(tp.name, s);
+  }
+  return outMap;
+};
+
+/** 类型规范化后按身份键比较（`typeSame` 依赖函数声明提升后才就绪的上下文，这里在 walkTypes 期就会被调，所以用结构键） */
+export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr => expandTargetAlias(expandTypeAlias(dc, t) ?? t);
+
+export const mentionsOpaqueTy = (t: TypeExpr): boolean =>
+  (t.kind === "TypeName" && nomName(t) === "<opaque>") || typeChildren(t).some(mentionsOpaqueTy);
+
+/** 候选集里是否有与 `t` 相同的候选：完整类型比较（`W<bool>` 不是 `W<i64>`）；`t` 里有不可证的占位（`<opaque>`）时按头名放行（能力域，与 typeSame 同口径） */
+export const candHas = (dc: DeclCheckCtx, cands: CandSet, t: TypeExpr): boolean => {
+  const tn = candNorm(dc, t);
+  const tk = keyOf(tn);
+  return candTypes(cands).some((c) => {
+    const cn = candNorm(dc, c);
+    return keyOf(cn) === tk || (mentionsOpaqueTy(tn) && typeHeadName(cn) === typeHeadName(tn));
+  });
+};
+
+export const satisfiesCandidateSet = (dc: DeclCheckCtx, 
+  arg0: TypeExpr,
+  cands: CandSet,
+  curSets: ReadonlyMap<string, CandSet>,
+): boolean => {
+  // P-23：isize/usize 是目标别名（isize→i64、usize→u64）——先规范化再查候选集
+  const arg = candNorm(dc, arg0);
+    if (arg.kind === "TypeName" && arg.path.length === 1 && (arg.segArgs[0]?.length ?? 0) === 0) {
+    const n = arg.path[0]!;
+    if ( n === "<opaque>" || n === "Self") return true;
+    const subSet = curSets.get(n);
+    // 台账 D189：类型形参逐候选按完整类型落在要求的候选集内
+    if (subSet !== undefined) return candTypes(subSet).every((x) => candHas(dc, cands, x));
+  }
+  return candHas(dc, cands, arg);
+};
+
+/**
+ * IT-2 第 5 条：目标匹配得出替换表之后，校验 impl 头部每个形参的全部约束——trait bound 和候选类型集，
+ * 与方法调用处（R5-B11）同一口径。外层泛型形参是刚性的，按 `tpBounds` / 当前候选集判定（IT-2 第 3 条）。
+ * 不引用 `knownName`：`walkTypes` 在它初始化之前就会经 `satisfiesTrait` 走到这里。
+ * 未知类型名不放行（S2.1b 默认拒绝）；`<opaque>`、`Self` 由 `satisfiesTrait` / `satisfiesCandidateSet` 放行。
+ */
+/**
+ * S5b1-11（台账 D5）：impl 形参约束的唯一校验——列出全部不满足项（`bound` 为 null 表示候选类型集不满足）。
+ * 擦除、`<T: Tr>` 实参、内建能力判定（经 `implBoundsOk`）与方法调用处（R5-B11）共用。
+ */
+export const implBoundFailures = (dc: DeclCheckCtx, 
+  e: ImplEntity,
+  theta: ReadonlyMap<string, TypeExpr>,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  depth: number,
+  all: boolean,
+): { tp: TypeParam; arg: TypeExpr; bound: string | null }[] => {
+  const fails: { tp: TypeParam; arg: TypeExpr; bound: string | null }[] = [];
+  for (const tp of e.decl.typeParams) {
+    if (tp.isConst) continue;
+    const arg = theta.get(tp.name);
+    if (arg === undefined || arg.kind === "TypeConstArg") continue;
+    const aE = expandTypeAlias(dc, arg) ?? arg;
+    const reqSet = computeCandidateSet(dc, tp, false);
+    if (reqSet !== null && !satisfiesCandidateSet(dc, aE, reqSet, dc.state.activeCandidateSets)) {
+      fails.push({ tp, arg: aE, bound: null });
+      if (!all) return fails;
+    }
+    for (const b of tp.bounds ?? []) {
+      if (b.kind !== "TypeName" || dc.in.idx.typeSets.has(nomName(b))) continue;
+      if (!satisfiesTrait(dc, aE, nomName(b), tpBounds, depth + 1)) {
+        fails.push({ tp, arg: aE, bound: nomName(b) });
+        if (!all) return fails;
+      }
+    }
+  }
+  return fails;
+};
+
+export const implBoundsOk = (dc: DeclCheckCtx, 
+  e: ImplEntity,
+  theta: ReadonlyMap<string, TypeExpr>,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  depth: number,
+): boolean => implBoundFailures(dc, e, theta, tpBounds, depth, false).length === 0;
+
+/** 检查器内的 trait impl 实例匹配：目标模式匹配且 impl 约束满足（擦除、`<T: Tr>` 实参、内建能力判定共用） */
+export const traitImplFor = (dc: DeclCheckCtx, 
+  trait: string,
+  ty: TypeExpr,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>> = dc.state.ctx.typeParams,
+  depth = 0,
+): ImplEntity | null => traitImplMatch(dc.in.idx, trait, ty, (e, theta) => implBoundsOk(dc, e, theta, tpBounds, depth));
+
+export const checkConstGenericArg = (dc: DeclCheckCtx, 
+  arg: TypeExpr,
+  tp: TypeParam,
+  curConstParams: ReadonlyMap<string, TypeExpr>,
+  span: SourceSpan,
+): void => {
+  const wantType = expandTypeAlias(dc, tp.constType ?? null);
+  const wantScalar = scalarOf(wantType);
+    if (arg.kind === "TypeConstArg") {
+    evalConstVal(dc, arg.expr, wantType, new Set(), curConstParams, true);
+    return;
+    }
+  if (arg.kind === "TypeName" && arg.path.length <= 2 && (arg.segArgs[arg.path.length - 1]?.length ?? 0) === 0) {
+    const ident = arg.path.join(".");
+    const cpTy = arg.path.length === 1 ? curConstParams.get(ident) : undefined;
+    if (cpTy !== undefined) {
+      const gotScalar = scalarOfResolved(dc, cpTy);
+      if (wantScalar !== null && gotScalar !== null && wantScalar !== gotScalar) {
+          diag(dc, E0344, `const 泛型实参 \`${ident}\` 类型 \`${gotScalar}\` 与形参 \`const ${tp.name}: ${wantScalar}\` 不符`, span);
+      }
+      return;
+    }
+    if (BUILTIN_CONST_MAP[ident] !== undefined) {
+      return;
+    }
+    if (dc.in.idx.constDecls.has(ident)) {
+      const cv = evalConstDeclByKey(dc, ident, new Set(), true);
+      if (cv !== null && cv.kind === "int" && wantScalar !== null && wantScalar in INT_RANGES) {
+        fitConstInt(dc, cv.v, wantScalar, span, true);
+      }
+        return;
+      }
+    }
+    diag(dc, E0344, `泛型形参 \`const ${tp.name}\` 需要编译期常量实参，不能传入类型或运行期变量 \`${typeHeadName(arg)}\``, span);
+};
+
+export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boolean => {
+  const bs = dc.state.ctx.typeParams.get(tpName);
+  if (bs === undefined) return false;
+  for (const b of bs) {
+    if (!dc.in.idx.traits.has(b) && !AUTO_MARKER_TRAITS.has(b)) return true;
+  }
+  return false;
+};
+
+export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null => {
+  const bs = dc.state.ctx.typeParams.get(tpName);
+  if (bs === undefined) return null;
+  for (const bName of bs) {
+    const tr = dc.in.idx.traits.get(bName);
+    if (tr === undefined) continue;
+    for (const m of tr.members) {
+      if (m.kind === "FnDecl" && m.name === methodName) {
+        const hasSelf = m.params.length > 0 && m.params[0].isSelf;
+        if (isAssoc ? !hasSelf : hasSelf) return m;
+      }
+    }
+  }
+  return null;
+};
+
+export const findTraitBoundOperator = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): FnDecl | null => {
+  const bs = dc.state.ctx.typeParams.get(tpName);
+  if (bs === undefined) return null;
+  for (const bName of bs) {
+    const tr = dc.in.idx.traits.get(bName);
+    if (tr === undefined) continue;
+    for (const m of tr.members) {
+      if (m.kind === "FnDecl" && m.params.length === arity && operatorOf(m, null) === op) return m;
+    }
+  }
+  return null;
+};
+
+/**
+ * 类型集分派的方法签名里，把候选类型本身（按完整类型比较，`W<i64>` 不是 `W<bool>`）与 `Self` 换成类型形参（台账 D189；
+ * 原 `substSelfOrName` 只认无实参的裸名，带实例实参的候选换不掉）
+ */
+export const substCand = (dc: DeclCheckCtx, t: TypeExpr | null, cand: TypeExpr, toType: TypeExpr): TypeExpr | null => {
+  if (t === null) return null;
+  const ck = keyOf(candNorm(dc, cand));
+  const walk = (x: TypeExpr): TypeExpr => {
+      if (x.kind === "TypeName" && x.path.length === 1 && x.path[0] === "Self" && (x.segArgs[0]?.length ?? 0) === 0) return toType;
+    if (keyOf(candNorm(dc, x)) === ck) return toType;
+    switch (x.kind) {
+      case "TypeNullable": return { ...x, inner: walk(x.inner) };
+      case "TypeResult": return { ...x, ok: walk(x.ok) };
+        case "TypeSlice": case "TypeArray": return { ...x, elem: walk(x.elem) };
+      case "TypeTuple": return { ...x, items: x.items.map(walk) };
+      case "TypeRef": return { ...x, inner: walk(x.inner) };
+      case "TypeName": return x.segArgs.some((sa) => sa.length > 0) ? { ...x, segArgs: x.segArgs.map((sa) => sa.map(walk)) } : x;
+      default: return x;
+    }
+  };
+  return walk(t);
+};
+
+export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
+  // --- 声明级检查：错误载荷 + 泛型声明收集（E0305 用） ---
+  const generics = new Map<string, { readonly params: readonly string[]; readonly types: readonly TypeExpr[] }>();
+
+  for (const d of dc.in.file.items) {
+    if (d.kind === "StructDecl") {
+      const fields = d.members.filter((m) => m.kind === "FieldDecl");
+      if (d.typeParams.length) generics.set(uOf(dc, d.name), { params: d.typeParams.map((p) => p.name), types: fields.map((f) => (f as { type: TypeExpr }).type) });
+    } else if (d.kind === "EnumDecl") {
+      if (d.typeParams.length) {
+        generics.set(uOf(dc, d.name), {
+          params: d.typeParams.map((p) => p.name),
+          types: d.variants.flatMap((v) => [...(v.tuplePayload ?? []), ...(v.recordPayload ?? []).map((f) => f.type)]),
+        });
+      }
+    } else if (d.kind === "ErrorDecl") {
+      checkErrorDecl(d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix));
+    } else if (d.kind === "TypeAliasDecl" && d.typeParams.length > 0 && d.targets.length === 1) {
+      // 台账 D88：泛型别名也是实例化路径——`type Opt<T> = T?` 后 `Opt<borrow S>`、`type HB<T> = heap T` 后 `HB<S?>` 在使用处报 E0305
+      generics.set(uOf(dc, d.name), { params: d.typeParams.map((p) => p.name), types: [d.targets[0]!] });
+    }
+  }
+
+  // --- TypeExpr 全树：E0304 / E0305 / E0340 / E0343 / E0344 / E0515 ---
+  const seen = new Set<object>();
+
+  const walkTypes = (
+    v: unknown,
+    tpBounds: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+    tpSets: ReadonlyMap<string, CandSet> = new Map(),
+    constParams: ReadonlyMap<string, TypeExpr> = new Map(),
+    inBoundOrAliasDef = false,
+  ): void => {
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef);
+      return;
+    }
+    const rec = v as Record<string, unknown>;
+    let curBounds = tpBounds;
+    let curSets = tpSets;
+    let curConstParams = constParams;
+    if (
+      Array.isArray(rec.typeParams) &&
+      rec.typeParams.length > 0 &&
+      typeof (rec.typeParams[0] as { kind?: string }).kind === "string" &&
+      (rec.typeParams[0] as { kind: string }).kind === "TypeParam"
+    ) {
+      const tps = rec.typeParams as readonly TypeParam[];
+      for (const tp of tps) {
+        if (tp.isConst) {
+          const ct = expandTypeAlias(dc, tp.constType ?? null);
+          const sc = scalarOf(ct);
+          if (sc === null || !DISCRETE_CONST_SCALARS.has(sc)) {
+            diag(dc, 
+              E0344,
+              `\`const ${tp.name}\` 泛型形参类型必须为离散标量（整数、bool、char），禁止使用 \`${tp.constType ? typeHeadName(tp.constType) : "unknown"}\``,
+              tp.span,
+            );
+          }
+        }
+      }
+      curBounds = extractBounds(dc, tps, tpBounds);
+      curSets = extractCandidateSets(dc, tps, tpSets, true);
+      curConstParams = extractConstParams(dc, tps, constParams);
+    }
+    if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
+      const t = v as TypeExpr;
+      const invalidUnionSpan = (t as { invalidUnionSpan?: SourceSpan }).invalidUnionSpan;
+      if (invalidUnionSpan !== undefined) {
+        diag(dc, E0343, `内联类型并集 \`A | B\` 仅允许出现在 \`type\` 别名右侧或泛型形参约束位 \`<T: A | B>\`，禁止直接用作值类型`, invalidUnionSpan);
+      }
+      if (isRefCtor(t)) {
+        const innerResolved = expandTypeAlias(dc, t.inner) ?? t.inner;
+        if (isRefCtor(innerResolved)) {
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, t.span);
+        } else if (nullableInner(t.ctor, innerResolved)) {
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`, t.span);
+        }
+        // 台账 D89（next/00 §1.7.1 矩阵“视图”列）：句柄与 guard 的载荷是视图（切片、`str`、栈 `dyn` 等）报 E0203；
+        // `heap` 一族的同一条禁令在所有权检查器（checkViewContainer）按核心类型判
+        if ((t.ctor === "handle" || t.ctor === "borrow") && isViewType(dc.in.predIx, innerResolved) === "yes") {
+          diag(dc, E0203, `\`${t.ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, t.span);
+        }
+      }
+      if (t.kind === "TypeNullable") {
+        // 裁定 P-20 第 6 项（附录 F）：引用构造器外层 `?` 仅对 heap / gc / arena('a) / handle(own) / raw 合法；
+        // `borrow? T`、`borrow(mut)? T`（含分组与别名展开）报 E0304（泛型实参代入后出现的由 nestedRefAfterSubst 报 E0305）
+        const innerResolved = expandTypeAlias(dc, t.inner) ?? t.inner;
+        // 裁定 P-20 第 11 项（别名展开同查）：别名展开后的 `handle? T`（弱柄）同样报 E0301；直接写出的由 type_wellformed 报，这里只补别名路径
+        if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "handle" && !innerResolved.params.includes("own")) {
+          diag(dc, E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null（类型别名展开后同样检查）", t.span);
+        }
+        if (isRefCtor(innerResolved) && innerResolved.ctor === "borrow") {
+          diag(dc, E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / arena('a) / handle(own) / raw 合法）`, t.span);
+        }
+      }
+      if (t.kind === "TypeArray") {
+        if (t.lenExpr !== undefined) {
+          if (t.lenExpr.kind === "TypeQueryExpr") {
+            if (evalArrayLen(t, dc.in.idx.typeQueryContext, new Set(curBounds.keys())) === null) {
+              diag(dc, E0340, `定长数组长度 \`${t.len}\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或开放泛型类型形参）`, t.lenExpr.span);
+            }
+          } else {
+            const cv = evalConstVal(dc, t.lenExpr, ISIZE, new Set(), curConstParams, true);
+            if (cv !== null && cv.kind === "int") {
+              if (cv.v < 0n) {
+                diag(dc, E0344, `定长数组长度必须 >= 0，当前求值结果为 \`${cv.v}\``, t.lenExpr.span);
+              } else {
+                (t as { len: string }).len = String(cv.v);
+              }
+            } else if (cv !== null && cv.kind !== "abstract") {
+              diag(dc, E0344, `定长数组长度表达式必须为整数类型`, t.lenExpr.span);
+            }
+          }
+        } else {
+          const litN = intLitValue(t.len);
+          if (litN !== null && litN < 0n) {
+            diag(dc, E0344, `定长数组长度必须 >= 0，当前为 \`${litN}\``, t.span);
+          }
+        }
+      }
+      if (t.kind === "TypeName") {
+        const head = t.path[t.path.length - 1];
+        if (!inBoundOrAliasDef && t.path.length === 1 && dc.in.idx.typeSets.has(head)) {
+          diag(dc, E0343, `类型集别名 \`${head}\` 仅允许用于泛型约束位 \`<T: ${head}>\`，禁止直接用作值类型`, t.span);
+        }
+        if (INTERNAL_BUILTIN_TYPES.has(head) && head !== "Result" && head !== "Option") {
+          diag(dc, E0339, `编译器内部哨兵类型 \`${head}\` 不允许在用户源码中直接引用`, t.span);
+        }
+        const g = generics.get(head);
+        const args = t.segArgs[t.path.length - 1] ?? [];
+        if (g && args.length === g.params.length && args.length > 0) {
+          const subst = new Map<string, TypeExpr>();
+          g.params.forEach((p, i) => subst.set(p, expandTypeAlias(dc, args[i]) ?? args[i]));
+          for (const ft of g.types) {
+            if (nestedRefAfterSubst(ft, subst)) {
+              diag(dc, E0305, `\`${t.path.join(".")}<…>\` 实例化后出现引用构造器直接嵌套`, t.span);
+              break;
+            }
+          }
+        }
+        const decl = dc.in.idx.structs.get(head) ?? dc.in.idx.onlyEnums.get(head) ?? dc.in.idx.typeAliases.get(head);
+        if (decl && args.length === decl.typeParams.length && args.length > 0) {
+          const savedSets = dc.state.activeCandidateSets;
+          dc.state.activeCandidateSets = curSets;
+          decl.typeParams.forEach((tp, i) => {
+            const arg = args[i]!;
+            if (tp.isConst) {
+              checkConstGenericArg(dc, arg, tp, curConstParams, arg.span);
+              return;
+            }
+            if (arg.kind === "TypeConstArg") {
+              diag(dc, E0344, `类型形参 \`${tp.name}\` 不能传入常量表达式实参`, arg.span);
+              return;
+            }
+            const reqSet = computeCandidateSet(dc, tp, false);
+            if (reqSet !== null && !satisfiesCandidateSet(dc, arg, reqSet, curSets)) {
+              diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, t.span);
+            }
+            for (const b of tp.bounds ?? []) {
+              if (b.kind === "TypeName") {
+                const bName = nomName(b);
+                if (dc.in.idx.typeSets.has(bName)) continue;
+                if (!satisfiesTrait(dc, arg, bName, curBounds)) {
+                  diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${bName}\` 约束`, t.span);
+                }
+              }
+            }
+          });
+          dc.state.activeCandidateSets = savedSets;
+        }
+      }
+    }
+    const isAliasDecl = rec.kind === "TypeAliasDecl";
+    const isTypeParam = rec.kind === "TypeParam";
+    for (const [k, val] of Object.entries(rec)) {
+      if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
+      const childInBoundOrAlias =
+        inBoundOrAliasDef ||
+        (isAliasDecl && k === "targets") ||
+        (isTypeParam && (k === "bounds" || k === "unionBounds"));
+      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias);
+    }
+  };
+
+  walkTypes(dc.in.file);
+}

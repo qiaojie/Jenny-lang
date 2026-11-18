@@ -1,4 +1,4 @@
-// decl_check/codes.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+
 import { E0301 } from "../type_wellformed.ts";
 import { FIX_E0347 } from "../../resolve/resolver.ts";
 
@@ -192,3 +192,10 @@ export const FIX = {
 } as const satisfies Record<string, string>;
 
 export type FixCode = keyof typeof FIX;
+
+/**
+ * 台账 D122（next/01 §3.5，用户 2026-11-16 裁定取 B）：`null` 字面量不参与类型实参推断。实参是 `null`、被调形参的声明类型是它自己的
+ * 裸类型形参 `T`、调用没写显式类型实参，而这次调用已按去向 / 别的实参把 `T` 定成非可空类型时，通用的“`null` 不能进入 `i64` 位置”
+ * 会误导——真正的修法是显式写类型实参（`gid<i64?>(null)`）。命中返回提示文案，其余 null
+ */
+export const NULL_ARG_FIX = "把类型实参显式写出来，如 `gid<i64?>(null)`、`choose<i64?>(c, null, v)`：`null` 不参与类型实参推断（next/01 §3.5）。";

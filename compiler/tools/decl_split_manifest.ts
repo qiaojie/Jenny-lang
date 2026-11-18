@@ -37,6 +37,10 @@ export const ANNOTATE: Readonly<Record<string, { readonly type?: string; readonl
   EXPR_KINDS: { type: "ReadonlySet<string>" },
   ALLOWED_OPERATORS: { type: "ReadonlySet<string>" },
   BINARY_ARITH_BIT_OPS: { type: "ReadonlySet<string>" },
+  // 第 2 段：闭包内部的只读容器，搬成顶层常量时补标注（设计卡 §2.3 第 III 组）
+  DISCRETE_CONST_SCALARS: { type: "ReadonlySet<string>" },
+  BUILTIN_HOSTS: { type: "ReadonlySet<string>" },
+  DEFERRED_CTORS: { type: "ReadonlySet<string>" },
 };
 
 /** 符号 → 目标模块（按层序分组书写） */
@@ -236,7 +240,7 @@ export const ASSIGN: Readonly<Record<string, string>> = {
   "commitExtOpaque": "decl_check/context.ts",
   "scanTypeidParams": "decl_check/context.ts",
   // decl_check/ctfe.ts（18）
-  "ConstVal": "decl_check/ctfe.ts",
+  "ConstVal": "decl_check/context.ts",
   "isValidConstType": "decl_check/ctfe.ts",
   "wrapConstInt": "decl_check/ctfe.ts",
   "fitConstInt": "decl_check/ctfe.ts",
@@ -443,3 +447,46 @@ export const ASSIGN: Readonly<Record<string, string>> = {
   "checkPackageImplOverlap": "decl_check.ts",
   "typedCore": "decl_check.ts",
 };
+
+/** 模块层序（设计卡 §3.2）：只允许 import 层号更小的模块；call_sig ↔ synth 是唯一允许的互相引用（第 4 段） */
+export const MODULE_LAYER: readonly string[] = [
+  "decl_check/codes.ts", "decl_check/type_utils.ts", "decl_check/impl_pat.ts", "decl_check/decl_index.ts", "decl_check/context.ts",
+  "decl_check/ctfe.ts", "decl_check/bounds.ts", "decl_check/literals.ts", "decl_check/compat.ts", "decl_check/operators.ts",
+  "decl_check/call_sig.ts", "decl_check/synth.ts", "decl_check/unprovable.ts", "decl_check/probe_guard.ts", "decl_check/member_access.ts",
+  "decl_check/patterns.ts", "decl_check/check.ts", "decl_check/decl_rules.ts", "decl_check.ts",
+];
+
+/** 共享绑定 → DeclCheckCtx 路径（设计卡 §2.2 / §2.3 第 II 组，30 个叶字段；`notes` 拆成两张表）。codemod 与等价性核对都读这里 */
+export const SHARED: Readonly<Record<string, string>> = {
+  file: "in.file", blueprints: "in.blueprints", priorDiags: "in.priorDiags", declRefs: "in.declRefs",
+  idx: "in.idx", curModKey: "in.curModKey", predIx: "in.predIx", anyTypeParamNames: "in.anyTypeParamNames",
+  importedNames: "in.importedNames", importPathSegs: "in.importPathSegs", importCAliases: "in.importCAliases",
+  moduleGated: "in.moduleGated", fnTypeidParams: "in.fnTypeidParams",
+  out: "ledger.out", "notes.callInst": "ledger.callInst", "notes.ctorInst": "ledger.ctorInst",
+  assocAmbig: "ledger.assocAmbig", assocOverlap: "ledger.assocOverlap", typeIdEntries: "ledger.typeIdEntries",
+  gatedPending: "ledger.gatedPending", reportedConstCycles: "ledger.reportedConstCycles", instUndet: "ledger.instUndet",
+  ctx: "state.ctx", activeCandidateSets: "state.activeCandidateSets", settleCover: "state.settleCover",
+  pendingUnprovable: "state.pendingUnprovable", newStackOperand: "state.newStackOperand", lastGatedOwner: "state.lastGatedOwner",
+  constValCache: "cache.constValCache", probeAll: "cache.probeAll",
+};
+
+/** 冗余别名：旧名 → 唯一定义名（设计卡 §2.3 第 IV 组：删别名，调用点直接调原函数）。别名声明本身删除 */
+export const ALIASES: Readonly<Record<string, string>> = { normalize: "normalizeTy" };
+
+/** 第 2 段的执行块配方。mains 是起点（第 2 段基线）闭包里直接子语句中“执行语句”的序号（从 0 起，按出现次序）；
+ *  parts 是该入口函数体按次序拼起来的原语句：{ decl: 名字 } 取闭包内的声明，{ main: 序号 } 取执行语句。
+ *  at: 入口调用 `name(dc)` 放在闭包里的哪个位置（parts 里第几项原位置）。toFactory 的执行块并进 createDeclCheckCtx，不留调用 */
+export type Recipe = { readonly name: string; readonly module: string; readonly parts: readonly ({ decl: string } | { main: number })[]; readonly at?: number };
+export const RECIPES: Readonly<Record<number, readonly Recipe[]>> = {
+  2: [
+    { name: "checkAliasCycles", module: "decl_check/ctfe.ts", parts: [{ main: 1 }] },
+    { name: "initCtfe", module: "decl_check/ctfe.ts", parts: [{ main: 2 }] },
+    { name: "checkErrorDeclsAndTypeTree", module: "decl_check/bounds.ts", parts: [{ decl: "generics" }, { main: 4 }, { decl: "seen" }, { decl: "walkTypes" }, { main: 5 }], at: 1 },
+    { name: "checkConstDecls", module: "decl_check/ctfe.ts", parts: [{ main: 6 }] },
+  ],
+};
+/** 并进 createDeclCheckCtx 的执行块序号（第 2 段基线） */
+export const FACTORY_MAINS: Readonly<Record<number, readonly number[]>> = { 2: [8, 9] };
+
+/** 与 dc 同名的既有局部变量：codemod 在所有搬迁 / 余下的代码里改名为 dcast（等价性核对在旧侧做同样改名后再比较） */
+export const RENAME_LOCAL: Readonly<Record<string, string>> = { dc: "dcast" };
