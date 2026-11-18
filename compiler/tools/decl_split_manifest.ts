@@ -41,6 +41,8 @@ export const ANNOTATE: Readonly<Record<string, { readonly type?: string; readonl
   DISCRETE_CONST_SCALARS: { type: "ReadonlySet<string>" },
   BUILTIN_HOSTS: { type: "ReadonlySet<string>" },
   DEFERRED_CTORS: { type: "ReadonlySet<string>" },
+  // 第 5 段：CandSet 是 ReadonlyMap 的类型别名，state_scan 的 declaredReadonly 不认别名，要写成 ReadonlyMap
+  INT_SET: { type: "ReadonlyMap<string, TypeExpr>" },
 };
 
 /** 符号 → 目标模块（按层序分组书写） */
@@ -476,13 +478,20 @@ export const ALIASES: Readonly<Record<string, string>> = { normalize: "normalize
 /** 第 2 段的执行块配方。mains 是起点（第 2 段基线）闭包里直接子语句中“执行语句”的序号（从 0 起，按出现次序）；
  *  parts 是该入口函数体按次序拼起来的原语句：{ decl: 名字 } 取闭包内的声明，{ main: 序号 } 取执行语句。
  *  at: 入口调用 `name(dc)` 放在闭包里的哪个位置（parts 里第几项原位置）。toFactory 的执行块并进 createDeclCheckCtx，不留调用 */
-export type Recipe = { readonly name: string; readonly module: string; readonly parts: readonly ({ decl: string } | { main: number })[]; readonly at?: number };
+export type Recipe = { readonly name: string; readonly module: string; readonly parts: readonly ({ decl: string } | { main: number })[]; readonly at?: number; readonly params?: readonly (readonly [string, string])[] };
 export const RECIPES: Readonly<Record<number, readonly Recipe[]>> = {
   2: [
     { name: "checkAliasCycles", module: "decl_check/ctfe.ts", parts: [{ main: 1 }] },
     { name: "initCtfe", module: "decl_check/ctfe.ts", parts: [{ main: 2 }] },
     { name: "checkErrorDeclsAndTypeTree", module: "decl_check/bounds.ts", parts: [{ decl: "generics" }, { main: 4 }, { decl: "seen" }, { decl: "walkTypes" }, { main: 5 }], at: 1 },
     { name: "checkConstDecls", module: "decl_check/ctfe.ts", parts: [{ main: 6 }] },
+  ],
+  // 第 5 段基线（f200a05f）的执行语句序号；params 是入口函数在 dc 之外的形参（原闭包形参，原样转发）
+  5: [
+    { name: "checkModulePairing", module: "decl_check/decl_rules.ts", parts: [{ main: 3 }], params: [["fileStem", "string | null"]] },
+    { name: "registerNominalTypeIds", module: "decl_check/decl_rules.ts", parts: [{ main: 6 }] },
+    { name: "checkTopDecls", module: "decl_check/decl_rules.ts", parts: [{ decl: "seenOperators" }, { decl: "seenTraitImpls" }, { decl: "seenEqSources" }, { main: 7 }], at: 3 },
+    { name: "settleModuleChecks", module: "decl_check/decl_rules.ts", parts: [{ main: 8 }, { main: 9 }, { decl: "undetSeen" }, { decl: "reportUndet" }, { main: 10 }, { main: 11 }, { main: 12 }, { main: 13 }, { main: 14 }, { main: 15 }], at: 0 },
   ],
 };
 /** 并进 createDeclCheckCtx 的执行块序号（第 2 段基线） */

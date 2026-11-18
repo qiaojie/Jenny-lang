@@ -363,9 +363,9 @@ for (const r of recipes) {
     bodyParts.push(fillDc(applyEdits(text.slice(fs, en), fs, a.edits)).replace(/^\s*\n/, "").replace(/^\n+/, ""));
   }
   const body = bodyParts.join("\n\n");
-  const full = "export function " + r.name + "(dc: DeclCheckCtx): void {\n" + body.replace(/^\n+/, "") + "\n}";
+  const full = "export function " + r.name + "(dc: DeclCheckCtx" + (r.params ?? []).map(([n, t]) => ", " + n + ": " + t).join("") + "): void {\n" + body.replace(/^\n+/, "") + "\n}";
   mod(r.module).bodies.push(full);
-  noteRefs(r.module, an, new Set(r.parts.flatMap((p) => ("decl" in p ? [byName.get(p.decl)!] : []))));
+  noteRefs(r.module, an, new Set(r.parts.flatMap((p) => ("decl" in p ? [byName.get(p.decl)!] : []))), (r.params ?? []).length > 0);
   for (const w of an.wrapped) wrappedLog.push(r.name + "：" + w);
   if (r.module !== "decl_check/context.ts") mod(r.module).needCtx = true;
   recipeEmit.set(r.name, r.module);
@@ -582,7 +582,7 @@ for (const r of recipes) {
   const at = r.at ?? 0;
   const p = r.parts[at];
   const st = partText(p).stmt;
-  cuts.push({ pos: st.getEnd(), end: st.getEnd(), repl: "\n  " + r.name + "(dc);" });
+  cuts.push({ pos: st.getEnd(), end: st.getEnd(), repl: "\n  " + r.name + "(dc" + (r.params ?? []).map(([n]) => ", " + n).join("") + ");" });
 }
 // 其余语句里的 dc 改写
 const allEdits = [...outerEdits];

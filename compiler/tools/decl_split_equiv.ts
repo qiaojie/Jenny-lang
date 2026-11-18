@@ -205,12 +205,28 @@ if (seg !== undefined) {
     for (const p of got.keys()) if (!want.has(p)) { diffs.push("返回对象多出字段 " + p); bad++; }
     if (bad === 0) same++;
   } else if ((FACTORY_MAINS[seg] ?? []).length) diffs.push("createDeclCheckCtx：--cur 里没有");
-  // 闭包里余下的执行块：与旧侧未被配方 / 工厂拿走的执行块按序对应
-  const taken = new Set<number>([...(RECIPES[seg] ?? []).flatMap((r) => r.parts.flatMap((p) => ("main" in p ? [p.main] : []))), ...(FACTORY_MAINS[seg] ?? [])]);
-  const isRecipeCall = (s: ts.Statement): boolean => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && ts.isIdentifier(s.expression.expression) && recipeNames.has(s.expression.expression.text) && s.expression.arguments.length === 1;
-  const oldRest = pm.filter((s, i) => !taken.has(i) && !isRecipeCall(s));
-  const newRest = [...cur.closure!.statements].filter((s) => declNames(s, cur.entrySf!).length === 0 && !isRecipeCall(s));
-  cmpLists("闭包里余下的执行块", listOf(oldRest, prev.entrySf!, "old"), listOf(newRest, cur.entrySf!, "new"));
+  // 闭包里的执行次序：旧侧把每个配方的各部分折成“在 at 指定处调一次入口”，工厂拿走的执行块不留，其余执行块各自规范化，
+  // 与新侧闭包里的语句序列（配方入口调用 + 余下执行块）逐项对照——入口函数的调用次序错了、余下执行块被改了，都在这里红
+  const isRecipeCall = (s: ts.Statement): string | null => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && ts.isIdentifier(s.expression.expression) && recipeNames.has(s.expression.expression.text) &&
+    s.expression.arguments.length >= 1 && ts.isIdentifier(s.expression.arguments[0]) && s.expression.arguments[0].text === "dc" ? s.expression.expression.text : null;
+  const factorySet = new Set((FACTORY_MAINS[seg] ?? []).map((k) => pm[k]));
+  const partIdx = new Map<ts.Statement, { name: string; at: number; idx: number }>();
+  for (const r of RECIPES[seg] ?? []) r.parts.forEach((p, idx) => { const st = "decl" in p ? prevByName(p.decl) : pm[p.main]; if (st) partIdx.set(st, { name: r.name, at: r.at ?? 0, idx }); });
+  const oldTokens: string[] = [];
+  for (const st of prev.closure!.statements) {
+    const part = partIdx.get(st);
+    if (part) { if (part.idx === part.at) oldTokens.push("调用 " + part.name); continue; }
+    if (declNames(st, prev.entrySf!).length > 0 || factorySet.has(st)) continue;
+    const rc = isRecipeCall(st);
+    oldTokens.push(rc !== null ? "调用 " + rc : normalize(st, prev.entrySf!, "old", null));
+  }
+  const newTokens: string[] = [];
+  for (const st of cur.closure!.statements) {
+    if (declNames(st, cur.entrySf!).length > 0) continue;
+    const rc = isRecipeCall(st);
+    newTokens.push(rc !== null ? "调用 " + rc : normalize(st, cur.entrySf!, "new", null));
+  }
+  cmpLists("闭包里的执行次序（配方入口调用 + 余下执行块）", oldTokens, newTokens);
 }
 
 for (const d of diffs) console.log("不同 " + d);
