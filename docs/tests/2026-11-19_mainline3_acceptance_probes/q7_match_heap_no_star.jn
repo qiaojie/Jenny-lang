@@ -1,0 +1,4 @@
+enum W { Wrap(i64), Z }
+fn main() -> i64 { val p: heap W = new heap W.Wrap(5)
+ if p is W.Wrap(u) { return u }
+ return 0 }

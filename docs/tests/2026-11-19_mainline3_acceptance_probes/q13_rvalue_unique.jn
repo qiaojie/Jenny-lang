@@ -1,0 +1,4 @@
+struct U { s: String }
+fn main() -> i64 { val p: heap U = new heap U { s: String.from_str("a") }
+ val u: U = *p
+ return 0 }

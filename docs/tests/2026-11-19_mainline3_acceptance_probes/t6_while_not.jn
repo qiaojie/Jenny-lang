@@ -1,0 +1,10 @@
+enum E { A(Vec<i64>, i64), B }
+enum F { A(Vec<i64>), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn main() -> i64 { var e: E = E.B
+ while !(e is E.A(own v, k)) { e = E.A(mk(1), 2) }
+ return 0 }

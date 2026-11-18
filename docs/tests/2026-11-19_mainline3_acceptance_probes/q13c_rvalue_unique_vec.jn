@@ -1,0 +1,6 @@
+struct U { xs: Vec<i64> }
+fn main() -> i64 { var v: Vec<i64> = Vec.new()
+ v.push(1)
+ val p: heap U = new heap U { xs: own v }
+ val u: U = *p
+ return u.xs.len() }

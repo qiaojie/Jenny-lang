@@ -1,0 +1,11 @@
+enum E { A(Vec<i64>, i64), B }
+enum F { A(Vec<i64>), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn main() -> i64 { val c: bool = true
+ val e: E = E.A(mk(4), 1)
+ if c && (e is E.A(own v, k)) { return v.len() + k }
+ return 0 }

@@ -1,0 +1,7 @@
+struct S { v: i64 }
+fn foo(x: S) -> i64 { return x.v }
+fn bar(mut x: S) { x.v = x.v + 10 }
+fn two(mut a: S, b: S) {}
+fn main() -> i64 { var p: heap S = new heap S { v: 3 }
+ two(mut *p, *p)
+ return 0 }
