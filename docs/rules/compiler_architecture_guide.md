@@ -25,7 +25,7 @@ flowchart TD
 
   subgraph SemaVerify["3. 类型、所有权与证明 (sema/check.ts)"]
     G --> H["verify/type_wellformed.ts<br/>引用构造器良构 E0301-E0303 / W0301-W0302"]
-    G --> I["verify/decl_check.ts: checkDeclRules<br/>buildIndex（按 DeclKey 唯一名建表）、synth / check 双向定型、Trait/Impl 匹配、CTFE、契约核对"]
+    G --> I["verify/decl_check.ts: checkDeclRules（薄编排）→ verify/decl_check/*.ts<br/>buildIndex（按 DeclKey 唯一名建表）、synth / check 双向定型、Trait/Impl 匹配、CTFE、契约核对（模块表见 §2.4）"]
     I --> J["verify/borrow_cfg/build.ts → ownership_checker.ts<br/>借用/移动状态机、视图 Origin 逃逸 E02xx"]
     I --> K["verify/bounds_prover.ts & effect_inferencer.ts<br/>下标越界证明 E0711、包级依赖/孤儿规则/效果推导"]
   end
@@ -46,7 +46,7 @@ flowchart TD
 
 ## 2. 核心文件与大文件内部行号地标（禁止整篇读取大文件）
 
-> **铁律：** 超过 1,000 行的文件（特别是 `decl_check.ts`、`ownership_checker.ts`、`gen.ts`、`rd_parser.ts`、`borrow_cfg/build.ts`、`package.ts`、`core/ast.ts`），**严禁整篇读入上下文**。先用 `node tools/sym.ts <符号>` 或下表行号地标定位，再读目标上下 100～200 行。
+> **铁律：** 超过 1,000 行的文件（特别是 `decl_check/check.ts`、`ownership_checker.ts`、`gen.ts`、`rd_parser.ts`、`borrow_cfg/build.ts`、`package.ts`、`core/ast.ts`），**严禁整篇读入上下文**。先用 `node tools/sym.ts <符号>`（`--in decl_check` 覆盖 `decl_check/` 全部模块）或下表行号地标定位，再读目标上下 100～200 行。
 
 ### 2.1 数据结构与单一真值源（优先读）
 
@@ -81,29 +81,34 @@ flowchart TD
 | `:386–467` | 未声明名字 `undeclared` (`:387`，`E0347`) 与点分路径分类 `classify` (`:400`)：经 `ModulePaths` 区分模块前缀、类型关联成员、值字段与外部成员 |
 | `:468–796` | 表达式 / 模式 / 语句 / 函数 / 顶层遍历：`walkExpr` (`:468`)、`bindPattern` (`:627`)、`walkStmt` (`:650`)、`walkFn` (`:715`)、`walkTop` (`:735`) |
 
-### 2.4 [`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)（8,904 行）行号地标
+### 2.4 [`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)（131 行）与 [`verify/decl_check/`](../../compiler/src/verify/decl_check/)（18 个模块，共 11,062 行）
 
-`checkDeclRules` (`:1488–8550`) 是一个大闭包，下表里 `:1488` 之后的符号都是它内部的局部函数。
+`decl_check.ts` 现在只是薄编排入口：`checkDeclRules` (`:108`) 先造检查上下文 `dc = createDeclCheckCtx(…)`，再按固定次序调各模块的入口函数（别名环 → CTFE 挂接 → 模块配对 → 错误声明与类型树 → 常量声明 → `typeid` 登记 → 顶层声明 → 模块末尾结算），最后返回 `dc.ledger.out`；文件里另有 `typedCore` 与包级 `impl` 重叠检查 `checkPackageImplOverlap` (`:48`, `E0317`)。规则本体分在 `decl_check/` 的 18 个模块里，**按层序只能 import 层号更小的模块**（表里从上到下就是层序；唯一例外是 `call_sig.ts` → `synth.ts`，`sigOf ↔ synth` 是语言层面的互递归，函数声明提升，加载期零求值）。
 
-| 行号区间 | 负责内容 |
-| :--- | :--- |
-| `:454–846` | **声明索引 `buildIndex`**：先按 `DeclKey` 算唯一名表（`installNameTable`），再收集 `struct`/`enum`/`error`/`trait`/`impl`/运算符/别名 |
-| `:921–1214` | **`impl` 实体模式匹配与派发（P-24）**：`patOfType` (`:921`)、`matchPat` (`:1013`)、`unifyPat` (`:1088`)、`selectMemberProvider` (`:1153`)、`traitImplMatch` (`:1201`) |
-| `:1261–1428` | 类型小工具：`substSelf` (`:1261`)、`nestedRefAfterSubst` (`:1344`)、整数字面量精度 `intLitValue` (`:1425`) |
-| `:1443–1486` | 包级 `impl` 重叠检查 `checkPackageImplOverlap`（`E0514`） |
-| `:1646–2090` | **别名环与 CTFE 编译期常量求值**：`hasAliasCycle` (`:1646`, `E0342`)、`evalConstVal` (`:1775`, `E0344`) |
-| `:2116–2150` | 动态擦除叶子检查 `checkErasureLeaf`（`E0203` 视图擦除、`E0512` 未实现 Trait） |
-| `:2213–2716` | **泛型约束与类型树良构**：`satisfiesTrait` (`:2213`)、`implBoundsOk` (`:2521`)、`walkTypes` (`:2574`, `E0304`/`E0305`/`E0515`) |
-| `:2997–4091` | **调用与成员签名推导**：`instantiateSig` (`:2997`)、`sigOf` (`:3105`)、`checkMethodOrAssocCall` (`:3729`, `E0339`；查不到的外部成员在 `:3879` 记 `skip("E0339", "external")`)、`checkFieldAccess` (`:3885`)、`iterCallInfo` (`:4066`) |
-| `:4113–4165` | **壳臂作用域**：`armScopeEnv` (`:4132`)、`blockTailEnv` (`:4144`)、`shellArmEnv` (`:4160`) |
-| `:4195–4914` | **自底向上定型 `synth`**：`normalizeTy` (`:4195`)、`synth` (`:4284`)、提交写入 `commitTy` (`:4362`)、无副作用探测 `probeType` (`:4403`)、控制流壳 `synthShell` (`:4486`)、逐节点 `synthRaw` (`:4541`) |
-| `:4915–5350` | 模式 `checkPattern` (`:4915`, `E0319`)、`checkPatternShape` (`:5009`)、穷尽性 `checkExhaustive` (`:5107`, `E0337`)、构造核查 `checkConstruct` (`:5168`, `E0314`/`E0315`)、发散 `exprDiverges` (`:5308`) / `blockDiverges` (`:5338`)、返回出口终止性 `checkReturnExits` (`:5340`, `E0336`) |
-| `:5353–6440` | 名义构造判定 `isNominal` (`:5353`, `E0311`)、类型兼容 `compat` (`:5507`) / `compatCo` (`:5516`) / `typeSame` (`:5696`)、可证性 `reportUnprovable` (`:6174`, `E0348`)、叶子兼容 `leafCompat` (`:6242`) |
-| `:6437–7700` | 逐点规则：`checkBinaryCompat` (`:6468`)、`checkIndexExpr` (`:6561`)、`checkRules` (`:6610`)、`checkShellRules` (`:7498`)、**自顶向下核对 `check`** (`:7623`)、`checkNode` (`:7657`) |
-| `:7698–8550` | 语句 `stmtCheck` (`:7698`)、运算符方法校验 `validateOperatorMethod` (`:8069`)、函数体 `visitFn` (`:8143`)、字段默认值 `checkFieldDefault` (`:8181`) |
-| `:8557–8904` | **Trait 实现契约核对与错误声明检查**：`keyOf` (`:8557`)、`checkTraitImpl` (`:8720`, `E0507`/`E0508`/`E0511`)、`checkErrorDecl` (`:8804`, `E0701`) |
+| 模块 | 行数 | 负责内容 | 入口符号 |
+| :--- | ---: | :--- | :--- |
+| [`decl_check/codes.ts`](../../compiler/src/verify/decl_check/codes.ts) | 201 | 60 个诊断码常量、封闭修复建议表 `FIX` / `FixCode` | `FIX` (`:130`) |
+| [`decl_check/type_utils.ts`](../../compiler/src/verify/decl_check/type_utils.ts) | 563 | 纯类型工具、标量 / 内建常量集、别名展开、`keyOf`（`gen.ts` 也用 `expandAliasWithMap`） | `expandAliasWithMap` (`:95`)、`substSelf` (`:259`)、`nestedRefAfterSubst` (`:346`)、`coreToTypeExpr` (`:381`)、`keyOf` (`:449`) |
+| [`decl_check/impl_pat.ts`](../../compiler/src/verify/decl_check/impl_pat.ts) | 322 | **P-24 `impl` 实体与目标模式**（`gen.ts` 也用 `patOfType` / `serPat`） | `patOfType` (`:81`)、`matchPat` (`:173`)、`unifyPat` (`:248`)、`serPat` (`:157`)、`implIdOf` (`:294`) |
+| [`decl_check/decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) | 605 | **声明索引 `buildIndex`**（按 `DeclKey` 唯一名建表）与 `impl` 提供者选择 | `buildIndex` (`:129`)、`pickProvider` (`:520`)、`traitImplMatch` (`:564`)、`inherentProviderFor` (`:580`) |
+| [`decl_check/context.ts`](../../compiler/src/verify/decl_check/context.ts) | 672 | **`DeclCheckCtx`（`in` / `ledger` / `state` / `cache` 四组，30 个叶字段）与 `createDeclCheckCtx`**；唯一效应出口 `effect`、诊断 `diag`、调用 / 构造实例化记账、名字与模块路径的基础查询 | `createDeclCheckCtx` (`:86`)、`effect` (`:284`)、`diag` (`:289`)、`noteCall` (`:366`)、`noteCtor` (`:396`)、`resolveTypeName` (`:528`) |
+| [`decl_check/ctfe.ts`](../../compiler/src/verify/decl_check/ctfe.ts) | 707 | **别名环与 CTFE 常量求值**（`E0342` / `E0344`）、唯一规范化入口 `normalizeTy`、提交写入 `commitTy`、`showType` | `checkAliasCycles` (`:650`)、`evalConstVal` (`:98`)、`normalizeTy` (`:458`)、`commitTy` (`:568`)、`showType` (`:611`) |
+| [`decl_check/bounds.ts`](../../compiler/src/verify/decl_check/bounds.ts) | 853 | **泛型约束与类型树良构**（`E0304` / `E0305` / `E0515`）、擦除叶子 `E0203` / `E0512`、错误声明 `E0701` | `satisfiesTrait` (`:236`)、`implBoundsOk` (`:553`)、`checkErasureLeaf` (`:161`)、`checkErrorDeclsAndTypeTree` (`:665`)、`checkErrorDecl` (`:35`) |
+| [`decl_check/literals.ts`](../../compiler/src/verify/decl_check/literals.ts) | 269 | 字面量家族、范围与精度（`E0312` / `E0313`） | `literalCompat` (`:55`)、`litRangeCheck` (`:74`)、`literalCompatCo` (`:133`) |
+| [`decl_check/compat.ts`](../../compiler/src/verify/decl_check/compat.ts) | 497 | 类型兼容与相等（`E0345`）、隐式脱壳拦截 `E0216`、**显式解引用的唯一判定 `derefOf`** | `compat` (`:45`)、`compatCo` (`:55`)、`typeSame` (`:270`)、`reportHeapUnbox` (`:449`)、`derefOf` (`:476`) |
+| [`decl_check/operators.ts`](../../compiler/src/verify/decl_check/operators.ts) | 538 | 泛型签名合一与实例化、**用户算符解析唯一入口 `opCallOf`**、算符形态校验 | `instantiateSig` (`:97`)、`memberCallSig` (`:242`)、`opCallOf` (`:333`)、`validateOperatorMethod` (`:488`) |
+| [`decl_check/call_sig.ts`](../../compiler/src/verify/decl_check/call_sig.ts) | 960 | **调用与成员签名推导 `sigOf`**、左值与位置调用类型、`iterCallInfo` | `sigOf` (`:94`)、`lvalueType` (`:759`)、`iterCallInfo` (`:848`)、`memberTyOf` (`:895`) |
+| [`decl_check/synth.ts`](../../compiler/src/verify/decl_check/synth.ts) | 828 | **自底向上定型 `synth`**、`?.` 入口去糖、壳臂作用域 `shellArmEnv`、无副作用探测 `probeType`、发散与返回出口（`E0336`） | `synth` (`:206`)、`synthRaw` (`:316`)、`shellArmEnv` (`:122`)、`probeType` (`:244`)、`checkReturnExits` (`:818`) |
+| [`decl_check/unprovable.ts`](../../compiler/src/verify/decl_check/unprovable.ts) | 316 | 失败关闭收口 `reportUnprovable` / `probeRef`（`E0348`）、泛型函数作值 | `reportUnprovable` (`:153`)、`probeRef` (`:56`)、`noteGenericFnValue` (`:211`) |
+| [`decl_check/probe_guard.ts`](../../compiler/src/verify/decl_check/probe_guard.ts) | 69 | 探阶段纯性自检：`probeGuard` 监控 `dc.ledger` 九项与 `newStackOperand` | `probeGuard` (`:31`)、`probeSelfCheck` (`:66`) |
+| [`decl_check/member_access.ts`](../../compiler/src/verify/decl_check/member_access.ts) | 280 | 成员与字段存在性（`E0339`） | `checkMethodOrAssocCall` (`:18`)、`checkFieldAccess` (`:184`) |
+| [`decl_check/patterns.ts`](../../compiler/src/verify/decl_check/patterns.ts) | 474 | 模式（`E0319`）、穷尽性（`E0337`）、构造核查（`E0311` / `E0314` / `E0315`） | `checkPattern` (`:43`)、`checkPatternShape` (`:125`)、`checkExhaustive` (`:257`)、`checkConstruct` (`:320`)、`isNominal` (`:447`) |
+| [`decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts) | 2,127 | **自顶向下核对 `check`**、逐节点规则 `checkRules` / `checkRulesAt`、叶子兼容、语句 `stmtCheck` | `check` (`:1629`)、`checkNode` (`:1663`)、`checkRulesAt` (`:558`)、`leafCompat` (`:203`)、`stmtCheck` (`:1704`) |
+| [`decl_check/decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) | 781 | 顶层与声明级检查（模块配对 `E0501`、`impl` 孤儿 / 重叠 / `drop` / `Eq`）、**Trait 实现契约核对 `checkTraitImpl`**（`E0507` / `E0508` / `E0511`）、模块末尾结算 | `checkModulePairing` (`:351`)、`registerNominalTypeIds` (`:364`)、`checkTopDecls` (`:376`)、`settleModuleChecks` (`:657`)、`checkTraitImpl` (`:211`) |
 
-**`shellArmEnv` 壳臂作用域共用规则：** `if` / `match` / `catch` / `??` 这类控制流壳的每个臂（块尾或表达式臂）处在什么 env 里——条件窄化、模式绑定、`catch` 绑定名，块臂再加块内绑定——只由 `shellArmEnv` 算。定型（`synthShell`）、核对（`checkShellRules`）、发散和出口判断都要从这里取臂的 env，不要各自重建一份窄化逻辑（台账 `D69`：`exprDiverges` / `blockDiverges` 还没走它，S2.1c T4 承接）。
+**新增规则放哪：** 先找上表里职责对得上的模块；规则要读写检查状态时，函数第一个形参是 `dc: DeclCheckCtx`，共享状态只经 `dc.in`（只读输入）、`dc.ledger`（效应账本，只经 `effect` 写，`probeGuard` 监控）、`dc.state`（栈式状态，进入作用域前保存、退出时成对恢复，`try … finally`）、`dc.cache`（幂等缓存）。**不要**在模块顶层加可变状态（`E37` 守卫），不要往 `DeclCheckCtx` 加函数类型字段，叶字段总数上限 32。不留转发层、同名定义只能有一处（`compiler/tools/decl_split_equiv.ts` 与设计卡 [`decl_check_split_design.md`](../plan/decl_check_split_design.md) 的 `FC-1` 判据）。
+
+**`shellArmEnv` 壳臂作用域共用规则：** `if` / `match` / `catch` / `??` 这类控制流壳的每个臂（块尾或表达式臂）处在什么 env 里——条件窄化、模式绑定、`catch` 绑定名，块臂再加块内绑定——只由 `shellArmEnv`（`decl_check/synth.ts`）算。定型（`synthShell`）、核对（`checkShellRules`）、发散和出口判断都要从这里取臂的 env，不要各自重建一份窄化逻辑（台账 `D69`：`exprDiverges` / `blockDiverges` 还没走它，S2.1c T4 承接）。
 
 ### 2.5 [`verify/borrow_cfg/build.ts`](../../compiler/src/verify/borrow_cfg/build.ts)（1,278 行）与 [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)（2,901 行）
 
@@ -152,11 +157,11 @@ flowchart TD
 | `E0104`, `E0107`, `E0108` | 蓝图缺 `ensures`、禁用 `Option`/`Result`/`Box`/`Arc` 名 | [`verify/syntax_checker.ts`](../../compiler/src/verify/syntax_checker.ts) |
 | `E0109` | Deferred 特性门禁（`gc`/`arena`/`shared`/`async` 等） | [`frontend/feature_gate.ts`](../../compiler/src/frontend/feature_gate.ts)、[`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts) |
 | `E0111`, `E0316`–`E0318`, `E0347`, `E0350` | 变量遮蔽、模块/类型/值路径段混用、同层重名、未声明名、模块名歧义 | [`resolve/resolver.ts`](../../compiler/src/resolve/resolver.ts)（路径解析经 [`resolve/module_paths.ts`](../../compiler/src/resolve/module_paths.ts)） |
-| `E0106`, `E0201`–`E0226` | 可变性、所有权移动、借用冻结、视图逃逸、`drop` 规则 | [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)（注：`E0203`/`E0205` 在 `decl_check.ts` 亦有构造期拦截） |
+| `E0106`, `E0201`–`E0226` | 可变性、所有权移动、借用冻结、视图逃逸、`drop` 规则 | [`verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)（注：`E0203`/`E0205` 在 `decl_check/` 亦有构造期拦截） |
 | `E0301`–`E0303`, `W0301`–`W0302` | 引用构造器可空/品牌良构与 `heap T?` 告警 | [`verify/type_wellformed.ts`](../../compiler/src/verify/type_wellformed.ts) |
-| `E0304`–`E0315`, `E0319`–`E0349`, `W0303` | 类型嵌套、名义可见性 `E0311`、字面量 `E0312`/`E0313`、兼容 `E0345`、可证性 `E0348` | [`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) |
+| `E0304`–`E0315`, `E0319`–`E0349`, `W0303` | 类型嵌套、名义可见性 `E0311`、字面量 `E0312`/`E0313`、兼容 `E0345`、可证性 `E0348` | [`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts)（入口）与 [`verify/decl_check/`](../../compiler/src/verify/decl_check/) 各模块（§2.4） |
 | `E0501`–`E0504`, `E0513` | 模块配对、循环依赖、包外孤儿 `impl` | [`module/package.ts`](../../compiler/src/module/package.ts)、[`verify/syntax_checker.ts`](../../compiler/src/verify/syntax_checker.ts) |
-| `E0505`–`E0512`, `E0514`–`E0517` | 契约强化/弱化、Trait 实现匹配、泛型约束 `E0515`、`impl` 重叠 | [`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) |
+| `E0505`–`E0512`, `E0514`–`E0517` | 契约强化/弱化、Trait 实现匹配、泛型约束 `E0515`、`impl` 重叠 | [`verify/decl_check/`](../../compiler/src/verify/decl_check/)（`decl_rules.ts`、`bounds.ts`；入口 [`decl_check.ts`](../../compiler/src/verify/decl_check.ts)） |
 | `E0701`–`E0710`, `W0708`–`W0710` | 错误声明、未声明错误传播、`mask`/效果推导 | [`verify/effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`verify/decl_check.ts`](../../compiler/src/verify/decl_check.ts) |
 | `E0711` | `uncheck` 围栏内下标边界证明失败 | [`verify/bounds_prover.ts`](../../compiler/src/verify/bounds_prover.ts) |
 
@@ -178,7 +183,7 @@ flowchart TD
 ## 5. 历史高频踩坑与防复发铁律（必看）
 
 ### 坑 1：在零拷贝 AST 上写 `Object.keys / entries / values` 反射遍历
-- **现象：** `core/lower.ts` 对未去糖子树是零拷贝复用的，且 `CoreExpr` 上带有元数据属性（`span`、`grouped`、`pipe`，以及检查器挂载的 `ty`、`coerce`、`inst`、`declKey` 等）。编译器内有多处通用反射遍历（如 `decl_check.ts` 的 `keyOf`、`type_wellformed.ts`、`feature_gate.ts`、`bounds_prover.ts`、resolver 的 `stampLoose`）。若只跳过 `k === "span"`，会把 `ty: TypeExpr` 当成语法子树遍历（误报 `W0301`）或把 `ty`/`grouped` 拼进契约比较键（误报 `E0507`）。
+- **现象：** `core/lower.ts` 对未去糖子树是零拷贝复用的，且 `CoreExpr` 上带有元数据属性（`span`、`grouped`、`pipe`，以及检查器挂载的 `ty`、`coerce`、`inst`、`declKey` 等）。编译器内有多处通用反射遍历（如 `decl_check/type_utils.ts` 的 `keyOf`、`type_wellformed.ts`、`feature_gate.ts`、`bounds_prover.ts`、resolver 的 `stampLoose`）。若只跳过 `k === "span"`，会把 `ty: TypeExpr` 当成语法子树遍历（误报 `W0301`）或把 `ty`/`grouped` 拼进契约比较键（误报 `E0507`）。
 - **铁律：** 任何通用 AST 反射遍历或序列化函数，**必须统一跳过 `core/ast.ts` 导出的 `NON_CHILD_KEYS`**（`:78`），不要自己再抄一份键集合；新增标注字段时同步加进这一个集合。
 
 ### 坑 2：在消费者处打局部特判补丁，而非在唯一生产者处规范化
