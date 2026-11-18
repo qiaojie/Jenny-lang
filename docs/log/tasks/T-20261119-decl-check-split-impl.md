@@ -4,7 +4,7 @@
 - **交接单：** [`T-20261119-decl-check-split-impl`](../../handoff/T-20261119-decl-check-split-impl.md)；**设计卡：** [`decl_check_split_design.md`](../../plan/decl_check_split_design.md) v1 + 附录 A（补写后见附录 B）。
 - **环境（附录 A `m6`）：** `Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`。
 - **修法性质：** 纯结构重构，行为完全不变；不改诊断码、文案或规则。
-- **状态：** 第 0 步（补写设计卡）完成，**待验收线定点核对**；第 1～5 段未开始。
+- **状态：** 第 0 步已由验收线核对通过（用户 2026-11-19 “已验收”）；第 1 段完成（提交 `5e326818`），**待验收线核对 codemod 与等价性脚本在真实搬迁上的效果**；第 2～5 段未开始。
 
 ## 第 0 步：补写设计卡、换基准重测（只改文档）
 
@@ -21,6 +21,42 @@
 3. **脚本名与位置：** `tools/decl_split.ts`、`tools/decl_split_manifest.ts`、`tools/decl_split_equiv.ts`，第 1 段随代码提交；本步只写规格。
 4. **`derefOf` 归 `compat.ts`、`warnDiscardedDeref` 归 `check.ts`、`showElem` 归 `ctfe.ts`：** 依据是调用关系（设计卡附录 B.2）。
 
-## 第 1 段
+## 第 1 段：顶层拆出（提交 `5e326818`；起点 `055cee7d`，`compiler/` 树与 `0caf49ce` 相同）
 
-未开始。等第 0 步核对通过后再做；做完再停一次，由验收线核对 codemod 与等价性脚本在真实搬迁上的效果。
+- **环境：** `Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`。
+- **做了什么：** 新增 `tools/decl_split.ts`（codemod）、`tools/decl_split_manifest.ts`（归属清单）、`tools/decl_split_equiv.ts`（等价性核对）；`node tools/decl_split.ts apply --segment 1` 把 131 条顶层语句搬进 `src/verify/decl_check/{codes,type_utils,impl_pat,decl_index}.ts`（62 + 39 + 19 + 11），原样取声明文本（含前导注释），import 头由符号解析自动生成，入口 `decl_check.ts` 回灌 4 条 import，10,281 行 → 8,978 行（import 多行展开后；搬走的语句约 1,410 行）。`gen.ts` 的 import 拆到 `type_utils.ts`、`impl_pat.ts`（设计卡 §4.2，手改）。`docs/tests/patch_census.py` 并入 `verify/decl_check/*.ts`（`R3`）。
+- **先红 / 后绿：** 先 `plan` 列清单，再 `apply`。第一次 `apply` 后 `tsc` 红 14 条：5 条是 `gen.ts` 旧 import 与由此带出的 5 条隐式 any（预期，手改）；1 条是 `FIX` 补 `as const`——`FIX` 在 `0caf49ce` 上已经是 `as const satisfies Record<string, string>`，重复加断言报 TS1355；其余是脚本里一处类型转换。处理：从上一段副本恢复入口文件、删掉生成目录，清单里去掉 `FIX` 的补标注项、脚本补类型转换，重新 `apply`。结论：**`FIX` 不需要补标注，设计卡 `m3` 写的 10 项实为 9 项**，已在卡里更正（§2.3 第 III′ 组、`FC-3`、附录 B.1）。
+- **补标注（`FC-3`）：** 搬迁时给 `SYNTH_ERROR_METHODS`、`INT_BYTES`、`INT_RANGES`、`FLOATS`、`SCALARS`、`TYPE_KINDS`、`EXPR_KINDS`、`ALLOWED_OPERATORS`、`BINARY_ARITH_BIT_OPS` 补 `Readonly*` 标注（`tsc` 0 错误，推断出的键类型不变）。这是设计卡 §6.0 三类允许差异之外的一类，**等价性脚本比较时去掉这 9 项的类型标注并单独计数**（输出“其中 9 项仅补了只读标注”）；请验收线确认这样处理。
+- **门禁（在导出副本 `cur_p1b` 上，`PREV` = `0caf49ce` 的 `git archive`）：**
+  - `tsc` 0 错误；`regress --full` **39 / 39**（`E19` tsc 0 错误、`E23` 差分干净 365 / 未验证 126 / 缺陷 0·0、`E24` 缺陷 0·0、`E34` capability 跳过 0、`E36` 冲突 0、`E37` 15 项一致、`E38` 三个探针在阈值内、`E16x` 差异 0）；`--catalog` 出处 309 个 ID、清单 309 个 ID，一致。
+  - `impact_scan` PREV → CUR：`文件：当前树 3459 个；可比 3459 个；只在当前有 0；只在基准有 0；内容不同 0`；`结果：相同 3459；新增拒绝 0；新增接受 0；其他诊断变化 0`。`skip_gate --census` 四类计数两边相同（reported 92 / 2、gated 37 / 1、external 126 / 77、capability 65 / 0）。
+  - `patch_census`（CUR 对 PREV）：`**合计** | 51 | 22 | 6 | 271 | 103 | 36 | 9`，各列无增减；`decl_check.ts` 行 `4 / 2 / 4 / 134 / 25 / 0 / 6`，新文件 `type_utils` `1 / 1 / 0 / 4 / 7`、`impl_pat` `0 / 0 / 0 / 1 / 2`、`decl_index` `0 / 0 / 0 / 4 / 0`、`codes` 全 0，与设计卡 §5.1 的模拟一致。
+  - **等价性核对：** `等价性核对：相同 382 / 不同 0（本段位置变动 131 个，其余原地未动）（其中 9 项仅补了只读标注）`。
+- **防线清单（本段适用项）：**
+  - `FC-1`：`grep -rnE 'export\s*(\*|\{)[^;]*from'` 对 `decl_check.ts` 与 `decl_check/` 匹配 0 行；顶层符号唯一性脚本 `DUPLICATES=0`。
+  - `FC-2`、`FC-4`、`FC-5`：第 2 段起适用（本段没有 `dc`、没有闭包搬迁）。
+  - `FC-3`：`E37` 扫描 15 项 / 登记 15 项一致；本段新增模块的顶层容器都带只读标注（9 项补标注，`FIX` 原有 `as const`），无模块级 `let`（`codes.ts` 等四个文件 `grep '^let '` 为 0）。
+  - `FC-6`：探针目录五个文件在 `cur_p1b` 上诊断与设计卡 §8.1 表逐条相同（`inv` 2 条 `E0515`，`fnv` / `impl` 零诊断，`invbad` / `fnbad` 各 2 条 `E0515`）。
+  - `FC-7`：`impact_scan` 四类差异 0；`skip_gate --census` 四类计数相同。
+  - `FC-8`：本段四个模块的 import 方向 `impl_pat → type_utils`、`decl_index → impl_pat、type_utils`、`codes`、`type_utils` 无 import，没有上行边。
+  - `FC-9`：`E38`：`opt16 0.27 秒、add500 0.46 秒、meth400 1.18 秒`（阈值 3 / 2 / 5 秒；`0caf49ce` 上 0.25 / 0.46 / 1.30）。
+  - `FC-10`：见上。
+- **撤回变异（对脚本本身，导出副本上每刀改一处）：**
+
+| 刀 | 改动 | 结果 |
+| :-- | :-- | :-- |
+| 1 | `decl_index.ts` 的 `implInstOf` 里一处 `===` 改 `!==` | 等价性核对 `相同 381 / 不同 1`，列出 `implInstOf` 与首个不同行 |
+| 2 | 在 `decl_check.ts` 里复制一份 `E0112` 定义 | 顶层符号唯一性脚本 `DUP E0112 … DUPLICATES=1` |
+| 3 | `type_utils.ts` 的 `INT_BYTES` 里 `i8: 1` 改 `i8: 2`（带补标注的符号） | 等价性核对 `相同 381 / 不同 1`（补标注的豁免没有掩盖值的变化） |
+
+  基线与恢复后无红（上面的门禁就是在未改动的 `cur_p1b` 上跑的）。
+- **没做 / 留到后面：** `NULL_ARG_FIX`（`codes.ts`）与 `type_utils.ts` 里来自闭包的 13 个内部符号，要等第 2 段（需要 `dc`）；等价性脚本的 `dc` 还原规则、codemod 的闭包内部搬迁与 `dc` 改写、清单里的共享绑定表与 `<main>` 执行块表，第 2 段补，到时再附 `tools/` 的改动。
+- **顺带发现：** 无新增。
+
+## 请验收线判断（第 1 段）
+
+1. 等价性脚本对“补只读标注”的 9 项去掉类型标注比较，并在输出里单独计数，是否接受（这是设计卡 §6.0 三类允许差异之外的第四类，有清单、有计数）。
+2. `m3` 的 `FIX` 更正（10 项 → 9 项）。
+3. 脚本在真实搬迁上的效果：`plan` / `apply` 一次成型，`tsc` 红的 14 条里只有“手改”与“清单修正”两类，没有搬迁逻辑错误；入口 import 回灌与目标模块 import 头都是脚本生成。
+
+第 1 段做完，**按交接单在此停下**，等验收线核对 codemod 与等价性脚本后再做第 2 段。

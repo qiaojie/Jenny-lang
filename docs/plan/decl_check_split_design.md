@@ -418,9 +418,9 @@ export interface DeclCheckCtx {
 | `:7169` | `CMP_OPS` | `opCallOf` (`:7212,:7219`) | `decl_check/operators.ts`（已是 `ReadonlySet<string>`） |
 | `:7570` | `BIN_ARITH` | `checkBinaryCompat` (`:7579`) | `decl_check/check.ts`（已是 `ReadonlySet<string>`） |
 
-#### 第 III′ 组：文件顶层只读容器（附录 A `m3`，10 项，不进 `DeclCheckCtx`）
+#### 第 III′ 组：文件顶层只读容器（附录 A `m3`，9 项要补标注，不进 `DeclCheckCtx`；`FIX` 在第 1 段实测已是 `as const satisfies Record<string, string>`，不用补，见下）
 
-§2.1 的审计脚本按启发式只收了 3 项顶层状态，下列顶层容器没进 54 项清单。验收线已核实前 9 项全文没有任何改写，`SYNTH_ERROR_METHODS` 由编码方补查；`0caf49ce` 上 10 项的改写命中（`.add` / `.set` / `.delete` / `.push` / 下标赋值 / 属性赋值）均为 0。它们在 `0caf49ce` 的类型标注都不是 `Readonly*`（`NONCONSTRUCTIBLE_HEADS`、`NO_NULLABLE_INNER` 已是 `ReadonlySet<string>`，不在此列）。搬到新模块时 FC-3 要求补标注，**补标注不得改变推断出的键类型**：
+§2.1 的审计脚本按启发式只收了 3 项顶层状态，下列顶层容器没进 54 项清单。验收线已核实前 9 项全文没有任何改写，`SYNTH_ERROR_METHODS` 由编码方补查；`0caf49ce` 上 10 项的改写命中（`.add` / `.set` / `.delete` / `.push` / 下标赋值 / 属性赋值）均为 0。下表 9 项在 `0caf49ce` 的类型标注都不是 `Readonly*`（附录 A `m3` 把 `FIX` 也算进来，第 1 段搬迁时发现它早已是 `as const satisfies Record<string, string>`，所以只补这 9 项）（`NONCONSTRUCTIBLE_HEADS`、`NO_NULLABLE_INNER` 已是 `ReadonlySet<string>`，不在此列）。搬到新模块时 FC-3 要求补标注，**补标注不得改变推断出的键类型**：
 
 | 位置（`decl_check.ts`） | 常量名 | 现行标注 | 拆分后归属 | 搬迁时补的标注 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -433,7 +433,6 @@ export interface DeclCheckCtx {
 | `:245` | `EXPR_KINDS` | 无（`new Set`） | `decl_check/type_utils.ts` | `ReadonlySet<string>` |
 | `:253` | `ALLOWED_OPERATORS` | 无（`new Set`） | `decl_check/type_utils.ts` | `ReadonlySet<string>` |
 | `:256` | `BINARY_ARITH_BIT_OPS` | 无（`new Set`） | `decl_check/type_utils.ts` | `ReadonlySet<string>` |
-| `:161` | `FIX` | 无（对象字面量） | `decl_check/codes.ts` | `as const`（或 `Readonly<Record<…>>`；`FixCode = keyof typeof FIX` 必须不变） |
 
 另有 `OPAQUE_SPAN`、`OPAQUE`、`I64`、`ISIZE`、`USIZE`、`U64`、`BOOL`（`:1325`–`:1335`，共享的 `TypeExpr` / `SourceSpan` 对象值，不是容器；一并搬进 `type_utils.ts`，保持原样，不加标注）和 `normHead`（`:952`，函数值，随 `impl_pat.ts`）。
 
@@ -806,7 +805,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 2. **FC-2 零中间同步桥接：** 第 2 段引入 `DeclCheckCtx` 时，禁止在 `checkDeclRules` 闭包内保留 `let ctx` / `let activeCandidateSets` / `let instUndet` 等镜像变量再于调用前后与 `dc` 双向拷贝。
    - **怎么查：** `checkDeclRules` 函数体内 `let` 声明数必须为 **0**，且除 `const dc = createDeclCheckCtx(...)` 外不再声明任何状态容器。
    - **查不过怎么办：** 删除镜像局部变量，所有未拆出函数直接读写 `dc.state.*` / `dc.ledger.*`。
-3. **FC-3 零新增模块级可变状态（E37 守卫）：** 搬到模块顶层的 13 个集合/表常量（§2.3 第 III 组）和 §2.3 第 III′ 组列出的文件顶层只读容器（附录 A `m3`：`FLOATS`、`SCALARS`、`TYPE_KINDS`、`EXPR_KINDS`、`ALLOWED_OPERATORS`、`BINARY_ARITH_BIT_OPS`、`INT_BYTES`、`INT_RANGES`、`FIX`、`SYNTH_ERROR_METHODS`）必须全部带 `ReadonlySet` / `ReadonlyMap` / `ReadonlyArray` / `Readonly` 类型标注或 `as const`（`state_scan.ts` 的 `declaredReadonly` 认这几种写法），**搬迁时补标注，补标注不得改变推断出的键类型**（例如 `FixCode` 仍须等于 `keyof typeof FIX`）；全模块组除 `decl_check.ts` 原有的 `typedCore`（已在 `state_reset.ts:56` 豁免）及只读容器壳 `tyWriteAudit` / `probeInvariantCheck` 外，不得出现任何模块级 `let` 或运行期可写顶层容器。
+3. **FC-3 零新增模块级可变状态（E37 守卫）：** 搬到模块顶层的 13 个集合/表常量（§2.3 第 III 组）和 §2.3 第 III′ 组列出的文件顶层只读容器（附录 A `m3`：`FLOATS`、`SCALARS`、`TYPE_KINDS`、`EXPR_KINDS`、`ALLOWED_OPERATORS`、`BINARY_ARITH_BIT_OPS`、`INT_BYTES`、`INT_RANGES`、`SYNTH_ERROR_METHODS`；`FIX` 已是 `as const`，不用补）必须全部带 `ReadonlySet` / `ReadonlyMap` / `ReadonlyArray` / `Readonly` 类型标注或 `as const`（`state_scan.ts` 的 `declaredReadonly` 认这几种写法），**搬迁时补标注，补标注不得改变推断出的键类型**（例如 `FixCode` 仍须等于 `keyof typeof FIX`）；全模块组除 `decl_check.ts` 原有的 `typedCore`（已在 `state_reset.ts:56` 豁免）及只读容器壳 `tyWriteAudit` / `probeInvariantCheck` 外，不得出现任何模块级 `let` 或运行期可写顶层容器。
    - **怎么查：** 跑 `node tools/state_guard.ts`（E37），断言扫描项与登记项仍为 15 项（复位 12、豁免 3），0 处不一致；第 2 段加跑 `regress --full --with-cli`。
    - **查不过怎么办：** 若误引入模块级可变状态，立即迁回 `DeclCheckCtx` 对应分组；禁止在未请示用户的情况下往 `STATE_REGISTRY` 新增豁免或复位项。
 4. **FC-4 `DeclCheckCtx` 防杂物袋硬上限：** `DeclCheckCtx` 顶层只允许 `in`、`ledger`、`state`、`cache` 四个分组，叶字段总数 **≤32**（设计值 30）；单函数/单模块私有的局部状态（§2.3 第 IV 组 9 项）、编译期常量（§2.3 第 III 组 13 项）及函数回调指针一律禁止放进 `DeclCheckCtx`。
@@ -915,7 +914,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 | `M1` | §6.0（改写机制、等价性核对脚本、门禁位置）；§6 通用单段门禁第 5 条；§7 `FC-10` | 脚本名定为 `tools/decl_split.ts`（codemod）、`tools/decl_split_manifest.ts`（归属清单）、`tools/decl_split_equiv.ts`（等价性核对），第 1 段随代码提交；本步只写规格，不预先写脚本 |
 | `m1` | `index.ts` 改名 `decl_index.ts`：§3.2 表第 4 行、§3.3、§3.4、§4、§5、§6 全文同步 | 已完成；`decl_check/index` 在正文（不含附录 A 原文）为 0 处，`index.ts` 仅在说明改名处出现 |
 | `m2` | §3.2 / §3.3 / §3.4：`unprovable.ts` 拆为 `unprovable.ts`（7 项）、`probe_guard.ts`（4 项）、`member_access.ts`（2 项） | 选“拆”。在 `0caf49ce` 上用调用图验证：成员访问只向下依赖（含 `unprovable.ts` 的 `unresolvedHost`），探阶段基础设施只依赖 `synth.ts` 的 `probeType`，三者之间无环；加上新增两个文件后层序为 19 层，上行边仍只有 `call_sig → synth` |
-| `m3` | §2.3 新增第 III′ 组（10 项顶层只读容器）；§7 `FC-3` 扩到这 10 项并要求不改键类型 | `0caf49ce` 上逐项实测改写命中均为 0 |
+| `m3` | §2.3 新增第 III′ 组（9 项顶层只读容器，第 1 段更正：`FIX` 已是 `as const`，原写 10 项）；§7 `FC-3` 扩到这 9 项并要求不改键类型 | `0caf49ce` 上逐项实测改写命中均为 0 |
 | `m4` | §7 `FC-6`（保持原样、不顺手对齐）；§8.1 第 1 条（探针实测）；探针目录 `docs/tests/2026-11-19_decl_split_probes/` | 不对称可观测：`invariant need(self.v)` 在 `T: A | B` 下误报 `E0515`，`fn` / `impl` 里同样写法零诊断；本次不修，建议验收线登记台账（失败关闭的误拒，Minor） |
 | `m5` | §6 第 5 段的 `fuzz` 种子改 `20262611`（`docs` 与 `compiler` 全文无此种子） | 已完成 |
 | `m6` | §6 通用单段门禁“运行环境”；§8.1 第 2 条补一句；上面写明本步环境 | 已完成 |
