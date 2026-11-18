@@ -1,0 +1,10 @@
+struct P<A, B> { a: A, b: B }
+impl<A, B> P<A, B> {
+  @operator("+") pub fn add(self, o: P<A, B>) -> A { return o.a }
+}
+fn g<B, A>(x: P<B, A>, y: P<B, A>) -> B { return x + y }
+fn main() -> i64 {
+  val x: P<i64, bool> = P<i64, bool> { a: 5, b: true }
+  val y: P<i64, bool> = P<i64, bool> { a: 7, b: false }
+  return g(x, y)
+}

@@ -1,0 +1,6 @@
+struct W<T> { v: T }
+impl<T> W<T> {
+  @operator("+") pub fn add(self, o: W<T>) -> T { return o.v }
+}
+fn g<U>(a: W<U>, b: W<i64>) -> U { return a + b }
+fn main() -> i64 { return 0 }

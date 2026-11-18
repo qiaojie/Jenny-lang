@@ -1,0 +1,6 @@
+struct P<A, B> { a: A, b: B }
+impl<A, B> P<A, B> {
+  @operator("+") pub fn add(self, o: P<A, B>) -> A { return o.a }
+}
+fn g<B, A>(x: P<B, A>, y: P<B, A>) -> A { return x + y }
+fn main() -> i64 { return 0 }

@@ -1,0 +1,8 @@
+struct Pt { x: i64 }
+struct G<T> { v: T }
+impl<T> G<T> { @operator("[]") pub fn get(self, i: i64) -> T { return self.v } }
+fn main() -> i64 {
+  val g: G<Pt> = G<Pt> { v: Pt { x: 4 } }
+  val b: bool = g[0].x
+  return 0
+}

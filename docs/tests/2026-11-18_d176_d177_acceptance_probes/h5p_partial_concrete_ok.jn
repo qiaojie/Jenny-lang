@@ -1,0 +1,10 @@
+struct M<K, V> { k: K, v: V }
+impl<K> M<K, i64> {
+  @operator("+") pub fn add(self, o: M<K, i64>) -> K { return o.k }
+}
+fn main() -> i64 {
+  val a: M<i64, i64> = M<i64, i64> { k: 1, v: 2 }
+  val b: M<i64, i64> = M<i64, i64> { k: 8, v: 2 }
+  val c: i64 = a + b
+  return c
+}

@@ -1,0 +1,11 @@
+struct W<T> { v: T }
+struct Q<T> { v: T }
+impl<T> W<T> {
+  @operator("+") pub fn add(self, o: Q<W<T>>) -> W<T> { return o.v }
+}
+fn main() -> i64 {
+  val a: W<i64> = W<i64> { v: 1 }
+  val q: Q<W<i64>> = Q<W<i64>> { v: W<i64> { v: 9 } }
+  val c: W<i64> = a + q
+  return c.v
+}
