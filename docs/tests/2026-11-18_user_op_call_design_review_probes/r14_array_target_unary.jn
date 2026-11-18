@@ -1,0 +1,5 @@
+impl [2]i64 { @operator("-") pub fn neg(self) -> i64 { return 0 - self[0] } }
+fn main() -> i64 {
+  val a: [2]i64 = [3, 4]
+  return -a
+}
