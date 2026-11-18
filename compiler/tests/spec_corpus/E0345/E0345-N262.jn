@@ -1,0 +1,10 @@
+// case: E0345-N262
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：下标算符 `[]` 的返回类型 `-> T`：`a[0]` 得 `i64`，不能进 `bool` 绑定
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> { @operator("[]") pub fn get(self, i: T) -> T { return self.v } }
+fn f(a: W<i64>) -> bool { val c: bool = a[0]
+ return c }

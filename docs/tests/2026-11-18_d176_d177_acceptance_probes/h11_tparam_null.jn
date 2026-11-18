@@ -1,0 +1,3 @@
+trait Addable { @operator("+") fn add(self, o: Self) -> Self }
+fn f<T: Addable>(a: T) -> T { return a + null }
+fn main() -> i64 { return 0 }

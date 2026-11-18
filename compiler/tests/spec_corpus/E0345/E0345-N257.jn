@@ -1,0 +1,10 @@
+// case: E0345-N257
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：多类型形参的返回类型 `-> V`：`M<i64, bool> + M<i64, bool>` 得 `bool`，不能进 `i64` 绑定
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct M<K, V> { k: K, v: V }
+impl<K, V> M<K, V> { @operator("+") pub fn add(self, o: M<K, V>) -> V { return o.v } }
+fn f(a: M<i64, bool>, b: M<i64, bool>) -> i64 { val c: i64 = a + b
+ return c }

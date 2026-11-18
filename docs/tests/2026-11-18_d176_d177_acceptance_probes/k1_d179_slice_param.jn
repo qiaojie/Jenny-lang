@@ -1,0 +1,6 @@
+struct V2 { x: i64 }
+impl V2 {
+  @operator("+") pub fn add(self, o: []i64) -> V2 { return V2 { x: self.x + o[0] } }
+}
+fn f(a: V2, s: []i64) -> V2 { return a + s }
+fn main() -> i64 { return 0 }

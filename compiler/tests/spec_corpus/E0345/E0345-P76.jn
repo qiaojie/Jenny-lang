@@ -1,0 +1,32 @@
+// case: E0345-P76
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：泛型 `impl<T>` 的一元、下标、下标写、比较、复合赋值同实例通过（断言具体值）
+// expect: -
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> {
+  @operator("-") pub fn neg(self) -> T { return self.v }
+  @operator("[]") pub fn get(self, i: T) -> T { return i }
+  @operator("[]=") pub fn set(mut self, i: T, x: T) { }
+  @operator("==") pub fn eq(self, o: W<T>) -> bool { return true }
+}
+struct Acc { v: i64 }
+impl Acc {
+  @operator("+") pub fn add(self, o: Acc) -> Acc { return Acc { v: self.v + o.v } }
+}
+fn good() -> i64 {
+  var a: W<i64> = W { v: 7 }
+  val n: i64 = -a
+  val g: i64 = a[3]
+  a[1] = 9
+  val same: bool = a == a
+  var x: Acc = Acc { v: 1 }
+  x += Acc { v: 2 }
+  assert(n == 7)
+  assert(g == 3)
+  assert(a.v == 7)
+  assert(same)
+  assert(x.v == 3)
+  return n + g + a.v + x.v
+}

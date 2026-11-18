@@ -1,0 +1,9 @@
+// case: E0345-N266
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：比较算符 `!=` 与 `==` 共用同一提供者：`W<i64> != W<bool>`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> { @operator("==") pub fn eq(self, o: W<T>) -> bool { return true } }
+fn f(a: W<i64>, b: W<bool>) -> bool { return a != b }

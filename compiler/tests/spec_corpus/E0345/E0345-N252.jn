@@ -1,0 +1,9 @@
+// case: E0345-N252
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：算符形参是 `T?`：`W<i64> + bool`（`bool` 不能进 `i64?`）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> { @operator("+") pub fn add(self, o: T?) -> W<T> { return self } }
+fn f(a: W<i64>, b: bool) -> W<i64> { return a + b }

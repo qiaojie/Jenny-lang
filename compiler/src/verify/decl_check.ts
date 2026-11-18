@@ -1231,6 +1231,12 @@ function selectMemberProvider(
   return { prov: pick.prov, theta: pick.env };
 }
 
+/** 用户算符：声明与“按接收者实例代入签名类型”的函数（台账 D176） */
+interface UserOp {
+  readonly fn: FnDecl;
+  readonly inst: (t: TypeExpr | null) => TypeExpr | null;
+}
+
 function selectOpProvider(
   idx: DeclIndex,
   op: string,
@@ -1251,6 +1257,22 @@ function selectOpProvider(
     }
   }
   return null;
+}
+
+/**
+ * 选中的 impl 提供者按接收者实例得出的类型实参（台账 D176）：impl 形参列表顺序即注解 `implArgs` 序；目标模式没绑定到的形参保留为同名类型形参。
+ * 方法调用与用户算符（二元、一元、比较、复合赋值、`[]`、`[]=`）共用这一处，把签名里的 `impl<T>` 形参代入成接收者的实例实参。
+ */
+function implInstOf(
+  sel: { prov: ImplProvider; theta: ReadonlyMap<string, TypeExpr> },
+  span: SourceSpan,
+): { implTps: readonly TypeParam[]; implArgs: TypeExpr[] } {
+  const impl = sel.prov.entity.decl;
+  const implTps: readonly TypeParam[] = sel.prov.entity.tps.map(
+    (n) => impl.typeParams.find((tp) => tp.name === n) ?? ({ kind: "TypeParam", name: n, bounds: [], span } as TypeParam));
+  const implArgs: TypeExpr[] = implTps.map((tp) =>
+    sel.theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span } as TypeExpr));
+  return { implTps, implArgs };
 }
 
 /**
@@ -3534,12 +3556,8 @@ export function checkDeclRules(
         const sel = recvTySel !== null && recvTySel !== undefined ? selectMemberProvider(idx, c.name, recvTySel) : null;
         const m = sel?.prov.fn ?? null;
         if (sel !== null && m !== null) {
-          const impl = sel.prov.entity.decl;
-          // R8：impl 形参列表顺序即注解 implArgs 序
-          const implTps: readonly TypeParam[] = sel.prov.entity.tps.map(
-            (n) => impl.typeParams.find((tp) => tp.name === n) ?? ({ kind: "TypeParam", name: n, bounds: [], span: e.span } as TypeParam));
-          const implArgs: TypeExpr[] = implTps.map((tp) =>
-            sel.theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr));
+          // R8：impl 形参列表顺序即注解 implArgs 序（算符站点共用同一处，台账 D176）
+          const { implTps, implArgs } = implInstOf(sel, e.span);
           // R5-B11：impl 层约束在方法调用处校验——接收者实参须满足 impl 形参 bound / 类型集
           // S5b1-11（台账 D5）：与擦除、`<T: Tr>` 实参同一个校验（implBoundFailures）
           for (const f of implBoundFailures(sel.prov.entity, sel.theta, ctx.typeParams, -1, true)) {
@@ -4333,11 +4351,9 @@ export function checkDeclRules(
       } else if (seg.kind === "index") {
         if (cur.kind === "TypeName") {
           const tname = nomName(cur);
-          const getOpFn =
-            selectOpProvider(idx, "[]", 2, cur)?.prov.fn ??
-            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
-          if (getOpFn !== null && getOpFn !== undefined) {
-            cur = expandTypeAlias(substSelf(getOpFn.ret?.type ?? null, cur));
+          const getOp = userOpFor(cur, "[]", 2);
+          if (getOp !== null) {
+            cur = expandTypeAlias(getOp.inst(getOp.fn.ret?.type ?? null));
             continue;
           }
         }
@@ -5013,11 +5029,10 @@ export function checkDeclRules(
           const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
           if (ot?.kind === "TypeName") {
             const tname = nomName(ot);
-            const opFn =
-              selectOpProvider(idx, "!", 1, ot)?.prov.fn ??
-              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "!", 1) : null);
-            if (opFn !== null && opFn !== undefined) {
-              const okRet = substSelf(opFn.ret?.type ?? null, ot);
+            const uo = userOpFor(ot, "!", 1);
+            if (uo !== null) {
+              const opFn = uo.fn;
+              const okRet = uo.inst(opFn.ret?.type ?? null);
               if (opFn.ret?.error && okRet) {
                 return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
               }
@@ -5031,11 +5046,10 @@ export function checkDeclRules(
           const ot = ot0?.kind === "TypeRef" && ot0.ctor === "heap" ? ot0.inner : ot0;
           if (ot?.kind === "TypeName") {
             const tname = nomName(ot);
-            const opFn =
-              selectOpProvider(idx, e.op, 1, ot)?.prov.fn ??
-              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, e.op, 1) : null);
-            if (opFn !== null && opFn !== undefined) {
-              const okRet = substSelf(opFn.ret?.type ?? null, ot);
+            const uo = userOpFor(ot, e.op, 1);
+            if (uo !== null) {
+              const opFn = uo.fn;
+              const okRet = uo.inst(opFn.ret?.type ?? null);
               if (opFn.ret?.error && okRet) {
                 return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
               }
@@ -5062,11 +5076,10 @@ export function checkDeclRules(
         const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
         if (lt?.kind === "TypeName") {
           const tname = nomName(lt);
-          const opFn =
-            selectOpProvider(idx, e.op, 2, lt)?.prov.fn ??
-            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, e.op, 2) : null);
-          if (opFn !== null && opFn !== undefined) {
-            const okRet = substSelf(opFn.ret?.type ?? null, lt);
+          const uo = userOpFor(lt, e.op, 2);
+          if (uo !== null) {
+            const opFn = uo.fn;
+            const okRet = uo.inst(opFn.ret?.type ?? null);
             if (opFn.ret?.error && okRet) {
               return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
             }
@@ -5188,11 +5201,10 @@ export function checkDeclRules(
         const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
         if (bt?.kind === "TypeName") {
           const tname = nomName(bt);
-          const opFn =
-            selectOpProvider(idx, "[]", 2, bt)?.prov.fn ??
-            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
-          if (opFn !== null && opFn !== undefined) {
-            const okRet = substSelf(opFn.ret?.type ?? null, bt);
+          const uo = userOpFor(bt, "[]", 2);
+          if (uo !== null) {
+            const opFn = uo.fn;
+            const okRet = uo.inst(opFn.ret?.type ?? null);
             if (opFn.ret?.error && okRet) {
               return { kind: "TypeResult", ok: okRet, error: opFn.ret.error, span: e.span } as TypeExpr;
             }
@@ -7014,13 +7026,24 @@ export function checkDeclRules(
     return t0.inner;
   }
   /** 二元算符的用户提供者（形参 / 返回按签名）；内建算符与类型形参无约束算符返回 null。前奏与分派共用同一次查找 */
-  function userBinaryOp(lt: TypeExpr | null, op: string): FnDecl | null {
+  function userBinaryOp(lt: TypeExpr | null, op: string): UserOp | null {
     if (lt === null || lt.kind !== "TypeName") return null;
-    const tname = nomName(lt);
-    const lookupOp = op === "!=" ? "==" : op;
-    // P-24/R8：算符提供者按完整目标模式选（`impl W<i32>` 的 `+` 不罩 W<u8>`）
-    return selectOpProvider(idx, lookupOp, 2, lt)?.prov.fn ??
-      (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, lookupOp, 2) : null) ?? null;
+    return userOpFor(lt, op === "!=" ? "==" : op, 2);
+  }
+  /**
+   * 用户算符（二元、一元、`[]`、`[]=`、复合赋值）的统一查找（台账 D176）：P-24/R8 算符提供者按完整目标模式选（`impl W<i32>` 的 `+` 不罩 `W<u8>`），
+   * 类型形参无提供者时取 trait 约束里的算符。`inst` 把签名里的类型（形参、返回）按接收者实例代入：先代入 impl 形参 `T`（与方法调用同一个 `implInstOf`），再代入 `Self`。
+   * 各算符站点只经这一处取签名，不再各自 `substSelf`。
+   */
+  function userOpFor(recv: TypeName, op: string, arity: number): UserOp | null {
+    const sel = selectOpProvider(idx, op, arity, recv);
+    if (sel !== null) {
+      const { implTps, implArgs } = implInstOf(sel, recv.span);
+      return { fn: sel.prov.fn, inst: (t) => (t === null ? null : substSelf(implTps.length > 0 ? substTypeParams(t, implTps, implArgs) : t, recv)) };
+    }
+    const tname = nomName(recv);
+    const bound = ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, op, arity) : null;
+    return bound === null ? null : { fn: bound, inst: (t) => substSelf(t, recv) };
   }
   /**
    * 表达式是不是“围栏清单里对象的取值路径”（`v[i]`、`v.f`、`v.f[i].g`，括号在核心树里本就透明）：根是某个正在检查的围栏清单里的标识符，
@@ -7682,9 +7705,11 @@ export function checkDeclRules(
         const lt0 = synth(e.left, env);
         const rt0 = synth(e.right, env);
         const lt = valueOperand(e.left, lt0, `运算符 \`${e.op}\` 左操作数`);
-        const opFn = userBinaryOp(lt, e.op);
-        const rt = valueOperand(e.right, rt0, `运算符 \`${e.op}\` 右操作数`, opFn !== null && lt !== null ? substSelf(opFn.params[1]?.type ?? null, lt) : null);
-        checkBinaryCompat(e, lt, rt, env);
+        const uOp = userBinaryOp(lt, e.op);
+        const opFn = uOp?.fn ?? null;
+        const rt = valueOperand(e.right, rt0, `运算符 \`${e.op}\` 右操作数`, uOp !== null ? uOp.inst(opFn!.params[1]?.type ?? null) : null);
+        // 台账 D177：用户算符已由形参类型判定右操作数（下面 `check(e.right, rhsWant)`），不再进公共类型判定（`checkBinaryCompat` 的字面量侧分支会把 `null` 误拒成非数值操作数）
+        if (uOp === null) checkBinaryCompat(e, lt, rt, env);
         if (e.op === "+" && (lt?.kind === "TypeSlice" || rt?.kind === "TypeSlice")) {
           diag(E0339, `切片类型 \`[]T\` 不支持 \`+\` 拼接运算符`, e.span);
           checkRules(e.left, null, env);
@@ -7705,8 +7730,8 @@ export function checkDeclRules(
         let leftBad = false; // 左操作数已报 E0339：右操作数（移位的整数要求）不再叠报
         if (ltx?.kind === "TypeName") {
           const tname = ltName!;
-          if (opFn !== null) {
-            const rhsWant = substSelf(opFn.params[1]?.type ?? null, ltx);
+          if (uOp !== null) {
+            const rhsWant = uOp.inst(uOp.fn.params[1]?.type ?? null);
             checkRules(e.left, ltx, env);
             // 台账 D175：右操作数是算符调用的实参位（core/01 §1.4 第 1 条），按形参类型走与普通实参、复合赋值 `op=` 右值同一条兼容判定
             // （`check`）。此前只比 `TypeName` 形参（E0339 “与声明形参类型不符”），`borrow T` / `handle T` 等 `TypeRef` 形参没有任何判定
@@ -8296,11 +8321,9 @@ export function checkDeclRules(
         const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
         if (bt?.kind === "TypeName") {
           const tname = nomName(bt);
-          const opFn =
-            selectOpProvider(idx, "[]", 2, bt)?.prov.fn ??
-            (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]", 2) : null);
-          if (opFn !== null && opFn !== undefined) {
-            const idxWant = substSelf(opFn.params[1]?.type ?? null, bt);
+          const uo = userOpFor(bt, "[]", 2);
+          if (uo !== null) {
+            const idxWant = uo.inst(uo.fn.params[1]?.type ?? null);
             // S5e：用户 `[]` 算符的下标是算符调用的实参（S5 设计 §4 表第 5 类，core/01 §1.4 第 1 条），与 `[]=`（D32）同样
             // 走 check：兼容判定、定型都在这里
             check(e.index, idxWant, env, "下标算符的实参");
@@ -8710,12 +8733,10 @@ export function checkDeclRules(
             (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
           if (ct?.kind === "TypeName") {
             const tname = nomName(ct);
-            const setOpFn =
-              selectOpProvider(idx, "[]=", 3, ct)?.prov.fn ??
-              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, "[]=", 3) : null);
-            if (setOpFn !== null && setOpFn !== undefined) {
-              const idxWant = substSelf(setOpFn.params[1]?.type ?? null, ct);
-              const valWant = substSelf(setOpFn.params[2]?.type ?? null, ct);
+            const setOp = userOpFor(ct, "[]=", 3);
+            if (setOp !== null) {
+              const idxWant = setOp.inst(setOp.fn.params[1]?.type ?? null);
+              const valWant = setOp.inst(setOp.fn.params[2]?.type ?? null);
               for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               // S5b1-9（台账 D32）：[]= 重载的下标与赋值值是算符调用的实参位（core/01 §1.4 第 1 条
               // “赋值、实参”），按形参类型做兼容检查
@@ -8748,10 +8769,9 @@ export function checkDeclRules(
           const binOp = s.op.slice(0, -1);
           if (lt?.kind === "TypeName") {
             const tname = nomName(lt);
-            const opFn =
-              selectOpProvider(idx, binOp, 2, lt)?.prov.fn ??
-              (ctx.typeParams.has(tname) ? findTraitBoundOperator(tname, binOp, 2) : null);
-            if (opFn !== null && opFn !== undefined) {
+            const uo = userOpFor(lt, binOp, 2);
+            if (uo !== null) {
+              const opFn = uo.fn;
               if (opFn.params[0]?.mode === "own") {
                 diag(
                   E0211,
@@ -8759,7 +8779,7 @@ export function checkDeclRules(
                   s.span,
                 );
               }
-              const retTy = substSelf(opFn.ret?.type ?? null, lt);
+              const retTy = uo.inst(opFn.ret?.type ?? null);
               const retOk = retTy?.kind === "TypeName" && nomName(retTy) === tname && !opFn.ret?.error;
               if (!retOk) {
                 diag(
@@ -8768,7 +8788,7 @@ export function checkDeclRules(
                   s.span,
                 );
               }
-              const rhsWant = substSelf(opFn.params[1]?.type ?? null, lt);
+              const rhsWant = uo.inst(opFn.params[1]?.type ?? null);
               // S5b1-9（台账 D32）：op= 重载的右值是算符调用的实参位，按形参类型做兼容检查
               check(s.value, rhsWant ?? OPAQUE, env, "op= 右值");
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);

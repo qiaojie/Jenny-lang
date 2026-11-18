@@ -1,0 +1,9 @@
+// case: E0345-N264
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：下标写 `[]=` 的值形参 `T`：`a[1] = true`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> { @operator("[]=") pub fn set(mut self, i: T, x: T) { } }
+fn f(mut a: W<i64>) { a[1] = true }

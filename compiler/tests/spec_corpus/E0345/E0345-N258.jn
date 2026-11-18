@@ -1,0 +1,10 @@
+// case: E0345-N258
+// spec: next/01 §1.2 第 3 条、§1.5（impl 实例匹配）、core/01 §1.4 第 1 条（台账 D176 / D177）：复合赋值 `a += b`：形参 `W<T>`，`W<i64> += W<bool>`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl<T> W<T> { @operator("+") pub fn add(self, o: W<T>) -> W<T> { return self } }
+fn f(b: W<bool>) { var a: W<i64> = W { v: 1 }
+  a += b }
