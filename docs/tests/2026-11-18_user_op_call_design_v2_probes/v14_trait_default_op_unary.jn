@@ -1,0 +1,7 @@
+trait Ng { @operator("-") fn neg(self) -> i64 { return 9 } }
+struct V2 { x: i64 }
+impl Ng for V2 {}
+fn main() -> i64 {
+  val a: V2 = V2 { x: 1 }
+  return -a
+}

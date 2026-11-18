@@ -1,0 +1,9 @@
+trait Q { @operator("==") fn eq(self, o: Self) -> bool { return true } }
+struct V2 { x: i64 }
+impl Q for V2 {}
+fn main() -> i64 {
+  val a: V2 = V2 { x: 1 }
+  val b: V2 = V2 { x: 2 }
+  if a == b { return 1 }
+  return 0
+}

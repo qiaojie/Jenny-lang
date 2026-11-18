@@ -1,0 +1,10 @@
+trait Tr { fn t(self) -> i64 }
+struct W<T> { v: T }
+impl Tr for W<i64> { fn t(self) -> i64 { return self.v } }
+impl Tr for i64 { fn t(self) -> i64 { return self } }
+fn k<U: Tr>(a: U) -> i64 { return a.t() }
+fn g<T: W<i64> | i64>(a: T) -> i64 { return k(a) }
+fn main() -> i64 {
+  val a: W<i64> = W<i64> { v: 6 }
+  return g(a)
+}

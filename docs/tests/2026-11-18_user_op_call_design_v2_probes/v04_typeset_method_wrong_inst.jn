@@ -1,0 +1,9 @@
+struct W<T> { v: T }
+struct V { x: i64 }
+impl W<i64> { pub fn m(self) -> i64 { return self.v } }
+impl V { pub fn m(self) -> i64 { return self.x } }
+fn g<T: W<bool> | V>(a: T) -> i64 { return a.m() }
+fn main() -> i64 {
+  val a: W<bool> = W<bool> { v: true }
+  return g(a)
+}

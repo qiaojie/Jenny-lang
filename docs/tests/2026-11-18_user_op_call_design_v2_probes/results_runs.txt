@@ -1,0 +1,251 @@
+# 设计卡 v1 §1.3 探针在 cf6622ba 上重跑（node docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts <compiler> <file> main --unchecked）
+
+== h1_bound_unsat.jn
+CHECK accepted  
+main illtyped = ? jrt：未定义的方法 boolean.act @t.jn:5:60
+
+== h1m_bound_unsat_method.jn
+CHECK rejected E0515_TRAIT_BOUND_UNSATISFIED 
+main illtyped = ? jrt：未定义的方法 boolean.act @t.jn:5:46
+
+== b2_unary_bound_unsat.jn
+CHECK accepted  
+main illtyped = ? jrt：未定义的方法 boolean.act @t.jn:4:69
+
+== b3_index_bound_unsat.jn
+CHECK accepted  
+main illtyped = ? jrt：未定义的方法 boolean.act @t.jn:4:78
+
+== b4_compound_bound_unsat.jn
+CHECK accepted  
+main illtyped = ? jrt：未定义的方法 boolean.act @t.jn:4:85
+
+== a1_unary_wrong_inst.jn
+CHECK accepted  
+main illtyped = ? jrt：不支持的一元运算 -rec @t.jn:5:20
+
+== a2_binary_wrong_inst_ctrl.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main illtyped = ? jrt：不支持的运算 rec + rec @t.jn:5:20
+
+== k1_d179_slice_param.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 0
+
+== c1_two_impls_op.jn
+CHECK accepted  
+main pass = 2
+
+== c1m_two_impls_method.jn
+CHECK accepted  
+main pass = 2
+
+== c3_two_impls_index.jn
+CHECK accepted  
+main pass = 2
+
+# 第 1 轮评审探针（docs/tests/2026-11-18_user_op_call_design_review_probes/）在 cf6622ba 上重跑
+
+== r01_trait_default_op.jn
+CHECK rejected E0345_TYPE_MISMATCH,E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 7
+
+== r01m_trait_default_method.jn
+CHECK accepted  
+main pass = 7
+
+== r02_overlap_ops.jn
+CHECK rejected E0317_DUPLICATE_NAME 
+main pass = 1
+
+== r02m_overlap_methods.jn
+CHECK rejected E0317_DUPLICATE_NAME 
+main pass = 1
+
+== r03_method_tparam_op.jn
+CHECK accepted  
+main illtyped = ? jrt：调用实参 2 个，形参 3 个 @t.jn:2:30
+
+== r04_opassign_ret_inst.jn
+CHECK accepted  
+main illtyped = ? jrt：int 不能定型为 bool @t.jn:2:85
+
+== r04b_assign_ret_inst_ctrl.jn
+CHECK rejected E0345_TYPE_MISMATCH 
+main illtyped = ? jrt：int 不能定型为 bool @t.jn:2:85
+
+== r05_alias_unary_wrong_inst.jn
+CHECK accepted  
+main illtyped = ? jrt：不支持的一元运算 -rec @t.jn:6:15
+
+== r05b_alias_binary_wrong_inst.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main illtyped = ? jrt：不支持的运算 rec + rec @t.jn:6:15
+
+== r06_eq_wrong_inst.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main fault = ? STACK_OVERFLOW: 调用栈溢出
+
+== r07_borrow_recv_op.jn
+CHECK rejected E0345_TYPE_MISMATCH,E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 0
+
+== r07m_borrow_recv_method.jn
+CHECK accepted  
+main pass = 0
+
+== r08_typeset_generic_cand.jn
+CHECK accepted  
+main pass = 0
+
+== r08b_typeset_wrong_inst_cand.jn
+CHECK accepted  
+main pass = 0
+
+== r08c_typeset_wrong_inst_call.jn
+CHECK accepted  
+main illtyped = ? jrt：不支持的运算 rec + rec @t.jn:3:50
+
+== r08d_typeset_generic_cand_call.jn
+CHECK accepted  
+main pass = 4
+
+== r09_op_err_ret.jn
+CHECK accepted  
+main pass = 0
+
+== r10_mixed_wrong_inst.jn
+CHECK rejected E0345_TYPE_MISMATCH,E0339_UNKNOWN_MEMBER_OR_METHOD 
+main illtyped = ? jrt：不支持的运算 rec + rec @t.jn:6:19
+
+== r11_own_self_op_twice.jn
+CHECK rejected E0211_IMPLICIT_MOVE_FORBIDDEN 
+main violation = ? [READ_MOVED] 槽 a 已移交 @t.jn:8:16
+
+== r11m_own_self_method_twice.jn
+CHECK rejected E0201_USE_AFTER_OWN 
+main violation = ? [READ_MOVED] 槽 a 已移交 @t.jn:8:16
+
+== r11o_own_self_op_explicit.jn
+CHECK rejected E0201_USE_AFTER_OWN 
+main violation = ? [READ_MOVED] 槽 a 已移交 @t.jn:8:20
+
+== r11s_own_self_op_once.jn
+CHECK rejected E0211_IMPLICIT_MOVE_FORBIDDEN 
+main pass = 3
+
+== r11sm_own_self_method_once.jn
+CHECK accepted  
+main pass = 3
+
+== r12_tparam_bound_unary_neg.jn
+CHECK accepted  
+main pass = -3
+
+== r13_slice_target_op.jn
+CHECK parse E0105 
+main pass = 0
+
+== r13m_slice_target_method.jn
+CHECK parse E0105 
+main pass = 0
+
+== r14_array_target_unary.jn
+CHECK parse E0105 
+main illtyped = ? jrt：不支持的一元运算 -rec @t.jn:4:10
+
+== r14m_array_target_method.jn
+CHECK parse E0105 
+main illtyped = ? jrt：未定义的方法 rec.neg2 @t.jn:4:10
+
+# D183 自检探针（docs/tests/2026-11-18_d174_selfcheck_probes/）在 cf6622ba 上重跑
+
+== d183_unary_not_nonbool.jn
+CHECK accepted  
+main illtyped = ? jrt：不支持的一元运算 !int @t.jn:3:31
+
+# v2 修订补测探针（本目录），cf6622ba
+
+== v01_typeset_trait_filter.jn
+CHECK rejected E0515_TRAIT_BOUND_UNSATISFIED 
+main pass = 5
+
+== v02_typeset_admit_wrong_inst.jn
+CHECK accepted  
+main pass = 0
+
+== v02b_typeset_admit_ctrl.jn
+CHECK rejected E0515_TRAIT_BOUND_UNSATISFIED 
+main pass = 0
+
+== v03_typeset_satisfies_trait.jn
+CHECK rejected E0515_TRAIT_BOUND_UNSATISFIED 
+main pass = 6
+
+== v04_typeset_method_wrong_inst.jn
+CHECK accepted  
+main illtyped = ? jrt：未定义的方法 rec.m @t.jn:5:44
+
+== v05_typeset_unary_wrong_inst.jn
+CHECK accepted  
+main illtyped = ? jrt：不支持的一元运算 -rec @t.jn:3:44
+
+== v06_typeset_opassign_wrong_inst.jn
+CHECK rejected E0211_IMPLICIT_MOVE_FORBIDDEN 
+main illtyped = ? jrt：不支持的运算 rec + rec @t.jn:4:3
+
+== v07_typeset_eq_generic_cand.jn
+CHECK accepted  
+main pass = 1
+
+== v09_alias_opassign_ret.jn
+CHECK accepted  
+main illtyped = ? jrt：int 不能定型为 bool @t.jn:3:85
+
+== v10_opassign_ret_same_inst_ok.jn
+CHECK accepted  
+main pass = 9
+
+== v11_opassign_ret_alias_ok.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 8
+
+== v12_trait_default_op_override.jn
+CHECK accepted  
+main pass = 3
+
+== v13_trait_default_op_bound_unsat.jn
+CHECK rejected E0345_TYPE_MISMATCH,E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 7
+
+== v14_trait_default_op_unary.jn
+CHECK rejected E0345_TYPE_MISMATCH,E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 9
+
+== v15_trait_default_op_index.jn
+CHECK rejected E0339_UNKNOWN_MEMBER_OR_METHOD 
+main pass = 5
+
+== v16_overlap_ops_diff_names.jn
+CHECK accepted  
+main pass = 1
+
+== v17_two_trait_default_ops.jn
+CHECK accepted  
+main pass = 3
+
+== v18_trait_default_eq.jn
+CHECK accepted  
+main pass = 1
+
+== v16b_overlap_ops_diff_ret.jn
+CHECK rejected E0345_TYPE_MISMATCH 
+main illtyped = ? jrt：boolean 不能定型为 i64 @t.jn:6:3
+
+== v16c_overlap_ops_diff_ret_rev.jn
+CHECK accepted  
+main pass = 2
+
+== v19_unary_wrong_inst_into_i64.jn
+CHECK rejected E0345_TYPE_MISMATCH 
+main illtyped = ? jrt：不支持的一元运算 -rec @t.jn:5:16

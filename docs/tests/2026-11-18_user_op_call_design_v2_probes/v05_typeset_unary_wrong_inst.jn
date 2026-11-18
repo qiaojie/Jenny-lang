@@ -1,0 +1,8 @@
+struct W<T> { v: T }
+impl W<i64> { @operator("-") pub fn neg(self) -> W<i64> { return W<i64> { v: 0 - self.v } } }
+fn g<T: W<bool> | i64>(a: T) -> T { return -a }
+fn main() -> i64 {
+  val a: W<bool> = W<bool> { v: true }
+  val c: W<bool> = g(a)
+  return 0
+}
