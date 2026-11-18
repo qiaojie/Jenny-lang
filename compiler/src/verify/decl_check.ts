@@ -7605,22 +7605,29 @@ export function checkDeclRules(
     });
   }
   /**
-   * 调用实参的唯一判定处（用户算符调用统一判定设计卡 §3.9）：每个实参按形参类型走 `check`（含 `null` 进类型形参位的提示）。
-   * `params === null`：签名不可见，实参按 OPAQUE 判（不报 E0312）。
+   * 调用实参的唯一判定处（用户算符调用统一判定设计卡 §3.9）：每个实参按形参类型走 `check`。
+   * `CallExpr` 传调用节点（`null` 进类型形参位的提示需要它）；用户算符的实参位（二元右操作数、`[]` 下标、`[]=` 下标与值、`op=` 右值）
+   * 传 `call === null` 与各自的标签。`params === null`：签名不可见，实参按 OPAQUE 判（不报 E0312）。
    */
-  function checkArgs(e: Extract<Expr, { kind: "CallExpr" }>, params: readonly (TypeExpr | null)[] | null, env: Map<string, TypeExpr>): void {
-    for (const [i, a] of e.args.entries()) {
+  function checkArgs(
+    call: Extract<Expr, { kind: "CallExpr" }> | null,
+    params: readonly (TypeExpr | null)[] | null,
+    values: readonly Expr[],
+    env: Map<string, TypeExpr>,
+    labelOf: (i: number) => string = (i) => `第 ${i + 1} 个实参`,
+  ): void {
+    for (const [i, value] of values.entries()) {
       const want = params === null ? OPAQUE : params[i] ?? OPAQUE;
       // P-23：实参为 iter fn 调用时 E0349 已报——跳过相容级联
       // S5b1-5（第 5 类值位置）：实参走 check——iter 闸与 OPAQUE 自退同旧
-      const nh = nullArgTypeParamHint(e, a, i, want, env);
+      const nh = call !== null ? nullArgTypeParamHint(call, call.args[i]!, i, want, env) : null;
       if (nh !== null) {
         // 台账 D122：同码 E0345，文案与修复建议指向显式类型实参；实参仍走一次不带期望的 check 以便定型
-        diag(E0345, `第 ${i + 1} 个实参：${nh}`, a.value.span, NULL_ARG_FIX);
-        check(a.value, OPAQUE, env, `第 ${i + 1} 个实参`);
+        diag(E0345, `第 ${i + 1} 个实参：${nh}`, value.span, NULL_ARG_FIX);
+        check(value, OPAQUE, env, labelOf(i));
         continue;
       }
-      check(a.value, want, env, `第 ${i + 1} 个实参`);
+      check(value, want, env, labelOf(i));
     }
   }
 
@@ -7804,7 +7811,7 @@ export function checkDeclRules(
           checkRules(e.left, lt === null ? null : (expandTypeAlias(lt) ?? lt), env);
           // 台账 D175：右操作数是算符调用的实参位（core/01 §1.4 第 1 条），按形参类型走与普通实参、复合赋值 `op=` 右值同一条兼容判定（`check`）；
           // 台账 D177：不再进公共类型判定。命中用户算符的 BinaryExpr 不写 `inst.binop`（防线 8）
-          check(e.right, opr.params[0] ?? OPAQUE, env, "算符右操作数");
+          checkArgs(null, opr.params, [e.right], env, () => "算符右操作数");
           return;
         }
         if (opr.k === "declBad") {
@@ -8113,7 +8120,7 @@ export function checkDeclRules(
         if (sig !== null && (userCallee(e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
           diag(E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
         }
-        checkArgs(e, sig === null ? null : sig.params, env);
+        checkArgs(e, sig === null ? null : sig.params, e.args.map((a) => a.value), env);
         return;
       }
       case "ConstructExpr": {
@@ -8407,7 +8414,7 @@ export function checkDeclRules(
           if (ir.k === "user") {
             // S5e：用户 `[]` 算符的下标是算符调用的实参（S5 设计 §4 表第 5 类，core/01 §1.4 第 1 条），与 `[]=`（D32）同样
             // 走 check：兼容判定、定型都在这里
-            check(e.index, ir.params[0] ?? OPAQUE, env, "下标算符的实参");
+            checkArgs(null, ir.params, [e.index], env, () => "下标算符的实参");
             return;
           }
           if (ir.k === "declBad") {
@@ -8825,8 +8832,7 @@ export function checkDeclRules(
               for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               // S5b1-9（台账 D32）：[]= 重载的下标与赋值值是算符调用的实参位（core/01 §1.4 第 1 条
               // “赋值、实参”），按形参类型做兼容检查；`[]=` 返回 void，不读 ret
-              check(lastIdxSeg.index, sr.k === "user" ? (sr.params[0] ?? OPAQUE) : OPAQUE, env, "[]= 下标实参");
-              check(s.value, sr.k === "user" ? (sr.params[1] ?? OPAQUE) : OPAQUE, env, "[]= 赋值");
+              checkArgs(null, sr.k === "user" ? sr.params : null, [lastIdxSeg.index, s.value], env, (i) => (i === 0 ? "[]= 下标实参" : "[]= 赋值"));
               return;
             }
             const builtinIndexAssignable =
@@ -8869,7 +8875,7 @@ export function checkDeclRules(
                 );
               }
               // S5b1-9（台账 D32）：op= 重载的右值是算符调用的实参位，按形参类型做兼容检查
-              check(s.value, cr.params[0] ?? OPAQUE, env, "op= 右值");
+              checkArgs(null, cr.params, [s.value], env, () => "op= 右值");
               for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(seg.index, env);
               return;
             }
