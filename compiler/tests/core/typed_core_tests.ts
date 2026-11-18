@@ -18,7 +18,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule } from "../../src/sema/check.ts";
-import { probeInvariantCheck } from "../../src/verify/decl_check.ts";
+import { probeInvariantCheck } from "../../src/verify/decl_check/probe_guard.ts";
 import { probeBegin, probeEnd, probing } from "../../src/verify/skip_audit.ts";
 import { tyCoverageGaps } from "../../src/verify/ty_coverage.ts";
 

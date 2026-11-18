@@ -1,0 +1,280 @@
+// decl_check/member_access.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+import { type Expr, type TypeExpr } from "../../core/ast.ts";
+import { identName, nomName } from "../type_names.ts";
+import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
+import { skip } from "../skip_audit.ts";
+import { E0343, E0339 } from "./codes.ts";
+import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt } from "./type_utils.ts";
+import { pickProvider } from "./decl_index.ts";
+import { modFnOf, hostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
+import { showType } from "./ctfe.ts";
+import { hasUnresolvedTraitBound, findTraitBoundMethod } from "./bounds.ts";
+import { inferLiteralTargetType } from "./literals.ts";
+import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl } from "./call_sig.ts";
+import { synth } from "./synth.ts";
+import { unresolvedHost } from "./unprovable.ts";
+
+/** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
+export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+  // P-23：iter fn 调用的链式/宿主位由 E0349 覆盖——非值调用不再级联 E0339/E0348
+  if (iterCallInfo(dc, c.target, env) !== null) return;
+  // 模块限定调用 `io.println(…)` / `std.io.println(…)`：已装载模块里查得到的 pub 自由函数，签名由调用定型消费；未知成员 resolver 已报 E0347
+  if (modFnOf(dc, c) !== null) return;
+  const hostName0 = hostNameOf(dc, c.target);
+  if (hostName0 !== null && !(c.target.kind === "IdentExpr" && (env.has(c.target.name) || dc.in.idx.constDecls.has(identName(c.target)) || dc.state.ctx.constParams.has(c.target.name)))) {
+    if (dc.in.idx.typeSets.has(hostName0)) {
+        diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
+      return;
+    }
+    const host = resolveNominalHost(dc, hostName0);
+    if (dc.state.ctx.typeParams.has(host)) {
+      const cands = dc.state.ctx.typeParamSets.get(host);
+      if (cands !== undefined) {
+        const allHaveAssoc =
+          cands.size > 0 &&
+          candTypes(cands).every((cand) => BUILTIN_FUNCS.has(`${typeHeadName(cand)}.${c.name}`) || pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand) !== null);
+        if (!allHaveAssoc && !hasUnresolvedTraitBound(dc, host) && findTraitBoundMethod(dc, host, c.name, true) === null) {
+            diag(dc, E0339, `类型形参 \`${host}\` 的候选集或 Trait 约束未声明关联函数 \`${c.name}\``, c.span);
+        }
+        return;
+      }
+      if (!hasUnresolvedTraitBound(dc, host) && findTraitBoundMethod(dc, host, c.name, true) === null) {
+          diag(dc, E0339, `类型形参 \`${host}\` 的 Trait 约束未声明关联函数 \`${c.name}\``, c.span);
+      }
+      return;
+    }
+    if (BUILTIN_HOSTS.has(host)) {
+      if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !dc.in.idx.methods.has(`${host}.${c.name}`) && !dc.in.idx.variants.has(`${host}.${c.name}`)) {
+          diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+      }
+    } else if (dc.in.idx.structs.has(host) || dc.in.idx.enums.has(host)) {
+      // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
+      // trait 默认体提供的关联函数（`impl Mk for P {}` 之后的 `P.mk()`）是存在的成员，只是现行不开启——由调用定型按 E0348 收口，不是 E0339
+      const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
+      if (!memberVisible(dc, host, c.name) && pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) === null) {
+          diag(dc, E0339, `类型 \`${host}\` 没有关联函数或变体 \`${c.name}\``, c.span);
+      }
+    } else if (dc.in.idx.traits.has(host)) {
+      const tr = dc.in.idx.traits.get(host)!;
+      if (!tr.members.some((m) => m.kind === "FnDecl" && m.name === c.name)) {
+          diag(dc, E0339, `Trait \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+      }
+    } else if (dc.in.idx.fns.has(host)) {
+      // 函数没有成员（surface/02 §7 第 7 条第 2 款，台账 D58）：成员导入的 `println.x()`、本地 `g.x()`
+        diag(dc, E0339, `函数 \`${host}\` 没有成员 \`${c.name}\``, c.span);
+    } else {
+      // 宿主不是用户类型 / Trait：外部成员（surface/02 §7 第 7 条）、门禁内、E0347 已报三类按归因记账，归不了类的 fail-closed
+      unresolvedHost(dc, c.target, env, c.span, "关联调用宿主");
+    }
+    return;
+  }
+  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+  // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
+  if (bt0 === null) { unresolvedHost(dc, c.target, env, c.span, "方法接收者"); return; }
+  if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
+    // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；`h.touch()` 即使 `T` 有该方法也不成立，先 `h.get()?`
+    if (handleMethodSig(bt0, c.name, c.span) === null) {
+        diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq"}）`, c.span);
+    }
+    return;
+  }
+  if (bt0.kind === "TypeRef" && bt0.ctor !== "heap" && bt0.ctor !== "borrow") {
+      if (c.name === "eq" || c.name === "cmp" || c.name === "hash") {
+        diag(dc, E0339, `引用/句柄类型 \`${bt0.ctor} ${typeHeadName(bt0.inner)}\` 没有方法 \`${c.name}\``, c.span);
+    }
+    return;
+  }
+  // `borrow T`（guard）透明投射：成员查找落到 `T`（own self 方法的 E0211 归 S2.2-2）
+  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+  if (bt.kind === "TypeSlice") {
+      if (
+        !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
+        !dc.in.idx.methods.has(`[]T.${c.name}`) &&
+      !isTraitValueMethodAllowed(dc, bt0, c.name)
+      ) {
+        diag(dc, E0339, `切片类型 \`[]T\` 没有方法 \`${c.name}\``, c.span);
+    }
+      return;
+  }
+  if (bt.kind === "TypeArray") {
+      if (
+        !BUILTIN_METHODS.has(`[N]T.${c.name}`) &&
+        !dc.in.idx.methods.has(`[N]T.${c.name}`) &&
+      !isTraitValueMethodAllowed(dc, bt0, c.name)
+      ) {
+        diag(dc, E0339, `定长数组类型 \`[N]T\` 没有方法 \`${c.name}\``, c.span);
+      }
+      return;
+  }
+  if (bt.kind === "TypeTuple") {
+    if (!isTraitValueMethodAllowed(dc, bt0, c.name)) {
+      diag(dc, E0339, `元组类型没有方法 \`${c.name}\``, c.span);
+      }
+      return;
+  }
+  if (bt.kind === "TypeNullable") {
+    if (!BUILTIN_METHODS.has(`T?.${c.name}`) && !isTraitValueMethodAllowed(dc, bt0, c.name)) {
+      diag(dc, E0339, `可空类型 \`T?\` 没有方法 \`${c.name}\``, c.span);
+      }
+    return;
+  }
+  if (bt.kind === "TypeDyn") {
+    const tname = nomName(bt.target);
+    const tr = dc.in.idx.traits.get(tname);
+    if (tr !== undefined) {
+        const has = tr.members.some((m) => m.kind === "FnDecl" && m.name === c.name)
+        || c.name === "to_string"
+        || c.name === "dyn_type_id";
+        if (!has) diag(dc, E0339, `\`dyn ${tname}\` 未声明方法 \`${c.name}\``, c.span);
+      }
+    return;
+  }
+  if (bt.kind === "TypeName") {
+      const tname = nomName(bt);
+    if (tname === "<opaque>" || tname === "Self") return;
+    if (dc.state.ctx.typeParams.has(tname)) {
+      const cands = dc.state.ctx.typeParamSets.get(tname);
+      if (cands !== undefined) {
+        const allOk = cands.size > 0 && candTypes(cands).every((cand) => candidateSupportsMethod(dc, cand, c.name));
+        if (!allOk && !hasUnresolvedTraitBound(dc, tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(dc, tname, c.name, false) === null) {
+            diag(dc, E0339, `类型形参 \`${tname}\` 的候选集并非所有成员都支持方法 \`${c.name}\``, c.span);
+        }
+        return;
+      }
+      if (!hasUnresolvedTraitBound(dc, tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(dc, tname, c.name, false) === null) {
+          diag(dc, E0339, `类型形参 \`${tname}\` 的 Trait 约束未声明方法 \`${c.name}\``, c.span);
+      }
+      return;
+    }
+    if (BUILTIN_HOSTS.has(tname)) {
+      const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
+        || dc.in.idx.methods.has(`${tname}.${c.name}`)
+        || isTraitValueMethodAllowed(dc, bt0, c.name)
+        || errorSynthMethod(dc, tname, c.name) !== undefined;
+        if (!ok) diag(dc, E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
+      return;
+    }
+    if (dc.in.idx.structs.has(tname) || dc.in.idx.enums.has(tname)) {
+      if (
+        (c.name === "hash" || c.name === "eq" || c.name === "cmp") &&
+        !dc.in.idx.methods.has(`${tname}.${c.name}`) &&
+        !isTraitValueMethodAllowed(dc, bt0, c.name)
+        ) {
+        diag(dc, E0339, `类型 \`${tname}\` 未实现或已被抑制 \`${c.name}\` 方法`, c.span);
+      } else if (
+        !memberVisible(dc, tname, c.name) &&
+        !isTraitValueMethodAllowed(dc, bt0, c.name) &&
+        errorSynthMethod(dc, tname, c.name) === undefined &&
+        pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null
+      ) {
+        // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的方法 / 字段（字段里的函数值与方法共享成员命名空间，
+        // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 pickProvider；
+        // 错误类型的合成方法族经 errorSynthMethod（台账 D68：此前错误类型落到下面的外部成员分支）
+        diag(dc, E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
+      }
+    } else {
+      // 其余具名类型：蓝图不可用模块上的外部类型、`<ext_opaque>` 是 surface/02 §7 第 7 条外部成员，不判成员；
+      // 不是外部类型却走到这里（本地或已装载模块上的类型没有并进成员查找）是能力缺口，记 capability 让 E34 看见（台账 D68、决策 R4b）
+      skip("E0339", isExternalType(dc, bt) ? "external" : "capability", siteOf(c.span));
+    }
+  }
+};
+
+/** E0339：非调用位字段访问存在性核查（仅当宿主为已知内建或无委托声明的同域结构体时检查） */
+export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "FieldExpr" | "OptChainExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
+  // 模块限定路径（D48）：成员那一节点本身由 resolver 按蓝图解析过；类型成员之后的一段与本地类型同判（宿主经 hostNameOf）
+  const e = e0;
+  if (dc.in.declRefs.get(e0)?.rest.length === 0) return;
+  // P-23：iter fn 调用的链式位由 E0349 覆盖——非值调用不再级联 E0339
+  if (iterCallInfo(dc, e.target, env) !== null) return;
+  const hostName0 = e.kind === "FieldExpr" ? hostNameOf(dc, e.target) : null;
+    if (e.kind === "FieldExpr" && hostName0 !== null && !(e.target.kind === "IdentExpr" && (env.has(e.target.name) || dc.in.idx.constDecls.has(identName(e.target)) || dc.state.ctx.constParams.has(e.target.name)))) {
+    if (dc.in.idx.typeSets.has(hostName0)) {
+        diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
+      return;
+    }
+    const host = resolveNominalHost(dc, hostName0);
+    if (dc.state.ctx.typeParams.has(host)) {
+      const cands = dc.state.ctx.typeParamSets.get(host);
+      if (cands !== undefined && cands.size > 0) {
+        const allHaveConst = candTypes(cands).every(
+          (cand) => BUILTIN_CONST_MAP[`${typeHeadName(cand)}.${e.name}`] !== undefined || candConstDecl(dc, cand, e.name) !== null,
+        );
+        if (!allHaveConst) {
+            diag(dc, E0339, `类型形参 \`${host}\` 的候选集并非所有成员都具有关联常量 \`${e.name}\``, e.span);
+        }
+        return;
+      }
+        diag(dc, E0339, `类型形参 \`${host}\` 没有关联常量或变体 \`${e.name}\``, e.span);
+      return;
+    }
+    if (SCALARS.has(host)) {
+        if (BUILTIN_CONST_MAP[`${host}.${e.name}`] === undefined && !dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
+          diag(dc, E0339, `标量类型 \`${host}\` 没有关联常量 \`${e.name}\``, e.span);
+      }
+      return;
+    }
+    if (dc.in.idx.structs.has(host)) {
+      if (!dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
+          diag(dc, E0339, `结构体类型 \`${host}\` 没有关联常量 \`${e.name}\``, e.span);
+      }
+      return;
+    }
+    if (dc.in.idx.enums.has(host)) {
+      if (!dc.in.idx.variants.has(`${host}.${e.name}`) && !dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
+          diag(dc, E0339, `枚举或错误类型 \`${host}\` 没有变体 \`${e.name}\``, e.span);
+      }
+      return;
+    }
+    if (OPAQUE_BUILTIN_STRUCTS.has(host) || host === "str" || host === "literal") {
+      if (!dc.in.idx.constDecls.has(`${host}.${e.name}`)) {
+          diag(dc, E0339, `内建类型 \`${host}\` 没有关联常量或字段 \`${e.name}\``, e.span);
+      }
+      return;
+    }
+  }
+  // D50：`p?.zz` 的成员存在性与 `p.zz` 同判——可空接收者先剥掉 `?`（`T?` 是接收者的可空包，成员属于 `T`）
+  const bt00 = expandTypeAlias(dc, synth(dc, e.target, env));
+    const bt0 = e.kind === "OptChainExpr" && bt00?.kind === "TypeNullable" ? expandTypeAlias(dc, bt00.inner) : bt00;
+  if (bt0 === null) { unresolvedHost(dc, e.target, env, e.span, "字段访问接收者"); return; }
+  if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
+      diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
+    return;
+    }
+  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+  if (bt.kind === "TypeName") {
+    const tname = nomName(bt);
+    if (tname === "<opaque>" || tname === "Self") return;
+    if (dc.state.ctx.typeParams.has(tname)) {
+      const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(tname));
+      if (cands !== undefined && cands.size > 0) {
+        const allHaveField = [...cands].every((cand) => {
+          const st = dc.in.idx.structs.get(cand);
+          return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
+        });
+        if (allHaveField) return;
+        }
+        diag(dc, E0339, `类型形参 \`${tname}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+      return;
+    }
+    if (tname === "Range" || tname === "RangeInclusive") {
+      if (e.name !== "start" && e.name !== "end") {
+          diag(dc, E0339, `\`${tname}\` 没有字段 \`${e.name}\``, e.span);
+      }
+      return;
+    }
+    if (BUILTIN_HOSTS.has(tname)) {
+        diag(dc, E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
+    } else if (dc.in.idx.structs.has(tname) || dc.in.idx.enums.has(tname)) {
+      // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
+      if (!memberVisible(dc, tname, e.name) && pickProvider(dc.in.idx, { kind: "member", name: e.name }, bt) === null) {
+          diag(dc, E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
+      }
+    } else if (!isExternalType(dc, bt)) {
+      // 不是外部成员（名字解析已指到声明、索引里却没有它，或丢了身份）：不放行（失败关闭，设计 §5.1 第 5 条）
+      unresolvedHost(dc, e.target, env, e.span, "字段访问接收者");
+      } else {
+      skip("E0339", "external", siteOf(e.span)); // 外部类型（蓝图不可用）：surface/02 §7 第 7 条
+    }
+  }
+};

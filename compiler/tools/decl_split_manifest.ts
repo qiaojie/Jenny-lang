@@ -490,3 +490,6 @@ export const FACTORY_MAINS: Readonly<Record<number, readonly number[]>> = { 2: [
 
 /** 与 dc 同名的既有局部变量：codemod 在所有搬迁 / 余下的代码里改名为 dcast（等价性核对在旧侧做同样改名后再比较） */
 export const RENAME_LOCAL: Readonly<Record<string, string>> = { dc: "dcast" };
+
+/** 唯一允许的“上行” import（设计卡 §3.4：函数声明提升的互递归对，加载期零求值） */
+export const ALLOWED_UPWARD: readonly (readonly [string, string])[] = [["decl_check/call_sig.ts", "decl_check/synth.ts"]];

@@ -9,7 +9,7 @@
 import ts from "typescript";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALIASES, ANNOTATE, ASSIGN, FACTORY_MAINS, MODULE_LAYER, MODULE_SEGMENT, RECIPES, SHARED } from "./decl_split_manifest.ts";
+import { ALIASES, ALLOWED_UPWARD, ANNOTATE, ASSIGN, FACTORY_MAINS, MODULE_LAYER, MODULE_SEGMENT, RECIPES, SHARED } from "./decl_split_manifest.ts";
 
 const ENTRY = "src/verify/decl_check.ts";
 const DIR = "src/verify/decl_check";
@@ -68,6 +68,7 @@ for (const it of items) {
   if (m !== undefined) { it.module = m; it.effSeg = it.scope === "inner" ? Math.max(MODULE_SEGMENT[m], 2) : MODULE_SEGMENT[m]; }
 }
 const layerOf = (m: string): number => MODULE_LAYER.indexOf(m);
+const upwardOk = (from: string, to: string): boolean => ALLOWED_UPWARD.some(([a, b]) => a === from && b === to);
 
 // ---- 本段要搬的条目 ----
 const recipes = RECIPES[seg] ?? [];
@@ -314,7 +315,7 @@ const noteRefs = (m: string, an: Analysis, self: Set<Item>, ignoreParams = false
       // 入口里早先落地的模块的 import：对新文件来说是同目录兄弟（或自己）
       const om = "decl_check/" + mm[1] + ".ts";
       if (om === m) continue;
-      if (layerOf(om) > layerOf(m)) { problems.push("上行 import：" + m + " → " + om + "（" + specText(s) + "）"); continue; }
+      if (layerOf(om) > layerOf(m) && !upwardOk(m, om)) { problems.push("上行 import：" + m + " → " + om + "（" + specText(s) + "）"); continue; }
       const per = b.internal.get(om) ?? b.internal.set(om, new Map()).get(om)!;
       per.set(specText(s), specTypeOnly(s));
       continue;
@@ -326,7 +327,7 @@ const noteRefs = (m: string, an: Analysis, self: Set<Item>, ignoreParams = false
     if (o.module === undefined) { problems.push(m + " 引用了清单里没有的 " + o.name + "（" + o.scope + "）"); continue; }
     if (o.module === m) continue;
     if (o.module === "decl_check.ts" || (o.effSeg ?? 99) > seg) { problems.push("上行引用：" + m + " 引用了尚未落地的 " + o.name + "（" + o.module + "，第 " + o.effSeg + " 段）"); continue; }
-    if (layerOf(o.module) > layerOf(m)) { problems.push("上行 import：" + m + " → " + o.module + "（" + o.name + "）"); continue; }
+    if (layerOf(o.module) > layerOf(m) && !upwardOk(m, o.module)) { problems.push("上行 import：" + m + " → " + o.module + "（" + o.name + "）"); continue; }
     const per = b.internal.get(o.module) ?? b.internal.set(o.module, new Map()).get(o.module)!;
     per.set(o.name, o.kind === "type");
   }

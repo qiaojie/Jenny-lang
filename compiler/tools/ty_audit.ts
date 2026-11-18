@@ -29,7 +29,7 @@ import type { CoreType } from "../src/core/types.ts";
 import type { ModuleFile } from "../src/frontend/surface_ast.ts";
 import { resolveModule, type PathKind } from "../src/resolve/resolver.ts";
 import type { BcExpr } from "../src/verify/borrow_cfg/ir.ts";
-import { tyWriteAudit } from "../src/verify/decl_check.ts";
+import { tyWriteAudit } from "../src/verify/decl_check/synth.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");
