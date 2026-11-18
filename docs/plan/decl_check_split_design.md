@@ -5,7 +5,7 @@
 - **分支与基准提交：** 分支 `decl-split`，起点 `7a426fc5`（接在 `fix-1118` 三单验收提交 `e97a8c34` 之后，`git diff --stat e97a8c34 HEAD -- compiler` 为空）。**本卡全部 `文件:行号` 与实测输出均取自 `e97a8c34`（= `7a426fc5` 的 `compiler/` 树）**
 - **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4.1 第 4、7 条（补丁指标与真结构方案判据）、§4.2（结构设计卡四项必含内容）、§5 G4、§6 第 8 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1、§2、§5；[`lessons.md`](../rules/lessons.md) 第 13 条；[`git_commit.md`](../rules/git_commit.md) §2
 - **状态：** v1 草案；第 1 轮评审（`claude-acceptance`，附录 A）结论：**小修后通过**（1 项 `M`、6 项 `m`，补写后由验收线定点核对）
-- **待裁定：** §8 的 `R1`～`R4`（待评审与用户裁定）
+- **用户裁定：** §8.2 的 `R1`～`R4` 用户 2026-11-19 均按建议取 A；附录 A 的补写交实施方 `claude-code` 作为编码第 0 步（[`T-20261119-decl-check-split-impl`](../handoff/T-20261119-decl-check-split-impl.md)）
 
 ---
 
