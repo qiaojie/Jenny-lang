@@ -2340,4 +2340,18 @@ fn t2() -> i64 {
   assert.equal(call(ld, "t2"), 4n, "枚举宿主：guard 载荷在条件为真之后释放");
 });
 
+test("D178：差分工具对内存里的配对单元（变异体）也报 E0114——只改 .jn 签名的变异体不再被记成“检查器接受、jrt illtyped”的假健全性缺陷", () => {
+  const jni = "```jenny_decl\nmodule case\n\npub fn pick<T: Eq>(a: T, b: T) -> bool\n```\n";
+  const mk = (sig: string): ReturnType<typeof checkerVerdict> => checkerVerdict({
+    id: "mem",
+    corpus: "spec_corpus",
+    files: [{ name: "case.jni", text: jni }, { name: "case.jn", text: `module case\npub fn pick<T: Eq>(${sig}) -> bool { return a == b }\n` }],
+    knownGap: false,
+  });
+  assert.deepEqual(mk("a: T, b: T").codes, [], "签名一致：接受");
+  const bad = mk("a: T, b: borrow(mut) T");
+  assert.equal(bad.verdict, "rejected");
+  assert.ok(bad.codes.includes("E0114"), `应报 E0114：${bad.codes.join(",")}`);
+});
+
 console.log(`\n${passed} passed`);
