@@ -1,0 +1,30 @@
+// case: E0202-N66
+// spec: P-28 `*expr`（显式顶层解引用，用户 2026-11-13 拍板，附录 C；core/02 §2.3、§2.5、§3.1 第 7 条、§3.5）：提案 §3.2.1 窄化行：窄化期内 `heap? Node` 上 `*p = rhs` 被窄化锁拦住，报 E0202（可变访问请用 `if p is some(own q)` 取盒）
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Inner { v: i64 }
+struct Node { x: i64, s: String, inner: Inner }
+struct UNode { v: Vec<i64> }
+impl Node {
+  fn get_x(self) -> i64 { return self.x }
+  fn set_x(mut self, v: i64) { self.x = v }
+  fn view_s(self) -> str { return self.s.as_str() }
+  fn reset_s(mut self) { self.s = String.from_str("reallocated") }
+}
+fn mk_node(x: i64) -> Node { return Node { x: x, s: String.from_str("abc"), inner: Inner { v: 1 } } }
+fn mk_u() -> UNode {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return UNode { v: own v }
+}
+fn read_node(n: Node) -> i64 { return n.x }
+fn mut_node(mut n: Node) { n.x += 1 }
+fn sink_node(own n: Node) -> i64 { return n.x }
+fn head_str(n: Node) -> str { return n.s.as_str() }
+fn take_u(u: UNode) -> i64 { return u.v.len() }
+fn sink_u(own u: UNode) -> i64 { return u.v.len() }
+fn bad(mut p: heap? Node) {
+  if p != null { *p = mk_node(2) }
+}

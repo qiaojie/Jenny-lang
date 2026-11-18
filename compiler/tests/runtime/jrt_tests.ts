@@ -308,6 +308,24 @@ test("覆写三步：先写入新值、后析构旧值；旧值钩子运行时�
   assert.deepEqual(rt.leaks(), []);
 });
 
+test("P-28：*p = rhs 经 derefPlace 写盒内容——先写入新值、后析构旧值（钩子运行时盒里已是新值），盒本身不变；own *p 拆盒释放堆壳、p 置 Moved", () => {
+  const rt = new Runtime();
+  rt.enter();
+  let seen: unknown = null;
+  let b: ReturnType<typeof rt.box> | null = null;
+  rt.defineType("T", { fields: ["n"], hook: () => (seen = rt.field(rt.deref(b as ReturnType<typeof rt.box>, S), "n", S)) });
+  b = rt.box("T", rt.rec("T", { n: 1n }, S), S);
+  const p = rt.decl("p", b, true, S);
+  rt.lwrite(rt.derefPlace(rt.place(p, S), S), rt.rec("T", { n: 2n }, S), S);
+  assert.equal(seen, 2n, "旧值钩子运行时，盒内必须已是新值（先写后析构）");
+  assert.equal(rt.read(p, S), b, "盒本身（地址）不变");
+  const out = rt.takeDeref(rt.place(p, S), S);
+  assert.equal(rt.field(out, "n", S), 2n);
+  expectViolation("UAF", () => rt.deref(b, S));
+  expectViolation("READ_MOVED", () => rt.read(p, S));
+  rt.exit(S);
+});
+
 test("drop x 提前析构，出口不再重复", () => {
   const rt = new Runtime();
   rt.enter();
