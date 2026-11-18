@@ -4,7 +4,7 @@
 - **起草 / 评审：** `antigravity` 起草 v1；交 `claude-acceptance` 对照 `HEAD` 独立评审（[实施 SOP](../rules/implementation_sop.md) §4.2）
 - **分支与基准提交：** 分支 `decl-split`，起点 `7a426fc5`（接在 `fix-1118` 三单验收提交 `e97a8c34` 之后，`git diff --stat e97a8c34 HEAD -- compiler` 为空）。**本卡全部 `文件:行号` 与实测输出均取自 `e97a8c34`（= `7a426fc5` 的 `compiler/` 树）**
 - **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4.1 第 4、7 条（补丁指标与真结构方案判据）、§4.2（结构设计卡四项必含内容）、§5 G4、§6 第 8 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1、§2、§5；[`lessons.md`](../rules/lessons.md) 第 13 条；[`git_commit.md`](../rules/git_commit.md) §2
-- **状态：** 🔎 v1 草案，自检通过，待独立评审
+- **状态：** v1 草案；第 1 轮评审（`claude-acceptance`，附录 A）结论：**小修后通过**（1 项 `M`、6 项 `m`，补写后由验收线定点核对）
 - **待裁定：** §8 的 `R1`～`R4`（待评审与用户裁定）
 
 ---
@@ -782,3 +782,51 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 | **`R2`** | 上下文对象 `DeclCheckCtx` 的形态 | **A（推荐）：** 单根 `interface DeclCheckCtx`，内分 `{ in, ledger, state, cache }` 四个只读子对象（总叶字段 ≤32，不用 `class private` 字段）。<br/>**B：** 单层扁平对象（30 个字段直接平铺在 `dc` 顶层）。<br/>**C：** 不建根对象，按子系统把 `(inCtx, ledger, state)` 作为多个独立形参在 200+ 个函数间传递。 | **建议 A**：单参 `dc` 保持函数签名精简；四分组把“只读输入 / 受 `probeGuard` 审计的效应账本 / 栈式状态 / 幂等缓存”在类型层隔离，既防杂物袋化，又保持 `patch_census` 的 `K = 0`。 |
 | **`R3`** | 是否在第 1 段同步扩展 `docs/tests/patch_census.py` 扫描 `verify/decl_check/*.ts` | **A（推荐）：** 第 1 段同批修改 `patch_census.py`，当 `src/verify/decl_check/` 存在时自动将其下全部 `.ts` 纳入统计。<br/>**B：** 不改 `patch_census.py`。 | **建议 A**：不改会导致搬出代码脱离补丁普查视野、统计失真；改后每段 `**合计**` 行可直接作为 `S/T/R/W/K/G` 零增量守恒门禁。 |
 | **`R4`** | 编码任务的分段提交粒度 | **A（推荐）：** 按 §6 分 **5 段**提交（顶层 → 上下文+CTFE/约束 → 字面量/兼容/算符 → 调用/定型/可证性/模式 → 核对核心/声明规则/架构图纸），每段独立过 `impact_scan` 零差异与 `regress`。<br/>**B：** 合并为 **3 段**提交（第 1 段顶层、第 2 段上下文+下中层、第 3 段定型+核对+收尾）。 | **建议 A**：每段搬迁约 1,100～2,600 行，单批 diff 聚焦、评审成本低，且符合 SOP §6 第 8 条按子段跨会话交接的节奏。 |
+
+
+---
+
+## 附录 A：第 1 轮评审（`claude-acceptance`，2026-11-18）
+
+- **评审基准：** 分支 `decl-split` = `4735f696`。设计卡 `85018f35`、日志 `0e5db058`；`compiler/` 与 `e97a8c34` 相同。核对在 `git archive e97a8c34` 导出副本上进行，环境为 Linux。
+
+### A.0 结论：**小修后通过**
+
+方向、结构判断和现状断言都成立，可以作为编码依据。只有 1 项 `M`：需要补“机械等价”的验证手段与改写机制。另有 6 项 `m`。都是补写内容，不改结构。修完由验收线定点核对，不再开第 2 轮全面评审。
+
+**核对结果（全部实测）：**
+
+| 项 | 结果 |
+| :--- | :--- |
+| §1.2 计数脚本 | 在导出副本上重跑，输出与卡中**逐字相同**（`:1586-9800`，8,215 行，255 个定义） |
+| §2.1 闭包审计脚本（54 项） | 在导出副本上重跑，55 行输出与卡中**逐字相同** |
+| `synth` → `check` 无反向边（§3.1） | 在 `:4553`～`:5990`（`synth` 侧全部函数）中 `grep` 调用 `check` / `checkRules` / `checkRulesAt` / `stmtCheck` / `checkArgs` / `checkNode` / `checkIndexExpr` 的语句，**0 处**。断言属实 |
+| 卡中引用的规则与工具位置 | SOP §6 第 8 条、`git_commit.md` §2、架构图纸 §5“坑 7”、`patch_census.py` 的 `FILES` 与 `FIELD`（K 列）、`state_scan.ts` 的 `declaredReadonly`、`state_reset.ts:56` 都存在，内容与卡中说法一致 |
+| §4.1 导出符号消费点 | 与 `git grep` 结果一致；58 个诊断码常量在外部无引用 |
+| 文件顶层容器 | 顶层的 `FLOATS`、`SCALARS`、`TYPE_KINDS`、`EXPR_KINDS`、`ALLOWED_OPERATORS`、`BINARY_ARITH_BIT_OPS`、`INT_BYTES`、`INT_RANGES`、`FIX` 全文没有任何改写（`.add` / `.set` / 下标赋值为 0），确属只读常量；但它们的类型标注不是 `Readonly*`，见 `m3` |
+| 真结构方案（SOP §4.1 第 7 条） | 成立：按职责拆分；共享状态收进一个分组的上下文对象；禁止转发层、重复定义和桥接，且有 `grep` / AST 判据；跨文件互递归只剩 `sigOf` ↔ `synth` 一对，并说明了初始化安全 |
+
+### A.1 意见
+
+| 编号 | 意见 | 依据 |
+| :--- | :--- | :--- |
+| `M1` | **补“机械等价”的验证手段与改写机制。** 函数搬出闭包后，每个都要显式接收 `dc`。实测 `checkDeclRules` 内 210 个内部函数约有 **1,883 处调用点**，第 2 段还要把 29 项共享绑定一次改成 `dc.*`。门禁 `impact_scan` 和 `regress` 只能证明“语料上的诊断不变”，没有语料覆盖的路径若改错了逻辑，它们看不出来；验收线也无法逐行审几千行搬迁。v2 要写明三件事：(a) 改写怎么做：用脚本或 codemod（建议基于 TypeScript AST，与 §2.1 的审计脚本同一套），不手改；(b) **每段附一个等价性核对脚本**：对每个搬迁的函数，把新旧函数体规范化（去掉允许的改写：闭包变量 → `dc.字段`、新增的 `dc` 形参与实参、`import` 头）后逐字比较，输出“相同 N / 不同 0”，不同的逐条列出并说明；(c) 把这个脚本列进 §6 的通用单段门禁和 §7 的防线清单 | 调用点数为验收线在导出副本上按函数名计数；SOP §4.2“设计卡必须有……防线清单” |
+| `m1` | 模块名 `decl_check/index.ts` 容易被误认为目录的聚合出口（barrel），而本卡又明令禁止转发层。建议改名，例如 `decl_index.ts` | — |
+| `m2` | `unprovable.ts` 同时装了 `checkMethodOrAssocCall`、`checkFieldAccess`（成员访问判定）和 `probeGuard` / `probeExprs`（探阶段基础设施），职责混杂。建议拆为成员访问与探阶段两组，或在 §3.2 写明合在一起的理由 | §3.3 `unprovable.ts` 一行 |
+| `m3` | 文件顶层的 `FLOATS`、`SCALARS` 等 `new Set` / `Record` 常量没有 `Readonly*` 标注（见 A.0 表）。§2.1 的审计脚本按启发式只收了 3 项顶层状态，这些容器没进清单。它们确实从不被改写，但搬到新模块时，FC-3 应同样要求补 `ReadonlySet` / `Readonly` 标注，并在 §2.3 第 III 组列出它们的归属 | 验收线 `grep` |
+| `m4` | §8.1 第 1 条（`StructDecl` 不变式检查只切换 `ctx`、不切换 `activeCandidateSets`）目前是读代码得出的推断，没有探针。编码第 2 段把它们都并进 `dc.state` 时容易被“顺手对齐”，所以要在 FC-6 里写明“保持原样不对齐”，并补一个探针确认现状，作为后续台账依据 | 交接单：“发现的问题只登记” |
+| `m5` | §6 第 5 段的 `fuzz --seed 20261118` 是用过的种子，换一个新种子 | — |
+| `m6` | 起草环境是 Windows（§8.1 第 2 条提到的 `F:\`），`state_scan` 在 Windows 下会扫出 0 项。要写明**编码阶段的门禁必须在 Linux 环境跑**，否则 E37 形同虚设 | §8.1 第 2 条 |
+
+### A.2 待裁定 `R1`～`R4`
+
+都同意卡中的建议 A：
+
+- `R1`：`call_sig.ts` 与 `synth.ts` 拆开，`check` 与 `stmtCheck` 合在一处；
+- `R2`：四分组单根上下文对象；
+- `R3`：第 1 段同批扩展 `patch_census.py`；
+- `R4`：分 5 段提交。
+
+### A.3 流程备注
+
+本分支上验收线的提交 `b7145cf4`（MEMORY 修正）被改写成了 `4735f696`：内容相同，但哈希变了，说明起草方对分支做过变基。今后不要改写其他线已经提交的历史，需要整理时先告诉用户。
