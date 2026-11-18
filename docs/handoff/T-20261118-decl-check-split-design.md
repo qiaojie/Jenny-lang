@@ -88,3 +88,16 @@
 
 1. 建任务日志 `docs/log/tasks/T-20261118-decl-check-split-design.md`，在本文末写“完成情况汇总”，提交带 `[antigravity]` 前缀和 `Agent: antigravity`、`Task: T-20261118-decl-check-split-design` 标记；不推送。
 2. 状态只写到“自检通过，待独立评审”，告诉用户结果，下一步交 `claude-acceptance` 评审。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立评审
+- **Agent 和时间：** antigravity，2026-11-18
+- **结果：** 完成结构设计卡 [`docs/plan/decl_check_split_design.md`](../plan/decl_check_split_design.md) v1 起草：基于 TypeScript `TypeChecker` 完成全部 54 项闭包/顶层绑定读写与变异清查（附可复现脚本与 55 行原样输出），设计四分组显式上下文 `DeclCheckCtx`（叶字段上限 ≤32）；经 Tarjan SCC 实测确认 `synth → check` 无反向边，给出 `verify/decl_check/` 下 16 个子模块 + 薄入口 `verify/decl_check.ts` 划分（仅 `call_sig.ts ↔ synth.ts` 一对互递归，其余严格 DAG）、零 re-export 导出迁移表、`patch_census.py` 逐文件模拟与 5 段零差异实施计划、FC-1～FC-9 失败关闭防线及待裁定项 `R1`～`R4`。
+- **提交：** 设计卡 `85018f35`（及紧随的 `docs(tasks)` 日志与汇总提交）。
+- **验证：** `git diff --stat e97a8c34 HEAD -- compiler` 为空；设计卡内全部命令输出与 `closure_audit.ts`（`tsc --strict` 0 错误）实跑逐字节比对一致；基线 `check_perf_guard` 3/3 通过（`0.40s / 0.65s / 1.38s`）。
+- **没做 / 遗留：** 按任务边界未改任何代码或工具；顺带发现 2 项（`:9422` `StructDecl` 不变式未同步 `activeCandidateSets`、`state_scan.ts:153` 原生 Windows 路径斜杠差异）已记入设计卡 §8.1 供验收线核实；`R1`～`R4` 待评审与用户裁定。
+- **下一步：** 交 `claude-acceptance` 对照 `HEAD` 评审设计卡，并请用户裁定 `R1`～`R4`。
+- **任务日志：** [`docs/log/tasks/T-20261118-decl-check-split-design.md`](../log/tasks/T-20261118-decl-check-split-design.md)
