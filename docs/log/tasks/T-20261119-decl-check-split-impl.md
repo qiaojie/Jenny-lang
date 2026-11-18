@@ -4,7 +4,7 @@
 - **交接单：** [`T-20261119-decl-check-split-impl`](../../handoff/T-20261119-decl-check-split-impl.md)；**设计卡：** [`decl_check_split_design.md`](../../plan/decl_check_split_design.md) v1 + 附录 A（补写后见附录 B）。
 - **环境（附录 A `m6`）：** `Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`。
 - **修法性质：** 纯结构重构，行为完全不变；不改诊断码、文案或规则。
-- **状态：** 第 0 步已由验收线核对通过（用户 2026-11-19 “已验收”）；第 1 段完成（提交 `5e326818`），**待验收线核对 codemod 与等价性脚本在真实搬迁上的效果**；第 2～5 段未开始。
+- **状态：** 第 0 步已由验收线核对通过（用户 2026-11-19 “已验收”）；第 1 段完成（提交 `5e326818`），**待验收线核对 codemod 与等价性脚本在真实搬迁上的效果**；第 2 段完成（提交 `987ea1a1`），第 3～5 段未开始。
 
 ## 第 0 步：补写设计卡、换基准重测（只改文档）
 
@@ -60,3 +60,50 @@
 3. 脚本在真实搬迁上的效果：`plan` / `apply` 一次成型，`tsc` 红的 14 条里只有“手改”与“清单修正”两类，没有搬迁逻辑错误；入口 import 回灌与目标模块 import 头都是脚本生成。
 
 第 1 段做完，**按交接单在此停下**，等验收线核对 codemod 与等价性脚本后再做第 2 段。
+
+## 第 2 段：DeclCheckCtx 与闭包内符号搬出（提交 `987ea1a1`；起点 `0857207e`）
+
+- **环境：** `Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`。`PREV` = `0857207e` 的 `git archive`，`CUR` = 工作树的导出副本。
+- **做了什么：**
+  - **codemod 扩展：** `tools/decl_split.ts` 加闭包内部符号搬迁、`dc` 改写（共享绑定 → `dc.<分组>.<字段>`、需要 `dc` 的调用加首位实参、签名加首位形参）、配方入口函数、`createDeclCheckCtx` 生成；`decl_split_manifest.ts` 加 `MODULE_LAYER`、`SHARED`（30 个叶字段）、`ALIASES`、`RENAME_LOCAL`、`RECIPES`、`FACTORY_MAINS`。
+  - **搬迁：** `node tools/decl_split.ts apply --segment 2` 搬 98 条声明 + 4 个配方入口（`checkAliasCycles`、`initCtfe`、`checkErrorDeclsAndTypeTree`、`checkConstDecls`）+ 工厂：`context.ts`（46 条 + 接口 + 工厂，672 行）、`ctfe.ts`（20 条，707 行）、`bounds.ts`（23 条，853 行）、`type_utils.ts`（+13 条，563 行）、`codes.ts`（+`NULL_ARG_FIX`，201 行）。入口 `decl_check.ts` 8,978 → 6,936 行，闭包 `checkDeclRules` 6,361 行。
+  - **共享绑定：** 30 个叶字段（`in` 13、`ledger` 9、`state` 6、`cache` 2）一次切到 `dc.*`，闭包里不留任何镜像变量：`checkDeclRules` 函数体 `let` 声明数 **0**（`FC-2`），唯一的状态容器是 `const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels)`。
+- **先红 / 后绿：** `plan` 先列清单；`apply` 在工作副本上迭代到 `tsc` 0 错误，再在真实树上跑一次。中间暴露并处理的问题（都是脚本或清单的问题，不是搬迁逻辑错误）：非调用引用 `tyNoteKey` 等被误报（脚本把根语句内部的局部形参当成对条目的引用）、`generics` / `seen` 没有归属（改为配方内部定义）、`context.ts` 缺类型 import（补清单）、同目录兄弟 import 被当成外部 import 导致自引用（改为按兄弟处理）、与 `dc` 同名的既有局部变量（改名 `dcast`）、`diag` 回调包装丢了可选形参（补原类型标注）。偏离与补充见设计卡 §6.1，共 10 条，**请验收线逐条看**。
+- **门禁（在导出副本 `cur_p2` 上）：**
+  - `tsc` 0 错误；`regress --full --with-cli` **39 / 39**（`E9` 通过、`E16` 1674 条 run 1618 / 1618、`E19` tsc 0 错误、`E23` 差分干净 365 / 未验证 126 / 缺陷 0·0、`E24` 缺陷 0·0、`E31` 20 passed、`E34` capability 跳过 0、`E36` 冲突 0、`E37` 15 项一致、`E38` 在阈值内、`E16x` 含逐条起进程 6 遍差异 0）；`--catalog` 309 / 309 一致。
+  - `impact_scan` PREV → CUR：`文件：当前树 3459 个；可比 3459 个；只在当前有 0；只在基准有 0；内容不同 0`；`结果：相同 3459；新增拒绝 0；新增接受 0；其他诊断变化 0`。`skip_gate --census` 四类计数两边相同。
+  - `patch_census`（CUR 对 PREV）：`**合计** | 51 | 22 | 6 | 271 | 103 | 36 | 9`，各列无增减；`decl_check.ts` `4 / 2 / 0 / 124 / 15 / 0 / 6`，`context.ts` `T=4 R=7 W=1`、`ctfe.ts` `R=2 W=6`、`bounds.ts` `R=1 W=3`，与设计卡 §5.1 的模拟一致。
+  - **等价性核对：** `等价性核对：相同 389 / 不同 0（本段位置变动 99 个符号，另核对配方 / 工厂 / 余下执行块 7 项，其余原地未动）（其中 3 项仅补了只读标注）（含回调包装还原 5 处）`。`--segment 2` 还核对：4 个配方入口的函数体 = 原语句按序拼接；`createDeclCheckCtx` 的声明与执行块 = 旧闭包里对应语句，返回对象 30 个叶字段与清单一一对应；闭包里余下的 14 个执行块与旧侧逐个对应。
+- **防线清单（本段适用项）：**
+  - `FC-1`：`grep -rnE 'export\s*(\*|\{)[^;]*from'` 匹配 0 行；`DUPLICATES=0`。
+  - `FC-2`：闭包函数体 `let` 声明 0（上面）。
+  - `FC-3`：`E37` 15 / 15；`decl_check/*.ts` 里没有模块级 `let`；本段补标注 3 项。
+  - `FC-4`：`context.ts` 四个接口的叶字段 13 + 9 + 6 + 2 = **30**（≤ 32），函数类型字段 0 个。
+  - `FC-5`：本段没搬 `probeGuard`（第 4 段）；写入仍只经 `effect`；`E31`（`probeInvariantCheck` 自检）与 `E36` 冲突 0 通过。
+  - `FC-6`：`dc.state` 的 22 个赋值点（`git grep 'dc\.state\.[A-Za-z]* = '`）与旧侧逐一对应，等价性核对覆盖；`StructDecl` 不变式处仍不对 `activeCandidateSets` 赋值；探针目录五个文件诊断不变（`impact_scan` 0 差异）。
+  - `FC-7`：`impact_scan` 四类 0；`skip_gate --census` 相同。
+  - `FC-8`：`decl_check/*.ts` 之间 15 条 import 边，按 `MODULE_LAYER` 全部指向更低的层，上行 0。
+  - `FC-9`：单独连跑三遍，基线 `opt16 0.26 / 0.27 / 0.26、add500 0.45 / 0.45 / 0.45、meth400 1.25 / 1.12 / 1.20`，本段 `0.25 / 0.25 / 0.25、0.44 / 0.46 / 0.45、1.21 / 1.21 / 1.23`（并发跑其它门禁时偶发超阈值，见 §6.1 第 10 条）。
+  - `FC-10`：见上。
+- **撤回变异（导出副本上每刀改一处；等价性核对 `--segment 2`）：**
+
+| 刀 | 改动 | 结果 |
+| :-- | :-- | :-- |
+| a | `walkTypes` 里还原 `activeCandidateSets` 写成 `curSets` | 不同 2（`walkTypes` 与配方入口各一条） |
+| b | `evalConstDeclByKey` 里 `reportedConstCycles` 换成 `assocOverlap` | 不同 1 |
+| c | 工厂里 `constValCache` 初始化多一项 | 不同 1（`createDeclCheckCtx` 的声明与执行块第 6 条） |
+| d | 返回对象里 `assocAmbig` 的值换成 `assocOverlap` | 不同 1（返回对象字段） |
+| e | 闭包里余下的 `if (probeInvariantCheck.on)` 取反 | 不同 1（余下执行块第 12 条） |
+| f | `stmtCheck` 的围栏分支删掉 `finally` 里的 `ctx` 还原 | 等价性核对 不同 1；**`regress` 39 / 39 全绿、`spec_corpus` 1618 / 1618 全绿——没有任何用例覆盖这条还原，只有等价性核对抓得到** |
+
+  基线与恢复后无红（上面的门禁就是在未改动的 `cur_p2` 上跑的）。`FC-6` 的“成对恢复”由此只能靠等价性核对守，是本任务里这个脚本不可省的原因。
+- **没做 / 留到后面：** 第 3～5 段；`probeGuard` 监控列表对 `dc.ledger` 9 项的核对（第 4 段随 `probe_guard.ts` 一起做）。
+- **顺带发现：** 无新增（`D205` 之外）。
+
+## 请验收线判断（第 2 段）
+
+1. 设计卡 §6.1 的 10 条偏离，尤其第 1 条（`dc` 形参只给需要的函数，`effect` 不带 `dc`）、第 3 条（`ConstVal` 放 `context.ts`）、第 4 条（`walkTypes` 嵌套在入口函数里）、第 7 条（预扫与 `moduleGated` 提前到构造时执行，`skip_audit` 事件次序变化）。
+2. 等价性脚本新增的几类还原（回调包装、`ALIASES`、`RENAME_LOCAL`、单层转发箭头两侧都还原）是否接受；其中“单层转发箭头两侧都还原”是为了让原有手写的 `(it) => f(it)` 与新侧 `(it) => f(dc, it)` 可比，副作用是旧代码里这种箭头与直接传函数名视为相同。
+3. 从第 3 段起 codemod 的新增逻辑会越来越少（本段已把闭包内部搬迁、dc 改写、配方、工厂做齐）。
+
+第 2 段做完。**按交接单“第 2～5 段可以连续做”，我接着做第 3 段**；若你希望也在这里停下核对，请告诉我。

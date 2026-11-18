@@ -747,6 +747,21 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 
 **（c）门禁位置：** 这个脚本列进下面“通用单段门禁”第 5 条，以及 §7 的防线清单 `FC-10`。第 1 段（只搬顶层纯函数，没有 `dc` 改写）也要跑，此时只会出现 `import` / `export` 头一类差异。
 
+### 6.1 第 2 段实施中对设计卡的偏离与补充（编码方记，待验收线确认）
+
+第 2 段（`987ea1a1`）按设计卡落地，下面几处与卡里写法不同或卡里没写，原因与处理如下；**行为不变**由 `impact_scan` 0 差异与等价性核对（相同 389 / 不同 0）证明。
+
+1. **`dc` 形参只给需要的函数（卡 §6.0 (a) 第 (1) 条改为不动点规则）。** 搬出闭包的内部函数里，凡是直接或间接碰共享绑定（含调用需要 `dc` 的函数）的才加首位形参 `dc`（60 个函数）；本段搬迁的 98 条声明里其余 38 条（纯函数，以及常量与类型）不加，例如 `effect`、`tyNoteKey`、`notePrio`、`wrapConstInt`、`tyHasOpaque`、`stripOpaque`、`type_utils.ts` 的 13 条纯工具与 `Noted` / `FnCtx` / `Fence` / `ConstVal` 四个类型。原因：给纯函数硬塞 `dc` 会让 `type_utils.ts` 这类“读写 `dc` 字段：无”的模块反向依赖 `context.ts`。所以 `effect` 是 `effect(apply)`，不是卡里写的 `effect(dc, apply)`——它仍是唯一读 `probing()` 的出口，`FC-5` 的判据不变。
+2. **非调用引用自动包成箭头（卡 §6.0 (a) 原写“只报告不自动改”）。** 5 处：`showType` 两处（`.map(showType)`）、`diag` 当回调传给 `checkErrorDecl`（在 `checkErrorDeclsAndTypeTree` 里）和传给 `checkTraitImpl`（闭包里余下的执行块）。包装形如 `(code, msg, span, fix?: string) => diag(dc, code, msg, span, fix)`，形参表照原函数转发；等价性核对把“箭头只转发”还原成函数名，新侧带 `dc` 实参的计入“回调包装还原”。
+3. **`ConstVal` 放 `context.ts`（卡 §3.3 写在 `ctfe.ts`）。** `DeclCheckCache.constValCache` 的类型要用它，放 `ctfe.ts` 会让第 5 层的 `context.ts` 对第 6 层做类型 import，`FC-8` 的层序判据不过。`ctfe.ts` 反过来从 `context.ts` 引它。
+4. **`generics`、`seen`、`walkTypes` 作为 `checkErrorDeclsAndTypeTree(dc)` 的内部定义（卡 §2.3 第 IV 组写 `seen` 是 `walkTypes` 内部局部变量，不成立）。** `seen` 在原闭包里是 `walkTypes` 递归调用共享的去重集，做成 `walkTypes` 内部局部变量会让每层递归各有一份，语义会变；`generics` 由紧邻的执行块填充、由 `walkTypes` 读。所以入口函数体按原次序依次放：`generics` 声明、填充循环、`seen` 声明、`walkTypes` 定义、`walkTypes(file)` 调用——五段原语句原样拼接（配方 `RECIPES`），`walkTypes` 是入口函数里的嵌套函数。
+5. **别名 `normalize` 删除并改调 `normalizeTy(dc, …)`（卡 §2.3 第 IV 组）在本段落地**，因为 `normalizeTy` 本段搬走。`compat`、`typeSame`、`noteCompat`、`valueOperand` 里的 6 处调用随之改写；等价性核对旧侧做 `normalize → normalizeTy` 的同名还原（清单 `ALIASES`）。
+6. **与 `dc` 重名的既有局部变量改名 `dcast`。** `checkPattern`、`bindPattern`、`checkPatternShape` 里各有一个 `const dc = dynDowncast(…)`（向下转型结果），会遮蔽 `dc` 形参，`tsc` 当场红。codemod 把这三个函数里的这些局部变量改名 `dcast`（清单 `RENAME_LOCAL`，等价性核对旧侧做同样改名）。这是卡 §6.0 三类允许差异之外的一类，有清单、有还原。
+7. **导入名预扫与 `typeid` 形参预扫并进 `createDeclCheckCtx`（卡 §3.3 原就是这么写）。** 这两段原来在闭包中间执行，现在在构造时执行。依据：它们读写的 `importedNames` / `importPathSegs` / `importCAliases` / `fnTypeidParams` 在原闭包里是后面才声明的 `const`，之前执行的代码若读它们会当场 TDZ 报错，所以之前没有任何读取；`moduleGated`（`featureGate` + `checkTypeWellformed`）同理，只是求值时点提前。`impact_scan` 0 差异。**这一条请验收线重点看**：`moduleGated` 提前求值会改变 `skip_audit` 事件的发生次序（次数不变，`skip_gate --census` 四类计数两边相同）。
+8. **补标注（`FC-3`）增 3 项：** `DISCRETE_CONST_SCALARS`、`BUILTIN_HOSTS`、`DEFERRED_CTORS` 补 `ReadonlySet<string>`（`ANNOTATE` 共 12 项，等价性核对单独计数）。
+9. **闭包内搬出的代码去掉两格缩进**，但模板字符串、字符串字面量内的行不动（避免改字符串内容）；规范化用打印器，不受缩进影响。
+10. **`E38` 耗时守卫在并发跑其它门禁时会偶发超阈值**（本段第一次并发跑出现 `add500 2.04 秒 / meth400 5.67 秒`）；单独连跑三遍，基线与本段都是 `opt16 0.25～0.27、add500 0.44～0.46、meth400 1.12～1.25`。`regress` 里的 `E38` 是通过的。以后耗时只看单独跑的数。
+
 ### 通用单段门禁（第 1～5 段每段必跑）
 
 **运行环境（附录 A `m6`）：所有门禁在 Linux 环境跑。** `state_scan.ts` 在原生 Windows 下路径分隔符不匹配会扫出 0 项（§8.1 第 2 条），在那里跑 E37 形同虚设。本任务第 0 步实测环境：`Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`；每段任务日志首行贴 `uname -srm; node -v`。
