@@ -1,0 +1,5 @@
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn f(a: heap S, b: heap S) -> bool { return a == b }
+fn main() -> i64 { return 0 }

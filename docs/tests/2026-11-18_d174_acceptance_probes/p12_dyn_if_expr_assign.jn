@@ -1,0 +1,8 @@
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn f(c: dyn Tr) -> i64 { var y: i64 = 0
+ y = if true { c } else { 2 }
+ return y }
+fn main() -> i64 { val s: S = S { v: 6 }
+ return f(s) }

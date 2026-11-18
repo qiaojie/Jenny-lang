@@ -6169,7 +6169,8 @@ export function checkDeclRules(
     if (want.kind === "TypeDyn") {
       return act.kind === "TypeDyn" ? OK : [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
     }
-    if (act.kind === "TypeDyn") return OK;
+    // D174（next/01 §2.1）：栈 `dyn` / `mut dyn` 值只进 `dyn` 位（上面的分支）；进其他位置不再无条件放行——
+    // 与其他 act 形态一样落到下面按 want 类别的分支（fn / 元组 / 切片 / 数组 / 具名类型各自判，want 是未知名才按能力域放行）
     // 2026-11-05：fn↔fn 比元数、形参、模式、返回、错误规格（P-22 §4 第 12 项“维持现状”已废止）
     if (want.kind === "TypeFn") {
       if (act.kind === "TypeFn") return yes(typeSame(want, act));
@@ -7787,6 +7788,12 @@ export function checkDeclRules(
               );
               return true;
             }
+            // D174（next/01 §2.1、P-07 附录 B.6，用户 2026-11-18 裁定）：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针，按指针 `==` 总则不提供比较（含有序比较）；
+            // 两侧操作数同判（`named` 不限）。`heap dyn` / `gc dyn` 是 `TypeRef`，不在这里
+            if (t.kind === "TypeDyn") {
+              diag(E0339, `类型 \`${showType(t)}\` 是借用胖指针，不提供比较运算符 \`${e.op}\`（next/01 §2.1、P-07 附录 B.6 指针 \`==\` 总则）；改为比较方法返回值，例如 \`a.id() == b.id()\``, e.span);
+              return true;
+            }
             if (t.kind !== "TypeNullable" && t.kind !== "TypeArray" && t.kind !== "TypeSlice" && t.kind !== "TypeTuple") return false;
             if (mentionsUnresolved(t)) return false;
             if (satisfiesTrait(t, cmpNeed!, ctx.typeParams)) return false;
@@ -7799,7 +7806,8 @@ export function checkDeclRules(
             diag(E0339, why, e.span);
             return true;
           };
-          if (ltx !== null && !judge(ltx, true) && rtx !== null) judge(rtx, false);
+          // D174：左操作数是还没定型的字面量（`1 == c`）时 `ltx` 为 null，右操作数照样要判（此前整段跳过）
+          if ((ltx === null || !judge(ltx, true)) && rtx !== null) judge(rtx, false);
         }
         if (
           (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&

@@ -1,0 +1,10 @@
+// case: E0339-N138
+// spec: next/01 §2.1（栈 `dyn` / `mut dyn` 是借用胖指针）、P-07 附录 B.6（指针 `==` 总则：指针不提供内容比较）、用户 2026-11-18 裁定（台账 D174）：`dyn != dyn`；报 E0339，提示改为比较方法返回值
+// expect: E0339
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn f(c: dyn Tr, d: dyn Tr) -> bool { return c != d }

@@ -2,7 +2,7 @@
 
 - **执行：** `claude-code`（用户 2026-11-18 裁定 `R1` 取 A）。分支 `D180`，起点 `85757488`（交接单所在提交，`develop`）。
 - **交接单：** [`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/user_op_call_unification_design.md)。
-- **产出：** 设计卡末尾的附录 A（正文未改）；评审探针 [`2026-11-18_user_op_call_design_review_probes/`](../../tests/2026-11-18_user_op_call_design_review_probes/)（28 个 `.jn`、`results_runs.txt`、`README.md`）；台账新登记 `D182`～`D185`，并给 `D181` 补测两个变体。
+- **产出：** 设计卡末尾的附录 A（正文未改）；评审探针 [`2026-11-18_user_op_call_design_review_probes/`](../../tests/2026-11-18_user_op_call_design_review_probes/)（28 个 `.jn`、`results_runs.txt`、`README.md`）；台账新登记 `D184`～`D187`，并给 `D181` 补测两个变体。
 - **没有做的：** 按交接单，没有改编译器代码、规范、语料和工具，也没有跑 `regress`（没有代码改动）。变异实验只在 `git archive HEAD compiler` 导出到会话临时目录的副本上做，没有改工作区。
 - **状态：** 评审完成，结论是**需修订**。由用户决定 v2 交谁做，以及裁定 `R5`～`R8`。
 
@@ -27,16 +27,16 @@
   - `M2`：一元算符的失败关闭门控 `:7643` 用未展开别名的名字，`r05` 别名变体在 `HEAD` 上接受、`jrt` 报 `illtyped`，v1 改写后仍会漏过；
   - `M4`：`op=` 的返回 `Self` 判定按裸头名比较。
 - **新登记台账：**
-  - `D182`（Major）：带方法级类型形参的 `@operator` 被接受，`jrt` 报 `illtyped`；
-  - `D183`（Major）：`op=` 返回实例错了也接受，`jrt` 报 `illtyped`；
-  - `D184`（Minor）：trait 默认体的 `@operator` 不算提供者，误拒；
-  - `D185`（Minor）：`@operator` 返回 `! E` 没有被拒，与规范不一致；
+  - `D184`（Major）：带方法级类型形参的 `@operator` 被接受，`jrt` 报 `illtyped`；
+  - `D185`（Major）：`op=` 返回实例错了也接受，`jrt` 报 `illtyped`；
+  - `D186`（Minor）：trait 默认体的 `@operator` 不算提供者，误拒；
+  - `D187`（Minor）：`@operator` 返回 `! E` 没有被拒，与规范不一致；
   - `D181` 补两个变体：别名接收者的 `r05`、类型集候选的 `r08c`。
 - **待裁定：**
   - `R5`：算符方法能否带类型形参，建议 A，声明处报 `E0112`；
   - `R6`：trait 默认体算符是否算提供者，建议 A，算，并修订规范措辞；
   - `R7`：`! E` 返回，建议 A，按规范拒绝，另开单；
-  - `R8`：v2 的范围，建议 A，`D183` 与 `D181` 的变体并入，`D182` 随 `R5` 并入。
+  - `R8`：v2 的范围，建议 A，`D185` 与 `D181` 的变体并入，`D184` 随 `R5` 并入。
 
 ## 3. 验证
 

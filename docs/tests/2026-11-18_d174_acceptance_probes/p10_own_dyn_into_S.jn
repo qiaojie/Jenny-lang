@@ -1,0 +1,7 @@
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn take(own x: S) -> i64 { return x.v }
+fn f(c: dyn Tr) -> i64 { return take(own c) }
+fn main() -> i64 { val s: S = S { v: 6 }
+ return f(s) }

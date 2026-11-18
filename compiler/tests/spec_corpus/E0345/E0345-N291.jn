@@ -1,0 +1,10 @@
+// case: E0345-N291
+// spec: core/02 §2.3（`heap T → T` 位先问内层能否进该位置：不相容是类型不符 E0345，相容才是隐式脱壳 E0216；台账 D97）、next/01 §2.1（台账 D174）：`heap dyn Tr` 进 `i64` 位置，内层 `dyn Tr` 与 `i64` 不相容 → E0345（与 `heap S → i64` 同判；修复前因栈 `dyn` 无条件放行而误报 E0216，交接单预期的 E0216 守卫据此改判，见任务日志）
+// expect: E0345
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> i64 }
+struct S { v: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.v } }
+fn f(c: heap dyn Tr) -> i64 { val y: i64 = c  return y }
