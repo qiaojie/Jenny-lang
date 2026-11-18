@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 const opt = (k: string, req = true): string | undefined => { const i = args.indexOf(k); if (i < 0 || !args[i + 1]) { if (req) { console.error("用法：decl_split_equiv.ts --prev <dir> --cur <dir> [--segment N]"); process.exit(2); } return undefined; } return args[i + 1]; };
 const prevRoot = opt("--prev")!, curRoot = opt("--cur")!;
 const segArg = opt("--segment", false);
-const seg = segArg === undefined ? undefined : Number(segArg);
+const seg = segArg === undefined ? 0 : Number(segArg); // 0 = 不带段号：没有配方与工厂，只核对符号、执行块次序与清单覆盖
 
 type Found = { node: ts.Node; sf: ts.SourceFile; file: string; where: "top" | "inner" | "nested" };
 const entryName = "checkDeclRules";
@@ -29,16 +29,18 @@ function filesOf(root: string): string[] {
   return out;
 }
 const recipeNames = new Set(Object.values(RECIPES).flatMap((rs) => rs.map((r) => r.name)));
-type Tree = { defs: Map<string, Found[]>; sfs: Map<string, ts.SourceFile>; closure?: ts.Block; entrySf?: ts.SourceFile };
+type Tree = { defs: Map<string, Found[]>; sfs: Map<string, ts.SourceFile>; closure?: ts.Block; entrySf?: ts.SourceFile; checker: ts.TypeChecker; root: string; topNames: { name: string; file: string; scope: "top" | "inner" | "nested" }[] };
 const declNames = (st: ts.Statement, sf: ts.SourceFile): string[] =>
   ts.isFunctionDeclaration(st) && st.name ? [st.name.text]
     : ts.isInterfaceDeclaration(st) || ts.isTypeAliasDeclaration(st) ? [st.name.text]
     : ts.isVariableStatement(st) ? st.declarationList.declarations.map((d) => d.name.getText(sf)) : [];
 function collect(root: string): Tree {
-  const tree: Tree = { defs: new Map(), sfs: new Map() };
-  const add = (n: string, f: Found): void => { (tree.defs.get(n) ?? tree.defs.set(n, []).get(n)!).push(f); };
-  for (const file of filesOf(root)) {
-    const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.ES2024, true);
+  const files0 = filesOf(root);
+  const program = ts.createProgram(files0, { target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, allowImportingTsExtensions: true, noEmit: true, skipLibCheck: true, strict: true, types: ["node"] });
+  const tree: Tree = { defs: new Map(), sfs: new Map(), checker: program.getTypeChecker(), root, topNames: [] };
+  const add = (n: string, f: Found): void => { (tree.defs.get(n) ?? tree.defs.set(n, []).get(n)!).push(f); tree.topNames.push({ name: n, file: f.file, scope: f.where }); };
+  for (const file of files0) {
+    const sf = program.getSourceFile(file)!;
     tree.sfs.set(file, sf);
     for (const st of sf.statements) {
       for (const n of declNames(st, sf)) add(n, { node: st, sf, file, where: "top" });
@@ -62,8 +64,8 @@ function hasLocalDc(node: ts.Node): boolean {
 }
 function normalize(node: ts.Node, sf: ts.SourceFile, side: "old" | "new", name: string | null): string {
   const ann = name !== null && ANNOTATE[name] !== undefined;
-  // 旧侧的函数里若有名为 dc 的局部变量（第 2 段之前的 dynDowncast 结果），整个函数里的 dc 都先改名 dcast，再做 dc 还原
-  const renameDc = side === "old" && hasLocalDc(node);
+  // 函数里若有名为 dc 的局部变量（第 2 段之前的 dynDowncast 结果），整个函数里的 dc 都先改名 dcast，再做 dc 还原（两侧都做：第 1 段的新侧还没改名，第 2 段起新侧已经是 dcast）
+  const renameDc = hasLocalDc(node);
   const f = ts.factory;
   const tf: ts.TransformerFactory<ts.Node> = (ctx) => (rootNode) => {
     const visit = (n: ts.Node): ts.Node => {
@@ -109,10 +111,10 @@ function normalize(node: ts.Node, sf: ts.SourceFile, side: "old" | "new", name: 
         if (args2.length === n.parameters.length && n.parameters.every((p, i) => ts.isIdentifier(p.name) && !p.dotDotDotToken && ts.isIdentifier(args2[i]) && (args2[i] as ts.Identifier).text === (p.name as ts.Identifier).text)) {
           if (hasDc && side === "new") wrapCount++;
           const callee = n.body.expression.text;
-          return f.createIdentifier(side === "old" ? (Object.hasOwn(ALIASES, callee) ? ALIASES[callee] : callee) : callee);
+          return f.createIdentifier(Object.hasOwn(ALIASES, callee) ? ALIASES[callee] : callee);
         }
       }
-      if (side === "old" && ts.isIdentifier(n)) {
+      if (ts.isIdentifier(n)) {
         if (Object.hasOwn(ALIASES, n.text)) return f.createIdentifier(ALIASES[n.text]);
       }
       return ts.visitEachChild(n, visit, ctx);
@@ -146,6 +148,72 @@ const showDiff = (label: string, a: string, b: string): void => {
 };
 const rel = (x: Found, r: string): string => x.file.slice(r.length) + (x.where !== "top" ? "#" + x.where : "");
 
+
+// ---- S2：绑定等价（验收线要求）----
+// 对被比较的节点，用 TypeChecker 把其中每个非局部标识符引用解析到“原始声明”：清单里的符号 → sym:名字；外部模块的导出 → ext:<相对路径>#名字；
+// 全局 → global:名字。新旧两侧按出现次序逐个对照。局部变量、共享绑定、dc 本身不在此列（共享绑定由 dc 还原那一步按清单核对）。
+function bindingKeys(nodes: ts.Node[], tree: Tree, side: "old" | "new"): string[] {
+  const out: string[] = [];
+  const ck = tree.checker;
+  const relPath = (f: string): string => f.slice(tree.root.length + 1);
+  const isSplitFile = (f: string): boolean => f.startsWith(join(tree.root, "src/verify/decl_check/")) || f === join(tree.root, "src/verify/decl_check.ts");
+  const visit = (n: ts.Node, rootNode: ts.Node): void => {
+    // 补只读标注的变量：类型标注不算（单独计数）
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && Object.hasOwn(ANNOTATE, n.name.text)) { if (n.initializer) visit(n.initializer, rootNode); return; }
+    if (ts.isIdentifier(n)) {
+      const p = n.parent;
+      const skip = ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p) || ts.isParameter(p) || ts.isInterfaceDeclaration(p) || ts.isTypeAliasDeclaration(p) || ts.isTypeParameterDeclaration(p)) && p.name === n) ||
+        (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isQualifiedName(p) && p.right === n) || (ts.isPropertyAssignment(p) && p.name === n) ||
+        (ts.isPropertySignature(p) && p.name === n) || (ts.isMethodSignature(p) && p.name === n) || ts.isImportSpecifier(p) || (ts.isBindingElement(p) && p.propertyName === n) ||
+        (ts.isLabeledStatement(p) && p.label === n) || (ts.isBreakOrContinueStatement(p) && p.label === n) || ts.isPropertyDeclaration(p) && p.name === n;
+      // dc 形参的类型标注里的名字不算
+      let inDcType = false;
+      for (let c: ts.Node | undefined = n; c && c !== rootNode; c = c.parent) if (ts.isParameter(c) && ts.isIdentifier(c.name) && c.name.text === "dc") { inDcType = c.type !== undefined && n.pos >= c.type.pos && n.end <= c.type.end; break; }
+      if (!skip && !inDcType) {
+        let sym = ck.getSymbolAtLocation(n);
+        if (ts.isShorthandPropertyAssignment(p)) sym = ck.getShorthandAssignmentValueSymbol(p);
+        let name = n.text;
+        if (Object.hasOwn(ALIASES, name)) name = ALIASES[name];
+        if (sym) {
+          let d = sym.declarations?.[0];
+          if (d && ts.isImportSpecifier(d)) {
+            const al = ck.getAliasedSymbol(sym);
+            const ad = al.declarations?.[0];
+            if (ad) { const f = ad.getSourceFile().fileName; out.push(name + "→" + (isSplitFile(f) ? "sym:" + al.name : f.includes("node_modules/") || f.includes("/typescript/lib/") ? "global:" + al.name : "ext:" + relPath(f) + "#" + al.name)); }
+            else out.push(name + "→ext?");
+          } else if (d) {
+            const inside = d.getSourceFile() === rootNode.getSourceFile() && d.pos >= rootNode.pos && d.end <= rootNode.end;
+            const isSelf = d === rootNode || (ts.isVariableStatement(rootNode) && d === rootNode.declarationList.declarations[0]);
+            const f = d.getSourceFile().fileName;
+            if (inside && !isSelf) { /* 局部 */ }
+            else if (f.includes("node_modules/") || f.includes("/typescript/lib/") || !f.startsWith(tree.root)) out.push(name + "→global:" + sym.name);
+            else if (ts.isParameter(d)) { /* 闭包形参（共享绑定 / fileStem / dc 形参）：不在此列 */ }
+            else {
+              let cur: ts.Node = d;
+              while (cur.parent && !ts.isSourceFile(cur.parent) && !(ts.isBlock(cur.parent) && cur.parent.parent && ts.isFunctionDeclaration(cur.parent.parent) && ["checkDeclRules", ...recipeNames, "createDeclCheckCtx"].includes((cur.parent.parent as ts.FunctionDeclaration).name?.text ?? ""))) cur = cur.parent;
+              const nm = ts.isVariableStatement(cur) ? cur.declarationList.declarations[0].name.getText() : (cur as ts.FunctionDeclaration).name?.getText() ?? sym.name;
+              if (side === "new" && nm === "dc") { /* dc 本身 */ }
+              else if (Object.hasOwn(SHARED, nm) || nm === "notes" || nm === "dc") { /* 共享绑定 */ }
+              else out.push(name + "→sym:" + (Object.hasOwn(ALIASES, nm) ? ALIASES[nm] : nm));
+            }
+          }
+        } else if (!ts.isPropertyAccessExpression(p)) out.push(name + "→unresolved");
+      }
+    }
+    ts.forEachChild(n, (c) => visit(c, rootNode));
+  };
+  for (const nd of nodes) visit(nd, nd);
+  return out;
+}
+let bindN = 0;
+const keyDiffs = (label: string, a: string[], b: string[]): void => {
+  bindN++;
+  const n = Math.max(a.length, b.length);
+  if (process.env.EQUIV_DEBUG === label) console.error("PREV", a.join(" | "), "\nCUR ", b.join(" | "));
+  for (let i = 0; i < n; i++) if (a[i] !== b[i]) { diffs.push(label + "：绑定不同（第 " + (i + 1) + " 个非局部引用）\n    --prev: " + (a[i] ?? "(无)") + "\n    --cur : " + (b[i] ?? "(无)")); return; }
+};
+
+let extra = 0;
 // 1. 符号逐个比较
 const symbols = Object.keys(ASSIGN).filter((n) => prev.defs.has(n) || cur.defs.has(n));
 for (const n of symbols) {
@@ -154,13 +222,13 @@ for (const n of symbols) {
   if (c.length !== 1) { diffs.push(n + "：--cur 里有 " + c.length + " 处定义（应恰好 1 处" + (c.length ? "：" + c.map((x) => rel(x, curRoot)).join("、") : "") + "）"); continue; }
   const a = normalize(p[0].node, p[0].sf, "old", n), b = normalize(c[0].node, c[0].sf, "new", n);
   if (rel(p[0], prevRoot) !== rel(c[0], curRoot)) relocated++;
+  keyDiffs(n, bindingKeys([p[0].node], prev, "old"), bindingKeys([c[0].node], cur, "new"));
   if (a === b) { same++; if (ANNOTATE[n] !== undefined && printer.printNode(ts.EmitHint.Unspecified, p[0].node, p[0].sf) !== printer.printNode(ts.EmitHint.Unspecified, c[0].node, c[0].sf)) annOnly++; continue; }
   showDiff(n, a, b);
 }
 
 // 2. 第 N 段：配方、工厂、余下执行块、返回对象
-let extra = 0;
-if (seg !== undefined) {
+if (true) {
   const prevMains = (tree: Tree): ts.Statement[] => [...tree.closure!.statements].filter((s) => declNames(s, tree.entrySf!).length === 0);
   const pm = prevMains(prev);
   const listOf = (stmts: ts.Node[], sf: ts.SourceFile, side: "old" | "new"): string[] => stmts.map((s) => normalize(s, sf, side, null));
@@ -177,6 +245,7 @@ if (seg !== undefined) {
     const oldStmts = r.parts.map((p) => ("decl" in p ? prevByName(p.decl) : pm[p.main]));
     if (oldStmts.some((s) => !s)) { diffs.push("配方 " + r.name + "：--prev 里找不到某个原语句"); continue; }
     cmpLists("配方 " + r.name, listOf(oldStmts, prev.entrySf!, "old"), listOf([...f.node.body.statements], f.sf, "new"));
+    keyDiffs("配方 " + r.name, bindingKeys(oldStmts, prev, "old"), bindingKeys([...f.node.body.statements], cur, "new"));
   }
   // 工厂
   const fac = (cur.defs.get("createDeclCheckCtx") ?? [])[0];
@@ -188,6 +257,7 @@ if (seg !== undefined) {
     const newStmts = [...fac.node.body.statements];
     const ret = newStmts.pop();
     cmpLists("createDeclCheckCtx 的声明与执行块", listOf(oldStmts, prev.entrySf!, "old"), listOf(newStmts, fac.sf, "new"));
+    keyDiffs("createDeclCheckCtx", bindingKeys(oldStmts, prev, "old"), bindingKeys(newStmts, cur, "new"));
     // 返回对象：30 个叶字段与清单一一对应
     extra++;
     const got = new Map<string, string>();
@@ -227,9 +297,28 @@ if (seg !== undefined) {
     newTokens.push(rc !== null ? "调用 " + rc : normalize(st, cur.entrySf!, "new", null));
   }
   cmpLists("闭包里的执行次序（配方入口调用 + 余下执行块）", oldTokens, newTokens);
+  // S2：余下执行块的绑定
+  const oldMainNodes: ts.Node[] = [], newMainNodes: ts.Node[] = [];
+  for (const st of prev.closure!.statements) { if (partIdx.has(st) || declNames(st, prev.entrySf!).length > 0 || factorySet.has(st) || isRecipeCall(st) !== null) continue; oldMainNodes.push(st); }
+  for (const st of cur.closure!.statements) { if (declNames(st, cur.entrySf!).length > 0 || isRecipeCall(st) !== null) continue; newMainNodes.push(st); }
+  keyDiffs("闭包里余下的执行块", bindingKeys(oldMainNodes, prev, "old"), bindingKeys(newMainNodes, cur, "new"));
+}
+
+// ---- S3：反向覆盖（验收线要求）：两棵树里每个顶层声明、闭包内部声明、配方 / 工厂入口里的直接声明，都必须在清单里 ----
+const allowedNames = new Set<string>([
+  ...Object.keys(ASSIGN), ...recipeNames, ...Object.values(RECIPES).flatMap((rs) => rs.flatMap((r) => r.parts.flatMap((p) => ("decl" in p ? [p.decl] : [])))),
+  "checkDeclRules", "createDeclCheckCtx", "dc", "notes", "DeclCheckInputs", "DeclCheckLedger", "DeclCheckState", "DeclCheckCache", "DeclCheckCtx",
+  ...Object.keys(SHARED).filter((n) => !n.includes(".")), ...Object.keys(ALIASES),
+]);
+let s3Checked = 0;
+for (const [label, tree, root] of [["--prev", prev, prevRoot], ["--cur", cur, curRoot]] as const) {
+  for (const t of tree.topNames) {
+    s3Checked++;
+    if (!allowedNames.has(t.name)) diffs.push("清单外的声明 " + t.name + "（" + label + "：" + t.file.slice(root.length + 1) + "，" + t.scope + "）：搬迁不许夹带清单外的声明");
+  }
 }
 
 for (const d of diffs) console.log("不同 " + d);
-console.log("等价性核对：相同 " + same + " / 不同 " + diffs.length + "（本段位置变动 " + relocated + " 个符号" + (extra ? "，另核对配方 / 工厂 / 余下执行块 " + extra + " 项" : "") + "，其余原地未动）" +
+console.log("等价性核对：相同 " + same + " / 不同 " + diffs.length + "（本段位置变动 " + relocated + " 个符号" + (extra ? "，另核对配方 / 工厂 / 执行次序 " + extra + " 项" : "") + "，其余原地未动；绑定等价 " + bindN + " 项；清单覆盖 " + s3Checked + " 个声明）" +
   (annOnly ? "（其中 " + annOnly + " 项仅补了只读标注）" : "") + (wrapCount ? "（含回调包装还原 " + wrapCount + " 处）" : ""));
 process.exit(diffs.length ? 1 : 0);
