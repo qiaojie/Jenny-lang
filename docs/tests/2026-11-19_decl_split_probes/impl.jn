@@ -1,0 +1,10 @@
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+struct W<T: A | B> { v: T }
+impl<T: A | B> W<T> {
+  fn ok(self) -> bool { return need(self.v) }
+}
