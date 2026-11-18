@@ -2992,6 +2992,9 @@ class Checker {
         }
         return this.guardSources(e.inner);
       }
+      case "unscopedOwn":
+        // 值是 bool（is 的结果），不携带 guard
+        return [];
       default: {
         // FC-2：新增的 BcExpr 变体必须在这里写明来源规则
         const _exhaustive: never = e;
@@ -3328,6 +3331,11 @@ class Checker {
       case "unwrap":
         this.checkExpr(e.inner);
         if (e.await === true) this.noteAwaitWithGuards(e.span);
+        break;
+      case "unscopedOwn":
+        // 台账 D159（core/02 §4.3）：这个位置没有 is 绑定的作用域，own 只会消费被测值
+        this.err(E0211, e.span, "这里的 own 绑定没有作用域：own 只会消费被测值。own 绑定只能写在 match 臂的模式里，或 if / while / guard 条件的顶层、&& 链里；写在 ||、! 之内、值位置、match 臂守卫里时，改成不带 own 的借用绑定，或把 is 挪到有作用域的条件里");
+        this.checkExpr(e.inner);
         break;
       case "own":
         // E0221：drop 语句只收 NeedsDrop 值——TrivialCopy 与视图没有要释放的所有权。

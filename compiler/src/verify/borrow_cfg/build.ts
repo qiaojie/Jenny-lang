@@ -368,10 +368,17 @@ function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceS
 
 type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
 
-/** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主 */
-function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
+/**
+ * 台账 D159（core/02 §4.3）：有作用域的 `is` ——从 if / while / guard 语句条件的根只经过 `&&`（括号透明）能走到的 IsTestExpr。
+ * 只有 `isBindStmts`（三处条件根）登记；其余位置的带 own 的 `is`（`||` / `!` 之内、值位置、match 臂守卫）没有作用域，buildBcExprNode 把它们建成 `unscopedOwn`。
+ */
+const scopedIs = new WeakSet<Expr>();
+
+/** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主；`scoped` 给定时（条件根）把走到的 IsTestExpr 登记为有作用域 */
+function collectCond(cond: Expr, out: ProducedBindWithHost[], scoped?: WeakSet<Expr>): void {
   switch (cond.kind) {
     case "IsTestExpr": {
+      scoped?.add(cond);
       const host = buildBcExpr(cond.target);
       const local: ProducedBind[] = [];
       patternBinds(cond.pattern, [], local, cond.target.ty ?? null);
@@ -380,8 +387,8 @@ function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
     }
     case "BinaryExpr":
       if (cond.op === "&&") {
-        collectCond(cond.left, out);
-        collectCond(cond.right, out);
+        collectCond(cond.left, out, scoped);
+        collectCond(cond.right, out, scoped);
       }
       return;
     default:
@@ -466,7 +473,7 @@ function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
 /** is 条件绑定 + 窄化锁：返回真侧 / 假侧绑定语句（借用绑定产生点，core/02 §4.3） */
 function isBindStmts(cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } {
   const binds: ProducedBindWithHost[] = [];
-  collectCond(cond, binds);
+  collectCond(cond, binds, scopedIs);
   const { t, f } = narrowHosts(cond);
   for (const e of t) binds.push(narrowBind(e));
   const falseBinds = f.map(narrowBind);
@@ -561,8 +568,16 @@ function buildBcExprNode(e: Expr): BcExpr {
       }
       return { kind: "seq", exprs: [left, right], op: e.op, span: e.span };
     }
-    case "IsTestExpr":
+    case "IsTestExpr": {
+      // 台账 D159：带 own 绑定的 is 必须在有作用域的位置（见 scopedIs）；否则 own 只会消费被测值，检查器报 E0211
+      if (!scopedIs.has(e)) {
+        const ps: ProducedBind[] = [];
+        patternBinds(e.pattern, [], ps, e.target.ty ?? null);
+        const first = ps.find((b) => b.borrow === "consume");
+        if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(e.target), span: first.span };
+      }
       return buildBcExpr(e.target);
+    }
     case "TupleExpr":
       return seq(e.span, e.items.map(buildBcExpr));
     case "ArrayLitExpr":

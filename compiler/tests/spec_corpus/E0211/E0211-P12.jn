@@ -1,0 +1,59 @@
+// case: E0211-P12
+// spec: core/02 §4.3（台账 D159，用户 2026-11-17 裁定：own 绑定只能写在有作用域的位置——match 臂模式、if / while / guard 语句条件的顶层或 && 链；写在 || 的操作数里、! 下面、值位置、match 臂守卫里的 is 没有作用域，own 只会消费被测值，报 E0211）：有作用域的位置照常接受——if 条件顶层、&& 链、括号嵌套的纯 && 链、while 的 && 链、guard 语句的 && 链；|| / ! / match 臂守卫里没有 own 的 is（只读借用）也接受
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+enum F { A(Vec<i64>), B }
+fn a1() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if e is E.A(own v, k) { return v.len() }
+  return 0
+}
+fn a2() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  if (e is E.A(own v, k) && k > 0) && v.len() == 1 { return v.len() + k }
+  if e is E.A(own w, j) { return w.len() }
+  return 0
+}
+fn a3() -> i64 {
+  var e: E = E.A(mk(4), 1)
+  var n: i64 = 0
+  while e is E.A(own v, k) && k > 0 {
+    n = n + v.len()
+    e = E.B
+  }
+  return n
+}
+fn a4() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  guard e is E.A(own v, k) && k > 0 else { return -1 }
+  return v.len()
+}
+fn a5() -> i64 {
+  val f: bool = false
+  val e: E = E.A(mk(4), 1)
+  var n: i64 = 0
+  if e is E.A(v, k) || f { n = n + 1 }
+  if !(e is E.A(v, k)) { n = n + 100 }
+  val g: F = F.A(mk(2))
+  match g {
+    F.A(own x) if e is E.A(v, k) || f -> { n = n + x.len() }
+    _ -> { n = n + 1000 }
+  }
+  return n
+}
+fn good() {
+  assert(a1() == 1)
+  assert(a2() == 2)
+  assert(a3() == 1)
+  assert(a4() == 1)
+  assert(a5() == 2)
+}

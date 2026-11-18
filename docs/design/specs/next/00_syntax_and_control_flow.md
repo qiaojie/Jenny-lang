@@ -388,7 +388,7 @@ val desc = match ev {
 
 - 默认（裸标识符 / `val` 标记）按载荷特征四分流（core/02 §4.1，2026-10-26）：`UniqueMove` 载荷为**借用绑定**，类型不变、状态 `Borrowed(host)`、三禁忌（禁 `own` / 禁 `mut` / 禁逃逸），宿主在对应分支/表达式求值期间锁定；`TrivialCopy` 载荷按值拷贝、`SharedValue` 载荷自动 retain，二者是独立新值，不锁宿主；视图载荷按位复制，Origin 继承宿主；
 - **`own` 标记 = 消费型模式绑定**（如 `if msg is Message.Data(own buf)`）：获得完整所有权，合法前提是该位置的值本身可消费；
-- `&&` 链中 `x is P(v) && v.field > 0`：左侧绑定向右侧传递（优先级表第 10 级）。左侧是 `own` 绑定（`x is P(own v) && …`）时，右侧只按只读借用使用 `v`，整个条件为真才移出（[core/02 §4.3](../core/02_ownership_and_borrowing.md)，2026-11-17 裁定，台账 `D158`）。
+- `&&` 链中 `x is P(v) && v.field > 0`：左侧绑定向右侧传递（优先级表第 10 级）。左侧是 `own` 绑定（`x is P(own v) && …`）时，右侧只按只读借用使用 `v`，整个条件为真才移出（[core/02 §4.3](../core/02_ownership_and_borrowing.md)，2026-11-17 裁定，台账 `D158`）。`own` 绑定只能写在有作用域的位置：写在 `||` 的操作数里、`!` 下面、值位置或 `match` 臂守卫里的 `is` 没有作用域，报 `E0211`（同节，台账 `D159`）。
 
 ### 5.4 `if is` / `guard is`
 

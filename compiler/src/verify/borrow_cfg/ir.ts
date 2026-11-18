@@ -28,6 +28,11 @@ type BcExprNode =
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
   /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
   | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly span: SourceSpan }
+  /**
+   * 台账 D159（core/02 §4.3）：`is` 的模式带 `own` 绑定，却不在有作用域的位置（`||` 的操作数、`!` 下面、值位置、match 臂守卫……：
+   * 只有 if / while / guard 语句条件的顶层或 && 链上的 `is` 才由 `isBindStmts` 产生绑定）。检查器报 E0211；`inner` 是被测值，照常按读取求值。`span` 是第一个 own 绑定。
+   */
+  | { readonly kind: "unscopedOwn"; readonly inner: BcExpr; readonly span: SourceSpan }
   | {
       readonly kind: "call"; readonly callee: BcExpr; readonly args: readonly BcArg[]; readonly span: SourceSpan; readonly implId?: string;
       /** S5d（台账 D11）：管道去糖后的调用，左端在实参表中的下标。只用于 next/00 §8.1 的 `mut` 合成（形参是 `mut` 时由检查器合成） */

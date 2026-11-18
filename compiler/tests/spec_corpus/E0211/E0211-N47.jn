@@ -1,0 +1,20 @@
+// case: E0211-N47
+// spec: core/02 §4.3（台账 D159，用户 2026-11-17 裁定：own 绑定只能写在有作用域的位置——match 臂模式、if / while / guard 语句条件的顶层或 && 链；写在 || 的操作数里、! 下面、值位置、match 臂守卫里的 is 没有作用域，own 只会消费被测值，报 E0211）：guard 语句条件里 || 操作数的 is 带 own
+// expect: E0211
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own v: Vec<i64>) -> bool { return false }
+fn bad() -> i64 {
+  val f: bool = false
+  val e: E = E.A(mk(4), 1)
+  guard e is E.A(own v, k) || f else { return 0 }
+  if e is E.A(own w, j) { return w.len() }
+  return 1
+}
