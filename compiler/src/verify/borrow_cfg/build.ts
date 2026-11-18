@@ -368,17 +368,10 @@ function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceS
 
 type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
 
-/**
- * 台账 D159（core/02 §4.3）：有作用域的 `is` ——从 if / while / guard 语句条件的根只经过 `&&`（括号透明）能走到的 IsTestExpr。
- * 只有 `isBindStmts`（三处条件根）登记；其余位置的带 own 的 `is`（`||` / `!` 之内、值位置、match 臂守卫）没有作用域，buildBcExprNode 把它们建成 `unscopedOwn`。
- */
-const scopedIs = new WeakSet<Expr>();
-
-/** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主；`scoped` 给定时（条件根）把走到的 IsTestExpr 登记为有作用域 */
-function collectCond(cond: Expr, out: ProducedBindWithHost[], scoped?: WeakSet<Expr>): void {
+/** 条件中的 `x is P`（含 `&&` 链与分组）：每条 IsTestExpr 的 target 即宿主 */
+function collectCond(cond: Expr, out: ProducedBindWithHost[]): void {
   switch (cond.kind) {
     case "IsTestExpr": {
-      scoped?.add(cond);
       const host = buildBcExpr(cond.target);
       const local: ProducedBind[] = [];
       patternBinds(cond.pattern, [], local, cond.target.ty ?? null);
@@ -387,8 +380,8 @@ function collectCond(cond: Expr, out: ProducedBindWithHost[], scoped?: WeakSet<E
     }
     case "BinaryExpr":
       if (cond.op === "&&") {
-        collectCond(cond.left, out, scoped);
-        collectCond(cond.right, out, scoped);
+        collectCond(cond.left, out);
+        collectCond(cond.right, out);
       }
       return;
     default:
@@ -473,7 +466,7 @@ function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
 /** is 条件绑定 + 窄化锁：返回真侧 / 假侧绑定语句（借用绑定产生点，core/02 §4.3） */
 function isBindStmts(cond: Expr): { trueStmts: BcStmt[]; falseStmts: BcStmt[] } {
   const binds: ProducedBindWithHost[] = [];
-  collectCond(cond, binds, scopedIs);
+  collectCond(cond, binds);
   const { t, f } = narrowHosts(cond);
   for (const e of t) binds.push(narrowBind(e));
   const falseBinds = f.map(narrowBind);
@@ -485,6 +478,32 @@ export function buildBcExpr(e: Expr): BcExpr {
   const b = buildBcExprNode(e);
   if (b.src === undefined) (b as { src?: Expr }).src = e;
   return b;
+}
+
+/**
+ * `&&` 收成 branch：右臂只在条件满足时求值。台账 D158（core/02 §4.3）：左侧 `is` 的 own 绑定在右侧只是只读借用（整条为真才移出，移出由 if / while / guard 的真侧绑定语句承担）——
+ * 右臂开头先把它们按借用绑定登记，右侧里对它写 own / mut 才会被借用绑定规则（E0211 / E0106）看见
+ */
+function andBranch(leftExpr: Expr, left: BcExpr, right: BcExpr, span: SourceSpan): BcExpr {
+  const leftOwn: ProducedBindWithHost[] = [];
+  collectCond(leftExpr, leftOwn);
+  const asBorrow = leftOwn.filter((b) => b.borrow === "consume").map((b) => bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr));
+  return { kind: "branch", cond: left, arms: [[...asBorrow, exprStmt(right)]], fallthrough: true, span };
+}
+
+/**
+ * 台账 D159（core/02 §4.3）：if / while / guard 语句条件的根。`is` 的绑定只在这里有作用域（由 `isBindStmts` 产生绑定语句）：
+ * 条件本身是 `is`，或是只经 `&&` 连起来的 `is` 链（括号透明）。其余任何位置的 `is`（`||` / `!` 之内、值位置、调用实参、match 臂守卫）都经 `buildBcExpr`，
+ * 带 own 绑定的建成 `unscopedOwn`。作用域由“从哪个入口构造”承载，没有旁注表。
+ */
+function buildCondBcExpr(c: Expr): BcExpr {
+  if (c.kind === "IsTestExpr") return buildBcExpr(c.target);
+  if (c.kind === "BinaryExpr" && c.op === "&&") {
+    const b = andBranch(c.left, buildCondBcExpr(c.left), buildCondBcExpr(c.right), c.span);
+    (b as { src?: Expr }).src = c;
+    return b;
+  }
+  return buildBcExpr(c);
 }
 
 /** S5d-1：带类型 Core 的 `ty` 经纯函数派生 CoreType（S5 设计 §3.2 的 toCoreType：就是本文件的 coreType） */
@@ -547,14 +566,7 @@ function buildBcExprNode(e: Expr): BcExpr {
       }
       const right = buildBcExpr(e.right);
       // && / || 收成 branch：右臂只在条件满足时求值，复用 branch 的路径汇合。
-      if (e.op === "&&") {
-        // 台账 D158（core/02 §4.3）：左侧 `is` 的 own 绑定在右侧只是只读借用（整条为真才移出，移出由 if / while / guard 的真侧绑定语句承担）——
-        // 右臂开头先把它们按借用绑定登记，右侧里对它写 own / mut 才会被借用绑定规则（E0211 / E0106）看见
-        const leftOwn: ProducedBindWithHost[] = [];
-        collectCond(e.left, leftOwn);
-        const asBorrow = leftOwn.filter((b) => b.borrow === "consume").map((b) => bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr));
-        return { kind: "branch", cond: left, arms: [[...asBorrow, exprStmt(right)]], fallthrough: true, span: e.span };
-      }
+      if (e.op === "&&") return andBranch(e.left, left, right, e.span);
       if (e.op === "||") {
         return { kind: "branch", cond: left, arms: [[], [exprStmt(right)]], fallthrough: false, span: e.span };
       }
@@ -569,13 +581,12 @@ function buildBcExprNode(e: Expr): BcExpr {
       return { kind: "seq", exprs: [left, right], op: e.op, span: e.span };
     }
     case "IsTestExpr": {
-      // 台账 D159：带 own 绑定的 is 必须在有作用域的位置（见 scopedIs）；否则 own 只会消费被测值，检查器报 E0211
-      if (!scopedIs.has(e)) {
-        const ps: ProducedBind[] = [];
-        patternBinds(e.pattern, [], ps, e.target.ty ?? null);
-        const first = ps.find((b) => b.borrow === "consume");
-        if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(e.target), span: first.span };
-      }
+      // 台账 D159（core/02 §4.3）：走到这里的 is 都在没有作用域的位置（if / while / guard 语句条件的根与 && 链由 buildCondBcExpr 直接处理，不经这里）；
+      // 带 own 绑定的，own 只会消费被测值，检查器报 E0211
+      const ps: ProducedBind[] = [];
+      patternBinds(e.pattern, [], ps, e.target.ty ?? null);
+      const first = ps.find((b) => b.borrow === "consume");
+      if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(e.target), span: first.span };
       return buildBcExpr(e.target);
     }
     case "TupleExpr":
@@ -668,7 +679,7 @@ function buildBcExprNode(e: Expr): BcExpr {
       const { trueStmts, falseStmts } = isBindStmts(e.cond);
       const arms: BcStmt[][] = [[...trueStmts, ...armStmts(e.then)]];
       if (e.elseBranch !== null) arms.push([...falseStmts, ...armStmts(e.elseBranch)]);
-      return { kind: "branch", cond: buildBcExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
+      return { kind: "branch", cond: buildCondBcExpr(e.cond), arms, fallthrough: e.elseBranch === null, span: e.span };
     }
     case "MatchExpr": {
       const scrut = buildBcExpr(e.scrutinee);
@@ -887,7 +898,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           kind: "expr",
           expr: {
             kind: "branch",
-            cond: buildBcExpr(s.cond),
+            cond: buildCondBcExpr(s.cond),
             arms: [[desugarBlock(s.elseBlock)]],
             fallthrough: true,
             span: s.span,
@@ -905,7 +916,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           kind: "expr",
           expr: {
             kind: "loop",
-            cond: buildBcExpr(s.cond),
+            cond: buildCondBcExpr(s.cond),
             body: [{ kind: "block", stmts: [...trueStmts, ...inner.stmts], span: inner.span }],
             label: s.label,
             iter: null,

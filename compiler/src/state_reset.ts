@@ -53,7 +53,6 @@ export const STATE_REGISTRY: readonly StateRegistration[] = [
   },
   { file: "frontend/rd_parser.ts", vars: ["defaultRegistry"], kind: "reset", resetName: "resetParserRegistry", reset: resetParserRegistry, reason: "" },
   { file: "core/lower.ts", vars: ["memo"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
-  { file: "verify/borrow_cfg/build.ts", vars: ["scopedIs"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
   { file: "verify/decl_check.ts", vars: ["typedCore"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
   { file: "resolve/stamp_package.ts", vars: ["stamped"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
 ];
