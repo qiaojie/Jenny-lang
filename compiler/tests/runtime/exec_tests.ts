@@ -2314,4 +2314,30 @@ fn a5() -> i64 {
   assert.deepEqual(red, [], `D156 反例红格 ${red.length}/2`);
 });
 
+test("D160（验收报告 C23）：if 条件的 && 链为真之后 own 绑定才移出——guard 载荷（Result 宿主、枚举宿主）此时已释放，随后对同一句柄 get_mut 成功；撤回 gen.ts cond 里补做 ownOnly 移出的那一行，guard 永远不释放，get_mut 得 Borrowed（-2）", () => {
+  const src = `struct N { v: i64 }
+enum Eg { A(borrow N), B }
+fn t() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  val r: borrow N ! HandleError = o.get()
+  var n: i64 = 0
+  if r is ok(own g) && g.v > 0 { n = g.v }
+  val m: borrow(mut) N = o.get_mut() catch e { return -2 }
+  return n
+}
+fn t2() -> i64 {
+  val o: handle(own) N = new handle N { v: 4 }
+  val g0: borrow N = o.get() catch e { return -3 }
+  val e: Eg = Eg.A(own g0)
+  var n: i64 = 0
+  if e is Eg.A(own g) && g.v > 0 { n = g.v }
+  val m: borrow(mut) N = o.get_mut() catch e2 { return -2 }
+  return n
+}
+`;
+  const ld = compile(src);
+  assert.equal(call(ld, "t"), 4n, "Result 宿主：guard 载荷在条件为真之后释放");
+  assert.equal(call(ld, "t2"), 4n, "枚举宿主：guard 载荷在条件为真之后释放");
+});
+
 console.log(`\n${passed} passed`);

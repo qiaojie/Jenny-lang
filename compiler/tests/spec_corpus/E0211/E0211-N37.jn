@@ -14,5 +14,6 @@ fn sink(own v: Vec<i64>) -> bool { return false }
 fn bad() -> i64 {
   var e: E = E.A(mk(4), 1)
   while e is E.A(own v, k) && sink(own v) { e = E.B }
+  if e is E.A(own w, j) { return w.len() }
   return 0
 }
