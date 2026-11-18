@@ -5,8 +5,8 @@
 - **分支与基准提交：** 分支 `D180`，基准 `develop` = `fabeacde`（已合入 `D176`；`compiler/` 与 `f2cf9e0a` 相同，`git diff --stat f2cf9e0a fabeacde -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都取自 `fabeacde`
 - **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4 第 4 条（停止规则）、§4.1 第 7 条（真结构方案判据）、§4.2 第 3 条；`AGENTS.md` §3 铁律 5
 - **关联：** [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §5；台账 [`D175`、`D176`、`D179`、`D180`、`D181`](../tests/2026-11-06_r15_deferred_issues.md)；本卡探针 [`2026-11-18_user_op_call_design_probes/`](../tests/2026-11-18_user_op_call_design_probes/)，以及 [D176 / D177 验收探针](../tests/2026-11-18_d176_d177_acceptance_probes/)（`h1`、`h1m`、`k1`）
-- **状态：** 草案 v1，待评审（交 `claude-code`，[`T-20261118-user-op-call-design-review`](../handoff/T-20261118-user-op-call-design-review.md)）；评审通过并经用户确认后再派编码
-- **用户裁定：** §9 的 `R1`～`R4` 用户 2026-11-18 均按建议取 A
+- **状态：** 草案 v1；第 1 轮评审（`claude-code`，附录 A）结论需修订。用户 2026-11-18 定 v2 交 `claude-code` 修订（[`T-20261118-user-op-call-design-v2`](../handoff/T-20261118-user-op-call-design-v2.md)），第 2 轮评审交 `claude-acceptance`；评审通过并经用户确认后再派编码
+- **用户裁定：** §9 的 `R1`～`R4`、附录 A.10 的 `R5`～`R8`，用户 2026-11-18 均按建议取 A
 
 ---
 
