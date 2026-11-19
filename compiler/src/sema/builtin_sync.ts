@@ -1453,6 +1453,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   // 语法级原语与匿名元组（无 StructDecl，与 next/10 §0 一致）
   types.push({
     names: ["void", "never"],
+    rawName: "`void`, `never`",
     status: "`现行`",
     stageText: "阶段 1 (MVP)",
     stage: 1,
@@ -1465,6 +1466,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   });
   types.push({
     names: ["(T1, T2, ...)"],
+    rawName: "`(T1, T2, ...)`",
     status: "`现行`",
     stageText: "阶段 1 (MVP)",
     stage: 1,
@@ -1548,6 +1550,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             const layout = getAttrKv(bAttr, "layout") ?? "fields";
             types.push({
               names,
+              rawName: names.map((n) => `\`${n}\``).join(", "),
               status,
               stageText,
               stage,
@@ -1565,7 +1568,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
                 const initExpr = printExpr(m.value);
                 const desc = `\`= ${initExpr}\``;
                 constRows.push({
-                  host: item.name,
+                  hostGroup: item.name,
+                  hosts: [item.name],
                   name: m.name,
                   status,
                   stageText,
@@ -1594,6 +1598,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             const layout = getAttrKv(bAttr, "layout") ?? "enum";
             types.push({
               names,
+              rawName: names.map((n) => `\`${n}\``).join(", "),
               status,
               stageText,
               stage,
@@ -1616,6 +1621,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             const variants = item.variants.map((v) => v.name);
             types.push({
               names: [item.name],
+              rawName: `\`${item.name}\``,
               status,
               stageText,
               stage,
@@ -1641,6 +1647,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             const normKind = bKind === "error_parent_base" ? "error_base" : bKind;
             types.push({
               names: [item.name],
+              rawName: `\`${item.name}\``,
               status,
               stageText,
               stage,
@@ -1659,6 +1666,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               targetAliases[item.name] = { target32: t32, target64: t64 };
               types.push({
                 names: [item.name],
+                rawName: `\`${item.name}\``,
                 status,
                 stageText,
                 stage,
@@ -1673,6 +1681,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               rawTypeSets.set(item.name, item.targets.map((t) => printType(t)));
               types.push({
                 names: [item.name],
+                rawName: `\`${item.name}\``,
                 status,
                 stageText,
                 stage,
@@ -1754,7 +1763,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   const recordMethodFromAst = (
     fileName: string,
     rawDeclHost: string,
-    implTypeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly constType?: unknown; readonly bounds?: readonly unknown[]; readonly unionBounds?: readonly unknown[] }[],
+    implTypeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly constType?: unknown; readonly bounds?: readonly unknown[] | null; readonly unionBounds?: readonly unknown[] | null }[],
     fn: FnDecl,
     isTraitDecl: boolean,
   ): void => {
@@ -2006,7 +2015,7 @@ export function renderNext10Tables(reg: ParsedBuiltinRegistry): {
   ];
   for (const c of reg.constRows) {
     constLines.push(
-      `| \`${c.host}\` | \`${c.name}\` | ${c.status} | ${c.stageText} | \`${c.jniFile}\` | \`${c.rawType}\` | ${c.desc} | ${c.specRef} |`,
+      `| \`${c.hosts[0]}\` | \`${c.name}\` | ${c.status} | ${c.stageText} | \`${c.jniFile}\` | \`${c.rawType}\` | ${c.desc} | ${c.specRef} |`,
     );
   }
 
