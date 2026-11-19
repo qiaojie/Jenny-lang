@@ -66,3 +66,18 @@
 2. 台账 `D211` 改为“已修，待独立验收”；`D195` 行补记 U1 落地的提交号。
 3. 提交带 `[antigravity-noen]` 前缀和 `Agent: antigravity-noen`、`Task: T-20261119-paired-attrs-d211` 标记，不推送。
 4. 状态只写到“自检通过，待独立验收”。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 自检通过，待独立验收（下一步交 `claude-acceptance`）。
+- **实现提交：** `73d9ecc5`（分支 `fix-1118`，起点 `49be1658`）；任务日志见 [`docs/log/tasks/T-20261119-paired-attrs-d211.md`](../log/tasks/T-20261119-paired-attrs-d211.md)。
+- **改动与修法性质（全部为根本修复）：**
+  - **U1（属性分类）：** `next/09 §2` 增“类别”列（`声明`/`实现`/`待定`/`—`），`attr-sync` 生成 `AttrSpec.category`；`surface/02 §1` 与 `next/08`（`E0112`/`E0114`）同步；编译器只从生成物 `ATTRIBUTES` 读类别。`blueprint_signature.ts:attrDiffs` 只比较声明属性（函数、方法、重述类型同口径）；`package.ts:mergePairedAst` 合并函数与方法时保留 `.jni` 声明属性 + `.jn` 实现属性；`rd_parser.ts:checkAttributes` 拦截 `.jni` 上的实现属性报 `E0112`；`check_file.ts` 透传配对文件解析期 `E0112`。
+  - **`D211`（重述 `trait` 与类型别名）：** `blueprint_signature.ts` 纳入 `TraitDecl` 与 `TypeAliasDecl` 重述比较（按 `D199` 类型身份与位置归一），不一致报 `E0114`。
+- **G2 / G4 实测（`git archive 73d9ecc5` 导出副本）：**
+  - 新增 6 条语料（`W0201-P6`、`E0112-N13`、`E0114-N21`～`N23`、`E0114-P8`），起点跑红 5 条，修后全绿；`W0201-P6` 实测零诊断（无 `E0114`、无 `W0201`）且 `jrt` pass；留出探针 `c01_safe_only_jn` 转零诊断，`e04_alias_restated_diff`、`e05_trait_restated_diff` 转 `E0114`。
+  - `regress` **39 / 39**（128.8s）、`--catalog` 309 / 309 一致、四项 `*-check` 全过、E16 1709 条（run 1653/1653）、E23 / E24 健全性缺陷 **0 / 0**、新 fuzz 种子 `20261196`（`--n 3000`）健全性缺陷 **0 / 0**（R5b 0）。
+  - `patch_census` 7 列全部 `0` 增减（`51 / 22 / 6 / 271 / 103 / 36 / 9`）；4 刀撤回变异全红。
+  - `impact_scan`（`49be1658` ↔ `73d9ecc5`）：新增拒绝 4（`e04`/`e05`）、新增接受 2（`c01`）、其他变化 1（归档文件 `library/archive/v2.0_std/ffi/c_abi.jn` 54→61 错）；`library/builtin/`、`library/std/`、`benchmarks/` 与既有语料零变化。
