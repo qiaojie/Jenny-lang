@@ -49,10 +49,10 @@
 | `InvariantBlock` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `DelegateClause` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
 | `TraitDecl` | mvp | — | ✅ | ✅ | ✅ | — |
-| `AssocTypeDecl` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `AssocTypeDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TraitMethodDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ImplDecl` | mvp | — | ✅ | ✅ | ✅ | — |
-| `AssocTypeBinding` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `AssocTypeBinding` | mvp | — | ✅ | ✅ | ✅ | — |
 
 ## A.3 函数、参数与契约
 
