@@ -16,7 +16,7 @@ import { declKeyOf, moduleKeyIn, moduleKeyOf, NON_CHILD_KEYS, stampDeclKey, stam
 import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
-import { BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
+import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
 import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../verify/predicates.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
@@ -194,10 +194,24 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   }
   /** 模块级值声明（函数、常量、静态变量）的身份键：本模块声明、成员导入的值；`IdentExpr.declKey` 的来源（裁定 2：函数同样按声明区分） */
   const valueKeys = new Map<string, string>();
+  /** 台账 D214（N1 单一判定点）：本模块及成员导入的编译期常量名与类型的关联常量名，仅在此处把类型实参位的常量 TypeName 归一为 TypeConstArg */
+  const constNames = new Set<string>();
+  const assocConstNames = new Map<string, Set<string>>();
   for (const f of [...blueprints, file]) {
     const modKey = moduleKeyIn(f, thisModKey);
     for (const d of f.items) {
       if ((d.kind === "FnDecl" || d.kind === "ConstDecl" || d.kind === "StaticDecl") && !valueKeys.has(d.name)) valueKeys.set(d.name, declKeyOf(modKey, d.name));
+      if (d.kind === "ConstDecl") constNames.add(d.name);
+      if (d.kind === "ImplDecl" && d.forType === null) {
+        const owner = d.target.path[d.target.path.length - 1] ?? "";
+        for (const m of d.members) {
+          if (m.kind === "ConstDecl") {
+            let s = assocConstNames.get(owner);
+            if (s === undefined) { s = new Set(); assocConstNames.set(owner, s); }
+            s.add(m.name);
+          }
+        }
+      }
     }
   }
   for (const f of [...blueprints, file]) {
@@ -208,6 +222,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       for (const n of d.names ?? []) {
         const m = r.members.get(n);
         if (!valueKeys.has(n) && m !== undefined && (m.kind === "fn" || m.kind === "const" || m.kind === "static")) valueKeys.set(n, paths.keyOfMember(m));
+        if (m !== undefined && m.kind === "const") constNames.add(n);
       }
       for (const n of d.names ?? []) {
         if (typeKeys.has(n)) continue;
@@ -241,6 +256,61 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       if (k !== undefined) return k;
     }
     return undefined;
+  };
+  const lookupWithOwner = (stack: readonly Scope[], name: string): { owner: Scope; kind: NameKind } | null => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const k = stack[i].names.get(name);
+      if (k !== undefined) return { owner: stack[i], kind: k };
+    }
+    return null;
+  };
+  /**
+   * 台账 D214（N1 单一判定点）：类型实参位的 `TypeName` 若在当前作用域解析为编译期常量
+   * （模块常量、成员导入常量、内建/关联点分常量 `i8.MAX` / `Limits.MAX`、模块限定常量 `a.K`），
+   * 转为对应的常量表达式供构造 `TypeConstArg`。内层类型形参或常量形参（`owner !== moduleScope`）返回 null，保持符号。
+   */
+  const resolveTypeArgAsConstExpr = (stack: readonly Scope[], a: TypeName): Expr | null => {
+    const head = a.path[0]!;
+    const hit = lookupWithOwner(stack, head);
+    if (hit === null) return null;
+    if (a.path.length === 1) {
+      if (hit.owner === moduleScope && hit.kind === "value-decl" && constNames.has(head)) {
+        return { kind: "IdentExpr", name: head, span: a.span };
+      }
+      return null;
+    }
+    if (a.path.length === 2 && hit.kind === "type" && (hit.owner === prelude || hit.owner === moduleScope)) {
+      const member = a.path[1]!;
+      if (BUILTIN_CONST_MAP[`${head}.${member}`] !== undefined || assocConstNames.get(head)?.has(member)) {
+        return { kind: "FieldExpr", target: { kind: "IdentExpr", name: head, span: a.span }, name: member, span: a.span };
+      }
+      return null;
+    }
+    if (hit.kind === "module" && !paths.ambiguous(a.path)) {
+      const r = paths.resolve(a.path);
+      if (r.kind === "member" && r.member.kind === "const" && r.rest.length === 0) {
+        let cur: Expr = { kind: "IdentExpr", name: a.path[0]!, span: a.span };
+        for (let k = 1; k < a.path.length; k++) {
+          cur = { kind: "FieldExpr", target: cur, name: a.path[k]!, span: a.span };
+        }
+        return cur;
+      }
+    }
+    return null;
+  };
+  const walkTypeArgList = (stack: readonly Scope[], args: TypeExpr[]): void => {
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]!;
+      if (a.kind === "TypeName" && a.segArgs.every((sa) => sa.length === 0)) {
+        const constExpr = resolveTypeArgAsConstExpr(stack, a);
+        if (constExpr !== null) {
+          args[i] = { kind: "TypeConstArg", expr: constExpr, span: a.span };
+          walkExpr(stack as Scope[], constExpr);
+          continue;
+        }
+      }
+      walkType(stack, a);
+    }
   };
 
   /** 内层名字（值绑定 / 泛型形参 / 嵌套类型）与可见外层名字的冲突（E0316） */
@@ -323,7 +393,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
     }
-    for (const args of t.segArgs) for (const a of args) walkType(stack, a);
+    for (const args of t.segArgs) walkTypeArgList(stack, args as TypeExpr[]);
   };
   /**
    * 返回类型：`T ! E` 的错误类型名与 `T` 一样逐个检查，未声明的名字报 `E0347`（台账 D63；此前静默，只写身份）。
@@ -516,7 +586,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           }
         }
         walkExpr(stack, e.callee);
-        walkLooseTypes(stack, e.typeArgs);
+        if (e.typeArgs !== undefined && e.typeArgs.length > 0) walkTypeArgList(stack, e.typeArgs as TypeExpr[]);
         for (const a of e.args) walkExpr(stack, a.value);
         return;
       case "ClosureExpr": {

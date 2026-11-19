@@ -75,7 +75,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `TypeParams` | mvp | — | ✅ | ✅ | ✅ | — |
 | `GenericParam` | mvp | — | ✅ | ✅ | ✅ | — |
-| `ConstGenericParam` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `ConstGenericParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeParamConstraint` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TraitBounds` | mvp | — | ✅ | ✅ | ✅ | — |
@@ -91,7 +91,7 @@
 | `PathSeg` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeArgList` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeArg` | mvp | ◐ | ✅ | ✅ | ✅ | — |
-| `ConstArgExpr` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `ConstArgExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FnTypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeList` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ScalarType` | mvp | — | ✅ | ✅ | ✅ | — |

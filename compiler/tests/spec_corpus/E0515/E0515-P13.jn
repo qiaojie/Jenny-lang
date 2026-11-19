@@ -1,0 +1,28 @@
+// case: E0515-P13
+// spec: next/01 §3.3 第 4 条（台账 D214 返工 N1/N2/N3）：点分内建常量 `Gn<i8.MAX>` 类型身份与布局一致、类型形参遮蔽同名模块常量（`s01`/`s09`/`s10`）、类型集候选 `Gn<5> | Gn<K> | Gn<2>` 按值去重（`s06`）；断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+struct Gn<const N: i64> { d: [N]u8 }
+struct W<T> { v: T }
+const K: i64 = 5
+
+fn take127(x: Gn<127>) -> i64 { return 1 }
+fn fwd_max(x: Gn<i8.MAX>) -> i64 { return take127(x) }
+
+fn id_shadow<K>(w: W<K>) -> K { return w.v }
+fn dedup<T: Gn<5> | Gn<K> | Gn<2>>(a: T) -> usize { return sizeof<T>() }
+
+fn good() -> i64 {
+  assert(sizeof<Gn<i8.MAX>>() == 127)
+  assert(typeid<Gn<i8.MAX>>() == typeid<Gn<127>>())
+  val w: W<bool> = W<bool> { v: true }
+  assert(id_shadow(w))
+  val a: Gn<2> = Gn<2> { d: [0, 0] }
+  val b: Gn<K> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  assert(dedup(a) == 2)
+  assert(dedup(b) == 5)
+  return 1
+}

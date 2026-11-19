@@ -196,11 +196,6 @@ export function tsDictKeyOf(
       if (targs.length > 0) {
         return `${nm}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen, evalConst)).join(",")}>`;
       }
-      // 台账 D214：常量泛型实参写成具名常量（如 Gn<K> 的 K）按 CTFE 值拼字典名
-      if (r.path.length === 1 && evalConst !== undefined) {
-        const cv = evalConst({ kind: "IdentExpr", name: r.path[0]!, span: r.span });
-        if (cv !== null) return cv;
-      }
       return nm;
     }
     case "TypeConstArg": {
@@ -1002,12 +997,21 @@ export class JsGen {
         }
         return null;
       case "IdentExpr": {
-        const c = this.consts.get(e.name);
-        if (c === undefined || seen.has(e.name)) return null;
-        seen.add(e.name);
+        const key = identName(e);
+        const c = this.consts.get(key) ?? this.consts.get(e.name);
+        if (c === undefined || seen.has(key)) return null;
+        seen.add(key);
         return this.evalConstExpr(c.decl.value, seen);
       }
       case "FieldExpr": {
+        if (e.declKey !== undefined) {
+          const key = unameOfKey(e.declKey);
+          const c = this.consts.get(key);
+          if (c !== undefined && !seen.has(key)) {
+            seen.add(key);
+            return this.evalConstExpr(c.decl.value, seen);
+          }
+        }
         if (e.target.kind !== "IdentExpr") return null;
         const owner = this.resolveOwnerName(identName(e.target));
         const key = `${owner}.${e.name}`;
@@ -3327,10 +3331,6 @@ export class JsGen {
       case "TypeName": {
         const nm = this.resolveOwnerName(nomName(r));
         const targs = r.segArgs[r.segArgs.length - 1] ?? [];
-        // 台账 D214：常量泛型实参写成具名常量（如 Gn<K> 的 K）时发射 IntV 而非 TypeDict
-        if (r.path.length === 1 && targs.length === 0 && this.consts.has(r.path[0]!)) {
-          return `rt.int(rt.val(${this.gp({ kind: "IdentExpr", name: r.path[0]!, span: r.span }).code}, ${st}).v, "isize")`;
-        }
         if (targs.length > 0) {
           const codes = targs.map((a) => this.dictCode(a, null, st));
           if (codes.some((x) => x === null)) return null;

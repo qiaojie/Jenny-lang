@@ -1,0 +1,13 @@
+// case: E0343-P3
+// spec: next/00 第 628 行（`TypeUnionBound`）、第 636 行（`TypeFn`）（台账 D213 返工补测）：约束位并集以 `fn` 类型开头 `fn(i64) -> i64 | bool`，按文法读成 `(fn(i64) -> i64) | bool`；断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+fn h<T: fn(i64) -> i64 | bool>(a: T) -> i64 { return 1 }
+fn good() -> i64 {
+  val b: bool = true
+  assert(h(b) == 1)
+  return 1
+}

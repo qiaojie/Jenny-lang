@@ -2540,6 +2540,8 @@ fn main() -> i64 { return probe<${c.src}>() }
 `;
     const parsed = parseSource(src, "m2.jn");
     assert.deepEqual(parsed.parseErrors, [], `解析失败：${c.src}`);
+    // 从发射侧 dictCode 真实执行捕获运行期 TypeDict.name（load 内 stampInputs 会经 resolver.ts 统一把常量实参归一为 TypeConstArg）
+    const loaded = load(parsed.inputs);
     const alias = coreOf(parsed.inputs[0]!.ast).items.find((it) => it.kind === "TypeAliasDecl")!;
     assert.equal(alias.kind, "TypeAliasDecl");
     const got = tsDictKeyOf(
@@ -2549,8 +2551,6 @@ fn main() -> i64 { return probe<${c.src}>() }
       (e) => evalConst(e as Parameters<typeof evalConst>[0]),
     );
     assert.equal(got, c.expected, `形态 ${c.src}：tsDictKeyOf=${got} ≠ expected=${c.expected}`);
-    // 从发射侧 dictCode 真实执行捕获运行期 TypeDict.name，守住 dictCode 与 tsDictKeyOf 不漂移（防 mF）
-    const loaded = load(parsed.inputs);
     const seen: { name: string | null; cands: readonly string[] }[] = [];
     const orig = loaded.rt.tsIndexOfName.bind(loaded.rt);
     loaded.rt.tsIndexOfName = (name: string | null, cands: readonly string[]): number => {

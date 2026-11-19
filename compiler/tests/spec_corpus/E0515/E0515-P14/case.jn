@@ -1,0 +1,19 @@
+// case: E0515-P14
+// spec: next/01 §3.3 第 4 条（台账 D214 返工 N2）：成员导入常量 `import case.a.{K, Gn}` 与模块限定常量 `a.K` 作常量泛型实参，与 `Gn<5>` 同型且 `sizeof` / `typeid` 一致；断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+import case.a.{K, Gn}
+
+fn good() -> i64 {
+  assert(sizeof<Gn<K>>() == 5)
+  assert(sizeof<Gn<a.K>>() == 5)
+  assert(typeid<Gn<K>>() == typeid<Gn<5>>())
+  assert(typeid<Gn<a.K>>() == typeid<Gn<5>>())
+  val x: Gn<5> = Gn<K> { d: [0, 0, 0, 0, 0] }
+  val y: Gn<a.K> = x
+  return 1
+}

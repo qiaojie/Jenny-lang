@@ -124,10 +124,6 @@ function substTypeExpr(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExp
         if (hit?.kind === "TypeConstArg") {
           return { ...t, lenExpr: hit.expr, elem };
         }
-        // 台账 D214：常量泛型实参写成具名常量 `Gn<K>` 时解析为 TypeName，同样代入数组长度表达式供 CTFE 求值
-        if (hit?.kind === "TypeName" && hit.path.length === 1 && (hit.segArgs[0]?.length ?? 0) === 0) {
-          return { ...t, len: hit.path[0]!, lenExpr: { kind: "IdentExpr", name: hit.path[0]!, span: hit.span }, elem };
-        }
       }
       return { ...t, elem };
     }
@@ -772,19 +768,6 @@ export function canonicalTypeParts(
         rawName === "usize" ? (P === 4 ? "u32" : "u64") :
         rawName;
       const args = lastTypeArgs(t);
-      // 台账 D214：裸 TypeName 若是具名编译期常量（非内建、非类型声明且 evalConstInt 可求值），按 CTFE 值序列化，使 Gn<K> 与 Gn<5> 同键
-      if (
-        t.path.length === 1 &&
-        args.length === 0 &&
-        !BUILTIN_TYPE_NAMES.has(declName) &&
-        !ctx.structs.has(declName) &&
-        !ctx.enums.has(declName) &&
-        !ctx.errors.has(declName) &&
-        ctx.evalConstInt !== undefined
-      ) {
-        const cv = ctx.evalConstInt({ kind: "IdentExpr", name: rawName, span: t.span });
-        if (cv !== null) return { pkgModKey: "builtin", canonicalKey: String(cv) };
-      }
       const argsSuffix = args.length > 0 ? `<${args.map((a) => full(a)).join(",")}>` : "";
       if (BUILTIN_TYPE_NAMES.has(declName)) {
         return { pkgModKey: "builtin", canonicalKey: `${declName}${argsSuffix}` };
