@@ -16,6 +16,7 @@
 | `grok-impl` | Grok | 实施线：改编译器、规范、语料 |
 | `claude-acceptance` | Claude Code | 验收线：独立复验、评审，只读编译器 |
 | `antigravity` | Gemini | 提案、评审 |
+| `antigravity-noen` | Gemini noen | 实施线：编码 |
 | `claude-code` | Claude Code | 实施线：编码 |
 | `human` | — | 用户手动提交 |
 
