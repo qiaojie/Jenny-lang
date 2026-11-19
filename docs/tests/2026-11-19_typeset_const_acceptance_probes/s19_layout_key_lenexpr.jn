@@ -1,0 +1,10 @@
+// D217 同类扫描：长度写成具名常量的数组，布局缓存键是否撞车
+const K: i64 = 3
+const M: i64 = 5
+struct W<T> { v: T }
+fn good() -> i64 {
+  assert(sizeof<W<[K]u8>>() == 3)
+  assert(sizeof<W<[M]u8>>() == 5)
+  assert(typeid<W<[K]u8>>() != typeid<W<[M]u8>>())
+  return 1
+}

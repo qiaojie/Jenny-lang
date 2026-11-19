@@ -1,0 +1,75 @@
+# T-20261119-d217-assoc-const-arg：关联常量当常量泛型实参时 typeid 相撞（D217）
+
+- **来自 / 交给：** claude-acceptance → 待用户指派（用户 2026-11-19 定：写单，排在 P-31 `P31-1` 之前）
+- **分支和起点：** 分支 `fix-1118`，起点 `fe7bfe58` 或之后的最新提交，写进日志。
+  - 不另拉分支，不直接提交在 `develop` 上，不改写已有提交。
+- **必读：**
+  - 台账 `D217`；
+  - [类型集与常量实参小单验收报告](../tests/2026-11-19_typeset_const_acceptance.md) §6；
+  - next/00 第 653 行（`<…>` 里的单名、点分常量由 TypeExpr 分支承载）；
+  - next/01 §3.3 第 4 条（常量实参按 CTFE 值判同一实例）；
+  - [实施 SOP](../rules/implementation_sop.md) §3～§5。
+- **停点：** 逐条读完再开工。第 1 步的根因写进日志后直接实施，不必停；遇到需要改规范的地方再停下报告。
+
+## 现象（错值，起点就有）
+
+```jenny
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = 6
+  pub const B: i64 = 7
+}
+```
+
+- `typeid<Gn<Lim.A>>() == typeid<Gn<Lim.B>>()` 为真：两个不同的类型 typeid 相同。
+- `typeid<Gn<Lim.A>>() == typeid<Gn<6>>()` 为假。
+- `sizeof<Gn<Lim.A>>()`：检查器接受，`jrt` 报 unrunnable。
+- `T: Gn<Lim.A> | Gn<Lim.B>`：后端两个候选合成了一个 `Gn<?>`。因为有 `D215`，这里报“候选失配”。
+
+检查器一侧是对的：`Gn<6> = Gn<Lim.A>` 能接受，CTFE 能求出 6。问题出在 `type_id.ts` 和后端。
+
+## 要做什么
+
+1. **定位根因，写进日志。** 验收线的初步判断有两层，请核实：
+   - 后端求不出关联常量的值。注意 `gen.ts` 的 `consts` 表已经按 `<唯一名>.<成员>` 登记了关联常量（约 `:528`），但实测仍求不出。要查清是没走到 `gen.ts` 的 `evalConstExpr`，还是 `evalConstTypeQuery` 对 `FieldExpr` 没有调用 `ctx.evalConstInt`，或者另有原因。
+   - `sema/type_id.ts` 的 `canonicalTypeParts` 对求不出值的 `TypeConstArg` 统一给键 `"const"`（约 `:679`）。这是一个共享的兜底值，所有求不出值的常量实参都会撞在一起。
+2. **修法：**
+   - **后端能求关联常量的值。** 与检查器用同一条路径；如果做不到，日志里写明两边各走哪条路径，以及为什么一致。
+   - **`canonicalTypeParts` 求不出值时失败关闭，不再给共享键。** 检查器报 `E0344`；后端报 unrunnable 或内部错误，具体选哪种在日志里说明。
+3. **同类扫描：共享兜底键。** 逐处列出下面这些在“求不出、不认识”时给统一兜底值的地方，判断会不会让两个不同的类型撞在一起，会撞的一并改成失败关闭：
+   - `type_id.ts` 的 `layoutInstKey`：带 `lenExpr` 的数组给 `"?"`，`TypeConstArg` 落到 `default` 给 `"TypeConstArg"`。它是递归检测用的键，撞车会被误判为递归；
+   - `gen.ts` 的 `tsDictKeyOf`：非字面量 `TypeConstArg` 和 `default` 给 `"?"`；
+   - `jrt.ts` 的 `dictName`：给 `"?"`；
+   - 扫描中发现的其他同类处。
+
+   不会撞的写明理由；改动超出本单范围的，登记台账。
+4. **用例（先红后绿）：**
+   - 留出探针 `2026-11-19_typeset_const_acceptance_probes/` 的 `s16_assoc_const`、`s17_assoc_const_typeid`、`s17b_assoc_const_typeid_collide`、`s18_assoc_const_typeset` 转为通过，收进语料，`mode: run` 断言具体值；
+   - 补一条求不出值的常量实参的反例，确认按第 2 项失败关闭。
+5. **补上一单的日志（上一单验收时记下的欠账）：** 在 [`T-20261119-typeset-const-minors` 任务日志](../log/tasks/T-20261119-typeset-const-minors.md)末尾追加一节“`D214` 返工”：
+   - 判定位置（`resolver.ts` 的 `resolveTypeArgAsConstExpr`）、三方各自怎么读、返工提交号 `9fb7fcb4`；
+   - §1.2 中 `D213` 对 `fn` 返回类型的读法，改为引用 next/00 第 628 行的文法作依据（追加更正，不改原文）。
+
+## 不做什么
+
+- 不碰 `D209`。
+- 不改 `D214` 的判定位置。
+- 不改规范。
+
+## 完成标准
+
+- **先红后绿：** 红格数写进日志；正例断言能区分对错的值。
+- **门禁：**
+  - `regress` 全绿（含 E39），`--catalog` 一致；
+  - E23、E24 健全性缺陷 0 / 0；另跑一个**没用过的** fuzz 种子，结果 0 / 0。
+- **另跑 `regress --full`：** 本单改后端与 `type_id.ts`。
+- **`impact_scan`（全仓）：** `library/`、`benchmarks/`、既有语料有变化先停下报告。
+- **撤回变异：** 第 2 项的两处各至少一刀；第 3 项每处改动各一刀。
+- **修法性质：** 逐项写明（根本 / 补丁 / 临时），`patch_census` 逐列说明增减。
+
+## 完成后
+
+1. 写任务日志 `docs/log/tasks/T-20261119-d217-assoc-const-arg.md`，在本文末写“完成情况汇总”。
+2. 台账 `D217` 改为“已修，待独立验收”。
+3. 提交带 `[<Agent 标识>]` 前缀和 `Agent:`、`Task: T-20261119-d217-assoc-const-arg` 标记，不推送。
+4. 状态只写到“自检通过，待独立验收”。**日志、交接汇总、台账三样都要更新后再报完成。**
