@@ -1,0 +1,10 @@
+// P31-1 留出：用户 trait 声明超 trait，impl 子 trait 却不 impl 超 trait
+trait Base { fn b(self) -> i64 }
+trait Sub: Base { fn s(self) -> i64 }
+struct S { x: i64 }
+impl Sub for S { fn s(self) -> i64 { return self.x } }
+fn good() -> i64 {
+  val v: S = S { x: 3 }
+  assert(v.s() == 3)
+  return 1
+}

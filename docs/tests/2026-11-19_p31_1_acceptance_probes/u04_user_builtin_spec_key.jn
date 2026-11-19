@@ -1,0 +1,4 @@
+// P31-1 留出：用户代码写 @builtin(..., spec = ...) 应报 E0112
+@builtin(scalar, spec = "x")
+struct Q { x: i64 }
+fn good() -> i64 { return 1 }
