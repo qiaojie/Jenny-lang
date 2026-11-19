@@ -1,0 +1,12 @@
+trait Tag { fn tag(self) -> i64 }
+struct G { v: i64 }
+impl Tag for G { fn tag(self) -> i64 { return self.v } }
+struct NoTag { v: i64 }
+trait Store { type Key: Tag
+  fn k(self) -> Self.Key }
+struct S1 { g: G }
+impl Store for S1 { type Key = G
+  fn k(self) -> G { return self.g } }
+struct S2 { n: NoTag }
+impl Store for S2 { type Key = NoTag
+  fn k(self) -> NoTag { return self.n } }

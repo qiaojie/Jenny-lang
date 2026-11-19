@@ -1,0 +1,11 @@
+trait Tr { fn t(self) -> i64 }
+struct S { x: i64 }
+impl Tr for S { fn t(self) -> i64 { return self.x } }
+fn f(x: dyn Tr) -> i64 { return x.t() }
+fn g(own x: heap dyn Tr) -> i64 { return 1 }
+fn h<T: Tr + Eq>(a: T) -> i64 { return a.t() }
+fn good() -> i64 {
+  val s: S = S { x: 3 }
+  assert(h(s) == 3)
+  return 1
+}

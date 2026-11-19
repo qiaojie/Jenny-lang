@@ -1,0 +1,8 @@
+trait Store { type Key: Int
+  fn k(self) -> Self.Key }
+struct A { x: i64 }
+struct B { x: f64 }
+impl Store for A { type Key = i64
+  fn k(self) -> i64 { return self.x } }
+impl Store for B { type Key = f64
+  fn k(self) -> f64 { return self.x } }

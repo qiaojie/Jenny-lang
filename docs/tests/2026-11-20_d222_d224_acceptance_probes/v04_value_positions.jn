@@ -1,0 +1,8 @@
+trait Tr { fn t(self) -> i64 }
+struct H { k: Tr }
+fn r() -> Hash { return 0 }
+fn q() -> i64 {
+  val v: Vec<Ord> = Vec.new()
+  val n: usize = sizeof<Clone>()
+  return 0
+}

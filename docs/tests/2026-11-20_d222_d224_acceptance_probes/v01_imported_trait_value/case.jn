@@ -1,0 +1,3 @@
+module case
+import case.a.{Tr}
+fn f(x: Tr) -> i64 { return 0 }
