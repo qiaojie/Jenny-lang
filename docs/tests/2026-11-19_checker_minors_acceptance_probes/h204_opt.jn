@@ -1,0 +1,5 @@
+module h204_opt
+fn bad(a: i64?) -> i64 {
+  val s: i64 = a + 1
+  return s
+}

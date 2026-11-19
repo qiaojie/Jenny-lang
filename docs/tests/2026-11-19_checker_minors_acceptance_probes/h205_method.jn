@@ -1,0 +1,16 @@
+module h205_method
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+struct C { z: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+struct W<T: A | B> {
+  v: T
+  invariant self.v.t()
+}
+fn good() -> i64 {
+  val a: W<A> = W<A> { v: A { x: 3 } }
+  return a.v.x
+}

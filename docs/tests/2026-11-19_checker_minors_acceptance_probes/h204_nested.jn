@@ -1,0 +1,8 @@
+module h204_nested
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn bad(h: handle(own) Pt, p: Pt) -> Pt ! HandleError {
+  val g: borrow Pt = h.get()?
+  val s: Pt = (g + p) + p
+  return s
+}

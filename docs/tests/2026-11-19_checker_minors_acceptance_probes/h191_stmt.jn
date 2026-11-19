@@ -1,0 +1,7 @@
+module h191_stmt
+struct W<T> { v: T }
+impl W<i64> { fn m(self) -> i64 { return self.v } }
+fn bad(a: W<bool>, b: W<bool>) -> i64 {
+  a.m(b, b)
+  return 0
+}

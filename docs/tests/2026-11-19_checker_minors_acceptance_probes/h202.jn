@@ -1,0 +1,2 @@
+module h202
+fn f(a: arena('a) (i64?), b: arena (i64?), c: handle (i64?)) {}

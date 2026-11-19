@@ -1,0 +1,4 @@
+module h191_unknown_arg
+struct W<T> { v: T }
+impl W<i64> { fn m(self) -> i64 { return self.v } }
+fn bad(a: W<bool>) -> i64 { return a.m(zz) }

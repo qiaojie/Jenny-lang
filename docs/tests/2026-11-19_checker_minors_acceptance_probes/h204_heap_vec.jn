@@ -1,0 +1,5 @@
+module h204_heap_vec
+fn bad(h: heap Vec<i64>) -> i64 {
+  val x: i64 = h + 1
+  return x
+}

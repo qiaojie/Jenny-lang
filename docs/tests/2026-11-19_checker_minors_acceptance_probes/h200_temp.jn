@@ -1,0 +1,17 @@
+module h200_temp
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own e: E) -> bool { return true }
+fn tb(b: bool) -> bool { return b }
+fn mke() -> E { return E.A(mk(2), 3) }
+fn good() -> i64 {
+  val b: bool = mke() is E.A(v, k)
+  assert(b)
+  val c: bool = mke() is E.B
+  assert(!c)
+  return 1
+}

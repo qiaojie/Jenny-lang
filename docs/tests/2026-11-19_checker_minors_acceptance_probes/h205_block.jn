@@ -1,0 +1,18 @@
+module h205_block
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+struct C { z: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+struct W<T: A | B> {
+  v: T
+  n: i64
+  invariant { need(self.v)
+    self.n >= 0 }
+}
+fn good() -> i64 {
+  val a: W<B> = W<B> { v: B { y: 3 }, n: 1 }
+  return a.n
+}

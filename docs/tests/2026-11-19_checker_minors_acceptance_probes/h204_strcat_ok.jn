@@ -1,0 +1,7 @@
+module h204_strcat_ok
+fn good() -> i64 {
+  val a: String = "ab".to_string()
+  val b: String = "cd".to_string()
+  val c: String = a + b
+  return c.len()
+}

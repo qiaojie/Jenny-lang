@@ -1,0 +1,17 @@
+module h200_field
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own e: E) -> bool { return true }
+fn tb(b: bool) -> bool { return b }
+struct S { f: bool }
+fn good() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  val s: S = S { f: e is E.A(v, k) }
+  assert(s.f)
+  if sink(own e) { return 1 }
+  return 0
+}

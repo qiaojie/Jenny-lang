@@ -1,0 +1,5 @@
+module h204_heap_tuple
+fn bad(h: heap (i64, i64)) -> bool {
+  val x: bool = h + 1
+  return x
+}

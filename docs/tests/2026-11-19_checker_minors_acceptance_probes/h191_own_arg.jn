@@ -1,0 +1,7 @@
+module h191_own_arg
+struct W<T> { v: T }
+impl W<i64> { fn m(self) -> i64 { return self.v } }
+fn bad(a: W<bool>, own b: Vec<i64>) -> i64 {
+  val r: i64 = a.m(own b)
+  return b.len()
+}

@@ -1,0 +1,5 @@
+module h204_tparam
+fn bad<T>(a: T, b: T) -> i64 {
+  val s: i64 = a + b
+  return s
+}

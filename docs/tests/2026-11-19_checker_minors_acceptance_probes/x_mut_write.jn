@@ -1,0 +1,16 @@
+module x_mut_write
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn sink(own e: E) -> bool { return true }
+fn tb(b: bool) -> bool { return b }
+fn m(mut e: E) -> bool { e = E.B
+  return true }
+fn bad() -> i64 {
+  var e: E = E.A(mk(4), 1)
+  val b: bool = e is E.A(v, k) && m(mut e) && v.len() > 0
+  return 0
+}
