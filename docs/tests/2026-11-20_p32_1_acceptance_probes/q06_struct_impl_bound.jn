@@ -1,0 +1,19 @@
+type EH = Eq + Hash
+
+struct Box2<T: EH> { v: T }
+
+impl<T: EH> Box2<T> {
+  fn same(self, o: T) -> bool { return self.v == o && self.v.hash() == o.hash() }
+}
+
+fn good() -> i64 {
+  val b: Box2<i64> = Box2 { v: 4 }
+  assert(b.same(4))
+  assert(!b.same(5))
+  return 1
+}
+
+fn bad() -> i64 {
+  val c: Box2<f64> = Box2 { v: 1.5 }
+  return 0
+}

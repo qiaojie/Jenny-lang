@@ -1,0 +1,9 @@
+type EH = Eq + Hash
+
+fn a1(xs: Vec<EH>) -> i64 { return 0 }
+fn a2(x: EH?) -> i64 { return 0 }
+fn a3(x: []EH) -> i64 { return 0 }
+fn a4(x: i64) -> i64 {
+  val y = x as EH
+  return 0
+}

@@ -1,0 +1,14 @@
+module case
+import case.a
+import case.a.{EH}
+
+fn f1<T: EH>(x: T, y: T) -> bool { return x == y && x.hash() == y.hash() }
+fn f2<T: a.EH>(x: T, y: T) -> bool { return x == y && x.hash() == y.hash() }
+fn f3<T: case.a.EH>(x: T, y: T) -> bool { return x == y && x.hash() == y.hash() }
+
+fn good() -> i64 {
+  assert(f1(3, 3))
+  assert(!f2(3, 4))
+  assert(f3("ab", "ab"))
+  return 1
+}

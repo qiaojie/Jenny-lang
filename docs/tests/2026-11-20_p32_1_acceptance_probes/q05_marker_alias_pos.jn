@@ -1,0 +1,13 @@
+type CH = TrivialCopy + Hash
+type CH2 = CH
+
+fn dup<T: CH2>(x: T) -> bool {
+  val y: T = x
+  return x.hash() == y.hash()
+}
+
+fn good() -> i64 {
+  assert(dup(5))
+  assert(dup(true))
+  return 1
+}
