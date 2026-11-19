@@ -1,0 +1,15 @@
+// case: E0347-N43
+// spec: next/01 §3.3 第 4 条（台账 D217 返工反例）：类型实参位两段 `TypeName`（`Lim.NOPE`）既不是类型也不是已知关联常量时失败关闭报 `E0347`，不落回当类型路径
+// expect: E0347
+// mode: run
+// milestone: M5
+
+struct Gn<const N: i64> { d: [N]u8 }
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = 4
+}
+
+fn bad() -> u64 {
+  return typeid<Gn<Lim.NOPE>>()
+}

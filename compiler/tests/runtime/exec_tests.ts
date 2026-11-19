@@ -2585,6 +2585,8 @@ test("D217：共享兜底键失败关闭（canonicalTypeParts / tsDictKeyOf / di
   };
   const emptyCtx = { structs: new Map(), enums: new Map(), errors: new Map() };
   assert.throws(() => canonicalTypeParts(badArg, emptyCtx), UnresolvedConstArgError, "canonicalTypeParts 不可求值常量实参应抛 UnresolvedConstArgError");
+  const trailingSegTy = { kind: "TypeName" as const, path: ["Lim", "NOPE"], segArgs: [[], []], declKey: "case.a::Lim", declSegs: 1, span: sp };
+  assert.throws(() => canonicalTypeParts(trailingSegTy, emptyCtx), UnresolvedConstArgError, "canonicalTypeParts 含未解析尾段的 TypeName 应抛 UnresolvedConstArgError");
   assert.throws(() => tsDictKeyOf(badArg), UnresolvedConstArgError, "tsDictKeyOf 不可求值常量实参应抛 UnresolvedConstArgError");
   const rt = new Runtime();
   assert.throws(() => rt.dictOfInst("Gn", [null], "d217:1:1"), Unrunnable, "jrt dictName 非字典/非整数实参应抛 Unrunnable");

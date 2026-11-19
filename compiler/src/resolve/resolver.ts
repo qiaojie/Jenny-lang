@@ -194,25 +194,47 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   }
   /** 模块级值声明（函数、常量、静态变量）的身份键：本模块声明、成员导入的值；`IdentExpr.declKey` 的来源（裁定 2：函数同样按声明区分） */
   const valueKeys = new Map<string, string>();
-  /** 台账 D214（N1 单一判定点）：本模块及成员导入的编译期常量名与类型的关联常量名，仅在此处把类型实参位的常量 TypeName 归一为 TypeConstArg */
+  /** 台账 D214 / D217（N1 单一判定点）：本模块、成员导入的编译期常量名，以及本模块与已装载依赖模块类型的关联常量（按属主类型 declKey 索引） */
   const constNames = new Set<string>();
-  const assocConstNames = new Map<string, Set<string>>();
+  const assocConstByKey = new Map<string, Set<string>>();
+  const addAssocConst = (ownerKey: string, member: string): void => {
+    let s = assocConstByKey.get(ownerKey);
+    if (s === undefined) { s = new Set(); assocConstByKey.set(ownerKey, s); }
+    s.add(member);
+  };
+  const collectAssocConsts = (f: ModuleFile, modKey: string, isLocal: boolean): void => {
+    const canSeeConst = (vis: string | null): boolean =>
+      isLocal || scope?.sharedPackage === true || vis === "pub" || (vis === "pub(pkg)" && (f.pkgId ?? "") === (file.pkgId ?? ""));
+    for (const d of f.items) {
+      if (d.kind === "StructDecl") {
+        const ownerKey = declKeyOf(modKey, d.name);
+        for (const m of d.members) {
+          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+        }
+      } else if (
+        d.kind === "ImplDecl" &&
+        d.forType === null &&
+        d.typeParams.length === 0 &&
+        d.target.path.length === 1 &&
+        d.target.segArgs.every((sa) => sa.length === 0)
+      ) {
+        const ownerKey = d.target.declKey ?? declKeyOf(modKey, d.target.path[0]!);
+        for (const m of d.members) {
+          if (m.kind === "ConstDecl" && canSeeConst(m.vis)) addAssocConst(ownerKey, m.name);
+        }
+      }
+    }
+  };
   for (const f of [...blueprints, file]) {
     const modKey = moduleKeyIn(f, thisModKey);
     for (const d of f.items) {
       if ((d.kind === "FnDecl" || d.kind === "ConstDecl" || d.kind === "StaticDecl") && !valueKeys.has(d.name)) valueKeys.set(d.name, declKeyOf(modKey, d.name));
       if (d.kind === "ConstDecl") constNames.add(d.name);
-      if (d.kind === "ImplDecl" && d.forType === null) {
-        const owner = d.target.path[d.target.path.length - 1] ?? "";
-        for (const m of d.members) {
-          if (m.kind === "ConstDecl") {
-            let s = assocConstNames.get(owner);
-            if (s === undefined) { s = new Set(); assocConstNames.set(owner, s); }
-            s.add(m.name);
-          }
-        }
-      }
     }
+    collectAssocConsts(f, modKey, true);
+  }
+  for (const f of loaded) {
+    collectAssocConsts(f, moduleKeyOf(f), false);
   }
   for (const f of [...blueprints, file]) {
     for (const d of f.items) {
@@ -281,14 +303,21 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     }
     if (a.path.length === 2 && hit.kind === "type" && (hit.owner === prelude || hit.owner === moduleScope)) {
       const member = a.path[1]!;
-      if (BUILTIN_CONST_MAP[`${head}.${member}`] !== undefined || assocConstNames.get(head)?.has(member)) {
+      const ownerKey = typeKeys.get(head);
+      if (BUILTIN_CONST_MAP[`${head}.${member}`] !== undefined || (ownerKey !== undefined && assocConstByKey.get(ownerKey)?.has(member))) {
         return { kind: "FieldExpr", target: { kind: "IdentExpr", name: head, span: a.span }, name: member, span: a.span };
       }
       return null;
     }
     if (hit.kind === "module" && !paths.ambiguous(a.path)) {
       const r = paths.resolve(a.path);
-      if (r.kind === "member" && r.member.kind === "const" && r.rest.length === 0) {
+      const isModConst = r.kind === "member" && r.member.kind === "const" && r.rest.length === 0;
+      const isModTypeAssocConst =
+        r.kind === "member" &&
+        r.member.kind === "type" &&
+        r.rest.length === 1 &&
+        (assocConstByKey.get(paths.keyOfMember(r.member))?.has(r.rest[0]!) ?? false);
+      if (isModConst || isModTypeAssocConst) {
         let cur: Expr = { kind: "IdentExpr", name: a.path[0]!, span: a.span };
         for (let k = 1; k < a.path.length; k++) {
           cur = { kind: "FieldExpr", target: cur, name: a.path[k]!, span: a.span };
@@ -309,7 +338,11 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
           continue;
         }
       }
-      walkType(stack, a);
+      if (a.kind === "TypeName") {
+        checkTypeName(stack, a, true);
+      } else {
+        walkType(stack, a);
+      }
     }
   };
 
@@ -372,25 +405,34 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
     const key = kind === "type" ? typeKeys.get(e.name) : kind === "value-decl" || kind === "external" ? valueKeys.get(e.name) ?? typeKeys.get(e.name) : undefined;
     if (key !== undefined) stampIdentKey(e, key);
   };
-  const checkTypeName = (stack: readonly Scope[], t: TypeName): void => {
+  const checkTypeName = (stack: readonly Scope[], t: TypeName, inTypeArg = false): void => {
     const d0 = diagCount;
     visitedTypes.add(t);
     // 台账 D29：类型 / 构造位置的首段必须在可见作用域里（本模块或蓝图的声明、泛型形参、`Self`、prelude、成员导入、
     // 已导入的模块和导入路径的首段，台账 D47）。不再有"未声明的裸名算外部成员"的特例
     const head = t.path[0]!;
-    if (lookup(stack, head) === undefined && !TYPE_POSITION_BUILTINS.has(head)) undeclared(head, t.span);
-    if (t.path.length > 1 && lookup(stack, head) === "module") {
+    const hit = lookupWithOwner(stack, head);
+    if (hit === null && !TYPE_POSITION_BUILTINS.has(head)) undeclared(head, t.span);
+    if (t.path.length > 1 && hit?.kind === "module") {
       if (paths.ambiguous(t.path)) diag(E0350, ambiguityMsg(head), ambiguityFix(head, t.path.slice(1)), t.span);
       else {
         const r = paths.resolve(t.path);
         if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, t.span);
         else if (r.kind === "module") diag(E0347, `\`${t.path.join(".")}\` 是模块路径，不是类型`, FIX_E0347, t.span);
         else if (r.kind === "member" && r.member.kind !== "type") diag(E0347, `\`${t.path.slice(0, t.path.length - r.rest.length).join(".")}\` 是${MEMBER_TEXT[r.member.kind]}，不是类型`, FIX_E0347, t.span);
+        else if (inTypeArg && r.kind === "member" && r.member.kind === "type" && r.rest.length > 0) {
+          diag(E0347, `\`${t.path.join(".")}\` 既不是类型也不是已知的关联常量`, FIX_E0347, t.span);
+        }
+      }
+    } else if (inTypeArg && t.path.length > 1 && hit !== null) {
+      // 台账 D217 返工：类型实参位两段及以上 TypeName 未能解析为关联常量时失败关闭，不落回当属主类型路径
+      if ((hit.kind === "type" && (hit.owner === moduleScope || hit.owner === prelude)) || hit.kind === "value" || hit.kind === "value-decl") {
+        diag(E0347, `\`${t.path.join(".")}\` 既不是类型也不是已知的关联常量`, FIX_E0347, t.span);
       }
     }
     if (diagCount === d0) stampTypeName(stack, t);
     // 首段为模块时，模块段携带泛型实参报 E0318（后续段的模块 / 类型边界待蓝图可用后精确化）
-    if (lookup(stack, t.path[0]) === "module" && t.segArgs[0].length > 0) {
+    if (hit?.kind === "module" && t.segArgs[0].length > 0) {
       diag(E0318, `模块段 \`${t.path[0]}\` 不能带泛型实参`, "把泛型实参写在类型段上，如 `std.codec.Foo<i64>`", t.span);
     }
     for (const args of t.segArgs) walkTypeArgList(stack, args as TypeExpr[]);

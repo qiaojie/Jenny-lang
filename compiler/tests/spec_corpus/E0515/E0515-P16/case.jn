@@ -1,0 +1,21 @@
+// case: E0515-P16
+// spec: next/01 §3.3 第 4 条（台账 D217 返工）：依赖模块类型上的关联常量（成员导入 `Lim.A` 与模块限定 `a.Lim.A`）作常量泛型实参时，`sizeof`、`typeid` 与类型兼容性均按 CTFE 值处理
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+import case.a.{Gn, Lim}
+
+fn good() -> i64 {
+  assert(sizeof<Gn<Lim.A>>() == 4)
+  assert(typeid<Gn<Lim.A>>() == typeid<Gn<4>>())
+  assert(typeid<Gn<Lim.A>>() != typeid<Gn<Lim.B>>())
+  val x: Gn<4> = Gn<Lim.A> { d: [0, 0, 0, 0] }
+  assert(x.d[0] == 0)
+  assert(sizeof<Gn<a.Lim.A>>() == 4)
+  assert(typeid<Gn<a.Lim.A>>() == typeid<Gn<4>>())
+  assert(typeid<Gn<a.Lim.A>>() != typeid<Gn<a.Lim.B>>())
+  return 1
+}

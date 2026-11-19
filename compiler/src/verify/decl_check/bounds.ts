@@ -29,7 +29,7 @@ import {
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";
 import { type DeclIndex, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
-import { diag, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
+import { diag, errReportedAt, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
 import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt, normalizeTy } from "./ctfe.ts";
 
 export function checkErrorDecl(
@@ -598,6 +598,7 @@ export const checkConstGenericArg = (dc: DeclCheckCtx,
         return;
       }
     }
+    if (errReportedAt(dc, span)) return;
     diag(dc, E0344, `泛型形参 \`const ${tp.name}\` 需要编译期常量实参，不能传入类型或运行期变量 \`${typeHeadName(arg)}\``, span);
 };
 

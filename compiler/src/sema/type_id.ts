@@ -789,6 +789,10 @@ export function canonicalTypeParts(
       }
       // 名义类型的归属取名字解析写在节点上的声明身份（S2.1b-4 D56）：同一个声明的不同写法（`io.IoError`、`std.io.IoError`、
       // 成员导入的 `IoError`）得到同一个 `typeid`。没有身份的节点（检查器之外直接构造的类型）按写法里的前缀
+      // 台账 D217 返工：若节点带 declKey 但 declSegs < path.length（类型路径后仍有未解析的尾部成员段），拒绝静默丢弃尾段
+      if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
+        throw new UnresolvedConstArgError(`无法解析的类型路径 \`${t.path.join(".")}\``);
+      }
       const keyed = t.declKey !== undefined ? splitDeclKey(t.declKey) : null;
       if (keyed !== null) {
         const mod = keyed.mod === "<main>" ? "<main>" : keyed.mod.includes("::") ? hashModKey(keyed.mod, ctx.pkgRootId) : `<main>::${keyed.mod}`;

@@ -383,22 +383,9 @@ export class JsGen {
     this.initBuiltins();
     for (const inp of inputs) this.collect(inp, modHead);
     this.classifyTypeAliases();
-    this.emit(`"use strict";`, 0);
-    this.emit(`return function install(rt, J) {`, 0);
-    for (const s of this.structs.values()) this.emitType(s);
-    for (const d of this.onlyEnums.values()) this.emitEnum(d);
-    for (const d of this.onlyErrors.values()) this.emitError(d);
-    for (const c of this.consts.values()) this.emitConst(c.decl, c.js);
-    for (const c of this.implConstList) {
-      const ie = this.implInfoOf(c.impl);
-      const arity = this.implTypeParamsOf(c.impl).length;
-      const js = this.claimJs(`C_${ie.tag}_${ident(c.decl.name)}`, `${ie.id}#${c.decl.name}`);
-      this.implConstJs.set(`${ie.id}#${c.decl.name}`, { js, arity });
-      this.emitImplConst(c.impl, c.decl, js);
-    }
+    // 台账 D217 返工：先为所有未定型输入运行就地检查器（写 ty/coerce/inst/implId），再发射顶层常量、impl 关联常量与函数，
+    // 确保常量初值中引用另一关联常量（如 `pub const B: i64 = Lim.A * 2`）时 `e.inst.call.implId` 已就绪
     for (const inp of inputs) {
-      this.file = inp.file;
-      // S5c-3：只读带类型 Core 的节点字段（`ty`、`coerce`、`inst`、`iterFn`），sema_notes 已删除
       if (!typedCore.has(inp.ast)) {
         // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器给 Core 定型
         // （忽略诊断）；检查器自身异常不阻断生成，缺实例化的泛型调用走 unrunnable
@@ -409,6 +396,26 @@ export class JsGen {
         }
         installNameTable(genFiles, genKeys); // 检查器按它自己的文件集重设了唯一名表，换回生成的表（标签只由生成的输入决定）
       }
+    }
+    this.emit(`"use strict";`, 0);
+    this.emit(`return function install(rt, J) {`, 0);
+    for (const s of this.structs.values()) this.emitType(s);
+    for (const d of this.onlyEnums.values()) this.emitEnum(d);
+    for (const d of this.onlyErrors.values()) this.emitError(d);
+    // 先预登记全部 impl 关联常量的 JS 名，再统一发射顶层常量与 impl 常量，消除声明顺序与跨常量引用依赖
+    const implConstEntries = this.implConstList.map((c) => {
+      const ie = this.implInfoOf(c.impl);
+      const arity = this.implTypeParamsOf(c.impl).length;
+      const js = this.claimJs(`C_${ie.tag}_${ident(c.decl.name)}`, `${ie.id}#${c.decl.name}`);
+      this.implConstJs.set(`${ie.id}#${c.decl.name}`, { js, arity });
+      return { c, js };
+    });
+    for (const c of this.consts.values()) this.emitConst(c.decl, c.js);
+    for (const { c, js } of implConstEntries) {
+      this.emitImplConst(c.impl, c.decl, js);
+    }
+    for (const inp of inputs) {
+      this.file = inp.file;
       for (const it of inp.ast.items) {
         if (it.kind === "FnDecl" && it.body !== null) this.emitFn(it, null);
         if (it.kind === "ImplDecl") this.emitImpl(it);
@@ -1019,7 +1026,11 @@ export class JsGen {
         const c = this.consts.get(key) ?? this.consts.get(e.name);
         if (c === undefined || seen.has(key)) return null;
         seen.add(key);
-        return this.evalConstExpr(c.decl.value, seen);
+        try {
+          return this.evalConstExpr(c.decl.value, seen);
+        } finally {
+          seen.delete(key);
+        }
       }
       case "FieldExpr": {
         if (e.declKey !== undefined) {
@@ -1027,16 +1038,26 @@ export class JsGen {
           const c = this.consts.get(key);
           if (c !== undefined && !seen.has(key)) {
             seen.add(key);
-            return this.evalConstExpr(c.decl.value, seen);
+            try {
+              return this.evalConstExpr(c.decl.value, seen);
+            } finally {
+              seen.delete(key);
+            }
           }
         }
-        if (e.target.kind !== "IdentExpr") return null;
-        const owner = this.resolveOwnerName(identName(e.target));
+        const so = this.staticOwnerOf(e.target);
+        if (so === null) return null;
+        const owner = so.owner;
+        const rawName = so.raw;
         const key = `${owner}.${e.name}`;
-        const c = this.consts.get(key) ?? this.consts.get(`${e.target.name}.${e.name}`);
+        const c = this.consts.get(key) ?? this.consts.get(`${rawName}.${e.name}`);
         if (c !== undefined && !seen.has(key)) {
           seen.add(key);
-          return this.evalConstExpr(c.decl.value, seen);
+          try {
+            return this.evalConstExpr(c.decl.value, seen);
+          } finally {
+            seen.delete(key);
+          }
         }
         // 台账 D217：用户类型固有 impl 上的关联常量（如 impl Lim { pub const A: i64 = 6 }）登记在 implConstList，按唯一属主名求值
         if (!seen.has(key)) {
@@ -1050,7 +1071,11 @@ export class JsGen {
           );
           if (ic !== undefined) {
             seen.add(key);
-            return this.evalConstExpr(ic.decl.value, seen);
+            try {
+              return this.evalConstExpr(ic.decl.value, seen);
+            } finally {
+              seen.delete(key);
+            }
           }
         }
         if (SCALARS.has(owner)) {
@@ -1117,6 +1142,7 @@ export class JsGen {
   private emitImplConst(impl: ImplDecl, d: ConstDecl, js: string): void {
     const tps = this.implTypeParamsOf(impl);
     const dicts = tps.map((_, i) => `__td${i}`);
+    const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
       this.open(`function ${js}(${dicts.join(", ")})`);
@@ -1135,6 +1161,13 @@ export class JsGen {
         this.fn = savedFn;
       }
       this.close();
+    } catch (e) {
+      if (!(e instanceof Unsupported)) throw e;
+      this.lines.length = mark;
+      this.indent = savedIndent;
+      const why = `const ${implOwner(impl)}.${d.name}：${e.message}（${e.span.file}:${e.span.startLine}）`;
+      this.unsupported.push(why);
+      this.emit(`function ${js}(${dicts.join(", ")}) { throw new J.Unrunnable(${JSON.stringify(why)}); }`);
     } finally {
       this.indent = savedIndent;
     }
