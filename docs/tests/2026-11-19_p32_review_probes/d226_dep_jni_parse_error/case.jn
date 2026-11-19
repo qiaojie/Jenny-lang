@@ -1,0 +1,7 @@
+// D226 留出：被导入模块 a.jni 有语法错误，check case.jn 零诊断，run 才报解析错误
+module case
+import case.a
+fn good() -> i64 {
+  assert(a.g() == 2)
+  return 1
+}
