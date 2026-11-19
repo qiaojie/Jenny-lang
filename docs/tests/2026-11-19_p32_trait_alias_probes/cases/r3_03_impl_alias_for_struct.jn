@@ -1,0 +1,12 @@
+// case: r3_03_impl_alias_for_struct (反例)
+// 规则 3：约束别名不能被实现（impl EH for S）→ 落地后 E0511
+type EH = Eq + Hash
+
+struct S {
+  v: i64,
+}
+
+impl EH for S {
+  fn eq(self, other: S) -> bool { return self.v == other.v }
+  fn hash(self) -> u64 { return 1 }
+}

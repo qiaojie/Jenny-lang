@@ -1,0 +1,3 @@
+module case.a
+
+type Secret = Eq + Hash

@@ -1,0 +1,31 @@
+// case: r2_05_generic_trait_bound (正例，mode: run)
+// 规则 2：已绑定实参的泛型 trait 参与约束别名
+trait Tag<U> {
+  fn tag(self) -> U
+}
+
+type TagI64Eq = Tag<i64> + Eq
+
+struct Item {
+  id: i64,
+}
+
+impl Tag<i64> for Item {
+  fn tag(self) -> i64 {
+    return self.id
+  }
+}
+
+fn same_tag<T: TagI64Eq>(a: T, b: T) -> i64 {
+  if a == b {
+    return a.tag()
+  }
+  return 0
+}
+
+fn good() -> i64 {
+  val x: Item = Item { id: 7 }
+  val y: Item = Item { id: 7 }
+  assert(same_tag(x, y) == 7)
+  return same_tag(x, y)
+}

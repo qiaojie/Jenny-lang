@@ -1,0 +1,9 @@
+// case: r8_02_paired_alias_diff (反例)
+// 规则 8：配对重述约束别名展开集合不同（Eq + Ord vs Eq + Hash）→ 落地后 E0114
+module m
+
+type EH = Eq + Ord
+
+pub fn check<T: EH>(a: T, b: T) -> bool {
+  return a == b
+}

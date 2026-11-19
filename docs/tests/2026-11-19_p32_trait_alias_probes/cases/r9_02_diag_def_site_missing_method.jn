@@ -1,0 +1,7 @@
+// case: r9_02_diag_def_site_missing_method (反例)
+// 规则 9：泛型定义处使用未在约束别名 EH 中的 Ord 算符 < → E0339，提示来源别名 EH = Eq + Hash
+type EH = Eq + Hash
+
+fn bad_lt<T: EH>(a: T, b: T) -> bool {
+  return a < b
+}

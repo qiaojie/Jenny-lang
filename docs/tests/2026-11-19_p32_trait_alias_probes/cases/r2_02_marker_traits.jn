@@ -1,0 +1,14 @@
+// case: r2_02_marker_traits (正例，mode: run)
+// 规则 2：内建标记 trait（TrivialCopy）+ Eq，泛型体内允许按位复制 val y = x
+type CopyEq = TrivialCopy + Eq
+
+fn dup_eq<T: CopyEq>(x: T) -> bool {
+  val y: T = x
+  return x == y
+}
+
+fn good() -> i64 {
+  assert(dup_eq(7))
+  assert(dup_eq(true))
+  return 1
+}

@@ -1,0 +1,17 @@
+// case: c03_ctrl_assoc_bound_inline (现状对照)
+// 对照 r1_02/r1_03：实测现行编译器是否检查 AssocTypeDecl 的 trait 约束
+trait Store {
+  type Key: Eq
+  fn key(self) -> Self.Key
+}
+
+struct BadStore {
+  k: f64,
+}
+
+impl Store for BadStore {
+  type Key = f64
+  fn key(self) -> f64 {
+    return self.k
+  }
+}

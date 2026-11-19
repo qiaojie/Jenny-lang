@@ -1,0 +1,8 @@
+// case: r4_03_single_trait_value_neg (反例)
+// 规则 4：单成员约束别名 type E = Eq 用在值位置 → 落地后 E0343
+type E = Eq
+
+fn bad_val(x: E) -> i64 {
+  val y: E = x
+  return 0
+}

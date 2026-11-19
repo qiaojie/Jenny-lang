@@ -1,0 +1,12 @@
+// case: c09b_ctrl_single_typeset_alias_neg (现状对照)
+// Minor 4 实测：单成员类型集别名 type MyInt = SignedInt 在值位报 E0343、传 u8 报 E0515
+type MyInt = SignedInt
+
+fn neg_one<T: MyInt>(x: T) -> T {
+  return x - 1
+}
+
+fn bad(x: MyInt) -> u8 {
+  val u: u8 = 5
+  return neg_one(u)
+}

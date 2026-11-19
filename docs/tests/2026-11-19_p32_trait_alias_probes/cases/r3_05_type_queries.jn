@@ -1,0 +1,10 @@
+// case: r3_05_type_queries (反例)
+// 规则 3：sizeof<EH>() / alignof<EH>() / typeid<EH>() → 落地后 E0343（不级联 E0340）
+type EH = Eq + Hash
+
+fn bad_queries() -> u64 {
+  val a: usize = sizeof<EH>()
+  val b: usize = alignof<EH>()
+  val c: u64 = typeid<EH>()
+  return a.as<u64>() + b.as<u64>() + c
+}

@@ -1,0 +1,29 @@
+// case: c04_ctrl_generic_trait_inline (现状对照)
+// 对照 r2_05/r2_07：实测现行编译器对泛型 trait 约束 <T: Tag<i64> + Eq> 与裸 <T: Tag> 的处理
+trait Tag<U> {
+  fn tag(self) -> U
+}
+
+struct Item {
+  id: i64,
+}
+
+impl Tag<i64> for Item {
+  fn tag(self) -> i64 {
+    return self.id
+  }
+}
+
+fn same_tag<T: Tag<i64> + Eq>(a: T, b: T) -> i64 {
+  if a == b {
+    return a.tag()
+  }
+  return 0
+}
+
+fn good() -> i64 {
+  val x: Item = Item { id: 7 }
+  val y: Item = Item { id: 7 }
+  assert(same_tag(x, y) == 7)
+  return same_tag(x, y)
+}

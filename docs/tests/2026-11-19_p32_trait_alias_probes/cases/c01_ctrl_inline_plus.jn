@@ -1,0 +1,11 @@
+// case: c01_ctrl_inline_plus (现状对照，mode: run)
+// 对照 s01：直接内联写 <T: Eq + Hash>，验证现状检查器与 jrt 展开后行为
+fn same_hash<T: Eq + Hash>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn good() -> i64 {
+  assert(same_hash(42, 42))
+  assert(!same_hash(1, 2))
+  return 1
+}

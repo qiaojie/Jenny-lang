@@ -1,0 +1,9 @@
+// case: r7_04b_pub_alias_priv_single (反例)
+// 规则 7：无 .jni 单文件中 pub 约束别名引用模块私有 trait PrivTr → 落地后按可见性一致性报错（待裁定 #7）
+trait PrivTr {
+  fn p(self) -> i64
+}
+
+pub type Leak = PrivTr + Eq
+
+fn f<T: Leak>(x: T) -> i64 { return x.p() }

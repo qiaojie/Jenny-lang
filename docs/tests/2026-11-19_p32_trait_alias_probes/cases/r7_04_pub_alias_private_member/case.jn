@@ -1,0 +1,4 @@
+module case
+import case.a.{Leak}
+
+fn f<T: Leak>(x: T) -> i64 { return 0 }

@@ -1,0 +1,13 @@
+// case: r2_03_marker_trait_neg (反例)
+// 规则 2：内建标记 trait 约束不满足——String 为 SharedValue 非 TrivialCopy → E0515
+type CopyEq = TrivialCopy + Eq
+
+fn dup_eq<T: CopyEq>(x: T) -> bool {
+  val y: T = x
+  return x == y
+}
+
+fn bad() -> bool {
+  val s: String = "hi"
+  return dup_eq(s)
+}

@@ -1,0 +1,53 @@
+// case: r1_01_all_positions (正例，mode: run)
+// 规则 1：覆盖泛型函数、struct、enum、impl、trait、泛型值类型别名 6 类约束位
+type EH = Eq + Hash
+
+fn eq_h<T: EH>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+struct BoxKey<K: EH> {
+  val_k: K,
+}
+
+impl<K: EH> BoxKey<K> {
+  fn same(self, other: K) -> bool {
+    return self.val_k == other && self.val_k.hash() == other.hash()
+  }
+}
+
+enum Entry<K: EH> {
+  Hit(K),
+  Miss,
+}
+
+trait Matcher<K: EH> {
+  fn matches(self, k: K) -> bool
+}
+
+type KeyPair<K: EH> = (K, K)
+
+struct Exact {
+  target: i64,
+}
+
+impl Matcher<i64> for Exact {
+  fn matches(self, k: i64) -> bool {
+    return self.target == k
+  }
+}
+
+fn good() -> i64 {
+  assert(eq_h(7, 7))
+  val bk: BoxKey<i64> = BoxKey<i64> { val_k: 9 }
+  assert(bk.same(9))
+  assert(!bk.same(8))
+  val ent: Entry<i64> = Entry.Hit(11)
+  val hit_ok: bool = ent is Entry.Hit(v) && v == 11
+  assert(hit_ok)
+  val ex: Exact = Exact { target: 5 }
+  assert(ex.matches(5))
+  val kp: KeyPair<i64> = (3, 3)
+  assert(kp == (3, 3))
+  return 42
+}

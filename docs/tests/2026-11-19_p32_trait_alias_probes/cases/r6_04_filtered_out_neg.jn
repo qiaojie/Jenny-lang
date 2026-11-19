@@ -1,0 +1,14 @@
+// case: r6_04_filtered_out_neg (反例)
+// 规则 6：Numeric + Ord 过滤掉 f64 后，传入 f64 报 E0515
+type OrdNum = Numeric + Ord
+
+fn max2<T: OrdNum>(a: T, b: T) -> T {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+fn bad() -> f64 {
+  return max2(1.5, 2.5)
+}

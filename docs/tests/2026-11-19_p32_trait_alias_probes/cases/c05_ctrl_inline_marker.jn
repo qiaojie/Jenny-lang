@@ -1,0 +1,12 @@
+// case: c05_ctrl_inline_marker (现状对照，mode: run)
+// 对照 r2_02：直接写 <T: TrivialCopy + Eq>
+fn dup_eq<T: TrivialCopy + Eq>(x: T) -> bool {
+  val y: T = x
+  return x == y
+}
+
+fn good() -> i64 {
+  assert(dup_eq(7))
+  assert(dup_eq(true))
+  return 1
+}

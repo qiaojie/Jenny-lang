@@ -1,0 +1,9 @@
+```jenny_decl
+module case.a
+
+pub trait Tag {
+  fn tag(self) -> i64
+}
+
+pub type Key = Tag + Eq
+```

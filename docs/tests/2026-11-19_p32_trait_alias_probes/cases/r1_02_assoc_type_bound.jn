@@ -1,0 +1,32 @@
+// case: r1_02_assoc_type_bound (正例，mode: run)
+// 规则 1：trait 关联类型约束位置使用约束别名 type Key: EH
+type EH = Eq + Hash
+
+trait Store {
+  type Key: EH
+  fn key(self) -> Self.Key
+}
+
+struct MemStore {
+  k: i64,
+}
+
+impl Store for MemStore {
+  type Key = i64
+  fn key(self) -> i64 {
+    return self.k
+  }
+}
+
+fn same_store_key<S: Store>(a: S, b: S) -> bool {
+  return a.key() == b.key() && a.key().hash() == b.key().hash()
+}
+
+fn good() -> i64 {
+  val s1: MemStore = MemStore { k: 10 }
+  val s2: MemStore = MemStore { k: 10 }
+  val s3: MemStore = MemStore { k: 20 }
+  assert(same_store_key(s1, s2))
+  assert(!same_store_key(s1, s3))
+  return 1
+}

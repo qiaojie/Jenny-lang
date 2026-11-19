@@ -1,0 +1,15 @@
+// case: c09_ctrl_single_typeset_alias (现状对照，mode: run)
+// Minor 4 实测：现行单成员类型集别名 type MyInt = SignedInt 在约束位合法且可执行
+type MyInt = SignedInt
+
+fn neg_one<T: MyInt>(x: T) -> T {
+  return x - 1
+}
+
+fn good() -> i64 {
+  val a: i64 = 10
+  val b: i32 = 5
+  assert(neg_one(a) == 9)
+  assert(neg_one(b) == 4)
+  return neg_one(a)
+}

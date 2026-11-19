@@ -1,0 +1,24 @@
+// case: r9_01_diag_missing_one (反例)
+// 规则 9：诊断显示——OnlyEq 满足 Eq 但不满足 Hash（显式 impl Eq 关闭自动 Hash）
+// 期望报 E0515，同时点名缺失 Hash 与来源约束别名 Key = Eq + Hash
+type Key = Eq + Hash
+
+struct OnlyEq {
+  v: i64,
+}
+
+impl Eq for OnlyEq {
+  fn eq(self, other: OnlyEq) -> bool {
+    return self.v == other.v
+  }
+}
+
+fn put<T: Key>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn bad() -> bool {
+  val x: OnlyEq = OnlyEq { v: 1 }
+  val y: OnlyEq = OnlyEq { v: 1 }
+  return put(x, y)
+}
