@@ -813,10 +813,11 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (!inBoundOrAliasDef && t.path.length === 1 && dc.in.idx.typeSets.has(head)) {
           diag(dc, E0343, `类型集别名 \`${head}\` 仅允许用于泛型约束位 \`<T: ${head}>\`，禁止直接用作值类型`, t.span);
         }
-        // 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait）禁止用于值类型位置，与类型集同在 walkTypes 拦截
-        const isSingleTrait = t.path.length === 1 && (dc.in.idx.traits.has(head) || AUTO_MARKER_TRAITS.has(head));
-        const ref = t.path.length > 1 ? dc.in.declRefs.get(t) : undefined;
-        const isQualTrait = ref !== undefined && ref.rest.length === 0 && ref.member.decl?.kind === "TraitDecl";
+        // 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait，含模块限定写法 a.Tr / case.a.Tr）禁止用于值类型位置，与类型集同在 walkTypes 拦截
+        const isSingleTrait =
+          t.path.length === 1 &&
+          (dc.in.idx.traits.has(nomName(t)) || dc.in.idx.traits.has(head) || AUTO_MARKER_TRAITS.has(head));
+        const isQualTrait = t.path.length > 1 && t.declKey !== undefined && dc.in.idx.traits.has(nomName(t));
         if (!inTraitPos && (isSingleTrait || isQualTrait)) {
           const fullName = t.path.join(".");
           diag(

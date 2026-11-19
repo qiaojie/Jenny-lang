@@ -1,0 +1,11 @@
+// case: E0343-N5
+// spec: 台账 D224 返工（验收报告 §2 v02 / §3 第 2 条）：模块限定 trait 名 `a.Tr` 与全路径 `case.a.Tr` 出现在值类型位置报 E0343
+// expect: E0343
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+fn bad_short(x: a.Tr) -> i64 { return 0 }
+fn bad_full(x: case.a.Tr) -> i64 { return 0 }
