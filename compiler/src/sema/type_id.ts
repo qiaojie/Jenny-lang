@@ -66,6 +66,9 @@ const BUILTIN_TYPE_NAMES = new Set<string>([
   ...BUILTIN_ERROR_NAMES,
 ]);
 
+/** 台账 D217：常量泛型实参或定长数组长度无法在编译期求值时失败关闭，不再给共享兜底键 */
+export class UnresolvedConstArgError extends Error {}
+
 export interface TypeQueryContext {
   /** 本次构建入口模块所属的包（`PkgId`）：`typeid<T>()` 散列输入里的本地路径包标识按它归一成相对路径（用户 2026-11-11 裁定选项 B），不把本机绝对路径放进散列 */
   readonly pkgRootId?: string;
@@ -426,7 +429,7 @@ export function evalStructOffsets(
   for (const f of fields) {
     const ft = substTypeExpr(f.type, env);
     const fl = evalLayout(ft, ctx, new Set(), new Set([
-      `${declName}<${args.map(layoutInstKey).join(",")}>`,
+      `${declName}<${args.map((a) => layoutInstKey(a, ctx)).join(",")}>`,
     ]));
     if (fl === null) return null;
     layouts.push({ ...fl, gc: isDirectGcPtr(ft, ctx) });
@@ -441,15 +444,25 @@ export function evalStructOffsets(
   });
 }
 
-/** seen 键按名义实例序列化：`W<W<u8>>` 与 `W<u8>` 不同键；真递归（`L<T>` 内 `L<i32>`）同键 */
-function layoutInstKey(t: TypeExpr): string {
+/** seen 键按名义实例序列化（台账 D217 扫描：常量实参与数组长度按 CTFE 求值，求不出附带源位置防假递归碰撞） */
+function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
   switch (t.kind) {
-    case "TypeName": return `${t.path.join(".")}<${lastTypeArgs(t).map(layoutInstKey).join(",")}>`;
-    case "TypeArray": return `[${t.lenExpr !== undefined ? "?" : t.len}]${layoutInstKey(t.elem)}`;
-    case "TypeSlice": return `[]${layoutInstKey(t.elem)}`;
-    case "TypeTuple": return `(${t.items.map(layoutInstKey).join(",")})`;
-    case "TypeNullable": return `?(${layoutInstKey(t.inner)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
-    case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner)}`;
+    case "TypeName": return `${t.path.join(".")}<${lastTypeArgs(t).map((a) => layoutInstKey(a, ctx)).join(",")}>`;
+    case "TypeConstArg": {
+      const n = evalConstTypeQuery(t.expr, ctx);
+      if (n !== null) return `#${n}`;
+      if (t.expr.kind === "LiteralExpr") return `#${t.expr.value.replaceAll("_", "")}`;
+      return `#?${t.span.startLine}:${t.span.startCol}`;
+    }
+    case "TypeArray": {
+      const n = evalArrayLen(t, ctx);
+      const lenStr = n !== null ? String(n) : t.lenExpr !== undefined ? `?${t.span.startLine}:${t.span.startCol}` : t.len;
+      return `[${lenStr}]${layoutInstKey(t.elem, ctx)}`;
+    }
+    case "TypeSlice": return `[]${layoutInstKey(t.elem, ctx)}`;
+    case "TypeTuple": return `(${t.items.map((x) => layoutInstKey(x, ctx)).join(",")})`;
+    case "TypeNullable": return `?(${layoutInstKey(t.inner, ctx)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
+    case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner, ctx)}`;
     default: return t.kind;
   }
 }
@@ -574,7 +587,7 @@ export function evalLayout(
           if (a.kind !== "TypeBrand" && evalLayout(a, ctx, typeParams, seen) === null) return null;
         }
       }
-      const instKey = layoutInstKey(t);
+      const instKey = layoutInstKey(t, ctx);
       if (seen.has(instKey)) return evalFieldsLayout([ptrField]);
       const st = ctx.structs.get(declName);
       if (st !== undefined) {
@@ -676,8 +689,10 @@ export function canonicalTypeParts(
       return { pkgModKey: "builtin", canonicalKey: `'${t.name}` };
     case "TypeConstArg": {
       const n = evalConstTypeQuery(t.expr, ctx);
-      const valStr = n !== null ? String(n) : t.expr.kind === "LiteralExpr" ? t.expr.value : "const";
-      return { pkgModKey: "builtin", canonicalKey: valStr };
+      if (n !== null) return { pkgModKey: "builtin", canonicalKey: String(n) };
+      if (t.expr.kind === "LiteralExpr") return { pkgModKey: "builtin", canonicalKey: t.expr.value.replaceAll("_", "") };
+      // 台账 D217：求不出值的常量泛型实参失败关闭，不再给共享键 `"const"` 导致不同类型 typeid 相撞
+      throw new UnresolvedConstArgError(`常量泛型实参无法在编译期求值`);
     }
     case "TypeNullable":
       return { pkgModKey: "builtin", canonicalKey: `opt<${full(t.inner)}>` };

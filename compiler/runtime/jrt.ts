@@ -1668,20 +1668,24 @@ export class Runtime {
     return { ...td, allowedMethods: allowedMethods === null ? null : new Set(allowedMethods) };
   }
 
-  /** 字典名：TypeDict 取 name，常量位 IntV 取其数值文本（`W<i32,3>` 序列化） */
+  /** 字典名：TypeDict 取 name，常量位 IntV 取其数值文本（`W<i32,3>` 序列化）；无名或非法实参抛 Unrunnable（台账 D217，不给共享 `"?"`） */
   private dictName(d: Value): string {
     if (d !== null && typeof d === "object" && "k" in d) {
-      if (d.k === "tdict") return d.name ?? "?";
+      if (d.k === "tdict") {
+        if (d.name === null) throw new Unrunnable("泛型实例类型字典缺少子类型字典名");
+        return d.name;
+      }
       if (d.k === "int") return `${d.v}`;
     }
-    return "?";
+    throw new Unrunnable("泛型实例类型字典包含无法序列化的实参");
   }
 
   /** R7-B2：定长数组 `[N]T` 的字典——布局 = N × 元素布局（`sizeof<[2]T>` 须给出 2*sizeof<T>） */
   dictOfArr(n: Value, elem: TypeDict, site: string, allowedMethods?: readonly string[] | null): TypeDict {
     const nv = this.val(n, site);
     const len = isInt(nv) ? nv.v : typeof nv === "bigint" ? nv : 0n;
-    const name = `[${len}]${elem.name ?? "?"}`;
+    if (elem.name === null) throw new Unrunnable(`定长数组字典缺少元素类型名 @${site}`);
+    const name = `[${len}]${elem.name}`;
     const d: TypeDict = {
       k: "tdict",
       name,

@@ -4,7 +4,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
 import { displayName, identName, nomName, unameOfKey } from "../type_names.ts";
 import { isViewType } from "../predicates.ts";
-import { containsBrand, evalConstTypeQuery, evalLayout, evalTypeId } from "../../sema/type_id.ts";
+import { containsBrand, evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { E0344, E0342, E0343 } from "./codes.ts";
 import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
@@ -191,9 +191,15 @@ export function evalConstVal(dc: DeclCheckCtx,
         if (isViewType(dc.in.predIx, e.targetType) === "yes" || containsBrand(e.targetType, dc.in.idx.typeQueryContext)) {
           return null;
         }
-        const r = evalTypeId(e.targetType, dc.in.idx.typeQueryContext);
-        const targetTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : "u64";
-        return fitConstInt(dc, r.id, targetTy, e.span, emitDiag);
+        try {
+          const r = evalTypeId(e.targetType, dc.in.idx.typeQueryContext);
+          const targetTy = expScalar !== null && expScalar in INT_RANGES ? expScalar : "u64";
+          return fitConstInt(dc, r.id, targetTy, e.span, emitDiag);
+        } catch (err) {
+          if (!(err instanceof UnresolvedConstArgError)) throw err;
+          if (emitDiag) diag(dc, E0344, `\`typeid<${typeHeadName(e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
+          return null;
+        }
       }
       const layout = evalLayout(e.targetType, dc.in.idx.typeQueryContext, tpNames);
       if (layout === null) return null;

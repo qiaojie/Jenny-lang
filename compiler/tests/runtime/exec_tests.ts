@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
+import { canonicalTypeParts, evalLayout, UnresolvedConstArgError } from "../../src/sema/type_id.ts";
 import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
 import { Runtime, type Value } from "../../runtime/jrt.ts";
 
@@ -2573,6 +2574,31 @@ test("D215：tsIndexOfName 失配与 name === null 均抛 Unrunnable（不再静
   assert.throws(() => rt.tsIndexOfName("Other", ["A", "B"]), Unrunnable, "字典名不在候选集时应抛 Unrunnable");
   assert.throws(() => rt.tsIndexOfName(null, ["A", "B"]), Unrunnable, "name === null 时应抛 Unrunnable");
   assert.equal(rt.tsIndexOfName("B", ["A", "B"]), 1, "命中候选应正常返回下标");
+});
+
+test("D217：共享兜底键失败关闭（canonicalTypeParts / tsDictKeyOf / dictName / layoutInstKey）", () => {
+  const sp = { file: "d217.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+  const badArg = {
+    kind: "TypeConstArg" as const,
+    expr: { kind: "IdentExpr" as const, name: "UNKNOWN_CONST", span: sp },
+    span: sp,
+  };
+  const emptyCtx = { structs: new Map(), enums: new Map(), errors: new Map() };
+  assert.throws(() => canonicalTypeParts(badArg, emptyCtx), UnresolvedConstArgError, "canonicalTypeParts 不可求值常量实参应抛 UnresolvedConstArgError");
+  assert.throws(() => tsDictKeyOf(badArg), UnresolvedConstArgError, "tsDictKeyOf 不可求值常量实参应抛 UnresolvedConstArgError");
+  const rt = new Runtime();
+  assert.throws(() => rt.dictOfInst("Gn", [null], "d217:1:1"), Unrunnable, "jrt dictName 非字典/非整数实参应抛 Unrunnable");
+  // layoutInstKey 扫描：不同常量实参（Gn<1> 嵌入 Outer 含 Gn<2>）不因共享键误判递归
+  const parsed = parseSource(`
+struct Gn<const N: i64> { d: [N]u8 }
+struct Pair { a: Gn<1>, b: Gn<2> }
+`, "d217_lay.jn");
+  assert.deepEqual(parsed.parseErrors, []);
+  const core = coreOf(parsed.inputs[0]!.ast);
+  const structs = new Map(core.items.filter((it) => it.kind === "StructDecl").map((s) => [s.name, s]));
+  const pairTy = { kind: "TypeName" as const, path: ["Pair"], segArgs: [[]], span: sp };
+  const lay = evalLayout(pairTy, { structs, enums: new Map(), errors: new Map() });
+  assert.deepEqual(lay, { size: 3, align: 1 }, "不同常量实参不应在 layoutInstKey 中碰撞");
 });
 
 console.log(`\n${passed} passed`);

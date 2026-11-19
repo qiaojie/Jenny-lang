@@ -48,7 +48,8 @@ import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
-import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
+import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
+import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import { expandAliasWithMap } from "../../verify/decl_check/type_utils.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
@@ -201,7 +202,9 @@ export function tsDictKeyOf(
     case "TypeConstArg": {
       const cv = evalConst !== undefined ? evalConst(r.expr) : null;
       if (cv !== null) return cv;
-      return r.expr.kind === "LiteralExpr" ? r.expr.value.replaceAll("_", "") : "?";
+      if (r.expr.kind === "LiteralExpr") return r.expr.value.replaceAll("_", "");
+      // 台账 D217 扫描：求不出值的常量实参失败关闭，不再给共享兜底键 `"?"`
+      throw new UnresolvedConstArgError("类型集候选包含无法求值的常量实参");
     }
     case "TypeArray":
       return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}`;
@@ -223,7 +226,7 @@ export function tsDictKeyOf(
       return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
     }
     default:
-      return "?";
+      throw new UnresolvedConstArgError(`类型集候选包含不支持的字典名形态：${r.kind}`);
   }
 }
 
@@ -465,7 +468,14 @@ export class JsGen {
     };
     const typeQuery: RtTypeQuery = {
       layout: (ty) => withNames(() => evalLayout(keyed(ty), qc)),
-      typeId: (ty) => withNames(() => evalTypeId(keyed(ty), qc).id),
+      typeId: (ty) => withNames(() => {
+        try {
+          return evalTypeId(keyed(ty), qc).id;
+        } catch (err) {
+          if (err instanceof UnresolvedConstArgError) throw new Unrunnable(err.message);
+          throw err;
+        }
+      }),
     };
     return { code: this.lines.join("\n"), unsupported: this.unsupported, typeQuery };
   }
@@ -766,22 +776,30 @@ export class JsGen {
     const bySortKey = new Map<string, TsCand>();
     for (const c of flat) {
       const full = this.resolveTypeFull(c);
-      const { pkgModKey, canonicalKey } = canonicalTypeParts(full, qCtx);
+      let pkgModKey: string;
+      let canonicalKey: string;
+      let dictKey: string;
+      try {
+        ({ pkgModKey, canonicalKey } = canonicalTypeParts(full, qCtx));
+        dictKey = tsDictKeyOf(
+          full,
+          (n) => this.resolveOwnerName(n),
+          (arr) => {
+            const n = arr.lenExpr !== undefined ? evalConstTypeQuery(arr.lenExpr, qCtx) : null;
+            return n !== null ? String(n) : arr.len.replaceAll("_", "");
+          },
+          (e) => {
+            const v = this.evalConstExpr(e);
+            return v !== null ? String(v) : null;
+          },
+        );
+      } catch (err) {
+        if (err instanceof UnresolvedConstArgError) return null;
+        throw err;
+      }
       const sortKey = `${pkgModKey}::${canonicalKey}`;
       const rawHead = full.kind === "TypeName" ? this.resolveOwnerName(nomName(full)) : canonicalKey;
       const head = rawHead === "isize" ? "i64" : rawHead === "usize" ? "u64" : rawHead;
-      const dictKey = tsDictKeyOf(
-        full,
-        (n) => this.resolveOwnerName(n),
-        (arr) => {
-          const n = arr.lenExpr !== undefined ? evalConstTypeQuery(arr.lenExpr, qCtx) : null;
-          return n !== null ? String(n) : arr.len.replaceAll("_", "");
-        },
-        (e) => {
-          const v = this.evalConstExpr(e);
-          return v !== null ? String(v) : null;
-        },
-      );
       if (!bySortKey.has(sortKey)) {
         bySortKey.set(sortKey, { sortKey, type: full, dictKey, head });
       }
@@ -1020,6 +1038,21 @@ export class JsGen {
           seen.add(key);
           return this.evalConstExpr(c.decl.value, seen);
         }
+        // 台账 D217：用户类型固有 impl 上的关联常量（如 impl Lim { pub const A: i64 = 6 }）登记在 implConstList，按唯一属主名求值
+        if (!seen.has(key)) {
+          const ic = this.implConstList.find(
+            (x) =>
+              x.impl.forType === null &&
+              x.impl.typeParams.length === 0 &&
+              (x.impl.target.segArgs[x.impl.target.segArgs.length - 1]?.length ?? 0) === 0 &&
+              implOwner(x.impl) === owner &&
+              x.decl.name === e.name,
+          );
+          if (ic !== undefined) {
+            seen.add(key);
+            return this.evalConstExpr(ic.decl.value, seen);
+          }
+        }
         if (SCALARS.has(owner)) {
           const bitsMap: Record<string, bigint> = {
             i8: 8n, u8: 8n, i16: 16n, u16: 16n, i32: 32n, u32: 32n, f32: 32n, char: 32n,
@@ -1036,7 +1069,14 @@ export class JsGen {
       }
       case "TypeQueryExpr": {
         const qCtx = this.queryCtx();
-        if (e.op === "typeid") return evalTypeId(e.targetType, qCtx).id;
+        if (e.op === "typeid") {
+          try {
+            return evalTypeId(e.targetType, qCtx).id;
+          } catch (err) {
+            if (err instanceof UnresolvedConstArgError) return null;
+            throw err;
+          }
+        }
         const layout = evalLayout(e.targetType, qCtx);
         if (layout === null) return null;
         return e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
@@ -2797,7 +2837,14 @@ export class JsGen {
             const qCtx = this.queryCtx();
             return {
               code: this.emitTypeSetSwitch(name, cands, (cand) => {
-                if (e.op === "typeid") return `rt.int(${evalTypeId(cand.type, qCtx).id}n, "u64")`;
+                if (e.op === "typeid") {
+                  try {
+                    return `rt.int(${evalTypeId(cand.type, qCtx).id}n, "u64")`;
+                  } catch (err) {
+                    if (err instanceof UnresolvedConstArgError) return `(() => { throw new J.Unrunnable(${JSON.stringify(err.message)}); })()`;
+                    throw err;
+                  }
+                }
                 const layout = evalLayout(cand.type, qCtx);
                 if (layout === null) return `(() => { throw new J.Unrunnable("类型集候选无静态布局"); })()`;
                 const val = e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
@@ -2824,8 +2871,13 @@ export class JsGen {
         }
         const qCtx = this.queryCtx();
         if (e.op === "typeid") {
-          const id = evalTypeId(rtTarget, qCtx).id;
-          return { code: this.tmp(`rt.int(${id}n, "u64")`), isPlace: false };
+          try {
+            const id = evalTypeId(rtTarget, qCtx).id;
+            return { code: this.tmp(`rt.int(${id}n, "u64")`), isPlace: false };
+          } catch (err) {
+            if (err instanceof UnresolvedConstArgError) return { code: this.unr(err.message), isPlace: false };
+            throw err;
+          }
         }
         const layout = evalLayout(rtTarget, qCtx);
         if (layout === null && rtTarget.kind === "TypeArray") {
@@ -3313,6 +3365,9 @@ export class JsGen {
   /** R7-B2：检查器注解的一个泛型实参 → 运行期字典/常量值 JS 代码；发不出返回 null */
   private dictCode(t: TypeExpr, allowed: readonly string[] | null, st: string): string | null {
     if (t.kind === "TypeConstArg") {
+      // 台账 D217：编译期可求值的常量实参（含关联常量 Lim.MAX）直接发整数字面量，避免把类型名 Lim 当运行期变量求值
+      const cv = this.evalConstExpr(t.expr);
+      if (cv !== null) return `rt.int(${cv}n, "isize")`;
       return `rt.int(rt.val(${this.gp(t.expr).code}, ${st}).v, "isize")`;
     }
     // 裸外层形参（含常量位）：直取当前函数的 __td 槽——类型位槽存 TypeDict、常量位槽存 IntV。

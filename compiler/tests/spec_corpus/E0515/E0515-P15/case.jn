@@ -1,0 +1,31 @@
+// case: E0515-P15
+// spec: next/01 §3.3 第 4 条、§2.2（台账 D217）：用户类型固有 impl 上的关联常量（`Lim.A` / `Lim.B` / `Lim.MAX`）作常量泛型实参时，后端与检查器均按 CTFE 求值——`sizeof`、`typeid` 与类型集候选均不碰撞并断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+module case
+import case.a.{Gn}
+
+struct Lim { x: i64 }
+impl Lim {
+  pub const MAX: i64 = 6
+  pub const A: i64 = 2
+  pub const B: i64 = 3
+}
+
+fn h<T: Gn<Lim.A> | Gn<Lim.B>>(a: T) -> usize { return sizeof<T>() }
+
+fn good() -> i64 {
+  assert(sizeof<Gn<Lim.MAX>>() == 6)
+  assert(typeid<Gn<Lim.MAX>>() == typeid<Gn<6>>())
+  assert(typeid<Gn<Lim.A>>() == typeid<Gn<2>>())
+  assert(typeid<Gn<Lim.A>>() != typeid<Gn<Lim.B>>())
+  val g: Gn<6> = Gn<Lim.MAX> { d: [0, 0, 0, 0, 0, 0] }
+  val x: Gn<2> = Gn<2> { d: [0, 0] }
+  val y: Gn<3> = Gn<3> { d: [0, 0, 0] }
+  assert(h(x) == 2)
+  assert(h(y) == 3)
+  return 1
+}

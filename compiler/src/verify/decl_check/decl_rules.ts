@@ -13,7 +13,7 @@ import {
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
 import { skip } from "../skip_audit.ts";
-import { canonicalTypeParts, detectTypeIdCollisions } from "../../sema/type_id.ts";
+import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
@@ -366,8 +366,12 @@ export function registerNominalTypeIds(dc: DeclCheckCtx): void {
     if (d.kind === "StructDecl" || d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
       if (d.kind === "ErrorDecl" || d.typeParams.length === 0) {
         const tn: TypeName = declTy(dc, d.name, [], d.span);
-        const { pkgModKey, canonicalKey } = canonicalTypeParts(tn, dc.in.idx.typeQueryContext);
-        dc.ledger.typeIdEntries.push({ pkgModKey, canonicalKey, span: d.span });
+        try {
+          const { pkgModKey, canonicalKey } = canonicalTypeParts(tn, dc.in.idx.typeQueryContext);
+          dc.ledger.typeIdEntries.push({ pkgModKey, canonicalKey, span: d.span });
+        } catch (err) {
+          if (!(err instanceof UnresolvedConstArgError)) throw err;
+        }
       }
     }
   }

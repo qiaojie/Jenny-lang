@@ -1,0 +1,10 @@
+// case: E0344-N5
+// spec: next/01 §3.3 第 4 条（台账 D217 反例）：常量泛型实参无法在编译期求值（除零 `1 / 0`）时，检查器在 `typeid` 处失败关闭报 `E0344`，不落入共享兜底键 `"const"`
+// expect: E0344
+// mode: run
+// milestone: M5
+
+struct Gn<const N: i64> { d: [N]u8 }
+fn bad() -> u64 {
+  return typeid<Gn<(1 / 0)>>()
+}

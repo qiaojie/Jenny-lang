@@ -1,0 +1,5 @@
+```jenny_decl
+module case.a
+
+pub struct Gn<const N: i64> { pub d: [N]u8 }
+```

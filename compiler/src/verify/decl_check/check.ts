@@ -16,7 +16,7 @@ import {
   typeChildren,
 } from "../../core/ast.ts";
 import { identName, nomName, variantPathOf } from "../type_names.ts";
-import { canonicalTypeParts, containsBrand, evalConstTypeQuery, evalLayout } from "../../sema/type_id.ts";
+import { canonicalTypeParts, containsBrand, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -26,6 +26,7 @@ import {
   E0326,
   NULL_ARG_FIX,
   E0340,
+  E0344,
   E0312,
   E0211,
   E0339,
@@ -603,8 +604,16 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         );
         return;
       }
-      const { pkgModKey, canonicalKey } = canonicalTypeParts(e.targetType, dc.in.idx.typeQueryContext);
-      effect(() => dc.ledger.typeIdEntries.push({ pkgModKey, canonicalKey, span: e.span }));
+      try {
+        const { pkgModKey, canonicalKey } = canonicalTypeParts(e.targetType, dc.in.idx.typeQueryContext);
+        effect(() => dc.ledger.typeIdEntries.push({ pkgModKey, canonicalKey, span: e.span }));
+      } catch (err) {
+        if (!(err instanceof UnresolvedConstArgError)) throw err;
+        // 台账 D217：若 checkConstGenericArg 尚未在同一表达式上报错，则在此报 E0344 失败关闭
+        if (!dc.ledger.out.some((d) => d.code === E0344 && d.span.file === e.span.file && d.span.startLine === e.span.startLine)) {
+          diag(dc, E0344, `\`typeid<${typeHeadName(e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
+        }
+      }
       return;
       }
     case "LiteralExpr": {
