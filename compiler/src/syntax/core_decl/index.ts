@@ -294,6 +294,15 @@ function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
   const kw = p.expect("trait");
   const name = p.expectTypeDeclName("trait 名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
+  let supertraits: import("../../frontend/surface_ast.ts").TypeName[] | undefined;
+  if (p.at(":")) {
+    p.next();
+    supertraits = [p.parseTypeName()];
+    while (p.at("+")) {
+      p.next();
+      supertraits.push(p.parseTypeName());
+    }
+  }
   p.skipSemis();
   p.expect("{");
   const members: TraitMember[] = [];
@@ -320,7 +329,16 @@ function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
     }
   }
   p.expect("}");
-  return { kind: "TraitDecl", attrs, vis, name: name.value, typeParams, members, span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()) };
+  return {
+    kind: "TraitDecl",
+    attrs,
+    vis,
+    name: name.value,
+    typeParams,
+    ...(supertraits !== undefined ? { supertraits } : {}),
+    members,
+    span: mergeSpans(attrs[0]?.span ?? kw.span, p.spanOfLast()),
+  };
 }
 
 const PRIMITIVE_IMPL_TARGETS: ReadonlySet<string> = new Set([

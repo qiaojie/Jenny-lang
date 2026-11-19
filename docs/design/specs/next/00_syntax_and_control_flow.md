@@ -592,7 +592,7 @@ FieldList       = FieldDecl , { ( "," | "\n" ) , FieldDecl } , [ "," ] ;
 InvariantClause = "invariant" , Expr ;
 InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表达式之合取；C1.4 前置裁定：seed_10 实扫 10/20 文件使用块形式，为自然创作形态 *)
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
-TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeParams ] , "{" ,
+TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeParams ] , [ ":" , TraitBounds ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;

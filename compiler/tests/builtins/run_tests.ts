@@ -4,11 +4,22 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import { checkBuiltins, handleMethodEntries, parseBuiltinRegistry } from "../../src/sema/builtin_sync.ts";
+import { BUILTIN_AST_MODULES } from "../../src/sema/builtins_ast.gen.ts";
+import {
+  BASE_BUILTIN_INDEX,
+  getBuiltinSupertraits,
+  hasBuiltinIeeeCmp,
+  lookupBuiltinConst,
+  lookupBuiltinMethod,
+  lookupBuiltinOp,
+  lookupBuiltinOperator,
+  lookupBuiltinTraitImpl,
+} from "../../src/sema/builtin_index.ts";
 import { extractSegments } from "../../src/frontend/fence_extractor.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
@@ -903,6 +914,200 @@ test("S2.2-1 返工 m1：句柄内建方法闭集由 builtin-sync 从 next/10 �
   const he = BUILTIN_ERRORS_ACTIVE.find((e) => e.name === "HandleError");
   assert.ok(he !== undefined && STAGE2_OPENED_ERRORS.has("HandleError"));
   assert.deepEqual([...he.variants], ["Invalid", "Borrowed"]);
+});
+
+test("P31-1 T20：BASE_BUILTIN_INDEX 查询覆盖 §5 第 1～24 行全部类型与拍板裁定（#3A/#5A/#6A/#7A/#9A/#10A/#11A/#12A/#14A）", () => {
+  // 超特征 Ord: Eq 与浮点 ieee_cmp
+  assert.deepEqual(getBuiltinSupertraits("Ord"), ["Eq"]);
+  assert.equal(hasBuiltinIeeeCmp("f32"), true);
+  assert.equal(hasBuiltinIeeeCmp("f64"), true);
+  assert.equal(hasBuiltinIeeeCmp("i64"), false);
+
+  // 有符号/无符号整数与目标别名（isize/usize）
+  for (const t of ["i64", "isize", "u64", "usize"]) {
+    assert.ok(lookupBuiltinConst(t, "MAX"), `${t}.MAX 应可查`);
+    for (const tr of ["Eq", "Ord", "Hash", "Default", "Clone"]) {
+      assert.ok(lookupBuiltinTraitImpl(t, tr), `${t} 应实现 ${tr}`);
+    }
+    assert.ok(lookupBuiltinOperator(t, "+", 2), `${t} 应有二元 +`);
+    assert.ok(lookupBuiltinOperator(t, "<<", 2)?.typeParams.includes("S"), `${t} 移位应带 <S: Int>`);
+    // #3A：@operator 不进点号方法表
+    assert.equal(lookupBuiltinMethod(t, "add"), undefined, `#3A：${t}.add 不应注册为点号方法`);
+  }
+  // #14A：有符号有一元 -，无符号无一元 -
+  assert.ok(lookupBuiltinOperator("i64", "-", 1));
+  assert.equal(lookupBuiltinOperator("u64", "-", 1), undefined);
+  assert.equal(lookupBuiltinOperator("usize", "-", 1), undefined);
+
+  // 浮点：Default/Clone + 算符，无 Eq/Ord/Hash
+  assert.ok(lookupBuiltinTraitImpl("f64", "Default"));
+  assert.ok(lookupBuiltinTraitImpl("f64", "Clone"));
+  assert.equal(lookupBuiltinTraitImpl("f64", "Eq"), undefined);
+  assert.equal(lookupBuiltinTraitImpl("f64", "Ord"), undefined);
+  assert.ok(lookupBuiltinOperator("f64", "+", 2));
+  assert.ok(lookupBuiltinOperator("f64", "-", 1));
+
+  // bool / char
+  assert.ok(lookupBuiltinOperator("bool", "&", 2));
+  assert.equal(lookupBuiltinOperator("bool", "+", 2), undefined);
+  assert.equal(lookupBuiltinOperator("char", "+", 2), undefined);
+  assert.ok(lookupBuiltinTraitImpl("char", "Ord"));
+
+  // 字符串族（#5A 无 index_place；#9A str 无 Clone、literal 有 Clone）
+  assert.ok(lookupBuiltinOperator("String", "+", 2));
+  assert.equal(lookupBuiltinOperator("String", "-", 2), undefined);
+  for (const [host, wantRv, hasClone] of [["String", "selfPlace", true], ["str", "selfIn", false], ["literal", "static", true]] as const) {
+    assert.equal(lookupBuiltinOp(host, "index_place"), undefined, `#5A：${host} 无单点下标`);
+    const sr = lookupBuiltinOp(host, "slice_range");
+    assert.equal(sr?.retView, wantRv);
+    assert.equal(sr?.utf8BoundaryFault, "INDEX_OUT_OF_BOUNDS");
+    assert.equal(lookupBuiltinMethod(host, "slice_range"), undefined, `#3A：${host}.slice_range 不进点号方法`);
+    assert.equal(Boolean(lookupBuiltinTraitImpl(host, "Clone")), hasClone);
+    assert.ok(lookupBuiltinTraitImpl(host, "Default"));
+  }
+
+  // 切片 []T（#9A 无 Default/Clone；有 index_place + slice_range，无 index_mut_place）
+  assert.ok(lookupBuiltinTraitImpl("[]T", "Eq"));
+  assert.ok(lookupBuiltinTraitImpl("[]T", "Ord"));
+  assert.ok(lookupBuiltinTraitImpl("[]T", "Hash"));
+  assert.equal(lookupBuiltinTraitImpl("[]T", "Default"), undefined);
+  assert.equal(lookupBuiltinTraitImpl("[]T", "Clone"), undefined);
+  assert.equal(lookupBuiltinOp("[]T", "index_place")?.elemMode, "trifurcate");
+  assert.equal(lookupBuiltinOp("[]T", "index_mut_place"), undefined);
+  assert.equal(lookupBuiltinOp("[]T", "slice_range")?.retView, "selfIn");
+
+  // 定长数组 [N]T、可空 T?、Result T ! E、Range<T>（#10A）
+  assert.ok(lookupBuiltinOp("[N]T", "index_mut_place")?.drops === "T");
+  assert.ok(lookupBuiltinTraitImpl("T?", "Default"));
+  assert.equal(lookupBuiltinTraitImpl("T?", "Ord"), undefined);
+  assert.ok(lookupBuiltinTraitImpl("T ! E", "Clone"));
+  assert.ok(lookupBuiltinTraitImpl("Range", "Clone"));
+  assert.deepEqual(lookupBuiltinMethod("Range", "iterate")?.typeParamBounds["T"], ["Int"]);
+
+  // Vec / SlotBuf / SlotPut（#6A）/ heap T（#7A）
+  assert.ok(lookupBuiltinTraitImpl("Vec", "Default"));
+  assert.deepEqual(lookupBuiltinTraitImpl("Vec", "Clone")?.typeParamBounds["T"], ["Clone"]);
+  assert.equal(lookupBuiltinTraitImpl("Vec", "Eq"), undefined);
+  assert.equal(lookupBuiltinOp("Vec", "index_mut_place")?.drops, "T");
+  assert.equal(lookupBuiltinMethod("Vec", "index"), undefined, "#3A：Vec.index 不进点号方法");
+  assert.equal(lookupBuiltinOp("SlotBuf", "index_place"), undefined);
+  assert.ok(lookupBuiltinTraitImpl("SlotPut", "Eq"));
+  assert.ok(lookupBuiltinTraitImpl("SlotPut", "Hash"));
+  assert.ok(lookupBuiltinTraitImpl("SlotPut", "Clone"));
+  assert.deepEqual(lookupBuiltinTraitImpl("heap T", "Clone")?.typeParamBounds["T"], ["Clone"]);
+
+  // Ordering / FaultCode / Tier-1 error（#11A）/ AnyError / handle 族（#12A）
+  assert.ok(lookupBuiltinTraitImpl("Ordering", "Ord"));
+  assert.ok(lookupBuiltinTraitImpl("FaultCode", "Eq"));
+  assert.ok(lookupBuiltinTraitImpl("BoundsError", "Clone"));
+  assert.equal(lookupBuiltinTraitImpl("BoundsError", "Eq"), undefined);
+  assert.equal(lookupBuiltinTraitImpl("AnyError", "Clone"), undefined);
+  assert.equal(lookupBuiltinTraitImpl("handle(own) T", "Eq"), undefined);
+  assert.ok(lookupBuiltinTraitImpl("handle T", "Eq"));
+  assert.ok(lookupBuiltinTraitImpl("handle T", "Default"));
+  assert.ok(lookupBuiltinTraitImpl("handle T", "Clone"));
+  assert.equal(lookupBuiltinTraitImpl("borrow T", "Eq"), undefined);
+});
+
+test("P31-1 T21：BASE_BUILTIN_INDEX 与 BUILTIN_AST_MODULES 整树冻结，写入均抛 TypeError", () => {
+  assert.throws(() => { (BASE_BUILTIN_INDEX as unknown as { queryFns: string[] }).queryFns = []; }, TypeError);
+  assert.throws(() => { (BASE_BUILTIN_INDEX.methods as Record<string, unknown>)["__bad__"] = []; }, TypeError);
+  assert.throws(() => { (BASE_BUILTIN_INDEX.methods["Vec"] as unknown[]).push({}); }, TypeError);
+  assert.throws(() => { (BUILTIN_AST_MODULES as Record<string, unknown>)["bad.jni"] = []; }, TypeError);
+  assert.throws(() => {
+    const firstMod = BUILTIN_AST_MODULES["vec.jni"]![0]!;
+    (firstMod.items[0] as { name: string }).name = "Hacked";
+  }, TypeError);
+});
+
+test("P31-1 T22（2A 隔离）：builtin_index 与 builtins_ast.gen 不导入 node:fs，且隔离目录下 check 不依赖 library/builtin", () => {
+  const idxSrc = readFileSync(join(root, "compiler/src/sema/builtin_index.ts"), "utf8");
+  const astSrc = readFileSync(join(root, "compiler/src/sema/builtins_ast.gen.ts"), "utf8");
+  assert.ok(!idxSrc.includes("node:fs"), "builtin_index.ts 运行时不得依赖 node:fs");
+  assert.ok(!astSrc.includes("node:fs"), "builtins_ast.gen.ts 不得依赖 node:fs");
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-p31-iso-"));
+  const origCwd = process.cwd();
+  try {
+    process.chdir(tmpDir);
+    const code = "fn ok(v: Vec<i64>) -> isize { return v.len() }\n";
+    const parsed = parseTokens(lex(code, "iso.jn").tokens, "iso.jn");
+    assert.deepEqual(parsed.diagnostics, []);
+    const diags = checkModule(parsed.file);
+    assert.deepEqual(diags, []);
+  } finally {
+    process.chdir(origCwd);
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("P31-1 T23（第 3 步 E26 三类完整性校验 + 2A AST 篡改检测）：故意写错均被 checkBuiltins 拦下", () => {
+  const mkSandbox = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-p31-e26-"));
+    cpSync(join(root, "library/builtin"), join(dir, "library/builtin"), { recursive: true });
+    cpSync(join(root, "compiler/src/sema/builtins.gen.ts"), join(dir, "compiler/src/sema/builtins.gen.ts"));
+    cpSync(join(root, "compiler/src/sema/builtins_ast.gen.ts"), join(dir, "compiler/src/sema/builtins_ast.gen.ts"));
+    cpSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), join(dir, "docs/design/specs/next/10_builtins_registry.md"));
+    return dir;
+  };
+  // 1) builtin_op 必填键缺失 + View 互斥
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/scalars.jni");
+      const orig = readFileSync(p, "utf8");
+      const bad = orig.replace(
+        `@builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")`,
+        `@builtin(builtin_op, op = "index_place", fault = "INDEX_OUT_OF_BOUNDS")`,
+      ).replace(
+        `@builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS")`,
+        `@builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")`,
+      );
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("缺少必填键 elem_mode")), r.problems.join("\n"));
+      assert.ok(r.problems.some((x) => x.includes("不得标 ret_view = \"selfPlace\"")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 2) fault 值不在 FaultCode / next/08 §4 表中
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(`fault = "INDEX_OUT_OF_BOUNDS"`, `fault = "BOGUS_FAULT"`);
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("BOGUS_FAULT")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 3) 泛型容器 mut self 方法缺 drops
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(`drops = "T", `, "");
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("显式标注析构责任")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 4) builtins_ast.gen.ts 篡改检出
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "compiler/src/sema/builtins_ast.gen.ts");
+      writeFileSync(p, readFileSync(p, "utf8") + "\n// tampered\n");
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("builtins_ast.gen.ts")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
 });
 
 console.log(`\n${passed} passed (builtins)`);

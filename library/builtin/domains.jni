@@ -41,6 +41,10 @@ impl<T> WeakHandle<T> {
   pub fn eq(self, other: handle T) -> bool
 }
 
+impl<T> Eq for WeakHandle<T> { pub fn eq(self, other: handle T) -> bool }
+impl<T> Default for WeakHandle<T> { pub fn default() -> handle T }
+impl<T> Clone for WeakHandle<T> { pub fn clone(self) -> handle T }
+
 @builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`", doc = "运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`）", layout_note = "实现定义 (TreeOnly)")
 struct BorrowGuard<T> {}
 
@@ -58,4 +62,6 @@ pub error HandleError {
   Invalid = "handle is null or refers to a destroyed object",
   Borrowed = "handle target is already borrowed incompatibly",
 }
+
+impl Clone for HandleError { pub fn clone(self) -> HandleError }
 ```

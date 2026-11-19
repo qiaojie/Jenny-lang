@@ -627,8 +627,9 @@ function printTopDecl(d: TopDecl, ind: string): string {
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}struct ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
     }
     case "TraitDecl": {
+      const supers = d.supertraits && d.supertraits.length > 0 ? `: ${d.supertraits.map(printTypeName).join(" + ")}` : "";
       const members = d.members.map((m) => printTraitMember(m, inner)).join("\n");
-      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}trait ${d.name}${printTypeParams(d.typeParams)} {\n${members}\n${ind}}`;
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}trait ${d.name}${printTypeParams(d.typeParams)}${supers} {\n${members}\n${ind}}`;
     }
     case "ImplDecl": {
       let head = `${ind}impl${printTypeParams(d.typeParams)} ${printTypeName(d.target)}`;

@@ -58,6 +58,8 @@ pub error StrError {
   DynamicLiteralPoolDisabled = "dynamic literal pool is not enabled",
 }
 
+impl Clone for StrError { pub fn clone(self) -> StrError }
+
 @builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §3.2`, `surface/03 §4`", doc = "禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`）")
 pub struct String {
   data: ptr<u8>,
@@ -100,7 +102,17 @@ impl String {
   pub fn eq(self, other: String) -> bool
   @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
+  @operator("+")
+  pub fn add(self, rhs: String) -> String
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
+
+impl Eq for String { pub fn eq(self, other: String) -> bool }
+impl Ord for String { pub fn cmp(self, other: String) -> Ordering }
+impl Hash for String { pub fn hash(self) -> u64 }
+impl Default for String { pub fn default() -> String }
+impl Clone for String { pub fn clone(self) -> String }
 
 @builtin(view, ownership = "View", layout = "fields", spec = "`core/01 §3.3`, `core/03`", doc = "借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`）")
 pub struct str {
@@ -133,7 +145,14 @@ impl str {
     ensures result.len() == self.len()
   @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
+
+impl Eq for str { pub fn eq(self, other: str) -> bool }
+impl Ord for str { pub fn cmp(self, other: str) -> Ordering }
+impl Hash for str { pub fn hash(self) -> u64 }
+impl Default for str { pub fn default() -> str }
 
 @builtin(literal_str, ownership = "TrivialCopy", layout = "fields", spec = "`core/01 §3.1`", doc = "静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`）")
 pub struct literal {
@@ -157,5 +176,13 @@ impl literal {
   @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
+  @builtin(builtin_op, op = "slice_range", ret_view = "static", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
+
+impl Eq for literal { pub fn eq(self, other: literal) -> bool }
+impl Ord for literal { pub fn cmp(self, other: literal) -> Ordering }
+impl Hash for literal { pub fn hash(self) -> u64 }
+impl Default for literal { pub fn default() -> literal }
+impl Clone for literal { pub fn clone(self) -> literal }
 ```

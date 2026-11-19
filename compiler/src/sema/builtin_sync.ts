@@ -22,6 +22,7 @@ import type { Attribute, FnDecl, ModuleFile } from "../frontend/surface_ast.ts";
 
 export const BUILTIN_DOC_REL = "docs/design/specs/next/10_builtins_registry.md";
 export const BUILTIN_GEN_REL = "compiler/src/sema/builtins.gen.ts";
+export const BUILTIN_AST_GEN_REL = "compiler/src/sema/builtins_ast.gen.ts";
 export const BUILTIN_JNI_DIR_REL = "library/builtin";
 export const BUILTIN_JNI_FILES = [
   "marker.jni",
@@ -138,6 +139,7 @@ export interface ParsedBuiltinRegistry {
   readonly targetAliases?: Readonly<Record<string, { readonly target32: string; readonly target64: string }>>;
   readonly faultCodeNameMap?: Readonly<Record<string, string>>;
   readonly faultCodeVariants?: readonly string[];
+  readonly parsedAstByFile?: Readonly<Record<string, readonly ModuleFile[]>>;
 }
 
 const FIXED_SIGNED_INTS = ["i8", "i16", "i32", "i64"] as const;
@@ -1371,7 +1373,8 @@ const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
   "swap_bytes",
 ]);
 
-const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "Nullable"]);
+const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "Nullable", "Array"]);
+const STRING_FAMILY_HOSTS: ReadonlySet<string> = new Set(["String", "str", "literal"]);
 
 const JNI_HOST_REMAP: Readonly<Record<string, string>> = {
   Slice: "[]T",
@@ -1562,7 +1565,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   }
 
   // 第一遍：收集顶层类型、错误、常量、type_set、target_alias、FaultCode、type_query
-  const typeMetaByDecl = new Map<string, { readonly jniFile: string; readonly stage: 1 | 2; readonly status: string; readonly stageText: string; readonly specRef: string; readonly syntax: string | null }>();
+  const typeMetaByDecl = new Map<string, { readonly jniFile: string; readonly stage: 1 | 2; readonly status: string; readonly stageText: string; readonly specRef: string; readonly syntax: string | null; readonly kind: string; readonly ownership: string | null }>();
   const queryRows: BuiltinMethodRow[] = [];
 
   for (const { fileName, rawLines, mods } of parsedFiles) {
@@ -1617,7 +1620,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               constraints: docAttr ?? "—",
               specRef,
             });
-            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax });
+            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax, kind: bKind, ownership: getAttrKv(bAttr, "ownership") });
             for (const m of item.members) {
               if (m.kind === "ConstDecl") {
                 const ty = printType(m.type);
@@ -1667,7 +1670,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               constraints: docAttr ?? "—",
               specRef,
             });
-            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax });
+            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax, kind: bKind, ownership: getAttrKv(bAttr, "ownership") });
             if (item.name === "FaultCode") {
               faultCodeVariants = item.variants.map((v) => v.name);
               for (const v of faultCodeVariants) {
@@ -1700,7 +1703,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               typeKey,
               specRef,
             });
-            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null });
+            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null, kind: bKind, ownership: null });
           } else if (item.kind === "TraitDecl") {
             const normKind = bKind === "error_parent_base" ? "error_base" : bKind;
             types.push({
@@ -1716,7 +1719,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               constraints: docAttr ?? "—",
               specRef,
             });
-            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null });
+            typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null, kind: bKind, ownership: null });
           } else if (item.kind === "TypeAliasDecl") {
             if (bKind === "target_alias") {
               const t32 = getAttrKv(bAttr, "target_32") ?? "";
@@ -1821,7 +1824,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     typeSetAliases[setName] = expandSet(setName);
   }
 
-  // 第二遍：收集全部 TraitDecl / ImplDecl 方法
+  // 第二遍：收集全部 TraitDecl / ImplDecl 方法与 P-31 §4.1 完整性校验
+  const validFaultNames = new Set(Object.values(faultCodeNameMap));
   const recordMethodFromAst = (
     fileName: string,
     rawDeclHost: string,
@@ -1836,7 +1840,67 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       }
     }
     const bAttr = getBuiltinAttr(fn.attrs);
+    const bKind = bAttr?.args[0]?.text ?? null;
+    const isOperator = fn.attrs.some((a) => a.name === "operator");
+    const isBuiltinOp = bKind === "builtin_op";
     const meta = typeMetaByDecl.get(rawDeclHost);
+    const mappedHost = JNI_HOST_REMAP[rawDeclHost] ?? rawDeclHost;
+
+    // P-31 §4.1 第 2 款：三类完整性校验
+    if (isBuiltinOp && bAttr) {
+      const op = getAttrKv(bAttr, "op");
+      const elemMode = getAttrKv(bAttr, "elem_mode");
+      const retViewOp = getAttrKv(bAttr, "ret_view");
+      const fault = getAttrKv(bAttr, "fault");
+      const utf8Fault = getAttrKv(bAttr, "utf8_boundary_fault");
+      const dropsOp = getAttrKv(bAttr, "drops");
+      const isViewHost = meta?.ownership === "View";
+      const isLiteralHost = meta?.kind === "literal_str";
+
+      if (op === "index_place") {
+        if (!elemMode) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_place) 缺少必填键 elem_mode`);
+        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_place) 缺少必填键 fault`);
+      } else if (op === "index_mut_place") {
+        if (isViewHost || isLiteralHost) {
+          violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 禁止附着在 View / literal_str 类型上`);
+        }
+        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 缺少必填键 fault`);
+        if (!dropsOp) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 缺少必填键 drops`);
+      } else if (op === "slice_range") {
+        if (!retViewOp) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(slice_range) 缺少必填键 ret_view`);
+        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(slice_range) 缺少必填键 fault`);
+        if (isViewHost && retViewOp === "selfPlace") {
+          violations.push(`${fileName}: View 类型 ${mappedHost}.${fn.name} 的 slice_range 不得标 ret_view = "selfPlace"（应为 "selfIn"）`);
+        }
+        if (!isViewHost && !isLiteralHost && retViewOp === "selfIn") {
+          violations.push(`${fileName}: 拥有容器 ${mappedHost}.${fn.name} 的 slice_range 不得标 ret_view = "selfIn"（应为 "selfPlace"）`);
+        }
+        if (STRING_FAMILY_HOSTS.has(rawDeclHost) && !utf8Fault) {
+          violations.push(`${fileName}: 字符串族 ${mappedHost}.${fn.name} 的 slice_range 缺少必填键 utf8_boundary_fault`);
+        }
+      }
+      if (fault && !validFaultNames.has(fault)) {
+        violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 fault = "${fault}" 不在 FaultCode / next/08 §4 故障名表中`);
+      }
+      if (utf8Fault && !validFaultNames.has(utf8Fault)) {
+        violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 utf8_boundary_fault = "${utf8Fault}" 不在 FaultCode / next/08 §4 故障名表中`);
+      }
+    }
+
+    // 校验泛型容器 mut self / own self 方法的 drops 完备性（含 builtin_op）
+    const firstParam = fn.params[0];
+    if (DROPS_REQUIRED_JNI_HOSTS.has(rawDeclHost) && firstParam?.isSelf && (firstParam.mode === "mut" || firstParam.mode === "own")) {
+      const dropsAttr = getAttrKv(bAttr, "drops");
+      if (dropsAttr !== "T" && dropsAttr !== "none") {
+        violations.push(
+          `${fileName}: 方法 ${mappedHost}.${fn.name}（${firstParam.mode} self）必须在 @builtin(..., drops = "T" | "none") 中显式标注析构责任`,
+        );
+      }
+    }
+
+    // P-31 裁定 #3A：内建 @operator 与 builtin_op 函数不注册为点号方法（也不进入 BUILTIN_METHODS_RAW / next/10 表 4）
+    if (isOperator || isBuiltinOp) return;
+
     const isDomainsFile = fileName === "domains.jni";
     const stageAttr = getAttrKv(bAttr, "stage");
     const sinceAttr = getAttrKv(bAttr, "since");
@@ -1845,7 +1909,6 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const stageText = sinceAttr ?? meta?.stageText ?? (isDomainsFile ? "阶段 2 (`S2.2`)" : "阶段 1 (MVP)");
     const stage: 1 | 2 = isDomainsFile || detectStage(stageText) === 2 ? 2 : 1;
     const specRef = specAttr ?? meta?.specRef ?? defaultSpecForFile(fileName);
-    const mappedHost = JNI_HOST_REMAP[rawDeclHost] ?? rawDeclHost;
 
     let isAssocFn = true;
     let recvMode: "mut" | "own" | null = null;
@@ -1877,15 +1940,6 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const rv = getAttrKv(bAttr, "ret_view");
     const retView: "selfIn" | "selfPlace" | null = rv === "selfIn" || rv === "selfPlace" ? rv : null;
     const dropsAttr = getAttrKv(bAttr, "drops");
-
-    // P-20 §3.4 / P-31 §4.1：Vec / SlotBuf / Nullable 的 mut self 方法必须显式标 drops = "T" | "none"
-    if (DROPS_REQUIRED_JNI_HOSTS.has(rawDeclHost) && !isAssocFn && recvMode === "mut") {
-      if (dropsAttr !== "T" && dropsAttr !== "none") {
-        violations.push(
-          `${fileName}: 方法 ${mappedHost}.${fn.name}（mut self）必须在 @builtin(method_meta, drops = "T" | "none") 中显式标注析构责任`,
-        );
-      }
-    }
 
     const typeParams: string[] = [];
     const typeParamBounds: Record<string, string[]> = {};
@@ -1987,6 +2041,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             }
           }
         } else if (item.kind === "ImplDecl") {
+          // Trait impl 块（`impl Trait for Type`）归 BASE_BUILTIN_INDEX 消费，不进入固有方法表 BUILTIN_METHODS_RAW
+          if (item.forType !== null) continue;
           const rawHost = item.target.path[item.target.path.length - 1]!;
           for (const m of item.members) {
             if (m.kind === "FnDecl") recordMethodFromAst(fileName, rawHost, item.typeParams, m, false);
@@ -2027,6 +2083,11 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     }
   }
 
+  const parsedAstByFile: Record<string, readonly ModuleFile[]> = {};
+  for (const { fileName, mods } of parsedFiles) {
+    parsedAstByFile[fileName] = mods.map((x) => x.mod);
+  }
+
   return {
     types,
     errors,
@@ -2039,7 +2100,77 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     targetAliases,
     faultCodeNameMap,
     faultCodeVariants,
+    parsedAstByFile,
   };
+}
+
+/** P-31 改裁 2A：序列化冻结内建 AST，所有节点 span 共享单例 `S`（零运行时磁盘读） */
+function serializeAstWithSharedSpan(val: unknown): string {
+  if (val === null) return "null";
+  if (val === undefined) return "undefined";
+  if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+    return JSON.stringify(val);
+  }
+  if (Array.isArray(val)) {
+    return `[${val.map((x) => serializeAstWithSharedSpan(x)).join(",")}]`;
+  }
+  if (typeof val === "object") {
+    const o = val as Record<string, unknown>;
+    const entries: string[] = [];
+    for (const [k, v] of Object.entries(o)) {
+      if (v === undefined) continue;
+      if (k === "span" && v !== null && typeof v === "object" && "startLine" in (v as Record<string, unknown>)) {
+        entries.push(`span:S`);
+      } else {
+        const keyStr = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k);
+        entries.push(`${keyStr}:${serializeAstWithSharedSpan(v)}`);
+      }
+    }
+    return `{${entries.join(",")}}`;
+  }
+  return "null";
+}
+
+export function generateBuiltinsAstTs(astByFile: Readonly<Record<string, readonly ModuleFile[]>>): string {
+  const fileEntries: string[] = [];
+  for (const fileName of BUILTIN_JNI_FILES) {
+    const mods = astByFile[fileName] ?? [];
+    fileEntries.push(`  ${JSON.stringify(fileName)}: ${serializeAstWithSharedSpan(mods)},`);
+  }
+  return [
+    "// ============================================================================",
+    "// AUTO-GENERATED by `node src/jenny.ts builtin-sync` from `library/builtin/*.jni`.",
+    "// DO NOT EDIT MANUALLY. (P-31 2A: pre-parsed frozen built-in AST)",
+    "// ============================================================================",
+    "",
+    'import type { SourceSpan } from "../frontend/span.ts";',
+    'import type { ModuleFile } from "../frontend/surface_ast.ts";',
+    "",
+    "const S: SourceSpan = Object.freeze({",
+    '  file: "<builtin>",',
+    "  startLine: 0,",
+    "  startCol: 0,",
+    "  endLine: 0,",
+    "  endCol: 0,",
+    "  startOffset: 0,",
+    "  endOffset: 0,",
+    "});",
+    "",
+    "function deepFreeze<T>(v: T): T {",
+    '  if (v !== null && typeof v === "object" && !Object.isFrozen(v)) {',
+    "    Object.freeze(v);",
+    "    for (const val of Object.values(v as Record<string, unknown>)) deepFreeze(val);",
+    "  }",
+    "  return v;",
+    "}",
+    "",
+    "const RAW_BUILTIN_AST_MODULES: Record<string, readonly ModuleFile[]> = {",
+    ...fileEntries,
+    "};",
+    "",
+    "export const BUILTIN_AST_MODULES: Readonly<Record<string, readonly ModuleFile[]>> = deepFreeze(RAW_BUILTIN_AST_MODULES);",
+    "",
+  ].join("\n");
 }
 
 function replaceMarkerSection(md: string, startMarker: string, endMarker: string, body: string): string {
@@ -2130,6 +2261,10 @@ export function syncBuiltins(root: string): ParsedBuiltinRegistry {
   mkdirSync(dirname(genTsPath), { recursive: true });
   writeFileSync(genTsPath, generateBuiltinsTs(reg), "utf8");
 
+  const astTsPath = join(root, BUILTIN_AST_GEN_REL);
+  mkdirSync(dirname(astTsPath), { recursive: true });
+  writeFileSync(astTsPath, generateBuiltinsAstTs(reg.parsedAstByFile ?? {}), "utf8");
+
   const docPath = join(root, BUILTIN_DOC_REL);
   if (existsSync(docPath)) {
     const existingMd = readFileSync(docPath, "utf8");
@@ -2162,7 +2297,19 @@ export function checkBuiltins(root: string): {
     }
   }
 
-  // 2. Check next/10_builtins_registry.md backfilled tables byte-for-byte
+  // 2. Check builtins_ast.gen.ts byte-for-byte (P-31 2A)
+  const expectedAstTs = generateBuiltinsAstTs(reg.parsedAstByFile ?? {});
+  const astTsPath = join(root, BUILTIN_AST_GEN_REL);
+  if (!existsSync(astTsPath)) {
+    problems.push(`缺少生成物 ${BUILTIN_AST_GEN_REL}（请运行 node src/jenny.ts builtin-sync）`);
+  } else {
+    const actualAstTs = readFileSync(astTsPath, "utf8").replace(/\r\n/g, "\n");
+    if (actualAstTs !== expectedAstTs) {
+      problems.push(`生成物 ${BUILTIN_AST_GEN_REL} 与 library/builtin/*.jni 不一致（请运行 node src/jenny.ts builtin-sync）`);
+    }
+  }
+
+  // 3. Check next/10_builtins_registry.md backfilled tables byte-for-byte
   const docPath = join(root, BUILTIN_DOC_REL);
   if (!existsSync(docPath)) {
     problems.push(`缺少汇总文档 ${BUILTIN_DOC_REL}`);

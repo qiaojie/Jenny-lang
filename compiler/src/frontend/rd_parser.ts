@@ -1154,6 +1154,13 @@ export class Parser {
     const body = this.at("{") ? this.parseBlock() : null;
     const lastClause = contracts.at(-1);
     const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
+    // P-31 裁定 #13A：带方法级类型参数的 @operator 仅限语言内建声明使用，用户代码报 E0112
+    if (!this.allowBuiltinAttr && typeParams.length > 0) {
+      const opAttr = attrs.find((a) => a.name === "operator");
+      if (opAttr !== undefined) {
+        this.note(E0112, "带类型参数的 `@operator` 方法仅限语言内建声明使用，用户代码禁止为运算符方法声明泛型形参。", FIX_E0112, opAttr.span);
+      }
+    }
     return {
       kind: "FnDecl",
       attrs,
@@ -1560,7 +1567,8 @@ const BUILTIN_ERROR_TYPE_KEYS = new Set([
   "builtin.ArenaError",
   "builtin.HandleError",
 ]);
-const BUILTIN_FN_KINDS = new Set(["builtin_fn", "method_meta", "type_query"]);
+const BUILTIN_FN_KINDS = new Set(["builtin_fn", "method_meta", "builtin_op", "type_query"]);
+const BUILTIN_OP_NAMES = new Set(["index_place", "index_mut_place", "slice_range"]);
 const BUILTIN_TYPE_ALIAS_KINDS = new Set(["type_set", "target_alias"]);
 
 function validateBuiltinCommonMeta(k: string, v: string): string | null | undefined {
@@ -1602,6 +1610,10 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
         if (!BUILTIN_DROP_ENUM.has(v)) return `非法 drop 值 "${v}"`;
       } else if (k === "layout") {
         if (!BUILTIN_LAYOUT_ENUM.has(v)) return `非法 layout 值 "${v}"`;
+      } else if (k === "ieee_cmp") {
+        if (kind !== "scalar" || (v !== "true" && v !== "false")) {
+          return `ieee_cmp 仅允许用于 @builtin(scalar) 且值为 "true" | "false"`;
+        }
       } else {
         return `${position} 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
       }
@@ -1656,6 +1668,27 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
           if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
         } else {
           return `FnDecl 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
+        }
+      }
+    } else if (kind === "builtin_op") {
+      const op = kvMap.get("op");
+      if (!op || !BUILTIN_OP_NAMES.has(op)) {
+        return `FnDecl 的 @builtin(builtin_op) 必须指定合法的 op = "index_place" | "index_mut_place" | "slice_range"`;
+      }
+      for (const [k, v] of kvMap) {
+        if (k === "op") continue;
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
+        if (k === "elem_mode") {
+          if (v !== "trifurcate" && v !== "value") return `非法 elem_mode 值 "${v}"（仅限 "trifurcate" | "value"）`;
+        } else if (k === "ret_view") {
+          if (v !== "selfIn" && v !== "selfPlace" && v !== "static") return `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace" | "static"）`;
+        } else if (k === "fault" || k === "utf8_boundary_fault") {
+          if (v.length === 0) return `\`${k}\` 值不能为空`;
+        } else if (k === "drops") {
+          if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
+        } else {
+          return `FnDecl 的 @builtin(builtin_op) 不允许未知键 \`${k}\``;
         }
       }
     } else {

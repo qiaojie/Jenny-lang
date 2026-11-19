@@ -26,7 +26,7 @@
 | `@tls` | vnext | 声明 | StaticDecl | 无 | next/02 §5.2、§7.2 | 域局部静态（随 `JnGcHeapDomain`，Strand 迁移时随域走）；允许含托管对象 |
 | `@safe` | 现行 | 实现 | FnDecl | 一个字符串字面量（必填，空串不消警） | next/05 §5.2 | 申明 guard 逃逸的安全性，消除逃逸警告 `W0201`；不豁免 `E0202`、`E0227`、`E0335`；申明文字接入诊断输出（2026-11-14 `S2.2-2`：随 `handle` / `borrow` 放开门禁，与它们同批可用） |
 | `@operator` | 现行 | 声明 | FnDecl | 一个字符串字面量（14 个白名单算符，见 next/01 §1.7） | next/01 §1.7 | 把 `impl` 或 `trait` 中的方法绑定到运算符（`@operator("+")`、`@operator("==")`、`@operator("[]")`、`@operator("[]=")`） |
-| `@builtin` | 现行 | 声明 | FnDecl、StructDecl、EnumDecl、ErrorDecl、TraitDecl、TypeAliasDecl | 封闭键值参数表（首个标识符 `kind` + 键值属性，仅限 `ownerPkg === "<builtin>"`，用户代码使用报 `E0112`） | next/10 §2 | 语言内建类型、特征、错误、透明别名与内建算符的唯一受信语义描述符（2026-11-01 `P-17` 落地） |
+| `@builtin` | 现行 | 声明 | FnDecl、StructDecl、EnumDecl、ErrorDecl、TraitDecl、TypeAliasDecl | 封闭键值参数表（首个标识符 `kind` + 键值属性，仅限 `ownerPkg === "<builtin>"`，用户代码使用报 `E0112`；含 `scalar` 的 `ieee_cmp`、`builtin_op` 的 `op`/`elem_mode`/`ret_view`/`fault`/`utf8_boundary_fault`/`drops`、`method_meta` 的 `drops`/`ret_view` 及通用元数据键 `stage`/`since`/`spec`/`doc`/`layout_note`） | next/10 §2 | 语言内建类型、特征、错误、透明别名与内建算符的唯一受信语义描述符（`P-17` / `P-31`） |
 | `@dynamic` | vnext | 待定 | FnDecl | 无 | next/01 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
 | `@non_suspendable` | vnext | 声明 | StructDecl | 无 | next/02 §8.1 | 标记守卫类型：其活跃区间不得跨越 `.await`（`E0705`）；结构归纳传染 |
 | `@repr` | vnext | 声明 | StructDecl | 一个标识符（`C`） | surface/02 附录 B、next/06 Part B | FFI 布局约定；细则随 FFI 专章 |

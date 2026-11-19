@@ -1,0 +1,17 @@
+// case: E0112-N14
+// spec: P-31 裁定 #13A：带方法级类型参数的 `@operator` 方法仅限语言内建蓝图使用，用户代码声明报 `E0112`
+// expect: E0112
+// mode: run
+// milestone: M5
+
+struct Bits { v: i64 }
+impl Bits {
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> Bits {
+    return Bits { v: self.v }
+  }
+}
+
+fn bad(b: Bits) -> Bits {
+  return b
+}

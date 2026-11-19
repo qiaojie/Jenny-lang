@@ -770,6 +770,7 @@ export interface TraitDecl extends Node {
   readonly vis: Visibility | null;
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
+  readonly supertraits?: readonly TypeName[];
   readonly members: readonly TraitMember[];
 }
 /** impl 内关联类型绑定：`type Name = TypeExpr`（S1-10 裁定 2026-10-30） */

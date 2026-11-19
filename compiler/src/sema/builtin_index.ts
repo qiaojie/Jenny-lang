@@ -1,0 +1,364 @@
+// ============================================================================
+// sema/builtin_index —— 只读冻结内建声明索引底座（P-31 2A）
+//
+// 从预生成的冻结 AST（`builtins_ast.gen.ts`）在模块加载期一次性构建 `BASE_BUILTIN_INDEX`，
+// 编译器运行时不读取 `library/builtin/` 下的任何磁盘文件。
+// 遵循 P-31 裁定 #3A：内建 `@operator` 与 `@builtin(builtin_op)` 函数仅进
+// `operators` / `builtinOps`，不注册进普通点号方法表 `methods`。
+// ============================================================================
+
+import { printExpr, printType } from "../frontend/ast_printer.ts";
+import type { Attribute, ConstDecl, FnDecl, ImplDecl, ModuleFile, TypeParam } from "../frontend/surface_ast.ts";
+import { BUILTIN_AST_MODULES } from "./builtins_ast.gen.ts";
+
+export interface BuiltinMethodInfo {
+  readonly host: string;
+  readonly name: string;
+  readonly isAssocFn: boolean;
+  readonly recvMode: "mut" | "own" | null;
+  readonly isIter: boolean;
+  readonly retView: "selfIn" | "selfPlace" | null;
+  readonly drops: "T" | "none" | null;
+  readonly typeParams: readonly string[];
+  readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
+  readonly decl: FnDecl;
+}
+
+export interface BuiltinConstInfo {
+  readonly host: string;
+  readonly name: string;
+  readonly ty: string;
+  readonly initExpr: string;
+  readonly isTargetAlias: boolean;
+  readonly decl: ConstDecl;
+}
+
+export interface BuiltinTraitImplInfo {
+  readonly host: string;
+  readonly traitName: string;
+  readonly typeParams: readonly string[];
+  readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
+  readonly isTargetAlias: boolean;
+  readonly decl: ImplDecl;
+}
+
+export interface BuiltinOperatorInfo {
+  readonly host: string;
+  readonly op: string;
+  readonly arity: 1 | 2;
+  readonly name: string;
+  readonly typeParams: readonly string[];
+  readonly isTargetAlias: boolean;
+  readonly decl: FnDecl;
+}
+
+export interface BuiltinOpInfo {
+  readonly host: string;
+  readonly op: "index_place" | "index_mut_place" | "slice_range";
+  readonly name: string;
+  readonly elemMode: "trifurcate" | "value" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | null;
+  readonly fault: string | null;
+  readonly utf8BoundaryFault: string | null;
+  readonly drops: "T" | "none" | null;
+  readonly decl: FnDecl;
+}
+
+export interface BuiltinIndex {
+  /** 普通点号可调用方法（不含 `@operator` 与 `builtin_op`，裁定 #3A），按宿主名分组 */
+  readonly methods: Readonly<Record<string, readonly BuiltinMethodInfo[]>>;
+  /** 标量关联常量（含 `isize`/`usize` 目标别名继承），按宿主名分组 */
+  readonly consts: Readonly<Record<string, readonly BuiltinConstInfo[]>>;
+  /** 内建 Trait 实现块（含条件约束与 `isize`/`usize` 继承），按宿主名分组 */
+  readonly traitImpls: Readonly<Record<string, readonly BuiltinTraitImplInfo[]>>;
+  /** 内建 `@operator` 声明（含 `isize`/`usize` 继承），按宿主名分组 */
+  readonly operators: Readonly<Record<string, readonly BuiltinOperatorInfo[]>>;
+  /** 内建 `@builtin(builtin_op)` 声明（`index_place` / `index_mut_place` / `slice_range`），按宿主名分组 */
+  readonly builtinOps: Readonly<Record<string, readonly BuiltinOpInfo[]>>;
+  /** 标量表达式层 IEEE 754 比较类型（`@builtin(scalar, ieee_cmp = "true")`） */
+  readonly ieeeCmpTypes: readonly string[];
+  /** 内建特征超特征表（如 `Ord -> ["Eq"]`） */
+  readonly traitSupertraits: Readonly<Record<string, readonly string[]>>;
+  /** 内建类型查询算符名（`sizeof` / `alignof` / `typeid`） */
+  readonly queryFns: readonly string[];
+}
+
+const HOST_REMAP: Readonly<Record<string, string>> = {
+  Slice: "[]T",
+  Array: "[N]T",
+  Nullable: "T?",
+  Result: "T ! E",
+  HeapBox: "heap T",
+  DynObject: "dyn",
+  ErrorValue: "<error>",
+  ChainedError: "<error_parent>",
+  OwnedHandle: "handle(own) T",
+  WeakHandle: "handle T",
+  BorrowGuard: "borrow T",
+  BorrowMutGuard: "borrow(mut) T",
+};
+
+const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
+  "to_le_bytes",
+  "to_be_bytes",
+  "from_le_bytes",
+  "from_be_bytes",
+  "swap_bytes",
+]);
+
+function attrOf(attrs: readonly Attribute[] | undefined, name: string): Attribute | undefined {
+  return attrs?.find((a) => a.name === name);
+}
+
+function attrKv(attr: Attribute | undefined, key: string): string | null {
+  if (!attr) return null;
+  const found = attr.args.find((a) => a.key === key);
+  if (!found) return null;
+  if (found.kind === "string") {
+    try {
+      return JSON.parse(found.text) as string;
+    } catch {
+      return found.text.slice(1, -1);
+    }
+  }
+  return found.text;
+}
+
+function extractBounds(tps: readonly TypeParam[]): {
+  readonly typeParams: readonly string[];
+  readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
+} {
+  const names: string[] = [];
+  const bounds: Record<string, readonly string[]> = {};
+  for (const tp of tps) {
+    names.push(tp.name);
+    if (tp.bounds && tp.bounds.length > 0) {
+      bounds[tp.name] = Object.freeze(tp.bounds.map((b) => b.path.join(".")));
+    }
+  }
+  return { typeParams: Object.freeze(names), typeParamBounds: Object.freeze(bounds) };
+}
+
+function deepFreezeRecord<T>(rec: Record<string, T[]>): Readonly<Record<string, readonly T[]>> {
+  const out: Record<string, readonly T[]> = {};
+  for (const [k, arr] of Object.entries(rec)) {
+    out[k] = Object.freeze(arr.map((x) => Object.freeze(x)));
+  }
+  return Object.freeze(out);
+}
+
+function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly ModuleFile[]>>): BuiltinIndex {
+  const methods: Record<string, BuiltinMethodInfo[]> = {};
+  const consts: Record<string, BuiltinConstInfo[]> = {};
+  const traitImpls: Record<string, BuiltinTraitImplInfo[]> = {};
+  const operators: Record<string, BuiltinOperatorInfo[]> = {};
+  const builtinOps: Record<string, BuiltinOpInfo[]> = {};
+  const ieeeCmpTypes: string[] = [];
+  const traitSupertraits: Record<string, readonly string[]> = {};
+  const queryFns: string[] = [];
+  const targetAliases: { readonly alias: string; readonly target64: string }[] = [];
+
+  const push = <T>(rec: Record<string, T[]>, key: string, item: T): void => {
+    (rec[key] ??= []).push(item);
+  };
+
+  for (const mods of Object.values(astByFile)) {
+    for (const mod of mods) {
+      for (const item of mod.items) {
+        if (item.kind === "StructDecl") {
+          const bAttr = attrOf(item.attrs, "builtin");
+          if (attrKv(bAttr, "ieee_cmp") === "true") {
+            ieeeCmpTypes.push(item.name);
+          }
+          for (const m of item.members) {
+            if (m.kind === "ConstDecl") {
+              push(consts, item.name, {
+                host: item.name,
+                name: m.name,
+                ty: printType(m.type),
+                initExpr: printExpr(m.value),
+                isTargetAlias: false,
+                decl: m,
+              });
+            }
+          }
+        } else if (item.kind === "TypeAliasDecl") {
+          const bAttr = attrOf(item.attrs, "builtin");
+          if (bAttr?.args[0]?.text === "target_alias") {
+            const target64 = attrKv(bAttr, "target_64");
+            if (target64) targetAliases.push({ alias: item.name, target64 });
+          }
+        } else if (item.kind === "TraitDecl") {
+          if (item.supertraits && item.supertraits.length > 0) {
+            traitSupertraits[item.name] = Object.freeze(item.supertraits.map((st) => st.path.join(".")));
+          }
+          const host = HOST_REMAP[item.name] ?? item.name;
+          for (const m of item.members) {
+            if (m.kind !== "FnDecl") continue;
+            const first = m.params[0];
+            const isAssocFn = !(first?.isSelf === true);
+            const recvMode = isAssocFn ? null : (first.mode ?? null);
+            const { typeParams, typeParamBounds } = extractBounds(m.typeParams);
+            push(methods, host, {
+              host,
+              name: m.name,
+              isAssocFn,
+              recvMode,
+              isIter: m.isIter,
+              retView: null,
+              drops: null,
+              typeParams,
+              typeParamBounds,
+              decl: m,
+            });
+          }
+        } else if (item.kind === "FnDecl") {
+          const bAttr = attrOf(item.attrs, "builtin");
+          if (bAttr?.args[0]?.text === "type_query") {
+            queryFns.push(item.name);
+          }
+        } else if (item.kind === "ImplDecl") {
+          if (item.forType !== null) {
+            // Trait impl: `impl<...> Trait for Type`
+            const traitName = item.target.path[item.target.path.length - 1]!;
+            const rawTarget = item.forType.kind === "TypeName" ? item.forType.path[item.forType.path.length - 1]! : printType(item.forType);
+            const host = HOST_REMAP[rawTarget] ?? rawTarget;
+            const { typeParams, typeParamBounds } = extractBounds(item.typeParams);
+            push(traitImpls, host, {
+              host,
+              traitName,
+              typeParams,
+              typeParamBounds,
+              isTargetAlias: false,
+              decl: item,
+            });
+            continue;
+          }
+          const rawHost = item.target.path[item.target.path.length - 1]!;
+          const host = HOST_REMAP[rawHost] ?? rawHost;
+          for (const m of item.members) {
+            if (m.kind !== "FnDecl") continue;
+            const opAttr = attrOf(m.attrs, "operator");
+            const bAttr = attrOf(m.attrs, "builtin");
+            const bKind = bAttr?.args[0]?.text ?? null;
+            if (opAttr !== undefined) {
+              const rawOp = opAttr.args[0]?.text ?? "";
+              const op = rawOp.startsWith('"') && rawOp.endsWith('"') ? rawOp.slice(1, -1) : rawOp;
+              const arity: 1 | 2 = m.params.length <= 1 ? 1 : 2;
+              push(operators, host, {
+                host,
+                op,
+                arity,
+                name: m.name,
+                typeParams: Object.freeze(m.typeParams.map((tp) => tp.name)),
+                isTargetAlias: false,
+                decl: m,
+              });
+              continue; // #3A：不注册为点号方法
+            }
+            if (bKind === "builtin_op" && bAttr !== undefined) {
+              const op = attrKv(bAttr, "op") as "index_place" | "index_mut_place" | "slice_range";
+              const elemMode = attrKv(bAttr, "elem_mode") as "trifurcate" | "value" | null;
+              const retView = attrKv(bAttr, "ret_view") as "selfIn" | "selfPlace" | "static" | null;
+              const fault = attrKv(bAttr, "fault");
+              const utf8BoundaryFault = attrKv(bAttr, "utf8_boundary_fault");
+              const drops = attrKv(bAttr, "drops") as "T" | "none" | null;
+              push(builtinOps, host, {
+                host,
+                op,
+                name: m.name,
+                elemMode,
+                retView,
+                fault,
+                utf8BoundaryFault,
+                drops,
+                decl: m,
+              });
+              continue; // #3A：不注册为点号方法
+            }
+            const first = m.params[0];
+            const isAssocFn = !(first?.isSelf === true);
+            const recvMode = isAssocFn ? null : (first.mode ?? null);
+            const rv = attrKv(bAttr, "ret_view");
+            const retView: "selfIn" | "selfPlace" | null = rv === "selfIn" || rv === "selfPlace" ? rv : null;
+            const drops = attrKv(bAttr, "drops") as "T" | "none" | null;
+            const { typeParams, typeParamBounds } = extractBounds([...item.typeParams, ...m.typeParams]);
+            push(methods, host, {
+              host,
+              name: m.name,
+              isAssocFn,
+              recvMode,
+              isIter: m.isIter,
+              retView,
+              drops,
+              typeParams,
+              typeParamBounds,
+              decl: m,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 平台字长透明别名（isize / usize）继承 target64 的常量、非定宽字节序方法、Trait 实现与运算符
+  for (const { alias, target64 } of targetAliases) {
+    for (const c of consts[target64] ?? []) {
+      push(consts, alias, { ...c, host: alias, ty: c.ty === target64 ? alias : c.ty, isTargetAlias: true });
+    }
+    for (const m of methods[target64] ?? []) {
+      if (FIXED_WIDTH_ONLY_METHODS.has(m.name)) continue;
+      push(methods, alias, { ...m, host: alias });
+    }
+    for (const ti of traitImpls[target64] ?? []) {
+      push(traitImpls, alias, { ...ti, host: alias, isTargetAlias: true });
+    }
+    for (const op of operators[target64] ?? []) {
+      push(operators, alias, { ...op, host: alias, isTargetAlias: true });
+    }
+  }
+
+  return Object.freeze({
+    methods: deepFreezeRecord(methods),
+    consts: deepFreezeRecord(consts),
+    traitImpls: deepFreezeRecord(traitImpls),
+    operators: deepFreezeRecord(operators),
+    builtinOps: deepFreezeRecord(builtinOps),
+    ieeeCmpTypes: Object.freeze(ieeeCmpTypes),
+    traitSupertraits: Object.freeze(traitSupertraits),
+    queryFns: Object.freeze(queryFns),
+  });
+}
+
+export const BASE_BUILTIN_INDEX: BuiltinIndex = buildBaseBuiltinIndex(BUILTIN_AST_MODULES);
+
+export function lookupBuiltinMethod(host: string, name: string): BuiltinMethodInfo | undefined {
+  return BASE_BUILTIN_INDEX.methods[host]?.find((m) => m.name === name);
+}
+
+export function lookupBuiltinConst(host: string, name: string): BuiltinConstInfo | undefined {
+  return BASE_BUILTIN_INDEX.consts[host]?.find((c) => c.name === name);
+}
+
+export function lookupBuiltinTraitImpl(host: string, traitName: string): BuiltinTraitImplInfo | undefined {
+  return BASE_BUILTIN_INDEX.traitImpls[host]?.find((ti) => ti.traitName === traitName);
+}
+
+export function lookupBuiltinOperator(host: string, op: string, arity: 1 | 2): BuiltinOperatorInfo | undefined {
+  return BASE_BUILTIN_INDEX.operators[host]?.find((o) => o.op === op && o.arity === arity);
+}
+
+export function lookupBuiltinOp(
+  host: string,
+  op: "index_place" | "index_mut_place" | "slice_range",
+): BuiltinOpInfo | undefined {
+  return BASE_BUILTIN_INDEX.builtinOps[host]?.find((o) => o.op === op);
+}
+
+export function hasBuiltinIeeeCmp(host: string): boolean {
+  return BASE_BUILTIN_INDEX.ieeeCmpTypes.includes(host);
+}
+
+export function getBuiltinSupertraits(traitName: string): readonly string[] {
+  return BASE_BUILTIN_INDEX.traitSupertraits[traitName] ?? [];
+}

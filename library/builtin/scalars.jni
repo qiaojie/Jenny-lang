@@ -205,7 +205,7 @@ pub struct u64 {
   pub const BITS: u32 = 64 /// 类型位宽
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", ieee_cmp = "true", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
 pub struct f32 {
   pub const MIN: f32 = -3.40282347e+38 /// 最小有限值
   pub const MAX: f32 = 3.40282347e+38 /// 最大有限值
@@ -217,7 +217,7 @@ pub struct f32 {
   pub const BITS: u32 = 32 /// 类型位宽
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", ieee_cmp = "true", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
 pub struct f64 {
   pub const MIN: f64 = -1.7976931348623157e+308 /// 最小有限值
   pub const MAX: f64 = 1.7976931348623157e+308 /// 最大有限值
@@ -282,7 +282,37 @@ impl i8 {
   pub fn checked_shl(self, rhs: u32) -> i8?
   @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> i8?
+  @operator("+")
+  pub fn add(self, rhs: i8) -> i8
+  @operator("-")
+  pub fn sub(self, rhs: i8) -> i8
+  @operator("*")
+  pub fn mul(self, rhs: i8) -> i8
+  @operator("/")
+  pub fn div(self, rhs: i8) -> i8
+  @operator("%")
+  pub fn rem(self, rhs: i8) -> i8
+  @operator("&")
+  pub fn bitand(self, rhs: i8) -> i8
+  @operator("|")
+  pub fn bitor(self, rhs: i8) -> i8
+  @operator("^")
+  pub fn bitxor(self, rhs: i8) -> i8
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> i8
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> i8
+  @operator("-")
+  pub fn neg(self) -> i8
+  @operator("~")
+  pub fn bitnot(self) -> i8
 }
+
+impl Eq for i8 { pub fn eq(self, other: i8) -> bool }
+impl Ord for i8 { pub fn cmp(self, other: i8) -> Ordering }
+impl Hash for i8 { pub fn hash(self) -> u64 }
+impl Default for i8 { pub fn default() -> i8 }
+impl Clone for i8 { pub fn clone(self) -> i8 }
 
 impl i16 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -335,7 +365,37 @@ impl i16 {
   pub fn from_be_bytes(b: [2]u8) -> i16
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i16
+  @operator("+")
+  pub fn add(self, rhs: i16) -> i16
+  @operator("-")
+  pub fn sub(self, rhs: i16) -> i16
+  @operator("*")
+  pub fn mul(self, rhs: i16) -> i16
+  @operator("/")
+  pub fn div(self, rhs: i16) -> i16
+  @operator("%")
+  pub fn rem(self, rhs: i16) -> i16
+  @operator("&")
+  pub fn bitand(self, rhs: i16) -> i16
+  @operator("|")
+  pub fn bitor(self, rhs: i16) -> i16
+  @operator("^")
+  pub fn bitxor(self, rhs: i16) -> i16
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> i16
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> i16
+  @operator("-")
+  pub fn neg(self) -> i16
+  @operator("~")
+  pub fn bitnot(self) -> i16
 }
+
+impl Eq for i16 { pub fn eq(self, other: i16) -> bool }
+impl Ord for i16 { pub fn cmp(self, other: i16) -> Ordering }
+impl Hash for i16 { pub fn hash(self) -> u64 }
+impl Default for i16 { pub fn default() -> i16 }
+impl Clone for i16 { pub fn clone(self) -> i16 }
 
 impl i32 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -388,7 +448,37 @@ impl i32 {
   pub fn from_be_bytes(b: [4]u8) -> i32
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i32
+  @operator("+")
+  pub fn add(self, rhs: i32) -> i32
+  @operator("-")
+  pub fn sub(self, rhs: i32) -> i32
+  @operator("*")
+  pub fn mul(self, rhs: i32) -> i32
+  @operator("/")
+  pub fn div(self, rhs: i32) -> i32
+  @operator("%")
+  pub fn rem(self, rhs: i32) -> i32
+  @operator("&")
+  pub fn bitand(self, rhs: i32) -> i32
+  @operator("|")
+  pub fn bitor(self, rhs: i32) -> i32
+  @operator("^")
+  pub fn bitxor(self, rhs: i32) -> i32
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> i32
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> i32
+  @operator("-")
+  pub fn neg(self) -> i32
+  @operator("~")
+  pub fn bitnot(self) -> i32
 }
+
+impl Eq for i32 { pub fn eq(self, other: i32) -> bool }
+impl Ord for i32 { pub fn cmp(self, other: i32) -> Ordering }
+impl Hash for i32 { pub fn hash(self) -> u64 }
+impl Default for i32 { pub fn default() -> i32 }
+impl Clone for i32 { pub fn clone(self) -> i32 }
 
 impl i64 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -441,7 +531,37 @@ impl i64 {
   pub fn from_be_bytes(b: [8]u8) -> i64
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i64
+  @operator("+")
+  pub fn add(self, rhs: i64) -> i64
+  @operator("-")
+  pub fn sub(self, rhs: i64) -> i64
+  @operator("*")
+  pub fn mul(self, rhs: i64) -> i64
+  @operator("/")
+  pub fn div(self, rhs: i64) -> i64
+  @operator("%")
+  pub fn rem(self, rhs: i64) -> i64
+  @operator("&")
+  pub fn bitand(self, rhs: i64) -> i64
+  @operator("|")
+  pub fn bitor(self, rhs: i64) -> i64
+  @operator("^")
+  pub fn bitxor(self, rhs: i64) -> i64
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> i64
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> i64
+  @operator("-")
+  pub fn neg(self) -> i64
+  @operator("~")
+  pub fn bitnot(self) -> i64
 }
+
+impl Eq for i64 { pub fn eq(self, other: i64) -> bool }
+impl Ord for i64 { pub fn cmp(self, other: i64) -> Ordering }
+impl Hash for i64 { pub fn hash(self) -> u64 }
+impl Default for i64 { pub fn default() -> i64 }
+impl Clone for i64 { pub fn clone(self) -> i64 }
 
 impl u8 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -484,7 +604,35 @@ impl u8 {
   pub fn checked_shl(self, rhs: u32) -> u8?
   @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> u8?
+  @operator("+")
+  pub fn add(self, rhs: u8) -> u8
+  @operator("-")
+  pub fn sub(self, rhs: u8) -> u8
+  @operator("*")
+  pub fn mul(self, rhs: u8) -> u8
+  @operator("/")
+  pub fn div(self, rhs: u8) -> u8
+  @operator("%")
+  pub fn rem(self, rhs: u8) -> u8
+  @operator("&")
+  pub fn bitand(self, rhs: u8) -> u8
+  @operator("|")
+  pub fn bitor(self, rhs: u8) -> u8
+  @operator("^")
+  pub fn bitxor(self, rhs: u8) -> u8
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> u8
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> u8
+  @operator("~")
+  pub fn bitnot(self) -> u8
 }
+
+impl Eq for u8 { pub fn eq(self, other: u8) -> bool }
+impl Ord for u8 { pub fn cmp(self, other: u8) -> Ordering }
+impl Hash for u8 { pub fn hash(self) -> u64 }
+impl Default for u8 { pub fn default() -> u8 }
+impl Clone for u8 { pub fn clone(self) -> u8 }
 
 impl u16 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -537,7 +685,35 @@ impl u16 {
   pub fn from_be_bytes(b: [2]u8) -> u16
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u16
+  @operator("+")
+  pub fn add(self, rhs: u16) -> u16
+  @operator("-")
+  pub fn sub(self, rhs: u16) -> u16
+  @operator("*")
+  pub fn mul(self, rhs: u16) -> u16
+  @operator("/")
+  pub fn div(self, rhs: u16) -> u16
+  @operator("%")
+  pub fn rem(self, rhs: u16) -> u16
+  @operator("&")
+  pub fn bitand(self, rhs: u16) -> u16
+  @operator("|")
+  pub fn bitor(self, rhs: u16) -> u16
+  @operator("^")
+  pub fn bitxor(self, rhs: u16) -> u16
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> u16
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> u16
+  @operator("~")
+  pub fn bitnot(self) -> u16
 }
+
+impl Eq for u16 { pub fn eq(self, other: u16) -> bool }
+impl Ord for u16 { pub fn cmp(self, other: u16) -> Ordering }
+impl Hash for u16 { pub fn hash(self) -> u64 }
+impl Default for u16 { pub fn default() -> u16 }
+impl Clone for u16 { pub fn clone(self) -> u16 }
 
 impl u32 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -590,7 +766,35 @@ impl u32 {
   pub fn from_be_bytes(b: [4]u8) -> u32
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u32
+  @operator("+")
+  pub fn add(self, rhs: u32) -> u32
+  @operator("-")
+  pub fn sub(self, rhs: u32) -> u32
+  @operator("*")
+  pub fn mul(self, rhs: u32) -> u32
+  @operator("/")
+  pub fn div(self, rhs: u32) -> u32
+  @operator("%")
+  pub fn rem(self, rhs: u32) -> u32
+  @operator("&")
+  pub fn bitand(self, rhs: u32) -> u32
+  @operator("|")
+  pub fn bitor(self, rhs: u32) -> u32
+  @operator("^")
+  pub fn bitxor(self, rhs: u32) -> u32
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> u32
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> u32
+  @operator("~")
+  pub fn bitnot(self) -> u32
 }
+
+impl Eq for u32 { pub fn eq(self, other: u32) -> bool }
+impl Ord for u32 { pub fn cmp(self, other: u32) -> Ordering }
+impl Hash for u32 { pub fn hash(self) -> u64 }
+impl Default for u32 { pub fn default() -> u32 }
+impl Clone for u32 { pub fn clone(self) -> u32 }
 
 impl u64 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -643,7 +847,35 @@ impl u64 {
   pub fn from_be_bytes(b: [8]u8) -> u64
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u64
+  @operator("+")
+  pub fn add(self, rhs: u64) -> u64
+  @operator("-")
+  pub fn sub(self, rhs: u64) -> u64
+  @operator("*")
+  pub fn mul(self, rhs: u64) -> u64
+  @operator("/")
+  pub fn div(self, rhs: u64) -> u64
+  @operator("%")
+  pub fn rem(self, rhs: u64) -> u64
+  @operator("&")
+  pub fn bitand(self, rhs: u64) -> u64
+  @operator("|")
+  pub fn bitor(self, rhs: u64) -> u64
+  @operator("^")
+  pub fn bitxor(self, rhs: u64) -> u64
+  @operator("<<")
+  pub fn shl<S: Int>(self, rhs: S) -> u64
+  @operator(">>")
+  pub fn shr<S: Int>(self, rhs: S) -> u64
+  @operator("~")
+  pub fn bitnot(self) -> u64
 }
+
+impl Eq for u64 { pub fn eq(self, other: u64) -> bool }
+impl Ord for u64 { pub fn cmp(self, other: u64) -> Ordering }
+impl Hash for u64 { pub fn hash(self) -> u64 }
+impl Default for u64 { pub fn default() -> u64 }
+impl Clone for u64 { pub fn clone(self) -> u64 }
 
 impl f32 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -672,7 +904,22 @@ impl f32 {
   pub fn from_le_bytes(b: [4]u8) -> f32
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [4]u8) -> f32
+  @operator("+")
+  pub fn add(self, rhs: f32) -> f32
+  @operator("-")
+  pub fn sub(self, rhs: f32) -> f32
+  @operator("*")
+  pub fn mul(self, rhs: f32) -> f32
+  @operator("/")
+  pub fn div(self, rhs: f32) -> f32
+  @operator("%")
+  pub fn rem(self, rhs: f32) -> f32
+  @operator("-")
+  pub fn neg(self) -> f32
 }
+
+impl Default for f32 { pub fn default() -> f32 }
+impl Clone for f32 { pub fn clone(self) -> f32 }
 
 impl f64 {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -701,12 +948,39 @@ impl f64 {
   pub fn from_le_bytes(b: [8]u8) -> f64
   @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [8]u8) -> f64
+  @operator("+")
+  pub fn add(self, rhs: f64) -> f64
+  @operator("-")
+  pub fn sub(self, rhs: f64) -> f64
+  @operator("*")
+  pub fn mul(self, rhs: f64) -> f64
+  @operator("/")
+  pub fn div(self, rhs: f64) -> f64
+  @operator("%")
+  pub fn rem(self, rhs: f64) -> f64
+  @operator("-")
+  pub fn neg(self) -> f64
 }
+
+impl Default for f64 { pub fn default() -> f64 }
+impl Clone for f64 { pub fn clone(self) -> f64 }
 
 impl bool {
   @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
+  @operator("&")
+  pub fn bitand(self, rhs: bool) -> bool
+  @operator("|")
+  pub fn bitor(self, rhs: bool) -> bool
+  @operator("^")
+  pub fn bitxor(self, rhs: bool) -> bool
 }
+
+impl Eq for bool { pub fn eq(self, other: bool) -> bool }
+impl Ord for bool { pub fn cmp(self, other: bool) -> Ordering }
+impl Hash for bool { pub fn hash(self) -> u64 }
+impl Default for bool { pub fn default() -> bool }
+impl Clone for bool { pub fn clone(self) -> bool }
 
 impl char {
   @builtin(method_meta, spec = "`core/01 §3.1`")
@@ -716,6 +990,12 @@ impl char {
   @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
 }
+
+impl Eq for char { pub fn eq(self, other: char) -> bool }
+impl Ord for char { pub fn cmp(self, other: char) -> Ordering }
+impl Hash for char { pub fn hash(self) -> u64 }
+impl Default for char { pub fn default() -> char }
+impl Clone for char { pub fn clone(self) -> char }
 
 // 5. 内部指针描述类与核心类型构造器关联声明（非 pub）
 @builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields", since = "阶段 1 末 (`P-17`)", spec = "`core/01 §2–§3`", doc = "内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错")
@@ -750,7 +1030,15 @@ impl<T> Slice<T> {
   pub iter fn iterate(self) -> T
   @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载")
   pub iter fn enumerate(self) -> (isize, T)
+  @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn index(self, i: isize) -> T
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
+
+impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
+impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
+impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u64 }
 
 @builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`", doc = "定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造")
 struct Array<T, const N: isize> {}
@@ -770,7 +1058,19 @@ impl<T, const N: isize> Array<T, N> {
   @builtin(builtin_fn, ret_view = "selfPlace", since = "阶段 1 末 (`S2.1b-3` / `P-25`)", spec = "`core/01 §2`, `P-25`")
   pub fn as_slice(self) -> []T
     ensures result.len() == N
+  @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn index(self, i: isize) -> T
+  @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
+  pub fn index_mut(mut self, i: isize, item: T)
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
+
+impl<T: Eq, const N: isize> Eq for Array<T, N> { pub fn eq(self, other: [N]T) -> bool }
+impl<T: Ord, const N: isize> Ord for Array<T, N> { pub fn cmp(self, other: [N]T) -> Ordering }
+impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u64 }
+impl<T: Default, const N: isize> Default for Array<T, N> { pub fn default() -> [N]T }
+impl<T: Clone, const N: isize> Clone for Array<T, N> { pub fn clone(self) -> [N]T }
 
 @builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)", spec = "`core/01 §6`, `core/01 §8`", doc = "可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`）")
 struct Nullable<T> {}
@@ -781,10 +1081,17 @@ impl<T> Nullable<T> {
     ensures self == null
 }
 
+impl<T: Eq> Eq for Nullable<T> { pub fn eq(self, other: T?) -> bool }
+impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u64 }
+impl<T> Default for Nullable<T> { pub fn default() -> T? }
+impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
+
 @builtin(ref_ctor, syntax = "heap T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §6`, `core/02 §2.2`", doc = "唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`）", layout_note = "fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)")
 struct HeapBox<T> {
   ptr: ptr<T>,
 }
+
+impl<T: Clone> Clone for HeapBox<T> { pub fn clone(self) -> heap T }
 
 // 6. 公开区间结构体与内建类型查询算符
 @builtin(builtin_struct, ownership = "Structural", layout = "fields", since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`, `next/00 §1.5`", doc = "区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`）")
@@ -805,6 +1112,10 @@ impl<T: Int> Range<T> {
   pub iter fn iterate(self) -> T
 }
 
+impl<T: Eq> Eq for Range<T> { pub fn eq(self, other: Range<T>) -> bool }
+impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u64 }
+impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
+
 @builtin(builtin_struct, ownership = "Structural", layout = "fields", since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`, `next/00 §1.5`", doc = "区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`）")
 pub struct RangeInclusive<T> {
   pub start: T,
@@ -822,6 +1133,10 @@ impl<T: Int> RangeInclusive<T> {
   @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
   pub iter fn iterate(self) -> T
 }
+
+impl<T: Eq> Eq for RangeInclusive<T> { pub fn eq(self, other: RangeInclusive<T>) -> bool }
+impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u64 }
+impl<T: Clone> Clone for RangeInclusive<T> { pub fn clone(self) -> RangeInclusive<T> }
 
 @builtin(type_query, query = "sizeof", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
 pub fn sizeof<T>() -> usize
