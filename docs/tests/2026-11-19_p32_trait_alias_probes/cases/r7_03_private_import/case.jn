@@ -1,0 +1,6 @@
+// case: r7_03_private_import (反例)
+// 规则 7：导入另一模块未导出的私有约束别名 → E0347
+module case
+import case.a.{Secret}
+
+fn f<T: Secret>(a: T, b: T) -> bool { return a == b }

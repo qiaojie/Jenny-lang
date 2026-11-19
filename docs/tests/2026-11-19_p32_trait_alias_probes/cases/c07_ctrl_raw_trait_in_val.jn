@@ -1,0 +1,6 @@
+// case: c07_ctrl_raw_trait_in_val (现状对照)
+// 实测现行编译器对直接把 trait 名 Eq 用作值类型、sizeof<Eq>() 的诊断行为
+fn bad(x: Eq) -> i64 {
+  val sz: usize = sizeof<Eq>()
+  return sz.as<i64>()
+}

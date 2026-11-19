@@ -1,0 +1,7 @@
+// case: r8_03_paired_fn_bound_diff (反例)
+// 规则 8：配对函数签名一侧 <T: EH>（展开 Eq + Hash）、另一侧只写 <T: Eq> → 落地后 E0114
+module m
+
+pub fn check<T: Eq>(a: T, b: T) -> bool {
+  return a == b
+}

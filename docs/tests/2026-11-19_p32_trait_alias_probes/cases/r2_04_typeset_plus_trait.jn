@@ -1,0 +1,16 @@
+// case: r2_04_typeset_plus_trait (正例，mode: run)
+// 规则 2：类型集别名 + trait 组合（Int + Hash）
+type IntHash = Int + Hash
+
+fn inc_diff_hash<T: IntHash>(x: T) -> bool {
+  val y: T = x + 1
+  return x.hash() != y.hash()
+}
+
+fn good() -> i64 {
+  val a: i64 = 10
+  val b: u8 = 5
+  assert(inc_diff_hash(a))
+  assert(inc_diff_hash(b))
+  return 1
+}

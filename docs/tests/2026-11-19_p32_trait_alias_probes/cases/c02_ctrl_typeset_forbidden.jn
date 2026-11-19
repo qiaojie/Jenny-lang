@@ -1,0 +1,12 @@
+// case: c02_ctrl_typeset_forbidden (现状对照)
+// 对照规则 3：实测现行类型集别名 Int 在值位置 / dyn / impl / sizeof / typeid 报什么码
+struct S { v: i64 }
+
+fn bad_val(x: Int) -> i64 { return 0 }
+fn bad_dyn(x: dyn Int) -> i64 { return 0 }
+impl Int for S {}
+fn bad_q() -> u64 {
+  val a: usize = sizeof<Int>()
+  val b: u64 = typeid<Int>()
+  return a.as<u64>() + b
+}

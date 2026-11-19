@@ -1,0 +1,13 @@
+// case: r4_01_single_trait_pos (正例，mode: run；与 D220 / a02_trait_alias_single 同形)
+// 规则 4（推荐 4A）：单成员约束别名 type E = Eq 合法并在约束位展开
+type E = Eq
+
+fn same<T: E>(a: T, b: T) -> bool {
+  return a == b
+}
+
+fn good() -> i64 {
+  assert(same(3, 3))
+  assert(!same(3, 4))
+  return 1
+}

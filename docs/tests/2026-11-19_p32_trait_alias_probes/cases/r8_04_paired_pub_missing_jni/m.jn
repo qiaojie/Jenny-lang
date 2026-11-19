@@ -1,0 +1,9 @@
+// case: r8_04_paired_pub_missing_jni (反例)
+// 规则 8：.jn 声明未在 .jni 出现的 pub type EH = Eq + Hash → 落地后 E0115
+module m
+
+pub type EH = Eq + Hash
+
+pub fn f() -> i64 {
+  return 1
+}

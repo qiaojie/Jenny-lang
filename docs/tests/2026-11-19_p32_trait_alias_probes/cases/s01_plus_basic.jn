@@ -1,0 +1,13 @@
+// case: s01_plus_basic (正例，mode: run)
+// 语法首选：type 声明右侧写 + 约束组合 Eq + Hash，在泛型函数中使用 == 与 .hash()
+type EH = Eq + Hash
+
+fn same_hash<T: EH>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn good() -> i64 {
+  assert(same_hash(42, 42))
+  assert(!same_hash(1, 2))
+  return 1
+}

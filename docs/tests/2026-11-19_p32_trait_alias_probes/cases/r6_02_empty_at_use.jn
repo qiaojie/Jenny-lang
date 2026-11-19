@@ -1,0 +1,7 @@
+// case: r6_02_empty_at_use (反例)
+// 规则 6：非空约束别名在泛型使用处与其他约束交集为空 → 落地后 E0515
+type SE = SignedInt + Eq
+
+fn impossible<T: SE + UnsignedInt>(x: T) -> i64 {
+  return 0
+}

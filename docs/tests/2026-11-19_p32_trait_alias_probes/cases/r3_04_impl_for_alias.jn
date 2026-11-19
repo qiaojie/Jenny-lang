@@ -1,0 +1,15 @@
+// case: r3_04_impl_for_alias (反例)
+// 规则 3：约束别名作固有 impl 目标或 trait impl 的 for 目标 → 落地后 E0343
+type EH = Eq + Hash
+
+trait MyTr {
+  fn m(self) -> i64
+}
+
+impl EH {
+  fn f(self) -> i64 { return 1 }
+}
+
+impl MyTr for EH {
+  fn m(self) -> i64 { return 1 }
+}

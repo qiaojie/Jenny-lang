@@ -1,0 +1,6 @@
+// case: r1_06_cycle_mutual (反例)
+// 规则 1：间接循环引用 type A = B + Eq; type B = A + Hash → E0342
+type A = B + Eq
+type B = A + Hash
+
+fn f<T: A>(x: T) -> i64 { return 1 }

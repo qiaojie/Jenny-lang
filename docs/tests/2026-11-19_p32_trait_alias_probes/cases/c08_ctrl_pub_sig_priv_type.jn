@@ -1,0 +1,23 @@
+// case: c08_ctrl_pub_sig_priv_type (现状对照)
+// M3 核查：无 .jni 单文件中 pub struct / pub fn / pub type 引用模块私有 struct PrivS 与私有 trait PrivTr
+struct PrivS {
+  x: i64,
+}
+
+trait PrivTr {
+  fn p(self) -> i64
+}
+
+pub struct PubWrap {
+  pub s: PrivS,
+}
+
+pub type PubValAlias = PrivS
+
+pub fn pub_f(a: PrivS) -> PrivS {
+  return a
+}
+
+pub fn pub_g<T: PrivTr>(x: T) -> i64 {
+  return x.p()
+}

@@ -1,0 +1,19 @@
+// case: r1_03_assoc_type_bound_neg (反例)
+// 规则 1：trait 关联类型约束 type Key: EH，impl 绑定不满足约束的 f64 → E0515
+type EH = Eq + Hash
+
+trait Store {
+  type Key: EH
+  fn key(self) -> Self.Key
+}
+
+struct BadStore {
+  k: f64,
+}
+
+impl Store for BadStore {
+  type Key = f64
+  fn key(self) -> f64 {
+    return self.k
+  }
+}

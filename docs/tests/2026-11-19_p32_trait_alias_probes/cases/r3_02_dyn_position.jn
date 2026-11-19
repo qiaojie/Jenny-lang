@@ -1,0 +1,7 @@
+// case: r3_02_dyn_position (反例)
+// 规则 3：约束别名用于 dyn / mut dyn / heap dyn → 落地后 E0343
+type EH = Eq + Hash
+
+fn f1(x: dyn EH) -> i64 { return 0 }
+fn f2(x: mut dyn EH) -> i64 { return 0 }
+fn f3(own x: heap dyn EH) -> i64 { return 0 }

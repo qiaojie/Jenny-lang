@@ -1,0 +1,5 @@
+// case: r1_05_cycle_direct (反例)
+// 规则 1：直接循环引用 type A = A + Eq → E0342
+type A = A + Eq
+
+fn f<T: A>(x: T) -> i64 { return 1 }
