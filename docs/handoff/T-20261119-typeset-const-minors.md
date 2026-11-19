@@ -96,3 +96,24 @@
    - `q07` 改后只报 `E0105`，不再报 `E0115`。
    - 同类扫描：`q06` 这类语法错误能恢复的情形，现在仍做配对检查。改后是否也跳过，在日志里写明取舍。如果需要裁定，停下报告。
 3. 台账 `D216` 随本单改为“已修，待独立验收”。修法性质与门禁按本单“完成标准”。
+
+---
+
+## 完成情况汇总
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（基线 `fd783171`）→ `feat(compiler)` 提交 `d0b944a7`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **主要改动与修法性质：**
+  1. **上一单补测（3 条）与 `D216`（根本解决）：** 新增 `E0339-N163`、`E0317-N22/`、`E0105-N9/`；`module/package.ts` `parseRawModuleFile` 将围栏错误纳入 `clean`，与词法/语法错统一跳过 `E0114`/`E0115`；`q07_jni_fence_err` 与 `E0105-N9` 仅报 `E0105`。
+  2. **`D213`（根本解决）：** `frontend/rd_parser.ts` 在 `[]T`、`[N]T`、`RefCtor T`、`TypeFn` 返回值传 `allowPipeAfter = true`，其余定界/值位保持 `false`；新增 `E0343-P2`（`mode: run` 断言 `sizeof`）与对照 `E0343-N2`；`h08b` / `h13` / `h13c` / `h13d` 全部 pass。
+  3. **`D214`（根本解决）：** 复用既有 CTFE 入口，统一收口 `decl_check/ctfe.ts`（`evalConstArgKey` + `normalizeTy`）、`decl_check/compat.ts`（`typeArgCompat` / `typeSame`）、`decl_check/bounds.ts`（`candNorm` 复用 `normalizeTy`）、`sema/type_id.ts`（`substTypeExpr` + `canonicalTypeParts`）、`backend/js/gen.ts`（`tsDictKeyOf` + `dictCode`）；新增 `E0515-P11`（`Gn<K>` / `Gn<(2 + 3)>` / `[M]bool` 断言 `sizeof` 与 `typeid`）与反例 `E0345-N313`；`h07` / `h07b` / `h07c` / `h08` 全部 pass。
+  4. **`D215`（根本解决）：** 导出 `runtime/jrt.ts` 的 `Unrunnable`（`run.ts` 复导出），`tsIndexOfName` 对失配与 `name === null` 均抛 `Unrunnable`；新增 `E0515-P12`（`h14_tuple_not_first`）与 `exec_tests.ts` 第 82 项单测；升级 `exec_tests.ts` 第 81 项 M2 单测改为捕获发射侧 `dictCode` 真实运行期 `TypeDict.name`（21 种类型形态）。
+- **G4 导出副本实测（`git archive d0b944a7`）：**
+  - `regress --full`：**39 / 39** + `E16x cross-check`（1727 条 × 5 遍差异 0）全部通过；
+  - `regress --catalog`：出处 309 / 清单 309，一致；
+  - `fuzz --n 3000 --seed 20261201 --show 0`：变异体 2372，健全性缺陷 0/0，R5b = 0；
+  - `patch_census`：7 列全 `+0`；
+  - `impact_scan`：`library/`（含 `archive/`）、`benchmarks/`、既有语料全部 **0 变化**；新增拒绝 0；新增接受 9 + 其他变化 1 全部精准对应本单留出探针；
+  - 撤回变异 8 刀（`mA`、`mB`、`mD`、`M_D216`、`M_D213`、`M_D214`、`M_D215`、`mF`）全部精准转红。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-typeset-const-minors.md`](../log/tasks/T-20261119-typeset-const-minors.md)。
