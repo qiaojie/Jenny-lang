@@ -1,0 +1,7 @@
+module s01
+struct Hash { value: i64 }
+fn f(x: Hash) -> i64 { return x.value }
+pub fn main() -> i64 {
+    val h = Hash { value: 7 }
+    return f(h)
+}

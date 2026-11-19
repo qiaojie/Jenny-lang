@@ -1,0 +1,4 @@
+module s02
+struct Eq { v: i64 }
+fn f(x: Eq) -> i64 { return x.v }
+pub fn main() -> i64 { return f(Eq { v: 3 }) }

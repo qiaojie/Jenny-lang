@@ -1,0 +1,4 @@
+module s03
+struct Send { v: i64 }
+fn f(x: Send) -> i64 { return x.v }
+pub fn main() -> i64 { return f(Send { v: 3 }) }
