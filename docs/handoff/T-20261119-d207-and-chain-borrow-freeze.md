@@ -90,3 +90,19 @@
 2. 在本文末写“完成情况汇总”。台账 `D207` 改为“已修，待独立验收”，写上提交号。
 3. 提交带 `[antigravity-noen]` 前缀和 `Agent: antigravity-noen`、`Task: T-20261119-d207-and-chain-borrow-freeze` 标记，不推送。
 4. 状态只写到“自检通过，待独立验收”。告诉用户结果，下一步交验收线（`claude-acceptance`）。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 自检通过，待独立验收（下一步交 `claude-acceptance`）。
+- **实现提交：** `bf7b55b2`（分支 `fix-1118`，起点 `0c608d70`）；任务日志见 [`docs/log/tasks/T-20261119-d207-and-chain-borrow-freeze.md`](../log/tasks/T-20261119-d207-and-chain-borrow-freeze.md)。
+- **改动与修法性质：** 仅修改 `compiler/src/verify/borrow_cfg/build.ts` 中 `andBranch` 一处，将 `collectCond(leftExpr)` 收集到的全部绑定登记进 `&&` 右臂（`own` 绑定仍按 `deferredOwn` 借用登记，普通借用绑定按 `bindStmt(b, b.hostExpr)` 原样登记），复用 `checkBind` 载荷四分流口径。修法性质：**根本**；`patch_census` 7 列全部 `0` 增减（`51 / 22 / 6 / 271 / 103 / 36 / 9`）。
+- **测试与语料：**
+  - 新增成对同构网格 `compiler/tests/sema/and_chain_borrow_grid_tests.ts`（接入 E9 语义门禁），共 **180 格**（核心 176 格 + 括号/左结合/右结合/`match` 守卫 4 格）；起点跑红 **70 格**，修后 **180 / 180 全绿**。
+  - 新增语料 6 条：`E0202-N68`～`N71`（起点 4/4 跑红，修后全报 `E0202`）与 `E0202-P24`、`E0202-P25`（`mode: run`，`jrt` 均 `pass`）。
+- **G4 导出副本自检（`git archive bf7b55b2`）：**
+  - `regress` **39 / 39**（129.7s），`--catalog` 309 / 309 一致；E16 1688 条（run 1632/1632）；E23、E24 健全性缺陷 **0 / 0**；新 fuzz 种子 `20261192`（`--n 3000`）健全性缺陷 **0 / 0**、R5b 0。
+  - 全仓 `impact_scan`（`0c608d70` ↔ `bf7b55b2`）：可比 3505，相同 3499，新增接受 0，其他变化 0，新增拒绝 6 条全部为停点 4 预期的 6 个 `D207` 探针。
+  - 导出副本 2 刀撤回变异全红（撤回 `andBranch` 过滤红 70 格；值位 `&&` 绕过 `andBranch` 红 13 格）。
+- **未触发停点：** 停点 1～5 均未越界。
