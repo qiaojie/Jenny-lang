@@ -16,7 +16,7 @@ import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
-import { E0112, FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
+import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode, moduleGateDiags } from "./sema/check.ts";
 import { loadPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
@@ -31,6 +31,8 @@ export interface CliDiagnostic {
 export interface SegmentOutcome {
   readonly segment: CodeSegment;
   readonly ast: ModuleFile;
+  /** 词法与语法解析期诊断（不含 featureGate 门禁与语义诊断）；供配对通道整体透传（台账 D212） */
+  readonly parseDiagnostics: readonly CliDiagnostic[];
   readonly diagnostics: CliDiagnostic[];
 }
 
@@ -104,7 +106,7 @@ export function loadFile(file: string, allowVnext: boolean): LoadedFile {
   const segs: SegmentOutcome[] = segments.map((segment) => {
     const lexed = lex(segment.code, file);
     const parsed = parseTokens(lexed.tokens, file);
-    const diagnostics: CliDiagnostic[] = [
+    const parseDiagnostics: CliDiagnostic[] = [
       ...lexed.diagnostics.map((d) => ({
         message: `[词法] ${d.message}`,
         span: d.span,
@@ -113,6 +115,7 @@ export function loadFile(file: string, allowVnext: boolean): LoadedFile {
       })),
       ...parsed.diagnostics.map((d) => fromParse(file, d)),
     ];
+    const diagnostics: CliDiagnostic[] = [...parseDiagnostics];
     if (!allowVnext) {
       for (const g of featureGate(parsed.file)) {
         diagnostics.push({
@@ -123,7 +126,7 @@ export function loadFile(file: string, allowVnext: boolean): LoadedFile {
         });
       }
     }
-    return { segment, ast: parsed.file, diagnostics };
+    return { segment, ast: parsed.file, parseDiagnostics, diagnostics };
   });
   return { file, lines: src.split(/\r?\n/), fenceDiags, segs };
 }
@@ -215,11 +218,22 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
     }
   }
 
-  // U1：配对文件自身在解析期检出的属性错误（E0112，如 .jni 上写实现属性 @safe）同样透传到 paired 通道，使 check .jn 与 check .jni 结论一致
+  // 台账 D212（退役 U1 只透传 E0112 的按码过滤）：配对文件自身在围栏 / 词法 / 语法解析期检出的诊断整体透传到 paired 通道，
+  // 诊断位置标成配对文件，使 check .jn 与 check .jni 都能看到配对侧的解析期错误
   if (runSema && sibling !== null) {
+    for (const fd of sibling.fenceDiags) {
+      paired.push({
+        lines: sibling.lines,
+        diag: {
+          message: `[围栏] ${fd.message}`,
+          span: makeSpan(fd.file, fd.line, 1, fd.line, 1),
+          code: parseErrorCode(sibling.file),
+          fixRecipe: FIX_E0105,
+        },
+      });
+    }
     for (const seg of sibling.segs) {
-      for (const d of seg.diagnostics) {
-        if (d.code !== E0112) continue;
+      for (const d of seg.parseDiagnostics) {
         paired.push({ lines: sibling.lines, diag: { ...d, span: toFileSpan(d.span, seg.segment) } });
       }
     }
@@ -253,4 +267,55 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
 export function checkFile(file: string, allowVnext: boolean): FrontendResult {
   return frontendRun(file, true, allowVnext);
+}
+
+/**
+ * 批量前端检查（台账 D212 去重）：一次检查同时覆盖 `.jni` 与 `.jn`（或多文件 / 目录）时，
+ * 按 `(code, resolve(file), startLine, startCol, message)` 去重，保证配对透传的同一条解析期或配对诊断只报一次。
+ */
+export function frontendRunAll(files: readonly string[], runSema: boolean, allowVnext: boolean): FrontendResult[] {
+  const seen = new Set<string>();
+  const keyOf = (code: string | null, span: SourceSpan, message: string): string =>
+    `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${message}`;
+  return files.map((file) => {
+    const r = frontendRun(file, runSema, allowVnext);
+    const fenceDiags = r.current.fenceDiags.filter((fd) => {
+      const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    const segs: SegmentOutcome[] = r.current.segs.map((seg) => ({
+      ...seg,
+      diagnostics: seg.diagnostics.filter((d) => {
+        const k = keyOf(d.code, toFileSpan(d.span, seg.segment), d.message);
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      }),
+    }));
+    const paired = r.paired.filter((p) => {
+      const k = keyOf(p.diag.code, p.diag.span, p.diag.message);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    const totalDiags = fenceDiags.length + segs.reduce((n, o) => n + o.diagnostics.length, 0) + paired.length;
+    const warnings =
+      segs.reduce((n, o) => n + o.diagnostics.filter((d) => isWarningCode(d.code)).length, 0) +
+      paired.filter((p) => isWarningCode(p.diag.code)).length;
+    return {
+      file: r.file,
+      runSema: r.runSema,
+      current: { ...r.current, fenceDiags, segs },
+      paired,
+      totalDiags,
+      warnings,
+      errors: totalDiags - warnings,
+    };
+  });
+}
+
+export function checkFiles(files: readonly string[], allowVnext: boolean): FrontendResult[] {
+  return frontendRunAll(files, true, allowVnext);
 }

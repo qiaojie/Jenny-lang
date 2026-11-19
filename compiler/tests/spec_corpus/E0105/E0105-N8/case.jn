@@ -1,0 +1,8 @@
+// case: E0105-N8
+// spec: surface/02 §1（台账 D212）：配对 `.jni` 有语法错误（E0105）时，检查 `.jn` 整体透传配对侧解析期错误，位置标成 `.jni`
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+pub fn good() -> i64 { return 1 }

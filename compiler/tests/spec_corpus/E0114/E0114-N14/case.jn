@@ -1,6 +1,7 @@
 // case: E0114-N14
 // spec: surface/02 §1（台账 D199）：两侧分别导入不同模块的同名类型（.jni 导入 case.a.Foo，.jn 导入 case.b.Foo），按解析后类型身份判定不一致，报 E0114
-// expect: E0114
+// note: D210 落地后，配对两侧导入同名不同来源的成员同步按跨层唯一性报 E0317，保留本例源码以维持 D199/V1 守卫（用户 2026-11-19 确认）
+// expect: E0114, E0317
 // mode: run
 // milestone: M5
 // exec: skip 报 E0114 的反例，不执行

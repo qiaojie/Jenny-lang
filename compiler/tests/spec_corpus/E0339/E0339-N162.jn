@@ -1,0 +1,11 @@
+// case: E0339-N162
+// spec: core/02 §3.1 第 7 条（台账 D208）：其他复合赋值算符（`-=`）走同一路径，左操作数 `i64?` 满足 builtinLacksBinaryOp 时只报 `E0339`，不再叠报 `E0345`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad() -> i64 {
+  var o: i64? = 1
+  o -= true
+  return 0
+}

@@ -1,0 +1,16 @@
+// case: E0317-P7
+// spec: surface/02 §7 第 3 条（台账 D210 正例）：配对 `.jni` 与 `.jn` 两侧导入同一来源的同一成员 `case.a.{Foo}`，不报 E0317，断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 跨模块结构体形参驱动合成不出实参（good 已真执行）
+
+module case
+import case.a.{Foo}
+
+pub fn f(x: Foo) -> i64 { return x.x + 1 }
+pub fn good() -> i64 {
+  val a: Foo = Foo { x: 41 }
+  assert(f(a) == 42)
+  return f(a)
+}

@@ -1813,6 +1813,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         }
       }
       const lt = lvalueType(dc, s.target, env);
+      let compoundLeftBad = false;
       if (s.op !== "=") {
         const binOp = s.op.slice(0, -1);
           if (lt?.kind === "TypeName") {
@@ -1852,11 +1853,17 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           } else {
             // TEMP(D169 / D172)：内建非数值类型 / 经别名展开的内建类型
             const ltc = expandTypeAlias(dc, lt) ?? lt;
-            if (builtinLacksBinaryOp(ltc, binOp)) diag(dc, E0339, `类型 \`${showType(dc, ltc)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
+            if (builtinLacksBinaryOp(ltc, binOp)) {
+              diag(dc, E0339, `类型 \`${showType(dc, ltc)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
+              compoundLeftBad = true;
+            }
           }
         } else if (lt !== null) {
           // TEMP(D172)：类型构造器做复合赋值目标（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）
-          if (builtinLacksBinaryOp(lt, binOp)) diag(dc, E0339, `类型 \`${showType(dc, lt)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
+          if (builtinLacksBinaryOp(lt, binOp)) {
+            diag(dc, E0339, `类型 \`${showType(dc, lt)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
+            compoundLeftBad = true;
+          }
         }
       }
       // 目标类型推不出（S2.1b-4 第 5 步，core/01 §1.4 第 5 条）：已有实体级诊断（E0347 / E0339）→ 已报；
@@ -1869,8 +1876,9 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           else if (extRoot) skip("assign", "external", siteOf(s.span));
           else diag(dc, E0348, `赋值目标 \`${s.target.base}\` 的类型在本位置推不出（检查器能力缺口）`, s.span);
       }
-      // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）
-        check(dc, s.value, lt ?? OPAQUE, env, s.op === "=" ? "赋值" : "复合赋值");
+      // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）；
+      // 台账 D208：复合赋值左操作数满足 builtinLacksBinaryOp 已报 E0339 时，右值仍检查但不再叠报 E0345
+      check(dc, s.value, compoundLeftBad ? OPAQUE : (lt ?? OPAQUE), env, s.op === "=" ? "赋值" : "复合赋值");
       for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(dc, seg.index, env);
       };
         assignBody();

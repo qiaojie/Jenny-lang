@@ -1,0 +1,10 @@
+// case: E0317-N21
+// spec: surface/02 §7 第 3 条（台账 D210 反向情形 2）：配对 `.jni` 导入 `case.a.{Foo}` 与 `.jn` 导入 `case.b.{Foo}`（来源不同）同名，按跨层唯一性报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+import case.b.{Foo}
+pub fn f(x: a.Foo) -> i64 { return x.x }

@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+import case.a.{Foo}
+
+pub fn f(x: Foo) -> i64
+pub fn good() -> i64
+```

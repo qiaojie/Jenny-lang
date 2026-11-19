@@ -1,0 +1,11 @@
+// case: E0345-N312
+// spec: core/01 §1.4（台账 D208 对照）：复合赋值左操作数支持 `+=`（`i64`）、右值类型不兼容（`bool`）时仍报 `E0345`
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad() -> i64 {
+  var x: i64 = 1
+  x += true
+  return x
+}

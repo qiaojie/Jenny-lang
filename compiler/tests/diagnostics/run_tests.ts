@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { frontendRun, needFix } from "../../src/check_file.ts";
+import { checkFiles, frontendRun, needFix } from "../../src/check_file.ts";
 import { repoRoot } from "../../src/grammar/ebnf_sync.ts";
 import {
   checkRegistry,
@@ -270,6 +270,44 @@ test("D121 ② / D122 / D137：钩子带类型形参报 E0228；null 实参的�
       for (const m of c.must) assert.ok(d.message.includes(m), `${c.name}：消息应含「${m}」，实际：${d.message}`);
       for (const m of c.fixMust ?? []) assert.ok((d.fixRecipe ?? "").includes(m), `${c.name}：修复建议应含「${m}」，实际：${d.fixRecipe}`);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 台账 D212：检查 .jn 时整体透传 .jni 解析期错误（位置标成 .jni），同时检查 .jni 与 .jn 时同一条解析错误只报一次
+test("D212：配对 .jni 解析期错误整体透传，双文件同检去重只报一次", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d212-"));
+  try {
+    const jni1 = join(dir, "a.jni");
+    const jn1 = join(dir, "a.jn");
+    writeFileSync(jni1, "```jenny_decl\nmodule a\npub fn good() -> i64 (\n```\n");
+    writeFileSync(jn1, "module a\npub fn good() -> i64 { return 1 }\n");
+    const rJn1 = frontendRun(jn1, true, false);
+    const e105 = rJn1.paired.filter((p) => p.diag.code?.startsWith("E0105"));
+    assert.equal(e105.length, 1, "单检 .jn 应透传 1 条 E0105");
+    assert.ok(e105[0]!.diag.span.file.endsWith("a.jni"), `位置应标成 .jni，实际：${e105[0]!.diag.span.file}`);
+
+    for (const pair of [[jni1, jn1], [jn1, jni1]] as const) {
+      const batch = checkFiles(pair, false);
+      const allE105 = batch.flatMap((r) => [
+        ...r.current.segs.flatMap((s) => s.diagnostics),
+        ...r.paired.map((p) => p.diag),
+      ]).filter((d) => d.code?.startsWith("E0105"));
+      assert.equal(allE105.length, 1, `同检 [${pair.map((p) => p.slice(-5)).join(", ")}] 时 E0105 应去重只报 1 次，实际 ${allE105.length}`);
+    }
+
+    const jni2 = join(dir, "b.jni");
+    const jn2 = join(dir, "b.jn");
+    writeFileSync(jni2, "```jenny_decl\nmodule b\npub struct S { pub x: i64 }\npub fn f(x: b::S) -> i64\n```\n");
+    writeFileSync(jn2, "module b\npub fn f(x: S) -> i64 { return x.x }\n");
+    const batch2 = checkFiles([jni2, jn2], false);
+    const allE110 = batch2.flatMap((r) => [
+      ...r.current.segs.flatMap((s) => s.diagnostics),
+      ...r.paired.map((p) => p.diag),
+    ]).filter((d) => d.code?.startsWith("E0110"));
+    assert.equal(allE110.length, 1, `同检 b.jni + b.jn 时 E0110 应去重只报 1 次，实际 ${allE110.length}`);
+    assert.ok(allE110[0]!.span.file.endsWith("b.jni"), `位置应标成 .jni，实际：${allE110[0]!.span.file}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

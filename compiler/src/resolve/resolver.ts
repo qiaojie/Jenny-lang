@@ -133,8 +133,8 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
   for (const m of PRELUDE_MODULES) prelude.names.set(m, "module");
   for (const fn of ["__jn_mem_swap", "__jn_mem_replace", "__jn_mem_take"]) prelude.names.set(fn, "value-decl");
   const moduleScope: Scope = { names: new Map() };
-  /** 当前文件的模块级声明（名字 → 种类与来源）：同层重名判定用；来源只有导入有（完整路径），声明为 undefined */
-  const fileDecls = new Map<string, { readonly kind: NameKind; readonly origin: string | undefined }>();
+  /** 模块级声明与成员导入（名字 → 种类、导入来源、是否来自配对蓝图）：同层重名判定用，单文件与配对共用同一规则 */
+  const modDecls = new Map<string, { readonly kind: NameKind; readonly origin: string | undefined; readonly fromBlueprint: boolean }>();
   const declareModuleLevel = (name: string, kind: NameKind, span: SourceSpan, isCurrentFile = false, origin?: string): void => {
     if (isCurrentFile && kind === "type" && PRELUDE_BUILTIN_NAMES.has(name) && !span.file.replace(/\\/g, "/").includes("library/builtin/")) {
       diag(
@@ -150,15 +150,27 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       diag(E0317, `\`${name}\` 在同一作用域内既是${KIND_TEXT[prev]}又是${KIND_TEXT[kind]}`, "改名，使模块、类型与值声明互不同名", span);
       return;
     }
-    if (isCurrentFile && (kind === "external" || kind === "type" || kind === "value-decl")) {
-      // 同层（surface/02 §7 第 3 条，台账 D43、D49 ②）：同一模块内类型、函数、常量不得同名，成员导入引入的名字也在内，报 E0317；
-      // 同一路径重复成员导入是同一个成员，不算冲突。末段相同而路径不同的两个模块可同时导入（kind=module，不在此列）。
-      // 只比当前文件的声明：配对的 `.jni` 蓝图与 `.jn` 实现里的同名声明是同一个实体的两侧，不算冲突
-      const seen = fileDecls.get(name);
-      if (seen === undefined) fileDecls.set(name, { kind, origin });
-      else if (origin === undefined || seen.origin !== origin) {
-        diag(E0317, `\`${name}\` 在同一作用域内重复声明${seen.origin !== undefined ? `（成员导入 ${seen.origin}）` : ""}`, "改名，或删去重复的声明 / 导入；成员导入的同名项可改用模块限定（`import a.b` 后写 `b.P`）", span);
-        return;
+    if (kind === "external" || kind === "type" || kind === "value-decl") {
+      // 同层（surface/02 §7 第 3 条，台账 D43、D49 ②、D210）：同一模块内（含配对的 `.jni` 与 `.jn` 两侧）类型、函数、常量不得同名，
+      // 成员导入引入的名字也在内，报 E0317；单文件与配对共用这一处判定。
+      // 允许的两种例外：(1) 同一路径的重复成员导入；(2) 配对蓝图与当前实现文件里的同名本地声明（同一实体的声明与实现 / 重述，由配对一致性检查核对）。
+      const seen = modDecls.get(name);
+      if (seen === undefined) {
+        modDecls.set(name, { kind, origin, fromBlueprint: !isCurrentFile });
+      } else if (isCurrentFile) {
+        const sameImport = origin !== undefined && seen.origin === origin;
+        const pairedLocal = seen.fromBlueprint && seen.origin === undefined && origin === undefined;
+        if (pairedLocal) {
+          modDecls.set(name, { kind, origin, fromBlueprint: false });
+        } else if (!sameImport) {
+          const detail = seen.origin !== undefined
+            ? `（成员导入 ${seen.origin}）`
+            : origin !== undefined && seen.fromBlueprint
+              ? `（与配对蓝图的本地声明冲突，成员导入 ${origin}）`
+              : "";
+          diag(E0317, `\`${name}\` 在同一作用域内重复声明${detail}`, "改名，或删去重复的声明 / 导入；成员导入的同名项可改用模块限定（`import a.b` 后写 `b.P`）", span);
+          return;
+        }
       }
     }
     moduleScope.names.set(name, kind);

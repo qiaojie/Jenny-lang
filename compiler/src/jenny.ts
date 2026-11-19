@@ -13,7 +13,7 @@ import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
 import { loadPackage, reachableModules } from "./module/package.ts";
-import { frontendRun, siblingPath, toFileSpan, type CliDiagnostic } from "./check_file.ts";
+import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic } from "./check_file.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -97,44 +97,50 @@ function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>
 }
 
 function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
-  const file = args.find((a) => !a.startsWith("--"));
+  const files = args.filter((a) => !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
-  if (!file) {
-    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni> [--ai-json] [--allow-vnext]`);
+  if (files.length === 0) {
+    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext]`);
     return 1;
   }
-  const { current, paired, totalDiags, warnings, errors } = frontendRun(file, cmd === "check", allowVnext);
+  const results = files.length === 1
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext)]
+    : frontendRunAll(files, cmd === "check", allowVnext);
+  const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
+    file: r.file,
+    fenceDiagnostics: r.current.fenceDiags,
+    segments: r.current.segs.map((o) => ({
+      fenceKind: o.segment.fenceKind,
+      lineOffset: o.segment.lineOffset,
+      topLevelDecls: o.ast.items.length,
+      decls: declSummary(o.ast),
+      nodeKinds: Object.fromEntries(countNodeKinds(o.ast)),
+      diagnostics: o.diagnostics.map((d) => ({
+        message: d.message,
+        code: d.code,
+        fixRecipe: d.fixRecipe,
+        span: toFileSpan(d.span, o.segment),
+      })),
+    })),
+    pairedDiagnostics: r.paired.map((p) => ({
+      message: p.diag.message,
+      code: p.diag.code,
+      fixRecipe: p.diag.fixRecipe,
+      span: p.diag.span,
+    })),
+    diagnosticCount: r.totalDiags,
+    errorCount: r.errors,
+    warningCount: r.warnings,
+  });
+  const totalDiags = results.reduce((n, r) => n + r.totalDiags, 0);
+  const warnings = results.reduce((n, r) => n + r.warnings, 0);
+  const errors = results.reduce((n, r) => n + r.errors, 0);
 
   if (aiJson) {
     console.log(
       JSON.stringify(
-        {
-          file,
-          fenceDiagnostics: current.fenceDiags,
-          segments: current.segs.map((o) => ({
-            fenceKind: o.segment.fenceKind,
-            lineOffset: o.segment.lineOffset,
-            topLevelDecls: o.ast.items.length,
-            decls: declSummary(o.ast),
-            nodeKinds: Object.fromEntries(countNodeKinds(o.ast)),
-            diagnostics: o.diagnostics.map((d) => ({
-              message: d.message,
-              code: d.code,
-              fixRecipe: d.fixRecipe,
-              span: toFileSpan(d.span, o.segment),
-            })),
-          })),
-          pairedDiagnostics: paired.map((p) => ({
-            message: p.diag.message,
-            code: p.diag.code,
-            fixRecipe: p.diag.fixRecipe,
-            span: p.diag.span,
-          })),
-          diagnosticCount: totalDiags,
-          errorCount: errors,
-          warningCount: warnings,
-        },
+        results.length === 1 ? toJsonObj(results[0]!) : { files: results.map(toJsonObj), diagnosticCount: totalDiags, errorCount: errors, warningCount: warnings },
         null,
         2,
       ),
@@ -142,7 +148,7 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
     return errors > 0 ? 1 : 0;
   }
 
-  printDiagnostics(file, { current, paired }, true);
+  for (const r of results) printDiagnostics(r.file, { current: r.current, paired: r.paired }, true);
   if (totalDiags === 0) {
     console.log(`${cmd}：零诊断通过。`);
     return 0;

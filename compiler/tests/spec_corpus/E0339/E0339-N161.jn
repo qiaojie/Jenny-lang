@@ -1,0 +1,13 @@
+// case: E0339-N161
+// spec: core/02 §3.1 第 7 条（台账 D208）：复合赋值左操作数满足 builtinLacksBinaryOp（`borrow Pt`）时，`E0339` 是唯一报点，不再叠报 `E0345`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn bad(h: handle(own) Pt, p: Pt) -> i64 ! HandleError {
+  var g: borrow Pt = h.get()?
+  g += p
+  return 0
+}
