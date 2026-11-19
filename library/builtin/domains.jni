@@ -7,16 +7,16 @@
 ## 1. 阶段 2 存储域引用构造器与内建错误声明
 
 ```jenny_decl
-@builtin(ref_ctor, syntax = "handle(own) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`")
+@builtin(ref_ctor, syntax = "handle(own) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`", doc = "唯一所有权主柄，经 `new handle T { ... }` 创建（`new handle(own)` 报 `E0308`）；析构（出作用域、`drop`、覆写、容器移除）时 `gen++` 并销毁 `T`，有存活 guard 时 `Deferred` 延迟析构；可空形式 `handle(own)? T` 复用 `idx = u32::MAX` 空位；不自动脱壳（`E0339`）；`¬TreeOnly`、`¬ArenaStorable`（`E0327`）、`¬Send ∧ ¬Sync`、入 `DomainBound`；不实现 `Eq` / `Ord` / `Hash`；`handle(own) T?` 报 `E0304`；不得作 `impl` 目标（`E0516`）")
 struct OwnedHandle<T> {
   idx: u32,
   gen: u32,
 }
 
 impl<T> OwnedHandle<T> {
-  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.1`")
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.1`", doc = "*(只复制 `8B { idx, gen }`，不访问句柄表，不移动 `self`)*")
   pub fn weak(self) -> handle T
-  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`", doc = "*(`retView` 为 `—`：不冻结持有主柄的容器，可同时借用不同实体)*")
   pub fn get(self) -> borrow T ! HandleError
   @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
   pub fn get_mut(self) -> borrow(mut) T ! HandleError
@@ -24,7 +24,7 @@ impl<T> OwnedHandle<T> {
   pub fn is_borrowed(self) -> bool
 }
 
-@builtin(ref_ctor, syntax = "handle T", ownership = "TrivialCopy", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`")
+@builtin(ref_ctor, syntax = "handle T", ownership = "TrivialCopy", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`", doc = "默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`）")
 struct WeakHandle<T> {
   idx: u32,
   gen: u32,
@@ -37,14 +37,14 @@ impl<T> WeakHandle<T> {
   pub fn get_mut(self) -> borrow(mut) T ! HandleError
   @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.2`")
   pub fn is_borrowed(self) -> bool
-  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.2`, `next/01 §1.2`")
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.2`, `next/01 §1.2`", doc = "*(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)*")
   pub fn eq(self, other: handle T) -> bool
 }
 
-@builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`")
+@builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`", doc = "运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`）", layout_note = "实现定义 (TreeOnly)")
 struct BorrowGuard<T> {}
 
-@builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`")
+@builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`", doc = "运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`）", layout_note = "实现定义 (TreeOnly)")
 struct BorrowMutGuard<T> {}
 
 @builtin(builtin_error, type_key = "builtin.ArenaError", stage = "vnext", since = "阶段 2 (`S2.3`)", spec = "`next/04 §4.1`")

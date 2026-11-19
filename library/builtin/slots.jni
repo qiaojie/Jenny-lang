@@ -25,13 +25,13 @@
 ## 3. `SlotPut<T>` 与 `SlotBuf<T>` 名义蓝图声明
 
 ```jenny_decl
-@builtin(builtin_enum, ownership = "Structural", layout = "enum")
+@builtin(builtin_enum, ownership = "Structural", layout = "enum", spec = "`surface/03 §3`", doc = "内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`）")
 pub enum SlotPut<T> {
   Placed(isize),
   Full(T),
 }
 
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`surface/03 §3`", doc = "禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）")
 pub struct SlotBuf<T> {
   buf: ptr<T>,
   len: isize,
@@ -39,18 +39,22 @@ pub struct SlotBuf<T> {
 }
 
 impl<T> SlotBuf<T> {
+  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn new(cap: isize) -> SlotBuf<T>
     requires cap >= 0
     ensures result.len() == 0 && result.cap() == cap
-  @builtin(method_meta, drops = "none")
+  @builtin(method_meta, drops = "none", spec = "`surface/03 §3`")
   pub fn put(mut self, own x: T) -> SlotPut<T>
     ensures self.len() <= self.cap()
-  @builtin(method_meta, drops = "none")
+  @builtin(method_meta, drops = "none", spec = "`surface/03 §3`")
   pub fn take(mut self, idx: isize) -> T?
     ensures self.len() <= old(self.len())
+  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn is_occupied(self, idx: isize) -> bool
+  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn len(self) -> isize
     ensures 0 <= result && result <= self.cap()
+  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn cap(self) -> isize
     ensures result >= 0
 }

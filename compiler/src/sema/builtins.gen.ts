@@ -96,7 +96,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "marker_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`"
   },
   {
     "names": [
@@ -108,7 +108,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "marker_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`"
   },
   {
     "names": [
@@ -120,7 +120,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "marker_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`"
   },
   {
     "names": [
@@ -132,7 +132,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "marker_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`"
   },
   {
     "names": [
@@ -144,7 +144,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "marker_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`"
   },
   {
     "names": [
@@ -155,8 +155,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "marker.jni",
     "kind": "builtin_enum",
     "ownership": "TrivialCopy",
-    "layout": "enum",
-    "specRef": "`core/01 §8`"
+    "layout": "enum (1B)",
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -167,8 +167,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "marker.jni",
     "kind": "builtin_enum",
     "ownership": "TrivialCopy",
-    "layout": "enum",
-    "specRef": "`core/01 §8`"
+    "layout": "enum (1B)",
+    "specRef": "`core/04 §7.5`, `next/08 §4`"
   },
   {
     "names": [
@@ -180,7 +180,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -192,7 +192,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -204,7 +204,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -216,7 +216,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -228,7 +228,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_trait",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §8`, `next/01 §1.2`"
   },
   {
     "names": [
@@ -240,7 +240,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_error",
     "ownership": "TrivialCopy",
     "layout": "Tier-1 无载荷错误 (16B)",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §2`"
   },
   {
     "names": [
@@ -252,7 +252,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_error",
     "ownership": "TrivialCopy",
     "layout": "Tier-1 无载荷错误 (16B)",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §1.3`"
   },
   {
     "names": [
@@ -263,8 +263,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "marker.jni",
     "kind": "error_root",
     "ownership": "UniqueMove ∧ NeedsDrop",
-    "layout": "fields",
-    "specRef": "`core/01 §8`"
+    "layout": "fields: { code: u64, payload: i64 } (16B)",
+    "specRef": "`core/04 §1`, `core/04 §2.3`"
   },
   {
     "names": [
@@ -276,7 +276,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "error_base",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/04 §1.1`"
   },
   {
     "names": [
@@ -288,7 +288,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "error_base",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/04 §1.1`"
   },
   {
     "names": [
@@ -299,9 +299,9 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "marker.jni",
     "kind": "type_ctor",
-    "ownership": "Structural",
+    "ownership": "Structural(T, E)",
     "layout": "result(T, E)",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/04 §1`, `core/01 §8`"
   },
   {
     "names": [
@@ -313,8 +313,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "marker.jni",
     "kind": "type_ctor",
     "ownership": "View",
-    "layout": "fields",
-    "specRef": "`core/01 §8`"
+    "layout": "fields: { data: ptr<u8>, vtable: ptr<u8> } (2P)",
+    "specRef": "`next/01 §2.1`"
   },
   {
     "names": [
@@ -326,7 +326,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "target_alias",
     "ownership": "TrivialCopy",
     "layout": "target_32 = i32, target_64 = i64",
-    "specRef": "`core/01 §1`"
+    "specRef": "`core/01 §1`, `next/00 §2.1`"
   },
   {
     "names": [
@@ -338,7 +338,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "target_alias",
     "ownership": "TrivialCopy",
     "layout": "target_32 = u32, target_64 = u64",
-    "specRef": "`core/01 §1`"
+    "specRef": "`core/01 §1`, `next/00 §2.1`"
   },
   {
     "names": [
@@ -350,7 +350,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "type_set",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §1`"
+    "specRef": "`next/00 附录 A`, `next/01 §1.1`"
   },
   {
     "names": [
@@ -362,7 +362,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "type_set",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §1`"
+    "specRef": "`next/00 附录 A`, `next/01 §1.1`"
   },
   {
     "names": [
@@ -374,7 +374,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "type_set",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §1`"
+    "specRef": "`next/00 附录 A`, `next/01 §1.1`"
   },
   {
     "names": [
@@ -386,7 +386,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "type_set",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §1`"
+    "specRef": "`next/00 附录 A`, `next/01 §1.1`"
   },
   {
     "names": [
@@ -398,7 +398,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "type_set",
     "ownership": "—",
     "layout": "—",
-    "specRef": "`core/01 §1`"
+    "specRef": "`next/00 附录 A`, `next/01 §1.1`"
   },
   {
     "names": [
@@ -553,8 +553,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "scalars.jni",
     "kind": "pointer_primitive",
     "ownership": "TrivialCopy",
-    "layout": "fields",
-    "specRef": "`core/01 §1`"
+    "layout": "fields: { addr: usize } (1P)",
+    "specRef": "`core/01 §2–§3`"
   },
   {
     "names": [
@@ -566,8 +566,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "scalars.jni",
     "kind": "type_ctor",
     "ownership": "View",
-    "layout": "fields",
-    "specRef": "`core/01 §1`"
+    "layout": "fields: { data: ptr<T>, len_and_tag: usize } (2P)",
+    "specRef": "`core/01 §2`, `core/03`"
   },
   {
     "names": [
@@ -578,9 +578,9 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "scalars.jni",
     "kind": "type_ctor",
-    "ownership": "Structural",
+    "ownership": "Structural(T)",
     "layout": "array(T, N)",
-    "specRef": "`core/01 §1`"
+    "specRef": "`core/01 §2`"
   },
   {
     "names": [
@@ -591,9 +591,9 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "scalars.jni",
     "kind": "type_ctor",
-    "ownership": "Structural",
+    "ownership": "Structural(T)",
     "layout": "nullable(T)",
-    "specRef": "`core/01 §1`"
+    "specRef": "`core/01 §6`, `core/01 §8`"
   },
   {
     "names": [
@@ -605,8 +605,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "scalars.jni",
     "kind": "ref_ctor",
     "ownership": "UniqueMove ∧ NeedsDrop",
-    "layout": "fields",
-    "specRef": "`core/01 §1`"
+    "layout": "fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)",
+    "specRef": "`core/01 §6`, `core/02 §2.2`"
   },
   {
     "names": [
@@ -616,9 +616,9 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "scalars.jni",
     "kind": "builtin_struct",
-    "ownership": "Structural",
-    "layout": "fields",
-    "specRef": "`core/01 §1`"
+    "ownership": "Structural(T)",
+    "layout": "fields: { pub start: T, pub end: T }",
+    "specRef": "`core/01 §8`, `next/00 §1.5`"
   },
   {
     "names": [
@@ -628,9 +628,9 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "scalars.jni",
     "kind": "builtin_struct",
-    "ownership": "Structural",
-    "layout": "fields",
-    "specRef": "`core/01 §1`"
+    "ownership": "Structural(T)",
+    "layout": "fields: { pub start: T, pub end: T }",
+    "specRef": "`core/01 §8`, `next/00 §1.5`"
   },
   {
     "names": [
@@ -642,7 +642,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "kind": "builtin_error",
     "ownership": "TrivialCopy",
     "layout": "Tier-1 无载荷错误 (16B)",
-    "specRef": "`surface/03 §4`"
+    "specRef": "`core/01 §3.2`, `surface/03 §4`"
   },
   {
     "names": [
@@ -653,8 +653,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "string.jni",
     "kind": "opaque_struct",
     "ownership": "SharedValue ∧ NeedsDrop",
-    "layout": "fields",
-    "specRef": "`surface/03 §4`"
+    "layout": "fields: { data: ptr<u8>, len_and_tag: usize } (2P)",
+    "specRef": "`core/01 §3.2`, `surface/03 §4`"
   },
   {
     "names": [
@@ -665,8 +665,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "string.jni",
     "kind": "view",
     "ownership": "View",
-    "layout": "fields",
-    "specRef": "`surface/03 §4`"
+    "layout": "fields: { data: ptr<u8>, len_and_tag: usize } (2P)",
+    "specRef": "`core/01 §3.3`, `core/03`"
   },
   {
     "names": [
@@ -677,8 +677,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "string.jni",
     "kind": "literal_str",
     "ownership": "TrivialCopy",
-    "layout": "fields",
-    "specRef": "`surface/03 §4`"
+    "layout": "fields: { data: ptr<u8>, len_and_tag: usize } (2P)",
+    "specRef": "`core/01 §3.1`"
   },
   {
     "names": [
@@ -689,8 +689,8 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "vec.jni",
     "kind": "opaque_struct",
     "ownership": "UniqueMove ∧ NeedsDrop",
-    "layout": "fields",
-    "specRef": "`surface/03 §2`"
+    "layout": "fields: { data: ptr<T>, len: isize, cap: isize } (3P)",
+    "specRef": "`core/01 §2`, `surface/03 §2`"
   },
   {
     "names": [
@@ -700,7 +700,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "stage": 1,
     "jniFile": "slots.jni",
     "kind": "builtin_enum",
-    "ownership": "Structural",
+    "ownership": "Structural(T)",
     "layout": "enum",
     "specRef": "`surface/03 §3`"
   },
@@ -713,7 +713,7 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "jniFile": "slots.jni",
     "kind": "opaque_struct",
     "ownership": "UniqueMove ∧ NeedsDrop",
-    "layout": "fields",
+    "layout": "fields: { buf: ptr<T>, len: isize, cap: isize } (3P)",
     "specRef": "`surface/03 §3`"
   }
 ];
@@ -728,7 +728,7 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
       "OutOfBounds"
     ],
     "typeKey": "builtin.BoundsError",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §2`"
   },
   {
     "name": "CastError",
@@ -739,7 +739,7 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
       "OutOfRange"
     ],
     "typeKey": "builtin.CastError",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §1.3`"
   },
   {
     "name": "StrError",
@@ -752,7 +752,7 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
       "DynamicLiteralPoolDisabled"
     ],
     "typeKey": "builtin.StrError",
-    "specRef": "`surface/03 §4`"
+    "specRef": "`core/01 §3.2`, `surface/03 §4`"
   },
   {
     "name": "ArenaError",
@@ -848,7 +848,7 @@ export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
       "OutOfBounds"
     ],
     "typeKey": "builtin.BoundsError",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §2`"
   },
   {
     "name": "CastError",
@@ -859,7 +859,7 @@ export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
       "OutOfRange"
     ],
     "typeKey": "builtin.CastError",
-    "specRef": "`core/01 §8`"
+    "specRef": "`core/01 §1.3`"
   },
   {
     "name": "StrError",
@@ -872,7 +872,7 @@ export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
       "DynamicLiteralPoolDisabled"
     ],
     "typeKey": "builtin.StrError",
-    "specRef": "`surface/03 §4`"
+    "specRef": "`core/01 §3.2`, `surface/03 §4`"
   }
 ];
 
@@ -1451,7 +1451,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §7.5`, `next/08 §4`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1476,7 +1476,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/01 §8`, `next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1501,7 +1501,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/01 §8`, `next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1520,7 +1520,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/01 §8`, `next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1539,7 +1539,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1558,7 +1558,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1577,7 +1577,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1596,7 +1596,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1615,7 +1615,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1634,7 +1634,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1653,7 +1653,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1672,7 +1672,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`, `core/04 §2.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1691,7 +1691,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1710,7 +1710,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1729,7 +1729,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`, `core/04 §2.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1748,7 +1748,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`core/04 §1.1`, `core/04 §2.4`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1767,7 +1767,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §8`",
+    "specRef": "`next/01 §3.2.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1786,7 +1786,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1807,7 +1807,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1828,7 +1828,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1853,7 +1853,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1878,7 +1878,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1903,7 +1903,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1922,7 +1922,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1947,7 +1947,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1972,7 +1972,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -1997,7 +1997,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2022,7 +2022,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2047,7 +2047,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2072,7 +2072,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2097,7 +2097,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2122,7 +2122,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2147,7 +2147,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2172,7 +2172,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2191,7 +2191,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2216,7 +2216,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2241,7 +2241,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2260,7 +2260,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2281,7 +2281,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2302,7 +2302,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2327,7 +2327,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2352,7 +2352,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2377,7 +2377,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2396,7 +2396,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2421,7 +2421,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2446,7 +2446,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2471,7 +2471,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2496,7 +2496,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2521,7 +2521,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2546,7 +2546,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2571,7 +2571,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2596,7 +2596,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2621,7 +2621,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2646,7 +2646,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2665,7 +2665,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2690,7 +2690,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2715,7 +2715,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2734,7 +2734,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2753,7 +2753,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2778,7 +2778,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2803,7 +2803,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2822,7 +2822,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2841,7 +2841,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2862,7 +2862,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2883,7 +2883,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2908,7 +2908,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2933,7 +2933,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2958,7 +2958,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -2977,7 +2977,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3002,7 +3002,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3027,7 +3027,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3052,7 +3052,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3077,7 +3077,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3102,7 +3102,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3127,7 +3127,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3152,7 +3152,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3177,7 +3177,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3202,7 +3202,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3227,7 +3227,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3246,7 +3246,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3271,7 +3271,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3296,7 +3296,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3315,7 +3315,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3334,7 +3334,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3359,7 +3359,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3384,7 +3384,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3403,7 +3403,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3422,7 +3422,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3443,7 +3443,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3464,7 +3464,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3489,7 +3489,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3514,7 +3514,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3539,7 +3539,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3558,7 +3558,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3583,7 +3583,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3608,7 +3608,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3633,7 +3633,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3658,7 +3658,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3683,7 +3683,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3708,7 +3708,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3733,7 +3733,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3758,7 +3758,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3783,7 +3783,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3808,7 +3808,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3827,7 +3827,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3852,7 +3852,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3877,7 +3877,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3896,7 +3896,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3915,7 +3915,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3940,7 +3940,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3965,7 +3965,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -3984,7 +3984,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4003,7 +4003,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4024,7 +4024,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4045,7 +4045,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4070,7 +4070,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4095,7 +4095,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4120,7 +4120,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4139,7 +4139,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4164,7 +4164,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4189,7 +4189,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4214,7 +4214,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4239,7 +4239,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4264,7 +4264,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4289,7 +4289,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4314,7 +4314,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4339,7 +4339,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4364,7 +4364,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4389,7 +4389,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4408,7 +4408,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4433,7 +4433,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4458,7 +4458,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4477,7 +4477,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4498,7 +4498,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4519,7 +4519,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4544,7 +4544,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4569,7 +4569,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4594,7 +4594,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4613,7 +4613,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4638,7 +4638,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4663,7 +4663,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4688,7 +4688,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4713,7 +4713,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4738,7 +4738,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4763,7 +4763,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4788,7 +4788,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4813,7 +4813,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4838,7 +4838,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4863,7 +4863,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4882,7 +4882,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4907,7 +4907,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4932,7 +4932,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4951,7 +4951,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4970,7 +4970,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -4995,7 +4995,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5020,7 +5020,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5039,7 +5039,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5058,7 +5058,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5079,7 +5079,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5100,7 +5100,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5125,7 +5125,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5150,7 +5150,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5175,7 +5175,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5194,7 +5194,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5219,7 +5219,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5244,7 +5244,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5269,7 +5269,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5294,7 +5294,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5319,7 +5319,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5344,7 +5344,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5369,7 +5369,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5394,7 +5394,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5419,7 +5419,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5444,7 +5444,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5463,7 +5463,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5488,7 +5488,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5513,7 +5513,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5532,7 +5532,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5551,7 +5551,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5576,7 +5576,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5601,7 +5601,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5620,7 +5620,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5639,7 +5639,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5660,7 +5660,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5681,7 +5681,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5706,7 +5706,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5731,7 +5731,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5756,7 +5756,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5775,7 +5775,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5800,7 +5800,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5825,7 +5825,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5850,7 +5850,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5875,7 +5875,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5900,7 +5900,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5925,7 +5925,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5950,7 +5950,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -5975,7 +5975,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6000,7 +6000,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6025,7 +6025,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6044,7 +6044,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6069,7 +6069,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6094,7 +6094,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6113,7 +6113,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6132,7 +6132,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6157,7 +6157,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6182,7 +6182,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6201,7 +6201,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6220,7 +6220,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6241,7 +6241,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6262,7 +6262,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6281,7 +6281,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6300,7 +6300,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6319,7 +6319,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6344,7 +6344,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`, `next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6363,7 +6363,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6388,7 +6388,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6407,7 +6407,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6426,7 +6426,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6451,7 +6451,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6476,7 +6476,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6495,7 +6495,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6516,7 +6516,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6537,7 +6537,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6556,7 +6556,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6575,7 +6575,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6594,7 +6594,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6619,7 +6619,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`, `next/01 §1.2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6638,7 +6638,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6663,7 +6663,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6682,7 +6682,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6701,7 +6701,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6726,7 +6726,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6751,7 +6751,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6770,7 +6770,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6789,7 +6789,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6810,7 +6810,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6831,7 +6831,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6854,7 +6854,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result >= 0"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`surface/03 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6877,7 +6877,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result == (self.len() == 0)"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`surface/03 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6912,7 +6912,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
       "requires 0 <= start && 0 <= len && start + len <= self.len()",
       "ensures result.len() == len"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`surface/03 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6939,7 +6939,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "BoundsError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6966,7 +6966,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -6987,7 +6987,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7008,7 +7008,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7029,7 +7029,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7053,7 +7053,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result == N"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7081,7 +7081,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "BoundsError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7109,7 +7109,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7131,7 +7131,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7153,7 +7153,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7177,7 +7177,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result.len() == N"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §2`, `P-25`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7200,7 +7200,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures self == null"
     ],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §6`, `surface/03 §1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7225,7 +7225,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §8`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7256,7 +7256,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §8`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7281,7 +7281,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7306,7 +7306,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §8`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7337,7 +7337,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §8`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7362,7 +7362,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7638,7 +7638,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result.len() == self.len()"
     ],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7682,7 +7682,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7897,7 +7897,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7916,7 +7916,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -7935,7 +7935,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7956,7 +7956,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result >= 0"
     ],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7977,7 +7977,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result == (self.len() == 0)"
     ],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -7996,7 +7996,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -8017,7 +8017,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "contracts": [
       "ensures result.len() == self.len()"
     ],
-    "specRef": "`surface/03 §4`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -8366,7 +8366,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "BoundsError",
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §2`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -8393,7 +8393,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §2`",
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -8437,7 +8437,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §2`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -8458,7 +8458,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §2`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -8479,7 +8479,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`surface/03 §2`",
+    "specRef": "`next/00 §7.2`",
     "isTargetAlias": false,
     "isIter": true
   },
@@ -8659,7 +8659,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8680,7 +8680,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8701,7 +8701,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8726,7 +8726,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8751,7 +8751,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8776,7 +8776,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8795,7 +8795,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8820,7 +8820,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8845,7 +8845,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8870,7 +8870,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8895,7 +8895,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8920,7 +8920,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8945,7 +8945,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8970,7 +8970,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -8995,7 +8995,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9020,7 +9020,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9045,7 +9045,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9064,7 +9064,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9089,7 +9089,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9114,7 +9114,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9133,7 +9133,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §3.1`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9154,7 +9154,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9175,7 +9175,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": "CastError",
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9200,7 +9200,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9225,7 +9225,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9250,7 +9250,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9269,7 +9269,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9294,7 +9294,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9319,7 +9319,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9344,7 +9344,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9369,7 +9369,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9394,7 +9394,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9419,7 +9419,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9444,7 +9444,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9469,7 +9469,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9494,7 +9494,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9519,7 +9519,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9538,7 +9538,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9563,7 +9563,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   },
@@ -9588,7 +9588,7 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retErr": null,
     "retView": null,
     "contracts": [],
-    "specRef": "`core/01 §1`",
+    "specRef": "`core/01 §1.3`",
     "isTargetAlias": true,
     "isIter": false
   }

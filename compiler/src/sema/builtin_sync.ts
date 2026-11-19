@@ -1396,7 +1396,14 @@ function getAttrKv(attr: Attribute | undefined, key: string): string | null {
   if (!attr) return null;
   const found = attr.args.find((a) => a.key === key);
   if (!found) return null;
-  return found.kind === "string" ? found.text.slice(1, -1) : found.text;
+  if (found.kind === "string") {
+    try {
+      return JSON.parse(found.text) as string;
+    } catch {
+      return found.text.slice(1, -1);
+    }
+  }
+  return found.text;
 }
 
 function formatDeclTypeName(name: string, typeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly constType?: unknown }[]): string {
@@ -1411,9 +1418,55 @@ function formatDeclTypeName(name: string, typeParams: readonly { readonly name: 
   return `${name}<${parts.join(", ")}>`;
 }
 
-function formatOwnershipLabel(ownership: string | null, drop: string | null): string {
+function formatOwnershipLabel(
+  ownership: string | null,
+  drop: string | null,
+  typeParams: readonly { readonly name: string; readonly isConst?: boolean }[] = [],
+): string {
   if (!ownership) return "—";
+  if (ownership === "Structural") {
+    const nonConst = typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
+    if (nonConst.length > 0) return `Structural(${nonConst.join(", ")})`;
+  }
   return drop === "NeedsDrop" ? `${ownership} ∧ NeedsDrop` : ownership;
+}
+
+function deriveStructLayout(
+  bKind: string,
+  layoutAttr: string | null,
+  layoutNote: string | null,
+  members: readonly { readonly kind: string; readonly vis?: string | null; readonly name?: string; readonly type?: unknown }[],
+): string {
+  if (layoutNote) return layoutNote;
+  if (layoutAttr !== "fields") return layoutAttr ?? "fields";
+  const fields = members.filter((m) => m.kind === "FieldDecl");
+  if (fields.length === 0) return "fields";
+  const fieldStrs = fields.map((f) => {
+    const ty = printType(f.type as Parameters<typeof printType>[0]);
+    return `${f.vis ? `${f.vis} ` : ""}${f.name}: ${ty}`;
+  });
+  const body = `{ ${fieldStrs.join(", ")} }`;
+  const tys = fields.map((f) => printType(f.type as Parameters<typeof printType>[0]));
+  const isPtrSized = (ty: string): boolean => ty === "usize" || ty === "isize" || ty.startsWith("ptr<");
+  if (tys.every(isPtrSized)) {
+    return `fields: ${body} (${fields.length}P)`;
+  }
+  if (tys.every((ty) => ty in SCALAR_BYTE_SIZE)) {
+    const totalBytes = tys.reduce((acc, ty) => acc + SCALAR_BYTE_SIZE[ty]!, 0);
+    return bKind === "ref_ctor" ? `${totalBytes}B ${body}` : `fields: ${body} (${totalBytes}B)`;
+  }
+  return `fields: ${body}`;
+}
+
+function deriveEnumLayout(
+  layoutAttr: string | null,
+  layoutNote: string | null,
+  variants: readonly { readonly tuplePayload: unknown; readonly recordPayload: unknown }[],
+): string {
+  if (layoutNote) return layoutNote;
+  if (layoutAttr !== "enum") return layoutAttr ?? "enum";
+  const allUnit = variants.length > 0 && variants.every((v) => v.tuplePayload === null && v.recordPayload === null);
+  return allUnit ? "enum (1B)" : "enum";
 }
 
 function formatStatusCell(stageAttr: string | null): string {
@@ -1461,7 +1514,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     kind: "keyword_primitive",
     ownership: "TrivialCopy",
     layout: "0B (保留字原语)",
-    constraints: "全局保留字单元/底类型（不生成 `StructDecl`）",
+    constraints: "全局保留字单元/底类型（不生成 `StructDecl`）；禁止 `sizeof`/`alignof`/`typeid`（`E0340`）与 `T { v }` 构造（`E0315`）",
     specRef: "`core/01 §1`",
   });
   types.push({
@@ -1479,7 +1532,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   });
 
   // 按稳定顺序解析 6 份蓝图：先登记类型/错误/常量，再记录方法
-  const parsedFiles: { readonly fileName: string; readonly mods: readonly ModuleFile[] }[] = [];
+  const parsedFiles: { readonly fileName: string; readonly rawLines: readonly string[]; readonly mods: readonly { readonly mod: ModuleFile; readonly lineOffset: number }[] }[] = [];
   for (const fileName of BUILTIN_JNI_FILES) {
     const relPath = `${BUILTIN_JNI_DIR_REL}/${fileName}`;
     const fullPath = join(root, relPath);
@@ -1488,11 +1541,12 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       continue;
     }
     const text = readFileSync(fullPath, "utf8").replace(/\r\n/g, "\n");
+    const rawLines = text.split("\n");
     const extracted = extractSegments(text, relPath);
     for (const fd of extracted.diagnostics) {
       violations.push(`${relPath}:${fd.line} 围栏错误：${fd.message}`);
     }
-    const mods: ModuleFile[] = [];
+    const mods: { readonly mod: ModuleFile; readonly lineOffset: number }[] = [];
     for (const seg of extracted.segments) {
       const lexed = lex(seg.code, relPath);
       for (const ld of lexed.diagnostics) {
@@ -1502,18 +1556,18 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       for (const pd of parsed.diagnostics) {
         violations.push(`${relPath}:${pd.span.startLine + seg.lineOffset - 1} 语法错误：${pd.message}`);
       }
-      mods.push(parsed.file);
+      mods.push({ mod: parsed.file, lineOffset: seg.lineOffset });
     }
-    parsedFiles.push({ fileName, mods });
+    parsedFiles.push({ fileName, rawLines, mods });
   }
 
   // 第一遍：收集顶层类型、错误、常量、type_set、target_alias、FaultCode、type_query
   const typeMetaByDecl = new Map<string, { readonly jniFile: string; readonly stage: 1 | 2; readonly status: string; readonly stageText: string; readonly specRef: string; readonly syntax: string | null }>();
   const queryRows: BuiltinMethodRow[] = [];
 
-  for (const { fileName, mods } of parsedFiles) {
+  for (const { fileName, rawLines, mods } of parsedFiles) {
     const isDomainsFile = fileName === "domains.jni";
-    for (const mod of mods) {
+    for (const { mod, lineOffset } of mods) {
       for (const item of mod.items) {
         if (
           item.kind === "StructDecl" ||
@@ -1537,6 +1591,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
           const stageAttr = getAttrKv(bAttr, "stage");
           const sinceAttr = getAttrKv(bAttr, "since");
           const specAttr = getAttrKv(bAttr, "spec");
+          const docAttr = getAttrKv(bAttr, "doc");
+          const layoutNoteAttr = getAttrKv(bAttr, "layout_note");
           const status = formatStatusCell(stageAttr);
           const stageText = sinceAttr ?? (isDomainsFile ? "阶段 2 (`S2.2`)" : "阶段 1 (MVP)");
           const stage: 1 | 2 = isDomainsFile || detectStage(stageText) === 2 ? 2 : 1;
@@ -1546,8 +1602,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
           if (item.kind === "StructDecl") {
             const declDisplay = formatDeclTypeName(item.name, item.typeParams);
             const names = syntax ? [syntax, declDisplay] : [declDisplay];
-            const ownership = formatOwnershipLabel(getAttrKv(bAttr, "ownership"), getAttrKv(bAttr, "drop"));
-            const layout = getAttrKv(bAttr, "layout") ?? "fields";
+            const ownership = formatOwnershipLabel(getAttrKv(bAttr, "ownership"), getAttrKv(bAttr, "drop"), item.typeParams);
+            const layout = deriveStructLayout(bKind, getAttrKv(bAttr, "layout"), layoutNoteAttr, item.members);
             types.push({
               names,
               rawName: names.map((n) => `\`${n}\``).join(", "),
@@ -1558,7 +1614,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               kind: bKind,
               ownership,
               layout,
-              constraints: "—",
+              constraints: docAttr ?? "—",
               specRef,
             });
             typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax });
@@ -1566,7 +1622,9 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               if (m.kind === "ConstDecl") {
                 const ty = printType(m.type);
                 const initExpr = printExpr(m.value);
-                const desc = `\`= ${initExpr}\``;
+                const srcLine = rawLines[m.span.startLine + lineOffset - 2] ?? "";
+                const docMatch = srcLine.match(/\/\/\/\s*(.+)$/);
+                const desc = docMatch ? `\`= ${initExpr}\`（${docMatch[1]!.trim()}）` : `\`= ${initExpr}\``;
                 constRows.push({
                   hostGroup: item.name,
                   hosts: [item.name],
@@ -1594,8 +1652,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
           } else if (item.kind === "EnumDecl") {
             const declDisplay = formatDeclTypeName(item.name, item.typeParams);
             const names = syntax ? [syntax, declDisplay] : [declDisplay];
-            const ownership = formatOwnershipLabel(getAttrKv(bAttr, "ownership"), getAttrKv(bAttr, "drop"));
-            const layout = getAttrKv(bAttr, "layout") ?? "enum";
+            const ownership = formatOwnershipLabel(getAttrKv(bAttr, "ownership"), getAttrKv(bAttr, "drop"), item.typeParams);
+            const layout = deriveEnumLayout(getAttrKv(bAttr, "layout"), layoutNoteAttr, item.variants);
             types.push({
               names,
               rawName: names.map((n) => `\`${n}\``).join(", "),
@@ -1606,7 +1664,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               kind: bKind,
               ownership,
               layout,
-              constraints: "—",
+              constraints: docAttr ?? "—",
               specRef,
             });
             typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax });
@@ -1628,8 +1686,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               jniFile: fileName,
               kind: bKind,
               ownership: "TrivialCopy",
-              layout: "Tier-1 无载荷错误 (16B)",
-              constraints: "—",
+              layout: layoutNoteAttr ?? "Tier-1 无载荷错误 (16B)",
+              constraints: docAttr ?? "—",
               specRef,
             });
             errors.push({
@@ -1655,7 +1713,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               kind: normKind,
               ownership: "—",
               layout: "—",
-              constraints: "—",
+              constraints: docAttr ?? "—",
               specRef,
             });
             typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null });
@@ -1673,8 +1731,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
                 jniFile: fileName,
                 kind: bKind,
                 ownership: "TrivialCopy",
-                layout: `target_32 = ${t32}, target_64 = ${t64}`,
-                constraints: "—",
+                layout: layoutNoteAttr ?? `target_32 = ${t32}, target_64 = ${t64}`,
+                constraints: docAttr ?? "—",
                 specRef,
               });
             } else if (bKind === "type_set") {
@@ -1689,13 +1747,17 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
                 kind: bKind,
                 ownership: "—",
                 layout: "—",
-                constraints: "—",
+                constraints: docAttr ?? "—",
                 specRef,
               });
             }
           } else if (item.kind === "FnDecl" && bKind === "type_query") {
             const retOk = item.ret ? printType(item.ret.type) : "void";
             const contracts = item.contracts.map((c) => `${c.kind === "RequiresClause" ? "requires" : "ensures"} ${printExpr(c.expr)}`);
+            const tpNote =
+              item.name === "typeid"
+                ? "`T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)*"
+                : "`T` *(完整定长类型，否则报 `E0340`)*";
             queryRows.push({
               rawHost: "*(内建类型查询算符)*",
               rawMethods: [`${item.name}<T>()`],
@@ -1703,12 +1765,12 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
               stageText,
               stage,
               jniFile: fileName,
-              rawTypeParams: "`T`",
+              rawTypeParams: tpNote,
               rawParams: "`()`",
               rawRet: `\`${retOk}\``,
               retView: null,
               rawKind: "—",
-              rawContracts: contracts.length > 0 ? contracts.map((c) => `\`${c}\``).join("<br>") : "—",
+              rawContracts: contracts.length > 0 ? contracts.map((c) => `\`${c}\``).join("<br>") : "`—`",
               contracts,
               specRef,
             });
@@ -1854,6 +1916,15 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const contractDisplayParts = contracts.map((c) => `\`${c}\``);
     if (dropsAttr === "T") contractDisplayParts.push("`drops(T)`");
     else if (dropsAttr === "none") contractDisplayParts.push("`drops(—)`");
+    const methodDocAttr = getAttrKv(bAttr, "doc");
+    let rawContractsStr: string;
+    if (contractDisplayParts.length > 0) {
+      rawContractsStr = methodDocAttr ? `${contractDisplayParts.join("<br>")} ${methodDocAttr}` : contractDisplayParts.join("<br>");
+    } else if (methodDocAttr) {
+      rawContractsStr = methodDocAttr.startsWith("`内建") || methodDocAttr.startsWith("内建") ? methodDocAttr : `\`—\` ${methodDocAttr}`;
+    } else {
+      rawContractsStr = "`—`";
+    }
 
     const hostDisplay = isTraitDecl
       ? (rawDeclHost === "ErrorValue" ? "全体具名 `error`（无条件合成）" : rawDeclHost === "ChainedError" ? "含 `parent` 字段的 `error`（条件合成）" : `\`${rawDeclHost}\` *(trait)*`)
@@ -1877,7 +1948,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       rawRet: `\`${retErr ? `${retOk} ! ${retErr}` : retOk}\``,
       retView,
       rawKind: fn.isIter ? "iter" : "—",
-      rawContracts: contractDisplayParts.length > 0 ? contractDisplayParts.join("<br>") : "`—`",
+      rawContracts: rawContractsStr,
       contracts,
       specRef,
     });
@@ -1906,7 +1977,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   };
 
   for (const { fileName, mods } of parsedFiles) {
-    for (const mod of mods) {
+    for (const { mod } of mods) {
       for (const item of mod.items) {
         if (item.kind === "TraitDecl") {
           const bKind = getBuiltinAttr(item.attrs)?.args[0]?.text;

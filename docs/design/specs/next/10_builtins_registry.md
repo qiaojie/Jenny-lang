@@ -31,64 +31,64 @@
 <!-- BUILTIN_TYPES_START -->
 | 名称 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 内建类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 编译器内建约束 | 定义处 |
 | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- | :--- |
-| `void`, `never` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `keyword_primitive` | `TrivialCopy` | `0B (保留字原语)` | 全局保留字单元/底类型（不生成 `StructDecl`） | `core/01 §1` |
+| `void`, `never` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `keyword_primitive` | `TrivialCopy` | `0B (保留字原语)` | 全局保留字单元/底类型（不生成 `StructDecl`）；禁止 `sizeof`/`alignof`/`typeid`（`E0340`）与 `T { v }` 构造（`E0315`） | `core/01 §1` |
 | `(T1, T2, ...)` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T1, T2, ...)` | `栈内联积类型` | 匿名元组构造器（至少两项，`.0`/`.1` 访问） | `core/01 §7`, `core/01 §8` |
-| `TrivialCopy` | `现行` | 阶段 1 (MVP) | `marker.jni` | `marker_trait` | `—` | `—` | — | `core/01 §8` |
-| `SharedValue` | `现行` | 阶段 1 (MVP) | `marker.jni` | `marker_trait` | `—` | `—` | — | `core/01 §8` |
-| `UniqueMove` | `现行` | 阶段 1 (MVP) | `marker.jni` | `marker_trait` | `—` | `—` | — | `core/01 §8` |
-| `Send` | `现行` | 阶段 1 (MVP) | `marker.jni` | `marker_trait` | `—` | `—` | — | `core/01 §8` |
-| `Sync` | `现行` | 阶段 1 (MVP) | `marker.jni` | `marker_trait` | `—` | `—` | — | `core/01 §8` |
-| `Ordering` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum` | — | `core/01 §8` |
-| `FaultCode` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum` | — | `core/01 §8` |
-| `Eq` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_trait` | `—` | `—` | — | `core/01 §8` |
-| `Ord` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_trait` | `—` | `—` | — | `core/01 §8` |
-| `Hash` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_trait` | `—` | `—` | — | `core/01 §8` |
-| `Default` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_trait` | `—` | `—` | — | `core/01 §8` |
-| `Clone` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_trait` | `—` | `—` | — | `core/01 §8` |
-| `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | — | `core/01 §8` |
-| `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | — | `core/01 §8` |
-| `AnyError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_root` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `core/01 §8` |
-| `ErrorValue` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_base` | `—` | `—` | — | `core/01 §8` |
-| `ChainedError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_base` | `—` | `—` | — | `core/01 §8` |
-| `T ! E`, `Result<T, E>` | `现行` | 阶段 1 (MVP) | `marker.jni` | `type_ctor` | `Structural` | `result(T, E)` | — | `core/01 §8` |
-| `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 (MVP) | `marker.jni` | `type_ctor` | `View` | `fields` | — | `core/01 §8` |
-| `isize` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `target_alias` | `TrivialCopy` | `target_32 = i32, target_64 = i64` | — | `core/01 §1` |
-| `usize` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `target_alias` | `TrivialCopy` | `target_32 = u32, target_64 = u64` | — | `core/01 §1` |
-| `SignedInt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_set` | `—` | `—` | — | `core/01 §1` |
-| `UnsignedInt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_set` | `—` | `—` | — | `core/01 §1` |
-| `Int` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_set` | `—` | `—` | — | `core/01 §1` |
-| `Float` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_set` | `—` | `—` | — | `core/01 §1` |
-| `Numeric` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_set` | `—` | `—` | — | `core/01 §1` |
-| `i8` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | — | `core/01 §1` |
-| `i16` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(2)` | — | `core/01 §1` |
-| `i32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | — | `core/01 §1` |
-| `i64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | — | `core/01 §1` |
-| `u8` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | — | `core/01 §1` |
-| `u16` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(2)` | — | `core/01 §1` |
-| `u32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | — | `core/01 §1` |
-| `u64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | — | `core/01 §1` |
-| `f32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | — | `core/01 §1` |
-| `f64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | — | `core/01 §1` |
-| `bool` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | — | `core/01 §1` |
-| `char` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | — | `core/01 §1` |
-| `ptr<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `pointer_primitive` | `TrivialCopy` | `fields` | — | `core/01 §1` |
-| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `View` | `fields` | — | `core/01 §1` |
-| `[N]T`, `Array<T, const N: isize>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural` | `array(T, N)` | — | `core/01 §1` |
-| `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural` | `nullable(T)` | — | `core/01 §1` |
-| `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `core/01 §1` |
-| `Range<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `builtin_struct` | `Structural` | `fields` | — | `core/01 §1` |
-| `RangeInclusive<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `builtin_struct` | `Structural` | `fields` | — | `core/01 §1` |
-| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | — | `surface/03 §4` |
-| `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields` | — | `surface/03 §4` |
-| `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `fields` | — | `surface/03 §4` |
-| `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields` | — | `surface/03 §4` |
-| `Vec<T>` | `现行` | 阶段 1 (MVP) | `vec.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `surface/03 §2` |
-| `SlotPut<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `builtin_enum` | `Structural` | `enum` | — | `surface/03 §3` |
-| `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `surface/03 §3` |
-| `handle(own) T`, `OwnedHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `next/05 §1–§2`, `P-20` |
-| `handle T`, `WeakHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `fields` | — | `next/05 §1–§2`, `P-20` |
-| `borrow T`, `BorrowGuard<T>` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `next/05 §4`, `P-20` |
-| `borrow(mut) T`, `BorrowMutGuard<T>` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields` | — | `next/05 §4`, `P-20` |
+| `TrivialCopy` | `现行` | 阶段 1 (MVP / `P-17`) | `marker.jni` | `marker_trait` | `—` | `—` | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `SharedValue` | `现行` | 阶段 1 (MVP / `P-17`) | `marker.jni` | `marker_trait` | `—` | `—` | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `UniqueMove` | `现行` | 阶段 1 (MVP / `P-17`) | `marker.jni` | `marker_trait` | `—` | `—` | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `Send` | `现行` | 阶段 1 (MVP / `P-17`) | `marker.jni` | `marker_trait` | `—` | `—` | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `Sync` | `现行` | 阶段 1 (MVP / `P-17`) | `marker.jni` | `marker_trait` | `—` | `—` | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
+| `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `core/01 §8`, `next/01 §1.2` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `builtin_enum` | `TrivialCopy` | `enum (1B)` | 内建运行期故障码枚举（与 `next/08 §4` 14 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`） | `core/04 §7.5`, `next/08 §4` |
+| `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
+| `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
+| `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
+| `Default` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
+| `Clone` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | `marker.jni` | `builtin_trait` | `—` | `—` | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
+| `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §2` |
+| `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §1.3` |
+| `AnyError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `error_root` | `UniqueMove ∧ NeedsDrop` | `fields: { code: u64, payload: i64 } (16B)` | 万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `core/04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`） | `core/04 §1`, `core/04 §2.3` |
+| `ErrorValue` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `error_base` | `—` | `—` | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `core/04 §1.1` |
+| `ChainedError` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `error_base` | `—` | `—` | 内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`） | `core/04 §1.1` |
+| `T ! E`, `Result<T, E>` | `现行` | 阶段 1 (MVP) | `marker.jni` | `type_ctor` | `Structural(T, E)` | `result(T, E)` | 错误结果构造器（内部关联非公开 `enum Result<T, E> { ok(T), err(E) }`；禁止写 `Result<T, E>`，报 `E0107`） | `core/04 §1`, `core/01 §8` |
+| `dyn Trait`, `DynObject<Trait>` | `现行` | 阶段 1 末 (`P-15` / `P-17`) | `marker.jni` | `type_ctor` | `View` | `fields: { data: ptr<u8>, vtable: ptr<u8> } (2P)` | 特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`） | `next/01 §2.1` |
+| `isize` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `target_alias` | `TrivialCopy` | `target_32 = i32, target_64 = i64` | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
+| `usize` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `target_alias` | `TrivialCopy` | `target_32 = u32, target_64 = u64` | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
+| `SignedInt` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `type_set` | `—` | `—` | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `UnsignedInt` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `type_set` | `—` | `—` | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Int` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `type_set` | `—` | `—` | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Float` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `type_set` | `—` | `—` | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Numeric` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `type_set` | `—` | `—` | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `i8` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i16` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(2)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u8` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u16` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(2)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `f32` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `f64` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(8)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `bool` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `char` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `ptr<T>` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `pointer_primitive` | `TrivialCopy` | `fields: { addr: usize } (1P)` | 内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错 | `core/01 §2–§3` |
+| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `View` | `fields: { data: ptr<T>, len_and_tag: usize } (2P)` | 借用切片视图（`IsView = true`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `[N]T`, `Array<T, const N: isize>` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `type_ctor` | `Structural(T)` | `array(T, N)` | 定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造 | `core/01 §2` |
+| `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T)` | `nullable(T)` | 可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`） | `core/01 §6`, `core/01 §8` |
+| `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)` | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
+| `Range<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
+| `RangeInclusive<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
+| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
+| `String` | `现行` | 阶段 1 (MVP) | `string.jni` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
+| `str` | `现行` | 阶段 1 (MVP) | `string.jni` | `view` | `View` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
+| `literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
+| `Vec<T>` | `现行` | 阶段 1 (MVP) | `vec.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { data: ptr<T>, len: isize, cap: isize } (3P)` | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`next/01 §1.2`） | `core/01 §2`, `surface/03 §2` |
+| `SlotPut<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `builtin_enum` | `Structural(T)` | `enum` | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
+| `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | `slots.jni` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { buf: ptr<T>, len: isize, cap: isize } (3P)` | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
+| `handle(own) T`, `OwnedHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `8B { idx: u32, gen: u32 }` | 唯一所有权主柄，经 `new handle T { ... }` 创建（`new handle(own)` 报 `E0308`）；析构（出作用域、`drop`、覆写、容器移除）时 `gen++` 并销毁 `T`，有存活 guard 时 `Deferred` 延迟析构；可空形式 `handle(own)? T` 复用 `idx = u32::MAX` 空位；不自动脱壳（`E0339`）；`¬TreeOnly`、`¬ArenaStorable`（`E0327`）、`¬Send ∧ ¬Sync`、入 `DomainBound`；不实现 `Eq` / `Ord` / `Hash`；`handle(own) T?` 报 `E0304`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
+| `handle T`, `WeakHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `ref_ctor` | `TrivialCopy` | `8B { idx: u32, gen: u32 }` | 默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
+| `borrow T`, `BorrowGuard<T>` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `实现定义 (TreeOnly)` | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
+| `borrow(mut) T`, `BorrowMutGuard<T>` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `实现定义 (TreeOnly)` | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
 | `ArenaError` | `vnext` | 阶段 2 (`S2.3`) | `domains.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | — | `next/04 §4.1` |
 | `HandleError` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | — | `next/05 §3` |
 <!-- BUILTIN_TYPES_END -->
@@ -102,9 +102,9 @@
 <!-- BUILTIN_ERRORS_START -->
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 变体列表 (`variantKey`) | 高 32 位类型哈希键 (`typeKey`) | 低 32 位变体哈希键 (`variantKey`) | 定义处 |
 | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
-| `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfBounds` | `"builtin.BoundsError"` | `"OutOfBounds"` | `core/01 §8` |
-| `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfRange` | `"builtin.CastError"` | `"OutOfRange"` | `core/01 §8` |
-| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `InvalidUtf8Boundary`, `OutOfBounds`, `DynamicLiteralPoolDisabled` | `"builtin.StrError"` | 各变体名原串 | `surface/03 §4` |
+| `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfBounds` | `"builtin.BoundsError"` | `"OutOfBounds"` | `core/01 §2` |
+| `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfRange` | `"builtin.CastError"` | `"OutOfRange"` | `core/01 §1.3` |
+| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `InvalidUtf8Boundary`, `OutOfBounds`, `DynamicLiteralPoolDisabled` | `"builtin.StrError"` | 各变体名原串 | `core/01 §3.2`, `surface/03 §4` |
 | `ArenaError` | `vnext` | 阶段 2 (`S2.3`) | `domains.jni` | `Invalid`, `BrandMismatch` | `"builtin.ArenaError"` | 各变体名原串 | `next/04 §4.1` |
 | `HandleError` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `Invalid`, `Borrowed` | `"builtin.HandleError"` | 各变体名原串 | `next/05 §3` |
 <!-- BUILTIN_ERRORS_END -->
@@ -118,50 +118,50 @@
 <!-- BUILTIN_CONSTS_START -->
 | 宿主原语类型 | 关联常量名 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 常量类型 | 初值表达式 (`= Expr`) | 定义处 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- |
-| `i8` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i8` | `= -128` | `core/01 §1` |
-| `i8` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i8` | `= 127` | `core/01 §1` |
-| `i8` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 8` | `core/01 §1` |
-| `i16` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i16` | `= -32768` | `core/01 §1` |
-| `i16` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i16` | `= 32767` | `core/01 §1` |
-| `i16` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 16` | `core/01 §1` |
-| `i32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i32` | `= -2147483648` | `core/01 §1` |
-| `i32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i32` | `= 2147483647` | `core/01 §1` |
-| `i32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32` | `core/01 §1` |
-| `i64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i64` | `= -9223372036854775807 - 1` | `core/01 §1` |
-| `i64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i64` | `= 9223372036854775807` | `core/01 §1` |
-| `i64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64` | `core/01 §1` |
-| `u8` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u8` | `= 0` | `core/01 §1` |
-| `u8` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u8` | `= 255` | `core/01 §1` |
-| `u8` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 8` | `core/01 §1` |
-| `u16` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u16` | `= 0` | `core/01 §1` |
-| `u16` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u16` | `= 65535` | `core/01 §1` |
-| `u16` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 16` | `core/01 §1` |
-| `u32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 0` | `core/01 §1` |
-| `u32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 4294967295` | `core/01 §1` |
-| `u32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32` | `core/01 §1` |
-| `u64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u64` | `= 0` | `core/01 §1` |
-| `u64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u64` | `= ~0` | `core/01 §1` |
-| `u64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64` | `core/01 §1` |
-| `f32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= -3.40282347e+38` | `core/01 §1` |
-| `f32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 3.40282347e+38` | `core/01 §1` |
-| `f32` | `MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 1.17549435e-38` | `core/01 §1` |
-| `f32` | `EPSILON` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 1.19209290e-7` | `core/01 §1` |
-| `f32` | `INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (1.0 / 0.0).as<f32>()` | `core/01 §1` |
-| `f32` | `NEG_INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (-1.0 / 0.0).as<f32>()` | `core/01 §1` |
-| `f32` | `NAN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (0.0 / 0.0).as<f32>()` | `core/01 §1` |
-| `f32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32` | `core/01 §1` |
-| `f64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= -1.7976931348623157e+308` | `core/01 §1` |
-| `f64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 1.7976931348623157e+308` | `core/01 §1` |
-| `f64` | `MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 2.2250738585072014e-308` | `core/01 §1` |
-| `f64` | `EPSILON` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 2.2204460492503131e-16` | `core/01 §1` |
-| `f64` | `INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 1.0 / 0.0` | `core/01 §1` |
-| `f64` | `NEG_INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= -1.0 / 0.0` | `core/01 §1` |
-| `f64` | `NAN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 0.0 / 0.0` | `core/01 §1` |
-| `f64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64` | `core/01 §1` |
-| `char` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\0'` | `core/01 §1` |
-| `char` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\u{10FFFF}'` | `core/01 §1` |
-| `char` | `REPLACEMENT_CHAR` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\u{FFFD}'` | `core/01 §1` |
-| `char` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32` | `core/01 §1` |
+| `i8` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i8` | `= -128`（最小可表示有符号值 $-2^7$） | `core/01 §1` |
+| `i8` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i8` | `= 127`（最大可表示有符号值 $2^7-1$） | `core/01 §1` |
+| `i8` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 8`（类型位宽） | `core/01 §1` |
+| `i16` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i16` | `= -32768`（最小可表示有符号值 $-2^{15}$） | `core/01 §1` |
+| `i16` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i16` | `= 32767`（最大可表示有符号值 $2^{15}-1$） | `core/01 §1` |
+| `i16` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 16`（类型位宽） | `core/01 §1` |
+| `i32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i32` | `= -2147483648`（最小可表示有符号值 $-2^{31}$） | `core/01 §1` |
+| `i32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i32` | `= 2147483647`（最大可表示有符号值 $2^{31}-1$） | `core/01 §1` |
+| `i32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
+| `i64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i64` | `= -9223372036854775807 - 1`（最小可表示有符号值 $-2^{63}$） | `core/01 §1` |
+| `i64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `i64` | `= 9223372036854775807`（最大可表示有符号值 $2^{63}-1$） | `core/01 §1` |
+| `i64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
+| `u8` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u8` | `= 0`（最小可表示无符号值） | `core/01 §1` |
+| `u8` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u8` | `= 255`（最大可表示无符号值 $2^8-1$） | `core/01 §1` |
+| `u8` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 8`（类型位宽） | `core/01 §1` |
+| `u16` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u16` | `= 0`（最小可表示无符号值） | `core/01 §1` |
+| `u16` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u16` | `= 65535`（最大可表示无符号值 $2^{16}-1$） | `core/01 §1` |
+| `u16` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 16`（类型位宽） | `core/01 §1` |
+| `u32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 0`（最小可表示无符号值） | `core/01 §1` |
+| `u32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 4294967295`（最大可表示无符号值 $2^{32}-1$） | `core/01 §1` |
+| `u32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
+| `u64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u64` | `= 0`（最小可表示无符号值） | `core/01 §1` |
+| `u64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u64` | `= ~0`（最大可表示无符号值 $2^{64}-1$） | `core/01 §1` |
+| `u64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
+| `f32` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= -3.40282347e+38`（最小有限值） | `core/01 §1` |
+| `f32` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 3.40282347e+38`（最大有限值） | `core/01 §1` |
+| `f32` | `MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 1.17549435e-38`（最小正规格化数 $2^{-126}$） | `core/01 §1` |
+| `f32` | `EPSILON` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= 1.19209290e-7`（机器精度 $2^{-23}$） | `core/01 §1` |
+| `f32` | `INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (1.0 / 0.0).as<f32>()`（IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
+| `f32` | `NEG_INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (-1.0 / 0.0).as<f32>()`（IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
+| `f32` | `NAN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f32` | `= (0.0 / 0.0).as<f32>()`（IEEE 754 静默 `NaN`） | `core/01 §1` |
+| `f32` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
+| `f64` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= -1.7976931348623157e+308`（最小有限值） | `core/01 §1` |
+| `f64` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 1.7976931348623157e+308`（最大有限值） | `core/01 §1` |
+| `f64` | `MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 2.2250738585072014e-308`（最小正规格化数 $2^{-1022}$） | `core/01 §1` |
+| `f64` | `EPSILON` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 2.2204460492503131e-16`（机器精度 $2^{-52}$） | `core/01 §1` |
+| `f64` | `INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 1.0 / 0.0`（IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
+| `f64` | `NEG_INFINITY` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= -1.0 / 0.0`（IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
+| `f64` | `NAN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `f64` | `= 0.0 / 0.0`（IEEE 754 静默 `NaN`） | `core/01 §1` |
+| `f64` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
+| `char` | `MIN` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\0'`（最小 Unicode 标量值 `U+0000`） | `core/01 §1` |
+| `char` | `MAX` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\u{10FFFF}'`（最大合法 Unicode 标量值 `U+10FFFF`） | `core/01 §1` |
+| `char` | `REPLACEMENT_CHAR` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `char` | `= '\u{FFFD}'`（Unicode 替换字符 `U+FFFD`） | `core/01 §1` |
+| `char` | `BITS` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
 <!-- BUILTIN_CONSTS_END -->
 
 ---
@@ -171,264 +171,264 @@
 <!-- BUILTIN_METHODS_START -->
 | 宿主类型 | 方法/关联函数 | 状态 | 实施阶段 / 依赖提案 | 蓝图文件 | 类型参数 | 形参列表（含模态） | 返回类型与错误通道 | `retView` | `形态` | 契约子句（`requires` / `ensures` / `drops`） | 规范出处 |
 | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- | :---: | :---: | :--- | :--- |
-| `FaultCode` | `name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` | `core/01 §8` |
-| `Eq` *(trait)* | `eq` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` | `—` | `core/01 §8` |
-| `Ord` *(trait)* | `cmp` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` | `—` | `core/01 §8` |
-| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §8` |
-| `Default` *(trait)* | `default` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `—` | `core/01 §8` |
-| `Clone` *(trait)* | `clone` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `core/01 §8` |
-| `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §8` |
-| `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §8` |
-| `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §8` |
-| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` | `core/01 §8` |
-| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` | `core/01 §8` |
-| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §8` |
-| `i8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i8` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16?` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [2]u8)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [2]u8)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i16` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32?` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i32` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64?` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `i64` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u8` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16?` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [2]u8)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [2]u8)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u16` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u32` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64?` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `u64` | `swap_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `is_nan` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `is_infinite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `total_cmp` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, other: f32)` | `Ordering` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `to_bits` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `from_bits` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(bits: u32)` | `f32` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `—` | `core/01 §1` |
-| `f32` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `is_nan` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `is_infinite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `total_cmp` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, other: f64)` | `Ordering` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `to_bits` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `from_bits` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(bits: u64)` | `f64` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `to_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `to_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `from_le_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `—` | `core/01 §1` |
-| `f64` | `from_be_bytes` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `—` | `core/01 §1` |
-| `bool` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `char` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `char` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1` |
-| `char` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1` |
-| `[]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `core/01 §1` |
-| `[]T` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `core/01 §1` |
-| `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `core/01 §1` |
-| `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §1` |
-| `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §1` |
-| `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §1` |
-| `[]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `—` | `core/01 §1` |
-| `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `—` | `core/01 §1` |
-| `[N]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §1` |
-| `[N]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §1` |
-| `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §1` |
-| `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `—` | `core/01 §1` |
-| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `—` | `core/01 §1` |
-| `[N]T` | `as_slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §1` |
-| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §1` |
-| `Range<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `Range<T>` | `contains` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `Range<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `—` | `core/01 §1` |
-| `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` | `core/01 §1` |
-| `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `—` | `core/01 §1` |
+| `FaultCode` | `name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)* | `core/04 §7.5`, `next/08 §4` |
+| `Eq` *(trait)* | `eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `bool` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Ord` *(trait)* | `cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | `marker.jni` | `—` | `(self, other: Self)` | `Ordering` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Hash` *(trait)* | `hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §8`, `next/01 §1.2` |
+| `Default` *(trait)* | `default` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `()` | `Self` | `—` | `—` | `—` | `next/01 §1.2` |
+| `Clone` *(trait)* | `clone` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `Self` | `—` | `—` | `—` | `next/01 §1.2` |
+| `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/04 §1.1` |
+| `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
+| `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
+| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
+| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
+| `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
+| `i8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `i8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i8)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i8` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `i16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i16)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i16` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `i16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `i32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i32` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `i32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `i64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: i64)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `i64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `i64` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `u8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u8)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u8` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u8?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `u16` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u16)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u16?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[2]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [2]u8)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u16` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u16` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `u32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u32?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u32` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `u64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `wrapping_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `saturating_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `saturating_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `saturating_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_add` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_sub` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_mul` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_div` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_rem` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u64)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_neg` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_shl` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `checked_shr` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self, rhs: u32)` | `u64?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `u64` | `swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `f32` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `is_nan` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `is_infinite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self, other: f32)` | `Ordering` | `—` | `—` | `—` | `core/01 §1.3`, `next/01 §1.2` |
+| `f32` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u32)` | `f32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[4]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f32` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [4]u8)` | `f32` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `f64` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `is_nan` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `is_infinite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `is_finite` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self, other: f64)` | `Ordering` | `—` | `—` | `—` | `core/01 §1.3`, `next/01 §1.2` |
+| `f64` | `to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(bits: u64)` | `f64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(self)` | `[8]u8` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `f64` | `from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `—` | `(b: [8]u8)` | `f64` | `—` | `—` | `—` | `core/01 §1.3` |
+| `bool` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `char` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `char` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `[]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
+| `[]T` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
+| `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
+| `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `[]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §2` |
+| `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[N]T` | `iterate` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
+| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
+| `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
+| `Range<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>` | `iterate` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
 | `String` | `from_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(s: str)` | `String` | `—` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
 | `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `String` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `—` | `surface/03 §4` |
@@ -440,9 +440,9 @@
 | `String` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `surface/03 §4` |
 | `String` | `get_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal?` | `—` | `—` | `—` | `surface/03 §4` |
 | `String` | `create_literal` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `literal ! StrError` | `—` | `—` | `—` | `surface/03 §4` |
-| `String` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `String` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
 | `String` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: String)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
-| `String` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `—` | `surface/03 §4` |
+| `String` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `str` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §4` |
 | `str` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
 | `str` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `surface/03 §4` |
@@ -452,13 +452,13 @@
 | `str` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `str` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: str)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
 | `str` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `str` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `—` | `surface/03 §4` |
-| `literal` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `—` | `surface/03 §4` |
-| `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `—` | `surface/03 §4` |
-| `literal` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §4` |
-| `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
-| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `surface/03 §4` |
-| `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `str` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `—` | `core/01 §3.1` |
+| `literal` | `len` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `core/01 §3.1` |
+| `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
+| `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §3.1` |
+| `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
 | `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `()` | `Vec<T>` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
 | `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(cap: isize)` | `Vec<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
 | `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
@@ -471,27 +471,27 @@
 | `Vec<T>` | `truncate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, len: isize)` | `void` | `—` | `—` | `requires len >= 0`<br>`ensures self.len() <= len`<br>`drops(T)` | `surface/03 §2` |
 | `Vec<T>` | `insert` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize, own item: T)` | `void` | `—` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
 | `Vec<T>` | `remove` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(mut self, index: isize)` | `T` | `—` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `surface/03 §2` |
-| `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `surface/03 §2` |
+| `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §2` |
-| `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `surface/03 §2` |
-| `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `T` | `—` | `iter` | `—` | `surface/03 §2` |
-| `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `—` | `surface/03 §2` |
+| `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
+| `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `SlotBuf<T>` | `new` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(cap: isize)` | `SlotBuf<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
 | `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `—` | `ensures self.len() <= self.cap()`<br>`drops(—)` | `surface/03 §3` |
 | `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(mut self, idx: isize)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §3` |
 | `SlotBuf<T>` | `is_occupied` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self, idx: isize)` | `bool` | `—` | `—` | `—` | `surface/03 §3` |
 | `SlotBuf<T>` | `len` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
 | `SlotBuf<T>` | `cap` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §3` |
-| `handle(own) T` | `weak` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `handle T` | `—` | `—` | `—` | `next/05 §1.1` |
-| `handle(own) T` | `get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
+| `handle(own) T` | `weak` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `handle T` | `—` | `—` | `—` *(只复制 `8B { idx, gen }`，不访问句柄表，不移动 `self`)* | `next/05 §1.1` |
+| `handle(own) T` | `get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `—` *(`retView` 为 `—`：不冻结持有主柄的容器，可同时借用不同实体)* | `next/05 §2.3` |
 | `handle(own) T` | `get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
 | `handle(own) T` | `is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
 | `handle T` | `get` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
-| `handle T` | `eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self, other: handle T)` | `bool` | `—` | `—` | `—` | `next/05 §1.2`, `next/01 §1.2` |
-| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 (MVP) | `marker.jni` | `T` | `()` | `u64` | `—` | `—` | — | `core/01 §8` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
-| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
+| `handle T` | `eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self, other: handle T)` | `bool` | `—` | `—` | `—` *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
+| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 (MVP) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `—` | `core/01 §8` |
+| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
+| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
 <!-- BUILTIN_METHODS_END -->

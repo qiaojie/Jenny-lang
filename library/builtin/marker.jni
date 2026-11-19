@@ -44,29 +44,29 @@
 ## 3. 名义内建特征、枚举与错误蓝图声明
 
 ```jenny_decl
-@builtin(marker_trait, auto_derive = "true")
+@builtin(marker_trait, auto_derive = "true", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`", doc = "编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL`")
 pub trait TrivialCopy {}
 
-@builtin(marker_trait, auto_derive = "true")
+@builtin(marker_trait, auto_derive = "true", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`", doc = "编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL`")
 pub trait SharedValue {}
 
-@builtin(marker_trait, auto_derive = "true")
+@builtin(marker_trait, auto_derive = "true", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`", doc = "编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL`")
 pub trait UniqueMove {}
 
-@builtin(marker_trait, auto_derive = "true")
+@builtin(marker_trait, auto_derive = "true", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`", doc = "编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL`")
 pub trait Send {}
 
-@builtin(marker_trait, auto_derive = "true")
+@builtin(marker_trait, auto_derive = "true", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §8`, `next/01 §1.1`, `next/01 §4.1`", doc = "编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL`")
 pub trait Sync {}
 
-@builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
+@builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`）")
 pub enum Ordering {
   Less,
   Equal,
   Greater,
 }
 
-@builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum")
+@builtin(builtin_enum, ownership = "TrivialCopy", layout = "enum", since = "阶段 1 末 (`P-17`)", spec = "`core/04 §7.5`, `next/08 §4`", doc = "内建运行期故障码枚举（与 `next/08 §4` 14 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`）")
 pub enum FaultCode {
   IntegerOverflow,
   DivideByZero,
@@ -85,84 +85,101 @@ pub enum FaultCode {
 }
 
 impl FaultCode {
+  @builtin(method_meta, since = "阶段 1 末 (`P-17`)", spec = "`core/04 §7.5`, `next/08 §4`", doc = "*(返回 `next/08 §4` 登记的标准大写故障名静态切片，`Origin = ∅`)*")
   pub fn name(self) -> str
 }
 
-@builtin(builtin_trait, auto_derive = "true")
+@builtin(builtin_trait, auto_derive = "true", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`）")
 pub trait Eq {
+  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`)", spec = "`core/01 §8`, `next/01 §1.2`")
   fn eq(self, other: Self) -> bool
 }
 
-@builtin(builtin_trait, auto_derive = "false")
+@builtin(builtin_trait, auto_derive = "false", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`）")
 pub trait Ord {
+  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`)", spec = "`core/01 §8`, `next/01 §1.2`")
   fn cmp(self, other: Self) -> Ordering
 }
 
-@builtin(builtin_trait, auto_derive = "true")
+@builtin(builtin_trait, auto_derive = "true", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`）")
 pub trait Hash {
+  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`, `next/01 §1.2`")
   fn hash(self) -> u64
 }
 
-@builtin(builtin_trait, auto_derive = "false")
+@builtin(builtin_trait, auto_derive = "false", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`）")
 pub trait Default {
+  @builtin(method_meta, since = "阶段 1 末 (`P-17`)", spec = "`next/01 §1.2`")
   fn default() -> Self
 }
 
-@builtin(builtin_trait, auto_derive = "false")
+@builtin(builtin_trait, auto_derive = "false", since = "阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`)", spec = "`core/01 §8`, `next/01 §1.2`", doc = "基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`）")
 pub trait Clone {
+  @builtin(method_meta, since = "阶段 1 末 (`P-17`)", spec = "`next/01 §1.2`")
   fn clone(self) -> Self
 }
 
-@builtin(builtin_error, type_key = "builtin.BoundsError")
+@builtin(builtin_error, type_key = "builtin.BoundsError", spec = "`core/01 §2`", doc = "内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`）")
 pub error BoundsError {
   OutOfBounds = "index or slice range out of bounds",
 }
 
-@builtin(builtin_error, type_key = "builtin.CastError")
+@builtin(builtin_error, type_key = "builtin.CastError", spec = "`core/01 §1.3`", doc = "内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`）")
 pub error CastError {
   OutOfRange = "numeric or char conversion out of target range",
 }
 
-@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
+@builtin(error_root, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`core/04 §1`, `core/04 §2.3`", doc = "万用错误擦除根类型（可能持有 `parent` 链或堆载荷，依 `core/04 §2.3` 严禁按位拷贝，移交须 `own`）；禁止具名构造（`E0315`）与用户固有 `impl`（`E0513`）")
 pub struct AnyError {
   code: u64,
   payload: i64,
 }
 
 impl AnyError {
+  @builtin(method_meta, spec = "`core/04 §1.1`")
   pub fn error_code(self) -> i64
+  @builtin(method_meta, spec = "`core/04 §1.1`")
   pub fn message(self) -> String
+  @builtin(method_meta, spec = "`core/04 §1.1`")
   pub fn format(self) -> String
 }
 
-@builtin(error_base, auto_derive = "true")
+@builtin(error_base, auto_derive = "true", since = "阶段 1 末 (`P-17`)", spec = "`core/04 §1.1`", doc = "内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`）")
 trait ErrorValue {
+  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn error_code(self) -> i64
+  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)*")
   fn variant_name(self) -> str
+  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(允许用户 `impl` 覆写)*")
   fn message(self) -> String
+  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn declared_message(self) -> String
+  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn format(self) -> String
+  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)*")
   fn to_any_error(own self) -> AnyError
 }
 
-@builtin(error_parent_base, auto_derive = "true")
+@builtin(error_parent_base, auto_derive = "true", since = "阶段 1 末 (`P-17`)", spec = "`core/04 §1.1`", doc = "内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`）")
 trait ChainedError {
+  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.4`", doc = "*(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)*")
   fn into_parent(own self) -> AnyError
 }
 
-@builtin(type_ctor, syntax = "T ! E", ownership = "Structural", layout = "result(T, E)")
+@builtin(type_ctor, syntax = "T ! E", ownership = "Structural", layout = "result(T, E)", spec = "`core/04 §1`, `core/01 §8`", doc = "错误结果构造器（内部关联非公开 `enum Result<T, E> { ok(T), err(E) }`；禁止写 `Result<T, E>`，报 `E0107`）")
 enum Result<T, E> {
   ok(T),
   err(E),
 }
 
-@builtin(type_ctor, syntax = "dyn Trait", ownership = "View", layout = "fields")
+@builtin(type_ctor, syntax = "dyn Trait", ownership = "View", layout = "fields", since = "阶段 1 末 (`P-15` / `P-17`)", spec = "`next/01 §2.1`", doc = "特征擦除胖指针（内部关联非公开 `DynObject<Trait>`；裸 `dyn Trait` 调 `sizeof` 报 `E0340`，`heap dyn` / `gc dyn` 为 `2P`）")
 struct DynObject<Trait> {
   data: ptr<u8>,
   vtable: ptr<u8>,
 }
 
 impl<Trait> DynObject<Trait> {
+  @builtin(method_meta, since = "阶段 1 末 (`P-15`)", spec = "`next/01 §3.2.1`", doc = "*(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)*")
   pub fn dyn_type_id(self) -> u64
 }
 

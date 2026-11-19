@@ -51,84 +51,110 @@
 ## 3. `StrError`、`String`、`str` 与 `literal` 形式化蓝图声明
 
 ```jenny_decl
-@builtin(builtin_error, type_key = "builtin.StrError")
+@builtin(builtin_error, type_key = "builtin.StrError", spec = "`core/01 §3.2`, `surface/03 §4`", doc = "内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`）")
 pub error StrError {
   InvalidUtf8Boundary = "byte range does not land on UTF-8 char boundary",
   OutOfBounds = "byte slice range out of bounds",
   DynamicLiteralPoolDisabled = "dynamic literal pool is not enabled",
 }
 
-@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")
+@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §3.2`, `surface/03 §4`", doc = "禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`）")
 pub struct String {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl String {
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn from_str(s: str) -> String
     ensures result.len() == s.len()
-  @builtin(builtin_fn, ret_view = "selfPlace")
+  @builtin(builtin_fn, ret_view = "selfPlace", spec = "`surface/03 §4`")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
-  @builtin(builtin_fn, ret_view = "selfPlace")
+  @builtin(builtin_fn, ret_view = "selfPlace", spec = "`surface/03 §4`")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn sub_string(self, start: isize, len: isize) -> String ! StrError
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn push_str(mut self, s: str)
     ensures self.len() == old(self.len()) + s.len()
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn clear(mut self)
     ensures self.len() == 0
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn len(self) -> isize
     ensures result >= 0
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn hash(self) -> u64
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn get_literal(self) -> literal?
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn create_literal(self) -> literal ! StrError
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn eq(self, other: String) -> bool
+  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
 }
 
-@builtin(view, ownership = "View", layout = "fields")
+@builtin(view, ownership = "View", layout = "fields", spec = "`core/01 §3.3`, `core/03`", doc = "借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`）")
 pub struct str {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl str {
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn len(self) -> isize
     ensures result >= 0
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn hash(self) -> u64
-  @builtin(builtin_fn, ret_view = "selfIn")
+  @builtin(builtin_fn, ret_view = "selfIn", spec = "`surface/03 §4`")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn get_literal(self) -> literal?
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn create_literal(self) -> literal ! StrError
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
+  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn eq(self, other: str) -> bool
-  @builtin(builtin_fn, ret_view = "selfIn")
+  @builtin(builtin_fn, ret_view = "selfIn", spec = "`surface/03 §4`")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
+  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
 }
 
-@builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
+@builtin(literal_str, ownership = "TrivialCopy", layout = "fields", spec = "`core/01 §3.1`", doc = "静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`）")
 pub struct literal {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl literal {
+  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn enable_dynamic_pool()
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn len(self) -> isize
     ensures result >= 0
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn hash(self) -> u64
+  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
 }

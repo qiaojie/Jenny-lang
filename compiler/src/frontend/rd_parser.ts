@@ -1567,7 +1567,7 @@ function validateBuiltinCommonMeta(k: string, v: string): string | null | undefi
   if (k === "stage") {
     return v === "mvp" || v === "vnext" ? null : `非法 stage 值 "${v}"（仅限 "mvp" | "vnext"）`;
   }
-  if (k === "since" || k === "spec") {
+  if (k === "since" || k === "spec" || k === "doc" || k === "layout_note") {
     return v.length > 0 ? null : `\`${k}\` 值不能为空`;
   }
   return undefined;
