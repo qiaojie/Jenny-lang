@@ -1,0 +1,3 @@
+module case
+impl V { pub fn h(self) -> i64 { return self.x } }
+pub fn good() -> i64 { return 1 }

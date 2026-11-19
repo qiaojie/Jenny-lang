@@ -1,0 +1,3 @@
+module case
+error Err { Bad(i64) = "other text" }
+pub fn good() -> i64 { return 1 }

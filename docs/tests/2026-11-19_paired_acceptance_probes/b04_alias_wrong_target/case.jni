@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+import case.a.{L1}
+pub fn f(x: L1) -> i64
+pub fn good() -> i64
+```

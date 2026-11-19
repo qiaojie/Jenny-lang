@@ -1,0 +1,7 @@
+module case
+impl<T> G<T> { pub fn get(self) -> T { return self.v } }
+pub fn good() -> i64 {
+  val g: G<i64> = G<i64> { v: 42 }
+  assert(g.get() == 42)
+  return g.get()
+}

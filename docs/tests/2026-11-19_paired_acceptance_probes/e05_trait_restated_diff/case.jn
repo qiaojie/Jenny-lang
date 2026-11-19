@@ -1,0 +1,4 @@
+module case
+trait Tr { fn t(self) -> bool }
+impl Tr for K { fn t(self) -> i64 { return self.k } }
+pub fn good() -> i64 { return 1 }

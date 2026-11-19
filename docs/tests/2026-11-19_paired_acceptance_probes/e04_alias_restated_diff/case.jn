@@ -1,0 +1,6 @@
+module case
+type H = B1
+pub fn good() -> i64 {
+  val h: H = A1 { x: 42 }
+  return h.x
+}

@@ -1,0 +1,7 @@
+module case
+impl V { @operator("+") fn add(self, o: V) -> V { return V { x: self.x + o.x } } }
+pub fn good() -> i64 {
+  val c: V = V { x: 40 } + V { x: 2 }
+  assert(c.x == 42)
+  return c.x
+}

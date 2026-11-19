@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub error Err { Bad(i64) = "bad thing" }
+pub fn good() -> i64
+```

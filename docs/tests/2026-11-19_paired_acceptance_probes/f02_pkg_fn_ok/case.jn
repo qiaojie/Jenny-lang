@@ -1,0 +1,3 @@
+module case
+pkg fn helper() -> i64 { return 42 }
+pub fn good() -> i64 { return helper() }

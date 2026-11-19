@@ -1,0 +1,4 @@
+module case
+import case.a.{Foo}
+pub struct Foo { pub x: i64 }
+pub fn f(x: Foo) -> i64 { return x.x }

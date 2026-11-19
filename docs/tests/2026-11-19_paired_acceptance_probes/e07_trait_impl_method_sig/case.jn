@@ -1,0 +1,3 @@
+module case
+impl Tr for K { fn t(mut self) -> i64 { return self.k } }
+pub fn good() -> i64 { return 1 }

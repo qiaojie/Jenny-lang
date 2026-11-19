@@ -1,0 +1,10 @@
+module case
+impl W<bool> { pub fn f(self) -> i64 { if self.v { return 1 } else { return 0 } } }
+impl W<i64> { pub fn f(self) -> i64 { return self.v } }
+pub fn good() -> i64 {
+  val a: W<i64> = W<i64> { v: 41 }
+  val b: W<bool> = W<bool> { v: true }
+  val r: i64 = a.f() + b.f()
+  assert(r == 42)
+  return r
+}

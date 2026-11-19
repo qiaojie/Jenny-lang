@@ -1,0 +1,13 @@
+module case
+struct Tmp { y: i64 }
+impl V {
+  pub fn g(self) -> i64 { return self.dbl() + 0 }
+  fn dbl(self) -> i64 { return self.x * 2 }
+}
+fn helper(t: Tmp) -> i64 { return t.y }
+pub fn good() -> i64 {
+  val v: V = V { x: 20 }
+  val r: i64 = v.g() + helper(Tmp { y: 2 })
+  assert(r == 42)
+  return r
+}

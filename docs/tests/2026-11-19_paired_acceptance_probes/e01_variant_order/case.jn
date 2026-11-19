@@ -1,0 +1,3 @@
+module case
+enum E { B, A(i64) }
+pub fn good() -> i64 { return 1 }

@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub struct S<T> { pub n: T }
+pub fn good() -> i64
+```

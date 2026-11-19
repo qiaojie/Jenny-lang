@@ -1,0 +1,3 @@
+module case
+@safe("only reads")
+pub fn good() -> i64 { return 1 }

@@ -1,0 +1,3 @@
+module case
+struct S { pkg n: i64 }
+pub fn good() -> i64 { return 1 }

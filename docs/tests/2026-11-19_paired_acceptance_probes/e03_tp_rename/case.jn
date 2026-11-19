@@ -1,0 +1,6 @@
+module case
+struct S<U> { pub n: U }
+pub fn good() -> i64 {
+  val s: S<i64> = S<i64> { n: 42 }
+  return s.n
+}

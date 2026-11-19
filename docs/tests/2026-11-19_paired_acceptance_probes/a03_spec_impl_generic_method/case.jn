@@ -1,0 +1,9 @@
+module case
+impl W<i64> { pub fn add<U: Tr>(self, u: U) -> i64 { return self.v + u.n() } }
+impl Tr for K { fn n(self) -> i64 { return self.k } }
+pub fn good() -> i64 {
+  val w: W<i64> = W<i64> { v: 40 }
+  val r: i64 = w.add(K { k: 2 })
+  assert(r == 42)
+  return r
+}

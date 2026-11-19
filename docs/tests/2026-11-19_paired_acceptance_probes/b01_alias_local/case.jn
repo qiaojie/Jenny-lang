@@ -1,0 +1,6 @@
+module case
+pub fn f(h: S) -> i64 { return h.x }
+pub fn good() -> i64 {
+  assert(f(S { x: 42 }) == 42)
+  return 42
+}

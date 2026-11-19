@@ -1,0 +1,3 @@
+module case
+pub fn f(x: Vec<u8>) -> i64 { return x.len() }
+pub fn good() -> i64 { return 1 }

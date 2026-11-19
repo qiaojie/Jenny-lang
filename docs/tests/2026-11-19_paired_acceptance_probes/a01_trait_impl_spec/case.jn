@@ -1,0 +1,9 @@
+module case
+impl Tr for W<i64> { fn t(self) -> i64 { return self.v * 2 } }
+fn use_tr<U: Tr>(u: U) -> i64 { return u.t() }
+pub fn good() -> i64 {
+  val w: W<i64> = W<i64> { v: 21 }
+  val r: i64 = use_tr(w)
+  assert(r == 42)
+  return r
+}

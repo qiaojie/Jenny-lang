@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+pub struct V { pub x: i64 }
+impl V { pub fn g(self) -> i64 }
+pub fn good() -> i64
+```
