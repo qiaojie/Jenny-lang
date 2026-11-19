@@ -975,6 +975,9 @@ export class Parser {
                 this.next();
                 bounds.push(this.parseTypeName());
               }
+              if (this.at("|")) {
+                this.error("`+` 约束组合后不能再接 `|`；请将类型并集写在 `+` 之前，如 `i32 | i64 + Hash`", this.peek().span);
+              }
             }
           } else if (first.kind === "TypeName") {
             bounds = [first];
@@ -982,7 +985,13 @@ export class Parser {
               this.next();
               bounds.push(this.parseTypeName());
             }
+            if (this.at("|")) {
+              this.error("`+` 约束组合后不能再接 `|`；请将类型并集写在 `+` 之前，如 `i32 | i64 + Hash`", this.peek().span);
+            }
           } else {
+            if (this.at("+")) {
+              this.error("`+` 约束组合的每一项必须是 trait、类型集别名或约束别名名", first.span);
+            }
             unionBounds = [first];
           }
         }

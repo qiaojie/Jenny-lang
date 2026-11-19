@@ -1,0 +1,13 @@
+// case: E0115-N4
+// spec: P-32 #8A：配对模块 .jn 声明未在 .jni 出现的 pub type EH = Eq + Hash 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+
+module case
+
+pub type EH = Eq + Hash
+
+pub fn f() -> i64 {
+  return 1
+}

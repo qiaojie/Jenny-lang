@@ -531,7 +531,11 @@ function printTypeParams(tps: readonly TypeParam[]): string {
   return `<${tps
     .map((tp) => {
       if (tp.isConst && tp.constType) return `const ${tp.name}: ${printTypeName(tp.constType)}`;
-      if (tp.unionBounds && tp.unionBounds.length > 0) return `${tp.name}: ${tp.unionBounds.map(printType).join(" | ")}`;
+      if (tp.unionBounds && tp.unionBounds.length > 0) {
+        const u = tp.unionBounds.map(printType).join(" | ");
+        const b = tp.bounds && tp.bounds.length > 0 ? ` + ${tp.bounds.map(printTypeName).join(" + ")}` : "";
+        return `${tp.name}: ${u}${b}`;
+      }
       return `${tp.name}${tp.bounds !== null ? `: ${tp.bounds.map(printTypeName).join(" + ")}` : ""}`;
     })
     .join(", ")}>`;
@@ -641,8 +645,12 @@ function printTopDecl(d: TopDecl, ind: string): string {
       return printFnDecl(d, ind);
     case "ConstDecl":
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}const ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
-    case "TypeAliasDecl":
-      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}type ${d.name}${printTypeParams(d.typeParams)} = ${d.targets.map(printType).join(" | ")}`;
+    case "TypeAliasDecl": {
+      const parts: string[] = [];
+      if (d.targets.length > 0) parts.push(d.targets.map(printType).join(" | "));
+      if (d.boundTargets && d.boundTargets.length > 0) parts.push(d.boundTargets.map(printTypeName).join(" + "));
+      return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}type ${d.name}${printTypeParams(d.typeParams)} = ${parts.join(" + ")}`;
+    }
     case "StaticDecl":
       return `${ind}${printAttrs(d.attrs)}${printVis(d.vis)}static ${d.name}: ${printType(d.type)} = ${printExpr(d.value, 0, ind)}`;
     case "SpinFnDecl":

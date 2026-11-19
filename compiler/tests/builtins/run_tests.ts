@@ -28,8 +28,10 @@ import { checkModule } from "../../src/sema/check.ts";
 import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/sema/type_id.ts";
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
-import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType } from "../../src/verify/predicates.ts";
+import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/verify/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
+import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/verify/bound_alias.ts";
+import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
@@ -1395,6 +1397,92 @@ test("P31-2 T27（#19 + D227）：内建 @operator / builtin_op 无名化、按 
       rmSync(f, { force: true });
     }
   }
+});
+
+test("P32-1 T28（跨子系统集成 + r2_05 segArgs 保留）：type CopyHash = TrivialCopy + Hash + Eq 穿透 predicates / borrow_cfg / decl_check / gen+jrt / effect_inferencer", () => {
+  // 1) predicates + borrow_cfg + decl_check + gen + jrt：type CopyHash = TrivialCopy + Hash + Eq
+  const src = [
+    `type CopyHash = TrivialCopy + Hash + Eq`,
+    `fn dup_hash<T: CopyHash>(x: T) -> bool {`,
+    `  val y: T = x`,
+    `  val z: T = x`,
+    `  return y == z && y.hash() == z.hash()`,
+    `}`,
+    `fn good() -> i64 {`,
+    `  assert(dup_hash<i64>(42))`,
+    `  return 1`,
+    `}`,
+  ].join("\n");
+  const { tokens } = lex(src, "p32_t28.jn");
+  const parsed = coreOf(parseTokens(tokens, "p32_t28.jn").file);
+  const idx = buildIndex([parsed]);
+  const dupFn = parsed.items.find((it) => it.kind === "FnDecl" && it.name === "dup_hash")!;
+  assert.equal(dupFn.kind, "FnDecl");
+  const predIx = withTypeParams(baseIndex(idx), dupFn.typeParams);
+  assert.equal(
+    trivialCopyType(predIx, { kind: "TypeName", path: ["T"], segArgs: [[]], span: dupFn.span }),
+    "yes",
+    "predicates 必须识别经约束别名展开后的 TrivialCopy",
+  );
+
+  // 端到端 check（含 borrow_cfg / ownership_checker）与 jrt run
+  const tmpFile = join(tmpdir(), `jenny-p32-t28-${Date.now()}.jn`);
+  try {
+    writeFileSync(tmpFile, src);
+    const rCheck = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", tmpFile], { encoding: "utf8" });
+    assert.equal(rCheck.status, 0, `T28 check 失败：${rCheck.stdout}\n${rCheck.stderr}`);
+    const rRun = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "run", "--fn", "good", tmpFile], { encoding: "utf8" });
+    assert.equal(rRun.status, 0, `T28 run 失败：${rRun.stdout}\n${rRun.stderr}`);
+  } finally {
+    rmSync(tmpFile, { force: true });
+  }
+
+  // 2) effect_inferencer：经约束别名传入的 trait 方法与类型集候选均能正确传播 IO 效果
+  const dir = mkdtempSync(join(tmpdir(), "jenny-p32-t28-eff-"));
+  try {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "eff_p32"\nallow_effects = []\n`);
+    const entry = join(dir, "main.jn");
+    writeFileSync(
+      entry,
+      [
+        `import std.io`,
+        `pub trait Worker { fn work(self) -> i64 }`,
+        `pub type WorkEq = Worker + Eq`,
+        `pub struct IoW { v: i64 }`,
+        `impl Worker for IoW {`,
+        `  pub fn work(self) -> i64 { io.println("hi"); return self.v }`,
+        `}`,
+        `pub fn run_work<T: WorkEq>(w: T) -> i64 { return w.work() }`,
+        `pub fn entry_io(w: IoW) -> i64 { return run_work(w) }`,
+      ].join("\n"),
+    );
+    const pkg = loadPackage(entry);
+    const rep = inferEffects(pkg);
+    const byName = new Map<string, Set<string>>();
+    for (const [fn, set] of rep.sets) byName.set(fn.name, set);
+    assert.deepEqual([...(byName.get("entry_io") ?? [])], ["IO"], "effect_inferencer 应经约束别名传播 IO 效果");
+    assert.ok(rep.diags.some((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 3) r2_05 segArgs 保留断言（核对第 5 条）：展开泛型 trait 约束别名时不丢 segArgs
+  const segSrc = [
+    `trait Tag<U> { fn tag(self) -> U }`,
+    `type TaggedEq = Tag<i64> + Eq`,
+    `fn use_tag<T: TaggedEq>(x: T) -> i64 { return 0 }`,
+  ].join("\n");
+  const segCore = coreOf(parseTokens(lex(segSrc, "p32_seg.jn").tokens, "p32_seg.jn").file);
+  const segCtx = buildBoundAliasContextFromFiles([segCore]);
+  const useFn = segCore.items.find((it) => it.kind === "FnDecl" && it.name === "use_tag")!;
+  assert.equal(useFn.kind, "FnDecl");
+  const exp = expandTypeParamConstraints(useFn.typeParams[0]!, segCtx);
+  const tagBound = exp.traits.find((tr) => tr.node.path[tr.node.path.length - 1] === "Tag");
+  assert.ok(tagBound !== undefined, "展开结果应包含 Tag");
+  const tagArgs = tagBound.node.segArgs[tagBound.node.path.length - 1] ?? [];
+  assert.equal(tagArgs.length, 1, "展开泛型 trait 约束别名不得丢弃 segArgs");
+  assert.equal(tagArgs[0]?.kind, "TypeName");
+  assert.equal((tagArgs[0] as { path: readonly string[] }).path[0], "i64");
 });
 
 console.log(`\n${passed} passed (builtins)`);

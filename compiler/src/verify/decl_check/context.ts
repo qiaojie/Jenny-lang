@@ -453,6 +453,7 @@ export interface FnCtx {
   readonly nullableRet?: "yes" | "no" | "unknown";
   readonly typeParams: ReadonlyMap<string, ReadonlySet<string>>;
   readonly typeParamSets: ReadonlyMap<string, CandSet>;
+  readonly typeParamAliases?: ReadonlyMap<string, readonly string[]>;
   readonly constParams: ReadonlyMap<string, TypeExpr>;
   /** `impl … for S` 里的 `Self` 就是 `S`：字面量进 `Self` 位置按它判；trait 默认方法里 `Self` 是形参（在 `typeParams` 里），其余为 null */
   readonly selfImpl?: TypeExpr | null;

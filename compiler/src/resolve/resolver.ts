@@ -879,6 +879,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         const inner: Scope[] = [...stack, { names: new Map() }];
         bindTypeParams(inner, d.typeParams);
         for (const t of d.targets) walkType(inner, t);
+        for (const bt of d.boundTargets ?? []) checkTypeName(inner, bt);
         return;
       }
       default:

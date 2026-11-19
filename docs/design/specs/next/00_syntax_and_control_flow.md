@@ -238,7 +238,10 @@
 ### 2.4 `const`、`type`、`static` 声明与属性（2026-10-25 G3 / G4；2026-11-01 `P-17` 落地）
 
 - **`const`（编译期常量）**：`[属性] [可见性] const 名: 类型 = 编译期常量表达式`。允许出现在模块顶层、`struct` 体内与 `impl` 块内；类型标注 `: T` 与机器可读初值 `= Expr` 在所有位置（含 `library/builtin/*.jni`）一律必写，初值须满足 CTFE 子集（循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`，非常量表达式或整数常量除零/溢出报 `E0344_NON_CONST_EXPR`）。
-- **`type`（顶层类型别名与类型集别名）**：`[属性] [可见性] type 名[<泛型形参>] = TypeExpr { "|" TypeExpr }`。递归展开后不含 `|` 的为普通透明类型别名（`ValueTypeAlias`，含 `isize`/`usize` 平台字长透明别名），可用于任何类型位置；递归展开后含 `|` 的为类型集别名（`TypeSetAlias`，如 `SignedInt`、`Numeric`），仅允许出现在泛型约束 `<T: ...>` 或另一 `type` 右侧（误用于值类型位置报 `E0343_TYPE_SET_IN_VALUE_POSITION`，循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`）。
+- **`type`（顶层值类型别名、类型集别名与 Trait 约束别名，2026-11-20 `P-32` 落地）**：`[属性] [可见性] type 名[<泛型形参>] = ( TypeParamConstraint | TypeExpr )`。文法上 `TypeParamConstraint` 与 `TypeExpr` 在单名形式（如 `type E = Eq`、`type MyInt = SignedInt`）上重叠，**右侧属于哪一类按名字解析与递归分类结果判定，文法不区分**：
+  1. **`ValueTypeAlias`（普通透明值类型别名）**：递归展开后既非类型集也非约束别名（含 `isize`/`usize` 平台字长透明别名），可用于任何值类型位置，允许带 `<泛型形参>`；
+  2. **`TypeSetAlias`（类型集别名）**：语法上带 `|` 且无 `+`，或单目标递归指向另一 `TypeSetAlias`（如 `SignedInt`、`Numeric`、`type MyInt = SignedInt`），不允许带泛型形参（`E0343`），仅允许用于泛型约束 `<T: ...>`、关联类型约束或另一 `type` 右侧（误用于值位 / `dyn` / `impl` / 类型查询报 `E0343_TYPE_SET_IN_VALUE_POSITION`）；
+  3. **`BoundAlias`（Trait 约束别名，P-32）**：语法上带 `+`（含 2B 允许的 `TypeUnionBound + TraitBounds`，`|` 紧于 `+`；禁止反向混写 `Tr + A | B` 与非 `TypePath` 接 `+`，报 `E0105`），或单目标递归指向 trait 或另一 `BoundAlias`（3A，如 `type E = Eq`、`type Key = EH`），不允许带泛型形参（4A，声明处报 `E0343`），循环依赖报 `E0342_CYCLIC_TYPE_OR_CONST`，完整语义见 [next/01 §1.1](./01_traits_and_generics.md)。
 - **`static`（运行期静态存储槽 / 局部存储键描述符）**：`[属性] [可见性] static 名: 类型 = 初始化式`。`static` 是上下文关键字（只在顶层声明开头生效），类型标注与初始化式都必写，绑定不可重赋值。不带 `@tls` 的全局 `static` 只允许 `shared(mode) T`、`FiberLocal<T>` 或 `ThreadLocal<T>`（其中 `ThreadLocal<T>` 须满足 `¬DomainBound(T)`，违者报 `E0713`）；`@tls static` 为 `JnGcHeapDomain` 域局部存储槽（[next/02 §5.2 & §7.2](./02_concurrency_and_fiber.md)）。编译期常量一律使用 `const`，不再由 `static` 兼任。
 - **属性**：`@名字` 或 `@名字(参数, …)`（支持键值属性参数 `key = val`），可附着于函数、结构体、枚举、错误类型、特征、类型别名、`const` 与 `static` 声明之前。文法只定外形；**有哪些属性、能附着在哪里、参数是什么，以 [next/09 属性登记表](./09_attributes_registry.md) 为单一真值源**，各属性的语义写在其所属专卷。未登记的属性名、放错位置或参数不符报 `E0112_UNKNOWN_ATTRIBUTE`。`@spin` 是保留名，走自己的产生式（§3.6、附录 A.7）。
 
@@ -573,7 +576,7 @@ IdentList       = Ident , { "," , Ident } ;
 TopLevelDecl    = ErrorDecl | EnumDecl | StructDecl | TraitDecl | ImplDecl
                 | FnDecl | ConstDecl | TypeAliasDecl | StaticDecl | SpinDecl ;
 ConstDecl       = [ AttributeList ] , [ Visibility ] , "const" , Ident , ":" , TypeExpr , "=" , Expr ;   (* 编译期常量声明；类型与机器可读初值必写，§2.4 *)
-TypeAliasDecl   = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , TypeExpr , { "|" , TypeExpr } ;   (* 顶层类型别名与类型集别名，§2.4 *)
+TypeAliasDecl   = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , ( TypeParamConstraint | TypeExpr ) ;   (* 顶层值类型别名、类型集别名与 Trait 约束别名，右侧归类按名字解析与递归分类判定，§2.4 / P-32 *)
 StaticDecl      = [ AttributeList ] , [ Visibility ] , "static" , Ident , ":" , TypeExpr , "=" , Expr ;   (* static 为上下文关键字；类型与初始化式必写，§2.4 *)
 AttributeList   = Attribute , { Attribute } ;
 Attribute       = "@" , Ident , [ "(" , [ AttrArg , { "," , AttrArg } ] , ")" ] ;   (* 属性名、附着位置与参数由 next/09 属性登记表登记；spin 为保留名，走 SpinDecl / SpinExpr *)
@@ -625,7 +628,7 @@ TypeParams      = "<" , GenericParam , { "," , GenericParam } , ">" ;
 GenericParam    = ConstGenericParam | TypeParam ;
 ConstGenericParam = "const" , Ident , ":" , TypePath ;   (* 仅限共 12 个允许的离散值类型/别名：i8..u64、isize/usize、bool、char，P-17 §2.5 *)
 TypeParam       = Ident , [ ":" , TypeParamConstraint ] ;
-TypeParamConstraint = TypeUnionBound | TraitBounds ;
+TypeParamConstraint = TypeUnionBound , [ "+" , TraitBounds ] | TraitBounds ;   (* P-32 #2B / D225：| 紧于 +，先并集再按 trait 过滤；禁止 Tr + A | B *)
 TraitBounds     = TypePath , { "+" , TypePath } ;
 TypeUnionBound  = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;
 TypeExpr        = BaseType , [ "?" ] ;

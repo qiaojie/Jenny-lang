@@ -50,6 +50,20 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
 
 **接收者与参数三态**：trait 方法签名与本卷全部示例遵守 MVP 参数三态铁律——默认只读借用（无 `&T`）、`mut` 原地修改、`own` 所有权移交；接收者只标意图、不标存储域（方法只挂在值类型 `T` 上，调用点自动脱壳一层的完整规则见 [core/02 §2.5](../core/02_ownership_and_borrowing.md)，回归时零新增语法）。
 
+#### 1.1.1 Trait 约束别名（`BoundAlias`，2026-11-20 `P-32` 落地）
+
+用户代码不开放超 trait（P-31 `#18`）；为避免在多个泛型签名中重复书写长约束组合（如 `Eq + Hash`、`Int + Hash`），`type` 声明支持 **Trait 约束别名（`BoundAlias`）**：
+
+1. **合法展开位置（共 8 类）**：① 泛型函数/方法/trait 方法形参约束；② 泛型 `struct` 形参约束；③ 泛型 `enum` 形参约束；④ `impl` 形参约束；⑤ 泛型 `trait` 形参约束；⑥ 泛型**值类型别名**形参约束；⑦ `trait` 关联类型约束（`AssocTypeDecl`）；⑧ 另一条 `type` 约束别名的右侧。`|` 类型并集分支内禁止出现约束别名或 trait（报 **`E0343`**）。
+2. **展开算法与循环检测**：约束别名按依赖图递归展开为规范形 `(candSet, traitSet)`（保留完整 `TypeName` 的声明身份键与 `segArgs`，不丢泛型实参；按 `BASE_BUILTIN_INDEX.traitSupertraits` 做内建超 trait 闭包，目前仅 `Ord: Eq`；幂等、交换、按声明身份键确定性排序）；直接/间接/跨类循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**。
+3. **允许与禁止的成员**：允许用户 trait、内建协议 trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）、内建标记 trait（`TrivialCopy`/`SharedValue`/`Send`/`Sync`，透传至借用与谓词子系统）、类型集别名（求交并按 trait 逐候选过滤）、已写全实参的泛型 trait；禁止未给实参的裸泛型 trait（报 **`E0346`**）、具体值类型或 `ValueTypeAlias` 参与 `+`（报 **`E0343`**）。
+4. **单成员合法（#3A）与禁类型形参（#4A）**：单目标指向 trait 或另一约束别名（如 `type E = Eq`、`type Key = EH`）合法，归类为 `BoundAlias`；凡归类为 `BoundAlias` 的声明不得带 `<泛型形参>`（声明处报 **`E0343`**），普通泛型值类型别名的形参可受无参约束别名约束。
+5. **混写规则（#2B / `D225`）**：约束位与 `type` 右侧同口径允许 `TypeUnionBound + TraitBounds`（`|` 紧于 `+`，先并集再按 trait 过滤），禁止反向混写 `Tr + A | B` 与非 `TypePath` 接 `+`（报 **`E0105`**）。
+6. **禁止位置（#5A）**：约束别名（含单成员）用于值类型位置（形参、返回、字段、`val`/`var`、`Vec<EH>`、数组/切片/可空/元组/引用内层、`as`/`try_as`、构造头、错误通道、关联宿主）、特征对象位置（`dyn EH` / `heap dyn EH`）、编译期类型查询（`sizeof`/`alignof`/`typeid`，不级联 `E0340`）、固有 `impl`、trait `impl` 的 `for` 目标及 `delegate` 目标，一律报 **`E0343`**；作为 `impl` 的 trait 目标（`impl EH for S`、`impl E for S`）报 **`E0511`**（不叠报 `E0343`；类型集别名 `impl Int for S` 维持 `E0343`）。
+7. **声明处空集（#6A）**：约束别名展开后 `candSet` 经求交与 trait 过滤为空（如 `SignedInt + UnsignedInt`、`Float + Eq`）时，在 `type` 声明处即报 **`E0515`**（使用处不重复级联）；别名本身非空而在泛型形参处叠加后为空的，在泛型形参处报 **`E0515`**。
+8. **模块与可见性（#7B）**：三级可见性与导入/重导出同其他 `type` 声明，跨模块同名异源按声明身份键区分；配对模块靠 `.jni` 天然隔离（私有成员报 `E0347`），不为约束别名单开可见性特例。
+9. **诊断显示（#9A）**：实例化不满足（`E0515`）、定义处缺方法/算符（`E0339`）、空集（`E0515`）与禁止位置（`E0343`/`E0511`）同时指明具体缺失/违例的约束与来源别名及其展开形。
+
 ### 1.2 自动合成基础能力（免 `@derive` 样板）、全语言运算符分类与 `@operator` 注解（2026-10-31 `S1.4c-2` / `P-15` & `S1.4c-3` / `P-03`）
 
 站在 Token 经济学（消灭无脑样板代码）视角下，Jenny 彻底废除传统语言中满屏的 `@derive(Eq, PartialEq, Hash, Debug, Clone)` 噪音，并将全语言 [14 级运算符](./00_syntax_and_control_flow.md) 统一收口于四类确定性机制：
@@ -188,7 +202,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 | (c) | 目标不得含关联类型投影（`impl<T: It> W<T.Item>`），因为无法反解 `T` |
 | (d) | 目标不得是裸 `impl` 形参（`impl<T> Tr for T`） |
 | (e) | 泛型类型头不得裸写（`impl W`），要写 `impl<T> W<T>` |
-| (f) | 类型别名先展开，常量实参先按 §3.3 第 4 条求值；类型集别名照旧报 `E0343` |
+| (f) | 类型别名先展开，常量实参先按 §3.3 第 4 条求值；类型集别名与约束别名作固有 `impl` 或 `for` 目标照旧报 `E0343`（`impl <约束别名> for S` 报 `E0511`，P-32 #5A） |
 | (g) | 允许具体实参、部分特化、换序、嵌套、数组目标和非线性目标（`impl<T> Pr<T, T>`） |
 | (h) | 【vNext，P-20 `P20-R9`】引用构造器类型（`heap` / `gc` / `gc(weak)` / `arena` / `handle` / `handle(own)` / `borrow` / `borrow(mut)` / `shared` / `raw`）不得作固有 `impl` 或 trait `impl` 的目标，违者报 `E0516`；方法只声明在名义类型（或本条之外的内建类型）上，对引用构造器的调用点自动脱壳见 core/02 §2.5（句柄不脱壳，须先取 guard） |
 

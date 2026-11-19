@@ -27,6 +27,11 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
       return;
     }
+    const baHost = dc.in.idx.boundAliases.get(hostName0);
+    if (baHost !== undefined) {
+      diag(dc, E0343, `约束别名 \`${hostName0}\`（展开为 \`${baHost.display}\`）仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
+      return;
+    }
     const host = resolveNominalHost(dc, hostName0);
     if (dc.state.ctx.typeParams.has(host)) {
       const cands = dc.state.ctx.typeParamSets.get(host);
@@ -40,7 +45,9 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         return;
       }
       if (!hasUnresolvedTraitBound(dc, host) && findTraitBoundMethod(dc, host, c.name, true) === null) {
-          diag(dc, E0339, `类型形参 \`${host}\` 的 Trait 约束未声明关联函数 \`${c.name}\``, c.span);
+        const aliasList = dc.state.ctx.typeParamAliases?.get(host);
+        const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
+        diag(dc, E0339, `类型形参 \`${host}\` 的 Trait 约束${aliasNote}未声明关联函数 \`${c.name}\``, c.span);
       }
       return;
     }
@@ -145,7 +152,9 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         return;
       }
       if (!hasUnresolvedTraitBound(dc, tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(dc, tname, c.name, false) === null) {
-          diag(dc, E0339, `类型形参 \`${tname}\` 的 Trait 约束未声明方法 \`${c.name}\``, c.span);
+        const aliasList = dc.state.ctx.typeParamAliases?.get(tname);
+        const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
+        diag(dc, E0339, `类型形参 \`${tname}\` 的 Trait 约束${aliasNote}未声明方法 \`${c.name}\``, c.span);
       }
       return;
     }
@@ -205,6 +214,11 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
     if (e.kind === "FieldExpr" && hostName0 !== null && !(e.target.kind === "IdentExpr" && (env.has(e.target.name) || dc.in.idx.constDecls.has(identName(e.target)) || dc.state.ctx.constParams.has(e.target.name)))) {
     if (dc.in.idx.typeSets.has(hostName0)) {
         diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
+      return;
+    }
+    const baConstHost = dc.in.idx.boundAliases.get(hostName0);
+    if (baConstHost !== undefined) {
+      diag(dc, E0343, `约束别名 \`${hostName0}\`（展开为 \`${baConstHost.display}\`）仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
       return;
     }
     const host = resolveNominalHost(dc, hostName0);

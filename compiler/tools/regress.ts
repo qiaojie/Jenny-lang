@@ -162,6 +162,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E37", "模块级状态登记守卫", () => simple(["tools/state_guard.ts"])],
   ["E38", "检查耗时守卫", () => simple(["tools/check_perf_guard.ts"])],
   ["E39", "算符 / 方法成对同构矩阵", () => simple(["tools/op_method_parity.ts"])],
+  ["E40", "约束展开唯一入口守卫", () => simple(["tools/bound_entry_guard.ts"])],
 ];
 
 // ---------------------------------------------------------------------------

@@ -5,9 +5,11 @@ import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.t
 import { displayName, identName, nomName, unameOfKey } from "../type_names.ts";
 import { isViewType } from "../predicates.ts";
 import { containsBrand, evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
-import { E0344, E0342, E0343 } from "./codes.ts";
+import { E0344, E0342, E0343, E0346 } from "./codes.ts";
+import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
+import { aliasBoundTargetsOf } from "../bound_alias.ts";
 import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
-import { expandTypeAlias, type ConstVal, diag, effect, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
 
 export const isValidConstType = (dc: DeclCheckCtx, t0: TypeExpr | null): boolean => {
   const t = expandTypeAlias(dc, t0);
@@ -665,7 +667,7 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
 }
 
 export function checkAliasCycles(dc: DeclCheckCtx): void {
-  // --- P-17：type 别名循环检测（E0342）与分支合法性检查（E0343） ---
+  // --- P-17 + P-32：type 别名循环检测（E0342）与成员/形参合法性检查（E0343 / E0346） ---
   {
     const collectRefAliases = (t: TypeExpr, acc: Set<string>): void => {
       if (t.kind === "TypeName" && dc.in.idx.rawTypeAliases.has(nomName(t))) acc.add(nomName(t));
@@ -676,6 +678,7 @@ export function checkAliasCycles(dc: DeclCheckCtx): void {
       if (decl === undefined) return false;
       const nexts = new Set<string>();
       for (const ut of decl.targets) collectRefAliases(ut, nexts);
+      for (const bt of aliasBoundTargetsOf(decl)) collectRefAliases(bt, nexts);
       for (const nx of nexts) {
         if (nx === start) return true;
         if (!visited.has(nx)) {
@@ -687,11 +690,57 @@ export function checkAliasCycles(dc: DeclCheckCtx): void {
     };
     for (const d of dc.in.file.items) {
       if (d.kind === "TypeAliasDecl") {
-        if (hasAliasCycle(uOf(dc, d.name), uOf(dc, d.name), new Set())) {
+        const uk = uOf(dc, d.name);
+        if (hasAliasCycle(uk, uk, new Set())) {
           diag(dc, E0342, `\`type ${d.name}\` 的别名展开图存在循环引用`, d.span);
         }
-        if (d.targets.length > 1 && d.typeParams.length > 0) {
-          diag(dc, E0343, `类型集别名 \`type ${d.name}\` 不允许带泛型形参`, d.span);
+        const ba = dc.in.idx.boundAliases.get(uk);
+        if (ba !== undefined) {
+          if (d.typeParams.length > 0) {
+            diag(dc, E0343, `约束别名 \`type ${d.name}\` 不允许带泛型形参`, d.span);
+          }
+          for (const bad of ba.invalidUnionBoundItems) {
+            diag(dc, E0343, `类型并集 \`|\` 中禁止出现 trait 或约束别名 \`${showType(dc, bad)}\``, bad.span);
+          }
+          for (const bad of ba.invalidConcrete) {
+            if (!errReportedAt(dc, bad.span)) {
+              diag(
+                dc,
+                E0343,
+                `\`${bad.path.join(".")}\` 不是 trait、类型集别名或约束别名，不能参与 \`+\` 约束组合；具体类型请改用 \`|\` 类型集别名`,
+                bad.span,
+              );
+            }
+          }
+          for (const raw of ba.rawBoundItems) {
+            const tr = dc.in.idx.traits.get(nomName(raw));
+            if (tr !== undefined && tr.typeParams.length > 0) {
+              const got = raw.segArgs[raw.path.length - 1]?.length ?? 0;
+              if (got !== tr.typeParams.length) {
+                diag(
+                  dc,
+                  E0346,
+                  `泛型 trait \`${raw.path.join(".")}\` 需要 ${tr.typeParams.length} 个类型实参，实际传入 ${got} 个`,
+                  raw.span,
+                );
+              }
+            }
+          }
+        } else {
+          if (d.targets.length > 1 && d.typeParams.length > 0) {
+            diag(dc, E0343, `类型集别名 \`type ${d.name}\` 不允许带泛型形参`, d.span);
+          }
+          // P-32 规则 1：纯 `|` 类型集并集中禁止出现 trait 或约束别名
+          if (d.targets.length > 1) {
+            for (const ut of d.targets) {
+              if (ut.kind === "TypeName") {
+                const utk = nomName(ut);
+                if (dc.in.idx.traits.has(utk) || AUTO_MARKER_TRAITS.has(utk) || dc.in.idx.boundAliases.has(utk)) {
+                  diag(dc, E0343, `类型并集 \`|\` 中禁止出现 trait 或约束别名 \`${ut.path.join(".")}\``, ut.span);
+                }
+              }
+            }
+          }
         }
       }
     }

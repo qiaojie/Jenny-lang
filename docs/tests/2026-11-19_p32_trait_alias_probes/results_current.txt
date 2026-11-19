@@ -1,4 +1,4 @@
-# P-32 现状实测结果（baseline=85314a12, node=v26.12.1, total=55）
+# P-32 现状实测结果（baseline=86089313, node=v26.12.1, total=55）
 
 [c01_ctrl_inline_plus] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [c02_ctrl_typeset_forbidden] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=5) | jrt=—
@@ -7,124 +7,119 @@
     [E0343_TYPE_SET_IN_VALUE_POSITION] 类型集别名 `Int` 仅允许用于泛型约束位 `<T: Int>`，禁止直接用作值类型
     [E0343_TYPE_SET_IN_VALUE_POSITION] 类型集别名 `Int` 仅允许用于泛型约束位 `<T: Int>`，禁止直接用作值类型
     [E0343_TYPE_SET_IN_VALUE_POSITION] 类型集别名 `Int` 仅允许用于泛型约束位 `<T: Int>`，禁止直接用作值类型
-[c03_ctrl_assoc_bound_inline] check=PASS codes=[(none)] (n=0) | jrt=—
+[c03_ctrl_assoc_bound_inline] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=1) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `impl Store for BadStore` 的关联类型 `Key = f64` 不满足约束 `Eq`
 [c04_ctrl_generic_trait_inline] check=FAIL(1) codes=[E0511_IMPL_TRAIT_METHOD_MISSING] (n=1) | jrt=SKIP (check 未通过)
     [E0511_IMPL_TRAIT_METHOD_MISSING] `impl Tag for Item` 未满足 trait 方法 `tag`（缺失或签名不符）
 [c05_ctrl_inline_marker] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [c06_ctrl_inline_typeset_trait] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
-[c07_ctrl_raw_trait_in_val] check=FAIL(1) codes=[E0340_INVALID_TYPE_QUERY_TARGET] (n=1) | jrt=—
-    [E0340_INVALID_TYPE_QUERY_TARGET] `sizeof<Eq>()` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）
+[c07_ctrl_raw_trait_in_val] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] `Eq` 是 trait，不是类型；trait 对象请写 `dyn Eq`，泛型请写 `<T: Eq>`
+    [E0343_TYPE_SET_IN_VALUE_POSITION] `Eq` 是 trait，不是类型；trait 对象请写 `dyn Eq`，泛型请写 `<T: Eq>`
 [c08_ctrl_pub_sig_priv_type] check=PASS codes=[(none)] (n=0) | jrt=—
 [c09_ctrl_single_typeset_alias] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [c09b_ctrl_single_typeset_alias_neg] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION, E0515_TRAIT_BOUND_UNSATISFIED] (n=3) | jrt=—
     [E0343_TYPE_SET_IN_VALUE_POSITION] 类型集别名 `MyInt` 仅允许用于泛型约束位 `<T: MyInt>`，禁止直接用作值类型
     [E0515_TRAIT_BOUND_UNSATISFIED] `neg_one` 的泛型实参 `u8` 不在形参 `T` 的候选类型集内
     [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `neg_one` 的实参类型 `u8` 不在形参 `T` 的候选类型集内
-[r1_01_all_positions] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r1_02_assoc_type_bound] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r1_03_assoc_type_bound_neg] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r1_04_nested_alias] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=3) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，4:15）
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，5:16）
-[r1_05_cycle_direct] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:12）
-[r1_06_cycle_mutual] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=2) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:12）
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，4:12）
-[r1_07_bound_in_union] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r2_01_user_and_builtin_traits] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，7:32）
-[r2_02_marker_traits] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:27）
-[r2_03_marker_trait_neg] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:27）
-[r2_04_typeset_plus_trait] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:20）
-[r2_05_generic_trait_bound] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，7:26）
-[r2_06_concrete_in_plus] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=2) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，4:22）
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，5:20）
-[r2_07_bare_generic_trait] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，7:20）
-[r3_01_value_positions] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r3_02_dyn_position] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r3_03_impl_alias_for_struct] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r3_04_impl_for_alias] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r3_05_type_queries] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r4_01_single_trait_pos] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=6) | jrt=SKIP (check 未通过)
-    [E0515_TRAIT_BOUND_UNSATISFIED] `same` 的泛型实参 `i64` 不满足形参 `T: E` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `i64` 不满足形参 `T: E` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `i64` 不满足形参 `T: E` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] `same` 的泛型实参 `i64` 不满足形参 `T: E` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `i64` 不满足形参 `T: E` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `same` 的实参类型 `i64` 不满足形参 `T: E` 约束
-[r4_02_single_alias_chain] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r4_03_single_trait_value_neg] check=PASS codes=[(none)] (n=0) | jrt=—
-[r4_04_single_trait_dyn_impl_neg] check=PASS codes=[(none)] (n=0) | jrt=—
-[r5_01_generic_bound_alias_neg] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，5:22）
-[r5_02_generic_value_alias_with_bound_pos] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r5_03_generic_value_alias_unsat_neg] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[r6_01_empty_at_decl] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=2) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:25）
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，4:21）
-[r6_02_empty_at_use] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:21）
-[r6_03_nonempty_filtered_pos] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:23）
-[r6_04_filtered_out_neg] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:23）
-[r7_01_export_import] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=12) | jrt=SKIP (check 未通过)
-    [E0515_TRAIT_BOUND_UNSATISFIED] `check1` 的泛型实参 `Item` 不满足形参 `T: Key` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `check1` 的实参类型 `Item` 不满足形参 `T: Key` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `check1` 的实参类型 `Item` 不满足形参 `T: Key` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] `check2` 的泛型实参 `Item` 不满足形参 `T: Key` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `check2` 的实参类型 `Item` 不满足形参 `T: Key` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `check2` 的实参类型 `Item` 不满足形参 `T: Key` 约束
-    ... (+6 more)
+[r1_01_all_positions] check=FAIL(1) codes=[E0511_IMPL_TRAIT_METHOD_MISSING] (n=1) | jrt=SKIP (check 未通过)
+    [E0511_IMPL_TRAIT_METHOD_MISSING] `impl Matcher for Exact` 未满足 trait 方法 `matches`（缺失或签名不符）
+[r1_02_assoc_type_bound] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r1_03_assoc_type_bound_neg] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=1) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `impl Store for BadStore` 的关联类型 `Key = f64` 不满足约束 `Eq`（来自约束别名 `EH = Eq + Hash`）
+[r1_04_nested_alias] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r1_05_cycle_direct] check=FAIL(1) codes=[E0342_CYCLIC_TYPE_OR_CONST] (n=1) | jrt=—
+    [E0342_CYCLIC_TYPE_OR_CONST] `type A` 的别名展开图存在循环引用
+[r1_06_cycle_mutual] check=FAIL(1) codes=[E0342_CYCLIC_TYPE_OR_CONST] (n=2) | jrt=—
+    [E0342_CYCLIC_TYPE_OR_CONST] `type A` 的别名展开图存在循环引用
+    [E0342_CYCLIC_TYPE_OR_CONST] `type B` 的别名展开图存在循环引用
+[r1_07_bound_in_union] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 类型并集 `|` 中禁止出现 trait 或约束别名 `EH`
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 类型并集 `|` 中禁止出现 trait 或约束别名 `EH`
+[r2_01_user_and_builtin_traits] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r2_02_marker_traits] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r2_03_marker_trait_neg] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=2) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `dup_eq` 的泛型实参 `String` 不满足形参 `T: TrivialCopy` 约束（来自约束别名 `CopyEq = TrivialCopy + Eq`）
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `dup_eq` 的实参类型 `String` 不满足形参 `T: TrivialCopy` 约束（来自约束别名 `CopyEq = TrivialCopy + Eq`）
+[r2_04_typeset_plus_trait] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r2_05_generic_trait_bound] check=FAIL(1) codes=[E0511_IMPL_TRAIT_METHOD_MISSING] (n=1) | jrt=SKIP (check 未通过)
+    [E0511_IMPL_TRAIT_METHOD_MISSING] `impl Tag for Item` 未满足 trait 方法 `tag`（缺失或签名不符）
+[r2_06_concrete_in_plus] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] `i64` 不是 trait、类型集别名或约束别名，不能参与 `+` 约束组合；具体类型请改用 `|` 类型集别名
+    [E0343_TYPE_SET_IN_VALUE_POSITION] `S` 不是 trait、类型集别名或约束别名，不能参与 `+` 约束组合；具体类型请改用 `|` 类型集别名
+[r2_07_bare_generic_trait] check=FAIL(1) codes=[E0346_ARG_COUNT_MISMATCH] (n=1) | jrt=—
+    [E0346_ARG_COUNT_MISMATCH] 泛型 trait `Tag` 需要 1 个类型实参，实际传入 0 个
+[r3_01_value_positions] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION, E0345_TYPE_MISMATCH] (n=5) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0345_TYPE_MISMATCH] 返回值：`int 字面量` 不能进入 `EH` 位置
+[r3_02_dyn_position] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=3) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）不能用于 `dyn` 特征对象位置，Jenny 不支持多 trait 对象组合；请直接写单个 trait 名或改用泛型 `<T: EH>`
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）不能用于 `dyn` 特征对象位置，Jenny 不支持多 trait 对象组合；请直接写单个 trait 名或改用泛型 `<T: EH>`
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）不能用于 `dyn` 特征对象位置，Jenny 不支持多 trait 对象组合；请直接写单个 trait 名或改用泛型 `<T: EH>`
+[r3_03_impl_alias_for_struct] check=FAIL(1) codes=[E0511_IMPL_TRAIT_METHOD_MISSING] (n=1) | jrt=—
+    [E0511_IMPL_TRAIT_METHOD_MISSING] `EH` 是约束别名（展开为 `Eq + Hash`）而非 trait，不能被 `impl`；请分别实现 `impl Eq for S` 与 `impl Hash for S`
+[r3_04_impl_for_alias] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION, E0516_IMPL_TARGET_MALFORMED] (n=4) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0516_IMPL_TARGET_MALFORMED] impl 目标 `EH` 不是合法实现目标（目标含未声明的形参名 `EH`（须写在 impl<…> 中，P-24 IT-1(b)））
+    [E0516_IMPL_TARGET_MALFORMED] impl 目标 `EH` 不是合法实现目标（目标含未声明的形参名 `EH`（须写在 impl<…> 中，P-24 IT-1(b)））
+[r3_05_type_queries] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=3) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `EH`（展开为 `Eq + Hash`）仅允许用于泛型约束位 `<T: EH>`，禁止直接用作值类型
+[r4_01_single_trait_pos] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r4_02_single_alias_chain] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r4_03_single_trait_value_neg] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `E`（展开为 `Eq`）仅允许用于泛型约束位 `<T: E>`，禁止直接用作值类型
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `E`（展开为 `Eq`）仅允许用于泛型约束位 `<T: E>`，禁止直接用作值类型
+[r4_04_single_trait_dyn_impl_neg] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION, E0511_IMPL_TRAIT_METHOD_MISSING] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `E`（展开为 `Eq`）不能用于 `dyn` 特征对象位置，Jenny 不支持多 trait 对象组合；请直接写单个 trait 名或改用泛型 `<T: E>`
+    [E0511_IMPL_TRAIT_METHOD_MISSING] `E` 是约束别名（展开为 `Eq`）而非 trait，不能被 `impl`；请分别实现 `impl Eq for S`
+[r5_01_generic_bound_alias_neg] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=2) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `type BadPlus` 不允许带泛型形参
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 约束别名 `type BadSingle` 不允许带泛型形参
+[r5_02_generic_value_alias_with_bound_pos] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r5_03_generic_value_alias_unsat_neg] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=1) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `Pair<f64>` 的类型实参不满足 `Eq` 约束（来自约束别名 `EH = Eq + Hash`）
+[r6_01_empty_at_decl] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=2) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] 约束别名 `Empty1`（展开为 `SignedInt + UnsignedInt`）的候选类型集与 Trait 约束交集为空
+    [E0515_TRAIT_BOUND_UNSATISFIED] 约束别名 `Empty2`（展开为 `Float + Eq`）的候选类型集与 Trait 约束交集为空
+[r6_02_empty_at_use] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=1) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] 类型形参 `T` 的候选类型集与 Trait 约束 `Eq`交集为空
+[r6_03_nonempty_filtered_pos] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r6_04_filtered_out_neg] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=3) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `max2` 的泛型实参 `f64` 不在形参 `T` 的候选类型集内
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `max2` 的实参类型 `f64` 不在形参 `T` 的候选类型集内
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `max2` 的实参类型 `f64` 不在形参 `T` 的候选类型集内
+[r7_01_export_import] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [r7_02_same_name_diff_origin] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=2) | jrt=—
-    [E0515_TRAIT_BOUND_UNSATISFIED] `need_b` 的泛型实参 `S` 不满足形参 `T: B~case·b` 约束
-    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_b` 的实参类型 `S` 不满足形参 `T: B~case·b` 约束
+    [E0515_TRAIT_BOUND_UNSATISFIED] `need_b` 的泛型实参 `S` 不满足形参 `T: case.b.Foo` 约束（来自约束别名 `b.B = Foo + Eq`）
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_b` 的实参类型 `S` 不满足形参 `T: case.b.Foo` 约束（来自约束别名 `b.B = Foo + Eq`）
 [r7_03_private_import] check=FAIL(1) codes=[E0504_UNEXPORTED_MODULE] (n=1) | jrt=—
     [E0504_UNEXPORTED_MODULE] import case.a.{Secret}：成员 Secret 为模块私有（无可见性标注），不可跨模块导入
 [r7_04_pub_alias_private_member] check=PASS codes=[(none)] (n=0) | jrt=—
-[r7_04b_pub_alias_priv_single] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，7:24）
-[r8_01_paired_equiv] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR, E0105_JNI_PARSE_ERROR] (n=2) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，6:16）
-    [E0105_JNI_PARSE_ERROR] 期望表达式，得到 `+`（op，3:18）
-[r8_02_paired_alias_diff] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR, E0105_JNI_PARSE_ERROR] (n=2) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，5:14）
-    [E0105_JNI_PARSE_ERROR] 期望表达式，得到 `+`（op，3:18）
-[r8_03_paired_fn_bound_diff] check=FAIL(1) codes=[E0105_JNI_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JNI_PARSE_ERROR] 期望表达式，得到 `+`（op，3:18）
-[r8_04_paired_pub_missing_jni] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，5:18）
-[r9_01_diag_missing_one] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，4:15）
-[r9_02_diag_def_site_missing_method] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[s01_plus_basic] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
-[s02_mix_pipe_plus] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:23）
+[r7_04b_pub_alias_priv_single] check=PASS codes=[(none)] (n=0) | jrt=—
+[r8_01_paired_equiv] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[r8_02_paired_alias_diff] check=FAIL(1) codes=[E0114_BLUEPRINT_SIGNATURE_MISMATCH] (n=1) | jrt=—
+    [E0114_BLUEPRINT_SIGNATURE_MISMATCH] .jn 重述的类型别名 `EH` 与 .jni 声明不一致：约束别名展开集合不一致（surface/02 §1）
+[r8_03_paired_fn_bound_diff] check=FAIL(1) codes=[E0114_BLUEPRINT_SIGNATURE_MISMATCH] (n=1) | jrt=—
+    [E0114_BLUEPRINT_SIGNATURE_MISMATCH] .jn 实现的 `fn check` 与 .jni 声明不一致：第 1 个类型形参 `T` 的约束：.jni `Eq+Hash`，.jn `Eq`（surface/02 §1）
+[r8_04_paired_pub_missing_jni] check=FAIL(1) codes=[E0115_PUB_ITEM_NOT_IN_BLUEPRINT] (n=1) | jrt=—
+    [E0115_PUB_ITEM_NOT_IN_BLUEPRINT] .jn 声明了未在 .jni 蓝图出现的 `pub EH`（surface/02 §1）
+[r9_01_diag_missing_one] check=FAIL(1) codes=[E0515_TRAIT_BOUND_UNSATISFIED] (n=3) | jrt=—
+    [E0515_TRAIT_BOUND_UNSATISFIED] `put` 的泛型实参 `OnlyEq` 不满足形参 `T: Hash` 约束（来自约束别名 `Key = Eq + Hash`）
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `put` 的实参类型 `OnlyEq` 不满足形参 `T: Hash` 约束（来自约束别名 `Key = Eq + Hash`）
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `put` 的实参类型 `OnlyEq` 不满足形参 `T: Hash` 约束（来自约束别名 `Key = Eq + Hash`）
+[r9_02_diag_def_site_missing_method] check=FAIL(1) codes=[E0339_UNKNOWN_MEMBER_OR_METHOD] (n=1) | jrt=—
+    [E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 `T`（来自约束别名 `EH = Eq + Hash`） 未实现 `impl Ord`，不支持有序比较运算符 `<`
+[s01_plus_basic] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[s02_mix_pipe_plus] check=PASS codes=[(none)] (n=0) | jrt=—
 [s03_mix_plus_pipe] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:18）
+    [E0105_JN_PARSE_ERROR] `+` 约束组合后不能再接 `|`；请将类型并集写在 `+` 之前，如 `i32 | i64 + Hash`
 [s04_non_path_plus] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
-    [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:22）
+    [E0105_JN_PARSE_ERROR] `+` 约束组合的每一项必须是 trait、类型集别名或约束别名名
 
-Summary: total=55, check_pass=9, jrt_run_pass=4
+Summary: total=55, check_pass=20, jrt_run_pass=16

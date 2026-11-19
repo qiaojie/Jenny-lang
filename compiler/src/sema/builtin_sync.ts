@@ -1411,6 +1411,9 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             });
             typeMetaByDecl.set(item.name, { jniFile: fileName, stage, status, stageText, specRef, syntax: null, kind: bKind, ownership: null });
           } else if (item.kind === "TypeAliasDecl") {
+            if (item.boundTargets && item.boundTargets.length > 0) {
+              violations.push(`${fileName}: 内建蓝图禁止使用约束别名 \`type ${item.name} = ... + ...\`（P-32）`);
+            }
             const docRow = lookupDocRow(fileName, "types", "类型", item.name, expectedStatus);
             const status = expectedStatus;
             const stageText = docRow?.stageText ?? "阶段 1 (MVP)";

@@ -169,7 +169,7 @@ export const FIX = {
   [E0340]: "sizeof/alignof 目标须具编译期静态定长布局（禁止 void/never/dyn）；typeid 目标禁止视图类型与含 ~brand 的类型。",
   [E0341]: "两个不同规范化类型键产生了相同的 64 位 type_id 指纹：重命名其中一个冲突类型或模块。",
   [E0342]: "消除 type 别名展开图或 const 常量依赖图中的循环引用。",
-  [E0343]: "类型集别名（如 Int / Numeric）与内联并集（A | B）仅允许用于泛型类型形参约束位 <T: ...>，禁止直接用作值类型。",
+  [E0343]: "类型集别名（如 Int / Numeric）、内联并集（A | B）、trait 名与约束别名（如 Eq + Hash）不可直接用作值类型：泛型请写 <T: ...>，trait 对象请写 dyn Trait。",
   [E0344]: "const 初始值、[Expr]T 数组长度与 const 泛型实参必须为编译期可求值常量表达式（禁止运行期调用、除零、整数溢出或非负越界）。",
   [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
   [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",

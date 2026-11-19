@@ -1,0 +1,11 @@
+// case: E0339-N169
+// spec: P-32 #9A：泛型形参经约束别名 <T: EH>（Eq + Hash）在函数体内误用 < 报 E0339 并附注来源别名
+// expect: E0339
+// mode: run
+// milestone: M5
+
+type EH = Eq + Hash
+
+fn bad_lt<T: EH>(a: T, b: T) -> bool {
+  return a < b
+}

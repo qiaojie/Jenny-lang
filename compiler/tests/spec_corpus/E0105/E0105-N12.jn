@@ -1,0 +1,8 @@
+// case: E0105-N12
+// spec: P-32 #2B：反向混写 Hash + i32 | i64 与非 TypePath 接 +（[2]i64 + Eq）均报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+type BadRev = Hash + i32 | i64
+type BadArr = [2]i64 + Eq

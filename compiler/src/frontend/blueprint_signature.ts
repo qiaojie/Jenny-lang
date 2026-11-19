@@ -36,6 +36,15 @@ import type {
   VariantDecl,
 } from "../core/ast.ts";
 import { ATTRIBUTES } from "../attributes/registry.gen.ts";
+import {
+  aliasBoundTargetsOf,
+  buildBoundAliasContextFromFiles,
+  expandAssocTypeBounds,
+  expandBoundList,
+  expandTypeParamConstraints,
+  type BoundAliasContext,
+  type ExpandedConstraints,
+} from "../verify/bound_alias.ts";
 import { printType } from "./ast_printer.ts";
 import { E0114, E0115 } from "./forbid.ts";
 import type { SourceSpan } from "./span.ts";
@@ -54,6 +63,8 @@ export const FIX_E0115 = "在配对的 .jni 蓝图中声明这个 pub 项，或�
 interface AliasIndex {
   readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
   readonly byName: ReadonlyMap<string, TypeAliasDecl>;
+  readonly boundCtx: BoundAliasContext;
+  readonly allFiles: readonly ModuleFile[];
 }
 
 interface Env {
@@ -138,7 +149,8 @@ const paramMode = (p: Param): string => (p.mode === null ? "只读" : p.mode);
 function buildAliases(bp: ModuleFile, im: ModuleFile, allModules: readonly ModuleFile[]): AliasIndex {
   const byKey = new Map<string, TypeAliasDecl>();
   const byName = new Map<string, TypeAliasDecl>();
-  for (const f of [...allModules, bp, im]) {
+  const allFiles = [...allModules, bp, im];
+  for (const f of allFiles) {
     const mk = moduleKeyOf(f);
     for (const it of f.items) {
       if (it.kind === "TypeAliasDecl") {
@@ -151,7 +163,8 @@ function buildAliases(bp: ModuleFile, im: ModuleFile, allModules: readonly Modul
       if (it.kind === "TypeAliasDecl") byName.set(it.name, it);
     }
   }
-  return { byKey, byName };
+  const boundCtx = buildBoundAliasContextFromFiles(allFiles);
+  return { byKey, byName, boundCtx, allFiles };
 }
 
 /** impl 实体的规范配对键：按解析后的类型身份 + 展开别名序列化，impl 形参按位置归一 */
@@ -194,11 +207,15 @@ function envOf(e: FnEntry, aliases: AliasIndex): Env {
   return { bind, aliases };
 }
 
+function serExpandedConstraints(exp: ExpandedConstraints, env: Env, seen?: ReadonlySet<string>): string {
+  const bounds = [...new Set(exp.traits.map((tr) => ser(tr.node, env, seen)))].sort().join("+");
+  const unions = [...new Set((exp.rawUnionTypes ?? []).map((u) => ser(u, env, seen)))].sort().join("|");
+  return `${bounds}${unions !== "" ? `:${unions}` : ""}`;
+}
+
 function tpKey(tp: TypeParam, env: Env): string {
   if (tp.isConst === true) return `const ${tp.constType ? ser(tp.constType, env) : ""}`;
-  const bounds = (tp.bounds ?? []).map((b) => ser(b, env)).sort().join("+");
-  const unions = (tp.unionBounds ?? []).map((b) => ser(b, env)).sort().join("|");
-  return `${bounds}${unions !== "" ? `:${unions}` : ""}`;
+  return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
 }
 
 function attrText(a: Attribute): string {
@@ -420,8 +437,8 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
         out.push(`关联类型 \`${ba.name}\` 在 .jn 中缺失`);
         continue;
       }
-      const bb = (ba.bounds ?? []).map((t) => ser(t, be)).sort().join("+");
-      const mb = (ma.bounds ?? []).map((t) => ser(t, ie)).sort().join("+");
+      const bb = serExpandedConstraints(expandAssocTypeBounds(ba, be.aliases.boundCtx), be);
+      const mb = serExpandedConstraints(expandAssocTypeBounds(ma, ie.aliases.boundCtx), ie);
       if (bb !== mb) out.push(`关联类型 \`${ba.name}\` 的约束不一致`);
     }
   }
@@ -470,7 +487,28 @@ function typeAliasDiffs(bp: TypeAliasDecl, im: TypeAliasDecl, aliases: AliasInde
       if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束不一致`);
     });
   }
-  if (bp.targets.length !== im.targets.length) {
+  const bpBT = aliasBoundTargetsOf(bp);
+  const imBT = aliasBoundTargetsOf(im);
+  const selfCtx = buildBoundAliasContextFromFiles(aliases.allFiles, selfSeen);
+  const isBoundSide = (d: TypeAliasDecl, bt: readonly TypeName[]): boolean => {
+    if (bt.length > 0) return true;
+    if (d.targets.length === 1 && d.targets[0]!.kind === "TypeName") {
+      const tn = d.targets[0]!;
+      const k = tn.declKey ?? tn.path[tn.path.length - 1]!;
+      return selfCtx.isTraitKey(k) || selfCtx.boundAliases.has(k) || selfCtx.isTraitKey(tn.path[tn.path.length - 1]!) || selfCtx.boundAliases.has(tn.path[tn.path.length - 1]!);
+    }
+    return false;
+  };
+  if (isBoundSide(bp, bpBT) || isBoundSide(im, imBT)) {
+    const expSide = (d: TypeAliasDecl, bt: readonly TypeName[]): ExpandedConstraints => {
+      if (bt.length > 0) return expandBoundList(bt, d.targets.length > 0 ? d.targets : null, selfCtx);
+      if (d.targets.length === 1 && d.targets[0]!.kind === "TypeName") return expandBoundList([d.targets[0]!], null, selfCtx);
+      return expandBoundList(null, d.targets, selfCtx);
+    };
+    const bk = serExpandedConstraints(expSide(bp, bpBT), be, selfSeen);
+    const mk = serExpandedConstraints(expSide(im, imBT), ie, selfSeen);
+    if (bk !== mk) out.push(`约束别名展开集合不一致`);
+  } else if (bp.targets.length !== im.targets.length) {
     out.push(`目标类型个数：.jni ${bp.targets.length} 个，.jn ${im.targets.length} 个`);
   } else if (bp.targets.length === 1) {
     if (ser(bp.targets[0]!, be, selfSeen) !== ser(im.targets[0]!, ie, selfSeen)) {

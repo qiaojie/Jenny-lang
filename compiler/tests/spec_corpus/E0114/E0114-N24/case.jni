@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+pub type EH = Eq + Hash
+
+pub fn check<T: EH>(a: T, b: T) -> bool
+```

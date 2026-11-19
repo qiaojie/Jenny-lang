@@ -42,8 +42,9 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
+import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext } from "../../verify/bound_alias.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -327,6 +328,12 @@ export class JsGen {
   private readonly rawTypeAliases = new Map<string, TypeAliasDecl>();
   private readonly typeAliases = new Map<string, TypeExpr>();
   private readonly typeSets = new Map<string, readonly TypeExpr[]>();
+  private boundAliasCtx: BoundAliasContext = {
+    typeSets: new Map(),
+    boundAliases: new Map(),
+    valueAliases: new Map(),
+    isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
+  };
   private readonly consts = new Map<string, { decl: ConstDecl; js: string }>();
   /** P-24：impl 常量延迟登记——implId→成员名的发射体名映射（emit 期 implInfoOf 可用后填充） */
   private readonly implConstList: { impl: ImplDecl; decl: ConstDecl }[] = [];
@@ -682,43 +689,22 @@ export class JsGen {
   // ---- 类型与函数 ------------------------------------------------------------
 
   private classifyTypeAliases(): void {
-    const expandTargets = (targets: readonly TypeExpr[], seen: Set<string>): { isSet: boolean; flat: TypeExpr[] } => {
-      let isSet = targets.length > 1;
-      const flat: TypeExpr[] = [];
-      for (const t of targets) {
-        if (t.kind === "TypeName" && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
-          const refName = t.path[0] ?? "";
-          if (!seen.has(refName)) {
-            const builtinSet = this.typeSets.get(refName);
-            if (builtinSet !== undefined) {
-              isSet = true;
-              flat.push(...builtinSet);
-              continue;
-            }
-            const raw = this.rawTypeAliases.get(refName);
-            if (raw !== undefined) {
-              seen.add(refName);
-              const sub = expandTargets(raw.targets, seen);
-              seen.delete(refName);
-              if (sub.isSet) isSet = true;
-              flat.push(...sub.flat);
-              continue;
-            }
-          }
-        }
-        flat.push(t);
-      }
-      return { isSet, flat };
-    };
-    for (const [name, decl] of this.rawTypeAliases) {
-      if (decl.typeParams.length > 0) continue;
-      const { isSet, flat } = expandTargets(decl.targets, new Set([name]));
-      if (isSet) {
-        this.typeSets.set(name, flat);
-      } else if (flat[0] !== undefined) {
-        this.typeAliases.set(name, flat[0]);
-      }
+    const isTraitKey = (k: string): boolean => this.traits.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k);
+    const classified = classifyTypeAliases({
+      rawAliases: this.rawTypeAliases,
+      isTraitKey,
+      builtinTypeSets: this.typeSets,
+    });
+    for (const [k, d] of classified.valueAliases) {
+      if (d.typeParams.length === 0 && d.targets[0] !== undefined) this.typeAliases.set(k, d.targets[0]!);
     }
+    for (const [k, list] of classified.typeSets) this.typeSets.set(k, list);
+    this.boundAliasCtx = {
+      typeSets: classified.typeSets,
+      boundAliases: classified.boundAliases,
+      valueAliases: classified.valueAliases,
+      isTraitKey,
+    };
   }
 
   private effectiveTypeParams(d: FnDecl, blueprint?: FnDecl): readonly TypeParam[] {
@@ -743,16 +729,9 @@ export class JsGen {
    */
   private getTypeParamCandidates(tp: TypeParam): TsCand[] | null {
     if (tp.isConst) return null;
-    const rawTargets: TypeExpr[] = [];
-    if (tp.unionBounds !== undefined && tp.unionBounds !== null && tp.unionBounds.length > 0) {
-      rawTargets.push(...tp.unionBounds);
-    }
-    for (const b of tp.bounds ?? []) {
-      if (b.kind === "TypeName" && this.typeSets.has(nomName(b))) {
-        rawTargets.push(b);
-      }
-    }
-    if (rawTargets.length === 0) return null;
+    const exp = expandTypeParamConstraints(tp, this.boundAliasCtx);
+    if (exp.rawUnionTypes === null || exp.rawUnionTypes.length === 0) return null;
+    const rawTargets: TypeExpr[] = [...exp.rawUnionTypes];
     const flat: TypeExpr[] = [];
     const collect = (t: TypeExpr, seen: Set<string>): void => {
       if (t.kind === "TypeName") {
@@ -1672,12 +1651,12 @@ export class JsGen {
   }
 
   private allowedMethodsForTypeParam(tp: TypeParam): string[] | null {
-    if (tp.isConst || (tp.unionBounds !== undefined && tp.unionBounds !== null && tp.unionBounds.length > 0)) return null;
+    if (tp.isConst) return null;
+    const exp = expandTypeParamConstraints(tp, this.boundAliasCtx);
+    if (exp.rawUnionTypes !== null) return null;
     const out = new Set<string>();
-    for (const b of tp.bounds ?? []) {
-      if (b.kind !== "TypeName") continue;
-      const bName = nomName(b);
-      if (this.typeSets.has(bName)) return null;
+    for (const tr of exp.traits) {
+      const bName = tr.key;
       if (bName === "Eq") {
         out.add("eq");
       } else if (bName === "Ord") {
@@ -1689,7 +1668,7 @@ export class JsGen {
         out.add("default");
       } else if (bName === "Clone") {
         out.add("clone");
-      } else if (bName === "Send" || bName === "Share") {
+      } else if (AUTO_MARKER_TRAITS.has(bName) || bName === "Share") {
         // 标记 Trait 无方法
       } else {
         const td = this.traits.get(bName);

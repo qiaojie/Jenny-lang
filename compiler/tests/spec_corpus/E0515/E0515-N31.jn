@@ -1,0 +1,13 @@
+// case: E0515-N31
+// spec: P-32 #6A：约束别名声明处空集（SignedInt + UnsignedInt、Float + Eq）与使用处叠加空集（SE + UnsignedInt）报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+type Empty1 = SignedInt + UnsignedInt
+type Empty2 = Float + Eq
+type SE = SignedInt + Eq
+
+fn impossible<T: SE + UnsignedInt>(x: T) -> T {
+  return x
+}

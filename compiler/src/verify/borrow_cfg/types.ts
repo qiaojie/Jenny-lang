@@ -14,7 +14,7 @@ import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } fr
 
 export type Storage = "trivial" | "unique" | "shared";
 
-const SCALARS = new Set([
+export const SCALARS = new Set([
   "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize",
   "f32", "f64", "bool", "char", "void", "never",
 ]);
