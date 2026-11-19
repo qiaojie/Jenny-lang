@@ -1,0 +1,33 @@
+// case: E0339-P41
+// spec: P-31 §5 #4/#5/#7/#17（#3A 正例）：内建 Default/Clone/Eq/Ord/Hash 正式特征方法可调用，且 Vec.clone 深拷贝改原值不影响副本
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good() -> i64 {
+  val z: i64 = i64.default()
+  assert(z == 0)
+  val zc: i64 = z.clone()
+  assert(zc == 0)
+  val s0: String = String.default()
+  assert(s0.len() == 0)
+  val sv0: str = str.default()
+  assert(sv0.len() == 0)
+  val v0: Vec<i64> = Vec.default()
+  assert(v0.len() == 0)
+
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  val v2: Vec<i64> = v.clone()
+  v.push(30)
+  v[0] = 999
+  assert(v.len() == 3 && v[0] == 999)
+  assert(v2.len() == 2 && v2[0] == 10 && v2[1] == 20)
+
+  val a: i64 = 7
+  assert(a.eq(7))
+  assert(a.cmp(8) is Ordering.Less)
+  assert(a.hash() == a.hash())
+  return 1
+}

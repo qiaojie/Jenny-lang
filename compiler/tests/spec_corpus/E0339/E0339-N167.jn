@@ -1,0 +1,9 @@
+// case: E0339-N167
+// spec: P-31 裁定 #3A：内建 @operator 与 @builtin(builtin_op) 方法不注册为普通点号方法，(1).add(2) 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(a: i64, b: i64) -> i64 {
+  return a.add(b)
+}

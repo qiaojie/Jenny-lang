@@ -3582,7 +3582,11 @@ export class Runtime {
       const lead = [...implDicts, ...mdicts, ...this.tsLead(user.impl, implDicts, mdicts, user.tsCands)];
       return user.fn(...lead, ...args);
     }
+    const origDict: TypeDict | null = typeof t === "object" && t !== null && t.k === "tdict" ? t : null;
     t = head;
+    if (name === "default" && args.length === 0) {
+      return this.defaultOfType(t, origDict, site, dicts);
+    }
     if (t === "Vec" && (name === "new" || name === "with_capacity")) {
       const elem = dicts?.[0];
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
@@ -3659,6 +3663,12 @@ export class Runtime {
       mdicts = 调用点注解的方法层字典；__ts 位 impl 层在前、方法层在后 */
   call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
+    // P-31 #7A：heap T 的 Clone.clone(self) -> heap T 须在 deref 之前处理，深拷贝内层并分配新堆盒
+    if (isBox(v0) && name === "clone" && args.length === 0) {
+      if (!v0.res.live) throw new Violation("UAF", `堆对象（分配于 ${v0.res.site}）已释放`, site);
+      const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site);
+      return this.box(v0.res.type, innerClone, site);
+    }
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
@@ -3812,18 +3822,127 @@ export class Runtime {
   }
 
   /** 内建方法：只实现 surface/03 与 core/01 写明的部分（R0 §6、G1） */
+  /** P-31：内建类型 Default.default() 的统一构造实现（与 BASE_BUILTIN_INDEX.traitImpls 对齐） */
+  private defaultOfType(head: string, td: TypeDict | null, site: string, dicts?: readonly Value[]): Value {
+    if (isIntTy(head)) return this.int(0n, head);
+    if (head === "f32" || head === "f64") return 0;
+    if (head === "bool") return false;
+    if (head === "char") return this.char("\0");
+    if (head === "String") return this.string("", site);
+    if (head === "str") return this.asStr(this.litStr(""), site);
+    if (head === "literal") return this.litStr("");
+    if (head === "Vec") {
+      const ds = dicts ?? td?.instanceDicts;
+      const elem = ds?.[0];
+      const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
+      return this.vec(tname, site, ds);
+    }
+    if (head === "nul" || head === "T?" || (td?.name?.endsWith("?") ?? false) || (td?.name?.startsWith("T?<") ?? false)) return null;
+    if (head === "handle" || head.startsWith("handle ") || (td?.name?.startsWith("handle ") ?? false) || (td?.name?.startsWith("handle<") ?? false)) return null;
+    if (head === "arr" && td?.arrLen !== undefined && td.instanceDicts?.[0] !== undefined) {
+      const elemTd = td.instanceDicts[0] as TypeDict;
+      const n = Number(td.arrLen);
+      const out: Value[] = [];
+      for (let i = 0; i < n; i++) out.push(this.callStatic(elemTd, "default", [], site));
+      return this.arr(out);
+    }
+    if (head === "tup" && td?.instanceDicts !== undefined) {
+      const items = td.instanceDicts.map((d) => this.callStatic(d as TypeDict, "default", [], site));
+      const f: Record<string, Value> = {};
+      items.forEach((v, i) => (f[String(i)] = v));
+      return { k: "rec", t: "()", f, res: null, mv: new Set() };
+    }
+    throw new TypeConfusion(`jrt：类型 ${td?.name ?? head} 未实现 Default.default() @${site}`);
+  }
+
+  /** P-31：内建类型 Clone.clone(self) 的深/浅拷贝实现（与 BASE_BUILTIN_INDEX.traitImpls 对齐；用户 impl Clone 优先走 methods 表） */
+  private valClone(v: Value, site: string): Value {
+    const d = this.val(v, site);
+    if (d === null || d === undefined || typeof d === "boolean" || typeof d === "number" || typeof d === "bigint") {
+      return d;
+    }
+    if (typeof d === "object" && "k" in d) {
+      switch (d.k) {
+        case "int":
+          return { ...d };
+        case "char":
+          return { ...d };
+        case "str":
+          if (d.sb.res !== null && !d.sb.res.live) throw new Violation("UAF", `字符串缓冲（分配于 ${d.sb.res.site}）已释放`, site);
+          if (d.sb.res !== null) d.sb.res.rc++;
+          return { k: "str", sb: d.sb };
+        case "vec": {
+          if (!d.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${d.buf.res.site}）已释放`, site);
+          const cells = d.buf.cells.map(
+            (c, idx) => new Cell(this.nextId++, `${d.t}[${idx}]`, this.valClone(c.value, site), "alive", true, site),
+          );
+          return {
+            k: "vec",
+            t: d.t,
+            buf: { res: this.newRes("buf", `Vec<${d.t}>`, site), cells },
+            ...(d.dicts ? { dicts: d.dicts } : {}),
+          };
+        }
+        case "box": {
+          if (!d.res.live) throw new Violation("UAF", `堆对象（分配于 ${d.res.site}）已释放`, site);
+          const innerClone = this.valClone(d.cell.value, site);
+          return this.box(d.res.type, innerClone, site);
+        }
+        case "res":
+          return { k: "res", ok: d.ok, v: this.valClone(d.v, site) };
+        case "enum": {
+          const node = this.recvNode(d);
+          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node) : null;
+          if (sel !== null) {
+            return sel.m.fn(...this.leadOf(sel.m, sel.env, undefined, sel.node), d);
+          }
+          return {
+            k: "enum",
+            t: d.t,
+            v: d.v,
+            p: d.p.map((x) => this.valClone(x, site)),
+            ...(d.dicts ? { dicts: d.dicts } : {}),
+          };
+        }
+        case "rec": {
+          const node = this.recvNode(d);
+          const sel = node !== null ? this.selectDef(this.methods.get(node.head)?.get("clone"), node) : null;
+          if (sel !== null) {
+            return sel.m.fn(...this.leadOf(sel.m, sel.env, undefined, sel.node), d);
+          }
+          const f: Record<string, Value> = {};
+          for (const [k, val] of Object.entries(d.f)) f[k] = this.valClone(val, site);
+          return {
+            k: "rec",
+            t: d.t,
+            f,
+            res: null,
+            mv: new Set(),
+            ...(d.dicts ? { dicts: d.dicts } : {}),
+          };
+        }
+        case "handle":
+          if (d.own) throw new TypeConfusion(`jrt：主柄 handle(own) T 不支持 Clone.clone() @${site}`);
+          return { ...d };
+        default:
+          break;
+      }
+    }
+    throw new TypeConfusion(`jrt：不支持对 ${describe(d)} 调用 Clone.clone() @${site}`);
+  }
+
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const a0 = args[0];
     // 句柄方法按值种类分派：HandleV，或空弱柄（`null`）上的观测方法（`eq` 走下面的通用判等）
     if (HANDLE_METHODS.has(name) && (isHandleV(base) || (base === null && name !== "weak"))) {
       return this.handleBuiltin(recv, base, name, args, site);
     }
-    // 句柄值上只有句柄方法闭集与两个通用方法（`eq` 判等、可空主柄的 `take`）合法；其余方法名落进通用内建只会得到“未定义的方法”，
+    // 句柄值上只有句柄方法闭集与通用方法（`eq` 判等、可空主柄的 `take`、弱柄的 `clone` P-31 #12A）合法；其余方法名落进通用内建只会得到“未定义的方法”，
     // 直接按类型混淆失败关闭（台账 D120 ①，设计卡 FC-6 “不允许落进通用 builtin 兜底”）
-    if (isHandleV(base) && name !== "eq" && name !== "take") {
+    if (isHandleV(base) && name !== "eq" && name !== "take" && !(name === "clone" && !base.own)) {
       throw new TypeConfusion(`jrt：句柄值上没有方法 ${name} @${site}`);
     }
-    // Eq.eq / Ord.cmp / Hash.hash 内建与合成方法分派（next/01 §1.2）
+    // Eq.eq / Ord.cmp / Hash.hash / Clone.clone 内建与合成方法分派（next/01 §1.2，P-31）
     if (name === "eq" && args.length === 1) {
       return this.eq(recv, a0, site);
     }
@@ -3832,6 +3951,9 @@ export class Runtime {
     }
     if (name === "hash" && args.length === 0) {
       return this.int(this.valHash(recv, site), "u64");
+    }
+    if (name === "clone" && args.length === 0) {
+      return this.valClone(recv, site);
     }
     // dyn / heap dyn 的 .dyn_type_id(self) -> u64（next/01 §2.3）
     if (name === "dyn_type_id" && args.length === 0) {

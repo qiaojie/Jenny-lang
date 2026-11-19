@@ -1,0 +1,11 @@
+// case: E0515-N27
+// spec: P-31 §5 #6（t23b）：Vec<SlotBuf<i64>> 直接调 .clone() 因条件 impl<T: Clone> Clone for Vec<T> 不满足报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val v: Vec<SlotBuf<i64>> = Vec.new()
+  val v2: Vec<SlotBuf<i64>> = v.clone()
+  return v2.len()
+}

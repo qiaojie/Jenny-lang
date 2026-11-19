@@ -4,6 +4,12 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
 import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
+import {
+  BASE_BUILTIN_INDEX,
+  builtinHostKeyAndArgs,
+  getBuiltinSupertraits,
+  lookupBuiltinTraitImpl,
+} from "../../sema/builtin_index.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -12,10 +18,10 @@ import {
   INT_BYTES,
   intLitValue,
   SCALARS,
+  BUILTIN_HOSTS,
   lastSeg,
   typeHeadName,
   candTypes,
-  FLOATS,
   substTypeParams,
   type CandSet,
   keyOf,
@@ -233,6 +239,37 @@ export const extractConstParams = (dc: DeclCheckCtx,
   return outMap;
 };
 
+/**
+ * 查 `BASE_BUILTIN_INDEX.traitImpls` 判断内建宿主 `host`（附带类型实参 `args`）是否满足 `traitName`；
+ * 若宿主存在该条件 impl 但某个类型实参不满足其 `typeParamBounds`，返回失败的实参与约束名，供直接调用点报 `E0515`。
+ */
+export const checkBuiltinTraitImplBounds = (
+  dc: DeclCheckCtx,
+  t0: TypeExpr,
+  traitName: string,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  depth = 0,
+): { readonly hasImpl: boolean; readonly satisfied: boolean; readonly failedArg?: TypeExpr; readonly failedBound?: string } => {
+  const t = expandTypeAlias(dc, t0) ?? t0;
+  const h = builtinHostKeyAndArgs(t as unknown as import("../../frontend/surface_ast.ts").TypeExpr);
+  if (h === null) return { hasImpl: false, satisfied: false };
+  const ti = lookupBuiltinTraitImpl(h.host, traitName);
+  if (ti === undefined) return { hasImpl: false, satisfied: false };
+  for (let i = 0; i < ti.typeParams.length; i++) {
+    const tpName = ti.typeParams[i]!;
+    const reqBounds = ti.typeParamBounds[tpName];
+    if (!reqBounds || reqBounds.length === 0) continue;
+    if (i >= h.args.length) continue;
+    const arg = h.args[i]! as unknown as TypeExpr;
+    for (const b of reqBounds) {
+      if (!satisfiesTrait(dc, arg, b, tpBounds, depth + 1)) {
+        return { hasImpl: true, satisfied: false, failedArg: arg, failedBound: b };
+      }
+    }
+  }
+  return { hasImpl: true, satisfied: true };
+};
+
 export const satisfiesTrait = (dc: DeclCheckCtx, 
   t0: TypeExpr,
   traitName: string,
@@ -242,15 +279,20 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
   if (depth > 8) return true;
   const t = expandTypeAlias(dc, t0) ?? t0;
   // R5-M4：`TrivialCopy` 不是 trait impl 而是内建平凡复制性——走存储分类谓词，标量/平凡聚合满足
-    if (traitName === "TrivialCopy") {
+  if (traitName === "TrivialCopy") {
     return trivialCopyType({ ...dc.in.predIx, typeParams: dc.state.ctx.typeParams }, t) !== "no";
-    }
+  }
   switch (t.kind) {
     case "TypeName": {
       const n = nomName(t);
-        if (n === "<opaque>" || n === "Self") return true;
+      if (n === "<opaque>" || n === "Self") return true;
       if (tpBounds.has(n)) {
-        if (tpBounds.get(n)!.has(traitName)) return true;
+        const bs = tpBounds.get(n)!;
+        if (bs.has(traitName)) return true;
+        // P-31 #18（附录 C.3）：仅内建超特征蕴含（BASE_BUILTIN_INDEX.traitSupertraits 仅含 Ord -> ["Eq"]），不读用户 TraitDecl.supertraits
+        for (const b of bs) {
+          if (getBuiltinSupertraits(b).includes(traitName)) return true;
+        }
         const cands = dc.state.activeCandidateSets.get(n);
         if (cands !== undefined && cands.size > 0) {
           // 台账 D189：逐候选按完整类型判 trait 满足（`W<bool>` 与 `W<i64>` 各看各的 impl 目标）
@@ -258,32 +300,22 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         }
         return false;
       }
-      if (FLOATS.has(n)) {
-        if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return false;
+      // P-31：内建类型（标量、字符串族、容器、内建枚举、内建错误等）统一查 BASE_BUILTIN_INDEX.traitImpls；
+      // 同时允许用户为内建类型编写本地 trait 的 impl（走 traitImplFor）
+      const isBuiltinNamed =
+        BUILTIN_HOSTS.has(n) ||
+        NOMINAL_BUILTIN_TYPES.has(n) ||
+        SCALARS.has(n) ||
+        BASE_BUILTIN_INDEX.traitImpls[n] !== undefined;
+      if (isBuiltinNamed) {
+        const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, depth);
+        if (bi.hasImpl) return bi.satisfied;
         return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
-      }
-      if (SCALARS.has(n) || n === "str" || n === "String" || n === "literal" || n === "Ordering") {
-        if (traitName === "Eq" || traitName === "Ord" || traitName === "Hash") return true;
-        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
-      }
-      if (n === "Range" || n === "RangeInclusive") {
-        const args = t.segArgs[t.segArgs.length - 1] ?? [];
-        if (traitName === "Eq") {
-            return args.length === 0 || satisfiesTrait(dc, args[0], "Eq", tpBounds, depth + 1);
-        }
-        if (traitName === "Hash") {
-          return (
-            args.length === 0 ||
-            (satisfiesTrait(dc, args[0], "Eq", tpBounds, depth + 1) &&
-              satisfiesTrait(dc, args[0], "Hash", tpBounds, depth + 1))
-          );
-        }
-        return false;
       }
       // 台账 D149：名义类型带 `@operator("==")`（按实例的提供者，与 explicitEqFor 同口径）满足 Eq，与 `impl Eq` 等价（next/01 §1.2 第 2 条“相等比较桥接”）；
       // 不自动带来 Hash（成组一致性规则 1），Ord 仍要求显式 impl Ord
       if (traitName === "Eq" && pickProvider(dc.in.idx, { kind: "op", op: "==", arity: 2 }, t) !== null) return true;
-      if (n === "Vec" || n === "SlotBuf" || n === "SlotPut" || n === "AnyError" || dc.in.idx.errors.has(n)) {
+      if (dc.in.idx.errors.has(n)) {
         return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
       }
       if (traitImplFor(dc, traitName, t, tpBounds, depth) !== null) return true;
@@ -304,18 +336,18 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         if (traitName === "Hash") {
           if (dropProviderFor(dc.in.idx, t) !== null || explicitEqFor(dc.in.idx, t) || dc.in.idx.explicitEq.has(n)) return false;
           const args = t.segArgs[t.segArgs.length - 1] ?? [];
-            const fields = stDecl.members.filter(
+          const fields = stDecl.members.filter(
             (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
           );
           return fields.every((f) => {
-              const ft = substTypeParams(f.type, stDecl.typeParams, args);
+            const ft = substTypeParams(f.type, stDecl.typeParams, args);
             return (
               satisfiesTrait(dc, ft, "Eq", tpBounds, depth + 1) &&
               satisfiesTrait(dc, ft, "Hash", tpBounds, depth + 1)
             );
           });
         }
-          return false;
+        return false;
       }
       const enDecl = dc.in.idx.onlyEnums.get(n);
       if (enDecl !== undefined) {
@@ -328,7 +360,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             ...(v.recordPayload ?? []).map((f) => f.type),
           ]);
           return payloads.every((pt) =>
-              satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, depth + 1),
+            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, depth + 1),
           );
         }
         if (traitName === "Hash") {
@@ -348,43 +380,22 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         }
         return false;
       }
-      if (NOMINAL_BUILTIN_TYPES.has(n)) return false;
       return true;
-      }
+    }
     case "TypeRef":
-      // 台账 D149：弱柄 `handle T` 内建满足 Eq（next/01 §1.2 第 2 条、next/05 §1.2 第 8 条），不满足 Ord、Hash；主柄 `handle(own) T`、borrow、raw 三者都不满足
-      return traitName === "Eq" && t.ctor === "handle" && !t.params.includes("own");
     case "TypeSlice":
     case "TypeArray":
-      if (traitName === "Eq") return satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1);
-      if (traitName === "Ord") {
-          return (
-          satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1) &&
-          satisfiesTrait(dc, t.elem, "Ord", tpBounds, depth + 1)
-        );
-      }
-      if (traitName === "Hash") {
-          return (
-          satisfiesTrait(dc, t.elem, "Eq", tpBounds, depth + 1) &&
-          satisfiesTrait(dc, t.elem, "Hash", tpBounds, depth + 1)
-        );
-      }
-      return false;
-      case "TypeNullable":
-      if (traitName === "Eq") return satisfiesTrait(dc, t.inner, "Eq", tpBounds, depth + 1);
-      // 台账 D142：`T?` 一律不满足 `Ord`（`null` 没有天然的排位），即使 `T: Ord`
-      if (traitName === "Ord") return false;
-      if (traitName === "Hash") {
-          return (
-          satisfiesTrait(dc, t.inner, "Eq", tpBounds, depth + 1) &&
-          satisfiesTrait(dc, t.inner, "Hash", tpBounds, depth + 1)
-        );
-      }
-      return false;
+    case "TypeNullable":
+    case "TypeResult": {
+      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, depth);
+      if (bi.hasImpl) return bi.satisfied;
+      return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+    }
+    // TEMP(T12)：匿名元组 `(T1, ..., Tn)` 尚未有可变参数内建蓝图声明，暂保留按分量归纳；待 P-29 将 `Tuple<...T>` 并入 `scalars.jni` 后退役
     case "TypeTuple":
       if (t.items.length === 1) return satisfiesTrait(dc, t.items[0], traitName, tpBounds, depth + 1);
       if (t.items.length < 1 || t.items.length > 8) return false;
-        if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1));
+      if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1));
       if (traitName === "Ord") {
         return t.items.every(
           (i) =>
@@ -399,6 +410,8 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             satisfiesTrait(dc, i, "Hash", tpBounds, depth + 1),
         );
       }
+      if (traitName === "Default") return t.items.every((i) => satisfiesTrait(dc, i, "Default", tpBounds, depth + 1));
+      if (traitName === "Clone") return t.items.every((i) => satisfiesTrait(dc, i, "Clone", tpBounds, depth + 1));
       return false;
     default:
       return false;
@@ -614,7 +627,13 @@ export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boole
 export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null => {
   const bs = dc.state.ctx.typeParams.get(tpName);
   if (bs === undefined) return null;
+  const searchNames: string[] = [];
   for (const bName of bs) {
+    searchNames.push(bName);
+    // P-31 #18（附录 C.3）：仅内建超特征蕴含（Ord -> Eq），不读用户 TraitDecl.supertraits
+    for (const sup of getBuiltinSupertraits(bName)) searchNames.push(sup);
+  }
+  for (const bName of searchNames) {
     const tr = dc.in.idx.traits.get(bName);
     if (tr === undefined) continue;
     for (const m of tr.members) {

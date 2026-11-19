@@ -8,7 +8,19 @@
 // ============================================================================
 
 import { printExpr, printType } from "../frontend/ast_printer.ts";
-import type { Attribute, ConstDecl, FnDecl, ImplDecl, ModuleFile, TypeParam } from "../frontend/surface_ast.ts";
+import type {
+  Attribute,
+  ConstDecl,
+  EnumDecl,
+  FnDecl,
+  ImplDecl,
+  ModuleFile,
+  StructDecl,
+  TraitDecl,
+  TypeExpr,
+  TypeName,
+  TypeParam,
+} from "../frontend/surface_ast.ts";
 import { BUILTIN_AST_MODULES } from "./builtins_ast.gen.ts";
 
 export interface BuiltinMethodInfo {
@@ -81,6 +93,12 @@ export interface BuiltinIndex {
   readonly traitSupertraits: Readonly<Record<string, readonly string[]>>;
   /** 内建类型查询算符名（`sizeof` / `alignof` / `typeid`） */
   readonly queryFns: readonly string[];
+  /** 冻结的顶层内建声明（供 `decl_index` 装入 `Range`/`Ordering`/`FaultCode`/`SlotPut`/`Eq` 等，严禁原地写脏） */
+  readonly decls: Readonly<{
+    readonly structs: Readonly<Record<string, StructDecl>>;
+    readonly enums: Readonly<Record<string, EnumDecl>>;
+    readonly traits: Readonly<Record<string, TraitDecl>>;
+  }>;
 }
 
 const HOST_REMAP: Readonly<Record<string, string>> = {
@@ -157,6 +175,9 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
   const traitSupertraits: Record<string, readonly string[]> = {};
   const queryFns: string[] = [];
   const targetAliases: { readonly alias: string; readonly target64: string }[] = [];
+  const declStructs: Record<string, StructDecl> = {};
+  const declEnums: Record<string, EnumDecl> = {};
+  const declTraits: Record<string, TraitDecl> = {};
 
   const push = <T>(rec: Record<string, T[]>, key: string, item: T): void => {
     (rec[key] ??= []).push(item);
@@ -166,6 +187,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
     for (const mod of mods) {
       for (const item of mod.items) {
         if (item.kind === "StructDecl") {
+          declStructs[item.name] = item;
           const bAttr = attrOf(item.attrs, "builtin");
           if (attrKv(bAttr, "ieee_cmp") === "true") {
             ieeeCmpTypes.push(item.name);
@@ -182,6 +204,8 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               });
             }
           }
+        } else if (item.kind === "EnumDecl") {
+          declEnums[item.name] = item;
         } else if (item.kind === "TypeAliasDecl") {
           const bAttr = attrOf(item.attrs, "builtin");
           if (bAttr?.args[0]?.text === "target_alias") {
@@ -189,6 +213,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             if (target64) targetAliases.push({ alias: item.name, target64 });
           }
         } else if (item.kind === "TraitDecl") {
+          declTraits[item.name] = item;
           if (item.supertraits && item.supertraits.length > 0) {
             traitSupertraits[item.name] = Object.freeze(item.supertraits.map((st) => st.path.join(".")));
           }
@@ -327,10 +352,58 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
     ieeeCmpTypes: Object.freeze(ieeeCmpTypes),
     traitSupertraits: Object.freeze(traitSupertraits),
     queryFns: Object.freeze(queryFns),
+    decls: Object.freeze({
+      structs: Object.freeze(declStructs),
+      enums: Object.freeze(declEnums),
+      traits: Object.freeze(declTraits),
+    }),
   });
 }
 
 export const BASE_BUILTIN_INDEX: BuiltinIndex = buildBaseBuiltinIndex(BUILTIN_AST_MODULES);
+
+/**
+ * 将任意已展开别名的 `TypeExpr` 规范化为 `BASE_BUILTIN_INDEX` 宿主键与泛型实参列表：
+ * - 语法构造器映射到蓝图哨兵键（`[]T`、`[N]T`、`T?`、`T ! E`、`heap T`、`handle(own) T`、`handle T`、`borrow T`、`borrow(mut) T`、`dyn`）；
+ * - `TypeName` 直接取末段名与末段实参；
+ * - 无对应内建哨兵的构造器（`TypeTuple`、`TypeFn` 等）返回 `null`。
+ */
+export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; readonly args: readonly TypeExpr[] } | null {
+  switch (t.kind) {
+    case "TypeName": {
+      const host = t.path[t.path.length - 1] ?? "";
+      const args = t.segArgs[t.segArgs.length - 1] ?? [];
+      return { host, args };
+    }
+    case "TypeSlice":
+      return { host: "[]T", args: [t.elem] };
+    case "TypeArray":
+      return { host: "[N]T", args: [t.elem] };
+    case "TypeNullable":
+      return { host: "T?", args: [t.inner] };
+    case "TypeResult": {
+      const errTy: TypeName =
+        t.error.kind === "ErrorSingle"
+          ? t.error.target
+          : { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: t.span };
+      return { host: "T ! E", args: [t.ok, errTy] };
+    }
+    case "TypeRef": {
+      if (t.ctor === "heap") return { host: "heap T", args: [t.inner] };
+      if (t.ctor === "handle") {
+        return { host: t.params.includes("own") ? "handle(own) T" : "handle T", args: [t.inner] };
+      }
+      if (t.ctor === "borrow") {
+        return { host: t.params.includes("mut") ? "borrow(mut) T" : "borrow T", args: [t.inner] };
+      }
+      return null;
+    }
+    case "TypeDyn":
+      return { host: "dyn", args: [] };
+    default:
+      return null;
+  }
+}
 
 export function lookupBuiltinMethod(host: string, name: string): BuiltinMethodInfo | undefined {
   return BASE_BUILTIN_INDEX.methods[host]?.find((m) => m.name === name);

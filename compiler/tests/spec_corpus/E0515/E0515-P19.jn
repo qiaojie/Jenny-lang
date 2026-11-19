@@ -1,0 +1,32 @@
+// case: E0515-P19
+// spec: P-31 §5 #1/#2/#3/#7（#12A）：i64 满足 Default/Clone，Vec<i64> 满足 Clone，i64? 与 handle N 满足 Default
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+
+fn mk_default<T: Default>() -> T {
+  return T.default()
+}
+
+fn dup<T: Clone>(x: T) -> T {
+  return x.clone()
+}
+
+fn good() -> i64 {
+  val d: i64 = mk_default<i64>()
+  assert(d == 0)
+  val c: i64 = dup<i64>(42)
+  assert(c == 42)
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val v2: Vec<i64> = dup<Vec<i64>>(v)
+  assert(v2.len() == 1 && v2[0] == 10)
+  val opt: i64? = mk_default<i64?>()
+  assert(opt == null)
+  val w: handle Node = mk_default<handle Node>()
+  val w2: handle Node = dup<handle Node>(w)
+  assert(w == w2)
+  return 1
+}

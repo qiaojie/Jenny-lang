@@ -4,6 +4,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
 import { uniqueMoveType } from "../predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
+import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
 import { E0345, E0515, E0305, E0112, E0317 } from "./codes.ts";
 import {
   nestedRefAfterSubst,
@@ -381,15 +382,11 @@ export function candOk(dc: DeclCheckCtx, c: TypeExpr, op: string, arity: number,
   if (r.k !== "builtin") return false;
   const cand = typeHeadName(c);
   if (arity === 1) {
-    if (op === "-") return ["i8", "i16", "i32", "i64", "isize", "f32", "f64"].includes(cand);
-    if (op === "~") return cand in INT_RANGES;
-    return false;
+    return lookupBuiltinOperator(cand, op, 1) !== undefined;
   }
-  if (op === "+" || op === "-" || op === "*" || op === "/" || op === "%") return cand in INT_RANGES || FLOATS.has(cand);
-  if (op === "&" || op === "|" || op === "^" || op === "<<" || op === ">>") return cand in INT_RANGES;
-  if (op === "==" || op === "!=") return SCALARS.has(cand) || satisfiesTrait(dc, c, "Eq", new Map());
-  if (op === "<" || op === "<=" || op === ">" || op === ">=") return SCALARS.has(cand) || satisfiesTrait(dc, c, "Ord", new Map());
-  return false;
+  if (op === "==" || op === "!=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Eq", new Map());
+  if (op === "<" || op === "<=" || op === ">" || op === ">=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Ord", new Map());
+  return lookupBuiltinOperator(cand, op, 2) !== undefined;
 }
 
 /** `missing` 分类的 E0339 文案（IT-2 第 6 条：已有 impl 目标不覆盖本实例时点明；设计卡 m12） */
@@ -418,9 +415,9 @@ export function unaryOp(dc: DeclCheckCtx, ot: TypeExpr, op: "-" | "~", span: Sou
     case "tpOk": case "opaque": return { ty: base, res, err: null };
     case "builtin": {
       const t = res.recv;
-        if (t.kind !== "TypeName") return { ty: base, res, err: `类型 \`${typeHeadName(base)}\` 未定义一元运算符 \`${op}\`` };
+      if (t.kind !== "TypeName") return { ty: base, res, err: `类型 \`${typeHeadName(base)}\` 未定义一元运算符 \`${op}\`` };
       const tname = nomName(t);
-      const okBuiltin = op === "-" ? ["i8", "i16", "i32", "i64", "isize", "f32", "f64"].includes(tname) : tname in INT_RANGES;
+      const okBuiltin = lookupBuiltinOperator(tname, op, 1) !== undefined;
       return { ty: base, res, err: !okBuiltin && BUILTIN_HOSTS.has(tname) ? `类型 \`${tname}\` 未定义一元运算符 \`${op}\`` : null };
     }
   }

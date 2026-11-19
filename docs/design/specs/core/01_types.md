@@ -55,7 +55,7 @@
 
 > 来源：[abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) P3、P4（用户“按建议落地”）。故障级别见 [core/04 §7](./04_errors_and_effects.md)。
 
-1. **整数溢出**：整数 `+` `-` `*` 与一元 `-` 的结果超出类型范围（有符号与无符号相同）为可恢复级故障 `INTEGER_OVERFLOW`。**开发与发布构建语义相同**，不回绕；
+1. **整数溢出**：整数 `+` `-` `*`（有符号与无符号相同）与**有符号整数**的一元 `-` 的结果超出类型范围为可恢复级故障 `INTEGER_OVERFLOW`（**无符号整数不提供一元 `-`**，使用静态报 `E0339`，`P-31` `#14A`）。**开发与发布构建语义相同**，不回绕；
 2. **除法**：`/` `%` 的除数为 0 为 `DIVIDE_BY_ZERO`；有符号 `MIN / -1`、`MIN % -1` 为 `INTEGER_OVERFLOW`；
 3. **移位**：移位量为负或不小于位宽为 `INTEGER_OVERFLOW`；移出的位丢弃，不算溢出；有符号 `>>` 为算术右移；
 4. **显式变体**（不产生故障）：`wrapping_add` / `wrapping_sub` / `wrapping_mul` / `wrapping_neg` / `wrapping_shl` / `wrapping_shr`（按模 2ⁿ）；`saturating_add` / `saturating_sub` / `saturating_mul`（饱和到类型边界）；`checked_add` / `checked_sub` / `checked_mul` / `checked_div` / `checked_rem` / `checked_neg` / `checked_shl` / `checked_shr`（返回 `T?`，溢出或除零得 `null`）。均为标量上的方法，如 `a.wrapping_add(b)`；
@@ -149,7 +149,7 @@
 
 1. `literal`、`String`、`str` 的字节序列恒为合法 UTF-8，`len` 是字节长度；
 2. `char` 恒为 Unicode 标量值：`0x0000..=0xD7FF` 或 `0xE000..=0x10FFFF`；
-3. 按字节偏移切分（`slice`、`sub_string`、`s[i..j]`）时，两端都须在码点边界，否则 `slice` / `sub_string` 报 `StrError.InvalidUtf8Boundary`。
+3. 按字节偏移切分（`slice`、`sub_string`、`s[i..j]`）时，两端都须在码点边界，否则 `slice` / `sub_string` 报 `StrError.InvalidUtf8Boundary`，`s[i..j]` 越界或端点不在码点边界触发可恢复级故障 `INDEX_OUT_OF_BOUNDS`（`P-31` `#15A`）。
 
 **第二字位域**（2026-11-02 `P-05`，用户裁定 2 位，L0）：第二字位宽 $W = 8P$，统一为：
 
@@ -160,7 +160,7 @@
 - `is_rc`（bit $W-2$）是所有权位，判定 `retain` / `release` 只看这一位；
 - `is_ascii`（bit $W-1$）是单向保守提示：`1` 表示已证明全字节 `< 0x80`，`0` 表示未证明，不是“含非 ASCII”。它不属于值语义：`==` 与 `hash()` 只读 `byte_len` 与字节内容，抽象机与 `jrt` 不感知这一位；
 - 传播只做 $O(1)$ 操作：字面量编译期判定；`from_utf8` 在校验时一并得出；切片继承母串，绝不重扫字节；拼接取两侧的与；
-- 不提供“ASCII 时 $O(1)$、否则静默 $O(N)$”的字符下标方法。
+- 不提供“ASCII 时 $O(1)$、否则静默 $O(N)$”的字符下标方法；`String` / `str` / `literal` **不提供单点下标 `s[i]`**（静态报 `E0339`，请用区间切片 `s[i..j]`、`.slice(...)` 或 `for ch in s` 迭代，`P-31` `#5A`）。
 
 切片 `[]T` 的第二字保留原 2 位 `tag = 0b00`，`len` 占低 $W-2$ 位。
 
@@ -189,7 +189,7 @@ MVP 两态（下表 `tag` 为 `is_ascii = 0` 时的取值，`is_ascii` 独立叠
 - **跨线程前提**（2026-10-25，Send / Sync 补全提案；2026-10-26 全量推演 C-11 补 `hash_cache`）：`0b01` 态 `rc` 的增减是原子操作；`hash_cache` 的读写是 relaxed 原子操作——值幂等，relaxed 已足够，多个线程首次同时调用 `hash()` 时的同值写入由此成为有定义行为。`String` 因此 `Send ∧ Sync`（next/02 §5.1 判定表第 1 行）；MVP 单线程下语义不变，原子指令的成本归 L2 实测。
 - **`==` 与 `hash` 求值序及跨形态 `h32.as<u64>()` 零扩展恒等（S1-PATCH-9；2026-10-31 `S1.4c-3` / `P-03` 补齐）**：`==` 先比 `len`，两侧均为 `0b00` 态时指针判等短路，其余按 UTF-8 字节内容比较；`literal`、`str`、`String` 的 `.hash(self) -> u64` 统一基于 UTF-8 字节序列的非零 32 位 FNV-1a 指纹 `h32: u32`（算得 `0` 归约为 `1`）：`0b00` 态直接读 `[ptr - 4]` 预置 `h32`，`0b01` 态以 relaxed 原子读写 `[ptr - 4]` 的 `hash_cache: u32`（`0` 表示尚未计算，算得非零 `h32` 后缓存），`str` 切片直接扫描 `[ptr .. ptr + len]` 计算 `h32`，三者公开返回值统一为 **`h32.as<u64>()`**（32 位无符号零扩展至 64 位），从而 100% 保证相同文本的 `literal`、`str` 与 `String` 产出完全相等的 `u64` 哈希值；
 - 默认借用传参 `s: String` 按 16B 双寄存器传值（零计数借用：调用方实参在调用期冻结并保活底层块）；`own`/返回同样按 16B 传值。2026-10-30 M-S1 前为“传只读指针，保证 SSO 态栈内地址在调用期有效”；本次只改物理传参约定，视图来源与逃逸规则（core/03 §3.3、§3.4）不变；
-- 字符串 `+` / `str.format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
+- `String` 支持 `String + String -> String` 内建拼接运算符（`library/builtin/string.jni` `@operator("+")`）；字符串 `+` / `str.format` 等操作产生堆分配，属**推导型实现事实**（effect 体系见 04 卷），不进签名；
 - `sub_string` 为独立拥有型子串：`len == 0` 返回静态空串，取全串时 `retain` 返回原串，其余分配新的 `0b01` 块并拷贝（零拷贝切片由 `str` 视图 `slice` 承载；共享子串 `0b11` 随 M-S1 删除，不再回归）；
 - **`drop s`**（2026-10-25 表面统一 S5，[core/02 §3.2](./02_ownership_and_borrowing.md)）：按上表两态执行释放语义——`0b01` 态计数减 1、归零释放；`0b00` 字面量态为空操作；之后 σ(s) = Moved。
 

@@ -18,12 +18,13 @@ import {
 import { type TypeQueryContext } from "../../sema/type_id.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../type_names.ts";
-import { BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
+import { BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
+import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { type ImplEntity, type ImplProvider, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, expandAliasWithMap, ISIZE, keyOf, SCALARS } from "./type_utils.ts";
+import { OPAQUE_SPAN, expandAliasWithMap, keyOf, SCALARS } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 
@@ -61,69 +62,6 @@ export interface DeclIndex {
   /** 被检文件本模块声明的类型的唯一名：依赖图无环，蓝图不可用的外部模块不可能导出本模块的声明（设计 §10 裁定 3） */
   readonly localTypes: Set<string>;
   readonly typeQueryContext: TypeQueryContext;
-}
-
-export function mkBuiltinTrait(name: string, fnName: string, hasSelf: boolean, otherSelf: boolean, retName: string): TraitDecl {
-  const params: FnDecl["params"][number][] = [];
-  if (hasSelf) {
-    params.push({ kind: "Param", isSelf: true, mode: null, name: "self", type: null, default: null, span: OPAQUE_SPAN });
-  }
-  if (otherSelf) {
-    params.push({
-      kind: "Param",
-      isSelf: false,
-      mode: null,
-      name: "other",
-      type: { kind: "TypeName", path: ["Self"], segArgs: [[]], span: OPAQUE_SPAN },
-      default: null,
-      span: OPAQUE_SPAN,
-    });
-  }
-  const fn: FnDecl = {
-    kind: "FnDecl",
-    attrs: [],
-    vis: "pub",
-    isIter: false,
-    isAsync: false,
-    name: fnName,
-    typeParams: [],
-    params,
-    variadic: null,
-    ret: {
-      kind: "ReturnSpec",
-      type: { kind: "TypeName", path: [retName], segArgs: [[]], span: OPAQUE_SPAN },
-      error: null,
-      span: OPAQUE_SPAN,
-    },
-    mask: null,
-    contracts: [],
-    body: null,
-    span: OPAQUE_SPAN,
-  };
-  return {
-    kind: "TraitDecl",
-    vis: "pub",
-    name,
-    typeParams: [],
-    members: [fn],
-    span: OPAQUE_SPAN,
-  };
-}
-
-export function mkRangeStruct(name: string): StructDecl {
-  const tType: TypeName = { kind: "TypeName", path: ["T"], segArgs: [[]], span: OPAQUE_SPAN };
-  return {
-    kind: "StructDecl",
-    attrs: [],
-    vis: "pub",
-    name,
-    typeParams: [{ kind: "TypeParam", name: "T", bounds: [{ kind: "TypeName", path: ["Ord"], segArgs: [[]], span: OPAQUE_SPAN }], span: OPAQUE_SPAN }],
-    members: [
-      { kind: "FieldDecl", vis: "pub", name: "start", type: tType, default: null, span: OPAQUE_SPAN },
-      { kind: "FieldDecl", vis: "pub", name: "end", type: tType, default: null, span: OPAQUE_SPAN },
-    ],
-    span: OPAQUE_SPAN,
-  };
 }
 
 export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string, string>): DeclIndex {
@@ -190,77 +128,22 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
     localTypes,
     typeQueryContext,
   };
-  idx.structs.set("Range", mkRangeStruct("Range"));
-  idx.structs.set("RangeInclusive", mkRangeStruct("RangeInclusive"));
-  idx.traits.set("Eq", mkBuiltinTrait("Eq", "eq", true, true, "bool"));
-  idx.traits.set("Ord", mkBuiltinTrait("Ord", "cmp", true, true, "Ordering"));
-  idx.traits.set("Hash", mkBuiltinTrait("Hash", "hash", true, false, "u64"));
-  idx.traits.set("Default", mkBuiltinTrait("Default", "default", false, false, "Self"));
-  idx.traits.set("Clone", mkBuiltinTrait("Clone", "clone", true, false, "Self"));
-  const ordDecl: EnumDecl = {
-    kind: "EnumDecl",
-    vis: "pub",
-    name: "Ordering",
-    typeParams: [],
-    variants: ["Less", "Equal", "Greater"].map((vn) => ({
-      kind: "VariantDecl",
-      name: vn,
-      tuplePayload: null,
-      recordPayload: null,
-      message: null,
-      span: OPAQUE_SPAN,
-    })),
-    span: OPAQUE_SPAN,
-  };
-  idx.enums.set("Ordering", ordDecl);
-  idx.onlyEnums.set("Ordering", ordDecl);
-  for (const v of ordDecl.variants) idx.variants.set(`Ordering.${v.name}`, { owner: ordDecl, ownerName: "Ordering", variant: v });
-  const faultCodeDecl: EnumDecl = {
-    kind: "EnumDecl",
-    vis: "pub",
-    name: "FaultCode",
-    typeParams: [],
-    variants: FAULT_CODE_VARIANTS.map((vn) => ({
-      kind: "VariantDecl",
-      name: vn,
-      tuplePayload: null,
-      recordPayload: null,
-      message: null,
-      span: OPAQUE_SPAN,
-    })),
-    span: OPAQUE_SPAN,
-  };
-  idx.enums.set("FaultCode", faultCodeDecl);
-  idx.onlyEnums.set("FaultCode", faultCodeDecl);
-  for (const v of faultCodeDecl.variants) idx.variants.set(`FaultCode.${v.name}`, { owner: faultCodeDecl, ownerName: "FaultCode", variant: v });
-  const slotPutDecl: EnumDecl = {
-    kind: "EnumDecl",
-    vis: "pub",
-    name: "SlotPut",
-    typeParams: [{ kind: "TypeParam", name: "T", bounds: [], span: OPAQUE_SPAN }],
-    variants: [
-      {
-        kind: "VariantDecl",
-        name: "Placed",
-        tuplePayload: [ISIZE],
-        recordPayload: null,
-        message: null,
-        span: OPAQUE_SPAN,
-      },
-      {
-        kind: "VariantDecl",
-        name: "Full",
-        tuplePayload: [{ kind: "TypeName", path: ["T"], segArgs: [[]], span: OPAQUE_SPAN }],
-        recordPayload: null,
-        message: null,
-        span: OPAQUE_SPAN,
-      },
-    ],
-    span: OPAQUE_SPAN,
-  };
-  idx.enums.set("SlotPut", slotPutDecl);
-  idx.onlyEnums.set("SlotPut", slotPutDecl);
-  for (const v of slotPutDecl.variants) idx.variants.set(`SlotPut.${v.name}`, { owner: slotPutDecl, ownerName: "SlotPut", variant: v });
+  // P-31 2A：直接从只读冻结内建底座 BASE_BUILTIN_INDEX.decls 装入内建声明（仅用于签名与变体索引，绝不原地写脏）
+  for (const sName of ["Range", "RangeInclusive"] as const) {
+    const d = BASE_BUILTIN_INDEX.decls.structs[sName];
+    if (d) idx.structs.set(sName, d as unknown as StructDecl);
+  }
+  for (const tName of ["Eq", "Ord", "Hash", "Default", "Clone"] as const) {
+    const d = BASE_BUILTIN_INDEX.decls.traits[tName];
+    if (d) idx.traits.set(tName, d as unknown as TraitDecl);
+  }
+  for (const eName of ["Ordering", "FaultCode", "SlotPut"] as const) {
+    const d = BASE_BUILTIN_INDEX.decls.enums[eName] as unknown as EnumDecl | undefined;
+    if (!d) continue;
+    idx.enums.set(eName, d);
+    idx.onlyEnums.set(eName, d);
+    for (const v of d.variants) idx.variants.set(`${eName}.${v.name}`, { owner: d, ownerName: eName, variant: v });
+  }
   for (const err of BUILTIN_ERRORS_ACTIVE) {
     const ed: ErrorDecl = {
       kind: "ErrorDecl",

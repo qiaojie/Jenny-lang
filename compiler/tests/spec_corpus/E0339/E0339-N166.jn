@@ -1,0 +1,9 @@
+// case: E0339-N166
+// spec: P-31 §5 #20（#5A，t10/t10b）：String/str/literal 不提供单点下标 s[i]，静态报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(s: str) -> char {
+  return s[0]
+}

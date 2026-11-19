@@ -2,13 +2,14 @@
 import { type Expr, type TypeExpr } from "../../core/ast.ts";
 import { identName, nomName } from "../type_names.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
+import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
-import { E0343, E0339 } from "./codes.ts";
+import { E0343, E0339, E0515 } from "./codes.ts";
 import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
 import { modFnOf, hostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { hasUnresolvedTraitBound, findTraitBoundMethod } from "./bounds.ts";
+import { hasUnresolvedTraitBound, findTraitBoundMethod, checkBuiltinTraitImplBounds } from "./bounds.ts";
 import { inferLiteralTargetType } from "./literals.ts";
 import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl } from "./call_sig.ts";
 import { synth } from "./synth.ts";
@@ -44,8 +45,9 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
       return;
     }
     if (BUILTIN_HOSTS.has(host)) {
-      if (!BUILTIN_FUNCS.has(`${host}.${c.name}`) && !dc.in.idx.methods.has(`${host}.${c.name}`) && !dc.in.idx.variants.has(`${host}.${c.name}`)) {
-          diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
+      const hasDefault = c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined;
+      if (!hasDefault && !BUILTIN_FUNCS.has(`${host}.${c.name}`) && !dc.in.idx.methods.has(`${host}.${c.name}`) && !dc.in.idx.variants.has(`${host}.${c.name}`)) {
+        diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
       }
     } else if (dc.in.idx.structs.has(host) || dc.in.idx.enums.has(host)) {
       // S2.1b-4 第 3 步（P-22 §2.6）：用户结构体、枚举、错误类型的关联函数 / 变体构造查不到报 E0339
@@ -72,9 +74,10 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
   // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
   if (bt0 === null) { unresolvedHost(dc, c.target, env, c.span, "方法接收者"); return; }
   if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
-    // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；`h.touch()` 即使 `T` 有该方法也不成立，先 `h.get()?`
-    if (handleMethodSig(bt0, c.name, c.span) === null) {
-        diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq"}）`, c.span);
+    // P-20 裁定 4（next/05 §2.3、§4.1）：句柄不自动脱壳，成员只有闭集内建方法；弱柄另按 P-31 #12A 实现 Clone.clone
+    const isWeakClone = c.name === "clone" && !bt0.params.includes("own");
+    if (!isWeakClone && handleMethodSig(bt0, c.name, c.span) === null) {
+      diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq / clone"}）`, c.span);
     }
     return;
   }
@@ -151,7 +154,18 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         || dc.in.idx.methods.has(`${tname}.${c.name}`)
         || isTraitValueMethodAllowed(dc, bt0, c.name)
         || errorSynthMethod(dc, tname, c.name) !== undefined;
-        if (!ok) diag(dc, E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
+      if (!ok) {
+        // P-31 §5 #6（t23b）：内建条件 Trait impl（如 impl<T: Clone> Clone for Vec<T>）在实参不满足约束时报 E0515
+        const traitForMethod = c.name === "clone" ? "Clone" : c.name === "eq" ? "Eq" : c.name === "cmp" ? "Ord" : c.name === "hash" ? "Hash" : null;
+        if (traitForMethod !== null) {
+          const bi = checkBuiltinTraitImplBounds(dc, bt0, traitForMethod, dc.state.ctx.typeParams);
+          if (bi.hasImpl && !bi.satisfied && bi.failedArg && bi.failedBound) {
+            diag(dc, E0515, `\`${showType(dc, bt0)}\` 调用 \`${traitForMethod}.${c.name}\` 要求类型实参 \`${showType(dc, bi.failedArg)}\` 满足 \`${bi.failedBound}\` 约束`, c.span);
+            return;
+          }
+        }
+        diag(dc, E0339, `内建类型 \`${tname}\` 没有方法 \`${c.name}\``, c.span);
+      }
       return;
     }
     if (dc.in.idx.structs.has(tname) || dc.in.idx.enums.has(tname)) {
