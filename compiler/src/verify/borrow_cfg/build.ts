@@ -481,13 +481,20 @@ export function buildBcExpr(e: Expr): BcExpr {
 }
 
 /**
- * `&&` 收成 branch：右臂只在条件满足时求值。台账 D158（core/02 §4.3）：左侧 `is` 的 own 绑定在右侧只是只读借用（整条为真才移出，移出由 if / while / guard 的真侧绑定语句承担）——
- * 右臂开头先把它们按借用绑定登记，右侧里对它写 own / mut 才会被借用绑定规则（E0211 / E0106）看见
+ * `&&` 收成 branch：右臂只在条件满足时求值。
+ * - 台账 D158（core/02 §4.3）：左侧 `is` 的 `own` 绑定在右侧只是只读借用（整条为真才移出，移出由 if / while / guard 的真侧绑定语句承担），
+ *   按 `{ ...b, borrow: "borrow", deferredOwn: true }` 登记；
+ * - 台账 D207（core/02 §4.1、next/00 §5）：左侧 `is` 的普通借用绑定同样传入右侧作用域，按 `bindStmt(b, b.hostExpr)` 原样登记，
+ *   载荷四分流（UniqueMove 锁宿主、TrivialCopy / SharedValue 不锁、视图按 origin 锁源）复用 `checkBind` 同一口径。
  */
 function andBranch(leftExpr: Expr, left: BcExpr, right: BcExpr, span: SourceSpan): BcExpr {
-  const leftOwn: ProducedBindWithHost[] = [];
-  collectCond(leftExpr, leftOwn);
-  const asBorrow = leftOwn.filter((b) => b.borrow === "consume").map((b) => bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr));
+  const leftBinds: ProducedBindWithHost[] = [];
+  collectCond(leftExpr, leftBinds);
+  const asBorrow = leftBinds.map((b) =>
+    b.borrow === "consume"
+      ? bindStmt({ ...b, borrow: "borrow", deferredOwn: true }, b.hostExpr)
+      : bindStmt(b, b.hostExpr),
+  );
   return { kind: "branch", cond: left, arms: [[...asBorrow, exprStmt(right)]], fallthrough: true, span };
 }
 

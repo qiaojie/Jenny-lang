@@ -1,0 +1,20 @@
+// case: E0202-P25
+// spec: core/02 §4.1、§4.3、next/00 §5（台账 D207）：UniqueMove 枚举上 `is` 只解构 TrivialCopy 载荷 `k: i64`（按值复制不锁宿主），右侧移交 `own e` 后仍可使用 `k`（与 `if` 体嵌套同口径）
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), C(i64), B }
+fn sink(own e: E) -> bool { return true }
+fn good() -> i64 {
+  val e: E = E.C(7)
+  val b: bool = e is E.C(k) && sink(own e) && k > 0
+  assert(b)
+  val e2: E = E.C(9)
+  var out: i64 = 0
+  if e2 is E.C(k2) && sink(own e2) && k2 > 0 {
+    out = k2
+  }
+  assert(out == 9)
+  return out
+}

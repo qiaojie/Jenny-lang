@@ -1,0 +1,26 @@
+// case: E0202-P24
+// spec: core/02 §4.1、§4.3、next/00 §5（台账 D207）：`&&` 链里 `is` 产生借用绑定后，右侧只读使用绑定 `v` 与宿主 `e` 合法（区分格：断言长度与载荷和）
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn is_a(e: E) -> bool {
+  return e is E.A(_, _)
+}
+fn good() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  val b: bool = e is E.A(v, k) && is_a(e) && v.len() > 0 && k == 1
+  assert(b)
+  var sum: i64 = 0
+  if e is E.A(v, k) && is_a(e) && v.len() > 0 {
+    sum = v[0] + k
+  }
+  assert(sum == 5)
+  return sum
+}
