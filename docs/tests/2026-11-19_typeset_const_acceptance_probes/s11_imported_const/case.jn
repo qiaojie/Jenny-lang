@@ -1,0 +1,9 @@
+// D214 留出 N2：导入的常量当常量实参
+module case
+import case.a.{K, Gn}
+fn good() -> i64 {
+  assert(sizeof<Gn<K>>() == 5)
+  assert(typeid<Gn<K>>() == typeid<Gn<5>>())
+  val x: Gn<5> = Gn<K> { d: [0, 0, 0, 0, 0] }
+  return 1
+}

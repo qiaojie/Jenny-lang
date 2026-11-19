@@ -1,0 +1,10 @@
+// D214 留出 N2：点分内建常量当常量实参，只看类型身份
+struct Gn<const N: i64> { d: [N]u8 }
+fn take(x: Gn<127>) -> i64 { return 1 }
+fn mk() -> Gn<i8.MAX> { return Gn<i8.MAX> { d: [] } }
+fn good() -> i64 {
+  val c: i64 = i8.MAX
+  assert(c == 127)
+  return 1
+}
+fn uses() -> i64 { return take(mk()) }

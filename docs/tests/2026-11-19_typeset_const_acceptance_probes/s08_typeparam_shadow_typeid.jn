@@ -1,0 +1,8 @@
+// D214 留出 N2：泛型函数内 typeid<W<K>>()，K 是类型形参，与模块常量 K 同名
+struct W<T> { v: T }
+const K: i64 = 5
+fn f<K>(x: W<K>) -> u64 { return typeid<W<K>>() }
+fn good() -> i64 {
+  assert(f(W<bool> { v: true }) == typeid<W<bool>>())
+  return 1
+}

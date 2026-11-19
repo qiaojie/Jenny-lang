@@ -1,0 +1,9 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D214 留出 N2：外层常量形参 N 与模块常量 N 同名，Gn<N> 应保持符号
+const N: i64 = 9
+fn f<const N: i64>(x: Gn<N>) -> usize { return sizeof<Gn<N>>() }
+fn good() -> i64 {
+  val a: Gn<2> = Gn<2> { d: [0, 0] }
+  assert(f(a) == 2)
+  return 1
+}

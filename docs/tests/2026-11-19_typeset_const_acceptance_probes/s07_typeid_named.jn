@@ -1,0 +1,8 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D214 留出：typeid 与 Gn<5> 相同
+const K: i64 = 5
+fn good() -> i64 {
+  assert(typeid<Gn<K>>() == typeid<Gn<5>>())
+  assert(sizeof<Gn<K>>() == 5)
+  return 1
+}

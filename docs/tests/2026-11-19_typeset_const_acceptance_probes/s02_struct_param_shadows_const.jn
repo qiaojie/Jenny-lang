@@ -1,0 +1,9 @@
+// D214 留出 N2：泛型结构的类型形参 K 与模块常量 K 同名
+struct W<T> { v: T }
+const K: i64 = 5
+struct P<K> { w: W<K> }
+fn good() -> i64 {
+  val p: P<bool> = P<bool> { w: W<bool> { v: true } }
+  assert(sizeof<P<bool>>() == 1)
+  return 1
+}

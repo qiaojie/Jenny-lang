@@ -1,0 +1,11 @@
+// D214 留出 N2：类型集约束里的 W<K>，K 是同名类型形参之外的模块常量
+struct W<T> { v: T }
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 3
+fn h<T: Gn<K> | W<bool>>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val g: Gn<3> = Gn<3> { d: [0, 0, 0] }
+  assert(h(g) == 3)
+  assert(h(W<bool> { v: true }) == 1)
+  return 1
+}

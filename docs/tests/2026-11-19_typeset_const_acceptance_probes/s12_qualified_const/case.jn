@@ -1,0 +1,9 @@
+// D214 留出 N2：模块限定的常量 a.K 当常量实参
+module case
+import case.a
+import case.a.{Gn}
+fn good() -> i64 {
+  assert(sizeof<Gn<a.K>>() == 5)
+  assert(typeid<Gn<a.K>>() == typeid<Gn<5>>())
+  return 1
+}

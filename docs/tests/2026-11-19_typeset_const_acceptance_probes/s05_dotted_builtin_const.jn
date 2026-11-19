@@ -1,0 +1,7 @@
+// D214 留出 N2：点分内建常量当常量实参，检查器与后端一致
+struct Gn<const N: i64> { d: [N]u8 }
+fn good() -> i64 {
+  assert(sizeof<Gn<i8.MAX>>() == 127)
+  assert(typeid<Gn<i8.MAX>>() == typeid<Gn<127>>())
+  return 1
+}

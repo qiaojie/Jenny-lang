@@ -1,0 +1,11 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D214 留出 N3：Gn<5> | Gn<K>（K = 5）是同一个候选
+const K: i64 = 5
+fn h<T: Gn<5> | Gn<K> | Gn<2>>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val a: Gn<5> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  val b: Gn<2> = Gn<2> { d: [0, 0] }
+  assert(h(a) == 5)
+  assert(h(b) == 2)
+  return 1
+}

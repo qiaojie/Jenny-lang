@@ -1,0 +1,11 @@
+// D214 留出 N2：类型形参 K 与模块常量 K 同名，经字段取回 K 类型的值
+struct W<T> { v: T }
+const K: i64 = 5
+fn f<K>(x: W<K>) -> K { return x.v }
+fn good() -> i64 {
+  val y: bool = f(W<bool> { v: true })
+  assert(y)
+  val z: i64 = f(W<i64> { v: 7 })
+  assert(z == 7)
+  return 1
+}

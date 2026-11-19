@@ -1,0 +1,7 @@
+// D213 留出：约束位并集以 fn 类型开头，按文法读成 (fn(i64) -> i64) | bool
+fn h<T: fn(i64) -> i64 | bool>(a: T) -> i64 { return 1 }
+fn good() -> i64 {
+  val b: bool = true
+  assert(h(b) == 1)
+  return 1
+}

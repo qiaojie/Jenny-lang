@@ -1,0 +1,8 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D214 留出 N2：局部变量 K 遮蔽模块常量 K，Gn<K> 里的 K 不是编译期常量
+const K: i64 = 5
+fn good() -> i64 {
+  val K: i64 = 3
+  val x: Gn<K> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  return 1
+}
