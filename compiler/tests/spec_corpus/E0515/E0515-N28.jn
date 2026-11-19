@@ -1,0 +1,19 @@
+// case: E0515-N28
+// spec: 台账 D222：impl 的关联类型绑定不满足 trait 声明的约束（f64 不满足 Eq）报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Store {
+  type Key: Eq
+  fn key(self) -> Self.Key
+}
+
+struct BadStore { k: f64 }
+
+impl Store for BadStore {
+  type Key = f64
+  fn key(self) -> f64 {
+    return self.k
+  }
+}

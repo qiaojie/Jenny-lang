@@ -1,0 +1,34 @@
+// case: E0343-P4
+// spec: 台账 D224：trait 名在合法位置（dyn、泛型约束 <T: Eq>、impl Trait for S、关联类型约束）照常通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型与 dyn 辅助函数，入口为 good()
+
+trait Greet {
+  fn val_of(self) -> i64
+}
+
+struct Item { n: i64 }
+
+impl Greet for Item {
+  fn val_of(self) -> i64 {
+    return self.n
+  }
+}
+
+fn call_dyn(g: dyn Greet) -> i64 {
+  return g.val_of()
+}
+
+fn same<T: Eq>(a: T, b: T) -> bool {
+  return a == b
+}
+
+fn good() -> i64 {
+  val it: Item = Item { n: 42 }
+  assert(call_dyn(it) == 42)
+  assert(same<i64>(7, 7))
+  assert(!same<i64>(7, 8))
+  return 1
+}

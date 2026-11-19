@@ -1,5 +1,6 @@
 // decl_check/decl_rules.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
 import {
+  type AssocTypeBinding,
   type ErrorSpec,
   type Expr,
   type FieldDecl,
@@ -21,6 +22,7 @@ import { domainBoundType } from "../predicates.ts";
 import {
   type FixCode,
   E0511,
+  E0515,
   E0507,
   E0508,
   E0345,
@@ -43,7 +45,7 @@ import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
-import { extractConstParams, extractBounds, extractCandidateSets } from "./bounds.ts";
+import { extractConstParams, extractBounds, extractCandidateSets, satisfiesTrait, satisfiesCandidateSet } from "./bounds.ts";
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
@@ -209,10 +211,13 @@ export function provablyNotImplies(i: Expr, t: Expr): boolean {
  * - 包级孤儿规则依赖 M4 模块图（包归属），单文件内两声明同包恒满足，随模块卷回归。
  */
 export function checkTraitImpl(
+  dc: DeclCheckCtx,
   d: ImplDecl,
   idx: DeclIndex,
   diag: (code: FixCode, msg: string, span: SourceSpan) => void,
   isImported: (name: string) => boolean,
+  implBounds: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
+  implSets: ReadonlyMap<string, CandSet> = new Map(),
 ): void {
   const tname = nomName(d.target);
   const tr = idx.traits.get(tname);
@@ -231,7 +236,13 @@ export function checkTraitImpl(
   const ownerName = ownerT.kind === "TypeName" ? nomName(ownerT) : keyOf(ownerT);
   // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
   const assoc = new Map<string, TypeExpr>();
-  for (const m of d.members) if (m.kind === "AssocTypeBinding") assoc.set(m.name, m.bound);
+  const assocBindings = new Map<string, AssocTypeBinding>();
+  for (const m of d.members) {
+    if (m.kind === "AssocTypeBinding") {
+      assoc.set(m.name, m.bound);
+      assocBindings.set(m.name, m);
+    }
+  }
   // `delegate Trait to self.x` 合成整个协议（impl 块内或目标类型结构体内均可声明）
   const delegated = d.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tname)
     || idx.structs.get(ownerName)?.members.some((m) => m.kind === "DelegateClause" && nomName(m.target) === tname) === true;
@@ -240,6 +251,42 @@ export function checkTraitImpl(
       // S1-10：trait 的每个关联类型须在 impl 中有绑定（delegate 合成的协议整体豁免）
       if (!assoc.has(mem.name) && !delegated) {
         diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 缺关联类型 \`${mem.name}\` 的绑定（写 \`type ${mem.name} = …\`）`, d.span);
+      } else if (assocBindings.has(mem.name) && mem.bounds !== null && mem.bounds.length > 0) {
+        // 台账 D222：校验关联类型绑定满足 AssocTypeDecl.bounds（trait 走 satisfiesTrait，类型集走 satisfiesCandidateSet）
+        const binding = assocBindings.get(mem.name)!;
+        const boundTy = binding.bound;
+        if (!errReportedAt(dc, boundTy.span)) {
+          const savedSets = dc.state.activeCandidateSets;
+          dc.state.activeCandidateSets = implSets;
+          try {
+            for (const b of mem.bounds) {
+              const bName = nomName(b);
+              const reqSet = idx.typeSets.get(bName);
+              if (reqSet !== undefined) {
+                const candMap = new Map<string, TypeExpr>();
+                for (const m of reqSet) {
+                  const r = expandTypeAlias(dc, m) ?? m;
+                  candMap.set(keyOf(r), r);
+                }
+                if (!satisfiesCandidateSet(dc, boundTy, candMap, implSets)) {
+                  diag(
+                    E0515,
+                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${bName}\``,
+                    binding.span,
+                  );
+                }
+              } else if (!satisfiesTrait(dc, boundTy, bName, implBounds)) {
+                diag(
+                  E0515,
+                  `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${bName}\``,
+                  binding.span,
+                );
+              }
+            }
+          } finally {
+            dc.state.activeCandidateSets = savedSets;
+          }
+        }
       }
       continue;
     }
@@ -599,7 +646,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           check(dc, m.value, m.type, new Map(), "常量初值");
         }
       }
-      if (d.forType !== null) checkTraitImpl(d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix), (n) => dc.in.importedNames.has(n));
+      if (d.forType !== null) checkTraitImpl(dc, d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix), (n) => dc.in.importedNames.has(n), implBounds, implSets);
     } else if (d.kind === "TraitDecl") {
       const trBounds = extractBounds(dc, d.typeParams);
       // R8：trait 默认体内 `self.q()`——self 绑定为 Self 类型，Self 以本 trait 为 bound，

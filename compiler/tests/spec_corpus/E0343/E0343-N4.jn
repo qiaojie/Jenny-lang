@@ -1,0 +1,12 @@
+// case: E0343-N4
+// spec: 台账 D224（P-32 #5A）：sizeof<Eq>() / alignof<Eq>() / typeid<Eq>() 报 E0343 且不再级联 E0340
+// expect: E0343
+// mode: run
+// milestone: M5
+
+fn bad_queries() -> u64 {
+  val a: usize = sizeof<Eq>()
+  val b: usize = alignof<Eq>()
+  val c: u64 = typeid<Eq>()
+  return a.as<u64>() + b.as<u64>() + c
+}

@@ -1,0 +1,19 @@
+// case: E0515-N29
+// spec: 台账 D222：泛型 impl<T> 的关联类型绑定 type Key = T 未声明满足 Eq 约束时在绑定处报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Store {
+  type Key: Eq
+  fn key(self) -> Self.Key
+}
+
+struct W<T> { k: T }
+
+impl<T> Store for W<T> {
+  type Key = T
+  fn key(self) -> T {
+    return self.k
+  }
+}

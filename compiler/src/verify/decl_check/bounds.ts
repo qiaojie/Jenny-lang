@@ -714,11 +714,12 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     tpSets: ReadonlyMap<string, CandSet> = new Map(),
     constParams: ReadonlyMap<string, TypeExpr> = new Map(),
     inBoundOrAliasDef = false,
+    inTraitPos = false,
   ): void => {
     if (v === null || typeof v !== "object" || seen.has(v)) return;
     seen.add(v);
     if (Array.isArray(v)) {
-      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef);
+      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef, inTraitPos);
       return;
     }
     const rec = v as Record<string, unknown>;
@@ -812,6 +813,19 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (!inBoundOrAliasDef && t.path.length === 1 && dc.in.idx.typeSets.has(head)) {
           diag(dc, E0343, `类型集别名 \`${head}\` 仅允许用于泛型约束位 \`<T: ${head}>\`，禁止直接用作值类型`, t.span);
         }
+        // 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait）禁止用于值类型位置，与类型集同在 walkTypes 拦截
+        const isSingleTrait = t.path.length === 1 && (dc.in.idx.traits.has(head) || AUTO_MARKER_TRAITS.has(head));
+        const ref = t.path.length > 1 ? dc.in.declRefs.get(t) : undefined;
+        const isQualTrait = ref !== undefined && ref.rest.length === 0 && ref.member.decl?.kind === "TraitDecl";
+        if (!inTraitPos && (isSingleTrait || isQualTrait)) {
+          const fullName = t.path.join(".");
+          diag(
+            dc,
+            E0343,
+            `\`${fullName}\` 是 trait，不是类型；trait 对象请写 \`dyn ${fullName}\`，泛型请写 \`<T: ${fullName}>\``,
+            t.span,
+          );
+        }
         if (INTERNAL_BUILTIN_TYPES.has(head) && head !== "Result" && head !== "Option") {
           diag(dc, E0339, `编译器内部哨兵类型 \`${head}\` 不允许在用户源码中直接引用`, t.span);
         }
@@ -861,13 +875,26 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     }
     const isAliasDecl = rec.kind === "TypeAliasDecl";
     const isTypeParam = rec.kind === "TypeParam";
+    const isTypeName = rec.kind === "TypeName";
     for (const [k, val] of Object.entries(rec)) {
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
       const childInBoundOrAlias =
-        inBoundOrAliasDef ||
-        (isAliasDecl && k === "targets") ||
-        (isTypeParam && (k === "bounds" || k === "unionBounds"));
-      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias);
+        isTypeName && k === "segArgs"
+          ? false
+          : inBoundOrAliasDef ||
+            (isAliasDecl && k === "targets") ||
+            (isTypeParam && (k === "bounds" || k === "unionBounds")) ||
+            (rec.kind === "AssocTypeDecl" && k === "bounds");
+      const childInTraitPos =
+        isTypeName && k === "segArgs"
+          ? false
+          : childInBoundOrAlias ||
+            inTraitPos ||
+            (rec.kind === "TraitDecl" && k === "supertraits") ||
+            (rec.kind === "ImplDecl" && rec.forType !== null && k === "target") ||
+            (rec.kind === "DelegateClause" && k === "target") ||
+            (rec.kind === "TypeDyn" && k === "target");
+      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias, childInTraitPos);
     }
   };
 

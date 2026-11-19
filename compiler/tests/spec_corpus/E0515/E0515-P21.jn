@@ -1,0 +1,37 @@
+// case: E0515-P21
+// spec: 台账 D222：具体 impl（type Key = i64）与泛型 impl<T: Ord>（经内建 Ord: Eq 蕴含）满足关联类型约束
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Store {
+  type Key: Eq
+  fn key(self) -> Self.Key
+}
+
+struct GoodStore { k: i64 }
+
+impl Store for GoodStore {
+  type Key = i64
+  fn key(self) -> i64 {
+    return self.k
+  }
+}
+
+struct W<T> { k: T }
+
+impl<T: Ord> Store for W<T> {
+  type Key = T
+  fn key(self) -> T {
+    return self.k
+  }
+}
+
+fn good() -> i64 {
+  val s: GoodStore = GoodStore { k: 17 }
+  val w: W<i64> = W<i64> { k: 25 }
+  assert(s.key() == 17)
+  assert(w.key() == 25)
+  assert(s.key() + w.key() == 42)
+  return 1
+}

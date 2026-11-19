@@ -1,0 +1,25 @@
+// case: E0343-N3
+// spec: 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait）用于形参/字段/返回/泛型实参等值类型位置报 E0343
+// expect: E0343
+// mode: run
+// milestone: M5
+
+trait MyTr {
+  fn id(self) -> i64
+}
+
+struct BadBox {
+  f: MyTr,
+}
+
+fn bad_param(x: Eq, m: Send) -> i64 {
+  return 0
+}
+
+fn bad_ret(x: Eq) -> Eq {
+  return x
+}
+
+fn bad_vec(v: Vec<Eq>) -> i64 {
+  return v.len().as<i64>()
+}
