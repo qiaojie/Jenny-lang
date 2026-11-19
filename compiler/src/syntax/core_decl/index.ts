@@ -296,11 +296,21 @@ function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   let supertraits: import("../../frontend/surface_ast.ts").TypeName[] | undefined;
   if (p.at(":")) {
-    p.next();
-    supertraits = [p.parseTypeName()];
+    const colon = p.next();
+    const bounds = [p.parseTypeName()];
     while (p.at("+")) {
       p.next();
-      supertraits.push(p.parseTypeName());
+      bounds.push(p.parseTypeName());
+    }
+    if (p.allowBuiltinAttr) {
+      supertraits = bounds;
+    } else {
+      const boundNames = bounds.map((b) => b.path.join(".")).join(" + ");
+      p.noteParseError(
+        `用户代码不支持超 trait 声明（\`trait ${name.value}: ${boundNames}\`）；超 trait 子句仅用于语言内建蓝图（P-31 #18）`,
+        `去掉 \`trait ${name.value}\` 后的 \`: ${boundNames}\`，在泛型约束处用 \`+\` 组合约束，例如 \`T: ${name.value} + ${boundNames}\``,
+        mergeSpans(colon.span, p.spanOfLast()),
+      );
     }
   }
   p.skipSemis();

@@ -1,0 +1,15 @@
+// case: E0105-N10
+// spec: P-31 裁定 #18（附录 C.3，台账 D219）：超 trait 子句只用于内建蓝图（如 `pub trait Ord: Eq`）；用户代码写 `trait Sub: Base` 报 E0105，修复建议指向 `+` 组合约束（留出探针 u01_user_supertrait_missing_impl）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait Base { fn b(self) -> i64 }
+trait Sub: Base { fn s(self) -> i64 }
+struct S { x: i64 }
+impl Sub for S { fn s(self) -> i64 { return self.x } }
+fn good() -> i64 {
+  val v: S = S { x: 3 }
+  assert(v.s() == 3)
+  return 1
+}

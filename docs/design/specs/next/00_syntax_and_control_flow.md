@@ -594,6 +594,7 @@ InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表�
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
 TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeParams ] , [ ":" , TraitBounds ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
+                (* 超 trait 子句只用于内建蓝图；用户代码请用 + 组合约束 *)
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,
