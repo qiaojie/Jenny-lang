@@ -1352,4 +1352,49 @@ test("P31-2 T26（2A 常驻守卫）：主路径切换后改名 library/builtin�
   }
 });
 
+test("P31-2 T27（#19 + D227）：内建 @operator / builtin_op 无名化、按 (host, op, arity) 索引、用户代码省略函数名报 E0105", () => {
+  // 1) BASE_BUILTIN_INDEX.operators / builtinOps 中全部条目无名，且一元/二元 `-` 并存
+  const sub2 = lookupBuiltinOperator("i64", "-", 2);
+  const neg1 = lookupBuiltinOperator("i64", "-", 1);
+  assert.ok(sub2 !== undefined && sub2.decl.name === "");
+  assert.ok(neg1 !== undefined && neg1.decl.name === "");
+  for (const ops of Object.values(BASE_BUILTIN_INDEX.operators)) {
+    for (const o of ops) assert.equal(o.decl.name, "", `内建 @operator(${o.op}) 应无函数名`);
+  }
+  for (const bops of Object.values(BASE_BUILTIN_INDEX.builtinOps)) {
+    for (const b of bops) assert.equal(b.decl.name, "", `内建 builtin_op(${b.op}) 应无函数名`);
+  }
+  for (const ms of Object.values(BASE_BUILTIN_INDEX.methods)) {
+    for (const m of ms) assert.notEqual(m.name, "", "普通内建方法表 methods 不得出现空名方法");
+  }
+
+  // 2) (1).add(2)、(1).neg()、v.index(0) 均报 E0339；用户写无名 @operator fn 报 E0105
+  const checks: { readonly label: string; readonly code: string; readonly expectCode: string }[] = [
+    { label: "(1).add(2)", code: `fn f() -> i64 { return (1).add(2) }`, expectCode: "E0339" },
+    { label: "(1).neg()", code: `fn f() -> i64 { return (1).neg() }`, expectCode: "E0339" },
+    { label: "v.index(0)", code: `fn f(v: Vec<i64>) -> i64 { return v.index(0) }`, expectCode: "E0339" },
+    {
+      label: "user unnamed @operator fn",
+      code: `struct V { x: i64 }\nimpl V { @operator("+") pub fn (self, rhs: V) -> V { return self } }`,
+      expectCode: "E0105",
+    },
+    {
+      label: "user unnamed plain fn",
+      code: `pub fn (x: i64) -> i64 { return x }`,
+      expectCode: "E0105",
+    },
+  ];
+  for (const c of checks) {
+    const f = join(tmpdir(), `jenny-p31-t27-${Date.now()}-${Math.random().toString(36).slice(2)}.jn`);
+    try {
+      writeFileSync(f, c.code);
+      const r = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", f], { encoding: "utf8" });
+      assert.notEqual(r.status, 0, `${c.label} 应被拒绝`);
+      assert.ok((r.stdout + r.stderr).includes(c.expectCode), `${c.label} 应报 ${c.expectCode}，实得：${r.stdout}\n${r.stderr}`);
+    } finally {
+      rmSync(f, { force: true });
+    }
+  }
+});
+
 console.log(`\n${passed} passed (builtins)`);

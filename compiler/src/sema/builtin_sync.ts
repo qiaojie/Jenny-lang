@@ -1524,8 +1524,10 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     typeSetAliases[setName] = expandSet(setName);
   }
 
-  // 第二遍：收集全部 TraitDecl / ImplDecl 方法与 P-31 §4.1 完整性校验
+  // 第二遍：收集全部 TraitDecl / ImplDecl 方法与 P-31 §4.1 / #19 完整性校验
   const validFaultNames = new Set(Object.values(faultCodeNameMap));
+  const seenOperators = new Set<string>();
+  const seenBuiltinOps = new Set<string>();
   const recordMethodFromAst = (
     fileName: string,
     rawDeclHost: string,
@@ -1533,22 +1535,50 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     fn: FnDecl,
     isTraitDecl: boolean,
   ): void => {
+    const mappedHost = JNI_HOST_REMAP[rawDeclHost] ?? rawDeclHost;
+    const fnLabel = fn.name !== "" ? `${mappedHost}.${fn.name}` : `${mappedHost}.<unnamed>`;
     for (const a of fn.attrs) {
       if (a.name === "builtin") {
         const err = validateBuiltinAttrSchema(a, "FnDecl");
-        if (err) violations.push(`${fileName}: 方法 ${rawDeclHost}.${fn.name} 的 @builtin 违反封闭 Schema：${err}`);
+        if (err) violations.push(`${fileName}: 方法 ${fnLabel} 的 @builtin 违反封闭 Schema：${err}`);
       }
     }
     const bAttr = getBuiltinAttr(fn.attrs);
     const bKind = bAttr?.args[0]?.text ?? null;
-    const isOperator = fn.attrs.some((a) => a.name === "operator");
+    const opAttr = fn.attrs.find((a) => a.name === "operator");
+    const isOperator = opAttr !== undefined;
     const isBuiltinOp = bKind === "builtin_op";
     const meta = typeMetaByDecl.get(rawDeclHost);
-    const mappedHost = JNI_HOST_REMAP[rawDeclHost] ?? rawDeclHost;
 
-    // P-31 §4.1 第 2 款：三类完整性校验
+    // P-31 #19：内建 @operator 函数必须省略函数名，按 (host, op, arity) 唯一性检查
+    if (opAttr) {
+      if (fn.name !== "") {
+        violations.push(`${fileName}: 内建 @operator 函数在 ${mappedHost} 上不得声明函数名 "${fn.name}"（P-31 #19）`);
+      }
+      const rawOp = opAttr.args[0]?.text ?? "";
+      const op = rawOp.startsWith('"') && rawOp.endsWith('"') ? rawOp.slice(1, -1) : rawOp;
+      const arity = fn.params.length <= 1 ? 1 : 2;
+      const opKey = `${mappedHost}\0${op}\0${arity}`;
+      if (seenOperators.has(opKey)) {
+        violations.push(`${fileName}: ${mappedHost} 上重复声明内建 @operator("${op}")（arity=${arity}）`);
+      }
+      seenOperators.add(opKey);
+    }
+
+    // P-31 §4.1 第 2 款 + #19：builtin_op 必须省略函数名，按 (host, op) 唯一性检查并校验元数据完备性
     if (isBuiltinOp && bAttr) {
+      if (fn.name !== "") {
+        violations.push(`${fileName}: 内建 builtin_op 函数在 ${mappedHost} 上不得声明函数名 "${fn.name}"（P-31 #19）`);
+      }
       const op = getAttrKv(bAttr, "op");
+      const bopLabel = `${mappedHost}.builtin_op(${op ?? "?"})`;
+      if (op) {
+        const bopKey = `${mappedHost}\0${op}`;
+        if (seenBuiltinOps.has(bopKey)) {
+          violations.push(`${fileName}: ${mappedHost} 上重复声明内建 builtin_op("${op}")`);
+        }
+        seenBuiltinOps.add(bopKey);
+      }
       const elemMode = getAttrKv(bAttr, "elem_mode");
       const retViewOp = getAttrKv(bAttr, "ret_view");
       const fault = getAttrKv(bAttr, "fault");
@@ -1558,32 +1588,32 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       const isLiteralHost = meta?.kind === "literal_str";
 
       if (op === "index_place") {
-        if (!elemMode) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_place) 缺少必填键 elem_mode`);
-        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_place) 缺少必填键 fault`);
+        if (!elemMode) violations.push(`${fileName}: ${bopLabel} 缺少必填键 elem_mode`);
+        if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
       } else if (op === "index_mut_place") {
         if (isViewHost || isLiteralHost) {
-          violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 禁止附着在 View / literal_str 类型上`);
+          violations.push(`${fileName}: ${bopLabel} 禁止附着在 View / literal_str 类型上`);
         }
-        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 缺少必填键 fault`);
-        if (!dropsOp) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(index_mut_place) 缺少必填键 drops`);
+        if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
+        if (!dropsOp) violations.push(`${fileName}: ${bopLabel} 缺少必填键 drops`);
       } else if (op === "slice_range") {
-        if (!retViewOp) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(slice_range) 缺少必填键 ret_view`);
-        if (!fault) violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 builtin_op(slice_range) 缺少必填键 fault`);
+        if (!retViewOp) violations.push(`${fileName}: ${bopLabel} 缺少必填键 ret_view`);
+        if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
         if (isViewHost && retViewOp === "selfPlace") {
-          violations.push(`${fileName}: View 类型 ${mappedHost}.${fn.name} 的 slice_range 不得标 ret_view = "selfPlace"（应为 "selfIn"）`);
+          violations.push(`${fileName}: View 类型 ${bopLabel} 不得标 ret_view = "selfPlace"（应为 "selfIn"）`);
         }
         if (!isViewHost && !isLiteralHost && retViewOp === "selfIn") {
-          violations.push(`${fileName}: 拥有容器 ${mappedHost}.${fn.name} 的 slice_range 不得标 ret_view = "selfIn"（应为 "selfPlace"）`);
+          violations.push(`${fileName}: 拥有容器 ${bopLabel} 不得标 ret_view = "selfIn"（应为 "selfPlace"）`);
         }
         if (STRING_FAMILY_HOSTS.has(rawDeclHost) && !utf8Fault) {
-          violations.push(`${fileName}: 字符串族 ${mappedHost}.${fn.name} 的 slice_range 缺少必填键 utf8_boundary_fault`);
+          violations.push(`${fileName}: 字符串族 ${bopLabel} 缺少必填键 utf8_boundary_fault`);
         }
       }
       if (fault && !validFaultNames.has(fault)) {
-        violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 fault = "${fault}" 不在 FaultCode / next/08 §4 故障名表中`);
+        violations.push(`${fileName}: ${bopLabel} 的 fault = "${fault}" 不在 FaultCode / next/08 §4 故障名表中`);
       }
       if (utf8Fault && !validFaultNames.has(utf8Fault)) {
-        violations.push(`${fileName}: ${mappedHost}.${fn.name} 的 utf8_boundary_fault = "${utf8Fault}" 不在 FaultCode / next/08 §4 故障名表中`);
+        violations.push(`${fileName}: ${bopLabel} 的 utf8_boundary_fault = "${utf8Fault}" 不在 FaultCode / next/08 §4 故障名表中`);
       }
     }
 
@@ -1593,13 +1623,17 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       const dropsAttr = getAttrKv(bAttr, "drops");
       if (dropsAttr !== "T" && dropsAttr !== "none") {
         violations.push(
-          `${fileName}: 方法 ${mappedHost}.${fn.name}（${firstParam.mode} self）必须在 @builtin(..., drops = "T" | "none") 中显式标注析构责任`,
+          `${fileName}: 方法 ${fnLabel}（${firstParam.mode} self）必须在 @builtin(..., drops = "T" | "none") 中显式标注析构责任`,
         );
       }
     }
 
-    // P-31 裁定 #3A：内建 @operator 与 builtin_op 函数不注册为点号方法（也不进入 BUILTIN_METHODS_RAW / next/10 表 4）
+    // P-31 #19：内建 @operator 与 builtin_op 函数无函数名，不进入普通方法表 BUILTIN_METHODS_RAW / next/10 表 4
     if (isOperator || isBuiltinOp) return;
+    if (fn.name === "") {
+      violations.push(`${fileName}: ${mappedHost} 上的普通内建方法必须声明函数名`);
+      return;
+    }
 
     const isDomainsFile = fileName === "domains.jni";
     const stageAttr = getAttrKv(bAttr, "stage");

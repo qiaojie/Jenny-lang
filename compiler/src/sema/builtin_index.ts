@@ -3,8 +3,8 @@
 //
 // 从预生成的冻结 AST（`builtins_ast.gen.ts`）在模块加载期一次性构建 `BASE_BUILTIN_INDEX`，
 // 编译器运行时不读取 `library/builtin/` 下的任何磁盘文件。
-// 遵循 P-31 裁定 #3A：内建 `@operator` 与 `@builtin(builtin_op)` 函数仅进
-// `operators` / `builtinOps`，不注册进普通点号方法表 `methods`。
+// 遵循 P-31 裁定 #19：内建 `@operator` 与 `@builtin(builtin_op)` 函数省略函数名（`name === ""`），
+// 按 `(host, op, arity)` / `(host, op)` 进入 `operators` / `builtinOps`，自然不进入点号方法表 `methods`。
 // ============================================================================
 
 import { printExpr, printType } from "../frontend/ast_printer.ts";
@@ -58,7 +58,6 @@ export interface BuiltinOperatorInfo {
   readonly host: string;
   readonly op: string;
   readonly arity: 1 | 2;
-  readonly name: string;
   readonly typeParams: readonly string[];
   readonly isTargetAlias: boolean;
   readonly decl: FnDecl;
@@ -67,7 +66,6 @@ export interface BuiltinOperatorInfo {
 export interface BuiltinOpInfo {
   readonly host: string;
   readonly op: "index_place" | "index_mut_place" | "slice_range";
-  readonly name: string;
   readonly elemMode: "trifurcate" | "value" | null;
   readonly retView: "selfIn" | "selfPlace" | "static" | null;
   readonly fault: string | null;
@@ -77,7 +75,7 @@ export interface BuiltinOpInfo {
 }
 
 export interface BuiltinIndex {
-  /** 普通点号可调用方法（不含 `@operator` 与 `builtin_op`，裁定 #3A），按宿主名分组 */
+  /** 普通点号可调用方法（内建 `@operator` 与 `builtin_op` 函数按 #19 无函数名，自然不进入本表），按宿主名分组 */
   readonly methods: Readonly<Record<string, readonly BuiltinMethodInfo[]>>;
   /** 标量关联常量（含 `isize`/`usize` 目标别名继承），按宿主名分组 */
   readonly consts: Readonly<Record<string, readonly BuiltinConstInfo[]>>;
@@ -274,12 +272,10 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
                 host,
                 op,
                 arity,
-                name: m.name,
                 typeParams: Object.freeze(m.typeParams.map((tp) => tp.name)),
                 isTargetAlias: false,
                 decl: m,
               });
-              continue; // #3A：不注册为点号方法
             }
             if (bKind === "builtin_op" && bAttr !== undefined) {
               const op = attrKv(bAttr, "op") as "index_place" | "index_mut_place" | "slice_range";
@@ -291,7 +287,6 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               push(builtinOps, host, {
                 host,
                 op,
-                name: m.name,
                 elemMode,
                 retView,
                 fault,
@@ -299,8 +294,8 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
                 drops,
                 decl: m,
               });
-              continue; // #3A：不注册为点号方法
             }
+            if (m.name === "") continue; // P-31 #19：无名函数（内建 @operator / builtin_op）自然不进入点号方法表
             const first = m.params[0];
             const isAssocFn = !(first?.isSelf === true);
             const recvMode = isAssocFn ? null : (first.mode ?? null);

@@ -604,9 +604,10 @@ AssocTypeBinding = "type" , Ident , "=" , TypeExpr ;   (* S1-10 裁定 2026-10-3
 
 (* ==================== A.3 函数、参数与契约 ==================== *)
 FnDecl          = [ AttributeList ] , FnHeader , [ Block ] ;
-FnHeader        = [ Visibility ] , [ "async" | "iter" ] , "fn" , Ident , [ TypeParams ] ,
+FnHeader        = [ Visibility ] , [ "async" | "iter" ] , "fn" , [ Ident ] , [ TypeParams ] ,
                   "(" , [ ParamList ] , ")" , [ "->" , ReturnSpec ] ,
                   [ MaskClause ] , { ContractClause } ;
+                (* 函数名只在内建蓝图的 @operator / builtin_op 函数上可省略（P-31 #19）；用户代码仍必填 *)
                 (* 注：原 EffectClause 已按推导制裁定删除；"iter" 与 "async"（上下文关键字，next/02 §1.1）为 deferred *)
 ParamList       = Param , { "," , Param } , [ "," , VariadicParam ] | VariadicParam ;
 Param           = [ ParamMode ] , "self"

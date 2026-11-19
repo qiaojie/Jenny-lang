@@ -96,9 +96,9 @@ impl String {
   pub fn eq(self, other: String) -> bool
   pub iter fn iterate(self) -> char
   @operator("+")
-  pub fn add(self, rhs: String) -> String
+  pub fn (self, rhs: String) -> String
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
 
 impl Eq for String { pub fn eq(self, other: String) -> bool }
@@ -131,7 +131,7 @@ impl str {
     ensures result.len() == self.len()
   pub iter fn iterate(self) -> char
   @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
 
 impl Eq for str { pub fn eq(self, other: str) -> bool }
@@ -156,7 +156,7 @@ impl literal {
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
   @builtin(builtin_op, op = "slice_range", ret_view = "static", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }
 
 impl Eq for literal { pub fn eq(self, other: literal) -> bool }

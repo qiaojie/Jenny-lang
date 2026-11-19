@@ -96,6 +96,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **下标读取**（`"[]"`）：恰好 2 个形参 `(self, idx: Idx)`，返回类型 `Elem` 必须满足 `(TrivialCopy(Elem) ∨ SharedValue(Elem)) ∨ IsView(Elem)` 且无 `! E`（严禁返回 `UniqueMove`）；当 `IsView(Elem)` 时完全纳入 [core/03 §3.3](../core/03_views_and_origin.md) 的 `FlowContract` + `FlowImpl` 溯源检查（`TrivialCopy` 接收者返回借用局部副本的切片报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**）；
      - **下标写入**（`"[]="`）：恰好 3 个形参 `(mut self, idx: Idx, val: Val)`，返回 `void` 且无 `! E`。
    - **包级全局唯一性（`E0317_DUPLICATE_NAME`）**：同一 `(算符字面量, 形参个数)` 在全包所有 `impl` 块中，若两个 `impl` 的目标模式可合一（§1.5 IT-4(c)，即"同一目标类型"按可合一解释）则至多只能声明一次（不支持按不同 `Rhs` 类型做多态重载），重复声明报 **`E0317_DUPLICATE_NAME`**。
+   - **按方法名调用与内建差异（`D227` / P-31 `#19`）**：带 `@operator` 的方法同时是普通方法，可按方法名调用；内建算符函数没有方法名（P-31 #19）。
 
 ```jenny
 pub struct Vec3 {
