@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+pub trait Base { fn b(self) -> i64 }
+pub trait Sub: Base { fn s(self) -> i64 }
+```

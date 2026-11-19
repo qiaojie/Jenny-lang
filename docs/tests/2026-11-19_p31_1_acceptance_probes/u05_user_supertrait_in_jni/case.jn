@@ -1,0 +1,4 @@
+// D219 返工留出：用户 .jni 蓝图里写超 trait，同样要报错
+module case
+pub trait Base { fn b(self) -> i64 }
+pub trait Sub: Base { fn s(self) -> i64 }
