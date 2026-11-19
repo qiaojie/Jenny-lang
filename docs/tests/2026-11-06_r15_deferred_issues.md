@@ -461,3 +461,4 @@
 - 2026-11-19：用户裁定 P-31 #18（附录 C.3）：用户代码不开放超 trait，超 trait 子句只用于内建蓝图，组合约束写 `+`；`D219` 按长期规则返工。新登记 `D220`（类型别名指向 trait 时声明处不报错，Minor）、`D221`（提案候选：trait 约束别名 `type EH = Eq + Hash`）。
 - 2026-11-19：写 `D221` 提案交接单 [`T-20261119-d221-trait-bound-alias-proposal`](../handoff/T-20261119-d221-trait-bound-alias-proposal.md)，交 `antigravity` 起草 `P-32` trait 约束别名提案（只做提案，写完交验收线独立评审）。
 - 2026-11-19：`D219` 返工验收通过，`P31-1` 全部通过（[报告](./2026-11-19_p31_1_acceptance.md) §5；`antigravity-noen` `7e3317df`；`regress --full --with-cli` 39 / 39、`impact_scan` 对起点新增接受 / 拒绝 0、种子 `20261211` / `20261212` 缺陷 0 / 0）。
+- 2026-11-19：用户将 `P31-1` 合回 `develop`（`98c2a286`）；验收线写 `P31-2` 交接单 [`T-20261119-p31-2`](../handoff/T-20261119-p31-2.md)，交 `antigravity-noen`，先写第 0 步设计说明并停下核对；本切片退役临时措施 `T11`。
