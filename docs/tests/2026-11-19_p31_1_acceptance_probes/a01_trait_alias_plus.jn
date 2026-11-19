@@ -1,0 +1,7 @@
+// D221 现状：用 type 给 trait 组合起别名
+type EH = Eq + Hash
+fn f<T: EH>(a: T, b: T) -> bool { return a == b }
+fn good() -> i64 {
+  assert(f(1, 1))
+  return 1
+}

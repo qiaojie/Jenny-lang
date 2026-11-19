@@ -1,0 +1,7 @@
+// D220 留出：用 type 给单个 trait 起别名
+type E = Eq
+fn f<T: E>(a: T, b: T) -> bool { return a == b }
+fn good() -> i64 {
+  assert(f(1, 1))
+  return 1
+}
