@@ -44,7 +44,7 @@ import type {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
-import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext } from "../../verify/bound_alias.ts";
+import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext, type ResolvedBoundAlias } from "../../verify/bound_alias.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -328,11 +328,13 @@ export class JsGen {
   private readonly rawTypeAliases = new Map<string, TypeAliasDecl>();
   private readonly typeAliases = new Map<string, TypeExpr>();
   private readonly typeSets = new Map<string, readonly TypeExpr[]>();
-  private boundAliasCtx: BoundAliasContext = {
-    typeSets: new Map(),
-    boundAliases: new Map(),
-    valueAliases: new Map(),
-    isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
+  private readonly boundAliases = new Map<string, ResolvedBoundAlias>();
+  private readonly valueAliasDecls = new Map<string, TypeAliasDecl>();
+  private readonly boundAliasCtx: BoundAliasContext = {
+    typeSets: this.typeSets,
+    boundAliases: this.boundAliases,
+    valueAliases: this.valueAliasDecls,
+    isTraitKey: (k) => this.traits.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
   };
   private readonly consts = new Map<string, { decl: ConstDecl; js: string }>();
   /** P-24：impl 常量延迟登记——implId→成员名的发射体名映射（emit 期 implInfoOf 可用后填充） */
@@ -696,15 +698,11 @@ export class JsGen {
       builtinTypeSets: this.typeSets,
     });
     for (const [k, d] of classified.valueAliases) {
+      this.valueAliasDecls.set(k, d);
       if (d.typeParams.length === 0 && d.targets[0] !== undefined) this.typeAliases.set(k, d.targets[0]!);
     }
     for (const [k, list] of classified.typeSets) this.typeSets.set(k, list);
-    this.boundAliasCtx = {
-      typeSets: classified.typeSets,
-      boundAliases: classified.boundAliases,
-      valueAliases: classified.valueAliases,
-      isTraitKey,
-    };
+    for (const [k, ba] of classified.boundAliases) this.boundAliases.set(k, ba);
   }
 
   private effectiveTypeParams(d: FnDecl, blueprint?: FnDecl): readonly TypeParam[] {

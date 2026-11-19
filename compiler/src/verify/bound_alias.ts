@@ -9,7 +9,7 @@
 //   - frontend/blueprint_signature
 //
 // 内建超 trait 闭包（目前仅 Ord: Eq）唯一在此读取 BASE_BUILTIN_INDEX.traitSupertraits，
-// 不在下游重复硬编码。由常驻守卫 compiler/tests/syntax/bound_entry_guard.ts 强制禁止绕过。
+// 不在下游重复硬编码。由常驻守卫 compiler/tools/bound_entry_guard.ts 强制禁止绕过。
 // ============================================================================
 
 import { moduleKeyOf, type ModuleFile, type TypeAliasDecl, type TypeExpr, type TypeName, type TypeParam } from "../core/ast.ts";

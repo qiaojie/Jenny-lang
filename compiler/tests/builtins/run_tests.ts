@@ -1485,4 +1485,43 @@ test("P32-1 T28（跨子系统集成 + r2_05 segArgs 保留）：type CopyHash =
   assert.equal((tagArgs[0] as { path: readonly string[] }).path[0], "i64");
 });
 
+// ============================================================================
+// T29：P-32 9A 诊断来源别名消息锁定（E0515 调用处缺项 + E0339 定义处缺方法/运算符）
+// ============================================================================
+test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息必须同时给出缺项与来源约束别名", () => {
+  const checkDiags = (src: string, file: string) => {
+    const { tokens, diagnostics: lexD } = lex(src, file);
+    assert.deepEqual(lexD, []);
+    const { file: sf, diagnostics: parseD } = parseTokens(tokens, file);
+    assert.deepEqual(parseD, []);
+    return checkModule(sf);
+  };
+  // 1) 调用处缺项 E0515（r9_01 写法）
+  const src1 = [
+    `type Key = Eq + Hash`,
+    `struct OnlyEq { x: i64 }`,
+    `impl Eq for OnlyEq { fn eq(self, other: OnlyEq) -> bool { return self.x == other.x } }`,
+    `fn put<T: Key>(a: T, b: T) -> bool { return a == b && a.hash() == b.hash() }`,
+    `fn bad(a: OnlyEq, b: OnlyEq) -> bool { return put(a, b) }`,
+  ].join("\n");
+  const d1 = checkDiags(src1, "p32_9a_e0515.jn").filter((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED");
+  assert.ok(d1.length >= 1, "应报 E0515_TRAIT_BOUND_UNSATISFIED");
+  assert.ok(
+    d1.some((d) => d.message.includes("Hash") && d.message.includes("来自约束别名") && d.message.includes("Key = Eq + Hash")),
+    `E0515 消息应同时含缺项 Hash 与来源约束别名 Key = Eq + Hash，实际：${d1.map((d) => d.message).join(" | ")}`,
+  );
+
+  // 2) 定义处缺方法/运算符 E0339（r9_02 写法）
+  const src2 = [
+    `type EH = Eq + Hash`,
+    `fn cmp<T: EH>(a: T, b: T) -> bool { return a < b }`,
+  ].join("\n");
+  const d2 = checkDiags(src2, "p32_9a_e0339.jn").filter((d) => d.code === "E0339_UNKNOWN_MEMBER_OR_METHOD");
+  assert.ok(d2.length >= 1, "应报 E0339_UNKNOWN_MEMBER_OR_METHOD");
+  assert.ok(
+    d2.some((d) => d.message.includes("Ord") && d.message.includes("来自约束别名") && d.message.includes("EH = Eq + Hash")),
+    `E0339 消息应同时含缺失约束 Ord 与来源约束别名 EH = Eq + Hash，实际：${d2.map((d) => d.message).join(" | ")}`,
+  );
+});
+
 console.log(`\n${passed} passed (builtins)`);

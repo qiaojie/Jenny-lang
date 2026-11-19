@@ -1,0 +1,19 @@
+// case: E0114-P10
+// spec: P-32 #8A：配对 .jni/.jn 的函数泛型约束按内建超 trait 闭包后规范集合比对（<T: Ord> 与 <T: Ord + Eq> 等价），jrt 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+module case
+
+pub fn cmp<T: Ord + Eq>(a: T, b: T) -> bool {
+  return a < b || a == b
+}
+
+fn good() -> i64 {
+  assert(cmp(1, 2))
+  assert(cmp(3, 3))
+  assert(!cmp(5, 2))
+  return 1
+}
