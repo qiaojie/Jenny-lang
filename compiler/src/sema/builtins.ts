@@ -1,6 +1,6 @@
 // ============================================================================
-// sema/builtins —— 内建类型、常量与方法签名查询表（S1.4c-1 起由 builtins.gen.ts 驱动）
-// 真值源：docs/design/specs/next/10_builtins_registry.md
+// sema/builtins —— 内建类型、常量与方法签名查询表（P-31 1A 起由 library/builtin/*.jni 驱动）
+// 真值源：library/builtin/{marker,scalars,string,vec,slots,domains}.jni
 // 生成命令：node src/jenny.ts builtin-sync
 // ============================================================================
 

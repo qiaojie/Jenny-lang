@@ -1,0 +1,61 @@
+<!-- SOURCE OF TRUTH (P-31 1A): Hand-edited built-in blueprint. Run `node src/jenny.ts builtin-sync` to regenerate `compiler/src/sema/builtins.gen.ts` and `docs/design/specs/next/10_builtins_registry.md` tables. -->
+# Built-in Blueprint: Storage Domain Handles, Guards & Domain Errors (`domains.jni`)
+
+> **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
+> **Spec Reference**: `next/04 §4.1`, `next/05 §1–§4`, `P-20`, `next/10_builtins_registry.md`
+
+## 1. 阶段 2 存储域引用构造器与内建错误声明
+
+```jenny_decl
+@builtin(ref_ctor, syntax = "handle(own) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`")
+struct OwnedHandle<T> {
+  idx: u32,
+  gen: u32,
+}
+
+impl<T> OwnedHandle<T> {
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.1`")
+  pub fn weak(self) -> handle T
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
+  pub fn get(self) -> borrow T ! HandleError
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
+  pub fn get_mut(self) -> borrow(mut) T ! HandleError
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.2`")
+  pub fn is_borrowed(self) -> bool
+}
+
+@builtin(ref_ctor, syntax = "handle T", ownership = "TrivialCopy", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1–§2`, `P-20`")
+struct WeakHandle<T> {
+  idx: u32,
+  gen: u32,
+}
+
+impl<T> WeakHandle<T> {
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
+  pub fn get(self) -> borrow T ! HandleError
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.3`")
+  pub fn get_mut(self) -> borrow(mut) T ! HandleError
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §2.2`")
+  pub fn is_borrowed(self) -> bool
+  @builtin(method_meta, stage = "mvp", since = "阶段 2 (`S2.2`, `P-20`)", spec = "`next/05 §1.2`, `next/01 §1.2`")
+  pub fn eq(self, other: handle T) -> bool
+}
+
+@builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`")
+struct BorrowGuard<T> {}
+
+@builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §4`, `P-20`")
+struct BorrowMutGuard<T> {}
+
+@builtin(builtin_error, type_key = "builtin.ArenaError", stage = "vnext", since = "阶段 2 (`S2.3`)", spec = "`next/04 §4.1`")
+pub error ArenaError {
+  Invalid = "arena has been destroyed",
+  BrandMismatch = "arena brand token does not match",
+}
+
+@builtin(builtin_error, type_key = "builtin.HandleError", stage = "mvp", since = "阶段 2 (`S2.2`)", spec = "`next/05 §3`")
+pub error HandleError {
+  Invalid = "handle is null or refers to a destroyed object",
+  Borrowed = "handle target is already borrowed incompatibly",
+}
+```

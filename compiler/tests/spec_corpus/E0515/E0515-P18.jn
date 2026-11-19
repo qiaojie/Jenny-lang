@@ -1,0 +1,13 @@
+// case: E0515-P18
+// spec: next/01 §3.3 第 4 条（P-31 第 1 步回归）：真值源倒转为 `library/builtin/*.jni` 后，`BUILTIN_CONST_MAP` 逐项不变，`i8.MAX` 在 `sizeof` 与 `typeid` 常量泛型实参位求值为 127
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Gn<const N: i64> { d: [N]u8 }
+
+fn good() -> i64 {
+  assert(sizeof<Gn<i8.MAX>>() == 127)
+  assert(typeid<Gn<i8.MAX>>() == typeid<Gn<127>>())
+  return 1
+}

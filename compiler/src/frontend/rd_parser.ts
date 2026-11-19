@@ -1525,8 +1525,10 @@ const BUILTIN_SYNTAX_ENUM = new Set([
   "heap T",
   "gc T",
   "gc(weak) T",
+  "handle(own) T",
   "handle T",
   "borrow T",
+  "borrow(mut) T",
   "arena T",
   "shared T",
   "raw T",
@@ -1558,8 +1560,18 @@ const BUILTIN_ERROR_TYPE_KEYS = new Set([
   "builtin.ArenaError",
   "builtin.HandleError",
 ]);
-const BUILTIN_FN_KINDS = new Set(["builtin_fn", "type_query"]);
+const BUILTIN_FN_KINDS = new Set(["builtin_fn", "method_meta", "type_query"]);
 const BUILTIN_TYPE_ALIAS_KINDS = new Set(["type_set", "target_alias"]);
+
+function validateBuiltinCommonMeta(k: string, v: string): string | null | undefined {
+  if (k === "stage") {
+    return v === "mvp" || v === "vnext" ? null : `非法 stage 值 "${v}"（仅限 "mvp" | "vnext"）`;
+  }
+  if (k === "since" || k === "spec") {
+    return v.length > 0 ? null : `\`${k}\` 值不能为空`;
+  }
+  return undefined;
+}
 
 export function validateBuiltinAttrSchema(attr: Attribute, position: string | null): string | null {
   if (attr.args.length === 0 || attr.args[0].kind !== "ident" || attr.args[0].key !== undefined) {
@@ -1580,6 +1592,8 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
       return `${position} 不允许 @builtin(${kind}) 子类别`;
     }
     for (const [k, v] of kvMap) {
+      const common = validateBuiltinCommonMeta(k, v);
+      if (common !== undefined) { if (common !== null) return common; continue; }
       if (k === "syntax") {
         if (!BUILTIN_SYNTAX_ENUM.has(v)) return `非法 syntax 值 "${v}"`;
       } else if (k === "ownership") {
@@ -1600,6 +1614,8 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
       return `TraitDecl 不允许 @builtin(${kind}) 子类别`;
     }
     for (const [k, v] of kvMap) {
+      const common = validateBuiltinCommonMeta(k, v);
+      if (common !== undefined) { if (common !== null) return common; continue; }
       if (k === "auto_derive") {
         if (v !== "true" && v !== "false") return `非法 auto_derive 值 "${v}"（仅限 "true" | "false"）`;
       } else {
@@ -1614,8 +1630,14 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
       return `ErrorDecl 仅允许 @builtin(builtin_error)`;
     }
     const tk = kvMap.get("type_key");
-    if (!tk || !BUILTIN_ERROR_TYPE_KEYS.has(tk) || kvMap.size !== 1) {
-      return `ErrorDecl 的 @builtin(builtin_error) 必须且仅允许合法的 type_key 参数`;
+    if (!tk || !BUILTIN_ERROR_TYPE_KEYS.has(tk)) {
+      return `ErrorDecl 的 @builtin(builtin_error) 必须指定合法的 type_key 参数`;
+    }
+    for (const [k, v] of kvMap) {
+      if (k === "type_key") continue;
+      const common = validateBuiltinCommonMeta(k, v);
+      if (common !== undefined) { if (common !== null) return common; continue; }
+      return `ErrorDecl 的 @builtin(builtin_error) 不允许未知键 \`${k}\``;
     }
     return null;
   }
@@ -1624,18 +1646,28 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
     if (!BUILTIN_FN_KINDS.has(kind)) {
       return `FnDecl 不允许 @builtin(${kind}) 子类别`;
     }
-    if (kind === "builtin_fn") {
+    if (kind === "builtin_fn" || kind === "method_meta") {
       for (const [k, v] of kvMap) {
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
         if (k === "ret_view") {
           if (v !== "selfIn" && v !== "selfPlace") return `非法 ret_view 值 "${v}"`;
+        } else if (k === "drops") {
+          if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
         } else {
-          return `FnDecl 的 @builtin(builtin_fn) 不允许未知键 \`${k}\``;
+          return `FnDecl 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
         }
       }
     } else {
       const q = kvMap.get("query");
-      if ((q !== "sizeof" && q !== "alignof" && q !== "typeid") || kvMap.size !== 1) {
-        return `FnDecl 的 @builtin(type_query) 必须且仅允许 query = "sizeof" | "alignof" | "typeid"`;
+      if (q !== "sizeof" && q !== "alignof" && q !== "typeid") {
+        return `FnDecl 的 @builtin(type_query) 必须指定合法的 query = "sizeof" | "alignof" | "typeid"`;
+      }
+      for (const [k, v] of kvMap) {
+        if (k === "query") continue;
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
+        return `FnDecl 的 @builtin(type_query) 不允许未知键 \`${k}\``;
       }
     }
     return null;
@@ -1646,12 +1678,22 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
       return `TypeAliasDecl 不允许 @builtin(${kind}) 子类别`;
     }
     if (kind === "type_set") {
-      if (kvMap.size !== 0) return `TypeAliasDecl 的 @builtin(type_set) 不接受额外键值参数`;
+      for (const [k, v] of kvMap) {
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
+        return `TypeAliasDecl 的 @builtin(type_set) 不允许未知键 \`${k}\``;
+      }
     } else {
       const t32 = kvMap.get("target_32");
       const t64 = kvMap.get("target_64");
-      if ((t32 !== "i32" && t32 !== "u32") || (t64 !== "i64" && t64 !== "u64") || kvMap.size !== 2) {
+      if ((t32 !== "i32" && t32 !== "u32") || (t64 !== "i64" && t64 !== "u64")) {
         return `TypeAliasDecl 的 @builtin(target_alias) 必须指定合法的 target_32 与 target_64`;
+      }
+      for (const [k, v] of kvMap) {
+        if (k === "target_32" || k === "target_64") continue;
+        const common = validateBuiltinCommonMeta(k, v);
+        if (common !== undefined) { if (common !== null) return common; continue; }
+        return `TypeAliasDecl 的 @builtin(target_alias) 不允许未知键 \`${k}\``;
       }
     }
     return null;
