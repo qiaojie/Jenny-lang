@@ -1,0 +1,10 @@
+// case: E0114-N23
+// spec: surface/02 §1（台账 D211，用户 2026-11-19 裁定取 A）：`.jn` 重述 `.jni` 的类型别名但目标类型不同（`A1` vs `B1`），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+type H = B1
+pub fn good() -> i64 { return 1 }

@@ -14,6 +14,9 @@ export const SPEC_DIRS_REL = ["docs/design/specs/core", "docs/design/specs/surfa
 
 export const ATTR_STATUSES = ["现行", "vnext", "预留", "退役", "保留名"] as const;
 export type AttrStatus = (typeof ATTR_STATUSES)[number];
+/** 属性类别（next/09 §2、§3，用户 2026-11-19 裁定 U1）：声明属性参与配对比较；实现属性只写在 .jn、写在 .jni 报 E0112；待定暂不归类 */
+export const ATTR_CATEGORIES = ["声明", "实现", "待定"] as const;
+export type AttrCategory = (typeof ATTR_CATEGORIES)[number];
 /** 附着位置只取文法允许的声明处（next/00 附录 A） */
 export const ATTR_POSITIONS = [
   "FnDecl",
@@ -32,6 +35,7 @@ export type AttrArgShape = "none" | "string" | "ident" | "kv";
 export interface AttrEntry {
   readonly name: string; // 不含 @
   readonly status: AttrStatus;
+  readonly category: AttrCategory | null;
   readonly positions: readonly AttrPosition[];
   readonly arg: AttrArgShape | null;
   readonly definedAt: string;
@@ -70,6 +74,7 @@ function sectionRows(doc: string, n: number): string[][] {
 }
 
 const isStatus = (s: string): s is AttrStatus => (ATTR_STATUSES as readonly string[]).includes(s);
+const isCategory = (s: string): s is AttrCategory => (ATTR_CATEGORIES as readonly string[]).includes(s);
 const isPosition = (s: string): s is AttrPosition => (ATTR_POSITIONS as readonly string[]).includes(s);
 
 /** “参数”列：无 / 一个字符串字面量… / 一个标识符… / 封闭键值参数表… / — */
@@ -87,11 +92,11 @@ export function parseAttrRegistry(doc: string): AttrRegistry {
   const attributes: AttrEntry[] = [];
   const seen = new Set<string>();
   for (const cells of sectionRows(doc, 2)) {
-    if (cells.length !== 6) {
-      violations.push(`§2 行列数应为 6：| ${cells.join(" | ")} |`);
+    if (cells.length !== 7) {
+      violations.push(`§2 行列数应为 7：| ${cells.join(" | ")} |`);
       continue;
     }
-    const [nameC, statusC, posC, argC, definedAt] = cells;
+    const [nameC, statusC, catC, posC, argC, definedAt] = cells;
     const m = nameC.match(/^`@([a-z_][a-z0-9_]*)`$/);
     if (m === null) {
       violations.push(`§2 属性名格式错误（应为反引号包裹的 @小写名）：${nameC}`);
@@ -105,6 +110,15 @@ export function parseAttrRegistry(doc: string): AttrRegistry {
       continue;
     }
     const usable = statusC === "现行" || statusC === "vnext";
+    let category: AttrCategory | null = null;
+    if (catC === "—") {
+      if (usable) violations.push(`§2 @${name} 状态 ${statusC} 须给出类别（${ATTR_CATEGORIES.join(" / ")}）`);
+    } else if (isCategory(catC)) {
+      if (!usable) violations.push(`§2 @${name} 状态 ${statusC} 不应有类别`);
+      category = catC;
+    } else {
+      violations.push(`§2 @${name} 类别非法：${catC}（只能取 ${ATTR_CATEGORIES.join(" / ")} 或 —）`);
+    }
     const positions: AttrPosition[] = [];
     if (posC !== "—") {
       for (const p of posC.split(/[、,，]\s*/)) {
@@ -119,7 +133,7 @@ export function parseAttrRegistry(doc: string): AttrRegistry {
     if (!usable && (positions.length > 0 || (arg !== null && arg !== undefined))) {
       violations.push(`§2 @${name} 状态 ${statusC} 不应有附着位置与参数`);
     }
-    attributes.push({ name, status: statusC, positions, arg: arg ?? null, definedAt });
+    attributes.push({ name, status: statusC, category, positions, arg: arg ?? null, definedAt });
   }
   if (attributes.length === 0) violations.push("§2 未解析到任何属性");
   return { attributes, violations };
@@ -136,12 +150,14 @@ export function generateAttrTs(reg: AttrRegistry): string {
     "// ============================================================================",
     "",
     'export type AttrStatus = "现行" | "vnext" | "预留" | "退役" | "保留名";',
+    'export type AttrCategory = "声明" | "实现" | "待定";',
     'export type AttrPosition = "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl";',
     'export type AttrArgShape = "none" | "string" | "ident" | "kv";',
     "",
     "export interface AttrSpec {",
     "  readonly name: string;",
     "  readonly status: AttrStatus;",
+    "  readonly category: AttrCategory | null;",
     "  readonly positions: readonly AttrPosition[];",
     "  readonly arg: AttrArgShape | null;",
     "}",
@@ -149,7 +165,7 @@ export function generateAttrTs(reg: AttrRegistry): string {
     "export const ATTRIBUTES: readonly AttrSpec[] = [",
     ...reg.attributes.map(
       (a) =>
-        `  { name: ${q(a.name)}, status: ${q(a.status)}, positions: [${a.positions.map(q).join(", ")}], arg: ${q(a.arg)} },`,
+        `  { name: ${q(a.name)}, status: ${q(a.status)}, category: ${q(a.category)}, positions: [${a.positions.map(q).join(", ")}], arg: ${q(a.arg)} },`,
     ),
     "];",
     "",

@@ -22,8 +22,9 @@ import { fileURLToPath } from "node:url";
 import { extractSegments } from "../frontend/fence_extractor.ts";
 import { lex } from "../frontend/lexer.ts";
 import { parseTokens } from "../frontend/rd_parser.ts";
-import type { FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
+import type { Attribute, FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
+import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import { E0501 } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
@@ -473,7 +474,15 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
   };
 }
 
-/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197）：统一以 .jni 为准，合并只取 .jn 的函数体与私有辅助项 */
+const IMPL_ATTR_NAMES: ReadonlySet<string> = new Set(ATTRIBUTES.filter((a) => a.category === "实现").map((a) => a.name));
+
+/** 合并函数 / 方法属性（U1）：保留 .jni 的声明属性，并并入 .jn 的实现属性（如 @safe） */
+function mergeFnAttrs(bpAttrs: readonly Attribute[], imAttrs: readonly Attribute[]): readonly Attribute[] {
+  const implOnly = imAttrs.filter((a) => IMPL_ATTR_NAMES.has(a.name));
+  return implOnly.length === 0 ? bpAttrs : [...bpAttrs, ...implOnly];
+}
+
+/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197、U1）：统一以 .jni 为准，合并只取 .jn 的函数体、实现属性与私有辅助项 */
 function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, primaryPath: string): ModuleFile {
   if (bpFile === null && implFile !== null) return implFile;
   if (implFile === null && bpFile !== null) return bpFile;
@@ -498,7 +507,7 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
     if (it.kind === "FnDecl") {
       bpFnNames.add(it.name);
       const imFn = imFnBodies.get(it.name);
-      items.push(imFn !== undefined ? ({ ...it, body: imFn.body } as FnDecl) : it);
+      items.push(imFn !== undefined ? ({ ...it, attrs: mergeFnAttrs(it.attrs, imFn.attrs), body: imFn.body } as FnDecl) : it);
     } else if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") {
       bpTypeNames.add(it.name);
       items.push(it);
@@ -517,7 +526,7 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
         if (m.kind !== "FnDecl") return m;
         bpMemNames.add(m.name);
         const imM = imMemByName.get(m.name);
-        return imM !== undefined ? ({ ...m, body: imM.body } as FnDecl) : m;
+        return imM !== undefined ? ({ ...m, attrs: mergeFnAttrs(m.attrs, imM.attrs), body: imM.body } as FnDecl) : m;
       });
       // 保留 .jn 同 impl 块里的私有辅助方法（不在 .jni 声明中）
       for (const blk of imBlocks) {

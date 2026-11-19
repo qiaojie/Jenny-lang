@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+@safe("不应写在蓝图")
+pub fn f() -> i64
+```

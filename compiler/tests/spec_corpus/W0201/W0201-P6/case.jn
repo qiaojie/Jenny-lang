@@ -1,0 +1,20 @@
+// case: W0201-P6
+// spec: next/09 §2、§3、surface/02 §1（用户 2026-11-19 裁定 U1 取 B）：实现属性 `@safe("…")` 只写在 `.jn`，不触发 E0114，且合并后保留并真正消除函数体中 guard 逃逸的 `W0201`（断言返回值）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+@safe("调用方保证 guard 在主柄析构前归还")
+pub fn ret(h: handle Session) -> borrow Session ! HandleError {
+  return h.get()?
+}
+
+pub fn good() -> i64 ! HandleError {
+  val owner: handle(own) Session = new handle Session { user_id: 42 }
+  val g: borrow Session = ret(owner.weak())?
+  val id: i64 = g.user_id
+  assert(id == 42)
+  return id
+}

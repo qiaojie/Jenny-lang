@@ -1233,6 +1233,9 @@ export class Parser {
       if (position === null || !spec.positions.includes(position)) {
         this.note(E0112, `属性 \`@${a.name}\` 不能附着在此处（登记位置：${spec.positions.join(" / ")}）。`, FIX_E0112, a.span);
       }
+      if (spec.category === "实现" && this.file.endsWith(".jni")) {
+        this.note(E0112, `实现属性 \`@${a.name}\` 只允许写在 .jn 实现文件上，不能写在 .jni 蓝图上（next/09 §3）。`, FIX_E0112, a.span);
+      }
       const shapeOk =
         spec.arg === "none" ? (!a.hasParens || a.args.length === 0) && a.args.every((x) => x.key === undefined)
         : spec.arg === "string" ? a.args.length === 1 && a.args[0].kind === "string" && a.args[0].key === undefined

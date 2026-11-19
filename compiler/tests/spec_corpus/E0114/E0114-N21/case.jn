@@ -1,0 +1,14 @@
+// case: E0114-N21
+// spec: surface/02 §1（台账 D211，用户 2026-11-19 裁定取 A）：`.jn` 重述 `.jni` 的 `trait` 但方法返回类型不同（`i64` vs `bool`），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+trait Tr {
+  fn t(self) -> bool
+}
+impl Tr for K {
+  fn t(self) -> i64 { return self.k }
+}

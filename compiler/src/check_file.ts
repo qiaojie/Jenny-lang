@@ -16,7 +16,7 @@ import { parseTokens, type ParseDiagnostic } from "./frontend/rd_parser.ts";
 import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
-import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
+import { E0112, FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode, moduleGateDiags } from "./sema/check.ts";
 import { loadPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
@@ -211,6 +211,16 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
             });
           }
         }
+      }
+    }
+  }
+
+  // U1：配对文件自身在解析期检出的属性错误（E0112，如 .jni 上写实现属性 @safe）同样透传到 paired 通道，使 check .jn 与 check .jni 结论一致
+  if (runSema && sibling !== null) {
+    for (const seg of sibling.segs) {
+      for (const d of seg.diagnostics) {
+        if (d.code !== E0112) continue;
+        paired.push({ lines: sibling.lines, diag: { ...d, span: toFileSpan(d.span, seg.segment) } });
       }
     }
   }

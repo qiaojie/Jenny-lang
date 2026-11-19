@@ -1,0 +1,9 @@
+// case: E0112-N13
+// spec: next/09 §2、§3、surface/02 §1（用户 2026-11-19 裁定 U1 取 B）：实现属性 `@safe` 只允许写在 `.jn` 实现上，写在 `.jni` 蓝图上报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+// exec: skip 报 E0112 的反例，不执行
+
+module case
+pub fn f() -> i64 { return 1 }

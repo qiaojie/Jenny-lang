@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+
+pub trait Val {
+  fn val_of(self) -> i64
+}
+pub struct Box { pub n: i64 }
+pub type AliasBox = Box
+impl Val for Box {
+  fn val_of(self) -> i64
+}
+pub fn good() -> i64
+```

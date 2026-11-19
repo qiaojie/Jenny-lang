@@ -21,24 +21,25 @@
 
 ## 2. 登记表
 
-| 属性 | 状态 | 附着位置 | 参数 | 定义处 | 作用 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `@tls` | vnext | StaticDecl | 无 | next/02 §5.2、§7.2 | 域局部静态（随 `JnGcHeapDomain`，Strand 迁移时随域走）；允许含托管对象 |
-| `@safe` | 现行 | FnDecl | 一个字符串字面量（必填，空串不消警） | next/05 §5.2 | 申明 guard 逃逸的安全性，消除逃逸警告 `W0201`；不豁免 `E0202`、`E0227`、`E0335`；申明文字接入诊断输出（2026-11-14 `S2.2-2`：随 `handle` / `borrow` 放开门禁，与它们同批可用） |
-| `@operator` | 现行 | FnDecl | 一个字符串字面量（14 个白名单算符，见 next/01 §1.7） | next/01 §1.7 | 把 `impl` 或 `trait` 中的方法绑定到运算符（`@operator("+")`、`@operator("==")`、`@operator("[]")`、`@operator("[]=")`） |
-| `@builtin` | 现行 | FnDecl、StructDecl、EnumDecl、ErrorDecl、TraitDecl、TypeAliasDecl | 封闭键值参数表（首个标识符 `kind` + 键值属性，仅限 `ownerPkg === "<builtin>"`，用户代码使用报 `E0112`） | next/10 §2 | 语言内建类型、特征、错误、透明别名与内建算符的唯一受信语义描述符（2026-11-01 `P-17` 落地） |
-| `@dynamic` | vnext | FnDecl | 无 | next/01 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
-| `@non_suspendable` | vnext | StructDecl | 无 | next/02 §8.1 | 标记守卫类型：其活跃区间不得跨越 `.await`（`E0705`）；结构归纳传染 |
-| `@repr` | vnext | StructDecl | 一个标识符（`C`） | surface/02 附录 B、next/06 Part B | FFI 布局约定；细则随 FFI 专章 |
-| `@example` | 预留 | — | — | next/02 §2.1（`DeterministicSim` 表，仅提及） | 编译期沙箱与确定性重放测试的入口，形态未定 |
-| `@derive` | 退役 | — | — | next/01 §1.2 | 已废除：`Eq` / `Hash` / `Debug` / `Clone` 等基础能力由编译器自动合成，删掉即可 |
-| `@spin` | 保留名 | — | — | next/00 §3.6、附录 A.7 | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn`） |
-| `@apply` | 保留名 | — | — | next/00 §3.2 | 已退役（2026-11-02 `P-07`，不进入 v1.0）；名字保留，写出报 `E0112` |
+| 属性 | 状态 | 类别 | 附着位置 | 参数 | 定义处 | 作用 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `@tls` | vnext | 声明 | StaticDecl | 无 | next/02 §5.2、§7.2 | 域局部静态（随 `JnGcHeapDomain`，Strand 迁移时随域走）；允许含托管对象 |
+| `@safe` | 现行 | 实现 | FnDecl | 一个字符串字面量（必填，空串不消警） | next/05 §5.2 | 申明 guard 逃逸的安全性，消除逃逸警告 `W0201`；不豁免 `E0202`、`E0227`、`E0335`；申明文字接入诊断输出（2026-11-14 `S2.2-2`：随 `handle` / `borrow` 放开门禁，与它们同批可用） |
+| `@operator` | 现行 | 声明 | FnDecl | 一个字符串字面量（14 个白名单算符，见 next/01 §1.7） | next/01 §1.7 | 把 `impl` 或 `trait` 中的方法绑定到运算符（`@operator("+")`、`@operator("==")`、`@operator("[]")`、`@operator("[]=")`） |
+| `@builtin` | 现行 | 声明 | FnDecl、StructDecl、EnumDecl、ErrorDecl、TraitDecl、TypeAliasDecl | 封闭键值参数表（首个标识符 `kind` + 键值属性，仅限 `ownerPkg === "<builtin>"`，用户代码使用报 `E0112`） | next/10 §2 | 语言内建类型、特征、错误、透明别名与内建算符的唯一受信语义描述符（2026-11-01 `P-17` 落地） |
+| `@dynamic` | vnext | 待定 | FnDecl | 无 | next/01 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
+| `@non_suspendable` | vnext | 声明 | StructDecl | 无 | next/02 §8.1 | 标记守卫类型：其活跃区间不得跨越 `.await`（`E0705`）；结构归纳传染 |
+| `@repr` | vnext | 声明 | StructDecl | 一个标识符（`C`） | surface/02 附录 B、next/06 Part B | FFI 布局约定；细则随 FFI 专章 |
+| `@example` | 预留 | — | — | — | next/02 §2.1（`DeterministicSim` 表，仅提及） | 编译期沙箱与确定性重放测试的入口，形态未定 |
+| `@derive` | 退役 | — | — | — | next/01 §1.2 | 已废除：`Eq` / `Hash` / `Debug` / `Clone` 等基础能力由编译器自动合成，删掉即可 |
+| `@spin` | 保留名 | — | — | — | next/00 §3.6、附录 A.7 | 编译期元编程标记（`@spin if` / `@spin expr` / `@spin fn`） |
+| `@apply` | 保留名 | — | — | — | next/00 §3.2 | 已退役（2026-11-02 `P-07`，不进入 v1.0）；名字保留，写出报 `E0112` |
 
 ## 3. 维护规则
 
-1. **先登记，再使用**：规范新增属性必须先在 §2 登记（状态、附着位置、参数、定义处），再在专卷写语义；`attr-check` 拒绝未登记的名字。
+1. **先登记，再使用**：规范新增属性必须先在 §2 登记（状态、类别、附着位置、参数、定义处），再在专卷写语义；`attr-check` 拒绝未登记的名字。
 2. **附着位置只取文法允许的位置**（`FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`）；需要新的附着位置时先改 next/00 附录 A。
 3. **语义只写一处**：本卷“作用”列是一句话摘要，规则以定义处为准；两者冲突时修本卷。
 4. **退役不删行**：退役属性保留行与替代写法，名字不得复用。
-5. **表格格式**：§2 每行六列，属性名用反引号包裹且以 `@` 开头；`attr-sync` 按此解析。
+5. **表格格式**：§2 每行七列，属性名用反引号包裹且以 `@` 开头，“类别”列只取 `声明`、`实现`、`待定` 或 `—`（非可用状态填 `—`）；`attr-sync` 按此解析。
+6. **声明属性与实现属性**（2026-11-19 用户裁定 U1 取 B）：类别为 `声明` 的属性属于对外接口，在配对模块中按 surface/02 §1 参与签名/声明一致性检查（`.jn` 可省略沿用 `.jni`）；类别为 `实现` 的属性（如 `@safe`）只附着在 `.jn` 有函数体的实现声明上，不参与配对比较、合并时保留，写在 `.jni` 蓝图上报 `E0112_UNKNOWN_ATTRIBUTE`。

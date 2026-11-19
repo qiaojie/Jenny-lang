@@ -1,0 +1,20 @@
+// case: E0114-P8
+// spec: surface/02 §1（台账 D211，用户 2026-11-19 裁定取 A）：`.jn` 重述与 `.jni` 完全一致的 `trait` 与类型别名，零诊断且可运行断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+trait Val {
+  fn val_of(self) -> i64
+}
+type AliasBox = Box
+impl Val for Box {
+  fn val_of(self) -> i64 { return self.n + 2 }
+}
+pub fn good() -> i64 {
+  val b: AliasBox = Box { n: 40 }
+  val r: i64 = b.val_of()
+  assert(r == 42)
+  return r
+}
