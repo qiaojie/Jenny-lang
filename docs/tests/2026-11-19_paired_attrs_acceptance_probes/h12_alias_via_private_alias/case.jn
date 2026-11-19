@@ -1,0 +1,4 @@
+module case
+type H2 = A1
+type H = H2
+pub fn good() -> i64 { return 1 }

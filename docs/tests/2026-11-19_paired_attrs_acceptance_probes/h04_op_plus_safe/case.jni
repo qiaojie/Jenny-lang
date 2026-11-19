@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+pub struct V { pub x: i64 }
+impl V {
+  @operator("+")
+  pub fn add(self, o: V) -> V
+}
+pub fn good() -> i64
+```

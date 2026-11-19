@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub type Num = i64 | f64
+pub fn good() -> i64
+```

@@ -1,0 +1,3 @@
+module case
+type Num = i64 | f32
+pub fn good() -> i64 { return 1 }

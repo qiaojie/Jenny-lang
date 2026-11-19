@@ -1,0 +1,2 @@
+module case
+pub fn good() -> i64 { return 1 }

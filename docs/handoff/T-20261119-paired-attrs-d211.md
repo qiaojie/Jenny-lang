@@ -81,3 +81,14 @@
   - `regress` **39 / 39**（128.8s）、`--catalog` 309 / 309 一致、四项 `*-check` 全过、E16 1709 条（run 1653/1653）、E23 / E24 健全性缺陷 **0 / 0**、新 fuzz 种子 `20261196`（`--n 3000`）健全性缺陷 **0 / 0**（R5b 0）。
   - `patch_census` 7 列全部 `0` 增减（`51 / 22 / 6 / 271 / 103 / 36 / 9`）；4 刀撤回变异全红。
   - `impact_scan`（`49be1658` ↔ `73d9ecc5`）：新增拒绝 4（`e04`/`e05`）、新增接受 2（`c01`）、其他变化 1（归档文件 `library/archive/v2.0_std/ffi/c_abi.jn` 54→61 错）；`library/builtin/`、`library/std/`、`benchmarks/` 与既有语料零变化。
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** claude-acceptance，2026-11-19
+- **依据：** [验收报告](../tests/2026-11-19_paired_attrs_acceptance.md)，对象提交 `73d9ecc5`、`ae6c50f4`。
+  - 实测：`regress --full --with-cli` 39 / 39；`impact_scan` 与日志相同；新种子 `20261197` 缺陷 0 / 0；`patch_census` 不变；留出探针 13 个。
+  - U1 与 `D211` 关闭。
+  - `check_file.ts` 只透传 `E0112`，判为补丁，随新登记的 `D212` 收掉。
+  - 合并保留实现属性的那一行撤回后不红（目前没有消费方）。
+  - `library/archive/` 有诊断变化但没有停下报告，记一笔。

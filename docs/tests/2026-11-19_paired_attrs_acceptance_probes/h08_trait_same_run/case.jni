@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub trait Tr { fn t(self) -> i64 }
+pub struct K { pub k: i64 }
+impl Tr for K { fn t(self) -> i64 }
+pub fn good() -> i64
+```

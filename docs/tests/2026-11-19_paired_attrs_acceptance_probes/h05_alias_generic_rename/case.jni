@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub type L<T> = Vec<T>
+pub fn good() -> i64
+```

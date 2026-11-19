@@ -1,0 +1,9 @@
+module case
+trait Tr { fn t(self) -> i64 }
+impl Tr for K { fn t(self) -> i64 { return self.k } }
+fn via<T: Tr>(x: T) -> i64 { return x.t() }
+pub fn good() -> i64 {
+  val r: i64 = via(K { k: 42 })
+  assert(r == 42)
+  return r
+}

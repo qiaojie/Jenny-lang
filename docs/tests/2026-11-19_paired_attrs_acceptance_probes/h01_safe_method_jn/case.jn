@@ -1,0 +1,6 @@
+module case
+impl Box1 {
+  @safe("guard lives no longer than self")
+  pub fn peek(self) -> borrow Pt ! HandleError { return self.h.get() }
+}
+pub fn good() -> i64 { return 1 }

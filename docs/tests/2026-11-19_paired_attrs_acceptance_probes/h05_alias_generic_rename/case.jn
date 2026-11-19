@@ -1,0 +1,7 @@
+module case
+type L<U> = Vec<U>
+pub fn good() -> i64 {
+  var v: L<i64> = Vec.new()
+  v.push(42)
+  return v.len()
+}

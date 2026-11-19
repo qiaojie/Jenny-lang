@@ -1,0 +1,3 @@
+module case
+trait Tr { fn t(self) -> i64 }
+pub fn good() -> i64 { return 1 }
