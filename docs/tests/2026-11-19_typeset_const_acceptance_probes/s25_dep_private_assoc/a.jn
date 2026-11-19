@@ -1,0 +1,6 @@
+module case.a
+pub struct Gn<const N: i64> { pub d: [N]u8 }
+pub struct Lim { pub x: i64 }
+impl Lim {
+  const H: i64 = 4
+}

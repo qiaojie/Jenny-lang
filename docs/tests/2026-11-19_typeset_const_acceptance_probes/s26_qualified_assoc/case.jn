@@ -1,0 +1,11 @@
+// D217 返工留出：模块限定的关联常量 a.Lim.A，以及依赖模块里的关联常量链
+module case
+import case.a
+import case.a.{Gn}
+fn good() -> i64 {
+  assert(sizeof<Gn<a.Lim.A>>() == 4)
+  assert(sizeof<Gn<a.Lim.B>>() == 9)
+  assert(typeid<Gn<a.Lim.B>>() == typeid<Gn<9>>())
+  assert(typeid<Gn<a.Lim.A>>() != typeid<Gn<a.Lim.B>>())
+  return 1
+}

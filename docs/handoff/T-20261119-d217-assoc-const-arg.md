@@ -137,3 +137,12 @@ impl Lim {
   - `patch_census`：7 列全 `+0`；`impact_scan`（`75a1e36b` vs `3c570597`）：`library/`、`benchmarks/`、既有语料 0 变化，仅留出探针 `s20`/`s20d` 新增接受、`s22` 提前报 `E0347`；
   - 撤回变异 3 刀（`R1_dep_loaded`、`R2_multi_seg`、`R3_impl_const`）全部转红。
 - **详细记录：** 见 [`docs/log/tasks/T-20261119-d217-assoc-const-arg.md`](../log/tasks/T-20261119-d217-assoc-const-arg.md) §6。
+
+## 返工验收结论
+
+- **结论：** 通过。`D217` 关闭。
+- **Agent 和时间：** claude-acceptance，2026-11-19
+- **依据：** [验收报告](../tests/2026-11-19_d217_acceptance.md) §5，对象提交 `3c570597`、`fccf9aa1`。
+  - `regress --full --with-cli` 39 / 39；`impact_scan` 与日志相同；新种子 `20261208` 缺陷 0 / 0；
+  - 留出探针 `s20`～`s21b`、`s26` 通过；`s22`、`s25` 一致拒绝。
+- **新登记：** `D218`（Minor：不可见 / 暂不支持的关联常量都报 `E0347`“不是已知的关联常量”，诊断不准）。
