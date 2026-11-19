@@ -118,3 +118,22 @@ impl Lim {
    - 同类扫描：后端还有没有别处会把未捕获的 `Unsupported` 抛到进程外，列出来。
 4. **用例：** `s20`、`s20b`、`s20c`、`s20d`、`s21`、`s21b` 收进语料（包目录照搬探针），正例断言具体值；第 1、2、3 项各一刀撤回变异。
 5. **门禁与完成后：** 同本单“完成标准”“完成后”。fuzz 用没用过的种子；台账 `D217` 改回“已修，待独立验收”。
+
+---
+
+## 返工完成情况汇总
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（返工基线 `75a1e36b`）→ 返工提交 `3c570597`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **改动摘要（全部根本解决）：**
+  1. `compiler/src/resolve/resolver.ts`：`assocConstByKey` 按属主类型 `declKey` 统一收集本模块与 `loaded` 依赖模块的可见关联常量，`resolveTypeArgAsConstExpr` 同步支持成员导入（`Lim.A`）与模块限定（`a.Lim.A`）；类型实参位两段及以上 `TypeName` 既不是类型也不是已知关联常量时立即报 `E0347` 且不再盖 `declKey`。
+  2. `compiler/src/verify/decl_check/bounds.ts` + `compiler/src/sema/type_id.ts`：`checkConstGenericArg` 避免在 `E0347` 同位置重复连带报 `E0344`；`canonicalTypeParts` 对 `declSegs < path.length` 的尾段 `TypeName` 抛 `UnresolvedConstArgError` 纵深防御。
+  3. `compiler/src/backend/js/gen.ts`：就地定型（`checkDeclRules`）与 `implConstJs` 预登记均提前到 `emitConst`/`emitImplConst` 之前；`evalConstExpr` 复用 `staticOwnerOf` 支持 `a.Lim.A` 且 `finally` 清理 `seen`；`emitImplConst` 补齐 `Unsupported` 捕获（扫描确认 `gen.ts` 其余顶层发射入口均已安全）。
+  4. 用例：新增 `E0515-P16/`、`E0515-P17.jn`、`E0347-N43.jn` 与 `exec_tests` 第 83 项尾段断言；6 个留出探针（`s20`、`s20b`、`s20c`、`s20d`、`s21`、`s21b`）全部 `check` 零诊断且 `run --fn good` **pass**。
+- **G4 导出副本实测（`git archive 3c570597`）：**
+  - `regress --full`：**39 / 39** + `E16x`（1735 条 × 5 遍差异 0）；`--catalog`：309 / 309；
+  - 新种子 fuzz（`--n 3000 --seed 20261207`）：变异体 2401，健全性缺陷 0/0，R5b = 0；
+  - `patch_census`：7 列全 `+0`；`impact_scan`（`75a1e36b` vs `3c570597`）：`library/`、`benchmarks/`、既有语料 0 变化，仅留出探针 `s20`/`s20d` 新增接受、`s22` 提前报 `E0347`；
+  - 撤回变异 3 刀（`R1_dep_loaded`、`R2_multi_seg`、`R3_impl_const`）全部转红。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-d217-assoc-const-arg.md`](../log/tasks/T-20261119-d217-assoc-const-arg.md) §6。
