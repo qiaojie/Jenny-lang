@@ -740,7 +740,9 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (isRefCtor(innerResolved)) {
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, t.span);
         } else if (nullableInner(t.ctor, innerResolved)) {
-          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`, t.span);
+          // 台账 D202：修复建议按构造器头是否带品牌区分——`arena('a) (T?)` 写 `arena('a)? T`，不带品牌的写 `arena? T`
+          const head = t.brand !== null ? `${t.ctor}('${t.brand})` : t.ctor;
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${head}? T\`，要装可空值经具名 struct 字段`, t.span);
         }
         // 台账 D89（next/00 §1.7.1 矩阵“视图”列）：句柄与 guard 的载荷是视图（切片、`str`、栈 `dyn` 等）报 E0203；
         // `heap` 一族的同一条禁令在所有权检查器（checkViewContainer）按核心类型判

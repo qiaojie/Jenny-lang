@@ -32,6 +32,8 @@ import {
   typeHeadName,
   substTypeParams,
   scalarOf,
+  BINARY_ARITH_BIT_OPS,
+  builtinLacksBinaryOp,
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { expandTypeAlias, effect, diag, hostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
@@ -394,6 +396,9 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (r.k === "declBad") return OPAQUE;
         if (r.k === "missing") return null;
       }
+      // 台账 D204：左操作数是内建不开放该算符的类型（guard `borrow T`、`Vec`、元组、`T?` 等，`builtinLacksBinaryOp`）时，checkRules 已按同一判定报过一次 E0339（唯一报点），
+      // 结果定型为 OPAQUE（失败关闭、与 declBad 同口径）：绑定初值 / 实参位不再按“左操作数类型进不了目标位置”叠报 E0345
+      if (BINARY_ARITH_BIT_OPS.has(e.op) && lt !== null && builtinLacksBinaryOp(expandTypeAlias(dc, lt) ?? lt, e.op)) return OPAQUE;
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
         const rt0 = synth(dc, e.right, env);
           const rt = rt0?.kind === "TypeRef" && rt0.ctor === "heap" ? rt0.inner : rt0;

@@ -1,0 +1,13 @@
+// case: E0339-N159
+// spec: P-28 `*expr`（附录 C；core/02 §2.5）、next/01 §1.2（台账 D204）：guard 做用户算符的左操作数，绑定初值只报一条 E0339（带 `*a + *b` 提示）；E0339 之后结果定型为 OPAQUE，不再按“`borrow Pt` 不能进入 `Pt` 位置”叠报绑定初值 E0345（期望码集合只含 E0339）
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn bad(h: handle(own) Pt, p: Pt) -> Pt ! HandleError {
+  val g: borrow Pt = h.get()?
+  val s: Pt = g + p
+  return s
+}

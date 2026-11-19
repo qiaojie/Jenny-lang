@@ -195,16 +195,17 @@ const DIVS: readonly Div[] = [
     spec: "core/02 §2.5 第 7 条（第 132 行：borrow T 透明投射 T 的字段读取与 self 方法调用，只对方法）；P-28 §1.1 实测 14b",
     op: V2 + `impl V2 { @operator("+") pub fn add(self, o: V2) -> V2 { return V2 { x: self.x + o.x } } }\nfn cell(g: borrow V2, b: V2) -> i64 {\n  val c: V2 = g + b\n  return 0\n}\nfn main() {}\n`,
     meth: V2 + `impl V2 { pub fn m(self, o: V2) -> V2 { return V2 { x: self.x + o.x } } }\nfn cell(g: borrow V2, b: V2) -> i64 {\n  val c: V2 = g.m(b)\n  return 0\n}\nfn main() {}\n`,
-    expOp: "E0339,E0345",
+    expOp: "E0339", // 台账 D204 已修：guard 左操作数的用户算符只报一条 E0339（此前叠报绑定初值 E0345）
     expMeth: "-",
   },
 ];
 
 /**
- * 已登记的方法侧级联（不是本矩阵要守的“算符路径漏检”）：方法调用无匹配 impl 时，sigOf 报 E0339 后返回空形参表，
- * 调用处再按实参个数报 E0346（台账 D191）。比较时从方法一侧剔除，计入“已登记差异”，D191 修复后删掉这一项。
+ * 已登记的方法侧级联（不是本矩阵要守的“算符路径漏检”）：比较时从方法一侧剔除，计入“已登记差异”。
+ * 当前为空（D191 已修：方法调用无匹配 impl 时 sigOf 报 E0339 后返回“签名不可见”，不再级联 E0346；矩阵 13 格已恢复同构）。
+ * 以后再有登记在案的方法侧多报，按 `{ 码: 台账编号 }` 加在这里，修复后删掉。
  */
-const KNOWN_METHOD_EXTRA: Readonly<Record<string, string>> = { E0346: "D191" };
+const KNOWN_METHOD_EXTRA: Readonly<Record<string, string>> = {};
 function stripKnown(op: string, meth: string): { meth: string; known: string[] } {
   const opSet = new Set(op.split(","));
   const known: string[] = [];

@@ -45,7 +45,7 @@
 | `StructDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FieldDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FieldList` | mvp | — | ✅ | ✅ | ✅ | — |
-| `InvariantClause` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `InvariantClause` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `InvariantBlock` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `DelegateClause` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
 | `TraitDecl` | mvp | — | ✅ | ✅ | ✅ | — |

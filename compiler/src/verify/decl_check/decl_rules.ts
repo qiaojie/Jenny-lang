@@ -396,6 +396,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         const selfT: TypeExpr = declTy(dc, d.name, d.typeParams.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span } as TypeExpr)), d.span);
         const invEnv = new Map<string, TypeExpr>([["self", selfT], ...nextConstParams]);
         const saved = dc.state.ctx;
+        const savedActiveSets = dc.state.activeCandidateSets;
         dc.state.ctx = {
           ret: null,
           retError: undefined,
@@ -403,9 +404,15 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           typeParamSets: extractCandidateSets(dc, d.typeParams, new Map(), false),
           constParams: nextConstParams,
         };
-        // S5b1-5（第 11 类值位置）：invariant 表达式按条件位判 bool
-        for (const e of invExprs) check(dc, e, BOOL, invEnv, "invariant 子句");
-        dc.state.ctx = saved;
+        // 台账 D205：切换 ctx 要同步设置类型集候选（与 visitFn、ClosureExpr 同一写法：进入时保存并设置，退出时恢复）
+        dc.state.activeCandidateSets = dc.state.ctx.typeParamSets;
+        try {
+          // S5b1-5（第 11 类值位置）：invariant 表达式按条件位判 bool
+          for (const e of invExprs) check(dc, e, BOOL, invEnv, "invariant 子句");
+        } finally {
+          dc.state.ctx = saved;
+          dc.state.activeCandidateSets = savedActiveSets;
+        }
       }
       for (const m of d.members) {
         // S5b1-5（第 2 类值位置）：成员常量初值走 check——按声明类型兼容

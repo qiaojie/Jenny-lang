@@ -589,7 +589,9 @@ function buildBcExprNode(e: Expr): BcExpr {
       patternBinds(e.pattern, [], ps, e.target.ty ?? null);
       const first = ps.find((b) => b.borrow === "consume");
       if (first !== undefined) return { kind: "unscopedOwn", inner: buildBcExpr(e.target), span: first.span };
-      return buildBcExpr(e.target);
+      // 台账 D200：值位置的 `is` 取 bool 值，对被测值只做只读借用——带 op 的 seq 就是“算符操作数只读求值”（与二元算符同口径），
+      // 不能返回被测值本身：`val b = e is …` 会把 e 当初始化器，UniqueMove 被当成隐式复制（E0211）
+      return { kind: "seq", exprs: [buildBcExpr(e.target)], op: "is", span: e.span };
     }
     case "TupleExpr":
       return seq(e.span, e.items.map(buildBcExpr));

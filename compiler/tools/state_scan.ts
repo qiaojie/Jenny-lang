@@ -80,8 +80,25 @@ function unwrap(e: ts.Expression): ts.Expression {
   }
 }
 
-/** 声明类型或 `as const` 把容器标成只读 */
-function declaredReadonly(d: ts.VariableDeclaration): boolean {
+/** 类型节点是只读类型：字面写法，或类型别名（含导入的、别名链）经 TypeChecker 展开后是只读类型（台账 D206） */
+function typeNodeReadonly(t: ts.TypeNode, checker: ts.TypeChecker, seen: Set<ts.Node> = new Set()): boolean {
+  if (ts.isParenthesizedTypeNode(t)) return typeNodeReadonly(t.type, checker, seen);
+  if (ts.isTypeOperatorNode(t) && t.operator === ts.SyntaxKind.ReadonlyKeyword) return true;
+  if (!ts.isTypeReferenceNode(t)) return false;
+  const n = t.typeName.getText();
+  if (n === "ReadonlyMap" || n === "ReadonlySet" || n === "ReadonlyArray" || n === "Readonly") return true;
+  let sym = checker.getSymbolAtLocation(t.typeName);
+  if (sym !== undefined && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = checker.getAliasedSymbol(sym);
+  for (const decl of sym?.declarations ?? []) {
+    if (!ts.isTypeAliasDeclaration(decl) || seen.has(decl)) continue;
+    seen.add(decl);
+    if (typeNodeReadonly(decl.type, checker, seen)) return true;
+  }
+  return false;
+}
+
+/** 声明类型（别名展开后）或 `as const` 把容器标成只读 */
+function declaredReadonly(d: ts.VariableDeclaration, checker: ts.TypeChecker): boolean {
   const init = d.initializer;
   if (init !== undefined) {
     let cur: ts.Expression = init;
@@ -90,14 +107,7 @@ function declaredReadonly(d: ts.VariableDeclaration): boolean {
       cur = cur.expression;
     }
   }
-  const t = d.type;
-  if (t === undefined) return false;
-  if (ts.isTypeOperatorNode(t) && t.operator === ts.SyntaxKind.ReadonlyKeyword) return true;
-  if (ts.isTypeReferenceNode(t)) {
-    const n = t.typeName.getText();
-    return n === "ReadonlyMap" || n === "ReadonlySet" || n === "ReadonlyArray" || n === "Readonly";
-  }
-  return false;
+  return d.type !== undefined && typeNodeReadonly(d.type, checker);
 }
 
 function isFnLike(n: ts.Node): boolean {
@@ -165,7 +175,7 @@ export function scanState(dir: string = srcDir): StateFinding[] {
             findings.push({ key, file: rel(sf.fileName), name, line: lineOf(sf, d), form: "let", detail: "顶层 let / var" });
             continue;
           }
-          if (d.initializer === undefined || declaredReadonly(d)) continue;
+          if (d.initializer === undefined || declaredReadonly(d, checker)) continue;
           const init = unwrap(d.initializer);
           let containerInit = false;
           if (ts.isNewExpression(init)) {

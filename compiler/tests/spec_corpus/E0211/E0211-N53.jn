@@ -1,0 +1,19 @@
+// case: E0211-N53
+// spec: core/02 §4.3（台账 D159 / D200 守卫：值位置写 `own` 绑定的 `is` 仍报 E0211——own 只会消费被测值；D200 只放开不带 own 的值位置 `is`）：`val` / `var` / 赋值 三种值位置带 own 的 `is`
+// expect: E0211
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn bad() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  val b: bool = e is E.A(own v, k)
+  var c: bool = false
+  c = e is E.A(own w, j)
+  return 0
+}

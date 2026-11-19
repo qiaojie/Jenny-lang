@@ -328,7 +328,8 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           (dc.in.idx.memberCands.get(`*.${c.name}`)?.length ?? 0) > 0;
           if (hasCands) {
             diag(dc, E0339, `类型 \`${showType(dc, recvTySel)}\` 没有方法 \`${c.name}\`（已声明的 impl 目标不覆盖本实例）`, e.span);
-          return { params: [], ret: null };
+          // 台账 D191：E0339 是唯一报点，返回“签名不可见”（null：调用处不再按实参个数判 E0346，实参按 OPAQUE 判），与算符路径一致
+          return null;
           }
       }
       const b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`) ?? errorSynthMethod(dc, recvKey, c.name);

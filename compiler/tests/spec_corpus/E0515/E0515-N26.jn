@@ -1,0 +1,17 @@
+// case: E0515-N26
+// spec: next/01 §3.3（类型集约束：存在不满足 trait 约束的候选即不满足）（台账 D205 对照）：`invariant` 里的类型集候选生效之后，含不实现 `Tr` 的候选 `C` 的 `<T: A | C>` 仍报 E0515（候选集生效是逐候选判定，不是放行）
+// expect: E0515
+// mode: run
+// milestone: M3
+
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+struct C { z: i64 }
+struct W<T: A | C> {
+  v: T
+  invariant need(self.v)
+}

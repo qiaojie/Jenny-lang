@@ -111,6 +111,18 @@ for (const k of ["b", "c"]) loadOnly.set(k, 2);
 export function readLoadOnly(k: string): number | undefined { return loadOnly.get(k); }
 const roSet: ReadonlySet<string> = new Set(["x"]);        // 声明只读 → 不报
 export function hasRo(k: string): boolean { return roSet.has(k); }
+type RoTable = ReadonlyMap<string, number>;                // D206：类型别名展开后是只读类型
+type RoTable2 = RoTable;                                   // 别名链
+type RoList = readonly string[];
+const aliasRo: RoTable = new Map([["k", 1]]);              // 别名到 ReadonlyMap → 不报
+export function putAlias(k: string): number | undefined { return aliasRo.get(k) ?? helper(aliasRo) as undefined; }
+const aliasRo2: RoTable2 = new Map([["k", 1]]);            // 别名链 → 不报
+export function useAlias2(): unknown { return helper(aliasRo2); }
+const aliasList: RoList = ["a"];                           // 别名到 readonly T[] → 不报
+export function useAliasList(): unknown { return helper(aliasList); }
+type MutTable = Map<string, number>;
+const aliasMut: MutTable = new Map();                      // 别名到可变 Map，运行期写 → 报 container
+export function putAliasMut(k: string): void { aliasMut.set(k, 1); }
 const asConst = ["a", "b"] as const;                      // as const → 不报
 export function pick(i: number): string { return asConst[i]!; }
 const single = { kind: "Bool" };                          // 对象字面量值单例整体传递 → 不报
@@ -140,6 +152,7 @@ function selfTest(): number {
       ["fixture.ts#counter", "let"], ["fixture.ts#legacy", "let"],
       ["fixture.ts#cache", "container"], ["fixture.ts#stackBuf", "container"], ["fixture.ts#objState", "container"], ["fixture.ts#escaped", "container"],
       ["fixture.ts#inst", "instance"], ["fixture.ts#closure", "iife"], ["fixture.ts#S.n", "static"], ["fixture.ts#global:process.env", "global"],
+      ["fixture.ts#aliasMut", "container"], ["fixture.ts#aliasRo", null], ["fixture.ts#aliasRo2", null], ["fixture.ts#aliasList", null],
       ["fixture.ts#loadOnly", null], ["fixture.ts#roSet", null], ["fixture.ts#asConst", null], ["fixture.ts#single", null], ["fixture.ts#spread", null], ["fixture.ts#S.K", null],
     ];
     let failed = 0;

@@ -1,0 +1,28 @@
+// case: E0211-P13
+// spec: core/02 §4.3（台账 D200：值位置的 `is` 取 bool 值，对被测值只做只读借用，不把被测值当初始化器；D159 的 own 禁令不变）：`e` 是 UniqueMove 的枚举，`val b = e is …`、`var c = e is …`、赋值 `c = e is …`、`if` 表达式的值位置、`&&` 的值位置都接受，且被测值之后仍可用（断言各 bool 值与 e 未被消费）
+// expect: -
+// mode: run
+// milestone: M3
+
+enum E { A(Vec<i64>, i64), B }
+fn mk(n: i64) -> Vec<i64> {
+  var v: Vec<i64> = Vec.new()
+  v.push(n)
+  return v
+}
+fn good() -> i64 {
+  val e: E = E.A(mk(4), 1)
+  val b: bool = e is E.A(v, k)
+  var c: bool = e is E.B
+  val d: bool = if e is E.A(w, j) { true } else { false }
+  val f: bool = (e is E.A(v2, k2)) && (e is E.A(v3, k3))
+  var g: bool = false
+  g = e is E.A(v4, k4)
+  assert(b)
+  assert(!c)
+  assert(d)
+  assert(f)
+  assert(g)
+  if e is E.A(own v5, k5) { return v5.len() + k5 }
+  return 0
+}

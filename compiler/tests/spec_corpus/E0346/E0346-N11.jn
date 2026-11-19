@@ -1,0 +1,9 @@
+// case: E0346-N11
+// spec: next/01 §1.2、core/01 §1.4（台账 D191 对照）：方法调用**找到**匹配 impl 时实参个数仍按签名判 E0346（只有“签名不可见”才不判个数）；`impl W<i64>` 的 `m` 不带实参，接收者 `W<i64>` 写了 1 个实参
+// expect: E0346
+// mode: run
+// milestone: M3
+
+struct W<T> { v: T }
+impl W<i64> { fn m(self) -> i64 { return self.v } }
+fn bad(a: W<i64>, b: W<i64>) -> i64 { return a.m(b) }

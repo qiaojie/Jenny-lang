@@ -1,0 +1,13 @@
+// case: E0345-N311
+// spec: P-28 `*expr`（附录 C；core/02 §2.5）、next/01 §1.2（台账 D204 对照）：guard 做用户算符的右操作数 `p + g` 仍只报一条 E0345（算符右操作数），修 D204 不动这一侧
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn bad(h: handle(own) Pt, p: Pt) -> Pt ! HandleError {
+  val g: borrow Pt = h.get()?
+  val s: Pt = p + g
+  return s
+}

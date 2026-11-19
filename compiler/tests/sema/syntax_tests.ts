@@ -729,4 +729,35 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   });
 }
 
+// 台账 D202：E0304 对 arena 的修复建议按构造器头是否带品牌区分（带品牌写 arena('a)? T，不带写 arena? T）；语料只比码，文案在这里断言
+{
+  const e304Msgs = (params: string): string[] => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-e0304-"));
+    const f = join(dir, "e304.jn");
+    writeFileSync(f, `module e304\nfn f(a: ${params}) {}\n`);
+    const cli = join(here, "..", "..", "src", "jenny.ts");
+    let out = "";
+    try {
+      out = execFileSync(process.execPath, [cli, "check", f, "--allow-vnext", "--ai-json"], { encoding: "utf8" });
+    } catch (e) {
+      out = String((e as { stdout?: string }).stdout ?? "");
+    }
+    const rep = JSON.parse(out) as { segments: { diagnostics: { code: string; message: string }[] }[] };
+    return rep.segments.flatMap((s) => s.diagnostics).filter((d) => d.code.startsWith("E0304")).map((d) => d.message);
+  };
+  test("D202：E0304 的修复建议——带品牌的 arena 写 arena('a)? T，不带品牌的写 arena? T，其余构造器不变", () => {
+    const branded = e304Msgs("arena('a) ([]u8)?");
+    assert.equal(branded.length, 1, `带品牌应恰有 1 条 E0304：${branded.join(" | ")}`);
+    assert.ok(branded[0]!.includes("可空指针写 `arena('a)? T`"), branded[0]);
+    assert.ok(!branded[0]!.includes("`arena? T`"), `带品牌不应建议 arena? T：${branded[0]}`);
+    const plain = e304Msgs("arena ([]u8)?");
+    assert.equal(plain.length, 1, `不带品牌应恰有 1 条 E0304：${plain.join(" | ")}`);
+    assert.ok(plain[0]!.includes("可空指针写 `arena? T`"), plain[0]);
+    assert.ok(!plain[0]!.includes("'a"), `不带品牌不应出现品牌：${plain[0]}`);
+    const heap = e304Msgs("heap ([]u8)?");
+    assert.equal(heap.length, 1, heap.join(" | "));
+    assert.ok(heap[0]!.includes("可空指针写 `heap? T`"), heap[0]);
+  });
+}
+
 console.log(`\n${passed} passed`);

@@ -1,0 +1,23 @@
+// case: E0515-P9
+// spec: next/01 §3.3（类型集约束 `<T: A | B>`：每个候选各自满足 trait 约束才满足）、core/01 §1.4（invariant 子句与函数契约同一项检查）（台账 D205）：`struct` 的 `invariant` 里调用 `need(self.v)`（`T: A | B`，两个候选都实现 `Tr`）与 `fn` / `impl` 方法里同写法一样零诊断——`invariant` 检查切换 ctx 时同步设置类型集候选，断言构造出的值
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+struct W<T: A | B> {
+  v: T
+  invariant need(self.v)
+}
+fn good() -> i64 {
+  val a: W<A> = W<A> { v: A { x: 3 } }
+  val b: W<B> = W<B> { v: B { y: 4 } }
+  assert(a.v.x == 3)
+  assert(b.v.y == 4)
+  return a.v.x + b.v.y
+}

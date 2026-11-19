@@ -157,7 +157,7 @@ import { checkMethodOrAssocCall, checkFieldAccess } from "./member_access.ts";
 import { checkPattern, checkPatternShape, checkConstruct, checkExhaustive, isRefutable, isNominal } from "./patterns.ts";
 
 /** P-23 §2.3 第 5 条：区间「迭代」的 T: Int 约束（isize/usize 经 expandTypeAlias 展开入集） */
-export const INT_SET: ReadonlyMap<string, TypeExpr> = new Map((BUILTIN_TYPE_SET_ALIASES["Int"] ?? []).map((n) => [n, { kind: "TypeName", path: [n], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr] as const));
+export const INT_SET: CandSet = new Map((BUILTIN_TYPE_SET_ALIASES["Int"] ?? []).map((n) => [n, { kind: "TypeName", path: [n], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr] as const));
 
 /**
  * P-28 附录 C `R1`：被丢弃的 `*e`（表达式语句、没有期望类型的块尾——函数体尾部、语句位 if / match 各臂的块尾）报 W0305：
@@ -441,6 +441,9 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
   }
   // 用户算符已在调用本函数之前由 opCallOf 分流（设计卡 §3.5），这里只判内建算符
     if (ltF.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(ltF))) return; // T 的算符按 bound 签名（E0339 路径）
+  // 台账 D204：左操作数是内建不开放该算符的类型时，E0339 是唯一报点（BinaryExpr 的 builtinLacksBinaryOp 分支），不再叠报“两侧类型没有公共拓宽类型”；
+  // 结果类型的失败关闭定型见 synth 的 BinaryExpr（同一判定，OPAQUE）
+  if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksBinaryOp(expandTypeAlias(dc, ltF) ?? ltF, e.op)) return;
   // TEMP(D172)：算术 / 位算符的右操作数是内建非数值类型或类型构造器（`i64 + i64?`、`i64 + dyn Tr`）：`compat` 会把 `i64` 拓宽进 `i64?` 放行，算符不接受。
   // 左操作数已被 E0339 拦下的（`Vec + Vec`）不叠报
   const rtFx = expandTypeAlias(dc, rtF) ?? rtF;
