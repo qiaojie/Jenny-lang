@@ -76,3 +76,23 @@
 2. 台账 `D208`、`D210`、`D212` 改为“已修，待独立验收”。
 3. 提交带 `[<Agent 标识>]` 前缀和 `Agent:`、`Task: T-20261119-checker-paired-minors` 标记，不推送。
 4. 状态只写到“自检通过，待独立验收”。
+
+---
+
+## 完成情况汇总
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（基线 `d1236118`）→ `feat(compiler)` 提交 `ebcfff07`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **三项改动与修法性质：**
+  1. **`D208`（根本解决）：** `compiler/src/verify/decl_check/check.ts` 复合赋值两处 `builtinLacksBinaryOp` 报 `E0339` 后抑制级联 `E0345`；新增 `E0339-N161`、`E0339-N162` 与对照 `E0345-N312`；留出探针 `h204_compound` 转为只报 `E0339`。
+  2. **`D210`（根本解决）：** `compiler/src/resolve/resolver.ts` 用 `modDecls` 统一单文件与配对跨层唯一性判定；新增 `E0317-N19` / `N20` / `N21` 与正例 `E0317-P7`（`mode: run` 断言值 `42`）；留出探针 `b05_local_shadow_jn` 转为 `E0317`、`x_single_shadow` 不变；既有语料 `E0114-N14` 经用户 2026-11-19 确认更新为 `expect: E0114, E0317`（保留原源码以维持 `D199`/V1 守卫）。
+  3. **`D212`（根本解决，退役上一单补丁）：** `compiler/src/check_file.ts` 删掉 `if (d.code !== E0112) continue;` 按码过滤，整体透传配对侧 `fenceDiags` 与 `parseDiagnostics`（位置标成配对文件）；新增 `frontendRunAll` / `checkFiles` 及 `jenny.ts` 多文件支持，同检 `.jni` + `.jn` 时去重只报一次；新增 `E0105-N8`、`E0110-N2` 与 `tests/diagnostics/run_tests.ts` 第 20 项单测；留出探针 `h10_parse_err_jni`、`h11_path_colon_jni` 检 `.jn` 分别报 `E0105`、`E0110`。
+- **G4 导出副本实测（`git archive ebcfff07`）：**
+  - `regress --full --with-cli`：**39 / 39** + `E16x cross-check --with-cli`（1719 条 × 6 遍差异 0）全部通过；
+  - `regress --catalog`：出处 309 / 清单 309，一致；
+  - `fuzz --n 3000 --seed 20261197 --show 0`：变异体 2414，健全性缺陷 0/0，R5b = 0；
+  - `patch_census`：7 列全 `+0`（且 `check_file.ts` 净删 1 处按码过滤）；
+  - `impact_scan`：`library/builtin/`、`library/std/`、`benchmarks/seed_10/` 零变化；其余变化（`E0114-N14`、`E0114-N13/case.jni`、`W0304-N14`、27 个旧阶段 `benchmarks/` 文件、111 个 `library/archive/` 文件、6 个验收探针）已全部停点汇报并获用户 2026-11-19 确认；
+  - 回退变异 3 刀（每项 1 刀）均精准转红。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-checker-paired-minors.md`](../log/tasks/T-20261119-checker-paired-minors.md)。
