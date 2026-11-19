@@ -763,9 +763,9 @@ impl<T, const N: isize> Array<T, N> {
   pub fn get(self, i: isize) -> T ! BoundsError
   @builtin(method_meta, since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`")
   pub fn get_opt(self, i: isize) -> T?
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素")
   pub iter fn iterate(self) -> T
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载")
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_fn, ret_view = "selfPlace", since = "阶段 1 末 (`S2.1b-3` / `P-25`)", spec = "`core/01 §2`, `P-25`")
   pub fn as_slice(self) -> []T
@@ -801,7 +801,7 @@ impl<T: Ord> Range<T> {
 }
 
 impl<T: Int> Range<T> {
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
   pub iter fn iterate(self) -> T
 }
 
@@ -819,15 +819,15 @@ impl<T: Ord> RangeInclusive<T> {
 }
 
 impl<T: Int> RangeInclusive<T> {
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
   pub iter fn iterate(self) -> T
 }
 
-@builtin(type_query, query = "sizeof")
+@builtin(type_query, query = "sizeof", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
 pub fn sizeof<T>() -> usize
   ensures result > 0
 
-@builtin(type_query, query = "alignof")
+@builtin(type_query, query = "alignof", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
 pub fn alignof<T>() -> usize
   ensures result > 0
 ```

@@ -180,13 +180,13 @@
 | `AnyError` | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
 | `AnyError` | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
-| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
-| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
-| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 末 (`P-17`) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
+| 全体具名 `error`（无条件合成） | `error_code` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `i64` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `variant_name` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `str` | `—` | `—` | `—` *(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(允许用户 `impl` 覆写)* | `core/04 §1.1`, `core/04 §2.3` |
+| 全体具名 `error`（无条件合成） | `declared_message` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `format` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` *(手写覆写报 `E0218`)* | `core/04 §1.1` |
+| 全体具名 `error`（无条件合成） | `to_any_error` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.3` |
+| 含 `parent` 字段的 `error`（条件合成） | `into_parent` | `现行` | 阶段 1 (MVP) | `marker.jni` | `—` | `(own self)` | `AnyError` | `—` | `—` | `—` *(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)* | `core/04 §1.1`, `core/04 §2.4` |
 | `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` | `dyn_type_id` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` *(读取 VTable 第 0 槽 64 位类型指纹，与 `typeid<T>()` 匹配)* | `next/01 §3.2.1` |
 | `i8` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `i8` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
@@ -419,16 +419,16 @@
 | `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §2` |
 | `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `iterate` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
-| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
+| `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
 | `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `Range<T>` | `iterate` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `Range<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
 | `RangeInclusive<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
 | `String` | `from_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(s: str)` | `String` | `—` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
 | `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `String` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `—` | `surface/03 §4` |
@@ -491,7 +491,7 @@
 | `handle T` | `get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
 | `handle T` | `eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T` | `(self, other: handle T)` | `bool` | `—` | `—` | `—` *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
-| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 (MVP) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `—` | `core/01 §8` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
-| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `core/01 §1` |
+| *(内建类型查询算符)* | `typeid<T>()` | `现行` | 阶段 1 末 (`P-15`) | `marker.jni` | `T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)* | `()` | `u64` | `—` | `—` | `—` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `sizeof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| *(内建类型查询算符)* | `alignof<T>()` | `现行` | 阶段 1 末 (`P-15`) | `scalars.jni` | `T` *(完整定长类型，否则报 `E0340`)* | `()` | `usize` | `—` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
 <!-- BUILTIN_METHODS_END -->

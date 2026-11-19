@@ -146,23 +146,23 @@ impl AnyError {
 
 @builtin(error_base, auto_derive = "true", since = "阶段 1 末 (`P-17`)", spec = "`core/04 §1.1`", doc = "内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`）")
 trait ErrorValue {
-  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn error_code(self) -> i64
-  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`", doc = "*(静态池字符串切片，`Origin = ∅`；手写覆写报 `E0218`)*")
   fn variant_name(self) -> str
-  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(允许用户 `impl` 覆写)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(允许用户 `impl` 覆写)*")
   fn message(self) -> String
-  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn declared_message(self) -> String
-  @builtin(method_meta, spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`", doc = "*(手写覆写报 `E0218`)*")
   fn format(self) -> String
-  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`, `core/04 §2.3`", doc = "*(无节点 `TrivialCopy` 错误按值复制，含节点 `UniqueMove` 错误移交节点所有权防双析构；手写覆写报 `E0218`)*")
   fn to_any_error(own self) -> AnyError
 }
 
 @builtin(error_parent_base, auto_derive = "true", since = "阶段 1 末 (`P-17`)", spec = "`core/04 §1.1`", doc = "内部非公开具名错误合成方法基类特征（非 `pub`，自动挂载于全体 `error` 与含 `parent` 的 `error`）")
 trait ChainedError {
-  @builtin(method_meta, spec = "`core/04 §1.1`, `core/04 §2.4`", doc = "*(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)*")
+  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`core/04 §1.1`, `core/04 §2.4`", doc = "*(仅当存在变体含 `parent` 字段时合成；手写报 `E0218`)*")
   fn into_parent(own self) -> AnyError
 }
 
@@ -183,6 +183,6 @@ impl<Trait> DynObject<Trait> {
   pub fn dyn_type_id(self) -> u64
 }
 
-@builtin(type_query, query = "typeid")
+@builtin(type_query, query = "typeid", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
 pub fn typeid<T>() -> u64
 ```

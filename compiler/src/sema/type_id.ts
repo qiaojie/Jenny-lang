@@ -566,7 +566,7 @@ export function evalLayout(
       const scalar = evalScalarLayout(declName, P);
       if (scalar !== null) return scalar;
       if (declName === "ptr") {
-        // struct ptr<T> { val: usize }（不递归求值 T，支持自引用/容器指针字段）
+        // struct ptr<T> { addr: usize }（不递归求值 T，支持自引用/容器指针字段）
         return evalFieldsLayout([ptrField]);
       }
       if (declName === "AnyError" || BUILTIN_ERROR_NAMES.has(declName) || ctx.errors.has(declName)) {
