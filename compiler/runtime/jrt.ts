@@ -1699,10 +1699,10 @@ export class Runtime {
     return this.withTy(d, et !== null ? { kind: "TypeArray", len: `${len}`, elem: et.ty } : null, `[${len}]${et?.key ?? "?"}`);
   }
 
-  /** R7-B2：按字典名折算类型集候选序号（dyn/bound 分派时 __ts 位由注解字典名决定） */
+  /** R7-B2 / D193：按字典名折算类型集候选序号（dyn/bound 分派时 __ts 位由注解字典名决定；词边界归一 isize/usize 支持 W<usize> 等嵌套实例） */
   tsIndexOfName(name: string | null, candidates: readonly string[]): number {
     if (name === null) return 0;
-    const norm = name === "isize" ? "i64" : name === "usize" ? "u64" : name;
+    const norm = name.replace(/\bisize\b/g, "i64").replace(/\busize\b/g, "u64");
     const i = candidates.indexOf(norm);
     return i >= 0 ? i : 0;
   }

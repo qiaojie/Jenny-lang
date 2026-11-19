@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
-import type { Value } from "../../runtime/jrt.ts";
+import { Runtime, type Value } from "../../runtime/jrt.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -2435,6 +2437,100 @@ fn u() -> i64 {
 `);
   assert.equal(call(ld, "t"), 10n);
   assert.equal(call(ld, "u"), 77n);
+});
+
+test("D193：后端类型集完整候选——W<i64>|W<bool>、W<usize>|W<bool>、复合候选 i64?|(i64,bool)|[2]i64 与子集转发的 sizeof / alignof / typeid", () => {
+  const ld = compile(`struct W<T> { v: T }
+fn sz<T: W<i64> | W<bool>>() -> usize { return sizeof<T>() }
+fn al<T: W<i64> | W<bool>>() -> usize { return alignof<T>() }
+fn tid<T: W<i64> | W<bool>>() -> u64 { return typeid<T>() }
+fn inner<T: W<bool> | W<i64> | i64>() -> usize { return sizeof<T>() }
+fn outer<U: W<i64> | W<bool>>() -> usize { return inner<U>() }
+fn sz_u<T: W<usize> | W<bool>>() -> usize { return sizeof<T>() }
+fn csz<T: i64? | (i64, bool) | [2]i64>() -> usize { return sizeof<T>() }
+fn ctid<T: i64? | (i64, bool) | [2]i64>() -> u64 { return typeid<T>() }
+fn t_sz() -> i64 {
+  val a: usize = sz<W<i64>>()
+  val b: usize = sz<W<bool>>()
+  assert(a == 8)
+  assert(b == 1)
+  return 1
+}
+fn t_al() -> i64 {
+  assert(al<W<i64>>() == 8)
+  assert(al<W<bool>>() == 1)
+  return 1
+}
+fn t_tid() -> i64 {
+  assert(tid<W<i64>>() == typeid<W<i64>>())
+  assert(tid<W<bool>>() == typeid<W<bool>>())
+  assert(tid<W<i64>>() != tid<W<bool>>())
+  return 1
+}
+fn t_fwd() -> i64 {
+  assert(outer<W<i64>>() == 8)
+  assert(outer<W<bool>>() == 1)
+  assert(sz_u<W<usize>>() == 8)
+  assert(sz_u<W<bool>>() == 1)
+  return 1
+}
+fn t_comp() -> i64 {
+  assert(csz<i64?>() == sizeof<i64?>())
+  assert(csz<(i64, bool)>() == sizeof<(i64, bool)>())
+  assert(csz<[2]i64>() == sizeof<[2]i64>())
+  assert(ctid<i64?>() == typeid<i64?>())
+  assert(ctid<(i64, bool)>() == typeid<(i64, bool)>())
+  assert(ctid<[2]i64>() == typeid<[2]i64>())
+  assert(ctid<i64?>() != ctid<(i64, bool)>())
+  assert(ctid<(i64, bool)>() != ctid<[2]i64>())
+  return 1
+}
+`);
+  assert.equal(call(ld, "t_sz"), 1n);
+  assert.equal(call(ld, "t_al"), 1n);
+  assert.equal(call(ld, "t_tid"), 1n);
+  assert.equal(call(ld, "t_fwd"), 1n);
+  assert.equal(call(ld, "t_comp"), 1n);
+});
+
+test("D193 M2：tsDictKeyOf 与 jrt TypeDict.name 逐类型形态同构（防止两份字典命名规则漂移）", () => {
+  const rt = new Runtime();
+  const st = "m2:1:1";
+  const dI64 = rt.dictOfType("i64", st);
+  const dBool = rt.dictOfType("bool", st);
+  const dUsize = rt.dictOfType("usize", st);
+  const dS = rt.dictOfType("S", st);
+  const cases: { src: string; jrtName: string }[] = [
+    { src: "i64", jrtName: dI64.name! },
+    { src: "isize", jrtName: rt.dictOfType("isize", st).name! },
+    { src: "usize", jrtName: dUsize.name! },
+    { src: "S", jrtName: dS.name! },
+    { src: "W<i64>", jrtName: rt.dictOfInst("W", [dI64], st).name! },
+    { src: "W<bool>", jrtName: rt.dictOfInst("W", [dBool], st).name! },
+    { src: "W<usize>", jrtName: rt.dictOfInst("W", [dUsize], st).name! },
+    { src: "[2]i64", jrtName: rt.dictOfArr(rt.int(2n, "usize"), dI64, st).name! },
+    { src: "[]i64", jrtName: rt.dictOfInst("[]", [dI64], st).name! },
+    { src: "(i64, bool)", jrtName: rt.dictOfInst("tup", [dI64, dBool], st).name! },
+    { src: "i64?", jrtName: rt.dictOfInst("T?", [dI64], st).name! },
+    { src: "fn(i64) -> bool", jrtName: rt.dictOfInst("fn", [dI64, dBool], st).name! },
+    { src: "dyn Tr", jrtName: rt.dictOfType("dyn Tr", st).name! },
+    { src: "heap i64", jrtName: rt.dictOfInst("heap", [dI64], st).name! },
+    { src: "handle S", jrtName: rt.dictOfInst("handle", [dS], st).name! },
+    { src: "handle(own) S", jrtName: rt.dictOfInst("handle(own)", [dS], st).name! },
+    { src: "borrow S", jrtName: rt.dictOfInst("borrow", [dS], st).name! },
+    { src: "borrow(mut) S", jrtName: rt.dictOfInst("borrow(mut)", [dS], st).name! },
+  ];
+  for (const c of cases) {
+    const parsed = parseSource(`type T = ${c.src}\n`, "m2.jn");
+    assert.deepEqual(parsed.parseErrors, [], `解析失败：${c.src}`);
+    const alias = coreOf(parsed.inputs[0]!.ast).items[0]!;
+    assert.equal(alias.kind, "TypeAliasDecl");
+    const got = tsDictKeyOf(alias.targets[0]!);
+    // jrt.tsIndexOfName 对 isize / usize 做词边界归一后再与 candidates 比对，这里按同一归一验证等价
+    const normJrt = c.jrtName.replace(/\bisize\b/g, "i64").replace(/\busize\b/g, "u64");
+    assert.equal(got, normJrt, `形态 ${c.src}：tsDictKeyOf=${got} ≠ jrt=${normJrt}`);
+    assert.equal(rt.tsIndexOfName(c.jrtName, ["__dummy__", got]), 1, `形态 ${c.src}：tsIndexOfName 未命中下标 1`);
+  }
 });
 
 console.log(`\n${passed} passed`);

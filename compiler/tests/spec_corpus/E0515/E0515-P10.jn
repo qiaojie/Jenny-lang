@@ -1,0 +1,41 @@
+// case: E0515-P10
+// spec: next/01 §3.3、P-17 §2.4（台账 D193）：后端类型集候选保留完整类型——同头多实例 `W<i64> | W<bool>` 与复合候选 `i64? | (i64, bool) | [2]i64` 的 `sizeof` / `alignof` / `typeid` 与子集转发均按完整类型求值并断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+struct W<T> { v: T }
+
+fn sz<T: W<i64> | W<bool>>() -> usize { return sizeof<T>() }
+fn al<T: W<i64> | W<bool>>() -> usize { return alignof<T>() }
+fn tid<T: W<i64> | W<bool>>() -> u64 { return typeid<T>() }
+
+fn inner_sz<T: W<bool> | W<i64> | i64>() -> usize { return sizeof<T>() }
+fn outer_sz<U: W<i64> | W<bool>>() -> usize { return inner_sz<U>() }
+
+fn comp_sz<T: i64? | (i64, bool) | [2]i64>() -> usize { return sizeof<T>() }
+fn comp_tid<T: i64? | (i64, bool) | [2]i64>() -> u64 { return typeid<T>() }
+
+fn good() -> i64 {
+  assert(sz<W<i64>>() == sizeof<W<i64>>())
+  assert(sz<W<bool>>() == sizeof<W<bool>>())
+  assert(sz<W<i64>>() != sz<W<bool>>())
+  assert(al<W<i64>>() == alignof<W<i64>>())
+  assert(al<W<bool>>() == alignof<W<bool>>())
+  assert(al<W<i64>>() != al<W<bool>>())
+  assert(tid<W<i64>>() == typeid<W<i64>>())
+  assert(tid<W<bool>>() == typeid<W<bool>>())
+  assert(tid<W<i64>>() != tid<W<bool>>())
+  assert(outer_sz<W<i64>>() == sizeof<W<i64>>())
+  assert(outer_sz<W<bool>>() == sizeof<W<bool>>())
+  assert(comp_sz<i64?>() == sizeof<i64?>())
+  assert(comp_sz<(i64, bool)>() == sizeof<(i64, bool)>())
+  assert(comp_sz<[2]i64>() == sizeof<[2]i64>())
+  assert(comp_tid<i64?>() == typeid<i64?>())
+  assert(comp_tid<(i64, bool)>() == typeid<(i64, bool)>())
+  assert(comp_tid<[2]i64>() == typeid<[2]i64>())
+  assert(comp_tid<i64?>() != comp_tid<(i64, bool)>())
+  assert(comp_tid<(i64, bool)>() != comp_tid<[2]i64>())
+  return 1
+}

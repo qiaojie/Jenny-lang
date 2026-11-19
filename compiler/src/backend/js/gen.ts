@@ -48,7 +48,7 @@ import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
-import { canonicalTypeParts, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
+import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, type TypeQueryContext } from "../../sema/type_id.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
 import { expandAliasWithMap } from "../../verify/decl_check/type_utils.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
@@ -170,6 +170,59 @@ interface LoopCtx {
   readonly cont?: string;
 }
 
+/** D193：后端类型集候选的完整表示（sortKey 复用 canonicalTypeParts，type 保完整 TypeExpr，dictKey 对应 jrt TypeDict.name，head 供属主/标量分派） */
+export interface TsCand {
+  readonly sortKey: string;
+  readonly type: TypeExpr;
+  readonly dictKey: string;
+  readonly head: string;
+}
+
+/**
+ * 后端侧计算类型在 jrt TypeDict.name 中的字典名（与 dictCode + jrt.dictOfInst / dictOfArr 同构；
+ * M2：这是 jrt 字典命名规则的平行定义，由 tests/runtime/exec_tests.ts 逐形态单元测试守着不漂移）。
+ */
+export function tsDictKeyOf(
+  r: TypeExpr,
+  resolveName: (n: string) => string = (n) => n,
+  evalArrLen: (t: Extract<TypeExpr, { kind: "TypeArray" }>) => string = (t) => t.len.replaceAll("_", ""),
+): string {
+  switch (r.kind) {
+    case "TypeName": {
+      const raw = resolveName(nomName(r));
+      const nm = raw === "isize" ? "i64" : raw === "usize" ? "u64" : raw;
+      const targs = r.segArgs[r.segArgs.length - 1] ?? [];
+      if (targs.length > 0) {
+        return `${nm}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen)).join(",")}>`;
+      }
+      return nm;
+    }
+    case "TypeConstArg":
+      return r.expr.kind === "LiteralExpr" ? r.expr.value.replaceAll("_", "") : "?";
+    case "TypeArray":
+      return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen)}`;
+    case "TypeSlice":
+      return `[]<${tsDictKeyOf(r.elem, resolveName, evalArrLen)}>`;
+    case "TypeTuple":
+      return `tup<${r.items.map((i) => tsDictKeyOf(i, resolveName, evalArrLen)).join(",")}>`;
+    case "TypeFn": {
+      const parts = r.params.map((p) => tsDictKeyOf(p, resolveName, evalArrLen));
+      if (r.ret !== null) parts.push(tsDictKeyOf(r.ret.type, resolveName, evalArrLen));
+      return `fn<${parts.join(",")}>`;
+    }
+    case "TypeNullable":
+      return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen)}>`;
+    case "TypeDyn":
+      return `dyn ${nomName(r.target)}`;
+    case "TypeRef": {
+      const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
+      return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen)}>`;
+    }
+    default:
+      return "?";
+  }
+}
+
 interface FnCtx {
   readonly fallible: boolean;
   readonly ret: ReturnSpec | null;
@@ -179,7 +232,7 @@ interface FnCtx {
   readonly ensures: readonly Expr[];
   readonly olds: Map<Expr, string>;
   readonly typeParams: readonly string[];
-  readonly typeSetParams: ReadonlyMap<string, readonly string[]>;
+  readonly typeSetParams: ReadonlyMap<string, readonly TsCand[]>;
   readonly emittedTsMaps: Map<string, string>;
 }
 
@@ -664,10 +717,10 @@ export class JsGen {
   }
 
   /**
-   * 提取泛型形参 `tp` 的类型集候选列表 $S_j = [\tau_0, \dots, \tau_{n-1}]$（按 `(pkgModKey, canonicalKey)` 字典序去重排序，P-17 §2.4 规则 4）。
+   * 提取泛型形参 `tp` 的类型集候选列表 $S_j = [\tau_0, \dots, \tau_{n-1}]$（按 `(pkgModKey, canonicalKey)` 字典序去重排序，P-17 §2.4 规则 4；台账 D193 保留完整 TypeExpr）。
    * 若 `tp` 不是类型集约束形参，返回 `null`。
    */
-  private getTypeParamCandidates(tp: TypeParam): string[] | null {
+  private getTypeParamCandidates(tp: TypeParam): TsCand[] | null {
     if (tp.isConst) return null;
     const rawTargets: TypeExpr[] = [];
     if (tp.unionBounds !== undefined && tp.unionBounds !== null && tp.unionBounds.length > 0) {
@@ -706,26 +759,34 @@ export class JsGen {
     };
     for (const rt of rawTargets) collect(rt, new Set());
     const qCtx = this.queryCtx();
-    const bySortKey = new Map<string, { sortKey: string; typeName: string }>();
+    const bySortKey = new Map<string, TsCand>();
     for (const c of flat) {
-      const { pkgModKey, canonicalKey } = canonicalTypeParts(c, qCtx);
+      const full = this.resolveTypeFull(c);
+      const { pkgModKey, canonicalKey } = canonicalTypeParts(full, qCtx);
       const sortKey = `${pkgModKey}::${canonicalKey}`;
-      const rawName = c.kind === "TypeName" ? this.resolveOwnerName(nomName(c)) : canonicalKey;
-      const typeName = rawName === "isize" ? "i64" : rawName === "usize" ? "u64" : rawName;
+      const rawHead = full.kind === "TypeName" ? this.resolveOwnerName(nomName(full)) : canonicalKey;
+      const head = rawHead === "isize" ? "i64" : rawHead === "usize" ? "u64" : rawHead;
+      const dictKey = tsDictKeyOf(
+        full,
+        (n) => this.resolveOwnerName(n),
+        (arr) => {
+          const n = arr.lenExpr !== undefined ? evalConstTypeQuery(arr.lenExpr, qCtx) : null;
+          return n !== null ? String(n) : arr.len.replaceAll("_", "");
+        },
+      );
       if (!bySortKey.has(sortKey)) {
-        bySortKey.set(sortKey, { sortKey, typeName });
+        bySortKey.set(sortKey, { sortKey, type: full, dictKey, head });
       }
     }
     return [...bySortKey.values()]
-      .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0))
-      .map((x) => x.typeName);
+      .sort((a, b) => (a.sortKey < b.sortKey ? -1 : a.sortKey > b.sortKey ? 1 : 0));
   }
 
   /** 生成基于候选序号见证参数 `__ts_<Param>` 的穷尽 `switch` 分派（P-17 §2.4 规则 4） */
   private emitTypeSetSwitch(
     tpName: string,
-    cands: readonly string[],
-    branchCode: (candType: string, idx: number) => string,
+    cands: readonly TsCand[],
+    branchCode: (cand: TsCand, idx: number) => string,
   ): string {
     const out = `$ts${this.tmpN++}`;
     const tsVar = `__ts_${ident(tpName)}`;
@@ -793,10 +854,10 @@ export class JsGen {
     const tsParam = this.bareTypeSetParam(rt);
     if (tsParam !== null) {
       const cands = this.fn?.typeSetParams.get(tsParam) ?? [];
-      if (cands.some((c) => SCALARS.has(c))) {
+      if (cands.some((c) => SCALARS.has(c.head))) {
         const valTmp = this.tmp(v);
         return this.emitTypeSetSwitch(tsParam, cands, (cand) =>
-          SCALARS.has(cand) ? `rt.coerce(${valTmp}, ${JSON.stringify(cand)}, ${this.site(span)})` : valTmp,
+          SCALARS.has(cand.head) ? `rt.coerce(${valTmp}, ${JSON.stringify(cand.head)}, ${this.site(span)})` : valTmp,
         );
       }
       return v;
@@ -811,10 +872,10 @@ export class JsGen {
       const elemTs = this.bareTypeSetParam(rt.elem);
       if (elemTs !== null) {
         const cands = this.fn?.typeSetParams.get(elemTs) ?? [];
-        if (cands.some((c) => SCALARS.has(c))) {
+        if (cands.some((c) => SCALARS.has(c.head))) {
           const valTmp = this.tmp(v);
           return this.emitTypeSetSwitch(elemTs, cands, (cand) =>
-            SCALARS.has(cand) ? `J.mapArr(rt, ${valTmp}, (x) => rt.coerce(x, ${JSON.stringify(cand)}, ${this.site(span)}))` : valTmp,
+            SCALARS.has(cand.head) ? `J.mapArr(rt, ${valTmp}, (x) => rt.coerce(x, ${JSON.stringify(cand.head)}, ${this.site(span)}))` : valTmp,
           );
         }
       }
@@ -1225,9 +1286,9 @@ export class JsGen {
     const own = this.effectiveTypeParams(m, this.contracts.get(`${owner}.${m.name}`));
     const implArity = this.implTps.length;
     const dictArity = own.length;
-    const tsCands = own.map((tp) => this.getTypeParamCandidates(tp));
+    const tsCands = own.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
     const ie = this.implEntity;
-    const implTsCands = this.implTps.map((tp) => this.getTypeParamCandidates(tp));
+    const implTsCands = this.implTps.map((tp) => this.getTypeParamCandidates(tp)?.map((c) => c.dictKey) ?? null);
     const implMeta = ie !== null
       ? `, {tps: ${JSON.stringify(this.implTps.map((tp) => tp.name))}, pat: ${ie.pat}, tpPos: ${JSON.stringify(ie.tpPos)}, implTsCands: ${JSON.stringify(implTsCands)}, id: ${JSON.stringify(ie.id)}${viaDefault ? ", viaDefault: true" : ""}}`
       : "";
@@ -1309,7 +1370,7 @@ export class JsGen {
     this.curFnDecl = d;
     // 泛型实例化类型字典（next/01 §3.2）：每个类型形参一个隐藏前导实参
     const dicts = tps.map((_, i) => `__td${i}`);
-    const typeSetParams = new Map<string, readonly string[]>();
+    const typeSetParams = new Map<string, readonly TsCand[]>();
     for (const tp of tps) {
       const cands = this.getTypeParamCandidates(tp);
       if (cands !== null) typeSetParams.set(tp.name, cands);
@@ -1415,7 +1476,7 @@ export class JsGen {
       }
       const s = p.mode === null && !p.isSelf ? pScalar : null;
       const tsCands = tsParam !== null ? (this.fn?.typeSetParams.get(tsParam) ?? []) : [];
-      const tsAllScalar = p.mode === null && !p.isSelf && tsCands.length > 0 && tsCands.every((c) => SCALARS.has(c));
+      const tsAllScalar = p.mode === null && !p.isSelf && tsCands.length > 0 && tsCands.every((c) => SCALARS.has(c.head));
       // J2：右值临时实参经 stabilize 移出为槽内值（重复读取不再误报 STALE_REF），普通位置保持
       // 借用引用（UniqueMove 不能复制）；mut/self 须位置引用以回写。切片形参经 demote 建模降级（J1）
       const init =
@@ -2596,7 +2657,7 @@ export class JsGen {
             const opnd = this.gp(e.operand).code;
             return {
               code: this.emitTypeSetSwitch(tsParam, cands, (cand) =>
-                `rt.unopForType(${JSON.stringify(cand)}, ${JSON.stringify(e.op)}, ${opnd}, ${st})`,
+                `rt.unopForType(${JSON.stringify(cand.head)}, ${JSON.stringify(e.op)}, ${opnd}, ${st})`,
               ),
               isPlace: false,
             };
@@ -2688,7 +2749,7 @@ export class JsGen {
               const targetCode = this.gp(e.target).code;
               return {
                 code: this.emitTypeSetSwitch(toTs, cands, (cand) =>
-                  `rt.cast(${targetCode}, ${JSON.stringify(cand)}, ${e.checked}, ${st})`,
+                  `rt.cast(${targetCode}, ${JSON.stringify(cand.head)}, ${e.checked}, ${st})`,
                 ),
                 isPlace: false,
               };
@@ -2719,9 +2780,8 @@ export class JsGen {
             const qCtx = this.queryCtx();
             return {
               code: this.emitTypeSetSwitch(name, cands, (cand) => {
-                const candType: TypeExpr = { kind: "TypeName", path: [cand], segArgs: [[]], span: e.span };
-                if (e.op === "typeid") return `rt.int(${evalTypeId(candType, qCtx).id}n, "u64")`;
-                const layout = evalLayout(candType, qCtx);
+                if (e.op === "typeid") return `rt.int(${evalTypeId(cand.type, qCtx).id}n, "u64")`;
+                const layout = evalLayout(cand.type, qCtx);
                 if (layout === null) return `(() => { throw new J.Unrunnable("类型集候选无静态布局"); })()`;
                 const val = e.op === "sizeof" ? BigInt(layout.size) : BigInt(layout.align);
                 return `rt.int(${val}n, "usize")`;
@@ -3024,7 +3084,7 @@ export class JsGen {
       if (cands !== undefined && cands.length > 0) {
         return {
           code: this.emitTypeSetSwitch(tsParam, cands, (cand) =>
-            `rt.binopForType(${JSON.stringify(cand)}, ${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`,
+            `rt.binopForType(${JSON.stringify(cand.head)}, ${JSON.stringify(e.op)}, ${l}, ${r}, ${st})`,
           ),
           isPlace: false,
         };
@@ -3055,7 +3115,7 @@ export class JsGen {
     const cands = identOwner ? this.fn?.typeSetParams.get(rawName) : undefined;
     if (cands !== undefined && cands.length > 0) {
       return {
-        code: this.emitTypeSetSwitch(rawName, cands, (cand) => this.assocConstCodeForType(cand, e.name, e.span)),
+        code: this.emitTypeSetSwitch(rawName, cands, (cand) => this.assocConstCodeForType(cand.head, e.name, e.span)),
         isPlace: false,
       };
     }
@@ -3368,7 +3428,7 @@ export class JsGen {
       : null;
     if (callerTs !== null) {
       const callerCands = this.fn!.typeSetParams.get(callerTs) ?? [];
-      const mapIndices = callerCands.map((c) => Math.max(0, cands.indexOf(c)));
+      const mapIndices = callerCands.map((c) => Math.max(0, cands.findIndex((x) => x.sortKey === c.sortKey)));
       const mapKey = `${callerTs}->${tp.name}:${mapIndices.join(",")}`;
       let mapVar = this.fn!.emittedTsMaps.get(mapKey);
       if (mapVar === undefined) {
@@ -3379,7 +3439,7 @@ export class JsGen {
       }
       return `${mapVar}[__ts_${ident(callerTs)}]`;
     }
-    return `rt.tsIndexOfName(${dc}.name, ${JSON.stringify(cands)})`;
+    return `rt.tsIndexOfName(${dc}.name, ${JSON.stringify(cands.map((c) => c.dictKey))})`;
   }
 
   /** R7-B2：静态可解析的泛型方法直接调 `M_owner_m` 发射体——字典全部取自检查器注解
@@ -3521,7 +3581,7 @@ export class JsGen {
       if (tsStaticCands !== undefined && tsStaticCands.length > 0) {
         const args = e.args.map((a) => this.tmp(this.arg(a)));
         return this.emitTypeSetSwitch(rawOwner, tsStaticCands, (cand) =>
-          `rt.callStatic(${JSON.stringify(cand)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`,
+          `rt.callStatic(${JSON.stringify(cand.head)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`,
         );
       }
       const tpStaticIdx = identOwner ? this.fn?.typeParams.indexOf(rawOwner) ?? -1 : -1;
@@ -3583,7 +3643,7 @@ export class JsGen {
           // R7-B2：类型集分派——方法层字典走注解，impl 层字典由接收者值携带
           const dd = this.callDicts(e, st);
           return this.emitTypeSetSwitch(recvTs, cands, (cand) =>
-            `rt.callForType(${JSON.stringify(cand)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
+            `rt.callForType(${JSON.stringify(cand.head)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
           );
         }
       }
