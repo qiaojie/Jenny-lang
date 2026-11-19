@@ -1,0 +1,8 @@
+// D193 留出：嵌套泛型实例候选
+struct W<T> { v: T }
+fn h<T: W<W<i64>> | W<bool>>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  assert(h(W<bool> { v: true }) == 1)
+  assert(h(W<W<i64>> { v: W<i64> { v: 3 } }) == 8)
+  return 1
+}

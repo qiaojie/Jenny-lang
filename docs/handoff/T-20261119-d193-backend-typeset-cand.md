@@ -61,3 +61,13 @@
   - `patch_census`：`backend/js/gen.ts` `W` 12→13（`+1`，新增 `tsDictKeyOf` 类型分派 `switch`），其余列与 `jrt.ts` 均 `+0`；
   - 回退变异 2 项均精准转红（详单见任务日志）。
 - **详细记录：** 见 [`docs/log/tasks/T-20261119-d193-backend-typeset-cand.md`](../log/tasks/T-20261119-d193-backend-typeset-cand.md)。
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** claude-acceptance，2026-11-19
+- **依据：** [验收报告](../tests/2026-11-19_d193_acceptance.md)，对象提交 `782e22d4`、`97e2621e`。
+  - 实测：`regress --full --with-cli` 39 / 39；`impact_scan` 零变化；新种子 `20261199` 缺陷 0 / 0；`patch_census` 只有 `gen.ts` W +1（平行定义本体）；留出探针 21 个；变异 6 刀。
+  - M1 打点复核一致：既有语料 8 次分派变化，全在 `E0339-P39` / `P40`。
+  - 台账更正：`D193` 起点实为 wrong-code，已修掉。
+  - M2 守卫只覆盖 `jrt` 一侧，余项和失配回落一起登记为 `D215`；另登记 `D213`、`D214`。

@@ -1,0 +1,9 @@
+// 旁证：同 h13，定长数组放在后面
+fn h<T: i64 | [2]i64>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val b: [2]i64 = [1, 2]
+  assert(h(b) == 16)
+  val c: i64 = 1
+  assert(h(c) == 8)
+  return 1
+}

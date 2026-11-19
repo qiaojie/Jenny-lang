@@ -1,0 +1,9 @@
+// D193 留出：复合候选（可空、元组）按值实参调用
+fn h<T: i64? | (bool, bool)>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val n: i64? = 5
+  val t: (bool, bool) = (true, false)
+  assert(h(n) == sizeof<i64?>())
+  assert(h(t) == sizeof<(bool, bool)>())
+  return 1
+}

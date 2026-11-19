@@ -1,0 +1,9 @@
+// D193 留出：元组候选不在下标 0（用户类型与元组混合），失配回落 0 时会选错
+struct V { x: i64 }
+fn h<T: V | (bool, bool)>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val t: (bool, bool) = (true, false)
+  assert(h(V { x: 1 }) == 8)
+  assert(h(t) == 2)
+  return 1
+}

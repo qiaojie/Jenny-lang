@@ -1,0 +1,8 @@
+// 旁证：类型集别名右侧以定长数组开头
+type AS = [2]i64 | i64
+fn h<T: AS>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val b: [2]i64 = [1, 2]
+  assert(h(b) == 16)
+  return 1
+}

@@ -1,0 +1,9 @@
+// D193 留出：同 h01，typeid
+struct W<T> { v: T }
+struct V { x: bool }
+fn h<T: W<i64> | V>(a: T) -> u64 { return typeid<T>() }
+fn good() -> i64 {
+  assert(h(V { x: true }) == typeid<V>())
+  assert(h(W<i64> { v: 1 }) == typeid<W<i64>>())
+  return 1
+}

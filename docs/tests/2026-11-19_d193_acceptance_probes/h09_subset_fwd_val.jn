@@ -1,0 +1,9 @@
+// D193 留出：子集转发（外层形参转给内层），按值实参
+struct W<T> { v: T }
+fn inner<T: W<bool> | W<i64> | i64>(a: T) -> usize { return sizeof<T>() }
+fn outer<U: W<i64> | W<bool>>(a: U) -> usize { return inner(a) }
+fn good() -> i64 {
+  assert(outer(W<i64> { v: 1 }) == 8)
+  assert(outer(W<bool> { v: true }) == 1)
+  return 1
+}

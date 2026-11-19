@@ -1,0 +1,7 @@
+// 旁证：约束位并集以切片类型开头
+fn h<T: []i64 | i64>(a: T) -> i64 { return 1 }
+fn good() -> i64 {
+  val c: i64 = 1
+  assert(h(c) == 1)
+  return 1
+}

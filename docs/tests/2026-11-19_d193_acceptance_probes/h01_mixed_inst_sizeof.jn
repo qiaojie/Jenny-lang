@@ -1,0 +1,9 @@
+// D193 留出：同一类型集里有泛型实例候选与普通名候选，按值实参调用，经 tsIndexOfName 折算 __ts
+struct W<T> { v: T }
+struct V { x: bool }
+fn h<T: W<i64> | V>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  assert(h(V { x: true }) == 1)
+  assert(h(W<i64> { v: 1 }) == 8)
+  return 1
+}

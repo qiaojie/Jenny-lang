@@ -1,0 +1,8 @@
+// 对照：不经类型集，Gn<K> 与 Gn<5> 是否同一类型
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 5
+fn good() -> i64 {
+  val b: Gn<K> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  assert(sizeof<Gn<K>>() == 5)
+  return 1
+}

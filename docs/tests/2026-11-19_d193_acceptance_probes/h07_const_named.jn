@@ -1,0 +1,11 @@
+// D193 留出：常量实参候选写成具名常量（tsDictKeyOf 只认字面量）
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 5
+fn h<T: Gn<2> | Gn<K>>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val a: Gn<2> = Gn<2> { d: [0, 0] }
+  val b: Gn<5> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  assert(h(a) == 2)
+  assert(h(b) == 5)
+  return 1
+}

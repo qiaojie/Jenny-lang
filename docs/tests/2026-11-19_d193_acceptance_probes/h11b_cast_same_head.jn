@@ -1,0 +1,9 @@
+// D193 留出：标量与实例混合，coerce / 运算按 head 的消费点
+struct W<T> { v: T }
+fn h<T: i32 | W<i64>>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val x: i32 = 3
+  assert(h(x) == 4)
+  assert(h(W<i64> { v: 1 }) == 8)
+  return 1
+}

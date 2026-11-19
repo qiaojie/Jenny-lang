@@ -1,0 +1,10 @@
+// D193 留出：定长数组候选的长度写成具名常量
+const K: i64 = 3
+fn h<T: [K]bool | [2]i64>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val a: [3]bool = [true, false, true]
+  val b: [2]i64 = [1, 2]
+  assert(h(a) == 3)
+  assert(h(b) == 16)
+  return 1
+}

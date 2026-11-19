@@ -1,0 +1,10 @@
+// D193 留出：候选写成类型别名
+struct W<T> { v: T }
+struct V { x: bool }
+type WI = W<i64>
+fn h<T: WI | V>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  assert(h(V { x: true }) == 1)
+  assert(h(W<i64> { v: 1 }) == 8)
+  return 1
+}

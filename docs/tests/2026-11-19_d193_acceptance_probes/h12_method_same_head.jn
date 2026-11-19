@@ -1,0 +1,10 @@
+// D193 留出：同头多实例的方法调用（按接收者值选 impl）
+struct W<T> { v: T }
+impl W<i64> { pub fn m(self) -> i64 { return self.v } }
+impl W<bool> { pub fn m(self) -> i64 { return if self.v { 100 } else { 200 } } }
+fn h<T: W<i64> | W<bool>>(a: T) -> i64 { return a.m() }
+fn good() -> i64 {
+  assert(h(W<i64> { v: 7 }) == 7)
+  assert(h(W<bool> { v: true }) == 100)
+  return 1
+}

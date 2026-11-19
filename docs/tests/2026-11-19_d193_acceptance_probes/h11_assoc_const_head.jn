@@ -1,0 +1,10 @@
+// D193 留出：同头多实例时按 head 分派的消费点（关联常量）仍按属主名取，不受影响
+struct W<T> { v: T }
+impl W<i64> { pub fn k() -> i64 { return 64 } }
+impl W<bool> { pub fn k() -> i64 { return 1 } }
+fn h<T: W<i64> | W<bool>>(a: T) -> i64 { return T.k() }
+fn good() -> i64 {
+  assert(h(W<i64> { v: 1 }) == 64)
+  assert(h(W<bool> { v: true }) == 1)
+  return 1
+}
