@@ -1,13 +1,13 @@
 # T-20261119-d221-trait-bound-alias-proposal：`P-32` Trait 约束别名提案 任务日志
 
-- **来自 / 交给：** claude-acceptance → antigravity（用户 2026-11-19 指定）；**状态：初稿完成，待独立评审**（评审由验收线独立完成，评审通过后交用户拍板；拍板前不改现行规范、编译器、语料与 `library/`）
-- **分支和起点：** 分支 `P32`，从交接单所在提交 `678b1b3b` 拉出（不触碰 `P31-1` 分支及工作区未跟踪改动 `jenny.code-workspace`）
+- **来自 / 交给：** claude-acceptance → antigravity（用户 2026-11-19 指定）；**状态：`v2` 已按附录 B 修订闭环，待验收线定点复核**（`v1` 初稿提交 `be73e55b` → `claude-acceptance` 独立评审提交 `85314a12` 记入附录 B → 本轮 `v2` 按附录 B 逐项修订并附附录 C 对账表；复核通过后连同 `D225` 一次交用户拍板，拍板前不改现行规范、编译器、语料与 `library/`）
+- **分支和起点：** 分支 `P32`，初稿起点 `678b1b3b`，`v2` 修订基于 `85314a12`（不触碰 `P31-1` 分支及工作区未跟踪改动 `jenny.code-workspace`）
 - **交接单：** [`T-20261119-d221-trait-bound-alias-proposal`](../../handoff/T-20261119-d221-trait-bound-alias-proposal.md)
 - **产出：**
-  - 提案 [`trait_bound_alias_proposal.md`](../../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32` `v1`，SOP §3 第 1 步 8 项与交接单语法/语义 9 条齐全）；
-  - 提案总表 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 登记 `P-32`（总数更新为 32 份）；
-  - 探针与实测目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../tests/2026-11-19_p32_trait_alias_probes/README.md)（52 个探针、`run_probes.mjs`、`results_current.txt`、`README.md`）；
-  - 台账 [`2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md) `D221` 补记“提案 `P-32` 初稿已完成，待独立评审”。
+  - 提案 [`trait_bound_alias_proposal.md`](../../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32` `v2`，保留附录 B 原文不动，新增附录 C `v2` 修订对账表）；
+  - 提案总表 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 登记并同步 `P-32 v2` 状态；
+  - 探针与实测目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../tests/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、`results_current.txt`、`README.md`）；
+  - 台账 [`2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md) `D221` 更新为“提案 `P-32 v2` 已按附录 B 修订，待验收线定点复核”，并按 M3 新登记一般性规范议题 `D227`。
 
 ## 1. 对照交接单与 SOP §3 第 1 步覆盖核对
 
@@ -45,7 +45,34 @@
 | `cd compiler && node tools/docs_links.ts` | 本任务新增文档断链 **0** 处（全仓基线 110 个 / 44 种文件名） |
 | 只改提案/探针/日志/交接/台账，未动 `compiler/`、`library/`、现行规范、语料、生成物 | 是（`git status` 核验） |
 
-## 4. 没做 / 交接
+## 4. `v2` 修订记录（按附录 B，2026-11-19，`85314a12` 之后）
 
-- 按交接单要求，未修改任何现行规范卷、编译器源码、语料、生成物与 `library/`；未讨论用户超 trait（`P-31` #18 已定）；未展开 `dyn A + B` 特征对象组合设计。
-- 请验收线重点复核：① 52 个探针在 `678b1b3b` 上的实测结论；② §4.3 禁止位置诊断码分工（特别是 #5 `impl EH for S` 报 `E0511` vs `E0343`）；③ §4.4 单成员别名（4A）关闭 `D220` 的方案与 §6 全链路触点（尤其 `borrow_cfg`、`predicates`、`effect_inferencer`、`gen.ts`）；④ §9 全部 10 项待裁定项是否齐备。
+本轮按验收线独立评审（附录 B：3 Major / 5 Minor 及 B.4 意见）逐条修订至 `v2`，**完整保留附录 B 原文未改一字**（脚本字节级比对 `oldLen=3534 === newLen=3534`），在提案末尾新增附录 C 修订对账表：
+
+1. **M1（既有缺陷台账化与 #10 拆分解耦）**：§1.2、§4.2、§4.3、§5.2～§5.4、§7.2 与 §9 全部改引台账编号 `D222`（`c03`）、`D223`（`c04`）、`D224`（`c07`）、`D226`（被导入 `.jni` 解析错误截断）与 `D220` 补登（`r4_03`/`r4_04`）；#10 拆分为 **#10a**（缺陷修复排期与 P-32 解耦，推荐 **10a-A** 先将 `D222`+`D224` 作为独立小单修掉、`D223` 另案）与 **#10b**（范围确认：不扩到 `dyn A + B`）。
+2. **M2（禁止平行硬编码 `Ord ⇒ Eq` 与硬排期约束）**：§0、§4.1、§4.2、§4.8、§6.3、§7.1、§7.2、§9 #8 全部改为按内建超 trait 关系闭包（统一读取 `P31-2` 唯一来源 `BASE_BUILTIN_INDEX.traitSupertraits`），§7.2 删掉“也可在 `P31-2` 之前”，明确**必须排在 `P31-2` 之后**。
+3. **M3（查明公开签名引用私有类型现状、#7 改推荐 7B 与另登 `D227`）**：核查 `surface/02`、`next/01`、`next/08` 与 `compiler/src/` 确认无一般性规则及对应诊断码（`E0504` 仅覆盖跨模块导入）；增补对照探针 `c08_ctrl_pub_sig_priv_type.jn` 实测单文件 `pub struct`/`pub type`/`pub fn`/`pub fn<T: PrivTr>` 引用私有声明 **0 诊断通过**；#7 改推荐 **7B**（配对靠 `.jni` 天然隔离，单文件不为别名单开特例、不借用 `E0504`），并在台账新登记一般性议题 **`D227`**。
+4. **Minor 1（#2 与 `D225` 一并裁定、两处同口径）**：§3.1、§3.3、§3.4、§4.1、§5.1、§6.1、§6.3、§7.2 与 §9 #2 将别名与泛型约束位的 `|`/`+` 混写规则合并并与 `D225` 一并裁定，推荐 **2B**（两处统一允许 `TypeUnionBound + TraitBounds`，`|` 紧于 `+`，仍禁 `Tr + A | B`，保留 `E0515-P6`），备选 **2A**（两处同禁并收回 `rd_parser.ts:972` 及迁移 `E0515-P6`）。
+5. **Minor 2（#5 勿越界改动 `impl Int for S`）**：§4.3、§5.3、§6.3、§9 #5 的 **5A** 改为仅对约束别名 `impl EH for S` / `impl E for S` 用 `E0511`，类型集别名 `impl Int for S` 维持 `E0343` 不动；另列备选 **5A′** 并实查确认 `compiler/tests/spec_corpus/E0343/` 与 `compiler/tests/diagnostics/run_tests.ts` 均无受影响既有语料或快照。
+6. **Minor 3（§4.1 位置数一致）**：正文与表格统一为 **8 类语法位置**。
+7. **Minor 4（单成员类型集别名对称论据实测）**：增补 `c09_ctrl_single_typeset_alias.jn`（`type MyInt = SignedInt`，实测 **`check=PASS`、`jrt=OK (good pass)`**）与 `c09b_ctrl_single_typeset_alias_neg.jn`（实测 `E0343` + `E0515` 共 3 条），写回 §0、§1.2、§4.1、§4.4、§5.3、§9 #3 与附录 A。
+8. **Minor 5（共享展开函数与跨子系统契约测试）**：§6.3 新增共享模块 `compiler/src/verify/bound_alias.ts` 供 `blueprint_signature`、`decl_check`、`borrow_cfg`、`predicates`、`effect_inferencer`、`backend/js/gen.ts` 全部消费；§7.1 第 0 步明确补写跨子系统集成单测（以 `r2_02` 扩充 `TrivialCopy + Hash + Eq` 逐子系统断言）。
+
+### `v2` 自检（基线 `85314a12`，编译器 `7e3317df`，Node `v26.12.1`）
+
+| 自检项 | 实测结果 |
+| :--- | :--- |
+| 附录 B 原文字节比对（对照 `85314a12`） | `exact match: true`（`3534 === 3534` 字节，未改一字） |
+| `node docs/tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs` | 退出码 0；`total=55, check_pass=9, jrt_run_pass=4`（新增 `c08`、`c09` 通过检查，`c09` `jrt` 通过，`c09b` 报 `E0343` + `E0515`） |
+| `cd compiler && node src/jenny.ts grammar-check` | 通过（四方一致，零漂移） |
+| `cd compiler && node src/jenny.ts diag-check` | 通过（134 码 / 20 别名 / 23 panic 名，一致） |
+| `cd compiler && node src/jenny.ts attr-check` | 通过（11 属性，一致） |
+| `cd compiler && node src/jenny.ts builtin-check` | 通过（54 类 / 3 错误 / 50 常量 / 352 方法，一致） |
+| `cd compiler && node tools/regress.ts --catalog` | 通过（出处 309 个 ID = 清单 309 个 ID，一致） |
+| `cd compiler && node tools/docs_links.ts` | 本任务改动与新增文档断链 **0** 处（全仓基线 110 个 / 44 种文件名） |
+| 仅改提案/探针/日志/交接/台账，未动 `compiler/`、`library/`、现行规范、语料、生成物与 `jenny.code-workspace` | 是（`git status` 核验） |
+
+## 5. 没做 / 交接
+
+- 严格遵守交接单范围：未修改任何现行规范卷、编译器源码、语料、生成物与 `library/`；未讨论用户超 trait（`P-31` #18 已定）；未展开 `dyn A + B` 特征对象组合设计。
+- 请验收线按[附录 C](../../design/specs/proposal/trait_bound_alias_proposal.md#附录-cv2-修订对账表)对 M1～M3、Minor 1～5 与新增 3 个探针（`c08`/`c09`/`c09b`）做定点复核，通过后连同 `D225` 一次呈交用户拍板。

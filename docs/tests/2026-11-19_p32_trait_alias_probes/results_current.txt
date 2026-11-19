@@ -1,4 +1,4 @@
-# P-32 现状实测结果（baseline=678b1b3b, node=v26.12.1, total=52）
+# P-32 现状实测结果（baseline=85314a12, node=v26.12.1, total=55）
 
 [c01_ctrl_inline_plus] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [c02_ctrl_typeset_forbidden] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION] (n=5) | jrt=—
@@ -14,6 +14,12 @@
 [c06_ctrl_inline_typeset_trait] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
 [c07_ctrl_raw_trait_in_val] check=FAIL(1) codes=[E0340_INVALID_TYPE_QUERY_TARGET] (n=1) | jrt=—
     [E0340_INVALID_TYPE_QUERY_TARGET] `sizeof<Eq>()` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）
+[c08_ctrl_pub_sig_priv_type] check=PASS codes=[(none)] (n=0) | jrt=—
+[c09_ctrl_single_typeset_alias] check=PASS codes=[(none)] (n=0) | jrt=OK (✓ good：pass run：1 项，通过 1，未通过 0。)
+[c09b_ctrl_single_typeset_alias_neg] check=FAIL(1) codes=[E0343_TYPE_SET_IN_VALUE_POSITION, E0515_TRAIT_BOUND_UNSATISFIED] (n=3) | jrt=—
+    [E0343_TYPE_SET_IN_VALUE_POSITION] 类型集别名 `MyInt` 仅允许用于泛型约束位 `<T: MyInt>`，禁止直接用作值类型
+    [E0515_TRAIT_BOUND_UNSATISFIED] `neg_one` 的泛型实参 `u8` 不在形参 `T` 的候选类型集内
+    [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `neg_one` 的实参类型 `u8` 不在形参 `T` 的候选类型集内
 [r1_01_all_positions] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
     [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:14）
 [r1_02_assoc_type_bound] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=SKIP (check 未通过)
@@ -121,4 +127,4 @@
 [s04_non_path_plus] check=FAIL(1) codes=[E0105_JN_PARSE_ERROR] (n=1) | jrt=—
     [E0105_JN_PARSE_ERROR] 期望表达式，得到 `+`（op，3:22）
 
-Summary: total=52, check_pass=7, jrt_run_pass=3
+Summary: total=55, check_pass=9, jrt_run_pass=4

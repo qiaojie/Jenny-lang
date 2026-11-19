@@ -73,14 +73,15 @@
 
 ## 完成情况汇总
 
-- **状态**：**初稿完成，待独立评审**（`antigravity`，2026-11-19）
-- **分支与起点**：分支 `P32`，起点提交 `678b1b3b`（未碰 `P31-1` 分支及 `compiler/`、`library/`、现行规范卷、语料、生成物）
+- **状态**：**`v2` 已按附录 B 修订闭环，待验收线定点复核**（`antigravity`，2026-11-19；`v1` 初稿同日提交 `be73e55b`，`claude-acceptance` 独立评审提交 `85314a12` 记入附录 B）
+- **分支与起点**：分支 `P32`，起点提交 `678b1b3b`、`v2` 基于 `85314a12` 修订（未碰 `P31-1` 分支及 `compiler/`、`library/`、现行规范卷、语料、生成物）
 - **交付物**：
-  1. 提案 [`docs/design/specs/proposal/trait_bound_alias_proposal.md`](../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32 v1`），已登记到 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 总表（总数 32 份）；
-  2. 探针目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../tests/2026-11-19_p32_trait_alias_probes/README.md)（52 个探针、`run_probes.mjs`、基线实测 `results_current.txt` 与复现说明）；
+  1. 提案 [`docs/design/specs/proposal/trait_bound_alias_proposal.md`](../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32 v2`，保留附录 B 原文不动，新增附录 C 对账表），已同步更新 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 总表；
+  2. 探针目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../tests/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、基线实测 `results_current.txt` 与复现说明）；
   3. 任务日志 [`docs/log/tasks/T-20261119-d221-trait-bound-alias-proposal.md`](../log/tasks/T-20261119-d221-trait-bound-alias-proposal.md)；
-  4. 台账 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) `D221` 已更新为“提案 `P-32` 初稿已完成，待独立评审”。
-- **要点**：
-  - 语法首选扩充 `TypeAliasDecl`（`type EH = Eq + Hash`、`type IntHash = Int + Hash`），对比 `trait EH = ...`，推荐禁止同条混写 `|` 与 `+`（针对性 `E0105`），保持 142 产生式 / 49 关键字不变；
-  - 语义 9 条与正反例表逐条覆齐（含 `mode: run` 断言值正例、跨模块同名异源与配对 `.jni`/`.jn` 探针），优先复用 `E0342`/`E0343`/`E0504`/`E0511`/`E0515`/`E0339`/`E0346`/`E0114`/`E0115`，不新增诊断码；
-  - 实测基线检出 `D220` 在值位/`dyn`/`impl` 零诊断漏放（`r4_03`/`r4_04`）、`AssocTypeDecl` 约束未检（`c03`）、泛型 trait `sigCompat` 未代入形参（`c04`）与裸 trait 值位漏报（`c07`），连同全部 10 项待裁定项一并呈报评审与用户拍板。
+  4. 台账 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) `D221` 已更新为“提案 `P-32 v2` 已按附录 B 修订，待验收线定点复核”，并新登记 `D227`（无 `.jni` 公开声明引用私有类型的一般性议题）。
+- **`v2` 修订要点（逐项闭环附录 B 3 Major / 5 Minor）**：
+  - **M1**：全部既有缺陷改引台账编号 `D222`（`c03`）、`D223`（`c04`）、`D224`（`c07`）、`D226`（`r7_01`/`r7_02` 截断）与 `D220` 补登（`r4_03`/`r4_04`）；#10 拆为 #10a（与 P-32 解耦，推荐 `D222`+`D224` 独立小单先修，`D223` 另案）与 #10b（不扩到 `dyn A + B`）；
+  - **M2**：删除所有平行 `Ord ⇒ Eq` 硬编码，统一改为读取 `P31-2` 的 `BASE_BUILTIN_INDEX.traitSupertraits`；§7.2 排期改为**必须排在 `P31-2` 之后**；
+  - **M3**：核查现行规范与编译器并增补探针 `c08_ctrl_pub_sig_priv_type.jn` 实测单文件 `pub struct`/`pub type`/`pub fn`/`pub fn<T: PrivTr>` 引用私有声明零诊断通过，确认无一般性规则且 `E0504` 仅管跨模块导入；#7 改推荐 **7B**（靠 `.jni` 隔离，不为别名单开特例、不借用 `E0504`），一般性议题另登 `D227`；
+  - **Minor 1～5**：#2 与 `D225` 合并裁定使约束位与别名位同口径（推荐 **2B** `TypeUnionBound + TraitBounds` 保留 `E0515-P6`，备选 2A 两处同禁）；#5 5A 维持 `impl Int for S` 为 `E0343`、仅约束别名 `impl EH for S` 用 `E0511`（附 5A′ 既有语料/快照零影响实查）；§4.1 统一“8 类语法位置”；增补 `c09`/`c09b` 实测 `type MyInt = SignedInt` 端到端通过作为 3A 对称依据；§6.3 与 §7.1 第 0 步明确新建共享模块 `compiler/src/verify/bound_alias.ts` 及跨子系统集成单测。
