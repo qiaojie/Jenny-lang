@@ -440,6 +440,27 @@ export const evalArrayLenExpr = (dc: DeclCheckCtx, len: Expr): string | null => 
   return cv !== null && cv.kind === "int" ? String(cv.v) : null;
 };
 
+/**
+ * 台账 D214：求泛型常量实参（`TypeConstArg` 或具名常量 `TypeName`）的 CTFE 十进制字符串；
+ * 未实例化常量形参或求不出值返回 null（不报诊断，诊断由 checkConstGenericArg 统一报 E0344）。
+ */
+export const evalConstArgKey = (dc: DeclCheckCtx, t: TypeExpr): string | null => {
+  if (t.kind === "TypeConstArg") return evalArrayLenExpr(dc, t.expr);
+  if (t.kind === "TypeName" && t.path.length <= 2 && (t.segArgs[t.path.length - 1]?.length ?? 0) === 0) {
+    const ident = t.path.join(".");
+    if (t.path.length === 1 && dc.state.ctx.constParams.has(ident)) return null;
+    if (dc.in.idx.constDecls.has(ident)) {
+      const cv = evalConstDeclByKey(dc, ident, new Set(), false);
+      return cv !== null && cv.kind === "int" ? String(cv.v) : null;
+    }
+    if (t.path.length === 2 && BUILTIN_CONST_MAP[ident] !== undefined) {
+      const cv = evalBuiltinConst(t.path[0]!, t.path[1]!);
+      return cv !== null && cv.kind === "int" ? String(cv.v) : null;
+    }
+  }
+  return null;
+};
+
 /** 定长数组的长度求值：优先 `lenExpr` 走 CTFE（`[sizeof<T>()]`/`const N`），求不出按 `len` 原文取整，再不行返回 null */
 export const lenValOf = (dc: DeclCheckCtx, t: Extract<TypeExpr, { kind: "TypeArray" }>): bigint | null => {
   if (t.lenExpr !== undefined && t.lenExpr !== null) {
@@ -460,9 +481,20 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
   const lens = (x: TypeExpr): TypeExpr => {
     switch (x.kind) {
       case "TypeName": {
-        const segArgs = x.segArgs.map((sa) => sa.map(lens));
+        const segArgs = x.segArgs.map((sa) =>
+          sa.map((a) => {
+            // 台账 D214：具名常量作泛型常量实参（如 Gn<K>）按 CTFE 值归一为 TypeConstArg(LiteralExpr)
+            if (a.kind === "TypeName") {
+              const cv = evalConstArgKey(dc, a);
+              if (cv !== null) {
+                return { kind: "TypeConstArg", expr: { kind: "LiteralExpr", litKind: "int", value: cv, span: a.span } as Expr, span: a.span } as TypeExpr;
+              }
+            }
+            return lens(a);
+          }),
+        );
         return segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
-        }
+      }
       case "TypeArray": {
         const elem = lens(x.elem);
         // 长度未写定（`len` 为空、`lenExpr` 求不出）时保持未定，不能落成 `BigInt("") = 0`

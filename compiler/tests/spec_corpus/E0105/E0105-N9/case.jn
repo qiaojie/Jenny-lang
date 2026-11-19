@@ -1,0 +1,8 @@
+// case: E0105-N9
+// spec: surface/02 §1（台账 D212 补测 + D216）：配对 `.jni` 代码围栏未闭合时，检查 `.jn` 透传围栏错误 `E0105` 且跳过依赖蓝图内容的配对检查，不再连带误报 `E0115`
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+pub fn f() -> i64 { return 1 }

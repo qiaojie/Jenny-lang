@@ -1,0 +1,7 @@
+// case: E0343-N2
+// spec: next/00 A.4（台账 D213 对照）：值位置写 `[2]i64 | i64` 仍报 `E0343`
+// expect: E0343
+// mode: run
+// milestone: M5
+
+fn bad(x: [2]i64 | i64) -> i64 { return 0 }

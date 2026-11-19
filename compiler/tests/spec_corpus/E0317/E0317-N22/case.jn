@@ -1,0 +1,9 @@
+// case: E0317-N22
+// spec: surface/02 §7 第 3 条（台账 D210 补测）：`.jni` 声明一次 `Foo`，`.jn` 重述两次 `Foo`——首次认领后清除来自蓝图标记，第二次仍报 `E0317`
+// expect: E0317
+// mode: run
+// milestone: M5
+
+module case
+pub struct Foo { pub x: i64 }
+struct Foo { pub x: i64 }

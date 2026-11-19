@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
+import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
@@ -2493,44 +2493,86 @@ fn t_comp() -> i64 {
   assert.equal(call(ld, "t_comp"), 1n);
 });
 
-test("D193 M2：tsDictKeyOf 与 jrt TypeDict.name 逐类型形态同构（防止两份字典命名规则漂移）", () => {
-  const rt = new Runtime();
-  const st = "m2:1:1";
-  const dI64 = rt.dictOfType("i64", st);
-  const dBool = rt.dictOfType("bool", st);
-  const dUsize = rt.dictOfType("usize", st);
-  const dS = rt.dictOfType("S", st);
-  const cases: { src: string; jrtName: string }[] = [
-    { src: "i64", jrtName: dI64.name! },
-    { src: "isize", jrtName: rt.dictOfType("isize", st).name! },
-    { src: "usize", jrtName: dUsize.name! },
-    { src: "S", jrtName: dS.name! },
-    { src: "W<i64>", jrtName: rt.dictOfInst("W", [dI64], st).name! },
-    { src: "W<bool>", jrtName: rt.dictOfInst("W", [dBool], st).name! },
-    { src: "W<usize>", jrtName: rt.dictOfInst("W", [dUsize], st).name! },
-    { src: "[2]i64", jrtName: rt.dictOfArr(rt.int(2n, "usize"), dI64, st).name! },
-    { src: "[]i64", jrtName: rt.dictOfInst("[]", [dI64], st).name! },
-    { src: "(i64, bool)", jrtName: rt.dictOfInst("tup", [dI64, dBool], st).name! },
-    { src: "i64?", jrtName: rt.dictOfInst("T?", [dI64], st).name! },
-    { src: "fn(i64) -> bool", jrtName: rt.dictOfInst("fn", [dI64, dBool], st).name! },
-    { src: "dyn Tr", jrtName: rt.dictOfType("dyn Tr", st).name! },
-    { src: "heap i64", jrtName: rt.dictOfInst("heap", [dI64], st).name! },
-    { src: "handle S", jrtName: rt.dictOfInst("handle", [dS], st).name! },
-    { src: "handle(own) S", jrtName: rt.dictOfInst("handle(own)", [dS], st).name! },
-    { src: "borrow S", jrtName: rt.dictOfInst("borrow", [dS], st).name! },
-    { src: "borrow(mut) S", jrtName: rt.dictOfInst("borrow(mut)", [dS], st).name! },
+test("D193 M2 / D215：tsDictKeyOf 与发射侧 dictCode 产出的运行期 TypeDict.name 逐类型形态同构", () => {
+  const forms: readonly { src: string; expected: string }[] = [
+    { src: "i64", expected: "i64" },
+    { src: "isize", expected: "i64" },
+    { src: "usize", expected: "u64" },
+    { src: "S", expected: "S" },
+    { src: "W<i64>", expected: "W<i64>" },
+    { src: "W<bool>", expected: "W<bool>" },
+    { src: "W<usize>", expected: "W<u64>" },
+    { src: "Gn<5>", expected: "Gn<5>" },
+    { src: "Gn<K>", expected: "Gn<5>" },
+    { src: "Gn<(2 + 3)>", expected: "Gn<5>" },
+    { src: "[2]i64", expected: "[2]i64" },
+    { src: "[]i64", expected: "[]<i64>" },
+    { src: "(i64, bool)", expected: "tup<i64,bool>" },
+    { src: "i64?", expected: "T?<i64>" },
+    { src: "fn(i64) -> bool", expected: "fn<i64,bool>" },
+    { src: "dyn Tr", expected: "dyn Tr" },
+    { src: "heap i64", expected: "heap<i64>" },
+    { src: "handle S", expected: "handle<S>" },
+    { src: "handle(own) S", expected: "handle(own)<S>" },
+    { src: "borrow S", expected: "borrow<S>" },
+    { src: "borrow(mut) S", expected: "borrow(mut)<S>" },
   ];
-  for (const c of cases) {
-    const parsed = parseSource(`type T = ${c.src}\n`, "m2.jn");
+  const evalConst = (e: { kind: string; name?: string; value?: string; op?: string; left?: unknown; right?: unknown }): string | null => {
+    if (e.kind === "LiteralExpr" && e.value !== undefined) return e.value.replaceAll("_", "");
+    if (e.kind === "IdentExpr" && e.name === "K") return "5";
+    if (e.kind === "BinaryExpr" && e.op === "+") {
+      const l = evalConst(e.left as typeof e);
+      const r = evalConst(e.right as typeof e);
+      if (l !== null && r !== null) return String(BigInt(l) + BigInt(r));
+    }
+    return null;
+  };
+  for (const c of forms) {
+    const src = `
+struct S { x: i64 }
+struct W<T> { v: T }
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 5
+trait Tr { fn f(self) -> i64 }
+type Target = ${c.src}
+fn probe<T: ${c.src} | u8>() -> i64 { return 1 }
+fn main() -> i64 { return probe<${c.src}>() }
+`;
+    const parsed = parseSource(src, "m2.jn");
     assert.deepEqual(parsed.parseErrors, [], `解析失败：${c.src}`);
-    const alias = coreOf(parsed.inputs[0]!.ast).items[0]!;
+    const alias = coreOf(parsed.inputs[0]!.ast).items.find((it) => it.kind === "TypeAliasDecl")!;
     assert.equal(alias.kind, "TypeAliasDecl");
-    const got = tsDictKeyOf(alias.targets[0]!);
-    // jrt.tsIndexOfName 对 isize / usize 做词边界归一后再与 candidates 比对，这里按同一归一验证等价
-    const normJrt = c.jrtName.replace(/\bisize\b/g, "i64").replace(/\busize\b/g, "u64");
-    assert.equal(got, normJrt, `形态 ${c.src}：tsDictKeyOf=${got} ≠ jrt=${normJrt}`);
-    assert.equal(rt.tsIndexOfName(c.jrtName, ["__dummy__", got]), 1, `形态 ${c.src}：tsIndexOfName 未命中下标 1`);
+    const got = tsDictKeyOf(
+      alias.targets[0]!,
+      (n) => n,
+      (t) => t.len.replaceAll("_", ""),
+      (e) => evalConst(e as Parameters<typeof evalConst>[0]),
+    );
+    assert.equal(got, c.expected, `形态 ${c.src}：tsDictKeyOf=${got} ≠ expected=${c.expected}`);
+    // 从发射侧 dictCode 真实执行捕获运行期 TypeDict.name，守住 dictCode 与 tsDictKeyOf 不漂移（防 mF）
+    const loaded = load(parsed.inputs);
+    const seen: { name: string | null; cands: readonly string[] }[] = [];
+    const orig = loaded.rt.tsIndexOfName.bind(loaded.rt);
+    loaded.rt.tsIndexOfName = (name: string | null, cands: readonly string[]): number => {
+      seen.push({ name, cands });
+      return orig(name, cands);
+    };
+    const r = runOne(loaded, "main", () => loaded.fns.main!());
+    assert.equal(r.kind, "pass", `形态 ${c.src}：发射侧运行应 pass，实际 ${r.kind}: ${r.detail}`);
+    assert.equal(seen.length, 1, `形态 ${c.src}：应触发 1 次 tsIndexOfName`);
+    const emittedName = seen[0]!.name;
+    assert.ok(emittedName !== null, `形态 ${c.src}：发射侧 TypeDict.name 不应为 null`);
+    const normEmitted = emittedName.replace(/\bisize\b/g, "i64").replace(/\busize\b/g, "u64");
+    assert.equal(got, normEmitted, `形态 ${c.src}：tsDictKeyOf=${got} ≠ dictCode 发射=${normEmitted}`);
+    assert.equal(orig(emittedName, ["__dummy__", got]), 1, `形态 ${c.src}：tsIndexOfName 未命中下标 1`);
   }
+});
+
+test("D215：tsIndexOfName 失配与 name === null 均抛 Unrunnable（不再静默回落下标 0）", () => {
+  const rt = new Runtime();
+  assert.throws(() => rt.tsIndexOfName("Other", ["A", "B"]), Unrunnable, "字典名不在候选集时应抛 Unrunnable");
+  assert.throws(() => rt.tsIndexOfName(null, ["A", "B"]), Unrunnable, "name === null 时应抛 Unrunnable");
+  assert.equal(rt.tsIndexOfName("B", ["A", "B"]), 1, "命中候选应正常返回下标");
 });
 
 console.log(`\n${passed} passed`);

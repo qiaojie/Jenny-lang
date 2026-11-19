@@ -16,7 +16,7 @@ import {
   effect,
   type DeclCheckCtx,
 } from "./context.ts";
-import { normalizeTy, showType, lenValOf, evalArrayLenExpr } from "./ctfe.ts";
+import { normalizeTy, showType, lenValOf, evalConstArgKey } from "./ctfe.ts";
 
 // --- S1.6 B2：类型兼容（core/01 §1.4）。只在两侧都确知时报，未知不报（Q4） ---
 export const WIDEN: Readonly<Record<string, readonly string[]>> = {
@@ -234,19 +234,19 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
   return OK;
 }
 
-/** 实例实参逐位比较：常量实参按值/名比较（`3`=`0x3`、`N` 只与自身相等），类型实参走 compat */
+/** 实例实参逐位比较：常量实参（含具名常量 `Gn<K>`，台账 D214）按 CTFE 值/常量形参名比较，类型实参走 typeSame */
 export function typeArgCompat(dc: DeclCheckCtx, w: TypeExpr, a: TypeExpr): boolean {
-    if (w.kind === "TypeConstArg" || a.kind === "TypeConstArg") {
-      if (w.kind !== "TypeConstArg" || a.kind !== "TypeConstArg") return false;
-    const wv = evalArrayLenExpr(dc, w.expr);
-    const av = evalArrayLenExpr(dc, a.expr);
+  const wv = evalConstArgKey(dc, w);
+  const av = evalConstArgKey(dc, a);
+  if (w.kind === "TypeConstArg" || a.kind === "TypeConstArg" || wv !== null || av !== null) {
     if (wv !== null && av !== null) return wv === av;
-    const wi = w.expr.kind === "IdentExpr" ? w.expr.name : null;
-    const ai = a.expr.kind === "IdentExpr" ? a.expr.name : null;
+    if (wv !== null || av !== null) return false;
+    const wi = w.kind === "TypeConstArg" && w.expr.kind === "IdentExpr" ? w.expr.name : null;
+    const ai = a.kind === "TypeConstArg" && a.expr.kind === "IdentExpr" ? a.expr.name : null;
     return wi !== null && wi === ai;
   }
   // R3-B2：常量形参名在实参位是 TypeName（`A<M>`）——按名比较身份，不同常量形参名不兼容
-    if (w.kind === "TypeName" && a.kind === "TypeName"
+  if (w.kind === "TypeName" && a.kind === "TypeName"
     && w.path.length === 1 && a.path.length === 1
     && (dc.state.ctx.constParams.has(w.path[0]!) || dc.state.ctx.constParams.has(a.path[0]!))) {
     return w.path[0] === a.path[0];
@@ -272,13 +272,13 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
   const w = normalizeTy(dc, w0);
   const a = normalizeTy(dc, a0);
   if (w === null || a === null) { skip("typeSame", "capability", `${w0 === null ? "want" : "act"}=null`); return true; }
-    if (w.kind === "TypeConstArg" || a.kind === "TypeConstArg") {
-      if (w.kind !== "TypeConstArg" || a.kind !== "TypeConstArg") return false;
-    const wv = evalArrayLenExpr(dc, w.expr);
-    const av = evalArrayLenExpr(dc, a.expr);
+  const wv = evalConstArgKey(dc, w);
+  const av = evalConstArgKey(dc, a);
+  if (w.kind === "TypeConstArg" || a.kind === "TypeConstArg" || wv !== null || av !== null) {
     if (wv !== null && av !== null) return wv === av;
-    const wi = w.expr.kind === "IdentExpr" ? w.expr.name : null;
-    const ai = a.expr.kind === "IdentExpr" ? a.expr.name : null;
+    if (wv !== null || av !== null) return false;
+    const wi = w.kind === "TypeConstArg" && w.expr.kind === "IdentExpr" ? w.expr.name : null;
+    const ai = a.kind === "TypeConstArg" && a.expr.kind === "IdentExpr" ? a.expr.name : null;
     return wi !== null && wi === ai;
   }
     if (w.kind === "TypeName" && a.kind === "TypeName"

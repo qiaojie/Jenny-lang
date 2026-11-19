@@ -54,8 +54,8 @@ export class Fault extends Error {
  */
 export class TypeConfusion extends Error {}
 
-/** R9-B2：字典求不出布局 / typeid（无具体类型或类型无静态布局）——归“不可执行”，不给兜底值 */
-class Unrunnable extends Error {}
+/** R9-B2 / D215：字典求不出布局 / typeid 或类型集候选失配——归“不可执行”，不给兜底值 */
+export class Unrunnable extends Error {}
 
 /** R9-B2：装载器注入的类型查询器（与静态 sizeof/alignof/typeid 同一组函数）；ty 为具体类型 TypeExpr JSON */
 export interface RtTypeQuery {
@@ -1699,12 +1699,17 @@ export class Runtime {
     return this.withTy(d, et !== null ? { kind: "TypeArray", len: `${len}`, elem: et.ty } : null, `[${len}]${et?.key ?? "?"}`);
   }
 
-  /** R7-B2 / D193：按字典名折算类型集候选序号（dyn/bound 分派时 __ts 位由注解字典名决定；词边界归一 isize/usize 支持 W<usize> 等嵌套实例） */
+  /** R7-B2 / D193 / D215：按字典名折算类型集候选序号（词边界归一 isize/usize）；失配或 name === null 均抛 Unrunnable（不再静默回落下标 0） */
   tsIndexOfName(name: string | null, candidates: readonly string[]): number {
-    if (name === null) return 0;
+    if (name === null) {
+      throw new Unrunnable(`类型集分派缺少运行期类型字典名（候选：[${candidates.join(", ")}]）`);
+    }
     const norm = name.replace(/\bisize\b/g, "i64").replace(/\busize\b/g, "u64");
     const i = candidates.indexOf(norm);
-    return i >= 0 ? i : 0;
+    if (i < 0) {
+      throw new Unrunnable(`类型集候选失配：字典名 \`${name}\` 不在候选 [${candidates.join(", ")}] 中`);
+    }
+    return i;
   }
 
   /**

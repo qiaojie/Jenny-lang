@@ -30,7 +30,7 @@ import {
 import { type ImplEntity } from "./impl_pat.ts";
 import { type DeclIndex, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
 import { diag, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
-import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt } from "./ctfe.ts";
+import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt, normalizeTy } from "./ctfe.ts";
 
 export function checkErrorDecl(
   d: ErrorDecl,
@@ -479,7 +479,7 @@ export const extractCandidateSets = (dc: DeclCheckCtx,
 };
 
 /** 类型规范化后按身份键比较（`typeSame` 依赖函数声明提升后才就绪的上下文，这里在 walkTypes 期就会被调，所以用结构键） */
-export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr => expandTargetAlias(expandTypeAlias(dc, t) ?? t);
+export const candNorm = (dc: DeclCheckCtx, t: TypeExpr): TypeExpr => normalizeTy(dc, t) ?? expandTargetAlias(expandTypeAlias(dc, t) ?? t);
 
 export const mentionsOpaqueTy = (t: TypeExpr): boolean =>
   (t.kind === "TypeName" && nomName(t) === "<opaque>") || typeChildren(t).some(mentionsOpaqueTy);

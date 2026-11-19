@@ -1,0 +1,29 @@
+// case: E0343-P2
+// spec: next/00 A.4、next/01 §3.3（台账 D213）：约束位并集与类型集别名右侧以定长数组 / 切片 / 引用构造器开头时，元素类型不吞 `|`；断言各分支 `sizeof<T>()` 具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+type AS = [2]i64 | i64
+
+fn h_arr<T: [3]bool | [2]i64>(a: T) -> usize { return sizeof<T>() }
+fn h_arr_i64<T: [2]i64 | i64>(a: T) -> usize { return sizeof<T>() }
+fn h_alias<T: AS>(a: T) -> usize { return sizeof<T>() }
+fn h_slice<T: []i64 | i64>(a: T) -> i64 { return 1 }
+fn h_ref<T: heap i64 | i64>(a: T) -> usize { return sizeof<T>() }
+
+fn good() -> i64 {
+  val a: [3]bool = [true, false, true]
+  val b: [2]i64 = [1, 2]
+  val c: i64 = 7
+  assert(h_arr(a) == 3)
+  assert(h_arr(b) == 16)
+  assert(h_arr_i64(b) == 16)
+  assert(h_arr_i64(c) == 8)
+  assert(h_alias(b) == 16)
+  assert(h_alias(c) == 8)
+  assert(h_slice(c) == 1)
+  assert(h_ref(c) == 8)
+  return 1
+}

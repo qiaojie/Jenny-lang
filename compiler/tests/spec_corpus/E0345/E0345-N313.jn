@@ -1,0 +1,13 @@
+// case: E0345-N313
+// spec: next/01 §3.3 第 4 条（台账 D214 反例）：具名常量 `K = 5` 与字面量 `6` 求值不等，`Gn<K>` 不能进入 `Gn<6>`，仍报 `E0345`
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 5
+
+fn bad() -> i64 {
+  val x: Gn<6> = Gn<K> { d: [0, 0, 0, 0, 0] }
+  return 0
+}

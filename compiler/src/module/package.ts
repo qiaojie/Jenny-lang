@@ -450,10 +450,11 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
     return null;
   }
   const isBp = path.endsWith(".jni");
-  const { segments } = extractSegments(text, path);
+  const { segments, diagnostics: fenceDiags } = extractSegments(text, path);
   const items: TopDecl[] = [];
   let moduleDecl: ModuleDecl | null = null;
-  let clean = true;
+  // 台账 D216：围栏错误（如 .jni 围栏未闭合）同样使该侧解析不干净，后续跳过依赖蓝图内容的配对一致性检查（E0114 / E0115）
+  let clean = fenceDiags.length === 0;
   for (const seg of segments) {
     if (seg.fenceKind === "jenny_test") continue;
     if (isBp && seg.fenceKind === "jn") continue; // .jni 的实现段不进声明域

@@ -1,0 +1,33 @@
+// case: E0515-P11
+// spec: next/01 §3.3 第 4 条（台账 D214）：常量泛型实参写成具名常量 `Gn<K>` 或常量表达式 `Gn<(2 + 3)>` 时，在类型身份、布局、`typeid` 与类型集候选分派中均按 CTFE 值与 `Gn<5>` 等价；断言具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+struct Gn<const N: i64> { d: [N]u8 }
+const K: i64 = 5
+const M: i64 = 3
+
+fn h_gn<T: Gn<2> | Gn<K>>(a: T) -> usize { return sizeof<T>() }
+fn h_arr<T: [M]bool | [2]i64>(a: T) -> usize { return sizeof<T>() }
+
+fn good() -> i64 {
+  val a: Gn<2> = Gn<2> { d: [0, 0] }
+  val b5: Gn<5> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  val bk: Gn<K> = Gn<5> { d: [0, 0, 0, 0, 0] }
+  val be: Gn<(2 + 3)> = Gn<K> { d: [0, 0, 0, 0, 0] }
+  assert(sizeof<Gn<K>>() == 5)
+  assert(sizeof<Gn<(2 + 3)>>() == 5)
+  assert(typeid<Gn<K>>() == typeid<Gn<5>>())
+  assert(typeid<Gn<(2 + 3)>>() == typeid<Gn<5>>())
+  assert(h_gn(a) == 2)
+  assert(h_gn(b5) == 5)
+  assert(h_gn(bk) == 5)
+  assert(h_gn(be) == 5)
+  val x: [3]bool = [true, false, true]
+  val y: [2]i64 = [1, 2]
+  assert(h_arr(x) == 3)
+  assert(h_arr(y) == 16)
+  return 1
+}

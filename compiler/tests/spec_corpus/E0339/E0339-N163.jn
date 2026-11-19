@@ -1,0 +1,11 @@
+// case: E0339-N163
+// spec: core/02 §3.1 第 7 条（台账 D208 补测）：复合赋值左操作数是内建非数值标量 `char`（TypeName 分支），满足 builtinLacksBinaryOp 时只报 `E0339`，不再叠报 `E0345`
+// expect: E0339
+// mode: run
+// milestone: M3
+
+fn bad() -> i64 {
+  var c: char = 'a'
+  c += 1
+  return 0
+}

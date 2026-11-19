@@ -186,6 +186,7 @@ export function tsDictKeyOf(
   r: TypeExpr,
   resolveName: (n: string) => string = (n) => n,
   evalArrLen: (t: Extract<TypeExpr, { kind: "TypeArray" }>) => string = (t) => t.len.replaceAll("_", ""),
+  evalConst?: (e: Expr) => string | null,
 ): string {
   switch (r.kind) {
     case "TypeName": {
@@ -193,30 +194,38 @@ export function tsDictKeyOf(
       const nm = raw === "isize" ? "i64" : raw === "usize" ? "u64" : raw;
       const targs = r.segArgs[r.segArgs.length - 1] ?? [];
       if (targs.length > 0) {
-        return `${nm}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen)).join(",")}>`;
+        return `${nm}<${targs.map((a) => tsDictKeyOf(a, resolveName, evalArrLen, evalConst)).join(",")}>`;
+      }
+      // 台账 D214：常量泛型实参写成具名常量（如 Gn<K> 的 K）按 CTFE 值拼字典名
+      if (r.path.length === 1 && evalConst !== undefined) {
+        const cv = evalConst({ kind: "IdentExpr", name: r.path[0]!, span: r.span });
+        if (cv !== null) return cv;
       }
       return nm;
     }
-    case "TypeConstArg":
+    case "TypeConstArg": {
+      const cv = evalConst !== undefined ? evalConst(r.expr) : null;
+      if (cv !== null) return cv;
       return r.expr.kind === "LiteralExpr" ? r.expr.value.replaceAll("_", "") : "?";
+    }
     case "TypeArray":
-      return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen)}`;
+      return `[${evalArrLen(r)}]${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}`;
     case "TypeSlice":
-      return `[]<${tsDictKeyOf(r.elem, resolveName, evalArrLen)}>`;
+      return `[]<${tsDictKeyOf(r.elem, resolveName, evalArrLen, evalConst)}>`;
     case "TypeTuple":
-      return `tup<${r.items.map((i) => tsDictKeyOf(i, resolveName, evalArrLen)).join(",")}>`;
+      return `tup<${r.items.map((i) => tsDictKeyOf(i, resolveName, evalArrLen, evalConst)).join(",")}>`;
     case "TypeFn": {
-      const parts = r.params.map((p) => tsDictKeyOf(p, resolveName, evalArrLen));
-      if (r.ret !== null) parts.push(tsDictKeyOf(r.ret.type, resolveName, evalArrLen));
+      const parts = r.params.map((p) => tsDictKeyOf(p, resolveName, evalArrLen, evalConst));
+      if (r.ret !== null) parts.push(tsDictKeyOf(r.ret.type, resolveName, evalArrLen, evalConst));
       return `fn<${parts.join(",")}>`;
     }
     case "TypeNullable":
-      return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen)}>`;
+      return `T?<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
     case "TypeDyn":
       return `dyn ${nomName(r.target)}`;
     case "TypeRef": {
       const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
-      return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen)}>`;
+      return `${head}<${tsDictKeyOf(r.inner, resolveName, evalArrLen, evalConst)}>`;
     }
     default:
       return "?";
@@ -772,6 +781,10 @@ export class JsGen {
         (arr) => {
           const n = arr.lenExpr !== undefined ? evalConstTypeQuery(arr.lenExpr, qCtx) : null;
           return n !== null ? String(n) : arr.len.replaceAll("_", "");
+        },
+        (e) => {
+          const v = this.evalConstExpr(e);
+          return v !== null ? String(v) : null;
         },
       );
       if (!bySortKey.has(sortKey)) {
@@ -3314,6 +3327,10 @@ export class JsGen {
       case "TypeName": {
         const nm = this.resolveOwnerName(nomName(r));
         const targs = r.segArgs[r.segArgs.length - 1] ?? [];
+        // 台账 D214：常量泛型实参写成具名常量（如 Gn<K> 的 K）时发射 IntV 而非 TypeDict
+        if (r.path.length === 1 && targs.length === 0 && this.consts.has(r.path[0]!)) {
+          return `rt.int(rt.val(${this.gp({ kind: "IdentExpr", name: r.path[0]!, span: r.span }).code}, ${st}).v, "isize")`;
+        }
         if (targs.length > 0) {
           const codes = targs.map((a) => this.dictCode(a, null, st));
           if (codes.some((x) => x === null)) return null;

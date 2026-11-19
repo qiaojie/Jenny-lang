@@ -698,7 +698,8 @@ export class Parser {
       if (this.at("]")) {
         this.next();
         const q = this.at("?") ? (this.next(), true) : false;
-        const elem = this.parseTypeExpr();
+        // 台账 D213：前缀构造器的元素类型不吞 `|`，交由外层决定（约束位/别名右侧按并集收，值位由外层报 E0343）
+        const elem = this.parseTypeExpr(true);
         this.warnBareNullableElem("[]", elem, q);
         return wrapQ({ kind: "TypeSlice", elem, span: mergeSpans(tok.span, elem.span) }, q);
       }
@@ -706,7 +707,7 @@ export class Parser {
       const lenExpr = this.parseExpr(0);
       this.expect("]");
       const q = this.at("?") ? (this.next(), true) : false;
-      const elem = this.parseTypeExpr();
+      const elem = this.parseTypeExpr(true);
       const lenSrc = lenExpr.kind === "LiteralExpr" ? lenExpr.value : lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
       this.warnBareNullableElem(`[${lenSrc}]`, elem, q);
       if (lenExpr.kind === "LiteralExpr" && lenExpr.litKind === "int") {
@@ -852,7 +853,7 @@ export class Parser {
     }
     this.expect(")");
     this.expect("->");
-    const ret = this.parseReturnSpec();
+    const ret = this.parseReturnSpec(true);
     return { kind: "TypeFn", params, paramModes, ret, span: mergeSpans(start, ret.span) };
   }
 
@@ -922,7 +923,7 @@ export class Parser {
     }
     let nullable: SourceSpan | null = null;
     if (this.at("?")) nullable = this.next().span;
-    const inner = this.parseTypeExpr();
+    const inner = this.parseTypeExpr(true);
     const ref: TypeRef = { kind: "TypeRef", ctor, params, brand, inner, span: mergeSpans(ctorTok.span, inner.span) };
     if (nullable === null) return ref;
     return { kind: "TypeNullable", inner: ref, span: ref.span };
@@ -1017,8 +1018,8 @@ export class Parser {
     return { kind: "ErrorAny", span: bang.span };
   }
 
-  parseReturnSpec(): ReturnSpec {
-    const type = this.parseTypeExpr();
+  parseReturnSpec(allowPipeAfter = false): ReturnSpec {
+    const type = this.parseTypeExpr(allowPipeAfter);
     let error: ErrorSpec | null = null;
     let end = type.span;
     if (this.at("!")) {

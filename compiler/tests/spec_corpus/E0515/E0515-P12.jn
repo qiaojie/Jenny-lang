@@ -1,0 +1,15 @@
+// case: E0515-P12
+// spec: next/01 §3.3、P-17 §2.4（台账 D215）：元组候选不在下标 0（`V | (bool, bool)`），验证运行期字典名与候选名精确匹配，不依赖回落下标 0；断言 `sizeof` 具体值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+struct V { x: i64 }
+fn h<T: V | (bool, bool)>(a: T) -> usize { return sizeof<T>() }
+fn good() -> i64 {
+  val t: (bool, bool) = (true, false)
+  assert(h(V { x: 1 }) == 8)
+  assert(h(t) == 2)
+  return 1
+}
