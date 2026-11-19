@@ -143,3 +143,16 @@
    - `s13` 收进语料（`D213` 约束位 `fn` 并集），并在日志 §1.2 改为引用 next/00 第 628 行的文法作依据；
    - 用撤回变异 T1 验证 `s13` 那条语料会变红。
 4. **门禁、修法性质、完成后的步骤：** 同本单“完成标准”“完成后”。台账 `D214` 改回“已修，待独立验收”。
+
+---
+
+## 返工完成情况汇总（`D214` + `D213` 补测）
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（返工起点 `10ee04b7`）→ `feat(compiler)` 提交 `9fb7fcb4`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **返工要点：**
+  1. **N1 单一判定点（根本解决）：** 在 `compiler/src/resolve/resolver.ts` 新增 `resolveTypeArgAsConstExpr` + `walkTypeArgList`，统一在名字解析期把作用域解析为编译期常量的类型实参 `TypeName`（模块常量、成员导入常量、内建/关联点分常量、模块限定常量）转为 `TypeConstArg`；删掉 `ctfe.ts`、`compat.ts`、`type_id.ts`、`gen.ts` 中全部 5 处下游“名字是否常量”判断。
+  2. **N2 / N3 与 `D213` 补测：** 点分内建常量 `Gn<i8.MAX>`（`s05`）与模块限定常量 `Gn<a.K>`（`s12`）均完整支持并转 pass；新增语料 `E0515-P13`（点分常量 + 类型形参遮蔽 + `Gn<5> | Gn<K> | Gn<2>` 去重）、`E0515-P14/`（导入 + 模块限定常量，同步 `GRAMMAR_CHECKLIST.md` 证据列）、`E0343-P3`（`D213` 约束位 `fn` 并集，日志 §1.2 已改引 `next/00` 第 628/636 行文法）。
+  3. **G4 导出副本实测（`git archive 9fb7fcb4`）：** `regress --full` 39/39 + `E16x` 1730×5 差异 0；`--catalog` 309/309；新种子 fuzz `20261203` 缺陷 0/0、R5b=0；`patch_census` 7 列全 `+0`；`impact_scan` `library/`/`benchmarks/`/既有语料 0 变化（仅 `s05`/`s12` 转接受、`s05b` 正确捕获空数组 `d: []` 进 `[127]u8`、`s04` 尊重局部遮蔽）；撤回变异 `T1`/`M_N1`/`M_N2_dotted`/`M_N2_qual` 4 刀全红。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-typeset-const-minors.md`](../log/tasks/T-20261119-typeset-const-minors.md) §5。

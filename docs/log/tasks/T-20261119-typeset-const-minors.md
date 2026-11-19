@@ -32,7 +32,7 @@
 | `rd_parser.ts:701` | `[]T` 切片元素类型 | **改** | 前缀构造器无右定界符；元素不吞 `\|`，交给外层决定（约束/别名收并集，值位由外层 `parseTypeExpr(false)` 报 `E0343`） |
 | `rd_parser.ts:709` | `[N]T` 定长数组元素类型 | **改** | 同上 |
 | `rd_parser.ts:925` | `RefCtor ["?"] T`（`heap` / `handle` / `borrow` / `arena` / `gc` / `shared`）内层类型 | **改** | 同上（前缀构造器无右定界符，如 `<T: heap i64 \| i64>`） |
-| `rd_parser.ts:855` → `:1021` | `TypeFn` 的返回类型 `fn(...) -> ReturnSpec` | **改**（`parseReturnSpec(allowPipeAfter = false)`，仅 `parseTypeFn` 传 `true`） | Jenny 无值级并集类型（`E0343`）且错误联合强制括号 `!(E1 \| E2)`，因此约束位 `fn(i64) -> i64 \| bool` 无文法歧义，唯一合法读法为 `(fn(i64) -> i64) \| bool`；函数头 `fn f() -> i64 \| bool` 与值位 `val f: fn(i64) -> i64 \| bool` 仍由外层 `allowPipeAfter = false` 报 `E0343` |
+| `rd_parser.ts:855` → `:1021` | `TypeFn` 的返回类型 `fn(...) -> ReturnSpec` | **改**（`parseReturnSpec(allowPipeAfter = false)`，仅 `parseTypeFn` 传 `true`） | 依据 `next/00` 第 628 行（`TypeUnionBound` 由多个 `TypeExpr` 用 `\|` 连接）与第 636 行（`TypeExpr` 本身不含 `\|`，`TypeFn` 返回值取不到 `\| bool`），约束位 `fn(i64) -> i64 \| bool` 按文法定死为 `(fn(i64) -> i64) \| bool`；函数头 `fn f() -> i64 \| bool` 与值位 `val f: fn(i64) -> i64 \| bool` 仍由外层 `allowPipeAfter = false` 报 `E0343` |
 | `rd_parser.ts:725` | 元组项 `(T1, T2)` | 不改 | 有明确定界符 `,` / `)`；内部 `\|` 必为非法值并集，应报 `E0343` |
 | `rd_parser.ts:785` | 泛型类型实参 `<T1, T2>` | 不改 | 有明确定界符 `,` / `>`；内部 `\|` 应报 `E0343` |
 | `rd_parser.ts:847` | `fn(T1, T2)` 参数类型 | 不改 | 有明确定界符 `,` / `)`；内部 `\|` 应报 `E0343` |
@@ -201,3 +201,48 @@
 - **状态：** **自检通过，待独立验收**（下一棒：`claude-acceptance`）。
 - **已更新文档：** 本日志、交接单 [`docs/handoff/T-20261119-typeset-const-minors.md`](../handoff/T-20261119-typeset-const-minors.md)（文末“完成情况汇总”）、台账 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md)（`D213`、`D214`、`D215`、`D216` 均改为“已修，待独立验收”）。
 - **未触碰工作区既有修改：** `jenny.code-workspace` 保持原样未暂存；未推送远端。
+
+
+---
+
+## 5. `D214` 返工记录（2026-11-19，回应第 0 步核对 N1～N3 与验收报告退回意见，提交 `9fb7fcb4`）
+
+### 5.1 N1：单一判定点收口至 `resolve/resolver.ts`
+
+- **判定位置：** `compiler/src/resolve/resolver.ts` 的 `resolveTypeArgAsConstExpr(stack, a)` + `walkTypeArgList(stack, args)`（在 `checkTypeName` 的 `t.segArgs` 与 `CallExpr` 的 `e.typeArgs` 两处类型实参表入口调用，且对重复运行幂等）。
+- **判定逻辑（完整感知作用域与遮蔽）：**
+  1. `a.path.length === 1`（如 `Gn<K>`）：经 `lookupWithOwner(stack, head)` 查找绑定所在作用域——仅当 `owner === moduleScope && kind === "value-decl" && constNames.has(head)`（本模块 `ConstDecl` 或成员导入 `const`）时，将 `args[i]` 归一为 `{ kind: "TypeConstArg", expr: IdentExpr(head), span }` 并走 `walkExpr` 写入 `declKey`。内层类型形参（`fn f<K>`、`struct S<K>`）、外层常量形参（`const N`）或局部遮蔽（`val K`）的 `owner !== moduleScope`，均返回 `null`，保持原节点不被误当模块常量。
+  2. `a.path.length === 2` 且 `kind === "type"`（`owner === prelude || owner === moduleScope`，如 `Gn<i8.MAX>`、`Gn<Limits.MAX>`）：查 `BUILTIN_CONST_MAP` 或 `assocConstNames`，命中即归一为 `TypeConstArg(FieldExpr(IdentExpr(head), member))`。
+  3. `hit.kind === "module"` 且无歧义（如 `Gn<a.K>`、`Gn<case.a.K>`）：经 `paths.resolve(a.path)` 查得 `member.kind === "const"` 且 `rest.length === 0`，归一为左结合 `FieldExpr` 链并经 `walkExpr` → `classify` 写入 `declKey` 与 `declRefs`。
+- **三方读法（全部只读 `TypeConstArg`，删光 5 处各自判定）：**
+  1. **检查器（`decl_check/ctfe.ts`、`compat.ts`）：** 删掉 `evalConstArgKey` 与 `normalizeTy` 中 `case "TypeName"` 里的常量判断，`typeArgCompat` / `typeSame` 只看 `TypeConstArg`；`evalConstVal` 补全 `IdentExpr` 按 `identName(e)` 查表与 `FieldExpr` 按 `e.declKey` 查表以求值 `a.K`。
+  2. **`sema/type_id.ts`：** 删掉 `substTypeExpr` 中 `hit?.kind === "TypeName"` 与 `canonicalTypeParts` 中 `case "TypeName"` 的常量判断，全部由既有 `TypeConstArg` 分支处理。
+  3. **后端（`backend/js/gen.ts`）：** 删掉 `tsDictKeyOf` 与 `dictCode` 中 `case "TypeName"` 的常量判断，全部由既有 `TypeConstArg` 分支处理；`evalConstExpr` 补全 `identName(e)` 与 `FieldExpr.declKey` 查 `this.consts`。
+- **修法性质：** **根本解决**（类型实参位是否常量只在 `resolver.ts` 判一次，下游零平行判据）。
+
+### 5.2 N2 / N3 与 `D213` 补测
+
+- **N2 覆盖：** `Gn<i8.MAX>`（点分内建常量）与 `Gn<a.K>`（模块限定常量）均由上述同一判定点完整支持，无不支持写法需另登台账；`s05`、`s11`、`s12` 全部 `run --fn good` pass。
+- **新增语料：**
+  - `compiler/tests/spec_corpus/E0515/E0515-P13.jn`：点分内建常量 `Gn<i8.MAX>`（`sizeof == 127`、`typeid == typeid<Gn<127>>()`、与 `Gn<127>` 互传）、类型形参遮蔽模块常量（`s01`/`s09`/`s10`）、类型集去重 `Gn<5> | Gn<K> | Gn<2>`（N3/`s06`）；
+  - `compiler/tests/spec_corpus/E0515/E0515-P14/`：成员导入常量 `import case.a.{K, Gn}` 与模块限定常量 `a.K`（`s11`/`s12`），无 `// exec:` 豁免真执行（同步 `grammar-sync` 使 `GRAMMAR_CHECKLIST.md` 中 `ConstGenericParam`、`ConstArgExpr` 的 `jrt` 列升为 ✅）；
+  - `compiler/tests/spec_corpus/E0343/E0343-P3.jn`：`D213` 约束位 `fn(i64) -> i64 | bool` 正例（`s13`）。
+
+### 5.3 返工 G4 导出副本实测（`git archive 9fb7fcb4` vs `10ee04b7`）
+
+1. **`node tools/regress.ts --full`：** **39 / 39** + `E16x`（1730 条 × 5 遍差异 0）全部通过（总耗时 98.3s）；`E23` / `E24` 健全性缺陷 0 / 0。
+2. **`node tools/regress.ts --catalog`：** 出处 309 / 清单 309，一致。
+3. **新种子 fuzz（`--n 3000 --seed 20261203 --show 0`）：** 种子 1630，变异体 2390，接受 381（干净 272），**健全性缺陷 0（内存）/ 0（类型）**，R5b = **0**。
+4. **`patch_census.py`（vs `10ee04b7`）：** 7 列全 `+0`（总计 `S 51 / F 22 / T 6 / R 271 / W 104 / K 36 / G 9`）。
+5. **`impact_scan.ts`（vs `10ee04b7`）：**
+   - `library/`（含 `archive/`）、`benchmarks/`、既有语料：**0 变化**；
+   - 新增接受（2）：`s05_dotted_builtin_const.jn`（`1→0`）、`s12_qualified_const/case.jn`（`4→0`）；
+   - 新增拒绝（1）：`s05b_dotted_compat.jn`（`0→1`，`mk()` 中 `Gn<i8.MAX> { d: [] }` 的空数组长度 0 进入 `[127]u8` 字段 `d`，此前因 `i8.MAX` 未代入 `[N]u8` 漏检，现正确报 `E0345`；`take(mk())` 本身零诊断）；
+   - 其他变化（1）：`s04_local_shadows_const.jn`（`1→2`，局部 `val K` 遮蔽模块常量 `K` 后不再误把 `Gn<K>` 当 `Gn<5>`）。
+6. **撤回变异（4 刀全红）：**
+   - **T1（`D213` `parseTypeFn` 改回 `parseReturnSpec()`）：** `E0343-P3` 红（`多 E0343, E0515`）；
+   - **M_N1（`resolver.ts` 禁用 `resolveTypeArgAsConstExpr`）：** `E0515-P11`、`E0515-P13`、`E0515-P14` 全部转红；
+   - **M_N2_dotted（`resolver.ts` 禁用点分内建/关联常量分支）：** `E0515-P13` 红（`多 E0345, E0340`）；
+   - **M_N2_qual（`resolver.ts` 禁用模块限定常量分支）：** `E0515-P14` 红（`多 E0347, E0344, E0345`）。
+
+- **状态：** **自检通过，待独立验收**（下一棒：`claude-acceptance`）。
