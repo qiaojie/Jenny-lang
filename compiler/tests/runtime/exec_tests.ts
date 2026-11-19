@@ -2351,7 +2351,7 @@ test("D178：差分工具对内存里的配对单元（变异体）也报 E0114�
   assert.deepEqual(mk("a: T, b: T").codes, [], "签名一致：接受");
   const bad = mk("a: T, b: borrow(mut) T");
   assert.equal(bad.verdict, "rejected");
-  assert.ok(bad.codes.includes("E0114"), `应报 E0114：${bad.codes.join(",")}`);
+  assert.ok(bad.codes.some((c) => c.startsWith("E0114")), `应报 E0114：${bad.codes.join(",")}`);
 });
 
 test("P-28：*p = rhs 先写后析构（带 drop 钩子的内层）——旧值恰好析构一次，不泄漏、不双释，盒内是新值；*p op= v 在盒内标量上原位复合赋值", () => {

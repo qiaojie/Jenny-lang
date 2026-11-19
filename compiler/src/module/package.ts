@@ -25,8 +25,7 @@ import { parseTokens } from "../frontend/rd_parser.ts";
 import type { FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
-import { E0114, E0501 } from "../frontend/forbid.ts";
-import { blueprintSignatureMismatches, FIX_E0114 } from "../frontend/blueprint_signature.ts";
+import { E0501 } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
 import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
 
@@ -61,6 +60,7 @@ export interface LoadedModule {
   readonly implPath?: string | null; // 同干 .jn 路径
   readonly bpFile?: ModuleFile | null; // .jni 蓝图 AST
   readonly implFile?: ModuleFile | null; // .jn 实现 AST
+  readonly pairClean?: boolean; // 配对两侧均无词法/解析错误时为 true（供名字解析后的配对一致性检查用）
   readonly module: string; // `module` 声明的点分路径；无声明时为空串
   readonly file: ModuleFile; // 合并后的模块 AST（供可见性、效果推导、孤儿规则统一遍历）
   readonly isBlueprint: boolean; // 是否仅有 .jni 蓝图而无 .jn 实现
@@ -473,56 +473,68 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
   };
 }
 
-/** 合并同干 .jni 蓝图与 .jn 实现：保留 .jn 的函数体与 .jni 的可见性/契约声明 */
+/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197）：统一以 .jni 为准，合并只取 .jn 的函数体与私有辅助项 */
 function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, primaryPath: string): ModuleFile {
   if (bpFile === null && implFile !== null) return implFile;
   if (implFile === null && bpFile !== null) return bpFile;
   const bp = bpFile!;
   const im = implFile!;
-  const bpFnVis = new Map<string, "pub" | "pkg" | null>();
-  const bpImplVis = new Map<string, "pub" | "pkg" | null>();
-  for (const it of bp.items) {
-    if (it.kind === "FnDecl") bpFnVis.set(it.name, it.vis);
-    else if (it.kind === "ImplDecl") {
-      const owner = implEntityKey(it);
-      for (const m of it.members) {
-        if (m.kind === "FnDecl") bpImplVis.set(`${owner}.${m.name}`, m.vis);
-      }
-    }
-  }
-  const implFnNames = new Set<string>();
-  const implTypeNames = new Set<string>();
-  const implKeys = new Set<string>();
+  const imFnBodies = new Map<string, FnDecl>();
+  const imImpls = new Map<string, ImplDecl[]>();
   for (const it of im.items) {
-    if (it.kind === "FnDecl") implFnNames.add(it.name);
-    else if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl") {
-      implTypeNames.add(it.name);
-    } else if (it.kind === "ImplDecl") {
-      implKeys.add(implEntityKey(it));
+    if (it.kind === "FnDecl" && it.body !== null) imFnBodies.set(it.name, it);
+    else if (it.kind === "ImplDecl") {
+      const k = implEntityKey(it);
+      const list = imImpls.get(k) ?? [];
+      list.push(it);
+      imImpls.set(k, list);
     }
   }
+  const bpFnNames = new Set<string>();
+  const bpTypeNames = new Set<string>();
+  const bpImplKeys = new Set<string>();
   const items: TopDecl[] = [];
   for (const it of bp.items) {
-    if (it.kind === "FnDecl" && implFnNames.has(it.name)) continue;
-    if ((it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl") && implTypeNames.has(it.name)) continue;
-    if (it.kind === "ImplDecl" && implKeys.has(implEntityKey(it))) continue;
-    items.push(it);
-  }
-  for (const it of im.items) {
     if (it.kind === "FnDecl") {
-      const v = it.vis ?? bpFnVis.get(it.name) ?? null;
-      items.push(v !== it.vis ? ({ ...it, vis: v } as FnDecl) : it);
+      bpFnNames.add(it.name);
+      const imFn = imFnBodies.get(it.name);
+      items.push(imFn !== undefined ? ({ ...it, body: imFn.body } as FnDecl) : it);
+    } else if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") {
+      bpTypeNames.add(it.name);
+      items.push(it);
     } else if (it.kind === "ImplDecl") {
       const owner = implEntityKey(it);
+      bpImplKeys.add(owner);
+      const imBlocks = imImpls.get(owner) ?? [];
+      const imMemByName = new Map<string, FnDecl>();
+      for (const blk of imBlocks) {
+        for (const m of blk.members) {
+          if (m.kind === "FnDecl" && m.body !== null) imMemByName.set(m.name, m);
+        }
+      }
+      const bpMemNames = new Set<string>();
       const members = it.members.map((m) => {
         if (m.kind !== "FnDecl") return m;
-        const v = m.vis ?? bpImplVis.get(`${owner}.${m.name}`) ?? null;
-        return v !== m.vis ? ({ ...m, vis: v } as FnDecl) : m;
+        bpMemNames.add(m.name);
+        const imM = imMemByName.get(m.name);
+        return imM !== undefined ? ({ ...m, body: imM.body } as FnDecl) : m;
       });
+      // 保留 .jn 同 impl 块里的私有辅助方法（不在 .jni 声明中）
+      for (const blk of imBlocks) {
+        for (const m of blk.members) {
+          if (m.kind === "FnDecl" && !bpMemNames.has(m.name)) members.push(m);
+        }
+      }
       items.push({ ...it, members } as ImplDecl);
     } else {
       items.push(it);
     }
+  }
+  for (const it of im.items) {
+    if (it.kind === "FnDecl" && bpFnNames.has(it.name)) continue;
+    if ((it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") && bpTypeNames.has(it.name)) continue;
+    if (it.kind === "ImplDecl" && bpImplKeys.has(implEntityKey(it))) continue;
+    items.push(it);
   }
   return {
     kind: "ModuleFile",
@@ -582,14 +594,8 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
       span: implFile.module.span,
     });
   }
-  // 台账 D178：配对的 .jni 声明与 .jn 实现签名各成分一致，否则 E0114。比较只有 frontend/blueprint_signature 这一个定义处；
-  // 单文件 check 与包装载都经 parsePairedModule（frontendRun 先 loadPackage），诊断经包级通道落在 .jn 的函数声明上。
-  // 任一侧有词法 / 解析错误时不比较（残缺的 AST 会造出伪不一致，解析错误本身已报）
-  if (bpFile !== null && implFile !== null && bpRaw!.clean && implRaw!.clean) {
-    for (const mm of blueprintSignatureMismatches(bpFile, implFile)) {
-      ctx.diags.push({ code: E0114, message: mm.message, fixRecipe: FIX_E0114, span: mm.span });
-    }
-  }
+  // 台账 D199：配对一致性检查（E0114 / E0115）迁至名字解析与 stampPackage 之后（sema/check.ts），这里只记录两侧是否解析干净
+  const pairClean = bpFile !== null && implFile !== null && bpRaw!.clean && implRaw!.clean;
   const primaryPath = implPath ?? bpPath!;
   const merged = mergePairedAst(bpFile, implFile, primaryPath);
   const stem = basename(stemPath);
@@ -616,6 +622,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     implPath,
     bpFile,
     implFile,
+    pairClean,
     module: moduleName,
     file: merged,
     isBlueprint: implFile === null,

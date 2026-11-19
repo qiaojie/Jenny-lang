@@ -1,0 +1,10 @@
+// case: E0114-N19
+// spec: surface/02 §1（台账 D197）：`.jn` 重述 `.jni` 的结构体但字段 `n` 类型不同（`i64` vs `bool`），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+struct S { pub n: bool }
+pub fn id(s: S) -> S { return s }

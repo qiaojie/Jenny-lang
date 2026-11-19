@@ -1,0 +1,9 @@
+// case: E0114-N17
+// spec: surface/02 §1（台账 D194）：两侧都写了可见性但不同（`.jni` 为 `pkg`，`.jn` 为 `pub`），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+pub fn g(a: i64) -> i64 { return a }

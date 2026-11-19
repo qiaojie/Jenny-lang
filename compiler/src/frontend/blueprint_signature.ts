@@ -1,36 +1,62 @@
 // ============================================================================
-// frontend/blueprint_signature —— 配对的 .jni 声明与 .jn 实现的签名一致性（E0114，台账 D178；surface/02 §1）
+// frontend/blueprint_signature —— 配对的 .jni 声明与 .jn 实现的一致性检查（E0114 / E0115，台账 D178、D194～D199；surface/02 §1）
 //
-// 这是“配对签名是否一致”的**唯一定义处**。配对装载点（`module/package.ts` 的 `parsePairedModule`，单文件 `check` 与包装载都经它：
-// `frontendRun` 先 `loadPackage(file)`）调用本模块，不在别处各写一份。
+// 这是“配对声明与签名是否一致”的**唯一定义处**。调用点在名字解析与 `stampPackage` 之后的 `sema/check.ts`：
+// 单文件 `check`、多模块包装载与内存差分单元（`corpus.ts`）都经它，不在别处各写一份。
 //
-// 比较的成分（用户 2026-11-18 裁定，全部都比）：函数名（配对键）；类型形参与常量形参（个数、顺序、约束）；接收者模态；
-// 形参个数与顺序，以及每个形参的名字、模态、类型；返回类型；错误域 `! E`。形参名必须一致，因为 .jni 的 requires / ensures 按名字引用形参，
-// 契约要织入 .jn 的入口与出口。类型按**展开别名后的身份**比较，模态必须完全相同。
-//
-// 配对口径与 E0104 一致：自由函数按名字、impl 方法按 `implEntityKey`（完整目标模式，impl 形参按位置归一）加名字；trait 里的方法不参与。
-// 位置对应：impl 形参、方法的类型形参都按位置归一，改名不算不一致。
-// 局限：别名只认这一对文件里声明的 `type`（跨模块导入的别名在这里不可见，两侧写法不同会按不一致报）。
+// 检查内容（2026-11-18、2026-11-19 用户裁定）：
+//   1. 函数 / 方法签名（E0114）：函数名；类型形参与常量形参（个数、顺序、约束）；接收者模态；
+//      形参个数、顺序与每个形参的名字、模态、类型；返回类型；错误域 `! E`。
+//      类型按**展开别名（含跨模块导入别名）后解析到的类型身份（`declKey`）**比较；类型形参与 impl 形参按位置归一。
+//   2. 属性（D195，E0114）：`.jn` 可以省略，自动沿用 `.jni`；两侧都写须一致；`.jni` 未写而 `.jn` 新增报 E0114。
+//   3. 可见性（D194，E0114）：`.jn` 可以省略，以 `.jni` 为准；两侧都写须一致。
+//   4. 类型体（D196、D197，E0114）：`.jn` 可以重述 `.jni` 已声明的 `struct` / `enum` / `error`，但须完全一致（按类型身份口径）。
+//   5. 未在蓝图声明的 `pub` 项（D198，E0115）：`.jn` 中的 `pub` 函数、方法、类型、常量、静态变量须已在 `.jni` 声明；私有项不报。
 // ============================================================================
 
-import { NON_CHILD_KEYS } from "../core/ast.ts";
-import { printType } from "./ast_printer.ts";
-import type { SourceSpan } from "./span.ts";
+import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
 import type {
-  ErrorSpec, FnDecl, ImplDecl, ModuleFile, Param, TopDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
-} from "./surface_ast.ts";
-import { implEntityKey } from "./surface_ast.ts";
+  Attribute,
+  EnumDecl,
+  ErrorDecl,
+  ErrorSpec,
+  FieldDecl,
+  FnDecl,
+  ImplDecl,
+  ModuleFile,
+  Param,
+  StructDecl,
+  TopDecl,
+  TypeAliasDecl,
+  TypeExpr,
+  TypeName,
+  TypeParam,
+  VariantDecl,
+} from "../core/ast.ts";
+import { printType } from "./ast_printer.ts";
+import { E0114, E0115 } from "./forbid.ts";
+import type { SourceSpan } from "./span.ts";
 
 export interface SigMismatch {
-  /** 落点：.jn 实现的函数声明 */
+  readonly code: typeof E0114 | typeof E0115;
+  /** 落点：.jn 实现侧对应的声明 */
   readonly span: SourceSpan;
   readonly message: string;
+  readonly fixRecipe: string;
+}
+
+export const FIX_E0114 = "让 .jn 的声明、签名、属性、可见性与类型体与 .jni 逐成分一致（属性与可见性可在 .jn 省略以沿用 .jni）；要改声明，两边一起改。";
+export const FIX_E0115 = "在配对的 .jni 蓝图中声明这个 pub 项，或去掉 .jn 中的 pub 修饰使其成为模块内私有项。";
+
+interface AliasIndex {
+  readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
+  readonly byName: ReadonlyMap<string, TypeAliasDecl>;
 }
 
 interface Env {
   /** 名字 → 规范化后的写法（impl 形参 / 方法类型形参 / 别名形参的位置归一或实参代入） */
   readonly bind: ReadonlyMap<string, string>;
-  readonly aliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly aliases: AliasIndex;
 }
 
 function serAny(x: unknown, env: Env): string {
@@ -42,7 +68,7 @@ function serAny(x: unknown, env: Env): string {
   return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${serAny(o[k], env)}`).join(",")}}`;
 }
 
-/** 类型的规范写法：展开别名、形参按位置归一；两侧规范写法相同即“同一个类型” */
+/** 类型的规范身份串：展开别名（含跨模块 `declKey` 别名）、形参按位置归一、按 `declKey` 区分同名异源类型 */
 function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): string {
   switch (t.kind) {
     case "TypeName": {
@@ -52,11 +78,18 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
         const b = env.bind.get(t.path[0]!);
         if (b !== undefined) return b;
       }
-      const alias = single ? env.aliases.get(t.path[0]!) : undefined;
-      if (alias !== undefined && !seen.has(t.path[0]!) && alias.targets.length === 1 && alias.typeParams.length === args.length) {
+      const idKey = t.declKey;
+      const alias =
+        (idKey !== undefined ? env.aliases.byKey.get(idKey) : undefined) ??
+        (single && idKey === undefined ? env.aliases.byName.get(t.path[0]!) : undefined);
+      const seenKey = idKey ?? (single ? t.path[0]! : t.path.join("."));
+      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === args.length) {
         const bind = new Map<string, string>();
         alias.typeParams.forEach((tp, i) => bind.set(tp.name, ser(args[i]!, env, seen)));
-        return ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, t.path[0]!]));
+        return ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, seenKey]));
+      }
+      if (idKey !== undefined) {
+        return args.length === 0 ? `@${idKey}` : `@${idKey}<${args.map((x) => ser(x, env, seen)).join(",")}>`;
       }
       return t.path.map((s, i) => {
         const a = t.segArgs[i] ?? [];
@@ -99,6 +132,34 @@ function printErr(e: ErrorSpec | null): string {
 const printRet = (f: FnDecl): string => (f.ret === null ? "void" : printType(f.ret.type));
 const paramMode = (p: Param): string => (p.mode === null ? "只读" : p.mode);
 
+function buildAliases(bp: ModuleFile, im: ModuleFile, allModules: readonly ModuleFile[]): AliasIndex {
+  const byKey = new Map<string, TypeAliasDecl>();
+  const byName = new Map<string, TypeAliasDecl>();
+  for (const f of [...allModules, bp, im]) {
+    const mk = moduleKeyOf(f);
+    for (const it of f.items) {
+      if (it.kind === "TypeAliasDecl") {
+        byKey.set(declKeyOf(mk, it.name), it);
+      }
+    }
+  }
+  for (const f of [bp, im]) {
+    for (const it of f.items) {
+      if (it.kind === "TypeAliasDecl") byName.set(it.name, it);
+    }
+  }
+  return { byKey, byName };
+}
+
+/** impl 实体的规范配对键：按解析后的类型身份 + 展开别名序列化，impl 形参按位置归一 */
+function implKeyOf(d: ImplDecl, aliases: AliasIndex): string {
+  const bind = new Map<string, string>();
+  d.typeParams.forEach((tp, i) => bind.set(tp.name, `?${i}`));
+  const env: Env = { bind, aliases };
+  if (d.forType !== null) return `${ser(d.target, env)}|${ser(d.forType, env)}`;
+  return `|${ser(d.target, env)}`;
+}
+
 interface FnEntry {
   readonly fn: FnDecl;
   /** impl 实体键（自由函数为 null）；impl 形参名按位置 */
@@ -107,29 +168,23 @@ interface FnEntry {
   readonly implLabel: string | null;
 }
 
-function collect(file: ModuleFile): Map<string, FnEntry> {
+function collectFns(file: ModuleFile, aliases: AliasIndex): Map<string, FnEntry> {
   const out = new Map<string, FnEntry>();
   for (const it of file.items as readonly TopDecl[]) {
     if (it.kind === "FnDecl") out.set(it.name, { fn: it, implKey: null, implTps: [], implLabel: null });
     else if (it.kind === "ImplDecl") {
-      const key = implEntityKey(it as ImplDecl);
-      const label = printType((it as ImplDecl).forType ?? (it as ImplDecl).target);
-      for (const m of (it as ImplDecl).members) {
-        if (m.kind === "FnDecl") out.set(`${key}.${m.name}`, { fn: m, implKey: key, implTps: (it as ImplDecl).typeParams, implLabel: label });
+      const key = implKeyOf(it, aliases);
+      const label = printType(it.forType ?? it.target);
+      for (const m of it.members) {
+        if (m.kind === "FnDecl") out.set(`${key}.${m.name}`, { fn: m, implKey: key, implTps: it.typeParams, implLabel: label });
       }
     }
   }
   return out;
 }
 
-function aliasesOf(...files: readonly ModuleFile[]): Map<string, TypeAliasDecl> {
-  const m = new Map<string, TypeAliasDecl>();
-  for (const f of files) for (const it of f.items) if (it.kind === "TypeAliasDecl") m.set(it.name, it);
-  return m;
-}
-
 /** 两侧的类型形参各自按位置归一：impl 形参 `?i`、方法类型形参 `!j` */
-function envOf(e: FnEntry, aliases: ReadonlyMap<string, TypeAliasDecl>): Env {
+function envOf(e: FnEntry, aliases: AliasIndex): Env {
   const bind = new Map<string, string>();
   e.implTps.forEach((tp, i) => bind.set(tp.name, `?${i}`));
   e.fn.typeParams.forEach((tp, j) => bind.set(tp.name, `!${j}`));
@@ -143,11 +198,51 @@ function tpKey(tp: TypeParam, env: Env): string {
   return `${bounds}${unions !== "" ? `:${unions}` : ""}`;
 }
 
+function attrText(a: Attribute): string {
+  if (!a.hasParens && a.args.length === 0) return `@${a.name}`;
+  const args = a.args.map((x) => (x.key !== undefined ? `${x.key}=${x.text}` : x.text)).join(", ");
+  return `@${a.name}(${args})`;
+}
+
+function attrMap(attrs: readonly Attribute[] | undefined): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const a of attrs ?? []) {
+    const list = m.get(a.name) ?? [];
+    list.push(attrText(a));
+    m.set(a.name, list);
+  }
+  for (const list of m.values()) list.sort();
+  return m;
+}
+
+/** 属性差异（D195）：`.jn` 可以省略（自动沿用 `.jni`）；写了的属性必须在 `.jni` 存在且参数相同，`.jn` 不能新增 `.jni` 没有的属性 */
+function attrDiffs(bpAttrs: readonly Attribute[] | undefined, imAttrs: readonly Attribute[] | undefined): string[] {
+  const out: string[] = [];
+  const imMap = attrMap(imAttrs);
+  if (imMap.size === 0) return out;
+  const bpMap = attrMap(bpAttrs);
+  for (const [name, imVals] of imMap) {
+    const bpVals = bpMap.get(name);
+    if (bpVals === undefined) {
+      out.push(`属性 \`${imVals.join(" ")}\`：.jni 未声明，.jn 不得新增`);
+    } else if (bpVals.join("|") !== imVals.join("|")) {
+      out.push(`属性 \`@${name}\`：.jni \`${bpVals.join(" ")}\`，.jn \`${imVals.join(" ")}\``);
+    }
+  }
+  return out;
+}
+
 /** 一对同键函数的差异清单（空 = 一致） */
-function diffs(bp: FnEntry, im: FnEntry, aliases: ReadonlyMap<string, TypeAliasDecl>): string[] {
+function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex): string[] {
   const out: string[] = [];
   const be = envOf(bp, aliases), ie = envOf(im, aliases);
   const bf = bp.fn, mf = im.fn;
+  // 可见性（D194）：.jn 可以省略以沿用 .jni；两侧都写须一致
+  if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) {
+    out.push(`可见性：.jni \`${bf.vis}\`，.jn \`${mf.vis}\``);
+  }
+  // 属性（D195）：.jn 可以省略以沿用 .jni；写了须与 .jni 一致且不得新增
+  out.push(...attrDiffs(bf.attrs, mf.attrs));
   // 类型形参与常量形参：个数、顺序、约束
   if (bf.typeParams.length !== mf.typeParams.length) {
     out.push(`类型形参 / 常量形参个数：.jni ${bf.typeParams.length} 个，.jn ${mf.typeParams.length} 个`);
@@ -190,27 +285,195 @@ function diffs(bp: FnEntry, im: FnEntry, aliases: ReadonlyMap<string, TypeAliasD
   return out;
 }
 
-/**
- * 蓝图文件（.jni）与实现文件（.jn）里同键函数的签名差异。蓝图一侧只看 pub / pkg 声明（与 E0104 同口径），实现一侧要有函数体。
- * 诊断落在 .jn 实现的函数声明上。
- */
-export function blueprintSignatureMismatches(bp: ModuleFile, im: ModuleFile): SigMismatch[] {
-  const bpFns = collect(bp), imFns = collect(im);
-  const aliases = aliasesOf(bp, im);
-  const out: SigMismatch[] = [];
-  for (const [key, b] of bpFns) {
-    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg") continue;
-    const m = imFns.get(key);
-    if (m === undefined || m.fn.body === null) continue;
-    const ds = diffs(b, m, aliases);
-    if (ds.length === 0) continue;
-    const name = m.implLabel !== null ? `${m.implLabel}.${m.fn.name}` : m.fn.name;
-    out.push({
-      span: m.fn.span,
-      message: `.jn 实现的 \`fn ${name}\` 与 .jni 声明的签名不一致：${ds.join("；")}（surface/02 §1）`,
-    });
+type TypeBodyDecl = StructDecl | EnumDecl | ErrorDecl;
+
+function fieldsOf(s: StructDecl): FieldDecl[] {
+  return s.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
+}
+
+function variantDiffs(bv: VariantDecl, mv: VariantDecl, be: Env, ie: Env): string[] {
+  const out: string[] = [];
+  if (bv.name !== mv.name) {
+    out.push(`变体名：.jni \`${bv.name}\`，.jn \`${mv.name}\``);
+    return out;
+  }
+  const bTuple = bv.tuplePayload, mTuple = mv.tuplePayload;
+  const bRec = bv.recordPayload, mRec = mv.recordPayload;
+  if ((bTuple !== null) !== (mTuple !== null) || (bRec !== null) !== (mRec !== null)) {
+    out.push(`变体 \`${bv.name}\` 的载荷形态不一致`);
+    return out;
+  }
+  if (bTuple !== null && mTuple !== null) {
+    if (bTuple.length !== mTuple.length) {
+      out.push(`变体 \`${bv.name}\` 的载荷个数：.jni ${bTuple.length} 个，.jn ${mTuple.length} 个`);
+    } else {
+      bTuple.forEach((bt, i) => {
+        if (ser(bt, be) !== ser(mTuple[i]!, ie)) {
+          out.push(`变体 \`${bv.name}\` 第 ${i + 1} 个载荷类型：.jni \`${printType(bt)}\`，.jn \`${printType(mTuple[i]!)}\``);
+        }
+      });
+    }
+  }
+  if (bRec !== null && mRec !== null) {
+    if (bRec.length !== mRec.length) {
+      out.push(`变体 \`${bv.name}\` 的字段个数：.jni ${bRec.length} 个，.jn ${mRec.length} 个`);
+    } else {
+      bRec.forEach((bf, i) => {
+        const mf = mRec[i]!;
+        if (bf.name !== mf.name) out.push(`变体 \`${bv.name}\` 第 ${i + 1} 个字段名：.jni \`${bf.name}\`，.jn \`${mf.name}\``);
+        if (ser(bf.type, be) !== ser(mf.type, ie)) out.push(`变体 \`${bv.name}\` 字段 \`${bf.name}\` 的类型：.jni \`${printType(bf.type)}\`，.jn \`${printType(mf.type)}\``);
+      });
+    }
+  }
+  if (bv.message !== null && mv.message !== null && bv.message !== mv.message) {
+    out.push(`变体 \`${bv.name}\` 的文案不一致`);
   }
   return out;
 }
 
-export const FIX_E0114 = "让 .jn 的函数签名与 .jni 的声明逐成分一致（函数名、类型形参与约束、接收者模态、形参名 / 模态 / 类型、返回类型、错误域）；要改签名，两边一起改。";
+/** 重述类型体差异（D196、D197）：`.jn` 重述 `.jni` 的 struct / enum / error 须完全一致 */
+function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex): string[] {
+  const out: string[] = [];
+  if (bp.kind !== im.kind) {
+    out.push(`声明种类：.jni \`${bp.kind}\`，.jn \`${im.kind}\``);
+    return out;
+  }
+  if (bp.vis !== null && im.vis !== null && bp.vis !== im.vis) {
+    out.push(`可见性：.jni \`${bp.vis}\`，.jn \`${im.vis}\``);
+  }
+  const bTps = bp.kind === "ErrorDecl" ? [] : bp.typeParams;
+  const mTps = im.kind === "ErrorDecl" ? [] : im.typeParams;
+  const bBind = new Map<string, string>();
+  const mBind = new Map<string, string>();
+  bTps.forEach((tp, i) => bBind.set(tp.name, `!${i}`));
+  mTps.forEach((tp, i) => mBind.set(tp.name, `!${i}`));
+  const be: Env = { bind: bBind, aliases };
+  const ie: Env = { bind: mBind, aliases };
+  if (bTps.length !== mTps.length) {
+    out.push(`类型形参个数：.jni ${bTps.length} 个，.jn ${mTps.length} 个`);
+  } else {
+    bTps.forEach((tp, i) => {
+      const a = tpKey(tp, be), b = tpKey(mTps[i]!, ie);
+      if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束不一致`);
+    });
+  }
+  if (bp.kind === "StructDecl" && im.kind === "StructDecl") {
+    const bfs = fieldsOf(bp), mfs = fieldsOf(im);
+    if (bfs.length !== mfs.length) {
+      out.push(`字段个数：.jni ${bfs.length} 个，.jn ${mfs.length} 个`);
+    } else {
+      bfs.forEach((bf, i) => {
+        const mf = mfs[i]!;
+        if (bf.name !== mf.name) out.push(`第 ${i + 1} 个字段名：.jni \`${bf.name}\`，.jn \`${mf.name}\``);
+        if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) out.push(`字段 \`${bf.name}\` 的可见性：.jni \`${bf.vis}\`，.jn \`${mf.vis}\``);
+        if (ser(bf.type, be) !== ser(mf.type, ie)) out.push(`字段 \`${bf.name}\` 的类型：.jni \`${printType(bf.type)}\`，.jn \`${printType(mf.type)}\``);
+      });
+    }
+  } else if ((bp.kind === "EnumDecl" && im.kind === "EnumDecl") || (bp.kind === "ErrorDecl" && im.kind === "ErrorDecl")) {
+    const bvs = bp.variants, mvs = im.variants;
+    if (bvs.length !== mvs.length) {
+      out.push(`变体个数：.jni ${bvs.length} 个，.jn ${mvs.length} 个`);
+    } else {
+      bvs.forEach((bv, i) => out.push(...variantDiffs(bv, mvs[i]!, be, ie)));
+    }
+  }
+  return out;
+}
+
+/**
+ * 蓝图文件（.jni）与实现文件（.jn）的配对一致性检查（E0114 / E0115）。
+ * 应在名字解析与 `stampPackage` 之后调用，使 `TypeName.declKey` 与跨模块别名已就绪。
+ */
+export function blueprintSignatureMismatches(
+  bp: ModuleFile,
+  im: ModuleFile,
+  allModules: readonly ModuleFile[] = [],
+): SigMismatch[] {
+  const aliases = buildAliases(bp, im, allModules);
+  const bpFns = collectFns(bp, aliases), imFns = collectFns(im, aliases);
+  const out: SigMismatch[] = [];
+
+  // 1. 同键函数 / 方法签名、属性、可见性（E0114）
+  for (const [key, b] of bpFns) {
+    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg") continue;
+    const m = imFns.get(key);
+    if (m === undefined || m.fn.body === null) continue;
+    const ds = fnDiffs(b, m, aliases);
+    if (ds.length === 0) continue;
+    const name = m.implLabel !== null ? `${m.implLabel}.${m.fn.name}` : m.fn.name;
+    out.push({
+      code: E0114,
+      span: m.fn.span,
+      message: `.jn 实现的 \`fn ${name}\` 与 .jni 声明不一致：${ds.join("；")}（surface/02 §1）`,
+      fixRecipe: FIX_E0114,
+    });
+  }
+
+  // 2. 重述类型体（struct / enum / error，D196、D197，E0114）
+  const bpTypeBodies = new Map<string, TypeBodyDecl>();
+  const bpTopNames = new Set<string>();
+  for (const it of bp.items as readonly TopDecl[]) {
+    if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
+      bpTypeBodies.set(it.name, it);
+      bpTopNames.add(it.name);
+    } else if (it.kind === "TraitDecl" || it.kind === "TypeAliasDecl" || it.kind === "ConstDecl" || it.kind === "StaticDecl" || it.kind === "FnDecl") {
+      bpTopNames.add(it.name);
+    }
+  }
+  for (const it of im.items as readonly TopDecl[]) {
+    if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
+      const b = bpTypeBodies.get(it.name);
+      if (b !== undefined) {
+        const ds = typeBodyDiffs(b, it, aliases);
+        if (ds.length > 0) {
+          out.push({
+            code: E0114,
+            span: it.span,
+            message: `.jn 重述的类型 \`${it.name}\` 与 .jni 声明不一致：${ds.join("；")}（surface/02 §1）`,
+            fixRecipe: FIX_E0114,
+          });
+        }
+      }
+    }
+  }
+
+  // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）
+  for (const it of im.items as readonly TopDecl[]) {
+    if (it.kind === "FnDecl") {
+      if (it.vis === "pub" && !bpFns.has(it.name)) {
+        out.push({
+          code: E0115,
+          span: it.span,
+          message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${it.name}\`（surface/02 §1）`,
+          fixRecipe: FIX_E0115,
+        });
+      }
+    } else if (it.kind === "ImplDecl") {
+      const key = implKeyOf(it, aliases);
+      const label = printType(it.forType ?? it.target);
+      for (const m of it.members) {
+        if (m.kind === "FnDecl" && m.vis === "pub" && !bpFns.has(`${key}.${m.name}`)) {
+          out.push({
+            code: E0115,
+            span: m.span,
+            message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${label}.${m.name}\`（surface/02 §1）`,
+            fixRecipe: FIX_E0115,
+          });
+        }
+      }
+    } else if (
+      (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl" || it.kind === "ConstDecl" || it.kind === "StaticDecl") &&
+      it.vis === "pub" &&
+      !bpTopNames.has(it.name)
+    ) {
+      out.push({
+        code: E0115,
+        span: it.span,
+        message: `.jn 声明了未在 .jni 蓝图出现的 \`pub ${it.name}\`（surface/02 §1）`,
+        fixRecipe: FIX_E0115,
+      });
+    }
+  }
+
+  return out;
+}

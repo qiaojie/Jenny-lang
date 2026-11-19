@@ -1,0 +1,12 @@
+// case: E0115-N3
+// spec: surface/02 §1（台账 D198）：配对模块中 `.jn` 的 `impl` 出现未在 `.jni` 声明的 `pub fn extra_m`，报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+impl S {
+  pub fn get(self) -> i64 { return self.x }
+  pub fn extra_m(self) -> i64 { return self.x + 1 }
+}

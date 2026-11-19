@@ -41,7 +41,30 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
   const scope = scopeForPkg(pkg);
   const unstamped: TypeName[] = [];
   for (let i = 0; i < pkg.modules.length; i++) {
-    unstamped.push(...stampTypes(allMods[i]!, allMods.filter((_, j) => j !== i), scope));
+    const rest = allMods.filter((_, j) => j !== i);
+    // D199：先按 .jni / .jn 各自本文件导入写类型身份（合并 AST 与 .jni/.jn 共享部分 TypeExpr 节点，须在合并 AST 之前写）
+    const m = pkg.modules[i]!;
+    if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
+      const bpCore = coreOf(m.bpFile);
+      const imCore = coreOf(m.implFile);
+      resolveModule(bpCore, [], rest, scope, true);
+      // .jn 侧优先用本文件导入，仅对 .jn 未导入的名字回退到 .jni 的声明与导入（防同名异源导入被 .jni 覆盖）
+      const imImported = new Set<string>();
+      for (const it of imCore.items) {
+        if (it.kind === "ImportDecl") {
+          for (const n of it.names ?? []) imImported.add(n);
+        }
+      }
+      const bpFallback: ModuleFile = {
+        ...bpCore,
+        items: bpCore.items.filter((it) => {
+          if (it.kind !== "ImportDecl" || it.names === null) return true;
+          return !it.names.some((n) => imImported.has(n));
+        }),
+      };
+      resolveModule(imCore, [bpFallback], rest, scope, true);
+    }
+    unstamped.push(...stampTypes(allMods[i]!, rest, scope));
   }
   stamped.set(pkg, unstamped);
   return unstamped;

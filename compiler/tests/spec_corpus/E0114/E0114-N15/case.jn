@@ -1,0 +1,12 @@
+// case: E0114-N15
+// spec: surface/02 §1（台账 D195）：两侧都写了 `@operator` 但算符不同（`.jni` 为 `"+"`，`.jn` 为 `"-"`），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl V {
+  @operator("-")
+  pub fn add(self, o: V) -> V { return V { x: self.x + o.x } }
+}

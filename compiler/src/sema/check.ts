@@ -20,6 +20,7 @@ import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts
 import { checkDeclRules, checkPackageImplOverlap } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
+import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
@@ -155,12 +156,27 @@ export function checkModuleReport(
     }
     // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）
     const byPkg = new Map<string, CoreModuleFile[]>();
+    const allModCores = pkg.modules.map((m) => coreOf(m.file));
     for (const m of pkg.modules) {
       const l = byPkg.get(packageOf(m)) ?? [];
       l.push(coreOf(m.file));
       byPkg.set(packageOf(m), l);
+      // 台账 D199 / D194～D198：配对一致性（E0114 / E0115）在名字解析与 stampPackage 之后按类型身份比较
+      if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
+        for (const mm of blueprintSignatureMismatches(coreOf(m.bpFile), coreOf(m.implFile), allModCores)) {
+          pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
+        }
+      }
     }
     for (const files of byPkg.values()) pkgDiags.push(...checkPackageImplOverlap(files));
+  } else if (coreBps.length > 0 && file.span.file.endsWith(".jn")) {
+    // 无包图（内存单元 / 差分变异体）：同样经同一定义检查配对一致性
+    const bpMerged: CoreModuleFile = coreBps.length === 1
+      ? coreBps[0]!
+      : { ...coreBps[0]!, items: coreBps.flatMap((x) => x.items) };
+    for (const mm of blueprintSignatureMismatches(bpMerged, core, [])) {
+      pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
+    }
   }
   return {
     diagnostics: [

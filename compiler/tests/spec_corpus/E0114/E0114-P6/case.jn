@@ -1,0 +1,17 @@
+// case: E0114-P6
+// spec: surface/02 §1（台账 D195）：`.jni` 声明 `@operator("+")`，`.jn` 省略属性自动沿用 `.jni`，检查通过且 `jrt` 能执行 `a + b` 并断言结果
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+impl V {
+  pub fn add(self, o: V) -> V { return V { x: self.x + o.x } }
+}
+pub fn good() -> i64 {
+  val a: V = V { x: 10 }
+  val b: V = V { x: 32 }
+  val c: V = a + b
+  assert(c.x == 42)
+  return c.x
+}

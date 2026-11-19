@@ -1,0 +1,12 @@
+// case: E0114-N16
+// spec: surface/02 §1（台账 D195）：`.jni` 未写 `@operator`，`.jn` 新增 `@operator("+")`（`.jn` 只能省略，不能新增），报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl V {
+  @operator("+")
+  pub fn add(self, o: V) -> V { return V { x: self.x + o.x } }
+}

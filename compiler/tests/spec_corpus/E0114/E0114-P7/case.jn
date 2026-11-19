@@ -1,0 +1,20 @@
+// case: E0114-P7
+// spec: surface/02 §1（台账 D196、D197）：`.jn` 重述与 `.jni` 完全一致的 `struct` / `enum` / `error` 类型体，不报 E0114 且可运行断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+struct S { pub n: i64 }
+enum E { A(i64), B }
+error Err { Bad(i64) }
+pub fn good() -> i64 {
+  val s: S = S { n: 20 }
+  val e: E = E.A(22)
+  val r: i64 = match e {
+    E.A(k) -> s.n + k
+    E.B -> 0
+  }
+  assert(r == 42)
+  return r
+}

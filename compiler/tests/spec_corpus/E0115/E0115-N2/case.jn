@@ -1,0 +1,10 @@
+// case: E0115-N2
+// spec: surface/02 §1（台账 D198）：配对模块中 `.jn` 出现未在 `.jni` 声明的 `pub struct Extra`，报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+pub struct Extra { pub x: i64 }
+pub fn f() -> i64 { return 1 }

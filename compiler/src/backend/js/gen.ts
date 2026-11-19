@@ -518,7 +518,9 @@ export class JsGen {
             }
             if (m.kind !== "FnDecl") continue;
             if (m.body === null) {
+              const ie = this.implInfoOf(it);
               this.contracts.set(`${owner}.${m.name}`, m);
+              this.contracts.set(`${ie.id}#${m.name}`, m);
               continue;
             }
             let tbl = this.methods.get(owner);
@@ -1124,25 +1126,11 @@ export class JsGen {
   }
 
   /**
-   * impl 块的发射体形参（__td 序前段），与检查器 decl_check 同规则：
-   * `impl<P…>` 显式形参优先；`impl Gb<U>` 形参在目标实参上的，按属主类型形参
-   * 位置取、但改用目标实参上的名字（方法体里可见的是目标实参名 U）。
+   * impl 块的发射体形参（__td 序前段），与检查器 decl_check 同规则（P-24 IT-1(b)，台账 D201）：
+   * 隐式形参已废止，特化 `impl W<i64>` / `impl W<([]u8)?>` 的形参表就是显式声明的 `d.typeParams`（空）。
    */
   private implTypeParamsOf(d: ImplDecl): readonly TypeParam[] {
-    if (d.typeParams.length > 0) return d.typeParams;
-    const owner = implOwner(d);
-    const decl = this.structs.get(owner) ?? this.enums.get(owner);
-    const ownerTps = decl !== undefined && "typeParams" in decl ? decl.typeParams : [];
-    if (ownerTps.length === 0) return [];
-    const tgt = d.forType ?? d.target;
-    const tgtArgs = tgt.kind === "TypeName" ? (tgt.segArgs[tgt.segArgs.length - 1] ?? []) : [];
-    return ownerTps.map((tp, i) => {
-      const a = tgtArgs[i];
-      return a !== undefined && a.kind === "TypeName" && a.path.length === 1
-        && (a.segArgs[0]?.length ?? 0) === 0 && a.path[0] !== undefined
-        ? { ...tp, name: a.path[0] }
-        : tp;
-    });
+    return d.typeParams;
   }
 
   /** 当前 impl 实体上下文中 owner.name 的 FnInfo（发射体名按 impl 实体 tag 唯一） */
@@ -1246,7 +1234,8 @@ export class JsGen {
     this.emit(
       `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, ${js}, ${implArity}, ${dictArity}, ${JSON.stringify(tsCands)}${implMeta});`,
     );
-    const opSym = operatorOf(m, traitMember);
+    const bpContract = (ie !== null ? this.contracts.get(`${ie.id}#${m.name}`) : undefined) ?? this.contracts.get(`${owner}.${m.name}`) ?? null;
+    const opSym = operatorOf(m, traitMember) ?? (bpContract !== null ? operatorOf(bpContract, null) : null);
     if (opSym !== null) {
       const arity = m.params.length;
       const selfMode = self === undefined || self.mode === null ? "read" : self.mode;
@@ -3325,8 +3314,8 @@ export class JsGen {
     st: string,
   ): string[] | null {
     const out: string[] = [];
-    for (let i = 0; i < args.length; i++) {
-      const allowed = tps[i] !== undefined ? this.allowedMethodsForTypeParam(tps[i]) : null;
+    for (let i = 0; i < tps.length; i++) {
+      const allowed = this.allowedMethodsForTypeParam(tps[i]!);
       const c = this.dictCode(args[i]!, allowed, st);
       if (c === null) return null;
       out.push(c);
@@ -3557,14 +3546,14 @@ export class JsGen {
         // R5-B3：静态解析出的泛型关联函数直接调 M_ 发射体（注解建字典）
         const directS = this.emitGenericMethodCall(c, e, null, args, st, want, owner);
         if (directS !== null) return directS;
-        // R7-B2/R7-B5：关联函数前导字典（callInst 的 impl+方法层全序；Vec.new 等内建构造取 ctorInst）
+        // R7-B2/R7-B5：关联函数前导字典（callInst 的 impl+方法层全序；Vec.new 等无 impl 实体的内建构造取 ctorInst）
         const dd = this.callLead(e, st);
-        const cd = dd ?? this.ctorDicts(e, st);
         const statNote = e.inst?.call ?? null;
         const statInfos = this.methods.get(owner)?.get(c.name);
         const statInfo = statNote?.implId !== undefined
           ? statInfos?.find((i) => i.implId === statNote.implId)
           : statInfos?.length === 1 ? statInfos[0] : undefined;
+        const cd = dd ?? (statInfo === undefined ? this.ctorDicts(e, st) : null);
         const needsDicts = statInfo !== undefined && (statInfo.decl.typeParams.length > 0
           || (statInfo.implDecl !== undefined && this.implTypeParamsOf(statInfo.implDecl).length > 0));
         const idArg = statNote?.implId !== undefined ? `, ${JSON.stringify(statNote.implId)}` : "";

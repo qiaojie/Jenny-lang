@@ -1,0 +1,14 @@
+// case: E0115-P1
+// spec: surface/02 §1（台账 D198）：配对模块中 `.jn` 定义私有辅助函数与私有结构体（不带 `pub`），不报 E0115 且可正常运行断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+struct Helper { v: i64 }
+fn help(h: Helper) -> i64 { return h.v * 2 }
+pub fn good() -> i64 {
+  val r: i64 = help(Helper { v: 21 })
+  assert(r == 42)
+  return r
+}

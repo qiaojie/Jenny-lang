@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+import case.a.{AliasInt}
+
+pub fn f(x: AliasInt) -> i64
+pub fn good() -> i64
+```

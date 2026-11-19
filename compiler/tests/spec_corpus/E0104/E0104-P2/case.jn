@@ -1,5 +1,5 @@
 // case: E0104-P2
-// spec: surface/02 §1（台账 D94，P-27 附录 C #10 = B）：两块相邻的特化 impl W<([]u8)?> 与 W<[](u8?)> 各自配对、各自实现，.jn 的实现与 .jni 的声明一一对上，不报 E0104。good 里不调用特化方法：配对形态下 .jni 泛型结构体上的特化 impl 方法在 jrt 里 illtyped（“impl 形参 T 无字典来源”，impl W<i64> 同样复现，与可空无关，台账 D201），所以这里只断言配对检查干净、值可构造
+// spec: surface/02 §1（台账 D94，P-27 附录 C #10 = B；台账 D201）：两块相邻的特化 impl W<([]u8)?> 与 W<[](u8?)> 各自配对、各自实现，.jn 的实现与 .jni 的声明一一对上，不报 E0104；配对形态调用特化方法在 jrt 中正常执行并断言具体值
 // expect: -
 // mode: run
 // milestone: M5
@@ -13,4 +13,8 @@ impl W<[](u8?)> {
 }
 pub fn good() {
   val a: W<([]u8)?> = W { v: null }
+  assert(a.f() == 42)
+  val arr: [1](u8?) = [null]
+  val b: W<[](u8?)> = W { v: arr.as_slice() }
+  assert(b.h() == 7)
 }

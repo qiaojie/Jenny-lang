@@ -10,7 +10,6 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
-import { blueprintSignatureMismatches } from "../../frontend/blueprint_signature.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
 import { loadPackage } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
@@ -152,10 +151,6 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
       const implAsts = f.segs.map((s) => s.ast);
       for (const d of checkMissingImpls(paired, implAsts)) codes.push(d.code);
       for (const a of implAsts) for (const d of checkMissingEnsures(a, paired)) codes.push(d.code);
-      // 台账 D178：配对签名一致性（E0114）。磁盘单元经上面的 loadPackage → parsePairedModule 已报；内存单元（变异体）没有磁盘路径、不装载包，
-      // 这里直接调同一个定义（frontend/blueprint_signature.ts），与 jenny check 的结论一致——否则只改 .jn 签名的变异体会被记成“检查器接受、jrt illtyped”的假健全性缺陷
-      const merged = (xs: readonly ModuleFile[]): ModuleFile => ({ ...xs[0]!, items: xs.flatMap((x) => x.items) });
-      if (blueprintSignatureMismatches(merged(paired), merged(implAsts)).length > 0) codes.push("E0114");
     }
   }
   const errors = codes.filter((c) => !isWarningCode(c) && !blocksSema(c));

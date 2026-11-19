@@ -1,0 +1,10 @@
+// case: E0114-N18
+// spec: surface/02 §1（台账 D196）：`.jn` 重述 `.jni` 的枚举体但多出一个变体 `C`，报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+enum E { A, B, C }
+pub fn f(e: E) -> i64 { return 1 }

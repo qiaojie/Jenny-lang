@@ -1,0 +1,11 @@
+// case: E0114-N14
+// spec: surface/02 §1（台账 D199）：两侧分别导入不同模块的同名类型（.jni 导入 case.a.Foo，.jn 导入 case.b.Foo），按解析后类型身份判定不一致，报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+import case.b.{Foo}
+
+pub fn f(x: Foo) -> i64 { return x.x }
