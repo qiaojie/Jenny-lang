@@ -1,0 +1,14 @@
+// case: r4_02_single_alias_chain (正例，mode: run)
+// 规则 4（推荐 4A）：单成员约束别名指向另一约束别名 type Key = EH
+type EH = Eq + Hash
+type Key = EH
+
+fn same_key<T: Key>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn good() -> i64 {
+  assert(same_key(10, 10))
+  assert(!same_key(10, 11))
+  return 1
+}

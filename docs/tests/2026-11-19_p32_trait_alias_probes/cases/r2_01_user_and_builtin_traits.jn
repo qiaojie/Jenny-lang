@@ -1,0 +1,33 @@
+// case: r2_01_user_and_builtin_traits (正例，mode: run)
+// 规则 2：用户 trait + 内建协议 trait（Eq + Hash）组合
+trait Measurable {
+  fn measure(self) -> i64
+}
+
+type KeyedMeasure = Measurable + Eq + Hash
+
+struct Meter {
+  v: i64,
+}
+
+impl Measurable for Meter {
+  fn measure(self) -> i64 {
+    return self.v * 2
+  }
+}
+
+fn score<T: KeyedMeasure>(a: T, b: T) -> i64 {
+  if a == b && a.hash() == b.hash() {
+    return a.measure()
+  }
+  return 0
+}
+
+fn good() -> i64 {
+  val m1: Meter = Meter { v: 5 }
+  val m2: Meter = Meter { v: 5 }
+  val m3: Meter = Meter { v: 6 }
+  assert(score(m1, m2) == 10)
+  assert(score(m1, m3) == 0)
+  return score(m1, m2)
+}

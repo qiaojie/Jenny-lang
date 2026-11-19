@@ -1,0 +1,6 @@
+// case: r5_01_generic_bound_alias_neg (反例)
+// 规则 5（推荐 5A）：约束别名不允许带类型形参 → 落地后 E0343
+trait Tag<U> { fn tag(self) -> U }
+
+type BadPlus<T> = Eq + Hash
+type BadSingle<T> = Tag<T>

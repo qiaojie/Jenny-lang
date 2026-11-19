@@ -1,0 +1,11 @@
+// case: r4_04_single_trait_dyn_impl_neg (反例)
+// 规则 4：单成员约束别名 type E = Eq 用在 dyn 与 impl → 落地后 E0343 + E0511
+type E = Eq
+
+struct S { v: i64 }
+
+fn bad_dyn(x: dyn E) -> i64 { return 0 }
+
+impl E for S {
+  fn eq(self, other: S) -> bool { return self.v == other.v }
+}

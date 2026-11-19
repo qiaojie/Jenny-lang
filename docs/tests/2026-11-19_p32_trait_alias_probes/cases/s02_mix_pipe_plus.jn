@@ -1,0 +1,5 @@
+// case: s02_mix_pipe_plus (反例)
+// 同一条 type 别名混写 | 与 +（i32 | i64 + Hash）→ 落地后 E0105
+type Mix1 = i32 | i64 + Hash
+
+fn f<T: Mix1>(x: T) -> i64 { return 1 }

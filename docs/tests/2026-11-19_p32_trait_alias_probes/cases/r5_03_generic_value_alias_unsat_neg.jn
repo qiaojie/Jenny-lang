@@ -1,0 +1,9 @@
+// case: r5_03_generic_value_alias_unsat_neg (反例)
+// 规则 5 对照：泛型值类型别名 Pair<T: EH> 以不满足 EH 的 f64 实例化 → E0515
+type EH = Eq + Hash
+type Pair<T: EH> = (T, T)
+
+fn bad() -> i64 {
+  val p: Pair<f64> = (1.0, 2.0)
+  return 0
+}

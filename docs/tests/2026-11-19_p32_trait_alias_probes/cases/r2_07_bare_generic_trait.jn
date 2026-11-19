@@ -1,0 +1,9 @@
+// case: r2_07_bare_generic_trait (反例)
+// 规则 2：未给实参的裸泛型 trait 参与约束别名 → 落地后 E0346
+trait Tag<U> {
+  fn tag(self) -> U
+}
+
+type BadBare = Tag + Eq
+
+fn f<T: BadBare>(x: T) -> i64 { return 1 }

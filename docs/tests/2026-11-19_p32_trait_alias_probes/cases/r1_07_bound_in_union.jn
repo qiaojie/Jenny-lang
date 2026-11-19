@@ -1,0 +1,6 @@
+// case: r1_07_bound_in_union (反例)
+// 规则 1：约束别名或 trait 出现在 | 并集中 → 落地后 E0343
+type EH = Eq + Hash
+type BadUnion = EH | i64
+
+fn f<T: EH | i64>(x: T) -> i64 { return 1 }

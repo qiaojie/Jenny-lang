@@ -1,0 +1,4 @@
+// case: r6_01_empty_at_decl (反例)
+// 规则 6：约束别名声明处展开交集为空集（SignedInt + UnsignedInt、Float + Eq）→ 落地后 E0515
+type Empty1 = SignedInt + UnsignedInt
+type Empty2 = Float + Eq

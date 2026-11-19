@@ -1,0 +1,16 @@
+// case: r3_01_value_positions (反例)
+// 规则 3：约束别名用于值类型位置（参数、返回、字段、val、Vec<EH>）→ 落地后 E0343
+type EH = Eq + Hash
+
+struct Holder {
+  k: EH,
+}
+
+fn bad_param(x: EH) -> i64 {
+  return 0
+}
+
+fn bad_ret() -> EH {
+  val v: Vec<EH> = Vec.new()
+  return 1
+}

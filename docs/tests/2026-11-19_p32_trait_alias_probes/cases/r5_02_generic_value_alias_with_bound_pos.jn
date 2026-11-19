@@ -1,0 +1,10 @@
+// case: r5_02_generic_value_alias_with_bound_pos (正例，mode: run)
+// 规则 5 对照：普通泛型值类型别名可带受约束别名约束的类型形参 type Pair<T: EH> = (T, T)
+type EH = Eq + Hash
+type Pair<T: EH> = (T, T)
+
+fn good() -> i64 {
+  val p: Pair<i64> = (3, 4)
+  assert(p == (3, 4))
+  return 1
+}

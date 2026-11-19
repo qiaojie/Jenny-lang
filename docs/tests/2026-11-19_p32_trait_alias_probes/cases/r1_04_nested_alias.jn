@@ -1,0 +1,22 @@
+// case: r1_04_nested_alias (正例，mode: run)
+// 规则 1：别名套别名逐层展开 + 幂等去重
+type EH = Eq + Hash
+type EHO = EH + Ord
+type Dup = EHO + Eq
+
+fn cmp_and_hash<T: Dup>(a: T, b: T) -> i64 {
+  if a == b && a.hash() == b.hash() {
+    return 0
+  }
+  if a < b {
+    return -1
+  }
+  return 1
+}
+
+fn good() -> i64 {
+  assert(cmp_and_hash(5, 5) == 0)
+  assert(cmp_and_hash(2, 9) == -1)
+  assert(cmp_and_hash(9, 2) == 1)
+  return 1
+}

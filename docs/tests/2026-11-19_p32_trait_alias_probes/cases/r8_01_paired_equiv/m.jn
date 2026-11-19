@@ -1,0 +1,16 @@
+// case: r8_01_paired_equiv (正例，mode: run)
+// 规则 8（推荐 8A）：配对重述按展开后约束集合比较——顺序不同（Hash + Eq vs Eq + Hash）、
+// 函数签名一侧写别名一侧写展开形（<T: EH> vs <T: Eq + Hash>）均一致
+module m
+
+type EH = Hash + Eq
+
+pub fn check<T: Eq + Hash>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn good() -> i64 {
+  assert(check(5, 5))
+  assert(!check(5, 6))
+  return 1
+}

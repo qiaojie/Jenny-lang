@@ -68,3 +68,19 @@
 2. 台账 `D221` 的状态补记“提案 `P-32` 初稿已完成，待独立评审”。
 3. 提交带 `[antigravity]` 前缀和 `Agent: antigravity`、`Task: T-20261119-d221-trait-bound-alias-proposal` 标记，不推送。
 4. 状态写到“初稿完成，待独立评审”。日志、交接汇总、台账三样都更新后再报完成。
+
+---
+
+## 完成情况汇总
+
+- **状态**：**初稿完成，待独立评审**（`antigravity`，2026-11-19）
+- **分支与起点**：分支 `P32`，起点提交 `678b1b3b`（未碰 `P31-1` 分支及 `compiler/`、`library/`、现行规范卷、语料、生成物）
+- **交付物**：
+  1. 提案 [`docs/design/specs/proposal/trait_bound_alias_proposal.md`](../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32 v1`），已登记到 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 总表（总数 32 份）；
+  2. 探针目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../tests/2026-11-19_p32_trait_alias_probes/README.md)（52 个探针、`run_probes.mjs`、基线实测 `results_current.txt` 与复现说明）；
+  3. 任务日志 [`docs/log/tasks/T-20261119-d221-trait-bound-alias-proposal.md`](../log/tasks/T-20261119-d221-trait-bound-alias-proposal.md)；
+  4. 台账 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) `D221` 已更新为“提案 `P-32` 初稿已完成，待独立评审”。
+- **要点**：
+  - 语法首选扩充 `TypeAliasDecl`（`type EH = Eq + Hash`、`type IntHash = Int + Hash`），对比 `trait EH = ...`，推荐禁止同条混写 `|` 与 `+`（针对性 `E0105`），保持 142 产生式 / 49 关键字不变；
+  - 语义 9 条与正反例表逐条覆齐（含 `mode: run` 断言值正例、跨模块同名异源与配对 `.jni`/`.jn` 探针），优先复用 `E0342`/`E0343`/`E0504`/`E0511`/`E0515`/`E0339`/`E0346`/`E0114`/`E0115`，不新增诊断码；
+  - 实测基线检出 `D220` 在值位/`dyn`/`impl` 零诊断漏放（`r4_03`/`r4_04`）、`AssocTypeDecl` 约束未检（`c03`）、泛型 trait `sigCompat` 未代入形参（`c04`）与裸 trait 值位漏报（`c07`），连同全部 10 项待裁定项一并呈报评审与用户拍板。

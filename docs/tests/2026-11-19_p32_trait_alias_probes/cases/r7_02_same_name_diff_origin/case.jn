@@ -1,0 +1,24 @@
+// case: r7_02_same_name_diff_origin (反例)
+// 规则 7：跨模块同名异源约束别名 a.B vs b.B——S 只实现 a.Foo，传入 <T: b.B> 须报 E0515
+module case
+import case.a
+import case.b
+
+struct S {
+  v: i64,
+}
+
+impl a.Foo for S {
+  fn f(self) -> i64 {
+    return self.v
+  }
+}
+
+fn need_b<T: b.B>(x: T) -> i64 {
+  return x.f()
+}
+
+fn bad() -> i64 {
+  val s: S = S { v: 1 }
+  return need_b(s)
+}

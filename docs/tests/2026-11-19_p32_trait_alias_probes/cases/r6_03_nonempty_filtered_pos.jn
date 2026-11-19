@@ -1,0 +1,18 @@
+// case: r6_03_nonempty_filtered_pos (正例，mode: run)
+// 规则 6：Numeric + Ord 过滤掉 f32/f64 后剩 8 个整数，非空合法
+type OrdNum = Numeric + Ord
+
+fn max2<T: OrdNum>(a: T, b: T) -> T {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+fn good() -> i64 {
+  assert(max2(3, 7) == 7)
+  val x: u8 = 9
+  val y: u8 = 4
+  assert(max2(x, y) == 9)
+  return max2(3, 7)
+}
