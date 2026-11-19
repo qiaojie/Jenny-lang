@@ -1,0 +1,6 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D217 留出：求不出值的常量实参在 sizeof 与类型身份处一致拒绝
+fn good() -> i64 {
+  val x: Gn<(1 / 0)> = Gn<(1 / 0)> { d: [] }
+  return 1
+}

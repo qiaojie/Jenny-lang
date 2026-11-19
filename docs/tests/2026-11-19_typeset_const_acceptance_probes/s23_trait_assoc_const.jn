@@ -1,0 +1,10 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D217 留出：trait 上的关联常量当常量实参，要么求出正确值，要么一致拒绝
+trait HasN { const N: i64 }
+struct S { x: i64 }
+impl HasN for S { const N: i64 = 3 }
+fn good() -> i64 {
+  assert(sizeof<Gn<S.N>>() == 3)
+  assert(typeid<Gn<S.N>>() == typeid<Gn<3>>())
+  return 1
+}

@@ -1,0 +1,14 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D217 留出：关联常量引用模块常量与另一个关联常量
+const K: i64 = 3
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = K + 1
+  pub const B: i64 = Lim.A * 2
+}
+fn good() -> i64 {
+  assert(sizeof<Gn<Lim.A>>() == 4)
+  assert(sizeof<Gn<Lim.B>>() == 8)
+  assert(typeid<Gn<Lim.B>>() == typeid<Gn<8>>())
+  return 1
+}

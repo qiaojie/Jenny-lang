@@ -1,0 +1,11 @@
+// D217 对照：同样的关联常量链，不当常量实参，只当值用
+const K: i64 = 3
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = K + 1
+  pub const B: i64 = Lim.A * 2
+}
+fn good() -> i64 {
+  assert(Lim.B == 8)
+  return 1
+}

@@ -1,0 +1,8 @@
+// D217 留出：依赖模块的关联常量，只看 typeid
+module case
+import case.a.{Gn, Lim}
+fn good() -> i64 {
+  assert(typeid<Gn<Lim.A>>() == typeid<Gn<4>>())
+  assert(typeid<Gn<Lim.A>>() != typeid<Gn<Lim.B>>())
+  return 1
+}

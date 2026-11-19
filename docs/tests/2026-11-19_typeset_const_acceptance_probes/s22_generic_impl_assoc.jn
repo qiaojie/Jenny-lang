@@ -1,0 +1,9 @@
+struct Gn<const N: i64> { d: [N]u8 }
+// D217 留出：泛型 impl 上的关联常量当常量实参，要么求出正确值，要么一致拒绝
+struct W<T> { v: T }
+impl<T> W<T> { pub const C: i64 = 5 }
+fn good() -> i64 {
+  assert(sizeof<Gn<W<i64>.C>>() == 5)
+  assert(typeid<Gn<W<i64>.C>>() == typeid<Gn<5>>())
+  return 1
+}

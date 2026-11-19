@@ -1,0 +1,7 @@
+// D217 留出：依赖模块的两个关联常量（4 与 9），typeid 不应相同
+module case
+import case.a.{Gn, Lim}
+fn good() -> i64 {
+  assert(typeid<Gn<Lim.A>>() != typeid<Gn<Lim.B>>())
+  return 1
+}

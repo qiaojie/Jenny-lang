@@ -1,0 +1,7 @@
+// D217 留出：依赖模块的关联常量，Gn<Lim.A>（4）与 Gn<4> 应同型
+module case
+import case.a.{Gn, Lim}
+fn good() -> i64 {
+  val x: Gn<4> = Gn<Lim.A> { d: [0, 0, 0, 0] }
+  return 1
+}
