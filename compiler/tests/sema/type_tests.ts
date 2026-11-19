@@ -207,14 +207,16 @@ fn f(v: Vec<i64>, s: str, opt: i64?) {
   val a = v.get(0)
   val b = v.get_opt(2)
   val c = opt?
-  val d = s[0]
+  val d = s[0..1]
+  val e = v[0]
 }
 `);
   const ts = bindTypes(m, "f");
   assert.equal(tyStr(ts.get("a") ?? null), "i64");
   assert.equal(tyStr(ts.get("b") ?? null), "i64?");
   assert.equal(tyStr(ts.get("c") ?? null), "i64");
-  assert.equal(tyStr(ts.get("d") ?? null), "char");
+  assert.equal(tyStr(ts.get("d") ?? null), "str");
+  assert.equal(tyStr(ts.get("e") ?? null), "i64");
 });
 
 // --------------------------------------------------------------------------

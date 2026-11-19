@@ -1,4 +1,5 @@
 // decl_check/synth.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+import { lookupBuiltinOp } from "../../sema/builtin_index.ts";
 import {
   type Block,
   type Expr,
@@ -33,7 +34,8 @@ import {
   substTypeParams,
   scalarOf,
   BINARY_ARITH_BIT_OPS,
-  builtinLacksBinaryOp,
+  builtinLacksOperator,
+  BUILTIN_HOSTS,
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { expandTypeAlias, effect, diag, hostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
@@ -396,9 +398,9 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (r.k === "declBad") return OPAQUE;
         if (r.k === "missing") return null;
       }
-      // 台账 D204：左操作数是内建不开放该算符的类型（guard `borrow T`、`Vec`、元组、`T?` 等，`builtinLacksBinaryOp`）时，checkRules 已按同一判定报过一次 E0339（唯一报点），
+      // 台账 D204：左操作数是内建不开放该算符的类型（guard `borrow T`、`Vec`、元组、`T?` 等，`builtinLacksOperator`）时，checkRules 已按同一判定报过一次 E0339（唯一报点），
       // 结果定型为 OPAQUE（失败关闭、与 declBad 同口径）：绑定初值 / 实参位不再按“左操作数类型进不了目标位置”叠报 E0345
-      if (BINARY_ARITH_BIT_OPS.has(e.op) && lt !== null && builtinLacksBinaryOp(expandTypeAlias(dc, lt) ?? lt, e.op)) return OPAQUE;
+      if (BINARY_ARITH_BIT_OPS.has(e.op) && lt !== null && builtinLacksOperator(expandTypeAlias(dc, lt) ?? lt, e.op)) return OPAQUE;
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
         const rt0 = synth(dc, e.right, env);
           const rt = rt0?.kind === "TypeRef" && rt0.ctor === "heap" ? rt0.inner : rt0;
@@ -521,15 +523,20 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (r.k === "missing") return null;
         }
       const idxTy = synth(dc, e.index, env);
-      if (
+      const isRangeIdx =
         (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
-        (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"))
-      ) {
+        (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
+      if (isRangeIdx) {
         if (bt?.kind === "TypeName" && (nomName(bt) === "String" || nomName(bt) === "str" || nomName(bt) === "literal")) {
           return { kind: "TypeName", path: ["str"], segArgs: [[]], span: e.span } as TypeName;
-          }
+        }
         const elem = elemOf(dc, bt ?? null);
         if (elem !== null) return { kind: "TypeSlice", elem, span: e.span } as TypeExpr;
+      }
+      // P-31：单点下标查 BASE_BUILTIN_INDEX.builtinOps（SlotBuf 与 String/str/literal 无 index_place，checkRules 已报 E0339，此处返回 OPAQUE 防叠报 E0348/E0345）
+      if (bt?.kind === "TypeName") {
+        const tn = nomName(bt);
+        if (BUILTIN_HOSTS.has(tn) && lookupBuiltinOp(tn, "index_place") === undefined) return OPAQUE;
       }
       return elemOf(dc, bt ?? null);
     }

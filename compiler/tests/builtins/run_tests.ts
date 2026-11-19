@@ -4,6 +4,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1195,6 +1196,159 @@ test("T24: P-31 #17 — .jni 文档表 1:1 校验、状态与 stage 一致、禁
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一致性单测（正例全覆盖 jrt 执行 + 反例检查器拒绝）", () => {
+  // 1) 枚举 BASE_BUILTIN_INDEX.traitImpls 中所有 Default 与 Clone 宿主，验证集合完整覆盖
+  const defaultHosts = Object.entries(BASE_BUILTIN_INDEX.traitImpls)
+    .filter(([, impls]) => impls.some((ti) => ti.traitName === "Default"))
+    .map(([h]) => h)
+    .sort();
+  const cloneHosts = Object.entries(BASE_BUILTIN_INDEX.traitImpls)
+    .filter(([, impls]) => impls.some((ti) => ti.traitName === "Clone"))
+    .map(([h]) => h)
+    .sort();
+
+  // 每个 Default 宿主的 jrt 执行表达式（断言等于预期默认值）
+  const defaultExprs: Record<string, string> = {
+    i8: `assert(mk_def<i8>() == 0)`,
+    i16: `assert(mk_def<i16>() == 0)`,
+    i32: `assert(mk_def<i32>() == 0)`,
+    i64: `assert(mk_def<i64>() == 0)`,
+    isize: `assert(mk_def<isize>() == 0)`,
+    u8: `assert(mk_def<u8>() == 0)`,
+    u16: `assert(mk_def<u16>() == 0)`,
+    u32: `assert(mk_def<u32>() == 0)`,
+    u64: `assert(mk_def<u64>() == 0)`,
+    usize: `assert(mk_def<usize>() == 0)`,
+    f32: `assert(mk_def<f32>() == 0.0)`,
+    f64: `assert(mk_def<f64>() == 0.0)`,
+    bool: `assert(mk_def<bool>() == false)`,
+    char: `assert(mk_def<char>() == char.MIN)`,
+    String: `assert(mk_def<String>().len() == 0)`,
+    str: `assert(mk_def<str>().len() == 0)`,
+    literal: `assert(mk_def<literal>().len() == 0)`,
+    Vec: `val dv: Vec<i64> = mk_def<Vec<i64>>(); assert(dv.len() == 0)`,
+    "T?": `assert(mk_def<i64?>() == null)`,
+    "[N]T": `val da: [2]i64 = mk_def<[2]i64>(); assert(da[0] == 0 && da[1] == 0)`,
+    "handle T": `val dw: handle Node = mk_def<handle Node>(); assert(dw == null)`,
+  };
+  for (const h of defaultHosts) {
+    assert.ok(h in defaultExprs, `Default 一致性单测漏覆盖内建宿主 \`${h}\``);
+  }
+
+  // 每个 Clone 宿主的 jrt 执行表达式（含 Vec / heap 深拷贝隔离）
+  const cloneExprs: Record<string, string> = {
+    i8: `val x_i8: i8 = 5; assert(do_clone<i8>(x_i8) == 5)`,
+    i16: `val x_i16: i16 = 5; assert(do_clone<i16>(x_i16) == 5)`,
+    i32: `val x_i32: i32 = 5; assert(do_clone<i32>(x_i32) == 5)`,
+    i64: `val x_i64: i64 = 5; assert(do_clone<i64>(x_i64) == 5)`,
+    isize: `val x_isize: isize = 5; assert(do_clone<isize>(x_isize) == 5)`,
+    u8: `val x_u8: u8 = 5; assert(do_clone<u8>(x_u8) == 5)`,
+    u16: `val x_u16: u16 = 5; assert(do_clone<u16>(x_u16) == 5)`,
+    u32: `val x_u32: u32 = 5; assert(do_clone<u32>(x_u32) == 5)`,
+    u64: `val x_u64: u64 = 5; assert(do_clone<u64>(x_u64) == 5)`,
+    usize: `val x_usize: usize = 5; assert(do_clone<usize>(x_usize) == 5)`,
+    f32: `val x_f32: f32 = 1.5; assert(do_clone<f32>(x_f32) == 1.5)`,
+    f64: `val x_f64: f64 = 1.5; assert(do_clone<f64>(x_f64) == 1.5)`,
+    bool: `assert(do_clone<bool>(true) == true)`,
+    char: `assert(do_clone<char>('a') == 'a')`,
+    String: `val x_s: String = String.from_str("hi"); val x_s2: String = do_clone<String>(x_s); assert(x_s == x_s2)`,
+    literal: `val x_l: literal = "lit"; assert(do_clone<literal>(x_l) == "lit")`,
+    Vec: `var x_v: Vec<i64> = Vec.new(); x_v.push(7); val x_v2: Vec<i64> = do_clone<Vec<i64>>(x_v); x_v[0] = 99; assert(x_v2[0] == 7)`,
+    "T?": `val x_opt: i64? = 42; assert(do_clone<i64?>(x_opt) == 42)`,
+    "[N]T": `var x_arr: [2]i64 = [1, 2]; val x_arr2: [2]i64 = do_clone<[2]i64>(x_arr); x_arr[0] = 9; assert(x_arr2[0] == 1)`,
+    "T ! E": `val x_res: i64 ! BoundsError = mk_ok(); val x_res2: i64 ! BoundsError = do_clone<i64 ! BoundsError>(x_res); assert(x_res2 is ok(11))`,
+    "heap T": `var x_h: heap i64 = new heap 12; val x_h2: heap i64 = do_clone<heap i64>(x_h); *x_h = 88; assert(*x_h2 == 12)`,
+    Range: `val x_r: Range<i64> = 1..5; assert(do_clone<Range<i64>>(x_r) == x_r)`,
+    RangeInclusive: `val x_ri: RangeInclusive<i64> = 1..=5; assert(do_clone<RangeInclusive<i64>>(x_ri) == x_ri)`,
+    SlotPut: `val x_sp: SlotPut<i64> = SlotPut.Full(3); assert(do_clone<SlotPut<i64>>(x_sp) == x_sp)`,
+    Ordering: `val x_ord: Ordering = Ordering.Less; assert(do_clone<Ordering>(x_ord) == Ordering.Less)`,
+    FaultCode: `val x_fc: FaultCode = FaultCode.DivideByZero; assert(do_clone<FaultCode>(x_fc) == FaultCode.DivideByZero)`,
+    BoundsError: `val x_be: BoundsError = BoundsError.OutOfBounds; val x_be2: BoundsError = do_clone<BoundsError>(x_be); assert(x_be2 is BoundsError.OutOfBounds)`,
+    CastError: `val x_ce: CastError = CastError.OutOfRange; val x_ce2: CastError = do_clone<CastError>(x_ce); assert(x_ce2 is CastError.OutOfRange)`,
+    StrError: `val x_se: StrError = StrError.InvalidUtf8Boundary; val x_se2: StrError = do_clone<StrError>(x_se); assert(x_se2 is StrError.InvalidUtf8Boundary)`,
+    HandleError: `val x_he: HandleError = HandleError.Invalid; val x_he2: HandleError = do_clone<HandleError>(x_he); assert(x_he2 is HandleError.Invalid)`,
+    "handle T": `val x_wh: handle Node = null; assert(do_clone<handle Node>(x_wh) == null)`,
+  };
+  for (const h of cloneHosts) {
+    assert.ok(h in cloneExprs, `Clone 一致性单测漏覆盖内建宿主 \`${h}\``);
+  }
+
+  const prog = [
+    `struct Node { v: i64 }`,
+    `fn mk_ok() -> i64 ! BoundsError { return 11 }`,
+    `fn mk_def<T: Default>() -> T { return T.default() }`,
+    `fn do_clone<T: Clone>(x: T) -> T { return x.clone() }`,
+    `fn main() -> i64 {`,
+    ...defaultHosts.map((h) => `  ${defaultExprs[h]!}`),
+    ...cloneHosts.map((h) => `  ${cloneExprs[h]!}`),
+    `  return 1`,
+    `}`,
+  ].join("\n");
+  const tmpFile = join(tmpdir(), `jenny-p31-t25-${Date.now()}.jn`);
+  try {
+    writeFileSync(tmpFile, prog);
+    const res = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "run", "--fn", "main", tmpFile], { encoding: "utf8" });
+    assert.equal(res.status, 0, `T25 执行失败：\n${res.stdout}\n${res.stderr}`);
+  } finally {
+    rmSync(tmpFile, { force: true });
+  }
+
+  // 2) 未声明 Default / Clone 的内建类型必须被检查器拒绝（E0515）
+  const negCases: { readonly label: string; readonly code: string }[] = [
+    { label: "[]i64 Default", code: `fn f<T: Default>() -> T { return T.default() }\nfn main() -> i64 { val _ = f<[]i64>(); return 0 }` },
+    { label: "[]i64 Clone", code: `fn f<T: Clone>(x: T) -> T { return x.clone() }\nfn bad(s: []i64) -> i64 { val _ = f<[]i64>(s); return 0 }` },
+    { label: "str Clone", code: `fn f<T: Clone>(x: T) -> T { return x.clone() }\nfn bad(s: str) -> i64 { val _ = f<str>(s); return 0 }` },
+    { label: "SlotBuf<i64> Default", code: `fn f<T: Default>() -> T { return T.default() }\nfn bad() -> i64 { val _ = f<SlotBuf<i64>>(); return 0 }` },
+    { label: "SlotBuf<i64> Clone", code: `fn f<T: Clone>(x: T) -> T { return x.clone() }\nfn bad(s: SlotBuf<i64>) -> i64 { val _ = f<SlotBuf<i64>>(s); return 0 }` },
+    { label: "handle(own) Node Default", code: `struct Node { v: i64 }\nfn f<T: Default>() -> T { return T.default() }\nfn bad() -> i64 { val _ = f<handle(own) Node>(); return 0 }` },
+    { label: "handle(own) Node Clone", code: `struct Node { v: i64 }\nfn f<T: Clone>(x: T) -> T { return x.clone() }\nfn bad(h: handle(own) Node) -> i64 { val _ = f<handle(own) Node>(h); return 0 }` },
+    { label: "borrow Node Clone", code: `struct Node { v: i64 }\nfn f<T: Clone>(x: T) -> T { return x.clone() }\nfn bad(g: borrow Node) -> i64 { val _ = f<borrow Node>(g); return 0 }` },
+  ];
+  for (const nc of negCases) {
+    const f = join(tmpdir(), `jenny-p31-t25-neg-${Date.now()}-${Math.random().toString(36).slice(2)}.jn`);
+    try {
+      writeFileSync(f, nc.code);
+      const r = spawnSync("node", [join(root, "compiler/src/jenny.ts"), "check", f], { encoding: "utf8" });
+      assert.notEqual(r.status, 0, `${nc.label} 应被检查器拒绝`);
+      assert.ok((r.stdout + r.stderr).includes("E0515"), `${nc.label} 应报 E0515，实得：${r.stdout}\n${r.stderr}`);
+    } finally {
+      rmSync(f, { force: true });
+    }
+  }
+});
+
+test("P31-2 T26（2A 常驻守卫）：主路径切换后改名 library/builtin，check 与 run 走 BASE_BUILTIN_INDEX 照常通过", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-p31-2a-main-"));
+  try {
+    cpSync(join(root, "compiler/src"), join(dir, "compiler/src"), { recursive: true });
+    cpSync(join(root, "compiler/runtime"), join(dir, "compiler/runtime"), { recursive: true });
+    // 不复制 library/builtin，模拟运行时磁盘上完全不存在 library/builtin/
+    const sample = join(dir, "main.jn");
+    writeFileSync(
+      sample,
+      [
+        `fn mk<T: Default>() -> T { return T.default() }`,
+        `fn cmp_eq<T: Ord>(a: T, b: T) -> bool { return a == b && a.eq(b) }`,
+        `fn good() -> i64 {`,
+        `  var v: Vec<i64> = Vec.default()`,
+        `  v.push(mk<i64>() + 7)`,
+        `  val v2: Vec<i64> = v.clone()`,
+        `  v[0] = 99`,
+        `  assert(v2[0] == 7 && cmp_eq<i64>(v2[0], 7))`,
+        `  assert(SlotPut.Placed(0) == SlotPut.Placed(0))`,
+        `  return 1`,
+        `}`,
+      ].join("\n"),
+    );
+    const rCheck = spawnSync("node", [join(dir, "compiler/src/jenny.ts"), "check", sample], { cwd: dir, encoding: "utf8" });
+    assert.equal(rCheck.status, 0, `隔离目录 check 失败：${rCheck.stdout}\n${rCheck.stderr}`);
+    const rRun = spawnSync("node", [join(dir, "compiler/src/jenny.ts"), "run", "--fn", "good", sample], { cwd: dir, encoding: "utf8" });
+    assert.equal(rRun.status, 0, `隔离目录 run 失败：${rRun.stdout}\n${rRun.stderr}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

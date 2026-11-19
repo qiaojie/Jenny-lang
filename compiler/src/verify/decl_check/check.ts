@@ -1,5 +1,6 @@
 // decl_check/check.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
 import { BUILTIN_FUNCS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
+import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
 import {
   type Block,
   type Expr,
@@ -57,7 +58,7 @@ import {
   OPAQUE,
   NUMERIC_WANTS,
   BINARY_ARITH_BIT_OPS,
-  builtinLacksBinaryOp,
+  builtinLacksOperator,
   ISIZE,
   typeHeadName,
   scalarOf,
@@ -442,13 +443,13 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
   }
   // 用户算符已在调用本函数之前由 opCallOf 分流（设计卡 §3.5），这里只判内建算符
     if (ltF.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(ltF))) return; // T 的算符按 bound 签名（E0339 路径）
-  // 台账 D204：左操作数是内建不开放该算符的类型时，E0339 是唯一报点（BinaryExpr 的 builtinLacksBinaryOp 分支），不再叠报“两侧类型没有公共拓宽类型”；
+  // 台账 D204：左操作数是内建不开放该算符的类型时，E0339 是唯一报点（BinaryExpr 的 builtinLacksOperator 分支），不再叠报“两侧类型没有公共拓宽类型”；
   // 结果类型的失败关闭定型见 synth 的 BinaryExpr（同一判定，OPAQUE）
-  if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksBinaryOp(expandTypeAlias(dc, ltF) ?? ltF, e.op)) return;
-  // TEMP(D172)：算术 / 位算符的右操作数是内建非数值类型或类型构造器（`i64 + i64?`、`i64 + dyn Tr`）：`compat` 会把 `i64` 拓宽进 `i64?` 放行，算符不接受。
+  if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksOperator(expandTypeAlias(dc, ltF) ?? ltF, e.op)) return;
+  // P-31（退役 T11）：算术 / 位算符的右操作数是内建非数值类型或类型构造器（`i64 + i64?`、`i64 + dyn Tr`）：`compat` 会把 `i64` 拓宽进 `i64?` 放行，算符不接受。
   // 左操作数已被 E0339 拦下的（`Vec + Vec`）不叠报
   const rtFx = expandTypeAlias(dc, rtF) ?? rtF;
-  if (BINARY_ARITH_BIT_OPS.has(e.op) && !builtinLacksBinaryOp(expandTypeAlias(dc, ltF) ?? ltF, e.op) && builtinLacksBinaryOp(rtFx, e.op) && rtFx.kind !== "TypeName") {
+  if (BINARY_ARITH_BIT_OPS.has(e.op) && !builtinLacksOperator(expandTypeAlias(dc, ltF) ?? ltF, e.op) && builtinLacksOperator(rtFx, e.op) && rtFx.kind !== "TypeName") {
       diag(dc, E0345, `\`${e.op}\` 的右操作数须为数值类型，实得 \`${showType(dc, rtFx)}\``, e.span);
     return;
   }
@@ -764,7 +765,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       const lt0 = synth(dc, e.left, env);
       const rt0 = synth(dc, e.right, env);
         const lt = valueOperand(dc, e.left, lt0, `运算符 \`${e.op}\` 左操作数`);
-      // 设计卡 §3.3 / §3.5：用户算符经唯一入口 opCallOf，**先于**一切内建拦截（切片拼接、公共类型判定、TEMP(D169 / D172)、比较判定）——关闭 D179
+      // 设计卡 §3.3 / §3.5：用户算符经唯一入口 opCallOf，**先于**一切内建拦截（切片拼接、公共类型判定、内建算符表判定、比较判定）——关闭 D179
       const opr = opCallOf(dc, lt, e.op, 2, e.span);
         const rt = valueOperand(dc, e.right, rt0, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
       if (opr.k === "user") {
@@ -807,8 +808,8 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           leftBad = true;
         }
       }
-      // TEMP(D169 / D172)：内建非数值类型与类型构造器（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）做左操作数；用户 `@operator` 已在上面返回
-      if (!leftBad && BINARY_ARITH_BIT_OPS.has(e.op) && ltx !== null && builtinLacksBinaryOp(ltx, e.op)) {
+      // P-31（退役 T11）：内建类型与类型构造器做左操作数时，统一查 BASE_BUILTIN_INDEX.operators；用户 `@operator` 已在上面返回
+      if (!leftBad && BINARY_ARITH_BIT_OPS.has(e.op) && ltx !== null && builtinLacksOperator(ltx, e.op)) {
           diag(dc, E0339, `类型 \`${showType(dc, ltx)}\` 不支持内建二元运算符 \`${e.op}\`（只对数值标量、\`bool\` 的 \`& | ^\`、\`String + String\` 和用户 \`@operator\` 开放，next/01 §1.2 第 1 条第三类）${ltx.kind === "TypeRef" && (ltx.ctor === "borrow" || ltx.ctor === "heap") ? `；内层类型有该算符时显式解引用，写 \`*a ${e.op} *b\`（P-28）` : ""}`, e.span);
         leftBad = true;
       }
@@ -826,8 +827,8 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             if (!named) return false;
               const tname = nomName(t);
             if (tname === "<opaque>" || tname === "Self" || typeSetOk(t)) return false;
-            // 台账 D150：浮点标量显式例外——表达式层支持 IEEE 754 的 == / != / < / <= / > / >=（next/01 §1.2“浮点数”一行），虽然 f32 / f64 不满足 Eq / Ord
-            if (FLOATS.has(tname)) return false;
+            // P-31：浮点标量表达式层 IEEE 754 比较例外由蓝图 `@builtin(scalar, ieee_cmp = "true")` 给出（BASE_BUILTIN_INDEX.ieeeCmpTypes）
+            if (hasBuiltinIeeeCmp(tname)) return false;
             // 其余具名类型（含内建名义类型 Vec / SlotBuf / Range / String 等）一律走 satisfiesTrait；未解析约束的类型形参不判（Q4）
             if (dc.state.ctx.typeParams.has(tname) && hasUnresolvedTraitBound(dc, tname)) return false;
             if (satisfiesTrait(dc, t, cmpNeed!, dc.state.ctx.typeParams)) return false;
@@ -907,7 +908,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         // 二次复验 R-B3：移位两侧操作数同样须可证（`v.foo << 2` 不能静默）
         if (lt === null) assertProvableOperand(dc, e.left, env, `\`${e.op}\` 左操作数`);
         if (rt === null) assertProvableOperand(dc, e.right, env, `\`${e.op}\` 右操作数`);
-        // TEMP(D172)：移位右操作数须为整数（core/01 第 39 行）；左操作数已报 E0339 时不叠报
+        // P-31：移位右操作数须满足内建 shl<S: Int>/shr<S: Int> 的整数约束（core/01 第 39 行）；左操作数已报 E0339 时不叠报
         if (!leftBad && rt !== null) {
             const rtS = expandTypeAlias(dc, rt) ?? rt;
           const rtName = rtS.kind === "TypeName" ? nomName(rtS) : null;
@@ -1393,23 +1394,29 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           checkRules(dc, e.index, null, env);
           return;
         }
-          const builtinIndexable =
-            tname === "Vec" ||
-            tname === "SlotBuf" ||
-          tname === "String" ||
-          tname === "str" ||
-          tname === "literal" ||
-          tname === "<opaque>" ||
-          tname === "Self";
-        // 失败关闭（防线 1）：用户名义类型 / 类型形参无提供者由 opCallOf 判为 missing；其余内建宿主沿用内建规则
-          if (ir.k === "missing") {
+        const idxTy = synth(dc, e.index, env);
+        const isRangeIdx =
+          (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
+          (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
+        // 失败关闭（防线 1）：用户名义类型 / 类型形参无提供者由 opCallOf 判为 missing；其余内建宿主查 BASE_BUILTIN_INDEX.builtinOps
+        if (ir.k === "missing") {
           // 失败关闭（防线 1）：只报 E0339，下标不再按内建容器的 isize 规则判（不是内建容器，不叠报）
           diag(dc, E0339, missingOpMsg(dc, ir, "[]", `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``), e.span);
-            checkRules(dc, e.index, null, env);
+          checkRules(dc, e.index, null, env);
           return;
         }
-        if (ir.k === "builtin" && !builtinIndexable && BUILTIN_HOSTS.has(tname)) {
-          diag(dc, E0339, `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
+        const hasBuiltinIndex =
+          tname === "<opaque>" ||
+          tname === "Self" ||
+          lookupBuiltinOp(tname, isRangeIdx ? "slice_range" : "index_place") !== undefined;
+        if (ir.k === "builtin" && !hasBuiltinIndex && BUILTIN_HOSTS.has(tname)) {
+          if (!isRangeIdx && (tname === "String" || tname === "str" || tname === "literal")) {
+            diag(dc, E0339, `字符串类型 \`${tname}\` 不提供单点下标 \`s[i]\`（P-31 #5A）；请改用区间切片 \`s[i..j]\`、\`.slice(...)\` 或 \`for ch in s\``, e.span);
+          } else {
+            diag(dc, E0339, `类型 \`${tname}\` 未实现下标读取运算符 \`@operator("[]")\``, e.span);
+          }
+          checkRules(dc, e.index, OPAQUE, env);
+          return;
         }
       }
       // S2.1b-3 复验 B2：下标位置按 isize 域（P-22 §4 裁定 3——u8/u32 等要写 `.as<isize>()`）
@@ -1807,12 +1814,11 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             checkArgs(dc, null, sr.k === "user" ? sr.params : null, [lastIdxSeg.index, s.value], env, (i) => (i === 0 ? "[]= 下标实参" : "[]= 赋值"));
             return;
           }
-          const builtinIndexAssignable =
-            tname === "Vec" ||
-            tname === "SlotBuf" ||
+          const hasBuiltinIndexMut =
             tname === "<opaque>" ||
-            tname === "Self";
-          if (sr.k === "missing" || (sr.k === "builtin" && !builtinIndexAssignable && BUILTIN_HOSTS.has(tname))) {
+            tname === "Self" ||
+            lookupBuiltinOp(tname, "index_mut_place") !== undefined;
+          if (sr.k === "missing" || (sr.k === "builtin" && !hasBuiltinIndexMut && BUILTIN_HOSTS.has(tname))) {
             diag(dc, E0339, sr.k === "missing" ? missingOpMsg(dc, sr, "[]=", `类型 \`${tname}\` 未实现下标写入运算符 \`@operator("[]=")\``) : `类型 \`${tname}\` 未实现下标写入运算符 \`@operator("[]=")\``, s.span);
           } else if (isRangeIdx) {
               diag(dc, E0339, `内建容器的区间切片返回只读右值视图，不支持作为赋值左值（未实现 \`@operator("[]=")\`）`, s.span);
@@ -1860,16 +1866,16 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (cr.k === "missing") {
             diag(dc, E0339, missingOpMsg(dc, cr, binOp, `类型 \`${tname}\` 未实现二元运算符 \`@operator("${binOp}")\`，不能使用 \`${s.op}\``), s.span);
           } else {
-            // TEMP(D169 / D172)：内建非数值类型 / 经别名展开的内建类型
+            // P-31（退役 T11）：内建类型经 BASE_BUILTIN_INDEX.operators 判定
             const ltc = expandTypeAlias(dc, lt) ?? lt;
-            if (builtinLacksBinaryOp(ltc, binOp)) {
+            if (builtinLacksOperator(ltc, binOp)) {
               diag(dc, E0339, `类型 \`${showType(dc, ltc)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
               compoundLeftBad = true;
             }
           }
         } else if (lt !== null) {
-          // TEMP(D172)：类型构造器做复合赋值目标（`[N]T`、元组、`T?`、`handle T`、`borrow T` 等）
-          if (builtinLacksBinaryOp(lt, binOp)) {
+          // P-31（退役 T11）：类型构造器做复合赋值目标
+          if (builtinLacksOperator(lt, binOp)) {
             diag(dc, E0339, `类型 \`${showType(dc, lt)}\` 不支持内建二元运算符 \`${binOp}\`，不能使用 \`${s.op}\``, s.span);
             compoundLeftBad = true;
           }
@@ -1886,7 +1892,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           else diag(dc, E0348, `赋值目标 \`${s.target.base}\` 的类型在本位置推不出（检查器能力缺口）`, s.span);
       }
       // S5b1-3（第 4 类值位置）：`=`/`op=` 右值走 check——want 为 OPAQUE 时兼容位自退（旧闸同效）；
-      // 台账 D208：复合赋值左操作数满足 builtinLacksBinaryOp 已报 E0339 时，右值仍检查但不再叠报 E0345
+      // 台账 D208：复合赋值左操作数满足 builtinLacksOperator 已报 E0339 时，右值仍检查但不再叠报 E0345
       check(dc, s.value, compoundLeftBad ? OPAQUE : (lt ?? OPAQUE), env, s.op === "=" ? "赋值" : "复合赋值");
       for (const seg of s.target.path) if (seg.kind === "index") checkIndexExpr(dc, seg.index, env);
       };

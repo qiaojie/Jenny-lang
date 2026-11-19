@@ -1,0 +1,11 @@
+// case: E0339-N165
+// spec: P-31 §5 #19（t09）：SlotBuf<T> 未声明 index_mut_place，下标写入报 E0339（非 E0348）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var sb: SlotBuf<i64> = SlotBuf.with_cap(4)
+  sb[0] = 99
+  return 0
+}

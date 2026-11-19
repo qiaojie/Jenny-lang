@@ -13,6 +13,7 @@ import {
 } from "../../core/ast.ts";
 import { identName, nomName } from "../type_names.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
+import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0339, E0348, E0106 } from "./codes.ts";
 import {
@@ -352,6 +353,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (c.name === "cmp" && satisfiesTrait(dc, bt0, "Ord", dc.state.ctx.typeParams)) {
         return { params: [bt0], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
       }
+      if (c.name === "clone" && satisfiesTrait(dc, bt0, "Clone", dc.state.ctx.typeParams)) {
+        return { params: [], ret: bt0 };
+      }
       // S2.1b-3 复验 B5：fn 类型字段被调（`w.hf(n)`）——成员定型为 TypeFn 时取其签名
       const ft = fnTypeOfBinding(dc, memberTyOf(dc, bt0, c.name) ?? undefined);
       if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
@@ -590,6 +594,22 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           ret: wrapBuiltinRet(okRet, b.err, e.span),
         };
       }
+      // P-31：内建类型 Default.default() 关联函数调用（如 i64.default() / String.default() / str.default() / Vec.default()）
+      if (c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined) {
+        if (host === "Vec") {
+          const ea = e.typeArgs?.[0];
+          const expE = expected !== null ? expandTypeAlias(dc, expected) ?? expected : null;
+          const expArg = expE?.kind === "TypeName" && nomName(expE) === "Vec"
+            ? expE.segArgs[expE.segArgs.length - 1]?.[0] ?? null
+            : null;
+          const elem = ea ?? expArg;
+          if (elem !== undefined && elem !== null) {
+            noteCtor(dc, e, [elem], [false], expected);
+            return { params: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
+          }
+        }
+        return { params: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr };
+      }
     }
   }
   // S2.1b-3 复验 B5：任意被调（`mkf()(n)`、`(expr)(args)`）——被调定型为 fn 类型时取其签名
@@ -693,9 +713,10 @@ export const nullArgTypeParamHint = (dc: DeclCheckCtx, e: Extract<Expr, { kind: 
 };
 
 export const isTraitValueMethodAllowed = (dc: DeclCheckCtx, recv: TypeExpr, methodName: string): boolean => {
-    if (methodName === "hash") return satisfiesTrait(dc, recv, "Hash", dc.state.ctx.typeParams);
-    if (methodName === "eq") return satisfiesTrait(dc, recv, "Eq", dc.state.ctx.typeParams);
-    if (methodName === "cmp") return satisfiesTrait(dc, recv, "Ord", dc.state.ctx.typeParams);
+  if (methodName === "hash") return satisfiesTrait(dc, recv, "Hash", dc.state.ctx.typeParams);
+  if (methodName === "eq") return satisfiesTrait(dc, recv, "Eq", dc.state.ctx.typeParams);
+  if (methodName === "cmp") return satisfiesTrait(dc, recv, "Ord", dc.state.ctx.typeParams);
+  if (methodName === "clone") return satisfiesTrait(dc, recv, "Clone", dc.state.ctx.typeParams);
   return false;
 };
 
@@ -792,6 +813,11 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
           continue;
         }
           if (gr.k === "declBad") {
+          cur = OPAQUE;
+          continue;
+        }
+        const tn = nomName(cur);
+        if (gr.k === "builtin" && BUILTIN_HOSTS.has(tn) && lookupBuiltinOp(tn, "index_mut_place") === undefined) {
           cur = OPAQUE;
           continue;
         }

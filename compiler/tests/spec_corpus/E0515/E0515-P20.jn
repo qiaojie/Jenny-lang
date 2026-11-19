@@ -1,0 +1,20 @@
+// case: E0515-P20
+// spec: P-31 §5 #8（#18）：内建 Ord: Eq 超特征蕴含——<T: Ord> 中可直接使用 ==、!= 与 .eq()，并可传入 <U: Eq>
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+fn need_eq<U: Eq>(a: U, b: U) -> bool {
+  return a == b && a.eq(b)
+}
+
+fn check_ord<T: Ord>(a: T, b: T) -> bool {
+  return a == b && a.eq(b) && need_eq<T>(a, b)
+}
+
+fn good() -> i64 {
+  assert(check_ord<i64>(5, 5))
+  assert(!check_ord<i64>(5, 6))
+  return 1
+}

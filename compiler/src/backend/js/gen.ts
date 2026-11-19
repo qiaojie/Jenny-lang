@@ -1685,6 +1685,10 @@ export class JsGen {
         out.add("eq");
       } else if (bName === "Hash") {
         out.add("hash");
+      } else if (bName === "Default") {
+        out.add("default");
+      } else if (bName === "Clone") {
+        out.add("clone");
       } else if (bName === "Send" || bName === "Share") {
         // 标记 Trait 无方法
       } else {
@@ -3455,6 +3459,17 @@ export class JsGen {
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
         return `rt.dictOfInst("T?", [${inn}], ${st}${al}${tm(null)})`;
+      }
+      case "TypeResult": {
+        const okCode = this.dictCode(r.ok, null, st);
+        if (okCode === null) return null;
+        const errTy: TypeExpr =
+          r.error.kind === "ErrorSingle"
+            ? r.error.target
+            : { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: r.span };
+        const errCode = this.dictCode(errTy, null, st);
+        if (errCode === null) return null;
+        return `rt.dictOfInst("Result", [${okCode}, ${errCode}], ${st}${al}${tm(null)})`;
       }
       case "TypeDyn":
         return `rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`;

@@ -1075,7 +1075,7 @@ impl<T: Clone> Clone for HeapBox<T> { pub fn clone(self) -> heap T }
 
 // 6. 公开区间结构体与内建类型查询算符
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
-pub struct Range<T> {
+pub struct Range<T: Ord> {
   pub start: T,
   pub end: T,
 }
@@ -1094,7 +1094,7 @@ impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u64 }
 impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
 
 @builtin(builtin_struct, ownership = "Structural", layout = "fields")
-pub struct RangeInclusive<T> {
+pub struct RangeInclusive<T: Ord> {
   pub start: T,
   pub end: T,
 }

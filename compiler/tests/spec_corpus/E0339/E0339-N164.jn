@@ -1,0 +1,11 @@
+// case: E0339-N164
+// spec: P-31 §5 #19（t08）：SlotBuf<T> 未声明 index_place，下标读取报 E0339（非 E0348）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val sb: SlotBuf<i64> = SlotBuf.with_cap(4)
+  val x: i64 = sb[0]
+  return x
+}

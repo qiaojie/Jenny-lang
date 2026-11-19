@@ -1,0 +1,17 @@
+// case: E0339-P42
+// spec: P-31 §5 #22（#6A）：SlotPut<T> 条件满足 Eq / Hash / Clone
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good() -> i64 {
+  val a: SlotPut<i64> = SlotPut.Placed(0)
+  val b: SlotPut<i64> = SlotPut.Placed(0)
+  val c: SlotPut<i64> = SlotPut.Full(7)
+  val d: SlotPut<i64> = c.clone()
+  assert(a == b)
+  assert(a != c)
+  assert(c == d)
+  assert(c.hash() == d.hash())
+  return 1
+}

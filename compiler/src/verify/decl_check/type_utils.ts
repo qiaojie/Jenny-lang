@@ -13,6 +13,7 @@ import {
 } from "../../core/ast.ts";
 import { nomName } from "../type_names.ts";
 import { NOMINAL_BUILTIN_TYPES, OPAQUE_BUILTIN_STRUCTS, BUILTIN_ERRORS_ACTIVE } from "../../sema/builtins.ts";
+import { BASE_BUILTIN_INDEX, builtinHostKeyAndArgs, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { type CoreType } from "../../core/types.ts";
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../handle_builtins.ts";
@@ -58,38 +59,28 @@ export const BINARY_ARITH_BIT_OPS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * TEMP(D169 / D172)：内建的非数值类型不开放二元算术 / 位 / 移位算符（next/01 §1.2 第 1 条第三类：这些算符只对数值标量、`bool` 的 `& | ^`、
- * `String + String` 内建拼接和用户 `@operator` 开放）。判的是：
- * - 具名类型：内建名义类型（`NOMINAL_BUILTIN_TYPES`：`Vec`、`String`、`SlotBuf`、`Range` 等）、`char`、`bool`、字符串族 `str` / `literal`、`void` / `never`；浮点 `f32` / `f64` 的 `& | ^ << >>`（D173）；
- * - 类型构造器（D172，next/10 表 1）：`[N]T`、`[]T`、元组、`T?`、`T ! E`、`dyn Trait`、`handle` / `borrow` 等引用构造器（`heap T` 由 `E0216` 管，不在此）。
- * 二元表达式、复合赋值、二元算符的右操作数三处共用这一个判定。
- * 退役：P-31 `P31-2` 让 decl_check 统一查询内建声明（`@operator` 白名单也由内建声明给出）后，本函数由统一查询取代，随之删除。
+ * P-31（退役原临时措施 `T11` `builtinLacksBinaryOp`）：统一查询 `BASE_BUILTIN_INDEX.operators` 判断内建类型或类型构造器是否缺少二元算术/位/移位算符。
+ * - `heap T` 返回 `false`（交由 `E0216` 提示显式解引用）；
+ * - 用户名义类型与类型形参返回 `false`（交由 `opCallOf` 的 `missing` 分支报 `E0339`）；
+ * - `void` / `never` 及 `builtinHostKeyAndArgs` 返回 `null` 的非名义构造器（`TypeTuple`、`TypeFn` 等）按“无算符”返回 `true`。
  */
-export function builtinLacksBinaryOp(t: TypeExpr, op: string): boolean {
-  switch (t.kind) {
-    case "TypeName": {
-      const tname = nomName(t);
-      if (tname === "String") return op !== "+";
-      if (NOMINAL_BUILTIN_TYPES.has(tname) || tname === "char" || tname === "str" || tname === "literal" || tname === "void" || tname === "never") return true;
-      if (tname === "bool") return op !== "&" && op !== "|" && op !== "^";
-      // D173（P-31 v2 §3.2.1 浮点行）：`f32` / `f64` 只开放二元 `+ - * / %`，位运算与移位不开放（与类型集候选判定 `candOk` 一致）
-      if (tname === "f32" || tname === "f64") return op === "&" || op === "|" || op === "^" || op === "<<" || op === ">>";
-      return false;
-    }
-    case "TypeArray":
-    case "TypeSlice":
-    case "TypeTuple":
-    case "TypeNullable":
-    case "TypeResult":
-    case "TypeDyn":
-      return true;
-    case "TypeRef":
-      return t.ctor !== "heap";
-    case "TypeFn":
-      return true;
-    default:
-      return false; // TypeBrand / TypeConstArg 不是操作数
+export function builtinLacksOperator(t: TypeExpr, op: string): boolean {
+  if (t.kind === "TypeRef" && t.ctor === "heap") return false;
+  if (t.kind === "TypeBrand" || t.kind === "TypeConstArg") return false;
+  if (t.kind === "TypeName") {
+    const tname = nomName(t);
+    if (tname === "void" || tname === "never") return true;
+    const isBuiltin =
+      BUILTIN_HOSTS.has(tname) ||
+      NOMINAL_BUILTIN_TYPES.has(tname) ||
+      SCALARS.has(tname) ||
+      BASE_BUILTIN_INDEX.operators[tname] !== undefined;
+    if (!isBuiltin) return false;
+    return lookupBuiltinOperator(tname, op, 2) === undefined;
   }
+  const h = builtinHostKeyAndArgs(t as unknown as import("../../frontend/surface_ast.ts").TypeExpr);
+  if (h === null) return true;
+  return lookupBuiltinOperator(h.host, op, 2) === undefined;
 }
 
 export function expandAliasWithMap(
