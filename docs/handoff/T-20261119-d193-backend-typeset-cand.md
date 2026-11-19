@@ -38,3 +38,26 @@
 ## 完成后
 
 写任务日志 `docs/log/tasks/T-20261119-d193-backend-typeset-cand.md`，在本文末写“完成情况汇总”；台账 `D193` 改为“已修，待独立验收”。提交带 `Agent:`、`Task:` 标记，不推送。状态只写到“自检通过，待独立验收”。
+
+---
+
+## 完成情况汇总
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（基线 `efa7b322`）→ `feat(compiler)` 提交 `782e22d4`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **主要改动：**
+  - `compiler/src/backend/js/gen.ts`：引入只读 `TsCand { sortKey, type, dictKey, head }` 与导出纯函数 `tsDictKeyOf`；`getTypeParamCandidates` / `FnCtx.typeSetParams` / `emitTypeSetSwitch` 及全部 14 处调用点改为传递完整候选；`TypeQueryExpr` 直接传入 `cand.type` 给 `evalLayout` / `evalTypeId`；`tsIndexArg` 子集映射改按 `sortKey` 匹配，运行期折算下发 `dictKey`。
+  - `compiler/runtime/jrt.ts`：`tsIndexOfName` 对 `isize`/`usize` 按词边界归一，支持 `W<usize>` 等嵌套实例命中 `W<u64>`。
+  - `compiler/tests/spec_corpus/E0515/E0515-P10.jn` 与 `compiler/tests/runtime/exec_tests.ts`（第 80、81 项）：覆盖同头多实例 `W<i64> | W<bool>`、`W<usize> | W<bool>`、子集转发 `U -> T`、复合候选 `i64? | (i64, bool) | [2]i64`，以及 M2 18 种类型形态 `tsDictKeyOf` 与 `jrt` `TypeDict.name` 同构单测。
+- **验收核对 M1 / M2 闭环：**
+  - **M1（导出副本打点对账）：** 跑通 `spec_corpus`、全部运行时测试套件、`benchmarks/`、`library/`，共 167 次 `tsIndexOfName` 调用（0 次 `tsIndexOf`），查出 10 次分派序号变化，全部来自 `E0339-P39.jn`（5 次）与 `E0339-P40.jn`（5 次），均系修复旧实现把 `W<i64>` 截成 `"W"` 导致的静默回落 `0 -> 1`（返回值与断言不变）；已停下报告并获用户 2026-11-19 放行。
+  - **M2（平行定义守卫）：** 已在 `exec_tests.ts` 增加 18 种类型形态的逐项同构单测，并在日志修法性质表中如实登记 `tsDictKeyOf` 为平行定义。
+- **G4 导出副本实测（`git archive 782e22d4`）：**
+  - `regress --full`：**39 / 39** + `E16x cross-check`（1710 条 × 5 遍差异 0）全部通过；
+  - `regress --catalog`：出处 309 / 清单 309，一致；
+  - `fuzz --n 3000 --seed 20261198 --show 0`：变异体 2368，健全性缺陷 0/0，R5b = 0；
+  - `impact_scan`：可比 3661 个，相同 3661，新增拒绝 0 / 新增接受 0 / 其他变化 0（仅新增 `E0515-P10.jn`）；
+  - `patch_census`：`backend/js/gen.ts` `W` 12→13（`+1`，新增 `tsDictKeyOf` 类型分派 `switch`），其余列与 `jrt.ts` 均 `+0`；
+  - 回退变异 2 项均精准转红（详单见任务日志）。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-d193-backend-typeset-cand.md`](../log/tasks/T-20261119-d193-backend-typeset-cand.md)。
