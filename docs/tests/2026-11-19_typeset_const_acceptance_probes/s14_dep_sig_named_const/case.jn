@@ -1,0 +1,9 @@
+// D214 返工留出：依赖模块签名里的 Gn<K>（K 在依赖模块里），调用方按 Gn<5> 接收
+module case
+import case.a
+import case.a.{Gn}
+fn good() -> i64 {
+  val x: Gn<5> = a.mk()
+  assert(sizeof<Gn<5>>() == 5)
+  return 1
+}

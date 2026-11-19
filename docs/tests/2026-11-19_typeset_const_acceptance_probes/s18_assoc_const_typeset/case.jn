@@ -1,0 +1,16 @@
+// D214 返工留出：关联常量当类型集候选的常量实参
+module case
+import case.a.{Gn}
+struct Lim { x: i64 }
+impl Lim {
+  pub const A: i64 = 2
+  pub const B: i64 = 3
+}
+fn h<T: Gn<Lim.A> | Gn<Lim.B>>(a: T) -> i64 { return 1 }
+fn good() -> i64 {
+  val x: Gn<2> = Gn<2> { d: [0, 0] }
+  val y: Gn<3> = Gn<3> { d: [0, 0, 0] }
+  assert(h(x) == 1)
+  assert(h(y) == 1)
+  return 1
+}

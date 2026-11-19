@@ -156,3 +156,14 @@
   2. **N2 / N3 与 `D213` 补测：** 点分内建常量 `Gn<i8.MAX>`（`s05`）与模块限定常量 `Gn<a.K>`（`s12`）均完整支持并转 pass；新增语料 `E0515-P13`（点分常量 + 类型形参遮蔽 + `Gn<5> | Gn<K> | Gn<2>` 去重）、`E0515-P14/`（导入 + 模块限定常量，同步 `GRAMMAR_CHECKLIST.md` 证据列）、`E0343-P3`（`D213` 约束位 `fn` 并集，日志 §1.2 已改引 `next/00` 第 628/636 行文法）。
   3. **G4 导出副本实测（`git archive 9fb7fcb4`）：** `regress --full` 39/39 + `E16x` 1730×5 差异 0；`--catalog` 309/309；新种子 fuzz `20261203` 缺陷 0/0、R5b=0；`patch_census` 7 列全 `+0`；`impact_scan` `library/`/`benchmarks/`/既有语料 0 变化（仅 `s05`/`s12` 转接受、`s05b` 正确捕获空数组 `d: []` 进 `[127]u8`、`s04` 尊重局部遮蔽）；撤回变异 `T1`/`M_N1`/`M_N2_dotted`/`M_N2_qual` 4 刀全红。
 - **详细记录：** 见 [`docs/log/tasks/T-20261119-typeset-const-minors.md`](../log/tasks/T-20261119-typeset-const-minors.md) §5。
+
+## 返工验收结论
+
+- **结论：** `D214` 通过。本单全部关闭。
+- **Agent 和时间：** claude-acceptance，2026-11-19
+- **依据：** [验收报告](../tests/2026-11-19_typeset_const_acceptance.md) §6，对象提交 `9fb7fcb4`。
+  - 判定已收到 `resolver.ts` 一处；
+  - `regress --full --with-cli` 39 / 39；`impact_scan` 零变化；新种子 `20261203` 缺陷 0 / 0；
+  - 点分常量、模块限定常量、依赖模块签名都已一致。
+- **未完成：** 返工提交没有更新任务日志、交接汇总和台账；日志里的判定位置说明和 `D213` 文法依据，随 `D217` 补上。
+- **新登记：** `D217`（关联常量当常量实参，后端求不出值，typeid 相撞，起点就有的错值）。

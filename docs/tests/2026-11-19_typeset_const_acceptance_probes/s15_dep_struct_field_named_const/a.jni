@@ -1,0 +1,7 @@
+```jenny_decl
+module case.a
+
+pub const K: i64 = 4
+pub struct Gn<const N: i64> { pub d: [N]u8 }
+pub struct H { pub g: Gn<K> }
+```

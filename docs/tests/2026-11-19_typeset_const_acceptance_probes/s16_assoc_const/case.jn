@@ -1,0 +1,11 @@
+// D214 返工留出：关联常量 Lim.MAX 当常量实参
+module case
+import case.a.{Gn}
+struct Lim { x: i64 }
+impl Lim { pub const MAX: i64 = 6 }
+fn good() -> i64 {
+  assert(sizeof<Gn<Lim.MAX>>() == 6)
+  assert(typeid<Gn<Lim.MAX>>() == typeid<Gn<6>>())
+  val g: Gn<6> = Gn<Lim.MAX> { d: [0, 0, 0, 0, 0, 0] }
+  return 1
+}

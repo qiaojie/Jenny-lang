@@ -1,0 +1,9 @@
+// D214 返工留出：依赖模块结构体字段类型 Gn<K>，调用方取 sizeof 与按 Gn<4> 赋值
+module case
+import case.a.{H, Gn}
+fn good() -> i64 {
+  assert(sizeof<H>() == 4)
+  val h: H = H { g: Gn<4> { d: [0, 0, 0, 0] } }
+  val g: Gn<4> = h.g
+  return 1
+}
