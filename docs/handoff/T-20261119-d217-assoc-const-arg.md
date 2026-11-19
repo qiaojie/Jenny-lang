@@ -73,3 +73,23 @@ impl Lim {
 2. 台账 `D217` 改为“已修，待独立验收”。
 3. 提交带 `[<Agent 标识>]` 前缀和 `Agent:`、`Task: T-20261119-d217-assoc-const-arg` 标记，不推送。
 4. 状态只写到“自检通过，待独立验收”。**日志、交接汇总、台账三样都要更新后再报完成。**
+
+---
+
+## 完成情况汇总
+
+- **执行者：** `antigravity-noen`（2026-11-19）
+- **分支 / 基线 / 提交：** `fix-1118`（基线 `fb8818b5`）→ `feat(compiler)` 提交 `18ab57b4`
+- **状态：** 自检通过，待独立验收（下一棒：`claude-acceptance`）
+- **根因与改动（全部根本解决）：**
+  1. `compiler/src/backend/js/gen.ts`：`evalConstExpr` 在 `FieldExpr` 补查 `implConstList`（非泛型固有 `impl` 关联常量），`dictCode` 对 `TypeConstArg` 优先用 `evalConstExpr` 发整数字面量；`tsDictKeyOf` 不再返回共享 `"?"`，改抛 `UnresolvedConstArgError`。
+  2. `compiler/src/sema/type_id.ts`：`canonicalTypeParts` 对不可求值常量实参不再返回共享 `"const"`，改抛 `UnresolvedConstArgError`（检查器 `check.ts`/`ctfe.ts` 报 `E0344`，后端 `gen.ts` 发 `Unrunnable`）；`layoutInstKey` 改按 CTFE 求值并附源位置防假递归碰撞。
+  3. `compiler/runtime/jrt.ts`：`dictName` 与 `dictOfArr` 不再返回共享 `"?"`，改抛 `Unrunnable`。
+  4. 用例：新增 `E0515-P15/`（覆盖 `s16`～`s18` 全部断言）、`E0344-N5.jn` 与 `exec_tests.ts` 第 83 项；`s16`、`s17`、`s17b`、`s18` 全部 `run --fn good` pass。
+  5. 上一单日志欠账（`D214` 返工与 `D213` 文法依据）已核对确认在 `ec962d11` 写入 `docs/log/tasks/T-20261119-typeset-const-minors.md`（§1.2、§5）。
+- **G4 导出副本实测（`git archive 18ab57b4`）：**
+  - `regress --full`：**39 / 39** + `E16x`（1732 条 × 5 遍差异 0）；`--catalog`：309 / 309；
+  - 新种子 fuzz（`--n 3000 --seed 20261205`）：变异体 2359，健全性缺陷 0/0，R5b = 0；
+  - `patch_census`：7 列全 `+0`；`impact_scan`：可比 3787 个全部相同（新增拒绝 0 / 新增接受 0 / 其他变化 0）；
+  - 撤回变异 4 刀（`M1_implConstList`、`M2_canonical_const`、`M3_tsDictKeyOf_q`、`M4_jrt_dictName_q`）全部转红。
+- **详细记录：** 见 [`docs/log/tasks/T-20261119-d217-assoc-const-arg.md`](../log/tasks/T-20261119-d217-assoc-const-arg.md)。
