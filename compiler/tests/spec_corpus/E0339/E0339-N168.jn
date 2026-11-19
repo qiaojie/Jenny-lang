@@ -1,0 +1,11 @@
+// case: E0339-N168
+// spec: next/01 §1.2 第 3 条（台账 D227 / P-31 #19）：内建算符函数与 builtin_op 没有方法名，(1).neg() 与 v.index(0) 均报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(x: i64, v: Vec<i64>) -> i64 {
+  val a: i64 = x.neg()
+  val b: i64 = v.index(0)
+  return a + b
+}

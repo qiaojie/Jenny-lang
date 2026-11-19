@@ -89,11 +89,11 @@ impl<T> Vec<T> {
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn index(self, i: isize) -> T
+  pub fn (self, i: isize) -> T
   @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
-  pub fn index_mut(mut self, i: isize, item: T)
+  pub fn (mut self, i: isize, item: T)
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
 
 impl<T> Default for Vec<T> { pub fn default() -> Vec<T> }

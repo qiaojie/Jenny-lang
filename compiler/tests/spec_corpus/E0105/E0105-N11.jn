@@ -1,0 +1,18 @@
+// case: E0105-N11
+// spec: P-31 #19（附录 C.4）：省略函数名只对内建蓝图中的 @operator / builtin_op 函数放行，用户代码省略函数名报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct V { x: i64 }
+
+impl V {
+  @operator("+")
+  pub fn (self, rhs: V) -> V {
+    return V { x: self.x + rhs.x }
+  }
+}
+
+fn good() -> i64 {
+  return 1
+}

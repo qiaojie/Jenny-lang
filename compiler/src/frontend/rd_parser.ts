@@ -1107,7 +1107,16 @@ export class Parser {
    */
   parseFnDecl(vis: Visibility | null, isIter: boolean, isAsync = false, attrs: readonly Attribute[] = []): TopDecl {
     const fnTok = this.expect("fn");
-    const name = this.allowBuiltinAttr && this.at("as") ? this.next() : this.expectIdent("函数名");
+    // P-31 #19：内建蓝图中的 @operator / builtin_op 函数允许省略函数名，用户代码仍必填（报 E0105）
+    const hasOpOrBuiltinOp = attrs.some(
+      (a) => a.name === "operator" || (a.name === "builtin" && a.args[0]?.text === "builtin_op"),
+    );
+    const nameVal =
+      this.allowBuiltinAttr && hasOpOrBuiltinOp && (this.at("(") || this.at("<"))
+        ? ""
+        : this.allowBuiltinAttr && this.at("as")
+          ? this.next().value
+          : this.expectIdent("函数名").value;
     const typeParams = this.at("<") ? this.parseTypeParams() : [];
     this.expect("(", "形参列表 `(`");
     const { params, variadic } = this.parseParamList();
@@ -1160,7 +1169,7 @@ export class Parser {
       vis,
       isIter,
       isAsync,
-      name: name.value,
+      name: nameVal,
       typeParams,
       params,
       variadic,

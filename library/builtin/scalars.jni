@@ -475,29 +475,29 @@ impl i8 {
   pub fn checked_shl(self, rhs: u32) -> i8?
   pub fn checked_shr(self, rhs: u32) -> i8?
   @operator("+")
-  pub fn add(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("-")
-  pub fn sub(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("*")
-  pub fn mul(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("/")
-  pub fn div(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("%")
-  pub fn rem(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("&")
-  pub fn bitand(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("|")
-  pub fn bitor(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("^")
-  pub fn bitxor(self, rhs: i8) -> i8
+  pub fn (self, rhs: i8) -> i8
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> i8
+  pub fn <S: Int>(self, rhs: S) -> i8
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> i8
+  pub fn <S: Int>(self, rhs: S) -> i8
   @operator("-")
-  pub fn neg(self) -> i8
+  pub fn (self) -> i8
   @operator("~")
-  pub fn bitnot(self) -> i8
+  pub fn (self) -> i8
 }
 
 impl Eq for i8 { pub fn eq(self, other: i8) -> bool }
@@ -533,29 +533,29 @@ impl i16 {
   pub fn from_be_bytes(b: [2]u8) -> i16
   pub fn swap_bytes(self) -> i16
   @operator("+")
-  pub fn add(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("-")
-  pub fn sub(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("*")
-  pub fn mul(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("/")
-  pub fn div(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("%")
-  pub fn rem(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("&")
-  pub fn bitand(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("|")
-  pub fn bitor(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("^")
-  pub fn bitxor(self, rhs: i16) -> i16
+  pub fn (self, rhs: i16) -> i16
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> i16
+  pub fn <S: Int>(self, rhs: S) -> i16
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> i16
+  pub fn <S: Int>(self, rhs: S) -> i16
   @operator("-")
-  pub fn neg(self) -> i16
+  pub fn (self) -> i16
   @operator("~")
-  pub fn bitnot(self) -> i16
+  pub fn (self) -> i16
 }
 
 impl Eq for i16 { pub fn eq(self, other: i16) -> bool }
@@ -591,29 +591,29 @@ impl i32 {
   pub fn from_be_bytes(b: [4]u8) -> i32
   pub fn swap_bytes(self) -> i32
   @operator("+")
-  pub fn add(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("-")
-  pub fn sub(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("*")
-  pub fn mul(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("/")
-  pub fn div(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("%")
-  pub fn rem(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("&")
-  pub fn bitand(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("|")
-  pub fn bitor(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("^")
-  pub fn bitxor(self, rhs: i32) -> i32
+  pub fn (self, rhs: i32) -> i32
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> i32
+  pub fn <S: Int>(self, rhs: S) -> i32
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> i32
+  pub fn <S: Int>(self, rhs: S) -> i32
   @operator("-")
-  pub fn neg(self) -> i32
+  pub fn (self) -> i32
   @operator("~")
-  pub fn bitnot(self) -> i32
+  pub fn (self) -> i32
 }
 
 impl Eq for i32 { pub fn eq(self, other: i32) -> bool }
@@ -649,29 +649,29 @@ impl i64 {
   pub fn from_be_bytes(b: [8]u8) -> i64
   pub fn swap_bytes(self) -> i64
   @operator("+")
-  pub fn add(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("-")
-  pub fn sub(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("*")
-  pub fn mul(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("/")
-  pub fn div(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("%")
-  pub fn rem(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("&")
-  pub fn bitand(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("|")
-  pub fn bitor(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("^")
-  pub fn bitxor(self, rhs: i64) -> i64
+  pub fn (self, rhs: i64) -> i64
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> i64
+  pub fn <S: Int>(self, rhs: S) -> i64
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> i64
+  pub fn <S: Int>(self, rhs: S) -> i64
   @operator("-")
-  pub fn neg(self) -> i64
+  pub fn (self) -> i64
   @operator("~")
-  pub fn bitnot(self) -> i64
+  pub fn (self) -> i64
 }
 
 impl Eq for i64 { pub fn eq(self, other: i64) -> bool }
@@ -702,27 +702,27 @@ impl u8 {
   pub fn checked_shl(self, rhs: u32) -> u8?
   pub fn checked_shr(self, rhs: u32) -> u8?
   @operator("+")
-  pub fn add(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("-")
-  pub fn sub(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("*")
-  pub fn mul(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("/")
-  pub fn div(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("%")
-  pub fn rem(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("&")
-  pub fn bitand(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("|")
-  pub fn bitor(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("^")
-  pub fn bitxor(self, rhs: u8) -> u8
+  pub fn (self, rhs: u8) -> u8
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> u8
+  pub fn <S: Int>(self, rhs: S) -> u8
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> u8
+  pub fn <S: Int>(self, rhs: S) -> u8
   @operator("~")
-  pub fn bitnot(self) -> u8
+  pub fn (self) -> u8
 }
 
 impl Eq for u8 { pub fn eq(self, other: u8) -> bool }
@@ -758,27 +758,27 @@ impl u16 {
   pub fn from_be_bytes(b: [2]u8) -> u16
   pub fn swap_bytes(self) -> u16
   @operator("+")
-  pub fn add(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("-")
-  pub fn sub(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("*")
-  pub fn mul(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("/")
-  pub fn div(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("%")
-  pub fn rem(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("&")
-  pub fn bitand(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("|")
-  pub fn bitor(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("^")
-  pub fn bitxor(self, rhs: u16) -> u16
+  pub fn (self, rhs: u16) -> u16
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> u16
+  pub fn <S: Int>(self, rhs: S) -> u16
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> u16
+  pub fn <S: Int>(self, rhs: S) -> u16
   @operator("~")
-  pub fn bitnot(self) -> u16
+  pub fn (self) -> u16
 }
 
 impl Eq for u16 { pub fn eq(self, other: u16) -> bool }
@@ -814,27 +814,27 @@ impl u32 {
   pub fn from_be_bytes(b: [4]u8) -> u32
   pub fn swap_bytes(self) -> u32
   @operator("+")
-  pub fn add(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("-")
-  pub fn sub(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("*")
-  pub fn mul(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("/")
-  pub fn div(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("%")
-  pub fn rem(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("&")
-  pub fn bitand(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("|")
-  pub fn bitor(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("^")
-  pub fn bitxor(self, rhs: u32) -> u32
+  pub fn (self, rhs: u32) -> u32
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> u32
+  pub fn <S: Int>(self, rhs: S) -> u32
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> u32
+  pub fn <S: Int>(self, rhs: S) -> u32
   @operator("~")
-  pub fn bitnot(self) -> u32
+  pub fn (self) -> u32
 }
 
 impl Eq for u32 { pub fn eq(self, other: u32) -> bool }
@@ -870,27 +870,27 @@ impl u64 {
   pub fn from_be_bytes(b: [8]u8) -> u64
   pub fn swap_bytes(self) -> u64
   @operator("+")
-  pub fn add(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("-")
-  pub fn sub(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("*")
-  pub fn mul(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("/")
-  pub fn div(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("%")
-  pub fn rem(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("&")
-  pub fn bitand(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("|")
-  pub fn bitor(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("^")
-  pub fn bitxor(self, rhs: u64) -> u64
+  pub fn (self, rhs: u64) -> u64
   @operator("<<")
-  pub fn shl<S: Int>(self, rhs: S) -> u64
+  pub fn <S: Int>(self, rhs: S) -> u64
   @operator(">>")
-  pub fn shr<S: Int>(self, rhs: S) -> u64
+  pub fn <S: Int>(self, rhs: S) -> u64
   @operator("~")
-  pub fn bitnot(self) -> u64
+  pub fn (self) -> u64
 }
 
 impl Eq for u64 { pub fn eq(self, other: u64) -> bool }
@@ -914,17 +914,17 @@ impl f32 {
   pub fn from_le_bytes(b: [4]u8) -> f32
   pub fn from_be_bytes(b: [4]u8) -> f32
   @operator("+")
-  pub fn add(self, rhs: f32) -> f32
+  pub fn (self, rhs: f32) -> f32
   @operator("-")
-  pub fn sub(self, rhs: f32) -> f32
+  pub fn (self, rhs: f32) -> f32
   @operator("*")
-  pub fn mul(self, rhs: f32) -> f32
+  pub fn (self, rhs: f32) -> f32
   @operator("/")
-  pub fn div(self, rhs: f32) -> f32
+  pub fn (self, rhs: f32) -> f32
   @operator("%")
-  pub fn rem(self, rhs: f32) -> f32
+  pub fn (self, rhs: f32) -> f32
   @operator("-")
-  pub fn neg(self) -> f32
+  pub fn (self) -> f32
 }
 
 impl Default for f32 { pub fn default() -> f32 }
@@ -945,17 +945,17 @@ impl f64 {
   pub fn from_le_bytes(b: [8]u8) -> f64
   pub fn from_be_bytes(b: [8]u8) -> f64
   @operator("+")
-  pub fn add(self, rhs: f64) -> f64
+  pub fn (self, rhs: f64) -> f64
   @operator("-")
-  pub fn sub(self, rhs: f64) -> f64
+  pub fn (self, rhs: f64) -> f64
   @operator("*")
-  pub fn mul(self, rhs: f64) -> f64
+  pub fn (self, rhs: f64) -> f64
   @operator("/")
-  pub fn div(self, rhs: f64) -> f64
+  pub fn (self, rhs: f64) -> f64
   @operator("%")
-  pub fn rem(self, rhs: f64) -> f64
+  pub fn (self, rhs: f64) -> f64
   @operator("-")
-  pub fn neg(self) -> f64
+  pub fn (self) -> f64
 }
 
 impl Default for f64 { pub fn default() -> f64 }
@@ -964,11 +964,11 @@ impl Clone for f64 { pub fn clone(self) -> f64 }
 impl bool {
   pub fn to_string(self) -> String
   @operator("&")
-  pub fn bitand(self, rhs: bool) -> bool
+  pub fn (self, rhs: bool) -> bool
   @operator("|")
-  pub fn bitor(self, rhs: bool) -> bool
+  pub fn (self, rhs: bool) -> bool
   @operator("^")
-  pub fn bitxor(self, rhs: bool) -> bool
+  pub fn (self, rhs: bool) -> bool
 }
 
 impl Eq for bool { pub fn eq(self, other: bool) -> bool }
@@ -1016,9 +1016,9 @@ impl<T> Slice<T> {
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn index(self, i: isize) -> T
+  pub fn (self, i: isize) -> T
   @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
 
 impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
@@ -1039,11 +1039,11 @@ impl<T, const N: isize> Array<T, N> {
   pub fn as_slice(self) -> []T
     ensures result.len() == N
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn index(self, i: isize) -> T
+  pub fn (self, i: isize) -> T
   @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
-  pub fn index_mut(mut self, i: isize, item: T)
+  pub fn (mut self, i: isize, item: T)
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
-  pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
 
 impl<T: Eq, const N: isize> Eq for Array<T, N> { pub fn eq(self, other: [N]T) -> bool }

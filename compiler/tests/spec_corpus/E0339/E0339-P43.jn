@@ -1,0 +1,25 @@
+// case: E0339-P43
+// spec: next/01 §1.2 第 3 条（台账 D227）：用户带 @operator 的方法同时是普通方法，a + b 与 a.add(b) 均可调用且结果相同
+// expect: -
+// mode: run
+// milestone: M5
+
+struct V { x: i64 }
+
+impl V {
+  @operator("+")
+  pub fn add(self, rhs: V) -> V {
+    return V { x: self.x + rhs.x }
+  }
+}
+
+fn good() -> i64 {
+  val a: V = V { x: 10 }
+  val b: V = V { x: 32 }
+  val r1: V = a + b
+  val r2: V = a.add(b)
+  assert(r1.x == 42)
+  assert(r2.x == 42)
+  assert(r1 == r2)
+  return 1
+}
