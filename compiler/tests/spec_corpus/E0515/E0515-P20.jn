@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
 
 fn need_eq<U: Eq>(a: U, b: U) -> bool {
   return a == b && a.eq(b)

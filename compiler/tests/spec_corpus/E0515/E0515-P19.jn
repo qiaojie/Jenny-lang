@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
 
 struct Node { x: i64 }
 
