@@ -1154,13 +1154,6 @@ export class Parser {
     const body = this.at("{") ? this.parseBlock() : null;
     const lastClause = contracts.at(-1);
     const end = body?.span ?? lastClause?.span ?? ret?.span ?? this.peek(-1).span;
-    // P-31 裁定 #13A：带方法级类型参数的 @operator 仅限语言内建声明使用，用户代码报 E0112
-    if (!this.allowBuiltinAttr && typeParams.length > 0) {
-      const opAttr = attrs.find((a) => a.name === "operator");
-      if (opAttr !== undefined) {
-        this.note(E0112, "带类型参数的 `@operator` 方法仅限语言内建声明使用，用户代码禁止为运算符方法声明泛型形参。", FIX_E0112, opAttr.span);
-      }
-    }
     return {
       kind: "FnDecl",
       attrs,
@@ -1574,9 +1567,6 @@ const BUILTIN_TYPE_ALIAS_KINDS = new Set(["type_set", "target_alias"]);
 function validateBuiltinCommonMeta(k: string, v: string): string | null | undefined {
   if (k === "stage") {
     return v === "mvp" || v === "vnext" ? null : `非法 stage 值 "${v}"（仅限 "mvp" | "vnext"）`;
-  }
-  if (k === "since" || k === "spec" || k === "doc" || k === "layout_note") {
-    return v.length > 0 ? null : `\`${k}\` 值不能为空`;
   }
   return undefined;
 }

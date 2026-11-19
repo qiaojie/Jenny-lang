@@ -1088,7 +1088,7 @@ test("P31-1 T23（第 3 步 E26 三类完整性校验 + 2A AST 篡改检测）�
     const dir = mkSandbox();
     try {
       const p = join(dir, "library/builtin/vec.jni");
-      const bad = readFileSync(p, "utf8").replace(`drops = "T", `, "");
+      const bad = readFileSync(p, "utf8").replace(`@builtin(method_meta, drops = "T")`, "");
       writeFileSync(p, bad);
       const r = checkBuiltins(dir);
       assert.ok(r.problems.some((x) => x.includes("显式标注析构责任")), r.problems.join("\n"));
@@ -1104,6 +1104,94 @@ test("P31-1 T23（第 3 步 E26 三类完整性校验 + 2A AST 篡改检测）�
       writeFileSync(p, readFileSync(p, "utf8") + "\n// tampered\n");
       const r = checkBuiltins(dir);
       assert.ok(r.problems.some((x) => x.includes("builtins_ast.gen.ts")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("T24: P-31 #17 — .jni 文档表 1:1 校验、状态与 stage 一致、禁止语义列及撤回文档类键", () => {
+  const mkSandbox = (): string => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny-p31-r3-"));
+    cpSync(join(root, "library/builtin"), join(dir, "library/builtin"), { recursive: true });
+    cpSync(join(root, "compiler/src/sema/builtins.gen.ts"), join(dir, "compiler/src/sema/builtins.gen.ts"));
+    cpSync(join(root, "compiler/src/sema/builtins_ast.gen.ts"), join(dir, "compiler/src/sema/builtins_ast.gen.ts"));
+    cpSync(join(root, "docs/design/specs/next/10_builtins_registry.md"), join(dir, "docs/design/specs/next/10_builtins_registry.md"));
+    return dir;
+  };
+  // 1) 缺行：删去 Vec<T>.push 文档表行
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(/^\| `Vec<T>\.push` \|.*$/m, "");
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("Vec<T>.push") && x.includes("缺少对应行")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 2) 多行 / 键写错：在 vec.jni 方法表新增不存在的键
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(
+        /^(\| `Vec<T>\.push` \|.*)$/m,
+        "$1\n| `Vec<T>.ghost_method` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |",
+      );
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("Vec<T>.ghost_method") && x.includes("未对应任何代码块声明")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 3) 表格状态列与 @builtin stage 不一致
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/domains.jni");
+      const bad = readFileSync(p, "utf8").replace("| `ArenaError` | `vnext` |", "| `ArenaError` | `现行` |");
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("ArenaError") && x.includes("不一致")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 4) 文档表出现被删掉的语义列（如 所有权 / 形参 / drops）
+  {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(
+        "| 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |",
+        "| 类型名 | 状态 | 所有权 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |",
+      ).replace(
+        "| :--- | :---: | :--- | :--- | :--- |",
+        "| :--- | :---: | :--- | :--- | :--- | :--- |",
+      );
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes("文档表不得包含语义列") && x.includes("所有权")), r.problems.join("\n"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // 5) 撤回的文档类键（spec / since / doc / layout_note）不再被 @builtin Schema 接受
+  for (const withdrawnKey of ["spec", "since", "doc", "layout_note"]) {
+    const dir = mkSandbox();
+    try {
+      const p = join(dir, "library/builtin/vec.jni");
+      const bad = readFileSync(p, "utf8").replace(
+        `@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")`,
+        `@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", ${withdrawnKey} = "x")`,
+      );
+      writeFileSync(p, bad);
+      const r = checkBuiltins(dir);
+      assert.ok(r.problems.some((x) => x.includes(withdrawnKey) && x.includes("未知")), r.problems.join("\n"));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

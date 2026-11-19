@@ -4,283 +4,475 @@
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
 > **Spec Reference**: `core/01 §1–§8`, `surface/03 §1–§2`, `next/10_builtins_registry.md`
 
-## 1. 内建类型与契约总表 (`BUILTIN_TYPES`)
+## 1. 类型文档表
 
-| 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
-| :--- | :---: | :--- | :--- | :--- | :--- |
-| `void`, `never` | `现行` | `keyword_primitive` | `TrivialCopy` | `0B (保留字原语)` | `core/01 §1` |
-| `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, `f64`, `bool`, `char` | `现行` | `scalar` | `TrivialCopy` | `scalar(1/2/4/8)` | `core/01 §1` |
-| `isize`, `usize` | `现行` | `target_alias` | `TrivialCopy` | `target_32 = i32/u32, target_64 = i64/u64` | `core/01 §1`, `next/00 §2.1` |
-| `SignedInt`, `UnsignedInt`, `Int`, `Float`, `Numeric` | `现行` | `type_set` | `—` | `—` | `next/00 附录 A`, `next/01 §1.1` |
-| `ptr<T>` | `现行` | `pointer_primitive` | `TrivialCopy` | `fields: { val: usize } (1P)` | `core/01 §2–§3` |
-| `[]T`, `Slice<T>` | `现行` | `type_ctor` | `View` | `fields: { data: ptr<T>, len_and_tag: usize } (2P)` | `core/01 §2`, `core/03` |
-| `[N]T`, `Array<T, const N: isize>` | `现行` | `type_ctor` | `Structural(T)` | `array(T, N)` | `core/01 §2` |
-| `T?`, `Nullable<T>` | `现行` | `type_ctor` | `Structural(T)` | `nullable(T)` | `core/01 §6`, `core/01 §8` |
-| `(T1, T2, ...)` | `现行` | `type_ctor` | `Structural(T1, T2, ...)` | `栈内联积类型` | `core/01 §7`, `core/01 §8` |
-| `Range<T>`, `RangeInclusive<T>` | `现行` | `builtin_struct` | `Structural(T)` | `fields: { pub start: T, pub end: T }` | `core/01 §8`, `next/00 §1.5` |
-| `heap T`, `HeapBox<T>` | `现行` | `ref_ctor` | `UniqueMove ∧ NeedsDrop` | `fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)` | `core/01 §6`, `core/02 §2.2` |
+| 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `void`, `never` | `现行` | 阶段 1 (MVP) | 全局保留字单元/底类型（不生成 `StructDecl`）；禁止 `sizeof`/`alignof`/`typeid`（`E0340`）与 `T { v }` 构造（`E0315`） | `core/01 §1` |
+| `(T1, T2, ...)` | `现行` | 阶段 1 (MVP) | 匿名元组构造器（至少两项，`.0`/`.1` 访问） | `core/01 §7`, `core/01 §8` |
+| `isize` | `现行` | 阶段 1 (MVP / `P-17`) | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
+| `usize` | `现行` | 阶段 1 (MVP / `P-17`) | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
+| `SignedInt` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `UnsignedInt` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Int` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Float` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `Numeric` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
+| `i8` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i16` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i32` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `i64` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u8` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u16` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u32` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `u64` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `f32` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `f64` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `bool` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `char` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
+| `ptr<T>` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错 | `core/01 §2–§3` |
+| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP) | 借用切片视图（`IsView = true`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `[N]T`, `Array<T, const N: isize>` | `现行` | 阶段 1 (MVP / `P-17`) | 定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造 | `core/01 §2` |
+| `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | 可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`） | `core/01 §6`, `core/01 §8` |
+| `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
+| `Range<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
+| `RangeInclusive<T>` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | 区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`） | `core/01 §8`, `next/00 §1.5` |
 
-## 2. 原语关联常量总表 (`BUILTIN_CONSTS`)
+## 2. 常量文档表
 
-| 宿主原语类型 | 关联常量名 | 常量类型 | 初值表达式 (`= Expr`) 与语义说明 | 规范出处 |
-| :--- | :--- | :---: | :--- | :--- |
-| `i8` | `MIN` | `i8` | `= -128`（最小可表示有符号值 $-2^7$） | `core/01 §1` |
-| `i8` | `MAX` | `i8` | `= 127`（最大可表示有符号值 $2^7-1$） | `core/01 §1` |
-| `i8` | `BITS` | `u32` | `= 8`（类型位宽） | `core/01 §1` |
-| `i16` | `MIN` | `i16` | `= -32768`（最小可表示有符号值 $-2^{15}$） | `core/01 §1` |
-| `i16` | `MAX` | `i16` | `= 32767`（最大可表示有符号值 $2^{15}-1$） | `core/01 §1` |
-| `i16` | `BITS` | `u32` | `= 16`（类型位宽） | `core/01 §1` |
-| `i32` | `MIN` | `i32` | `= -2147483648`（最小可表示有符号值 $-2^{31}$） | `core/01 §1` |
-| `i32` | `MAX` | `i32` | `= 2147483647`（最大可表示有符号值 $2^{31}-1$） | `core/01 §1` |
-| `i32` | `BITS` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
-| `i64` | `MIN` | `i64` | `= -9223372036854775807 - 1`（最小可表示有符号值 $-2^{63}$） | `core/01 §1` |
-| `i64` | `MAX` | `i64` | `= 9223372036854775807`（最大可表示有符号值 $2^{63}-1$） | `core/01 §1` |
-| `i64` | `BITS` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
-| `u8` | `MIN` | `u8` | `= 0`（最小可表示无符号值） | `core/01 §1` |
-| `u8` | `MAX` | `u8` | `= 255`（最大可表示无符号值 $2^8-1$） | `core/01 §1` |
-| `u8` | `BITS` | `u32` | `= 8`（类型位宽） | `core/01 §1` |
-| `u16` | `MIN` | `u16` | `= 0`（最小可表示无符号值） | `core/01 §1` |
-| `u16` | `MAX` | `u16` | `= 65535`（最大可表示无符号值 $2^{16}-1$） | `core/01 §1` |
-| `u16` | `BITS` | `u32` | `= 16`（类型位宽） | `core/01 §1` |
-| `u32` | `MIN` | `u32` | `= 0`（最小可表示无符号值） | `core/01 §1` |
-| `u32` | `MAX` | `u32` | `= 4294967295`（最大可表示无符号值 $2^{32}-1$） | `core/01 §1` |
-| `u32` | `BITS` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
-| `u64` | `MIN` | `u64` | `= 0`（最小可表示无符号值） | `core/01 §1` |
-| `u64` | `MAX` | `u64` | `= ~0`（最大可表示无符号值 $2^{64}-1$） | `core/01 §1` |
-| `u64` | `BITS` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
-| `f32` | `MIN` | `f32` | `= -3.40282347e+38`（最小有限值） | `core/01 §1` |
-| `f32` | `MAX` | `f32` | `= 3.40282347e+38`（最大有限值） | `core/01 §1` |
-| `f32` | `MIN_POSITIVE` | `f32` | `= 1.17549435e-38`（最小正规格化数 $2^{-126}$） | `core/01 §1` |
-| `f32` | `EPSILON` | `f32` | `= 1.19209290e-7`（机器精度 $2^{-23}$） | `core/01 §1` |
-| `f32` | `INFINITY` | `f32` | `= (1.0 / 0.0).as<f32>()`（IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
-| `f32` | `NEG_INFINITY` | `f32` | `= (-1.0 / 0.0).as<f32>()`（IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
-| `f32` | `NAN` | `f32` | `= (0.0 / 0.0).as<f32>()`（IEEE 754 静默 `NaN`） | `core/01 §1` |
-| `f32` | `BITS` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
-| `f64` | `MIN` | `f64` | `= -1.7976931348623157e+308`（最小有限值） | `core/01 §1` |
-| `f64` | `MAX` | `f64` | `= 1.7976931348623157e+308`（最大有限值） | `core/01 §1` |
-| `f64` | `MIN_POSITIVE` | `f64` | `= 2.2250738585072014e-308`（最小正规格化数 $2^{-1022}$） | `core/01 §1` |
-| `f64` | `EPSILON` | `f64` | `= 2.2204460492503131e-16`（机器精度 $2^{-52}$） | `core/01 §1` |
-| `f64` | `INFINITY` | `f64` | `= 1.0 / 0.0`（IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
-| `f64` | `NEG_INFINITY` | `f64` | `= -1.0 / 0.0`（IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
-| `f64` | `NAN` | `f64` | `= 0.0 / 0.0`（IEEE 754 静默 `NaN`） | `core/01 §1` |
-| `f64` | `BITS` | `u32` | `= 64`（类型位宽） | `core/01 §1` |
-| `char` | `MIN` | `char` | `= '\0'`（最小 Unicode 标量值 `U+0000`） | `core/01 §1` |
-| `char` | `MAX` | `char` | `= '\u{10FFFF}'`（最大合法 Unicode 标量值 `U+10FFFF`） | `core/01 §1` |
-| `char` | `REPLACEMENT_CHAR` | `char` | `= '\u{FFFD}'`（Unicode 替换字符 `U+FFFD`） | `core/01 §1` |
-| `char` | `BITS` | `u32` | `= 32`（类型位宽） | `core/01 §1` |
+| 宿主.常量名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `i8.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示有符号值 $-2^7$） | `core/01 §1` |
+| `i8.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示有符号值 $2^7-1$） | `core/01 §1` |
+| `i8.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `i16.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示有符号值 $-2^{15}$） | `core/01 §1` |
+| `i16.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示有符号值 $2^{15}-1$） | `core/01 §1` |
+| `i16.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `i32.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示有符号值 $-2^{31}$） | `core/01 §1` |
+| `i32.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示有符号值 $2^{31}-1$） | `core/01 §1` |
+| `i32.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `i64.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示有符号值 $-2^{63}$） | `core/01 §1` |
+| `i64.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示有符号值 $2^{63}-1$） | `core/01 §1` |
+| `i64.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `u8.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示无符号值） | `core/01 §1` |
+| `u8.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示无符号值 $2^8-1$） | `core/01 §1` |
+| `u8.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `u16.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示无符号值） | `core/01 §1` |
+| `u16.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示无符号值 $2^{16}-1$） | `core/01 §1` |
+| `u16.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `u32.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示无符号值） | `core/01 §1` |
+| `u32.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示无符号值 $2^{32}-1$） | `core/01 §1` |
+| `u32.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `u64.MIN` | `现行` | 阶段 1 (MVP) | （最小可表示无符号值） | `core/01 §1` |
+| `u64.MAX` | `现行` | 阶段 1 (MVP) | （最大可表示无符号值 $2^{64}-1$） | `core/01 §1` |
+| `u64.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `f32.MIN` | `现行` | 阶段 1 (MVP) | （最小有限值） | `core/01 §1` |
+| `f32.MAX` | `现行` | 阶段 1 (MVP) | （最大有限值） | `core/01 §1` |
+| `f32.MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | （最小正规格化数 $2^{-126}$） | `core/01 §1` |
+| `f32.EPSILON` | `现行` | 阶段 1 (MVP) | （机器精度 $2^{-23}$） | `core/01 §1` |
+| `f32.INFINITY` | `现行` | 阶段 1 (MVP) | （IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
+| `f32.NEG_INFINITY` | `现行` | 阶段 1 (MVP) | （IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
+| `f32.NAN` | `现行` | 阶段 1 (MVP) | （IEEE 754 静默 `NaN`） | `core/01 §1` |
+| `f32.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `f64.MIN` | `现行` | 阶段 1 (MVP) | （最小有限值） | `core/01 §1` |
+| `f64.MAX` | `现行` | 阶段 1 (MVP) | （最大有限值） | `core/01 §1` |
+| `f64.MIN_POSITIVE` | `现行` | 阶段 1 (MVP) | （最小正规格化数 $2^{-1022}$） | `core/01 §1` |
+| `f64.EPSILON` | `现行` | 阶段 1 (MVP) | （机器精度 $2^{-52}$） | `core/01 §1` |
+| `f64.INFINITY` | `现行` | 阶段 1 (MVP) | （IEEE 754 正无穷 $+\infty$） | `core/01 §1` |
+| `f64.NEG_INFINITY` | `现行` | 阶段 1 (MVP) | （IEEE 754 负无穷 $-\infty$） | `core/01 §1` |
+| `f64.NAN` | `现行` | 阶段 1 (MVP) | （IEEE 754 静默 `NaN`） | `core/01 §1` |
+| `f64.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
+| `char.MIN` | `现行` | 阶段 1 (MVP) | （最小 Unicode 标量值 `U+0000`） | `core/01 §1` |
+| `char.MAX` | `现行` | 阶段 1 (MVP) | （最大合法 Unicode 标量值 `U+10FFFF`） | `core/01 §1` |
+| `char.REPLACEMENT_CHAR` | `现行` | 阶段 1 (MVP) | （Unicode 替换字符 `U+FFFD`） | `core/01 §1` |
+| `char.BITS` | `现行` | 阶段 1 (MVP) | （类型位宽） | `core/01 §1` |
 
-## 3. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
+## 3. 方法文档表
 
-| 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
-| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| `[]T` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §2` |
-| `[]T` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `[]T` | `slice` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
-| `[]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `[]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[]T` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `[]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
-| `[]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
-| `[N]T` | `len` | `(self)` | `isize` | `—` | `ensures result == N` | `core/01 §2` |
-| `[N]T` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `[N]T` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
-| `[N]T` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
-| `[N]T` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
-| `T?` | `take` | `(mut self)` | `T?` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
-| `Range<T>`, `RangeInclusive<T>` | `is_empty` | `(self)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `Range<T>`, `RangeInclusive<T>` | `contains` | `(self, item: T)` | `bool` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
-| `Range<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
-| `RangeInclusive<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
-| 全体 12 定宽标量 `S` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| 11 个数值/字符定宽标量 `S` | `as<U>` | `(self)` | `U` | `—` | `—` | `core/01 §1.3` |
-| 11 个数值/字符定宽标量 `S` | `try_as<U>` | `(self)` | `U ! CastError` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_add`, `wrapping_sub`, `wrapping_mul` | `(self, rhs: I)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_neg` | `(self)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `wrapping_shl`, `wrapping_shr` | `(self, rhs: u32)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `saturating_add`, `saturating_sub`, `saturating_mul` | `(self, rhs: I)` | `I` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` | `(self, rhs: I)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_neg` | `(self)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 8 个定宽整数标量 `I` | `checked_shl`, `checked_shr` | `(self, rhs: u32)` | `I?` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[2]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16` | `from_le_bytes`, `from_be_bytes` | `(b: [2]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u32`, `i32` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[4]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u32`, `i32` | `from_le_bytes`, `from_be_bytes` | `(b: [4]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u64`, `i64` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[8]u8` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u64`, `i64` | `from_le_bytes`, `from_be_bytes` | `(b: [8]u8)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 定宽整数 `u16`, `i16`, `u32`, `i32`, `u64`, `i64` | `swap_bytes` | `(self)` | `Self` | `—` | `—` | `core/01 §1.3` |
-| 2 个浮点标量 `F` (`f32`, `f64`) | `is_nan`, `is_infinite`, `is_finite` | `(self)` | `bool` | `—` | `—` | `core/01 §1.3` |
-| 2 个浮点标量 `F` (`f32`, `f64`) | `total_cmp` | `(self, other: F)` | `Ordering` | `—` | `—` | `core/01 §1.3`, `next/01 §1.2` |
-| `f32` | `to_bits` | `(self)` | `u32` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `from_bits` | `(bits: u32)` | `f32` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[4]u8` | `—` | `—` | `core/01 §1.3` |
-| `f32` | `from_le_bytes`, `from_be_bytes` | `(b: [4]u8)` | `f32` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `to_bits` | `(self)` | `u64` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `from_bits` | `(bits: u64)` | `f64` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `to_le_bytes`, `to_be_bytes` | `(self)` | `[8]u8` | `—` | `—` | `core/01 §1.3` |
-| `f64` | `from_le_bytes`, `from_be_bytes` | `(b: [8]u8)` | `f64` | `—` | `—` | `core/01 §1.3` |
-| *(内建类型查询算符)* | `sizeof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
-| *(内建类型查询算符)* | `alignof<T>()` | `()` | `usize` | `—` | `ensures result > 0` | `next/00 §1.5`, `next/01 §3.2.1` |
+| 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `i8.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `i8.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `i16.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i16.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i16.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i16.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i16.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i16.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `i32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i32.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `i64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i64.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u8.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `u8.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `u16.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u16.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u16.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u16.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u16.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u16.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `u32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u32.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `u64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.wrapping_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.saturating_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.saturating_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.saturating_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_add` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_sub` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_mul` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_div` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_rem` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u64.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `f32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f32.is_nan` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f32.is_infinite` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f32.is_finite` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f32.total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3`, `next/01 §1.2` |
+| `f32.to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `f64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f64.is_nan` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f64.is_infinite` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f64.is_finite` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `f64.total_cmp` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3`, `next/01 §1.2` |
+| `f64.to_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.from_bits` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.to_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `bool.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `char.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `char.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `char.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `[]T.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `[]T.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `[]T.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `[]T.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
+| `[]T.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
+| `[]T.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `[]T.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `[]T.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T.len` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
+| `[N]T.get` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
+| `[N]T.get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
+| `[N]T.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
+| `[N]T.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `[N]T.as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | — | `core/01 §2`, `P-25` |
+| `T?.take` | `现行` | 阶段 1 (MVP) | — | `core/01 §6`, `surface/03 §1` |
+| `Range<T>.is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>.contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `Range<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `RangeInclusive<T>.is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `RangeInclusive<T>.contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
+| `RangeInclusive<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
+| `sizeof` | `现行` | 阶段 1 末 (`P-15`) | — | `next/00 §1.5`, `next/01 §3.2.1` |
+| `alignof` | `现行` | 阶段 1 末 (`P-15`) | — | `next/00 §1.5`, `next/01 §3.2.1` |
 
-## 4. 标量、类型别名、内部构造器类与区间结构体形式化蓝图声明
+## 4. 声明蓝图
 
 ```jenny_decl
 // 1. 平台字长条件透明类型别名
-@builtin(target_alias, target_32 = "i32", target_64 = "i64", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §1`, `next/00 §2.1`", doc = "平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait")
+@builtin(target_alias, target_32 = "i32", target_64 = "i64")
 pub type isize = i64
 
-@builtin(target_alias, target_32 = "u32", target_64 = "u64", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §1`, `next/00 §2.1`", doc = "平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait")
+@builtin(target_alias, target_32 = "u32", target_64 = "u64")
 pub type usize = u64
 
 // 2. 内建标量类型集别名
-@builtin(type_set, since = "阶段 1 末 (`P-17`)", spec = "`next/00 附录 A`, `next/01 §1.1`", doc = "内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343`")
+@builtin(type_set)
 pub type SignedInt = i8 | i16 | i32 | i64
 
-@builtin(type_set, since = "阶段 1 末 (`P-17`)", spec = "`next/00 附录 A`, `next/01 §1.1`", doc = "内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343`")
+@builtin(type_set)
 pub type UnsignedInt = u8 | u16 | u32 | u64
 
-@builtin(type_set, since = "阶段 1 末 (`P-17`)", spec = "`next/00 附录 A`, `next/01 §1.1`", doc = "内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343`")
+@builtin(type_set)
 pub type Int = SignedInt | UnsignedInt
 
-@builtin(type_set, since = "阶段 1 末 (`P-17`)", spec = "`next/00 附录 A`, `next/01 §1.1`", doc = "内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343`")
+@builtin(type_set)
 pub type Float = f32 | f64
 
-@builtin(type_set, since = "阶段 1 末 (`P-17`)", spec = "`next/00 附录 A`, `next/01 §1.1`", doc = "内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343`")
+@builtin(type_set)
 pub type Numeric = Int | Float
 
 // 3. 12 个定宽标量原语及其关联常量
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
 pub struct i8 {
-  pub const MIN: i8 = -128 /// 最小可表示有符号值 $-2^7$
-  pub const MAX: i8 = 127 /// 最大可表示有符号值 $2^7-1$
-  pub const BITS: u32 = 8 /// 类型位宽
+  pub const MIN: i8 = -128
+  pub const MAX: i8 = 127
+  pub const BITS: u32 = 8
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)")
 pub struct i16 {
-  pub const MIN: i16 = -32768 /// 最小可表示有符号值 $-2^{15}$
-  pub const MAX: i16 = 32767 /// 最大可表示有符号值 $2^{15}-1$
-  pub const BITS: u32 = 16 /// 类型位宽
+  pub const MIN: i16 = -32768
+  pub const MAX: i16 = 32767
+  pub const BITS: u32 = 16
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
 pub struct i32 {
-  pub const MIN: i32 = -2147483648 /// 最小可表示有符号值 $-2^{31}$
-  pub const MAX: i32 = 2147483647 /// 最大可表示有符号值 $2^{31}-1$
-  pub const BITS: u32 = 32 /// 类型位宽
+  pub const MIN: i32 = -2147483648
+  pub const MAX: i32 = 2147483647
+  pub const BITS: u32 = 32
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)")
 pub struct i64 {
-  pub const MIN: i64 = -9223372036854775807 - 1 /// 最小可表示有符号值 $-2^{63}$
-  pub const MAX: i64 = 9223372036854775807 /// 最大可表示有符号值 $2^{63}-1$
-  pub const BITS: u32 = 64 /// 类型位宽
+  pub const MIN: i64 = -9223372036854775807 - 1
+  pub const MAX: i64 = 9223372036854775807
+  pub const BITS: u32 = 64
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
 pub struct u8 {
-  pub const MIN: u8 = 0 /// 最小可表示无符号值
-  pub const MAX: u8 = 255 /// 最大可表示无符号值 $2^8-1$
-  pub const BITS: u32 = 8 /// 类型位宽
+  pub const MIN: u8 = 0
+  pub const MAX: u8 = 255
+  pub const BITS: u32 = 8
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(2)")
 pub struct u16 {
-  pub const MIN: u16 = 0 /// 最小可表示无符号值
-  pub const MAX: u16 = 65535 /// 最大可表示无符号值 $2^{16}-1$
-  pub const BITS: u32 = 16 /// 类型位宽
+  pub const MIN: u16 = 0
+  pub const MAX: u16 = 65535
+  pub const BITS: u32 = 16
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
 pub struct u32 {
-  pub const MIN: u32 = 0 /// 最小可表示无符号值
-  pub const MAX: u32 = 4294967295 /// 最大可表示无符号值 $2^{32}-1$
-  pub const BITS: u32 = 32 /// 类型位宽
+  pub const MIN: u32 = 0
+  pub const MAX: u32 = 4294967295
+  pub const BITS: u32 = 32
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)")
 pub struct u64 {
-  pub const MIN: u64 = 0 /// 最小可表示无符号值
-  pub const MAX: u64 = ~0 /// 最大可表示无符号值 $2^{64}-1$
-  pub const BITS: u32 = 64 /// 类型位宽
+  pub const MIN: u64 = 0
+  pub const MAX: u64 = ~0
+  pub const BITS: u32 = 64
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", ieee_cmp = "true", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", ieee_cmp = "true")
 pub struct f32 {
-  pub const MIN: f32 = -3.40282347e+38 /// 最小有限值
-  pub const MAX: f32 = 3.40282347e+38 /// 最大有限值
-  pub const MIN_POSITIVE: f32 = 1.17549435e-38 /// 最小正规格化数 $2^{-126}$
-  pub const EPSILON: f32 = 1.19209290e-7 /// 机器精度 $2^{-23}$
-  pub const INFINITY: f32 = (1.0 / 0.0).as<f32>() /// IEEE 754 正无穷 $+\infty$
-  pub const NEG_INFINITY: f32 = (-1.0 / 0.0).as<f32>() /// IEEE 754 负无穷 $-\infty$
-  pub const NAN: f32 = (0.0 / 0.0).as<f32>() /// IEEE 754 静默 `NaN`
-  pub const BITS: u32 = 32 /// 类型位宽
+  pub const MIN: f32 = -3.40282347e+38
+  pub const MAX: f32 = 3.40282347e+38
+  pub const MIN_POSITIVE: f32 = 1.17549435e-38
+  pub const EPSILON: f32 = 1.19209290e-7
+  pub const INFINITY: f32 = (1.0 / 0.0).as<f32>()
+  pub const NEG_INFINITY: f32 = (-1.0 / 0.0).as<f32>()
+  pub const NAN: f32 = (0.0 / 0.0).as<f32>()
+  pub const BITS: u32 = 32
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", ieee_cmp = "true", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(8)", ieee_cmp = "true")
 pub struct f64 {
-  pub const MIN: f64 = -1.7976931348623157e+308 /// 最小有限值
-  pub const MAX: f64 = 1.7976931348623157e+308 /// 最大有限值
-  pub const MIN_POSITIVE: f64 = 2.2250738585072014e-308 /// 最小正规格化数 $2^{-1022}$
-  pub const EPSILON: f64 = 2.2204460492503131e-16 /// 机器精度 $2^{-52}$
-  pub const INFINITY: f64 = 1.0 / 0.0 /// IEEE 754 正无穷 $+\infty$
-  pub const NEG_INFINITY: f64 = -1.0 / 0.0 /// IEEE 754 负无穷 $-\infty$
-  pub const NAN: f64 = 0.0 / 0.0 /// IEEE 754 静默 `NaN`
-  pub const BITS: u32 = 64 /// 类型位宽
+  pub const MIN: f64 = -1.7976931348623157e+308
+  pub const MAX: f64 = 1.7976931348623157e+308
+  pub const MIN_POSITIVE: f64 = 2.2250738585072014e-308
+  pub const EPSILON: f64 = 2.2204460492503131e-16
+  pub const INFINITY: f64 = 1.0 / 0.0
+  pub const NEG_INFINITY: f64 = -1.0 / 0.0
+  pub const NAN: f64 = 0.0 / 0.0
+  pub const BITS: u32 = 64
 }
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(1)")
 pub struct bool {}
 
-@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)", spec = "`core/01 §1`", doc = "12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`）")
+@builtin(scalar, ownership = "TrivialCopy", layout = "scalar(4)")
 pub struct char {
-  pub const MIN: char = '\0' /// 最小 Unicode 标量值 `U+0000`
-  pub const MAX: char = '\u{10FFFF}' /// 最大合法 Unicode 标量值 `U+10FFFF`
-  pub const REPLACEMENT_CHAR: char = '\u{FFFD}' /// Unicode 替换字符 `U+FFFD`
-  pub const BITS: u32 = 32 /// 类型位宽
+  pub const MIN: char = '\0'
+  pub const MAX: char = '\u{10FFFF}'
+  pub const REPLACEMENT_CHAR: char = '\u{FFFD}'
+  pub const BITS: u32 = 32
 }
 
 // 4. 12 个定宽标量原语内建方法
 impl i8 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: i8) -> i8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: i8) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: i8) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: i8) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: i8) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: i8) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> i8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> i8?
   @operator("+")
   pub fn add(self, rhs: i8) -> i8
@@ -315,55 +507,30 @@ impl Default for i8 { pub fn default() -> i8 }
 impl Clone for i8 { pub fn clone(self) -> i8 }
 
 impl i16 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: i16) -> i16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: i16) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: i16) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: i16) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: i16) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: i16) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> i16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> i16?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [2]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [2]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [2]u8) -> i16
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [2]u8) -> i16
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i16
   @operator("+")
   pub fn add(self, rhs: i16) -> i16
@@ -398,55 +565,30 @@ impl Default for i16 { pub fn default() -> i16 }
 impl Clone for i16 { pub fn clone(self) -> i16 }
 
 impl i32 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: i32) -> i32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: i32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: i32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: i32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: i32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: i32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> i32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> i32?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [4]u8) -> i32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [4]u8) -> i32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i32
   @operator("+")
   pub fn add(self, rhs: i32) -> i32
@@ -481,55 +623,30 @@ impl Default for i32 { pub fn default() -> i32 }
 impl Clone for i32 { pub fn clone(self) -> i32 }
 
 impl i64 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: i64) -> i64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: i64) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: i64) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: i64) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: i64) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: i64) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> i64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> i64?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [8]u8) -> i64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [8]u8) -> i64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> i64
   @operator("+")
   pub fn add(self, rhs: i64) -> i64
@@ -564,45 +681,25 @@ impl Default for i64 { pub fn default() -> i64 }
 impl Clone for i64 { pub fn clone(self) -> i64 }
 
 impl u8 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: u8) -> u8
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: u8) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: u8) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: u8) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: u8) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: u8) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> u8?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> u8?
   @operator("+")
   pub fn add(self, rhs: u8) -> u8
@@ -635,55 +732,30 @@ impl Default for u8 { pub fn default() -> u8 }
 impl Clone for u8 { pub fn clone(self) -> u8 }
 
 impl u16 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: u16) -> u16
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: u16) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: u16) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: u16) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: u16) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: u16) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> u16?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> u16?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [2]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [2]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [2]u8) -> u16
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [2]u8) -> u16
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u16
   @operator("+")
   pub fn add(self, rhs: u16) -> u16
@@ -716,55 +788,30 @@ impl Default for u16 { pub fn default() -> u16 }
 impl Clone for u16 { pub fn clone(self) -> u16 }
 
 impl u32 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: u32) -> u32
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> u32?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> u32?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [4]u8) -> u32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [4]u8) -> u32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u32
   @operator("+")
   pub fn add(self, rhs: u32) -> u32
@@ -797,55 +844,30 @@ impl Default for u32 { pub fn default() -> u32 }
 impl Clone for u32 { pub fn clone(self) -> u32 }
 
 impl u64 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_add(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_sub(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_mul(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_neg(self) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shl(self, rhs: u32) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn wrapping_shr(self, rhs: u32) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_add(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_sub(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn saturating_mul(self, rhs: u64) -> u64
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_add(self, rhs: u64) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_sub(self, rhs: u64) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_mul(self, rhs: u64) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_div(self, rhs: u64) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_rem(self, rhs: u64) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_neg(self) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shl(self, rhs: u32) -> u64?
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn checked_shr(self, rhs: u32) -> u64?
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [8]u8) -> u64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [8]u8) -> u64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn swap_bytes(self) -> u64
   @operator("+")
   pub fn add(self, rhs: u64) -> u64
@@ -878,31 +900,18 @@ impl Default for u64 { pub fn default() -> u64 }
 impl Clone for u64 { pub fn clone(self) -> u64 }
 
 impl f32 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_nan(self) -> bool
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_infinite(self) -> bool
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_finite(self) -> bool
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`, `next/01 §1.2`")
   pub fn total_cmp(self, other: f32) -> Ordering
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_bits(self) -> u32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_bits(bits: u32) -> f32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [4]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [4]u8) -> f32
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [4]u8) -> f32
   @operator("+")
   pub fn add(self, rhs: f32) -> f32
@@ -922,31 +931,18 @@ impl Default for f32 { pub fn default() -> f32 }
 impl Clone for f32 { pub fn clone(self) -> f32 }
 
 impl f64 {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_nan(self) -> bool
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_infinite(self) -> bool
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn is_finite(self) -> bool
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`, `next/01 §1.2`")
   pub fn total_cmp(self, other: f64) -> Ordering
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_bits(self) -> u64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_bits(bits: u64) -> f64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_le_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn to_be_bytes(self) -> [8]u8
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_le_bytes(b: [8]u8) -> f64
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §1.3`")
   pub fn from_be_bytes(b: [8]u8) -> f64
   @operator("+")
   pub fn add(self, rhs: f64) -> f64
@@ -966,7 +962,6 @@ impl Default for f64 { pub fn default() -> f64 }
 impl Clone for f64 { pub fn clone(self) -> f64 }
 
 impl bool {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
   @operator("&")
   pub fn bitand(self, rhs: bool) -> bool
@@ -983,11 +978,8 @@ impl Default for bool { pub fn default() -> bool }
 impl Clone for bool { pub fn clone(self) -> bool }
 
 impl char {
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn as<U>(self) -> U
-  @builtin(method_meta, spec = "`core/01 §1.3`")
   pub fn try_as<U>(self) -> U ! CastError
 }
 
@@ -998,37 +990,30 @@ impl Default for char { pub fn default() -> char }
 impl Clone for char { pub fn clone(self) -> char }
 
 // 5. 内部指针描述类与核心类型构造器关联声明（非 pub）
-@builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields", since = "阶段 1 末 (`P-17`)", spec = "`core/01 §2–§3`", doc = "内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错")
+@builtin(pointer_primitive, ownership = "TrivialCopy", layout = "fields")
 struct ptr<T> {
   addr: usize,
 }
 
-@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields", spec = "`core/01 §2`, `core/03`", doc = "借用切片视图（`IsView = true`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`）")
+@builtin(type_ctor, syntax = "[]T", ownership = "View", layout = "fields")
 struct Slice<T> {
   data: ptr<T>,
   len_and_tag: usize,
 }
 
 impl<T> Slice<T> {
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn len(self) -> isize
     ensures result >= 0
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  @builtin(builtin_fn, ret_view = "selfIn", spec = "`surface/03 §2`")
+  @builtin(builtin_fn, ret_view = "selfIn")
   pub fn slice(self, start: isize, len: isize) -> []T
     requires 0 <= start && 0 <= len && start + len <= self.len()
     ensures result.len() == len
-  @builtin(method_meta, spec = "`core/01 §2`")
   pub fn get(self, i: isize) -> T ! BoundsError
-  @builtin(method_meta, spec = "`core/01 §2`")
   pub fn get_opt(self, i: isize) -> T?
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素")
   pub iter fn iterate(self) -> T
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载")
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn index(self, i: isize) -> T
@@ -1040,22 +1025,17 @@ impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
 impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
 impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u64 }
 
-@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)", since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`", doc = "定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造")
+@builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
 struct Array<T, const N: isize> {}
 
 impl<T, const N: isize> Array<T, N> {
-  @builtin(method_meta, since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`")
   pub fn len(self) -> isize
     ensures result == N
-  @builtin(method_meta, since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`")
   pub fn get(self, i: isize) -> T ! BoundsError
-  @builtin(method_meta, since = "阶段 1 (MVP / `P-17`)", spec = "`core/01 §2`")
   pub fn get_opt(self, i: isize) -> T?
-  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素")
   pub iter fn iterate(self) -> T
-  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载")
   pub iter fn enumerate(self) -> (isize, T)
-  @builtin(builtin_fn, ret_view = "selfPlace", since = "阶段 1 末 (`S2.1b-3` / `P-25`)", spec = "`core/01 §2`, `P-25`")
+  @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_slice(self) -> []T
     ensures result.len() == N
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
@@ -1072,11 +1052,11 @@ impl<T: Eq + Hash, const N: isize> Hash for Array<T, N> { pub fn hash(self) -> u
 impl<T: Default, const N: isize> Default for Array<T, N> { pub fn default() -> [N]T }
 impl<T: Clone, const N: isize> Clone for Array<T, N> { pub fn clone(self) -> [N]T }
 
-@builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)", spec = "`core/01 §6`, `core/01 §8`", doc = "可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`）")
+@builtin(type_ctor, syntax = "T?", ownership = "Structural", layout = "nullable(T)")
 struct Nullable<T> {}
 
 impl<T> Nullable<T> {
-  @builtin(method_meta, drops = "none", spec = "`core/01 §6`, `surface/03 §1`")
+  @builtin(method_meta, drops = "none")
   pub fn take(mut self) -> T?
     ensures self == null
 }
@@ -1086,7 +1066,7 @@ impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u64 }
 impl<T> Default for Nullable<T> { pub fn default() -> T? }
 impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
 
-@builtin(ref_ctor, syntax = "heap T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §6`, `core/02 §2.2`", doc = "唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`）", layout_note = "fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)")
+@builtin(ref_ctor, syntax = "heap T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 struct HeapBox<T> {
   ptr: ptr<T>,
 }
@@ -1094,21 +1074,18 @@ struct HeapBox<T> {
 impl<T: Clone> Clone for HeapBox<T> { pub fn clone(self) -> heap T }
 
 // 6. 公开区间结构体与内建类型查询算符
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`, `next/00 §1.5`", doc = "区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`）")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct Range<T> {
   pub start: T,
   pub end: T,
 }
 
 impl<T: Ord> Range<T> {
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`", doc = "*(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)*")
   pub fn is_empty(self) -> bool
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`", doc = "*(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)*")
   pub fn contains(self, item: T) -> bool
 }
 
 impl<T: Int> Range<T> {
-  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：半开整数区间 `[start, end)` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
   pub iter fn iterate(self) -> T
 }
 
@@ -1116,21 +1093,18 @@ impl<T: Eq> Eq for Range<T> { pub fn eq(self, other: Range<T>) -> bool }
 impl<T: Eq + Hash> Hash for Range<T> { pub fn hash(self) -> u64 }
 impl<T: Clone> Clone for Range<T> { pub fn clone(self) -> Range<T> }
 
-@builtin(builtin_struct, ownership = "Structural", layout = "fields", since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`, `next/00 §1.5`", doc = "区间构造语法 `a..b` 与 `a..=b`；区间构造与 `.is_empty()` / `.contains()` 要求 `T: Ord`；`for` 迭代（`iterate`）要求 `T: Int`（非整数区间迭代报 `E0515_TRAIT_BOUND_UNSATISFIED`）；禁止用户固有 `impl`（`E0513`）")
+@builtin(builtin_struct, ownership = "Structural", layout = "fields")
 pub struct RangeInclusive<T> {
   pub start: T,
   pub end: T,
 }
 
 impl<T: Ord> RangeInclusive<T> {
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`", doc = "*(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)*")
   pub fn is_empty(self) -> bool
-  @builtin(method_meta, since = "阶段 1 末 (`S1.4c`, `P-03`)", spec = "`core/01 §8`", doc = "*(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)*")
   pub fn contains(self, item: T) -> bool
 }
 
 impl<T: Int> RangeInclusive<T> {
-  @builtin(method_meta, since = "阶段 1 (MVP)", spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED`")
   pub iter fn iterate(self) -> T
 }
 
@@ -1138,11 +1112,11 @@ impl<T: Eq> Eq for RangeInclusive<T> { pub fn eq(self, other: RangeInclusive<T>)
 impl<T: Eq + Hash> Hash for RangeInclusive<T> { pub fn hash(self) -> u64 }
 impl<T: Clone> Clone for RangeInclusive<T> { pub fn clone(self) -> RangeInclusive<T> }
 
-@builtin(type_query, query = "sizeof", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
+@builtin(type_query, query = "sizeof")
 pub fn sizeof<T>() -> usize
   ensures result > 0
 
-@builtin(type_query, query = "alignof", since = "阶段 1 末 (`P-15`)", spec = "`next/00 §1.5`, `next/01 §3.2.1`")
+@builtin(type_query, query = "alignof")
 pub fn alignof<T>() -> usize
   ensures result > 0
 ```

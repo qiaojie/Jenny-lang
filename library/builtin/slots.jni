@@ -4,28 +4,28 @@
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
 > **Spec Reference**: `surface/03 §3`, `next/10_builtins_registry.md`
 
-## 1. 内建类型与契约总表 (`BUILTIN_TYPES`)
+## 1. 类型文档表
 
-| 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
-| :--- | :---: | :--- | :--- | :--- | :--- |
-| `SlotBuf<T>` | `现行` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { buf: ptr<T>, len: isize, cap: isize } (3P)` | `surface/03 §3` |
-| `SlotPut<T>` | `现行` | `builtin_enum` | `Structural(T)` | `enum` | `surface/03 §3` |
+| 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `SlotPut<T>` | `现行` | 阶段 1 (MVP) | 内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
+| `SlotBuf<T>` | `现行` | 阶段 1 (MVP) | 禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `surface/03 §3` |
 
-## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
+## 2. 方法文档表
 
-| 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
-| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| `SlotBuf<T>` | `new` | `(cap: isize)` | `SlotBuf<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
-| `SlotBuf<T>` | `put` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `ensures self.len() <= self.cap()`<br>`drops(—)` | `surface/03 §3` |
-| `SlotBuf<T>` | `take` | `(mut self, idx: isize)` | `T?` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §3` |
-| `SlotBuf<T>` | `is_occupied` | `(self, idx: isize)` | `bool` | `—` | `—` | `surface/03 §3` |
-| `SlotBuf<T>` | `len` | `(self)` | `isize` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
-| `SlotBuf<T>` | `cap` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §3` |
+| 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `SlotBuf<T>.new` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.put` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.take` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.is_occupied` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.cap` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
 
-## 3. `SlotPut<T>` 与 `SlotBuf<T>` 名义蓝图声明
+## 3. 声明蓝图
 
 ```jenny_decl
-@builtin(builtin_enum, ownership = "Structural", layout = "enum", spec = "`surface/03 §3`", doc = "内建枚举 `Placed(isize)` / `Full(T)`；禁止用户固有 `impl`（`E0513`）")
+@builtin(builtin_enum, ownership = "Structural", layout = "enum")
 pub enum SlotPut<T> {
   Placed(isize),
   Full(T),
@@ -35,7 +35,7 @@ impl<T: Eq> Eq for SlotPut<T> { pub fn eq(self, other: SlotPut<T>) -> bool }
 impl<T: Eq + Hash> Hash for SlotPut<T> { pub fn hash(self) -> u64 }
 impl<T: Clone> Clone for SlotPut<T> { pub fn clone(self) -> SlotPut<T> }
 
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`surface/03 §3`", doc = "禁止 `SlotBuf { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct SlotBuf<T> {
   buf: ptr<T>,
   len: isize,
@@ -43,22 +43,18 @@ pub struct SlotBuf<T> {
 }
 
 impl<T> SlotBuf<T> {
-  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn new(cap: isize) -> SlotBuf<T>
     requires cap >= 0
     ensures result.len() == 0 && result.cap() == cap
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §3`")
+  @builtin(method_meta, drops = "none")
   pub fn put(mut self, own x: T) -> SlotPut<T>
     ensures self.len() <= self.cap()
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §3`")
+  @builtin(method_meta, drops = "none")
   pub fn take(mut self, idx: isize) -> T?
     ensures self.len() <= old(self.len())
-  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn is_occupied(self, idx: isize) -> bool
-  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn len(self) -> isize
     ensures 0 <= result && result <= self.cap()
-  @builtin(method_meta, spec = "`surface/03 §3`")
   pub fn cap(self) -> isize
     ensures result >= 0
 }

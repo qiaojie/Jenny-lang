@@ -4,39 +4,39 @@
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
 > **Spec Reference**: `core/01 §2`, `surface/03 §2`, `next/10_builtins_registry.md`
 
-## 1. 内建类型与契约总表 (`BUILTIN_TYPES`)
+## 1. 类型文档表
 
-| 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
-| :--- | :---: | :--- | :--- | :--- | :--- |
-| `Vec<T>` | `现行` | `opaque_struct` | `UniqueMove ∧ NeedsDrop` | `fields: { data: ptr<T>, len: isize, cap: isize } (3P)` | `core/01 §2`, `surface/03 §2` |
+| 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `Vec<T>` | `现行` | 阶段 1 (MVP) | 禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`next/01 §1.2`） | `core/01 §2`, `surface/03 §2` |
 
-## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
+## 2. 方法文档表
 
-| 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
-| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| `Vec<T>` | `new` | `()` | `Vec<T>` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
-| `Vec<T>` | `with_capacity` | `(cap: isize)` | `Vec<T>` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
-| `Vec<T>` | `push` | `(mut self, own item: T)` | `void` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `pop` | `(mut self)` | `T?` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §2` |
-| `Vec<T>` | `cap` | `(self)` | `isize` | `—` | `ensures result >= self.len()` | `surface/03 §2` |
-| `Vec<T>` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
-| `Vec<T>` | `clear` | `(mut self)` | `void` | `—` | `ensures self.len() == 0`<br>`drops(T)` | `surface/03 §2` |
-| `Vec<T>` | `reserve` | `(mut self, additional: isize)` | `void` | `—` | `requires additional >= 0`<br>`ensures self.cap() >= self.len() + additional`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `truncate` | `(mut self, len: isize)` | `void` | `—` | `requires len >= 0`<br>`ensures self.len() <= len`<br>`drops(T)` | `surface/03 §2` |
-| `Vec<T>` | `insert` | `(mut self, index: isize, own item: T)` | `void` | `—` | `requires 0 <= index && index <= self.len()`<br>`ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `remove` | `(mut self, index: isize)` | `T` | `—` | `requires 0 <= index && index < self.len()`<br>`ensures self.len() == old(self.len()) - 1`<br>`drops(—)` | `surface/03 §2` |
-| `Vec<T>` | `get` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `core/01 §2` |
-| `Vec<T>` | `get_opt` | `(self, i: isize)` | `T?` | `—` | `—` | `core/01 §2` |
-| `Vec<T>` | `as_slice` | `(self)` | `[]T` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §2` |
-| `Vec<T>` | `to_string` | `(self)` | `String` | `—` | `—` | `core/01 §3.1` |
-| `Vec<T>` | `iterate` | `(self)` | `T` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
-| `Vec<T>` | `enumerate` | `(self)` | `(isize, T)` | `—` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `Vec<T>.new` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.with_capacity` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.push` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.pop` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.cap` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.clear` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.reserve` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.truncate` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.insert` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.remove` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
+| `Vec<T>.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
+| `Vec<T>.as_slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
+| `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 
-## 3. `Vec<T>` 名义蓝图声明
+## 3. 声明蓝图
 
 ```jenny_decl
-@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §2`, `surface/03 §2`", doc = "禁止 `Vec { ... }` 构造（`E0315`）；禁止用户固有 `impl`（`E0513`）；严禁自动合成 `Eq`/`Ord`/`Hash`（`next/01 §1.2`）")
+@builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 pub struct Vec<T> {
   data: ptr<T>,
   len: isize,
@@ -44,59 +44,49 @@ pub struct Vec<T> {
 }
 
 impl<T> Vec<T> {
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn new() -> Vec<T>
     ensures result.len() == 0 && result.cap() == 0
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn with_capacity(cap: isize) -> Vec<T>
     requires cap >= 0
     ensures result.len() == 0 && result.cap() >= cap
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "none")
   pub fn push(mut self, own item: T)
     ensures self.len() == old(self.len()) + 1
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "none")
   pub fn pop(mut self) -> T?
     ensures self.len() <= old(self.len())
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn len(self) -> isize
     ensures result >= 0
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn cap(self) -> isize
     ensures result >= self.len()
-  @builtin(method_meta, spec = "`surface/03 §2`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  @builtin(method_meta, drops = "T", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "T")
   pub fn clear(mut self)
     ensures self.len() == 0
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "none")
   pub fn reserve(mut self, additional: isize)
     requires additional >= 0
     ensures self.cap() >= self.len() + additional
-  @builtin(method_meta, drops = "T", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "T")
   pub fn truncate(mut self, len: isize)
     requires len >= 0
     ensures self.len() <= len
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "none")
   pub fn insert(mut self, index: isize, own item: T)
     requires 0 <= index && index <= self.len()
     ensures self.len() == old(self.len()) + 1
-  @builtin(method_meta, drops = "none", spec = "`surface/03 §2`")
+  @builtin(method_meta, drops = "none")
   pub fn remove(mut self, index: isize) -> T
     requires 0 <= index && index < self.len()
     ensures self.len() == old(self.len()) - 1
-  @builtin(method_meta, spec = "`core/01 §2`")
   pub fn get(self, i: isize) -> T ! BoundsError
-  @builtin(method_meta, spec = "`core/01 §2`")
   pub fn get_opt(self, i: isize) -> T?
-  @builtin(builtin_fn, ret_view = "selfPlace", spec = "`surface/03 §2`")
+  @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_slice(self) -> []T
     ensures result.len() == self.len()
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`）")
   pub iter fn iterate(self) -> T
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载")
   pub iter fn enumerate(self) -> (isize, T)
   @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn index(self, i: isize) -> T

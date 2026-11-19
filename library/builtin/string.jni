@@ -4,54 +4,59 @@
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
 > **Spec Reference**: `core/01 §3`, `surface/03 §4`, `next/10_builtins_registry.md`
 
-## 1. 内建类型与契约总表 (`BUILTIN_TYPES`)
+## 1. 类型文档表
 
-| 名称 | 状态 | 类别 (`kind`) | 所有权分类 (`ownership`) | 布局概要 (`layout`) | 规范出处 |
-| :--- | :---: | :--- | :--- | :--- | :--- |
-| `String` | `现行` | `opaque_struct` | `SharedValue ∧ NeedsDrop` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.2`, `surface/03 §4` |
-| `str` | `现行` | `view` | `View` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.3`, `core/03` |
-| `literal` | `现行` | `literal_str` | `TrivialCopy` | `fields: { data: ptr<u8>, len_and_tag: usize } (2P)` | `core/01 §3.1` |
-| `StrError` | `现行` | `builtin_error` | `TrivialCopy` | `Tier-1 无载荷错误 (16B)` | `core/01 §3.2`, `surface/03 §4` |
+| 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `String` | `现行` | 阶段 1 (MVP) | 禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
+| `str` | `现行` | 阶段 1 (MVP) | 借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §3.3`, `core/03` |
+| `literal` | `现行` | 阶段 1 (MVP) | 静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`） | `core/01 §3.1` |
 
-## 2. 关联函数与实例方法总表 (`BUILTIN_METHODS`)
+## 2. 错误文档表
 
-| 宿主类型 | 方法/关联函数 | 形参列表 | 返回类型与错误通道 | `retView` | 契约子句 | 规范出处 |
-| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
-| `String` | `from_str` | `(s: str)` | `String` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
-| `String` | `as_str` | `(self)` | `str` | `selfPlace` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `String` | `slice` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `surface/03 §4` |
-| `String` | `sub_string` | `(self, start: isize, len: isize)` | `String ! StrError` | `—` | `—` | `surface/03 §4` |
-| `String` | `push_str` | `(mut self, s: str)` | `void` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `surface/03 §4` |
-| `String` | `clear` | `(mut self)` | `void` | `—` | `ensures self.len() == 0` | `surface/03 §4` |
-| `String` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
-| `String` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
-| `String` | `hash` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
-| `String` | `get_literal` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
-| `String` | `create_literal` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
-| `String` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
-| `String` | `eq` | `(self, other: String)` | `bool` | `—` | `—` | `surface/03 §4` |
-| `str` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `surface/03 §4` |
-| `str` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §4` |
-| `str` | `hash` | `(self)` | `u64` | `—` | `—` | `surface/03 §4` |
-| `str` | `slice` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfIn` | `—` | `surface/03 §4` |
-| `str` | `get_literal` | `(self)` | `literal?` | `—` | `—` | `surface/03 §4` |
-| `str` | `create_literal` | `(self)` | `literal ! StrError` | `—` | `—` | `surface/03 §4` |
-| `str` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `str` | `eq` | `(self, other: str)` | `bool` | `—` | `—` | `surface/03 §4` |
-| `str` | `as_str` | `(self)` | `str` | `selfIn` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `String` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `str` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `literal` | `iterate` | `(self)` | `char` | `—` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
-| `literal` | `enable_dynamic_pool` | `()` | `void` | `—` | `—` | `core/01 §3.1` |
-| `literal` | `len` | `(self)` | `isize` | `—` | `ensures result >= 0` | `core/01 §3.1` |
-| `literal` | `is_empty` | `(self)` | `bool` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
-| `literal` | `hash` | `(self)` | `u64` | `—` | `—` | `core/01 §3.1` |
-| `literal` | `to_string` | `(self)` | `String` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
+| 错误名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `StrError` | `现行` | 阶段 1 (MVP) | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
 
-## 3. `StrError`、`String`、`str` 与 `literal` 形式化蓝图声明
+## 3. 方法文档表
+
+| 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
+| :--- | :---: | :--- | :--- | :--- |
+| `String.from_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.sub_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.push_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.clear` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.hash` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.get_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.create_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `String.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `str.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.hash` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.get_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.create_literal` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.to_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
+| `literal.enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `literal.len` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `literal.is_empty` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `literal.hash` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `literal.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+
+## 4. 声明蓝图
 
 ```jenny_decl
-@builtin(builtin_error, type_key = "builtin.StrError", spec = "`core/01 §3.2`, `surface/03 §4`", doc = "内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`）")
+@builtin(builtin_error, type_key = "builtin.StrError")
 pub error StrError {
   InvalidUtf8Boundary = "byte range does not land on UTF-8 char boundary",
   OutOfBounds = "byte slice range out of bounds",
@@ -60,47 +65,35 @@ pub error StrError {
 
 impl Clone for StrError { pub fn clone(self) -> StrError }
 
-@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", spec = "`core/01 §3.2`, `surface/03 §4`", doc = "禁止 `String { ... }` 字面量构造（`E0315`）；禁止用户固有 `impl`（`E0513`）")
+@builtin(opaque_struct, ownership = "SharedValue", drop = "NeedsDrop", layout = "fields")
 pub struct String {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl String {
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn from_str(s: str) -> String
     ensures result.len() == s.len()
-  @builtin(builtin_fn, ret_view = "selfPlace", spec = "`surface/03 §4`")
+  @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
-  @builtin(builtin_fn, ret_view = "selfPlace", spec = "`surface/03 §4`")
+  @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn sub_string(self, start: isize, len: isize) -> String ! StrError
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn push_str(mut self, s: str)
     ensures self.len() == old(self.len()) + s.len()
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn clear(mut self)
     ensures self.len() == 0
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn len(self) -> isize
     ensures result >= 0
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn hash(self) -> u64
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn get_literal(self) -> literal?
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn create_literal(self) -> literal ! StrError
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn eq(self, other: String) -> bool
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
   @operator("+")
   pub fn add(self, rhs: String) -> String
@@ -114,36 +107,28 @@ impl Hash for String { pub fn hash(self) -> u64 }
 impl Default for String { pub fn default() -> String }
 impl Clone for String { pub fn clone(self) -> String }
 
-@builtin(view, ownership = "View", layout = "fields", spec = "`core/01 §3.3`, `core/03`", doc = "借用字符串视图（`IsView = true`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`）")
+@builtin(view, ownership = "View", layout = "fields")
 pub struct str {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl str {
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn len(self) -> isize
     ensures result >= 0
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn hash(self) -> u64
-  @builtin(builtin_fn, ret_view = "selfIn", spec = "`surface/03 §4`")
+  @builtin(builtin_fn, ret_view = "selfIn")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn get_literal(self) -> literal?
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn create_literal(self) -> literal ! StrError
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
-  @builtin(method_meta, spec = "`surface/03 §4`")
   pub fn eq(self, other: str) -> bool
-  @builtin(builtin_fn, ret_view = "selfIn", spec = "`surface/03 §4`")
+  @builtin(builtin_fn, ret_view = "selfIn")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
   @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
   pub fn slice_range<R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
@@ -154,26 +139,20 @@ impl Ord for str { pub fn cmp(self, other: str) -> Ordering }
 impl Hash for str { pub fn hash(self) -> u64 }
 impl Default for str { pub fn default() -> str }
 
-@builtin(literal_str, ownership = "TrivialCopy", layout = "fields", spec = "`core/01 §3.1`", doc = "静态/驻留字面量（`literal <: String` 且 `literal <: str`）；禁止 `T { v }` 构造（`E0315`）")
+@builtin(literal_str, ownership = "TrivialCopy", layout = "fields")
 pub struct literal {
   data: ptr<u8>,
   len_and_tag: usize,
 }
 
 impl literal {
-  @builtin(method_meta, spec = "`next/00 §7.2`", doc = "`内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`）")
   pub iter fn iterate(self) -> char
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn enable_dynamic_pool()
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn len(self) -> isize
     ensures result >= 0
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn is_empty(self) -> bool
     ensures result == (self.len() == 0)
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn hash(self) -> u64
-  @builtin(method_meta, spec = "`core/01 §3.1`")
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
   @builtin(builtin_op, op = "slice_range", ret_view = "static", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
