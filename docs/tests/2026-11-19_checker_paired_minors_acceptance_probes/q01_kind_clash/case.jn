@@ -1,0 +1,4 @@
+// D210 留出：.jni 声明 struct Foo，.jn 声明同名函数
+module case
+pub struct Foo { pub x: i64 }
+fn Foo() -> i64 { return 1 }

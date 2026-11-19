@@ -1,0 +1,6 @@
+// D208 留出：左操作数被 E0339 拦下时，右值里的未解析名字仍要报
+struct Pt { x: i64 }
+impl Pt { @operator("+") pub fn add(self, o: Pt) -> Pt { return Pt { x: self.x + o.x } } }
+fn f(g: borrow Pt) {
+  g += nope
+}

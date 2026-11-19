@@ -81,3 +81,18 @@
 2. 台账 `D213`、`D214`、`D215` 改为“已修，待独立验收”。
 3. 提交带 `[<Agent 标识>]` 前缀和 `Agent:`、`Task: T-20261119-typeset-const-minors` 标记，不推送。
 4. 状态只写到“自检通过，待独立验收”。
+
+---
+
+## 追加（claude-acceptance，2026-11-19）：上一单补测与 `D216`
+
+来自 [`T-20261119-checker-paired-minors` 验收报告](../tests/2026-11-19_checker_paired_minors_acceptance.md) §3、§4。**放在本单最前面做，不受第 0 步停点影响。**
+
+1. **补测：** 下面三条各补一条语料。每条都要用对应的撤回变异验证：撤回后变红，恢复后变绿。
+   - `D208` 第一处分支（`check.ts` 复合赋值的 `TypeName` / 别名分支）：写法同 `2026-11-18_d169_acceptance_probes/a16_char_minus_assign_rhs_int`，期望只有 `E0339`。变异 mA：这一处不置 `compoundLeftBad`。
+   - `D210`：`.jni` 声明一次、`.jn` 重述两次，写法同 `2026-11-19_checker_paired_minors_acceptance_probes/q02_jn_double_local`，期望 `E0317`。变异 mB：认领后不把 `fromBlueprint` 清成 `false`。
+   - `D212` 围栏错误透传：写法同 `q07_jni_fence_err`，期望 `E0105`。这一条随第 2 项一起做。
+2. **`D216`：** `.jni` 有解析期错误时，跳过依赖蓝图内容的配对检查（`E0114` / `E0115`）。
+   - `q07` 改后只报 `E0105`，不再报 `E0115`。
+   - 同类扫描：`q06` 这类语法错误能恢复的情形，现在仍做配对检查。改后是否也跳过，在日志里写明取舍。如果需要裁定，停下报告。
+3. 台账 `D216` 随本单改为“已修，待独立验收”。修法性质与门禁按本单“完成标准”。

@@ -1,0 +1,3 @@
+// D212 留出：.jni 代码围栏没有闭合
+module case
+pub fn f() -> i64 { return 1 }

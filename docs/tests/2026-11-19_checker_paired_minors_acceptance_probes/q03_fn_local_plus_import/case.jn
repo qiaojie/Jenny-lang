@@ -1,0 +1,4 @@
+// D210 留出：.jni 声明 fn g，.jn 导入 case.a.{g} 并定义 g
+module case
+import case.a.{g}
+pub fn g() -> i64 { return 2 }

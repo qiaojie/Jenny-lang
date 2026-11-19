@@ -1,0 +1,4 @@
+// D210 留出：.jni 声明一次，.jn 重述两次
+module case
+pub struct Foo { pub x: i64 }
+struct Foo { pub x: i64 }

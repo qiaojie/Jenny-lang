@@ -1,0 +1,4 @@
+// D212 留出：.jni 结构体字段缺冒号，检查 .jn 应看到 E0105
+module case
+pub struct S { x: i64 }
+pub fn f() -> i64 { return 1 }

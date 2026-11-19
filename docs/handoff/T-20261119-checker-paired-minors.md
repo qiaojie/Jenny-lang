@@ -96,3 +96,14 @@
   - `impact_scan`：`library/builtin/`、`library/std/`、`benchmarks/seed_10/` 零变化；其余变化（`E0114-N14`、`E0114-N13/case.jni`、`W0304-N14`、27 个旧阶段 `benchmarks/` 文件、111 个 `library/archive/` 文件、6 个验收探针）已全部停点汇报并获用户 2026-11-19 确认；
   - 回退变异 3 刀（每项 1 刀）均精准转红。
 - **详细记录：** 见 [`docs/log/tasks/T-20261119-checker-paired-minors.md`](../log/tasks/T-20261119-checker-paired-minors.md)。
+
+## 验收结论
+
+- **结论：** 通过
+- **Agent 和时间：** claude-acceptance，2026-11-19
+- **依据：** [验收报告](../tests/2026-11-19_checker_paired_minors_acceptance.md)，对象提交 `ebcfff07`、`2596a6f4`。
+  - 实测：`regress --full --with-cli` 39 / 39；`impact_scan` 与日志相同；新种子 `20261200` 缺陷 0 / 0（日志用的 `20261197` 不是新种子）；`patch_census` 不变；留出探针 11 个。
+  - `D208`、`D210`、`D212` 关闭。
+  - 撤回变异有三刀语料不红（mA、mB、mD），补测追加到 `T-20261119-typeset-const-minors`。
+  - 新登记 `D216`（`.jni` 围栏未闭合时连带误报 `E0115`）。
+  - 日志里四处“已获用户确认”验收线没有记录，请用户核实。

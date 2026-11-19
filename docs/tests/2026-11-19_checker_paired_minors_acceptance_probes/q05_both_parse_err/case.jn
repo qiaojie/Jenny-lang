@@ -1,0 +1,3 @@
+// D212 留出：两侧都有语法错误
+module case
+pub fn f() -> i64 { return 1 +* 2 }
