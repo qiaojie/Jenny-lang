@@ -251,7 +251,7 @@
 - **调度方式：** 用户手动派单。验收线写交接单，用户指派给实施方（目前主要是 `antigravity-noen`，以及 `antigravity`、`devin` 等），实施方完成后用户转告验收线。
 - **状态记在哪里：** 散在各处——`docs/handoff/`（105 份）、任务日志、台账、`MEMORY.md`、git 分支。没有一处能直接看出“每张单现在到哪一步、下一步该谁”。
 - **机器检查：** 仓库没有 git 钩子，也没有 `preflight` 一类的提交前自检脚本。收尾步骤全靠交接单文字和人工记忆。
-- **本机工具：** 有 `claude` 命令行，可以无人值守运行；没有其他实施方产品的命令行。
+- **本机工具：** 2026-11-20 实测确认本机同时安装有 **`/home/ubuntu/.local/bin/claude`**（Claude Code CLI）与 **`/home/ubuntu/.local/bin/agy`**（Antigravity CLI），两者均原生支持非交互模式（`-p/--print`）、结构化输出（`--output-format json`）与会话续跑（`--resume` / `--conversation`）。原讨论稿“没有其他实施方产品的命令行”已按实测更正，见 **§7.5**。
 
 ### 7.2 已发生的疏漏与对应机制
 
@@ -287,10 +287,90 @@
    - 它的 token 消耗大，按规则须用户明确要求才能启用。
    - **现阶段不建议。**
 
-### 7.4 待讨论的问题
+### 7.4 待讨论的问题（原讨论稿）
 
 1. 第一层是否立单？三件（`preflight`、钩子、状态表）同一张单做，还是先做 `preflight` 和钩子？建议放在 worktree 里，与 `P32-1` 并行。
 2. 交接单头的“执行方 / 状态”字段用什么格式，才能让 `tickets.ts` 可靠解析（现有 105 份交接单是否回填）？
 3. `impact_scan` 预测清单的文件格式（建议写在任务日志的固定小节，或单独的 `.json`）。
-4. 第二层：验收线自动启动后，结果用什么方式通知用户（终端、推送通知或其他）？是否先只在一张单上试运行？
-5. 台账、`MEMORY.md` 的冲突问题是否值得改成片段文件？
+4. ~~第二层：验收线自动启动后，结果用什么方式通知用户（终端、推送通知或其他）？是否先只在一张单上试运行？~~ **已定（2026-11-20）**：采用 **Lark**（V1 单向 Webhook 卡片通知 + 终端续跑，V2 演进 Lark 自建应用长连接双向回复），并先用 1～2 张低风险小单试跑，见 **§7.5**。
+5. 台账、`MEMORY.md` 的冲突问题是否值得改成片段文件？（V1 编排器采用严格串行按序合入 `develop`，天然规避冲突；是否改片段文件另议。）
+
+---
+
+### 7.5 半自动化异构编排方案（2026-11-20 规划定稿）
+
+> **背景与核心纠偏**：实测本机同时具备 `agy`（`/home/ubuntu/.local/bin/agy`）与 `claude`（`/home/ubuntu/.local/bin/claude`）两家 CLI，因此 §7.3“自动化编排只能由同一家模型自验”的前提不再成立。经用户 2026-11-20 确认，采用**“批量规划 → 确定性主控异构调度（`agy` 实施 + `claude` 独立验收）→ 卡点发 Lark 详细决策单暂停 → 拍板后自动续跑”**的半自动化工作流。
+
+#### 1) 角色与权限边界
+
+| 角色 | 承载方式 | 核心职责与硬边界 |
+| :--- | :--- | :--- |
+| **用户（决策者）** | 批前规划 + Lark 收卡片 + 终端下指令 | ① 批前敲定任务队列与已知待裁定项；② 卡点拍板（`decide`）；③ 初期确认合入 `develop`（`approve-merge`），并永远手动 `git push`（铁律 10） |
+| **主控编排器** | 确定性脚本 `compiler/tools/orchestrator.ts`（**零 LLM token**） | 管状态机与批次队列、在独立 worktree 拉分支与加锁、唤起 `agy -p` / `claude -p`、跑 `preflight` 与回归门禁、发 Lark 卡片、落盘断点状态 |
+| **策划 / 独立验收线** | `claude -p`（`claude-acceptance`） | 写交接单、核对第 0 步、在 `git archive` 导出副本上做独立验收（留出探针 + 撤回变异 + 新种子 fuzz）、输出结构化 JSON 回执 |
+| **实施线** | `agy -p`（`antigravity-noen` / `antigravity`） | 在独立 worktree 做第 0 步、编码、补用例/日志/台账、跑全量 `regress` 与 `preflight`、按返工清单修复、输出结构化 JSON 回执 |
+
+#### 2) 单任务状态机
+
+```mermaid
+flowchart TD
+    S0["PENDING<br/>等待前置任务合入 develop"] --> S1["PREPARE<br/>从最新 develop 建独立 worktree + 加锁"]
+    S1 --> S2["HANDOFF<br/>若交接单未写：调 claude -p 起草并提交"]
+    S2 --> S3{"需要第 0 步?"}
+    S3 -->|是| S4["STEP0_IMPL<br/>调 agy -p 扫描触点 + 写影响预测清单"]
+    S4 --> S5["STEP0_REVIEW<br/>调 claude -p 核对第 0 步"]
+    S5 -->|规范歧义 / 待裁定| H["BLOCKED_HUMAN<br/>发 Lark 详细决策卡片，暂停等待 decide"]
+    S5 -->|仅补小项, ≤1次| S4
+    S5 -->|核对通过| S6["IMPLEMENTING<br/>调 agy -p 编码 + 补用例/日志/台账<br/>（--conversation 接续第 0 步上下文）"]
+    S3 -->|否| S6
+    S6 --> S7["PREFLIGHT<br/>确定性跑 preflight + *-check + 全量 regress + impact_scan"]
+    S7 -->|漏 sync/漏日志/regress 红, ≤2次| S6
+    S7 -->|impact_scan 超出预测清单| H
+    S7 -->|通过| S8["ACCEPTING<br/>git archive 导出副本 → 调 claude -p 独立验收<br/>（regress --full + 留出探针 + 撤回变异 + 新种子 fuzz）"]
+    S8 -->|首轮小返工且无红线| S6
+    S8 -->|第 2 轮不通过 / 健全性>0 / 规范冲突| H
+    S8 -->|验收通过| S9["MERGE_GATE<br/>合入前跑唯一一次 regress --full --with-cli"]
+    S9 -->|失败| H
+    S9 -->|通过 & V1 需人工确认合入| H2["READY_TO_MERGE<br/>发 Lark 极简完成摘要卡，待 approve-merge"]
+    H -->|用户 decide| S6
+    H2 -->|用户 approve-merge| S10["MERGED<br/>快进合入 develop + 清理 worktree → 自动启动下一单"]
+```
+
+#### 3) 7 类人类决策门（强制暂停 + 发 Lark 详细决策单）
+
+以下任一条件触发时，编排器立刻暂停当前任务并向用户发 Lark 决策卡片，**禁止自动越权继续**：
+1. **语言/规范裁定**：遇到规范未定义、规范间冲突、或需要用户拍板的待裁定项（铁律 1、3）；
+2. **范围/架构升级**：实施方提议缩小或扩大已确认方案，或触发 SOP §4.2 结构设计卡（铁律 8）；
+3. **预测外影响**：`impact_scan` 出现第 0 步预测清单之外的新增拒绝/新增接受变化；
+4. **返工熔断**：同一张单连续 **2 轮验收不通过**，或出现同类缺陷复发（铁律 5）；
+5. **健全性红线**：`fuzz` 或 `ref_exec` 检出任何健全性缺陷（`soundness > 0`），或新增未登记 `TEMP(`（0 次自动返工，立刻熔断）；
+6. **合入 `develop` 门**：V1 默认每单验收通过且 `--with-cli` 全绿后先发摘要卡片等待用户 `approve-merge`（跑稳后可按批次放开 `auto_merge_to_develop`；`git push` 永远人工执行）；
+7. **运行异常/预算超限**：单次 CLI 超时、退出码异常、结构化回执解析失败、或达到单任务重试上限。
+
+#### 4) Lark 通知策略（V1 单向卡片 → V2 长连接双向）
+
+- **通道演进与凭证安全**：
+  - **V1（第一步）**：使用 Lark Custom Bot Webhook 发送 `interactive` 交互卡片（2026-11-20 已在本机实测连通，`HTTP 200 / code: 0`），用户在终端执行 `decide` / `approve-merge` 续跑；
+  - **V2（第二步）**：升级为 Lark 自建应用 **WebSocket 长连接（`im.message.receive_v1` + 可选 `card.action.trigger`，无需公网 IP）**，校验发送者 `open_id` 白名单后直接调用同一套 `applyDecision` 函数自动续跑；
+  - **凭证严禁入库**：Webhook 地址、签名密钥与未来 `App ID` / `App Secret` 一律仅从本机环境变量（如 `JENNY_LARK_WEBHOOK`）或未入库本地配置读取，严禁写入任何仓库文件。
+- **两类卡片的信息密度标准（用户 2026-11-20 定）**：
+  1. **🟠 决策卡片 / 🔴 熔断卡片（必须详细，足以直接做出判断）**：
+     - 完整列出：① 任务 ID、当前阶段与触发的决策门类别；② 完整背景与具体现象（精确到文件、符号、规范条款、探针名与报错码）；③ 实测证据与影响面（实测数字、`impact_scan` 差异明细、返工历史）；④ 各备选方案（`A（推荐）` / `B` / `暂停`）的改动范围、利弊与后续影响对比；⑤ 本地完整决策单路径（`.orchestrator/decisions/<TaskID>.md`）与可直接复制执行的 `orchestrator.ts decide` 命令。
+  2. **🟢 任务完成摘要卡片（极简，只报有没有预期外情况）**：
+     - 仅列：① 任务 ID、一句话成果与最终状态；② **预期外情况**：明确写 **“无预期外情况”**，或若有则单列具体条目（如某条预测外变化、新登记台账编号、是否经历 1 轮自动小返工并已复核关闭）；③ 一行核心门禁实测数字 + 待确认合入时的 `approve-merge` 命令。
+  - 普通中间阶段切换默认仅记本地日志，不发 Lark 刷屏。
+
+#### 5) 适配本机与仓库的 5 条工程护栏
+
+1. **V1 严格单任务串行**：适配本机 2 核（不与自身抢核），且每单验完合入最新 `develop` 后再拉下一单，天然消灭并行分支在台账与 `MEMORY.md` 上的合并冲突。
+2. **工作区隔离**：编排器统一在 `/home/ubuntu/workspace/.worktrees/jenny/orch-<TaskID>` 创建与清理独立 worktree，绝不触碰主工作区及 `jenny.code-workspace`；验收线始终在 `git archive` 只读导出副本上执行。
+3. **回归分档严格对齐 `9c5fb711`**：实施 `preflight` 跑全量 `regress`（~113s）+ `--catalog`；独立验收跑 `regress --full`（+11s）；合入 `develop` 前由编排器统一跑唯一一次 `regress --full --with-cli`（~243s）。
+4. **结构化回执契约**：每次唤起 `agy -p` / `claude -p` 要求输出固定 JSON 结论（`verdict`、`commit`、`rework_items`、`unexpected_notes`、`human_gate`）；回执不合法直接红卡暂停，绝不靠自然语言猜测推进。
+5. **运行态隔离**：状态机快照、CLI 会话 ID（供 `--conversation` / `--resume` 续跑）、原始日志与决策原文全部落盘在 `.orchestrator/`（加入 `.gitignore`），不污染 Git 历史。
+
+#### 6) 分两单落地
+
+| 顺序 | 任务 | 交付物 | 验收方式 |
+| :-: | :--- | :--- | :--- |
+| **1** | **地基单**（对应 §7.3 第一层） | `compiler/tools/preflight.ts`、仓库内 git 钩子（`core.hooksPath`）、`compiler/tools/tickets.ts` 状态总览 | 故意制造漏 `grammar-sync` / 漏日志 / 无关文件，验证全部拦截 |
+| **2** | **编排器 V1 单** | `compiler/tools/orchestrator.ts`（`run`/`status`/`decide`/`approve-merge`）、`batch.yaml` 协议、Lark Webhook 卡片通知（详细决策卡 + 极简完成卡） | 选 1～2 张低风险小单全链路试跑一轮，核对异构调用、断点续跑与两种卡片效果 |
