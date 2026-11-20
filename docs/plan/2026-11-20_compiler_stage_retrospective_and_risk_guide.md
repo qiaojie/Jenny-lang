@@ -299,7 +299,8 @@
 
 ### 7.5 半自动化异构编排方案（2026-11-20 规划定稿）
 
-> **背景与核心纠偏**：实测本机同时具备 `agy`（`/home/ubuntu/.local/bin/agy`）与 `claude`（`/home/ubuntu/.local/bin/claude`）两家 CLI，因此 §7.3“自动化编排只能由同一家模型自验”的前提不再成立。经用户 2026-11-20 确认，采用**“批量规划 → 确定性主控异构调度（`agy` 实施 + `claude` 独立验收）→ 卡点发 Lark 详细决策单暂停 → 拍板后自动续跑”**的半自动化工作流。
+> **详细设计文档**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)（草案 v1，含**批次计划清单 `plan.md` + 外挂详情 `issues/`/`decisions/`/`runs/` 全程自动同步体系**、完整 Schema、10 态转移矩阵、`WorkerRunner` 多机扩展接口与 Lark 卡片模板）。
+> **背景与核心纠偏**：实测本机同时具备 `agy`（`/home/ubuntu/.local/bin/agy`）与 `claude`（`/home/ubuntu/.local/bin/claude`）两家 CLI，因此 §7.3“自动化编排只能由同一家模型自验”的前提不再成立。经用户 2026-11-20 确认，采用**“批量规划 → 确定性主控异构调度（`agy` 实施 + `claude` 独立验收）→ 工作分支 `orch/<TaskID>` 自动推送 GitHub → 卡点发 Lark 详细决策单暂停 → 拍板后自动续跑 → `develop` 由用户合并推送”**的半自动化工作流。
 
 #### 1) 角色与权限边界
 
@@ -344,7 +345,7 @@ flowchart TD
 3. **预测外影响**：`impact_scan` 出现第 0 步预测清单之外的新增拒绝/新增接受变化；
 4. **返工熔断**：同一张单连续 **2 轮验收不通过**，或出现同类缺陷复发（铁律 5）；
 5. **健全性红线**：`fuzz` 或 `ref_exec` 检出任何健全性缺陷（`soundness > 0`），或新增未登记 `TEMP(`（0 次自动返工，立刻熔断）；
-6. **合入 `develop` 门**：V1 默认每单验收通过且 `--with-cli` 全绿后先发摘要卡片等待用户 `approve-merge`（跑稳后可按批次放开 `auto_merge_to_develop`；`git push` 永远人工执行）；
+6. **合入 `develop` 门**：每单验收通过且 `--with-cli` 全绿后，编排器将终态工作分支 `orch/<TaskID>` 推送至 GitHub 并发 🟢 完成摘要卡；**`develop` 分支的合并与推送永远由用户本人执行**（合并推送后编排器经 `git fetch origin develop` 自动识别并推进下一单）；
 7. **运行异常/预算超限**：单次 CLI 超时、退出码异常、结构化回执解析失败、或达到单任务重试上限。
 
 #### 4) Lark 通知策略（V1 单向卡片 → V2 长连接双向）
