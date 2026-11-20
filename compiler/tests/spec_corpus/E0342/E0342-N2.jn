@@ -1,0 +1,9 @@
+// case: E0342-N2
+// spec: P-32 规则 1：约束别名直接循环（A = A + Eq）与间接互循环（B = C + Eq; C = B + Hash）报 E0342
+// expect: E0342
+// mode: run
+// milestone: M5
+
+type A = A + Eq
+type B = C + Eq
+type C = B + Hash

@@ -1,0 +1,10 @@
+type Bad = f32 | f64 + Eq
+type Ok = i32 | f64 + Eq
+
+fn f<T: Ok>(x: T) -> bool { return x == x }
+
+fn good() -> i64 {
+  val n: i32 = 3
+  assert(f(n))
+  return 1
+}

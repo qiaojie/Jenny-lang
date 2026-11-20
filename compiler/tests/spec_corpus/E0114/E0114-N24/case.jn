@@ -1,0 +1,13 @@
+// case: E0114-N24
+// spec: P-32 #8A：配对 .jni/.jn 重述约束别名展开集合不同（Eq + Ord vs Eq + Hash）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+
+module case
+
+type EH = Eq + Ord
+
+pub fn check<T: EH>(a: T, b: T) -> bool {
+  return a == b
+}

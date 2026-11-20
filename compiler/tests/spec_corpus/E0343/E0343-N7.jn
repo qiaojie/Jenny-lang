@@ -1,0 +1,19 @@
+// case: E0343-N7
+// spec: P-32 #5A/#3A：约束别名（含单成员 E = Eq）用于值类型位置、dyn 与 sizeof/alignof/typeid 报 E0343（不级联 E0340）
+// expect: E0343
+// mode: run
+// milestone: M5
+
+type EH = Eq + Hash
+type E = Eq
+
+struct BadHolder { f: EH, g: E }
+fn bad_param(x: EH, y: E) -> i64 { return 0 }
+fn bad_dyn(a: dyn EH, b: dyn E, own c: heap dyn EH) -> i64 { return 0 }
+fn bad_vec(v: Vec<EH>) -> i64 { return v.len().as<i64>() }
+fn bad_queries() -> u64 {
+  val a: usize = sizeof<EH>()
+  val b: usize = alignof<EH>()
+  val c: u64 = typeid<EH>()
+  return a.as<u64>() + b.as<u64>() + c
+}

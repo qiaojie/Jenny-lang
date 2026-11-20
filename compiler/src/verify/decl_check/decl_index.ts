@@ -18,8 +18,9 @@ import {
 import { type TypeQueryContext } from "../../sema/type_id.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../type_names.ts";
-import { BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
+import { classifyTypeAliases, type BoundAliasContext, type ResolvedBoundAlias } from "../bound_alias.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -57,6 +58,9 @@ export interface DeclIndex {
   readonly rawTypeAliases: Map<string, TypeAliasDecl>;
   readonly typeAliases: Map<string, TypeAliasDecl>; // ValueTypeAlias
   readonly typeSets: Map<string, readonly TypeExpr[]>; // TypeSetAlias（含内建 Int/UInt/Float/Numeric）：成员存完整类型（台账 D189，`W<i64> | i64` 的实例成员不丢实参）
+  readonly boundAliases: Map<string, ResolvedBoundAlias>; // P-32 BoundAlias -> 规范展开结果
+  readonly boundAliasCtx: BoundAliasContext; // 单一展开上下文
+  readonly emptyBoundAliases: Set<string>; // 6A 声明处空集记录（使用处不重复级联 E0515）
   readonly constDecls: Map<string, ConstDecl>; // "NAME" 或 "Owner.NAME"
   readonly statics: Map<string, StaticDecl>; // 顶层 static（值位可解析，类型取其声明类型）
   /** 被检文件本模块声明的类型的唯一名：依赖图无环，蓝图不可用的外部模块不可能导出本模块的声明（设计 §10 裁定 3） */
@@ -88,6 +92,17 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
   const typeSets = new Map<string, readonly TypeExpr[]>(
     Object.entries(BUILTIN_TYPE_SET_ALIASES).map(([k, v]) => [k, v.map((n) => ({ kind: "TypeName", path: [n], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr))]),
   );
+  const boundAliases = new Map<string, ResolvedBoundAlias>();
+  const emptyBoundAliases = new Set<string>();
+  const isTraitKey = (k: string): boolean => traits.has(k) || AUTO_MARKER_TRAITS.has(k);
+  const boundAliasCtx: BoundAliasContext = {
+    typeSets,
+    boundAliases,
+    valueAliases: typeAliases,
+    isTraitKey,
+    keyOfTypeName: nomName,
+    keyOfTypeExpr: keyOf,
+  };
   const constDecls = new Map<string, ConstDecl>();
   const statics = new Map<string, StaticDecl>();
   const localTypes = new Set<string>();
@@ -123,6 +138,9 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
     rawTypeAliases,
     typeAliases,
     typeSets,
+    boundAliases,
+    boundAliasCtx,
+    emptyBoundAliases,
     constDecls,
     statics,
     localTypes,
@@ -216,51 +234,18 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       }
     }
   }
-  // 分类 TypeAliasDecl：ValueTypeAlias vs TypeSetAlias（P-17 §2.2）
-  const resolveTypeSet = (name: string, visiting: Set<string>): readonly TypeExpr[] | null => {
-    if (idx.typeSets.has(name)) return idx.typeSets.get(name)!;
-    if (visiting.has(name)) return null;
-    const decl = idx.rawTypeAliases.get(name);
-    if (decl === undefined) return null;
-    visiting.add(name);
-    if (decl.targets.length > 1) {
-      // 成员按完整类型存（台账 D189）：`type S = W<i64> | i64` 的实例成员 `W<i64>` 不再被丢掉（原来只收无实参的裸名）
-      const members = new Map<string, TypeExpr>();
-      const nameTe = (n: string): TypeExpr => ({ kind: "TypeName", path: [n], segArgs: [[]], span: OPAQUE_SPAN }) as TypeExpr;
-      for (const ut of decl.targets) {
-        if (ut.kind === "TypeName" && ut.path.length === 1 && (ut.segArgs[0]?.length ?? 0) === 0) {
-          const bName = nomName(ut);
-          const sub = resolveTypeSet(bName, visiting);
-          if (sub !== null) {
-            for (const s of sub) members.set(keyOf(s), s);
-          } else {
-            const valAlias = idx.rawTypeAliases.get(bName);
-            const m = valAlias && valAlias.targets.length === 1 && valAlias.targets[0]!.kind === "TypeName" ? nameTe(nomName(valAlias.targets[0]!)) : nameTe(bName);
-            members.set(keyOf(m), m);
-          }
-        } else {
-          members.set(keyOf(ut), ut);
-        }
-      }
-      const list = [...members.values()];
-      idx.typeSets.set(name, list);
-      return list;
-    }
-    const singleTarget = decl.targets[0];
-    if (singleTarget !== undefined && singleTarget.kind === "TypeName" && singleTarget.path.length === 1 && (singleTarget.segArgs[0]?.length ?? 0) === 0) {
-      const sub = resolveTypeSet(nomName(singleTarget), visiting);
-      if (sub !== null) {
-        idx.typeSets.set(name, sub);
-        return sub;
-      }
-    }
-    return null;
-  };
-  for (const name of idx.rawTypeAliases.keys()) {
-    const asSet = resolveTypeSet(name, new Set());
-    if (asSet === null) {
-      idx.typeAliases.set(name, idx.rawTypeAliases.get(name)!);
-    }
+  // 分类 TypeAliasDecl：ValueTypeAlias / TypeSetAlias / BoundAlias（P-17 §2.2 + P-32 单一入口）
+  {
+    const classified = classifyTypeAliases({
+      rawAliases: idx.rawTypeAliases,
+      isTraitKey,
+      keyOfTypeName: nomName,
+      keyOfTypeExpr: keyOf,
+      builtinTypeSets: idx.typeSets,
+    });
+    for (const [k, d] of classified.valueAliases) idx.typeAliases.set(k, d);
+    for (const [k, list] of classified.typeSets) idx.typeSets.set(k, list);
+    for (const [k, ba] of classified.boundAliases) idx.boundAliases.set(k, ba);
   }
   // P-24/R8：impl 实体表——每个 impl 解析为完整目标模式；提供者含 trait 默认织入，
   // 织入时固有 impl 覆盖即不登记（P-24 §10.8 固有方法优先于 trait 默认）。

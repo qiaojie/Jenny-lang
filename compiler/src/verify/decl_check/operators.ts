@@ -2,6 +2,7 @@
 import { type Expr, type FnDecl, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
+import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
 import { uniqueMoveType } from "../predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
@@ -195,12 +196,10 @@ export const instantiateSig = (dc: DeclCheckCtx,
   }
   // 4) 约束校验：代入实参须满足形参 bound / 类型集（含显式实参——`g<i64>` 对 `T: Tr` 也拒）
   const candSets = extractCandidateSets(dc, typeParams, undefined, false);
-  const boundsMap = new Map<string, readonly string[]>();
+  const boundsMap = new Map<string, readonly ResolvedTraitBound[]>();
   for (const tp of typeParams) {
-    const bs = (tp.bounds ?? [])
-      .filter((b): b is TypeName => b.kind === "TypeName" && !dc.in.idx.typeSets.has(nomName(b)))
-      .map((b) => nomName(b));
-    if (bs.length > 0) boundsMap.set(tp.name, bs);
+    const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+    if (exp.traits.length > 0) boundsMap.set(tp.name, exp.traits);
   }
   for (let i = 0; i < typeParams.length; i++) {
     const a = out[i];
@@ -211,9 +210,10 @@ export const instantiateSig = (dc: DeclCheckCtx,
     if (reqSet !== undefined && !satisfiesCandidateSet(dc, aE, reqSet, dc.state.ctx.typeParamSets)) {
         diag(dc, E0515, `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 不在形参 \`${typeParams[i]!.name}\` 的候选类型集内`, span);
     }
-    for (const bName of boundsMap.get(typeParams[i]!.name) ?? []) {
-      if (!satisfiesTrait(dc, aE, bName, dc.state.ctx.typeParams)) {
-          diag(dc, E0515, `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 不满足形参 \`${typeParams[i]!.name}: ${bName}\` 约束`, span);
+    for (const tr of boundsMap.get(typeParams[i]!.name) ?? []) {
+      if (!satisfiesTrait(dc, aE, tr.key, dc.state.ctx.typeParams)) {
+        const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
+        diag(dc, E0515, `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 不满足形参 \`${typeParams[i]!.name}: ${tr.displayName}\` 约束${srcNote}`, span);
       }
     }
   }

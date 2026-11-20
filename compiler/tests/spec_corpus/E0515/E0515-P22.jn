@@ -1,0 +1,84 @@
+// case: E0515-P22
+// spec: P-32（附录 E 全推荐：1A/2B/3A/4A/6A）：约束别名覆盖全部合法位置、嵌套幂等、单成员(3A)、标记 trait 透传、类型集+trait、2B 混写与过滤后非空，jrt 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含多个泛型辅助函数，入口为 good()
+
+type EH = Eq + Hash
+type EHO = EH + Ord
+type E = Eq
+type Key = EH
+type CopyHash = TrivialCopy + Hash + Eq
+type IntHash = Int + Hash
+type OrdNum = Numeric + Ord
+type SmallHash = i32 | i64 + Hash
+
+trait Measurable {
+  fn score(self) -> i64
+}
+type MeasKey = Measurable + EH
+
+struct BoxKey<K: EH> { val_k: K }
+impl<K: EH> BoxKey<K> {
+  fn same(self, other: K) -> bool {
+    return self.val_k == other && self.val_k.hash() == other.hash()
+  }
+}
+
+enum Entry<K: EH> { Hit(K), Miss }
+trait Store {
+  type Key: EH
+  fn key(self) -> Self.Key
+}
+struct GoodStore { k: i64 }
+impl Store for GoodStore {
+  type Key = i64
+  fn key(self) -> i64 { return self.k }
+}
+type KeyPair<K: EH> = (K, K)
+
+struct Item { s: i64 }
+impl Measurable for Item {
+  fn score(self) -> i64 { return self.s }
+}
+
+fn eq_single<T: E>(a: T, b: T) -> bool { return a == b }
+fn eq_chain<T: Key>(a: T, b: T) -> bool { return a == b && a.hash() == b.hash() }
+fn cmp_eho<T: EHO>(a: T, b: T) -> bool { return a < b && a.hash() != b.hash() }
+fn dup_copy_hash<T: CopyHash>(x: T) -> bool {
+  val y: T = x
+  val z: T = x
+  return y == z && y.hash() == z.hash()
+}
+fn score_and_eq<T: MeasKey>(a: T, b: T) -> i64 {
+  if a == b && a.hash() == b.hash() { return a.score() }
+  return 0
+}
+fn int_hash<T: IntHash>(x: T) -> u64 { return x.hash() }
+fn max_ord<T: OrdNum>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+fn small_eq<T: SmallHash>(a: T, b: T) -> bool { return a.hash() == b.hash() }
+
+fn good() -> i64 {
+  assert(eq_single<i64>(5, 5))
+  assert(!eq_single<i64>(5, 6))
+  assert(eq_chain<i64>(7, 7))
+  assert(cmp_eho<i64>(1, 9))
+  assert(dup_copy_hash<i64>(42))
+  val bk: BoxKey<i64> = BoxKey<i64> { val_k: 9 }
+  assert(bk.same(9) && !bk.same(8))
+  val ent: Entry<i64> = Entry.Hit(11)
+  assert(ent is Entry.Hit(v) && v == 11)
+  val st: GoodStore = GoodStore { k: 33 }
+  assert(st.key() == 33)
+  val kp: KeyPair<i64> = (3, 3)
+  assert(kp == (3, 3))
+  assert(score_and_eq(Item { s: 10 }, Item { s: 10 }) == 10)
+  assert(int_hash<i64>(5) == int_hash<i64>(5))
+  assert(max_ord<i64>(3, 7) == 7)
+  assert(small_eq<i32>(4, 4))
+  return 1
+}

@@ -22,6 +22,15 @@
 // ============================================================================
 
 import { nomName } from "./type_names.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
+import { expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
+
+const FALLBACK_BOUND_ALIAS_CTX: BoundAliasContext = {
+  typeSets: new Map(),
+  boundAliases: new Map(),
+  valueAliases: new Map(),
+  isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
+};
 import type {
   EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
 } from "../core/ast.ts";
@@ -43,6 +52,8 @@ export interface PredIndex {
   hasUserDrop(name: string): boolean;
   /** 当前泛型作用域的形参约束：`T` -> 约束名集合（`T: TrivialCopy + Send`） */
   typeParams: ReadonlyMap<string, ReadonlySet<string>>;
+  /** P-32：约束别名展开上下文（由 decl_index 或调用方提供） */
+  readonly boundAliasCtx?: BoundAliasContext;
 }
 
 export const EMPTY_INDEX: PredIndex = {
@@ -57,6 +68,7 @@ export interface DeclIndexLike {
   readonly structs: ReadonlyMap<string, StructDecl>;
   readonly enums: ReadonlyMap<string, EnumDecl | ErrorDecl>;
   readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+  readonly boundAliasCtx?: BoundAliasContext;
   readonly methods: ReadonlyMap<string, { readonly kind: "FnDecl"; readonly params: readonly { readonly isSelf: boolean; readonly mode: "mut" | "own" | null }[] }>;
 }
 
@@ -71,6 +83,7 @@ export function baseIndex(idx: DeclIndexLike): PredIndex {
       return m !== undefined && m.params[0]?.isSelf === true && m.params[0]?.mode === "own";
     },
     typeParams: new Map(),
+    boundAliasCtx: idx.boundAliasCtx,
   };
 }
 
@@ -78,8 +91,13 @@ export function baseIndex(idx: DeclIndexLike): PredIndex {
 export function withTypeParams(ix: PredIndex, params: readonly TypeParam[]): PredIndex {
   if (params.length === 0) return ix;
   const typeParams = new Map<string, ReadonlySet<string>>(ix.typeParams);
+  const bctx = ix.boundAliasCtx ?? FALLBACK_BOUND_ALIAS_CTX;
   for (const p of params) {
-    typeParams.set(p.name, new Set((p.bounds ?? []).map((b) => b.path.join("."))));
+    const exp = expandTypeParamConstraints(p, bctx);
+    const merged = new Set<string>(exp.traitKeys);
+    for (const m of exp.markerNames) merged.add(m);
+    for (const tr of exp.traits) merged.add(tr.node.path.join("."));
+    typeParams.set(p.name, merged);
   }
   return { ...ix, typeParams };
 }

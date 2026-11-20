@@ -1,0 +1,13 @@
+// case: E0343-N6
+// spec: P-32 规则 1/2/5（#4A）：约束别名进 | 并集、具体值类型进 +、约束别名带类型形参（含单成员）均报 E0343
+// expect: E0343
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+type EH = Eq + Hash
+type BadUnion = EH | i64
+type BadConcrete1 = i64 + Eq
+type BadConcrete2 = S + Hash
+type BadPlus<T> = Eq + Hash
+type BadSingle<T> = Eq

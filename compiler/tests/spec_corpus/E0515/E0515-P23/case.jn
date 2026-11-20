@@ -1,0 +1,38 @@
+// case: E0515-P23
+// spec: P-32 规则 7：跨模块导出约束别名、成员导入 Key 与模块限定 a.Key，jrt 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+module case
+import case.a
+import case.a.{Key, Tag}
+
+struct Item {
+  v: i64,
+}
+
+impl Tag for Item {
+  fn tag(self) -> i64 {
+    return self.v
+  }
+}
+
+fn check1<T: Key>(x: T, y: T) -> i64 {
+  if x == y { return x.tag() }
+  return 0
+}
+
+fn check2<T: a.Key>(x: T, y: T) -> i64 {
+  if x == y { return x.tag() }
+  return 0
+}
+
+fn good() -> i64 {
+  val i1: Item = Item { v: 21 }
+  val i2: Item = Item { v: 21 }
+  assert(check1(i1, i2) == 21)
+  assert(check2(i1, i2) == 21)
+  return check1(i1, i2) + check2(i1, i2)
+}

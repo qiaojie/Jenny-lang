@@ -1,6 +1,7 @@
 // decl_check/check.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
 import { BUILTIN_FUNCS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
+import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
 import {
   type Block,
   type Expr,
@@ -832,11 +833,13 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             // 其余具名类型（含内建名义类型 Vec / SlotBuf / Range / String 等）一律走 satisfiesTrait；未解析约束的类型形参不判（Q4）
             if (dc.state.ctx.typeParams.has(tname) && hasUnresolvedTraitBound(dc, tname)) return false;
             if (satisfiesTrait(dc, t, cmpNeed!, dc.state.ctx.typeParams)) return false;
+            const aliasList = dc.state.ctx.typeParamAliases?.get(tname);
+            const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
             diag(dc, 
                 E0339,
                 cmpNeed === "Eq"
-                  ? `类型 \`${tname}\` 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\`${errorCmpHint(dc, e, tname)}`
-                  : `类型 \`${tname}\` 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(dc, e, tname)}`,
+                  ? `类型 \`${tname}\`${aliasNote} 不满足 \`Eq\` 约束且未实现 \`impl Eq\` 或 \`@operator("==")\`${errorCmpHint(dc, e, tname)}`
+                  : `类型 \`${tname}\`${aliasNote} 未实现 \`impl Ord\`，不支持有序比较运算符 \`${e.op}\`${errorCmpHint(dc, e, tname)}`,
               e.span,
             );
             return true;
@@ -1019,12 +1022,10 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       if (e.callee.kind === "IdentExpr") {
         const fnDecl = dc.in.idx.fns.get(identName(e.callee));
         if (fnDecl !== undefined && fnDecl.typeParams.length > 0) {
-          const tpBoundsMap = new Map<string, readonly string[]>();
+          const tpBoundsMap = new Map<string, readonly ResolvedTraitBound[]>();
           for (const tp of fnDecl.typeParams) {
-            const bs = (tp.bounds ?? [])
-              .filter((b): b is TypeName => b.kind === "TypeName" && !dc.in.idx.typeSets.has(nomName(b)))
-              .map((b) => nomName(b));
-            if (bs.length > 0) tpBoundsMap.set(tp.name, bs);
+            const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+            if (exp.traits.length > 0) tpBoundsMap.set(tp.name, exp.traits);
           }
           const tpCandSets = extractCandidateSets(dc, fnDecl.typeParams, undefined, false);
           const tidParams = dc.in.fnTypeidParams.get(e.callee.name);
@@ -1045,9 +1046,10 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                     );
                   }
                   if (reqBounds !== undefined) {
-                    for (const bName of reqBounds) {
-                        if (!satisfiesTrait(dc, at, bName, dc.state.ctx.typeParams)) {
-                        diag(dc, E0515, `泛型调用 \`${e.callee.name}\` 的实参类型 \`${typeHeadName(at)}\` 不满足形参 \`${tpName}: ${bName}\` 约束`, a.value.span);
+                    for (const tr of reqBounds) {
+                        if (!satisfiesTrait(dc, at, tr.key, dc.state.ctx.typeParams)) {
+                        const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
+                        diag(dc, E0515, `泛型调用 \`${e.callee.name}\` 的实参类型 \`${typeHeadName(at)}\` 不满足形参 \`${tpName}: ${tr.displayName}\` 约束${srcNote}`, a.value.span);
                       }
                     }
                   }
@@ -1115,12 +1117,10 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const resolvedHead = h.kind === "RecordHead" ? expandTypeAlias(dc, h.type) : null;
         const headTy = resolvedHead?.kind === "TypeName" ? resolvedHead : (h.kind === "RecordHead" ? h.type : null);
         const st = headTy !== null ? dc.in.idx.structs.get(nomName(headTy)) : undefined;
-        const stBoundsMap = new Map<string, readonly string[]>();
-          for (const tp of st?.typeParams ?? []) {
-          const bs = (tp.bounds ?? [])
-            .filter((b): b is TypeName => b.kind === "TypeName" && !dc.in.idx.typeSets.has(nomName(b)))
-            .map((b) => nomName(b));
-          if (bs.length > 0) stBoundsMap.set(tp.name, bs);
+        const stBoundsMap = new Map<string, readonly ResolvedTraitBound[]>();
+        for (const tp of st?.typeParams ?? []) {
+          const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+          if (exp.traits.length > 0) stBoundsMap.set(tp.name, exp.traits);
         }
         const stCandSets = st ? extractCandidateSets(dc, st.typeParams, undefined, false) : new Map<string, CandSet>();
         // R3-B2：构造头实参逐形参求解——头写出的实参 → 标注位实参 → 按字段声明类型与初值类型统一推导（`A { d: b }` 推 `N:=3`）
@@ -1236,9 +1236,10 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                     diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${typeHeadName(valTy)}\` 不在形参 \`${tpName}\` 的候选类型集内`, fi.value.span);
                     checkedBounds.add(tpName);
                   }
-                  for (const bName of reqBounds ?? []) {
-                      if (!satisfiesTrait(dc, valTy, bName, dc.state.ctx.typeParams)) {
-                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${typeHeadName(valTy)}\` 不满足 \`${bName}\` 约束`, fi.value.span);
+                  for (const tr of reqBounds ?? []) {
+                    if (!satisfiesTrait(dc, valTy, tr.key, dc.state.ctx.typeParams)) {
+                      const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
+                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${typeHeadName(valTy)}\` 不满足 \`${tr.displayName}\` 约束${srcNote}`, fi.value.span);
                       checkedBounds.add(tpName);
                     }
                   }

@@ -1,0 +1,14 @@
+fn id<T: i32 | i64 + Hash>(x: T) -> u64 { return x.hash() }
+
+fn good() -> i64 {
+  val h1 = id(3)
+  val n: i32 = 4
+  val h2 = id(n)
+  assert(h1 == 3.hash())
+  return 1
+}
+
+fn bad() -> u64 {
+  val u: u8 = 1
+  return id(u)
+}

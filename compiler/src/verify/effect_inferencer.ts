@@ -15,6 +15,8 @@
 
 import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
 import { declKeyOfDecl } from "./type_names.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
+import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
@@ -175,6 +177,7 @@ interface ModCtx {
   readonly enumNames: Set<string>;
   readonly typeSets: Map<string, readonly string[]>;
   readonly typeAliases: Map<string, string>;
+  readonly boundCtx: BoundAliasContext;
   readonly impls: { readonly decl: ImplDecl; readonly trait: string; readonly ownerType: string; readonly members: FnNode[] }[];
   readonly tls: Set<string>;
   readonly fnByName: Map<string, FnNode>; // 跨模块：member 别名解析
@@ -249,10 +252,27 @@ function collectNodes(pkg: LoadedPackage): {
   };
   // 台账 D192：impl 方法的算符属性随 trait 声明——先按 trait 声明键收一遍，impl 可能出现在 trait 之前
   const traitDeclByKey = new Map<string, TraitDecl>();
+  const rawAliasByKey = new Map<string, import("../core/ast.ts").TypeAliasDecl>();
   for (const m of pkg.modules) {
     const mk0 = moduleKeyOf(coreOf(m.file));
-    for (const it of coreOf(m.file).items) if (it.kind === "TraitDecl") traitDeclByKey.set(declKeyOfDecl(mk0, it.name), it);
+    for (const it of coreOf(m.file).items) {
+      if (it.kind === "TraitDecl") traitDeclByKey.set(declKeyOfDecl(mk0, it.name), it);
+      if (it.kind === "TypeAliasDecl") rawAliasByKey.set(declKeyOfDecl(mk0, it.name), it);
+    }
   }
+  const isEffTraitKey = (k: string): boolean => traitDeclByKey.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k);
+  const effClassified = classifyTypeAliases({
+    rawAliases: rawAliasByKey,
+    isTraitKey: isEffTraitKey,
+    keyOfTypeName: keyOf,
+  });
+  const boundCtx: BoundAliasContext = {
+    typeSets: effClassified.typeSets,
+    boundAliases: effClassified.boundAliases,
+    valueAliases: effClassified.valueAliases,
+    isTraitKey: isEffTraitKey,
+    keyOfTypeName: keyOf,
+  };
   for (const m of pkg.modules) {
     const ctx: ModCtx = {
       aliases: aliasTable(pkg, m),
@@ -268,6 +288,7 @@ function collectNodes(pkg: LoadedPackage): {
       enumNames,
       typeSets,
       typeAliases,
+      boundCtx,
       impls: [],
       tls: tlsNames,
       fnByName: new Map(),
@@ -787,22 +808,13 @@ function recordOpOrMethodOnRecv(
 
 function candidatesOfTypeParam(tpDecl: TypeParam | undefined, ctx: ModCtx): string[] {
   if (tpDecl === undefined) return [];
+  const exp = expandTypeParamConstraints(tpDecl, ctx.boundCtx);
+  if (exp.rawUnionTypes === null) return [];
   const out: string[] = [];
-  if (tpDecl.unionBounds && tpDecl.unionBounds.length > 0) {
-    for (const ub of tpDecl.unionBounds) {
-      if (ub.kind === "TypeName") {
-        const nm = keyOf(ub);
-        const setMembers = ctx.typeSets.get(nm);
-        if (setMembers !== undefined) out.push(...setMembers);
-        else out.push(ctx.typeAliases.get(nm) ?? nm);
-      }
-    }
-  }
-  for (const b of tpDecl.bounds ?? []) {
-    if (b.kind === "TypeName") {
-      const nm = keyOf(b);
-      const setMembers = ctx.typeSets.get(nm);
-      if (setMembers !== undefined) out.push(...setMembers);
+  for (const t of exp.rawUnionTypes) {
+    if (t.kind === "TypeName") {
+      const nm = keyOf(t);
+      out.push(ctx.typeAliases.get(nm) ?? nm);
     }
   }
   return [...new Set(out)];
@@ -1187,10 +1199,12 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
     const ctx = modCtx.get(n.module)!;
     for (const bc of n.boundCalls) {
       const tpDecl = n.typeParamDecls.find((tp) => tp.name === bc.tpName);
-      for (const b of tpDecl?.bounds ?? []) {
-        if (b.kind !== "TypeName") continue;
-        const defNode = ctx.traitDecls.get(keyOf(b))?.defaults.get(bc.method);
-        if (defNode !== undefined) addFullEdge(n, defNode, bc.span);
+      if (tpDecl !== undefined) {
+        const exp = expandTypeParamConstraints(tpDecl, ctx.boundCtx);
+        for (const tr of exp.traits) {
+          const defNode = ctx.traitDecls.get(tr.key)?.defaults.get(bc.method);
+          if (defNode !== undefined) addFullEdge(n, defNode, bc.span);
+        }
       }
     }
   }
@@ -1217,12 +1231,14 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
           } else {
             // 映射未知（函数值、结构化形参推不出、dyn 实参）：按 bound 的全部已知实现与候选集保守展开
             const tpDecl = gc.target.typeParamDecls.find((tp) => tp.name === bc.tpName);
-            for (const b of tpDecl?.bounds ?? []) {
-              if (b.kind !== "TypeName") continue;
-              for (const im of ctx.traitImplMethods.get(`${keyOf(b)}.${bc.method}`) ?? []) {
-                const prevLen = n.full.length;
-                addFullEdge(n, im, gc.span);
-                if (n.full.length > prevLen) bcChanged = true;
+            if (tpDecl !== undefined) {
+              const exp = expandTypeParamConstraints(tpDecl, ctx.boundCtx);
+              for (const tr of exp.traits) {
+                for (const im of ctx.traitImplMethods.get(`${tr.key}.${bc.method}`) ?? []) {
+                  const prevLen = n.full.length;
+                  addFullEdge(n, im, gc.span);
+                  if (n.full.length > prevLen) bcChanged = true;
+                }
               }
             }
             for (const cand of candidatesOfTypeParam(tpDecl, ctx)) {

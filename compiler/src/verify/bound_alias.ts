@@ -1,0 +1,604 @@
+// ============================================================================
+// verify/bound_alias —— Trait 约束别名（P-32）单一分类与展开真值源
+//
+// 全编译器唯一允许直接读取 TypeParam.bounds / TypeParam.unionBounds /
+// AssocTypeDecl.bounds / TypeAliasDecl.boundTargets 进行语义展开的入口：
+//   - decl_check（decl_index / ctfe / bounds / decl_rules / operators / check / member_access）
+//   - predicates / borrow_cfg/build / effect_inferencer
+//   - backend/js/gen
+//   - frontend/blueprint_signature
+//
+// 内建超 trait 闭包（目前仅 Ord: Eq）唯一在此读取 BASE_BUILTIN_INDEX.traitSupertraits，
+// 不在下游重复硬编码。由常驻守卫 compiler/tools/bound_entry_guard.ts 强制禁止绕过。
+// ============================================================================
+
+import { moduleKeyOf, type ModuleFile, type TypeAliasDecl, type TypeExpr, type TypeName, type TypeParam } from "../core/ast.ts";
+import { declKeyOfDecl, displayName, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.ts";
+import { getBuiltinSupertraits } from "../sema/builtin_index.ts";
+import { printType } from "../frontend/ast_printer.ts";
+
+export interface ResolvedTraitBound {
+  /** 规范键（用户 trait 为 unameOfKey(declKey) 或裸名；内建 trait / 标记 trait 为裸名） */
+  readonly key: string;
+  /** 原始 trait 展示名（用于诊断，如 `Hash`、`a.Foo`） */
+  readonly displayName: string;
+  /** 保留完整 TypeName（含 declKey 与 segArgs，不丢泛型 trait 实参） */
+  readonly node: TypeName;
+  /** 来源约束别名展示串（9A，如 `Key = Eq + Hash`；直接书写时为 null） */
+  readonly sourceAlias: string | null;
+}
+
+export interface ResolvedBoundAlias {
+  readonly key: string;
+  readonly name: string;
+  readonly decl: TypeAliasDecl;
+  /** 若包含类型并集 / TypeSetAlias 则为求交后的候选类型表（未按 traits 过滤）；纯 trait 组合为 null */
+  readonly cands: readonly TypeExpr[] | null;
+  /** 展开并经内建超 trait 闭包、按声明身份键去重排序后的 trait 约束列表 */
+  readonly traits: readonly ResolvedTraitBound[];
+  /** 面向诊断的展开形（如 `Eq + Hash` 或 `Int + Hash`） */
+  readonly display: string;
+  /** 是否存在循环依赖（供 E0342 避免级联） */
+  readonly cyclic: boolean;
+  /** `+` 组合中出现的具体值类型 / ValueTypeAlias（违例，报 E0343） */
+  readonly invalidConcrete: readonly TypeName[];
+  /** `|` 并集中出现的 trait 或 BoundAlias（违例，报 E0343） */
+  readonly invalidUnionBoundItems: readonly TypeExpr[];
+  /** 直接写在 `+` 中的原始项（用于检查裸泛型 trait 缺实参 E0346） */
+  readonly rawBoundItems: readonly TypeName[];
+}
+
+export interface ClassifiedAliases {
+  readonly valueAliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly typeSets: ReadonlyMap<string, readonly TypeExpr[]>;
+  readonly boundAliases: ReadonlyMap<string, ResolvedBoundAlias>;
+}
+
+export interface BoundAliasContext {
+  readonly typeSets: ReadonlyMap<string, readonly TypeExpr[]>;
+  readonly boundAliases: ReadonlyMap<string, ResolvedBoundAlias>;
+  readonly valueAliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly isTraitKey: (key: string) => boolean;
+  readonly keyOfTypeName?: (t: TypeName) => string;
+  readonly keyOfTypeExpr?: (t: TypeExpr) => string;
+}
+
+export interface ExpandedConstraints {
+  /** 合并并求交后的候选类型列表（未按 traits 过滤）；不含类型集/并集时为 null */
+  readonly rawUnionTypes: readonly TypeExpr[] | null;
+  /** 展开并经内建超 trait 闭包后的规范 trait 列表（按 key 去重排序） */
+  readonly traits: readonly ResolvedTraitBound[];
+  /** 规范 trait 键集合（含内建超 trait 闭包） */
+  readonly traitKeys: ReadonlySet<string>;
+  /** 规范内建标记 trait 名集合（`TrivialCopy` / `SharedValue` / `Send` / `Sync`） */
+  readonly markerNames: ReadonlySet<string>;
+  /** trait key → 来源约束别名展示串（如 `Key = Eq + Hash`），供 9A 诊断 */
+  readonly sources: ReadonlyMap<string, string>;
+  /** 本约束位直接引用的约束别名展示列表（如 `["EH = Eq + Hash"]`），供 9A E0339 */
+  readonly aliasDisplays: readonly string[];
+  /** 本约束位直接引用的约束别名规范键列表 */
+  readonly referencedBoundAliases: readonly string[];
+  /** `|` 并集中误写的 trait / 约束别名项（用于报 E0343） */
+  readonly invalidUnionBoundItems: readonly TypeExpr[];
+  /** `+` 中误写的具体值类型（用于报 E0343） */
+  readonly invalidConcrete: readonly TypeName[];
+}
+
+const BUILTIN_SYNTH_SPAN = { file: "<builtin>", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+
+function makeBuiltinTypeSets(): Map<string, readonly TypeExpr[]> {
+  const out = new Map<string, readonly TypeExpr[]>();
+  for (const [name, members] of Object.entries(BUILTIN_TYPE_SET_ALIASES)) {
+    out.set(
+      name,
+      members.map((m) => ({
+        kind: "TypeName" as const,
+        path: [m],
+        segArgs: [[]],
+        span: BUILTIN_SYNTH_SPAN,
+      })),
+    );
+  }
+  return out;
+}
+
+const DEFAULT_BUILTIN_TYPE_SETS: ReadonlyMap<string, readonly TypeExpr[]> = makeBuiltinTypeSets();
+
+function defaultTypeExprKey(t: TypeExpr): string {
+  switch (t.kind) {
+    case "TypeName": {
+      const k = nomName(t);
+      const args = t.segArgs[t.path.length - 1] ?? [];
+      return args.length === 0 ? k : `${k}<${args.map(defaultTypeExprKey).join(",")}>`;
+    }
+    case "TypeSlice":
+      return `[]${defaultTypeExprKey(t.elem)}`;
+    case "TypeArray":
+      return `[${t.len}]${defaultTypeExprKey(t.elem)}`;
+    case "TypeNullable":
+      return `${defaultTypeExprKey(t.inner)}?`;
+    case "TypeTuple":
+      return `(${t.items.map(defaultTypeExprKey).join(",")})`;
+    case "TypeRef":
+      return `${t.ctor}(${t.params.join(",")})${defaultTypeExprKey(t.inner)}`;
+    case "TypeDyn":
+      return `dyn ${defaultTypeExprKey(t.target)}`;
+    default:
+      return printType(t);
+  }
+}
+
+function expandValueAliasRec(
+  t: TypeExpr,
+  valueAliases: ReadonlyMap<string, TypeAliasDecl>,
+  keyOfTN: (tn: TypeName) => string,
+  seen: Set<string> = new Set(),
+): TypeExpr {
+  if (t.kind !== "TypeName") return t;
+  const k = keyOfTN(t);
+  const d = valueAliases.get(k);
+  if (!d || d.typeParams.length > 0 || d.targets.length !== 1 || seen.has(k)) return t;
+  const next = new Set(seen);
+  next.add(k);
+  return expandValueAliasRec(d.targets[0]!, valueAliases, keyOfTN, next);
+}
+
+function addTraitWithSupertraits(
+  target: Map<string, ResolvedTraitBound>,
+  node: TypeName,
+  key: string,
+  sourceAlias: string | null,
+): void {
+  if (!target.has(key)) {
+    target.set(key, {
+      key,
+      displayName: displayName(key),
+      node,
+      sourceAlias,
+    });
+  }
+  // P-31 #18 + P-32 M2：内建超 trait 闭包唯一读取 BASE_BUILTIN_INDEX.traitSupertraits
+  const supers = getBuiltinSupertraits(key);
+  for (const sup of supers) {
+    if (!target.has(sup)) {
+      const supNode: TypeName = {
+        kind: "TypeName",
+        path: [sup],
+        segArgs: [[]],
+        span: node.span,
+      };
+      target.set(sup, {
+        key: sup,
+        displayName: sup,
+        node: supNode,
+        sourceAlias,
+      });
+    }
+  }
+}
+
+function intersectCands(
+  cur: Map<string, TypeExpr> | null,
+  incoming: readonly TypeExpr[],
+  valueAliases: ReadonlyMap<string, TypeAliasDecl>,
+  keyOfTN: (tn: TypeName) => string,
+  keyOfTE: (te: TypeExpr) => string,
+): Map<string, TypeExpr> {
+  const incMap = new Map<string, TypeExpr>();
+  for (const raw of incoming) {
+    const exp = expandValueAliasRec(raw, valueAliases, keyOfTN);
+    incMap.set(keyOfTE(exp), exp);
+  }
+  if (cur === null) return incMap;
+  const out = new Map<string, TypeExpr>();
+  for (const [k, v] of cur) {
+    if (incMap.has(k)) out.set(k, v);
+  }
+  return out;
+}
+
+export interface ClassifyOptions {
+  readonly rawAliases: ReadonlyMap<string, TypeAliasDecl>;
+  readonly isTraitKey: (key: string) => boolean;
+  readonly keyOfTypeName?: (t: TypeName) => string;
+  readonly keyOfTypeExpr?: (t: TypeExpr) => string;
+  readonly builtinTypeSets?: ReadonlyMap<string, readonly TypeExpr[]>;
+  /** 配对重述比较（8A）时跳过自身，避免展开正在比较的别名 */
+  readonly selfSkip?: ReadonlySet<string>;
+}
+
+/**
+ * 顶层 `type` 三分递归分类（ValueTypeAlias / TypeSetAlias / BoundAlias）。
+ * 单一真值源：decl_index、gen.ts、predicates、borrow_cfg、effect_inferencer、blueprint_signature 全部复用。
+ */
+export function classifyTypeAliases(opts: ClassifyOptions): ClassifiedAliases {
+  const { rawAliases, isTraitKey, selfSkip } = opts;
+  const keyOfTN = opts.keyOfTypeName ?? nomName;
+  const keyOfTE = opts.keyOfTypeExpr ?? defaultTypeExprKey;
+  const builtinSets = opts.builtinTypeSets ?? DEFAULT_BUILTIN_TYPE_SETS;
+
+  const kindMemo = new Map<string, "value" | "typeset" | "bound" | "cyclic">();
+
+  const classifyOne = (key: string, visiting: Set<string>): "value" | "typeset" | "bound" | "cyclic" => {
+    const cached = kindMemo.get(key);
+    if (cached !== undefined) return cached;
+    if (selfSkip?.has(key)) return "value";
+    if (builtinSets.has(key)) return "typeset";
+    const d = rawAliases.get(key);
+    if (!d) return "value";
+    if (visiting.has(key)) return "cyclic";
+
+    const nextV = new Set(visiting);
+    nextV.add(key);
+
+    // 1. 语法上带 `+`（含 2B `A | B + Tr`）→ BoundAlias
+    if (d.boundTargets && d.boundTargets.length > 0) {
+      kindMemo.set(key, "bound");
+      return "bound";
+    }
+    // 2. 语法上带 `|` 且无 `+` → TypeSetAlias
+    if (d.targets.length > 1) {
+      kindMemo.set(key, "typeset");
+      return "typeset";
+    }
+    // 3. 单目标：按目标递归判定（3A：单成员指向 trait 或另一 BoundAlias → BoundAlias）
+    if (d.targets.length === 1) {
+      const single = d.targets[0]!;
+      if (single.kind === "TypeName") {
+        const tKey = keyOfTN(single);
+        if (isTraitKey(tKey)) {
+          kindMemo.set(key, "bound");
+          return "bound";
+        }
+        if (builtinSets.has(tKey)) {
+          kindMemo.set(key, "typeset");
+          return "typeset";
+        }
+        if (rawAliases.has(tKey) && !selfSkip?.has(tKey)) {
+          const sub = classifyOne(tKey, nextV);
+          if (sub === "cyclic") {
+            // 暂不缓存 cyclic 以便外层感知
+            return "cyclic";
+          }
+          kindMemo.set(key, sub);
+          return sub;
+        }
+      }
+    }
+    kindMemo.set(key, "value");
+    return "value";
+  };
+
+  for (const key of rawAliases.keys()) {
+    classifyOne(key, new Set());
+  }
+
+  const valueAliases = new Map<string, TypeAliasDecl>();
+  for (const [key, d] of rawAliases) {
+    const k = kindMemo.get(key) ?? "value";
+    if (k === "value") valueAliases.set(key, d);
+  }
+
+  // 展开 TypeSetAlias
+  const typeSets = new Map<string, readonly TypeExpr[]>(builtinSets);
+  const expandTypeSet = (key: string, visiting: Set<string>): readonly TypeExpr[] => {
+    const existing = typeSets.get(key);
+    if (existing !== undefined) return existing;
+    if (visiting.has(key)) return [];
+    const d = rawAliases.get(key);
+    if (!d) return [];
+    const nextV = new Set(visiting);
+    nextV.add(key);
+    const out: TypeExpr[] = [];
+    const seen = new Set<string>();
+    const addOne = (t: TypeExpr): void => {
+      const exp = expandValueAliasRec(t, valueAliases, keyOfTN);
+      const ek = keyOfTE(exp);
+      if (!seen.has(ek)) {
+        seen.add(ek);
+        out.push(exp);
+      }
+    };
+    for (const t of d.targets) {
+      if (t.kind === "TypeName") {
+        const tk = keyOfTN(t);
+        if (builtinSets.has(tk) || kindMemo.get(tk) === "typeset") {
+          for (const m of expandTypeSet(tk, nextV)) addOne(m);
+          continue;
+        }
+      }
+      addOne(t);
+    }
+    typeSets.set(key, out);
+    return out;
+  };
+
+  for (const [key] of rawAliases) {
+    if (kindMemo.get(key) === "typeset") {
+      expandTypeSet(key, new Set());
+    }
+  }
+
+  // 展开 BoundAlias
+  const boundAliases = new Map<string, ResolvedBoundAlias>();
+  const expandBoundAlias = (key: string, visiting: Set<string>): ResolvedBoundAlias => {
+    const cached = boundAliases.get(key);
+    if (cached !== undefined) return cached;
+    const d = rawAliases.get(key)!;
+    if (visiting.has(key)) {
+      return {
+        key,
+        name: d.name,
+        decl: d,
+        cands: null,
+        traits: [],
+        display: d.name,
+        cyclic: true,
+        invalidConcrete: [],
+        invalidUnionBoundItems: [],
+        rawBoundItems: [],
+      };
+    }
+    const nextV = new Set(visiting);
+    nextV.add(key);
+
+    let candMap: Map<string, TypeExpr> | null = null;
+    const traitMap = new Map<string, ResolvedTraitBound>();
+    const invalidConcrete: TypeName[] = [];
+    const invalidUnionBoundItems: TypeExpr[] = [];
+    const rawBoundItems: TypeName[] = [];
+    let cyclic = false;
+    const displayParts: string[] = [];
+
+    // 2B 情形：targets 有 `|` 并集项，同时有 boundTargets
+    if (d.targets.length > 0 && d.boundTargets && d.boundTargets.length > 0) {
+      const unionCands: TypeExpr[] = [];
+      const uDisplay: string[] = [];
+      for (const t of d.targets) {
+        uDisplay.push(printType(t));
+        if (t.kind === "TypeName") {
+          const tk = keyOfTN(t);
+          if (isTraitKey(tk) || kindMemo.get(tk) === "bound") {
+            invalidUnionBoundItems.push(t);
+            continue;
+          }
+          if (typeSets.has(tk)) {
+            unionCands.push(...typeSets.get(tk)!);
+            continue;
+          }
+        }
+        unionCands.push(t);
+      }
+      candMap = intersectCands(null, unionCands, valueAliases, keyOfTN, keyOfTE);
+      displayParts.push(uDisplay.join(" | "));
+    }
+
+    // 处理 `+` 项，或单成员 BoundAlias 的唯一目标
+    const items: readonly TypeName[] =
+      d.boundTargets && d.boundTargets.length > 0
+        ? d.boundTargets
+        : d.targets.length === 1 && d.targets[0]!.kind === "TypeName"
+          ? [d.targets[0]!]
+          : [];
+
+    for (const item of items) {
+      rawBoundItems.push(item);
+      displayParts.push(printType(item));
+      const ik = keyOfTN(item);
+      if (isTraitKey(ik)) {
+        addTraitWithSupertraits(traitMap, item, ik, null);
+      } else if (typeSets.has(ik)) {
+        candMap = intersectCands(candMap, typeSets.get(ik)!, valueAliases, keyOfTN, keyOfTE);
+      } else if (rawAliases.has(ik) && kindMemo.get(ik) === "bound" && !selfSkip?.has(ik)) {
+        const sub = expandBoundAlias(ik, nextV);
+        if (sub.cyclic) cyclic = true;
+        for (const tr of sub.traits) {
+          addTraitWithSupertraits(traitMap, tr.node, tr.key, null);
+        }
+        if (sub.cands !== null) {
+          candMap = intersectCands(candMap, sub.cands, valueAliases, keyOfTN, keyOfTE);
+        }
+      } else if (rawAliases.has(ik) && visiting.has(ik)) {
+        cyclic = true;
+      } else if (d.boundTargets && d.boundTargets.length > 0) {
+        // 仅在 `+` 组合中，非 trait/非类型集/非约束别名（且已声明）才计入具体值类型违例
+        // 未声明名由 resolver 报 E0347，这里只收集非未知名或统一交由 ctfe 判定
+        invalidConcrete.push(item);
+      }
+    }
+
+    const sortedTraits = [...traitMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+    const cands = candMap !== null ? [...candMap.values()] : null;
+    const res: ResolvedBoundAlias = {
+      key,
+      name: d.name,
+      decl: d,
+      cands,
+      traits: sortedTraits,
+      display: displayParts.join(" + ") || d.name,
+      cyclic,
+      invalidConcrete,
+      invalidUnionBoundItems,
+      rawBoundItems,
+    };
+    boundAliases.set(key, res);
+    return res;
+  };
+
+  for (const [key] of rawAliases) {
+    if (kindMemo.get(key) === "bound") {
+      expandBoundAlias(key, new Set());
+    }
+  }
+
+  return { valueAliases, typeSets, boundAliases };
+}
+
+/**
+ * 展开一组约束（`bounds` + `unionBounds`），供 `expandTypeParamConstraints` 与 `AssocTypeDecl.bounds` 共用。
+ */
+export function expandBoundList(
+  bounds: readonly TypeName[] | null | undefined,
+  unionBounds: readonly TypeExpr[] | null | undefined,
+  ctx: BoundAliasContext,
+): ExpandedConstraints {
+  const keyOfTN = ctx.keyOfTypeName ?? nomName;
+  const keyOfTE = ctx.keyOfTypeExpr ?? defaultTypeExprKey;
+
+  let candMap: Map<string, TypeExpr> | null = null;
+  const traitMap = new Map<string, ResolvedTraitBound>();
+  const sources = new Map<string, string>();
+  const aliasDisplays: string[] = [];
+  const referencedBoundAliases: string[] = [];
+  const invalidUnionBoundItems: TypeExpr[] = [];
+  const invalidConcrete: TypeName[] = [];
+
+  if (unionBounds && unionBounds.length > 0) {
+    const unionCands: TypeExpr[] = [];
+    for (const ub of unionBounds) {
+      if (ub.kind === "TypeName") {
+        const uk = keyOfTN(ub);
+        if (ctx.isTraitKey(uk) || ctx.boundAliases.has(uk)) {
+          invalidUnionBoundItems.push(ub);
+          continue;
+        }
+        const ts = ctx.typeSets.get(uk);
+        if (ts !== undefined) {
+          unionCands.push(...ts);
+          continue;
+        }
+      }
+      unionCands.push(ub);
+    }
+    candMap = intersectCands(null, unionCands, ctx.valueAliases, keyOfTN, keyOfTE);
+  }
+
+  for (const b of bounds ?? []) {
+    const bk = keyOfTN(b);
+    const ba = ctx.boundAliases.get(bk);
+    if (ba !== undefined) {
+      referencedBoundAliases.push(bk);
+      const srcLabel = `${printType(b)} = ${ba.display}`;
+      aliasDisplays.push(srcLabel);
+      for (const tr of ba.traits) {
+        if (!sources.has(tr.key)) sources.set(tr.key, srcLabel);
+        addTraitWithSupertraits(traitMap, tr.node, tr.key, srcLabel);
+      }
+      if (ba.cands !== null) {
+        candMap = intersectCands(candMap, ba.cands, ctx.valueAliases, keyOfTN, keyOfTE);
+      }
+      continue;
+    }
+    const ts = ctx.typeSets.get(bk);
+    if (ts !== undefined) {
+      candMap = intersectCands(candMap, ts, ctx.valueAliases, keyOfTN, keyOfTE);
+      continue;
+    }
+    if (ctx.isTraitKey(bk)) {
+      addTraitWithSupertraits(traitMap, b, bk, null);
+      continue;
+    }
+    // 未知名字（resolver 已报 E0347）或非法具体类型：保留为 trait 项以便既有未知名逻辑不崩，并记入 invalidConcrete
+    addTraitWithSupertraits(traitMap, b, bk, null);
+    invalidConcrete.push(b);
+  }
+
+  const traits = [...traitMap.values()].sort((a, b) => a.key.localeCompare(b.key));
+  const traitKeys = new Set<string>();
+  const markerNames = new Set<string>();
+  for (const tr of traits) {
+    traitKeys.add(tr.key);
+    const tail = tr.node.path[tr.node.path.length - 1] ?? tr.key;
+    if (AUTO_MARKER_TRAITS.has(tr.key)) markerNames.add(tr.key);
+    else if (AUTO_MARKER_TRAITS.has(tail)) markerNames.add(tail);
+  }
+
+  return {
+    rawUnionTypes: candMap !== null ? [...candMap.values()] : null,
+    traits,
+    traitKeys,
+    markerNames,
+    sources,
+    aliasDisplays,
+    referencedBoundAliases,
+    invalidUnionBoundItems,
+    invalidConcrete,
+  };
+}
+
+/**
+ * 展开单个泛型形参 `TypeParam` 的约束——全编译器消费 `TypeParam.bounds` / `TypeParam.unionBounds` 的唯一入口。
+ */
+export function expandTypeParamConstraints(tp: TypeParam, ctx: BoundAliasContext): ExpandedConstraints {
+  if (tp.isConst) {
+    return {
+      rawUnionTypes: null,
+      traits: [],
+      traitKeys: new Set(),
+      markerNames: new Set(),
+      sources: new Map(),
+      aliasDisplays: [],
+      referencedBoundAliases: [],
+      invalidUnionBoundItems: [],
+      invalidConcrete: [],
+    };
+  }
+  return expandBoundList(tp.bounds, tp.unionBounds, ctx);
+}
+
+/**
+ * 为 `decl_check` 之外的子系统（`predicates`、`borrow_cfg`、`effect_inferencer`、`backend/js/gen`）
+ * 从模块文件集合一次性构建 `BoundAliasContext`。
+ */
+export function buildBoundAliasContextFromFiles(
+  files: readonly ModuleFile[],
+  selfSkip?: ReadonlySet<string>,
+): BoundAliasContext {
+  const rawAliases = new Map<string, TypeAliasDecl>();
+  const traitKeys = new Set<string>([...BUILTIN_TRAITS, ...AUTO_MARKER_TRAITS]);
+
+  const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
+  const registerFile = (f: ModuleFile): void => {
+    const mk = modKeyIn(f, headKey);
+    for (const it of f.items) {
+      if (it.kind === "TraitDecl") {
+        const uk = mk ? unameOfKey(declKeyOfDecl(mk, it.name)) : it.name;
+        traitKeys.add(uk);
+        traitKeys.add(it.name);
+      } else if (it.kind === "TypeAliasDecl") {
+        const uk = mk ? unameOfKey(declKeyOfDecl(mk, it.name)) : it.name;
+        rawAliases.set(uk, it);
+        if (!rawAliases.has(it.name)) rawAliases.set(it.name, it);
+      }
+    }
+  };
+  for (const f of files) registerFile(f);
+
+  const isTraitKey = (k: string): boolean => traitKeys.has(k);
+  const classified = classifyTypeAliases({
+    rawAliases,
+    isTraitKey,
+    selfSkip,
+  });
+
+  return {
+    typeSets: classified.typeSets,
+    boundAliases: classified.boundAliases,
+    valueAliases: classified.valueAliases,
+    isTraitKey,
+  };
+}
+
+/** 读取 `AssocTypeDecl` 的约束列表经同一入口展开（供 `decl_rules` / `blueprint_signature` 使用） */
+export function expandAssocTypeBounds(
+  decl: { readonly bounds: readonly TypeName[] | null },
+  ctx: BoundAliasContext,
+): ExpandedConstraints {
+  return expandBoundList(decl.bounds, null, ctx);
+}
+
+/** 检查 `TypeAliasDecl` 是否有 `+` 约束项（供 `ctfe` / `blueprint_signature` 使用，免除直接访问 `boundTargets`） */
+export function aliasBoundTargetsOf(d: TypeAliasDecl): readonly TypeName[] {
+  return d.boundTargets ?? [];
+}

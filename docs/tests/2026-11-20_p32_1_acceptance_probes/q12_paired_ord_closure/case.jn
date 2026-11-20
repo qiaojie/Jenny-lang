@@ -1,0 +1,8 @@
+module case
+
+pub fn f<T: Ord + Eq>(x: T, y: T) -> bool { return x == y || x < y }
+
+fn good() -> i64 {
+  assert(f(1, 2))
+  return 1
+}

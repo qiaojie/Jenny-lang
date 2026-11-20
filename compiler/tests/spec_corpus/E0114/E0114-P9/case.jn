@@ -1,0 +1,21 @@
+// case: E0114-P9
+// spec: P-32 #8A：配对 .jni/.jn 重述约束别名顺序不同及函数签名别名/展开形混写均一致，jrt 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+// 函数签名一侧写别名一侧写展开形（<T: EH> vs <T: Eq + Hash>）均一致
+module case
+
+type EH = Hash + Eq
+
+pub fn check<T: Eq + Hash>(a: T, b: T) -> bool {
+  return a == b && a.hash() == b.hash()
+}
+
+fn good() -> i64 {
+  assert(check(5, 5))
+  assert(!check(5, 6))
+  return 1
+}

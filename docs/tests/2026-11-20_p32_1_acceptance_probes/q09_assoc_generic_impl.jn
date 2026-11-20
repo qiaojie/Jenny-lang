@@ -1,0 +1,20 @@
+type EH = Eq + Hash
+
+trait Store {
+  type Key: EH
+  fn key(self) -> Self.Key
+}
+
+struct W<T> { v: T }
+
+impl<T: Ord + Hash> Store for W<T> {
+  type Key = T
+  fn key(self) -> T { return self.v }
+}
+
+struct V<T> { v: T }
+
+impl<T: Ord> Store for V<T> {
+  type Key = T
+  fn key(self) -> T { return self.v }
+}

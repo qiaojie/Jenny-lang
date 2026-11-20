@@ -14,6 +14,7 @@ import type {
   TopDecl,
   TraitMember,
   TypeExpr,
+  TypeName,
   VariantDecl,
   Visibility,
 } from "../../frontend/surface_ast.ts";
@@ -195,17 +196,51 @@ function parseConstDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
   return { kind: "ConstDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
 }
 
-/** TypeAliasDecl = [AttributeList] [Visibility] "type" Ident [TypeParams] "=" TypeExpr {"|" TypeExpr}（P-17 §2.4） */
+/** TypeAliasDecl = [AttributeList] [Visibility] "type" Ident [TypeParams] "=" (TypeParamConstraint | TypeExpr)（P-17 §2.4 / P-32 #2B） */
 function parseTypeAliasDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl & { kind: "TypeAliasDecl" } {
   const kw = p.expect("type");
   const name = p.expectTypeDeclName("类型别名名");
   const typeParams = p.at("<") ? p.parseTypeParams() : [];
   p.expect("=", "类型别名 `=`");
-  const targets: TypeExpr[] = [p.parseTypeExpr(true)];
-  while (p.at("|")) {
-    p.next();
-    targets.push(p.parseTypeExpr(true));
+  const first = p.parseTypeExpr(true);
+  let targets: TypeExpr[] = [];
+  let boundTargets: TypeName[] | null = null;
+  if (p.at("|")) {
+    targets = [first];
+    while (p.at("|")) {
+      p.next();
+      targets.push(p.parseTypeExpr(true));
+    }
+    if (p.at("+")) {
+      // P-32 #2B：允许 TypeUnionBound + TraitBounds（| 紧于 +）
+      boundTargets = [];
+      while (p.at("+")) {
+        p.next();
+        boundTargets.push(p.parseTypeName());
+      }
+      if (p.at("|")) {
+        p.error("`+` 约束组合后不能再接 `|`；请将类型并集写在 `+` 之前，如 `i32 | i64 + Hash`", p.peek().span);
+      }
+    }
+  } else if (p.at("+")) {
+    if (first.kind !== "TypeName") {
+      p.error("`+` 约束组合的每一项必须是 trait、类型集别名或约束别名名", first.span);
+    }
+    boundTargets = [first];
+    while (p.at("+")) {
+      p.next();
+      boundTargets.push(p.parseTypeName());
+    }
+    if (p.at("|")) {
+      p.error("`+` 约束组合后不能再接 `|`；请将类型并集写在 `+` 之前，如 `i32 | i64 + Hash`", p.peek().span);
+    }
+  } else {
+    targets = [first];
   }
+  const lastSpan =
+    boundTargets !== null && boundTargets.length > 0
+      ? boundTargets[boundTargets.length - 1]!.span
+      : targets[targets.length - 1]!.span;
   return {
     kind: "TypeAliasDecl",
     attrs,
@@ -213,7 +248,8 @@ function parseTypeAliasDecl(p: Parser, vis: Visibility | null, attrs: readonly A
     name: name.value,
     typeParams,
     targets,
-    span: mergeSpans(attrs[0]?.span ?? kw.span, targets[targets.length - 1].span),
+    ...(boundTargets !== null ? { boundTargets } : {}),
+    span: mergeSpans(attrs[0]?.span ?? kw.span, lastSpan),
   };
 }
 

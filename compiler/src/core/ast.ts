@@ -844,6 +844,8 @@ export interface TypeAliasDecl extends Node {
   readonly name: string;
   readonly typeParams: readonly TypeParam[];
   readonly targets: readonly TypeExpr[]; // 单一类型为普通别名，length > 1（或引用类型集）为类型集别名
+  /** P-32：`+` 约束组合项（与 `targets` 并存时表示 2B 混写 `A | B + Tr`） */
+  readonly boundTargets?: readonly TypeName[] | null;
 }
 export type StructMember = ConstDecl | FieldDecl | InvariantClause | InvariantBlock | DelegateClause;
 /** `@名字` / `@名字(参数, …)`；名字与附着位置由 next/09 登记（2026-10-25 1C G4；P-17 支持键值参数 key = val） */

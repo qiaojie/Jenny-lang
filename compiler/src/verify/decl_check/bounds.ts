@@ -7,9 +7,9 @@ import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_
 import {
   BASE_BUILTIN_INDEX,
   builtinHostKeyAndArgs,
-  getBuiltinSupertraits,
   lookupBuiltinTraitImpl,
 } from "../../sema/builtin_index.ts";
+import { expandTypeParamConstraints } from "../bound_alias.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -212,16 +212,23 @@ export const extractBounds = (dc: DeclCheckCtx, tps: readonly TypeParam[], base?
   const outMap = new Map<string, ReadonlySet<string>>(base);
   for (const tp of tps) {
     if (tp.isConst) continue;
-    const s = new Set<string>();
-    for (const b of tp.bounds ?? []) {
-        if (b.kind === "TypeName") {
-        const bn = nomName(b);
-        if (dc.in.idx.typeSets.has(bn)) continue;
-        s.add(bn);
-        if (bn === "Ord") s.add("Eq");
-      }
-    }
-    outMap.set(tp.name, s);
+    const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+    outMap.set(tp.name, new Set(exp.traitKeys));
+  }
+  return outMap;
+};
+
+/** 收集每个泛型形参直接引用的约束别名展示串（供 member_access / check E0339 9A 诊断） */
+export const extractBoundAliasInfo = (
+  dc: DeclCheckCtx,
+  tps: readonly TypeParam[],
+  base?: ReadonlyMap<string, readonly string[]>,
+): Map<string, readonly string[]> => {
+  const outMap = new Map<string, readonly string[]>(base);
+  for (const tp of tps) {
+    if (tp.isConst) continue;
+    const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+    if (exp.aliasDisplays.length > 0) outMap.set(tp.name, exp.aliasDisplays);
   }
   return outMap;
 };
@@ -288,11 +295,8 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
       if (n === "<opaque>" || n === "Self") return true;
       if (tpBounds.has(n)) {
         const bs = tpBounds.get(n)!;
+        // 内建超 trait 闭包（Ord -> Eq）已在 bound_alias.ts 展开入口一次性完成，此处直接查闭包结果
         if (bs.has(traitName)) return true;
-        // P-31 #18（附录 C.3）：仅内建超特征蕴含（BASE_BUILTIN_INDEX.traitSupertraits 仅含 Ord -> ["Eq"]），不读用户 TraitDecl.supertraits
-        for (const b of bs) {
-          if (getBuiltinSupertraits(b).includes(traitName)) return true;
-        }
         const cands = dc.state.activeCandidateSets.get(n);
         if (cands !== undefined && cands.size > 0) {
           // 台账 D189：逐候选按完整类型判 trait 满足（`W<bool>` 与 `W<i64>` 各看各的 impl 目标）
@@ -423,54 +427,39 @@ export const satisfiesOrd = (dc: DeclCheckCtx, t: TypeExpr, tpBounds: ReadonlyMa
 
 export const computeCandidateSet = (dc: DeclCheckCtx, tp: TypeParam, emitEmptyDiag: boolean): CandSet | null => {
   if (tp.isConst) return null;
+  const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+  if (emitEmptyDiag) {
+    for (const bad of exp.invalidUnionBoundItems) {
+      diag(dc, E0343, `类型并集 \`|\` 中禁止出现 trait 或约束别名 \`${showType(dc, bad)}\``, bad.span);
+    }
+  }
   let cands: Map<string, TypeExpr> | null = null;
-  const put = (m: Map<string, TypeExpr>, t: TypeExpr): void => { m.set(keyOf(t), t); };
-  if (tp.unionBounds && tp.unionBounds.length > 0) {
+  if (exp.rawUnionTypes !== null) {
     cands = new Map<string, TypeExpr>();
-    for (const ub of tp.unionBounds) {
-        if (ub.kind === "TypeName" && ub.path.length === 1 && (ub.segArgs[0]?.length ?? 0) === 0) {
-        const bName = ub.path[0]!;
-        const setMembers = dc.in.idx.typeSets.get(bName);
-        if (setMembers !== undefined) {
-          for (const m of setMembers) put(cands, expandTypeAlias(dc, m) ?? m);
-          continue;
-        }
-      }
-      const resolved = expandTypeAlias(dc, ub) ?? ub;
-      put(cands, resolved);
+    for (const raw of exp.rawUnionTypes) {
+      const resolved = expandTypeAlias(dc, raw) ?? raw;
+      cands.set(keyOf(resolved), resolved);
     }
   }
-  const traitBounds: string[] = [];
-  for (const b of tp.bounds ?? []) {
-    if (b.kind === "TypeName") {
-      const bName = nomName(b);
-      const setMembers = dc.in.idx.typeSets.get(bName);
-      if (setMembers !== undefined) {
-        if (cands === null) {
-          cands = new Map<string, TypeExpr>();
-          for (const m of setMembers) put(cands, expandTypeAlias(dc, m) ?? m);
-        } else {
-          const setLookup = new Set(setMembers.map((m) => keyOf(expandTypeAlias(dc, m) ?? m)));
-          cands = new Map([...cands].filter(([k]) => setLookup.has(k)));
-        }
-      } else {
-        traitBounds.push(bName);
-      }
-    }
-  }
-  if (cands !== null && traitBounds.length > 0) {
+  if (cands !== null && exp.traits.length > 0) {
     cands = new Map(
       [...cands].filter(([, t]) =>
-        traitBounds.every((tr) =>
+        exp.traits.every((tr) =>
           // 台账 D189：按候选的完整类型判（不丢实例实参）
-          satisfiesTrait(dc, t, tr, new Map()),
+          satisfiesTrait(dc, t, tr.key, new Map()),
         ),
       ),
     );
-    if (cands.size === 0 && emitEmptyDiag) {
-        diag(dc, 
-          E0515,
-          `类型形参 \`${tp.name}\` 的候选类型集与 Trait 约束 \`${traitBounds.join(" + ")}\` 交集为空`,
+  }
+  if (cands !== null && cands.size === 0 && emitEmptyDiag) {
+    // P-32 #6A：若引用的约束别名已在声明处报过空集，使用处不重复级联 E0515
+    const alreadyEmptyAtDecl = exp.referencedBoundAliases.some((k) => dc.in.idx.emptyBoundAliases.has(k));
+    if (!alreadyEmptyAtDecl) {
+      const traitDesc = exp.traits.length > 0 ? `与 Trait 约束 \`${exp.traits.map((tr) => tr.displayName).join(" + ")}\`` : "";
+      diag(
+        dc,
+        E0515,
+        `类型形参 \`${tp.name}\` 的候选类型集${traitDesc}交集为空`,
         tp.span,
       );
     }
@@ -552,10 +541,10 @@ export const implBoundFailures = (dc: DeclCheckCtx,
       fails.push({ tp, arg: aE, bound: null });
       if (!all) return fails;
     }
-    for (const b of tp.bounds ?? []) {
-      if (b.kind !== "TypeName" || dc.in.idx.typeSets.has(nomName(b))) continue;
-      if (!satisfiesTrait(dc, aE, nomName(b), tpBounds, depth + 1)) {
-        fails.push({ tp, arg: aE, bound: nomName(b) });
+    const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+    for (const tr of exp.traits) {
+      if (!satisfiesTrait(dc, aE, tr.key, tpBounds, depth + 1)) {
+        fails.push({ tp, arg: aE, bound: tr.key });
         if (!all) return fails;
       }
     }
@@ -627,13 +616,8 @@ export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boole
 export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null => {
   const bs = dc.state.ctx.typeParams.get(tpName);
   if (bs === undefined) return null;
-  const searchNames: string[] = [];
+  // 内建超 trait 闭包（Ord -> Eq）已在 bound_alias.ts 展开入口一次性完成
   for (const bName of bs) {
-    searchNames.push(bName);
-    // P-31 #18（附录 C.3）：仅内建超特征蕴含（Ord -> Eq），不读用户 TraitDecl.supertraits
-    for (const sup of getBuiltinSupertraits(bName)) searchNames.push(sup);
-  }
-  for (const bName of searchNames) {
     const tr = dc.in.idx.traits.get(bName);
     if (tr === undefined) continue;
     for (const m of tr.members) {
@@ -705,6 +689,24 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     }
   }
 
+  // --- P-32 #6A：约束别名声明处空集检查（E0515）---
+  for (const d of dc.in.file.items) {
+    if (d.kind !== "TypeAliasDecl") continue;
+    const uk = uOf(dc, d.name);
+    const ba = dc.in.idx.boundAliases.get(uk);
+    if (ba === undefined || ba.cyclic || ba.cands === null || ba.invalidUnionBoundItems.length > 0) continue;
+    const filtered = ba.cands.filter((c) => ba.traits.every((tr) => satisfiesTrait(dc, c, tr.key, new Map())));
+    if (filtered.length === 0) {
+      dc.in.idx.emptyBoundAliases.add(uk);
+      diag(
+        dc,
+        E0515,
+        `约束别名 \`${d.name}\`（展开为 \`${ba.display}\`）的候选类型集与 Trait 约束交集为空`,
+        d.span,
+      );
+    }
+  }
+
   // --- TypeExpr 全树：E0304 / E0305 / E0340 / E0343 / E0344 / E0515 ---
   const seen = new Set<object>();
 
@@ -715,11 +717,13 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     constParams: ReadonlyMap<string, TypeExpr> = new Map(),
     inBoundOrAliasDef = false,
     inTraitPos = false,
+    inImplTraitTarget = false,
+    inDynTarget = false,
   ): void => {
     if (v === null || typeof v !== "object" || seen.has(v)) return;
     seen.add(v);
     if (Array.isArray(v)) {
-      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef, inTraitPos);
+      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef, inTraitPos, inImplTraitTarget, inDynTarget);
       return;
     }
     const rec = v as Record<string, unknown>;
@@ -813,6 +817,29 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (!inBoundOrAliasDef && t.path.length === 1 && dc.in.idx.typeSets.has(head)) {
           diag(dc, E0343, `类型集别名 \`${head}\` 仅允许用于泛型约束位 \`<T: ${head}>\`，禁止直接用作值类型`, t.span);
         }
+        // P-32 #5A：约束别名（含单成员、跨模块导入与限定写法）仅允许出现在约束位或 type 右侧；
+        // impl <BoundAlias> for S 交 checkTraitImpl 报 E0511（避免同处双报），其余（值位/dyn/查询/固有 impl/for/delegate）报 E0343
+        const isBoundAliasRef = t.path.length === 1 || t.declKey !== undefined;
+        const baKey = nomName(t);
+        const ba = isBoundAliasRef ? dc.in.idx.boundAliases.get(baKey) : undefined;
+        if (ba !== undefined && !inBoundOrAliasDef && !inImplTraitTarget) {
+          const fullName = t.path.join(".");
+          if (inDynTarget) {
+            diag(
+              dc,
+              E0343,
+              `约束别名 \`${fullName}\`（展开为 \`${ba.display}\`）不能用于 \`dyn\` 特征对象位置，Jenny 不支持多 trait 对象组合；请直接写单个 trait 名或改用泛型 \`<T: ${fullName}>\``,
+              t.span,
+            );
+          } else {
+            diag(
+              dc,
+              E0343,
+              `约束别名 \`${fullName}\`（展开为 \`${ba.display}\`）仅允许用于泛型约束位 \`<T: ${fullName}>\`，禁止直接用作值类型`,
+              t.span,
+            );
+          }
+        }
         // 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait，含模块限定写法 a.Tr / case.a.Tr）禁止用于值类型位置，与类型集同在 walkTypes 拦截
         const isSingleTrait =
           t.path.length === 1 &&
@@ -860,13 +887,11 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             if (reqSet !== null && !satisfiesCandidateSet(dc, arg, reqSet, curSets)) {
               diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, t.span);
             }
-            for (const b of tp.bounds ?? []) {
-              if (b.kind === "TypeName") {
-                const bName = nomName(b);
-                if (dc.in.idx.typeSets.has(bName)) continue;
-                if (!satisfiesTrait(dc, arg, bName, curBounds)) {
-                  diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${bName}\` 约束`, t.span);
-                }
+            const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+            for (const tr of exp.traits) {
+              if (!satisfiesTrait(dc, arg, tr.key, curBounds)) {
+                const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
+                diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, t.span);
               }
             }
           });
@@ -879,23 +904,26 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     const isTypeName = rec.kind === "TypeName";
     for (const [k, val] of Object.entries(rec)) {
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
+      // 豁免（bound_entry_guard）：walkTypes 按 AST 键名区分约束位与值位，不求约束语义集合
       const childInBoundOrAlias =
         isTypeName && k === "segArgs"
           ? false
           : inBoundOrAliasDef ||
-            (isAliasDecl && k === "targets") ||
+            (isAliasDecl && (k === "targets" || k === "boundTargets")) ||
             (isTypeParam && (k === "bounds" || k === "unionBounds")) ||
             (rec.kind === "AssocTypeDecl" && k === "bounds");
+      const childInImplTraitTarget = isTypeName && k === "segArgs" ? false : rec.kind === "ImplDecl" && rec.forType !== null && k === "target";
+      const childInDynTarget = isTypeName && k === "segArgs" ? false : rec.kind === "TypeDyn" && k === "target";
       const childInTraitPos =
         isTypeName && k === "segArgs"
           ? false
           : childInBoundOrAlias ||
             inTraitPos ||
+            childInImplTraitTarget ||
+            childInDynTarget ||
             (rec.kind === "TraitDecl" && k === "supertraits") ||
-            (rec.kind === "ImplDecl" && rec.forType !== null && k === "target") ||
-            (rec.kind === "DelegateClause" && k === "target") ||
-            (rec.kind === "TypeDyn" && k === "target");
-      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias, childInTraitPos);
+            (rec.kind === "DelegateClause" && k === "target");
+      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias, childInTraitPos, childInImplTraitTarget, childInDynTarget);
     }
   };
 

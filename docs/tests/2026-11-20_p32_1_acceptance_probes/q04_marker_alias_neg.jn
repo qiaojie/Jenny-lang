@@ -1,0 +1,12 @@
+type CH = TrivialCopy + Hash
+
+fn dup<T: CH>(x: T) -> u64 {
+  val y: T = x
+  return x.hash() ^ y.hash()
+}
+
+fn good() -> i64 {
+  val s: String = String.from("ab")
+  val h = dup(s)
+  return 0
+}

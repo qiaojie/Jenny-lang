@@ -1,0 +1,13 @@
+module case
+
+struct P { v: i64 }
+impl Eq for P {
+  fn eq(self, other: P) -> bool { return self.v == other.v }
+}
+
+fn fa<T: Eq + Hash>(x: T, y: T) -> bool { return x == y }
+
+fn good() -> i64 {
+  assert(fa(P { v: 1 }, P { v: 1 }))
+  return 1
+}

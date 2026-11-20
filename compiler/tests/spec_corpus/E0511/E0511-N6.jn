@@ -1,0 +1,13 @@
+// case: E0511-N6
+// spec: P-32 #5A/#3A：impl <BoundAlias> for S（含单成员 E = Eq）报 E0511 且不叠报 E0343
+// expect: E0511
+// mode: run
+// milestone: M5
+
+type EH = Eq + Hash
+type E = Eq
+struct S1 { x: i64 }
+struct S2 { x: i64 }
+
+impl EH for S1 {}
+impl E for S2 {}

@@ -1,0 +1,11 @@
+// case: E0346-N12
+// spec: P-32 规则 2：约束别名中引用裸泛型 trait（缺少类型实参）报 E0346
+// expect: E0346
+// mode: run
+// milestone: M5
+
+trait Tag<U> {
+  fn tag(self) -> U
+}
+
+type Bad = Tag + Eq

@@ -45,7 +45,8 @@ import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
-import { extractConstParams, extractBounds, extractCandidateSets, satisfiesTrait, satisfiesCandidateSet } from "./bounds.ts";
+import { extractConstParams, extractBounds, extractBoundAliasInfo, extractCandidateSets, satisfiesTrait, satisfiesCandidateSet } from "./bounds.ts";
+import { expandAssocTypeBounds } from "../bound_alias.ts";
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
@@ -222,6 +223,19 @@ export function checkTraitImpl(
   const tname = nomName(d.target);
   const tr = idx.traits.get(tname);
   if (tr === undefined) {
+    // P-32 #5A：impl <BoundAlias> for S 报 E0511 并提示拆写各 trait
+    const ba = idx.boundAliases.get(tname);
+    if (ba !== undefined) {
+      const splitHint = ba.traits.length > 0
+        ? `；请分别实现 ${ba.traits.map((t) => `\`impl ${t.displayName} for ${d.forType ? showType(dc, d.forType) : "S"}\``).join(" 与 ")}`
+        : "";
+      diag(
+        E0511,
+        `\`${d.target.path.join(".")}\` 是约束别名（展开为 \`${ba.display}\`）而非 trait，不能被 \`impl\`${splitHint}`,
+        d.target.span,
+      );
+      return;
+    }
     // 未知名按 Q4 不连坐（名称解析层另报）；解析到非 trait 声明才报"目标不是 trait"
     const other = idx.structs.get(tname) ?? idx.enums.get(tname) ?? idx.fns.get(tname);
     if (other !== undefined) {
@@ -251,40 +265,44 @@ export function checkTraitImpl(
       // S1-10：trait 的每个关联类型须在 impl 中有绑定（delegate 合成的协议整体豁免）
       if (!assoc.has(mem.name) && !delegated) {
         diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 缺关联类型 \`${mem.name}\` 的绑定（写 \`type ${mem.name} = …\`）`, d.span);
-      } else if (assocBindings.has(mem.name) && mem.bounds !== null && mem.bounds.length > 0) {
-        // 台账 D222：校验关联类型绑定满足 AssocTypeDecl.bounds（trait 走 satisfiesTrait，类型集走 satisfiesCandidateSet）
-        const binding = assocBindings.get(mem.name)!;
-        const boundTy = binding.bound;
-        if (!errReportedAt(dc, boundTy.span)) {
-          const savedSets = dc.state.activeCandidateSets;
-          dc.state.activeCandidateSets = implSets;
-          try {
-            for (const b of mem.bounds) {
-              const bName = nomName(b);
-              const reqSet = idx.typeSets.get(bName);
-              if (reqSet !== undefined) {
+      } else if (assocBindings.has(mem.name)) {
+        // 台账 D222 + P-32：经 bound_alias.ts 统一入口展开 AssocTypeDecl.bounds（trait 走 satisfiesTrait，类型集走 satisfiesCandidateSet）
+        const exp = expandAssocTypeBounds(mem, idx.boundAliasCtx);
+        if (exp.traits.length > 0 || exp.rawUnionTypes !== null) {
+          const binding = assocBindings.get(mem.name)!;
+          const boundTy = binding.bound;
+          if (!errReportedAt(dc, boundTy.span)) {
+            const savedSets = dc.state.activeCandidateSets;
+            dc.state.activeCandidateSets = implSets;
+            try {
+              if (exp.rawUnionTypes !== null) {
                 const candMap = new Map<string, TypeExpr>();
-                for (const m of reqSet) {
+                for (const m of exp.rawUnionTypes) {
                   const r = expandTypeAlias(dc, m) ?? m;
                   candMap.set(keyOf(r), r);
                 }
                 if (!satisfiesCandidateSet(dc, boundTy, candMap, implSets)) {
+                  const aliasNote = exp.aliasDisplays.length > 0 ? `（来自约束别名 ${exp.aliasDisplays.map((a) => `\`${a}\``).join(" + ")}）` : "";
                   diag(
                     E0515,
-                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${bName}\``,
+                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不在候选类型集约束内${aliasNote}`,
                     binding.span,
                   );
                 }
-              } else if (!satisfiesTrait(dc, boundTy, bName, implBounds)) {
-                diag(
-                  E0515,
-                  `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${bName}\``,
-                  binding.span,
-                );
               }
+              for (const trB of exp.traits) {
+                if (!satisfiesTrait(dc, boundTy, trB.key, implBounds)) {
+                  const srcNote = trB.sourceAlias !== null ? `（来自约束别名 \`${trB.sourceAlias}\`）` : "";
+                  diag(
+                    E0515,
+                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${trB.displayName}\`${srcNote}`,
+                    binding.span,
+                  );
+                }
+              }
+            } finally {
+              dc.state.activeCandidateSets = savedSets;
             }
-          } finally {
-            dc.state.activeCandidateSets = savedSets;
           }
         }
       }
@@ -360,6 +378,7 @@ export const visitFn = (dc: DeclCheckCtx,
     nullableRet: nullableRetOf(dc, d.ret?.type ?? null),
     typeParams: extractBounds(dc, d.typeParams, outerTypeParams),
     typeParamSets: extractCandidateSets(dc, d.typeParams, outerTypeParamSets, false),
+    typeParamAliases: extractBoundAliasInfo(dc, d.typeParams),
     constParams: nextConstParams,
     selfImpl: selfType !== null && !outerTypeParams.has("Self") ? selfType : null,
   };

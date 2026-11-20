@@ -17,6 +17,8 @@ import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
+import { buildBoundAliasContextFromFiles, expandTypeParamConstraints, type BoundAliasContext } from "../bound_alias.ts";
+import { SCALARS } from "./types.ts";
 import type {
   Block,
   EnumDecl,
@@ -1164,7 +1166,7 @@ function registerSig(
 }
 
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
-function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], implKey: string | null = null, host: DropHost | null = null): void {
+function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1180,10 +1182,17 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
     const allTps = [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst);
     const typeParamBounds: Record<string, string[]> = {};
     for (const tp of allTps) {
-      const bs = (tp.bounds ?? [])
-        .filter((b): b is TypeName => b.kind === "TypeName")
-        .map((b) => nomName(b));
-      if (bs.includes("Ord") && !bs.includes("Eq")) bs.push("Eq");
+      const exp = expandTypeParamConstraints(tp, boundCtx);
+      const bs = [...new Set([...exp.traitKeys, ...exp.markerNames])];
+      // P-23 §2.3 第 7 条 / P-32：类型集界全部候选均为标量（TrivialCopy）时，借用/所有权层按 TrivialCopy 归类且非视图
+      if (
+        exp.rawUnionTypes !== null &&
+        exp.rawUnionTypes.length > 0 &&
+        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!)) &&
+        !bs.includes("TrivialCopy")
+      ) {
+        bs.push("TrivialCopy");
+      }
       if (bs.length > 0) typeParamBounds[tp.name] = bs;
     }
     fns.push({
@@ -1365,11 +1374,12 @@ export function buildBorrowCfg(
       registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl");
     }
   }
+  const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
   // 第 2 遍：函数体
   for (const item of file.items) {
     switch (item.kind) {
       case "FnDecl":
-        pushFn(item, null, null, [], fns, U(file, item.name));
+        pushFn(item, null, null, [], fns, boundCtx, U(file, item.name));
         break;
       case "ImplDecl": {
         const owner = implOwner(item);
@@ -1377,13 +1387,13 @@ export function buildBorrowCfg(
         const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = `${traitName ?? ""}|${serCore(target)}`;
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, `${implId}#${m.name}`, hostOfImpl(item));
+          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item));
         }
         break;
       }
       case "TraitDecl":
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns, null, "trait");
+          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns, boundCtx, null, "trait");
         }
         break;
       default:

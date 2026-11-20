@@ -1,0 +1,35 @@
+// case: E0515-N30
+// spec: P-32：经约束别名展开后的关联类型绑定、标记 trait、泛型值别名与过滤集合不满足均报 E0515（9A 含来源别名）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+type EH = Eq + Hash
+type CopyEq = TrivialCopy + Eq
+type OrdNum = Numeric + Ord
+type Pair<K: EH> = (K, K)
+
+trait Store {
+  type Key: EH
+  fn key(self) -> Self.Key
+}
+struct BadStore { k: f64 }
+impl Store for BadStore {
+  type Key = f64
+  fn key(self) -> f64 { return self.k }
+}
+
+fn dup_eq<T: CopyEq>(x: T) -> bool {
+  val y: T = x
+  return x == y
+}
+fn max2<T: OrdNum>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+
+fn bad(s: String, p: Pair<f64>) -> i64 {
+  val _a: bool = dup_eq(s)
+  val _b: f64 = max2<f64>(1.0, 2.0)
+  return 0
+}

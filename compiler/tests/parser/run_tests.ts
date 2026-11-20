@@ -488,4 +488,25 @@ test("P-28 打印器往返：前缀 * 表达式与递归左值打印后再解析
   assert.ok(!printed.includes("(*p.next)"), printed);
 });
 
+test("P-32 打印器往返：约束别名 + 与 2B 混写（A | B + Tr）往返恒等，反向混写与非 TypePath 报 E0105", () => {
+  const src = M(
+    `pub type EH = Eq + Hash\n` +
+      `pub type SmallHash = i32 | i64 + Hash\n` +
+      `pub fn f<T: i32 | i64 + Hash>(x: T) -> T {\n  return x\n}`,
+  );
+  const first = parse(src, "<p32-1>");
+  assert.deepEqual(first.diagnostics, [], fmtDiags(first.diagnostics));
+  const printed = printModule(first.ast);
+  const second = parse(printed, "<p32-2>");
+  assert.deepEqual(second.diagnostics, [], `打印成 ${printed}：${fmtDiags(second.diagnostics)}`);
+  assert.ok(astEquivalent(first.ast, second.ast), `往返后 AST 不同：打印成\n${printed}`);
+  assert.ok(printed.includes("pub type EH = Eq + Hash"), printed);
+  assert.ok(printed.includes("pub type SmallHash = i32 | i64 + Hash"), printed);
+  assert.ok(printed.includes("<T: i32 | i64 + Hash>"), printed);
+  for (const bad of [`type Bad1 = Hash + i32 | i64`, `type Bad2 = [2]i64 + Eq`, `fn g<T: Hash + i32 | i64>(x: T) {}`]) {
+    const r = parse(M(bad), "<p32-neg>");
+    assert.ok(r.diagnostics.length > 0 && r.diagnostics.some((d) => (!d.code || d.code.startsWith("E0105")) && d.message.includes("+")), `${bad} 应报 E0105`);
+  }
+});
+
 console.log(`\n${passed} 个自检用例全部通过。`);

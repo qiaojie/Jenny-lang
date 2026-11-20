@@ -1,0 +1,6 @@
+```jenny_decl
+module case.b
+import case.a
+
+pub type EH = a.E + Hash
+```

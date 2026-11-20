@@ -1,0 +1,28 @@
+// case: E0515-N32
+// spec: P-32 规则 7：跨模块同名异源约束别名 a.B 与 b.B 按声明身份键区分，只实现 a.Foo 传入 b.B 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+import case.b
+
+struct S {
+  v: i64,
+}
+
+impl a.Foo for S {
+  fn f(self) -> i64 {
+    return self.v
+  }
+}
+
+fn need_b<T: b.B>(x: T) -> i64 {
+  return x.f()
+}
+
+fn bad() -> i64 {
+  val s: S = S { v: 1 }
+  return need_b(s)
+}
