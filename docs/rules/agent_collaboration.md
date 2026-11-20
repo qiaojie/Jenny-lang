@@ -14,12 +14,14 @@
 | :--- | :--- | :--- |:--- |:--- |
 | `devin-code` | devin |SWE-2 High| 实施线：编码 ||
 | `grok-code` | grok | Grok 4.7 xHigh| 实施线：编码 ||
-| `claude-acceptance` |Opus 5.5 High| claude | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/6cdef03e-1641-4cd5-9b12-f615c44dead7|
+| `claude-acceptance` | claude | Opus 5.5 High | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/6cdef03e-1641-4cd5-9b12-f615c44dead7|
 | `claude-code` | claude |Sonnet 5.5 High| 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/9e2044c4-17af-4907-af4c-14e7fe5c0ead|
 | `agy-acceptance` | agy | Gemini 4 Neon high | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/9c1d3ef5-df8c-4dc5-8b2d-4dc0659fd403|
 | `agy-design` | agy | Gemini 4 Neon high | 提案、评审 |https://open.larksuite.com/open-apis/bot/v2/hook/0c492d9c-8daa-4713-a2c6-8498d7ff371c|
 | `agy-code` | agy |Gemini 4 Neon medium | 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/d946f317-8de1-4e0d-bf9d-07dee023f40e|
 | `human` | — |—| 用户手动提交 ||
+
+**2026-11-20 标识改名（用户定）：** `devin-impl` → `devin-code`，`grok-impl` → `grok-code`，`antigravity-noen` → `agy-code`，`antigravity` → `agy-design`。此前的提交、日志、报告保留旧标识，不改写；按 Agent 查历史时新旧标识都要查。`lark-webhook` 列是各 Agent 的 Lark 机器人地址，由 IP 白名单保护（用户 2026-11-20 定），不另设签名校验；编排器发通知时从这里取地址。
 
 新增 Agent 时先在这里登记。模型信息不写进标识，由 `Co-Authored-By` 记录。**提交和日志只用上表已登记的标识**，不要自造派生后缀（如 `[antigravity-carbon]`）；换了模型也照用原标识。
 
@@ -59,7 +61,7 @@ Co-Authored-By: <ModelName>
 
 ```bash
 git log --format='%h %(trailers:key=Agent,valueonly,separator=) %s'    # 每个提交是谁做的
-git log --grep='^Agent: devin-impl'                                    # 某个 Agent 的提交
+git log --grep='^Agent: devin-code'                                    # 某个 Agent 的提交
 git log --grep='^Task: T-20261103-r7-b1'                               # 某个任务的提交
 ```
 
@@ -93,7 +95,7 @@ git log --grep='^Task: T-20261103-r7-b1'                               # 某个�
 ```markdown
 # <任务 ID>：<一句话目标>
 
-- **来自 / 交给：** claude-acceptance → devin-impl
+- **来自 / 交给：** claude-acceptance → devin-code
 - **分支和起点：** S2.1，本文档所在提交
 - **工作位置：** 主工作区 / worktree `<路径>`（规则见 §6“工作位置”）
 - **必读：** <计划或报告的路径和章节，尽量精确>
@@ -117,7 +119,7 @@ git log --grep='^Task: T-20261103-r7-b1'                               # 某个�
 ## 完成情况汇总
 
 - **状态：** 🔎 自检通过，待独立验收 / ✅ 已完成 / ⏸ 暂停
-- **Agent 和时间：** devin-impl，<日期>
+- **Agent 和时间：** devin-code，<日期>
 - **结果：** <做成了什么，一两句话。>
 - **提交：** <提交号。>
 - **验证：** <提交态实测的数字和命令。>
@@ -137,7 +139,7 @@ git log --grep='^Task: T-20261103-r7-b1'                               # 某个�
 ```markdown
 # <任务 ID>：<标题>
 
-- **Agent：** devin-impl
+- **Agent：** devin-code
 - **状态：** 🚧 进行中 / 🔎 自检通过，待独立验收 / ✅ 已完成 / ⏸ 暂停
 - **来源：** <交接内容、计划或报告的链接>
 - **分支和起点：** S2.1，`<提交号>`

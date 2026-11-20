@@ -13,9 +13,9 @@
 一行中文，正文留空。说明放落地日志，不放 commit body。主题前加 Agent 标识（2026-11-04 起），结尾带标记（2026-11-03 起）。用户手动提交（`human`）不作要求：
 
 ```text
-[devin-impl] <主题>
+[devin-code] <主题>
 
-Agent: devin-impl
+Agent: devin-code
 Task: T-20261103-r7-b1
 Co-Authored-By: ...
 ```

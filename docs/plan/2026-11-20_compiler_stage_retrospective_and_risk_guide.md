@@ -248,7 +248,7 @@
 
 ### 7.1 现状
 
-- **调度方式：** 用户手动派单。验收线写交接单，用户指派给实施方（目前主要是 `antigravity-noen`，以及 `antigravity`、`devin` 等），实施方完成后用户转告验收线。
+- **调度方式：** 用户手动派单。验收线写交接单，用户指派给实施方（目前主要是 `agy-code`（原 `antigravity-noen`），以及 `agy-design`（原 `antigravity`）、`devin-code` 等），实施方完成后用户转告验收线。
 - **状态记在哪里：** 散在各处——`docs/handoff/`（105 份）、任务日志、台账、`MEMORY.md`、git 分支。没有一处能直接看出“每张单现在到哪一步、下一步该谁”。
 - **机器检查：** 仓库没有 git 钩子，也没有 `preflight` 一类的提交前自检脚本。收尾步骤全靠交接单文字和人工记忆。
 - **本机工具：** 2026-11-20 实测确认本机同时安装有 **`/home/ubuntu/.local/bin/claude`**（Claude Code CLI）与 **`/home/ubuntu/.local/bin/agy`**（Antigravity CLI），两者均原生支持非交互模式（`-p/--print`）、结构化输出（`--output-format json`）与会话续跑（`--resume` / `--conversation`）。原讨论稿“没有其他实施方产品的命令行”已按实测更正，见 **§7.5**。
@@ -309,7 +309,7 @@
 | **用户（决策者）** | 批前规划 + Lark 收卡片 + 终端下指令 | ① 批前敲定任务队列与已知待裁定项；② 卡点拍板（`decide`）；③ 初期确认合入 `develop`（`approve-merge`），并永远手动 `git push`（铁律 10） |
 | **主控编排器** | 确定性脚本 `compiler/tools/orchestrator.ts`（**零 LLM token**） | 管状态机与批次队列、在独立 worktree 拉分支与加锁、唤起 `agy -p` / `claude -p`、跑 `preflight` 与回归门禁、发 Lark 卡片、落盘断点状态 |
 | **策划 / 独立验收线** | `claude -p`（`claude-acceptance`） | 写交接单、核对第 0 步、在 `git archive` 导出副本上做独立验收（留出探针 + 撤回变异 + 新种子 fuzz）、输出结构化 JSON 回执 |
-| **实施线** | `agy -p`（`antigravity-noen` / `antigravity`） | 在独立 worktree 做第 0 步、编码、补用例/日志/台账、跑全量 `regress` 与 `preflight`、按返工清单修复、输出结构化 JSON 回执 |
+| **实施线** | `agy -p`（`agy-code`，原 `antigravity-noen`） | 在独立 worktree 做第 0 步、编码、补用例/日志/台账、跑全量 `regress` 与 `preflight`、按返工清单修复、输出结构化 JSON 回执 |
 
 #### 2) 单任务状态机
 
@@ -353,7 +353,7 @@ flowchart TD
 - **通道演进与凭证安全**：
   - **V1（第一步）**：使用 Lark Custom Bot Webhook 发送 `interactive` 交互卡片（2026-11-20 已在本机实测连通，`HTTP 200 / code: 0`），用户在终端执行 `decide` / `approve-merge` 续跑；
   - **V2（第二步）**：升级为 Lark 自建应用 **WebSocket 长连接（`im.message.receive_v1` + 可选 `card.action.trigger`，无需公网 IP）**，校验发送者 `open_id` 白名单后直接调用同一套 `applyDecision` 函数自动续跑；
-  - **凭证严禁入库**：Webhook 地址、签名密钥与未来 `App ID` / `App Secret` 一律仅从本机环境变量（如 `JENNY_LARK_WEBHOOK`）或未入库本地配置读取，严禁写入任何仓库文件。
+  - **凭证**：各 Agent 的 Webhook 地址登记在[协作规范](../rules/agent_collaboration.md)的 Agent 表（`lark-webhook` 列），由 IP 白名单保护，不另设签名（用户 2026-11-20 定）；未来 V2 的 `App ID` / `App Secret` 等密钥仍只放本机环境变量或未入库的本地配置。
 - **两类卡片的信息密度标准（用户 2026-11-20 定）**：
   1. **🟠 决策卡片 / 🔴 熔断卡片（必须详细，足以直接做出判断）**：
      - 完整列出：① 任务 ID、当前阶段与触发的决策门类别；② 完整背景与具体现象（精确到文件、符号、规范条款、探针名与报错码）；③ 实测证据与影响面（实测数字、`impact_scan` 差异明细、返工历史）；④ 各备选方案（`A（推荐）` / `B` / `暂停`）的改动范围、利弊与后续影响对比；⑤ 本地完整决策单路径（`.orchestrator/decisions/<TaskID>.md`）与可直接复制执行的 `orchestrator.ts decide` 命令。

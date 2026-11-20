@@ -20,7 +20,7 @@
 
 ### 1.2 核心设计原则（不可突破的红线）
 
-1. **异构双线严格独立**：实施线（`agy -p`，`antigravity-noen` / `antigravity`）与独立验收线（`claude -p`，`claude-acceptance`）使用不同厂商模型与不同工作副本，**绝不允许实施方自验**（`AGENTS.md` 铁律 6）。
+1. **异构双线严格独立**：实施线（`agy -p`，`agy-code`，原 `antigravity-noen`）与独立验收线（`claude -p`，`claude-acceptance`）使用不同厂商模型与不同工作副本，**绝不允许实施方自验**（`AGENTS.md` 铁律 6）。
 2. **确定性主控 + 受控 LLM 执行**：状态机、分支锁、worktree 管理、回归门禁、2 轮返工熔断全部由确定性 TypeScript 脚本硬执行；LLM 仅作为无权绕过门禁的执行单元被按需唤起。
 3. **不改现行门禁分档**：严格遵守 2026-11-20 裁定的回归分档（`9c5fb711`）——实施 `preflight` 跑全量 `regress` + `--catalog`（~113s），验收跑 `regress --full`（+11s），合入 `develop` 前唯一一次跑 `regress --full --with-cli`（~243s）。
 4. **人类决策权与 `develop` 主干权不可越界**：凡涉及语言规范裁定、范围变更、预测外影响、连续 2 轮验收失败、任何健全性缺陷（`soundness > 0`），**强制暂停并通知用户**；**编排器仅允许自动推送 `orch/<TaskID>` 工作分支到 GitHub（`origin`）用于审阅与跨机同步，`develop` / `master` 分支的合并与推送永远由用户本人执行**。
@@ -54,7 +54,7 @@ flowchart TB
     end
 
     subgraph Agents["异构子 Agent（受控非交互 CLI）"]
-        AGY["agy -p（antigravity-noen）<br/>独立 worktree：第 0 步 / 编码 / 返工"]
+        AGY["agy -p（agy-code）<br/>独立 worktree：第 0 步 / 编码 / 返工"]
         CLAUDE["claude -p（claude-acceptance）<br/>只读：写交接单 / 核对第 0 步 / archive 独立验收"]
     end
 
@@ -142,7 +142,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 | :-: | :--- | :--- | :--- |
 | 1 | **四大真值源零漂移** | 依次跑 `grammar-check`、`diag-check`、`attr-check`、`builtin-check`（合计约 2～3 秒） | `D222-D224` 初审漏跑 `grammar-sync` |
 | 2 | **三件套闭环核对** | 检查相对 `--base` 的改动中是否包含：① `docs/log/tasks/<TaskID>.md`；② `docs/handoff/<TaskID>.md` 文末非空 `## 完成情况汇总`；③ 若交接单引用了 `D\d+`，核对台账文件已更新或日志注明无需更新 | `D222-D224` 初审三样全漏 |
-| 3 | **工作区洁净与防越界** | 检查 `git status` / `git diff --name-only`：拦截 `jenny.code-workspace`、只读归档目录 `docs/design/archive/`、`library/archive/`、`.orchestrator/` 与疑似密钥模式（如 `open.larksuite.com/open-apis/bot/v2/hook/`） | 误提无关文件、误改归档、泄露 Webhook |
+| 3 | **工作区洁净与防越界** | 检查 `git status` / `git diff --name-only`：拦截 `jenny.code-workspace`、只读归档目录 `docs/design/archive/`、`library/archive/`、`.orchestrator/` 与疑似密钥模式（App Secret、签名密钥等；Webhook 地址按用户 2026-11-20 决定登记在协作规范 Agent 表、由 IP 白名单保护，不拦） | 误提无关文件、误改归档、泄露密钥 |
 | 4 | **`TEMP(` 临时措施登记核对** | 扫描本次 diff 新增的 `TEMP(T\d+)` / `TEMP(D\d+)` 注释，校验编号已在 R15 台账「临时措施」表登记（防 `D72` 类无 `T` 号逾期补丁） | `D72` 临时措施无号逾期 |
 | 5 | **提交标记格式校验** | 检查 `--base..HEAD` 的非 `human` 提交均带 `[<已登记Agent>]` 前缀及 `Agent:`、`Task: <TaskID>` 尾标 | 漏标记、自造非登记 Agent 名 |
 | 6 | **`impact_scan` 预测比对**（提供 `--predict` 时） | 跑 `impact_scan` 并与第 0 步预测清单 JSON 比对；若出现预测清单之外的 `new_reject` / `new_accept` / `other_change`（尤其是 `library/` 或既有语料），返回**特定退出码 `2`**（编排器据此直接触发人类决策门而非普通重试） | `P31-2` / `D222-D224` 预测外变化未停 |
@@ -160,7 +160,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 
 通过一条一次性命令启用：`git config core.hooksPath tools/githooks`。
 - **`pre-commit`**（耗时 < 3 秒）：
-  1. 拦截暂存区中的 `jenny.code-workspace`、`.orchestrator/`、Webhook/Secret 字符串及 `docs/design/archive/`；
+  1. 拦截暂存区中的 `jenny.code-workspace`、`.orchestrator/`、密钥字符串及 `docs/design/archive/`（Webhook 地址不在拦截之列，见 §5.1）；
   2. 若暂存区触及 `docs/design/specs/`、`library/builtin/`、`compiler/src/` 或 `compiler/tests/spec_corpus/`，自动跑四项 `*-check`，漂移即拒提交。
 - **`commit-msg`**：
   - 校验主题前缀 `[<已登记Agent>]`（名单读取自 `docs/rules/agent_collaboration.md`）与 `Agent:` / `Task:` 尾标；允许用 `JENNY_HUMAN_COMMIT=1` 跳过（对应规则：`human` 提交不作要求）。
@@ -186,7 +186,7 @@ export interface BatchSpec {
   auto_push_develop: false;          // 类型层锁死 false：严禁自动推送 develop / master
   defaults: {
     impl_cli: "agy";                 // 默认实施 CLI
-    impl_agent_id: "antigravity-noen" | "antigravity";
+    impl_agent_id: string;           // 取自协作规范 Agent 表的实施线标识，默认 "agy-code"
     impl_model?: string;             // 可选透传给 agy --model
     accept_cli: "claude";            // 默认验收 CLI
     accept_agent_id: "claude-acceptance";
@@ -320,9 +320,8 @@ export interface WorkerRunner {
 
 ### 5.1 凭证与安全
 
-- V1 仅从环境变量读取：
-  - `JENNY_LARK_WEBHOOK`（必填，Custom Bot Webhook URL）；
-  - `JENNY_LARK_SECRET`（可选，若在 Lark 后台开启签名校验，则自动计算 `HMAC-SHA256(timestamp + "\n" + secret)` 附加 `timestamp` 与 `sign` 字段）。
+- **Webhook 地址（2026-11-20 改，用户定）：** 不再用环境变量 `JENNY_LARK_WEBHOOK`，改从[协作规范](../rules/agent_collaboration.md) Agent 表的 `lark-webhook` 列读取，按发出通知的角色选地址；安全由 Lark 侧 IP 白名单保证，不另设签名。
+- `JENNY_LARK_SECRET`（可选，目前不用；若在 Lark 后台开启签名校验，则自动计算 `HMAC-SHA256(timestamp + "\n" + secret)` 附加 `timestamp` 与 `sign` 字段）。
 - 日志脱敏：所有写入 `.orchestrator/logs/` 与终端的日志自动屏蔽 Webhook Token。
 
 ### 5.2 两类卡片模板（严格按用户 2026-11-20 要求定稿）
