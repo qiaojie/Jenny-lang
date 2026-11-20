@@ -10,15 +10,16 @@
 
 格式是 `<工具>-<职责>`，提交和日志都用这个标识。
 
-| 标识 | 工具 | 职责 |
-| :--- | :--- | :--- |
-| `devin-impl` | Devin | 实施线：改编译器、规范、语料 |
-| `grok-impl` | Grok | 实施线：改编译器、规范、语料 |
-| `claude-acceptance` | Claude Code | 验收线：独立复验、评审，只读编译器 |
-| `antigravity` | Gemini | 提案、评审 |
-| `antigravity-noen` | Gemini noen | 实施线：编码 |
-| `claude-code` | Claude Code | 实施线：编码 |
-| `human` | — | 用户手动提交 |
+| 标识 | 工具 | model| 职责 | lark-webhook|
+| :--- | :--- | :--- |:--- |:--- |
+| `devin-code` | devin |SWE-2 High| 实施线：编码 ||
+| `grok-code` | grok | Grok 4.7 xHigh| 实施线：编码 ||
+| `claude-acceptance` |Opus 5.5 High| claude | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/6cdef03e-1641-4cd5-9b12-f615c44dead7|
+| `claude-code` | claude |Sonnet 5.5 High| 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/9e2044c4-17af-4907-af4c-14e7fe5c0ead|
+| `agy-acceptance` | agy | Gemini 4 Neon high | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/9c1d3ef5-df8c-4dc5-8b2d-4dc0659fd403|
+| `agy-design` | agy | Gemini 4 Neon high | 提案、评审 |https://open.larksuite.com/open-apis/bot/v2/hook/0c492d9c-8daa-4713-a2c6-8498d7ff371c|
+| `agy-code` | agy |Gemini 4 Neon medium | 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/d946f317-8de1-4e0d-bf9d-07dee023f40e|
+| `human` | — |—| 用户手动提交 ||
 
 新增 Agent 时先在这里登记。模型信息不写进标识，由 `Co-Authored-By` 记录。**提交和日志只用上表已登记的标识**，不要自造派生后缀（如 `[antigravity-carbon]`）；换了模型也照用原标识。
 
