@@ -117,3 +117,18 @@
 1. 写任务日志 `docs/log/tasks/T-20261121-orchestrator-v1.md`（注明本单无需更新 R15 台账），在本文档末尾追加 `## 完成情况汇总`。
 2. 启用或指定 `-c core.hooksPath=tools/githooks` 提交，带 `[<现行 Agent 标识>]` 前缀与 `Agent:`、`Task: T-20261121-orchestrator-v1` 尾标，**不推送**。
 3. 状态只写到 `🔎 自检通过，待独立验收`，通过 `preflight.ts` 自举检查后再报完成。
+
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-21
+- **结果：** 编排器 V1 全部模块与 CLI 已落地（零新增第三方依赖）：`orchestrator.ts` 与 `orchestrator/{types,store,runner_local,gates,plan_sync,notifier_lark,prompts,state_machine,redact}.ts`；`validate / run / status / decide / retry / abort` 六个子命令；9 态状态机含 `PASS_WITH_NOTES` 直进编码、`PREFLIGHT` 退出码 2 直进决策门、预检最多重试 2 次、首轮自动返工与第 2 轮 / 健全性缺陷强制红色熔断、超时保留现场、`READY_TO_MERGE` 检测到已合入自动转 `MERGED` 并拉起下一单；`applyDecision` 抽成纯函数。仓库配置与协作规范同批更新：`.gitignore` 加 `.orchestrator/`，协作规范 §3 “检查”段改写、§6 末尾合入“编排模式”六条。
+- **顺带修了一个已合入工具的缺陷（根本解决）：** `tickets.ts` 用 `--no-contains` 找未合入分支，只领先于基准的任务分支被漏掉（实施中误判待指派）；改为 `--no-merged` 并加回归断言。Mock 单测里 plan.md 与 `tickets.ts` 对不上时发现的。
+- **提交：** `@@CODE_HEAD@@`（代码、单测、规范与配置）、以及随后只改文档的提交（任务日志、本节、实测输出）；不推送。
+- **验证（提交态实测）：** Mock 单测 132 条断言全过，工作树与无 `.git` 的 `git archive` 导出目录两种姿态都退出 `0`；8 刀撤回变异（返工熔断、健全性熔断、卡片去代码与 diff、推送分支白名单、退出码 2 决策门、`auto_merge_develop` 校验、日志脱敏、plan_sync 状态推导）各自精准变红；`preflight_hooks_tickets_test.ts` 同批适配后 96 条全过；`npm run typecheck` 零错误；`regress` 40 / 40、`--catalog` 309 / 309；`docs_links` 本单新增断链 0；自举 `node compiler/tools/preflight.ts --task T-20261121-orchestrator-v1 --base develop` 退出码 `0`（真实输出与 `tickets.ts` 实测在任务日志）。
+- **没做 / 遗留：** 没做 `D209` 真实端到端试跑，也没调用真实 `agy` / `claude` 与真实 Lark（交接单明确不做）——真实 CLI 的输出信封与参数行为只用 fake CLI 验证过，留给试跑；V2 / V3 本体不做。自行定的 12 条口径（严格串行、验收线产出由主控回写、选项动作、红橙卡划分、主控事实不达标直接判返工、plan.md 状态与 `tickets.ts` 同口径等）写在任务日志“做了什么”，请验收线核对。
+- **下一步：** 交验收线独立验收（导出副本上裸跑单测并对关键安全不变量再做撤回变异）；通过合入 `develop` 后用 `D209` 做真实端到端试跑。
+- **任务日志：** [`T-20261121-orchestrator-v1`](../log/tasks/T-20261121-orchestrator-v1.md)
