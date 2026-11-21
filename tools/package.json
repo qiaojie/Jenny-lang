@@ -1,0 +1,8 @@
+{
+  "name": "jenny-repo-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node ../compiler/node_modules/typescript/bin/tsc -p tsconfig.json"
+  }
+}

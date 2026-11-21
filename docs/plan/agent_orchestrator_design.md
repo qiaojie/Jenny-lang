@@ -1,6 +1,7 @@
 # Jenny 半自动化异构 Agent 编排系统详细设计（v2）
 
 > **状态**：**`v2` 已按[附录 A](#附录-a独立评审claude-acceptance2026-11-20)修订定稿**（对账表见[附录 B](#附录-bv2-修订对账表)）；**单 1（`preflight` + 钩子 + `tickets`）可直接开工**，单 2（编排器 V1）待单 1 与验收 SOP 就位后开工（以 `D209` 为首张试跑单）
+> **目录迁移（2026-11-22，单 2b `T-20261122-workflow-tools-relocate`）**：`preflight.ts`、`tickets.ts`、`orchestrator.ts` 与 `orchestrator/` 子模块、两套单测已从 `compiler/tools/`、`compiler/tests/tools/` 迁到顶层 `tools/`、`tools/tests/`（它们是项目研发流程工具，不属于编译器；类型检查用 `tools/tsconfig.json`）。下文与附录 B 里出现的旧路径，以现行路径为准；附录 A 是历史评审原文，保持不改。
 > **作者**：`agy-design`（原 `antigravity`，2026-11-20 / `v2` 修订 2026-11-21）
 > **前置背景**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 坑 6 与 §7（尤其 §7.5 半自动化异构编排方案）
 > **遵循的现行规则**：[`AGENTS.md`](../../AGENTS.md)（铁律 10 已于 `0079e2b5` 补入编排模式推送例外）、[`agent_collaboration.md`](../rules/agent_collaboration.md)（`2ecbcd44` 新 Agent 标识与 Lark Webhook）、[`implementation_sop.md`](../rules/implementation_sop.md)、[`git_commit.md`](../rules/git_commit.md)
@@ -44,7 +45,7 @@
 flowchart TB
     User["👤 用户<br/>1) 批前规划 batch.json<br/>2) 收 Lark 卡片 + GitHub 看 diff<br/>3) 终端 decide / 人工合并推送 develop"]
 
-    subgraph Control["主控进程：compiler/tools/orchestrator/（确定性 TS 状态机，零 LLM Token）"]
+    subgraph Control["主控进程：tools/orchestrator/（确定性 TS 状态机，零 LLM Token）"]
         CLI["cli.ts<br/>validate / run / status / decide / retry / abort"]
         SM["state_machine.ts<br/>9 态转移（含 PASS_WITH_NOTES）+ 幂等恢复 + 熔断"]
         STORE["store.ts<br/>.orchestrator/state/&lt;batch&gt;.json（可重建缓存）"]
@@ -76,16 +77,16 @@ flowchart TB
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `compiler/tools/preflight.ts` | 第一层地基：提交前与验收前统一查漏脚本 |
-| `compiler/tools/tickets.ts` | 扫描 `docs/handoff/`、分支与提交，打印任务状态总表 |
+| `tools/preflight.ts` | 第一层地基：提交前与验收前统一查漏脚本 |
+| `tools/tickets.ts` | 扫描 `docs/handoff/`、分支与提交，打印任务状态总表 |
 | `tools/githooks/pre-commit`、`commit-msg` | 仓库内 git 钩子（通过 `git config core.hooksPath tools/githooks` 启用） |
-| `compiler/tools/orchestrator.ts` | 编排器 CLI 薄入口 |
-| `compiler/tools/orchestrator/types.ts` | `BatchSpec`、`TaskRunState`、`AgentReceipt`、`WorkerRunner` 等核心类型 |
-| `compiler/tools/orchestrator/state_machine.ts` | 10 态转移驱动、重试与熔断逻辑 |
-| `compiler/tools/orchestrator/runner_local.ts` | V1 本机 worktree + 子进程执行器（含 `agy` / `claude` 命令构造与超时控制） |
-| `compiler/tools/orchestrator/prompts.ts` | 各阶段提示词模板与结构化回执 Schema 注入 |
-| `compiler/tools/orchestrator/plan_sync.ts` | **批次计划清单同步器**：将任务分配、步骤勾选、问题台账索引、决策清单索引与流水索引自动回写 `plan.md`，并维护外挂详情文档 |
-| `compiler/tools/orchestrator/notifier_lark.ts` | Lark Webhook 卡片渲染与发送（直接从 `decisions/` 渲染详细决策卡；极简完成卡） |
+| `tools/orchestrator.ts` | 编排器 CLI 薄入口 |
+| `tools/orchestrator/types.ts` | `BatchSpec`、`TaskRunState`、`AgentReceipt`、`WorkerRunner` 等核心类型 |
+| `tools/orchestrator/state_machine.ts` | 10 态转移驱动、重试与熔断逻辑 |
+| `tools/orchestrator/runner_local.ts` | V1 本机 worktree + 子进程执行器（含 `agy` / `claude` 命令构造与超时控制） |
+| `tools/orchestrator/prompts.ts` | 各阶段提示词模板与结构化回执 Schema 注入 |
+| `tools/orchestrator/plan_sync.ts` | **批次计划清单同步器**：将任务分配、步骤勾选、问题台账索引、决策清单索引与流水索引自动回写 `plan.md`，并维护外挂详情文档 |
+| `tools/orchestrator/notifier_lark.ts` | Lark Webhook 卡片渲染与发送（直接从 `decisions/` 渲染详细决策卡；极简完成卡） |
 | `docs/orchestrator/batches/<batch-id>/` | **批次目录（随 Git 追踪，唯一主视图 + 外挂详情）**：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/`（结构见 §2.3） |
 
 ### 2.3 批次计划清单与外挂详情文档体系（反碎片化核心设计）
@@ -145,7 +146,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 
 第一层既服务于人工派单，也是编排器 `PREFLIGHT` 状态的底层引擎。
 
-### 3.1 `compiler/tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>]`
+### 3.1 `tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>]`
 
 执行以下 **8 项确定性检查**（前 7 项任一不通过返回非 0 退出码；若检测到 `plan.md` 与权威来源不一致则仅打印提示、不拦截）：
 
@@ -178,7 +179,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 - **`commit-msg`**：
   - 校验主题前缀 `[<已登记Agent>]`（名单读取自 `docs/rules/agent_collaboration.md`）与 `Agent:` / `Task:` 尾标；允许用 `JENNY_HUMAN_COMMIT=1` 跳过（对应规则：`human` 提交不作要求）。
 
-### 3.3 `compiler/tools/tickets.ts status`
+### 3.3 `tools/tickets.ts status`
 
 - 扫描 `docs/handoff/T-*.md`、本地分支与 `.orchestrator/locks/`，输出一张清晰总表：`TaskID | 执行方 | 分支 | 当前状态 | 下一步该谁`。
 - 若仓库内存在 `docs/orchestrator/batches/*/plan.md`，同时比对 `plan.md` 与权威来源（台账 / 交接单 / git）的状态一致性，发现不一致时**只打印提示、不拦截**，以权威来源为准修正。
@@ -186,7 +187,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 
 ---
 
-## 4. 核心编排器详细设计（`compiler/tools/orchestrator/`）
+## 4. 核心编排器详细设计（`tools/orchestrator/`）
 
 ### 4.1 批次清单 Schema（`docs/orchestrator/batches/<batch-id>/batch.json`）
 
@@ -354,7 +355,7 @@ export interface WorkerRunner {
   4. **备选方案详细对比**：逐项列出 `A（推荐）` / `B` / `C（暂停）` 的改动范围、优点、代价与对后续切片的影响；
   5. **操作指令与全文路径**：给出 `docs/orchestrator/batches/<batch-id>/decisions/<TaskID>_Q<k>.md`（及对应 `plan.md` 索引条目），以及可直接复制执行的终端命令：
      ```bash
-     node compiler/tools/orchestrator.ts decide <TaskID> --choice A --note "简短说明"
+     node tools/orchestrator.ts decide <TaskID> --choice A --note "简短说明"
      ```
 - **隐私与外发边界**：Lark 是外部服务，卡片只放文字摘要、论据对比、实测数字与仓库内路径，**不贴源码片段或 diff**。
 - 若说明文字超长（超过 Lark 卡片单块舒适阅读长度，如 > 2,500 字），卡片保留全部核心论据与方案对比，超长明细保留在决策详情文档中并在卡片注明行号定位。
@@ -373,20 +374,20 @@ export interface WorkerRunner {
 
 ```bash
 # 静态校验批次目录（plan.md 与 batch.json 任务一致、无环依赖、ID 不重号）
-node compiler/tools/orchestrator.ts validate <batch-id>
+node tools/orchestrator.ts validate <batch-id>
 
 # 启动或断点续跑整个批次（自动 fetch origin/develop，识别已合入任务、更新 plan.md 并推进下一单）
-node compiler/tools/orchestrator.ts run <batch-id>
+node tools/orchestrator.ts run <batch-id>
 
 # 查看批次中每张单的状态、耗时、返工次数与当前卡点
-node compiler/tools/orchestrator.ts status <batch-id>
+node tools/orchestrator.ts status <batch-id>
 
 # 对处于 BLOCKED_HUMAN 的任务下达决策（回写决策详情文档与 plan.md §5 索引，并自动续跑；加 --no-run 则只记录不续跑）
-node compiler/tools/orchestrator.ts decide <task-id> --choice A --note "按推荐执行"
+node tools/orchestrator.ts decide <task-id> --choice A --note "按推荐执行"
 
 # 从最近干净状态重试失败步骤 / 人工终止当前任务
-node compiler/tools/orchestrator.ts retry <task-id>
-node compiler/tools/orchestrator.ts abort <task-id> --reason "..."
+node tools/orchestrator.ts retry <task-id>
+node tools/orchestrator.ts abort <task-id> --reason "..."
 ```
 
 ### 5.4 V2 演进接口（Lark 自建应用长连接双向回复）
@@ -425,7 +426,7 @@ V2 升级时，只需新增 `notifier_lark_ws.ts`（使用 `@larksuiteoapi/node-
 | :-: | :--- | :--- | :--- |
 | **1** | **`T-20261120-preflight-hooks-tickets`**（单 1，可直接开工） | `preflight.ts`（8 项检查含台账只追加与 `patch_census`）、`tools/githooks/*`（读取新 Agent 标识表）、`tickets.ts`（含 `plan.md` 一致性提示） | 无阻塞，独立 worktree 立即开工 |
 | **1b** | **验收 SOP + fuzz 种子登记**（与单 1 并行） | 将附录 A.3 第 2 条（五维留出探针、撤回变异、实测核对、台账只追加、导出副本 `GIT_DIR`、门禁分档）沉淀为正式验收 SOP 文档，并建立 fuzz 种子登记文件 | 由 `claude-acceptance` 起草 |
-| **2** | **`T-20261120-orchestrator-v1`**（单 2） | `compiler/tools/orchestrator.ts` 与子模块、`plan_sync.ts`、`LocalRunner`、Lark Webhook 卡片（从协作规范表读 webhook）、Mock 单测、`.gitignore` 增 `.orchestrator/`，并同批将附录 A.5 写入 `agent_collaboration.md` | 单 1 与 1b 验收 SOP 就位；首张真实试跑单用 **`D209`** |
+| **2** | **`T-20261120-orchestrator-v1`**（单 2） | `tools/orchestrator.ts` 与子模块、`plan_sync.ts`、`LocalRunner`、Lark Webhook 卡片（从协作规范表读 webhook）、Mock 单测、`.gitignore` 增 `.orchestrator/`，并同批将附录 A.5 写入 `agent_collaboration.md` | 单 1 与 1b 验收 SOP 就位；首张真实试跑单用 **`D209`** |
 
 ### 已确认的 4 项细节（2026-11-20 / 11-21 定稿）
 

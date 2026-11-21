@@ -4,7 +4,7 @@
 // 设计依据：docs/plan/agent_orchestrator_design.md §3.1、§3.2、§6.2；零新增第三方依赖（Node 原生 API + 现有 python3）。
 //
 // 用法（仓库根目录或 compiler/ 目录下都行）：
-//   node compiler/tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census]
+//   node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census]
 //                                    [--impact-filter <子串>]... [--json <out>]
 //     --task          任务 ID（T-YYYYMMDD-短名），必填
 //     --base          对照基准，默认 develop；所有“相对基准的改动”都按 merge-base(<base>, HEAD)..HEAD 计，
@@ -16,7 +16,7 @@
 //     --json          把每项结果、impact_scan 差异与 patch_census 实测输出写成 JSON 报告
 //
 // 8 项检查（序号与设计 §3.1 一致）：
-//   1 四大真值源零漂移（grammar/diag/attr/builtin-check）   2 三件套闭环（任务日志、交接单汇总、台账点名）
+//   1 四大真值源零漂移（grammar/diag/attr/builtin-check；改动触及 tools/**/*.ts 时另跑 tools 类型检查）   2 三件套闭环（任务日志、交接单汇总、台账点名）
 //   3 工作区洁净与防越界（禁改文件、疑似密钥）            4 临时措施标记登记（须为 T 号且已登记在台账）
 //   5 提交标记格式（[<已登记 Agent>] 前缀与 Agent:、Task: 尾标）
 //   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 R15 台账状态列只追加
@@ -29,8 +29,8 @@
 //         两类同时出现时返回 1：先把机械问题修掉，修完再看 2。
 //
 // 同一份规则也给 Git 钩子复用（tools/githooks/ 的两个脚本只是壳）：
-//   node compiler/tools/preflight.ts --hook pre-commit
-//   node compiler/tools/preflight.ts --hook commit-msg <提交信息文件>
+//   node tools/preflight.ts --hook pre-commit
+//   node tools/preflight.ts --hook commit-msg <提交信息文件>
 // 启用钩子：git config core.hooksPath tools/githooks（本脚本不改任何 git 配置）。
 //
 // 非阻断提示：存在 docs/orchestrator/batches/*/plan.md 时调用 tickets.ts 的一致性检查，
@@ -250,6 +250,29 @@ function runAsync(cmd: string, args: readonly string[], cwd: string): Promise<Pr
     p.on("error", (e) => res({ code: -1, out: String(e) }));
     p.on("close", (code) => res({ code: code ?? -1, out }));
   });
+}
+
+/** tools/ 下受类型检查守卫的 .ts（排除 tools/vscode-jenny/ 与 node_modules） */
+export function isToolsTs(f: string): boolean {
+  return f.startsWith("tools/") && f.endsWith(".ts") && !f.startsWith("tools/vscode-jenny/") && !f.includes("/node_modules/");
+}
+
+export const TOOLS_TSC_REL = "compiler/node_modules/typescript/bin/tsc";
+
+export interface ToolsTypecheck {
+  /** 没有 compiler/node_modules/typescript（或没有 tools/tsconfig.json）：跳过，不算失败 */
+  readonly skipped: boolean;
+  readonly ok: boolean;
+  readonly out: string;
+}
+
+/** tools/ 的类型检查守卫：复用 compiler/node_modules 里的 tsc，不在 tools/ 下装包；不进 compiler/tools/regress.ts，免得 compiler/ 反向耦合顶层 tools/ */
+export async function runToolsTypecheck(root: string): Promise<ToolsTypecheck> {
+  const tsc = join(root, TOOLS_TSC_REL);
+  if (!existsSync(tsc) || !existsSync(join(root, "tools", "tsconfig.json"))) return { skipped: true, ok: true, out: "" };
+  const r = await runAsync(process.execPath, [tsc, "-p", join(root, "tools", "tsconfig.json")], root);
+  const lines = r.out.trim().split("\n").filter((l) => l !== "");
+  return { skipped: false, ok: r.code === 0, out: lines.slice(0, 12).join("\n") + (lines.length > 12 ? "\n  …（共 " + lines.length + " 行）" : "") };
 }
 
 export interface TruthCheckFailure {
@@ -580,6 +603,13 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       r.status = "fail";
       for (const f of fails) r.lines.push(`${f.check} 失败；修复：${f.fix}\n${f.tail.split("\n").map((l) => "      " + l).join("\n")}`);
     }
+    // 改动触及 tools/**/*.ts：同时跑 tools/ 的类型检查（node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json）
+    if (files.some(isToolsTs)) {
+      const tc = await runToolsTypecheck(root);
+      if (tc.skipped) r.lines.push("[提示] 改动触及 tools/**/*.ts，但没有 compiler/node_modules/typescript（或 tools/tsconfig.json），跳过 tools 类型检查；先在 compiler/ 里 npm install");
+      else if (!tc.ok) { r.status = "fail"; r.lines.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`); }
+      else r.lines.push("tools 类型检查通过（tsc -p tools/tsconfig.json）");
+    }
   }
 
   // 2 三件套闭环
@@ -828,6 +858,10 @@ export async function hookPreCommit(root: string): Promise<number> {
   if (staged.some((f) => inDirs(f, PRECOMMIT_TRUTH_DIRS))) {
     for (const f of await runTruthChecks(root)) errs.push(`${f.check} 失败（真值源漂移）；修复：${f.fix}\n${f.tail.split("\n").map((l) => "      " + l).join("\n")}`);
   }
+  if (staged.some(isToolsTs)) {
+    const tc = await runToolsTypecheck(root);
+    if (!tc.skipped && !tc.ok) errs.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`);
+  }
   if (errs.length > 0) {
     console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") + "\n应急跳过：JENNY_SKIP_HOOKS=1 git commit …（只用于紧急情况）");
     return 1;
@@ -856,7 +890,7 @@ export function hookCommitMsg(root: string, msgFile: string): number {
 // ---------------------------------------------------------------------------
 
 function usage(): never {
-  console.error("用法：node compiler/tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census] [--impact-filter <子串>]... [--json <out>]\n      node compiler/tools/preflight.ts --hook pre-commit | --hook commit-msg <文件>");
+  console.error("用法：node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census] [--impact-filter <子串>]... [--json <out>]\n      node tools/preflight.ts --hook pre-commit | --hook commit-msg <文件>");
   process.exit(1);
 }
 

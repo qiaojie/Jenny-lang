@@ -1,7 +1,7 @@
 // ============================================================================
 // preflight_hooks_tickets_test —— 编排地基工具单 1 的自动化造错单测（T-20261121-preflight-hooks-tickets）
 //
-// 用法：node compiler/tests/tools/preflight_hooks_tickets_test.ts
+// 用法：node tools/tests/preflight_hooks_tickets_test.ts
 //   · 在 os.tmpdir() 下建一个临时迷你仓库（把当前工作树的全部文件拷过去，初始化成 develop 分支的 git 仓库），
 //     每个用例从 develop 拉出分支、造错、提交，再跑 preflight / 钩子 / tickets，断言退出码与关键输出；跑完自动清理。
 //   · 被测的是“当前工作树里”的脚本（含未提交的），不是某个提交。
@@ -14,10 +14,10 @@
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../../tools/preflight.ts";
+import { git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../preflight.ts";
 
 // ---------------------------------------------------------------------------
 // 断言与进程小工具
@@ -58,11 +58,11 @@ const tempMark = (inner: string): string => "// TEMP" + "(" + inner + ")";
 // 临时迷你仓库
 // ---------------------------------------------------------------------------
 
-// 源码树根目录：优先按脚本自身位置（compiler/tests/tools/ 往上三级）定位，所以在 git archive 导出的纯目录（没有 .git）里也能裸跑；
+// 源码树根目录：优先按脚本自身位置（tools/tests/ 往上两级）定位，所以在 git archive 导出的纯目录（没有 .git）里也能裸跑；
 // 找不到再退回 cwd 所在的 git 仓库根。
-const byScript = resolve(import.meta.dirname, "../../..");
+const byScript = resolve(import.meta.dirname, "../..");
 const srcRoot: string | null = existsSync(join(byScript, "compiler/src/jenny.ts")) ? byScript : repoRootOf(process.cwd());
-if (srcRoot === null) { console.error("找不到源码树：脚本不在 compiler/tests/tools/ 下，cwd 也不在 git 仓库里"); process.exit(1); }
+if (srcRoot === null) { console.error("找不到源码树：脚本不在 tools/tests/ 下，cwd 也不在 git 仓库里"); process.exit(1); }
 const hasGit = existsSync(join(srcRoot, ".git"));
 const tmp = mkdtempSync(join(tmpdir(), "jenny_pht_"));
 const repo = join(tmp, "repo");
@@ -142,7 +142,7 @@ function goodBranch(o: { handoffExtra?: string; noLog?: boolean; summary?: "full
 }
 
 function pf(task: string, o: { impact?: boolean; census?: boolean; extra?: readonly string[] } = {}): Run {
-  const args = ["compiler/tools/preflight.ts", "--task", task, "--base", "develop"];
+  const args = ["tools/preflight.ts", "--task", task, "--base", "develop"];
   if (o.impact !== true) args.push("--skip-impact");
   if (o.census !== true) args.push("--skip-census");
   args.push(...(o.extra ?? []));
@@ -470,31 +470,31 @@ function case9(): void {
   // 有 .git 时扫真实仓库；纯导出目录（git archive）没有历史，改扫临时仓库 develop 基线（同样带着全部 106+ 张真实交接单）
   let realRoot = srcRoot!;
   if (!hasGit) { G(["reset", "-q", "--hard", "develop"]); G(["clean", "-fdq"]); G(["checkout", "-q", "develop"]); realRoot = repo; }
-  const real = run(process.execPath, ["compiler/tools/tickets.ts", "status", "--active-only"], realRoot);
+  const real = run(process.execPath, ["tools/tickets.ts", "status", "--active-only"], realRoot);
   expect("真实仓库全量扫描零异常，退出 0，有表头与汇总行", real.code === 0 && real.out.includes("任务 ID") && /共 \d+ 张交接单/.test(real.out) && !/Error|at .*\.ts:\d+/.test(real.out), real.out.slice(0, 800));
-  const rj = run(process.execPath, ["compiler/tools/tickets.ts", "--json"], realRoot);
+  const rj = run(process.execPath, ["tools/tickets.ts", "--json"], realRoot);
   let parsed: { tickets: { id: string; state: string }[] } | null = null;
   try { parsed = JSON.parse(rj.out) as { tickets: { id: string; state: string }[] }; } catch { /* 下面断言 */ }
   const states = new Set(parsed?.tickets.map((x) => x.state));
   expect("--json 输出可解析，状态都落在七类里", rj.code === 0 && parsed !== null && parsed.tickets.length > 100 && [...states].every((s) => ["待指派", "实施中", "待验收", "退回返工", "已验收待合入", "已验收/已关闭", "暂停"].includes(s)), rj.out.slice(0, 300));
 
   const t = goodBranch();
-  const closed = (JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string }[] }).tickets.find((x) => x.state === "已验收/已关闭");
+  const closed = (JSON.parse(run(process.execPath, ["tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string }[] }).tickets.find((x) => x.state === "已验收/已关闭");
   expect("（前置）临时仓库里能找到一张已验收/已关闭的任务", closed !== undefined);
   const plan = (status: string): string => `# 批次\n\n## 2. 任务总表\n\n| 任务 ID | 目标 | 状态 | 分支 |\n| :-- | :-- | :-- | :-- |\n| ${closed!.id} | 测试 | ${status} | orch/${closed!.id} |\n`;
   put("docs/orchestrator/batches/B-20261121-pht/plan.md", plan("IMPLEMENTING"));
   commitAll("[claude-code] test: 状态滞后的 plan.md", "claude-code", t);
-  const lag = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  const lag = run(process.execPath, ["tools/tickets.ts", "status"], repo);
   expect("状态滞后的 plan.md → 打印 [WARN] 点名任务，退出码仍为 0", lag.code === 0 && lag.out.includes("[WARN]") && lag.out.includes(closed!.id), lag.out.slice(-600));
   const r = pf(t);
   expect("preflight 同样只打印 [WARN]，不改变退出码（0）", r.code === 0 && r.out.includes("[WARN]") && r.out.includes(closed!.id), r.out);
   put("docs/orchestrator/batches/B-20261121-pht/plan.md", plan("已关闭"));
   commitAll("[claude-code] test: 修正 plan.md", "claude-code", t);
-  const fine = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  const fine = run(process.execPath, ["tools/tickets.ts", "status"], repo);
   expect("plan.md 与权威来源一致 → 没有 [WARN]", fine.code === 0 && !fine.out.includes("[WARN]"), fine.out.slice(-600));
   // 回归（T-20261121-orchestrator-v1 发现）：只领先于基准、没有分叉的任务分支也算“未合入分支”（以前用 --no-contains，这种分支被漏掉，实施中误判成待指派）
   const open = goodBranch({ summary: "none" });
-  const tj = JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; branches: string[] }[] };
+  const tj = JSON.parse(run(process.execPath, ["tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; branches: string[] }[] };
   const mine = tj.tickets.find((x) => x.id === open);
   expect("领先于基准的任务分支（带 Task 尾标的实施提交、交接单无汇总）→ 实施中并列出分支，不是待指派", mine?.state === "实施中" && mine.branches.includes("scn"), JSON.stringify(mine));
   // 回归（T-20261121-orchestrator-v1 验收返工 H03）：只比对任务总表；表头有“当前状态”列时只看该列。§4 问题台账等历史描述、任务标题里的状态词都不再误报
@@ -508,11 +508,11 @@ function case9(): void {
   ].join("\n");
   put("docs/orchestrator/batches/B-20261121-pht-scoped/plan.md", planScoped("待验收"));
   commitAll("[claude-code] test: 分节 plan.md（§4 有历史状态词）", "claude-code", sc9);
-  const okScoped = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  const okScoped = run(process.execPath, ["tools/tickets.ts", "status"], repo);
   expect("只扫任务总表且只看状态列：§4 里的 IMPLEMENTING / 退回返工 / PREFLIGHT / 已验收待合入（表头没有状态列也不看）与任务总表标题里的“已验收待合入、暂停”都不引发 [WARN]", okScoped.code === 0 && !okScoped.out.includes("[WARN]"), okScoped.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
   put("docs/orchestrator/batches/B-20261121-pht-scoped/plan.md", planScoped("实施中"));
   commitAll("[claude-code] test: 总表状态滞后", "claude-code", sc9);
-  const badScoped = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  const badScoped = run(process.execPath, ["tools/tickets.ts", "status"], repo);
   expect("（对照）任务总表状态列写错时仍然报 [WARN] 点名任务，退出码仍为 0", badScoped.code === 0 && badScoped.out.includes("[WARN]") && badScoped.out.includes(cid) && badScoped.out.includes("记录为“实施中”"), badScoped.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
 }
 
@@ -572,7 +572,7 @@ function case10(): void {
   // tickets：Task: 在空行之前的已合入提交要认得，不再漏扫
   G(["checkout", "-q", "develop"]);
   G(["merge", "-q", "--no-ff", "-m", "Merge branch scn", "scn"]);
-  const tj = JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; evidence: string[] }[] };
+  const tj = JSON.parse(run(process.execPath, ["tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; evidence: string[] }[] };
   const mine = tj.tickets.find((x) => x.id === t);
   expect("H03 tickets 识别隔空行尾标的已合入提交 → 已验收/已关闭（旧实现漏扫会判待验收）", mine?.state === "已验收/已关闭", JSON.stringify(mine));
   trailerGap = false;
@@ -594,6 +594,48 @@ function case10(): void {
   expect("末尾是“通过”的验收结论不当作待返工（退出码 0）", pass.code === 0 && checkLine(pass.out, 2, "PASS"), pass.out);
 }
 
+
+/** 单 2b：tools 目录下 .ts 的类型检查守卫（preflight 第 1 项与 pre-commit 钩子）；需要 compiler/node_modules，没有时只验证“跳过不失败” */
+function case11(): void {
+  console.log("\n[11] tools 类型检查守卫（改动 / 暂存触及 tools/**/*.ts）");
+  const nm = join(srcRoot!, "compiler/node_modules");
+  const hasTsc = existsSync(join(nm, "typescript/bin/tsc"));
+  if (hasTsc) {
+    // 前面的用例（H01）在临时仓库里留过一个空的 compiler/node_modules 目录：换成指向真实依赖的软链（.gitignore 的 node_modules 同样忽略软链）
+    rmSync(join(repo, "compiler/node_modules"), { recursive: true, force: true });
+    symlinkSync(nm, join(repo, "compiler/node_modules"), "dir");
+  }
+  let t = goodBranch();
+  put("tools/zz_typeerr.ts", "export const n: number = \"这是字符串\";\n");
+  commitAll("[claude-code] test: tools 里引入类型错误", "claude-code", t);
+  let r = pf(t);
+  if (hasTsc) {
+    expect("tools/**/*.ts 里有类型错误 → preflight 第 1 项失败（退出码 1），点名“tools 类型检查失败”与错误位置", r.code === 1 && checkLine(r.out, 1, "FAIL") && r.out.includes("tools 类型检查失败") && r.out.includes("zz_typeerr.ts"), r.out);
+    put("tools/zz_typeerr2.ts", "export const m: number = \"又一个\";\n");
+    G(["add", "tools/zz_typeerr2.ts"]);
+    const hk = run("bash", ["tools/githooks/pre-commit"], repo);
+    expect("pre-commit 钩子：暂存区触及 tools/**/*.ts 且有类型错误 → 拒绝（退出码 1）", hk.code === 1 && hk.out.includes("tools 类型检查失败"), hk.out);
+    G(["reset", "-q"]);
+    rmSync(join(repo, "tools/zz_typeerr2.ts"));
+    put("tools/zz_typeerr.ts", "export const n: number = 1;\n");
+    commitAll("[claude-code] test: 修好类型错误", "claude-code", t);
+    r = pf(t);
+    expect("类型错误修好后 preflight 放行（退出码 0），输出“tools 类型检查通过”", r.code === 0 && r.out.includes("tools 类型检查通过"), r.out);
+    t = goodBranch();
+    put("tools/vscode-jenny/zz_ignored.ts", "export const n: number = \"插件目录不参与类型检查\";\n");
+    commitAll("[claude-code] test: 只改 vscode-jenny", "claude-code", t);
+    r = pf(t);
+    expect("只改 tools/vscode-jenny/ 下的 .ts 不触发 tools 类型检查（退出码 0，输出里没有类型检查行）", r.code === 0 && !r.out.includes("tools 类型检查"), r.out);
+  } else {
+    expect("（没有 compiler/node_modules/typescript）tools 类型检查跳过且不算失败：退出码 0，给出提示", r.code === 0 && r.out.includes("跳过 tools 类型检查"), r.out);
+  }
+  t = goodBranch();
+  put("docs/tests/pht_no_tools.md", "x\n");
+  commitAll("[claude-code] test: 只改文档", "claude-code", t);
+  r = pf(t);
+  expect("没有触及 tools/**/*.ts 时不跑 tools 类型检查（输出里没有类型检查行）", r.code === 0 && !r.out.includes("tools 类型检查"), r.out);
+}
+
 // ---------------------------------------------------------------------------
 
 try {
@@ -612,6 +654,7 @@ try {
   case8();
   case9();
   case10();
+  case11();
   console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -90,7 +90,7 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；",
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新 R15 台账（只追加，不改写既有状态历史），否则在任务日志里写“无需更新台账”；",
-    "4. 自行跑 node compiler/tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与全量 regress，确认没有明显失败再提交；",
+    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与全量 regress，确认没有明显失败再提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
 }

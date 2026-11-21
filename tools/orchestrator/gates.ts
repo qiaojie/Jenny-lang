@@ -59,7 +59,7 @@ export async function runPreflightGate(env: GateEnv, o: { worktree: string; task
   const t = o.timeoutSec ?? 1800;
   const report = join(mkdtempSync(join(tmpdir(), "jenny_orch_pf_")), "preflight.json");
   try {
-    const pf = await env.runner.runCommand(o.worktree, "node compiler/tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
+    const pf = await env.runner.runCommand(o.worktree, "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
     const pfOut = pf.stdout + (pf.stderr === "" ? "" : "\n" + pf.stderr);
     if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60) };
     if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60) };

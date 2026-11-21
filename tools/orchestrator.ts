@@ -2,17 +2,17 @@
 // orchestrator —— 半自动化异构 Agent 编排器 V1 的 CLI 薄入口（T-20261121-orchestrator-v1；设计 docs/plan/agent_orchestrator_design.md §5.3）
 //
 // 用法（在主仓库或任一 worktree 的任意子目录）：
-//   node compiler/tools/orchestrator.ts validate <batch-id>
+//   node tools/orchestrator.ts validate <batch-id>
 //       静态校验批次目录：batch.json 合法（auto_merge_develop / auto_push_develop 必须为 false）、依赖无环、ID 不重号、
 //       plan.md 与 batch.json 任务一致、交接单都在
-//   node compiler/tools/orchestrator.ts run <batch-id>
+//   node tools/orchestrator.ts run <batch-id>
 //       启动或断点续跑：git fetch origin develop → 识别已合入任务 → 按 9 态状态机串行推进；停在 READY_TO_MERGE / BLOCKED_HUMAN / 等待依赖
-//   node compiler/tools/orchestrator.ts status <batch-id>
+//   node tools/orchestrator.ts status <batch-id>
 //       每张单的状态、耗时、返工次数与当前卡点
-//   node compiler/tools/orchestrator.ts decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--batch <batch-id>]
+//   node tools/orchestrator.ts decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--batch <batch-id>]
 //       对 BLOCKED_HUMAN 的任务下达决策：回写决策单与 plan.md §5，并续跑（--no-run 只记录）
-//   node compiler/tools/orchestrator.ts retry <task-id> [--no-run] [--batch <batch-id>]     从最近干净状态重试失败步骤（保留 sessionId 与现场）
-//   node compiler/tools/orchestrator.ts abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]   人工终止；--cleanup 才清理 worktree 与本地分支
+//   node tools/orchestrator.ts retry <task-id> [--no-run] [--batch <batch-id>]     从最近干净状态重试失败步骤（保留 sessionId 与现场）
+//   node tools/orchestrator.ts abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]   人工终止；--cleanup 才清理 worktree 与本地分支
 //
 // 边界（代码里强制，不靠约定）：只推 orch/<TaskID> 工作分支；develop / master 的合并与推送永远由用户执行；批次清单里
 // auto_merge_develop / auto_push_develop 只允许是 false；日志与终端输出自动脱敏 Lark Webhook Token。
@@ -40,7 +40,7 @@ export interface CliDeps {
 }
 
 const USAGE = [
-  "用法：node compiler/tools/orchestrator.ts <命令> …",
+  "用法：node tools/orchestrator.ts <命令> …",
   "  validate <batch-id>",
   "  run <batch-id>",
   "  status <batch-id>",

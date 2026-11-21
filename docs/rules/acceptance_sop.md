@@ -41,7 +41,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 ### 2.3 四项确定性事实指标（触及 `compiler/src/`、`library/` 或规范时必核）
 
-1. **提交前查漏**：`node compiler/tools/preflight.ts --task <TaskID> --base develop`（核验 8 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑）。
+1. **提交前查漏**：`node tools/preflight.ts --task <TaskID> --base develop`（核验 8 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑）。
 2. **补丁普查（`patch_census`）**：必须传入**两个解压目录** `python3 docs/tests/patch_census.py <当前副本>/compiler <基准副本>/compiler`（严禁误传 git 提交区间导致 7 列假 `0`），核对 `S / F / T / R / W / K / G` 增减是否与实施日志一致。
 3. **全仓诊断影响面（`impact_scan`）**：`node compiler/tools/impact_scan.ts <基准副本> <当前副本>`，与任务日志 ` ```json impact-predict ` 清单逐项核对；`library/`、`benchmarks/` 与既有规范语料出现任何未预测变化时立即拦截。
 4. **新种子差分模糊（`fuzz`）**：改动检查器或 `jrt` 时，从 [`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json) 取**从未使用过的新种子**（单调递增 `next_seed` 并跳过 `historical_used_seeds`），在导出副本跑：

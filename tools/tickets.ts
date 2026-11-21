@@ -2,7 +2,7 @@
 // tickets —— 任务状态总览（T-20261121-preflight-hooks-tickets，编排地基工具单 1）
 //
 // 用法（仓库根目录或 compiler/ 目录下都行）：
-//   node compiler/tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
+//   node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
 //     status         子命令，目前只有它，可省略
 //     --active-only  不列“已验收/已关闭”
 //     --json         输出 JSON（任务数组 + plan.md 一致性提示），不打印表格
@@ -344,7 +344,7 @@ function main(argv: string[]): number {
     else if (a === "--active-only") activeOnly = true;
     else if (a === "--json") json = true;
     else if (a === "--base") { const v = argv[++i]; if (v === undefined) { console.error("--base 需要一个 ref"); return 1; } base = v; }
-    else { console.error("用法：node compiler/tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]"); return 1; }
+    else { console.error("用法：node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]"); return 1; }
   }
   const top = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) { console.error("tickets：当前目录不在 git 仓库里"); return 1; }

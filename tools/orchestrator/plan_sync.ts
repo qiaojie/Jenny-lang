@@ -250,7 +250,7 @@ export function renderDecisionDoc(d: DecisionDocInput): string {
   L.push("## 5. 操作指令与全文路径", "");
   L.push("- 决策单全文：" + d.decisionPath, "- plan.md 索引：" + d.planPath + " §5", "- 终端命令（可直接复制）：");
   L.push("");
-  L.push("    node compiler/tools/orchestrator.ts decide " + d.taskId + " --choice " + (d.options[0]?.key ?? "A") + ' --note "简短说明"', "");
+  L.push("    node tools/orchestrator.ts decide " + d.taskId + " --choice " + (d.options[0]?.key ?? "A") + ' --note "简短说明"', "");
   L.push("## 拍板记录", "");
   if (d.decided === undefined) L.push("（待拍板）");
   else L.push("- 选择：" + d.decided.choice + "（" + d.decided.action + "）", "- 说明：" + (d.decided.note === "" ? "（无）" : d.decided.note), "- 拍板人：" + d.decided.actor + "，" + d.decided.at);

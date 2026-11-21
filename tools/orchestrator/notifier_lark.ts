@@ -144,7 +144,7 @@ export function renderDoneCard(o: DoneCardOpts): LarkCard {
   const lines = [
     "**结论**：已通过独立验收与预演合并门禁（regress --full --with-cli " + o.regress + "，" + o.fuzz + "），工作分支 " + o.branch + " 已推送至 GitHub。",
     "**预期外情况**：" + un,
-    "**下一步**：请你在 GitHub 或本地审阅并将 " + o.branch + " 合并推送到 develop；合入后执行 node compiler/tools/orchestrator.ts run " + o.batchId + "（自动识别 origin/develop 已包含本单并推进下一单）。",
+    "**下一步**：请你在 GitHub 或本地审阅并将 " + o.branch + " 合并推送到 develop；合入后执行 node tools/orchestrator.ts run " + o.batchId + "（自动识别 origin/develop 已包含本单并推进下一单）。",
   ];
   return card("【验收通过 / 🟢】" + o.taskId + " · " + o.title, "green", [md(lines.join("\n"))]);
 }

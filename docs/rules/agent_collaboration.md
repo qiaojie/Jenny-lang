@@ -55,7 +55,7 @@ Co-Authored-By: <ModelName>
 
 `human` 提交不作要求，可以不带前缀和标记。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
 
-**检查：** 仓库内有 `pre-commit` / `commit-msg` 钩子（[`tools/githooks/`](../../tools/githooks/)，与 preflight 复用同一套规则），默认不启用；需要时执行 `git config core.hooksPath tools/githooks` 启用（应急跳过：`JENNY_SKIP_HOOKS=1`）。提交完成、请求验收前运行 `node compiler/tools/preflight.ts --task <任务 ID> --base develop`：退出码 0 才算过；2 表示 impact_scan 出现预测清单之外的变化，需要用户决策；1 是机械失败，按提示修复。核对提交标记也可以用下面的命令。
+**检查：** 仓库内有 `pre-commit` / `commit-msg` 钩子（[`tools/githooks/`](../../tools/githooks/)，与 preflight 复用同一套规则），默认不启用；需要时执行 `git config core.hooksPath tools/githooks` 启用（应急跳过：`JENNY_SKIP_HOOKS=1`）。提交完成、请求验收前运行 `node tools/preflight.ts --task <任务 ID> --base develop`：退出码 0 才算过；2 表示 impact_scan 出现预测清单之外的变化，需要用户决策；1 是机械失败，按提示修复。核对提交标记也可以用下面的命令。
 
 **查询：**
 

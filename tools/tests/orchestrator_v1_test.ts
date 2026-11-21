@@ -1,7 +1,7 @@
 // ============================================================================
 // orchestrator_v1_test —— 编排器 V1 的自动化 Mock 单测（T-20261121-orchestrator-v1，设计 §6.2 第 2 条）
 //
-// 用法：node compiler/tests/tools/orchestrator_v1_test.ts
+// 用法：node tools/tests/orchestrator_v1_test.ts
 //   · 在 os.tmpdir() 下建本地 bare origin + 工作仓 + “用户”克隆，模拟完整 git 远端与分支流转；
 //     MockRunner 继承 LocalRunner（prepareWorkspace / exportArchive / pushWorkBranch / cleanupWorkspace 全是真 git），
 //     只替换 runAgent（脚本化的 agy / claude）与 preflight、regress、patch_census、impact_scan、fuzz 这类门禁命令；
@@ -19,16 +19,16 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { git } from "../../tools/preflight.ts";
-import { main as cli } from "../../tools/orchestrator.ts";
-import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff } from "../../tools/orchestrator/notifier_lark.ts";
-import { parseDecisionDoc, renderDecisionDoc } from "../../tools/orchestrator/plan_sync.ts";
-import { redact } from "../../tools/orchestrator/redact.ts";
-import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../../tools/orchestrator/runner_local.ts";
-import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../../tools/orchestrator/state_machine.ts";
-import { factsVerdict, type AcceptanceFacts } from "../../tools/orchestrator/gates.ts";
-import { allocateFuzzSeed, applyAllocationText, validateBatchDir } from "../../tools/orchestrator/store.ts";
-import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../../tools/orchestrator/types.ts";
+import { git } from "../preflight.ts";
+import { main as cli } from "../orchestrator.ts";
+import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff } from "../orchestrator/notifier_lark.ts";
+import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
+import { redact } from "../orchestrator/redact.ts";
+import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
+import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { allocateFuzzSeed, applyAllocationText, validateBatchDir } from "../orchestrator/store.ts";
+import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
 // 断言
@@ -43,10 +43,10 @@ function expect(name: string, ok: boolean, detail = ""): void {
   console.log("  FAIL  " + name + (detail === "" ? "" : "\n        " + detail.slice(-1200).split("\n").join("\n        ")));
 }
 
-const byScript = resolve(import.meta.dirname, "../../..");
+const byScript = resolve(import.meta.dirname, "../..");
 const srcRoot = existsSync(join(byScript, "compiler/src/jenny.ts")) ? byScript : null;
-if (srcRoot === null) { console.error("找不到源码树：脚本不在 compiler/tests/tools/ 下"); process.exit(1); }
-const TICKETS = join(srcRoot, "compiler/tools/tickets.ts");
+if (srcRoot === null) { console.error("找不到源码树：脚本不在 tools/tests/ 下"); process.exit(1); }
+const TICKETS = join(srcRoot, "tools/tickets.ts");
 const tmp = mkdtempSync(join(tmpdir(), "jenny_orch_test_"));
 // 本测试里编排器建的临时目录（导出副本、预演合并副本）都落在私有 TMPDIR 下，既不污染系统临时目录，也便于“用完即清”的断言（并行跑多份测试互不干扰）
 const privTmp = join(tmp, "tmpdir");
@@ -342,7 +342,7 @@ function case1(): void {
 
 /** CLI 是 async；这里用 Atomics 无法等待，所以验证类用例走 spawnSync 子进程 */
 function cliSync(e: Env, args: string[], out: string[]): number {
-  const r = spawnSync(process.execPath, [join(srcRoot!, "compiler/tools/orchestrator.ts"), ...args], { cwd: e.work, encoding: "utf8" });
+  const r = spawnSync(process.execPath, [join(srcRoot!, "tools/orchestrator.ts"), ...args], { cwd: e.work, encoding: "utf8" });
   out.push((r.stdout ?? "") + (r.stderr ?? ""));
   return r.status ?? -1;
 }
