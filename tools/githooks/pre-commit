@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# ============================================================================
+# pre-commit —— Jenny 仓库内提交前钩子（T-20261121-preflight-hooks-tickets；设计：docs/plan/agent_orchestrator_design.md §3.2）
+#
+# 启用（一次性，本脚本不改任何 git 配置）：  git config core.hooksPath tools/githooks
+# 做的事（规则全在 compiler/tools/preflight.ts 里，与 preflight 共用，这里只是壳）：
+#   1. 拦截暂存区里的 jenny.code-workspace、.orchestrator/、docs/design/archive/、library/archive/，以及暂存新增行里的私钥 / Secret
+#      （Lark Webhook 地址不拦：由 IP 白名单保护，登记在 docs/rules/agent_collaboration.md）；
+#   2. 暂存区触及 docs/design/specs/、library/builtin/、compiler/src/、compiler/tests/spec_corpus/ 时，
+#      跑 grammar-check、diag-check、attr-check、builtin-check，真值源漂移就拒绝提交。
+# 应急跳过：JENNY_SKIP_HOOKS=1 git commit …（会打印一行跳过提示）
+# 注意：*-check 检查的是工作树，不是暂存区；用 git add -p 只暂存一部分时请自己留意。
+# ============================================================================
+set -euo pipefail
+
+if [ "${JENNY_SKIP_HOOKS:-}" = "1" ]; then
+  echo "[pre-commit] JENNY_SKIP_HOOKS=1：已跳过提交前检查（应急用，事后请补跑 node compiler/tools/preflight.ts）" >&2
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+tool="$root/compiler/tools/preflight.ts"
+if [ ! -f "$tool" ]; then
+  echo "[pre-commit] 找不到 $tool（当前分支没有 preflight 工具），本次不检查" >&2
+  exit 0
+fi
+exec node "$tool" --hook pre-commit

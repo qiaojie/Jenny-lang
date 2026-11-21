@@ -1,0 +1,313 @@
+// ============================================================================
+// tickets —— 任务状态总览（T-20261121-preflight-hooks-tickets，编排地基工具单 1）
+//
+// 用法（仓库根目录或 compiler/ 目录下都行）：
+//   node compiler/tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
+//     status         子命令，目前只有它，可省略
+//     --active-only  不列“已验收/已关闭”
+//     --json         输出 JSON（任务数组 + plan.md 一致性提示），不打印表格
+//     --base <ref>   “是否已合入”的判定基准，默认 develop（没有就依次退到 origin/develop、HEAD）
+//
+// 数据来源（只读，不改任何文件；100% 向下兼容现有全部交接单，不要求回填）：
+//   · docs/handoff/T-*.md：标题、“- **来自 / 交给：**”、文末“## 完成情况汇总”与“## 验收结论 / 复核结论”
+//     （各取文件里最后出现的一节为准：返工后再验收的任务，后出现的结论覆盖先出现的）
+//   · 本地 git 分支：提交尾标 Task: <任务 ID> 且改了交接单以外文件的提交，所在的、尚未合入基准的分支
+//   · .orchestrator/locks/<任务 ID>.lock（若存在）：有锁视为实施中
+//
+// 状态（七类）：待指派 / 实施中 / 待验收 / 退回返工 / 已验收待合入 / 已验收/已关闭 / 暂停
+//   · 最后一节是汇总：含 ⏸ 或“暂停”→ 暂停；含 ✅ 或“已完成”→ 已验收/已关闭；含 🚧 或“进行中”→ 实施中；
+//     其余：实施提交已合入基准且没有未合入的任务分支 → 已验收/已关闭（合入前经过验收，只是没往交接单追加结论）；否则 → 待验收
+//   · 最后一节是结论：含“不通过 / 未通过 / 退回 / 返工”→ 退回返工；含“通过 / 已验收”→ 仍有未合入的任务分支则已验收待合入，否则已验收/已关闭
+//   · 没有任何汇总或结论：有未合入的任务分支或锁 → 实施中；已有合入基准的实施提交 → 已验收/已关闭（只有合入记录，验收情况以台账为准）；否则 → 待指派
+//
+// plan.md 一致性（docs/orchestrator/batches/*/plan.md，存在才检查）：表格行里的任务 ID 与状态词，
+// 和上面从交接单 / git 推导出的状态不一致时打印 [WARN]。只提示、不拦截，退出码仍为 0；以权威来源为准修正 plan.md。
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type TicketState = "待指派" | "实施中" | "待验收" | "退回返工" | "已验收待合入" | "已验收/已关闭" | "暂停";
+
+export interface Ticket {
+  readonly id: string;
+  readonly title: string;
+  readonly executor: string;
+  readonly branches: readonly string[];
+  readonly state: TicketState;
+  readonly next: string;
+  /** 判定依据（调试与 --json 用） */
+  readonly evidence: readonly string[];
+}
+
+const STATE_ORDER: readonly TicketState[] = ["实施中", "待验收", "已验收待合入", "退回返工", "暂停", "待指派", "已验收/已关闭"];
+
+// ---------------------------------------------------------------------------
+// git 小工具
+// ---------------------------------------------------------------------------
+
+function git(root: string, args: readonly string[]): { code: number; out: string } {
+  const r = spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: root, encoding: "utf8", maxBuffer: 1 << 29 });
+  return { code: r.status ?? -1, out: r.stdout ?? "" };
+}
+
+function resolveBase(root: string, want: string): string {
+  for (const ref of [want, "origin/" + want, "HEAD"]) {
+    if (git(root, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]).code === 0) return ref;
+  }
+  return "HEAD";
+}
+
+interface TaskGit {
+  /** 已合入基准的实施提交数（改了交接单以外文件、带 Task 尾标） */
+  merged: number;
+  /** 分支名 → 该分支上（未合入基准的）实施提交数 */
+  branches: Map<string, number>;
+}
+
+/** 一次 git log 扫出 [任务 ID → 实施提交]，格式：@@<TAB>尾标<NL>文件<NL>… */
+function scanLog(root: string, range: string, onTask: (id: string, nonHandoffFiles: number) => void): void {
+  const out = git(root, ["log", "--no-renames", "--name-only", "--format=@@%x09%(trailers:key=Task,valueonly,separator=%x2C)", range]).out;
+  let tasks: string[] = [];
+  const files: string[] = [];
+  const flush = (): void => {
+    for (const t of tasks) {
+      const n = files.filter((f) => f !== `docs/handoff/${t}.md`).length;
+      if (n > 0) onTask(t, n);
+    }
+  };
+  for (const line of out.split("\n")) {
+    if (line.startsWith("@@\t")) {
+      flush();
+      tasks = line.slice(3).split(",").map((s) => s.trim()).filter((s) => /^T-\d{8}-[a-z0-9-]+$/.test(s));
+      files.length = 0;
+    } else if (line.trim() !== "") files.push(line.trim());
+  }
+  flush();
+}
+
+function gatherGit(root: string, baseRef: string): Map<string, TaskGit> {
+  const byTask = new Map<string, TaskGit>();
+  const get = (id: string): TaskGit => {
+    let g = byTask.get(id);
+    if (g === undefined) { g = { merged: 0, branches: new Map() }; byTask.set(id, g); }
+    return g;
+  };
+  scanLog(root, baseRef, (id) => { get(id).merged++; });
+  const unmerged = git(root, ["for-each-ref", "--no-contains=" + baseRef, "--format=%(refname:short)", "refs/heads"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+  for (const br of unmerged) {
+    scanLog(root, `${baseRef}..${br}`, (id) => { const m = get(id).branches; m.set(br, (m.get(br) ?? 0) + 1); });
+  }
+  return byTask;
+}
+
+// ---------------------------------------------------------------------------
+// 交接单解析
+// ---------------------------------------------------------------------------
+
+interface Section {
+  readonly kind: "汇总" | "结论";
+  readonly heading: string;
+  readonly body: string;
+}
+
+function sectionsOf(text: string): Section[] {
+  const out: Section[] = [];
+  const heads = [...text.matchAll(/^##[ \t]+(完成情况汇总|验收结论|复核结论)[^\n]*$/gm)];
+  for (const h of heads) {
+    const after = text.slice(h.index + h[0].length);
+    const nx = after.search(/^##[ \t]/m);
+    out.push({ kind: h[1] === "完成情况汇总" ? "汇总" : "结论", heading: h[0], body: (nx < 0 ? after : after.slice(0, nx)).trim() });
+  }
+  return out;
+}
+
+function executorOf(text: string): string {
+  const m = /^- \*\*来自 \/ 交给：\*\*[ \t]*(.*)$/m.exec(text);
+  if (m === null) return "—";
+  const parts = m[1]!.split(/→|->/);
+  if (parts.length < 2) return "—";
+  const last = parts[parts.length - 1]!.replace(/\*/g, "").trim();
+  const name = last.split(/[（(，,；;]/)[0]!.trim();
+  return name === "" ? "—" : name;
+}
+
+function titleOf(text: string, id: string): string {
+  const m = /^#[ \t]+(.+)$/m.exec(text);
+  if (m === null) return id;
+  const t = m[1]!.trim();
+  const i = t.search(/[：:]/);
+  return i < 0 ? t : t.slice(i + 1).trim();
+}
+
+/** 交接单“分支和起点”一行里反引号包着、且确实是本地分支名的词 */
+function branchTokens(text: string, localBranches: ReadonlySet<string>): string[] {
+  const m = /^- \*\*分支和起点：\*\*(.*)$/m.exec(text);
+  if (m === null) return [];
+  return [...m[1]!.matchAll(/\x60([^\x60]+)\x60/g)].map((x) => x[1]!).filter((b) => localBranches.has(b));
+}
+
+function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMerged: boolean, locked: boolean): { state: TicketState; why: string } {
+  if (sec === undefined) {
+    if (hasOpenBranch || locked) return { state: "实施中", why: locked ? "有排他锁" : "有未合入的任务分支，交接单还没有汇总" };
+    if (hasMerged) return { state: "已验收/已关闭", why: "只有已合入的实施提交，交接单没有汇总或结论，验收情况以台账为准" };
+    return { state: "待指派", why: "没有汇总、结论，也没有实施提交" };
+  }
+  if (sec.kind === "汇总") {
+    const line = /^- \*\*状态[^\n]*$/m.exec(sec.body)?.[0] ?? sec.body.slice(0, 200);
+    if (/⏸|暂停/.test(line)) return { state: "暂停", why: "最后一节是汇总，状态为暂停" };
+    if (/✅|已完成/.test(line)) return { state: "已验收/已关闭", why: "最后一节是汇总，状态为已完成" };
+    if (/🚧|进行中/.test(line)) return { state: "实施中", why: "最后一节是汇总，状态为进行中" };
+    if (hasMerged && !hasOpenBranch) return { state: "已验收/已关闭", why: "最后一节是汇总，实施提交已合入基准（合入前经验收），交接单未追加结论，验收情况以台账 / 验收报告为准" };
+    return { state: "待验收", why: "最后一节是汇总（自检通过，待独立验收）" };
+  }
+  const line = /^- \*\*结论[^\n]*$/m.exec(sec.body)?.[0] ?? sec.body.slice(0, 200);
+  if (/不通过|未通过|退回|返工/.test(line)) return { state: "退回返工", why: "最后一节是结论：" + line.replace(/^- \*\*结论[：:]?\*\*[：:]?/, "").trim().slice(0, 40) };
+  if (/通过|已验收|✅/.test(line)) return hasOpenBranch ? { state: "已验收待合入", why: "已验收，任务分支还没合入基准" } : { state: "已验收/已关闭", why: "已验收，没有未合入的任务分支" };
+  return { state: "待验收", why: "最后一节是结论，但无法判读，按待验收处理" };
+}
+
+function nextOf(state: TicketState, executor: string, id: string): string {
+  switch (state) {
+    case "待指派": return executor === "—" || executor.includes("待") ? "用户指派执行方" : `用户说“执行 ${id}”交给 ${executor}`;
+    case "实施中": return executor === "—" ? "实施方" : executor;
+    case "待验收": return "验收线";
+    case "退回返工": return "验收线写返工单 → 用户派发";
+    case "已验收待合入": return "用户（合入 develop）";
+    case "暂停": return `用户裁定后 ${executor === "—" ? "实施方" : executor} 续做`;
+    case "已验收/已关闭": return "—";
+  }
+}
+
+export function collectTickets(root: string, baseWant = "develop"): Ticket[] {
+  const dir = join(root, "docs", "handoff");
+  if (!existsSync(dir)) return [];
+  const baseRef = resolveBase(root, baseWant);
+  const g = gatherGit(root, baseRef);
+  const local = new Set(git(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== ""));
+  const tickets: Ticket[] = [];
+  for (const f of readdirSync(dir).filter((x) => /^T-.*\.md$/.test(x)).sort()) {
+    const id = f.replace(/\.md$/, "");
+    const text = readFileSync(join(dir, f), "utf8");
+    const secs = sectionsOf(text);
+    const tg = g.get(id);
+    const lock = existsSync(join(root, ".orchestrator", "locks", id + ".lock"));
+    const orch = "orch/" + id;
+    const branches = [...new Set([...(tg?.branches.keys() ?? []), ...(local.has(orch) ? [orch] : []), ...branchTokens(text, local)])].filter((b) => b !== "develop" && b !== "master" && b !== baseWant);
+    const openBranch = (tg?.branches.size ?? 0) > 0;
+    const { state, why } = stateOf(secs[secs.length - 1], openBranch, (tg?.merged ?? 0) > 0, lock);
+    const executor = executorOf(text);
+    tickets.push({ id, title: titleOf(text, id), executor, branches, state, next: nextOf(state, executor, id), evidence: [why, ...(lock ? ["锁文件存在"] : [])] });
+  }
+  return tickets;
+}
+
+// ---------------------------------------------------------------------------
+// plan.md 一致性（只提示）
+// ---------------------------------------------------------------------------
+
+type Bucket = "pending" | "working" | "review" | "rework" | "merge" | "done" | "blocked";
+
+/** plan.md 里可能出现的状态词 → 桶；长词优先，避免“已验收待合入”被“已验收”抢先 */
+const PLAN_WORDS: readonly (readonly [string, Bucket])[] = [
+  ["已验收待合入", "merge"], ["READY_TO_MERGE", "merge"], ["MERGE_GATE", "merge"], ["待合入", "merge"],
+  ["已验收/已关闭", "done"], ["MERGED", "done"], ["已合入", "done"], ["已关闭", "done"], ["已验收", "done"], ["已完成", "done"],
+  ["STEP0_REVIEW", "working"], ["STEP0_IMPL", "working"], ["IMPLEMENTING", "working"], ["PREFLIGHT", "working"], ["PREPARE", "working"], ["实施中", "working"], ["进行中", "working"],
+  ["ACCEPTING", "review"], ["待验收", "review"], ["验收中", "review"],
+  ["退回返工", "rework"],
+  ["BLOCKED_HUMAN", "blocked"], ["暂停", "blocked"],
+  ["PENDING", "pending"], ["待指派", "pending"], ["待开始", "pending"], ["未开始", "pending"],
+].sort((a, b) => b[0].length - a[0].length) as [string, Bucket][];
+
+const BUCKET_OF_STATE: Readonly<Record<TicketState, Bucket>> = {
+  "待指派": "pending", "实施中": "working", "待验收": "review", "退回返工": "rework", "已验收待合入": "merge", "已验收/已关闭": "done", "暂停": "blocked",
+};
+
+/** 存在 plan.md 时比对其记录的任务状态与权威来源，返回提示文本（空数组 = 无偏差或没有 plan.md） */
+export function checkPlanConsistency(root: string, baseWant = "develop", known?: readonly Ticket[]): string[] {
+  const batches = join(root, "docs", "orchestrator", "batches");
+  if (!existsSync(batches)) return [];
+  const plans = readdirSync(batches).map((d) => join(batches, d, "plan.md")).filter((p) => existsSync(p));
+  if (plans.length === 0) return [];
+  const byId = new Map((known ?? collectTickets(root, baseWant)).map((t) => [t.id, t]));
+  const warns: string[] = [];
+  for (const p of plans) {
+    const rel = p.slice(root.length + 1);
+    readFileSync(p, "utf8").split("\n").forEach((line, i) => {
+      if (!line.startsWith("|")) return;
+      const idm = /T-\d{8}-[a-z0-9-]+/.exec(line);
+      if (idm === null) return;
+      const id = idm[0].replace(/-+$/, "");
+      const rest = line.replace(idm[0], " ");
+      const hit = PLAN_WORDS.find(([w]) => rest.includes(w));
+      if (hit === undefined) return;
+      const t = byId.get(id);
+      if (t === undefined) { warns.push(`${rel}:${i + 1} 任务 ${id} 在 docs/handoff/ 里没有交接单（权威来源缺失）`); return; }
+      if (BUCKET_OF_STATE[t.state] !== hit[1]) {
+        warns.push(`${rel}:${i + 1} 任务 ${id} 记录为“${hit[0]}”，交接单 / git 推导的状态是“${t.state}”（${t.evidence[0]}）；以权威来源为准修正 plan.md`);
+      }
+    });
+  }
+  return warns;
+}
+
+// ---------------------------------------------------------------------------
+// 表格输出（中日韩字符按 2 列宽对齐）
+// ---------------------------------------------------------------------------
+
+function width(s: string): number {
+  let w = 0;
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    w += (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || c >= 0x1f300 ? 2 : 1;
+  }
+  return w;
+}
+
+const pad = (s: string, n: number): string => s + " ".repeat(Math.max(0, n - width(s)));
+
+export function renderTable(ts: readonly Ticket[]): string {
+  const head = ["任务 ID", "执行方", "关联分支", "当前状态", "下一步该谁"];
+  const rows = ts.map((t) => [t.id, t.executor, t.branches.length === 0 ? "—" : t.branches.slice(0, 2).join(",") + (t.branches.length > 2 ? ` +${t.branches.length - 2}` : ""), t.state, t.next]);
+  const ws = head.map((h, c) => Math.max(width(h), ...rows.map((r) => width(r[c]!))));
+  const fmt = (r: readonly string[]): string => r.map((x, c) => pad(x, ws[c]!)).join("  ").trimEnd();
+  return [fmt(head), ws.map((w) => "-".repeat(w)).join("  "), ...rows.map(fmt)].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+function main(argv: string[]): number {
+  let activeOnly = false;
+  let json = false;
+  let base = "develop";
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "status") continue;
+    else if (a === "--active-only") activeOnly = true;
+    else if (a === "--json") json = true;
+    else if (a === "--base") { const v = argv[++i]; if (v === undefined) { console.error("--base 需要一个 ref"); return 1; } base = v; }
+    else { console.error("用法：node compiler/tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]"); return 1; }
+  }
+  const top = git(process.cwd(), ["rev-parse", "--show-toplevel"]);
+  if (top.code !== 0) { console.error("tickets：当前目录不在 git 仓库里"); return 1; }
+  const root = top.out.trim();
+  const all = collectTickets(root, base);
+  const shown = (activeOnly ? all.filter((t) => t.state !== "已验收/已关闭") : [...all]).sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || a.id.localeCompare(b.id));
+  const warns = checkPlanConsistency(root, base, all);
+  if (json) {
+    console.log(JSON.stringify({ tickets: shown, planWarnings: warns }, null, 2));
+    return 0;
+  }
+  console.log(renderTable(shown));
+  const counts = STATE_ORDER.map((s) => `${s} ${all.filter((t) => t.state === s).length}`).join("，");
+  console.log(`\n共 ${all.length} 张交接单（${counts}）${activeOnly ? "；已按 --active-only 隐去已验收/已关闭" : ""}`);
+  for (const w of warns) console.log(`[WARN] ${w}`);
+  return 0;
+}
+
+if (import.meta.main) {
+  process.exitCode = main(process.argv.slice(2));
+}

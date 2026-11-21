@@ -1,0 +1,480 @@
+// ============================================================================
+// preflight_hooks_tickets_test —— 编排地基工具单 1 的自动化造错单测（T-20261121-preflight-hooks-tickets）
+//
+// 用法：node compiler/tests/tools/preflight_hooks_tickets_test.ts
+//   · 在 os.tmpdir() 下建一个临时迷你仓库（把当前工作树的全部文件拷过去，初始化成 develop 分支的 git 仓库），
+//     每个用例从 develop 拉出分支、造错、提交，再跑 preflight / 钩子 / tickets，断言退出码与关键输出；跑完自动清理。
+//   · 被测的是“当前工作树里”的脚本（含未提交的），不是某个提交。
+//   · 不并入 regress（保持 regress 项数不变）；全程约 2～4 分钟。JENNY_PHT_KEEP=1 保留临时目录便于排错。
+//
+// 九组用例（对应交接单“自动化造错单测”）：
+//   1 真值源漂移  2 三件套缺失  3 越界文件与 Webhook 放行  4 临时措施标记  5 提交标记  6 impact_scan 预测与退出码 2
+//   7 台账状态列只追加  8 patch_census 双目录实跑  9 tickets 全仓实扫与 plan.md 偏差提示
+// 另有 0 组（基线：全对的分支必须 0）与工具函数的小单测。
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, cpSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { git, loadAgentIds, parseAddedLines, repoRootOf, splitRow, validateCommitMessage } from "../../tools/preflight.ts";
+
+// ---------------------------------------------------------------------------
+// 断言与进程小工具
+// ---------------------------------------------------------------------------
+
+let passed = 0;
+const failures: string[] = [];
+
+function expect(name: string, ok: boolean, detail = ""): void {
+  if (ok) { passed++; console.log(`  ok    ${name}`); return; }
+  failures.push(name);
+  console.log(`  FAIL  ${name}${detail === "" ? "" : "\n        " + detail.slice(-900).split("\n").join("\n        ")}`);
+}
+
+interface Run {
+  readonly code: number;
+  readonly out: string;
+  readonly ms: number;
+}
+
+function cleanEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const e: NodeJS.ProcessEnv = { ...process.env };
+  delete e["JENNY_SKIP_HOOKS"];
+  delete e["JENNY_HUMAN_COMMIT"];
+  return { ...e, ...extra };
+}
+
+function run(cmd: string, args: readonly string[], cwd: string, env: Record<string, string> = {}): Run {
+  const t0 = Date.now();
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: cleanEnv(env), maxBuffer: 1 << 28 });
+  return { code: r.status ?? -1, out: (r.stdout ?? "") + (r.stderr ?? ""), ms: Date.now() - t0 };
+}
+
+/** 临时措施标记：拆开写，免得本测试文件自己被第 4 项扫到 */
+const tempMark = (inner: string): string => "// TEMP" + "(" + inner + ")";
+
+// ---------------------------------------------------------------------------
+// 临时迷你仓库
+// ---------------------------------------------------------------------------
+
+const srcRoot = repoRootOf(process.cwd());
+if (srcRoot === null) { console.error("不在 git 仓库里"); process.exit(1); }
+const tmp = mkdtempSync(join(tmpdir(), "jenny_pht_"));
+const repo = join(tmp, "repo");
+
+function G(args: readonly string[]): string {
+  const r = git(repo, args);
+  if (r.code !== 0) throw new Error(`git ${args.join(" ")} 失败：${r.err}`);
+  return r.out;
+}
+function put(rel: string, content: string): void {
+  mkdirSync(dirname(join(repo, rel)), { recursive: true });
+  writeFileSync(join(repo, rel), content);
+}
+function get(rel: string): string {
+  return readFileSync(join(repo, rel), "utf8");
+}
+
+let msgSeq = 0;
+/** 提交当前全部改动（临时仓库没启用钩子，坏提交也能造出来）；agent / task 传 null 表示省略该尾标 */
+function commitAll(subject: string, agent: string | null, task: string | null): void {
+  const msg = subject + "\n\n" + (agent === null ? "" : `Agent: ${agent}\n`) + (task === null ? "" : `Task: ${task}\n`) + "Co-Authored-By: Test <test@example.invalid>\n";
+  const f = join(tmp, `msg${++msgSeq}.txt`);
+  writeFileSync(f, msg);
+  G(["add", "-A"]);
+  G(["commit", "-q", "--allow-empty", "-F", f]);
+}
+
+function setup(): void {
+  const files = git(srcRoot!, ["ls-files", "-co", "--exclude-standard", "-z"]).out.split("\0").filter((f) => f !== "");
+  for (const f of files) {
+    const from = join(srcRoot!, f);
+    if (!existsSync(from)) continue;
+    mkdirSync(dirname(join(repo, f)), { recursive: true });
+    cpSync(from, join(repo, f));
+  }
+  // impact_scan 用例要用的小语料（base 里就有，保证只在 filter 范围内比对）
+  put("zz_pht/ok.jn", "fn main() -> i64 {\n  return 0\n}\n");
+  G(["init", "-q", "-b", "develop"]);
+  G(["config", "user.name", "pht"]);
+  G(["config", "user.email", "pht@example.invalid"]);
+  commitAll("[human] base", null, null);
+}
+
+let scn = 0;
+/** 回到干净的 develop，拉新分支，写三件套并提交。返回任务 ID */
+function goodBranch(o: { handoffExtra?: string; noLog?: boolean; summary?: "full" | "none" | "empty"; logExtra?: string } = {}): string {
+  scn++;
+  const task = `T-20261121-pht-${scn}`;
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["clean", "-fdq"]);
+  G(["checkout", "-q", "-B", "scn", "develop"]);
+  const summary = o.summary ?? "full";
+  put(
+    `docs/handoff/${task}.md`,
+    `# ${task}：造错用例\n\n- **来自 / 交给：** agy-acceptance → claude-code\n\n## 要做什么\n\n测试${o.handoffExtra ?? ""}\n` +
+      (summary === "full" ? "\n## 完成情况汇总\n\n- **状态：** 🔎 自检通过，待独立验收\n" : summary === "empty" ? "\n## 完成情况汇总\n\n" : ""),
+  );
+  if (o.noLog !== true) put(`docs/log/tasks/${task}.md`, `# ${task}：造错用例\n\n做了什么。${o.logExtra ?? ""}\n`);
+  commitAll("[claude-code] test: 三件套", "claude-code", task);
+  return task;
+}
+
+function pf(task: string, o: { impact?: boolean; census?: boolean; extra?: readonly string[] } = {}): Run {
+  const args = ["compiler/tools/preflight.ts", "--task", task, "--base", "develop"];
+  if (o.impact !== true) args.push("--skip-impact");
+  if (o.census !== true) args.push("--skip-census");
+  args.push(...(o.extra ?? []));
+  return run(process.execPath, args, repo);
+}
+
+/** 用钩子真提交一次（core.hooksPath 只对这一条命令生效，不写任何配置） */
+function hookCommit(msg: string, env: Record<string, string> = {}): Run {
+  return run("git", ["-c", "core.hooksPath=tools/githooks", "commit", "-q", "-m", msg], repo, env);
+}
+
+function checkLine(out: string, n: number, status: string): boolean {
+  return out.includes(`[${status}] ${n} `);
+}
+
+// ---------------------------------------------------------------------------
+// 台账改写小工具（只在临时仓库里）
+// ---------------------------------------------------------------------------
+
+const LEDGER = "docs/tests/2026-11-06_r15_deferred_issues.md";
+
+/** 取表格行最后一个单元格的起止下标（最后一个未转义竖线之前的那段） */
+function lastCellSpan(line: string): [number, number] {
+  const end = line.lastIndexOf("|");
+  let i = end - 1;
+  while (i >= 0 && !(line[i] === "|" && line[i - 1] !== "\\")) i--;
+  return [i + 1, end];
+}
+
+function ledgerRow(id: string): { line: string; idx: number; lines: string[] } {
+  const lines = get(LEDGER).split("\n");
+  const idx = lines.findIndex((l) => l.startsWith(`| **${id}** |`));
+  if (idx < 0) throw new Error(`台账里没有 ${id}`);
+  return { line: lines[idx]!, idx, lines };
+}
+
+function rewriteStatus(id: string, f: (status: string) => string): void {
+  const { line, idx, lines } = ledgerRow(id);
+  const [a, b] = lastCellSpan(line);
+  lines[idx] = line.slice(0, a) + " " + f(line.slice(a, b).trim()) + " " + line.slice(b);
+  put(LEDGER, lines.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// 用例
+// ---------------------------------------------------------------------------
+
+function unitTests(): void {
+  console.log("\n[0] 工具函数小单测");
+  const diff = [
+    "diff --git a/f b/f", "--- a/f", "+++ b/f", "@@ -1,2 +1,3 @@",
+    " keep", "--- gone", "+++ added", "+ok",
+  ].join("\n");
+  const add = parseAddedLines(diff);
+  expect("parseAddedLines：内容以“++ ”开头的新增行不被当成文件头，行号正确", add.length === 2 && add[0]!.text === "++ added" && add[0]!.line === 2 && add[1]!.text === "ok" && add[1]!.line === 3, JSON.stringify(add));
+  const cells = splitRow("| **D9** | a \\| b | 状态 \\| 还有 |");
+  expect("splitRow：转义竖线不切分", cells.length === 3 && cells[1] === "a \\| b" && cells[2] === "状态 \\| 还有", JSON.stringify(cells));
+  const ids = loadAgentIds(readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
+  expect("loadAgentIds：现行表含 agy-code、claude-code，不含 human 与旧名", ids.includes("agy-code") && ids.includes("claude-code") && !ids.includes("human") && !ids.includes("antigravity-noen"), ids.join(","));
+  expect("validateCommitMessage：Merge 提交与 human 提交放行", validateCommitMessage("Merge branch 'x'", ids).skipped && validateCommitMessage("[human] 手动\n", ids).skipped);
+}
+
+function case0(): void {
+  console.log("\n[基线] 三件套齐全、提交标记合规的分支必须 0");
+  const t = goodBranch();
+  const r = pf(t);
+  expect("基线 preflight 退出码 0", r.code === 0, r.out);
+  expect("基线 1～5 项均 PASS", [1, 2, 3, 4, 5].every((n) => checkLine(r.out, n, "PASS")), r.out);
+  expect("基线 6、7、8 项在未触及对应目录时 SKIP", [6, 7, 8].every((n) => checkLine(r.out, n, "SKIP")), r.out);
+  put("docs/tests/pht_second.md", "x\n");
+  commitAll("[agy-code] docs: 第二个提交", "agy-code", t);
+  const r2 = pf(t);
+  expect("现行 [agy-code] + 完整尾标 → 放行", r2.code === 0, r2.out);
+}
+
+function case1(): void {
+  console.log("\n[1] 真值源漂移拦截");
+  const t = goodBranch();
+  const gen = "compiler/src/diagnostics/registry.gen.ts";
+  put(gen, get(gen) + "\n// 漂移\n");
+  commitAll("[claude-code] test: 制造诊断登记生成物漂移", "claude-code", t);
+  const r = pf(t);
+  expect("preflight 以 1 拦截，并点名 diag-check 与修复命令 diag-sync", r.code === 1 && checkLine(r.out, 1, "FAIL") && r.out.includes("diag-check") && r.out.includes("diag-sync"), r.out);
+
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["checkout", "-q", "-B", "hook1", "develop"]);
+  put(gen, get(gen) + "\n// 漂移\n");
+  G(["add", gen]);
+  const before = G(["rev-parse", "HEAD"]);
+  const h = hookCommit("[claude-code] x\n\nAgent: claude-code\nTask: T-20261121-pht-x", { JENNY_HUMAN_COMMIT: "1" });
+  expect("pre-commit 以 1 拦截，并点名 diag-check", h.code === 1 && h.out.includes("diag-check"), h.out);
+  expect("被拦截后没有产生新提交", G(["rev-parse", "HEAD"]) === before);
+  G(["reset", "-q", "--hard", "develop"]);
+}
+
+function case2(): void {
+  console.log("\n[2] 三件套缺失拦截");
+  let t = goodBranch({ noLog: true });
+  let r = pf(t);
+  expect("缺任务日志 → 1", r.code === 1 && checkLine(r.out, 2, "FAIL") && r.out.includes("缺任务日志"), r.out);
+  t = goodBranch({ summary: "none" });
+  r = pf(t);
+  expect("缺“## 完成情况汇总” → 1", r.code === 1 && r.out.includes("没有“## 完成情况汇总”节"), r.out);
+  t = goodBranch({ summary: "empty" });
+  r = pf(t);
+  expect("“## 完成情况汇总”为空 → 1", r.code === 1 && r.out.includes("是空的"), r.out);
+  t = goodBranch({ handoffExtra: "，关联台账 D999" });
+  r = pf(t);
+  expect("交接单点名 D999 而台账未改、日志也没注明 → 1", r.code === 1 && r.out.includes("点名了台账编号（D999）"), r.out);
+  t = goodBranch({ handoffExtra: "，关联台账 D999", logExtra: "本单无需更新台账。" });
+  r = pf(t);
+  expect("日志写明“无需更新台账” → 放行", r.code === 0, r.out);
+  t = goodBranch({ handoffExtra: "，关联台账 D999" });
+  put(LEDGER, get(LEDGER) + "\n- 2026-11-21：造错用例追加一行变更记录。\n");
+  commitAll("[claude-code] test: 台账有改动", "claude-code", t);
+  r = pf(t);
+  expect("台账在差异里有改动 → 放行", r.code === 0, r.out);
+}
+
+function case3(): void {
+  console.log("\n[3] 越界文件拦截与 Webhook 放行");
+  const bad = (name: string, rel: string, content: string, needle: string): void => {
+    const t = goodBranch();
+    put(rel, content);
+    commitAll(`[claude-code] test: ${name}`, "claude-code", t);
+    const r = pf(t);
+    expect(`${name} → 1，输出点名 ${needle}`, r.code === 1 && checkLine(r.out, 3, "FAIL") && r.out.includes(needle), r.out);
+  };
+  bad("改 jenny.code-workspace", "jenny.code-workspace", get("jenny.code-workspace") + " ", "jenny.code-workspace");
+  bad("新增归档目录文件 docs/design/archive/foo.md", "docs/design/archive/foo.md", "x\n", "docs/design/archive/foo.md");
+  bad("新增 library/archive 文件", "library/archive/foo.jni", "x\n", "library/archive/foo.jni");
+  bad("新增 .orchestrator 运行态文件", ".orchestrator/state/b.json", "{}\n", ".orchestrator/state/b.json");
+  bad("新增私钥块", "docs/tests/pht_key.txt", "-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n", "私钥块");
+  bad("新增 JENNY_LARK_SECRET 明文赋值", "docs/tests/pht_secret.txt", "JENNY_LARK_SECRET" + "=abcdef0123456789\n", "JENNY_LARK_SECRET");
+
+  const agentDoc = readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8");
+  const hook = /https:\/\/open\.larksuite\.com\/open-apis\/bot\/v2\/hook\/[0-9a-f-]+/.exec(agentDoc)?.[0] ?? "";
+  expect("（前置）协作规范里能取到 Lark Webhook 地址", hook !== "");
+  const t = goodBranch();
+  put("docs/tests/pht_webhook.md", `机器人地址：${hook}\n`);
+  commitAll("[claude-code] test: 含 Lark Webhook 地址", "claude-code", t);
+  const r = pf(t);
+  expect("含 agent_collaboration.md 同款 Lark Webhook URL → 放行", r.code === 0 && checkLine(r.out, 3, "PASS"), r.out);
+
+  // 钩子
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["checkout", "-q", "-B", "hook3", "develop"]);
+  put("jenny.code-workspace", get("jenny.code-workspace") + " ");
+  G(["add", "jenny.code-workspace"]);
+  const h = hookCommit("[claude-code] x\n\nAgent: claude-code\nTask: T-20261121-pht-x", { JENNY_HUMAN_COMMIT: "1" });
+  expect("pre-commit 拦截暂存的 jenny.code-workspace（1）", h.code === 1 && h.out.includes("jenny.code-workspace"), h.out);
+  const sk = hookCommit("[claude-code] x\n\nAgent: claude-code\nTask: T-20261121-pht-x", { JENNY_SKIP_HOOKS: "1" });
+  expect("JENNY_SKIP_HOOKS=1 应急跳过，并打印跳过提示", sk.code === 0 && sk.out.includes("JENNY_SKIP_HOOKS=1"), sk.out);
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["checkout", "-q", "-B", "hook3b", "develop"]);
+  put("docs/tests/pht_doc.md", `机器人地址：${hook}\n`);
+  G(["add", "-f", "docs/tests/pht_doc.md"]);
+  const ok = hookCommit("[claude-code] docs: 只改文档\n\nAgent: claude-code\nTask: T-20261121-pht-x");
+  expect("pre-commit 放行只改文档且含 Webhook 的提交，耗时 < 3 秒", ok.code === 0 && ok.ms < 3000, `${ok.ms}ms ${ok.out}`);
+  G(["reset", "-q", "--hard", "develop"]);
+}
+
+function case4(): void {
+  console.log("\n[4] 临时措施标记拦截");
+  const one = (name: string, line: string, want: number, needle?: string): void => {
+    const t = goodBranch();
+    put("benchmarks/pht_marker.ts", `export const x = 1;\n${line}\n`);
+    commitAll(`[claude-code] test: ${name}`, "claude-code", t);
+    const r = pf(t);
+    expect(`${name} → ${want}`, r.code === want && (want === 0 ? checkLine(r.out, 4, "PASS") : checkLine(r.out, 4, "FAIL") && (needle === undefined || r.out.includes(needle))), r.out);
+  };
+  one("未登记的临时措施 T999", tempMark("T999"), 1, "T999");
+  one("临时措施挂 D 号 D209", tempMark("D209"), 1, "必须编 T 号");
+  one("括号内不是 T 号", tempMark("xyz"), 1, "T<数字>");
+  one("已登记的临时措施 T12", tempMark("T12"), 0);
+}
+
+function case5(): void {
+  console.log("\n[5] 提交标记拦截（preflight 与 commit-msg）");
+  const badCommit = (name: string, subject: string, agent: string | null, withTask: boolean, needle: string): void => {
+    const t = goodBranch();
+    put("docs/tests/pht_c.md", "x\n");
+    commitAll(subject, agent, withTask ? t : null);
+    const r = pf(t);
+    expect(`preflight：${name} → 1`, r.code === 1 && checkLine(r.out, 5, "FAIL") && r.out.includes(needle), r.out);
+  };
+  badCommit("退役旧名 [antigravity-noen]", "[antigravity-noen] test: 旧名", "antigravity-noen", true, "已退役");
+  badCommit("未登记名 [foo-agent]", "[foo-agent] test: 未登记", "foo-agent", true, "不是协作规范 §1 登记的");
+  badCommit("缺 Task: 尾标", "[agy-code] test: 缺 Task", "agy-code", false, "缺 Task: 尾标");
+  badCommit("缺 Agent: 尾标", "[agy-code] test: 缺 Agent", null, true, "缺 Agent: 尾标");
+  badCommit("Agent: 尾标与前缀不一致", "[agy-code] test: 不一致", "claude-code", true, "不一致");
+  badCommit("没有 [前缀]", "test: 没有前缀", "agy-code", true, "须以 [<Agent 标识>] 开头");
+
+  const hookFile = join(repo, "tools/githooks/commit-msg");
+  const msgCheck = (msg: string, env: Record<string, string> = {}): Run => {
+    const f = join(tmp, `cm${++msgSeq}.txt`);
+    writeFileSync(f, msg);
+    return run("bash", [hookFile, f], repo, env);
+  };
+  const tail = "\n\nAgent: agy-code\nTask: T-20261121-example\nCo-Authored-By: X <x@example.invalid>\n";
+  let m = msgCheck("[antigravity-noen] 旧名" + tail.replace("agy-code", "antigravity-noen"));
+  expect("commit-msg：退役旧名 [antigravity-noen] → 1，并给出标准格式示例", m.code === 1 && m.out.includes("已退役") && m.out.includes("标准格式"), m.out);
+  m = msgCheck("[foo-agent] 未登记" + tail.replace("agy-code", "foo-agent"));
+  expect("commit-msg：未登记名 [foo-agent] → 1", m.code === 1, m.out);
+  m = msgCheck("[agy-code] 缺 Task\n\nAgent: agy-code\n");
+  expect("commit-msg：缺 Task: 尾标 → 1", m.code === 1 && m.out.includes("缺 Task"), m.out);
+  m = msgCheck("[agy-code] 现行标识 + 完整尾标" + tail);
+  expect("commit-msg：[agy-code] + 完整尾标 → 放行", m.code === 0, m.out);
+  m = msgCheck("手动提交，没有前缀\n");
+  expect("commit-msg：没有前缀的手动提交默认拒绝", m.code === 1, m.out);
+  m = msgCheck("手动提交，没有前缀\n", { JENNY_HUMAN_COMMIT: "1" });
+  expect("commit-msg：JENNY_HUMAN_COMMIT=1 放行", m.code === 0, m.out);
+  m = msgCheck("Merge branch 'x' into develop\n");
+  expect("commit-msg：Merge 开头的合并提交放行", m.code === 0, m.out);
+
+  // 端到端：真走 git commit
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["checkout", "-q", "-B", "hook5", "develop"]);
+  put("docs/tests/pht_e2e.md", "x\n");
+  G(["add", "-f", "docs/tests/pht_e2e.md"]);
+  const before = G(["rev-parse", "HEAD"]);
+  const bad = hookCommit("[foo-agent] 未登记\n\nAgent: foo-agent\nTask: T-20261121-pht-x");
+  expect("git commit 经 commit-msg 钩子被拒（1），没有产生新提交", bad.code === 1 && G(["rev-parse", "HEAD"]) === before, bad.out);
+  const good = hookCommit("[agy-code] 合规\n\nAgent: agy-code\nTask: T-20261121-pht-x");
+  expect("git commit 经两个钩子后通过（0）", good.code === 0 && G(["rev-parse", "HEAD"]) !== before, good.out);
+  G(["reset", "-q", "--hard", "develop"]);
+}
+
+const INJECT_ANCHOR = "export function checkFile(file: string, allowVnext: boolean): FrontendResult {";
+
+function case6(): void {
+  console.log("\n[6] impact_scan 预测比对与退出码 2");
+  const t = goodBranch();
+  const cf = "compiler/src/check_file.ts";
+  put(cf, get(cf).replace(INJECT_ANCHOR, INJECT_ANCHOR + '\n  if (file.includes("zz_pht")) throw new Error("pht 注入的预测外变化");'));
+  commitAll("[claude-code] test: 在检查入口注入一处诊断变化", "claude-code", t);
+  const filter = ["--impact-filter", "zz_pht/"];
+  let r = pf(t, { impact: true, extra: filter });
+  expect("预测外的新增拒绝 → 精确返回退出码 2，并逐文件打印差异", r.code === 2 && checkLine(r.out, 6, "EXIT2") && r.out.includes("[新增拒绝] zz_pht/ok.jn"), r.out);
+
+  const block = (cat: string): string => `\n${"\x60\x60\x60"}json impact-predict\n${JSON.stringify({ expected_new_reject: cat === "reject" ? ["zz_pht/ok.jn"] : [], expected_new_accept: [], expected_other_change: cat === "other" ? ["zz_pht/ok.jn"] : [] }, null, 2)}\n${"\x60\x60\x60"}\n`;
+  put(`docs/log/tasks/${t}.md`, get(`docs/log/tasks/${t}.md`) + block("reject"));
+  commitAll("[claude-code] test: 把变化写进 impact-predict 清单", "claude-code", t);
+  r = pf(t, { impact: true, extra: filter });
+  expect("加入任务日志的 impact-predict 清单后 → 0", r.code === 0 && checkLine(r.out, 6, "PASS"), r.out);
+
+  const file = join(tmp, "predict.json");
+  writeFileSync(file, JSON.stringify({ expected_new_reject: ["zz_pht/ok.jn"] }));
+  G(["reset", "-q", "--hard", "HEAD~1"]);
+  r = pf(t, { impact: true, extra: [...filter, "--predict", file] });
+  expect("--predict <文件> 同样生效 → 0", r.code === 0, r.out);
+
+  put(`docs/log/tasks/${t}.md`, get(`docs/log/tasks/${t}.md`) + block("other"));
+  commitAll("[claude-code] test: 清单类别写错（新增拒绝记成其他变化）", "claude-code", t);
+  r = pf(t, { impact: true, extra: filter });
+  expect("预测类别写错也算预测外 → 2", r.code === 2, r.out);
+
+  // 机械问题与 2 同时出现时返回 1：此时清单仍是错的（预测外），再删掉任务日志造一个机械失败
+  G(["rm", "-q", `docs/log/tasks/${t}.md`]);
+  commitAll("[claude-code] test: 删日志", "claude-code", t);
+  r = pf(t, { impact: true, extra: filter });
+  expect("机械失败（缺日志）优先于 2：返回 1", r.code === 1, r.out);
+}
+
+function case7(): void {
+  console.log("\n[7] 台账状态列只追加");
+  for (const id of ["D205", "D213", "D225"]) {
+    const { line } = ledgerRow(id);
+    expect(`（前置）${id} 行含转义竖线 \\|`, line.includes("\\|"));
+    const attempt = (name: string, f: (s: string) => string, want: number): void => {
+      const t = goodBranch();
+      rewriteStatus(id, f);
+      commitAll(`[claude-code] test: ${id} ${name}`, "claude-code", t);
+      const r = pf(t);
+      expect(`${id} ${name} → ${want}`, r.code === want && (want === 0 ? checkLine(r.out, 7, "PASS") : checkLine(r.out, 7, "FAIL") && r.out.includes(id) && r.out.includes("行")), r.out);
+    };
+    attempt("状态整体改写", () => "已修", 1);
+    attempt("状态被删减一半", (s) => s.slice(0, Math.floor(s.length / 2)), 1);
+    attempt("原状态去掉 ** 后原样保留并在末尾追加", (s) => s.replace(/\*\*/g, "") + " → **已修，待独立验收**", 0);
+    attempt("原状态原样保留（含粗体）并在末尾追加", (s) => s + " → **已修，待独立验收**", 0);
+  }
+  const t = goodBranch();
+  const { lines, idx } = ledgerRow("D1");
+  lines.splice(idx, 1);
+  put(LEDGER, lines.join("\n"));
+  commitAll("[claude-code] test: 删除 D1 整行", "claude-code", t);
+  const r = pf(t);
+  expect("删除既有条目整行 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
+}
+
+function case8(): void {
+  console.log("\n[8] patch_census 双目录实跑");
+  const t = goodBranch();
+  const f = "compiler/src/verify/bounds_prover.ts";
+  put(f, get(f) + "\n// R15 复验 补丁标记\n");
+  commitAll("[claude-code] test: 增加一行带验收轮次标记的注释", "claude-code", t);
+  const report = join(tmp, "pf.json");
+  const r = pf(t, { census: true, extra: ["--json", report] });
+  const m = /R=(\d+)\(\+1\)/.exec(r.out);
+  expect("preflight 退出码 0，第 8 项 PASS", r.code === 0 && checkLine(r.out, 8, "PASS"), r.out);
+  expect("输出 7 列实测，R 列为 +1（当前树减基准树，方向没传反），其余列非假 0", /S=\d+ F=\d+ T=\d+ R=\d+\(\+1\) W=\d+ K=\d+ G=\d+/.test(r.out) && m !== null && Number(m[1]) > 1 && /S=([1-9]\d*)/.test(r.out), r.out);
+  const j = JSON.parse(readFileSync(report, "utf8")) as { census?: { total: ({ value: number; delta: number } | null)[] }; exitCode: number };
+  expect("--json 报告含 patch_census 7 列实测（R 列 delta = 1）", j.exitCode === 0 && j.census?.total.length === 7 && j.census.total[3]?.delta === 1, JSON.stringify(j.census));
+}
+
+function case9(): void {
+  console.log("\n[9] tickets 全仓实扫与 plan.md 偏差提示");
+  const real = run(process.execPath, ["compiler/tools/tickets.ts", "status", "--active-only"], srcRoot!);
+  expect("真实仓库全量扫描零异常，退出 0，有表头与汇总行", real.code === 0 && real.out.includes("任务 ID") && /共 \d+ 张交接单/.test(real.out) && !/Error|at .*\.ts:\d+/.test(real.out), real.out.slice(0, 800));
+  const rj = run(process.execPath, ["compiler/tools/tickets.ts", "--json"], srcRoot!);
+  let parsed: { tickets: { id: string; state: string }[] } | null = null;
+  try { parsed = JSON.parse(rj.out) as { tickets: { id: string; state: string }[] }; } catch { /* 下面断言 */ }
+  const states = new Set(parsed?.tickets.map((x) => x.state));
+  expect("--json 输出可解析，状态都落在七类里", rj.code === 0 && parsed !== null && parsed.tickets.length > 100 && [...states].every((s) => ["待指派", "实施中", "待验收", "退回返工", "已验收待合入", "已验收/已关闭", "暂停"].includes(s)), rj.out.slice(0, 300));
+
+  const t = goodBranch();
+  const closed = (JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string }[] }).tickets.find((x) => x.state === "已验收/已关闭");
+  expect("（前置）临时仓库里能找到一张已验收/已关闭的任务", closed !== undefined);
+  const plan = (status: string): string => `# 批次\n\n## 2. 任务总表\n\n| 任务 ID | 目标 | 状态 | 分支 |\n| :-- | :-- | :-- | :-- |\n| ${closed!.id} | 测试 | ${status} | orch/${closed!.id} |\n`;
+  put("docs/orchestrator/batches/B-20261121-pht/plan.md", plan("IMPLEMENTING"));
+  commitAll("[claude-code] test: 状态滞后的 plan.md", "claude-code", t);
+  const lag = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  expect("状态滞后的 plan.md → 打印 [WARN] 点名任务，退出码仍为 0", lag.code === 0 && lag.out.includes("[WARN]") && lag.out.includes(closed!.id), lag.out.slice(-600));
+  const r = pf(t);
+  expect("preflight 同样只打印 [WARN]，不改变退出码（0）", r.code === 0 && r.out.includes("[WARN]") && r.out.includes(closed!.id), r.out);
+  put("docs/orchestrator/batches/B-20261121-pht/plan.md", plan("已关闭"));
+  commitAll("[claude-code] test: 修正 plan.md", "claude-code", t);
+  const fine = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  expect("plan.md 与权威来源一致 → 没有 [WARN]", fine.code === 0 && !fine.out.includes("[WARN]"), fine.out.slice(-600));
+}
+
+// ---------------------------------------------------------------------------
+
+try {
+  const t0 = Date.now();
+  console.log(`临时迷你仓库：${repo}`);
+  setup();
+  unitTests();
+  case0();
+  case1();
+  case2();
+  case3();
+  case4();
+  case5();
+  case6();
+  case7();
+  case8();
+  case9();
+  console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
+  for (const f of failures) console.log("  FAIL " + f);
+  process.exitCode = failures.length === 0 ? 0 : 1;
+} finally {
+  if (process.env["JENNY_PHT_KEEP"] === "1") console.log("保留临时目录：" + tmp);
+  else rmSync(tmp, { recursive: true, force: true });
+}
