@@ -5,8 +5,8 @@
 - **实施 Agent：** `claude-code`
 - **任务单与日志：** [`T-20261121-orchestrator-v1.md`](../handoff/T-20261121-orchestrator-v1.md)、[任务日志](../log/tasks/T-20261121-orchestrator-v1.md)
 - **设计依据：** [编排系统设计 v2](../plan/agent_orchestrator_design.md) §2.2～§2.3、§4～§6、附录 A.2 / A.3 / A.5；[验收 SOP](../rules/acceptance_sop.md)
-- **验收对象：** 分支 `orchestrator-v1` 提交 `c1d8e555`（相对 `develop` merge-base `8b985556` 共 3 个提交：`3f3bd98a`、`cce40b56`、`c1d8e555`，改动 18 个文件）
-- **本轮结论：** **退回小返工（同分支 `orchestrator-v1` 修复 3 项留出实测发现后复核）**
+- **验收对象：** 分支 `orchestrator-v1` 首轮 `c1d8e555` → 返工终态 `f9d51f28`（相对 `develop` merge-base `8b985556` 共 6 个提交，改动 19 个文件）
+- **终态结论：** **已验收（首轮 `c1d8e555` 退回小返工；返工 `f9d51f28` 全部必改项与建议闭环通过，准予合回 `develop`）**
 
 ---
 
@@ -81,3 +81,38 @@
 - **任务日志 §“自行定的口径”第 1～12 条核对结果**：
   - 第 1 条（严格串行按清单序 + `depends_on` 合入检查）、第 2 条（导出副本回写白名单 `docs/tests/` + 交接单，越界忽略记入 `unexpected`，缺结论由主控补写）、第 3 条（选项动作 `resume / hold / abort`）、第 4 条（红橙卡按卡点类型划分）、第 5 条（主控事实不达标直接判返工省去无效验收调用、健全性 `> 0` 直接熔断）、第 6 条（`plan.md` §2 复用 `deriveTicketState`）、第 7 条（编排器文档提交署名规则，已通过 `H01` 真 `preflight.ts` 验证）、第 8 条（worktree `node_modules` 软链与 `.gitignore` 规则）、第 9 条（主仓根统一存 `.orchestrator/` 与 `pending/` 兜底）、第 10 条（`MERGE_GATE` 冲突人工解后 `retry`）、第 11 条（`normalizeReceipt` 缺省容错与严判边界）、第 12 条（`requireNewCommit` 防空回执）：**12 条全部合理，予以核准固化**。
 - **试跑前备忘（供后续 `D209` 真实试跑留意，非本单缺陷）**：设计 §4.3 给 `claude -p` 配的 `--allowedTools` 白名单里 `Bash` 仅放行 `Bash(node *)` 与 `Bash(git *)`（配 `--permission-mode dontAsk`），验收线跑撤回变异与临时探针时需通过 `node` 脚本操作临时目录（而不能直接调 `mkdir`/`cp`/`python3` shell 命令）；可在 `promptAccepting` 顺手提半句“需要建临时副本做撤回变异或跑探针时直接用 `node` 执行”，让 `D209` 试跑一次顺畅跑通。
+
+
+---
+
+## 5. 返工复核（对象：`f9d51f28`，2026-11-22）
+
+### 5.1 必改项与小建议逐条核验
+
+| 项 | 实施修法核查（性质判定） | 独立实测结果 | 判定 |
+| :--- | :--- | :--- | :---: |
+| 必改 1（`H02`：`fuzz.ts` 非零退出失败关闭） | `gates.ts` 解析 `deadIntroduced`（`R5b`），`factsVerdict` 在 `f.fuzz.ran && f.fuzz.code !== 0 && soundness === 0` 时推入明确返工项，不调验收线直接判返工（**根本解决**） | 复跑 `H02` 探针返回 `reworkItems` 含种子、退出码 `1` 与 `R5b = 3`；有健全性缺陷仍走 `SOUNDNESS_REDLINE` 红色熔断 | 通过 |
+| 必改 2（`H03`：`tickets.ts` 收敛只扫任务总表与状态列） | `tickets.ts` 新增 `taskTableRange`（优先 `ORCH:tasks` 锚点区块，其次 `## 2.` 小节）与 `cellsOf` 状态列定位，跳过表头/分隔行及 §4/§5/§6 历史描述（**根本解决**） | 经历超时 + `retry` + 退出码 `2` 决策 + 验收返工到达 `READY_TO_MERGE` 的全链路测试与分节 `plan.md` 用例均**零 `[WARN]`**；总表状态列真失配时仍准确报 `[WARN]` | 通过 |
+| 必改 3（`H06`：Lark 外发请求体脱敏 + 提示词无 `.git` 说明） | `redact.ts` 新增 `redactDeep`，`LarkNotifier.send` 对外发 `payload.card` 逐字符串脱敏且不碰 `msg_type / timestamp / sign`；`prompts.ts` 在第 0 步核对与正式验收提示词补入 `NO_GIT_NOTE`（**根本解决**） | 复跑 `H06` 探针：发往外网 `init.body` 中 Webhook Token 与密钥明文全部替换为 `***`，`sign` Base64 签名完好；提示词断言通过 | 通过 |
+
+### 5.2 返工终态双姿态单测、撤回变异（`M5`～`M8`）与预演合并门禁
+
+- **无 `.git` 纯导出目录双套单测裸跑（`git archive f9d51f28`）**：
+  - `node compiler/tests/tools/orchestrator_v1_test.ts`：**141 / 141 断言通过，失败 0，退出码 `0`**（耗时 18s）；
+  - `node compiler/tests/tools/preflight_hooks_tickets_test.ts`：**98 / 98 断言通过，失败 0，退出码 `0`**（耗时 78s）；
+  - 工作树自举 `node compiler/tools/preflight.ts --task T-20261121-orchestrator-v1 --base develop`：**退出码 `0`**，8 项全过（`patch_census` 合计 `S=51 F=22 T=6 R=271 W=103 K=36 G=9`）。
+- **返工撤回变异（`M5`～`M8`，在无 `.git` 导出副本逐刀注入验证，跑完销毁）**：
+  - `M5`（撤回 `gates.ts` 中 `f.fuzz.ran && f.fuzz.code !== 0` 失败关闭）：`exit=1`（`H02` 3 条断言变红）；
+  - `M6`（撤回 `notifier_lark.ts` 外发 `redactDeep`）：`exit=1`（`H06` 外发脱敏断言变红，140 过 1 败）；
+  - `M7`（撤回 `tickets.ts` `taskTableRange` 分节限制）：`exit=1`（`preflight_hooks_tickets_test.ts` 分节防误报断言变红，97 过 1 败）；
+  - `M8`（撤回 `tickets.ts` `statusCol` 状态列收敛）：`exit=1`（标题含状态词防误报等 2 条断言变红，96 过 2 败）。
+- **与最新 `develop`（`8b985556`）预演 `--no-ff` 合并门禁（按 [验收 SOP](../rules/acceptance_sop.md) §2.2 `MERGE_GATE` 标准）**：
+  - 预演合并：**零冲突**；
+  - `npm run typecheck`：**0 错误**；
+  - `node tools/docs_links.ts`：本单新增/修改文档断链 **0**（全仓既有 110 缺失未变）；
+  - `node tools/regress.ts --catalog`：**309 / 309** 一致；
+  - `node tools/regress.ts --full --with-cli`：**40 / 40 全绿** + `E16x` 语料跨工具交叉校验 **1773 条 × 6 遍（含逐条起进程）差异 0**（总耗时 203.8s）。
+
+### 5.3 最终结论
+
+**已验收**。半自动化异构 Agent 编排器 V1（单 2：`T-20261121-orchestrator-v1`）全部模块、协作规范同步与双姿态自动化单测均满足交接单与[编排系统设计 v2](../plan/agent_orchestrator_design.md) 要求，可合入 `develop`。合入后按先前约定先执行一次编排与流程工具向顶层 `tools/` 目录的归位迁移（单 2b），再用 `D209` 启动首轮真实端到端试跑。

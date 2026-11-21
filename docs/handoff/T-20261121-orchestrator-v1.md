@@ -170,3 +170,15 @@
 - **没做 / 遗留：** 与首轮相同——没做 `D209` 真实端到端试跑，也没调真实 `agy` / `claude` 与真实 Lark；V2 / V3 本体不做。验收线对 12 条自定口径全部核准，本轮没有改动。
 - **下一步：** 交 `agy-acceptance` 复核（导出副本上复跑 H02、H03、H06 探针与双姿态单测）；通过合入 `develop` 后用 `D209` 做真实端到端试跑。
 - **任务日志：** [`T-20261121-orchestrator-v1`](../log/tasks/T-20261121-orchestrator-v1.md)（“返工”一节）
+
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-11-22
+- **依据：** [独立验收报告](../tests/2026-11-21_orchestrator_v1_acceptance.md) §5，复核对象 `f9d51f28`。
+  - 3 项必改与提示词建议全部根本解决闭环，无临时补丁。
+  - 无 `.git` 纯导出目录裸跑 `orchestrator_v1_test.ts` **141 / 141 全过**、`preflight_hooks_tickets_test.ts` **98 / 98 全过**；复跑 `H02`、`H03`、`H06` 留出探针全部通过；4 组返工撤回变异（`M5`～`M8`）全部精准变红捕获；自举 `preflight.ts` 退出码 **`0`**；与最新 `develop`（`8b985556`）预演 `--no-ff` 合并零冲突且 `regress --full --with-cli` **40 / 40 全绿**（含 `E16x` 1773×6 遍零差异）、`--catalog` **309 / 309**、`typecheck` 零错、`docs_links` 断链 **0**。
+- 可以合回 `develop`。合入后按用户裁定先做工程工具向顶层 `tools/` 的目录归位迁移（单 2b），再用 `D209` 跑首轮真实端到端试跑。
