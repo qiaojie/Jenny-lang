@@ -275,6 +275,7 @@ function case3(): void {
   const bad = (name: string, rel: string, content: string, needle: string): void => {
     const t = goodBranch();
     put(rel, content);
+    G(["add", "-f", "--", rel]); // .gitignore 已忽略 .orchestrator/：强制入库，模拟有人绕过忽略规则提交运行态
     commitAll(`[claude-code] test: ${name}`, "claude-code", t);
     const r = pf(t);
     expect(`${name} → 1，输出点名 ${needle}`, r.code === 1 && checkLine(r.out, 3, "FAIL") && r.out.includes(needle), r.out);
@@ -491,6 +492,11 @@ function case9(): void {
   commitAll("[claude-code] test: 修正 plan.md", "claude-code", t);
   const fine = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
   expect("plan.md 与权威来源一致 → 没有 [WARN]", fine.code === 0 && !fine.out.includes("[WARN]"), fine.out.slice(-600));
+  // 回归（T-20261121-orchestrator-v1 发现）：只领先于基准、没有分叉的任务分支也算“未合入分支”（以前用 --no-contains，这种分支被漏掉，实施中误判成待指派）
+  const open = goodBranch({ summary: "none" });
+  const tj = JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; branches: string[] }[] };
+  const mine = tj.tickets.find((x) => x.id === open);
+  expect("领先于基准的任务分支（带 Task 尾标的实施提交、交接单无汇总）→ 实施中并列出分支，不是待指派", mine?.state === "实施中" && mine.branches.includes("scn"), JSON.stringify(mine));
 }
 
 /** H01～H03：验收报告 2026-11-21 要求补的回归断言 */
@@ -523,6 +529,7 @@ function case10(): void {
 
   t = goodBranch();
   put(".orchestrator/state/x.json", "{}\n");
+  G(["add", "-f", "--", ".orchestrator/state/x.json"]); // .gitignore 已忽略 .orchestrator/，强制入库模拟绕过
   commitAll("[claude-code] test: 误提交运行态", "claude-code", t);
   const orchSha = G(["rev-parse", "HEAD"]).trim().slice(0, 8);
   G(["rm", "-q", "-r", ".orchestrator"]);

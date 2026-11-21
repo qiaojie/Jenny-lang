@@ -1,0 +1,299 @@
+// ============================================================================
+// store —— 运行态缓存、排他锁、批次清单读取与校验、断点重建、fuzz 种子分配（设计 §2.3、§4.2、§6.1、附录 A.3 #1）
+//
+//   .orchestrator/state/<batch-id>.json   实时状态缓存：写 .tmp 后 renameSync 原子落盘；丢失后可由 git + 交接单重建
+//   .orchestrator/locks/<task-id>.lock    排他锁（PID、时间、批次、分支）
+//   .orchestrator/state/fuzz_seeds_local.json   本机已分配的 fuzz 种子（防未合入重试撞号）
+// ============================================================================
+
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { git } from "../preflight.ts";
+import { sectionsOf } from "../tickets.ts";
+import {
+  AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
+  type BatchSpec, type BatchState, type TaskRunState, type TaskState,
+} from "./types.ts";
+
+export const FUZZ_SEEDS_REL = "docs/tests/fuzz_seeds.json";
+
+export function orchDir(root: string): string {
+  return join(root, ".orchestrator");
+}
+
+export function batchDir(root: string, batchId: string): string {
+  return join(root, "docs", "orchestrator", "batches", batchId);
+}
+
+export function batchDirRel(batchId: string): string {
+  return "docs/orchestrator/batches/" + batchId;
+}
+
+function atomicWrite(path: string, text: string): void {
+  mkdirSync(join(path, ".."), { recursive: true });
+  const tmp = path + ".tmp";
+  writeFileSync(tmp, text);
+  renameSync(tmp, path);
+}
+
+// ---------------------------------------------------------------------------
+// 状态缓存
+// ---------------------------------------------------------------------------
+
+export class Store {
+  readonly root: string;
+  readonly batchId: string;
+  constructor(root: string, batchId: string) {
+    this.root = root;
+    this.batchId = batchId;
+  }
+  get statePath(): string {
+    return join(orchDir(this.root), "state", this.batchId + ".json");
+  }
+  load(): BatchState | null {
+    if (!existsSync(this.statePath)) return null;
+    try {
+      const s = JSON.parse(readFileSync(this.statePath, "utf8")) as BatchState;
+      return s.schema_version === 1 && s.batch_id === this.batchId ? s : null;
+    } catch {
+      return null;
+    }
+  }
+  save(state: BatchState, now: string): void {
+    state.updated_at = now;
+    atomicWrite(this.statePath, JSON.stringify(state, null, 2) + "\n");
+  }
+}
+
+/** 运行期写出回执 schema，备查（设计 §4.3） */
+export function writeReceiptSchema(root: string): string {
+  const p = join(orchDir(root), "schemas", "agent_receipt.schema.json");
+  atomicWrite(p, JSON.stringify(AGENT_RECEIPT_SCHEMA, null, 2) + "\n");
+  return p;
+}
+
+// ---------------------------------------------------------------------------
+// 排他锁
+// ---------------------------------------------------------------------------
+
+export interface LockInfo {
+  readonly pid: number;
+  readonly ts: string;
+  readonly batch: string;
+  readonly task: string;
+  readonly branch: string;
+}
+
+export function lockPath(root: string, taskId: string): string {
+  return join(orchDir(root), "locks", taskId + ".lock");
+}
+
+export function readLock(root: string, taskId: string): LockInfo | null {
+  const p = lockPath(root, taskId);
+  if (!existsSync(p)) return null;
+  try { return JSON.parse(readFileSync(p, "utf8")) as LockInfo; } catch { return { pid: -1, ts: "", batch: "?", task: taskId, branch: "" }; }
+}
+
+export function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; }
+}
+
+/** 锁冲突说明；null = 可以开工（没有锁，或锁是本批次留下的、持有进程已不在） */
+export function lockConflict(root: string, taskId: string, batchId: string): string | null {
+  const l = readLock(root, taskId);
+  if (l === null) return null;
+  if (l.batch !== batchId) return "任务 " + taskId + " 的排他锁属于批次 " + l.batch + "（PID " + l.pid + "，" + l.ts + "，分支 " + l.branch + "）";
+  if (l.pid !== process.pid && pidAlive(l.pid)) return "任务 " + taskId + " 的排他锁由仍在运行的进程 PID " + l.pid + " 持有（" + l.ts + "）：另一个编排器正在做这张单";
+  return null;
+}
+
+export function writeLock(root: string, taskId: string, info: Omit<LockInfo, "task">): void {
+  atomicWrite(lockPath(root, taskId), JSON.stringify({ ...info, task: taskId }, null, 2) + "\n");
+}
+
+export function removeLock(root: string, taskId: string): void {
+  rmSync(lockPath(root, taskId), { force: true });
+}
+
+// ---------------------------------------------------------------------------
+// 批次清单与静态校验
+// ---------------------------------------------------------------------------
+
+export function loadBatch(root: string, batchId: string): { spec?: BatchSpec; errors: string[] } {
+  const p = join(batchDir(root, batchId), "batch.json");
+  if (!existsSync(p)) return { errors: ["找不到 " + batchDirRel(batchId) + "/batch.json"] };
+  let raw: unknown;
+  try { raw = JSON.parse(readFileSync(p, "utf8")); } catch (e) { return { errors: ["batch.json 不是合法 JSON：" + String(e)] }; }
+  const r = validateBatchSpec(raw);
+  if (r.spec !== undefined && r.spec.batch_id !== batchId) return { errors: ["batch.json 的 batch_id（" + r.spec.batch_id + "）与目录名（" + batchId + "）不一致"] };
+  return r;
+}
+
+/** plan.md 里“§2 任务总表”的任务 ID（按行取第一个出现的任务 ID）；没有 §2 标题时取全部表格行 */
+export function planTaskIds(planText: string): string[] {
+  const lines = planText.split("\n");
+  let from = lines.findIndex((l) => /^##\s+2[.\s、]/.test(l));
+  let to = lines.length;
+  if (from < 0) from = -1;
+  else {
+    const next = lines.findIndex((l, i) => i > from && /^##\s/.test(l));
+    if (next >= 0) to = next;
+  }
+  const ids: string[] = [];
+  for (const l of lines.slice(from + 1, to)) {
+    if (!l.startsWith("|")) continue;
+    const m = /T-\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*/.exec(l);
+    if (m !== null) ids.push(m[0]);
+  }
+  return ids;
+}
+
+/** validate 子命令：batch.json 合法、plan.md 与 batch.json 任务一致、交接单都在 */
+export function validateBatchDir(root: string, batchId: string): string[] {
+  const { spec, errors } = loadBatch(root, batchId);
+  if (spec === undefined) return errors;
+  const out = [...errors];
+  const planPath = join(batchDir(root, batchId), "plan.md");
+  if (!existsSync(planPath)) out.push("找不到 " + batchDirRel(batchId) + "/plan.md");
+  else {
+    const ids = planTaskIds(readFileSync(planPath, "utf8"));
+    const dup = ids.filter((x, i) => ids.indexOf(x) !== i);
+    for (const d of new Set(dup)) out.push("plan.md 任务总表里任务 " + d + " 出现了多次");
+    const inPlan = new Set(ids);
+    const inBatch = new Set(spec.tasks.map((t) => t.id));
+    for (const id of inBatch) if (!inPlan.has(id)) out.push("batch.json 有任务 " + id + "，plan.md 任务总表里没有");
+    for (const id of inPlan) if (!inBatch.has(id)) out.push("plan.md 任务总表里有任务 " + id + "，batch.json 里没有");
+  }
+  for (const t of spec.tasks) {
+    if (t.handoff_path !== "" && !existsSync(join(root, t.handoff_path))) out.push(t.id + "：交接单 " + t.handoff_path + " 不存在（V1 要求先有交接单再启动）");
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 是否已合入基准 / 断点重建
+// ---------------------------------------------------------------------------
+
+export function branchTip(root: string, ref: string): string | null {
+  const r = git(root, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"]);
+  return r.code === 0 ? r.out.trim() : null;
+}
+
+/** 本地与 origin 上的 orch/<id> 分支（存在的） */
+export function workBranchRefs(root: string, taskId: string): { local: string | null; remote: string | null } {
+  return { local: branchTip(root, "refs/heads/orch/" + taskId), remote: branchTip(root, "refs/remotes/origin/orch/" + taskId) };
+}
+
+/** 任务是否已合入 baseRef：分支还在 → 看分支尖是否是 baseRef 的祖先；分支已清理 → 看 baseRef 上有没有带 Task: 尾标且改了交接单以外文件的提交 */
+export function isMergedIntoBase(root: string, taskId: string, baseRef: string, handoffRel: string): boolean {
+  const { local, remote } = workBranchRefs(root, taskId);
+  const tips = [local, remote].filter((x): x is string => x !== null);
+  if (tips.length > 0) return tips.every((t) => git(root, ["merge-base", "--is-ancestor", t, baseRef]).code === 0);
+  if (branchTip(root, baseRef) === null) return false;
+  const shas = git(root, ["log", baseRef, "--format=%H", "-n", "30", "--grep=^Task: " + taskId + "$"]).out.split("\n").filter((s) => s.trim() !== "");
+  for (const sha of shas) {
+    const files = git(root, ["show", "--name-only", "--format=", "--no-renames", sha]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+    if (files.some((f) => f !== handoffRel)) return true;
+  }
+  return false;
+}
+
+/** 状态缓存缺失时，从 git（baseRef / orch 分支 / 提交）与交接单重建基础状态；不重开已合入任务（设计 §2.3、附录 A.2 #4） */
+export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string, worktreesRoot: string, now: string): BatchState {
+  const state: BatchState = { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} };
+  for (const t of spec.tasks) {
+    const ts: TaskRunState = newTaskState(t.id, now);
+    const refs = workBranchRefs(root, t.id);
+    const tipRef = refs.local !== null ? "refs/heads/orch/" + t.id : refs.remote !== null ? "refs/remotes/origin/orch/" + t.id : null;
+    let to: TaskState = "PENDING";
+    let note = "从 git 与交接单重建：没有任务分支，从头开始";
+    if (isMergedIntoBase(root, t.id, baseRef, t.handoff_path)) { to = "MERGED"; note = "从 git 重建：实施提交已合入 " + baseRef; }
+    else if (tipRef !== null) {
+      ts.branch = "orch/" + t.id;
+      ts.lastCommit = (refs.local ?? refs.remote)!.slice(0, 8);
+      const wt = join(worktreesRoot, "orch-" + t.id);
+      if (existsSync(wt)) ts.worktreePath = wt;
+      const text = git(root, ["show", tipRef + ":" + t.handoff_path]).out;
+      const secs = sectionsOf(text);
+      const last = secs[secs.length - 1];
+      const verdictLine = last === undefined ? "" : (/^- \*\*结论[^\n]*$/m.exec(last.body)?.[0] ?? "");
+      if (last !== undefined && last.kind === "结论" && /不通过|未通过|退回|返工/.test(verdictLine)) { to = "IMPLEMENTING"; ts.reworkCount = 1; note = "从 git 与交接单重建：交接单末尾是退回结论，回到实施"; }
+      else if (last !== undefined && last.kind === "结论") { to = "READY_TO_MERGE"; note = "从 git 与交接单重建：交接单末尾是通过结论，分支未合入"; }
+      else if (last !== undefined) { to = "PREFLIGHT"; note = "从 git 与交接单重建：交接单已有完成情况汇总，重跑预检"; }
+      else {
+        const log = git(root, ["show", tipRef + ":docs/log/tasks/" + t.id + ".md"]);
+        to = t.step0_required && !(log.code === 0 && /json impact-predict/.test(log.out)) ? "STEP0_IMPL" : "IMPLEMENTING";
+        note = "从 git 与交接单重建：任务分支已存在、交接单无汇总";
+      }
+    }
+    ts.state = to;
+    ts.history.push({ at: now, from: null, to, note });
+    state.tasks[t.id] = ts;
+  }
+  return state;
+}
+
+// ---------------------------------------------------------------------------
+// fuzz 种子分配（单调、跳过已用、双写：本地缓存 + 工作分支文件）
+// ---------------------------------------------------------------------------
+
+interface SeedRegistry {
+  next_seed: number;
+  historical_used_seeds: number[];
+  allocations: { seed: number; task_id: string; phase: string; allocated_at: string }[];
+}
+
+function parseRegistry(text: string | null): SeedRegistry | null {
+  if (text === null) return null;
+  try {
+    const j = JSON.parse(text) as Partial<SeedRegistry>;
+    return { next_seed: j.next_seed ?? 0, historical_used_seeds: j.historical_used_seeds ?? [], allocations: j.allocations ?? [] };
+  } catch { return null; }
+}
+
+interface LocalSeeds { next_seed: number; allocated: { seed: number; task_id: string; phase: string; allocated_at: string }[] }
+
+/** 在 registryText 里推进 next_seed、追加 allocations，保持文件其余排版不变（只改这两处） */
+export function applyAllocationText(text: string, entry: { seed: number; task_id: string; phase: string; allocated_at: string }): string {
+  let out = text.replace(/("next_seed":\s*)\d+/, (_all, p1: string) => p1 + String(entry.seed + 1));
+  const m = /("allocations":\s*)\[([\s\S]*?)\]\s*\n\}/.exec(out);
+  const line = "    { \"seed\": " + entry.seed + ", \"task_id\": \"" + entry.task_id + "\", \"phase\": \"" + entry.phase + "\", \"allocated_at\": \"" + entry.allocated_at + "\" }";
+  if (m === null) throw new Error("fuzz_seeds.json 里找不到 allocations 数组");
+  const existing = m[2]!.trim();
+  const body = existing === "" ? "\n" + line + "\n  " : "\n" + existing.replace(/\s+$/, "") + ",\n" + line + "\n  ";
+  out = out.slice(0, m.index) + m[1] + "[" + body + "]\n}" + out.slice(m.index + m[0].length);
+  return out;
+}
+
+/**
+ * 分配一个新 fuzz 种子：从 next_seed 起单调递增，跳过 historical_used_seeds、已有 allocations 与本机缓存里的号。
+ * registrySources：参与去重的登记表文本（基准版本、任务 worktree 里的版本）；worktreeFile 给定时同时把分配写进该文件。
+ */
+export function allocateFuzzSeed(root: string, o: { taskId: string; phase: string; now: string; registrySources: (string | null)[]; worktreeFile?: string }): number {
+  const regs = o.registrySources.map(parseRegistry).filter((r): r is SeedRegistry => r !== null);
+  if (regs.length === 0) throw new Error("读不到 " + FUZZ_SEEDS_REL + "，无法分配 fuzz 种子");
+  const used = new Set<number>();
+  let start = 0;
+  for (const r of regs) {
+    start = Math.max(start, r.next_seed);
+    for (const s of r.historical_used_seeds) used.add(s);
+    for (const a of r.allocations) { used.add(a.seed); start = Math.max(start, a.seed + 1); }
+  }
+  const localPath = join(orchDir(root), "state", "fuzz_seeds_local.json");
+  let local: LocalSeeds = { next_seed: 0, allocated: [] };
+  if (existsSync(localPath)) { try { local = JSON.parse(readFileSync(localPath, "utf8")) as LocalSeeds; } catch { /* 当作空 */ } }
+  for (const a of local.allocated) used.add(a.seed);
+  start = Math.max(start, local.next_seed);
+  let seed = start;
+  while (used.has(seed)) seed++;
+  const entry = { seed, task_id: o.taskId, phase: o.phase, allocated_at: o.now };
+  local.allocated.push(entry);
+  local.next_seed = seed + 1;
+  atomicWrite(localPath, JSON.stringify(local, null, 2) + "\n");
+  if (o.worktreeFile !== undefined) {
+    const cur = readFileSync(o.worktreeFile, "utf8");
+    atomicWrite(o.worktreeFile, applyAllocationText(cur, entry));
+  }
+  return seed;
+}

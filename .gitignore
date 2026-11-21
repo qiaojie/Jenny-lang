@@ -17,8 +17,8 @@ __pycache__/
 .venv/
 *.pyc
 
-# Node / TypeScript
-node_modules/
+# Node / TypeScript（不带斜杠：目录和软链都忽略，编排器 worktree 里的 compiler/node_modules 是软链）
+node_modules
 
 # IDE & OS
 .vscode/*
@@ -34,3 +34,6 @@ public/
 
 docs/archive
 /tests/
+
+# Orchestrator runtime state (never commit): state cache, locks, logs, schemas
+.orchestrator/

@@ -495,13 +495,13 @@ export interface PreflightOpts {
   readonly json: string | null;
 }
 
-interface Predict {
+export interface Predict {
   expected_new_reject: string[];
   expected_new_accept: string[];
   expected_other_change: string[];
 }
 
-function parsePredict(text: string, source: string): Predict {
+export function parsePredict(text: string, source: string): Predict {
   let raw: unknown;
   try { raw = JSON.parse(text); } catch (e) { throw new Error(`预测清单（${source}）不是合法 JSON：${String(e)}`); }
   if (typeof raw !== "object" || raw === null) throw new Error(`预测清单（${source}）必须是 JSON 对象`);

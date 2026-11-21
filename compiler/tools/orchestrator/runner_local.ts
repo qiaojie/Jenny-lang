@@ -1,0 +1,306 @@
+// ============================================================================
+// runner_local —— V1 执行器：本机独立 worktree + 子进程（设计 §4.3、§4.4、§6.1）
+//
+//   · prepareWorkspace：开工前查排他锁与同任务分支（防重复开工），从最新 baseRef 建 orch/<TaskID> 分支与独立 worktree
+//   · runAgent：agy / claude 的非交互调用；解析输出信封（直接回执、structured_output、result 字符串或对象）；超时终止子进程但保留现场
+//   · 日志脱敏：写入 .orchestrator/logs/ 与返回给上层的文本，Lark Webhook Token 与 JENNY_LARK_SECRET 一律屏蔽
+//   · pushWorkBranch：分支名必须匹配 /^orch\/T-\d{8}-[a-z0-9-]+$/，不推 develop / master / release/*，不 --force
+// ============================================================================
+
+import { spawn, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { git } from "../preflight.ts";
+import { redact } from "./redact.ts";
+import { lockConflict, orchDir, removeLock, writeLock } from "./store.ts";
+import {
+  AGENT_RECEIPT_SCHEMA, WORK_BRANCH_RE, WorkspaceConflict, normalizeReceipt,
+  type AgentReceipt, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type WorkerRunner,
+} from "./types.ts";
+
+export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
+/** 验收线工具层防误操作白名单（不是安全边界，见设计 §4.3） */
+export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Write(docs/tests/*),Edit(docs/handoff/*),Edit(docs/tests/*)";
+
+// ---------------------------------------------------------------------------
+// 纯函数：分支白名单、推送参数、CLI 命令构造、输出解析
+// ---------------------------------------------------------------------------
+
+/** 工作分支白名单：只允许 orch/<TaskID>；develop / master / release/* / feat/x / 以 - 或 + 开头的“选项 / 强推写法”一律拒绝 */
+export function assertWorkBranch(branch: string): void {
+  if (!WORK_BRANCH_RE.test(branch)) {
+    throw new Error("拒绝推送分支 " + JSON.stringify(branch) + "：只允许 orch/<TaskID>（/^orch\\/T-\\d{8}-[a-z0-9-]+$/），不推 develop / master / release/*，不 --force");
+  }
+}
+
+/** 推送参数：显式 refspec，没有 --force / + 前缀 */
+export function buildPushArgs(remote: string, branch: string): string[] {
+  assertWorkBranch(branch);
+  return ["push", remote, "refs/heads/" + branch + ":refs/heads/" + branch];
+}
+
+export interface AgentInvocation {
+  readonly bin: string;
+  readonly args: string[];
+}
+
+/** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串 */
+export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "allowedTools">, binOverride?: string): AgentInvocation {
+  const schema = JSON.stringify(AGENT_RECEIPT_SCHEMA);
+  if (opts.cli === "agy") {
+    const args = ["-p", opts.prompt, "--mode", "auto", "--output-format", "json", "--json-schema", schema];
+    if (opts.model !== undefined) args.push("--model", opts.model);
+    if (opts.sessionId !== undefined) args.push("--conversation", opts.sessionId);
+    return { bin: binOverride ?? "agy", args };
+  }
+  const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS, "--permission-mode", "dontAsk"];
+  if (opts.sessionId !== undefined) args.push("--resume", opts.sessionId);
+  return { bin: binOverride ?? "claude", args };
+}
+
+/** 在 PATH 与 ~/.local/bin 里找可执行文件 */
+export function resolveBin(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const dirs = (env["PATH"] ?? "").split(delimiter).filter((d) => d !== "");
+  dirs.push(join(homedir(), ".local", "bin"));
+  for (const d of dirs) {
+    const p = join(d, name);
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+export interface ParsedAgentOutput {
+  receipt?: AgentReceipt;
+  sessionId?: string;
+  errors: string[];
+}
+
+function tryJson(s: string): unknown {
+  try { return JSON.parse(s); } catch { return undefined; }
+}
+
+/** 从整段 stdout 里取 JSON：先整体解析，失败再取最后一个以 { 开头的行 / 最外层 {…} */
+function extractJson(stdout: string): unknown {
+  const t = stdout.trim();
+  const whole = tryJson(t);
+  if (whole !== undefined) return whole;
+  const lines = t.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i]!.trimStart().startsWith("{")) { const j = tryJson(lines.slice(i).join("\n")) ?? tryJson(lines[i]!); if (j !== undefined) return j; }
+  }
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  return a >= 0 && b > a ? tryJson(t.slice(a, b + 1)) : undefined;
+}
+
+/**
+ * 解析 CLI 输出：兼容（1）直接输出 AgentReceipt；（2）--output-format json 的外层信封——
+ * structured_output（对象）、result（JSON 字符串或对象）、以及 session_id / conversation_id / sessionId 的提取。
+ */
+export function parseAgentOutput(stdout: string): ParsedAgentOutput {
+  const j = extractJson(stdout);
+  if (j === undefined || typeof j !== "object" || j === null) return { errors: ["输出里没有可解析的 JSON"] };
+  const env = j as Record<string, unknown>;
+  const sid = [env["session_id"], env["conversation_id"], env["sessionId"], env["conversationId"]].find((x) => typeof x === "string" && x !== "") as string | undefined;
+  const candidates: unknown[] = [];
+  if ("verdict" in env) candidates.push(env);
+  if (env["structured_output"] !== undefined) candidates.push(typeof env["structured_output"] === "string" ? tryJson(env["structured_output"]) : env["structured_output"]);
+  if (env["result"] !== undefined) candidates.push(typeof env["result"] === "string" ? extractJson(env["result"]) : env["result"]);
+  if (candidates.length === 0) return { ...(sid === undefined ? {} : { sessionId: sid }), errors: ["输出信封里没有回执（无 verdict / structured_output / result）"] };
+  let firstErrors: string[] = [];
+  for (const c of candidates) {
+    const n = normalizeReceipt(c);
+    if (n.receipt !== undefined) return { receipt: n.receipt, ...(sid === undefined ? {} : { sessionId: sid }), errors: [] };
+    if (firstErrors.length === 0) firstErrors = n.errors;
+  }
+  return { ...(sid === undefined ? {} : { sessionId: sid }), errors: firstErrors };
+}
+
+// ---------------------------------------------------------------------------
+// 子进程
+// ---------------------------------------------------------------------------
+
+interface Captured {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
+function capture(bin: string, args: readonly string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeoutSec: number }): Promise<Captured> {
+  return new Promise((resolve) => {
+    const child = spawn(bin, args, { cwd: o.cwd, env: o.env ?? process.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    let done = false;
+    const killGroup = (sig: NodeJS.Signals): void => { try { if (child.pid !== undefined) process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* 已退出 */ } } };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup("SIGTERM");
+      setTimeout(() => killGroup("SIGKILL"), 3000).unref();
+    }, Math.max(1, o.timeoutSec) * 1000);
+    child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+    child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
+    child.on("error", (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code: -1, stdout, stderr: stderr + String(e), timedOut });
+    });
+    child.on("close", (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code: timedOut ? 124 : (code ?? -1), stdout, stderr, timedOut });
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// LocalRunner
+// ---------------------------------------------------------------------------
+
+export interface LocalRunnerOptions {
+  /** 主控所在仓库根（.orchestrator/、git remote、主仓 node_modules 都在这里） */
+  repoRoot: string;
+  worktreesRoot?: string;
+  remote?: string;
+  /** 临时导出目录的父目录，默认 os.tmpdir() */
+  exportRoot?: string;
+  /** 附加给子进程的环境变量（覆盖 process.env；测试用来改 PATH） */
+  env?: NodeJS.ProcessEnv;
+}
+
+export class LocalRunner implements WorkerRunner {
+  readonly name: string = "local";
+  readonly repoRoot: string;
+  readonly worktreesRoot: string;
+  readonly remote: string;
+  readonly exportRoot: string;
+  readonly env: NodeJS.ProcessEnv;
+
+  constructor(o: LocalRunnerOptions) {
+    this.repoRoot = o.repoRoot;
+    this.worktreesRoot = o.worktreesRoot ?? process.env["JENNY_ORCH_WORKTREES"] ?? DEFAULT_WORKTREES_ROOT;
+    this.remote = o.remote ?? "origin";
+    this.exportRoot = o.exportRoot ?? tmpdir();
+    this.env = { ...process.env, ...(o.env ?? {}) };
+  }
+
+  /** 主仓 compiler/node_modules 软链进目录（目录里没有时）；.git/info/exclude 里登记，免得被当成未追踪文件 */
+  protected linkNodeModules(dir: string, exclude: boolean): void {
+    const src = join(this.repoRoot, "compiler", "node_modules");
+    const dst = join(dir, "compiler", "node_modules");
+    if (existsSync(src) && existsSync(join(dir, "compiler")) && !existsSync(dst)) {
+      try { symlinkSync(src, dst, "dir"); } catch { /* 并发或权限：忽略 */ }
+    }
+    if (exclude) {
+      const p = git(this.repoRoot, ["rev-parse", "--git-path", "info/exclude"]).out.trim();
+      if (p !== "") {
+        const abs = p.startsWith("/") ? p : join(this.repoRoot, p);
+        mkdirSync(join(abs, ".."), { recursive: true });
+        const cur = existsSync(abs) ? readFileSync(abs, "utf8") : "";
+        if (!cur.split("\n").includes("/compiler/node_modules")) appendFileSync(abs, (cur === "" || cur.endsWith("\n") ? "" : "\n") + "/compiler/node_modules\n");
+      }
+    }
+  }
+
+  async prepareWorkspace(taskId: string, baseRef: string, opts: { resume?: boolean; batchId?: string } = {}): Promise<PrepareResult> {
+    const root = this.repoRoot;
+    const batchId = opts.batchId ?? "";
+    const lockMsg = lockConflict(root, taskId, batchId);
+    if (lockMsg !== null) throw new WorkspaceConflict(lockMsg);
+    const branch = "orch/" + taskId;
+    const wt = join(this.worktreesRoot, "orch-" + taskId);
+    const listed = git(root, ["branch", "-a", "--list", "*" + taskId + "*"]).out.split("\n")
+      .map((l) => l.replace(/^[*+]?\s+/, "").trim()).filter((l) => l !== "" && !l.includes(" -> "));
+    const allowed = new Set([branch, "remotes/" + this.remote + "/" + branch]);
+    const foreign = listed.filter((n) => !allowed.has(n));
+    if (foreign.length > 0) throw new WorkspaceConflict("任务 " + taskId + " 已存在其他同任务分支：" + foreign.join("、") + "（防重复开工，请人工确认后处理）");
+    const haveLocal = git(root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).code === 0;
+    const haveRemote = git(root, ["rev-parse", "--verify", "--quiet", "refs/remotes/" + this.remote + "/" + branch]).code === 0;
+    if ((haveLocal || haveRemote) && opts.resume !== true) throw new WorkspaceConflict("分支 " + branch + " 已存在，但不是本编排器此前为这张单建的（防重复开工）");
+    mkdirSync(this.worktreesRoot, { recursive: true });
+    let reused = false;
+    if (existsSync(wt)) {
+      if (opts.resume !== true) throw new WorkspaceConflict("worktree 目录 " + wt + " 已存在，但不是本编排器此前为这张单建的");
+      reused = true;
+    } else if (haveLocal) {
+      const r = git(root, ["worktree", "add", wt, branch]);
+      if (r.code !== 0) throw new Error("git worktree add 失败：" + redact(r.err));
+      reused = true;
+    } else if (haveRemote) {
+      const r = git(root, ["worktree", "add", "-b", branch, wt, this.remote + "/" + branch]);
+      if (r.code !== 0) throw new Error("git worktree add 失败：" + redact(r.err));
+      reused = true;
+    } else {
+      const r = git(root, ["worktree", "add", "-b", branch, wt, baseRef]);
+      if (r.code !== 0) throw new Error("git worktree add 失败：" + redact(r.err));
+    }
+    this.linkNodeModules(wt, true);
+    writeLock(root, taskId, { pid: process.pid, ts: new Date().toISOString(), batch: batchId, branch });
+    return { worktreePath: wt, branch, reused };
+  }
+
+  async runCommand(cwd: string, cmd: string, timeoutSec: number): Promise<CommandResult> {
+    const r = await capture("bash", ["-lc", cmd], { cwd, env: this.env, timeoutSec });
+    return { code: r.code, stdout: redact(r.stdout), stderr: redact(r.stderr + (r.timedOut ? "\n[超时 " + timeoutSec + " 秒，已终止]" : "")) };
+  }
+
+  async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+    const tag = opts.tag;
+    const logDir = join(orchDir(this.repoRoot), "logs", tag?.batchId ?? "_untagged", tag?.taskId ?? "_untagged");
+    mkdirSync(logDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const base = join(logDir, stamp + "_" + (tag?.stage ?? "RUN") + "_" + opts.cli);
+    const rawLogPath = base + ".stdout.log";
+    const bin = resolveBin(opts.cli, this.env);
+    if (bin === null) {
+      writeFileSync(rawLogPath, "");
+      return { code: 127, rawLogPath, error: "找不到命令 " + opts.cli + "（PATH 与 ~/.local/bin 里都没有）" };
+    }
+    const inv = buildAgentInvocation(opts, bin);
+    const r = await capture(inv.bin, inv.args, { cwd: opts.cwd, env: this.env, timeoutSec: opts.timeoutSec });
+    writeFileSync(rawLogPath, redact(r.stdout));
+    writeFileSync(base + ".stderr.log", redact(r.stderr));
+    const parsed = parseAgentOutput(r.stdout);
+    if (parsed.receipt !== undefined) writeFileSync(base + ".receipt.json", redact(JSON.stringify(parsed.receipt, null, 2)) + "\n");
+    const res: RunAgentResult = { code: r.code, rawLogPath };
+    if (parsed.sessionId !== undefined) res.sessionId = parsed.sessionId;
+    else if (opts.sessionId !== undefined) res.sessionId = opts.sessionId;
+    if (r.timedOut) { res.timedOut = true; res.error = "超过 " + opts.timeoutSec + " 秒被终止；worktree、日志与会话已保留"; return res; }
+    if (parsed.receipt !== undefined) res.receipt = parsed.receipt;
+    else res.error = r.code !== 0 ? "进程退出码 " + r.code + "；" + parsed.errors.join("；") : "回执无效：" + parsed.errors.join("；");
+    return res;
+  }
+
+  async exportArchive(cwd: string, commit: string): Promise<string> {
+    const dir = mkdtempSync(join(this.exportRoot, "jenny_orch_export_"));
+    const r = spawnSync("bash", ["-c", 'git -C "$0" archive "$1" | tar -x -C "$2"', cwd, commit, dir], { encoding: "utf8" });
+    if (r.status !== 0) {
+      rmSync(dir, { recursive: true, force: true });
+      throw new Error("git archive " + commit + " 失败：" + redact(r.stderr ?? ""));
+    }
+    this.linkNodeModules(dir, false);
+    return dir;
+  }
+
+  async pushWorkBranch(cwd: string, branch: string): Promise<void> {
+    const args = buildPushArgs(this.remote, branch);
+    const r = git(cwd, args);
+    if (r.code !== 0) throw new Error("推送 " + branch + " 失败（不 --force）：" + redact(r.err.trim()));
+  }
+
+  async cleanupWorkspace(worktreePath: string, branch: string): Promise<void> {
+    assertWorkBranch(branch);
+    const rm = git(this.repoRoot, ["worktree", "remove", "--force", worktreePath]);
+    if (rm.code !== 0) {
+      rmSync(worktreePath, { recursive: true, force: true });
+      git(this.repoRoot, ["worktree", "prune"]);
+    }
+    git(this.repoRoot, ["branch", "-D", branch]);
+    removeLock(this.repoRoot, branch.slice("orch/".length));
+  }
+}

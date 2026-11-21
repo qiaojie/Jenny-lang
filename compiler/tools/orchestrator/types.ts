@@ -1,0 +1,506 @@
+// ============================================================================
+// types —— 编排器 V1 的核心契约（设计 §4.1～§4.4）
+//
+// BatchSpec / TaskSpec：批次清单（batch.json）；TaskRunState / BatchState：运行态缓存（.orchestrator/state/<batch>.json，可由 git + 交接单重建）；
+// AgentReceipt：异构 CLI 统一结构化回执；WorkerRunner：执行器抽象（V1 LocalRunner，V3 SshRunner 零重写接入）。
+// 零第三方依赖；严格兼容 erasableSyntaxOnly（不用 enum / 参数属性）。
+// ============================================================================
+
+// ---------------------------------------------------------------------------
+// 状态机
+// ---------------------------------------------------------------------------
+
+/** 设计 §4.2 的 9 个流转态 + 终态 / 挂起态 */
+export const FLOW_STATES = [
+  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE",
+] as const;
+export const TASK_STATES = [...FLOW_STATES, "MERGED", "BLOCKED_HUMAN", "ABORTED"] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+
+export const GATE_TYPES = [
+  "SPEC_RULING", "SCOPE_CHANGE", "UNEXPECTED_IMPACT", "REWORK_LIMIT", "SOUNDNESS_REDLINE", "MERGE_APPROVAL", "RUNTIME_ERROR",
+] as const;
+export type GateType = (typeof GATE_TYPES)[number];
+
+/** 🔴 熔断卡（异常 / 红线）；其余为 🟠 决策卡 */
+export const RED_GATES: readonly GateType[] = ["REWORK_LIMIT", "SOUNDNESS_REDLINE", "RUNTIME_ERROR"];
+
+export const VERDICTS = ["PASS", "PASS_WITH_NOTES", "MINOR_FIX", "REWORK", "NEED_HUMAN"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+// ---------------------------------------------------------------------------
+// 批次清单（设计 §4.1）
+// ---------------------------------------------------------------------------
+
+export interface BatchDefaults {
+  impl_cli: "agy";
+  impl_agent_id: string;
+  impl_model?: string;
+  accept_cli: "claude";
+  accept_agent_id: "claude-acceptance";
+  max_preflight_retries: number;
+  max_auto_rework: number;
+  impl_timeout_sec: number;
+  accept_timeout_sec: number;
+}
+
+export interface TaskSpec {
+  id: string;
+  title: string;
+  /** V1 必填：须先由验收线起草并经用户确认交接单再启动（守铁律 8） */
+  handoff_path: string;
+  step0_required: boolean;
+  depends_on: string[];
+  probes_script?: string;
+  worker?: string;
+  override?: Partial<BatchDefaults>;
+}
+
+export interface BatchSpec {
+  batch_id: string;
+  base_branch: string;
+  mode: "serial";
+  auto_push_work_branch: true;
+  /** 类型层与运行时校验双重锁死为 false：develop 合并与推送永远由用户执行 */
+  auto_merge_develop: false;
+  auto_push_develop: false;
+  defaults: BatchDefaults;
+  tasks: TaskSpec[];
+}
+
+export const DEFAULT_DEFAULTS: BatchDefaults = {
+  impl_cli: "agy",
+  impl_agent_id: "agy-code",
+  accept_cli: "claude",
+  accept_agent_id: "claude-acceptance",
+  max_preflight_retries: 2,
+  max_auto_rework: 1,
+  impl_timeout_sec: 1800,
+  accept_timeout_sec: 1500,
+};
+
+export const TASK_ID_RE = /^T-\d{8}-[a-z0-9-]+$/;
+export const BATCH_ID_RE = /^B-\d{8}-[a-z0-9-]+$/;
+/** 只允许推送的工作分支（设计 §6.1 第 2 条） */
+export const WORK_BRANCH_RE = /^orch\/T-\d{8}-[a-z0-9-]+$/;
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+
+/**
+ * 校验并规整 batch.json 的内容。返回 errors（空 = 通过）与补全默认值后的 spec。
+ * 运行时锁：auto_merge_develop / auto_push_develop 必须恒为 false，auto_push_work_branch 必须为 true，mode 必须是 serial。
+ * 依赖：必须引用批内存在的任务、无环，且在清单里排在被依赖任务之后（V1 严格串行，按清单顺序执行）。
+ */
+export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: BatchSpec } {
+  const errors: string[] = [];
+  if (!isObj(raw)) return { errors: ["batch.json 必须是 JSON 对象"] };
+  const batchId = raw["batch_id"];
+  if (typeof batchId !== "string" || !BATCH_ID_RE.test(batchId)) errors.push("batch_id 必须形如 B-YYYYMMDD-短名，实得 " + JSON.stringify(batchId));
+  const base = raw["base_branch"] ?? "origin/develop";
+  if (typeof base !== "string" || base === "") errors.push("base_branch 必须是非空字符串");
+  if ((raw["mode"] ?? "serial") !== "serial") errors.push("mode V1 只能是 serial");
+  if ((raw["auto_push_work_branch"] ?? true) !== true) errors.push("auto_push_work_branch 必须为 true（只推 orch/<TaskID> 工作分支）");
+  if (raw["auto_merge_develop"] !== false) errors.push("auto_merge_develop 必须显式为 false：develop 的合并永远由用户执行");
+  if (raw["auto_push_develop"] !== false) errors.push("auto_push_develop 必须显式为 false：develop / master 的推送永远由用户执行");
+  const dIn = raw["defaults"] ?? {};
+  const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
+  if (!isObj(dIn)) errors.push("defaults 必须是对象");
+  else {
+    for (const k of ["max_preflight_retries", "max_auto_rework", "impl_timeout_sec", "accept_timeout_sec"] as const) {
+      const v = dIn[k];
+      if (v === undefined) continue;
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0) errors.push("defaults." + k + " 必须是非负数字");
+      else defaults[k] = v;
+    }
+    if (dIn["impl_agent_id"] !== undefined) {
+      if (typeof dIn["impl_agent_id"] !== "string" || dIn["impl_agent_id"] === "") errors.push("defaults.impl_agent_id 必须是字符串");
+      else defaults.impl_agent_id = dIn["impl_agent_id"];
+    }
+    if (typeof dIn["impl_model"] === "string") defaults.impl_model = dIn["impl_model"];
+    if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
+    if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
+  }
+  const tasksIn = raw["tasks"];
+  const tasks: TaskSpec[] = [];
+  if (!Array.isArray(tasksIn) || tasksIn.length === 0) errors.push("tasks 必须是非空数组");
+  else {
+    const seen = new Set<string>();
+    tasksIn.forEach((t, i) => {
+      if (!isObj(t)) { errors.push("tasks[" + i + "] 必须是对象"); return; }
+      const id = t["id"];
+      if (typeof id !== "string" || !TASK_ID_RE.test(id)) { errors.push("tasks[" + i + "].id 必须是任务 ID（T-YYYYMMDD-短名），实得 " + JSON.stringify(id)); return; }
+      if (seen.has(id)) errors.push("任务 ID 重复：" + id);
+      seen.add(id);
+      const hp = t["handoff_path"];
+      if (typeof hp !== "string" || hp === "") errors.push(id + "：handoff_path 必填（V1 要求先有交接单再启动）");
+      const deps = t["depends_on"] ?? [];
+      if (!Array.isArray(deps) || !deps.every((d) => typeof d === "string")) errors.push(id + "：depends_on 必须是任务 ID 数组");
+      const spec: TaskSpec = {
+        id,
+        title: typeof t["title"] === "string" ? t["title"] : id,
+        handoff_path: typeof hp === "string" ? hp : "",
+        step0_required: t["step0_required"] === true,
+        depends_on: Array.isArray(deps) ? (deps as string[]) : [],
+      };
+      if (typeof t["probes_script"] === "string") spec.probes_script = t["probes_script"];
+      if (typeof t["worker"] === "string") spec.worker = t["worker"];
+      if (isObj(t["override"])) spec.override = t["override"] as Partial<BatchDefaults>;
+      tasks.push(spec);
+    });
+    const index = new Map(tasks.map((t, i) => [t.id, i]));
+    for (const t of tasks) {
+      for (const d of t.depends_on) {
+        if (!index.has(d)) errors.push(t.id + "：depends_on 引用了批内不存在的任务 " + d);
+        else if (d === t.id) errors.push(t.id + "：依赖了自己");
+        else if (index.get(d)! > index.get(t.id)!) errors.push(t.id + "：依赖的 " + d + " 排在它后面（V1 串行，须按依赖序排列）");
+      }
+    }
+    // 依赖环（含跨序引用造成的环）
+    const color = new Map<string, number>();
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const visit = (id: string, path: string[]): void => {
+      const c = color.get(id) ?? 0;
+      if (c === 2) return;
+      if (c === 1) { errors.push("依赖环：" + [...path.slice(path.indexOf(id)), id].join(" → ")); return; }
+      color.set(id, 1);
+      for (const d of byId.get(id)?.depends_on ?? []) if (byId.has(d)) visit(d, [...path, id]);
+      color.set(id, 2);
+    };
+    for (const t of tasks) visit(t.id, []);
+  }
+  if (errors.length > 0) return { errors };
+  const spec: BatchSpec = {
+    batch_id: batchId as string,
+    base_branch: base as string,
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults,
+    tasks,
+  };
+  return { errors, spec };
+}
+
+/** 任务的生效参数：defaults 被 override 逐项覆盖 */
+export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefaults {
+  return { ...spec.defaults, ...(task.override ?? {}) };
+}
+
+// ---------------------------------------------------------------------------
+// 运行态
+// ---------------------------------------------------------------------------
+
+export interface StepRecord {
+  readonly at: string;
+  readonly commit?: string;
+  readonly note?: string;
+}
+
+export interface HistoryEntry {
+  readonly at: string;
+  readonly from: TaskState | null;
+  readonly to: TaskState;
+  readonly note: string;
+}
+
+export interface DecisionOption {
+  key: string;
+  label: string;
+  pros_cons: string;
+  /** resume 续跑（默认）；hold 只记录、保持暂停；abort 终止任务 */
+  action?: "resume" | "hold" | "abort";
+}
+
+export interface DecisionRecord {
+  readonly choice: string;
+  readonly note: string;
+  readonly actor: string;
+  readonly at: string;
+  readonly action: "resume" | "hold" | "abort";
+}
+
+export interface BlockInfo {
+  gate_type: GateType;
+  red: boolean;
+  title: string;
+  background: string;
+  evidence: string;
+  options: DecisionOption[];
+  /** 恢复时回到的状态 */
+  resume: TaskState;
+  /** 决策单序号 k（decisions/<TaskID>_Q<k>.md） */
+  question: number;
+  /** 决策单相对路径（相对其所在根：任务 worktree，或 .orchestrator/pending 兜底） */
+  decisionFile: string;
+  decision?: DecisionRecord;
+}
+
+export interface IssueRecord {
+  readonly at: string;
+  readonly stage: TaskState;
+  readonly kind: string;
+  readonly text: string;
+}
+
+export interface DecisionLogEntry {
+  readonly question: number;
+  readonly gate_type: GateType;
+  readonly title: string;
+  readonly file: string;
+  status: "待拍板" | "已拍板";
+  choice?: string;
+  note?: string;
+}
+
+export interface TaskRunState {
+  id: string;
+  state: TaskState;
+  branch: string | null;
+  worktreePath: string | null;
+  lastCommit: string | null;
+  reworkCount: number;
+  preflightRetries: number;
+  step0Fixes: number;
+  implSessionId?: string;
+  reviewSessionId?: string;
+  acceptSessionId?: string;
+  /** 下次实施调用要带的补充（返工清单、预检失败尾部、用户决策说明） */
+  pendingNotes: string[];
+  block: BlockInfo | null;
+  steps: Record<string, StepRecord>;
+  history: HistoryEntry[];
+  /** 主控实测的事实（门禁摘要、种子等），写进 runs/ 与 plan.md */
+  measurements: Record<string, string>;
+  issues: IssueRecord[];
+  decisionLog: DecisionLogEntry[];
+  unexpected: string[];
+  fuzzSeed?: number;
+  startedAt?: string;
+  updatedAt: string;
+}
+
+export interface BatchState {
+  schema_version: 1;
+  batch_id: string;
+  updated_at: string;
+  tasks: Record<string, TaskRunState>;
+}
+
+export function newTaskState(id: string, now: string): TaskRunState {
+  return {
+    id, state: "PENDING", branch: null, worktreePath: null, lastCommit: null,
+    reworkCount: 0, preflightRetries: 0, step0Fixes: 0, pendingNotes: [], block: null,
+    steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [], updatedAt: now,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 结构化回执（设计 §4.3）
+// ---------------------------------------------------------------------------
+
+export interface HumanGate {
+  gate_type: GateType;
+  background: string;
+  evidence: string;
+  options: { key: string; label: string; pros_cons: string }[];
+}
+
+export interface AgentReceipt {
+  verdict: Verdict;
+  commit: string | null;
+  summary: string;
+  step0_notes?: string[];
+  metrics?: {
+    regress?: string;
+    fuzz_seed?: number;
+    soundness_defects?: number;
+    impact_scan_unexpected?: number;
+  };
+  unexpected_notes: string[];
+  rework_items?: string[];
+  human_gate?: HumanGate;
+}
+
+/** 传给 agy / claude 的 --json-schema（两端都传内联 JSON 字符串；同时落盘 .orchestrator/schemas/agent_receipt.schema.json 备查） */
+export const AGENT_RECEIPT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["verdict", "commit", "summary", "unexpected_notes"],
+  properties: {
+    verdict: { type: "string", enum: [...VERDICTS] },
+    commit: { type: ["string", "null"] },
+    summary: { type: "string" },
+    step0_notes: { type: "array", items: { type: "string" } },
+    metrics: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        regress: { type: "string" },
+        fuzz_seed: { type: "number" },
+        soundness_defects: { type: "number" },
+        impact_scan_unexpected: { type: "number" },
+      },
+    },
+    unexpected_notes: { type: "array", items: { type: "string" } },
+    rework_items: { type: "array", items: { type: "string" } },
+    human_gate: {
+      type: "object",
+      additionalProperties: false,
+      required: ["gate_type", "background", "evidence", "options"],
+      properties: {
+        gate_type: { type: "string", enum: [...GATE_TYPES] },
+        background: { type: "string" },
+        evidence: { type: "string" },
+        options: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["key", "label", "pros_cons"],
+            properties: { key: { type: "string" }, label: { type: "string" }, pros_cons: { type: "string" } },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+const isStrArr = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === "string");
+
+/** 校验并规整一个候选回执；errors 非空即非法（编排器一律转 BLOCKED_HUMAN / RUNTIME_ERROR） */
+export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: string[] } {
+  const errors: string[] = [];
+  if (!isObj(x)) return { errors: ["回执不是 JSON 对象"] };
+  const verdict = x["verdict"];
+  if (typeof verdict !== "string" || !(VERDICTS as readonly string[]).includes(verdict)) errors.push("verdict 非法：" + JSON.stringify(verdict) + "，须为 " + VERDICTS.join(" / "));
+  if (typeof x["summary"] !== "string") errors.push("summary 必须是字符串");
+  const commit = x["commit"] ?? null;
+  if (commit !== null && typeof commit !== "string") errors.push("commit 必须是字符串或 null");
+  const notes = x["unexpected_notes"] ?? [];
+  if (!isStrArr(notes)) errors.push("unexpected_notes 必须是字符串数组");
+  for (const k of ["step0_notes", "rework_items"] as const) {
+    if (x[k] !== undefined && !isStrArr(x[k])) errors.push(k + " 必须是字符串数组");
+  }
+  const m = x["metrics"];
+  if (m !== undefined) {
+    if (!isObj(m)) errors.push("metrics 必须是对象");
+    else {
+      if (m["regress"] !== undefined && typeof m["regress"] !== "string") errors.push("metrics.regress 必须是字符串");
+      for (const k of ["fuzz_seed", "soundness_defects", "impact_scan_unexpected"]) {
+        if (m[k] !== undefined && (typeof m[k] !== "number" || !Number.isFinite(m[k]))) errors.push("metrics." + k + " 必须是数字");
+      }
+    }
+  }
+  let humanGate: HumanGate | undefined;
+  if (verdict === "NEED_HUMAN" || x["human_gate"] !== undefined) {
+    const g = x["human_gate"];
+    if (!isObj(g)) { if (verdict === "NEED_HUMAN") errors.push("verdict 为 NEED_HUMAN 时 human_gate 必填"); }
+    else {
+      const gt = g["gate_type"];
+      const opts = g["options"];
+      if (typeof gt !== "string" || !(GATE_TYPES as readonly string[]).includes(gt)) errors.push("human_gate.gate_type 非法：" + JSON.stringify(gt));
+      if (typeof g["background"] !== "string" || typeof g["evidence"] !== "string") errors.push("human_gate.background / evidence 必须是字符串");
+      if (!Array.isArray(opts) || opts.length === 0 || !opts.every((o) => isObj(o) && typeof o["key"] === "string" && typeof o["label"] === "string" && typeof o["pros_cons"] === "string")) {
+        errors.push("human_gate.options 必须是非空数组，每项含 key / label / pros_cons");
+      } else if (errors.length === 0) {
+        humanGate = { gate_type: gt as GateType, background: g["background"] as string, evidence: g["evidence"] as string, options: opts as HumanGate["options"] };
+      }
+    }
+  }
+  if (errors.length > 0) return { errors };
+  const receipt: AgentReceipt = { verdict: verdict as Verdict, commit: commit as string | null, summary: x["summary"] as string, unexpected_notes: notes as string[] };
+  if (x["step0_notes"] !== undefined) receipt.step0_notes = x["step0_notes"] as string[];
+  if (x["rework_items"] !== undefined) receipt.rework_items = x["rework_items"] as string[];
+  if (m !== undefined) receipt.metrics = m as NonNullable<AgentReceipt["metrics"]>;
+  if (humanGate !== undefined) receipt.human_gate = humanGate;
+  return { receipt, errors };
+}
+
+// ---------------------------------------------------------------------------
+// WorkerRunner（设计 §4.4）
+// ---------------------------------------------------------------------------
+
+export type AgentCli = "agy" | "claude";
+
+export interface RunAgentOpts {
+  cli: AgentCli;
+  cwd: string;
+  prompt: string;
+  /** 回执 schema 文件路径（备查；调用时仍传内联 JSON 字符串） */
+  schemaPath: string;
+  sessionId?: string;
+  model?: string;
+  allowedTools?: string;
+  timeoutSec: number;
+  /** 日志归属：批次、任务与阶段（LocalRunner 据此建 .orchestrator/logs/<batch>/<task>/） */
+  tag?: { batchId: string; taskId: string; stage: TaskState };
+}
+
+export interface RunAgentResult {
+  code: number;
+  sessionId?: string;
+  receipt?: AgentReceipt;
+  rawLogPath: string;
+  /** 超时被终止：现场（worktree、日志、sessionId）保留 */
+  timedOut?: boolean;
+  /** 回执解析 / 校验失败或进程异常的说明 */
+  error?: string;
+}
+
+export interface CommandResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface PrepareResult {
+  worktreePath: string;
+  branch: string;
+  /** 复用了本编排器此前建好的 worktree / 分支（断点续跑） */
+  reused: boolean;
+}
+
+export interface WorkerRunner {
+  readonly name: string;
+  /** resume=true：state 里已有本任务分支记录，允许复用同名分支；否则同任务已有其他分支 / 活跃锁即抛 WorkspaceConflict */
+  prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }): Promise<PrepareResult>;
+  runCommand(cwd: string, cmd: string, timeoutSec: number): Promise<CommandResult>;
+  runAgent(opts: RunAgentOpts): Promise<RunAgentResult>;
+  /** 导出只读验收副本，返回临时目录路径 */
+  exportArchive(cwd: string, commit: string): Promise<string>;
+  /** 校验白名单 /^orch\/T-/ 后推到 origin；不推 develop / master / release/*，不 --force */
+  pushWorkBranch(cwd: string, branch: string): Promise<void>;
+  cleanupWorkspace(worktreePath: string, branch: string): Promise<void>;
+}
+
+/** 同任务已有其他分支 / 活跃锁：转 BLOCKED_HUMAN，防重复开工 */
+export class WorkspaceConflict extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkspaceConflict";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 通知
+// ---------------------------------------------------------------------------
+
+export interface LarkCard {
+  msg_type: "interactive";
+  card: Record<string, unknown>;
+  timestamp?: string;
+  sign?: string;
+}
+
+export interface LarkMessage {
+  /** 用哪个 Agent 的 webhook 发（协作规范 Agent 表 lark-webhook 列） */
+  agentId: string;
+  kind: "decision" | "meltdown" | "done";
+  taskId: string;
+  payload: LarkCard;
+}
+
+export interface Notifier {
+  send(msg: LarkMessage): Promise<{ ok: boolean; error?: string }>;
+}

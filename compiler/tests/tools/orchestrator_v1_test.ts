@@ -1,0 +1,895 @@
+// ============================================================================
+// orchestrator_v1_test —— 编排器 V1 的自动化 Mock 单测（T-20261121-orchestrator-v1，设计 §6.2 第 2 条）
+//
+// 用法：node compiler/tests/tools/orchestrator_v1_test.ts
+//   · 在 os.tmpdir() 下建本地 bare origin + 工作仓 + “用户”克隆，模拟完整 git 远端与分支流转；
+//     MockRunner 继承 LocalRunner（prepareWorkspace / exportArchive / pushWorkBranch / cleanupWorkspace 全是真 git），
+//     只替换 runAgent（脚本化的 agy / claude）与 preflight、regress、patch_census、impact_scan、fuzz 这类门禁命令；
+//     Lark 用内存收集器，不发任何外网请求；跑完自动清理（JENNY_ORCH_KEEP=1 保留，便于排错）。
+//   · 被测的是“当前源码树里”的编排器代码；源码树按脚本位置定位，所以在 git 仓内与 git archive 的无 .git 导出目录里都能裸跑。
+//
+// 十组用例（对应交接单“自动化 Mock 单测”）：
+//   1 validate 静态校验   2 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单   3 断点重启与状态缓存重建
+//   4 超时保留现场与 retry（含 LocalRunner 真调 fake CLI）   5 PREFLIGHT 退出码 2 决策门与 decide 闭环、机械失败重试上限
+//   6 返工上限与健全性零容忍熔断、回执非法熔断   7 MERGE_GATE 预演合并冲突熔断   8 plan_sync 与 tickets.ts 零偏差
+//   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { git } from "../../tools/preflight.ts";
+import { main as cli } from "../../tools/orchestrator.ts";
+import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff } from "../../tools/orchestrator/notifier_lark.ts";
+import { parseDecisionDoc, renderDecisionDoc } from "../../tools/orchestrator/plan_sync.ts";
+import { redact } from "../../tools/orchestrator/redact.ts";
+import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../../tools/orchestrator/runner_local.ts";
+import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../../tools/orchestrator/state_machine.ts";
+import { allocateFuzzSeed, applyAllocationText, validateBatchDir } from "../../tools/orchestrator/store.ts";
+import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../../tools/orchestrator/types.ts";
+
+// ---------------------------------------------------------------------------
+// 断言
+// ---------------------------------------------------------------------------
+
+let passed = 0;
+const failures: string[] = [];
+
+function expect(name: string, ok: boolean, detail = ""): void {
+  if (ok) { passed++; console.log("  ok    " + name); return; }
+  failures.push(name);
+  console.log("  FAIL  " + name + (detail === "" ? "" : "\n        " + detail.slice(-1200).split("\n").join("\n        ")));
+}
+
+const byScript = resolve(import.meta.dirname, "../../..");
+const srcRoot = existsSync(join(byScript, "compiler/src/jenny.ts")) ? byScript : null;
+if (srcRoot === null) { console.error("找不到源码树：脚本不在 compiler/tests/tools/ 下"); process.exit(1); }
+const TICKETS = join(srcRoot, "compiler/tools/tickets.ts");
+const tmp = mkdtempSync(join(tmpdir(), "jenny_orch_test_"));
+// 本测试里编排器建的临时目录（导出副本、预演合并副本）都落在私有 TMPDIR 下，既不污染系统临时目录，也便于“用完即清”的断言（并行跑多份测试互不干扰）
+const privTmp = join(tmp, "tmpdir");
+mkdirSync(privTmp, { recursive: true });
+process.env["TMPDIR"] = privTmp;
+
+// ---------------------------------------------------------------------------
+// git 小工具（只在临时仓库里用）
+// ---------------------------------------------------------------------------
+
+const ID = ["-c", "user.name=pht", "-c", "user.email=pht@example.invalid"];
+function G(cwd: string, args: readonly string[]): string {
+  const r = spawnSync("git", [...ID, ...args], { cwd, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error("git " + args.join(" ") + "（" + cwd + "）失败：" + (r.stderr ?? ""));
+  return r.stdout ?? "";
+}
+const put = (root: string, rel: string, text: string): void => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
+const get = (root: string, rel: string): string => readFileSync(join(root, rel), "utf8");
+
+function commitIn(cwd: string, agent: string, task: string, subject: string): string {
+  G(cwd, ["add", "-A"]);
+  G(cwd, ["commit", "-q", "--no-verify", "-m", "[" + agent + "] " + subject + "\n\nAgent: " + agent + "\nTask: " + task + "\nCo-Authored-By: Mock <mock@example.invalid>\n"]);
+  return G(cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+}
+
+// ---------------------------------------------------------------------------
+// MockRunner：真 git，假 agent、假门禁命令
+// ---------------------------------------------------------------------------
+
+interface QueueItem {
+  receipt?: Partial<AgentReceipt>;
+  /** 模拟 CLI 超时 */
+  timedOut?: boolean;
+  /** 模拟输出不是合法回执 */
+  invalid?: boolean;
+  sessionId?: string;
+  /** 验收线：不写交接单结论（测主控补写） */
+  noConclusion?: boolean;
+  /** 验收线：在导出副本里越界改 compiler/ */
+  violate?: boolean;
+  /** 实施线：不产生提交（测“回执与 git 事实不符”） */
+  noCommit?: boolean;
+  /** 在返回回执之前执行（如模拟用户在这期间推进 develop） */
+  before?: () => void;
+}
+
+interface CmdItem { code: number; stdout: string; stderr?: string }
+
+interface Scn {
+  queues: Partial<Record<TaskState, QueueItem[]>>;
+  step0Verdict: AgentReceipt["verdict"];
+  preflight: CmdItem[];
+  regress: CmdItem[];
+  fuzz: CmdItem[];
+  mergeGate: CmdItem[];
+  /** 这些任务的实施改动落在 compiler/src/ 下（触发 patch_census / impact_scan / fuzz） */
+  touchSrc: Set<string>;
+  /** 实施线写 lib/shared.txt（制造合并冲突用） */
+  shared: boolean;
+  onAgent?: (stage: TaskState, task: string) => void;
+}
+
+interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string }
+
+const OK_PREFLIGHT: CmdItem = { code: 0, stdout: "preflight 结果：全部通过\n" };
+const green = (n = 40): CmdItem => ({ code: 0, stdout: n + " / " + n + " 项通过；总耗时 1.0 秒。\n" });
+
+class MockRunner extends LocalRunner {
+  readonly calls: Call[] = [];
+  readonly cmds: string[] = [];
+  readonly scn: Scn;
+  private impl = 0;
+  constructor(o: ConstructorParameters<typeof LocalRunner>[0], scn: Scn) {
+    super(o);
+    this.scn = scn;
+  }
+
+  override async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+    const tag = opts.tag!;
+    this.calls.push({ stage: tag.stage, task: tag.taskId, cli: opts.cli, sessionId: opts.sessionId, cwd: opts.cwd, prompt: opts.prompt });
+    this.scn.onAgent?.(tag.stage, tag.taskId);
+    const q = this.scn.queues[tag.stage]?.shift() ?? {};
+    q.before?.();
+    const logDir = join(this.repoRoot, ".orchestrator", "logs", tag.batchId, tag.taskId);
+    mkdirSync(logDir, { recursive: true });
+    const rawLogPath = join(logDir, "mock_" + tag.stage + "_" + this.calls.length + ".stdout.log");
+    writeFileSync(rawLogPath, "mock agent 日志 " + tag.stage + "\n");
+    const field = tag.stage === "IMPLEMENTING" || tag.stage === "STEP0_IMPL" ? "impl" : tag.stage === "STEP0_REVIEW" ? "review" : "accept";
+    const sessionId = q.sessionId ?? opts.sessionId ?? "sess-" + field + "-1";
+    if (q.timedOut === true) return { code: 124, timedOut: true, sessionId, rawLogPath, error: "模拟超时" };
+    if (q.invalid === true) return { code: 0, rawLogPath, error: "回执无效：模拟非法 JSON（verdict 缺失）" };
+    const task = tag.taskId;
+    const short = task.replace(/^T-\d{8}-/, "");
+    let commit: string | null = null;
+    const handoffRel = "docs/handoff/" + task + ".md";
+    if (tag.stage === "STEP0_IMPL") {
+      put(opts.cwd, "docs/log/tasks/" + task + ".md", "# " + task + "\n\n设计卡：模拟（第 " + this.calls.length + " 次调用）。\n\n" + "\x60\x60\x60json impact-predict\n{\"expected_new_reject\":[],\"expected_new_accept\":[],\"expected_other_change\":[]}\n\x60\x60\x60\n");
+      commit = commitIn(opts.cwd, "agy-code", task, "docs(log): 第 0 步设计卡");
+    } else if (tag.stage === "IMPLEMENTING") {
+      this.impl++;
+      if (q.noCommit !== true) {
+        const rel = this.scn.touchSrc.has(task) ? "compiler/src/zz_" + short + ".txt" : "lib/" + short + ".txt";
+        put(opts.cwd, rel, "实现 " + this.impl + "\n");
+        if (this.scn.shared) put(opts.cwd, "lib/shared.txt", "task version " + task + "\n");
+        put(opts.cwd, "docs/log/tasks/" + task + ".md", "# " + task + "\n\n做了什么（第 " + this.impl + " 次）。\n\n无需更新台账。\n");
+        const hand = get(opts.cwd, handoffRel);
+        const again = /^## 完成情况汇总/m.test(hand);
+        put(opts.cwd, handoffRel, hand.replace(/\s+$/, "") + "\n\n" + (again ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "\n\n- **状态：** 🔎 自检通过，待独立验收\n");
+        commit = commitIn(opts.cwd, "agy-code", task, "feat(mock): 实现 " + short + " 第 " + this.impl + " 次");
+      }
+    } else if (tag.stage === "ACCEPTING") {
+      put(opts.cwd, "docs/tests/2026-11-21_" + short.replace(/-/g, "_") + "_acceptance.md", "# 验收报告 " + task + "\n\n模拟验收。\n");
+      if (q.noConclusion !== true) {
+        const hand = get(opts.cwd, handoffRel);
+        const rework = q.receipt?.verdict === "REWORK" || q.receipt?.verdict === "MINOR_FIX";
+        const heading = /^## 验收结论/m.test(hand) ? "## 复核结论" : "## 验收结论";
+        put(opts.cwd, handoffRel, hand.replace(/\s+$/, "") + "\n\n" + heading + "\n\n- **结论：** " + (rework ? "退回返工" : "已验收") + "\n");
+      }
+      if (q.violate === true) put(opts.cwd, "compiler/src/evil.ts", "export const evil = 1;\n");
+    }
+    const base: AgentReceipt = tag.stage === "STEP0_REVIEW"
+      ? { verdict: this.scn.step0Verdict, commit: null, summary: "第 0 步核对（模拟）", unexpected_notes: [], ...(this.scn.step0Verdict === "PASS_WITH_NOTES" ? { step0_notes: ["补一条模块限定探针", "下游消费点 X 一并核对"] } : {}) }
+      : { verdict: "PASS", commit, summary: tag.stage + " 完成（模拟）", unexpected_notes: [] };
+    return { code: 0, sessionId, receipt: { ...base, ...(q.receipt ?? {}) }, rawLogPath };
+  }
+
+  override async runCommand(cwd: string, cmd: string, timeoutSec: number): Promise<{ code: number; stdout: string; stderr: string }> {
+    const take = (q: CmdItem[], dflt: CmdItem): { code: number; stdout: string; stderr: string } => { const x = q.shift() ?? dflt; return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" }; };
+    if (cmd.includes("tools/preflight.ts")) { this.cmds.push("preflight"); return take(this.scn.preflight, OK_PREFLIGHT); }
+    if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); return take(this.scn.mergeGate, green()); }
+    if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); return take(this.scn.regress, green()); }
+    if (cmd.includes("regress.ts --catalog")) { this.cmds.push("catalog"); return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" }; }
+    if (cmd.includes("tools/regress.ts")) { this.cmds.push("regress"); return take(this.scn.regress, green()); }
+    if (cmd.includes("patch_census.py")) { this.cmds.push("census"); return { code: 0, stdout: "| 文件 | S | F | T | R | W | K | G |\n| **合计** | 1 | 0 | 0 | 2 | 0 | 0 | 0 |\n", stderr: "" }; }
+    if (cmd.includes("impact_scan.ts")) {
+      this.cmds.push("impact");
+      const m = /--json '([^']+)'/.exec(cmd);
+      if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+      return { code: 0, stdout: "impact_scan 完成\n", stderr: "" };
+    }
+    if (cmd.includes("tools/fuzz.ts")) { this.cmds.push("fuzz:" + (/--seed (\d+)/.exec(cmd)?.[1] ?? "?")); return take(this.scn.fuzz, { code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }); }
+    return super.runCommand(cwd, cmd, timeoutSec);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 环境：bare origin + 工作仓 + 用户克隆
+// ---------------------------------------------------------------------------
+
+const BATCH = "B-20261121-t";
+const TA = "T-20261121-aaa";
+const TB = "T-20261121-bbb";
+const BATCH_REL = "docs/orchestrator/batches/" + BATCH;
+
+const handoffText = (id: string): string => "# " + id + "：Mock 任务\n\n- **来自 / 交给：** agy-acceptance → agy-code\n- **分支和起点：** 编排器建 orch 分支\n\n## 要做什么\n\n按模拟要求做。\n";
+
+const batchJson = (o: { tasks?: unknown[]; extra?: Record<string, unknown> } = {}): string => JSON.stringify({
+  batch_id: BATCH, base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+  defaults: { max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+  tasks: o.tasks ?? [
+    { id: TA, title: "第一张（含第 0 步）", handoff_path: "docs/handoff/" + TA + ".md", step0_required: true, depends_on: [] },
+    { id: TB, title: "第二张（依赖第一张）", handoff_path: "docs/handoff/" + TB + ".md", step0_required: false, depends_on: [TA] },
+  ],
+  ...(o.extra ?? {}),
+}, null, 2) + "\n";
+
+const planText = (ids: string[]): string => "# 批次 " + BATCH + " 计划清单\n\n## 1. 批次目标与范围\n\n测试批次；本节由人写，工具不改写。\n\n## 2. 实施步骤与任务总表\n\n| 任务 ID | 目标 | 状态 |\n| :-- | :-- | :-- |\n" + ids.map((i) => "| " + i + " | 目标 | 待指派 |").join("\n") + "\n";
+
+/** 复制真实仓库的交接单、协作规范与 fuzz 种子表（让 tickets.ts 与 Lark 地址解析都跑真数据），再写批次与两张 Mock 任务 */
+function seedFiles(root: string, o: { extraHistorical?: number[] }): void {
+  cpSync(join(srcRoot!, "docs/handoff"), join(root, "docs/handoff"), { recursive: true });
+  put(root, "docs/rules/agent_collaboration.md", readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
+  let seeds = readFileSync(join(srcRoot!, "docs/tests/fuzz_seeds.json"), "utf8");
+  if (o.extraHistorical !== undefined) seeds = seeds.replace(/"historical_used_seeds": \[/, "\"historical_used_seeds\": [\n    " + o.extraHistorical.join(", ") + ",");
+  put(root, "docs/tests/fuzz_seeds.json", seeds);
+  put(root, ".gitignore", ".orchestrator/\nnode_modules\n");
+  put(root, "lib/shared.txt", "base version\n");
+  for (const id of [TA, TB]) put(root, "docs/handoff/" + id + ".md", handoffText(id));
+  put(root, BATCH_REL + "/batch.json", batchJson());
+  put(root, BATCH_REL + "/plan.md", planText([TA, TB]));
+}
+
+interface Env {
+  dir: string;
+  origin: string;
+  work: string;
+  user: string;
+  wtRoot: string;
+  runner: MockRunner;
+  notifier: MemoryNotifier;
+  scn: Scn;
+  log: string[];
+  ctx(opts?: { maxTransitions?: number }): OrchContext;
+}
+
+let envSeq = 0;
+function makeEnv(o: { extraHistorical?: number[] } = {}): Env {
+  const dir = join(tmp, "env" + ++envSeq);
+  const origin = join(dir, "origin.git");
+  const work = join(dir, "work");
+  const user = join(dir, "user");
+  mkdirSync(dir, { recursive: true });
+  G(dir, ["init", "-q", "--bare", "-b", "develop", origin]);
+  G(dir, ["init", "-q", "-b", "develop", work]);
+  seedFiles(work, o);
+  G(work, ["add", "-A"]);
+  G(work, ["commit", "-q", "-m", "[human] base"]);
+  G(work, ["remote", "add", "origin", origin]);
+  G(work, ["push", "-q", "-u", "origin", "develop"]);
+  G(dir, ["clone", "-q", origin, user]);
+  const scn: Scn = { queues: {}, step0Verdict: "PASS_WITH_NOTES", preflight: [], regress: [], fuzz: [], mergeGate: [], touchSrc: new Set(), shared: false };
+  const wtRoot = join(dir, "wt");
+  const runner = new MockRunner({ repoRoot: work, worktreesRoot: wtRoot, exportRoot: join(dir, "exp") }, scn);
+  mkdirSync(join(dir, "exp"), { recursive: true });
+  const notifier = new MemoryNotifier();
+  const log: string[] = [];
+  return { dir, origin, work, user, wtRoot, runner, notifier, scn, log, ctx: (opts = {}) => createContext({ root: work, batchId: BATCH, runner, notifier, worktreesRoot: wtRoot, opts: { log: (s) => log.push(s), ...opts } }) };
+}
+
+/** “用户”在自己的克隆里把 orch 分支合入 develop 并推送（编排器永远不做这一步） */
+function userMerge(e: Env, task: string): string {
+  G(e.user, ["fetch", "-q", "origin"]);
+  G(e.user, ["checkout", "-q", "develop"]);
+  G(e.user, ["merge", "-q", "--ff-only", "origin/develop"]);
+  G(e.user, ["merge", "-q", "--no-ff", "-m", "Merge orch/" + task, "origin/orch/" + task]);
+  G(e.user, ["push", "-q", "origin", "develop"]);
+  return G(e.user, ["rev-parse", "HEAD"]).trim();
+}
+
+function userCommitDevelop(e: Env, rel: string, text: string): string {
+  G(e.user, ["fetch", "-q", "origin"]);
+  G(e.user, ["checkout", "-q", "develop"]);
+  G(e.user, ["merge", "-q", "--ff-only", "origin/develop"]);
+  put(e.user, rel, text);
+  G(e.user, ["add", "-A"]);
+  G(e.user, ["commit", "-q", "-m", "[human] develop 前进"]);
+  G(e.user, ["push", "-q", "origin", "develop"]);
+  return G(e.user, ["rev-parse", "HEAD"]).trim();
+}
+
+const originRef = (e: Env, ref: string): string => spawnSync("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: e.origin, encoding: "utf8" }).stdout.trim();
+const states = (c: OrchContext): string => c.spec.tasks.map((t) => t.id.slice(-3) + "=" + c.state.tasks[t.id]!.state).join(" ");
+const path9 = (c: OrchContext, id: string): string[] => c.state.tasks[id]!.history.map((h) => h.to);
+
+function runTickets(cwd: string): { code: number; out: string } {
+  const r = spawnSync(process.execPath, [TICKETS, "status", "--base", "origin/develop"], { cwd, encoding: "utf8" });
+  return { code: r.status ?? -1, out: (r.stdout ?? "") + (r.stderr ?? "") };
+}
+
+// ---------------------------------------------------------------------------
+// 1 validate
+// ---------------------------------------------------------------------------
+
+function case1(): void {
+  console.log("\n[1] validate 静态校验");
+  const mk = (name: string, batch: string, plan: string, handoffs: string[]): string => {
+    const root = join(tmp, "v_" + name);
+    put(root, BATCH_REL + "/batch.json", batch);
+    put(root, BATCH_REL + "/plan.md", plan);
+    for (const h of handoffs) put(root, "docs/handoff/" + h + ".md", "x\n");
+    return root;
+  };
+  const t = (id: string, deps: string[] = []): unknown => ({ id, title: id, handoff_path: "docs/handoff/" + id + ".md", step0_required: false, depends_on: deps });
+  const A = "T-20261121-a1", B = "T-20261121-b1", C = "T-20261121-c1";
+  const good = mk("good", batchJson({ tasks: [t(A), t(B, [A])] }), planText([A, B]), [A, B]);
+  const goodErrs = validateBatchDir(good, BATCH);
+  expect("合法两单串行批次通过校验", goodErrs.length === 0, goodErrs.join("\n"));
+  const cyc = validateBatchDir(mk("cyc", batchJson({ tasks: [t(A, [B]), t(B, [A])] }), planText([A, B]), [A, B]), BATCH);
+  expect("依赖环被拦截", cyc.some((e) => e.includes("依赖环")), cyc.join("\n"));
+  const dup = validateBatchDir(mk("dup", batchJson({ tasks: [t(A), t(A)] }), planText([A]), [A]), BATCH);
+  expect("重复任务 ID 被拦截", dup.some((e) => e.includes("重复")), dup.join("\n"));
+  const nohand = validateBatchDir(mk("nohand", batchJson({ tasks: [t(A), t(B, [A])] }), planText([A, B]), [A]), BATCH);
+  expect("缺失交接单被拦截，点名任务", nohand.some((e) => e.includes(B) && e.includes("交接单")), nohand.join("\n"));
+  const mism = validateBatchDir(mk("mism", batchJson({ tasks: [t(A), t(B, [A])] }), planText([A, C]), [A, B]), BATCH);
+  expect("plan.md 与 batch.json 任务不一致被拦截（双向点名）", mism.some((e) => e.includes(B) && e.includes("plan.md")) && mism.some((e) => e.includes(C) && e.includes("batch.json")), mism.join("\n"));
+  const merge = validateBatchDir(mk("merge", batchJson({ tasks: [t(A)], extra: { auto_merge_develop: true } }), planText([A]), [A]), BATCH);
+  expect("auto_merge_develop 非 false 被拦截", merge.some((e) => e.includes("auto_merge_develop")), merge.join("\n"));
+  const push = validateBatchDir(mk("push", batchJson({ tasks: [t(A)], extra: { auto_push_develop: true } }), planText([A]), [A]), BATCH);
+  expect("auto_push_develop 非 false 被拦截", push.some((e) => e.includes("auto_push_develop")), push.join("\n"));
+  const raw = JSON.parse(batchJson({ tasks: [t(A)] })) as Record<string, unknown>;
+  delete raw["auto_merge_develop"];
+  expect("缺省 auto_merge_develop 也被拦截（必须显式 false）", validateBatchSpec(raw).errors.some((e) => e.includes("auto_merge_develop")));
+  const order = validateBatchSpec(JSON.parse(batchJson({ tasks: [t(B, [A]), t(A)] })));
+  expect("依赖排在被依赖任务前面被拦截（V1 串行按依赖序）", order.errors.some((e) => e.includes("排在它后面")), order.errors.join("\n"));
+  const out: string[] = [];
+  const e1 = makeEnv();
+  const code = cliSync(e1, ["validate", BATCH], out);
+  expect("CLI validate 退出码 0", code === 0, out.join("\n"));
+  const outBad: string[] = [];
+  put(e1.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
+  expect("CLI validate 遇错退出码 1 并点名", cliSync(e1, ["validate", BATCH], outBad) === 1 && outBad.join("\n").includes("auto_merge_develop"), outBad.join("\n"));
+}
+
+/** CLI 是 async；这里用 Atomics 无法等待，所以验证类用例走 spawnSync 子进程 */
+function cliSync(e: Env, args: string[], out: string[]): number {
+  const r = spawnSync(process.execPath, [join(srcRoot!, "compiler/tools/orchestrator.ts"), ...args], { cwd: e.work, encoding: "utf8" });
+  out.push((r.stdout ?? "") + (r.stderr ?? ""));
+  return r.status ?? -1;
+}
+
+// ---------------------------------------------------------------------------
+// 2 全链路
+// ---------------------------------------------------------------------------
+
+const NINE: TaskState[] = ["PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE"];
+
+async function case2(): Promise<Env> {
+  console.log("\n[2] 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单");
+  const e = makeEnv();
+  e.scn.touchSrc.add(TB);
+  const developBefore = originRef(e, "refs/heads/develop");
+  let ctx = e.ctx();
+  const s1 = await runBatch(ctx);
+  const ta = ctx.state.tasks[TA]!;
+  expect("第 1 次 run：第 1 单停在 READY_TO_MERGE，第 2 单仍 PENDING", ta.state === "READY_TO_MERGE" && ctx.state.tasks[TB]!.state === "PENDING" && s1.at?.state === "READY_TO_MERGE", states(ctx) + "\n" + e.log.slice(-8).join("\n"));
+  expect("状态流转覆盖 9 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→MERGE_GATE→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...NINE]), JSON.stringify(path9(ctx, TA)));
+  expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
+  expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
+  expect("工作分支 orch/" + TA + " 已推入本地 bare origin，且与本地分支同尖", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() && originRef(e, "refs/heads/orch/" + TA) !== "", originRef(e, "refs/heads/orch/" + TA));
+  expect("origin 的 develop 丝毫未动（编排器不碰 develop）", originRef(e, "refs/heads/develop") === developBefore);
+  const done = e.notifier.sent.filter((m) => m.kind === "done");
+  expect("发出一张 🟢 模板 B 完成摘要卡（验收线 Agent 的 webhook，4 行以内，写“无预期外情况”）", done.length === 1 && done[0]!.agentId === "claude-acceptance" && cardText(done[0]!.payload).includes("【验收通过 / 🟢】") && cardText(done[0]!.payload).includes("无预期外情况") && cardText(done[0]!.payload).includes("40/40"), JSON.stringify(e.notifier.sent.map((m) => m.kind)));
+  const lines = ((done[0]!.payload.card["elements"] as { text: { content: string } }[])[0]!.text.content).split("\n");
+  expect("完成卡正文不超过 4 行", lines.length <= 4, String(lines.length));
+  expect("交接单末尾有结论节（验收线写的，已验收）", /## 验收结论[\s\S]*已验收/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")));
+  expect("验收线在导出副本里写的验收报告被回写进工作分支", existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")));
+  // 用户合入 develop 后再 run
+  userMerge(e, TA);
+  const wtA = ta.worktreePath!;
+  ctx = e.ctx();
+  const s2 = await runBatch(ctx);
+  expect("用户把第 1 单合入 develop 后再 run：第 1 单自动 MERGED，清理 worktree、锁与本地分支", ctx.state.tasks[TA]!.state === "MERGED" && !existsSync(wtA) && !existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")) && G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "", states(ctx) + "\n" + e.log.slice(-6).join("\n"));
+  expect("同一次 run 自动拉起第 2 单并推进到 READY_TO_MERGE（无第 0 步：PREPARE 后直接 IMPLEMENTING）", ctx.state.tasks[TB]!.state === "READY_TO_MERGE" && s2.at?.task === TB && !path9(ctx, TB).includes("STEP0_IMPL"), JSON.stringify(path9(ctx, TB)));
+  expect("第 2 单改动触及 compiler/src：主控跑了 patch_census、impact_scan 与新种子 fuzz（种子 20280001）", e.runner.cmds.includes("census") && e.runner.cmds.includes("impact") && e.runner.cmds.includes("fuzz:20280001"), e.runner.cmds.join(","));
+  expect("fuzz 种子同时登记进工作分支的 fuzz_seeds.json 与本地缓存，next_seed 推进", /"seed": 20280001, "task_id": "T-20261121-bbb"/.test(get(ctx.state.tasks[TB]!.worktreePath!, "docs/tests/fuzz_seeds.json")) && /"next_seed": 20280002/.test(get(ctx.state.tasks[TB]!.worktreePath!, "docs/tests/fuzz_seeds.json")) && existsSync(join(e.work, ".orchestrator/state/fuzz_seeds_local.json")));
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// 3 断点重启与重建
+// ---------------------------------------------------------------------------
+
+async function case3(): Promise<void> {
+  console.log("\n[3] 断点重启与状态缓存重建");
+  const e = makeEnv();
+  let ctx = e.ctx({ maxTransitions: 4 });
+  const s1 = await runBatch(ctx);
+  const mid = ctx.state.tasks[TA]!.state;
+  expect("编排器中途被中断（maxTransitions=4）：状态已原子落盘，停在 IMPLEMENTING（该阶段还没开始）", s1.stopped && mid === "IMPLEMENTING" && existsSync(join(e.work, ".orchestrator/state/" + BATCH + ".json")), mid + " " + JSON.stringify(s1));
+  const callsBefore = e.runner.calls.length;
+  ctx = e.ctx();
+  expect("重启后读到落盘状态（同样停在 IMPLEMENTING，已完成阶段的记录还在）", ctx.state.tasks[TA]!.state === "IMPLEMENTING" && ctx.state.tasks[TA]!.steps["step0_review"] !== undefined);
+  await runBatch(ctx);
+  const stages = e.runner.calls.map((c) => c.stage);
+  expect("重跑 run 幂等续接：已完成的第 0 步与核对不重做（各只调用 1 次），续到 READY_TO_MERGE", ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && stages.filter((s) => s === "STEP0_IMPL").length === 1 && stages.filter((s) => s === "STEP0_REVIEW").length === 1 && e.runner.calls.length > callsBefore, stages.join(","));
+  // 带 sessionId 续跑：预检失败一次，回到实施，实施线用同一个会话
+  const e2 = makeEnv();
+  e2.scn.preflight.push({ code: 1, stdout: "preflight 结果：有失败\n[FAIL] 2 三件套闭环核对\n" });
+  const c2 = e2.ctx();
+  await runBatch(c2);
+  const impl = e2.runner.calls.filter((c) => c.stage === "IMPLEMENTING");
+  expect("预检失败 → 带错误日志回 IMPLEMENTING，实施线接着第 0 步以来的同一个 sessionId 续跑", impl.length === 2 && impl[0]!.sessionId === "sess-impl-1" && impl[1]!.sessionId === "sess-impl-1" && impl[1]!.prompt.includes("三件套闭环核对"), impl.map((c) => String(c.sessionId)).join(","));
+  // 删除状态缓存后从 git + 交接单重建
+  userMerge(e, TA);
+  ctx = e.ctx();
+  await runBatch(ctx);
+  expect("（前置）第 1 单已合入、第 2 单跑到 READY_TO_MERGE", ctx.state.tasks[TA]!.state === "MERGED" && ctx.state.tasks[TB]!.state === "READY_TO_MERGE", states(ctx));
+  rmSync(join(e.work, ".orchestrator/state/" + BATCH + ".json"));
+  const n = e.runner.calls.length;
+  ctx = e.ctx();
+  expect("删除状态缓存后重建：已合入的第 1 单不重开（MERGED），第 2 单按交接单与分支恢复为 READY_TO_MERGE", ctx.state.tasks[TA]!.state === "MERGED" && ctx.state.tasks[TB]!.state === "READY_TO_MERGE" && e.log.some((l) => l.includes("已从 git 与交接单重建")), states(ctx));
+  const s3 = await runBatch(ctx);
+  expect("重建后 run：没有任何新的 agent 调用，停在等待用户合并", e.runner.calls.length === n && s3.at?.state === "READY_TO_MERGE", String(e.runner.calls.length - n));
+}
+
+// ---------------------------------------------------------------------------
+// 4 超时保留现场与 retry；LocalRunner 真调 fake CLI
+// ---------------------------------------------------------------------------
+
+const TOKEN = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+
+function fakeBin(name: "agy" | "claude"): string {
+  const dir = join(tmp, "bin_" + name);
+  mkdirSync(dir, { recursive: true });
+  const receipt = JSON.stringify({ verdict: "PASS", commit: null, summary: "fake 完成", unexpected_notes: [] });
+  const script = [
+    "#!/usr/bin/env bash",
+    'printf "%s\\n" "$@" > "$FAKE_ARGS"',
+    'case "$FAKE_MODE" in',
+    "  sleep) sleep 30 ;;",
+    '  garbage) echo "这不是 JSON" ;;',
+    "  leak)",
+    '    echo "调用 https://open.larksuite.com/open-apis/bot/v2/hook/' + TOKEN + ' JENNY_LARK_' + 'SECRET=topsecret123" >&2',
+    "    echo '{\"session_id\":\"s-leak\",\"structured_output\":" + receipt + "}' ;;",
+    '  result) echo \'{"type":"result","session_id":"s-9","result":' + JSON.stringify(receipt) + "}' ;;",
+    "  *) echo '{\"session_id\":\"conv-42\",\"structured_output\":" + receipt + "}' ;;",
+    "esac",
+  ].join("\n") + "\n";
+  writeFileSync(join(dir, name), script);
+  chmodSync(join(dir, name), 0o755);
+  return dir;
+}
+
+async function case4(): Promise<void> {
+  console.log("\n[4] 超时保留现场与 retry；abort；LocalRunner 真调 fake CLI");
+  const e = makeEnv();
+  e.scn.queues.IMPLEMENTING = [{ timedOut: true, sessionId: "sess-t" }];
+  let ctx = e.ctx();
+  await runBatch(ctx);
+  const ta = ctx.state.tasks[TA]!;
+  const logs = existsSync(join(e.work, ".orchestrator/logs", BATCH, TA)) ? readdirSync(join(e.work, ".orchestrator/logs", BATCH, TA)) : [];
+  expect("CLI 超时：任务进 BLOCKED_HUMAN（RUNTIME_ERROR），worktree、原始日志与 sessionId 都保留", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "RUNTIME_ERROR" && ta.block.resume === "IMPLEMENTING" && existsSync(ta.worktreePath!) && logs.some((l) => l.includes("IMPLEMENTING")) && ta.implSessionId === "sess-t", states(ctx) + " " + JSON.stringify(logs));
+  const red = e.notifier.sent.filter((m) => m.kind === "meltdown");
+  expect("超时发出 🔴 熔断卡，用实施线 Agent 的 webhook", red.length === 1 && red[0]!.agentId === "agy-code" && cardText(red[0]!.payload).includes("【熔断暂停 / 🔴】"), JSON.stringify(e.notifier.sent.map((m) => m.kind + ":" + m.agentId)));
+  expect("决策单落盘并随分支提交，工作分支已推送（保留现场供审阅）", git(ta.worktreePath!, ["ls-tree", "-r", "--name-only", "HEAD"]).out.includes(ta.block!.decisionFile) && originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim());
+  const r = await retryTask(ctx, TA, { run: true });
+  const impl = e.runner.calls.filter((c) => c.stage === "IMPLEMENTING");
+  expect("retry 携带原 sessionId 恢复：实施线第 2 次调用用 sess-t，随后整条链路走完", r.ok && impl.length === 2 && impl[1]!.sessionId === "sess-t" && ctx.state.tasks[TA]!.state === "READY_TO_MERGE", r.message + " " + states(ctx));
+  expect("retry 的提示词里带有“人工 retry”补充", impl[1]!.prompt.includes("人工 retry"));
+  // abort（不清理）
+  const e2 = makeEnv();
+  e2.scn.queues.IMPLEMENTING = [{ timedOut: true }];
+  ctx = e2.ctx();
+  await runBatch(ctx);
+  const wt2 = ctx.state.tasks[TA]!.worktreePath!;
+  const ab = await abortTask(ctx, TA, "不做了", { cleanup: false });
+  expect("abort（不加 --cleanup）：任务 ABORTED、排他锁释放，worktree 与本地分支保留", ab.ok && ctx.state.tasks[TA]!.state === "ABORTED" && !existsSync(join(e2.work, ".orchestrator/locks/" + TA + ".lock")) && existsSync(wt2) && G(e2.work, ["branch", "--list", "orch/" + TA]).trim() !== "", ab.message);
+  expect("已终止的任务不能再终止", (await abortTask(ctx, TA, "再来", { cleanup: false })).ok === false);
+  const e3 = makeEnv();
+  e3.scn.queues.IMPLEMENTING = [{ timedOut: true }];
+  ctx = e3.ctx();
+  await runBatch(ctx);
+  const wt3 = ctx.state.tasks[TA]!.worktreePath!;
+  await abortTask(ctx, TA, "不做了", { cleanup: true });
+  expect("abort --cleanup：worktree 与本地分支一并清理", !existsSync(wt3) && G(e3.work, ["branch", "--list", "orch/" + TA]).trim() === "" && ctx.state.tasks[TA]!.worktreePath === null);
+  const st: string[] = [];
+  const stCode = await cli(["status", BATCH], { cwd: e3.work, runner: e3.runner, notifier: e3.notifier, out: (s) => st.push(s) });
+  expect("CLI status 列出每张单的状态、耗时、返工次数与卡点", stCode === 0 && st.join("\n").includes(TA + "  ABORTED") && st.join("\n").includes("返工 0") && st.join("\n").includes(TB + "  PENDING"), st.join("\n"));
+
+  // LocalRunner 真调 fake CLI：参数、信封解析、超时、脱敏、非法输出
+  const e4 = makeEnv();
+  const agyDir = fakeBin("agy");
+  const claudeDir = fakeBin("claude");
+  const argsFile = join(tmp, "args.txt");
+  const mkRunner = (mode: string): LocalRunner => new LocalRunner({ repoRoot: e4.work, worktreesRoot: e4.wtRoot, env: { PATH: agyDir + ":" + claudeDir + ":" + process.env["PATH"], FAKE_ARGS: argsFile, FAKE_MODE: mode } });
+  const tag = { batchId: BATCH, taskId: TA, stage: "IMPLEMENTING" as TaskState };
+  const base = { cwd: e4.work, prompt: "你好，开工", schemaPath: "s.json", timeoutSec: 20, tag };
+  const a1 = await mkRunner("ok").runAgent({ ...base, cli: "agy", sessionId: "conv-1", model: "m1" });
+  const args1 = readFileSync(argsFile, "utf8").split("\n");
+  const schemaArg = args1[args1.indexOf("--json-schema") + 1] ?? "";
+  expect("agy：-p / --mode auto / --output-format json / --json-schema（内联 JSON，同回执 schema）/ --model / --conversation 参数齐全", args1.includes("-p") && args1.includes("你好，开工") && args1[args1.indexOf("--mode") + 1] === "auto" && args1[args1.indexOf("--output-format") + 1] === "json" && JSON.stringify(JSON.parse(schemaArg)) === JSON.stringify(AGENT_RECEIPT_SCHEMA) && args1[args1.indexOf("--model") + 1] === "m1" && args1[args1.indexOf("--conversation") + 1] === "conv-1", args1.join(" | ").slice(0, 400));
+  expect("agy：信封 structured_output 解析为回执，取到 conversation / session id", a1.receipt?.verdict === "PASS" && a1.sessionId === "conv-42" && a1.code === 0, JSON.stringify(a1));
+  const c1 = await mkRunner("result").runAgent({ ...base, cli: "claude", sessionId: "s-8" });
+  const args2 = readFileSync(argsFile, "utf8").split("\n");
+  expect("claude：--json-schema 内联、--allowedTools 白名单（含 Write(docs/tests/*)）、--permission-mode dontAsk、--resume 参数齐全", args2.includes("--json-schema") && (args2[args2.indexOf("--allowedTools") + 1] ?? "").includes("Write(docs/tests/*)") && args2[args2.indexOf("--permission-mode") + 1] === "dontAsk" && args2[args2.indexOf("--resume") + 1] === "s-8", args2.join(" | ").slice(0, 400));
+  expect("claude：信封 result（JSON 字符串）解析为回执，取到 session_id", c1.receipt?.verdict === "PASS" && c1.sessionId === "s-9", JSON.stringify(c1));
+  const t0 = Date.now();
+  const to = await mkRunner("sleep").runAgent({ ...base, cli: "agy", timeoutSec: 1, sessionId: "keep-me" });
+  expect("LocalRunner 超时：终止子进程（用时远小于 30 秒）、标记 timedOut、日志文件仍在、保留已知 sessionId", to.timedOut === true && to.code === 124 && Date.now() - t0 < 15000 && existsSync(to.rawLogPath) && to.sessionId === "keep-me", JSON.stringify(to));
+  const lk = await mkRunner("leak").runAgent({ ...base, cli: "agy" });
+  const leakFiles = readdirSync(join(e4.work, ".orchestrator/logs", BATCH, TA)).map((f) => readFileSync(join(e4.work, ".orchestrator/logs", BATCH, TA, f), "utf8")).join("\n");
+  expect("日志脱敏：stdout / stderr 日志里没有 Webhook Token 与 JENNY_LARK_SECRET 明文", lk.receipt?.verdict === "PASS" && !leakFiles.includes(TOKEN) && !leakFiles.includes("topsecret123") && leakFiles.includes("hook/***") && leakFiles.includes("JENNY_LARK_SECRET=***"), leakFiles.slice(0, 400));
+  const gb = await mkRunner("garbage").runAgent({ ...base, cli: "agy" });
+  expect("非法输出（不是 JSON）：不产生回执，给出原因", gb.receipt === undefined && (gb.error ?? "").includes("没有可解析的 JSON"), JSON.stringify(gb));
+  const cmdRes = await mkRunner("ok").runCommand(e4.work, "echo " + "hook/" + TOKEN, 10);
+  expect("runCommand 输出同样脱敏", !cmdRes.stdout.includes(TOKEN) && cmdRes.stdout.includes("hook/***"), cmdRes.stdout);
+  // parseAgentOutput 的几种信封
+  const rc = { verdict: "PASS", commit: null, summary: "s", unexpected_notes: [] };
+  expect("parseAgentOutput：直接回执 / 对象 result / 非法 verdict / 缺回执", parseAgentOutput(JSON.stringify(rc)).receipt?.verdict === "PASS" && parseAgentOutput(JSON.stringify({ conversation_id: "c", result: rc })).sessionId === "c" && parseAgentOutput(JSON.stringify({ verdict: "MAYBE", summary: "s", unexpected_notes: [] })).errors.some((x) => x.includes("verdict 非法")) && parseAgentOutput('{"session_id":"z"}').errors.length > 0);
+  expect("回执校验：NEED_HUMAN 必须带 human_gate", parseAgentOutput(JSON.stringify({ verdict: "NEED_HUMAN", summary: "s", unexpected_notes: [] })).errors.some((x) => x.includes("human_gate")));
+}
+
+// ---------------------------------------------------------------------------
+// 5 PREFLIGHT 退出码 2 决策门与 decide 闭环
+// ---------------------------------------------------------------------------
+
+const planOf = (e: Env, task: string, ctx: OrchContext): string => get(ctx.state.tasks[task]!.worktreePath!, BATCH_REL + "/plan.md");
+void planOf;
+
+async function case5(): Promise<void> {
+  console.log("\n[5] PREFLIGHT 退出码 2 决策门与 decide 闭环；机械失败重试上限");
+  const e = makeEnv();
+  e.scn.preflight = [{ code: 2, stdout: "[UNEXPECTED] 6 impact_scan 预测清单之外的诊断变化 3 处（退出码 2，交人类决策）\n  [新增拒绝] tests/spec/foo.jn\n" }];
+  let ctx = e.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const wt = ta.worktreePath!;
+  expect("退出码 2：不盲目重试，直接 BLOCKED_HUMAN（UNEXPECTED_IMPACT），preflight 只跑了 1 次、实施线只调用 1 次", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "UNEXPECTED_IMPACT" && e.runner.cmds.filter((c) => c === "preflight").length === 1 && e.runner.calls.filter((c) => c.stage === "IMPLEMENTING").length === 1, states(ctx) + " " + e.runner.cmds.join(","));
+  const docRel = ta.block?.decisionFile ?? "";
+  const getDoc = (root: string): string => (docRel !== "" && existsSync(join(root, docRel)) ? get(root, docRel) : "");
+  expect("写决策单 decisions/<TaskID>_Q1.md（5 段完整信息）并随分支提交", docRel.endsWith("/decisions/" + TA + "_Q1.md") && git(wt, ["ls-tree", "-r", "--name-only", "HEAD"]).out.includes(docRel) && parseDecisionDoc(getDoc(wt)).sections.length === 5, docRel);
+  const plan1 = get(wt, BATCH_REL + "/plan.md");
+  expect("plan.md §5 决策清单索引出现 Q01，状态待拍板，带详情链接", /\| Q01 \| T-20261121-aaa \| 预测外影响：[^|]*\| 待拍板 \|/.test(plan1) && plan1.includes("decisions/" + TA + "_Q1.md"), plan1.split("\n").filter((l) => l.includes("Q01")).join("\n"));
+  expect("退出码 2 时工作分支已推送到 origin（供用户在 GitHub 审阅）", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim());
+  const card = e.notifier.sent.find((m) => m.kind === "decision");
+  expect("发 🟠 决策卡：实施线 webhook、5 段、带可复制的 decide 命令与决策单路径", card !== undefined && card.agentId === "agy-code" && cardText(card.payload).includes("【需决策 / 🟠】") && cardText(card.payload).includes("decide " + TA + " --choice A") && cardText(card.payload).includes(docRel), JSON.stringify(e.notifier.sent.map((m) => m.kind + ":" + m.agentId)));
+  const tk1 = runTickets(wt);
+  expect("暂停状态下 tickets.ts status 零 [WARN]", tk1.code === 0 && !tk1.out.includes("[WARN]"), tk1.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
+  // 用 CLI 决策并续跑
+  const out: string[] = [];
+  const code = await cli(["decide", TA, "--choice", "A", "--note", "接受这些预测外变化，已确认是预期内"], { cwd: e.work, runner: e.runner, notifier: e.notifier, out: (s) => out.push(s), opts: { skipFetch: false } });
+  ctx = e.ctx();
+  ta = ctx.state.tasks[TA]!;
+  const wt2 = ta.worktreePath!;
+  expect("decide A --note：回写决策单（已拍板 + 说明）并续跑到 READY_TO_MERGE", code === 0 && ta.state === "READY_TO_MERGE" && getDoc(wt2).includes("已拍板") && getDoc(wt2).includes("接受这些预测外变化"), out.join("\n") + states(ctx));
+  const plan2 = get(wt2, BATCH_REL + "/plan.md");
+  expect("plan.md §5 同步成已拍板并带结论摘要", /\| Q01 \| T-20261121-aaa \|[^\n]*\| 已拍板 \| 选 A：接受这些预测外变化/.test(plan2), plan2.split("\n").filter((l) => l.includes("Q01")).join("\n"));
+  expect("用户决策说明注入下次实施调用（回到 IMPLEMENTING 后提示词里有“用户决策 Q1”）", e.runner.calls.filter((c) => c.stage === "IMPLEMENTING").some((c) => c.prompt.includes("用户决策 Q1") && c.prompt.includes("接受这些预测外变化")));
+  expect("决策以 [human] 提交记录用户的决定", git(wt2, ["log", "--format=%s", "-30"]).out.includes("[human] docs(orchestrator): 决策 Q1 拍板（选 A）"));
+  // 普通机械失败（退出码 1）最多重试 2 次后熔断
+  const e2 = makeEnv();
+  e2.scn.preflight = [1, 1, 1].map(() => ({ code: 1, stdout: "[FAIL] 3 工作区洁净与防越界\n" }));
+  ctx = e2.ctx();
+  await runBatch(ctx);
+  const ta2 = ctx.state.tasks[TA]!;
+  expect("机械失败（退出码 1）：重试 2 次后第 3 次失败熔断 REWORK_LIMIT（preflight 3 次、实施 3 次）", ta2.state === "BLOCKED_HUMAN" && ta2.block?.gate_type === "REWORK_LIMIT" && ta2.preflightRetries === 2 && e2.runner.cmds.filter((c) => c === "preflight").length === 3 && e2.runner.calls.filter((c) => c.stage === "IMPLEMENTING").length === 3, states(ctx) + " " + e2.runner.cmds.join(","));
+  expect("熔断发 🔴 卡", e2.notifier.sent.some((m) => m.kind === "meltdown" && cardText(m.payload).includes("【熔断暂停 / 🔴】")));
+  // decide --no-run 只记录；hold 保持暂停；applyDecision 纯函数
+  const before = JSON.stringify(ctx.state);
+  const bad = applyDecision(ctx.state, TA, { choice: "Z" }, "2026-11-21T00:00:00.000Z");
+  expect("applyDecision：未知选项报错，且不改动传入的状态（纯函数）", bad.error?.includes("不存在") === true && JSON.stringify(ctx.state) === before);
+  expect("applyDecision：任务不在 BLOCKED_HUMAN 时报错", applyDecision(ctx.state, TB, { choice: "A" }, "x").error?.includes("不在 BLOCKED_HUMAN") === true);
+  const callsBeforeHold = e2.runner.calls.length;
+  const held = await decideTask(ctx, TA, { choice: "C", note: "先放着" }, { run: true });
+  expect("选“暂停”类选项：只记录，任务保持 BLOCKED_HUMAN，不续跑", held.ok && ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.decision?.choice === "C" && e2.runner.calls.length === callsBeforeHold, held.message);
+  const nr = await decideTask(ctx, TA, { choice: "A", note: "继续" }, { run: false });
+  const callsNow = e2.runner.calls.length;
+  expect("暂停后可再决策；--no-run 只回到 IMPLEMENTING，不续跑（没有新 agent 调用）", nr.ok && ctx.state.tasks[TA]!.state === "IMPLEMENTING" && callsNow === e2.runner.calls.length, nr.message);
+  const cont = await runBatch(ctx);
+  expect("之后 run 从 IMPLEMENTING 续跑到 READY_TO_MERGE", cont.at?.state === "READY_TO_MERGE" && e2.runner.calls.length > callsNow, states(ctx));
+}
+
+// ---------------------------------------------------------------------------
+// 6 返工上限与健全性零容忍熔断
+// ---------------------------------------------------------------------------
+
+async function case6(): Promise<void> {
+  console.log("\n[6] 验收返工上限、健全性零容忍熔断、回执非法熔断");
+  // (a) 首轮 REWORK 自动回 IMPLEMENTING，复核通过
+  const a = makeEnv();
+  a.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["补探针 X"] } }, {}];
+  let ctx = a.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const impl = a.runner.calls.filter((c) => c.stage === "IMPLEMENTING");
+  expect("首轮 REWORK 自动回 IMPLEMENTING（reworkCount = 1），返工清单进提示词，复核通过后到 READY_TO_MERGE", ta.state === "READY_TO_MERGE" && ta.reworkCount === 1 && impl.length === 2 && impl[1]!.prompt.includes("补探针 X") && impl[1]!.prompt.includes("完成情况汇总（返工）") && a.runner.calls.filter((c) => c.stage === "ACCEPTING").length === 2, states(ctx) + " rework=" + ta.reworkCount);
+  expect("复核轮验收线沿用同一个 sessionId，交接单有“退回返工”与“复核结论”两节", a.runner.calls.filter((c) => c.stage === "ACCEPTING")[1]!.sessionId === "sess-accept-1" && /退回返工/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && /## 复核结论/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")));
+  // (b) 第 2 轮仍 REWORK → 红色熔断
+  const b = makeEnv();
+  b.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["问题 1"] } }, { receipt: { verdict: "REWORK", rework_items: ["问题 2"] } }];
+  ctx = b.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("第 2 轮验收仍 REWORK（reworkCount ≥ 1）→ 立即 🔴 熔断（REWORK_LIMIT），不再自动重试", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.reworkCount === 1 && b.runner.calls.filter((c) => c.stage === "IMPLEMENTING").length === 2 && b.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx) + " " + b.runner.calls.map((c) => c.stage).join(","));
+  // (c) soundness_defects > 0
+  const c = makeEnv();
+  c.scn.queues.ACCEPTING = [{ receipt: { verdict: "PASS", metrics: { soundness_defects: 2 } } }];
+  ctx = c.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("验收回执 soundness_defects > 0（即使 verdict 是 PASS）→ 🔴 熔断 SOUNDNESS_REDLINE，不自动返工、不进 MERGE_GATE", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 0 && !c.runner.cmds.includes("regress-full-cli") && c.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx));
+  const c2 = makeEnv();
+  c2.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["x"], metrics: { soundness_defects: 1 } } }];
+  ctx = c2.ctx();
+  await runBatch(ctx);
+  expect("verdict 是 REWORK 但带健全性缺陷：仍然熔断，不走自动返工", ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 0);
+  // (d) 回执非法
+  const d = makeEnv();
+  d.scn.queues.IMPLEMENTING = [{ invalid: true }];
+  ctx = d.ctx();
+  await runBatch(ctx);
+  expect("CLI 返回非法 JSON 回执 → 🔴 熔断 RUNTIME_ERROR（BLOCKED_HUMAN）", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "RUNTIME_ERROR" && ctx.state.tasks[TA]!.block?.title.includes("回执无法解析") === true && d.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx));
+  const d2 = makeEnv();
+  d2.scn.queues.ACCEPTING = [{ invalid: true }];
+  ctx = d2.ctx();
+  await runBatch(ctx);
+  expect("验收线回执非法同样熔断", ctx.state.tasks[TA]!.block?.gate_type === "RUNTIME_ERROR" && ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN");
+  // (e) 主控 fuzz 实测出缺陷
+  const f = makeEnv();
+  f.scn.touchSrc.add(TA);
+  f.scn.fuzz = [{ code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" }];
+  ctx = f.ctx();
+  await runBatch(ctx);
+  expect("主控实测 fuzz 出健全性缺陷 → 🔴 熔断，且不调用验收线（事实先于判断）", ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && !f.runner.calls.some((x) => x.stage === "ACCEPTING"), states(ctx));
+  // (f) 导出副本 regress --full 红 → 主控直接判返工，不调验收线；交接单结论由主控补写
+  const g = makeEnv();
+  g.scn.regress = [green(), { code: 1, stdout: "38 / 40 项通过\n" }];
+  ctx = g.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("主控实测 regress --full 未全绿 → 不调用验收线、自动返工 1 轮，随后复核通过；交接单“退回返工”结论由主控补写", ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1 && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("由编排器按回执补写") && ta.issues.some((i) => i.text.includes("主控实测事实不达标")), states(ctx));
+  // (g) 验收线忘写结论 → 主控补写；(h) 验收线越界改 compiler/ → 忽略并记录
+  const h = makeEnv();
+  h.scn.queues.ACCEPTING = [{ noConclusion: true, violate: true }];
+  ctx = h.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const hand = get(ta.worktreePath!, "docs/handoff/" + TA + ".md");
+  expect("验收线没写结论：主控按回执补写“## 验收结论 / 已验收”", ta.state === "READY_TO_MERGE" && /## 验收结论\n\n- \*\*结论：\*\* 已验收[\s\S]*由编排器按回执补写/.test(hand), hand.slice(-400));
+  expect("验收线在导出副本越界改 compiler/：不回写进工作分支，记入问题与预期外情况，完成卡不再写“无预期外情况”", !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) && ta.issues.some((i) => i.kind === "验收线越界改动") && h.notifier.sent.filter((m) => m.kind === "done").every((m) => cardText(m.payload).includes("允许范围之外") && !cardText(m.payload).includes("无预期外情况")), JSON.stringify(ta.unexpected));
+  // (i) 实施线声称完成却没有新提交
+  const i = makeEnv();
+  i.scn.queues.IMPLEMENTING = [{ noCommit: true }];
+  ctx = i.ctx();
+  await runBatch(ctx);
+  expect("实施线回执 PASS 但分支上没有新提交 → 不盲信：BLOCKED_HUMAN（RUNTIME_ERROR）", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.title.includes("没有产生新提交") === true, states(ctx));
+  // (j) 第 0 步 MINOR_FIX 退回 1 次，第 2 次不过熔断；NEED_HUMAN 带 human_gate
+  const j = makeEnv();
+  j.scn.queues.STEP0_REVIEW = [{ receipt: { verdict: "MINOR_FIX", rework_items: ["补触点 Y"] } }, { receipt: { verdict: "PASS" } }];
+  ctx = j.ctx();
+  await runBatch(ctx);
+  expect("第 0 步核对 MINOR_FIX：退回 STEP0_IMPL 重写 1 次（带条目），第 2 次通过", j.runner.calls.filter((x) => x.stage === "STEP0_IMPL").length === 2 && j.runner.calls.filter((x) => x.stage === "STEP0_IMPL")[1]!.prompt.includes("补触点 Y") && ctx.state.tasks[TA]!.step0Fixes === 1 && ctx.state.tasks[TA]!.state === "READY_TO_MERGE", states(ctx));
+  const k = makeEnv();
+  k.scn.queues.STEP0_REVIEW = [{ receipt: { verdict: "MINOR_FIX", rework_items: ["x"] } }, { receipt: { verdict: "MINOR_FIX", rework_items: ["y"] } }];
+  ctx = k.ctx();
+  await runBatch(ctx);
+  expect("第 0 步第 2 次仍不合格 → 熔断 REWORK_LIMIT", ctx.state.tasks[TA]!.block?.gate_type === "REWORK_LIMIT" && ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN");
+  const n = makeEnv();
+  n.scn.queues.IMPLEMENTING = [{ receipt: { verdict: "NEED_HUMAN", summary: "规范 §3.2 与 §5.1 矛盾", human_gate: { gate_type: "SPEC_RULING", background: "§3.2 说 A，§5.1 说 B。", evidence: "两处原文在 docs/design/specs/x.md 第 10、40 行。", options: [{ key: "A", label: "A（推荐）：按 §3.2", pros_cons: "改动小" }, { key: "B", label: "B：按 §5.1", pros_cons: "改动大" }] } }, skipEffects: true } as never];
+  ctx = n.ctx();
+  await runBatch(ctx);
+  const nb = ctx.state.tasks[TA]!.block;
+  expect("Agent 主动上报 NEED_HUMAN：按 human_gate 生成决策单与 🟠 卡，选项保留", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && nb?.gate_type === "SPEC_RULING" && nb.options.length === 2 && n.notifier.sent.some((m) => m.kind === "decision" && cardText(m.payload).includes("§3.2 说 A")), states(ctx));
+}
+
+// ---------------------------------------------------------------------------
+// 7 MERGE_GATE 预演合并冲突熔断
+// ---------------------------------------------------------------------------
+
+async function case7(): Promise<void> {
+  console.log("\n[7] MERGE_GATE 预演合并冲突熔断（真实 develop 丝毫无损）");
+  const e = makeEnv();
+  e.scn.shared = true;
+  let pushed = "";
+  e.scn.queues.ACCEPTING = [{ before: () => { pushed = userCommitDevelop(e, "lib/shared.txt", "develop version\n"); } }];
+  const baseLocal = G(e.work, ["rev-parse", "develop"]).trim();
+  const leftoverBefore = readdirSync(privTmp).filter((f) => f.startsWith("jenny_orch_merge_")).length;
+  let ctx = e.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  expect("origin/develop 前进产生合并冲突：MERGE_GATE 捕获，进 BLOCKED_HUMAN，点名冲突文件", ta.state === "BLOCKED_HUMAN" && ta.block?.title.includes("预演合并冲突") === true && ta.block.background.includes("lib/shared.txt"), states(ctx) + " " + (ta.block?.background ?? ""));
+  expect("真实 develop 丝毫无损：origin 的 develop 还是用户推的那个提交，本地 develop 没动", originRef(e, "refs/heads/develop") === pushed && G(e.work, ["rev-parse", "develop"]).trim() === baseLocal);
+  expect("预演副本用完即清：没有残留的 worktree 注册与临时目录；没有跑 --with-cli 回归", G(e.work, ["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")).length === 2 && readdirSync(privTmp).filter((f) => f.startsWith("jenny_orch_merge_")).length === leftoverBefore && !e.runner.cmds.includes("regress-full-cli"), G(e.work, ["worktree", "list"]));
+  expect("冲突发 🔴 熔断卡；任务分支已推送、现场保留", e.notifier.sent.some((m) => m.kind === "meltdown") && originRef(e, "refs/heads/orch/" + TA) !== "" && existsSync(ta.worktreePath!));
+  // 人工在任务 worktree 里合并最新基准、解冲突后 retry
+  const wt = ta.worktreePath!;
+  const mg = spawnSync("git", [...ID, "merge", "origin/develop"], { cwd: wt, encoding: "utf8" });
+  put(wt, "lib/shared.txt", "resolved by human\n");
+  G(wt, ["add", "-A"]);
+  G(wt, ["commit", "-q", "--no-verify", "-m", "[human] 合并最新 develop 并解冲突"]);
+  void mg;
+  const r = await retryTask(ctx, TA, { run: true });
+  ta = ctx.state.tasks[TA]!;
+  expect("人工解冲突后 retry：重新预演合并通过，进入 READY_TO_MERGE", r.ok && ta.state === "READY_TO_MERGE" && e.runner.cmds.includes("regress-full-cli"), r.message + " " + states(ctx));
+  // 预演副本门禁红
+  const f = makeEnv();
+  f.scn.mergeGate = [{ code: 1, stdout: "39 / 40 项通过\n" }];
+  ctx = f.ctx();
+  await runBatch(ctx);
+  expect("预演合并副本 regress --full --with-cli 未全绿 → 🔴 熔断，不进 READY_TO_MERGE，也不发完成卡", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.title.includes("门禁未过") === true && !f.notifier.sent.some((m) => m.kind === "done"), states(ctx));
+}
+
+// ---------------------------------------------------------------------------
+// 8 plan_sync 与 tickets.ts 零偏差
+// ---------------------------------------------------------------------------
+
+async function case8(): Promise<void> {
+  console.log("\n[8] plan_sync 与 tickets.ts 零偏差联动");
+  const e = makeEnv();
+  const warns: string[] = [];
+  let cref: OrchContext | null = null;
+  e.scn.onAgent = (stage, task) => {
+    const wt = cref!.state.tasks[task]!.worktreePath;
+    if (wt === null) return;
+    const r = runTickets(wt);
+    warns.push(stage + ":" + r.out.split("\n").filter((l) => l.includes("[WARN]")).join("|"));
+  };
+  cref = e.ctx();
+  await runBatch(cref);
+  const ta = cref.state.tasks[TA]!;
+  const wt = ta.worktreePath!;
+  expect("每次 agent 调用之前（第 0 步 / 核对 / 编码 / 验收）tickets.ts status 都是零 [WARN]", warns.length === 4 && warns.every((w) => w.endsWith(":")), warns.join("\n"));
+  const tk = runTickets(wt);
+  expect("READY_TO_MERGE 时 tickets.ts status 零 [WARN]、退出码 0", tk.code === 0 && !tk.out.includes("[WARN]"), tk.out);
+  const js = JSON.parse(spawnSync(process.execPath, [TICKETS, "--json", "--base", "origin/develop"], { cwd: wt, encoding: "utf8" }).stdout) as { tickets: { id: string; state: string }[]; planWarnings: string[] };
+  const plan = get(wt, BATCH_REL + "/plan.md");
+  const rowA = plan.split("\n").find((l) => l.startsWith("| " + TA + " |")) ?? "";
+  const rowB = plan.split("\n").find((l) => l.startsWith("| " + TB + " |")) ?? "";
+  expect("plan.md §2 的状态词与 tickets.ts 推导一致（第 1 单已验收待合入，第 2 单待指派），编排阶段列另列", js.tickets.find((t) => t.id === TA)?.state === "已验收待合入" && rowA.includes("| 已验收待合入 |") && rowA.includes("等待用户合并") && rowB.includes("| 待指派 |") && rowB.includes("排队") && js.planWarnings.length === 0, rowA + "\n" + rowB);
+  expect("plan.md 五个锚点区块齐全，§1 人写的内容原样保留", ["tasks", "checklist", "issues_index", "decisions_index", "runs_index"].every((n) => plan.includes("<!-- ORCH:BEGIN:" + n + " -->") && plan.includes("<!-- ORCH:END:" + n + " -->")) && plan.includes("测试批次；本节由人写，工具不改写。"));
+  expect("§3 步骤检查清单逐步勾选并附提交号", /- \[x\] 交接单就位/.test(plan) && /- \[x\] 编码自检[^\n]*\x60[0-9a-f]{8}\x60/.test(plan) && /- \[x\] 预演合并 regress --full --with-cli/.test(plan) && /- \[ \] 用户合入 develop/.test(plan), plan.split("\n").filter((l) => l.startsWith("- [")).slice(0, 10).join("\n"));
+  expect("外挂详情 issues/ 与 runs/ 同步生成（runs 含状态迁移表与主控实测）", get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("READY_TO_MERGE") && get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("regress --full") && existsSync(join(wt, BATCH_REL + "/issues/" + TA + ".md")));
+  const syncCommits = git(wt, ["log", "--format=%s", "origin/develop..HEAD"]).out.split("\n").filter((l) => l.includes("同步 plan.md")).length;
+  expect("每次状态迁移都有一次 plan.md 同步提交随分支提交（≥ 7 次）", syncCommits >= 7, String(syncCommits));
+  // 人为改歪 plan.md → tickets 能报 [WARN]；同步后恢复零 WARN（证明“零 WARN”不是空检查）
+  put(wt, BATCH_REL + "/plan.md", plan.replace(rowA, rowA.replace("| 已验收待合入 |", "| 实施中 |")));
+  const drift = runTickets(wt);
+  expect("（对照）把 plan.md 状态改歪后 tickets.ts 打印 [WARN] 点名任务，退出码仍为 0", drift.code === 0 && drift.out.includes("[WARN]") && drift.out.includes(TA), drift.out);
+  G(wt, ["checkout", "--", BATCH_REL + "/plan.md"]);
+  // 合入后下一单：已关闭状态的行也零偏差
+  userMerge(e, TA);
+  cref = e.ctx();
+  await runBatch(cref);
+  const tb = cref.state.tasks[TB]!;
+  const tk2 = runTickets(tb.worktreePath!);
+  const planB = get(tb.worktreePath!, BATCH_REL + "/plan.md");
+  expect("第 1 单合入后、第 2 单 READY_TO_MERGE：plan.md 里第 1 单是已验收/已关闭，tickets.ts 零 [WARN]", tb.state === "READY_TO_MERGE" && planB.split("\n").some((l) => l.startsWith("| " + TA + " |") && l.includes("| 已验收/已关闭 |") && l.includes("已并入 develop")) && tk2.code === 0 && !tk2.out.includes("[WARN]"), tk2.out + "\n" + planB.split("\n").filter((l) => l.startsWith("| T-")).join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// 9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名
+// ---------------------------------------------------------------------------
+
+const FENCE = "\x60\x60\x60";
+
+async function case9(): Promise<void> {
+  console.log("\n[9] Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名");
+  const table = readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8");
+  const hooks = parseAgentWebhooks(table);
+  expect("从协作规范 Agent 表解析各角色的 lark-webhook（claude-acceptance / agy-code 等都有，且互不相同；human 与没登记的没有）", ["claude-acceptance", "claude-code", "agy-acceptance", "agy-design", "agy-code"].every((a) => (hooks.get(a) ?? "").startsWith("https://open.larksuite.com/open-apis/bot/v2/hook/")) && new Set(hooks.values()).size === hooks.size && !hooks.has("human") && !hooks.has("devin-code"), [...hooks.keys()].join(","));
+  const longEvidence = Array.from({ length: 400 }, (_, i) => "第 " + i + " 行实测说明，列出文件、符号与数字。").join("\n");
+  const docText = renderDecisionDoc({
+    batchId: BATCH, taskId: TA, title: "测试决策", question: 1, gate: "UNEXPECTED_IMPACT", red: false, state: "PREFLIGHT", branch: "orch/" + TA, commit: "abc12345",
+    background: "背景说明：第 0 步预测之外出现变化。\n\n" + FENCE + "ts\nconst secretToken = 'do-not-leak';\nfunction f(): number { return 42; }\n" + FENCE + "\n\ndiff --git a/compiler/src/x.ts b/compiler/src/x.ts\nindex 1234567..89abcde 100644\n--- a/compiler/src/x.ts\n+++ b/compiler/src/x.ts\n@@ -1,3 +1,4 @@\n-const old = 1;\n+const fresh = 2;\n context line\n\n后续文字：这一段应当保留。\n",
+    evidence: "实测数字 regress 40/40，impact_scan 预测外 3 处。\n" + longEvidence,
+    options: [{ key: "A", label: "A（推荐）：接受", pros_cons: "改动小。" }, { key: "B", label: "B：退回", pros_cons: "代价大。" }],
+    decisionPath: BATCH_REL + "/decisions/" + TA + "_Q1.md", planPath: BATCH_REL + "/plan.md",
+  });
+  const card = renderDecisionCard({ docText, docPath: BATCH_REL + "/decisions/" + TA + "_Q1.md", gate: "UNEXPECTED_IMPACT", red: false });
+  const txt = cardText(card);
+  expect("模板 A 卡片 payload 不含源码块与 diff（围栏、diff --git、@@ 块头、+++ / --- 文件头、代码内容都没有）", !txt.includes(FENCE) && !txt.includes("diff --git") && !txt.includes("@@ -1,3") && !txt.includes("+++ b/") && !txt.includes("--- a/") && !txt.includes("secretToken") && !txt.includes("const fresh"), txt.slice(0, 600));
+  expect("但保留背景文字、实测数字、方案对比与可复制的 decide 命令；5 段标题齐全", txt.includes("背景说明") && txt.includes("后续文字：这一段应当保留") && txt.includes("实测数字 regress 40/40") && txt.includes("A（推荐）：接受") && txt.includes("decide " + TA + " --choice A") && ["任务定位", "完整背景与具体现象", "实测证据与影响面", "备选方案详细对比", "操作指令与全文路径"].every((s) => txt.includes(s)));
+  expect("橙色决策卡标题与模板", card.card["header"] !== undefined && JSON.stringify(card.card["header"]).includes("【需决策 / 🟠】" + TA) && JSON.stringify(card.card["header"]).includes("orange"));
+  expect("超长内容（> 2500 字）保留核心论据并附全文路径与行号定位，命令段不截断", txt.includes("超长，已截断") && txt.includes("第 ") && txt.includes("行起") && txt.includes(BATCH_REL + "/decisions/" + TA + "_Q1.md") && !txt.includes("第 399 行实测说明"));
+  const red = renderDecisionCard({ docText: docText.replace("🟠 决策门", "🔴 熔断"), docPath: "p.md", gate: "RUNTIME_ERROR", red: true });
+  expect("熔断卡为红色、标题“熔断暂停”", JSON.stringify(red.card["header"]).includes("【熔断暂停 / 🔴】") && JSON.stringify(red.card["header"]).includes("red"));
+  const done = renderDoneCard({ taskId: TA, title: "某任务", regress: "40/40", fuzz: "新种子 fuzz 0/0", branch: "orch/" + TA, batchId: BATCH, unexpected: ["经历 1 轮自动小返工（补模块限定探针）并已复核通过", "验收顺带新登记台账 D229"] });
+  const dt = cardText(done);
+  expect("模板 B 完成卡：门禁写 40/40，预期外情况只列事实，不再写“无预期外情况”", dt.includes("40/40") && dt.includes("经历 1 轮自动小返工") && dt.includes("D229") && !dt.includes("无预期外情况") && dt.includes("green"));
+  expect("stripCodeAndDiff：diff 之后的列表项保留", stripCodeAndDiff("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n\n- 要点一\n- 要点二\n").text.includes("- 要点一"));
+  expect("fitText：未超长原样返回", fitText("短", 2500, "p.md", 1) === "短");
+  // 发送：按角色选 webhook、签名、失败脱敏
+  const sent: { url: string; body: Record<string, unknown> }[] = [];
+  const mk = (extra: Partial<ConstructorParameters<typeof LarkNotifier>[0]> = {}): LarkNotifier => new LarkNotifier({ agentTable: table, fetchImpl: async (url, init) => { sent.push({ url, body: JSON.parse(init.body) as Record<string, unknown> }); return { ok: true, status: 200, text: async () => '{"code":0}' }; }, secret: "", ...extra });
+  const r1 = await mk().send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: card });
+  expect("按发出通知的角色选 webhook（agy-code）；没配 secret 时不带 timestamp / sign", r1.ok && sent[0]!.url === hooks.get("agy-code") && sent[0]!.body["msg_type"] === "interactive" && sent[0]!.body["sign"] === undefined, JSON.stringify(sent[0]?.body).slice(0, 200));
+  const r2 = await mk({ secret: "s3cr3t", now: () => 1700000000000 }).send({ agentId: "claude-acceptance", kind: "done", taskId: TA, payload: done });
+  expect("可选 JENNY_LARK_SECRET：附加 timestamp 与 sign（HMAC-SHA256，key = timestamp + 换行 + secret，已知答案）", r2.ok && sent[1]!.url === hooks.get("claude-acceptance") && sent[1]!.body["timestamp"] === "1700000000" && sent[1]!.body["sign"] === "CNNNRL0wSY2j+cKcY98lQAfVvb21u/iW3phZyXRkmcY=" && larkSign("s3cr3t", "1700000000") === "CNNNRL0wSY2j+cKcY98lQAfVvb21u/iW3phZyXRkmcY=", String(sent[1]?.body["sign"]));
+  const nf = await mk().send({ agentId: "devin-code", kind: "done", taskId: TA, payload: done });
+  expect("Agent 表里没登记 webhook 的角色：不发送、返回失败原因", !nf.ok && (nf.error ?? "").includes("devin-code") && sent.length === 2);
+  const leakUrl = hooks.get("agy-code")!;
+  const tokenPart = leakUrl.slice(leakUrl.lastIndexOf("/") + 1);
+  const logs: string[] = [];
+  const bad = await mk({ log: (s) => logs.push(s), fetchImpl: async () => { throw new Error("connect ECONNREFUSED " + leakUrl); } }).send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: card });
+  expect("发送失败不抛出，错误与日志里的 Webhook Token 已脱敏", !bad.ok && !(bad.error ?? "").includes(tokenPart) && !logs.join("\n").includes(tokenPart) && (bad.error ?? "").includes("hook/***"), bad.error ?? "");
+  const http = await mk({ fetchImpl: async () => ({ ok: false, status: 500, text: async () => "boom " + leakUrl }) }).send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: card });
+  const biz = await mk({ fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{"code":19021,"msg":"sign match fail"}' }) }).send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: card });
+  expect("HTTP 非 2xx 与业务码非 0 都判失败（并脱敏）", !http.ok && !(http.error ?? "").includes(tokenPart) && !biz.ok && (biz.error ?? "").includes("19021"));
+  expect("redact：hook/<token> 与 JENNY_LARK_SECRET 赋值都被屏蔽，额外密钥也能屏蔽", redact("a hook/" + TOKEN + " b").includes("hook/***") && !redact("JENNY_LARK_" + "SECRET=abc12345").includes("abc12345") && !redact("x s3cr3t-value y", ["s3cr3t-value"]).includes("s3cr3t-value"));
+}
+
+// ---------------------------------------------------------------------------
+// 10 分支推送守卫与 fuzz 种子单调分配
+// ---------------------------------------------------------------------------
+
+async function case10(): Promise<void> {
+  console.log("\n[10] 分支推送守卫与 fuzz 种子单调分配");
+  const e = makeEnv({ extraHistorical: [20280002] });
+  for (const bad of ["develop", "master", "release/1.0", "feat/x", "orch/foo", "orch/T-20261121-aaa --force", "--force", "+orch/T-20261121-aaa", "origin/orch/T-20261121-aaa", ""]) {
+    let threw = false;
+    try { assertWorkBranch(bad); } catch { threw = true; }
+    expect("assertWorkBranch 拒绝 " + JSON.stringify(bad), threw);
+  }
+  let okOk = true;
+  try { assertWorkBranch("orch/T-20261121-aaa"); } catch { okOk = false; }
+  expect("assertWorkBranch 放行 orch/<TaskID>", okOk);
+  const args = buildPushArgs("origin", "orch/T-20261121-aaa");
+  expect("推送参数是显式 refspec，没有 --force / -f / + 前缀 / --mirror / --delete", args.join(" ") === "push origin refs/heads/orch/T-20261121-aaa:refs/heads/orch/T-20261121-aaa" && !args.some((a) => /^(--force|-f|--mirror|--delete|\+)/.test(a)), args.join(" "));
+  const rejects = async (br: string): Promise<boolean> => { try { await e.runner.pushWorkBranch(e.work, br); return false; } catch { return true; } };
+  expect("pushWorkBranch 拒绝 develop、master、feat/x 与 --force（没有任何推送发生）", (await rejects("develop")) && (await rejects("master")) && (await rejects("feat/x")) && (await rejects("--force")) && originRef(e, "refs/heads/feat/x") === "" && originRef(e, "refs/heads/master") === "");
+  // 非快进推送不会被“强推”：远端已有同名分支且分叉时直接失败，远端不变
+  const C = "T-20261121-ccc";
+  G(e.user, ["checkout", "-q", "-b", "orch/" + C]);
+  put(e.user, "lib/user_c.txt", "user\n");
+  G(e.user, ["add", "-A"]);
+  G(e.user, ["commit", "-q", "-m", "user 的提交"]);
+  G(e.user, ["push", "-q", "origin", "orch/" + C]);
+  const remoteTip = originRef(e, "refs/heads/orch/" + C);
+  G(e.work, ["checkout", "-q", "-b", "orch/" + C]);
+  put(e.work, "lib/work_c.txt", "work\n");
+  G(e.work, ["add", "-A"]);
+  G(e.work, ["commit", "-q", "-m", "work 的提交"]);
+  expect("远端同名分支已分叉时 pushWorkBranch 失败（不 --force），远端分支纯属原样", (await rejects("orch/" + C)) && originRef(e, "refs/heads/orch/" + C) === remoteTip);
+  G(e.work, ["checkout", "-q", "develop"]);
+  // fuzz 种子：从 20280001 单调递增，跳过 historical_used_seeds（含刚加的 20280002）
+  const wtFile = join(e.dir, "seeds_wt.json");
+  const baseText = get(e.work, "docs/tests/fuzz_seeds.json");
+  writeFileSync(wtFile, baseText);
+  const alloc = (task: string): number => allocateFuzzSeed(e.work, { taskId: task, phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [baseText, readFileSync(wtFile, "utf8")], worktreeFile: wtFile });
+  const s = [alloc("T-20261121-s1"), alloc("T-20261121-s2"), alloc("T-20261121-s3")];
+  expect("分配从 20280001 起单调递增，并自动跳过已用的 20280002", JSON.stringify(s) === JSON.stringify([20280001, 20280003, 20280004]), JSON.stringify(s));
+  const after = JSON.parse(readFileSync(wtFile, "utf8")) as { next_seed: number; allocations: { seed: number; task_id: string; phase: string }[]; historical_used_seeds: number[] };
+  expect("分配记入工作分支的 fuzz_seeds.json：allocations 追加 {seed, task_id, phase, allocated_at}，next_seed 推进，历史列表不动", after.next_seed === 20280005 && after.allocations.length === 3 && after.allocations[1]!.task_id === "T-20261121-s2" && after.allocations[1]!.phase === "ACCEPTING" && after.historical_used_seeds.includes(20280002) && !after.historical_used_seeds.includes(20280001));
+  const textAfter = readFileSync(wtFile, "utf8");
+  expect("改文件时只动 next_seed 与 allocations 两处（其余排版不变）", textAfter.split("\n").length < baseText.split("\n").length + 12 && textAfter.includes("    1000, 1346, 1355, 1414,"));
+  // 未合入重试撞号：工作分支文件被还原，本地缓存仍然防止复用
+  writeFileSync(wtFile, baseText);
+  const again = allocateFuzzSeed(e.work, { taskId: "T-20261121-s4", phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [baseText], worktreeFile: wtFile });
+  expect("本地缓存防未合入重试撞号：工作分支登记被还原后仍不复用已分配的号（得 20280005）", again === 20280005, String(again));
+  // 登记表里已有 allocations 的号（别的分支合入后）也会被避开
+  const merged = applyAllocationText(baseText, { seed: 20280006, task_id: "T-20261121-other", phase: "ACCEPTING", allocated_at: "x" });
+  const nxt = allocateFuzzSeed(e.work, { taskId: "T-20261121-s5", phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [merged] });
+  expect("基准登记表里别的任务已登记的 allocations 也被跳过（next_seed 已推进到 20280007）", nxt === 20280007, String(nxt));
+}
+
+// ---------------------------------------------------------------------------
+// 主流程
+// ---------------------------------------------------------------------------
+
+async function main(): Promise<void> {
+  const t0 = Date.now();
+  console.log("临时目录：" + tmp);
+  case1();
+  const e2 = await case2();
+  void e2;
+  await case3();
+  await case4();
+  await case5();
+  await case6();
+  await case7();
+  await case8();
+  await case9();
+  await case10();
+  console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
+  for (const f of failures) console.log("  FAIL " + f);
+  process.exitCode = failures.length === 0 ? 0 : 1;
+}
+
+try {
+  await main();
+} finally {
+  if (process.env["JENNY_ORCH_KEEP"] === "1") console.log("保留临时目录：" + tmp);
+  else rmSync(tmp, { recursive: true, force: true });
+}
+
+// 这些导入在后续用例组里使用
+void [chmodSync, readdirSync, LarkNotifier, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff, parseDecisionDoc, renderDecisionDoc, redact, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, applyDecision, abortTask, decideTask, retryTask, syncBackAcceptance, allocateFuzzSeed, applyAllocationText, AGENT_RECEIPT_SCHEMA, git, runTickets, userCommitDevelop];

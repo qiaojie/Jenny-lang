@@ -95,7 +95,7 @@ function gatherGit(root: string, baseRef: string): Map<string, TaskGit> {
     return g;
   };
   scanLog(root, baseRef, (id) => { get(id).merged++; });
-  const unmerged = git(root, ["for-each-ref", "--no-contains=" + baseRef, "--format=%(refname:short)", "refs/heads"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+  const unmerged = git(root, ["for-each-ref", "--no-merged=" + baseRef, "--format=%(refname:short)", "refs/heads"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
   for (const br of unmerged) {
     scanLog(root, `${baseRef}..${br}`, (id) => { const m = get(id).branches; m.set(br, (m.get(br) ?? 0) + 1); });
   }
@@ -106,13 +106,13 @@ function gatherGit(root: string, baseRef: string): Map<string, TaskGit> {
 // 交接单解析
 // ---------------------------------------------------------------------------
 
-interface Section {
+export interface Section {
   readonly kind: "汇总" | "结论";
   readonly heading: string;
   readonly body: string;
 }
 
-function sectionsOf(text: string): Section[] {
+export function sectionsOf(text: string): Section[] {
   const out: Section[] = [];
   const heads = [...text.matchAll(/^##[ \t]+(完成情况汇总|验收结论|复核结论)[^\n]*$/gm)];
   for (const h of heads) {
@@ -148,7 +148,7 @@ function branchTokens(text: string, localBranches: ReadonlySet<string>): string[
   return [...m[1]!.matchAll(/\x60([^\x60]+)\x60/g)].map((x) => x[1]!).filter((b) => localBranches.has(b));
 }
 
-function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMerged: boolean, locked: boolean): { state: TicketState; why: string } {
+export function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMerged: boolean, locked: boolean): { state: TicketState; why: string } {
   if (sec === undefined) {
     if (hasOpenBranch || locked) return { state: "实施中", why: locked ? "有排他锁" : "有未合入的任务分支，交接单还没有汇总" };
     if (hasMerged) return { state: "已验收/已关闭", why: "只有已合入的实施提交，交接单没有汇总或结论，验收情况以台账为准" };
@@ -178,6 +178,15 @@ function nextOf(state: TicketState, executor: string, id: string): string {
     case "暂停": return `用户裁定后 ${executor === "—" ? "实施方" : executor} 续做`;
     case "已验收/已关闭": return "—";
   }
+}
+
+/**
+ * 给定交接单全文与 git 事实，按与 collectTickets 完全相同的规则推导状态（编排器 plan_sync 用它写 plan.md 的状态列，
+ * 保证 plan.md 与 tickets.ts 零偏差）。flags：openBranch=有未合入的任务分支，merged=基准里有已合入的实施提交，locked=有排他锁。
+ */
+export function deriveTicketState(handoffText: string, flags: { openBranch: boolean; merged: boolean; locked: boolean }): { state: TicketState; why: string } {
+  const secs = sectionsOf(handoffText);
+  return stateOf(secs[secs.length - 1], flags.openBranch, flags.merged, flags.locked);
 }
 
 export function collectTickets(root: string, baseWant = "develop"): Ticket[] {

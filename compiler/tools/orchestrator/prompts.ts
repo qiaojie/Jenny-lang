@@ -1,0 +1,107 @@
+// ============================================================================
+// prompts —— 各阶段提示词模板与结构化回执契约注入（设计 §4.3；协作规范“编排模式”条文）
+//
+// 提示词只写“做什么、边界、怎么交回执”。数字类事实（regress、patch_census、impact_scan、fuzz、probes）由主控实测后以事实块注入，
+// 验收线不必重跑、也不得改写这些数字。回执 JSON 的字段与 AGENT_RECEIPT_SCHEMA 一致，由 CLI 的 --json-schema 约束。
+// ============================================================================
+
+import type { TaskSpec } from "./types.ts";
+
+export interface PromptCtx {
+  batchId: string;
+  task: TaskSpec;
+  /** 交接单与任务日志的仓库内相对路径 */
+  handoffPath: string;
+  logPath: string;
+  branch: string;
+  baseRef: string;
+  /** 执行本阶段的 Agent 标识（提交前缀与 Agent: 尾标） */
+  agentId: string;
+  /** 本阶段要特别注意的补充（返工清单、预检失败日志尾部、用户决策说明等） */
+  notes?: readonly string[];
+}
+
+const RECEIPT = [
+  "完成后只输出一个 JSON 对象（不要 Markdown、不要多余文字），字段：",
+  '  verdict：PASS | PASS_WITH_NOTES | MINOR_FIX | REWORK | NEED_HUMAN',
+  "  commit：本轮最后一个提交的短哈希（没有提交填 null）",
+  "  summary：一句话总结本轮产出",
+  "  unexpected_notes：预期外情况数组（没有就是空数组 []）",
+  "  可选：step0_notes（PASS_WITH_NOTES 时要追加进交接单的补充要求）、rework_items（退回时的明确返工条目）、",
+  "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}",
+  "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons}]}，",
+  "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
+  "  background / evidence / options 写成能让用户直接拍板的完整文字：精确到规范条款、文件与符号、报错码和实测数字；不要贴源码片段或 diff。",
+].join("\n");
+
+const COMMON_RULES = [
+  "通用规则（协作规范“编排模式”）：",
+  "- 先读 AGENTS.md，再读交接单；语言规则只以规范为准，规范没写的不臆造，矛盾时用 NEED_HUMAN 停下，不自行择一。",
+  "- 只改本单范围内的文件；遇到规范未定、范围要变、预测外影响时用 NEED_HUMAN 停下，不自行处理。",
+  "- 只在本单分支上提交；不要 git push，不要切换或改写其他分支，不要碰主工作区（/home/ubuntu/workspace/jenny）。",
+  "- 提交主题以 [<你的 Agent 标识>] 开头，结尾带 Agent:、Task: 尾标（格式见 docs/rules/git_commit.md 与协作规范 §3）。",
+  "- 只报实测：日志里的数字必须是你实际跑出来的；没有实测的写成“目标值（待实测）”。",
+].join("\n");
+
+const head = (c: PromptCtx, role: string): string =>
+  ["你是 " + c.agentId + "（" + role + "），正在执行编排批次 " + c.batchId + " 里的任务 " + c.task.id + "：" + c.task.title + "。",
+   "交接单：" + c.handoffPath + "；任务日志：" + c.logPath + "；工作分支：" + c.branch + "；对照基准：" + c.baseRef + "。"].join("\n");
+
+const notes = (c: PromptCtx): string => (c.notes === undefined || c.notes.length === 0 ? "" : "\n本轮补充（务必处理）：\n" + c.notes.map((n, i) => (i + 1) + ". " + n).join("\n") + "\n");
+
+/** 第 0 步：扫描触点，写设计卡与 impact-predict 预测清单 */
+export function promptStep0Impl(c: PromptCtx): string {
+  return [
+    head(c, "实施线，第 0 步"), "", COMMON_RULES, "",
+    "本阶段只做第 0 步，不写实现代码：",
+    "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；",
+    "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；",
+    "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
+    "4. 提交（含任务日志）。", notes(c), RECEIPT,
+  ].join("\n");
+}
+
+/** 第 0 步核对（验收线，在导出副本上只读核对，评审意见写进回执） */
+export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): string {
+  return [
+    head(c, "验收线，第 0 步核对"), "", COMMON_RULES, "",
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。",
+    "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
+    "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
+    "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
+    "- MINOR_FIX：缺关键触点或预测清单格式有误——把条目写进 rework_items（只允许退回重写 1 次）；",
+    "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题——附 human_gate。", notes(c), RECEIPT,
+  ].join("\n");
+}
+
+/** 编码 / 返工 */
+export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string {
+  return [
+    head(c, o.rework ? "实施线，返工" : "实施线，编码"), "", COMMON_RULES, "",
+    o.rework ? "这是返工轮：先处理下面的返工清单，再按原交接单收尾。" : "按交接单实现，流程 plan → log → tests：先写用例跑红，再实现。",
+    "收尾必做：",
+    "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；",
+    "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
+    "3. 交接单点名了台账编号时更新 R15 台账（只追加，不改写既有状态历史），否则在任务日志里写“无需更新台账”；",
+    "4. 自行跑 node compiler/tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与全量 regress，确认没有明显失败再提交；",
+    "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
+  ].join("\n");
+}
+
+/** 正式验收（第二阶段：主控已算好事实，验收线专注判断与对抗探针） */
+export function promptAccepting(c: PromptCtx, o: { exportDir: string; facts: string; rework: boolean; reportName: string }): string {
+  const sect = o.rework ? "## 复核结论" : "## 验收结论";
+  return [
+    head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：",
+    "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
+    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针，以及交接单末尾的结论；",
+    "- 验收报告写入 docs/tests/" + o.reportName + "；",
+    "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“不通过（待用户裁定）”）；",
+    "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
+    "- 发现任何健全性缺陷（接受了应拒的程序、运行期违例）：metrics.soundness_defects 填实际个数（> 0 会触发红色熔断，不会自动返工）。",
+    "- 结论映射：已验收 → verdict PASS（有小问题可 PASS_WITH_NOTES，并把预期外情况写进 unexpected_notes）；可修的机械 / 漏测问题 → REWORK 并写明 rework_items；",
+    "  规范冲突或需要用户裁定 → NEED_HUMAN 并附 human_gate。", "",
+    "主控实测事实：", o.facts, notes(c), RECEIPT,
+  ].join("\n");
+}

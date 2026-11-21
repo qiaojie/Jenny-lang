@@ -1,0 +1,898 @@
+// ============================================================================
+// state_machine —— 9 态状态机驱动、重试与熔断、决策 / 重试 / 终止（设计 §4.2、§5.3、§5.4、§6.1）
+//
+//   PENDING → PREPARE → [STEP0_IMPL → STEP0_REVIEW] → IMPLEMENTING → PREFLIGHT → ACCEPTING → MERGE_GATE → READY_TO_MERGE → MERGED
+//   终态 / 挂起：MERGED、ABORTED、BLOCKED_HUMAN（等 decide / retry / abort）
+//
+// 红线（均由确定性代码执行，不靠提示词）：
+//   · 不盲信回执数字：PREFLIGHT / ACCEPTING 事实 / MERGE_GATE 都由主控实测（gates.ts）
+//   · 回执解析失败、CLI 超时、实施线声称完成却没有新提交 → BLOCKED_HUMAN（超时保留 worktree、日志与 sessionId）
+//   · 健全性缺陷（回执或 fuzz 事实 > 0）与返工超限（reworkCount ≥ max_auto_rework）→ 🔴 熔断，不自动重试
+//   · PREFLIGHT 退出码 2（impact_scan 超预测）→ 不重试，直接决策门；普通失败最多重试 max_preflight_retries 次
+//   · 工作分支只推 orch/<TaskID>；develop 的合并与推送永远由用户执行
+//   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支提交
+// ============================================================================
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { git } from "../preflight.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase, loadBatch, orchDir, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
+import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
+import { renderDecisionCard, renderDoneCard } from "./notifier_lark.ts";
+import { GATE_LABEL, STAGE_LABEL, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
+import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import {
+  RED_GATES, effectiveDefaults, newTaskState, WorkspaceConflict,
+  type AgentReceipt, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
+  type LarkCard, type Notifier, type TaskRunState, type TaskSpec, type TaskState, type WorkerRunner,
+} from "./types.ts";
+
+// ---------------------------------------------------------------------------
+// 上下文
+// ---------------------------------------------------------------------------
+
+export interface OrchOptions {
+  now?: () => Date;
+  log?: (s: string) => void;
+  /** 状态迁移次数上限：到达后在该次迁移落盘并同步之后停止（模拟编排器中途被中断，单测用；断点续跑从落盘状态继续） */
+  maxTransitions?: number;
+  /** 不执行 git fetch（离线 / 单测） */
+  skipFetch?: boolean;
+}
+
+export interface OrchContext {
+  readonly root: string;
+  readonly spec: BatchSpec;
+  readonly runner: WorkerRunner;
+  readonly notifier: Notifier;
+  readonly store: Store;
+  state: BatchState;
+  readonly opts: OrchOptions;
+  readonly baseRef: string;
+  transitions: number;
+  readonly worktreesRoot: string;
+}
+
+/** 达到 maxTransitions：不是错误，runBatch 捕获后正常返回 stopped=true */
+export class StopSignal extends Error {
+  constructor() {
+    super("达到 maxTransitions，编排器按测试要求在此停止");
+    this.name = "StopSignal";
+  }
+}
+
+export function createContext(o: { root: string; batchId: string; runner: WorkerRunner; notifier: Notifier; opts?: OrchOptions; worktreesRoot?: string }): OrchContext {
+  const opts = o.opts ?? {};
+  const { spec, errors } = loadBatch(o.root, o.batchId);
+  if (spec === undefined) throw new Error("批次清单无效：\n  " + errors.join("\n  "));
+  const store = new Store(o.root, o.batchId);
+  const wtRoot = o.worktreesRoot ?? (o.runner as { worktreesRoot?: string }).worktreesRoot ?? "/home/ubuntu/workspace/.worktrees/jenny";
+  const now = (opts.now ?? ((): Date => new Date()))().toISOString();
+  const ctx: OrchContext = { root: o.root, spec, runner: o.runner, notifier: o.notifier, store, state: { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} }, opts, baseRef: spec.base_branch, transitions: 0, worktreesRoot: wtRoot };
+  if (!opts.skipFetch) fetchBase(ctx);
+  const loaded = store.load();
+  if (loaded !== null) {
+    ctx.state = loaded;
+    for (const t of spec.tasks) if (ctx.state.tasks[t.id] === undefined) ctx.state.tasks[t.id] = newTaskState(t.id, now);
+  } else {
+    ctx.state = rebuildBatchState(o.root, spec, ctx.baseRef, wtRoot, now);
+    log(ctx, "状态缓存缺失，已从 git 与交接单重建：" + spec.tasks.map((t) => t.id + "=" + ctx.state.tasks[t.id]!.state).join("，"));
+    store.save(ctx.state, now);
+  }
+  writeReceiptSchema(o.root);
+  return ctx;
+}
+
+// ---------------------------------------------------------------------------
+// 小工具
+// ---------------------------------------------------------------------------
+
+const nowOf = (ctx: OrchContext): Date => (ctx.opts.now ?? ((): Date => new Date()))();
+const iso = (ctx: OrchContext): string => nowOf(ctx).toISOString();
+function log(ctx: OrchContext, s: string): void {
+  (ctx.opts.log ?? ((): void => undefined))(s);
+}
+const taskSpec = (ctx: OrchContext, id: string): TaskSpec => ctx.spec.tasks.find((t) => t.id === id)!;
+const defaultsOf = (ctx: OrchContext, id: string): BatchDefaults => effectiveDefaults(ctx.spec, taskSpec(ctx, id));
+const wtOf = (t: TaskRunState): string => t.worktreePath!;
+const headOf = (wt: string): string => git(wt, ["rev-parse", "HEAD"]).out.trim();
+const shortOf = (sha: string): string => sha.slice(0, 8);
+const logRel = (id: string): string => "docs/log/tasks/" + id + ".md";
+
+function fetchBase(ctx: OrchContext): void {
+  const m = /^([^/]+)\/(.+)$/.exec(ctx.baseRef);
+  if (m === null) return;
+  if (!git(ctx.root, ["remote"]).out.split("\n").map((s) => s.trim()).includes(m[1]!)) return;
+  const r = git(ctx.root, ["fetch", m[1]!, m[2]!]);
+  if (r.code !== 0) log(ctx, "git fetch " + ctx.baseRef + " 失败（继续使用本地已有的引用）：" + r.err.trim().split("\n")[0]);
+}
+
+const agentFor = (ctx: OrchContext, id: string, state: TaskState): string => {
+  const d = defaultsOf(ctx, id);
+  return state === "ACCEPTING" || state === "STEP0_REVIEW" || state === "MERGE_GATE" || state === "READY_TO_MERGE" ? d.accept_agent_id : d.impl_agent_id;
+};
+
+function save(ctx: OrchContext, t: TaskRunState): void {
+  t.updatedAt = iso(ctx);
+  ctx.store.save(ctx.state, t.updatedAt);
+}
+
+function markStep(ctx: OrchContext, t: TaskRunState, key: string, o: { commit?: string; note?: string } = {}): void {
+  t.steps[key] = { at: iso(ctx), ...(o.commit === undefined ? {} : { commit: o.commit }), ...(o.note === undefined ? {} : { note: o.note }) };
+}
+
+function addIssue(ctx: OrchContext, t: TaskRunState, kind: string, text: string): void {
+  t.issues.push({ at: iso(ctx), stage: t.state, kind, text });
+}
+
+/** 在任务 worktree 里提交指定路径（编排器自己写的文档：plan.md、详情、决策单、fuzz 登记、交接单追加段）；没有改动返回 null */
+function commitPaths(ctx: OrchContext, t: TaskRunState, agentId: string, subject: string, paths: readonly string[]): string | null {
+  const wt = t.worktreePath;
+  if (wt === null || !existsSync(wt)) return null;
+  const existing = paths.filter((p) => existsSync(join(wt, p)));
+  if (existing.length === 0) return null;
+  git(wt, ["add", "-A", "--", ...existing]);
+  if (git(wt, ["diff", "--cached", "--quiet"]).code === 0) return null;
+  const msg = "[" + agentId + "] " + subject + "\n\nAgent: " + agentId + "\nTask: " + t.id + "\nCo-Authored-By: Jenny Orchestrator <orchestrator@jenny.invalid>\n";
+  const r = git(wt, [...BOT_IDENT, "commit", "-q", "--no-verify", "-m", msg]);
+  if (r.code !== 0) { log(ctx, "提交失败：" + r.err.trim()); return null; }
+  const sha = shortOf(headOf(wt));
+  t.lastCommit = sha;
+  return sha;
+}
+
+/** 同步 plan.md 与当前任务的外挂详情，并随工作分支提交 */
+function syncAndCommit(ctx: OrchContext, t: TaskRunState, why: string, extraPaths: readonly string[] = []): void {
+  if (t.worktreePath === null || !existsSync(t.worktreePath)) return;
+  const changed = syncPlan({ root: t.worktreePath, spec: ctx.spec, state: ctx.state, baseRef: ctx.baseRef, current: t.id });
+  commitPaths(ctx, t, agentFor(ctx, t.id, t.state), "docs(orchestrator): 同步 plan.md（" + why + "）", [...changed, ...extraPaths]);
+}
+
+function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: string, extraPaths: readonly string[] = []): void {
+  const from = t.state;
+  t.state = to;
+  t.history.push({ at: iso(ctx), from, to, note });
+  save(ctx, t);
+  log(ctx, t.id + "：" + from + " → " + to + "（" + note + "）");
+  syncAndCommit(ctx, t, from + " → " + to, extraPaths);
+  save(ctx, t);
+  ctx.transitions++;
+  if (ctx.opts.maxTransitions !== undefined && ctx.transitions >= ctx.opts.maxTransitions) throw new StopSignal();
+}
+
+async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done", payload: LarkCard, agentId: string): Promise<void> {
+  const r = await ctx.notifier.send({ agentId, kind, taskId: t.id, payload });
+  if (!r.ok) { log(ctx, "Lark 卡片未送达：" + (r.error ?? "未知原因")); addIssue(ctx, t, "通知失败", r.error ?? "未知原因"); save(ctx, t); }
+}
+
+async function tryPush(ctx: OrchContext, t: TaskRunState): Promise<string | null> {
+  if (t.worktreePath === null || t.branch === null || !existsSync(t.worktreePath)) return null;
+  try { await ctx.runner.pushWorkBranch(t.worktreePath, t.branch); return null; } catch (e) { return String((e as Error).message); }
+}
+
+// ---------------------------------------------------------------------------
+// 暂停（BLOCKED_HUMAN）：写决策单 → 迁移 → 推分支 → 发卡片
+// ---------------------------------------------------------------------------
+
+interface BlockOpts {
+  gate: GateType;
+  title: string;
+  background: string;
+  evidence: string;
+  options?: DecisionOption[];
+  resume: TaskState;
+  note?: string;
+}
+
+function defaultOptions(gate: GateType): DecisionOption[] {
+  if (gate === "UNEXPECTED_IMPACT") {
+    return [
+      { key: "A", label: "A（推荐）：接受这些预测外变化，实施方更新 impact-predict 清单后继续", pros_cons: "改动范围：只改任务日志里的预测清单；优点：不丢已做的实现；代价：需要你确认这些变化是预期内的，错判会把回归带进 develop。", action: "resume" },
+      { key: "B", label: "B：退回实施方，改回预测范围之内", pros_cons: "改动范围：实现回退或收窄；优点：保持第 0 步预测与实际一致；代价：可能放弃部分已实现内容。", action: "resume" },
+      { key: "C", label: "C：暂停，等你人工处理", pros_cons: "不改变任何内容，任务保持暂停；之后用 decide 或 retry 续跑。", action: "hold" },
+    ];
+  }
+  return [
+    { key: "A", label: "A（推荐）：按建议处理后续跑", pros_cons: "编排器带着你的说明回到暂停前的阶段继续（保留会话与现场）。", action: "resume" },
+    { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，保留 worktree 与日志供排查；之后可 abort --cleanup 清理。", action: "abort" },
+    { key: "C", label: "C：暂停，等你人工处理", pros_cons: "不改变任何内容，任务保持暂停；人工处理完用 retry 续跑。", action: "hold" },
+  ];
+}
+
+async function block(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promise<void> {
+  const red = RED_GATES.includes(o.gate);
+  const question = t.decisionLog.length + 1;
+  const prev = t.state;
+  const docRoot = t.worktreePath !== null && existsSync(t.worktreePath) ? t.worktreePath : join(orchDir(ctx.root), "pending");
+  const decisionPath = batchDirRel(ctx.spec.batch_id) + "/decisions/" + t.id + "_Q" + question + ".md";
+  const options = o.options ?? defaultOptions(o.gate);
+  const input: DecisionDocInput = {
+    batchId: ctx.spec.batch_id, taskId: t.id, title: o.title, question, gate: o.gate, red, state: prev, branch: t.branch, commit: t.lastCommit,
+    background: o.background, evidence: o.evidence, options, decisionPath, planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md",
+  };
+  mkdirSync(dirname(join(docRoot, decisionPath)), { recursive: true });
+  const docText = renderDecisionDoc(input);
+  writeFileSync(join(docRoot, decisionPath), docText);
+  t.block = { gate_type: o.gate, red, title: o.title, background: o.background, evidence: o.evidence, options, resume: o.resume, question, decisionFile: decisionPath };
+  t.decisionLog.push({ question, gate_type: o.gate, title: o.title, file: decisionPath, status: "待拍板" });
+  addIssue(ctx, t, GATE_LABEL[o.gate], o.title + "：" + o.background.split("\n")[0]!.slice(0, 120));
+  const extra = docRoot === t.worktreePath ? [decisionPath] : [];
+  try {
+    transition(ctx, t, "BLOCKED_HUMAN", (o.note ?? o.title) + "；决策单 " + decisionPath, extra);
+  } finally {
+    // 即使 StopSignal 也要把卡片发出去：暂停是对用户的承诺
+  }
+  const pushErr = await tryPush(ctx, t);
+  if (pushErr !== null) { addIssue(ctx, t, "推送失败", pushErr); save(ctx, t); }
+  const card = renderDecisionCard({ docText, docPath: decisionPath, gate: o.gate, red });
+  await notify(ctx, t, red ? "meltdown" : "decision", card, agentFor(ctx, t.id, prev));
+}
+
+/** transition 可能抛 StopSignal；block 内先完成发卡片再把它抛出去 */
+async function blockSafe(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promise<void> {
+  let stop: StopSignal | null = null;
+  try { await block(ctx, t, o); } catch (e) { if (e instanceof StopSignal) stop = e; else throw e; }
+  if (stop !== null) throw stop;
+}
+
+async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentReceipt, resume: TaskState): Promise<void> {
+  const g = r.human_gate!;
+  await blockSafe(ctx, t, {
+    gate: g.gate_type, title: r.summary.slice(0, 60), background: g.background, evidence: g.evidence, resume,
+    options: g.options.map((x) => ({ ...x, action: /暂停|hold/i.test(x.label) ? "hold" : "resume" })),
+    note: "Agent 上报 NEED_HUMAN（" + g.gate_type + "）",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 调用 Agent
+// ---------------------------------------------------------------------------
+
+type SessionField = "implSessionId" | "reviewSessionId" | "acceptSessionId";
+
+async function callAgent(
+  ctx: OrchContext, t: TaskRunState,
+  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field: SessionField; resume: TaskState; model?: string },
+): Promise<AgentReceipt | null> {
+  const schemaPath = writeReceiptSchema(ctx.root);
+  const sessionId = t[o.field];
+  const res = await ctx.runner.runAgent({
+    cli: o.cli, cwd: o.cwd, prompt: o.prompt, schemaPath, timeoutSec: o.timeoutSec,
+    ...(sessionId === undefined ? {} : { sessionId }), ...(o.model === undefined ? {} : { model: o.model }),
+    tag: { batchId: ctx.spec.batch_id, taskId: t.id, stage: t.state },
+  });
+  if (res.sessionId !== undefined) { t[o.field] = res.sessionId; save(ctx, t); }
+  if (res.timedOut === true) {
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: o.cli + " 调用超时（" + o.timeoutSec + " 秒）", resume: o.resume,
+      background: "阶段 " + t.state + " 里 " + o.cli + " 超过 " + o.timeoutSec + " 秒未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。",
+      evidence: "日志：" + res.rawLogPath + "；sessionId：" + (res.sessionId ?? "（未取到）") + "；超时可按单放宽（TaskSpec.override.impl_timeout_sec）。",
+      options: [
+        { key: "A", label: "A（推荐）：用原 sessionId 续跑（retry）", pros_cons: "不丢上下文，从保留的现场继续；如体量确实大，先放宽该任务的 impl_timeout_sec。", action: "resume" },
+        { key: "B", label: "B：人工接管该 worktree 后再 retry", pros_cons: "你先 cd 进 worktree 看现场；处理完 retry 续跑。", action: "hold" },
+        { key: "C", label: "C：终止本单", pros_cons: "任务置为终止，现场保留。", action: "abort" },
+      ],
+      note: o.cli + " 超时，现场保留",
+    });
+    return null;
+  }
+  if (res.receipt === undefined) {
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: o.cli + " 回执无法解析", resume: o.resume,
+      background: "阶段 " + t.state + " 里 " + o.cli + " 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。",
+      evidence: "原因：" + (res.error ?? "未知") + "；退出码 " + res.code + "；日志：" + res.rawLogPath,
+      note: o.cli + " 回执非法",
+    });
+    return null;
+  }
+  return res.receipt;
+}
+
+/** 实施线声称完成时必须真的有新提交：不盲信回执 */
+async function requireNewCommit(ctx: OrchContext, t: TaskRunState, before: string, resume: TaskState): Promise<string | null> {
+  const after = headOf(wtOf(t));
+  if (after === before) {
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: "实施线声称完成，但没有产生新提交", resume,
+      background: "阶段 " + t.state + " 里 " + defaultsOf(ctx, t.id).impl_agent_id + " 返回了回执，但 " + t.branch + " 上没有新提交。",
+      evidence: "HEAD 仍为 " + shortOf(after) + "；工作树改动：" + (git(wtOf(t), ["status", "--porcelain"]).out.trim() || "无"),
+      note: "回执与 git 事实不符",
+    });
+    return null;
+  }
+  return shortOf(after);
+}
+
+// ---------------------------------------------------------------------------
+// 交接单与验收产出
+// ---------------------------------------------------------------------------
+
+const dateOf = (ctx: OrchContext): string => iso(ctx).slice(0, 10);
+
+function appendToHandoff(wt: string, handoffRel: string, text: string): void {
+  const p = join(wt, handoffRel);
+  const cur = existsSync(p) ? readFileSync(p, "utf8") : "";
+  writeFileSync(p, cur.replace(/\s+$/, "") + "\n\n" + text.replace(/\s+$/, "") + "\n");
+}
+
+const countHeads = (text: string, re: RegExp): number => [...text.matchAll(re)].length;
+const CONCLUSION_RE = /^##[ \t]+(验收结论|复核结论)/gm;
+
+/** 交接单里没有新的结论节时，由主控按回执补一节固定格式的结论（tickets.ts 与编排器据此读取状态） */
+function ensureConclusion(ctx: OrchContext, t: TaskRunState, handoffRel: string, before: number, o: { word: string; basis: string }): boolean {
+  const wt = wtOf(t);
+  const cur = existsSync(join(wt, handoffRel)) ? readFileSync(join(wt, handoffRel), "utf8") : "";
+  if (countHeads(cur, CONCLUSION_RE) > before) return false;
+  const accept = defaultsOf(ctx, t.id).accept_agent_id;
+  appendToHandoff(wt, handoffRel, "---\n\n## " + (t.reworkCount > 0 ? "复核结论" : "验收结论") + "\n\n- **结论：** " + o.word + "\n- **Agent 和时间：** " + accept + "，" + dateOf(ctx) + "（由编排器按回执补写）\n- **依据：** " + o.basis);
+  return true;
+}
+
+const walk = (dir: string, rel = ""): string[] => {
+  const out: string[] = [];
+  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+    if (e.name === ".git" || (rel === "compiler" && e.name === "node_modules")) continue;
+    const r = rel === "" ? e.name : rel + "/" + e.name;
+    if (e.isDirectory()) out.push(...walk(dir, r));
+    else if (e.isFile()) out.push(r);
+  }
+  return out;
+};
+
+/**
+ * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件与本单交接单（协作规范：验收线只回写报告、探针和交接单结论）。
+ * 导出副本里其他路径上的改动（越界）一律忽略，并返回清单供记录。
+ */
+export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string): { copied: string[]; violations: string[] } {
+  const copied: string[] = [];
+  const violations: string[] = [];
+  for (const f of walk(exportDir)) {
+    const src = join(exportDir, f);
+    const dst = join(wt, f);
+    const same = existsSync(dst) && statSync(dst).size === statSync(src).size && readFileSync(dst).equals(readFileSync(src));
+    if (same) continue;
+    // 导出之后主控自己改过的文件（如登记 fuzz 种子）与导出版本不同，但验收线没动过它：对照导出时的提交，没变就不算验收线的产出
+    if (tip !== undefined && existsSync(dst)) {
+      const blob = git(wt, ["rev-parse", "--verify", "--quiet", tip + ":" + f]).out.trim();
+      if (blob !== "" && blob === git(wt, ["hash-object", src]).out.trim()) continue;
+    }
+    if (f.startsWith("docs/tests/") || f === handoffRel) {
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
+      copied.push(f);
+    } else violations.push(f);
+  }
+  return { copied, violations };
+}
+
+// ---------------------------------------------------------------------------
+// 各状态的处理
+// ---------------------------------------------------------------------------
+
+export type StepOutcome = "continue" | "merged" | "stop";
+
+function promptCtx(ctx: OrchContext, t: TaskRunState, agentId: string, notes: readonly string[]): PromptCtx {
+  const ts = taskSpec(ctx, t.id);
+  return { batchId: ctx.spec.batch_id, task: ts, handoffPath: ts.handoff_path, logPath: logRel(t.id), branch: t.branch ?? "orch/" + t.id, baseRef: ctx.baseRef, agentId, notes };
+}
+
+async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const ts = taskSpec(ctx, t.id);
+  fetchBase(ctx);
+  for (const dep of ts.depends_on) {
+    const ds = ctx.state.tasks[dep]!;
+    if (ds.state === "MERGED") continue;
+    if (ds.state === "ABORTED") { log(ctx, t.id + "：依赖的 " + dep + " 已终止，保持排队"); return "stop"; }
+    if (isMergedIntoBase(ctx.root, dep, ctx.baseRef, taskSpec(ctx, dep).handoff_path)) continue;
+    log(ctx, t.id + "：等待依赖 " + dep + " 进入 " + ctx.baseRef);
+    return "stop";
+  }
+  if (git(ctx.root, ["cat-file", "-e", ctx.baseRef + ":" + ts.handoff_path]).code !== 0) {
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: "交接单不在 " + ctx.baseRef + " 里", resume: "PENDING",
+      background: "任务 " + t.id + " 的交接单 " + ts.handoff_path + " 在 " + ctx.baseRef + " 上找不到。V1 要求先由验收线起草交接单、用户确认并合入 develop，再启动编排。",
+      evidence: "git cat-file -e " + ctx.baseRef + ":" + ts.handoff_path + " 失败。", note: "交接单缺失",
+    });
+    return "stop";
+  }
+  markStep(ctx, t, "handoff", { note: "交接单已在 " + ctx.baseRef });
+  transition(ctx, t, "PREPARE", "依赖已进入 " + ctx.baseRef + "，交接单就位");
+  return "continue";
+}
+
+async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const ts = taskSpec(ctx, t.id);
+  try {
+    const prep = await ctx.runner.prepareWorkspace(t.id, ctx.baseRef, { resume: t.branch !== null, batchId: ctx.spec.batch_id });
+    t.branch = prep.branch;
+    t.worktreePath = prep.worktreePath;
+    t.startedAt ??= iso(ctx);
+    t.lastCommit = shortOf(headOf(prep.worktreePath));
+  } catch (e) {
+    const conflict = e instanceof WorkspaceConflict;
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: conflict ? "防重复开工：同任务已有分支或活跃锁" : "建工作区失败", resume: "PREPARE",
+      background: conflict ? "进入 PREPARE 前发现同一任务已有其他分支、worktree 或活跃排他锁，为防止同一单在两条分支被重复执行，已停下（保留现场）。" : "建分支与独立 worktree 时出错。",
+      evidence: String((e as Error).message),
+      options: [
+        { key: "A", label: "A（推荐）：人工确认并清理冲突的分支 / 锁后 retry", pros_cons: "你先确认那条已有分支是不是这张单的有效工作；清理后 retry 重新进入 PREPARE。", action: "hold" },
+        { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，不动现有分支。", action: "abort" },
+      ],
+      note: conflict ? "防重复开工" : "建工作区失败",
+    });
+    return "stop";
+  }
+  const next: TaskState = ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
+  transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"));
+  return "continue";
+}
+
+async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const before = headOf(wtOf(t));
+  const notes = t.pendingNotes;
+  const r = await callAgent(ctx, t, { cli: d.impl_cli, cwd: wtOf(t), prompt: promptStep0Impl(promptCtx(ctx, t, d.impl_agent_id, notes)), timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "STEP0_IMPL", ...(d.impl_model === undefined ? {} : { model: d.impl_model }) });
+  if (r === null) return "stop";
+  if (r.verdict === "NEED_HUMAN") { await blockFromReceipt(ctx, t, r, "STEP0_IMPL"); return "stop"; }
+  const sha = await requireNewCommit(ctx, t, before, "STEP0_IMPL");
+  if (sha === null) return "stop";
+  t.pendingNotes = [];
+  markStep(ctx, t, "step0_impl", { commit: sha, note: r.summary });
+  const pe = await tryPush(ctx, t);
+  if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "STEP0_REVIEW", background: "第 0 步提交后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
+  transition(ctx, t, "STEP0_REVIEW", "第 0 步已提交 " + sha + " 并推送");
+  return "continue";
+}
+
+async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const tip = headOf(wtOf(t));
+  const exportDir = await ctx.runner.exportArchive(wtOf(t), tip);
+  let r: AgentReceipt | null;
+  try {
+    r = await callAgent(ctx, t, { cli: d.accept_cli, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }), timeoutSec: d.accept_timeout_sec, field: "reviewSessionId", resume: "STEP0_REVIEW" });
+  } finally { rmSync(exportDir, { recursive: true, force: true }); }
+  if (r === null) return "stop";
+  switch (r.verdict) {
+    case "PASS":
+      markStep(ctx, t, "step0_review", { note: r.summary });
+      transition(ctx, t, "IMPLEMENTING", "第 0 步核对通过");
+      return "continue";
+    case "PASS_WITH_NOTES": {
+      const notes = r.step0_notes ?? [];
+      const hp = taskSpec(ctx, t.id).handoff_path;
+      appendToHandoff(wtOf(t), hp, "## 第 0 步核对补充（" + d.accept_agent_id + "，" + dateOf(ctx) + "）\n\n实施时一并做，不再折返重写第 0 步：\n\n" + (notes.length === 0 ? "- " + r.summary : notes.map((n) => "- " + n).join("\n")));
+      const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 第 0 步核对补充（PASS_WITH_NOTES）", [hp]);
+      markStep(ctx, t, "step0_review", { ...(sha === null ? {} : { commit: sha }), note: "PASS_WITH_NOTES，补充 " + notes.length + " 条已追加进交接单" });
+      transition(ctx, t, "IMPLEMENTING", "第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码");
+      return "continue";
+    }
+    case "MINOR_FIX":
+    case "REWORK":
+      if (t.step0Fixes < 1) {
+        t.step0Fixes++;
+        t.pendingNotes = r.rework_items ?? [r.summary];
+        addIssue(ctx, t, "第 0 步退回", (r.rework_items ?? [r.summary]).join("；"));
+        transition(ctx, t, "STEP0_IMPL", "第 0 步核对 " + r.verdict + "，退回重写（第 " + t.step0Fixes + " 次）");
+        return "continue";
+      }
+      await blockSafe(ctx, t, { gate: "REWORK_LIMIT", title: "第 0 步第 2 次仍不合格", resume: "STEP0_IMPL", background: "第 0 步核对已退回重写 1 次，复核仍为 " + r.verdict + "。", evidence: (r.rework_items ?? [r.summary]).join("\n"), note: "第 0 步第 2 次未过" });
+      return "stop";
+    case "NEED_HUMAN":
+    default:
+      if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "STEP0_IMPL");
+      else await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "第 0 步核对回执缺 human_gate", resume: "STEP0_REVIEW", background: "验收线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
+      return "stop";
+  }
+}
+
+async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const before = headOf(wtOf(t));
+  const notes = [...t.pendingNotes];
+  const r = await callAgent(ctx, t, { cli: d.impl_cli, cwd: wtOf(t), prompt: promptImplementing(promptCtx(ctx, t, d.impl_agent_id, notes), { rework: t.reworkCount > 0 }), timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "IMPLEMENTING", ...(d.impl_model === undefined ? {} : { model: d.impl_model }) });
+  if (r === null) return "stop";
+  if (r.verdict === "NEED_HUMAN") {
+    if (r.human_gate === undefined) await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "实施线回执缺 human_gate", resume: "IMPLEMENTING", background: "实施线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
+    else await blockFromReceipt(ctx, t, r, "IMPLEMENTING");
+    return "stop";
+  }
+  if (r.verdict !== "PASS" && r.verdict !== "PASS_WITH_NOTES") {
+    await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "实施线回执 verdict 异常：" + r.verdict, resume: "IMPLEMENTING", background: "实施线只应返回 PASS / PASS_WITH_NOTES / NEED_HUMAN。", evidence: r.summary });
+    return "stop";
+  }
+  const sha = await requireNewCommit(ctx, t, before, "IMPLEMENTING");
+  if (sha === null) return "stop";
+  t.pendingNotes = [];
+  for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
+  markStep(ctx, t, "impl", { commit: sha, note: r.summary });
+  transition(ctx, t, "PREFLIGHT", "实施完成 " + sha);
+  return "continue";
+}
+
+async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const g = await runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: ctx.baseRef });
+  t.measurements["preflight"] = "退出码 " + g.preflightCode + (g.regress === undefined ? "" : "；regress " + g.regress) + (g.catalogOk === undefined ? "" : "；catalog " + (g.catalogOk ? "一致" : "不一致"));
+  save(ctx, t);
+  if (g.outcome === "pass") {
+    const pe = await tryPush(ctx, t);
+    if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "PREFLIGHT", background: "预检通过后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
+    markStep(ctx, t, "preflight", { commit: t.lastCommit ?? undefined, note: t.measurements["preflight"] ?? "" });
+    transition(ctx, t, "ACCEPTING", "preflight 与全量 regress 全绿，已推送 " + t.branch);
+    return "continue";
+  }
+  if (g.outcome === "impact2") {
+    await blockSafe(ctx, t, {
+      gate: "UNEXPECTED_IMPACT", title: "impact_scan 出现预测清单之外的变化", resume: "IMPLEMENTING",
+      background: "preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict 清单之外的诊断变化。按设计不盲目重试，直接进人类决策门。",
+      evidence: g.tail, note: "preflight 退出码 2（预测外影响），不重试",
+    });
+    return "stop";
+  }
+  addIssue(ctx, t, "预检失败", g.tail.split("\n").slice(0, 6).join(" / "));
+  if (t.preflightRetries < d.max_preflight_retries) {
+    t.preflightRetries++;
+    t.pendingNotes = ["主控预检失败（第 " + t.preflightRetries + " 次重试，上限 " + d.max_preflight_retries + "），日志尾部：\n" + g.tail];
+    transition(ctx, t, "IMPLEMENTING", "预检失败，带日志回实施（重试 " + t.preflightRetries + "/" + d.max_preflight_retries + "）");
+    return "continue";
+  }
+  await blockSafe(ctx, t, {
+    gate: "REWORK_LIMIT", title: "预检连续失败 " + (d.max_preflight_retries + 1) + " 次", resume: "IMPLEMENTING",
+    background: "preflight / 全量 regress 已按上限重试 " + d.max_preflight_retries + " 次仍未通过，熔断。",
+    evidence: g.tail, note: "预检重试用尽，熔断",
+  });
+  return "stop";
+}
+
+async function handleRework(ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string, o: { conclusionWord: string; ensure: { before: number } }): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const hp = taskSpec(ctx, t.id).handoff_path;
+  const appended = ensureConclusion(ctx, t, hp, o.ensure.before, { word: o.conclusionWord, basis: why + "：" + items.join("；") });
+  if (appended) commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 退回返工结论（" + why + "）", [hp]);
+  if (t.reworkCount >= d.max_auto_rework) {
+    await blockSafe(ctx, t, {
+      gate: "REWORK_LIMIT", title: "验收第 " + (t.reworkCount + 1) + " 轮仍不通过，自动返工上限 " + d.max_auto_rework + " 轮", resume: "IMPLEMENTING",
+      background: "已自动返工 " + t.reworkCount + " 轮，本轮验收仍要求返工：" + why + "。按设计第 2 轮不通过强制红色熔断，不再自动重试。",
+      evidence: items.join("\n"), note: "返工上限熔断",
+    });
+    return "stop";
+  }
+  t.reworkCount++;
+  t.preflightRetries = 0;
+  t.pendingNotes = [...items];
+  addIssue(ctx, t, "验收返工", why + "：" + items.join("；"));
+  transition(ctx, t, "IMPLEMENTING", "验收要求返工（第 " + t.reworkCount + " 轮）：" + why);
+  return "continue";
+}
+
+async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  const ts = taskSpec(ctx, t.id);
+  const wt = wtOf(t);
+  const tip = headOf(wt);
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const seedFile = join(wt, FUZZ_SEEDS_REL);
+  const allocateSeed = (): number => allocateFuzzSeed(ctx.root, {
+    taskId: t.id, phase: "ACCEPTING", now: iso(ctx), worktreeFile: seedFile,
+    registrySources: [git(ctx.root, ["show", ctx.baseRef + ":" + FUZZ_SEEDS_REL]).out || null, existsSync(seedFile) ? readFileSync(seedFile, "utf8") : null],
+  });
+  const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: ctx.baseRef, tip, allocateSeed, timeoutSec: d.accept_timeout_sec });
+  try {
+    if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
+    t.measurements["regress --full"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
+    if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
+    if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
+    if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0);
+    save(ctx, t);
+    if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [FUZZ_SEEDS_REL]);
+    const fv = factsVerdict(facts);
+    const hp = ts.handoff_path;
+    const handoffNow = existsSync(join(wt, hp)) ? readFileSync(join(wt, hp), "utf8") : "";
+    const concBefore = countHeads(handoffNow, CONCLUSION_RE);
+    if (fv.soundness > 0) {
+      await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷", resume: "IMPLEMENTING", background: "新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。红线零容忍，不自动返工。", evidence: renderFacts(facts), note: "健全性缺陷熔断" });
+      return "stop";
+    }
+    if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
+    const reportName = dateOf(ctx) + "_" + t.id.replace(/^T-\d{8}-/, "").replace(/-/g, "_") + "_acceptance" + (t.reworkCount > 0 ? "_rework" : "") + ".md";
+    const r = await callAgent(ctx, t, {
+      cli: d.accept_cli, cwd: facts.exportDir, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId", resume: "ACCEPTING",
+      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir: facts.exportDir, facts: renderFacts(facts), rework: t.reworkCount > 0, reportName }),
+    });
+    if (r === null) return "stop";
+    // 验收线产出回写（只认 docs/tests/ 与本单交接单；越界改动忽略并记录）
+    const sb = syncBackAcceptance(facts.exportDir, wt, hp, tip);
+    if (sb.violations.length > 0) {
+      const msg = "验收线在导出副本里改了 " + sb.violations.length + " 个允许范围之外的文件，已忽略不回写：" + sb.violations.slice(0, 5).join("、");
+      addIssue(ctx, t, "验收线越界改动", msg);
+      t.unexpected.push(msg);
+    }
+    const sd = r.metrics?.soundness_defects ?? 0;
+    if (sd > 0) {
+      commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
+      await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个", resume: "IMPLEMENTING", background: "验收线回执 metrics.soundness_defects = " + sd + "。红线零容忍：不自动返工，等用户裁定。", evidence: r.summary + "\n" + renderFacts(facts), note: "健全性缺陷熔断" });
+      return "stop";
+    }
+    switch (r.verdict) {
+      case "PASS":
+      case "PASS_WITH_NOTES": {
+        ensureConclusion(ctx, t, hp, concBefore, { word: "已验收", basis: r.summary });
+        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 独立验收通过", [...sb.copied, hp]);
+        for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
+        markStep(ctx, t, "accept", { ...(sha === null ? {} : { commit: sha }), note: r.summary });
+        transition(ctx, t, "MERGE_GATE", "独立验收通过（" + r.verdict + "）");
+        return "continue";
+      }
+      case "MINOR_FIX":
+      case "REWORK": {
+        commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
+        return await handleRework(ctx, t, r.rework_items ?? [r.summary], "验收线退回", { conclusionWord: "退回返工", ensure: { before: concBefore } });
+      }
+      case "NEED_HUMAN":
+      default:
+        commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（待用户裁定）", sb.copied);
+        if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "ACCEPTING");
+        else await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "验收回执缺 human_gate", resume: "ACCEPTING", background: "验收线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
+        return "stop";
+    }
+  } finally {
+    rmSync(facts.exportDir, { recursive: true, force: true });
+  }
+}
+
+async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const d = defaultsOf(ctx, t.id);
+  fetchBase(ctx);
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const g = await runMergeGate(env, { baseRef: ctx.baseRef, branch: t.branch! });
+  if (!g.ok) {
+    const conflict = g.conflict !== undefined;
+    t.measurements["merge_gate"] = g.summary;
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: conflict ? "预演合并冲突" : "预演合并副本门禁未过", resume: "MERGE_GATE",
+      background: conflict ? t.branch + " 与最新 " + ctx.baseRef + " 预演 --no-ff 合并时冲突，涉及：" + (g.conflict ?? []).join("、") + "。已在临时副本里放弃，真实 develop 与 " + t.branch + " 都没有被改动。" : "预演合并后的副本上 regress --full --with-cli 未全绿。",
+      evidence: g.summary + "\n" + g.tail,
+      options: [
+        { key: "A", label: "A（推荐）：人工处理后 retry", pros_cons: "你在 " + (t.worktreePath ?? "任务 worktree") + " 里合并最新基准并解冲突、提交后，retry 重新预演；注意独立验收是在合并前的提交上做的，冲突较大时再决定是否重验。", action: "hold" },
+        { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，现场保留。", action: "abort" },
+      ],
+      note: g.summary,
+    });
+    return "stop";
+  }
+  t.measurements["merge_gate"] = "预演合并 regress --full --with-cli " + g.summary;
+  const pe = await tryPush(ctx, t);
+  if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送终态工作分支失败", resume: "MERGE_GATE", background: "预演合并门禁通过后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
+  markStep(ctx, t, "merge_gate", { note: t.measurements["merge_gate"] });
+  let stop: StopSignal | null = null;
+  try { transition(ctx, t, "READY_TO_MERGE", "预演合并门禁全绿，终态已推送 " + t.branch); } catch (e) { if (e instanceof StopSignal) stop = e; else throw e; }
+  const pe2 = await tryPush(ctx, t);
+  if (pe2 !== null) addIssue(ctx, t, "推送失败", pe2);
+  const fz = t.measurements["fuzz"];
+  await notify(ctx, t, "done", renderDoneCard({
+    taskId: t.id, title: taskSpec(ctx, t.id).title, regress: g.summary, branch: t.branch!, batchId: ctx.spec.batch_id, unexpected: t.unexpected,
+    fuzz: fz === undefined ? "改动未触及检查器与运行时，未跑 fuzz" : "新" + fz.replace("，", "，"),
+  }), d.accept_agent_id);
+  if (stop !== null) throw stop;
+  return "stop";
+}
+
+async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  fetchBase(ctx);
+  const hp = taskSpec(ctx, t.id).handoff_path;
+  if (!isMergedIntoBase(ctx.root, t.id, ctx.baseRef, hp)) { log(ctx, t.id + "：等待你把 " + t.branch + " 合入并推送 " + ctx.baseRef); return "stop"; }
+  markStep(ctx, t, "merge", { note: "已合入 " + ctx.baseRef });
+  if (t.worktreePath !== null && t.branch !== null) {
+    try { await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch); } catch (e) { log(ctx, "清理 worktree 失败：" + String((e as Error).message)); }
+  }
+  removeLock(ctx.root, t.id);
+  t.worktreePath = null;
+  transition(ctx, t, "MERGED", "检测到已合入 " + ctx.baseRef + "，已清理 worktree 与锁");
+  return "merged";
+}
+
+export async function stepTask(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  try {
+    switch (t.state) {
+      case "PENDING": return await doPending(ctx, t);
+      case "PREPARE": return await doPrepare(ctx, t);
+      case "STEP0_IMPL": return await doStep0Impl(ctx, t);
+      case "STEP0_REVIEW": return await doStep0Review(ctx, t);
+      case "IMPLEMENTING": return await doImplementing(ctx, t);
+      case "PREFLIGHT": return await doPreflight(ctx, t);
+      case "ACCEPTING": return await doAccepting(ctx, t);
+      case "MERGE_GATE": return await doMergeGate(ctx, t);
+      case "READY_TO_MERGE": return await doReadyToMerge(ctx, t);
+      case "MERGED": return "merged";
+      default: return "stop";
+    }
+  } catch (e) {
+    if (e instanceof StopSignal) throw e;
+    if (t.state === "BLOCKED_HUMAN") throw e;
+    const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
+    await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "编排器内部异常（" + t.state + "）", resume: t.state, background: "阶段 " + t.state + " 里出现未预期的异常，已停下并保留现场。", evidence: msg.split("\n").slice(0, 8).join("\n"), note: "内部异常" });
+    return "stop";
+  }
+}
+
+// ---------------------------------------------------------------------------
+// run：串行推进整个批次
+// ---------------------------------------------------------------------------
+
+export interface RunSummary {
+  stopped: boolean;
+  /** 停在哪张单、什么状态 */
+  at: { task: string; state: TaskState } | null;
+  allDone: boolean;
+}
+
+export async function runBatch(ctx: OrchContext): Promise<RunSummary> {
+  try {
+    fetchBase(ctx);
+    for (const spec of ctx.spec.tasks) {
+      const t = ctx.state.tasks[spec.id]!;
+      if (t.state === "MERGED" || t.state === "ABORTED") continue;
+      for (;;) {
+        if ((t.state as TaskState) === "MERGED") break;
+        const out = await stepTask(ctx, t);
+        if (out === "merged") break;
+        if (out === "stop") return { stopped: false, at: { task: t.id, state: t.state }, allDone: false };
+      }
+    }
+    return { stopped: false, at: null, allDone: true };
+  } catch (e) {
+    if (e instanceof StopSignal) {
+      const cur = ctx.spec.tasks.map((s) => ctx.state.tasks[s.id]!).find((x) => x.state !== "MERGED" && x.state !== "ABORTED");
+      return { stopped: true, at: cur === undefined ? null : { task: cur.id, state: cur.state }, allDone: false };
+    }
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// decide / retry / abort
+// ---------------------------------------------------------------------------
+
+export interface DecisionInput {
+  choice: string;
+  note?: string;
+  actor?: string;
+}
+
+export interface ApplyDecisionResult {
+  state: BatchState;
+  action: "resume" | "hold" | "abort" | null;
+  error?: string;
+}
+
+/**
+ * 决策落盘（纯函数，不碰磁盘、不起子进程）：校验任务确在 BLOCKED_HUMAN、选项存在，返回新的批次状态。
+ * resume → 回到暂停前的阶段（说明追加进下次实施调用的补充）；abort → 终止；hold → 只记录、保持暂停。
+ * V2 的 Lark WS 回复直接调用它（设计 §5.4）。
+ */
+export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionInput, nowIso: string): ApplyDecisionResult {
+  const state = structuredClone(stateIn);
+  const t = state.tasks[taskId];
+  if (t === undefined) return { state: stateIn, action: null, error: "批次里没有任务 " + taskId };
+  if (t.state !== "BLOCKED_HUMAN" || t.block === null) return { state: stateIn, action: null, error: "任务 " + taskId + " 当前是 " + t.state + "，不在 BLOCKED_HUMAN，没有待决策的决策单" };
+  if (t.block.decision !== undefined && t.block.decision.action !== "hold") return { state: stateIn, action: null, error: "决策单 Q" + t.block.question + " 已拍板" };
+  const key = d.choice.trim().toUpperCase();
+  const opt = t.block.options.find((o) => o.key.toUpperCase() === key);
+  if (opt === undefined) return { state: stateIn, action: null, error: "选项 " + d.choice + " 不存在，可选：" + t.block.options.map((o) => o.key).join(" / ") };
+  const action = opt.action ?? (/暂停|hold/i.test(opt.label) ? "hold" : "resume");
+  const note = d.note ?? "";
+  const actor = d.actor ?? "human";
+  t.block.decision = { choice: opt.key, note, actor, at: nowIso, action };
+  const entry = t.decisionLog.find((x) => x.question === t.block!.question);
+  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = opt.key; entry.note = note; }
+  if (action === "hold") {
+    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: "BLOCKED_HUMAN", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（保持暂停）" + (note === "" ? "" : "；" + note) });
+  } else if (action === "abort") {
+    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: "ABORTED", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（终止）" + (note === "" ? "" : "；" + note) });
+    t.state = "ABORTED";
+  } else {
+    t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
+    const resume = t.block.resume;
+    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: resume, note: "决策 Q" + t.block.question + "：选 " + opt.key + "，续跑" + (note === "" ? "" : "；" + note) });
+    t.state = resume;
+    t.block = null;
+  }
+  t.updatedAt = nowIso;
+  return { state, action };
+}
+
+function findTask(ctx: OrchContext, taskId: string): TaskRunState {
+  const t = ctx.state.tasks[taskId];
+  if (t === undefined) throw new Error("批次 " + ctx.spec.batch_id + " 里没有任务 " + taskId);
+  return t;
+}
+
+/** 把拍板回写到决策单与 plan.md，并随工作分支提交（以 [human] 记录用户的决定） */
+function recordDecisionFiles(ctx: OrchContext, t: TaskRunState, blockBefore: NonNullable<TaskRunState["block"]>, d: { choice: string; note: string; actor: string; at: string; action: string }): void {
+  const docRoot = t.worktreePath !== null && existsSync(t.worktreePath) ? t.worktreePath : join(orchDir(ctx.root), "pending");
+  const input: DecisionDocInput = {
+    batchId: ctx.spec.batch_id, taskId: t.id, title: blockBefore.title, question: blockBefore.question, gate: blockBefore.gate_type, red: blockBefore.red,
+    state: blockBefore.resume, branch: t.branch, commit: t.lastCommit, background: blockBefore.background, evidence: blockBefore.evidence,
+    options: blockBefore.options, decisionPath: blockBefore.decisionFile, planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md", decided: d,
+  };
+  const p = join(docRoot, blockBefore.decisionFile);
+  mkdirSync(dirname(p), { recursive: true });
+  writeFileSync(p, renderDecisionDoc(input));
+  if (docRoot !== t.worktreePath) return;
+  const changed = syncPlan({ root: docRoot, spec: ctx.spec, state: ctx.state, baseRef: ctx.baseRef, current: t.id });
+  commitPaths(ctx, t, "human", "docs(orchestrator): 决策 Q" + blockBefore.question + " 拍板（选 " + d.choice + "）", [...changed, blockBefore.decisionFile]);
+}
+
+export async function decideTask(ctx: OrchContext, taskId: string, d: DecisionInput, o: { run: boolean }): Promise<{ ok: boolean; message: string; summary?: RunSummary }> {
+  const t = findTask(ctx, taskId);
+  const blockBefore = t.block === null ? null : structuredClone(t.block);
+  const r = applyDecision(ctx.state, taskId, d, iso(ctx));
+  if (r.error !== undefined) return { ok: false, message: r.error };
+  ctx.state = r.state;
+  const nt = ctx.state.tasks[taskId]!;
+  save(ctx, nt);
+  if (blockBefore !== null) recordDecisionFiles(ctx, nt, blockBefore, { choice: d.choice.toUpperCase(), note: d.note ?? "", actor: d.actor ?? "human", at: iso(ctx), action: r.action ?? "resume" });
+  save(ctx, nt);
+  if (r.action === "abort") { removeLock(ctx.root, taskId); return { ok: true, message: "已按决策终止 " + taskId }; }
+  if (r.action === "hold") return { ok: true, message: "已记录决策，保持暂停（选项为暂停类）" };
+  if (!o.run) return { ok: true, message: "已记录决策并回到 " + nt.state + "（--no-run：不续跑，下次 run 继续）" };
+  const summary = await runBatch(ctx);
+  return { ok: true, message: "已记录决策并续跑", summary };
+}
+
+export async function retryTask(ctx: OrchContext, taskId: string, o: { run: boolean }): Promise<{ ok: boolean; message: string; summary?: RunSummary }> {
+  const t = findTask(ctx, taskId);
+  if (t.state !== "BLOCKED_HUMAN" || t.block === null) return { ok: false, message: "任务 " + taskId + " 当前是 " + t.state + "，不在 BLOCKED_HUMAN；直接 run 即可从当前状态续跑" };
+  const b = structuredClone(t.block);
+  const entry = t.decisionLog.find((x) => x.question === b.question);
+  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry"; }
+  t.pendingNotes.push("人工 retry：回到 " + b.resume + " 重试（决策单 Q" + b.question + " 未选方案）。");
+  t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: b.resume, note: "retry：从最近干净状态回到 " + b.resume + "（保留 sessionId 与现场）" });
+  t.state = b.resume;
+  t.block = null;
+  save(ctx, t);
+  recordDecisionFiles(ctx, t, b, { choice: "retry", note: "人工 retry", actor: "human", at: iso(ctx), action: "resume" });
+  save(ctx, t);
+  if (!o.run) return { ok: true, message: "已回到 " + t.state + "（不续跑）" };
+  return { ok: true, message: "已回到 " + t.state + " 并续跑", summary: await runBatch(ctx) };
+}
+
+export async function abortTask(ctx: OrchContext, taskId: string, reason: string, o: { cleanup: boolean }): Promise<{ ok: boolean; message: string }> {
+  const t = findTask(ctx, taskId);
+  if (t.state === "MERGED") return { ok: false, message: "任务 " + taskId + " 已合入，不能终止" };
+  if (t.state === "ABORTED") return { ok: false, message: "任务 " + taskId + " 已经是终止状态" };
+  const from = t.state;
+  t.history.push({ at: iso(ctx), from, to: "ABORTED", note: "人工终止：" + reason });
+  t.state = "ABORTED";
+  t.block = null;
+  save(ctx, t);
+  syncAndCommit(ctx, t, "终止：" + reason);
+  removeLock(ctx.root, taskId);
+  if (o.cleanup && t.worktreePath !== null && t.branch !== null) {
+    await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch);
+    t.worktreePath = null;
+  }
+  save(ctx, t);
+  return { ok: true, message: "已终止 " + taskId + "（原状态 " + from + "）" + (o.cleanup ? "，并清理 worktree 与本地分支" : "，worktree 与日志保留") };
+}
+
+// ---------------------------------------------------------------------------
+// status
+// ---------------------------------------------------------------------------
+
+export function formatStatus(ctx: OrchContext): string {
+  const L: string[] = ["批次 " + ctx.spec.batch_id + "（基准 " + ctx.baseRef + "，串行）", ""];
+  const now = nowOf(ctx).getTime();
+  for (const s of ctx.spec.tasks) {
+    const t = ctx.state.tasks[s.id]!;
+    const start = t.history[0]?.at ?? t.updatedAt;
+    const endAt = t.state === "MERGED" || t.state === "ABORTED" ? Date.parse(t.updatedAt) : now;
+    const mins = Math.max(0, Math.round((endAt - Date.parse(start)) / 60000));
+    let spot = "—";
+    if (t.block !== null) spot = GATE_LABEL[t.block.gate_type] + "：" + t.block.title + (t.block.decision !== undefined ? "（已记录决策 " + t.block.decision.choice + "，保持暂停）" : "；待 decide，决策单 " + t.block.decisionFile);
+    L.push(t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  耗时 " + mins + " 分钟  返工 " + t.reworkCount + "  预检重试 " + t.preflightRetries + "  卡点 " + spot);
+  }
+  return L.join("\n");
+}
