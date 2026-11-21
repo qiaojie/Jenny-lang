@@ -1,0 +1,63 @@
+# 批次 `B-20261122-d209-trial` 计划清单（编排器 V1 首轮真实端到端试跑）
+
+## 1. 批次目标与范围
+
+- **总体目标**：以台账 Minor 结构清理项 **`D209`**（消除 `decl_check` 平行状态 `dc.state.activeCandidateSets`）作为半自动化异构 Agent 编排器 V1 的首张真实试跑单，端到端验证顶层 `tools/orchestrator.ts`、`agy -p`（`agy-code`）、`claude -p`（`claude-acceptance`）、`tools/preflight.ts`、单调 fuzz 种子分配、预演合并 `MERGE_GATE`、GitHub `orch/*` 自动推送、`plan.md` 全程自动同步与真实 Lark 卡片投递。
+- **纳入项**：`T-20261122-d209`（含 `step0_required: true`，覆盖全部 9 态状态机）。
+- **明确排除项**：不改语言规范与诊断语义；不自动合入或推送 `develop`（仍由用户审阅后人工合入推送）。
+- **前置裁定**：按 [编排系统设计 v2](../../../plan/agent_orchestrator_design.md) §6.2 第 2 条与 §7 落地顺序，先跑通本单试跑确认稳定，再投入正式 `S2.3` 前清障批。
+
+## 2. 实施步骤与任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存（可由 git 重建）。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · 流水（启动后由 `plan_sync` 生成） |
+<!-- ORCH:END:tasks -->
+
+## 3. 逐任务步骤检查清单
+
+<!-- ORCH:BEGIN:checklist -->
+> 副本，由 plan_sync.ts 逐步勾选；提交号与摘要以 git 为准。
+
+#### T-20261122-d209 · 消除 decl_check 平行状态 activeCandidateSets（台账 D209）
+
+- [ ] 交接单就位
+- [ ] 第 0 步：设计卡与 impact-predict
+- [ ] 第 0 步核对
+- [ ] 编码自检（含任务日志、完成情况汇总）
+- [ ] preflight + 全量 regress + 推送工作分支
+- [ ] 独立验收
+- [ ] 预演合并 regress --full --with-cli
+- [ ] 用户合入 develop
+<!-- ORCH:END:checklist -->
+
+## 4. 问题台账索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以 R15 台账（docs/tests/2026-11-06_r15_deferred_issues.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+## 5. 决策清单索引
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+## 6. 任务流水索引
+
+<!-- ORCH:BEGIN:runs_index -->
+> 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
+
+- **T-20261122-d209**：排队，等依赖进入基准；返工 0 次，预检重试 0 次（启动后由 `plan_sync` 同步流水与任务日志链接）
+<!-- ORCH:END:runs_index -->
