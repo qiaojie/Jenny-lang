@@ -139,3 +139,21 @@ node compiler/tools/tickets.ts [status] [--active-only] [--json]
 2. **未追踪文件与中间提交扫描**：`preflight.ts` 去掉 `--untracked-files=no`；第 3 项对 `mb..HEAD` 各非合并提交的路径与新增行一并扫禁入文件与疑似密钥；补 `H01`、`H02` 单测断言。
 3. **纯导出目录可跑单测**：`preflight_hooks_tickets_test.ts` 在无 `.git` 的 `git archive` 导出目录中回退文件系统遍历，确保裸跑退出码为 `0`（并在真实验收姿态——`git archive HEAD` 临时目录中实测验证一次）。
 4. 完成后更新任务日志，在本交接单末尾追加 `## 完成情况汇总（返工）`，重跑自举 `node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop` 确认退出码 `0` 后提交（不推送）。
+
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-21
+- **结果：** 验收报告 §3 的 3 项必改与 §4 的小意见全部做完，修复都是根本解决，无补丁：
+  1. **尾标隔空行：** `preflight.ts` 的 `parseTrailers` 从文末向上连续吸收纯尾标段落（首段不算，遇正文段停）；`tickets.ts` 的 `scanLog` 改读完整提交信息的行首 `Task:`，不再用 `%(trailers)`，补回被漏扫的已合入任务（19 张历史单不再误判为待验收）。
+  2. **未追踪文件与中间提交：** 去掉 `--untracked-files=no`，没被忽略的未追踪文件报错；第 3 项新增 `scanHistory`，逐个非合并提交扫禁入路径与新增行，报错带短 SHA。
+  3. **纯导出目录单测：** 单测按脚本位置定位源码树，无 `.git` 时遍历文件系统，案例 9 在无 `.git` 时扫临时仓库基线；在 `git archive HEAD` 解压的无 `.git` 目录裸跑，退出码 `0`。
+  4. **小意见：** 第 2 项认返工汇总，最后汇总之后出现退回 / 返工节而没有新汇总判失败（本单交接单在追加本节前按此规则会失败）。
+- **提交：** `5f5ba243`（返工代码与单测）、以及随后只改文档的提交（日志、本节、返工后实测输出）；不推送。
+- **验证（提交态实测）：** 造错单测 95 条断言全过（从 78 条增加 17 条：小单测 4 + 第 10 组 13，覆盖 H01、H02、H03 与返工汇总），工作树与无 `.git` 导出目录两种姿态都退出 `0`；4 处撤回变异各自精准变红；`npm run typecheck` 零错误；`regress` 40 / 40、`--catalog` 309 / 309；`docs_links` 本单新增断链 0；自举 `node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop` 退出码 `0`，真实输出与 `tickets.ts` 返工后的实测数字都在任务日志“返工”一节。
+- **没做 / 遗留：** 与首轮相同——协作规范 §3 钩子段落与 `.gitignore` 的 `.orchestrator/` 留给单 2；`tickets.ts` 不识别 `## 返工完成情况汇总` 一类变体标题（本单用标准标题）。验收报告 §4 的口径核对结论“10 条全部认可”已固化。
+- **下一步：** 交 `agy-acceptance` 复核（在导出副本上复跑 H01～H03 与纯导出目录单测）。
+- **任务日志：** [`T-20261121-preflight-hooks-tickets`](../log/tasks/T-20261121-preflight-hooks-tickets.md)（“返工”一节）
