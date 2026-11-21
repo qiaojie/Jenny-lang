@@ -15,6 +15,7 @@
 | 文件 | 何时读 |
 | :--- | :--- |
 | [`implementation_sop.md`](./implementation_sop.md) | 实施切片、修复验收发现 |
+| [`acceptance_sop.md`](./acceptance_sop.md) | 独立验收、核对第 0 步设计卡、写五维留出探针与撤回变异 |
 | [`compiler_architecture_guide.md`](./compiler_architecture_guide.md) | 定位编译器代码、检索大文件行号地标、查跨阶段数据流与历史避坑指南 |
 | [`spec_change_sop.md`](./spec_change_sop.md) | 添加或修改语言规则、文法、诊断、属性、内建 |
 | [`agent_collaboration.md`](./agent_collaboration.md) | 接任务、派任务、提交标记、交接文档、任务日志 |
@@ -51,6 +52,7 @@
 | 属性 | [`next/09`](../design/specs/next/09_attributes_registry.md) |
 | 内建类型与方法 | [`next/10`](../design/specs/next/10_builtins_registry.md) |
 | 回归基线 | [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) |
+| 差分模糊种子登记 | [`fuzz_seeds.json`](../tests/fuzz_seeds.json) |
 | 路线和切片 | [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) |
 | 项目总纲和六大架构法则 | [`哲学与总纲.md`](../design/哲学与总纲.md) |
 
