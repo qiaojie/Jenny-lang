@@ -20,7 +20,7 @@
 //   · 最后一节是结论：含“不通过 / 未通过 / 退回 / 返工”→ 退回返工；含“通过 / 已验收”→ 仍有未合入的任务分支则已验收待合入，否则已验收/已关闭
 //   · 没有任何汇总或结论：有未合入的任务分支或锁 → 实施中；已有合入基准的实施提交 → 已验收/已关闭（只有合入记录，验收情况以台账为准）；否则 → 待指派
 //
-// plan.md 一致性（docs/orchestrator/batches/*/plan.md，存在才检查）：表格行里的任务 ID 与状态词，
+// plan.md 一致性（docs/orchestrator/batches/*/plan.md，存在才检查；只看任务总表：ORCH:tasks 锚点区块或 §2 小节，表头有“当前状态 / 状态”列时只看该列）：表格行里的任务 ID 与状态词，
 // 和上面从交接单 / git 推导出的状态不一致时打印 [WARN]。只提示、不拦截，退出码仍为 0；以权威来源为准修正 plan.md。
 // ============================================================================
 
@@ -233,7 +233,40 @@ const BUCKET_OF_STATE: Readonly<Record<TicketState, Bucket>> = {
   "待指派": "pending", "实施中": "working", "待验收": "review", "退回返工": "rework", "已验收待合入": "merge", "已验收/已关闭": "done", "暂停": "blocked",
 };
 
-/** 存在 plan.md 时比对其记录的任务状态与权威来源，返回提示文本（空数组 = 无偏差或没有 plan.md） */
+/** 任务总表的行范围 [from, to)：优先 ORCH:tasks 锚点区块，其次 “## 2.” 小节；都没有返回 null（简易 plan.md，回退扫全部表格行） */
+function taskTableRange(lines: readonly string[]): [number, number] | null {
+  const b = lines.findIndex((l) => l.includes("<!-- ORCH:BEGIN:tasks -->"));
+  if (b >= 0) {
+    const e = lines.findIndex((l, i) => i > b && l.includes("<!-- ORCH:END:tasks -->"));
+    return [b + 1, e < 0 ? lines.length : e];
+  }
+  const h = lines.findIndex((l) => /^##[ \t]+2[.\s、]/.test(l));
+  if (h >= 0) {
+    const n = lines.findIndex((l, i) => i > h && /^##[ \t]/.test(l));
+    return [h + 1, n < 0 ? lines.length : n];
+  }
+  return null;
+}
+
+/** 表格行的单元格（去首尾竖线，按未转义的竖线切） */
+function cellsOf(line: string): string[] {
+  const t = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === "\\" && t[i + 1] === "|") { cur += "|"; i++; continue; }
+    if (t[i] === "|") { out.push(cur.trim()); cur = ""; continue; }
+    cur += t[i];
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/**
+ * 存在 plan.md 时比对其记录的任务状态与权威来源，返回提示文本（空数组 = 无偏差或没有 plan.md）。
+ * 只检查“任务总表”（ORCH:tasks 锚点区块或 §2 小节）：问题台账、决策清单、流水索引里的历史描述文字不是任务当前状态，不参与比对；
+ * 表头里有“当前状态 / 状态”列时只看该单元格（任务标题、备注碰巧含状态词不会误报）；没有分节、没有表头的简易 plan.md 才退回扫全部表格行整行匹配。
+ */
 export function checkPlanConsistency(root: string, baseWant = "develop", known?: readonly Ticket[]): string[] {
   const batches = join(root, "docs", "orchestrator", "batches");
   if (!existsSync(batches)) return [];
@@ -243,13 +276,26 @@ export function checkPlanConsistency(root: string, baseWant = "develop", known?:
   const warns: string[] = [];
   for (const p of plans) {
     const rel = p.slice(root.length + 1);
-    readFileSync(p, "utf8").split("\n").forEach((line, i) => {
+    const planLines = readFileSync(p, "utf8").split("\n");
+    const range = taskTableRange(planLines);
+    let statusCol = -1;
+    planLines.forEach((line, i) => {
+      if (range !== null && (i < range[0] || i >= range[1])) return;
       if (!line.startsWith("|")) return;
       const idm = /T-\d{8}-[a-z0-9-]+/.exec(line);
-      if (idm === null) return;
+      if (idm === null) {
+        // 表头行：记下“当前状态 / 状态”列的位置；分隔行与其他无任务 ID 的行跳过
+        if (/^\|[\s:|-]+\|?$/.test(line)) return; // 分隔行
+        const cells = cellsOf(line);
+        const c = cells.findIndex((x) => x === "当前状态");
+        const d = cells.findIndex((x) => x === "状态");
+        statusCol = c >= 0 ? c : d; // 没有状态列的表头：清掉上一张表的列位置
+        return;
+      }
       const id = idm[0].replace(/-+$/, "");
-      const rest = line.replace(idm[0], " ");
-      const hit = PLAN_WORDS.find(([w]) => rest.includes(w));
+      const cells = cellsOf(line);
+      const target = statusCol >= 0 && cells.length > statusCol ? cells[statusCol]! : line.replace(idm[0], " ");
+      const hit = PLAN_WORDS.find(([w]) => target.includes(w));
       if (hit === undefined) return;
       const t = byId.get(id);
       if (t === undefined) { warns.push(`${rel}:${i + 1} 任务 ${id} 在 docs/handoff/ 里没有交接单（权威来源缺失）`); return; }

@@ -26,6 +26,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../../tools/orchestrator/pl
 import { redact } from "../../tools/orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../../tools/orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../../tools/orchestrator/state_machine.ts";
+import { factsVerdict, type AcceptanceFacts } from "../../tools/orchestrator/gates.ts";
 import { allocateFuzzSeed, applyAllocationText, validateBatchDir } from "../../tools/orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../../tools/orchestrator/types.ts";
 
@@ -364,6 +365,8 @@ async function case2(): Promise<Env> {
   expect("状态流转覆盖 9 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→MERGE_GATE→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...NINE]), JSON.stringify(path9(ctx, TA)));
   expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
   expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
+  const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
+  expect("验收线提示词（第 0 步核对、正式验收）说明导出副本没有 .git、不要 git add / commit，探针用 node 操作临时目录；实施线提示词不带这句", ["STEP0_REVIEW", "ACCEPTING"].every((s) => pr(s as TaskState).includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr(s as TaskState).includes("用 node 脚本")) && !pr("IMPLEMENTING").includes("没有 .git 目录，不要执行"), pr("ACCEPTING").slice(0, 300));
   expect("工作分支 orch/" + TA + " 已推入本地 bare origin，且与本地分支同尖", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() && originRef(e, "refs/heads/orch/" + TA) !== "", originRef(e, "refs/heads/orch/" + TA));
   expect("origin 的 develop 丝毫未动（编排器不碰 develop）", originRef(e, "refs/heads/develop") === developBefore);
   const done = e.notifier.sent.filter((m) => m.kind === "done");
@@ -630,6 +633,20 @@ async function case6(): Promise<void> {
   ctx = f.ctx();
   await runBatch(ctx);
   expect("主控实测 fuzz 出健全性缺陷 → 🔴 熔断，且不调用验收线（事实先于判断）", ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && !f.runner.calls.some((x) => x.stage === "ACCEPTING"), states(ctx));
+  // (e2) H02：fuzz 非零退出但健全性缺陷 0 / 0（R5b 不可达语句变多）→ 失败关闭，主控直接判返工，不放行、不调验收线
+  const f2 = makeEnv();
+  f2.scn.touchSrc.add(TA);
+  f2.scn.fuzz = [{ code: 1, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n变异后不可达语句变多的变异体 3（R5b，须为 0）。\n" }];
+  ctx = f2.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("H02 fuzz 退出码非 0（健全性缺陷 0 / 0，R5b = 3）：不当成通过——主控直接判返工（不调用验收线），事实里写明退出码与 R5b", ta.reworkCount === 1 && ta.issues.some((x) => x.text.includes("新种子 fuzz 未通过") && x.text.includes("退出码 1") && x.text.includes("R5b") && x.text.includes("变异体 3")) && f2.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
+  expect("H02 返工后换新种子（20280002）重跑 fuzz，通过后进入 READY_TO_MERGE", ta.state === "READY_TO_MERGE" && f2.runner.cmds.filter((c) => c.startsWith("fuzz:")).join(",") === "fuzz:20280001,fuzz:20280002", f2.runner.cmds.join(","));
+  const fz = (o: Partial<AcceptanceFacts["fuzz"]>): AcceptanceFacts => ({ tip: "abc", mergeBase: "def", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "40/40" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 20280009, ...o }, probes: { ran: false }, notes: [] });
+  const v1 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, deadIntroduced: 2 }));
+  const v2 = factsVerdict(fz({ code: 0, memoryDefects: 0, typeDefects: 0 }));
+  const v3 = factsVerdict(fz({ code: 1, memoryDefects: 2, typeDefects: 0 }));
+  expect("factsVerdict：fuzz 非零退出 + 缺陷 0 → 返工项；退出 0 → 无；有健全性缺陷 → 走红色熔断（soundness > 0），不再重复推返工项", v1.reworkItems.some((x) => x.includes("fuzz 未通过") && x.includes("R5b")) && v1.soundness === 0 && v2.reworkItems.length === 0 && v3.soundness === 2 && v3.reworkItems.length === 0, JSON.stringify([v1, v2, v3]));
   // (f) 导出副本 regress --full 红 → 主控直接判返工，不调验收线；交接单结论由主控补写
   const g = makeEnv();
   g.scn.regress = [green(), { code: 1, stdout: "38 / 40 项通过\n" }];
@@ -753,6 +770,21 @@ async function case8(): Promise<void> {
   const tk2 = runTickets(tb.worktreePath!);
   const planB = get(tb.worktreePath!, BATCH_REL + "/plan.md");
   expect("第 1 单合入后、第 2 单 READY_TO_MERGE：plan.md 里第 1 单是已验收/已关闭，tickets.ts 零 [WARN]", tb.state === "READY_TO_MERGE" && planB.split("\n").some((l) => l.startsWith("| " + TA + " |") && l.includes("| 已验收/已关闭 |") && l.includes("已并入 develop")) && tk2.code === 0 && !tk2.out.includes("[WARN]"), tk2.out + "\n" + planB.split("\n").filter((l) => l.startsWith("| T-")).join("\n"));
+  // H03（验收返工）：经历超时 + 预检决策 + 验收返工之后到 READY_TO_MERGE——问题台账 / 决策索引里的历史描述文字（IMPLEMENTING、退回返工 …）不再引发假 [WARN]
+  const h = makeEnv();
+  h.scn.queues.IMPLEMENTING = [{ timedOut: true }];
+  h.scn.preflight = [{ code: 2, stdout: "[UNEXPECTED] 6 impact_scan 预测清单之外的诊断变化 1 处（退出码 2，交人类决策）\n" }];
+  h.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["补探针 Z"] } }, {}];
+  const hc = h.ctx();
+  await runBatch(hc);
+  await retryTask(hc, TA, { run: true });
+  const hd = await decideTask(hc, TA, { choice: "A", note: "接受" }, { run: true });
+  const hta = hc.state.tasks[TA]!;
+  const hplan = get(hta.worktreePath!, BATCH_REL + "/plan.md");
+  const issuesBlock = hplan.slice(hplan.indexOf("<!-- ORCH:BEGIN:issues_index -->"), hplan.indexOf("<!-- ORCH:END:issues_index -->"));
+  expect("（前置）超时 + 决策 + 返工之后到 READY_TO_MERGE，plan.md 问题台账里确实留着 IMPLEMENTING、验收线退回等历史文字", hd.ok && hta.state === "READY_TO_MERGE" && hta.reworkCount === 1 && issuesBlock.includes("IMPLEMENTING") && issuesBlock.includes("验收线退回") && hta.decisionLog.length === 2, states(hc) + issuesBlock.slice(0, 300));
+  const tkh = runTickets(hta.worktreePath!);
+  expect("H03 此时 tickets.ts status 仍然零 [WARN]：只比对任务总表（§2），不看 §4 / §5 / §6 的历史记录", tkh.code === 0 && !tkh.out.includes("[WARN]"), tkh.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -805,6 +837,15 @@ async function case9(): Promise<void> {
   const biz = await mk({ fetchImpl: async () => ({ ok: true, status: 200, text: async () => '{"code":19021,"msg":"sign match fail"}' }) }).send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: card });
   expect("HTTP 非 2xx 与业务码非 0 都判失败（并脱敏）", !http.ok && !(http.error ?? "").includes(tokenPart) && !biz.ok && (biz.error ?? "").includes("19021"));
   expect("redact：hook/<token> 与 JENNY_LARK_SECRET 赋值都被屏蔽，额外密钥也能屏蔽", redact("a hook/" + TOKEN + " b").includes("hook/***") && !redact("JENNY_LARK_" + "SECRET=abc12345").includes("abc12345") && !redact("x s3cr3t-value y", ["s3cr3t-value"]).includes("s3cr3t-value"));
+  // H06：外发请求体（卡片正文）同样脱敏；顶层 timestamp / sign 不受影响
+  const secretLine = "JENNY_LARK_" + "SECRET=leakedsecret99";
+  const leakCard = renderDecisionCard({ docText: docText.replace("背景说明", "背景说明 https://open.larksuite.com/open-apis/bot/v2/hook/" + TOKEN + " 与 " + secretLine + " 以及 s3cr3t-extra"), docPath: "p.md", gate: "UNEXPECTED_IMPACT", red: false });
+  sent.length = 0;
+  const lr = await mk({ secret: "s3cr3t-extra", now: () => 1700000000000 }).send({ agentId: "agy-code", kind: "decision", taskId: TA, payload: leakCard });
+  const bodyText = JSON.stringify(sent[0]?.body ?? {});
+  expect("H06 发往外部 Lark 的请求体：卡片正文里的 Webhook Token、密钥赋值与额外密钥都已脱敏（保留其余文字）", lr.ok && !bodyText.includes(TOKEN) && !bodyText.includes("leakedsecret99") && !bodyText.includes("s3cr3t-extra") && bodyText.includes("hook/***") && bodyText.includes("背景说明") && bodyText.includes("后续文字：这一段应当保留"), bodyText.slice(0, 300));
+  expect("H06 脱敏不破坏签名与结构：timestamp / sign 完好（与已知答案算法一致），msg_type 仍是 interactive，请求体是合法 JSON", sent[0]?.body["timestamp"] === "1700000000" && sent[0]?.body["sign"] === larkSign("s3cr3t-extra", "1700000000") && sent[0]?.body["msg_type"] === "interactive");
+  expect("脱敏只发生在出口：调用方手里的卡片对象未被改动（仍是渲染出来的原文）", cardText(leakCard).includes(TOKEN));
 }
 
 // ---------------------------------------------------------------------------

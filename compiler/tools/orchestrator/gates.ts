@@ -88,7 +88,7 @@ export interface AcceptanceFacts {
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
-  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number };
+  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number };
   probes: { ran: boolean; script?: string; code?: number; tail?: string };
   /** 工具自身的问题（命令失败、输出无法解析） */
   notes: string[];
@@ -170,8 +170,15 @@ export async function computeAcceptanceFacts(
       const seed = o.allocateSeed();
       const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 0", t);
       const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
+      const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
       facts.fuzz = { ran: true, seed, code: f.code };
-      if (m !== null) { facts.fuzz.memoryDefects = Number(m[1]); facts.fuzz.typeDefects = Number(m[2]); }
+      if (r5b !== null) facts.fuzz.deadIntroduced = Number(r5b[1]);
+      if (m !== null) {
+        facts.fuzz.memoryDefects = Number(m[1]);
+        facts.fuzz.typeDefects = Number(m[2]);
+        // 健全性缺陷是 0 / 0 但 fuzz 非零退出（如 R5b 不可达语句增加）：不当成通过，factsVerdict 会判不达标
+        if (f.code !== 0 && Number(m[1]) + Number(m[2]) === 0) notes.push("fuzz 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
+      }
       else if (f.code !== 0) { facts.fuzz.memoryDefects = 1; facts.fuzz.typeDefects = 0; notes.push("fuzz 退出码 " + f.code + " 且无法解析缺陷数，按健全性缺陷 ≥ 1 处理：" + tail(f.stdout + f.stderr, 4)); }
       else { facts.fuzz.memoryDefects = 0; facts.fuzz.typeDefects = 0; }
     }
@@ -194,7 +201,12 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; sound
   if (f.catalog.code !== 0) items.push("regress --catalog 与清单不一致");
   if (f.impact.unexpected.length > 0) items.push("impact_scan 出现预测清单之外的变化 " + f.impact.unexpected.length + " 处：" + f.impact.unexpected.slice(0, 5).join("、"));
   if (f.probes.ran && f.probes.code !== 0) items.push("probes_script " + f.probes.script + " 退出码 " + f.probes.code);
-  return { reworkItems: items, soundness: (f.fuzz.memoryDefects ?? 0) + (f.fuzz.typeDefects ?? 0) };
+  const soundness = (f.fuzz.memoryDefects ?? 0) + (f.fuzz.typeDefects ?? 0);
+  // 失败关闭：fuzz 非零退出绝不当成通过（健全性缺陷为 0 时多半是 R5b 不可达语句增加；有缺陷时由调用方红色熔断，不走自动返工）
+  if (f.fuzz.ran && f.fuzz.code !== 0 && soundness === 0) {
+    items.push("新种子 fuzz 未通过（种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 0 / 0，R5b 变异后不可达语句变多的变异体 " + (f.fuzz.deadIntroduced ?? "未解析到") + "，须为 0）");
+  }
+  return { reworkItems: items, soundness };
 }
 
 /** 事实块：注入验收线提示词；明确这些数字由主控实测，验收线不必重跑、也不得改写 */
@@ -205,7 +217,7 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- regress --catalog：" + (f.catalog.code === 0 ? "一致" : "不一致（退出码 " + f.catalog.code + "）"));
   L.push("- patch_census：" + (f.census.ran ? (f.census.total ?? "（无合计行）") : "未跑（改动未触及 compiler/）"));
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
-  L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
+  L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" + (f.fuzz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + f.fuzz.deadIntroduced) : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
   for (const n of f.notes) L.push("- [工具提示] " + n);
   return L.join("\n");

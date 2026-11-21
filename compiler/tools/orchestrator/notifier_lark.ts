@@ -6,13 +6,13 @@
 //   · 模板 A（🟠 决策卡 / 🔴 熔断卡，5 段完整信息，直接由 decisions/<TaskID>_Q<k>.md 渲染）与模板 B（🟢 完成摘要卡，4 行以内）
 //   · 外发隐私防线：Lark 是外部服务，卡片只放文字摘要、论据对比、实测数字与仓库内路径——
 //     源码块、unified diff、多行代码围栏一律剥离；超长内容（> 2500 字）保留核心论据，并附决策单路径与行号定位
-//   · 发送失败不抛出（返回 {ok:false}），由调用方记日志；日志与错误信息里的 Webhook Token 一律脱敏
+//   · 发送失败不抛出（返回 {ok:false}），由调用方记日志；日志、错误信息与外发请求体（卡片正文）里的 Webhook Token 与密钥一律脱敏
 // ============================================================================
 
 import { createHmac } from "node:crypto";
 import { splitRow } from "../preflight.ts";
 import { GATE_LABEL, parseDecisionDoc } from "./plan_sync.ts";
-import { redact } from "./redact.ts";
+import { redact, redactDeep } from "./redact.ts";
 import type { GateType, LarkCard, LarkMessage, Notifier } from "./types.ts";
 
 export const CARD_MAX_CHARS = 2500;
@@ -177,9 +177,11 @@ export class LarkNotifier implements Notifier {
     const url = hooks.get(msg.agentId);
     const log = this.o.log ?? ((): void => undefined);
     if (url === undefined) { const e = "Agent 表里 " + msg.agentId + " 没有登记 lark-webhook，卡片未发送"; log(e); return { ok: false, error: e }; }
-    const payload: LarkCard = { ...msg.payload };
     const secret = this.o.secret ?? process.env["JENNY_LARK_SECRET"];
     const extra = secret === undefined || secret === "" ? [] : [secret];
+    // 外发请求体同样脱敏：决策单 / 异常堆栈里万一混进 Webhook 地址或密钥明文，不能原样发往外部服务。
+    // 只处理卡片正文（payload.card）；msg_type 与稍后加上的 timestamp / sign（Base64 签名）不碰。
+    const payload: LarkCard = { ...msg.payload, card: redactDeep(msg.payload.card, extra) };
     if (extra.length > 0) {
       const ts = String(Math.floor((this.o.now ?? Date.now)() / 1000));
       payload.timestamp = ts;

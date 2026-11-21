@@ -497,6 +497,23 @@ function case9(): void {
   const tj = JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; branches: string[] }[] };
   const mine = tj.tickets.find((x) => x.id === open);
   expect("领先于基准的任务分支（带 Task 尾标的实施提交、交接单无汇总）→ 实施中并列出分支，不是待指派", mine?.state === "实施中" && mine.branches.includes("scn"), JSON.stringify(mine));
+  // 回归（T-20261121-orchestrator-v1 验收返工 H03）：只比对任务总表；表头有“当前状态”列时只看该列。§4 问题台账等历史描述、任务标题里的状态词都不再误报
+  const sc9 = goodBranch();
+  const cid = sc9; // 本分支这一单：交接单有汇总、分支未合入 → 待验收
+  const planScoped = (status: string): string => [
+    "# 批次", "", "## 2. 任务总表", "", "<!-- ORCH:BEGIN:tasks -->", "| 任务 ID | 目标 | 当前状态 | 编排阶段 |", "| :-- | :-- | :-- | :-- |",
+    "| " + cid + " | 标题里碰巧写着已验收待合入和暂停 | " + status + " | 编码与自检 |", "<!-- ORCH:END:tasks -->", "",
+    "## 4. 问题台账索引", "", "| 编号 | 所属任务 | 一句话现象 | 备注 |", "| :-- | :-- | :-- | :-- |",
+    "| P01 | " + cid + " | 阶段 IMPLEMENTING 里超时，随后退回返工，PREFLIGHT 重试 | 已验收待合入 |", "",
+  ].join("\n");
+  put("docs/orchestrator/batches/B-20261121-pht-scoped/plan.md", planScoped("待验收"));
+  commitAll("[claude-code] test: 分节 plan.md（§4 有历史状态词）", "claude-code", sc9);
+  const okScoped = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  expect("只扫任务总表且只看状态列：§4 里的 IMPLEMENTING / 退回返工 / PREFLIGHT / 已验收待合入（表头没有状态列也不看）与任务总表标题里的“已验收待合入、暂停”都不引发 [WARN]", okScoped.code === 0 && !okScoped.out.includes("[WARN]"), okScoped.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
+  put("docs/orchestrator/batches/B-20261121-pht-scoped/plan.md", planScoped("实施中"));
+  commitAll("[claude-code] test: 总表状态滞后", "claude-code", sc9);
+  const badScoped = run(process.execPath, ["compiler/tools/tickets.ts", "status"], repo);
+  expect("（对照）任务总表状态列写错时仍然报 [WARN] 点名任务，退出码仍为 0", badScoped.code === 0 && badScoped.out.includes("[WARN]") && badScoped.out.includes(cid) && badScoped.out.includes("记录为“实施中”"), badScoped.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
 }
 
 /** H01～H03：验收报告 2026-11-21 要求补的回归断言 */

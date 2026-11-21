@@ -43,6 +43,13 @@ const COMMON_RULES = [
   "- 只报实测：日志里的数字必须是你实际跑出来的；没有实测的写成“目标值（待实测）”。",
 ].join("\n");
 
+/** 验收线的工作目录是 git archive 导出副本，没有 .git：COMMON_RULES 里“只在本单分支上提交”对它不适用，要明说，免得它反复调 git commit 碰壁 */
+const NO_GIT_NOTE = [
+  "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
+  "写好文件（验收报告、探针、交接单结论）后直接输出 JSON 回执，由编排器把 docs/tests/ 与本单交接单的改动回写到工作分支并提交。",
+  "做撤回变异或跑探针需要临时副本、临时目录时，用 node 脚本（Bash(node *)）在临时目录里操作；本环境没有放行 mkdir / cp / python3 等 shell 命令，也不要改 compiler/ 下的原文件。",
+].join("\n");
+
 const head = (c: PromptCtx, role: string): string =>
   ["你是 " + c.agentId + "（" + role + "），正在执行编排批次 " + c.batchId + " 里的任务 " + c.task.id + "：" + c.task.title + "。",
    "交接单：" + c.handoffPath + "；任务日志：" + c.logPath + "；工作分支：" + c.branch + "；对照基准：" + c.baseRef + "。"].join("\n");
@@ -65,7 +72,7 @@ export function promptStep0Impl(c: PromptCtx): string {
 export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): string {
   return [
     head(c, "验收线，第 0 步核对"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。",
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。", NO_GIT_NOTE,
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
@@ -93,7 +100,7 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; facts: str
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   return [
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：",
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", NO_GIT_NOTE,
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
     "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针，以及交接单末尾的结论；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
