@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
+| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -26,7 +26,7 @@
 
 - [x] 交接单就位 — 交接单已在 origin/develop
 - [x] 第 0 步：设计卡与 impact-predict — `bbd589d2` 完成 D209 第 0 步触点全扫（实测 2 读点、5 组 15 行手动保存/恢复写点及递归透传链路）、结构设计卡、FC-D209-1~5 失败关闭防线与全空 impact-predict 清单并提交至任务日志 docs/log/tasks/T-20261122-d209.md。
-- [ ] 第 0 步核对
+- [x] 第 0 步核对 — `156beddd` PASS_WITH_NOTES，补充 4 条已追加进交接单
 - [ ] 编码自检（含任务日志、完成情况汇总）
 - [ ] preflight + 全量 regress + 推送工作分支
 - [ ] 独立验收
@@ -59,7 +59,7 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-d209**：第 0 步：核对设计卡；返工 0 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
+- **T-20261122-d209**：编码与自检；返工 0 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
 
 最近的状态推进（最多 30 条）：
 
@@ -67,4 +67,5 @@
 - 2026-11-21T16:45:58.531Z · T-20261122-d209 · PENDING → PREPARE：依赖已进入 origin/develop，交接单就位
 - 2026-11-21T16:45:58.820Z · T-20261122-d209 · PREPARE → STEP0_IMPL：建好 orch/T-20261122-d209 与独立 worktree，先做第 0 步
 - 2026-11-21T16:48:43.394Z · T-20261122-d209 · STEP0_IMPL → STEP0_REVIEW：第 0 步已提交 bbd589d2 并推送
+- 2026-11-21T16:49:35.785Z · T-20261122-d209 · STEP0_REVIEW → IMPLEMENTING：第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码
 <!-- ORCH:END:runs_index -->
