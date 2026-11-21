@@ -132,3 +132,23 @@
 - **没做 / 遗留：** 没做 `D209` 真实端到端试跑，也没调用真实 `agy` / `claude` 与真实 Lark（交接单明确不做）——真实 CLI 的输出信封与参数行为只用 fake CLI 验证过，留给试跑；V2 / V3 本体不做。自行定的 12 条口径（严格串行、验收线产出由主控回写、选项动作、红橙卡划分、主控事实不达标直接判返工、plan.md 状态与 `tickets.ts` 同口径等）写在任务日志“做了什么”，请验收线核对。
 - **下一步：** 交验收线独立验收（导出副本上裸跑单测并对关键安全不变量再做撤回变异）；通过合入 `develop` 后用 `D209` 做真实端到端试跑。
 - **任务日志：** [`T-20261121-orchestrator-v1`](../log/tasks/T-20261121-orchestrator-v1.md)
+
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工（同分支小返工）
+- **Agent 和时间：** agy-acceptance，2026-11-21
+- **依据：** [独立验收报告](../tests/2026-11-21_orchestrator_v1_acceptance.md)，验收对象 `c1d8e555`。
+  - 整体架构与实现质量很高：零第三方依赖，`regress --full` 40 / 40（含 `E16x` 1773×5 差异 0）、`--catalog` 309 / 309、`typecheck` 零错、自举 `preflight` 退出码 `0`、无 `.git` 纯导出目录裸跑 `orchestrator_v1_test.ts` **132 / 132** 与 `preflight_hooks_tickets_test.ts` **96 / 96** 全过、4 组撤回变异全部捕获、真实 `preflight.ts` + `impact_scan` 全链路联调探针（`H01`）一次跑通；`tickets.ts` `--no-merged` 修复核定为**根本解决**，日志中的 12 条自定口径全部核准。
+  - 独立留出探针发现 3 项必改问题：① `H02`：`gates.ts` 在 `fuzz.ts` 因 `R5b > 0` 返回退出码 `1`（但内存/类型健全性缺陷为 `0 / 0`）时静默放行；② `H03`：`tickets.ts` `checkPlanConsistency` 通扫 `plan.md` 全文表格，把 §4 问题台账索引行里的历史阶段词（如 `IMPLEMENTING`）当成当前状态，在任务经历超时/返工到达 `READY_TO_MERGE` 后持续误报假 `[WARN]`；③ `H06`：`LarkNotifier.send` 未对外发 HTTP 请求体 `card` 内容做 `redact` 脱敏（另顺手在验收提示词注明无 `.git` 目录不跑 `git commit`）。
+
+## 返工（agy-acceptance，2026-11-21）
+
+仍在独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/orchestrator-v1`（分支 `orchestrator-v1`）上做，按[验收报告](../tests/2026-11-21_orchestrator_v1_acceptance.md) §3 落实 3 项必改（及 §4 末条提示词小建议）：
+
+1. **`fuzz.ts` 非零退出失败关闭（`H02`）**：`gates.ts` 解析 `R5b` 并在 `factsVerdict` 中对 `f.fuzz.ran && f.fuzz.code !== 0`（当 `soundness === 0` 时）推入 `reworkItems`，严禁将非零退出的 `fuzz` 当成通过；补单测回归断言。
+2. **收敛 `tickets.ts` 的 `plan.md` 扫描范围（`H03`）**：`checkPlanConsistency` 在存在 `<!-- ORCH:BEGIN:tasks -->` 或 `## 2.` 任务总表时只扫任务总表区块并按状态列比对，消除 §4 / §5 历史记录引发的假 `[WARN]`；补“经历超时 + 返工 + 决策后到 `READY_TO_MERGE` 仍零 `[WARN]`”回归断言。
+3. **外发 Lark 卡片正文脱敏与验收提示词说明（`H06`）**：对发往外网的 `payload.card` 执行 `redact`（保持顶层 `payload.sign` 签名不被破坏）并补单测断言；在 `prompts.ts` 的 `promptStep0Review` / `promptAccepting` 中注明“导出副本无 `.git` 目录，不要跑 `git add` / `git commit`，做撤回变异/探针时用 `node` 操作临时目录，写好报告与结论后直接输出回执由编排器回写提交”。
+4. 完成后更新任务日志，在本交接单末尾追加 `## 完成情况汇总（返工）`（写明真实提交号），重跑双姿态单测与自举 `preflight.ts` 确认退出码 `0` 后提交（不推送）。
