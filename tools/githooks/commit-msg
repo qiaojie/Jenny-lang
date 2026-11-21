@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# ============================================================================
+# commit-msg —— Jenny 仓库内提交信息钩子（T-20261121-preflight-hooks-tickets；设计：docs/plan/agent_orchestrator_design.md §3.2）
+#
+# 启用（一次性，本脚本不改任何 git 配置）：  git config core.hooksPath tools/githooks
+# 校验（协作规范 §3；已登记 Agent 名单动态读自 docs/rules/agent_collaboration.md §1，规则在 compiler/tools/preflight.ts）：
+#   · 主题首行以 [<现行已登记 Agent>] 开头（退役旧标识、未登记名都拒绝）；
+#   · 尾标 Agent: <同一 Agent> 与 Task: T-YYYYMMDD-短名 齐全。
+# 放行：JENNY_HUMAN_COMMIT=1（用户手动提交，规则对 human 提交不作要求）；以 "Merge " 开头的合并提交；JENNY_SKIP_HOOKS=1（应急）。
+# ============================================================================
+set -euo pipefail
+
+if [ "${JENNY_SKIP_HOOKS:-}" = "1" ]; then
+  echo "[commit-msg] JENNY_SKIP_HOOKS=1：已跳过提交信息检查（应急用）" >&2
+  exit 0
+fi
+
+root="$(git rev-parse --show-toplevel)"
+tool="$root/compiler/tools/preflight.ts"
+if [ ! -f "$tool" ]; then
+  echo "[commit-msg] 找不到 $tool（当前分支没有 preflight 工具），本次不检查" >&2
+  exit 0
+fi
+exec node "$tool" --hook commit-msg "$1"
