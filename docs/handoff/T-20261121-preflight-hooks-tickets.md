@@ -157,3 +157,15 @@ node compiler/tools/tickets.ts [status] [--active-only] [--json]
 - **没做 / 遗留：** 与首轮相同——协作规范 §3 钩子段落与 `.gitignore` 的 `.orchestrator/` 留给单 2；`tickets.ts` 不识别 `## 返工完成情况汇总` 一类变体标题（本单用标准标题）。验收报告 §4 的口径核对结论“10 条全部认可”已固化。
 - **下一步：** 交 `agy-acceptance` 复核（在导出副本上复跑 H01～H03 与纯导出目录单测）。
 - **任务日志：** [`T-20261121-preflight-hooks-tickets`](../log/tasks/T-20261121-preflight-hooks-tickets.md)（“返工”一节）
+
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-11-21
+- **依据：** [独立验收报告](../tests/2026-11-21_preflight_hooks_tickets_acceptance.md) §5，复核对象 `25c34224`。
+  - 3 项必改与 1 条小意见全部根本解决闭环，无临时补丁。
+  - 纯 `git archive` 无 `.git` 导出副本裸跑单测 **95 / 95 全过（退出码 `0`）**；`regress --full --with-cli` **40 / 40 全绿**（含 `E16x` 1773×6 遍零差异）；`--catalog` **309 / 309**；`typecheck` 零错；`docs_links` 本单新增断链 **0**；自举 `preflight.ts` 退出码 **`0`**；新增留出探针 `H08`～`H11` 全部通过；4 组返工撤回变异（`M4`～`M7`）全部精准变红捕获；与最新 `develop`（`2c5f9172`）预演合并零冲突。
+- 可以合回 `develop`（合入后如在本机启用仓库钩子，执行一次 `git config core.hooksPath tools/githooks`），随后可派发单 2（编排器 V1）。

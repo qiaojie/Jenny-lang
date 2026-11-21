@@ -5,8 +5,8 @@
 - **实施 Agent：** `claude-code`
 - **任务单与日志：** [`T-20261121-preflight-hooks-tickets.md`](../handoff/T-20261121-preflight-hooks-tickets.md)、[任务日志](../log/tasks/T-20261121-preflight-hooks-tickets.md)
 - **设计依据：** [编排系统设计 v2](../plan/agent_orchestrator_design.md) §3.1～§3.3、§6.2 第 1 条
-- **验收对象：** 分支 `preflight-hooks-tickets` 提交 `bbdd1bfc`（相对 `develop` merge-base `4877007d` 共 4 个提交：`7f0a1a25`、`649a22bf`、`7add1736`、`bbdd1bfc`，改动 7 个文件）
-- **本轮结论：** **退回小返工（同分支 `preflight-hooks-tickets` 修复 3 项留出实测发现后复核）**
+- **验收对象：** 分支 `preflight-hooks-tickets` 首轮 `bbdd1bfc` → 返工终态 `25c34224`（相对 `develop` merge-base `4877007d` 共 8 个提交，改动 8 个文件）
+- **终态结论：** **已验收（首轮 `bbdd1bfc` 退回小返工；返工 `25c34224` 全部必改项与小意见闭环通过，准予合回 `develop`）**
 
 ---
 
@@ -86,3 +86,40 @@
   - 第 1 条（`merge-base` 差异基准）、第 2 条（三件套均须在差异内，台账点名只扫正文任务段且认“无需更新台账”豁免）、第 3 条（`JENNY_LARK_SECRET` 8 位以上实值防文档误报）、第 4 条（非 `.md` 新增行 `TEMP(T<数字>)`）、第 5 条（`commit-msg` 统一要求已登记 Agent 与 `T-YYYYMMDD-短名` 任务 ID，契合 `agent_collaboration.md` §1～§2）、第 6 条（预测按类别精确匹配 + 调试用 `--impact-filter`）、第 7 条（台账删除既有 `D`/`T` 行同样拦截）、第 8 条（`patch_census` 7 列全 0 判败防假 0）、第 9 条（双钩子认 `JENNY_SKIP_HOOKS=1`）、第 10 条（`tickets.ts --base` 与历史合入单归类规则）：**全部认可，予以固化**。
 - **非阻塞小意见（顺手可做，不强制）**：
   - `preflight.ts` 第 2 项检查交接单汇总时，若交接单最后一节是 `## 验收结论` 且结论为“退回 / 返工 / 不通过”（即返工轮尚未在文末追加新的 `## 完成情况汇总`），当前第 548 行会命中返工前的旧 `## 完成情况汇总` 而放行；顺手加一句“若最后一节是退回返工结论且其后尚无新的完成情况汇总则判缺返工汇总”，可进一步防实施方返工后忘追加新汇总。
+
+---
+
+## 5. 返工复核（对象：`25c34224`，2026-11-21）
+
+### 5.1 必改项与小意见逐条核验
+
+| 项 | 实施修法核查 | 独立实测结果 | 判定 |
+| :--- | :--- | :--- | :---: |
+| 必改 1（`H03`：尾标隔空行） | `preflight.ts` `parseTrailers` 从末段向上连续吸收纯 `Key: value` 尾标段（首段主题除外，遇非纯尾标段即停）；`tickets.ts` `scanLog` 改按 `%x1e%B%x1f` 扫提交信息行首 `Task:` | 真实仓库 `tickets.ts status --active-only`：106 张交接单中 19 张被误判 `待验收` + 1 张被误判 `待指派` 的已合入单全部恢复为 `已验收/已关闭`（`待验收` 21 → **2**，`已验收/已关闭` 69 → **89**）；单测 `H03` 3 条 + 工具函数 4 条全绿 | 通过 |
+| 必改 2（`H01` 未追踪文件 + `H02` 中间提交泄漏） | `preflight.ts` 去掉 `--untracked-files=no` 并分类报告已追踪未提交与未追踪文件；新增 `scanHistory` 对 `mb..HEAD` 每个非合并提交扫禁入路径与新增密钥行（带短 SHA，终态已报不重复） | 单测 `H01` 3 条 + `H02` 4 条全绿；独立新探针 `H09`（`.orchestrator/` 未追踪目录豁免放行、新建未追踪子目录 `compiler/src/brand_new_dir/helper.ts` 退出码 `1` 拦截）与 `H11`（中间提交写入 `docs/design/archive/sneaky.md` 后 `git rm` 仍报两个中间提交短 SHA 并以 `1` 拦截）全过 | 通过 |
+| 必改 3（纯导出目录裸跑单测） | `preflight_hooks_tickets_test.ts` 按 `import.meta.dirname` 向上三级定位源码树，无 `.git` 时 `walkFiles` 遍历拷贝，用例 9 在无 `.git` 时扫临时仓库 `develop` 基线 | `git archive 25c34224` 解压至无 `.git` 干净临时目录直接裸跑：**95 / 95 断言通过，失败 0，退出码 `0`**（耗时 83s） | 通过 |
+| §4 小意见（返工汇总闭环） | `preflight.ts` 第 2 项认 `## (返工)?完成情况汇总`；若最后汇总之后出现退回/返工节而无新汇总则判失败，末尾“通过”结论不受影响 | 单测 3 条全绿；本单自身交接单闭环实跑通过 | 通过 |
+
+### 5.2 返工终态门禁、留出探针（`H08`～`H11`）与撤回变异（`M4`～`M7`）
+
+- **门禁全绿（`git archive 25c34224` 干净导出副本）**：
+  - `npm run typecheck`：**0 错误**；
+  - `node tools/docs_links.ts`：本单新增文档断链 **0**（全仓既有 110 缺失未变）；
+  - `node tools/regress.ts --catalog`：**309 / 309** 一致；
+  - `node tools/regress.ts --full --with-cli`：**40 / 40 全绿** + `E16x` 语料跨工具交叉校验 **1773 条 × 6 遍（含逐条起进程）差异 0**（总耗时 201.9s）；
+  - 工作树自举 `node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop`：**退出码 `0`**，8 项全过（`patch_census` 合计 `S=51 F=22 T=6 R=271 W=103 K=36 G=9`）；
+  - 与最新 `develop`（`2c5f9172`）预演 `--no-ff` 合并：**零冲突**。
+- **新增留出探针（`H08`～`H11`）**：
+  - `H08`：取 `develop` 真实历史提交 `1c9eb3fc`（`[claude-acceptance]` + 空行隔开 `Co-Authored-By`）直喂 `parseTrailers` / `validateCommitMessage` → 三尾标完整识别、`errors = []`；
+  - `H09`：未追踪 `.orchestrator/locks/test.lock` 放行（`0`），新建未追踪子目录 `compiler/src/brand_new_dir/helper.ts` 精确拦截（`1`）；
+  - `H10`：正文上方伪造 `Agent:` / `Task:` 段、中间隔一段普通散文、末尾跟 `Co-Authored-By:` → `parseTrailers` 在散文段精确停止，拒认伪造尾标（报 `缺 Agent: 尾标 / 缺 Task: 尾标`）；
+  - `H11`：分支中间提交写入 `docs/design/archive/sneaky.md` 后下一提交 `git rm` → `preflight` 第 3 项精准点名两个中间提交短 SHA 并以 `1` 拦截。
+- **返工撤回变异（`M4`～`M7`，在无 `.git` 导出副本上逐一注入运行单测，跑完销毁）**：
+  - `M4`（`parseTrailers` 退回只读最后一段）：`exit=1`（4 条断言变红，91 过 4 败）；
+  - `M5`（加回 `--untracked-files=no`）：`exit=1`（`H01` 断言变红，94 过 1 败）；
+  - `M6`（`scanHistory` 恒返 `[]`）：`exit=1`（`H02` 密钥与 `.orchestrator/` 2 条断言变红，93 过 2 败）；
+  - `M7`（将 `tickets.ts` 回退为 `bbdd1bfc` 原版 `%(trailers:key=Task)`）：`exit=1`（`H03` `tickets` 合入识别断言变红，94 过 1 败）。
+
+### 5.3 最终结论
+
+**已验收**。编排地基工具单 1（`preflight.ts`、`tools/githooks/{pre-commit,commit-msg}`、`tickets.ts` 及 95 断言自动化造错单测）满足交接单与[编排系统设计 v2](../plan/agent_orchestrator_design.md) §3、§6.2 第 1 条全部要求，可合入 `develop`，随后即可启动单 2（编排器 V1）。
