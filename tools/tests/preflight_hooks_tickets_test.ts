@@ -514,6 +514,16 @@ function case9(): void {
   commitAll("[claude-code] test: 总表状态滞后", "claude-code", sc9);
   const badScoped = run(process.execPath, ["tools/tickets.ts", "status"], repo);
   expect("（对照）任务总表状态列写错时仍然报 [WARN] 点名任务，退出码仍为 0", badScoped.code === 0 && badScoped.out.includes("[WARN]") && badScoped.out.includes(cid) && badScoped.out.includes("记录为“实施中”"), badScoped.out.split("\n").filter((l) => l.includes("[WARN]")).join("\n"));
+  // 回归（T-20261122-orch-batch-scaffold-fix）：develop 上起草批次与交接单的规划提交（handoff + batch.json + plan.md 带 Task: 尾标）不算已合入实施提交
+  G(["checkout", "-q", "develop"]);
+  const tp = "T-20261122-pht-planonly";
+  put("docs/handoff/" + tp + ".md", "# " + tp + "：仅规划\n\n- **来自 / 交给：** agy-acceptance → agy-code\n\n## 要做什么\n\n测试。\n");
+  put("docs/orchestrator/batches/B-20261122-planonly/batch.json", "{\"batch_id\":\"B-20261122-planonly\"}\n");
+  put("docs/orchestrator/batches/B-20261122-planonly/plan.md", "# 批次\n\n## 2. 任务总表\n\n| 任务 ID | 当前状态 |\n| :-- | :-- |\n| " + tp + " | 待指派 |\n");
+  commitAll("[agy-acceptance] docs(orchestrator): 起草批次与交接单", "agy-acceptance", tp);
+  const tjPlan = JSON.parse(run(process.execPath, ["tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string }[]; planWarnings: string[] };
+  const tpState = tjPlan.tickets.find((x) => x.id === tp)?.state;
+  expect("develop 上仅含 handoff + batch.json + plan.md 的规划提交 → 待指派且零 planWarnings（不误判已验收/已关闭）", tpState === "待指派" && tjPlan.planWarnings.every((w) => !w.includes(tp)), tpState + " | " + tjPlan.planWarnings.join("; "));
 }
 
 /** H01～H03：验收报告 2026-11-21 要求补的回归断言 */

@@ -27,7 +27,7 @@ import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
 import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
-import { allocateFuzzSeed, applyAllocationText, validateBatchDir } from "../orchestrator/store.ts";
+import { allocateFuzzSeed, applyAllocationText, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -422,6 +422,17 @@ async function case3(): Promise<void> {
   expect("删除状态缓存后重建：已合入的第 1 单不重开（MERGED），第 2 单按交接单与分支恢复为 READY_TO_MERGE", ctx.state.tasks[TA]!.state === "MERGED" && ctx.state.tasks[TB]!.state === "READY_TO_MERGE" && e.log.some((l) => l.includes("已从 git 与交接单重建")), states(ctx));
   const s3 = await runBatch(ctx);
   expect("重建后 run：没有任何新的 agent 调用，停在等待用户合并", e.runner.calls.length === n && s3.at?.state === "READY_TO_MERGE", String(e.runner.calls.length - n));
+  // 回归（D209 试跑发现）：在 develop 上把交接单与 batch.json / plan.md 一起提交并带 Task: 尾标，不算“已合入实施提交”，新建任务必须是 PENDING
+  const ep = makeEnv();
+  const TP = "T-20261122-planonly";
+  put(ep.work, "docs/handoff/" + TP + ".md", handoffText(TP));
+  put(ep.work, BATCH_REL + "/batch.json", batchJson({ tasks: [{ id: TP, title: "仅规划提交", handoff_path: "docs/handoff/" + TP + ".md", step0_required: false, depends_on: [] }] }));
+  put(ep.work, BATCH_REL + "/plan.md", planText([TP]));
+  commitIn(ep.work, "agy-acceptance", TP, "docs(orchestrator): 起草批次与交接单");
+  G(ep.work, ["push", "-q", "origin", "develop"]);
+  expect("批前规划提交（handoff + batch.json + plan.md 带 Task: 尾标）不算已合入（isMergedIntoBase = false）", !isMergedIntoBase(ep.work, TP, "origin/develop", "docs/handoff/" + TP + ".md"));
+  const cp = ep.ctx();
+  expect("批前规划提交重建状态必须为 PENDING，而非 MERGED", cp.state.tasks[TP]!.state === "PENDING", cp.state.tasks[TP]!.state);
 }
 
 // ---------------------------------------------------------------------------

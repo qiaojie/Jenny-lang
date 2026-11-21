@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../preflight.ts";
-import { sectionsOf } from "../tickets.ts";
+import { isImplFile, sectionsOf } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
   type BatchSpec, type BatchState, type TaskRunState, type TaskState,
@@ -185,7 +185,7 @@ export function workBranchRefs(root: string, taskId: string): { local: string | 
   return { local: branchTip(root, "refs/heads/orch/" + taskId), remote: branchTip(root, "refs/remotes/origin/orch/" + taskId) };
 }
 
-/** 任务是否已合入 baseRef：分支还在 → 看分支尖是否是 baseRef 的祖先；分支已清理 → 看 baseRef 上有没有带 Task: 尾标且改了交接单以外文件的提交 */
+/** 任务是否已合入 baseRef：分支还在 → 看分支尖是否是 baseRef 的祖先；分支已清理 → 看 baseRef 上有没有带 Task: 尾标且含非规划脚手架文件的提交 */
 export function isMergedIntoBase(root: string, taskId: string, baseRef: string, handoffRel: string): boolean {
   const { local, remote } = workBranchRefs(root, taskId);
   const tips = [local, remote].filter((x): x is string => x !== null);
@@ -194,7 +194,7 @@ export function isMergedIntoBase(root: string, taskId: string, baseRef: string, 
   const shas = git(root, ["log", baseRef, "--format=%H", "-n", "30", "--grep=^Task: " + taskId + "$"]).out.split("\n").filter((s) => s.trim() !== "");
   for (const sha of shas) {
     const files = git(root, ["show", "--name-only", "--format=", "--no-renames", sha]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
-    if (files.some((f) => f !== handoffRel)) return true;
+    if (files.some((f) => isImplFile(f, taskId, handoffRel))) return true;
   }
   return false;
 }

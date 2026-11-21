@@ -66,6 +66,18 @@ interface TaskGit {
   branches: Map<string, number>;
 }
 
+const BATCH_PLAN_RE = /^docs\/orchestrator\/batches\/[^/]+\/(?:batch\.json|plan\.md)$/;
+
+/**
+ * 判断提交里的某个文件路径是否属于“实施产出”（而非批前规划脚手架）。
+ * 批前在 develop 上同批提交交接单与 docs/orchestrator/batches/<batch>/{batch.json,plan.md} 并带 Task: 尾标时，
+ * 这些规划脚手架不算已合入的实施提交（runs/、issues/、decisions/ 及任务日志 / 业务代码仍算实施产出）。
+ */
+export function isImplFile(file: string, taskId: string, handoffRel?: string): boolean {
+  const hp = handoffRel ?? `docs/handoff/${taskId}.md`;
+  return file !== hp && !BATCH_PLAN_RE.test(file);
+}
+
 /**
  * 一次 git log 扫出 [任务 ID → 实施提交]。
  * 不用 git 自带的 %(trailers)：它只认提交信息最后一段，Task: 与 Co-Authored-By: 之间隔了空行就整段漏掉
@@ -81,7 +93,7 @@ function scanLog(root: string, range: string, onTask: (id: string, nonHandoffFil
     if (tasks.size === 0) continue;
     const files = rec.slice(us + 1).split("\n").map((s) => s.trim()).filter((s) => s !== "");
     for (const t of tasks) {
-      const n = files.filter((f) => f !== `docs/handoff/${t}.md`).length;
+      const n = files.filter((f) => isImplFile(f, t)).length;
       if (n > 0) onTask(t, n);
     }
   }
