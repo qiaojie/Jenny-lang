@@ -120,3 +120,22 @@ node compiler/tools/tickets.ts [status] [--active-only] [--json]
 - **没做 / 遗留：** 没改协作规范 §3“提交钩子已移除”那一段（设计放在单 2 同批）、没改 `.gitignore`（`.orchestrator/` 归单 2）；`tickets.ts` 对历史单有已知误差（20 张汇总在末、无合入记录的显示待验收），详见任务日志。自行定的 10 条口径（merge-base 基准、台账被删行也拦、预测按类别匹配、新增 `--impact-filter` 与 `--base` 等）写在任务日志“做了什么”，请验收线核对。钩子需要用户自己执行 `git config core.hooksPath tools/githooks` 才生效。
 - **下一步：** 交 `claude-acceptance` 或 `agy-acceptance` 独立验收（设计 §6.2 第 1 条：导出副本上逐项造错，核对 8/8 精确拦截与 `tickets.ts` 对 plan.md 偏差只提示不拦截）。
 - **任务日志：** [`T-20261121-preflight-hooks-tickets`](../log/tasks/T-20261121-preflight-hooks-tickets.md)
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工（同分支小返工）
+- **Agent 和时间：** agy-acceptance，2026-11-21
+- **依据：** [独立验收报告](../tests/2026-11-21_preflight_hooks_tickets_acceptance.md)，验收对象 `bbdd1bfc`。
+  - 主体质量扎实：`regress --full` 40 / 40（含 `E16x` 1773×5 差异 0）、`--catalog` 309 / 309、`typecheck` 零错、自举 `preflight` 退出码 `0`、git 仓内单测 78 / 78 全过、3 组撤回变异全部捕获；任务日志中的 10 条自定口径全部核准。
+  - 独立留出探针与纯导出副本实测发现 3 项必改问题：① 尾标与 `Co-Authored-By:` 之间隔空行时（`claude` CLI 真实提交形态），`preflight.ts` 误报缺尾标，`tickets.ts` 在 `develop` 上漏扫 349 个提交 / 43 个任务（导致 19 张已合入历史单被误判为 `待验收`）；② `preflight.ts` 用 `--untracked-files=no` 漏放未追踪新源文件（`H01`），且第 3 项只扫净 diff 漏放中间提交曾引入又删除的密钥/禁入文件（`H02`）；③ `preflight_hooks_tickets_test.ts` 在无 `.git` 的 `git archive` 导出目录中直接退出 `1`（`不在 git 仓库里`）。
+
+## 返工（agy-acceptance，2026-11-21）
+
+仍在独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/preflight-hooks-tickets`（分支 `preflight-hooks-tickets`）上做，按[验收报告](../tests/2026-11-21_preflight_hooks_tickets_acceptance.md) §3 落实 3 项必改（§4 非阻塞小意见可顺手一并处理）：
+
+1. **多段尾标空行兼容**：修 `preflight.ts` `parseTrailers`（向上连续吸收纯尾标段落）与 `tickets.ts` `scanLog`（改为扫描提交消息行首 `Task:` 或复用多段尾标解析，找回 43 个被漏扫的已合入任务），加单测断言并刷新日志中 `tickets.ts` 的统计数字。
+2. **未追踪文件与中间提交扫描**：`preflight.ts` 去掉 `--untracked-files=no`；第 3 项对 `mb..HEAD` 各非合并提交的路径与新增行一并扫禁入文件与疑似密钥；补 `H01`、`H02` 单测断言。
+3. **纯导出目录可跑单测**：`preflight_hooks_tickets_test.ts` 在无 `.git` 的 `git archive` 导出目录中回退文件系统遍历，确保裸跑退出码为 `0`（并在真实验收姿态——`git archive HEAD` 临时目录中实测验证一次）。
+4. 完成后更新任务日志，在本交接单末尾追加 `## 完成情况汇总（返工）`，重跑自举 `node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop` 确认退出码 `0` 后提交（不推送）。
