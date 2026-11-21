@@ -16,8 +16,8 @@
 | `grok-code` | grok | Grok 4.7 xHigh| 实施线：编码 ||
 | `claude-acceptance` | claude | Opus 5.5 High | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/6cdef03e-1641-4cd5-9b12-f615c44dead7|
 | `claude-code` | claude |Sonnet 5.5 High| 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/9e2044c4-17af-4907-af4c-14e7fe5c0ead|
-| `agy-acceptance` | agy | Gemini 4 Neon high | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/9c1d3ef5-df8c-4dc5-8b2d-4dc0659fd403|
-| `agy-design` | agy | Gemini 4 Neon high | 提案、评审 |https://open.larksuite.com/open-apis/bot/v2/hook/0c492d9c-8daa-4713-a2c6-8498d7ff371c|
+| `agy-acceptance` | agy | Gemini 4 carbon medium | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/9c1d3ef5-df8c-4dc5-8b2d-4dc0659fd403|
+| `agy-design` | agy | Gemini 4 neon high | 提案、评审 |https://open.larksuite.com/open-apis/bot/v2/hook/0c492d9c-8daa-4713-a2c6-8498d7ff371c|
 | `agy-code` | agy |Gemini 4 Neon medium | 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/d946f317-8de1-4e0d-bf9d-07dee023f40e|
 | `human` | — |—| 用户手动提交 ||
 
