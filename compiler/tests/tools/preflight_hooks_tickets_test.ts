@@ -14,10 +14,10 @@
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, cpSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { git, loadAgentIds, parseAddedLines, repoRootOf, splitRow, validateCommitMessage } from "../../tools/preflight.ts";
+import { dirname, join, resolve } from "node:path";
+import { git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../../tools/preflight.ts";
 
 // ---------------------------------------------------------------------------
 // 断言与进程小工具
@@ -58,8 +58,12 @@ const tempMark = (inner: string): string => "// TEMP" + "(" + inner + ")";
 // 临时迷你仓库
 // ---------------------------------------------------------------------------
 
-const srcRoot = repoRootOf(process.cwd());
-if (srcRoot === null) { console.error("不在 git 仓库里"); process.exit(1); }
+// 源码树根目录：优先按脚本自身位置（compiler/tests/tools/ 往上三级）定位，所以在 git archive 导出的纯目录（没有 .git）里也能裸跑；
+// 找不到再退回 cwd 所在的 git 仓库根。
+const byScript = resolve(import.meta.dirname, "../../..");
+const srcRoot: string | null = existsSync(join(byScript, "compiler/src/jenny.ts")) ? byScript : repoRootOf(process.cwd());
+if (srcRoot === null) { console.error("找不到源码树：脚本不在 compiler/tests/tools/ 下，cwd 也不在 git 仓库里"); process.exit(1); }
+const hasGit = existsSync(join(srcRoot, ".git"));
 const tmp = mkdtempSync(join(tmpdir(), "jenny_pht_"));
 const repo = join(tmp, "repo");
 
@@ -77,17 +81,33 @@ function get(rel: string): string {
 }
 
 let msgSeq = 0;
+/** 为 true 时 Co-Authored-By 与 Agent:/Task: 之间隔一个空行（Claude CLI 真实产出的格式） */
+let trailerGap = false;
 /** 提交当前全部改动（临时仓库没启用钩子，坏提交也能造出来）；agent / task 传 null 表示省略该尾标 */
 function commitAll(subject: string, agent: string | null, task: string | null): void {
-  const msg = subject + "\n\n" + (agent === null ? "" : `Agent: ${agent}\n`) + (task === null ? "" : `Task: ${task}\n`) + "Co-Authored-By: Test <test@example.invalid>\n";
+  const msg = subject + "\n\n" + (agent === null ? "" : `Agent: ${agent}\n`) + (task === null ? "" : `Task: ${task}\n`) + (trailerGap ? "\n" : "") + "Co-Authored-By: Test <test@example.invalid>\n";
   const f = join(tmp, `msg${++msgSeq}.txt`);
   writeFileSync(f, msg);
   G(["add", "-A"]);
   G(["commit", "-q", "--allow-empty", "-F", f]);
 }
 
+/** 没有 .git 时的回退：遍历文件系统，排除 .git、node_modules、.orchestrator */
+function walkFiles(dir: string, rel = ""): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+    if (e.name === ".git" || e.name === "node_modules" || e.name === ".orchestrator") continue;
+    const r = rel === "" ? e.name : rel + "/" + e.name;
+    if (e.isDirectory()) out.push(...walkFiles(dir, r));
+    else if (e.isFile()) out.push(r);
+  }
+  return out;
+}
+
 function setup(): void {
-  const files = git(srcRoot!, ["ls-files", "-co", "--exclude-standard", "-z"]).out.split("\0").filter((f) => f !== "");
+  const files = hasGit
+    ? git(srcRoot!, ["ls-files", "-co", "--exclude-standard", "-z"]).out.split("\0").filter((f) => f !== "")
+    : walkFiles(srcRoot!);
   for (const f of files) {
     const from = join(srcRoot!, f);
     if (!existsSync(from)) continue;
@@ -183,6 +203,14 @@ function unitTests(): void {
   const ids = loadAgentIds(readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
   expect("loadAgentIds：现行表含 agy-code、claude-code，不含 human 与旧名", ids.includes("agy-code") && ids.includes("claude-code") && !ids.includes("human") && !ids.includes("antigravity-noen"), ids.join(","));
   expect("validateCommitMessage：Merge 提交与 human 提交放行", validateCommitMessage("Merge branch 'x'", ids).skipped && validateCommitMessage("[human] 手动\n", ids).skipped);
+  const gapMsg = "[claude-code] docs: 摘要\n\n正文一段。\n\nAgent: claude-code\nTask: T-20261121-x\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n";
+  const gt = parseTrailers(gapMsg);
+  expect("parseTrailers：Task: 与 Co-Authored-By: 之间隔空行，三个尾标都认", gt["agent"]?.[0] === "claude-code" && gt["task"]?.[0] === "T-20261121-x" && gt["co-authored-by"]?.length === 1, JSON.stringify(gt));
+  expect("validateCommitMessage：隔空行的尾标写法放行（Claude CLI 真实格式）", validateCommitMessage(gapMsg, ids, "T-20261121-x").errors.length === 0, JSON.stringify(validateCommitMessage(gapMsg, ids, "T-20261121-x")));
+  const bodyOnly = parseTrailers("[claude-code] s\n\nNote: 这是正文里的一句话\n\n还有一段正文\n\nCo-Authored-By: T <t@x.invalid>\n");
+  expect("parseTrailers：遇到非纯尾标段落即停，不把更前面的正文当尾标", bodyOnly["note"] === undefined && bodyOnly["co-authored-by"]?.length === 1, JSON.stringify(bodyOnly));
+  const trailing = parseTrailers("[claude-code] s\n\nAgent: claude-code\nTask: T-20261121-x\n\n结尾正文，不是尾标\n");
+  expect("parseTrailers：末段是正文时不向上吸收更早的尾标段", Object.keys(trailing).length === 0, JSON.stringify(trailing));
 }
 
 function case0(): void {
@@ -438,9 +466,12 @@ function case8(): void {
 
 function case9(): void {
   console.log("\n[9] tickets 全仓实扫与 plan.md 偏差提示");
-  const real = run(process.execPath, ["compiler/tools/tickets.ts", "status", "--active-only"], srcRoot!);
+  // 有 .git 时扫真实仓库；纯导出目录（git archive）没有历史，改扫临时仓库 develop 基线（同样带着全部 106+ 张真实交接单）
+  let realRoot = srcRoot!;
+  if (!hasGit) { G(["reset", "-q", "--hard", "develop"]); G(["clean", "-fdq"]); G(["checkout", "-q", "develop"]); realRoot = repo; }
+  const real = run(process.execPath, ["compiler/tools/tickets.ts", "status", "--active-only"], realRoot);
   expect("真实仓库全量扫描零异常，退出 0，有表头与汇总行", real.code === 0 && real.out.includes("任务 ID") && /共 \d+ 张交接单/.test(real.out) && !/Error|at .*\.ts:\d+/.test(real.out), real.out.slice(0, 800));
-  const rj = run(process.execPath, ["compiler/tools/tickets.ts", "--json"], srcRoot!);
+  const rj = run(process.execPath, ["compiler/tools/tickets.ts", "--json"], realRoot);
   let parsed: { tickets: { id: string; state: string }[] } | null = null;
   try { parsed = JSON.parse(rj.out) as { tickets: { id: string; state: string }[] }; } catch { /* 下面断言 */ }
   const states = new Set(parsed?.tickets.map((x) => x.state));
@@ -462,6 +493,83 @@ function case9(): void {
   expect("plan.md 与权威来源一致 → 没有 [WARN]", fine.code === 0 && !fine.out.includes("[WARN]"), fine.out.slice(-600));
 }
 
+/** H01～H03：验收报告 2026-11-21 要求补的回归断言 */
+function case10(): void {
+  console.log("\n[10] 返工回归（H01 未追踪文件、H02 中间提交泄漏、H03 尾标隔空行、返工汇总）");
+
+  // H01：未追踪文件
+  let t = goodBranch();
+  put("compiler/node_modules/pht_ignored.txt", "x\n"); // 被 .gitignore 忽略的不算
+  const ign = pf(t);
+  expect("H01 被 .gitignore 忽略的未追踪文件不拦（退出码 0）", ign.code === 0, ign.out);
+  put("compiler/src/untracked_helper.ts", "export const helper = 1;\n"); // 漏 git add
+  const unt = pf(t);
+  expect("H01 漏 git add 的新源文件 → 退出码 1，点名文件与“未追踪”", unt.code === 1 && unt.out.includes("未追踪") && unt.out.includes("compiler/src/untracked_helper.ts"), unt.out);
+  const hk = run("bash", ["tools/githooks/pre-commit"], repo);
+  expect("H01 pre-commit 钩子不受影响（只看暂存区，未暂存的未追踪文件不拦提交）", hk.code === 0, hk.out);
+
+  // H02：中间提交引入密钥后又删掉
+  t = goodBranch();
+  const secretLine = "export const k = \"JENNY_LARK_" + "SECRET=abcdef0123456789\";\n";
+  put("compiler/src/h02_leak.ts", secretLine);
+  commitAll("[claude-code] test: 误提交密钥", "claude-code", t);
+  const leakSha = G(["rev-parse", "HEAD"]).trim().slice(0, 8);
+  G(["rm", "-q", "compiler/src/h02_leak.ts"]);
+  commitAll("[claude-code] test: 删掉密钥", "claude-code", t);
+  const net = G(["diff", "--name-only", "develop", "HEAD"]).split("\n").filter((x) => x.includes("h02_leak"));
+  const leak = pf(t);
+  expect("H02（前置）终态净 diff 里已没有这个文件", net.length === 0, net.join(","));
+  expect("H02 中间提交引入、后面删掉的密钥 → 退出码 1，点名中间提交短 SHA", leak.code === 1 && checkLine(leak.out, 3, "FAIL") && leak.out.includes("中间提交 " + leakSha) && leak.out.includes("JENNY_LARK_SECRET 明文赋值"), leak.out);
+
+  t = goodBranch();
+  put(".orchestrator/state/x.json", "{}\n");
+  commitAll("[claude-code] test: 误提交运行态", "claude-code", t);
+  const orchSha = G(["rev-parse", "HEAD"]).trim().slice(0, 8);
+  G(["rm", "-q", "-r", ".orchestrator"]);
+  commitAll("[claude-code] test: 删掉运行态", "claude-code", t);
+  const orch = pf(t);
+  expect("H02 中间提交引入、后面删掉的 .orchestrator/ 路径 → 退出码 1，点名短 SHA 与路径", orch.code === 1 && orch.out.includes("中间提交 " + orchSha) && orch.out.includes(".orchestrator/state/x.json"), orch.out);
+
+  t = goodBranch();
+  put("compiler/src/h02_stays.ts", secretLine);
+  commitAll("[claude-code] test: 密钥留在终态", "claude-code", t);
+  const stay = pf(t);
+  expect("H02 密钥留在终态时只报一次（终态扫描报过的，历史扫描不重复）", stay.code === 1 && !stay.out.includes("中间提交") && stay.out.includes("h02_stays.ts"), stay.out);
+
+  // H03：尾标与 Co-Authored-By 之间隔空行
+  trailerGap = true;
+  t = goodBranch();
+  put("docs/tests/pht_gap.md", "x\n");
+  commitAll("[claude-code] test: 隔空行写法", "claude-code", t);
+  const gap = pf(t);
+  expect("H03 preflight 第 5 项放行隔空行的尾标写法（退出码 0）", gap.code === 0 && checkLine(gap.out, 5, "PASS"), gap.out);
+  const hook = run("git", ["-c", "core.hooksPath=tools/githooks", "commit", "-q", "--allow-empty", "-m", "[claude-code] test: 钩子隔空行", "-m", "Agent: claude-code\nTask: " + t, "-m", "Co-Authored-By: Test <test@example.invalid>"], repo);
+  expect("H03 commit-msg 钩子放行隔空行写法（真提交成功）", hook.code === 0, hook.out);
+  // tickets：Task: 在空行之前的已合入提交要认得，不再漏扫
+  G(["checkout", "-q", "develop"]);
+  G(["merge", "-q", "--no-ff", "-m", "Merge branch scn", "scn"]);
+  const tj = JSON.parse(run(process.execPath, ["compiler/tools/tickets.ts", "--json"], repo).out) as { tickets: { id: string; state: string; evidence: string[] }[] };
+  const mine = tj.tickets.find((x) => x.id === t);
+  expect("H03 tickets 识别隔空行尾标的已合入提交 → 已验收/已关闭（旧实现漏扫会判待验收）", mine?.state === "已验收/已关闭", JSON.stringify(mine));
+  trailerGap = false;
+
+  // 返工汇总（验收报告 §4 小意见）
+  t = goodBranch();
+  const hp = `docs/handoff/${t}.md`;
+  put(hp, get(hp) + "\n## 返工（agy-acceptance，2026-11-21）\n\n按验收报告修。\n");
+  commitAll("[agy-acceptance] docs: 退回返工", "agy-acceptance", t);
+  const nore = pf(t);
+  expect("返工节之后没有新汇总 → 第 2 项失败（退出码 1），提示补返工汇总", nore.code === 1 && checkLine(nore.out, 2, "FAIL") && nore.out.includes("完成情况汇总（返工）"), nore.out);
+  put(hp, get(hp) + "\n## 完成情况汇总（返工）\n\n- **状态：** 🔎 自检通过，待独立验收\n");
+  commitAll("[claude-code] docs: 返工汇总", "claude-code", t);
+  const yes = pf(t);
+  expect("补了“## 完成情况汇总（返工）”→ 放行（退出码 0）", yes.code === 0 && checkLine(yes.out, 2, "PASS"), yes.out);
+  put(hp, get(hp) + "\n## 验收结论\n\n- **结论：** 通过\n");
+  commitAll("[agy-acceptance] docs: 验收通过", "agy-acceptance", t);
+  const pass = pf(t);
+  expect("末尾是“通过”的验收结论不当作待返工（退出码 0）", pass.code === 0 && checkLine(pass.out, 2, "PASS"), pass.out);
+}
+
 // ---------------------------------------------------------------------------
 
 try {
@@ -479,6 +587,7 @@ try {
   case7();
   case8();
   case9();
+  case10();
   console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

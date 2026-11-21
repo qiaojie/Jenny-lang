@@ -204,6 +204,38 @@ export function scanSecrets(added: readonly AddedLine[]): string[] {
   return hits;
 }
 
+/**
+ * 逐个提交扫描 mb..HEAD 里每个非合并提交触及的路径与新增行（终态净 diff 看不到“中间提交引入、后面又删掉”的内容，
+ * 而编排器会把整条分支推上远端，历史对象一并带走）。返回带短 SHA 的报错行；
+ * finalPaths / finalSecretKeys 里已经由终态扫描报过的同一路径、同一文件同一类型不重复报。
+ */
+export function scanHistory(root: string, mb: string, finalPaths: ReadonlySet<string>, finalSecretKeys: ReadonlySet<string>): string[] {
+  const lines: string[] = [];
+  const MARK = "@@COMMIT@@";
+  const names = git(root, ["log", "--no-merges", "--no-renames", "--name-only", `--format=${MARK}%H`, `${mb}..HEAD`]).out;
+  const diff = git(root, ["log", "--no-merges", ...DIFF_FLAGS, "-p", `--format=${MARK}%H`, `${mb}..HEAD`]).out;
+  for (const chunk of names.split(MARK)) {
+    const nl = chunk.indexOf("\n");
+    if (nl < 0) continue;
+    const sha = chunk.slice(0, nl).trim().slice(0, 8);
+    const paths = chunk.slice(nl + 1).split("\n").map((s) => s.trim()).filter((s) => s !== "");
+    for (const [f, why] of findForbiddenPaths(paths)) {
+      if (!finalPaths.has(f)) lines.push(`中间提交 ${sha} 触及禁止入库的路径：${f}（${why}；后面的提交即使删掉，推送后历史里仍在，须 rebase 清掉这个提交）`);
+    }
+  }
+  for (const chunk of diff.split(MARK)) {
+    const nl = chunk.indexOf("\n");
+    if (nl < 0) continue;
+    const sha = chunk.slice(0, nl).trim().slice(0, 8);
+    for (const a of parseAddedLines(chunk.slice(nl + 1))) {
+      for (const [name, re] of SECRET_PATTERNS) {
+        if (re.test(a.text) && !finalSecretKeys.has(`${a.file}\0${name}`)) lines.push(`中间提交 ${sha} 疑似密钥：${a.file}:${a.line}  ${name}（后面的提交即使删掉，推送后历史里仍在，须 rebase 清掉这个提交）`);
+      }
+    }
+  }
+  return lines;
+}
+
 interface Proc {
   readonly code: number;
   readonly out: string;
@@ -259,16 +291,24 @@ export function loadAgentIds(text: string): string[] {
   return ids;
 }
 
-/** 取提交信息最后一段里的 “Key: value” 尾标（Agent:、Task:、Co-Authored-By: …） */
+const TRAILER_LINE_RE = /^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.*)$/;
+
+/**
+ * 取提交信息末尾的 “Key: value” 尾标（Agent:、Task:、Co-Authored-By: …）。
+ * 从文末向上连续吸收“每行都是 Key: value”的段落，遇到第一个不是纯尾标的段落（正文或主题）就停——
+ * 既认紧邻写法，也认 Claude CLI 在 Task: 与 Co-Authored-By: 之间隔一个空行的写法。首段（主题）不当尾标。
+ */
 export function parseTrailers(msg: string): Record<string, string[]> {
   const text = msg.replace(/\r/g, "").replace(/\s+$/, "");
   const paras = text.split(/\n[ \t]*\n/);
   const out: Record<string, string[]> = {};
-  if (paras.length < 2) return out;
-  for (const line of paras[paras.length - 1]!.split("\n")) {
-    const m = /^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.*)$/.exec(line);
-    if (m === null) continue;
-    (out[m[1]!.toLowerCase()] ??= []).push(m[2]!.trim());
+  for (let i = paras.length - 1; i >= 1; i--) {
+    const lines = paras[i]!.split("\n").filter((l) => l.trim() !== "");
+    if (lines.length === 0 || !lines.every((l) => TRAILER_LINE_RE.test(l))) break;
+    for (const line of lines) {
+      const m = TRAILER_LINE_RE.exec(line)!;
+      (out[m[1]!.toLowerCase()] ??= []).push(m[2]!.trim());
+    }
   }
   return out;
 }
@@ -503,14 +543,20 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
 
   if (!TASK_ID_RE.test(o.task)) { console.error(`preflight：--task 必须是任务 ID（T-YYYYMMDD-短名），实得 ${o.task}`); return 1; }
 
-  // 提交态要求：已追踪文件不能有未提交改动
-  const st = git(root, ["status", "--porcelain", "--untracked-files=no"]);
+  // 提交态要求：已追踪文件不能有未提交改动，也不能有没被 .gitignore 忽略的未追踪文件
+  // （漏 git add 的新文件会让工作树里的检查通过，到 git archive 导出的验收副本里才炸）
+  const st = git(root, ["status", "--porcelain"]);
   const dirty = st.out.split("\n").filter((l) => l.trim() !== "").filter((l) => {
     const p = l.slice(3);
     return p !== "jenny.code-workspace" && !p.startsWith(".orchestrator/");
   });
   if (dirty.length > 0) {
-    console.error("preflight：工作树有已追踪文件的未提交改动，先提交（测的是提交态）：\n" + dirty.map((l) => "  " + l).join("\n"));
+    const untracked = dirty.filter((l) => l.startsWith("??"));
+    const tracked = dirty.filter((l) => !l.startsWith("??"));
+    const parts: string[] = [];
+    if (tracked.length > 0) parts.push("已追踪文件有未提交改动，先提交（测的是提交态）：\n" + tracked.map((l) => "  " + l).join("\n"));
+    if (untracked.length > 0) parts.push("有没被 .gitignore 忽略的未追踪文件：要入库就 git add 并提交，不入库就加进 .gitignore 或删掉（否则导出副本验收时会缺文件）：\n" + untracked.map((l) => "  " + l).join("\n"));
+    console.error("preflight：工作树不是干净的提交态：\n" + parts.join("\n"));
     return 1;
   }
   if (git(root, ["rev-parse", "--verify", "--quiet", o.base + "^{commit}"]).code !== 0) { console.error(`preflight：基准 ${o.base} 不存在（--base <ref>）`); return 1; }
@@ -545,7 +591,7 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     const hand = fileText(handoffRel);
     if (hand === null) r.lines.push(`缺交接单：${handoffRel}`);
     else {
-      const heads = [...hand.matchAll(/^##\s+完成情况汇总.*$/gm)];
+      const heads = [...hand.matchAll(/^##\s+(?:返工)?完成情况汇总.*$/gm)];
       const last = heads[heads.length - 1];
       let body = "";
       if (last !== undefined) {
@@ -555,6 +601,18 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       }
       if (last === undefined) r.lines.push(`交接单 ${handoffRel} 没有“## 完成情况汇总”节`);
       else if (body === "") r.lines.push(`交接单 ${handoffRel} 的“## 完成情况汇总”节是空的`);
+      else {
+        // 返工轮：最后一个汇总之后又出现了“退回 / 返工”节，却没有新的汇总，说明实施方还没交返工汇总
+        const rework = [...hand.matchAll(/^##[ \t]+(返工验收结论|验收结论|复核结论|验收退回|返工(?!完成情况汇总))[^\n]*$/gm)].filter((h) => {
+          if (h.index <= last.index) return false;
+          if (h[1] === "返工" || h[1] === "验收退回") return true;
+          const after = hand.slice(h.index + h[0].length);
+          const nx = after.search(/^##\s/m);
+          const line = /^- \*\*结论[^\n]*$/m.exec(nx < 0 ? after : after.slice(0, nx))?.[0] ?? "";
+          return /不通过|未通过|退回|返工/.test(line);
+        });
+        if (rework.length > 0) r.lines.push(`交接单 ${handoffRel} 最后一个完成情况汇总之后出现了“${rework[rework.length - 1]![0].replace(/^##\s+/, "").trim()}”，其后还没有新的“## 完成情况汇总（返工）”`);
+      }
       if (!files.includes(handoffRel)) r.lines.push(`交接单 ${handoffRel} 没有出现在 ${o.base}..HEAD 的改动里（完成汇总要随任务一起提交）`);
       // 台账点名：只看交接单“任务内容”部分（汇总、结论是后来追加的）
       const cut = hand.search(/^##\s+(完成情况汇总|验收结论|复核结论)/m);
@@ -572,8 +630,13 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   // 3 工作区洁净与防越界
   {
     const r = mk(3, "工作区洁净与防越界");
-    for (const [f, why] of findForbiddenPaths(files)) r.lines.push(`禁止出现在提交里：${f}（${why}）`);
-    for (const h of scanSecrets(addedAll)) r.lines.push(`疑似密钥：${h}`);
+    const bad = findForbiddenPaths(files);
+    for (const [f, why] of bad) r.lines.push(`禁止出现在提交里：${f}（${why}）`);
+    const secretHits = scanSecrets(addedAll);
+    for (const h of secretHits) r.lines.push(`疑似密钥：${h}`);
+    // 终态净 diff 之外，再逐个提交扫一遍：中间提交引入、后面又删掉的内容，推送后历史里仍在
+    const secretKeys = new Set(secretHits.map((h) => { const m = /^(.*):\d+  (.*)$/.exec(h); return m === null ? h : `${m[1]}\0${m[2]}`; }));
+    r.lines.push(...scanHistory(root, mb, new Set(bad.map(([f]) => f)), secretKeys));
     if (r.lines.length > 0) r.status = "fail";
   }
 

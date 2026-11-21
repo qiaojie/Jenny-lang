@@ -66,25 +66,25 @@ interface TaskGit {
   branches: Map<string, number>;
 }
 
-/** 一次 git log 扫出 [任务 ID → 实施提交]，格式：@@<TAB>尾标<NL>文件<NL>… */
+/**
+ * 一次 git log 扫出 [任务 ID → 实施提交]。
+ * 不用 git 自带的 %(trailers)：它只认提交信息最后一段，Task: 与 Co-Authored-By: 之间隔了空行就整段漏掉
+ * （develop 上有 349 个这样的提交）。这里直接读完整提交信息，认任意行首的 “Task: <任务 ID>”。
+ * 记录格式：RS<完整提交信息>US<文件名每行一个>，RS = 0x1e，US = 0x1f。
+ */
 function scanLog(root: string, range: string, onTask: (id: string, nonHandoffFiles: number) => void): void {
-  const out = git(root, ["log", "--no-renames", "--name-only", "--format=@@%x09%(trailers:key=Task,valueonly,separator=%x2C)", range]).out;
-  let tasks: string[] = [];
-  const files: string[] = [];
-  const flush = (): void => {
+  const out = git(root, ["log", "--no-renames", "--name-only", "--format=%x1e%B%x1f", range]).out;
+  for (const rec of out.split("\x1e")) {
+    const us = rec.indexOf("\x1f");
+    if (us < 0) continue;
+    const tasks = new Set([...rec.slice(0, us).matchAll(/^Task:[ \t]*(T-\d{8}-[a-z0-9-]+)[ \t]*$/gm)].map((m) => m[1]!));
+    if (tasks.size === 0) continue;
+    const files = rec.slice(us + 1).split("\n").map((s) => s.trim()).filter((s) => s !== "");
     for (const t of tasks) {
       const n = files.filter((f) => f !== `docs/handoff/${t}.md`).length;
       if (n > 0) onTask(t, n);
     }
-  };
-  for (const line of out.split("\n")) {
-    if (line.startsWith("@@\t")) {
-      flush();
-      tasks = line.slice(3).split(",").map((s) => s.trim()).filter((s) => /^T-\d{8}-[a-z0-9-]+$/.test(s));
-      files.length = 0;
-    } else if (line.trim() !== "") files.push(line.trim());
   }
-  flush();
 }
 
 function gatherGit(root: string, baseRef: string): Map<string, TaskGit> {
