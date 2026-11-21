@@ -626,49 +626,50 @@ fn f() {
   assert.deepEqual(badNeg.diagnostics.map((d) => d.code), ["E0313_LITERAL_OUT_OF_RANGE"]);
 });
 
+function checkCleanSrc(src: string) {
+  const parsed = parseSrc(src);
+  assert.deepEqual(parsed.messages, [], `语料应零解析错误，实际：${parsed.messages.join("; ")}`);
+  return checkModuleReport(parsed.ast);
+}
+
 test("T25 D209 入口 1/2：visitFn 与嵌套闭包内类型集形参 trait 约束（正反例成对）", () => {
-  const ok = checkModuleReport(
-    parseSrc(`
+  const ok = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct B { v: i64 }
 impl Tr for A {}
 impl Tr for B {}
-fn need<U: Tr>(x: U) {}
-fn f<T: A | B>(x: T) {
-  need(x)
-  val c1: fn() = [x] fn() {
-    val c2: fn() = [x] fn() {
-      need(x)
+fn need<U: Tr>(x: U) -> bool { return true }
+fn f<T: A | B>(x: T) -> bool {
+  val b0: bool = need(x)
+  val c1: fn(T) -> bool = fn(y: T) -> bool {
+    val c2: fn(T) -> bool = fn(z: T) -> bool {
+      return need(z)
     }
-    c2()
+    return c2(y)
   }
-  c1()
-  val c3: fn() = [x] fn() => need(x)
-  c3()
+  val c3: fn(T) -> bool = fn(y: T) -> bool => need(y)
+  return b0 && c1(x) && c3(x)
 }
-`).ast,
-  );
+`);
   assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
 
-  const bad = checkModuleReport(
-    parseSrc(`
+  const bad = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct C { v: i64 }
 impl Tr for A {}
-fn need<U: Tr>(x: U) {}
-fn f<T: A | C>(x: T) {
-  val c1: fn() = [x] fn() {
-    val c2: fn() = [x] fn() {
-      need(x)
+fn need<U: Tr>(x: U) -> bool { return true }
+fn f<T: A | C>(x: T) -> bool {
+  val c1: fn(T) -> bool = fn(y: T) -> bool {
+    val c2: fn(T) -> bool = fn(z: T) -> bool {
+      return need(z)
     }
-    c2()
+    return c2(y)
   }
-  c1()
+  return c1(x)
 }
-`).ast,
-  );
+`);
   assert.ok(
     bad.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `期望 E0515，实际：${bad.diagnostics.map((d) => d.code).join(",")}`,
@@ -676,8 +677,7 @@ fn f<T: A | C>(x: T) {
 });
 
 test("T26 D209 入口 4：checkTraitImpl 关联类型约束与复合类型透传（T / Box<T> / T? / [4]T / (T, i64)，正反例成对）", () => {
-  const ok = checkModuleReport(
-    parseSrc(`
+  const ok = checkCleanSrc(`
 trait HasEq { type Item: Eq }
 struct Box<X> { v: X }
 struct W1<X> { v: X }
@@ -692,12 +692,10 @@ impl<T: A | B> HasEq for W2<T> { type Item = Box<T> }
 impl<T: A | B> HasEq for W3<T> { type Item = T? }
 impl<T: A | B> HasEq for W4<T> { type Item = [4]T }
 impl<T: A | B> HasEq for W5<T> { type Item = (T, i64) }
-`).ast,
-  );
+`);
   assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
 
-  const bad = checkModuleReport(
-    parseSrc(`
+  const bad = checkCleanSrc(`
 trait HasEq { type Item: Eq }
 struct Box<X> { v: X }
 struct W1<X> { v: X }
@@ -710,8 +708,7 @@ impl<T: i64 | f64> HasEq for W2<T> { type Item = Box<T> }
 impl<T: i64 | f64> HasEq for W3<T> { type Item = T? }
 impl<T: i64 | f64> HasEq for W4<T> { type Item = [4]T }
 impl<T: i64 | f64> HasEq for W5<T> { type Item = (T, i64) }
-`).ast,
-  );
+`);
   assert.equal(
     bad.diagnostics.filter((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED").length,
     5,
@@ -720,8 +717,7 @@ impl<T: i64 | f64> HasEq for W5<T> { type Item = (T, i64) }
 });
 
 test("T27 D209 入口 5：walkTypes 嵌套泛型类型实参 Outer<Inner<T>> 与 NeedEq<T?> 透传（正反例成对）", () => {
-  const ok = checkModuleReport(
-    parseSrc(`
+  const ok = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct B { v: i64 }
@@ -732,12 +728,10 @@ impl<U: Tr> Tr for Inner<U> {}
 struct Outer<V: Tr> { v: V }
 struct NeedEq<U: Eq> { v: U }
 fn g<T: A | B>(x: Outer<Inner<T>>, y: NeedEq<T?>) {}
-`).ast,
-  );
+`);
   assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
 
-  const bad1 = checkModuleReport(
-    parseSrc(`
+  const bad1 = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct C { v: i64 }
@@ -746,19 +740,16 @@ struct Inner<U: Tr> { v: U }
 impl<U: Tr> Tr for Inner<U> {}
 struct Outer<V: Tr> { v: V }
 fn bad1<T: A | C>(x: Outer<Inner<T>>) {}
-`).ast,
-  );
+`);
   assert.ok(
     bad1.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `期望 E0515，实际：${bad1.diagnostics.map((d) => d.code).join(",")}`,
   );
 
-  const bad2 = checkModuleReport(
-    parseSrc(`
+  const bad2 = checkCleanSrc(`
 struct NeedEq<U: Eq> { v: U }
 fn bad2<T: i64 | f64>(y: NeedEq<T?>) {}
-`).ast,
-  );
+`);
   assert.ok(
     bad2.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `期望 E0515，实际：${bad2.diagnostics.map((d) => d.code).join(",")}`,
@@ -766,8 +757,7 @@ fn bad2<T: i64 | f64>(y: NeedEq<T?>) {}
 });
 
 test("T28 D209 条件 impl 候选集约束链 implBoundFailures（W<T> 匹配 impl<U: A | B> Tr for W<U>）", () => {
-  const ok = checkModuleReport(
-    parseSrc(`
+  const ok = checkCleanSrc(`
 trait Tr {}
 trait HasTr { type Item: Tr }
 struct A { v: i64 }
@@ -781,12 +771,10 @@ fn f<T: A | B>(w: W<T>, n: NeedTr<W<T>>) {
   need(w)
 }
 impl<T: A | B> HasTr for Host<T> { type Item = W<T> }
-`).ast,
-  );
+`);
   assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
 
-  const badWalk = checkModuleReport(
-    parseSrc(`
+  const badWalk = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct B { v: i64 }
@@ -795,15 +783,13 @@ struct W<X> { v: X }
 struct NeedTr<U: Tr> { v: U }
 impl<U: A | B> Tr for W<U> {}
 fn f<T: A | C>(n: NeedTr<W<T>>) {}
-`).ast,
-  );
+`);
   assert.ok(
     badWalk.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `walkTypes 期望 E0515，实际：${badWalk.diagnostics.map((d) => d.code).join(",")}`,
   );
 
-  const badFn = checkModuleReport(
-    parseSrc(`
+  const badFn = checkCleanSrc(`
 trait Tr {}
 struct A { v: i64 }
 struct B { v: i64 }
@@ -812,15 +798,13 @@ struct W<X> { v: X }
 impl<U: A | B> Tr for W<U> {}
 fn need<V: Tr>(x: V) {}
 fn f<T: A | C>(w: W<T>) { need(w) }
-`).ast,
-  );
+`);
   assert.ok(
     badFn.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `visitFn 期望 E0515，实际：${badFn.diagnostics.map((d) => d.code).join(",")}`,
   );
 
-  const badImpl = checkModuleReport(
-    parseSrc(`
+  const badImpl = checkCleanSrc(`
 trait Tr {}
 trait HasTr { type Item: Tr }
 struct A { v: i64 }
@@ -830,8 +814,7 @@ struct W<X> { v: X }
 struct Host<X> { v: X }
 impl<U: A | B> Tr for W<U> {}
 impl<T: A | C> HasTr for Host<T> { type Item = W<T> }
-`).ast,
-  );
+`);
   assert.ok(
     badImpl.diagnostics.some((d) => d.code === "E0515_TRAIT_BOUND_UNSATISFIED"),
     `checkTraitImpl 期望 E0515，实际：${badImpl.diagnostics.map((d) => d.code).join(",")}`,
@@ -839,8 +822,7 @@ impl<T: A | C> HasTr for Host<T> { type Item = W<T> }
 });
 
 test("T29 D209 候选具体类型比较等价性（bounds.ts:303 与 operators.ts:387-388 空 Map 递归，正反例成对）", () => {
-  const ok = checkModuleReport(
-    parseSrc(`
+  const ok = checkCleanSrc(`
 struct A { v: i64 }
 struct B { v: i64 }
 fn cmp_num<T: i64 | i32>(a: T, b: T) -> bool {
@@ -849,19 +831,16 @@ fn cmp_num<T: i64 | i32>(a: T, b: T) -> bool {
 fn cmp_struct<T: A | B>(a: T, b: T) -> bool {
   return a == b
 }
-`).ast,
-  );
+`);
   assert.deepEqual(ok.diagnostics.map((d) => d.code), []);
 
-  const bad = checkModuleReport(
-    parseSrc(`
+  const bad = checkCleanSrc(`
 struct A { v: i64 }
 struct B { v: i64 }
 fn cmp_bad<T: A | B>(a: T, b: T) -> bool {
   return a < b
 }
-`).ast,
-  );
+`);
   assert.ok(
     bad.diagnostics.length > 0,
     "期望 A | B（未实现 Ord）做 < 比较报错，实际零诊断",
