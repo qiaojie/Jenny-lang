@@ -1,0 +1,12 @@
+```jenny_decl
+module case.a
+
+pub trait Tr {
+  fn t(self) -> bool
+}
+
+pub struct S { pub x: i64 }
+pub struct S2 { pub x: i64 }
+
+pub fn need<U: Tr>(u: U) -> bool
+```

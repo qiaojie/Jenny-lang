@@ -1,0 +1,224 @@
+// D209 验收留出探针（claude-acceptance，2026-11-21）——单文件部分。格式：`//# ID | 期望 | 说明`，期望：ACCEPT 或 REJECT E0515 [N]（N = 期望的 E0515 条数，缺省不计数）。
+// 公共序言 PRE 附在每条探针前（A / B 实现 Tr，C 不实现）。运行：node docs/tests/2026-11-21_d209_probes/run_probes.mjs <compiler 目录>
+//@ PRE
+trait Tr { fn t(self) -> bool }
+struct A { x: i64 }
+struct B { y: i64 }
+struct C { z: i64 }
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+fn need<U: Tr>(u: U) -> bool { return u.t() }
+//@ END
+//# H01a | ACCEPT | 维度1：自由函数 T: A | B 调 need
+fn f<T: A | B>(x: T) -> bool { return need(x) }
+//# H01b | REJECT E0515 1 | 维度1 反例：T: A | C
+fn f<T: A | C>(x: T) -> bool { return need(x) }
+//# H01c | ACCEPT | 维度1：impl 方法上的 <T: A | B>
+struct S { n: i64 }
+impl S { fn m<T: A | B>(self, x: T) -> bool { return need(x) } }
+//# H01d | REJECT E0515 1 | 维度1 反例：impl 方法 <T: A | C>
+struct S { n: i64 }
+impl S { fn m<T: A | C>(self, x: T) -> bool { return need(x) } }
+//# H01e | ACCEPT | 维度1：struct invariant（D205 入口 3）T: A | B
+struct W<T: A | B> { v: T, invariant need(self.v) }
+//# H01f | REJECT E0515 1 | 维度1 反例：invariant T: A | C
+struct W<T: A | C> { v: T, invariant need(self.v) }
+//# H01g | REJECT E0515 1 | 入口间状态泄漏：坏函数夹在两个好函数之间只报 1 条，且同名形参 T 的候选集互不串
+fn f1<T: A | B>(x: T) -> bool { return need(x) }
+fn f2<T: A | C>(x: T) -> bool { return need(x) }
+fn f3<T: B | A>(x: T) -> bool { return need(x) }
+//# H01h | REJECT E0515 1 | 入口间状态泄漏（反序）：坏函数在前，好函数在后不被连坐，也不被放过
+fn f2<T: A | C>(x: T) -> bool { return need(x) }
+fn f1<T: A | B>(x: T) -> bool { return need(x) }
+//# H01i | ACCEPT | 函数外的具体调用在类型集函数之后不受影响（ctx 复位）
+fn f1<T: A | B>(x: T) -> bool { return need(x) }
+fn g() -> bool { return need(A { x: 1 }) }
+//# H01j | REJECT E0515 1 | 函数外的具体坏调用在类型集函数之后仍报（候选集不外泄放行）
+fn f1<T: A | B>(x: T) -> bool { return need(x) }
+fn g() -> bool { return need(C { z: 1 }) }
+//# H01k | ACCEPT | 复合类型：Vec<T> / T? / (T, i64) 经 need2<U: Eq> 判（T: A | B 且二者可 Eq 派生）
+fn need_eq<U: Eq>(u: U) -> bool { return true }
+fn f<T: i64 | i32>(a: [4]T, b: T?, c: (T, i64)) -> bool { return need_eq(a) && need_eq(b) && need_eq(c) }
+//# H01l | REJECT E0515 | 复合类型反例：T: i64 | f64 的 T? 不满足 Eq（f64 无 Eq）
+fn need_eq<U: Eq>(u: U) -> bool { return true }
+fn f<T: i64 | f64>(b: T?) -> bool { return need_eq(b) }
+//# H01m | REJECT E0515 | 复合类型反例：T: i64 | f64 的 (T, i64) 不满足 Eq
+fn need_eq<U: Eq>(u: U) -> bool { return true }
+fn f<T: i64 | f64>(c: (T, i64)) -> bool { return need_eq(c) }
+//# H01n | REJECT E0515 | 复合类型反例：T: i64 | f64 的 [4]T 不满足 Eq
+fn need_eq<U: Eq>(u: U) -> bool { return true }
+fn f<T: i64 | f64>(a: [4]T) -> bool { return need_eq(a) }
+//# H02a | ACCEPT | 维度2：type 别名包装 type Item = Box<T> 的使用位（别名不改变候选集判定）
+struct Box<X> { v: X }
+type Bx = Box<A>
+fn f<T: A | B>(x: T, b: Bx) -> bool { return need(x) }
+//# H02b | ACCEPT | 维度2：类型别名为类型集约束函数的实参（具体 A）
+type Alias = A
+fn f<T: A | B>(x: T) -> bool { return need(x) }
+fn g(a: Alias) -> bool { return f(a) }
+//# H02c | REJECT E0515 | 维度2：类型别名指向 C，传入类型集函数（C 不实现 Tr）
+type Alias = C
+fn f<T: A | B>(x: T) -> bool { return need(x) }
+fn g(a: Alias) -> bool { return need(a) }
+//# H04a | REJECT E0316 | 维度4：类型形参 T 与同名具体结构体 T——现行规则报 E0316（不是 E0515，对照 H04b 改名版接受）
+struct T { q: i64 }
+fn f<T: A | B>(x: T) -> bool { return need(x) }
+//# H04b | ACCEPT | 维度4 成对：改名为 Tq 无冲突版结论一致
+struct Tq { q: i64 }
+fn f<T: A | B>(x: T) -> bool { return need(x) }
+//# H04c | REJECT E0515 1 | 维度4：同名具体结构体 T 实现了 Tr，但形参 T: A | C 遮蔽之——仍报 E0515（不被同名具体类型救回；另有 E0316）
+struct T { q: i64 }
+impl Tr for T { fn t(self) -> bool { return true } }
+fn f<T: A | C>(x: T) -> bool { return need(x) }
+//# H04d | REJECT E0515 1 | 维度4 成对：改名 Tq 版结论一致
+struct Tq { q: i64 }
+impl Tr for Tq { fn t(self) -> bool { return true } }
+fn f<T: A | C>(x: T) -> bool { return need(x) }
+//# H04e | ACCEPT | 维度4：局部 val 与类型形参同名 T 的候选遮蔽无关
+fn f<T: A | B>(x: T) -> bool { val t: bool = need(x); return t }
+//# H05a | ACCEPT | 维度5：嵌套闭包（形参携带 T），T: A | B
+fn f<T: A | B>(x: T) -> bool {
+  val c1: fn(T) -> bool = fn(y: T) -> bool {
+    val c2: fn(T) -> bool = fn(z: T) -> bool { return need(z) }
+    return true
+  }
+  return true
+}
+//# H05b | REJECT E0515 1 | 维度5：嵌套闭包 T: A | C（只内层闭包体那一行）
+fn f<T: A | C>(x: T) -> bool {
+  val c1: fn(T) -> bool = fn(y: T) -> bool {
+    val c2: fn(T) -> bool = fn(z: T) -> bool { return need(z) }
+    return true
+  }
+  return true
+}
+//# H05c | ACCEPT | 维度5：闭包之后同函数内继续用 need(x)（闭包出口 ctx 恢复）
+fn f<T: A | B>(x: T) -> bool {
+  val c1: fn(T) -> bool = fn(y: T) -> bool { return need(y) }
+  return need(x)
+}
+//# H05d | REJECT E0515 1 | 维度5：T: A | C，闭包体本身不调 need，闭包之后同函数内 need(x) 被拒（1 行）
+fn f<T: A | C>(x: T) -> bool {
+  val c1: fn() -> bool = fn() -> bool { return true }
+  return c1() && need(x)
+}
+//# H05f | REJECT E0515 2 | 维度5：T: A | C，闭包内与闭包外各一处 need，各报一行（闭包出口恢复不放过后续）
+fn f<T: A | C>(x: T) -> bool {
+  val c1: fn(T) -> bool = fn(y: T) -> bool { return need(y) }
+  return need(x)
+}
+//# H05e | ACCEPT | 维度5：闭包在无类型集的顶层函数里调用具体 need
+fn f() -> bool {
+  val c1: fn() -> bool = fn() -> bool { return need(A { x: 1 }) }
+  return c1()
+}
+//# H06a | ACCEPT | 条件 impl：W<T>（T: A | B）匹配 impl<U: A | B> Tr for W<U>
+struct W<X> { v: X }
+impl<U: A | B> Tr for W<U> { fn t(self) -> bool { return true } }
+fn f<T: A | B>(w: W<T>) -> bool { return need(w) }
+//# H06b | REJECT E0515 1 | 条件 impl：T: A | C 的 W<T> 不满足 impl<U: A | B>
+struct W<X> { v: X }
+impl<U: A | B> Tr for W<U> { fn t(self) -> bool { return true } }
+fn f<T: A | C>(w: W<T>) -> bool { return need(w) }
+//# H06c | ACCEPT | 条件 impl：impl 约束的候选集是被匹配候选集的超集（A | B 对 A | B | C）——T: A | B 满足 impl<U: A | B | C>
+struct W<X> { v: X }
+impl<U: A | B | C> Tr for W<U> { fn t(self) -> bool { return true } }
+fn f<T: A | B>(w: W<T>) -> bool { return need(w) }
+//# H06d | REJECT E0515 1 | 条件 impl：被匹配候选集是 impl 约束候选集的超集（T: A | B | C 对 impl<U: A | B>）
+struct W<X> { v: X }
+impl<U: A | B> Tr for W<U> { fn t(self) -> bool { return true } }
+fn f<T: A | B | C>(w: W<T>) -> bool { return need(w) }
+//# H06e | ACCEPT | impl 内关联类型 Item = W<T>，T: A | B（checkTraitImpl 入口经 implBoundFailures）
+trait HasTr { type Item: Tr }
+struct W<X> { v: X }
+struct Host<X> { v: X }
+impl<U: A | B> Tr for W<U> { fn t(self) -> bool { return true } }
+impl<T: A | B> HasTr for Host<T> { type Item = W<T> }
+//# H06f | REJECT E0515 1 | impl 内关联类型 Item = W<T>，T: A | C
+trait HasTr { type Item: Tr }
+struct W<X> { v: X }
+struct Host<X> { v: X }
+impl<U: A | B> Tr for W<U> { fn t(self) -> bool { return true } }
+impl<T: A | C> HasTr for Host<T> { type Item = W<T> }
+//# H08a | ACCEPT | 非 ctx 作用域（walkTypes 入口 5）：函数签名里 NeedTr<T>，T: A | B
+struct NeedTr<U: Tr> { v: U }
+fn f<T: A | B>(n: NeedTr<T>) -> bool { return true }
+//# H08b | REJECT E0515 1 | 同上反例：T: A | C
+struct NeedTr<U: Tr> { v: U }
+fn f<T: A | C>(n: NeedTr<T>) -> bool { return true }
+//# H08c | ACCEPT | walkTypes：嵌套 Outer<Inner<T>>，T: A | B
+struct Inner<U: Tr> { v: U }
+impl<U: Tr> Tr for Inner<U> { fn t(self) -> bool { return true } }
+struct Outer<V: Tr> { v: V }
+fn f<T: A | B>(n: Outer<Inner<T>>) -> bool { return true }
+//# H08d | REJECT E0515 1 | walkTypes：嵌套 Outer<Inner<T>>，T: A | C
+struct Inner<U: Tr> { v: U }
+impl<U: Tr> Tr for Inner<U> { fn t(self) -> bool { return true } }
+struct Outer<V: Tr> { v: V }
+fn f<T: A | C>(n: Outer<Inner<T>>) -> bool { return true }
+//# H08e | ACCEPT | walkTypes：字段类型位 NeedTr<T>（struct 形参 T: A | B）
+struct NeedTr<U: Tr> { v: U }
+struct Holder<T: A | B> { n: NeedTr<T> }
+//# H08f | REJECT E0515 1 | 同上反例：struct Holder<T: A | C>
+struct NeedTr<U: Tr> { v: U }
+struct Holder<T: A | C> { n: NeedTr<T> }
+//# H08g | ACCEPT | walkTypes 复合：NeedEq<T?> / NeedEq<[4]T> / NeedEq<(T, i64)>，T: i64 | i32
+struct NeedEq<U: Eq> { v: U }
+fn f1<T: i64 | i32>(y: NeedEq<T?>) -> bool { return true }
+fn f2<T: i64 | i32>(y: NeedEq<[4]T>) -> bool { return true }
+fn f3<T: i64 | i32>(y: NeedEq<(T, i64)>) -> bool { return true }
+//# H08h1 | REJECT E0515 1 | walkTypes 复合反例：NeedEq<T?>，T: i64 | f64
+struct NeedEq<U: Eq> { v: U }
+fn f1<T: i64 | f64>(y: NeedEq<T?>) -> bool { return true }
+//# H08h2 | REJECT E0515 1 | walkTypes 复合反例：NeedEq<[4]T>，T: i64 | f64
+struct NeedEq<U: Eq> { v: U }
+fn f2<T: i64 | f64>(y: NeedEq<[4]T>) -> bool { return true }
+//# H08h3 | REJECT E0515 1 | walkTypes 复合反例：NeedEq<(T, i64)>，T: i64 | f64
+struct NeedEq<U: Eq> { v: U }
+fn f3<T: i64 | f64>(y: NeedEq<(T, i64)>) -> bool { return true }
+//# H08i | ACCEPT | 条件 impl 经 trait 约束链（implBoundsOk→satisfiesTrait）：Bx<T> 满足 impl<U: Tr> Tr for Bx<U>，T: A | B，经 walkTypes 位
+struct Bx<X> { v: X }
+impl<U: Tr> Tr for Bx<U> { fn t(self) -> bool { return true } }
+struct NeedTr<V: Tr> { v: V }
+fn f<T: A | B>(n: NeedTr<Bx<T>>) -> bool { return true }
+//# H08j | REJECT E0515 1 | 同上反例：T: A | C
+struct Bx<X> { v: X }
+impl<U: Tr> Tr for Bx<U> { fn t(self) -> bool { return true } }
+struct NeedTr<V: Tr> { v: V }
+fn f<T: A | C>(n: NeedTr<Bx<T>>) -> bool { return true }
+//# H08k | ACCEPT | 条件 impl trait 约束链经 checkTraitImpl 位：Item = Bx<T>，T: A | B
+trait HasTr { type Item: Tr }
+struct Bx<X> { v: X }
+struct Host<X> { v: X }
+impl<U: Tr> Tr for Bx<U> { fn t(self) -> bool { return true } }
+impl<T: A | B> HasTr for Host<T> { type Item = Bx<T> }
+//# H08l | REJECT E0515 1 | 同上反例：T: A | C
+trait HasTr { type Item: Tr }
+struct Bx<X> { v: X }
+struct Host<X> { v: X }
+impl<U: Tr> Tr for Bx<U> { fn t(self) -> bool { return true } }
+impl<T: A | C> HasTr for Host<T> { type Item = Bx<T> }
+//# H08m | ACCEPT | 同名异候选集互不串：两个 struct 各用 T: A | B 与 T: B | A，NeedTr<T> 均通过
+struct NeedTr<U: Tr> { v: U }
+struct H1<T: A | B> { n: NeedTr<T> }
+struct H2<T: B | A> { n: NeedTr<T> }
+//# H08n | REJECT E0515 1 | 同名异候选集：H1 好、H2 坏、H3 好，只 H2 一行（walkTypes 的 curSets 按声明各自生效）
+struct NeedTr<U: Tr> { v: U }
+struct H1<T: A | B> { n: NeedTr<T> }
+struct H2<T: A | C> { n: NeedTr<T> }
+struct H3<T: B | A> { n: NeedTr<T> }
+//# H07a | ACCEPT | 具体类型比较等价：类型集形参内对具体候选 == / <（i64 | i32）
+fn f<T: i64 | i32>(a: T, b: T) -> bool { return a == b && a < b }
+//# H07b | REJECT | 具体类型比较等价：类型集 f64 | f32 内 ==（浮点按 IEEE 比较算符，允许）——对照：A | B 无 Eq 的结构体 ==
+struct P { q: i64 }
+struct Q { q: i64 }
+fn f<T: P | Q>(a: T, b: T) -> bool { return a < b }
+//# H07c | ACCEPT | 具体类型比较：外层 T: A | B 内，对同名/相近候选的具体类型值做比较（A 自动派生 Eq，两侧同为 A）
+fn f<T: A | B>(x: T) -> bool { val a: A = A { x: 1 }; val b: A = A { x: 2 }; return a == b }
+//# H07d | REJECT | 具体类型比较反例：外层 T: A | B 内，对不可 Ord 的具体 A 做 <（不因外层候选集而放行）
+fn f<T: A | B>(x: T) -> bool { val a: A = A { x: 1 }; val b: A = A { x: 2 }; return a < b }
+//# H07e | ACCEPT | 具体类型比较：外层 T: i64 | f64 内，具体 i64 做 <
+fn f<T: i64 | f64>(x: T) -> bool { val a: i64 = 1; val b: i64 = 2; return a < b }
+//# H07f | REJECT | 具体类型比较反例：外层 T: i64 | f64 内，具体 struct 做 ==？A 无显式 Eq——看是否因外层候选集误放
+struct NoEq { q: f64 }
+fn f<T: i64 | f64>(x: T) -> bool { val a: NoEq = NoEq { q: 1.0 }; val b: NoEq = NoEq { q: 2.0 }; return a == b }

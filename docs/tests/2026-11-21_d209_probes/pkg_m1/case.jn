@@ -1,0 +1,9 @@
+module case
+import case.a
+import case.a.{A, B, C, Tr, W, need}
+
+fn g1<T: a.A | a.B>(x: T) -> bool { return a.need(x) }
+fn g2<T: A | B>(x: T) -> bool { return need(x) }
+fn g2b<T: A | a.B>(x: T) -> bool { return a.need(x) }
+fn g2w<T: A | B>(w: W<T>) -> bool { return need(w) }
+fn g3<T: a.A | a.C>(x: T) -> bool { return a.need(x) }

@@ -1,0 +1,2 @@
+REJECT E0515 2
+维度5：.jni 蓝图 + .jn 实现配对（case.jni/case.jn）：impl 方法、关联类型约束 Item=Box<T>、invariant、闭包；仅 bad_* 的两处（类型集 A | C）报错，good_* 接受

@@ -1,0 +1,30 @@
+pub trait Tr {
+  fn t(self) -> bool
+}
+pub trait HasEq { type Item: Eq }
+
+pub struct A { pub x: i64 }
+pub struct B { pub y: i64 }
+pub struct C { pub z: i64 }
+pub struct Bx<X> { pub v: X }
+pub struct Host<X> { pub v: X }
+pub struct Wi<T: A | B> { pub v: T, invariant need(self.v) }
+
+impl Tr for A { fn t(self) -> bool { return self.x > 0 } }
+impl Tr for B { fn t(self) -> bool { return self.y > 0 } }
+
+impl<T: A | B> HasEq for Host<T> { type Item = Bx<T> }
+
+pub fn need<U: Tr>(u: U) -> bool { return u.t() }
+
+pub fn good_fn<T: A | B>(x: T) -> bool {
+  val c: fn(T) -> bool = fn(y: T) -> bool { return need(y) }
+  return need(x)
+}
+
+pub fn bad_fn<T: A | C>(x: T) -> bool {
+  val c: fn(T) -> bool = fn(y: T) -> bool { return true }
+  return need(x)
+}
+
+struct Bad<T: A | C> { v: T, invariant need(self.v) }

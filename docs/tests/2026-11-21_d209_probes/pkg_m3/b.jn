@@ -1,0 +1,3 @@
+module case.b
+
+pub struct S { pub x: i64 }

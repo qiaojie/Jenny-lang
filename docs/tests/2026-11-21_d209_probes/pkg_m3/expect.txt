@@ -1,0 +1,2 @@
+REJECT E0515 1
+维度4：同名异源 a.S（实现 Tr）与 b.S（不实现 Tr）；gok 的 a.S | a.S2 接受，gbad 的 a.S | b.S 为唯一反例行（按声明身份而非裸名 S 判）

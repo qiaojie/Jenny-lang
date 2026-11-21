@@ -1,0 +1,17 @@
+```jenny_decl
+pub trait Tr {
+  fn t(self) -> bool
+}
+pub trait HasEq { type Item: Eq }
+
+pub struct A { pub x: i64 }
+pub struct B { pub y: i64 }
+pub struct C { pub z: i64 }
+pub struct Bx<X> { pub v: X }
+pub struct Host<X> { pub v: X }
+pub struct Wi<T: A | B> { pub v: T }
+
+pub fn need<U: Tr>(u: U) -> bool
+pub fn good_fn<T: A | B>(x: T) -> bool
+pub fn bad_fn<T: A | C>(x: T) -> bool
+```

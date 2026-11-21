@@ -1,0 +1,6 @@
+module case
+import case.a
+import case.b
+
+fn gok<T: a.S | a.S2>(x: T) -> bool { return a.need(x) }
+fn gbad<T: a.S | b.S>(x: T) -> bool { return a.need(x) }

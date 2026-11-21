@@ -1,0 +1,5 @@
+module case
+import case.a
+import case.a.{A, B, C, Tr, W, need}
+
+fn k1<T: a.A | a.B>(w: W<T>) -> bool { return need(w) }
