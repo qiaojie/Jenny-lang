@@ -168,7 +168,7 @@ preflight 结果：全部通过
 
 ### 自举检查（返工后）
 
-返工代码提交（`5f5ba243`）与返工日志 / 汇总提交（`d15b8aaa`）之后，在本工作树上跑：
+返工代码提交（`5f5ba243`）与返工日志 / 汇总提交（回填本输出之前的版本，之后 amend 成下面提交列表里的最后一个文档提交）之后，在本工作树上跑：
 
 ```text
 $ node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop
