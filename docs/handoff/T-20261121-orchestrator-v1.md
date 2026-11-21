@@ -5,7 +5,7 @@
 - **工作位置：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/orchestrator-v1`（不碰主工作区 `/home/ubuntu/workspace/jenny`）
 - **必读：**
   - [`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md) 全文（重点 §2.2～§2.3、§4.1～§4.4、§5.1～§5.4、§6.1～§6.2、§7 及附录 A.2 / A.3 / A.5）
-  - 单 1 已合入实现：[`compiler/tools/preflight.ts`](../../compiler/tools/preflight.ts)、[`compiler/tools/tickets.ts`](../../compiler/tools/tickets.ts)
+  - 单 1 已合入实现：[`compiler/tools/preflight.ts`](../../tools/preflight.ts)、[`compiler/tools/tickets.ts`](../../tools/tickets.ts)
   - 编排前置 1b：[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json)
   - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md)、[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md) §5
 - **结构设计卡：** 不适用（纯工程编排工具与协作规范同步，不触碰 `compiler/src/`）
@@ -53,7 +53,7 @@
 5. **`plan_sync.ts`（`plan.md` 主视图与外挂详情同步器，§2.3）**：
    - 维护 `docs/orchestrator/batches/<batch-id>/` 下的 `issues/<TaskID>.md`、`decisions/<TaskID>_Q<k>.md`、`runs/<TaskID>.md`；
    - 通过稳定锚点注释（`<!-- ORCH:BEGIN:<name> -->` … `<!-- ORCH:END:<name> -->`）自动重写 `plan.md` 的 §2 任务总表、§3 步骤检查清单、§4 问题台账索引、§5 决策清单索引、§6 任务流水索引（保留用户/规划编写的 §1 与锚点外说明，并在各节注明四类事实的唯一权威来源）；
-   - 确保同步后的 `plan.md` §2 状态词与 [`tickets.ts`](../../compiler/tools/tickets.ts) 完全对齐（跑 `tickets.ts status` 零 `[WARN]`）。
+   - 确保同步后的 `plan.md` §2 状态词与 [`tickets.ts`](../../tools/tickets.ts) 完全对齐（跑 `tickets.ts status` 零 `[WARN]`）。
 6. **`notifier_lark.ts`（Lark 单向卡片渲染与发送，§5.1～§5.2）**：
    - 从 [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md) §1 表格动态解析对应 Agent 角色的 `lark-webhook` 地址；支持可选环境变量 `JENNY_LARK_SECRET` 计算 `HMAC-SHA256(timestamp + "\n" + secret)` 签名；
    - 实现 **模板 A（🟠 决策卡 / 🔴 熔断卡，5 段完整信息，源自 `decisions/<TaskID>_Q<k>.md`）** 与 **模板 B（🟢 任务完成摘要卡，4 行以内极简版，门禁写 `40/40`）**；

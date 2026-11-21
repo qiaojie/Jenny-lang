@@ -104,3 +104,17 @@
 1. 写任务日志 `docs/log/tasks/T-20261122-workflow-tools-relocate.md`（注明本单无需更新 R15 台账），在本文档末尾追加 `## 完成情况汇总`。
 2. 用 `-c core.hooksPath=tools/githooks` 提交，带 `[<现行 Agent 标识>]` 前缀与 `Agent:`、`Task: T-20261122-workflow-tools-relocate` 尾标，**不推送**。
 3. 状态只写到 `🔎 自检通过，待独立验收`，通过新路径 `node tools/preflight.ts` 自举检查后再报完成。
+
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-22
+- **结果：** `preflight.ts / tickets.ts / orchestrator.ts` 与 `orchestrator/` 九个子模块、两套单测已用 `git mv` 从 `compiler/tools/`、`compiler/tests/tools/` 迁到顶层 `tools/`、`tools/tests/`（保留历史；编译器自身工具原位不动）；新增 `tools/package.json` 与 `tools/tsconfig.json`（继承 compiler 配置、复用 `../compiler/node_modules`、排除 `vscode-jenny`）；类型检查守卫放在 `tools/preflight.ts` 第 1 项与 pre-commit 钩子（触及 `tools/**/*.ts` 且有 tsc 时执行，没有 tsc 时跳过不失败），没有放进 `compiler/tools/regress.ts`；Git 钩子主路径改 `tools/preflight.ts` 并保留旧位置回退；单测导入、仓库根自定位、子进程命令、工具内部用法帮助 / 提示词 / 决策单命令与完成卡命令全部同步；协作规范 §3、验收 SOP §2.3、编排设计正文同步（设计文首加迁移注记，附录 A 历史评审原文不改）。零语义逻辑变更。
+- **提交：** `b6c5458b`（迁移、配置、守卫、路径与规范同步、单测第 11 组）、以及随后只改文档的提交（任务日志、本节、实测输出）；不推送。
+- **验证（提交态实测）：** 零残留核查只剩钩子里 4 行旧分支兼容回退；`cd tools && npm run typecheck` 与 `cd compiler && npm run typecheck` 零错误；两套单测双姿态全绿（单测 1：工作树 103 条、导出目录 100 条；单测 2：两种姿态均 141 条）；3 刀撤回变异（preflight 守卫、钩子守卫、vscode-jenny 豁免）各自精准变红；`regress` 40 / 40、`--catalog` 309 / 309；`docs_links` 本单新增断链 0；新路径自举 `node tools/preflight.ts --task T-20261122-workflow-tools-relocate --base develop` 退出码 `0`，`node tools/tickets.ts status --active-only` 退出 `0`（真实输出在任务日志）。
+- **没做 / 遗留：** 历史交接单 / 日志 / 验收报告 / 阶段回顾里的旧路径按交接单要求不改写；编排器要等本单合入 `develop` 之后再启动（worktree 从 `origin/develop` 建，需已包含迁移）。自行定的 4 条口径写在任务日志“做了什么”，请验收线核对。
+- **下一步：** 交 `claude-acceptance` 或 `agy-acceptance` 独立验收；通过合入 `develop` 后启动 `D209` 真实端到端试跑。
+- **任务日志：** [`T-20261122-workflow-tools-relocate`](../log/tasks/T-20261122-workflow-tools-relocate.md)
