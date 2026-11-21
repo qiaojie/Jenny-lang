@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
+| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -27,7 +27,7 @@
 - [x] 交接单就位 — 交接单已在 origin/develop
 - [x] 第 0 步：设计卡与 impact-predict — `bbd589d2` 完成 D209 第 0 步触点全扫（实测 2 读点、5 组 15 行手动保存/恢复写点及递归透传链路）、结构设计卡、FC-D209-1~5 失败关闭防线与全空 impact-predict 清单并提交至任务日志 docs/log/tasks/T-20261122-d209.md。
 - [x] 第 0 步核对 — `156beddd` PASS_WITH_NOTES，补充 4 条已追加进交接单
-- [x] 编码自检（含任务日志、完成情况汇总） — `90a6d976` 彻底消除 DeclCheckState.activeCandidateSets 平行状态（叶字段 30→29，零残留），收口至 ctx.typeParamSets + 显式 tpSets 全链路透传并补齐 T25～T29 锁死用例；regress 40/40、catalog 309/309、fuzz 0/0、3 刀撤回变异全红、preflight 8/8 退出码 0（可比 3993 文件 0 预测外变化），已完成日志、交接汇总与 R15 台账更新。
+- [x] 编码自检（含任务日志、完成情况汇总） — `070b263d` 完成 D209 返工：修复 T25 为合法嵌套块体与箭头闭包语法、T25～T29 统一断言零解析错误，导出副本 check.ts:1356 变异使 T25 精准变红（4 条 E0515），更正任务日志中 Fuzz 种子表述、叶字段人工计数说明与 preflight 实测值，并补写交接单返工汇总；regress 40/40、catalog 309/309、preflight 8/8 退出码 0（可比 3993 文件 0 预测外变化）。
 - [x] preflight + 全量 regress + 推送工作分支 — `ee3ff5fa` 退出码 0；regress 40/40；catalog 一致
 - [ ] 独立验收
 - [ ] 预演合并 regress --full --with-cli
@@ -60,7 +60,7 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-d209**：编码与自检；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
+- **T-20261122-d209**：主控预检；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
 
 最近的状态推进（最多 30 条）：
 
@@ -72,4 +72,5 @@
 - 2026-11-21T16:59:57.858Z · T-20261122-d209 · IMPLEMENTING → PREFLIGHT：实施完成 90a6d976
 - 2026-11-21T17:02:22.803Z · T-20261122-d209 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-d209
 - 2026-11-21T17:22:46.244Z · T-20261122-d209 · ACCEPTING → IMPLEMENTING：验收要求返工（第 1 轮）：验收线退回
+- 2026-11-21T17:27:51.706Z · T-20261122-d209 · IMPLEMENTING → PREFLIGHT：实施完成 070b263d
 <!-- ORCH:END:runs_index -->
