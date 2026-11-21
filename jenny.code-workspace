@@ -6,6 +6,10 @@
 		{
 			"name":"worktrees", "path": "../.worktrees/jenny"
 		},
+		
+		{
+			"name":"publish", "path": "../jenny-publish"
+		},
 		{
 			"name":"home", "path": "../.."
 		}
