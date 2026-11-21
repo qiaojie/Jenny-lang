@@ -107,3 +107,16 @@ node compiler/tools/tickets.ts [status] [--active-only] [--json]
 1. 写任务日志 `docs/log/tasks/T-20261121-preflight-hooks-tickets.md`，在本文档末尾追加 `## 完成情况汇总`（日志中注明本单为纯工具单，无需更新 R15 台账）。
 2. 提交带 `[<现行 Agent 标识>]`（如 `[agy-code]` 或 `[claude-code]`）前缀和 `Agent:`、`Task: T-20261121-preflight-hooks-tickets` 标记，**不推送**。
 3. 状态只写到 `🔎 自检通过，待独立验收`。日志与交接汇总都提交完并通过 `preflight.ts` 自举检查后再报完成。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-21
+- **结果：** `preflight.ts`（8 项检查，预测外退出码 2）、`tools/githooks/pre-commit` 与 `commit-msg`（`100755`，壳脚本复用 preflight 的同一套规则）、`tickets.ts`（七类状态表 + plan.md 一致性只提示）、九组造错单测都已落地；零新增第三方依赖，没有碰编译器源码、规范、台账与任何 git 配置。
+- **提交：** （待填）
+- **验证：** （待填）
+- **没做 / 遗留：** 没改协作规范 §3“提交钩子已移除”那一段（设计放在单 2 同批）、没改 `.gitignore`（`.orchestrator/` 归单 2）；`tickets.ts` 对历史单有已知误差（20 张汇总在末、无合入记录的显示待验收），详见任务日志。自行定的 10 条口径（merge-base 基准、台账被删行也拦、预测按类别匹配、新增 `--impact-filter` 与 `--base` 等）写在任务日志“做了什么”，请验收线核对。钩子需要用户自己执行 `git config core.hooksPath tools/githooks` 才生效。
+- **下一步：** 交 `claude-acceptance` 或 `agy-acceptance` 独立验收（设计 §6.2 第 1 条：导出副本上逐项造错，核对 8/8 精确拦截与 `tickets.ts` 对 plan.md 偏差只提示不拦截）。
+- **任务日志：** [`T-20261121-preflight-hooks-tickets`](../log/tasks/T-20261121-preflight-hooks-tickets.md)

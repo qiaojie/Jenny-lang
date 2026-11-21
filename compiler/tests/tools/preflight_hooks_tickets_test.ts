@@ -258,6 +258,14 @@ function case3(): void {
   bad("新增私钥块", "docs/tests/pht_key.txt", "-----BEGIN RSA " + "PRIVATE KEY-----\nabc\n", "私钥块");
   bad("新增 JENNY_LARK_SECRET 明文赋值", "docs/tests/pht_secret.txt", "JENNY_LARK_SECRET" + "=abcdef0123456789\n", "JENNY_LARK_SECRET");
 
+  {
+    // 文档里提到这个变量名（反引号、占位符）不是明文赋值：本单交接单正文就有这样的句子，自举时曾被误报
+    const t0 = goodBranch();
+    put("docs/tests/pht_doc_ref.md", "不拦截明文赋值写法 `JENNY_LARK_SECRET=` 的说明文字；环境变量示例 JENNY_LARK_SECRET=<从密钥库取> 与 JENNY_LARK_SECRET=$SECRET。\n");
+    commitAll("[claude-code] test: 文档里提到密钥变量名", "claude-code", t0);
+    const r0 = pf(t0);
+    expect("文档里提到 JENNY_LARK_SECRET 变量名（反引号、占位符）不误报 → 放行", r0.code === 0 && checkLine(r0.out, 3, "PASS"), r0.out);
+  }
   const agentDoc = readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8");
   const hook = /https:\/\/open\.larksuite\.com\/open-apis\/bot\/v2\/hook\/[0-9a-f-]+/.exec(agentDoc)?.[0] ?? "";
   expect("（前置）协作规范里能取到 Lark Webhook 地址", hook !== "");

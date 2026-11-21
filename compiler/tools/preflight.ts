@@ -186,7 +186,7 @@ export function findForbiddenPaths(files: readonly string[]): [string, string][]
 /** 疑似密钥模式。Lark Webhook 地址不在其中：按用户 2026-11-20 裁定，它由 IP 白名单保护并登记在协作规范 Agent 表里 */
 const SECRET_PATTERNS: readonly (readonly [string, RegExp])[] = [
   ["私钥块", /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ["JENNY_LARK_SECRET 明文赋值", /JENNY_LARK_SECRET\s*=\s*(?!\$|<|["']?\s*$)\S+/],
+  ["JENNY_LARK_SECRET 明文赋值", /JENNY_LARK_SECRET\s*=\s*["']?(?![$<])[A-Za-z0-9+\/_.-]{8,}/],
   ["疑似明文密钥赋值", /(?:app_secret|APP_SECRET|SIGN_SECRET|secret_key)["']?\s*[:=]\s*["'][A-Za-z0-9+/_-]{16,}["']/],
   ["AWS Access Key", /AKIA[0-9A-Z]{16}/],
   ["GitHub Token", /gh[pousr]_[A-Za-z0-9]{36}/],
