@@ -272,36 +272,30 @@ export function checkTraitImpl(
           const binding = assocBindings.get(mem.name)!;
           const boundTy = binding.bound;
           if (!errReportedAt(dc, boundTy.span)) {
-            const savedSets = dc.state.activeCandidateSets;
-            dc.state.activeCandidateSets = implSets;
-            try {
-              if (exp.rawUnionTypes !== null) {
-                const candMap = new Map<string, TypeExpr>();
-                for (const m of exp.rawUnionTypes) {
-                  const r = expandTypeAlias(dc, m) ?? m;
-                  candMap.set(keyOf(r), r);
-                }
-                if (!satisfiesCandidateSet(dc, boundTy, candMap, implSets)) {
-                  const aliasNote = exp.aliasDisplays.length > 0 ? `（来自约束别名 ${exp.aliasDisplays.map((a) => `\`${a}\``).join(" + ")}）` : "";
-                  diag(
-                    E0515,
-                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不在候选类型集约束内${aliasNote}`,
-                    binding.span,
-                  );
-                }
+            if (exp.rawUnionTypes !== null) {
+              const candMap = new Map<string, TypeExpr>();
+              for (const m of exp.rawUnionTypes) {
+                const r = expandTypeAlias(dc, m) ?? m;
+                candMap.set(keyOf(r), r);
               }
-              for (const trB of exp.traits) {
-                if (!satisfiesTrait(dc, boundTy, trB.key, implBounds)) {
-                  const srcNote = trB.sourceAlias !== null ? `（来自约束别名 \`${trB.sourceAlias}\`）` : "";
-                  diag(
-                    E0515,
-                    `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${trB.displayName}\`${srcNote}`,
-                    binding.span,
-                  );
-                }
+              if (!satisfiesCandidateSet(dc, boundTy, candMap, implSets)) {
+                const aliasNote = exp.aliasDisplays.length > 0 ? `（来自约束别名 ${exp.aliasDisplays.map((a) => `\`${a}\``).join(" + ")}）` : "";
+                diag(
+                  E0515,
+                  `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不在候选类型集约束内${aliasNote}`,
+                  binding.span,
+                );
               }
-            } finally {
-              dc.state.activeCandidateSets = savedSets;
+            }
+            for (const trB of exp.traits) {
+              if (!satisfiesTrait(dc, boundTy, trB.key, implBounds, 0, implSets)) {
+                const srcNote = trB.sourceAlias !== null ? `（来自约束别名 \`${trB.sourceAlias}\`）` : "";
+                diag(
+                  E0515,
+                  `\`impl ${tr.name} for ${ownerName}\` 的关联类型 \`${mem.name} = ${showType(dc, boundTy)}\` 不满足约束 \`${trB.displayName}\`${srcNote}`,
+                  binding.span,
+                );
+              }
             }
           }
         }
@@ -371,7 +365,6 @@ export const visitFn = (dc: DeclCheckCtx,
   for (const p of d.params) if (p.type !== null) env.set(p.name, p.type);
   if (selfType !== null) env.set("self", selfType);
   const saved = dc.state.ctx;
-  const savedActiveSets = dc.state.activeCandidateSets;
   dc.state.ctx = {
     ret: d.ret?.type ?? null,
     retError: d.ret?.error ?? undefined,
@@ -382,7 +375,6 @@ export const visitFn = (dc: DeclCheckCtx,
     constParams: nextConstParams,
     selfImpl: selfType !== null && !outerTypeParams.has("Self") ? selfType : null,
   };
-  dc.state.activeCandidateSets = dc.state.ctx.typeParamSets;
   if (d.ret !== null) env.set("result", d.ret.type);
   for (const c of d.contracts) {
     // S5b1-5（第 11/7 类值位置）：契约子句按条件位判 bool；requires else 值走 check
@@ -394,7 +386,6 @@ export const visitFn = (dc: DeclCheckCtx,
     blockLits(dc, d.body, null, env);
   }
   dc.state.ctx = saved;
-  dc.state.activeCandidateSets = savedActiveSets;
 };
 
 /** G3d / R9-m2：字段默认值在声明位按字段类型定向校验（E0345/E0313/E0347），结构体字段与记录变体字段共用；
@@ -466,7 +457,6 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         const selfT: TypeExpr = declTy(dc, d.name, d.typeParams.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span } as TypeExpr)), d.span);
         const invEnv = new Map<string, TypeExpr>([["self", selfT], ...nextConstParams]);
         const saved = dc.state.ctx;
-        const savedActiveSets = dc.state.activeCandidateSets;
         dc.state.ctx = {
           ret: null,
           retError: undefined,
@@ -474,14 +464,11 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           typeParamSets: extractCandidateSets(dc, d.typeParams, new Map(), false),
           constParams: nextConstParams,
         };
-        // 台账 D205：切换 ctx 要同步设置类型集候选（与 visitFn、ClosureExpr 同一写法：进入时保存并设置，退出时恢复）
-        dc.state.activeCandidateSets = dc.state.ctx.typeParamSets;
         try {
           // S5b1-5（第 11 类值位置）：invariant 表达式按条件位判 bool
           for (const e of invExprs) check(dc, e, BOOL, invEnv, "invariant 子句");
         } finally {
           dc.state.ctx = saved;
-          dc.state.activeCandidateSets = savedActiveSets;
         }
       }
       for (const m of d.members) {

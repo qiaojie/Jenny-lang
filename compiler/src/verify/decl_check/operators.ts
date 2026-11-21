@@ -384,8 +384,8 @@ export function candOk(dc: DeclCheckCtx, c: TypeExpr, op: string, arity: number,
   if (arity === 1) {
     return lookupBuiltinOperator(cand, op, 1) !== undefined;
   }
-  if (op === "==" || op === "!=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Eq", new Map());
-  if (op === "<" || op === "<=" || op === ">" || op === ">=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Ord", new Map());
+  if (op === "==" || op === "!=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Eq", new Map(), 0, new Map());
+  if (op === "<" || op === "<=" || op === ">" || op === ">=") return hasBuiltinIeeeCmp(cand) || satisfiesTrait(dc, c, "Ord", new Map(), 0, new Map());
   return lookupBuiltinOperator(cand, op, 2) !== undefined;
 }
 
