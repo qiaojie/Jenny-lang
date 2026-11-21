@@ -42,13 +42,24 @@
 
 查询：`git log --grep='^Task: T-20261121-preflight-hooks-tickets'`。
 
-（待填）
+- `649a22bf` `feat(tools)`：preflight.ts、两个钩子、tickets.ts、造错单测
+- `7add1736` `docs(log)`：任务日志与汇总（当时数字尚未回填）；收紧 `JENNY_LARK_SECRET` 误报并加回归用例（自举时发现）
+- 本提交（最后一个）：把终态实测数字回填进本日志与交接汇总，只改文档
 
 ## 验证
 
 提交态实测（在本工作树，终态提交上跑；耗时为本机实测）：
 
-（待填）
+| 项 | 命令 | 实测 |
+| :-- | :-- | :-- |
+| 造错单测 | `node compiler/tests/tools/preflight_hooks_tickets_test.ts` | **78 条断言，失败 0**（耗时 67 秒）：基线 4、真值源漂移 3、三件套 6、越界与 Webhook 12、临时措施 4、提交标记 15、impact_scan 预测与退出码 2 共 5、台账只追加 16、patch_census 3、tickets 与 plan.md 6、工具函数 4（含 preflight 与 pre-commit / commit-msg 钩子两条通路；真实 `git commit` 经钩子被拒 / 放行各一次） |
+| 类型检查 | `cd compiler && npm run typecheck` | 零错误（含 `erasableSyntaxOnly`） |
+| 回归 | `cd compiler && node tools/regress.ts` | **40 / 40**，总耗时 95.7 秒（项数不变，本单没有往 regress 里加东西） |
+| 回归目录 | `node tools/regress.ts --catalog` | 出处 309 个 ID，清单 309 个 ID，一致 |
+| 文档断链 | `node tools/docs_links.ts` | 本单新增文档（任务日志、交接汇总）断链 **0**；全仓现有 27 个可自动修复、2 个多候选、110 个找不到目标，均为既有，与本单无关 |
+| 按交接单未要求 | `--full`、`--with-cli` | 没跑（门禁分档：实施方只跑全量 regress + catalog） |
+
+补充实测：对真实仓库、改动只触及 `compiler/tools/` 的提交，第 8 项 `patch_census` 双目录实跑输出 7 列合计 `S=51 F=22 T=6 R=271 W=103 K=36 G=9`（当前树与基准树同为此值，增减全 0，与 `P32-1` 返工时实测的基线一致）；另用空预测清单对全仓 3993 个可比文件实跑过一次未加 `--impact-filter` 的 `impact_scan` 路径（约 45 秒），诊断变化均在预测清单内。
 
 ### 自举检查本单自身
 
@@ -56,14 +67,60 @@
 
 ```text
 $ node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop
-（待填）
+preflight：任务 T-20261121-preflight-hooks-tickets；基准 develop（merge-base 4877007d）→ HEAD 7add1736；改动 7 个文件
+
+[PASS] 1 四大真值源零漂移
+[PASS] 2 三件套闭环核对
+[PASS] 3 工作区洁净与防越界
+[PASS] 4 临时措施标记登记
+[PASS] 5 提交标记格式
+[SKIP] 6 impact_scan 预测比对
+      没有预测清单，且改动未触及 compiler/src/、library/、docs/design/specs/：跳过 impact_scan
+[SKIP] 7 R15 台账状态列只追加
+      台账未改动
+[PASS] 8 patch_census 自动实跑
+      实测输出（当前树 vs 基准树，合计）：S=51 F=22 T=6 R=271 W=103 K=36 G=9
+        | 文件 | S | F | T | R | W | K | G |
+        | :-- | --: | --: | --: | --: | --: | --: | --: |
+        | `../runtime/jrt.ts` | 0 | 0 | 0 | 58 | 0 | 4 | 0 |
+        | `backend/js/gen.ts` | 9 | 4 | 0 | 54 | 13 | 10 | 1 |
+        | `core/lower.ts` | 2 | 1 | 0 | 0 | 1 | 0 | 1 |
+        | `resolve/resolver.ts` | 3 | 2 | 0 | 0 | 7 | 0 | 0 |
+        | `sema/type_id.ts` | 0 | 0 | 0 | 0 | 5 | 0 | 0 |
+        | `verify/borrow_cfg/build.ts` | 12 | 2 | 1 | 2 | 14 | 0 | 1 |
+        | `verify/borrow_cfg/types.ts` | 2 | 1 | 0 | 1 | 9 | 0 | 0 |
+        | `verify/bounds_prover.ts` | 3 | 2 | 0 | 0 | 6 | 0 | 0 |
+        | `verify/decl_check.ts` | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
+        | `verify/decl_check/bounds.ts` | 0 | 0 | 0 | 1 | 3 | 0 | 0 |
+        | `verify/decl_check/call_sig.ts` | 0 | 0 | 0 | 24 | 1 | 0 | 0 |
+        | `verify/decl_check/check.ts` | 0 | 0 | 0 | 42 | 2 | 0 | 5 |
+        | `verify/decl_check/codes.ts` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+        | `verify/decl_check/compat.ts` | 0 | 0 | 0 | 9 | 1 | 0 | 0 |
+        | `verify/decl_check/context.ts` | 0 | 0 | 4 | 7 | 1 | 0 | 0 |
+        | `verify/decl_check/ctfe.ts` | 0 | 0 | 0 | 2 | 6 | 0 | 0 |
+        | `verify/decl_check/decl_index.ts` | 0 | 0 | 0 | 4 | 0 | 0 | 0 |
+        | `verify/decl_check/decl_rules.ts` | 0 | 0 | 0 | 10 | 0 | 0 | 1 |
+        | `verify/decl_check/impl_pat.ts` | 0 | 0 | 0 | 1 | 2 | 0 | 0 |
+        | `verify/decl_check/literals.ts` | 1 | 1 | 0 | 5 | 3 | 0 | 0 |
+        | `verify/decl_check/member_access.ts` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+        | `verify/decl_check/operators.ts` | 0 | 0 | 0 | 8 | 0 | 0 | 0 |
+        | `verify/decl_check/patterns.ts` | 0 | 0 | 0 | 3 | 3 | 0 | 0 |
+        | `verify/decl_check/probe_guard.ts` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+        | `verify/decl_check/synth.ts` | 3 | 1 | 0 | 12 | 3 | 0 | 0 |
+        | `verify/decl_check/type_utils.ts` | 1 | 1 | 0 | 4 | 6 | 0 | 0 |
+        | `verify/decl_check/unprovable.ts` | 0 | 0 | 0 | 8 | 2 | 0 | 0 |
+        | `verify/effect_inferencer.ts` | 1 | 1 | 0 | 1 | 4 | 0 | 0 |
+        | `verify/ownership_checker.ts` | 14 | 6 | 1 | 12 | 11 | 22 | 0 |
+        | **合计** | 51 | 22 | 6 | 271 | 103 | 36 | 9 |
+
+preflight 结果：全部通过
 ```
 
-（待填）
+终态提交（本日志回填数字之后的最后一个提交）上重跑同一命令：退出码 0，输出与上面一致，仅 HEAD 哈希不同。
 
 ### `tickets.ts` 真实仓库实跑
 
-`node compiler/tools/tickets.ts status --active-only`：退出 0，无解析报错。（待填）
+`node compiler/tools/tickets.ts status --active-only`：退出 0，无解析报错。 结果：共 106 张交接单（实施中 0，待验收 21，已验收待合入 0，退回返工 13，暂停 0，待指派 3，已验收/已关闭 69）；本单自己（有汇总、分支未合入）显示为待验收，其余实施中 0。表格列为：任务 ID、执行方、关联分支、当前状态、下一步该谁，中文按 2 列宽对齐。
 
 ## 没做 / 交接
 

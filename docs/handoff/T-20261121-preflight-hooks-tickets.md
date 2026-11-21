@@ -115,8 +115,8 @@ node compiler/tools/tickets.ts [status] [--active-only] [--json]
 - **状态：** 🔎 自检通过，待独立验收
 - **Agent 和时间：** claude-code，2026-11-21
 - **结果：** `preflight.ts`（8 项检查，预测外退出码 2）、`tools/githooks/pre-commit` 与 `commit-msg`（`100755`，壳脚本复用 preflight 的同一套规则）、`tickets.ts`（七类状态表 + plan.md 一致性只提示）、九组造错单测都已落地；零新增第三方依赖，没有碰编译器源码、规范、台账与任何 git 配置。
-- **提交：** （待填）
-- **验证：** （待填）
+- **提交：** `649a22bf`（工具 + 单测）、`7add1736`（日志、汇总、误报修复）、以及最后一个只回填数字的文档提交；不推送。
+- **验证：** 提交态实测：造错单测 78 条断言全过；`npm run typecheck` 零错误；`regress` 40 / 40、`--catalog` 309 / 309；`docs_links` 本单新增断链 0；自举 `node compiler/tools/preflight.ts --task T-20261121-preflight-hooks-tickets --base develop` 退出码 0（真实输出在任务日志）；`tickets.ts status --active-only` 退出 0，106 张交接单无解析报错。
 - **没做 / 遗留：** 没改协作规范 §3“提交钩子已移除”那一段（设计放在单 2 同批）、没改 `.gitignore`（`.orchestrator/` 归单 2）；`tickets.ts` 对历史单有已知误差（20 张汇总在末、无合入记录的显示待验收），详见任务日志。自行定的 10 条口径（merge-base 基准、台账被删行也拦、预测按类别匹配、新增 `--impact-filter` 与 `--base` 等）写在任务日志“做了什么”，请验收线核对。钩子需要用户自己执行 `git config core.hooksPath tools/githooks` 才生效。
 - **下一步：** 交 `claude-acceptance` 或 `agy-acceptance` 独立验收（设计 §6.2 第 1 条：导出副本上逐项造错，核对 8/8 精确拦截与 `tickets.ts` 对 plan.md 偏差只提示不拦截）。
 - **任务日志：** [`T-20261121-preflight-hooks-tickets`](../log/tasks/T-20261121-preflight-hooks-tickets.md)
