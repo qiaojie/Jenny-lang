@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
+| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · [流水](runs/T-20261122-d209.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -28,7 +28,7 @@
 - [x] 第 0 步：设计卡与 impact-predict — `bbd589d2` 完成 D209 第 0 步触点全扫（实测 2 读点、5 组 15 行手动保存/恢复写点及递归透传链路）、结构设计卡、FC-D209-1~5 失败关闭防线与全空 impact-predict 清单并提交至任务日志 docs/log/tasks/T-20261122-d209.md。
 - [x] 第 0 步核对 — `156beddd` PASS_WITH_NOTES，补充 4 条已追加进交接单
 - [x] 编码自检（含任务日志、完成情况汇总） — `070b263d` 完成 D209 返工：修复 T25 为合法嵌套块体与箭头闭包语法、T25～T29 统一断言零解析错误，导出副本 check.ts:1356 变异使 T25 精准变红（4 条 E0515），更正任务日志中 Fuzz 种子表述、叶字段人工计数说明与 preflight 实测值，并补写交接单返工汇总；regress 40/40、catalog 309/309、preflight 8/8 退出码 0（可比 3993 文件 0 预测外变化）。
-- [x] preflight + 全量 regress + 推送工作分支 — `ee3ff5fa` 退出码 0；regress 40/40；catalog 一致
+- [x] preflight + 全量 regress + 推送工作分支 — `af8aaef8` 退出码 0；regress 40/40；catalog 一致
 - [ ] 独立验收
 - [ ] 预演合并 regress --full --with-cli
 - [ ] 用户合入 develop
@@ -42,7 +42,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261122-d209 | 验收线在导出副本里改了 568 个允许范围之外的文件，已忽略不回写：compiler/.jenny-cache/node-compile/v26.12.1-ar | 低 | 已处理 | [issues/T-20261122-d209.md](issues/T-20261122-d209.md) | — |
-| P02 | T-20261122-d209 | 验收线退回：补锁入口 2（ClosureExpr）：把 compiler/tests/sema/type_tests.ts 的 T25 闭包片段改成合法语法（如 | 低 | 待处理 | [issues/T-20261122-d209.md](issues/T-20261122-d209.md) | — |
+| P02 | T-20261122-d209 | 验收线退回：补锁入口 2（ClosureExpr）：把 compiler/tests/sema/type_tests.ts 的 T25 闭包片段改成合法语法（如 | 低 | 已处理 | [issues/T-20261122-d209.md](issues/T-20261122-d209.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ## 5. 决策清单索引
@@ -60,7 +60,7 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-d209**：主控预检；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
+- **T-20261122-d209**：独立复核；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-d209.md) · [任务日志](../../../log/tasks/T-20261122-d209.md)
 
 最近的状态推进（最多 30 条）：
 
@@ -73,4 +73,5 @@
 - 2026-11-21T17:02:22.803Z · T-20261122-d209 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-d209
 - 2026-11-21T17:22:46.244Z · T-20261122-d209 · ACCEPTING → IMPLEMENTING：验收要求返工（第 1 轮）：验收线退回
 - 2026-11-21T17:27:51.706Z · T-20261122-d209 · IMPLEMENTING → PREFLIGHT：实施完成 070b263d
+- 2026-11-21T17:30:14.290Z · T-20261122-d209 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-d209
 <!-- ORCH:END:runs_index -->
