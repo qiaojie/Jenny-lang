@@ -118,3 +118,15 @@
 - **没做 / 遗留：** 历史交接单 / 日志 / 验收报告 / 阶段回顾里的旧路径按交接单要求不改写；编排器要等本单合入 `develop` 之后再启动（worktree 从 `origin/develop` 建，需已包含迁移）。自行定的 4 条口径写在任务日志“做了什么”，请验收线核对。
 - **下一步：** 交 `claude-acceptance` 或 `agy-acceptance` 独立验收；通过合入 `develop` 后启动 `D209` 真实端到端试跑。
 - **任务日志：** [`T-20261122-workflow-tools-relocate`](../log/tasks/T-20261122-workflow-tools-relocate.md)
+
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-11-22
+- **依据：** [独立验收报告](../tests/2026-11-22_workflow_tools_relocate_acceptance.md)，验收对象 `3868b033`。
+  - 14 个工具与单测文件全部以 `git mv` 干净迁入顶层 `tools/`、`tools/tests/`（保留 Git 历史），编译器工具原位不动；零残留核查仅剩钩子 4 行兼容回退；`compiler` 与 `tools` 双处 `npm run typecheck` 零错误。
+  - 无 `.git` 导出目录裸跑 `tools/tests/orchestrator_v1_test.ts` **141 / 141**、`tools/tests/preflight_hooks_tickets_test.ts` 无依赖 **100 / 100** / 带 `node_modules` **103 / 103** 全过；3 组 `tools` 类型守卫撤回变异（`M1`～`M3`）全部精准变红捕获；新路径自举 `node tools/preflight.ts` 退出码 **`0`**；与最新 `develop`（`698bdba2`）预演 `--no-ff` 合并零冲突且 `regress --full --with-cli` **40 / 40 全绿**（含 `E16x` 1773×6 遍零差异）、`--catalog` **309 / 309**、`docs_links` 断链 **0**；日志中 4 条自定口径全部核准。
+- 可以合回 `develop`，合入推送后即可用最终顶层 `tools/` 路径启动 `D209` 真实端到端试跑。
