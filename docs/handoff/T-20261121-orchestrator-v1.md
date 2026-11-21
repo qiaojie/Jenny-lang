@@ -152,3 +152,21 @@
 2. **收敛 `tickets.ts` 的 `plan.md` 扫描范围（`H03`）**：`checkPlanConsistency` 在存在 `<!-- ORCH:BEGIN:tasks -->` 或 `## 2.` 任务总表时只扫任务总表区块并按状态列比对，消除 §4 / §5 历史记录引发的假 `[WARN]`；补“经历超时 + 返工 + 决策后到 `READY_TO_MERGE` 仍零 `[WARN]`”回归断言。
 3. **外发 Lark 卡片正文脱敏与验收提示词说明（`H06`）**：对发往外网的 `payload.card` 执行 `redact`（保持顶层 `payload.sign` 签名不被破坏）并补单测断言；在 `prompts.ts` 的 `promptStep0Review` / `promptAccepting` 中注明“导出副本无 `.git` 目录，不要跑 `git add` / `git commit`，做撤回变异/探针时用 `node` 操作临时目录，写好报告与结论后直接输出回执由编排器回写提交”。
 4. 完成后更新任务日志，在本交接单末尾追加 `## 完成情况汇总（返工）`（写明真实提交号），重跑双姿态单测与自举 `preflight.ts` 确认退出码 `0` 后提交（不推送）。
+
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-22
+- **结果：** 验收报告 §3 的 3 项必改与提示词小建议全部做完，修复都是根本解决，无补丁：
+  1. **fuzz 非零退出失败关闭（H02）：** `gates.ts` 解析 R5b；fuzz 非零退出而健全性缺陷 0 / 0 时 `factsVerdict` 推入返工项（主控直接判返工，不调验收线，返工后换新种子重跑）；有健全性缺陷仍走红色熔断。
+  2. **`tickets.ts` 只比任务总表（H03）：** `checkPlanConsistency` 只扫 ORCH:tasks 锚点区块或 §2 小节，表头有“当前状态 / 状态”列时只看该列；§4 / §5 / §6 的历史描述不再引发假 [WARN]。
+  3. **Lark 外发请求体脱敏（H06）：** 新增 `redactDeep`，`LarkNotifier.send` 对 `payload.card` 逐字符串脱敏，`timestamp / sign / msg_type` 不受影响。
+  4. **提示词：** 第 0 步核对与正式验收提示词说明导出副本没有 `.git`、不要 git 写操作、探针用 `node` 操作临时目录。
+- **提交：** 首轮代码提交 `cce40b56`（首轮汇总里的 CODE_HEAD 占位符按“旧段不改写”未动，以此处为准）；返工代码提交 `3d2f2599`；随后只改文档的提交（任务日志、本节、返工后实测输出）；不推送。
+- **验证（提交态实测）：** Mock 单测 141 条断言全过（比首轮 +9），工作树与无 `.git` 的 `git archive` 导出目录两种姿态都退出 `0`；首轮 8 刀与本轮 5 刀撤回变异（fuzz 失败关闭、外发脱敏、tickets 分节与状态列两层、提示词说明）各自精准变红；`preflight_hooks_tickets_test.ts` 98 条全过；`npm run typecheck` 零错误；`regress` 40 / 40、`--catalog` 309 / 309；`docs_links` 本单新增断链 0；自举 `node compiler/tools/preflight.ts --task T-20261121-orchestrator-v1 --base develop` 退出码 `0`（真实输出与 `tickets.ts` 实测在任务日志“返工”一节）。
+- **没做 / 遗留：** 与首轮相同——没做 `D209` 真实端到端试跑，也没调真实 `agy` / `claude` 与真实 Lark；V2 / V3 本体不做。验收线对 12 条自定口径全部核准，本轮没有改动。
+- **下一步：** 交 `agy-acceptance` 复核（导出副本上复跑 H02、H03、H06 探针与双姿态单测）；通过合入 `develop` 后用 `D209` 做真实端到端试跑。
+- **任务日志：** [`T-20261121-orchestrator-v1`](../log/tasks/T-20261121-orchestrator-v1.md)（“返工”一节）
