@@ -33,24 +33,7 @@ const events: SkipEvent[] = [];
  */
 export function skip(rule: string, category: SkipCategory, site: string): void {
   if (probeDepth > 0) return; // 探阶段不计数（S5b1-1）
-  if (muteDepth > 0) return; // 结论不进本单元的环节不计数（见 withSkipsMuted）
   events.push({ rule, category, site });
-}
-
-let muteDepth = 0;
-
-/**
- * 在不决定本单元接受与否的环节里跑 `fn`，期间的 skip() 不记账。只用于诊断整体丢弃、只取派生产物的环节——
- * 目前是 sema/check.ts 的依赖流摘要（对依赖实现跑所有权检查只为取 flowImpls，诊断全部丢弃；用户 2026-11-11 裁定，S2.1c T2）。
- * 与探阶段不同：这里只静音 skip()，不短路其他效应
- */
-export function withSkipsMuted<T>(fn: () => T): T {
-  muteDepth += 1;
-  try {
-    return fn();
-  } finally {
-    muteDepth -= 1;
-  }
 }
 
 /**
@@ -70,10 +53,9 @@ export function resetSkips(): void {
   events.length = 0;
 }
 
-/** 统一复位入口（`state_reset.ts`）：累加器清空，静音 / 探阶段深度归零（检查中途抛异常没走到 finally / probeEnd 也不会残留） */
+/** 统一复位入口（`state_reset.ts`）：累加器清空，探阶段深度归零（检查中途抛异常没走到 probeEnd 也不会残留） */
 export function resetSkipAuditState(): void {
   events.length = 0;
-  muteDepth = 0;
   probeDepth = 0;
 }
 

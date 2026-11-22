@@ -359,4 +359,20 @@ test("S5e 覆盖不变式：被接受程序的值位置全部带 ty；人为去�
   }
 });
 
+test("D226（M5 锁死）：corpus.ts checkerVerdict 对导入闭包破损的目录语料返回 parse/['E0105']，未导入破损兄弟返回 accepted", () => {
+  const byId = new Map(specCorpus().map((u) => [u.id, u]));
+  for (const id of ["E0105/E0105-N13", "E0105/E0105-N14", "E0105/E0105-N15"]) {
+    const u = byId.get(id);
+    assert.ok(u !== undefined, `缺少语料目录单元 ${id}`);
+    const r = checkerVerdict(u);
+    assert.equal(r.verdict, "parse", `${id} 应判 parse，实得 ${r.verdict} (${r.codes.join(",")})`);
+    assert.deepEqual(r.codes, ["E0105"], `${id} 短码应与 parseFail 同口径为 ['E0105']，实得 [${r.codes.join(",")}]`);
+  }
+  const p2 = byId.get("E0105/E0105-P2");
+  assert.ok(p2 !== undefined, "缺少语料目录单元 E0105/E0105-P2");
+  const rP2 = checkerVerdict(p2);
+  assert.equal(rP2.verdict, "accepted", `E0105-P2 应判 accepted，实得 ${rP2.verdict} (${rP2.codes.join(",")})`);
+  assert.deepEqual(rP2.codes, []);
+});
+
 console.log(`\n${passed} passed`);

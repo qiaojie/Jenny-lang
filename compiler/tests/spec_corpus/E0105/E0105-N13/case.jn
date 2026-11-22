@@ -1,0 +1,12 @@
+// case: E0105-N13
+// spec: surface/02 §1（台账 D226）：直连导入配对模块时被导入 `.jni` 存在语法错误，透传 E0105 并阻断入口语义检查（无 E0339/E0515 级联）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+fn main() -> i64 {
+  return a.f() + a.g()
+}

@@ -1,0 +1,12 @@
+// case: E0105-N15
+// spec: surface/02 §1（台账 D226）：多级传递依赖 case -> a -> b -> sub.c 中末端 `.jni` 存在语法错误，透传 E0105 并阻断入口语义检查
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+fn main() -> i64 {
+  return a.fa()
+}

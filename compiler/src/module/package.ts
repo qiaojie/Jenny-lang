@@ -25,8 +25,8 @@ import { parseTokens } from "../frontend/rd_parser.ts";
 import type { Attribute, FnDecl, ImplDecl, ImportDecl, ModuleDecl, ModuleFile, TopDecl } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
 import { ATTRIBUTES } from "../attributes/registry.gen.ts";
-import type { SourceSpan } from "../frontend/span.ts";
-import { E0501 } from "../frontend/forbid.ts";
+import { makeSpan, type SourceSpan } from "../frontend/span.ts";
+import { E0501, FIX_E0105, parseErrorCode } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
 import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
 
@@ -41,6 +41,14 @@ const FIX_E0504 = "导入的模块或成员未对外导出：改为从包门面 
 const FIX_E0505 = "在包根 Tapestry.toml 的 [ffi] 表下登记 <alias> = { headers = [\"<header>\"], effects = [...] }，并在 [package] allow_effects 中授予 Unsafe 与对应能力标签。";
 const FIX_E0347_IMPORT = "导入的根名只能是：本包自己的模块、本包 Tapestry.toml [dependencies] 声明的别名、内置的 std；传递依赖请在本包 [dependencies] 里声明。";
 const FIX_E0514 = "修正 Tapestry.toml 清单：检查 [package] 字段、[modules] 的 path 是否存在且 vis 仅取 \"pub\" 或 \"pkg\"、[ffi] 条目格式与 headers/effects 合法性。";
+
+/** 包装载阶段保留的模块围栏/词法/解析期错误诊断（台账 D226；不含 W 开头警告） */
+export interface ModuleParseDiag {
+  readonly code: string;
+  readonly message: string;
+  readonly fixRecipe: string | null;
+  readonly span: SourceSpan;
+}
 
 export interface PkgDiag {
   readonly code: string;
@@ -62,6 +70,7 @@ export interface LoadedModule {
   readonly bpFile?: ModuleFile | null; // .jni 蓝图 AST
   readonly implFile?: ModuleFile | null; // .jn 实现 AST
   readonly pairClean?: boolean; // 配对两侧均无词法/解析错误时为 true（供名字解析后的配对一致性检查用）
+  readonly parseDiags?: readonly ModuleParseDiag[]; // 本模块 .jni / .jn 的围栏/词法/解析期错误（台账 D226）
   readonly module: string; // `module` 声明的点分路径；无声明时为空串
   readonly file: ModuleFile; // 合并后的模块 AST（供可见性、效果推导、孤儿规则统一遍历）
   readonly isBlueprint: boolean; // 是否仅有 .jni 蓝图而无 .jn 实现
@@ -441,8 +450,8 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
 // 模块文件解析与同干 (.jni + .jn) 配对装载
 // ---------------------------------------------------------------------------
 
-/** 读一个物理文件的声明域；`clean` 为 false 表示词法或解析有错（残缺的 AST 不拿去做配对比较） */
-function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly clean: boolean } | null {
+/** 读一个物理文件的声明域，并保留围栏/词法/解析期错误（台账 D226）；`clean` 为 false 表示存在解析期错误（不含 W* 警告） */
+function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly clean: boolean; readonly parseDiags: readonly ModuleParseDiag[] } | null {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -453,14 +462,39 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
   const { segments, diagnostics: fenceDiags } = extractSegments(text, path);
   const items: TopDecl[] = [];
   let moduleDecl: ModuleDecl | null = null;
-  // 台账 D216：围栏错误（如 .jni 围栏未闭合）同样使该侧解析不干净，后续跳过依赖蓝图内容的配对一致性检查（E0114 / E0115）
-  let clean = fenceDiags.length === 0;
+  const parseDiags: ModuleParseDiag[] = [];
+  // 台账 D216 / D226：围栏错误（如 .jni 围栏未闭合）同样记入 parseDiags 并使 clean = false
+  for (const fd of fenceDiags) {
+    parseDiags.push({
+      code: parseErrorCode(path),
+      message: `[围栏] ${fd.message}`,
+      fixRecipe: FIX_E0105,
+      span: makeSpan(fd.file, fd.line, 1, fd.line, 1),
+    });
+  }
   for (const seg of segments) {
-    if (seg.fenceKind === "jenny_test") continue;
     if (isBp && seg.fenceKind === "jn") continue; // .jni 的实现段不进声明域
     const lx = lex("\n".repeat(Math.max(0, seg.lineOffset - 1)) + seg.code, path);
     const pr = parseTokens(lx.tokens, path);
-    if (lx.diagnostics.length > 0 || pr.diagnostics.length > 0) clean = false;
+    for (const d of lx.diagnostics) {
+      parseDiags.push({
+        code: parseErrorCode(path),
+        message: `[词法] ${d.message}`,
+        fixRecipe: FIX_E0105,
+        span: d.span,
+      });
+    }
+    for (const d of pr.diagnostics) {
+      // 与 backend/js/run.ts:90 及 next/00 §1.7 同口径：解析期警告（如 W0304）不阻断、不作解析错误透传
+      if (d.code !== undefined && d.code.startsWith("W")) continue;
+      parseDiags.push(
+        d.code !== undefined
+          ? { code: d.code, message: d.message, fixRecipe: d.fixRecipe ?? null, span: d.span }
+          : { code: parseErrorCode(path), message: d.message, fixRecipe: FIX_E0105, span: d.span },
+      );
+    }
+    // .jni 的 jenny_test 段仅采集解析错误（与 jenny run / loadFile 一致），绝不并入对外声明域
+    if (seg.fenceKind === "jenny_test") continue;
     moduleDecl ??= pr.file.module;
     items.push(...pr.file.items);
   }
@@ -471,7 +505,8 @@ function parseRawModuleFile(path: string): { readonly file: ModuleFile; readonly
       items,
       span: items[0]?.span ?? { file: path, startLine: 1, startCol: 1, endLine: 1, endCol: 1 },
     },
-    clean,
+    clean: parseDiags.length === 0,
+    parseDiags,
   };
 }
 
@@ -606,6 +641,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
   }
   // 台账 D199：配对一致性检查（E0114 / E0115）迁至名字解析与 stampPackage 之后（sema/check.ts），这里只记录两侧是否解析干净
   const pairClean = bpFile !== null && implFile !== null && bpRaw!.clean && implRaw!.clean;
+  const parseDiags: readonly ModuleParseDiag[] = [...(bpRaw?.parseDiags ?? []), ...(implRaw?.parseDiags ?? [])];
   const primaryPath = implPath ?? bpPath!;
   const merged = mergePairedAst(bpFile, implFile, primaryPath);
   const stem = basename(stemPath);
@@ -633,6 +669,7 @@ function parsePairedModule(stemPath: string, ctx: PkgLoadCtx): LoadedModule | nu
     bpFile,
     implFile,
     pairClean,
+    parseDiags,
     module: moduleName,
     file: merged,
     isBlueprint: implFile === null,
@@ -1219,6 +1256,68 @@ function facadeExports(pkg: LoadedPackage, pkgDir: string): {
     }
   }
   return { targetModules };
+}
+
+/**
+ * 入口文件导入闭包内依赖模块（不含入口自身）的围栏/词法/解析期错误诊断（台账 D226，单一查询入口）。
+ * 覆盖：直接导入、成员导入、多级传递依赖、含环依赖、配对 .jni/.jn 与纯 .jni 依赖；
+ * 若某被导入模块的 `module` 行自身损坏或围栏未闭合导致常规导入边未能解析（e.target === null），
+ * 亦按包内相对路径反查该破损模块并纳入闭包，避免退化为假 E0347 级联；未被导入的无关兄弟模块绝不受影响。
+ */
+export function importedParseDiagnostics(pkg: LoadedPackage): readonly ModuleParseDiag[] {
+  if (pkg.entry === null) return [];
+  const visited = new Set<LoadedModule>([pkg.entry]);
+  const queue: LoadedModule[] = [pkg.entry];
+  const out: ModuleParseDiag[] = [];
+
+  const matchBrokenImport = (src: LoadedModule, impPath: readonly string[]): LoadedModule | null => {
+    if (impPath.length === 0) return null;
+    const callerCat = pkg.catalogs.get(src.pkgId);
+    if (callerCat === undefined) return null;
+    const seg0 = impPath[0]!;
+    const rest = impPath.slice(1);
+    let targetPkgId: PkgId | null = null;
+    const candidateRels: string[] = [];
+    if (seg0 === "std") {
+      targetPkgId = STD_PKG_ID;
+      if (rest.length > 0) candidateRels.push(rest.join("/"), `${rest.join("/")}/mod`);
+    } else {
+      const dep = callerCat.depAliases.get(seg0);
+      if (dep !== undefined) {
+        if (dep.kind !== "loaded") return null;
+        targetPkgId = dep.targetPkgId;
+        if (rest.length === 0) candidateRels.push("mod", "pkg");
+        else candidateRels.push(rest.join("/"), `${rest.join("/")}/mod`);
+      } else if (src.pkgId !== "") {
+        targetPkgId = src.pkgId;
+        if (seg0 === callerCat.shortName && rest.length > 0) {
+          candidateRels.push(rest.join("/"), `${rest.join("/")}/mod`);
+        }
+        candidateRels.push(impPath.join("/"), `${impPath.join("/")}/mod`);
+      }
+    }
+    if (targetPkgId === null || candidateRels.length === 0) return null;
+    const targetCat = pkg.catalogs.get(targetPkgId);
+    if (targetCat === undefined) return null;
+    for (const m of pkg.modules) {
+      if (m === pkg.entry || m.pkgId !== targetPkgId || m.parseDiags === undefined || m.parseDiags.length === 0) continue;
+      const relStem = relative(targetCat.pkgDir, m.path).replace(/\\/g, "/").replace(/\.(jni|jn)$/, "");
+      if (candidateRels.includes(relStem)) return m;
+    }
+    return null;
+  };
+
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const e of pkg.edges.get(cur) ?? []) {
+      const target = e.target ?? (e.unresolved !== undefined ? matchBrokenImport(cur, e.decl.path) : null);
+      if (target === null || visited.has(target)) continue;
+      visited.add(target);
+      queue.push(target);
+      if (target.parseDiags !== undefined && target.parseDiags.length > 0) out.push(...target.parseDiags);
+    }
+  }
+  return out;
 }
 
 /** 入口的 import 闭包可达模块集（供运行时装载与效果推导的"依赖闭包"口径） */
