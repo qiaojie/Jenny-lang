@@ -1,19 +1,23 @@
-# `P-33`：内建存储约束标记特征 `Owned` 与 `Boxable`（泛型定义处全量检查方案）
+# `P-33`：内建存储约束标记特征 `Owned` 与 `Boxable`（视图与引用构造器内层定义处检查方案）
 
-> **状态**：`v1` 初稿（2026-11-22 起草，待独立评审与用户拍板；拍板前不改现行规范、编译器、内建蓝图与语料）
+> **状态**：`v2` 修订完成，待独立复核（2026-11-22 初稿 `v1` 经 `claude-acceptance` 独立评审见[附录 A](#附录-a独立评审claude-acceptance2026-11-22)，`v2` 已逐项收口全部 2 Blocker / 4 Major / 8 Minor 并附[附录 B 对账表](#附录-bv2-修订对账表agy-code2026-11-22)；拍板前不改现行规范、编译器、内建蓝图与语料）
 > **提案编号**：`P-33`（A 级语言变更，按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 走完整流程）
-> **作者**：`agy-code`（2026-11-22 `/grill-me` 批前对齐后起草）
-> **实测基线**：`develop` = `16ab9c22`；14 个现状探针与实测输出存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)
-> **取代/关闭台账**：取代原隐式派生方案并一次性关闭 [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 中的 **`D125`、`D127`、`D128`**，同时封堵本次探针实测暴露的泛型 `Box<str>` / `Bag<str>` / `H<str>` 视图逃逸 UAF 漏洞（`p07`、`p08`、`p13`、`p14`）
-> **关联规范**：[`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md)、[`next/01 §1.1 / §3.1 / §4.1`](../next/01_traits_and_generics.md)、[`core/01 §8`](../core/01_types.md)、[`core/03 §1.3`](../core/03_views_and_origin.md)、[`core/04 §5.1`](../core/04_errors_and_effects.md)、[`library/builtin/{marker,vec,slots,domains}.jni`](../../../../library/builtin/marker.jni)、[`next/08`](../next/08_diagnostics_registry.md)、[`next/10`](../next/10_builtins_registry.md)
+> **作者**：`agy-code`（2026-11-22 `/grill-me` 批前对齐后起草，同日按附录 A 修订至 `v2`）
+> **实测基线**：`develop` = `16ab9c22` / `a6591e58`；14 个起草探针存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，11 个独立评审探针存档于 [`docs/tests/2026-11-22_p33_review_probes/`](../../../tests/2026-11-22_p33_review_probes/results.txt)
+> **取代/关闭台账与裁定变更**：
+> - **关闭** [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 中的 **`D125`**（废除引用构造器内层隐藏派生事实）与 **`D128`**（**明确取代 2026-11-16 用户对 `D128` 的裁定 A**——原裁定为“未约束 `T` 的 `heap T` 定义处放行、实例化点报 `E0305`”，本提案改为定义处要求 `T: Boxable` 并统一报 `E0515`）；
+> - **收窄并继续开放 `D127`**（本提案不关闭 `D127`：`D127` 范围收窄为“其余两阶段良构谓词与外层 `T?` 的实例化后函数体复查”，覆盖 `next/01 §4.1` 第 4 条保留谓词及评审探针 `r06`、`r12`）；
+> - **封堵实测 L0 视图逃逸 UAF 漏洞**：`Box<str>` / `Bag<str>` / `H<str>`（`p07`、`p08`、`p13`、`p14_box_str_uaf`）与函数体内 `heap T` 嵌套漏报（`p02`）；
+> - **新登记 B 级规范矛盾 [`G-32`](../../../ledger/spec_gap_ledger.md)**：`core/02 §1` 第 32 行与 `core/03 §3.3` 第 131 行对“视图是否属于 `TrivialCopy`”的冲突（待用户裁定）。
+> **关联规范**：[`next/00 §1.7.1`](../next/00_syntax_and_control_flow.md)、[`next/01 §1.1 / §1.2 / §3.1 / §4.1`](../next/01_traits_and_generics.md)、[`core/01 §8`](../core/01_types.md)、[`core/02 §1`](../core/02_ownership_and_borrowing.md)、[`core/03 §1.3`](../core/03_views_and_origin.md)、[`core/04 §5.1`](../core/04_errors_and_effects.md)、[`library/builtin/{marker,vec,slots,domains}.jni`](../../../../library/builtin/marker.jni)、[`next/08`](../next/08_diagnostics_registry.md)、[`next/10`](../next/10_builtins_registry.md)
 
 ---
 
-## 1. 动机与现状实测（基准 `16ab9c22`）
+## 1. 动机与现状实测（基准 `16ab9c22` / `a6591e58`）
 
 ### 1.1 现状暴露的三重结构问题
 
-在 Wave 0 批前对齐 `D125` + `D127` + `D128` 时，对 `develop`（`16ab9c22`）实跑 14 个探针（见 [`results.txt`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)），暴露出三个紧耦合的结构缺陷：
+在 Wave 0 批前对齐 `D125` + `D127` + `D128` 时，对 `develop`（`16ab9c22`）实跑 14 个探针（见 [`results.txt`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)），后续独立评审又补跑 11 个探针（见 [`review_probes/results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt)），暴露出三个紧耦合的结构缺陷：
 
 1. **真实 L0 内存安全漏洞（`check` 零诊断放行、`jrt` 触发 `[UAF]`）**：
    - `struct Box<T> { v: heap T }`、`struct Bag<T> { items: Vec<T> }`、`struct H<T> { h: handle(own) T }` 在定义处均零诊断通过；
@@ -25,30 +29,47 @@
    - 同样，函数体内 `fn f<T>(own x: T) -> i64 { val h: heap T = new heap own x; return 0 }` 以 `heap U` 实例化调用（`p02_boxed_body_leak.jn`）时，`jenny check` 退出码 `0`（零诊断），直接漏报 `heap heap U`。
 2. **合法泛型代码与规范原例在定义处被一刀切误拒**：
    - 规范原例 `fn boxed<T>(own x: T) -> heap T { return new heap own x }`（`p01_boxed_def.jn`）与最普通的容器函数 `fn mk<T>() -> Vec<T> { return Vec.new() }`（`p03_vec_generic_def.jn`）均在定义处被 `ownership_checker.ts:2557, 2567` 报 `E0203` 拒绝；
-   - 即使写上已排除视图的约束 `fn mk<T: Send>() -> Vec<T>`（`p04_vec_with_send.jn`），当前检查器依然报 `E0203` 拒绝。
-3. **原“隐式派生约束（`D125`）+ 实例化点复查函数体（`D127`）”路线破坏 `.jni` 蓝图独立性**：
-   - 现行 `next/00 §1.7.1 第 3–5 条` 试图不改泛型签名、改为由编译器从函数体隐式派生约束事实写进 `.jnsum` 并在实例化点钻进函数体复查；
-   - 实查 `compiler/src/` 发现全仓尚无 `.jnsum` 磁盘序列化实现；更根本的是，在 Jenny 核心的**“先写 `.jni` 蓝图、再并行实现 `.jn`”**工作流中，调用方若只看 `.jni` 签名（如 `pub fn save<T>(own x: T) -> i64`），既看不出实现体是否偷偷用了 `new heap own x`，也无法在纯 `.jni` 阶段拦截非法实参；后期修改 `.jn` 私有实现（从栈改为 `new heap`）甚至会悄无声息地击穿下游调用方；
-   - 同时 `S2.3 Arena`（`ArenaStorable`）与 `S2.4 GC` 即将上线，若继续沿用“部分约束走显式 Trait Bound、部分约束走隐藏派生事实 + 体内二次扫描”的双轨制，编译器复杂度与心智割裂将成倍放大。
+   - 即使写上已排除视图的约束 `fn mk<T: Send>() -> Vec<T>`（`p04_vec_with_send.jn`），`ownership_checker.checkViewContainer` 因仅读 `viewParams` 未查 `paramAnswer("isView")` 约束，依然报 `E0203` 拒绝。
+3. **原“隐式派生约束（`D125`）”路线破坏视图存储与引用构造器内层契约的 `.jni` 蓝图独立性**：
+   - 现行 `next/00 §1.7.1 第 5 条` 与 `core/04 §5.1` 试图不在泛型签名里表达“非视图 / 可直接装入引用构造器”，改为由编译器从函数体隐式派生约束事实写进 `.jnsum` 并在调用图上求不动点；
+   - 实查 `compiler/src/` 发现全仓尚无 `.jnsum` 磁盘序列化实现（仅 `module/package.ts:14` 注释提及）；更根本的是，在 Jenny 核心的**“先写 `.jni` 蓝图、再并行实现 `.jn`”**工作流中，调用方若只看 `.jni` 签名（如 `pub fn save<T>(own x: T) -> i64`），既看不出实现体是否用了 `new heap own x` 或 `Vec<T>`，也无法在纯 `.jni` 阶段拦截 `str` / `heap U` / `U?` 实参；后期修改 `.jn` 私有实现（从栈改为 `new heap`）甚至会悄无声息地击穿下游调用方。
 
-### 1.2 根因
+### 1.2 根因与清晰的两层边界（回应评审 B1、B2）
 
-**根本原因只有一条**：现行 `library/builtin/marker.jni` 仅登记了 `TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync` 五个自动标记特征，**缺少表达“非视图（可存进容器/长期存储）”和“可直接装入引用构造器（非视图 ∧ 非引用构造器 ∧ 非 `T?`）”的内建自动标记特征**，导致泛型签名写不出契约，被迫退回隐式派生。
+**根本原因**：现行 `library/builtin/marker.jni` 仅登记了 `TrivialCopy`、`SharedValue`、`UniqueMove`、`Send`、`Sync` 五个自动标记特征，**缺少表达“非视图（`¬IsView`）”和“可直接装入引用构造器（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`）”的内建自动标记特征**，导致这两类最基础的存储契约无法写入泛型签名。
+
+同时，本提案**明确划清两层分工，不夸大边界**（采纳评审 B2 方案 1 与 B1 方案 b）：
+
+| 层级 | 覆盖的规则范围 | 检查时机 | `.jni` 独立性 | 台账归属 |
+| :--- | :--- | :--- | :--- | :--- |
+| **层 1（本提案 `P-33` 闭环）** | ① **容器与存储位的非视图要求**（`Owned`：`Vec<T>`、`SlotBuf<T>`、`SlotPut<T>`）；<br>② **引用构造器的直接内层要求**（`Boxable`：`heap` / `handle(own)` / `handle` / `borrow` / `borrow(mut)` / 后续 `gc` / `arena` 的内层不得为视图、引用构造器或 `T?`） | **定义处全检 + 实例化点按签名校验（`E0515`）** | **100% 纯 `.jni` 签名自足**，无需 `.jn` 函数体或 `.jnsum` 隐式派生 | 关闭 **`D125`**、**`D128`**（取代 2026-11-16 裁定 A）；封堵 `p01`–`p04`、`p07`、`p08`、`p13`、`p14_box_str_uaf` |
+| **层 2（维持 `next/01 §4.1` 第 4 条两阶段模型，非本提案目标）** | ① **外层 `?` 作用于泛型形参 `T?`**（`T := borrow S` → `borrow? S` 报 `E0305`、`T := handle S` → `handle? S`、`T := arena S` → `arena? S`、`T := dyn P` → `dyn? P`，含 `E0305-N3/N12/N13/N14` 及函数体内 `r06`）；<br>② **无约束泛型类型别名展开**（`E0305-N10/N11`、`p09`）；<br>③ **`next/01 §4.1` 第 4 条其余类型良构谓词**：`ArenaStorable`（`E0327`）、`TreeOnly` 非树宿主禁令（`E0335`，含评审反例 `r12` `H<G>`）、`DomainBound`、`E0213`（含 `gc` 类型的 `drop` 钩子）、`typeid<T>` 的 `¬IsView ∧ ¬ContainsBrand`（`E0340`） | **定义处检具体类型 + 实例化后复查（含函数体）** | 仍依赖实例化后复查（与 `next/01 §4.1` 第 4 条一致） | **`D127` 收窄并继续开放**（承接层 2 的函数体内实例化复查，含 `r06` 与 `r12`） |
 
 ---
 
-## 2. A/B/C 三角取舍与方案对比（[`AGENTS.md`](../../../../AGENTS.md) §4）
+## 2. A/B/C 三角取舍、方案对比与全仓影响实测（[`AGENTS.md`](../../../../AGENTS.md) §4）
 
-2026-11-22 `/grill-me` 对比了三条路线，用户拍板采纳**方案 α（全显式 `Owned` + `Boxable: Owned`）**：
+2026-11-22 `/grill-me` 对比了三条路线，用户初步认可**方案 α（全显式 `Owned` + `Boxable: Owned`）**：
 
-| 维度 | **方案 α（本提案）：全显式 `Owned` + `Boxable: Owned`** | 方案 β：泛型默认非视图（`?Owned`）+ 显式 `Boxable` | 现行规范：隐式派生 `D125` + 体内复查 `D127` |
+| 维度 | **方案 α（本提案 `v2`）：全显式 `Owned` + `Boxable: Owned`（层 1 闭环）** | 方案 β：泛型默认非视图（`?Owned`）+ 显式 `Boxable` | 现行规范：隐式派生 `D125` + 体内复查 `D127` |
 | :--- | :--- | :--- | :--- |
-| **A：心智负担与直觉性** | **零黑盒默认、零反向语法**：裸 `<T>` 就是任意类型（包括 `str`/`[]T`），需入容器写 `<T: Owned>`、需入引用构造器写 `<T: Boxable>`；漏写时在定义处立报 `E0515` 并给出确切改写建议，AI 一眼读懂 | 日常 `Vec<T>` 少写 `: Owned`，但引入类 Rust `?Sized` 的反向语法（`?Owned`），违背 Jenny“显式优先、不做黑盒默认”取向 | 签名零标注，但契约藏在 `.jn` 函数体和 `.jnsum` 里，AI 只看 `.jni` 看不出限制，易在多跳调用后才炸 |
-| **B：形式化安全与 `.jni` 独立性** | **定义处 100% 静态闭环**：纯 `.jni` 蓝图无需 `.jn` 或 `.jnsum` 即可 100% 独立验真；彻底守住 `next/01 §3`“泛型函数在定义处完成全部类型检查”原则；天然封堵 `p14_box_str_uaf` 类跨泛型视图逃逸与嵌套引用构造器漏洞 | 同方案 α | 必须依赖 `.jn` 实现体或 `.jnsum` 元数据与全调用图不动点，纯 `.jni` 蓝图无法独立保证健全性 |
-| **C：编译器与后续存储域成本** | **极低且统一**：直接复用 `P-31` 内建 `.jni` 真值源 + `P-32` `bound_alias.ts` 唯一超 trait 闭包 + 既有 `E0515`；**彻底取消 `D125` 不动点与 `D127` 体内二次扫描**；未来 `S2.3 ArenaStorable` 无缝并入同一套自动标记特征体系 | 需在文法/解析器/约束系统新增 `?Trait` 否定/放宽语义 | 需新建体内类型收集、调用图不动点、`.jnsum` 派生契约与实例化链报错 |
+| **A：心智负担与直觉性** | **零黑盒默认、零反向语法**：裸 `<T>` 就是任意类型（包括 `str`/`[]T`），需入容器写 `<T: Owned>`、需入引用构造器写 `<T: Boxable>`；漏写时在定义处立报 `E0515` 并给出确切改写建议，AI 一眼读懂；是否允许“签名出现 `Vec<T>` 自动蕴含 `T: Owned`”由 §8 **Q6** 交给用户权衡 | 日常 `Vec<T>` 少写 `: Owned`，但引入类 Rust `?Sized` 的反向语法（`?Owned`），违背 Jenny“显式优先、不做黑盒默认”取向 | 签名零标注，但契约藏在 `.jn` 函数体和 `.jnsum` 里，AI 只看 `.jni` 看不出限制，易在多跳调用后才炸 |
+| **B：形式化安全与 `.jni` 独立性** | **对视图存储与引用构造器内层实现定义处静态闭环**：纯 `.jni` 蓝图无需 `.jn` 或 `.jnsum` 即可 100% 独立验真这两类契约；天然封堵 `p14_box_str_uaf` 类跨泛型视图逃逸与嵌套引用构造器漏洞；其余 `next/01 §4.1` 第 4 条两阶段谓词（如 `T?` 外层 `r06`、`TreeOnly` `r12`）诚实保留在层 2（收窄后 `D127`） | 同方案 α | 连最基础的 `Vec<T>` / `heap T` 契约都必须依赖 `.jn` 实现体或 `.jnsum` 元数据与全调用图不动点，纯 `.jni` 蓝图无法独立验真 |
+| **C：编译器与后续演进成本** | **低且收敛**：直接复用 `P-31` 内建 `.jni` 真值源 + `P-32` `bound_alias.ts` 唯一超 trait 闭包 + 既有 `E0515`；**彻底取消 `D125` 隐式派生与调用图不动点**；未来 `S2.3 ArenaStorable` 是否升格为显式标记特征列为**后续待办**（本提案不预支设计） | 需在文法/解析器/约束系统新增 `?Trait` 否定/放宽语义 | 需新建体内派生事实收集、调用图不动点、`.jnsum` 序列化与差分协议 |
 
-**全仓存量代码影响实测（`16ab9c22`）**：
-全仓扫描 `library/std/`、`benchmarks/seed_10/` 与 `compiler/tests/spec_corpus/`（近 2,000 个 `.jn`/`.jni` 文件），在泛型声明内把裸形参 `T` 放入 `Vec`/`SlotBuf`/`SlotPut` 或引用构造器的文件**仅 5 个**（`library/std/` **0 个**、`benchmarks/seed_10/` **0 个**、`spec_corpus` 仅 `E0305-{N1,N2,P1,P2}` 与 `E0517-N4` 共 **5 个**）。历史迁移成本近乎为零。
+### 全仓存量代码影响清单（宽口径实测，回应评审 M3）
+
+按宽口径扫描全仓 `library/std/`、`benchmarks/seed_10/` 与 `compiler/tests/spec_corpus/` 中全部泛型声明（形参出现在 `Vec` / `SlotBuf` / `SlotPut` / 引用构造器 / `T?` / `Self` 下），分类处置如下：
+
+| 分类 | 涉及文件与位置 | 数量 | 处置方式 |
+| :--- | :--- | :-: | :--- |
+| **① 需改写语料** | `spec_corpus/E0305/E0305-{N1,N2,P1,P2}.jn`（`struct Box<T> { value: heap T }`）<br>`spec_corpus/E0517/E0517-N4.jn`（`impl<T> W<Vec<T>>`） | **5 个** | `E0305-{N1,N2,P1,P2}` 迁为泛型类型别名形态保留 `E0305` 覆盖，并把 `struct Box<T: Boxable>` 对应正反例补入 `E0515/`；`E0517-N4` 补 `<T: Owned>` |
+| **② `T?` 位置（受 B1 方案 b 保护，零改动）** | `library/std/mem/mod.{jni,jn}`（`mem.take<T>(mut dest: T?) -> T?`）；`spec_corpus/E0305/E0305-{N3,N12,N13,N14}.jn`；`W0304-P6.jn`；`E0345-P42.jn`、`E0345-P44.jn` | **9 个文件（零改动）** | 采纳 B1 方案 (b)：`T?` 不要求标记特征，`borrow? S` / `handle? S` 等外层 `?` 违例继续在实例化点报 `E0305` |
+| **③ 泛型类型别名（受 §3.4 第 4 条豁免保护，零改动）** | `spec_corpus/E0305/E0305-{N10,N11}.jn`；`spec_corpus/E0345/E0345-{N81..N85,P31..P33}`（跨模块 `pub type V<T> = Vec<T>`，共 16 个文件） | **18 个文件（零改动）** | 明确泛型类型别名体豁免定义处 `Owned`/`Boxable` 约束检查，仅在展开点校验（见 §3.4 第 4 条） |
+| **④ 用户 `trait` 的 `Self` 位置（按 Q7 裁定）** | 存量语料与标准库暂无；评审探针 `r08`（`trait Rep { fn all(self) -> Vec<Self> }`） | **存量 0 个** | 采纳 Q7-A（推荐）则 `r08` 零改动合法（转 `impl` 侧义务）；采纳 Q7-B 则需写 `trait Rep: Owned` |
+| **⑤ 内建蓝图与标准库/基准** | `library/builtin/{marker,vec,slots,domains}.jni`（见 §5.1 完整清单含条件 `impl`）；`library/std/`（除 `mem.take` 已入②外 0 处）；`benchmarks/seed_10/`（0 处） | **4 个内建 `.jni`** | 随本单同步更新并跑 `builtin-sync` |
+
+**小结**：受 B1 方案 (b) 与别名体豁免规则保护，标准库与基准**零改动**，既有语料仅需改写 **5 个文件**（另有 27 个宽口径命中文件靠规则设计保住零破坏，而非原 `v1` 误称的“全仓只命中 5 处”）。
 
 ---
 
@@ -56,7 +77,7 @@
 
 ### 3.1 两个内建自动标记特征（`library/builtin/marker.jni`）
 
-在 `library/builtin/marker.jni` 新增两个**编译器自动结构归纳、用户禁止手写 `impl`（`E0513_ORPHAN_IMPL`）且禁止擦除为 `dyn` 特征对象**的内建标记特征（沿用 `P-31` #18：超 trait 仅限内建蓝图）：
+在 `library/builtin/marker.jni` 新增两个**编译器自动结构归纳、用户禁止手写 `impl`（`E0513_ORPHAN_IMPL`）**的内建自动标记特征（是否同步新增规则禁止全部 `AUTO_MARKER_TRAITS` 用作 `dyn` 特征对象，见 §8 **Q5**；沿用 `P-31` #18：超 trait 仅限内建蓝图，用户 trait `Self` 见 §8 **Q7**）：
 
 ```jenny_decl
 @builtin(marker_trait, auto_derive = "true")
@@ -66,95 +87,117 @@ pub trait Owned {}
 pub trait Boxable: Owned {}
 ```
 
-- **`Owned`**：表示类型值**不是视图**（`¬IsView(T)`），可安全存入容器（`Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` 及后续 `HashMap<K, V>`）和比局部栈帧更长寿的拥有型存储。
-- **`Boxable: Owned`**：表示类型值**可直接作为引用构造器的内层载荷**（`¬IsView(T) ∧ ¬IsRefCtor(T) ∧ ¬IsNullable(T)`），自动蕴含 `Owned`（经 [`verify/bound_alias.ts`](../../../../compiler/src/verify/bound_alias.ts) 的 `BASE_BUILTIN_INDEX.traitSupertraits` 唯一入口自动展开，无需写成 `T: Owned + Boxable`）。
+- **`Owned`**（命名候选见 §8 **Q8**：`Owned` / `NonView` / `Storable`）：精确语义为**非视图（`¬IsView(T)`）**，可存入 `Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` 等容器；**注意**：满足 `Owned` 仅代表“不是借用视图”，不代表“可任意跨作用域或进入非树宿主”——`borrow U`、`arena('a) U`、弱柄 `handle U`、锁守卫等均满足 `Owned`（非视图），它们能否跨作用域或入非树宿主另由 `TreeOnly`（`E0335`）、`DomainBound`、`E0709` 等正交谓词裁定。
+- **`Boxable: Owned`**：精确语义为**可直接作为引用构造器的内层载荷**（`¬IsView(T) ∧ ¬IsRefCtor(T) ∧ ¬IsNullable(T)`），自动蕴含 `Owned`（经 [`verify/bound_alias.ts`](../../../../compiler/src/verify/bound_alias.ts) 的 `BASE_BUILTIN_INDEX.traitSupertraits` 唯一入口自动展开，无需写成 `T: Owned + Boxable`）。
 
-### 3.2 全类型构造结构归纳表（单一语义真值）
+### 3.2 类型构造结构归纳表（单一语义真值）
 
-下表覆盖 Jenny 全部类型构造，与 `predicates.ts` 的 `IsView` 判定保持严格等价：
+下表与 [`compiler/src/verify/predicates.ts`](../../../../compiler/src/verify/predicates.ts) 的 `isView` 判定共用同一结构递归，不建平行判定：
 
 | 类型构造 $\tau$ | 满足 `Owned`（$\lnot\text{IsView}(\tau)$）？ | 满足 `Boxable`（$\lnot\text{IsView}(\tau) \land \lnot\text{IsRefCtor}(\tau) \land \lnot\text{IsNullable}(\tau)$）？ | 理由 / 依据 |
 | :--- | :---: | :---: | :--- |
-| 标量（`i8..u64`、`isize`/`usize`、`f32`/`f64`、`bool`、`char`） | ✅ | ✅ | 拥有值、非引用构造器、非可空 |
+| 标量（`i8..u64`、`isize`/`usize`、`f32`/`f64`、`bool`、`char`） | ✅ | ✅ | 非视图、非引用构造器、非可空 |
 | `String`、`literal` | ✅ | ✅ | `String` 为共享拥有值；`literal` 指向永生静态池（`IsView(literal) = false`，`core/01 §3.1`） |
 | `str`、`[]T`（切片视图） | ❌ | ❌ | 借用视图（`IsView = true`） |
-| `[N]T`（定长数组） | 仅当 `T: Owned` | 仅当 `T: Owned` | 数组值本身不是引用构造器也不是可空；含视图元素的 `[N]str` 整体为视图（`IsView([N]T) = IsView(T)`） |
+| `[N]T`（定长数组） | 仅当 `T: Owned` | 仅当 `T: Owned` | 数组本身非引用构造器且非可空；`IsView([N]T) = IsView(T)` |
 | `(T0, T1, ...)`（元组） | 仅当全分量 `Ti: Owned` | 仅当全分量 `Ti: Owned` | 积类型视图性由分量或归纳；非引用构造器、非可空 |
+| `Range<T>`、`RangeInclusive<T>` | 仅当 `T: Owned` | 仅当 `T: Owned` | `Structural(T)` 内建值类型（标量范围全 ✅） |
 | `Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` | ✅（构造前提已要求 `T: Owned`） | ✅ | 容器本身为值类型（`next/00 §1.7.1` 矩阵“容器”列全 ✅） |
-| 具名 `struct S` / `enum E` | 仅当全部字段/载荷类型满足 `Owned` | 仅当全部字段/载荷类型满足 `Owned` | 含视图字段的 `struct` 整体 `IsView = true`；具名 `struct Slot { v: i64? }` 或 `struct Cell { inner: heap T }` **满足 `Boxable`**（这正是 `next/00 §1.7.1` 推荐的具名包装逃生舱，`E0305-P2`） |
+| 具名 `struct S` / `enum E` | 仅当全部字段/载荷类型满足 `Owned` | 仅当全部字段/载荷类型满足 `Owned` | 含视图字段的 `struct` 整体 `IsView = true`；具名 `struct Slot { v: i64? }` 或 `struct Cell { inner: heap T }` **满足 `Boxable`**（`next/00 §1.7.1` 推荐的具名包装逃生舱，`E0305-P2`）；含 `borrow U` 字段的 `struct G` 满足 `Boxable`，但其能否入 `handle(own)` 等非树宿主另由 `TreeOnly`（`E0335`，层 2 `D127`）裁定 |
 | 具名 `error E`、`AnyError` | ✅ | ✅ | 错误载荷禁止视图（`E0203`/`E0217`），本身非引用构造器、非可空 |
-| `T?`（可空包装，含 `heap? U` / `handle(own)? U` / `[]? U`） | 仅当 `T: Owned`（如 `i64?` ✅、`str?` ❌） | ❌ | 顶层为可空包装（`next/00 §1.7.1` 第 1 条：引用构造器直接内层禁 `T?`）；注意 `Vec<i64?>` 合法（满足 `Owned`），`heap (i64?)` 非法（不满足 `Boxable`） |
-| 引用构造器：`heap U`、`gc U`、`gc(weak) U`、`handle(own) U`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`shared(m) U`、`raw U` | ✅（`borrow`/`borrow(mut)` 属 `TreeOnly` 非视图；其内层已排除视图） | ❌ | 顶层为引用构造器（`next/00 §1.7.1` 第 1 条：引用构造器不得直接嵌套）；注：`Vec<heap U>`、`Vec<handle U>` 合法（满足 `Owned`），`Vec<borrow U>` 由 `TreeOnly` 规则单独拦截（`E0335`，与 `Owned` 正交） |
+| `T ! E`（可失败结果，局部绑定位 `G-10`） | 仅当 `T: Owned`（`E` 恒非视图） | ❌（或不可直接作引用构造器/容器内层：`G-10` 已禁 `T ! E` 进入字段/容器/形参） | `T ! E` 仅限局部绑定与返回位，不出现在容器与引用构造器内层 |
+| `void` / `never` | ❌（不可作容器元素/变量值类型） | ❌（不可构造 `heap void`/`heap never`） | 非可存储值类型（`core/01`、`D123`） |
+| `T?`（可空包装，含 `heap? U` / `handle(own)? U` / `[]? U`） | 仅当 `T: Owned`（如 `i64?` ✅、`str?` ❌、`[]? u8` ❌） | ❌ | 顶层为可空包装（`next/00 §1.7.1` 第 1 条：引用构造器直接内层禁 `T?`）；注意 `Vec<i64?>` 合法（满足 `Owned`），`heap (i64?)` 非法（不满足 `Boxable`） |
+| 引用构造器：`heap U`、`gc U`、`gc(weak) U`、`handle(own) U`、`handle U`、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`shared(m) U`、`raw U` | ✅（`borrow`/`borrow(mut)` 属 `TreeOnly` 非视图；其内层已排除视图） | ❌ | 顶层为引用构造器（`next/00 §1.7.1` 第 1 条：引用构造器不得直接嵌套）。注：`Vec<heap U>`、`Vec<handle U>` 及帧内局部 `Vec<borrow U>` 均合法（`r02` 实测零诊断，`next/05 §5.3` 非树宿主不含 `Vec`）；`borrow U` 进入非树宿主（句柄/`gc`/`shared` 等）另由 `TreeOnly`（`E0335`）裁定 |
+| 锁守卫 / `Mutex<T>` / `RwLock<T>` / 通道端点 / `BumpArena` / `FiberScope` | ✅（非视图；`MutexGuard` 等属 `TreeOnly` 非视图） | ✅（本身为具名内建结构，非引用构造器、非可空；能否入特定存储域另由 `TreeOnly`/`DomainBound`/`ArenaStorable` 裁定） | `IsView = false`，正交于 `TreeOnly` / `DomainBound` |
 | 栈闭包 `fn(...) -> ...`、栈特征对象 `dyn Trait` | ❌ | ❌ | 借用视图（`IsView = true`） |
 | 拥有擦除载体 `heap fn(...)`、`heap dyn Trait`、`gc fn(...)`、`gc dyn Trait` | ✅ | ❌ | 顶层为引用构造器 `heap`/`gc`（`IsView = false`，可入 `Vec<heap dyn Tr>`，但不可直接再包 `heap (heap dyn Tr)`） |
 | 冷 `Fiber<T ! E>` | ❌（保守：有借用实参时为视图，`next/01 §4.3` 策略 V） | ❌ | 保守非 `Owned`（且 `TreeOnly` 禁入非树宿主 `E0335`） |
 | 泛型形参 `T`（无相关约束） | ❌（保守：可能是视图） | ❌ | 定义处不假设 `Owned` 或 `Boxable` |
-| 泛型形参 `T`（约束闭包含 `Owned` / `Boxable` / `Send` / `Sync` / `SharedValue` / `TrivialCopy`） | ✅（见 §3.3 蕴含关系） | 仅当约束闭包含 `Boxable` | 见下节 Q1 蕴含规则 |
-| 类型集约束形参 `<T: A \| B>` | 仅当候选集全员 $\tau_i$ 满足 `Owned` | 仅当候选集全员 $\tau_i$ 满足 `Boxable` | 与 `P-17` / `D189` / `D209` 逐候选判定完全同构（例如 `<T: Int>` 全员标量，自动同时满足 `Owned` 与 `Boxable`，故 `fn g3<T: Int>(c: Vec<T>)` 零改动通过！） |
+| 泛型形参 `T`（约束闭包含 `Owned` / `Boxable` / `Send` / `Sync` / `SharedValue`） | ✅（见 §3.3 蕴含关系；`TrivialCopy` 待 `G-32` 裁定） | 仅当约束闭包含 `Boxable` | 见 §3.3 与 §8 Q1 |
+| 用户 `trait` 中的 `Self` | 见 §8 **Q7**（推荐 Q7-A：定义处放行、转为 `impl` 侧义务并由 `<T: Tr>` 继承） | 见 §8 **Q7** | 保护 `trait Rep { fn all(self) -> Vec<Self> }`（`r08`）不被 `P-31 #18` 锁死 |
+| 类型集约束形参 `<T: A \| B>` | 仅当候选集全员 $\tau_i$ 满足 `Owned` | 仅当候选集全员 $\tau_i$ 满足 `Boxable` | 与 `P-17` / `D189` / `D209` 逐候选判定同构（例如 `<T: Int>` 全员标量，自动同时满足 `Owned` 与 `Boxable`，`fn g3<T: Int>(c: Vec<T>)` 零改动通过） |
 | 关联类型投影 `T.Item` | 仅当 trait 中 `type Item: Owned`（或具体实参归一后满足） | 仅当 trait 中 `type Item: Boxable`（或具体实参归一后满足） | 复用 `D222` 关联类型约束检查 |
-| 类型别名 `type A = ...` | 展开后按目标类型判定 | 展开后按目标类型判定 | 与现行别名透明展开完全一致 |
+| 类型别名 `type A = ...` | 展开后按目标类型判定（别名体定义处豁免，见 §3.4 #4） | 展开后按目标类型判定（别名体定义处豁免，见 §3.4 #4） | 保护 `pub type V<T> = Vec<T>` 等既有泛型别名 |
 
-### 3.3 内建标记特征间的蕴含关系（对接 `bound_alias.ts`）
+> 其余未单独列举的类型构造均按 [`compiler/src/verify/predicates.ts`](../../../../compiler/src/verify/predicates.ts) 的 `isView`、`isRefCtor`、`isNullable` 判定规则统一归纳。
 
-现行规范中，视图与四大特征正交（`core/02 §1`、`next/02 §5.1`）：任何视图类型都**既不是** `TrivialCopy`、`SharedValue`，也**不是** `Send`、`Sync`。因此：
+### 3.3 内建标记特征间的蕴含关系与 `G-32` 规范矛盾隔离（回应评审 M1）
 
 - **`Boxable: Owned`**（必须，无异议）；
-- **`Send`、`Sync`、`SharedValue`、`TrivialCopy`** 均已从定义上排除了视图，因此在语义上天然蕴含 `Owned`（但不蕴含 `Boxable`，因为 `heap i64` 满足 `Send`、`i64?` 满足 `TrivialCopy + Send`、`String?` 满足 `Send`，均不可直接再套 `heap`）。
-- **落地方式（见 §8 Q1）**：推荐直接在 `library/builtin/marker.jni` 中为 `Boxable`、`Send`、`Sync`、`SharedValue`、`TrivialCopy` 声明 `: Owned`（经 `bound_alias.ts` 的 `getBuiltinSupertraits` 唯一入口自动闭合，无需在下游多处手写 `if (bs.has("Send") || ...)`，顺手解决 `p04_vec_with_send.jn` 的误拒！）。
+- **`Send`、`Sync`、`SharedValue`**：在现行规范（`core/02 §1`、`next/02 §5.1`）与现行编译器 `predicates.ts` `paramAnswer("isView")` 中**完全一致**——三者均从定义上排除了视图（但不蕴含 `Boxable`，因为 `heap i64` 满足 `Send`、`String?` 满足 `Send`、`gc T` 满足 `SharedValue`，均不可直接再套 `heap`）。**§8 Q1-A 仅覆盖 `Send: Owned`、`Sync: Owned`、`SharedValue: Owned`**（经 `bound_alias.ts` 的 `BASE_BUILTIN_INDEX.traitSupertraits` 唯一入口自动闭合）；
+- **`TrivialCopy` 暂不纳入 Q1-A（先解规范矛盾 `G-32`）**：
+  - 独立评审检出一条现行跨卷矛盾：`core/02 §1` 第 32 行规定“视图与四特征正交（不属于 `TrivialCopy`）”，而 `core/03 §3.3` 第 131 行（`D10` / `P-25`）写着“纯视图 `[]T` / `str`……都是 `TrivialCopy`”；编译器行为亦分裂（`r01` 中 `str` 满足不了 `T: TrivialCopy` 报 `E0515`，但 `predicates.ts` `paramAnswer` 注释明确不让 `TrivialCopy` 排除视图）；
+  - 遵循 `AGENTS.md` 铁律 1，本提案不自行择一，已将该矛盾登记为 B 级规范缺陷 **[`G-32`](../../../ledger/spec_gap_ledger.md)**（状态：`待裁定`），呈报用户裁定：若用户裁定 `core/02` 为准（视图不属于 `TrivialCopy`），可同步将 `TrivialCopy: Owned` 加入 `marker.jni`；若裁定 `core/03` 为准，则 `TrivialCopy` 不得蕴含 `Owned`。
 
-### 3.4 规则落点与诊断码统一（核心简化）
+### 3.4 规则落点、泛型别名豁免与诊断码统一
 
-1. **内建容器直接以蓝图约束表达（替代硬编码特判）**：
-   - `library/builtin/vec.jni`：`pub struct Vec<T: Owned>`、`impl<T: Owned> Vec<T>`；
-   - `library/builtin/slots.jni`：`pub enum SlotPut<T: Owned>`、`pub struct SlotBuf<T: Owned>`、`impl<T: Owned> SlotBuf<T>`；
+1. **内建容器与条件 `impl` 统一以蓝图约束表达**（回应评审 M4）：
+   - `library/builtin/vec.jni`：`pub struct Vec<T: Owned>`、`impl<T: Owned> Vec<T>`、`impl<T: Owned> Default for Vec<T>`、`impl<T: Owned + Clone> Clone for Vec<T>`；
+   - `library/builtin/slots.jni`：`pub enum SlotPut<T: Owned>`、`impl<T: Owned + Eq> Eq for SlotPut<T>`、`impl<T: Owned + Eq + Hash> Hash for SlotPut<T>`、`impl<T: Owned + Clone> Clone for SlotPut<T>`、`pub struct SlotBuf<T: Owned>`、`impl<T: Owned> SlotBuf<T>`；
+   - `library/builtin/domains.jni`：`struct OwnedHandle<T: Boxable>`、`impl<T: Boxable> OwnedHandle<T>`、`struct WeakHandle<T: Boxable>`、`impl<T: Boxable> WeakHandle<T>`、`impl<T: Boxable> Eq for WeakHandle<T>`、`impl<T: Boxable> Default for WeakHandle<T>`、`impl<T: Boxable> Clone for WeakHandle<T>`、`struct BorrowGuard<T: Boxable>`、`struct BorrowMutGuard<T: Boxable>`；
    - 后续标准库容器（如 `v0.3` `HashMap<K: Owned + Eq + Hash, V: Owned>`）一律沿用同一写法。
 2. **引用构造器对泛型形参内层检查 `Boxable`**：
-   - `library/builtin/domains.jni`：`struct OwnedHandle<T: Boxable>`、`struct WeakHandle<T: Boxable>`、`struct BorrowGuard<T: Boxable>`、`struct BorrowMutGuard<T: Boxable>`（以及 `S2.3`/`S2.4` 的 `Arena` / `Gc`）；
-   - `decl_check/bounds.ts` 的 `walkTypes`（所有 `RefType` 节点，覆盖 `heap`/`heap?`/`handle(own)`/`handle(own)?`/`handle`/`borrow`/`borrow(mut)` 及未来放开的 `gc`/`arena`）：
+   - `decl_check/bounds.ts` 的 `walkTypes`（所有 `RefType` 节点，覆盖 `heap`/`heap?`/`handle(own)`/`handle(own)?`/`handle`/`borrow`/`borrow(mut)` 及未来放开的 `gc`/`arena`）以及 `check.ts` 中无显式类型标注的 `NewExpr`（`new heap own x`、`new handle own x` 等）：
      - **具体类型内层**（非泛型形参）：完全维持现行规则与诊断码不变——直接嵌套引用构造器或直接内层 `T?` 报 **`E0304`**；内层为具体视图（如 `heap str`、`handle(own) []u8`）报 **`E0203`**；
-     - **泛型形参内层**（如 `heap T`、`new heap own x`（`x: T`）、`handle(own) T`、`borrow T`）：在**泛型定义处**检查 `satisfiesTrait(dc, T, "Boxable", ...)`——满足则直接放行（`ownership_checker.ts:2567` 对已具 `Owned`/`Boxable` 约束的泛型形参不再误报 `E0203`），不满足则在**定义处直接报 `E0515_TRAIT_BOUND_UNSATISFIED`**，消息点名缺失 `Boxable` 约束并给出改写（例如“给形参 `T` 加上 `Boxable` 约束：`<T: Boxable>`”）；
-     - **特例说明 `shared(mode) T`**：按 `next/00 §1.7.1`，`shared(mode) T?` 是合法的锁保护可空槽位（允许 `T?`，但仍禁视图与另一引用构造器）；`shared` 当前在 `E0109` 门禁内，随 `v0.4` 放开时按 `Send`/`Sync` + 非引用构造器单列（见 §8 Q3）。
-3. **诊断码口径统一（用户 2026-11-22 确认）**：
-   - **泛型约束缺失（定义处）与实参不满足 `Owned` / `Boxable`（实例化点）**：统一报 **`E0515_TRAIT_BOUND_UNSATISFIED`**，诊断消息针对内建标记特征定制人话原因（区分“视图类型 `str` 不满足 `Owned`（视图不得存入容器）”、“引用构造器 `heap U` 不满足 `Boxable`（引用构造器不得直接嵌套）”、“可空类型 `U?` 不满足 `Boxable`（可空值请经具名 struct 包装）”）；
-   - **具体类型直接写出非法容器/引用**：`Vec<str>`（实参 `str` 不满足 `Vec<T: Owned>`）——需明确是报 `E0515` 还是保留 `E0203`（见 §8 Q2，推荐：具体 `Vec<str>` / `SlotBuf<str>` 仍保留 `E0203` 兼容既有语料，或统一改为 `E0515` 同批迁移语料）；
-   - **`E0305_NESTED_REF_CTOR_IN_INSTANTIATION` 定位收窄**：保留不退役，专职**不带约束的泛型类型别名展开**（`type Opt<T> = T?` 配 `Opt<borrow S>` → `borrow? S`；`type HB<T> = heap T` 配 `HB<S?>` → `heap S?`；以及泛型别名代入视图 `HB<str>`，见 §8 Q4）；
-   - **废除 `D125` 隐式派生与 `D127` 函数体二次复查**：`next/00 §1.7.1 第 3–5 条`、`next/01 §3.1 第 4 条`、`core/04 §5.1` 删去“隐式派生约束事实进 `.jnsum`/`--ai-json`”与“实例化后复查函数体”两条规则，改为引用 `Owned` / `Boxable` 定义处全检。
+     - **泛型形参内层**（如 `heap T`、`new heap own x`（`x: T`）、`handle(own) T`、`borrow T`）：在**泛型定义处**检查 `satisfiesTrait(dc, T, "Boxable", ...)`——满足则放行（`ownership_checker.ts:2567` 对满足 `Owned`/`Boxable` 约束的泛型形参不再误报 `E0203`），不满足则在**定义处直接报 `E0515_TRAIT_BOUND_UNSATISFIED`**，消息点名缺失 `Boxable` 约束并给出改写（例如“给形参 `T` 加上 `Boxable` 约束：`<T: Boxable>`”）；
+     - **特例说明 `shared(mode) T`**：按 `next/00 §1.7.1`，`shared(mode) T?` 是合法的锁保护可空槽位（允许 `T?`，仍禁视图与另一引用构造器）；`shared` 当前在 `E0109` 门禁内，随 `v0.4` 放开时单列校验（见 §8 Q3）。
+3. **诊断码口径统一与去重规则（回应评审 B1、A.4 #6）**：
+   - **泛型定义处缺失 `Owned`/`Boxable` 与实例化点实参违例**：统一报 **`E0515_TRAIT_BOUND_UNSATISFIED`**，消息针对内建标记特征定制人话原因（区分“视图类型 `str` 不满足 `Owned`（视图不得存入容器）”、“引用构造器 `heap U` 不满足 `Boxable`（引用构造器不得直接嵌套）”、“可空类型 `U?` 不满足 `Boxable`（可空值请经具名 struct 包装）”）；
+   - **具体类型直接写出 `Vec<str>` / `SlotBuf<str>` / `SlotPut<str>` 的去重规则（Q2-A 推荐）**：
+     - 保留 **`E0203_VIEW_STRUCT_ESCAPE`**（与 `heap str` 报 `E0203` 对称，零改动既有 `E0203` 语料与三维矩阵 `E27`/`E28`）；
+     - **单一去重落点**：在 `decl_check/bounds.ts` 的 `checkGenericTypeArgs` 中，当目标类型为内建容器 `Vec` / `SlotBuf` / `SlotPut`、缺失约束为 `Owned` 且对应实参是**不含泛型形参的具体视图类型**（如 `Vec<str>`、`Vec<[]u8>`、`Vec<ViewStruct>`）时，`checkGenericTypeArgs` 抑制该条 `E0515`，统一交由 `ownership_checker.ts` 的 `checkViewContainer` 唯一产出 `E0203`（零双报）；当实参涉及泛型形参（`Vec<T>` 缺 `Owned`）或经泛型调用传递实参（`mk<str>()`、`Bag<str>`）时，由 `checkGenericTypeArgs` 产出 `E0515`，且 `checkViewContainer` 不再对已由约束覆盖的泛型位置重复报 `E0203`；
+   - **`E0305_NESTED_REF_CTOR_IN_INSTANTIATION` 的准确留用范围（回应评审 B1 方案 b）**：保留不退役，承担**两类**实例化期检查：
+     1. **无约束泛型类型别名展开**触发构造器组合矩阵违例（`type Opt<T> = T?` 配 `Opt<borrow S>`、`type HB<T> = heap T` 配 `HB<S?>` / `HB<heap U>` / `HB<str>`，见 §8 Q4）；
+     2. **泛型外层 `?`（`T?`）**在实例化后撞上禁止外层可空的类型（`T := borrow S` → `borrow? S`、`T := borrow(mut) S` → `borrow(mut)? S`、`T := handle S` → `handle? S`、`T := arena S` → `arena? S`、`T := dyn P` → `dyn? P`，涵盖 `E0305-N3`、`N12`–`N14` 以及函数体内 `val y: T? = null` 如 `r06`——其中函数体内部分由收窄后的 `D127` 承接）；
+   - **废除 `D125` 隐式派生、收窄 `D127`**：`next/00 §1.7.1 第 5 条`、`core/04 §5.1`、`next/01 §3.1 第 4 条` 删去“引用构造器派生约束事实进 `.jnsum`/`--ai-json` 与调用图不动点”；`next/01 §4.1 第 4 条` 将“容器/引用内层视图与引用构造器直接嵌套”移出推迟检查名单，其余两阶段良构谓词（含 `T?` 外层、`TreeOnly`、`ArenaStorable`、`DomainBound`、`E0213`、`typeid<T>`）继续留在两阶段名单并由收窄后的 `D127` 承接。
+4. **泛型类型别名定义处豁免规则（回应评审 M3）**：
+   - 顶层泛型类型别名（如 `pub type V<T> = Vec<T>`、`type Opt<T> = T?`、`type HB<T> = heap T`）维持现行文法，不支持 `<T: Bound>` 约束位；
+   - **`walkTypes` 对 `TypeAliasDecl` 右侧别名体豁免定义处 `Owned`/`Boxable` 检查**（不会对 `type V<T> = Vec<T>` 报 `E0515`）；所有别名在**每个展开使用点**按替换后的目标类型接受完整校验（展开为 `Vec<T>` 且当前作用域 `T` 未满足 `Owned` 报 `E0515`；展开为 `Vec<str>` 按 Q2 报 `E0203`/`E0515`；展开为 `heap S?` / `borrow? S` 报 `E0305`）。
 
-### 3.5 L0 纸面推演（健全性证明）
+### 3.5 L0 纸面推演（分层健全性边界，回应评审 B1、B2）
 
-需证目标：**不存在任何通过 `jenny check` 的程序，能够经泛型结构体、泛型函数、泛型 `impl`、泛型类型别名或跨模块纯 `.jni` 蓝图，在运行期构造出 `heap <view>`、`handle <view>`、`Vec<view>`、`heap heap U`、`heap U?` 或 `borrow? U`。**
+**层 1 需证目标（本提案 `P-33` 100% 静态闭环范围）**：
+> **不存在任何通过 `jenny check` 的程序，能够经泛型结构体/枚举、泛型函数/方法、泛型 `impl`/关联类型、用户 `trait`（含 `Self`）、泛型类型别名、泛型函数作值或跨模块纯 `.jni` 蓝图，构造出 `heap <view>`、`handle(own) <view>`、`handle <view>`、`borrow <view>`、`Vec<view>`、`SlotBuf<view>`、`SlotPut<view>`、`heap (RefCtor)`、`heap (U?)`、`handle (RefCtor)` 或 `handle (U?)`。**
 
-按所有可能引入泛型实例化的路径穷举：
+按六条引入泛型实例化的路径逐一闭合：
 
-1. **路径 1：泛型结构体/枚举字段（如 `struct Box<T: ...> { v: heap T }`、`struct Bag<T: ...> { items: Vec<T> }`）**
-   - 定义处 `walkTypes` 检查字段 `heap T` 要求 `T: Boxable`，字段 `Vec<T>` 要求 `T: Owned`；缺约束即在定义处拒（`E0515`）；
+1. **路径 1：泛型结构体/枚举字段（`struct Box<T: ...> { v: heap T }`、`struct Bag<T: ...> { items: Vec<T> }`）**
+   - 定义处 `walkTypes` 检查字段 `heap T` / `handle(own) T` 要求 `T: Boxable`，字段 `Vec<T>` / `SlotBuf<T>` / `SlotPut<T>` 要求 `T: Owned`；缺约束即在定义处拒（`E0515`）；
    - 实例化点（任意模块，哪怕仅有 `.jni` 蓝图）构造或引用 `Box<A>` / `Bag<A>` 时，`checkGenericTypeArgs` 校验实参 `A` 满足 `Boxable` / `Owned`；
-   - 由 §3.2 归纳表，任何视图、引用构造器、`U?` 均不满足 `Boxable`，任何视图均不满足 `Owned`；代入后不可能产生非法组合。**直接关闭 `p07`、`p08`、`p13`、`p14_box_str_uaf`。**
+   - 由 §3.2 归纳表，任何视图、引用构造器、`U?` 均不满足 `Boxable`，任何视图均不满足 `Owned`。**直接关闭 `p07`、`p08`、`p13`、`p14_box_str_uaf`。**
 2. **路径 2：泛型函数/方法/trait 默认体（含体内局部绑定与 `new` 表达式，如 `p02_boxed_body_leak`）**
-   - 定义处检查函数签名与函数体内全部类型位置（`val h: heap T = new heap own x`、`Vec<T>.new()`、`new handle own x`），要求 `T: Boxable` 或 `T: Owned`；缺约束即在定义处拒（`E0515`）；
-   - 调用方（含跨模块纯 `.jni` 蓝图调用与多跳泛型转发 `f<T> → g<T> → boxed<T>`）在每一跳调用点均按被调签名检查实参满足 `Boxable` / `Owned`；
-   - 因此调用图上的传递约束由显式签名逐跳传递闭合，无需隐式不动点，也不可能经纯 `.jni` 漏检。**直接关闭 `p02`、`D125`、`D127`、`D128`。**
-3. **路径 3：泛型 `impl` 与关联类型投影（如 `impl<T: Boxable> MyTrait for Box<T>`、`A.Out`）**
+   - 定义处检查签名与函数体内全部类型位置（`val h: heap T = new heap own x`、`Vec<T>.new()`、`new handle own x`），要求 `T: Boxable` 或 `T: Owned`；缺约束即在定义处拒（`E0515`）；
+   - 调用方（含跨模块纯 `.jni` 蓝图调用与多跳泛型转发 `f<T> → g<T> → boxed<T>`）在每一跳调用点均按被调签名检查实参满足 `Boxable` / `Owned`；传递约束由显式签名逐跳闭合，无需 `D125` 不动点。**直接关闭 `p02`、`D125`、`D128`。**
+3. **路径 3：泛型 `impl` 与关联类型投影（`impl<T: Boxable> MyTrait for Box<T>`、`A.Out`）**
    - `impl` 目标与方法体同样在定义处校验 `Boxable`/`Owned`；
-   - 关联类型投影 `A.Out` 出现在 `heap A.Out` 时，要求 trait 声明 `type Out: Boxable`（否则定义处报 `E0515`）；实现方写 `impl Tk for S { type Out = heap U }` 时由 `D222` 关联类型约束检查立即报 `E0515`（`heap U` 不满足 `Boxable`）。**直接关闭 `a8_assoc.jn` 绕过路径。**
-4. **路径 4：泛型类型别名（无约束位，如 `type Opt<T> = T?`、`type HB<T> = heap T`）**
-   - 别名体仅做局部替换、不承载函数体或外部不透明实现；展开点由 `walkTypes` 复查组合矩阵与视图规则（`E0305` / `E0203`），覆盖 `Opt<borrow S>`、`HB<S?>`、`HB<heap U>`、`HB<str>`。
-5. **路径 5：`fn` 泛型函数名作值（`next/01 §3.4`）**
+   - 关联类型投影 `A.Out` 出现在 `heap A.Out` 时，要求 trait 声明 `type Out: Boxable`（否则定义处报 `E0515`）；实现方写 `impl Tk for S { type Out = heap U }` 时由 `D222` 关联类型约束检查立即报 `E0515`。**关闭 `a8_assoc.jn` 绕过路径。**
+4. **路径 4：用户 `trait` 签名中的 `Self`（如 `r08` `trait Rep { fn all(self) -> Vec<Self> }`）**
+   - 按 Q7-A（推荐）：定义处登记 `Rep` 对 `Self` 隐含 `Owned` 义务；所有 `impl Rep for C` 在 `impl` 处校验 `C: Owned`（`impl Rep for str` 报 `E0515`），故任何满足 `T: Rep` 的实例必满足 `Owned`；按 Q7-B：定义处直接要求 `trait Rep: Owned`。两条路径均不可能产出 `Vec<str>`。
+5. **路径 5：泛型类型别名（`type V<T> = Vec<T>`、`type HB<T> = heap T`、`type Opt<T> = T?`）**
+   - 别名体仅作透明展开、不承载外部不透明实现；展开点按替换后类型接受完整校验（`V<str>` 报 `E0203`/`E0515`、`HB<S?>`/`HB<heap U>`/`HB<str>`/`Opt<borrow S>` 报 `E0305`），且当别名在泛型函数内展开为 `Vec<T>` 时照常触发定义处 `T: Owned` 检查。
+6. **路径 6：`fn` 泛型函数名作值（`next/01 §3.4`）**
    - 作值点按期望 `fn` 类型绑定类型实参后照常校验约束（`E0515`），不会绕过 `Owned`/`Boxable`。
-6. **结论**：五条路径全部封闭，**0 🔴**；`A4`（视图溯源）、`A6`（视图寿命）、`A12`（边界守恒）在泛型实例化与跨模块纯 `.jni` 边界下严格成立。
+
+**层 2 显式保留边界（不由 `P-33` 声明闭合，继续归属 `next/01 §4.1` 第 4 条与收窄后 `D127`）**：
+- 外层 `?` 在泛型函数体内实例化出 `borrow? S` / `handle? S`（评审反例 `r06`：`fn g<T>(own x: T) { val y: T? = null }` 以 `g<borrow S>` 调用，现状零诊断；签名/字段位的 `E0305-N3/N12/N13/N14` 已报 `E0305`）；
+- `TreeOnly` 非树宿主禁令经泛型代入（评审反例 `r12`：`struct G { g: borrow S }; struct H<T: Boxable> { h: handle(own) T }; H<G>`——`G` 满足 `Boxable` 但违反 `TreeOnly` `E0335`）；
+- 其余 `next/01 §4.1` 第 4 条两阶段良构谓词（`ArenaStorable` `E0327`、`DomainBound`、`E0213`、`typeid<T>` `E0340`）。
+
+**推演结论**：层 1 目标六条路径全部封闭，**0 🔴**（视图逃逸 UAF 与引用构造器直接嵌套/内层 `T?` 在定义处与纯 `.jni` 边界下严格闭合）；层 2 边界清晰透明，由收窄后的 `D127` 独立承接，不存在虚报闭合。
 
 ---
 
 ## 4. 正反例表（现状实测 vs 落地后期望）
 
-现状均实测于 `develop`（`16ab9c22`），探针与完整输出见 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)。
+现状均实测于 `develop`（`16ab9c22` / `a6591e58`），起草探针见 [`p33_owned_boxable_probes/results.txt`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，评审探针见 [`p33_review_probes/results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt)。
 
-| # | 探针 / 场景 | 代码摘要 | 现状（`16ab9c22` 实测） | 落地后期望（检查器 / `jrt`） |
+| # | 探针 / 场景 | 代码摘要 | 现状（实测） | 落地后期望（检查器 / `jrt`） |
 | :-: | :--- | :--- | :--- | :--- |
 | 1 | `p01_boxed_def` | `fn boxed<T>(own x: T) -> heap T { return new heap own x }` | ❌ 检查器误报 `E0203`（规范原例被拒） | 定义处缺 `Boxable` 报 `E0515`（提示补 `<T: Boxable>`）；改写 `fn boxed<T: Boxable>` 后零诊断通过，且 `boxed(42)` 在 `jrt` 真执行通过 |
 | 2 | `p02_boxed_body_leak` | `fn f<T>(own x: T) -> i64 { val h: heap T = new heap own x; return 0 }; f(own u)`（`u: heap U`） | 🔴 检查器 **0 诊断放行**（漏报 `heap heap U`） | 定义处缺 `Boxable` 报 `E0515`；补 `<T: Boxable>` 后调用 `f(own u)` 在调用点报 `E0515`（`heap U` 不满足 `Boxable`） |
-| 3 | `p03_vec_generic_def` | `fn mk<T>() -> Vec<T> { return Vec.new() }` | ❌ 检查器报 `E0203`（即使加任何现有约束也写不出） | 定义处缺 `Owned` 报 `E0515`；改写 `fn mk<T: Owned>() -> Vec<T>` 后零诊断通过，且 `mk<i64>()` / `mk<heap U>()` / `mk<i64?>()` 全通并在 `jrt` 真执行 |
-| 4 | `p04_vec_with_send` | `fn mk<T: Send>() -> Vec<T> { return Vec.new() }` | ❌ 检查器仍误报 `E0203` | 若采纳 Q1 推荐（`Send: Owned`），零诊断通过 |
+| 3 | `p03_vec_generic_def` | `fn mk<T>() -> Vec<T> { return Vec.new() }` | ❌ 检查器报 `E0203`（加任何现有约束也写不出） | 定义处缺 `Owned` 报 `E0515`；改写 `fn mk<T: Owned>() -> Vec<T>` 后零诊断通过，且 `mk<i64>()` / `mk<heap U>()` / `mk<i64?>()` 全通并在 `jrt` 真执行 |
+| 4 | `p04_vec_with_send` | `fn mk<T: Send>() -> Vec<T> { return Vec.new() }` | ❌ 检查器仍误报 `E0203`（注：此误拒是 `ownership_checker.checkViewContainer` 未读 `paramAnswer("isView")` 约束的**独立缺陷**，不依赖 Q1） | 采纳 Q1-A（`Send: Owned`）并修复 `checkViewContainer` 后，零诊断通过 |
 | 5 | `p05` / `p13` | `struct H<T> { h: handle(own) T }; fn f(x: H<str>) {}` | 🔴 检查器 **0 诊断放行**（漏报 `handle(own) str`） | 定义处缺 `Boxable` 报 `E0515`；补 `<T: Boxable>` 后 `H<str>` / `H<heap U>` / `H<i64?>` 均报 `E0515` |
 | 6 | `p06_struct_box_heap` | `struct Box<T> { v: heap T }; fn f(b: Box<heap U>) {}` | 报 `E0305` | 改为 `struct Box<T: Boxable>` 后，`Box<heap U>` / `Box<U?>` 报 `E0515`；`Box<Slot>`（具名包装 `i64?`）零诊断通过 |
 | 7 | `p07_struct_box_view` | `struct Box<T> { v: heap T }; fn f(b: Box<str>) {}` | 🔴 检查器 **0 诊断放行**（健全性漏洞） | 定义处缺 `Boxable` 报 `E0515`；补 `<T: Boxable>` 后 `Box<str>` 报 `E0515` |
@@ -163,12 +206,13 @@ pub trait Boxable: Owned {}
 | 10 | `p09_alias_opt_borrow` | `type Opt<T> = T?; fn f(x: Opt<borrow S>)` | 报 `E0305` | 保持报 `E0305`（不退化） |
 | 11 | `p10_owned_not_registered` | `fn f<T: Owned>(x: T) -> i64 { return 0 }` | 报 `E0347`（未声明） | 零诊断通过；调用 `f(1)`、`f(new heap 1)` 通；调用 `f("hi")` 报 `E0515` |
 | 12 | `p11_concrete_heap_str` | `fn f(x: heap str) -> i64` | 报 `E0203` | 保持报 `E0203`（具体类型诊断不变） |
-| 13 | `p12_concrete_vec_str` | `val v: Vec<str> = Vec.new()` | 报 `E0203` | 按 Q2 裁定：保持 `E0203`（推荐）或统一 `E0515` |
-| 14 | 裸泛型接视图（正例） | `fn same<T: Eq>(a: T, b: T) -> bool { return a == b }; same("a", "b")` | 零诊断通过 | 零诊断通过（裸 `<T>` 不隐含 `Owned`，`str` 无障碍） |
-| 15 | 类型集自动满足（正例） | `fn g3<T: Int>(c: Vec<T>) -> i64`（`E0349-P5`） | 零诊断通过 | 零诊断通过（`Int` 全员满足 `Owned` 与 `Boxable`） |
-| 16 | 手写 `impl` 拒绝（反例） | `impl Owned for S {}` / `impl Boxable for S {}` | 报 `E0347` | 报 `E0513_ORPHAN_IMPL`（自动标记特征禁手写 `impl`） |
-| 17 | 纯 `.jni` 蓝图独立校验 | 仅给 `repo.jni`（`pub fn save<T: Boxable>(own x: T) -> i64`）无 `.jn`，调用方传 `str`/`heap U` | 现行隐式派生方案无法校验 | 纯 `.jni` 下即在调用点精准报 `E0515` |
-| 18 | 约束别名组合（正例） | `type Key = Boxable + Eq + Hash` | — | 与 `P-32` 无缝组合，`bound_alias.ts` 自动展开 `Boxable => Owned`、`Ord => Eq` |
+| 13 | `p12_concrete_vec_str` | `val v: Vec<str> = Vec.new()` | 报 `E0203` | 按 Q2-A（推荐）：`checkGenericTypeArgs` 抑制 `E0515`，由 `checkViewContainer` 单一报 `E0203`（零双报） |
+| 14 | `r02` 帧内 `Vec<borrow S>`（正例） | `val v: Vec<borrow S> = Vec.new()` | 零诊断通过 | 零诊断通过（`borrow S` 满足 `Owned`，`next/05 §5.3` 非树宿主不含 `Vec`） |
+| 15 | `r08` 用户 trait `Self` | `trait Rep { fn all(self) -> Vec<Self> }` | 零诊断通过 | 按 Q7-A（推荐）：定义处零诊断通过，`impl Rep for str` 报 `E0515`；按 Q7-B：需写 `trait Rep: Owned` |
+| 16 | 泛型类型别名（正例） | `pub type V<T> = Vec<T>`（`E0345-N81..N85/P31..P33`） | 零诊断通过 | 别名定义处豁免零诊断通过；展开为 `V<str>` 时按 Q2/Q4 拦截 |
+| 17 | 泛型 `T?` 位置（`mem.take` / `E0305-N3/N12`） | `pub fn take<T>(mut dest: T?) -> T?`；`Opt<borrow S>` / `struct N<T> { x: T? }; N<borrow S>` | `mem.take` 零诊断；`N<borrow S>` 报 `E0305` | 保持不变（B1 方案 b：`T?` 不要求标记特征，`borrow? S` 继续报 `E0305`） |
+| 18 | 裸泛型接视图 / 类型集 / `impl` 拒绝 / 纯 `.jni` / 约束别名 | `same<T: Eq>("a", "b")`、`g3<T: Int>(Vec<T>)`、`impl Owned for S {}`、纯 `.jni` 调 `save<T: Boxable>`、`type Key = Boxable + Eq` | 前二通、`impl` 报 `E0347`、纯 `.jni` 不可验 | 前二保持零诊断、`impl Owned/Boxable` 报 `E0513`、纯 `.jni` 调 `save("hi")` 报 `E0515`、`P-32` 别名无缝组合 |
+| 19 | **层 2 留待 `D127`（显式非本单范围）** | `r06`（`fn g<T>(own x: T) { val y: T? = null }; g<borrow S>`）与 `r12`（`struct G { g: borrow S }; struct H<T: Boxable> { h: handle(own) T }; H<G>`） | 现状均 **0 诊断漏报** | **本提案不宣称关闭**：明确留在收窄后的 **`D127`**（两阶段谓词实例化后函数体复查）独立解决 |
 
 ---
 
@@ -176,39 +220,53 @@ pub trait Boxable: Owned {}
 
 拍板后同批切换以下触点，不留中间态：
 
-### 5.1 规范与真值源
-- **`library/builtin/marker.jni`**（真值源）：新增 `Owned` 与 `Boxable: Owned`（及 Q1 拍板后的 `: Owned` 超 trait）；
-- **`library/builtin/vec.jni`**、**`library/builtin/slots.jni`**、**`library/builtin/domains.jni`**：为 `Vec<T: Owned>`、`SlotBuf<T: Owned>`、`SlotPut<T: Owned>`、`OwnedHandle<T: Boxable>`、`WeakHandle<T: Boxable>`、`BorrowGuard<T: Boxable>`、`BorrowMutGuard<T: Boxable>` 加上泛型约束；
+### 5.1 规范与真值源（回应评审 B2、M2、M4、A.4 #8）
+- **`library/builtin/marker.jni`**（真值源）：新增 `Owned`（或 Q8 拍板名）与 `Boxable: Owned`，以及 Q1-A 拍板后的 `Send: Owned`、`Sync: Owned`、`SharedValue: Owned`（`TrivialCopy` 视 `G-32` 裁定同步处理）；
+- **`library/builtin/vec.jni`**：更新 `pub struct Vec<T: Owned>`、`impl<T: Owned> Vec<T>`、**`impl<T: Owned> Default for Vec<T>`**、**`impl<T: Owned + Clone> Clone for Vec<T>`**；
+- **`library/builtin/slots.jni`**：更新 `pub enum SlotPut<T: Owned>`、**`impl<T: Owned + Eq> Eq for SlotPut<T>`**、**`impl<T: Owned + Eq + Hash> Hash for SlotPut<T>`**、**`impl<T: Owned + Clone> Clone for SlotPut<T>`**、`pub struct SlotBuf<T: Owned>`、`impl<T: Owned> SlotBuf<T>`；
+- **`library/builtin/domains.jni`**：更新 `struct OwnedHandle<T: Boxable>`、`impl<T: Boxable> OwnedHandle<T>`、`struct WeakHandle<T: Boxable>`、`impl<T: Boxable> WeakHandle<T>`、**`impl<T: Boxable> Eq for WeakHandle<T>`**、**`impl<T: Boxable> Default for WeakHandle<T>`**、**`impl<T: Boxable> Clone for WeakHandle<T>`**、`struct BorrowGuard<T: Boxable>`、`struct BorrowMutGuard<T: Boxable>`；
 - **运行 `node compiler/src/jenny.ts builtin-sync`**：重新生成 `compiler/src/sema/builtins.gen.ts`、`compiler/src/sema/builtins_ast.gen.ts` 与 `docs/design/specs/next/10_builtins_registry.md` 汇总表；
-- **`docs/design/specs/next/00_syntax_and_control_flow.md` §1.7.1**：改写第 3–5 条（泛型定义处对引用构造器内层检查 `Boxable`、废除隐式派生事实 `D125` 与函数体二次复查 `D127`、`E0305` 收窄至泛型类型别名展开）；
-- **`docs/design/specs/next/01_traits_and_generics.md`**：§1.2 / §3.1 第 4 条 / §4.1 补入 `Owned` 与 `Boxable` 标记特征与归纳表，将规范示例 `fn boxed<T: Boxable>` 对齐；
-- **`docs/design/specs/core/01_types.md` §8**、**`core/03 §1.3`**、**`core/04 §5.1`**（移除派生约束事实进 `.jnsum` 条目）；
-- **`docs/design/specs/next/08_diagnostics_registry.md`**：更新 `E0515`、`E0305`、`E0513` 触发说明，运行 `diag-sync`。
+- **`docs/design/specs/next/00_syntax_and_control_flow.md` §1.7.1**：
+  - 改写第 3–5 条：泛型定义处对引用构造器直接内层检查 `Boxable`（报 `E0515`）、删除第 5 条隐式派生事实进 `.jnsum`/`--ai-json`（关闭 `D125`）、明确 `E0305` 留给“无约束泛型类型别名展开 + 泛型外层 `T?` 实例化违例”、泛型类型别名体定义处豁免；
+  - 核对说明：§1.7.1 标题行的“`编译器待补，台账 D126`”针对具体类型矩阵 `handle`/`borrow` × `dyn`/`fn` 改 `E0203`（`D126 ①`）及 `--allow-vnext` 行（`D126 ②`），与本提案正交，**保留不动**；
+- **`docs/design/specs/next/01_traits_and_generics.md`**：
+  - **§1.1 / `P-31 #18`**：补入用户 `trait` 中 `Self` 约束规则（按 Q7-A 写明 `Self` 隐含 `impl` 侧义务，或按 Q7-B 局部放宽内建标记特征作用户超 trait）；
+  - **§1.2**：补入 `Owned` 与 `Boxable` 标记特征及归纳表；
+  - **§3.1 第 4 条（第 409 行）**：对齐 `fn boxed<T: Boxable>` 示例，删除“派生事实进入蓝图摘要”，写明定义处 `Boxable` 与层 2 实例化后复查的分工；
+  - **§4.1 第 4 条（第 521 行）**：将“容器/引用内层视图与引用构造器直接嵌套”移出“推迟到实例化后检查”名单；明确保留 `T?` 外层、`ArenaStorable`、`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>` 在两阶段名单内；
+- **`docs/design/specs/core/02_ownership_and_borrowing.md` §1 第 28 行**：更新泛型形参描述，引用 `Owned`/`Boxable` 标记约束，并将“实例化后复检”对齐到 `next/01 §4.1` 第 4 条新口径（`core/02 §1` 第 32 行与 `core/03 §3.3` 第 131 行冲突另由 `G-32` 裁定同步处理）；
+- **`docs/design/specs/core/01_types.md` §8**、**`core/03 §1.3`**、**`core/04 §5.1`**（移除引用构造器派生约束事实进 `.jnsum` 条目）；
+- **`docs/design/specs/next/08_diagnostics_registry.md`**：更新 `E0515`、`E0305`、`E0513`（以及若 Q5-A 拍板则更新 `E0343` 对自动标记特征禁 `dyn` 的条目），运行 `diag-sync`。
 
 ### 5.2 编译器
-- **`compiler/src/verify/predicates.ts`**：新增/暴露 `isOwnedType`（`¬isView`）与 `isBoxableType`（`¬isView ∧ ¬isRefCtor ∧ ¬isNullable`），与 `IsView` 共用同一套结构递归（不建平行判定）；
+- **`compiler/src/verify/predicates.ts`**：新增/暴露 `isOwnedType`（`¬isView`）与 `isBoxableType`（`¬isView ∧ ¬isRefCtor ∧ ¬isNullable`），与 `isView` 共用同一套结构递归（不建平行判定）；
 - **`compiler/src/verify/decl_check/bounds.ts`**：
-  - `satisfiesTrait` 增加 `Owned` 与 `Boxable` 分支（含类型形参闭包、类型集逐候选、结构体/枚举/元组/数组/可空/引用构造器归纳）；
-  - `walkTypes` 检查 `RefType`（`heap`/`handle`/`borrow` 等）的泛型形参内层要求 `Boxable`（否则报 `E0515`）；同时检查具名泛型类型（`Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` 及用户 `struct Box<T: Boxable>`）的类型实参满足其声明约束；
-  - 泛型类型别名展开（`expandTypeAlias`）保留 `E0305`（及 `HB<str>` 视图检查，见 Q4）；
-- **`compiler/src/verify/ownership_checker.ts`**：`checkViewContainer`（`:2546`–`:2575`）对已通过 `Owned`/`Boxable` 约束的类型形参放行，不再一刀切按 `viewParams` 误报 `E0203`；
-- **`compiler/src/verify/decl_check/decl_rules.ts`** / **`codes.ts`**：确认 `E0513` 自动拦截 `impl Owned` / `impl Boxable`（由 `AUTO_MARKER_TRAITS` 自动生效），补充 `E0515` 针对 `Owned`/`Boxable` 的定制错误文案与修复建议；
-- **`compiler/src/verify/decl_check/check.ts`**（`new heap own x` 等 `NewExpr`）：确保表达式层无显式类型标注的 `new heap own x`（`x: T`）同样检查 `T: Boxable`。
+  - `satisfiesTrait` 增加 `Owned` 与 `Boxable` 分支（含类型形参闭包经 `bound_alias.ts` 唯一入口展开、类型集逐候选、关联类型约束、用户 `trait` `Self` 按 Q7 规则、以及 §3.2 全部具体类型构造）；
+  - `walkTypes` 检查 `RefType`（`heap`/`handle`/`borrow` 等）的泛型形参内层要求 `Boxable`（否则报 `E0515`），同时检查具名泛型类型（`Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` 及用户 `struct Box<T: Boxable>`）的类型实参满足声明约束；**显式跳过 `TypeAliasDecl` 右侧模板体**（泛型别名定义处豁免，展开点全检）；
+  - `checkGenericTypeArgs` 按 Q2-A 落实去重：对 `Vec`/`SlotBuf`/`SlotPut` 的具体视图实参抑制 `E0515`，由 `checkViewContainer` 唯一产出 `E0203`；
+  - 保留 `expandTypeAlias` 与外层 `T?` 实例化点的 `E0305` 检查；
+- **`compiler/src/verify/ownership_checker.ts`**：修复 `checkViewContainer`（`:2546`–`:2575`）使其读取 `paramAnswer("isView")` / `Owned` / `Boxable` 约束，对已满足约束的类型形参放行，不再一刀切按 `viewParams` 误报 `E0203`（同时根治 `p04` 独立缺陷）；
+- **`compiler/src/verify/decl_check/decl_rules.ts`** / **`codes.ts`**：确认 `E0513` 自动拦截 `impl Owned` / `impl Boxable`；若 Q5-A 拍板，在 `dyn` 类型检查位统一拦截全部 `AUTO_MARKER_TRAITS` 报 `E0343`；补充 `E0515` 针对 `Owned`/`Boxable` 的定制原因与改写建议；
+- **`compiler/src/verify/decl_check/check.ts`**（`NewExpr`）：确保无显式类型标注的 `new heap own x` / `new handle own x`（`x: T`）同样在定义处检查 `T: Boxable`。
 
-### 5.3 存量语料迁移与新增语料
-- **存量迁移（仅 5 个文件）**：
-  - `compiler/tests/spec_corpus/E0305/E0305-N1.jn`、`N2.jn`、`P1.jn`、`P2.jn`：按 `E0305` 新定位迁为泛型类型别名形态（或改为 `struct Box<T: Boxable>` 对应新增到 `E0515/`，确保 `E0305` 仍有完整正反例）；
-  - `compiler/tests/spec_corpus/E0517/E0517-N4.jn`：`impl<T> W<Vec<T>>` → `impl<T: Owned> W<Vec<T>>`；
-- **新增语料**：覆盖 §4 表 1～18 全部正反例 + 五维探针（本地、成员导入、模块限定、跨包同名、纯 `.jni` 蓝图）+ `p14_box_str_uaf` 绕检运行级验证。
-- **台账关闭**：在 [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 关闭 `D125`、`D127`、`D128`（标明由 `P-33` 根本解决）。
+### 5.3 存量语料迁移、新增语料与台账处置
+- **存量改写（5 个文件，详见 §2 宽口径清单）**：
+  - `compiler/tests/spec_corpus/E0305/E0305-{N1,N2,P1,P2}.jn`（4 个）：迁为泛型类型别名形态保留 `E0305` 覆盖，并把 `struct Box<T: Boxable>` 对应正反例补入 `E0515/`；
+  - `compiler/tests/spec_corpus/E0517/E0517-N4.jn`（1 个）：`impl<T> W<Vec<T>>` → `impl<T: Owned> W<Vec<T>>`；
+  - **零改动保活清单（验收回归必查）**：`library/std/mem/mod.{jni,jn}`、`E0305-{N3,N10..N14}`、`W0304-P6`、`E0345-{P42,P44,N81..N85,P31..P33}`；
+- **新增语料**：覆盖 §4 表 1～18 全部正反例（含 `r02`、`r08`、Q5 `dyn` 禁令若拍板）+ 五维探针（本地、成员导入、模块限定、跨包同名、纯 `.jni` 蓝图）+ `p14_box_str_uaf` 绕检运行级验证；
+- **台账处置（[`docs/ledger/compiler.md`](../../../ledger/compiler.md)）**：
+  - **关闭 `D125`**（由 `P-33` 废除引用构造器隐式派生事实）；
+  - **关闭 `D128`**（**明确记录：由 `P-33` 取代 2026-11-16 用户对 `D128` 的裁定 A**，改为定义处要求 `T: Boxable`）；
+  - **更新并继续开放 `D127`**（范围收窄为“两阶段良构谓词与外层 `T?` 的实例化后函数体复查”，显式记录评审反例 `r06` 与 `r12` 归其承接，不随 `P-33` 关闭）。
 
 ---
 
 ## 6. 实施拆分与排期
 
-本提案改动边界极度收敛（零文法变动、零新诊断码、复用 `P-31`/`P-32` 现成基础设施），**无需拆多片**，拍板后开**单个编排切片 `T-YYYYMMDD-p33-owned-boxable`**（`step0_required: true`，放进 Wave 0 第 2 编码单，排在 `S2.3 Arena` 之前）：
-- 第 0 步：核对全仓 `satisfiesTrait` / `walkTypes` / `checkViewContainer` / `builtin-sync` 触点与 `impact-predict`；
-- 实施：真值源 `.jni` + `builtin-sync` + `diag-sync` + 编译器 + 5 处存量迁移 + 新增正反例与撤回变异；
+本提案改动边界收敛（零文法变动、零新诊断码、复用 `P-31`/`P-32` 现成基础设施），**无需拆多片**，拍板后开**单个编排切片 `T-YYYYMMDD-p33-owned-boxable`**（`step0_required: true`，放进 Wave 0 第 2 编码单，排在 `S2.3 Arena` 之前）：
+- 第 0 步：核对全仓 `satisfiesTrait` / `walkTypes` / `checkViewContainer` / `builtin-sync` / 条件 `impl` 触点与 `impact-predict`；
+- 实施：真值源 `.jni`（含条件 `impl`）+ `builtin-sync` + `diag-sync` + 编译器 + 5 处存量迁移 + 新增正反例与撤回变异；
 - 验收：`regress --full`（40/40）、`--catalog`、留出五维探针与新种子 Fuzz。
 
 ---
@@ -218,22 +276,28 @@ pub trait Boxable: Owned {}
 | 触及规范位置 | 须回测公理 | 须回测套件 |
 | :--- | :--- | :--- |
 | `next/00 §1.7.1`（构造器组合矩阵） | `A4`、`A6`、`A12` | `E1`、`E14`、`E15`、`E16`（`E0304`/`E0305`/`E0515`）、`E27`、`E28` |
-| `next/01 §1.2 / §3.1 / §4.1`（标记特征与泛型约束） | `A4`、`A12`、`A14`（含 K5 J9、J14） | `E9`、`E14`、`E16`（`E0513`/`E0515`）、`E25`、`E29`、`E40` |
-| `core/03 §1.3`（容器视图禁令） | `A4`、`A6` | `E14`、`E16`（`E0203`）、`E27`、`E32` |
+| `next/01 §1.1 / §1.2 / §3.1 / §4.1`（标记特征、超 trait 与两阶段谓词） | `A4`、`A12`、`A14`（含 K5 J9、J14） | `E9`、`E14`、`E16`（`E0343`/`E0513`/`E0515`）、`E25`、`E29`、`E40` |
+| `core/02 §1`、`core/03 §1.3`（泛型形参与容器视图禁令） | `A4`、`A6` | `E14`、`E16`（`E0203`）、`E27`、`E32` |
 | `core/04 §5.1`（删隐式派生事实条目） | `A14` | `E14`、`E15`、`E25` |
 | `next/08`、`next/10`（诊断与内建真值源） | `A1`、`A4`、`A12` | `E2`、`E11`、`E26` |
 
 ---
 
-## 8. 待裁定项（拍板后即可启动实施）
+## 8. 待裁定项汇总（经独立复核后一次呈报用户拍板）
+
+> **前置方向与裁定替换确认**：拍板本提案即确认——① 采纳方案 α（层 1 定义处 `Owned` + `Boxable: Owned` 闭环，层 2 维持两阶段复查并将 `D127` 收窄继续开放）；② **取代 2026-11-16 用户对 `D128` 的裁定 A**；③ 采纳 B1 方案 (b)（`T?` 不要求标记特征，外层 `?` 违例继续由 `E0305` 承接）。
 
 | # | 问题 | 候选方案 | 推荐 |
 | :-: | :--- | :--- | :---: |
-| **Q1** | **`Send` / `Sync` / `SharedValue` / `TrivialCopy` 是否自动蕴含 `Owned`？** | **A（推荐）**：在 `library/builtin/marker.jni` 中为这四个内建标记特征声明 `: Owned` 超 trait（经 `bound_alias.ts` 唯一入口自动闭合，故 `fn f<T: Send>() -> Vec<T>` 与 `fn g<T: TrivialCopy>() -> Vec<T>` 无需重复写 `+ Owned`，顺手修掉 `p04` 误拒）。<br>**B**：不设超 trait，只有 `Boxable: Owned`，写 `Send` 还需另写 `Send + Owned`。 | **A** |
-| **Q2** | **具体类型写成 `Vec<str>` / `SlotBuf<str>`（无泛型形参）时报什么码？** | **A（推荐）**：保留 `E0203_VIEW_STRUCT_ESCAPE`（与 `heap str` 报 `E0203` 对称，且零改动既有 `E0203` 语料与三维矩阵 `E27`/`E28`）；仅当涉及泛型形参（`Vec<T>` 缺 `Owned` 或调用 `f<str>()` 不满足 `T: Owned`）时报 `E0515`。<br>**B**：`Vec<str>` 也改为报 `E0515`，同步改写既有 `E0203` 语料与矩阵预期。 | **A** |
-| **Q3** | **`shared(mode) T`（`v0.4` 延迟特性）在 `next/00 §1.7.1` 中允许 `T?`（锁保护可空槽），如何与 `Boxable` 衔接？** | **A（推荐）**：本提案锁定 `Boxable` 服务 `heap` / `handle(own)` / `handle` / `borrow` / `gc` / `arena` 六族；`shared(mode) T` 继续受 `E0109` 门禁保护，待 `v0.4` 放开时单独按 `Send`/`Sync` + 非引用构造器校验（不硬套 `Boxable`，保留 `shared(mutex) i64?` 表达力）。<br>**B**：顺便把 `shared(mode) T?` 也改禁止，全引用构造器统一要求 `Boxable`。 | **A** |
-| **Q4** | **泛型类型别名展开撞上视图（如 `type HB<T> = heap T; fn f(x: HB<str>)`）报什么码？** | **A（推荐）**：与 `type HB<T> = heap T` 配 `HB<S?>` / `HB<heap U>` 保持一致，在别名展开点统一报 `E0305`（或视图专项报 `E0203`，但 `E0305` 更清晰体现“泛型别名实例化触发构造器矩阵违例”；两者皆可，二选一锁定即可；推荐 **A1：`E0305`**，全部别名实例化矩阵违例一码收口）。<br>**B**：别名展开成 `heap str` 报 `E0203`，展开成 `heap S?` / `heap heap U` 报 `E0305`。 | **A1（统一 `E0305`）** |
-| **Q5** | **是否允许对内建标记特征写 `dyn Owned` / `dyn Boxable`？** | **A（推荐）**：禁止（与现行 `TrivialCopy`/`Send`/`Sync` 相同，自动标记特征无方法表、不可作 `dyn` 特征对象；若现行检查器尚未统一拦截全部 `AUTO_MARKER_TRAITS` 进 `dyn`，随本单补齐防线）。<br>**B**：允许。 | **A** |
+| **G-32** *(前置规范矛盾)* | **`core/02 §1` 第 32 行（视图不属于 `TrivialCopy`）vs `core/03 §3.3` 第 131 行（纯视图 `[]T`/`str` 是 `TrivialCopy`）以哪条为准？**（见 [`spec_gap_ledger.md`](../../../ledger/spec_gap_ledger.md) `G-32`） | **A（推荐，对齐现行编译器 `r01`）**：以 `core/02 §1` 为准（视图与四特征正交，不属于 `TrivialCopy`，回改 `core/03 §3.3` 第 131 行表述；随之可将 `TrivialCopy: Owned` 并入 Q1-A）。<br>**B**：以 `core/03 §3.3` 为准（纯视图属于 `TrivialCopy`，改编译器放行 `r01`，且 `TrivialCopy` 不得蕴含 `Owned`）。 | **A** |
+| **Q1** | **`Send` / `Sync` / `SharedValue` 是否自动蕴含 `Owned`？**（`TrivialCopy` 依 `G-32` 裁定同步决定） | **A（推荐）**：在 `library/builtin/marker.jni` 中为 `Send`、`Sync`、`SharedValue` 声明 `: Owned` 超 trait（经 `bound_alias.ts` 唯一入口自动闭合，与 `predicates.ts` 现有 `paramAnswer("isView")` 完全一致；若 `G-32` 取 A 则同批加上 `TrivialCopy: Owned`）。<br>**B**：不设超 trait，仅保留 `Boxable: Owned`。 | **A** |
+| **Q2** | **具体类型写成 `Vec<str>` / `SlotBuf<str>`（无泛型形参）时报什么码？** | **A（推荐）**：保留 `E0203_VIEW_STRUCT_ESCAPE`（与 `heap str` 对称，零改动既有 `E0203` 语料与 `E27`/`E28`）；去重落点定在 `checkGenericTypeArgs`（对内建容器的具体视图实参抑制 `E0515`，由 `checkViewContainer` 单一产出 `E0203`，零双报）。<br>**B**：`Vec<str>` 统一改为报 `E0515`，同步迁移既有 `E0203` 语料与矩阵预期。 | **A** |
+| **Q3** | **`shared(mode) T`（`v0.4` 延迟特性）允许 `T?`（锁保护可空槽），如何与 `Boxable` 衔接？** | **A（推荐）**：本提案锁定 `Boxable` 服务 `heap` / `handle(own)` / `handle` / `borrow` / `gc` / `arena` 六族；`shared(mode) T` 继续受 `E0109` 门禁保护，待 `v0.4` 放开时单独按 `Send`/`Sync` + 非引用构造器校验（保留 `shared(mutex) i64?` 表达力）。<br>**B**：同步禁止 `shared(mode) T?`，全引用构造器统一要求 `Boxable`。 | **A** |
+| **Q4** | **泛型类型别名展开撞上视图（如 `type HB<T> = heap T; fn f(x: HB<str>)`）报什么码？**（在 B1 方案 b 锁定 `E0305` 承接“别名展开 + 外层 `T?`”的前提下） | **A1（推荐）**：别名展开触发的构造器矩阵违例（含 `HB<str>`、`HB<S?>`、`HB<heap U>`、`Opt<borrow S>`）统一报 **`E0305`**，一码收口。<br>**B**：别名展开成 `heap str` 报 `E0203`，展开成 `heap S?` / `heap heap U` 报 `E0305`。 | **A1（统一 `E0305`）** |
+| **Q5** | **是否新增规则禁止全部 `AUTO_MARKER_TRAITS` 用作 `dyn` 特征对象（如 `dyn Owned`、`dyn Boxable`、`dyn Send`）？**（实测 `r10`：`fn f(x: dyn Send)` 现行零诊断，规范尚无明文） | **A（推荐）**：在本提案中**新增明确规则**禁止全部 `AUTO_MARKER_TRAITS`（`Owned`/`Boxable`/`TrivialCopy`/`SharedValue`/`UniqueMove`/`Send`/`Sync`）用作 `dyn` 特征对象，复用 `E0343_TYPE_SET_IN_VALUE_POSITION` 拦截并补齐正反例语料。<br>**B**：本提案暂不拦截 `dyn <AutoMarker>`，另行登记台账择期处理。 | **A** |
+| **Q6** *(新增，回应 M4)* | **是否采纳“签名良构蕴含约束”**（例如 `fn sum<T: Add>(v: Vec<T>)` 是否因签名出现 `Vec<T>` 而自动蕴含 `T: Owned`，免写 `T: Owned + Add`）？ | **A（推荐，先严后松）**：**不隐式推导**，全部约束在 `<T: ...>` 上显式写出（签名与函数体完全对称、零隐含规则；日后若需放宽为 B 属 100% 向后兼容）。<br>**B**：仅从**签名**中出现的良构类型（`Vec<T>` / `heap T` 等）自动蕴含对应 `Owned` / `Boxable` 约束（保持 `.jni` 独立性、减少样板，但存在签名免标而函数体须标的不对称）。 | **A** |
+| **Q7** *(新增，回应 M2)* | **用户 `trait` 签名中 `Self` 出现在 `Vec<Self>` / `heap Self`（如 `r08` `trait Rep { fn all(self) -> Vec<Self> }`）如何处理？** | **A（推荐，严守 `P-31 #18`）**：不开放用户超 trait；用户 `trait` 内 `Self` 出现在要求 `Owned`/`Boxable` 的位置时定义处放行，登记为 `trait` 的隐含 `Self` 义务——每处 `impl Tr for Concrete` 校验 `Concrete: Owned`/`Boxable`（如 `impl Rep for str` 报 `E0515`），且 `<T: Tr>` 自动继承该 `Self` 义务。<br>**B**：对内建自动标记特征局部放宽 `P-31 #18`，允许用户写 `trait Rep: Owned`（仍禁止普通用户 trait 互相继承）。 | **A** |
+| **Q8** *(新增，回应 A.4 #1)* | **“非视图（`¬IsView`）”标记特征的命名取哪一个？**（注：`borrow U`、`arena('a) U`、锁守卫均满足该特征，`Owned` 一词易与 `own`、`OwnedHandle`、`UniqueMove` 产生直觉张力） | **A（`NonView`）**：直白精确对应 `¬IsView`，`borrow U: NonView` 零反直觉，与 `own` / `OwnedHandle` 零混淆。<br>**B（`Owned`）**：贴近社区习惯，但存在 `borrow U: Owned` 的术语张力。<br>**C（`Storable`）**：强调“可存入容器”，简洁但仍需说明与 `ArenaStorable` 的区别。 | **A（`NonView`）或 B（`Owned`）请用户定夺** |
 
 ---
 
@@ -333,3 +397,26 @@ pub trait Boxable: Owned {}
 - **本轮不通过，修订后复核。** 方向（签名显式约束，取代隐式派生）合理，可行性有实测支撑。
 - 但 B1（`T?` 无承接）与 B2（其余两阶段谓词仍需体内复查）说明“一次性关闭 `D125` / `D127` / `D128`”和“纯 `.jni` 100% 验真”这两个核心承诺目前不成立。
 - B1、B2、M1～M4 修订后附对账表，由验收线做定点复核，再把待裁定项一次交用户。
+
+---
+
+## 附录 B：`v2` 修订对账表（`agy-code`，2026-11-22）
+
+对应附录 A 独立评审意见（`2 Blocker / 4 Major / 8 Minor` + `A.5` 待裁定项），逐项落实位置如下（附录 A 原文一字未改）：
+
+| 评审项 | 级别 | 处置方案 | `v2` 落点 |
+| :--- | :---: | :--- | :--- |
+| **B1**（`T?` 无约束承接、`E0305-N3/N12-N14`、`r06`、`mem.take`） | Blocker | 采纳 **方案 (b)**：`T?` 不要求标记特征（零改动保活 `mem.take`、`W0304-P6`、`E0345-P42/P44`）；`E0305` 明确留用覆盖**两类**（无约束泛型别名展开 + 泛型外层 `T?` 实例化违例）；函数体内 `r06` 归入收窄后继续开放的 `D127` | §1.2 分层表、§2 宽口径清单、§3.4 第 3 条、§3.5 层 2 边界、§4 表 #17/#19、§5.3、§8 前置确认 |
+| **B2**（`next/01 §4.1` 第 4 条两阶段谓词、`r12` `H<G>` `TreeOnly`、`D127` 关闭口径） | Blocker | 采纳 **方案 1（诚实收窄为两层模型）**：层 1（`P-33` 闭环视图存储与引用构造器直接内层，关闭 `D125`/`D128`）；层 2（`T?` 外层、`TreeOnly` `r12`、`ArenaStorable`、`DomainBound`、`E0213`、`typeid<T>` 保留在两阶段模型，**`D127` 收窄继续开放不关闭**）；删去“纯 `.jni` 100% 验真全部谓词”与“`S2.3 ArenaStorable` 无缝并入”（改为后续待办）；补列 `next/01 §4.1` 第 4 条触点 | 卷首、§1.2、§2 表、§3.4 第 3 条、§3.5、§4 表 #19、§5.1、§5.3、§8 |
+| **M1**（`TrivialCopy` 与 `IsView` 跨卷矛盾） | Major | 按铁律 1 在 [`docs/ledger/spec_gap_ledger.md`](../../../ledger/spec_gap_ledger.md) 登记 B 级规范缺陷 **`G-32`**（`core/02 §1` 第 32 行 vs `core/03 §3.3` 第 131 行，状态 `待裁定`）；**Q1-A 移除 `TrivialCopy`**，仅覆盖与 `paramAnswer("isView")` 一致的 `Send` / `Sync` / `SharedValue` | 卷首、§3.2、§3.3、§5.1、§8 `G-32` & Q1、`spec_gap_ledger.md` |
+| **M2**（用户 `trait` `Self` 无法写超 trait，`r08`） | Major | 新增 **Q7**（推荐 **Q7-A**：严守 `P-31 #18`，`Vec<Self>`/`heap Self` 定义处放行并转为 `impl` 侧义务，`<T: Tr>` 继承；备选 Q7-B 局部放宽内建标记作用户超 trait）；补列 `next/01 §1.1` / `P-31 #18` 触点 | §3.2 `Self` 行、§3.5 路径 4、§4 表 #15、§5.1、§8 Q7 |
+| **M3**（宽口径存量影响与泛型类型别名豁免规则） | Major | 补明**泛型类型别名体豁免定义处 `Owned`/`Boxable` 约束检查**（`walkTypes` 跳过 `TypeAliasDecl` 右侧模板体，展开点全检；别名无 `<T: Bound>` 语法）；重做 §2 宽口径五类影响表（5 处改写 + 9 处 `T?` 零改 + 18 处别名零改 + `std`/`seed_10` 零改） | §2 影响表、§3.2 别名行、§3.4 第 4 条、§3.5 路径 5、§4 表 #16、§5.2、§5.3 |
+| **M4**（内建条件 `impl` 漏列 + “签名良构蕴含约束”） | Major | 补全 `vec.jni`（`Default`/`Clone`）、`slots.jni`（`SlotPut` 的 `Eq`/`Hash`/`Clone`）、`domains.jni`（`WeakHandle` 的 `Eq`/`Default`/`Clone`）全部条件 `impl` 触点；新增 **Q6** 讨论是否采纳“签名良构蕴含约束”（推荐 A 先严后松） | §3.4 第 1 条、§5.1、§8 Q6 |
+| **A.4 #1**（`Owned` 语义描述过宽与命名张力） | Minor | 收窄语义为精确的 `¬IsView(T)`（长寿/非树宿主另由 `TreeOnly`/`DomainBound`/`E0709` 裁定）；新增 **Q8** 给出 `NonView` / `Owned` / `Storable` 命名选项并明示 `borrow U: Owned` 张力 | §3.1、§8 Q8 |
+| **A.4 #2**（`Vec<borrow U>` 与 `r02` 实测不符） | Minor | 删去“`Vec<borrow U>` 由 `TreeOnly` 拦截 `E0335`”，改写为帧内局部 `Vec<borrow U>` 合法（对齐 `r02` 与 `next/05 §5.3`），新增 §4 表 #14 | §3.2 引用构造器行、§4 表 #14 |
+| **A.4 #3**（Q5 `dyn Send` 实测 `r10` 未拦截） | Minor | 重写 Q5 为**新增规则**（实测 `r10` 现行零诊断、规范无明文），明确复用 `E0343` 并补语料（或 Q5-B 另记台账） | §3.1、§5.1、§5.2、§8 Q5 |
+| **A.4 #4**（`p04` 属 `checkViewContainer` 独立缺陷） | Minor | 在 §1.1 第 2 条、§4 表 #4 与 §5.2 显式注明 `p04` 为 `checkViewContainer` 未读 `paramAnswer("isView")` 约束的独立缺陷，不依赖 Q1 | §1.1 第 2 条、§4 表 #4、§5.2 |
+| **A.4 #5**（§3.2 缺行） | Minor | 补入 `T ! E`、`Range<T>`/`RangeInclusive<T>`、`void`/`never`、锁守卫/`Mutex`/通道/`BumpArena`/`FiberScope`、`Self` 行，并在表末加“其余按 `predicates.ts` 统一归纳”兜底句 | §3.2 |
+| **A.4 #6**（Q2-A `E0515`/`E0203` 去重落点） | Minor | 写明单一去重规则：`checkGenericTypeArgs` 对 `Vec`/`SlotBuf`/`SlotPut` 的具体视图实参抑制 `E0515`，由 `checkViewContainer` 唯一产出 `E0203`（零双报） | §3.4 第 3 条、§4 表 #13、§5.2、§8 Q2 |
+| **A.4 #7**（推翻 2026-11-16 `D128` 裁定 A） | Minor | 在卷首、§1.2、§5.3 台账处置与 §8 前置确认中均明确标出“取代 2026-11-16 用户对 `D128` 的裁定 A” | 卷首、§1.2、§5.3、§8 |
+| **A.4 #8**（§5.1 规范触点漏项与 `D126` 核对） | Minor | 补齐 `next/01 §4.1` 第 4 条、`next/01 §3.1` 第 4 条（第 409 行）、`core/02 §1` 第 28 行；实查 `compiler.md` 确认 `next/00 §1.7.1` 标题行的 `D126` 属具体矩阵 `E0203` 与 `--allow-vnext` 行、不受影响，明确保留 | §5.1 |
