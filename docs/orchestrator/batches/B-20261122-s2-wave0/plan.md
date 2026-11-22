@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
 | T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
@@ -132,6 +132,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d72-d226-cleanup。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m35s
 - **相关产出**：提交 `4c744d52`
+
+#### 步骤 9：独立验收（PASS_WITH_NOTES）（2026-11-22 18:52:42 +09:00）
+
+- **做了什么**：上一轮退回的两处“改了但没有测试盯着”的地方，这次都补上了测试。我把这两处改动分别撤掉，新测试都立刻报错，说明确实盯住了。其余 17 个盲测照旧全过，两项台账修复仍判定为根治，所以这一单通过。之前发现的那个老内存漏洞（K01）按您上次的决定，另外登记排期，不在这一单处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m12s · 测试耗时 2m45s · Token 2.15M（in 18 / out 9.4k / think 1.1k / cache 2.11M） · $0.89 · 18 轮
+- **相关产出**：提交 `be19f676` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,11 +145,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h0m（Agent 52m32s + 测试 7m44s）
-- **累计 Token 与费用**：agy 627.9k · claude 9.51M ($6.09)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 1h5m（Agent 54m44s + 测试 10m29s）
+- **累计 Token 与费用**：agy 627.9k · claude 11.66M ($6.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 2 项）**：
+  - 首轮导出副本已清理，验收线无法逐文件比对 compiler/src，“返工只改测试”这一点以主控 patch_census 与 impact_scan 和首轮一致为准。
+  - 既有健全性缺陷 K01 仍存在（check 放行、运行期 UAF），已按决策 Q1 选 A 另行登记台账，本轮不重复计入。
 
 #### T-20261122-p33-nonview-boxable · 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231
 
