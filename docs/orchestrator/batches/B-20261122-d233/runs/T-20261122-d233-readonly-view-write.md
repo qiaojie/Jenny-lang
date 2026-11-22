@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261122-d233-readonly-view-write.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-d233
-- 工作分支：orch/T-20261122-d233-readonly-view-write；最新提交：b9e67702
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h30m（Agent 1h22m + 测试 7m51s）；消耗：agy 1.22M · claude 8.13M ($5.24)
+- 工作分支：orch/T-20261122-d233-readonly-view-write；最新提交：638a0fb4
+- 当前阶段：MERGE_GATE（合并预演）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h36m（Agent 1h25m + 测试 10m36s）；消耗：agy 1.22M · claude 12.62M ($6.91)
 
 ## 状态迁移
 
@@ -27,6 +27,7 @@
 | 2026-11-22 22:54:32 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑；记录台账即可 |
 | 2026-11-22 23:06:01 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7b60f3ab |
 | 2026-11-22 23:08:32 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261122-d233-readonly-view-write |
+| 2026-11-22 23:14:37 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -34,9 +35,13 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 22 | 6 | 270 | 103 | 36 | 9 |
 - impact_scan：可比 4185 个，预测外 0 处
-- fuzz：种子 20280008，健全性缺陷 0/0
+- fuzz：种子 20280009，健全性缺陷 0/0
 
 ## 预期外情况
 
 - E27 视图逃逸矩阵的 mut_param 切片夹具原用只读形参作初值，已按 D233 改为 mut p: []u8；2026-11-05_r15_probes.cases 中 NM1/NM5/NRb6 三条旧探针命中 D233 与 S4(a)，已沿 D114 先例在 probe_conform.ts 登记精确豁免（got: 拒绝 E0106）待验收线更新原文件期望。
 - 按用户 Q4 指示将验收报告 §6 其余两项观察项登记入台账：D234（H05 切片的切片与容器内视图路径中段只读口径待确认）与 D235（H20 跨包同名模块 FlowImpl 摘要建键串号）；probe_conform.ts 中 NM1/NM5/NRb6 三条 D233 豁免仍待收口时随验收线更新 r15 .cases 文件一并撤除。
+- D234 仍待用户确认：[][]T 内层视图写入目前按失败关闭拒绝，规范没写这一行。
+- 闭包调用结果和跨包同名模块（D235）的诊断里，来源都写成 static；拒绝方向正确，只是点名的来源不准。
+- r15 探针里 NM1、NM5、NRb6 的期望还没改，probe_conform.ts 的 3 条豁免仍在，需要后续一个能同时改两处的小单收口。
+- 首轮建议拆分的多函数反例语料（N37、N40、N41、N44、N46）没有拆；撤回变异仍能让每刀变红，不影响锁死结论。
