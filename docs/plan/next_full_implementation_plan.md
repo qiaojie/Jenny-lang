@@ -185,6 +185,7 @@ flowchart TD
 
 | 类别 | 文档 | 职责 |
 | :--- | :--- | :--- |
+| **现行收官计划** | [`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) | 阶段 `S2` 剩余收官四波次执行计划（Wave 0 清障与规范卡口 → Wave 1 `S2.3`+`P-26`+`P-29` → Wave 2 `S2.4`–`S2.7` → Wave 3 `S2.8`） |
 | **现行配套计划** | [`stage2_proposal_integration_plan.md`](./stage2_proposal_integration_plan.md) | 阶段 2 提案分批并入细则（批次 2B′ `P-07 §3.3/§3.4`、批次 2C `P-04 v4` 仍用于 `S2.3`–`S2.7`） |
 | **现行配套计划** | [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) | `next/02`–`05` 全卷复审与跨卷一致性成熟化门槛 |
 | **现行配套指南** | [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) | `S2.3` → C99 后端工程防坑指南与结构收敛红线 |

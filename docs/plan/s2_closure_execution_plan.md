@@ -1,0 +1,104 @@
+# 阶段 2（`S2`）剩余收官执行计划（Wave 0 $\rightarrow$ Wave 3）
+
+> **状态**：🚧 **进行中**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1，现启动 **Wave 0**）
+> **上级总计划**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.1 · [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §3.3
+> **防坑参考**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4–§5
+> **台账真值源**：[`docs/ledger/compiler.md`](../ledger/compiler.md) · [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)
+> **编排工具**：顶层 [`tools/orchestrator.ts`](../../tools/orchestrator.ts)（V1.1.1，默认 `gemini-4-neon-high` 实施 / `opus-high` 独立验收）
+
+---
+
+## 1. 目标与范围边界
+
+**收官目标**：按四波次连续推进，完成阶段 `S2` 全部剩余同步存储域（`S2.3` Arena、`S2.4`–`S2.7` 单线程 GC 与 `backend/lower/` 共用降级层）、两项已拍板/紧邻表面提案（`P-26` 字段可见性、`P-29` 元组与可变类型参数包并退役 `TEMP(T12)`）以及 `S2.8` 独立复验与同步卷升格（**`next/07`、`next/05`、`next/04` 正式升格现行**），解锁 `M0.2.3` 第一版 C99 原生后端与 `libjenny_rt v1`。
+
+**明确不塞入 `S2` 关键路径的延迟项**（保持备忘，视进度穿插或后置至 `S2.8` 后）：
+- [`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)（`D133` `DropEff` 计入，建议 `v0.3` 标准库 I/O 广泛用 `drop` 前落地）；
+- 构造头/字面量小单（`D123`/`D129`/`D126` ①/`D161`+`D162`）；
+- `D170`（`jrt` UTF-8 字节）/ `D143`（`Hash` 评估）/ `D79`（`gen` 结构体记录模式），统一排在 `M0.2.3` `C99-0` 开工前清障窗。
+
+---
+
+## 2. 四波次总排期
+
+```mermaid
+flowchart TD
+    W0C["Wave 0 编码线 (Batch B-20261122-s2-wave0)\n1. D72 + D226 清障\n2. D125 + D127 + D128 泛型实例化检查"]
+    W0D["Wave 0 文档线 (并行)\n1. P-07 附录 D.2 修订与复核 (解锁 S2.3)\n2. P-04 v4 修订复审与拍板 (解锁 S2.4)\n3. P-29 v2 修订复审与拍板 (解锁 Wave 1 末)"]
+
+    W1["Wave 1: S2.3 Arena + P-26 + P-29\nS2.3-0 规范前置 -> S2.3-1 静态 -> S2.3-2 jrt -> S2.3-3 矩阵/Fuzz\n-> P-26 字段可见性 -> P-29 元组与退役 T12"]
+
+    W2["Wave 2: S2.4-S2.7 单线程 GC + 共用降级层\nS2.4 RC/弱引用/gc_policy -> S2.5 KA/KB 守卫\n-> S2.6 backend/lower/ + 四项独立审计 -> S2.7 后备追踪与同步域结束"]
+
+    W3["Wave 3: S2.8 独立复验与同步卷升格\nG-05 示例块拆分 + 全卷复审 + regress --full --with-cli\nnext/07, 05, 04 正式升现行 -> 解锁 M0.2.3 C99 v1"]
+
+    W0C --> W1
+    W0D --> W1
+    W1 --> W2
+    W0D -. "P-04 v4" .-> W2
+    W2 --> W3
+```
+
+---
+
+## 3. Wave 0 详单：前置清障与规范卡口（当前启动）
+
+Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进，消灭防坑指南 §4 坑 1/2/5 列出的全部前置阻断项。
+
+### 3.1 Wave 0 编码线（编排批次 `B-20261122-s2-wave0`，串行）
+
+配置文件：[`docs/orchestrator/batches/B-20261122-s2-wave0/batch.json`](../orchestrator/batches/B-20261122-s2-wave0/batch.json)（`mode: "serial"`，实施 `gemini-4-neon-high`，验收 `opus-high`；推送本地 `develop` 到 `origin/develop` 后即可一键启动）。
+
+| 顺序 | 任务 ID | 内容与关闭台账 | 交接单 | 第 0 步 / 设计卡 |
+| :-: | :--- | :--- | :--- | :--- |
+| **1** | `T-20261122-d72-d226-cleanup` | **清障小单**：① 关闭逾期临时措施 **`D72`**（依赖实现先定型或复用已定型结果求流摘要，彻底删除 `skip_audit.withSkipsMuted` 及其模块级计数状态）；② 关闭 **`D226`**（被导入模块 `.jni` 的解析期错误透传至导入方 `jenny check` 诊断，消除 `check`/`run` 分叉） | [`T-20261122-d72-d226-cleanup.md`](../handoff/T-20261122-d72-d226-cleanup.md) | `step0_required: true`（在任务日志交触点扫描 + `impact-predict`） |
+| **2** | `T-20261122-generic-instantiation-check` | **泛型实例化检查切片**：同批落地 **`D125`**（派生约束事实进 `.jnsum` / `--ai-json` 与调用图最小不动点）+ **`D127`**（实例化后复查函数体内 `new` 结果类型与局部绑定类型过构造器组合矩阵）+ **`D128`**（按 2026-11-16 拍板 A，未约束 `T` 的 `heap T` 定义处放行、实例化点代入报 `E0305` 并附实例化链） | [`T-20261122-generic-instantiation-check.md`](../handoff/T-20261122-generic-instantiation-check.md) | `step0_required: true`（写明不动点数据结构、体内类型收集范围与实例化链传递） |
+
+### 3.2 Wave 0 文档线（与编码线并行）
+
+| 序号 | 提案 / 任务 | 交接单 | 目标与解锁关系 |
+| :-: | :--- | :--- | :--- |
+| **D1** | **`P-07` 附录 D.2 修订**（可写切片身份传播 + 39 号 §7 补推演 + 附录 F 对账） | [`T-20261118-p07-d2-revision.md`](../handoff/T-20261118-p07-d2-revision.md)（已有） | 修订完交验收线定点复核 → **解锁 Wave 1 `S2.3-0`** |
+| **D2** | **`P-04 v4` 修订**（解决 B1 受控例外登记、M1–M3、X1 码号、X3 `handle(own)` 强边、Minor 清理） | [`T-20261122-p04-v4-revision.md`](../handoff/T-20261122-p04-v4-revision.md)（本计划新建） | 复审通过并请用户拍板 → **解锁 Wave 2 `S2.4`** |
+| **D3** | **`P-29 v2` 修订**（收口 2 项 Major：`val` 解构所有权语义，复审后请用户拍板 9 项） | 基于 [`T-20261116-p29-variadic-type-params-proposal.md`](../handoff/T-20261116-p29-variadic-type-params-proposal.md) 附录 B 修订 | 拍板后 → **解锁 Wave 1 末 `P-29` 实现并退役 `T12`** |
+
+### 3.3 Wave 0 出口门槛
+
+1. `B-20261122-s2-wave0` 两单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D127`/`D128` 全部关闭、`regress` 40/40 全绿、`E34` 能力缺口为 0；
+2. `P-07` 附录 D.2 通过独立定点复核，准备进入 `S2.3-0` 规范合卷。
+
+---
+
+## 4. Wave 1 蓝图：`S2.3` Arena + `P-26` + `P-29`（备忘，Wave 0 出口前起草交接单）
+
+沿用 `S2.2` 的高收敛子切片范式，严守防坑指南坑 1 / 坑 2（`S2.3-1`/`S2.3-2` 第 0 步先按触点等价拆出 `ownership_checker.ts` 与 `gen.ts` 的新域落点，不往单体硬堆）：
+
+| 切片 | 核心范围 | 前置 | 关键产线约束 |
+| :--- | :--- | :--- | :--- |
+| **`S2.3-0` Arena 规范前置** | 合入 `P-07 §3.3/§3.4`（含 D.2 可写切片传播）+ `P-21 乙`（全局 `ArenaTable` 表项结构）至 `next/04`、`next/00`、`next/08`、`next/10`、`core/00`/`05`，跑全套 `*-sync`，**不放开 `E0109` 门禁** | Wave 0 D1 通过 | 同批校验 `spec_audit` 与语料解析 |
+| **`S2.3-1` Arena 静态检查** | 放开 `arena` / `arena(mut)` / `BumpArena<'a>` / `arena []T` / `arena str` 门禁；品牌铸造（`E0321`）、kill 点溯源（`E0322`）、`arena(mut)`（`E0323`–`E0325`）、`ArenaStorable`（`E0327`）、`@safe` / 未证明访问（`E0329`）、可写切片身份按来源传播 | `S2.3-0` + Wave 0 编码线 | **需结构设计卡**：先画“品牌 ×（构造/分支/循环/`mut` 传参/字段/泛型/跨模块别名）”正交表，品牌表与 kill 点收口为单一模块 |
+| **`S2.3-2` Arena `jrt` 运行时** | 分块 `ArenaTable`（`{gen, readers}`）、`KR` 隐式读者计数、首块活跃 `mut` 根地址小多重集（冲突报 `RUNTIME_BORROW_VIOLATION`）、块释放零钩子解耦 | `S2.3-1` | **需结构设计卡**；独立性护栏（`jrt.ts`/`gen.ts` 不 import `verify/`） |
+| **`S2.3-3` Arena 矩阵 / Fuzz / 语料收口** | `E0321`–`E0329` 全转 `run`、35 号 `A9-N1`/`A15-N1` 转 `run`、矩阵扩格、绕检反例运行级验证与新种子 Fuzz | `S2.3-2` | `S2.3` 归属 `gated` 跳过清零、`E34` `capability=0` |
+| **`P-26` 结构体字段可见性** | 按既有交接单 [`T-20261117-p26-field-visibility.md`](../handoff/T-20261117-p26-field-visibility.md) 落地 `E0519_FIELD_NOT_VISIBLE` 7 类站点、配对一致性与五维探针 | `S2.3-3`（或 `S2.3-0` 后独立穿插，避免真值源冲突） | 覆盖五维探针（本地/成员导入/模块限定/跨包同名/配对 `.jni`） |
+| **`P-29` 元组与可变类型参数包** | 按 `P-29 v2` 拍板落地 `@builtin` `struct Tuple<...T> { pub ...p: T }`、`t.pN`、元组模式、`t.0`/`()` 诊断，同批修复 `D134`/`D153`/`D167`（结构体 `own` 解构）并**退役 `TEMP(T12)`** | Wave 0 D3 拍板 | 完成后全仓在用临时措施清零（`T12` 退役） |
+
+---
+
+## 5. Wave 2 蓝图：`S2.4`–`S2.7` 单线程同步 GC + 共用降级层（备忘）
+
+前置：Wave 0 D2（`P-04 v4` 拍板）+ Wave 1 出口通过。
+
+| 切片 | 核心范围 | 关键护栏 |
+| :--- | :--- | :--- |
+| **`S2.4` GC 统一 RC、弱引用与 `gc_policy`** | 合入 `P-04 v4` 批次 2C 第 1 步；放开 `gc T` / `gc(weak) T` / `new gc`；`Tapestry.toml` `gc_policy`（`forbid` 门禁、`rc_only` 类型图强环警告含 `handle(own)` 边）；`jrt` `JnGcHeapDomain` 强边独立计数与 `REFCOUNT_OVERFLOW`、`WeakTable` | 35 号 `A11-N1`/`A11-P1`/`A16-P1`/`A16-N1` 转 `run` |
+| **`S2.5` GC 隐式守卫 `KA` / `KB`** | 经 `gc` 共享路径借用的 `KA`/`KB` 守卫边界与 `jrt` 动态守卫栈（严守 G2 拍板：**首版不做 `E-2`/`E-3` 静态消除**） | 绕检撤回守卫须稳定触发 `UAF` |
+| **`S2.6` 共用降级层 `backend/lower/` 与独立审计** | **结构设计卡先行**；抽出 `compiler/src/backend/lower/`（`gc_roots` 影子帧安全点布局 + `gc_typeinfo` 六类复合根 `trace_fn`/`detach_fn` 描述符）；冻结标准黄金事件流格式；`jrt` 独立真值四项审计（漏根/悬根/漏追踪/漏拆边 = 0） | **常驻导入方向守卫**：`backend/lower/` 禁止 import `verify/` 与 `backend/js/` |
+| **`S2.7` 后备追踪、同步域结束与 `rc_only`** | 批次 2C 第 2 步；确定性非移动 mark-sweep 后备追踪器与两遍清扫；同步域结束第 2–7 步续点状态机；`rc_only` 调试期第 5 步精确环检测 | 35 号 `A13-R` 同步第 2–7 步全转 `run` |
+
+---
+
+## 6. Wave 3 蓝图：`S2.8` 独立复验与同步卷升格（备忘）
+
+1. 完成 [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) 要求的 `next/04`/`05`/`07` 跨卷复审，以及 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-05`（拆分三卷 `✅`/`❌` 示例块为可独立校验块）；
+2. 独立验收线在导出副本执行 `regress --full --with-cli`、全量留出探针、多种子 Fuzz 与 GC 四项审计核验，落盘阶段 2 复验报告；
+3. 按 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §3.3 五条硬判据，将 **`next/07`、`next/05`、`next/04` 正式升格为“现行”**（`next/03` 同步主体闭环），正式解锁 **`M0.2.3` 第一版 C99 原生后端与 `libjenny_rt v1`**。
