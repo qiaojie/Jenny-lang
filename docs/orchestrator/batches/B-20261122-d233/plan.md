@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261122-d233-readonly-view-write | 规范裁定：完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止 | 已拍板 | 选 A：按推荐 | [decisions/T-20261122-d233-readonly-view-write_Q1.md](decisions/T-20261122-d233-readonly-view-write_Q1.md) |
-| Q02 | T-20261122-d233-readonly-view-write | 运行异常：agy 调用超时（2400 秒） | 待拍板 | — | [decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md) |
+| Q02 | T-20261122-d233-readonly-view-write | 运行异常：agy 调用超时（2400 秒） | 已拍板 | 选 A：继续跑 | [decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -85,6 +85,12 @@
 - **做了什么**：The plan is approved and can go to coding. The implementer correctly found why the old check let these writes through: it only asked whether the variable doing the write was writable, never where the view came from. Every write check now goes through one function, and no side bookkeeping table is added. I'm attaching 5 additions. The main one: the plan's "came out of a struct field, so read-only" marker gets lost when a value passes through a function return. For example, pack a view into a struct with one function, take it back out with another, and you can still write to it. The marker must be applied based on the type it flows into. Also, some existing code reads these markers as plain strings and would quietly drop the information, which weakens an unrelated escape check. Both must be fixed during coding, and each needs a test.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m58s · 测试耗时 0s · Token 1.28M（in 36 / out 16.1k / think 8.5k / cache 1.17M） · $1.32 · 21 轮
 - **相关产出**：提交 `11306a0c` · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+
+#### 步骤 4：人工决策 Q2（选 A）（2026-11-22 22:30:19 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续跑。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,7 +98,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：当前等待你拍板（运行异常：agy 调用超时（2400 秒））。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h0m（Agent 1h0m + 测试 0s）
 - **累计 Token 与费用**：agy 1.05M · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
