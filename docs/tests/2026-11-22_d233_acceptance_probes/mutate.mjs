@@ -45,6 +45,13 @@ const cuts = [
     files: ["E0106/E0106-N41.jn", "E0106/E0106-N42.jn", "E0106/E0106-N43.jn"],
     probes: [],
   },
+  {
+    id: "M5", what: "lookupTokenBinding：带 @seq 的令牌退回按裸名找最近同名形参（复核轮新增）",
+    from: "    if (inf.seq >= 0) return this.bindingAt(inf.name, inf.seq);",
+    to: "    if (inf.seq >= 0 && inf.kind === \"local\") return this.bindingAt(inf.name, inf.seq);",
+    files: ["E0106/E0106-N48.jn", "E0106/E0106-N49.jn", "E0106/E0106-N50.jn"],
+    probes: ["2026-11-22_d233_acceptance_probes/h10_shadow_closure_param.jn", "2026-11-22_d233_acceptance_probes/h14_shadow_place_param.jn", "2026-11-22_d233_acceptance_probes/h17_nested_closure_shadow.jn"],
+  },
 ];
 
 function codesOf(out) {

@@ -1,0 +1,88 @@
+== h01_two_hop_ro.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h01_two_hop_ro.jn:7 E0106_READONLY_PARAM_MUTATION b 的来源 xs 是只读形参，经视图不能写入
+== h02_loop_merge_ro.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h02_loop_merge_ro.jn:11 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+== h03_two_hop_mut_run.jn  expect=-  check_exit=0
+   (0 诊断)
+   run(pass) exit=0
+   | ✓ H03 two hop mut writes reach caller：pass
+   | run：1 项，通过 1，未通过 0。
+== h04_nullable_narrow.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h04_nullable_narrow.jn:8 E0202_VIEW_INVALIDATION 位置 o 被绑定 __narrow_0 冻结，冻结期禁 赋值
+   run(unchecked) exit=1
+   | ✗ H04 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h04_nullable_narrow.jn:18:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h05_nested_slice_mut.jn  expect=observe  check_exit=1
+   2026-11-22_d233_acceptance_probes/h05_nested_slice_mut.jn:5 E0106_READONLY_PARAM_MUTATION 不能经复合值 xss 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）
+   2026-11-22_d233_acceptance_probes/h05_nested_slice_mut.jn:12 E0203_VIEW_STRUCT_ESCAPE Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）
+   2026-11-22_d233_acceptance_probes/h05_nested_slice_mut.jn:14 E0106_READONLY_PARAM_MUTATION 不能经复合值 vs 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）
+== h06_own_self_view.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h06_own_self_view.jn:8 E0106_READONLY_PARAM_MUTATION self 的来源 self 是 own 裸视图形参（调用点可传入只读视图），经视图不能写入；把形参改成 mut
+   2026-11-22_d233_acceptance_probes/h06_own_self_view.jn:14 E0211_IMPLICIT_MOVE_FORBIDDEN 绑定 xs 只是借用，没有可移交的所有权
+   2026-11-22_d233_acceptance_probes/h06_own_self_view.jn:14 E0339_UNKNOWN_MEMBER_OR_METHOD 切片类型 `[]T` 没有方法 `eat`
+   run(unchecked) exit=1
+   | ✗ H06 caller value must stay 1：illtyped  jrt：未定义的方法 view.eat @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h06_own_self_view.jn:14:10
+   | run：1 项，通过 0，未通过 1（illtyped 1）；未经 check（--unchecked）。
+== h07_closure_own_view_param.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h07_closure_own_view_param.jn:7 E0106_READONLY_PARAM_MUTATION s 的来源 s 是 own 裸视图形参（调用点可传入只读视图），经视图不能写入；把形参改成 mut
+   run(unchecked) exit=1
+   | ✗ H07 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h07_closure_own_view_param.jn:18:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h08_tuple_launder.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h08_tuple_launder.jn:10 E0106_READONLY_PARAM_MUTATION l 的视图来自复合值中的视图字段（来源 o），视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）
+== h09_val_view_copy.jn  expect=observe  check_exit=0
+   (0 诊断)
+   run(pass) exit=0
+   | ✓ H09 observe：pass
+   | run：1 项，通过 1，未通过 0。
+== h10_shadow_closure_param.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h10_shadow_closure_param.jn:9 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+   run(unchecked) exit=1
+   | ✗ H10 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h10_shadow_closure_param.jn:23:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h11_shadow_closure_param_renamed.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h11_shadow_closure_param_renamed.jn:7 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+== h12_shadow_closure_param_pos.jn  expect=-  check_exit=0
+   (0 诊断)
+   run(pass) exit=0
+   | ✓ H12 write through l reaches caller：pass
+   | run：1 项，通过 1，未通过 0。
+== h13_shadow_closure_param_pos_renamed.jn  expect=-  check_exit=0
+   (0 诊断)
+   run(pass) exit=0
+   | ✓ H13 write through l reaches caller：pass
+   | run：1 项，通过 1，未通过 0。
+== h14_shadow_place_param.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h14_shadow_place_param.jn:8 E0106_READONLY_PARAM_MUTATION s 的来源 v 是只读形参，经视图不能写入
+   run(unchecked) exit=1
+   | ✗ H14 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h14_shadow_place_param.jn:21:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h15_shadow_closure_return.jn  expect=拒绝  check_exit=1
+   2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn:15 E0106_READONLY_PARAM_MUTATION r 的视图来源 static 是只读或不可证来源，经视图不能写入
+   run(unchecked) exit=1
+   | ✗ H15 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn:24:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h16_shadow_closure_return_renamed.jn  expect=拒绝  check_exit=1
+   2026-11-22_d233_acceptance_probes/h16_shadow_closure_return_renamed.jn:13 E0106_READONLY_PARAM_MUTATION r 的视图来源 static 是只读或不可证来源，经视图不能写入
+== h17_nested_closure_shadow.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h17_nested_closure_shadow.jn:9 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+   run(unchecked) exit=1
+   | ✗ H17 caller value must stay 1：fail  assert 失败 @/tmp/jenny_orch_export_CudInd/docs/tests/2026-11-22_d233_acceptance_probes/h17_nested_closure_shadow.jn:25:3
+   | run：1 项，通过 0，未通过 1（fail 1）；未经 check（--unchecked）。
+== h18_arm_seq_reuse.jn  expect=E0106  check_exit=1
+   2026-11-22_d233_acceptance_probes/h18_arm_seq_reuse.jn:14 E0106_READONLY_PARAM_MUTATION s 的来源 a 是只读绑定，经视图不能写入
+== h20_pkg/case.jn  expect=E0106 x5（case.jn 第 15/22/31/37/43 行）；配对实现 lib/mod.jn 单独 check 应在第 10 行报 E0106  check_exit=1
+   h20_pkg/case.jn:15 E0106_READONLY_PARAM_MUTATION l 的视图来源 static 是只读或不可证来源，经视图不能写入
+   h20_pkg/case.jn:22 E0106_READONLY_PARAM_MUTATION l 的视图来自复合值中的视图字段（来源 h），视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）
+   h20_pkg/case.jn:31 E0106_READONLY_PARAM_MUTATION 不能经复合值 h 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）
+   h20_pkg/case.jn:37 E0106_READONLY_PARAM_MUTATION 不能把复合值 h 中的视图字段作为 mut 交出（视图路径默认只读，core/02 §3.5、S4 选项 a）
+   h20_pkg/case.jn:43 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+== h20_pkg/lib/mod.jn  expect=?  check_exit=1
+   lib/mod.jn:10 E0106_READONLY_PARAM_MUTATION l 的来源 xs 是只读形参，经视图不能写入
+== h21_pkg/case.jn  expect=-  check_exit=0
+   (0 诊断)
+   run(pass) exit=0
+   | ✓ H21 positive five dims：pass
+   | run：1 项，通过 1，未通过 0。
+== h21_pkg/lib/mod.jn  expect=?  check_exit=0
+   (0 诊断)

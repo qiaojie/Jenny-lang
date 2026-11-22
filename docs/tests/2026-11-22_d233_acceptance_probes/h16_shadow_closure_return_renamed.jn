@@ -1,0 +1,15 @@
+// H16 维度 4（改名对照，复核轮新增）：同 H15，闭包形参改名为 zs → 应拒绝，且与 H15 一致
+// expect: 拒绝
+
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](mut zs: []i64) -> []i64 {
+    return l
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  var r: []i64 = f(mut s)
+  r[0] = 9
+  return 0
+}

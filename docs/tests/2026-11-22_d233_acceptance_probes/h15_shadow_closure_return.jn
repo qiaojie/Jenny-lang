@@ -1,0 +1,25 @@
+// H15 维度 4（同名遮蔽，返回流形态；复核轮新增）：外层只读形参 xs 转存为 l；闭包 fn[l](mut xs: []i64) -> []i64 返回捕获的 l，
+// 调用方以可写视图作实参，把返回值转存后写 → 应在某处拒绝（返回合法性 E0207 或写入 E0106），且与 H16 改名版结论一致
+// expect: 拒绝
+// run: unchecked
+
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](mut xs: []i64) -> []i64 {
+    return l
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  var r: []i64 = f(mut s)
+  r[0] = 9
+  return 0
+}
+
+test "H15 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}
