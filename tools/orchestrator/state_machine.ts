@@ -23,7 +23,7 @@ import { renderDecisionCard, renderDoneCard, renderStartCard } from "./notifier_
 import { GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import {
-  RED_GATES, effectiveDefaults, newTaskState, WorkspaceConflict,
+  RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
@@ -342,6 +342,7 @@ interface CallAgentOutcome {
   costUsdDelta?: number;
   turns?: number;
   modelUsed?: string;
+  effortUsed?: string;
 }
 
 async function callAgent(
@@ -386,6 +387,7 @@ async function callAgent(
     });
     return null;
   }
+  const resolved = resolveModelEffort(o.cli, o.model, o.effort);
   return {
     receipt: res.receipt,
     agentMs,
@@ -393,6 +395,7 @@ async function callAgent(
     ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
     ...(delta.turns === undefined ? {} : { turns: delta.turns }),
     ...(delta.model !== undefined ? { modelUsed: delta.model } : o.model !== undefined ? { modelUsed: o.model } : {}),
+    ...(resolved.effort === undefined ? {} : { effortUsed: resolved.effort }),
   };
 }
 
@@ -547,8 +550,8 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
   }
   if (!reused) {
     const fmtCfg = (agent: string, model?: string, effort?: string): string => {
-      const m = [model, effort].filter((x): x is string => x !== undefined && x !== "").join(" / ");
-      return m === "" ? agent : agent + "（" + m + "）";
+      const m = formatModelSpec(model, effort);
+      return m === undefined ? agent : agent + "（" + m + "）";
     };
     await notify(ctx, t, "start", renderStartCard({
       taskId: t.id,
@@ -581,7 +584,7 @@ async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   addStepLog(t, {
     at: iso(ctx), stage: "STEP0_IMPL", title: "第 0 步：触点扫描与设计卡", actor: d.impl_agent_id,
     ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+    ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
     agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
     links: [logRel(t.id)],
     ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
@@ -614,7 +617,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
     addStepLog(t, {
       at: iso(ctx), stage: "STEP0_REVIEW", title: "第 0 步独立核对（" + r.verdict + "）", actor: d.accept_agent_id,
       ...(call!.modelUsed === undefined ? {} : { model: call!.modelUsed }),
-      ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+      ...(call!.effortUsed === undefined ? {} : { effort: call!.effortUsed }),
       agentMs: call!.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary,
       ...(commit === undefined ? {} : { commit }),
       links: [taskSpec(ctx, t.id).handoff_path],
@@ -689,7 +692,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
     at: iso(ctx), stage: "IMPLEMENTING", title: t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检",
     actor: d.impl_agent_id,
     ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+    ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
     agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
     links: [logRel(t.id), taskSpec(ctx, t.id).handoff_path],
     ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
@@ -830,7 +833,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         title: verdictTitle ?? (t.reworkCount > 0 ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
         actor: d.accept_agent_id,
         ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-        ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+        ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
         agentMs: call.agentMs, testMs: factsTestMs, humanNote: r.human_note ?? r.summary,
         ...(commit === undefined ? {} : { commit }),
         links: [...sb.copied.filter((f) => f.startsWith("docs/tests/")), hp],

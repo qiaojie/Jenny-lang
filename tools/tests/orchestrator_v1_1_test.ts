@@ -32,7 +32,7 @@ import {
 } from "../orchestrator/state_machine.ts";
 import { planTaskIds, validateBatchDir } from "../orchestrator/store.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, newTaskState, normalizeReceipt, validateBatchSpec,
+  AGENT_RECEIPT_SCHEMA, formatModelSpec, newTaskState, normalizeReceipt, resolveModelEffort, validateBatchSpec,
   type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState,
 } from "../orchestrator/types.ts";
 
@@ -258,6 +258,44 @@ function case4(): void {
   const claudeInv = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus", effort: "max", sessionId: "s2" });
   expect("claude 透传 --model 与 --effort", claudeInv.args.includes("--model") && claudeInv.args[claudeInv.args.indexOf("--model") + 1] === "opus" && claudeInv.args.includes("--effort") && claudeInv.args[claudeInv.args.indexOf("--effort") + 1] === "max", claudeInv.args.join(" "));
 
+  // 合写格式自动拆参：claude 拆出 --model 与 --effort，agy 原样透传自带档位后缀的模型名
+  const claudeCombined1 = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus-high" });
+  expect("claude 合写 opus-high 自动拆为 --model opus --effort high",
+    claudeCombined1.args[claudeCombined1.args.indexOf("--model") + 1] === "opus" &&
+    claudeCombined1.args[claudeCombined1.args.indexOf("--effort") + 1] === "high",
+    claudeCombined1.args.join(" "));
+
+  const claudeCombined2 = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus-5.5-high" });
+  expect("claude 合写 opus-5.5-high 自动规范为 --model claude-opus-5-5 --effort high",
+    claudeCombined2.args[claudeCombined2.args.indexOf("--model") + 1] === "claude-opus-5-5" &&
+    claudeCombined2.args[claudeCombined2.args.indexOf("--effort") + 1] === "high",
+    claudeCombined2.args.join(" "));
+
+  const claudeCombined3 = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "claude-opus-5-5-medium" });
+  expect("claude 合写 claude-opus-5-5-medium 自动拆为 --model claude-opus-5-5 --effort medium",
+    claudeCombined3.args[claudeCombined3.args.indexOf("--model") + 1] === "claude-opus-5-5" &&
+    claudeCombined3.args[claudeCombined3.args.indexOf("--effort") + 1] === "medium",
+    claudeCombined3.args.join(" "));
+
+  const agyCombined = buildAgentInvocation({ cli: "agy", prompt: "hi", model: "gemini-4-neon-high" });
+  expect("agy 合写 gemini-4-neon-high 原样透传 --model 且不重复附加 --effort",
+    agyCombined.args[agyCombined.args.indexOf("--model") + 1] === "gemini-4-neon-high" &&
+    !agyCombined.args.includes("--effort"),
+    agyCombined.args.join(" "));
+
+  expect("formatModelSpec 统一合写格式（不重复后缀、不用斜杠拆写）",
+    formatModelSpec("gemini-4-neon-high", undefined) === "gemini-4-neon-high" &&
+    formatModelSpec("gemini-4-neon-high", "high") === "gemini-4-neon-high" &&
+    formatModelSpec("gemini-4-neon", "medium") === "gemini-4-neon-medium" &&
+    formatModelSpec("opus", "high") === "opus-high" &&
+    formatModelSpec("claude-opus-5-5", "high") === "claude-opus-5-5-high" &&
+    resolveModelEffort("claude", "sonnet-5.5-low").model === "claude-sonnet-5-5",
+    JSON.stringify({
+      a: formatModelSpec("gemini-4-neon-high", "high"),
+      b: formatModelSpec("opus", "high"),
+      c: formatModelSpec("claude-opus-5-5", "high"),
+    }));
+
   const baseRaw = {
     batch_id: "B-20261122-m1", base_branch: "origin/develop", mode: "serial",
     auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
@@ -457,10 +495,10 @@ async function case6(): Promise<void> {
 
   const plan = get(wt, "docs/orchestrator/batches/" + BID + "/plan.md");
   expect("附 1 静态区内容永不被覆盖", plan.includes("人写静态方案：绝对不能被编排器覆盖。"), plan);
-  expect("附 2 包含实施与验收人话记录、模型与推理强度、Token 与费用",
+  expect("附 2 包含实施与验收人话记录、合写格式模型（gemini-4-neon-medium / opus-high）、Token 与费用",
     plan.includes("我们完成了两段式 plan.md 与遥测统计。") &&
     plan.includes("独立验收全部通过，未发现越界或漏测。") &&
-    plan.includes("gemini-4-neon") && plan.includes("opus") && plan.includes("high") &&
+    plan.includes("agy-code（gemini-4-neon-medium）") && plan.includes("claude-acceptance（opus-high）") &&
     plan.includes("$0.35"),
     plan.slice(plan.indexOf("ORCH:BEGIN:human_log")));
   expect("附 3 包含总耗时拆解、累计 Token / 费用与预期外事项说明",
@@ -473,8 +511,8 @@ async function case6(): Promise<void> {
   // 开工卡与完成卡
   const starts = notifier.sent.filter((m) => m.kind === "start");
   const dones = notifier.sent.filter((m) => m.kind === "done");
-  expect("PREPARE 首次就绪发送 1 张 🔵 开工卡（含标题、模型配置、plan.md 路径）",
-    starts.length === 1 && cardText(starts[0]!.payload).includes("blue") && cardText(starts[0]!.payload).includes("gemini-4-neon") && cardText(starts[0]!.payload).includes("plan.md"),
+  expect("PREPARE 首次就绪发送 1 张 🔵 开工卡（含标题、合写模型配置 gemini-4-neon-medium / opus-high、plan.md 路径）",
+    starts.length === 1 && cardText(starts[0]!.payload).includes("blue") && cardText(starts[0]!.payload).includes("gemini-4-neon-medium") && cardText(starts[0]!.payload).includes("opus-high") && cardText(starts[0]!.payload).includes("plan.md"),
     JSON.stringify(starts));
   expect("完成 🟢 卡片包含人话“做了什么”、耗时与消耗、精简“需留意”且保护泛型 W<T>",
     dones.length === 1 && cardText(dones[0]!.payload).includes("做了什么") && cardText(dones[0]!.payload).includes("耗时与消耗") && cardText(dones[0]!.payload).includes("`W<T>`"),

@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { collectTickets, deriveTicketState, type TicketState } from "../tickets.ts";
 import { batchDirRel } from "./store.ts";
 import type { AgentCli, BatchSpec, BatchState, DecisionOption, GateType, StepLogEntry, TaskRunState, TaskSpec, TaskState, TokenUsage } from "./types.ts";
-import { effectiveDefaults } from "./types.ts";
+import { effectiveDefaults, formatModelSpec } from "./types.ts";
 
 // ---------------------------------------------------------------------------
 // 耗时与 Token 格式化（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用）
@@ -373,7 +373,8 @@ function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string
   const L: string[] = [];
   L.push("#### 步骤 " + idx + "：" + neutralizeAnchors(entry.title) + "（" + entry.at.slice(0, 19).replace("T", " ") + " UTC）", "");
   L.push("- **做了什么**：" + neutralizeAnchors(entry.humanNote.replace(/\n+/g, " ").trim()));
-  const cfg = [entry.actor, entry.model !== undefined ? entry.model + (entry.effort !== undefined ? " / " + entry.effort : "") : undefined].filter((x): x is string => x !== undefined && x !== "").join("（") + (entry.model !== undefined ? "）" : "");
+  const specStr = formatModelSpec(entry.model, entry.effort);
+  const cfg = specStr !== undefined ? entry.actor + "（" + specStr + "）" : entry.actor;
   const timing = "Agent 耗时 " + formatDurationMs(entry.agentMs) + " · 测试耗时 " + formatDurationMs(entry.testMs);
   const usage = formatUsageBrief(entry.usageDelta, entry.costUsdDelta, entry.turns);
   L.push("- **执行信息**：" + cfg + " · " + timing + (usage === "" ? "" : " · " + usage));

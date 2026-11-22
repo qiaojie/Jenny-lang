@@ -15,7 +15,7 @@ import { git } from "../preflight.ts";
 import { redact } from "./redact.ts";
 import { lockConflict, orchDir, removeLock, writeLock } from "./store.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, WORK_BRANCH_RE, WorkspaceConflict, normalizeReceipt,
+  AGENT_RECEIPT_SCHEMA, WORK_BRANCH_RE, WorkspaceConflict, normalizeReceipt, resolveModelEffort,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
 
@@ -45,19 +45,20 @@ export interface AgentInvocation {
   readonly args: string[];
 }
 
-/** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串，均透传 --model 与 --effort */
+/** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串，均透传 --model 与 --effort（支持合写自动拆参） */
 export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools">, binOverride?: string): AgentInvocation {
   const schema = JSON.stringify(AGENT_RECEIPT_SCHEMA);
+  const resolved = resolveModelEffort(opts.cli, opts.model, opts.effort);
   if (opts.cli === "agy") {
     const args = ["-p", opts.prompt, "--mode", "auto", "--output-format", "json", "--json-schema", schema];
-    if (opts.model !== undefined && opts.model !== "") args.push("--model", opts.model);
-    if (opts.effort !== undefined && opts.effort !== "") args.push("--effort", opts.effort);
+    if (resolved.model !== undefined && resolved.model !== "") args.push("--model", resolved.model);
+    if (resolved.effort !== undefined && resolved.effort !== "") args.push("--effort", resolved.effort);
     if (opts.sessionId !== undefined) args.push("--conversation", opts.sessionId);
     return { bin: binOverride ?? "agy", args };
   }
   const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS, "--permission-mode", "dontAsk"];
-  if (opts.model !== undefined && opts.model !== "") args.push("--model", opts.model);
-  if (opts.effort !== undefined && opts.effort !== "") args.push("--effort", opts.effort);
+  if (resolved.model !== undefined && resolved.model !== "") args.push("--model", resolved.model);
+  if (resolved.effort !== undefined && resolved.effort !== "") args.push("--effort", resolved.effort);
   if (opts.sessionId !== undefined) args.push("--resume", opts.sessionId);
   return { bin: binOverride ?? "claude", args };
 }

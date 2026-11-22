@@ -218,6 +218,53 @@ export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefault
   return { ...spec.defaults, ...(task.override ?? {}) };
 }
 
+const MODEL_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
+const CLAUDE_SHORT_VER_RE = /^(opus|sonnet|haiku)-(\d+)[.-](\d+)$/i;
+
+/**
+ * 解析模型与推理强度：允许在 batch.json 中直接合写（如 gemini-4-neon-high、opus-high、opus-5.5-high、claude-opus-5-5-high），
+ * 也完全兼容分开写 model + effort。
+ * - agy 原生模型名自带档位后缀（如 gemini-4-neon-high），model 原样透传；显式传入 effort 时再附 --effort。
+ * - claude 原生 CLI 将 --model 与 --effort 拆开：若 model 末尾带 -(low|medium|high|xhigh|max)，自动拆成 base + effort，
+ *   并将 opus-5.5 / sonnet-5.5 规范为 claude-opus-5-5 / claude-sonnet-5-5。
+ */
+export function resolveModelEffort(cli: AgentCli, model?: string, explicitEffort?: string): { model?: string; effort?: string } {
+  const m = model?.trim();
+  const e = explicitEffort?.trim().toLowerCase();
+  const hasM = m !== undefined && m !== "";
+  const hasE = e !== undefined && e !== "";
+  if (cli === "agy") {
+    return { ...(hasM ? { model: m } : {}), ...(hasE ? { effort: e } : {}) };
+  }
+  if (!hasM) return hasE ? { effort: e } : {};
+  const match = MODEL_EFFORT_SUFFIX_RE.exec(m);
+  let base = m;
+  let inferredEffort: string | undefined;
+  if (match !== null) {
+    base = match[1]!;
+    inferredEffort = match[2]!.toLowerCase();
+  }
+  const verMatch = CLAUDE_SHORT_VER_RE.exec(base);
+  if (verMatch !== null) base = "claude-" + verMatch[1]!.toLowerCase() + "-" + verMatch[2]! + "-" + verMatch[3]!;
+  const eff = hasE ? e : inferredEffort;
+  return { model: base, ...(eff === undefined ? {} : { effort: eff }) };
+}
+
+/**
+ * 报告与通知卡片里统一使用合写格式（如 gemini-4-neon-high、opus-high、claude-opus-5-5-high），避免重复后缀或 " / " 拆写。
+ */
+export function formatModelSpec(model?: string, effort?: string): string | undefined {
+  const m = model?.trim();
+  const e = effort?.trim().toLowerCase();
+  const hasM = m !== undefined && m !== "";
+  const hasE = e !== undefined && e !== "";
+  if (!hasM) return hasE ? e : undefined;
+  if (!hasE) return m;
+  const match = MODEL_EFFORT_SUFFIX_RE.exec(m);
+  if (match !== null) return match[2]!.toLowerCase() === e ? m : match[1]! + "-" + e;
+  return m + "-" + e;
+}
+
 // ---------------------------------------------------------------------------
 // 运行态
 // ---------------------------------------------------------------------------
