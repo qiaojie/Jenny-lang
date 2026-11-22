@@ -1,0 +1,2 @@
+fn g<T: Send>(x: T) -> i64 { return 0 }
+fn h() -> i64 { return g(3) }

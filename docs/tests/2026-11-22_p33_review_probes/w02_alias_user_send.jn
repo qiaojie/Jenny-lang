@@ -1,0 +1,6 @@
+trait Rep { fn all(self) -> i64 }
+type RepSend = Rep + Send
+struct C { k: i64 }
+impl Rep for C { fn all(self) -> i64 { return self.k } }
+fn g<T: RepSend>(x: T) -> i64 { return x.all() }
+fn h() -> i64 { return g(C { k: 3 }) }

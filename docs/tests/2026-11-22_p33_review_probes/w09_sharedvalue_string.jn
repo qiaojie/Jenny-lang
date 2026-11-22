@@ -1,0 +1,2 @@
+fn g<T: SharedValue>(x: T) -> i64 { return 0 }
+fn h(s: String) -> i64 { return g(s) }

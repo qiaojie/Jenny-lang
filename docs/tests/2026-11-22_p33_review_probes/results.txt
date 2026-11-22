@@ -158,3 +158,111 @@ fn f(x: dyn Sh) -> i64 { return 0 }
 ```
 
 - 零诊断
+
+---
+
+# 复核补充探针（C.6，约束别名 / 标记满足判定 / 用户超 trait；develop = d938fd42，编译器未变）
+
+## w01_alias_user_eq.jn（exit=0）
+
+```jenny
+trait Rep { fn all(self) -> i64 }
+type RepEq = Rep + Eq
+struct C { k: i64 }
+impl Rep for C { fn all(self) -> i64 { return self.k } }
+fn g<T: RepEq>(x: T) -> i64 { return x.all() }
+fn h() -> i64 { return g(C { k: 3 }) }
+```
+
+- 零诊断
+
+## w02_alias_user_send.jn（exit=1）
+
+```jenny
+trait Rep { fn all(self) -> i64 }
+type RepSend = Rep + Send
+struct C { k: i64 }
+impl Rep for C { fn all(self) -> i64 { return self.k } }
+fn g<T: RepSend>(x: T) -> i64 { return x.all() }
+fn h() -> i64 { return g(C { k: 3 }) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `C` 不满足形参 `T: Send` 约束（来自约束别名 `RepSend = Rep + Send`）
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `C` 不满足形参 `T: Send` 约束（来自约束别名 `RepSend = Rep + Send`）
+
+## w03_send_i64.jn（exit=1）
+
+```jenny
+fn g<T: Send>(x: T) -> i64 { return 0 }
+fn h() -> i64 { return g(3) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `i64` 不满足形参 `T: Send` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `i64` 不满足形参 `T: Send` 约束
+
+## w04_send_struct.jn（exit=1）
+
+```jenny
+struct C { k: i64 }
+fn g<T: Send>(x: T) -> i64 { return 0 }
+fn h() -> i64 { return g(C { k: 3 }) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `C` 不满足形参 `T: Send` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `C` 不满足形参 `T: Send` 约束
+
+## w05_trivialcopy_i64_ctrl.jn（exit=0）
+
+```jenny
+fn g<T: TrivialCopy>(x: T) -> i64 { return 0 }
+fn h() -> i64 { return g(3) }
+```
+
+- 零诊断
+
+## w06_user_super_marker.jn（exit=1）
+
+```jenny
+trait Rep: Send { fn all(self) -> i64 }
+```
+
+- [E0105_JN_PARSE_ERROR] 用户代码不支持超 trait 声明（`trait Rep: Send`）；超 trait 子句仅用于语言内建蓝图（P-31 #18）
+
+## w07_user_super_user.jn（exit=1）
+
+```jenny
+trait A { fn a(self) -> i64 }
+trait Rep: A { fn all(self) -> i64 }
+```
+
+- [E0105_JN_PARSE_ERROR] 用户代码不支持超 trait 声明（`trait Rep: A`）；超 trait 子句仅用于语言内建蓝图（P-31 #18）
+
+## w08_sync_i64.jn（exit=1）
+
+```jenny
+fn g<T: Sync>(x: T) -> i64 { return 0 }
+fn h() -> i64 { return g(3) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `i64` 不满足形参 `T: Sync` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `i64` 不满足形参 `T: Sync` 约束
+
+## w09_sharedvalue_string.jn（exit=1）
+
+```jenny
+fn g<T: SharedValue>(x: T) -> i64 { return 0 }
+fn h(s: String) -> i64 { return g(s) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `String` 不满足形参 `T: SharedValue` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `String` 不满足形参 `T: SharedValue` 约束
+
+## w10_uniquemove_vec.jn（exit=1）
+
+```jenny
+fn g<T: UniqueMove>(own x: T) -> i64 { return 0 }
+fn h(own v: Vec<i64>) -> i64 { return g(own v) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `g` 的泛型实参 `Vec<i64>` 不满足形参 `T: UniqueMove` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `g` 的实参类型 `Vec` 不满足形参 `T: UniqueMove` 约束

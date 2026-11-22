@@ -492,7 +492,7 @@ pub trait Boxable: Owned {}
 | Q4 | 同意 A1；建议按 N1 把“实例化后才出现的 `handle?` / `dyn?`”一并纳入，统一定码 |
 | Q5 | 方向同意 A，口径按 C.3 第 4 条先厘清 |
 | Q6 | 同意 A |
-| Q7 | 倾向 B（理由见 N2）；如果用户在 Q6 选 B，Q7-A 才算自洽 |
+| Q7 | ~~倾向 B~~ → 改推荐 **Q7-B′**（只允许内建自动标记作用户 trait 的超 trait；用户 2026-11-22 同意此推荐方向），见 C.6 第 1 条 |
 | Q8 | 倾向 A（`NonView`）：`borrow U`、锁守卫满足它都不会让人误读，与 `own` / `OwnedHandle` 也不冲突 |
 
 ### C.5 结论
@@ -500,3 +500,51 @@ pub trait Boxable: Owned {}
 - **附录 A 的 2 个 Blocker、4 个 Major 都已关闭**（M2 转为 N2 继续跟踪），方向和分层边界清楚。
 - 新发现 2 个 Major（N1 漏报与说法不符，N2 Q7-A 的隐式约束）和 4 个 Minor，都属于文字、登记和推荐取向的修正，不影响主体设计。
 - 修订后附对账表，验收线逐项核对即可，**不需要再做全面复核**。核对通过后，`G-32` 与 Q1～Q8 一次交用户拍板。
+
+### C.6 复核后补充（与用户讨论后，2026-11-22）
+
+复核后与用户讨论 Q7，又做了一组对照探针（[`results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt) 末尾“复核补充探针”，`w01`～`w10`）。共三件事，修订时与 C.2、C.3 一并处理。
+
+**1. Q7 改推荐 Q7-B′：用户 trait 的超 trait 子句只允许写内建自动标记（用户 2026-11-22 同意此推荐方向，正式拍板随整案）。**
+
+- 为什么需要在声明处约束：`trait Rep { fn all(self) -> Vec<Self> }` 的定义处检查，以及 `<T: Rep>` 调用方拿到的 `Vec<T>`，都需要知道 `Self: Owned`。这条事实只有写在 trait 声明上，签名和默认方法体才都能用，调用方也不用重复写。
+- P-31 #18（附录 C.3）不开放用户超 trait，理由是开放后要连带定下约束传导、循环检测、菱形继承、`dyn` 子转超与虚表布局。超 trait 只限内建标记时：
+  - 标记没有方法，不会有菱形继承的方法冲突；
+  - 标记不进虚表，也不能作 `dyn`（Q5），没有子转超问题；
+  - 用户 trait 不可能出现在 `:` 右侧，不会成环；
+  - 剩下的只有约束传导，是在现有 `Ord: Eq` 闭包机制上加一个来源。
+- 这也正是 #18 预留的“出现 `+` 做不到的需求时再走提案开放”：在 trait 声明处约束 `Self`，是 `+` 做不到的第三种情形。
+- 规则：
+  - `trait Rep: Owned { … }`、`trait Rep: Boxable { … }`（`+` 组合多个标记）合法；
+  - `:` 右侧出现用户 trait、内建协议 trait（`Eq` 等）或约束别名，照旧报 `E0105`（`w07`），#18 对 trait 继承的禁令不变；
+  - `impl Rep for X` 在 `impl` 处检查 `X` 满足全部标记超 trait，不满足报 `E0515`（如 `impl Rep for str`）；
+  - `<T: Rep>` 经约束闭包推出 `T: Owned`；trait 签名与默认方法体内 `Self: Owned` 成立。
+- 子问题：除 `Owned` / `Boxable` 外，`Send` / `Sync` / `TrivialCopy` / `SharedValue` / `UniqueMove` 是否也允许作用户 trait 的超 trait？建议本提案只开 `Owned` / `Boxable`，其余等有需求再议。`Send` 等还取决于第 3 条 `D231` 修复。
+- 触点（补进 §5）：
+  - `compiler/src/syntax/core_decl/index.ts:346`：放宽 `E0105` 判定，只放行 `AUTO_MARKER_TRAITS` 中允许的标记；
+  - `verify/bound_alias.ts`：超 trait 闭包在 `BASE_BUILTIN_INDEX.traitSupertraits` 之外，加上“用户 trait 声明的标记超 trait”这一来源，第 161 行的“唯一读取”注释与 `E40` 守卫（`bound_entry_guard.ts`）同步改口径；
+  - `decl_check` 的 `impl` 检查：对 trait 的标记超 trait 做满足性校验；
+  - 规范：next/00 `TraitDecl` 旁注、next/01 §1.1（第 55 行）与 §1.2 第 77 行“用户代码不开放超 trait”的表述、P-31 附录 C.3 #18（拍板结论里写明“对 #18 加内建标记例外，用户 2026-11-22 同意”）；
+  - 语料：正例（签名与默认体用 `Vec<Self>`、`<T: Rep>` 调用方免写）、反例（`impl Rep for str`、`trait Rep: A`、`trait Rep: Eq`）。
+- 删去 Q7-A。原 Q7-B（放宽 #18）由 Q7-B′ 取代。方案 C（`impl` 处检查、调用方自写 `<T: Rep + Owned>`）作为备选保留在 Q7。
+
+**2. 约束别名作为组合约束的补充写法。**
+
+- 实测：`type RepEq = Rep + Eq` 用作 `<T: RepEq>` 后调用 `x.all()`，零诊断（`w01`）；`type RepSend = Rep + Send` 也能正确展开，诊断标注来源别名（`w02`，失败原因见第 3 条）。
+- 要求：
+  - next/01 §1.1 第 3 条“允许的成员”中，内建标记的列表补上 `Owned` / `Boxable`；
+  - `bound_alias.ts` 读的是 `builtin-sync` 生成的 `AUTO_MARKER_TRAITS`，不需另改，但要补一条语料（如 `type Key = Owned + Eq + Hash`、`type RepOwned = Rep + Owned`）；
+  - `E0515` 的修复提示在缺 `Owned` / `Boxable` 时，点名可加的约束，并提示可用约束别名组合。
+- 定位：采纳 Q7-B′ 后，“trait 声明处约束 `Self`”的主路径是超 trait。约束别名用于减少调用方的组合约束样板（如 `HashMap` 键的 `Owned + Eq + Hash`）。它的局限在 §4 或 §8 写明：别名不能带泛型形参（P-32 #4A），帮不了 trait 默认方法体。
+
+**3. `D231`：`Send` / `Sync` / `SharedValue` / `UniqueMove` 约束现在无法被任何类型满足（已登记台账 [`D231`](../../../ledger/compiler.md)，Major）。**
+
+- 实测：`T: Send` 配 `i64`（`w03`）、配纯标量结构体（`w04`）都报 `E0515`；`T: Sync` 配 `i64`（`w08`）、`T: SharedValue` 配 `String`（`w09`）、`T: UniqueMove` 配 `Vec<i64>`（`w10`）同样报错。对照 `T: TrivialCopy` 配 `i64` 零诊断（`w05`）。
+- 原因：`decl_check/bounds.ts` 的 `satisfiesTrait` 只给 `TrivialCopy` 设了内建分支（第 290 行起），其余自动标记走“查找 `impl`”路径。自动标记禁止手写 `impl`，所以永远不满足。
+- 对 P-33 的影响：
+  - Q1-A（`Send` / `Sync` / `SharedValue: Owned`）在约束闭包层面成立，但调用点会被 `D231` 拦下；
+  - §4 表第 4 行“`fn mk<T: Send>() -> Vec<T>` 零诊断通过”只在定义处成立，任何调用都会失败；
+  - P-33 要在同一个 `satisfiesTrait` 里加 `Owned` / `Boxable` 分支，与 `D231` 是同一个触点。
+- 要求：把 `D231` 列为 P-33 实施单的**同批修复项**（建议），或前置依赖。修法是按 `predicates.ts` 的 `send` / `sync` 与所有权分类判定，不另建平行判定；补正反例语料，覆盖具体类型、类型形参约束闭包、类型集逐候选。§4 表第 4 行和 §5.2 相应改写。
+
+**修订要求汇总：** C.2 的 N1、N2（N2 按本节第 1 条落实为 Q7-B′），C.3 的 4 条 Minor，加上本节第 2、3 条。修订后附对账表，验收线逐项核对，然后把 `G-32` 与 Q1～Q8（Q7 按 B′ 写，附 C 作备选）一次交用户拍板。

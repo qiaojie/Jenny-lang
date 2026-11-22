@@ -1,0 +1,2 @@
+fn g<T: UniqueMove>(own x: T) -> i64 { return 0 }
+fn h(own v: Vec<i64>) -> i64 { return g(own v) }
