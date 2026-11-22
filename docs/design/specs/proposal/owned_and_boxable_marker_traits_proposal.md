@@ -1,6 +1,6 @@
 # `P-33`：内建存储约束标记特征 `Owned` 与 `Boxable`（视图与引用构造器内层定义处检查方案）
 
-> **状态**：**已拍板（2026-11-22，用户“全部按推荐”，见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`），待开实施单**。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E。规范、编译器、内建蓝图与语料随实施单同批切换
+> **状态**：**已拍板并落地**：2026-11-22 用户“全部按推荐”拍板（见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`）；实施单 [`T-20261122-p33-nonview-boxable`](../../../handoff/T-20261122-p33-nonview-boxable.md) 同日独立验收通过（[报告](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md)），合入 `develop`（`7edb4a47`），`D125`、`D128`、`D231`、`G-32` 已关闭，`D127`、`D232` 继续开放。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E → 拍板见附录 F。
 > **提案编号**：`P-33`（A 级语言变更，按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 走完整流程）
 > **作者**：`agy-code`（2026-11-22 `/grill-me` 批前对齐后起草，同日按附录 A 修订至 `v2`、按附录 C / C.6 修订至 `v3`）
 > **实测基线**：`develop` = `16ab9c22` / `a6591e58`；14 个起草探针存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，25 个评审与复核补充探针（`r01`–`r12`、`v01`–`v04`、`w01`–`w10`）存档于 [`docs/tests/2026-11-22_p33_review_probes/`](../../../tests/2026-11-22_p33_review_probes/results.txt)
