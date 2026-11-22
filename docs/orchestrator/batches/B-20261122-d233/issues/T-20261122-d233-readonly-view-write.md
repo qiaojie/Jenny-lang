@@ -12,3 +12,8 @@
 - 发现于：IMPLEMENTING，2026-11-22 22:29:27 +09:00
 - 现象：agy 调用超时（2400 秒）：阶段 IMPLEMENTING 里 agy 超过 2400 秒未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。
 
+## P3：运行异常
+
+- 发现于：IMPLEMENTING，2026-11-22 22:32:01 +09:00
+- 现象：实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonly-view-write 上没有新提交。
+
