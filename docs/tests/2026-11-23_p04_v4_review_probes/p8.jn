@@ -1,0 +1,2 @@
+struct Boxed { pub back: gc? Node }
+struct Node { pub h: handle(own) Boxed }

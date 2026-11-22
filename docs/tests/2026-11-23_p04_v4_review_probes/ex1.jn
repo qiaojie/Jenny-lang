@@ -1,0 +1,13 @@
+pub struct Controller {
+    pub on_event: gc? fn() -> void,
+}
+
+pub fn bind_leaky(c: gc Controller) -> void {
+    // ⚠️ 编译期警告 W_GC_POTENTIAL_STRONG_CYCLE（级别 1）：
+    // 闭包 `gc fn() -> void` 强捕获了 `c: gc Controller`，与 `Controller.on_event` 构成潜在强引用环：
+    //   Controller --(on_event: gc?)--> gc fn() -> void --(capture c: gc)--> Controller
+    // 建议：改为 `val weak_c: gc(weak) Controller = c.weak()` 再以 `new gc fn[weak_c]() { ... }` 捕获。
+    c.on_event = new gc fn[c]() -> void {
+        return
+    }
+}

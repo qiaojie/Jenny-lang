@@ -1,0 +1,3 @@
+[package]
+name = "p2"
+gc_policy = "rc_only"

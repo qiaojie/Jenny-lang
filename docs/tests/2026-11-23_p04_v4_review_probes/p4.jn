@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  gc.debug_check_cycles()
+  return 0
+}

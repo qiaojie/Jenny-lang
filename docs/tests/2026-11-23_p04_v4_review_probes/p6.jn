@@ -1,0 +1,2 @@
+@safe("x")
+pub struct Node { a: i64 }

@@ -1,0 +1,17 @@
+pub struct Boxed {
+    pub back: gc? Node,                // 强托管边：Boxed --(gc)--> Node
+}
+
+pub struct Node {
+    pub owned: handle(own)? Boxed,     // 强拥有穿透边：Node --(own: handle(own))--> Boxed
+}
+
+pub fn make_cross_domain_cycle() -> void ! HandleError {
+    // ⚠️ 编译期警告 W_GC_POTENTIAL_STRONG_CYCLE（级别 1）：
+    //   Node --(owned: handle(own)?)--> Boxed --(back: gc?)--> Node
+    // 建议：将 `Boxed.back` 改为 `gc(weak)? Node`，或将 `Node.owned` 改为弱柄 `handle Boxed`（主柄留在外部容器）。
+    val n: gc Node = new gc Node { owned: null }
+    val h: handle(own) Boxed = new handle Boxed { back: n }
+    n.owned = own h
+} // 函数退出：局部 `n` 离开，但句柄表中的 `Boxed` 仍持有 `n` 的强引用（n.rc == 1），
+  // 而 `Boxed` 的主柄 `h` 藏在 `n.owned` 中，唯有 `n` 析构才会释放 `h` —— 双方互锁！
