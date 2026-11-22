@@ -286,6 +286,29 @@ export interface WatchdogCardOpts {
   logPath: string;
 }
 
+export interface TimeoutWarningCardOpts {
+  batchId: string;
+  taskId: string;
+  stageLabel: string;
+  agentSummary: string;
+  elapsedText: string;
+  graceText: string;
+  pid?: number;
+  planPath: string;
+}
+
+/** 超时预警 🟠 卡片：先通知用户并进入宽限期，用户可主动立即熔断或延长，宽限期满无操作再自动熔断 */
+export function renderTimeoutWarningCard(o: TimeoutWarningCardOpts): LarkCard {
+  const lines = [
+    "**当前状态**：" + o.agentSummary + " 已持续运行 **" + o.elapsedText + "**，达到超时阈值（进程仍在继续运行，暂未熔断" + (o.pid === undefined ? "" : "，PID " + o.pid) + "）。",
+    "**立即熔断**：`node tools/orchestrator.ts timeout " + o.taskId + " --kill`（立即终止子进程并转人工决策，保留现场）",
+    "**继续延长**：`node tools/orchestrator.ts timeout " + o.taskId + " --extend 1800`（再宽限 30 分钟；或改其他秒数）",
+    "**自动兜底**：若超过 **" + o.graceText + "** 未操作且进程仍未自行完成，编排器将自动终止并熔断。",
+    "**实时进度**：" + o.planPath,
+  ];
+  return card("【运行超时预警 / 🟠】" + o.taskId + " · " + o.stageLabel, "orange", [md(lines.join("\n"))]);
+}
+
 /** 看门狗 / 崩溃 🔴 报警卡 */
 export function renderWatchdogCard(o: WatchdogCardOpts): LarkCard {
   const lines = [

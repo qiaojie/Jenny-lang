@@ -13,10 +13,10 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { git } from "../preflight.ts";
 import { redact } from "./redact.ts";
-import { lockConflict, orchDir, removeLock, writeLock } from "./store.ts";
+import { clearTimeoutAction, consumeTimeoutAction, lockConflict, orchDir, removeLock, writeLock } from "./store.ts";
 import {
   AGENT_RECEIPT_SCHEMA, WORK_BRANCH_RE, WorkspaceConflict, normalizeReceipt, resolveModelEffort,
-  type AgentCli, type AgentReceipt, type AgentTelemetry, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type TokenUsage, type WorkerRunner,
+  type AgentCli, type AgentReceipt, type AgentTelemetry, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type TimeoutControlAction, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
 
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
@@ -186,34 +186,84 @@ interface Captured {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  timedOutByUser?: boolean;
 }
 
-function capture(bin: string, args: readonly string[], o: { cwd: string; env?: NodeJS.ProcessEnv; timeoutSec: number }): Promise<Captured> {
+interface CaptureOpts {
+  cwd: string;
+  env?: NodeJS.ProcessEnv;
+  timeoutSec: number;
+  graceSec?: number;
+  onSoftTimeout?: (info: { elapsedSec: number; graceSec: number; pid?: number }) => void | Promise<void>;
+  pollTimeoutAction?: () => TimeoutControlAction | null;
+  pollMs?: number;
+}
+
+function capture(bin: string, args: readonly string[], o: CaptureOpts): Promise<Captured> {
   return new Promise((resolve) => {
+    const startedMs = Date.now();
     const child = spawn(bin, args, { cwd: o.cwd, env: o.env ?? process.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let timedOutByUser = false;
     let done = false;
+    let pollTimer: NodeJS.Timeout | null = null;
+    const graceSec = o.graceSec ?? 0;
+    const pollMs = Math.max(20, o.pollMs ?? 2000);
     const killGroup = (sig: NodeJS.Signals): void => { try { if (child.pid !== undefined) process.kill(-child.pid, sig); } catch { try { child.kill(sig); } catch { /* 已退出 */ } } };
-    const timer = setTimeout(() => {
+    const terminate = (byUser: boolean): void => {
+      if (done || timedOut) return;
       timedOut = true;
+      timedOutByUser = byUser;
+      if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
       killGroup("SIGTERM");
       setTimeout(() => killGroup("SIGKILL"), 3000).unref();
-    }, Math.max(1, o.timeoutSec) * 1000);
+    };
+    const softTimer = setTimeout(() => {
+      if (done) return;
+      if (graceSec <= 0) {
+        terminate(false);
+        return;
+      }
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedMs) / 1000));
+      try {
+        const ret = o.onSoftTimeout?.({ elapsedSec, graceSec, ...(child.pid === undefined ? {} : { pid: child.pid }) });
+        if (ret !== undefined && typeof (ret as Promise<void>).catch === "function") (ret as Promise<void>).catch(() => { /* 通知失败不阻断 */ });
+      } catch { /* 忽略通知回调异常 */ }
+      let hardDeadlineMs = Date.now() + graceSec * 1000;
+      pollTimer = setInterval(() => {
+        if (done || timedOut) return;
+        const act = o.pollTimeoutAction?.() ?? null;
+        if (act !== null) {
+          if (act.action === "kill") { terminate(true); return; }
+          if (act.action === "extend") {
+            const addSec = act.extendSec !== undefined && act.extendSec > 0 ? act.extendSec : graceSec;
+            hardDeadlineMs = Date.now() + addSec * 1000;
+            return;
+          }
+        }
+        if (Date.now() >= hardDeadlineMs) terminate(false);
+      }, pollMs);
+      pollTimer.unref();
+    }, Math.max(0.05, o.timeoutSec) * 1000);
+    const cleanup = (): void => {
+      clearTimeout(softTimer);
+      if (pollTimer !== null) { clearInterval(pollTimer); pollTimer = null; }
+    };
     child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
     child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
     child.on("error", (e) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: stderr + String(e), timedOut });
+      cleanup();
+      resolve({ code: -1, stdout, stderr: stderr + String(e), timedOut, ...(timedOutByUser ? { timedOutByUser } : {}) });
     });
     child.on("close", (code) => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
-      resolve({ code: timedOut ? 124 : (code ?? -1), stdout, stderr, timedOut });
+      cleanup();
+      resolve({ code: timedOut ? 124 : (code ?? -1), stdout, stderr, timedOut, ...(timedOutByUser ? { timedOutByUser } : {}) });
     });
   });
 }
@@ -322,7 +372,16 @@ export class LocalRunner implements WorkerRunner {
       return { code: 127, rawLogPath, error: "找不到命令 " + opts.cli + "（PATH 与 ~/.local/bin 里都没有）" };
     }
     const inv = buildAgentInvocation(opts, bin);
-    const r = await capture(inv.bin, inv.args, { cwd: opts.cwd, env: this.env, timeoutSec: opts.timeoutSec });
+    if (tag?.taskId !== undefined) clearTimeoutAction(this.repoRoot, tag.taskId);
+    const pollFn = opts.pollTimeoutAction ?? (tag?.taskId !== undefined ? () => consumeTimeoutAction(this.repoRoot, tag.taskId) : undefined);
+    const r = await capture(inv.bin, inv.args, {
+      cwd: opts.cwd, env: this.env, timeoutSec: opts.timeoutSec,
+      ...(opts.timeoutGraceSec === undefined ? {} : { graceSec: opts.timeoutGraceSec }),
+      ...(opts.onSoftTimeout === undefined ? {} : { onSoftTimeout: opts.onSoftTimeout }),
+      ...(pollFn === undefined ? {} : { pollTimeoutAction: pollFn }),
+      ...(opts.timeoutPollMs === undefined ? {} : { pollMs: opts.timeoutPollMs }),
+    });
+    if (tag?.taskId !== undefined) clearTimeoutAction(this.repoRoot, tag.taskId);
     writeFileSync(rawLogPath, redact(r.stdout));
     writeFileSync(base + ".stderr.log", redact(r.stderr));
     const parsed = parseAgentOutput(r.stdout, opts.cli);
@@ -331,7 +390,14 @@ export class LocalRunner implements WorkerRunner {
     if (parsed.sessionId !== undefined) res.sessionId = parsed.sessionId;
     else if (opts.sessionId !== undefined) res.sessionId = opts.sessionId;
     if (parsed.telemetry !== undefined) res.telemetry = parsed.telemetry;
-    if (r.timedOut) { res.timedOut = true; res.error = "超过 " + opts.timeoutSec + " 秒被终止；worktree、日志与会话已保留"; return res; }
+    if (r.timedOut) {
+      res.timedOut = true;
+      if (r.timedOutByUser === true) res.timedOutByUser = true;
+      res.error = r.timedOutByUser === true
+        ? "用户指令立即熔断；worktree、日志与会话已保留"
+        : "超过 " + opts.timeoutSec + " 秒" + ((opts.timeoutGraceSec ?? 0) > 0 ? "（含宽限期 " + opts.timeoutGraceSec + " 秒无操作）" : "") + "被终止；worktree、日志与会话已保留";
+      return res;
+    }
     if (parsed.receipt !== undefined) res.receipt = parsed.receipt;
     else res.error = r.code !== 0 ? "进程退出码 " + r.code + "；" + parsed.errors.join("；") : "回执无效：" + parsed.errors.join("；");
     return res;

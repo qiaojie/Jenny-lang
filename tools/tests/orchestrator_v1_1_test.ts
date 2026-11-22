@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { main as cli } from "../orchestrator.ts";
@@ -23,7 +23,7 @@ import {
   type RuntimeRecord,
 } from "../orchestrator/daemon.ts";
 import {
-  MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderWatchdogCard, sanitizeLarkMd,
+  MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderTimeoutWarningCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
 import { CLAUDE_READONLY_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
@@ -979,6 +979,156 @@ async function case10(): Promise<void> {
     st3 + "\n--- plan ---\n" + planWt.slice(-1000));
 }
 
+// ---------------------------------------------------------------------------
+// 11. 超时后续跑防二次熔断（stageStartHead）+ 软超时预警宽限期（自愈 / --kill / --extend / 自动熔断）
+// ---------------------------------------------------------------------------
+
+async function case11(): Promise<void> {
+  console.log("\n[11] 超时后续跑防二次熔断（stageStartHead）与软超时预警宽限期（--kill / --extend / 自动兜底）");
+
+  // 11a. 超时前已提交真实代码，续跑后无新改动直接回 PASS → 识别阶段内已有提交，直接进 PREFLIGHT（不二次熔断）
+  const repo = join(tmp, "c11_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, "docs/handoff/T-20261122-to.md", "# T-20261122-to：防二次熔断测试\n");
+  put(repo, "docs/orchestrator/batches/B-20261122-to/batch.json", JSON.stringify({
+    batch_id: "B-20261122-to", base_branch: "develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60, timeout_grace_sec: 1800 },
+    tasks: [{ id: "T-20261122-to", title: "防二次熔断测试", handoff_path: "docs/handoff/T-20261122-to.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261122-to/plan.md", [
+    "# 批次 B-20261122-to", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261122-to | 防二次熔断测试 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  const wt = join(tmp, "c11_wt");
+
+  let implCall = 0;
+  const runner11a = {
+    name: "mock-c11a",
+    async prepareWorkspace(taskId: string) {
+      if (!existsSync(wt)) G(repo, ["worktree", "add", "-q", "-b", "orch/" + taskId, wt, "develop"]);
+      return { worktreePath: wt, branch: "orch/" + taskId, reused: false };
+    },
+    async runCommand() { return { code: 0, stdout: "", stderr: "" }; },
+    async runAgent(): Promise<RunAgentResult> {
+      implCall++;
+      if (implCall === 1) {
+        // 第 1 轮：超时前已把真实改动提交进分支
+        put(wt, "compiler/src/fix.ts", "export const fixed = true;\n");
+        commitIn(wt, "agy-code", "T-20261122-to", "fix: 完成主体改动");
+        return { code: 124, sessionId: "s-c11", rawLogPath: "c11_1.log", timedOut: true };
+      }
+      // 第 2 轮续跑：工作树干净、未再新建提交，直接回 PASS
+      return {
+        code: 0, sessionId: "s-c11", rawLogPath: "c11_2.log",
+        receipt: { verdict: "PASS", commit: null, summary: "上一轮已提交全部改动并自检通过", human_note: "改动已在上轮提交完毕。", unexpected_notes: [] },
+      };
+    },
+    async exportArchive() { return wt; },
+    async pushWorkBranch() {},
+    async cleanupWorkspace() {},
+  };
+  const ctx11a = createContext({ root: repo, batchId: "B-20261122-to", runner: runner11a, notifier: new MemoryNotifier(), worktreesRoot: join(tmp, "c11_wts"), opts: { skipFetch: true } });
+  await runBatch(ctx11a);
+  expect("第 1 轮超时暂停在 BLOCKED_HUMAN，且已保存 stageStartHead",
+    ctx11a.state.tasks["T-20261122-to"]!.state === "BLOCKED_HUMAN" &&
+    ctx11a.state.tasks["T-20261122-to"]!.stageStartHead !== undefined);
+  // 模拟用户拍板续跑并提交一条 [human] docs(orchestrator): 决策提交
+  put(wt, "docs/orchestrator/batches/B-20261122-to/decisions/T-20261122-to_Q1.md", "# Q1\n");
+  commitIn(wt, "human", "T-20261122-to", "docs(orchestrator): 决策 Q1 拍板（选 A）");
+  ctx11a.state.tasks["T-20261122-to"]!.state = "IMPLEMENTING";
+  ctx11a.state.tasks["T-20261122-to"]!.block = null;
+  const ctx11aResume = createContext({ root: repo, batchId: "B-20261122-to", runner: runner11a, notifier: new MemoryNotifier(), worktreesRoot: join(tmp, "c11_wts"), opts: { skipFetch: true, maxTransitions: 1 } });
+  ctx11aResume.state.tasks["T-20261122-to"] = ctx11a.state.tasks["T-20261122-to"]!;
+  await runBatch(ctx11aResume);
+  expect("超时后续跑不再二次熔断：识别阶段内已有真实提交并直接进入 PREFLIGHT",
+    ctx11aResume.state.tasks["T-20261122-to"]!.state === "PREFLIGHT",
+    JSON.stringify(ctx11aResume.state.tasks["T-20261122-to"]!.state) + " / " + JSON.stringify(ctx11aResume.state.tasks["T-20261122-to"]!.block));
+
+  // 11b～11e. LocalRunner 软超时宽限期实测（fake agy CLI）
+  const binDir = join(tmp, "c11_bin");
+  mkdirSync(binDir, { recursive: true });
+  const fakeAgy = join(binDir, "agy");
+  writeFileSync(fakeAgy, [
+    "#!/usr/bin/env node",
+    "const ms = Number(process.env.FAKE_SLEEP_MS || '500');",
+    "setTimeout(() => {",
+    '  console.log(JSON.stringify({ session_id: "s-soft", verdict: "PASS", commit: null, summary: "done", human_note: "完成。", unexpected_notes: [] }));',
+    "}, ms);",
+  ].join("\n"));
+  chmodSync(fakeAgy, 0o755);
+
+  const mkLocal = (sleepMs: number): LocalRunner => new LocalRunner({
+    repoRoot: repo,
+    env: { ...process.env, PATH: binDir + ":" + (process.env["PATH"] ?? ""), FAKE_SLEEP_MS: String(sleepMs) },
+  });
+
+  // 11b. 宽限期内进程自行完成 → 发过一次软超时预警，但不熔断、正常返回 PASS
+  let warned1 = 0;
+  const rSelf = await mkLocal(500).runAgent({
+    cli: "agy", cwd: repo, prompt: "p", schemaPath: "s.json",
+    timeoutSec: 0.15, timeoutGraceSec: 3, timeoutPollMs: 30,
+    onSoftTimeout: () => { warned1++; },
+    tag: { batchId: "B-20261122-to", taskId: "T-20261122-to", stage: "IMPLEMENTING" },
+  });
+  expect("软超时后宽限期内任务自行完成：触发 1 次预警且不熔断，正常返回 PASS",
+    warned1 === 1 && rSelf.timedOut !== true && rSelf.receipt?.verdict === "PASS",
+    JSON.stringify({ warned1, rSelf }));
+
+  // 11c. 宽限期内用户执行 timeout --kill → 立即终止并标记 timedOutByUser = true
+  const tKill0 = Date.now();
+  const rKill = await mkLocal(10_000).runAgent({
+    cli: "agy", cwd: repo, prompt: "p", schemaPath: "s.json",
+    timeoutSec: 0.15, timeoutGraceSec: 10, timeoutPollMs: 30,
+    onSoftTimeout: async () => { await cli(["timeout", "T-20261122-to", "--kill"], { cwd: repo, out: () => {} }); },
+    tag: { batchId: "B-20261122-to", taskId: "T-20261122-to", stage: "IMPLEMENTING" },
+  });
+  expect("宽限期内执行 timeout --kill → 立即终止并标记 timedOutByUser = true（耗时远小于 10 秒）",
+    rKill.timedOut === true && rKill.timedOutByUser === true && Date.now() - tKill0 < 5000,
+    JSON.stringify({ elapsed: Date.now() - tKill0, rKill }));
+
+  // 11d. 宽限期内用户执行 timeout --extend 3 → 延长宽限期，进程顺利完成
+  const rExt = await mkLocal(800).runAgent({
+    cli: "agy", cwd: repo, prompt: "p", schemaPath: "s.json",
+    timeoutSec: 0.15, timeoutGraceSec: 0.3, timeoutPollMs: 30,
+    onSoftTimeout: async () => { await cli(["timeout", "T-20261122-to", "--extend", "3"], { cwd: repo, out: () => {} }); },
+    tag: { batchId: "B-20261122-to", taskId: "T-20261122-to", stage: "IMPLEMENTING" },
+  });
+  expect("宽限期内执行 timeout --extend → 成功延后截止时间，任务正常完成 PASS",
+    rExt.timedOut !== true && rExt.receipt?.verdict === "PASS",
+    JSON.stringify(rExt));
+
+  // 11e. 宽限期满无人操作 → 自动终止熔断（timedOut = true, timedOutByUser !== true）
+  let warnedAuto = 0;
+  const rAuto = await mkLocal(10_000).runAgent({
+    cli: "agy", cwd: repo, prompt: "p", schemaPath: "s.json",
+    timeoutSec: 0.15, timeoutGraceSec: 0.35, timeoutPollMs: 30,
+    onSoftTimeout: () => { warnedAuto++; },
+    tag: { batchId: "B-20261122-to", taskId: "T-20261122-to", stage: "IMPLEMENTING" },
+  });
+  expect("宽限期满无人工操作 → 先发预警，宽限到期后自动终止熔断（timedOut = true, 非人工触发）",
+    warnedAuto === 1 && rAuto.timedOut === true && rAuto.timedOutByUser !== true,
+    JSON.stringify({ warnedAuto, rAuto }));
+
+  // 11f. 🟠 超时预警卡片包含 --kill、--extend 与宽限时长
+  const warnCard = renderTimeoutWarningCard({
+    batchId: "B-20261122-to", taskId: "T-20261122-to", stageLabel: "编码与自检",
+    agentSummary: "agy-code（gemini-4-neon-high）", elapsedText: "40m", graceText: "30m",
+    pid: 9999, planPath: "docs/orchestrator/batches/B-20261122-to/plan.md",
+  });
+  const wtTxt = cardText(warnCard);
+  expect("超时预警卡片为橙色且包含 --kill / --extend / 30m 自动兜底提示",
+    wtTxt.includes("orange") && wtTxt.includes("【运行超时预警 / 🟠】") && wtTxt.includes("timeout T-20261122-to --kill") && wtTxt.includes("timeout T-20261122-to --extend 1800") && wtTxt.includes("30m"),
+    wtTxt);
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -991,6 +1141,7 @@ async function main(): Promise<void> {
   case8();
   await case9();
   await case10();
+  await case11();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

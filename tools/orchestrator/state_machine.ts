@@ -19,12 +19,12 @@ import { git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
-import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard } from "./notifier_lark.ts";
+import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import { CLAUDE_READONLY_TOOLS } from "./runner_local.ts";
 import {
-  RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
+  DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
@@ -248,7 +248,7 @@ function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: stri
   if (ctx.opts.maxTransitions !== undefined && ctx.transitions >= ctx.opts.maxTransitions) throw new StopSignal();
 }
 
-async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog", payload: LarkCard, agentId: string): Promise<void> {
+async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog" | "timeout_warn", payload: LarkCard, agentId: string): Promise<void> {
   const r = await ctx.notifier.send({ agentId, kind, taskId: t.id, payload });
   if (!r.ok) { log(ctx, "Lark 卡片未送达：" + (r.error ?? "未知原因")); addIssue(ctx, t, "通知失败", r.error ?? "未知原因"); save(ctx, t); }
 }
@@ -391,8 +391,25 @@ async function callAgent(
     }), incomingAgent);
   }
   const t0 = nowOf(ctx).getTime();
+  const graceSec = d.timeout_grace_sec ?? DEFAULT_TIMEOUT_GRACE_SEC;
+  const modelStrForWarn = formatModelSpec(o.model, o.effort);
+  const agentSummaryForWarn = modelStrForWarn === undefined ? incomingAgent : incomingAgent + "（" + modelStrForWarn + "）";
   const res = await ctx.runner.runAgent({
     cli: o.cli, cwd: o.cwd, prompt: o.prompt, schemaPath, timeoutSec: o.timeoutSec,
+    timeoutGraceSec: graceSec,
+    onSoftTimeout: async ({ elapsedSec, graceSec: gSec, pid }) => {
+      log(ctx, t.id + "：" + incomingAgent + " 已运行 " + formatDurationMs(elapsedSec * 1000) + " 达到超时阈值，已发超时预警卡并宽限 " + formatDurationMs(gSec * 1000) + " 等你决定是否熔断");
+      await notify(ctx, t, "timeout_warn", renderTimeoutWarningCard({
+        batchId: ctx.spec.batch_id,
+        taskId: t.id,
+        stageLabel: handoverStageLabel(t),
+        agentSummary: agentSummaryForWarn,
+        elapsedText: formatDurationMs(elapsedSec * 1000),
+        graceText: formatDurationMs(gSec * 1000),
+        ...(pid === undefined ? {} : { pid }),
+        planPath: livePlanPath(ctx.spec.batch_id, [t]),
+      }), incomingAgent);
+    },
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(o.model === undefined ? {} : { model: o.model }),
     ...(o.effort === undefined ? {} : { effort: o.effort }),
@@ -408,25 +425,35 @@ async function callAgent(
   const modelUsed = delta.model !== undefined ? delta.model : o.model;
   const effortUsed = resolved.effort;
   if (res.timedOut === true) {
+    const byUser = res.timedOutByUser === true;
+    const graceNote = !byUser && graceSec > 0 ? "（含宽限 " + formatDurationMs(graceSec * 1000) + " 无操作）" : "";
     addStepLog(t, {
-      at: iso(ctx), stage: t.state, title: STAGE_LABEL[t.state] + "（超时）", actor: incomingAgent,
+      at: iso(ctx), stage: t.state, title: STAGE_LABEL[t.state] + (byUser ? "（人工熔断）" : "（超时）"), actor: incomingAgent,
       ...(modelUsed === undefined ? {} : { model: modelUsed }),
       ...(effortUsed === undefined ? {} : { effort: effortUsed }),
-      agentMs, testMs: 0, humanNote: o.cli + " 超过 " + o.timeoutSec + " 秒未返回，已保留现场等待决策。", links: [],
+      agentMs, testMs: 0,
+      humanNote: byUser
+        ? "收到你的 timeout --kill 指令，已终止 " + o.cli + " 并保留现场。"
+        : o.cli + " 超过 " + o.timeoutSec + " 秒" + graceNote + "仍未返回，已自动终止并保留现场等待决策。",
+      links: [],
       ...(delta.usageDelta === undefined ? {} : { usageDelta: delta.usageDelta }),
       ...(delta.turns === undefined ? {} : { turns: delta.turns }),
       ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
     });
     await blockSafe(ctx, t, {
-      gate: "RUNTIME_ERROR", title: o.cli + " 调用超时（" + o.timeoutSec + " 秒）", resume: o.resume,
-      background: "阶段 " + t.state + " 里 " + o.cli + " 超过 " + o.timeoutSec + " 秒未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。",
-      evidence: "日志：" + res.rawLogPath + "；sessionId：" + (res.sessionId ?? "（未取到）") + "；超时可按单放宽（TaskSpec.override.impl_timeout_sec）。",
+      gate: "RUNTIME_ERROR",
+      title: byUser ? o.cli + " 已按人工指令熔断" : o.cli + " 调用超时（" + o.timeoutSec + " 秒" + graceNote + "）",
+      resume: o.resume,
+      background: byUser
+        ? "阶段 " + t.state + " 里你执行了 timeout --kill，已立即终止 " + o.cli + " 子进程。worktree、原始日志与会话都已保留。"
+        : "阶段 " + t.state + " 里 " + o.cli + " 超过 " + o.timeoutSec + " 秒" + graceNote + "仍未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。",
+      evidence: "日志：" + res.rawLogPath + "；sessionId：" + (res.sessionId ?? "（未取到）") + "；超时可按单放宽（TaskSpec.override.impl_timeout_sec / timeout_grace_sec）。",
       options: [
         { key: "A", label: "A（推荐）：用原 sessionId 续跑（retry）", pros_cons: "不丢上下文，从保留的现场继续；如体量确实大，先放宽该任务的 impl_timeout_sec。", action: "resume" },
         { key: "B", label: "B：人工接管该 worktree 后再 retry", pros_cons: "你先 cd 进 worktree 看现场；处理完 retry 续跑。", action: "hold" },
         { key: "C", label: "C：终止本单", pros_cons: "任务置为终止，现场保留。", action: "abort" },
       ],
-      note: o.cli + " 超时，现场保留",
+      note: byUser ? o.cli + " 人工熔断，现场保留" : o.cli + " 超时，现场保留",
     });
     return null;
   }
@@ -459,20 +486,48 @@ async function callAgent(
   };
 }
 
-/** 实施线声称完成时必须真的有新提交：不盲信回执 */
-async function requireNewCommit(ctx: OrchContext, t: TaskRunState, before: string, resume: TaskState, onMissing?: () => void): Promise<string | null> {
-  const after = headOf(wtOf(t));
-  if (after === before) {
-    onMissing?.();
-    await blockSafe(ctx, t, {
-      gate: "RUNTIME_ERROR", title: "实施线声称完成，但没有产生新提交", resume,
-      background: "阶段 " + t.state + " 里 " + defaultsOf(ctx, t.id).impl_agent_id + " 返回了回执，但 " + t.branch + " 上没有新提交。",
-      evidence: "HEAD 仍为 " + shortOf(after) + "；工作树改动：" + (git(wtOf(t), ["status", "--porcelain"]).out.trim() || "无"),
-      note: "回执与 git 事实不符",
-    });
-    return null;
+const ORCH_SYNC_SUBJ_RE = /^\[[^\]]+\]\s+docs\(orchestrator\):/;
+
+/** 记录进入当前实施阶段时的首次基线 HEAD（同一阶段因超时/决策续跑时不覆盖） */
+function ensureStageStartHead(ctx: OrchContext, t: TaskRunState, wt: string): void {
+  if (t.stageStartStage !== t.state || t.stageStartHead === undefined) {
+    t.stageStartHead = headOf(wt);
+    t.stageStartStage = t.state;
+    save(ctx, t);
   }
-  return shortOf(after);
+}
+
+function clearStageStartHead(t: TaskRunState): void {
+  delete t.stageStartHead;
+  delete t.stageStartStage;
+}
+
+/** 实施线声称完成时必须真的有新提交：不盲信回执；若同一阶段上一轮（如超时前）已提交真实产出且工作树干净，不误触发二次熔断 */
+async function requireNewCommit(ctx: OrchContext, t: TaskRunState, before: string, resume: TaskState, onMissing?: () => void): Promise<string | null> {
+  const wt = wtOf(t);
+  const after = headOf(wt);
+  if (after !== before) return shortOf(after);
+  if (t.stageStartHead !== undefined && t.stageStartStage === t.state && t.stageStartHead !== after) {
+    const dirty = git(wt, ["status", "--porcelain"]).out.trim();
+    if (dirty === "") {
+      const logOut = git(wt, ["log", "--no-merges", "--format=%H%x1d%s", t.stageStartHead + ".." + after]).out.trim();
+      for (const line of logOut.split("\n")) {
+        const idx = line.indexOf("\x1d");
+        if (idx < 0) continue;
+        const sha = line.slice(0, idx).trim();
+        const subj = line.slice(idx + 1).trim();
+        if (sha !== "" && !ORCH_SYNC_SUBJ_RE.test(subj)) return shortOf(sha);
+      }
+    }
+  }
+  onMissing?.();
+  await blockSafe(ctx, t, {
+    gate: "RUNTIME_ERROR", title: "实施线声称完成，但没有产生新提交", resume,
+    background: "阶段 " + t.state + " 里 " + defaultsOf(ctx, t.id).impl_agent_id + " 返回了回执，但 " + t.branch + " 上没有新提交。",
+    evidence: "HEAD 仍为 " + shortOf(after) + "；工作树改动：" + (git(wt, ["status", "--porcelain"]).out.trim() || "无"),
+    note: "回执与 git 事实不符",
+  });
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -699,6 +754,7 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
 
 async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
+  ensureStageStartHead(ctx, t, wtOf(t));
   const before = headOf(wtOf(t));
   const notes = t.pendingNotes;
   const call = await callAgent(ctx, t, {
@@ -730,6 +786,7 @@ async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const sha = await requireNewCommit(ctx, t, before, "STEP0_IMPL", () => recordStep0Impl("（无新提交）"));
   if (sha === null) return "stop";
   t.pendingNotes = [];
+  clearStageStartHead(t);
   recordStep0Impl(undefined, sha);
   markStep(ctx, t, "step0_impl", { commit: sha, note: r.summary });
   const pe = await tryPush(ctx, t);
@@ -805,6 +862,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
 
 async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
+  ensureStageStartHead(ctx, t, wtOf(t));
   const before = headOf(wtOf(t));
   const notes = [...t.pendingNotes];
   const call = await callAgent(ctx, t, {
@@ -844,6 +902,7 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   const sha = await requireNewCommit(ctx, t, before, "IMPLEMENTING", () => recordImpl("（无新提交）"));
   if (sha === null) return "stop";
   t.pendingNotes = [];
+  clearStageStartHead(t);
   for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
   recordImpl(undefined, sha);
   markStep(ctx, t, "impl", { commit: sha, note: r.summary });
@@ -905,6 +964,7 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
 }
 
 async function handleRework(ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string, o: { conclusionWord: string; ensure: { before: number } }): Promise<StepOutcome> {
+  clearStageStartHead(t);
   const d = defaultsOf(ctx, t.id);
   const hp = taskSpec(ctx, t.id).handoff_path;
   const appended = ensureConclusion(ctx, t, hp, o.ensure.before, { word: o.conclusionWord, basis: why + "：" + items.join("；") });

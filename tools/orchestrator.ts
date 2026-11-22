@@ -39,8 +39,8 @@ import {
   abortTask, applyDecision, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
   type OrchOptions,
 } from "./orchestrator/state_machine.ts";
-import { Store, batchDir, loadBatch, validateBatchDir } from "./orchestrator/store.ts";
-import type { Notifier, WorkerRunner } from "./orchestrator/types.ts";
+import { Store, batchDir, loadBatch, validateBatchDir, writeTimeoutAction } from "./orchestrator/store.ts";
+import { DEFAULT_TIMEOUT_GRACE_SEC, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
 
 export interface CliDeps {
   /** 工作目录（默认 process.cwd()） */
@@ -63,6 +63,7 @@ const USAGE = [
   '  decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--fg] [--batch <batch-id>]',
   "  retry <task-id> [--no-run] [--fg] [--batch <batch-id>]",
   '  abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]',
+  "  timeout <task-id> (--kill | --extend [1800])",
   "  watch [--stale-sec 900]",
   "",
   "看门狗 crontab 示例（每 5 分钟巡检一次）：",
@@ -80,11 +81,15 @@ function parseArgs(argv: readonly string[]): Parsed | string {
   if (cmd === undefined) return USAGE;
   const pos: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec"]);
-  const bool = new Set(["--no-run", "--cleanup", "--fg", "--all"]);
+  const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec", "--extend"]);
+  const bool = new Set(["--no-run", "--cleanup", "--fg", "--all", "--kill"]);
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
-    if (valued.has(a)) {
+    if (a === "--extend") {
+      const next = argv[i + 1];
+      if (next !== undefined && !next.startsWith("--")) { flags.set("--extend", next); i++; }
+      else flags.set("--extend", String(DEFAULT_TIMEOUT_GRACE_SEC));
+    } else if (valued.has(a)) {
       const v = argv[++i];
       if (v === undefined) return a + " 需要一个值\n" + USAGE;
       flags.set(a, v);
@@ -136,6 +141,24 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     agentTable: () => (existsSync(join(root, AGENT_TABLE_REL)) ? readFileSync(join(root, AGENT_TABLE_REL), "utf8") : ""),
     log: (s) => out(s),
   });
+
+  if (cmd === "timeout") {
+    const taskId = pos[0];
+    if (taskId === undefined) { out("timeout 需要 <task-id>\n" + USAGE); return 1; }
+    const kill = flags.get("--kill") === true;
+    const extRaw = flags.get("--extend");
+    if (kill === (extRaw !== undefined)) { out("timeout 必须二选一指定 --kill 或 --extend [秒数]\n" + USAGE); return 1; }
+    if (kill) {
+      writeTimeoutAction(root, taskId, { action: "kill", at: new Date().toISOString() });
+      out("已向任务 " + taskId + " 发送立即熔断指令（timeout --kill），编排器将在数秒内终止子进程并保留现场。");
+      return 0;
+    }
+    const sec = Number(extRaw);
+    if (!Number.isFinite(sec) || sec <= 0) { out("--extend 必须是正数（单位：秒）"); return 1; }
+    writeTimeoutAction(root, taskId, { action: "extend", extendSec: sec, at: new Date().toISOString() });
+    out("已向任务 " + taskId + " 发送延长指令（再宽限 " + sec + " 秒），子进程将继续运行。");
+    return 0;
+  }
 
   if (cmd === "watch") {
     const rawStale = flags.get("--stale-sec");

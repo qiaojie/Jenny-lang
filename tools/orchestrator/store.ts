@@ -12,7 +12,7 @@ import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
-  type BatchSpec, type BatchState, type TaskRunState, type TaskState,
+  type BatchSpec, type BatchState, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
 export const FUZZ_SEEDS_REL = "docs/tests/fuzz_seeds.json";
@@ -114,6 +114,44 @@ export function writeLock(root: string, taskId: string, info: Omit<LockInfo, "ta
 
 export function removeLock(root: string, taskId: string): void {
   rmSync(lockPath(root, taskId), { force: true });
+}
+
+// ---------------------------------------------------------------------------
+// 软超时宽限期用户指令 IPC（.orchestrator/runtime/timeout_<taskId>.json）
+// ---------------------------------------------------------------------------
+
+export function timeoutActionPath(root: string, taskId: string): string {
+  return join(orchDir(root), "runtime", "timeout_" + taskId + ".json");
+}
+
+export function writeTimeoutAction(root: string, taskId: string, action: TimeoutControlAction): void {
+  atomicWrite(timeoutActionPath(root, taskId), JSON.stringify(action, null, 2) + "\n");
+}
+
+export function clearTimeoutAction(root: string, taskId: string): void {
+  rmSync(timeoutActionPath(root, taskId), { force: true });
+}
+
+/** 原子消费并删除用户发出的超时控制指令（kill / extend） */
+export function consumeTimeoutAction(root: string, taskId: string): TimeoutControlAction | null {
+  const p = timeoutActionPath(root, taskId);
+  if (!existsSync(p)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<TimeoutControlAction>;
+    rmSync(p, { force: true });
+    if (raw.action === "kill") return { action: "kill", ...(raw.at === undefined ? {} : { at: raw.at }) };
+    if (raw.action === "extend") {
+      return {
+        action: "extend",
+        ...(typeof raw.extendSec === "number" && Number.isFinite(raw.extendSec) && raw.extendSec > 0 ? { extendSec: raw.extendSec } : {}),
+        ...(raw.at === undefined ? {} : { at: raw.at }),
+      };
+    }
+    return null;
+  } catch {
+    rmSync(p, { force: true });
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------

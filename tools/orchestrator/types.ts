@@ -48,6 +48,8 @@ export interface BatchDefaults {
   max_auto_rework: number;
   impl_timeout_sec: number;
   accept_timeout_sec: number;
+  /** 超时后先发消息预警并宽限等待用户操作，超时无操作再自动熔断（默认 1800 秒 = 30 分钟；0 = 立即硬超时） */
+  timeout_grace_sec?: number;
 }
 
 export interface TaskSpec {
@@ -74,6 +76,8 @@ export interface BatchSpec {
   tasks: TaskSpec[];
 }
 
+export const DEFAULT_TIMEOUT_GRACE_SEC = 1800;
+
 export const DEFAULT_DEFAULTS: BatchDefaults = {
   impl_cli: "agy",
   impl_agent_id: "agy-code",
@@ -83,6 +87,7 @@ export const DEFAULT_DEFAULTS: BatchDefaults = {
   max_auto_rework: 1,
   impl_timeout_sec: 1800,
   accept_timeout_sec: 1500,
+  timeout_grace_sec: DEFAULT_TIMEOUT_GRACE_SEC,
 };
 
 export const TASK_ID_RE = /^T-\d{8}-[a-z0-9-]+$/;
@@ -112,7 +117,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
   if (!isObj(dIn)) errors.push("defaults 必须是对象");
   else {
-    for (const k of ["max_preflight_retries", "max_auto_rework", "impl_timeout_sec", "accept_timeout_sec"] as const) {
+    for (const k of ["max_preflight_retries", "max_auto_rework", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec"] as const) {
       const v = dIn[k];
       if (v === undefined) continue;
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0) errors.push("defaults." + k + " 必须是非负数字");
@@ -414,6 +419,9 @@ export interface TaskRunState {
   stepLogs?: StepLogEntry[];
   /** 开工预检已被用户人工拍板放行（避免 resume 回 PENDING 后再次触发预检循环） */
   prestartApproved?: boolean;
+  /** 本阶段首次进入时的分支 HEAD（用于跨超时/重试续跑时识别该阶段已产生的真实实施提交，防二次熔断） */
+  stageStartHead?: string;
+  stageStartStage?: TaskState;
   startedAt?: string;
   updatedAt: string;
 }
@@ -568,6 +576,12 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
 
 export type AgentCli = "agy" | "claude";
 
+export interface TimeoutControlAction {
+  action: "extend" | "kill";
+  extendSec?: number;
+  at?: string;
+}
+
 export interface RunAgentOpts {
   cli: AgentCli;
   cwd: string;
@@ -579,6 +593,14 @@ export interface RunAgentOpts {
   effort?: string;
   allowedTools?: string;
   timeoutSec: number;
+  /** 软超时宽限秒数（> 0 时到点先发预警回调、继续等待用户指令或任务自愈，宽限期满无操作再终止熔断） */
+  timeoutGraceSec?: number;
+  /** 达到软超时阈值时触发一次（用于发送飞书超时预警卡片） */
+  onSoftTimeout?: (info: { elapsedSec: number; graceSec: number; pid?: number }) => void | Promise<void>;
+  /** 宽限期内轮询用户指令（kill 立即熔断 / extend 延长时间） */
+  pollTimeoutAction?: () => TimeoutControlAction | null;
+  /** 宽限期轮询间隔毫秒（默认 2000，测试可注入更短值） */
+  timeoutPollMs?: number;
   /** 日志归属：批次、任务与阶段（LocalRunner 据此建 .orchestrator/logs/<batch>/<task>/） */
   tag?: { batchId: string; taskId: string; stage: TaskState };
 }
@@ -589,8 +611,10 @@ export interface RunAgentResult {
   receipt?: AgentReceipt;
   telemetry?: AgentTelemetry;
   rawLogPath: string;
-  /** 超时被终止：现场（worktree、日志、sessionId）保留 */
+  /** 超时被终止：现场（worktree、日志与会话）保留 */
   timedOut?: boolean;
+  /** true 表示宽限期内由用户显式执行 timeout --kill 触发立即熔断 */
+  timedOutByUser?: boolean;
   /** 回执解析 / 校验失败或进程异常的说明 */
   error?: string;
 }
@@ -643,7 +667,7 @@ export interface LarkCard {
 export interface LarkMessage {
   /** 用哪个 Agent 的 webhook 发（协作规范 Agent 表 lark-webhook 列） */
   agentId: string;
-  kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog";
+  kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog" | "timeout_warn";
   taskId: string;
   payload: LarkCard;
 }
