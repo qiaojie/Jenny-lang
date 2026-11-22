@@ -1,0 +1,21 @@
+// Probe p13 (39 号 §7.6 第 13 行 / 附录 B.1, B.4):
+// 同切片异下标并发可变借用模拟：elem_narrow(mut v[2], mut v[1]) 在 jrt 中放行并返回 42。
+struct Node {
+    o: i64?
+}
+
+pub fn elem_narrow(mut a: Node, mut b: Node) -> i64 {
+    if a.o != null {
+        b.o = null
+        return a.o + 1
+    }
+    return 0
+}
+
+pub fn run_diff_index() -> i64 {
+    var v: Vec<Node> = Vec.new()
+    v.push(Node { o: 10 })
+    v.push(Node { o: 20 })
+    v.push(Node { o: 41 })
+    return elem_narrow(mut v[2], mut v[1])
+}

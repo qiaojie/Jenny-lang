@@ -1,0 +1,18 @@
+// Probe p12 (39 号 §7.6 第 12 行 / 附录 B.2):
+// 局部单对象 get_mut() 绑定窄化模拟：单独检查 b2_sim 零诊断；同对象绕检送 jrt 触发 null + int。
+struct Node {
+    o: i64?
+}
+
+pub fn b2_sim(mut g: Node, mut alias: Node) -> i64 {
+    if g.o != null {
+        alias.o = null
+        return g.o + 1
+    }
+    return 0
+}
+
+pub fn run_alias() -> i64 {
+    var n: Node = Node { o: 41 }
+    return b2_sim(mut n, mut n)
+}

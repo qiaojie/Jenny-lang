@@ -1,0 +1,16 @@
+// Probe p15 (附录 D.2):
+// 现行检查器实测：var m2: []Node = m; m2[0] = ...; g(mut m2) 在普通 []Node 上均被放行。
+struct Node {
+    o: i64?
+}
+
+pub fn g(mut xs: []Node) -> i64 {
+    xs[0] = Node { o: null }
+    return 1
+}
+
+pub fn copy_and_pass(m: []Node) -> i64 {
+    var m2: []Node = m
+    m2[0] = Node { o: 7 }
+    return g(mut m2)
+}

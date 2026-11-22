@@ -1,0 +1,17 @@
+// Probe p15b (附录 F M1 补充：可写源 mut m: []Node):
+// 模拟 m 本身可写（对应 val m = s.get_mut()?）时，转存 var m2: []Node = m; m2[0] = ...; g(mut m2)。
+// 与 p15（只读形参 m: []Node，属 D233 漏洞）区分：此处 m 本身可写，按方案 ① 须靠 Origin = {m} 传播拦截 g(mut m2)（E0325）并为 m2[0] 挂写检查点。
+struct Node {
+    o: i64?
+}
+
+pub fn g(mut xs: []Node) -> i64 {
+    xs[0] = Node { o: null }
+    return 1
+}
+
+pub fn copy_and_pass_writable(mut m: []Node) -> i64 {
+    var m2: []Node = m
+    m2[0] = Node { o: 7 }
+    return g(mut m2)
+}
