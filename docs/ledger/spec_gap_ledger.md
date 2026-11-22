@@ -54,8 +54,9 @@
 | G-30 | S1.4c 批次 1（P-15 v3） | 规则不全 + 幽灵算符 | `next/01 §1.2` 残留幽灵算符 `<=>`，缺 14 级算符四类划分、`@operator` 白名单、`op=` 先写入新值后析构旧临时协议及 `sizeof`/`alignof`/`typeid`/`JnTypeDict` 九元组规范 | **已回填**（S1.4c-2：清理 `<=>`，合入 14 个 `@operator` 白名单、`op=` 异常安全覆写协议、`sizeof`/`alignof`/`typeid`/`dyn_type_id` 与 `E0340`/`E0341`） | next/00、next/01、core/02、core/03、next/08、next/09 | — |
 | G-31 | S1.4c 批次 1（P-03 v3 前半） | 缺口 + 规则不全 | `Eq`/`Ord`/`Hash` 缺全类型支持与自动合成矩阵（浮点/句柄隔离、字符串三态零扩展哈希、成组覆写双向一致性），缺标量字节序/IEEE 754 `total_cmp` 与 `std.mem` 原语 | **已回填**（S1.4c-3：合入 `Eq`/`Ord`/`Hash` 自动合成与成组覆写检查 `E0511`/`E0515`、标量字节序与位模式方法，落地 `library/std/mem/` 白盒原语） | core/01、next/01、surface/03、next/08、next/10 | — |
 | G-32 | 2026-11-22 `P-33` 独立评审 M1（探针 `r01`） | 跨卷冲突（B 级） | **视图是否属于 `TrivialCopy` 存在现行跨卷矛盾**：`core/02 §1` 第 32 行规定“视图与四特征正交，不属于 `TrivialCopy`”，而 `core/03 §3.3` 第 131 行（`D10` / `P-25`）写着“纯视图 `[]T` / `str`……都是 `TrivialCopy`”；编译器行为亦分裂（`r01` 中 `str` 不满足 `T: TrivialCopy` 报 `E0515`，但 `predicates.ts` `paramAnswer` 注释明确不让 `TrivialCopy` 排除视图） | **待落地**（2026-11-22 用户随 [`P-33`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 拍板取 A：以 core/02 §1 为准，视图不属于 `TrivialCopy`；随 `P-33` 实施单回改 core/03 §3.3 第 131 行，`predicates.ts` `paramAnswer("isView")` 让 `TrivialCopy` 排除视图，`TrivialCopy: NonView` 并入 Q1-A；原状态：待裁定） → **已回填，待独立验收** → **已验收（根本，[报告](../tests/2026-11-22_p33_nonview_boxable_acceptance.md)；core/03 §3.1 第 131 行已回改，`E0207-N25` / `N28` 判定不变；2026-11-22 合入 develop `7edb4a47`）** | core/02 §1、core/03 §3.3 | 裁定以 `core/02`（视图不属于 `TrivialCopy`，推荐、对齐现行 `r01`）还是 `core/03` 为准；连带决定 `P-33` 中 `TrivialCopy` 是否蕴含 `Owned`/`NonView` |
+| G-33 | 2026-11-23 P-29 `v2` 定点复核 D.2 | 跨卷冲突（B 级） | **`val` 解构的绑定方式两处现行规范说法相反**：next/00 §2.1 第 211 行“解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定）”；core/02 第 503～504 行 F1 示例 `val (fa, fb) = pair_val  // 组件各成新根，宿主整体 Moved`。现行检查器对结构体按借用处理（P-29 探针 `r1`），与 next/00 一致 | **待裁定**（随 [`P-29`](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) §9 第 10 项一并呈报用户裁定） | next/00 §2.1、core/02 §4.1 / §4.3 / F1 示例 | P-29 推荐 A（以 next/00 为准，改 core/02 示例并补覆盖名单） |
 
-`G-14` 与计划 §8.6 的编号一致；以后新增的条目从 G-33 起编。台账编号 `G-nn` 与计划 §7 的 G1 / G2（GC 实现路线）无关。
+`G-14` 与计划 §8.6 的编号一致；以后新增的条目从 G-34 起编。台账编号 `G-nn` 与计划 §7 的 G1 / G2（GC 实现路线）无关。
 
 ## 3. 不入台账的已裁定项
 
@@ -66,15 +67,15 @@
 - G1（`jrt` GC 审计模式）、G2（首版不做 GC 静态消除）——计划 §7 的实现路线决定；
 - M-S1、M-S2（内存简化）——走完整提案流程，见计划 §8.4。
 
-## 4. 统计（2026-11-22 `G-32` 随 `P-33` 实施单回填并验收后）
+## 4. 统计（2026-11-23 登记 `G-33` 后）
 
 | 状态 | 条数 |
 | :--- | :-: |
 | 已回填 | 31 |
 | 部分回填 | 0 |
 | 保守暂行 | 0 |
-| 待裁定 | 0 |
+| 待裁定 | 1 |
 | 待落地 | 1 |
-| 合计 | 32 |
+| 合计 | 33 |
 
 本表按计划 §5 第 5 条作为阶段准出报告“规范成熟度”统计的输入。
