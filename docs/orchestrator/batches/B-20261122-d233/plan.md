@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 | P02 | T-20261122-d233-readonly-view-write | agy 调用超时（2400 秒）：阶段 IMPLEMENTING 里 agy 超过 2400 秒未返回，已终止子进程。worktree、原始日志与会话都已保留， | 中 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
-| P03 | T-20261122-d233-readonly-view-write | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonl | 低 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P03 | T-20261122-d233-readonly-view-write | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonl | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -105,6 +105,12 @@
 - **做了什么**：用户拍板选择 A（resume）：确认实现提交 a7fbf270 与文档闭环 af89e6a8 已完备，直接进入主控预检与独立验收。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q3.md](decisions/T-20261122-d233-readonly-view-write_Q3.md)
+
+#### 步骤 7：主控预检与全量回归（2026-11-22 22:40:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d233-readonly-view-write。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m31s
+- **相关产出**：提交 `13cbb576`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -112,8 +118,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h1m（Agent 1h1m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h4m（Agent 1h1m + 测试 2m31s）
 - **累计 Token 与费用**：agy 1.07M · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事（共 1 项）**：
