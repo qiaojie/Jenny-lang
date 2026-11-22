@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
 | T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
@@ -22,7 +22,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261122-d72-d226-cleanup | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 待处理 | [issues/T-20261122-d72-d226-cleanup.md](issues/T-20261122-d72-d226-cleanup.md) | — |
+| P01 | T-20261122-d72-d226-cleanup | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 已处理 | [issues/T-20261122-d72-d226-cleanup.md](issues/T-20261122-d72-d226-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -126,6 +126,12 @@
 - **做了什么**：已按负责人拍板和验收报告的两项漏测要求完成小返工，只补了测试、更正了日志表述并升级了两条旧测试夹具，没有改编译器主逻辑。一方面补上了语料检查内核对破损依赖目录用例的断言测试，另一方面构造了入口与依赖同名泛型结构且带特化关联函数的用例，实测证实如果去掉唯一名表透传会选错候选并放行悬垂引用到运行时崩溃，两条新增测试在对应撤回变异下都能精准变红。同时将之前两条依赖自身不合法的测试夹具也换成了单独检查完全合法的版本，全量四十项门禁、清单核对和预检全部一次通过，可以交回验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m12s · 测试耗时 0s · Token 77.5k（in 59.1k / out 18.4k / think 7.6k / cache 7.11M） · 3 轮
 - **相关产出**：提交 `2908cb0a` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-22 18:47:43 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d72-d226-cleanup。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m35s
+- **相关产出**：提交 `4c744d52`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,8 +139,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 57m42s（Agent 52m32s + 测试 5m10s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h0m（Agent 52m32s + 测试 7m44s）
 - **累计 Token 与费用**：agy 627.9k · claude 9.51M ($6.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
 - **需你留意的事**：无预期外情况。
