@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -77,6 +77,12 @@
 - **做了什么**：已按你拍板的方案 A（顶层切片看来源根是否全都可写，复合值里的视图字段一律只读）把第 0 步设计卡和影响预测定稿。方案把原本分散在 5 处的“能不能写”判断统一收口到唯一入口，不新增平行表，并顺手补上了通过句柄写守卫绕进结构体视图字段、结构体视图字段转存洗白、以及只读切片传给 own 视图形参后越权改写这三处隐藏旁路。全仓 4,185 个文件核对下来，现有规范语料零受影响，只有 6 个专门复现本漏洞的探针会如期转为报错，现交验收线核对后即可动工。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m24s · 测试耗时 0s · Token 47.4k（in 28.6k / out 18.8k / think 8.7k / cache 1.35M） · 2 轮
 - **相关产出**：提交 `99e83545` · [docs/log/tasks/T-20261122-d233-readonly-view-write.md](../../../log/tasks/T-20261122-d233-readonly-view-write.md)
+
+#### 步骤 3：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-22 21:49:25 +09:00）
+
+- **做了什么**：The plan is approved and can go to coding. The implementer correctly found why the old check let these writes through: it only asked whether the variable doing the write was writable, never where the view came from. Every write check now goes through one function, and no side bookkeeping table is added. I'm attaching 5 additions. The main one: the plan's "came out of a struct field, so read-only" marker gets lost when a value passes through a function return. For example, pack a view into a struct with one function, take it back out with another, and you can still write to it. The marker must be applied based on the type it flows into. Also, some existing code reads these markers as plain strings and would quietly drop the information, which weakens an unrelated escape check. Both must be fixed during coding, and each needs a test.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m58s · 测试耗时 0s · Token 1.28M（in 36 / out 16.1k / think 8.5k / cache 1.17M） · $1.32 · 21 轮
+- **相关产出**：提交 `11306a0c` · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -84,9 +90,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 17m4s（Agent 17m4s + 测试 0s）
-- **累计 Token 与费用**：agy 436.7k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 20m2s（Agent 20m2s + 测试 0s）
+- **累计 Token 与费用**：agy 436.7k · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
