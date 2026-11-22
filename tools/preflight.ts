@@ -47,7 +47,12 @@ import { checkPlanConsistency } from "./tickets.ts";
 // 常量
 // ---------------------------------------------------------------------------
 
-export const LEDGER_REL = "docs/tests/2026-11-06_r15_deferred_issues.md";
+export const LEDGER_DIR_REL = "docs/ledger/";
+export const LEDGER_REL = "docs/ledger/compiler.md";
+/** 归属台账守卫的清单文件：docs/ledger/*.md（排除 README.md） */
+export function isLedgerFile(f: string): boolean {
+  return f.startsWith(LEDGER_DIR_REL) && f.endsWith(".md") && f !== LEDGER_DIR_REL + "README.md";
+}
 export const AGENT_TABLE_REL = "docs/rules/agent_collaboration.md";
 /** 禁止出现在提交里的单个文件 */
 export const FORBIDDEN_FILES: readonly string[] = ["jenny.code-workspace"];
@@ -405,11 +410,11 @@ export interface LedgerRow {
   readonly status: string;
 }
 
-/** 解析台账里 | **D数字** | 与 | **T数字** | 行；状态列取最后一列 */
+/** 解析台账里 | **D数字** | / | **T数字** | / 其他模块前缀 | **<1~3大写字母><数字>** | 行；状态列取最后一列 */
 export function parseLedgerRows(text: string): Map<string, LedgerRow> {
   const rows = new Map<string, LedgerRow>();
   text.split("\n").forEach((line, i) => {
-    const m = /^\|\s*\*\*([DT]\d+)\*\*\s*\|/.exec(line);
+    const m = /^\|\s*\*\*([A-Z]{1,3}\d+)\*\*\s*\|/.exec(line);
     if (m === null) return;
     const cells = splitRow(line);
     if (cells.length < 2) return;
@@ -448,7 +453,7 @@ export function checkTempMarkers(added: readonly AddedLine[], registered: Readon
       const where = `${a.file}:${a.line}`;
       if (/^D\d+$/.test(inner)) errs.push(`${where}  ${tempTag(inner)}：临时措施必须编 T 号并登记在台账“临时措施”表，不能挂 D 号（D72 类无号逾期补丁）`);
       else if (/^T\d+$/.test(inner)) {
-        if (!registered.has(inner)) errs.push(`${where}  ${tempTag(inner)}：${inner} 没有登记在 ${LEDGER_REL} 的“临时措施”表`);
+        if (!registered.has(inner)) errs.push(`${where}  ${tempTag(inner)}：${inner} 没有登记在 ${LEDGER_DIR_REL}*.md 的“临时措施”表`);
       } else errs.push(`${where}  ${tempTag(inner)}：括号内须为 T<数字>`);
     }
   }
@@ -649,9 +654,9 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       const content = cut < 0 ? hand : hand.slice(0, cut);
       const ids = [...new Set(content.match(/\bD\d+\b/g) ?? [])];
       if (ids.length > 0) {
-        const ledgerTouched = files.includes(LEDGER_REL);
+        const ledgerTouched = files.some(isLedgerFile);
         const exempt = logText !== null && /无需更新\s*(R15\s*)?台账/.test(logText);
-        if (!ledgerTouched && !exempt) r.lines.push(`交接单点名了台账编号（${ids.join("、")}），但 ${LEDGER_REL} 在 ${o.base}..HEAD 没有改动，任务日志里也没写“无需更新台账”`);
+        if (!ledgerTouched && !exempt) r.lines.push(`交接单点名了台账编号（${ids.join("、")}），但 ${LEDGER_DIR_REL} 下台账文件在 ${o.base}..HEAD 没有改动，任务日志里也没写“无需更新台账”`);
       }
     }
     if (r.lines.length > 0) r.status = "fail";
@@ -670,11 +675,15 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     if (r.lines.length > 0) r.status = "fail";
   }
 
-  // 4 临时措施登记
+  // 4 临时措施登记（汇总扫描 docs/ledger/*.md）
   {
     const r = mk(4, "临时措施标记登记");
-    const ledger = showAt(root, "HEAD", LEDGER_REL) ?? "";
-    r.lines.push(...checkTempMarkers(addedAll, registeredTemps(ledger)));
+    const ledgerFiles = splitZ(git(root, ["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", LEDGER_DIR_REL]).out).filter(isLedgerFile);
+    const allRegistered = new Set<string>();
+    for (const lf of ledgerFiles) {
+      for (const id of registeredTemps(showAt(root, "HEAD", lf) ?? "")) allRegistered.add(id);
+    }
+    r.lines.push(...checkTempMarkers(addedAll, allRegistered));
     if (r.lines.length > 0) r.status = "fail";
   }
 
@@ -768,19 +777,26 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       }
     }
 
-    // 7 台账状态列只追加
+    // 7 台账状态列只追加（覆盖 docs/ledger/*.md 全部模块台账）
     {
-      const r = mk(7, "R15 台账状态列只追加");
-      if (!files.includes(LEDGER_REL)) { r.status = "skip"; r.lines.push("台账未改动"); }
+      const r = mk(7, "台账状态列只追加");
+      const touchedLedgers = files.filter(isLedgerFile);
+      if (touchedLedgers.length === 0) { r.status = "skip"; r.lines.push("台账未改动"); }
       else {
-        const baseText = showAt(root, mb, LEDGER_REL);
-        const headText = showAt(root, "HEAD", LEDGER_REL) ?? "";
-        if (baseText === null) r.lines.push("基准里还没有台账文件：无可比较");
-        else {
+        let totalRows = 0;
+        for (const lf of touchedLedgers) {
+          const baseText = showAt(root, mb, lf);
+          const headText = showAt(root, "HEAD", lf) ?? "";
+          if (baseText === null) { r.lines.push(`${lf}：新增模块台账，基准里尚无既有行`); continue; }
           const errs = checkLedgerAppendOnly(baseText, headText);
-          if (errs.length > 0) { r.status = "fail"; r.lines.push(...errs); }
-          else r.lines.push(`共有的 D / T 行 ${parseLedgerRows(baseText).size} 条，状态列均为只追加`);
+          if (errs.length > 0) {
+            r.status = "fail";
+            r.lines.push(...errs.map((e) => `[${lf}] ${e}`));
+          } else {
+            totalRows += parseLedgerRows(baseText).size;
+          }
         }
+        if (r.status !== "fail" && totalRows > 0) r.lines.push(`共核对 ${touchedLedgers.length} 份台账（既有条目 ${totalRows} 条），状态列均为只追加`);
       }
     }
 

@@ -164,7 +164,7 @@ function checkLine(out: string, n: number, status: string): boolean {
 // 台账改写小工具（只在临时仓库里）
 // ---------------------------------------------------------------------------
 
-const LEDGER = "docs/tests/2026-11-06_r15_deferred_issues.md";
+const LEDGER = "docs/ledger/compiler.md";
 
 /** 取表格行最后一个单元格的起止下标（最后一个未转义竖线之前的那段） */
 function lastCellSpan(line: string): [number, number] {
@@ -450,6 +450,25 @@ function case7(): void {
   commitAll("[claude-code] test: 删除 D1 整行", "claude-code", t);
   const r = pf(t);
   expect("删除既有条目整行 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
+
+  // 多台账目录守卫：docs/ledger/ 下新建第二个模块台账（如 tools.md）同样受只追加守卫与 TEMP(Txx) 登记支持
+  G(["checkout", "-q", "develop"]);
+  put("docs/ledger/tools.md", "# 工具台账\n\n| 编号 | 现象 | 状态 |\n| :--- | :--- | :--- |\n| **TL1** | 示例问题 | 开放（Minor） |\n\n## 临时措施\n\n| 编号 | 说明 | 状态 |\n| :--- | :--- | :--- |\n| **T88** | 工具过渡补丁 | 在用 |\n");
+  commitAll("[claude-code] docs: 新增模块台账 tools.md", "claude-code", "T-20261122-multi-ledger-base");
+  const t2 = goodBranch();
+  put("docs/ledger/tools.md", "# 工具台账\n\n| 编号 | 现象 | 状态 |\n| :--- | :--- | :--- |\n| **TL1** | 示例问题 | 已修 |\n\n## 临时措施\n\n| 编号 | 说明 | 状态 |\n| :--- | :--- | :--- |\n| **T88** | 工具过渡补丁 | 在用 |\n");
+  commitAll("[claude-code] test: 覆盖 tools.md TL1 状态", "claude-code", t2);
+  const r2 = pf(t2);
+  expect("多台账守卫：覆盖 docs/ledger/tools.md 既有 TL1 状态 → 1", r2.code === 1 && checkLine(r2.out, 7, "FAIL") && r2.out.includes("TL1"), r2.out);
+
+  const t3 = goodBranch();
+  put("docs/ledger/tools.md", "# 工具台账\n\n| 编号 | 现象 | 状态 |\n| :--- | :--- | :--- |\n| **TL1** | 示例问题 | 开放（Minor） → **已修，待独立验收** |\n\n## 临时措施\n\n| 编号 | 说明 | 状态 |\n| :--- | :--- | :--- |\n| **T88** | 工具过渡补丁 | 在用 |\n");
+  put("tools/_tmp_t88_probe.ts", "// TEMP(T88): 多台账临时措施验证\nexport const x = 1;\n");
+  commitAll("[claude-code] test: tools.md 只追加且引用 T88", "claude-code", t3);
+  const r3 = pf(t3);
+  expect("多台账守卫：tools.md 只追加 + 引用 tools.md 登记的 TEMP(T88) → 0", r3.code === 0 && checkLine(r3.out, 4, "PASS") && checkLine(r3.out, 7, "PASS"), r3.out);
+  G(["checkout", "-q", "develop"]);
+  G(["reset", "-q", "--hard", "HEAD~1"]);
 }
 
 function case8(): void {

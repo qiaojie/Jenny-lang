@@ -237,7 +237,7 @@ function renderChecklist(spec: BatchSpec, state: BatchState): string {
 
 function renderIssues(spec: BatchSpec, state: BatchState): string {
   const L = [
-    "> 副本。缺陷与临时措施的状态以 R15 台账（docs/tests/2026-11-06_r15_deferred_issues.md）为准；详情见 issues/。",
+    "> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。",
     "",
     "| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |",
     "| :-- | :-- | :-- | :-- | :-- | :-- | :-- |",

@@ -118,7 +118,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 
 | 事实 | 权威来源 | 出现副本的地方 |
 | :--- | :--- | :--- |
-| 缺陷与临时措施的状态 | R15 台账（`docs/tests/2026-11-06_r15_deferred_issues.md`） | `plan.md` §4、`issues/` |
+| 缺陷与临时措施的状态 | 模块台账（`docs/ledger/`，编译器见 `docs/ledger/compiler.md`） | `plan.md` §4、`issues/` |
 | 用户裁定、任务范围 | 交接单 / 提案附录 | `plan.md` §5、`decisions/` |
 | 实施过程与实测数字 | 任务日志（`docs/log/tasks/`）、验收报告（`docs/tests/`） | `plan.md` §6、`runs/` |
 | 提交、分支、是否已合入 | git | `plan.md` §2 / §3、`state.json` |
@@ -158,7 +158,7 @@ docs/orchestrator/batches/B-20261120-s23-preclear/
 | 4 | **`TEMP(` 临时措施登记核对** | 扫描本次 diff 新增的 `TEMP(T\d+)` / `TEMP(D\d+)` 注释，校验编号已在 R15 台账「临时措施」表登记（防 `D72` 类无 `T` 号逾期补丁） | `D72` 临时措施无号逾期 |
 | 5 | **提交标记格式校验** | 检查 `--base..HEAD` 的非 `human` 提交均带 `[<已登记Agent>]` 前缀及 `Agent:`、`Task: <TaskID>` 尾标（名单动态读取自 `docs/rules/agent_collaboration.md`） | 漏标记、自造非登记 Agent 名 |
 | 6 | **`impact_scan` 预测比对**（提供 `--predict` 时） | 跑 `impact_scan` 并与第 0 步预测清单 JSON 比对；若出现预测清单之外的 `new_reject` / `new_accept` / `other_change`（尤其是 `library/` 或既有语料），返回**特定退出码 `2`**（编排器据此直接触发人类决策门而非普通重试） | `P31-2` / `D222-D224` 预测外变化未停 |
-| 7 | **R15 台账状态列只许追加** | 检查对 `docs/tests/2026-11-06_r15_deferred_issues.md` 既有 `Dxxx` 行的改动：状态列只能追加（保留原有文本），禁止删除或覆盖既有状态历史 | `P32-1` 覆盖 `D220`/`D221`/`D225` 历史 |
+| 7 | **台账状态列只许追加** | 检查对 `docs/ledger/*.md`（排除 `README.md`）既有条目行的改动：状态列只能追加（保留原有文本），禁止删除或覆盖既有状态历史 | `P32-1` 覆盖 `D220`/`D221`/`D225` 历史 |
 | 8 | **`patch_census` 自动执行** | 由脚本用 `git archive --base` 与当前提交的双目录路径正确调用 `patch_census`，打印 7 列实测基线对比（防手传提交区间输出全 0） | `P32-1` 误传提交区间日志记全 0 |
 
 **`impact_scan` 预测清单约定格式**（放在任务日志 `docs/log/tasks/<TaskID>.md` 中的 ` ```json impact-predict ` 代码块，零额外文件）：

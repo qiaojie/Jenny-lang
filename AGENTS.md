@@ -50,6 +50,6 @@
 | `MEMORY.md` | 当前状态、裁定提要、环境、里程碑索引 |
 | `docs/rules/` | 工程规范 |
 | `docs/design/specs/` | 语言规范（`core/`、`surface/`、`next/`、`proposal/`、`tests/`） |
-| `docs/plan/`、`docs/log/`、`docs/tests/`、`docs/handoff/` | 计划、日志、验收报告、任务交接 |
+| `docs/plan/`、`docs/log/`、`docs/tests/`、`docs/handoff/`、`docs/ledger/` | 计划、日志、验收报告、任务交接、问题与临时措施台账 |
 | `compiler/` | 编译器和参考执行（`jrt`）；回归：`node compiler/tools/regress.ts` |
 | `library/`、`benchmarks/` | 内建蓝图和标准库、基准 |
