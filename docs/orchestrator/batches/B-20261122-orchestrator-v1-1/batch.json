@@ -1,0 +1,30 @@
+{
+  "batch_id": "B-20261122-orchestrator-v1-1",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-medium",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+	"accept_model": "opus",
+	"accept_effort": "high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 2700,
+    "accept_timeout_sec": 1800
+  },
+  "tasks": [
+    {
+      "id": "T-20261122-orchestrator-v1-1",
+      "title": "编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知）",
+      "handoff_path": "docs/handoff/T-20261122-orchestrator-v1-1.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}
