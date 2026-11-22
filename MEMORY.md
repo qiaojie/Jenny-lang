@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-11-19
+> **最后更新**：2026-11-22
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -8,15 +8,15 @@
 
 ## 1. 当前状态
 
-- **当前分支 `fix-1118`**（尚未合回 `develop`；`S2.2` 已于 2026-11-17 带已知项准出并快进合入 `develop`）。本分支已验收：用户算符调用统一判定（`D172`～`D181` 等）、小单 `D182` / `D183` / `D187` / `D192`、`D189`、`D178`、`D174`、主线三单（`D159` / `D160`、P-27、P-28 即 `S2.2b`）、`decl_check.ts` 拆分（入口 131 行 + `verify/decl_check/` 18 个模块）、检查器小项合单、`D207`、配对一致性单（`D201`、`D199`、`D194`～`D198`，新码 `E0115`）、配对属性分类（U1）与重述 trait / 类型别名（`D211`）；各报告见 `docs/tests/2026-11-18_*_acceptance.md`、`2026-11-19_*_acceptance.md`。过程原文见 [memo 归档](./docs/memo/memory_archive_2026-11-19.md)。
-- **开工顺序（用户 2026-11-18 / 11-19 定，[S2.2 计划](./docs/plan/s2_2_handle_runtime_borrow_plan.md) §7.10、§7.11）**：[`T-20261119-d207-and-chain-borrow-freeze`](./docs/handoff/T-20261119-d207-and-chain-borrow-freeze.md)（`D207`，✅ 2026-11-19 已验收，[报告](./docs/tests/2026-11-19_d207_acceptance.md)）→ [`T-20261119-d201-d199-paired`](./docs/handoff/T-20261119-d201-d199-paired.md)（✅ 2026-11-19 已验收，[报告](./docs/tests/2026-11-19_paired_acceptance.md)）→ [`T-20261119-paired-attrs-d211`](./docs/handoff/T-20261119-paired-attrs-d211.md)（U1、`D211`，✅ 2026-11-19 已验收，[报告](./docs/tests/2026-11-19_paired_attrs_acceptance.md)）→ [`T-20261119-d193-backend-typeset-cand`](./docs/handoff/T-20261119-d193-backend-typeset-cand.md)（`D193`，✅ 2026-11-19 已验收，[报告](./docs/tests/2026-11-19_d193_acceptance.md)）→（`fix-1118` 2026-11-19 已合回 `develop`）→ [`T-20261119-checker-paired-minors`](./docs/handoff/T-20261119-checker-paired-minors.md)（`D208`、`D210`、`D212`，✅ 2026-11-19 已验收，[报告](./docs/tests/2026-11-19_checker_paired_minors_acceptance.md)）→ [`T-20261119-typeset-const-minors`](./docs/handoff/T-20261119-typeset-const-minors.md)（✅ 2026-11-19 全部验收，`D214` 经一次返工，[报告](./docs/tests/2026-11-19_typeset_const_acceptance.md)）→ [`T-20261119-d217-assoc-const-arg`](./docs/handoff/T-20261119-d217-assoc-const-arg.md)（`D217`，✅ 2026-11-19 经一次返工后验收，[报告](./docs/tests/2026-11-19_d217_acceptance.md)）→（`fix-1118` 2026-11-19 第二次合回 `develop`，`bb0553e6`）→ P-31 [`T-20261118-p31-1`](./docs/handoff/T-20261118-p31-1.md)（2026-11-19 修订一：第 1 步后停点、类别列、探针重建基线、门禁对齐；修订二：#2 改 2A、散文取 A；第 1 步二次停点：基本补齐，剩表 4 的 14 格实施阶段 / 出处变化，修完直接做第 2～4 步，最终验收用核对工具复核；修订三：文档列改放 `.jni` 内 Markdown 表，撤掉 `spec` / `since` / `doc` / `layout_note` 键；✅ 2026-11-19 验收通过（`D219` 经一次返工），[报告](./docs/tests/2026-11-19_p31_1_acceptance.md)）→（`P31-1` 2026-11-19 合回 `develop`，`98c2a286`）→ [`T-20261119-p31-2`](./docs/handoff/T-20261119-p31-2.md)（`antigravity-noen`；检查器主路径切换到内建底座、`Default` / `Clone` 执行、退役 `T11`；第 0 步核对通过（补 5 项，不再停），实施分支 `p31-2-impl`；✅ 全部验收通过：主体 2026-11-19，补做（`D227`、P-31 #19 内建算符函数去名）2026-11-20，[报告](./docs/tests/2026-11-19_p31_2_acceptance.md)；`T11` 关闭，`T12` 在用）→ [`T-20261120-d222-d224`](./docs/handoff/T-20261120-d222-d224.md)（`D222` 关联类型约束、`D224` 裸 trait 值位，主工作区分支 `D222-D224`；✅ 2026-11-20 经一次小返工验收通过，[报告](./docs/tests/2026-11-20_d222_d224_acceptance.md)）→ [`T-20261120-p32-1`](./docs/handoff/T-20261120-p32-1.md)（`P32-1` trait 约束别名，主工作区分支 `P32-1`；✅ 2026-11-20 经一次小返工验收通过，[报告](./docs/tests/2026-11-20_p32_1_acceptance.md)）→ `S2.3` → P-26（[`T-20261117-p26-field-visibility`](./docs/handoff/T-20261117-p26-field-visibility.md)）。
-- **并行文档线**：`P-32` trait 约束别名提案已整案拍板（2026-11-19，附录 E：`type EH = Eq + Hash`，约束位与别名都允许 `A | B + Tr`，单成员别名合法）；落地顺序 `P31-2` 合入 → `D222` + `D224` 小单 → `P32-1`；P-07 附录 D.2（`agy-design`，原 `antigravity`，`S2.3` 前）、P-30 `v2`、P-29 `v2`（待裁定 M1；`D134`、`D153`、`D167` 随其第一步落地）。P-31 `v2` 已整案拍板（附录 C：1A 以 `.jni` 为手改源；#2 于 2026-11-19 改裁为 2A，预生成冻结 AST `builtins_ast.gen.ts` 打包进编译器，运行时不读 `library/builtin/`；补裁 #16 / #17：定义处、实施阶段、说明放在 `.jni` 代码块外的 Markdown 表里，`@builtin` 只留语义键，`builtin-check` 强制声明与表格行一一对应，见附录 C.1、C.2；#18：用户代码不开放超 trait，只用于内建 `Ord: Eq`，组合约束写 `+`，见附录 C.3；#19：内建算符函数在 `.jni` 中省略函数名、不能按名调用，用户 `@operator` 方法照常可按名调用，见附录 C.4）。
-- **已有交接单、未派**：[`T-20261112-dropeff-inference`](./docs/handoff/T-20261112-dropeff-inference.md)（core/04 §5.4 `DropEff` 计入，设计卡先行）；`D133`。
-- **台账**：开放项与临时措施统一收口在 [`docs/ledger/`](./docs/ledger/README.md)（编译器见 [`docs/ledger/compiler.md`](./docs/ledger/compiler.md)；在用的临时措施只剩 `T12`；另有无 `T` 号的 `D72` `withSkipsMuted` 已逾期，见阶段回顾坑 5）。已裁定、待排期：泛型实例化检查切片（`D125`、`D127`、`D128`）、构造 / 字面量小单（`D123`、`D129`）、`D161` + `D162` 小单、`D126` ①；排期待用户定：`D218`、`D223`、`D226`、`D228`、`D229`、`D230`（`D209` 已随 V1.1 编排 `56b562e4` 验收并合入 `develop` 关闭；`D220`、`D221`、`D225` 已随 `P32-1` 关闭）；`D143`（评估 `Hash` 改 `u32`）排在 C99 后端开工前；`D76`（方法可见性）另案；`D46` 暂缓；`D41` 余量转推导引擎重构。
+- **主线基线（`develop`）**：`fix-1118`、P-31（`P31-1` / `P31-2`）、`D222` + `D224`、`P32-1`、半自动化异构 Agent 编排器（V1 → V1.1 → V1.1.1）、`D209`（消除 `decl_check` 平行状态 + `fuzz.ts` R5b 守卫修复）与独立台账目录 `docs/ledger/` 均已验收并合入 `develop`（2026-11-19～2026-11-22 过程原文见 [memo 归档](./docs/memo/memory_archive_2026-11-22.md)）。
+- **下一步主线**：`S2.3` → P-26（[`T-20261117-p26-field-visibility`](./docs/handoff/T-20261117-p26-field-visibility.md)）；已有交接单未派：[`T-20261112-dropeff-inference`](./docs/handoff/T-20261112-dropeff-inference.md)（core/04 §5.4 `DropEff` 计入，设计卡先行）、`D133`。
+- **并行文档线**：P-07 附录 D.2（`agy-design`，`S2.3` 前）、P-30 `v2`、P-29 `v2`（待裁定 M1；`D134`、`D153`、`D167` 随其第一步落地）。
+- **台账**：统一收口在 [`docs/ledger/`](./docs/ledger/README.md)（编译器见 [`docs/ledger/compiler.md`](./docs/ledger/compiler.md)；在用临时措施只剩 `T12`，另有无 `T` 号的 `D72` `withSkipsMuted` 已逾期）。已裁定待排期：`D125`/`D127`/`D128`（泛型实例化检查）、`D123`/`D129`、`D161`+`D162`、`D126` ①；排期待用户定：`D218`、`D223`、`D226`、`D228`、`D229`、`D230`；`D143` 排在 C99 后端开工前；`D76` 另案；`D46` 暂缓；`D41` 余量转推导引擎重构。
+- **多 Agent 编排工具链（顶层 `tools/`）**：[`preflight.ts`](./tools/preflight.ts)、[`tickets.ts`](./tools/tickets.ts)、[`orchestrator.ts`](./tools/orchestrator.ts)（V1.1.1，[设计](./docs/plan/agent_orchestrator_design.md)）已投入使用，支持默认后台运行、`watch` 看门狗、无参数 `status`（逐步骤进度）、合写模型/推理强度（如 `gemini-4-neon-high` / `opus-high`）、Native Token/费用去重、两段式人话 `plan.md` 与飞书精简通知。
 - **vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)）：阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型；D-2 暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。下一步 next/02–05 全卷复审；完成前 next/04、05、07 不升现行，不推进阶段 4/5。
-- **路线与编译器**：[`ROADMAP.md`](./ROADMAP.md)（2026-11-15 重写：`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std`（含 next/06 FFI）→ `v0.4` 多线程与异步 → `v1.0` 自举）；[next/ 全量实现规划](./docs/plan/next_full_implementation_plan.md)（每片检查器与 `jrt` 同步推进，逐卷升格现行）；编译器 C1～C3 已准出、C4 / C5 未开工（[计划](./docs/plan/compiler_rearchitecture_plan.md)）。暂缓：`README.md`、N3 实测、`public/`。
+- **路线与编译器**：[`ROADMAP.md`](./ROADMAP.md)（`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std` → `v0.4` 多线程与异步 → `v1.0` 自举）；[next/ 全量实现规划](./docs/plan/next_full_implementation_plan.md)；编译器 C1～C3 已准出、C4 / C5 未开工（[计划](./docs/plan/compiler_rearchitecture_plan.md)）。暂缓：`README.md`、N3 实测、`public/`。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（[审计报告](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[计划](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
-- **`formal` 验证线**（`formal` 分支，Lean 4 形式化 handle / borrow / arena / gc，计划与交接在 `formal/docs/`；用户 2026-11-12 定为单独的验证线，不是主线门禁）：报出的主线问题由验收线核实后才登记台账。
+- **`formal` 验证线**（`formal` 分支，Lean 4 形式化 handle / borrow / arena / gc，计划与交接在 `formal/docs/`；独立验证线，非主线门禁）：报出的主线问题由验收线核实后才登记台账。
 
 ## 2. 总体取舍与规范体系
 
@@ -93,6 +93,8 @@
 - **钩子与析构序**（2026-11-05 R1-D，R13 落地，验收不通过）：`E0226` 只禁止定义处静态为 `IsView` 的类型写 `drop`。带用户 `drop` 且 `Origin` 非空的临时值在表达式求值出口登记；同一调用内按 §2 第 2 条报 `E0201` / `E0106`，跨调用才报 `E0202`。`while` 条件里的临时值每轮条件后析构。同根写入默认拒绝，经视图字段转手不算命中根。可能含视图的实参，其 `Origin` 的根进入 `Borrowed`。`fn` 接口类型的模式必须完全一致。R3-B、R5-A 的编译器判定另开切片，规范文字已标明待实施。
 - **泛型函数名作值**（next/01 §3.4，用户 2026-11-04）：按期望 `fn` 类型绑定类型实参，绑不出或不符报 `E0345`；作值点补齐字典前导。
 - **R13 补充裁定与 R15 结构收口**（2026-11-05、2026-11-06）：① 字面量同级字段与枚举载荷按 core/02 §2 第 2 条预约，只收视图 `Origin` 的根；② `fn` 接口类型完全一致（元数、形参类型、模式、返回类型、错误规格，嵌套同样适用；P-22 §4 第 12 项作废）；③ **[`P-25`](./docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 已拍板（`v2.2`）**：废除 `[N]T → []T`、`Vec<T> → []T`、`String ↔ str` 隐式转换（保留 `literal → str` / `String`），新增 `[N]T.as_slice()`；栈 `dyn` 来源统一为 $\text{PlaceRoot}(x) \cup \text{Origin}(x)$（字面量取 `Static`，其他临时值取 `Temp_stmt`，须先绑定），取代 R13 补充裁定第 2 条的 `viewOnlyRecord` 口径；块出口拦截局部令牌（返回报 `E0207`，其余报 `E0202`）。现行规范在 S2、S3、S5 同批切换；④ 编译器架构：真 Surface / Core 两层，新 Core 节点带 `ty` 与 `coerce`，`Origin` 单一递归，`traitImplMatch` 补查约束（计划 S0、S4、S5）。
+- **内建蓝图真值源（P-31，2026-11-19 拍板并已落地）**：`library/builtin/*.jni` 为唯一手改源，经 `builtin-sync` / `builtin-check` 生成冻结 AST `builtins_ast.gen.ts` 与 `builtins.gen.ts`；用户代码不开放超 trait（仅内建 `Ord: Eq`），组合约束写 `+`；内建算符函数在 `.jni` 中省略函数名且不可按名调用。
+- **Trait 约束别名（P-32，2026-11-19 拍板并已落地）**：支持 `type EH = Eq + Hash`、约束位与别名混写 `A | B + Tr` 及单成员别名；所有约束展开统一经单一入口 `verify/bound_alias.ts`（`E40` 守卫零未登记绕过）。
 
 ## 4. 工作纪律与经验（项目特有，补充 AGENTS.md）
 
@@ -115,14 +117,17 @@
 - **主机**：Windows，仓库 `f:\projects\jenny`（分支 `develop`），i7-13700H / 32GB / RTX 3050 4GB；工具 `C:\Tools\LLVM\bin\clang.exe`、MSYS2 gcc、Python 3.11 + uv、Ollama（`qwen2.5-coder:3b`）、Node v24。
 - **远程会话机**：Linux，仓库 `/home/ubuntu/workspace/jenny`。Node 由 nvm 管理（2026-10-28）：默认 v26.12.1（自带 npm 11.20.0；v24.22.1 LTS 亦已装，可 `nvm use 24.22.1` 对照）；`~/.bashrc` 已把 nvm 加载移到“非交互即 return”保护之前（2026-10-28），新会话的命令直接拿到 v26.12.1；若 `node --version` 仍为系统 v18（会话启动早于该修改，Claude Code 只在会话启动时快照 shell 环境），命令前加 `source ~/.nvm/nvm.sh`。在 `compiler/` 下：装依赖 `npm ci`，类型检查 `npm run typecheck`，回测 `node tools/regress.ts`。v26.13.0 的官方 `SHASUMS256.txt` 返回 404，nvm 校验失败未装，待官方补齐后再升级。
 - **验证命令**（`cd compiler`）：
-  - `$N src/jenny.ts grammar-sync` / `grammar-check`；`$N src/jenny.ts diag-sync` / `diag-check`；
-  - 测试套件：`$N tests/{c1_gate,grammar,lexer,naming,parser,sema,diagnostics,surface}/run_tests.ts`；
-  - seed_10：对 `benchmarks/seed_10/` 下每个 `.jn` / `.jni` 跑 `$N src/jenny.ts check <file>`（20/20）；
-  - 规范审计：`$N tools/spec_audit.ts`（D1–D5）；
-  - K0 公理语料：`$N tools/k0_axiom_examples.ts`（35 号，run 模式须全过）；
-  - **回测**：`$N tools/regress.ts` 一条命令跑以上全部（E1–E15），`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；改规范按清单 §2 反查回测（AGENTS.md §3.3 第 4、5 条）。
+  - 四大真值源：`node src/jenny.ts {grammar,diag,attr,builtin}-{sync,check}`；
+  - 回归门禁：`node tools/regress.ts`（40 项，含 E37 状态守卫、E40 约束展开入口守卫；`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；验收用 `--full`，合入前用 `--full --with-cli`）；
+  - 影响面与模糊测试：`node tools/impact_scan.ts <基准树> <当前树>`、`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`（种子登记见 `docs/tests/fuzz_seeds.json`）。
+- **流程与编排工具**（仓库根）：`npm --prefix tools run typecheck`、`node tools/preflight.ts --task <ID> --base origin/develop`、`node tools/tickets.ts status --active-only`、`node tools/orchestrator.ts {status,validate,run,decide,retry,abort,watch}`。
 
 ## 6. 里程碑索引（一行一条；细节见所链日志）
+
+- **工具链 · 异构编排器 V1→V1.1.1、台账独立目录与 `D209` 收口**（2026-11-21～2026-11-22，全部合入 `develop`）：顶层 `tools/` 流程与编排器落地（[设计](./docs/plan/agent_orchestrator_design.md)、[V1.1 复核](./docs/tests/2026-11-22_orchestrator_v1_1_acceptance_rework.md)）、台账迁入 [`docs/ledger/`](./docs/ledger/README.md)、`D209` + `fuzz.ts` R5b 守卫经 V1.1 端到端验收合入（`56b562e4`，[验收](./docs/tests/2026-11-22_d209_v11_acceptance_rework.md)）。
+- **阶段 2 · `D222` + `D224` 与 `P32-1` Trait 约束别名**（2026-11-20，均已验收合入 `develop`）：[`D222/D224` 验收](./docs/tests/2026-11-20_d222_d224_acceptance.md)、[`P32-1` 验收](./docs/tests/2026-11-20_p32_1_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-22.md)。
+- **阶段 2 · P-31 内建底座 `P31-1` / `P31-2`**（2026-11-19～2026-11-20，均已验收合入 `develop`，退役 `T11`）：[`P31-1` 验收](./docs/tests/2026-11-19_p31_1_acceptance.md)、[`P31-2` 验收](./docs/tests/2026-11-19_p31_2_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-22.md)。
+- **阶段 2 · `fix-1118` 检查器与配对一致性收口**（2026-11-18～2026-11-19，两次合回 `develop` `bb0553e6`；含 `decl_check` 18 模块拆分、U1、`D193`、`D207`、`D208`/`D210`/`D212`、`D214`、`D217` 等）：[`D217` 验收](./docs/tests/2026-11-19_d217_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-22.md)。
 
 - **阶段 2 · S2.2 句柄与运行期借用**（2026-11-17 带已知项准出，快进合入 `develop` `0c919c58`；S2.2-0～S2.2-4 与两张准出修复单）：[S2.2 计划](./docs/plan/s2_2_handle_runtime_borrow_plan.md)、[S2.2-4 验收](./docs/tests/2026-11-17_s2_2_4_acceptance.md)、[准出修复 2 验收](./docs/tests/2026-11-17_s2_2_exit_fixes_2_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
 - **阶段 2 · S2.1c 复盘落盘 T1～T8**（2026-11-12 全部验收，合回 `develop` `e5bdd5d`）：[落盘计划](./docs/plan/s2_1c_retro_landing_plan.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
@@ -136,3 +141,4 @@
 - **2026-11-06 归档**（§1 的 vNext、S2.1b、S2.1、next/ 规划原文；§3 R14/R15 原文；§6 阶段 2 之前的里程碑）：[`memory_archive_2026-11-06.md`](./docs/memo/memory_archive_2026-11-06.md)
 - **2026-11-09 归档**（§1 的 R15 S0～S5 逐段交接与验收过程原文）：[`memory_archive_2026-11-09.md`](./docs/memo/memory_archive_2026-11-09.md)
 - **2026-11-19 归档**（§1 全文：S2.1c、S2.2、P-28 / `heap T` 缺陷、分支 `fix-1118` 截至检查器小项合单的过程原文）：[`memory_archive_2026-11-19.md`](./docs/memo/memory_archive_2026-11-19.md)
+- **2026-11-22 归档**（§1 已完成过程原文：`fix-1118` 二次合入、P-31 `P31-1`/`P31-2`、`D222`+`D224`、`P32-1` 与 P-31/P-32 拍板过程）：[`memory_archive_2026-11-22.md`](./docs/memo/memory_archive_2026-11-22.md)
