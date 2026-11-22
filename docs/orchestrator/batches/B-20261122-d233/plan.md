@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -143,6 +143,12 @@
 - **做了什么**：上一轮查出的漏洞是：闭包参数和外层只读参数同名时，只读数据能被改写。这次实施方给每个参数记了唯一编号，检查器不再只认名字，从根上解决了。我把上一轮的探针全部重跑了一遍，又专门针对新做法加了 5 个更刁钻的写法（两层闭包重名、借闭包返回值绕道、相邻分支变量重名等），全部拦得住；故意撤掉这次的修复后，测试会立刻报错，说明这次修复有测试锁住。剩下几处不影响安全的小尾巴（嵌套切片的规则要你拍板、个别报错文字不准、旧探针豁免待收口）已经登记台账，所以判定通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m19s · 测试耗时 2m45s · Token 4.49M（in 38 / out 17.6k / think 4.9k / cache 4.42M） · $1.67 · 32 轮
 - **相关产出**：提交 `638a0fb4` · [docs/tests/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn](../../../tests/2026-11-22_d233_acceptance_probes/h15_shadow_closure_return.jn)（共 7 个探针文件） · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+
+#### 步骤 13：合入前预演合并门禁（2026-11-22 23:18:14 +09:00）
+
+- **做了什么**：在 orch/T-20261122-d233-readonly-view-write 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m33s
+- **相关产出**：提交 `f565ef5a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -150,8 +156,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h36m（Agent 1h25m + 测试 10m36s）
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261122-d233-readonly-view-write` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h40m（Agent 1h25m + 测试 14m9s）
 - **累计 Token 与费用**：agy 1.22M · claude 12.62M ($6.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事（共 6 项）**：
