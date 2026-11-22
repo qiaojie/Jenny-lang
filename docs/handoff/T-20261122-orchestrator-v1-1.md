@@ -187,3 +187,20 @@
 - **没做 / 遗留：** 无（严格遵守“不做什么”边界；无需更新 R15 台账）。
 - **下一步：** 交给 `claude-acceptance` 独立验收。
 - **任务日志：** [`docs/log/tasks/T-20261122-orchestrator-v1-1.md`](../log/tasks/T-20261122-orchestrator-v1-1.md)
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-22
+- **验收对象：** 提交 `7f0670b6`（相对 merge-base `81876c1a`，18 个文件）的无 `.git` 导出副本
+- **实测：** 主控 `regress --full` 40/40、`--catalog` 一致；验收线实测 `orchestrator_v1_1_test.ts` 基线 44/44；10 刀撤回变异 9 刀精准变红、**M6 仍全绿（漏测）**；留出探针 67 条断言，57 通过、10 失败（归并为 4 个缺陷）；健全性缺陷 0。
+- **修法性质：** 8 项中 1、2、3、4、5、7 判根本（1 和 5 各带一处缺口），6 号 `sanitizeLarkMd` 落点根本但覆盖不全，8 号规范文本与交接单一致。
+- **必改（1 轮自动小返工）：**
+  1. `plan_sync.ts`：渲染进锚点区块的 Agent 自由文本（`human_note`、`unexpected_notes`）要中和 `<!--` / `-->`（或让 `upsertAnchor` 不被正文里的锚点串带偏），并补单测“人话含 `<!-- ORCH:END:human_log -->` 与 `BEGIN:human_summary`，连续同步多轮 plan.md 长度稳定”。实测现状：1726→1797→1868→1939 持续增长。
+  2. `notifier_lark.ts` 的 `sanitizeLarkMd`：覆盖嵌套泛型（`W<W<T>>`、`Vec<Option<T>>`、`A<B<C<D>>>` 现在输出 ``W<`W<T>`>`` 这类外层尖括号仍裸露），并补单测。
+  3. `daemon.ts` 的 `runWatchdog`：`heartbeat_at` 解析为 `NaN` 时不得判健康，应报警，并补单测。
+  4. `orchestrator_v1_1_test.ts`：补断言“`prepareWorkspace` 返回 `reused: true` 时不发开工卡”，让 M6 变红。
+- **建议同轮顺手改（非阻塞）：** 默认后台拉起前校验批次存在（`decide` 同理校验任务与选项），失败时直接返回 1，不留 `stopped` 运行态记录。
+- **详情：** [`docs/tests/2026-11-22_orchestrator_v1_1_acceptance.md`](../tests/2026-11-22_orchestrator_v1_1_acceptance.md)；探针 [`2026-11-22_orchestrator_v1_1_probes.ts`](../tests/2026-11-22_orchestrator_v1_1_probes.ts)、变异脚本 [`2026-11-22_orchestrator_v1_1_mutation.mjs`](../tests/2026-11-22_orchestrator_v1_1_mutation.mjs)。
