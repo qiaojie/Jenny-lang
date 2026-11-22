@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 | P02 | T-20261122-d233-readonly-view-write | agy 调用超时（2400 秒）：阶段 IMPLEMENTING 里 agy 超过 2400 秒未返回，已终止子进程。worktree、原始日志与会话都已保留， | 中 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 | P03 | T-20261122-d233-readonly-view-write | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonl | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
-| P04 | T-20261122-d233-readonly-view-write | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P04 | T-20261122-d233-readonly-view-write | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -131,6 +131,12 @@
 - **做了什么**：本次返工彻底修掉了独立验收查出的闭包同名形参遮蔽漏洞：给所有形参来源标记都补上了唯一身份编号，不再按裸名字从栈顶硬找，现在外层只读形参就算和闭包里的可变形参撞名也能准确拦住写入，外层可变形参和闭包只读形参撞名也不再误报。与此同时，把验收报告里提到的两组外围观察项（多层嵌套切片写入口径、跨包同名模块摘要串号）按要求登记进了台账，并把这组撞名正反例补进单函数语料库，撤回变异证实三条用例全部变红。全套验收留出探针、40 项回归测试、309 项清单覆盖、3000 轮随机模糊测试和 4185 个文件的全仓影响预检已全部通过且工作区干净，现在可以进入独立复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m27s · 测试耗时 0s · Token 141.8k（in 107.8k / out 34.0k / think 13.0k / cache 6.65M） · 5 轮
 - **相关产出**：提交 `7b60f3ab` · [docs/log/tasks/T-20261122-d233-readonly-view-write.md](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+
+#### 步骤 11：主控预检与全量回归（2026-11-22 23:08:32 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d233-readonly-view-write。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m29s
+- **相关产出**：提交 `b9e67702`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -138,8 +144,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h28m（Agent 1h22m + 测试 5m22s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h30m（Agent 1h22m + 测试 7m51s）
 - **累计 Token 与费用**：agy 1.22M · claude 8.13M ($5.24)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事（共 2 项）**：
