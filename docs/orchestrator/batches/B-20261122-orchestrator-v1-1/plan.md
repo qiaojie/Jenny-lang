@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 已验收待合入 | 合并预演（进度 4/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
+| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -30,7 +30,7 @@
 - [x] 编码自检（含任务日志、完成情况汇总） — `2abadb3a` 返工全部收口：plan_sync 中和自由文本锚点串并整行定位、sanitizeLarkMd 深度扫描覆盖嵌套泛型、watch 非法心跳 NaN 失败关闭报警、后台拉起前校验批次与决策合法性、单测补齐 M6 续跑开工卡断言；导出副本 V1.1 单测 50/50、留出探针 67/67、10 刀变异全红、preflight 与全量 regress 40/40 全部通过。
 - [x] preflight + 全量 regress + 推送工作分支 — `b6a7b32d` 退出码 0；regress 40/40；catalog 一致
 - [x] 独立验收 — `0ea8c855` 返工复核通过：首轮 4 项必改（锚点注入、嵌套泛型、NaN 心跳、开工卡续跑漏测）加 1 项建议（后台拉起前校验）全部修复且被测试锁住，留出探针 71/71，单测 50/50，无健全性缺陷，已验收。
-- [ ] 预演合并 regress --full --with-cli
+- [x] 预演合并 regress --full --with-cli — 预演合并 regress --full --with-cli 40/40
 - [ ] 用户合入 develop
 <!-- ORCH:END:checklist -->
 
@@ -61,7 +61,7 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-orchestrator-v1-1**：合并预演；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
+- **T-20261122-orchestrator-v1-1**：等待用户合并；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
 
 最近的状态推进（最多 30 条）：
 
@@ -74,6 +74,7 @@
 - 2026-11-22T03:16:46.234Z · T-20261122-orchestrator-v1-1 · IMPLEMENTING → PREFLIGHT：实施完成 2abadb3a
 - 2026-11-22T03:18:26.430Z · T-20261122-orchestrator-v1-1 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1
 - 2026-11-22T03:22:59.518Z · T-20261122-orchestrator-v1-1 · ACCEPTING → MERGE_GATE：独立验收通过（PASS_WITH_NOTES）
+- 2026-11-22T03:26:26.777Z · T-20261122-orchestrator-v1-1 · MERGE_GATE → READY_TO_MERGE：预演合并门禁全绿，终态已推送 orch/T-20261122-orchestrator-v1-1
 <!-- ORCH:END:runs_index -->
 
 ---

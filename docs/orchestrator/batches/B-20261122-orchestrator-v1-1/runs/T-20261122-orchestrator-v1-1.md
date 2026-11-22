@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261122-orchestrator-v1-1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-orchestrator-v1-1
-- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：0ea8c855
-- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：1bb34dfb
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 
 ## 状态迁移
 
@@ -19,11 +19,13 @@
 | 2026-11-22T03:16:46.234Z | IMPLEMENTING | PREFLIGHT | 实施完成 2abadb3a |
 | 2026-11-22T03:18:26.430Z | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1 |
 | 2026-11-22T03:22:59.518Z | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-22T03:26:26.777Z | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261122-orchestrator-v1-1 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
 - regress --full：40/40
+- merge_gate：预演合并 regress --full --with-cli 40/40
 
 ## 预期外情况
 
