@@ -10,7 +10,7 @@
 //   5 parseAgentOutput + 状态机增量去重（agy 同会话累计差分、claude usage 累加 + usd 差分）与 agentMs/testMs 计时
 //   6 两段式 plan.md（附 1 永不覆盖、附 2 按步人话+账单、附 3 汇总、tickets.ts 与 validate 零警告、V1 平滑升级）
 //   7 飞书卡片（🔵 开工卡、🟢 完成卡无预期外省略“需留意”、sanitizeLarkMd 泛型保护与无双句号、隐私脱敏与去源码/diff）
-//   8 syncBackAcceptance 忽略 compiler/.jenny-cache/node-compile/*（0 越界）但仍拦截 compiler/src/foo.ts（1 越界）
+//   8 syncBackAcceptance 忽略 compiler/.jenny-cache/node-compile/*（0 越界）但仍拦截 compiler/src/foo.ts（1 越界）；台账只追加改动回写、改写既有状态被拦截
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -660,6 +660,22 @@ function case8(): void {
   expect("真正越界的 compiler/src/foo.ts 仍被精确拦截（1 越界）且不回写",
     rBad.violations.length === 1 && rBad.violations[0] === "compiler/src/foo.ts" && !existsSync(join(wt, "compiler/src/foo.ts")),
     JSON.stringify(rBad));
+  rmSync(join(exp, "compiler/src/foo.ts"));
+
+  // 8a. 台账：状态列只追加 + 新增条目 → 回写；改写既有状态 → 拦截且不回写
+  const ledgerBase = "| ID | 现象 | 状态 |\n| :-- | :-- | :-- |\n| **D1** | 甲 | 开放 → **已修，待独立验收** |\n";
+  put(wt, "docs/ledger/compiler.md", ledgerBase);
+  put(exp, "docs/ledger/compiler.md", ledgerBase.replace("待独立验收** |", "待独立验收** → **已验收（根本，报告 x）** |") + "| **D2** | 乙 | 开放（Minor） |\n");
+  const rLedger = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("台账只追加 + 新增条目：回写成功、0 越界",
+    rLedger.violations.length === 0 && rLedger.copied.includes("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
+    JSON.stringify(rLedger));
+  put(exp, "docs/ledger/compiler.md", ledgerBase.replace("开放 → **已修，待独立验收**", "已关闭"));
+  const rLedgerBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("改写台账既有状态：拦截（1 越界）且 worktree 里的台账保持原样",
+    rLedgerBad.violations.length === 1 && rLedgerBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
+    JSON.stringify(rLedgerBad));
+  rmSync(join(exp, "docs/ledger/compiler.md"));
 
   // 8b. summarizeTestLinks 折叠海量探针目录，保留 ≤3 文件的小目录与顶层报告
   const manyLinks = [

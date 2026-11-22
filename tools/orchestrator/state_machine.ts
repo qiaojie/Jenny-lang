@@ -15,7 +15,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { git } from "../preflight.ts";
+import { checkLedgerAppendOnly, git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
@@ -572,7 +572,8 @@ const walk = (dir: string, rel = ""): string[] => {
 };
 
 /**
- * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件与本单交接单（协作规范：验收线只回写报告、探针和交接单结论）。
+ * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件、本单交接单，以及 docs/ledger/ 下的台账
+ * （协作规范：验收线回写报告、探针、交接单结论，并负责台账收尾；台账只许状态列追加或新增条目，改写既有内容的整份不回写）。
  * 导出副本里其他路径上的改动（越界）一律忽略，并返回清单供记录。
  */
 export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string): { copied: string[]; violations: string[] } {
@@ -592,6 +593,13 @@ export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: st
       mkdirSync(dirname(dst), { recursive: true });
       copyFileSync(src, dst);
       copied.push(f);
+    } else if (/^docs\/ledger\/[^/]+\.md$/.test(f) && f !== "docs/ledger/README.md") {
+      const errs = existsSync(dst) ? checkLedgerAppendOnly(readFileSync(dst, "utf8"), readFileSync(src, "utf8")) : [];
+      if (errs.length === 0) {
+        mkdirSync(dirname(dst), { recursive: true });
+        copyFileSync(src, dst);
+        copied.push(f);
+      } else violations.push(f + "（台账既有内容被改写，未回写：" + errs[0]!.split("\n")[0] + "）");
     } else violations.push(f);
   }
   return { copied, violations };
@@ -1026,7 +1034,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     });
     if (call === null) return "stop";
     const r = call.receipt;
-    // 验收线产出回写（只认 docs/tests/ 与本单交接单；越界改动忽略并记录）
+    // 验收线产出回写（只认 docs/tests/、本单交接单与台账只追加改动；越界改动忽略并记录）
     const sb = syncBackAcceptance(facts.exportDir, wt, hp, tip);
     if (sb.violations.length > 0) {
       const msg = "验收线在导出副本里改了 " + sb.violations.length + " 个允许范围之外的文件，已忽略不回写：" + sb.violations.slice(0, 5).join("、");

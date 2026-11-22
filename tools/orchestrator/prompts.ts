@@ -47,7 +47,7 @@ const COMMON_RULES = [
 /** 验收线的工作目录是 git archive 导出副本，没有 .git：COMMON_RULES 里“只在本单分支上提交”对它不适用，要明说，免得它反复调 git commit 碰壁 */
 const NO_GIT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
-  "写好文件（验收报告、探针、交接单结论）后直接输出 JSON 回执，由编排器把 docs/tests/ 与本单交接单的改动回写到工作分支并提交。",
+  "写好文件（验收报告、探针、交接单结论、台账追加）后直接输出 JSON 回执，由编排器把 docs/tests/、docs/ledger/ 与本单交接单的改动回写到工作分支并提交。",
   "做撤回变异或跑探针需要临时副本、临时目录时，用 node 脚本（Bash(node *)）在临时目录里操作；本环境没有放行 mkdir / cp / python3 等 shell 命令，也不要改 compiler/ 下的原文件。",
 ].join("\n");
 
@@ -117,7 +117,9 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; facts: str
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
     "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", NO_GIT_NOTE,
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
-    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针，以及交接单末尾的结论；",
+    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（只许在状态列末尾追加、或新增条目行，不得改写或删除既有内容，否则该台账的改动整份不回写）；",
+    "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态列末尾追加“ → **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”）；结论为退回返工或不通过时不追加；",
+    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告里列出新编号；既有健全性缺陷照样计入下面的 soundness_defects 触发熔断，同时登记，免得用户裁定后无人补登；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
     "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“不通过（待用户裁定）”）；",
     "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
