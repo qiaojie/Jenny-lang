@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
 | T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
@@ -102,6 +102,12 @@
 - **做了什么**：已完成两项清障问题的根治编码与全套提交态自检，并将任务日志、台账状态与交接汇总一并闭环。首先给依赖模块先做完整类型检查再推导借用流摘要，彻底删除了逾期的临时静音开关和对应全局状态，堵住了跨模块返回动态特征对象时的真实悬垂引用漏洞，同时也保证多模块同名类型不串键；其次让检查器在导入闭包内遇到破损的蓝图或实现文件时直接按原文件位置报错并跳过后续语义检查，连模块头本身写坏的盲区也一并兜住，而没被导入的兄弟模块坏掉不会误伤当前文件。全量门禁含逐条起进程交叉校验、三千次模糊测试、四刀撤回变异以及全仓四千多文件影响面比对全部一次通过，可以交给验收线独立复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m20s · 测试耗时 0s · Token 198.0k（in 142.6k / out 55.3k / think 19.7k / cache 10.12M） · 2 轮
 - **相关产出**：提交 `0526557e` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-22 18:11:21 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d72-d226-cleanup。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m25s
+- **相关产出**：提交 `c5f1c7e6`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -109,8 +115,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 32m（Agent 32m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 34m25s（Agent 32m + 测试 2m25s）
 - **累计 Token 与费用**：agy 550.4k · claude 1.82M ($1.55)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
 - **需你留意的事**：无预期外情况。
