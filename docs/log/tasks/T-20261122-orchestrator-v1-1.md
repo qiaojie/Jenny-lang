@@ -38,7 +38,27 @@
 ## 提交
 
 - `73b77fbe`：`[agy-code] feat(orchestrator): 编排器 V1.1 升级——默认后台与看门狗/无参全局status/模型与推理强度透传/耗时与Token去重遥测/两段式人话plan.md/飞书卡片瘦身与泛型保护/.jenny-cache过滤（V1.1 44/44、V1 143/143、地基 104/104）`
-- 本日志与交接汇总将随后续 `docs(tasks)` 提交落盘（查询：`git log --grep='^Task: T-20261122-orchestrator-v1-1'`）。
+- `86172bf3`：`[agy-code] docs(tasks): T-20261122-orchestrator-v1-1 任务日志与交接汇总（73b77fbe；G4 导出副本全绿、3 刀撤回变异全红、regress 40/40）`
+- `3b5bb832`：`[agy-code] feat(orchestrator): 返工收口——plan_sync 锚点中和与整行定位/sanitizeLarkMd 嵌套泛型深度扫描/watch 非法心跳失败关闭/后台拉起前预检/M6 续跑开工卡单测（V1.1 50/50、留出探针 67/67、10 刀变异全红）`
+- 本轮返工日志与交接汇总随紧随的 `docs(tasks)` 提交落盘（查询：`git log --grep='^Task: T-20261122-orchestrator-v1-1'`）。
+
+## 返工修复表（对照 `2026-11-22_orchestrator_v1_1_acceptance.md`）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例与结果 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 缺陷 1（H08 / H08b）：`human_note` / `unexpected_notes` 含锚点串导致 `plan.md` 同步增长或抖动 | 锚点区块注入与子串匹配 | `plan_sync.ts`：`renderStepEntry`、`renderHumanSummary`、`upsertAnchor` | 新增 `neutralizeAnchors` 统一中和 `<!--` / `-->`，同时 `upsertAnchor` 改为整行精确匹配起止锚点 | **根本**（唯一锚点渲染与定位处） | `orchestrator_v1_1_test.ts` 第 6 组新增 4 轮同步长度稳定断言；H08 / H08b 全绿 |
+| 缺陷 2（H01 / H02）：`sanitizeLarkMd` 不覆盖嵌套泛型 | 单层正则无法匹配递归嵌套 | `notifier_lark.ts`：`sanitizeLarkMd`（所有卡片统一经 `md()` 出口） | 改为按尖括号深度扫描的 `wrapGenericsOutsideCode`，保留飞书标签与比较运算符，嵌套泛型整段作为一个行内代码跨度包裹 | **根本**（唯一清洗出口） | `orchestrator_v1_1_test.ts` 第 7 组新增 `W<W<T>>` / `Vec<Option<T>>` / `A<B<C<D>>>` 断言；H01 / H02 全绿 |
+| 缺陷 3（H04）：`runWatchdog` 对非法 `heartbeat_at`（`NaN`）失败打开 | `Date.parse` 未判 `NaN` | `daemon.ts`：`runWatchdog` 唯一心跳判定处 | `Number.isNaN(hbMs)` 明确判 `stale_heartbeat` 报警（退出 2、按 `alert_key` 去重） | **根本**（唯一巡检判定处） | `orchestrator_v1_1_test.ts` 第 2 组新增非法时间串断言；H04 全绿 |
+| 缺陷 4（H05 建议项）：后台拉起前未校验批次存在与决策合法性 | 参数校验滞后到子进程 | `orchestrator.ts`：`run` / `decide` / `retry` 后台拉起入口与 `startRuntimeTracker` 时机 | 后台拉起前先校验 `loadBatch` 及 `decide` / `retry` 的任务状态与选项；前台同样在 `createContext` 通过后才建心跳文件 | **根本**（唯一 CLI 入口） | `orchestrator_v1_1_test.ts` 第 1 组新增不存在批次与非法 `decide` 预检断言；H05 全绿 |
+| 缺陷 5（M6 漏测）：未锁死 `reused: true` 不重发开工卡 | 单测漏测分支 | `orchestrator_v1_1_test.ts` 第 6 组 | 补充 `prepareWorkspace` 复用 worktree 时开工卡发送数为 0 的断言 | **根本**（直接锁死守卫分支） | 验收变异脚本 M6 精准变红（10/10 刀全红） |
+
+### 返工提交态实测（`3b5bb832` 的 `git archive HEAD` 无 `.git` 导出副本）
+- `cd tools && npm run typecheck`：**0 错误**；`cd compiler && npm run typecheck`：**0 错误**。
+- `node tools/tests/orchestrator_v1_1_test.ts`：**50 / 50 通过，失败 0 条**（0.4s）。
+- `node tools/tests/orchestrator_v1_test.ts`：**143 / 143 通过，失败 0 条**（18s）。
+- `node docs/tests/2026-11-22_orchestrator_v1_1_probes.ts`：**67 / 67 通过，失败 0 条**（H01 / H02 / H04 / H05 / H08 / H08b 全部转绿）。
+- `node docs/tests/2026-11-22_orchestrator_v1_1_mutation.mjs`：**10 / 10 刀全部精准变红**（含 M6）。
+- `cd compiler && node tools/regress.ts`：**40 / 40 项通过**（96.4s）；`--catalog`：**309 / 309 一致**。
 
 ## 验证
 

@@ -204,3 +204,16 @@
   4. `orchestrator_v1_1_test.ts`：补断言“`prepareWorkspace` 返回 `reused: true` 时不发开工卡”，让 M6 变红。
 - **建议同轮顺手改（非阻塞）：** 默认后台拉起前校验批次存在（`decide` 同理校验任务与选项），失败时直接返回 1，不留 `stopped` 运行态记录。
 - **详情：** [`docs/tests/2026-11-22_orchestrator_v1_1_acceptance.md`](../tests/2026-11-22_orchestrator_v1_1_acceptance.md)；探针 [`2026-11-22_orchestrator_v1_1_probes.ts`](../tests/2026-11-22_orchestrator_v1_1_probes.ts)、变异脚本 [`2026-11-22_orchestrator_v1_1_mutation.mjs`](../tests/2026-11-22_orchestrator_v1_1_mutation.mjs)。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-11-22
+- **结果：** 全部关闭验收报告 4 项必改与 1 项建议改（修法性质均为**根本**）：① `plan_sync.ts` 中和锚点区块内自由文本的 `<!--` / `-->` 并将 `upsertAnchor` 改为整行锚点定位；② `notifier_lark.ts` `sanitizeLarkMd` 改为尖括号深度扫描，完整覆盖 `W<W<T>>` / `Vec<Option<T>>` / `A<B<C<D>>>` 等嵌套泛型；③ `daemon.ts` `runWatchdog` 对 `NaN` 心跳失败关闭报警并按 key 去重；④ `orchestrator.ts` 后台拉起前预检批次存在与 `decide`/`retry` 合法性，失败直接返回 1 不留运行态污染；⑤ `orchestrator_v1_1_test.ts` 补齐上述单测与 `reused: true` 续跑不重发开工卡断言（M6 变红）。
+- **提交：** `3b5bb832`（返工实现与单测）+ 紧随的 `docs(tasks)` 返工日志与汇总提交
+- **验证：** 提交态 `git archive HEAD` 导出副本实测：`tools` / `compiler` `npm run typecheck` 双 0 错误；`orchestrator_v1_1_test.ts` 50/50、`orchestrator_v1_test.ts` 143/143；验收留出探针 `2026-11-22_orchestrator_v1_1_probes.ts` **67/67 全绿**；验收变异脚本 `2026-11-22_orchestrator_v1_1_mutation.mjs` **10/10 刀全部精准变红**（含 M6）；`compiler` 全量 `regress` 40/40、`--catalog` 309/309 一致。
+- **没做 / 遗留：** 无（无需更新 R15 台账）。
+- **下一步：** 交给 `claude-acceptance` 独立返工复核。
+- **任务日志：** [`docs/log/tasks/T-20261122-orchestrator-v1-1.md`](../log/tasks/T-20261122-orchestrator-v1-1.md)
