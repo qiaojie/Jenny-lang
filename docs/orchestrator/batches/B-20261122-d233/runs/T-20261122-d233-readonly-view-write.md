@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261122-d233-readonly-view-write.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-d233
-- 工作分支：orch/T-20261122-d233-readonly-view-write；最新提交：ad78aed6
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261122-d233-readonly-view-write；最新提交：ecb6c00e
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h1m（Agent 1h1m + 测试 0s）；消耗：agy 1.07M · claude 1.28M ($1.32)
 
 ## 状态迁移
@@ -21,7 +21,12 @@
 | 2026-11-22 22:29:27 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | agy 超时，现场保留；决策单 docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q2.md |
 | 2026-11-22 22:30:19 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑；继续跑 |
 | 2026-11-22 22:32:01 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | 回执与 git 事实不符；决策单 docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q3.md |
+| 2026-11-22 22:38:11 +09:00 | BLOCKED_HUMAN | PREFLIGHT | 决策 Q3：选 A，续跑；确认实现提交 a7fbf270 与文档闭环 af89e6a8 已完备，直接进入主控预检与独立验收 |
 
 ## 主控实测
 
 （暂无）
+
+## 预期外情况
+
+- E27 视图逃逸矩阵的 mut_param 切片夹具原用只读形参作初值，已按 D233 改为 mut p: []u8；2026-11-05_r15_probes.cases 中 NM1/NM5/NRb6 三条旧探针命中 D233 与 S4(a)，已沿 D114 先例在 probe_conform.ts 登记精确豁免（got: 拒绝 E0106）待验收线更新原文件期望。

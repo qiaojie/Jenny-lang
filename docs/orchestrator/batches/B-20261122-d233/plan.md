@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,7 +35,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261122-d233-readonly-view-write | 规范裁定：完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止 | 已拍板 | 选 A：按推荐 | [decisions/T-20261122-d233-readonly-view-write_Q1.md](decisions/T-20261122-d233-readonly-view-write_Q1.md) |
 | Q02 | T-20261122-d233-readonly-view-write | 运行异常：agy 调用超时（2400 秒） | 已拍板 | 选 A：继续跑 | [decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md) |
-| Q03 | T-20261122-d233-readonly-view-write | 运行异常：实施线声称完成，但没有产生新提交 | 待拍板 | — | [decisions/T-20261122-d233-readonly-view-write_Q3.md](decisions/T-20261122-d233-readonly-view-write_Q3.md) |
+| Q03 | T-20261122-d233-readonly-view-write | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：确认实现提交 a7fbf270 与文档闭环 af89e6a8 已完备，直接进入主控预检与独立验收 | [decisions/T-20261122-d233-readonly-view-write_Q3.md](decisions/T-20261122-d233-readonly-view-write_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -93,6 +93,18 @@
 - **做了什么**：用户拍板选择 A（resume）：继续跑。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md)
+
+#### 步骤 5：编码与自检（2026-11-22 22:32:01 +09:00）
+
+- **做了什么**：已完成 D233 只读视图与复合值视图字段可写性单一入口收口（a7fbf270）及三件套文档闭环（af89e6a8），自检 40/40 与 preflight 8/8 通过（耗时与 Token 已计入任务总账）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `af89e6a8` · [docs/log/tasks/T-20261122-d233-readonly-view-write.md](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
+
+#### 步骤 6：人工决策 Q3（选 A）（2026-11-22 22:38:11 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：确认实现提交 a7fbf270 与文档闭环 af89e6a8 已完备，直接进入主控预检与独立验收。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q3.md](decisions/T-20261122-d233-readonly-view-write_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,9 +112,10 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：当前等待你拍板（运行异常：实施线声称完成，但没有产生新提交）。
+- **结论**：进行中（当前阶段：主控预检）。
 - **总耗时拆解**：总 1h1m（Agent 1h1m + 测试 0s）
 - **累计 Token 与费用**：agy 1.07M · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 1 项）**：
+  - E27 视图逃逸矩阵的 mut_param 切片夹具原用只读形参作初值，已按 D233 改为 mut p: []u8；2026-11-05_r15_probes.cases 中 NM1/NM5/NRb6 三条旧探针命中 D233 与 S4(a)，已沿 D114 先例在 probe_conform.ts 登记精确豁免（got: 拒绝 E0106）待验收线更新原文件期望。
 <!-- ORCH:END:human_summary -->
