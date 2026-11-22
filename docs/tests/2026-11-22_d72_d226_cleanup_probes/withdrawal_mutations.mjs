@@ -20,7 +20,7 @@ const muts = {
   // D226：保留透传、撤掉阻断入口语义检查
   M4: { file: "compiler/src/check_file.ts", from: "const depParseBlocked = depParseDiags.some((d) => !isWarningCode(d.code));", to: "const depParseBlocked = false && depParseDiags.some((d) => !isWarningCode(d.code));", tests: ["probes", "flow"] },
   // D226：corpus.ts checkerVerdict 不再消费单一入口
-  M5: { file: "compiler/src/backend/js/corpus.ts", from: "if (pkg !== null && importedParseDiagnostics(pkg).length > 0) {", to: "if (pkg !== null && false && importedParseDiagnostics(pkg).length > 0) {", tests: ["corpus", "refexec"] },
+  M5: { file: "compiler/src/backend/js/corpus.ts", from: "if (pkg !== null && importedParseDiagnostics(pkg).length > 0) {", to: "if (pkg !== null && false && importedParseDiagnostics(pkg).length > 0) {", tests: ["typedcore", "corpus", "refexec"] },
 };
 const m = muts[which];
 if (m === undefined) {
@@ -52,6 +52,13 @@ try {
     const out = r.stdout + r.stderr;
     const lines = out.split("\n").filter((l) => /T4[0-6]|✗|not ok|通过|失败|pass|fail/i.test(l)).slice(0, 40);
     console.log(`-- flow_summary_tests exit ${r.status}\n${lines.join("\n")}`);
+  }
+  if (m.tests.includes("typedcore")) {
+    // E31 带类型 Core：返工后 #21 锁 checkerVerdict 的导入闭包解析错分支
+    const r = run(["tests/core/typed_core_tests.ts"], join(dir, "compiler"));
+    const all = (r.stdout + r.stderr).split("\n");
+    const lines = all.filter((l) => /E0105|✗|FAIL|Assertion|passed|failed/i.test(l)).slice(0, 20);
+    console.log(`-- typed_core_tests exit ${r.status}\n${lines.join("\n")}`);
   }
   if (m.tests.includes("corpus")) {
     const r = run(["tools/spec_corpus.ts", "--strict"], join(dir, "compiler"));
