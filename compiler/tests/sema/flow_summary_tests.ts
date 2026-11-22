@@ -766,25 +766,30 @@ pub fn call_dyn(d: dyn LoggerTrait) -> i64 {
 
 // ---------- T-20261122-d72-d226-cleanup：D72 依赖实现定型流摘要 & D226 被导入模块解析错误透传 ----------
 
-test("T40 D72：跨模块 ToDyn 擦除返回视图须在已定型 depImpl 上推导 FlowImpl（拦截悬垂 E0202，合法跑通 jrt）", () => {
+test("T40 D72：跨模块 ToDyn 擦除返回视图须在已定型 depImpl 上推导 FlowImpl（依赖单独合法，拦截悬垂 E0202，合法跑通 jrt）", () => {
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "demo"\n`);
+    const depPath = join(dir, "dep.jn");
     writeFileSync(
-      join(dir, "dep.jn"),
+      depPath,
       `module demo.dep
 pub trait Tr { fn get(self) -> i64 }
-pub struct Boxed { pub v: i64 }
-impl Tr for Boxed { pub fn get(self) -> i64 { return self.v } }
+pub struct Boxed { pub items: Vec<i64> }
+impl Tr for Boxed { pub fn get(self) -> i64 { return self.items.len() } }
 pub fn erase(x: Boxed) -> dyn Tr { return x }
 `,
     );
+    assert.equal(checkFile(depPath, false).errors, 0, "依赖夹具 dep.jn 单独检查须零诊断");
     const badPath = join(dir, "bad.jn");
     const badSrc = `module demo.bad
 import demo.dep.{Boxed, Tr, erase}
 fn bad() -> i64 {
-  var b: Boxed = Boxed { v: 10 }
+  var v1: Vec<i64> = Vec.new()
+  v1.push(10)
+  var b: Boxed = Boxed { items: own v1 }
   val d: dyn Tr = erase(b)
-  b = Boxed { v: 20 }
+  var v2: Vec<i64> = Vec.new()
+  b = Boxed { items: own v2 }
   return d.get()
 }
 `;
@@ -797,7 +802,9 @@ fn bad() -> i64 {
     const goodSrc = `module demo.good
 import demo.dep.{Boxed, Tr, erase}
 fn good() -> i64 {
-  val b: Boxed = Boxed { v: 10 }
+  var v1: Vec<i64> = Vec.new()
+  v1.push(10)
+  val b: Boxed = Boxed { items: own v1 }
   val d: dyn Tr = erase(b)
   return d.get()
 }
@@ -814,25 +821,29 @@ fn good() -> i64 {
   });
 });
 
-test("T41 D72：传递依赖 a -> b 视图流与带 std 依赖零 capability skip", () => {
+test("T41 D72：传递依赖 a -> b 视图流与带 std 依赖零 capability skip（依赖单独合法）", () => {
   withTmpDir((dir) => {
     writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "chain"\nallow_effects = ["Net", "Process", "IO"]\n`);
+    const bPath = join(dir, "b.jn");
     writeFileSync(
-      join(dir, "b.jn"),
+      bPath,
       `module chain.b
 pub trait ViewT { fn val_of(self) -> i64 }
-pub struct Rec { pub n: i64 }
-impl ViewT for Rec { pub fn val_of(self) -> i64 { return self.n } }
+pub struct Rec { pub items: Vec<i64> }
+impl ViewT for Rec { pub fn val_of(self) -> i64 { return self.items.len() } }
 pub fn mk_dyn(r: Rec) -> dyn ViewT { return r }
 `,
     );
+    const aPath = join(dir, "a.jn");
     writeFileSync(
-      join(dir, "a.jn"),
+      aPath,
       `module chain.a
 import chain.b.{Rec, ViewT, mk_dyn}
 pub fn fwd(r: Rec) -> dyn ViewT { return mk_dyn(r) }
 `,
     );
+    assert.equal(checkFile(bPath, false).errors, 0, "依赖夹具 b.jn 单独检查须零诊断");
+    assert.equal(checkFile(aPath, false).errors, 0, "依赖夹具 a.jn 单独检查须零诊断");
     const mainPath = join(dir, "main.jn");
     writeFileSync(
       mainPath,
@@ -843,7 +854,9 @@ import std.mem
 import chain.a.{fwd}
 import chain.b.{Rec, ViewT}
 fn ok() -> i64 {
-  val r: Rec = Rec { n: 42 }
+  var v: Vec<i64> = Vec.new()
+  v.push(42)
+  val r: Rec = Rec { items: own v }
   val d: dyn ViewT = fwd(r)
   return d.val_of()
 }
@@ -862,9 +875,12 @@ fn ok() -> i64 {
 import chain.a.{fwd}
 import chain.b.{Rec, ViewT}
 fn bad() -> i64 {
-  var r: Rec = Rec { n: 42 }
+  var v1: Vec<i64> = Vec.new()
+  v1.push(42)
+  var r: Rec = Rec { items: own v1 }
   val d: dyn ViewT = fwd(r)
-  r = Rec { n: 99 }
+  var v2: Vec<i64> = Vec.new()
+  r = Rec { items: own v2 }
   return d.val_of()
 }
 `,
@@ -1114,6 +1130,69 @@ test("T46 D226：边界隔离——未导入兄弟模块不误伤、依赖 W0304
     const pairedMainSpans = r.paired.filter((p) => resolve(p.diag.span.file) === resolve(mainPath));
     assert.equal(pairedMainSpans.length, 0, `循环依赖下入口自身解析错不得经 paired 重复报出，实得 ${pairedMainSpans.length}`);
     assert.ok(r.current.segs.some((s) => s.diagnostics.length > 0), "入口自身解析错应正常留在 current 段");
+  });
+});
+
+test("T47 D72（M2 锁死）：入口与依赖声明同名泛型结构且依赖含不相交特化关联函数时，nameFiles 对齐 implId 防止选错候选导致 UAF 漏报", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "same"\n`);
+    const depPath = join(dir, "dep.jn");
+    writeFileSync(
+      depPath,
+      `module same.dep
+pub struct Box<T> { pub s: str, pub tag: T }
+impl Box<i64> {
+  pub fn mk(a: str) -> Box<i64> { return Box { s: "static", tag: 0 } }
+}
+impl Box<bool> {
+  pub fn mk(a: str) -> Box<bool> { return Box { s: a, tag: true } }
+}
+pub fn wrap_borrow(a: str) -> str {
+  val b: Box<bool> = Box.mk(a)
+  return b.s
+}
+pub fn wrap_static(a: str) -> str {
+  val b: Box<i64> = Box.mk(a)
+  return b.s
+}
+`,
+    );
+    assert.equal(checkFile(depPath, false).errors, 0, "依赖夹具 dep.jn 单独检查须零诊断");
+
+    // 入口也声明同名 Box<T>：若 depImpl 定型不传 nameFiles，Box.mk 的 inst.implId 为 "|Box<bool>" 而 borrow_cfg 表内为 "|Box~same·dep<bool>"，
+    // assocFnCandidate 失配后退回首候选 Box<i64>.mk（FlowImpl = {static}），导致 wrap_borrow 悬垂视图漏报 E0202
+    const badPath = join(dir, "bad.jn");
+    writeFileSync(
+      badPath,
+      `module same.bad
+import same.dep.{wrap_borrow}
+pub struct Box<T> { pub v: T }
+fn bad(mut buf: String) -> i64 {
+  val v: str = wrap_borrow(buf.as_str())
+  buf = String.from_str("changed")
+  return v.len()
+}
+`,
+    );
+    const badRes = checkFile(badPath, false);
+    const badCodes = badRes.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `wrap_borrow 返回借用视图必须命中 Box<bool>.mk 并报 E0202，实得：[${badCodes.join(", ")}]`);
+
+    const okPath = join(dir, "ok.jn");
+    writeFileSync(
+      okPath,
+      `module same.ok
+import same.dep.{wrap_static}
+pub struct Box<T> { pub v: T }
+fn ok(mut buf: String) -> i64 {
+  val v: str = wrap_static(buf.as_str())
+  buf = String.from_str("changed")
+  return v.len()
+}
+`,
+    );
+    const okRes = checkFile(okPath, false);
+    assert.equal(okRes.errors, 0, `wrap_static 命中 Box<i64>.mk 返回 static 视图，修改 buf 应零诊断，实得错误 ${okRes.errors}`);
   });
 });
 
