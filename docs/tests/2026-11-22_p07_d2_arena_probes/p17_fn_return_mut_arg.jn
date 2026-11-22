@@ -1,0 +1,19 @@
+// Probe p17 (附录 D.2):
+// 现行检查器实测：经函数返回派生切片 id_slice(m) 赋给 var m3 后传 g(mut m3) 同样被放行。
+struct Node {
+    o: i64?
+}
+
+pub fn g(mut xs: []Node) -> i64 {
+    xs[0] = Node { o: null }
+    return 1
+}
+
+pub fn id_slice(xs: []Node) -> []Node {
+    return xs
+}
+
+pub fn fn_return_mut(m: []Node) -> i64 {
+    var m3: []Node = id_slice(m)
+    return g(mut m3)
+}

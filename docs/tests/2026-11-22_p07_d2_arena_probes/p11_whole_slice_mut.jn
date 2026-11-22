@@ -1,0 +1,28 @@
+// Probe p11 (39 号 §7.6 第 11 行 / 附录 B.1):
+// 整段切片作 mut 形参模拟：单独检查 whole 零诊断；同底绕检送 jrt 触发 null + int 类型混淆。
+struct Node {
+    o: i64?
+}
+
+impl Node {
+    pub fn m(mut self, mut alias: Node) -> i64 {
+        if self.o != null {
+            alias.o = null
+            return self.o + 1
+        }
+        return 0
+    }
+}
+
+pub fn whole(mut xs: []Node, mut alias2: Node) -> i64 {
+    return xs[2].m(mut alias2)
+}
+
+pub fn run_alias() -> i64 {
+    var v: Vec<Node> = Vec.new()
+    v.push(Node { o: 10 })
+    v.push(Node { o: 20 })
+    v.push(Node { o: 41 })
+    var xs: []Node = v.as_slice()
+    return whole(mut xs, mut v[2])
+}

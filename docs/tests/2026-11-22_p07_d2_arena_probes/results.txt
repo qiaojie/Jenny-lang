@@ -1,0 +1,118 @@
+# P-07 附录 D.2 / D.3 实测探针输出（基线 f530a110）
+
+运行命令：`node docs/tests/2026-11-22_p07_d2_arena_probes/run_probes.mjs`
+
+## p11-check：39 号 §7.6 #11：含 run_alias 全文件 check（预期拦截同根冲突）
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p11_whole_slice_mut.jn`
+- 退出码：`1`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p11_whole_slice_mut.jn（lineOffset=1）：4 顶层声明，104 AST 节点，1 诊断
+  声明：StructDecl Node; ImplDecl; FnDecl whole; FnDecl run_alias
+ --> /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p11_whole_slice_mut.jn:27:26
+   |
+27 |     return whole(mut xs, mut v[2])
+   |                          ^^^^^^^^ [E0202_VIEW_INVALIDATION] 位置 v 被绑定 xs 冻结，冻结期禁 mut 出借
+  = 修复建议：该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut 出借、禁 own / drop。让视图的生命先结束，或改用拥有值。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p11-jrt：39 号 §7.6 #11：绕检送 jrt 模拟同底整段 mut 切片（run_alias）
+- 命令：`node compiler/src/jenny.ts run --unchecked --fn run_alias docs/tests/2026-11-22_p07_d2_arena_probes/p11_whole_slice_mut.jn`
+- 退出码：`1`
+```text
+✗ run_alias：illtyped  jrt：不支持的运算 null + int @/home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p11_whole_slice_mut.jn:11:20
+run：1 项，通过 0，未通过 1（illtyped 1）；未经 check（--unchecked）。
+```
+
+## p12-check：39 号 §7.6 #12：含 run_alias 全文件 check（预期拦截同根冲突）
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p12_local_get_mut_narrow.jn`
+- 退出码：`1`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p12_local_get_mut_narrow.jn（lineOffset=1）：3 顶层声明，49 AST 节点，1 诊断
+  声明：StructDecl Node; FnDecl b2_sim; FnDecl run_alias
+ --> /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p12_local_get_mut_narrow.jn:17:26
+   |
+17 |     return b2_sim(mut n, mut n)
+   |                          ^^^^^ [E0106_READONLY_PARAM_MUTATION] 同一调用中该位置已另有借用，mut 形参需要独占
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p12-jrt：39 号 §7.6 #12：绕检送 jrt 模拟局部单对象 get_mut 窄化击穿（run_alias）
+- 命令：`node compiler/src/jenny.ts run --unchecked --fn run_alias docs/tests/2026-11-22_p07_d2_arena_probes/p12_local_get_mut_narrow.jn`
+- 退出码：`1`
+```text
+✗ run_alias：illtyped  jrt：不支持的运算 null + int @/home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p12_local_get_mut_narrow.jn:10:16
+run：1 项，通过 0，未通过 1（illtyped 1）；未经 check（--unchecked）。
+```
+
+## p13-check：39 号 §7.6 #13：同切片异下标 elem_narrow(mut v[2], mut v[1]) check
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p13_diff_index_ok.jn`
+- 退出码：`1`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p13_diff_index_ok.jn（lineOffset=1）：3 顶层声明，82 AST 节点，1 诊断
+  声明：StructDecl Node; FnDecl elem_narrow; FnDecl run_diff_index
+ --> /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p13_diff_index_ok.jn:20:34
+   |
+20 |     return elem_narrow(mut v[2], mut v[1])
+   |                                  ^^^^^^^^ [E0106_READONLY_PARAM_MUTATION] 同一调用中该位置已另有借用，mut 形参需要独占
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p13-jrt：39 号 §7.6 #13：同切片异下标绕检送 jrt（run_diff_index，预期返回 42）
+- 命令：`node compiler/src/jenny.ts run --unchecked --fn run_diff_index docs/tests/2026-11-22_p07_d2_arena_probes/p13_diff_index_ok.jn`
+- 退出码：`0`
+```text
+✓ run_diff_index：pass
+run：1 项，通过 1，未通过 0；未经 check（--unchecked）。
+```
+
+## p14-check：39 号 §7.6 #14：同切片同下标 elem_narrow(mut v[2], mut v[2]) check
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p14_same_index_conflict.jn`
+- 退出码：`1`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p14_same_index_conflict.jn（lineOffset=1）：3 顶层声明，82 AST 节点，1 诊断
+  声明：StructDecl Node; FnDecl elem_narrow; FnDecl run_same_index
+ --> /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p14_same_index_conflict.jn:20:34
+   |
+20 |     return elem_narrow(mut v[2], mut v[2])
+   |                                  ^^^^^^^^ [E0106_READONLY_PARAM_MUTATION] 同一调用中该位置已另有借用，mut 形参需要独占
+  = 修复建议：只读借用不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p14-jrt：39 号 §7.6 #14：同切片同下标绕检送 jrt（run_same_index，预期 null + int）
+- 命令：`node compiler/src/jenny.ts run --unchecked --fn run_same_index docs/tests/2026-11-22_p07_d2_arena_probes/p14_same_index_conflict.jn`
+- 退出码：`1`
+```text
+✗ run_same_index：illtyped  jrt：不支持的运算 null + int @/home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p14_same_index_conflict.jn:10:16
+run：1 项，通过 0，未通过 1（illtyped 1）；未经 check（--unchecked）。
+```
+
+## p15-check：附录 D.2：var m2: []Node = m; m2[0] = ...; g(mut m2) 现行 check 实测
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn`
+- 退出码：`0`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p15_copy_mut_arg.jn（lineOffset=1）：3 顶层声明，48 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl g; FnDecl copy_and_pass
+check：零诊断通过。
+```
+
+## p16-check：附录 D.2：g(mut m[1..3]) 现行 check 实测
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn`
+- 退出码：`0`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p16_subslice_mut_arg.jn（lineOffset=1）：4 顶层声明，59 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl g; FnDecl subslice_mut; FnDecl subslice_var_mut
+check：零诊断通过。
+```
+
+## p17-check：附录 D.2：var m3 = id_slice(m); g(mut m3) 现行 check 实测
+- 命令：`node compiler/src/jenny.ts check docs/tests/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn`
+- 退出码：`0`
+```text
+段 /home/ubuntu/workspace/jenny/docs/tests/2026-11-22_p07_d2_arena_probes/p17_fn_return_mut_arg.jn（lineOffset=1）：4 顶层声明，52 AST 节点，0 诊断
+  声明：StructDecl Node; FnDecl g; FnDecl id_slice; FnDecl fn_return_mut
+check：零诊断通过。
+```
