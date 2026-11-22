@@ -1,0 +1,2 @@
+module case.a
+pub fn ok() -> i64 { return 7 }

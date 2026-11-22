@@ -11,24 +11,28 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 待派发 | 待启动 | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) |
-| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待派发 | 待启动 | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
 
 <!-- ORCH:BEGIN:issues_index -->
-> 副本。缺陷与临时措施的状态以台账（`docs/ledger/`，编译器见 `docs/ledger/compiler.md`）为准；详情见 `issues/`。
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
 
-（暂无）
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261122-d72-d226-cleanup | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 已处理 | [issues/T-20261122-d72-d226-cleanup.md](issues/T-20261122-d72-d226-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
 
 <!-- ORCH:BEGIN:decisions_index -->
-> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 `decisions/`。
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-（暂无）
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | T-20261122-d72-d226-cleanup | 健全性红线：验收线报告健全性缺陷 1 个 | 已拍板 | 选 A：K01 确认为既有缺陷，不阻塞本单，另登记台账排期；实施方按验收报告 §7 完成 M5/M2 两项小返工并更正日志表述后 | [decisions/T-20261122-d72-d226-cleanup_Q1.md](decisions/T-20261122-d72-d226-cleanup_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -79,11 +83,87 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（批次尚未启动；执行后由编排器按步骤自动追加）
+#### 任务 T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-22 17:48:22 +09:00）
+
+- **做了什么**：第 0 步摸底已完成，没有改动任何实现代码，方案和影响面预测已写进任务日志并提交。实测发现删掉临时静音开关不仅会暴露 39 处类型缺失跳过，还证实了之前怀疑但未验证的内存安全漏洞——被导入模块里返回动态特征对象时，因为没先做类型检查会导致借用摘要漏算，让悬垂引用绕过检查并在运行时崩溃；先给依赖模块定型就能根治，还能净删一个全局状态。对依赖文件语法错透传的方案也在隔离副本上对全仓四千多个文件做了全量实测，只有已知的那个问题样本从误放行变为正确报错，其余文件零误伤，可以交给验收线审核后开始编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m33s · 测试耗时 0s · Token 352.4k（in 296.3k / out 56.2k / think 33.0k / cache 4.31M） · 1 轮
+- **相关产出**：提交 `09d6b5e1` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-22 17:51:32 +09:00）
+
+- **做了什么**：I reviewed the plan for clearing two old issues; nothing was run or changed in this step. The first issue is the temporary switch that silenced skip counts when imported modules are checked; the plan removes it and types those modules properly. The second is that a syntax error in an imported file was invisible to check and only showed up at run time; the plan reports it at the right file and line and stops follow-on false errors. I found no parallel tables or patch-style workarounds, so it can go straight to coding, but I added four requirements: test the case where the module header line itself is broken, test types with the same name from different modules, measure the timing guard and the full skip counts on the committed state, and make the test-tool verdict path match the current convention. My shell commands were blocked, so I did not re-run the implementer's prototype numbers; I only checked them against the code.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m7s · 测试耗时 0s · Token 1.82M（in 48 / out 18.3k / think 10.4k / cache 1.70M） · $1.55 · 35 轮
+- **相关产出**：提交 `f76b7a57` · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 3：编码与自检（2026-11-22 18:08:53 +09:00）
+
+- **做了什么**：已完成两项清障问题的根治编码与全套提交态自检，并将任务日志、台账状态与交接汇总一并闭环。首先给依赖模块先做完整类型检查再推导借用流摘要，彻底删除了逾期的临时静音开关和对应全局状态，堵住了跨模块返回动态特征对象时的真实悬垂引用漏洞，同时也保证多模块同名类型不串键；其次让检查器在导入闭包内遇到破损的蓝图或实现文件时直接按原文件位置报错并跳过后续语义检查，连模块头本身写坏的盲区也一并兜住，而没被导入的兄弟模块坏掉不会误伤当前文件。全量门禁含逐条起进程交叉校验、三千次模糊测试、四刀撤回变异以及全仓四千多文件影响面比对全部一次通过，可以交给验收线独立复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m20s · 测试耗时 0s · Token 198.0k（in 142.6k / out 55.3k / think 19.7k / cache 10.12M） · 2 轮
+- **相关产出**：提交 `0526557e` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-22 18:11:21 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d72-d226-cleanup。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m25s
+- **相关产出**：提交 `c5f1c7e6`
+
+#### 步骤 5：独立验收（健全性缺陷熔断）（2026-11-22 18:27:27 +09:00）
+
+- **做了什么**：这一单要做两件事：一是检查导入方时，先把被导入模块的类型真正定下来，再推导它的借用摘要；二是被导入文件有语法错时，check 直接指出那个文件，不再零诊断放行。两件都确实修好了。我自己写的 17 个盲测全部通过，把关键改动撤回后，测试也都按预期报警。退回的原因是有两处附带改动（语料判定工具里的同口径分支、一个名字表参数的透传）撤回后测试仍然全绿，说明没有测试锁住它们，需要补测或删掉，工作量很小。另外验收时顺带发现一个老的内存安全漏洞：临时结构体转成 dyn 当参数传进去，再经 dyn 方法返回视图，检查器会放行，运行时出现释放后使用。这个漏洞单文件就能复现，不是这次改出来的，需要您决定是否登记、排到哪一单。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m21s · 测试耗时 2m45s · Token 7.69M（in 112 / out 74.1k / think 18.8k / cache 7.42M） · $4.55 · 77 轮
+- **相关产出**：提交 `42f425bf` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 6：人工决策 Q1（选 A）（2026-11-22 18:37:53 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：K01 确认为既有缺陷，不阻塞本单，另登记台账排期；实施方按验收报告 §7 完成 M5/M2 两项小返工并更正日志表述后复核。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave0/decisions/T-20261122-d72-d226-cleanup_Q1.md](decisions/T-20261122-d72-d226-cleanup_Q1.md)
+
+#### 步骤 7：编码与自检（2026-11-22 18:45:07 +09:00）
+
+- **做了什么**：已按负责人拍板和验收报告的两项漏测要求完成小返工，只补了测试、更正了日志表述并升级了两条旧测试夹具，没有改编译器主逻辑。一方面补上了语料检查内核对破损依赖目录用例的断言测试，另一方面构造了入口与依赖同名泛型结构且带特化关联函数的用例，实测证实如果去掉唯一名表透传会选错候选并放行悬垂引用到运行时崩溃，两条新增测试在对应撤回变异下都能精准变红。同时将之前两条依赖自身不合法的测试夹具也换成了单独检查完全合法的版本，全量四十项门禁、清单核对和预检全部一次通过，可以交回验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m12s · 测试耗时 0s · Token 77.5k（in 59.1k / out 18.4k / think 7.6k / cache 7.11M） · 3 轮
+- **相关产出**：提交 `2908cb0a` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-22 18:47:43 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d72-d226-cleanup。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m35s
+- **相关产出**：提交 `4c744d52`
+
+#### 步骤 9：独立验收（PASS_WITH_NOTES）（2026-11-22 18:52:42 +09:00）
+
+- **做了什么**：上一轮退回的两处“改了但没有测试盯着”的地方，这次都补上了测试。我把这两处改动分别撤掉，新测试都立刻报错，说明确实盯住了。其余 17 个盲测照旧全过，两项台账修复仍判定为根治，所以这一单通过。之前发现的那个老内存漏洞（K01）按您上次的决定，另外登记排期，不在这一单处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m12s · 测试耗时 2m45s · Token 2.15M（in 18 / out 9.4k / think 1.1k / cache 2.11M） · $0.89 · 18 轮
+- **相关产出**：提交 `be19f676` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 10：合入前预演合并门禁（2026-11-22 18:56:34 +09:00）
+
+- **做了什么**：在 orch/T-20261122-d72-d226-cleanup 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m49s
+- **相关产出**：提交 `0140a085`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
-（批次尚未完成）
+#### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
+
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261122-d72-d226-cleanup` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h9m（Agent 54m44s + 测试 14m19s）
+- **累计 Token 与费用**：agy 627.9k · claude 11.66M ($6.99)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
+- **需你留意的事（共 2 项）**：
+  - 首轮导出副本已清理，验收线无法逐文件比对 compiler/src，“返工只改测试”这一点以主控 patch_census 与 impact_scan 和首轮一致为准。
+  - 既有健全性缺陷 K01 仍存在（check 放行、运行期 UAF），已按决策 Q1 选 A 另行登记台账，本轮不重复计入。
+
+#### T-20261122-p33-nonview-boxable · 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [详细流水](runs/T-20261122-p33-nonview-boxable.md)
+- **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->

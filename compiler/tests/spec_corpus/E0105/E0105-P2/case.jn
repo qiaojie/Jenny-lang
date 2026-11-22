@@ -1,0 +1,14 @@
+// case: E0105-P2
+// spec: surface/02 §1（台账 D226）：同包内未被入口导入的无关兄弟模块存在语法错误，不误伤当前文件
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+fn main() -> i64 {
+  val r: i64 = a.ok()
+  assert(r == 7)
+  return r
+}

@@ -68,11 +68,12 @@ export interface DeclIndex {
   readonly typeQueryContext: TypeQueryContext;
 }
 
-export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string, string>): DeclIndex {
-  // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块
+export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string, string>, nameFiles?: readonly ModuleFile[]): DeclIndex {
+  // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
+  // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
   const modKeyOf = (f: ModuleFile): string => modKeyIn(f, headKey);
-  installNameTable(files, [], pkgLabels);
+  installNameTable(nameFiles ?? files, [], pkgLabels);
   /** 声明的唯一名：此后全部索引表（structs、enums、fns、`${宿主}.${成员}`……）都按它登记 */
   const U = (f: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyOf(f), name));
   const structs = new Map<string, StructDecl>();

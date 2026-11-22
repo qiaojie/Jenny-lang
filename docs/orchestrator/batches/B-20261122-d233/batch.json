@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261122-d233",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 2400,
+    "accept_timeout_sec": 1800
+  },
+  "tasks": [
+    {
+      "id": "T-20261122-d233-readonly-view-write",
+      "title": "修复只读视图经转存或结构体转手后可写（D233）",
+      "handoff_path": "docs/handoff/T-20261122-d233-readonly-view-write.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

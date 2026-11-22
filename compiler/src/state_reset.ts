@@ -40,7 +40,7 @@ const WEAK_BY_PER_CHECK_OBJECT =
   "且不能清空——同一进程里“检查 → 生成 → 运行”之间可能穿插别的检查，清空会断开降级结果与已定型标记的对应";
 
 export const STATE_REGISTRY: readonly StateRegistration[] = [
-  { file: "verify/skip_audit.ts", vars: ["events", "muteDepth", "probeDepth"], kind: "reset", resetName: "resetSkipAuditState", reset: resetSkipAuditState, reason: "" },
+  { file: "verify/skip_audit.ts", vars: ["events", "probeDepth"], kind: "reset", resetName: "resetSkipAuditState", reset: resetSkipAuditState, reason: "" },
   { file: "verify/bounds_prover.ts", vars: ["SEQ"], kind: "reset", resetName: "resetBoundsProverState", reset: resetBoundsProverState, reason: "" },
   { file: "verify/type_names.ts", vars: ["activeNames"], kind: "reset", resetName: "resetTypeNamesState", reset: resetTypeNamesState, reason: "" },
   {

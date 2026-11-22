@@ -1,0 +1,12 @@
+// case: E0105-N14
+// spec: surface/02 §1（台账 D226）：成员导入跨包纯 `.jni` 依赖模块时存在语法错误，透传 E0105 并阻断入口语义检查（无 E0347 级联）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+import lib.a.{f, g}
+
+fn main() -> i64 {
+  return f() + g()
+}

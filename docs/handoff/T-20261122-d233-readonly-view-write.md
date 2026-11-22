@@ -1,0 +1,60 @@
+# T-20261122-d233-readonly-view-write：修复只读视图经转存或结构体转手后可写（台账 `D233`）
+
+- **来自 / 交给：** claude-acceptance → agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排（批次 `B-20261122-d233`）
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261122-d233-readonly-view-write`
+- **工作位置：** 编排模式独立 worktree（不碰主工作区）
+- **必读：**
+  - 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md) 的 `D233`；
+  - 复核探针：[`docs/tests/2026-11-22_p07_d2_review_probes/`](../tests/2026-11-22_p07_d2_review_probes/results.txt)（`q1`～`q5`，`q1`、`q5` 是对照组）；
+  - 规范：core/02 §3 位置表（[`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) 第 270～287 行，尤其第 276 行“视图路径默认只读”、第 285 行“不允许……经只读视图……或只读绑定形成可写位置”）；core/02 §1 第 32 行（视图赋值得到同源新视图，`Origin` 不变）；core/03 §2（`Origin` 传播）；
+  - 背景：P-07 附录 F M1（[`compile_time_spin_and_syntax_tail_proposal.md`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)，在 `P07-D2` 分支）——P-07 §3.3 在 `S2.3` 的安全论证依赖本项；
+  - [`implementation_sop.md`](../rules/implementation_sop.md) §4.1、§5。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。先在任务日志 `docs/log/tasks/T-20261122-d233-readonly-view-write.md` 交现状分析、判定规则、结构方案与 ` ```json impact-predict ` 清单，验收线核对后再编码。
+
+---
+
+## 背景（一段话）
+
+只读形参 `xs: []i64` 直接写 `xs[0] = 9` 会报 `E0106`，但先转存一下 `var l: []i64 = xs; l[0] = 9` 就零诊断通过；运行实测（`q3`），调用方以只读实参传进去的 `Vec`，被调方转存后改写，调用方看到的值从 1 变成 9。只读视图装进结构体再 `mut` 交出，被调方经视图字段写入（`q4`）也零诊断。规范 core/02 第 285 行明文禁止“经只读视图或只读绑定形成可写位置”，这是编译器没有实现规范，属于现有的 L0 漏洞（参数三态里的“默认只读”被打破）。
+
+## 要做什么
+
+### 第 0 步（`STEP0_IMPL`，先不改实现代码）
+
+1. **现状分析：** 找到 `ownership_checker`（及相关 `decl_check` / `borrow_cfg`）里判定“这个位置能不能写”的地方，说明为什么 `q1` 拦得住、`q2` / `q4` 拦不住（推测：只看当前绑定是不是 `var`，没看视图来源 `Origin` 的根）。
+2. **判定规则：** 按 core/02 §3 位置表写出拟实现的规则，并逐句标出规范依据。建议口径：**经视图的元素位置或视图字段路径可写，当且仅当该视图 `Origin` 中的每个根都是可写位置**（`var` 局部、`mut` / `own` 形参、可写 guard 等）；任一根是只读形参、`val` 绑定、只读 guard 或只读视图，就报 `E0106`。要覆盖：
+   - 转存到 `var`（`q2` / `q3`）、子切片（`var s = xs[1..3]`）、经函数返回的派生（`FlowContract` 带来的 `In(xs)`）、分支合流；
+   - 视图装进结构体 / 元组 / 定长数组 / 可空值后经字段写入（`q4`），包括复合值作 `mut` 实参、`mut` 捕获、`mut self` 接收者时被调方内的写入；
+   - 把这样的视图作 `mut` 实参（`g(mut l)`）同样拒绝。
+3. **影响预测：** 全仓扫描（`library/std`、`benchmarks/seed_10`、`compiler/tests/spec_corpus`、`exec_tests`）里经 `var` 转存、子切片或结构体字段写入视图元素的写法，逐条判断新规则下是否被拒，写进 ` ```json impact-predict ` 清单。
+4. **何时停下：** 如果规范条文不足以唯一确定“哪些视图可写”（例如 `var w = v.as_slice()`（`v` 是 `var Vec`）这类来源可写的视图该不该写，规范没有直接写），或者影响面超出少量语料，**停下（`NEED_HUMAN`）**，把候选口径和影响清单交用户裁定，不自行择一（铁律 1）。
+
+### 编码实现（`IMPLEMENTING`）
+
+1. 按第 0 步核定的规则修改可写性判定，**单一入口**：只改一处位置可写判定，不在各写入点另加平行检查。
+2. 诊断：报 `E0106_READONLY_PARAM_MUTATION`，消息点名视图来自哪个只读根（例如“`l` 的来源 `xs` 是只读形参，经视图不能写”），修复提示：把形参改成 `mut`，或先复制成拥有值（如 `Vec`）再写。
+3. **语料**（`compiler/tests/spec_corpus/E0106/`，正例断言值）：
+   - 反例：`q2`、`q4`；只读来源经子切片、函数返回、分支合流后写入；作 `mut` 实参；结构体 / 元组字段转手；
+   - 正例：`mut xs: []T` 形参直接写、转存后写；`var` 拥有值派生的视图按第 0 步核定口径处理并断言写入结果；
+   - 运行级：`q3` 被检查器拒绝；改成合法写法后断言调用方值。
+4. 五维探针：本地、成员导入、模块限定、跨包同名、纯 `.jni` 蓝图（只读形参的函数只给 `.jni`，调用方传视图后对方无法改写——这里主要验证被调方定义处就拒绝）。
+5. **撤回变异**（导出副本）：撤掉新判定后新语料变红。
+6. **台账：** `D233` 状态列末尾追加 ` → **已修，待独立验收**`（不删改原文）。
+
+## 不做什么
+
+- 不改规范卷、诊断码登记、文法与内建蓝图（规范已有明文；若第 0 步发现规范不足，按上面的条件停下）。
+- 不做 Arena 相关规则（P-07 §3.3 随 `S2.3`）。
+- 不改 `tools/` 下的编排器和钩子脚本。
+
+## 完成标准
+
+1. `q2`、`q4` 报 `E0106`；`q3` 被检查器拒绝；`q1`、`q5` 结果不变。
+2. 门禁（实施 SOP §5 分档）：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致；`npm run typecheck` 0 错误；`node tools/preflight.ts --task T-20261122-d233-readonly-view-write --base origin/develop` 退出码 `0`。
+3. 文档闭环：任务日志写全（实测数字、撤回变异、修法性质：根本解决）；台账只追加；本交接单文末追加 `## 完成情况汇总`（状态写 `🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261122-d233-readonly-view-write`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261122-d233-readonly-view-write` 与 `Co-Authored-By` 连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`。
