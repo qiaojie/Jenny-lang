@@ -1,0 +1,2 @@
+fn need<T: Ord>(x: T) -> i64 { return 0 }
+fn g<U>(x: U) -> i64 { return need(x) }

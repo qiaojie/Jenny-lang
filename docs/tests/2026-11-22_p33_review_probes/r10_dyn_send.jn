@@ -1,0 +1,1 @@
+fn f(x: dyn Send) -> i64 { return 0 }

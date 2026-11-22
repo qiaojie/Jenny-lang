@@ -1,0 +1,119 @@
+# P-33 v1 独立评审探针实测结果（develop = a6591e58；编译器与提案基线 16ab9c22 相同）
+
+复现：在仓库根目录对每个文件运行 `node compiler/src/jenny.ts check <文件>`。提案自带的 14 个探针（../2026-11-22_p33_owned_boxable_probes/）在同一基线复跑，诊断码与退出码全部与其 results.txt 一致，p14 的 run 仍报 [UAF]。
+
+## r01_trivialcopy_str.jn（exit=1）
+
+```jenny
+fn f<T: TrivialCopy>(x: T) -> i64 { return 0 }
+fn h(s: str) -> i64 { return f(s) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `f` 的泛型实参 `str` 不满足形参 `T: TrivialCopy` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `f` 的实参类型 `str` 不满足形参 `T: TrivialCopy` 约束
+
+## r02_vec_borrow.jn（exit=0）
+
+```jenny
+struct S { id: i64 }
+fn f(g: borrow S) -> i64 {
+  var v: Vec<borrow S> = Vec.new()
+  return 0
+}
+```
+
+- 零诊断
+
+## r03_struct_bound_field.jn（exit=1）
+
+```jenny
+struct R<T: Ord> { x: T }
+struct W<U> { r: R<U> }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `R<U>` 的类型实参不满足 `Eq` 约束
+
+## r04_body_local_bound.jn（exit=1）
+
+```jenny
+struct R<T: Ord> { x: T }
+fn g<U>(own x: U) -> i64 {
+  val r: R<U> = R { x: own x }
+  return 0
+}
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `R<U>` 的类型实参不满足 `Eq` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] `R` 构造字段 `x` 的类型 `U` 不满足 `Eq` 约束
+
+## r05_body_infer_bound.jn（exit=1）
+
+```jenny
+struct R<T: Ord> { x: T }
+impl<T: Ord> R<T> { fn mk(own x: T) -> R<T> { return R { x: own x } } }
+fn g<U>(own x: U) -> i64 {
+  val r = R.mk(own x)
+  return 0
+}
+```
+
+- [E0311_DECL_TYPE_NOT_VISIBLE] 绑定的结果类型在本行不可见
+- [E0515_TRAIT_BOUND_UNSATISFIED] `R.mk` 的泛型实参 `U` 不满足形参 `T: Eq` 约束
+
+## r06_body_opt_borrow.jn（exit=0）
+
+```jenny
+struct S { id: i64 }
+fn g<T>(own x: T) -> i64 {
+  val y: T? = null
+  return 0
+}
+fn f(own s: borrow S) -> i64 { return g<borrow S>(own s) }
+```
+
+- [W0201_GUARD_ESCAPE] guard 经 own 实参交给被调函数：它存到哪里调用方看不到，寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")
+
+## r08_trait_vec_self.jn（exit=0）
+
+```jenny
+trait Rep { fn all(self) -> Vec<Self> }
+```
+
+- 零诊断
+
+## r09_assoc_bound.jn（exit=0）
+
+```jenny
+trait Tk { type Out: Eq }
+```
+
+- 零诊断
+
+## r10_dyn_send.jn（exit=0）
+
+```jenny
+fn f(x: dyn Send) -> i64 { return 0 }
+```
+
+- 零诊断
+
+## r11_generic_call_bound.jn（exit=1）
+
+```jenny
+fn need<T: Ord>(x: T) -> i64 { return 0 }
+fn g<U>(x: U) -> i64 { return need(x) }
+```
+
+- [E0515_TRAIT_BOUND_UNSATISFIED] `need` 的泛型实参 `U` 不满足形参 `T: Eq` 约束
+- [E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need` 的实参类型 `U` 不满足形参 `T: Eq` 约束
+
+## r12_struct_guard_handle.jn（exit=0）
+
+```jenny
+struct S { id: i64 }
+struct G { g: borrow S }
+struct H<T> { h: handle(own) T }
+fn f(x: H<G>) -> i64 { return 0 }
+```
+
+- 零诊断

@@ -1,0 +1,1 @@
+trait Rep { fn all(self) -> Vec<Self> }

@@ -1,0 +1,5 @@
+struct R<T: Ord> { x: T }
+fn g<U>(own x: U) -> i64 {
+  val r: R<U> = R { x: own x }
+  return 0
+}

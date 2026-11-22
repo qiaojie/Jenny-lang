@@ -1,0 +1,4 @@
+struct S { id: i64 }
+struct G { g: borrow S }
+struct H<T> { h: handle(own) T }
+fn f(x: H<G>) -> i64 { return 0 }

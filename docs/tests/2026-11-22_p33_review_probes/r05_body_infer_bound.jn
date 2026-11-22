@@ -1,0 +1,6 @@
+struct R<T: Ord> { x: T }
+impl<T: Ord> R<T> { fn mk(own x: T) -> R<T> { return R { x: own x } } }
+fn g<U>(own x: U) -> i64 {
+  val r = R.mk(own x)
+  return 0
+}

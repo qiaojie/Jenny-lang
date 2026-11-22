@@ -1,0 +1,5 @@
+struct S { id: i64 }
+fn f(g: borrow S) -> i64 {
+  var v: Vec<borrow S> = Vec.new()
+  return 0
+}

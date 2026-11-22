@@ -1,0 +1,2 @@
+struct R<T: Ord> { x: T }
+struct W<U> { r: R<U> }

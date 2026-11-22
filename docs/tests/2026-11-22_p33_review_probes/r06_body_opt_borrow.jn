@@ -1,0 +1,6 @@
+struct S { id: i64 }
+fn g<T>(own x: T) -> i64 {
+  val y: T? = null
+  return 0
+}
+fn f(own s: borrow S) -> i64 { return g<borrow S>(own s) }
