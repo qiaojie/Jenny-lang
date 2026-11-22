@@ -90,13 +90,34 @@ export function fitText(text: string, max: number, docPath: string, line: number
   return kept.join("\n") + "\n……（超长，已截断；全文见 " + docPath + " 第 " + line + " 行起）";
 }
 
+/**
+ * 清洗 lark_md 文本：
+ *   1) 对不在反引号代码跨度内的 <...> 尖括号内容（如 W<T>、impl<U: A | B>、W<a.A>）自动用行内反引号包裹，
+ *      防止飞书客户端把泛型尖括号当 HTML 标签吞掉；
+ *   2) 清理末尾或句间多余重复标点（。。 → 。、；。 → 。）。
+ */
+export function sanitizeLarkMd(text: string): string {
+  const parts = text.split(/(\x60[^\x60]*\x60)/g);
+  const out = parts.map((p, i) => {
+    if (i % 2 === 1) return p; // 已在行内反引号内，原样保留
+    return p
+      .replace(/([A-Za-z0-9_.:]*<[^<>\n\x60]+>)/g, (m) => {
+        if (/^<\/?(?:at|font|text_tag)\b/i.test(m)) return m;
+        return "`" + m + "`";
+      })
+      .replace(/。{2,}/g, "。")
+      .replace(/[;；]\s*。/g, "。");
+  });
+  return out.join("");
+}
+
 // ---------------------------------------------------------------------------
 // 卡片
 // ---------------------------------------------------------------------------
 
-const md = (content: string): Record<string, unknown> => ({ tag: "div", text: { tag: "lark_md", content } });
+const md = (content: string): Record<string, unknown> => ({ tag: "div", text: { tag: "lark_md", content: sanitizeLarkMd(content) } });
 
-function card(title: string, template: "orange" | "red" | "green", elements: Record<string, unknown>[]): LarkCard {
+function card(title: string, template: "orange" | "red" | "green" | "blue", elements: Record<string, unknown>[]): LarkCard {
   return { msg_type: "interactive", card: { config: { wide_screen_mode: true }, header: { title: { tag: "plain_text", content: title }, template }, elements } };
 }
 
@@ -125,28 +146,98 @@ export function renderDecisionCard(o: DecisionCardOpts): LarkCard {
   return card(title, o.red ? "red" : "orange", els);
 }
 
+export interface StartCardOpts {
+  taskId: string;
+  title: string;
+  implSummary: string;
+  acceptSummary: string;
+  planPath: string;
+}
+
+/** 模板 C：🔵 任务开工卡（3 行） */
+export function renderStartCard(o: StartCardOpts): LarkCard {
+  const lines = [
+    "**做什么**：" + stripCodeAndDiff(o.title).text.replace(/\n/g, " "),
+    "**配置**：实施 " + o.implSummary + " · 验收 " + o.acceptSummary,
+    "**详情**：" + o.planPath,
+  ];
+  return card("【任务开工 / 🔵】" + o.taskId, "blue", [md(lines.join("\n"))]);
+}
+
 export interface DoneCardOpts {
   taskId: string;
   title: string;
+  /** 人话说明做了什么（1～2 句，缺省回退 title） */
+  whatDone?: string;
   /** 例 "40/40"（预演合并 regress --full --with-cli） */
-  regress: string;
-  /** 例 "新种子 fuzz 0/0" 或 "改动未触及检查器，未跑 fuzz" */
-  fuzz: string;
+  regress?: string;
+  /** 兼容 V1 字段 */
+  fuzz?: string;
+  reworkCount?: number;
+  durationText?: string;
+  usageText?: string;
   branch: string;
   batchId: string;
-  /** 预期外情况；空 = 无预期外情况（最多取前 3 条） */
+  planPath?: string;
+  /** 预期外情况；空时省略“需留意”整段 */
   unexpected: readonly string[];
 }
 
-/** 模板 B：🟢 任务完成摘要卡，4 行以内 */
+function shortenNote(raw: string, max = 100): string {
+  const cleaned = stripCodeAndDiff(raw).text.replace(/\s+/g, " ").replace(/。+$/, "").trim();
+  if (cleaned.length <= max) return cleaned;
+  return cleaned.slice(0, max - 1).trimEnd() + "…";
+}
+
+/** 模板 B：🟢 任务完成摘要卡（V1.1 瘦身版：高信息密度、无预期外省略“需留意”） */
 export function renderDoneCard(o: DoneCardOpts): LarkCard {
-  const un = o.unexpected.length === 0 ? "**无预期外情况**。" : o.unexpected.slice(0, 3).map((u, i) => (i + 1) + ") " + stripCodeAndDiff(u).text.replace(/\n/g, " ")).join("；") + "。";
-  const lines = [
-    "**结论**：已通过独立验收与预演合并门禁（regress --full --with-cli " + o.regress + "，" + o.fuzz + "），工作分支 " + o.branch + " 已推送至 GitHub。",
-    "**预期外情况**：" + un,
-    "**下一步**：请你在 GitHub 或本地审阅并将 " + o.branch + " 合并推送到 develop；合入后执行 node tools/orchestrator.ts run " + o.batchId + "（自动识别 origin/develop 已包含本单并推进下一单）。",
+  const what = stripCodeAndDiff(o.whatDone !== undefined && o.whatDone.trim() !== "" ? o.whatDone : o.title).text.replace(/\s+/g, " ").trim();
+  const detailParts: string[] = [];
+  if (o.regress !== undefined && o.regress !== "") detailParts.push("regress " + o.regress);
+  if (o.reworkCount !== undefined && o.reworkCount > 0) detailParts.push("自动返工 " + o.reworkCount + " 次");
+  const resultLine = "**结果**：独立验收与合入前门禁全部符合预期" + (detailParts.length > 0 ? "（" + detailParts.join("，") + "）" : "") + "。";
+  const lines: string[] = [
+    "**做了什么**：" + what,
+    resultLine,
   ];
+  if (o.durationText !== undefined || o.usageText !== undefined) {
+    const parts = [o.durationText, o.usageText].filter((x): x is string => x !== undefined && x !== "");
+    if (parts.length > 0) lines.push("**耗时与消耗**：" + parts.join(" · "));
+  }
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (const u of o.unexpected) {
+    const s = shortenNote(u, 100);
+    if (s !== "" && !seen.has(s)) { seen.add(s); deduped.push(s); }
+  }
+  if (deduped.length > 0) {
+    const items = deduped.slice(0, 3).map((s, i) => (i + 1) + ") " + s).join("；");
+    lines.push("**需留意**：" + items + (deduped.length > 3 ? "（共 " + deduped.length + " 项，其余见 plan.md 附 3）" : "") + "。");
+  }
+  const planPath = o.planPath ?? "docs/orchestrator/batches/" + o.batchId + "/plan.md";
+  lines.push("**合并分支**：" + o.branch + " → develop · 详情见 " + planPath);
   return card("【验收通过 / 🟢】" + o.taskId + " · " + o.title, "green", [md(lines.join("\n"))]);
+}
+
+export interface WatchdogCardOpts {
+  batchId: string;
+  kindLabel: string;
+  detail: string;
+  taskId: string | null;
+  stage: string | null;
+  pid: number;
+  logPath: string;
+}
+
+/** 看门狗 / 崩溃 🔴 报警卡 */
+export function renderWatchdogCard(o: WatchdogCardOpts): LarkCard {
+  const lines = [
+    "**异常现象**：" + stripCodeAndDiff(o.detail).text.replace(/\n/g, " "),
+    "**最后位置**：任务 " + (o.taskId ?? "—") + " · 阶段 " + (o.stage ?? "—"),
+    "**进程与日志**：PID " + o.pid + " · 日志 `" + o.logPath + "`",
+    "**恢复命令**：`node tools/orchestrator.ts status " + o.batchId + "` / `node tools/orchestrator.ts run " + o.batchId + "`",
+  ];
+  return card("【看门狗告警 / 🔴】" + o.batchId + " · " + o.kindLabel, "red", [md(lines.join("\n"))]);
 }
 
 // ---------------------------------------------------------------------------

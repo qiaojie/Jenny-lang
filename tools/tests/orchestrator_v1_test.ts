@@ -370,9 +370,9 @@ async function case2(): Promise<Env> {
   expect("工作分支 orch/" + TA + " 已推入本地 bare origin，且与本地分支同尖", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() && originRef(e, "refs/heads/orch/" + TA) !== "", originRef(e, "refs/heads/orch/" + TA));
   expect("origin 的 develop 丝毫未动（编排器不碰 develop）", originRef(e, "refs/heads/develop") === developBefore);
   const done = e.notifier.sent.filter((m) => m.kind === "done");
-  expect("发出一张 🟢 模板 B 完成摘要卡（验收线 Agent 的 webhook，4 行以内，写“无预期外情况”）", done.length === 1 && done[0]!.agentId === "claude-acceptance" && cardText(done[0]!.payload).includes("【验收通过 / 🟢】") && cardText(done[0]!.payload).includes("无预期外情况") && cardText(done[0]!.payload).includes("40/40"), JSON.stringify(e.notifier.sent.map((m) => m.kind)));
+  expect("发出一张 🟢 模板 B 完成摘要卡（验收线 Agent 的 webhook，无预期外时省略“需留意”）", done.length === 1 && done[0]!.agentId === "claude-acceptance" && cardText(done[0]!.payload).includes("【验收通过 / 🟢】") && !cardText(done[0]!.payload).includes("需留意") && cardText(done[0]!.payload).includes("40/40"), JSON.stringify(e.notifier.sent.map((m) => m.kind)));
   const lines = ((done[0]!.payload.card["elements"] as { text: { content: string } }[])[0]!.text.content).split("\n");
-  expect("完成卡正文不超过 4 行", lines.length <= 4, String(lines.length));
+  expect("完成卡正文精简（不超过 5 行）", lines.length <= 5, String(lines.length));
   expect("交接单末尾有结论节（验收线写的，已验收）", /## 验收结论[\s\S]*已验收/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")));
   expect("验收线在导出副本里写的验收报告被回写进工作分支", existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")));
   // 用户合入 develop 后再 run

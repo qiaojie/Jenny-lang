@@ -16,7 +16,7 @@ import { redact } from "./redact.ts";
 import { lockConflict, orchDir, removeLock, writeLock } from "./store.ts";
 import {
   AGENT_RECEIPT_SCHEMA, WORK_BRANCH_RE, WorkspaceConflict, normalizeReceipt,
-  type AgentReceipt, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type WorkerRunner,
+  type AgentCli, type AgentReceipt, type AgentTelemetry, type CommandResult, type PrepareResult, type RunAgentOpts, type RunAgentResult, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
 
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
@@ -45,16 +45,19 @@ export interface AgentInvocation {
   readonly args: string[];
 }
 
-/** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串 */
-export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "allowedTools">, binOverride?: string): AgentInvocation {
+/** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串，均透传 --model 与 --effort */
+export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools">, binOverride?: string): AgentInvocation {
   const schema = JSON.stringify(AGENT_RECEIPT_SCHEMA);
   if (opts.cli === "agy") {
     const args = ["-p", opts.prompt, "--mode", "auto", "--output-format", "json", "--json-schema", schema];
-    if (opts.model !== undefined) args.push("--model", opts.model);
+    if (opts.model !== undefined && opts.model !== "") args.push("--model", opts.model);
+    if (opts.effort !== undefined && opts.effort !== "") args.push("--effort", opts.effort);
     if (opts.sessionId !== undefined) args.push("--conversation", opts.sessionId);
     return { bin: binOverride ?? "agy", args };
   }
   const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS, "--permission-mode", "dontAsk"];
+  if (opts.model !== undefined && opts.model !== "") args.push("--model", opts.model);
+  if (opts.effort !== undefined && opts.effort !== "") args.push("--effort", opts.effort);
   if (opts.sessionId !== undefined) args.push("--resume", opts.sessionId);
   return { bin: binOverride ?? "claude", args };
 }
@@ -73,7 +76,59 @@ export function resolveBin(name: string, env: NodeJS.ProcessEnv = process.env): 
 export interface ParsedAgentOutput {
   receipt?: AgentReceipt;
   sessionId?: string;
+  telemetry?: AgentTelemetry;
   errors: string[];
+}
+
+function numOrZero(x: unknown): number {
+  return typeof x === "number" && Number.isFinite(x) && x >= 0 ? x : 0;
+}
+
+function extractTelemetry(env: Record<string, unknown>, cli?: AgentCli): AgentTelemetry | undefined {
+  const tel: AgentTelemetry = {};
+  if (cli !== undefined) tel.cli = cli;
+  let hasAny = false;
+  const u = env["usage"];
+  if (typeof u === "object" && u !== null && !Array.isArray(u)) {
+    const ur = u as Record<string, unknown>;
+    const details = typeof ur["output_tokens_details"] === "object" && ur["output_tokens_details"] !== null
+      ? (ur["output_tokens_details"] as Record<string, unknown>) : undefined;
+    const input = numOrZero(ur["input_tokens"]);
+    const output = numOrZero(ur["output_tokens"]);
+    const thinking = numOrZero(ur["thinking_tokens"] ?? details?.["thinking_tokens"]);
+    const cacheRead = numOrZero(ur["cache_read_tokens"] ?? ur["cache_read_input_tokens"]);
+    const cacheCreate = numOrZero(ur["cache_creation_tokens"] ?? ur["cache_creation_input_tokens"]);
+    const total = typeof ur["total_tokens"] === "number" && Number.isFinite(ur["total_tokens"])
+      ? ur["total_tokens"]
+      : input + output + cacheRead + cacheCreate;
+    const usage: TokenUsage = {
+      input_tokens: input,
+      output_tokens: output,
+      thinking_tokens: thinking,
+      cache_read_tokens: cacheRead,
+      cache_creation_tokens: cacheCreate,
+      total_tokens: total,
+    };
+    tel.usage = usage;
+    hasAny = true;
+  }
+  if (typeof env["total_cost_usd"] === "number" && Number.isFinite(env["total_cost_usd"])) {
+    tel.costUsd = env["total_cost_usd"];
+    hasAny = true;
+  }
+  if (typeof env["num_turns"] === "number" && Number.isFinite(env["num_turns"])) {
+    tel.numTurns = env["num_turns"];
+    hasAny = true;
+  }
+  const mu = env["modelUsage"];
+  if (typeof mu === "object" && mu !== null && !Array.isArray(mu)) {
+    const firstKey = Object.keys(mu as Record<string, unknown>)[0];
+    if (firstKey !== undefined && firstKey !== "") { tel.model = firstKey; hasAny = true; }
+  } else if (typeof env["model"] === "string" && env["model"] !== "") {
+    tel.model = env["model"];
+    hasAny = true;
+  }
+  return hasAny ? tel : undefined;
 }
 
 function tryJson(s: string): unknown {
@@ -96,25 +151,27 @@ function extractJson(stdout: string): unknown {
 
 /**
  * 解析 CLI 输出：兼容（1）直接输出 AgentReceipt；（2）--output-format json 的外层信封——
- * structured_output（对象）、result（JSON 字符串或对象）、以及 session_id / conversation_id / sessionId 的提取。
+ * structured_output（对象）、result（JSON 字符串或对象）、session_id / conversation_id 与 Native Token / USD 遥测提取。
  */
-export function parseAgentOutput(stdout: string): ParsedAgentOutput {
+export function parseAgentOutput(stdout: string, cli?: AgentCli): ParsedAgentOutput {
   const j = extractJson(stdout);
   if (j === undefined || typeof j !== "object" || j === null) return { errors: ["输出里没有可解析的 JSON"] };
   const env = j as Record<string, unknown>;
   const sid = [env["session_id"], env["conversation_id"], env["sessionId"], env["conversationId"]].find((x) => typeof x === "string" && x !== "") as string | undefined;
+  const telemetry = extractTelemetry(env, cli);
+  const meta = { ...(sid === undefined ? {} : { sessionId: sid }), ...(telemetry === undefined ? {} : { telemetry }) };
   const candidates: unknown[] = [];
   if ("verdict" in env) candidates.push(env);
   if (env["structured_output"] !== undefined) candidates.push(typeof env["structured_output"] === "string" ? tryJson(env["structured_output"]) : env["structured_output"]);
   if (env["result"] !== undefined) candidates.push(typeof env["result"] === "string" ? extractJson(env["result"]) : env["result"]);
-  if (candidates.length === 0) return { ...(sid === undefined ? {} : { sessionId: sid }), errors: ["输出信封里没有回执（无 verdict / structured_output / result）"] };
+  if (candidates.length === 0) return { ...meta, errors: ["输出信封里没有回执（无 verdict / structured_output / result）"] };
   let firstErrors: string[] = [];
   for (const c of candidates) {
     const n = normalizeReceipt(c);
-    if (n.receipt !== undefined) return { receipt: n.receipt, ...(sid === undefined ? {} : { sessionId: sid }), errors: [] };
+    if (n.receipt !== undefined) return { receipt: n.receipt, ...meta, errors: [] };
     if (firstErrors.length === 0) firstErrors = n.errors;
   }
-  return { ...(sid === undefined ? {} : { sessionId: sid }), errors: firstErrors };
+  return { ...meta, errors: firstErrors };
 }
 
 // ---------------------------------------------------------------------------
@@ -265,11 +322,12 @@ export class LocalRunner implements WorkerRunner {
     const r = await capture(inv.bin, inv.args, { cwd: opts.cwd, env: this.env, timeoutSec: opts.timeoutSec });
     writeFileSync(rawLogPath, redact(r.stdout));
     writeFileSync(base + ".stderr.log", redact(r.stderr));
-    const parsed = parseAgentOutput(r.stdout);
+    const parsed = parseAgentOutput(r.stdout, opts.cli);
     if (parsed.receipt !== undefined) writeFileSync(base + ".receipt.json", redact(JSON.stringify(parsed.receipt, null, 2)) + "\n");
     const res: RunAgentResult = { code: r.code, rawLogPath };
     if (parsed.sessionId !== undefined) res.sessionId = parsed.sessionId;
     else if (opts.sessionId !== undefined) res.sessionId = opts.sessionId;
+    if (parsed.telemetry !== undefined) res.telemetry = parsed.telemetry;
     if (r.timedOut) { res.timedOut = true; res.error = "超过 " + opts.timeoutSec + " 秒被终止；worktree、日志与会话已保留"; return res; }
     if (parsed.receipt !== undefined) res.receipt = parsed.receipt;
     else res.error = r.code !== 0 ? "进程退出码 " + r.code + "；" + parsed.errors.join("；") : "回执无效：" + parsed.errors.join("；");

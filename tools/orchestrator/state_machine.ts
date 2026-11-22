@@ -16,15 +16,16 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
-import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase, loadBatch, orchDir, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase, loadBatch, orchDir, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
+import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
-import { renderDecisionCard, renderDoneCard } from "./notifier_lark.ts";
-import { GATE_LABEL, STAGE_LABEL, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
+import { renderDecisionCard, renderDoneCard, renderStartCard } from "./notifier_lark.ts";
+import { GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import {
   RED_GATES, effectiveDefaults, newTaskState, WorkspaceConflict,
-  type AgentReceipt, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
-  type LarkCard, type Notifier, type TaskRunState, type TaskSpec, type TaskState, type WorkerRunner,
+  type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
+  type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
 
 // ---------------------------------------------------------------------------
@@ -38,6 +39,8 @@ export interface OrchOptions {
   maxTransitions?: number;
   /** 不执行 git fetch（离线 / 单测） */
   skipFetch?: boolean;
+  /** 状态切换回调（用于同步刷新运行态心跳文件里的 task_id / stage） */
+  onStageChange?: (taskId: string, stage: TaskState) => void;
 }
 
 export interface OrchContext {
@@ -148,10 +151,92 @@ function syncAndCommit(ctx: OrchContext, t: TaskRunState, why: string, extraPath
   commitPaths(ctx, t, agentFor(ctx, t.id, t.state), "docs(orchestrator): 同步 plan.md（" + why + "）", [...changed, ...extraPaths]);
 }
 
+function addStepLog(t: TaskRunState, entry: StepLogEntry): void {
+  t.stepLogs ??= [];
+  t.stepLogs.push(entry);
+}
+
+const emptyUsage = (): TokenUsage => ({
+  input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 0,
+});
+
+function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+  return {
+    input_tokens: a.input_tokens + b.input_tokens,
+    output_tokens: a.output_tokens + b.output_tokens,
+    thinking_tokens: a.thinking_tokens + b.thinking_tokens,
+    cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
+    cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
+    total_tokens: a.total_tokens + b.total_tokens,
+  };
+}
+
+function diffUsage(cur: TokenUsage, prev: TokenUsage | undefined): TokenUsage {
+  if (prev === undefined) return { ...cur };
+  const d = (c: number, p: number): number => (c >= p ? c - p : c);
+  return {
+    input_tokens: d(cur.input_tokens, prev.input_tokens),
+    output_tokens: d(cur.output_tokens, prev.output_tokens),
+    thinking_tokens: d(cur.thinking_tokens, prev.thinking_tokens),
+    cache_read_tokens: d(cur.cache_read_tokens, prev.cache_read_tokens),
+    cache_creation_tokens: d(cur.cache_creation_tokens, prev.cache_creation_tokens),
+    total_tokens: d(cur.total_tokens, prev.total_tokens),
+  };
+}
+
+/**
+ * 按 D209 实测口径对 Native Token 与 USD 做 --conversation / --resume 去重：
+ *   · agy：usage.* 为同会话累计值 → 单步增量 = 当前值 - 同 session 上次快照（新会话或回落取当前值）
+ *   · claude：usage.* 为单次增量（直接累加）；total_cost_usd 为同会话累计值 → 费用增量 = 当前 usd - 同 session 上次 usd
+ */
+export function applyTelemetryDelta(
+  t: TaskRunState,
+  cli: AgentCli,
+  sessionId: string | undefined,
+  tel: AgentTelemetry | undefined,
+): { usageDelta?: TokenUsage; costUsdDelta?: number; turns?: number; model?: string } {
+  if (tel === undefined) return {};
+  t.sessionSnapshots ??= {};
+  t.usageTotals ??= {};
+  const key = sessionId !== undefined && sessionId !== "" ? cli + ":" + sessionId : cli + ":_nosess_" + Object.keys(t.sessionSnapshots).length;
+  const prev = t.sessionSnapshots[key];
+
+  let usageDelta: TokenUsage | undefined;
+  if (tel.usage !== undefined) {
+    usageDelta = cli === "agy" ? diffUsage(tel.usage, prev?.usage) : { ...tel.usage };
+  }
+  let costUsdDelta: number | undefined;
+  if (tel.costUsd !== undefined) {
+    const prevUsd = prev?.costUsd;
+    costUsdDelta = prevUsd !== undefined && tel.costUsd >= prevUsd ? tel.costUsd - prevUsd : tel.costUsd;
+  }
+
+  const nextSnapUsage = tel.usage !== undefined
+    ? (cli === "agy" ? { ...tel.usage } : addUsage(prev?.usage ?? emptyUsage(), tel.usage))
+    : (prev?.usage ?? emptyUsage());
+  const nextSnapUsd = tel.costUsd !== undefined ? tel.costUsd : (prev?.costUsd ?? 0);
+  t.sessionSnapshots[key] = { cli, usage: nextSnapUsage, costUsd: nextSnapUsd };
+
+  const agg = t.usageTotals[cli] ?? { usage: emptyUsage(), costUsd: 0, calls: 0, turns: 0 };
+  if (usageDelta !== undefined) agg.usage = addUsage(agg.usage, usageDelta);
+  if (costUsdDelta !== undefined) agg.costUsd += costUsdDelta;
+  agg.calls += 1;
+  if (tel.numTurns !== undefined) agg.turns += tel.numTurns;
+  t.usageTotals[cli] = agg;
+
+  return {
+    ...(usageDelta === undefined ? {} : { usageDelta }),
+    ...(costUsdDelta === undefined ? {} : { costUsdDelta }),
+    ...(tel.numTurns === undefined ? {} : { turns: tel.numTurns }),
+    ...(tel.model === undefined ? {} : { model: tel.model }),
+  };
+}
+
 function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: string, extraPaths: readonly string[] = []): void {
   const from = t.state;
   t.state = to;
   t.history.push({ at: iso(ctx), from, to, note });
+  ctx.opts.onStageChange?.(t.id, to);
   save(ctx, t);
   log(ctx, t.id + "：" + from + " → " + to + "（" + note + "）");
   syncAndCommit(ctx, t, from + " → " + to, extraPaths);
@@ -160,7 +245,7 @@ function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: stri
   if (ctx.opts.maxTransitions !== undefined && ctx.transitions >= ctx.opts.maxTransitions) throw new StopSignal();
 }
 
-async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done", payload: LarkCard, agentId: string): Promise<void> {
+async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done" | "start" | "watchdog", payload: LarkCard, agentId: string): Promise<void> {
   const r = await ctx.notifier.send({ agentId, kind, taskId: t.id, payload });
   if (!r.ok) { log(ctx, "Lark 卡片未送达：" + (r.error ?? "未知原因")); addIssue(ctx, t, "通知失败", r.error ?? "未知原因"); save(ctx, t); }
 }
@@ -250,18 +335,34 @@ async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentRecei
 
 type SessionField = "implSessionId" | "reviewSessionId" | "acceptSessionId";
 
+interface CallAgentOutcome {
+  receipt: AgentReceipt;
+  agentMs: number;
+  usageDelta?: TokenUsage;
+  costUsdDelta?: number;
+  turns?: number;
+  modelUsed?: string;
+}
+
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field: SessionField; resume: TaskState; model?: string },
-): Promise<AgentReceipt | null> {
+  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field: SessionField; resume: TaskState; model?: string; effort?: string },
+): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = t[o.field];
+  const t0 = nowOf(ctx).getTime();
   const res = await ctx.runner.runAgent({
     cli: o.cli, cwd: o.cwd, prompt: o.prompt, schemaPath, timeoutSec: o.timeoutSec,
-    ...(sessionId === undefined ? {} : { sessionId }), ...(o.model === undefined ? {} : { model: o.model }),
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(o.model === undefined ? {} : { model: o.model }),
+    ...(o.effort === undefined ? {} : { effort: o.effort }),
     tag: { batchId: ctx.spec.batch_id, taskId: t.id, stage: t.state },
   });
-  if (res.sessionId !== undefined) { t[o.field] = res.sessionId; save(ctx, t); }
+  const agentMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  t.agentMsTotal = (t.agentMsTotal ?? 0) + agentMs;
+  const delta = applyTelemetryDelta(t, o.cli, res.sessionId ?? sessionId, res.telemetry);
+  if (res.sessionId !== undefined) t[o.field] = res.sessionId;
+  save(ctx, t);
   if (res.timedOut === true) {
     await blockSafe(ctx, t, {
       gate: "RUNTIME_ERROR", title: o.cli + " 调用超时（" + o.timeoutSec + " 秒）", resume: o.resume,
@@ -285,7 +386,14 @@ async function callAgent(
     });
     return null;
   }
-  return res.receipt;
+  return {
+    receipt: res.receipt,
+    agentMs,
+    ...(delta.usageDelta === undefined ? {} : { usageDelta: delta.usageDelta }),
+    ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
+    ...(delta.turns === undefined ? {} : { turns: delta.turns }),
+    ...(delta.model !== undefined ? { modelUsed: delta.model } : o.model !== undefined ? { modelUsed: o.model } : {}),
+  };
 }
 
 /** 实施线声称完成时必须真的有新提交：不盲信回执 */
@@ -328,10 +436,15 @@ function ensureConclusion(ctx: OrchContext, t: TaskRunState, handoffRel: string,
   return true;
 }
 
+/** syncBackAcceptance 忽略的运行期缓存目录与系统文件（消除 .jenny-cache 等假越界告警） */
+export const SYNC_BACK_IGNORE_DIRS: ReadonlySet<string> = new Set([".git", ".jenny-cache", "node_modules", "__pycache__"]);
+export const SYNC_BACK_IGNORE_FILES: ReadonlySet<string> = new Set([".DS_Store"]);
+
 const walk = (dir: string, rel = ""): string[] => {
   const out: string[] = [];
   for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
-    if (e.name === ".git" || (rel === "compiler" && e.name === "node_modules")) continue;
+    if (e.isDirectory() && SYNC_BACK_IGNORE_DIRS.has(e.name)) continue;
+    if (e.isFile() && SYNC_BACK_IGNORE_FILES.has(e.name)) continue;
     const r = rel === "" ? e.name : rel + "/" + e.name;
     if (e.isDirectory()) out.push(...walk(dir, r));
     else if (e.isFile()) out.push(r);
@@ -402,12 +515,15 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
 
 async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const ts = taskSpec(ctx, t.id);
+  const d = defaultsOf(ctx, t.id);
+  let reused = false;
   try {
     const prep = await ctx.runner.prepareWorkspace(t.id, ctx.baseRef, { resume: t.branch !== null, batchId: ctx.spec.batch_id });
     t.branch = prep.branch;
     t.worktreePath = prep.worktreePath;
     t.startedAt ??= iso(ctx);
     t.lastCommit = shortOf(headOf(prep.worktreePath));
+    reused = prep.reused;
   } catch (e) {
     const conflict = e instanceof WorkspaceConflict;
     await blockSafe(ctx, t, {
@@ -423,7 +539,26 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     return "stop";
   }
   const next: TaskState = ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
-  transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"));
+  let stop: StopSignal | null = null;
+  try {
+    transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"));
+  } catch (e) {
+    if (e instanceof StopSignal) stop = e; else throw e;
+  }
+  if (!reused) {
+    const fmtCfg = (agent: string, model?: string, effort?: string): string => {
+      const m = [model, effort].filter((x): x is string => x !== undefined && x !== "").join(" / ");
+      return m === "" ? agent : agent + "（" + m + "）";
+    };
+    await notify(ctx, t, "start", renderStartCard({
+      taskId: t.id,
+      title: ts.title,
+      implSummary: fmtCfg(d.impl_agent_id, d.impl_model, d.impl_effort),
+      acceptSummary: fmtCfg(d.accept_agent_id, d.accept_model, d.accept_effort),
+      planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md",
+    }), d.impl_agent_id);
+  }
+  if (stop !== null) throw stop;
   return "continue";
 }
 
@@ -431,12 +566,28 @@ async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const d = defaultsOf(ctx, t.id);
   const before = headOf(wtOf(t));
   const notes = t.pendingNotes;
-  const r = await callAgent(ctx, t, { cli: d.impl_cli, cwd: wtOf(t), prompt: promptStep0Impl(promptCtx(ctx, t, d.impl_agent_id, notes)), timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "STEP0_IMPL", ...(d.impl_model === undefined ? {} : { model: d.impl_model }) });
-  if (r === null) return "stop";
+  const call = await callAgent(ctx, t, {
+    cli: d.impl_cli, cwd: wtOf(t), prompt: promptStep0Impl(promptCtx(ctx, t, d.impl_agent_id, notes)),
+    timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "STEP0_IMPL",
+    ...(d.impl_model === undefined ? {} : { model: d.impl_model }),
+    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+  });
+  if (call === null) return "stop";
+  const r = call.receipt;
   if (r.verdict === "NEED_HUMAN") { await blockFromReceipt(ctx, t, r, "STEP0_IMPL"); return "stop"; }
   const sha = await requireNewCommit(ctx, t, before, "STEP0_IMPL");
   if (sha === null) return "stop";
   t.pendingNotes = [];
+  addStepLog(t, {
+    at: iso(ctx), stage: "STEP0_IMPL", title: "第 0 步：触点扫描与设计卡", actor: d.impl_agent_id,
+    ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+    agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
+    links: [logRel(t.id)],
+    ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+    ...(call.turns === undefined ? {} : { turns: call.turns }),
+    ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+  });
   markStep(ctx, t, "step0_impl", { commit: sha, note: r.summary });
   const pe = await tryPush(ctx, t);
   if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "STEP0_REVIEW", background: "第 0 步提交后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
@@ -448,13 +599,33 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
   const d = defaultsOf(ctx, t.id);
   const tip = headOf(wtOf(t));
   const exportDir = await ctx.runner.exportArchive(wtOf(t), tip);
-  let r: AgentReceipt | null;
+  let call: CallAgentOutcome | null;
   try {
-    r = await callAgent(ctx, t, { cli: d.accept_cli, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }), timeoutSec: d.accept_timeout_sec, field: "reviewSessionId", resume: "STEP0_REVIEW" });
+    call = await callAgent(ctx, t, {
+      cli: d.accept_cli, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }),
+      timeoutSec: d.accept_timeout_sec, field: "reviewSessionId", resume: "STEP0_REVIEW",
+      ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
+      ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+    });
   } finally { rmSync(exportDir, { recursive: true, force: true }); }
-  if (r === null) return "stop";
+  if (call === null) return "stop";
+  const r = call.receipt;
+  const recordStep0Review = (commit?: string): void => {
+    addStepLog(t, {
+      at: iso(ctx), stage: "STEP0_REVIEW", title: "第 0 步独立核对（" + r.verdict + "）", actor: d.accept_agent_id,
+      ...(call!.modelUsed === undefined ? {} : { model: call!.modelUsed }),
+      ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+      agentMs: call!.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary,
+      ...(commit === undefined ? {} : { commit }),
+      links: [taskSpec(ctx, t.id).handoff_path],
+      ...(call!.usageDelta === undefined ? {} : { usageDelta: call!.usageDelta }),
+      ...(call!.turns === undefined ? {} : { turns: call!.turns }),
+      ...(call!.costUsdDelta === undefined ? {} : { costUsdDelta: call!.costUsdDelta }),
+    });
+  };
   switch (r.verdict) {
     case "PASS":
+      recordStep0Review();
       markStep(ctx, t, "step0_review", { note: r.summary });
       transition(ctx, t, "IMPLEMENTING", "第 0 步核对通过");
       return "continue";
@@ -463,12 +634,14 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
       const hp = taskSpec(ctx, t.id).handoff_path;
       appendToHandoff(wtOf(t), hp, "## 第 0 步核对补充（" + d.accept_agent_id + "，" + dateOf(ctx) + "）\n\n实施时一并做，不再折返重写第 0 步：\n\n" + (notes.length === 0 ? "- " + r.summary : notes.map((n) => "- " + n).join("\n")));
       const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 第 0 步核对补充（PASS_WITH_NOTES）", [hp]);
+      recordStep0Review(sha ?? undefined);
       markStep(ctx, t, "step0_review", { ...(sha === null ? {} : { commit: sha }), note: "PASS_WITH_NOTES，补充 " + notes.length + " 条已追加进交接单" });
       transition(ctx, t, "IMPLEMENTING", "第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码");
       return "continue";
     }
     case "MINOR_FIX":
     case "REWORK":
+      recordStep0Review();
       if (t.step0Fixes < 1) {
         t.step0Fixes++;
         t.pendingNotes = r.rework_items ?? [r.summary];
@@ -480,6 +653,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
       return "stop";
     case "NEED_HUMAN":
     default:
+      recordStep0Review();
       if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "STEP0_IMPL");
       else await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "第 0 步核对回执缺 human_gate", resume: "STEP0_REVIEW", background: "验收线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
       return "stop";
@@ -490,8 +664,14 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   const d = defaultsOf(ctx, t.id);
   const before = headOf(wtOf(t));
   const notes = [...t.pendingNotes];
-  const r = await callAgent(ctx, t, { cli: d.impl_cli, cwd: wtOf(t), prompt: promptImplementing(promptCtx(ctx, t, d.impl_agent_id, notes), { rework: t.reworkCount > 0 }), timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "IMPLEMENTING", ...(d.impl_model === undefined ? {} : { model: d.impl_model }) });
-  if (r === null) return "stop";
+  const call = await callAgent(ctx, t, {
+    cli: d.impl_cli, cwd: wtOf(t), prompt: promptImplementing(promptCtx(ctx, t, d.impl_agent_id, notes), { rework: t.reworkCount > 0 }),
+    timeoutSec: d.impl_timeout_sec, field: "implSessionId", resume: "IMPLEMENTING",
+    ...(d.impl_model === undefined ? {} : { model: d.impl_model }),
+    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+  });
+  if (call === null) return "stop";
+  const r = call.receipt;
   if (r.verdict === "NEED_HUMAN") {
     if (r.human_gate === undefined) await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "实施线回执缺 human_gate", resume: "IMPLEMENTING", background: "实施线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
     else await blockFromReceipt(ctx, t, r, "IMPLEMENTING");
@@ -505,6 +685,17 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   if (sha === null) return "stop";
   t.pendingNotes = [];
   for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
+  addStepLog(t, {
+    at: iso(ctx), stage: "IMPLEMENTING", title: t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检",
+    actor: d.impl_agent_id,
+    ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+    ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+    agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
+    links: [logRel(t.id), taskSpec(ctx, t.id).handoff_path],
+    ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+    ...(call.turns === undefined ? {} : { turns: call.turns }),
+    ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+  });
   markStep(ctx, t, "impl", { commit: sha, note: r.summary });
   transition(ctx, t, "PREFLIGHT", "实施完成 " + sha);
   return "continue";
@@ -513,17 +704,30 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
 async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const t0 = nowOf(ctx).getTime();
   const g = await runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: ctx.baseRef });
+  const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   t.measurements["preflight"] = "退出码 " + g.preflightCode + (g.regress === undefined ? "" : "；regress " + g.regress) + (g.catalogOk === undefined ? "" : "；catalog " + (g.catalogOk ? "一致" : "不一致"));
   save(ctx, t);
   if (g.outcome === "pass") {
     const pe = await tryPush(ctx, t);
     if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "PREFLIGHT", background: "预检通过后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
+    addStepLog(t, {
+      at: iso(ctx), stage: "PREFLIGHT", title: "主控预检与全量回归", actor: "orchestrator",
+      agentMs: 0, testMs, humanNote: "主控预检与全量 regress 全部通过（" + (g.regress ?? "通过") + "），已推送工作分支 " + (t.branch ?? "") + "。",
+      ...(t.lastCommit === null ? {} : { commit: t.lastCommit }),
+      links: [],
+    });
     markStep(ctx, t, "preflight", { commit: t.lastCommit ?? undefined, note: t.measurements["preflight"] ?? "" });
     transition(ctx, t, "ACCEPTING", "preflight 与全量 regress 全绿，已推送 " + t.branch);
     return "continue";
   }
   if (g.outcome === "impact2") {
+    addStepLog(t, {
+      at: iso(ctx), stage: "PREFLIGHT", title: "主控预检拦截（预测外影响）", actor: "orchestrator",
+      agentMs: 0, testMs, humanNote: "impact_scan 发现第 0 步预测清单之外的变化，暂停等待你裁定。", links: [],
+    });
     await blockSafe(ctx, t, {
       gate: "UNEXPECTED_IMPACT", title: "impact_scan 出现预测清单之外的变化", resume: "IMPLEMENTING",
       background: "preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict 清单之外的诊断变化。按设计不盲目重试，直接进人类决策门。",
@@ -531,6 +735,10 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     });
     return "stop";
   }
+  addStepLog(t, {
+    at: iso(ctx), stage: "PREFLIGHT", title: "主控预检未通过", actor: "orchestrator",
+    agentMs: 0, testMs, humanNote: "主控预检或回归未通过（" + (t.measurements["preflight"] ?? "失败") + "），退回实施线修正。", links: [],
+  });
   addIssue(ctx, t, "预检失败", g.tail.split("\n").slice(0, 6).join(" / "));
   if (t.preflightRetries < d.max_preflight_retries) {
     t.preflightRetries++;
@@ -578,7 +786,10 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     taskId: t.id, phase: "ACCEPTING", now: iso(ctx), worktreeFile: seedFile,
     registrySources: [git(ctx.root, ["show", ctx.baseRef + ":" + FUZZ_SEEDS_REL]).out || null, existsSync(seedFile) ? readFileSync(seedFile, "utf8") : null],
   });
+  const tFacts0 = nowOf(ctx).getTime();
   const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: ctx.baseRef, tip, allocateSeed, timeoutSec: d.accept_timeout_sec });
+  const factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
+  t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
   try {
     if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
     t.measurements["regress --full"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
@@ -597,11 +808,14 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     }
     if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
     const reportName = dateOf(ctx) + "_" + t.id.replace(/^T-\d{8}-/, "").replace(/-/g, "_") + "_acceptance" + (t.reworkCount > 0 ? "_rework" : "") + ".md";
-    const r = await callAgent(ctx, t, {
+    const call = await callAgent(ctx, t, {
       cli: d.accept_cli, cwd: facts.exportDir, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId", resume: "ACCEPTING",
+      ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
+      ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
       prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir: facts.exportDir, facts: renderFacts(facts), rework: t.reworkCount > 0, reportName }),
     });
-    if (r === null) return "stop";
+    if (call === null) return "stop";
+    const r = call.receipt;
     // 验收线产出回写（只认 docs/tests/ 与本单交接单；越界改动忽略并记录）
     const sb = syncBackAcceptance(facts.exportDir, wt, hp, tip);
     if (sb.violations.length > 0) {
@@ -610,8 +824,24 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       t.unexpected.push(msg);
     }
     const sd = r.metrics?.soundness_defects ?? 0;
+    const recordAccept = (commit?: string, verdictTitle?: string): void => {
+      addStepLog(t, {
+        at: iso(ctx), stage: "ACCEPTING",
+        title: verdictTitle ?? (t.reworkCount > 0 ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
+        actor: d.accept_agent_id,
+        ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+        ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+        agentMs: call.agentMs, testMs: factsTestMs, humanNote: r.human_note ?? r.summary,
+        ...(commit === undefined ? {} : { commit }),
+        links: [...sb.copied.filter((f) => f.startsWith("docs/tests/")), hp],
+        ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+        ...(call.turns === undefined ? {} : { turns: call.turns }),
+        ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+      });
+    };
     if (sd > 0) {
-      commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
+      const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
+      recordAccept(sha ?? undefined, "独立验收（健全性缺陷熔断）");
       await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个", resume: "IMPLEMENTING", background: "验收线回执 metrics.soundness_defects = " + sd + "。红线零容忍：不自动返工，等用户裁定。", evidence: r.summary + "\n" + renderFacts(facts), note: "健全性缺陷熔断" });
       return "stop";
     }
@@ -621,21 +851,25 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         ensureConclusion(ctx, t, hp, concBefore, { word: "已验收", basis: r.summary });
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 独立验收通过", [...sb.copied, hp]);
         for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
+        recordAccept(sha ?? undefined);
         markStep(ctx, t, "accept", { ...(sha === null ? {} : { commit: sha }), note: r.summary });
         transition(ctx, t, "MERGE_GATE", "独立验收通过（" + r.verdict + "）");
         return "continue";
       }
       case "MINOR_FIX":
       case "REWORK": {
-        commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
+        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
+        recordAccept(sha ?? undefined);
         return await handleRework(ctx, t, r.rework_items ?? [r.summary], "验收线退回", { conclusionWord: "退回返工", ensure: { before: concBefore } });
       }
       case "NEED_HUMAN":
-      default:
-        commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（待用户裁定）", sb.copied);
+      default: {
+        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（待用户裁定）", sb.copied);
+        recordAccept(sha ?? undefined);
         if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "ACCEPTING");
         else await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "验收回执缺 human_gate", resume: "ACCEPTING", background: "验收线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
         return "stop";
+      }
     }
   } finally {
     rmSync(facts.exportDir, { recursive: true, force: true });
@@ -646,10 +880,17 @@ async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const d = defaultsOf(ctx, t.id);
   fetchBase(ctx);
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const t0 = nowOf(ctx).getTime();
   const g = await runMergeGate(env, { baseRef: ctx.baseRef, branch: t.branch! });
+  const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   if (!g.ok) {
     const conflict = g.conflict !== undefined;
     t.measurements["merge_gate"] = g.summary;
+    addStepLog(t, {
+      at: iso(ctx), stage: "MERGE_GATE", title: conflict ? "合入前门禁（预演合并冲突）" : "合入前门禁未通过", actor: "orchestrator",
+      agentMs: 0, testMs, humanNote: g.summary, links: [],
+    });
     await blockSafe(ctx, t, {
       gate: "RUNTIME_ERROR", title: conflict ? "预演合并冲突" : "预演合并副本门禁未过", resume: "MERGE_GATE",
       background: conflict ? t.branch + " 与最新 " + ctx.baseRef + " 预演 --no-ff 合并时冲突，涉及：" + (g.conflict ?? []).join("、") + "。已在临时副本里放弃，真实 develop 与 " + t.branch + " 都没有被改动。" : "预演合并后的副本上 regress --full --with-cli 未全绿。",
@@ -665,14 +906,28 @@ async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   t.measurements["merge_gate"] = "预演合并 regress --full --with-cli " + g.summary;
   const pe = await tryPush(ctx, t);
   if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送终态工作分支失败", resume: "MERGE_GATE", background: "预演合并门禁通过后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
+  addStepLog(t, {
+    at: iso(ctx), stage: "MERGE_GATE", title: "合入前预演合并门禁", actor: "orchestrator",
+    agentMs: 0, testMs, humanNote: "在 " + (t.branch ?? "") + " 与最新 " + ctx.baseRef + " 预演合并副本上跑通 regress --full --with-cli（" + g.summary + "），已推送终态分支。",
+    ...(t.lastCommit === null ? {} : { commit: t.lastCommit }),
+    links: [],
+  });
   markStep(ctx, t, "merge_gate", { note: t.measurements["merge_gate"] });
   let stop: StopSignal | null = null;
   try { transition(ctx, t, "READY_TO_MERGE", "预演合并门禁全绿，终态已推送 " + t.branch); } catch (e) { if (e instanceof StopSignal) stop = e; else throw e; }
   const pe2 = await tryPush(ctx, t);
   if (pe2 !== null) addIssue(ctx, t, "推送失败", pe2);
   const fz = t.measurements["fuzz"];
+  const lastImplNote = [...(t.stepLogs ?? [])].reverse().find((s) => s.stage === "IMPLEMENTING")?.humanNote;
+  const lastAcceptNote = [...(t.stepLogs ?? [])].reverse().find((s) => s.stage === "ACCEPTING")?.humanNote;
+  const whatDone = lastImplNote ?? lastAcceptNote ?? taskSpec(ctx, t.id).title;
+  const usageText = formatTaskUsageTotals(t);
   await notify(ctx, t, "done", renderDoneCard({
-    taskId: t.id, title: taskSpec(ctx, t.id).title, regress: g.summary, branch: t.branch!, batchId: ctx.spec.batch_id, unexpected: t.unexpected,
+    taskId: t.id, title: taskSpec(ctx, t.id).title, whatDone, regress: g.summary, reworkCount: t.reworkCount,
+    durationText: formatTaskDurationSummary(t),
+    ...(usageText === "" ? {} : { usageText }),
+    branch: t.branch!, batchId: ctx.spec.batch_id, planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md",
+    unexpected: t.unexpected,
     fuzz: fz === undefined ? "改动未触及检查器与运行时，未跑 fuzz" : "新" + fz.replace("，", "，"),
   }), d.accept_agent_id);
   if (stop !== null) throw stop;
@@ -832,6 +1087,14 @@ export async function decideTask(ctx: OrchContext, taskId: string, d: DecisionIn
   if (r.error !== undefined) return { ok: false, message: r.error };
   ctx.state = r.state;
   const nt = ctx.state.tasks[taskId]!;
+  if (blockBefore !== null) {
+    addStepLog(nt, {
+      at: iso(ctx), stage: "DECIDE", title: "人工决策 Q" + blockBefore.question + "（选 " + d.choice.toUpperCase() + "）",
+      actor: d.actor ?? "human", agentMs: 0, testMs: 0,
+      humanNote: "用户拍板选择 " + d.choice.toUpperCase() + "（" + (r.action ?? "resume") + "）" + (d.note ? "：" + d.note : "") + "。",
+      links: [blockBefore.decisionFile],
+    });
+  }
   save(ctx, nt);
   if (blockBefore !== null) recordDecisionFiles(ctx, nt, blockBefore, { choice: d.choice.toUpperCase(), note: d.note ?? "", actor: d.actor ?? "human", at: iso(ctx), action: r.action ?? "resume" });
   save(ctx, nt);
@@ -850,6 +1113,11 @@ export async function retryTask(ctx: OrchContext, taskId: string, o: { run: bool
   if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry"; }
   t.pendingNotes.push("人工 retry：回到 " + b.resume + " 重试（决策单 Q" + b.question + " 未选方案）。");
   t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: b.resume, note: "retry：从最近干净状态回到 " + b.resume + "（保留 sessionId 与现场）" });
+  addStepLog(t, {
+    at: iso(ctx), stage: "RETRY", title: "人工重试（回到 " + b.resume + "）", actor: "human",
+    agentMs: 0, testMs: 0, humanNote: "用户触发 retry，保留现场与 sessionId 回到 " + b.resume + " 重试。",
+    links: [b.decisionFile],
+  });
   t.state = b.resume;
   t.block = null;
   save(ctx, t);
@@ -879,20 +1147,98 @@ export async function abortTask(ctx: OrchContext, taskId: string, reason: string
 }
 
 // ---------------------------------------------------------------------------
-// status
+// status（单批次 + 无参数全局总览）
 // ---------------------------------------------------------------------------
 
-export function formatStatus(ctx: OrchContext): string {
-  const L: string[] = ["批次 " + ctx.spec.batch_id + "（基准 " + ctx.baseRef + "，串行）", ""];
-  const now = nowOf(ctx).getTime();
-  for (const s of ctx.spec.tasks) {
-    const t = ctx.state.tasks[s.id]!;
+function formatRuntimeSummary(rec: RuntimeRecord | null, nowMs: number): string {
+  if (rec === null) return "未运行";
+  if (rec.status === "stopped") return "已停止（上次 PID " + rec.pid + "）";
+  if (rec.status === "crashed") return "🔴 异常崩溃（PID " + rec.pid + "：" + (rec.error ?? "未知").slice(0, 60) + "）";
+  const alive = pidAlive(rec.pid);
+  const ageSec = Math.max(0, Math.round((nowMs - Date.parse(rec.heartbeat_at)) / 1000));
+  return alive
+    ? "🟢 后台运行中（PID " + rec.pid + "，心跳 " + formatDurationMs(ageSec * 1000) + " 前，阶段 " + (rec.stage ?? "—") + "）"
+    : "🔴 进程已退出（PID " + rec.pid + " 不存活，最后阶段 " + (rec.stage ?? "—") + "）";
+}
+
+function formatTaskStatusLine(t: TaskRunState, nowMs: number): string {
+  const hasExact = (t.agentMsTotal ?? 0) + (t.testMsTotal ?? 0) > 0;
+  let durStr: string;
+  if (hasExact) {
+    durStr = formatTaskDurationSummary(t);
+  } else {
     const start = t.history[0]?.at ?? t.updatedAt;
-    const endAt = t.state === "MERGED" || t.state === "ABORTED" ? Date.parse(t.updatedAt) : now;
+    const endAt = t.state === "MERGED" || t.state === "ABORTED" ? Date.parse(t.updatedAt) : nowMs;
     const mins = Math.max(0, Math.round((endAt - Date.parse(start)) / 60000));
-    let spot = "—";
-    if (t.block !== null) spot = GATE_LABEL[t.block.gate_type] + "：" + t.block.title + (t.block.decision !== undefined ? "（已记录决策 " + t.block.decision.choice + "，保持暂停）" : "；待 decide，决策单 " + t.block.decisionFile);
-    L.push(t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  耗时 " + mins + " 分钟  返工 " + t.reworkCount + "  预检重试 " + t.preflightRetries + "  卡点 " + spot);
+    durStr = "耗时 " + mins + " 分钟";
+  }
+  const usageStr = formatTaskUsageTotals(t);
+  let spot = "—";
+  if (t.block !== null) spot = GATE_LABEL[t.block.gate_type] + "：" + t.block.title + (t.block.decision !== undefined ? "（已记录决策 " + t.block.decision.choice + "，保持暂停）" : "；待 decide，决策单 " + t.block.decisionFile);
+  return t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  " + durStr + (usageStr === "" ? "" : "  消耗 " + usageStr) + "  返工 " + t.reworkCount + "  预检重试 " + t.preflightRetries + "  卡点 " + spot;
+}
+
+export function formatStatus(ctx: OrchContext): string {
+  const now = nowOf(ctx).getTime();
+  const rt = readRuntime(ctx.root, ctx.spec.batch_id);
+  const L: string[] = [
+    "批次 " + ctx.spec.batch_id + "（基准 " + ctx.baseRef + "，串行）",
+    "运行态：" + formatRuntimeSummary(rt, now) + "  plan：" + batchDirRel(ctx.spec.batch_id) + "/plan.md",
+    "",
+  ];
+  for (const s of ctx.spec.tasks) {
+    L.push(formatTaskStatusLine(ctx.state.tasks[s.id]!, now));
   }
   return L.join("\n");
+}
+
+/** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，默认过滤全 MERGED 批次 */
+export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () => Date }): string {
+  const nowMs = (o.now ?? ((): Date => new Date()))().getTime();
+  const batchesDir = join(o.root, "docs", "orchestrator", "batches");
+  const rtMap = new Map(listRuntimes(o.root).map((r) => [r.batch_id, r] as const));
+  const batchIds = existsSync(batchesDir)
+    ? readdirSync(batchesDir).filter((d) => existsSync(join(batchesDir, d, "batch.json"))).sort()
+    : [];
+  const L: string[] = [];
+  const blockedList: string[] = [];
+  const readyList: string[] = [];
+  let shown = 0;
+  let skippedMerged = 0;
+
+  for (const bid of batchIds) {
+    const loaded = loadBatch(o.root, bid);
+    if (loaded.spec === undefined) continue;
+    const spec = loaded.spec;
+    const store = new Store(o.root, bid);
+    const st = store.load();
+    const tasks = spec.tasks.map((ts) => st?.tasks[ts.id] ?? newTaskState(ts.id, new Date(nowMs).toISOString()));
+    const allMerged = tasks.length > 0 && tasks.every((t) => t.state === "MERGED");
+    if (allMerged && o.all !== true) { skippedMerged++; continue; }
+    shown++;
+    L.push("## 批次 " + bid + " · " + formatRuntimeSummary(rtMap.get(bid) ?? null, nowMs));
+    L.push("   plan：" + batchDirRel(bid) + "/plan.md");
+    for (const t of tasks) {
+      L.push("   " + formatTaskStatusLine(t, nowMs));
+      if (t.state === "BLOCKED_HUMAN") {
+        blockedList.push("- " + t.id + "（" + bid + "）：" + (t.block === null ? "待决策" : GATE_LABEL[t.block.gate_type] + " · " + t.block.title + " · 决策单 " + t.block.decisionFile));
+      } else if (t.state === "READY_TO_MERGE") {
+        readyList.push("- " + t.id + "（" + bid + "）：分支 `" + (t.branch ?? "orch/" + t.id) + "` → develop");
+      }
+    }
+    L.push("");
+  }
+
+  if (shown === 0) {
+    L.push(skippedMerged > 0 ? "当前没有活跃批次（已隐藏 " + skippedMerged + " 个全部合入的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");
+  } else if (skippedMerged > 0) {
+    L.push("（已隐藏 " + skippedMerged + " 个全部 MERGED 的历史批次，加 --all 查看全部）");
+  }
+  if (blockedList.length > 0) {
+    L.push("", "【待你决策（BLOCKED_HUMAN）】", ...blockedList);
+  }
+  if (readyList.length > 0) {
+    L.push("", "【待你合入（READY_TO_MERGE）】", ...readyList);
+  }
+  return L.join("\n").trimEnd();
 }

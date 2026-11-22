@@ -109,6 +109,8 @@ function setup(): void {
     ? git(srcRoot!, ["ls-files", "-co", "--exclude-standard", "-z"]).out.split("\0").filter((f) => f !== "")
     : walkFiles(srcRoot!);
   for (const f of files) {
+    // 隔离外层仓库正在进行的编排批次目录，避免进行中分支的 plan.md 干扰本测试的合成仓库断言
+    if (f.startsWith("docs/orchestrator/batches/")) continue;
     const from = join(srcRoot!, f);
     if (!existsSync(from)) continue;
     mkdirSync(dirname(join(repo, f)), { recursive: true });

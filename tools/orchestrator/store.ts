@@ -130,18 +130,27 @@ export function loadBatch(root: string, batchId: string): { spec?: BatchSpec; er
   return r;
 }
 
-/** plan.md 里“§2 任务总表”的任务 ID（按行取第一个出现的任务 ID）；没有 §2 标题时取全部表格行 */
+/** plan.md 里任务总表的任务 ID：优先读 ORCH:tasks 锚点区块，回退 “## 2.” 或 “### 1.” 小节，都没有时扫全部表格行 */
 export function planTaskIds(planText: string): string[] {
   const lines = planText.split("\n");
-  let from = lines.findIndex((l) => /^##\s+2[.\s、]/.test(l));
-  let to = lines.length;
-  if (from < 0) from = -1;
-  else {
-    const next = lines.findIndex((l, i) => i > from && /^##\s/.test(l));
-    if (next >= 0) to = next;
+  let slice: string[];
+  const b = lines.findIndex((l) => l.includes("<!-- ORCH:BEGIN:tasks -->"));
+  if (b >= 0) {
+    const e = lines.findIndex((l, i) => i > b && l.includes("<!-- ORCH:END:tasks -->"));
+    slice = lines.slice(b + 1, e < 0 ? lines.length : e);
+  } else {
+    let from = lines.findIndex((l) => /^##\s+2[.\s、]/.test(l));
+    if (from < 0) from = lines.findIndex((l) => /^###?\s+1[.\s、]/.test(l));
+    if (from < 0) {
+      slice = lines;
+    } else {
+      const level = lines[from]!.startsWith("###") ? /^###?\s/ : /^##\s/;
+      const next = lines.findIndex((l, i) => i > from && level.test(l));
+      slice = lines.slice(from + 1, next < 0 ? lines.length : next);
+    }
   }
   const ids: string[] = [];
-  for (const l of lines.slice(from + 1, to)) {
+  for (const l of slice) {
     if (!l.startsWith("|")) continue;
     const m = /T-\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*/.exec(l);
     if (m !== null) ids.push(m[0]);

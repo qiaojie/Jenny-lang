@@ -1,32 +1,44 @@
 // ============================================================================
-// orchestrator —— 半自动化异构 Agent 编排器 V1 的 CLI 薄入口（T-20261121-orchestrator-v1；设计 docs/plan/agent_orchestrator_design.md §5.3）
+// orchestrator —— 半自动化异构 Agent 编排器 V1.1 的 CLI 薄入口（T-20261122-orchestrator-v1-1；设计 docs/plan/agent_orchestrator_design.md §5.3 & 附录 C）
 //
 // 用法（在主仓库或任一 worktree 的任意子目录）：
 //   node tools/orchestrator.ts validate <batch-id>
 //       静态校验批次目录：batch.json 合法（auto_merge_develop / auto_push_develop 必须为 false）、依赖无环、ID 不重号、
 //       plan.md 与 batch.json 任务一致、交接单都在
-//   node tools/orchestrator.ts run <batch-id>
-//       启动或断点续跑：git fetch origin develop → 识别已合入任务 → 按 9 态状态机串行推进；停在 READY_TO_MERGE / BLOCKED_HUMAN / 等待依赖
-//   node tools/orchestrator.ts status <batch-id>
-//       每张单的状态、耗时、返工次数与当前卡点
-//   node tools/orchestrator.ts decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--batch <batch-id>]
-//       对 BLOCKED_HUMAN 的任务下达决策：回写决策单与 plan.md §5，并续跑（--no-run 只记录）
-//   node tools/orchestrator.ts retry <task-id> [--no-run] [--batch <batch-id>]     从最近干净状态重试失败步骤（保留 sessionId 与现场）
-//   node tools/orchestrator.ts abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]   人工终止；--cleanup 才清理 worktree 与本地分支
+//   node tools/orchestrator.ts run <batch-id> [--fg]
+//       启动或断点续跑（默认脱离终端后台运行，加 --fg 切前台）；后台日志写入 .orchestrator/logs/<batch-id>/daemon.log
+//   node tools/orchestrator.ts status [<batch-id>] [--all]
+//       不传 <batch-id> 时总览全部活跃批次、后台 PID/心跳与待决策/待合入任务（--all 含历史已合入批次）
+//   node tools/orchestrator.ts decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--fg] [--batch <batch-id>]
+//       对 BLOCKED_HUMAN 的任务下达决策：回写决策单与 plan.md，并续跑（默认后台，--no-run 只记录，--fg 前台）
+//   node tools/orchestrator.ts retry <task-id> [--no-run] [--fg] [--batch <batch-id>]
+//       从最近干净状态重试失败步骤（保留 sessionId 与现场；默认后台，--no-run 只记录，--fg 前台）
+//   node tools/orchestrator.ts abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]
+//       人工终止；--cleanup 才清理 worktree 与本地分支
+//   node tools/orchestrator.ts watch [--stale-sec 900]
+//       外部看门狗：巡检 .orchestrator/runtime/*.json，发现进程退出/心跳停滞/崩溃按 key 去重发 🔴 飞书告警（健康 0，异常 2）
+//       crontab 示例：*/5 * * * * cd /home/ubuntu/workspace/jenny && node tools/orchestrator.ts watch >> .orchestrator/logs/watch.log 2>&1
 //
 // 边界（代码里强制，不靠约定）：只推 orch/<TaskID> 工作分支；develop / master 的合并与推送永远由用户执行；批次清单里
 // auto_merge_develop / auto_push_develop 只允许是 false；日志与终端输出自动脱敏 Lark Webhook Token。
-// Lark：Webhook 地址从协作规范 Agent 表的 lark-webhook 列读取；可选环境变量 JENNY_LARK_SECRET 开启签名。
-// 零新增第三方依赖；V1 只有 LocalRunner（本机 worktree + 子进程），WorkerRunner 接口为 V3 SshRunner 预留。
+// 零新增第三方依赖；WorkerRunner 接口为 V3 SshRunner 预留。
 // ============================================================================
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { git, AGENT_TABLE_REL } from "./preflight.ts";
+import {
+  daemonLogRel, isBatchRunning, runWatchdog, spawnBackground, startRuntimeTracker,
+  type SpawnDaemonOpts,
+} from "./orchestrator/daemon.ts";
 import { LarkNotifier } from "./orchestrator/notifier_lark.ts";
 import { redact } from "./orchestrator/redact.ts";
 import { LocalRunner } from "./orchestrator/runner_local.ts";
-import { abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, type OrchOptions } from "./orchestrator/state_machine.ts";
+import {
+  abortTask, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
+  type OrchOptions,
+} from "./orchestrator/state_machine.ts";
 import { batchDir, validateBatchDir } from "./orchestrator/store.ts";
 import type { Notifier, WorkerRunner } from "./orchestrator/types.ts";
 
@@ -37,16 +49,24 @@ export interface CliDeps {
   notifier?: Notifier;
   opts?: OrchOptions;
   out?: (s: string) => void;
+  /** 测试注入：覆写后台拉起行为 */
+  spawnDaemon?: (opts: SpawnDaemonOpts) => { pid: number };
+  /** 仅真实 CLI 前台执行时安装崩溃信号处理器 */
+  installCrashHandlers?: boolean;
 }
 
 const USAGE = [
   "用法：node tools/orchestrator.ts <命令> …",
   "  validate <batch-id>",
-  "  run <batch-id>",
-  "  status <batch-id>",
-  '  decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--batch <batch-id>]',
-  "  retry <task-id> [--no-run] [--batch <batch-id>]",
+  "  run <batch-id> [--fg]",
+  "  status [<batch-id>] [--all]",
+  '  decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--fg] [--batch <batch-id>]',
+  "  retry <task-id> [--no-run] [--fg] [--batch <batch-id>]",
   '  abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]',
+  "  watch [--stale-sec 900]",
+  "",
+  "看门狗 crontab 示例（每 5 分钟巡检一次）：",
+  "  */5 * * * * cd /home/ubuntu/workspace/jenny && node tools/orchestrator.ts watch >> .orchestrator/logs/watch.log 2>&1",
 ].join("\n");
 
 interface Parsed {
@@ -60,8 +80,8 @@ function parseArgs(argv: readonly string[]): Parsed | string {
   if (cmd === undefined) return USAGE;
   const pos: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--choice", "--note", "--reason", "--batch"]);
-  const bool = new Set(["--no-run", "--cleanup"]);
+  const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec"]);
+  const bool = new Set(["--no-run", "--cleanup", "--fg", "--all"]);
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
     if (valued.has(a)) {
@@ -95,7 +115,8 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   const out = deps.out ?? ((s: string): void => { console.log(redact(s)); });
   const parsed = parseArgs(argv);
   if (typeof parsed === "string") { out(parsed); return 1; }
-  const top = git(deps.cwd ?? process.cwd(), ["rev-parse", "--show-toplevel"]);
+  const cwd = deps.cwd ?? process.cwd();
+  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) { out("orchestrator：当前目录不在 git 仓库里"); return 1; }
   // 在 worktree 里运行时，.orchestrator 与 git remote 以主仓库为准（commondir 的父目录）
   const common = git(top.out.trim(), ["rev-parse", "--path-format=absolute", "--git-common-dir"]).out.trim();
@@ -108,6 +129,28 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     const errs = validateBatchDir(root, id);
     if (errs.length > 0) { out("validate 失败（" + errs.length + " 项）：\n" + errs.map((e) => "  - " + e).join("\n")); return 1; }
     out("validate 通过：" + batchDir(root, id).slice(root.length + 1));
+    return 0;
+  }
+
+  const defaultNotifier = (): Notifier => deps.notifier ?? new LarkNotifier({
+    agentTable: () => (existsSync(join(root, AGENT_TABLE_REL)) ? readFileSync(join(root, AGENT_TABLE_REL), "utf8") : ""),
+    log: (s) => out(s),
+  });
+
+  if (cmd === "watch") {
+    const rawStale = flags.get("--stale-sec");
+    let staleSec = 900;
+    if (typeof rawStale === "string") {
+      staleSec = Number(rawStale);
+      if (!Number.isFinite(staleSec) || staleSec <= 0) { out("--stale-sec 必须是正数"); return 1; }
+    }
+    const res = await runWatchdog({ root, staleSec, notifier: defaultNotifier(), log: (s) => out(s) });
+    out(res.summary);
+    return res.exitCode;
+  }
+
+  if (cmd === "status" && pos[0] === undefined) {
+    out(formatGlobalStatus({ root, all: flags.get("--all") === true, ...(deps.opts?.now === undefined ? {} : { now: deps.opts.now }) }));
     return 0;
   }
 
@@ -124,50 +167,92 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   } else { out("未知命令 " + cmd + "\n" + USAGE); return 1; }
   if (batchId === undefined) { out(cmd + " 需要参数\n" + USAGE); return 1; }
 
-  const runner = deps.runner ?? new LocalRunner({ repoRoot: root });
-  const notifier = deps.notifier ?? new LarkNotifier({
-    agentTable: () => (existsSync(join(root, AGENT_TABLE_REL)) ? readFileSync(join(root, AGENT_TABLE_REL), "utf8") : ""),
-    log: (s) => out(s),
-  });
-  let ctx;
-  try {
-    ctx = createContext({ root, batchId, runner, notifier, opts: { log: (s) => out(s), ...(deps.opts ?? {}) } });
-  } catch (e) { out(String((e as Error).message)); return 1; }
-
-  if (cmd === "status") { out(formatStatus(ctx)); return 0; }
-
-  if (cmd === "run") {
-    const s = await runBatch(ctx);
-    out(s.allDone ? "批次 " + batchId + " 全部任务已合入。" : s.at === null ? "已停止。" : "停在 " + s.at.task + "（" + s.at.state + "）。");
-    out("\n" + formatStatus(ctx));
+  // 默认后台运行：run / decide（非 --no-run）/ retry（非 --no-run）未传 --fg 且非单测自定义 runner/notifier 时脱离终端拉起
+  const wantsRun = cmd === "run" || ((cmd === "decide" || cmd === "retry") && flags.get("--no-run") !== true);
+  const injectedExec = deps.runner !== undefined || deps.notifier !== undefined;
+  const shouldDaemonize = wantsRun && flags.get("--fg") !== true && (deps.spawnDaemon !== undefined || !injectedExec);
+  if (shouldDaemonize) {
+    const active = isBatchRunning(root, batchId);
+    if (active !== null) {
+      out("批次 " + batchId + " 已在运行中（PID " + active.pid + "，阶段 " + (active.stage ?? "—") + "，日志 " + active.log_path + "），拒绝双开。");
+      return 1;
+    }
+    const logRel = daemonLogRel(batchId);
+    const spawner = deps.spawnDaemon ?? spawnBackground;
+    const entryPath = fileURLToPath(import.meta.url);
+    const spawned = spawner({ entryPath, cwd, root, batchId, argv: [...argv, "--fg"], logPath: logRel });
+    out([
+      "已在后台启动批次 " + batchId + "（PID " + spawned.pid + "）。",
+      "后台日志：" + logRel,
+      "查看进度：node tools/orchestrator.ts status " + batchId + "  （或无参数 status 总览全部活跃批次）",
+    ].join("\n"));
     return 0;
   }
 
-  const taskId = pos[0];
-  if (taskId === undefined) { out(cmd + " 需要 <task-id>\n" + USAGE); return 1; }
-  if (cmd === "decide") {
-    const choice = flags.get("--choice");
-    if (typeof choice !== "string") { out("decide 需要 --choice <A|B|...>"); return 1; }
-    const note = flags.get("--note");
-    const r = await decideTask(ctx, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, { run: flags.get("--no-run") !== true });
-    out(r.message);
-    if (r.summary !== undefined) out(r.summary.allDone ? "批次全部任务已合入。" : r.summary.at === null ? "已停止。" : "停在 " + r.summary.at.task + "（" + r.summary.at.state + "）。");
-    return r.ok ? 0 : 1;
+  const runner = deps.runner ?? new LocalRunner({ repoRoot: root });
+  const notifier = defaultNotifier();
+  const tracker = wantsRun
+    ? startRuntimeTracker({ root, batchId, logPath: daemonLogRel(batchId), ...(deps.opts?.now === undefined ? {} : { now: deps.opts.now }) })
+    : null;
+
+  let ctx;
+  try {
+    ctx = createContext({
+      root, batchId, runner, notifier,
+      opts: {
+        log: (s) => out(s),
+        ...(tracker === null ? {} : { onStageChange: (tid, st) => tracker.update(tid, st) }),
+        ...(deps.opts ?? {}),
+      },
+    });
+  } catch (e) {
+    tracker?.stop();
+    out(String((e as Error).message));
+    return 1;
   }
-  if (cmd === "retry") {
-    const r = await retryTask(ctx, taskId, { run: flags.get("--no-run") !== true });
-    out(r.message);
-    if (r.summary !== undefined) out(r.summary.allDone ? "批次全部任务已合入。" : r.summary.at === null ? "已停止。" : "停在 " + r.summary.at.task + "（" + r.summary.at.state + "）。");
-    return r.ok ? 0 : 1;
+
+  if (tracker !== null && (deps.installCrashHandlers === true || !injectedExec)) {
+    tracker.installCrashHandlers({ notifier, agentId: ctx.spec.defaults.impl_agent_id });
   }
-  // abort
-  const reason = flags.get("--reason");
-  if (typeof reason !== "string" || reason === "") { out('abort 需要 --reason "..."'); return 1; }
-  const r = await abortTask(ctx, taskId, reason, { cleanup: flags.get("--cleanup") === true });
-  out(r.message);
-  return r.ok ? 0 : 1;
+
+  try {
+    if (cmd === "status") { out(formatStatus(ctx)); return 0; }
+
+    if (cmd === "run") {
+      const s = await runBatch(ctx);
+      out(s.allDone ? "批次 " + batchId + " 全部任务已合入。" : s.at === null ? "已停止。" : "停在 " + s.at.task + "（" + s.at.state + "）。");
+      out("\n" + formatStatus(ctx));
+      return 0;
+    }
+
+    const taskId = pos[0];
+    if (taskId === undefined) { out(cmd + " 需要 <task-id>\n" + USAGE); return 1; }
+    if (cmd === "decide") {
+      const choice = flags.get("--choice");
+      if (typeof choice !== "string") { out("decide 需要 --choice <A|B|...>"); return 1; }
+      const note = flags.get("--note");
+      const r = await decideTask(ctx, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, { run: flags.get("--no-run") !== true });
+      out(r.message);
+      if (r.summary !== undefined) out(r.summary.allDone ? "批次全部任务已合入。" : r.summary.at === null ? "已停止。" : "停在 " + r.summary.at.task + "（" + r.summary.at.state + "）。");
+      return r.ok ? 0 : 1;
+    }
+    if (cmd === "retry") {
+      const r = await retryTask(ctx, taskId, { run: flags.get("--no-run") !== true });
+      out(r.message);
+      if (r.summary !== undefined) out(r.summary.allDone ? "批次全部任务已合入。" : r.summary.at === null ? "已停止。" : "停在 " + r.summary.at.task + "（" + r.summary.at.state + "）。");
+      return r.ok ? 0 : 1;
+    }
+    // abort
+    const reason = flags.get("--reason");
+    if (typeof reason !== "string" || reason === "") { out('abort 需要 --reason "..."'); return 1; }
+    const r = await abortTask(ctx, taskId, reason, { cleanup: flags.get("--cleanup") === true });
+    out(r.message);
+    return r.ok ? 0 : 1;
+  } finally {
+    tracker?.stop();
+  }
 }
 
 if (import.meta.main) {
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2), { installCrashHandlers: true });
 }

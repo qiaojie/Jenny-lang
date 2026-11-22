@@ -1,0 +1,568 @@
+// ============================================================================
+// orchestrator_v1_1_test —— 编排器 V1.1 升级自动化单测（T-20261122-orchestrator-v1-1，设计附录 C）
+//
+// 用法：node tools/tests/orchestrator_v1_1_test.ts
+//   覆盖 V1.1 全部 8 项能力（工作树与 git archive 无 .git 导出副本双姿态均可裸跑）：
+//   1 后台拉起（--fg 透传、同批防双开）、心跳文件写入与停止状态更新
+//   2 看门狗 watch（健康 0、dead_pid 2 + 去重 1 次 🔴 卡片、stale_heartbeat 2、crashed 报警）
+//   3 无参数全局 status（扫描多批次、过滤全 MERGED、--all、高亮 BLOCKED_HUMAN 与 READY_TO_MERGE）
+//   4 模型与推理强度透传（agy / claude --model / --effort）与 validateBatchSpec 枚举校验
+//   5 parseAgentOutput + 状态机增量去重（agy 同会话累计差分、claude usage 累加 + usd 差分）与 agentMs/testMs 计时
+//   6 两段式 plan.md（附 1 永不覆盖、附 2 按步人话+账单、附 3 汇总、tickets.ts 与 validate 零警告、V1 平滑升级）
+//   7 飞书卡片（🔵 开工卡、🟢 完成卡无预期外省略“需留意”、sanitizeLarkMd 泛型保护与无双句号、隐私脱敏与去源码/diff）
+//   8 syncBackAcceptance 忽略 compiler/.jenny-cache/node-compile/*（0 越界）但仍拦截 compiler/src/foo.ts（1 越界）
+// ============================================================================
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { main as cli } from "../orchestrator.ts";
+import {
+  isBatchRunning, readRuntime, runWatchdog, startRuntimeTracker, writeRuntime,
+  type RuntimeRecord,
+} from "../orchestrator/daemon.ts";
+import {
+  MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderWatchdogCard, sanitizeLarkMd,
+} from "../orchestrator/notifier_lark.ts";
+import { syncPlan } from "../orchestrator/plan_sync.ts";
+import { LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import {
+  applyTelemetryDelta, createContext, formatGlobalStatus, runBatch, syncBackAcceptance,
+} from "../orchestrator/state_machine.ts";
+import { planTaskIds, validateBatchDir } from "../orchestrator/store.ts";
+import {
+  AGENT_RECEIPT_SCHEMA, newTaskState, normalizeReceipt, validateBatchSpec,
+  type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState,
+} from "../orchestrator/types.ts";
+
+let passed = 0;
+const failures: string[] = [];
+
+function expect(name: string, ok: boolean, detail = ""): void {
+  if (ok) { passed++; console.log("  ok    " + name); return; }
+  failures.push(name);
+  console.log("  FAIL  " + name + (detail === "" ? "" : "\n        " + detail.slice(-1200).split("\n").join("\n        ")));
+}
+
+const byScript = resolve(import.meta.dirname, "../..");
+const srcRoot = existsSync(join(byScript, "compiler/src/jenny.ts")) ? byScript : null;
+if (srcRoot === null) { console.error("找不到源码树：脚本不在 tools/tests/ 下"); process.exit(1); }
+const TICKETS = join(srcRoot, "tools/tickets.ts");
+const tmp = mkdtempSync(join(tmpdir(), "jenny_orch_v11_"));
+
+const ID = ["-c", "user.name=v11test", "-c", "user.email=v11test@example.invalid"];
+function G(cwd: string, args: readonly string[]): string {
+  const r = spawnSync("git", [...ID, ...args], { cwd, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error("git " + args.join(" ") + " 失败：" + (r.stderr ?? ""));
+  return r.stdout ?? "";
+}
+const put = (root: string, rel: string, text: string): void => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
+const get = (root: string, rel: string): string => readFileSync(join(root, rel), "utf8");
+
+function commitIn(cwd: string, agent: string, task: string, subject: string): string {
+  G(cwd, ["add", "-A"]);
+  G(cwd, ["commit", "-q", "--no-verify", "-m", "[" + agent + "] " + subject + "\n\nAgent: " + agent + "\nTask: " + task + "\n"]);
+  return G(cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+}
+
+// ---------------------------------------------------------------------------
+// 1. 后台拉起（--fg 透传、同批防双开）、心跳文件写入与停止状态更新
+// ---------------------------------------------------------------------------
+
+async function case1(): Promise<void> {
+  console.log("\n[1] 默认后台运行、--fg 透传、同批防双开与心跳状态更新");
+  const repo = join(tmp, "c1_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, ".gitignore", ".orchestrator/\n");
+  put(repo, "docs/handoff/T-20261122-bg.md", "# T-20261122-bg：后台测试\n");
+  put(repo, "docs/orchestrator/batches/B-20261122-bg/batch.json", JSON.stringify({
+    batch_id: "B-20261122-bg", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261122-bg", title: "后台测试", handoff_path: "docs/handoff/T-20261122-bg.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261122-bg/plan.md", "# 批次\n\n### 1. 任务总表\n\n<!-- ORCH:BEGIN:tasks -->\n| T-20261122-bg | 后台测试 | 待指派 |\n<!-- ORCH:END:tasks -->\n");
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+
+  // 1a. 默认后台拉起（注入 spawnDaemon 捕获传参）
+  const spawned: { batchId: string; argv: readonly string[]; logPath: string }[] = [];
+  const out1: string[] = [];
+  const code1 = await cli(["run", "B-20261122-bg"], {
+    cwd: repo,
+    out: (s) => out1.push(s),
+    spawnDaemon: (o) => { spawned.push({ batchId: o.batchId, argv: o.argv, logPath: o.logPath }); return { pid: 42424 }; },
+  });
+  expect("run 默认后台拉起：返回 0，透传 --fg，输出 PID 与 daemon.log 路径", code1 === 0 && spawned.length === 1 && spawned[0]!.argv.includes("--fg") && out1.join("\n").includes("42424") && out1.join("\n").includes("daemon.log"), out1.join("\n"));
+
+  // 1b. 心跳 tracker：启动写 running，更新 stage，定时器刷新 heartbeat_at，stop 置 stopped
+  let tick = 1000;
+  const tracker = startRuntimeTracker({
+    root: repo, batchId: "B-20261122-bg", logPath: ".orchestrator/logs/B-20261122-bg/daemon.log",
+    heartbeatIntervalMs: 30, now: () => new Date(1700000000000 + (tick += 1000)),
+  });
+  const rStart = readRuntime(repo, "B-20261122-bg");
+  expect("心跳启动写入 running 状态与当前 PID", rStart !== null && rStart.status === "running" && rStart.pid === process.pid, JSON.stringify(rStart));
+  tracker.update("T-20261122-bg", "IMPLEMENTING");
+  await new Promise((r) => setTimeout(r, 80));
+  const rMid = readRuntime(repo, "B-20261122-bg");
+  expect("心跳定时器刷新 heartbeat_at，且 update 同步更新 task_id 与 stage", rMid !== null && rMid.task_id === "T-20261122-bg" && rMid.stage === "IMPLEMENTING" && rMid.heartbeat_at !== rStart!.heartbeat_at, JSON.stringify(rMid));
+
+  // 1c. 同批防双开：当同批次已有存活 PID（此处用当前活着的 process.pid，且检查 isBatchRunning）
+  expect("isBatchRunning 识别存活中的同批次进程", isBatchRunning(repo, "B-20261122-bg") !== null);
+  const outDup: string[] = [];
+  const codeDup = await cli(["run", "B-20261122-bg"], {
+    cwd: repo,
+    out: (s) => outDup.push(s),
+    spawnDaemon: () => ({ pid: 99999 }),
+  });
+  expect("同批次已有存活 PID 时拒绝二次后台启动（退出码 1）", codeDup === 1 && /已在运行|运行中|双开/.test(outDup.join("\n")), outDup.join("\n"));
+
+  tracker.stop();
+  const rStop = readRuntime(repo, "B-20261122-bg");
+  expect("正常结束时 status 置为 stopped", rStop !== null && rStop.status === "stopped", JSON.stringify(rStop));
+}
+
+// ---------------------------------------------------------------------------
+// 2. 看门狗 watch
+// ---------------------------------------------------------------------------
+
+async function case2(): Promise<void> {
+  console.log("\n[2] 看门狗 watch：健康 0、dead_pid / stale_heartbeat / crashed 返回 2 与告警去重");
+  const repo = join(tmp, "c2_repo");
+  mkdirSync(repo, { recursive: true });
+  const baseNow = new Date("2026-11-22T12:00:00.000Z");
+
+  const mkRec = (over: Partial<RuntimeRecord>): RuntimeRecord => ({
+    pid: 12345, batch_id: "B-20261122-w1", task_id: "T-20261122-w1", stage: "IMPLEMENTING",
+    started_at: "2026-11-22T11:30:00.000Z", heartbeat_at: "2026-11-22T11:59:30.000Z",
+    log_path: ".orchestrator/logs/B-20261122-w1/daemon.log", status: "running", ...over,
+  });
+
+  // 2a. 健康（活 PID + 心跳新鲜）
+  writeRuntime(repo, mkRec({}));
+  const notif = new MemoryNotifier();
+  const wOk = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => true });
+  expect("健康运行态：watch 返回退出码 0，不发告警", wOk.exitCode === 0 && notif.sent.length === 0, JSON.stringify(wOk));
+
+  // 2b. dead_pid：返回 2，仅发 1 次 🔴 卡片；再次巡检仍返回 2 但不重复发
+  const wDead1 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => false });
+  const wDead2 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => false });
+  expect("dead_pid：返回 2，发 1 张 🔴 watchdog 卡片，二次巡检去重不重复发",
+    wDead1.exitCode === 2 && wDead2.exitCode === 2 && notif.sent.length === 1 && notif.sent[0]!.kind === "watchdog" && cardText(notif.sent[0]!.payload).includes("【看门狗告警 / 🔴】"),
+    JSON.stringify({ wDead1, wDead2, sent: notif.sent.length }));
+
+  // 2c. stale_heartbeat（心跳停滞 > 900s）
+  writeRuntime(repo, mkRec({ batch_id: "B-20261122-w2", pid: 22222, heartbeat_at: "2026-11-22T11:30:00.000Z" }));
+  // 把 w1 置为 stopped 隔离测试
+  writeRuntime(repo, mkRec({ status: "stopped" }));
+  notif.sent.length = 0;
+  const wStale = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => true });
+  expect("stale_heartbeat：心跳停滞 30 分钟 → 返回 2 并发送 🔴 告警",
+    wStale.exitCode === 2 && notif.sent.length === 1 && cardText(notif.sent[0]!.payload).includes("心跳停滞"),
+    JSON.stringify(wStale) + " " + (notif.sent[0] ? cardText(notif.sent[0].payload) : ""));
+
+  // 2d. crashed（未告警的崩溃）
+  writeRuntime(repo, mkRec({ batch_id: "B-20261122-w2", status: "stopped" }));
+  writeRuntime(repo, mkRec({ batch_id: "B-20261122-w3", pid: 33333, status: "crashed", error: "TypeError: boom" }));
+  notif.sent.length = 0;
+  const wCrash1 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => false });
+  const wCrash2 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => false });
+  expect("crashed：未告警崩溃 → 返回 2 并发送 1 次 🔴 告警（含错误信息），二次巡检不重复发",
+    wCrash1.exitCode === 2 && wCrash2.exitCode === 2 && notif.sent.length === 1 && cardText(notif.sent[0]!.payload).includes("TypeError: boom"),
+    JSON.stringify({ wCrash1, wCrash2, sent: notif.sent.length }));
+}
+
+// ---------------------------------------------------------------------------
+// 3. 无参数全局 status
+// ---------------------------------------------------------------------------
+
+async function case3(): Promise<void> {
+  console.log("\n[3] 无参数全局 status：扫描多批次、过滤全 MERGED、--all、高亮 BLOCKED_HUMAN 与 READY_TO_MERGE");
+  const repo = join(tmp, "c3_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  const mkBatch = (bid: string, tid: string, state: TaskState, extraTask: Record<string, unknown> = {}): void => {
+    put(repo, "docs/handoff/" + tid + ".md", "# " + tid + "：任务\n");
+    put(repo, "docs/orchestrator/batches/" + bid + "/batch.json", JSON.stringify({
+      batch_id: bid, base_branch: "origin/develop", mode: "serial",
+      auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+      defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+      tasks: [{ id: tid, title: "标题 " + tid, handoff_path: "docs/handoff/" + tid + ".md", step0_required: false, depends_on: [] }],
+    }));
+    const ts = { ...newTaskState(tid, "2026-11-22T10:00:00.000Z"), state, branch: "orch/" + tid, ...extraTask };
+    put(repo, ".orchestrator/state/" + bid + ".json", JSON.stringify({ schema_version: 1, batch_id: bid, updated_at: "2026-11-22T10:00:00.000Z", tasks: { [tid]: ts } }));
+  };
+  mkBatch("B-20261122-done", "T-20261122-done", "MERGED");
+  mkBatch("B-20261122-blk", "T-20261122-blk", "BLOCKED_HUMAN", {
+    block: { gate_type: "SPEC_RULING", red: false, title: "规范待裁定", background: "bg", evidence: "ev", options: [], resume: "IMPLEMENTING", question: 1, decisionFile: "docs/orchestrator/batches/B-20261122-blk/decisions/T-20261122-blk_Q1.md" },
+  });
+  mkBatch("B-20261122-rdy", "T-20261122-rdy", "READY_TO_MERGE");
+
+  const activeOut = formatGlobalStatus({ root: repo, all: false });
+  expect("默认 status 过滤全 MERGED 批次，展示活跃批次与 plan.md 路径", !activeOut.includes("B-20261122-done") && activeOut.includes("B-20261122-blk") && activeOut.includes("B-20261122-rdy") && activeOut.includes("plan.md"), activeOut);
+  expect("高亮 BLOCKED_HUMAN（含决策单路径）与 READY_TO_MERGE（含分支名）",
+    activeOut.includes("T-20261122-blk_Q1.md") && activeOut.includes("orch/T-20261122-rdy"), activeOut);
+
+  const allOut = formatGlobalStatus({ root: repo, all: true });
+  expect("--all 包含全 MERGED 历史批次", allOut.includes("B-20261122-done") && allOut.includes("B-20261122-blk"), allOut);
+
+  // CLI 无参数调用
+  const cliOut: string[] = [];
+  const rc = await cli(["status"], { cwd: repo, out: (s) => cliOut.push(s) });
+  expect("CLI `status` 无参数正常返回 0", rc === 0 && cliOut.join("\n").includes("B-20261122-blk"), cliOut.join("\n"));
+}
+
+// ---------------------------------------------------------------------------
+// 4. 模型与推理强度透传 + validateBatchSpec 枚举校验
+// ---------------------------------------------------------------------------
+
+function case4(): void {
+  console.log("\n[4] 模型与推理强度透传（agy / claude）与 validateBatchSpec 校验");
+  const agyInv = buildAgentInvocation({ cli: "agy", prompt: "hi", model: "gemini-4-neon", effort: "high", sessionId: "s1" });
+  expect("agy 透传 --model 与 --effort", agyInv.args.includes("--model") && agyInv.args[agyInv.args.indexOf("--model") + 1] === "gemini-4-neon" && agyInv.args.includes("--effort") && agyInv.args[agyInv.args.indexOf("--effort") + 1] === "high", agyInv.args.join(" "));
+
+  const claudeInv = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus", effort: "max", sessionId: "s2" });
+  expect("claude 透传 --model 与 --effort", claudeInv.args.includes("--model") && claudeInv.args[claudeInv.args.indexOf("--model") + 1] === "opus" && claudeInv.args.includes("--effort") && claudeInv.args[claudeInv.args.indexOf("--effort") + 1] === "max", claudeInv.args.join(" "));
+
+  const baseRaw = {
+    batch_id: "B-20261122-m1", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_model: "gemini-4-neon", impl_effort: "medium", accept_model: "opus", accept_effort: "high" },
+    tasks: [{ id: "T-20261122-m1", title: "m1", handoff_path: "docs/handoff/T-20261122-m1.md", step0_required: false, depends_on: [] }],
+  };
+  const ok = validateBatchSpec(baseRaw);
+  expect("合法模型与推理强度通过 validateBatchSpec", ok.errors.length === 0 && ok.spec?.defaults.impl_effort === "medium" && ok.spec?.defaults.accept_model === "opus" && ok.spec?.defaults.accept_effort === "high", JSON.stringify(ok));
+
+  const bad1 = validateBatchSpec({ ...baseRaw, defaults: { ...baseRaw.defaults, impl_effort: "ultra" } });
+  expect("非法 impl_effort（ultra）被 validateBatchSpec 拒绝", bad1.errors.length > 0 && bad1.errors.some((e) => e.includes("impl_effort")), JSON.stringify(bad1.errors));
+
+  const bad2 = validateBatchSpec({ ...baseRaw, defaults: { ...baseRaw.defaults, accept_effort: "turbo" } });
+  expect("非法 accept_effort（turbo）被 validateBatchSpec 拒绝", bad2.errors.length > 0 && bad2.errors.some((e) => e.includes("accept_effort")), JSON.stringify(bad2.errors));
+
+  const bad3 = validateBatchSpec({
+    ...baseRaw,
+    tasks: [{ ...baseRaw.tasks[0], override: { accept_effort: "bogus" } }],
+  });
+  expect("task.override 中非法 accept_effort 也被拒绝", bad3.errors.length > 0 && bad3.errors.some((e) => e.includes("accept_effort")), JSON.stringify(bad3.errors));
+}
+
+// ---------------------------------------------------------------------------
+// 5. parseAgentOutput + agy/claude 续接去重 + 精确耗时统计
+// ---------------------------------------------------------------------------
+
+function case5(): void {
+  console.log("\n[5] parseAgentOutput Native Token / USD 提取与 agy / claude 续接去重");
+  const agyOut1 = JSON.stringify({
+    conversation_id: "agy-sess-1",
+    usage: { input_tokens: 70000, output_tokens: 20000, thinking_tokens: 10000, cache_read_tokens: 50000, total_tokens: 100000 },
+    structured_output: { verdict: "PASS", commit: "aaaa1111", summary: "s1", human_note: "第一轮人话说明。", unexpected_notes: [] },
+  });
+  const agyOut2 = JSON.stringify({
+    conversation_id: "agy-sess-1",
+    usage: { input_tokens: 130000, output_tokens: 35000, thinking_tokens: 15000, cache_read_tokens: 90000, total_tokens: 180000 },
+    structured_output: { verdict: "PASS", commit: "bbbb2222", summary: "s2", human_note: "第二轮人话说明。", unexpected_notes: [] },
+  });
+  const pAgy1 = parseAgentOutput(agyOut1, "agy");
+  const pAgy2 = parseAgentOutput(agyOut2, "agy");
+  expect("parseAgentOutput 解析 agy usage 与 human_note",
+    pAgy1.receipt?.human_note === "第一轮人话说明。" && pAgy1.telemetry?.usage?.total_tokens === 100000 && pAgy1.telemetry?.usage?.thinking_tokens === 10000,
+    JSON.stringify(pAgy1));
+
+  const ts = newTaskState("T-20261122-tel", "2026-11-22T00:00:00.000Z");
+  const d1 = applyTelemetryDelta(ts, "agy", pAgy1.sessionId, pAgy1.telemetry);
+  const d2 = applyTelemetryDelta(ts, "agy", pAgy2.sessionId, pAgy2.telemetry);
+  expect("agy 同会话续接去重：第 1 轮 100k，第 2 轮累计 180k → 第 2 轮增量 80k，任务总计 180k",
+    d1.usageDelta?.total_tokens === 100000 && d2.usageDelta?.total_tokens === 80000 && ts.usageTotals?.agy?.usage.total_tokens === 180000 && d2.usageDelta?.thinking_tokens === 5000,
+    JSON.stringify({ d1, d2, tot: ts.usageTotals?.agy }));
+
+  const claudeOut1 = JSON.stringify({
+    session_id: "cl-sess-1",
+    num_turns: 4,
+    total_cost_usd: 0.42,
+    modelUsage: { "claude-opus-4-5": { inputTokens: 1000 } },
+    usage: { input_tokens: 10000, output_tokens: 2000, cache_creation_input_tokens: 5000, cache_read_input_tokens: 30000, output_tokens_details: { thinking_tokens: 800 } },
+    structured_output: { verdict: "REWORK", commit: null, summary: "rework", human_note: "首轮退回人话。", unexpected_notes: [], rework_items: ["修 X"] },
+  });
+  const claudeOut2 = JSON.stringify({
+    session_id: "cl-sess-1",
+    num_turns: 3,
+    total_cost_usd: 0.70,
+    modelUsage: { "claude-opus-4-5": { inputTokens: 800 } },
+    usage: { input_tokens: 8000, output_tokens: 1500, cache_creation_input_tokens: 1000, cache_read_input_tokens: 20000, output_tokens_details: { thinking_tokens: 500 } },
+    structured_output: { verdict: "PASS", commit: null, summary: "pass", human_note: "复核通过人话。", unexpected_notes: [] },
+  });
+  const pCl1 = parseAgentOutput(claudeOut1, "claude");
+  const pCl2 = parseAgentOutput(claudeOut2, "claude");
+  expect("parseAgentOutput 解析 claude usage、total_cost_usd、num_turns 与 modelUsage 首键",
+    pCl1.telemetry?.model === "claude-opus-4-5" && pCl1.telemetry?.costUsd === 0.42 && pCl1.telemetry?.numTurns === 4 && pCl1.telemetry?.usage?.thinking_tokens === 800,
+    JSON.stringify(pCl1));
+
+  const cd1 = applyTelemetryDelta(ts, "claude", pCl1.sessionId, pCl1.telemetry);
+  const cd2 = applyTelemetryDelta(ts, "claude", pCl2.sessionId, pCl2.telemetry);
+  const usdClose = (a: number | undefined, b: number): boolean => a !== undefined && Math.abs(a - b) < 1e-6;
+  expect("claude 续接混合口径去重：usage 逐次累加（10k+8k=18k input），total_cost_usd 按 session 差分（0.42 → 0.70 增量 0.28，总计 0.70）",
+    cd1.usageDelta?.input_tokens === 10000 && cd2.usageDelta?.input_tokens === 8000 && ts.usageTotals?.claude?.usage.input_tokens === 18000 &&
+    usdClose(cd1.costUsdDelta, 0.42) && usdClose(cd2.costUsdDelta, 0.28) && usdClose(ts.usageTotals?.claude?.costUsd, 0.70),
+    JSON.stringify({ cd1, cd2, tot: ts.usageTotals?.claude }));
+
+  // 回执向后兼容：不传 human_note 依然合法
+  const oldR = normalizeReceipt({ verdict: "PASS", commit: "12345678", summary: "ok", unexpected_notes: [] });
+  expect("AGENT_RECEIPT_SCHEMA 含 human_note 且不强制 required（向后兼容旧回执）",
+    "human_note" in AGENT_RECEIPT_SCHEMA.properties && !(AGENT_RECEIPT_SCHEMA.required as readonly string[]).includes("human_note") && oldR.errors.length === 0,
+    JSON.stringify(oldR));
+}
+
+// ---------------------------------------------------------------------------
+// 6. 新版两段式 plan.md + tickets.ts / validate 零警告 + 耗时/Token 全链路
+// ---------------------------------------------------------------------------
+
+async function case6(): Promise<void> {
+  console.log("\n[6] 两段式 plan.md、stepLogs 附 2 / 附 3 账单、tickets.ts 与 validate 零警告");
+  const dir = join(tmp, "c6");
+  const origin = join(dir, "origin.git");
+  const work = join(dir, "work");
+  const wtRoot = join(dir, "wt");
+  mkdirSync(dir, { recursive: true });
+  G(dir, ["init", "-q", "--bare", "-b", "develop", origin]);
+  G(dir, ["init", "-q", "-b", "develop", work]);
+  const BID = "B-20261122-p2";
+  const TID = "T-20261122-p2";
+  put(work, ".gitignore", ".orchestrator/\n");
+  put(work, "docs/rules/agent_collaboration.md", readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
+  put(work, "docs/tests/fuzz_seeds.json", readFileSync(join(srcRoot!, "docs/tests/fuzz_seeds.json"), "utf8"));
+  put(work, "docs/handoff/" + TID + ".md", "# " + TID + "：两段式测试\n\n- **来自 / 交给：** agy-acceptance → agy-code\n\n## 要做什么\n\n测试。\n");
+  put(work, "docs/orchestrator/batches/" + BID + "/batch.json", JSON.stringify({
+    batch_id: BID, base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", impl_model: "gemini-4-neon", impl_effort: "medium", accept_cli: "claude", accept_agent_id: "claude-acceptance", accept_model: "opus", accept_effort: "high", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: TID, title: "两段式 plan 测试", handoff_path: "docs/handoff/" + TID + ".md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  const initialPlan = [
+    "# 批次 `" + BID + "` 计划与执行记录", "",
+    "### 1. 任务总表", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 当前状态 |",
+    "| :-- | :-- | :-- |",
+    "| " + TID + " | 两段式 plan 测试 | 待指派 |",
+    "<!-- ORCH:END:tasks -->", "",
+    "### 2. 问题与待办索引", "",
+    "<!-- ORCH:BEGIN:issues_index -->", "（暂无）", "<!-- ORCH:END:issues_index -->", "",
+    "### 3. 人工决策记录", "",
+    "<!-- ORCH:BEGIN:decisions_index -->", "（暂无）", "<!-- ORCH:END:decisions_index -->", "",
+    "---", "",
+    "## 附录：给人看的任务说明与实施过程", "",
+    "### 附 1. 任务目标、背景与实施方案", "",
+    "人写静态方案：绝对不能被编排器覆盖。", "",
+    "### 附 2. 实施与验收过程", "",
+    "<!-- ORCH:BEGIN:human_log -->", "（待启动）", "<!-- ORCH:END:human_log -->", "",
+    "### 附 3. 最终结果与需你留意的事", "",
+    "<!-- ORCH:BEGIN:human_summary -->", "（待完成）", "<!-- ORCH:END:human_summary -->", "",
+  ].join("\n");
+  put(work, "docs/orchestrator/batches/" + BID + "/plan.md", initialPlan);
+  G(work, ["add", "-A"]);
+  G(work, ["commit", "-q", "-m", "[human] init"]);
+  G(work, ["remote", "add", "origin", origin]);
+  G(work, ["push", "-q", "-u", "origin", "develop"]);
+
+  expect("store.planTaskIds 识别新版 ORCH:tasks 锚点", JSON.stringify(planTaskIds(initialPlan)) === JSON.stringify([TID]), JSON.stringify(planTaskIds(initialPlan)));
+  expect("validateBatchDir 对新版两段式 plan.md 零错误", validateBatchDir(work, BID).length === 0, validateBatchDir(work, BID).join("\n"));
+
+  // 用可控时钟跑完一单，验证开工卡、model/effort 透传、agentMs/testMs、附 1 保留、附 2/附 3 渲染
+  let clockMs = Date.parse("2026-11-22T10:00:00.000Z");
+  const seenOpts: RunAgentOpts[] = [];
+  class V11Runner extends LocalRunner {
+    override async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      seenOpts.push(opts);
+      clockMs += opts.cli === "agy" ? 65_000 : 45_000;
+      const tag = opts.tag!;
+      const logPath = join(tmp, "v11_" + tag.stage + ".log");
+      writeFileSync(logPath, "ok\n");
+      if (tag.stage === "IMPLEMENTING") {
+        put(opts.cwd, "lib/v11.txt", "done\n");
+        put(opts.cwd, "docs/log/tasks/" + TID + ".md", "# " + TID + "\n\n无需更新台账。\n");
+        put(opts.cwd, "docs/handoff/" + TID + ".md", get(opts.cwd, "docs/handoff/" + TID + ".md") + "\n## 完成情况汇总\n\n- **状态：** 🔎 自检通过，待独立验收\n");
+        const sha = commitIn(opts.cwd, "agy-code", TID, "feat: v11 impl");
+        return {
+          code: 0, sessionId: "agy-s1", rawLogPath: logPath,
+          receipt: { verdict: "PASS", commit: sha, summary: "实现完成", human_note: "我们完成了两段式 plan.md 与遥测统计。", unexpected_notes: [] },
+          telemetry: { cli: "agy", model: "gemini-4-neon", usage: { input_tokens: 40000, output_tokens: 10000, thinking_tokens: 5000, cache_read_tokens: 20000, cache_creation_tokens: 0, total_tokens: 50000 } },
+        };
+      }
+      put(opts.cwd, "docs/tests/2026-11-22_p2_acceptance.md", "# 验收报告\n");
+      put(opts.cwd, "docs/handoff/" + TID + ".md", get(opts.cwd, "docs/handoff/" + TID + ".md") + "\n## 验收结论\n\n- **结论：** 已验收\n");
+      return {
+        code: 0, sessionId: "cl-s1", rawLogPath: logPath,
+        receipt: { verdict: "PASS", commit: null, summary: "验收通过", human_note: "独立验收全部通过，未发现越界或漏测。", unexpected_notes: ["顺带验证了 W<T> 泛型保护"] },
+        telemetry: { cli: "claude", model: "opus", numTurns: 5, costUsd: 0.35, usage: { input_tokens: 12000, output_tokens: 3000, thinking_tokens: 1000, cache_read_tokens: 15000, cache_creation_tokens: 2000, total_tokens: 32000 } },
+      };
+    }
+    override async runCommand(cwd: string, cmd: string, timeoutSec: number): Promise<{ code: number; stdout: string; stderr: string }> {
+      clockMs += 15_000;
+      if (cmd.includes("tools/preflight.ts")) return { code: 0, stdout: "preflight 结果：全部通过\n", stderr: "" };
+      if (cmd.includes("regress.ts --catalog")) return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" };
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过；总耗时 15.0 秒。\n", stderr: "" };
+      return super.runCommand(cwd, cmd, timeoutSec);
+    }
+  }
+
+  const runner = new V11Runner({ repoRoot: work, worktreesRoot: wtRoot, exportRoot: join(dir, "exp") });
+  mkdirSync(join(dir, "exp"), { recursive: true });
+  const notifier = new MemoryNotifier();
+  const ctx = createContext({ root: work, batchId: BID, runner, notifier, worktreesRoot: wtRoot, opts: { now: () => new Date(clockMs), skipFetch: true } });
+  await runBatch(ctx);
+
+  const ts = ctx.state.tasks[TID]!;
+  const wt = ts.worktreePath!;
+  expect("全链路透传 model 与 effort 给 agy 与 claude",
+    seenOpts.some((o) => o.cli === "agy" && o.model === "gemini-4-neon" && o.effort === "medium") &&
+    seenOpts.some((o) => o.cli === "claude" && o.model === "opus" && o.effort === "high"),
+    JSON.stringify(seenOpts.map((o) => ({ cli: o.cli, model: o.model, effort: o.effort }))));
+  expect("精确墙钟耗时拆解：agentMsTotal = 110000ms，testMsTotal > 0",
+    ts.agentMsTotal === 110_000 && (ts.testMsTotal ?? 0) > 0,
+    JSON.stringify({ agentMs: ts.agentMsTotal, testMs: ts.testMsTotal }));
+
+  const plan = get(wt, "docs/orchestrator/batches/" + BID + "/plan.md");
+  expect("附 1 静态区内容永不被覆盖", plan.includes("人写静态方案：绝对不能被编排器覆盖。"), plan);
+  expect("附 2 包含实施与验收人话记录、模型与推理强度、Token 与费用",
+    plan.includes("我们完成了两段式 plan.md 与遥测统计。") &&
+    plan.includes("独立验收全部通过，未发现越界或漏测。") &&
+    plan.includes("gemini-4-neon") && plan.includes("opus") && plan.includes("high") &&
+    plan.includes("$0.35"),
+    plan.slice(plan.indexOf("ORCH:BEGIN:human_log")));
+  expect("附 3 包含总耗时拆解、累计 Token / 费用与预期外事项说明",
+    plan.includes("ORCH:BEGIN:human_summary") && plan.includes("顺带验证了 W<T> 泛型保护") && plan.includes("$0.35"),
+    plan.slice(plan.indexOf("ORCH:BEGIN:human_summary")));
+
+  const tk = spawnSync(process.execPath, [TICKETS, "status", "--base", "origin/develop"], { cwd: wt, encoding: "utf8" });
+  expect("新版两段式 plan.md 与 tickets.ts 零 [WARN]", tk.status === 0 && !(tk.stdout + tk.stderr).includes("[WARN]"), tk.stdout + tk.stderr);
+
+  // 开工卡与完成卡
+  const starts = notifier.sent.filter((m) => m.kind === "start");
+  const dones = notifier.sent.filter((m) => m.kind === "done");
+  expect("PREPARE 首次就绪发送 1 张 🔵 开工卡（含标题、模型配置、plan.md 路径）",
+    starts.length === 1 && cardText(starts[0]!.payload).includes("blue") && cardText(starts[0]!.payload).includes("gemini-4-neon") && cardText(starts[0]!.payload).includes("plan.md"),
+    JSON.stringify(starts));
+  expect("完成 🟢 卡片包含人话“做了什么”、耗时与消耗、精简“需留意”且保护泛型 W<T>",
+    dones.length === 1 && cardText(dones[0]!.payload).includes("做了什么") && cardText(dones[0]!.payload).includes("耗时与消耗") && cardText(dones[0]!.payload).includes("`W<T>`"),
+    dones[0] ? cardText(dones[0].payload) : "none");
+
+  // syncPlan 缺省新建 V1.1 骨架
+  const emptyDir = join(tmp, "c6_fresh");
+  mkdirSync(emptyDir, { recursive: true });
+  syncPlan({ root: emptyDir, spec: ctx.spec, state: ctx.state, baseRef: "origin/develop", current: null });
+  const freshPlan = get(emptyDir, "docs/orchestrator/batches/" + BID + "/plan.md");
+  expect("新建缺省 plan.md 采用两段式骨架（附 1 / 附 2 / 附 3 齐全）",
+    freshPlan.includes("### 附 1.") && freshPlan.includes("<!-- ORCH:BEGIN:human_log -->") && freshPlan.includes("<!-- ORCH:BEGIN:human_summary -->"),
+    freshPlan.slice(0, 800));
+}
+
+// ---------------------------------------------------------------------------
+// 7. 飞书卡片：sanitizeLarkMd 泛型保护、无双句号、完成卡无预期外省略“需留意”、开工/看门狗卡
+// ---------------------------------------------------------------------------
+
+function case7(): void {
+  console.log("\n[7] 飞书卡片：sanitizeLarkMd 泛型保护、无双句号、开工/完成/看门狗模板");
+  const s1 = sanitizeLarkMd("修复 W<T> 与 impl<U: A | B> 以及 W<a.A> 的报错。。");
+  expect("sanitizeLarkMd 保护 W<T> / impl<U: A | B> / W<a.A> 并消除双句号",
+    s1.includes("`W<T>`") && s1.includes("`impl<U: A | B>`") && s1.includes("`W<a.A>`") && !s1.includes("。。"),
+    s1);
+  const s2 = sanitizeLarkMd("已有反引号 `Vec<i64>` 不重复包裹，但 Map<K, V> 包裹。");
+  expect("sanitizeLarkMd 不重复包裹已在反引号内的代码跨度",
+    s2.includes("`Vec<i64>`") && !s2.includes("``Vec<i64>``") && s2.includes("`Map<K, V>`"),
+    s2);
+
+  const doneClean = renderDoneCard({
+    taskId: "T-20261122-x", title: "测试单", whatDone: "修好了 W<T> 推导。", regress: "40/40",
+    branch: "orch/T-20261122-x", batchId: "B-20261122-x", unexpected: [],
+    durationText: "总 5.0m（测试 2.0m）", usageText: "agy 50k · claude 30k ($0.30)",
+  });
+  const txtClean = cardText(doneClean);
+  expect("完成卡无预期外情况时整段省略“需留意”，保护 W<T>，无双句号",
+    !txtClean.includes("需留意") && !txtClean.includes("无预期外情况") && txtClean.includes("`W<T>`") && !txtClean.includes("。。") && txtClean.includes("做了什么"),
+    txtClean);
+
+  const longNote = "一条非常长的预期外技术细节说明".repeat(12);
+  const doneWithUn = renderDoneCard({
+    taskId: "T-20261122-x", title: "测试单", whatDone: "修好了。", regress: "40/40",
+    branch: "orch/T-20261122-x", batchId: "B-20261122-x",
+    unexpected: [longNote, longNote, "另一条短条目。"],
+  });
+  const txtUn = cardText(doneWithUn);
+  expect("完成卡预期外条目去重、截短且无双句号",
+    txtUn.includes("需留意") && txtUn.includes("另一条短条目") && !txtUn.includes("。。") && txtUn.split("另一条短条目").length === 2,
+    txtUn);
+
+  const startCard = renderStartCard({
+    taskId: "T-20261122-x", title: "开工测试", implSummary: "agy-code（gemini-4-neon / medium）",
+    acceptSummary: "claude-acceptance（opus / high）", planPath: "docs/orchestrator/batches/B-20261122-x/plan.md",
+  });
+  expect("模板 C 开工卡为蓝色且含 3 行要素",
+    cardText(startCard).includes("blue") && cardText(startCard).includes("【任务开工 / 🔵】") && cardText(startCard).includes("做什么") && cardText(startCard).includes("配置") && cardText(startCard).includes("详情"),
+    cardText(startCard));
+
+  const wdCard = renderWatchdogCard({
+    batchId: "B-20261122-x", kindLabel: "进程异常退出", detail: "PID 12345 已不在",
+    taskId: "T-20261122-x", stage: "IMPLEMENTING", pid: 12345, logPath: ".orchestrator/logs/B-20261122-x/daemon.log",
+  });
+  expect("看门狗卡为红色且含恢复命令",
+    cardText(wdCard).includes("red") && cardText(wdCard).includes("【看门狗告警 / 🔴】") && cardText(wdCard).includes("daemon.log") && cardText(wdCard).includes("orchestrator.ts run B-20261122-x"),
+    cardText(wdCard));
+}
+
+// ---------------------------------------------------------------------------
+// 8. syncBackAcceptance 忽略 .jenny-cache 等运行期缓存，仍拦截真正越界改动
+// ---------------------------------------------------------------------------
+
+function case8(): void {
+  console.log("\n[8] syncBackAcceptance 忽略 .jenny-cache（0 越界）并仍拦截 compiler/src/foo.ts（1 越界）");
+  const exp = join(tmp, "c8_exp");
+  const wt = join(tmp, "c8_wt");
+  mkdirSync(exp, { recursive: true });
+  mkdirSync(wt, { recursive: true });
+  put(wt, "docs/handoff/T-20261122-sb.md", "# handoff\n");
+  put(exp, "docs/handoff/T-20261122-sb.md", "# handoff\n\n## 验收结论\n\n- **结论：** 已验收\n");
+  put(exp, "docs/tests/2026-11-22_sb_acceptance.md", "# 报告\n");
+  // 运行期缓存噪声
+  put(exp, "compiler/.jenny-cache/node-compile/a.js", "cache1\n");
+  put(exp, "compiler/.jenny-cache/node-compile/sub/b.js", "cache2\n");
+  put(exp, "tools/node_modules/pkg/index.js", "nm\n");
+  put(exp, "docs/tests/__pycache__/x.pyc", "pyc\n");
+  put(exp, ".DS_Store", "ds\n");
+
+  const rClean = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("只有运行期缓存与允许产出时：0 越界，报告与交接单正常回写",
+    rClean.violations.length === 0 && rClean.copied.includes("docs/tests/2026-11-22_sb_acceptance.md") && rClean.copied.includes("docs/handoff/T-20261122-sb.md"),
+    JSON.stringify(rClean));
+
+  // 再放一个真正越界的文件
+  put(exp, "compiler/src/foo.ts", "export const x = 1;\n");
+  const rBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("真正越界的 compiler/src/foo.ts 仍被精确拦截（1 越界）且不回写",
+    rBad.violations.length === 1 && rBad.violations[0] === "compiler/src/foo.ts" && !existsSync(join(wt, "compiler/src/foo.ts")),
+    JSON.stringify(rBad));
+}
+
+async function main(): Promise<void> {
+  const t0 = Date.now();
+  await case1();
+  await case2();
+  await case3();
+  case4();
+  case5();
+  await case6();
+  case7();
+  case8();
+  console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
+  for (const f of failures) console.log("  FAIL " + f);
+  process.exitCode = failures.length === 0 ? 0 : 1;
+}
+
+try {
+  await main();
+} finally {
+  if (process.env["JENNY_ORCH_KEEP"] === "1") console.log("保留临时目录：" + tmp);
+  else rmSync(tmp, { recursive: true, force: true });
+}

@@ -14,8 +14,69 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { collectTickets, deriveTicketState, type TicketState } from "../tickets.ts";
 import { batchDirRel } from "./store.ts";
-import type { BatchSpec, BatchState, DecisionOption, GateType, TaskRunState, TaskSpec, TaskState } from "./types.ts";
+import type { AgentCli, BatchSpec, BatchState, DecisionOption, GateType, StepLogEntry, TaskRunState, TaskSpec, TaskState, TokenUsage } from "./types.ts";
 import { effectiveDefaults } from "./types.ts";
+
+// ---------------------------------------------------------------------------
+// 耗时与 Token 格式化（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用）
+// ---------------------------------------------------------------------------
+
+export function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return "0s";
+  const totalSec = Math.round(ms / 1000);
+  if (totalSec < 60) return totalSec + "s";
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  if (mins < 60) return secs === 0 ? mins + "m" : mins + "m" + secs + "s";
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  return hrs + "h" + remM + "m";
+}
+
+export function formatTokens(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0";
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(2) + "M";
+  if (n >= 1_000) return (n / 1_000).toFixed(1) + "k";
+  return String(Math.round(n));
+}
+
+export function formatUsageBrief(usage?: TokenUsage, costUsd?: number, turns?: number): string {
+  const parts: string[] = [];
+  if (usage !== undefined && usage.total_tokens > 0) {
+    let s = "Token " + formatTokens(usage.total_tokens) + "（in " + formatTokens(usage.input_tokens) + " / out " + formatTokens(usage.output_tokens);
+    if (usage.thinking_tokens > 0) s += " / think " + formatTokens(usage.thinking_tokens);
+    if (usage.cache_read_tokens > 0) s += " / cache " + formatTokens(usage.cache_read_tokens);
+    s += "）";
+    parts.push(s);
+  }
+  if (costUsd !== undefined && costUsd > 0) parts.push("$" + costUsd.toFixed(2));
+  if (turns !== undefined && turns > 0) parts.push(turns + " 轮");
+  return parts.join(" · ");
+}
+
+export function formatTaskUsageTotals(ts: TaskRunState): string {
+  const tot = ts.usageTotals;
+  if (tot === undefined) return "";
+  const parts: string[] = [];
+  for (const cli of ["agy", "claude"] as readonly AgentCli[]) {
+    const agg = tot[cli];
+    if (agg === undefined) continue;
+    const u = agg.usage.total_tokens > 0 ? formatTokens(agg.usage.total_tokens) : "";
+    const c = agg.costUsd > 0 ? "$" + agg.costUsd.toFixed(2) : "";
+    if (u !== "" || c !== "") {
+      parts.push(cli + " " + [u, c !== "" ? "(" + c + ")" : ""].filter((x) => x !== "").join(" "));
+    }
+  }
+  return parts.join(" · ");
+}
+
+export function formatTaskDurationSummary(ts: TaskRunState): string {
+  const a = ts.agentMsTotal ?? 0;
+  const test = ts.testMsTotal ?? 0;
+  const total = a + test;
+  if (total === 0) return "0s";
+  return "总 " + formatDurationMs(total) + "（Agent " + formatDurationMs(a) + " + 测试 " + formatDurationMs(test) + "）";
+}
 
 export const STAGE_LABEL: Readonly<Record<TaskState, string>> = {
   PENDING: "排队，等依赖进入基准",
@@ -54,7 +115,7 @@ export const CHECKLIST: readonly (readonly [string, string])[] = [
   ["merge", "用户合入 develop"],
 ];
 
-export const ANCHORS = ["tasks", "checklist", "issues_index", "decisions_index", "runs_index"] as const;
+export const ANCHORS = ["tasks", "checklist", "issues_index", "decisions_index", "runs_index", "human_log", "human_summary"] as const;
 
 // ---------------------------------------------------------------------------
 // 锚点区块
@@ -64,7 +125,12 @@ const begin = (n: string): string => "<!-- ORCH:BEGIN:" + n + " -->";
 const end = (n: string): string => "<!-- ORCH:END:" + n + " -->";
 
 /** 替换（或在对应小节 / 文末插入）一个锚点区块；锚点外的内容原样保留 */
-export function upsertAnchor(text: string, name: string, content: string, section: { num: number; heading: string }): string {
+export function upsertAnchor(
+  text: string,
+  name: string,
+  content: string,
+  section: { num?: number; heading: string; prefix?: string },
+): string {
   const b = begin(name);
   const e = end(name);
   const block = b + "\n" + content.replace(/\s+$/, "") + "\n" + e;
@@ -72,13 +138,16 @@ export function upsertAnchor(text: string, name: string, content: string, sectio
   const ei = text.indexOf(e);
   if (bi >= 0 && ei > bi) return text.slice(0, bi) + block + text.slice(ei + e.length);
   const lines = text.split("\n");
-  const hi = lines.findIndex((l) => new RegExp("^##\\s+" + section.num + "[.\\s、]").test(l));
-  if (hi >= 0) {
-    let nx = lines.findIndex((l, i) => i > hi && /^##\s/.test(l));
-    if (nx < 0) nx = lines.length;
-    return [...lines.slice(0, hi + 1), "", block, "", ...lines.slice(nx)].join("\n");
+  if (section.num !== undefined) {
+    const hi = lines.findIndex((l) => new RegExp("^##\\s+" + section.num + "[.\\s、]").test(l));
+    if (hi >= 0) {
+      let nx = lines.findIndex((l, i) => i > hi && /^##\s/.test(l));
+      if (nx < 0) nx = lines.length;
+      return [...lines.slice(0, hi + 1), "", block, "", ...lines.slice(nx)].join("\n");
+    }
   }
-  return text.replace(/\s+$/, "") + "\n\n## " + section.num + ". " + section.heading + "\n\n" + block + "\n";
+  const headingLine = section.prefix !== undefined ? section.prefix + " " + section.heading : "## " + (section.num ?? "") + ". " + section.heading;
+  return text.replace(/\s+$/, "") + "\n\n" + headingLine + "\n\n" + block + "\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -291,13 +360,88 @@ export function parseDecisionDoc(md: string): ParsedDecisionDoc {
 // 详情文档
 // ---------------------------------------------------------------------------
 
+function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string[] {
+  const L: string[] = [];
+  L.push("#### 步骤 " + idx + "：" + entry.title + "（" + entry.at.slice(0, 19).replace("T", " ") + " UTC）", "");
+  L.push("- **做了什么**：" + entry.humanNote.replace(/\n+/g, " ").trim());
+  const cfg = [entry.actor, entry.model !== undefined ? entry.model + (entry.effort !== undefined ? " / " + entry.effort : "") : undefined].filter((x): x is string => x !== undefined && x !== "").join("（") + (entry.model !== undefined ? "）" : "");
+  const timing = "Agent 耗时 " + formatDurationMs(entry.agentMs) + " · 测试耗时 " + formatDurationMs(entry.testMs);
+  const usage = formatUsageBrief(entry.usageDelta, entry.costUsdDelta, entry.turns);
+  L.push("- **执行信息**：" + cfg + " · " + timing + (usage === "" ? "" : " · " + usage));
+  const prod: string[] = [];
+  if (entry.commit !== undefined && entry.commit !== "") prod.push("提交 `" + entry.commit + "`");
+  for (const lk of entry.links) prod.push("[" + lk + "](" + rel(bdir, lk) + ")");
+  if (prod.length > 0) L.push("- **相关产出**：" + prod.join(" · "));
+  L.push("");
+  return L;
+}
+
+function renderHumanLog(spec: BatchSpec, state: BatchState): string {
+  const bdir = batchDirRel(spec.batch_id);
+  const L: string[] = [];
+  let any = false;
+  for (const t of spec.tasks) {
+    const ts = state.tasks[t.id]!;
+    const logs = ts.stepLogs ?? [];
+    if (logs.length === 0) continue;
+    any = true;
+    if (spec.tasks.length > 1) L.push("#### 任务 " + t.id + " · " + t.title, "");
+    logs.forEach((entry, i) => L.push(...renderStepEntry(entry, i + 1, bdir)));
+  }
+  if (!any) L.push("（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）");
+  return L.join("\n").trimEnd();
+}
+
+function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
+  const bdir = batchDirRel(spec.batch_id);
+  const L: string[] = [];
+  for (const t of spec.tasks) {
+    const ts = state.tasks[t.id]!;
+    const verdict = ts.state === "MERGED"
+      ? "已完成并合入 " + spec.base_branch + "。"
+      : ts.state === "READY_TO_MERGE"
+        ? "独立验收与合入前门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待你合入 develop。"
+        : ts.state === "BLOCKED_HUMAN"
+          ? "当前等待你拍板（" + (ts.block === null ? "见决策单" : GATE_LABEL[ts.block.gate_type] + "：" + ts.block.title) + "）。"
+          : ts.state === "ABORTED"
+            ? "已人工终止。"
+            : "进行中（当前阶段：" + STAGE_LABEL[ts.state] + "）。";
+    L.push("#### " + t.id + " · " + t.title, "");
+    L.push("- **结论**：" + verdict);
+    L.push("- **总耗时拆解**：" + formatTaskDurationSummary(ts));
+    const usageText = formatTaskUsageTotals(ts);
+    L.push("- **累计 Token 与费用**：" + (usageText === "" ? "暂无遥测记录" : usageText));
+    const links = [
+      "[任务日志](" + rel(bdir, "docs/log/tasks/" + t.id + ".md") + ")",
+      "[交接单](" + rel(bdir, t.handoff_path) + ")",
+      "[详细流水](runs/" + t.id + ".md)",
+    ];
+    L.push("- **详细文档**：" + links.join(" · "));
+    if (ts.unexpected.length === 0) {
+      L.push("- **需你留意的事**：无预期外情况。");
+    } else {
+      L.push("- **需你留意的事（共 " + ts.unexpected.length + " 项）**：");
+      const seen = new Set<string>();
+      for (const u of ts.unexpected) {
+        const clean = u.trim();
+        if (clean === "" || seen.has(clean)) continue;
+        seen.add(clean);
+        L.push("  - " + clean.replace(/\n/g, " "));
+      }
+    }
+    L.push("");
+  }
+  return L.join("\n").trimEnd();
+}
+
 function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
   const L = [
     "# " + t.id + " 实施流水", "",
     "> 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/" + t.id + ".md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。", "",
     "- 批次：" + spec.batch_id,
     "- 工作分支：" + (ts.branch ?? "—") + "；最新提交：" + (ts.lastCommit ?? "—"),
-    "- 当前阶段：" + ts.state + "（" + STAGE_LABEL[ts.state] + "）；返工 " + ts.reworkCount + " 次；预检重试 " + ts.preflightRetries + " 次；第 0 步退回 " + ts.step0Fixes + " 次", "",
+    "- 当前阶段：" + ts.state + "（" + STAGE_LABEL[ts.state] + "）；返工 " + ts.reworkCount + " 次；预检重试 " + ts.preflightRetries + " 次；第 0 步退回 " + ts.step0Fixes + " 次",
+    "- 耗时拆解：" + formatTaskDurationSummary(ts) + (formatTaskUsageTotals(ts) === "" ? "" : "；消耗：" + formatTaskUsageTotals(ts)), "",
     "## 状态迁移", "", "| 时间 | 从 | 到 | 说明 |", "| :-- | :-- | :-- | :-- |",
   ];
   for (const h of ts.history) L.push("| " + h.at + " | " + (h.from ?? "—") + " | " + h.to + " | " + h.note.replace(/\|/g, "\\|").replace(/\n/g, " ") + " |");
@@ -339,20 +483,54 @@ function writeIfChanged(root: string, relPath: string, text: string, changed: st
   changed.push(relPath);
 }
 
-/** 重写 plan.md 的 §2～§6 锚点区块与当前任务的详情文档；返回改动的相对路径 */
+function defaultV11Plan(batchId: string): string {
+  return [
+    "# 批次 `" + batchId + "` 计划与执行记录", "",
+    "> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **附录（给人看的任务说明与实施过程）**。", "",
+    "## 第一部分：Agent 与工具索引", "",
+    "### 1. 任务总表", "", "<!-- ORCH:BEGIN:tasks -->", "<!-- ORCH:END:tasks -->", "",
+    "### 2. 问题与待办索引", "", "<!-- ORCH:BEGIN:issues_index -->", "<!-- ORCH:END:issues_index -->", "",
+    "### 3. 人工决策记录", "", "<!-- ORCH:BEGIN:decisions_index -->", "<!-- ORCH:END:decisions_index -->", "",
+    "---", "",
+    "## 附录：给人看的任务说明与实施过程", "",
+    "### 附 1. 任务目标、背景与实施方案", "",
+    "（由规划线与用户对齐后用通俗人话填写背景、方案与详细文档链接；编排器永不覆盖本节。）", "",
+    "### 附 2. 实施与验收过程（按步骤自动追加）", "", "<!-- ORCH:BEGIN:human_log -->", "<!-- ORCH:END:human_log -->", "",
+    "### 附 3. 最终结果与需你留意的事", "", "<!-- ORCH:BEGIN:human_summary -->", "<!-- ORCH:END:human_summary -->", "",
+  ].join("\n");
+}
+
+/** 重写 plan.md 的锚点区块与当前任务的详情文档；兼容 V1 旧版与 V1.1 两段式，绝不覆盖静态说明区（§1 / 附 1） */
 export function syncPlan(inp: SyncInput): string[] {
   const { root, spec, state } = inp;
   const changed: string[] = [];
   const bdir = batchDirRel(spec.batch_id);
   const planRel = bdir + "/plan.md";
   const planPath = join(root, planRel);
-  let text = existsSync(planPath) ? readFileSync(planPath, "utf8") : "# 批次 " + spec.batch_id + " 计划清单\n\n## 1. 批次目标与范围\n\n（由规划线与用户对齐后填写；本节不由工具重写）\n";
+  const existed = existsSync(planPath);
+  let text = existed ? readFileSync(planPath, "utf8") : defaultV11Plan(spec.batch_id);
+  const isV1 = existed && (
+    text.includes("<!-- ORCH:BEGIN:checklist -->") ||
+    text.includes("<!-- ORCH:BEGIN:runs_index -->") ||
+    /^##\s+2\.\s+实施步骤/m.test(text)
+  );
   const st = ticketStates(root, spec, inp.baseRef, inp.current);
-  text = upsertAnchor(text, "tasks", renderTasks(spec, state, st), { num: 2, heading: "实施步骤与任务总表" });
-  text = upsertAnchor(text, "checklist", renderChecklist(spec, state), { num: 3, heading: "逐任务步骤检查清单" });
-  text = upsertAnchor(text, "issues_index", renderIssues(spec, state), { num: 4, heading: "问题台账索引" });
-  text = upsertAnchor(text, "decisions_index", renderDecisions(spec, state), { num: 5, heading: "决策清单索引" });
-  text = upsertAnchor(text, "runs_index", renderRuns(spec, state), { num: 6, heading: "任务流水索引" });
+  if (isV1) {
+    text = upsertAnchor(text, "tasks", renderTasks(spec, state, st), { num: 2, heading: "实施步骤与任务总表" });
+    text = upsertAnchor(text, "checklist", renderChecklist(spec, state), { num: 3, heading: "逐任务步骤检查清单" });
+    text = upsertAnchor(text, "issues_index", renderIssues(spec, state), { num: 4, heading: "问题台账索引" });
+    text = upsertAnchor(text, "decisions_index", renderDecisions(spec, state), { num: 5, heading: "决策清单索引" });
+    text = upsertAnchor(text, "runs_index", renderRuns(spec, state), { num: 6, heading: "任务流水索引" });
+  } else {
+    text = upsertAnchor(text, "tasks", renderTasks(spec, state, st), { prefix: "###", heading: "1. 任务总表" });
+    text = upsertAnchor(text, "issues_index", renderIssues(spec, state), { prefix: "###", heading: "2. 问题与待办索引" });
+    text = upsertAnchor(text, "decisions_index", renderDecisions(spec, state), { prefix: "###", heading: "3. 人工决策记录" });
+  }
+  if (!text.includes("## 附录：给人看的任务说明与实施过程") && !text.includes("<!-- ORCH:BEGIN:human_log -->")) {
+    text = text.replace(/\s+$/, "") + "\n\n---\n\n## 附录：给人看的任务说明与实施过程\n";
+  }
+  text = upsertAnchor(text, "human_log", renderHumanLog(spec, state), { prefix: "###", heading: "附 2. 实施与验收过程（按步骤自动追加）" });
+  text = upsertAnchor(text, "human_summary", renderHumanSummary(spec, state), { prefix: "###", heading: "附 3. 最终结果与需你留意的事" });
   writeIfChanged(root, planRel, text.replace(/\s+$/, "") + "\n", changed);
   if (inp.current !== null) {
     const t = spec.tasks.find((x) => x.id === inp.current);

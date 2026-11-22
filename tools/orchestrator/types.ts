@@ -32,12 +32,18 @@ export type Verdict = (typeof VERDICTS)[number];
 // 批次清单（设计 §4.1）
 // ---------------------------------------------------------------------------
 
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
 export interface BatchDefaults {
   impl_cli: "agy";
   impl_agent_id: string;
   impl_model?: string;
+  impl_effort?: EffortLevel;
   accept_cli: "claude";
   accept_agent_id: "claude-acceptance";
+  accept_model?: string;
+  accept_effort?: EffortLevel;
   max_preflight_retries: number;
   max_auto_rework: number;
   impl_timeout_sec: number;
@@ -116,7 +122,19 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (typeof dIn["impl_agent_id"] !== "string" || dIn["impl_agent_id"] === "") errors.push("defaults.impl_agent_id 必须是字符串");
       else defaults.impl_agent_id = dIn["impl_agent_id"];
     }
-    if (typeof dIn["impl_model"] === "string") defaults.impl_model = dIn["impl_model"];
+    for (const mk of ["impl_model", "accept_model"] as const) {
+      const mv = dIn[mk];
+      if (mv === undefined) continue;
+      if (typeof mv !== "string" || mv.trim() === "") errors.push("defaults." + mk + " 必须是非空字符串");
+      else defaults[mk] = mv.trim();
+    }
+    for (const ek of ["impl_effort", "accept_effort"] as const) {
+      const ev = dIn[ek];
+      if (ev === undefined) continue;
+      if (typeof ev !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(ev)) {
+        errors.push("defaults." + ek + " 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(ev));
+      } else defaults[ek] = ev as EffortLevel;
+    }
     if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
     if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
   }
@@ -144,7 +162,20 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       };
       if (typeof t["probes_script"] === "string") spec.probes_script = t["probes_script"];
       if (typeof t["worker"] === "string") spec.worker = t["worker"];
-      if (isObj(t["override"])) spec.override = t["override"] as Partial<BatchDefaults>;
+      if (isObj(t["override"])) {
+        const ov = t["override"];
+        for (const mk of ["impl_model", "accept_model"] as const) {
+          if (ov[mk] !== undefined && (typeof ov[mk] !== "string" || (ov[mk] as string).trim() === "")) {
+            errors.push(id + ".override." + mk + " 必须是非空字符串");
+          }
+        }
+        for (const ek of ["impl_effort", "accept_effort"] as const) {
+          if (ov[ek] !== undefined && (typeof ov[ek] !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(ov[ek] as string))) {
+            errors.push(id + ".override." + ek + " 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(ov[ek]));
+          }
+        }
+        spec.override = ov as Partial<BatchDefaults>;
+      }
       tasks.push(spec);
     });
     const index = new Map(tasks.map((t, i) => [t.id, i]));
@@ -253,6 +284,53 @@ export interface DecisionLogEntry {
   note?: string;
 }
 
+export interface TokenUsage {
+  input_tokens: number;
+  output_tokens: number;
+  thinking_tokens: number;
+  cache_read_tokens: number;
+  cache_creation_tokens: number;
+  total_tokens: number;
+}
+
+export interface AgentTelemetry {
+  cli?: AgentCli;
+  model?: string;
+  usage?: TokenUsage;
+  costUsd?: number;
+  numTurns?: number;
+}
+
+export interface SessionSnapshot {
+  cli: AgentCli;
+  usage: TokenUsage;
+  costUsd: number;
+}
+
+export interface UsageAggregate {
+  usage: TokenUsage;
+  costUsd: number;
+  calls: number;
+  turns: number;
+}
+
+export interface StepLogEntry {
+  readonly at: string;
+  readonly stage: TaskState | "DECIDE" | "RETRY";
+  readonly title: string;
+  readonly actor: string;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly agentMs: number;
+  readonly testMs: number;
+  readonly humanNote: string;
+  readonly commit?: string;
+  readonly links: string[];
+  readonly usageDelta?: TokenUsage;
+  readonly turns?: number;
+  readonly costUsdDelta?: number;
+}
+
 export interface TaskRunState {
   id: string;
   state: TaskState;
@@ -276,6 +354,15 @@ export interface TaskRunState {
   decisionLog: DecisionLogEntry[];
   unexpected: string[];
   fuzzSeed?: number;
+  /** 按 sessionId 保存的上次原始遥测快照（防 --conversation / --resume 重复累加） */
+  sessionSnapshots?: Record<string, SessionSnapshot>;
+  /** 各 CLI 累计去重 Token 与费用 */
+  usageTotals?: Partial<Record<AgentCli, UsageAggregate>>;
+  /** 精确墙钟耗时累计（毫秒）：Agent 调用耗时 / 回归与门禁测试耗时 */
+  agentMsTotal?: number;
+  testMsTotal?: number;
+  /** 结构化步骤账单（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用真值源） */
+  stepLogs?: StepLogEntry[];
   startedAt?: string;
   updatedAt: string;
 }
@@ -291,7 +378,9 @@ export function newTaskState(id: string, now: string): TaskRunState {
   return {
     id, state: "PENDING", branch: null, worktreePath: null, lastCommit: null,
     reworkCount: 0, preflightRetries: 0, step0Fixes: 0, pendingNotes: [], block: null,
-    steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [], updatedAt: now,
+    steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [],
+    sessionSnapshots: {}, usageTotals: {}, agentMsTotal: 0, testMsTotal: 0, stepLogs: [],
+    updatedAt: now,
   };
 }
 
@@ -310,6 +399,8 @@ export interface AgentReceipt {
   verdict: Verdict;
   commit: string | null;
   summary: string;
+  /** V1.1：2～4 句通俗大白话给项目负责人看（可选，向后兼容旧回执） */
+  human_note?: string;
   step0_notes?: string[];
   metrics?: {
     regress?: string;
@@ -331,6 +422,7 @@ export const AGENT_RECEIPT_SCHEMA = {
     verdict: { type: "string", enum: [...VERDICTS] },
     commit: { type: ["string", "null"] },
     summary: { type: "string" },
+    human_note: { type: "string" },
     step0_notes: { type: "array", items: { type: "string" } },
     metrics: {
       type: "object",
@@ -375,6 +467,7 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   const verdict = x["verdict"];
   if (typeof verdict !== "string" || !(VERDICTS as readonly string[]).includes(verdict)) errors.push("verdict 非法：" + JSON.stringify(verdict) + "，须为 " + VERDICTS.join(" / "));
   if (typeof x["summary"] !== "string") errors.push("summary 必须是字符串");
+  if (x["human_note"] !== undefined && typeof x["human_note"] !== "string") errors.push("human_note 必须是字符串");
   const commit = x["commit"] ?? null;
   if (commit !== null && typeof commit !== "string") errors.push("commit 必须是字符串或 null");
   const notes = x["unexpected_notes"] ?? [];
@@ -410,6 +503,7 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   }
   if (errors.length > 0) return { errors };
   const receipt: AgentReceipt = { verdict: verdict as Verdict, commit: commit as string | null, summary: x["summary"] as string, unexpected_notes: notes as string[] };
+  if (typeof x["human_note"] === "string") receipt.human_note = x["human_note"];
   if (x["step0_notes"] !== undefined) receipt.step0_notes = x["step0_notes"] as string[];
   if (x["rework_items"] !== undefined) receipt.rework_items = x["rework_items"] as string[];
   if (m !== undefined) receipt.metrics = m as NonNullable<AgentReceipt["metrics"]>;
@@ -431,6 +525,7 @@ export interface RunAgentOpts {
   schemaPath: string;
   sessionId?: string;
   model?: string;
+  effort?: string;
   allowedTools?: string;
   timeoutSec: number;
   /** 日志归属：批次、任务与阶段（LocalRunner 据此建 .orchestrator/logs/<batch>/<task>/） */
@@ -441,6 +536,7 @@ export interface RunAgentResult {
   code: number;
   sessionId?: string;
   receipt?: AgentReceipt;
+  telemetry?: AgentTelemetry;
   rawLogPath: string;
   /** 超时被终止：现场（worktree、日志、sessionId）保留 */
   timedOut?: boolean;
@@ -496,7 +592,7 @@ export interface LarkCard {
 export interface LarkMessage {
   /** 用哪个 Agent 的 webhook 发（协作规范 Agent 表 lark-webhook 列） */
   agentId: string;
-  kind: "decision" | "meltdown" | "done";
+  kind: "decision" | "meltdown" | "done" | "start" | "watchdog";
   taskId: string;
   payload: LarkCard;
 }
