@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
-| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
+| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -164,6 +164,12 @@
 - **做了什么**：这一步已按第 0 步方案和验收线 7 条补充全部落地完成，把非视图与可装箱两个内建标记连同四个原本永远满足不了的自动标记一起修好了。新规则在泛型定义处就能直接拦住悬垂视图装盒和非法容器元素，具体类型写出时也做了去重不叠报，规范卷、内建蓝图、语料、台账和文档都同步对齐。过程中还顺带抓出并修掉了一处后端对堆装泛型值误做标量转换的老毛病，全量 40 项回归、6 刀撤回变异和 4047 个文件的全仓影响比对全部一次通过，没有任何预期外变化，可以交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m22s · 测试耗时 0s · Token 706.1k（in 561.1k / out 145.0k / think 47.1k / cache 31.93M） · 2 轮
 - **相关产出**：提交 `9b7c88fe` · [docs/log/tasks/T-20261122-p33-nonview-boxable.md](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [docs/handoff/T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-22 20:22:23 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-p33-nonview-boxable。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m28s
+- **相关产出**：提交 `0423bb54`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -181,8 +187,8 @@
 
 #### T-20261122-p33-nonview-boxable · 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h4m（Agent 1h4m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h7m（Agent 1h4m + 测试 2m28s）
 - **累计 Token 与费用**：agy 1.40M · claude 7.21M ($3.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [详细流水](runs/T-20261122-p33-nonview-boxable.md)
 - **需你留意的事**：无预期外情况。
