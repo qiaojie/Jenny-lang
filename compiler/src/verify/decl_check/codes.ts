@@ -94,8 +94,6 @@ export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
 
 export const E0704 = "E0704_CROSS_DOMAIN_SEND";
 
-export const E0706 = "E0706_TLS_BORROW_ACROSS_AWAIT";
-
 export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
 
 export const E0345 = "E0345_TYPE_MISMATCH";
@@ -184,7 +182,6 @@ export const FIX = {
   [E0518]: "经类型头调用关联函数/常量时多个 impl 目标可匹配且无法唯一选定：改写目标模式使其不相交，或给出期望类型使返回类型只匹配一个 impl（如 `val w: W<i32> = W.mk()`），或经接收者分派。",
 
   [E0704]: "顶层 static 必须显式包装为 shared(mode) T、FiberLocal<T> 或 ThreadLocal<T>；编译期不可变常量请改用 const。",
-  [E0706]: "禁止在 ThreadLocal 访问闭包或 @tls 借用存活期间跨越 .await 挂起点。",
   [E0713]: "ThreadLocal<T> 或 @tls 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T）。",
   [E0106]: "只读 guard `borrow T`（`get()` 取出的、`borrow T` 形参）不能形成可写位置，也不能经 `mut` 授权写：要写就取写 guard（`get_mut()`），形参写成 `borrow(mut) T`；只读使用就去掉写操作。",
   [E0326]: "`rcheck` 围栏只产生读借用，不能写成 `borrow(mut) T`：把目标改成 `borrow T`；要修改对象，在围栏外走静态 `mut`（next/05 §5.1）。",

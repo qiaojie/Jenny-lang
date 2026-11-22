@@ -112,6 +112,15 @@
 
 ### 2.2 `drain_ready` / `block_on` 与重入禁令（S3-PATCH-4，L0）
 
+```jenny_decl fragment
+impl SyncContext {
+    /// 同步入口原地驱动冷 Fiber 至完成（2026-10-29 F8 拍板，2026-11-22 G-03 核定落卷）：
+    /// 接收者取 self（与同类型 spawn 一致，SyncContext 为 Send ∧ Sync 句柄）；
+    /// 错误通道并入 TaskError 以承载 ReentrantBlockOn 与 Cancelled
+    pub fn block_on<T, E: Error>(self, own fiber: Fiber<T ! E>) -> T ! (E | TaskError)
+}
+```
+
 - 同步入口等待异步任务时，当前线程化身事件泵调用 `drain_ready()` 原地消费投递回本上下文的 Continuation——从机制上根绝"主线程 `.Wait()` 与子任务 `Post` 互等"的 Sync-Over-Async 死锁，全语言无需 `ConfigureAwait(false)`；
 - **`block_on` 重入禁令**：`block_on` 禁止在任何 Continuation 步进执行期内调用。静态层：`async fn` 体内出现 `block_on` 调用即编译错误（`E0703_REENTRANT_BLOCK_ON`，函数种类判定，无歧义）；运行期兜底：检测到当前线程已处于本上下文步进期间时返回 `TaskError.ReentrantBlockOn`——防止 `active_running` 变 2 破坏 `StrandSerial` 不变式与栈序死锁。
 
@@ -506,7 +515,7 @@ w.is_alive()  -> bool                     // 只读探测：strong_rc > 0
 
 | 存储 | 局部性 | 跨 `.await` 借用 |
 | :--- | :--- | :--- |
-| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | **任何可能迁移 OS 线程的上下文**（`WorkStealing` 与 `StrandSerial`）中禁止，违者 `E0706` |
+| `ThreadLocal<T>` | OS 线程局部（`__thread` / `FlsAlloc`）；**`T` 不得含任何域绑定类型**（`DomainBound(T)` 为真即报 `E0713`：`gc`、`gc(weak)`、`handle(own)`、`handle`、`arena` 等；2026-10-26 GC-17 由“托管引用”放宽，原检查只看强追踪谓词会放过 `gc(weak)`；OS 线程局部与可随 Strand 迁移的堆域不对应，next/03 §3.2） | 仅经非 `async` 闭包 `read` / `write` 访问且返回类型禁视图（`E0709`），借用从结构上无法跨 `.await`（原 `E0706` 已按 2026-10-29 F9 / 2026-11-22 G-04 退役） |
 | `@tls static` | **堆域局部**（随 `JnGcHeapDomain`，Strand 迁移时随域走） | `WorkStealing` 中**任何访问**均禁止（worker 无域、无实例）：访问产生推导诊断事实 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-25 裁定单 F-17）；`StrandSerial` 中允许 |
 | `FiberLocal<T>` | Fiber 控制块内嵌，随纤程迁移执行载体，控制块地址不变（S3-PATCH-3c 补定义；2026-10-30 M-S1）；纤程终止时在帧局部之后按初始化逆序析构，逐项封闭（next/03 §12 第 1 步，2026-10-26） | 槽与值跨 `.await` 保持存活，挂起恢复后可重新访问；一次访问内部的借用不能跨 `.await`（访问闭包非 async）。`WorkStealing` 中访问承载 `DomainBound(T)` 的槽产生 `AccessDomainLocal`，`spawn_parallel` 投递入口拦截（`E0704`，2026-10-28 M-CD-01） |
 
@@ -531,7 +540,7 @@ impl<T> FiberLocal<T> {
    - **E-1′** 每次进入 `read` / `write` 都检查槽的访问状态，永不消除；
    - **E-2′** 访问可以不在槽上登记，当且仅当其闭包体内（经摘要传递地）没有间接调用，且没有访问任何可能等于该键的键（静态键按身份比较；以值传入的键只可能等于同类型的键）；
    - **E-3′** 摘要证明存在冲突的同键嵌套（`read` 内 `write`、`write` 内任意访问）时编译期拒绝，报 `E0714_LOCAL_SLOT_SAME_KEY_REENTRY`；判不了的由 E-1′ 在触及槽内值之前报可恢复级故障 `RUNTIME_BORROW_VIOLATION`；
-4. **谓词**：键 `Send ∧ Sync`（发往别处只表示“访问接收方自己的槽”）；`ThreadLocal<T>` 的 `T` 不得 `DomainBound`（`E0713`），在可能迁移 OS 线程的上下文中跨 `.await` 借用报 `E0706`。
+4. **谓词**：键 `Send ∧ Sync`（发往别处只表示“访问接收方自己的槽”）；`ThreadLocal<T>` 的 `T` 不得 `DomainBound`（`E0713`）；访问闭包为非 `async` 且返回禁视图（`E0709`），借用不能跨 `.await`（原 `E0706` 已按 F9 / G-04 退役）。
 
 > 【改写脚注】原设计：旧 07 卷 §6.1.2 `E0706` 只覆盖 `WorkStealing` × OS TLS，三卷覆盖面不一致，`FiberLocal<T>` 未定义（S3-GAP-3）。／改写理由：按"可能迁移的上下文 × TLS 种类"矩阵重写；`@tls static` 正名为域局部。
 
@@ -548,7 +557,7 @@ impl<T> FiberLocal<T> {
 | 诊断码 | 级别 | 规则 |
 | :--- | :--- | :--- |
 | `E0705_LOCK_ACROSS_AWAIT` | **错误**（静态可确定） | ① `@non_suspendable` 守卫（含 `NonSuspendable` 复合）跨越 `.await`；② 临界区闭包体内出现 `.await`——闭包函数种类必须为非 async，`lock`/`read`/`write` 形参类型静态拒绝 async 闭包（函数种类判定，无歧义）。需要异步临界区改用 `AsyncMutex.lock().await` |
-| `E0706_TLS_BORROW_ACROSS_AWAIT` | **错误**（静态可确定） | `ThreadLocal<T>` / `WorkStealing` 中 `@tls static` 的借用跨 `.await`（§7.2 矩阵） |
+| ~~`E0706_TLS_BORROW_ACROSS_AWAIT`~~ | 退役 | 2026-10-29 F9 拍板、2026-11-22 G-04 落地退役：现行访问协议（§7.2）下由非 `async` 闭包 + `E0709` 与 `E0704`（`AccessDomainLocal`）完整覆盖，不可达 |
 | `E0707_REENTRANT_LOCK_ACQUIRE` | **错误**（静态可证明同一锁对象时） | 同调用链对静态可判别的同一锁对象未释放重入；**含 `RwLock` 读→写升级**（读闭包内对同一 `RwLock` 发起 `write`，S3-PATCH-20a） |
 | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | **结构化警告** | 持锁区间内静态可见地获取另一把锁，且未使用 `lock_pair`/`lock_all`、双方均未声明 `LockLevel`；诊断输出挂起点与潜在死锁点的位置、涉及锁对象与建议（绑定层级 / 改用全序获取），供用户与 AI Heal 分析 |
 
@@ -604,7 +613,7 @@ impl<T> FiberLocal<T> {
 | `E0703_REENTRANT_BLOCK_ON` | 编译期 / 运行期 | 错误 / `TaskError.ReentrantBlockOn` | Continuation 内重入 `block_on` |
 | `E0704_CROSS_DOMAIN_SEND` | 编译期 | 错误 | 跨 `JnGcHeapDomain` 传递 `!Send` 数据；`static` 分流违规；`WorkStealing` 中访问域绑定槽（变体 `E0704_DOMAIN_LOCAL_SLOT_IN_WORK_STEALING`，§7.2）；推导集含经擦除载体并入的域局部事实（§2.3） |
 | `E0705_LOCK_ACROSS_AWAIT` | 编译期 | 错误 | `@non_suspendable` 守卫跨 `.await`；临界区闭包体内 `.await` |
-| `E0706_TLS_BORROW_ACROSS_AWAIT` | 编译期 | 错误 | 可迁移上下文中 TLS 借用跨 `.await`（§7.2 矩阵） |
+| ~~`E0706_TLS_BORROW_ACROSS_AWAIT`~~ | — | 退役 | 2026-10-29 F9 拍板、2026-11-22 G-04 落地退役：由非 `async` 访问闭包 + `E0709` 与 `E0704` 完整覆盖，不可达（§7.2） |
 | `E0707_REENTRANT_LOCK_ACQUIRE` | 编译期 | 错误 | 静态可证的同锁重入 / `RwLock` 读→写升级 |
 | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | 编译期 | 结构化警告 | 嵌套加锁未走全序获取且未声明层级 |
 | `E0709_MASKED_LOCK_ESCAPE` | 编译期 | 错误 | 锁守卫 / 信号量许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |

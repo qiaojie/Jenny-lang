@@ -159,7 +159,7 @@ typedef struct JnGcHeapDomain {
 
 - **堆域私有与零原子开销**：`JnGcHeapDomain` 为单个 `ThreadPinned` OS 线程或单个 `SyncContext.StrandSerial` 逻辑串行域私有（纤程恢复时 `tls_gc_domain` 切换指向其专属域，见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。`rc++/--`、影子帧链操作、分配全部使用**普通非原子指令**；收集仅在当前域自身的分配安全点同步触发，无跨线程信号（无 Stop-The-World）。
 - **无条件 `!Send`（`E0704`）**：所有 `gc T`、`gc(weak) T` 与传递性包含它们的复合类型（无论字段只读还是可变）**一律无条件 `!Send`**。理由（R2-§2.1 修复版）：裸指针与弱表项索引均严格绑定所属私有域，跨线程发送即跨域 UAF；`rc` 的非原子增减也会踩穿线程私有不变量。跨线程传递的唯一合法路径：独占 `own heap T`、纯值 `T`、不可变原子 RC 的 `String`、`shared(mode) T` 同步句柄。
-- **模块级 `static` 分流**：全局 `static` 仅限编译期常量或 `shared(mode) T`（违者 `E0704`）；`@tls static` 变量在每个域首次访问时懒初始化该域专属实例（直接根与复合根注册在当前域；其引用照常计入 `rc`，域结束时析构，§12），并受 `E0706_TLS_BORROW_ACROSS_AWAIT` 静态保护（条款见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)）。
+- **模块级 `static` 分流**：全局 `static` 仅限编译期常量或 `shared(mode) T`（违者 `E0704`）；`@tls static` 变量在每个域首次访问时懒初始化该域专属实例（直接根与复合根注册在当前域；其引用照常计入 `rc`，域结束时析构，§12），在 `WorkStealing` 中访问由 `E0704`（`AccessDomainLocal`）拦截，在 `StrandSerial` 中随域迁移且绑定只读（原 `E0706_TLS_BORROW_ACROSS_AWAIT` 已按 F9 / G-04 退役，条款见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) §7.2）。
 
 ---
 
@@ -618,7 +618,7 @@ while __slot < gc_obj.table.__slot_cap() {
 | 5 | **跨堆所有权隔离（`E0208`）** | `own` 的操作数路径经过 `gc` 引用时，任何字段都不能单独移出（共享宿主的其他别名仍能看到它）；宿主独占时归 MVP `E0214`，两码按宿主是否共享划分、不会同时触发（2026-10-25 所有权细则提案 D2）；经 `gc` 路径对 `heap? U` 字段 `take()` 允许，属于写入，受 §8.6 访问检查（2026-10-26） | 合成析构与后备追踪拆边释放 `heap U` 时无 Double-Free |
 | 6 | **含 `gc` 的类型不得有用户钩子（`E0213` 重定，§11）+ `in_finalizer` 守卫** | 类型规则（定义处 + 实例化后）+ 运行期防重入 | 终结期运行的用户代码到达不了白对象；析构与清扫中的分配不触发收集 |
 | 7 | **托管对象禁创视图 + 槽位索引 `for` 脱糖（`E0215` 重写版）+ 访问独占** | §8：删移动条款，保留多别名绕过冻结条款；§8.6 经 `gc` 路径的借用登记访问、别名写入检查（2026-10-26） | 杜绝别名绕过冻结公理导致的视图悬垂与借用悬垂；遍历无需宿主函数错误通道 |
-| 8 | **显式存储（`E0216`）、无条件 `!Send` 与 `static` 分流（`E0704`/`E0706`）** | 签名显式区分 `T`/`heap T`/`gc T`/`gc(weak) T`；全局 `static` 限常量或 `shared(mode) T`；托管静态根强制 `@tls static` | 封死跨线程通道传递与全局 `static` 环境式跨域穿透 |
+| 8 | **显式存储（`E0216`）、无条件 `!Send` 与 `static` 分流（`E0704`）** | 签名显式区分 `T`/`heap T`/`gc T`/`gc(weak) T`；全局 `static` 限常量或 `shared(mode) T`；托管静态根强制 `@tls static` | 封死跨线程通道传递与全局 `static` 环境式跨域穿透 |
 
 ---
 

@@ -148,7 +148,7 @@
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |
 | `E0705` | `E0705_LOCK_ACROSS_AWAIT` | E | vnext | next/02 §8.1、§9 | 守卫跨 `.await`，或临界区闭包体内 `.await` |
-| `E0706` | `E0706_TLS_BORROW_ACROSS_AWAIT` | E | vnext | next/02 §7.2、§9 | 线程局部借用跨 `.await` |
+| `E0706` | — | E | 退役 | next/02 §7.2、§9 | 2026-10-29 F9 拍板、2026-11-22 G-04 落地退役：`ThreadLocal<T>` 仅经非 async 闭包访问且返回值禁视图（`E0709`），`@tls static` 在 `WorkStealing` 由 `E0704`（`AccessDomainLocal`）全拦、在 `StrandSerial` 随域迁移且绑定只读，借用跨 `.await` 不可达；码号不复用；最后全名入 §3 退役名 |
 | `E0707` | `E0707_REENTRANT_LOCK_ACQUIRE` | E | vnext | next/02 §8.1、§9 | 静态可证的同锁重入 / 读→写升级 |
 | `E0709` | `E0709_MASKED_LOCK_ESCAPE` | E | vnext | next/02 §8.2、§9 | 守卫 / 许可 / 临界区借用逃逸出 `mask [Lock]` 或临界区 |
 | `E0711` | `E0711_UNPROVEN_BOUNDS_CONTAINMENT` | E | 现行 | core/04 §5.3 | `uncheck` 围栏内访问未证明在界内 |
@@ -182,6 +182,7 @@
 | `E0713_MANAGED_IN_THREAD_LOCAL` | `E0713` | 退役 | 2026-10-26 改名 `E0713_DOMAIN_BOUND_IN_THREAD_LOCAL` |
 | `E0712_FRAME_VIEW_ACROSS_AWAIT` | `E0712` | 退役 | 2026-10-28 改名 `E0712_ADDRESS_REF_ACROSS_SUSPEND`，判定扩到一切地址引用（M-AX-09） |
 | `E0712_ADDRESS_REF_ACROSS_SUSPEND` | `E0712` | 退役 | 2026-10-30 内存简化 M-S1 随码退役（可搬移存储为空集） |
+| `E0706_TLS_BORROW_ACROSS_AWAIT` | `E0706` | 退役 | 2026-10-29 F9 拍板、2026-11-22 G-04 随码退役：由 `E0709`（非 async 访问闭包返回禁视图）与 `E0704`（`WorkStealing` 禁 `AccessDomainLocal`）完整覆盖，不可达 |
 | `E0905_TEST_LITERAL_OVERFITTING` | `E0905` | 退役 | 2026-10-30 S1.4 第三轮验收裁定随码退役：反硬编码审计移交 Code Review |
 | `E0509_SEMVER_BEHAVIORAL_REGRESSION` | `E0509` | 退役 | 2026-11-01 S1.5 随码退役：跨版本行为退化移交发布工具链审计 |
 | `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` | `E0514` | 退役 | 2026-10-31 S1.4b-2 随 `P-13` 改名为 `E0514_INVALID_PACKAGE_MANIFEST`（依赖包均须含 `[package]` 表，原“非根包禁写 `[package]`”废止） |
