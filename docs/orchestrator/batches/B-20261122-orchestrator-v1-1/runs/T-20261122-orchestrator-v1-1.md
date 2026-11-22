@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261122-orchestrator-v1-1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-orchestrator-v1-1
-- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：0c21d372
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：088fab1b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-11-22T03:01:08.135Z | IMPLEMENTING | PREFLIGHT | 实施完成 86172bf3 |
 | 2026-11-22T03:02:49.974Z | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1 |
 | 2026-11-22T03:10:20.995Z | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-22T03:16:46.234Z | IMPLEMENTING | PREFLIGHT | 实施完成 2abadb3a |
 
 ## 主控实测
 
