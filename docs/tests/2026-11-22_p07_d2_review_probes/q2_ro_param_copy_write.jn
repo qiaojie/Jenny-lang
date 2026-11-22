@@ -1,0 +1,5 @@
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] = 9
+  return 0
+}

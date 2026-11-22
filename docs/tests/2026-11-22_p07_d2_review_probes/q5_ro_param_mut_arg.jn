@@ -1,0 +1,7 @@
+fn g(mut xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+fn f(xs: []i64) -> i64 {
+  return g(mut xs)
+}

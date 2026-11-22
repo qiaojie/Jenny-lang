@@ -1,0 +1,14 @@
+fn k(xs: []i64) -> i64 {
+  var w: []i64 = xs
+  w[0] = 9
+  return 0
+}
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = k(v.as_slice())
+  return v[0]
+}
+test "readonly arg unchanged" {
+  assert(main() == 1)
+}
