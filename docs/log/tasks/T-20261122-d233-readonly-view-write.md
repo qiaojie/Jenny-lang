@@ -3,7 +3,7 @@
 - **Agent：** agy-code（第 0 步设计卡 + 编码实现）
 - **状态：** 🔎 自检通过，待独立验收
 - **来源：** [交接单](../../handoff/T-20261122-d233-readonly-view-write.md) · [编译器台账 `D233`](../../ledger/compiler.md) · [复核探针 `q1`～`q5`](../../tests/2026-11-22_p07_d2_review_probes/results.txt) · [P-07 附录 D.2 / F 探针 `p11`～`p17b`](../../tests/2026-11-22_p07_d2_arena_probes/results.txt) · [用户决策 Q1](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md)（`§拍板记录`，提交 `9205d4b3`）
-- **分支和起点：** `orch/T-20261122-d233-readonly-view-write`，基准 `origin/develop` `36e1a33a`（Q1 拍板提交 `9205d4b3`；实现提交 `a7fbf270`）
+- **分支和起点：** `orch/T-20261122-d233-readonly-view-write`，基准 `origin/develop` `36e1a33a`（Q1 拍板提交 `9205d4b3`；初版实现 `a7fbf270`；返工 1 实现 `bd899094`）
 
 ---
 
@@ -252,7 +252,7 @@
 4. **补充 4（FC-5 明确口径）**：
    - `placeWriteError`（`:2964-2967`、`:2973-2976`）在路径投影遇 `ty === null` 时**直接报 `E0106`（原因“类型推不出，无法确认是否经过只读视图，按保守只读拒绝”），不记 `skip(..., "capability")`**。无约束泛型 `T` 不支持字段/下标投影（若写投影在 `decl_check` 阶段已被类型检查拦下），不触发 FC-5；实测 `E34` 门禁 0 次 capability 跳过。
 5. **补充 5（引用 Q1 原文与闭合 `p11`–`p14`）**：
-   - 已在文首、§2 第 2 条标明 Q1 决策原文位置（[`T-20261122-d233-readonly-view-write_Q1.md`](../../orchestrator/batches/B-20261122-d233-readonly-view-write_Q1.md) §4 与 §拍板记录，提交 `9205d4b3`）；已在 §4.1 补齐 `p11`–`p14` 均为 `same` 并经实测验证。
+   - 已在文首、§2 第 2 条标明 Q1 决策原文位置（[`T-20261122-d233-readonly-view-write_Q1.md`](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md) §4 与 §拍板记录，提交 `9205d4b3`）；已在 §4.1 补齐 `p11`–`p14` 均为 `same` 并经实测验证。
 
 ---
 
@@ -300,3 +300,30 @@
 - 另案观察项（按 Q1 = A 边界不混入本单）：`as_slice(self)` 与 `var m2 = m` 派生的可写视图同源多视图别名独占缺口（`borrowRoots(e, "mut")` 不收集视图实参 `Origin` 根）；
 - `docs/tests/2026-11-05_r15_probes.cases` 中的 `NM1` / `NM5` / `NRb6` 原探针文件未改（由验收线维护），已在 `compiler/tools/probe_conform.ts` 按 `D114` 先例登记精确豁免（`got: "拒绝 E0106"`），待验收线核对后改期望并撤除对应 3 条豁免；
 - 本单未改规范卷、诊断码登记、文法、内建蓝图、`backend/js/` 与顶层 `tools/`，状态止于 **🔎 自检通过，待独立验收**。
+
+---
+
+## 7. 验收返工 1（提交 `bd899094`：修复 H10/H12/H14 同名遮蔽 + Q4 台账登记 `D234`/`D235`）
+
+独立验收（[`2026-11-22_d233_readonly_view_write_acceptance.md`](../../tests/2026-11-22_d233_readonly_view_write_acceptance.md)，提交 `ede395f7`）在维度 4 留出探针 `H10` / `H14` / `H12` 测出 1 个健全性缺陷（闭包形参与外层形参同名时，`in:` / `place:` 令牌不带身份导致 `lookupParam(name)` 命中闭包形参），用户 Q4 拍板选 A（“记录台账即可”，提交 `5421fbec`）。本轮返工同时**彻底根治该健全性缺陷**并将验收报告 §6 其余两项观察项记入台账：
+
+### 7.1 改动与修法性质
+
+| 改动文件 | 改动内容 | 修法性质 |
+| :--- | :--- | :--- |
+| `compiler/src/verify/ownership_checker.ts` | ① `paramBinding`（`:560`）、`originOfCore(host)`（`:1670`）、`placeRoots`（`:1878`）产出的 `in:` / `place:` 令牌统一附着 `@seq`（与 `local:<name>@<seq>` 同形）；② `tokInfo`（`:1910-1953`）解析可选 `@seq`，`tokRootForm`（`:1956-1961`）剥离 `!ro`、`@seq` 与 `:path` 保持 `FlowImpl` 与诊断输出不变；③ 新增唯一按身份查找入口 `lookupTokenBinding`（`:2787-2790`），替换 `checkOriginWritable`、`paramOutlivesSource`、`noteStmtHook` / `stmtHookBlocks`、`frozenHit`、`exclusiveHit`、`tokenHitsBinding`、`tokKey`、`ownHitsMutReserve` 中按裸名匹配形参的 9 处消费点（删除无用 `lookupBySeq`） | **根本解决**（0 临时补丁，`patch_census` 增量 0/0/0/0/0/0/0） |
+| `compiler/tests/spec_corpus/E0106/` | 新增 5 个单函数语料：`E0106-N48`（H10）、`E0106-N49`（H14）、`E0106-N50`（H11 改名对照）、`E0106-P12`（H12 正例断言调用方值）、`E0106-P13`（H13 改名对照断言调用方值） | 语料补齐 |
+| `docs/ledger/compiler.md` | `D233` 状态列末尾追加返工 1 状态；新增开放条目 `D234`（H05 `[][]T` / `Vec<[]T>` 路径中段只读口径待确认）与 `D235`（H20 跨包同名模块 `FlowImpl` 摘要建键串号） | 台账闭环（只追加） |
+
+### 7.2 返工 1 实测验证（提交 `bd899094` 导出副本）
+
+1. **G2 先红验证（改 `ownership_checker.ts` 前）**：`E0106-N48`（H10）0 诊断、`E0106-N49`（H14）0 诊断、`E0106-P12`（H12）误报 `E0106`；修复后 `N48` / `N49` / `N50` 全部报 `E0106`，`P12` / `P13` `jenny run` 断言全部通过。
+2. **验收留出探针全套复跑（`node docs/tests/2026-11-22_d233_acceptance_probes/run_probes.mjs .`）**：`H01`～`H21` 全部命中预期——`H10` 报 `E0106`（`l 的来源 xs 是只读形参`）、`H14` 报 `E0106`（`s 的来源 v 是只读形参`）、`H12` 0 诊断且 `run` 断言 `v[0] == 9` 通过，与改名对照 `H11` / `H13` 结论完全一致。
+3. **G4 提交态门禁（`git archive bd899094` 导出副本）**：
+   - `npm run typecheck`：0 错误；
+   - `node tools/regress.ts`：**40 / 40 项全部通过**（总耗时 105.6s；`E16` 1831 条 run **1776 / 1776** 通过；`E23` / `E24` 0 健全性缺陷；`E27` 1169 格 0 异常；`E28` 3229 格 0 异常；`E29` 856 格 0 异常；`E32` 3143 格全过；`E33` 1145 / 1145 含豁免 16；`E34` 1915 单元 0 capability 跳过；`E36` 6416 单元 0 冲突；`E37` 14 / 14 一致）；
+   - `node tools/regress.ts --catalog`：**309 / 309 一致**。
+4. **G4 模糊差分（`bd899094` 导出副本）**：`node tools/fuzz.ts --n 3000 --seed 20261122 --show 0`——种子 `1727`，变异体 2361（跳过 639），参考执行累计 591,487 步，R5b 不可达变多 **0**，**健全性缺陷 0（内存）/ 0（类型）**。
+5. **G4 补丁普查与 Cut 5 撤回变异（`bd899094` 导出副本）**：
+   - `patch_census.py`（`bd899094` vs `origin/develop`）：7 类增量全部为 **0 / 0 / 0 / 0 / 0 / 0 / 0**；
+   - **Cut 5**（将 `lookupTokenBinding` 对 `in:` / `place:` 退回按裸名 `lookupParam(inf.name)`）：`E0106-N48.jn` 翻转为 0 诊断（RED）、`E0106-N49.jn` 翻转为 0 诊断（RED）、`E0106-P12.jn` 翻转为误拒（RED）——**3 / 3 全部变红**。
