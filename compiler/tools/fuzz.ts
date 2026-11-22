@@ -179,14 +179,16 @@ function afterTerminator(st: readonly Stmt[], at: number): boolean {
   return st.slice(0, at).some((x) => terminates(x));
 }
 
+/** 单块内排在第一条终止语句之后的不可达语句数（决策 R5b）；`deadStmtCount` 与算子守卫共用此单一定义 */
+function deadStmtsIn(st: readonly Stmt[]): number {
+  const k = st.findIndex((x) => terminates(x));
+  return k >= 0 ? st.length - 1 - k : 0;
+}
+
 /** 各块里排在第一条终止语句之后的语句数之和（不可达语句，决策 R5b）；变异不得让它变大 */
 function deadStmtCount(ast: ModuleFile): number {
   let n = 0;
-  for (const b of collect(ast).blocks) {
-    const st = b.stmts as Stmt[];
-    const k = st.findIndex((x) => terminates(x));
-    if (k >= 0) n += st.length - 1 - k;
-  }
+  for (const b of collect(ast).blocks) n += deadStmtsIn(b.stmts as Stmt[]);
   return n;
 }
 
@@ -401,11 +403,11 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const i = Math.floor(rng() * (st.length - 1));
       const [x, y] = [st[i], st[i + 1]];
       if (x === undefined || y === undefined) return null;
-      // 交换后某条终止语句若不在块尾，其后的语句就成了不可达代码
+      // 交换不得让本块排在第一条终止语句之后的不可达语句数变大（R5b；与 deadStmtCount 共用 deadStmtsIn）
       const swapped = st.slice();
       swapped[i] = y;
       swapped[i + 1] = x;
-      if (swapped.some((z, k) => terminates(z) && k < swapped.length - 1) && !st.some((z, k) => terminates(z) && k < st.length - 1)) return null;
+      if (deadStmtsIn(swapped) > deadStmtsIn(st)) return null;
       st[i] = y;
       st[i + 1] = x;
       return "交换相邻语句";
