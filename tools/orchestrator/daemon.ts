@@ -287,11 +287,17 @@ export async function runWatchdog(o: {
         kind = "dead_pid";
         detail = "运行态标记为 running，但 PID " + rec.pid + " 已不在（可能 OOM 或被外部杀死）";
       } else {
-        const ageMs = nowMs - Date.parse(rec.heartbeat_at);
-        if (ageMs > staleSec * 1000) {
-          const mins = Math.round(ageMs / 60000);
+        const hbMs = Date.parse(rec.heartbeat_at);
+        if (Number.isNaN(hbMs)) {
           kind = "stale_heartbeat";
-          detail = "心跳停滞 " + mins + " 分钟（阈值 " + Math.round(staleSec / 60) + " 分钟，上次心跳 " + rec.heartbeat_at + "）";
+          detail = "心跳时间戳无效（无法解析：" + JSON.stringify(rec.heartbeat_at) + "）";
+        } else {
+          const ageMs = nowMs - hbMs;
+          if (ageMs > staleSec * 1000) {
+            const mins = Math.round(ageMs / 60000);
+            kind = "stale_heartbeat";
+            detail = "心跳停滞 " + mins + " 分钟（阈值 " + Math.round(staleSec / 60) + " 分钟，上次心跳 " + rec.heartbeat_at + "）";
+          }
         }
       }
     }

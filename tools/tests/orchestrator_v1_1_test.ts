@@ -123,6 +123,27 @@ async function case1(): Promise<void> {
   tracker.stop();
   const rStop = readRuntime(repo, "B-20261122-bg");
   expect("正常结束时 status 置为 stopped", rStop !== null && rStop.status === "stopped", JSON.stringify(rStop));
+
+  // 1d. 后台拉起前预检：不存在的批次直接返回 1，不拉起、不留运行态记录
+  const badSpawned: string[] = [];
+  const outBad: string[] = [];
+  const codeBad = await cli(["run", "B-20261122-nonexistent"], {
+    cwd: repo,
+    out: (s) => outBad.push(s),
+    spawnDaemon: (o) => { badSpawned.push(o.batchId); return { pid: 88888 }; },
+  });
+  expect("不存在的批次默认后台直接返回 1，不拉起也不留运行态记录",
+    codeBad === 1 && badSpawned.length === 0 && readRuntime(repo, "B-20261122-nonexistent") === null,
+    outBad.join("\n"));
+
+  // decide 任务不在 BLOCKED_HUMAN 时拉起前直接返回 1
+  const outDec: string[] = [];
+  const codeDec = await cli(["decide", "T-20261122-bg", "--choice", "A"], {
+    cwd: repo,
+    out: (s) => outDec.push(s),
+    spawnDaemon: (o) => { badSpawned.push(o.batchId); return { pid: 88889 }; },
+  });
+  expect("decide 任务不在 BLOCKED_HUMAN 时拉起前直接返回 1，不拉起后台", codeDec === 1 && badSpawned.length === 0, outDec.join("\n"));
 }
 
 // ---------------------------------------------------------------------------
@@ -173,6 +194,16 @@ async function case2(): Promise<void> {
   expect("crashed：未告警崩溃 → 返回 2 并发送 1 次 🔴 告警（含错误信息），二次巡检不重复发",
     wCrash1.exitCode === 2 && wCrash2.exitCode === 2 && notif.sent.length === 1 && cardText(notif.sent[0]!.payload).includes("TypeError: boom"),
     JSON.stringify({ wCrash1, wCrash2, sent: notif.sent.length }));
+
+  // 2e. heartbeat_at 非法时间串（Date.parse 得 NaN）：不得判健康，必须返回 2 并按 key 去重报警
+  writeRuntime(repo, mkRec({ batch_id: "B-20261122-w3", status: "stopped" }));
+  writeRuntime(repo, mkRec({ batch_id: "B-20261122-w4", pid: 44444, heartbeat_at: "not-a-valid-iso-time" }));
+  notif.sent.length = 0;
+  const wNan1 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => true });
+  const wNan2 = await runWatchdog({ root: repo, staleSec: 900, now: () => baseNow, notifier: notif, pidCheck: () => true });
+  expect("heartbeat_at 非法（NaN）：不得判健康，返回 2 并去重发送 1 次 🔴 告警",
+    wNan1.exitCode === 2 && wNan2.exitCode === 2 && notif.sent.length === 1 && cardText(notif.sent[0]!.payload).includes("心跳时间戳无效"),
+    JSON.stringify({ wNan1, wNan2, sent: notif.sent.length }));
 }
 
 // ---------------------------------------------------------------------------
@@ -449,7 +480,17 @@ async function case6(): Promise<void> {
     dones.length === 1 && cardText(dones[0]!.payload).includes("做了什么") && cardText(dones[0]!.payload).includes("耗时与消耗") && cardText(dones[0]!.payload).includes("`W<T>`"),
     dones[0] ? cardText(dones[0].payload) : "none");
 
-  // syncPlan 缺省新建 V1.1 骨架
+  // 断点续跑复用 worktree（prepareWorkspace 返回 reused: true）时不重复发送 🔵 开工卡（锁死 M6）
+  const notifierReuse = new MemoryNotifier();
+  const ctxReuse = createContext({ root: work, batchId: BID, runner, notifier: notifierReuse, worktreesRoot: wtRoot, opts: { now: () => new Date(clockMs), skipFetch: true, maxTransitions: 1 } });
+  ctxReuse.state.tasks[TID]!.state = "PREPARE";
+  ctxReuse.state.tasks[TID]!.branch = "orch/" + TID;
+  await runBatch(ctxReuse);
+  expect("断点续跑复用 worktree（reused: true）时开工卡发送数为 0（不重复发）",
+    notifierReuse.sent.filter((m) => m.kind === "start").length === 0,
+    JSON.stringify(notifierReuse.sent.map((m) => m.kind)));
+
+  // syncPlan 缺省新建 V1.1 骨架 + Agent 自由文本含锚点串时连续 4 轮同步长度稳定
   const emptyDir = join(tmp, "c6_fresh");
   mkdirSync(emptyDir, { recursive: true });
   syncPlan({ root: emptyDir, spec: ctx.spec, state: ctx.state, baseRef: "origin/develop", current: null });
@@ -457,6 +498,23 @@ async function case6(): Promise<void> {
   expect("新建缺省 plan.md 采用两段式骨架（附 1 / 附 2 / 附 3 齐全）",
     freshPlan.includes("### 附 1.") && freshPlan.includes("<!-- ORCH:BEGIN:human_log -->") && freshPlan.includes("<!-- ORCH:BEGIN:human_summary -->"),
     freshPlan.slice(0, 800));
+
+  const injState = structuredClone(ctx.state);
+  injState.tasks[TID]!.stepLogs = [{
+    at: "2026-11-22T10:10:00.000Z", stage: "IMPLEMENTING", title: "锚点注入测试", actor: "agy-code",
+    agentMs: 1000, testMs: 0,
+    humanNote: "说明里提到了 <!-- ORCH:END:human_log --> 与 <!-- ORCH:BEGIN:human_summary --> 锚点串。",
+    links: [],
+  }];
+  injState.tasks[TID]!.unexpected = ["附带 <!-- ORCH:END:human_summary --> 文本"];
+  const lens: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    syncPlan({ root: emptyDir, spec: ctx.spec, state: injState, baseRef: "origin/develop", current: null });
+    lens.push(get(emptyDir, "docs/orchestrator/batches/" + BID + "/plan.md").length);
+  }
+  expect("人话含 END:human_log 与 BEGIN:human_summary 锚点串，连续同步 4 轮 plan.md 长度稳定",
+    lens.every((l) => l === lens[0]),
+    "lengths=" + lens.join(" -> "));
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +531,13 @@ function case7(): void {
   expect("sanitizeLarkMd 不重复包裹已在反引号内的代码跨度",
     s2.includes("`Vec<i64>`") && !s2.includes("``Vec<i64>``") && s2.includes("`Map<K, V>`"),
     s2);
+
+  const sNested = sanitizeLarkMd("嵌套泛型 W<W<T>>、Vec<Option<T>>、A<B<C<D>>> 均整体包裹，比较 a < b && c > d 不误包。");
+  const outsideCode = (txt: string): string => txt.split(/(\x60[^\x60]*\x60)/g).filter((_, i) => i % 2 === 0).join("");
+  expect("sanitizeLarkMd 覆盖嵌套泛型（W<W<T>> / Vec<Option<T>> / A<B<C<D>>>）整段包裹，无外层裸尖括号",
+    sNested.includes("`W<W<T>>`") && sNested.includes("`Vec<Option<T>>`") && sNested.includes("`A<B<C<D>>>`") &&
+    !outsideCode(sNested).includes("W<") && !outsideCode(sNested).includes("Vec<") && sNested.includes("a < b && c > d"),
+    sNested);
 
   const doneClean = renderDoneCard({
     taskId: "T-20261122-x", title: "测试单", whatDone: "修好了 W<T> 推导。", regress: "40/40",

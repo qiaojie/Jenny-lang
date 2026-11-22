@@ -124,7 +124,12 @@ export const ANCHORS = ["tasks", "checklist", "issues_index", "decisions_index",
 const begin = (n: string): string => "<!-- ORCH:BEGIN:" + n + " -->";
 const end = (n: string): string => "<!-- ORCH:END:" + n + " -->";
 
-/** 替换（或在对应小节 / 文末插入）一个锚点区块；锚点外的内容原样保留 */
+/** 中和写入锚点区块的自由文本里的 HTML 注释标记，防止正文含 <!-- ORCH:END:... --> 破坏锚点定位 */
+export function neutralizeAnchors(text: string): string {
+  return text.replace(/<!--/g, "&lt;!--").replace(/-->/g, "--&gt;");
+}
+
+/** 替换（或在对应小节 / 文末插入）一个锚点区块；按整行锚点定位，锚点外的内容原样保留 */
 export function upsertAnchor(
   text: string,
   name: string,
@@ -134,10 +139,14 @@ export function upsertAnchor(
   const b = begin(name);
   const e = end(name);
   const block = b + "\n" + content.replace(/\s+$/, "") + "\n" + e;
-  const bi = text.indexOf(b);
-  const ei = text.indexOf(e);
-  if (bi >= 0 && ei > bi) return text.slice(0, bi) + block + text.slice(ei + e.length);
   const lines = text.split("\n");
+  const bi = lines.findIndex((l) => l.trim() === b);
+  if (bi >= 0) {
+    const ei = lines.findIndex((l, i) => i > bi && l.trim() === e);
+    if (ei > bi) {
+      return [...lines.slice(0, bi), block, ...lines.slice(ei + 1)].join("\n");
+    }
+  }
   if (section.num !== undefined) {
     const hi = lines.findIndex((l) => new RegExp("^##\\s+" + section.num + "[.\\s、]").test(l));
     if (hi >= 0) {
@@ -362,8 +371,8 @@ export function parseDecisionDoc(md: string): ParsedDecisionDoc {
 
 function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string[] {
   const L: string[] = [];
-  L.push("#### 步骤 " + idx + "：" + entry.title + "（" + entry.at.slice(0, 19).replace("T", " ") + " UTC）", "");
-  L.push("- **做了什么**：" + entry.humanNote.replace(/\n+/g, " ").trim());
+  L.push("#### 步骤 " + idx + "：" + neutralizeAnchors(entry.title) + "（" + entry.at.slice(0, 19).replace("T", " ") + " UTC）", "");
+  L.push("- **做了什么**：" + neutralizeAnchors(entry.humanNote.replace(/\n+/g, " ").trim()));
   const cfg = [entry.actor, entry.model !== undefined ? entry.model + (entry.effort !== undefined ? " / " + entry.effort : "") : undefined].filter((x): x is string => x !== undefined && x !== "").join("（") + (entry.model !== undefined ? "）" : "");
   const timing = "Agent 耗时 " + formatDurationMs(entry.agentMs) + " · 测试耗时 " + formatDurationMs(entry.testMs);
   const usage = formatUsageBrief(entry.usageDelta, entry.costUsdDelta, entry.turns);
@@ -423,7 +432,7 @@ function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
       L.push("- **需你留意的事（共 " + ts.unexpected.length + " 项）**：");
       const seen = new Set<string>();
       for (const u of ts.unexpected) {
-        const clean = u.trim();
+        const clean = neutralizeAnchors(u.trim());
         if (clean === "" || seen.has(clean)) continue;
         seen.add(clean);
         L.push("  - " + clean.replace(/\n/g, " "));

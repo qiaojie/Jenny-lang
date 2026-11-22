@@ -90,21 +90,60 @@ export function fitText(text: string, max: number, docPath: string, line: number
   return kept.join("\n") + "\n……（超长，已截断；全文见 " + docPath + " 第 " + line + " 行起）";
 }
 
+const LARK_TAG_RE = /^<\/?(?:at|font|text_tag)\b[^>]*>/i;
+const IDENT_PREFIX_RE = /[A-Za-z0-9_.:]/;
+
+function wrapGenericsOutsideCode(seg: string): string {
+  let out = "";
+  let i = 0;
+  while (i < seg.length) {
+    if (seg[i] !== "<") { out += seg[i]!; i++; continue; }
+    // 保留飞书自带的 <at> / <font> / <text_tag> 标签
+    const tagMatch = LARK_TAG_RE.exec(seg.slice(i));
+    if (tagMatch !== null) { out += tagMatch[0]; i += tagMatch[0].length; continue; }
+    // 比较运算符（< 后紧跟空格、= 或换行）不当泛型
+    const nextCh = seg[i + 1];
+    if (nextCh === undefined || nextCh === " " || nextCh === "\t" || nextCh === "\n" || nextCh === "=") {
+      out += "<"; i++; continue;
+    }
+    // 按尖括号深度扫描，找到与当前 < 配对的最外层 >（支持任意层嵌套，如 Vec<Option<T>>、A<B<C<D>>>）
+    let depth = 0;
+    let j = i;
+    let matchedEnd = -1;
+    while (j < seg.length) {
+      const ch = seg[j]!;
+      if (ch === "\n" || ch === "`") break;
+      if (ch === "<") depth++;
+      else if (ch === ">") {
+        depth--;
+        if (depth === 0) { matchedEnd = j; break; }
+      }
+      j++;
+    }
+    if (matchedEnd < 0 || seg[matchedEnd - 1] === " " || seg[matchedEnd - 1] === "\t") {
+      out += "<"; i++; continue;
+    }
+    // 回溯紧贴 < 左侧的标识符 / 路径前缀（如 Vec、W、impl、a.W），整段作为一个行内代码跨度包裹
+    let prefixStart = out.length;
+    while (prefixStart > 0 && IDENT_PREFIX_RE.test(out[prefixStart - 1]!)) prefixStart--;
+    const prefix = out.slice(prefixStart);
+    out = out.slice(0, prefixStart) + "`" + prefix + seg.slice(i, matchedEnd + 1) + "`";
+    i = matchedEnd + 1;
+  }
+  return out;
+}
+
 /**
  * 清洗 lark_md 文本：
- *   1) 对不在反引号代码跨度内的 <...> 尖括号内容（如 W<T>、impl<U: A | B>、W<a.A>）自动用行内反引号包裹，
- *      防止飞书客户端把泛型尖括号当 HTML 标签吞掉；
+ *   1) 对不在反引号代码跨度内的 <...> 泛型尖括号（含任意层嵌套，如 W<T>、Vec<Option<T>>、W<W<T>>、A<B<C<D>>>、
+ *      impl<U: A | B>、W<a.A>）整段用行内反引号包裹，防止飞书客户端把泛型尖括号当 HTML 标签吞掉；
  *   2) 清理末尾或句间多余重复标点（。。 → 。、；。 → 。）。
  */
 export function sanitizeLarkMd(text: string): string {
   const parts = text.split(/(\x60[^\x60]*\x60)/g);
   const out = parts.map((p, i) => {
     if (i % 2 === 1) return p; // 已在行内反引号内，原样保留
-    return p
-      .replace(/([A-Za-z0-9_.:]*<[^<>\n\x60]+>)/g, (m) => {
-        if (/^<\/?(?:at|font|text_tag)\b/i.test(m)) return m;
-        return "`" + m + "`";
-      })
+    return wrapGenericsOutsideCode(p)
       .replace(/。{2,}/g, "。")
       .replace(/[;；]\s*。/g, "。");
   });

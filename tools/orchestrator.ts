@@ -36,10 +36,10 @@ import { LarkNotifier } from "./orchestrator/notifier_lark.ts";
 import { redact } from "./orchestrator/redact.ts";
 import { LocalRunner } from "./orchestrator/runner_local.ts";
 import {
-  abortTask, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
+  abortTask, applyDecision, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
   type OrchOptions,
 } from "./orchestrator/state_machine.ts";
-import { batchDir, validateBatchDir } from "./orchestrator/store.ts";
+import { Store, batchDir, loadBatch, validateBatchDir } from "./orchestrator/store.ts";
 import type { Notifier, WorkerRunner } from "./orchestrator/types.ts";
 
 export interface CliDeps {
@@ -172,6 +172,32 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
   const injectedExec = deps.runner !== undefined || deps.notifier !== undefined;
   const shouldDaemonize = wantsRun && flags.get("--fg") !== true && (deps.spawnDaemon !== undefined || !injectedExec);
   if (shouldDaemonize) {
+    // 后台拉起前先做轻量静态校验，避免不存在的批次或非法决策选项打印“已启动”并留下 stopped 运行态污染
+    const loaded = loadBatch(root, batchId);
+    if (loaded.spec === undefined) {
+      out("批次清单无效：\n  " + loaded.errors.join("\n  "));
+      return 1;
+    }
+    if (cmd === "decide") {
+      const taskId = pos[0];
+      const choice = flags.get("--choice");
+      if (taskId === undefined) { out("decide 需要 <task-id>\n" + USAGE); return 1; }
+      if (typeof choice !== "string") { out("decide 需要 --choice <A|B|...>"); return 1; }
+      const st = new Store(root, batchId).load();
+      if (st === null) { out("任务 " + taskId + " 尚未运行，不在 BLOCKED_HUMAN，没有待决策的决策单"); return 1; }
+      const note = flags.get("--note");
+      const check = applyDecision(st, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, new Date().toISOString());
+      if (check.error !== undefined) { out(check.error); return 1; }
+    } else if (cmd === "retry") {
+      const taskId = pos[0];
+      if (taskId === undefined) { out("retry 需要 <task-id>\n" + USAGE); return 1; }
+      const st = new Store(root, batchId).load();
+      const t = st?.tasks[taskId];
+      if (t === undefined || t.state !== "BLOCKED_HUMAN" || t.block === null) {
+        out("任务 " + taskId + " 当前是 " + (t?.state ?? "PENDING") + "，不在 BLOCKED_HUMAN；直接 run 即可从当前状态续跑");
+        return 1;
+      }
+    }
     const active = isBatchRunning(root, batchId);
     if (active !== null) {
       out("批次 " + batchId + " 已在运行中（PID " + active.pid + "，阶段 " + (active.stage ?? "—") + "，日志 " + active.log_path + "），拒绝双开。");
@@ -191,9 +217,7 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
 
   const runner = deps.runner ?? new LocalRunner({ repoRoot: root });
   const notifier = defaultNotifier();
-  const tracker = wantsRun
-    ? startRuntimeTracker({ root, batchId, logPath: daemonLogRel(batchId), ...(deps.opts?.now === undefined ? {} : { now: deps.opts.now }) })
-    : null;
+  let tracker: ReturnType<typeof startRuntimeTracker> | null = null;
 
   let ctx;
   try {
@@ -201,18 +225,20 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
       root, batchId, runner, notifier,
       opts: {
         log: (s) => out(s),
-        ...(tracker === null ? {} : { onStageChange: (tid, st) => tracker.update(tid, st) }),
+        onStageChange: (tid, st) => tracker?.update(tid, st),
         ...(deps.opts ?? {}),
       },
     });
   } catch (e) {
-    tracker?.stop();
     out(String((e as Error).message));
     return 1;
   }
 
-  if (tracker !== null && (deps.installCrashHandlers === true || !injectedExec)) {
-    tracker.installCrashHandlers({ notifier, agentId: ctx.spec.defaults.impl_agent_id });
+  if (wantsRun) {
+    tracker = startRuntimeTracker({ root, batchId, logPath: daemonLogRel(batchId), ...(deps.opts?.now === undefined ? {} : { now: deps.opts.now }) });
+    if (deps.installCrashHandlers === true || !injectedExec) {
+      tracker.installCrashHandlers({ notifier, agentId: ctx.spec.defaults.impl_agent_id });
+    }
   }
 
   try {
