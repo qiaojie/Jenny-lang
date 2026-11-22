@@ -1,9 +1,9 @@
 # T-20261122-d233-readonly-view-write：修复只读视图经转存或结构体转手后可写（台账 `D233`）
 
-- **Agent：** agy-code（第 0 步设计卡）
-- **状态：** 🔎 第 0 步定稿（用户决策 Q1 已拍板选 A），待验收线核对
-- **来源：** [交接单](../../handoff/T-20261122-d233-readonly-view-write.md) · [编译器台账 `D233`](../../ledger/compiler.md) · [复核探针 `q1`～`q5`](../../tests/2026-11-22_p07_d2_review_probes/results.txt) · [P-07 附录 D.2 / F 探针 `p11`～`p17b`](../../tests/2026-11-22_p07_d2_arena_probes/results.txt)
-- **分支和起点：** `orch/T-20261122-d233-readonly-view-write`，基准 `HEAD` `af23f26e`（对照 `origin/develop` `36e1a33a`；Q1 拍板提交 `9205d4b3`）
+- **Agent：** agy-code（第 0 步设计卡 + 编码实现）
+- **状态：** 🔎 自检通过，待独立验收
+- **来源：** [交接单](../../handoff/T-20261122-d233-readonly-view-write.md) · [编译器台账 `D233`](../../ledger/compiler.md) · [复核探针 `q1`～`q5`](../../tests/2026-11-22_p07_d2_review_probes/results.txt) · [P-07 附录 D.2 / F 探针 `p11`～`p17b`](../../tests/2026-11-22_p07_d2_arena_probes/results.txt) · [用户决策 Q1](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md)（`§拍板记录`，提交 `9205d4b3`）
+- **分支和起点：** `orch/T-20261122-d233-readonly-view-write`，基准 `origin/develop` `36e1a33a`（Q1 拍板提交 `9205d4b3`；实现提交 `a7fbf270`）
 
 ---
 
@@ -63,7 +63,7 @@
 1. **复合值中的视图字段一律只读（已拍板：P-07 §3.3.6 `S4` 选项 a，2026-11-22）**：
    - 复合值（结构体、元组、定长数组、可空值）中的视图字段/元素一律按 `core/02 §3.5` 第 276 行“视图路径默认只读”处理，不论视图来源是否可写，经视图字段写入元素（`w.s[0] = 9`、`w.s[0].f = 9`、`w.s[0].mut_m()`、`tup.0[0] = 9`、`arr[0][0] = 9`、`h.get_mut()?.s[0] = 9`）、将视图字段作 `mut` 交出（`g(mut w.s)`、`w.s.mut_m()`、`val d: mut dyn T = w.s`、`g(mut arr[0])`、`g(mut tup.0)`），以及把复合值视图字段取出转存到顶层 `var` 绑定后再写（`var l = w.s; l[0] = 9`，FC-7），一律报 `E0106_READONLY_PARAM_MUTATION`。
    - 修改复合值的非视图字段照常允许；对 `var`/`mut` 视图绑定整体重绑（`l = other_slice`，如 `E0711-N6`、`E0202-N10`、`E0202-N16`、`E0203-N6`）或对 `var`/`mut` 复合值的视图字段/数组元素槽本身整体覆写（`h.s = s`、`arr[0] = s`，见 `core/03 §3.3a` 第 177 行正例）改的是 16B 描述符槽而非写底层数据，照常允许（并按 `absorbAssign` 并入新源 `Origin`）。
-2. **顶层视图绑定的可写条件（已拍板：用户决策 Q1 选 A，提交 `9205d4b3`）**：
+2. **顶层视图绑定的可写条件（已拍板：用户决策 Q1 选 A，原文见 [`docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md`](../../orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q1.md) §4 与 §拍板记录，提交 `9205d4b3`）**：
    - 经顶层视图绑定（不经复合值视图字段）写入元素/元素字段/调元素 `mut self` 方法，或将顶层视图绑定作 `mut` 实参、`mut self` 接收者、`mut dyn` 擦除、`mut` 闭包捕获，合法当且仅当：
      1. 当前绑定自身可写（`var` 局部、`mut` 裸视图形参，或 `mut`/`own` 非视图拥有根经 `as_slice()` / 子切片派生）；
      2. 视图的 `Origin` 非空，且 `Origin` 中的**每一个**来源令牌均指向可写根（`var` 局部、`mut` 裸视图形参、`mut`/`own` 非视图形参、`var`/`mut`/`own` 写 guard `borrow(mut) T`、或 `new stack` 帧栈根 `local:<stack>@seq`），且不带复合视图字段只读标记 `!ro`；
@@ -138,7 +138,7 @@
 | **FC-2** | 空 `Origin` 视图禁写 | 对顶层视图绑定写元素或 `mut` 交出时 `b.origin.size === 0` | 返回不可写，报 `E0106` |
 | **FC-3** | 作用域外/无法解析的令牌根禁写 | `tokInfo(t)` 返回 `null`，或按 `name`/`seq` 查不到对应绑定 | 返回不可写，报 `E0106` |
 | **FC-4** | 非可写令牌种类一律禁写 | 令牌为 `static`、`temp`、`env`、`ext`、`unknown` 或任意未列举种类 | 返回不可写，报 `E0106` |
-| **FC-5** | 路径中间段类型缺失禁滑过 | 逐段扫描路径时某中间前缀类型 `ty === null` 且后续仍有投影段 | 不得静默放行，记录 `skip("E0106-path", "capability", ...)` 并按保守只读报 `E0106`（由 E34 守住零 capability skip） |
+| **FC-5** | 路径中间段类型缺失禁滑过 | 逐段扫描路径时某中间前缀类型 `ty === null` 且后续仍有投影段 | 直接报 `E0106`（原因“路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝”），**不记 `skip(..., "capability")`**（守住 E34 零 capability 跳过） |
 | **FC-6** | `PlaceCall` 后置路径禁穿透视图字段 | `h.get_mut()?.s[0] = 9`（`st.placeCall !== undefined`） | 检查 `placeCall.afterPath`，穿过视图字段/元素或只读 guard 即报 `E0106` |
 | **FC-7** | 视图字段转存禁洗白（S4(a) 闭合） | `fn g(mut w: W) { var l = w.s; l[0] = 9 }`、`var w = W { s: v.as_slice() }; var l = w.s; l[0] = 9`、`var l = get_s(mut w); l[0] = 9`、`arr[0]` / `tup.0` / `[]? T` 解包转存 | 复合值内视图令牌带 `!ro` 且非裸切片 `in:` 形参禁授写权限，转存后写元素或 `g(mut l)` 仍报 `E0106` |
 | **FC-8** | 全部写/`mut` 消费点收敛单一入口 | `checkAssign`、`@operator("[]=")`、`checkArg`、`checkReceiver`、`mut dyn`、`mut` 捕获 | 全部经唯一入口 `checkPlaceWritable` / `placeWriteError`，删除分散的旧 `placeMutable` |
@@ -171,7 +171,7 @@
 - **`compiler/tests/spec_corpus/`**：`E0106-P3.jn`、`E0106-N4.jn`（`var v: Vec<i64>; var s = v.as_slice(); val d: mut dyn Tm = s`）及重绑类 `E0202-N9/N10/N16`、`E0203-N6`、`E0711-N6`、`E0339-N120` 在 Q1 = A 下均不变 → **0 影响**。
 - **`compiler/tests/runtime/exec_tests.ts`**：第 939–942 行走 `compile()` 不经所有权检查器 → **0 影响**。
 - **`docs/tests/2026-11-22_p07_d2_review_probes/`（5 文件）**：`q2`、`q3`、`q4` 由 0 诊断变为报 `E0106`（`expected_new_reject`）；`q1`、`q5` 保持同位置报 `E0106`（`same`）。
-- **`docs/tests/2026-11-22_p07_d2_arena_probes/`（10 文件）**：`p15`、`p16`、`p17`（均含只读形参 `m: []Node` 暴露 D233）由 0 诊断变为报 `E0106`（`expected_new_reject`）；`p15b`、`p16b`、`p17b`（可写源 `mut m: []Node`）在 Q1 = A 下保持 0 诊断（`same`）。
+- **`docs/tests/2026-11-22_p07_d2_arena_probes/`（10 文件）**：`p15`、`p16`、`p17`（均含只读形参 `m: []Node` 暴露 D233）由 0 诊断变为报 `E0106`（`expected_new_reject`）；`p15b`、`p16b`、`p17b`（可写源 `mut m: []Node`）在 Q1 = A 下保持 0 诊断（`same`）；同目录其余 4 个探针 **`p11_whole_slice_mut.jn`（`E0202`）、`p12_local_get_mut_narrow.jn`（`E0106`）、`p13_diff_index_ok.jn`（`E0106`）、`p14_same_index_conflict.jn`（`E0106`）均预期为 `same`**（`p11` 的 `var xs = v.as_slice(); whole(mut xs, mut v[2])` 在 Q1 = A 下 `mut xs` 合法，仍按原冻结冲突报 `E0202`）。
 
 ### 4.2 影响面预测清单（已按 Q1 = A 定稿）
 
@@ -192,18 +192,111 @@
 
 ---
 
-## 5. 提交、验证与交接
+## 5. 编码实现与第 0 步补充核对落地（提交 `a7fbf270`）
 
-### 提交
-- `0a1c6bbd`：`docs(tasks)` 第 0 步初稿与顶层视图可写性请示（触发 Q1）；
+### 5.1 做了什么与修法性质
+
+| 改动文件 | 改动内容 | 修法性质 | 临时补丁登记 |
+| :--- | :--- | :--- | :--- |
+| `compiler/src/verify/ownership_checker.ts` | 建立唯一位置可写判定入口 `placeWriteError`（`:2866-2989`）/ `checkPlaceWritable`（`:2991-3002`）与 `checkOriginWritable`（`:2815-2859`），收口 5 处写/`mut` 消费点并删除旧 `placeMutable`；支持 `!ro` 复合值视图宿主只读标记（按静态类型附着，全令牌消费点统一经 `tokInfo`/`tokRootForm`/`stripRo` 剥离）；更新 `FIX[E0106]` | **根本解决** | 无（`patch_census` 0/0/0/0/0/0/0） |
+| `compiler/src/verify/borrow_cfg/ir.ts`、`build.ts` | `BcStmt.assign.placeCall` 新增只读字段 `afterPath`（`ir.ts:166`，唯一构造点 `build.ts:851-895` 填充）支持 `h.get_mut()?.s[0] = v` 视图字段检查（FC-6） | **根本解决** | 无 |
+| `compiler/tests/spec_corpus/E0106/`、`E0203/` | 新增 19 个语料单元：`E0106-N34`～`N46`、`E0106-N47/`（五维反例包）、`E0106-P8`～`P10`、`E0106-P11/`（五维正例运行断言包）、`E0203-N26`（`curImpl.dests` 剥离 `!ro` 回归护栏） | 语料补齐 | 无 |
+| `compiler/tools/soundness_matrix.ts` | `E27` 视图逃逸矩阵 `mut_param` 去向当 `vt === "[]u8"` 时形参改为 `mut p: []u8`（`:216-220`）：原夹具用只读 `p: []u8` 初始化 `var d = p; setv(mut d, e)` 违反 D233，修改后使 `E27` 聚焦测试视图逃逸（`E0203`/`E0207`）而非被 `E0106` 误伤 | 测试夹具同步 | 无 |
+| `compiler/tools/probe_conform.ts` | 沿 `D114`（提交 `51055e56`）先例，不改验收线维护的 `docs/tests/2026-11-05_r15_probes.cases`，在 `FILES`（`:48`）为 3 条受 D233 / S4(a) 影响的旧探针登记精确豁免（`got: "拒绝 E0106"`）：`NM1`（`bk(mut h.s)` 结构体视图字段作 `mut`）、`NM5`（`fn bk2(s: []i64) { var t = s; bk(mut t) }` 只读形参转存作 `mut`）、`NRb6`（`val s: []i64 = ...; var d: dyn Tq = s; g(mut d, s)` 只读 `val` 擦除作 `mut`）；待验收线更新原文件期望后撤除 | 回归期望豁免（沿 D114 先例） | 无 |
+| `docs/ledger/compiler.md` | `D233` 状态列末尾只追加 ` → **已修，待独立验收**`（第 254 行） | 台账闭环 | 无 |
+
+> **关键设计细节（实现期修正）：**
+> 1. **可变裸视图判定 `isMutableViewTy`（`:2803-2807`）**：仅包含 `[]T`、`dyn`、`mutdyn`，排除不可变字节视图 `str`（`str` 无元素写语法，`mut d: str` 仅重绑 16B 描述符，保住 `E27` `str_lit/*/mut_param` 22 格）；在 `checkOriginWritable` 的 `in:` 分支允许 `mut d: dyn Tm` 与 `d: mut dyn Tm`（`src.mutable` 已先行拦住只读 `d: dyn Tm`，`src.mode === "own"` 拦住 `own d: dyn Tm`）。
+> 2. **复合值 `ToDyn` 擦除（`erasedOrigin:362-372`、`originOf:1655`）**：当 `var r: Rc = Rc { s: a.as_slice(), n: 0 }` 擦除为 `dyn Tm` / `mut dyn Tm` 时，`dyn` 指向的是复合宿主 `r` 本身（可写性由 `PlaceRoot(r)` 决定），`r` 内部视图字段的 `Origin` 仅用于逃逸与冻结跟踪；剥离内层视图字段的 `!ro` 避免把 `d.inc()`（改非视图字段 `r.n`，见 `r14/K5`、`K24`、`r15/NM9`）误拒，同时 `Rc` 的 `impl` 内写 `self.s[0]` 仍由 S4(a) 拦截，直接擦除视图字段 `h.s`（`tyOf(h.s) = []i64`，非复合宿主）则保留 `!ro` 并继续拒绝。
+> 3. **可空未窄化左值不叠报**：移除 `placeWriteError` 中重复的 `b.ty.kind === "nullable"` 分支（`E0345-N25` 只期望 `E0345`）；可空视图解包/模式绑定已由 `isCompositeViewHolder(([]T)?) === true` 附着 `!ro` 守住（`E0106-N42` 实测覆盖）。
+
+### 5.2 失败关闭防线落点核对（FC-1～FC-9，`a7fbf270`）
+
+| 编号 | 防线 | 精确落点（`文件:行号`） |
+| :--- | :--- | :--- |
+| **FC-1** | 未知根绑定禁写（`lookup === null` 失败关闭） | `ownership_checker.ts:2934-2936`（`placeWriteError`） |
+| **FC-2** | 空 `Origin` 顶层视图禁写 | `ownership_checker.ts:2816-2818`（`checkOriginWritable`） |
+| **FC-3** | 作用域外/不可解析令牌根禁写 | `ownership_checker.ts:2820-2823`、`2830-2832`（`checkOriginWritable`） |
+| **FC-4** | 非可写令牌种类（`static`/`temp`/`env`/`ext`/`unknown` 等）禁写 | `ownership_checker.ts:2820-2823`、`2856`（`checkOriginWritable`） |
+| **FC-5** | 路径中间段类型缺失禁滑过（直接报 `E0106`，不记 `capability` skip） | `ownership_checker.ts:2964-2967`、`2973-2976`（`placeWriteError`） |
+| **FC-6** | `PlaceCall` 后置路径禁穿透视图字段 / 只读 guard | `borrow_cfg/ir.ts:166`、`build.ts:851-895`、`ownership_checker.ts:1179`、`2872-2889` |
+| **FC-7** | 复合值视图字段转存禁洗白（按静态类型附 `!ro` + `in:` 兜底） | `ownership_checker.ts:560`、`1071-1072`、`1126-1127`、`1480-1481`、`1655-1658`、`1670`、`1706-1710`、`1742`、`1752`、`2824-2826`、`2847-2849` |
+| **FC-8** | 全部写/`mut` 消费点收敛唯一入口 `checkPlaceWritable` | `checkAssign:1179,1246`、`checkArg:3076`、`checkReceiver:3423`（含 `@operator("[]=")` `:1195`）、`mut dyn:3581`、`mut` 捕获 `:3683` |
+| **FC-9** | `own xs: []T` 裸视图形参禁越权写 | `ownership_checker.ts:2850-2852`（`checkOriginWritable`） |
+
+### 5.3 第 0 步核对补充（5 项）逐条闭环
+
+1. **补充 1（按目标/表达式静态类型附 `!ro`）**：
+   - 落地处：`paramBinding:560`、`checkBind` 借用分支 `:1071-1072`、普通分支 `:1126-1127`、`absorbDest:1480-1481`、`originOf:1655-1658`（覆盖调用返回值 `mk(v.as_slice())` 与泛型实例化 `Pair<[]i64>`）及宿主/字段/数组下标分支 `:1670,1706-1710,1742,1752`。
+   - 语料覆盖：`E0106-N42.jn`（`mk → get_s`、`put → get_s`、可空视图 `[]? i64` 解包）与 `E0106-N43.jn`（泛型 `Pair<T>` + `first<T>` 实例化为 `[]i64`，含具名绑定与内联构造）。
+2. **补充 2（全部字符串令牌消费点逐行核对 + `flow_summary.ts` + 撤回变异）**：
+
+| 原行号（`99e83545`） | 新行号（`a7fbf270`） | 所在函数 | 处理方式 |
+| :--- | :--- | :--- | :--- |
+| `1113` | `1129-1130` | `checkBind` | `origin.has("temp")` / `via.has("temp")` 改为经 `stripRo(t) === "temp"` 比对 |
+| `1442` | `1450-1454` | `absorbDest` | `bad` 过滤与诊断输出统一经 `tokRootForm(t)` / `stripRo(t)` 剥离 `!ro` |
+| `1449` | `1459-1461` | `absorbDest` | 写入 `curImpl.dests` 前先 `r = this.tokRootForm(t)` 再按 `r` 过滤并 `d.add(r)`，确保 `curImpl.dests` 不含 `!ro` |
+| `1454` | `1465` | `absorbDest` | `org.has("temp")` 改为 `[...org].some((t) => this.stripRo(t) === "temp")` |
+| `1462` | `1473` | `absorbDest` | `!t.startsWith("local:")` 改为经 `inf = this.tokInfo(t)` 判 `inf === null \|\| inf.kind !== "local"` |
+| `1586` | `1598-1604` | `checkRetView` | 已走 `tokRootForm(t)`；`unknown` 检测与诊断展示同走 `stripRo(t)` |
+| `1596` | `1608-1610` | `checkRetView` | 写入 `curImpl.ret` 前先 `r = this.tokRootForm(t)` 再过滤并 `curImpl.ret.add(r)`，确保 `curImpl.ret` 不含 `!ro` |
+| `2434-2435` | `2495-2496` | `callApply.mapTok` | 仅接收字面量联合类型 `"in" \| "place" \| "env" \| "static"`（来自 `applyTok` / `FlowContract`），永不出现原始字符串令牌 |
+| `2480-2484`、`2490-2494` | `2540-2551` | `callApply`（`impl.ret` 与 `impl.dests`） | 合并为统一 `applyTok(t, d)`，先 `inf = this.tokInfo(t)` 解析 `kind` 与无 `!ro` 的 `inf.name` 再映射实参 |
+| `3474` | `3731` | `checkExpr`（`closure` `clLegal`） | 已走 `r = this.tokRootForm(t)` 剥离 `!ro` 再入 `clLegal` |
+| `verify/flow_summary.ts` | `:33-65, 81-135` | `contractEdges` / `implWithinContract` / `buildSummaries` / `diffSummaries` | 只消费 `FlowImpl.ret` 与 `FlowImpl.dests`；因两处写入点（`:1459`、`:1608`）均经 `tokRootForm` 剥离 `!ro`，`flow_summary.ts` 永不见到 `!ro`，与契约边集及增量差分完全兼容 |
+
+   - 护栏语料与撤回变异：新增 `compiler/tests/spec_corpus/E0203/E0203-N26.jn`（`copy_slot(mut dst: W, src: W) { dst.s = src.s }`）；导出副本 Cut 4 撤掉 `curImpl.dests` 与 `callApply` 的 `!ro` 剥离后，`E0203-N26.jn` 立即从报 `E0203` 变为 0 诊断（RED）。
+3. **补充 3（FC-1 `lookup === null` 形态盘点 + 闭包捕获正例）**：
+   - 形态盘点：进入 `checkClosureBody`（`:954-968`）时 `this.stack = this.cloneOf(savedStack)`，故闭包体内 `mut` / 默认借用捕获的外层绑定与外层 `self` 都在栈上并原样携带外层 `origin` 与 `mutable`；`own` / `copy` 捕获由 `capBinds`（`:3750-3771`）推入栈顶并复制 `b.origin`；闭包形参由 `paramBinds`（`:3773`）推入栈顶。真正会落入 `lookup(base) === null` 的只有三类：① 未解析标识符（`decl_check` 已报 `E0313`）；② 模块级 `const`（本就不可变）；③ 误写在左值/`mut` 位的类型/模块/函数名（本就不可写）。将 `lookup === null` 改为失败关闭不误拒任何合法写法。
+   - 正例语料：`compiler/tests/spec_corpus/E0106/E0106-P10.jn` 覆盖 `var w = v.as_slice(); val f = fn[mut w]() { w[0] = 1 }` 与 `fn[w]() { w[0] = 2 }`，经 `jenny run` 实测断言调用方 `v[0]` 值更新通过。
+4. **补充 4（FC-5 明确口径）**：
+   - `placeWriteError`（`:2964-2967`、`:2973-2976`）在路径投影遇 `ty === null` 时**直接报 `E0106`（原因“类型推不出，无法确认是否经过只读视图，按保守只读拒绝”），不记 `skip(..., "capability")`**。无约束泛型 `T` 不支持字段/下标投影（若写投影在 `decl_check` 阶段已被类型检查拦下），不触发 FC-5；实测 `E34` 门禁 0 次 capability 跳过。
+5. **补充 5（引用 Q1 原文与闭合 `p11`–`p14`）**：
+   - 已在文首、§2 第 2 条标明 Q1 决策原文位置（[`T-20261122-d233-readonly-view-write_Q1.md`](../../orchestrator/batches/B-20261122-d233-readonly-view-write_Q1.md) §4 与 §拍板记录，提交 `9205d4b3`）；已在 §4.1 补齐 `p11`–`p14` 均为 `same` 并经实测验证。
+
+---
+
+## 6. 提交、验证与交接
+
+### 提交（分支 `orch/T-20261122-d233-readonly-view-write`，均未 `git push`）
+- `0a1c6bbd`：`docs(tasks)` 第 0 步初稿与 Q1 请示；
 - `9205d4b3`：用户决策 Q1 拍板（选 A）；
-- 本轮提交：`docs(tasks)` 按 Q1 = A 定稿第 0 步设计卡、FC-1～FC-9 防线清单与 `impact-predict` 清单（不改实现代码）。
+- `99e83545`：`docs(tasks)` 第 0 步设计卡定稿；
+- `11306a0c`：`docs(handoff)` 验收线第 0 步核对补充（`PASS_WITH_NOTES`）；
+- `a7fbf270`：`fix(compiler)` D233 实现、19 个新增语料与 `E27`/`E33` 夹具同步；
+- 本轮收尾提交：`docs(tasks,handoff,ledger)` 写全任务日志实测数字、交接单完成情况汇总与台账 `D233` 状态追加。
 
-### 验证
-- 实测复现 `q1`～`q5`（5 文件）与 `p15`～`p17b`（6 文件）基线输出，与 `results.txt` 一致；
-- 实扫全仓 4,185 个受追踪 `.jn` / `.jni` 文件并实测 `library/archive/` 可解析段，确认无遗漏影响面；
-- 本阶段未改代码，未跑 `regress` / `typecheck`（`IMPLEMENTING` 阶段实跑）。
+### 实测验证
+1. **G2 先红验证（改编译器前）**：14 个新增 `E0106-N34`～`N47` 反例在修改编译器前实测全部 0 诊断通过（RED）；实现后全部翻绿报 `E0106`；4 个正例 `E0106-P8`～`P11` `check` 与 `run` 断言全部通过。
+2. **复核与 Arena 探针（`a7fbf270` 实测）**：
+   - `q2`（`l 的来源 xs 是只读形参，经视图不能写入`）、`q3`（`w 的来源 xs 是只读形参，经视图不能写入`）、`q4`（`不能经复合值 w 中的视图字段写入`）、`p15`、`p16`、`p17`：**全部报 `E0106`**（由 0 诊断转为拒绝）；
+   - `q1`（`E0106`）、`q5`（`E0106`）、`p11`（`E0202`）、`p12`（`E0106`）、`p13`（`E0106`）、`p14`（`E0106`）、`p15b`（0 诊断）、`p16b`（0 诊断）、`p17b`（0 诊断）：**全部 `same`**。
+3. **G4 提交态门禁（`git archive a7fbf270` 导出副本实跑）**：
+   - `npm run typecheck`：`tsc` **0 错误**；
+   - `node tools/regress.ts`：**40 / 40 项全部通过**（总耗时 108.7s）：
+     - `E16` 规范语料：共 1826 条，run **1771 / 1771** 通过（gap 51、known 4）；
+     - `E23` 差分：接受且干净 389，**0 内存 / 0 类型健全性缺陷**；
+     - `E24` 差分模糊：接受 150，**0 内存 / 0 类型健全性缺陷**；
+     - `E27` 视图逃逸矩阵：1169 组合（接受 376），**异常 0**；
+     - `E28` 类型矩阵：3229 组合（接受 1449，跳过 1），**异常 0**；
+     - `E29` 规则矩阵：856 组合（接受 317），**异常 0**；
+     - `E32` 转换网格 v2：3143 格（正向 2483/2483，负向 660/660）；
+     - `E33` R15 探针：14 文件，计分 1145 条，**符合 1145（含豁免 16），不符 0**；
+     - `E34` 能力缺口门禁：1910 单元，接受 540，**capability 跳过 0 次**；
+     - `E36` `typeOf` 写入冲突：6411 单元，**冲突 0 个**；
+     - `E37` 模块级状态登记守卫：14 / 14 一致；
+   - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+4. **G4 模糊差分（`a7fbf270` 导出副本）**：
+   - `node tools/fuzz.ts --n 3000 --seed 20261122 --show 0`：种子 `1722`，变异体 2350（跳过 650），参考执行累计 310,412 步，R5b 不可达变多 **0**，**健全性缺陷 0（内存）/ 0（类型）**。
+5. **G4 补丁普查（`a7fbf270` vs `origin/develop` 导出副本）**：
+   - `python3 docs/tests/patch_census.py`：S=0、F=0、T=0、R=0、W=0、K=0、G=0（全零）。
+6. **G4 撤回变异（4 切口，独立导出副本）**：
+   - Cut 1（撤掉 `placeWriteError` 中 `checkOriginWritable` 调用）：**10 / 10** 顶层只读源反例（`E0106-N34, N36, N37, N38, N39, N41, N42, N43, N44, N45`）全部转为 0 诊断（RED）；
+   - Cut 2（撤掉 `placeWriteError` 中复合值视图字段路径检查）：**2 / 3**（`E0106-N35`、`q4_struct_slice_field_mut`）转为 0 诊断（`N40` 含 `mut dyn` 另由 `checkOriginWritable` 守住）；
+   - Cut 3（停用 `markRo`）：**2 / 3**（`E0106-N42`、`E0106-N43`）转为 0 诊断（`N41` 含 `mut w: W` 另由 `in:` 兜底守住）；
+   - Cut 4（撤掉 `absorbDest` 写入 `curImpl.dests` 与 `callApply` 的 `!ro` 剥离，第 0 步补充 2）：**1 / 1**（`E0203-N26.jn`）转为 0 诊断（RED），证实 `!ro` 剥离防 `E0203` 漏报护栏有效。
 
 ### 没做 / 交接
-- 第 0 步设计卡已按 Q1 = A 与 S4(a) 定稿，交验收线核对后进入 `IMPLEMENTING` 编码阶段；
-- 另案观察项（不混入本单）：`as_slice(self)` 与 `var m2 = m` 派生的可写视图同源多视图别名独占缺口（`borrowRoots(e, "mut")` 不收集视图实参 `Origin` 根）。
+- 另案观察项（按 Q1 = A 边界不混入本单）：`as_slice(self)` 与 `var m2 = m` 派生的可写视图同源多视图别名独占缺口（`borrowRoots(e, "mut")` 不收集视图实参 `Origin` 根）；
+- `docs/tests/2026-11-05_r15_probes.cases` 中的 `NM1` / `NM5` / `NRb6` 原探针文件未改（由验收线维护），已在 `compiler/tools/probe_conform.ts` 按 `D114` 先例登记精确豁免（`got: "拒绝 E0106"`），待验收线核对后改期望并撤除对应 3 条豁免；
+- 本单未改规范卷、诊断码登记、文法、内建蓝图、`backend/js/` 与顶层 `tools/`，状态止于 **🔎 自检通过，待独立验收**。

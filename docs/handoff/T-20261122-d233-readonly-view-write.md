@@ -75,3 +75,26 @@
 - [Additional requirement 3: inventory before making FC-1 fail closed] placeMutable line 2736 currently returns true when no binding is found. Before switching it to reject, list which forms reach that branch today (captured names inside closure bodies, self inside closures, etc.). Add positive corpus with asserted values: var w = v.as_slice(); val f = fn[mut w]() { w[0] = 1 }, and a write-borrow capture fn[w] writing an element inside the closure body. Captured bindings inside a closure body must carry the outer Origin, or FC-2 (empty Origin) will wrongly reject them. Confirm with an impact_scan run that there are no unpredicted new rejections.
 - [Additional requirement 4: define FC-5 exactly] The design says it records skip('E0106-path','capability') and reports E0106, but the E34 gate requires zero capability skips. State clearly whether this guard only reports E0106 (with the reason 'path type cannot be determined') or really records a skip. If legal corpus, such as projections on an unconstrained generic T, can trigger it, list those forms in the log first, otherwise regress will fail outright.
 - [Additional requirement 5: cite sources and close the prediction list] The task log must state where the original text of the user's Q1 ruling (choose A, commit 9205d4b3) lives (file and section), so formal acceptance can check it. The impact list names only p15-p17b among the arena probes; also state that p11-p14 in the same directory are expected to be 'same' (p11 does var xs = v.as_slice(); whole(mut xs, ...), which Q1 = A allows).
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent：** agy-code（实施线）
+- **实现提交：** `a7fbf270`（编码、语料与测试夹具同步）；文档闭环提交紧随其后（均在分支 `orch/T-20261122-d233-readonly-view-write`，未 `git push`）
+- **修法性质：** 根本解决（0 临时补丁，`patch_census.py` 7 类合计 `0/0/0/0/0/0/0`）
+- **核心改动：**
+  - `compiler/src/verify/ownership_checker.ts`：建立唯一位置可写判定入口 `placeWriteError` / `checkPlaceWritable` 与 `checkOriginWritable`，收口 `checkAssign`（含 `placeCall.afterPath`）、`checkArg`、`checkReceiver`（含 `@operator("[]=")`）、`mut dyn` 擦除与 `mut` 闭包捕获，删除旧 `placeMutable`；按静态目标/表达式类型对复合值视图宿主（结构体 / 枚举 / 元组 / 定长数组 / 可空）附着 `!ro` 令牌，并在所有令牌消费点（`checkBind` / `absorbDest` / `checkRetView` / `callApply` / `clLegal`）统一经 `tokInfo` / `tokRootForm` / `stripRo` 剥离 `!ro`（`FlowImpl` 与 `verify/flow_summary.ts` 不含 `!ro`）；
+  - `compiler/src/verify/borrow_cfg/ir.ts`、`build.ts`：`BcStmt.assign.placeCall` 新增 `afterPath`（FC-6）；
+  - 语料：新增 `E0106-N34`～`N47`（含五维探针包 `N47`）、`E0106-P8`～`P11`（含闭包捕获 `fn[mut w]` / `fn[w]` 与五维运行断言包 `P11`）及 `E0203-N26`（`curImpl.dests` `!ro` 剥离回归护栏）；
+  - 测试夹具同步：`compiler/tools/soundness_matrix.ts`（`E27` `mut_param` 切片初值形参改 `mut p: []u8`）；`compiler/tools/probe_conform.ts`（沿 `D114` 先例为 `2026-11-05_r15_probes.cases` 中 3 条受 D233 / S4(a) 影响的旧探针 `NM1` / `NM5` / `NRb6` 登记 `got: "拒绝 E0106"` 豁免，待验收线更新探针期望后撤除）；
+  - 台账：`docs/ledger/compiler.md` 的 `D233` 状态列末尾追加 ` → **已修，待独立验收**`。
+- **提交态实测（`a7fbf270` 导出副本）：**
+  - 复核与 Arena 探针：`q2` / `q3` / `q4` / `p15` / `p16` / `p17` 均由 0 诊断转为报 `E0106`；`q1` / `q5` / `p11`～`p14` / `p15b` / `p16b` / `p17b` 结论均不变；
+  - `npm run typecheck`：0 错误；`node tools/regress.ts`：**40 / 40 通过**（`E16` 1826 条 run 1771/1771，`E27` 1169 格 0 异常，`E28` 3229 格 0 异常，`E29` 856 格 0 异常，`E32` 3143 格全过，`E33` 1145/1145 含豁免 16，`E34` 0 capability 跳过，`E36` 0 冲突，`E37` 14/14 一致）；`regress.ts --catalog`：**309 / 309 一致**；
+  - 模糊差分：`node tools/fuzz.ts --n 3000 --seed 20261122 --show 0`（种子 1722，2350 变异体）：**0 内存 / 0 类型健全性缺陷，R5b 0**；
+  - 撤回变异（4 切口，导出副本）：Cut 1（10/10 变红）、Cut 2（2/3 变红）、Cut 3（2/3 变红）、Cut 4（`E0203-N26` 1/1 变红）。
+- **未做 / 留交接：**
+  - 同源多视图交错写别名独占缺口（`as_slice(self)` 与 `var m2 = m` 在 `borrowRoots(e, "mut")` 未收集视图实参 `Origin` 根）按 Q1 = A 边界不混入本单，另案跟进；
+  - `2026-11-05_r15_probes.cases` 中 `NM1` / `NM5` / `NRb6` 原探针文件未改（由验收线维护），待验收线核对后改期望并撤 `probe_conform.ts` 对应 3 条豁免。
