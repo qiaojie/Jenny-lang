@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../preflight.ts";
-import { isImplFile, sectionsOf } from "../tickets.ts";
+import { isImplCommit, sectionsOf } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
   type BatchSpec, type BatchState, type TaskRunState, type TaskState,
@@ -203,7 +203,7 @@ export function isMergedIntoBase(root: string, taskId: string, baseRef: string, 
   const shas = git(root, ["log", baseRef, "--format=%H", "-n", "30", "--grep=^Task: " + taskId + "$"]).out.split("\n").filter((s) => s.trim() !== "");
   for (const sha of shas) {
     const files = git(root, ["show", "--name-only", "--format=", "--no-renames", sha]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
-    if (files.some((f) => isImplFile(f, taskId, handoffRel))) return true;
+    if (isImplCommit(root, sha, files, taskId, handoffRel)) return true;
   }
   return false;
 }

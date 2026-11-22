@@ -67,6 +67,8 @@ interface TaskGit {
 }
 
 const BATCH_PLAN_RE = /^docs\/orchestrator\/batches\/[^/]+\/(?:batch\.json|plan\.md)$/;
+/** 批前起草/修订交接单时常顺带同步的规划、台账与索引文档（仅与交接单或批次脚手架同提交且交接单尚无汇总/结论时，不视为已实施产出） */
+const PLAN_META_RE = /^(?:docs\/handoff\/[^/]+\.md|docs\/plan\/.+\.md|docs\/ledger\/.+\.md|MEMORY\.md|docs\/design\/specs\/proposal\/README\.md)$/;
 
 /**
  * 判断提交里的某个文件路径是否属于“实施产出”（而非批前规划脚手架）。
@@ -79,22 +81,47 @@ export function isImplFile(file: string, taskId: string, handoffRel?: string): b
 }
 
 /**
+ * 判断带 `Task: <taskId>` 尾标的整笔提交是否属于“实施产出”（供 tickets.ts 与 orchestrator/store.ts 共用单一真值）。
+ * 若提交同时触及本单交接单或批次脚手架（batch.json / plan.md），且全部改动文件都只是交接单/批次脚手架/规划与台账索引文档，
+ * 同时该提交中的交接单尚无“完成情况汇总 / 验收结论 / 复核结论”，则判定为批前立项/起草提交，不算已实施产出。
+ */
+export function isImplCommit(
+  root: string,
+  sha: string,
+  files: readonly string[],
+  taskId: string,
+  handoffRel?: string,
+): boolean {
+  const hp = handoffRel ?? `docs/handoff/${taskId}.md`;
+  if (!files.some((f) => isImplFile(f, taskId, hp))) return false;
+  const touchesScaffold = files.includes(hp) || files.some((f) => BATCH_PLAN_RE.test(f));
+  if (!touchesScaffold) return true;
+  const allPlanMeta = files.every((f) => f === hp || BATCH_PLAN_RE.test(f) || PLAN_META_RE.test(f));
+  if (!allPlanMeta) return true;
+  const r = git(root, ["show", `${sha}:${hp}`]);
+  if (r.code !== 0) return false;
+  return sectionsOf(r.out).length > 0;
+}
+
+/**
  * 一次 git log 扫出 [任务 ID → 实施提交]。
  * 不用 git 自带的 %(trailers)：它只认提交信息最后一段，Task: 与 Co-Authored-By: 之间隔了空行就整段漏掉
  * （develop 上有 349 个这样的提交）。这里直接读完整提交信息，认任意行首的 “Task: <任务 ID>”。
- * 记录格式：RS<完整提交信息>US<文件名每行一个>，RS = 0x1e，US = 0x1f。
+ * 记录格式：RS<sha>GS<完整提交信息>US<文件名每行一个>，RS = 0x1e，GS = 0x1d，US = 0x1f。
  */
 function scanLog(root: string, range: string, onTask: (id: string, nonHandoffFiles: number) => void): void {
-  const out = git(root, ["log", "--no-renames", "--name-only", "--format=%x1e%B%x1f", range]).out;
+  const out = git(root, ["log", "--no-renames", "--name-only", "--format=%x1e%H%x1d%B%x1f", range]).out;
   for (const rec of out.split("\x1e")) {
+    const gs = rec.indexOf("\x1d");
     const us = rec.indexOf("\x1f");
-    if (us < 0) continue;
-    const tasks = new Set([...rec.slice(0, us).matchAll(/^Task:[ \t]*(T-\d{8}-[a-z0-9-]+)[ \t]*$/gm)].map((m) => m[1]!));
+    if (gs < 0 || us < gs) continue;
+    const sha = rec.slice(0, gs).trim();
+    const body = rec.slice(gs + 1, us);
+    const tasks = new Set([...body.matchAll(/^Task:[ \t]*(T-\d{8}-[a-z0-9-]+)[ \t]*$/gm)].map((m) => m[1]!));
     if (tasks.size === 0) continue;
     const files = rec.slice(us + 1).split("\n").map((s) => s.trim()).filter((s) => s !== "");
     for (const t of tasks) {
-      const n = files.filter((f) => isImplFile(f, t)).length;
-      if (n > 0) onTask(t, n);
+      if (isImplCommit(root, sha, files, t)) onTask(t, files.filter((f) => isImplFile(f, t)).length);
     }
   }
 }
