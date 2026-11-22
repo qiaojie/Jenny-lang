@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
-| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261122-d72-d226-cleanup | 健全性红线：验收线报告健全性缺陷 1 个 | 待拍板 | — | [decisions/T-20261122-d72-d226-cleanup_Q1.md](decisions/T-20261122-d72-d226-cleanup_Q1.md) |
+| Q01 | T-20261122-d72-d226-cleanup | 健全性红线：验收线报告健全性缺陷 1 个 | 已拍板 | 选 A：K01 确认为既有缺陷，不阻塞本单，另登记台账排期；实施方按验收报告 §7 完成 M5/M2 两项小返工并更正日志表述后 | [decisions/T-20261122-d72-d226-cleanup_Q1.md](decisions/T-20261122-d72-d226-cleanup_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +114,12 @@
 - **做了什么**：这一单要做两件事：一是检查导入方时，先把被导入模块的类型真正定下来，再推导它的借用摘要；二是被导入文件有语法错时，check 直接指出那个文件，不再零诊断放行。两件都确实修好了。我自己写的 17 个盲测全部通过，把关键改动撤回后，测试也都按预期报警。退回的原因是有两处附带改动（语料判定工具里的同口径分支、一个名字表参数的透传）撤回后测试仍然全绿，说明没有测试锁住它们，需要补测或删掉，工作量很小。另外验收时顺带发现一个老的内存安全漏洞：临时结构体转成 dyn 当参数传进去，再经 dyn 方法返回视图，检查器会放行，运行时出现释放后使用。这个漏洞单文件就能复现，不是这次改出来的，需要您决定是否登记、排到哪一单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m21s · 测试耗时 2m45s · Token 7.69M（in 112 / out 74.1k / think 18.8k / cache 7.42M） · $4.55 · 77 轮
 - **相关产出**：提交 `42f425bf` · [docs/tests/2026-11-22_d72_d226_cleanup_acceptance.md](../../../tests/2026-11-22_d72_d226_cleanup_acceptance.md) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs) · [docs/tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs](../../../tests/2026-11-22_d72_d226_cleanup_probes/withdrawal_mutations.mjs) · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 6：人工决策 Q1（选 A）（2026-11-22 18:37:53 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：K01 确认为既有缺陷，不阻塞本单，另登记台账排期；实施方按验收报告 §7 完成 M5/M2 两项小返工并更正日志表述后复核。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave0/decisions/T-20261122-d72-d226-cleanup_Q1.md](decisions/T-20261122-d72-d226-cleanup_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,7 +127,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：当前等待你拍板（健全性红线：验收线报告健全性缺陷 1 个）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 50m30s（Agent 45m20s + 测试 5m10s）
 - **累计 Token 与费用**：agy 550.4k · claude 9.51M ($6.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
@@ -129,7 +135,7 @@
 
 #### T-20261122-p33-nonview-boxable · 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231
 
-- **结论**：已完成并合入 origin/develop。
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [详细流水](runs/T-20261122-p33-nonview-boxable.md)
