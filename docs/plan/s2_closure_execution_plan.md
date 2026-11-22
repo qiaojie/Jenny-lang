@@ -1,6 +1,6 @@
 # 阶段 2（`S2`）剩余收官执行计划（Wave 0 $\rightarrow$ Wave 3）
 
-> **状态**：🚧 **进行中**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1，现启动 **Wave 0**）
+> **状态**：🚧 **进行中**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1）。**Wave 0 已于 2026-11-22 完成**：三张编码单（`D72`+`D226`、P-33、`D233`）均已验收并合入，P-07 §3.3 复核通过并合入；出口门槛实测见 §3.3 末尾。下一步 **Wave 1**
 > **上级总计划**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.1 · [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §3.3
 > **防坑参考**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4–§5
 > **台账真值源**：[`docs/ledger/compiler.md`](../ledger/compiler.md) · [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)
@@ -67,6 +67,8 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 
 1. `B-20261122-s2-wave0`（`D72`+`D226`）与后续 `P-33` 实施单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D128`/`D231` 关闭（`D127`/`D232` 按 `P-33 v3` 层 2 继续跟踪）、`regress` 40/40 全绿、`E34` 能力缺口为 0；
 2. `P-07` 附录 D.2 通过独立定点复核，准备进入 `S2.3-0` 规范合卷。
+
+**出口实测（2026-11-22，`claude-acceptance`，导出副本 `develop` = `baf7b1d0`）**：`regress` 40/40 通过、`--catalog` 一致；`E34` 被接受单元里 capability 跳过 0 次；`compiler/src` 中 `withSkipsMuted` 零残留；`D72`、`D226`、`D125`、`D128`、`D231`、`D233`、`G-32` 已追加“已验收（根本）”。门槛全部满足。另：`S2.3` 开工前新增 `D233`（只读视图可写）一单已完成；验收中新登记 `D236`（`K01`，健全性 Major）～`D240`，不阻塞 Wave 1。
 
 ---
 
