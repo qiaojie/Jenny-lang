@@ -46,3 +46,18 @@
 1. 写任务日志 `docs/log/tasks/T-20261122-p07-f-revision.md`，在本文末写“完成情况汇总”。
 2. 提交到 `P07-D2` 分支：主题带 `[agy-design]` 前缀，`Agent: agy-design`、`Task: T-20261122-p07-f-revision` 与 `Co-Authored-By` 三行连写在最后一段。**不推送。**
 3. 状态只写到“修订完成，待定点复核”，在对话里告诉用户交验收线复核。复核通过后，由用户把 `P07-D2` 合入 `develop`；P-07 §3.3 随 `S2.3` 前置合入。
+
+---
+
+## 完成情况汇总
+
+- **执行者**：`agy-design`（2026-11-22）
+- **执行模式与位置**：手动文档线（不进编排器），独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/P07-D2`，分支 `P07-D2`（主工作区未触碰）
+- **合并起点**：在 `P07-D2`（`412001d9`）执行 `git merge --no-edit develop`（`6be33413`），合并提交 `35a59c9d`（无冲突）
+- **状态**：**修订完成，待定点复核**（请交 `claude-acceptance` 定点核对；不推远端）
+- **关键改动**：
+  1. **M1**：[39 号推演 §7.1.3](../design/specs/tests/39_arena_alias_write_rederivation.md#713-完备性穷举能改写-arena-内对象或切片元素的全部途径) 增补 **W6**（只读视图转存与视图字段写由 `core/02` §3.5 第 276、285 行静态排除，标明 `D233` 现行未实现与 `S2.3` 前置依赖），并同步至 §7.5 第 2 条；[P-07 §3.3.2](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 方案 ① 与 39 号 §7.6 第 15 行纠正 `p15`～`p17`（只读形参暴露 `D233`）解读，新增可写源（`mut m: []Node`）补充探针 `p15b`～`p17b` 并在 `35a59c9d` 复跑归档于 [`docs/tests/2026-11-22_p07_d2_arena_probes/results.txt`](../tests/2026-11-22_p07_d2_arena_probes/results.txt)；P-07 §3.3.5 编译器行补齐 `D233` 前置依赖，区分语料第 ④ 类补齐只读实参转存报 `E0106` 格；
+  2. **M2**：P-07 §3.3.2 方案 ① 对比复合载体选项 (a)（推荐：严格遵循 `core/02` 第 276 行“视图路径默认只读”、不设可写视图字段例外）与选项 (b)（备选：扩至含 `Origin` 含 `m` 视图分量的复合位置报 `E0325`），§3.3.5 第 ④ 类补 `var w = W { s: m }; g(mut w)` 格，§3.3.6 登记新细项 **`S4`（待确认）**，附录 G 明确说明与 [`T-20261122-d233-readonly-view-write`](./T-20261122-d233-readonly-view-write.md) 的口径联动；
+  3. **F.3 #1**：P-07 §3.3.2 方案 ① 对比多 Arena 合流 `{m_a, m_b}` 选项 (i)（推荐：运行期遍历检查全部候选 Arena 活跃 `mut` 集合）与选项 (ii)（备选：静态拒绝跨多 Arena 合流切片的下标写与单元素 `mut` 借用报 `E0325`），同步写入 39 号 §7.1.3 W3，并在 §3.3.6 登记新细项 **`S5`（待确认）**；
+  4. **对账与索引**：P-07 附录 A～F 逐字节未改，文末追加**附录 G：附录 F 修订对账表**；[`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) `P-07` 状态已改为“按附录 F 修订完成，待定点复核”；
+  5. **详细记录**：见任务日志 [`docs/log/tasks/T-20261122-p07-f-revision.md`](../log/tasks/T-20261122-p07-f-revision.md)。
