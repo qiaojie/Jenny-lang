@@ -24,6 +24,19 @@
       "handoff_path": "docs/handoff/T-20261122-d72-d226-cleanup.md",
       "step0_required": true,
       "depends_on": []
+    },
+    {
+      "id": "T-20261122-p33-nonview-boxable",
+      "title": "落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231",
+      "handoff_path": "docs/handoff/T-20261122-p33-nonview-boxable.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261122-d72-d226-cleanup"
+      ],
+      "override": {
+        "impl_timeout_sec": 3600,
+        "accept_timeout_sec": 2700
+      }
     }
   ]
 }
