@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261122-orchestrator-v1-1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-orchestrator-v1-1
-- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：b6a7b32d
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261122-orchestrator-v1-1；最新提交：0ea8c855
+- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-11-22T03:10:20.995Z | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-22T03:16:46.234Z | IMPLEMENTING | PREFLIGHT | 实施完成 2abadb3a |
 | 2026-11-22T03:18:26.430Z | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1 |
+| 2026-11-22T03:22:59.518Z | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -27,3 +28,9 @@
 ## 预期外情况
 
 - 验收线在导出副本里改了 568 个允许范围之外的文件，已忽略不回写：compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/000c23d7、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/01cadcb3、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/028dda3f、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/0299aded、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/02d3ac10
+- 验收线在导出副本里改了 568 个允许范围之外的文件，已忽略不回写：compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/00a96d66、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/00cbb2e6、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/01204e04、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/01283b8d、compiler/.jenny-cache/node-compile/v26.12.1-arm64-310b2ce3-1000/0156bc4e
+- 撤回变异 M11（只撤 neutralizeAnchors）和 M12 系（只撤 upsertAnchor 整行定位）单刀仍全绿，原因是两层防线互相冗余，两层同时撤回（M16）单测红 2 条、探针红 5 条，判定为冗余防线而非漏测。
+- 前台 run --fg 不检查同批次存活 PID，后台拉起与子进程写运行态之间有极短竞态窗口，排他锁在任务级兜底（交接单只要求后台拉起前检查，不算偏离）。
+- crashed 与 dead_pid 运行态记录会一直留着，watch 因此持续返回 2（已告警去重），直到该批次再次运行覆盖，crontab 使用者需要知道。
+- 后台 daemon.log 里 Node 自己打印的未捕获异常堆栈不经过 redact。
+- 验收线本轮没有重跑 orchestrator_v1_test.ts 143/143、preflight_hooks_tickets_test.ts 104/104、typecheck 和 docs_links，这些仍是实施方自报；实测数字仅有主控 regress 40/40、catalog 一致，以及验收线 orchestrator_v1_1_test 50/50 与探针 71/71。
