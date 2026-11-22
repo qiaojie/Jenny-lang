@@ -1,0 +1,39 @@
+// case: E0106-N39
+// spec: core/02 §3.5（台账 D233）：只读来源视图作 mut 实参、泛型 mut 实参、mut dyn 擦除与 mut 闭包捕获均报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+trait Tm { fn bump(mut self) -> i64 }
+impl Tm for []i64 { fn bump(mut self) -> i64 { self[0] = 9; return 0 } }
+
+fn write_mut(mut ys: []i64) -> i64 {
+  ys[0] = 9
+  return 0
+}
+
+fn call_bump<T: Tm>(mut x: T) -> i64 {
+  return x.bump()
+}
+
+fn as_mut_arg(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  return write_mut(mut l)
+}
+
+fn as_generic_mut(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  return call_bump(mut l)
+}
+
+fn as_mut_dyn(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val d: mut dyn Tm = l
+  return d.bump()
+}
+
+fn as_mut_capture(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[mut l]() -> i64 { return l[0] }
+  return f()
+}

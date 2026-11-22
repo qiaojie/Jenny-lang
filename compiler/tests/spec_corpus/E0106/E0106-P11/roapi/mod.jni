@@ -1,0 +1,7 @@
+# roapi 蓝图模块
+
+```jenny_decl
+module api
+
+pub fn id_ro(xs: []i64) -> []i64
+```

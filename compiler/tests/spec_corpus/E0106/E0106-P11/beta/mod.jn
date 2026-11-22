@@ -1,0 +1,6 @@
+module boxmod
+
+pub struct Box {
+  pub s: []i64,
+  pub n: i64,
+}

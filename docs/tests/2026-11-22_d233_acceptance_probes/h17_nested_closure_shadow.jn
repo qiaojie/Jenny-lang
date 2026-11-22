@@ -1,0 +1,26 @@
+// H17 维度 4（两层闭包同名遮蔽，复核轮新增）：外层只读 xs → l；外层闭包有同名 mut xs，内层闭包再有同名 mut xs，最内层经 l 写 → 应报 E0106
+// expect: E0106
+// run: unchecked
+
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](mut xs: []i64) -> i64 {
+    val g = fn[l](mut xs: []i64) -> i64 {
+      l[0] = 9
+      return 0
+    }
+    return g(mut xs)
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  return f(mut s)
+}
+
+test "H17 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}

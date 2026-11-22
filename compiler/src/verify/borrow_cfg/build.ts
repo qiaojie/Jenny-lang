@@ -848,6 +848,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       // 位置调用前缀（core/02 §3.5）：第一个 PlaceCall 之前的路径是调用的接收者，之后的段是 guard 覆盖位置内的写入路径
       let recv: BcExpr | null = null;
       const path: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
+      const afterPath: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
       let recvExpr: BcExpr = s.target.base === "self"
         ? { kind: "self", span: s.span }
         : { kind: "ident", name: s.target.base, span: s.span };
@@ -867,12 +868,16 @@ function desugarStmt(s: Stmt): BcStmt[] {
             fields.push(seg.name);
             path.push({ kind: "field", name: seg.name });
             recvExpr = { kind: "field", target: recvExpr, name: seg.name, optional: false, span: s.span };
+          } else {
+            afterPath.push({ kind: "field", name: seg.name });
           }
         } else {
           const ix = buildBcExpr(seg.index);
           if (recv === null) {
             recvExpr = { kind: "index", target: recvExpr, index: ix, span: s.span };
             path.push({ kind: "index" });
+          } else {
+            afterPath.push({ kind: "index" });
           }
           indexed = true;
           indexes.push(ix);
@@ -887,7 +892,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           indexes,
           op: s.op,
           value: buildBcExpr(s.value),
-          ...(recv !== null ? { placeCall: { recv } } : {}),
+          ...(recv !== null ? { placeCall: { recv, afterPath } } : {}),
           path,
           ...(throughDeref ? { deref: true } : {}),
           span: s.span,

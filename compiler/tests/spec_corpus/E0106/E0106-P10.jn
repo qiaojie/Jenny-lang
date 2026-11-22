@@ -1,0 +1,44 @@
+// case: E0106-P10
+// spec: core/02 §3.5、core/03 §3.3a（台账 D233，Q1 选 A + 第 0 步补充 3）：闭包 mut 捕获与写借用捕获继承外层 Origin 可写；整绑定重绑、复合值非视图字段修改与视图字段槽重绑照常合法
+// expect: -
+// mode: run
+// milestone: M2
+
+struct W { s: []i64, n: i64 }
+
+fn closure_mut_cap() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  var w: []i64 = v.as_slice()
+  val f = fn[mut w]() -> void { w[0] = 1 }
+  f()
+  return v[0]
+}
+
+fn closure_borrow_cap() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  var w: []i64 = v.as_slice()
+  val f = fn[w]() -> void { w[0] = 2 }
+  f()
+  return v[0]
+}
+
+fn rebind_and_nonview(a: []i64, b: []i64) -> i64 {
+  var l: []i64 = a
+  l = b
+  var w: W = W { s: a, n: 1 }
+  w.n = 42
+  w.s = b
+  return l[0] + w.s[0] + w.n
+}
+
+test "D233 closures and rebinds assert values" {
+  assert(closure_mut_cap() == 1)
+  assert(closure_borrow_cap() == 2)
+  var v1: Vec<i64> = Vec.new()
+  v1.push(3)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(5)
+  assert(rebind_and_nonview(v1.as_slice(), v2.as_slice()) == 52)
+}

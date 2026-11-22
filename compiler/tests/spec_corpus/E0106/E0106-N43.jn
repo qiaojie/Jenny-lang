@@ -1,0 +1,28 @@
+// case: E0106-N43
+// spec: core/02 §3.5（台账 D233，S4 选项 a，第 0 步补充 1）：泛型结构体 Pair<T> 经泛型函数 first<T> 以视图实例化并取出写入报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Pair<T> { a: T, b: T }
+
+fn first<T>(p: Pair<T>) -> T {
+  return p.a
+}
+
+fn generic_bound() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var p: Pair<[]i64> = Pair<[]i64> { a: v.as_slice(), b: v.as_slice() }
+  var l: []i64 = first(p)
+  l[0] = 9
+  return v[0]
+}
+
+fn generic_inline() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var l: []i64 = first(Pair<[]i64> { a: v.as_slice(), b: v.as_slice() })
+  l[0] = 9
+  return v[0]
+}

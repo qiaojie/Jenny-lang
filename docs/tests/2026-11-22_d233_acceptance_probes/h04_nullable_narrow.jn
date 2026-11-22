@@ -1,0 +1,19 @@
+// H04 维度 1（本地）：只读形参装进可空视图，窄化后直接经可空绑定写元素（不解包到新绑定）→ 应报 E0106（S4(a) 可空值中的视图只读，且来源是只读形参）
+// expect: E0106
+// run: unchecked
+
+fn h(xs: []i64) -> i64 {
+  var o: []? i64 = xs
+  if o != null {
+    o[0] = 9
+  }
+  return 0
+}
+
+test "H04 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}

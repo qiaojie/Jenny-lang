@@ -1,0 +1,57 @@
+// case: E0106-P9
+// spec: core/02 §3.5、next/07 §2 第 6 条（台账 D233，Q1 选 A）：var Vec / var [N]T / own Vec / new stack 派生顶层切片可写，断言运行值
+// expect: -
+// mode: run
+// milestone: M5
+
+fn from_var_vec() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  var w: []i64 = v.as_slice()
+  w[0] = 9
+  w[1] += 10
+  return v[0] * 100 + v[1]
+}
+
+fn from_var_arr() -> i64 {
+  var a: [3]i64 = [1, 2, 3]
+  var w: []i64 = a.as_slice()
+  w[1] = 7
+  return w[0] + w[1] + w[2]
+}
+
+fn from_own_vec(own v: Vec<i64>) -> i64 {
+  var w: []i64 = v.as_slice()
+  w[0] = 55
+  return v[0]
+}
+
+fn from_new_stack(n: i64) -> i64 {
+  var scratch: []i64 = new stack [n]i64 { fill: 0 }
+  scratch[0] = 42
+  return scratch[0]
+}
+
+struct Buf { v: Vec<i64> }
+
+fn from_mut_guard() -> i64 ! HandleError {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  val o: handle(own) Buf = new handle Buf { v: own v }
+  var g: borrow(mut) Buf = o.get_mut()?
+  var s: []i64 = g.v.as_slice()
+  s[0] = 88
+  return g.v[0]
+}
+
+test "D233 writable origins assert values" {
+  assert(from_var_vec() == 912)
+  assert(from_var_arr() == 11)
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  assert(from_own_vec(own ov) == 55)
+  assert(from_new_stack(2) == 42)
+  val r: i64 = from_mut_guard() catch _ { return }
+  assert(r == 88)
+}

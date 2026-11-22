@@ -1,0 +1,45 @@
+// H20 维度 2/3/4/5 反例包：每个函数各自应在标注行报 E0106
+// expect: E0106 x5（case.jn 第 15/22/31/37/43 行）；配对实现 lib/mod.jn 单独 check 应在第 10 行报 E0106
+
+module case
+import lib
+import lib.{id, Holder}
+import other
+
+// 现行文法无成员导入重命名（`import p.{X as Y}` 报 E0105），维度 2 改用成员导入 + 类型别名
+type H = Holder
+
+// H20-b 维度 2（成员导入函数）：经 id 回流的只读视图写入 → 第 15 行 E0106
+pub fn via_alias_fn(xs: []i64) -> i64 {
+  var l: []i64 = id(xs)
+  l[0] = 9
+  return 0
+}
+
+// H20-c 维度 2（类型别名 H = Holder）：mut H 形参的视图字段转存后写 → 第 22 行 E0106
+pub fn via_alias_type(mut h: H) -> i64 {
+  var l: []i64 = h.s
+  l[0] = 9
+  return h.n
+}
+
+// H20-d 维度 3（模块限定函数）：lib.mk 构造复合值（调用返回）再取视图字段写 → 第 31 行 E0106
+pub fn via_qualified_mk() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var h: lib.Holder = lib.mk(v.as_slice())
+  h.s[0] = 9
+  return v[0]
+}
+
+// H20-e 维度 4（跨包同名：other 包模块也叫 lib，同名类型 Holder）：mut 形参视图字段作 mut 交出 → 第 37 行 E0106
+pub fn via_other_same_name(mut h: other.Holder) -> i64 {
+  return lib.fill(mut h.s)
+}
+
+// H20-f 维度 4（跨包同名函数 other.id）：只读来源回流后写 → 第 43 行 E0106
+pub fn via_other_id(xs: []i64) -> i64 {
+  var l: []i64 = other.id(xs)
+  l[0] = 9
+  return 0
+}

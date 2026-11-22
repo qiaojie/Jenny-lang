@@ -1,0 +1,34 @@
+// case: E0106-N40
+// spec: core/02 §3.5（台账 D233，S4 选项 a）：定长数组视图元素写、定长数组视图元素作 mut 实参、结构体视图字段作 mut 实参、结构体视图字段擦除 mut dyn 均报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+trait Tm { fn bump(mut self) -> i64 }
+impl Tm for []i64 { fn bump(mut self) -> i64 { self[0] = 9; return 0 } }
+struct W { s: []i64 }
+
+fn take_mut(mut xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+
+fn via_array(mut xs: []i64) -> i64 {
+  var a: [2][]i64 = [xs, xs]
+  a[0][0] = 9
+  return 0
+}
+
+fn via_array_mut_arg(mut xs: []i64) -> i64 {
+  var a: [2][]i64 = [xs, xs]
+  return take_mut(mut a[0])
+}
+
+fn via_field_mut_arg(mut w: W) -> i64 {
+  return take_mut(mut w.s)
+}
+
+fn via_field_mut_dyn(mut w: W) -> i64 {
+  val d: mut dyn Tm = w.s
+  return d.bump()
+}

@@ -211,10 +211,13 @@ function viewMatrixCells(): { cell: Cell; unit: Unit }[] {
         const cellLegal = sk === "local_use" && !tr.startsWith("clo_prod") ? true
           : tr === "arr_sub" ? false : sk === "heap_field" ? false : legal;
         const id = `${src}/${tr}/${sk}`;
+        // 台账 D233：mut_param 去向把 d 作 `mut []u8` 实参传给 setv；d 的初值取自形参 p，
+        // 须是可写源（mut p: []u8），避免合法矩阵格被只读视图写入规则 E0106 误伤
+        const pDecl = sk === "mut_param" && vt === "[]u8" ? `mut p: ${vt}` : `p: ${vt}`;
         const text = [
           ...helpersBase(vt),
           ...k.helpers,
-          `fn f(n: isize, p: ${vt}) -> ${rvt} {`,
+          `fn f(n: isize, ${pDecl}) -> ${rvt} {`,
           `  ${[...t.pre, ...k.stmts].join("\n  ")}`,
           `}`,
         ].join("\n");

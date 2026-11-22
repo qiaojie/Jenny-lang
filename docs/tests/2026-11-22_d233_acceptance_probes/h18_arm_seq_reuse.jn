@@ -1,0 +1,17 @@
+// H18 维度 4（序号复用，复核轮新增）：两个兄弟分支各声明同名绑定（分支结束后 seq 计数回拨可能复用同一序号），
+// 第一个分支里 a 是 var Vec，第二个分支里同名 a 是 val Vec；在第二个分支经 a 派生视图写 → 应报 E0106
+// expect: E0106
+
+fn h(c: bool) -> i64 {
+  if c {
+    var a: Vec<i64> = Vec.new()
+    a.push(1)
+    var s: []i64 = a.as_slice()
+    s[0] = 2
+  } else {
+    val a: Vec<i64> = Vec.new()
+    var s: []i64 = a.as_slice()
+    s[0] = 9
+  }
+  return 0
+}

@@ -1,0 +1,23 @@
+// H06 维度 5（impl 方法入口）：视图类型上的 own self 方法体内写 self 元素；调用方以只读形参调用 → 应在某处报 E0106（FC-9 的 self 形态）
+// expect: E0106
+// run: unchecked
+
+trait Te { fn eat(own self) -> i64 }
+impl Te for []i64 {
+  fn eat(own self) -> i64 {
+    self[0] = 9
+    return 0
+  }
+}
+
+fn h(xs: []i64) -> i64 {
+  return xs.eat()
+}
+
+test "H06 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}

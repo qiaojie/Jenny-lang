@@ -1,0 +1,22 @@
+module lib
+
+pub fn id(xs: []i64) -> []i64 {
+  return xs
+}
+
+// H20-a 维度 5（配对 .jn 实现入口）：蓝图声明只读形参，实现里转存后写 → 应报 E0106（第 10 行）
+pub fn poke(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] = 9
+  return 0
+}
+
+pub fn fill(mut xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] = 7
+  return 0
+}
+
+pub fn mk(xs: []i64) -> Holder {
+  return Holder { s: xs, n: 1 }
+}

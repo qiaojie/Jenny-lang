@@ -1,0 +1,8 @@
+# h21 lib 蓝图（配对 .jn，正例）
+
+```jenny_decl
+module lib
+
+pub fn id(xs: []i64) -> []i64
+pub fn fill(mut xs: []i64) -> i64
+```

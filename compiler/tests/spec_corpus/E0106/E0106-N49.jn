@@ -1,0 +1,16 @@
+// case: E0106-N49
+// spec: core/02 §3.5（台账 D233 返工 1 / 验收 H14）：外层只读 Vec 形参 v 派生切片 s 并被闭包捕获，闭包自带同名 mut Vec 形参 v 时，place: 令牌必须按形参身份解析回外层只读 v，写入 s[0] 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn h(v: Vec<i64>) -> i64 {
+  var s: []i64 = v.as_slice()
+  val f = fn[s](mut v: Vec<i64>) -> i64 {
+    s[0] = 9
+    return 0
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  return f(mut w)
+}

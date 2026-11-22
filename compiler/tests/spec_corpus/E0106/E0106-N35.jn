@@ -1,0 +1,25 @@
+// case: E0106-N35
+// spec: core/02 §3.5 第 276 行（台账 D233，q4；P-07 §3.3.6 S4 选项 a）：结构体中的视图字段一律只读，不论来源是否可写，经视图字段写入报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct W { s: []i64 }
+
+fn g(mut w: W) -> i64 {
+  w.s[0] = 9
+  return 0
+}
+
+fn f(xs: []i64) -> i64 {
+  var w: W = W { s: xs }
+  return g(mut w)
+}
+
+fn from_var() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: W = W { s: v.as_slice() }
+  w.s[0] = 9
+  return v[0]
+}

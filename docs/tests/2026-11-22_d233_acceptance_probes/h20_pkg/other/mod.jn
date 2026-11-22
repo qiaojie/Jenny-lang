@@ -1,0 +1,10 @@
+module lib
+
+pub struct Holder {
+  pub s: []i64,
+  pub n: i64,
+}
+
+pub fn id(xs: []i64) -> []i64 {
+  return xs
+}

@@ -1,0 +1,31 @@
+// H19（复核轮新增，旁路核查）：闭包调用结果的来源记为 static（见 H15/H16 文案），核查这会不会让局部 Vec 的视图经闭包返回逃出函数
+// 两个函数都应报逃逸类诊断（E0207 等）
+// expect: 拒绝 x2
+// run: unchecked
+
+fn via_param() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val f = fn(s: []i64) -> []i64 {
+    return s
+  }
+  return f(a.as_slice())
+}
+
+fn via_capture() -> []i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var l: []i64 = a.as_slice()
+  val f = fn[l](mut zs: []i64) -> []i64 {
+    return l
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  return f(mut s)
+}
+
+test "H19 escaped view read" {
+  val r: []i64 = via_capture()
+  assert(r[0] == 1)
+}

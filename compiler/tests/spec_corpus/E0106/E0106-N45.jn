@@ -1,0 +1,14 @@
+// case: E0106-N45
+// spec: core/02 §2.1、§3.5（台账 D233，FC-9）：own 裸视图形参在调用点可接受只读实参，函数体内经该视图写入或交出 mut 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn sneak(own xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+
+fn caller(ro: []i64) -> i64 {
+  return sneak(ro)
+}

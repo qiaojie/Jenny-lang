@@ -1,0 +1,15 @@
+# h20 lib 蓝图（配对 .jn）
+
+```jenny_decl
+module lib
+
+pub struct Holder {
+  pub s: []i64,
+  pub n: i64,
+}
+
+pub fn id(xs: []i64) -> []i64
+pub fn poke(xs: []i64) -> i64
+pub fn fill(mut xs: []i64) -> i64
+pub fn mk(xs: []i64) -> Holder
+```

@@ -1,0 +1,49 @@
+// case: E0106-N42
+// spec: core/02 §3.5（台账 D233，S4 选项 a，第 0 步补充 1）：经函数构造复合值 mk → get_s 链、mut 写入复合值 put → get_s 链、可空视图解包后写入均报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct W { s: []i64 }
+
+fn mk(xs: []i64) -> W {
+  return W { s: xs }
+}
+
+fn get_s(w: W) -> []i64 {
+  return w.s
+}
+
+fn put(mut w: W, xs: []i64) {
+  w.s = xs
+}
+
+fn mk_get_chain() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: W = mk(v.as_slice())
+  var l: []i64 = get_s(w)
+  l[0] = 9
+  return v[0]
+}
+
+fn put_get_chain() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  var w: W = W { s: v1.as_slice() }
+  put(mut w, v2.as_slice())
+  var l: []i64 = get_s(w)
+  l[0] = 9
+  return v2[0]
+}
+
+fn nullable_view() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var o: []? i64 = v.as_slice()
+  var l: []i64 = o ?? v.as_slice()
+  l[0] = 9
+  return v[0]
+}

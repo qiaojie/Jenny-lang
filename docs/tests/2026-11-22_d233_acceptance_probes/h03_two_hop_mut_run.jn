@@ -1,0 +1,25 @@
+// H03 维度 1（本地，正例）：mut 形参经两跳转存、子切片后写，断言调用方值（Q1 = A）
+// expect: -
+// run: pass
+
+fn h(mut xs: []i64) -> i64 {
+  var a: []i64 = xs
+  var b: []i64 = a
+  b[0] = 9
+  var c: []i64 = b[1..3]
+  c[1] = 40
+  return 0
+}
+
+test "H03 two hop mut writes reach caller" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  var s: []i64 = v.as_slice()
+  val r: i64 = h(mut s)
+  assert(r == 0)
+  assert(v[0] == 9)
+  assert(v[2] == 40)
+  assert(v[1] == 2)
+}
