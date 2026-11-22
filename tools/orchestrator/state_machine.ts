@@ -578,8 +578,9 @@ const walk = (dir: string, rel = ""): string[] => {
 };
 
 /**
- * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件、本单交接单，以及 docs/ledger/ 下的台账
- * （协作规范：验收线回写报告、探针、交接单结论，并负责台账收尾；台账只许状态列追加或新增条目，改写既有内容的整份不回写）。
+ * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件、本单交接单、docs/ledger/ 下的台账，
+ * 以及提案文档的状态（协作规范：验收线回写报告、探针、交接单结论，并负责台账与提案状态收尾）。
+ * 台账只许状态列追加或新增条目；提案文档只许改卷首“> **状态**”行、提案总表只许改提案行。改到其他内容的整份不回写。
  * 导出副本里其他路径上的改动（越界）一律忽略，并返回清单供记录。
  */
 export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string): { copied: string[]; violations: string[] } {
@@ -606,9 +607,34 @@ export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: st
         copyFileSync(src, dst);
         copied.push(f);
       } else violations.push(f + "（台账既有内容被改写，未回写：" + errs[0]!.split("\n")[0] + "）");
+    } else if (PROPOSAL_DOC_RE.test(f)) {
+      const bad = existsSync(dst) ? proposalStatusOnlyViolation(readFileSync(dst, "utf8"), readFileSync(src, "utf8"), f.endsWith("/README.md")) : "新建提案文档";
+      if (bad === null) {
+        copyFileSync(src, dst);
+        copied.push(f);
+      } else violations.push(f + "（只允许改提案状态行，未回写：" + bad.slice(0, 80) + "）");
     } else violations.push(f);
   }
   return { copied, violations };
+}
+
+const PROPOSAL_DOC_RE = /^docs\/design\/specs\/proposal\/[^/]+\.md$/;
+
+/**
+ * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”开头的行；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
+ * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
+ */
+export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
+  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^> \*\*状态/.test(l));
+  const count = new Map<string, number>();
+  for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
+  for (const l of newText.split("\n")) {
+    const c = count.get(l) ?? 0;
+    if (c > 0) count.set(l, c - 1);
+    else if (!allowed(l)) return "新增 " + l;
+  }
+  for (const [l, c] of count) if (c > 0 && !allowed(l)) return "删除 " + l;
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1040,7 +1066,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     });
     if (call === null) return "stop";
     const r = call.receipt;
-    // 验收线产出回写（只认 docs/tests/、本单交接单与台账只追加改动；越界改动忽略并记录）
+    // 验收线产出回写（只认 docs/tests/、本单交接单、台账只追加改动与提案状态行；越界改动忽略并记录）
     const sb = syncBackAcceptance(facts.exportDir, wt, hp, tip);
     if (sb.violations.length > 0) {
       const msg = "验收线在导出副本里改了 " + sb.violations.length + " 个允许范围之外的文件，已忽略不回写：" + sb.violations.slice(0, 5).join("、");

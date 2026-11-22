@@ -677,6 +677,24 @@ function case8(): void {
     JSON.stringify(rLedgerBad));
   rmSync(join(exp, "docs/ledger/compiler.md"));
 
+  // 8b. 提案文档：只改状态行 → 回写；改到正文 → 拦截
+  const prop = "# P-99 提案\n\n> **状态**：已拍板，待开实施单\n\n## 1. 正文\n\n规则甲。\n";
+  const rd = "| 编号 | 名称 | 状态 |\n| :-- | :-- | :-- |\n| **P-99** | 示例 | 已拍板，待开实施单 |\n";
+  put(wt, "docs/design/specs/proposal/p99.md", prop);
+  put(wt, "docs/design/specs/proposal/README.md", rd);
+  put(exp, "docs/design/specs/proposal/p99.md", prop.replace("> **状态**：已拍板，待开实施单", "> **状态（2026-11-23 实施完成）**：实施单自检通过 → **已验收（报告 x）**\n> **状态**：已拍板，待开实施单"));
+  put(exp, "docs/design/specs/proposal/README.md", rd.replace("已拍板，待开实施单 |", "已落地 → **已验收（报告 x）** |"));
+  const rProp = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("提案只改状态行与总表提案行：回写成功、0 越界",
+    rProp.violations.length === 0 && rProp.copied.includes("docs/design/specs/proposal/p99.md") && rProp.copied.includes("docs/design/specs/proposal/README.md"),
+    JSON.stringify(rProp));
+  put(exp, "docs/design/specs/proposal/p99.md", readFileSync(join(wt, "docs/design/specs/proposal/p99.md"), "utf8").replace("规则甲。", "规则乙。"));
+  const rPropBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("改到提案正文：拦截（1 越界）且 worktree 正文不变",
+    rPropBad.violations.length === 1 && rPropBad.violations[0]!.startsWith("docs/design/specs/proposal/p99.md") && readFileSync(join(wt, "docs/design/specs/proposal/p99.md"), "utf8").includes("规则甲。"),
+    JSON.stringify(rPropBad));
+  rmSync(join(exp, "docs/design/specs/proposal"), { recursive: true });
+
   // 8b. summarizeTestLinks 折叠海量探针目录，保留 ≤3 文件的小目录与顶层报告
   const manyLinks = [
     "docs/tests/2026-11-22_p33_acceptance.md",
