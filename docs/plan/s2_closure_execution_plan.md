@@ -24,7 +24,7 @@
 ```mermaid
 flowchart TD
     W0C["Wave 0 编码线\n1. Batch B-20261122-s2-wave0: D72 + D226 清障\n2. P-33 (Owned / Boxable) 拍板后实施单"]
-    W0D["Wave 0 文档线 (并行)\n1. P-33 v2 Owned / Boxable 提案 (关 D125/D128，收窄 D127)\n2. P-07 附录 D.2 修订与复核 (解锁 S2.3)\n3. P-04 v4 修订复审与拍板 (解锁 S2.4)\n4. P-29 v2 修订复审与拍板 (解锁 Wave 1 末)"]
+    W0D["Wave 0 文档线 (并行)\n1. P-33 v3 Owned / Boxable 提案 (关 D125/D128/D231，留 D127/D232)\n2. P-07 附录 D.2 修订与复核 (解锁 S2.3)\n3. P-04 v4 修订复审与拍板 (解锁 S2.4)\n4. P-29 v2 修订复审与拍板 (解锁 Wave 1 末)"]
 
     W1["Wave 1: S2.3 Arena + P-26 + P-29\nS2.3-0 规范前置 -> S2.3-1 静态 -> S2.3-2 jrt -> S2.3-3 矩阵/Fuzz\n-> P-26 字段可见性 -> P-29 元组与退役 T12"]
 
@@ -52,20 +52,20 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 | 顺序 | 任务 ID | 内容与关闭台账 | 交接单 | 第 0 步 / 设计卡 |
 | :-: | :--- | :--- | :--- | :--- |
 | **1** | `T-20261122-d72-d226-cleanup` | **清障小单**：① 关闭逾期临时措施 **`D72`**（依赖实现先定型求流摘要，彻底删除 `skip_audit.withSkipsMuted` 及其模块级计数状态）；② 关闭 **`D226`**（仅查入口导入闭包内依赖模块的 `.jni`/`.jn`，有词法/解析错直接按目标文件行号透传报错并跳过后续语义检查防级联误报） | [`T-20261122-d72-d226-cleanup.md`](../handoff/T-20261122-d72-d226-cleanup.md) | `step0_required: true` |
-| **2（待 `P-33` 拍板后另开单）** | *`P-33` 实施单（关闭 `D125`/`D128`，收窄 `D127`）* | 按 `P-33 v2` 落地内建自动标记特征 **`Owned`**（或 Q8 `NonView`：`¬IsView`，用于 `Vec`/`SlotBuf`/`SlotPut` 及条件 `impl`）与 **`Boxable: Owned`**（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`，用于 `heap`/`handle`/`borrow`/`gc`/`arena`），定义处与实例化点统一报 `E0515`（`E0305` 留给泛型类型别名展开与 `T?` 外层违例），关闭 `D125`/`D128`（取代 2026-11-16 `D128` 裁定 A）；`D127` 收窄为其余两阶段良构谓词与函数体内 `T?`/`TreeOnly` 复查继续开放 | 待 `P-33 v2` 定点复核并拍板后起草（原 [`T-20261122-generic-instantiation-check.md`](../handoff/T-20261122-generic-instantiation-check.md) 已标取代未派发） | `step0_required: true` |
+| **2（待 `P-33` 拍板后另开单）** | *`P-33` 实施单（关闭 `D125`/`D128`/`D231`，留 `D127`/`D232`）* | 按 `P-33 v3` 落地内建自动标记特征 **`Owned`**（推荐命名 `NonView`：`¬IsView`，用于 `Vec`/`SlotBuf`/`SlotPut` 及条件 `impl`）与 **`Boxable: Owned`**（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`，用于 `heap`/`handle`/`borrow`/`gc`/`arena`），按 Q7-B′ 对 `P-31 #18` 加内建自动标记超 trait 例外，同批修复 **`D231`**（`Send`/`Sync`/`SharedValue`/`UniqueMove` 满足性），定义处与实例化点统一报 `E0515`（`E0305` 留给泛型类型别名展开与 `T?` 外层违例），关闭 `D125`/`D128`/`D231`（取代 2026-11-16 `D128` 裁定 A）；`D127` 收窄、`D232`（`v01`/`v02`）继续开放 | 待 `P-33 v3` 核对并拍板后起草（原 [`T-20261122-generic-instantiation-check.md`](../handoff/T-20261122-generic-instantiation-check.md) 已标取代未派发） | `step0_required: true` |
 
 ### 3.2 Wave 0 文档线（与编码线并行）
 
 | 序号 | 提案 / 任务 | 交接单 / 路径 | 目标与解锁关系 |
 | :-: | :--- | :--- | :--- |
-| **D0** | **`P-33` 内建存储约束标记特征提案（`Owned` + `Boxable: Owned`）** | [`owned_and_boxable_marker_traits_proposal.md`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)（**`v2` 修订完成，待独立复核**；已附附录 B 对账表并登记 `G-32`） | 定点复核通过并请用户拍板 `G-32` + `Q1`–`Q8` 后 → **关闭 `D125`/`D128`、收窄 `D127`，解锁 Wave 0 第 2 编码单** |
+| **D0** | **`P-33` 内建存储约束标记特征提案（`Owned` + `Boxable: Owned`）** | [`owned_and_boxable_marker_traits_proposal.md`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)（**`v3` 修订完成，待验收线逐项核对**；已附附录 D 对账表并登记 `G-32`/`D232`，`D231` 入同批） | 核对通过并请用户拍板 `G-32` + `Q1`–`Q8`（Q7 推荐 `B′`）后 → **关闭 `D125`/`D128`/`D231`、留 `D127`/`D232`，解锁 Wave 0 第 2 编码单** |
 | **D1** | **`P-07` 附录 D.2 修订**（可写切片身份传播 + 39 号 §7 补推演 + 附录 F 对账） | [`T-20261118-p07-d2-revision.md`](../handoff/T-20261118-p07-d2-revision.md)（已有） | 修订完交验收线定点复核 → **解锁 Wave 1 `S2.3-0`** |
 | **D2** | **`P-04 v4` 修订**（解决 B1 受控例外登记、M1–M3、X1 码号、X3 `handle(own)` 强边、Minor 清理） | [`T-20261122-p04-v4-revision.md`](../handoff/T-20261122-p04-v4-revision.md)（已建） | 复审通过并请用户拍板 → **解锁 Wave 2 `S2.4`** |
 | **D3** | **`P-29 v2` 修订**（收口 2 项 Major：`val` 解构所有权语义，复审后请用户拍板 9 项） | 基于 [`T-20261116-p29-variadic-type-params-proposal.md`](../handoff/T-20261116-p29-variadic-type-params-proposal.md) 附录 B 修订 | 拍板后 → **解锁 Wave 1 末 `P-29` 实现并退役 `T12`** |
 
 ### 3.3 Wave 0 出口门槛
 
-1. `B-20261122-s2-wave0`（`D72`+`D226`）与后续 `P-33` 实施单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D128` 关闭（`D127` 按 `P-33 v2` 收窄继续跟踪）、`regress` 40/40 全绿、`E34` 能力缺口为 0；
+1. `B-20261122-s2-wave0`（`D72`+`D226`）与后续 `P-33` 实施单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D128`/`D231` 关闭（`D127`/`D232` 按 `P-33 v3` 层 2 继续跟踪）、`regress` 40/40 全绿、`E34` 能力缺口为 0；
 2. `P-07` 附录 D.2 通过独立定点复核，准备进入 `S2.3-0` 规范合卷。
 
 ---
