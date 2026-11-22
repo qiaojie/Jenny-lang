@@ -174,6 +174,7 @@ A 写交接文档并提交 → 用户：“执行 <任务 ID>” → B 建任务
 - **需要用户决定的事：** 不写进交接文档替用户决定。
 
 **编排模式（`orchestrator.ts` 调度的任务；设计见[编排系统设计](../plan/agent_orchestrator_design.md)，推送授权见 [AGENTS.md](../../AGENTS.md) 铁律 10 的编排模式例外）：**
+- **批前立项与审阅（开工前必做）：** 规划编排批次时，必须同步交付三件套——① 全部任务交接单（`docs/handoff/T-*.md`）、② 机器配置（`docs/orchestrator/batches/<batch-id>/batch.json`）、③ 面向负责人的初始 **`plan.md`**（含 `<!-- ORCH:BEGIN:... -->` 锚点块及用通俗人话写清每单背景、目标、实施方案与排除范围的**附 1**），并在提交前跑通 `node tools/orchestrator.ts validate <batch-id>`；**先交用户审阅 `plan.md` 附 1 确认内容并推送基线，再启动 `node tools/orchestrator.ts run <batch-id>`**，不得只建 `batch.json` 不写 `plan.md` 或跳过 `validate` 催用户开工。
 - **工作位置：** 每单在 `/home/ubuntu/workspace/.worktrees/jenny/orch-<TaskID>` 做，是上面“主线任务在主工作区”的例外；不碰主工作区和其中未提交的文件。
 - **分支与推送：** 只在本单 `orch/<TaskID>` 分支上提交；按用户授权可以推送这一分支，推送前确认没有凭证与无关文件；不推送、不合并 `develop` / `master`，不改写已推送的提交。
 - **实施线：** 只改本单范围内的文件；遇到规范未定、范围要变、预测外影响时，用 `NEED_HUMAN` 停下，不自行处理。
