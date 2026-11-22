@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261122-d209-v11",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 1800,
+    "accept_timeout_sec": 1800
+  },
+  "tasks": [
+    {
+      "id": "T-20261122-d209-v11",
+      "title": "消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑）",
+      "handoff_path": "docs/handoff/T-20261122-d209-v11.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}
