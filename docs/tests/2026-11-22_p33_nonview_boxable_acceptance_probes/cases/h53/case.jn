@@ -1,0 +1,7 @@
+module case
+import pa
+struct V { s: str }
+fn bad(s: str) -> i64 {
+  val h = pa.save(V { s: s })
+  return 0
+}

@@ -987,9 +987,9 @@ test("P31-1 T20：BASE_BUILTIN_INDEX 查询覆盖 §5 第 1～24 行全部类型
   assert.ok(lookupBuiltinTraitImpl("Range", "Clone"));
   assert.deepEqual(lookupBuiltinMethod("Range", "iterate")?.typeParamBounds["T"], ["Int"]);
 
-  // Vec / SlotBuf / SlotPut（#6A）/ heap T（#7A）
+  // Vec / SlotBuf / SlotPut（#6A）/ heap T（#7A）；P-33 起 Vec<T: NonView>
   assert.ok(lookupBuiltinTraitImpl("Vec", "Default"));
-  assert.deepEqual(lookupBuiltinTraitImpl("Vec", "Clone")?.typeParamBounds["T"], ["Clone"]);
+  assert.deepEqual(lookupBuiltinTraitImpl("Vec", "Clone")?.typeParamBounds["T"], ["NonView", "Clone"]);
   assert.equal(lookupBuiltinTraitImpl("Vec", "Eq"), undefined);
   assert.equal(lookupBuiltinOp("Vec", "index_mut_place")?.drops, "T");
   assert.equal(lookupBuiltinMethod("Vec", "index"), undefined, "#3A：Vec.index 不进点号方法");

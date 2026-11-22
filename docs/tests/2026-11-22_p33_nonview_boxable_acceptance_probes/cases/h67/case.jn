@@ -1,0 +1,10 @@
+module case
+import pa
+import pb
+struct V { s: str }
+impl pb.Tag for V { fn id(self) -> i64 { return 1 } }
+fn good() -> i64 {
+  val v: V = V { s: "x" }
+  assert(v.id() == 1)
+  return v.id()
+}

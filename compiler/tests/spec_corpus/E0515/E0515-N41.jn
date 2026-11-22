@@ -1,0 +1,9 @@
+// case: E0515-N41
+// spec: next/01 §1.1（P-33 Q7-B′：用户 trait 签名使用 Vec<Self> 缺 : NonView 超 trait 约束）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Rep {
+  fn all(self) -> Vec<Self>
+}

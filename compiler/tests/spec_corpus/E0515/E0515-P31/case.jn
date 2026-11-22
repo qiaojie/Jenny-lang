@@ -1,0 +1,68 @@
+// case: E0515-P31
+// spec: next/01 §1.1（P-33 五维探针正例：本地、成员导入、模块限定、跨包同名异源 trait 的 NonView/Boxable 超 trait 闭包与 jrt 运行验证）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+module case
+import pa
+import pa.{Tag}
+import pb
+
+trait LocalRep: NonView {
+  fn val_of(self) -> i64
+}
+
+struct Item { n: i64 }
+
+impl LocalRep for Item {
+  fn val_of(self) -> i64 { return self.n }
+}
+
+impl Tag for Item {
+  fn id(self) -> i64 { return self.n + 1 }
+}
+
+impl pb.Tag for Item {
+  fn pid(self) -> i64 { return self.n + 2 }
+}
+
+fn via_local<T: LocalRep>(own x: T) -> i64 {
+  val k: i64 = x.val_of()
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return k + v.len().as<i64>()
+}
+
+fn via_member<T: Tag>(own x: T) -> i64 {
+  val k: i64 = x.id()
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return k + v.len().as<i64>()
+}
+
+fn via_qual<T: pa.Tag>(own x: T) -> i64 {
+  val k: i64 = x.id()
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return k + v.len().as<i64>()
+}
+
+fn via_other_pkg_box<T: pb.Tag>(own x: T) -> i64 {
+  val k: i64 = x.pid()
+  val h: heap T = new heap own x
+  return k + 10
+}
+
+fn good() -> i64 {
+  val r1: i64 = via_local(Item { n: 10 })
+  val r2: i64 = via_member(Item { n: 10 })
+  val r3: i64 = via_qual(Item { n: 10 })
+  val r4: i64 = via_other_pkg_box(Item { n: 10 })
+  assert(r1 == 11)
+  assert(r2 == 12)
+  assert(r3 == 12)
+  assert(r4 == 22)
+  return r1 + r2 + r3 + r4
+}

@@ -1,0 +1,5 @@
+fn boxed<T: Boxable>(own x: T) -> heap T { return new heap own x }
+fn outer<U: NonView>(own x: U) -> i64 {
+  val h = boxed(own x)
+  return 0
+}

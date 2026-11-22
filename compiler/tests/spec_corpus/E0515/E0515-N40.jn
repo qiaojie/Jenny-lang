@@ -1,0 +1,17 @@
+// case: E0515-N40
+// spec: next/00 §1.7.1、next/01 §1.1（P-33 p14 UAF 路径拦截：Box<T: Boxable> 在调用点拒 str，关闭悬垂 heap str UAF）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Box<T: Boxable> { v: heap T }
+
+fn escape() -> Box<str> {
+  val s: String = String.from_str("hello-p33")
+  return Box { v: new heap s.as_str() }
+}
+
+fn main() -> i64 {
+  val b: Box<str> = escape()
+  return (*b.v).len().as<i64>()
+}

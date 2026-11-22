@@ -20,13 +20,18 @@
   1. **声明**：支持在 `trait` 体中声明抽象关联类型 `type Name`（可附带特征约束，如 `type Frame: Send`；文法见 [next/00 附录 A](./00_syntax_and_control_flow.md) `AssocTypeDecl`）；
   2. **实现绑定**：在 `impl Trait for Type` 块中，必须通过 `type Name = ConcreteType`（文法 `AssocTypeBinding`）为该 `trait` 声明的每个关联类型绑定具体类型（若 `Type` 自身已声明同名关联项或由空块盖章继承除外），且 `ConcreteType` 必须满足 `trait` 中声明的关联类型约束；缺失关联类型绑定或签名不匹配报 `E0511_IMPL_TRAIT_METHOD_MISSING`。`Type` 是目标模式，良构规则见 §1.5 IT-1；
   3. **点号类型投影与归一（`Self.Name` / `T.Name`，告别 `<T as Trait>::Item`）**：在 `trait` 声明及 `impl` 块内部可通过 `Self.Name` 引用关联类型，在泛型函数签名与函数体中一律通过直观的点号路径 **`T.Name`** 访问类型形参 `T` 的关联类型（支持多级投影如 `T.Iter.Item`，见 [surface/02 §7](../surface/02_modules_and_blueprint.md) 第 5 条）。当 `T` 已知为具体类型 `ConcreteT` 且存在唯一匹配 `ConcreteT` 的 `impl Trait` 实体（唯一性由 §1.5 IT-4 不相交保证）将 `Name` 绑定为 `U` 时，类型检查器将 `ConcreteT.Name`（及 `impl` 内的 `Self.Name`）自动归一（Normalize）为具体类型 `U`。
-- **内建标记特征 `Send` / `Sync`**（2026-10-25）：可写在约束位置（`<T: Send>`、`type Frame: Send`），由编译器按 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表推导；用户不能为类型实现或否定它们（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。
-- **内建标记特征 `TrivialCopy` / `SharedValue`**（2026-10-26，[收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`），由编译器按 §4.1 推导；用户不能实现或否定（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
+- **内建标记特征 `NonView` / `Boxable: NonView`**（2026-11-22 `P-33` 落地）：
+  - `NonView` 表示非视图类型（`¬IsView(T)`），为内建容器元素（`Vec<T: NonView>`、`SlotBuf<T: NonView>`、`SlotPut<T: NonView>`）的泛型定义处约束；`Boxable: NonView` 表示可直接作为引用构造器内层载荷的类型（`¬IsView(T) ∧ ¬IsRefCtor(T) ∧ ¬IsNullable(T)`），经约束闭包自动蕴含 `NonView`；
+  - `Send`、`Sync`、`SharedValue`、`TrivialCopy` 均在 `marker.jni` 中声明超特征 `: NonView`（`G-32` 以 `core/02 §1` 为准，视图不属于 `TrivialCopy`），经约束闭包自动满足 `NonView`；
+  - 全部 7 项内建自动标记（`NonView` / `Boxable` / `TrivialCopy` / `SharedValue` / `UniqueMove` / `Send` / `Sync`）均由编译器自动结构归纳，用户手写 `impl` 报 **`E0513_ORPHAN_IMPL`**，不可用作 `dyn` 特征对象（报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**）；
+  - **用户 `trait` 的受控标记超 trait 例外（`P-33` Q7-B′）**：允许用户 `trait` 声明以 `NonView` / `Boxable`（及 `+` 组合）作为超 trait（如 `trait Rep: NonView { fn all(self) -> Vec<Self> }`），使 `Self` 在签名与默认方法体及 `<T: Rep>` 调用方经约束闭包自动获得对应标记；`impl Rep for X` 处校验 `X` 满足声明的标记超 trait（违者报 **`E0515`**）；`:` 右侧出现用户 trait、协议 trait（如 `Eq`）、其他未放开标记（如 `Send`）或约束别名仍报 **`E0105`**。
+- **内建标记特征 `Send` / `Sync`**（2026-10-25）：可写在约束位置（`<T: Send>`、`type Frame: Send`），由编译器按 [next/02 §5.1](./02_concurrency_and_fiber.md) 判定表推导（超特征 `: NonView`）；用户不能为类型实现或否定它们（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。
+- **内建标记特征 `TrivialCopy` / `SharedValue` / `UniqueMove`**（2026-10-26，[收口裁定单](../../../plan/archive/memory_closure_decisions.md) K1）：可写在约束位置（`<T: TrivialCopy>`、`<T: SharedValue>`、`<T: UniqueMove>`），由编译器按 §4.1 推导（`TrivialCopy` 与 `SharedValue` 具超特征 `: NonView`）；用户不能实现或否定（手写 `impl` 报 `E0513_ORPHAN_IMPL`）。声明后，泛型定义处按该特征判定所有权操作（§4.1 “抽象形参判定层级”）。
 - **包级孤儿规则与内建属主（Package-Level Coherence & `<builtin>`，2026-10-31 `S1.4c-1` / `P-14`）**：
   1. **跨包 `impl Trait for Type`**：必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部，既不在 `Trait` 所属包也不在 `Type` 所属包声明时报 **`E0513_ORPHAN_IMPL`**；
-  2. **语言内建类型与特征属主（`ownerPkg = "<builtin>"`，[`next/10`](./10_builtins_registry.md)）**：用户包对非本包名义类型（含内建名义类型 `Vec<T>`、`String`、`SlotBuf<T>`、`SlotPut<T>`、`Range<T>`、`RangeInclusive<T>`、`Ordering`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）或为内建类型实现内建特征（`impl BuiltinTrait for BuiltinType`）时，均报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法解析阶段直接报 **`E0105_PARSE_ERROR`**；
+  2. **语言内建类型与特征属主（`ownerPkg = "<builtin>"`，[`next/10`](./10_builtins_registry.md)）**：用户包对非本包名义类型（含内建名义类型 `Vec<T>`、`String`、`SlotBuf<T>`、`SlotPut<T>`、`Range<T>`、`RangeInclusive<T>`、`Ordering`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 全部 7 项自动标记特征（`NonView`/`Boxable`/`TrivialCopy`/`SharedValue`/`UniqueMove`/`Send`/`Sync`）或为内建类型实现内建特征（`impl BuiltinTrait for BuiltinType`）时，均报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法解析阶段直接报 **`E0105_PARSE_ERROR`**；
   3. **允许为内建类型实现本包自定义 `Trait`**：当 `MyTrait` 声明于当前用户包时，`impl MyTrait for Vec<i64>`、`impl MyTrait for i64` 满足孤儿规则（`Trait` 属于本包），合法放行；
-  4. **泛型与内建构造的 Trait 约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型函数/类型实例化点或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若具体类型实参不满足所需的 Trait 约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。满足性按实例判定：要求存在目标模式能匹配该具体实参的 `impl Bound` 实体（§1.5 IT-2）。
+  4. **泛型定义处与实例化点的 Trait / 自动标记约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型定义处（容器元素位要求 `NonView`、引用构造器直接内层要求 `Boxable`）、泛型函数/类型实例化点、用户 trait 标记超 trait 的 `impl` 处或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若类型不满足所需的 Trait 或自动标记约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。协议/用户 trait 的满足性按实例判定（§1.5 IT-2）；内建自动标记按编译器结构归纳谓词判定。
 
 ```jenny
 pub trait Codec {
@@ -52,11 +57,11 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
 
 #### 1.1.1 Trait 约束别名（`BoundAlias`，2026-11-20 `P-32` 落地）
 
-用户代码不开放超 trait（P-31 `#18`）；为避免在多个泛型签名中重复书写长约束组合（如 `Eq + Hash`、`Int + Hash`），`type` 声明支持 **Trait 约束别名（`BoundAlias`）**：
+用户代码不开放一般超 trait（P-31 `#18`，仅 `P-33` Q7-B′ 放开内建标记 `NonView` / `Boxable`）；为避免在多个泛型签名中重复书写长约束组合（如 `NonView + Eq + Hash`、`Int + Hash`），`type` 声明支持 **Trait 约束别名（`BoundAlias`）**：
 
 1. **合法展开位置（共 8 类）**：① 泛型函数/方法/trait 方法形参约束；② 泛型 `struct` 形参约束；③ 泛型 `enum` 形参约束；④ `impl` 形参约束；⑤ 泛型 `trait` 形参约束；⑥ 泛型**值类型别名**形参约束；⑦ `trait` 关联类型约束（`AssocTypeDecl`）；⑧ 另一条 `type` 约束别名的右侧。`|` 类型并集分支内禁止出现约束别名或 trait（报 **`E0343`**）。
-2. **展开算法与循环检测**：约束别名按依赖图递归展开为规范形 `(candSet, traitSet)`（保留完整 `TypeName` 的声明身份键与 `segArgs`，不丢泛型实参；按 `BASE_BUILTIN_INDEX.traitSupertraits` 做内建超 trait 闭包，目前仅 `Ord: Eq`；幂等、交换、按声明身份键确定性排序）；直接/间接/跨类循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**。
-3. **允许与禁止的成员**：允许用户 trait、内建协议 trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）、内建标记 trait（`TrivialCopy`/`SharedValue`/`Send`/`Sync`，透传至借用与谓词子系统）、类型集别名（求交并按 trait 逐候选过滤）、已写全实参的泛型 trait；禁止未给实参的裸泛型 trait（报 **`E0346`**）、具体值类型或 `ValueTypeAlias` 参与 `+`（报 **`E0343`**）。
+2. **展开算法与循环检测**：约束别名按依赖图递归展开为规范形 `(candSet, traitSet)`（保留完整 `TypeName` 的声明身份键与 `segArgs`，不丢泛型实参；统一做内建超 trait 闭包与用户 trait 标记超 trait 传递闭包，含 `Ord: Eq`、`Boxable`/`Send`/`Sync`/`SharedValue`/`TrivialCopy: NonView` 与用户 `trait Tr: NonView/Boxable`；幂等、交换、按声明身份键确定性排序）；直接/间接/跨类循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**。
+3. **允许与禁止的成员**：允许用户 trait、内建协议 trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）、内建标记 trait（`NonView`/`Boxable`/`TrivialCopy`/`SharedValue`/`UniqueMove`/`Send`/`Sync`，透传至借用与谓词子系统）、类型集别名（求交并按 trait 逐候选过滤）、已写全实参的泛型 trait；禁止未给实参的裸泛型 trait（报 **`E0346`**）、具体值类型或 `ValueTypeAlias` 参与 `+`（报 **`E0343`**）。
 4. **单成员合法（#3A）与禁类型形参（#4A）**：单目标指向 trait 或另一约束别名（如 `type E = Eq`、`type Key = EH`）合法，归类为 `BoundAlias`；凡归类为 `BoundAlias` 的声明不得带 `<泛型形参>`（声明处报 **`E0343`**），普通泛型值类型别名的形参可受无参约束别名约束。
 5. **混写规则（#2B / `D225`）**：约束位与 `type` 右侧同口径允许 `TypeUnionBound + TraitBounds`（`|` 紧于 `+`，先并集再按 trait 过滤），禁止反向混写 `Tr + A | B` 与非 `TypePath` 接 `+`（报 **`E0105`**）。
 6. **禁止位置（#5A）**：约束别名（含单成员）用于值类型位置（形参、返回、字段、`val`/`var`、`Vec<EH>`、数组/切片/可空/元组/引用内层、`as`/`try_as`、构造头、错误通道、关联宿主）、特征对象位置（`dyn EH` / `heap dyn EH`）、编译期类型查询（`sizeof`/`alignof`/`typeid`，不级联 `E0340`）、固有 `impl`、trait `impl` 的 `for` 目标及 `delegate` 目标，一律报 **`E0343`**；作为 `impl` 的 trait 目标（`impl EH for S`、`impl E for S`）报 **`E0511`**（不叠报 `E0343`；类型集别名 `impl Int for S` 维持 `E0343`）。
@@ -74,7 +79,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
    - **第三类：算术、位运算与移位算符（支持 `@operator` 白名单重载）**：一元 `-`/`~`、二元 `*`/`/`/`%`/`+`/`-`/`<<`/`>>`/`&`/`^`/`|`（`String + String` 为内建字符串拼接，切片 `[]T` 不支持 `+` 拼接）；
    - **第四类：容器下标与复合赋值（受控 `@operator` 与确定性脱糖）**：`c[i]` 绑定 `@operator("[]")`、`c[i] = v` 绑定 `@operator("[]=")`、`lv op= rhs`（`op` $\in \{+, -, *, /, \%\}$）禁止单独重载，仅对默认只读 `self` 的二元 `@operator("op")` 按 [core/02 §3.1 第 7 条](../core/02_ownership_and_borrowing.md) 单位置受控求值与“先写入新值、后析构旧临时”协议确定性脱糖（对 `own self` 二元算符调用 `lv op= rhs` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**）。
 2. **`Eq` / `Ord` / `Hash` / `Default` / `Clone` 全类型支持与结构化自动合成矩阵（Zero-Boilerplate Synthesis）**：
-   - **单一真值源与超特征边界（2026-11-19 `P-31` 落地）：** 内建特征签名归属 `builtin`，全部内建类型的 Trait 实现（含条件约束）与内建运算符以 `library/builtin/*.jni` 为唯一真值源（汇总见 [next/10](./10_builtins_registry.md)）：`Eq`（`pub fn eq(self, other: Self) -> bool`）、`Ord: Eq`（`pub fn cmp(self, other: Self) -> Ordering`）、`Hash`（`pub fn hash(self) -> u64`）、`Default`（`pub fn default() -> Self`）、`Clone`（`pub fn clone(self) -> Self`）；仅内建 `Ord: Eq` 具有超特征蕴含（`T: Ord` 蕴含 `T: Eq`），用户代码不开放超 trait 声明（组合约束用 `+`，按 `P-31` `#18`）；
+   - **单一真值源与超特征边界（2026-11-19 `P-31` 落地；2026-11-22 `P-33` 扩充）：** 内建特征签名归属 `builtin`，全部内建类型的 Trait 实现（含条件约束）与内建运算符以 `library/builtin/*.jni` 为唯一真值源（汇总见 [next/10](./10_builtins_registry.md)）：`Eq`（`pub fn eq(self, other: Self) -> bool`）、`Ord: Eq`（`pub fn cmp(self, other: Self) -> Ordering`）、`Hash`（`pub fn hash(self) -> u64`）、`Default`（`pub fn default() -> Self`）、`Clone`（`pub fn clone(self) -> Self`），以及自动标记 `NonView`、`Boxable: NonView`、`TrivialCopy: NonView`、`SharedValue: NonView`、`UniqueMove`、`Send: NonView`、`Sync: NonView`；用户代码不开放一般 trait 继承（P-31 `#18`），仅放开内建标记 `NonView` / `Boxable` 作用户 trait 超 trait（P-33 Q7-B′），其余组合约束用 `+` 或约束别名；
    - **各类型类别的 `Eq` / `Ord` / `Hash` 满足与自动合成规则**：
      - **10 个整数标量 `I` / `U`、`bool`、`char`**：内建满足 `Eq`、`Ord`（`false < true`；`char` 按 Unicode 码点）、`Hash`（64 位整数混合）；
      - **内建枚举 `Ordering`、`FaultCode` 与 `SlotPut<T>`（`P-31` `#6A`/`#11A`）**：`Ordering` 内建满足 `Eq`、`Ord`（`Less < Equal < Greater`）、`Hash`、`Clone`；`FaultCode` 内建满足 `Eq`、`Hash`、`Clone`；`SlotPut<T>` 条件满足 `Eq`（`T: Eq`）、`Hash`（`T: Eq + Hash`）、`Clone`（`T: Clone`）；Tier-1 无载荷内建 `error`（`BoundsError`/`CastError`/`StrError`/`HandleError`）按 `D73` 不满足 `Eq`/`Ord`/`Hash`，按 `TrivialCopy` 满足 `Clone`；
@@ -406,7 +411,7 @@ Jenny **严禁 C++ 风格的鸭子类型无约束模板**，所有泛型类型�
 3. **静态单态化（Monomorphization，`--release` 生产态针对值类型与 `heap T` 自动开启）**：
    - 在 `--release` 构建下，对于未标记 `@dynamic` 的 `Vec<i32>`、`Vec<Vec3>` 等值类型与 `heap T` 泛型，编译器自动生成专用机器码并完全内联方法调用，以解锁 LLVM SIMD 自动向量化（目标值，待实测）。
 
-4. **实例化后检查与三模式无关**（2026-10-25 表面统一 S5；编译器待补，台账 `D127`、`D128`）：无论单态化、字典传递还是擦除，类型实参代入后的类型都要在类型层再过一次构造器组合矩阵——`fn boxed<T>(own x: T) -> heap T` 以 `heap U` 实例化得到 `heap heap U`，报 `E0305`（报在实例化点，附实例化链）；类型形参直接出现在引用构造器下时派生事实“`T` 不得为引用构造器类型”，进入蓝图摘要。规则全文见 [next/00 §1.7.1](./00_syntax_and_control_flow.md)。
+4. **定义处 `NonView` / `Boxable` 约束与实例化期检查与三模式无关**（2026-11-22 `P-33` 修订）：无论单态化、字典传递还是擦除，泛型定义处直接将形参放入引用构造器内层或内建容器元素位须在签名显式声明 `Boxable` / `NonView`——例如 `fn boxed<T: Boxable>(own x: T) -> heap T { return new heap own x }` 以 `heap U` / `U?` / `str` 实例化时在调用点报 **`E0515`**；无约束泛型类型别名（如 `type HB<T> = heap T`）与泛型外层 `T?` 在实例化后触发构造器组合矩阵违例时仍报 **`E0305`**（报在实例化点）。规则全文见 [next/00 §1.7.1](./00_syntax_and_control_flow.md)。
 
 > [^6] **与旧卷差异**：旧 04 卷本条的成立依据是"4B 句柄 / 8B 裸指针双表示下全等宽"；GC vNext 已废除双表示（全 8B 裸指针），同构擦除的成立性更强、且不再依赖句柄池。
 
@@ -511,14 +516,14 @@ fn demo() -> usize {
 - **`GcTrace` 与前四者正交**：`gc T` 同时满足 $\text{SharedValue} \land \text{GcTrace}$（共享语义 + GC 追踪义务）；容器实现须分别响应"所有权/计数协议"与"追踪/拆边协议"（`trace_fn` / `detach_fn`，next/03 §7）两个维度；
 - **抽象形参判定层级**（2026-10-26，收口裁定 K1；关闭台账 01/🟠-4、SI-14 定义处部分）：
   1. **所有权操作**：泛型定义处，对没有约束的形参 `T` 按**最保守假设**判定：$\text{UniqueMove} \land \text{NeedsDrop} \land \lnot\text{Send} \land \lnot\text{Sync}$——复制（`val y = x`）报 `E0211`，`own` 移交照常，析构经类型字典 `drop_fn`（显式 `drop x` 同样经 `drop_fn`，平凡实例为空操作，实例化处不报 `E0221`，core/02 §3.4 第 6 条，2026-10-26），`T` 的值不得进入要求 `Send` 的位置；代码生成按字典处理计数与追踪（`retain_fn` / `trace_fn` / `detach_fn` 对不需要的类型为 null）；
-  2. 声明了内建标记约束的形参按约束放行：`<T: TrivialCopy>` 可按位复制且无析构义务；`<T: SharedValue>` 复制即 `retain`；`<T: Send>` / `<T: Sync>` 同 next/02 §5.1 第 12 行；
+  2. 声明了内建标记约束的形参按约束放行：`<T: NonView>` 排除视图可作容器元素；`<T: Boxable>` 排除视图、引用构造器与 `T?` 可直接作引用构造器内层；`<T: TrivialCopy>` 可按位复制且无析构义务（自动蕴含 `NonView`）；`<T: SharedValue>` 复制即 `retain`（自动蕴含 `NonView`）；`<T: UniqueMove>` 满足唯一移动；`<T: Send>` / `<T: Sync>` 同 next/02 §5.1 第 12 行（均自动蕴含 `NonView`）；
   3. `@spin if T is <特征>` 分支内按收窄后的特征判定（标准库容器的特征分流即依赖此条，§4.2）；
   3′. **约束不经自动脱壳满足**（2026-10-28 落地，M-K3-03，C-80）：接收者自动脱壳（core/02 §2.5）只作用于方法调用的接收者；`gc U` / `heap U` 作类型实参时，不因 `U` 实现了某 trait 而满足 `T: Trait` 约束——`gc U` 自身须实现该 trait；
   3″. **经类型形参约束的调用用签名契约**（2026-10-28 落地，M-K1-06）：泛型体内经约束调用（`x.m()`，`x: T: Trait`）的视图流按 `FlowContract` 计算，`dyn` 方法与函数值同理（core/03 §3.6）；
-  4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1）：
-     - 所有权操作（第 1–3 条）：定义处按保守假设检查，已覆盖全部实例，**实例化处不新增诊断**；
-     - 视图（2026-10-26 全量推演 C-03）：类型形参的值按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
-     - 类型良构谓词——`ArenaStorable`（next/04 §6.2）、`TreeOnly` 非树宿主禁令（next/05 §5.3，2026-10-26；2026-10-28 由 `ContainsGuard` 并入）、`DomainBound`（next/02 §5.1）、构造器组合矩阵（next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、`Send` / `Sync` 约束的满足、以及泛型体内 `typeid<T>()` 的 `¬IsView(T) ∧ ¬ContainsBrand(T)` 约束（`E0340`，§2.2）：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。这与既有的“定义处 + 实例化后两次检查”一致。
+  4. **两类判定的时机不同**（[19 号推演](../tests/19_memory_closure_dry_run.md) 19/D-1；2026-11-22 `P-33` 修订）：
+     - 所有权操作与 `NonView` / `Boxable` 边界（第 1–3 条）：定义处按签名与保守假设检查（容器元素要求 `NonView`，引用构造器直接内层要求 `Boxable`，缺约束报 `E0515`；调用点按签名校验实参），跨模块纯 `.jni` 蓝图与三编译模式均在定义处闭环；
+     - 视图（2026-10-26 全量推演 C-03）：未排除视图的类型形参按“可能是视图”参与 core/03 §3.3a 被调方规则（可作写入 `mut` 位置的视图源，其 Origin 计为该形参）；调用方规则按实例化后的类型判定，泛型实例自动覆盖；
+     - 其余两阶段类型良构谓词——`ArenaStorable`（next/04 §6.2）、`TreeOnly` 非树宿主禁令（next/05 §5.3，2026-10-26；2026-10-28 由 `ContainsGuard` 并入）、`DomainBound`（next/02 §5.1）、泛型外层 `?` 与无约束泛型别名展开的构造器组合矩阵（`E0305`，next/00 §1.7.1）、含 `gc` 类型的钩子禁令 `E0213`（next/03 §11 第 3 条）、以及泛型体内 `typeid<T>()` 的 `¬IsView(T) ∧ ¬ContainsBrand(T)` 约束（`E0340`，§2.2）：定义处只检查写出的具体类型，涉及形参的部分**推迟到实例化后检查**，违者在实例化点报错并指向定义。
   示例：`pub fn dup<T: TrivialCopy>(x: T) -> (T, T) { val y = x  return (x, y) }`；不写约束则 `val y = x` 报 `E0211`。
 - **`Mutate` 特征已删除**（S2-PATCH-5 方案 a）：`mut self` 的可变性由参数三态与 `E0106` 静态表达，不属于类型特征，也不属于 effect 标签（MVP core/04 §5.2 标签集 11→6 已同步删除）。
 

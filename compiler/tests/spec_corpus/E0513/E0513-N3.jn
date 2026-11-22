@@ -1,0 +1,9 @@
+// case: E0513-N3
+// spec: next/01 §1.1、next/08 E0513（P-33：禁止用户手写 impl NonView / impl Boxable，报 E0513）
+// expect: E0513
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+impl NonView for S {}
+impl Boxable for S {}

@@ -1,0 +1,1 @@
+fn bad<X>(own x: X) -> heap X { return new heap own x }

@@ -1,0 +1,3 @@
+trait Rep: NonView {
+  fn boxme(own self) -> heap Self { return new heap own self }
+}

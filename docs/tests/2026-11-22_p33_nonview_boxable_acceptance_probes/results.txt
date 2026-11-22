@@ -1,0 +1,68 @@
+# 验收对象 96d3312e 导出副本实测（claude-acceptance，2026-11-22）
+| 编号 | 维度 | 构造 | 期望 | 实测 | 判定 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| h01 | 1 本地 | struct Box<T> { v: heap T } 缺 Boxable | E0515 | E0515  | OK |
+| h02 | 1 本地 | Box<T: Boxable> 正例，jrt 断言值 | 零诊断 | 零诊断 run:pass | OK |
+| h03 | 1 本地 | 调用点：Box<T: Boxable> 以 str 实例化（字面量构造） | E0515 | E0515  | OK |
+| h04 | 1 本地 | 调用点：boxed<T: Boxable> 以 str 推断实例化 | E0515 | E0311,E0515  | OK+extra |
+| h05 | 1 本地 | 调用点：boxed<T: Boxable> 以只含视图字段的记录实例化 | E0515 | E0311,E0515  | OK+extra |
+| h06 | 1 本地 | 调用点：boxed 以 i64?（NonView 但非 Boxable）实例化 | E0515 | E0311,E0515  | OK+extra |
+| h07 | 1 本地 | 调用点：boxed 以 heap i64 实例化（引用构造器不 Boxable） | E0515 | E0311,E0515  | OK+extra |
+| h08 | 1 本地 | NonView 不蕴含 Boxable：<T: NonView> 用 heap T | E0515 | E0515  | OK |
+| h09 | 1 本地 | 泛型转发：外层 U 无约束调 boxed<T: Boxable>（无标注局部） | E0515 | E0311,E0515  | OK+extra |
+| h10 | 1 本地 | 泛型转发：外层 U: NonView 调 boxed<T: Boxable> | E0515 | E0311,E0515  | OK+extra |
+| h11 | 1 本地 | 无标注 new heap own x（泛型 T 无约束） | E0515 | E0311,E0515  | OK+extra |
+| h12 | 1 本地 | 显式实参 need<V>：只含视图字段记录实例化 NonView | E0515 | E0515  | OK |
+| h13 | 1 本地 | 定长数组 [2]str 实例化 NonView | E0515 | E0515  | OK |
+| h14 | 1 本地 | 类型集含视图候选 <T: i64 | str> 放进 Vec<T> | E0515 | E0515  | OK |
+| h15 | 1 本地 | 类型集全非视图 <T: i64 | u8> 放进 Vec<T>，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h16 | 1 本地 | enum 载荷 heap T 缺 Boxable | E0515 | E0515  | OK |
+| h17 | 1 本地 | impl<T> 方法体 heap T 缺 Boxable（形参来自 impl） | E0515 | E0214,E0515  | OK+extra |
+| h18 | 1 本地 | trait: NonView 默认体用 heap Self（缺 Boxable） | E0515 | E0515  | OK |
+| h19 | 1 本地 | trait: Boxable 默认体用 heap Self，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h20 | 1 本地 | impl Rep for 只含视图字段记录（Rep: NonView） | E0515 | E0515  | OK |
+| h21 | 1 本地 | impl Rep for i64?（Rep: Boxable，可空不 Boxable） | E0515 | E0515  | OK |
+| h22 | 1 本地 | D231：TrivialCopy 以 str 实例化（G-32：视图不属 TrivialCopy） | E0515 | E0515  | OK |
+| h23 | 1 本地 | D231：Send 以只含视图字段记录实例化 | E0515 | E0515  | OK |
+| h24 | 1 本地 | D231：UniqueMove 以 String / 含 Vec 记录（正例）jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h25 | 1 本地 | D231：<T: Send> 转发给 <U: NonView>（闭包传递），jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h26 | 1 本地 | Q5：heap dyn NonView / dyn Boxable 作字段 | E0343 | E0343  | OK |
+| h27 | 1 本地 | 嵌套泛型别名：type HB<T> = heap T; type HB2<T> = HB<T>; 无约束 U 用 HB2<U> | E0515 | E0515  | OK |
+| h28 | 1 本地 | 嵌套泛型别名代入视图：HB2<str> 作字段 | E0305 | E0203  | DIFF |
+| h29 | 1 本地 | 泛型别名 V<T> = Vec<T> 在 struct 泛型字段 V<U> 无约束 | E0515 | E0515  | OK |
+| h30 | 1 本地 | 结构体字段经泛型 struct 间接实例化 Bag<str>（Bag<T: NonView>） | E0515 | E0515  | OK |
+| h31 | 1 本地 | UAF 原路径：Box<T: Boxable> 在函数体以 str 实例化后返回 | E0515 | E0515  | OK |
+| h32 | 1 本地 | impl<T> Bag<T> 头部（Bag<T: NonView>）漏写约束 | E0515 | E0515  | OK |
+| h33 | 1 本地 | 无标注 Vec 推断元素为 str（函数体；不得零诊断） | ! | E0311  | OK |
+| h34 | 1 本地 | 无标注 Vec 推断元素为无约束 T（无任何类型标注出现 Vec<T>；不得零诊断） | ! | E0311  | OK |
+| h37 | 1 本地 | impl<T> Rep for W<T>（Rep: NonView，W<T> { x: T }，T 无约束） | E0515 | E0515  | OK |
+| h38 | 1 本地 | impl<T: NonView> Rep for W<T> 正例 + <U: Rep> 放进 Vec<U>，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h39 | 1 本地 | D231：UniqueMove 以无约束 W<T> 单独实例化（N44 b8 拆出单测） | E0515 | E0515  | OK |
+| h35 | 1 本地 | h34 再以 str 调用（端到端不得零诊断） | ! | E0311  | OK |
+| h36 | 1 本地 | Vec.new<T>() 显式实参在无约束 T 下（表达式位类型实参） | ! | E0311,E0346  | OK |
+| h40 | 2 成员导入 | import pa.{Tag}（Tag: Boxable）+ 约束别名改名 type Rp = Tag；Rp 作 heap T 约束，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h41 | 2 成员导入 | import pa.{Tag}（Tag: NonView）不蕴含 Boxable：heap T 应拒 | E0515 | E0515  | OK |
+| h42 | 2 成员导入 | 导入的泛型 struct pa.{Box}（Box<T: Boxable>）以 str 实例化 | E0515 | E0515  | OK |
+| h43 | 2 成员导入 | 导入的约束别名 pa.{Key}（Key = NonView + Eq）用于 Vec<T>，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h44 | 2 成员导入 | 导入泛型别名 pa.{HB}（HB<T> = heap T）在无约束 U 上使用 | E0515 | E0515  | OK |
+| h50 | 3 模块限定 | impl pa.Tag for str（pa.Tag: NonView） | E0515 | E0513,E0515  | OK+extra |
+| h51 | 3 模块限定 | 限定泛型 struct pa.Box<str> 作字段 | E0515 | E0515  | OK |
+| h52 | 3 模块限定 | 限定泛型 struct pa.Box<U>，U 无约束 | E0515 | E0515  | OK |
+| h53 | 3 模块限定 | 限定调用 pa.save(s)（save<T: Boxable>）传只含视图字段记录 | E0515 | E0311,E0515  | OK+extra |
+| h54 | 3 模块限定 | 限定约束别名 pa.Key（NonView + Eq）不蕴含 Boxable，heap T 应拒 | E0515 | E0515  | OK |
+| h60 | 4 同名异源 | 本地 trait Tag（无标记）遮蔽导入 pa.Tag: NonView 的同名；<T: Tag> 用 Vec<T> 应拒 | E0515 | E0515  | OK |
+| h61 | 4 同名异源 | h60 对照：本地 Tag 改名 LTag，<T: pa.Tag> 用 Vec<T> 应过，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h62 | 4 局部遮蔽 | 泛型形参名取 Boxable（遮蔽内建标记），heap Boxable 应拒 | E0515 | E0316,E0343,E0515  | OK+extra |
+| h63 | 4 局部遮蔽 | h62 对照：形参改名 X，heap X 应拒（结论应与 h62 一致） | E0515 | E0515  | OK |
+| h64 | 4 局部遮蔽 | 用户 struct 名 NonView 与内建标记同名 | ? | E0317,E0343  | INFO |
+| h65 | 4 局部遮蔽 | 泛型形参名 NonView 作 Vec 元素：Vec<NonView>（形参无约束）应拒 | E0515 | E0316,E0343,E0515  | OK+extra |
+| h66 | 4 同名异源 | 两包同名 trait：pa.Tag: Boxable、pb.Tag 无标记；<T: pb.Tag> 用 heap T 应拒 | E0515 | E0515  | OK |
+| h67 | 4 同名异源 | 两包同名 trait（pa.Tag: Boxable、pb.Tag 无标记）：impl pb.Tag for 本地视图记录 V { s: str } 应过（jrt 断言） | 零诊断 | 零诊断 run:pass | OK |
+| h68 | 4 同名异源 | 两包同名 trait（pa.Tag: Boxable、pb.Tag 无标记）：impl pa.Tag for 本地视图记录 V { s: str } 应拒 | E0515 | E0515  | OK |
+| h70 | 5 配对 | .jni 声明 trait Rep: NonView，.jn 实现同声明；<T: a.Rep> 用 Vec<T>，jrt 断言 | 零诊断 | 零诊断 run:pass | OK |
+| h71 | 5 配对 | .jni 写 trait Rep: NonView、.jn 漏写超 trait（签名不一致应报错） | ! | E0114  | OK |
+| h72 | 5 配对 | .jni 声明 fn mk<T: NonView>，.jn 实现体用 heap T（缺 Boxable） | E0515 | E0515  | OK |
+| h73 | 5 配对 | .jni struct Box<T: Boxable> + .jn 同声明；调用方 a.Box<str> 作字段 | E0515 | E0515  | OK |
+| h74 | 5 配对 | .jni impl 块：struct W<T> 的 impl<T> 方法签名返回 heap T（缺 Boxable） | E0515 | E0515  | OK |
+
+非 OK 项：13 / 63

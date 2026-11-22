@@ -1,0 +1,15 @@
+// case: E0515-N47
+// spec: next/01 §1.1（P-33 五维探针第 4 维反例：跨包同名异源 pa.Tag: NonView 不泄漏到未声明 NonView 的 pb.Tag）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+module case
+import pa
+import pb
+
+fn bad<T: pb.Tag>(own x: T) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return v
+}

@@ -1,0 +1,4 @@
+struct Bag<T: NonView> { items: Vec<T> }
+impl<T> Bag<T> {
+  fn n(self) -> isize { return self.items.len() }
+}

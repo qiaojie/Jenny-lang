@@ -1,0 +1,8 @@
+struct U { v: Vec<i64> }
+fn need<T: UniqueMove>(own x: T) -> i64 { return 4 }
+fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  val r: i64 = need(own U { v: own v })
+  assert(r == 4)
+  return r
+}

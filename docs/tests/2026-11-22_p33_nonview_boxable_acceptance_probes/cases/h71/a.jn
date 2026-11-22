@@ -1,0 +1,4 @@
+module case.a
+pub trait Rep {
+  fn v(self) -> i64
+}

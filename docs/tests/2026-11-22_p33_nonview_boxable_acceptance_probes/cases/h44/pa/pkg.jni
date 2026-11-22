@@ -1,0 +1,5 @@
+```jenny_decl
+module pa
+
+pub type HB<T> = heap T
+```

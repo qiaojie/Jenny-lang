@@ -181,11 +181,12 @@
 
    **`raw` 的内层**：限 C 布局值类型，由 [next/06](./06_domain_boundary.md) 定义（阶段 4）；容器、C 函数指针与可空表示随 next/06 定稿（2026-10-26 C-40 / C-41）。
    附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪；`arena('a)` 的品牌规则不变。
-3. **两次检查**：
-   - **源码**：源码写出的类型（含带参类型别名展开后）在定义处检查，违者报 `E0304_NESTED_REF_CTOR`；**类型别名展开后，`E0301`、`E0304`、`E0331` 同样检查**（`P20-R11`：`type G = handle(own) T` 之后写 `G?` 与直接写 `handle(own) T?` 等价，报 `E0304`；`type B = borrow T` 之后写 `B?` 同理）；
-   - **泛型实例化后**：类型实参代入后，实例化签名、函数体中出现的每个类型（含 `new` 结果类型、局部绑定类型、字段类型）及泛型类型实例的字段类型再过一次矩阵，在**关联类型投影归一化之后**检查；违者报 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，**报在实例化点**，附实例化链（泛型定义位置、出问题的类型表达式、代入关系 `T := heap U`）。单态化、字典传递、擦除三种编译模式（[next/01 §3](./01_traits_and_generics.md)）一律在类型层检查。
-4. **`new` 的语义按定义处类型**：泛型形参 `T` 不解壳、不判重复装盒，`new heap own x`（`x: T`）结果恒为 `heap T`；以 `heap U` 实例化得到的 `heap heap U` 由第 3 条拒绝。
-5. **派生约束公开**：类型形参直接出现在引用构造器之下（`heap T`、`new gc own x` 中 `x: T` 等）时，编译器为它派生事实“`T` 不得为引用构造器类型”，按 [core/04 §5](../core/04_errors_and_effects.md) 推导诊断事实写入蓝图摘要与 `--ai-json`；不进签名，不要求手写。派生事实在调用图上求最小不动点（`f<T>` 以 `T` 实例化带该事实的泛型时，`f` 的 `T` 同样获得该事实）；它属于模块对外契约，变化须出现在蓝图摘要差分中。
+3. **源码检查、定义处 `Boxable` 约束与实例化期 `E0305` 留用范围（2026-11-22 `P-33` 修订）**：
+   - **源码**：源码写出的具体类型（含单目标非泛型类型别名展开后）在定义处检查，违者报 `E0304_NESTED_REF_CTOR`（内层为具体视图报 `E0203`）；**类型别名展开后，`E0301`、`E0304`、`E0331` 同样检查**（`P20-R11`：`type G = handle(own) T` 之后写 `G?` 与直接写 `handle(own) T?` 等价，报 `E0304`；`type B = borrow T` 之后写 `B?` 同理）；
+   - **泛型定义处 `Boxable` 检查（`E0515`）**：当泛型形参、用户 trait 的 `Self` 或关联类型投影 `A.Out` 直接出现在引用构造器（`heap` / `handle(own)` / `handle` / `borrow` / `borrow(mut)` 及未来放开的 `gc` / `arena`；`shared` 另按 v0.4 规则单列）内层（含无显式标注的 `new heap own x` / `new handle own x`）时，定义处要求内层类型满足内建自动标记 **`Boxable`**（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`），缺失即在定义处报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；调用点 / 实例化点按签名校验实参满足 `Boxable`（不满足报 `E0515`），单态化、字典传递、擦除三种编译模式及跨模块纯 `.jni` 蓝图边界统一闭合；
+   - **泛型类型别名与外层 `?` 的实例化期检查（`E0305`）**：泛型值类型别名体在定义处豁免 `NonView` / `Boxable` 检查，在每个展开使用点按替换后类型全检——无约束泛型别名展开触发构造器组合矩阵违例（如 `type Opt<T> = T?` 配 `Opt<borrow S>`、`type HB<T> = heap T` 配 `HB<heap U>` / `HB<S?>` / `HB<str>`）以及泛型外层 `T?` 代入禁止外层可空的类型（如 `borrow S`）时，在实例化点报 **`E0305_NESTED_REF_CTOR_IN_INSTANTIATION`**。
+4. **`new` 的语义按定义处类型**：泛型形参 `T: Boxable` 不解壳、不判重复装盒，`fn boxed<T: Boxable>(own x: T) -> heap T { return new heap own x }` 结果恒为 `heap T`；以 `heap U` / `U?` / `str` 实例化时在调用点因不满足 `Boxable` 报 `E0515`。
+5. **~~派生约束公开~~（2026-11-22 `P-33` 废除）**：原“引用构造器派生隐式约束事实进 `.jnsum` / `--ai-json` 并在调用图求不动点”（旧 `D125`）已废除；引用构造器内层与容器元素的约束统一由签名中的显式内建自动标记 **`Boxable` / `NonView`**（及用户 trait 的 `: NonView` / `: Boxable` 超 trait 声明）表达，跨模块纯 `.jni` 蓝图天然自足。
 6. **由此关闭**：`handle gc T`、`heap gc T` 等在源码、别名、泛型任一途径都不可产生；经字段组合的等价拓扑（`handle NodeRef`、含 `gc` 字段的 `heap Wrapper`）仍存在，由 [next/05](./05_handle_and_runtime_borrow.md) 附录 A-14 与 [next/03](./03_gc_and_managed_heap.md) 承接。
 
 ## 2. 声明与函数（L1）
@@ -597,7 +598,7 @@ InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表�
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)
 TraitDecl       = [ AttributeList ] , [ Visibility ] , "trait" , Ident , [ TypeParams ] , [ ":" , TraitBounds ] , "{" ,
                   { AssocTypeDecl | TraitMethodDecl } , "}" ;
-                (* 超 trait 子句只用于内建蓝图；用户代码请用 + 组合约束 *)
+                (* 超 trait 子句用于内建蓝图；用户 trait 仅允许声明内建标记 NonView / Boxable（P-33 Q7-B′），其余组合请用 + 或约束别名 *)
 AssocTypeDecl   = "type" , Ident , [ ":" , TraitBounds ] ;
 TraitMethodDecl = FnHeader , [ Block ] ;
 ImplDecl        = "impl" , [ TypeParams ] , TypePath , [ "for" , TypeExpr ] , "{" ,

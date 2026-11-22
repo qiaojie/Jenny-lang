@@ -1,0 +1,3 @@
+type HB<T> = heap T
+type HB2<T> = HB<T>
+struct S { b: HB2<str> }

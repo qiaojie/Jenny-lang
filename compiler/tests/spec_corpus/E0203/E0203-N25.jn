@@ -1,0 +1,10 @@
+// case: E0203-N25
+// spec: core/03 §1.3（P-33 Q2-A：函数体内具体 Vec<str> 仅报单一 E0203，不叠报 E0515）
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val v: Vec<str> = Vec.new()
+  return v.len().as<i64>()
+}

@@ -1,0 +1,7 @@
+```jenny_decl
+module pa
+
+pub trait Tag: Boxable {
+  fn id(self) -> i64
+}
+```

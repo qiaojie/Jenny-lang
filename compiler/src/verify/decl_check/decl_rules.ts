@@ -45,8 +45,16 @@ import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
-import { extractConstParams, extractBounds, extractBoundAliasInfo, extractCandidateSets, satisfiesTrait, satisfiesCandidateSet } from "./bounds.ts";
-import { expandAssocTypeBounds } from "../bound_alias.ts";
+import {
+  autoMarkerFailMsg,
+  extractConstParams,
+  extractBounds,
+  extractBoundAliasInfo,
+  extractCandidateSets,
+  satisfiesTrait,
+  satisfiesCandidateSet,
+} from "./bounds.ts";
+import { expandAssocTypeBounds, expandTraitSelfBounds, expandTraitSupertraits } from "../bound_alias.ts";
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
@@ -248,6 +256,12 @@ export function checkTraitImpl(
   }
   const ownerT = d.forType!;
   const ownerName = ownerT.kind === "TypeName" ? nomName(ownerT) : keyOf(ownerT);
+  // P-33 Q7-B′：用户 trait 声明的标记超 trait（NonView / Boxable）须由实现目标类型满足，违者报 E0515
+  for (const sup of expandTraitSupertraits(tr, idx.boundAliasCtx).traits) {
+    if (!satisfiesTrait(dc, ownerT, sup.key, implBounds, implSets)) {
+      diag(E0515, autoMarkerFailMsg(dc, ownerT, sup.key, `\`impl ${tr.name} for ${showType(dc, ownerT)}\` 的实现类型`, ""), d.span);
+    }
+  }
   // S1-10：impl 内 `type X = T` 关联类型绑定（签名中 `Self.X` / `Owner.X` 投影经它解析）
   const assoc = new Map<string, TypeExpr>();
   const assocBindings = new Map<string, AssocTypeBinding>();
@@ -655,9 +669,8 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       if (d.forType !== null) checkTraitImpl(dc, d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix), (n) => dc.in.importedNames.has(n), implBounds, implSets);
     } else if (d.kind === "TraitDecl") {
       const trBounds = extractBounds(dc, d.typeParams);
-      // R8：trait 默认体内 `self.q()`——self 绑定为 Self 类型，Self 以本 trait 为 bound，
-      // `findTraitBoundMethod("Self",…)` 沿 bound 解析成员
-      trBounds.set("Self", new Set([uOf(dc, d.name)]));
+      // R8 + P-33 Q7-B′：trait 默认体内 `self.q()`——Self 以本 trait 及全部标记超 trait 闭包为 bound
+      trBounds.set("Self", expandTraitSelfBounds(uOf(dc, d.name), d, dc.in.idx.boundAliasCtx));
       const selfTy: TypeExpr = { kind: "TypeName", path: ["Self"], segArgs: [[]], span: d.span };
       const trSets = extractCandidateSets(dc, d.typeParams, undefined, false);
       const trConstParams = extractConstParams(dc, d.typeParams);

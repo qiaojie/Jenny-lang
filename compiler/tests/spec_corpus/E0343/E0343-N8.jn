@@ -1,0 +1,13 @@
+// case: E0343-N8
+// spec: next/08 E0343（P-33 Q5：内建自动标记不可作 dyn 特征对象）
+// expect: E0343
+// mode: run
+// milestone: M5
+
+fn f1(x: dyn NonView) -> i64 { return 0 }
+fn f2(x: dyn Boxable) -> i64 { return 0 }
+fn f3(x: dyn Send) -> i64 { return 0 }
+fn f4(x: dyn Sync) -> i64 { return 0 }
+fn f5(x: dyn TrivialCopy) -> i64 { return 0 }
+fn f6(x: dyn SharedValue) -> i64 { return 0 }
+fn f7(x: dyn UniqueMove) -> i64 { return 0 }

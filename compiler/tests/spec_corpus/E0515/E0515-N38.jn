@@ -1,0 +1,10 @@
+// case: E0515-N38
+// spec: core/03 §1.3、next/01 §1.1（P-33 定义处检查：内建容器 Vec/SlotBuf/SlotPut 元素泛型形参缺 NonView）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Bag<T> { items: Vec<T> }
+fn mk_vec<T>() -> Vec<T> { return Vec.new() }
+fn mk_buf<T>() -> SlotBuf<T> { return SlotBuf.new(4) }
+fn mk_put<T>(own x: T) -> SlotPut<T> { return SlotPut.Full(own x) }

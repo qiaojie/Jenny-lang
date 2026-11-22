@@ -1,0 +1,3 @@
+struct W<T> { x: T }
+fn need_unique<T: UniqueMove>(own x: T) -> i64 { return 0 }
+fn b8<T>(own w: W<T>) -> i64 { return need_unique(own w) }

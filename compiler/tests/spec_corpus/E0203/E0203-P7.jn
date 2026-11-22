@@ -1,0 +1,36 @@
+// case: E0203-P7
+// spec: core/03 §1.3、§3.1（P-33 结构体字段与枚举载荷非视图容器/堆盒正例，jrt 真执行断言）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct OkV {
+  v: Vec<String>,
+  h: heap i64,
+}
+
+enum OkE {
+  A(Vec<i64>),
+  B(heap String),
+}
+
+fn good() -> i64 {
+  var vs: Vec<String> = Vec.new()
+  vs.push(String.from_str("hi"))
+  val ov: OkV = OkV { v: own vs, h: new heap 12 }
+  assert(ov.v.len() == 1 && *ov.h == 12)
+  var vi: Vec<i64> = Vec.new()
+  vi.push(5)
+  val e1: OkE = OkE.A(own vi)
+  val e2: OkE = OkE.B(new heap String.from_str("ok"))
+  val r1: i64 = match e1 {
+    OkE.A(arr) -> arr.len().as<i64>()
+    OkE.B(_) -> 0
+  }
+  val r2: i64 = match e2 {
+    OkE.A(_) -> 0
+    OkE.B(hs) -> (*hs).len().as<i64>()
+  }
+  assert(r1 == 1 && r2 == 2)
+  return r1 + r2
+}

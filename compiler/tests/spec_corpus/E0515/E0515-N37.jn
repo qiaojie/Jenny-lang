@@ -1,0 +1,13 @@
+// case: E0515-N37
+// spec: next/00 §1.7.1、next/01 §1.1（P-33 定义处检查：引用构造器直接内层泛型形参缺 Boxable）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Box<T> { v: heap T }
+struct H<T> { h: handle(own) T }
+fn boxed<T>(own x: T) -> heap T { return new heap own x }
+fn body_leak<T>(own x: T) -> i64 {
+  val h: heap T = new heap own x
+  return 0
+}

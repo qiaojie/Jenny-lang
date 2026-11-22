@@ -1,0 +1,1 @@
+fn bad<NonView>(own x: NonView) -> Vec<NonView> { return Vec.new() }

@@ -1,0 +1,7 @@
+struct W<T> { x: T }
+impl<T> W<T> {
+  fn boxit(own self) -> i64 {
+    val h: heap T = new heap own self.x
+    return 0
+  }
+}

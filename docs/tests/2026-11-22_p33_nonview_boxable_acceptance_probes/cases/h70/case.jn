@@ -1,0 +1,9 @@
+module case
+import case.a
+struct It { n: i64 }
+impl a.Rep for It { fn v(self) -> i64 { return self.n } }
+fn good() -> i64 {
+  val v: Vec<It> = a.mk(It { n: 5 })
+  assert(v.len() == 1)
+  return 1
+}

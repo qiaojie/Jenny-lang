@@ -1,0 +1,37 @@
+// case: E0515-P30
+// spec: next/01 §1.1、§4.1（D231 正例：Send/Sync/SharedValue/UniqueMove 具体类型、约束闭包、类型集候选与约束别名 Key）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+struct C { k: i64 }
+trait Rep { fn all(self) -> i64 }
+impl Rep for C { fn all(self) -> i64 { return self.k } }
+type RepSend = Rep + Send
+type Key = NonView + Eq + Hash
+
+fn f_send<T: Send>(x: T) -> i64 { return 1 }
+fn f_sync<T: Sync>(x: T) -> i64 { return 2 }
+fn f_shared<T: SharedValue>(x: T) -> i64 { return 3 }
+fn f_unique<T: UniqueMove>(own x: T) -> i64 { return 4 }
+fn f_rep_send<T: RepSend>(x: T) -> i64 { return x.all() }
+fn f_key<T: Key>(a: T, b: T) -> bool { return a == b }
+fn f_send_from_int<T: Int>(x: T) -> i64 { return f_send(x) }
+fn f_send_pass<T: Send>(x: T) -> i64 { return f_send(x) }
+
+fn good() -> i64 {
+  val s: String = String.from_str("ok")
+  var v: Vec<i64> = Vec.new()
+  v.push(9)
+  assert(f_send(3) == 1)
+  assert(f_send(C { k: 5 }) == 1)
+  assert(f_send_from_int(7) == 1)
+  assert(f_send_pass(8) == 1)
+  assert(f_sync(3) == 2)
+  assert(f_shared(s) == 3)
+  assert(f_unique(own v) == 4)
+  assert(f_rep_send(C { k: 11 }) == 11)
+  assert(f_key(4, 4))
+  return f_rep_send(C { k: 11 })
+}

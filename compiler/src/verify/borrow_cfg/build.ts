@@ -1184,14 +1184,15 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
     for (const tp of allTps) {
       const exp = expandTypeParamConstraints(tp, boundCtx);
       const bs = [...new Set([...exp.traitKeys, ...exp.markerNames])];
-      // P-23 §2.3 第 7 条 / P-32：类型集界全部候选均为标量（TrivialCopy）时，借用/所有权层按 TrivialCopy 归类且非视图
+      // P-23 §2.3 第 7 条 / P-32 / P-33：类型集界全部候选均为标量（TrivialCopy: NonView / Boxable）时，借用/所有权层按 TrivialCopy + NonView + Boxable 归类
       if (
         exp.rawUnionTypes !== null &&
         exp.rawUnionTypes.length > 0 &&
-        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!)) &&
-        !bs.includes("TrivialCopy")
+        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!))
       ) {
-        bs.push("TrivialCopy");
+        if (!bs.includes("TrivialCopy")) bs.push("TrivialCopy");
+        if (!bs.includes("NonView")) bs.push("NonView");
+        if (!bs.includes("Boxable")) bs.push("Boxable");
       }
       if (bs.length > 0) typeParamBounds[tp.name] = bs;
     }

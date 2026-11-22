@@ -20,7 +20,12 @@ import { moduleKeyOf } from "../../core/ast.ts";
 import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
-import { classifyTypeAliases, type BoundAliasContext, type ResolvedBoundAlias } from "../bound_alias.ts";
+import {
+  classifyTypeAliases,
+  collectUserTraitSupertraits,
+  type BoundAliasContext,
+  type ResolvedBoundAlias,
+} from "../bound_alias.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -95,12 +100,14 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
   );
   const boundAliases = new Map<string, ResolvedBoundAlias>();
   const emptyBoundAliases = new Set<string>();
+  const userTraitSupertraits = new Map<string, readonly string[]>();
   const isTraitKey = (k: string): boolean => traits.has(k) || AUTO_MARKER_TRAITS.has(k);
   const boundAliasCtx: BoundAliasContext = {
     typeSets,
     boundAliases,
     valueAliases: typeAliases,
     isTraitKey,
+    userTraitSupertraits,
     keyOfTypeName: nomName,
     keyOfTypeExpr: keyOf,
   };
@@ -235,11 +242,13 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       }
     }
   }
-  // 分类 TypeAliasDecl：ValueTypeAlias / TypeSetAlias / BoundAlias（P-17 §2.2 + P-32 单一入口）
+  // 分类 TypeAliasDecl：ValueTypeAlias / TypeSetAlias / BoundAlias（P-17 §2.2 + P-32 + P-33 Q7-B′ 单一入口）
   {
+    for (const [k, sups] of collectUserTraitSupertraits(idx.traits)) userTraitSupertraits.set(k, sups);
     const classified = classifyTypeAliases({
       rawAliases: idx.rawTypeAliases,
       isTraitKey,
+      userTraitSupertraits,
       keyOfTypeName: nomName,
       keyOfTypeExpr: keyOf,
       builtinTypeSets: idx.typeSets,

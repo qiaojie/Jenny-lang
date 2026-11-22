@@ -1,15 +1,39 @@
 // decl_check/bounds.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type ErrorDecl, type Expr, type FnDecl, type TypeDyn, type TypeExpr, type TypeParam, typeChildren, NON_CHILD_KEYS } from "../../core/ast.ts";
+import {
+  type ErrorDecl,
+  type Expr,
+  type FnDecl,
+  type ImplDecl,
+  type StructDecl,
+  type TraitDecl,
+  type TypeDyn,
+  type TypeExpr,
+  type TypeParam,
+  typeChildren,
+  NON_CHILD_KEYS,
+} from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
-import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
+import {
+  boxableType,
+  isViewType,
+  nonViewType,
+  sendType,
+  sharedValueType,
+  syncType,
+  treeOnlyType,
+  trivialCopyType,
+  uniqueMoveType,
+  type PredAnswer,
+  type PredIndex,
+} from "../predicates.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
   builtinHostKeyAndArgs,
   lookupBuiltinTraitImpl,
 } from "../../sema/builtin_index.ts";
-import { expandTypeParamConstraints } from "../bound_alias.ts";
+import { expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints } from "../bound_alias.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -31,6 +55,7 @@ import {
   isRefCtor,
   nullableInner,
   ISIZE,
+  OPAQUE_SPAN,
   nestedRefAfterSubst,
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";
@@ -278,6 +303,113 @@ export const checkBuiltinTraitImplBounds = (
   return { hasImpl: true, satisfied: true };
 };
 
+const evalAutoMarker = (ix: PredIndex, t: TypeExpr, marker: string): PredAnswer => {
+  switch (marker) {
+    case "NonView": return nonViewType(ix, t, true);
+    case "Boxable": return boxableType(ix, t, true);
+    case "TrivialCopy": return trivialCopyType(ix, t);
+    case "SharedValue": return sharedValueType(ix, t);
+    case "UniqueMove": return uniqueMoveType(ix, t);
+    case "Send": return sendType(ix, t);
+    case "Sync": return syncType(ix, t);
+    default: return "deferred";
+  }
+};
+
+const buildMarkerPredIx = (
+  dc: DeclCheckCtx,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  tpSets: ReadonlyMap<string, CandSet>,
+): PredIndex => {
+  const merged = new Map<string, ReadonlySet<string>>();
+  for (const [k, bs] of tpBounds) merged.set(k, bs);
+  for (const [k, cands] of tpSets) {
+    if (cands.size === 0) continue;
+    const cts = candTypes(cands);
+    const cur = new Set<string>(merged.get(k) ?? []);
+    const emptyIx: PredIndex = { ...dc.in.predIx, typeParams: new Map() };
+    for (const marker of AUTO_MARKER_TRAITS) {
+      if (cur.has(marker)) continue;
+      if (cts.every((c) => evalAutoMarker(emptyIx, c, marker) !== "no")) {
+        cur.add(marker);
+      }
+    }
+    merged.set(k, cur);
+  }
+  return { ...dc.in.predIx, typeParams: merged };
+};
+
+/** P-33：为 `NonView` / `Boxable` 及一般约束定制诊断文案与改写提示（含约束别名组合提示） */
+export const autoMarkerFailMsg = (
+  dc: DeclCheckCtx,
+  arg: TypeExpr,
+  traitName: string,
+  contextLabel: string,
+  srcNote: string,
+): string => {
+  const resolved = expandTypeAlias(dc, arg) ?? arg;
+  const shown = showType(dc, arg);
+  if (traitName === "NonView") {
+    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+      return `${contextLabel}：\`Self\` 不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请为 trait 声明加上 \`: NonView\`（如 \`trait Tr: NonView\`）`;
+    }
+    if (isViewType(dc.in.predIx, resolved) === "yes") {
+      return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}`;
+    }
+    return `${contextLabel}不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请为泛型形参补写 \`NonView\` 约束（如 \`<${typeHeadName(arg)}: NonView>\`，常用组合可用约束别名如 \`type Key = NonView + Eq + Hash\`）`;
+  }
+  if (traitName === "Boxable") {
+    if (isRefCtor(resolved)) {
+      return `${contextLabel}：引用构造器 \`${shown}\` 不满足 \`Boxable\` 约束（引用构造器不得直接嵌套，请经具名 struct 字段包装）${srcNote}`;
+    }
+    if (resolved.kind === "TypeNullable") {
+      return `${contextLabel}：可空类型 \`${shown}\` 不满足 \`Boxable\` 约束（引用构造器直接内层不得为 \`T?\`，可空引用请写外层 \`?\` 或经具名 struct 字段包装）${srcNote}`;
+    }
+    if (isViewType(dc.in.predIx, resolved) === "yes") {
+      return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`Boxable\` 约束（视图不得作为引用构造器载荷）${srcNote}`;
+    }
+    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+      return `${contextLabel}：\`Self\` 不满足 \`Boxable\` 约束${srcNote}；请为 trait 声明加上 \`: Boxable\`（如 \`trait Tr: Boxable\`）`;
+    }
+    return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请为泛型形参补写 \`Boxable\` 约束（如 \`<${typeHeadName(arg)}: Boxable>\`，常用组合可用约束别名如 \`type Key = Boxable + Eq + Hash\`）`;
+  }
+  return `${contextLabel}不满足 \`${traitName}\` 约束${srcNote}`;
+};
+
+/**
+ * P-33：引用构造器直接内层定义处唯一检查入口（`walkTypes` 的 `TypeRef` 与 `check.ts` 的无标注 `NewExpr` 共用）：
+ * - 豁免 `shared`/`raw`（`E0109` 门禁 / v0.4）、`heap`/`gc` 擦除载体（`dyn`/`fn`）与 `arena str`；
+ * - 已触发 `E0304`/`E0306` 的嵌套引用构造器或内层 `T?` 不重报；
+ * - 具体视图：`handle`/`borrow` 直接报 `E0203`；`heap`/`gc`/`arena` 在非函数体位置（结构体字段/枚举载荷/无体蓝图，顺带关闭既有漏报）直接报 `E0203`，在函数体内交由 `ownership_checker.checkViewContainer` 唯一报 `E0203`；
+ * - 泛型形参 / `Self` / 关联类型投影不满足 `Boxable` 时在定义处直接报 `E0515`。
+ */
+export const checkRefCtorInnerBoxable = (
+  dc: DeclCheckCtx,
+  ctor: string,
+  innerTy: TypeExpr,
+  span: SourceSpan,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  tpSets: ReadonlyMap<string, CandSet>,
+  inFnWithBody: boolean,
+): void => {
+  if (ctor === "shared" || ctor === "raw") return;
+  const innerResolved = expandTypeAlias(dc, innerTy) ?? innerTy;
+  if ((ctor === "heap" || ctor === "gc") && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) return;
+  if (ctor === "arena" && innerResolved.kind === "TypeName" && nomName(innerResolved) === "str") return;
+  if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return;
+  if (isViewType(dc.in.predIx, innerResolved) === "yes") {
+    if (ctor === "handle" || ctor === "borrow") {
+      diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, span);
+    } else if (!inFnWithBody) {
+      diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（视图不得驻留堆上）`, span);
+    }
+    return;
+  }
+  if (!satisfiesTrait(dc, innerResolved, "Boxable", tpBounds, tpSets)) {
+    diag(dc, E0515, autoMarkerFailMsg(dc, innerTy, "Boxable", `引用构造器 \`${ctor} ${showType(dc, innerTy)}\` 的内层类型`, ""), span);
+  }
+};
+
 export const satisfiesTrait = (dc: DeclCheckCtx, 
   t0: TypeExpr,
   traitName: string,
@@ -287,9 +419,38 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
 ): boolean => {
   if (depth > 8) return true;
   const t = expandTypeAlias(dc, t0) ?? t0;
-  // R5-M4：`TrivialCopy` 不是 trait impl 而是内建平凡复制性——走存储分类谓词，标量/平凡聚合满足
-  if (traitName === "TrivialCopy") {
-    return trivialCopyType({ ...dc.in.predIx, typeParams: dc.state.ctx.typeParams }, t) !== "no";
+  // P-33 + D231：全部内建自动标记（由生成集合 AUTO_MARKER_TRAITS 统一驱动）复用 predicates.ts 单源谓词
+  if (AUTO_MARKER_TRAITS.has(traitName)) {
+    if (t.kind === "TypeName") {
+      const n = nomName(t);
+      if (n === "<opaque>") return true;
+      // 第 0 步核对补充 #3：Self 收紧仅对 AUTO_MARKER_TRAITS 生效；协议 trait 与用户 trait 保持现状
+      if (n === "Self") {
+        return tpBounds.has("Self") ? tpBounds.get("Self")!.has(traitName) : true;
+      }
+      // P-33 §3.5 路径 3：关联类型投影 `A.Out` 检查 trait 声明的 AssocTypeDecl 约束
+      if (t.path.length >= 2 && tpBounds.has(t.path[0]!)) {
+        const assocName = t.path[1]!;
+        const hostBounds = tpBounds.get(t.path[0]!)!;
+        for (const trKey of hostBounds) {
+          const trDecl = dc.in.idx.traits.get(trKey);
+          if (!trDecl) continue;
+          for (const mem of trDecl.members) {
+            if (mem.kind === "AssocTypeDecl" && mem.name === assocName) {
+              const exp = expandAssocTypeBounds(mem, dc.in.idx.boundAliasCtx);
+              if (exp.traitKeys.has(traitName)) return true;
+              if (exp.rawUnionTypes !== null && exp.rawUnionTypes.length > 0) {
+                const emptyIx: PredIndex = { ...dc.in.predIx, typeParams: new Map() };
+                if (exp.rawUnionTypes.every((c) => evalAutoMarker(emptyIx, c, traitName) !== "no")) return true;
+              }
+            }
+          }
+        }
+        return false;
+      }
+    }
+    const predIx = buildMarkerPredIx(dc, tpBounds, tpSets);
+    return evalAutoMarker(predIx, t, traitName) !== "no";
   }
   switch (t.kind) {
     case "TypeName": {
@@ -723,6 +884,10 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
 
   // --- TypeExpr 全树：E0304 / E0305 / E0340 / E0343 / E0344 / E0515 ---
   const seen = new Set<object>();
+  const resolveSelfIn = (selfTy: TypeExpr | null, ty: TypeExpr): TypeExpr =>
+    selfTy !== null
+      ? substTypeParams(ty, [{ kind: "TypeParam", name: "Self", bounds: null, span: OPAQUE_SPAN }], [selfTy])
+      : ty;
 
   const walkTypes = (
     v: unknown,
@@ -733,17 +898,37 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
     inTraitPos = false,
     inImplTraitTarget = false,
     inDynTarget = false,
+    inGenericAliasBody = false,
+    inFnWithBody = false,
+    curSelfType: TypeExpr | null = null,
+    spanOverride: SourceSpan | null = null,
   ): void => {
     if (v === null || typeof v !== "object" || seen.has(v)) return;
     seen.add(v);
     if (Array.isArray(v)) {
-      for (const i of v) walkTypes(i, tpBounds, tpSets, constParams, inBoundOrAliasDef, inTraitPos, inImplTraitTarget, inDynTarget);
+      for (const i of v) {
+        walkTypes(
+          i,
+          tpBounds,
+          tpSets,
+          constParams,
+          inBoundOrAliasDef,
+          inTraitPos,
+          inImplTraitTarget,
+          inDynTarget,
+          inGenericAliasBody,
+          inFnWithBody,
+          curSelfType,
+          spanOverride,
+        );
+      }
       return;
     }
     const rec = v as Record<string, unknown>;
     let curBounds = tpBounds;
     let curSets = tpSets;
     let curConstParams = constParams;
+    let nextSelfType = curSelfType;
     if (
       Array.isArray(rec.typeParams) &&
       rec.typeParams.length > 0 &&
@@ -768,8 +953,19 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       curSets = extractCandidateSets(dc, tps, tpSets, true);
       curConstParams = extractConstParams(dc, tps, constParams);
     }
+    if (rec.kind === "TraitDecl") {
+      const td = v as TraitDecl;
+      const withSelf = new Map(curBounds);
+      withSelf.set("Self", expandTraitSelfBounds(uOf(dc, td.name), td, dc.in.idx.boundAliasCtx));
+      curBounds = withSelf;
+      nextSelfType = null;
+    } else if (rec.kind === "ImplDecl") {
+      const id = v as ImplDecl;
+      nextSelfType = id.forType ?? id.target;
+    }
     if (typeof rec.kind === "string" && TYPE_KINDS.has(rec.kind)) {
       const t = v as TypeExpr;
+      const tSpan = spanOverride ?? t.span;
       const invalidUnionSpan = (t as { invalidUnionSpan?: SourceSpan }).invalidUnionSpan;
       if (invalidUnionSpan !== undefined) {
         diag(dc, E0343, `内联类型并集 \`A | B\` 仅允许出现在 \`type\` 别名右侧或泛型形参约束位 \`<T: A | B>\`，禁止直接用作值类型`, invalidUnionSpan);
@@ -777,16 +973,15 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       if (isRefCtor(t)) {
         const innerResolved = expandTypeAlias(dc, t.inner) ?? t.inner;
         if (isRefCtor(innerResolved)) {
-          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, t.span);
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, tSpan);
         } else if (nullableInner(t.ctor, innerResolved)) {
           // 台账 D202：修复建议按构造器头是否带品牌区分——`arena('a) (T?)` 写 `arena('a)? T`，不带品牌的写 `arena? T`
           const head = t.brand !== null ? `${t.ctor}('${t.brand})` : t.ctor;
-          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${head}? T\`，要装可空值经具名 struct 字段`, t.span);
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${head}? T\`，要装可空值经具名 struct 字段`, tSpan);
         }
-        // 台账 D89（next/00 §1.7.1 矩阵“视图”列）：句柄与 guard 的载荷是视图（切片、`str`、栈 `dyn` 等）报 E0203；
-        // `heap` 一族的同一条禁令在所有权检查器（checkViewContainer）按核心类型判
-        if ((t.ctor === "handle" || t.ctor === "borrow") && isViewType(dc.in.predIx, innerResolved) === "yes") {
-          diag(dc, E0203, `\`${t.ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, t.span);
+        // P-33 + D89：统一走 checkRefCtorInnerBoxable（泛型类型别名体在定义处豁免，展开使用点全检）
+        if (!inGenericAliasBody) {
+          checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets, inFnWithBody);
         }
       }
       if (t.kind === "TypeNullable") {
@@ -854,6 +1049,15 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             );
           }
         }
+        // P-33 Q5：内建自动标记（由 AUTO_MARKER_TRAITS 生成集驱动）不含方法表，禁止作 dyn 特征对象，报 E0343
+        if (inDynTarget && t.path.length === 1 && AUTO_MARKER_TRAITS.has(head)) {
+          diag(
+            dc,
+            E0343,
+            `内建自动标记 \`${head}\` 不含方法表，不能用于 \`dyn\` 特征对象位置；请改用泛型约束 \`<T: ${head}>\``,
+            tSpan,
+          );
+        }
         // 台账 D224（P-32 #5A）：trait 名（用户 trait、内建 trait、标记 trait，含模块限定写法 a.Tr / case.a.Tr）禁止用于值类型位置，与类型集同在 walkTypes 拦截
         const isSingleTrait =
           t.path.length === 1 &&
@@ -865,54 +1069,117 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             dc,
             E0343,
             `\`${fullName}\` 是 trait，不是类型；trait 对象请写 \`dyn ${fullName}\`，泛型请写 \`<T: ${fullName}>\``,
-            t.span,
+            tSpan,
           );
         }
         if (INTERNAL_BUILTIN_TYPES.has(head) && head !== "Result" && head !== "Option") {
-          diag(dc, E0339, `编译器内部哨兵类型 \`${head}\` 不允许在用户源码中直接引用`, t.span);
+          diag(dc, E0339, `编译器内部哨兵类型 \`${head}\` 不允许在用户源码中直接引用`, tSpan);
         }
-        const g = generics.get(head);
+        const declKey = nomName(t);
+        const decl =
+          dc.in.idx.structs.get(declKey) ??
+          dc.in.idx.onlyEnums.get(declKey) ??
+          dc.in.idx.typeAliases.get(declKey) ??
+          (t.path.length === 1 ? (BASE_BUILTIN_INDEX.decls.structs[head] as unknown as StructDecl | undefined) : undefined);
         const args = t.segArgs[t.path.length - 1] ?? [];
-        if (g && args.length === g.params.length && args.length > 0) {
-          const subst = new Map<string, TypeExpr>();
-          g.params.forEach((p, i) => subst.set(p, expandTypeAlias(dc, args[i]) ?? args[i]));
-          for (const ft of g.types) {
-            if (nestedRefAfterSubst(ft, subst)) {
-              diag(dc, E0305, `\`${t.path.join(".")}<…>\` 实例化后出现引用构造器直接嵌套`, t.span);
-              break;
-            }
-          }
-        }
-        const decl = dc.in.idx.structs.get(head) ?? dc.in.idx.onlyEnums.get(head) ?? dc.in.idx.typeAliases.get(head);
+        const failedBoxableParams = new Set<string>();
         if (decl && args.length === decl.typeParams.length && args.length > 0) {
           decl.typeParams.forEach((tp, i) => {
             const arg = args[i]!;
             if (tp.isConst) {
-              checkConstGenericArg(dc, arg, tp, curConstParams, arg.span);
+              checkConstGenericArg(dc, arg, tp, curConstParams, spanOverride ?? arg.span);
               return;
             }
             if (arg.kind === "TypeConstArg") {
-              diag(dc, E0344, `类型形参 \`${tp.name}\` 不能传入常量表达式实参`, arg.span);
+              diag(dc, E0344, `类型形参 \`${tp.name}\` 不能传入常量表达式实参`, spanOverride ?? arg.span);
               return;
             }
             const reqSet = computeCandidateSet(dc, tp, false, curSets);
             if (reqSet !== null && !satisfiesCandidateSet(dc, arg, reqSet, curSets)) {
-              diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, t.span);
+              diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, tSpan);
             }
             const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
+            const argForCheck = resolveSelfIn(nextSelfType, arg);
             for (const tr of exp.traits) {
-              if (!satisfiesTrait(dc, arg, tr.key, curBounds, curSets)) {
+              if (inGenericAliasBody && (tr.key === "NonView" || tr.key === "Boxable")) continue;
+              if (!satisfiesTrait(dc, argForCheck, tr.key, curBounds, curSets)) {
+                if (tr.key === "Boxable") failedBoxableParams.add(tp.name);
+                // P-33 Q2-A：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参在函数体内交由 checkViewContainer 唯一报 E0203；
+                // 结构体字段/枚举载荷/无体蓝图位（checkViewContainer 不覆盖，顺带关闭既有漏报）在此直接报 E0203
+                if (
+                  tr.key === "NonView" &&
+                  (head === "Vec" || head === "SlotBuf" || head === "SlotPut")
+                ) {
+                  const argResolved = expandTypeAlias(dc, argForCheck) ?? argForCheck;
+                  if (isViewType(dc.in.predIx, argResolved) === "yes") {
+                    if (!inFnWithBody) {
+                      diag(dc, E0203, `${head}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`, tSpan);
+                    }
+                    continue;
+                  }
+                }
                 const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
-                diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, t.span);
+                if (tr.key === "NonView" || tr.key === "Boxable") {
+                  diag(dc, E0515, autoMarkerFailMsg(dc, arg, tr.key, `\`${head}<${showType(dc, arg)}>\` 的类型实参`, srcNote), tSpan);
+                } else {
+                  diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, tSpan);
+                }
               }
             }
           });
+        }
+        const g = generics.get(head);
+        const isGenericValueAlias = decl !== undefined && decl.kind === "TypeAliasDecl" && decl.typeParams.length > 0;
+        let reportedE0305 = false;
+        if (g && args.length === g.params.length && args.length > 0) {
+          const subst = new Map<string, TypeExpr>();
+          g.params.forEach((p, i) => {
+            if (!failedBoxableParams.has(p)) {
+              subst.set(p, expandTypeAlias(dc, args[i]) ?? args[i]);
+            }
+          });
+          if (subst.size > 0) {
+            const viewCheck = isGenericValueAlias
+              ? (ty: TypeExpr): boolean => isViewType(dc.in.predIx, ty) === "yes"
+              : undefined;
+            for (const ft of g.types) {
+              if (nestedRefAfterSubst(ft, subst, 0, viewCheck)) {
+                diag(dc, E0305, `\`${t.path.join(".")}<…>\` 实例化后出现引用构造器直接嵌套`, tSpan);
+                reportedE0305 = true;
+                break;
+              }
+            }
+          }
+        }
+        // P-33 §3.4 #4（第 0 步核对补充 #7）：泛型值类型别名在使用点复用 expandTypeAlias 展开后复走 walkTypes 全检
+        if (!inGenericAliasBody && !reportedE0305 && isGenericValueAlias && args.length === decl.typeParams.length) {
+          const expanded = expandTypeAlias(dc, t);
+          if (expanded !== null && expanded !== t) {
+            walkTypes(
+              expanded,
+              curBounds,
+              curSets,
+              curConstParams,
+              inBoundOrAliasDef,
+              inTraitPos,
+              inImplTraitTarget,
+              inDynTarget,
+              false,
+              inFnWithBody,
+              nextSelfType,
+              tSpan,
+            );
+          }
         }
       }
     }
     const isAliasDecl = rec.kind === "TypeAliasDecl";
     const isTypeParam = rec.kind === "TypeParam";
     const isTypeName = rec.kind === "TypeName";
+    const childBaseInFnWithBody =
+      rec.kind === "StructDecl" || rec.kind === "EnumDecl"
+        ? false
+        : inFnWithBody || (rec.kind === "FnDecl" && rec.body !== null);
     for (const [k, val] of Object.entries(rec)) {
       if (NON_CHILD_KEYS.has(k) || k === "lenExpr" || k === "constType") continue;
       // 豁免（bound_entry_guard）：walkTypes 按 AST 键名区分约束位与值位，不求约束语义集合
@@ -934,7 +1201,23 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             childInDynTarget ||
             (rec.kind === "TraitDecl" && k === "supertraits") ||
             (rec.kind === "DelegateClause" && k === "target");
-      walkTypes(val, curBounds, curSets, curConstParams, childInBoundOrAlias, childInTraitPos, childInImplTraitTarget, childInDynTarget);
+      const childInGenericAliasBody =
+        inGenericAliasBody ||
+        (isAliasDecl && Array.isArray(rec.typeParams) && rec.typeParams.length > 0 && k === "targets");
+      walkTypes(
+        val,
+        curBounds,
+        curSets,
+        curConstParams,
+        childInBoundOrAlias,
+        childInTraitPos,
+        childInImplTraitTarget,
+        childInDynTarget,
+        childInGenericAliasBody,
+        childBaseInFnWithBody,
+        nextSelfType,
+        spanOverride,
+      );
     }
   };
 

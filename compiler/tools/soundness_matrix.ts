@@ -992,7 +992,7 @@ const G2_PRE = [
   `  fn sz(self) -> usize { return sizeof<T>() }`,
   `  fn szm<U>(self) -> usize { return sizeof<T>() + sizeof<U>() }`,
   `}`,
-  `impl<T> Sz for Vec<T> {`,
+  `impl<T: NonView> Sz for Vec<T> {`,
   `  fn sz(self) -> usize { return sizeof<T>() }`,
   `  fn szm<U>(self) -> usize { return sizeof<T>() + sizeof<U>() }`,
   `}`,
@@ -1222,7 +1222,7 @@ const R8_CASES: R8Case[] = [
   { id: "p24/h2", src: `${R8_TR}\n${R8_W}\nimpl Tr for W<i64> { fn t(self) -> i64 { return 1 } }\nfn g(x: dyn Tr) -> i64 { return x.t() }\nfn f() -> i64 { val w: W<i64> = W { v: 1 }; return g(w) }`, expect: "accept", ret: "1" },
   { id: "p24/c10d", src: `${R8_TR}\nimpl Tr for i64 { fn t(self) -> i64 { return 1 } }\nfn f() -> i64 { val a: i64 = 1; return a.t() }`, expect: "accept", ret: "1" },
   { id: "p24/c10e", src: `${R8_TR}\nimpl Tr for i64 { fn t(self) -> i64 { return 1 } }\nfn g<T: Tr>(x: T) -> i64 { return x.t() }\nfn f() -> i64 { val a: u8 = 1; return g(a) }`, expect: "reject", code: "E0515" },
-  { id: "p24/i3", src: `${R8_TR}\nimpl<T> Tr for Vec<T> { fn t(self) -> i64 { return 1 } }\nfn f() -> i64 { val v: Vec<u8> = Vec.new(); return v.t() }`, expect: "accept", ret: "1" },
+  { id: "p24/i3", src: `${R8_TR}\nimpl<T: NonView> Tr for Vec<T> { fn t(self) -> i64 { return 1 } }\nfn f() -> i64 { val v: Vec<u8> = Vec.new(); return v.t() }`, expect: "accept", ret: "1" },
 
   // ---- P-24 §6.6 析构、相等、契约、关联函数 --------------------------------
   { id: "p24/d1b", src: `${R8_W}\nimpl W<i64> { pub fn drop(own self) { assert(false) } }\nfn f() -> i64 { val w: W<u8> = W { v: 1 }; return 1 }`, expect: "reject", code: "E0517" },
@@ -1334,24 +1334,24 @@ const R8_CASES: R8Case[] = [
   { id: "r8/m2_grp", src: `fn idd(a: i64) -> i64 { return a }\nstruct Wf { h: fn(i64) -> i64 }\nfn f() -> i64 { val n: i64 = 1; assert((Wf { h: idd }).h(n) == 1); return 0 }`, expect: "accept" },
 
   // ---- R8-M3 内建宿主分派与 driver 造值 --------------------------------------
-  { id: "r8/v_slot", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for SlotBuf<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val x: SlotBuf<u8> = SlotBuf.new(2); assert(x.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_slot", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for SlotBuf<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val x: SlotBuf<u8> = SlotBuf.new(2); assert(x.sz() == 1); return 0 }`, expect: "accept" },
   { id: "r8/v_nongen", src: `trait Sz { fn sz(self) -> usize }\nimpl Sz for Vec<i32> { fn sz(self) -> usize { return 4 } }\nfn f() -> i64 { val x: Vec<i32> = Vec.new(); assert(x.sz() == 4); return 0 }`, expect: "accept" },
   { id: "r8/v_str", src: `trait Sz { fn sz(self) -> usize }\nimpl Sz for String { fn sz(self) -> usize { return 2 } }\nfn f() -> i64 { val x: String = "a"; assert(x.sz() == 2); return 0 }`, expect: "accept" },
   { id: "r8/v_i32", src: `trait Sz { fn sz(self) -> usize }\nimpl Sz for i32 { fn sz(self) -> usize { return 4 } }\nimpl Sz for u8 { fn sz(self) -> usize { return 1 } }\nfn bs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val x: u8 = 1; assert(x.sz() == 1); assert(bs(x) == 1); val y: i32 = 1; assert(bs(y) == 4); return 0 }`, expect: "accept" },
-  { id: "r8/v_nested", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var x: Vec<Vec<u8>> = Vec.new(); x.push(own Vec.new()); assert(x[0].sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_outer", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var x: Vec<Vec<u8>> = Vec.new(); assert(x.sz() == 24); return 0 }`, expect: "accept" },
-  { id: "r8/v_fld", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nstruct H { d: Vec<u8> }\nfn f() -> i64 { val x = H { d: Vec.new() }; assert(x.d.sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_arg", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn tk(own a: Vec<u8>) -> usize { return a.sz() }\nfn f() -> i64 { assert(tk(own Vec.new()) == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_ret", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn rv() -> Vec<u8> { return Vec.new() }\nfn f() -> i64 { assert(rv().sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_push", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var y: Vec<u8> = Vec.new(); y.push(9); assert(y.sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_heapv", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val y: Vec<u8> = Vec.new(); val x: heap Vec<u8> = new heap own y; assert(x.sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_bound", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn bs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val x: Vec<u8> = Vec.new(); assert(bs(x) == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_noann", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val m: u8 = 1; var x: Vec<u8> = Vec.new(); x.push(own m); assert(x.sz() == 1); return 0 }`, expect: "accept" },
-  { id: "r8/v_exp", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val x = Vec.new<u8>(); assert(x.sz() == 1); return 0 }`, expect: "reject" },
+  { id: "r8/v_nested", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var x: Vec<Vec<u8>> = Vec.new(); x.push(own Vec.new()); assert(x[0].sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_outer", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var x: Vec<Vec<u8>> = Vec.new(); assert(x.sz() == 24); return 0 }`, expect: "accept" },
+  { id: "r8/v_fld", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nstruct H { d: Vec<u8> }\nfn f() -> i64 { val x = H { d: Vec.new() }; assert(x.d.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_arg", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn tk(own a: Vec<u8>) -> usize { return a.sz() }\nfn f() -> i64 { assert(tk(own Vec.new()) == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_ret", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn rv() -> Vec<u8> { return Vec.new() }\nfn f() -> i64 { assert(rv().sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_push", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { var y: Vec<u8> = Vec.new(); y.push(9); assert(y.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_heapv", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val y: Vec<u8> = Vec.new(); val x: heap Vec<u8> = new heap own y; assert(x.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_bound", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn bs<T: Sz>(a: T) -> usize { return a.sz() }\nfn f() -> i64 { val x: Vec<u8> = Vec.new(); assert(bs(x) == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_noann", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val m: u8 = 1; var x: Vec<u8> = Vec.new(); x.push(own m); assert(x.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/v_exp", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val x = Vec.new<u8>(); assert(x.sz() == 1); return 0 }`, expect: "reject" },
 
   // ---- driver 造的 Vec / 枚举 / 结构体（sampleValue 携带 dicts） ---------------
   { id: "r8/dr_enum", src: `enum O<T> { N, S(T) }\nimpl<T> O<T> { fn k(self) -> i64 { return 7 } }\nfn f(o: O<i32>) -> i64 { return o.k() }`, expect: "accept" },
-  { id: "r8/dr_vec", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f(v: Vec<u8>) -> i64 { assert(v.sz() == 1); return 0 }`, expect: "accept" },
+  { id: "r8/dr_vec", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f(v: Vec<u8>) -> i64 { assert(v.sz() == 1); return 0 }`, expect: "accept" },
   { id: "r8/dr_struct", src: `${R8_W}\nimpl<T> W<T> { fn k(self) -> i64 { return 7 } }\nfn f(w: W<i32>) -> i64 { return w.k() }`, expect: "accept" },
   { id: "r8/dr_struct_sz", src: `${R8_W}\nimpl<T> W<T> { fn k(self) -> usize { return sizeof<T>() } }\nfn f(w: W<u8>) -> i64 { assert(w.k() == 1); return 0 }`, expect: "accept" },
 
@@ -1417,7 +1417,7 @@ const R8_CASES: R8Case[] = [
   // ---- jenny run 路径（AST 无注解，fresh） -------------------------------------
   { id: "r8/fresh_meth", src: `${R8_W}\nimpl<T> W<T> { fn wz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val w: W<u8> = W { v: 1 }; assert(w.wz() == 1); return 0 }`, expect: "accept", fresh: true },
   { id: "r8/fresh_unit", src: `enum O<T> { N, S(T) }\nimpl<T> O<T> { fn k(self) -> i64 { return 7 } }\nfn f() -> i64 { val o: O<i32> = O.N; assert(o.k() == 7); return 0 }`, expect: "accept", fresh: true },
-  { id: "r8/fresh_vec", src: `trait Sz { fn sz(self) -> usize }\nimpl<T> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val v: Vec<u8> = Vec.new(); assert(v.sz() == 1); return 0 }`, expect: "accept", fresh: true },
+  { id: "r8/fresh_vec", src: `trait Sz { fn sz(self) -> usize }\nimpl<T: NonView> Sz for Vec<T> { fn sz(self) -> usize { return sizeof<T>() } }\nfn f() -> i64 { val v: Vec<u8> = Vec.new(); assert(v.sz() == 1); return 0 }`, expect: "accept", fresh: true },
   { id: "r8/fresh_fd", src: `fn sz<T>() -> usize { return sizeof<T>() }\nstruct Fd { a: usize = sz<i32>() }\nfn f() -> i64 { val a = Fd { }; assert(a.a == 4); return 0 }`, expect: "accept", fresh: true },
   { id: "r8/fresh_spec", src: `${R8_PR}\nimpl<X> Pr<i32, X> { fn x(self) -> usize { return sizeof<X>() } }\nfn f() -> i64 { val p: Pr<i32, u8> = Pr { a: 1, b: 2 }; assert(p.x() == 1); return 0 }`, expect: "accept", fresh: true },
 
@@ -1581,7 +1581,7 @@ const R9_LAY_PRE = [
 ].join("\n");
 
 /** t：类型实参；comp：把一处叶子换成 T 的复合写法；leaf：T 的实参；noTid：静态 typeid 报 E0340 的视图/函数类型 */
-const R9_LAY_TYPES: readonly { key: string; t: string; comp: string; leaf: string; noTid?: boolean }[] = [
+const R9_LAY_TYPES: readonly { key: string; t: string; comp: string; leaf: string; noTid?: boolean; bound?: string }[] = [
   { key: "u8", t: "u8", comp: "T", leaf: "u8" },
   { key: "u8q", t: "u8?", comp: "T?", leaf: "u8" },
   { key: "wu8q", t: "W<u8>?", comp: "W<T>?", leaf: "u8" },
@@ -1597,8 +1597,8 @@ const R9_LAY_TYPES: readonly { key: string; t: string; comp: string; leaf: strin
   { key: "ww", t: "W<W<u8>>", comp: "W<W<T>>", leaf: "u8" },
   { key: "arrw", t: "[2]W<u8>", comp: "[2]W<T>", leaf: "u8" },
   { key: "warr", t: "W<[2]u8>", comp: "W<[2]T>", leaf: "u8" },
-  { key: "heap", t: "heap i64", comp: "heap T", leaf: "i64" },
-  { key: "vecw", t: "Vec<W<u8>>", comp: "Vec<W<T>>", leaf: "u8" },
+  { key: "heap", t: "heap i64", comp: "heap T", leaf: "i64", bound: "Boxable" },
+  { key: "vecw", t: "Vec<W<u8>>", comp: "Vec<W<T>>", leaf: "u8", bound: "NonView" },
   { key: "ou8", t: "O<u8>", comp: "O<T>", leaf: "u8" },
   { key: "oo", t: "O<O<u8>>", comp: "O<O<T>>", leaf: "u8" },
   { key: "pr", t: "Pr<u8, i64>", comp: "Pr<T, i64>", leaf: "u8" },
@@ -1618,9 +1618,10 @@ function r9LayoutCases(): R8Case[] {
       const stat = `${q.st}<${T.t}>()`;
       out.push({ id: `r9/lay/${T.key}/${q.q}/d`, src: `${R9_LAY_PRE}\nfn f() -> i64 { assert(${q.fw}<${T.t}>() == ${stat}); return 0 }`, expect: "accept", ret: "0" });
       out.push({ id: `r9/lay/${T.key}/${q.q}/f2`, src: `${R9_LAY_PRE}\nfn f() -> i64 { assert(${q.fw2}<${T.t}>() == ${stat}); return 0 }`, expect: "accept", ret: "0" });
+      const tpDecl = "bound" in T && T.bound ? `T: ${T.bound}` : "T";
       out.push({
         id: `r9/lay/${T.key}/${q.q}/c`,
-        src: `${R9_LAY_PRE}\nfn cq<T>() -> ${q.ty} { return ${q.fw}<${T.comp}>() }\nfn f() -> i64 { assert(cq<${T.leaf}>() == ${stat}); return 0 }`,
+        src: `${R9_LAY_PRE}\nfn cq<${tpDecl}>() -> ${q.ty} { return ${q.fw}<${T.comp}>() }\nfn f() -> i64 { assert(cq<${T.leaf}>() == ${stat}); return 0 }`,
         expect: "accept",
         ret: "0",
       });
@@ -2311,10 +2312,10 @@ function r13DimCases(): R8Case[] {
     "fn tke(e: Ew, own v: Vec<i64>) -> i64 { return 1 }",
     "fn tkme(e: Ew, mut v: Vec<i64>) -> i64 { v.clear(); return 1 }",
     "struct P3 { w: W<S>?, src: Vec<i64> }",
-    "struct P5 { ws: Vec<W<S>>, src: Vec<i64> }",
     "struct Host { src: Vec<i64>, w: W<S>? }",
-    "struct HostV { src: Vec<i64>, ws: Vec<W<S>> }",
   ].join("\n");
+  const p5Def = "struct P5 { ws: Vec<W<S>>, src: Vec<i64> }";
+  const hostVDef = "struct HostV { src: Vec<i64>, ws: Vec<W<S>> }";
   const wForms: readonly (readonly [string, (sl: string) => string])[] = [
     ["call", (sl) => `mkw(${sl})`],
     ["struct", (sl) => `W<S> { v: S { s: ${sl} } }`],
@@ -2344,14 +2345,14 @@ function r13DimCases(): R8Case[] {
     rej(`r13d/loc/${fid}/asg`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); a = rb(${e}); return 1 }`, "E0202");
     rej(`r13d/loc/${fid}/recv`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); return (${e}).eat(own a) }`, "E0202");
     rej(`r13d/loc/${fid}/field`, `fn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; p.w = ${ex("p.src.as_slice()")}; return 1 }`, "E0202");
-    rej(`r13d/loc/${fid}/vec`, `fn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }`, "E0202");
+    rej(`r13d/loc/${fid}/vec`, `${p5Def}\nfn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }`, "E0202");
     rej(`r13d/loc/${fid}/xfer`, `fn f() -> i64 { var a: Vec<i64> = mkv7(); val w: W<S> = ${e}; return tk(w, own a) }`, "E0202");
     rej(`r13d/loc/${fid}/bare`, `fn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; val w = ${ex("p.src.as_slice()")}; p.w = own w; return 1 }`, "E0202");
     rej(`r13d/own/${fid}/own`, `fn g(own a: Vec<i64>) -> i64 { return tk(${e}, own a) }\nfn f() -> i64 { return g(own mkv7()) }`, "E0201");
     rej(`r13d/own/${fid}/asg`, `fn g(own a: Vec<i64>) -> i64 { a = rb(${e}); return 1 }\nfn f() -> i64 { return g(own mkv7()) }`, "E0202");
     rej(`r13d/own/${fid}/recv`, `fn g(own a: Vec<i64>) -> i64 { return (${e}).eat(own a) }\nfn f() -> i64 { return g(own mkv7()) }`, "E0202");
     rej(`r13d/own/${fid}/field`, `fn g(own p: P3) -> i64 { p.w = ${ex("p.src.as_slice()")}; return 1 }\nfn f() -> i64 { return g(own P3 { w: null, src: mkv7() }) }`, "E0202");
-    rej(`r13d/own/${fid}/vec`, `fn g(own p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { return g(own P5 { ws: Vec.new(), src: mkv7() }) }`, "E0202");
+    rej(`r13d/own/${fid}/vec`, `${p5Def}\nfn g(own p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { return g(own P5 { ws: Vec.new(), src: mkv7() }) }`, "E0202");
     rej(`r13d/own/${fid}/order`, `fn g(own w: W<S>?, own a: Vec<i64>) -> i64 { w = ${e}; return 1 }\nfn f() -> i64 { return g(own null, own mkv7()) }`, "E0203");
     ok(`r13d/own/${fid}/ordok`, `fn g(own a: Vec<i64>, own w: W<S>?) -> i64 { w = ${ex("a.as_slice()")}; return 1 }\nfn f() -> i64 { return g(own mkv7(), own null) }`);
     rej(`r13d/mut/${fid}/own`, `fn g(mut a: Vec<i64>) -> i64 { return tk(${e}, own a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0201");
@@ -2359,7 +2360,7 @@ function r13DimCases(): R8Case[] {
     rej(`r13d/mut/${fid}/asg`, `fn g(mut a: Vec<i64>) -> i64 { a = rb(${e}); return 1 }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0202");
     rej(`r13d/mut/${fid}/recv`, `fn g(mut a: Vec<i64>) -> i64 { return (${e}).eat(own a) }\nfn f() -> i64 { var a: Vec<i64> = mkv7(); return g(mut a) }`, "E0201");
     rej(`r13d/mut/${fid}/field`, `fn g(mut p: P3) -> i64 { p.w = ${ex("p.src.as_slice()")}; return 1 }\nfn f() -> i64 { var p: P3 = P3 { w: null, src: mkv7() }; return g(mut p) }`, "E0202");
-    rej(`r13d/mut/${fid}/vec`, `fn g(mut p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; return g(mut p) }`, "E0202");
+    rej(`r13d/mut/${fid}/vec`, `${p5Def}\nfn g(mut p: P5) -> i64 { p.ws.push(own ${ex("p.src.as_slice()")}); return 1 }\nfn f() -> i64 { var p: P5 = P5 { ws: Vec.new(), src: mkv7() }; return g(mut p) }`, "E0202");
     const se = ex("self.src.as_slice()");
     rej(
       `r13d/self/${fid}/field`,
@@ -2368,7 +2369,7 @@ function r13DimCases(): R8Case[] {
     );
     rej(
       `r13d/self/${fid}/vec`,
-      `impl HostV { fn go(mut self) -> i64 { self.ws.push(own ${se}); return 1 } }\nfn f() -> i64 { var h: HostV = HostV { src: mkv7(), ws: Vec.new() }; return h.go() }`,
+      `${hostVDef}\nimpl HostV { fn go(mut self) -> i64 { self.ws.push(own ${se}); return 1 } }\nfn f() -> i64 { var h: HostV = HostV { src: mkv7(), ws: Vec.new() }; return h.go() }`,
       "E0202",
     );
     rej(

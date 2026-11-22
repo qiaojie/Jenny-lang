@@ -1,0 +1,3 @@
+trait Rep: NonView { fn t(self) -> i64 }
+struct W<T> { x: T }
+impl<T> Rep for W<T> { fn t(self) -> i64 { return 1 } }

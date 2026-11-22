@@ -1,0 +1,3 @@
+module case
+import case.a
+struct Hold { b: a.Box<str> }

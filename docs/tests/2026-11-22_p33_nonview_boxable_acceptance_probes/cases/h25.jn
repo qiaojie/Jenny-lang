@@ -1,0 +1,10 @@
+fn mk<U: NonView>(own x: U) -> Vec<U> {
+  var v: Vec<U> = Vec.new()
+  v.push(own x)
+  return v
+}
+fn via<T: Send>(own x: T) -> isize { return mk(own x).len() }
+fn good() -> i64 {
+  assert(via(3) == 1)
+  return 1
+}

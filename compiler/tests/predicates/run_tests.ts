@@ -21,7 +21,18 @@ import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, StructDecl, TypeExpr, TypeName } from "../../src/core/ast.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import {
-  baseIndex, predicate, trivialCopyBlame, trivialCopyType, uniqueMoveType, withTypeParams, type PredIndex, type PredName,
+  baseIndex,
+  boundsExcludeView,
+  boxableType,
+  nonViewType,
+  predicate,
+  sharedValueType,
+  trivialCopyBlame,
+  trivialCopyType,
+  uniqueMoveType,
+  withTypeParams,
+  type PredIndex,
+  type PredName,
 } from "../../src/verify/predicates.ts";
 
 let passed = 0;
@@ -38,6 +49,7 @@ pub struct Vec3 { x: f64, y: f64, z: f64 }
 pub struct Link { name: str }
 pub struct Node { next: heap Node }
 pub struct Box<T> { v: T }
+pub struct WithVec<T> { v: T, buf: Vec<i64> }
 pub struct Pair<A, B> { a: A, b: B }
 pub struct Holder { n: i64, link: Link }
 pub struct GcCell { ptr: gc Vec3 }
@@ -363,7 +375,7 @@ test("泛型形参：内建特征约束放行", () => {
   expectIn(tc, "needsDrop", "T", "no");
   expectIn(tc, "treeOnly", "T", "no");
   expectIn(tc, "mayContainStrongGc", "T", "no");
-  expectIn(tc, "isView", "T", "deferred"); // str 仍满足 TrivialCopy
+  expectIn(tc, "isView", "T", "no"); // G-32 裁定 A：core/02 §1 视图不属于 TrivialCopy，TrivialCopy: NonView 排除视图
   expectIn(tc, "send", "T", "no");
   const sv = ixWith({ T: ["SharedValue"] });
   expectIn(sv, "needsDrop", "T", "yes");
@@ -464,6 +476,66 @@ test("D124：trivialCopyBlame 与 trivialCopyType 同源——凡判 no 必能�
   // allowViews：纯视图元素放行，但视图和 Vec 同在一个聚合里时仍点到 Vec
   for (const src of ["str", "[]u8", "Link", "Viewy"]) assert.equal(trivialCopyBlame(ix, parseType(src), true), null, `${src} allowViews`);
   assert.notEqual(trivialCopyBlame(ix, parseType("(str, Vec<i64>)"), true), null);
+});
+
+test("P-33 / D231：nonViewType / boxableType / boundsExcludeView 与 W<T> 存储分类三态", () => {
+  // 1. 具体类型 NonView 与 Boxable
+  for (const ok of ["i64", "String", "literal", "Vec3", "Vec<i64>", "[4]i64", "(i64, String)", "Box<i64?>"]) {
+    assert.equal(nonViewType(ix, parseType(ok), true), "yes", `nonView(${ok})`);
+    assert.equal(boxableType(ix, parseType(ok), true), "yes", `boxable(${ok})`);
+  }
+  for (const nvNotBox of ["i64?", "heap i64", "handle(own) Vec3", "handle Vec3", "borrow Vec3", "heap dyn Drawable", "heap fn() -> void"]) {
+    assert.equal(nonViewType(ix, parseType(nvNotBox), true), "yes", `nonView(${nvNotBox})`);
+    assert.equal(boxableType(ix, parseType(nvNotBox), true), "no", `boxable(${nvNotBox})`);
+  }
+  for (const v of ["str", "[]u8", "Link", "Holder", "Viewy", "str?", "[2]str", "dyn Drawable", "fn() -> void", "Fiber<i64 ! E1>"]) {
+    assert.equal(nonViewType(ix, parseType(v), true), "no", `nonView(${v})`);
+    assert.equal(boxableType(ix, parseType(v), true), "no", `boxable(${v})`);
+  }
+  // 2. 形参约束闭包与 boundsExcludeView 单源判定
+  const bare = ixWith({ T: [] });
+  assert.equal(boundsExcludeView(bare.typeParams.get("T")!), false);
+  assert.equal(nonViewType(bare, parseType("T"), false), "deferred");
+  assert.equal(nonViewType(bare, parseType("T"), true), "no");
+  assert.equal(nonViewType(bare, parseType("Box<T>"), true), "no");
+  assert.equal(boxableType(bare, parseType("T"), true), "no");
+  assert.equal(boxableType(bare, parseType("Box<T>"), true), "no");
+  // 未知名仍为 deferred（不因 strictParams 误报）
+  assert.equal(nonViewType(bare, parseType("Undeclared"), true), "deferred");
+  assert.equal(boxableType(bare, parseType("Undeclared"), true), "deferred");
+
+  for (const m of ["NonView", "Boxable", "TrivialCopy", "SharedValue", "Send", "Sync"]) {
+    const mx = ixWith({ T: [m] });
+    assert.equal(boundsExcludeView(mx.typeParams.get("T")!), true, `boundsExcludeView(${m})`);
+    assert.equal(nonViewType(mx, parseType("T"), true), "yes", `nonView(T: ${m})`);
+    assert.equal(nonViewType(mx, parseType("Box<T>"), true), "yes", `nonView(Box<T>: ${m})`);
+    assert.equal(boxableType(mx, parseType("T"), true), m === "Boxable" ? "yes" : "no", `boxable(T: ${m})`);
+    // 具名包装 Box<T>（非 RefCtor / 非 Nullable）只要 T: NonView 即满足 Boxable
+    assert.equal(boxableType(mx, parseType("Box<T>"), true), "yes", `boxable(Box<T>: ${m})`);
+  }
+
+  // 3. 第 0 步核对补充 #5：W<T>（不含 / 含具体 unique 字段）的 UniqueMove / TrivialCopy / SharedValue 三态与 trivialCopyBlame
+  assert.equal(uniqueMoveType(bare, parseType("T")), "no");
+  assert.equal(trivialCopyType(bare, parseType("T")), "no");
+  assert.equal(sharedValueType(bare, parseType("T")), "no");
+  assert.equal(uniqueMoveType(bare, parseType("Box<T>")), "no");
+  assert.equal(trivialCopyType(bare, parseType("Box<T>")), "no");
+  assert.equal(sharedValueType(bare, parseType("Box<T>")), "no");
+  assert.equal(uniqueMoveType(bare, parseType("WithVec<T>")), "yes");
+  assert.equal(trivialCopyType(bare, parseType("WithVec<T>")), "no");
+  assert.equal(sharedValueType(bare, parseType("WithVec<T>")), "no");
+  const um = ixWith({ T: ["UniqueMove"] });
+  assert.equal(uniqueMoveType(um, parseType("T")), "yes");
+  assert.equal(uniqueMoveType(um, parseType("Box<T>")), "yes");
+  assert.equal(trivialCopyType(um, parseType("Box<T>")), "no");
+  assert.equal(sharedValueType(um, parseType("Box<T>")), "no");
+  const sv = ixWith({ T: ["SharedValue"] });
+  assert.equal(sharedValueType(sv, parseType("Box<T>")), "yes");
+  assert.equal(uniqueMoveType(sv, parseType("Box<T>")), "no");
+  assert.equal(uniqueMoveType(sv, parseType("WithVec<T>")), "yes");
+  // trivialCopyBlame 对无约束 T 仍点名 reason="param"
+  const bl = trivialCopyBlame(bare, parseType("Box<T>"));
+  assert.ok(bl !== null && bl.reason === "param" && bl.path.length === 1);
 });
 
 test("D124：点名的位置链与原因", () => {

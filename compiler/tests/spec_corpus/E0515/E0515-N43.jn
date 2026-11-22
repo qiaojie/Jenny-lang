@@ -1,0 +1,17 @@
+// case: E0515-N43
+// spec: next/01 §1.1（P-33 §3.5 路径 3：关联类型投影 A.Out 未声明 : Boxable 时放入 Bx<A.Out> 报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tk {
+  type Out
+  fn get(self) -> Self.Out
+}
+
+struct Bx<T: Boxable> { v: heap T }
+
+fn h<A: Tk>(a: A) -> i64 {
+  val b: Bx<A.Out> = Bx { v: new heap a.get() }
+  return 0
+}

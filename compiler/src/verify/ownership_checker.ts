@@ -33,6 +33,7 @@ import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
+import { boundsExcludeView } from "./predicates.ts";
 import {
   assocFnCandidate,
   autoDeref,
@@ -565,7 +566,7 @@ class Checker {
     this.viewParams = new Set(
       fn.typeParams.filter((n) => {
         const bs = fn.typeParamBounds?.[n] ?? [];
-        return !bs.some((b) => b === "TrivialCopy" || b in BUILTIN_TYPE_SET_ALIASES);
+        return !boundsExcludeView(bs) && !bs.some((b) => b in BUILTIN_TYPE_SET_ALIASES);
       }),
     );
     this.curImpl = { ret: new Set(), dests: new Map() };
@@ -2541,13 +2542,13 @@ class Checker {
   }
 
   /**
-   * 视图元素容器与堆视图禁令（core/03 §1.3 / §3.1）：
-   * Vec / SlotBuf / SlotPut 的元素不得为视图；heap 指针不得指向视图。
+   * 视图元素容器与堆视图禁令（core/03 §1.3 / §3.1；P-33 Q2-A）：
+   * 仅检查具体视图类型（EMPTY_PARAMS）；泛型位 `Vec<T>` / `heap T` 统一由 `decl_check` 在定义处以 `NonView` / `Boxable`（`E0515`）校验，避免双报 `E0203`。
    */
-  private checkViewContainer(ty: CoreType | null, span: SourceSpan, typeParams: ReadonlySet<string> = this.viewParams): void {
+  private checkViewContainer(ty: CoreType | null, span: SourceSpan, _typeParams: ReadonlySet<string> = EMPTY_PARAMS): void {
     // 类型未知时查不了“容器元素不得为视图”（E0203）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
     if (ty === null) { skip("E0203-container", "capability", `${span.file}:${span.startLine}`); return; }
-    const isViewTy = (t: CoreType | null) => isView(this.model, t, typeParams);
+    const isViewTy = (t: CoreType | null) => isView(this.model, t, EMPTY_PARAMS);
     switch (ty.kind) {
       case "name":
         if (
@@ -2556,7 +2557,7 @@ class Checker {
         ) {
           this.err(E0203, span, `${ty.name}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`);
         }
-        for (const a of ty.args) this.checkViewContainer(a, span, typeParams);
+        for (const a of ty.args) this.checkViewContainer(a, span, EMPTY_PARAMS);
         return;
       case "star": {
         // S1.3：star{closure} 即 `heap fn`、star{dyn} 即 `heap dyn`——擦除载体（拥有位），非借用视图
@@ -2569,7 +2570,7 @@ class Checker {
         return;
       }
       case "nullable":
-        this.checkViewContainer(ty.inner, span, typeParams);
+        this.checkViewContainer(ty.inner, span, EMPTY_PARAMS);
         return;
       default:
         return;

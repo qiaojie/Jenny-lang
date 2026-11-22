@@ -1,0 +1,4 @@
+module case
+import pa
+import pa.{Box}
+struct Hold { b: Box<str> }

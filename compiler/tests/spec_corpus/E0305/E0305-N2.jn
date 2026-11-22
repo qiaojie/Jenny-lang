@@ -1,9 +1,9 @@
 // case: E0305-N2
-// spec: next/00 §1.7.1 第 3 条（台账 D25）：泛型实参代入后，字段 `heap T` 的直接内层成为 `Node?`，报在实例化点
+// spec: next/00 §1.7.1 第 3 条（台账 D25 / P-33：无约束泛型类型别名代入后 `heap T` 直接内层成为 `Node?`，报 E0305）
 // expect: E0305
 // mode: run
 // milestone: M3
 
 struct Node { v: i64 }
-struct Box<T> { value: heap T }
-fn bad(b: Box<Node?>) {}
+type HB<T> = heap T
+fn bad(b: HB<Node?>) {}

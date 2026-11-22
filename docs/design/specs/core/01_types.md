@@ -276,7 +276,7 @@ pub enum NetEvent {
 | `T ! E` / `?` / `catch` | `type_ctor`（`marker.jni`） | `Structural(T, E)`，双寄存器 ABI（core/04 §1–§4） |
 | `(A, B, ...)` | `type_ctor`（`scalars.jni`） | `Structural(A, B, ...)` 栈内联积类型 |
 | `a..b`（`Range<T>`）/ `a..=b`（`RangeInclusive<T>`） | `builtin_struct`（`scalars.jni`） | 布局 `{ start: T, end: T }`，所有权分类为 **`Structural(T)`**（按 `T` 递归推导 `TrivialCopy`/`SharedValue`/`UniqueMove`/`NeedsDrop`）；构造与方法（`is_empty`/`contains`）要求端点满足 **`T: Ord`**，不满足报 **`E0515_TRAIT_BOUND_UNSATISFIED`** |
-| `TrivialCopy` / `SharedValue` / `UniqueMove` / `Send` / `Sync` | `marker_trait`（`marker.jni`） | 编译器自动结构归纳，禁止用户手写 `impl`（违者报 `E0513_ORPHAN_IMPL`） |
+| `NonView` / `Boxable` / `TrivialCopy` / `SharedValue` / `UniqueMove` / `Send` / `Sync` | `marker_trait`（`marker.jni`） | 编译器自动结构归纳，禁止用户手写 `impl`（违者报 `E0513_ORPHAN_IMPL`），禁止作 `dyn`（报 `E0343`）；`Boxable`/`TrivialCopy`/`SharedValue`/`Send`/`Sync` 均具超特征 `: NonView` |
 | `Eq` / `Ord` / `Hash` / `Default` / `Clone` / `Ordering` | `builtin_trait` / `builtin_enum`（`marker.jni`） | 基础相等、全序、哈希、默认值与显式克隆契约（next/01 §1.2） |
 | `AnyError` / `BoundsError` / `CastError` / `StrError` | `error_root` / `builtin_error` | `AnyError` 为 `UniqueMove ∧ NeedsDrop`；内建具名错误为 `TrivialCopy`，64 位错误码高 32 位键为 `"builtin.<ErrorName>"`（core/04 §1.1） |
 

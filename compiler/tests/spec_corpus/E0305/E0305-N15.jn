@@ -1,0 +1,8 @@
+// case: E0305-N15
+// spec: next/00 §1.7.1 第 3 条（P-33 Q4-A1：无约束泛型类型别名 `type HB<T> = heap T` 代入视图 `str` 报 E0305）
+// expect: E0305
+// mode: run
+// milestone: M5
+
+type HB<T> = heap T
+struct S { b: HB<str> }
