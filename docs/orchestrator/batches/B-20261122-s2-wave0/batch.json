@@ -24,13 +24,6 @@
       "handoff_path": "docs/handoff/T-20261122-d72-d226-cleanup.md",
       "step0_required": true,
       "depends_on": []
-    },
-    {
-      "id": "T-20261122-generic-instantiation-check",
-      "title": "泛型实例化检查切片（D125 派生约束 + D127 体内复查 + D128 定义处放行）",
-      "handoff_path": "docs/handoff/T-20261122-generic-instantiation-check.md",
-      "step0_required": true,
-      "depends_on": ["T-20261122-d72-d226-cleanup"]
     }
   ]
 }

@@ -23,8 +23,8 @@
 
 ```mermaid
 flowchart TD
-    W0C["Wave 0 编码线 (Batch B-20261122-s2-wave0)\n1. D72 + D226 清障\n2. D125 + D127 + D128 泛型实例化检查"]
-    W0D["Wave 0 文档线 (并行)\n1. P-07 附录 D.2 修订与复核 (解锁 S2.3)\n2. P-04 v4 修订复审与拍板 (解锁 S2.4)\n3. P-29 v2 修订复审与拍板 (解锁 Wave 1 末)"]
+    W0C["Wave 0 编码线\n1. Batch B-20261122-s2-wave0: D72 + D226 清障\n2. P-33 (Owned / Boxable) 拍板后实施单"]
+    W0D["Wave 0 文档线 (并行)\n1. P-33 Owned / Boxable 提案 (取代 D125/D127/D128)\n2. P-07 附录 D.2 修订与复核 (解锁 S2.3)\n3. P-04 v4 修订复审与拍板 (解锁 S2.4)\n4. P-29 v2 修订复审与拍板 (解锁 Wave 1 末)"]
 
     W1["Wave 1: S2.3 Arena + P-26 + P-29\nS2.3-0 规范前置 -> S2.3-1 静态 -> S2.3-2 jrt -> S2.3-3 矩阵/Fuzz\n-> P-26 字段可见性 -> P-29 元组与退役 T12"]
 
@@ -45,26 +45,27 @@ flowchart TD
 
 Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进，消灭防坑指南 §4 坑 1/2/5 列出的全部前置阻断项。
 
-### 3.1 Wave 0 编码线（编排批次 `B-20261122-s2-wave0`，串行）
+### 3.1 Wave 0 编码线（编排批次 `B-20261122-s2-wave0`）
 
-配置文件：[`docs/orchestrator/batches/B-20261122-s2-wave0/batch.json`](../orchestrator/batches/B-20261122-s2-wave0/batch.json)（`mode: "serial"`，实施 `gemini-4-neon-high`，验收 `opus-high`；推送本地 `develop` 到 `origin/develop` 后即可一键启动）。
+配置文件：[`docs/orchestrator/batches/B-20261122-s2-wave0/batch.json`](../orchestrator/batches/B-20261122-s2-wave0/batch.json) · 批次计划：[`plan.md`](../orchestrator/batches/B-20261122-s2-wave0/plan.md)（`mode: "serial"`，实施 `gemini-4-neon-high`，验收 `opus-high`；推送本地 `develop` 到 `origin/develop` 后执行 `node tools/orchestrator.ts run B-20261122-s2-wave0` 启动）。
 
 | 顺序 | 任务 ID | 内容与关闭台账 | 交接单 | 第 0 步 / 设计卡 |
 | :-: | :--- | :--- | :--- | :--- |
-| **1** | `T-20261122-d72-d226-cleanup` | **清障小单**：① 关闭逾期临时措施 **`D72`**（依赖实现先定型或复用已定型结果求流摘要，彻底删除 `skip_audit.withSkipsMuted` 及其模块级计数状态）；② 关闭 **`D226`**（被导入模块 `.jni` 的解析期错误透传至导入方 `jenny check` 诊断，消除 `check`/`run` 分叉） | [`T-20261122-d72-d226-cleanup.md`](../handoff/T-20261122-d72-d226-cleanup.md) | `step0_required: true`（在任务日志交触点扫描 + `impact-predict`） |
-| **2** | `T-20261122-generic-instantiation-check` | **泛型实例化检查切片**：同批落地 **`D125`**（派生约束事实进 `.jnsum` / `--ai-json` 与调用图最小不动点）+ **`D127`**（实例化后复查函数体内 `new` 结果类型与局部绑定类型过构造器组合矩阵）+ **`D128`**（按 2026-11-16 拍板 A，未约束 `T` 的 `heap T` 定义处放行、实例化点代入报 `E0305` 并附实例化链） | [`T-20261122-generic-instantiation-check.md`](../handoff/T-20261122-generic-instantiation-check.md) | `step0_required: true`（写明不动点数据结构、体内类型收集范围与实例化链传递） |
+| **1** | `T-20261122-d72-d226-cleanup` | **清障小单**：① 关闭逾期临时措施 **`D72`**（依赖实现先定型求流摘要，彻底删除 `skip_audit.withSkipsMuted` 及其模块级计数状态）；② 关闭 **`D226`**（仅查入口导入闭包内依赖模块的 `.jni`/`.jn`，有词法/解析错直接按目标文件行号透传报错并跳过后续语义检查防级联误报） | [`T-20261122-d72-d226-cleanup.md`](../handoff/T-20261122-d72-d226-cleanup.md) | `step0_required: true` |
+| **2（待 `P-33` 拍板后另开单）** | *`P-33` 实施单（取代原 `D125`/`D127`/`D128`）* | 按 `P-33` 落地内建自动标记特征 **`Owned`**（非视图，用于 `Vec<T>`/`SlotBuf<T>`/`SlotPut<T>`）与 **`Boxable: Owned`**（非视图 ∧ 非引用构造器 ∧ 非 `T?`，用于 `heap`/`handle`/`borrow`/`gc`/`arena`），定义处与实例化点统一报 `E0515`（`E0305` 仅留给泛型类型别名展开），彻底关闭 `D125`/`D127`/`D128` | 待 `P-33` 评审拍板后起草（原 [`T-20261122-generic-instantiation-check.md`](../handoff/T-20261122-generic-instantiation-check.md) 已标取代未派发） | `step0_required: true` |
 
 ### 3.2 Wave 0 文档线（与编码线并行）
 
-| 序号 | 提案 / 任务 | 交接单 | 目标与解锁关系 |
+| 序号 | 提案 / 任务 | 交接单 / 路径 | 目标与解锁关系 |
 | :-: | :--- | :--- | :--- |
+| **D0** | **`P-33` 内建存储约束标记特征提案（`Owned` + `Boxable: Owned`）** | 起草中（`docs/design/specs/proposal/`） | 评审拍板后 → **取代 `D125`/`D127`/`D128` 隐式派生路线，解锁 Wave 0 第 2 编码单与 `S2.3` 统一约束模型** |
 | **D1** | **`P-07` 附录 D.2 修订**（可写切片身份传播 + 39 号 §7 补推演 + 附录 F 对账） | [`T-20261118-p07-d2-revision.md`](../handoff/T-20261118-p07-d2-revision.md)（已有） | 修订完交验收线定点复核 → **解锁 Wave 1 `S2.3-0`** |
-| **D2** | **`P-04 v4` 修订**（解决 B1 受控例外登记、M1–M3、X1 码号、X3 `handle(own)` 强边、Minor 清理） | [`T-20261122-p04-v4-revision.md`](../handoff/T-20261122-p04-v4-revision.md)（本计划新建） | 复审通过并请用户拍板 → **解锁 Wave 2 `S2.4`** |
+| **D2** | **`P-04 v4` 修订**（解决 B1 受控例外登记、M1–M3、X1 码号、X3 `handle(own)` 强边、Minor 清理） | [`T-20261122-p04-v4-revision.md`](../handoff/T-20261122-p04-v4-revision.md)（已建） | 复审通过并请用户拍板 → **解锁 Wave 2 `S2.4`** |
 | **D3** | **`P-29 v2` 修订**（收口 2 项 Major：`val` 解构所有权语义，复审后请用户拍板 9 项） | 基于 [`T-20261116-p29-variadic-type-params-proposal.md`](../handoff/T-20261116-p29-variadic-type-params-proposal.md) 附录 B 修订 | 拍板后 → **解锁 Wave 1 末 `P-29` 实现并退役 `T12`** |
 
 ### 3.3 Wave 0 出口门槛
 
-1. `B-20261122-s2-wave0` 两单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D127`/`D128` 全部关闭、`regress` 40/40 全绿、`E34` 能力缺口为 0；
+1. `B-20261122-s2-wave0`（`D72`+`D226`）与后续 `P-33` 实施单均独立验收通过并合入 `develop`：`withSkipsMuted` 零残留、`D72`/`D226`/`D125`/`D127`/`D128` 全部关闭、`regress` 40/40 全绿、`E34` 能力缺口为 0；
 2. `P-07` 附录 D.2 通过独立定点复核，准备进入 `S2.3-0` 规范合卷。
 
 ---
