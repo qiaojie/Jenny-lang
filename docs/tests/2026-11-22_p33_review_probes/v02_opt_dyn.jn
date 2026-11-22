@@ -1,0 +1,3 @@
+trait Sh { fn show(self) -> i64 }
+struct N<T> { x: T? }
+fn f(n: N<dyn Sh>) -> i64 { return 0 }

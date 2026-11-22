@@ -117,3 +117,44 @@ fn f(x: H<G>) -> i64 { return 0 }
 ```
 
 - 零诊断
+
+---
+
+# 定点复核增补探针（v2 复核，develop = 10628e70，编译器未变）
+
+## v01_opt_handle.jn（exit=0）
+
+```jenny
+struct S { id: i64 }
+struct N<T> { x: T? }
+fn f(n: N<handle S>) -> i64 { return 0 }
+```
+
+- 零诊断
+
+## v02_opt_dyn.jn（exit=0）
+
+```jenny
+trait Sh { fn show(self) -> i64 }
+struct N<T> { x: T? }
+fn f(n: N<dyn Sh>) -> i64 { return 0 }
+```
+
+- 零诊断
+
+## v03_dyn_eq.jn（exit=0）
+
+```jenny
+fn f(x: dyn Eq) -> i64 { return 0 }
+```
+
+- 零诊断
+
+## v04_dyn_user.jn（exit=0）
+
+```jenny
+trait Sh { fn show(self) -> i64 }
+fn f(x: dyn Sh) -> i64 { return 0 }
+```
+
+- 零诊断
