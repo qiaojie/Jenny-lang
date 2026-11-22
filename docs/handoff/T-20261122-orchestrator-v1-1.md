@@ -174,3 +174,16 @@
 2. 在本文档末尾追加 `## 完成情况汇总`，状态只写到 `🔎 自检通过，待独立验收`。
 3. 全部改动在 `orch/T-20261122-orchestrator-v1-1` 上提交（带 `[agy-code]` 前缀与 `Agent: agy-code`、`Task: T-20261122-orchestrator-v1-1` 尾标），**不要手动 `git push`**（编排器在 `PREFLIGHT` 通过后自动推送）。
 4. 输出合法的 `AgentReceipt` JSON 回执。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-11-22
+- **结果：** 完成编排器 V1.1 全部 8 项升级：新增 `daemon.ts`（默认后台 `--fg` 切前台、同批防双开、心跳文件与崩溃兜底、`watch` 去重看门狗）、无参数全局 `status [--all]`、`agy`/`claude` 双端 `--model`/`--effort` 全透传与枚举校验、精确 `agentMs`/`testMs` 墙钟耗时与 `agy`/`claude` Native Token/USD 续接去重、两段式人话 `plan.md` 与 `human_note`、飞书 🔵 开工卡 / 🔴 看门狗卡 / 瘦身 🟢 完成卡与 `sanitizeLarkMd` 泛型保护、`syncBackAcceptance` 忽略 `.jenny-cache` 等运行期缓存，以及 `agent_collaboration.md` §6 委托拍板红线与人话摘要补充。零新增第三方依赖。
+- **提交：** `73b77fbe`（实现与测试）+ 紧随的 `docs(tasks)` 日志与汇总提交
+- **验证：** 提交态 `git archive HEAD` 导出副本实测：`tools` / `compiler` `npm run typecheck` 双 0 错误；`orchestrator_v1_1_test.ts` 44/44、`orchestrator_v1_test.ts` 143/143、`preflight_hooks_tickets_test.ts` 104/104 全绿；3 刀撤回变异（`.jenny-cache` 过滤 / `agy` 续接 Token 去重 / `sanitizeLarkMd` 泛型保护）全部精确变红；`compiler` 全量 `regress` 40/40、`--catalog` 309/309 一致；本单文档 `docs_links.ts` 0 断链。
+- **没做 / 遗留：** 无（严格遵守“不做什么”边界；无需更新 R15 台账）。
+- **下一步：** 交给 `claude-acceptance` 独立验收。
+- **任务日志：** [`docs/log/tasks/T-20261122-orchestrator-v1-1.md`](../log/tasks/T-20261122-orchestrator-v1-1.md)
