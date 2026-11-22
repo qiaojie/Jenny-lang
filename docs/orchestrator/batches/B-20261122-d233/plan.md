@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 3/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P02 | T-20261122-d233-readonly-view-write | agy 调用超时（2400 秒）：阶段 IMPLEMENTING 里 agy 超过 2400 秒未返回，已终止子进程。worktree、原始日志与会话都已保留， | 中 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,6 +33,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261122-d233-readonly-view-write | 规范裁定：完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止 | 已拍板 | 选 A：按推荐 | [decisions/T-20261122-d233-readonly-view-write_Q1.md](decisions/T-20261122-d233-readonly-view-write_Q1.md) |
+| Q02 | T-20261122-d233-readonly-view-write | 运行异常：agy 调用超时（2400 秒） | 待拍板 | — | [decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -90,9 +92,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m2s（Agent 20m2s + 测试 0s）
-- **累计 Token 与费用**：agy 436.7k · claude 1.28M ($1.32)
+- **结论**：当前等待你拍板（运行异常：agy 调用超时（2400 秒））。
+- **总耗时拆解**：总 1h0m（Agent 1h0m + 测试 0s）
+- **累计 Token 与费用**：agy 1.05M · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
