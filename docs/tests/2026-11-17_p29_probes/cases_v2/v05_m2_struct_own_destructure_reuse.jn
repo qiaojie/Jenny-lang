@@ -1,0 +1,12 @@
+// v2 新增探针（M2 结构体反例）：val own 解构后读宿主字段或再解构（现状 D167 零诊断；落地后应报 E0201）
+struct H { v: Vec<i64>, n: i64 }
+
+fn read_after_own_destructure(own h: H) -> i64 {
+  val H { own v, n } = h
+  return h.n + v.len()
+}
+fn redestructure_after_own(own h: H) -> i64 {
+  val H { v: own v1, n: n1 } = h
+  val H { v: own v2, n: n2 } = h
+  return v1.len() + v2.len() + n1 + n2
+}

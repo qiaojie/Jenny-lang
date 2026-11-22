@@ -1,0 +1,10 @@
+// v2 新增探针（M2 元组反例）：val (own v, n) = t 后读宿主或再解构（现状解析层 E0105；落地后应报 E0201）
+fn read_after_own_destructure(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return t.p1 + v.len()
+}
+fn redestructure_after_own(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v1, n1) = t
+  val (own v2, n2) = t
+  return v1.len() + v2.len() + n1 + n2
+}

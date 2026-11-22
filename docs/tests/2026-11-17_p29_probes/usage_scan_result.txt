@@ -1,8 +1,7 @@
-# 全库元组用量（usage_scan.ts --list，起点 5ca82b00）
-语料与测试：扫描 1585 个文件、1588 个代码段（解析失败 16 段，不计入）；含元组的文件 27 个；TypeTuple 49 处，TupleExpr 36 处
-library：扫描 21 个文件、28 个代码段（解析失败 5 段，不计入）；含元组的文件 0 个；TypeTuple 0 处，TupleExpr 0 处
+语料与测试：扫描 2176 个文件、2178 个代码段（解析失败 47 段，不计入）；含元组的文件 38 个；TypeTuple 74 处，TupleExpr 40 处
+library：扫描 22 个文件、29 个代码段（解析失败 6 段，不计入）；含元组的文件 0 个；TypeTuple 0 处，TupleExpr 0 处
 benchmarks：扫描 50 个文件、60 个代码段（解析失败 27 段，不计入）；含元组的文件 0 个；TypeTuple 0 处，TupleExpr 0 处
-规范围栏：扫描 175 个文件、957 个代码段（解析失败 514 段，不计入）；含元组的文件 5 个；TypeTuple 10 处，TupleExpr 8 处
+规范围栏：扫描 180 个文件、964 个代码段（解析失败 517 段，不计入）；含元组的文件 5 个；TypeTuple 10 处，TupleExpr 8 处
 TypeTuple	compiler/tests/spec_corpus/E0216/E0216-N14.jn:9	val t: (Node, Node) = (p, p)
 TupleExpr	compiler/tests/spec_corpus/E0216/E0216-N14.jn:9	val t: (Node, Node) = (p, p)
 TypeTuple	compiler/tests/spec_corpus/E0227/E0227-N10.jn:10	fn f(v: Vec<T>, i: i64, mut out: (i64, borrow T)) -> void {
@@ -18,6 +17,14 @@ TypeTuple	compiler/tests/spec_corpus/E0227/E0227-P3.jn:17	val p: (i64, borrow T)
 TupleExpr	compiler/tests/spec_corpus/E0227/E0227-P3.jn:17	val p: (i64, borrow T) = (1, v[i])
 TypeTuple	compiler/tests/spec_corpus/E0326/E0326-N3.jn:10	val t: (i64, borrow(mut) T) = (1, v[0])
 TupleExpr	compiler/tests/spec_corpus/E0326/E0326-N3.jn:10	val t: (i64, borrow(mut) T) = (1, v[0])
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N106.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a + b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N106.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a + b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N106.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a + b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N107.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a - b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N107.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a - b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N107.jn:7	fn bad(a: (i64, i64), b: (i64, i64)) -> (i64, i64) { return a - b }
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N118.jn:7	fn bad(b: (i64, i64)) {
+TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N118.jn:8	var a: (i64, i64) = b
 TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N57.jn:8	fn bad(x: (S, i64), y: (S, i64)) -> bool { return x < y }
 TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N57.jn:8	fn bad(x: (S, i64), y: (S, i64)) -> bool { return x < y }
 TypeTuple	compiler/tests/spec_corpus/E0339/E0339-N60.jn:7	fn bad(x: (i64?, i64), y: (i64?, i64)) -> bool { return x < y }
@@ -53,6 +60,11 @@ TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N183.jn:9	val t: (i64, i64) = (
 TupleExpr	compiler/tests/spec_corpus/E0345/E0345-N183.jn:9	val t: (i64, i64) = (p, p)
 TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N213.jn:8	fn f() -> (u8, fn(i64) -> bool) { return (1, gid) }
 TupleExpr	compiler/tests/spec_corpus/E0345/E0345-N213.jn:8	fn f() -> (u8, fn(i64) -> bool) { return (1, gid) }
+TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N243.jn:9	impl V2 { @operator("+") pub fn add(self, o: (i64, i64)) -> V2 { return V2 { x: self.x } } }
+TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N254.jn:8	impl<T> W<T> { @operator("+") pub fn add(self, o: (T, T)) -> W<T> { return self } }
+TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N254.jn:9	fn f(a: W<i64>, b: (bool, bool)) -> W<i64> { return a + b }
+TypeTuple	compiler/tests/spec_corpus/E0345/E0345-N277.jn:10	fn f(c: dyn Tr) -> i64 { val a: (i64, bool) = (1, c)  return 0 }
+TupleExpr	compiler/tests/spec_corpus/E0345/E0345-N277.jn:10	fn f(c: dyn Tr) -> i64 { val a: (i64, bool) = (1, c)  return 0 }
 TypeTuple	compiler/tests/spec_corpus/E0345/E0345-P46.jn:14	val t: (i64, i64) = (4, 5)
 TupleExpr	compiler/tests/spec_corpus/E0345/E0345-P46.jn:14	val t: (i64, i64) = (4, 5)
 TypeTuple	compiler/tests/spec_corpus/E0345/E0345-P46.jn:16	val b: (i64, i64)? = id<(i64, i64)?>(t)
@@ -82,12 +94,28 @@ TupleExpr	compiler/tests/spec_corpus/E0352/E0352-N7.jn:8	val a: [2](i64, Vec<i64
 TypeTuple	compiler/tests/spec_corpus/E0352/E0352-P2.jn:13	val c: [2](i64, bool) = [2](i64, bool) { fill: (1, true) }
 TypeTuple	compiler/tests/spec_corpus/E0352/E0352-P2.jn:13	val c: [2](i64, bool) = [2](i64, bool) { fill: (1, true) }
 TupleExpr	compiler/tests/spec_corpus/E0352/E0352-P2.jn:13	val c: [2](i64, bool) = [2](i64, bool) { fill: (1, true) }
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-N30.jn:10	type Pair<K: EH> = (K, K)
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:17	fn comp_sz<T: i64? | (i64, bool) | [2]i64>() -> usize { return sizeof<T>() }
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:18	fn comp_tid<T: i64? | (i64, bool) | [2]i64>() -> u64 { return typeid<T>() }
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:33	assert(comp_sz<(i64, bool)>() == sizeof<(i64, bool)>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:33	assert(comp_sz<(i64, bool)>() == sizeof<(i64, bool)>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:36	assert(comp_tid<(i64, bool)>() == typeid<(i64, bool)>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:36	assert(comp_tid<(i64, bool)>() == typeid<(i64, bool)>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:38	assert(comp_tid<i64?>() != comp_tid<(i64, bool)>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P10.jn:39	assert(comp_tid<(i64, bool)>() != comp_tid<[2]i64>())
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P12.jn:9	fn h<T: V | (bool, bool)>(a: T) -> usize { return sizeof<T>() }
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P12.jn:11	val t: (bool, bool) = (true, false)
+TupleExpr	compiler/tests/spec_corpus/E0515/E0515-P12.jn:11	val t: (bool, bool) = (true, false)
+TypeTuple	compiler/tests/spec_corpus/E0515/E0515-P22.jn:39	type KeyPair<K: EH> = (K, K)
+TupleExpr	compiler/tests/spec_corpus/E0515/E0515-P22.jn:77	val kp: KeyPair<i64> = (3, 3)
+TupleExpr	compiler/tests/spec_corpus/E0515/E0515-P22.jn:78	assert(kp == (3, 3))
 TypeTuple	compiler/tests/spec_corpus/W0201/W0201-N10.jn:9	fn f(h: handle S, mut s: Hold, mut out: (i64, borrow S)) -> void ! HandleError {
 TupleExpr	compiler/tests/spec_corpus/W0201/W0201-N10.jn:12	out = (1, own g)
 TypeTuple	compiler/tests/spec_corpus/W0203/W0203-N4.jn:15	val t: (i64, Sc) = (own n, own sc)
 TupleExpr	compiler/tests/spec_corpus/W0203/W0203-N4.jn:15	val t: (i64, Sc) = (own n, own sc)
 TypeTuple	compiler/tests/spec_corpus/W0203/W0203-P3.jn:21	val t: (i64, Sc) = (n, sc)
 TupleExpr	compiler/tests/spec_corpus/W0203/W0203-P3.jn:21	val t: (i64, Sc) = (n, sc)
+TypeTuple	compiler/tests/spec_corpus/W0304/W0304-P5.jn:11	fn k5(p: []((i64, i64)?)) -> i64 { return 0 }
 TypeTuple	docs/design/specs/proposal/builtin_iteration_declaration_proposal.md:282	pub iter fn iterate(self) -> (K, V)
 TypeTuple	docs/design/specs/proposal/builtin_iteration_declaration_proposal.md:305	pub iter fn enumerate(self) -> (isize, T) {
 TupleExpr	docs/design/specs/proposal/builtin_iteration_declaration_proposal.md:310	yield (i, x)

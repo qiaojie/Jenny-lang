@@ -1,0 +1,18 @@
+// v2 新增探针（结构体对照）：D233 / S4 选项 (a) 视图字段一律只读；覆写字段槽本身仍允许
+struct W { s: []i64 }
+fn write_slice(mut s: []i64) -> void { s[0] = 1 }
+
+fn ok_rebind(a: []i64, b: []i64) -> isize {
+  var w: W = W { s: a }
+  w.s = b
+  return w.s.len()
+}
+fn bad_write_mut(mut w: W) -> void { w.s[0] = 1 }
+fn bad_write_local(mut v: Vec<i64>) -> void {
+  var w: W = W { s: v.as_slice() }
+  w.s[0] = 1
+}
+fn bad_pass_mut(mut v: Vec<i64>) -> void {
+  var w: W = W { s: v.as_slice() }
+  write_slice(mut w.s)
+}

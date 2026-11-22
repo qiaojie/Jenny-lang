@@ -1,6 +1,10 @@
-# 起点实测（HEAD 5ca82b00，分支 S2.2）
-# 命令：cd compiler && node ../docs/tests/2026-11-17_p29_probes/run_all.ts $PWD ../docs/tests/2026-11-17_p29_probes/cases
+# 新基线实测（HEAD ac8d0abe，分支 P29-v2，起点 develop；原 v1 基线为 5ca82b00）
+# 作者 85 探针：cd compiler && node ../docs/tests/2026-11-17_p29_probes/run_all.ts $PWD ../docs/tests/2026-11-17_p29_probes/cases
+# 评审 3 探针：cd compiler && node ../docs/tests/2026-11-17_p29_probes/run_all.ts $PWD ../docs/tests/2026-11-17_p29_review_probes/cases
+# v2 新增 6 探针：cd compiler && node ../docs/tests/2026-11-17_p29_probes/run_all.ts $PWD ../docs/tests/2026-11-17_p29_probes/cases_v2
 # 逐条诊断文案另见 messages.txt（CLI jenny check 的输出）
+
+### 作者 85 探针（cases/，含原缺失的 j03、k01、s1～s11 共 13 个）
 == a01_basic.jn  检查器：accepted []
    r1: pass = []{0: 1, 1: true} 
    r2: pass = []{0: []{0: 1, 1: 2}, 1: false} 
@@ -107,3 +111,29 @@
 == i01_user_builtin_attr.jn  检查器：parse [E0105]
 == j01_pn_args.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
 == j02_view_field.jn  检查器：rejected [E0348_TYPE_NOT_PROVABLE]
+== j03_ro_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION,E0348_TYPE_NOT_PROVABLE]
+== k01_user_struct_named_array.jn  检查器：rejected [E0317_DUPLICATE_NAME,E0339_UNKNOWN_MEMBER_OR_METHOD]
+== s10_ro_destructure_vec.jn  检查器：accepted []
+== s11_ro_match_own.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s1_ro_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION]
+== s2_mut_write.jn  检查器：accepted []
+== s3_own_write.jn  检查器：accepted []
+== s4_ro_own_field.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s5_mut_own_field.jn  检查器：rejected [E0211_IMPLICIT_MOVE_FORBIDDEN]
+== s6_ro_read.jn  检查器：accepted []
+== s7_val_binding_write.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION]
+== s8_ro_destructure.jn  检查器：accepted []
+== s9_own_destructure_vec.jn  检查器：accepted []
+
+### 评审留出 3 探针（2026-11-17_p29_review_probes/cases/）
+== r1_struct_val_destructure_borrow_or_move.jn  检查器：accepted []
+== r2_struct_val_own_destructure_host_not_moved.jn  检查器：rejected [E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP]
+== r3_array_dot_index.jn  检查器：parse [E0105]
+
+### v2 新增 6 探针（cases_v2/：P-33 / D233 / M2）
+== v01_p33_tuple_markers.jn  检查器：rejected [E0515_TRAIT_BOUND_UNSATISFIED]
+== v02_p33_tuple_default_clone.jn  检查器：rejected [E0515_TRAIT_BOUND_UNSATISFIED]
+== v03_d233_struct_view_field.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION]
+== v04_d233_tuple_view_field.jn  检查器：rejected [E0106_READONLY_PARAM_MUTATION,E0348_TYPE_NOT_PROVABLE]
+== v05_m2_struct_own_destructure_reuse.jn  检查器：accepted []
+== v06_m2_tuple_own_destructure_reuse.jn  检查器：parse [E0105]

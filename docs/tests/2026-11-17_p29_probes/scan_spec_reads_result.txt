@@ -1,4 +1,4 @@
-val 解构	docs/design/specs/core/02_ownership_and_borrowing.md:484	val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
+val 解构	docs/design/specs/core/02_ownership_and_borrowing.md:504	val (fa, fb) = pair_val                                   // 组件各成新根，宿主整体 Moved
 t.0 / t.1 访问	docs/design/specs/next/04_arena.md:711	// 候选语法 A：brand 关键字轨（未取——第六轮第 20 条拍板候选 C，见 D.5/D.10；本示例为史证形态，现行形态见 §4.4）
 t.0 / t.1 访问	docs/design/specs/next/06_domain_boundary.md:59	next: heap? Node    // 原生子图：穿透深拷贝（§A.3 规则 1）
 val 解构	docs/design/specs/tests/02_concurrency_dry_run.md:44	val (tx, rx) = completion_channel<i64 ! AnyError>()

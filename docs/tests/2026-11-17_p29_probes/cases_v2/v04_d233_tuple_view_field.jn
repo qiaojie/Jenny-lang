@@ -1,0 +1,11 @@
+// v2 新增探针：元组视图字段写入与 mut 交出（现状因 t.p0 类型推不出同时报 E0106 保守拒绝 + E0348；落地后按 S4 唯一报 E0106）
+fn write_slice(mut s: []i64) -> void { s[0] = 1 }
+
+fn bad_write(mut v: Vec<i64>) -> void {
+  var t: ([]i64, i64) = (v.as_slice(), 1)
+  t.p0[0] = 1
+}
+fn bad_pass_mut(mut v: Vec<i64>) -> void {
+  var t: ([]i64, i64) = (v.as_slice(), 1)
+  write_slice(mut t.p0)
+}

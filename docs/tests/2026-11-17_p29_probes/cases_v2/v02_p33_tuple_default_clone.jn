@@ -1,0 +1,6 @@
+// v2 新增探针：元组满足 Default / Clone（T12 在 P31-2 后新增的分支）与 >8 元受 8 元上限拦截
+fn need_def<T: Default>(x: T) -> i64 { return 0 }
+fn need_clone<T: Clone>(x: T) -> i64 { return 0 }
+
+fn ok_2(t: (i64, bool)) -> i64 { return need_def(t) + need_clone(t) }
+fn bad_9(t: (i64, i64, i64, i64, i64, i64, i64, i64, i64)) -> i64 { return need_def(t) }

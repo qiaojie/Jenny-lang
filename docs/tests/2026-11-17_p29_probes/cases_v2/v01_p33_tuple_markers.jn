@@ -1,0 +1,18 @@
+// v2 新增探针：元组与 P-33 自动标记特征（NonView / Boxable / TrivialCopy / Send / Sync）
+fn need_nv<T: NonView>(x: T) -> i64 { return 0 }
+fn need_box<T: Boxable>(x: T) -> i64 { return 0 }
+fn need_tc<T: TrivialCopy>(x: T) -> i64 { return 0 }
+fn need_send<T: Send>(x: T) -> i64 { return 0 }
+fn need_sync<T: Sync>(x: T) -> i64 { return 0 }
+
+fn ok_plain(t: (i64, bool)) -> i64 {
+  return need_nv(t) + need_box(t) + need_tc(t) + need_send(t) + need_sync(t)
+}
+fn ok_box_nested_heap(t: (heap i64, i64)) -> i64 { return need_box(t) }
+fn ok_generic<A: NonView, B: NonView>(t: (A, B)) -> i64 { return need_nv(t) + need_box(t) }
+
+fn bad_view_nv(t: (str, i64)) -> i64 { return need_nv(t) }
+fn bad_view_box(t: (str, i64)) -> i64 { return need_box(t) }
+fn bad_view_tc(t: (str, i64)) -> i64 { return need_tc(t) }
+fn bad_vec_tc(t: (Vec<i64>, i64)) -> i64 { return need_tc(t) }
+fn bad_generic<A, B: NonView>(t: (A, B)) -> i64 { return need_nv(t) }

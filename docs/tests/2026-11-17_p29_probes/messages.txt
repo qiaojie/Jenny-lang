@@ -1,4 +1,7 @@
-# 各探针的 jenny check 诊断文案（起点 5ca82b00）。命令：cd compiler && node src/jenny.ts check <文件>
+# 新基线实测（HEAD ac8d0abe，分支 P29-v2，起点 develop；原 v1 基线 5ca82b00）
+# 命令：cd compiler && node src/jenny.ts check <文件>（仅提取诊断首行与异常首行）
+
+# === 作者 85 探针（cases/） ===
 ## a01_basic.jn
 （零诊断）
 ## a02_generic.jn
@@ -62,8 +65,7 @@
 ## c06_unit_generic.jn
 [E0105_JN_PARSE_ERROR] 空分组 `()` 不是表达式（元组至少一个元素）
 ## d01_eq.jn
-throw new TyCoverageError(`内部错误：覆盖不变式不成立——decl_check 未报错，但 ${gaps.length} 个值位置的表达式没有类型（${at}）`);
-TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 4 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:2:26、Tuple
+TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 4 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:2:26、TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:2:36、TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:3:26、TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d01_eq.jn:3:39）
 ## d03_methods.jn
 [E0348_TYPE_NOT_PROVABLE] 方法接收者：类型在本位置推不出（检查器能力缺口）
 ## d04_arity9.jn
@@ -77,8 +79,7 @@ TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报�
 ## d07_cmp_typed.jn
 （零诊断）
 ## d08_cmp_literal.jn
-throw new TyCoverageError(`内部错误：覆盖不变式不成立——decl_check 未报错，但 ${gaps.length} 个值位置的表达式没有类型（${at}）`);
-TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 2 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn:1:2
+TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 2 个值位置的表达式没有类型（TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn:1:26、TupleExpr@<repo>/docs/tests/2026-11-17_p29_probes/cases/d08_cmp_literal.jn:1:36）
 ## d09_cmp_literal_lt.jn
 [E0345_TYPE_MISMATCH] `<` 的操作数须为数值类型，实得 `(i64, i64)`
 ## d10_bounds_typed.jn
@@ -162,3 +163,72 @@ TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报�
 [E0348_TYPE_NOT_PROVABLE] 第 1 个实参：值的类型在本位置推不出（检查器能力缺口）
 ## j02_view_field.jn
 [E0348_TYPE_NOT_PROVABLE] 返回值：值的类型在本位置推不出（检查器能力缺口）
+## j03_ro_write.jn
+[E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 t 赋值
+[E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 t 赋值
+[E0348_TYPE_NOT_PROVABLE] 赋值目标 `t` 的类型在本位置推不出（检查器能力缺口）
+[E0348_TYPE_NOT_PROVABLE] 赋值目标 `t` 的类型在本位置推不出（检查器能力缺口）
+## k01_user_struct_named_array.jn
+[E0317_DUPLICATE_NAME] 顶层声明 `Array` 与全局内建类型/契约/错误重名（builtin 层符号全局预置，禁止重定义）
+[E0339_UNKNOWN_MEMBER_OR_METHOD] 编译器内部哨兵类型 `Array` 不允许在用户源码中直接引用
+## s10_ro_destructure_vec.jn
+（零诊断）
+## s11_ro_match_own.jn
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 绑定 h 只是借用，没有可移交的所有权
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 绑定 h 只是借用，没有可移交的所有权
+## s1_ro_write.jn
+[E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 s 赋值
+## s2_mut_write.jn
+（零诊断）
+## s3_own_write.jn
+（零诊断）
+## s4_ro_own_field.jn
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 绑定 s 只是借用，没有可移交的所有权
+## s5_mut_own_field.jn
+[E0211_IMPLICIT_MOVE_FORBIDDEN] 绑定 s 只是借用，没有可移交的所有权
+## s6_ro_read.jn
+（零诊断）
+## s7_val_binding_write.jn
+[E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 s 赋值
+## s8_ro_destructure.jn
+（零诊断）
+## s9_own_destructure_vec.jn
+（零诊断）
+
+# === 评审留出 3 探针（2026-11-17_p29_review_probes/cases/） ===
+## r1_struct_val_destructure_borrow_or_move.jn
+（零诊断）
+## r2_struct_val_own_destructure_host_not_moved.jn
+[E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP] 不能单独移出 h 的结构性位置：移出后留下类型层面不可表示的空洞。请整体 own 宿主，或改用 T? 字段配合 .take()
+## r3_array_dot_index.jn
+[E0105_JN_PARSE_ERROR] `.` 后期望字段/方法名，得到 `0`
+
+# === v2 新增 6 探针（cases_v2/） ===
+## v01_p33_tuple_markers.jn
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_nv` 的泛型实参 `(str, i64)` 不满足形参 `T: NonView` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_nv` 的实参类型 `tuple` 不满足形参 `T: NonView` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_box` 的泛型实参 `(str, i64)` 不满足形参 `T: Boxable` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_box` 的实参类型 `tuple` 不满足形参 `T: Boxable` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_tc` 的泛型实参 `(str, i64)` 不满足形参 `T: NonView` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_tc` 的实参类型 `tuple` 不满足形参 `T: NonView` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_tc` 的泛型实参 `(Vec<i64>, i64)` 不满足形参 `T: TrivialCopy` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_tc` 的实参类型 `tuple` 不满足形参 `T: TrivialCopy` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_nv` 的泛型实参 `(A, B)` 不满足形参 `T: NonView` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_nv` 的实参类型 `tuple` 不满足形参 `T: NonView` 约束
+## v02_p33_tuple_default_clone.jn
+[E0515_TRAIT_BOUND_UNSATISFIED] `need_def` 的泛型实参 `(i64, i64, i64, i64, i64, i64, i64, i64, i64)` 不满足形参 `T: Default` 约束
+[E0515_TRAIT_BOUND_UNSATISFIED] 泛型调用 `need_def` 的实参类型 `tuple` 不满足形参 `T: Default` 约束
+## v03_d233_struct_view_field.jn
+[E0106_READONLY_PARAM_MUTATION] 不能经复合值 w 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）
+[E0106_READONLY_PARAM_MUTATION] 不能经复合值 w 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）
+[E0106_READONLY_PARAM_MUTATION] 不能把复合值 w 中的视图字段作为 mut 交出（视图路径默认只读，core/02 §3.5、S4 选项 a）
+## v04_d233_tuple_view_field.jn
+[E0106_READONLY_PARAM_MUTATION] 位置 t 的路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝
+[E0348_TYPE_NOT_PROVABLE] 赋值目标 `t` 的类型在本位置推不出（检查器能力缺口）
+[E0348_TYPE_NOT_PROVABLE] 第 1 个实参：值的类型在本位置推不出（检查器能力缺口）
+## v05_m2_struct_own_destructure_reuse.jn
+（零诊断）
+## v06_m2_tuple_own_destructure_reuse.jn
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，3:7）
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，7:7）
+[E0105_JN_PARSE_ERROR] 期望类型名，得到 `(`（punct，8:7）
