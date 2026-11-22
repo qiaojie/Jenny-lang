@@ -1,0 +1,5 @@
+```jenny_decl
+module case.sub.c
+
+pub fn fc( -> i64
+```

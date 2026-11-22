@@ -1,0 +1,3 @@
+module case.a
+import case.b
+pub fn fa() -> i64 { return b.fb() }

@@ -114,8 +114,10 @@ export function checkDeclRules(
   declRefs: ReadonlyMap<object, DeclRef> = new Map(),
   /** 包身份 → 诊断里显示的包标签（两个包在同一模块路径下同名时用来区分）；没有包图时从包身份里取 */
   pkgLabels?: ReadonlyMap<string, string>,
+  /** 唯一名表文件集（可选；依赖实现定型时传与被检单元一致的 nameFiles，使 inst/implId 与 borrow_cfg 同表） */
+  nameFiles?: readonly ModuleFile[],
 ): SemaDiagnostic[] {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);

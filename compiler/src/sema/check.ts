@@ -12,12 +12,11 @@ import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
 import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
-import { scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
+import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
-import { withSkipsMuted } from "../verify/skip_audit.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
-import { checkDeclRules, checkPackageImplOverlap } from "../verify/decl_check.ts";
+import { checkDeclRules, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
@@ -110,25 +109,31 @@ export function checkModuleReport(
   // 依赖模块的流摘要用与被检单元相同的名字表文件集，同名异源声明的唯一名在两处一致，摘要的键才不串
   const nameFiles = [core, ...allExternalDecls];
   const pkgLabels = pkg !== null ? pkgLabelsFor(pkg) : undefined;
+  // 类型身份（S2.1b-4 D56，设计 §4.4；D72 前置）：先对包内全部模块写类型身份，确保依赖实现定型时所引用的跨模块声明均已带 declKey
+  const pkgUnstamped = pkg !== null ? stampPackage(pkg) : [];
+  const allPkgCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
   for (const dep of depMods) {
-    if (dep.implFile !== null && dep.implFile !== undefined) {
-      const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [coreOf(dep.bpFile)] : [];
-      const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+    if (dep.implFile !== null && dep.implFile !== undefined && (dep.parseDiags === undefined || dep.parseDiags.length === 0)) {
       const depImpl = coreOf(dep.implFile);
-      const depRes = resolveModule(depImpl, depBp, [], scope);
-      // 依赖流摘要：只取 flowImpls，诊断全部丢弃，依赖函数体也没经 decl_check 定型（没有 ty）。这里的跳过影响不到本单元的
-      // 接受结论，不计入本单元的 skip() 四类（用户 2026-11-11 裁定，S2.1c T2；依赖体在未定型状态下求摘要另行登记台账）
-      const depOwn = withSkipsMuted(() => checkOwnership(
-        buildBorrowCfg(depImpl, depRes.opaque, [...depBp, ...depSubMods], depRes.declRefs, nameFiles, pkgLabels),
+      const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [pairedBpForImpl(coreOf(dep.bpFile), depImpl)] : [];
+      const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+      const depExtDecls = [...depBp, ...depSubMods];
+      const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
+      const depRes = resolveModule(depImpl, depBp, depLoaded, scope);
+      // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
+      // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
+      if (!typedCore.has(depImpl)) {
+        checkDeclRules(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles);
+      }
+      const depOwn = checkOwnership(
+        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels),
         externalImpls,
-      ));
+      );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
     }
   }
   const resolved = resolveModule(core, coreBps, loadedModules, scope);
-  // 类型身份（S2.1b-4 D56，设计 §4.4）：被检文件与配对蓝图已在上面写过；索引范围里其余模块（依赖、同包模块，效果推导遍历 pkg.modules）
-  // 在各自的视角下写一遍。键只取决于声明所在模块，重复写的是同一个值
-  const unstamped = [...resolved.unstamped, ...(pkg !== null ? stampPackage(pkg) : [])];
+  const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
   const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels);

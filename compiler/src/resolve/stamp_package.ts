@@ -31,6 +31,26 @@ export function scopeForPkg(pkg: LoadedPackage, sharedPackage = false): PackageS
   };
 }
 
+/**
+ * D199 配对蓝图回退过滤（单一定义）：`.jn` 侧优先用本文件导入，仅对 `.jn` 未导入的成员名回退到配对 `.jni` 的声明与导入，
+ * 防止同名异源成员导入被 `.jni` 覆盖。`stampPackage` 与 `sema/check.ts` 依赖定型共用。
+ */
+export function pairedBpForImpl(bpCore: ModuleFile, imCore: ModuleFile): ModuleFile {
+  const imImported = new Set<string>();
+  for (const it of imCore.items) {
+    if (it.kind === "ImportDecl") {
+      for (const n of it.names ?? []) imImported.add(n);
+    }
+  }
+  return {
+    ...bpCore,
+    items: bpCore.items.filter((it) => {
+      if (it.kind !== "ImportDecl" || it.names === null) return true;
+      return !it.names.some((n) => imImported.has(n));
+    }),
+  };
+}
+
 const stamped = new WeakMap<LoadedPackage, readonly TypeName[]>();
 
 /** 对 `pkg.modules` 的每个模块写类型身份；返回仍没有身份的用户类型名（应为空，非空是内部错误）。同一个包只做一次 */
@@ -48,21 +68,7 @@ export function stampPackage(pkg: LoadedPackage): readonly TypeName[] {
       const bpCore = coreOf(m.bpFile);
       const imCore = coreOf(m.implFile);
       resolveModule(bpCore, [], rest, scope, true);
-      // .jn 侧优先用本文件导入，仅对 .jn 未导入的名字回退到 .jni 的声明与导入（防同名异源导入被 .jni 覆盖）
-      const imImported = new Set<string>();
-      for (const it of imCore.items) {
-        if (it.kind === "ImportDecl") {
-          for (const n of it.names ?? []) imImported.add(n);
-        }
-      }
-      const bpFallback: ModuleFile = {
-        ...bpCore,
-        items: bpCore.items.filter((it) => {
-          if (it.kind !== "ImportDecl" || it.names === null) return true;
-          return !it.names.some((n) => imImported.has(n));
-        }),
-      };
-      resolveModule(imCore, [bpFallback], rest, scope, true);
+      resolveModule(imCore, [pairedBpForImpl(bpCore, imCore)], rest, scope, true);
     }
     unstamped.push(...stampTypes(allMods[i]!, rest, scope));
   }

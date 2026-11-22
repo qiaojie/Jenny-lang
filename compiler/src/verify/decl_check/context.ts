@@ -88,6 +88,7 @@ export function createDeclCheckCtx(
   priorDiags: readonly SemaDiagnostic[],
   declRefs: ReadonlyMap<object, DeclRef>,
   pkgLabels?: ReadonlyMap<string, string>,
+  nameFiles?: readonly ModuleFile[],
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
@@ -97,7 +98,7 @@ const notes = {
   ctorInst: new Map<Expr, Noted<readonly TypeExpr[]>>(),
 };
 
-const idx = buildIndex([file, ...blueprints], pkgLabels);
+const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记） */
 const curModKey = moduleKeyOf(file);

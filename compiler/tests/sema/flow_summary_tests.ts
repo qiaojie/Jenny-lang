@@ -8,11 +8,14 @@ import { coreOf } from "../../src/core/lower.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
+import { checkFile, frontendRunAll } from "../../src/check_file.ts";
+import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
+import { collectDecls, dependencyInputs, drive, load, parseSource } from "../../src/backend/js/run.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
@@ -760,6 +763,360 @@ pub fn call_dyn(d: dyn LoggerTrait) -> i64 {
     assert.deepEqual([...(byName.get("call_dyn") ?? [])], ["IO"]);
   });
 });
+
+// ---------- T-20261122-d72-d226-cleanup：D72 依赖实现定型流摘要 & D226 被导入模块解析错误透传 ----------
+
+test("T40 D72：跨模块 ToDyn 擦除返回视图须在已定型 depImpl 上推导 FlowImpl（拦截悬垂 E0202，合法跑通 jrt）", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "demo"\n`);
+    writeFileSync(
+      join(dir, "dep.jn"),
+      `module demo.dep
+pub trait Tr { fn get(self) -> i64 }
+pub struct Boxed { pub v: i64 }
+impl Tr for Boxed { pub fn get(self) -> i64 { return self.v } }
+pub fn erase(x: Boxed) -> dyn Tr { return x }
+`,
+    );
+    const badPath = join(dir, "bad.jn");
+    const badSrc = `module demo.bad
+import demo.dep.{Boxed, Tr, erase}
+fn bad() -> i64 {
+  var b: Boxed = Boxed { v: 10 }
+  val d: dyn Tr = erase(b)
+  b = Boxed { v: 20 }
+  return d.get()
+}
+`;
+    writeFileSync(badPath, badSrc);
+    const badRes = checkFile(badPath, false);
+    const badCodes = [...badRes.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)), ...badRes.paired.map((p) => p.diag.code)];
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `悬垂 dyn 视图必须报 E0202，实得：[${badCodes.join(", ")}]`);
+
+    const goodPath = join(dir, "good.jn");
+    const goodSrc = `module demo.good
+import demo.dep.{Boxed, Tr, erase}
+fn good() -> i64 {
+  val b: Boxed = Boxed { v: 10 }
+  val d: dyn Tr = erase(b)
+  return d.get()
+}
+`;
+    writeFileSync(goodPath, goodSrc);
+    const goodRes = checkFile(goodPath, false);
+    assert.equal(goodRes.errors, 0, `合法跨模块 dyn 使用应零错误，实得 ${goodRes.errors}`);
+    const parsed = parseSource(goodSrc, goodPath);
+    const depIn = dependencyInputs(goodPath, [goodPath]);
+    const ld = load([...parsed.inputs, ...depIn.extra], 50_000, depIn.pkg);
+    const decls = collectDecls(parsed.inputs.map((x) => x.ast));
+    const out = drive(ld, decls.fns.get("good")!, decls, 0);
+    assert.equal(out.kind, "pass", `jrt 应 pass，实得 ${out.kind}: ${out.detail}`);
+  });
+});
+
+test("T41 D72：传递依赖 a -> b 视图流与带 std 依赖零 capability skip", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "chain"\nallow_effects = ["Net", "Process", "IO"]\n`);
+    writeFileSync(
+      join(dir, "b.jn"),
+      `module chain.b
+pub trait ViewT { fn val_of(self) -> i64 }
+pub struct Rec { pub n: i64 }
+impl ViewT for Rec { pub fn val_of(self) -> i64 { return self.n } }
+pub fn mk_dyn(r: Rec) -> dyn ViewT { return r }
+`,
+    );
+    writeFileSync(
+      join(dir, "a.jn"),
+      `module chain.a
+import chain.b.{Rec, ViewT, mk_dyn}
+pub fn fwd(r: Rec) -> dyn ViewT { return mk_dyn(r) }
+`,
+    );
+    const mainPath = join(dir, "main.jn");
+    writeFileSync(
+      mainPath,
+      `module chain.main
+import std.net
+import std.process
+import std.mem
+import chain.a.{fwd}
+import chain.b.{Rec, ViewT}
+fn ok() -> i64 {
+  val r: Rec = Rec { n: 42 }
+  val d: dyn ViewT = fwd(r)
+  return d.val_of()
+}
+`,
+    );
+    resetSkips();
+    const okRes = checkFile(mainPath, false);
+    assert.equal(okRes.errors, 0, `合法传递依赖应零错误，实得 ${okRes.errors}`);
+    const capSkips = skipEvents().filter((e) => e.category === "capability");
+    assert.equal(capSkips.length, 0, `带 std 与传递依赖时 capability skip 须为 0，实得：${JSON.stringify(capSkips)}`);
+
+    const badPath = join(dir, "bad.jn");
+    writeFileSync(
+      badPath,
+      `module chain.bad
+import chain.a.{fwd}
+import chain.b.{Rec, ViewT}
+fn bad() -> i64 {
+  var r: Rec = Rec { n: 42 }
+  val d: dyn ViewT = fwd(r)
+  r = Rec { n: 99 }
+  return d.val_of()
+}
+`,
+    );
+    const badRes = checkFile(badPath, false);
+    const badCodes = badRes.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `传递依赖悬垂视图应报 E0202，实得：[${badCodes.join(", ")}]`);
+  });
+});
+
+test("T42 D72：入口与双依赖声明同名类型 / impl 方法时唯一名与 FlowImpl 键不串", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "same"\n`);
+    writeFileSync(
+      join(dir, "dep1.jn"),
+      `module same.dep1
+pub struct Holder { pub s: str }
+impl Holder {
+  pub fn get(self) -> str { return self.s }
+}
+pub fn wrap(h: Holder) -> str { return h.get() }
+`,
+    );
+    writeFileSync(
+      join(dir, "dep2.jn"),
+      `module same.dep2
+pub struct Holder { pub s: str }
+impl Holder {
+  pub fn get(self) -> str { return "static_dep2" }
+}
+pub fn wrap(h: Holder) -> str { return h.get() }
+`,
+    );
+    const okPath = join(dir, "ok.jn");
+    writeFileSync(
+      okPath,
+      `module same.ok
+import same.dep1
+import same.dep2
+pub struct Holder { pub s: str }
+impl Holder {
+  pub fn get(self) -> str { return self.s }
+}
+fn ok(mut buf: String) -> i64 {
+  val v2: str = dep2.wrap(dep2.Holder { s: buf.as_str() })
+  buf = String.from_str("changed")
+  val v1: str = dep1.wrap(dep1.Holder { s: buf.as_str() })
+  val h0: Holder = Holder { s: buf.as_str() }
+  val v0: str = h0.get()
+  return v2.len() + v1.len() + v0.len()
+}
+`,
+    );
+    const okRes = checkFile(okPath, false);
+    assert.equal(okRes.errors, 0, `dep2.wrap 返回 static 不应与 dep1.wrap 串键导致误拒，实得错误 ${okRes.errors}`);
+
+    const badPath = join(dir, "bad.jn");
+    writeFileSync(
+      badPath,
+      `module same.bad
+import same.dep1
+import same.dep2
+pub struct Holder { pub s: str }
+impl Holder {
+  pub fn get(self) -> str { return self.s }
+}
+fn bad(mut buf: String) -> i64 {
+  val v1: str = dep1.wrap(dep1.Holder { s: buf.as_str() })
+  buf = String.from_str("changed")
+  return v1.len()
+}
+`,
+    );
+    const badRes = checkFile(badPath, false);
+    const badCodes = badRes.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `dep1.wrap 返回借用视图须报 E0202，实得：[${badCodes.join(", ")}]`);
+  });
+});
+
+test("T43 D72：依赖模块自身不相关语义错误不泄漏到调用方，同时保留视图流拦截", () => {
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "leak"\n`);
+    writeFileSync(
+      join(dir, "dep.jn"),
+      `module leak.dep
+pub fn pick(s: str) -> str { return s }
+fn private_broken() -> i64 { return "oops" }
+`,
+    );
+    const okPath = join(dir, "ok.jn");
+    writeFileSync(
+      okPath,
+      `module leak.ok
+import leak.dep.{pick}
+fn run(s: String) -> i64 {
+  val v: str = pick(s.as_str())
+  return v.len()
+}
+`,
+    );
+    const okRes = checkFile(okPath, false);
+    assert.equal(okRes.errors, 0, `依赖私有函数的类型错不得泄漏到调用方，实得错误 ${okRes.errors}`);
+
+    const badPath = join(dir, "bad.jn");
+    writeFileSync(
+      badPath,
+      `module leak.bad
+import leak.dep.{pick}
+fn run(mut s: String) -> i64 {
+  val v: str = pick(s.as_str())
+  s = String.from_str("x")
+  return v.len()
+}
+`,
+    );
+    const badRes = checkFile(badPath, false);
+    const badCodes = badRes.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.ok(badCodes.includes("E0202_VIEW_INVALIDATION"), `仍须按 FlowImpl 拦住悬垂视图 E0202，实得：[${badCodes.join(", ")}]`);
+  });
+});
+
+test("T44 D226：被导入 .jni/.jn 语法错、围栏未闭合与 jenny_test 语法错精准落点透传且零级联、批量去重", () => {
+  // 1) 配对模块 a.jni 语法错 + frontendRunAll 去重
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    const aJni = join(dir, "a.jni");
+    writeFileSync(aJni, "```jenny_decl\nmodule case.a\n\npub fn f( -> i64\npub fn g() -> i64\n```\n");
+    writeFileSync(join(dir, "a.jn"), `module case.a\npub fn f() -> i64 { return 1 }\npub fn g() -> i64 { return 2 }\n`);
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.a\nfn run() -> i64 { return a.f() + a.g() }\n`);
+    const r = checkFile(mainPath, false);
+    assert.equal(r.current.segs.reduce((n, s) => n + s.diagnostics.length, 0), 0, "入口段应被阻断、无任何语义级联错误");
+    assert.equal(r.paired.length, 1, `应精准透传 1 条依赖解析错误，实得 ${r.paired.length}`);
+    assert.equal(r.paired[0]!.diag.code, "E0105_JNI_PARSE_ERROR");
+    assert.equal(resolve(r.paired[0]!.diag.span.file), resolve(aJni));
+    assert.equal(r.paired[0]!.diag.span.startLine, 4);
+
+    // 批量同时检查 case.jn 与 a.jni 时去重为 1 条
+    const batch = frontendRunAll([mainPath, aJni], true, false);
+    const totalErrs = batch.reduce((n, x) => n + x.errors, 0);
+    assert.equal(totalErrs, 1, `frontendRunAll 须去重为 1 条错误，实得 ${totalErrs}`);
+  });
+
+  // 2) 配对模块 a.jn 语法错（a.jni 干净）
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(join(dir, "a.jni"), "```jenny_decl\nmodule case.a\npub fn f() -> i64\n```\n");
+    const aJn = join(dir, "a.jn");
+    writeFileSync(aJn, "module case.a\npub fn f() -> i64 {\n  return +\n}\n");
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.a\nfn run() -> i64 { return a.f() }\n`);
+    const r = checkFile(mainPath, false);
+    assert.equal(r.current.segs.reduce((n, s) => n + s.diagnostics.length, 0), 0);
+    assert.ok(r.paired.some((p) => p.diag.code === "E0105_JN_PARSE_ERROR" && resolve(p.diag.span.file) === resolve(aJn) && p.diag.span.startLine === 3));
+  });
+
+  // 3) .jni jenny_test 围栏语法错（与 jenny run parseSource 口径一致）
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    const aJni = join(dir, "a.jni");
+    writeFileSync(aJni, "```jenny_decl\nmodule case.a\npub fn f() -> i64\n```\n\n```jenny_test\ntest \"t\" {\n  val x: i64 = (\n}\n```\n");
+    writeFileSync(join(dir, "a.jn"), `module case.a\npub fn f() -> i64 { return 1 }\n`);
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.a\nfn run() -> i64 { return a.f() }\n`);
+    const r = checkFile(mainPath, false);
+    assert.ok(r.paired.some((p) => p.diag.code === "E0105_JNI_PARSE_ERROR" && resolve(p.diag.span.file) === resolve(aJni)));
+    assert.equal(r.current.segs.reduce((n, s) => n + s.diagnostics.length, 0), 0);
+  });
+});
+
+test("T45 D226：module 头自身语法错与子目录/跨包未闭合围栏盲区不得退化成 E0347 级联", () => {
+  // 1) 子目录 sub/a.jni 的 module 行自身语法错
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    mkdirSync(join(dir, "sub"));
+    const subA = join(dir, "sub", "a.jni");
+    writeFileSync(subA, "```jenny_decl\nmodule case.sub.\npub fn f() -> i64\n```\n");
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.sub.a\nfn run() -> i64 { return a.f() }\n`);
+    const r = checkFile(mainPath, false);
+    const curCodes = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(curCodes, [], `不应产生假 E0347 级联，实得：[${curCodes.join(", ")}]`);
+    assert.ok(r.paired.some((p) => p.diag.code === "E0105_JNI_PARSE_ERROR" && resolve(p.diag.span.file) === resolve(subA)));
+  });
+
+  // 2) 子目录 sub/a.jni 围栏未闭合导致 moduleDecl === null
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    mkdirSync(join(dir, "sub"));
+    const subA = join(dir, "sub", "a.jni");
+    writeFileSync(subA, "```jenny_decl\nmodule case.sub.a\npub fn f() -> i64\n");
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.sub.a\nfn run() -> i64 { return a.f() }\n`);
+    const r = checkFile(mainPath, false);
+    const curCodes = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(curCodes, [], `围栏未闭合不应退化为 E0347，实得：[${curCodes.join(", ")}]`);
+    assert.ok(r.paired.some((p) => p.diag.code === "E0105_JNI_PARSE_ERROR" && resolve(p.diag.span.file) === resolve(subA) && p.diag.span.startLine === 1));
+  });
+
+  // 3) 跨包依赖 lib/sub/a.jni module 行自身语法错
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[dependencies]\nlib = { path = "lib" }\n`);
+    mkdirSync(join(dir, "lib", "sub"), { recursive: true });
+    writeFileSync(join(dir, "lib", "Tapestry.toml"), `[package]\nname = "lib"\n`);
+    const depA = join(dir, "lib", "sub", "a.jni");
+    writeFileSync(depA, "```jenny_decl\nmodule lib.sub.\npub fn f() -> i64\n```\n");
+    const mainPath = join(dir, "main.jn");
+    writeFileSync(mainPath, `module app\nimport lib.sub.a\nfn run() -> i64 { return a.f() }\n`);
+    const r = checkFile(mainPath, false);
+    const curCodes = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.deepEqual(curCodes, [], `跨包破损 module 头不应产生假 E0347，实得：[${curCodes.join(", ")}]`);
+    assert.ok(r.paired.some((p) => p.diag.code === "E0105_JNI_PARSE_ERROR" && resolve(p.diag.span.file) === resolve(depA)));
+  });
+});
+
+test("T46 D226：边界隔离——未导入兄弟模块不误伤、依赖 W0304 警告不阻断、循环依赖不重复报入口错", () => {
+  // 1) 未导入兄弟模块（同目录与子目录）坏掉不误伤当前文件
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(join(dir, "good.jn"), `module case.good\npub fn ok() -> i64 { return 5 }\n`);
+    writeFileSync(join(dir, "unused_broken.jni"), "```jenny_decl\nmodule case.unused_broken\npub fn bad( -> i64\n```\n");
+    mkdirSync(join(dir, "other"));
+    writeFileSync(join(dir, "other", "bad.jn"), "module case.other.bad\npub fn x( {\n");
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.good\nfn run() -> i64 { return good.ok() }\n`);
+    const r = checkFile(mainPath, false);
+    assert.equal(r.errors, 0, `未导入兄弟模块破损不得误伤当前文件，实得错误 ${r.errors}`);
+  });
+
+  // 2) 被导入依赖仅含解析期警告 W0304，不阻断入口文件
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(join(dir, "w.jn"), `module case.w\npub fn ok(xs: []u8?) -> i64 { return 1 }\n`);
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.w\nfn run() -> i64 { return 2 }\n`);
+    const r = checkFile(mainPath, false);
+    assert.equal(r.errors, 0, `依赖中的 W0304 警告不得阻断调用方，实得错误 ${r.errors}`);
+  });
+
+  // 3) 循环依赖 case <-> a 且 case.jn 自身有语法错：入口错不经闭包重复报出
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(join(dir, "a.jn"), `module case.a\nimport case\npub fn fa() -> i64 { return 1 }\n`);
+    const mainPath = join(dir, "case.jn");
+    writeFileSync(mainPath, `module case\nimport case.a\nfn broken( -> i64 { return 1 }\n`);
+    const r = checkFile(mainPath, false);
+    const pairedMainSpans = r.paired.filter((p) => resolve(p.diag.span.file) === resolve(mainPath));
+    assert.equal(pairedMainSpans.length, 0, `循环依赖下入口自身解析错不得经 paired 重复报出，实得 ${pairedMainSpans.length}`);
+    assert.ok(r.current.segs.some((s) => s.diagnostics.length > 0), "入口自身解析错应正常留在 current 段");
+  });
+});
+
 
 
 

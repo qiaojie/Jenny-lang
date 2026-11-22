@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
-import { loadPackage } from "../../module/package.ts";
+import { importedParseDiagnostics, loadPackage } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
@@ -141,6 +141,10 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
     // 与 check_file.frontendRun 相同：以入口文件为锚装载包（模块图、依赖、效果推导）
     const dp = diskPath(f.name);
     const pkg = dp === null ? null : loadPackage(dp);
+    // 台账 D226：导入闭包内存在解析期错误时，与本文件 parseFail（:124）同口径返回 verdict: "parse"、短码 ["E0105"]
+    if (pkg !== null && importedParseDiagnostics(pkg).length > 0) {
+      return { verdict: "parse", codes: ["E0105"], asts, warnings: [] };
+    }
     const pair = f.name.endsWith(".jn") ? blueprintFiles.get(stemOf(f.name)) : undefined;
     const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
     for (const s of f.segs) {
