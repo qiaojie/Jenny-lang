@@ -385,6 +385,70 @@ export function parseDecisionDoc(md: string): ParsedDecisionDoc {
 // 详情文档
 // ---------------------------------------------------------------------------
 
+const PROBE_DIR_ENTRY_PRIORITY = ["README.md", "results.txt", "run_probes.mjs"] as const;
+const PROBE_DIR_COLLAPSE_THRESHOLD = 3;
+
+/**
+ * 折叠 docs/tests/<子目录>/... 下过多的探针明细文件，避免 plan.md “相关产出”出现上百个平铺链接：
+ * - 非 docs/tests/<子目录>/... 的路径（如顶层验收报告 docs/tests/*.md、交接单、任务日志）原样保留；
+ * - 同一 docs/tests/<子目录> 下文件数 ≤ 3 时原样保留；
+ * - 超过 3 个文件时，优先保留该子目录顶层的入口文件（README.md / results.txt / run_probes.mjs，最多 2 个），
+ *   若均不存在则取字典序首条文件，并在首条入口上附带总文件数说明。
+ */
+export function summarizeTestLinks(links: readonly string[]): { path: string; note?: string }[] {
+  const groups = new Map<string, string[]>();
+  const order: ({ kind: "raw"; path: string } | { kind: "dir"; dir: string })[] = [];
+  const seenRaw = new Set<string>();
+  for (const raw of links) {
+    const p = raw.trim();
+    if (p === "") continue;
+    const m = /^(docs\/tests\/[^/]+)\/(.+)$/.exec(p);
+    if (m === null) {
+      if (!seenRaw.has(p)) {
+        seenRaw.add(p);
+        order.push({ kind: "raw", path: p });
+      }
+      continue;
+    }
+    const dir = m[1]!;
+    let list = groups.get(dir);
+    if (list === undefined) {
+      list = [];
+      groups.set(dir, list);
+      order.push({ kind: "dir", dir });
+    }
+    if (!list.includes(p)) list.push(p);
+  }
+  const out: { path: string; note?: string }[] = [];
+  for (const item of order) {
+    if (item.kind === "raw") {
+      out.push({ path: item.path });
+      continue;
+    }
+    const files = groups.get(item.dir)!;
+    if (files.length <= PROBE_DIR_COLLAPSE_THRESHOLD) {
+      for (const f of files) out.push({ path: f });
+      continue;
+    }
+    const picked: string[] = [];
+    for (const name of PROBE_DIR_ENTRY_PRIORITY) {
+      const target = item.dir + "/" + name;
+      if (files.includes(target)) {
+        picked.push(target);
+        if (picked.length >= 2) break;
+      }
+    }
+    if (picked.length === 0) {
+      const sorted = [...files].sort();
+      picked.push(sorted[0]!);
+    }
+    picked.forEach((f, idx) => {
+      out.push(idx === 0 ? { path: f, note: "共 " + files.length + " 个探针文件" } : { path: f });
+    });
+  }
+  return out;
+}
+
 function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string[] {
   const L: string[] = [];
   L.push("#### 步骤 " + idx + "：" + neutralizeAnchors(entry.title) + "（" + formatLocalTime(entry.at) + "）", "");
@@ -396,7 +460,10 @@ function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string
   L.push("- **执行信息**：" + cfg + " · " + timing + (usage === "" ? "" : " · " + usage));
   const prod: string[] = [];
   if (entry.commit !== undefined && entry.commit !== "") prod.push("提交 `" + entry.commit + "`");
-  for (const lk of entry.links) prod.push("[" + lk + "](" + rel(bdir, lk) + ")");
+  for (const item of summarizeTestLinks(entry.links)) {
+    const note = item.note ?? entry.linkNotes?.[item.path];
+    prod.push("[" + item.path + "](" + rel(bdir, item.path) + ")" + (note === undefined || note === "" ? "" : "（" + neutralizeAnchors(note) + "）"));
+  }
   if (prod.length > 0) L.push("- **相关产出**：" + prod.join(" · "));
   L.push("");
   return L;

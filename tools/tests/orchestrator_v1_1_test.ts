@@ -25,7 +25,7 @@ import {
 import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
-import { formatLocalTime, syncPlan } from "../orchestrator/plan_sync.ts";
+import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
 import { LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
   applyTelemetryDelta, createContext, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
@@ -659,6 +659,71 @@ function case8(): void {
   expect("真正越界的 compiler/src/foo.ts 仍被精确拦截（1 越界）且不回写",
     rBad.violations.length === 1 && rBad.violations[0] === "compiler/src/foo.ts" && !existsSync(join(wt, "compiler/src/foo.ts")),
     JSON.stringify(rBad));
+
+  // 8b. summarizeTestLinks 折叠海量探针目录，保留 ≤3 文件的小目录与顶层报告
+  const manyLinks = [
+    "docs/tests/2026-11-22_p33_acceptance.md",
+    ...Array.from({ length: 50 }, (_, i) => "docs/tests/2026-11-22_p33_probes/cases/h" + String(i + 1).padStart(2, "0") + ".jn"),
+    "docs/tests/2026-11-22_p33_probes/mutate.mjs",
+    "docs/tests/2026-11-22_p33_probes/results.txt",
+    "docs/tests/2026-11-22_p33_probes/run_probes.mjs",
+    "docs/tests/2026-11-22_small_probes/a.mjs",
+    "docs/tests/2026-11-22_small_probes/b.mjs",
+    "docs/handoff/T-20261122-p33.md",
+  ];
+  const collapsed = summarizeTestLinks(manyLinks);
+  expect("summarizeTestLinks 将 53 文件探针目录折叠为入口文件（results.txt + run_probes.mjs）并附总文件数，小目录与报告/交接单原样保留",
+    collapsed.length === 6 &&
+    collapsed[0]!.path === "docs/tests/2026-11-22_p33_acceptance.md" &&
+    collapsed[1]!.path === "docs/tests/2026-11-22_p33_probes/results.txt" &&
+    collapsed[1]!.note === "共 53 个探针文件" &&
+    collapsed[2]!.path === "docs/tests/2026-11-22_p33_probes/run_probes.mjs" &&
+    collapsed[3]!.path === "docs/tests/2026-11-22_small_probes/a.mjs" &&
+    collapsed[4]!.path === "docs/tests/2026-11-22_small_probes/b.mjs" &&
+    collapsed[5]!.path === "docs/handoff/T-20261122-p33.md",
+    JSON.stringify(collapsed));
+
+  // 8c. 无常见入口文件的大探针目录兜底取字典序首条，不展开平铺
+  const fallbackLinks = [
+    "docs/tests/2026-11-22_raw_probes/p04.jn",
+    "docs/tests/2026-11-22_raw_probes/p01.jn",
+    "docs/tests/2026-11-22_raw_probes/p02.jn",
+    "docs/tests/2026-11-22_raw_probes/p03.jn",
+  ];
+  const fb = summarizeTestLinks(fallbackLinks);
+  expect("无 README/results/run_probes 的大探针目录兜底取字典序首条并标总文件数",
+    fb.length === 1 && fb[0]!.path === "docs/tests/2026-11-22_raw_probes/p01.jn" && fb[0]!.note === "共 4 个探针文件",
+    JSON.stringify(fb));
+
+  // 8d. syncPlan 渲染旧 state 中未折叠的大量链接时同样自动折叠
+  const pRepo = join(tmp, "c8_plan");
+  mkdirSync(pRepo, { recursive: true });
+  G(pRepo, ["init", "-q", "-b", "develop"]);
+  put(pRepo, "docs/handoff/T-20261122-p33.md", "# T-20261122-p33：测试\n");
+  G(pRepo, ["add", "-A"]);
+  G(pRepo, ["commit", "-q", "-m", "[human] init"]);
+  const bSpec = validateBatchSpec({
+    batch_id: "B-20261122-p33", base_branch: "develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261122-p33", title: "测试", handoff_path: "docs/handoff/T-20261122-p33.md", step0_required: false, depends_on: [] }],
+  }).spec!;
+  const ts = newTaskState("T-20261122-p33", "2026-11-22T12:00:00.000Z");
+  ts.stepLogs = [{
+    at: "2026-11-22T12:00:00.000Z", stage: "ACCEPTING", title: "独立验收（PASS）", actor: "claude-acceptance",
+    agentMs: 1000, testMs: 500, humanNote: "通过。", commit: "12345678", links: manyLinks,
+  }];
+  syncPlan({
+    root: pRepo, spec: bSpec, baseRef: "develop", current: null,
+    state: { schema_version: 1, batch_id: bSpec.batch_id, updated_at: "2026-11-22T12:00:00.000Z", tasks: { "T-20261122-p33": ts } },
+  });
+  const planOut = get(pRepo, "docs/orchestrator/batches/B-20261122-p33/plan.md");
+  expect("syncPlan 渲染时自动折叠旧 state 的探针长列表且不展开 cases/h01.jn",
+    planOut.includes("2026-11-22_p33_probes/results.txt") &&
+    planOut.includes("（共 53 个探针文件）") &&
+    planOut.includes("2026-11-22_p33_probes/run_probes.mjs") &&
+    !planOut.includes("cases/h01.jn"),
+    planOut);
 }
 
 async function main(): Promise<void> {

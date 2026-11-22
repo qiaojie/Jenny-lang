@@ -20,7 +20,7 @@ import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase,
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard } from "./notifier_lark.ts";
-import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
+import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import {
   RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
@@ -867,6 +867,9 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     }
     const sd = r.metrics?.soundness_defects ?? 0;
     const recordAccept = (commit?: string, verdictTitle?: string): void => {
+      const summarized = summarizeTestLinks([...sb.copied.filter((f) => f.startsWith("docs/tests/")), hp]);
+      const linkNotes: Record<string, string> = {};
+      for (const item of summarized) if (item.note !== undefined) linkNotes[item.path] = item.note;
       addStepLog(t, {
         at: iso(ctx), stage: "ACCEPTING",
         title: verdictTitle ?? (t.reworkCount > 0 ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
@@ -875,7 +878,8 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
         agentMs: call.agentMs, testMs: factsTestMs, humanNote: r.human_note ?? r.summary,
         ...(commit === undefined ? {} : { commit }),
-        links: [...sb.copied.filter((f) => f.startsWith("docs/tests/")), hp],
+        links: summarized.map((x) => x.path),
+        ...(Object.keys(linkNotes).length === 0 ? {} : { linkNotes }),
         ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
         ...(call.turns === undefined ? {} : { turns: call.turns }),
         ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),

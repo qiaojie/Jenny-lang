@@ -373,6 +373,8 @@ export interface StepLogEntry {
   readonly humanNote: string;
   readonly commit?: string;
   readonly links: string[];
+  /** 可选：个别产出链接的简短补充说明（如探针目录折叠后的总文件数） */
+  readonly linkNotes?: Record<string, string>;
   readonly usageDelta?: TokenUsage;
   readonly turns?: number;
   readonly costUsdDelta?: number;
