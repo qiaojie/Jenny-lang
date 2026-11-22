@@ -1,0 +1,84 @@
+# P-07 附录 D.2 / D.3 修订定点复核探针（基线 cbed76d2，编译器与 develop f530a110 相同）
+
+复现：在仓库根目录对每个文件运行 `node compiler/src/jenny.ts check <文件>`；`q3` 另跑 `node compiler/src/jenny.ts run <文件>`。q1、q5 是对照组。
+
+## q1_ro_param_write.jn（check exit=1）
+
+```jenny
+fn h(xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+```
+
+- [E0106_READONLY_PARAM_MUTATION] 不能给只读绑定 xs 赋值
+
+## q2_ro_param_copy_write.jn（check exit=0）
+
+```jenny
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] = 9
+  return 0
+}
+```
+
+- 零诊断
+
+## q3_ro_launder_run.jn（check exit=0）
+
+```jenny
+fn k(xs: []i64) -> i64 {
+  var w: []i64 = xs
+  w[0] = 9
+  return 0
+}
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = k(v.as_slice())
+  return v[0]
+}
+test "readonly arg unchanged" {
+  assert(main() == 1)
+}
+```
+
+- 零诊断
+
+`run`（exit=1）：
+
+```text
+✗ readonly arg unchanged：fail  assert 失败 @docs/tests/2026-11-22_p07_d2_review_probes/q3_ro_launder_run.jn:13:3
+run：1 项，通过 0，未通过 1（fail 1）。
+```
+
+## q4_struct_slice_field_mut.jn（check exit=0）
+
+```jenny
+struct W { s: []i64 }
+fn g(mut w: W) -> i64 {
+  w.s[0] = 9
+  return 0
+}
+fn f(xs: []i64) -> i64 {
+  var w = W { s: xs }
+  return g(mut w)
+}
+```
+
+- 零诊断
+
+## q5_ro_param_mut_arg.jn（check exit=1）
+
+```jenny
+fn g(mut xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+fn f(xs: []i64) -> i64 {
+  return g(mut xs)
+}
+```
+
+- [E0106_READONLY_PARAM_MUTATION] mut 实参必须是 var 或 mut 形参

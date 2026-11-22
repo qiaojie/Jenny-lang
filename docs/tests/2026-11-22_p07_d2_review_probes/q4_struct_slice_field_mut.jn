@@ -1,0 +1,9 @@
+struct W { s: []i64 }
+fn g(mut w: W) -> i64 {
+  w.s[0] = 9
+  return 0
+}
+fn f(xs: []i64) -> i64 {
+  var w = W { s: xs }
+  return g(mut w)
+}
