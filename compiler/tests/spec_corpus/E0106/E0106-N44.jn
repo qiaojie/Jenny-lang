@@ -1,0 +1,25 @@
+// case: E0106-N44
+// spec: core/02 §3.5、next/05 §4.1（台账 D233）：val 拥有绑定或只读 guard（含 var g: borrow Vec<i64>）派生的切片视图写入报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn from_val_vec() -> i64 {
+  val v: Vec<i64> = Vec.new()
+  var s: []i64 = v.as_slice()
+  s[0] = 9
+  return 0
+}
+
+fn from_ro_guard(h: handle Vec<i64>) -> i64 ! HandleError {
+  var g: borrow Vec<i64> = h.get()?
+  var s: []i64 = g.as_slice()
+  s[0] = 9
+  return 0
+}
+
+fn from_ro_param_mut_guard(g: borrow(mut) Vec<i64>) -> i64 {
+  var s: []i64 = g.as_slice()
+  s[0] = 9
+  return 0
+}

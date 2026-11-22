@@ -160,7 +160,11 @@ export type BcStmt =
        * 位置调用前缀（PlaceCall，core/02 §3.5）：`a.p.get_mut()?.f[i] = v` 的写入落在 guard 临时根覆盖的位置上，不写 `a`。
        * `recv` 是调用的接收者（`a.p`，默认只读形式）；此时 `base` / `fields` 只描述接收者路径，`indexes` 只含调用之后的下标。
        */
-      readonly placeCall?: { readonly recv: BcExpr };
+      readonly placeCall?: {
+        readonly recv: BcExpr;
+        /** 第一个 PlaceCall 之后的有序路径段（如 `h.get_mut()?.s[0] = v` 的 `[field("s"), index]`），供位置可写性查视图字段（FC-6） */
+        readonly afterPath: readonly ({ readonly kind: "field"; readonly name: string } | { readonly kind: "index" })[];
+      };
       /**
        * 左值路径的有序段（第一个 PlaceCall 之前）：`fields` 是扁平的字段名（`a[i].g` 记成 `fields: ["g"]`、`indexed: true`），丢了段的次序；
        * “围栏外的位置”判定要逐段看前缀是不是引用（结构设计卡 §2.6 第 2 行条件 ③），所以另记一份有序路径

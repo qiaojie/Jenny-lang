@@ -1,0 +1,34 @@
+// case: E0106-N46
+// spec: core/02 §3.5（台账 D233）：只读来源视图上的复合赋值、元素字段写入、元素 mut self 方法调用以及结构体视图字段元素 mut self 方法调用均报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Item { n: i64 }
+impl Item {
+  fn bump(mut self) { self.n += 1 }
+}
+struct W { s: []Item }
+
+fn compound_write(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] += 1
+  return 0
+}
+
+fn elem_field_write(xs: []Item) -> i64 {
+  var l: []Item = xs
+  l[0].n = 9
+  return 0
+}
+
+fn elem_mut_method(xs: []Item) -> i64 {
+  var l: []Item = xs
+  l[0].bump()
+  return 0
+}
+
+fn field_elem_mut_method(mut w: W) -> i64 {
+  w.s[0].bump()
+  return 0
+}

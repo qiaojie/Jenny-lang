@@ -1,0 +1,19 @@
+// case: E0203-N26
+// spec: core/03 §3.3a、§3.7（台账 D233 第 0 步补充 2 回归护栏）：结构体视图字段的 !ro 令牌经 mut 去向写入 curImpl.dests 时必须剥离 !ro，否则调用方吸收丢边导致 E0203 漏报
+// expect: E0203
+// mode: run
+// milestone: M2
+
+struct W { s: []i64 }
+
+fn copy_slot(mut dst: W, src: W) {
+  dst.s = src.s
+}
+
+fn bad(mut out: W) -> i64 {
+  var local_v: Vec<i64> = Vec.new()
+  local_v.push(1)
+  val tmp: W = W { s: local_v.as_slice() }
+  copy_slot(mut out, tmp)
+  return 0
+}

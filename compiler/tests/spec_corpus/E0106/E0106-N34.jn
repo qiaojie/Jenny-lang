@@ -1,0 +1,18 @@
+// case: E0106-N34
+// spec: core/02 §3.5（台账 D233，q2 / q3）：只读视图形参经 var 转存后写入元素报 E0106（禁止洗白只读形参改写调用方数据）
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn k(xs: []i64) -> i64 {
+  var w: []i64 = xs
+  w[0] = 9
+  return 0
+}
+
+fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = k(v.as_slice())
+  return v[0] + r
+}

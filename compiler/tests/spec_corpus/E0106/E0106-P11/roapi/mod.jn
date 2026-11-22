@@ -1,0 +1,5 @@
+module api
+
+pub fn id_ro(xs: []i64) -> []i64 {
+  return xs
+}

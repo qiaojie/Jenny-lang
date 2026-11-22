@@ -1,0 +1,41 @@
+// case: E0106-N47
+// spec: core/02 §3.5（台账 D233 五维反例：本地、成员导入、模块限定、跨包同名、纯 .jni 蓝图）
+// expect: E0106
+// mode: run
+// milestone: M4
+
+module case
+import acme.{Box}
+import beta
+import roapi
+
+struct LocalW { s: []i64, n: i64 }
+
+fn take_mut(mut xs: []i64) -> i64 {
+  xs[0] = 9
+  return 0
+}
+
+pub fn dim_local(xs: []i64) -> i64 {
+  var lw: LocalW = LocalW { s: xs, n: 1 }
+  lw.s[0] = 9
+  return lw.n
+}
+
+pub fn dim_member_import(mut b: Box) -> i64 {
+  b.s[0] = 9
+  var l: []i64 = b.s
+  l[0] = 9
+  return b.n
+}
+
+pub fn dim_module_qualified_same_name(mut b: beta.Box) -> i64 {
+  b.s[0] = 9
+  return take_mut(mut b.s)
+}
+
+pub fn dim_pure_jni(xs: []i64) -> i64 {
+  var l: []i64 = roapi.id_ro(xs)
+  l[0] = 9
+  return 0
+}

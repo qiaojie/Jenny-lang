@@ -1,0 +1,35 @@
+// case: E0106-P11
+// spec: core/02 §3.5（台账 D233 五维正例：本地、成员导入、模块限定、跨包同名、蓝图模块——非视图字段修改、视图字段槽重绑与可写来源 Q1=A 写入均断言运行值）
+// expect: -
+// mode: run
+// milestone: M4
+
+module case
+import acme.{Box}
+import beta
+import roapi
+
+struct LocalW { s: []i64, n: i64 }
+
+pub fn run_five_dims() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  var lw: LocalW = LocalW { s: v1.as_slice(), n: 10 }
+  lw.n = 11
+  lw.s = v2.as_slice()
+  var b1: Box = Box { s: v1.as_slice(), n: 20 }
+  b1.n = 21
+  b1.s = v2.as_slice()
+  var b2: beta.Box = beta.Box { s: v1.as_slice(), n: 30 }
+  b2.n = 31
+  b2.s = v2.as_slice()
+  var wr: []i64 = roapi.id_ro(v1.as_slice())
+  wr[0] = 7
+  return lw.n + b1.n + b2.n + v1[0] + lw.s[0] + b1.s[0] + b2.s[0]
+}
+
+test "D233 five dimensions positive" {
+  assert(run_five_dims() == 76)
+}
