@@ -639,7 +639,7 @@ export interface LarkCard {
 export interface LarkMessage {
   /** 用哪个 Agent 的 webhook 发（协作规范 Agent 表 lark-webhook 列） */
   agentId: string;
-  kind: "decision" | "meltdown" | "done" | "start" | "watchdog";
+  kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog";
   taskId: string;
   payload: LarkCard;
 }

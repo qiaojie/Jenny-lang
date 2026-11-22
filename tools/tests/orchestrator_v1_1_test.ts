@@ -25,10 +25,10 @@ import {
 import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
-import { syncPlan } from "../orchestrator/plan_sync.ts";
+import { formatLocalTime, syncPlan } from "../orchestrator/plan_sync.ts";
 import { LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyTelemetryDelta, createContext, formatGlobalStatus, runBatch, syncBackAcceptance,
+  applyTelemetryDelta, createContext, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
 import { planTaskIds, validateBatchDir } from "../orchestrator/store.ts";
 import {
@@ -508,12 +508,25 @@ async function case6(): Promise<void> {
   const tk = spawnSync(process.execPath, [TICKETS, "status", "--base", "origin/develop"], { cwd: wt, encoding: "utf8" });
   expect("新版两段式 plan.md 与 tickets.ts 零 [WARN]", tk.status === 0 && !(tk.stdout + tk.stderr).includes("[WARN]"), tk.stdout + tk.stderr);
 
-  // 开工卡与完成卡
+  // 开工卡、Agent 接手通知、完成卡、本地时间格式与 status 逐步骤展示
   const starts = notifier.sent.filter((m) => m.kind === "start");
+  const handovers = notifier.sent.filter((m) => m.kind === "handover");
   const dones = notifier.sent.filter((m) => m.kind === "done");
   expect("PREPARE 首次就绪发送 1 张 🔵 开工卡（含标题、合写模型配置 gemini-4-neon-medium / opus-high、plan.md 路径）",
     starts.length === 1 && cardText(starts[0]!.payload).includes("blue") && cardText(starts[0]!.payload).includes("gemini-4-neon-medium") && cardText(starts[0]!.payload).includes("opus-high") && cardText(starts[0]!.payload).includes("plan.md"),
     JSON.stringify(starts));
+  expect("后续 Agent 接手（claude-acceptance 进 ACCEPTING）发送 🔵 接手通知（首步同角色不重复双发）",
+    handovers.length === 1 && handovers[0]!.agentId === "claude-acceptance" && cardText(handovers[0]!.payload).includes("【接手 / 🔵】") && cardText(handovers[0]!.payload).includes("opus-high"),
+    JSON.stringify(handovers));
+  expect("plan.md 附 2 使用本地时间 + 时区偏移（不含 UTC 尾标）",
+    /[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{2}:[0-9]{2}/.test(plan) && !plan.includes(" UTC）") &&
+    formatLocalTime("2026-11-22T04:30:00.000Z", 540) === "2026-11-22 13:30:00 +09:00" &&
+    formatLocalTime("2026-11-22T04:30:00.000Z", -300) === "2026-11-21 23:30:00 -05:00",
+    plan.slice(plan.indexOf("ORCH:BEGIN:human_log"), plan.indexOf("ORCH:BEGIN:human_log") + 240));
+  const stText = formatStatus(ctx);
+  expect("status 显示每个步骤状态（✅ 步骤 1 / ⏳ 待你合入）且优先指向工作树实时 plan.md",
+    stText.includes("✅ 步骤 1") && stText.includes("⏳ 待你合入") && stText.includes(wt),
+    stText);
   expect("完成 🟢 卡片包含人话“做了什么”、耗时与消耗、精简“需留意”且保护泛型 W<T>",
     dones.length === 1 && cardText(dones[0]!.payload).includes("做了什么") && cardText(dones[0]!.payload).includes("耗时与消耗") && cardText(dones[0]!.payload).includes("`W<T>`"),
     dones[0] ? cardText(dones[0].payload) : "none");

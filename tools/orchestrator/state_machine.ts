@@ -19,8 +19,8 @@ import { git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase, loadBatch, orchDir, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
-import { renderDecisionCard, renderDoneCard, renderStartCard } from "./notifier_lark.ts";
-import { GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
+import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard } from "./notifier_lark.ts";
+import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import {
   RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
@@ -54,6 +54,8 @@ export interface OrchContext {
   readonly baseRef: string;
   transitions: number;
   readonly worktreesRoot: string;
+  /** 本轮刚发过 start 卡片的 (taskId, agentId)，避免 1 秒后同角色首步重复发 handover 卡片 */
+  justSentStart?: { taskId: string; agentId: string };
 }
 
 /** 达到 maxTransitions：不是错误，runBatch 捕获后正常返回 stopped=true */
@@ -245,9 +247,29 @@ function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: stri
   if (ctx.opts.maxTransitions !== undefined && ctx.transitions >= ctx.opts.maxTransitions) throw new StopSignal();
 }
 
-async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done" | "start" | "watchdog", payload: LarkCard, agentId: string): Promise<void> {
+async function notify(ctx: OrchContext, t: TaskRunState, kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog", payload: LarkCard, agentId: string): Promise<void> {
   const r = await ctx.notifier.send({ agentId, kind, taskId: t.id, payload });
   if (!r.ok) { log(ctx, "Lark 卡片未送达：" + (r.error ?? "未知原因")); addIssue(ctx, t, "通知失败", r.error ?? "未知原因"); save(ctx, t); }
+}
+
+/** 优先返回任务独立 worktree 内的实时 plan.md 路径；无活跃 worktree 时回退仓库相对路径 */
+function livePlanPath(batchId: string, tasks: readonly TaskRunState[]): string {
+  const relPath = batchDirRel(batchId) + "/plan.md";
+  for (const t of tasks) {
+    if (t.worktreePath !== null && t.state !== "MERGED" && t.state !== "ABORTED") {
+      const p = join(t.worktreePath, relPath);
+      if (existsSync(p)) return p;
+    }
+  }
+  return relPath;
+}
+
+function handoverStageLabel(t: TaskRunState): string {
+  if (t.state === "STEP0_IMPL") return "第 0 步：触点扫描与设计卡";
+  if (t.state === "STEP0_REVIEW") return "第 0 步独立核对";
+  if (t.state === "IMPLEMENTING") return t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检";
+  if (t.state === "ACCEPTING") return t.reworkCount > 0 ? "独立返工复核" : "独立验收";
+  return STAGE_LABEL[t.state];
 }
 
 async function tryPush(ctx: OrchContext, t: TaskRunState): Promise<string | null> {
@@ -351,6 +373,22 @@ async function callAgent(
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = t[o.field];
+  const d = defaultsOf(ctx, t.id);
+  const incomingAgent = o.cli === "claude" ? d.accept_agent_id : d.impl_agent_id;
+  const skipHandover = ctx.justSentStart !== undefined && ctx.justSentStart.taskId === t.id && ctx.justSentStart.agentId === incomingAgent;
+  ctx.justSentStart = undefined;
+  if (!skipHandover) {
+    const modelStr = formatModelSpec(o.model, o.effort);
+    const agentSummary = modelStr === undefined ? incomingAgent : incomingAgent + "（" + modelStr + "）";
+    const goal = t.pendingNotes.length > 0 ? t.pendingNotes[0]!.split("\n")[0]! : taskSpec(ctx, t.id).title;
+    await notify(ctx, t, "handover", renderHandoverCard({
+      taskId: t.id,
+      stageLabel: handoverStageLabel(t),
+      agentSummary,
+      goal,
+      planPath: livePlanPath(ctx.spec.batch_id, [t]),
+    }), incomingAgent);
+  }
   const t0 = nowOf(ctx).getTime();
   const res = await ctx.runner.runAgent({
     cli: o.cli, cwd: o.cwd, prompt: o.prompt, schemaPath, timeoutSec: o.timeoutSec,
@@ -558,8 +596,9 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
       title: ts.title,
       implSummary: fmtCfg(d.impl_agent_id, d.impl_model, d.impl_effort),
       acceptSummary: fmtCfg(d.accept_agent_id, d.accept_model, d.accept_effort),
-      planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md",
+      planPath: livePlanPath(ctx.spec.batch_id, [t]),
     }), d.impl_agent_id);
+    ctx.justSentStart = { taskId: t.id, agentId: d.impl_agent_id };
   }
   if (stop !== null) throw stop;
   return "continue";
@@ -1181,21 +1220,67 @@ function formatTaskStatusLine(t: TaskRunState, nowMs: number): string {
   return t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  " + durStr + (usageStr === "" ? "" : "  消耗 " + usageStr) + "  返工 " + t.reworkCount + "  预检重试 " + t.preflightRetries + "  卡点 " + spot;
 }
 
+function formatTaskStepLines(spec: BatchSpec, ts: TaskSpec, t: TaskRunState, nowMs: number, indent: string): string[] {
+  const L: string[] = [];
+  const logs = t.stepLogs ?? [];
+  if (logs.length > 0) {
+    logs.forEach((e, i) => {
+      const icon = /未通过|拦截|退回|熔断|（REWORK）|\(REWORK\)|（MINOR_FIX）|\(MINOR_FIX\)/.test(e.title) ? "↩ " : "✅";
+      const specStr = formatModelSpec(e.model, e.effort);
+      const actor = specStr !== undefined ? e.actor + "（" + specStr + "）" : e.actor;
+      const durParts: string[] = [];
+      if (e.agentMs > 0) durParts.push("Agent " + formatDurationMs(e.agentMs));
+      if (e.testMs > 0) durParts.push("测试 " + formatDurationMs(e.testMs));
+      const dur = durParts.length > 0 ? durParts.join(" + ") : "0s";
+      const usage = formatUsageBrief(e.usageDelta, e.costUsdDelta, e.turns);
+      L.push(indent + icon + " 步骤 " + (i + 1) + "  " + e.title + " · " + actor + " · " + dur + (usage === "" ? "" : " · " + usage));
+    });
+  } else {
+    for (const [k, label] of CHECKLIST) {
+      if (!ts.step0_required && (k === "step0_impl" || k === "step0_review")) continue;
+      const done = t.steps[k] !== undefined;
+      if (done) L.push(indent + "✅ " + label + (t.steps[k]!.commit !== undefined ? "（`" + t.steps[k]!.commit + "`）" : ""));
+    }
+  }
+  if (t.state === "BLOCKED_HUMAN") {
+    const title = t.block === null ? "待人工决策" : GATE_LABEL[t.block.gate_type] + "：" + t.block.title;
+    L.push(indent + "⏸ 等待拍板  " + title);
+  } else if (t.state === "READY_TO_MERGE") {
+    L.push(indent + "⏳ 待你合入  分支 " + (t.branch ?? "orch/" + t.id) + " → develop");
+  } else if (t.state !== "MERGED" && t.state !== "ABORTED" && t.state !== "PENDING") {
+    const d = effectiveDefaults(spec, ts);
+    const isAccept = t.state === "STEP0_REVIEW" || t.state === "ACCEPTING";
+    const isOrch = t.state === "PREFLIGHT" || t.state === "MERGE_GATE" || t.state === "PREPARE";
+    const actor = isOrch
+      ? "orchestrator"
+      : isAccept
+        ? d.accept_agent_id + (formatModelSpec(d.accept_model, d.accept_effort) !== undefined ? "（" + formatModelSpec(d.accept_model, d.accept_effort) + "）" : "")
+        : d.impl_agent_id + (formatModelSpec(d.impl_model, d.impl_effort) !== undefined ? "（" + formatModelSpec(d.impl_model, d.impl_effort) + "）" : "");
+    const sinceIso = t.history.length > 0 ? t.history[t.history.length - 1]!.at : t.updatedAt;
+    const elapsed = Math.max(0, nowMs - Date.parse(sinceIso));
+    L.push(indent + "🔄 进行中    " + STAGE_LABEL[t.state] + " · " + actor + (Number.isFinite(elapsed) ? " · 已运行 " + formatDurationMs(elapsed) : ""));
+  }
+  return L;
+}
+
 export function formatStatus(ctx: OrchContext): string {
   const now = nowOf(ctx).getTime();
   const rt = readRuntime(ctx.root, ctx.spec.batch_id);
+  const allTasks = ctx.spec.tasks.map((s) => ctx.state.tasks[s.id]!);
   const L: string[] = [
     "批次 " + ctx.spec.batch_id + "（基准 " + ctx.baseRef + "，串行）",
-    "运行态：" + formatRuntimeSummary(rt, now) + "  plan：" + batchDirRel(ctx.spec.batch_id) + "/plan.md",
+    "运行态：" + formatRuntimeSummary(rt, now) + "  plan：" + livePlanPath(ctx.spec.batch_id, allTasks),
     "",
   ];
   for (const s of ctx.spec.tasks) {
-    L.push(formatTaskStatusLine(ctx.state.tasks[s.id]!, now));
+    const t = ctx.state.tasks[s.id]!;
+    L.push(formatTaskStatusLine(t, now));
+    L.push(...formatTaskStepLines(ctx.spec, s, t, now, "  "));
   }
   return L.join("\n");
 }
 
-/** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，默认过滤全 MERGED 批次 */
+/** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，默认过滤全 MERGED / ABORTED 终态批次 */
 export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () => Date }): string {
   const nowMs = (o.now ?? ((): Date => new Date()))().getTime();
   const batchesDir = join(o.root, "docs", "orchestrator", "batches");
@@ -1207,7 +1292,7 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
   const blockedList: string[] = [];
   const readyList: string[] = [];
   let shown = 0;
-  let skippedMerged = 0;
+  let skippedDone = 0;
 
   for (const bid of batchIds) {
     const loaded = loadBatch(o.root, bid);
@@ -1216,26 +1301,28 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
     const store = new Store(o.root, bid);
     const st = store.load();
     const tasks = spec.tasks.map((ts) => st?.tasks[ts.id] ?? newTaskState(ts.id, new Date(nowMs).toISOString()));
-    const allMerged = tasks.length > 0 && tasks.every((t) => t.state === "MERGED");
-    if (allMerged && o.all !== true) { skippedMerged++; continue; }
+    const allFinished = tasks.length > 0 && tasks.every((t) => t.state === "MERGED" || t.state === "ABORTED");
+    if (allFinished && o.all !== true) { skippedDone++; continue; }
     shown++;
     L.push("## 批次 " + bid + " · " + formatRuntimeSummary(rtMap.get(bid) ?? null, nowMs));
-    L.push("   plan：" + batchDirRel(bid) + "/plan.md");
-    for (const t of tasks) {
+    L.push("   plan：" + livePlanPath(bid, tasks));
+    spec.tasks.forEach((ts, idx) => {
+      const t = tasks[idx]!;
       L.push("   " + formatTaskStatusLine(t, nowMs));
+      L.push(...formatTaskStepLines(spec, ts, t, nowMs, "     "));
       if (t.state === "BLOCKED_HUMAN") {
         blockedList.push("- " + t.id + "（" + bid + "）：" + (t.block === null ? "待决策" : GATE_LABEL[t.block.gate_type] + " · " + t.block.title + " · 决策单 " + t.block.decisionFile));
       } else if (t.state === "READY_TO_MERGE") {
         readyList.push("- " + t.id + "（" + bid + "）：分支 `" + (t.branch ?? "orch/" + t.id) + "` → develop");
       }
-    }
+    });
     L.push("");
   }
 
   if (shown === 0) {
-    L.push(skippedMerged > 0 ? "当前没有活跃批次（已隐藏 " + skippedMerged + " 个全部合入的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");
-  } else if (skippedMerged > 0) {
-    L.push("（已隐藏 " + skippedMerged + " 个全部 MERGED 的历史批次，加 --all 查看全部）");
+    L.push(skippedDone > 0 ? "当前没有活跃批次（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");
+  } else if (skippedDone > 0) {
+    L.push("（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）");
   }
   if (blockedList.length > 0) {
     L.push("", "【待你决策（BLOCKED_HUMAN）】", ...blockedList);

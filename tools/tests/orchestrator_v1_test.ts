@@ -220,6 +220,8 @@ function seedFiles(root: string, o: { extraHistorical?: number[] }): void {
   cpSync(join(srcRoot!, "docs/handoff"), join(root, "docs/handoff"), { recursive: true });
   put(root, "docs/rules/agent_collaboration.md", readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
   let seeds = readFileSync(join(srcRoot!, "docs/tests/fuzz_seeds.json"), "utf8");
+  // 临时沙箱里把 next_seed / allocations 归一化到起点 20280001 / []，避免真实仓库持续分配新种子后导致单测漂移
+  seeds = seeds.replace(/("next_seed":\s*)\d+/, "$120280001").replace(/("allocations":\s*)\[[\s\S]*?\]\s*\n\}/, "$1[]\n}");
   if (o.extraHistorical !== undefined) seeds = seeds.replace(/"historical_used_seeds": \[/, "\"historical_used_seeds\": [\n    " + o.extraHistorical.join(", ") + ",");
   put(root, "docs/tests/fuzz_seeds.json", seeds);
   put(root, ".gitignore", ".orchestrator/\nnode_modules\n");

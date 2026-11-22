@@ -203,6 +203,24 @@ export function renderStartCard(o: StartCardOpts): LarkCard {
   return card("【任务开工 / 🔵】" + o.taskId, "blue", [md(lines.join("\n"))]);
 }
 
+export interface HandoverCardOpts {
+  taskId: string;
+  stageLabel: string;
+  agentSummary: string;
+  goal: string;
+  planPath: string;
+}
+
+/** 模板 D：🔵 Agent 接手短通知（3 行） */
+export function renderHandoverCard(o: HandoverCardOpts): LarkCard {
+  const lines = [
+    "**接手方**：" + o.agentSummary,
+    "**本步目标**：" + stripCodeAndDiff(o.goal).text.replace(/\s+/g, " ").trim().slice(0, 120),
+    "**实时进度**：" + o.planPath,
+  ];
+  return card("【接手 / 🔵】" + o.taskId + " · " + o.stageLabel, "blue", [md(lines.join("\n"))]);
+}
+
 export interface DoneCardOpts {
   taskId: string;
   title: string;

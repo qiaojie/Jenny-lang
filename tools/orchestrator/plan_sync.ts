@@ -21,6 +21,22 @@ import { effectiveDefaults, formatModelSpec } from "./types.ts";
 // 耗时与 Token 格式化（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用）
 // ---------------------------------------------------------------------------
 
+/** 把 ISO 时间格式化为本地时间 + 时区偏移（如 2026-11-22 13:29:52 +09:00）；tzOffsetMin 供单测注入（东区为正，如 +540） */
+export function formatLocalTime(isoOrDate: string | Date, tzOffsetMin?: number): string {
+  const d = typeof isoOrDate === "string" ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(d.getTime())) return typeof isoOrDate === "string" ? isoOrDate : "—";
+  const offMin = tzOffsetMin ?? -d.getTimezoneOffset();
+  const local = new Date(d.getTime() + offMin * 60_000);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const sign = offMin >= 0 ? "+" : "-";
+  const abs = Math.abs(offMin);
+  return (
+    local.getUTCFullYear() + "-" + pad(local.getUTCMonth() + 1) + "-" + pad(local.getUTCDate()) +
+    " " + pad(local.getUTCHours()) + ":" + pad(local.getUTCMinutes()) + ":" + pad(local.getUTCSeconds()) +
+    " " + sign + pad(Math.floor(abs / 60)) + ":" + pad(abs % 60)
+  );
+}
+
 export function formatDurationMs(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "0s";
   const totalSec = Math.round(ms / 1000);
@@ -283,7 +299,7 @@ function renderRuns(spec: BatchSpec, state: BatchState): string {
   }
   const recent = spec.tasks.flatMap((t) => state.tasks[t.id]!.history.map((h) => ({ t: t.id, h }))).sort((a, b) => a.h.at.localeCompare(b.h.at)).slice(-30);
   if (recent.length > 0) L.push("", "最近的状态推进（最多 30 条）：", "");
-  for (const r of recent) L.push("- " + r.h.at + " · " + r.t + " · " + (r.h.from ?? "—") + " → " + r.h.to + "：" + r.h.note.replace(/\n/g, " ").slice(0, 100));
+  for (const r of recent) L.push("- " + formatLocalTime(r.h.at) + " · " + r.t + " · " + (r.h.from ?? "—") + " → " + r.h.to + "：" + r.h.note.replace(/\n/g, " ").slice(0, 100));
   return L.join("\n");
 }
 
@@ -331,7 +347,7 @@ export function renderDecisionDoc(d: DecisionDocInput): string {
   L.push("    node tools/orchestrator.ts decide " + d.taskId + " --choice " + (d.options[0]?.key ?? "A") + ' --note "简短说明"', "");
   L.push("## 拍板记录", "");
   if (d.decided === undefined) L.push("（待拍板）");
-  else L.push("- 选择：" + d.decided.choice + "（" + d.decided.action + "）", "- 说明：" + (d.decided.note === "" ? "（无）" : d.decided.note), "- 拍板人：" + d.decided.actor + "，" + d.decided.at);
+  else L.push("- 选择：" + d.decided.choice + "（" + d.decided.action + "）", "- 说明：" + (d.decided.note === "" ? "（无）" : d.decided.note), "- 拍板人：" + d.decided.actor + "，" + formatLocalTime(d.decided.at));
   return L.join("\n") + "\n";
 }
 
@@ -371,7 +387,7 @@ export function parseDecisionDoc(md: string): ParsedDecisionDoc {
 
 function renderStepEntry(entry: StepLogEntry, idx: number, bdir: string): string[] {
   const L: string[] = [];
-  L.push("#### 步骤 " + idx + "：" + neutralizeAnchors(entry.title) + "（" + entry.at.slice(0, 19).replace("T", " ") + " UTC）", "");
+  L.push("#### 步骤 " + idx + "：" + neutralizeAnchors(entry.title) + "（" + formatLocalTime(entry.at) + "）", "");
   L.push("- **做了什么**：" + neutralizeAnchors(entry.humanNote.replace(/\n+/g, " ").trim()));
   const specStr = formatModelSpec(entry.model, entry.effort);
   const cfg = specStr !== undefined ? entry.actor + "（" + specStr + "）" : entry.actor;
@@ -454,7 +470,7 @@ function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
     "- 耗时拆解：" + formatTaskDurationSummary(ts) + (formatTaskUsageTotals(ts) === "" ? "" : "；消耗：" + formatTaskUsageTotals(ts)), "",
     "## 状态迁移", "", "| 时间 | 从 | 到 | 说明 |", "| :-- | :-- | :-- | :-- |",
   ];
-  for (const h of ts.history) L.push("| " + h.at + " | " + (h.from ?? "—") + " | " + h.to + " | " + h.note.replace(/\|/g, "\\|").replace(/\n/g, " ") + " |");
+  for (const h of ts.history) L.push("| " + formatLocalTime(h.at) + " | " + (h.from ?? "—") + " | " + h.to + " | " + h.note.replace(/\|/g, "\\|").replace(/\n/g, " ") + " |");
   L.push("", "## 主控实测", "");
   const ms = Object.entries(ts.measurements);
   if (ms.length === 0) L.push("（暂无）");
@@ -466,7 +482,7 @@ function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
 function renderIssuesDoc(t: TaskSpec, ts: TaskRunState): string {
   const L = ["# " + t.id + " 问题台账详情", "", "> 副本。缺陷与临时措施的状态以 R15 台账为准；这里记录本任务编排过程中暴露的问题（预检失败、返工清单、熔断原因）。", ""];
   if (ts.issues.length === 0) L.push("（暂无）");
-  ts.issues.forEach((is, i) => L.push("## P" + (i + 1) + "：" + is.kind, "", "- 发现于：" + is.stage + "，" + is.at, "- 现象：" + is.text.replace(/\n/g, "\n  "), ""));
+  ts.issues.forEach((is, i) => L.push("## P" + (i + 1) + "：" + is.kind, "", "- 发现于：" + is.stage + "，" + formatLocalTime(is.at), "- 现象：" + is.text.replace(/\n/g, "\n  "), ""));
   return L.join("\n") + "\n";
 }
 
