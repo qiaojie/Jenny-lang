@@ -17,7 +17,7 @@
 1. 状态是已完成或已验收，并且**验收线确认过**。
 2. 没有进行中的切片还依赖它。
 
-**不归档：** 总计划和路线（`next_full_implementation_plan.md`）、持续维护的台账（`spec_gap_ledger.md`）、进行中的计划。
+**不归档：** 总计划和路线（`next_full_implementation_plan.md`）、进行中的计划（持续维护的台账统一存放在 `docs/ledger/`，不在 `docs/plan/` 下归档）。
 
 **怎么做：**
 运行 `node compiler/tools/docs_links.ts --move docs/plan/<文件> docs/plan/archive/<文件>`。它会移动文件，并改写全仓的链接和行内路径；`docs/design/archive/` 是只读证据存档，不改。之后用 `docs_audit` 确认核心文档没有失效链接。

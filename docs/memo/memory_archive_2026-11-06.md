@@ -40,7 +40,7 @@
 - **阶段 1 · S1.1 有条件通过（2026-10-30 第四轮验收）**：[日志](../../docs/log/2026-10-30_s1_1_decl_checks.md)、[验收报告](../../docs/tests/2026-10-30_s1_1_acceptance.md)
 - **阶段 1 · S1.2 谓词封闭表（K-2）实施完成（2026-10-30，待验收）**：[日志](../../docs/log/2026-10-30_s1_2_predicate_closure_table.md)
 - **阶段 1 · S1.4 实施完成 + 两轮验收修复已提交（2026-10-30，待复验）**：[日志](../../docs/log/2026-10-30_s1_4_effects_bounds_module_graph.md)
-- **阶段 1 · S1.4b 规范缺口集中论证与规范/编译器同批落地已完成（2026-10-31，阶段 1 暂行项 100% 清零，解锁 `S1.5`）**：[论证计划](../../docs/plan/archive/s1_spec_gaps_argumentation_plan.md)、[缺口台账](../../docs/plan/spec_gap_ledger.md)
+- **阶段 1 · S1.4b 规范缺口集中论证与规范/编译器同批落地已完成（2026-10-31，阶段 1 暂行项 100% 清零，解锁 `S1.5`）**：[论证计划](../../docs/plan/archive/s1_spec_gaps_argumentation_plan.md)、[缺口台账](../ledger/spec_gap_ledger.md)
 - **阶段 1 · S1.4c 第一批提案（`P-14 v5` / `P-15 v3` / `P-03 v3` Part A）同批落地已完成（2026-10-31，分支 `S1.4c`，正式解锁 `S1.5`）**：[实施计划](../../docs/plan/archive/s1_4c_batch1_implementation_plan.md)、[实施日志](../../docs/log/2026-10-31_s1_4c_batch1_implementation.md)
 - **阶段 1 · S1.5 独立复验修复（2026-11-01；其“Stage 1 正式准出”结论已被 2026-11-02 整体验收否定，见上条）**：[修复计划](../../docs/plan/archive/s1_5_review_fixes_and_promotion_plan.md)、[修复日志](../../docs/log/2026-11-01_s1_5_review_fixes_and_promotion.md)
 - **阶段 1 · S1.3 实施完成、第五轮（jrt 侧第二轮）验收修复已提交（2026-10-30，待复验）**：[日志](../../docs/log/2026-10-30_s1_3_trait_dyn_erasure_static.md)

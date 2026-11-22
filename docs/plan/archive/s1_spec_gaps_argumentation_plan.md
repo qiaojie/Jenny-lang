@@ -1,7 +1,7 @@
 # 阶段 1（S1.1–S1.4）规范缺口集中论证与回填计划（S1.4b 门禁切片）
 
 > **状态**：**已全部落地（2026-10-31，`S1.4b-1`～`S1.4b-4` 四个子切片全部完成并验证通过，实施日志见 [`../log/2026-10-31_s1_4b_implementation_log.md`](../../log/2026-10-31_s1_4b_implementation_log.md)）**
-> **关联台账**：[`spec_gap_ledger.md`](../spec_gap_ledger.md)（`G-01`–`G-28`）
+> **关联台账**：[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)（`G-01`–`G-28`）
 > **专项设计提案**：[`../design/specs/proposal/package_and_module_system_proposal.md`](../../design/specs/proposal/package_and_module_system_proposal.md)（**P-13**，对应议题 `T-2` & `T-3`）
 > **前置输入**：
 > - [`next_full_implementation_plan.md`](../next_full_implementation_plan.md) §7、§8.1–§8.6；
@@ -372,7 +372,7 @@
 
 1. [`next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)：将 `E0905` 状态改为 `已退役`（注明移交 code review 流程），运行 `diag-sync` & `diag-check`；
 2. [`surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §6：删除编译期 `E0905` 字面量静态拦截规则，保留零信任盲测剥离与验收执行机制；
-3. 编译器与语料：删除 `compiler/src/verify/test_literal_audit.ts` 及 `jenny.ts` 中的调用门控，移除 `compiler/tests/spec_corpus/E0905/` 五条语料，更新 [`regression_catalog.md`](../../design/specs/tests/regression_catalog.md) 基线与 [`spec_gap_ledger.md`](../spec_gap_ledger.md) `G-22` 状态为 `已回填`；
+3. 编译器与语料：删除 `compiler/src/verify/test_literal_audit.ts` 及 `jenny.ts` 中的调用门控，移除 `compiler/tests/spec_corpus/E0905/` 五条语料，更新 [`regression_catalog.md`](../../design/specs/tests/regression_catalog.md) 基线与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-22` 状态为 `已回填`；
 4. 对外技术文章与项目记忆同步（响应评审 §7.4 第 6 项）：同步清理 `docs/articles/`、`public/docs/` 中引用 `E0905` 作为现行编译器门禁的表述，并更新 [`MEMORY.md`](../../../MEMORY.md)。
 
 ---

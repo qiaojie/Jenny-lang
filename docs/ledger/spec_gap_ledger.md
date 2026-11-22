@@ -1,8 +1,8 @@
 # 规范缺口台账（next 全量实施期间发现）
 
-> **状态**：持续维护（2026-10-30 建立，验收线整理；阶段 1 未决与暂行项已汇总入专项论证计划 [`s1_spec_gaps_argumentation_plan.md`](./archive/s1_spec_gaps_argumentation_plan.md)，对应计划门禁切片 **`S1.4b`**）
-> **范围**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md)（2026-10-29 立项）执行中，经实现、`jrt` 反例运行级验证或验收暴露的规范问题，**包括已裁定项**。v2.0 推演缺陷见[缺陷销项台账](../design/specs/tests/defect_ledger.md)，不在此重复。
-> **与计划的分工**：裁定原文只贴在计划 §7 / §8（单一出处），本台账只做索引，并记录**论证状态**与**待论证要点**。新缺口先按计划 §5 登记到 §8，再在此补一行。阶段 1（`S1.1`–`S1.4`）的五大待论证议题（`T-1`～`T-5`）详见 [`s1_spec_gaps_argumentation_plan.md`](./archive/s1_spec_gaps_argumentation_plan.md)。
+> **状态**：持续维护（2026-10-30 建立，验收线整理；阶段 1 未决与暂行项已汇总入专项论证计划 [`s1_spec_gaps_argumentation_plan.md`](../plan/archive/s1_spec_gaps_argumentation_plan.md)，对应计划门禁切片 **`S1.4b`**）
+> **范围**：[`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md)（历史 v1 原件见 [`archive/next_full_implementation_plan_v1.md`](../plan/archive/next_full_implementation_plan_v1.md)）执行中，经实现、`jrt` 反例运行级验证或验收暴露的规范问题，**包括已裁定项**。v2.0 推演缺陷见[缺陷销项台账](../design/specs/tests/defect_ledger.md)，不在此重复。
+> **与计划的分工**：历史裁定原文（`S1.1`–`S2.1b`）见 v1 归档计划 §7 / §8；新暴露的规范缺口按现行总计划 §3.4 登记至本台账与 [`compiler.md`](./compiler.md) 并呈报用户裁定。阶段 1（`S1.1`–`S1.4`）的五大待论证议题（`T-1`～`T-5`）详见 [`s1_spec_gaps_argumentation_plan.md`](../plan/archive/s1_spec_gaps_argumentation_plan.md)。
 
 ## 1. 用途与状态口径
 

@@ -87,7 +87,7 @@
 
 ### 3.4 规范缺陷回流与独立性护栏
 
-1. **规范缺陷回流通道**：实施或验收中暴露的规范矛盾、缺口、不可达规则或健全性缺陷，立即登记至 [`spec_gap_ledger.md`](./spec_gap_ledger.md) 与 [`docs/ledger/compiler.md`](../ledger/compiler.md) 并呈报用户裁定；受影响规则暂停实现，拍板后受影响的规范卷、四大真值源生成物、编译器与语料**同批切换**（L0 改动须补纸面推演与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) 回测）。
+1. **规范缺陷回流通道**：实施或验收中暴露的规范矛盾、缺口、不可达规则或健全性缺陷，立即登记至 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 与 [`docs/ledger/compiler.md`](../ledger/compiler.md) 并呈报用户裁定；受影响规则暂停实现，拍板后受影响的规范卷、四大真值源生成物、编译器与语料**同批切换**（L0 改动须补纸面推演与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) 回测）。
 2. **GC 审计独立真值护栏（`S2.6` 及后续 C99）**：`S2.6` 抽出的共用降级层 `backend/lower/`（根布局 + `trace_fn`/`detach_fn`）是被审计对象，`jrt` 审计模式的真值只能由 `jrt` 自身的精确计数与通用结构遍历独立算出，**不得读取降级层产物**；JS 宿主 GC 绝不替代 `jrt` 的 `DEAD` / `UAF` 判定；安全点与压力模式追踪覆盖数如实记录，不作完备性断言。
 3. **GC 静态消除后置（历史拍板 G2）**：`v0.2`（含 `S2.5` 与首版 C99 后端）**不做** `next/03 §8.6` `E-2`/`E-3` 守卫消除与成对 `retain`/`release` 静态省略，守卫一律登记、计数一律执行；静态消除统一留至 `v0.3`，以“消除前后事件流严格一致”验真。
 
@@ -190,6 +190,6 @@ flowchart TD
 | **现行配套指南** | [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) | `S2.3` → C99 后端工程防坑指南与结构收敛红线 |
 | **现行编排设计** | [`agent_orchestrator_design.md`](./agent_orchestrator_design.md) | 顶层 `tools/orchestrator.ts`（V1.1.1 / V2）异构 Agent 编排设计 |
 | **现行语义参考** | [`m2b_reference_execution_semantics.md`](./m2b_reference_execution_semantics.md) | `compiler/runtime/jrt.ts` 与 `backend/js/gen.ts` 动态语义对照表 |
-| **持续维护台账** | [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`spec_gap_ledger.md`](./spec_gap_ledger.md) | 编译器延迟问题/临时措施台账；规范缺口与论证状态总台账 |
+| **持续维护台账** | [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) | 编译器延迟问题/临时措施台账；规范缺口与论证状态总台账 |
 | **历史原件归档** | [`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md) | 2026-10-29 旧版总计划（保留 §7 `F3`–`F10`/`G1`–`G2`、§8 `S1-1`–`S1-13`/`J1`–`J5` 等原始裁定文本） |
 | **历史阶段归档** | [`docs/plan/archive/`](./archive/) | 已验收完成的 `MVP`、`C1`–`C3`、`M2b-1`、`S1`–`S2.2`、设计卡与决策单归档 |

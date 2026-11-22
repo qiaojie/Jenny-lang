@@ -175,7 +175,7 @@ flowchart LR
 当 `S1.4c-1`、`S1.4c-2`、`S1.4c-3` 全部完成并提交后，须同时满足以下门禁方可进入 `S1.5`（阶段 1 独立复验与 `next/01` 升格）：
 
 1. **四大单一真值源全部对齐**：`grammar-check`（E1）、`diag-check`（E2）、`attr-check`（E3）、`builtin-check`（E26）100% 通过，无任何手改生成物；
-2. **规范缺口台账闭环**：[`spec_gap_ledger.md`](../spec_gap_ledger.md) 中 `G-03`～`G-05` 及批次 1 涉及的条目全部更新状态；
+2. **规范缺口台账闭环**：[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 中 `G-03`～`G-05` 及批次 1 涉及的条目全部更新状态；
 3. **语料与回测全绿**：`node compiler/tools/regress.ts`（E1–E26）全绿，`regress.ts --catalog` 一致；新登记诊断码（`E0515`、`E0340`、`E0341`）在 `spec_corpus` 中均具备 `run` 态正反例；
 4. **参考执行与差分模糊零健全性缺陷**：`ref_exec.ts` 与 `fuzz.ts` 内存健全性缺陷 = 0、类型健全性缺陷 = 0；
 5. **文档闭环**：实施过程记录于 `docs/log/2026-10-31_s1_4c_implementation_log.md`，测试验收数据归档于 `docs/tests/`，并同步更新 `MEMORY.md`。
