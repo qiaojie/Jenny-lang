@@ -1,0 +1,3 @@
+struct H<T> {
+  h: handle(own) T,
+}

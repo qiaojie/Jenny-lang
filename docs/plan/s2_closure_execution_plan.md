@@ -58,7 +58,7 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 
 | 序号 | 提案 / 任务 | 交接单 / 路径 | 目标与解锁关系 |
 | :-: | :--- | :--- | :--- |
-| **D0** | **`P-33` 内建存储约束标记特征提案（`Owned` + `Boxable: Owned`）** | 起草中（`docs/design/specs/proposal/`） | 评审拍板后 → **取代 `D125`/`D127`/`D128` 隐式派生路线，解锁 Wave 0 第 2 编码单与 `S2.3` 统一约束模型** |
+| **D0** | **`P-33` 内建存储约束标记特征提案（`Owned` + `Boxable: Owned`）** | [`owned_and_boxable_marker_traits_proposal.md`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)（`v1` 初稿已完成，待独立评审与拍板） | 评审拍板后 → **取代 `D125`/`D127`/`D128` 隐式派生路线，解锁 Wave 0 第 2 编码单与 `S2.3` 统一约束模型** |
 | **D1** | **`P-07` 附录 D.2 修订**（可写切片身份传播 + 39 号 §7 补推演 + 附录 F 对账） | [`T-20261118-p07-d2-revision.md`](../handoff/T-20261118-p07-d2-revision.md)（已有） | 修订完交验收线定点复核 → **解锁 Wave 1 `S2.3-0`** |
 | **D2** | **`P-04 v4` 修订**（解决 B1 受控例外登记、M1–M3、X1 码号、X3 `handle(own)` 强边、Minor 清理） | [`T-20261122-p04-v4-revision.md`](../handoff/T-20261122-p04-v4-revision.md)（已建） | 复审通过并请用户拍板 → **解锁 Wave 2 `S2.4`** |
 | **D3** | **`P-29 v2` 修订**（收口 2 项 Major：`val` 解构所有权语义，复审后请用户拍板 9 项） | 基于 [`T-20261116-p29-variadic-type-params-proposal.md`](../handoff/T-20261116-p29-variadic-type-params-proposal.md) 附录 B 修订 | 拍板后 → **解锁 Wave 1 末 `P-29` 实现并退役 `T12`** |

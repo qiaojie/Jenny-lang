@@ -1,0 +1,4 @@
+fn f() -> i64 {
+  val v: Vec<str> = Vec.new()
+  return 0
+}

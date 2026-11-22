@@ -1,0 +1,3 @@
+struct S { id: i64 }
+type Opt<T> = T?
+fn f(x: Opt<borrow S>) -> void {}

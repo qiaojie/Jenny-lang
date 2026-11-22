@@ -1,0 +1,2 @@
+struct Box<T> { v: heap T }
+fn f(b: Box<str>) {}

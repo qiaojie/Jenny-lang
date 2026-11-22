@@ -1,0 +1,2 @@
+struct H<T> { h: handle(own) T }
+fn f(x: H<str>) {}

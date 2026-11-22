@@ -1,0 +1,13 @@
+struct Box<T> { v: heap T }
+fn escape() -> Box<str> {
+  val s: String = String.from_str("hello")
+  val b: Box<str> = Box { v: new heap s.as_str() }
+  return b
+}
+fn main() -> isize {
+  val b: Box<str> = escape()
+  return (*b.v).len()
+}
+test "uaf" {
+  assert(main() == 5)
+}

@@ -1,0 +1,152 @@
+# P-33 现状探针实测结果（基准 16ab9c22）
+
+## p01_boxed_def.jn (exit=1, codes=[E0203_VIEW_STRUCT_ESCAPE])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p01_boxed_def.jn（lineOffset=1）：1 顶层声明，14 AST 节点，1 诊断
+  声明：FnDecl boxed
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p01_boxed_def.jn:1:1
+  |
+1 | fn boxed<T>(own x: T) -> heap T {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0203_VIEW_STRUCT_ESCAPE] 视图不得驻留堆上（heap 视图禁构造）
+  = 修复建议：视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p02_boxed_body_leak.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn（lineOffset=1）：3 顶层声明，33 AST 节点，0 诊断
+  声明：StructDecl U; FnDecl f; FnDecl main
+check：零诊断通过。
+```
+
+## p03_vec_generic_def.jn (exit=1, codes=[E0203_VIEW_STRUCT_ESCAPE])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p03_vec_generic_def.jn（lineOffset=1）：1 顶层声明，11 AST 节点，1 诊断
+  声明：FnDecl mk
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p03_vec_generic_def.jn:1:1
+  |
+1 | fn mk<T>() -> Vec<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^ [E0203_VIEW_STRUCT_ESCAPE] Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）
+  = 修复建议：视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p04_vec_with_send.jn (exit=1, codes=[E0203_VIEW_STRUCT_ESCAPE])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p04_vec_with_send.jn（lineOffset=1）：1 顶层声明，12 AST 节点，1 诊断
+  声明：FnDecl mk
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p04_vec_with_send.jn:1:1
+  |
+1 | fn mk<T: Send>() -> Vec<T> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0203_VIEW_STRUCT_ESCAPE] Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）
+  = 修复建议：视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p05_handle_generic_def.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p05_handle_generic_def.jn（lineOffset=1）：1 顶层声明，6 AST 节点，0 诊断
+  声明：StructDecl H
+check：零诊断通过。
+```
+
+## p06_struct_box_heap.jn (exit=1, codes=[E0305_NESTED_REF_CTOR_IN_INSTANTIATION])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p06_struct_box_heap.jn（lineOffset=1）：3 顶层声明，15 AST 节点，1 诊断
+  声明：StructDecl U; StructDecl Box; FnDecl f
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p06_struct_box_heap.jn:3:9
+  |
+3 | fn f(b: Box<heap U>) {}
+  |         ^^^^^^^^^^^ [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] `Box<…>` 实例化后出现引用构造器直接嵌套
+  = 修复建议：该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p07_struct_box_view.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p07_struct_box_view.jn（lineOffset=1）：2 顶层声明，11 AST 节点，0 诊断
+  声明：StructDecl Box; FnDecl f
+check：零诊断通过。
+```
+
+## p08_struct_vec_view.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p08_struct_vec_view.jn（lineOffset=1）：2 顶层声明，11 AST 节点，0 诊断
+  声明：StructDecl Bag; FnDecl f
+check：零诊断通过。
+```
+
+## p09_alias_opt_borrow.jn (exit=1, codes=[E0305_NESTED_REF_CTOR_IN_INSTANTIATION])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p09_alias_opt_borrow.jn（lineOffset=1）：3 顶层声明，16 AST 节点，1 诊断
+  声明：StructDecl S; TypeAliasDecl Opt; FnDecl f
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p09_alias_opt_borrow.jn:3:9
+  |
+3 | fn f(x: Opt<borrow S>) -> void {}
+  |         ^^^^^^^^^^^^^ [E0305_NESTED_REF_CTOR_IN_INSTANTIATION] `Opt<…>` 实例化后出现引用构造器直接嵌套
+  = 修复建议：该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p10_owned_not_registered.jn (exit=1, codes=[E0347_UNDECLARED_NAME])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p10_owned_not_registered.jn（lineOffset=1）：1 顶层声明，11 AST 节点，1 诊断
+  声明：FnDecl f
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p10_owned_not_registered.jn:1:9
+  |
+1 | fn f<T: Owned>(x: T) -> i64 { return 0 }
+  |         ^^^^^ [E0347_UNDECLARED_NAME] 名字 `Owned` 未声明
+  = 修复建议：名字未声明或未导入：检查拼写；局部绑定只在其声明语句之后可见；其他模块的成员先 import。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p11_concrete_heap_str.jn (exit=1, codes=[E0203_VIEW_STRUCT_ESCAPE])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p11_concrete_heap_str.jn（lineOffset=1）：1 顶层声明，10 AST 节点，1 诊断
+  声明：FnDecl f
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p11_concrete_heap_str.jn:1:6
+  |
+1 | fn f(x: heap str) -> i64 { return 0 }
+  |      ^^^^^^^^^^^ [E0203_VIEW_STRUCT_ESCAPE] 视图不得驻留堆上（heap 视图禁构造）
+  = 修复建议：视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p12_concrete_vec_str.jn (exit=1, codes=[E0203_VIEW_STRUCT_ESCAPE])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p12_concrete_vec_str.jn（lineOffset=1）：1 顶层声明，14 AST 节点，1 诊断
+  声明：FnDecl f
+ --> docs/tests/2026-11-22_p33_owned_boxable_probes/p12_concrete_vec_str.jn:2:3
+  |
+2 |   val v: Vec<str> = Vec.new()
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ [E0203_VIEW_STRUCT_ESCAPE] Vec<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）
+  = 修复建议：视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。
+check：共 1 条诊断（1 错误，0 警告）。
+```
+
+## p13_struct_handle_view.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p13_struct_handle_view.jn（lineOffset=1）：2 顶层声明，11 AST 节点，0 诊断
+  声明：StructDecl H; FnDecl f
+check：零诊断通过。
+```
+
+## p14_box_str_uaf.jn (exit=0, codes=[-])
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn（lineOffset=1）：3 顶层声明，46 AST 节点，0 诊断
+  声明：StructDecl Box; FnDecl escape; FnDecl main
+check：零诊断通过。
+```
+
+### p14_box_str_uaf.jn check (exit=0)
+```
+段 docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn（lineOffset=1）：4 顶层声明，60 AST 节点，0 诊断
+  声明：StructDecl Box; FnDecl escape; FnDecl main; BlueprintTestBlock
+check：零诊断通过。
+```
+
+### p14_box_str_uaf.jn run (exit=1)
+```
+✗ uaf：violation  [UAF] 字符串缓冲（分配于 docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn:3:19）已释放 @docs/tests/2026-11-22_p33_owned_boxable_probes/p14_box_str_uaf.jn:9:10
+run：1 项，通过 0，未通过 1（violation 1）。
+```

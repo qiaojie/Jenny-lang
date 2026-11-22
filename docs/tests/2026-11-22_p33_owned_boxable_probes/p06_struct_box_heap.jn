@@ -1,0 +1,3 @@
+struct U { v: i64 }
+struct Box<T> { v: heap T }
+fn f(b: Box<heap U>) {}

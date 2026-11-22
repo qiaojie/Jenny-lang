@@ -1,0 +1,3 @@
+fn mk<T>() -> Vec<T> {
+  return Vec.new()
+}
