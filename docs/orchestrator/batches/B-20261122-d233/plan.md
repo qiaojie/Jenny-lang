@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -125,6 +125,12 @@
 - **做了什么**：用户拍板选择 A（resume）：记录台账即可。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261122-d233/decisions/T-20261122-d233-readonly-view-write_Q4.md](decisions/T-20261122-d233-readonly-view-write_Q4.md)
+
+#### 步骤 10：编码与自检（2026-11-22 23:06:01 +09:00）
+
+- **做了什么**：本次返工彻底修掉了独立验收查出的闭包同名形参遮蔽漏洞：给所有形参来源标记都补上了唯一身份编号，不再按裸名字从栈顶硬找，现在外层只读形参就算和闭包里的可变形参撞名也能准确拦住写入，外层可变形参和闭包只读形参撞名也不再误报。与此同时，把验收报告里提到的两组外围观察项（多层嵌套切片写入口径、跨包同名模块摘要串号）按要求登记进了台账，并把这组撞名正反例补进单函数语料库，撤回变异证实三条用例全部变红。全套验收留出探针、40 项回归测试、309 项清单覆盖、3000 轮随机模糊测试和 4185 个文件的全仓影响预检已全部通过且工作区干净，现在可以进入独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m27s · 测试耗时 0s · Token 141.8k（in 107.8k / out 34.0k / think 13.0k / cache 6.65M） · 5 轮
+- **相关产出**：提交 `7b60f3ab` · [docs/log/tasks/T-20261122-d233-readonly-view-write.md](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -132,10 +138,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h16m（Agent 1h11m + 测试 5m22s）
-- **累计 Token 与费用**：agy 1.07M · claude 8.13M ($5.24)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h28m（Agent 1h22m + 测试 5m22s）
+- **累计 Token 与费用**：agy 1.22M · claude 8.13M ($5.24)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
-- **需你留意的事（共 1 项）**：
+- **需你留意的事（共 2 项）**：
   - E27 视图逃逸矩阵的 mut_param 切片夹具原用只读形参作初值，已按 D233 改为 mut p: []u8；2026-11-05_r15_probes.cases 中 NM1/NM5/NRb6 三条旧探针命中 D233 与 S4(a)，已沿 D114 先例在 probe_conform.ts 登记精确豁免（got: 拒绝 E0106）待验收线更新原文件期望。
+  - 按用户 Q4 指示将验收报告 §6 其余两项观察项登记入台账：D234（H05 切片的切片与容器内视图路径中段只读口径待确认）与 D235（H20 跨包同名模块 FlowImpl 摘要建键串号）；probe_conform.ts 中 NM1/NM5/NRb6 三条 D233 豁免仍待收口时随验收线更新 r15 .cases 文件一并撤除。
 <!-- ORCH:END:human_summary -->
