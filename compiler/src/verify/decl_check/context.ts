@@ -28,7 +28,7 @@ import { type VariantInfo, buildIndex, type DeclIndex } from "./decl_index.ts";
 import { type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
- * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 30 个（上限 32，FC-4）。
+ * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 29 个（上限 32，FC-4）。
  * 每个共享绑定只在这里出现一次，不在闭包里留镜像变量（FC-2）。
  */
 export interface DeclCheckInputs {
@@ -63,7 +63,6 @@ export interface DeclCheckLedger {
 /** 栈式动态遍历状态：进入作用域前保存、退出时（含 try/finally）成对恢复 */
 export interface DeclCheckState {
   ctx: FnCtx;
-  activeCandidateSets: ReadonlyMap<string, CandSet>;
   settleCover: Set<object> | null;
   pendingUnprovable: { msg: string; span: SourceSpan }[] | null;
   newStackOperand: Expr | null;
@@ -108,8 +107,6 @@ const predIx = baseIndex(idx);
 const constValCache = new Map<string, ConstVal | null>();
 
 const reportedConstCycles = new Set<string>();
-
-const activeCandidateSets: ReadonlyMap<string, CandSet> = new Map();
 
 const typeIdEntries: TypeIdEntry[] = [];
 
@@ -250,7 +247,6 @@ const newStackOperand: Expr | null = null;
     },
     state: {
       ctx,
-      activeCandidateSets,
       settleCover,
       pendingUnprovable,
       newStackOperand,

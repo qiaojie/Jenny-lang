@@ -1,0 +1,22 @@
+// case: E0515-N33
+// spec: next/01 §3.3、台账 D209 / D222 对照：`impl<T: A | C> Store for W<T>` 中候选 `C` 未实现 `Tr`，关联类型绑定 `type Key = T` 报 E0515（候选集透传保持失败关闭）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tr { fn score(self) -> i64 }
+struct A { x: i64 }
+struct C { z: i64 }
+impl Tr for A { fn score(self) -> i64 { return self.x } }
+
+trait Store {
+  type Key: Tr
+  fn key(self) -> Self.Key
+}
+
+struct W<T> { k: T }
+
+impl<T: A | C> Store for W<T> {
+  type Key = T
+  fn key(self) -> T { return self.k }
+}

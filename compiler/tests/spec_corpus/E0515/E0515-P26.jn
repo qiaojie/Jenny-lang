@@ -1,0 +1,37 @@
+// case: E0515-P26
+// spec: next/01 §3.3、台账 D209：`walkTypes` 校验泛型类型实参（`Outer<T>` 与嵌套 `Outer<Inner<T>>`，配条件 `impl<X: A | B> Tr for Inner<X>`）经显式 `curSets` 透传 `satisfiesTrait` 与 `implBoundFailures` 全部通过；`jrt` 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn t(self) -> i64 { return self.x } }
+impl Tr for B { fn t(self) -> i64 { return self.y } }
+
+struct Inner<X> { v: X }
+impl<X: A | B> Tr for Inner<X> {
+  fn t(self) -> i64 { return self.v.t() + 100 }
+}
+
+struct Outer<U: Tr> { item: U }
+
+struct Wrap<T: A | B> {
+  direct: Outer<T>
+  nested: Outer<Inner<T>>
+}
+
+fn good() -> i64 {
+  val da: Outer<A> = Outer<A> { item: A { x: 3 } }
+  val na: Outer<Inner<A>> = Outer<Inner<A>> { item: Inner<A> { v: A { x: 4 } } }
+  val wa: Wrap<A> = Wrap<A> { direct: da, nested: na }
+  val db: Outer<B> = Outer<B> { item: B { y: 5 } }
+  val nb: Outer<Inner<B>> = Outer<Inner<B>> { item: Inner<B> { v: B { y: 6 } } }
+  val wb: Wrap<B> = Wrap<B> { direct: db, nested: nb }
+  assert(wa.direct.item.t() == 3)
+  assert(wa.nested.item.t() == 104)
+  assert(wb.direct.item.t() == 5)
+  assert(wb.nested.item.t() == 106)
+  return wa.nested.item.t() + wb.nested.item.t()
+}

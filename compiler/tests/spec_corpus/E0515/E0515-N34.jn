@@ -1,0 +1,19 @@
+// case: E0515-N34
+// spec: next/01 §3.3、台账 D209 对照：泛型函数 `fn apply<T: A | C>` 内闭包体调用 `<U: Tr>` 时，候选 `C` 未实现 `Tr`，报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+struct A { x: i64 }
+struct C { z: i64 }
+impl Tr for A { fn t(self) -> i64 { return self.x } }
+
+fn need<U: Tr>(u: U) -> i64 { return u.t() }
+
+fn apply<T: A | C>(v: T) -> i64 {
+  val f: fn(T) -> i64 = fn(x: T) -> i64 {
+    return need(x)
+  }
+  return f(v)
+}

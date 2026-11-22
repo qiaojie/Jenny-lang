@@ -1348,7 +1348,6 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       const cenv = closureBodyEnv(dc, e, env);
       checkGuardParamModes(dc, e.params);
       const saved = dc.state.ctx;
-      const savedActiveSets = dc.state.activeCandidateSets;
         dc.state.ctx = {
         ret: e.ret?.type ?? null,
         retError: e.ret?.error ?? undefined,
@@ -1357,7 +1356,6 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         typeParamSets: saved.typeParamSets,
         constParams: saved.constParams,
       };
-      dc.state.activeCandidateSets = dc.state.ctx.typeParamSets;
       if (e.body.kind === "Block") {
         // R6-F1：块体即多行闭包，全出口须显式 return；单行简写为 `=> expr` 表达式体（S1.1 验收 B3，撤销尾值块豁免）
         if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits(dc, "闭包", e.ret.type, e.body, e.span, cenv, false);
@@ -1374,7 +1372,6 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         );
       }
       dc.state.ctx = saved;
-      dc.state.activeCandidateSets = savedActiveSets;
       return;
       }
     case "IndexExpr": {

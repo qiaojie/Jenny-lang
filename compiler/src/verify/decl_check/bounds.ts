@@ -255,6 +255,7 @@ export const checkBuiltinTraitImplBounds = (
   t0: TypeExpr,
   traitName: string,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
   depth = 0,
 ): { readonly hasImpl: boolean; readonly satisfied: boolean; readonly failedArg?: TypeExpr; readonly failedBound?: string } => {
   const t = expandTypeAlias(dc, t0) ?? t0;
@@ -269,7 +270,7 @@ export const checkBuiltinTraitImplBounds = (
     if (i >= h.args.length) continue;
     const arg = h.args[i]! as unknown as TypeExpr;
     for (const b of reqBounds) {
-      if (!satisfiesTrait(dc, arg, b, tpBounds, depth + 1)) {
+      if (!satisfiesTrait(dc, arg, b, tpBounds, tpSets, depth + 1)) {
         return { hasImpl: true, satisfied: false, failedArg: arg, failedBound: b };
       }
     }
@@ -281,6 +282,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
   t0: TypeExpr,
   traitName: string,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
   depth = 0,
 ): boolean => {
   if (depth > 8) return true;
@@ -297,10 +299,10 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         const bs = tpBounds.get(n)!;
         // 内建超 trait 闭包（Ord -> Eq）已在 bound_alias.ts 展开入口一次性完成，此处直接查闭包结果
         if (bs.has(traitName)) return true;
-        const cands = dc.state.activeCandidateSets.get(n);
+        const cands = tpSets.get(n);
         if (cands !== undefined && cands.size > 0) {
-          // 台账 D189：逐候选按完整类型判 trait 满足（`W<bool>` 与 `W<i64>` 各看各的 impl 目标）
-          return candTypes(cands).every((c) => satisfiesTrait(dc, c, traitName, new Map(), depth + 1));
+          // 台账 D189 / D209：逐候选按完整类型判 trait 满足，保留 tpSets 供嵌套类型集形参（如 W<U>）继续查候选集
+          return candTypes(cands).every((c) => satisfiesTrait(dc, c, traitName, new Map(), tpSets, depth + 1));
         }
         return false;
       }
@@ -312,17 +314,17 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
         SCALARS.has(n) ||
         BASE_BUILTIN_INDEX.traitImpls[n] !== undefined;
       if (isBuiltinNamed) {
-        const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, depth);
+        const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth);
         if (bi.hasImpl) return bi.satisfied;
-        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+        return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
       }
       // 台账 D149：名义类型带 `@operator("==")`（按实例的提供者，与 explicitEqFor 同口径）满足 Eq，与 `impl Eq` 等价（next/01 §1.2 第 2 条“相等比较桥接”）；
       // 不自动带来 Hash（成组一致性规则 1），Ord 仍要求显式 impl Ord
       if (traitName === "Eq" && pickProvider(dc.in.idx, { kind: "op", op: "==", arity: 2 }, t) !== null) return true;
       if (dc.in.idx.errors.has(n)) {
-        return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+        return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
       }
-      if (traitImplFor(dc, traitName, t, tpBounds, depth) !== null) return true;
+      if (traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null) return true;
       const stDecl = dc.in.idx.structs.get(n);
       if (stDecl !== undefined) {
         if (traitName === "Ord") return false;
@@ -334,7 +336,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
           );
           return fields.every((f) =>
-            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args), "Eq", tpBounds, depth + 1),
+            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args), "Eq", tpBounds, tpSets, depth + 1),
           );
         }
         if (traitName === "Hash") {
@@ -346,8 +348,8 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
           return fields.every((f) => {
             const ft = substTypeParams(f.type, stDecl.typeParams, args);
             return (
-              satisfiesTrait(dc, ft, "Eq", tpBounds, depth + 1) &&
-              satisfiesTrait(dc, ft, "Hash", tpBounds, depth + 1)
+              satisfiesTrait(dc, ft, "Eq", tpBounds, tpSets, depth + 1) &&
+              satisfiesTrait(dc, ft, "Hash", tpBounds, tpSets, depth + 1)
             );
           });
         }
@@ -364,7 +366,7 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             ...(v.recordPayload ?? []).map((f) => f.type),
           ]);
           return payloads.every((pt) =>
-            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, depth + 1),
+            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, tpSets, depth + 1),
           );
         }
         if (traitName === "Hash") {
@@ -377,8 +379,8 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
           return payloads.every((pt) => {
             const ft = substTypeParams(pt, enDecl.typeParams, args);
             return (
-              satisfiesTrait(dc, ft, "Eq", tpBounds, depth + 1) &&
-              satisfiesTrait(dc, ft, "Hash", tpBounds, depth + 1)
+              satisfiesTrait(dc, ft, "Eq", tpBounds, tpSets, depth + 1) &&
+              satisfiesTrait(dc, ft, "Hash", tpBounds, tpSets, depth + 1)
             );
           });
         }
@@ -391,41 +393,50 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
     case "TypeArray":
     case "TypeNullable":
     case "TypeResult": {
-      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, depth);
+      const bi = checkBuiltinTraitImplBounds(dc, t, traitName, tpBounds, tpSets, depth);
       if (bi.hasImpl) return bi.satisfied;
-      return traitImplFor(dc, traitName, t, tpBounds, depth) !== null;
+      return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
     }
     // TEMP(T12)：匿名元组 `(T1, ..., Tn)` 尚未有可变参数内建蓝图声明，暂保留按分量归纳；待 P-29 将 `Tuple<...T>` 并入 `scalars.jni` 后退役
     case "TypeTuple":
-      if (t.items.length === 1) return satisfiesTrait(dc, t.items[0], traitName, tpBounds, depth + 1);
+      if (t.items.length === 1) return satisfiesTrait(dc, t.items[0], traitName, tpBounds, tpSets, depth + 1);
       if (t.items.length < 1 || t.items.length > 8) return false;
-      if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1));
+      if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, tpSets, depth + 1));
       if (traitName === "Ord") {
         return t.items.every(
           (i) =>
-            satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1) &&
-            satisfiesTrait(dc, i, "Ord", tpBounds, depth + 1),
+            satisfiesTrait(dc, i, "Eq", tpBounds, tpSets, depth + 1) &&
+            satisfiesTrait(dc, i, "Ord", tpBounds, tpSets, depth + 1),
         );
       }
       if (traitName === "Hash") {
         return t.items.every(
           (i) =>
-            satisfiesTrait(dc, i, "Eq", tpBounds, depth + 1) &&
-            satisfiesTrait(dc, i, "Hash", tpBounds, depth + 1),
+            satisfiesTrait(dc, i, "Eq", tpBounds, tpSets, depth + 1) &&
+            satisfiesTrait(dc, i, "Hash", tpBounds, tpSets, depth + 1),
         );
       }
-      if (traitName === "Default") return t.items.every((i) => satisfiesTrait(dc, i, "Default", tpBounds, depth + 1));
-      if (traitName === "Clone") return t.items.every((i) => satisfiesTrait(dc, i, "Clone", tpBounds, depth + 1));
+      if (traitName === "Default") return t.items.every((i) => satisfiesTrait(dc, i, "Default", tpBounds, tpSets, depth + 1));
+      if (traitName === "Clone") return t.items.every((i) => satisfiesTrait(dc, i, "Clone", tpBounds, tpSets, depth + 1));
       return false;
     default:
       return false;
   }
 };
 
-export const satisfiesOrd = (dc: DeclCheckCtx, t: TypeExpr, tpBounds: ReadonlyMap<string, ReadonlySet<string>>): boolean =>
-    satisfiesTrait(dc, t, "Ord", tpBounds);
+export const satisfiesOrd = (
+  dc: DeclCheckCtx,
+  t: TypeExpr,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
+): boolean => satisfiesTrait(dc, t, "Ord", tpBounds, tpSets);
 
-export const computeCandidateSet = (dc: DeclCheckCtx, tp: TypeParam, emitEmptyDiag: boolean): CandSet | null => {
+export const computeCandidateSet = (
+  dc: DeclCheckCtx,
+  tp: TypeParam,
+  emitEmptyDiag: boolean,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
+): CandSet | null => {
   if (tp.isConst) return null;
   const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
   if (emitEmptyDiag) {
@@ -446,7 +457,7 @@ export const computeCandidateSet = (dc: DeclCheckCtx, tp: TypeParam, emitEmptyDi
       [...cands].filter(([, t]) =>
         exp.traits.every((tr) =>
           // 台账 D189：按候选的完整类型判（不丢实例实参）
-          satisfiesTrait(dc, t, tr.key, new Map()),
+          satisfiesTrait(dc, t, tr.key, new Map(), tpSets),
         ),
       ),
     );
@@ -529,6 +540,7 @@ export const implBoundFailures = (dc: DeclCheckCtx,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   depth: number,
   all: boolean,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
 ): { tp: TypeParam; arg: TypeExpr; bound: string | null }[] => {
   const fails: { tp: TypeParam; arg: TypeExpr; bound: string | null }[] = [];
   for (const tp of e.decl.typeParams) {
@@ -536,14 +548,14 @@ export const implBoundFailures = (dc: DeclCheckCtx,
     const arg = theta.get(tp.name);
     if (arg === undefined || arg.kind === "TypeConstArg") continue;
     const aE = expandTypeAlias(dc, arg) ?? arg;
-    const reqSet = computeCandidateSet(dc, tp, false);
-    if (reqSet !== null && !satisfiesCandidateSet(dc, aE, reqSet, dc.state.activeCandidateSets)) {
+    const reqSet = computeCandidateSet(dc, tp, false, tpSets);
+    if (reqSet !== null && !satisfiesCandidateSet(dc, aE, reqSet, tpSets)) {
       fails.push({ tp, arg: aE, bound: null });
       if (!all) return fails;
     }
     const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
     for (const tr of exp.traits) {
-      if (!satisfiesTrait(dc, aE, tr.key, tpBounds, depth + 1)) {
+      if (!satisfiesTrait(dc, aE, tr.key, tpBounds, tpSets, depth + 1)) {
         fails.push({ tp, arg: aE, bound: tr.key });
         if (!all) return fails;
       }
@@ -557,15 +569,17 @@ export const implBoundsOk = (dc: DeclCheckCtx,
   theta: ReadonlyMap<string, TypeExpr>,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   depth: number,
-): boolean => implBoundFailures(dc, e, theta, tpBounds, depth, false).length === 0;
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
+): boolean => implBoundFailures(dc, e, theta, tpBounds, depth, false, tpSets).length === 0;
 
 /** 检查器内的 trait impl 实例匹配：目标模式匹配且 impl 约束满足（擦除、`<T: Tr>` 实参、内建能力判定共用） */
 export const traitImplFor = (dc: DeclCheckCtx, 
   trait: string,
   ty: TypeExpr,
   tpBounds: ReadonlyMap<string, ReadonlySet<string>> = dc.state.ctx.typeParams,
+  tpSets: ReadonlyMap<string, CandSet> = dc.state.ctx.typeParamSets,
   depth = 0,
-): ImplEntity | null => traitImplMatch(dc.in.idx, trait, ty, (e, theta) => implBoundsOk(dc, e, theta, tpBounds, depth));
+): ImplEntity | null => traitImplMatch(dc.in.idx, trait, ty, (e, theta) => implBoundsOk(dc, e, theta, tpBounds, depth, tpSets));
 
 export const checkConstGenericArg = (dc: DeclCheckCtx, 
   arg: TypeExpr,
@@ -871,8 +885,6 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         const decl = dc.in.idx.structs.get(head) ?? dc.in.idx.onlyEnums.get(head) ?? dc.in.idx.typeAliases.get(head);
         if (decl && args.length === decl.typeParams.length && args.length > 0) {
-          const savedSets = dc.state.activeCandidateSets;
-          dc.state.activeCandidateSets = curSets;
           decl.typeParams.forEach((tp, i) => {
             const arg = args[i]!;
             if (tp.isConst) {
@@ -883,19 +895,18 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               diag(dc, E0344, `类型形参 \`${tp.name}\` 不能传入常量表达式实参`, arg.span);
               return;
             }
-            const reqSet = computeCandidateSet(dc, tp, false);
+            const reqSet = computeCandidateSet(dc, tp, false, curSets);
             if (reqSet !== null && !satisfiesCandidateSet(dc, arg, reqSet, curSets)) {
               diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, t.span);
             }
             const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
             for (const tr of exp.traits) {
-              if (!satisfiesTrait(dc, arg, tr.key, curBounds)) {
+              if (!satisfiesTrait(dc, arg, tr.key, curBounds, curSets)) {
                 const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
                 diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, t.span);
               }
             }
           });
-          dc.state.activeCandidateSets = savedSets;
         }
       }
     }

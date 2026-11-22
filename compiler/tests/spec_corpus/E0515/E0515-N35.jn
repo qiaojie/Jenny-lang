@@ -1,0 +1,23 @@
+// case: E0515-N35
+// spec: next/01 §3.3、台账 D209 对照：`walkTypes` 校验嵌套泛型类型实参 `Outer<Inner<T>>` 时，`T: A | C` 的候选 `C` 不在 `impl<X: A | B> Tr for Inner<X>` 候选集内，报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tr { fn t(self) -> i64 }
+struct A { x: i64 }
+struct B { y: i64 }
+struct C { z: i64 }
+impl Tr for A { fn t(self) -> i64 { return self.x } }
+impl Tr for B { fn t(self) -> i64 { return self.y } }
+
+struct Inner<X> { v: X }
+impl<X: A | B> Tr for Inner<X> {
+  fn t(self) -> i64 { return self.v.t() }
+}
+
+struct Outer<U: Tr> { item: U }
+
+struct Wrap<T: A | C> {
+  nested: Outer<Inner<T>>
+}

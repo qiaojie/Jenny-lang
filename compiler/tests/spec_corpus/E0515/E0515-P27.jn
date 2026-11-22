@@ -1,0 +1,24 @@
+// case: E0515-P27
+// spec: next/01 §3.3、台账 D209（第 0 步补充 N1 / N3）：`satisfiesTrait` 逐候选展开递归（`bounds.ts:303`）保留 `tpSets`，使 `fn g<U: i64 | bool, T: W<U> | W<i64>>` 在 `impl<X: i64 | bool> Tr for W<X>` 下通过 `fn k<V: Tr>` 校验；`jrt` 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+trait Tr { fn t(self) -> i64 }
+struct W<X> { tag: i64, v: X }
+impl<X: i64 | bool> Tr for W<X> {
+  fn t(self) -> i64 { return self.tag }
+}
+fn k<V: Tr>(a: V) -> i64 { return a.t() }
+fn g<U: i64 | bool, T: W<U> | W<i64>>(a: T) -> i64 { return k(a) }
+
+fn good() -> i64 {
+  val a: W<i64> = W<i64> { tag: 11, v: 7 }
+  val b: W<i64> = W<i64> { tag: 31, v: 99 }
+  val r1: i64 = g<bool, W<i64>>(a)
+  val r2: i64 = g<i64, W<i64>>(b)
+  assert(r1 == 11)
+  assert(r2 == 31)
+  return r1 + r2
+}

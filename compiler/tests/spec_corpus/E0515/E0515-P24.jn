@@ -1,0 +1,42 @@
+// case: E0515-P24
+// spec: next/01 §3.3、台账 D209 / D222：`impl<T: A | B> Store for W<T>` 的关联类型绑定（直接 `T`、内建条件 impl `T?`、用户条件 impl `Box<T>`）在 `checkTraitImpl` 经显式 `implSets` 透传 `satisfiesTrait` / `checkBuiltinTraitImplBounds` / `implBoundFailures` 全部满足约束；`jrt` 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Tr { fn score(self) -> i64 }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn score(self) -> i64 { return self.x } }
+impl Tr for B { fn score(self) -> i64 { return self.y } }
+
+struct Box<T> { inner: T }
+impl<U: A | B> Tr for Box<U> {
+  fn score(self) -> i64 { return self.inner.score() + 1 }
+}
+
+trait Store {
+  type Key: Tr
+  type Opt: Eq
+  type Wrapped: Tr
+  fn key(self) -> Self.Key
+}
+
+struct W<T> { k: T }
+
+impl<T: A | B> Store for W<T> {
+  type Key = T
+  type Opt = T?
+  type Wrapped = Box<T>
+  fn key(self) -> T { return self.k }
+}
+
+fn good() -> i64 {
+  val wa: W<A> = W<A> { k: A { x: 10 } }
+  val wb: W<B> = W<B> { k: B { y: 20 } }
+  val ba: Box<A> = Box<A> { inner: A { x: 5 } }
+  assert(wa.key().score() == 10)
+  assert(wb.key().score() == 20)
+  assert(ba.score() == 6)
+  return wa.key().score() + wb.key().score() + ba.score()
+}

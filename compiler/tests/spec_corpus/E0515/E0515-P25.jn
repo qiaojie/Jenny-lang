@@ -1,0 +1,29 @@
+// case: E0515-P25
+// spec: next/01 §3.3、台账 D209：泛型函数 `fn apply<T: A | B>` 内闭包体沿 `dc.state.ctx.typeParamSets` 继承类型集候选，闭包内调用 `<U: Tr>` 函数零诊断；`jrt` 真执行并断言值
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型函数驱动合成不出实参（good 已真执行）
+
+trait Tr { fn t(self) -> i64 }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn t(self) -> i64 { return self.x } }
+impl Tr for B { fn t(self) -> i64 { return self.y } }
+
+fn need<U: Tr>(u: U) -> i64 { return u.t() }
+
+fn apply<T: A | B>(v: T) -> i64 {
+  val f: fn(T) -> i64 = fn(x: T) -> i64 {
+    return need(x)
+  }
+  return f(v)
+}
+
+fn good() -> i64 {
+  val r1: i64 = apply(A { x: 13 })
+  val r2: i64 = apply(B { y: 29 })
+  assert(r1 == 13)
+  assert(r2 == 29)
+  return r1 + r2
+}

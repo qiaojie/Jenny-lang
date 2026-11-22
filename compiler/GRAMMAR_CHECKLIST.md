@@ -79,7 +79,7 @@
 | `TypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeParamConstraint` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TraitBounds` | mvp | — | ✅ | ✅ | ✅ | — |
-| `TypeUnionBound` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `TypeUnionBound` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeExpr` | mvp | — | ✅ | — | — | — |
 | `BaseType` | mvp | — | ✅ | — | — | — |
 | `RefCtor` | mvp | ◐ | ✅ | ✅ | ✅ | — |
