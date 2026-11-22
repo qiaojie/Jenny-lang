@@ -67,8 +67,8 @@ interface TaskGit {
 }
 
 const BATCH_PLAN_RE = /^docs\/orchestrator\/batches\/[^/]+\/(?:batch\.json|plan\.md)$/;
-/** 批前起草/修订交接单时常顺带同步的规划、台账与索引文档（仅与交接单或批次脚手架同提交且交接单尚无汇总/结论时，不视为已实施产出） */
-const PLAN_META_RE = /^(?:docs\/handoff\/[^/]+\.md|docs\/plan\/.+\.md|docs\/ledger\/.+\.md|MEMORY\.md|docs\/design\/specs\/proposal\/README\.md)$/;
+/** 明确属于实施产出的路径（代码、库、工具、基准、正式规范卷、编排运行期产物 runs/issues/decisions）；与本单任务日志一起构成正向实施证据 */
+const IMPL_ARTIFACT_RE = /^(?:compiler\/|library\/|tools\/|benchmarks\/|docs\/design\/specs\/(?:core|surface|next)\/|docs\/orchestrator\/batches\/[^/]+\/(?:runs|issues|decisions)\/)/;
 
 /**
  * 判断提交里的某个文件路径是否属于“实施产出”（而非批前规划脚手架）。
@@ -82,8 +82,10 @@ export function isImplFile(file: string, taskId: string, handoffRel?: string): b
 
 /**
  * 判断带 `Task: <taskId>` 尾标的整笔提交是否属于“实施产出”（供 tickets.ts 与 orchestrator/store.ts 共用单一真值）。
- * 若提交同时触及本单交接单或批次脚手架（batch.json / plan.md），且全部改动文件都只是交接单/批次脚手架/规划与台账索引文档，
- * 同时该提交中的交接单尚无“完成情况汇总 / 验收结论 / 复核结论”，则判定为批前立项/起草提交，不算已实施产出。
+ * 结构不变量（不靠易碎的文档目录白名单）：
+ * - 若提交仅含交接单或批次脚手架（batch.json / plan.md），不是实施产出；
+ * - 若提交触及交接单或批次脚手架，且未改动任何代码/库/工具/基准/正式规范卷或本单任务日志，
+ *   同时该提交里的交接单尚无“完成情况汇总 / 验收结论 / 复核结论”，则判定为批前立项/起草提交（无论顺带同步了何种复核探针、台账、规划或提案文档），不算已实施产出。
  */
 export function isImplCommit(
   root: string,
@@ -96,8 +98,9 @@ export function isImplCommit(
   if (!files.some((f) => isImplFile(f, taskId, hp))) return false;
   const touchesScaffold = files.includes(hp) || files.some((f) => BATCH_PLAN_RE.test(f));
   if (!touchesScaffold) return true;
-  const allPlanMeta = files.every((f) => f === hp || BATCH_PLAN_RE.test(f) || PLAN_META_RE.test(f));
-  if (!allPlanMeta) return true;
+  const taskLog = `docs/log/tasks/${taskId}.md`;
+  const hasImplArtifact = files.some((f) => IMPL_ARTIFACT_RE.test(f) || f === taskLog);
+  if (hasImplArtifact) return true;
   const r = git(root, ["show", `${sha}:${hp}`]);
   if (r.code !== 0) return false;
   return sectionsOf(r.out).length > 0;

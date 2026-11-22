@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { collectTickets, deriveTicketState, type TicketState } from "../tickets.ts";
-import { batchDirRel } from "./store.ts";
+import { batchDirRel, execStatusOf } from "./store.ts";
 import type { AgentCli, BatchSpec, BatchState, DecisionOption, GateType, StepLogEntry, TaskRunState, TaskSpec, TaskState, TokenUsage } from "./types.ts";
 import { effectiveDefaults, formatModelSpec } from "./types.ts";
 
@@ -217,10 +217,10 @@ function progress(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
 function renderTasks(spec: BatchSpec, state: BatchState, st: Map<string, TicketState>): string {
   const bdir = batchDirRel(spec.batch_id);
   const L = [
-    "> 副本，由 plan_sync.ts 重写，勿手改。“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存（可由 git 重建）。",
+    "> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。",
     "",
-    "| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |",
-    "| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |",
+    "| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |",
+    "| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |",
   ];
   for (const t of spec.tasks) {
     const ts = state.tasks[t.id]!;
@@ -228,7 +228,7 @@ function renderTasks(spec: BatchSpec, state: BatchState, st: Map<string, TicketS
     const hand = rel(bdir, t.handoff_path);
     L.push([
       "", t.id, t.title.replace(/\|/g, "\\|"), t.depends_on.length === 0 ? "—" : t.depends_on.join("、"),
-      d.impl_agent_id + " → " + d.accept_agent_id, st.get(t.id) ?? "待指派",
+      d.impl_agent_id + " → " + d.accept_agent_id, execStatusOf(ts.state), st.get(t.id) ?? "待指派",
       STAGE_LABEL[ts.state] + "（进度 " + progress(spec, t, ts) + "）",
       ts.branch ?? "orch/" + t.id, "[交接单](" + hand + ") · [流水](runs/" + t.id + ".md)", "",
     ].join(" | ").trim());

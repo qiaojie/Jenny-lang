@@ -412,6 +412,8 @@ export interface TaskRunState {
   testMsTotal?: number;
   /** 结构化步骤账单（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用真值源） */
   stepLogs?: StepLogEntry[];
+  /** 开工预检已被用户人工拍板放行（避免 resume 回 PENDING 后再次触发预检循环） */
+  prestartApproved?: boolean;
   startedAt?: string;
   updatedAt: string;
 }

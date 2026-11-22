@@ -26,11 +26,12 @@ import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
-import { LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import { CLAUDE_READONLY_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
   applyTelemetryDelta, createContext, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
-import { planTaskIds, validateBatchDir } from "../orchestrator/store.ts";
+import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
+import { isImplCommit } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, formatModelSpec, newTaskState, normalizeReceipt, resolveModelEffort, validateBatchSpec,
   type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState,
@@ -726,6 +727,161 @@ function case8(): void {
     planOut);
 }
 
+// ---------------------------------------------------------------------------
+// 9. plan.md 执行状态三态 + isImplCommit 正向证据 + 开工预检异常交只读 Agent 智能体检
+// ---------------------------------------------------------------------------
+
+async function case9(): Promise<void> {
+  console.log("\n[9] plan.md 三态执行状态、isImplCommit 正向判定与两级开工预检（脚本 + 只读 Agent 智能体检）");
+
+  // 9a. parsePlanExecStatuses 支持显式“执行状态”列与老版 plan.md 兼容映射
+  const explicitPlan = [
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |",
+    "| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |",
+    "| T-20261122-a1 | 任务一 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 | orch/T-20261122-a1 | — |",
+    "| T-20261122-a2 | 任务二 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 待启动 | orch/T-20261122-a2 | — |",
+    "| T-20261122-a3 | 任务三 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检 | orch/T-20261122-a3 | — |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n");
+  const stMap = parsePlanExecStatuses(explicitPlan);
+  expect("parsePlanExecStatuses 精确识别显式三态（已完成 / 待开工 / 实施中）",
+    stMap.get("T-20261122-a1") === "已完成" && stMap.get("T-20261122-a2") === "待开工" && stMap.get("T-20261122-a3") === "实施中",
+    JSON.stringify([...stMap]));
+
+  const legacyPlan = [
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 当前状态 | 编排阶段 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261122-l1 | 老单一 | 已验收/已关闭 | 已并入 develop |",
+    "| T-20261122-l2 | 老单二 | 待派发 | 待启动 |",
+    "| T-20261122-l3 | 老单三 | 实施中 | 编码与自检 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n");
+  const legMap = parsePlanExecStatuses(legacyPlan);
+  expect("parsePlanExecStatuses 兼容无“执行状态”列的老版 plan.md",
+    legMap.get("T-20261122-l1") === "已完成" && legMap.get("T-20261122-l2") === "待开工" && legMap.get("T-20261122-l3") === "实施中",
+    JSON.stringify([...legMap]));
+
+  // 9b. isImplCommit 正向证据：起草交接单顺带同步 docs/tests/* 探针不算实施提交；改动 compiler/ 或本单任务日志才算
+  const repo = join(tmp, "c9_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, "docs/handoff/T-20261122-d233.md", "# T-20261122-d233：修复漏洞\n\n## 要做什么\n\n修好它。\n");
+  put(repo, "docs/orchestrator/batches/B-20261122-d233/batch.json", JSON.stringify({
+    batch_id: "B-20261122-d233", base_branch: "develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261122-d233", title: "修复漏洞", handoff_path: "docs/handoff/T-20261122-d233.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261122-d233/plan.md", [
+    "# 批次 B-20261122-d233", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261122-d233 | 修复漏洞 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  put(repo, "docs/tests/2026-11-22_review_probes/q1.jn", "fn h(xs: []i64) -> i64 { return 0 }\n");
+  put(repo, "docs/ledger/compiler.md", "| D233 | 开放 |\n");
+  const draftSha = commitIn(repo, "claude-acceptance", "T-20261122-d233", "docs(handoff): 起草单据并同步复核探针与台账");
+  const draftFiles = [
+    "docs/handoff/T-20261122-d233.md",
+    "docs/orchestrator/batches/B-20261122-d233/batch.json",
+    "docs/orchestrator/batches/B-20261122-d233/plan.md",
+    "docs/tests/2026-11-22_review_probes/q1.jn",
+    "docs/ledger/compiler.md",
+  ];
+  expect("isImplCommit：起草交接单顺带同步 docs/tests/ 探针与台账不误判为已实施产出",
+    isImplCommit(repo, draftSha, draftFiles, "T-20261122-d233") === false);
+
+  // 9c. 干净状态下 detectPrestartAnomalies 返回空数组（0 Token 快速路径）
+  expect("干净的待开工单 detectPrestartAnomalies 为空数组",
+    detectPrestartAnomalies(repo, "T-20261122-d233", "develop", "docs/handoff/T-20261122-d233.md", "B-20261122-d233").length === 0);
+
+  // 9d. 制造分支疑点（develop 上已有疑似实施提交），验证 rebuildBatchState 尊重 plan.md=“待开工”留在 PENDING，且交由只读 Agent 智能体检
+  put(repo, "compiler/src/dummy.ts", "export const ok = 1;\n");
+  commitIn(repo, "agy-code", "T-20261122-d233", "feat: 制造疑似已合入提交");
+  const spec = validateBatchSpec(JSON.parse(get(repo, "docs/orchestrator/batches/B-20261122-d233/batch.json"))).spec!;
+  const rebuilt = rebuildBatchState(repo, spec, "develop", join(tmp, "c9_wt"), "2026-11-22T12:00:00.000Z");
+  expect("rebuildBatchState：plan.md 标“待开工”时即便 git 有疑似提交也保持 PENDING（交两级预检处理，不直接跳过）",
+    rebuilt.tasks["T-20261122-d233"]!.state === "PENDING",
+    JSON.stringify(rebuilt.tasks["T-20261122-d233"]));
+
+  // 9e. 疑点交只读 Agent 体检：返回 NEED_HUMAN → 暂停 BLOCKED_HUMAN 并推决策卡汇报问题点
+  const seenAgentOpts: RunAgentOpts[] = [];
+  const notifBlock = new MemoryNotifier();
+  const mockRunnerBlock = {
+    name: "mock-block",
+    async prepareWorkspace() { throw new Error("should not prepare when blocked"); },
+    async runCommand() { return { code: 0, stdout: "", stderr: "" }; },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      seenAgentOpts.push(opts);
+      return {
+        code: 0, rawLogPath: "mock.log",
+        receipt: {
+          verdict: "NEED_HUMAN", commit: null, summary: "检测到疑似已合入代码改动",
+          human_note: "develop 上已有改动 compiler/src/dummy.ts 的提交，需确认是否真的已完成。",
+          unexpected_notes: [],
+          human_gate: {
+            gate_type: "RUNTIME_ERROR",
+            background: "plan.md 写待开工，但 develop 已有带同任务尾标的代码提交。",
+            evidence: "compiler/src/dummy.ts 已在 develop 上。",
+            options: [{ key: "A", label: "强行开工", pros_cons: "忽略疑似提交直接新开分支" }],
+          },
+        },
+      };
+    },
+    async exportArchive() { return repo; },
+    async pushWorkBranch() {},
+    async cleanupWorkspace() {},
+  };
+  const ctxBlock = createContext({ root: repo, batchId: spec.batch_id, runner: mockRunnerBlock, notifier: notifBlock, worktreesRoot: join(tmp, "c9_wt"), opts: { skipFetch: true } });
+  const resBlock = await runBatch(ctxBlock);
+  expect("分支预检未通过 → 调用只读 Agent（带 CLAUDE_READONLY_TOOLS）判 NEED_HUMAN 后转 BLOCKED_HUMAN 并发飞书卡片",
+    resBlock.at?.state === "BLOCKED_HUMAN" &&
+    seenAgentOpts.length === 1 &&
+    seenAgentOpts[0]!.allowedTools === CLAUDE_READONLY_TOOLS &&
+    notifBlock.sent.some((m) => m.kind === "decision" || m.kind === "meltdown"),
+    JSON.stringify({ resBlock, allowed: seenAgentOpts[0]?.allowedTools, sent: notifBlock.sent.map((m) => m.kind) }));
+
+  // 9f. 疑点交只读 Agent 体检：返回 PASS → 记入 stepLogs 并继续进入 PREPARE
+  rmSync(join(repo, ".orchestrator"), { recursive: true, force: true });
+  let prepared = false;
+  const mockRunnerPass = {
+    name: "mock-pass",
+    async prepareWorkspace(taskId: string) {
+      prepared = true;
+      return { worktreePath: repo, branch: "orch/" + taskId, reused: false };
+    },
+    async runCommand() { return { code: 0, stdout: "", stderr: "" }; },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      if (opts.allowedTools === CLAUDE_READONLY_TOOLS) {
+        return {
+          code: 0, rawLogPath: "mock.log",
+          receipt: {
+            verdict: "PASS", commit: null, summary: "经核查可安全开工",
+            human_note: "核查后确认为前置准备提交，任务尚未实施，可安全开工。",
+            unexpected_notes: [],
+          },
+        };
+      }
+      return { code: 0, rawLogPath: "mock.log", receipt: { verdict: "NEED_HUMAN", commit: null, summary: "stop", unexpected_notes: [], human_gate: { gate_type: "SCOPE_CHANGE", background: "b", evidence: "e", options: [{ key: "A", label: "A", pros_cons: "p" }] } } };
+    },
+    async exportArchive() { return repo; },
+    async pushWorkBranch() {},
+    async cleanupWorkspace() {},
+  };
+  const ctxPass = createContext({ root: repo, batchId: spec.batch_id, runner: mockRunnerPass, notifier: new MemoryNotifier(), worktreesRoot: join(tmp, "c9_wt"), opts: { skipFetch: true, maxTransitions: 1 } });
+  await runBatch(ctxPass);
+  const tPass = ctxPass.state.tasks["T-20261122-d233"]!;
+  expect("只读 Agent 智能体检放行（PASS）→ 记录体检步骤并正常推进至 PREPARE",
+    tPass.state === "PREPARE" &&
+    tPass.prestartApproved === true &&
+    (tPass.stepLogs ?? []).some((s) => s.title.includes("开工预检智能体检（放行）")),
+    JSON.stringify({ state: tPass.state, prestartApproved: tPass.prestartApproved, stepLogs: tPass.stepLogs, prepared }));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -736,6 +892,7 @@ async function main(): Promise<void> {
   await case6();
   case7();
   case8();
+  await case9();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

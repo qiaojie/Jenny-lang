@@ -16,12 +16,13 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
-import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDirRel, isMergedIntoBase, loadBatch, orchDir, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
-import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import { CLAUDE_READONLY_TOOLS } from "./runner_local.ts";
 import {
   RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
@@ -369,14 +370,14 @@ interface CallAgentOutcome {
 
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field: SessionField; resume: TaskState; model?: string; effort?: string },
+  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; skipHandover?: boolean },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
-  const sessionId = t[o.field];
+  const sessionId = o.field === undefined ? undefined : t[o.field];
   const d = defaultsOf(ctx, t.id);
   const incomingAgent = o.cli === "claude" ? d.accept_agent_id : d.impl_agent_id;
-  const skipHandover = ctx.justSentStart !== undefined && ctx.justSentStart.taskId === t.id && ctx.justSentStart.agentId === incomingAgent;
-  ctx.justSentStart = undefined;
+  const skipHandover = o.skipHandover === true || (ctx.justSentStart !== undefined && ctx.justSentStart.taskId === t.id && ctx.justSentStart.agentId === incomingAgent);
+  if (o.skipHandover !== true) ctx.justSentStart = undefined;
   if (!skipHandover) {
     const modelStr = formatModelSpec(o.model, o.effort);
     const agentSummary = modelStr === undefined ? incomingAgent : incomingAgent + "（" + modelStr + "）";
@@ -395,12 +396,13 @@ async function callAgent(
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(o.model === undefined ? {} : { model: o.model }),
     ...(o.effort === undefined ? {} : { effort: o.effort }),
+    ...(o.allowedTools === undefined ? {} : { allowedTools: o.allowedTools }),
     tag: { batchId: ctx.spec.batch_id, taskId: t.id, stage: t.state },
   });
   const agentMs = Math.max(0, nowOf(ctx).getTime() - t0);
   t.agentMsTotal = (t.agentMsTotal ?? 0) + agentMs;
   const delta = applyTelemetryDelta(t, o.cli, res.sessionId ?? sessionId, res.telemetry);
-  if (res.sessionId !== undefined) t[o.field] = res.sessionId;
+  if (o.field !== undefined && res.sessionId !== undefined) t[o.field] = res.sessionId;
   save(ctx, t);
   if (res.timedOut === true) {
     await blockSafe(ctx, t, {
@@ -548,6 +550,58 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
       evidence: "git cat-file -e " + ctx.baseRef + ":" + ts.handoff_path + " 失败。", note: "交接单缺失",
     });
     return "stop";
+  }
+  // 一级预检：先看 plan.md 的显式三态“执行状态”字段（待开工 / 实施中 / 已完成）
+  const planPath = join(batchDir(ctx.root, ctx.spec.batch_id), "plan.md");
+  const planStatus = existsSync(planPath) ? parsePlanExecStatuses(readFileSync(planPath, "utf8")).get(t.id) : undefined;
+  if (planStatus === "已完成" && t.prestartApproved !== true) {
+    transition(ctx, t, "MERGED", "plan.md 执行状态为“已完成”，跳过开工");
+    return "merged";
+  }
+  // 二级预检：脚本快速分支/提交检查（0 Token）；仅当存在疑点且未经用户拍板放行时，交给只读 Agent 智能体检
+  if (t.prestartApproved !== true) {
+    const anomalies = detectPrestartAnomalies(ctx.root, t.id, ctx.baseRef, ts.handoff_path, ctx.spec.batch_id);
+    if (anomalies.length > 0) {
+      const d = defaultsOf(ctx, t.id);
+      const call = await callAgent(ctx, t, {
+        cli: d.accept_cli, cwd: ctx.root,
+        prompt: promptPrestartCheck(promptCtx(ctx, t, d.accept_agent_id, []), { planStatus: planStatus ?? "未标注", anomalies }),
+        timeoutSec: Math.min(d.accept_timeout_sec, 180), resume: "PENDING",
+        allowedTools: CLAUDE_READONLY_TOOLS, skipHandover: true,
+        ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
+        ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
+      });
+      if (call === null) return "stop";
+      const r = call.receipt;
+      if (r.verdict === "PASS" || r.verdict === "PASS_WITH_NOTES") {
+        addStepLog(t, {
+          at: iso(ctx), stage: "PENDING", title: "开工预检智能体检（放行）", actor: d.accept_agent_id,
+          ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+          ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+          agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, links: [],
+          ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+          ...(call.turns === undefined ? {} : { turns: call.turns }),
+          ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+        });
+        t.prestartApproved = true;
+      } else if (r.verdict === "NEED_HUMAN" && r.human_gate !== undefined) {
+        await blockFromReceipt(ctx, t, r, "PENDING");
+        return "stop";
+      } else {
+        await blockSafe(ctx, t, {
+          gate: "RUNTIME_ERROR", title: "开工预检智能体检未放行（" + r.verdict + "）", resume: "PENDING",
+          background: r.human_note ?? r.summary,
+          evidence: anomalies.join("\n"),
+          options: [
+            { key: "A", label: "A：确认无碍，强行开工", pros_cons: "跳过本次开工预检，继续进入 PREPARE。", action: "resume" },
+            { key: "B", label: "B：暂停人工处理", pros_cons: "先人工核对分支与提交，保留现场。", action: "hold" },
+            { key: "C", label: "C：终止本单", pros_cons: "不再执行本单。", action: "abort" },
+          ],
+          note: "开工预检未通过",
+        });
+        return "stop";
+      }
+    }
   }
   markStep(ctx, t, "handoff", { note: "交接单已在 " + ctx.baseRef });
   transition(ctx, t, "PREPARE", "依赖已进入 " + ctx.baseRef + "，交接单就位");
@@ -1096,6 +1150,7 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   } else {
     t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
     const resume = t.block.resume;
+    if (resume === "PENDING") t.prestartApproved = true;
     t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: resume, note: "决策 Q" + t.block.question + "：选 " + opt.key + "，续跑" + (note === "" ? "" : "；" + note) });
     t.state = resume;
     t.block = null;

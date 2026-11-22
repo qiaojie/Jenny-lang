@@ -22,6 +22,8 @@ import {
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
 /** 验收线工具层防误操作白名单（不是安全边界，见设计 §4.3） */
 export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Write(docs/tests/*),Edit(docs/handoff/*),Edit(docs/tests/*)";
+/** 开工预检智能体检专用：严格只读（禁止任何文件写操作与 git 写操作） */
+export const CLAUDE_READONLY_TOOLS = "Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)";
 
 // ---------------------------------------------------------------------------
 // 纯函数：分支白名单、推送参数、CLI 命令构造、输出解析

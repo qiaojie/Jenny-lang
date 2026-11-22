@@ -57,6 +57,20 @@ const head = (c: PromptCtx, role: string): string =>
 
 const notes = (c: PromptCtx): string => (c.notes === undefined || c.notes.length === 0 ? "" : "\n本轮补充（务必处理）：\n" + c.notes.map((n, i) => (i + 1) + ". " + n).join("\n") + "\n");
 
+/** 开工前只读智能体检（脚本快速分支/提交预检未通过时触发） */
+export function promptPrestartCheck(c: PromptCtx, o: { planStatus: string; anomalies: readonly string[] }): string {
+  return [
+    head(c, "开工预检智能体检，只读"), "",
+    "重要约束：本阶段为【严格只读】开工预检，严禁修改任何文件，严禁执行任何 git 写命令（add / commit / push / checkout / branch -D 等）。",
+    "背景：plan.md 记录本任务执行状态为“" + o.planStatus + "”，但编排器快速分支/提交预检发现了以下疑点：",
+    ...o.anomalies.map((a, i) => (i + 1) + ". " + a), "",
+    "请你用只读工具（Read / git log / git show --stat / git branch / git status）核查交接单（" + c.handoffPath + "）、任务日志（" + c.logPath + "）和上述疑点对应的提交/分支，然后判断本任务现在能否安全从 " + c.baseRef + " 开工：",
+    "- 可以安全开工（例如疑点提交只是批前起草交接单并顺带同步复核探针/台账/规划文档，尚未真正实施）：输出 verdict = \"PASS\"，commit = null，并在 human_note 用 2～3 句人话说明核查事实与放行理由；",
+    "- 不能安全开工（例如任务其实已经实施合入、残留工作分支里有未合入代码、排他锁属于其他正在运行的任务，或交接单与仓库现状存在实质矛盾）：输出 verdict = \"NEED_HUMAN\"，commit = null，必须填写完整的 human_gate（gate_type 用 RUNTIME_ERROR 或 SCOPE_CHANGE，在 background/evidence 中说清具体问题点，并给出供用户直接拍板的选项，例如 A 强行开工 / B 标为已完成 / C 暂停人工处理）。",
+    "", RECEIPT,
+  ].join("\n");
+}
+
 /** 第 0 步：扫描触点，写设计卡与 impact-predict 预测清单 */
 export function promptStep0Impl(c: PromptCtx): string {
   return [
