@@ -527,3 +527,53 @@ V2 升级时，只需新增 `notifier_lark_ws.ts`（使用 `@larksuiteoapi/node-
 | **A.3 #6** | `MERGE_GATE` 在 `orch` 与最新 `develop` 合并预演副本上跑 `--with-cli` | §1.2 第 3 条、§2.1、§4.2 `MERGE_GATE`、§5.2 模板 B 全部同步改为预演合并副本 | §1.2、§2.1、§4.2、§5.2 |
 | **A.3 #7** | 门禁数字改为 `40/40`；`claude -p` 加 `--json-schema`；Lark 卡片不贴源码或 diff | §4.3 补 `--json-schema` 与 `40/40`；§5.2 模板 A 补隐私外发边界、模板 B 更新为 `40/40` | §4.3、§5.2 |
 | **A.4 #1–#4** | 同意 `batch.json` 与 `impact-predict`；V1 先有交接单再启动（不自动起草）；单 1 立即可开工，单 2 以 `D209` 试跑 | §4.1 `handoff_path` 改为必填、§4.2 精简为 9 态（移除 `HANDOFF`）；§7 定稿 4 项结论并明确单 1 立即开工、单 2 用 `D209` 试跑 | 头部、§2.1、§4.1、§4.2、§6.2、§7 |
+
+---
+
+## 附录 C：V1.1 升级设计（首轮 `D209` 试跑后迭代，2026-11-22）
+
+首轮真实端到端试跑 **`B-20261122-d209-trial`（`T-20261122-d209`）** 全程跑通（含 1 轮真实异构返工拦截并复核通过）。结合本次试跑实测日志与用户反馈，V1.1（对应交接单 [`T-20261122-orchestrator-v1-1`](../handoff/T-20261122-orchestrator-v1-1.md)）在不破坏 V1 架构与零依赖边界的前提下，做以下 8 项迭代升级（保留上文 V1 设计与附录 A/B 历史原文不改）：
+
+### C.1 默认后台运行、异常兜底与看门狗（`daemon.ts`）
+
+- **默认脱离终端后台运行**：`run <batch-id>`、`decide <task-id>`（非 `--no-run`）、`retry <task-id>`（非 `--no-run`）默认以 `detached: true` 子进程（附 `--fg`）在后台运行，输出 PID 与 `.orchestrator/logs/<batch-id>/daemon.log` 后立刻返回；防 SSH 断连中断，并支持在交互式 Agent 会话中口头拍板续跑而不卡住对话。传 `--fg` 强制前台运行。
+- **运行态心跳文件**：`.orchestrator/runtime/<batch-id>.json` 记录 `{ pid, batch_id, task_id, stage, started_at, heartbeat_at, log_path, status, error?, alert_key?, alert_sent_at? }`；每 60 秒原子刷新 `heartbeat_at`，`uncaughtException` / `unhandledRejection` / `SIGTERM` / `SIGINT` 时标记 `crashed` 并尽最大努力发送 🔴 飞书告警。
+- **外部看门狗 `node tools/orchestrator.ts watch [--stale-sec 900]`**：巡检 `.orchestrator/runtime/*.json`，对 `dead_pid`（进程已死但状态仍 `running`）、`stale_heartbeat`（默认超过 15 分钟无心跳）与未告警的 `crashed` 按 `batch_id:pid:kind` 去重发送 🔴 飞书报警卡片（返回码 `2`，健康返回 `0`）。推荐本机配 1 行 cron：
+  ```cron
+  */5 * * * * cd /home/ubuntu/workspace/jenny && node tools/orchestrator.ts watch >> .orchestrator/logs/watch.log 2>&1
+  ```
+
+### C.2 无参数全局 `status` 与会话内委托拍板
+
+- `node tools/orchestrator.ts status [--all]` 不再要求必填 `<batch-id>`：默认汇总所有未全部 `MERGED` 的活跃批次、后台 PID/心跳状态、`plan.md` 路径，以及当前 `BLOCKED_HUMAN`（附决策单路径）与 `READY_TO_MERGE`（附分支名）列表。
+- 用户可在常规 Agent 对话中口头委托 Agent 查卡点、用人话解读决策单，并在用户明确表态后代为执行 `decide` / `retry` / `abort`（协作规范 §6 同步补入红线：**未经用户明确说出选项，Agent 严禁擅自调用 `decide` 或 `abort`**）。
+
+### C.3 模型与推理强度（思考等级）全透传
+
+- `BatchDefaults` 与 `TaskSpec.override` 完整支持 `impl_model`、`impl_effort`、`accept_model`、`accept_effort`（`*_effort` 枚举：`low | medium | high | xhigh | max`）；`LocalRunner.buildAgentInvocation` 同时向 `agy` 与 `claude` 透传 `--model` 与 `--effort`。
+
+### C.4 精确分项耗时与 Native Token / USD 去重遥测
+
+- **耗时由编排器墙钟实测**：拆分为 `agentMs`（实施与验收 Agent 耗时）与 `testMs`（`PREFLIGHT`、`ACCEPTING` 主控门禁实测、`MERGE_GATE` 回归测试耗时），不轻信 CLI 自报 `duration_seconds`。
+- **Native Token / USD 精确去重**（根据 `D209` 实测确认的两端 `--resume` 差异）：
+  - `agy` 续接会话时 `usage.*` 为**同会话单调累计值** → 按 `sessionId` 保存快照，单步增量取差分，任务总计取各会话末值之和；
+  - `claude` 续接会话时 `usage.*` 为**单次增量**（直接累加），`total_cost_usd` 为**同会话累计值**（按 `sessionId` 取差分，总计取各会话末值之和）。
+
+### C.5 两段式 `plan.md`（前半给 Agent/工具看 + 附录给人看）
+
+- **第一部分（给 Agent 与工具用）**：保留精简的 `1. 任务总表`（`<!-- ORCH:BEGIN:tasks -->`，与 `tickets.ts` 同口径零偏差）、`2. 问题与待办索引`、`3. 人工决策记录`。
+- **附录（给人看的任务说明与实施过程）**：
+  - **附 1. 任务目标、背景与实施方案**：锚点外静态区，建批时用人话写清背景与方案并附详细文档链接，编排器永不覆盖；
+  - **附 2. 实施与验收过程（`<!-- ORCH:BEGIN:human_log -->`）**：`AgentReceipt` 新增可选 `human_note`（提示词要求 2～4 句人话总结），每完成一个步骤（含用户 `decide` / `retry`）自动追加一段人话纪实 + 执行信息（Agent 名、模型与推理强度、Agent 耗时、测试耗时、单步增量 Token/费用）+ 产出链接；
+  - **附 3. 最终结果与需你留意的事（`<!-- ORCH:BEGIN:human_summary -->`）**：预期内一句话结论、总耗时与总消耗账单、去噪后的预期外事项完整说明。
+
+### C.6 飞书通知重构与 `lark_md` 泛型保护
+
+- **新增模板 C（🔵 开工卡，`kind: "start"`）**：`PREPARE` 首次就绪时发送（做什么、模型/推理强度配置、`plan.md` 路径）。
+- **重构模板 B（🟢 完成卡）**：写明“做了什么”人话摘要；预期内测试一句话带过；附总耗时/测试耗时与 Token/费用；预期外情况去重提炼为短条目（无则省略整段，完整技术细节落入 `plan.md` 附 3）；合并提示精简为一行分支与 `plan.md` 路径。
+- **新增看门狗告警卡（🔴，`kind: "watchdog"`）**。
+- **修复 `lark_md` 吞泛型尖括号 Bug**：外发前通过 `sanitizeLarkMd` 保护 `<T>` / `<U: A | B>` / `<a.A>` 等尖括号内容并清理多余标点，同时保留 `stripCodeAndDiff` 与 `redactDeep` 隐私防线。
+
+### C.7 导出副本运行期缓存过滤
+
+- `syncBackAcceptance` 的目录遍历忽略 `.git`、`.jenny-cache`、`node_modules`、`__pycache__`、`.DS_Store`，消除 `node` 运行生成的 `compiler/.jenny-cache/node-compile/*` 被误报为“验收线越界改动”的噪声。
