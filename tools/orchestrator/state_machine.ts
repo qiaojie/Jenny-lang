@@ -24,7 +24,7 @@ import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDuratio
 import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import { CLAUDE_READONLY_TOOLS } from "./runner_local.ts";
 import {
-  DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
+  DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
@@ -1436,15 +1436,55 @@ function formatTaskStepLines(spec: BatchSpec, ts: TaskSpec, t: TaskRunState, now
   return L;
 }
 
+/**
+ * 轻量本地核对 READY_TO_MERGE 任务是否已合入基准（零网络、毫秒级）：
+ * 仅当批次当前没有存活中的后台进程时执行；一旦确认已合入 base_branch，自动清理 worktree / 本地 orch 分支 / 锁，
+ * 并将本地状态缓存收口为 MERGED，让用户合并推送后直接跑 status 即可看到最新终态。
+ */
+export function reconcileReadyToMerge(root: string, spec: BatchSpec, state: BatchState, nowIso: string): string[] {
+  const rt = readRuntime(root, spec.batch_id);
+  if (rt !== null && rt.status === "running" && pidAlive(rt.pid)) return [];
+  const reconciled: string[] = [];
+  for (const s of spec.tasks) {
+    const t = state.tasks[s.id];
+    if (t === undefined || t.state !== "READY_TO_MERGE") continue;
+    if (!isMergedIntoBase(root, t.id, spec.base_branch, s.handoff_path)) continue;
+    t.steps["merge"] = { at: nowIso, note: "已合入 " + spec.base_branch };
+    if (t.branch !== null && WORK_BRANCH_RE.test(t.branch)) {
+      if (t.worktreePath !== null && existsSync(t.worktreePath)) {
+        const rm = git(root, ["worktree", "remove", "--force", t.worktreePath]);
+        if (rm.code !== 0) {
+          try { rmSync(t.worktreePath, { recursive: true, force: true }); } catch { /* 忽略 */ }
+          git(root, ["worktree", "prune"]);
+        }
+      }
+      git(root, ["branch", "-D", t.branch]);
+    }
+    removeLock(root, t.id);
+    t.worktreePath = null;
+    t.history.push({ at: nowIso, from: "READY_TO_MERGE", to: "MERGED", note: "status 核对已合入 " + spec.base_branch + "，已自动清理 worktree 与锁" });
+    t.state = "MERGED";
+    t.updatedAt = nowIso;
+    reconciled.push(t.id);
+  }
+  if (reconciled.length > 0) {
+    new Store(root, spec.batch_id).save(state, nowIso);
+  }
+  return reconciled;
+}
+
 export function formatStatus(ctx: OrchContext): string {
-  const now = nowOf(ctx).getTime();
+  const nowDate = nowOf(ctx);
+  const now = nowDate.getTime();
+  const reconciled = reconcileReadyToMerge(ctx.root, ctx.spec, ctx.state, nowDate.toISOString());
   const rt = readRuntime(ctx.root, ctx.spec.batch_id);
   const allTasks = ctx.spec.tasks.map((s) => ctx.state.tasks[s.id]!);
   const L: string[] = [
     "批次 " + ctx.spec.batch_id + "（基准 " + ctx.baseRef + "，串行）",
     "运行态：" + formatRuntimeSummary(rt, now) + "  plan：" + livePlanPath(ctx.spec.batch_id, allTasks),
-    "",
   ];
+  if (reconciled.length > 0) L.push("（已自动收口合入并清理 worktree：" + reconciled.join("、") + " → MERGED）");
+  L.push("");
   for (const s of ctx.spec.tasks) {
     const t = ctx.state.tasks[s.id]!;
     L.push(formatTaskStatusLine(t, now));
@@ -1455,7 +1495,9 @@ export function formatStatus(ctx: OrchContext): string {
 
 /** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，默认过滤全 MERGED / ABORTED 终态批次 */
 export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () => Date }): string {
-  const nowMs = (o.now ?? ((): Date => new Date()))().getTime();
+  const nowDate = (o.now ?? ((): Date => new Date()))();
+  const nowMs = nowDate.getTime();
+  const nowIso = nowDate.toISOString();
   const batchesDir = join(o.root, "docs", "orchestrator", "batches");
   const rtMap = new Map(listRuntimes(o.root).map((r) => [r.batch_id, r] as const));
   const batchIds = existsSync(batchesDir)
@@ -1464,6 +1506,7 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
   const L: string[] = [];
   const blockedList: string[] = [];
   const readyList: string[] = [];
+  const autoReconciled: string[] = [];
   let shown = 0;
   let skippedDone = 0;
 
@@ -1473,6 +1516,7 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
     const spec = loaded.spec;
     const store = new Store(o.root, bid);
     const st = store.load();
+    if (st !== null) autoReconciled.push(...reconcileReadyToMerge(o.root, spec, st, nowIso));
     const tasks = spec.tasks.map((ts) => st?.tasks[ts.id] ?? newTaskState(ts.id, new Date(nowMs).toISOString()));
     const allFinished = tasks.length > 0 && tasks.every((t) => t.state === "MERGED" || t.state === "ABORTED");
     if (allFinished && o.all !== true) { skippedDone++; continue; }
@@ -1492,6 +1536,9 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
     L.push("");
   }
 
+  if (autoReconciled.length > 0) {
+    L.unshift("（已自动收口合入并清理 worktree：" + autoReconciled.join("、") + " → MERGED）", "");
+  }
   if (shown === 0) {
     L.push(skippedDone > 0 ? "当前没有活跃批次（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");
   } else if (skippedDone > 0) {

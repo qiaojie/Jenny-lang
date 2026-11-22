@@ -1129,6 +1129,59 @@ async function case11(): Promise<void> {
     wtTxt);
 }
 
+// ---------------------------------------------------------------------------
+// 12. status 自动收口已合入的 READY_TO_MERGE 任务（清理 worktree / 分支 / 锁 → MERGED）
+// ---------------------------------------------------------------------------
+
+function case12(): void {
+  console.log("\n[12] status 自动核对并收口已合入基准的 READY_TO_MERGE 任务");
+  const repo = join(tmp, "c12_repo");
+  const bare = join(tmp, "c12_origin.git");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, "docs/handoff/T-20261122-am.md", "# T-20261122-am：自动收口测试\n");
+  put(repo, "docs/orchestrator/batches/B-20261122-am/batch.json", JSON.stringify({
+    batch_id: "B-20261122-am", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261122-am", title: "自动收口测试", handoff_path: "docs/handoff/T-20261122-am.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261122-am/plan.md", "# B-20261122-am\n");
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  const wt = join(tmp, "c12_wt");
+  G(repo, ["worktree", "add", "-q", "-b", "orch/T-20261122-am", wt, "origin/develop"]);
+  put(wt, "compiler/src/done.ts", "export const done = 1;\n");
+  commitIn(wt, "agy-code", "T-20261122-am", "feat: done");
+  put(repo, ".orchestrator/locks/T-20261122-am.lock", JSON.stringify({ task: "T-20261122-am", pid: 999999, ts: "2026-11-22T10:00:00.000Z", batch: "B-20261122-am", branch: "orch/T-20261122-am" }));
+  const ts = { ...newTaskState("T-20261122-am", "2026-11-22T10:00:00.000Z"), state: "READY_TO_MERGE" as const, branch: "orch/T-20261122-am", worktreePath: wt };
+  put(repo, ".orchestrator/state/B-20261122-am.json", JSON.stringify({ schema_version: 1, batch_id: "B-20261122-am", updated_at: "2026-11-22T10:00:00.000Z", tasks: { "T-20261122-am": ts } }, null, 2));
+
+  // 合入前：status 保持 READY_TO_MERGE 且不碰 worktree
+  const beforeOut = formatGlobalStatus({ root: repo, all: false });
+  expect("合入前 status 保持 READY_TO_MERGE，worktree 仍在",
+    beforeOut.includes("READY_TO_MERGE") && existsSync(wt),
+    beforeOut);
+
+  // 合入并推送到 origin/develop 后：仅运行 status 即可自动收口为 MERGED 并清理 worktree / 锁
+  G(repo, ["merge", "-q", "--no-ff", "orch/T-20261122-am", "-m", "Merge orch/T-20261122-am"]);
+  G(repo, ["push", "-q", "origin", "develop"]);
+  const afterOut = formatGlobalStatus({ root: repo, all: false });
+  const saved = JSON.parse(get(repo, ".orchestrator/state/B-20261122-am.json")) as { tasks: Record<string, { state: string; worktreePath: string | null }> };
+  expect("合入并推送后执行 status 自动收口为 MERGED、清理 worktree 与锁并持久化状态",
+    afterOut.includes("已自动收口合入") &&
+    afterOut.includes("当前没有活跃批次") &&
+    saved.tasks["T-20261122-am"]!.state === "MERGED" &&
+    saved.tasks["T-20261122-am"]!.worktreePath === null &&
+    !existsSync(wt) &&
+    !existsSync(join(repo, ".orchestrator/locks/T-20261122-am.lock")),
+    JSON.stringify({ afterOut, saved: saved.tasks["T-20261122-am"], wtExists: existsSync(wt) }));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -1142,6 +1195,7 @@ async function main(): Promise<void> {
   await case9();
   await case10();
   await case11();
+  case12();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;
