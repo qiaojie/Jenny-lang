@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209-v11 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑） | — | agy-code → claude-acceptance | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261122-d209-v11 | [交接单](../../../handoff/T-20261122-d209-v11.md) · [流水](runs/T-20261122-d209-v11.md) |
+| T-20261122-d209-v11 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑） | — | agy-code → claude-acceptance | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261122-d209-v11 | [交接单](../../../handoff/T-20261122-d209-v11.md) · [流水](runs/T-20261122-d209-v11.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261122-d209-v11 | 范围变更：返工排查确认种子 20280003 的 R5b 失败源于 origin/develop 既有的 compiler/too | 待拍板 | — | [decisions/T-20261122-d209-v11_Q1.md](decisions/T-20261122-d209-v11_Q1.md) |
+| Q01 | T-20261122-d209-v11 | 范围变更：返工排查确认种子 20280003 的 R5b 失败源于 origin/develop 既有的 compiler/too | 已拍板 | 选 A：用户授权扩大范围，顺手根本修复 compiler/tools/fuzz.ts:408 的 R5b 守卫后继续验收 | [decisions/T-20261122-d209-v11_Q1.md](decisions/T-20261122-d209-v11_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -86,6 +86,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d209-v11。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m21s
 - **相关产出**：提交 `aeaf3eea`
+
+#### 步骤 5：人工决策 Q1（选 A）（2026-11-22 04:18:54 UTC）
+
+- **做了什么**：用户拍板选择 A（resume）：用户授权扩大范围，顺手根本修复 compiler/tools/fuzz.ts:408 的 R5b 守卫后继续验收。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-d209-v11/decisions/T-20261122-d209-v11_Q1.md](decisions/T-20261122-d209-v11_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -93,7 +99,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d209-v11 · 消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑）
 
-- **结论**：当前等待你拍板（范围变更：返工排查确认种子 20280003 的 R5b 失败源于 origin/develop 既有的 compiler/too）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 30m9s（Agent 25m9s + 测试 5m）
 - **累计 Token 与费用**：agy 422.2k · claude 1.42M ($1.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d209-v11.md) · [交接单](../../../handoff/T-20261122-d209-v11.md) · [详细流水](runs/T-20261122-d209-v11.md)
