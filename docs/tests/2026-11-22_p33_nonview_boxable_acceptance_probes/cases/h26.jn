@@ -1,0 +1,1 @@
+struct S { d: heap dyn Boxable }

@@ -1,0 +1,5 @@
+struct Box<T: Boxable> { v: heap T }
+fn bad(s: str) -> i64 {
+  val b: Box<str> = Box { v: new heap s }
+  return 0
+}

@@ -1,0 +1,5 @@
+module case.a
+pub fn mk<T: NonView>(own x: T) -> i64 {
+  val h: heap T = new heap own x
+  return 0
+}

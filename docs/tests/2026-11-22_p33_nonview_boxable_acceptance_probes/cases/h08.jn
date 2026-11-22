@@ -1,0 +1,1 @@
+fn bad<T: NonView>(own x: T) -> heap T { return new heap own x }

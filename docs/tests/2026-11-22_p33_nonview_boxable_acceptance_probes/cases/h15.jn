@@ -1,0 +1,10 @@
+fn mk<T: i64 | u8>(own x: T) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return v
+}
+fn good() -> i64 {
+  val v: Vec<i64> = mk(5)
+  assert(v.len() == 1)
+  return v.len().as<i64>()
+}

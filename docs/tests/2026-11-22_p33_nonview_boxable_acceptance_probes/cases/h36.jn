@@ -1,0 +1,4 @@
+fn f<T>(own x: T) -> isize {
+  var v = Vec.new<T>()
+  return 0
+}

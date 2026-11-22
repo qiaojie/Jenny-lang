@@ -1,0 +1,2 @@
+trait Rep: Boxable { fn t(self) -> i64 }
+impl Rep for i64? { fn t(self) -> i64 { return 1 } }

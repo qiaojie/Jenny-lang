@@ -1,0 +1,9 @@
+module case.a
+pub trait Rep: NonView {
+  fn v(self) -> i64
+}
+pub fn mk<T: Rep>(own x: T) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return v
+}

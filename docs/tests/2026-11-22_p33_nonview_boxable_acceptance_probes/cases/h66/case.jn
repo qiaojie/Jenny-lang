@@ -1,0 +1,4 @@
+module case
+import pa
+import pb
+fn bad<T: pb.Tag>(own x: T) -> heap T { return new heap own x }

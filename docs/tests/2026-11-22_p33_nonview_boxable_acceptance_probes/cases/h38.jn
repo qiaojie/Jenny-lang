@@ -1,0 +1,12 @@
+trait Rep: NonView { fn t(self) -> i64 }
+struct W<T> { x: T }
+impl<T: NonView> Rep for W<T> { fn t(self) -> i64 { return 1 } }
+fn put<U: Rep>(own u: U) -> isize {
+  var v: Vec<U> = Vec.new()
+  v.push(own u)
+  return v.len()
+}
+fn good() -> i64 {
+  assert(put(W { x: 3 }) == 1)
+  return 1
+}

@@ -1,0 +1,5 @@
+fn boxed<T: Boxable>(own x: T) -> heap T { return new heap own x }
+fn bad(s: str) -> i64 {
+  val h = boxed(s)
+  return 0
+}

@@ -1,0 +1,4 @@
+fn leak<T>(own x: T) -> i64 {
+  val h = new heap own x
+  return 0
+}

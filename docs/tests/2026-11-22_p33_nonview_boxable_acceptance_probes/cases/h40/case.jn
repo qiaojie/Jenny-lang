@@ -1,0 +1,12 @@
+module case
+import pa
+import pa.{Tag}
+type Rp = Tag
+struct It { n: i64 }
+impl Tag for It { fn id(self) -> i64 { return self.n } }
+fn bx<T: Rp>(own x: T) -> heap T { return new heap own x }
+fn good() -> i64 {
+  val h: heap It = bx(It { n: 3 })
+  assert((*h).id() == 3)
+  return (*h).id()
+}

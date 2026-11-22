@@ -1,0 +1,4 @@
+module case
+import pa
+import pa.{HB}
+fn bad<U>(b: HB<U>) -> i64 { return 0 }

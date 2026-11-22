@@ -1,0 +1,3 @@
+type HB<T> = heap T
+type HB2<T> = HB<T>
+fn bad<U>(b: HB2<U>) -> i64 { return 0 }

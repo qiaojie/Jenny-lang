@@ -1,0 +1,5 @@
+module case.a
+pub struct W<T> { pub x: T }
+impl<T> W<T> {
+  pub fn boxit(own self) -> heap T { return new heap own self.x }
+}

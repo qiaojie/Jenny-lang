@@ -1,0 +1,3 @@
+module case
+import case.a
+fn good() -> i64 { return a.mk(1) }

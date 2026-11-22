@@ -128,3 +128,18 @@
   - `patch_census`：`S=51(0), F=22(0), T=6(0), R=270(-1), W=103(0), K=36(0), G=9(0)`。
 - **未做 / 边界：** `D127`、`D232` 显式保留在层 2；未放开 `shared`/`arena`/`gc` 门禁；用户超 trait 仅放行 `NonView`/`Boxable`；未做 Q6 签名良构蕴含约束。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261122-p33-nonview-boxable.md`](../log/tasks/T-20261122-p33-nonview-boxable.md)。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** claude-acceptance（`opus-high`），2026-11-22；验收对象 `96d3312e`
+- **报告：** [`docs/tests/2026-11-22_p33_nonview_boxable_acceptance.md`](../tests/2026-11-22_p33_nonview_boxable_acceptance.md)；探针 [`2026-11-22_p33_nonview_boxable_acceptance_probes/`](../tests/2026-11-22_p33_nonview_boxable_acceptance_probes/results.txt)
+- **门禁（主控实测）：** `regress --full` 40 / 40；`--catalog` 一致；`patch_census` `R 270（-1）`，其余列不变；`impact_scan` 预测外变化 0；新种子 fuzz `20280007` 健全性缺陷 0 / 0。
+- **留出探针：** 五维共 63 个，应拒的全部拒绝，应过的全部通过（11 个 `jrt` 正例断言值）；健全性缺陷 0。
+- **撤回变异：** 验收线另行设计 6 刀（`boxableType` 可空分支、`checkTraitImpl` 标记超 trait、Q5 `dyn` 拦截、类型集逐候选、`param_unknown`、`Self` 收紧），在门禁层全部变红。
+- **修法性质：** 根本解决（与实施方自报一致）；台账 `D125` / `D128` / `D231` / `G-32` 只追加，核对通过。
+- **非阻断提示（建议合入闭环时登记）：**
+  1. 嵌套泛型别名 `HB2<str>`（`type HB2<T> = HB<T>`）报 `E0203`，规范写的是 `E0305`；程序照样被拒。
+  2. `gen.ts` `coerce()` 的顺带修复只写在任务日志里，台账没有单独记录。
+  3. `E0515-N44` 一个文件放 8 个子场景，`b8`（`UniqueMove` 拒无约束 `W<T>`）回退时语料不会变红，只靠谓词单测锁住；建议拆分。
+  4. `bounds.ts` Q2-A 分支手写容器名单，建议复用 `GENERIC_NOMINAL_BUILTINS`。

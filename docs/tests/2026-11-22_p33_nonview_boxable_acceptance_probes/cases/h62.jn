@@ -1,0 +1,1 @@
+fn bad<Boxable>(own x: Boxable) -> heap Boxable { return new heap own x }

@@ -1,0 +1,2 @@
+struct NonView { n: i64 }
+fn f(x: NonView) -> i64 { return x.n }

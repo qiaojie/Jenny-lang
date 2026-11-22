@@ -1,0 +1,3 @@
+struct V { s: str }
+fn need<T: NonView>(x: T) -> i64 { return 0 }
+fn bad1(s: str) -> i64 { return need<V>(V { s: s }) }

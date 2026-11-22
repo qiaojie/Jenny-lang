@@ -1,0 +1,4 @@
+module case
+import pa
+trait Tag { fn id(self) -> i64 }
+fn bad<T: Tag>(own x: T) -> Vec<T> { return Vec.new() }

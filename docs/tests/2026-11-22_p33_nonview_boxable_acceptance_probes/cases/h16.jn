@@ -1,0 +1,1 @@
+enum E<T> { A(heap T), B }

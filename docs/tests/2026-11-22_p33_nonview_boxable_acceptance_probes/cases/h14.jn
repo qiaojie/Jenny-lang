@@ -1,0 +1,1 @@
+fn bad<T: i64 | str>(own x: T) -> Vec<T> { return Vec.new() }

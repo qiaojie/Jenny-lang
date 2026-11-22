@@ -1,0 +1,6 @@
+struct Box<T: Boxable> { v: heap T }
+fn mk<T: Boxable>(own x: T) -> Box<T> { return Box { v: new heap own x } }
+fn leak() -> Box<str> {
+  val s: String = String.from_str("hi")
+  return mk(s.as_str())
+}

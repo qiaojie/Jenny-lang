@@ -1,0 +1,2 @@
+fn need<T: NonView>(own x: T) -> i64 { return 0 }
+fn bad2(s: str) -> i64 { return need([s, s]) }

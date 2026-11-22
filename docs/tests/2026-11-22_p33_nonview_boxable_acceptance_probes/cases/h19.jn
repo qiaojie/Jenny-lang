@@ -1,0 +1,11 @@
+trait Rep: Boxable {
+  fn v(self) -> i64
+  fn boxme(own self) -> heap Self { return new heap own self }
+}
+struct It { n: i64 }
+impl Rep for It { fn v(self) -> i64 { return self.n } }
+fn good() -> i64 {
+  val h: heap It = It { n: 7 }.boxme()
+  assert((*h).n == 7)
+  return (*h).n
+}

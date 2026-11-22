@@ -1,0 +1,8 @@
+```jenny_decl
+module case.a
+
+pub trait Rep: NonView {
+  fn v(self) -> i64
+}
+pub fn mk<T: Rep>(own x: T) -> Vec<T>
+```

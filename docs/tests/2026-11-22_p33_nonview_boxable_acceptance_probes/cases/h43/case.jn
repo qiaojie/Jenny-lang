@@ -1,0 +1,13 @@
+module case
+import pa
+import pa.{Key}
+fn mk<T: Key>(own x: T) -> Vec<T> {
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return v
+}
+fn good() -> i64 {
+  val v: Vec<i64> = mk(2)
+  assert(v.len() == 1)
+  return 1
+}

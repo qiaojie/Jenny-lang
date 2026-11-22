@@ -1,0 +1,2 @@
+type V<T> = Vec<T>
+struct Bag<U> { items: V<U> }

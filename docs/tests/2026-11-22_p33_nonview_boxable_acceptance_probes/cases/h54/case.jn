@@ -1,0 +1,3 @@
+module case
+import pa
+fn bad<T: pa.Key>(own x: T) -> heap T { return new heap own x }

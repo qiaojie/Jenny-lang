@@ -1,0 +1,8 @@
+```jenny_decl
+module case.a
+
+pub struct W<T> { pub x: T }
+impl<T> W<T> {
+  pub fn boxit(own self) -> heap T
+}
+```

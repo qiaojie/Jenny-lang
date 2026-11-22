@@ -1,0 +1,5 @@
+```jenny_decl
+module case.a
+
+pub struct Box<T: Boxable> { pub v: heap T }
+```

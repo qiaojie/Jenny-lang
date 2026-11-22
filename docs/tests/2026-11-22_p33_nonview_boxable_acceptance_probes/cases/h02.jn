@@ -1,0 +1,7 @@
+struct Box<T: Boxable> { v: heap T }
+fn mk<T: Boxable>(own x: T) -> Box<T> { return Box { v: new heap own x } }
+fn good() -> i64 {
+  val b: Box<i64> = mk(41)
+  assert(*b.v == 41)
+  return *b.v + 1
+}

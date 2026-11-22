@@ -1,0 +1,3 @@
+struct V { s: str }
+fn need<T: Send>(x: T) -> i64 { return 0 }
+fn bad(s: str) -> i64 { return need(V { s: s }) }
