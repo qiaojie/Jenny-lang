@@ -62,6 +62,33 @@ function h01(): void {
   ok("H01 <at id=all> 保留", sanitizeLarkMd("<at id=all></at>").includes("<at id=all>") );
 }
 
+function h01b(): void {
+  console.log("\n[H01b] sanitizeLarkMd 随机模糊（返工复核追加）：不抛、终止、只增反引号不丢字、幂等");
+  const alpha = ["<", ">", "`", "A", "b", ".", ":", "|", " ", "\n", "(", ")", "T", ",", "-", "=", "*"];
+  let seed = 20261122;
+  const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  let bad = "";
+  let throwsN = 0;
+  const t0 = Date.now();
+  for (let k = 0; k < 4000 && bad === ""; k++) {
+    let s = "";
+    const len = 1 + rnd(24);
+    for (let i = 0; i < len; i++) s += alpha[rnd(alpha.length)];
+    try {
+      const o1 = sanitizeLarkMd(s);
+      const noTicks = (x: string): string => x.replace(/`/g, "");
+      // 只允许新增反引号：去掉反引号后与原文（同样去反引号）一致
+      if (noTicks(o1) !== noTicks(s)) bad = "丢字/改字：" + JSON.stringify(s) + " → " + JSON.stringify(o1);
+      else if (sanitizeLarkMd(o1) !== o1 && (s.match(/`/g) ?? []).length % 2 === 0) bad = "非幂等：" + JSON.stringify(s) + " → " + JSON.stringify(o1) + " → " + JSON.stringify(sanitizeLarkMd(o1));
+    } catch (e) { throwsN++; bad = "抛错：" + JSON.stringify(s) + " " + String(e); }
+  }
+  ok("H01b 4000 条随机串 < 5s 完成且无抛错 / 丢字 / 非幂等（" + (Date.now() - t0) + "ms）", bad === "" && Date.now() - t0 < 5000, bad || ("throws=" + throwsN));
+  const long = "<".repeat(20000) + "T" + ">".repeat(20000);
+  const t1 = Date.now();
+  sanitizeLarkMd(long);
+  ok("H01b 2 万层嵌套病态输入 < 3s（无二次方爆炸）", Date.now() - t1 < 3000, String(Date.now() - t1) + "ms");
+}
+
 function h02(): void {
   console.log("\n[H02] 完成卡：预期外含嵌套泛型 / 超长 / 去重 / 空");
   const c = renderDoneCard({
@@ -345,6 +372,37 @@ function h08b(): void {
   ok("H08b[Agent 文本含 BEGIN 锚点串] 4 轮同步长度稳定", inj2.every((x) => x === inj2[0]), JSON.stringify(inj2));
 }
 
+function h08c(): void {
+  console.log("\n[H08c] 返工复核追加：Agent 自由文本经由 issues / decisions 索引进入其他锚点区块");
+  const root = join(tmp, "plan_repo3");
+  mkdirSync(root, { recursive: true });
+  G(root, ["init", "-q", "-b", "develop"]);
+  put(root, "docs/handoff/T-20261122-pl.md", "# h\n");
+  G(root, ["add", "-A"]);
+  G(root, ["commit", "-q", "-m", "i"]);
+  const spec = validateBatchSpec({
+    batch_id: "B-20261122-pl", base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 1, max_auto_rework: 1, impl_timeout_sec: 5, accept_timeout_sec: 5 },
+    tasks: [{ id: "T-20261122-pl", title: "t", handoff_path: "docs/handoff/T-20261122-pl.md", step0_required: false, depends_on: [] }],
+  }).spec!;
+  const st = { schema_version: 1, batch_id: "B-20261122-pl", updated_at: "x", tasks: { "T-20261122-pl": newTaskState("T-20261122-pl", "2026-11-22T00:00:00Z") } } as unknown as BatchState;
+  const p = join(root, "docs/orchestrator/batches/B-20261122-pl/plan.md");
+  const t = st.tasks["T-20261122-pl"]!;
+  const sizes = (): number[] => {
+    rmSync(p, { force: true });
+    const s: number[] = [];
+    for (let i = 0; i < 4; i++) { syncPlan({ root, spec, state: st, baseRef: "develop", current: "T-20261122-pl" }); s.push(readFileSync(p, "utf8").length); }
+    return s;
+  };
+  t.issues.push({ at: "2026-11-22T01:00:00Z", stage: "ACCEPTING", kind: "验收返工", text: "验收线退回：见 <!-- ORCH:END:issues_index --> 之后" } as never);
+  let s = sizes();
+  ok("H08c[issues 索引含 END:issues_index] 4 轮同步长度稳定", s.every((x) => x === s[0]), JSON.stringify(s));
+  t.issues.length = 0;
+  t.decisionLog.push({ question: 1, gate_type: "SPEC_RULING", title: "见 <!-- ORCH:END:decisions_index --> 之后", file: "x", status: "待拍板" } as never);
+  s = sizes();
+  ok("H08c[决策标题含 END:decisions_index] 4 轮同步长度稳定", s.every((x) => x === s[0]), JSON.stringify(s));
+}
+
 // ---------------------------------------------------------------------------
 // H09 模型/推理强度
 // ---------------------------------------------------------------------------
@@ -395,7 +453,7 @@ function h10(): void {
 
 async function main(): Promise<void> {
   try {
-    h01(); h02(); await h04(); await h05(); h06(); h06b(); h07(); h08(); h08b(); h09(); h10();
+    h01(); h01b(); h02(); await h04(); await h05(); h06(); h06b(); h07(); h08(); h08b(); h08c(); h09(); h10();
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

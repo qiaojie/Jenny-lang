@@ -217,3 +217,15 @@
 - **没做 / 遗留：** 无（无需更新 R15 台账）。
 - **下一步：** 交给 `claude-acceptance` 独立返工复核。
 - **任务日志：** [`docs/log/tasks/T-20261122-orchestrator-v1-1.md`](../log/tasks/T-20261122-orchestrator-v1-1.md)
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-22（第 1 轮返工复核）
+- **验收对象：** 提交 `efa437f8`（相对 merge-base `81876c1a`，21 个文件）的无 `.git` 导出副本
+- **实测：** 主控 `regress --full` 40/40、`--catalog` 一致；验收线实测 `orchestrator_v1_1_test.ts` 50/50；留出探针 71 条全过（含本轮新增嵌套泛型随机模糊与 issues / 决策索引锚点注入）；撤回变异 16 刀，14 刀单刀精准变红，M11 与 M12 系单刀仍绿是因为 `neutralizeAnchors` 与 `upsertAnchor` 整行定位两层防线冗余，两层同时撤回（M16）单测红 2 条、探针红 5 条；健全性缺陷 0。
+- **首轮必改项：** 锚点注入、嵌套泛型、NaN 心跳、开工卡续跑漏测（M6 现已变红）全部修复，建议项“后台拉起前校验批次与决策”也已修；修法性质均判根本。
+- **留存观察（不阻塞）：** 前台 `--fg` 不查同批存活 PID；拉起与写运行态之间有极短竞态；`crashed` / `dead_pid` 记录让 `watch` 持续返回 2 直到批次再次运行；`daemon.log` 里 Node 原生异常堆栈未经 redact。
+- **详情：** [`docs/tests/2026-11-22_orchestrator_v1_1_acceptance_rework.md`](../tests/2026-11-22_orchestrator_v1_1_acceptance_rework.md)
