@@ -1,6 +1,6 @@
 # `P-33`：内建存储约束标记特征 `Owned` 与 `Boxable`（视图与引用构造器内层定义处检查方案）
 
-> **状态**：**已拍板并落地**：2026-11-22 用户“全部按推荐”拍板（见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`）；实施单 [`T-20261122-p33-nonview-boxable`](../../../handoff/T-20261122-p33-nonview-boxable.md) 同日独立验收通过（[报告](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md)），合入 `develop`（`7edb4a47`），`D125`、`D128`、`D231`、`G-32` 已关闭，`D127`、`D232` 继续开放。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E → 拍板见附录 F。 **增补 §9（`ArenaStorable` 标记特征）：`v1` 经附录 G 独立评审须修订，`v2` 已按附录 H 修订完成，待评审人定点复核与用户拍板，拍板后随 `S2.3-1` 落地。**
+> **状态**：**已拍板并落地**：2026-11-22 用户“全部按推荐”拍板（见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`）；实施单 [`T-20261122-p33-nonview-boxable`](../../../handoff/T-20261122-p33-nonview-boxable.md) 同日独立验收通过（[报告](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md)），合入 `develop`（`7edb4a47`），`D125`、`D128`、`D231`、`G-32` 已关闭，`D127`、`D232` 继续开放。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E → 拍板见附录 F。 **增补 §9（`ArenaStorable` 标记特征）：已拍板（2026-11-23，`v2` 定点复核通过、用户对 A1～A5 全部按推荐拍板，见[附录 I](#附录-i9-v2-定点复核通过与拍板结论2026-11-23)；历史：`v1` 评审见附录 G → `v2` 对账见附录 H），待随 `S2.3-1` 同批落地。**
 > **提案编号**：`P-33`（A 级语言变更，按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 走完整流程）
 > **作者**：`agy-code`（2026-11-22 `/grill-me` 批前对齐后起草，同日按附录 A 修订至 `v2`、按附录 C / C.6 修订至 `v3`）
 > **实测基线**：`develop` = `16ab9c22` / `a6591e58`；14 个起草探针存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，25 个评审与复核补充探针（`r01`–`r12`、`v01`–`v04`、`w01`–`w10`）存档于 [`docs/tests/2026-11-22_p33_review_probes/`](../../../tests/2026-11-22_p33_review_probes/results.txt)
@@ -327,9 +327,9 @@ pub trait Boxable: Owned {}
 
 ---
 
-## 9. 增补：`ArenaStorable` 标记特征（v2，2026-11-23 按附录 G 修订，待定点复核与用户拍板）
+## 9. 增补：`ArenaStorable` 标记特征（v2，2026-11-23 已拍板，待随 `S2.3-1` 落地）
 
-> **状态：** `v1`（`99fe73f1`）经独立评审（附录 G，`agy-code`）须修订；`v2` 已逐项处理附录 G 的 2 Blocker / 3 Major / 3 Minor（对账表见附录 H），待评审人定点复核、用户拍板。本节是对 §1～§8（已拍板、已落地）的增补，不改动已拍板内容；拍板后随 `S2.3-1`（Arena 静态检查）同批落地。
+> **状态：** **已拍板（2026-11-23，见[附录 I](#附录-i9-v2-定点复核通过与拍板结论2026-11-23)）**：`v1`（`99fe73f1`）经独立评审（附录 G，`agy-code`）须修订 → `v2`（`bfd29c3c`）逐项处理（对账表见附录 H）→ 经 `agy-code` 定点复核通过 → 用户对 §9.8 A1～A5 拍板“全部按推荐”。本节是对 §1～§8（已拍板、已落地）的增补，不改动已拍板内容；随 `S2.3-1`（Arena 静态检查）同批落地（规范、真值源与编译器同批切换，不动 `S2.3-0` 交接单）。
 > **作者：** `claude-acceptance`（2026-11-23，用户要求“在 P-33 里加一节”）。
 > **实测基线：** `develop` = `3028aa88`。
 > **前提：** 本节以 [P-07 §3.3](./compile_time_spin_and_syntax_tail_proposal.md)（2026-11-23 附录 J 确认整节合入，随 `S2.3-0` 先于 `S2.3-1` 进入规范卷）为准，尤其是 §3.3.3“裁撤冻结 `Vec`、非平凡对象”。
@@ -350,7 +350,7 @@ pub trait Boxable: Owned {}
 pub trait ArenaStorable: TrivialCopy {}
 ```
 
-- **超 trait 取 `TrivialCopy`（附录 G B2）：** P-07 §3.3.3 规定裁撤冻结 `Vec` 后 $	ext{ArenaStorable}(T) Longrightarrow 	ext{TrivialCopy}(T) land lnot	ext{IsView}(T)$。`marker.jni` 已有 `TrivialCopy: NonView`，所以声明 `ArenaStorable: TrivialCopy`，经 `bound_alias.ts` 的内建超 trait 闭包同时得到 `TrivialCopy` 与 `NonView`。这样泛型体里对 `T: ArenaStorable` 的值按位复制（`alloc_slice_fill(n, x)`、`s[i]` 读取、`new arena(a)` 分配）不会被 next/01 §4.1 K1 的保守假设（`UniqueMove ∧ NeedsDrop`）误报 `E0211`；`paramAnswer` 中依赖 `TrivialCopy` 的 `needsDrop`、`mayContainStrongGc`、`treeOnly` 也随之答“否”。反方向不成立：`raw U`、`void`、`never` 是 `TrivialCopy` 但不满足 `ArenaStorable`。
+- **超 trait 取 `TrivialCopy`（附录 G B2）：** P-07 §3.3.3 规定裁撤冻结 `Vec` 后 `ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`。`marker.jni` 已有 `TrivialCopy: NonView`，所以声明 `ArenaStorable: TrivialCopy`，经 `bound_alias.ts` 的内建超 trait 闭包同时得到 `TrivialCopy` 与 `NonView`。这样泛型体里对 `T: ArenaStorable` 的值按位复制（`alloc_slice_fill(n, x)`、`s[i]` 读取、`new arena(a)` 分配）不会被 next/01 §4.1 K1 的保守假设（`UniqueMove ∧ NeedsDrop`）误报 `E0211`；`paramAnswer` 中依赖 `TrivialCopy` 的 `needsDrop`、`mayContainStrongGc`、`treeOnly` 也随之答“否”。反方向不成立：`raw U`、`void`、`never` 是 `TrivialCopy` 但不满足 `ArenaStorable`。
 - **判定（附录 G B1，对齐 P-07 §3.3.3）：** 直接复用 `predicates.ts` 的 `arenaStorable` 结构归纳，不建平行判定。
   - **基例：** 标量、`literal`、`arena U`、`arena str`、`arena []U`、`arena(mut) []U`、弱柄 `handle U`、`gc(weak) U`、内建具名错误；
   - **按成员递归：** struct / enum / 元组 / 定长数组 / `T?` / `T ! E` / `Range<T>` / `RangeInclusive<T>` / `SlotPut<T>`，当且仅当全部成员满足；
@@ -860,3 +860,24 @@ pub trait ArenaStorable: TrivialCopy {}
 | Minor 2 ABI / 字典无影响 | 接受 | 9.2 末条 |
 | Minor 3 L0 推演展开与 `T?` 边界 | 接受。展开为七条路径（新增 `arena []T` 元素路径），写明 `T?` 代入 `arena U` / 弱柄归层 2 | 9.5 |
 | G.4 对 A1～A5 的意见 | 与评审建议一致，均推荐 A | 9.8 |
+
+---
+
+## 附录 I：§9 `v2` 定点复核通过与拍板结论（2026-11-23）
+
+### I.1 定点复核（`agy-code`，2026-11-23）
+
+- **复核对象**：§9 `v2`（提交 `bfd29c3c`）及附录 H 对账表。
+- **核对结论**：**核对通过（PASS）**。附录 G 的全部 2 Blocker（B1 裁撤冻结 `Vec` 并补 `arena []U` / `arena(mut) []U` 基例、B2 `ArenaStorable: TrivialCopy`）、3 Major（M1 四项细则、M2 正反例弱柄分拆与具名 `struct Pair`、M3 全量触点补齐）与 3 Minor 均已闭环；附录 G 原文未改动，`docs_audit.ts` 失效链接 `0` 个。仅修正 §9.2 公式排版转义字符一处（不涉语义）。
+
+### I.2 用户拍板结论（2026-11-23）
+
+**2026-11-23，用户拍板：“全部按推荐”。** §9.8 A1～A5 全部采纳推荐项 **A**：
+
+| # | 事项 | 拍板 |
+| :-: | :--- | :--- |
+| **A1** | 将 `ArenaStorable` 做成内建自动标记特征取代泛型两阶段检查 | **A**：在 `marker.jni` 新增 `pub trait ArenaStorable: TrivialCopy {}`（经传递闭包同时蕴含 `TrivialCopy` 与 `NonView`），泛型定义处按签名闭环检查，移出两阶段名单并同步收窄台账 `D127` |
+| **A2** | `arena T` 的内层要求 | **A**：`Boxable + ArenaStorable` 分别检查，同一位置双缺时合并报一条 `E0515`（提示补 `<T: Boxable + ArenaStorable>`，可用约束别名）；`arena []T` 豁免 `Boxable` 仅查元素 `ArenaStorable` |
+| **A3** | 诊断码口径 | **A**：泛型缺约束与泛型实参不满足报 `E0515`；具体类型（含 `BumpArena` 泛型方法的具体实参）维持 `E0327`，按 §9.3 四条口径执行去重、`E0304` 优先与泛型别名展开报码 |
+| **A4** | `P-33 Q7-B′` 用户 trait 超 trait 白名单是否加入 `ArenaStorable` | **A**：加入白名单（`USER_ALLOWED_SUPERTRAIT_MARKERS` 扩为 `NonView` / `Boxable` / `ArenaStorable`），允许 `trait Node: ArenaStorable` |
+| **A5** | 实施时机 | **A**：规范卷、真值源、生成物、解析器/检查器与语料整体随 `S2.3-1` 同批切换；保持 [`T-20261122-s2-3-0-arena-spec`](../../../handoff/T-20261122-s2-3-0-arena-spec.md) 交接单不动 |
