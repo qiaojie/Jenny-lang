@@ -96,3 +96,15 @@
 
 1. 全部改动提交到 `orch/T-20261122-p33-nonview-boxable`（主题带 `[agy-code]` 前缀，结尾 `Agent: agy-code`、`Task: T-20261122-p33-nonview-boxable` 两行与 `Co-Authored-By` 连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-22）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 1. “哪些约束排除视图”只留一处判定：`predicates.ts` 的 `paramAnswer("isView")` 和 `ownership_checker.ts` 的 `viewParams` 不要各手写一份 6 个标记名的清单，改为都调用 `predicates.ts` 导出的同一个辅助函数，判据是“约束闭包含 `NonView`”（`Send` / `Sync` / `SharedValue` / `TrivialCopy` / `Boxable` 声明 `: NonView` 后，经 `bound_alias.ts` 传递闭包必然带上 `NonView`）。编码时实测确认 `builtin-sync` 把 `marker.jni` 的超 trait 写进了 `traitSupertraits`，并且 `markerNames`、`BcFn.typeParamBounds` 都含闭包后的 `NonView`。
+- 2. 自动标记一律用生成集合 `AUTO_MARKER_TRAITS`（sync 后含 `NonView` / `Boxable`），Q5 的 `inDynTarget` 拦截和 `satisfiesTrait` 的自动标记分派都不手写 7 个名字。另补一条 `jrt` 运行级正例，覆盖 `<T: NonView>` 和 `<T: Rep>`（`trait Rep: NonView`），确认 JS 后端 `gen.ts:1669` 不为标记传字典，用户 trait 带标记超 trait 时调用约定正确。
+- 3. `bounds.ts:297` 的 `Self` 收紧只对 `AUTO_MARKER_TRAITS` 生效；协议 trait 和用户 trait 保持现状放行（基准实测：trait 默认体 `same(self, o)` 调 `same<T: Eq>`，实现类型未实现 `Eq`，现状零诊断）。全面收紧不属本单范围；确需收紧时先停下报 `NEED_HUMAN`，或单独登记台账。
+- 4. 结构体字段 / 枚举载荷里的具体视图（`struct Bad { v: Vec<str> }`、`{ v: heap str }`，基准实测零诊断）在 `bounds.ts` 直接报 `E0203`，可以做，与 Q2-A 及 core/03 §1.3 / §3.1 一致。要求：在任务日志和台账里明确写成“顺带关闭的既有漏报”；补字段、载荷两类正反例；`heap str` 字段复用 `bounds.ts:786-789` 已有的引用构造器载荷视图分支，不另起字段遍历器。
+- 5. `G-32` 回改：core/03 §3.1 第 131 行要连公式 `¬TrivialCopy(Type(p))` 一起改写（改成“非按位复制：既非 `TrivialCopy` 也非视图及其按位组合”一类），并核对同卷 §3.3 第 157、159 行口径一致。`classifyStorage` 新增 `"param_unknown"` 时写明它在 `combineStorage` 中的优先级；在 `tests/predicates/run_tests.ts` 补 `W<T>`（含 / 不含具体 `unique` 字段）的 `UniqueMove`、`TrivialCopy`、`SharedValue` 三态单测；`trivialCopyBlame` 文案不变。
+- 6. `BoundAliasContext` 构造点清单补上 `predicates.ts:28` 的 `FALLBACK_BOUND_ALIAS_CTX`，并写明缺 `userTraitSupertraits` 时按失败关闭处理（只会多拒、不会放过）。
+- 7. 泛型别名使用点“展开后复走 `walkTypes`”时，复用现有的 `expandTypeAlias` / `subst` 代换，不要新写一份形参代换逻辑。
