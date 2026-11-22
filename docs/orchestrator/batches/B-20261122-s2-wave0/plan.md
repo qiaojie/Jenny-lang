@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
 | T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
@@ -90,6 +90,12 @@
 - **做了什么**：第 0 步摸底已完成，没有改动任何实现代码，方案和影响面预测已写进任务日志并提交。实测发现删掉临时静音开关不仅会暴露 39 处类型缺失跳过，还证实了之前怀疑但未验证的内存安全漏洞——被导入模块里返回动态特征对象时，因为没先做类型检查会导致借用摘要漏算，让悬垂引用绕过检查并在运行时崩溃；先给依赖模块定型就能根治，还能净删一个全局状态。对依赖文件语法错透传的方案也在隔离副本上对全仓四千多个文件做了全量实测，只有已知的那个问题样本从误放行变为正确报错，其余文件零误伤，可以交给验收线审核后开始编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m33s · 测试耗时 0s · Token 352.4k（in 296.3k / out 56.2k / think 33.0k / cache 4.31M） · 1 轮
 - **相关产出**：提交 `09d6b5e1` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-22 17:51:32 +09:00）
+
+- **做了什么**：I reviewed the plan for clearing two old issues; nothing was run or changed in this step. The first issue is the temporary switch that silenced skip counts when imported modules are checked; the plan removes it and types those modules properly. The second is that a syntax error in an imported file was invisible to check and only showed up at run time; the plan reports it at the right file and line and stops follow-on false errors. I found no parallel tables or patch-style workarounds, so it can go straight to coding, but I added four requirements: test the case where the module header line itself is broken, test types with the same name from different modules, measure the timing guard and the full skip counts on the committed state, and make the test-tool verdict path match the current convention. My shell commands were blocked, so I did not re-run the implementer's prototype numbers; I only checked them against the code.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m7s · 测试耗时 0s · Token 1.82M（in 48 / out 18.3k / think 10.4k / cache 1.70M） · $1.55 · 35 轮
+- **相关产出**：提交 `f76b7a57` · [docs/handoff/T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,9 +103,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 11m33s（Agent 11m33s + 测试 0s）
-- **累计 Token 与费用**：agy 352.4k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 14m40s（Agent 14m40s + 测试 0s）
+- **累计 Token 与费用**：agy 352.4k · claude 1.82M ($1.55)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
 - **需你留意的事**：无预期外情况。
 
