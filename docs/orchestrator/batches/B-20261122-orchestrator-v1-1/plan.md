@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 实施中 | 编码与自检（进度 1/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
+| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 2/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -27,7 +27,7 @@
 - [x] 交接单就位 — 交接单已在 origin/develop
 - [x] 第 0 步：设计卡与 impact-predict（本单不需要，已跳过）
 - [x] 第 0 步核对（本单不需要，已跳过）
-- [ ] 编码自检（含任务日志、完成情况汇总）
+- [x] 编码自检（含任务日志、完成情况汇总） — `86172bf3` 完成编排器 V1.1 全部 8 项升级（默认后台与看门狗、无参全局 status、模型与推理强度透传、耗时与 Token/USD 去重遥测、两段式人话 plan.md、瘦身飞书卡片与泛型保护、.jenny-cache 过滤与协作规范更新），导出副本单测（44/44 + 143/143 + 104/104）、3 刀撤回变异、preflight 与全量 regress 40/40 全部通过。
 - [ ] preflight + 全量 regress + 推送工作分支
 - [ ] 独立验收
 - [ ] 预演合并 regress --full --with-cli
@@ -59,13 +59,14 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-orchestrator-v1-1**：编码与自检；返工 0 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
+- **T-20261122-orchestrator-v1-1**：主控预检；返工 0 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
 
 最近的状态推进（最多 30 条）：
 
 - 2026-11-22T02:42:06.127Z · T-20261122-orchestrator-v1-1 · — → PENDING：从 git 与交接单重建：没有任务分支，从头开始
 - 2026-11-22T02:42:08.387Z · T-20261122-orchestrator-v1-1 · PENDING → PREPARE：依赖已进入 origin/develop，交接单就位
 - 2026-11-22T02:42:08.680Z · T-20261122-orchestrator-v1-1 · PREPARE → IMPLEMENTING：建好 orch/T-20261122-orchestrator-v1-1 与独立 worktree，本单不需要第 0 步
+- 2026-11-22T03:01:08.135Z · T-20261122-orchestrator-v1-1 · IMPLEMENTING → PREFLIGHT：实施完成 86172bf3
 <!-- ORCH:END:runs_index -->
 
 ---
