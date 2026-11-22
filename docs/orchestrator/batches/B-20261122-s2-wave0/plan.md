@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
-| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
+| T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -158,6 +158,12 @@
 - **做了什么**：这一步只审实施方的改造方案，没有改代码。方案方向对：新加两个内建标记，在泛型定义处就把容器存视图、堆盒套视图这类漏洞拦下来；"哪些文件结果会变"的预测清单，我在全仓交叉扫了一遍，没发现遗漏。附了 7 条补充要求后放行，主要三点：别把"哪些约束算非视图"在两处各写一份；trait 里 Self 的收紧只针对新标记，不要连带改变 Eq 等普通 trait 的现有行为；另外实测发现"结构体字段直接写 Vec<str> 或 heap str"现在不报错，这次顺手堵上，但要单独登记、补用例。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m10s · 测试耗时 0s · Token 7.21M（in 120 / out 38.3k / think 18.1k / cache 7.01M） · $3.48 · 71 轮
 - **相关产出**：提交 `5dcd3e2b` · [docs/handoff/T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
+
+#### 步骤 3：编码与自检（2026-11-22 20:19:53 +09:00）
+
+- **做了什么**：这一步已按第 0 步方案和验收线 7 条补充全部落地完成，把非视图与可装箱两个内建标记连同四个原本永远满足不了的自动标记一起修好了。新规则在泛型定义处就能直接拦住悬垂视图装盒和非法容器元素，具体类型写出时也做了去重不叠报，规范卷、内建蓝图、语料、台账和文档都同步对齐。过程中还顺带抓出并修掉了一处后端对堆装泛型值误做标量转换的老毛病，全量 40 项回归、6 刀撤回变异和 4047 个文件的全仓影响比对全部一次通过，没有任何预期外变化，可以交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m22s · 测试耗时 0s · Token 706.1k（in 561.1k / out 145.0k / think 47.1k / cache 31.93M） · 2 轮
+- **相关产出**：提交 `9b7c88fe` · [docs/log/tasks/T-20261122-p33-nonview-boxable.md](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [docs/handoff/T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -175,9 +181,9 @@
 
 #### T-20261122-p33-nonview-boxable · 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 25m37s（Agent 25m37s + 测试 0s）
-- **累计 Token 与费用**：agy 692.4k · claude 7.21M ($3.48)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h4m（Agent 1h4m + 测试 0s）
+- **累计 Token 与费用**：agy 1.40M · claude 7.21M ($3.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-p33-nonview-boxable.md) · [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [详细流水](runs/T-20261122-p33-nonview-boxable.md)
 - **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
