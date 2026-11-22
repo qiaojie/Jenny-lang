@@ -10,11 +10,11 @@
 ## 2. 实施步骤与任务总表
 
 <!-- ORCH:BEGIN:tasks -->
-> 副本，由 plan_sync.ts 重写，勿手改。“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）。
+> 副本，由 plan_sync.ts 重写，勿手改。“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存（可由 git 重建）。
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) |
+| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 实施中 | 编码与自检（进度 1/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -22,9 +22,9 @@
 <!-- ORCH:BEGIN:checklist -->
 > 副本，由 plan_sync.ts 逐步勾选；提交号与摘要以 git 为准。
 
-#### T-20261122-orchestrator-v1-1 · 编排器 V1.1 升级
+#### T-20261122-orchestrator-v1-1 · 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知）
 
-- [ ] 交接单就位
+- [x] 交接单就位 — 交接单已在 origin/develop
 - [x] 第 0 步：设计卡与 impact-predict（本单不需要，已跳过）
 - [x] 第 0 步核对（本单不需要，已跳过）
 - [ ] 编码自检（含任务日志、完成情况汇总）
@@ -37,7 +37,7 @@
 ## 4. 问题台账索引
 
 <!-- ORCH:BEGIN:issues_index -->
-> 副本。详情见 issues/。
+> 副本。缺陷与临时措施的状态以 R15 台账（docs/tests/2026-11-06_r15_deferred_issues.md）为准；详情见 issues/。
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
@@ -57,9 +57,15 @@
 ## 6. 任务流水索引
 
 <!-- ORCH:BEGIN:runs_index -->
-> 副本。过程与实测数字以任务日志和验收报告为准。
+> 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-orchestrator-v1-1**：待启动（启动后由编排器自动生成流水与任务日志链接）
+- **T-20261122-orchestrator-v1-1**：编码与自检；返工 0 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
+
+最近的状态推进（最多 30 条）：
+
+- 2026-11-22T02:42:06.127Z · T-20261122-orchestrator-v1-1 · — → PENDING：从 git 与交接单重建：没有任务分支，从头开始
+- 2026-11-22T02:42:08.387Z · T-20261122-orchestrator-v1-1 · PENDING → PREPARE：依赖已进入 origin/develop，交接单就位
+- 2026-11-22T02:42:08.680Z · T-20261122-orchestrator-v1-1 · PREPARE → IMPLEMENTING：建好 orch/T-20261122-orchestrator-v1-1 与独立 worktree，本单不需要第 0 步
 <!-- ORCH:END:runs_index -->
 
 ---
