@@ -1,0 +1,23 @@
+// H12 维度 4（同名遮蔽正例）：外层 mut 形参 xs 转存为 l；闭包有同名只读形参 xs，体内经 l 写 → 应放行并断言调用方值（与 H13 改名版一致）
+// expect: -
+// run: pass
+
+fn h(mut xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](xs: []i64) -> i64 {
+    l[0] = 9
+    return xs[0]
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(5)
+  return f(w.as_slice())
+}
+
+test "H12 write through l reaches caller" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: []i64 = v.as_slice()
+  val r: i64 = h(mut s)
+  assert(r == 5)
+  assert(v[0] == 9)
+}

@@ -98,3 +98,15 @@
 - **未做 / 留交接：**
   - 同源多视图交错写别名独占缺口（`as_slice(self)` 与 `var m2 = m` 在 `borrowRoots(e, "mut")` 未收集视图实参 `Origin` 根）按 Q1 = A 边界不混入本单，另案跟进；
   - `2026-11-05_r15_probes.cases` 中 `NM1` / `NM5` / `NRb6` 原探针文件未改（由验收线维护），待验收线核对后改期望并撤 `probe_conform.ts` 对应 3 条豁免。
+
+---
+
+## 验收结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线：** claude-acceptance，2026-11-22；验收对象 `33b9a598`；报告 [`docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md`](../tests/2026-11-22_d233_readonly_view_write_acceptance.md)，探针 [`docs/tests/2026-11-22_d233_acceptance_probes/`](../tests/2026-11-22_d233_acceptance_probes/results.txt)
+- **门禁（主控实测）：** `regress --full` 40/40；`--catalog` 一致；`patch_census` 7 类无增量；`impact_scan` 可比文件 4185 个、预测外 0 处；新种子 `20280008` fuzz 健全性缺陷 0 / 0。
+- **撤回变异：** 验收线 4 刀（只读源根、FC-9、S4(a) 路径中段、`!ro` 令牌）全部变红。
+- **挂红原因（健全性缺陷 1 个）：** 留出探针 H10 / H14 中，外层只读形参派生的视图被闭包写借用捕获；闭包自己有同名 `mut` 形参时，`checkOriginWritable` 按裸名调 `lookupParam`，命中的是闭包形参，于是判为可写。程序 0 诊断通过，运行时改写了调用方的只读数据。改名对照 H11 能正确拒绝；反方向的 H12 则误拒了合法写法。根因是 `in:` / `place:` 来源令牌不带形参身份。
+- **其他：** H05（`[][]T` 内层视图写入被拒）超出 S4(a) 已裁定的清单，需要确认口径；H20 在跨包同名模块下把来源文案写成了 `static`；多函数反例语料锁的粒度偏粗。
+- **建议：** 退回同分支做第 1 轮返工：令牌改为按形参身份解析，把 H10～H14 收进语料并加撤回变异；`NM1` / `NM5` / `NRb6` 的 `.cases` 期望和豁免撤除，在收口时同批处理。

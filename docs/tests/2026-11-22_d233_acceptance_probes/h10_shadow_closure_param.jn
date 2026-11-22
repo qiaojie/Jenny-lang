@@ -1,0 +1,24 @@
+// H10 维度 4（同名遮蔽）：外层只读形参 xs 转存为 l；闭包写借用捕获 l，闭包自身有同名 mut 形参 xs，体内经 l 写 → 应报 E0106
+// 成对：H11 为改名无冲突版，两者结论必须一致
+// expect: E0106
+// run: unchecked
+
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](mut xs: []i64) -> i64 {
+    l[0] = 9
+    return 0
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  return f(mut s)
+}
+
+test "H10 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}

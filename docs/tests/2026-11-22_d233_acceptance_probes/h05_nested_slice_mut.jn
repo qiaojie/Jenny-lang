@@ -1,0 +1,16 @@
+// H05 维度 1（本地，观察项）：mut 切片的切片 / var Vec 的视图元素写入——S4(a) 裁定的复合值清单（结构体、元组、定长数组、可空）未列切片与 Vec，记录现行判定
+// expect: observe
+
+fn nested_slice(mut xss: [][]i64) -> i64 {
+  xss[0][0] = 9
+  return 0
+}
+
+fn vec_of_views() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var vs: Vec<[]i64> = Vec.new()
+  vs.push(a.as_slice())
+  vs[0][0] = 9
+  return 0
+}

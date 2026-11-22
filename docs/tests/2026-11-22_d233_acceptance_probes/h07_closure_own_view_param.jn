@@ -1,0 +1,19 @@
+// H07 维度 5（闭包体入口）：闭包的 own 裸视图形参在体内写元素，以只读形参作实参调用 → 应报 E0106（FC-9 的闭包形态）
+// expect: E0106
+// run: unchecked
+
+fn h(xs: []i64) -> i64 {
+  val f = fn(own s: []i64) -> i64 {
+    s[0] = 9
+    return 0
+  }
+  return f(xs)
+}
+
+test "H07 caller value must stay 1" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64 = h(v.as_slice())
+  assert(r == 0)
+  assert(v[0] == 1)
+}

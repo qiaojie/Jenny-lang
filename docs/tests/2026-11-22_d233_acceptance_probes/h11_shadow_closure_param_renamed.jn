@@ -1,0 +1,14 @@
+// H11 维度 4（改名对照）：同 H10，但闭包形参改名为 zs，无同名冲突 → 应报 E0106，且与 H10 一致
+// expect: E0106
+
+fn h(xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](mut zs: []i64) -> i64 {
+    l[0] = 9
+    return 0
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(0)
+  var s: []i64 = w.as_slice()
+  return f(mut s)
+}

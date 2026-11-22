@@ -1,0 +1,11 @@
+module lib
+
+pub fn id(xs: []i64) -> []i64 {
+  return xs
+}
+
+pub fn fill(mut xs: []i64) -> i64 {
+  var l: []i64 = xs
+  l[0] = 7
+  return 0
+}

@@ -1,0 +1,17 @@
+// H09 维度 1（本地，观察项）：var Vec 经 val 视图绑定中转再 var 转存后写。core/02 §1 第 32 行“视图赋值得到同源新视图，Origin 不变”，
+// Origin 根是 var 局部 a（Q1 = A 可写根）；但 core/02 §3.5 第 285 行又禁“经只读绑定形成可写位置”。记录现行判定
+// expect: observe
+// run: pass
+
+fn h() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  val s: []i64 = a.as_slice()
+  var d: []i64 = s
+  d[0] = 9
+  return a[0]
+}
+
+test "H09 observe" {
+  assert(h() == 9)
+}

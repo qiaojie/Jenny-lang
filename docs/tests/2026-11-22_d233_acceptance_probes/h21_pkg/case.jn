@@ -1,0 +1,22 @@
+// H21 维度 2/3/5 正例包：配对 .jni/.jn 的 mut 形参转存写、成员导入重命名回流写（Q1 = A），断言调用方值
+// expect: -
+// run: pass
+
+module case
+import lib
+import lib.{id}
+
+pub fn go() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  var s: []i64 = v.as_slice()
+  val r: i64 = lib.fill(mut s)
+  var l: []i64 = id(v.as_slice())
+  l[1] = 30
+  return r + v[0] * 100 + v[1]
+}
+
+test "H21 positive five dims" {
+  assert(go() == 730)
+}

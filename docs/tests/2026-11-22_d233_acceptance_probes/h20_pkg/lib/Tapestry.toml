@@ -1,0 +1,4 @@
+[package]
+name = "@h20/lib"
+
+[dependencies]
