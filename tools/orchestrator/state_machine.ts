@@ -475,6 +475,12 @@ async function callAgent(
     });
     return null;
   }
+  // 流程摩擦：统一在这里收口（所有角色、所有阶段的回执都经过此处），进 plan.md 问题索引与“需留意”
+  for (const f of res.receipt.process_friction ?? []) {
+    const text = "【流程摩擦·" + incomingAgent + "·" + STAGE_LABEL[t.state] + "】" + f;
+    if (!t.unexpected.includes(text)) { t.unexpected.push(text); addIssue(ctx, t, "流程摩擦", text); }
+  }
+  if ((res.receipt.process_friction ?? []).length > 0) save(ctx, t);
   return {
     receipt: res.receipt,
     agentMs,

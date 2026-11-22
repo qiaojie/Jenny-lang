@@ -28,6 +28,7 @@ const RECEIPT = [
   "  summary：一句话总结本轮产出",
   "  human_note（必填）：用 2～4 句通俗大白话写给项目负责人看，讲清这一步改了什么、查出什么、为什么退回或通过，禁止堆机器代码路径和模板套话",
   "  unexpected_notes：预期外情况数组（没有就是空数组 []；每条写 1 句提炼摘要，详细技术说明放在验收报告与 plan.md 附 3）",
+  "  process_friction（必填，没有就填 []）：本轮遇到的流程摩擦，每条 1 句，写清“哪条规则或哪个工具 / 要求什么 / 实际遇到什么 / 你怎么处理的”，与任务日志或验收报告里“## 流程摩擦”一节一致",
   "  可选：step0_notes（PASS_WITH_NOTES 时要追加进交接单的补充要求）、rework_items（退回时的明确返工条目）、",
   "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}",
   "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons}]}，",
@@ -42,6 +43,8 @@ const COMMON_RULES = [
   "- 只在本单分支上提交；不要 git push，不要切换或改写其他分支，不要碰主工作区（/home/ubuntu/workspace/jenny）。",
   "- 提交主题以 [<你的 Agent 标识>] 开头，结尾带 Agent:、Task: 尾标（格式见 docs/rules/git_commit.md 与协作规范 §3）。",
   "- 只报实测：日志里的数字必须是你实际跑出来的；没有实测的写成“目标值（待实测）”。",
+  "- 报告流程摩擦：凡是规则、交接单、提示词、工具或权限之间互相冲突、做不到、要绕过或只能跳过的地方，都要报——例如规则要求你做某事但工具或权限不允许、文档写的步骤或环节并不存在、两份文档说法不一致、为了通过门禁不得不变通、某一步你没做是因为不归你或没地方写。",
+  "  在任务日志（验收线写在验收报告，只读核对写在回执里即可）单列“## 流程摩擦”一节逐条写，没有就写“无”；同时填入回执 process_friction。最后做成了也要报，拿不准算不算也报。",
 ].join("\n");
 
 /** 验收线的工作目录是 git archive 导出副本，没有 .git：COMMON_RULES 里“只在本单分支上提交”对它不适用，要明说，免得它反复调 git commit 碰壁 */

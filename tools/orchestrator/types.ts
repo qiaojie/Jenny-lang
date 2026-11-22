@@ -468,6 +468,8 @@ export interface AgentReceipt {
     impact_scan_unexpected?: number;
   };
   unexpected_notes: string[];
+  /** 流程摩擦：规则、交接单、提示词、工具或权限之间互相冲突、做不到、只能绕过或跳过的地方（每条一句：哪条规则/工具、要求什么、实际遇到什么、怎么处理的） */
+  process_friction?: string[];
   rework_items?: string[];
   human_gate?: HumanGate;
 }
@@ -494,6 +496,7 @@ export const AGENT_RECEIPT_SCHEMA = {
       },
     },
     unexpected_notes: { type: "array", items: { type: "string" } },
+    process_friction: { type: "array", items: { type: "string" } },
     rework_items: { type: "array", items: { type: "string" } },
     human_gate: {
       type: "object",
@@ -531,7 +534,7 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   if (commit !== null && typeof commit !== "string") errors.push("commit 必须是字符串或 null");
   const notes = x["unexpected_notes"] ?? [];
   if (!isStrArr(notes)) errors.push("unexpected_notes 必须是字符串数组");
-  for (const k of ["step0_notes", "rework_items"] as const) {
+  for (const k of ["step0_notes", "rework_items", "process_friction"] as const) {
     if (x[k] !== undefined && !isStrArr(x[k])) errors.push(k + " 必须是字符串数组");
   }
   const m = x["metrics"];
@@ -565,6 +568,7 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   if (typeof x["human_note"] === "string") receipt.human_note = x["human_note"];
   if (x["step0_notes"] !== undefined) receipt.step0_notes = x["step0_notes"] as string[];
   if (x["rework_items"] !== undefined) receipt.rework_items = x["rework_items"] as string[];
+  if (x["process_friction"] !== undefined) receipt.process_friction = (x["process_friction"] as string[]).filter((s) => s.trim() !== "");
   if (m !== undefined) receipt.metrics = m as NonNullable<AgentReceipt["metrics"]>;
   if (humanGate !== undefined) receipt.human_gate = humanGate;
   return { receipt, errors };

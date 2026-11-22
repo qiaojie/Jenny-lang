@@ -1198,6 +1198,21 @@ function case12(): void {
     JSON.stringify({ afterOut, saved: saved.tasks["T-20261122-am"], wtExists: existsSync(wt) }));
 }
 
+// ---------------------------------------------------------------------------
+// 13. 回执 process_friction（流程摩擦）字段：合法回执保留、空串剔除、非数组报错
+// ---------------------------------------------------------------------------
+
+function case13(): void {
+  console.log("\n[13] 回执 process_friction：合法保留、空串剔除、类型错误报错");
+  const ok = normalizeReceipt({ verdict: "PASS", commit: null, summary: "s", unexpected_notes: [], process_friction: ["规则 X 要求写台账，但回写名单不收台账，未写", " "] });
+  expect("合法 process_friction 保留且剔除空串", ok.errors.length === 0 && ok.receipt?.process_friction?.length === 1, JSON.stringify(ok));
+  const none = normalizeReceipt({ verdict: "PASS", commit: null, summary: "s", unexpected_notes: [] });
+  expect("旧回执不带 process_friction 仍合法", none.errors.length === 0 && none.receipt?.process_friction === undefined, JSON.stringify(none));
+  const bad = normalizeReceipt({ verdict: "PASS", commit: null, summary: "s", unexpected_notes: [], process_friction: "不是数组" });
+  expect("process_friction 不是数组时报错", bad.errors.some((e) => e.includes("process_friction")), JSON.stringify(bad));
+  expect("回执 schema 声明了 process_friction", JSON.stringify(AGENT_RECEIPT_SCHEMA).includes("process_friction"), "");
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -1212,6 +1227,7 @@ async function main(): Promise<void> {
   await case10();
   await case11();
   case12();
+  case13();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;
