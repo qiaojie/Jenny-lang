@@ -1,0 +1,25 @@
+// case: E0106-P12
+// spec: core/02 §3.5（台账 D233 返工 1 / 验收 H12）：外层 mut 形参 xs 转存为 l 被闭包捕获，闭包自带同名只读形参 xs 时，in: 令牌按身份解析回外层 mut xs，写入 l[0] 合法并更新调用方值
+// expect: -
+// mode: run
+// milestone: M2
+
+fn h(mut xs: []i64) -> i64 {
+  var l: []i64 = xs
+  val f = fn[l](xs: []i64) -> i64 {
+    l[0] = 9
+    return xs[0]
+  }
+  var w: Vec<i64> = Vec.new()
+  w.push(5)
+  return f(w.as_slice())
+}
+
+test "E0106-P12 closure param shadow keeps outer mut origin" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: []i64 = v.as_slice()
+  val r: i64 = h(mut s)
+  assert(r == 5)
+  assert(v[0] == 9)
+}

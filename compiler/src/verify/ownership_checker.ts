@@ -557,7 +557,7 @@ class Checker {
       storage: this.classify(p.ty),
       state: "alive" as const,
       ty: p.ty,
-      origin: view ? new Set([this.isCompositeViewHolder(p.ty) ? `in:${p.name}!ro` : `in:${p.name}`]) : new Set(),
+      origin: view ? new Set([this.isCompositeViewHolder(p.ty) ? `in:${p.name}@${seq}!ro` : `in:${p.name}@${seq}`]) : new Set(),
       lockSrc: new Set(),
       isParam: true,
       mode: p.mode ?? (mutDyn ? "mut" : null),
@@ -1361,7 +1361,7 @@ class Checker {
     if (!dest.isParam) return false;
     const inf = this.tokInfo(token);
     if (inf === null || (inf.kind !== "place" && inf.kind !== "in" && inf.kind !== "local")) return false;
-    const src = this.lookup(inf.name);
+    const src = this.lookupTokenBinding(inf);
     if (src === null || !src.isParam || src.seq <= dest.seq) return false;
     if (this.originIsViewHandoff(token, src)) return false;
     // 整值 own、以及只读纯视图字段，都不让视图依赖后声明形参的槽。mk(v) 这种借用仍报。
@@ -1451,7 +1451,7 @@ class Checker {
         return r !== "static" && r !== "env" && !r.startsWith("in:");
       });
       if (bad.length > 0) {
-        this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.map((t) => this.stripRo(t)).join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`);
+        this.err(E0203, span, `写入 mut 去向 ${b.name} 的视图含非法令牌 ${bad.map((t) => this.tokRootForm(t)).join("、")}；mut 去向只收 In / Static${contractNote(bad)}${unknownNote(bad)}`);
       }
       if (this.curImpl !== null) {
         const d = this.curImpl.dests.get(b.name) ?? new Set<string>();
@@ -1601,7 +1601,7 @@ class Checker {
       const unk = bad.some((t) => this.stripRo(t) === "unknown")
         ? "；unknown = 检查器证不出该表达式的来源（未建模形态或解析失败的名字），按默认拒绝处理——改用具名绑定或规范已覆盖的写法"
         : "";
-      this.err(E0207, span, `返回视图的来源 ${bad.map((t) => this.stripRo(t)).join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）${note}${unk}`);
+      this.err(E0207, span, `返回视图的来源 ${bad.map((t) => this.tokRootForm(t)).join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）${note}${unk}`);
     }
     if (this.curImpl !== null) {
       for (const t of org) {
@@ -1667,7 +1667,7 @@ class Checker {
       if (path !== null) {
         const b = this.lookup(path.name);
         if (b === null) return;
-        if (b.isParam) out.add(this.isCompositeViewHolder(b.ty) ? `in:${b.name}!ro` : `in:${b.name}`);
+        if (b.isParam) out.add(this.isCompositeViewHolder(b.ty) ? `in:${b.name}@${b.seq}!ro` : `in:${b.name}@${b.seq}`);
         else for (const t of b.origin) out.add(t);
         return;
       }
@@ -1875,7 +1875,7 @@ class Checker {
       if (b === null) return null;
       if (!b.owned && b.lockSrc.size > 0) return [...b.lockSrc];
       const suffix = path.length > 0 ? `:${path.join(".")}` : "";
-      return [b.isParam ? `place:${b.name}${suffix}` : `local:${b.name}@${b.seq}${suffix}`];
+      return [b.isParam ? `place:${b.name}@${b.seq}${suffix}` : `local:${b.name}@${b.seq}${suffix}`];
     }
     return ["temp"];
   }
@@ -1907,7 +1907,7 @@ class Checker {
     return this.isViewTy(ty);
   }
 
-  /** 令牌根解析：kind / 根名 / 声明序（local）/ 字段路径 / 只读视图字段标记 ro */
+  /** 令牌根解析：kind / 根名 / 声明序（local 及带 `@seq` 的 in / place）/ 字段路径 / 只读视图字段标记 ro */
   private tokInfo(t: string): { kind: string; name: string; seq: number; path: string[]; ro: boolean } | null {
     const ro = t.endsWith("!ro");
     const raw = ro ? t.slice(0, -3) : t;
@@ -1927,22 +1927,35 @@ class Checker {
     if (raw.startsWith("place:")) {
       const rest = raw.slice(6);
       const colon = rest.indexOf(":");
+      const head = colon < 0 ? rest : rest.slice(0, colon);
+      const at = head.indexOf("@");
       return {
         kind: "place",
-        name: colon < 0 ? rest : rest.slice(0, colon),
-        seq: -1,
+        name: at < 0 ? head : head.slice(0, at),
+        seq: at < 0 ? -1 : Number(head.slice(at + 1)),
         path: colon < 0 ? [] : rest.slice(colon + 1).split("."),
         ro,
       };
     }
-    if (raw.startsWith("in:")) return { kind: "in", name: raw.slice(3), seq: -1, path: [], ro };
+    if (raw.startsWith("in:")) {
+      const rest = raw.slice(3);
+      const at = rest.indexOf("@");
+      return {
+        kind: "in",
+        name: at < 0 ? rest : rest.slice(0, at),
+        seq: at < 0 ? -1 : Number(rest.slice(at + 1)),
+        path: [],
+        ro,
+      };
+    }
     if (raw === "static" || raw === "env" || raw === "temp") return { kind: raw, name: "", seq: -1, path: [], ro };
     return null;
   }
 
-  /** 去向合法性判定的令牌根形：剥离 `!ro` 与 `place` 字段路径 */
+  /** 去向合法性判定的令牌根形：剥离 `!ro`、形参 `@seq` 与 `place` 字段路径 */
   private tokRootForm(t: string): string {
     const raw = this.stripRo(t);
+    if (raw.startsWith("in:")) return `in:${this.tokInfo(raw)?.name ?? raw.slice(3)}`;
     if (raw.startsWith("place:")) return `place:${this.tokInfo(raw)?.name ?? raw.slice(6)}`;
     return raw;
   }
@@ -1982,7 +1995,7 @@ class Checker {
             const inf = this.tokInfo(t);
             if (inf === null || (inf.kind !== "local" && inf.kind !== "place")) continue;
             if (inf.name !== b.name) continue;
-            if (inf.kind === "local" && inf.seq !== b.seq) continue;
+            if ((inf.kind === "local" || inf.seq >= 0) && inf.seq !== b.seq) continue;
             const fp = inf.path;
             const wp = path;
             const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
@@ -2020,11 +2033,11 @@ class Checker {
     for (const t of this.originSet(e, true).org) {
       const inf = this.tokInfo(t);
       if (inf === null) continue;
-      const b = this.lookup(inf.name);
+      const b = this.lookupTokenBinding(inf);
       if (b !== null && inf.path.length === 0 && !this.nonViewBorrowOf(e, b.name)) continue;
       if (b !== null && inf.path.length > 0 && this.originIsViewHandoff(t, b)) continue;
       if (inf.kind === "local") this.stmtHooks.push({ name: inf.name, seq: inf.seq, param: false });
-      else if (inf.kind === "place" || inf.kind === "in") this.stmtHooks.push({ name: inf.name, seq: -1, param: true });
+      else if (inf.kind === "place" || inf.kind === "in") this.stmtHooks.push({ name: inf.name, seq: inf.seq, param: true });
     }
   }
 
@@ -2112,14 +2125,14 @@ class Checker {
   }
 
   private stmtHookBlocks(b: Binding): boolean {
-    return this.stmtHooks.some((h) => h.name === b.name && h.param === b.isParam && (b.isParam || h.seq === b.seq));
+    return this.stmtHooks.some((h) => h.name === b.name && h.param === b.isParam && (h.seq < 0 || h.seq === b.seq));
   }
 
   private tokenHitsBinding(t: string, b: Binding): boolean {
     const inf = this.tokInfo(t);
     if (inf === null) return false;
     if (inf.kind === "local") return !b.isParam && inf.name === b.name && inf.seq === b.seq;
-    if (inf.kind === "place" || inf.kind === "in") return b.isParam && inf.name === b.name;
+    if (inf.kind === "place" || inf.kind === "in") return b.isParam && inf.name === b.name && (inf.seq < 0 || inf.seq === b.seq);
     return false;
   }
 
@@ -2308,11 +2321,11 @@ class Checker {
 
   private callReserve: CallReserve | null = null;
 
-  /** Origin 令牌对应的预约键：局部、位置、形参令牌取其绑定；`temp`、`static` 等不对应绑定 */
+  /** Origin 令牌对应的预约键：局部、位置、形参令牌按身份取其绑定；`temp`、`static` 等不对应绑定 */
   private tokKey(t: string): string | null {
     const inf = this.tokInfo(t);
     if (inf === null || (inf.kind !== "local" && inf.kind !== "place" && inf.kind !== "in")) return null;
-    const b = this.lookup(inf.name);
+    const b = this.lookupTokenBinding(inf);
     return b === null ? null : `${b.name}@${b.seq}`;
   }
 
@@ -2349,7 +2362,7 @@ class Checker {
     for (const t of this.originSet(e, true).org) {
       const inf = this.tokInfo(t);
       if (inf === null) continue;
-      const b = this.lookup(inf.name);
+      const b = this.lookupTokenBinding(inf);
       if (b === null) continue;
       if (inf.path.length > 0 && this.originIsViewHandoff(t, b)) continue;
       if (inf.path.length === 0 && !this.nonViewBorrowOf(e, b.name)) continue;
@@ -2771,15 +2784,10 @@ class Checker {
     return b !== null && (b.state === "moved" || this.partialMoved(b, path.fields));
   }
 
-  private lookupBySeq(name: string, seq: number): Binding | null {
-    for (let i = this.stack.length - 1; i >= 0; i--) {
-      const frame = this.stack[i];
-      for (let j = frame.length - 1; j >= 0; j--) {
-        const b = frame[j]!;
-        if (b.name === name && !b.isParam && b.seq === seq) return b;
-      }
-    }
-    return null;
+  /** 按身份解析来源令牌对应的绑定：带 `@seq` 的令牌精确匹配 `(name, seq)`（防闭包同名形参遮蔽串号，D233 验收 H10/H12/H14），无序旧令牌仅对形参回退按名查找 */
+  private lookupTokenBinding(inf: { readonly kind: string; readonly name: string; readonly seq: number }): Binding | null {
+    if (inf.seq >= 0) return this.bindingAt(inf.name, inf.seq);
+    return inf.kind === "local" ? null : this.lookupParam(inf.name);
   }
 
   private lookupParam(name: string): Binding | null {
@@ -2819,14 +2827,14 @@ class Checker {
     for (const t of b.origin) {
       const inf = this.tokInfo(t);
       if (inf === null) {
-        return `视图绑定 ${b.name} 的来源 ${this.stripRo(t)} 是只读或不可证来源，经视图不能写入`;
+        return `视图绑定 ${b.name} 的来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
       }
       if (inf.ro) {
         return `${b.name} 的视图来自复合值中的视图字段（来源 ${inf.name}），视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
       }
       if (inf.kind === "local" && inf.name === "<stack>") continue;
       if (inf.kind === "local" || inf.kind === "place" || inf.kind === "in") {
-        const src = inf.kind === "local" ? this.lookupBySeq(inf.name, inf.seq) : this.lookupParam(inf.name);
+        const src = this.lookupTokenBinding(inf);
         if (src === null) {
           return `${b.name} 的视图来源 ${inf.name} 不在当前作用域中，经视图不能写入`;
         }
@@ -2853,7 +2861,7 @@ class Checker {
         }
         continue;
       }
-      return `${b.name} 的视图来源 ${this.stripRo(t)} 是只读或不可证来源，经视图不能写入`;
+      return `${b.name} 的视图来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
     }
     return null;
   }
