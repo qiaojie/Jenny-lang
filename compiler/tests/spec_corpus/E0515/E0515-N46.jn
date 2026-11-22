@@ -1,0 +1,11 @@
+// case: E0515-N46
+// spec: next/00 §1.7.1 第 3 条、next/01 §1.1（P-33 §3.4 #4：泛型值类型别名体定义处豁免，在泛型函数展开点检查 NonView/Boxable 报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+type V<T> = Vec<T>
+type HB<T> = heap T
+
+fn bad_vec<U>(v: V<U>) -> i64 { return 0 }
+fn bad_box<U>(b: HB<U>) -> i64 { return 0 }

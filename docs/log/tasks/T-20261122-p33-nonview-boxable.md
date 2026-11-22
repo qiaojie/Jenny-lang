@@ -1,7 +1,7 @@
 # 任务日志：T-20261122-p33-nonview-boxable
 
 - **Agent**：agy-code
-- **状态**：🚧 进行中（第 0 步：触点扫描、结构设计卡与 `impact-predict` 已完成，待验收线核对）
+- **状态**：🔎 自检通过，待独立验收
 - **来源**：[`docs/handoff/T-20261122-p33-nonview-boxable.md`](../../handoff/T-20261122-p33-nonview-boxable.md)（批次 `B-20261122-s2-wave0`，依赖 `T-20261122-d72-d226-cleanup`）
 - **分支和起点**：`orch/T-20261122-p33-nonview-boxable`，当前基线 `92f637f8`（对照基准 `origin/develop` `910a192f`）
 - **依据**：提案 [`P-33`](../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 附录 F（拍板结论：Q1–Q8 全定，**Q8 统一命名为 `NonView`**，不改提案正文）与正文 §3/§4/§5；台账 [`D125`/`D127`/`D128`/`D231`/`D232`](../../ledger/compiler.md)、[`G-32`](../../ledger/spec_gap_ledger.md)；[`implementation_sop.md`](../../rules/implementation_sop.md) §4.2。
@@ -228,3 +228,58 @@
   ]
 }
 ```
+
+---
+
+## 编码实现与实测验证（`IMPLEMENTING`）
+
+### 7. 做了什么（按真值源 → sync → 规范 → 编译器 → 语料 → 台账顺序）
+
+1. **内建真值源与生成物**：
+   - [`library/builtin/marker.jni`](../../../library/builtin/marker.jni)：新增 `pub trait NonView {}`、`pub trait Boxable: NonView {}`，为 `TrivialCopy`、`SharedValue`、`Send`、`Sync` 声明 `: NonView`（Q1 + `G-32`）；补文档表行。
+   - [`library/builtin/vec.jni`](../../../library/builtin/vec.jni)、[`slots.jni`](../../../library/builtin/slots.jni)、[`domains.jni`](../../../library/builtin/domains.jni)：按提案 §3.4 第 1 条为 `Vec`/`SlotBuf`/`SlotPut`（含固有与条件 `impl`）补 `T: NonView`，为 `OwnedHandle`/`WeakHandle`/`BorrowGuard`/`BorrowMutGuard` 补 `T: Boxable`。
+   - 执行 `builtin-sync` / `diag-sync` / `grammar-sync`，同步生成 `builtins.gen.ts`、`builtins_ast.gen.ts`、`next/10_builtins_registry.md`、`jenny_grammar.spec.ts`、`syntax/index.gen.ts`、`GRAMMAR_CHECKLIST.md`；四项 `*-check` 全部零漂移。
+   - 实测确认生成物：`AUTO_MARKER_TRAITS` 含全部 7 项（`NonView`/`Boxable`/`TrivialCopy`/`SharedValue`/`UniqueMove`/`Send`/`Sync`），`BASE_BUILTIN_INDEX.traitSupertraits` 含 `Boxable`/`TrivialCopy`/`SharedValue`/`Send`/`Sync -> ["NonView"]` 及 `Ord -> ["Eq"]`。
+2. **规范卷同批切换**：
+   - 更新 `next/00`（§1.7.1 第 3–5 条、附录 A `TraitDecl`）、`next/01`（§1.1、§1.1.1、§1.2、§3.1 第 4 条、§4.1 第 2/4 条）、`core/01`（§8）、`core/02`（§1）、`core/03`（§1.3，以及 **`G-32` 回改 §3.1 第 131 行（含公式）与 §3.3 第 157 行**，核对 §3.3 第 159 行一致且 `E0207-N25`/`N28` 判定完全不变）、`core/04`（§5.1 废除 `D125` 隐式派生事实）、`next/08`（`E0305`、`E0343` Q5 独立分句、`E0513` 7 项标记、`E0515` 定制原因与改写/约束别名提示）。
+3. **编译器实现与第 0 步核对补充（#1～#7）全闭环**：
+   - **补充 #1（单一排除视图判据）**：`predicates.ts` 导出唯一辅助 `boundsExcludeView(bounds)`（判闭包是否含 `NonView`），由 `paramAnswer("isView")` 与 `ownership_checker.ts` `viewParams` 共用；`borrow_cfg/build.ts` 对全标量类型集同步并入 `TrivialCopy`/`NonView`/`Boxable`。
+   - **补充 #2（生成集驱动 + JS 后端验证）**：`bounds.ts` 的 `satisfiesTrait` 与 `inDynTarget`（Q5 `dyn <AUTO_MARKER_TRAITS>` 报 `E0343`）全部由 `AUTO_MARKER_TRAITS` 驱动，不手写 7 项名单；**顺带发现并修复** `backend/js/gen.ts:874/885/892/902/3876` 的既有运行期缺陷：`coerce()` 原调 `bareTypeParamIdx(rt)` 误把 `heap T` 拆成 `T` 导致 `fn boxed<T: Boxable>(own x: T) -> heap T` 在 `jrt` 报 `box 不能定型为 i64`，现与 `dictCode`（`gen.ts:3399`）统一对 `TypeRef` 不拆盒，`E0515-P28/P29/P30/P31` 全部在 `jrt` 真执行通过。
+   - **补充 #3（`Self` 精确收紧）**：`bounds.ts` `satisfiesTrait` 仅对 `AUTO_MARKER_TRAITS` 收紧 `Self`（检查 `tpBounds.get("Self")`），协议 trait 与用户 trait 保持现状不变；关联类型投影 `A.Out` 检查 `AssocTypeDecl` 约束，关闭 `a8_assoc.jn`。
+   - **补充 #4（顺带关闭既有漏报：结构体字段与枚举载荷中的具体视图容器/堆盒）**：`bounds.ts` 复用统一入口 `checkRefCtorInnerBoxable` 与 `walkTypes` 容器实参检查，在非函数体位（结构体字段、枚举载荷、无体蓝图）对具体 `Vec<str>` / `heap str` 等直接报 `E0203`，零另起字段遍历器；在函数体内按 Q2-A 去重，由 `ownership_checker.ts` `checkViewContainer`（`EMPTY_PARAMS`）唯一报 `E0203`。
+   - **补充 #5（`G-32` + `classifyStorage` `"param_unknown"`）**：`predicates.ts` 明确 `combineStorage` 优先级 `deferred > unique > param_unknown > view > shared > trivial`，防止无约束 `W<T>` 误满足 `UniqueMove`；`trivialCopyBlame` 仍点名 `"param"` 文案不变；`tests/predicates/run_tests.ts` 补齐 `W<T>`（含/不含具体 `unique` 字段）三态单测（21/21 通过）。
+   - **补充 #6（全部 `BoundAliasContext` 构造点与 Q7-B′ 闭包）**：`syntax/core_decl/index.ts` 白名单放行用户 trait `: NonView` / `: Boxable`（其余仍 `E0105`）；`verify/bound_alias.ts` 新增 `collectUserTraitSupertraits` / `expandTraitSupertraits` / `expandTraitSelfBounds` 并用 BFS 闭合内建与用户超 trait；`decl_index.ts`、`bound_alias.ts`、`effect_inferencer.ts`、`backend/js/gen.ts` 4 处构造点全透传，`predicates.ts:28` `FALLBACK_BOUND_ALIAS_CTX` 缺省按空表失败关闭；`blueprint_signature.ts` `traitDiffs` 比对 `supertraits`；`decl_rules.ts` `checkTraitImpl` 校验 `impl Tr for X`；`compiler/tools/bound_entry_guard.ts`（E40）纳入 `supertraits`。
+   - **补充 #7（泛型类型别名定义处豁免与展开点复用 `expandTypeAlias`）**：`walkTypes` 对泛型 `TypeAliasDecl.targets` 豁免 `NonView`/`Boxable`，使用点先跑 `nestedRefAfterSubst`（对泛型别名启用 `isViewCheck`，使 `HB<str>` 报 `E0305`；已因 `Boxable` 报 `E0515` 的形参不叠报 `E0305`），未报 `E0305` 时直接复用 `expandTypeAlias(dc, t)` 展开复检，零新写代换逻辑。
+4. **语料、测试与台账**：
+   - 改写 5 个既有语料：`E0305-{N1,N2,P1,P2}.jn`、`E0517-N4.jn`；
+   - 新增 20 个 `spec_corpus` 用例（含 `jrt` 运行断言正例、五维探针多文件包 `E0515-N45` 纯 `.jni` 蓝图 / `E0515-N47` 跨包同名异源反例 / `E0515-P31` 五维正例、Q2-A 与结构体/枚举字段正反例 `E0203-{N24,N25,P7}`、Q4-A1 `E0305-N15`、Q5 `E0343-{N8,P5}`、Q7-B′ `E0105-N16`/`E0515-{N41,N42,P29}`、`E0513-N3`、`D231` `E0515-{N44,P30}`）；
+   - 同步 `compiler/tests/builtins/run_tests.ts:992`（`Vec.Clone` 现含 `["NonView", "Clone"]`）与 `compiler/tools/soundness_matrix.ts`（为 P-33 下合法泛型 `Vec<T>`/`SlotBuf<T>`/`heap T` 矩阵格补 `NonView`/`Boxable`，并将 `r13d` 中仅 `vec` 格用到的 `struct P5`/`HostV` 从共享前导移回对应 `vec` 格）；
+   - R15 台账只追加更新：`docs/ledger/compiler.md` 的 `D125`、`D128`（注明顺带关闭字段/载荷具体视图漏报）、`D231` 追加 ` → **已修，待独立验收**`；`docs/ledger/spec_gap_ledger.md` 的 `G-32` 追加 ` → **已回填，待独立验收**`；`D127`、`D232` 保持不动。
+5. **修法性质**：**根本解决**（0 新增 `TEMP(...)` 标记，0 新增模块级可变状态，0 新增平行状态表）。
+
+### 8. 实测验证结果
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 全量门禁回归 | `cd compiler && node tools/regress.ts` | **40 / 40 全部通过**（总耗时 99.1s）：`E1`–`E3`/`E26` 四大真值源零漂移；`E16` 规范语料 `run 1752/1752` 通过；`E19` `tsc 0 错误`；`E23` / `E24` 健全性缺陷 `0（内存）/ 0（类型）`；`E25` 谓词 `21/21` 通过；`E27` / `E28` / `E29` 异常 `0`；`E32` `3143/3143`；`E33` `1145/1145`；`E34` `capability 0`；`E36` `冲突 0`；`E37` `14/14`；`E39` `不符 0`；`E40` `39 文件 0 绕过（豁免 3 项，命中 6 行）` |
+| 回测清单核对 | `cd compiler && node tools/regress.ts --catalog` | **通过**：出处 309 个 ID，清单 309 个 ID，一致 |
+| P-33 全组探针 + `E0207-N25/N28` | `jenny check`（41 文件） | **41/41 全部吻合**：`E0207-N25/N28` 保持 `E0207`；`p04`/`w02`–`w04`/`w08`–`w10` 零诊断；`p01`–`p03`/`p05`/`p07`/`p08`/`p13`/`p14`/`r08`/`r12` 报 `E0515`；`r10` 报 `E0343`；`p09`–`p12`/`r02`/`r06`/`v01`–`v04`/`w01`/`w05`–`w07` 全部保持不变 |
+| `p14_box_str_uaf` 运行级验证 | `jenny check` + `jenny run --unchecked` | `check` 报 `E0515` 拒绝；`run --unchecked` 稳定触发 `violation [UAF]`（`p14_box_str_uaf.jn:9:10`） |
+| `patch_census` | `python3 docs/tests/patch_census.py compiler` | 合计 `S=51(0), F=22(0), T=6(0), R=270(-1), W=103(0), K=36(0), G=9(0)` |
+| 撤回变异（6 刀，导出隔离副本） | 隔离副本逐刀撤回并跑新用例 | **6 / 6 全部变红**（见下表） |
+
+#### 撤回变异实测明细（隔离副本）
+
+| 刀次 | 撤回目标 | 实测结果 |
+| :-: | :--- | :--- |
+| 1 | `bounds.ts` `checkRefCtorInnerBoxable`（定义处 `Boxable` 检查） | **RED**：`E0515-N37` 失败 |
+| 2 | `bounds.ts` `BASE_BUILTIN_INDEX.decls.structs` 容器元素 `NonView` 查找 | **RED**：`E0515-N38` 失败 |
+| 3 | `bounds.ts` `evalAutoMarker` 中 `D231` 四标记分支（`Send`/`Sync`/`SharedValue`/`UniqueMove`） | **RED**：`E0515-P30` 失败 |
+| 4 | `bound_alias.ts` `addTraitWithSupertraits` 中用户 trait 超 trait 来源（Q7-B′） | **RED**：`E0515-P29` 失败 |
+| 5 | `bounds.ts` Q2-A 具体 `Vec<str>` 去重逻辑 | **RED**：`E0203-N25` 叠报 `E0515` 失败 |
+| 6 | `predicates.ts` `paramAnswer("isView")` 对 `TrivialCopy` 的排除（`G-32`） | **RED**：`predicates/run_tests.ts` 与 `E0515-P28` 均失败 |
+
+### 9. 没做 / 交接事项
+
+- **显式不在本单范围**：`D127`（函数体内 `T?` `r06`、`TreeOnly` 经泛型代入 `r12` 补 `: Boxable` 后）与 `D232`（`T?` 实例化为 `handle?`/`dyn?` `v01`/`v02`）保持在层 2 不动；`shared`/`arena`/`gc` 的 `E0109` 门禁未放开；用户超 trait 仅放开 `NonView`/`Boxable`；未实现 Q6 签名良构蕴含约束；未改动提案正文与 `tools/` 编排脚本。
+- **待独立验收核对**：提交态 `node tools/preflight.ts --task T-20261122-p33-nonview-boxable --base origin/develop` 于提交后立即实跑验证退出码 `0`。

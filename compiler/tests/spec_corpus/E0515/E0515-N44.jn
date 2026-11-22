@@ -1,0 +1,21 @@
+// case: E0515-N44
+// spec: next/01 §1.1、§4.1（D231 反例：Send 拒 str/handle(own)、Sync 拒 str、SharedValue 拒 i64/Vec、UniqueMove 拒 i64/String 与无约束 W<T>）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct W<T> { x: T }
+
+fn need_send<T: Send>(x: T) -> i64 { return 0 }
+fn need_sync<T: Sync>(x: T) -> i64 { return 0 }
+fn need_shared<T: SharedValue>(x: T) -> i64 { return 0 }
+fn need_unique<T: UniqueMove>(own x: T) -> i64 { return 0 }
+
+fn b1(s: str) -> i64 { return need_send(s) }
+fn b2(h: handle(own) i64) -> i64 { return need_send(h) }
+fn b3(s: str) -> i64 { return need_sync(s) }
+fn b4(n: i64) -> i64 { return need_shared(n) }
+fn b5(own v: Vec<i64>) -> i64 { return need_shared(v) }
+fn b6(n: i64) -> i64 { return need_unique(n) }
+fn b7(own s: String) -> i64 { return need_unique(own s) }
+fn b8<T>(own w: W<T>) -> i64 { return need_unique(own w) }

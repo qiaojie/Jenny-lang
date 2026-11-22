@@ -1,10 +1,16 @@
 // case: E0305-P2
-// spec: next/00 §1.7.1 第 3 条（台账 D25）：实参 `Slot`（把可空值包在具名 struct 里）代入后直接内层是 struct，合法
+// spec: next/00 §1.7.1 第 3 条（台账 D25 / P-33：无约束泛型类型别名代入具名包装 Slot 合法）
 // expect: -
 // mode: run
 // milestone: M3
+// exec: driver 含泛型类型别名辅助函数，入口为 main_check()
 
 struct Slot { v: i64? }
-struct Box<T> { value: heap T }
-fn good(b: Box<Slot>) {}
-fn f() -> i64 { return 0 }
+type HB<T> = heap T
+fn good(b: HB<Slot>) -> i64 { return (*b).v ?? 0 }
+
+fn main_check() -> i64 {
+  val b: HB<Slot> = new heap Slot { v: 23 }
+  assert(good(b) == 23)
+  return good(b)
+}

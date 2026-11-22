@@ -37,12 +37,12 @@
 
 ```jenny_decl
 @builtin(ref_ctor, syntax = "handle(own) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
-struct OwnedHandle<T> {
+struct OwnedHandle<T: Boxable> {
   idx: u32,
   gen: u32,
 }
 
-impl<T> OwnedHandle<T> {
+impl<T: Boxable> OwnedHandle<T> {
   pub fn weak(self) -> handle T
   pub fn get(self) -> borrow T ! HandleError
   pub fn get_mut(self) -> borrow(mut) T ! HandleError
@@ -50,27 +50,27 @@ impl<T> OwnedHandle<T> {
 }
 
 @builtin(ref_ctor, syntax = "handle T", ownership = "TrivialCopy", layout = "fields", stage = "mvp")
-struct WeakHandle<T> {
+struct WeakHandle<T: Boxable> {
   idx: u32,
   gen: u32,
 }
 
-impl<T> WeakHandle<T> {
+impl<T: Boxable> WeakHandle<T> {
   pub fn get(self) -> borrow T ! HandleError
   pub fn get_mut(self) -> borrow(mut) T ! HandleError
   pub fn is_borrowed(self) -> bool
   pub fn eq(self, other: handle T) -> bool
 }
 
-impl<T> Eq for WeakHandle<T> { pub fn eq(self, other: handle T) -> bool }
-impl<T> Default for WeakHandle<T> { pub fn default() -> handle T }
-impl<T> Clone for WeakHandle<T> { pub fn clone(self) -> handle T }
+impl<T: Boxable> Eq for WeakHandle<T> { pub fn eq(self, other: handle T) -> bool }
+impl<T: Boxable> Default for WeakHandle<T> { pub fn default() -> handle T }
+impl<T: Boxable> Clone for WeakHandle<T> { pub fn clone(self) -> handle T }
 
 @builtin(ref_ctor, syntax = "borrow T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
-struct BorrowGuard<T> {}
+struct BorrowGuard<T: Boxable> {}
 
 @builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
-struct BorrowMutGuard<T> {}
+struct BorrowMutGuard<T: Boxable> {}
 
 @builtin(builtin_error, type_key = "builtin.ArenaError", stage = "vnext")
 pub error ArenaError {

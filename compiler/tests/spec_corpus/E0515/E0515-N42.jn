@@ -1,0 +1,13 @@
+// case: E0515-N42
+// spec: next/01 §1.1（P-33 Q7-B′：用户 trait 声明 : NonView 后，impl Rep for str 在 impl 处报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Rep: NonView {
+  fn tag(self) -> i64
+}
+
+impl Rep for str {
+  fn tag(self) -> i64 { return 1 }
+}

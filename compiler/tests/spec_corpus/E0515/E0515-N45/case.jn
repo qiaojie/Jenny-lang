@@ -1,0 +1,13 @@
+// case: E0515-N45
+// spec: next/00 §1.7.1、next/01 §1.1（P-33 五维探针第 5 维：纯 .jni 蓝图声明 save<T: Boxable>，调用方传 str 在调用点报 E0515）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+module case
+import ext
+
+fn bad(s: str) -> i64 {
+  ext.save(s)
+  return 0
+}

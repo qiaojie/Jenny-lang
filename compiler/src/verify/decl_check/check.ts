@@ -96,7 +96,15 @@ import {
   type DeclCheckCtx,
 } from "./context.ts";
 import { showType, lenValOf, tyHasOpaque, fillOpaque, stripOpaque, normalizeTy, commitTy, evalConstVal } from "./ctfe.ts";
-import { checkErasureLeaf, satisfiesOrd, hasUnresolvedTraitBound, satisfiesTrait, extractCandidateSets, satisfiesCandidateSet } from "./bounds.ts";
+import {
+  checkErasureLeaf,
+  checkRefCtorInnerBoxable,
+  satisfiesOrd,
+  hasUnresolvedTraitBound,
+  satisfiesTrait,
+  extractCandidateSets,
+  satisfiesCandidateSet,
+} from "./bounds.ts";
 import {
   literalFamily,
   literalCompatCo,
@@ -1326,6 +1334,18 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const t = synth(dc, opnd, env);
           if (t !== null && t.kind === "TypeRef" && t.ctor === "heap") {
           diag(dc, E0306, `\`new heap${e.operand.kind === "OwnExpr" ? " own" : ""}\` 的操作数已是 \`heap T\`（冗余装箱）`, e.span);
+        }
+      }
+      // P-33：无显式类型标注的 `new heap / handle / gc / arena` 与 `walkTypes` 共用同一 Boxable 定义处检查入口
+      if (
+        (e.head.ctor === "heap" || e.head.ctor === "handle" || e.head.ctor === "gc" || e.head.ctor === "arena") &&
+        e.operand.kind !== "ClosureExpr" &&
+        !(expected?.kind === "TypeRef" && expected.inner.kind === "TypeDyn")
+      ) {
+        const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+        const pt = synth(dc, opnd, env);
+        if (pt !== null) {
+          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true);
         }
       }
         const prevInNew = dc.state.newStackOperand;

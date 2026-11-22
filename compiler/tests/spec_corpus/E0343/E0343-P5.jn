@@ -1,0 +1,19 @@
+// case: E0343-P5
+// spec: next/08 E0343（P-33 Q5 对照正例：协议 trait dyn Eq 与用户 trait dyn Sh 仍合法）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 dyn 辅助函数，入口为 good()
+
+trait Sh { fn show(self) -> i64 }
+struct Boxed { v: i64 }
+impl Sh for Boxed { fn show(self) -> i64 { return self.v } }
+
+fn use_eq(x: dyn Eq) -> i64 { return 1 }
+fn use_sh(x: dyn Sh) -> i64 { return x.show() }
+
+fn good() -> i64 {
+  val b: Boxed = Boxed { v: 17 }
+  assert(use_sh(b) == 17)
+  return use_sh(b)
+}

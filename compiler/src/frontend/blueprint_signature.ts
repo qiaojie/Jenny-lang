@@ -41,6 +41,7 @@ import {
   buildBoundAliasContextFromFiles,
   expandAssocTypeBounds,
   expandBoundList,
+  expandTraitSupertraits,
   expandTypeParamConstraints,
   type BoundAliasContext,
   type ExpandedConstraints,
@@ -424,6 +425,11 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
       const a = tpKey(tp, be), b = tpKey(im.typeParams[i]!, ie);
       if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束不一致`);
     });
+  }
+  {
+    const bs = serExpandedConstraints(expandTraitSupertraits(bp, be.aliases.boundCtx), be);
+    const ms = serExpandedConstraints(expandTraitSupertraits(im, ie.aliases.boundCtx), ie);
+    if (bs !== ms) out.push(`超 trait 标记约束不一致`);
   }
   const bAssocs = bp.members.filter((m): m is AssocTypeDecl => m.kind === "AssocTypeDecl");
   const mAssocs = im.members.filter((m): m is AssocTypeDecl => m.kind === "AssocTypeDecl");

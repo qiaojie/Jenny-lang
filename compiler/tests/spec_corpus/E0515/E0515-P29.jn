@@ -1,0 +1,48 @@
+// case: E0515-P29
+// spec: next/01 §1.1（P-33 Q7-B′ 正例：trait Rep: NonView 签名与默认方法体用 Vec<Self>、<T: Rep> 调用方免重复写 NonView，且 jrt 运行验证 JS 后端不传标记字典）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+trait Rep: NonView {
+  fn val_of(self) -> i64
+  fn all(self) -> Vec<Self>
+  fn wrap_once(own self) -> Vec<Self> {
+    var v: Vec<Self> = Vec.new()
+    v.push(own self)
+    return v
+  }
+}
+
+struct Item { n: i64 }
+
+impl Rep for Item {
+  fn val_of(self) -> i64 { return self.n }
+  fn all(self) -> Vec<Item> {
+    var v: Vec<Item> = Vec.new()
+    v.push(Item { n: self.n })
+    return v
+  }
+}
+
+fn collect_via_rep<T: Rep>(x: T) -> i64 {
+  val v: Vec<T> = x.all()
+  return v.len().as<i64>() + x.val_of()
+}
+
+fn collect_via_nonview<T: NonView>(own x: T) -> isize {
+  var v: Vec<T> = Vec.new()
+  v.push(own x)
+  return v.len()
+}
+
+fn good() -> i64 {
+  val it: Item = Item { n: 41 }
+  val r: i64 = collect_via_rep(it)
+  assert(r == 42)
+  val wrapped: Vec<Item> = it.wrap_once()
+  assert(wrapped.len() == 1)
+  assert(collect_via_nonview(Item { n: 9 }) == 1)
+  return r
+}

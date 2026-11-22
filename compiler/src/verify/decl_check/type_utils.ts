@@ -333,8 +333,13 @@ export function typeHeadName(t: TypeExpr): string {
   }
 }
 
-/** decl 类型代入实参后是否出现 ref ctor 直接嵌套（E0305 判定） */
-export function nestedRefAfterSubst(t: TypeExpr, subst: ReadonlyMap<string, TypeExpr>, depth = 0): boolean {
+/** decl 类型代入实参后是否出现 ref ctor 直接嵌套、直接内层 T?、可空 borrow 或（泛型别名展开时）引用构造器内层视图（E0305 判定） */
+export function nestedRefAfterSubst(
+  t: TypeExpr,
+  subst: ReadonlyMap<string, TypeExpr>,
+  depth = 0,
+  isViewCheck?: (ty: TypeExpr) => boolean,
+): boolean {
   if (depth > 8) return false;
   const unwrap = (x: TypeExpr): TypeExpr =>
     x.kind === "TypeName" && x.path.length === 1 && subst.has(x.path[0]) ? subst.get(x.path[0])! : x;
@@ -343,27 +348,38 @@ export function nestedRefAfterSubst(t: TypeExpr, subst: ReadonlyMap<string, Type
     if (isRefCtor(inner)) return true;
     // D25：类型形参被代入成 `U?` 才算实例化产生的（定义里直接写出的 `heap T?` 已在定义处报 E0304）
     if (inner !== t.inner && nullableInner(t.ctor, inner)) return true;
-    return nestedRefAfterSubst(t.inner, subst, depth + 1);
+    // P-33 Q4-A1：无约束泛型类型别名代入后，视图进入非 shared 引用构造器直接内层（排除 heap/gc dyn/fn 与 arena str）报 E0305
+    if (
+      inner !== t.inner &&
+      t.ctor !== "shared" &&
+      !((t.ctor === "heap" || t.ctor === "gc") && (inner.kind === "TypeDyn" || inner.kind === "TypeFn")) &&
+      !(t.ctor === "arena" && inner.kind === "TypeName" && nomName(inner) === "str") &&
+      isViewCheck !== undefined &&
+      isViewCheck(inner)
+    ) {
+      return true;
+    }
+    return nestedRefAfterSubst(t.inner, subst, depth + 1, isViewCheck);
   }
   switch (t.kind) {
     case "TypeName": {
       if (subst.has(t.path[t.path.length - 1]) && t.path.length === 1) {
-        return nestedRefAfterSubst(subst.get(t.path[0])!, subst, depth + 1);
+        return nestedRefAfterSubst(subst.get(t.path[0])!, subst, depth + 1, isViewCheck);
       }
-      return t.segArgs.some((args) => args.some((a) => nestedRefAfterSubst(a, subst, depth + 1)));
+      return t.segArgs.some((args) => args.some((a) => nestedRefAfterSubst(a, subst, depth + 1, isViewCheck)));
     }
     case "TypeNullable": {
       // 裁定 P-20 第 6 项（禁止可空 guard）：类型形参被代入成 `borrow U` / `borrow(mut) U` 后得到外层 `borrow? U`（定义处直接写出的已在定义处报 E0304）
       const inner = unwrap(t.inner);
       if (inner !== t.inner && isRefCtor(inner) && inner.ctor === "borrow") return true;
-      return nestedRefAfterSubst(t.inner, subst, depth + 1);
+      return nestedRefAfterSubst(t.inner, subst, depth + 1, isViewCheck);
     }
-    case "TypeArray": case "TypeSlice": return nestedRefAfterSubst(t.elem, subst, depth + 1);
-    case "TypeResult": return nestedRefAfterSubst(t.ok, subst, depth + 1);
-    case "TypeTuple": return t.items.some((i) => nestedRefAfterSubst(i, subst, depth + 1));
+    case "TypeArray": case "TypeSlice": return nestedRefAfterSubst(t.elem, subst, depth + 1, isViewCheck);
+    case "TypeResult": return nestedRefAfterSubst(t.ok, subst, depth + 1, isViewCheck);
+    case "TypeTuple": return t.items.some((i) => nestedRefAfterSubst(i, subst, depth + 1, isViewCheck));
     case "TypeFn":
-      return t.params.some((p) => nestedRefAfterSubst(p, subst, depth + 1))
-        || nestedRefAfterSubst(t.ret.type, subst, depth + 1);
+      return t.params.some((p) => nestedRefAfterSubst(p, subst, depth + 1, isViewCheck))
+        || nestedRefAfterSubst(t.ret.type, subst, depth + 1, isViewCheck);
     default: return false;
   }
 }

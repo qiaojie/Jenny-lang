@@ -1,0 +1,15 @@
+// case: E0515-N39
+// spec: next/00 §1.7.1、next/01 §1.1（P-33 实例化点校验：Box<T: Boxable> 拒 str/heap U/U?/[]u8，Bag<T: NonView> 拒 str）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct U { v: i64 }
+struct Box<T: Boxable> { v: heap T }
+struct Bag<T: NonView> { items: Vec<T> }
+
+fn b1(x: Box<str>) -> i64 { return 0 }
+fn b2(x: Box<heap U>) -> i64 { return 0 }
+fn b3(x: Box<U?>) -> i64 { return 0 }
+fn b4(x: Box<[]u8>) -> i64 { return 0 }
+fn b5(x: Bag<str>) -> i64 { return 0 }

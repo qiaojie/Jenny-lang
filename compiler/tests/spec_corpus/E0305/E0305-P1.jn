@@ -1,9 +1,16 @@
 // case: E0305-P1
-// spec: next/00 §1.7.1 第 3 条
+// spec: next/00 §1.7.1 第 3 条（P-33：无约束泛型类型别名代入具名值类型 Node 合法）
 // expect: -
 // mode: run
 // milestone: M3
+// exec: driver 含泛型类型别名辅助函数，入口为 main_check()
 
 struct Node { v: i64 }
-struct Box<T> { value: heap T }
-fn good(b: Box<Node>) {}
+type HB<T> = heap T
+fn good(b: HB<Node>) -> i64 { return (*b).v }
+
+fn main_check() -> i64 {
+  val b: HB<Node> = new heap Node { v: 19 }
+  assert(good(b) == 19)
+  return good(b)
+}

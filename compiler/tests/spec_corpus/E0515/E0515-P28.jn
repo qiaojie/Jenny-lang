@@ -1,0 +1,42 @@
+// case: E0515-P28
+// spec: next/00 §1.7.1、next/01 §1.1（P-33 正例：NonView/Boxable 泛型签名、Send/TrivialCopy 蕴含 NonView、具名包装逃生舱与帧内 Vec<borrow S>）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+struct S { id: i64 }
+struct Slot { v: i64? }
+struct Box<T: Boxable> { v: heap T }
+
+fn boxed<T: Boxable>(own x: T) -> heap T { return new heap own x }
+fn mk_nv<T: NonView>() -> Vec<T> { return Vec.new() }
+fn mk_send<T: Send>() -> Vec<T> { return Vec.new() }
+fn mk_tc<T: TrivialCopy>() -> Vec<T> { return Vec.new() }
+fn same<T: Eq>(a: T, b: T) -> bool { return a == b }
+
+fn check_vec_borrow(g: borrow S) -> i64 {
+  var vb: Vec<borrow S> = Vec.new()
+  return vb.len().as<i64>()
+}
+
+fn good() -> i64 {
+  val b: heap i64 = boxed(42)
+  assert(*b == 42)
+  val bs: Box<Slot> = Box { v: new heap Slot { v: 7 } }
+  assert(((*bs.v).v ?? 0) == 7)
+  var v1: Vec<i64> = mk_nv<i64>()
+  v1.push(10)
+  var v2: Vec<heap i64> = mk_nv<heap i64>()
+  v2.push(new heap 20)
+  var v3: Vec<i64?> = mk_nv<i64?>()
+  v3.push(null)
+  var v4: Vec<i64> = mk_send<i64>()
+  v4.push(30)
+  var v5: Vec<i64> = mk_tc<i64>()
+  v5.push(40)
+  assert(v1.len() == 1 && v2.len() == 1 && v3.len() == 1 && v4.len() == 1 && v5.len() == 1)
+  assert(same("a", "a"))
+  assert(!same("a", "b"))
+  return *b
+}

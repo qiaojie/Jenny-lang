@@ -37,13 +37,13 @@
 
 ```jenny_decl
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
-pub struct Vec<T> {
+pub struct Vec<T: NonView> {
   data: ptr<T>,
   len: isize,
   cap: isize,
 }
 
-impl<T> Vec<T> {
+impl<T: NonView> Vec<T> {
   pub fn new() -> Vec<T>
     ensures result.len() == 0 && result.cap() == 0
   pub fn with_capacity(cap: isize) -> Vec<T>
@@ -96,6 +96,6 @@ impl<T> Vec<T> {
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
 }
 
-impl<T> Default for Vec<T> { pub fn default() -> Vec<T> }
-impl<T: Clone> Clone for Vec<T> { pub fn clone(self) -> Vec<T> }
+impl<T: NonView> Default for Vec<T> { pub fn default() -> Vec<T> }
+impl<T: NonView + Clone> Clone for Vec<T> { pub fn clone(self) -> Vec<T> }
 ```

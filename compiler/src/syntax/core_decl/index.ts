@@ -326,6 +326,8 @@ function parseStaticDecl(p: Parser, vis: Visibility | null, attrs: readonly Attr
   return { kind: "StaticDecl", attrs, vis, name: name.value, type, value, span: mergeSpans(attrs[0]?.span ?? kw.span, value.span) };
 }
 
+const USER_ALLOWED_SUPERTRAIT_MARKERS: ReadonlySet<string> = new Set(["NonView", "Boxable"]);
+
 function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attribute[] = []): TopDecl {
   const kw = p.expect("trait");
   const name = p.expectTypeDeclName("trait 名");
@@ -341,12 +343,23 @@ function parseTraitDecl(p: Parser, vis: Visibility | null, attrs: readonly Attri
     if (p.allowBuiltinAttr) {
       supertraits = bounds;
     } else {
-      const boundNames = bounds.map((b) => b.path.join(".")).join(" + ");
-      p.noteParseError(
-        `用户代码不支持超 trait 声明（\`trait ${name.value}: ${boundNames}\`）；超 trait 子句仅用于语言内建蓝图（P-31 #18）`,
-        `去掉 \`trait ${name.value}\` 后的 \`: ${boundNames}\`，在泛型约束处用 \`+\` 组合约束，例如 \`T: ${name.value} + ${boundNames}\``,
-        mergeSpans(colon.span, p.spanOfLast()),
+      const invalid = bounds.filter(
+        (b) =>
+          b.path.length !== 1 ||
+          (b.segArgs[0]?.length ?? 0) !== 0 ||
+          !USER_ALLOWED_SUPERTRAIT_MARKERS.has(b.path[0]!),
       );
+      if (invalid.length === 0) {
+        supertraits = bounds;
+      } else {
+        const boundNames = bounds.map((b) => b.path.join(".")).join(" + ");
+        const badNames = invalid.map((b) => b.path.join(".")).join("、");
+        p.noteParseError(
+          `用户 trait 仅允许声明内建标记 \`NonView\` / \`Boxable\` 作为超 trait（\`trait ${name.value}: ${boundNames}\` 中的 \`${badNames}\` 不在白名单内，P-31 #18 / P-33 Q7-B′）`,
+          `去掉不允许的超 trait \`${badNames}\`；一般约束组合请在泛型约束位写 \`T: ${name.value} + ${boundNames}\` 或使用约束别名`,
+          mergeSpans(colon.span, p.spanOfLast()),
+        );
+      }
     }
   }
   p.skipSemis();

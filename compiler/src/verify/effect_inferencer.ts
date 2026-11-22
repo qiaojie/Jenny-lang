@@ -16,7 +16,7 @@
 import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
 import { declKeyOfDecl } from "./type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
-import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
+import { classifyTypeAliases, collectUserTraitSupertraits, expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
@@ -261,9 +261,11 @@ function collectNodes(pkg: LoadedPackage): {
     }
   }
   const isEffTraitKey = (k: string): boolean => traitDeclByKey.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k);
+  const effUserSupers = collectUserTraitSupertraits(traitDeclByKey);
   const effClassified = classifyTypeAliases({
     rawAliases: rawAliasByKey,
     isTraitKey: isEffTraitKey,
+    userTraitSupertraits: effUserSupers,
     keyOfTypeName: keyOf,
   });
   const boundCtx: BoundAliasContext = {
@@ -271,6 +273,7 @@ function collectNodes(pkg: LoadedPackage): {
     boundAliases: effClassified.boundAliases,
     valueAliases: effClassified.valueAliases,
     isTraitKey: isEffTraitKey,
+    userTraitSupertraits: effUserSupers,
     keyOfTypeName: keyOf,
   };
   for (const m of pkg.modules) {

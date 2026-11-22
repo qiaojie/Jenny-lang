@@ -12,7 +12,15 @@
 // 不在下游重复硬编码。由常驻守卫 compiler/tools/bound_entry_guard.ts 强制禁止绕过。
 // ============================================================================
 
-import { moduleKeyOf, type ModuleFile, type TypeAliasDecl, type TypeExpr, type TypeName, type TypeParam } from "../core/ast.ts";
+import {
+  moduleKeyOf,
+  type ModuleFile,
+  type TraitDecl,
+  type TypeAliasDecl,
+  type TypeExpr,
+  type TypeName,
+  type TypeParam,
+} from "../core/ast.ts";
 import { declKeyOfDecl, displayName, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.ts";
 import { getBuiltinSupertraits } from "../sema/builtin_index.ts";
@@ -60,6 +68,8 @@ export interface BoundAliasContext {
   readonly boundAliases: ReadonlyMap<string, ResolvedBoundAlias>;
   readonly valueAliases: ReadonlyMap<string, TypeAliasDecl>;
   readonly isTraitKey: (key: string) => boolean;
+  /** P-33 Q7-B′：用户 trait 声明的标记超 trait 映射（按 DeclKey 唯一名键控；缺省时按空表失败关闭） */
+  readonly userTraitSupertraits?: ReadonlyMap<string, readonly string[]>;
   readonly keyOfTypeName?: (t: TypeName) => string;
   readonly keyOfTypeExpr?: (t: TypeExpr) => string;
 }
@@ -144,11 +154,28 @@ function expandValueAliasRec(
   return expandValueAliasRec(d.targets[0]!, valueAliases, keyOfTN, next);
 }
 
+/**
+ * P-33 Q7-B′：从 trait 声明表收集用户 trait 声明的超 trait（全编译器读取 `TraitDecl.supertraits` 的唯一入口之一，由 E40 守卫）。
+ * 返回按传入键（DeclKey 唯一名）索引的只读映射。
+ */
+export function collectUserTraitSupertraits(
+  traits: ReadonlyMap<string, TraitDecl>,
+): Map<string, readonly string[]> {
+  const out = new Map<string, readonly string[]>();
+  for (const [key, d] of traits) {
+    if (d.supertraits && d.supertraits.length > 0) {
+      out.set(key, d.supertraits.map((st) => st.path.join(".")));
+    }
+  }
+  return out;
+}
+
 function addTraitWithSupertraits(
   target: Map<string, ResolvedTraitBound>,
   node: TypeName,
   key: string,
   sourceAlias: string | null,
+  userTraitSupertraits?: ReadonlyMap<string, readonly string[]>,
 ): void {
   if (!target.has(key)) {
     target.set(key, {
@@ -158,22 +185,32 @@ function addTraitWithSupertraits(
       sourceAlias,
     });
   }
-  // P-31 #18 + P-32 M2：内建超 trait 闭包唯一读取 BASE_BUILTIN_INDEX.traitSupertraits
-  const supers = getBuiltinSupertraits(key);
-  for (const sup of supers) {
-    if (!target.has(sup)) {
-      const supNode: TypeName = {
-        kind: "TypeName",
-        path: [sup],
-        segArgs: [[]],
-        span: node.span,
-      };
-      target.set(sup, {
-        key: sup,
-        displayName: sup,
-        node: supNode,
-        sourceAlias,
-      });
+  // P-31 #18 + P-32 M2 + P-33 Q7-B′：内建超 trait 闭包与用户 trait 标记超 trait 的唯一传递 BFS 展开入口
+  const queue: string[] = [key];
+  const visited = new Set<string>([key]);
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    const builtinSupers = getBuiltinSupertraits(cur);
+    const userSupers = userTraitSupertraits?.get(cur) ?? [];
+    for (const sup of [...builtinSupers, ...userSupers]) {
+      if (!target.has(sup)) {
+        const supNode: TypeName = {
+          kind: "TypeName",
+          path: [sup],
+          segArgs: [[]],
+          span: node.span,
+        };
+        target.set(sup, {
+          key: sup,
+          displayName: sup,
+          node: supNode,
+          sourceAlias,
+        });
+      }
+      if (!visited.has(sup)) {
+        visited.add(sup);
+        queue.push(sup);
+      }
     }
   }
 }
@@ -201,6 +238,7 @@ function intersectCands(
 export interface ClassifyOptions {
   readonly rawAliases: ReadonlyMap<string, TypeAliasDecl>;
   readonly isTraitKey: (key: string) => boolean;
+  readonly userTraitSupertraits?: ReadonlyMap<string, readonly string[]>;
   readonly keyOfTypeName?: (t: TypeName) => string;
   readonly keyOfTypeExpr?: (t: TypeExpr) => string;
   readonly builtinTypeSets?: ReadonlyMap<string, readonly TypeExpr[]>;
@@ -387,14 +425,14 @@ export function classifyTypeAliases(opts: ClassifyOptions): ClassifiedAliases {
       displayParts.push(printType(item));
       const ik = keyOfTN(item);
       if (isTraitKey(ik)) {
-        addTraitWithSupertraits(traitMap, item, ik, null);
+        addTraitWithSupertraits(traitMap, item, ik, null, opts.userTraitSupertraits);
       } else if (typeSets.has(ik)) {
         candMap = intersectCands(candMap, typeSets.get(ik)!, valueAliases, keyOfTN, keyOfTE);
       } else if (rawAliases.has(ik) && kindMemo.get(ik) === "bound" && !selfSkip?.has(ik)) {
         const sub = expandBoundAlias(ik, nextV);
         if (sub.cyclic) cyclic = true;
         for (const tr of sub.traits) {
-          addTraitWithSupertraits(traitMap, tr.node, tr.key, null);
+          addTraitWithSupertraits(traitMap, tr.node, tr.key, null, opts.userTraitSupertraits);
         }
         if (sub.cands !== null) {
           candMap = intersectCands(candMap, sub.cands, valueAliases, keyOfTN, keyOfTE);
@@ -483,7 +521,7 @@ export function expandBoundList(
       aliasDisplays.push(srcLabel);
       for (const tr of ba.traits) {
         if (!sources.has(tr.key)) sources.set(tr.key, srcLabel);
-        addTraitWithSupertraits(traitMap, tr.node, tr.key, srcLabel);
+        addTraitWithSupertraits(traitMap, tr.node, tr.key, srcLabel, ctx.userTraitSupertraits);
       }
       if (ba.cands !== null) {
         candMap = intersectCands(candMap, ba.cands, ctx.valueAliases, keyOfTN, keyOfTE);
@@ -496,11 +534,11 @@ export function expandBoundList(
       continue;
     }
     if (ctx.isTraitKey(bk)) {
-      addTraitWithSupertraits(traitMap, b, bk, null);
+      addTraitWithSupertraits(traitMap, b, bk, null, ctx.userTraitSupertraits);
       continue;
     }
     // 未知名字（resolver 已报 E0347）或非法具体类型：保留为 trait 项以便既有未知名逻辑不崩，并记入 invalidConcrete
-    addTraitWithSupertraits(traitMap, b, bk, null);
+    addTraitWithSupertraits(traitMap, b, bk, null, ctx.userTraitSupertraits);
     invalidConcrete.push(b);
   }
 
@@ -557,6 +595,7 @@ export function buildBoundAliasContextFromFiles(
 ): BoundAliasContext {
   const rawAliases = new Map<string, TypeAliasDecl>();
   const traitKeys = new Set<string>([...BUILTIN_TRAITS, ...AUTO_MARKER_TRAITS]);
+  const userTraitSupertraits = new Map<string, readonly string[]>();
 
   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
   const registerFile = (f: ModuleFile): void => {
@@ -566,6 +605,11 @@ export function buildBoundAliasContextFromFiles(
         const uk = mk ? unameOfKey(declKeyOfDecl(mk, it.name)) : it.name;
         traitKeys.add(uk);
         traitKeys.add(it.name);
+        if (it.supertraits && it.supertraits.length > 0) {
+          const sups = it.supertraits.map((st) => st.path.join("."));
+          userTraitSupertraits.set(uk, sups);
+          if (!userTraitSupertraits.has(it.name)) userTraitSupertraits.set(it.name, sups);
+        }
       } else if (it.kind === "TypeAliasDecl") {
         const uk = mk ? unameOfKey(declKeyOfDecl(mk, it.name)) : it.name;
         rawAliases.set(uk, it);
@@ -579,6 +623,7 @@ export function buildBoundAliasContextFromFiles(
   const classified = classifyTypeAliases({
     rawAliases,
     isTraitKey,
+    userTraitSupertraits,
     selfSkip,
   });
 
@@ -587,6 +632,7 @@ export function buildBoundAliasContextFromFiles(
     boundAliases: classified.boundAliases,
     valueAliases: classified.valueAliases,
     isTraitKey,
+    userTraitSupertraits,
   };
 }
 
@@ -596,6 +642,27 @@ export function expandAssocTypeBounds(
   ctx: BoundAliasContext,
 ): ExpandedConstraints {
   return expandBoundList(decl.bounds, null, ctx);
+}
+
+/** P-33 Q7-B′：读取 `TraitDecl.supertraits` 经同一入口展开（供 `decl_rules` / `bounds` / `blueprint_signature` 使用，由 E40 守卫） */
+export function expandTraitSupertraits(
+  decl: TraitDecl,
+  ctx: BoundAliasContext,
+): ExpandedConstraints {
+  return expandBoundList(decl.supertraits ?? null, null, ctx);
+}
+
+/** P-33 Q7-B′：计算 `TraitDecl` 内部 `Self` 的规范约束集合（本 trait + 全部传递闭合的标记超 trait） */
+export function expandTraitSelfBounds(
+  traitKey: string,
+  decl: TraitDecl,
+  ctx: BoundAliasContext,
+): Set<string> {
+  const out = new Set<string>([traitKey]);
+  const exp = expandTraitSupertraits(decl, ctx);
+  for (const k of exp.traitKeys) out.add(k);
+  for (const m of exp.markerNames) out.add(m);
+  return out;
 }
 
 /** 检查 `TypeAliasDecl` 是否有 `+` 约束项（供 `ctfe` / `blueprint_signature` 使用，免除直接访问 `boundTargets`） */

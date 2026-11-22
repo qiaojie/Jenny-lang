@@ -44,7 +44,13 @@ import type {
 import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
-import { classifyTypeAliases, expandTypeParamConstraints, type BoundAliasContext, type ResolvedBoundAlias } from "../../verify/bound_alias.ts";
+import {
+  classifyTypeAliases,
+  collectUserTraitSupertraits,
+  expandTypeParamConstraints,
+  type BoundAliasContext,
+  type ResolvedBoundAlias,
+} from "../../verify/bound_alias.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -330,11 +336,13 @@ export class JsGen {
   private readonly typeSets = new Map<string, readonly TypeExpr[]>();
   private readonly boundAliases = new Map<string, ResolvedBoundAlias>();
   private readonly valueAliasDecls = new Map<string, TypeAliasDecl>();
+  private readonly userTraitSupertraits = new Map<string, readonly string[]>();
   private readonly boundAliasCtx: BoundAliasContext = {
     typeSets: this.typeSets,
     boundAliases: this.boundAliases,
     valueAliases: this.valueAliasDecls,
     isTraitKey: (k) => this.traits.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
+    userTraitSupertraits: this.userTraitSupertraits,
   };
   private readonly consts = new Map<string, { decl: ConstDecl; js: string }>();
   /** P-24：impl 常量延迟登记——implId→成员名的发射体名映射（emit 期 implInfoOf 可用后填充） */
@@ -692,9 +700,11 @@ export class JsGen {
 
   private classifyTypeAliases(): void {
     const isTraitKey = (k: string): boolean => this.traits.has(k) || BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k);
+    for (const [k, sups] of collectUserTraitSupertraits(this.traits)) this.userTraitSupertraits.set(k, sups);
     const classified = classifyTypeAliases({
       rawAliases: this.rawTypeAliases,
       isTraitKey,
+      userTraitSupertraits: this.userTraitSupertraits,
       builtinTypeSets: this.typeSets,
     });
     for (const [k, d] of classified.valueAliases) {
@@ -861,7 +871,7 @@ export class JsGen {
     if (rt !== null && rt.kind === "TypeRef" && rt.ctor === "borrow") return `rt.coerce(${v}, "guard", ${this.site(span)})`;
     const s = this.scalarOf(rt);
     if (s !== null) return `rt.coerce(${v}, ${JSON.stringify(s)}, ${this.site(span)})`;
-    const tsParam = this.bareTypeSetParam(rt);
+    const tsParam = rt !== null && rt.kind === "TypeRef" ? null : this.bareTypeSetParam(rt);
     if (tsParam !== null) {
       const cands = this.fn?.typeSetParams.get(tsParam) ?? [];
       if (cands.some((c) => SCALARS.has(c.head))) {
@@ -872,14 +882,15 @@ export class JsGen {
       }
       return v;
     }
-    const tpIdx = this.bareTypeParamIdx(rt);
+    // P-33：`heap T` 返回/绑定值是堆盒而非裸 T，不得按 `__td.name` 标量定型（同 3399 行 dictCode 口径）
+    const tpIdx = rt !== null && rt.kind === "TypeRef" ? -1 : this.bareTypeParamIdx(rt);
     if (tpIdx >= 0) return `rt.coerce(${v}, __td${tpIdx}.name, ${this.site(span)})`;
     if (rt !== null && rt.kind === "TypeArray") {
       const e = this.scalarOf(rt.elem);
       if (e !== null) {
         return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${JSON.stringify(e)}, ${this.site(span)}))`;
       }
-      const elemTs = this.bareTypeSetParam(rt.elem);
+      const elemTs = rt.elem.kind === "TypeRef" ? null : this.bareTypeSetParam(rt.elem);
       if (elemTs !== null) {
         const cands = this.fn?.typeSetParams.get(elemTs) ?? [];
         if (cands.some((c) => SCALARS.has(c.head))) {
@@ -889,7 +900,7 @@ export class JsGen {
           );
         }
       }
-      const elemTpIdx = this.bareTypeParamIdx(rt.elem);
+      const elemTpIdx = rt.elem.kind === "TypeRef" ? -1 : this.bareTypeParamIdx(rt.elem);
       if (elemTpIdx >= 0) {
         return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, __td${elemTpIdx}.name, ${this.site(span)}))`;
       }
@@ -3863,7 +3874,7 @@ export class JsGen {
     }
     if (h.kind === "ArrayHead") {
       const elem = this.scalarOf(h.elem);
-      const elemTpIdx = this.bareTypeParamIdx(h.elem);
+      const elemTpIdx = h.elem.kind === "TypeRef" ? -1 : this.bareTypeParamIdx(h.elem);
       const co = (v: string): string =>
         elem !== null
           ? `rt.coerce(${v}, ${JSON.stringify(elem)}, ${st})`

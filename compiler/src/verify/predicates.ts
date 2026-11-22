@@ -25,6 +25,7 @@ import { nomName } from "./type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
 import { expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
 
+// 缺省回退上下文（无用户 trait 与用户别名）：缺 userTraitSupertraits 时按失败关闭处理（只会多拒、不会放过）
 const FALLBACK_BOUND_ALIAS_CTX: BoundAliasContext = {
   typeSets: new Map(),
   boundAliases: new Map(),
@@ -265,7 +266,7 @@ function namedParts(
   return parts === null || parts === CYCLIC ? parts : parts.map((p) => p.type);
 }
 
-type PredCtx = { ix: PredIndex; seen: Set<string> };
+type PredCtx = { ix: PredIndex; seen: Set<string>; strictParams?: boolean };
 type P = (ctx: PredCtx, t: TypeExpr) => PredAnswer;
 
 /**
@@ -288,18 +289,27 @@ function foldNamed(ctx: PredCtx, t: TypeName, pred: P, comb: (xs: readonly PredA
  * NeedsDrop 按 K1 保守 UniqueMove∧NeedsDrop 取 YES；Send / Sync 只有
  * 声明对应约束才放行（§5.1 第 12 行）。多约束取合取。
  */
+/**
+ * 约束集合是否排除视图（单源判定，供 `predicates.paramAnswer("isView")` 与 `ownership_checker.viewParams` 共用）：
+ * `Boxable` / `Send` / `Sync` / `SharedValue` / `TrivialCopy` 在 `marker.jni` 均声明 `: NonView`，
+ * 经 `bound_alias.ts` 传递闭包（含用户 `trait Tr: NonView`）后，凡排除视图的约束必含 `NonView`。
+ */
+export function boundsExcludeView(bounds: ReadonlySet<string> | readonly string[]): boolean {
+  if ("has" in bounds) return (bounds as ReadonlySet<string>).has("NonView");
+  return (bounds as readonly string[]).includes("NonView");
+}
+
 function paramAnswer(pred: PredName, bounds: ReadonlySet<string>): PredAnswer {
   switch (pred) {
     case "isView":
-      // Send / Sync / SharedValue 约束排除视图（视图 ¬Send∧¬Sync，共享值非借用）
-      return bounds.has("Send") || bounds.has("Sync") || bounds.has("SharedValue") ? NO : DEF;
+      return boundsExcludeView(bounds) ? NO : DEF;
     case "treeOnly":
       // guard / 冷 Fiber 均 ¬Send∧¬Sync∧¬TrivialCopy
       return bounds.has("Send") || bounds.has("Sync") || bounds.has("TrivialCopy") ? NO : DEF;
     case "domainBound":
       return bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
     case "arenaStorable":
-      // TrivialCopy 仍可实例化为视图（非基例）或域绑定平凡值，保守推迟
+      // G-32：TrivialCopy 排除视图，但仍可能实例化为非 ArenaStorable 平凡值（如 raw T），保守推迟
       return bounds.has("SharedValue") ? NO : DEF;
     case "mayContainStrongGc":
       return bounds.has("TrivialCopy") || bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
@@ -328,7 +338,11 @@ const isView: P = (ctx, t) => {
     case "TypeBrand": case "TypeConstArg": return NO;
     case "TypeRef": return NO; // 全部引用构造器都不是视图（borrow 是 guard 值；arena 2026-10-23 起非视图）
     case "TypeName": {
-      const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("isView", b);
+      const b = isParam(ctx.ix, t);
+      if (b !== null) {
+        const ans = paramAnswer("isView", b);
+        return ctx.strictParams && ans === DEF ? YES : ans;
+      }
       const n = nomName(t);
       if (n === "str") return YES;
       if (n === "Fiber") return YES; // §4.3 V：有借用时为视图，类型层保守真
@@ -592,11 +606,21 @@ const sync: P = (ctx, t) => {
   }
 };
 
-type StorageKind = "trivial" | "view" | "shared" | "unique" | "deferred";
+/**
+ * 存储分类五态 + 未定形参态（`param_unknown`）：
+ * `combineStorage` 优先级：`deferred > unique > param_unknown > view > shared > trivial`
+ * - `deferred`：未知/自递归类型，不出结论；
+ * - `unique`：存在具体唯一所有权字段或自定义 `drop`，整体必为 `UniqueMove`；
+ * - `param_unknown`：含无 `TrivialCopy`/`SharedValue`/`UniqueMove` 约束的类型形参 `T`，
+ *   不能证明 `TrivialCopy`、`SharedValue` 或 `UniqueMove`（防 `W<T>` 误满足 `UniqueMove`）；
+ * - `view` / `shared` / `trivial`：全字段确定时的常规归纳。
+ */
+type StorageKind = "trivial" | "view" | "shared" | "unique" | "param_unknown" | "deferred";
 
 function combineStorage(xs: readonly StorageKind[]): StorageKind {
   if (xs.some((x) => x === "deferred")) return "deferred";
   if (xs.some((x) => x === "unique")) return "unique";
+  if (xs.some((x) => x === "param_unknown")) return "param_unknown";
   if (xs.some((x) => x === "view")) return "view";
   if (xs.some((x) => x === "shared")) return "shared";
   return "trivial";
@@ -624,7 +648,8 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       if (b !== null) {
         if (b.has("TrivialCopy")) return "trivial";
         if (b.has("SharedValue")) return "shared";
-        return "unique";
+        if (b.has("UniqueMove")) return "unique";
+        return "param_unknown";
       }
       const n = nomName(t);
       if (n === "str") return "view";
@@ -642,7 +667,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       if (parts === null || parts === CYCLIC) return "deferred";
       const ans = combineStorage(parts.map((p) => classifyStorage(ctx, p)));
       ctx.seen.delete(n);
-      if (en !== undefined && en.kind === "ErrorDecl" && ans !== "trivial" && ans !== "deferred") {
+      if (en !== undefined && en.kind === "ErrorDecl" && ans !== "trivial" && ans !== "deferred" && ans !== "param_unknown") {
         return "unique";
       }
       return ans;
@@ -662,6 +687,34 @@ export function predicate(ix: PredIndex, name: PredName, t: TypeExpr): PredAnswe
 }
 
 export function isViewType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "isView", t); }
+/** P-33：`NonView`（¬IsView），与 `isView` 共用唯一结构递归；`strictParams=true` 时无排除视图约束的形参判 `no`（未知名/自递归仍 `deferred`） */
+export function nonViewType(ix: PredIndex, t: TypeExpr, strictParams = false): PredAnswer {
+  const v = isView({ ix, seen: new Set(), strictParams }, t);
+  if (v === DEF) return DEF;
+  return v === NO ? YES : NO;
+}
+/** P-33：`Boxable`（¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable ∧ ¬TypeResult），与 `isView` 共用唯一结构递归 */
+export function boxableType(ix: PredIndex, t: TypeExpr, strictParams = false): PredAnswer {
+  let cur = t;
+  const seenAlias = new Set<string>();
+  while (cur.kind === "TypeName") {
+    const n = nomName(cur);
+    if (seenAlias.has(n)) return DEF;
+    const ta = ix.typeAlias?.(n);
+    if (ta === undefined || ta.targets.length !== 1) break;
+    seenAlias.add(n);
+    cur = subst(ta.targets[0]!, declEnv(ta.typeParams, lastArgs(cur)));
+  }
+  if (cur.kind === "TypeRef" || cur.kind === "TypeNullable" || cur.kind === "TypeResult") return NO;
+  if (cur.kind === "TypeName") {
+    const b = isParam(ix, cur);
+    if (b !== null) {
+      if (b.has("Boxable")) return YES;
+      return strictParams ? NO : DEF;
+    }
+  }
+  return nonViewType(ix, cur, strictParams);
+}
 export function treeOnlyType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "treeOnly", t); }
 export function domainBoundType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "domainBound", t); }
 export function arenaStorableType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "arenaStorable", t); }
@@ -718,7 +771,7 @@ export function trivialCopyBlame(ix: PredIndex, t: TypeExpr, allowViews = false)
     const kids = depth < 32 ? blameChildren(ix, cur) : [];
     if (kids.length === 0) {
       const c = cls(cur);
-      const bad = c === "unique" || c === "shared" || (c === "view" && !allowViews);
+      const bad = c === "unique" || c === "param_unknown" || c === "shared" || (c === "view" && !allowViews);
       return bad ? { path, leaf: cur, reason: blameReason(ix, cur) } : null;
     }
     for (const k of kids) {

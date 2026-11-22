@@ -108,3 +108,23 @@
 - 5. `G-32` 回改：core/03 §3.1 第 131 行要连公式 `¬TrivialCopy(Type(p))` 一起改写（改成“非按位复制：既非 `TrivialCopy` 也非视图及其按位组合”一类），并核对同卷 §3.3 第 157、159 行口径一致。`classifyStorage` 新增 `"param_unknown"` 时写明它在 `combineStorage` 中的优先级；在 `tests/predicates/run_tests.ts` 补 `W<T>`（含 / 不含具体 `unique` 字段）的 `UniqueMove`、`TrivialCopy`、`SharedValue` 三态单测；`trivialCopyBlame` 文案不变。
 - 6. `BoundAliasContext` 构造点清单补上 `predicates.ts:28` 的 `FALLBACK_BOUND_ALIAS_CTX`，并写明缺 `userTraitSupertraits` 时按失败关闭处理（只会多拒、不会放过）。
 - 7. 泛型别名使用点“展开后复走 `walkTypes`”时，复用现有的 `expandTypeAlias` / `subst` 代换，不要新写一份形参代换逻辑。
+
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方：** `agy-code`（分支 `orch/T-20261122-p33-nonview-boxable`）
+- **修法性质：** 根本解决（0 新增 `TEMP(...)` 标记、0 新增模块级可变状态、0 新增平行状态表）
+- **核心产出：**
+  1. **内建真值源与生成物**：`library/builtin/{marker,vec,slots,domains}.jni` 新增 `NonView`、`Boxable: NonView` 及 `Send`/`Sync`/`SharedValue`/`TrivialCopy: NonView`，为 `Vec`/`SlotBuf`/`SlotPut` 与句柄/guard 补全约束，运行 `builtin-sync` / `diag-sync` / `grammar-sync`，四项 `*-check` 零漂移。
+  2. **规范同批切换与 `G-32` 回填**：更新 `next/00`、`next/01`、`core/01`、`core/02`、`core/03`（含 `G-32` §3.1 第 131 行与公式、§3.3 第 157 行，`E0207-N25/N28` 判定不变）、`core/04`、`next/08`。
+  3. **编译器与第 0 步核对补充 #1～#7**：单源 `boundsExcludeView`、`AUTO_MARKER_TRAITS` 统一驱动 `satisfiesTrait`（同批修复 `D231`）与 Q5 `dyn` 拦截、定义处单入口 `checkRefCtorInnerBoxable` 与 `BASE_BUILTIN_INDEX.decls.structs` 容器检查（顺带关闭结构体字段与枚举载荷具体视图 `Vec<str>`/`heap str` 既有漏报，统一报 `E0203`）、Q7-B′ 用户标记超 trait 白名单与 `bound_alias.ts` 唯一闭包（同步 `E40` 守卫与 `blueprint_signature.ts`）、Q2-A 具体 `Vec<str>` 去重、泛型类型别名定义处豁免与展开点复用 `expandTypeAlias` 全检；同步修复 `gen.ts` `coerce()` 误对 `heap T` 拆盒定型的既有缺陷。
+  4. **语料、探针与台账**：改写 5 个既有语料、新增 20 个 `spec_corpus` 用例（含 `jrt` 运行断言与五维多文件探针）、更新 `predicates/run_tests.ts`（21/21）、`builtins/run_tests.ts` 与 `soundness_matrix.ts`；R15 台账只追加更新 `D125`、`D128`、`D231` 与 `G-32`（`D127`、`D232` 不动）。
+- **实测门禁：**
+  - `cd compiler && node tools/regress.ts`：**40 / 40 通过**（`E16` `run 1752/1752`、`E19` `tsc 0 错误`、`E23`/`E24` 健全性缺陷 `0/0`、`E27`/`E28`/`E29` 异常 `0`、`E37` `14/14`、`E40` `0 绕过`）；
+  - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `p14_box_str_uaf.jn`：`check` 报 `E0515` 拒绝，`run --unchecked` 稳定报 `[UAF]`；
+  - 6 刀撤回变异（隔离副本）：**6 / 6 全部变红**；
+  - `patch_census`：`S=51(0), F=22(0), T=6(0), R=270(-1), W=103(0), K=36(0), G=9(0)`。
+- **未做 / 边界：** `D127`、`D232` 显式保留在层 2；未放开 `shared`/`arena`/`gc` 门禁；用户超 trait 仅放行 `NonView`/`Boxable`；未做 Q6 签名良构蕴含约束。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261122-p33-nonview-boxable.md`](../log/tasks/T-20261122-p33-nonview-boxable.md)。

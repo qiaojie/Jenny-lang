@@ -56,10 +56,10 @@ function stripCommentsPreserveLines(src: string): string {
 }
 
 const PATTERNS: readonly { readonly label: string; readonly re: RegExp }[] = [
-  { label: "成员访问", re: /\.(?:bounds|unionBounds|boundTargets)\b/g },
-  { label: "字符串键", re: /["'](?:bounds|unionBounds|boundTargets)["']/g },
-  { label: "解构绑定", re: /(?:const|let|var)\s*\{[^}\n]*\b(?:bounds|unionBounds|boundTargets)\b[^}\n]*\}\s*=/g },
-  { label: "参数解构", re: /\(\s*\{[^}\n]*\b(?:bounds|unionBounds|boundTargets)\b(?!\s*:\s*(?:\[|null|undefined))[^}\n]*\}\s*(?::[^)]*)?\)\s*(?::[^=]+)?=>/g },
+  { label: "成员访问", re: /\.(?:bounds|unionBounds|boundTargets|supertraits)\b/g },
+  { label: "字符串键", re: /["'](?:bounds|unionBounds|boundTargets|supertraits)["']/g },
+  { label: "解构绑定", re: /(?:const|let|var)\s*\{[^}\n]*\b(?:bounds|unionBounds|boundTargets|supertraits)\b[^}\n]*\}\s*=/g },
+  { label: "参数解构", re: /\(\s*\{[^}\n]*\b(?:bounds|unionBounds|boundTargets|supertraits)\b(?!\s*:\s*(?:\[|null|undefined))[^}\n]*\}\s*(?::[^)]*)?\)\s*(?::[^=]+)?=>/g },
 ];
 
 const JS_KEYWORDS = new Set(["if", "for", "while", "switch", "catch", "else", "return", "try", "do"]);

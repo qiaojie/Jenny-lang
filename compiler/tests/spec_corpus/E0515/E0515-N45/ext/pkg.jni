@@ -1,0 +1,5 @@
+```jenny_decl
+module ext
+
+pub fn save<T: Boxable>(own x: T) -> heap T
+```

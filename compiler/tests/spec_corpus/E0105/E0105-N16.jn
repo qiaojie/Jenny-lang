@@ -1,0 +1,10 @@
+// case: E0105-N16
+// spec: next/00 附录 A、next/01 §1.1（P-33 Q7-B′ 白名单反例：用户 trait 仅放行 NonView/Boxable，用户 trait/Eq/Send 仍报 E0105）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+trait A { fn a(self) -> i64 }
+trait BadUser: A { fn x(self) -> i64 }
+trait BadEq: Eq { fn y(self) -> i64 }
+trait BadSend: Send { fn z(self) -> i64 }

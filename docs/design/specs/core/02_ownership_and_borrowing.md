@@ -25,7 +25,7 @@
 
 三特征互斥判定优先级：$\text{NeedsDrop} \supseteq \text{UniqueMove} \cup \text{SharedValue}$；一个类型不可同时满足 $\text{UniqueMove}$ 与 $\text{SharedValue}$。
 
-**泛型形参**（2026-10-26，收口裁定 K1）：定义处对没有约束的 `T` 按最保守假设判定（`UniqueMove ∧ NeedsDrop`），复制报 `E0211`；内建标记约束 `<T: TrivialCopy>` / `<T: SharedValue>` 放行对应操作；实例化后复检。规则本体见 [next/01 §4.1](../next/01_traits_and_generics.md) “抽象形参判定层级”（vNext 泛型回归时生效）。
+**泛型形参**（2026-10-26，收口裁定 K1；2026-11-22 `P-33` 扩充）：定义处对没有约束的 `T` 按最保守假设判定（`UniqueMove ∧ NeedsDrop`，且可能是视图），复制报 `E0211`；内建标记约束 `<T: NonView>` / `<T: Boxable>` / `<T: TrivialCopy>` / `<T: SharedValue>` / `<T: UniqueMove>` / `<T: Send>` / `<T: Sync>` 按约束放行对应操作（其中 `Boxable`/`TrivialCopy`/`SharedValue`/`Send`/`Sync` 均自动蕴含 `NonView`）。规则本体见 [next/01 §4.1](../next/01_traits_and_generics.md) “抽象形参判定层级”。
 
 视图谓词 $\text{IsView}(\tau)$（`str`、`[]T`、栈闭包、含视图字段的 struct）的完整规则见 `core/03_views_and_origin.md`；本卷仅在状态机中引用其冻结状态。
 

@@ -26,23 +26,23 @@
 
 ```jenny_decl
 @builtin(builtin_enum, ownership = "Structural", layout = "enum")
-pub enum SlotPut<T> {
+pub enum SlotPut<T: NonView> {
   Placed(isize),
   Full(T),
 }
 
-impl<T: Eq> Eq for SlotPut<T> { pub fn eq(self, other: SlotPut<T>) -> bool }
-impl<T: Eq + Hash> Hash for SlotPut<T> { pub fn hash(self) -> u64 }
-impl<T: Clone> Clone for SlotPut<T> { pub fn clone(self) -> SlotPut<T> }
+impl<T: NonView + Eq> Eq for SlotPut<T> { pub fn eq(self, other: SlotPut<T>) -> bool }
+impl<T: NonView + Eq + Hash> Hash for SlotPut<T> { pub fn hash(self) -> u64 }
+impl<T: NonView + Clone> Clone for SlotPut<T> { pub fn clone(self) -> SlotPut<T> }
 
 @builtin(opaque_struct, ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
-pub struct SlotBuf<T> {
+pub struct SlotBuf<T: NonView> {
   buf: ptr<T>,
   len: isize,
   cap: isize,
 }
 
-impl<T> SlotBuf<T> {
+impl<T: NonView> SlotBuf<T> {
   pub fn new(cap: isize) -> SlotBuf<T>
     requires cap >= 0
     ensures result.len() == 0 && result.cap() == cap

@@ -54,7 +54,7 @@ $$\text{IsView}(\tau) \iff \tau \in \{\texttt{str},\; \texttt{[]T},\; \texttt{fn
 
 `Vec<str>` 这类"元素为视图的容器"需要 Arena 轨道承载底层缓冲（旧 S1-PATCH-6 方案依赖 Arena），而 Arena 在 MVP deferred。因此：
 
-- **MVP 禁止构造视图元素容器**（`Vec<str>`、`Vec<[]T>` 报 `E0203`）；
+- **MVP 禁止构造视图元素容器**：具体视图类型直接写出（`Vec<str>`、`Vec<[]T>`、`SlotBuf<str>`、`SlotPut<str>`）报 **`E0203`**（零叠报 `E0515`）；泛型代码中的容器元素位由蓝图约束 `Vec<T: NonView>` / `SlotBuf<T: NonView>` / `SlotPut<T: NonView>` 在泛型定义处与实例化点校验，缺 `NonView` 报 **`E0515`**（`P-33`）；
 - `split` 类 API 在 MVP 返回**拥有型元素**（`Vec<String>`）；
 - 回归条件：栈动态分配（`new stack`，next/07）或显式 arena（next/04）落地后，按"元素为视图 → 容器整体传染为视图 + Origin 并集传播"规则加回。第三轮注：`arena T` 元素（运行期校验胖指针、非视图）入容器**天然合法**，无需豁免。
 
@@ -128,7 +128,7 @@ $$\begin{aligned}
    6. **枚举 / 错误变体构造载荷**（`Wrapper.Item(b)`）；
    7. **固定数组与元组字面量元素**（`[b1, b2]` 或 `(b, 1)`）。
 
-   **`TrivialCopy` 只读形参擦除后返回（2026-11-06 用户裁定，台账 D10；`P-25` DO-4 收窄 1）**：只读形参 `p` 的 $\text{Place}(p) \in \text{Legal}(\text{ret})$ 当且仅当 $\neg\text{TrivialCopy}(\text{Type}(p))$（§3.3）。纯视图 `[]T` / `str`、只含视图字段的记录，以及**只含视图字段和按位复制字段的记录**（如 `struct Sc { s: []i64, n: i64 }`）都是 `TrivialCopy`，落点是被调方帧副本，擦除为栈 `dyn` 后返回报 `E0207`（语料 `E0207-N25`、`E0207-N28`）。
+   **按位复制的只读形参擦除后返回（2026-11-06 用户裁定，台账 D10；`P-25` DO-4 收窄 1；2026-11-22 `G-32` 修订）**：以 [core/02 §1](./02_ownership_and_borrowing.md) 为准，视图与 `TrivialCopy` 正交（视图不属于 `TrivialCopy`）。只读形参 `p` 的 $\text{Place}(p) \in \text{Legal}(\text{ret})$ 当且仅当 `p` 非按位复制值（即既非 `TrivialCopy`，也非纯视图 `[]T` / `str` 或仅由视图字段与 `TrivialCopy` 字段组成的记录，如 `struct Sc { s: []i64, n: i64 }`；§3.3）。上述按位复制只读形参的落点均为被调方帧副本，擦除为栈 `dyn` 后返回报 `E0207`（语料 `E0207-N25`、`E0207-N28`）。
 
 3. **`mut dyn Trait` 独占借用双向封锁（S1.3 M5 / S1.4b-3）**：
    - 擦除构造 `mut dyn Trait` 要求源位置 `e` 为可变位置（`var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），且未处于 `Borrowed` / `FrozenByView` 状态（否则报 `E0202_VIEW_INVALIDATION`）；
@@ -154,7 +154,7 @@ $$\text{Legal}(\text{ret}) = \{\texttt{Static}\} \cup \{\text{In}(p_i)\} \cup \{
 
 - 局部变量、局部定长数组 / 容器、语句级临时值、arena 借用绑定、`gc` 路径见证根 `{w}` 一律不得作源；
 - `own` 非视图形参的落点为被调方所有，`Place` 非法；视图类型的 `own` 形参仍有 `In`；
-- 按值复制的 `TrivialCopy` 形参落点为被调方副本，`Place` 非法（N1）；
+- 按值传递的按位复制形参（`TrivialCopy`、纯视图或仅由视图与 `TrivialCopy` 字段组成的记录）落点为被调方副本，`Place` 非法（N1）；
 - 默认只读的 `UniqueMove` 形参与泛型默认只读形参落点为调用方位置，`Place` 合法。
 - **自定义下标 `@operator("[]")` 返回视图**（2026-10-31 `S1.4c-2` / `P-15`）：当 `@operator("[]")` 返回类型 `Elem` 满足 `IsView(Elem)` 时，完全遵循本节与 §3.6 的 `FlowContract` + `FlowImpl` 溯源规则——`IsView(Self)` 时传播 `In(self)`；`¬TrivialCopy(Self) ∧ ¬IsView(Self)` 时传播 `Place(self)`（调用点 `c[idx]` 冻结宿主位置 `c`）；`TrivialCopy(Self) ∧ ¬IsView(Self)` 时 `self` 落点为被调方局部副本，`Place(self)` 不属于 `Legal(ret)`，试图返回借用 `self` 字段的内部切片在方法定义处报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**。
 
