@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
+| T-20261122-d72-d226-cleanup | 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226） | — | agy-code → claude-acceptance | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261122-d72-d226-cleanup | [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [流水](runs/T-20261122-d72-d226-cleanup.md) |
 | T-20261122-p33-nonview-boxable | 落地 P-33：内建标记 NonView / Boxable 的泛型定义处检查，同批修复 D231 | T-20261122-d72-d226-cleanup | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 0/8） | orch/T-20261122-p33-nonview-boxable | [交接单](../../../handoff/T-20261122-p33-nonview-boxable.md) · [流水](runs/T-20261122-p33-nonview-boxable.md) |
 <!-- ORCH:END:tasks -->
 
@@ -83,7 +83,13 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-22 17:48:22 +09:00）
+
+- **做了什么**：第 0 步摸底已完成，没有改动任何实现代码，方案和影响面预测已写进任务日志并提交。实测发现删掉临时静音开关不仅会暴露 39 处类型缺失跳过，还证实了之前怀疑但未验证的内存安全漏洞——被导入模块里返回动态特征对象时，因为没先做类型检查会导致借用摘要漏算，让悬垂引用绕过检查并在运行时崩溃；先给依赖模块定型就能根治，还能净删一个全局状态。对依赖文件语法错透传的方案也在隔离副本上对全仓四千多个文件做了全量实测，只有已知的那个问题样本从误放行变为正确报错，其余文件零误伤，可以交给验收线审核后开始编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m33s · 测试耗时 0s · Token 352.4k（in 296.3k / out 56.2k / think 33.0k / cache 4.31M） · 1 轮
+- **相关产出**：提交 `09d6b5e1` · [docs/log/tasks/T-20261122-d72-d226-cleanup.md](../../../log/tasks/T-20261122-d72-d226-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,9 +97,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d72-d226-cleanup · 清收逾期临时措施 D72（withSkipsMuted）与被导入 .jni 解析错误透传（D226）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 11m33s（Agent 11m33s + 测试 0s）
+- **累计 Token 与费用**：agy 352.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d72-d226-cleanup.md) · [交接单](../../../handoff/T-20261122-d72-d226-cleanup.md) · [详细流水](runs/T-20261122-d72-d226-cleanup.md)
 - **需你留意的事**：无预期外情况。
 
