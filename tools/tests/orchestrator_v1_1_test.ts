@@ -882,6 +882,103 @@ async function case9(): Promise<void> {
     JSON.stringify({ state: tPass.state, prestartApproved: tPass.prestartApproved, stepLogs: tPass.stepLogs, prepared }));
 }
 
+// ---------------------------------------------------------------------------
+// 10. 触发人工决策 / 超时 / 无新提交时保留该步骤的 Agent 执行信息（status 与 plan.md 不丢步骤）
+// ---------------------------------------------------------------------------
+
+async function case10(): Promise<void> {
+  console.log("\n[10] 步骤触发 NEED_HUMAN / 超时 / 无新提交时保留 Agent 耗时与 Token 步骤记录");
+  const repo = join(tmp, "c10_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, "docs/handoff/T-20261122-blk.md", "# T-20261122-blk：决策保步测试\n");
+  put(repo, "docs/orchestrator/batches/B-20261122-blk/batch.json", JSON.stringify({
+    batch_id: "B-20261122-blk", base_branch: "develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", impl_model: "gemini-4-neon-high", accept_cli: "claude", accept_agent_id: "claude-acceptance", accept_model: "opus-high", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261122-blk", title: "决策保步测试", handoff_path: "docs/handoff/T-20261122-blk.md", step0_required: true, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261122-blk/plan.md", [
+    "# 批次 B-20261122-blk", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261122-blk | 决策保步测试 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  const wt = join(tmp, "c10_wt");
+
+  let clock = Date.parse("2026-11-22T12:00:00.000Z");
+  let mode: "need_human" | "timeout" | "no_commit" = "need_human";
+  const runner = {
+    name: "mock-c10",
+    async prepareWorkspace(taskId: string) {
+      if (!existsSync(wt)) G(repo, ["worktree", "add", "-q", "-b", "orch/" + taskId, wt, "develop"]);
+      return { worktreePath: wt, branch: "orch/" + taskId, reused: false };
+    },
+    async runCommand() { return { code: 0, stdout: "", stderr: "" }; },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      clock += 125_000;
+      const telemetry = { cli: opts.cli, model: opts.model, usage: { input_tokens: 10000, output_tokens: 2000, thinking_tokens: 500, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 12000 }, numTurns: 3 };
+      if (mode === "need_human") {
+        return {
+          code: 0, sessionId: "s-c10", rawLogPath: "c10.log", telemetry,
+          receipt: {
+            verdict: "NEED_HUMAN", commit: null, summary: "请裁定方案",
+            human_note: "摸底后发现两条可选路径，请负责人拍板。", unexpected_notes: [],
+            human_gate: { gate_type: "SPEC_RULING", background: "bg", evidence: "ev", options: [{ key: "A", label: "选 A", pros_cons: "ok" }] },
+          },
+        };
+      }
+      if (mode === "timeout") {
+        return { code: 124, sessionId: "s-c10", rawLogPath: "c10_to.log", timedOut: true, telemetry: { ...telemetry, usage: { ...telemetry.usage, input_tokens: 25000, total_tokens: 27000 } } };
+      }
+      return {
+        code: 0, sessionId: "s-c10", rawLogPath: "c10_nc.log",
+        telemetry: { ...telemetry, usage: { ...telemetry.usage, input_tokens: 35000, total_tokens: 37000 } },
+        receipt: { verdict: "PASS", commit: null, summary: "已完成但忘提交", human_note: "检查完了但没有产生新提交。", unexpected_notes: [] },
+      };
+    },
+    async exportArchive() { return wt; },
+    async pushWorkBranch() {},
+    async cleanupWorkspace() {},
+  };
+
+  // 10a. STEP0_IMPL 返回 NEED_HUMAN → 保留步骤 1（agy-code + 耗时 + Token）
+  const ctx = createContext({ root: repo, batchId: "B-20261122-blk", runner, notifier: new MemoryNotifier(), worktreesRoot: join(tmp, "c10_wts"), opts: { now: () => new Date(clock), skipFetch: true } });
+  await runBatch(ctx);
+  const st1 = formatStatus(ctx);
+  expect("STEP0_IMPL 返回 NEED_HUMAN 后，status 仍保留该步骤的 agy-code 耗时与 Token 信息",
+    st1.includes("↩  步骤 1  第 0 步：触点扫描与设计卡（待用户裁定） · agy-code（gemini-4-neon-high）") &&
+    st1.includes("Agent 2m5s") && st1.includes("Token 12.0k") && st1.includes("⏸ 等待拍板"),
+    st1);
+
+  // 10b. IMPLEMENTING 超时 → 保留步骤 2（编码与自检（超时））
+  mode = "timeout";
+  const t = ctx.state.tasks["T-20261122-blk"]!;
+  t.state = "IMPLEMENTING";
+  t.block = null;
+  await runBatch(ctx);
+  const st2 = formatStatus(ctx);
+  expect("IMPLEMENTING 超时后，status 保留“编码与自检（超时）”及增量 Token",
+    st2.includes("↩  步骤 2  编码与自检（超时） · agy-code（gemini-4-neon-high）") && st2.includes("Token 15.0k"),
+    st2);
+
+  // 10c. IMPLEMENTING 返回 PASS 但无新提交 → blockSafe 同步 plan.md 前已记入“编码与自检（无新提交）”
+  mode = "no_commit";
+  t.state = "IMPLEMENTING";
+  t.block = null;
+  await runBatch(ctx);
+  const st3 = formatStatus(ctx);
+  const planWt = get(wt, "docs/orchestrator/batches/B-20261122-blk/plan.md");
+  expect("IMPLEMENTING 无新提交时，status 与 plan.md 均保留“编码与自检（无新提交）”步骤",
+    st3.includes("↩  步骤 3  编码与自检（无新提交） · agy-code（gemini-4-neon-high）") &&
+    planWt.includes("编码与自检（无新提交）"),
+    st3 + "\n--- plan ---\n" + planWt.slice(-1000));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -893,6 +990,7 @@ async function main(): Promise<void> {
   case7();
   case8();
   await case9();
+  await case10();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

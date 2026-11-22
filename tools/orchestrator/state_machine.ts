@@ -404,7 +404,19 @@ async function callAgent(
   const delta = applyTelemetryDelta(t, o.cli, res.sessionId ?? sessionId, res.telemetry);
   if (o.field !== undefined && res.sessionId !== undefined) t[o.field] = res.sessionId;
   save(ctx, t);
+  const resolved = resolveModelEffort(o.cli, o.model, o.effort);
+  const modelUsed = delta.model !== undefined ? delta.model : o.model;
+  const effortUsed = resolved.effort;
   if (res.timedOut === true) {
+    addStepLog(t, {
+      at: iso(ctx), stage: t.state, title: STAGE_LABEL[t.state] + "（超时）", actor: incomingAgent,
+      ...(modelUsed === undefined ? {} : { model: modelUsed }),
+      ...(effortUsed === undefined ? {} : { effort: effortUsed }),
+      agentMs, testMs: 0, humanNote: o.cli + " 超过 " + o.timeoutSec + " 秒未返回，已保留现场等待决策。", links: [],
+      ...(delta.usageDelta === undefined ? {} : { usageDelta: delta.usageDelta }),
+      ...(delta.turns === undefined ? {} : { turns: delta.turns }),
+      ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
+    });
     await blockSafe(ctx, t, {
       gate: "RUNTIME_ERROR", title: o.cli + " 调用超时（" + o.timeoutSec + " 秒）", resume: o.resume,
       background: "阶段 " + t.state + " 里 " + o.cli + " 超过 " + o.timeoutSec + " 秒未返回，已终止子进程。worktree、原始日志与会话都已保留，没有重来。",
@@ -419,6 +431,15 @@ async function callAgent(
     return null;
   }
   if (res.receipt === undefined) {
+    addStepLog(t, {
+      at: iso(ctx), stage: t.state, title: STAGE_LABEL[t.state] + "（回执非法）", actor: incomingAgent,
+      ...(modelUsed === undefined ? {} : { model: modelUsed }),
+      ...(effortUsed === undefined ? {} : { effort: effortUsed }),
+      agentMs, testMs: 0, humanNote: o.cli + " 返回结果未能解析为合法回执（" + (res.error ?? "未知") + "），暂停等待决策。", links: [],
+      ...(delta.usageDelta === undefined ? {} : { usageDelta: delta.usageDelta }),
+      ...(delta.turns === undefined ? {} : { turns: delta.turns }),
+      ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
+    });
     await blockSafe(ctx, t, {
       gate: "RUNTIME_ERROR", title: o.cli + " 回执无法解析", resume: o.resume,
       background: "阶段 " + t.state + " 里 " + o.cli + " 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。",
@@ -427,22 +448,22 @@ async function callAgent(
     });
     return null;
   }
-  const resolved = resolveModelEffort(o.cli, o.model, o.effort);
   return {
     receipt: res.receipt,
     agentMs,
     ...(delta.usageDelta === undefined ? {} : { usageDelta: delta.usageDelta }),
     ...(delta.costUsdDelta === undefined ? {} : { costUsdDelta: delta.costUsdDelta }),
     ...(delta.turns === undefined ? {} : { turns: delta.turns }),
-    ...(delta.model !== undefined ? { modelUsed: delta.model } : o.model !== undefined ? { modelUsed: o.model } : {}),
-    ...(resolved.effort === undefined ? {} : { effortUsed: resolved.effort }),
+    ...(modelUsed === undefined ? {} : { modelUsed }),
+    ...(effortUsed === undefined ? {} : { effortUsed }),
   };
 }
 
 /** 实施线声称完成时必须真的有新提交：不盲信回执 */
-async function requireNewCommit(ctx: OrchContext, t: TaskRunState, before: string, resume: TaskState): Promise<string | null> {
+async function requireNewCommit(ctx: OrchContext, t: TaskRunState, before: string, resume: TaskState, onMissing?: () => void): Promise<string | null> {
   const after = headOf(wtOf(t));
   if (after === before) {
+    onMissing?.();
     await blockSafe(ctx, t, {
       gate: "RUNTIME_ERROR", title: "实施线声称完成，但没有产生新提交", resume,
       background: "阶段 " + t.state + " 里 " + defaultsOf(ctx, t.id).impl_agent_id + " 返回了回执，但 " + t.branch + " 上没有新提交。",
@@ -585,9 +606,27 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
         });
         t.prestartApproved = true;
       } else if (r.verdict === "NEED_HUMAN" && r.human_gate !== undefined) {
+        addStepLog(t, {
+          at: iso(ctx), stage: "PENDING", title: "开工预检智能体检（待用户裁定）", actor: d.accept_agent_id,
+          ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+          ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+          agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, links: [],
+          ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+          ...(call.turns === undefined ? {} : { turns: call.turns }),
+          ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+        });
         await blockFromReceipt(ctx, t, r, "PENDING");
         return "stop";
       } else {
+        addStepLog(t, {
+          at: iso(ctx), stage: "PENDING", title: "开工预检智能体检（未放行）", actor: d.accept_agent_id,
+          ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+          ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+          agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, links: [],
+          ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+          ...(call.turns === undefined ? {} : { turns: call.turns }),
+          ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+        });
         await blockSafe(ctx, t, {
           gate: "RUNTIME_ERROR", title: "开工预检智能体检未放行（" + r.verdict + "）", resume: "PENDING",
           background: r.human_note ?? r.summary,
@@ -670,20 +709,28 @@ async function doStep0Impl(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   });
   if (call === null) return "stop";
   const r = call.receipt;
-  if (r.verdict === "NEED_HUMAN") { await blockFromReceipt(ctx, t, r, "STEP0_IMPL"); return "stop"; }
-  const sha = await requireNewCommit(ctx, t, before, "STEP0_IMPL");
+  const recordStep0Impl = (suffix?: string, commit?: string): void => {
+    addStepLog(t, {
+      at: iso(ctx), stage: "STEP0_IMPL", title: "第 0 步：触点扫描与设计卡" + (suffix ?? ""), actor: d.impl_agent_id,
+      ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+      ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+      agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary,
+      ...(commit === undefined ? {} : { commit }),
+      links: [logRel(t.id)],
+      ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+      ...(call.turns === undefined ? {} : { turns: call.turns }),
+      ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+    });
+  };
+  if (r.verdict === "NEED_HUMAN") {
+    recordStep0Impl("（待用户裁定）");
+    await blockFromReceipt(ctx, t, r, "STEP0_IMPL");
+    return "stop";
+  }
+  const sha = await requireNewCommit(ctx, t, before, "STEP0_IMPL", () => recordStep0Impl("（无新提交）"));
   if (sha === null) return "stop";
   t.pendingNotes = [];
-  addStepLog(t, {
-    at: iso(ctx), stage: "STEP0_IMPL", title: "第 0 步：触点扫描与设计卡", actor: d.impl_agent_id,
-    ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-    ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
-    agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
-    links: [logRel(t.id)],
-    ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
-    ...(call.turns === undefined ? {} : { turns: call.turns }),
-    ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
-  });
+  recordStep0Impl(undefined, sha);
   markStep(ctx, t, "step0_impl", { commit: sha, note: r.summary });
   const pe = await tryPush(ctx, t);
   if (pe !== null) { await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "STEP0_REVIEW", background: "第 0 步提交后推送 " + t.branch + " 失败。", evidence: pe }); return "stop"; }
@@ -768,30 +815,37 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   });
   if (call === null) return "stop";
   const r = call.receipt;
+  const implBaseTitle = t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检";
+  const recordImpl = (suffix?: string, commit?: string): void => {
+    addStepLog(t, {
+      at: iso(ctx), stage: "IMPLEMENTING", title: implBaseTitle + (suffix ?? ""),
+      actor: d.impl_agent_id,
+      ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+      ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+      agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary,
+      ...(commit === undefined ? {} : { commit }),
+      links: [logRel(t.id), taskSpec(ctx, t.id).handoff_path],
+      ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+      ...(call.turns === undefined ? {} : { turns: call.turns }),
+      ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+    });
+  };
   if (r.verdict === "NEED_HUMAN") {
+    recordImpl("（待用户裁定）");
     if (r.human_gate === undefined) await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "实施线回执缺 human_gate", resume: "IMPLEMENTING", background: "实施线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
     else await blockFromReceipt(ctx, t, r, "IMPLEMENTING");
     return "stop";
   }
   if (r.verdict !== "PASS" && r.verdict !== "PASS_WITH_NOTES") {
+    recordImpl("（回执异常）");
     await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "实施线回执 verdict 异常：" + r.verdict, resume: "IMPLEMENTING", background: "实施线只应返回 PASS / PASS_WITH_NOTES / NEED_HUMAN。", evidence: r.summary });
     return "stop";
   }
-  const sha = await requireNewCommit(ctx, t, before, "IMPLEMENTING");
+  const sha = await requireNewCommit(ctx, t, before, "IMPLEMENTING", () => recordImpl("（无新提交）"));
   if (sha === null) return "stop";
   t.pendingNotes = [];
   for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
-  addStepLog(t, {
-    at: iso(ctx), stage: "IMPLEMENTING", title: t.reworkCount > 0 ? "返工修改（第 " + t.reworkCount + " 轮）" : "编码与自检",
-    actor: d.impl_agent_id,
-    ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-    ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
-    agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, commit: sha,
-    links: [logRel(t.id), taskSpec(ctx, t.id).handoff_path],
-    ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
-    ...(call.turns === undefined ? {} : { turns: call.turns }),
-    ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
-  });
+  recordImpl(undefined, sha);
   markStep(ctx, t, "impl", { commit: sha, note: r.summary });
   transition(ctx, t, "PREFLIGHT", "实施完成 " + sha);
   return "continue";
@@ -1284,7 +1338,7 @@ function formatTaskStepLines(spec: BatchSpec, ts: TaskSpec, t: TaskRunState, now
   const logs = t.stepLogs ?? [];
   if (logs.length > 0) {
     logs.forEach((e, i) => {
-      const icon = /未通过|拦截|退回|熔断|（REWORK）|\(REWORK\)|（MINOR_FIX）|\(MINOR_FIX\)/.test(e.title) ? "↩ " : "✅";
+      const icon = /未通过|拦截|退回|熔断|超时|待用户|无新提交|回执|异常|未放行|（REWORK）|\(REWORK\)|（MINOR_FIX）|\(MINOR_FIX\)/.test(e.title) ? "↩ " : "✅";
       const specStr = formatModelSpec(e.model, e.effort);
       const actor = specStr !== undefined ? e.actor + "（" + specStr + "）" : e.actor;
       const durParts: string[] = [];
