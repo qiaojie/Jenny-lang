@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 | P01 | T-20261122-d233-readonly-view-write | 完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止：任务 T-20261122-d233- | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 | P02 | T-20261122-d233-readonly-view-write | agy 调用超时（2400 秒）：阶段 IMPLEMENTING 里 agy 超过 2400 秒未返回，已终止子进程。worktree、原始日志与会话都已保留， | 中 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 | P03 | T-20261122-d233-readonly-view-write | 实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonl | 低 | 已处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
+| P04 | T-20261122-d233-readonly-view-write | 验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。 | 高 | 待处理 | [issues/T-20261122-d233-readonly-view-write.md](issues/T-20261122-d233-readonly-view-write.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -36,6 +37,7 @@
 | Q01 | T-20261122-d233-readonly-view-write | 规范裁定：完成 D233 第 0 步触点扫描、设计卡与全仓影响预测，核实发现现行规范未唯一界定顶层切片视图的可写条件，按交接单停止 | 已拍板 | 选 A：按推荐 | [decisions/T-20261122-d233-readonly-view-write_Q1.md](decisions/T-20261122-d233-readonly-view-write_Q1.md) |
 | Q02 | T-20261122-d233-readonly-view-write | 运行异常：agy 调用超时（2400 秒） | 已拍板 | 选 A：继续跑 | [decisions/T-20261122-d233-readonly-view-write_Q2.md](decisions/T-20261122-d233-readonly-view-write_Q2.md) |
 | Q03 | T-20261122-d233-readonly-view-write | 运行异常：实施线声称完成，但没有产生新提交 | 已拍板 | 选 A：确认实现提交 a7fbf270 与文档闭环 af89e6a8 已完备，直接进入主控预检与独立验收 | [decisions/T-20261122-d233-readonly-view-write_Q3.md](decisions/T-20261122-d233-readonly-view-write_Q3.md) |
+| Q04 | T-20261122-d233-readonly-view-write | 健全性红线：验收线报告健全性缺陷 1 个 | 待拍板 | — | [decisions/T-20261122-d233-readonly-view-write_Q4.md](decisions/T-20261122-d233-readonly-view-write_Q4.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -111,6 +113,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-d233-readonly-view-write。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m31s
 - **相关产出**：提交 `13cbb576`
+
+#### 步骤 8：独立验收（健全性缺陷熔断）（2026-11-22 22:53:08 +09:00）
+
+- **做了什么**：这次修复把“这个位置能不能写”的判断收到了一处，q2、q3、q4 这些转存、结构体转手的漏洞都堵上了，回归、模糊测试和我做的 4 刀撤回实验也都通过。但我另写的探针发现还有一个漏洞：函数里有个闭包，闭包的参数恰好和外层只读参数同名时，检查器按名字去找来源，找到的是闭包那个可写参数，就放行了写入。实际运行时，调用方传进来的只读数据被改掉了。这属于安全保证被打破，按规矩不能直接通过。建议退回给实施方再修一轮：让来源记录能准确指回是哪个参数，不再只认名字。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m30s · 测试耗时 2m51s · Token 6.85M（in 102 / out 56.0k / think 18.0k / cache 6.61M） · $3.92 · 95 轮
+- **相关产出**：提交 `ede395f7` · [docs/tests/2026-11-22_d233_acceptance_probes/results.txt](../../../tests/2026-11-22_d233_acceptance_probes/results.txt)（共 29 个探针文件） · [docs/tests/2026-11-22_d233_acceptance_probes/run_probes.mjs](../../../tests/2026-11-22_d233_acceptance_probes/run_probes.mjs) · [docs/tests/2026-11-22_d233_readonly_view_write_acceptance.md](../../../tests/2026-11-22_d233_readonly_view_write_acceptance.md) · [docs/handoff/T-20261122-d233-readonly-view-write.md](../../../handoff/T-20261122-d233-readonly-view-write.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -118,9 +126,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-d233-readonly-view-write · 修复只读视图经转存或结构体转手后可写（D233）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h4m（Agent 1h1m + 测试 2m31s）
-- **累计 Token 与费用**：agy 1.07M · claude 1.28M ($1.32)
+- **结论**：当前等待你拍板（健全性红线：验收线报告健全性缺陷 1 个）。
+- **总耗时拆解**：总 1h16m（Agent 1h11m + 测试 5m22s）
+- **累计 Token 与费用**：agy 1.07M · claude 8.13M ($5.24)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-d233-readonly-view-write.md) · [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [详细流水](runs/T-20261122-d233-readonly-view-write.md)
 - **需你留意的事（共 1 项）**：
   - E27 视图逃逸矩阵的 mut_param 切片夹具原用只读形参作初值，已按 D233 改为 mut p: []u8；2026-11-05_r15_probes.cases 中 NM1/NM5/NRb6 三条旧探针命中 D233 与 S4(a)，已沿 D114 先例在 probe_conform.ts 登记精确豁免（got: 拒绝 E0106）待验收线更新原文件期望。

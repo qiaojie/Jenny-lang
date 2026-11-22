@@ -17,3 +17,8 @@
 - 发现于：IMPLEMENTING，2026-11-22 22:32:01 +09:00
 - 现象：实施线声称完成，但没有产生新提交：阶段 IMPLEMENTING 里 agy-code 返回了回执，但 orch/T-20261122-d233-readonly-view-write 上没有新提交。
 
+## P4：健全性红线
+
+- 发现于：ACCEPTING，2026-11-22 22:53:08 +09:00
+- 现象：验收线报告健全性缺陷 1 个：验收线回执 metrics.soundness_defects = 1。红线零容忍：不自动返工，等用户裁定。
+
