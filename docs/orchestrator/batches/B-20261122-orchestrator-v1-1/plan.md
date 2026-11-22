@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 待验收 | 主控预检（进度 3/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
+| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 待验收 | 独立复核（进度 3/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
@@ -28,7 +28,7 @@
 - [x] 第 0 步：设计卡与 impact-predict（本单不需要，已跳过）
 - [x] 第 0 步核对（本单不需要，已跳过）
 - [x] 编码自检（含任务日志、完成情况汇总） — `2abadb3a` 返工全部收口：plan_sync 中和自由文本锚点串并整行定位、sanitizeLarkMd 深度扫描覆盖嵌套泛型、watch 非法心跳 NaN 失败关闭报警、后台拉起前校验批次与决策合法性、单测补齐 M6 续跑开工卡断言；导出副本 V1.1 单测 50/50、留出探针 67/67、10 刀变异全红、preflight 与全量 regress 40/40 全部通过。
-- [x] preflight + 全量 regress + 推送工作分支 — `02fc2fdc` 退出码 0；regress 40/40；catalog 一致
+- [x] preflight + 全量 regress + 推送工作分支 — `b6a7b32d` 退出码 0；regress 40/40；catalog 一致
 - [ ] 独立验收
 - [ ] 预演合并 regress --full --with-cli
 - [ ] 用户合入 develop
@@ -42,7 +42,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261122-orchestrator-v1-1 | 验收线在导出副本里改了 568 个允许范围之外的文件，已忽略不回写：compiler/.jenny-cache/node-compile/v26.12.1-ar | 低 | 已处理 | [issues/T-20261122-orchestrator-v1-1.md](issues/T-20261122-orchestrator-v1-1.md) | — |
-| P02 | T-20261122-orchestrator-v1-1 | 验收线退回：plan_sync.ts：渲染进锚点区块的 Agent 自由文本（human_note、unexpected_notes）要中和 `<!--` /  | 低 | 待处理 | [issues/T-20261122-orchestrator-v1-1.md](issues/T-20261122-orchestrator-v1-1.md) | — |
+| P02 | T-20261122-orchestrator-v1-1 | 验收线退回：plan_sync.ts：渲染进锚点区块的 Agent 自由文本（human_note、unexpected_notes）要中和 `<!--` /  | 低 | 已处理 | [issues/T-20261122-orchestrator-v1-1.md](issues/T-20261122-orchestrator-v1-1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ## 5. 决策清单索引
@@ -60,7 +60,7 @@
 <!-- ORCH:BEGIN:runs_index -->
 > 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。
 
-- **T-20261122-orchestrator-v1-1**：主控预检；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
+- **T-20261122-orchestrator-v1-1**：独立复核；返工 1 次，预检重试 0 次 · [流水](runs/T-20261122-orchestrator-v1-1.md) · [任务日志](../../../log/tasks/T-20261122-orchestrator-v1-1.md)
 
 最近的状态推进（最多 30 条）：
 
@@ -71,6 +71,7 @@
 - 2026-11-22T03:02:49.974Z · T-20261122-orchestrator-v1-1 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1
 - 2026-11-22T03:10:20.995Z · T-20261122-orchestrator-v1-1 · ACCEPTING → IMPLEMENTING：验收要求返工（第 1 轮）：验收线退回
 - 2026-11-22T03:16:46.234Z · T-20261122-orchestrator-v1-1 · IMPLEMENTING → PREFLIGHT：实施完成 2abadb3a
+- 2026-11-22T03:18:26.430Z · T-20261122-orchestrator-v1-1 · PREFLIGHT → ACCEPTING：preflight 与全量 regress 全绿，已推送 orch/T-20261122-orchestrator-v1-1
 <!-- ORCH:END:runs_index -->
 
 ---
