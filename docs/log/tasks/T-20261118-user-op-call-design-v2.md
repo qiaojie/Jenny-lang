@@ -1,7 +1,7 @@
 # T-20261118-user-op-call-design-v2：按第 1 轮评审修订“用户算符调用统一判定”结构设计卡（只改设计）——任务日志
 
 - **执行：** `claude-code`（用户 2026-11-18 定 v2 交 `claude-code`）。分支 `D180-v2`，起点 `cf6622ba`（交接单所在提交，`develop`）。
-- **交接单：** [`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/user_op_call_unification_design.md)。
+- **交接单：** [`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/archive/user_op_call_unification_design.md)。
 - **产出：** 设计卡正文改为 v2（附录 A 原样保留），末尾追加附录 B（v2 修订对照）；补测探针 [`2026-11-18_user_op_call_design_v2_probes/`](../../tests/2026-11-18_user_op_call_design_v2_probes/)（21 个 `.jn`、`results_runs.txt`、`README.md`）；台账新登记 `D188`、`D189`，给 `D181`、`D185`、`D186` 补 v2 实测变体。
 - **没有做的：** 按交接单，没有改编译器代码、规范正文、语料和工具；`R6` 只在设计卡 §3.8 写了措辞草案。没有跑 `regress`（没有代码改动）。
 - **状态：** 自检通过，待独立评审（第 2 轮，`claude-acceptance`）。`R9` 待用户裁定。

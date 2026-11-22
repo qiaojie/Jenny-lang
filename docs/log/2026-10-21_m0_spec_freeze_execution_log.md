@@ -1,6 +1,6 @@
 # M0 规范冻结 · 执行日志（2026-10-21）
 
-> **计划**：[`docs/plan/mvp_minimal_verifiable_plan.md`](../plan/mvp_minimal_verifiable_plan.md)
+> **计划**：[`docs/plan/archive/mvp_minimal_verifiable_plan.md`](../plan/archive/mvp_minimal_verifiable_plan.md)
 > **本日志覆盖**：M0 开工首日 —— 裁定落盘 + L0 公理层四卷誊写（core/01–04）
 
 ## 1. 裁定落盘
@@ -139,7 +139,7 @@
 
 **起因**：用户裁定——先用完整 EBNF 解析（deferred 特性先不实现）；按旧 14 卷的表驱动架构迭代编译器；归档原型不复活，按新架构全新实现。
 
-**评估结论**（详见 [`docs/plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §1）：14 卷四法则全部成立，需三处按 MVP 裁定改写——① 真值源方向反转：vNext 00 附录 A EBNF 为唯一真值源，`ebnf_sync.ts` 机械解析 EBNF 生成/校验语法表（收口 Q9）；② effect 校验器改推导器（推导制 + 产物元数据 + 6 标签）；③ 准出基线从已归档的 89 模块改为 seed_10 + 规范正反例语料。
+**评估结论**（详见 [`docs/plan/archive/compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §1）：14 卷四法则全部成立，需三处按 MVP 裁定改写——① 真值源方向反转：vNext 00 附录 A EBNF 为唯一真值源，`ebnf_sync.ts` 机械解析 EBNF 生成/校验语法表（收口 Q9）；② effect 校验器改推导器（推导制 + 产物元数据 + 6 标签）；③ 准出基线从已归档的 89 模块改为 seed_10 + 规范正反例语料。
 
 **核心机制**：产生式级特性门禁（Feature Gate）——语法表每条产生式带 `tier: "mvp" | "vnext"`，Parser 全量解析，独立 `feature_gate.ts` Pass 对 vnext 节点报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（码号提议待落锤）；特性毕业 = 翻 tier + `assertNever` 穷尽锁标出待补分支。
 
@@ -154,7 +154,7 @@
 1. **语法清单生成**：语法表附带生成 `compiler/GRAMMAR_CHECKLIST.md`（每特性一行：EBNF 对齐状态 / tier 门禁 / Lexer…Codegen 逐列实现状态 / 正反例语料），配 `grammar-check` 命令校验漂移，与 `library/std/CHECKLIST.md` 纪律同构；清单为生成物禁止手改。
 2. **可插拔语法特性**：新增特性不改骨架、只插 TS 文件。设计权衡——运行时动态 `import()` 插件会击穿法则四 `assertNever` 穷尽锁，故采用**生成式注册表**：`syntax/<feature>/index.ts` 导出统一 `SyntaxFeature` 接口（tokens/prattHooks/declParser/stmtParser/desugar/typecheck/ownership/codegen/corpusDir），`ebnf_sync` 扫描生成 `syntax/index.gen.ts` 静态注册表；骨架纯查表分发、零特性硬编码；文件级动态 + 类型级静态。明确非目标：不做运行时热插拔；特性模块间禁止互相 import。接口自身也数据驱动演进——C1 只实现前四个钩子，其余随 C2/C3 按需加入。
 
-已更新 [`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §3.1/§3.2/§5/§7。
+已更新 [`compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §3.1/§3.2/§5/§7。
 
 ## 14. C1.1 语法真值源闭环落地（同日第九批）
 

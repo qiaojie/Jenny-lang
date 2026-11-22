@@ -4,15 +4,15 @@
 - **日期**：2026-11-11
 - **执行 Agent**：`antigravity`
 - **分支**：`develop`
-- **核心产出**：[`docs/plan/s2_1_retrospective_and_improvement_draft.md`](../../plan/s2_1_retrospective_and_improvement_draft.md)（v1 `3ee3dfd9` → 评审 `b6d2c77a` → v2 `0251ca66`）
+- **核心产出**：[`docs/plan/archive/s2_1_retrospective_and_improvement_draft.md`](../../plan/archive/s2_1_retrospective_and_improvement_draft.md)（v1 `3ee3dfd9` → 评审 `b6d2c77a` → v2 `0251ca66`）
 - **当前状态**：自检通过，待用户拍板 §6 决策单（拍板前未修改 `docs/rules/*` 与现行语言规范）
 
 ---
 
 ## 1. 任务目标与背景
 
-1. 对 `S2.1`（`new stack`）至 `S2.1b` 阶段复验完成合回 `develop`（`3343a82d`）的全周期多轮返工做全景复盘，总结语言规范与工作流程经验教训，形成后续改进草案 [`docs/plan/s2_1_retrospective_and_improvement_draft.md`](../../plan/s2_1_retrospective_and_improvement_draft.md)（v1 由 `3ee3dfd9` 提交）。
-2. 独立验收线（`claude-acceptance`）在 `b6d2c77a` 出具评审意见（草案[附录 R](../../plan/s2_1_retrospective_and_improvement_draft.md#附录-r独立评审2026-11-11claude-code)，有条件通过：3 Blocker / 8 Major / 7 Minor）。用户指示根据评审完成 v2 修订并提交。
+1. 对 `S2.1`（`new stack`）至 `S2.1b` 阶段复验完成合回 `develop`（`3343a82d`）的全周期多轮返工做全景复盘，总结语言规范与工作流程经验教训，形成后续改进草案 [`docs/plan/archive/s2_1_retrospective_and_improvement_draft.md`](../../plan/archive/s2_1_retrospective_and_improvement_draft.md)（v1 由 `3ee3dfd9` 提交）。
+2. 独立验收线（`claude-acceptance`）在 `b6d2c77a` 出具评审意见（草案[附录 R](../../plan/archive/s2_1_retrospective_and_improvement_draft.md#附录-r独立评审2026-11-11claude-code)，有条件通过：3 Blocker / 8 Major / 7 Minor）。用户指示根据评审完成 v2 修订并提交。
 
 ---
 

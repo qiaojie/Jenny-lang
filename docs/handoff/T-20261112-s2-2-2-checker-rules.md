@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.2`，先快进到 `develop`（`0db42b42` 或之后；`S2.2` 是 `develop` 的祖先，无冲突）再开工（S2.2-1 已于 2026-11-12 验收）。**2026-11-14 补充：** 派单后 `develop` 上修了 `D97`～`D99`、`D101`、`D102`，`ownership_checker.ts` 的 `checkReceiver` 已变（`heap T` 接收者与栈值同判预约、冻结、可变绑定；`own self` 接收者查本次调用的预约；`receiverIsStar`、`implicitStorageDeref` 已删），`decl_check.ts` 新增 `heapUnboxSite`、`valueOperand`。动接收者与 guard 规则前先读这两份验收报告：[`D97`～`D99`](../tests/2026-11-13_heap_box_soundness_acceptance.md)、[`D101`、`D102`](../tests/2026-11-14_heap_operand_own_receiver_acceptance.md)
-- **必读：** [S2.2 计划 v2](../plan/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-2`、§5；`next/05` §1.5、§2.3、§3.5、§4（`rcheck`）、§5；`next/00` §3.4 与附录 A 的 `PlaceCall`；`core/04` §4；P-20 附录 F；[S2.2-1 验收报告](../tests/2026-11-12_s2_2_1_acceptance.md) §3、§7；S2.2-1 任务日志 §6、§10（失败关闭登记与遗留）；R15 台账 `D96`；[实施 SOP](../rules/implementation_sop.md)
+- **必读：** [S2.2 计划 v2](../plan/archive/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-2`、§5；`next/05` §1.5、§2.3、§3.5、§4（`rcheck`）、§5；`next/00` §3.4 与附录 A 的 `PlaceCall`；`core/04` §4；P-20 附录 F；[S2.2-1 验收报告](../tests/2026-11-12_s2_2_1_acceptance.md) §3、§7；S2.2-1 任务日志 §6、§10（失败关闭登记与遗留）；R15 台账 `D96`；[实施 SOP](../rules/implementation_sop.md)
 - **结构设计卡：** 不适用（若做下来发现要把 `rcheck` 的借用与 σ 状态机另起一套并行表示，按 SOP §4.2 停下交设计卡）
 
 ## 分两批，每批一次 `feat` + `docs`，逐批交验收线

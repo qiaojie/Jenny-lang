@@ -6,7 +6,7 @@
 - **必读：**
   - [实施 SOP](../rules/implementation_sop.md) §4.1（第 7 条：真结构方案的判据）、§4.2（设计卡的四项必含内容）；
   - [编译器架构图纸](../rules/compiler_architecture_guide.md) §1、§2；
-  - [用户算符调用统一判定设计卡](../plan/user_op_call_unification_design.md)：格式、深度和“原样粘贴实测输出”的要求以它为样板；
+  - [用户算符调用统一判定设计卡](../plan/archive/user_op_call_unification_design.md)：格式、深度和“原样粘贴实测输出”的要求以它为样板；
   - [`lessons.md`](../rules/lessons.md) 第 13 条（不按末段裸名建表）。
 
 ## 背景（验收线 2026-11-18 在 `e97a8c34` 上实测，起草时须自己复核）
@@ -35,7 +35,7 @@
 
 ## 设计卡必须包含的内容
 
-写在 `docs/plan/decl_check_split_design.md`。
+写在 `docs/plan/archive/decl_check_split_design.md`。
 
 1. **基准与现状断言（SOP §4.2 第 1 项）：** 基准提交短哈希；文件规模、`checkDeclRules` 的起止行、内部定义数，都附命令和原样输出。
 2. **闭包状态清单：** `checkDeclRules` 内凡是被多个内部函数共享的 `let` / `const`（可变状态、缓存、索引、诊断出口、注解表等），逐个列出：
@@ -95,7 +95,7 @@
 
 - **状态：** 🔎 自检通过，待独立评审
 - **Agent 和时间：** antigravity，2026-11-18
-- **结果：** 完成结构设计卡 [`docs/plan/decl_check_split_design.md`](../plan/decl_check_split_design.md) v1 起草：基于 TypeScript `TypeChecker` 完成全部 54 项闭包/顶层绑定读写与变异清查（附可复现脚本与 55 行原样输出），设计四分组显式上下文 `DeclCheckCtx`（叶字段上限 ≤32）；经 Tarjan SCC 实测确认 `synth → check` 无反向边，给出 `verify/decl_check/` 下 16 个子模块 + 薄入口 `verify/decl_check.ts` 划分（仅 `call_sig.ts ↔ synth.ts` 一对互递归，其余严格 DAG）、零 re-export 导出迁移表、`patch_census.py` 逐文件模拟与 5 段零差异实施计划、FC-1～FC-9 失败关闭防线及待裁定项 `R1`～`R4`。
+- **结果：** 完成结构设计卡 [`docs/plan/archive/decl_check_split_design.md`](../plan/archive/decl_check_split_design.md) v1 起草：基于 TypeScript `TypeChecker` 完成全部 54 项闭包/顶层绑定读写与变异清查（附可复现脚本与 55 行原样输出），设计四分组显式上下文 `DeclCheckCtx`（叶字段上限 ≤32）；经 Tarjan SCC 实测确认 `synth → check` 无反向边，给出 `verify/decl_check/` 下 16 个子模块 + 薄入口 `verify/decl_check.ts` 划分（仅 `call_sig.ts ↔ synth.ts` 一对互递归，其余严格 DAG）、零 re-export 导出迁移表、`patch_census.py` 逐文件模拟与 5 段零差异实施计划、FC-1～FC-9 失败关闭防线及待裁定项 `R1`～`R4`。
 - **提交：** 设计卡 `85018f35`（及紧随的 `docs(tasks)` 日志与汇总提交）。
 - **验证：** `git diff --stat e97a8c34 HEAD -- compiler` 为空；设计卡内全部命令输出与 `closure_audit.ts`（`tsc --strict` 0 错误）实跑逐字节比对一致；基线 `check_perf_guard` 3/3 通过（`0.40s / 0.65s / 1.38s`）。
 - **没做 / 遗留：** 按任务边界未改任何代码或工具；顺带发现 2 项（`:9422` `StructDecl` 不变式未同步 `activeCandidateSets`、`state_scan.ts:153` 原生 Windows 路径斜杠差异）已记入设计卡 §8.1 供验收线核实；`R1`～`R4` 待评审与用户裁定。

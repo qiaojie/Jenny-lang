@@ -2,7 +2,7 @@
 
 - **Agent：** claude-acceptance
 - **状态：** ✅ 完成（T1 已验收；T2 未通过，定点返工；T3a 设计卡评审未通过，修订后复评）
-- **来源：** 用户 2026-11-11“T1-T3 已完成”；[落盘计划](../../plan/s2_1c_retro_landing_plan.md) §3
+- **来源：** 用户 2026-11-11“T1-T3 已完成”；[落盘计划](../../plan/archive/s2_1c_retro_landing_plan.md) §3
 - **报告：** [`2026-11-11_s2_1c_t1_t2_t3a_acceptance.md`](../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md)
 
 ## 做了什么

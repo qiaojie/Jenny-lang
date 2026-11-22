@@ -14,13 +14,13 @@
 - **台账**：统一收口在 [`docs/ledger/`](./docs/ledger/README.md)（编译器见 [`docs/ledger/compiler.md`](./docs/ledger/compiler.md)；在用临时措施只剩 `T12`，另有无 `T` 号的 `D72` `withSkipsMuted` 已逾期）。已裁定待排期：`D125`/`D127`/`D128`（泛型实例化检查）、`D123`/`D129`、`D161`+`D162`、`D126` ①；排期待用户定：`D218`、`D223`、`D226`、`D228`、`D229`、`D230`；`D143` 排在 C99 后端开工前；`D76` 另案；`D46` 暂缓；`D41` 余量转推导引擎重构。
 - **多 Agent 编排工具链（顶层 `tools/`）**：[`preflight.ts`](./tools/preflight.ts)、[`tickets.ts`](./tools/tickets.ts)、[`orchestrator.ts`](./tools/orchestrator.ts)（V1.1.1，[设计](./docs/plan/agent_orchestrator_design.md)）已投入使用，支持默认后台运行、`watch` 看门狗、无参数 `status`（逐步骤进度）、合写模型/推理强度（如 `gemini-4-neon-high` / `opus-high`）、Native Token/费用去重、两段式人话 `plan.md` 与飞书精简通知。
 - **vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)）：阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型；D-2 暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。下一步 next/02–05 全卷复审；完成前 next/04、05、07 不升现行，不推进阶段 4/5。
-- **路线与编译器**：[`ROADMAP.md`](./ROADMAP.md)（`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std` → `v0.4` 多线程与异步 → `v1.0` 自举）；[next/ 全量实现规划](./docs/plan/next_full_implementation_plan.md)；编译器 C1～C3 已准出、C4 / C5 未开工（[计划](./docs/plan/compiler_rearchitecture_plan.md)）。暂缓：`README.md`、N3 实测、`public/`。
+- **路线与总计划**：[`ROADMAP.md`](./ROADMAP.md)（`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std` → `v0.4` 多线程与异步 → `v1.0` 自举）；[全局实施计划](./docs/plan/next_full_implementation_plan.md)（已按新路线图重写，旧版与历史切片计划均已归档至 `docs/plan/archive/`）。暂缓：`README.md`、N3 实测、`public/`。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（[审计报告](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[计划](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
 - **`formal` 验证线**（`formal` 分支，Lean 4 形式化 handle / borrow / arena / gc，计划与交接在 `formal/docs/`；独立验证线，非主线门禁）：报出的主线问题由验收线核实后才登记台账。
 
 ## 2. 总体取舍与规范体系
 
-- **路线**：v2.0 规范经六步推演确认 100 项缺陷（🔴24 / 🟠46 / 🟡30）后整体归档冻结（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），转向 MVP 重写：规范按 L0 安全公理 / L1 语义表面 / L2 性能主张三层冻结，“编译期尽力证明 + 运行期检测 + 诊断修正”两阶段迭代（[`docs/plan/mvp_minimal_verifiable_plan.md`](./docs/plan/mvp_minimal_verifiable_plan.md)）。
+- **路线**：v2.0 规范经六步推演确认 100 项缺陷（🔴24 / 🟠46 / 🟡30）后整体归档冻结（[`docs/design/archive/v2.0/`](./docs/design/archive/v2.0/)），转向 MVP 重写：规范按 L0 安全公理 / L1 语义表面 / L2 性能主张三层冻结，“编译期尽力证明 + 运行期检测 + 诊断修正”两阶段迭代（[`docs/plan/archive/mvp_minimal_verifiable_plan.md`](./docs/plan/archive/mvp_minimal_verifiable_plan.md)）。
 - **规范**：单一入口 [`docs/design/specs/README.md`](./docs/design/specs/README.md)（2026-10-25 目录重组 V2：拆除 `mvp/` 目录，MVP 只保留为总索引中的“MVP 范围索引”与节级【MVP】标注）；卷组 `core/`（L0）、`surface/`（L1）、`next/`（扩展卷组），卷号沿用；**目录不代表成熟度**，以卷首“成熟度”行为准（现行 = 实现依据；候选 / 草案 = 评审对象）；推演报告与缺陷台账在 `docs/design/specs/tests/`。
 - **A/B/C 三角**：保 A（编码心智负担低）与分层的 B（L0 静态硬保证），C（全路径零成本）降为实现期优化目标；新提案必须写明取舍（AGENTS.md §4 第 1 条）。
 - **soundness 入 L0、completeness 入 L2**：危险代码 100% 拒绝；误拒率实测回填，编译器放宽须走规范追认。
@@ -129,8 +129,8 @@
 - **阶段 2 · P-31 内建底座 `P31-1` / `P31-2`**（2026-11-19～2026-11-20，均已验收合入 `develop`，退役 `T11`）：[`P31-1` 验收](./docs/tests/2026-11-19_p31_1_acceptance.md)、[`P31-2` 验收](./docs/tests/2026-11-19_p31_2_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-22.md)。
 - **阶段 2 · `fix-1118` 检查器与配对一致性收口**（2026-11-18～2026-11-19，两次合回 `develop` `bb0553e6`；含 `decl_check` 18 模块拆分、U1、`D193`、`D207`、`D208`/`D210`/`D212`、`D214`、`D217` 等）：[`D217` 验收](./docs/tests/2026-11-19_d217_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-22.md)。
 
-- **阶段 2 · S2.2 句柄与运行期借用**（2026-11-17 带已知项准出，快进合入 `develop` `0c919c58`；S2.2-0～S2.2-4 与两张准出修复单）：[S2.2 计划](./docs/plan/s2_2_handle_runtime_borrow_plan.md)、[S2.2-4 验收](./docs/tests/2026-11-17_s2_2_4_acceptance.md)、[准出修复 2 验收](./docs/tests/2026-11-17_s2_2_exit_fixes_2_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
-- **阶段 2 · S2.1c 复盘落盘 T1～T8**（2026-11-12 全部验收，合回 `develop` `e5bdd5d`）：[落盘计划](./docs/plan/s2_1c_retro_landing_plan.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
+- **阶段 2 · S2.2 句柄与运行期借用**（2026-11-17 带已知项准出，快进合入 `develop` `0c919c58`；S2.2-0～S2.2-4 与两张准出修复单）：[S2.2 计划](./docs/plan/archive/s2_2_handle_runtime_borrow_plan.md)、[S2.2-4 验收](./docs/tests/2026-11-17_s2_2_4_acceptance.md)、[准出修复 2 验收](./docs/tests/2026-11-17_s2_2_exit_fixes_2_acceptance.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
+- **阶段 2 · S2.1c 复盘落盘 T1～T8**（2026-11-12 全部验收，合回 `develop` `e5bdd5d`）：[落盘计划](./docs/plan/archive/s2_1c_retro_landing_plan.md)、[§1 原文](./docs/memo/memory_archive_2026-11-19.md)。
 - **阶段 2 · S2.1 + S2.1b 检查器默认拒绝**（2026-11-10 完成，S2.1 与 S2.1b 一起验收）：[S2.1b 计划](./docs/plan/archive/s2_1b_checker_fail_closed_plan.md)（§8 过程记录）、[阶段复验](./docs/tests/2026-11-10_s2_1b_stage_recheck.md)、[§1 原文](./docs/memo/memory_archive_2026-11-10.md)。
 - **阶段 2 · S2.0 规范前置**（2026-11-02）：[`日志`](./docs/log/2026-11-02_s2_0_spec_prelude.md)、[`验收报告`](./docs/tests/2026-11-02_s2_0_independent_acceptance.md)。
 - **阶段 2 · S2.1 栈动态分配**（2026-11-02，首轮验收不通过，修复后复验仍不通过，检查器问题并入 P-22 / S2.1b）：[`计划`](./docs/plan/archive/s2_1_stack_dynamic_alloc_plan.md)、[`日志`](./docs/log/2026-11-02_s2_1_stack_dynamic_alloc.md)、[`测试记录`](./docs/tests/2026-11-02_s2_1_stack_dynamic_alloc_tests.md)、[`验收报告`](./docs/tests/2026-11-02_s2_1_acceptance.md)。

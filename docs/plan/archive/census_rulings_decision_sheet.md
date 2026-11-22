@@ -1,7 +1,7 @@
 # 决策单：标记清点留下的 4 项规范问题与 `D124` 排期
 
 - **起草：** `claude-acceptance`，2026-11-16
-- **来源：** [标记清点报告](../tests/2026-11-15_spec_pending_markers_census.md) §4；[清点验收报告](../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3；台账 [`D123`、`D124`、`D128`、`D134`](../tests/2026-11-06_r15_deferred_issues.md)
+- **来源：** [标记清点报告](../../tests/2026-11-15_spec_pending_markers_census.md) §4；[清点验收报告](../../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3；台账 [`D123`、`D124`、`D128`、`D134`](../../tests/2026-11-06_r15_deferred_issues.md)
 - **怎么填：** 每项在“裁定”一栏写选项字母；照建议就写“按建议”。有附加条件的写在后面。验收线据此改台账、写交接单。
 - **实测环境：** 分支 `S2.2`，`283118f3`；文中的“实测”都是在这个提交上跑出来的。
 
@@ -123,7 +123,7 @@ Jenny 的泛型没有可变个数的类型形参，没法写一个 `struct Tuple
 - **A. 解析器专门识别 `元组表达式 . 整数`，新开一个专用码（建议）。** 报错写明“元组分量写 `t.p0`、`t.p1`”，并给出改写；先例是 `E0103_FORBIDDEN_RUST_CAST_AS`（`x as T`）。码号取 `E01xx` 码族的下一空号。
 - **B. 仍报 `E0105`，只把这条的提示文案改成指向 `t.p0`。** 不新增码。
 
-**用户 2026-11-16 对 3c 的意见：不用固定元数族，新增“个数可变的泛型参数”声明，写法 `...T`（与 C++ 的参数包一致），用它声明元组。** 这是新语言特性，按 AGENTS.md 铁律 3 与 [`spec_change_sop.md`](../rules/spec_change_sop.md) 要走提案（编号顺延为 `P-29`），拍板前不改现行规范。验收线整理的提案要回答的问题：
+**用户 2026-11-16 对 3c 的意见：不用固定元数族，新增“个数可变的泛型参数”声明，写法 `...T`（与 C++ 的参数包一致），用它声明元组。** 这是新语言特性，按 AGENTS.md 铁律 3 与 [`spec_change_sop.md`](../../rules/spec_change_sop.md) 要走提案（编号顺延为 `P-29`），拍板前不改现行规范。验收线整理的提案要回答的问题：
 
 1. **写法：** `...` 已用于值层的变参形参 `VariadicParam = "..." , Ident , ":" , TypeExpr`（`fn f(...xs: i64)`）。类型形参写 `<...T>` 与它同向（前缀），与 C++ 的 `typename... T` 方向相反，但意思一致。
 2. **怎么用参数包声明字段：** C++ 本身不能直接写参数包成员（`std::tuple` 靠递归继承实现）。Jenny 要给一个展开写法，验收线建议与值层变参对称：`struct Tuple<...T> { pub ...p: T }`，展开成 `p0: T0`、`p1: T1`……，正好得到 3a 定下的 `t.p0`。
@@ -134,12 +134,12 @@ Jenny 的泛型没有可变个数的类型形参，没法写一个 `struct Tuple
 
 **用户 2026-11-16 定 `P-29` 的范围：** `...T` 现在只用于内建声明（第一步只为元组）；**后期开放给 `@spin` 做模板元编程；普通泛型函数、结构体、`impl` 一律不能用。** 因此提案里第 3 问的大部分难点（普通泛型里的参数包展开、按下标取类型、整包约束、字典传递和擦除模式下长度不定的包）不需要在普通泛型层面解决，提案要写清的是：
 
-- 允许出现的位置：`@builtin` 声明（现在）；`@spin`（后期，接口与 [`P-07`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) / [`P-16`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 的 `@spin` 设计对齐，本提案只预留，不设计 `@spin` 侧的展开语义）；
+- 允许出现的位置：`@builtin` 声明（现在）；`@spin`（后期，接口与 [`P-07`](../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) / [`P-16`](../../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 的 `@spin` 设计对齐，本提案只预留，不设计 `@spin` 侧的展开语义）；
 - 其他位置写 `...T` 报什么码（新码，建议明确提示“可变个数泛型参数只能用于内建声明与 `@spin`”）；
 - 用户代码只通过 `(A, B)` 写法使用元组，内部名 `Tuple<...T>` 不公开；`fn f<A, B>(t: (A, B))` 这种普通泛型照常可用，它不是参数包；
 - `Eq` / `Ord` / `Hash` 由编译器按分量合成，`Structural` 所有权、布局、`type_id` 按分量逐个归纳。
 
-**`P-29` 起草已派 `claude-code`**（[`T-20261116-p29-variadic-type-params-proposal`](../handoff/T-20261116-p29-variadic-type-params-proposal.md)）。3b、3d 原先并入 `P-29` 的待裁定项；**用户 2026-11-16 已按建议拍板**（见下行），交接单已改成提案的起点。
+**`P-29` 起草已派 `claude-code`**（[`T-20261116-p29-variadic-type-params-proposal`](../../handoff/T-20261116-p29-variadic-type-params-proposal.md)）。3b、3d 原先并入 `P-29` 的待裁定项；**用户 2026-11-16 已按建议拍板**（见下行），交接单已改成提案的起点。
 
 **裁定：** 3a **B（`t.p0`，用户 2026-11-16）**；3b **A 都补：`val`、`match`、`is`、`for` 里的元组模式，至少两项（用户 2026-11-16 按建议）**；3c **`...T` 可变个数泛型参数，另立提案 `P-29`：现在只用于内建声明，后期开放给 `@spin`，普通泛型不可用（用户 2026-11-16）**；3d **A 解析器专门识别 `t.0`，新开 `E01xx` 专用码，提示改写成 `t.p0`（用户 2026-11-16 按建议）**；顺带的 `()`：**文法改成至少两项，`()` 报错并提示改用 `void`（用户 2026-11-16 按建议）**。`()` 用 `E0105` 加专门文案还是新码，由 `P-29` 提出建议再定。
 

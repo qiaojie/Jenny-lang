@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收；**回归 `E24`（差分模糊，种子 1）红 1 条——与本任务无关的既有检查器缺陷，待用户裁定怎么处理（见“需要用户裁定”）**
-- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)；[设计卡 v2.2](../../plan/s2_1c_t3_pkg_identity_design.md)（`R1`～`R5` 用户已裁定）
+- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)；[设计卡 v2.2](../../plan/archive/s2_1c_t3_pkg_identity_design.md)（`R1`～`R5` 用户已裁定）
 - **分支和起点：** `S2.1c`，`697f493`（T4 第 2 轮验收通过之后）。开工条件：设计卡评审 ✅、裁定 5/5 ✅、T4 ✅（`697f493`）、T5 已合入 ✅
 - **提交：** `e45cf1f`（`feat(compiler)`，含规范回填）；本日志与交接汇总另一次 `docs(tasks)`
 

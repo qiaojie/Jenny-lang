@@ -1,7 +1,7 @@
 # C2（M1 语义底座）独立评审报告（2026-10-22）
 
 > **评审对象**：C2.1–C2.4 全部交付（`7854c48` / `fdddbbd` / `af04f6b` / `d805c60`）
-> **被评审基线**：[`../plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §5 C2 写死口径；[`c2_m1_acceptance.md`](./2026-10-22_c2_m1_acceptance.md) 准出声称
+> **被评审基线**：[`../plan/compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §5 C2 写死口径；[`c2_m1_acceptance.md`](./2026-10-22_c2_m1_acceptance.md) 准出声称
 > **方法**：主线独立复验全部测试基线 + 三路并行只读评审（A 所有权核心 / B 禁用语法与诊断 / C 测试充分性），评审员在临时目录构造约 30 个对抗探针，未污染仓库。
 
 ## 结论：有条件通过

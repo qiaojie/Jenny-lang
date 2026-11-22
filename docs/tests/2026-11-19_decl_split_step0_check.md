@@ -1,7 +1,7 @@
 # `decl_check.ts` 拆分：第 0 步定点核对（验收线）
 
 - **核对：** `claude-acceptance`，2026-11-19
-- **对象：** [`T-20261119-decl-check-split-impl`](../handoff/T-20261119-decl-check-split-impl.md) 第 0 步 `055cee7d`（`claude-code`）：按[设计卡](../plan/decl_check_split_design.md)附录 A 补写，并换基准到 `0caf49ce` 重测；对账见设计卡附录 B。
+- **对象：** [`T-20261119-decl-check-split-impl`](../handoff/T-20261119-decl-check-split-impl.md) 第 0 步 `055cee7d`（`claude-code`）：按[设计卡](../plan/archive/decl_check_split_design.md)附录 A 补写，并换基准到 `0caf49ce` 重测；对账见设计卡附录 B。
 - **结论：通过，第 1 段可以开工。**
 
 ## 1. 补写核对

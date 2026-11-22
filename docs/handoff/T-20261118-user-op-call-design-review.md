@@ -4,7 +4,7 @@
 - **分支和起点：** `D180`，起点是本文档所在的提交。设计卡的基准是 `develop` = `fabeacde`；`compiler/` 从那以后没有改动，可用 `git diff --stat fabeacde HEAD -- compiler` 确认为空
 - **来由：** `D175`、`D176`、`D180` 连续三轮都是“算符调用没有走方法调用的检查”，触发 `AGENTS.md` §3 铁律 5。用户 2026-11-18 定走结构方案，设计卡由 `claude-acceptance` 起草。按 [实施 SOP](../rules/implementation_sop.md) §4.2，起草线不能自评，评审交给持有代码上下文的编码线。评审通过、用户确认后，编码另派，默认也交 `claude-code`。
 - **必读：**
-  - [设计卡](../plan/user_op_call_unification_design.md) 全文；
+  - [设计卡](../plan/archive/user_op_call_unification_design.md) 全文；
   - [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §4、§5；
   - 探针：[`2026-11-18_user_op_call_design_probes/`](../tests/2026-11-18_user_op_call_design_probes/)，以及 [`2026-11-18_d176_d177_acceptance_probes/`](../tests/2026-11-18_d176_d177_acceptance_probes/) 的 `h1`、`h1m`、`k1_d179_slice_param`；
   - 台账 `D175`、`D176`、`D179`、`D180`、`D181`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
@@ -70,7 +70,7 @@
 
 ## 完成情况汇总（`claude-code`，2026-11-18）
 
-- **状态：评审完成，结论是“需修订”。** 附录 A 写在[设计卡](../plan/user_op_call_unification_design.md)末尾，正文未改；任务日志见 [`T-20261118-user-op-call-design-review`](../log/tasks/T-20261118-user-op-call-design-review.md)。在分支 `D180` 上提交，起点 `85757488`，未推送。
+- **状态：评审完成，结论是“需修订”。** 附录 A 写在[设计卡](../plan/archive/user_op_call_unification_design.md)末尾，正文未改；任务日志见 [`T-20261118-user-op-call-design-review`](../log/tasks/T-20261118-user-op-call-design-review.md)。在分支 `D180` 上提交，起点 `85757488`，未推送。
 - **第 1～7 问：** 逐一作答，见附录 A.1～A.7。
   - §1.2 行号全部属实。
   - §1.3 的 11 个探针在 `HEAD` 上重跑，结论全部一致，原样输出贴在附录 A.1。

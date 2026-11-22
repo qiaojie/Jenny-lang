@@ -1,4 +1,4 @@
-// decl_check/unprovable.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/unprovable.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type Expr, type FnDecl, type TypeExpr, NON_CHILD_KEYS, shellOf, lastTypeArgs } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing, skip } from "../skip_audit.ts";

@@ -14,7 +14,7 @@
 | 等价性脚本补 `S1`～`S3` | `5f7720bf` |
 | 日志与架构图纸 | `03191017` |
 
-  [交接单](../handoff/T-20261119-decl-check-split-impl.md)、[设计卡](../plan/decl_check_split_design.md)、[任务日志](../log/tasks/T-20261119-decl-check-split-impl.md)。第 0 步、第 1 段的核对见 [`2026-11-19_decl_split_step0_check.md`](./2026-11-19_decl_split_step0_check.md)、[`2026-11-19_decl_split_seg1_check.md`](./2026-11-19_decl_split_seg1_check.md)。
+  [交接单](../handoff/T-20261119-decl-check-split-impl.md)、[设计卡](../plan/archive/decl_check_split_design.md)、[任务日志](../log/tasks/T-20261119-decl-check-split-impl.md)。第 0 步、第 1 段的核对见 [`2026-11-19_decl_split_step0_check.md`](./2026-11-19_decl_split_step0_check.md)、[`2026-11-19_decl_split_seg1_check.md`](./2026-11-19_decl_split_seg1_check.md)。
 - **对照基线：** `0caf49ce`（拆分前）。
 - **结论：通过，认定为真结构重构，行为完全不变。**
   - `decl_check.ts` 10,281 行收口为 131 行薄编排入口，`verify/decl_check/` 下 18 个模块；

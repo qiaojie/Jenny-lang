@@ -1,6 +1,6 @@
 # C2.1 直线所有权 · 执行日志（2026-10-22）
 
-> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §5 C2.1
+> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §5 C2.1
 > **规范**：[`../design/mvp/specs/core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) §2.1 / §2.2 / §3.1；文法真值源 [`../design/next/specs/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) 附录 A
 > **实现提交**：`7854c48`
 > **本片不宣称 C2 准出**。E0101–E0108、CFG 汇合、RAII、视图留 C2.2 / C2.3 / C3。

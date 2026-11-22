@@ -191,7 +191,7 @@ B 线判“可构造 UAF”，依据两组场景。主线按原文逐一复核�
 
 | 编号 | 级 | 来源 | 摘要 |
 | :--- | :-: | :--- | :--- |
-| **AX-L-1** | 🟠 | M-X6/L-5；A-X6/L-2；B-X6/L-6 | A4 的两层摘要（`FlowImpl` 构建产物、缓存依赖键、发布校验）在[编译器重构计划](../../../plan/compiler_rearchitecture_plan.md)中没有承担组件；`FlowImpl` 的措辞还须与 surface/02 §7、《哲学与总纲》同步 |
+| **AX-L-1** | 🟠 | M-X6/L-5；A-X6/L-2；B-X6/L-6 | A4 的两层摘要（`FlowImpl` 构建产物、缓存依赖键、发布校验）在[编译器重构计划](../../../plan/archive/compiler_rearchitecture_plan.md)中没有承担组件；`FlowImpl` 的措辞还须与 surface/02 §7、《哲学与总纲》同步 |
 | **AX-L-2** | 🟠 | M-X2/L-3；AX-K-3 | **各存储类别的定义语义卡片缺失**，现在只有异步帧有。A9、A11、AX-G-2 的落地都依赖它 |
 | **AX-L-3** | 🟠 | A-X6/L-1；B-X6/L-3 | A3 的借用区间（含 N2 的 `async mut` 区间）没有进入规范：core/02 仍写“调用期间”，M-S05（存储域 B3 借用区间表）也未裁定 |
 | **AX-L-4** | 🟠 | M-X6/L-8；B-X6/L-1；A-X6/L-7 | 诊断码未登记，共四处：guard 逃逸警告（现为 `W_xxx` 占位）、视图类型禁 `drop` 钩子、`FlowImpl` 边集扩大告警，以及 `E0335` 的注册名仍只指 guard（须随 `TreeOnly` 改名）。按 AGENTS.md 须先登记再使用 |

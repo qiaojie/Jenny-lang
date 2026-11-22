@@ -1,4 +1,4 @@
-// decl_check/ctfe.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/ctfe.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type ConstDecl, type Expr, type TypeExpr, type TypeName, typeChildren } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.ts";

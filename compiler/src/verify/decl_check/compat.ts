@@ -1,4 +1,4 @@
-// decl_check/compat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/compat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type ErrorSpec, type Expr, type TypeDyn, type TypeExpr, type Coercion, lastTypeArgs } from "../../core/ast.ts";
 import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../type_names.ts";

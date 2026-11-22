@@ -2,7 +2,7 @@
 
 > **性质**：只读推演，不改 P-20、规范、编译器、语料。
 > **执行**：`claude-code`，2026-11-11；状态“自检通过，待独立验收”。
-> **依据**：[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)；现行 [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷，尚未改成 P-20 的主柄 / 弱柄模型）；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步的四张微矩阵、第 2 步第 5 条的边界预扫；复盘决策 `R6`（[草案](../plan/s2_1_retrospective_and_improvement_draft.md) §4.2 第 2 项、§6）。
+> **依据**：[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)；现行 [`next/05`](../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷，尚未改成 P-20 的主柄 / 弱柄模型）；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步的四张微矩阵、第 2 步第 5 条的边界预扫；复盘决策 `R6`（[草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.2 第 2 项、§6）。
 > **预扫基线**：`S2.1c` 的 `3dcf00e`（`jenny check`，门禁内 + `--allow-vnext` 旁路）。复现件在 [`2026-11-11_p20_precheck_probes/`](./2026-11-11_p20_precheck_probes/)。
 > **用户裁定更新（2026-11-11）**：A 类 `P20-R1`～`R7` 与 B 类 `P20-R8`～`R11` 已由用户拍板（其中 `P20-R3`、`P20-R6` 按与现行规范一致的修正口径落锤），详见文末 **[§7 用户裁定记录](#7-用户裁定记录2026-11-11)**；`P-20 v3.1` 整案拍板完成，`S2.2-0` 按 §7 口径同批合入规范。
 
@@ -303,5 +303,5 @@
 ### 7.3 C 类转交项跟踪（不阻塞 `S2.2-0`）
 
 - **`P20-R12`**（字段可见性与 `pub o: handle(own) T`）：归 [`P-26`](../design/specs/proposal/struct_field_visibility_proposal.md) `v2` 修订与拍板承接；
-- **`P20-R13`**（`type_id` 合并含 `pkg_id`）：与已拍板的 [`T3a` 包身份键设计](../plan/s2_1c_t3_pkg_identity_design.md)一致，随 `S2.2-0` / `S2.2-1` 在 `next/05 §2.1.1` 写明“同一实例 = 含 `pkg_id` 的声明键与类型实参相同”；
+- **`P20-R13`**（`type_id` 合并含 `pkg_id`）：与已拍板的 [`T3a` 包身份键设计](../plan/archive/s2_1c_t3_pkg_identity_design.md)一致，随 `S2.2-0` / `S2.2-1` 在 `next/05 §2.1.1` 写明“同一实例 = 含 `pkg_id` 的声明键与类型实参相同”；
 - **`P20-R14`**（旁路放行清单与台账 `D75`）：在 `S2.2-1` 放开 `E0109` 门禁前，逐项落为失败关闭的反例语料并清零。

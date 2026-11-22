@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过（含验收线 2026-11-11 并入的 `D74`、`D75`），待独立验收；**`D71` 的前提不成立，未改代码，等用户裁定（见“需要用户裁定”）**
-- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t4-names-types.md)；[落盘计划](../../plan/s2_1c_retro_landing_plan.md) §3 T4 行；[R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) `D52`、`D53`、`D63`、`D64`、`D67`、`D69`、`D71`；[复盘草案](../../plan/s2_1_retrospective_and_improvement_draft.md) §5.1、§5.2
+- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t4-names-types.md)；[落盘计划](../../plan/archive/s2_1c_retro_landing_plan.md) §3 T4 行；[R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) `D52`、`D53`、`D63`、`D64`、`D67`、`D69`、`D71`；[复盘草案](../../plan/archive/s2_1_retrospective_and_improvement_draft.md) §5.1、§5.2
 - **分支和起点：** `S2.1c`，T5 的 `b4df2f3`（与 T5 触点不重叠，顺序由执行方定，先做 T5）
 
 ## 修复表

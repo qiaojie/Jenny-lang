@@ -1,6 +1,6 @@
 # 验收报告：`S2.2-3` Batch 1，`jrt` 句柄通道
 
-- **任务：** [`T-20261115-s2-2-3-batch1`](../handoff/T-20261115-s2-2-3-batch1.md)，[实施方日志](../log/tasks/T-20261115-s2-2-3-batch1.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/s2_2_3_jrt_handle_borrow_design.md) v2 §9 Batch 1
+- **任务：** [`T-20261115-s2-2-3-batch1`](../handoff/T-20261115-s2-2-3-batch1.md)，[实施方日志](../log/tasks/T-20261115-s2-2-3-batch1.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/archive/s2_2_3_jrt_handle_borrow_design.md) v2 §9 Batch 1
 - **被验提交：** `5ae0467c`（feat）、`e4e0523e`（区分格）、`66aac20e`（`htab` 改 readonly）、`130d22a6`（docs）；起点 `a52c8e19`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
 - **留出探针：** [`2026-11-16_s2_2_3_batch1_probes/`](./2026-11-16_s2_2_3_batch1_probes/)（11 个 `.jn`，以及验收线自己动刀用的撤回变异脚本 `b1_mutate.py` / `b1_runmut.sh`）

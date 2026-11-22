@@ -16,8 +16,8 @@
      - `P3a` / `P3c`：未在当前包 `[dependencies]` 声明的传递依赖 `import leaf` 以及绕过局部别名直接 `import json` 均零诊断放行；
      - `P4a` / `P4b` / `P4c`：同包双文件声明 `module app.dup`、`Tapestry.toml` `[modules]` 重复键均零诊断放行，配对 `.jni`/`.jn` 顶部 `module` 不一致被静默覆盖后误报 `E0347`；
      - `P5`：跨包同名 `module json` 欺骗 `checkOrphanImpls` 的 `declOwner`，导致孤儿规则 `E0513` 完全漏报。
-2. **完成结构设计卡 [`docs/plan/s2_1c_t3_pkg_identity_design.md`](../../plan/s2_1c_t3_pkg_identity_design.md)**：
-   - 严格落实 [`s2_1_retrospective_and_improvement_draft.md`](../../plan/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 条的四要素：
+2. **完成结构设计卡 [`docs/plan/archive/s2_1c_t3_pkg_identity_design.md`](../../plan/archive/s2_1c_t3_pkg_identity_design.md)**：
+   - 严格落实 [`s2_1_retrospective_and_improvement_draft.md`](../../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 条的四要素：
      1) **基线与可复现实验**（§1）；
      2) **全管线消费方逐段核查**（§3，覆盖 `core/ast.ts`、`package.ts`、`stamp_package.ts`、`module_paths.ts`、`resolver.ts`、`type_names.ts`、`decl_check.ts`、`type_id.ts`、`sema/check.ts`、`borrow_cfg/build.ts`、`ownership_checker.ts`、`effect_inferencer.ts`、`check_file.ts`、`skip_gate.ts`、`gen.ts`、`jenny.ts`）；
      3) **全仓身份构造与浅拷贝 Grep 清单**（§4，定位 6 处必改站点 `C1`～`C6`，含 `decl_check.ts:5962`、`borrow_cfg/build.ts:220` 残留 `r.member.modPath` 与 `gen.ts:90` `dictTmpl` 剥离 `declKey` 的隐患）；
@@ -43,4 +43,4 @@
 ## 没做 / 交接
 
 - **按任务边界未做**：未修改 `compiler/`、`docs/design/specs/`、生成物或语料（实现归下游任务 [`T-20261111-s2-1c-t3b-pkg-identity-impl`](../../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)，由 `claude-code` 在本设计 v2 经 `claude-acceptance` 独立复评通过且 §9 `R1`～`R5` 裁定后执行）。
-- **待复评与待裁定**：请 `claude-acceptance` 复评 [`docs/plan/s2_1c_t3_pkg_identity_design.md`](../../plan/s2_1c_t3_pkg_identity_design.md) v2（`f322d0fd`），并请用户对设计卡 §9 的 5 项待裁定项 `R1`～`R5` 拍板。
+- **待复评与待裁定**：请 `claude-acceptance` 复评 [`docs/plan/archive/s2_1c_t3_pkg_identity_design.md`](../../plan/archive/s2_1c_t3_pkg_identity_design.md) v2（`f322d0fd`），并请用户对设计卡 §9 的 5 项待裁定项 `R1`～`R5` 拍板。

@@ -2,7 +2,7 @@
 
 - **Agent：** claude-acceptance
 - **状态：** ✅ 完成（T7、T8 已验收）
-- **来源：** 用户 2026-11-11“T7 T8 已完成”；[落盘计划](../../plan/s2_1c_retro_landing_plan.md) §3
+- **来源：** 用户 2026-11-11“T7 T8 已完成”；[落盘计划](../../plan/archive/s2_1c_retro_landing_plan.md) §3
 - **报告：** [`2026-11-11_s2_1c_t7_t8_acceptance.md`](../../tests/2026-11-11_s2_1c_t7_t8_acceptance.md)
 - **分支：** `S2.1c`（T7、T8 的产出只在这个分支上），基准 `2b21780`
 

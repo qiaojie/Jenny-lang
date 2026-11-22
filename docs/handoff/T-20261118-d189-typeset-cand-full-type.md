@@ -5,7 +5,7 @@
 - **分支和起点：** 与小单、`D178` 单共用分支 `fix-1118`，接在小单最后一个提交之后继续做，起点写进日志。不另拉分支，也不直接提交在 `develop` 上。
 - **依据：**
   - 台账 `D189`；
-  - [设计卡](../plan/user_op_call_unification_design.md) §3.6、附录 B.4、附录 C `C-m2`；
+  - [设计卡](../plan/archive/user_op_call_unification_design.md) §3.6、附录 B.4、附录 C `C-m2`；
   - [用户算符调用验收报告](../tests/2026-11-18_user_op_call_impl_acceptance.md) §2；
   - 探针 [`2026-11-18_user_op_call_design_v2_probes/`](../tests/2026-11-18_user_op_call_design_v2_probes/) 中的 `v01`～`v04`。
 - **修法性质：** 预期为**根本**。候选集在上一单已经保留完整类型（`CandSet`），本单让剩下的消费方都改用完整类型，退役全部 `TEMP(D189)`。

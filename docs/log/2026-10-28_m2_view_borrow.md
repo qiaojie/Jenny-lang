@@ -5,7 +5,7 @@
 ## 开工与裁定落盘（2026-10-28）
 
 - **裁定**：用户裁定 §7 全部四项，均采纳建议：
-  - **Q1**：C3 后端拆出 **M2b**。M2 只做静态检查（C3.0–C3.6）；`backend/` C99、`bounds_prover`、seed_10 端到端与 35 号 A2-P3 / A8-P2 归 C3b。同批对齐[编译器重构计划](../plan/compiler_rearchitecture_plan.md) §4（C3 行拆分）、§8（K-3 / K-5 依赖与承接表述改指 C3b）；35 号 §5.1 增 M2b 行。
+  - **Q1**：C3 后端拆出 **M2b**。M2 只做静态检查（C3.0–C3.6）；`backend/` C99、`bounds_prover`、seed_10 端到端与 35 号 A2-P3 / A8-P2 归 C3b。同批对齐[编译器重构计划](../plan/archive/compiler_rearchitecture_plan.md) §4（C3 行拆分）、§8（K-3 / K-5 依赖与承接表述改指 C3b）；35 号 §5.1 增 M2b 行。
   - **Q2**：内建 API 缺口按建议落地（合并语料 F1 / F2）：surface/03 §4 补 `push_str(mut self, s: str) -> void`；35 号 A4-P1 改 `s.slice(0, n)?`；`len` 定为**方法** `len(self) -> i64`，surface/03 §2 / §4 对 `[]T` 与 `str` 定义；35 号 A6-N2 改 `keep` 返回 `f`（F1）；A4-N4 期望 `D-4` → `W0202`（已登记）。
   - **Q3**：`print` 按“未解析的被调”处理，不新增 API。
   - **Q4**：接受“未知类型不报”口径；每切片统计跳过点位数写入准出报告。

@@ -1,6 +1,6 @@
 # 验收报告：`S2.2-3` Batch 2，`rcheck` 普通对象通道（含第 0 步 `D119`～`D122`、`D137`）
 
-- **任务：** [`T-20261116-s2-2-3-batch2`](../handoff/T-20261116-s2-2-3-batch2.md)，[实施方日志](../log/tasks/T-20261116-s2-2-3-batch2.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/s2_2_3_jrt_handle_borrow_design.md) v2 §2.7、§9 Batch 2，附录 E
+- **任务：** [`T-20261116-s2-2-3-batch2`](../handoff/T-20261116-s2-2-3-batch2.md)，[实施方日志](../log/tasks/T-20261116-s2-2-3-batch2.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/archive/s2_2_3_jrt_handle_borrow_design.md) v2 §2.7、§9 Batch 2，附录 E
 - **被验提交：** `84d1dd88`（规范）、`15cb032a`（`D119`）、`cf3a47fb`（`D120`）、`5906ec09`（`D121`）、`282b96f8`（`D137`）、`1c8ab3d9`（`D122`）、`652a121e`（Batch 2）、`29794026`（`D137` ① 补洞）、`b8aa41a8`（区分格、`tsc`）、`0067a132`（日志）；起点 `f5ddd59c`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-16
 - **留出探针：** [`2026-11-16_s2_2_3_batch2_acceptance_probes/`](./2026-11-16_s2_2_3_batch2_acceptance_probes/)：15 个 `.jn`；`b2a_probes.sh` 在起点和终态上各跑一遍，输出 `results.txt`；撤回变异脚本 `b2a_mutate.py` / `b2a_run.sh` / `b2a_unit.sh`，输出 `mutation_results.txt`；门禁摘要 `impact_scan_summary.txt`、`fuzz_summary.txt`

@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，T2 验收之后（用户另有安排时以用户为准）
-- **必读：** [落盘计划](../plan/s2_1c_retro_landing_plan.md) §3 的 T4 行、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D52`、`D53`、`D63`、`D64`、`D67`、`D69`、`D71` 各行；[复盘草案](../plan/s2_1_retrospective_and_improvement_draft.md) §5.1、§5.2
+- **必读：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T4 行、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D52`、`D53`、`D63`、`D64`、`D67`、`D69`、`D71` 各行；[复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §5.1、§5.2
 
 ## 要做什么
 按根因分批，每批先加会变红的矩阵格或语料：

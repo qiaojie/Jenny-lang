@@ -10,7 +10,7 @@
 1. **独立评审**（草案 `3ee3dfd`）：有条件通过，3 Blocker / 8 Major / 7 Minor，写成草案附录 R。
 2. **v2 定点复核**（`0251ca6`）：通过。遗留 N1（`R5a` 措辞会误伤可空传播）和 n1～n4，写成附录 R2。
 3. **填决策单**：用户 2026-11-11 指示“决策单填采纳”，`R1a`～`R6` 共 17 项全部填“采纳”；`R5a` 按 N1 限定为作用于 `T ! E` 的 `expr?`。草案卷首状态改为“已拍板”。
-4. **落盘计划**：工作量评估为 8 个任务（1 个 L、其余 S～M，均为估计），写成 [`s2_1c_retro_landing_plan.md`](../../plan/s2_1c_retro_landing_plan.md)。
+4. **落盘计划**：工作量评估为 8 个任务（1 个 L、其余 S～M，均为估计），写成 [`s2_1c_retro_landing_plan.md`](../../plan/archive/s2_1c_retro_landing_plan.md)。
 
 5. **派发**：用户 2026-11-11 指派 T3 交 `antigravity`、其余交 `claude-code`；写 8 份交接文档（`docs/handoff/T-20261111-s2-1c-t*.md`），计划 §3.1 列任务 ID，§6 待裁定第 1～3 项按建议记录。
 6. **T3 拆分**：用户 2026-11-11 指示 `antigravity` 只做 T3 的设计、之后交 `claude-code`。原 `T-20261111-s2-1c-t3-pkg-identity` 文末标记被替代，新写 `T-20261111-s2-1c-t3a-pkg-identity-design`（设计）与 `T-20261111-s2-1c-t3b-pkg-identity-impl`（实现）。

@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收；**D85 的「具体类型须实现该 trait」判定没做，等用户裁定报什么码（§6）**
-- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t6-spec-gaps.md)（含 2026-11-12 补充）；[复盘草案](../../plan/s2_1_retrospective_and_improvement_draft.md) §5.3、§6 `R5a`～`R5d`、附录 R2 N1；[台账](../../tests/2026-11-06_r15_deferred_issues.md) `D64 ②`、`D70`、`D54`、`D80`、`D81`、`D85`
+- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t6-spec-gaps.md)（含 2026-11-12 补充）；[复盘草案](../../plan/archive/s2_1_retrospective_and_improvement_draft.md) §5.3、§6 `R5a`～`R5d`、附录 R2 N1；[台账](../../tests/2026-11-06_r15_deferred_issues.md) `D64 ②`、`D70`、`D54`、`D80`、`D81`、`D85`
 - **分支和起点：** `S2.1c`，`5946d67`；起点 `regress` 36 / 36（实测，127.4 秒）
 - **不动：** `D61`；`D82`、`D86`（等用户裁定）
 - **提交：** `e58a671`（R5a～R5d）、`1520f22`（D80）、`1dca3c9`（D81 + D85）、`2103c34`、`cabf58f`（两次小重构，见 §4）；日志与汇总见 `git log --grep='^Task: T-20261111-s2-1c-t6'`

@@ -1,4 +1,4 @@
-// decl_check 拆分 codemod（设计卡 docs/plan/decl_check_split_design.md §6.0 (a)；任务 T-20261119-decl-check-split-impl）。
+// decl_check 拆分 codemod（设计卡 docs/plan/archive/decl_check_split_design.md §6.0 (a)；任务 T-20261119-decl-check-split-impl）。
 // 用法（在 compiler/ 下）：
 //   node tools/decl_split.ts plan  --segment N    # 只列出本段要搬的符号、dc 改写与问题，不写文件
 //   node tools/decl_split.ts apply --segment N    # 搬迁并改写，写 src/verify/decl_check/*.ts 与 src/verify/decl_check.ts
@@ -500,7 +500,7 @@ function renderImports(map: ImpMap): string[] {
 }
 
 mkdirSync(join(root, DIR), { recursive: true });
-const header = (m: string): string => "// " + m + " —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。\n";
+const header = (m: string): string => "// " + m + " —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。\n";
 const written: string[] = [];
 for (const [m, b] of mods) {
   const path = join(root, "src/verify", m);

@@ -3,8 +3,8 @@
 > **状态**：v0.7（2026-10-28 M2 计划裁定采纳：C3 开工；后端从 C3 拆出为 C3b / M2b，见 §4）
 > **输入依据**：
 > - 用户裁定（2026-10-21 对话）："先用完整的 EBNF 来解析，deferred 特性先不实现；按 14 卷的架构方案迭代编译器；原有编译器代码已归档，按新架构重新实现"
-> - 旧 14 卷 [`docs/design/archive/v2.0/specs/14_compiler_architecture_and_design.md`](../design/archive/v2.0/specs/14_compiler_architecture_and_design.md)（表驱动语法真值源 + Surface/Core 双层 AST 架构）
-> - 完整文法：[`docs/design/next/specs/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) 附录 A（ISO EBNF，deferred 产生式带徽章）
+> - 旧 14 卷 [`docs/design/archive/v2.0/specs/14_compiler_architecture_and_design.md`](../../design/archive/v2.0/specs/14_compiler_architecture_and_design.md)（表驱动语法真值源 + Surface/Core 双层 AST 架构）
+> - 完整文法：[`docs/design/next/specs/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) 附录 A（ISO EBNF，deferred 产生式带徽章）
 > - [MVP 计划](./mvp_minimal_verifiable_plan.md)（M1–M4 里程碑、准出指标、§7 风险表）
 
 ---
@@ -95,7 +95,7 @@ export interface SyntaxFeature {
 | :--- | :--- | :--- |
 | **C1 前端**（M1 前置） | `grammar/` + `frontend/` 全部；完整 EBNF 可解析；`feature_gate` 门禁生效 | ① `seed_10` 十模块 `.jni`/`.jn` 100% 解析为 Surface AST；② `parse(print(ast)) ≡ ast` 往返恒等；③ `ebnf_sync` 校验语法表与附录 A 零漂移；④ deferred 构造正反例（用 `^T{...}` 等写反例，100% 拦截） |
 | **C2 语义底座**（M1 主体） | `hir/` + `sema/` + `verify/ownership_checker.ts`；三态参数/状态机/RAII | M1 准出：E0101–E0108、E0201/E0211/E0214 正反例 100% 拦截 / 0 误报 |
-| **C3 视图检查**（M2） | `view_origin_checker` + K-1 两层摘要 | M2 准出按 [M2 计划](./archive/m2_view_borrow_plan.md) §1（E0202/03/07 + §4.6 三场景正反例 + K-1 语料） |
+| **C3 视图检查**（M2） | `view_origin_checker` + K-1 两层摘要 | M2 准出按 [M2 计划](./m2_view_borrow_plan.md) §1（E0202/03/07 + §4.6 三场景正反例 + K-1 语料） |
 | **C3b 后端**（M2b） | `backend/` C99 生成 + `bounds_prover` 雏形 | M2b 准出：seed_10 子集端到端编译运行（2026-10-28 M2 计划 Q1 拆出；35 号 A2-P3、A8-P2） |
 | **C4 错误与副作用**（M3） | Tier-1 错误通道 + `effect_inferencer` + 产物元数据 + `uncheck`/BoundsProver | M3 准出：E0106/E0204/E0711 正反例；Tier-1 冒烟 |
 | **C5 门禁与基准**（M4） | `--fuzz`/故障变异注入/`--ai-json` 诊断输出 + seed_10 六指标实测 | M4 准出按 MVP 计划 §5 |
@@ -110,13 +110,13 @@ C1 拆四个递增切片，每片可独立验收：
 3. **C1.3** `rd_parser.ts` + `surface_ast.ts` + `syntax/` 首批特性模块（骨架只消费注册表；全量 EBNF → Surface AST）；
 4. **C1.4** `ast_printer.ts` + `feature_gate.ts` + C1 准出验收（往返恒等 + 门禁正反例 + seed_10 全解析 + `grammar-check` 零漂移）。
 
-C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1、C2.2、C2.3、C2.4 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../log/2026-10-22_c2_1_ownership_slice.md)、[`../log/2026-10-22_c2_2_syntax_diagnostics.md`](../log/2026-10-22_c2_2_syntax_diagnostics.md)、[`../log/2026-10-22_c2_3_cfg_raii.md`](../log/2026-10-22_c2_3_cfg_raii.md)、[`../log/2026-10-22_c2_4_m1_gate.md`](../log/2026-10-22_c2_4_m1_gate.md)。C2 准出红线达成。不开工 C3–C5：
+C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦截 / 0 误报）。内部分四个递增切片。**C2.1、C2.2、C2.3、C2.4 已落地（2026-10-22）**，日志见 [`../log/2026-10-22_c2_1_ownership_slice.md`](../../log/2026-10-22_c2_1_ownership_slice.md)、[`../log/2026-10-22_c2_2_syntax_diagnostics.md`](../../log/2026-10-22_c2_2_syntax_diagnostics.md)、[`../log/2026-10-22_c2_3_cfg_raii.md`](../../log/2026-10-22_c2_3_cfg_raii.md)、[`../log/2026-10-22_c2_4_m1_gate.md`](../../log/2026-10-22_c2_4_m1_gate.md)。C2 准出红线达成。不开工 C3–C5：
 
 1. **C2.1 调用点三态进文法 + 直线所有权**（已落地）。附录 A 回填 `f(mut x)` / `f(own x)` / `val y = own x`（内联进既有 `Arg` 与 `UnaryExpr`，产生式总数保持 106）。Surface 增加 `CallArg.mode` 与 `OwnExpr`。`hir/desugar.ts` 集中做 M1 子集脱糖；`SyntaxFeature` 的 desugar/typecheck/ownership 钩子本片仍是 `unknown`（特性模块与 `hir/` 若在种类未稳定时互指，会和注册表形成环）。钩子拆回另定；C2.2 不拆。`verify/ownership_checker.ts` 做符号表与直线状态：E0106 / E0201 / E0211 / E0214。验收是直线正反例语料，外加 seed_10 冒烟（检查器不抛；诊断只计数，不要求为零）。
 2. **C2.2 禁用语法与 ensures**（已落地）。E0101–E0105、E0107、E0108。E0106 仍是 C2.1 的只读修改检查。不新造诊断码。
 3. **C2.3 CFG 汇合、覆写三步、LIFO RAII**（已落地）。`if` / `match` 的移交汇合到分支之后；`while` / `for` 的回边消费报 E0201。覆写先算右值。块出口、`return` 按声明逆序静默析构仍 Alive 的 NeedsDrop。§4 借用绑定、视图与 E0207 留 C3。
 4. **C2.4 seed_10 收成 M1 准出**（已落地）。不改检查器算法，不改文法，不改 seed 源。门禁在 `compiler/tests/sema/m1_gate.ts`。
-5. **C2.5 独立评审修复切片**（第一档 + 第二档，已落地 2026-10-22）。依据 [`../tests/2026-10-22_c2_independent_review.md`](../tests/2026-10-22_c2_independent_review.md)：修 B1 判空崩溃；裁定并修复发散边/短路建模（M1–M3）；修四类漏报（M4 FnSig 返回类型 / M5 标号 / M6 管道 / M7 枚举负载）；测试加固。配对键缺陷（M8/M9）与 Minor 体验项留 C3。
+5. **C2.5 独立评审修复切片**（第一档 + 第二档，已落地 2026-10-22）。依据 [`../tests/2026-10-22_c2_independent_review.md`](../../tests/2026-10-22_c2_independent_review.md)：修 B1 判空崩溃；裁定并修复发散边/短路建模（M1–M3）；修四类漏报（M4 FnSig 返回类型 / M5 标号 / M6 管道 / M7 枚举负载）；测试加固。配对键缺陷（M8/M9）与 Minor 体验项留 C3。
 
 **C2.5 实现口径（写死，避免和评审报告及 C2.1–C2.4 口径打架）**：
 
@@ -184,7 +184,7 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 
 ## 6. 待裁定项
 
-1. ~~vNext 00 卷两个 `【待裁定】`~~ **已裁定落锤（2026-10-21）**：优先级层级矛盾按 EBNF 分层（`&&` 紧于 `||`、`??` 紧于 `|>`，§1.5 表已修订为 14 级）；`match` 臂分隔符 = `->`（与 MVP core/02 一致，与闭包单行体 `=>` 区分）。两项已回填 [`next/specs/00`](../design/specs/next/00_syntax_and_control_flow.md) §1.5/§5.2/附录 B；
+1. ~~vNext 00 卷两个 `【待裁定】`~~ **已裁定落锤（2026-10-21）**：优先级层级矛盾按 EBNF 分层（`&&` 紧于 `||`、`??` 紧于 `|>`，§1.5 表已修订为 14 级）；`match` 臂分隔符 = `->`（与 MVP core/02 一致，与闭包单行体 `=>` 区分）。两项已回填 [`next/specs/00`](../../design/specs/next/00_syntax_and_control_flow.md) §1.5/§5.2/附录 B；
 2. ~~**E0109 码号**~~ **已裁定（2026-10-21）**：deferred 门禁诊断 = **`E0109_DEFERRED_FEATURE_NOT_IN_MVP`**，`fix_recipe` 指明替代写法或 deferred 状态；
 3. **`@spin` 扩展器排期**：MVP 计划保留现有 `format` 等扩展，但新编译器无任何 `@spin` 实现积累；建议 C4 后单独评审（本计划不含）。
 
@@ -201,7 +201,7 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 
 ## 8. vNext 内存模型承担组件（K0 C5 判据 (d)，2026-10-28）
 
-> **依据**：[K0 C5 落地映射计划](./archive/k0_c5_landing_plan.md) §4、§8.3 裁定；公理见 [K0 第 4 版](../design/memory/k0_memory_axioms.md) §5。正反例在 [35 号语料](../design/specs/tests/35_k0_axiom_examples.md)。
+> **依据**：[K0 C5 落地映射计划](./k0_c5_landing_plan.md) §4、§8.3 裁定；公理见 [K0 第 4 版](../../design/memory/k0_memory_axioms.md) §5。正反例在 [35 号语料](../../design/specs/tests/35_k0_axiom_examples.md)。
 > **记号**：本节的“C5”指 K0 §1 的完备性判据第 5 条（公理映射闭合），与 §4 的编译器阶段“C5 门禁与基准”无关。
 > **约束**：M5 / M6 只是排期名称，不能绕过 K5 联合核对与 M1–M4 的 MVP 门禁提前开工。组件的诊断码按 C5 计划 §8.2 在 K5 后登记，本节写的是草案号（D-1 至 D-10）或现行码。
 
@@ -225,4 +225,4 @@ C2 准出红线不变（E0101–E0108、E0201、E0211、E0214 正反例 100% 拦
 | K-6 | 运行时库（C99） | A11、A13、A16 | M5 | K-4、K-5 的插桩 ABI；挂接 next/03 卷首“阶段 2：C99 运行时原型” | 守卫、计数、根登记的调用约定 | 托管堆与后备追踪；arena 表、句柄表与代际退役；域结束七步与 K7 三层续点；故障 `RUNTIME_BORROW_VIOLATION`、`BORROW_COUNT_OVERFLOW`、D-8（`REFCOUNT_OVERFLOW`）、`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`；错误 `ArenaError`、`HandleError` | A10-P1、A11-P1、A11-N2、A15-P1、A16-N1；A13-R2、R3、R5、R6、R7、R9、R10、R11（M5）；A9-N3、A13-R1、R4、R8、R12、R13 随 M6 验证 |
 | K-7 | 可变全局根访问 | A9、A14 | M6 | K-2（`DomainBound`）；K-3（投递入口）；K-6（槽状态） | `FiberLocal` / `ThreadLocal` 键与访问闭包；访问摘要（访问 API §9.3） | 槽状态检查（E-1′）与登记省略（E-2′）；同键重入可判即拒（E-3′，D-2）；`AccessDomainLocal` 推导事实（M-CD-01）；擦除点并入域局部推导事实、`heap fn` / `heap dyn` 的 `Send` 构造点证明加查（M-K5-06，推导集部分由 C4 `effect_inferencer` 承担）；`@tls` 与 `FiberLocal` 的封闭与逆序析构；诊断 `E0704`（D-9 变体）、`E0713`、D-2 | A9-N2、A9-P2、A9-N3、A14-N2、A14-N3、A14-N4、A14-P2、A13-R4、A13-R8、A13-R13；`FiberLocal` 门禁见 35 号 F-3 |
 
-核心层（A1–A8）的承担组件是 §4 的 C2、C3、C4，不在本表；A2 构造事务与 A8 默认下标检查的运行级用例由 C3b 后端（M2b）承接（35 号 A2-P3、A8-P2）。A10 的“σ 跟踪的持有者、每个运行析构的出口恰好释放一次”由 C2 σ 自动机（析构点）与 K-4（释放织入）共同承担，K-2 只承担 `TreeOnly` 宿主限制（`E0335`），K-6 只维护表项计数。各里程碑的语料归属以 [35 号](../design/specs/tests/35_k0_axiom_examples.md) §5.1 为唯一出处。
+核心层（A1–A8）的承担组件是 §4 的 C2、C3、C4，不在本表；A2 构造事务与 A8 默认下标检查的运行级用例由 C3b 后端（M2b）承接（35 号 A2-P3、A8-P2）。A10 的“σ 跟踪的持有者、每个运行析构的出口恰好释放一次”由 C2 σ 自动机（析构点）与 K-4（释放织入）共同承担，K-2 只承担 `TreeOnly` 宿主限制（`E0335`），K-6 只维护表项计数。各里程碑的语料归属以 [35 号](../../design/specs/tests/35_k0_axiom_examples.md) §5.1 为唯一出处。

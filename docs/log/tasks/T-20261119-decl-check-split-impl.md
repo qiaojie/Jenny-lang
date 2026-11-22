@@ -1,7 +1,7 @@
 # T-20261119-decl-check-split-impl：`decl_check.ts` 按职责拆分——编码任务日志
 
 - **执行：** `claude-code`。分支 `fix-1118`（用户 2026-11-19 指定，不改写已有提交）。
-- **交接单：** [`T-20261119-decl-check-split-impl`](../../handoff/T-20261119-decl-check-split-impl.md)；**设计卡：** [`decl_check_split_design.md`](../../plan/decl_check_split_design.md) v1 + 附录 A（补写后见附录 B）。
+- **交接单：** [`T-20261119-decl-check-split-impl`](../../handoff/T-20261119-decl-check-split-impl.md)；**设计卡：** [`decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md) v1 + 附录 A（补写后见附录 B）。
 - **环境（附录 A `m6`）：** `Linux 7.0.0-43-generic aarch64`、`node v26.12.1`、`tsc 5.9.2`。
 - **修法性质：** 纯结构重构，行为完全不变；不改诊断码、文案或规则。
 - **状态：** 第 0 步已由验收线核对通过（用户 2026-11-19 “已验收”）；第 1 段完成（提交 `5e326818`），**待验收线核对 codemod 与等价性脚本在真实搬迁上的效果**；第 1～5 段全部完成（提交 `5e326818`、`987ea1a1`、`5502ca0a`、`f200a05f`、`4538fb39`），自检通过，待独立验收。

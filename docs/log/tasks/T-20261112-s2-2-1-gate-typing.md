@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接文档](../../handoff/T-20261112-s2-2-1-gate-typing.md)；[S2.2 计划 v2](../../plan/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-1`、§5；[P-20 终检报告](../../tests/2026-11-11_p20_precheck_report.md) §4.2；[台账](../../tests/2026-11-06_r15_deferred_issues.md) `D88`、`D89`
+- **来源：** [交接文档](../../handoff/T-20261112-s2-2-1-gate-typing.md)；[S2.2 计划 v2](../../plan/archive/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-1`、§5；[P-20 终检报告](../../tests/2026-11-11_p20_precheck_report.md) §4.2；[台账](../../tests/2026-11-06_r15_deferred_issues.md) `D88`、`D89`
 - **分支和起点：** `S2.2`，`f9f66ef9`（合流验收通过之后的 `HEAD`）
 - **提交：** `eecc7697`（`feat(spec+compiler)`：门禁放开、定型、规则、第 0 步语料、测试与规范回填）、`ba68e852`（`test(corpus)`：E0301-N3 / N4）、`20e06428`（`docs(regress)`：回测清单基线）；本日志与汇总见 `git log --grep='^Task: T-20261112-s2-2-1-gate-typing'`
 - **不动：** `S2.2-2` 的检查规则（`rcheck` 围栏规则、`E0326`、`E0227`、`W0201`、位置调用白名单、`own self` 经 guard、`E0202` 主柄位置锁等）与 `S2.2-3` 的 `jrt`；`DropEff`；P-26、P-27。

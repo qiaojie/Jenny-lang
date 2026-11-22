@@ -1,6 +1,6 @@
 # 用户算符调用统一判定设计卡 v2 补测探针（`claude-code`，2026-11-18）
 
-- 任务：[`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)；用法写在[设计卡](../../plan/user_op_call_unification_design.md) §1.3、§7 与附录 B。
+- 任务：[`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)；用法写在[设计卡](../../plan/archive/user_op_call_unification_design.md) §1.3、§7 与附录 B。
 - 运行：`node docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts <绝对路径>/compiler <绝对路径>/<探针> main --unchecked`。
 - `results_runs.txt`：在 `cf6622ba` 上的原样输出，含 v1 §1.3 的 11 个探针、第 1 轮评审的 28 个探针、`D183` 自检探针的重跑，以及本目录探针。
 

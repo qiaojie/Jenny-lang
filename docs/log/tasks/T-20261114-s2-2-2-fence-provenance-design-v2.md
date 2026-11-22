@@ -4,7 +4,7 @@
 - **状态：** 🔎 自检通过，待独立评审（第 2 轮，`claude-acceptance`）
 - **来源：** [修订单](../../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（用户 2026-11-14 把 v2 修订改派给 `claude-code`）
 - **分支 / 基准：** `S2.2`，基准 `7e34e34d`（`compiler/` 与 v1 基准 `067ddf4f` 相同）
-- **交付：** [设计卡 v2](../../plan/s2_2_2_fence_provenance_design.md)（正文直接改写，附录 A 原样，新增附录 B 逐条对照）；v2 探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（6 个，附结果表）
+- **交付：** [设计卡 v2](../../plan/archive/s2_2_2_fence_provenance_design.md)（正文直接改写，附录 A 原样，新增附录 B 逐条对照）；v2 探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（6 个，附结果表）
 - **性质：** 只改设计。没有改编译器、规范、语料、矩阵脚本。
 
 ## 1. 做了什么

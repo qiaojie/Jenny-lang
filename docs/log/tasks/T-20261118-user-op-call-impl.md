@@ -1,7 +1,7 @@
 # T-20261118-user-op-call-impl：用户算符调用统一判定——编码（设计卡 v2 + 附录 C）——任务日志
 
 - **执行：** `claude-code`。分支 `D180-impl`，起点 `5d5f06fe`（`origin/develop`，已含附录 C `599dfa48` 与本单 `457d6d8f`）。第 0 步核对通过后（验收线 `eedf40c9`）快进到 `7436614a`（只多了文档）。
-- **交接单：** [`T-20261118-user-op-call-impl`](../../handoff/T-20261118-user-op-call-impl.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/user_op_call_unification_design.md)。
+- **交接单：** [`T-20261118-user-op-call-impl`](../../handoff/T-20261118-user-op-call-impl.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/archive/user_op_call_unification_design.md)。
 - **提交：**
   - 第 0 步 `f57dc8f4`；
   - 第 1 段 `8015caeb`；

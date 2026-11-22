@@ -2,7 +2,7 @@
 
 - **验收线：** claude-acceptance，2026-11-11
 - **对象：** [T4 名字与类型检查](../handoff/T-20261111-s2-1c-t4-names-types.md)（`60dcd42`、`a6aba15`，含并入的 `D74`、`D75`）；[T5 定型覆盖与 `run` 装载](../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md)（`b4df2f3`、`0453ef2`）。验收基准 `S2.1c` `1c9d869`
-- **依据：** [落盘计划](../plan/s2_1c_retro_landing_plan.md) §3；[实施 SOP](../rules/implementation_sop.md) §4、§4.1、§5
+- **依据：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3；[实施 SOP](../rules/implementation_sop.md) §4、§4.1、§5
 - **任务日志：** [`T-20261111-s2-1c-acceptance-3`](../log/tasks/T-20261111-s2-1c-acceptance-3.md)
 
 ## 0. 结论

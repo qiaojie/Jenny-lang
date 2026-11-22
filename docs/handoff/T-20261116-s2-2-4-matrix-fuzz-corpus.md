@@ -3,7 +3,7 @@
 - **来自 / 交给：** claude-acceptance → claude-code（实施方由用户调度，可以改派）
 - **分支和起点：** `S2.2`（主检出），起点是本文档所在的提交。
 - **开工条件：** `S2.2-3` 三批都已验收（Batch 3 [报告](../tests/2026-11-16_s2_2_3_batch3_acceptance.md)，2026-11-16），可以直接开工。`D144`、`D145` 并入本单第 0 步（用户 2026-11-16 同意）。
-- **计划依据：** [`S2.2` 计划](../plan/s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-4` 四项与 §4 准出六条；[总计划](../plan/next_full_implementation_plan.md) §3.1 第 2、4 条；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/s2_2_3_jrt_handle_borrow_design.md) §2.12、§3、§7（特别是 §7.4 `NV-1`～`NV-11`）、附录 D（J8 取 A：反例运行级验证的归类与全量执行在本片）。
+- **计划依据：** [`S2.2` 计划](../plan/archive/s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-4` 四项与 §4 准出六条；[总计划](../plan/next_full_implementation_plan.md) §3.1 第 2、4 条；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../plan/archive/s2_2_3_jrt_handle_borrow_design.md) §2.12、§3、§7（特别是 §7.4 `NV-1`～`NV-11`）、附录 D（J8 取 A：反例运行级验证的归类与全量执行在本片）。
 - **规范变更级别：**
   - 第 0 步 `D144` 不改规范语义。next/01 §1.2 第 1、2 条已有答案，只改检查器、补语料。
   - 35 号语料的 `mode` 翻转和状态表更新，属于语料维护，不是规范变更。

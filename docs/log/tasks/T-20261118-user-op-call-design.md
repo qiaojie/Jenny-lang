@@ -2,7 +2,7 @@
 
 - **执行：** `claude-acceptance`（用户 2026-11-18 指示“写结构方案”，依据 [D176 / D177 验收报告](../../tests/2026-11-18_d176_d177_acceptance.md) §5 第 2 条与 `AGENTS.md` §3 铁律 5）
 - **分支和起点：** `D180`，从 `develop` = `fabeacde`（已合入 `D176`）拉
-- **产出：** [结构设计卡](../../plan/user_op_call_unification_design.md)（草案 v1）；探针 [`2026-11-18_user_op_call_design_probes/`](../../tests/2026-11-18_user_op_call_design_probes/)；台账 `D180` 补测、新登记 `D181`、`D179` 归入设计卡
+- **产出：** [结构设计卡](../../plan/archive/user_op_call_unification_design.md)（草案 v1）；探针 [`2026-11-18_user_op_call_design_probes/`](../../tests/2026-11-18_user_op_call_design_probes/)；台账 `D180` 补测、新登记 `D181`、`D179` 归入设计卡
 - **状态：** 草案 v1 已交，待独立评审（SOP §4.2：起草线不自评），评审通过并经用户确认后派编码
 
 ## 1. 做了什么

@@ -1,11 +1,11 @@
 # 结构设计卡：用户算符调用按成员调用统一判定（台账 `D180` / `D181` / `D179` / `D184` / `D185` / `D186`，收口 `D175` / `D176` 一类）
 
-- **任务 ID：** `T-20261118-user-op-call-design`（v1 起草）；[`T-20261118-user-op-call-design-v2`](../handoff/T-20261118-user-op-call-design-v2.md)（v2 修订，即本版）。编码任务等第 2 轮评审通过、用户确认后另派
+- **任务 ID：** `T-20261118-user-op-call-design`（v1 起草）；[`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)（v2 修订，即本版）。编码任务等第 2 轮评审通过、用户确认后另派
 - **起草 / 评审：** v1 由 `claude-acceptance` 起草；第 1 轮评审 `claude-code`（附录 A，结论需修订）；v2 由 `claude-code` 修订，逐条答复见附录 B；第 2 轮评审交 `claude-acceptance`，只评修订处
 - **分支与基准提交：** 分支 `D180-v2`，基准 `develop` = `cf6622ba`（含 `D174` 实现与第 1 轮评审）。`git diff --stat 85757488 cf6622ba -- compiler/src` 只有 `verify/decl_check.ts` 一个文件（+10 / −2，`D174`），行号漂移为：`:6172` 之前不变，`:6173`～`:7789` +1，`:7790`～`:7802` +7，`:7803` 起 +8；`compiler/` 下其他文件与 `85757488` 相同。**本卡所有 `文件:行号` 与实测输出都取自 `cf6622ba`**
-- **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4 第 4 条（停止规则）、§4.1 第 7 条（真结构方案判据）、§4.2 第 3 条；[规范变更 SOP](../rules/spec_change_sop.md)（`R6` 的措辞修订）；`AGENTS.md` §3 铁律 3、5
-- **关联：** [D176 / D177 验收报告](../tests/2026-11-18_d176_d177_acceptance.md) §5；台账 [`D175`、`D176`、`D179`～`D181`、`D183`～`D189`](../tests/2026-11-06_r15_deferred_issues.md)；探针 [v1](../tests/2026-11-18_user_op_call_design_probes/)、[D176 / D177 验收](../tests/2026-11-18_d176_d177_acceptance_probes/)（`h1`、`h1m`、`k1`）、[第 1 轮评审](../tests/2026-11-18_user_op_call_design_review_probes/)（`r*`）、[v2 补测](../tests/2026-11-18_user_op_call_design_v2_probes/)（`v*`，原样输出见同目录 `results_runs.txt`）
-- **状态：** v2 + 附录 C 小修，编码中（[`T-20261118-user-op-call-impl`](../handoff/T-20261118-user-op-call-impl.md)）。第 2 轮评审（`claude-acceptance`，附录 C）结论为小修后通过；`C-M1`、`C-m1`、`C-m2` 已在正文补写，补写处标“附录 C”出处，待验收线定点核对
+- **合规依据：** [实施 SOP](../../rules/implementation_sop.md) §4 第 4 条（停止规则）、§4.1 第 7 条（真结构方案判据）、§4.2 第 3 条；[规范变更 SOP](../../rules/spec_change_sop.md)（`R6` 的措辞修订）；`AGENTS.md` §3 铁律 3、5
+- **关联：** [D176 / D177 验收报告](../../tests/2026-11-18_d176_d177_acceptance.md) §5；台账 [`D175`、`D176`、`D179`～`D181`、`D183`～`D189`](../../tests/2026-11-06_r15_deferred_issues.md)；探针 [v1](../../tests/2026-11-18_user_op_call_design_probes)、[D176 / D177 验收](../../tests/2026-11-18_d176_d177_acceptance_probes)（`h1`、`h1m`、`k1`）、[第 1 轮评审](../../tests/2026-11-18_user_op_call_design_review_probes)（`r*`）、[v2 补测](../../tests/2026-11-18_user_op_call_design_v2_probes)（`v*`，原样输出见同目录 `results_runs.txt`）
+- **状态：** v2 + 附录 C 小修，编码中（[`T-20261118-user-op-call-impl`](../../handoff/T-20261118-user-op-call-impl.md)）。第 2 轮评审（`claude-acceptance`，附录 C）结论为小修后通过；`C-M1`、`C-m1`、`C-m2` 已在正文补写，补写处标“附录 C”出处，待验收线定点核对
 - **用户裁定：** §9 的 `R1`～`R4`、附录 A.10 的 `R5`～`R8`，用户 2026-11-18 均按建议取 A；`R9`（附录 B.6）用户 2026-11-18 取 A
 
 ---
@@ -36,7 +36,7 @@
    - 第 194 行：
      > 一个 `impl` 只对**匹配**其目标模式的实例生效：
    - 第 197 行：
-     > 2. **脱壳**：先按 [core/02 §2.5](../design/specs/core/02_ownership_and_borrowing.md) 脱壳再匹配。
+     > 2. **脱壳**：先按 [core/02 §2.5](../../design/specs/core/02_ownership_and_borrowing.md) 脱壳再匹配。
    - 第 200 行：
      > 5. **impl 约束**：匹配后再校验（`E0515`，语义不变）。
    - 第 201 行：
@@ -121,7 +121,7 @@
 
 ### 1.3 现状实测（`cf6622ba`，`vrun.ts`：检查结论 + `--unchecked` 送进 `jrt` 的结果）
 
-v1 §1.3 的 11 个探针、第 1 轮评审的 28 个探针在 `cf6622ba` 上重跑，结论与 `85757488` 上**逐条相同**（`D174` 的改动没有碰到算符路径）。全部原样输出见 [v2 探针目录](../tests/2026-11-18_user_op_call_design_v2_probes/) 的 `results_runs.txt`。
+v1 §1.3 的 11 个探针、第 1 轮评审的 28 个探针在 `cf6622ba` 上重跑，结论与 `85757488` 上**逐条相同**（`D174` 的改动没有碰到算符路径）。全部原样输出见 [v2 探针目录](../../tests/2026-11-18_user_op_call_design_v2_probes) 的 `results_runs.txt`。
 
 | 探针 | 写法 | 检查 | `jrt` | 对照 / 说明 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -461,7 +461,7 @@ function operatorShapeErrors(m: FnDecl, selfT: TypeExpr | null, ownerName: strin
 
 按 `R2` 取 A 要另登记的台账（“算符调用没有 `implId` 注解”），一并写明附录 A.5 的三处口径差异：(a) `autoDeref` 剥可空与 `borrow`，检查器只剥 `heap`（P-28 规定的分歧，被拒程序不进下游）；(b) 默认体算符——**`R6` 后消除**；(c) `effect_inferencer` 按 `拥有者.算符` 取并集（过近似）。该台账由编码任务第 2 段登记。
 
-## 4. 流水线逐阶段核对（SOP §4.2 第 2 项，对照 [架构图纸](../rules/compiler_architecture_guide.md) §1）
+## 4. 流水线逐阶段核对（SOP §4.2 第 2 项，对照 [架构图纸](../../rules/compiler_architecture_guide.md) §1）
 
 | 阶段 | 涉及算符的消费方 | 本卡是否改动 | 平行表 / 裸名表 |
 | :--- | :--- | :--- | :--- |
@@ -617,15 +617,15 @@ G4 时日志逐号填 `文件:行号`。
 | `R3` | 成对同构矩阵 | A：做成 `tools/op_method_parity.ts` 并加入 `regress`；B：只做一次性探针 | A（本类已连续复发三轮，需要常驻门禁） | **A**（用户 2026-11-18） |
 | `R4` | 排期 | A：排在 `D174` 之前；B：排在 `D174` 之后 | A（`D174` 是 `dyn` 值兼容，与本卡不重叠；本卡关闭两条 Major 健全性漏洞） | **A**（用户 2026-11-18） |
 
-`R5`～`R8` 见附录 A.10（用户 2026-11-18 均取 A，对 v2 的要求见[修订交接单](../handoff/T-20261118-user-op-call-design-v2.md)）；`R9` 见附录 B.6，待裁定。
+`R5`～`R8` 见附录 A.10（用户 2026-11-18 均取 A，对 v2 的要求见[修订交接单](../../handoff/T-20261118-user-op-call-design-v2.md)）；`R9` 见附录 B.6，待裁定。
 
 ---
 
 ## 附录 A：第 1 轮评审（`claude-code`，2026-11-18）
 
 - **评审基准：** 分支 `D180`，`HEAD` = `85757488`。`git diff --stat fabeacde HEAD -- compiler` 为空，本卡引用的 `compiler/` 行号与 `HEAD` 相同。
-- **交接单：** [`T-20261118-user-op-call-design-review`](../handoff/T-20261118-user-op-call-design-review.md)；任务日志 [`T-20261118-user-op-call-design-review`](../log/tasks/T-20261118-user-op-call-design-review.md)。
-- **评审探针：** [`2026-11-18_user_op_call_design_review_probes/`](../tests/2026-11-18_user_op_call_design_review_probes/)，原样输出见同目录 `results_runs.txt`。命令都是 `node docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts <compiler> <file> main --unchecked`。变异实验在 `git archive HEAD compiler` 导出的副本上做，没有改工作区。
+- **交接单：** [`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；任务日志 [`T-20261118-user-op-call-design-review`](../../log/tasks/T-20261118-user-op-call-design-review.md)。
+- **评审探针：** [`2026-11-18_user_op_call_design_review_probes/`](../../tests/2026-11-18_user_op_call_design_review_probes)，原样输出见同目录 `results_runs.txt`。命令都是 `node docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts <compiler> <file> main --unchecked`。变异实验在 `git archive HEAD compiler` 导出的副本上做，没有改工作区。
 
 ### A.0 结论：**需修订**
 
@@ -914,8 +914,8 @@ main pass = 2
 ## 附录 B：v2 修订对照（`claude-code`，2026-11-18）
 
 - **修订基准：** 分支 `D180-v2`，`cf6622ba`（`develop`，含 `D174` 与第 1 轮评审）。正文全部 `文件:行号` 在此提交上重新打开核对；`D174` 带来的漂移见卷首。
-- **交接单：** [`T-20261118-user-op-call-design-v2`](../handoff/T-20261118-user-op-call-design-v2.md)；任务日志 [`T-20261118-user-op-call-design-v2`](../log/tasks/T-20261118-user-op-call-design-v2.md)。
-- **补测探针：** [`2026-11-18_user_op_call_design_v2_probes/`](../tests/2026-11-18_user_op_call_design_v2_probes/)，21 个 `.jn`；v1 §1.3 的 11 个、第 1 轮评审的 28 个与 `D183` 自检探针也在 `cf6622ba` 上重跑，原样输出都在同目录 `results_runs.txt`。v1 与第 1 轮的探针结论与 `85757488` 上逐条相同。
+- **交接单：** [`T-20261118-user-op-call-design-v2`](../../handoff/T-20261118-user-op-call-design-v2.md)；任务日志 [`T-20261118-user-op-call-design-v2`](../../log/tasks/T-20261118-user-op-call-design-v2.md)。
+- **补测探针：** [`2026-11-18_user_op_call_design_v2_probes/`](../../tests/2026-11-18_user_op_call_design_v2_probes)，21 个 `.jn`；v1 §1.3 的 11 个、第 1 轮评审的 28 个与 `D183` 自检探针也在 `cf6622ba` 上重跑，原样输出都在同目录 `results_runs.txt`。v1 与第 1 轮的探针结论与 `85757488` 上逐条相同。
 - **附录 A 的文字未改。** 附录 A 中需要更正的地方写在 B.3。
 
 ### B.1 `M1`～`M7`
@@ -982,7 +982,7 @@ main pass = 2
 ## 附录 C：第 2 轮评审（`claude-acceptance`，2026-11-18，只评修订处）
 
 - **评审基准：** `develop` = `4909e8c3`（含 v2 `0593f6b6`）；`git diff --stat cf6622ba 4909e8c3 -- compiler` 为空，v2 引用的行号与实测都以 `cf6622ba` 为准，在 `git archive cf6622ba` 导出副本上核对。
-- **评审探针：** [`2026-11-18_user_op_call_design_review2_probes/`](../tests/2026-11-18_user_op_call_design_review2_probes/)（`q1`、`q1b`、`q2`）。命令同附录 A。
+- **评审探针：** [`2026-11-18_user_op_call_design_review2_probes/`](../../tests/2026-11-18_user_op_call_design_review2_probes)（`q1`、`q1b`、`q2`）。命令同附录 A。
 
 ### C.0 结论：**小修后通过**
 

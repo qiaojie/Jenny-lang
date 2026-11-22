@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** 在 `S2.2`（worktree `/home/ubuntu/workspace/.worktrees/jenny/S2.2`，`f8c3a41`）上合入 `develop`（`e5bdd5d`，已含 S2.1c 全部验收工作与 P-26、P-27 拍板）
-- **必读：** [S2.2 计划 v2](../plan/s2_2_handle_runtime_borrow_plan.md)；`S2.2-0` 验收报告（只在 `S2.2` 分支：`docs/tests/2026-11-12_s2_2_0_acceptance.md`）；[T6 验收报告](../tests/2026-11-12_s2_1c_t6_acceptance.md)；[`git_commit.md`](../rules/git_commit.md)
+- **必读：** [S2.2 计划 v2](../plan/archive/s2_2_handle_runtime_borrow_plan.md)；`S2.2-0` 验收报告（只在 `S2.2` 分支：`docs/tests/2026-11-12_s2_2_0_acceptance.md`）；[T6 验收报告](../tests/2026-11-12_s2_1c_t6_acceptance.md)；[`git_commit.md`](../rules/git_commit.md)
 - **结构设计卡：** 不适用
 
 ## 为什么单独做

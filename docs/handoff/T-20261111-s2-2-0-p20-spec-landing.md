@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.2`，从合入 `S2.1c` 之后的 `develop` 重新拉出（旧 `S2.2` 分支只有计划 v1 一个提交，已被取代，不要在它上面做）。`S2.1c` 还没合回 `develop` 时先问用户用哪个起点
-- **必读：** [S2.2 计划 v2](../plan/s2_2_handle_runtime_borrow_plan.md) §3 的 `S2.2-0`；[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 全文与**附录 F**；[拍板前终检报告](../tests/2026-11-11_p20_precheck_report.md) §3、§5、§7；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3、4 步；[实施 SOP](../rules/implementation_sop.md)
+- **必读：** [S2.2 计划 v2](../plan/archive/s2_2_handle_runtime_borrow_plan.md) §3 的 `S2.2-0`；[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 全文与**附录 F**；[拍板前终检报告](../tests/2026-11-11_p20_precheck_report.md) §3、§5、§7；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3、4 步；[实施 SOP](../rules/implementation_sop.md)
 - **结构设计卡：** 不适用（规范落卷，不改既有身份表示，也不合并平行实现）
 
 ## 要做什么

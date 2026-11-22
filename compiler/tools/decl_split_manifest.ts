@@ -1,4 +1,4 @@
-// 归属清单（decl_check 拆分，设计卡 docs/plan/decl_check_split_design.md §3.2 / §3.3；任务 T-20261119-decl-check-split-impl）。
+// 归属清单（decl_check 拆分，设计卡 docs/plan/archive/decl_check_split_design.md §3.2 / §3.3；任务 T-20261119-decl-check-split-impl）。
 // 唯一的“符号 → 目标模块”真值源：codemod（decl_split.ts）与等价性核对（decl_split_equiv.ts）都读这里。
 // 目标模块路径相对 compiler/src/verify/；`decl_check.ts` 是薄编排入口。
 // 第 2 段起补充：共享绑定 → dc 路径表、<main> 执行块 → 目标函数表。

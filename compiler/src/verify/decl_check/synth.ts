@@ -1,4 +1,4 @@
-// decl_check/synth.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/synth.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { lookupBuiltinOp } from "../../sema/builtin_index.ts";
 import {
   type Block,

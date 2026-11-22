@@ -2,8 +2,8 @@
 
 > **状态**：v0.2（2026-10-21 归档后修订：新增 §2.1 誊写执行细则，引用链接指向归档）
 > **输入依据**：
-> - [《v2.0 全量纸面推演结论报告》](../design/archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md)（100 项缺陷、七大结构性痛点、十条开放问题）
-> - [Step 1 推演报告](../design/archive/v2.0/tests/02_03_types_and_control_flow_dry_run.md) / [Step 2 推演报告](../design/archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)
+> - [《v2.0 全量纸面推演结论报告》](../../design/archive/v2.0/tests/v2.0_spec_dry_run_conclusion_report.md)（100 项缺陷、七大结构性痛点、十条开放问题）
+> - [Step 1 推演报告](../../design/archive/v2.0/tests/02_03_types_and_control_flow_dry_run.md) / [Step 2 推演报告](../../design/archive/v2.0/tests/04_05_traits_errors_effects_dry_run.md)
 > - 用户裁定（2026-10-21 对话）：放弃"全卷一次定稿"，转向 **"公理层静态保证 + 可观测性质两阶段迭代（写 → 编译期/运行期诊断 → 反馈修改）"**，先做可验证的最小化版本。
 > **本文档职责**：回答结论报告 §6 的 Q1/Q2/Q3（取舍裁定），给出规范三层冻结方案与 MVP 特性矩阵、里程碑与准出指标。Q4~Q10 中超出 MVP 范围的问题列入 §6 "遗留开放问题"。
 
@@ -45,7 +45,7 @@
 
 ### 2.1 冻结与誊写执行细则（M0 工作方式）
 
-**旧卷冻结、新卷誊写**：v2.0 全量规范（17 分卷 + 形式化手册）已于 Commit `a336146` 整体移入 [`docs/design/archive/v2.0/`](../design/archive/v2.0/) 冻结为只读证据存档；MVP 规范**不在旧卷上原地修改**，而是重新撰写至 [`docs/design/mvp/specs/`](../design/specs/)。
+**旧卷冻结、新卷誊写**：v2.0 全量规范（17 分卷 + 形式化手册）已于 Commit `a336146` 整体移入 [`docs/design/archive/v2.0/`](../../design/archive/v2.0) 冻结为只读证据存档；MVP 规范**不在旧卷上原地修改**，而是重新撰写至 [`docs/design/mvp/specs/`](../../design/specs)。
 
 1. **目录布局**：
    - `docs/design/mvp/specs/core/`（L0 安全公理层）：`01_types.md`（类型底座）、`02_ownership_and_borrowing.md`（所有权状态机 + §4.6 借用绑定演算）、`03_views_and_origin.md`（视图溯源）、`04_errors_and_effects.md`（Tier-1 错误 + 瘦版 effects）；
@@ -57,7 +57,7 @@
    - 每个 MVP 规范文件页首标注：层级（L0/L1）、验证状态（已推演 / 待推演 / 待实测回填）、旧卷出处映射（誊写自哪卷哪节）；
    - MVP 外特性不进入新规范正文，仅保留在本计划 §3.2 deferred 清单，防止实现期范围蠕动。
 3. **公理层 PATCH 落地**：誊写 `core/` 时同步落地 **S1-PATCH-1/3/12/15、S2-PATCH-1/3/5**（详见两份 Step 报告 §6 汇总表）；S2-PATCH-2 因 MVP 只做 Tier-1 错误载荷而暂缓，转为 Tier-2 重新设计时的前置约束记录。
-4. **推迟特性回归**：`^T` / GC 按 [`gc_redesign_validation_plan.md`](./backlog/gc_redesign_validation_plan.md) 三阶段验证后回归；其余 deferred 特性在 MVP 准出后逐项评审加回。
+4. **推迟特性回归**：`^T` / GC 按 [`gc_redesign_validation_plan.md`](../backlog/gc_redesign_validation_plan.md) 三阶段验证后回归；其余 deferred 特性在 MVP 准出后逐项评审加回。
 
 ---
 
@@ -108,7 +108,7 @@
 
 ## 6. 遗留开放问题（不在本计划范围）
 
-结论报告 §6 的 Q4（`^T` 是否保留移动式 GC/双表示——已由 [`gc_redesign_validation_plan.md`](./backlog/gc_redesign_validation_plan.md) 裁定：放弃两者）、Q5（`literal` 独立类型存废）、Q7（冷路径是否接受简单实现）、Q8（`@spin`/热替换哈希边界收窄）、Q9（单一真值源生成机制）——在 MVP 验证完成后，带着实测数据另行裁定。
+结论报告 §6 的 Q4（`^T` 是否保留移动式 GC/双表示——已由 [`gc_redesign_validation_plan.md`](../backlog/gc_redesign_validation_plan.md) 裁定：放弃两者）、Q5（`literal` 独立类型存废）、Q7（冷路径是否接受简单实现）、Q8（`@spin`/热替换哈希边界收窄）、Q9（单一真值源生成机制）——在 MVP 验证完成后，带着实测数据另行裁定。
 
 ## 7. 风险
 

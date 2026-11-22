@@ -118,7 +118,7 @@
 | 文法 | next/00 附录 A 中 `tier: mvp` 的产生式；`vnext` 产生式由门禁报 `E0109` |
 | 诊断 | next/08 中状态为“现行”的码 |
 | 属性 | next/09 中状态为“现行”的属性（当前无；全部属性随 vNext） |
-| 不在 MVP | next/01–07 全部特性（`gc` / `handle` / `borrow` / `arena` / `shared` / `new stack` / `raw`、并发、traits）；deferred 总清单见 [MVP 计划 §3.2](../../plan/mvp_minimal_verifiable_plan.md) |
+| 不在 MVP | next/01–07 全部特性（`gc` / `handle` / `borrow` / `arena` / `shared` / `new stack` / `raw`、并发、traits）；deferred 总清单见 [MVP 计划 §3.2](../../plan/archive/mvp_minimal_verifiable_plan.md) |
 
 ## 4. 旧路径映射
 

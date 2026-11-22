@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → antigravity
 - **分支和起点：** 从 `develop` 拉 `S2.1c-t3`，起点为本文档所在提交；编码前先合入 T4 的结果（见“要做什么”第 3 条）（用户另有安排时以用户为准）
-- **必读：** [落盘计划](../plan/s2_1c_retro_landing_plan.md) §3 的 T3 行、§4、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) §4.2、§4.3；[P-13](../design/specs/proposal/package_and_module_system_proposal.md) §2.5；[`next/01`](../design/specs/next/01_traits_and_generics.md) §2.2 的 `PkgModKey`；[D56 设计](../plan/archive/s2_1b_4_d56_type_identity_design.md)（上一次改身份键的设计与返工记录）；[复盘草案](../plan/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 项（结构设计卡的四项要求）
+- **必读：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T3 行、§4、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) §4.2、§4.3；[P-13](../design/specs/proposal/package_and_module_system_proposal.md) §2.5；[`next/01`](../design/specs/next/01_traits_and_generics.md) §2.2 的 `PkgModKey`；[D56 设计](../plan/archive/s2_1b_4_d56_type_identity_design.md)（上一次改身份键的设计与返工记录）；[复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 项（结构设计卡的四项要求）
 
 ## 要做什么
 1. **先写结构设计卡**，放 `docs/plan/`，不写代码。四项要求按草案 §4.1.1 第 2 项：基准 `HEAD` 与现状断言的 `文件:行号` 和实测输出；对照架构指南 §1 流水线逐阶段核对消费方；全仓构造或浅拷贝带身份键节点的 grep 触点清单；编号的失败关闭防线清单。

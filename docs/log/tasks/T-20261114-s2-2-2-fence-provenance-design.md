@@ -4,7 +4,7 @@
 - **执行 Agent**：`antigravity`
 - **分支与基准**：`S2.2`（基线 `HEAD = 067ddf4f`，`compiler/` 与 `docs/design/` 同 `264bebb0`）
 - **交接单**：[`docs/handoff/T-20261114-s2-2-2-fence-provenance-design.md`](../../handoff/T-20261114-s2-2-2-fence-provenance-design.md)
-- **产物**：[`docs/plan/s2_2_2_fence_provenance_design.md`](../../plan/s2_2_2_fence_provenance_design.md)
+- **产物**：[`docs/plan/archive/s2_2_2_fence_provenance_design.md`](../../plan/archive/s2_2_2_fence_provenance_design.md)
 - **状态**：🔎 自检通过，待独立评审
 
 ## 1. 做了什么
@@ -17,7 +17,7 @@
    - 揪出当前 `borrow_cfg/build.ts:964–970` 把 `RcheckStmt` 混入 `island` 的双重隐患（丢失围栏边界 + `island` 克隆还原外层栈吞掉围栏内对外层绑定的移动与来源修改），设计 `BcStmt.fence` 直接在现场栈走 `checkBlock` + 单调水位 `fenceSeq`，给出围栏外位置充要条件 `(dst.isParam && dst.mode === "mut") || dst.seq < src.fenceSeq`；
    - 查清管道 `|>`（已降为 `call + own`）、载体 `own self` 接收者（`checkReceiver` `mode === "own"` 漏调 `noteGuardOwnArg`）、全模式与 `for` 绑定（统一汇聚于 `checkBind` 的 `borrow` 分支）以及 `E0227` 诊断 `span`/文案一致性；
    - 额外补齐 `effTyOf`（兼容 `ResultLift` 叠在 `RcheckGuard` 之后的情形）、`guardSources` 19 种 `BcExpr` 静态穷尽分派（补 `closure`、`field`、`index`、`coalesce`、`seq("??")`、`branch` `fallthrough`、`arrlit.fill`）、`cloneOf`/`phiMoved`、循环跨迭代回边不动点、闭包一等载体锁保持及 `[mut box]` 内岛回写、闭包 `return`/`mut` 形参洗白封堵。
-3. **按 SOP §4.2 完成结构设计卡全部必含章节（[`s2_2_2_fence_provenance_design.md`](../../plan/s2_2_2_fence_provenance_design.md) §1～§9）**：
+3. **按 SOP §4.2 完成结构设计卡全部必含章节（[`s2_2_2_fence_provenance_design.md`](../../plan/archive/s2_2_2_fence_provenance_design.md) §1～§9）**：
    - §1 基准哈希、规范逐字摘录、精确 `文件:行号` 与 CLI 实测输出；
    - §2 单一来源 + `borrow_cfg` 状态流转完整设计；
    - §3 对照 `compiler_architecture_guide.md` §1 四阶段逐模块消费方核对（确认零平行表、零裸名副表、零新增模块级可变状态）；
@@ -36,4 +36,4 @@
 ## 3. 没做 / 交接
 
 - 按交接单要求，本任务只做结构设计卡，未编写编译器或测试用例代码，未替用户裁定 `D110`（`R1`）及 `R2`、`R3`。
-- **下一步**：交 `claude-acceptance` 对照基准 `HEAD` 独立评审 [`docs/plan/s2_2_2_fence_provenance_design.md`](../../plan/s2_2_2_fence_provenance_design.md)，并请用户裁定设计卡 §9 的 `R1`～`R3`；评审通过且用户确认后另派实现（默认 `claude-code`）。
+- **下一步**：交 `claude-acceptance` 对照基准 `HEAD` 独立评审 [`docs/plan/archive/s2_2_2_fence_provenance_design.md`](../../plan/archive/s2_2_2_fence_provenance_design.md)，并请用户裁定设计卡 §9 的 `R1`～`R3`；评审通过且用户确认后另派实现（默认 `claude-code`）。

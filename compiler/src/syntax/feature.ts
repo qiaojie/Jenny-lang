@@ -1,6 +1,6 @@
 // ============================================================================
 // SyntaxFeature —— 可插拔语法特性模块契约（手写文件，非生成物）
-// 依据：docs/plan/compiler_rearchitecture_plan.md §3.2
+// 依据：docs/plan/archive/compiler_rearchitecture_plan.md §3.2
 //
 // 每个语法特性一个子目录 syntax/<feature>/index.ts，导出
 //   export const feature: SyntaxFeature = { ... };

@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，T4 验收之后的提交（用户另有安排时以用户为准）
-- **必读：** 评审通过的设计卡 `docs/plan/s2_1c_t3_pkg_identity_design.md`（由 [`T-20261111-s2-1c-t3a-pkg-identity-design`](./T-20261111-s2-1c-t3a-pkg-identity-design.md) 产出，含评审附录）；[落盘计划](../plan/s2_1c_retro_landing_plan.md) §3 的 T3 行、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[复盘草案](../plan/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 4 项（G4 逐号勾稽与撤回变异）
+- **必读：** 评审通过的设计卡 `docs/plan/archive/s2_1c_t3_pkg_identity_design.md`（由 [`T-20261111-s2-1c-t3a-pkg-identity-design`](./T-20261111-s2-1c-t3a-pkg-identity-design.md) 产出，含评审附录）；[落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T3 行、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 4 项（G4 逐号勾稽与撤回变异）
 - **开工条件（两条都要满足）：** ① 设计卡经 `claude-acceptance` 评审通过，待裁定项已有用户结论；② T4（`T-20261111-s2-1c-t4-names-types`）已验收。
 - **替代：** 本文档与 [`T-20261111-s2-1c-t3a-pkg-identity-design`](./T-20261111-s2-1c-t3a-pkg-identity-design.md) 一起替代 [`T-20261111-s2-1c-t3-pkg-identity`](./T-20261111-s2-1c-t3-pkg-identity.md)。
 
@@ -35,7 +35,7 @@
 - **用户已裁定：** `R1`、`R2`、`R4`、`R5` 均取设计卡推荐的选项 A（报告 §6.1）。`R5` 的含义：`D66` 由 T5 做，本任务以“T5 已合入”为前置条件。
 - **`R3` 未裁定：** 选项 C 的评审意见见报告 §6.2（含一处范围补充：错误码散列串与 `typeid` 同样受影响）。`R3` 有结论前不要开工。
 - **开工条件现状：** 设计卡评审 ✅；裁定 4/5；T4、T5 待验收。
-- **更新（2026-11-11）：`R3` 已裁定为选项 B**，错误码散列串按同一规则处理；选项 C（`[workspace]`）不在本任务范围，已移到 P-13 §5.1。`R1`～`R5` 全部裁定，以[设计卡](../plan/s2_1c_t3_pkg_identity_design.md) v2.2 §9 开头的裁定表为准。剩下的开工条件：T4、T5 验收。
+- **更新（2026-11-11）：`R3` 已裁定为选项 B**，错误码散列串按同一规则处理；选项 C（`[workspace]`）不在本任务范围，已移到 P-13 §5.1。`R1`～`R5` 全部裁定，以[设计卡](../plan/archive/s2_1c_t3_pkg_identity_design.md) v2.2 §9 开头的裁定表为准。剩下的开工条件：T4、T5 验收。
 
 ---
 

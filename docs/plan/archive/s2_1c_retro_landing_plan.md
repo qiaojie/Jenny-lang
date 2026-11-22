@@ -2,8 +2,8 @@
 
 > **状态**：✅ **T1～T8 全部验收完毕**（2026-11-12；过程见 §8）。待用户把 `S2.1c` 合回 `develop` 后按 `archive_sop.md` 归档。
 > **来源**：[S2.1 复盘与改进草案](./s2_1_retrospective_and_improvement_draft.md) §6 决策单，用户 2026-11-11 对 `R1a`～`R6` 全部采纳（`R5a` 按该文附录 R2 的 N1 措辞）。
-> **依赖**：无。与 `S2.2` 计划草案（`docs/plan/s2_2_handle_runtime_borrow_plan.md`，目前只在 `S2.2` 分支）的衔接见 §4。
-> **分工**（用户 2026-11-11 指派）：T3 的设计卡交 `antigravity`，T3 的实现和其余任务（T1、T2、T4～T8）交 `claude-code`；`claude-acceptance` 验收（[总计划](./next_full_implementation_plan.md) §3.4）。
+> **依赖**：无。与 `S2.2` 计划草案（`docs/plan/archive/s2_2_handle_runtime_borrow_plan.md`，目前只在 `S2.2` 分支）的衔接见 §4。
+> **分工**（用户 2026-11-11 指派）：T3 的设计卡交 `antigravity`，T3 的实现和其余任务（T1、T2、T4～T8）交 `claude-code`；`claude-acceptance` 验收（[总计划](../next_full_implementation_plan.md) §3.4）。
 > **规模说明**：本文的规模档（S / M / L）都是按触点数做的**估计，没有实测**，只用来排顺序和分人，不作为承诺。
 
 ---
@@ -48,7 +48,7 @@
 
 ## 3. 各任务的范围和关闭条件
 
-每个任务开工前由派发方写 `docs/handoff/<任务 ID>.md`，实施走[实施 SOP](../rules/implementation_sop.md) G0～G5。下表的关闭条件是验收时逐条核对的内容。
+每个任务开工前由派发方写 `docs/handoff/<任务 ID>.md`，实施走[实施 SOP](../../rules/implementation_sop.md) G0～G5。下表的关闭条件是验收时逐条核对的内容。
 
 | 任务 | 关闭条件 |
 | :-- | :-- |
@@ -67,19 +67,19 @@
 
 | 任务 | 任务 ID | 执行方 | 何时可以开工 |
 | :-- | :-- | :-- | :-- |
-| T1 | [`T-20261111-s2-1c-t1-rules`](../handoff/T-20261111-s2-1c-t1-rules.md) | `claude-code` | 现在 |
-| T2 | [`T-20261111-s2-1c-t2-p0`](../handoff/T-20261111-s2-1c-t2-p0.md) | `claude-code` | 现在 |
-| T3a 设计 | [`T-20261111-s2-1c-t3a-pkg-identity-design`](../handoff/T-20261111-s2-1c-t3a-pkg-identity-design.md) | `antigravity` | 现在 |
-| T3b 实现 | [`T-20261111-s2-1c-t3b-pkg-identity-impl`](../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md) | `claude-code` | 设计卡评审通过、待裁定项有结论，且 T4 验收后；2026-11-11 用户裁定 `R5` 后另加“T5 验收后”（见 §8） |
-| T4 | [`T-20261111-s2-1c-t4-names-types`](../handoff/T-20261111-s2-1c-t4-names-types.md) | `claude-code` | T2 验收后 |
-| T5 | [`T-20261111-s2-1c-t5-ty-coverage-run`](../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md) | `claude-code` | T2 验收后 |
-| T6 | [`T-20261111-s2-1c-t6-spec-gaps`](../handoff/T-20261111-s2-1c-t6-spec-gaps.md) | `claude-code` | T4 验收后 |
-| T7 | [`T-20261111-s2-1c-t7-d61-proposal`](../handoff/T-20261111-s2-1c-t7-d61-proposal.md) | `claude-code` | 现在 |
-| T8 | [`T-20261111-s2-1c-t8-p20-precheck`](../handoff/T-20261111-s2-1c-t8-p20-precheck.md) | `claude-code` | 现在 |
+| T1 | [`T-20261111-s2-1c-t1-rules`](../../handoff/T-20261111-s2-1c-t1-rules.md) | `claude-code` | 现在 |
+| T2 | [`T-20261111-s2-1c-t2-p0`](../../handoff/T-20261111-s2-1c-t2-p0.md) | `claude-code` | 现在 |
+| T3a 设计 | [`T-20261111-s2-1c-t3a-pkg-identity-design`](../../handoff/T-20261111-s2-1c-t3a-pkg-identity-design.md) | `antigravity` | 现在 |
+| T3b 实现 | [`T-20261111-s2-1c-t3b-pkg-identity-impl`](../../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md) | `claude-code` | 设计卡评审通过、待裁定项有结论，且 T4 验收后；2026-11-11 用户裁定 `R5` 后另加“T5 验收后”（见 §8） |
+| T4 | [`T-20261111-s2-1c-t4-names-types`](../../handoff/T-20261111-s2-1c-t4-names-types.md) | `claude-code` | T2 验收后 |
+| T5 | [`T-20261111-s2-1c-t5-ty-coverage-run`](../../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md) | `claude-code` | T2 验收后 |
+| T6 | [`T-20261111-s2-1c-t6-spec-gaps`](../../handoff/T-20261111-s2-1c-t6-spec-gaps.md) | `claude-code` | T4 验收后 |
+| T7 | [`T-20261111-s2-1c-t7-d61-proposal`](../../handoff/T-20261111-s2-1c-t7-d61-proposal.md) | `claude-code` | 现在 |
+| T8 | [`T-20261111-s2-1c-t8-p20-precheck`](../../handoff/T-20261111-s2-1c-t8-p20-precheck.md) | `claude-code` | 现在 |
 
 **分工上要留意的两点：**
 
-- T3 拆成设计和实现两份（用户 2026-11-11 指示：`antigravity` 只做设计，之后交 `claude-code`）。最初派发的 [`T-20261111-s2-1c-t3-pkg-identity`](../handoff/T-20261111-s2-1c-t3-pkg-identity.md) 未开工即被替代。设计卡由 `claude-acceptance` 评审，实现由 `claude-acceptance` 验收。
+- T3 拆成设计和实现两份（用户 2026-11-11 指示：`antigravity` 只做设计，之后交 `claude-code`）。最初派发的 [`T-20261111-s2-1c-t3-pkg-identity`](../../handoff/T-20261111-s2-1c-t3-pkg-identity.md) 未开工即被替代。设计卡由 `claude-acceptance` 评审，实现由 `claude-acceptance` 验收。
 - 设计卡的基准早于 T4，T3b 开工时要在当前 `HEAD` 上重新核对触点。
 - T7 的提案由 `claude-code` 写，独立评审要由另一个 Agent 做，由用户指派。
 
@@ -104,7 +104,7 @@ T2 之后：  T4 → T6        （都改 decl_check.ts，串行，避免冲突�
 - 每个任务一次 `feat`（或 `fix`）加一次 `docs`；T3 按设计卡分批；T6 每条规则一批（规范、`*-sync`、编译器、语料同批）。
 - 提交态验证用实施 SOP §5 的 G4 命令（导出副本上 `regress --full` 和 `--catalog`）。
 - 改检查器或 `jrt` 的任务（T2～T6）另跑一个新种子的 `fuzz.ts --n 3000`，并做 2～4 刀撤回变异，结果写日志。
-- 每个任务验收时由验收线更新 [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) 对应行的状态。
+- 每个任务验收时由验收线更新 [R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) 对应行的状态。
 
 ## 6. 待裁定（2026-11-11 已定）
 
@@ -130,10 +130,10 @@ T2 之后：  T4 → T6        （都改 decl_check.ts，串行，避免冲突�
 
 | 任务 | 现状 | 依据 |
 | :-- | :-- | :-- |
-| T1 流程文档 | ✅ 已验收 | [验收报告](../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §1 |
+| T1 流程文档 | ✅ 已验收 | [验收报告](../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §1 |
 | T2 P0 修复 | ✅ 已验收（第 2 轮）；`D59`、`D68` 关闭 | 同上 §5.1 |
 | T3a 设计卡 | ✅ 评审通过（v2.2）；`R1`～`R5` 用户已裁定 | 同上 §5.2、§6 |
-| T7 `D61` 提案 | ✅ 已验收；提案 P-26 待修订到 v2 再拍板 | [验收报告](../tests/2026-11-11_s2_1c_t7_t8_acceptance.md) §1 |
+| T7 `D61` 提案 | ✅ 已验收；提案 P-26 待修订到 v2 再拍板 | [验收报告](../../tests/2026-11-11_s2_1c_t7_t8_acceptance.md) §1 |
 | T8 P-20 终检 | ✅ 已验收；结论“P-20 不能整案拍板，先定 `P20-R1`～`R7`” | 同上 §2 |
 | T4 名字与类型 | ⏳ 可以开工（T2 已验收） | — |
 | T5 定型覆盖与 `run` | ⏳ 可以开工（T2 已验收） | — |
@@ -156,7 +156,7 @@ T5 ───→ T3b
 
 **线 B：P-20 拍板（用户 + 规范）——决定 `S2.2-0` 何时能开，不依赖线 A。**
 
-1. 用户裁定 `P20-R1`～`R7`（[终检报告](../tests/2026-11-11_p20_precheck_report.md) §5.1；B 类 `R8`～`R11` 可一并按建议采纳）。
+1. 用户裁定 `P20-R1`～`R7`（[终检报告](../../tests/2026-11-11_p20_precheck_report.md) §5.1；B 类 `R8`～`R11` 可一并按建议采纳）。
 2. 按裁定把 P-20 修订一版（改 §5.2 第 4 条、§4 落点、§8.2 触点清单，补组合矩阵行与可空主柄、guard 的条文）。**这一步还没有派人**，需要一份交接文档。
 3. P-20 整案拍板 → `S2.2-0`（只改规范）开工。
 
@@ -210,10 +210,10 @@ T5 ───→ T3b
 
 | 任务 | 任务 ID | 分支 | 何时可以开工 | 之后 |
 | :-- | :-- | :-- | :-- | :-- |
-| T4（已并入 `D74`、`D75`） | [`T-20261111-s2-1c-t4-names-types`](../handoff/T-20261111-s2-1c-t4-names-types.md) | `S2.1c` | 现在 | 验收线验收 → T6、T3b |
-| T5 | [`T-20261111-s2-1c-t5-ty-coverage-run`](../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md) | `S2.1c` | 现在 | 验收线验收 → T3b |
-| `S2.2-0` P-20 落卷 | [`T-20261111-s2-2-0-p20-spec-landing`](../handoff/T-20261111-s2-2-0-p20-spec-landing.md) | `S2.2`（从合入 `S2.1c` 后的 `develop` 重新拉） | `S2.1c` 合回 `develop` 后 | 验收线验收 → `S2.2-1`（另等 §8.3 的条件） |
-| P-26 v2 修订 | [`T-20261111-p26-v2-revision`](../handoff/T-20261111-p26-v2-revision.md) | `S2.1c` | 现在 | `antigravity` 定点复核 → 用户拍板 12 项 |
+| T4（已并入 `D74`、`D75`） | [`T-20261111-s2-1c-t4-names-types`](../../handoff/T-20261111-s2-1c-t4-names-types.md) | `S2.1c` | 现在 | 验收线验收 → T6、T3b |
+| T5 | [`T-20261111-s2-1c-t5-ty-coverage-run`](../../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md) | `S2.1c` | 现在 | 验收线验收 → T3b |
+| `S2.2-0` P-20 落卷 | [`T-20261111-s2-2-0-p20-spec-landing`](../../handoff/T-20261111-s2-2-0-p20-spec-landing.md) | `S2.2`（从合入 `S2.1c` 后的 `develop` 重新拉） | `S2.1c` 合回 `develop` 后 | 验收线验收 → `S2.2-1`（另等 §8.3 的条件） |
+| P-26 v2 修订 | [`T-20261111-p26-v2-revision`](../../handoff/T-20261111-p26-v2-revision.md) | `S2.1c` | 现在 | `antigravity` 定点复核 → 用户拍板 12 项 |
 
 - T4、T5、P-26 v2 都在 `S2.1c` 上：T4、T5 改编译器、触点不重叠；P-26 v2 只改提案。三者同时做时各开会话，提交前先拉最新。
 - **`S2.1c` 合回 `develop` 由用户操作**（验收线没有合并，也没有推送）。合回之前 `S2.2-0` 不要开工：它要从含 T2 修复、终检报告和附录 F 的 `develop` 拉分支。
@@ -221,37 +221,37 @@ T5 ───→ T3b
 
 ### 8.9 更新（2026-11-11）：T4、T5 第 1 轮验收
 
-- **T5 ✅ 已验收**（`D62`、`D65`、`D66` 关闭）。**T4 ❌ 未通过**，4 Major（[验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3），返工任务 [`T-20261111-s2-1c-t4-rework`](../handoff/T-20261111-s2-1c-t4-rework.md) 已派给 `claude-code`。
+- **T5 ✅ 已验收**（`D62`、`D65`、`D66` 关闭）。**T4 ❌ 未通过**，4 Major（[验收报告](../../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3），返工任务 [`T-20261111-s2-1c-t4-rework`](../../handoff/T-20261111-s2-1c-t4-rework.md) 已派给 `claude-code`。
 - T3b、T6 继续等 T4。T4 返工是第 2 轮；同一根因类再不收口，由验收线叫停转结构方案（SOP §4 第 4 条）。
 - 等用户决定的事新增一项：`D71` 是否关闭为非缺陷（报告 §3.5）。
 
 ### 8.10 更新（2026-11-11）：`D71` 转提案
 
-`D71` 不是检查器缺陷（`[]u8?` 按规则读作 `[](u8?)`）。用户决定改写法：新增与 `heap? T` 同构的 `[]? T`，裸写 `[]T?` 报警告。提案任务 [`T-20261111-nullable-slice-syntax-proposal`](../handoff/T-20261111-nullable-slice-syntax-proposal.md) 派给 `claude-code`（`S2.1c` 分支，现在可以开工），写完由 `antigravity` 独立评审，用户拍板后另开实施任务。不阻塞 T4 返工、T3b、T6 和 `S2.2`。
+`D71` 不是检查器缺陷（`[]u8?` 按规则读作 `[](u8?)`）。用户决定改写法：新增与 `heap? T` 同构的 `[]? T`，裸写 `[]T?` 报警告。提案任务 [`T-20261111-nullable-slice-syntax-proposal`](../../handoff/T-20261111-nullable-slice-syntax-proposal.md) 派给 `claude-code`（`S2.1c` 分支，现在可以开工），写完由 `antigravity` 独立评审，用户拍板后另开实施任务。不阻塞 T4 返工、T3b、T6 和 `S2.2`。
 
 ### 8.11 更新（2026-11-11）：T4 第 2 轮验收通过，T3b、T6 可以开工
 
-- **T4 ✅ 已验收**（[验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §6）。至此 T1、T2、T4、T5、T7、T8 与 T3a 都已过。
-- **现在可以开的：** T3b（[`T-20261111-s2-1c-t3b-pkg-identity-impl`](../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)，设计卡 v2.2、`R1`～`R5` 已裁定）和 T6（[`T-20261111-s2-1c-t6-spec-gaps`](../handoff/T-20261111-s2-1c-t6-spec-gaps.md)）。两者都改 `decl_check.ts` 和规范卷，按 §8.2 的建议串行：**先 T3b，再 T6**。T3b 开工先在当前 `HEAD` 上重核设计卡的行号和触点。
+- **T4 ✅ 已验收**（[验收报告](../../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §6）。至此 T1、T2、T4、T5、T7、T8 与 T3a 都已过。
+- **现在可以开的：** T3b（[`T-20261111-s2-1c-t3b-pkg-identity-impl`](../../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)，设计卡 v2.2、`R1`～`R5` 已裁定）和 T6（[`T-20261111-s2-1c-t6-spec-gaps`](../../handoff/T-20261111-s2-1c-t6-spec-gaps.md)）。两者都改 `decl_check.ts` 和规范卷，按 §8.2 的建议串行：**先 T3b，再 T6**。T3b 开工先在当前 `HEAD` 上重核设计卡的行号和触点。
 - **两份提案的状态：** P-26 v2 已通过 `antigravity` 定点复核，等用户拍板 12 项；P-27（可空切片写法）v2 已修订，等 `antigravity` 定点复核。
 - **`S2.2-0`** 仍等 `S2.1c` 合回 `develop`。
 - **新的台账项归属建议：** `D80`（变体载荷默认值未生效，健全性）、`D81`（显式类型实参与可空提升）并入 T6；`D82`（结构体无载荷模式）等用户裁定后随 T6 落卷；`D79`（`gen` 的结构体记录模式）未排。
 
 ### 8.12 更新（2026-11-11）：T3b 第 1 轮验收未通过；回归 `E24` 红
 
-- **T3b ❌ 未通过**（[验收报告](../tests/2026-11-11_s2_1c_t3b_acceptance.md)）：静态检查部分通过，3 个 Major 都在运行期身份（`typeid`）和经别名的生成上。返工任务 [`T-20261111-s2-1c-t3b-rework`](../handoff/T-20261111-s2-1c-t3b-rework.md) 已派给 `claude-code`。
+- **T3b ❌ 未通过**（[验收报告](../../tests/2026-11-11_s2_1c_t3b_acceptance.md)）：静态检查部分通过，3 个 Major 都在运行期身份（`typeid`）和经别名的生成上。返工任务 [`T-20261111-s2-1c-t3b-rework`](../../handoff/T-20261111-s2-1c-t3b-rework.md) 已派给 `claude-code`。
 - **回归 `E24` 红**：原有的类型健全性漏洞（字面量可以进泛型形参 `T` 的位置），登记 `D83`。**等用户定怎么处理**；验收线建议单开小任务马上修。它修好之前，任何任务的 G4 都是 35 / 36。
 - T6 可以与 T3b 返工并行开。`S2.2-1` 的前置条件新增一条：`D83` 关闭、回归恢复 36 / 36。
 
 ### 8.13 更新（2026-11-11）：`D83` 单开任务
 
-用户同意 `D83` 单开小任务马上修：[`T-20261111-d83-literal-into-type-param`](../handoff/T-20261111-d83-literal-into-type-param.md)，交 `claude-code`，`S2.1c` 分支，现在可以开工。验收线补测发现范围比最初报的宽（`null`、`T?`、复合类型里的 `T`、方法、闭包、`Self` 位置同样放行）。
+用户同意 `D83` 单开小任务马上修：[`T-20261111-d83-literal-into-type-param`](../../handoff/T-20261111-d83-literal-into-type-param.md)，交 `claude-code`，`S2.1c` 分支，现在可以开工。验收线补测发现范围比最初报的宽（`null`、`T?`、复合类型里的 `T`、方法、闭包、`Self` 位置同样放行）。
 
 现在 `S2.1c` 上可以并行的编译器任务有三个，都会动 `decl_check.ts`：`D83`、T3b 返工、T6。建议顺序：**`D83` 最先**（让回归回到 36 / 36，其余任务的 G4 才有干净的基线），T3b 返工与它并行（触点主要在 `type_id.ts`、`gen.ts`、`package.ts`，重叠少），T6 排在 `D83` 之后。
 
 ### 8.14 更新（2026-11-12）：T3b、`D83` 验收通过，回归恢复 36 / 36
 
-- **T3b ✅、`D83` ✅**（[验收报告](../tests/2026-11-11_s2_1c_t3b_acceptance.md) §7、§8）。至此 S2.1c 的 T1～T5、T7、T8 都已验收，**只剩 T6**。
+- **T3b ✅、`D83` ✅**（[验收报告](../../tests/2026-11-11_s2_1c_t3b_acceptance.md) §7、§8）。至此 S2.1c 的 T1～T5、T7、T8 都已验收，**只剩 T6**。
 - **`S2.2-1` 的前置条件**：T2～T5、T3b 已验收 ✅；`D75` 已关闭 ✅；`D83` 已关闭、回归 36 / 36 ✅；**还差 T6 至少落 `R5a`、`R5d`**。
 - **T6 开工前建议用户先定的归属：** `D80`（变体载荷默认值，健全性）、`D81`（显式类型实参与可空提升）、`D85`（`dyn` 向下转型 `is T(v)`）是否并入 T6；`D82`、`D86` 两项裁定可随 T6 落卷。
 
@@ -259,7 +259,7 @@ T5 ───→ T3b
 
 - **`S2.1c` 已由用户合入 `develop`**（`818841d`，`origin/develop` 同步）。T6 继续在 `S2.1c` 上做，全部完成后再合一次。
 - **T6 并入 `D80`、`D81`、`D85`**（用户 2026-11-12 确认），见 T6 交接文档末尾的补充。`D82`、`D86` 等裁定。
-- **`S2.2-0` 现在可以开工**（[`T-20261111-s2-2-0-p20-spec-landing`](../handoff/T-20261111-s2-2-0-p20-spec-landing.md)），从 `develop` 拉 `S2.2`。注意：本地还留着旧的 `S2.2` 分支（`7e5a01e`，只有计划 v1 一个提交，已被取代），要先由用户处理掉旧分支或改用别的分支名。
+- **`S2.2-0` 现在可以开工**（[`T-20261111-s2-2-0-p20-spec-landing`](../../handoff/T-20261111-s2-2-0-p20-spec-landing.md)），从 `develop` 拉 `S2.2`。注意：本地还留着旧的 `S2.2` 分支（`7e5a01e`，只有计划 v1 一个提交，已被取代），要先由用户处理掉旧分支或改用别的分支名。
 - `S2.2-0` 与 T6 会改到同几卷规范（`next/00`、`next/08`、core/04）及其生成物，两条线并行时按 S2.2 计划 v2 的约定：生成物冲突重跑 `*-sync`，不手工合并。
 
 ### 8.16 记录（2026-11-12）：`formal` 验证线
@@ -270,12 +270,12 @@ T5 ───→ T3b
 
 ### 8.17 更新（2026-11-12）：T6 第 1 轮验收未通过
 
-- **T6 ❌**（[验收报告](../tests/2026-11-12_s2_1c_t6_acceptance.md)）：`R5b`、`R5c`、`R5d`、`D80`、`D81` 复验通过；1 Major 是 `return` 转发不查错误通道与 `catch` 绑定名新定型叠加出的类型健全性回退。返工 [`T-20261112-s2-1c-t6-rework`](../handoff/T-20261112-s2-1c-t6-rework.md) 已写好，**开工前要等用户裁定报告 §4 的三项**（转发是否并入 `R5a`、`p?` 是否要求可空返回类型、`dyn` 向下转型两处空白）。
+- **T6 ❌**（[验收报告](../../tests/2026-11-12_s2_1c_t6_acceptance.md)）：`R5b`、`R5c`、`R5d`、`D80`、`D81` 复验通过；1 Major 是 `return` 转发不查错误通道与 `catch` 绑定名新定型叠加出的类型健全性回退。返工 [`T-20261112-s2-1c-t6-rework`](../../handoff/T-20261112-s2-1c-t6-rework.md) 已写好，**开工前要等用户裁定报告 §4 的三项**（转发是否并入 `R5a`、`p?` 是否要求可空返回类型、`dyn` 向下转型两处空白）。
 - **`S2.2-1` 前置**：`R5d` 已满足，`R5a` 等返工。
 
 ### 8.18 更新（2026-11-12）：T6 验收通过，S2.1c 全部完成
 
-- **T6 ✅**（[验收报告](../tests/2026-11-12_s2_1c_t6_acceptance.md) §7）。T1～T8 全部验收完毕。
+- **T6 ✅**（[验收报告](../../tests/2026-11-12_s2_1c_t6_acceptance.md) §7）。T1～T8 全部验收完毕。
 - **`S2.2-1` 的前置条件**：T2～T6、T3b ✅；`D75`、`D83` 已关闭 ✅；**还差 `D89`**（句柄载荷是视图不报 `E0203`，登记在 `S2.2` 分支的台账里）。
 - **合并注意**：`S2.1c` 与 `S2.2` 两个分支的 R15 台账各自追加过行（`S2.2` 上有 `D88`、`D89`，`S2.1c` 上有 `D90`～`D93`），合并时台账表和变更记录会有文本冲突，按编号保留两边的行即可。`MEMORY.md` §1 同理。
 - **遗留的未归属项**：`D73`、`D82`、`D86`（待裁定）；`D72`、`D78`（临时措施）；`D79`、`D84` 已关闭外的 `gen` 缺口 `D79`；`D87`（`shared(atomic)`）；`D88`（`E0305` 实例化路径）；`D92` 保留项；`D93`（`heap dyn` 形参误报，建议尽早修）。

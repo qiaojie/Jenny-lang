@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md)；[落盘计划](../../plan/s2_1c_retro_landing_plan.md) §3 T5 行；[R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) `D62`、`D65`、`D66`
+- **来源：** [交接文档](../../handoff/T-20261111-s2-1c-t5-ty-coverage-run.md)；[落盘计划](../../plan/archive/s2_1c_retro_landing_plan.md) §3 T5 行；[R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) `D62`、`D65`、`D66`
 - **分支和起点：** `S2.1c`，`fcea5e3`（已含 T2 第 2 轮验收通过的改动）
 
 ## 修复表

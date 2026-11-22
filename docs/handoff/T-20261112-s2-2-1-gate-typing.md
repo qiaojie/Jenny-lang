@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.2`，**`T-20261112-s2-2-merge-develop` 验收通过之后**的 `HEAD`
-- **必读：** [S2.2 计划 v2](../plan/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-1`、§5；[P-20 终检报告](../tests/2026-11-11_p20_precheck_report.md) §4.2（旁路放行清单，`P20-R14`）；`next/05`（合流后为 P-20 落卷版）；R15 台账 `D88`、`D89`；[实施 SOP](../rules/implementation_sop.md)；[总计划](../plan/next_full_implementation_plan.md) §3.1、§3.4
+- **必读：** [S2.2 计划 v2](../plan/archive/s2_2_handle_runtime_borrow_plan.md) §2、§3 的 `S2.2-1`、§5；[P-20 终检报告](../tests/2026-11-11_p20_precheck_report.md) §4.2（旁路放行清单，`P20-R14`）；`next/05`（合流后为 P-20 落卷版）；R15 台账 `D88`、`D89`；[实施 SOP](../rules/implementation_sop.md)；[总计划](../plan/next_full_implementation_plan.md) §3.1、§3.4
 - **结构设计卡：** 不适用（放开既有门禁、补定型，不改身份表示；若做下来发现要合并平行实现，按 SOP §4.2 停下交设计卡）
 
 ## 前置条件核对（开工时在日志里逐条写现状）

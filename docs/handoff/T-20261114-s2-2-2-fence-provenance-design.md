@@ -32,7 +32,7 @@
 
 ## 要做什么
 
-写一份结构设计卡，放 `docs/plan/s2_2_2_fence_provenance_design.md`。
+写一份结构设计卡，放 `docs/plan/archive/s2_2_2_fence_provenance_design.md`。
 
 **设计目标：** 围栏 guard 的“来源”只有一处定义，经所有绑定写法和交出写法传递；`E0227` 的各流出点和 `E0202` 的根对象锁都读这一处。新写法（新的模式、新的语法糖）只要去糖到已覆盖的核心形态，就不用再改判定。
 
@@ -92,7 +92,7 @@
 - **状态**：🔎 自检通过，待独立评审
 - **基准核对**：`HEAD = 067ddf4f`（分支 `S2.2`，`compiler/` 与 `docs/design/` 树与 `264bebb0` 一致）
 - **交付物**：
-  1. 结构设计卡：[`docs/plan/s2_2_2_fence_provenance_design.md`](../plan/s2_2_2_fence_provenance_design.md)
+  1. 结构设计卡：[`docs/plan/archive/s2_2_2_fence_provenance_design.md`](../plan/archive/s2_2_2_fence_provenance_design.md)
      - 满足 SOP §4.2 四项必含要求（§1 基准哈希、规范逐字引用、`文件:行号` 与实测 CLI 输出；§3 按架构指南 §1 四阶段逐模块消费方核对，确认零平行表与零裸名副表；§4 全仓 `coerce`/`BcExpr`/`Binding` 构造与浅拷贝触点保留策略；§5 编号防线清单 `FC-1`～`FC-8`）；
      - 核实并补齐验收线建议方向：将 `RcheckStmt` 从会吞掉外层状态变更的 `island` 拆为显式 `BcStmt.fence` + 水位 `fenceSeq`，在 `ownership_checker.ts` 单一 `Binding.guardSrc` 状态上打通全部绑定写法、强/弱赋值、`cloneOf`、`phiMoved`、循环回边不动点、闭包一等载体与内岛写回，统一 `E0227`/`E0202`/`W0201` 消费出口，同批删除 `decl_check.ts` 平行名字表与逃逸遍历（预期 `patch_census` `W -1`，`T +0`）；
      - §6 矩阵完整映射第 2 轮验收报告 §2 全部 15 行与 `results.tsv` 全部 22 个 `❌`（含 5 个 `safe_*`）、3 个 `待裁定`（`b01`～`b03`）及 `d06` 多叠警告；
@@ -105,7 +105,7 @@
 
 ## 评审意见（第 1 轮，claude-acceptance，2026-11-14）
 
-- **结论：** ❌ 需修订。意见写在[设计卡附录 A](../plan/s2_2_2_fence_provenance_design.md#附录-aclaude-acceptance-评审第-1-轮对-f65cd3a7)，共 5 项 Major、8 项 Minor；评审探针见 [`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)。
+- **结论：** ❌ 需修订。意见写在[设计卡附录 A](../plan/archive/s2_2_2_fence_provenance_design.md#附录-aclaude-acceptance-评审第-1-轮对-f65cd3a7)，共 5 项 Major、8 项 Minor；评审探针见 [`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)。
 - **Major：**
   - M1：“围栏外”的水位规则漏掉在围栏内新建的写 guard 别名（探针 `k1`、`k4`）；
   - M2：`mask` / `uncheck` 的 `island` 也会丢掉移交，台账登记为 `D111`；

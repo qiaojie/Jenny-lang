@@ -58,8 +58,8 @@ flowchart TB
 
 ### 3.1 `M0.2.0`：规范重构与表驱动编译器/`jrt` 底座（阶段 `S0` 及前置 —— 已完成）
 
-* **规范底座**：完成 [`mvp_minimal_verifiable_plan.md`](../plan/mvp_minimal_verifiable_plan.md) 三层冻结誊写、类型记号命名统一（`heap` / `gc` / `arena` / `handle` / `borrow` / `shared` / `raw` 上下文关键字）、语言表面统一四提案（`.` 唯一分隔符、`new` 统一构造、声明处类型可见、`drop x` 语句）以及内存模型公理层 `B0`–`B7` 全卷落盘（`core/00`–`05`）。
-* **编译器与 `jrt` 底座**（[`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md)）：建成 `next/00` EBNF 驱动的可插拔模块化前端（`C1`）、三态参数与 $\sigma$ 五态所有权检查器（`C2` / `M1`）、`Origin` 视图溯源与两层流摘要（`C3` / `M2`），以及 `M2b-1` JS 参考执行与 `jrt` 审计运行时（`S0.1` 独立复验通过）。
+* **规范底座**：完成 [`mvp_minimal_verifiable_plan.md`](../plan/archive/mvp_minimal_verifiable_plan.md) 三层冻结誊写、类型记号命名统一（`heap` / `gc` / `arena` / `handle` / `borrow` / `shared` / `raw` 上下文关键字）、语言表面统一四提案（`.` 唯一分隔符、`new` 统一构造、声明处类型可见、`drop x` 语句）以及内存模型公理层 `B0`–`B7` 全卷落盘（`core/00`–`05`）。
+* **编译器与 `jrt` 底座**（[`compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md)）：建成 `next/00` EBNF 驱动的可插拔模块化前端（`C1`）、三态参数与 $\sigma$ 五态所有权检查器（`C2` / `M1`）、`Origin` 视图溯源与两层流摘要（`C3` / `M2`），以及 `M2b-1` JS 参考执行与 `jrt` 审计运行时（`S0.1` 独立复验通过）。
 
 ### 3.2 `M0.2.1`：类型良构、Trait/泛型、谓词封闭表、Effect 与包模块系统（阶段 `S1`：`S1.1`–`S1.6` + `P-17` —— 已完成）
 
@@ -78,7 +78,7 @@ flowchart TB
 | **`S2.0`** | 批次 2A 规范前置：裁撤 `try`/`@spin dsl`、字符串位域与 UTF-8 不变式（`P-05 §3.1`）、32/64 位物理布局与默认 `struct` 重排（`P-01 §2–§3`） | **已完成** |
 | **`S2.1 + S2.1b`** | `next/07` 栈动态分配 `new stack [n]T { fill: v }` + 检查器默认拒绝架构升级（`P-22`：带类型 Core AST、全函数 `Origin`、三维健全性矩阵、`capability` 跳过归零）+ 不相交特化（`P-24`）+ 取消隐式视图转换与统一栈 `dyn` 来源（`P-25`）+ 内建 `iter fn` 协议第 1 步（`P-23`） | **已完成** |
 | **`S2.1c` 及紧随小切片** | S2.1 复盘落盘 T1～T8（工程 SOP 转正、`jenny run` 先检门禁、跨包类型身份键 `D60`、错误通道转发相容与 `dyn` 向下转型闭环、`P-20`/`P-26`/`P-27` 拍板）；紧随 `S2.2-0` 合流后独立小切片落地可空切片写法 `[]? T`（`P-27`）与结构体字段可见性（`P-26`，`S2.2` 后独立切片） | **T1～T8 已完成**<br>`P-27`/`P-26` 待独立切片 |
-| **`S2.2`** | `next/05` Handle 与运行期借用：合入 `P-20 v3.1` 唯一所有权主柄 `handle(own) T` 与默认弱柄 `handle T` 分离、延迟析构 `Deferred`、`borrow` / `borrow(mut)` 守卫、`rcheck` 围栏与 `HandleTable` C15 规范化 | **下一启动切片**<br>（[`s2_2_handle_runtime_borrow_plan.md`](../plan/s2_2_handle_runtime_borrow_plan.md)） |
+| **`S2.2`** | `next/05` Handle 与运行期借用：合入 `P-20 v3.1` 唯一所有权主柄 `handle(own) T` 与默认弱柄 `handle T` 分离、延迟析构 `Deferred`、`borrow` / `borrow(mut)` 守卫、`rcheck` 围栏与 `HandleTable` C15 规范化 | **下一启动切片**<br>（[`s2_2_handle_runtime_borrow_plan.md`](../plan/archive/s2_2_handle_runtime_borrow_plan.md)） |
 | **`S2.3`** | `next/04` Arena 区域存储域：合入 `P-07 §3.3/§3.4`（`arena []T` / `arena(mut) []T`、语句级 `@safe`）与 `P-21 乙`（`ArenaTable` 表项结构），实现 `BumpArena<'a>` 品牌染色、kill 点溯源、`ArenaStorable` 检查与隐式守卫 `KR` 读者计数 | **待启动** |
 | **`S2.4`–`S2.7`** | `next/03` 单线程同步 GC 与托管堆闭环：统一引用计数与弱引用 `WeakTable`（`S2.4`）$\rightarrow$ 共享路径隐式守卫 `KA`/`KB`（`S2.5`）$\rightarrow$ 共用降级层 `backend/lower/` 根布局 `gc_roots` 与 `trace_fn`/`detach_fn` 描述符合成及 `jrt` 独立四项安全点审计（`S2.6`）$\rightarrow$ 确定性后备追踪器、同步域结束第 2–7 步续点状态机及 `gc_policy = "rc_only"` 编译选项（`S2.7`，需先完成 `P-04 v4` 修订拍板） | **待启动** |
 | **`S2.8`** | 阶段 `S2` 独立复验、全卷复审与升格核对：**将 `next/07`、`next/05`、`next/04` 正式升格为现行**（注：原弹性批次 2D 的标准库容器/字符串增量归入 `v0.3` 第一版标准库统一落地；`next/03` 同步主体在此闭环，其异步帧与线程局部部分随 `v0.4` 最终升格） | **阶段准出门禁** |

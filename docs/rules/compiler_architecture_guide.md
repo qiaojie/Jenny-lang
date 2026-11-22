@@ -106,7 +106,7 @@ flowchart TD
 | [`decl_check/check.ts`](../../compiler/src/verify/decl_check/check.ts) | 2,127 | **自顶向下核对 `check`**、逐节点规则 `checkRules` / `checkRulesAt`、叶子兼容、语句 `stmtCheck` | `check` (`:1629`)、`checkNode` (`:1663`)、`checkRulesAt` (`:558`)、`leafCompat` (`:203`)、`stmtCheck` (`:1704`) |
 | [`decl_check/decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) | 781 | 顶层与声明级检查（模块配对 `E0501`、`impl` 孤儿 / 重叠 / `drop` / `Eq`）、**Trait 实现契约核对 `checkTraitImpl`**（`E0507` / `E0508` / `E0511`）、模块末尾结算 | `checkModulePairing` (`:351`)、`registerNominalTypeIds` (`:364`)、`checkTopDecls` (`:376`)、`settleModuleChecks` (`:657`)、`checkTraitImpl` (`:211`) |
 
-**新增规则放哪：** 先找上表里职责对得上的模块；规则要读写检查状态时，函数第一个形参是 `dc: DeclCheckCtx`，共享状态只经 `dc.in`（只读输入）、`dc.ledger`（效应账本，只经 `effect` 写，`probeGuard` 监控）、`dc.state`（栈式状态，进入作用域前保存、退出时成对恢复，`try … finally`）、`dc.cache`（幂等缓存）。**不要**在模块顶层加可变状态（`E37` 守卫），不要往 `DeclCheckCtx` 加函数类型字段，叶字段总数上限 32。不留转发层、同名定义只能有一处（`compiler/tools/decl_split_equiv.ts` 与设计卡 [`decl_check_split_design.md`](../plan/decl_check_split_design.md) 的 `FC-1` 判据）。
+**新增规则放哪：** 先找上表里职责对得上的模块；规则要读写检查状态时，函数第一个形参是 `dc: DeclCheckCtx`，共享状态只经 `dc.in`（只读输入）、`dc.ledger`（效应账本，只经 `effect` 写，`probeGuard` 监控）、`dc.state`（栈式状态，进入作用域前保存、退出时成对恢复，`try … finally`）、`dc.cache`（幂等缓存）。**不要**在模块顶层加可变状态（`E37` 守卫），不要往 `DeclCheckCtx` 加函数类型字段，叶字段总数上限 32。不留转发层、同名定义只能有一处（`compiler/tools/decl_split_equiv.ts` 与设计卡 [`decl_check_split_design.md`](../plan/archive/decl_check_split_design.md) 的 `FC-1` 判据）。
 
 **`shellArmEnv` 壳臂作用域共用规则：** `if` / `match` / `catch` / `??` 这类控制流壳的每个臂（块尾或表达式臂）处在什么 env 里——条件窄化、模式绑定、`catch` 绑定名，块臂再加块内绑定——只由 `shellArmEnv`（`decl_check/synth.ts`）算。定型（`synthShell`）、核对（`checkShellRules`）、发散和出口判断都要从这里取臂的 env，不要各自重建一份窄化逻辑（台账 `D69`：`exprDiverges` / `blockDiverges` 还没走它，S2.1c T4 承接）。
 

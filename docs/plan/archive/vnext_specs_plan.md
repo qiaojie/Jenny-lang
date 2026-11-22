@@ -3,7 +3,7 @@
 > **状态**：v0.1（2026-10-21 创建）
 > **输入依据**：
 > - 用户裁定（2026-10-21 对话）："我想继续补充规范：语法和控制流，Traits, Generics & Container Adaptation, 协程和线程模型，gc"
-> - [MVP 计划](../mvp_minimal_verifiable_plan.md) §2.1 誊写纪律、§3.2 deferred 清单
+> - [MVP 计划](./mvp_minimal_verifiable_plan.md) §2.1 誊写纪律、§3.2 deferred 清单
 > - v2.0 归档规范与全部推演/评审报告（[`docs/design/archive/v2.0/`](../../design/archive/v2.0/)）
 > - [GC 重设计三阶段验证计划](../backlog/gc_redesign_validation_plan.md)
 

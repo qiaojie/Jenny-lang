@@ -1,10 +1,10 @@
 # 结构设计卡：`verify/decl_check.ts` 按职责拆分与闭包状态显式化
 
-- **任务 ID：** [`T-20261118-decl-check-split-design`](../handoff/T-20261118-decl-check-split-design.md)（设计）；编码任务 [`T-20261119-decl-check-split-impl`](../handoff/T-20261119-decl-check-split-impl.md)
+- **任务 ID：** [`T-20261118-decl-check-split-design`](../../handoff/T-20261118-decl-check-split-design.md)（设计）；编码任务 [`T-20261119-decl-check-split-impl`](../../handoff/T-20261119-decl-check-split-impl.md)
 - **起草 / 评审：** `antigravity` 起草 v1；`claude-acceptance` 第 1 轮评审（附录 A）；编码第 0 步由 `claude-code` 按附录 A 补写、换基准重测（本卡正文标“（附录 A `M1`）”等出处，附录 A 原文不改，对账见[附录 B](#附录-b第-0-步补写对账与换基准记录)）
 - **分支与基准提交：** 分支 `fix-1118`（用户 2026-11-19 定：`decl-split` 已过时，拆分在 `fix-1118` 上做，不改写已有提交）。**v1 的 `文件:行号` 取自 `e97a8c34`；本卡正文现已全部换到新基准 `0caf49ce`**（`fix-1118` 在 `e97a8c34` 之后合入主线三单 `D159` / `D160`、P-27、P-28，`decl_check.ts` 10,154 → 10,281 行，`git diff --numstat e97a8c34 0caf49ce -- compiler/src/verify/decl_check.ts` 为 +136 / −9）。除非特别注明，以下 `文件:行号`、计数、输出一律取自 `0caf49ce`；附录 A 里的行号仍是 `e97a8c34` 的，不改
-- **合规依据：** [实施 SOP](../rules/implementation_sop.md) §4.1 第 4、7 条（补丁指标与真结构方案判据）、§4.2（结构设计卡四项必含内容）、§5 G4、§6 第 8 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1、§2、§5；[`lessons.md`](../rules/lessons.md) 第 13 条；[`git_commit.md`](../rules/git_commit.md) §2
-- **状态：** **v1 + 附录 A 补写；编码第 1～5 段已完成，自检通过，待独立验收**（任务日志 [`T-20261119-decl-check-split-impl`](../log/tasks/T-20261119-decl-check-split-impl.md)）
+- **合规依据：** [实施 SOP](../../rules/implementation_sop.md) §4.1 第 4、7 条（补丁指标与真结构方案判据）、§4.2（结构设计卡四项必含内容）、§5 G4、§6 第 8 条；[编译器架构图纸](../../rules/compiler_architecture_guide.md) §1、§2、§5；[`lessons.md`](../../rules/lessons.md) 第 13 条；[`git_commit.md`](../../rules/git_commit.md) §2
+- **状态：** **v1 + 附录 A 补写；编码第 1～5 段已完成，自检通过，待独立验收**（任务日志 [`T-20261119-decl-check-split-impl`](../../log/tasks/T-20261119-decl-check-split-impl.md)）
 - **用户裁定：** §8.2 的 `R1`～`R4` **用户 2026-11-19 取 A**（`R1`：`call_sig.ts` 与 `synth.ts` 拆开、`check` 与 `stmtCheck` 合在 `check.ts`；`R2`：四分组单根上下文对象；`R3`：第 1 段同批扩展 `patch_census.py`；`R4`：分 5 段提交）；附录 A 的补写由编码方 `claude-code` 作为第 0 步完成
 
 ---
@@ -647,9 +647,9 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 | `probeInvariantCheck` | `compiler/src/verify/decl_check/probe_guard.ts`（附录 A `m2`） | 第 4 段将 `compiler/tests/core/typed_core_tests.ts:21` 改为 `import { probeInvariantCheck } from "../../src/verify/decl_check/probe_guard.ts";` |
 | 59 个导出的诊断码常量 `E0112`..`W0305`（v1 为 58 个，`W0305` 为 P-28 新增） | `compiler/src/verify/decl_check/codes.ts` | 外部无消费方；仅 `verify/decl_check/*.ts` 内部导入，`decl_check.ts` 不再导出 |
 
-### 4.3 编译器全链路逐阶段核对表（对照 [架构图纸](../rules/compiler_architecture_guide.md) §1）
+### 4.3 编译器全链路逐阶段核对表（对照 [架构图纸](../../rules/compiler_architecture_guide.md) §1）
 
-| 流水线阶段 | 与 `decl_check` 的数据契约 | 拆分是否改动外部契约 | 平行表 / 裸名表核查（[`lessons.md`](../rules/lessons.md) 第 13 条） |
+| 流水线阶段 | 与 `decl_check` 的数据契约 | 拆分是否改动外部契约 | 平行表 / 裸名表核查（[`lessons.md`](../../rules/lessons.md) 第 13 条） |
 | :--- | :--- | :--- | :--- |
 | 1. 前端解析与门禁 (`check_file.ts`) | `decl_check` 在 `context.ts` 内调 `featureGate(file)` 取 `moduleGated` 事实 (`:7008`) | 否 | 无 |
 | 2. Core 去糖与名字解析 (`core/lower.ts`, `resolve/resolver.ts`) | 输入已打好 `TypeName.declKey` 的 Core AST 及 `declRefs: ReadonlyMap<object, DeclRef>` | 否 | `decl_check` 只消费 `declRefs`（`context.ts`），不自建路径解析 |
@@ -720,7 +720,7 @@ compiler/tools/ty_audit.ts:152:tyWriteAudit.cb = (e, prev, next) => {
 
 ## 6. 分段实施计划（5 段渐进式零差异拆分）
 
-编码任务按 [`git_commit.md`](../rules/git_commit.md) §2 与 [实施 SOP](../rules/implementation_sop.md) §6 第 8 条分 **5 段**依次提交（每段一条 `refactor(compiler)`，可跨会话按段交接；全部完成后补任务日志 `docs(tasks)`）。**任何一段未达“零差异 + 门禁全绿 + 零重复定义”即停下排查，不进入下一段。**
+编码任务按 [`git_commit.md`](../../rules/git_commit.md) §2 与 [实施 SOP](../../rules/implementation_sop.md) §6 第 8 条分 **5 段**依次提交（每段一条 `refactor(compiler)`，可跨会话按段交接；全部完成后补任务日志 `docs(tasks)`）。**任何一段未达“零差异 + 门禁全绿 + 零重复定义”即停下排查，不进入下一段。**
 
 ### 6.0 机械改写机制与等价性核对（附录 A `M1`）
 

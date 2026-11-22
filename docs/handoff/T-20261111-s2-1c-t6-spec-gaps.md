@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，T4 验收之后（用户另有安排时以用户为准）
-- **必读：** [复盘草案](../plan/s2_1_retrospective_and_improvement_draft.md) §5.3 与 §6 的 `R5a`～`R5d`（结论以 §6 为准）、附录 R2 的 N1；[落盘计划](../plan/s2_1c_retro_landing_plan.md) §3 的 T6 行、§7；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3～5 步
+- **必读：** [复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §5.3 与 §6 的 `R5a`～`R5d`（结论以 §6 为准）、附录 R2 的 N1；[落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T6 行、§7；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 3～5 步
 
 ## 要做什么
 四条都已由用户裁定（B 级），每条一批，规范、`*-sync`、编译器、语料同批切换：

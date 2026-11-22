@@ -1,6 +1,6 @@
 # 用户算符调用统一判定设计卡 v1 评审探针（`claude-code`，2026-11-18）
 
-- 任务：[`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；结论写在[设计卡](../../plan/user_op_call_unification_design.md)附录 A。
+- 任务：[`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；结论写在[设计卡](../../plan/archive/user_op_call_unification_design.md)附录 A。
 - 运行：`node docs/tests/2026-11-17_s2_2_exit_fixes_acceptance_probes/vrun.ts <绝对路径>/compiler <绝对路径>/<探针> main --unchecked`。
 - `results_runs.txt`：在 `HEAD` = `85757488` 上的原样输出，分三部分：设计卡 §1.3 探针重跑、本目录探针、两刀变异实验（`mutA`、`mutB`，都在 `git archive HEAD compiler` 导出的副本上做）。
 - 文件名后缀 `m` 是同签名的方法调用对照。

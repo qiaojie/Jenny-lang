@@ -1,7 +1,7 @@
 # T-20261118-user-op-call-design-review：评审“用户算符调用统一判定”结构设计卡 v1——任务日志
 
 - **执行：** `claude-code`（用户 2026-11-18 裁定 `R1` 取 A）。分支 `D180`，起点 `85757488`（交接单所在提交，`develop`）。
-- **交接单：** [`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/user_op_call_unification_design.md)。
+- **交接单：** [`T-20261118-user-op-call-design-review`](../../handoff/T-20261118-user-op-call-design-review.md)；设计卡 [`user_op_call_unification_design.md`](../../plan/archive/user_op_call_unification_design.md)。
 - **产出：** 设计卡末尾的附录 A（正文未改）；评审探针 [`2026-11-18_user_op_call_design_review_probes/`](../../tests/2026-11-18_user_op_call_design_review_probes/)（28 个 `.jn`、`results_runs.txt`、`README.md`）；台账新登记 `D184`～`D187`，并给 `D181` 补测两个变体。
 - **没有做的：** 按交接单，没有改编译器代码、规范、语料和工具，也没有跑 `regress`（没有代码改动）。变异实验只在 `git archive HEAD compiler` 导出到会话临时目录的副本上做，没有改工作区。
 - **状态：** 评审完成，结论是**需修订**。由用户决定 v2 交谁做，以及裁定 `R5`～`R8`。

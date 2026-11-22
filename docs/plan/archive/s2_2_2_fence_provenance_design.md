@@ -1,11 +1,11 @@
 # `S2.2-2` 结构设计卡：`rcheck` 围栏 guard 来源单一化与统一流分析（台账 `D108` / `D110` / `D111` / `D112`）
 
-- **任务 ID**：[`T-20261114-s2-2-2-fence-provenance-design`](../handoff/T-20261114-s2-2-2-fence-provenance-design.md)（v1）；[`T-20261114-s2-2-2-fence-provenance-design-v2`](../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（v2、v3 修订）
+- **任务 ID**：[`T-20261114-s2-2-2-fence-provenance-design`](../../handoff/T-20261114-s2-2-2-fence-provenance-design.md)（v1）；[`T-20261114-s2-2-2-fence-provenance-design-v2`](../../handoff/T-20261114-s2-2-2-fence-provenance-design-v2.md)（v2、v3 修订）
 - **起草 / 修订 / 评审**：`antigravity` 起草 v1（`f65cd3a7`）→ `claude-acceptance` 第 1 轮评审需修订（`385e71e0`，附录 A）→ `claude-code` 修订为 v2（附录 B 是逐条对照）→ 第 2 轮评审需小修（`ddb772e2`，附录 C）→ `claude-code` 修订为 v3（附录 D）→ 交 `claude-acceptance` 第 3 轮评审。评审通过并经用户确认后再派编码，默认 `claude-code`
 - **分支与基准提交**：`S2.2`，v2 基准 `HEAD = 7e34e34d`（v2 修订单所在提交）。`compiler/` 树与 v1 基准 `067ddf4f`、第 2 轮被验提交 `264bebb0` 完全一致（`git diff --stat 067ddf4f 7e34e34d -- compiler` 为空）。本卡所有 `文件:行号` 与实测输出都在 `7e34e34d` 上重新核对、重新运行。v3 在 `2997909d` 上修订，`compiler/` 与 `7e34e34d` 相同（`git diff --stat 7e34e34d 2997909d -- compiler` 为空），§1.2 的位置与输出仍然成立；附录 D 新贴的三段输出在 `2997909d` 上运行
-- **关联验收报告**：[第 2 批第 1 轮验收](../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../tests/2026-11-14_s2_2_2_batch2_rework_probes/)、[结果表](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)（[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/)（`n1`、`n3`）
-- **合规依据**：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2 第 3 条；[编译器架构图纸](../rules/compiler_architecture_guide.md) §1
-- **状态**：✅ **定稿**（`v3`；第 3 轮评审通过，见附录 E；用户 2026-11-14 确认）。Batch 1 已验收（[`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)）；Batch 2 + 3 合成一个任务、分两段提交，已派：[`T-20261115-s2-2-2-fence-batch2-3`](../handoff/T-20261115-s2-2-2-fence-batch2-3.md)
+- **关联验收报告**：[第 2 批第 1 轮验收](../../tests/2026-11-14_s2_2_2_batch2_acceptance.md)、[第 2 批返工第 2 轮验收](../../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（[盲测探针](../../tests/2026-11-14_s2_2_2_batch2_rework_probes)、[结果表](../../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv)）；第 1 轮设计评审[探针](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)）；v2 新增探针 [`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)（`k5`、`k6`、`l0`～`l3`，只用于本卡的现状断言）；第 2 轮设计评审[探针](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（`n1`、`n3`）
+- **合规依据**：[实施 SOP](../../rules/implementation_sop.md) §4.1、§4.2 第 3 条；[编译器架构图纸](../../rules/compiler_architecture_guide.md) §1
+- **状态**：✅ **定稿**（`v3`；第 3 轮评审通过，见附录 E；用户 2026-11-14 确认）。Batch 1 已验收（[`T-20261114-s2-2-2-fence-batch1`](../../handoff/T-20261114-s2-2-2-fence-batch1.md)）；Batch 2 + 3 合成一个任务、分两段提交，已派：[`T-20261115-s2-2-2-fence-batch2-3`](../../handoff/T-20261115-s2-2-2-fence-batch2-3.md)
 - **用户裁定**：§9 的 `R1`～`R5` 用户 2026-11-14 均按建议取 A（见 §9 “裁定”列）。正文里写成“取 A / 取 B”两支的地方，实现按 A 支执行，B 支保留作记录
 
 ---
@@ -477,7 +477,7 @@ flowchart LR
 
 ## 3. 全流水线消费方逐阶段核对（SOP §4.2 第 2 项）
 
-对照[架构指南](../rules/compiler_architecture_guide.md) §1 逐阶段核对：改完以后没有平行表，没有按裸名索引的第二张表。`RcheckGuard` / `RcheckStmt` 在 `compiler/src` 里出现的全部文件（`grep -rln "RcheckGuard\|RcheckStmt" compiler/src`，`7e34e34d`）：`core/ast.ts`、`frontend/ast_printer.ts`、`frontend/surface_ast.ts`、`grammar/ebnf_sync.ts`、`grammar/jenny_grammar.spec.ts`、`syntax/core_stmt/index.ts`、`verify/borrow_cfg/build.ts`、`verify/bounds_prover.ts`、`verify/decl_check.ts`、`verify/effect_inferencer.ts`、`verify/ownership_checker.ts`。
+对照[架构指南](../../rules/compiler_architecture_guide.md) §1 逐阶段核对：改完以后没有平行表，没有按裸名索引的第二张表。`RcheckGuard` / `RcheckStmt` 在 `compiler/src` 里出现的全部文件（`grep -rln "RcheckGuard\|RcheckStmt" compiler/src`，`7e34e34d`）：`core/ast.ts`、`frontend/ast_printer.ts`、`frontend/surface_ast.ts`、`grammar/ebnf_sync.ts`、`grammar/jenny_grammar.spec.ts`、`syntax/core_stmt/index.ts`、`verify/borrow_cfg/build.ts`、`verify/bounds_prover.ts`、`verify/decl_check.ts`、`verify/effect_inferencer.ts`、`verify/ownership_checker.ts`。
 
 | 阶段 | 模块 | 对围栏 / guard 来源的读写 | 平行表核查 |
 | :--- | :--- | :--- | :--- |
@@ -636,7 +636,7 @@ flowchart LR
 
 ### 6.5 映射表：报告 §2 的 15 行、`results.tsv` 的全部 `❌`、评审探针与 v2 探针
 
-报告 §2 的 15 行、第 2 轮 [`results.tsv`](../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），v2 新增探针，以及第 2 轮设计评审的 `n1`、`n3` 与误报守卫 `c04`：
+报告 §2 的 15 行、第 2 轮 [`results.tsv`](../../tests/2026-11-14_s2_2_2_batch2_rework_probes/results.tsv) 的 22 个 `❌`（17 个基础探针加 5 个 `safe_*`）与 3 个待裁定，评审 [`results.tsv`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv) 的 7 个 `❌`（`i1`、`i2`、`i3`、`i5`、`i6`、`k1`、`k4`），v2 新增探针，以及第 2 轮设计评审的 `n1`、`n3` 与误报守卫 `c04`：
 
 | 来源 | 探针 | `7e34e34d` 实测（§1.2） | 修完期望 | 矩阵格 | 收口批次 / 位置 |
 | :- | :--- | :--- | :--- | :--- | :--- |
@@ -802,7 +802,7 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 
 - **评审人 / 日期**：`claude-acceptance`，2026-11-14
 - **结论**：❌ **需修订**（5 项 Major、8 项 Minor）。总方向成立（来源只放在所有权检查器的绑定状态里，`decl_check` 只留产生点），四项必含内容齐全，报告 §2 的 15 行与 `results.tsv` 的 22 个 `❌` 全部映射到矩阵格，没有写入任何未经确认的用户裁定。修完下列各项后交第 2 轮评审。
-- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)（10 个，[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)），均在 `067ddf4f` 上实测。
+- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes)（10 个，[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)），均在 `067ddf4f` 上实测。
 
 ### A.1 已核实成立的部分（v2 保留）
 
@@ -821,7 +821,7 @@ v1 把 IR 改动、来源传递、`E0227` 搬迁、`decl_check` 退役、`D110` 
 ### A.2 Major（必须修）
 
 **M1. “围栏外的位置”用的水位规则会漏掉在围栏内新建、但指向围栏外存储的写 guard。**
-§1.3 第 2 条和 §2.6 第 2 行把“围栏外”定义成 `(dst.isParam && dst.mode === "mut") || dst.seq < fenceSeq`，背后的假设是“在围栏内新建的绑定都在围栏出口前析构”。但绑定析构，不等于它指向的对象析构。反例 [`k1`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn)：
+§1.3 第 2 条和 §2.6 第 2 行把“围栏外”定义成 `(dst.isParam && dst.mode === "mut") || dst.seq < fenceSeq`，背后的假设是“在围栏内新建的绑定都在围栏出口前析构”。但绑定析构，不等于它指向的对象析构。反例 [`k1`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/k1_alias_getmut_inside.jn)：
 
 ```text
 rcheck(v) {
@@ -892,7 +892,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 ## 附录 B：v2 修订对照（`claude-code`，2026-11-14）
 
 - **基准**：`7e34e34d`（`compiler/` 与 v1 基准 `067ddf4f` 相同）。正文直接改写为 v2，附录 A 原样保留。
-- **新增探针**：[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)：`k5`（`mut` 形参写入，对照）、`k6`（围栏内拥有存储的局部，正例）、`l0`（普通块里 `break` 的对照）、`l1`～`l3`（三种块里的 `break` / `continue`）。实测输出在 §1.2 第 4、5 组。
+- **新增探针**：[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes)：`k5`（`mut` 形参写入，对照）、`k6`（围栏内拥有存储的局部，正例）、`l0`（普通块里 `break` 的对照）、`l1`～`l3`（三种块里的 `break` / `continue`）。实测输出在 §1.2 第 4、5 组。
 
 ### B.1 Major
 
@@ -932,7 +932,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 
 - **评审人 / 日期**：`claude-acceptance`，2026-11-14
 - **结论**：❌ **需小修**（1 项 Major，2 项 Minor）。附录 A 里除 M1 以外的各项都已改好；M1 的新判定式仍有一个漏报和一个误报，原因相同，修法很小。只要按 C.2 改完 §2.6 第 2 行和相关的矩阵格、变异，第 3 轮只核对这一处。
-- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/)（[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/results.tsv)）。
+- **评审探针**：[`2026-11-14_s2_2_2_fence_provenance_design_review2_probes/`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes)（[结果表](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/results.tsv)）。
 
 ### C.1 核实通过
 
@@ -952,7 +952,7 @@ v1 把 IR 改动、19 分支的 `guardSources`、绑定 / 赋值 / 汇合 / 回�
 
 条件 ③ 要求“`b.ty` 本身不是引用哨兵”。它只检查写入路径的根，判错了两种情形：
 
-- **漏报（[`n1`](../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn)）：** 写 guard 装在拥有存储的局部的字段里：
+- **漏报（[`n1`](../../tests/2026-11-14_s2_2_2_fence_provenance_design_review2_probes/n1_struct_wguard_field.jn)）：** 写 guard 装在拥有存储的局部的字段里：
   ```text
   rcheck(v) {
     var w: W = W { r: hh.get_mut()? }   // struct W { r: borrow(mut) Hold }

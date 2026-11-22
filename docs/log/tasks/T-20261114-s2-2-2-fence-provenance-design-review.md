@@ -2,7 +2,7 @@
 
 - **日期：** 2026-11-14
 - **执行 Agent：** `claude-acceptance`（只读评审，不改实现）
-- **对象：** [`docs/plan/s2_2_2_fence_provenance_design.md`](../../plan/s2_2_2_fence_provenance_design.md) v1（`antigravity`，`f65cd3a7`）
+- **对象：** [`docs/plan/archive/s2_2_2_fence_provenance_design.md`](../../plan/archive/s2_2_2_fence_provenance_design.md) v1（`antigravity`，`f65cd3a7`）
 - **基准：** `S2.2` `f65cd3a7`（`compiler/` 与 `264bebb0` 相同）
 - **状态：** 第 1 轮评审完成，结论为**需修订**
 

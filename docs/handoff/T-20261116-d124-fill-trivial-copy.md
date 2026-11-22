@@ -7,7 +7,7 @@
 - **结构设计卡：** 不需要（一处检查，单点改动）。
 - **必读：**
   - 台账 [`D124`、`D135`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - [决策单](../plan/census_rulings_decision_sheet.md)第 1、2 项；
+  - [决策单](../plan/archive/census_rulings_decision_sheet.md)第 1、2 项；
   - [清点验收报告](../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 1、2 条，探针 [`v01_fill_own_heap.jn`](../tests/2026-11-16_census_acceptance_probes/v01_fill_own_heap.jn)；清点探针 `2026-11-15_spec_pending_markers_census_probes/a4_fill_run`；
   - core/01 §2.1 第 139～140 行（`fill` 语义、`E0314`）；next/07 §2 第 59 行（`new stack [n]T { fill: v }` 同样“按位复制到每个元素”）；`TrivialCopy` / `NeedsDrop` 谓词的现行定义（core/02、next/01，由你定位）；
   - [实施 SOP](../rules/implementation_sop.md) §4.1、§5。

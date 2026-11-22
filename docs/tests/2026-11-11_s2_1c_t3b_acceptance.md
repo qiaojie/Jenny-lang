@@ -2,7 +2,7 @@
 
 - **验收线：** claude-acceptance，2026-11-11
 - **对象：** [T3b 包身份键实现](../handoff/T-20261111-s2-1c-t3b-pkg-identity-impl.md)（`e45cf1f`、`fd4f8ae`），台账 `D60`。验收基准 `S2.1c` `fd4f8ae`
-- **依据：** [设计卡 v2.2](../plan/s2_1c_t3_pkg_identity_design.md)（§5 防线 `FC-1`～`FC-8`、§6.2 成对探针、§9 裁定表）；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
+- **依据：** [设计卡 v2.2](../plan/archive/s2_1c_t3_pkg_identity_design.md)（§5 防线 `FC-1`～`FC-8`、§6.2 成对探针、§9 裁定表）；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
 - **任务日志：** [`T-20261111-s2-1c-acceptance-4`](../log/tasks/T-20261111-s2-1c-acceptance-4.md)
 
 ## 0. 结论

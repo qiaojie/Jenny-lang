@@ -1,7 +1,7 @@
 # 验收报告：围栏来源结构方案 Batch 2 + Batch 3（`D108`、`D110`、`D112`）
 
 - **任务：** [`T-20261115-s2-2-2-fence-batch2-3`](../handoff/T-20261115-s2-2-2-fence-batch2-3.md)，[实施方日志](../log/tasks/T-20261115-s2-2-2-fence-batch2-3.md)
-- **设计卡：** [`s2_2_2_fence_provenance_design.md`](../plan/s2_2_2_fence_provenance_design.md) v3 §8.1 Batch 2 / Batch 3
+- **设计卡：** [`s2_2_2_fence_provenance_design.md`](../plan/archive/s2_2_2_fence_provenance_design.md) v3 §8.1 Batch 2 / Batch 3
 - **被验提交：** `S2.2`，起点 `b307a9ae`。
   - 阶段 A：`94b2790a`、`060dfc06`、`aafeaf7e`；
   - 阶段 B：`2f75baa8`、`57740f92`、`77628876`、`9bad9d16`、`366bb402`。

@@ -1,4 +1,4 @@
-// decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
 import { nomName } from "../type_names.ts";
 import { lastTypeArgs } from "../../core/ast.ts";

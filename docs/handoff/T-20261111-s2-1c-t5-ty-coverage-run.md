@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，T2 验收之后（与 T4 触点不重叠，顺序由执行方定）（用户另有安排时以用户为准）
-- **必读：** [落盘计划](../plan/s2_1c_retro_landing_plan.md) §3 的 T5 行；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D62`、`D65`、`D66` 各行
+- **必读：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T5 行；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D62`、`D65`、`D66` 各行
 
 ## 要做什么
 1. **`D62`：** 无包或依赖未装载时，外部不透明值作实参也定型（`<ext_opaque>`，与 S5e 同一规则）。

@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code；**状态：自检未全过，待独立验收**（交接单停止条件之一触发：`fuzz` 新种子 `20261417` 查出 1 个类型健全性缺陷，台账 `D148`，起点就有；只有验收线能写“已验收”）
 - **分支：** `S2.2`，**实际起点 `bdb163ef`**（交接单所在提交，工作区干净开工）。没有推送。
-- **交接文档：** [`docs/handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md`](../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../../plan/s2_2_3_jrt_handle_borrow_design.md) 附录 G。
+- **交接文档：** [`docs/handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md`](../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)；设计卡 [`s2_2_3_jrt_handle_borrow_design.md`](../../plan/archive/s2_2_3_jrt_handle_borrow_design.md) 附录 G。
 - **范围：** 第 0 步 `D144`、`D145`；主体四项（三矩阵句柄与借用形态、`fuzz` 句柄算子、35 号与语料、反例运行级验证）；G4 与 `S2.2` 整体准出自检。不做：`D138`、`D139`、`D143`，`S2.3` 以后的语料翻转，规范语义与 `jrt` 句柄 / 围栏语义的改动。
 
 | 提交 | 内容 |

@@ -1,7 +1,7 @@
 # 实施 SOP
 
 > **何时读**：实施切片、修复验收发现时。
-> **状态**：✅ 现行（2026-11-11 定稿）。2026-11-03 起草案试行，经 [S2.1 复盘](../plan/s2_1_retrospective_and_improvement_draft.md) §4.1 回填度量、删并条款后转正（决策 `R1a`～`R1e`，用户 2026-11-11 采纳）
+> **状态**：✅ 现行（2026-11-11 定稿）。2026-11-03 起草案试行，经 [S2.1 复盘](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1 回填度量、删并条款后转正（决策 `R1a`～`R1e`，用户 2026-11-11 采纳）
 > **入口**：用户说“执行 `<任务 ID>`”时读 `docs/handoff/<任务 ID>.md`（[协作规则](./agent_collaboration.md)）；实施线也可以用 `/jenny-slice <任务 ID 或路径>` 启动（[`.devin/skills/jenny-slice/SKILL.md`](../../.devin/skills/jenny-slice/SKILL.md)）
 > **关系**：本文件只管实施怎么走。语言规则看规范；提交格式看 [`git_commit.md`](./git_commit.md)；切片完成条件和分工看 [`next_full_implementation_plan.md`](../plan/next_full_implementation_plan.md) §3.1、§3.4；门禁分层看本文 §6 第 6 条
 
@@ -20,7 +20,7 @@
 | 确认过的方案被悄悄缩小 | 用户确认的 B-α 是“每个调用点进注解表”，实际只做两项，日志未说明，`R6-B3` 第三轮未关 | §4 |
 | 门禁全绿但测不到问题 | `ret_*` 矩阵格只断言传入的实参；循环体尾表达式从未执行，`regress` 仍是 29/29 | §5 G2 |
 | 只看问题关没关，不看修法是不是补丁 | S2.1b-3 从 R7-B2 到 R14 共 8 轮验收，门禁每轮都是 29/29，每轮都被退回（[不收敛报告](../tests/2026-11-05_s2_1b_3_convergence_report.md) §2）。实施方每轮都“关闭”了上一轮的发现，但补丁越积越多，问题此起彼伏。`74ccaa8`（S2.1b-2 结束）到 `6224e84`（R13）：按形状分派的行 83 → 119，旁注表 4 → 7，轮次标记注释 27 → 225，侧信道成员字段 25 → 32（`docs/tests/patch_census.py` 实测） | §4.1 |
-| 平行实现反复回流 | `b-3` 的 `B-α`、`b-4` 的 `canonChain` 都在两套推断之间加桥接，同类问题一直回流；改成单一定义处（`R15` S5、`D48` 的 `ModulePaths`、`D56` 返工）后回流为 0（[S2.1 复盘](../plan/s2_1_retrospective_and_improvement_draft.md) §4.1.0） | §4.1、§4.2 |
+| 平行实现反复回流 | `b-3` 的 `B-α`、`b-4` 的 `canonChain` 都在两套推断之间加桥接，同类问题一直回流；改成单一定义处（`R15` S5、`D48` 的 `ModulePaths`、`D56` 返工）后回流为 0（[S2.1 复盘](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.0） | §4.1、§4.2 |
 
 ## 2. 流程
 
@@ -207,7 +207,7 @@ R5 基线：94% 的轮次只调一个工具；约一半轮次在读和搜（379 
 
 ## 8. 度量
 
-每个切片验收后，由验收线记入验收报告。试行期（`R6` 到 `S2.1b` 阶段复验）的实测见 [S2.1 复盘](../plan/s2_1_retrospective_and_improvement_draft.md) §4.1.0：
+每个切片验收后，由验收线记入验收报告。试行期（`R6` 到 `S2.1b` 阶段复验）的实测见 [S2.1 复盘](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.0：
 
 | 指标 | 基线（`S2.1b-3` R1～R5） | 试行期实测 | 目标 |
 | :--- | :--- | :--- | :--- |

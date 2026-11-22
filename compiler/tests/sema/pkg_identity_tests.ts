@@ -1,4 +1,4 @@
-// 跨包模块身份（S2.1c T3b，台账 D60，设计 docs/plan/s2_1c_t3_pkg_identity_design.md v2.2）的黑盒探针：
+// 跨包模块身份（S2.1c T3b，台账 D60，设计 docs/plan/archive/s2_1c_t3_pkg_identity_design.md v2.2）的黑盒探针：
 //   每个探针在临时目录里搭一个多包工程，经 `jenny check` / `jenny run` 的真实入口跑，断言诊断码集合或运行结果。
 //   覆盖设计 §1.2 的实测探针（P1a_bogus、P1b、P1d、P3a、P3c、P4a/b/c、P5）和 §6.2 的 8 组配对同构探针。
 //   控制组（两依赖包内部 module 不同名）与碰撞组（同名 `module json`、同名类型 / 函数 / 错误）结论必须一致。

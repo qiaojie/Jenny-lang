@@ -1,6 +1,6 @@
 # C2.5 独立评审修复切片 · 执行日志（2026-10-22）
 
-> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §5 C2.5（写死口径 + 实施裁定）
+> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §5 C2.5（写死口径 + 实施裁定）
 > **依据**：[`../tests/2026-10-22_c2_independent_review.md`](../tests/2026-10-22_c2_independent_review.md)（B1 + M1–M7 + 测试加固，第一二档）
 > **实施**：coder 子代理（agent-4），主线独立复验后提交。本片不改规范、不改文法、不改 seed 源，产生式保持 106。
 

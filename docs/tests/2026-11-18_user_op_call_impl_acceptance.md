@@ -12,7 +12,7 @@
 | 第 3 段 | `b121f047` | 常驻成对同构矩阵 |
 | 收尾 | `8cca1675` | 日志与汇总 |
 
-  交接单 [`T-20261118-user-op-call-impl`](../handoff/T-20261118-user-op-call-impl.md)，[任务日志](../log/tasks/T-20261118-user-op-call-impl.md)，[设计卡](../plan/user_op_call_unification_design.md)。第 0 步核对与第 1 段复测见 [`2026-11-18_user_op_call_step0_check.md`](./2026-11-18_user_op_call_step0_check.md)。
+  交接单 [`T-20261118-user-op-call-impl`](../handoff/T-20261118-user-op-call-impl.md)，[任务日志](../log/tasks/T-20261118-user-op-call-impl.md)，[设计卡](../plan/archive/user_op_call_unification_design.md)。第 0 步核对与第 1 段复测见 [`2026-11-18_user_op_call_step0_check.md`](./2026-11-18_user_op_call_step0_check.md)。
 - **对照基线：** 第 2、3 段对 `8015caeb`（第 1 段）比；整体对 `f57dc8f4` 比。
 - **结论：通过，认定为根本修复（结构收口）。** `D179`、`D180`、`D181`（含三个变体）、`D184`、`D185`、`D186`、`D188` 关闭。
   - 检查器内的用户算符只剩一条提供者登记规则、一个选择函数 `pickProvider`、一个入口 `opCallOf`、一个成员调用签名 `memberCallSig`、一个签名形态谓词；`idx.operators` 已删。

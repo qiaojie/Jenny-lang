@@ -4,7 +4,7 @@
 - **分支和起点：** `S2.2`（worktree `.worktrees/jenny/S2.2`），起点是本文档所在的提交
 - **来由：** 设计卡 v1 由 `antigravity` 起草（`f65cd3a7`），第 1 轮评审结论是需修订（`385e71e0`）。用户 2026-11-14 把修订改派给 `claude-code`。v2 通过评审并经用户确认后，再另派实现，默认仍是 `claude-code`。
 - **必读：**
-  - [设计卡](../plan/s2_2_2_fence_provenance_design.md) 全文，尤其是**附录 A**（第 1 轮评审意见）；
+  - [设计卡](../plan/archive/s2_2_2_fence_provenance_design.md) 全文，尤其是**附录 A**（第 1 轮评审意见）；
   - [原交接单](./T-20261114-s2-2-2-fence-provenance-design.md)：设计目标、要守住的两条用户规则、四项必含内容、矩阵维度、不做什么，**仍然全部有效**；
   - [第 2 轮验收报告](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md) §2、§3、§6；
   - [评审探针](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/)及其[结果表](../tests/2026-11-14_s2_2_2_fence_provenance_design_review_probes/results.tsv)；
@@ -53,7 +53,7 @@
 
 - **状态：** 🔎 自检通过，待独立评审（第 2 轮）
 - **Agent 和时间：** claude-code，2026-11-14
-- **交付：** [设计卡 v2](../plan/s2_2_2_fence_provenance_design.md)（卷首状态 `v2`，基准 `7e34e34d`；附录 A 原样，附录 B 逐条对照 M1～M5、m1～m8）；v2 探针 6 个（[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)）。
+- **交付：** [设计卡 v2](../plan/archive/s2_2_2_fence_provenance_design.md)（卷首状态 `v2`，基准 `7e34e34d`；附录 A 原样，附录 B 逐条对照 M1～M5、m1～m8）；v2 探针 6 个（[`2026-11-14_s2_2_2_fence_provenance_design_v2_probes/`](../tests/2026-11-14_s2_2_2_fence_provenance_design_v2_probes/)）。
 - **要点：**
   - M1：“围栏内”只认本围栏内新建的、拥有存储的局部（`fenceLocalOwner` 五个条件），`k1`、`k4` 归新格 `M-ESC-02k`；新增 `R5`（`E0326` 的范围）。
   - M2：`mask` / `uncheck` 按 `R4` 同批改成普通块（建议同批，届时删除 `island` 表达式变体）；块内移交后再用、块内 `break` / `continue` 生效列为 Batch 1 的预期新增拒绝（新探针 `l1`～`l3` 实测现状零诊断）。
@@ -67,14 +67,14 @@
 ## 用户裁定（2026-11-14）
 
 - 设计卡 §9 的 `R1`～`R5` 均按建议取 A。已记入台账（`D110`、`D111` 状态与 2026-11-14 日志行）与 `MEMORY.md`。
-- 设计卡正在第 2 轮评审，正文暂不改；§9 的裁定结果暂存在 [`s2_2_2_fence_provenance_design_pending.md`](../plan/s2_2_2_fence_provenance_design_pending.md)（附补丁），评审返回后并入。
+- 设计卡正在第 2 轮评审，正文暂不改；§9 的裁定结果暂存在 [`s2_2_2_fence_provenance_design_pending.md`](../plan/archive/s2_2_2_fence_provenance_design_pending.md)（附补丁），评审返回后并入。
 - 裁定不改变设计内容（v2 正文已按 A 支写，B 支只是对照）；对评审的影响：`R4` 取 A 后 FC-11 与 `island` 分支不再需要，`R5` 取 A 后 `M-ESC-02k` 的期望是 `E0227`。
 
 ---
 
 ## 评审意见（第 2 轮，claude-acceptance，2026-11-14）
 
-- **结论：** ❌ 需小修。意见写在[设计卡附录 C](../plan/s2_2_2_fence_provenance_design.md)，共 1 项 Major、2 项 Minor。附录 A 的其余各项都已改好；§1.2 的 45 段输出逐行比对，零差异。
+- **结论：** ❌ 需小修。意见写在[设计卡附录 C](../plan/archive/s2_2_2_fence_provenance_design.md)，共 1 项 Major、2 项 Minor。附录 A 的其余各项都已改好；§1.2 的 45 段输出逐行比对，零差异。
 - **M1′：** `fenceLocalOwner` 的条件 ③ 只看根绑定的类型。写 guard 装在字段里（`n1`）会漏报；围栏内 `borrow T` 局部的整体覆写（存量正例 `c04`，以及 `a02`、`a03`、`b04`、`d14`）会误报。改为：整体覆写不查类型，字段或下标写沿路径查每个前缀。
 - **下一步：** `claude-code` 只改 §2.6 第 2 行和附录 C 列出的相关格、变异、映射，在附录 C 后追加“附录 D：v3 修订对照”，再交第 3 轮评审。`7c4c1c17` 记录的“`R1`～`R5` 均取 A”由验收线向用户确认，确认前暂存补丁不并入。
 - **用户确认（2026-11-14）：** 验收线已向用户核实，“`R1`～`R5` 均取 A”属实。v3 修订时同时并入暂存补丁 `s2_2_2_fence_provenance_design_pending.{md,patch}`。
@@ -85,7 +85,7 @@
 
 - **状态：** 🔎 自检通过，待独立评审（第 3 轮）
 - **Agent 和时间：** claude-code，2026-11-14
-- **交付：** [设计卡 v3](../plan/s2_2_2_fence_provenance_design.md)（卷首状态 `v3`；附录 A～C 不动，新增附录 D 逐条对照）。
+- **交付：** [设计卡 v3](../plan/archive/s2_2_2_fence_provenance_design.md)（卷首状态 `v3`；附录 A～C 不动，新增附录 D 逐条对照）。
 - **要点：**
   - M1′：条件 ③ 改为按写入路径判——整体覆写不看类型（`c04` 不再误报），字段 / 下标写沿路径查每个前缀不是引用（`n1` 不再漏报），前缀类型推不出判围栏外（FC-12）；为此 Batch 3 给 `assign` 加有序路径 `path`（现有 `fields` 丢了段次序）。矩阵加 `M-ESC-02n`、`M-POS-05`，B3-M3 拆成两刀，映射表补 `n1`、`n3`、`c04`，`R5` 理由改写。
   - cm1：“明确无需回滚”的成员字段与理由写全。
@@ -97,6 +97,6 @@
 
 ## 评审意见（第 3 轮，claude-acceptance，2026-11-14）
 
-- **结论：** ✅ 评审通过（[设计卡附录 E](../plan/s2_2_2_fence_provenance_design.md)）。M1′ 已解决，cm1、cm2 已处理；48 段实测输出逐行比对零差异，附录 A～C 没有被改动。
+- **结论：** ✅ 评审通过（[设计卡附录 E](../plan/archive/s2_2_2_fence_provenance_design.md)）。M1′ 已解决，cm1、cm2 已处理；48 段实测输出逐行比对零差异，附录 A～C 没有被改动。
 - **下一步：** 用户确认设计后，派实现，按 §8.1 从 Batch 1 开始：块语句改为在当前栈上检查，修 `D111`。
 

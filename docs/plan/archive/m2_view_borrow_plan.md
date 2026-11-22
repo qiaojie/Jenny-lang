@@ -2,7 +2,7 @@
 
 > **状态**：**已完成**（2026-10-28；§7 四项用户裁定均采纳建议；C3.0–C3.6 实施后经[独立复验](../../tests/2026-10-28_m2_independent_review.md)有条件通过，C3.7 修复后复验通过）。
 > **前置**：[规范语料补齐计划](./spec_corpus_plan.md)（2026-10-28 插入，同日完成）。M2 准出另加一条：规范语料（回测 E16）中里程碑为 M2 的 41 条用例由 `gap` 改为 `run` 并通过，即 `E0202`、`E0203`、`E0205`、`E0207`、`E0212`、`E0216`、`E0219`–`E0221`、`E0225`、`E0226` 各码，以及 `E0106-N2` / `N3` / `P2`、`E0201-N2`、`E0211-N2`；`W0202-N1` 为构建级，由 C3.5 构建测试承接。语料发现 F1（35 号 A6-N2 与规范矛盾）、F2（`len`）与本计划 §7 Q2 合并裁定。
-> **定位**：MVP 第二个里程碑。[MVP 计划](../mvp_minimal_verifiable_plan.md) §4 的“M2 视图 + 借用绑定”，即[编译器重构计划](../compiler_rearchitecture_plan.md) §4 的 C3 与 §8 的 K-1。
+> **定位**：MVP 第二个里程碑。[MVP 计划](./mvp_minimal_verifiable_plan.md) §4 的“M2 视图 + 借用绑定”，即[编译器重构计划](./compiler_rearchitecture_plan.md) §4 的 C3 与 §8 的 K-1。
 > **规则出处**：本计划只写实施范围、切片与验收，不复述语言规则。规则以现行规范为准：[core/02](../../design/specs/core/02_ownership_and_borrowing.md) §2.1、§3.5、§4（借用状态、位置、借用绑定、借用区间表），[core/03](../../design/specs/core/03_views_and_origin.md)（视图谓词、来源令牌、五条封锁公理、两层摘要），[surface/03](../../design/specs/surface/03_stdlib_surface.md)（内建 API），[core/00](../../design/specs/core/00_memory_model.md) §11 的 A3–A6。
 > **准出用例的唯一出处**：[35 号语料](../../design/specs/tests/35_k0_axiom_examples.md) §5.1 中归入“M2 / C3”“M2 / K-1”的条目，以及 core/02 §5、core/03 §4 的规范性正反例。
 
@@ -105,7 +105,7 @@
 
 ## 7. 拍板结论（2026-10-28 用户裁定，四项全部采纳建议）
 
-1. **Q1 C3 后端是否计入 M2**：**拆出 M2b**。M2 只做静态检查（C3.0–C3.6）；后端（`backend/` C99 生成、`bounds_prover` 雏形、seed_10 子集端到端、35 号 A2-P3 / A8-P2）另立 M2b，紧接 M2 之后。已随本批对齐[编译器重构计划](../compiler_rearchitecture_plan.md) §4（C3 行拆为 C3 / C3b）。
+1. **Q1 C3 后端是否计入 M2**：**拆出 M2b**。M2 只做静态检查（C3.0–C3.6）；后端（`backend/` C99 生成、`bounds_prover` 雏形、seed_10 子集端到端、35 号 A2-P3 / A8-P2）另立 M2b，紧接 M2 之后。已随本批对齐[编译器重构计划](./compiler_rearchitecture_plan.md) §4（C3 行拆为 C3 / C3b）。
 2. **Q2 内建 API 缺口**（合并规范语料计划 §8 F1、F2）：**采纳建议**，已随本批落地（C3.0）：
    - surface/03 §4 增加 `push_str(mut self, s: str) -> void`；
    - 35 号 A4-P1 改用 `s.slice(0, n)?`，签名加 `! StrError`；

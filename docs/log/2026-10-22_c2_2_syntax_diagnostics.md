@@ -1,6 +1,6 @@
 # C2.2 禁用语法与 ensures · 执行日志（2026-10-22）
 
-> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §5 C2.2
+> **计划**：[`../plan/compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §5 C2.2
 > **规范**：[`../design/next/specs/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) §1.3；形式化诊断表 [`../design/archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md`](../design/archive/v2.0/specs/JENNY_FORMAL_SPEC_v2.0.md)（E0101–E0108 行与 §6.1 第 3 条）
 > **实现提交**：`fdddbbd`
 > **本片不宣称 C2 准出**。CFG 汇合、覆写三步、LIFO RAII 留 C2.3。视图留 C3。

@@ -1,7 +1,7 @@
 # 验收报告：围栏来源结构方案 Batch 1（块语句改为在当前栈上检查，`D111`）
 
 - **任务：** [`T-20261114-s2-2-2-fence-batch1`](../handoff/T-20261114-s2-2-2-fence-batch1.md)，[实施方日志](../log/tasks/T-20261114-s2-2-2-fence-batch1.md)
-- **设计卡：** [`s2_2_2_fence_provenance_design.md`](../plan/s2_2_2_fence_provenance_design.md) v3 §8.1 Batch 1（`R4` 取 A）
+- **设计卡：** [`s2_2_2_fence_provenance_design.md`](../plan/archive/s2_2_2_fence_provenance_design.md) v3 §8.1 Batch 1（`R4` 取 A）
 - **被验提交：** `S2.2`，`f1d3e0f6`、`98f8f213`、`627ee8ac`、`9941b5b0`；起点是 `fd422349`
 - **验收人 / 日期：** `claude-acceptance`，2026-11-15
 - **验收探针：** [`2026-11-15_s2_2_2_fence_batch1_probes/`](./2026-11-15_s2_2_2_fence_batch1_probes/)（8 个，附[结果表](./2026-11-15_s2_2_2_fence_batch1_probes/results.tsv)）

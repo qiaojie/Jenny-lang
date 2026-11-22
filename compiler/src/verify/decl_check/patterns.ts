@@ -1,4 +1,4 @@
-// decl_check/patterns.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/decl_check_split_design.md §3.2）。
+// decl_check/patterns.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type ConstructExpr, type Expr, type MatchExpr, type Pattern, type TypeExpr } from "../../core/ast.ts";
 import { dynDowncast, dynFormOf } from "../dyn_downcast.ts";
 import { nomName, variantPathOf } from "../type_names.ts";

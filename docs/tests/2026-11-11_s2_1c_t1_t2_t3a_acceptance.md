@@ -1,8 +1,8 @@
 # S2.1c T1、T2、T3a 独立验收
 
 - **验收线：** claude-acceptance，2026-11-11
-- **对象：** [T1 流程文档](../handoff/T-20261111-s2-1c-t1-rules.md)（`develop` `d143122`）；[T2 P0 修复](../handoff/T-20261111-s2-1c-t2-p0.md)（`S2.1c` `3ade142`、`7bca247`，验收基准为合并后的 `d231295`）；[T3a 设计卡](../plan/s2_1c_t3_pkg_identity_design.md)（`develop` `217540e`、`3c88f84`）
-- **依据：** [落盘计划](../plan/s2_1c_retro_landing_plan.md) §3；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
+- **对象：** [T1 流程文档](../handoff/T-20261111-s2-1c-t1-rules.md)（`develop` `d143122`）；[T2 P0 修复](../handoff/T-20261111-s2-1c-t2-p0.md)（`S2.1c` `3ade142`、`7bca247`，验收基准为合并后的 `d231295`）；[T3a 设计卡](../plan/archive/s2_1c_t3_pkg_identity_design.md)（`develop` `217540e`、`3c88f84`）
+- **依据：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5
 - **任务日志：** [`T-20261111-s2-1c-acceptance-1`](../log/tasks/T-20261111-s2-1c-acceptance-1.md)
 
 ## 0. 结论

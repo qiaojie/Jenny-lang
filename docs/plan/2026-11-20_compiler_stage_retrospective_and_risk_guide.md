@@ -1,6 +1,6 @@
 # Jenny 编译器开发阶段性回顾与下一阶段防坑指南（2026-11-20）
 
-> **文档定位**：面向下一阶段（`P32-1` 落地 → `S2.3 Arena` → `P-26` 字段可见性 → `S2.4`～`S2.7` 单线程 GC 与共用降级层 → `v0.2` 第一版 C99 原生后端 → `v0.3`/`v0.4`）的阶段性工程复盘与风险前瞻参考，承接并更新 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md)（2026-11-11）。
+> **文档定位**：面向下一阶段（`P32-1` 落地 → `S2.3 Arena` → `P-26` 字段可见性 → `S2.4`～`S2.7` 单线程 GC 与共用降级层 → `v0.2` 第一版 C99 原生后端 → `v0.3`/`v0.4`）的阶段性工程复盘与风险前瞻参考，承接并更新 [`s2_1_retrospective_and_improvement_draft.md`](./archive/s2_1_retrospective_and_improvement_draft.md)（2026-11-11）。
 > **实测基线**：2026-11-20，主线 `develop` 截至 `16a1dc47`（`P31-2` 与 `D222`/`D224` 已验收合入；并行分支 `P32-1` 第 0 步核对通过 `86089313`）；数据全部来自本仓库源码、提交历史、验收报告与 [R15 延迟台账](../tests/2026-11-06_r15_deferred_issues.md) 实测。
 > **性质说明**：本文件为工程参考文档，**不改变现行语言规范与流程规则**；涉及排期、切片拆分或流程工具落地的建议，均待用户确认后再执行。
 > **修订记录**：2026-11-20 `claude-acceptance` 按台账核对后直接修订（用户同意）：
@@ -72,7 +72,7 @@
 
 ## 3. 近期反复交学费的 5 类核心根因（`S2.2` → `P31-2` → `D222-D224`）
 
-除 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md) 与 [`lessons.md`](../rules/lessons.md) 已总结的早期教训外，以下 **5 类模式在最近一周的高频迭代中仍在重复出现**：
+除 [`s2_1_retrospective_and_improvement_draft.md`](./archive/s2_1_retrospective_and_improvement_draft.md) 与 [`lessons.md`](../rules/lessons.md) 已总结的早期教训外，以下 **5 类模式在最近一周的高频迭代中仍在重复出现**：
 
 | 复发模式 | 近期真实案例 | 根因与教训 |
 | :--- | :--- | :--- |
@@ -92,7 +92,7 @@
 - **风险机理**：`ownership_checker.ts`（3,624 行）和 `gen.ts`（3,972 行）体量已逼近当年 `decl_check.ts` 拆分前的危险区间，而 `S2.3`（品牌、kill 点、KR 守卫）与 `S2.4`～`S2.7`（RC 织入、KA/KB 守卫、影子帧、安全点活跃集）全部集中修改这两个文件；同时 `D209` 和 `D190` 两个平行结构债仍在扩散。若直接往上堆新域逻辑，极易重演“修一处破三处”的上下文过载与补丁堆积。
 - **提前预防**：
   1. 在 `P32-1` 完成后、`S2.3` 开工前，安排一次轻量清障单收掉 **`D209`**（`activeCandidateSets` 并入 `ctx`）。**`D190`**（用户算符挂 `implId` 注解）要改 AST，台账原定“出现选错或需要统一发射时排期”，暂不前置；`S2.3` / `S2.4` 第 0 步若发现要改到同一处，再并入；
-  2. 参照 [`decl_check_split_design.md`](./decl_check_split_design.md) 的零语义漂移范式，不一次性全拆。在 `S2.3` / `S2.4` 的第 0 步按实际触点决定要拆出哪些职责（配 `zero_diff` 校验），先等价拆分、再往新边界里放 Arena 和 GC，避免为拆而拆。
+  2. 参照 [`decl_check_split_design.md`](./archive/decl_check_split_design.md) 的零语义漂移范式，不一次性全拆。在 `S2.3` / `S2.4` 的第 0 步按实际触点决定要拆出哪些职责（配 `zero_diff` 校验），先等价拆分、再往新边界里放 Arena 和 GC，避免为拆而拆。
 
 ### 坑 2：`S2.3 Arena` 品牌（`'a`）的生成性身份与泛型 / `kill` 点交叉爆炸
 - **风险机理**：`BumpArena<'a>` 品牌是 Jenny 第一个**每次求值新鲜铸造的生成性身份**。结合 `D56`/`D189`/`D214`/`D217` 的历史经验，新身份维度必定在四处集中出坑：① 泛型实例化后类型良构复查（开放台账 **`D125`/`D127`/`D128`** 尚未落地，当前只查签名/字段不复查函数体内类型）；② `mut` 传参、分支合流、循环迭代下的 `kill` 点传播；③ `typeid`/`layoutInstKey` 与含品牌类型禁入 `sizeof`/`typeid`（`E0340`）；④ 品牌指针的跨模块别名与配对 `.jni` 比较。

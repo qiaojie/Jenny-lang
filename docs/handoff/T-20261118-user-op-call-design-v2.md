@@ -4,7 +4,7 @@
 - **分支和起点：** `D180-v2`，起点是本文档所在的提交。它从 `develop` = `6ea55e8e` 拉出，已含 `D174` 实现与第 1 轮评审。**`D174` 改了 `decl_check.ts`（`compatCo` 与比较判定 `judge`），本卡引用的行号会漂移，要全部重新核对。**
 - **来由：** 设计卡 v1 由 `claude-acceptance` 起草，第 1 轮评审（`claude-code`，附录 A）结论是需修订：7 项 `M`、12 项 `m`。验收线已在 `develop` 上重跑评审的关键探针（`r01` / `r01m`、`r03`、`r04` / `r04b`、`r05` / `r05b`、`r08`～`r08d`、`r09`），并对照了 IT-4“提供者次序”与 next/01 §1.2 第 3 条、§3.3 第 422 行，评审结论都属实。v2 通过第 2 轮评审（`claude-acceptance`，只评修订处）并经用户确认后，再另派编码，默认仍是 `claude-code`。
 - **必读：**
-  - [设计卡](../plan/user_op_call_unification_design.md) 全文，尤其是**附录 A**；
+  - [设计卡](../plan/archive/user_op_call_unification_design.md) 全文，尤其是**附录 A**；
   - [第 1 轮评审交接单](./T-20261118-user-op-call-design-review.md)、[评审任务日志](../log/tasks/T-20261118-user-op-call-design-review.md)；
   - 探针：[`2026-11-18_user_op_call_design_review_probes/`](../tests/2026-11-18_user_op_call_design_review_probes/)（含 `results_runs.txt`）、[`2026-11-18_user_op_call_design_probes/`](../tests/2026-11-18_user_op_call_design_probes/)；
   - 台账 `D179`～`D181`、`D183`～`D187`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；

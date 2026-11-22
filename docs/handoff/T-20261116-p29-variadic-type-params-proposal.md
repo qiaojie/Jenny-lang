@@ -5,7 +5,7 @@
 - **规范变更级别：** A 级（新语法、新语义），按 [`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步写提案。拍板前不改现行规范、编译器、语料。
 - **结构设计卡：** 不适用（只写提案）
 - **必读：**
-  - 台账 [`D134`](../tests/2026-11-06_r15_deferred_issues.md)；[决策单](../plan/census_rulings_decision_sheet.md)第 3 项（3a～3d 的来龙去脉和用户意见）；
+  - 台账 [`D134`](../tests/2026-11-06_r15_deferred_issues.md)；[决策单](../plan/archive/census_rulings_decision_sheet.md)第 3 项（3a～3d 的来龙去脉和用户意见）；
   - [清点报告](../tests/2026-11-15_spec_pending_markers_census.md) §2.11、[清点验收报告](../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 3 条；
   - core/01 §7（元组）、§1.4 第 81 行（元组逐分量兼容）、§3 默认布局第 214 行；
   - next/00 附录 A：`TypeParams` / `GenericParam` / `TypeParam`、`VariadicParam`、`TypeExpr` 的元组产生式、`PostfixOp`、`LValue`、`Pattern`、A.7 `SpinDecl`；next/00 §2.1 第 209 行（`val` 的不可反驳模式）；

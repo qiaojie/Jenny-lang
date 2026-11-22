@@ -91,7 +91,7 @@ fn mk() -> W { return W { inner: R { p: new heap i64 { 1 } } } }
 
 - §8 第 10 项明确“接受 ∧ illtyped”门禁为 0，所以这是 Blocker。
 - core/01 §1.1 写了“报类型不匹配”，但 next/08 **没有对应诊断码**，属规范缺口。
-- [`compiler_rearchitecture_plan.md`](../plan/compiler_rearchitecture_plan.md) §3 目录规划中的 `sema/typecheck.ts`（双向推导 + 无损拓宽格）不存在；我在总计划的切片、[`spec_gap_ledger.md`](../plan/spec_gap_ledger.md) 与日志中也没有找到负责它的切片。
+- [`compiler_rearchitecture_plan.md`](../plan/archive/compiler_rearchitecture_plan.md) §3 目录规划中的 `sema/typecheck.ts`（双向推导 + 无损拓宽格）不存在；我在总计划的切片、[`spec_gap_ledger.md`](../plan/spec_gap_ledger.md) 与日志中也没有找到负责它的切片。
 - 对阶段 2 的影响是直接的：`E0321_BRAND_MISMATCH`（“赋值 / 实参 / 返回”品牌不等）需要的正是这个比较点。
 
 **准出要求**：按 §5 登记并由用户裁定诊断码与范围，同批落地规范、next/08、检查器与语料；`fuzz.ts` 增加改类型、改实参个数的算子；`jrt` 补上返回值与多余实参的定型缺口。

@@ -3,7 +3,7 @@
 - **来自 / 交给：** claude-acceptance → claude-code（用户 2026-11-18 确认）
 - **分支和起点：** 从 `develop` 拉新分支 `D180-impl`，要求 `develop` 已合入 `D180-review2`（含本单与附录 C，不早于本文档所在提交）。若届时未合入，从 `D180-review2` 拉，并在日志写明起点。
 - **依据：**
-  - [设计卡](../plan/user_op_call_unification_design.md) v2 正文，以及附录 B（v2 修订对照）、附录 C（第 2 轮评审）；
+  - [设计卡](../plan/archive/user_op_call_unification_design.md) v2 正文，以及附录 B（v2 修订对照）、附录 C（第 2 轮评审）；
   - 台账 `D179`、`D180`、`D181`、`D184`、`D185`、`D186`、`D188`（`docs/tests/2026-11-06_r15_deferred_issues.md`）；
   - 探针：[v1](../tests/2026-11-18_user_op_call_design_probes/)、[第 1 轮评审](../tests/2026-11-18_user_op_call_design_review_probes/)、[v2](../tests/2026-11-18_user_op_call_design_v2_probes/)、[第 2 轮评审](../tests/2026-11-18_user_op_call_design_review2_probes/)、[D176 / D177 验收](../tests/2026-11-18_d176_d177_acceptance_probes/)；
   - [实施 SOP](../rules/implementation_sop.md)（附结构设计卡的任务：G4 日志逐号对照防线清单填 `文件:行号`）、[规范变更 SOP](../rules/spec_change_sop.md)（`R6` 的措辞同批切换）。

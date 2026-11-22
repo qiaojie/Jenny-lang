@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收（DropEff 推导器按用户 2026-11-12 裁定拆出，见“没做 / 交接”）
-- **来源：** [交接文档](../../handoff/T-20261111-s2-2-0-p20-spec-landing.md)；[S2.2 计划 v2](../../plan/s2_2_handle_runtime_borrow_plan.md) §3 的 `S2.2-0`；[P-20 v3.1 + 附录 F](../../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)；[终检报告](../../tests/2026-11-11_p20_precheck_report.md) §7
+- **来源：** [交接文档](../../handoff/T-20261111-s2-2-0-p20-spec-landing.md)；[S2.2 计划 v2](../../plan/archive/s2_2_handle_runtime_borrow_plan.md) §3 的 `S2.2-0`；[P-20 v3.1 + 附录 F](../../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)；[终检报告](../../tests/2026-11-11_p20_precheck_report.md) §7
 - **分支和起点：** `S2.2`（worktree `/home/ubuntu/workspace/.worktrees/jenny/S2.2`），起点 `5946d67`。`S2.2` 分支原来停在 `818841d`（= 合入 `S2.1c` 之后的 `develop`，已是新拉的，不是旧 v1 那条）；`S2.1c` 之后又有两个纯文档提交（`e409521`、`5946d67`，含交接文档对 `predicates.ts` 的补充），先 `merge --ff-only S2.1c` 快进到 `5946d67` 再开工。工作区干净。
 - **结构设计卡：** 不适用（交接文档已写明：规范落卷，不改既有身份表示，也不合并平行实现）
 

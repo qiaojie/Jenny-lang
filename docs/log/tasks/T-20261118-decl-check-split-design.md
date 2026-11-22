@@ -7,7 +7,7 @@
 
 ## 做了什么
 
-1. **基准核验与 AST 符号级全量清查（[`docs/plan/decl_check_split_design.md`](../../plan/decl_check_split_design.md) §1、§2）：**
+1. **基准核验与 AST 符号级全量清查（[`docs/plan/archive/decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md) §1、§2）：**
    - 核实 `git diff --stat e97a8c34 HEAD -- compiler` 为空；`decl_check.ts` 共 10,154 行 / 583,585 字节，`checkDeclRules` 占 `:1586`–`:9800`（8,215 行），含 255 个内部 `const`/`function`/`let`（`37 constVal + 148 constFn + 8 letVar + 62 fnDecl`，`letFn = 0`）与 20 段直接执行块。
    - 用 `typescript` `TypeChecker` 编写可独立复现脚本对文件顶层状态对象（3 项）、`checkDeclRules` 形参（6 项）、非函数 `const`（37 项）、`let`（8 项）共 **54 项**做读写与原地变异全量审计，逐项落实去向：29 项共享绑定收进 `DeclCheckCtx` 四分组（`in` 13 / `ledger` 9 / `state` 6 / `cache` 2，共 30 个叶字段，上限 ≤32），13 项提升为带 `Readonly*` 标注的模块顶层常量，9 项收敛为单函数形参或局部变量。
 2. **强连通分量（SCC）分析与模块拓扑分层（设计卡 §3）：**
@@ -31,4 +31,4 @@
 
 - **没做：** 按交接单要求只写设计卡，未改动 `compiler/`、规范、语料或 `docs/tests/patch_census.py`。
 - **顺带发现（供验收线决定是否登记台账）：** ① `decl_check.ts:9421`–`:9431` 的 `StructDecl` 不变式检查切换了 `ctx` 但未同步切换 `activeCandidateSets`（设计卡 §8.1 第 1 条）；② `compiler/tools/state_scan.ts:153,:229` 在原生 Windows Node 下存在正反斜杠路径比较不匹配（设计卡 §8.1 第 2 条）。
-- **下一步：** 交 `claude-acceptance` 对照 `HEAD` 独立评审 [`docs/plan/decl_check_split_design.md`](../../plan/decl_check_split_design.md)，并请用户裁定 §8.2 的 `R1`～`R4` 后再派发编码任务。
+- **下一步：** 交 `claude-acceptance` 对照 `HEAD` 独立评审 [`docs/plan/archive/decl_check_split_design.md`](../../plan/archive/decl_check_split_design.md)，并请用户裁定 §8.2 的 `R1`～`R4` 后再派发编码任务。
