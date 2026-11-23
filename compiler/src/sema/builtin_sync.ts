@@ -679,7 +679,9 @@ export function handleMethodEntries(reg: ParsedBuiltinRegistry): { host: string;
 }
 
 export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
-  const stage1Types = reg.types.filter((t) => t.stage === 1);
+  const stage1Types = reg.types.filter(
+    (t) => t.stage === 1 || (t.kind === "marker_trait" && t.status.replace(/`/g, "").trim() === "现行"),
+  );
   const stage1Errors = reg.errors.filter((e) => e.stage === 1);
 
   const preludeNames: string[] = [];

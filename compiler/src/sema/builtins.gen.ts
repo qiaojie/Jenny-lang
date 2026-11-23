@@ -112,6 +112,18 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
   },
   {
     "names": [
+      "ArenaStorable"
+    ],
+    "status": "`现行`",
+    "stage": 2,
+    "jniFile": "marker.jni",
+    "kind": "marker_trait",
+    "ownership": "—",
+    "layout": "—",
+    "specRef": "`next/04 §6.2`, `next/01 §1.1`, `next/01 §4.1`"
+  },
+  {
+    "names": [
       "TrivialCopy"
     ],
     "status": "`现行`",
@@ -780,7 +792,7 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
   },
   {
     "name": "ArenaError",
-    "status": "`vnext`",
+    "status": "`现行`",
     "stage": 2,
     "jniFile": "domains.jni",
     "variants": [
@@ -9785,9 +9797,9 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 };
 export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","StackAllocBadLength","ArenaSliceBadLength","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","HeapBox"]);
 export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
-export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","TrivialCopy","SharedValue","UniqueMove","Send","Sync"]);
-export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone"]);
+export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync"]);
+export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone"]);
 export const OPAQUE_BUILTIN_STRUCTS: ReadonlySet<string> = new Set(["AnyError","String","Vec","SlotBuf"]);

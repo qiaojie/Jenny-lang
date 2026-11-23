@@ -1,11 +1,11 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
-> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: acc98a5e8d36）。
+> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 21e06ac9ce82）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
 - 产生式总数：**143**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
-- vnext（整个 deferred）产生式：`DelegateClause`、`AnnotatedStmt`、`YieldStmt`、`NewHeadRecovery`
+- vnext（整个 deferred）产生式：`DelegateClause`、`YieldStmt`、`NewHeadRecovery`
 - 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
   - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
   - **门禁**：`syntax/*/index.ts` 的 gate 规则（`feature_gate` 同一数据源，命中报 `E0109`）：🚫 整个产生式门禁（vnext），◐ 部分分支门禁（明细见文末），— 无门禁；
@@ -83,7 +83,7 @@
 | `TypeExpr` | mvp | — | ✅ | — | — | — |
 | `BaseType` | mvp | — | ✅ | — | — | — |
 | `RefCtor` | mvp | ◐ | ✅ | ✅ | ✅ | — |
-| `ArenaArgs` | mvp | — | ✅ | ⬜ | ⬜ | — |
+| `ArenaArgs` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `SharedArgs` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `SharedMode` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `TypePath` | mvp | — | ✅ | ✅ | ✅ | — |
@@ -102,7 +102,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `Block` | mvp | — | ✅ | ✅ | ✅ | — |
 | `Stmt` | mvp | — | ✅ | — | — | — |
-| `AnnotatedStmt` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
+| `AnnotatedStmt` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `ValStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `VarStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `AssignStmt` | mvp | — | ✅ | ✅ | ✅ | — |
@@ -206,7 +206,6 @@
 - `FnHeader`（部分）：`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）；`async fn` 为 vNext deferred（next/02 §1.1）
 - `RefCtor`（部分）：`gc` / `raw` / `arena` / `shared` 存储/引用构造器 deferred（随 next/02–04、06 卷回归）
 - `TypeArg`（部分）：Arena 品牌实参 `'a` deferred（随 next/04 卷回归）
-- `AnnotatedStmt`（整个）：语句级属性标注（如语句级 `@safe`）deferred（随 S2.3 放开）
 - `YieldStmt`（整个）：`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）
 - `NewHead`（部分）：`new` 的 gc / shared / arena 类型头 deferred（随对应 vNext 卷回归）
 - `NewHeadRecovery`（整个）：弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）
@@ -217,7 +216,6 @@
 附录 A 注释标了 deferred 的产生式与门禁规则逐条对照。规范注 deferred 却没有门禁规则的，要么该写法已经放开、注释过时，要么是门禁缺口，需要人工分诊（台账 D161 / D162）。
 
 - `YieldStmt`：规范注释“附录 A 注释：仅 iter fn 体内合法，deferred，§7”；有门禁规则
-- `AnnotatedStmt`：规范注释“附录 A 注释：语句级 @safe 随 S2.3 放开，deferred，P-07 §3.4”；有门禁规则
 - `DelegateClause`：规范注释“附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）”；有门禁规则
 - `NewHeadRecovery`：规范注释“附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）”；有门禁规则
 - `FnHeader`：规范注释“"iter" 前缀 deferred（产生式尾注）”；有门禁规则

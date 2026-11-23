@@ -10,6 +10,7 @@
 | :--- | :---: | :--- | :--- | :--- |
 | `NonView` | `现行` | 阶段 1 (MVP / `P-33`) | 非视图（`¬IsView`）自动标记，容器元素（`Vec`/`SlotBuf`/`SlotPut`）要求它；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
 | `Boxable` | `现行` | 阶段 1 (MVP / `P-33`) | 可直接作引用构造器内层（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`，超特征 `: NonView`）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `core/01 §8`, `next/00 §1.7.1`, `next/01 §1.1` |
+| `ArenaStorable` | `现行` | 阶段 2 (`S2.3-1a` / `P-33 §9`) | 可存入 Arena 的自动标记（超特征 `: TrivialCopy`，经闭包自动蕴含 `TrivialCopy` 与 `NonView`；`P-33 §9`，2026-11-23 拍板，`S2.3-1a` 落地）；编译器自动结构归纳，用户手写 `impl` 报 `E0513_ORPHAN_IMPL`，作 `dyn` 报 `E0343` | `next/04 §6.2`, `next/01 §1.1`, `next/01 §4.1` |
 | `TrivialCopy` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`，`G-32`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
 | `SharedValue` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
 | `UniqueMove` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
@@ -66,6 +67,9 @@ pub trait NonView {}
 
 @builtin(marker_trait, auto_derive = "true")
 pub trait Boxable: NonView {}
+
+@builtin(marker_trait, auto_derive = "true")
+pub trait ArenaStorable: TrivialCopy {}
 
 @builtin(marker_trait, auto_derive = "true")
 pub trait TrivialCopy: NonView {}
