@@ -830,6 +830,12 @@ fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
 5. **D-M1 照原要求修订，可直接对照 next/03 L584 的 KB 消除条件 E-2。** E-2 的原文是：“借用可以不登记 KB，当且仅当其区间内不运行用户代码，且不含任何类型可能等于 O 的类型的 `gc` 对象上的写检查点”。arena 的登记项消除照此写法补上“无写检查点”这一前提。
 6. **D-m1～D-m3 不变。**
 
+### D.5 用户裁定（2026-11-24）
+
+> 用户：“冲突返回错误，交给 agy-design 修订 v3”
+
+即 D.4 第 3 点所提问题的答案：默认轨入口有错误通道，在这些入口检出同对象借用冲突时，返回 `ArenaError.Borrowed`（对照 next/05 的 `HandleError.Borrowed`），不触发故障。`RUNTIME_BORROW_VIOLATION` 只留给没有错误通道的 `@safe` 直访。修订单见 [`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)。
+
 ## 附录 B：拍板结论
 
 （待拍板）
