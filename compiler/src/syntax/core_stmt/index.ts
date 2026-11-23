@@ -45,17 +45,19 @@ export const feature: SyntaxFeature = {
       const attr = p.parseAttribute();
       p.checkAttributes([attr], "Stmt");
       const inner = p.parseStmt();
-      const forbiddenBlockStmt =
-        inner.kind === "WhileStmt" ||
-        inner.kind === "ForStmt" ||
-        inner.kind === "GuardStmt" ||
-        inner.kind === "MaskStmt" ||
-        inner.kind === "UncheckStmt" ||
-        inner.kind === "RcheckStmt" ||
-        inner.kind === "AnnotatedStmt" ||
-        (inner.kind === "ExprStmt" && (inner.expr.kind === "IfExpr" || inner.expr.kind === "MatchExpr"));
-      if (forbiddenBlockStmt) {
-        p.noteAttrError(`属性 \`@${attr.name}\` 只能附着在单条简单语句（val/var/赋值/return/drop/表达式语句）上，不能写在块级控制流语句上（P-07 §3.4.3）。`, attr.span);
+      // 白名单（P-07 §3.4.3 / next/00 附录 A）：只允许 6 类简单语句，其余（含 if/match、while/for/guard、mask/uncheck/rcheck、raise/break/continue/yield、嵌套属性）一律失败关闭报 E0112
+      const allowedInnerStmt =
+        inner.kind === "ValStmt" ||
+        inner.kind === "VarStmt" ||
+        inner.kind === "AssignStmt" ||
+        inner.kind === "ReturnStmt" ||
+        inner.kind === "DropStmt" ||
+        (inner.kind === "ExprStmt" && inner.expr.kind !== "IfExpr" && inner.expr.kind !== "MatchExpr");
+      if (!allowedInnerStmt) {
+        const msg = inner.kind === "AnnotatedStmt"
+          ? `属性 \`@${attr.name}\` 不能连写两个属性在同一条语句上（P-07 §3.4.3）。`
+          : `属性 \`@${attr.name}\` 只能附着在单条简单语句（val/var/赋值/return/drop/非 if/match 表达式语句）上（P-07 §3.4.3）。`;
+        p.noteAttrError(msg, attr.span);
       }
       return { kind: "AnnotatedStmt", attr, stmt: inner, span: mergeSpans(attr.span, inner.span) };
     },

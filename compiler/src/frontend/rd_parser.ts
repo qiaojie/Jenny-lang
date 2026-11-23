@@ -520,8 +520,13 @@ export class Parser {
           break;
         }
         this.pos = save;
-      } else if (stmt.kind === "AnnotatedStmt" && stmt.stmt.kind === "ExprStmt") {
-        // P-07 §3.4.3：块尾表达式不是语句，不能附着属性（报 E0112）
+      } else if (
+        stmt.kind === "AnnotatedStmt" &&
+        stmt.stmt.kind === "ExprStmt" &&
+        stmt.stmt.expr.kind !== "IfExpr" &&
+        stmt.stmt.expr.kind !== "MatchExpr"
+      ) {
+        // P-07 §3.4.3：块尾表达式不是语句，不能附着属性（报 E0112；if/match 已在 core_stmt 报过一次，此处不重复报）
         const save = this.pos;
         let explicitSemi = false;
         while (this.peek().kind === "semi") {
