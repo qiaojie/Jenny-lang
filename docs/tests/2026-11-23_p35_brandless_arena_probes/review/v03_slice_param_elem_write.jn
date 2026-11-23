@@ -1,0 +1,12 @@
+module demo.local
+struct AstNode {
+  kind: i64
+  inferred: i64
+  text: arena str
+  parent: arena(mut) AstNode
+  children: arena(mut) []AstNode
+}
+@safe("x")
+fn f(s: arena(mut) []AstNode) -> void {
+  s[0].inferred = 1
+}

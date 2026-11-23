@@ -1,0 +1,19 @@
+module demo.local
+struct Leaf { kind: i64  text: arena str }
+struct Doc { arena: BumpArena  root: arena Leaf }
+impl Leaf {
+  fn peek(self, f: fn() -> void) -> isize {
+    f()
+    return (*self.text).len()
+  }
+}
+fn make_doc() -> Doc {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena(mut) Leaf = new arena(a) Leaf { kind: 1, text: a.alloc_str("x") }
+  return Doc { arena: own a, root: r }
+}
+@safe("纸面反例：只读方法调用期间宿主被闭包整体重建")
+fn g(mut d: Doc) -> isize {
+  val p: arena Leaf = d.root
+  return p.peek(fn[mut d]() -> void { d = make_doc() })
+}

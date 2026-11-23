@@ -1,0 +1,5 @@
+module demo.local
+fn f() -> void {
+  val c: char = '1x
+  return
+}

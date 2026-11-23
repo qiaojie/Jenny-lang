@@ -1,0 +1,8 @@
+module demo.local
+fn f() -> isize ! ArenaError {
+  var a: BumpArena = BumpArena.new(4096)
+  val q: arena str = a.alloc_str("hello")
+  val t: str = q.get()?
+  drop a
+  return t.len()
+}

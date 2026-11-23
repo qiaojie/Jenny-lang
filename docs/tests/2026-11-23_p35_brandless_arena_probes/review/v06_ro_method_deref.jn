@@ -1,0 +1,7 @@
+module demo.local
+struct Node { kind: i64 }
+impl Node { fn k(self) -> i64 { return self.kind } }
+@safe("x")
+fn f(p: arena Node) -> i64 {
+  return (*p).k()
+}

@@ -1,0 +1,6 @@
+module demo.local
+struct Node { kind: i64 }
+fn need<K: Hash>(k: K) -> u64 { return k.hash() }
+fn f(p: arena Node) -> u64 {
+  return need(p)
+}

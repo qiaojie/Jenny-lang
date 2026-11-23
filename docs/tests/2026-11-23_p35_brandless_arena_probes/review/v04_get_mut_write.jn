@@ -1,0 +1,5 @@
+module demo.local
+struct Node { kind: i64 }
+fn f(p: arena(mut) Node) -> void ! ArenaError {
+  p.get_mut()?.kind = 2
+}

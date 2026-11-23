@@ -1,0 +1,6 @@
+module demo.local
+struct Node { kind: i64 }
+@safe("x")
+fn f(p: arena(mut) Node) -> void {
+  p.kind = 2
+}

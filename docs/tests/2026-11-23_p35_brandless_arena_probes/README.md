@@ -28,6 +28,17 @@ n11_safe_narrowing_forbidden   默认=E0329,E0345,W0307  --allow-vnext=E0329,E03
 n12_local_no_l0_bypass         默认=E0329  --allow-vnext=E0329  run=◇ 不可执行：f：未定义的名字 BumpArena（local.jn:4） ✗ f：unrunnable f：未定义的名字 BumpArena（local.jn:4） run：1
 ```
 
+## 独立评审探针（2026-11-23，`review/`）
+
+P-35 `v1` 独立评审（提案附录 A）自写的 14 个探针，用 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs` 复跑（`--allow-vnext`，基线 `develop` = `c20c9d41`）：
+
+- `v01`～`v03c`：`p03` 的 `E0106` 来自 arena 切片下标路径中间段推不出类型（失败关闭），与 `val` / `var` 无关（附录 A-M5）；
+- `v05`、`v06`：`p.k()` 与 `(*p).k()` 现均报 `E0329`，与 next/04 §4.2 的 `E0216` 口径不一致（A-M1）；`cx01` 为只读方法调用期间宿主被闭包重建的纸面反例；
+- `v07`：词法层未闭合字符字面量报 `E0105`，删去 `Brand` 后 `'a` 走同一路径（A-m3）；
+- `v08`、`v09`：arena 指针作 `Hash` 约束实参报 `E0515`（A-M4）；
+- `v10`：现行检查器已做局部域产物溯源，`drop a` 时派生视图存活报 `E0202`（A-M2）；
+- `v11`：带品牌只读形参切片元素写报“不能给只读绑定赋值”（A-M5 附带发现）。
+
 ## 读法
 
 - `p01`、`p07`：无品牌 `get()?` / `get_opt()` 在 `S2.3-1a` 后已经零诊断通过。

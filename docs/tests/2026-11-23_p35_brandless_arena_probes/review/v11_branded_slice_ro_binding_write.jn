@@ -1,0 +1,5 @@
+module demo.local
+struct P { x: i64 }
+fn g(a: BumpArena<'a>, s: arena(mut, 'a) []P) -> void {
+  s[0].x = 1
+}
