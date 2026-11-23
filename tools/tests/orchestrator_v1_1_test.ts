@@ -26,7 +26,7 @@ import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderTimeoutWarningCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
-import { CLAUDE_READONLY_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
   applyTelemetryDelta, createContext, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
@@ -1344,6 +1344,131 @@ function case14(): void {
     allOut);
 }
 
+// ---------------------------------------------------------------------------
+// 15. 工作分支 --no-track + 脏上游自清理 + plan.md 同步归属迁出方 + 第 0 步核对只读工具集
+// ---------------------------------------------------------------------------
+
+async function case15(): Promise<void> {
+  console.log("\n[15] 工作分支 --no-track、plan.md 同步提交归属迁出方与第 0 步核对只读工具边界");
+  const repo = join(tmp, "c15_repo");
+  const bare = join(tmp, "c15_bare.git");
+  const wtsRoot = join(tmp, "c15_wts");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, ".gitignore", ".orchestrator/\n");
+  put(repo, "docs/handoff/T-20261123-fix3.md", "# T-20261123-fix3：三项修复验证\n");
+  put(repo, "docs/orchestrator/batches/B-20261123-fix3/batch.json", JSON.stringify({
+    batch_id: "B-20261123-fix3", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261123-fix3", title: "三项修复验证", handoff_path: "docs/handoff/T-20261123-fix3.md", step0_required: true, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261123-fix3/plan.md", [
+    "# 批次 B-20261123-fix3", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261123-fix3 | 三项修复验证 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  // 15a. LocalRunner.prepareWorkspace 使用 --no-track（不跟踪 origin/develop），且复用分支时自动清理被污染的 origin/develop 上游
+  const localRunner = new LocalRunner({ repoRoot: repo, worktreesRoot: wtsRoot });
+  const wsTrack = await localRunner.prepareWorkspace("T-20261123-notrack", "origin/develop");
+  const up1 = spawnSync("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "orch/T-20261123-notrack@{u}"], { cwd: repo, encoding: "utf8" });
+  expect("prepareWorkspace 建分支使用 --no-track，不设置指向 origin/develop 的上游",
+    up1.status !== 0,
+    "upstream=" + (up1.stdout ?? "").trim());
+
+  // 人为污染上游为 origin/develop，再 resume 应自动 --unset-upstream
+  G(repo, ["branch", "--set-upstream-to=origin/develop", "orch/T-20261123-notrack"]);
+  await localRunner.prepareWorkspace("T-20261123-notrack", "origin/develop", { resume: true });
+  const up2 = spawnSync("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "orch/T-20261123-notrack@{u}"], { cwd: repo, encoding: "utf8" });
+  expect("prepareWorkspace 复用旧分支时自动清除指向 origin/develop 的误设上游",
+    up2.status !== 0,
+    "upstream=" + (up2.stdout ?? "").trim());
+  await localRunner.cleanupWorkspace(wsTrack.worktreePath, wsTrack.branch);
+
+  // 15b. 第 0 步完整流转：STEP0_IMPL → STEP0_REVIEW → STEP0_IMPL → STEP0_REVIEW → IMPLEMENTING（拦截在 IMPLEMENTING）
+  // 校验每次 syncAndCommit 的提交作者归属迁出方 + doStep0Review 工具边界与提示词
+  const captured: { stage: string; allowedTools?: string; prompt: string }[] = [];
+  let step0ImplRound = 0;
+  let step0ReviewRound = 0;
+  let wtPath = "";
+  const mockRunner = {
+    name: "mock-c15",
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await localRunner.prepareWorkspace(taskId, baseRef, opts);
+      wtPath = r.worktreePath;
+      return r;
+    },
+    async runCommand() { return { code: 0, stdout: "", stderr: "" }; },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      captured.push({ stage, allowedTools: opts.allowedTools, prompt: opts.prompt });
+      if (stage === "STEP0_IMPL") {
+        step0ImplRound++;
+        put(wtPath, "docs/log/tasks/T-20261123-fix3.md", "# log r" + step0ImplRound + "\n");
+        const sha = commitIn(wtPath, "agy-code", "T-20261123-fix3", "docs(tasks): 设计卡第 " + step0ImplRound + " 轮");
+        return { code: 0, sessionId: "s-impl", rawLogPath: "impl.log", receipt: { verdict: "PASS", commit: sha, summary: "设计卡完成", human_note: "已完成第 " + step0ImplRound + " 轮设计卡。", unexpected_notes: [] } };
+      }
+      if (stage === "STEP0_REVIEW") {
+        step0ReviewRound++;
+        if (step0ReviewRound === 1) {
+          return { code: 0, sessionId: "s-rev1", rawLogPath: "rev1.log", receipt: { verdict: "REWORK", commit: null, summary: "请补全一处触点", human_note: "缺少 1 处触点，退回修订。", unexpected_notes: [] } };
+        }
+        return { code: 0, sessionId: "s-rev2", rawLogPath: "rev2.log", receipt: { verdict: "PASS", commit: null, summary: "第 0 步核对通过", human_note: "全部触点一致，准予进入实施。", unexpected_notes: [] } };
+      }
+      return {
+        code: 0, sessionId: "s-impl", rawLogPath: "impl_stop.log",
+        receipt: {
+          verdict: "NEED_HUMAN", commit: null, summary: "演示暂停", human_note: "到达 IMPLEMENTING 即可停止。", unexpected_notes: [],
+          human_gate: { gate_type: "SPEC_RULING", background: "bg", evidence: "ev", options: [{ key: "A", label: "A", pros_cons: "ok" }] },
+        },
+      };
+    },
+    async exportArchive(wt: string, sha: string) { return localRunner.exportArchive(wt, sha); },
+    async pushWorkBranch() {},
+    async cleanupWorkspace() {},
+  };
+
+  const ctx = createContext({ root: repo, batchId: "B-20261123-fix3", runner: mockRunner, notifier: new MemoryNotifier(), worktreesRoot: wtsRoot, opts: { skipFetch: true } });
+  await runBatch(ctx);
+
+  const logs = G(wtPath, ["log", "--format=%s ||| %(trailers:key=Agent,valueonly,separator=,)"]).trim().split("\n");
+  const hasLine = (sub: string, agent: string): boolean => logs.some((l) => l.includes(sub) && l.startsWith("[" + agent + "] ") && l.endsWith("||| " + agent));
+  expect("STEP0_IMPL → STEP0_REVIEW 的 plan.md 同步提交归属 agy-code（不反写成 claude-acceptance）",
+    hasLine("同步 plan.md（STEP0_IMPL → STEP0_REVIEW）", "agy-code"),
+    logs.join("\n"));
+  expect("STEP0_REVIEW → STEP0_IMPL 的 plan.md 同步提交归属 claude-acceptance（不反写成 agy-code）",
+    hasLine("同步 plan.md（STEP0_REVIEW → STEP0_IMPL）", "claude-acceptance"),
+    logs.join("\n"));
+  expect("STEP0_REVIEW → IMPLEMENTING 的 plan.md 同步提交归属 claude-acceptance（不反写成 agy-code）",
+    hasLine("同步 plan.md（STEP0_REVIEW → IMPLEMENTING）", "claude-acceptance"),
+    logs.join("\n"));
+
+  const revCalls = captured.filter((c) => c.stage === "STEP0_REVIEW");
+  expect("STEP0_REVIEW 传入只读 CLAUDE_STEP0_REVIEW_TOOLS（无 Write/Edit）且提示词明确禁止写文件并引导 Read/Glob/Grep",
+    revCalls.length === 2 &&
+    revCalls.every((c) => c.allowedTools === CLAUDE_STEP0_REVIEW_TOOLS) &&
+    !CLAUDE_STEP0_REVIEW_TOOLS.includes("Write") && !CLAUDE_STEP0_REVIEW_TOOLS.includes("Edit") &&
+    revCalls[0]!.prompt.includes("不要写任何文件") &&
+    revCalls[0]!.prompt.includes("Read / Glob / Grep") &&
+    !revCalls[0]!.prompt.includes("验收报告写到 docs/tests/"),
+    JSON.stringify({ tools: revCalls.map((c) => c.allowedTools), snippet: revCalls[0]?.prompt.slice(0, 600) }));
+
+  expect("正式验收 CLAUDE_ALLOWED_TOOLS 覆盖 docs/tests/**、docs/ledger/** 与 docs/design/specs/proposal/**",
+    CLAUDE_ALLOWED_TOOLS.includes("Write(docs/tests/**)") &&
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(docs/ledger/**)") &&
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(docs/design/specs/proposal/**)"),
+    CLAUDE_ALLOWED_TOOLS);
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -1360,6 +1485,7 @@ async function main(): Promise<void> {
   case12();
   case13();
   case14();
+  await case15();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

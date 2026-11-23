@@ -22,7 +22,7 @@ import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeG
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
-import { CLAUDE_READONLY_TOOLS } from "./runner_local.ts";
+import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
 import {
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
@@ -147,11 +147,11 @@ function commitPaths(ctx: OrchContext, t: TaskRunState, agentId: string, subject
   return sha;
 }
 
-/** 同步 plan.md 与当前任务的外挂详情，并随工作分支提交 */
-function syncAndCommit(ctx: OrchContext, t: TaskRunState, why: string, extraPaths: readonly string[] = []): void {
+/** 同步 plan.md 与当前任务的外挂详情，并随工作分支提交（actorId 归属触发本次同步的阶段执行方，默认由调用方传入迁出态 from 的 Agent） */
+function syncAndCommit(ctx: OrchContext, t: TaskRunState, why: string, extraPaths: readonly string[] = [], actorId?: string): void {
   if (t.worktreePath === null || !existsSync(t.worktreePath)) return;
   const changed = syncPlan({ root: t.worktreePath, spec: ctx.spec, state: ctx.state, baseRef: ctx.baseRef, current: t.id });
-  commitPaths(ctx, t, agentFor(ctx, t.id, t.state), "docs(orchestrator): 同步 plan.md（" + why + "）", [...changed, ...extraPaths]);
+  commitPaths(ctx, t, actorId ?? agentFor(ctx, t.id, t.state), "docs(orchestrator): 同步 plan.md（" + why + "）", [...changed, ...extraPaths]);
 }
 
 function addStepLog(t: TaskRunState, entry: StepLogEntry): void {
@@ -235,14 +235,15 @@ export function applyTelemetryDelta(
   };
 }
 
-function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: string, extraPaths: readonly string[] = []): void {
+function transition(ctx: OrchContext, t: TaskRunState, to: TaskState, note: string, extraPaths: readonly string[] = [], actorId?: string): void {
   const from = t.state;
   t.state = to;
   t.history.push({ at: iso(ctx), from, to, note });
   ctx.opts.onStageChange?.(t.id, to);
   save(ctx, t);
   log(ctx, t.id + "：" + from + " → " + to + "（" + note + "）");
-  syncAndCommit(ctx, t, from + " → " + to, extraPaths);
+  // 提交归属迁出态 `from` 的执行方（刚完成工作并触发本次迁移的 Agent），避免 STEP0_IMPL→STEP0_REVIEW / STEP0_REVIEW→IMPLEMENTING 等跨角色切换时 Agent 身份颠倒
+  syncAndCommit(ctx, t, from + " → " + to, extraPaths, actorId ?? agentFor(ctx, t.id, from));
   save(ctx, t);
   ctx.transitions++;
   if (ctx.opts.maxTransitions !== undefined && ctx.transitions >= ctx.opts.maxTransitions) throw new StopSignal();
@@ -844,6 +845,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
     call = await callAgent(ctx, t, {
       cli: d.accept_cli, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }),
       timeoutSec: d.accept_timeout_sec, field: "reviewSessionId", resume: "STEP0_REVIEW",
+      allowedTools: CLAUDE_STEP0_REVIEW_TOOLS,
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
       ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
     });
@@ -1391,7 +1393,7 @@ export async function abortTask(ctx: OrchContext, taskId: string, reason: string
   t.state = "ABORTED";
   t.block = null;
   save(ctx, t);
-  syncAndCommit(ctx, t, "终止：" + reason);
+  syncAndCommit(ctx, t, "终止：" + reason, [], "human");
   if (ctx.spec.auto_push_work_branch && t.worktreePath !== null) {
     await tryPush(ctx, t);
   }

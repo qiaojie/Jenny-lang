@@ -47,11 +47,18 @@ const COMMON_RULES = [
   "  在任务日志（验收线写在验收报告，只读核对写在回执里即可）单列“## 流程摩擦”一节逐条写，没有就写“无”；同时填入回执 process_friction。最后做成了也要报，拿不准算不算也报。",
 ].join("\n");
 
-/** 验收线的工作目录是 git archive 导出副本，没有 .git：COMMON_RULES 里“只在本单分支上提交”对它不适用，要明说，免得它反复调 git commit 碰壁 */
-const NO_GIT_NOTE = [
+/** 第 0 步核对（只读导出副本，不回写任何文件）：避免误导验收线尝试 Write 报告文件触发权限拒绝（P03/P09） */
+const NO_GIT_STEP0_REVIEW_NOTE = [
+  "导出副本说明（只读核对）：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
+  "本阶段为只读核对，不要写任何文件（不要用 Write / Edit 创建或修改验收报告、交接单或任何文档——导出副本在结束后直接销毁，不会回写）；核对结论、补充点（step0_notes）、返工条目（rework_items）与流程摩擦（process_friction）全部写在最终 JSON 回执里即可。",
+  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；需要批量跑探针或执行脚本时，用 node 脚本（单条命令 Bash(node *)）在临时目录里操作，不要用 shell 的 for 循环、mkdir、cp 或 python3，也不要改 compiler/ 下的原文件。",
+].join("\n");
+
+/** 正式验收（导出副本，编排器按白名单回写验收产物） */
+const NO_GIT_ACCEPT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
   "写好文件（验收报告、探针、交接单结论、台账追加、提案状态行）后直接输出 JSON 回执，由编排器把 docs/tests/、docs/ledger/、提案状态行与本单交接单的改动回写到工作分支并提交。",
-  "做撤回变异或跑探针需要临时副本、临时目录时，用 node 脚本（Bash(node *)）在临时目录里操作；本环境没有放行 mkdir / cp / python3 等 shell 命令，也不要改 compiler/ 下的原文件。",
+  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；做撤回变异、批量跑探针或操作临时目录时，用 node 脚本（单条命令 Bash(node *)）在临时目录里操作；本环境没有放行 shell for 循环、mkdir / cp / python3 等 shell 命令，也不要改 compiler/ 下的原文件。",
 ].join("\n");
 
 const head = (c: PromptCtx, role: string): string =>
@@ -90,7 +97,7 @@ export function promptStep0Impl(c: PromptCtx): string {
 export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): string {
   return [
     head(c, "验收线，第 0 步核对"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。", NO_GIT_NOTE,
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。", NO_GIT_STEP0_REVIEW_NOTE,
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
@@ -119,7 +126,7 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; facts: str
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   return [
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", NO_GIT_NOTE,
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", NO_GIT_ACCEPT_NOTE,
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
     "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（只许在状态列末尾追加、或新增条目行，不得改写或删除既有内容，否则该台账的改动整份不回写）；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态列末尾追加“ → **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”）；结论为退回返工或不通过时不追加；",

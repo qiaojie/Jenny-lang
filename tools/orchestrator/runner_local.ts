@@ -20,8 +20,10 @@ import {
 } from "./types.ts";
 
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
-/** 验收线工具层防误操作白名单（不是安全边界，见设计 §4.3） */
-export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Write(docs/tests/*),Edit(docs/handoff/*),Edit(docs/tests/*)";
+/** 正式验收阶段工具层防误操作白名单（不是安全边界，见设计 §4.3；与 syncBackAcceptance 白名单对齐） */
+export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Write(docs/tests/**),Edit(docs/tests/**),Edit(docs/handoff/**),Edit(docs/ledger/**),Edit(docs/design/specs/proposal/**)";
+/** 第 0 步核对专用：导出副本只读核对 + 允许用 node/git 跑只读检查，禁止 Write/Edit */
+export const CLAUDE_STEP0_REVIEW_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *)";
 /** 开工预检智能体检专用：严格只读（禁止任何文件写操作与 git 写操作） */
 export const CLAUDE_READONLY_TOOLS = "Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)";
 
@@ -346,8 +348,15 @@ export class LocalRunner implements WorkerRunner {
       if (r.code !== 0) throw new Error("git worktree add 失败：" + redact(r.err));
       reused = true;
     } else {
-      const r = git(root, ["worktree", "add", "-b", branch, wt, baseRef]);
+      // --no-track：严禁把 orch/<TaskID> 的 upstream 绑到 origin/develop，防止 IDE / 手动 git push 误推到 develop
+      const r = git(root, ["worktree", "add", "--no-track", "-b", branch, wt, baseRef]);
       if (r.code !== 0) throw new Error("git worktree add 失败：" + redact(r.err));
+    }
+    // 防御性清理：若既有工作分支此前错误追踪了基准分支（非 origin/orch/<id>），自动解绑 upstream
+    const up = git(wt, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", branch + "@{u}"]);
+    const ownRemote = this.remote + "/" + branch;
+    if (up.code === 0 && up.out.trim() !== "" && up.out.trim() !== ownRemote) {
+      git(wt, ["branch", "--unset-upstream", branch]);
     }
     this.linkNodeModules(wt, true);
     writeLock(root, taskId, { pid: process.pid, ts: new Date().toISOString(), batch: batchId, branch });

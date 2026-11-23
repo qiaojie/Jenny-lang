@@ -525,7 +525,7 @@ async function case4(): Promise<void> {
   expect("agy：信封 structured_output 解析为回执，取到 conversation / session id", a1.receipt?.verdict === "PASS" && a1.sessionId === "conv-42" && a1.code === 0, JSON.stringify(a1));
   const c1 = await mkRunner("result").runAgent({ ...base, cli: "claude", sessionId: "s-8" });
   const args2 = readFileSync(argsFile, "utf8").split("\n");
-  expect("claude：--json-schema 内联、--allowedTools 白名单（含 Write(docs/tests/*)）、--permission-mode dontAsk、--resume 参数齐全", args2.includes("--json-schema") && (args2[args2.indexOf("--allowedTools") + 1] ?? "").includes("Write(docs/tests/*)") && args2[args2.indexOf("--permission-mode") + 1] === "dontAsk" && args2[args2.indexOf("--resume") + 1] === "s-8", args2.join(" | ").slice(0, 400));
+  expect("claude：--json-schema 内联、--allowedTools 白名单（含 Write(docs/tests/**)）、--permission-mode dontAsk、--resume 参数齐全", args2.includes("--json-schema") && (args2[args2.indexOf("--allowedTools") + 1] ?? "").includes("Write(docs/tests/**)") && args2[args2.indexOf("--permission-mode") + 1] === "dontAsk" && args2[args2.indexOf("--resume") + 1] === "s-8", args2.join(" | ").slice(0, 400));
   expect("claude：信封 result（JSON 字符串）解析为回执，取到 session_id", c1.receipt?.verdict === "PASS" && c1.sessionId === "s-9", JSON.stringify(c1));
   const t0 = Date.now();
   const to = await mkRunner("sleep").runAgent({ ...base, cli: "agy", timeoutSec: 1, sessionId: "keep-me" });
