@@ -1231,6 +1231,119 @@ function case13(): void {
   expect("回执 schema 声明了 process_friction", JSON.stringify(AGENT_RECEIPT_SCHEMA).includes("process_friction"), "");
 }
 
+// ---------------------------------------------------------------------------
+// 14. 跨机无 .orchestrator/state 缓存时，无参数 status 按 Git 与 plan.md 只读重建
+// ---------------------------------------------------------------------------
+
+function case14(): void {
+  console.log("\n[14] 跨机无 .orchestrator 缓存时，无参数 status 按 Git / plan.md / 远端 orch/* 只读重建");
+  const repo = join(tmp, "c14_repo");
+  const bare = join(tmp, "c14_origin.git");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+
+  const mkBatchJson = (bid: string, tid: string, step0 = false): string => JSON.stringify({
+    batch_id: bid, base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: tid, title: "标题 " + tid, handoff_path: "docs/handoff/" + tid + ".md", step0_required: step0, depends_on: [] }],
+  }, null, 2);
+  const mkPlan = (bid: string, tid: string, exec: string): string => [
+    "# 批次 " + bid, "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| " + tid + " | 目标 | " + exec + " | 状态 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n");
+
+  const batches: [string, string, boolean][] = [
+    ["B-20261123-merged", "T-20261123-merged", false],
+    ["B-20261123-aborted", "T-20261123-aborted", false],
+    ["B-20261123-blocked", "T-20261123-blocked", false],
+    ["B-20261123-step0", "T-20261123-step0", true],
+    ["B-20261123-pending", "T-20261123-pending", false],
+  ];
+  for (const [bid, tid, s0] of batches) {
+    put(repo, "docs/handoff/" + tid + ".md", "# " + tid + "：任务\n");
+    put(repo, "docs/orchestrator/batches/" + bid + "/batch.json", mkBatchJson(bid, tid, s0));
+    put(repo, "docs/orchestrator/batches/" + bid + "/plan.md", mkPlan(bid, tid, "待开工"));
+  }
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  // 1) 已合入的批次：建工作分支提交并合回 develop + push
+  G(repo, ["checkout", "-q", "-b", "orch/T-20261123-merged", "origin/develop"]);
+  put(repo, "compiler/src/m.ts", "export const m = 1;\n");
+  commitIn(repo, "agy-code", "T-20261123-merged", "feat: merged");
+  G(repo, ["push", "-q", "origin", "orch/T-20261123-merged"]);
+  G(repo, ["checkout", "-q", "develop"]);
+  G(repo, ["merge", "-q", "--no-ff", "orch/T-20261123-merged", "-m", "Merge merged"]);
+  G(repo, ["push", "-q", "origin", "develop"]);
+  G(repo, ["branch", "-D", "orch/T-20261123-merged"]);
+
+  // 2) 已终止的批次：远端 orch 分支 runs/*.md 记录 ABORTED
+  G(repo, ["checkout", "-q", "-b", "orch/T-20261123-aborted", "origin/develop"]);
+  put(repo, "docs/orchestrator/batches/B-20261123-aborted/runs/T-20261123-aborted.md", "# T-20261123-aborted\n\n- 当前阶段：ABORTED（已终止）；返工 0 次；预检重试 0 次；第 0 步退回 0 次\n");
+  commitIn(repo, "agy-code", "T-20261123-aborted", "docs(orchestrator): 同步 plan.md（终止）");
+  G(repo, ["push", "-q", "origin", "orch/T-20261123-aborted"]);
+  G(repo, ["checkout", "-q", "develop"]);
+  G(repo, ["branch", "-D", "orch/T-20261123-aborted"]);
+
+  // 3) 远端挂起 BLOCKED_HUMAN 的批次（且本地分支落后于远端，验证选较新远端分支）
+  G(repo, ["checkout", "-q", "-b", "orch/T-20261123-blocked", "origin/develop"]);
+  put(repo, "compiler/src/b.ts", "export const b = 1;\n");
+  commitIn(repo, "agy-code", "T-20261123-blocked", "feat: wip");
+  const oldLocalSha = G(repo, ["rev-parse", "HEAD"]).trim();
+  put(repo, "docs/orchestrator/batches/B-20261123-blocked/runs/T-20261123-blocked.md", "# T-20261123-blocked\n\n- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 2 次；第 0 步退回 0 次\n");
+  put(repo, "docs/orchestrator/batches/B-20261123-blocked/decisions/T-20261123-blocked_Q1.md", "# T-20261123-blocked 决策单：规范裁定 · 需拍板边界行为\n");
+  commitIn(repo, "agy-code", "T-20261123-blocked", "docs(orchestrator): 同步 plan.md（IMPLEMENTING → BLOCKED_HUMAN）");
+  G(repo, ["push", "-q", "origin", "orch/T-20261123-blocked"]);
+  // 把本地分支回退到旧提交，模拟切回旧机器只 git fetch 过
+  G(repo, ["reset", "-q", "--hard", oldLocalSha]);
+  G(repo, ["checkout", "-q", "develop"]);
+
+  // 4) 第 0 步设计卡刚提交、尚未核对的远端分支 → 重建为 STEP0_REVIEW
+  G(repo, ["checkout", "-q", "-b", "orch/T-20261123-step0", "origin/develop"]);
+  put(repo, "docs/orchestrator/batches/B-20261123-step0/runs/T-20261123-step0.md", "# T-20261123-step0\n\n- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次\n");
+  commitIn(repo, "agy-code", "T-20261123-step0", "docs(orchestrator): 同步 plan.md（PREPARE → STEP0_IMPL）");
+  put(repo, "docs/log/tasks/T-20261123-step0.md", "# log\n\n```json impact-predict\n{}\n```\n");
+  commitIn(repo, "agy-code", "T-20261123-step0", "docs(tasks): 第 0 步设计卡与预测");
+  G(repo, ["push", "-q", "origin", "orch/T-20261123-step0"]);
+  G(repo, ["checkout", "-q", "develop"]);
+  G(repo, ["branch", "-D", "orch/T-20261123-step0"]);
+
+  // 确保 .orchestrator 不存在（纯新机器）
+  rmSync(join(repo, ".orchestrator"), { recursive: true, force: true });
+
+  const activeOut = formatGlobalStatus({ root: repo, all: false, worktreesRoot: join(tmp, "c14_wt") });
+  expect("无缓存时自动隐藏已合入（MERGED）与已终止（ABORTED）批次",
+    !activeOut.includes("B-20261123-merged") && !activeOut.includes("B-20261123-aborted") && activeOut.includes("已隐藏 2 个已结束的历史批次"),
+    activeOut);
+  expect("无缓存时从较新远端分支恢复 BLOCKED_HUMAN、返工计数与决策单路径高亮",
+    activeOut.includes("T-20261123-blocked  BLOCKED_HUMAN") &&
+    activeOut.includes("返工 1  预检重试 2") &&
+    activeOut.includes("T-20261123-blocked_Q1.md") &&
+    activeOut.includes("规范裁定 · 需拍板边界行为"),
+    activeOut);
+  expect("无缓存时第 0 步已写设计卡未核对重建为 STEP0_REVIEW（不误判为 PENDING 或跳过核对）",
+    activeOut.includes("T-20261123-step0  STEP0_REVIEW"),
+    activeOut);
+  expect("真正未开工的批次保持 PENDING，且只读重建不往磁盘写 .orchestrator/state",
+    activeOut.includes("T-20261123-pending  PENDING") &&
+    activeOut.includes("由 Git/plan.md 重建") &&
+    !existsSync(join(repo, ".orchestrator/state")),
+    activeOut);
+
+  const allOut = formatGlobalStatus({ root: repo, all: true, worktreesRoot: join(tmp, "c14_wt") });
+  expect("--all 下展示重建出的 MERGED 与 ABORTED 历史批次",
+    allOut.includes("T-20261123-merged  MERGED") && allOut.includes("T-20261123-aborted  ABORTED"),
+    allOut);
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -1246,6 +1359,7 @@ async function main(): Promise<void> {
   await case11();
   case12();
   case13();
+  case14();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -12,7 +12,7 @@ import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
-  type BatchSpec, type BatchState, type TaskRunState, type TaskState, type TimeoutControlAction,
+  type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
 export const FUZZ_SEEDS_REL = "docs/tests/fuzz_seeds.json";
@@ -276,13 +276,36 @@ export function workBranchRefs(root: string, taskId: string): { local: string | 
   return { local: branchTip(root, "refs/heads/orch/" + taskId), remote: branchTip(root, "refs/remotes/origin/orch/" + taskId) };
 }
 
+/** 基准 ref 防御性解析：优先使用 baseRef；若 origin/<b > 在本地不存在而本地 <b> 存在则回退到本地 <b> */
+export function resolveBaseRef(root: string, baseRef: string): string {
+  if (branchTip(root, baseRef) !== null) return baseRef;
+  if (baseRef.startsWith("origin/")) {
+    const local = baseRef.slice("origin/".length);
+    if (branchTip(root, local) !== null) return local;
+  }
+  return baseRef;
+}
+
+/** 本地与远端 orch/<id> 分支均存在时，若远端严格领先（local 是 remote 祖先）则取远端，否则取本地 */
+export function newestWorkBranchRef(root: string, taskId: string): { ref: string; sha: string } | null {
+  const refs = workBranchRefs(root, taskId);
+  if (refs.local === null && refs.remote === null) return null;
+  if (refs.local === null) return { ref: "refs/remotes/origin/orch/" + taskId, sha: refs.remote! };
+  if (refs.remote === null) return { ref: "refs/heads/orch/" + taskId, sha: refs.local };
+  if (refs.local !== refs.remote && git(root, ["merge-base", "--is-ancestor", refs.local, refs.remote]).code === 0) {
+    return { ref: "refs/remotes/origin/orch/" + taskId, sha: refs.remote };
+  }
+  return { ref: "refs/heads/orch/" + taskId, sha: refs.local };
+}
+
 /** 任务是否已合入 baseRef：分支还在 → 看分支尖是否是 baseRef 的祖先；分支已清理 → 看 baseRef 上有没有带 Task: 尾标且含非规划脚手架文件的提交 */
 export function isMergedIntoBase(root: string, taskId: string, baseRef: string, handoffRel: string): boolean {
+  const effBase = resolveBaseRef(root, baseRef);
   const { local, remote } = workBranchRefs(root, taskId);
   const tips = [local, remote].filter((x): x is string => x !== null);
-  if (tips.length > 0) return tips.every((t) => git(root, ["merge-base", "--is-ancestor", t, baseRef]).code === 0);
-  if (branchTip(root, baseRef) === null) return false;
-  const shas = git(root, ["log", baseRef, "--format=%H", "-n", "30", "--grep=^Task: " + taskId + "$"]).out.split("\n").filter((s) => s.trim() !== "");
+  if (tips.length > 0) return tips.every((t) => git(root, ["merge-base", "--is-ancestor", t, effBase]).code === 0);
+  if (branchTip(root, effBase) === null) return false;
+  const shas = git(root, ["log", effBase, "--format=%H", "-n", "30", "--grep=^Task: " + taskId + "$"]).out.split("\n").filter((s) => s.trim() !== "");
   for (const sha of shas) {
     const files = git(root, ["show", "--name-only", "--format=", "--no-renames", sha]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
     if (isImplCommit(root, sha, files, taskId, handoffRel)) return true;
@@ -322,52 +345,166 @@ export function detectPrestartAnomalies(
   return anomalies;
 }
 
-/** 状态缓存缺失时，优先按 baseRef/plan.md 的“执行状态”字段与现有工作分支，再结合 git 与交接单重建基础状态 */
+const VALID_STATES: ReadonlySet<string> = new Set<TaskState>([
+  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING",
+  "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE", "MERGED", "BLOCKED_HUMAN", "ABORTED",
+]);
+
+const GATE_LABEL_TO_TYPE: Readonly<Record<string, GateType>> = {
+  "规范裁定": "SPEC_RULING",
+  "范围变更": "SCOPE_CHANGE",
+  "预测外影响": "UNEXPECTED_IMPACT",
+  "返工上限": "REWORK_LIMIT",
+  "健全性红线": "SOUNDNESS_REDLINE",
+  "合入确认": "MERGE_APPROVAL",
+  "运行异常": "RUNTIME_ERROR",
+};
+
+interface RunSummaryMeta {
+  readonly state: TaskState;
+  readonly reworkCount: number;
+  readonly preflightRetries: number;
+  readonly step0Fixes: number;
+}
+
+/** 解析工作分支 runs/<TaskID>.md 的头部当前阶段与计数（plan_sync.ts 写出） */
+function parseRunSummary(text: string): RunSummaryMeta | null {
+  const m = /^- 当前阶段：([A-Z0-9_]+)（[^）]*）(?:；返工\s+(\d+)\s+次)?(?:；预检重试\s+(\d+)\s+次)?(?:；第 0 步退回\s+(\d+)\s+次)?/m.exec(text);
+  if (m === null || !VALID_STATES.has(m[1]!)) return null;
+  return {
+    state: m[1]! as TaskState,
+    reworkCount: m[2] === undefined ? 0 : Number(m[2]),
+    preflightRetries: m[3] === undefined ? 0 : Number(m[3]),
+    step0Fixes: m[4] === undefined ? 0 : Number(m[4]),
+  };
+}
+
+/** 从工作分支 decisions/ 目录恢复最新的待决策单摘要，供跨机 status 高亮展示 */
+function recoverBlockFromBranch(root: string, tipRef: string, batchId: string, taskId: string): TaskRunState["block"] {
+  const decDir = batchDirRel(batchId) + "/decisions";
+  const ls = git(root, ["ls-tree", "--name-only", tipRef, decDir + "/"]);
+  if (ls.code !== 0) return null;
+  const re = new RegExp("/" + taskId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "_Q(\\d+)\\.md$");
+  let best: { q: number; path: string } | null = null;
+  for (const line of ls.out.split("\n")) {
+    const p = line.trim();
+    const m = re.exec(p);
+    if (m !== null) {
+      const q = Number(m[1]);
+      if (best === null || q > best.q) best = { q, path: p };
+    }
+  }
+  if (best === null) return null;
+  const doc = git(root, ["show", tipRef + ":" + best.path]).out;
+  const h1 = /^#\s+.*?(?:决策单|熔断)：\s*(.+)$/m.exec(doc);
+  let gate: GateType = "RUNTIME_ERROR";
+  let title = "等待人工决策";
+  if (h1 !== null) {
+    const raw = h1[1]!.trim();
+    const parts = raw.split(" · ");
+    if (parts.length >= 2 && GATE_LABEL_TO_TYPE[parts[0]!.trim()] !== undefined) {
+      gate = GATE_LABEL_TO_TYPE[parts[0]!.trim()]!;
+      title = parts.slice(1).join(" · ").trim();
+    } else {
+      title = raw;
+    }
+  }
+  const red = /🔴|熔断/.test(doc.slice(0, 300));
+  return {
+    gate_type: gate,
+    red,
+    title,
+    background: "",
+    evidence: "",
+    options: [],
+    resume: "IMPLEMENTING",
+    question: best.q,
+    decisionFile: best.path,
+  };
+}
+
+/** 状态缓存缺失时，优先按 baseRef/plan.md 的“执行状态”字段与现有工作分支，再结合 git、流水与交接单重建基础状态 */
 export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string, worktreesRoot: string, now: string): BatchState {
+  const effBase = resolveBaseRef(root, baseRef);
   const state: BatchState = { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} };
   const planRel = batchDirRel(spec.batch_id) + "/plan.md";
-  const basePlan = git(root, ["show", baseRef + ":" + planRel]);
+  const basePlan = git(root, ["show", effBase + ":" + planRel]);
   const planPath = join(batchDir(root, spec.batch_id), "plan.md");
   const planText = basePlan.code === 0 ? basePlan.out : existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
   const planStatuses = planText === "" ? new Map<string, PlanExecStatus>() : parsePlanExecStatuses(planText);
   for (const t of spec.tasks) {
     const ts: TaskRunState = newTaskState(t.id, now);
     const planStatus = planStatuses.get(t.id);
-    const refs = workBranchRefs(root, t.id);
-    const tipRef = refs.local !== null ? "refs/heads/orch/" + t.id : refs.remote !== null ? "refs/remotes/origin/orch/" + t.id : null;
+    const newest = newestWorkBranchRef(root, t.id);
+    const tipRef = newest?.ref ?? null;
     let to: TaskState = "PENDING";
     let note = "从 git 与交接单重建：没有任务分支，从头开始";
     if (planStatus === "已完成") {
       to = "MERGED";
       note = "从 plan.md 执行状态重建：已完成";
     } else if (tipRef !== null) {
-      if (isMergedIntoBase(root, t.id, baseRef, t.handoff_path)) {
+      if (isMergedIntoBase(root, t.id, effBase, t.handoff_path)) {
         to = "MERGED";
-        note = "从 git 重建：工作分支已合入 " + baseRef;
+        note = "从 git 重建：工作分支已合入 " + effBase;
       } else {
         ts.branch = "orch/" + t.id;
-        ts.lastCommit = (refs.local ?? refs.remote)!.slice(0, 8);
+        ts.lastCommit = newest!.sha.slice(0, 8);
         const wt = join(worktreesRoot, "orch-" + t.id);
         if (existsSync(wt)) ts.worktreePath = wt;
-        const text = git(root, ["show", tipRef + ":" + t.handoff_path]).out;
-        const secs = sectionsOf(text);
-        const last = secs[secs.length - 1];
-        const verdictLine = last === undefined ? "" : (/^- \*\*结论[^\n]*$/m.exec(last.body)?.[0] ?? "");
-        if (last !== undefined && last.kind === "结论" && /不通过|未通过|退回|返工/.test(verdictLine)) { to = "IMPLEMENTING"; ts.reworkCount = 1; note = "从 git 与交接单重建：交接单末尾是退回结论，回到实施"; }
-        else if (last !== undefined && last.kind === "结论") { to = "READY_TO_MERGE"; note = "从 git 与交接单重建：交接单末尾是通过结论，分支未合入"; }
-        else if (last !== undefined) { to = "PREFLIGHT"; note = "从 git 与交接单重建：交接单已有完成情况汇总，重跑预检"; }
-        else {
-          const log = git(root, ["show", tipRef + ":docs/log/tasks/" + t.id + ".md"]);
-          to = t.step0_required && !(log.code === 0 && /json impact-predict/.test(log.out)) ? "STEP0_IMPL" : "IMPLEMENTING";
-          note = "从 git 与交接单重建：任务分支已存在、交接单无汇总";
+        const runShow = git(root, ["show", tipRef + ":" + batchDirRel(spec.batch_id) + "/runs/" + t.id + ".md"]);
+        const runMeta = runShow.code === 0 ? parseRunSummary(runShow.out) : null;
+        if (runMeta !== null) {
+          ts.reworkCount = runMeta.reworkCount;
+          ts.preflightRetries = runMeta.preflightRetries;
+          ts.step0Fixes = runMeta.step0Fixes;
+        }
+        if (runMeta?.state === "ABORTED") {
+          to = "ABORTED";
+          note = "从工作分支流水重建：已终止";
+        } else if (runMeta?.state === "BLOCKED_HUMAN") {
+          to = "BLOCKED_HUMAN";
+          ts.block = recoverBlockFromBranch(root, tipRef, spec.batch_id, t.id);
+          note = "从工作分支流水重建：等待用户决策";
+        } else {
+          const text = git(root, ["show", tipRef + ":" + t.handoff_path]).out;
+          const secs = sectionsOf(text);
+          const last = secs[secs.length - 1];
+          const verdictLine = last === undefined ? "" : (/^- \*\*结论[^\n]*$/m.exec(last.body)?.[0] ?? "");
+          if (last !== undefined && last.kind === "结论" && /不通过|未通过|退回|返工/.test(verdictLine)) {
+            to = "IMPLEMENTING";
+            ts.reworkCount = Math.max(ts.reworkCount, 1);
+            note = "从 git 与交接单重建：交接单末尾是退回结论，回到实施";
+          } else if (last !== undefined && last.kind === "结论") {
+            to = "READY_TO_MERGE";
+            note = "从 git 与交接单重建：交接单末尾是通过结论，分支未合入";
+          } else if (last !== undefined) {
+            to = "PREFLIGHT";
+            note = "从 git 与交接单重建：交接单已有完成情况汇总，重跑预检";
+          } else {
+            const log = git(root, ["show", tipRef + ":docs/log/tasks/" + t.id + ".md"]);
+            const hasPredict = log.code === 0 && /json impact-predict/.test(log.out);
+            if (!t.step0_required) {
+              to = "IMPLEMENTING";
+              note = "从 git 与交接单重建：任务分支已存在、交接单无汇总";
+            } else if (!hasPredict) {
+              to = "STEP0_IMPL";
+              note = "从 git 与交接单重建：任务分支已存在、第 0 步设计卡未完成";
+            } else if (runMeta !== null && (runMeta.state === "STEP0_IMPL" || runMeta.state === "STEP0_REVIEW")) {
+              to = "STEP0_REVIEW";
+              note = "从 git 与工作分支流水重建：第 0 步设计卡已提交，待独立核对";
+            } else {
+              to = "IMPLEMENTING";
+              note = "从 git 与交接单重建：任务分支已存在、交接单无汇总";
+            }
+          }
         }
       }
     } else if (planStatus === "待开工") {
       to = "PENDING";
       note = "从 plan.md 执行状态重建：待开工（开工前由脚本+异常智能体检核对）";
-    } else if (isMergedIntoBase(root, t.id, baseRef, t.handoff_path)) {
+    } else if (isMergedIntoBase(root, t.id, effBase, t.handoff_path)) {
       to = "MERGED";
-      note = "从 git 重建：实施提交已合入 " + baseRef;
+      note = "从 git 重建：实施提交已合入 " + effBase;
     }
     ts.state = to;
     ts.history.push({ at: now, from: null, to, note });

@@ -1392,6 +1392,9 @@ export async function abortTask(ctx: OrchContext, taskId: string, reason: string
   t.block = null;
   save(ctx, t);
   syncAndCommit(ctx, t, "终止：" + reason);
+  if (ctx.spec.auto_push_work_branch && t.worktreePath !== null) {
+    await tryPush(ctx, t);
+  }
   removeLock(ctx.root, taskId);
   if (o.cleanup && t.worktreePath !== null && t.branch !== null) {
     await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch);
@@ -1533,11 +1536,12 @@ export function formatStatus(ctx: OrchContext): string {
   return L.join("\n");
 }
 
-/** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，默认过滤全 MERGED / ABORTED 终态批次 */
-export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () => Date }): string {
+/** 无参数全局 status：扫描 docs/orchestrator/batches/* 与 .orchestrator/runtime/*，缺失本地状态缓存时按本地 Git 与 plan.md 只读重建，默认过滤全 MERGED / ABORTED 终态批次 */
+export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () => Date; worktreesRoot?: string }): string {
   const nowDate = (o.now ?? ((): Date => new Date()))();
   const nowMs = nowDate.getTime();
   const nowIso = nowDate.toISOString();
+  const wtRoot = o.worktreesRoot ?? process.env["JENNY_ORCH_WORKTREES"] ?? "/home/ubuntu/workspace/.worktrees/jenny";
   const batchesDir = join(o.root, "docs", "orchestrator", "batches");
   const rtMap = new Map(listRuntimes(o.root).map((r) => [r.batch_id, r] as const));
   const batchIds = existsSync(batchesDir)
@@ -1549,19 +1553,29 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
   const autoReconciled: string[] = [];
   let shown = 0;
   let skippedDone = 0;
+  let rebuiltCount = 0;
 
   for (const bid of batchIds) {
     const loaded = loadBatch(o.root, bid);
     if (loaded.spec === undefined) continue;
     const spec = loaded.spec;
     const store = new Store(o.root, bid);
-    const st = store.load();
-    if (st !== null) autoReconciled.push(...reconcileReadyToMerge(o.root, spec, st, nowIso));
-    const tasks = spec.tasks.map((ts) => st?.tasks[ts.id] ?? newTaskState(ts.id, new Date(nowMs).toISOString()));
+    let st = store.load();
+    let rebuiltFromGit = false;
+    if (st === null) {
+      st = rebuildBatchState(o.root, spec, spec.base_branch, wtRoot, nowIso);
+      rebuiltFromGit = true;
+    } else {
+      autoReconciled.push(...reconcileReadyToMerge(o.root, spec, st, nowIso));
+    }
+    const tasks = spec.tasks.map((ts) => st.tasks[ts.id] ?? newTaskState(ts.id, nowIso));
+    const hasNonPending = tasks.some((t) => t.state !== "PENDING");
+    if (rebuiltFromGit && hasNonPending) rebuiltCount++;
     const allFinished = tasks.length > 0 && tasks.every((t) => t.state === "MERGED" || t.state === "ABORTED");
     if (allFinished && o.all !== true) { skippedDone++; continue; }
     shown++;
-    L.push("## 批次 " + bid + " · " + formatRuntimeSummary(rtMap.get(bid) ?? null, nowMs));
+    const rebuildTag = rebuiltFromGit && hasNonPending ? " · 由 Git/plan.md 重建" : "";
+    L.push("## 批次 " + bid + " · " + formatRuntimeSummary(rtMap.get(bid) ?? null, nowMs) + rebuildTag);
     L.push("   plan：" + livePlanPath(bid, tasks));
     spec.tasks.forEach((ts, idx) => {
       const t = tasks[idx]!;
@@ -1583,6 +1597,9 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
     L.push(skippedDone > 0 ? "当前没有活跃批次（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");
   } else if (skippedDone > 0) {
     L.push("（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）");
+  }
+  if (rebuiltCount > 0) {
+    L.push("（提示：本机缺少 " + rebuiltCount + " 个批次的 .orchestrator/state 缓存，已按本地 Git 与 plan.md 只读重建；如刚在别的机器推进过，请先 git fetch）");
   }
   if (blockedList.length > 0) {
     L.push("", "【待你决策（BLOCKED_HUMAN）】", ...blockedList);
