@@ -178,3 +178,26 @@
 - **其他须修：** F3 无品牌 `p.narrow_to(a)?` 让 `check` 抛 `TyCoverageError` 内部异常；F4 `E0202-N72`、`E0329-N2`、`E0324-N3` 多分支合在一个文件，撤回 drop 分支 / `for` 分支后门禁仍绿；F5 `test` 块里的语句级 `@safe` 不参与消警与 `W0307`；F6 `new arena` 同语句重复报 `E0327`；F7 重复 `E0345` 与 `showType` 丢 `(mut)`。
 - **通过项：** `ArenaStorable` 五维与同名异源、`E0324` / `E0515` 五维（含跨包配对 `.jni`）、`E0323` / `E0325` / `E0327` / `E0328` / `E0331` / `W0204` / `W0306` / `W0307`、品牌形态仍报 `E0109`、FC-1 已列 6 类直接访问的 16 种变体，均按规范报码；台账只追加合规。
 - **建议：** 用户裁定后退回同分支做 1 轮小返工，返工清单见报告 §8。本轮不追加台账与提案的“已验收”标记。
+
+---
+
+## 完成情况汇总（返工第 1 轮）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施 Agent：** `agy-code`
+- **返工提交：** `8d7320c1`（相对独立验收对象 `5bdee34f`）
+- **任务日志：** [`T-20261123-s2-3-1a-arena-gate-typing.md`](../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) §12
+
+### 返工闭环清单（F1–F7 全部修复）
+1. **F1（健全性，根本解决）：** `decl_check/patterns.ts` 对无品牌 `arena` 指针的结构/变体与非空字面量模式（顶层及嵌套）一律拒止报 `E0216` 并引导改写 `p.get()?`/`p.get_opt()`；`checkExhaustive` 同步豁免不叠 `E0337`；已补入 FC-1 清单并新增 `E0216-N41..N44` 四条单文件语料。
+2. **F2（健全性，根本解决）：** `ownership_checker.ts` 将 `arenaDomainSrc`/`arenaDomainLock` 升级为带 `fields` 路径，经 `arenaDomainLockHit` 前缀匹配统一覆盖 `h.a = …`、`h = …`、`drop h`、`own h` 等任意持有前缀；新增 `E0202-N73..N77` 单分支语料。
+3. **F3（崩溃，根本解决）：** `arena_typing.ts` 对无品牌 `.narrow_to()` 在 MVP 门禁下直接报 `E0109`（透传 `allowVnext` 不影响 `--allow-vnext` `E0330-P1`），`call_sig.ts` 返回合法结果型杜绝 `TyCoverageError`；新增 `E0109-N19`。
+4. **F4（漏测，根本解决）：** 将 `E0202-N72`（拆为 `N72`/`N73`）、`E0329-N2`（拆为 `N2..N7`）、`E0324-N3`（拆为 `N3..N6`）拆成单分支一文件；复跑 `mutate.mjs A4,A6` 均 `exit=1` 变红击杀。
+5. **F5（次要，根本解决）：** `safe_attr.ts` `collectSafeScopes` 补齐 `BlueprintTestBlock`（`test` 块）、`SpinFnDecl`、`ConstDecl`、`StaticDecl`；新增 `W0307-N3` / `W0307-P2`。
+6. **F6 / F7（次要/提示，根本解决）：** `NewExpr` `arena` 同语句 `E0327` 去重；`checkArenaComparison` 报错后不向字面量回灌 `arena` 期望型消除重复 `E0345`；`ctfe.showType` 保留 `TypeRef.params` 正确显示 `arena(mut)`。
+7. **提案表纯追加：** `docs/design/specs/proposal/README.md` P-33 行恢复原文并用 `→` 追加状态。
+
+### 返工后实测验证摘要
+- **`cd compiler && node tools/regress.ts`：** **40 / 40 ✅ PASS**（`spec_corpus --strict` `1906` 条 `run 1862/1862`、`0` 误报；`--catalog` `309/309` 一致；`tsc` `0` 错误；`E34` `1990` 单元 / `570` 接受 / `0` `capability`；`E36` `0` 冲突；`E37` `14/14`；`E40` `0` 绕过）。
+- **验收留出探针复测（`run_probes.mjs`）：** `H12`/`H13`/`H19` 报 `E0216`；`H14` 报 `E0109`（零崩溃）；`H16` L12 仅 1 条 `E0327`；`H18` 4/4 报 `E0202`；`H22` `test` 块报 `W0307` 且显示 `arena(mut)`；`H23` L13 仅 1 条 `E0345`。
+- **撤回变异：** `mutate.mjs A4,A6` 与 `R1`–`R4`（F1/F2/F3/F5）共 6 刀全部变红击杀。

@@ -144,7 +144,7 @@
 
 | 编号 | 风险场景 | 失败关闭动作与报码 | 落点 | 性质与退役计划 |
 | :--- | :--- | :--- | :--- | :--- |
-| **FC-1** | 无品牌 `arena` 的 **6 类直接访问**（见下方精确分支表）：① 经指针读字段 `n.k`；② 经指针写字段 `n.k = v`；③ 经指针调 `T` 自身方法 `n.helper()`；④ 元素下标 `s[i]`；⑤ `for x in s` 直接迭代；⑥ 无品牌显式 `*p` / `*p = v` | 无 kill 点证明，一律报 **`E0329_ARENA_ACCESS_UNPROVEN`**，fix_recipe 引导改写 `x.get()?` / `x.get_opt()` / `x.get_mut()?` / `x.set(v)?`（**严禁误伤**下表所列 8 类非直接访问） | `verify/arena/arena_typing.ts` | **临时措施，登记为 `T13`（`// TEMP(T13):`）**；退役时点：`1b` 实现 kill 点实例化溯源与直接访问证明后放宽 |
+| **FC-1** | 无品牌 `arena` 的 **6 类直接访问**（见下方精确分支表）：① 经指针读字段 `n.k`；② 经指针写字段 `n.k = v`；③ 经指针调 `T` 自身方法 `n.helper()`；④ 元素下标 `s[i]`；⑤ `for x in s` 直接迭代；⑥ 无品牌显式 `*p` / `*p = v`；**以及 ⑦ 模式解构直接读取**（`if n is Node { kind: k }`、`match n { Node { kind: k } -> … }`、`val Node { kind: k } = n`、非空字面量模式，含 `null` 与 `at()` 结果） | ①～⑥ 无 kill 点证明，一律报 **`E0329_ARENA_ACCESS_UNPROVEN`**；⑦ 按 P-28 R2 与 `heap` 同口径报 **`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`**，均引导改写 `x.get()?` / `x.get_opt()` / `x.get_mut()?` / `x.set(v)?`（**严禁误伤**下表所列 8 类非直接访问） | `verify/arena/arena_typing.ts`、`verify/decl_check/patterns.ts` | ①～⑥ 为**临时措施，登记为 `T13`（`// TEMP(T13):`）**，退役时点 `1b`；⑦ 为**根本解决**（无品牌指针本就不可免检模式脱壳） |
 | **FC-2** | 经只读 `arena T` / `arena []T` 写入、调 `mut self`、调 `get_mut`/`set`、或把只读赋给 `arena(mut)`；`arena` 与其他存储域互转；裸值（非 `null`）进 `arena` 位；`arena X` 进 `X` 位 | 只读→可写报 **`E0324`**；`arena X → X`（含 `arena str → str`）报 **`E0216`**（提示 `p.get()?`）；其余跨构造器/裸值进 `arena` 位/不相容一律 **`E0345`** | `verify/arena/arena_typing.ts`、`compat.ts` | **根本解决** |
 | **FC-3** | `arena(mut) str` | 一律报 **`E0323`** | `verify/arena/arena_typing.ts`、`type_wellformed.ts` | **根本解决** |
 | **FC-4** | 非 `ArenaStorable` 类型（`String`、`Vec<T>`、`heap T`、含视图结构体、非平凡枚举、`raw U`/`void`/`never` 等）进入 `arena T` / `arena []T` / `new arena(a)` / `alloc_slice*` | 具体类型报 **`E0327`**，缺约束泛型报 **`E0515`**（`predicates.paramAnswer("arenaStorable")` 仅在约束闭包含 `ArenaStorable` 时答 `YES`，否则答 `NO`，绝不乐观放行） | `predicates.ts`、`type_wellformed.ts`、`bounds.ts` | **根本解决** |
@@ -415,6 +415,36 @@
 
 ---
 
+## 12. 返工修复记录（第 1 轮，响应独立验收报告 F1–F7，用户 Q1 选 A 续跑）
+
+### 12.1 返工提交与逐项修复（`8d7320c1`）
+
+| 验收编号 | 性质 | 修复落点与改动 | 新增/拆分单文件语料 | 探针复测（`run_probes.mjs`） |
+| :--- | :--- | :--- | :--- | :--- |
+| **F1（健全性）** | **根本解决** | `decl_check/patterns.ts` `checkPatternShape` 新增无品牌 `arena` 结构/变体与非空字面量模式拒止（顶层与嵌套位置均报 `E0216`，提示先经 `p.get()?`/`p.get_opt()`），并在 `checkExhaustive` 同步豁免免叠 `E0337`；同步补入 §5 FC-1 清单 | `E0216-N41.jn`（`is`）、`N42.jn`（`match`）、`N43.jn`（字面 `null`）、`N44.jn`（`s.at(0)`） | `H12` `E0216@6`、`H13` `E0216@7`、`H19` `E0216@7/13` |
+| **F2（健全性）** | **根本解决** | `ownership_checker.ts` 将 `arenaDomainSrc`/`arenaDomainLock` 升级为带 `fields: readonly string[]` 的路径，放开 `arenaDomainOfExpr` 的字段路径溯源，升级 `arenaDomainLockHit(b, fields)` 做前缀匹配（与 `guardLockHit` 同口径），在赋值与 `consume`（`drop`/`own`）处移除 `fields.length === 0`/`isWhole` 限制 | `E0202-N72.jn`（仅 `drop a`）、`N73.jn`（`a = …`）、`N74.jn`（`h.a = …`）、`N75.jn`（`drop h`）、`N76.jn`（`h = …`）、`N77.jn`（`own h`） | `H18` `4e/0w`：`E0202@9/15/21/28` 全中 |
+| **F3（崩溃）** | **根本解决** | `arena_typing.ts` 对无品牌 `.narrow_to()` 移除 `skip("gated")` 改为 MVP 门禁下直报 `E0109`（透传 `allowVnext` 使 `--allow-vnext` 的 `E0330-P1` `gap` 不叠报），`call_sig.ts` 返回合法 `TypeResult<bt0, ArenaError>` 杜绝 `TyCoverageError` | `E0109-N19.jn`（无品牌 `p.narrow_to(a)?` → `E0109`） | `H14` `1e/0w E0109@6`（零崩溃） |
+| **F4（漏测）** | **根本解决** | 将 3 个多分支语料彻底拆为单分支一文件 | `E0202-N72..N73`（2 文件）、`E0329-N2..N7`（6 文件）、`E0324-N3..N6`（4 文件） | `mutate.mjs A4,A6` 均 `exit=1` 击杀 |
+| **F5（次要）** | **根本解决** | `safe_attr.ts` `collectSafeScopes` 补齐 `BlueprintTestBlock`（`test` 块）、`SpinFnDecl`、`ConstDecl`、`StaticDecl` | `W0307-N3.jn`（`test` 块未用 `@safe`）、`W0307-P2.jn`（`test` 块消 `W0306`） | `H22` `L26: W0307` |
+| **F6（次要）** | **根本解决** | `bounds.ts` `checkRefCtorInnerBoxable` 增 `dedupSameLine` 参数，由 `check.ts:1370`（`NewExpr`）传 `true`，落实 P-33 §9.3 第 2 条同语句去重 | 既有 `H16` 覆盖 | `H16` `3e/0w E0327@9/10/12`（L12 仅 1 条） |
+| **F7（提示）** | **根本解决** | ① `checkArenaComparison` 返回 `"ok" \| "err" \| false`，报错时 `check.ts` 不再向裸字面量回灌 `arena` 期望型，消除重复 `E0345`；② `ctfe.ts` `showType` 保留 `TypeRef.params`，正确显示 `arena(mut) T` / `arena(mut) []T` | 既有 `H21`/`H22`/`H23` 覆盖 | `H23` `3e/0w`（L13 仅 1 条 `E0345`）；`H21`/`H22` 显示 `arena(mut)` |
+| **提案表纯追加** | **文档清理** | `docs/design/specs/proposal/README.md` P-33 行恢复原文“待随 `S2.3-1` 同批落地”并改用 `→` 追加实施完成状态 | — | — |
+
+### 12.2 返工后提交态实测（`8d7320c1`）
+- **`cd compiler && node tools/spec_corpus.ts --strict`：** 共 `1906` 条，`run 1862/1862` 通过，`gap 39`（`0` 误报），`known 5`。
+- **`cd compiler && node tools/regress.ts`：** **40 / 40 ✅ PASS**（`E19` `tsc 0` 错误，`E34` `1990` 单元 / `570` 接受 / `0` `capability` / `gated` 保持 `S2.3–S4.1: 1, S3.4: 36`，`E36` `0` 冲突，`E37` `14/14`，`E40` `0` 绕过）。
+- **`cd compiler && node tools/regress.ts --catalog`：** **`309 / 309`** 一致。
+- **返工撤回变异（导出副本 `/tmp/mut-rework`，测完已删）：**
+  - **`A4`（`mutate.mjs A4`）：** `exit=1`，`E0202-N72`/`N75`/`N77` 全部变红击杀（`1859/1862`）；
+  - **`A6`（`mutate.mjs A6`）：** `exit=1`，`E0329-N7` 变红击杀（`1861/1862`）；
+  - **`R1`（撤回 F1 `patterns.ts` 无品牌 `arena` 拒止）：** `E0216-N41.jn` `before=true after=false` → 🔴 **击杀**；
+  - **`R2`（撤回 F2 `arenaDomainLockHit` 前缀匹配回退至仅根绑定）：** `E0202-N74.jn` `before=true after=false` → 🔴 **击杀**；
+  - **`R3`（撤回 F3 `narrow_to` `E0109`）：** `E0109-N19.jn` `before=true after=false` → 🔴 **击杀**；
+  - **`R4`（撤回 F5 `BlueprintTestBlock` 收集）：** `W0307-N3.jn` `before=true after=false` → 🔴 **击杀**。
+- 既有 `D242` 不在本单范围，已由验收线登记台账。
+
+---
+
 ## 流程摩擦
 
 1. **交接单 `E0322` 语料 `mode: gap` 要求与 `spec_corpus.ts` 校验规则冲突：** 交接单“本单不做”第 3 条同时要求“本单期间这类写法只报 `W0204`”与“`E0322` 语料保持 `gap`（归属 1b）”，但 `compiler/tools/spec_corpus.ts` 的 `gap` 分支会把多出的 `W0204` 判为现行误报导致回归失败；已按第 0 步核对答复定案：`E0322-N1.jn` 改 `mode: known`（归 1b），`E0322-P1.jn` 补 `@safe` 保持 `mode: gap`、`expect: -`。
@@ -422,3 +452,4 @@
 3. **`builtin_sync.ts` 对阶段 2 现行 `marker_trait` 的导出过滤限制：** `builtin_sync.ts` 原按文档表第 3 列 `stage === 1` 过滤 `stage1Types` 且保留了状态列反引号（``"`现行`"``），导致 `marker.jni` 中标注“阶段 2 / `现行`”的 `ArenaStorable` 无法进入 `AUTO_MARKER_TRAITS` / `PRELUDE_BUILTIN_NAMES`；已扩充 3 行条件纳入所有状态为 `现行` 的 `marker_trait` 并同步生成物，无需把 `marker.jni` 错标成阶段 1。
 4. **`impact_scan` 配对 `.jni` 路径登记规则与第 0 步 3 条品牌 `gap` 正例归属微调：** `impact_scan` 对配对探针目录同时登记 `.jn` 与 `.jni` 两条路径（因此 `h06_stmt_safe_contexts/case.jni` 亦列入 `expected_new_accept`）；另 `E0329-P1`/`E0331-P1`/`W0204-P1` 实际含品牌写法，保持原文件未改留 1b（另补无品牌 `P2`），故该 3 条从第 0 步假设的 `contentDiffers` 归入 `expected_other_change`，并移除实际未变化的 `h01_safe_method_jn/case.jn`（其 `@safe` 已消除 `W0201`）。
 5. **`fuzz.ts` 暂未支持 `--seed` 显式透传与无品牌 Arena 生成算子：** 运行 `node tools/fuzz.ts --n 3000 --seed 20261123` 时工具实际采用内置随机种子 `1784` 且尚无无品牌 `arena` 算子；已在日志实报实测种子 `1784`（`2,365` 变体 / `391,533` 步，零缺陷），并将 Arena 专用 fuzz 算子按交接单口径记入“已知未实现”留 `S2.3-3`。
+6. **`decl_check` 原未透传 `allowVnext` 与 `gap` 语料 `E0330-P1` 冲突：** 返工 F3 将无品牌 `.narrow_to()` 改为在 `decl_check` 内报 `E0109` 后，`spec_corpus` 用 `--allow-vnext` 跑 `E0330-P1.jn`（`mode: gap`）会因 `decl_check` 不知 `allowVnext` 而误报 `E0109`；已向 `checkDeclRules` / `DeclCheckInputs` 透传 `allowVnext`（字段总数 30 ≤ FC-4 上限 32），在 MVP 下报 `E0109` 且 `--allow-vnext` 下不误报。
