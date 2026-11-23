@@ -126,6 +126,7 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   UncheckStmt: nodes(["UncheckStmt"]),
   RcheckStmt: nodes(["RcheckStmt"]),
   DropStmt: nodes(["DropStmt"]),
+  AnnotatedStmt: nodes(["AnnotatedStmt"]),
   ExprStmt: nodes(["ExprStmt"]),
   // ---- A.6 表达式、模式与闭包
   Expr: UNION,

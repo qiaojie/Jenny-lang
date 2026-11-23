@@ -12,6 +12,8 @@
 // 只判真实的内存错误（R0 §0 第 1 条），不复判静态规则；不 import 检查器（计划 §2 第 2 条）。
 // ============================================================================
 
+import { FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
+
 // ---------------------------------------------------------------------------
 // 违例、故障与计步
 // ---------------------------------------------------------------------------
@@ -531,25 +533,7 @@ export class Runtime {
   private readonly typeMeta = new Map<string, { size: bigint; align: bigint; id: bigint }>();
   private readonly enumVariants = new Map<string, readonly string[]>([
     ["Ordering", ["Less", "Equal", "Greater"]],
-    [
-      "FaultCode",
-      [
-        "IntegerOverflow",
-        "DivideByZero",
-        "IndexOutOfBounds",
-        "ContractViolation",
-        "RefcountOverflow",
-        "OutOfMemory",
-        "StackOverflow",
-        "RuntimeBorrowViolation",
-        "BorrowCountOverflow",
-        "StackAllocBadLength",
-        "HandlePoolDestroying",
-        "HandleDestroyWithLiveGuard",
-        "FaultDuringTeardown",
-        "DomainSealedAccess",
-      ],
-    ],
+    ["FaultCode", FAULT_CODE_VARIANTS],
   ]);
   private readonly operators = new Map<string, Map<string, OperatorDef[]>>();
   readonly events: DropEvent[] = [];
@@ -4433,23 +4417,7 @@ export class Runtime {
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && base.t === "FaultCode") {
       if (name === "name" && args.length === 0) {
-        const faultNameMap: Record<string, string> = {
-          IntegerOverflow: "INTEGER_OVERFLOW",
-          DivideByZero: "DIVIDE_BY_ZERO",
-          IndexOutOfBounds: "INDEX_OUT_OF_BOUNDS",
-          ContractViolation: "CONTRACT_VIOLATION",
-          RefcountOverflow: "REFCOUNT_OVERFLOW",
-          OutOfMemory: "OUT_OF_MEMORY",
-          StackOverflow: "STACK_OVERFLOW",
-          RuntimeBorrowViolation: "RUNTIME_BORROW_VIOLATION",
-          BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
-          StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
-          HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
-          HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
-          FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
-          DomainSealedAccess: "DOMAIN_SEALED_ACCESS",
-        };
-        const panicName = faultNameMap[base.v] ?? base.v;
+        const panicName = FAULT_CODE_NAME_MAP[base.v] ?? base.v;
         return { k: "view", sb: { res: null, text: panicName }, buf: null, cells: [], lo: 0, hi: panicName.length };
       }
     }

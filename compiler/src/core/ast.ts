@@ -670,7 +670,14 @@ export type Stmt =
   | UncheckStmt
   | RcheckStmt
   | DropStmt
+  | AnnotatedStmt
   | ExprStmt;
+
+export interface AnnotatedStmt extends Node {
+  readonly kind: "AnnotatedStmt";
+  readonly attr: Attribute;
+  readonly stmt: Stmt;
+}
 
 export interface ValStmt extends Node {
   readonly kind: "ValStmt";

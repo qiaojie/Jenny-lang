@@ -475,6 +475,8 @@ function printStmt(stmt: Stmt, ind: string): string {
       return `${ind}${printLValue(stmt.target, ind)} ${stmt.op} ${printExpr(stmt.value, 0, ind)}`;
     case "DropStmt":
       return `${ind}drop ${printExpr(stmt.target, BP_POSTFIX, ind)}`;
+    case "AnnotatedStmt":
+      return `${ind}${printAttrs([stmt.attr]).trimEnd()}\n${printStmt(stmt.stmt, ind)}`;
     case "GuardStmt":
       return `${ind}guard ${printCond(stmt.cond, ind)} else ${printBlock(stmt.elseBlock, ind)}`;
     case "ForStmt": {

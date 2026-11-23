@@ -148,6 +148,7 @@ const PUNCTUATION_LITERAL_WHITELIST: ReadonlySet<string> = new Set([
  */
 const WHOLE_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["YieldStmt", "附录 A 注释：仅 iter fn 体内合法，deferred，§7"],
+  ["AnnotatedStmt", "附录 A 注释：语句级 @safe 随 S2.3 放开，deferred，P-07 §3.4"],
   ["DelegateClause", "附录 A 行内注释：deferred，随 next/01 卷回归（原 B.3 承诺缺口已于 C1.1 回填）"],
   ["NewHeadRecovery", "附录 A 行尾注释：仅为错误恢复，deferred（new 提案 §2.3 / §6）"],
 ]);

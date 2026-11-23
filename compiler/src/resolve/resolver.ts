@@ -767,6 +767,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
 
   const walkStmt = (stack: Scope[], s: Stmt): void => {
     switch (s.kind) {
+      case "AnnotatedStmt":
+        walkStmt(stack, s.stmt);
+        return;
       case "ValStmt":
         walkType(stack, s.typeAnn);
         walkExpr(stack, s.value);

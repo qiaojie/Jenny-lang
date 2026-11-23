@@ -35,9 +35,30 @@ export const feature: SyntaxFeature = {
   tier: "mvp",
   covers: [
     "Block", "Stmt", "ValStmt", "VarStmt", "AssignStmt", "AssignOp", "LValue", "PlaceCall", "Label",
-    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "RcheckStmt", "DropStmt", "ExprStmt",
+    "ReturnStmt", "RaiseStmt", "BreakStmt", "ContinueStmt", "MaskStmt", "UncheckStmt", "RcheckStmt", "DropStmt", "AnnotatedStmt", "ExprStmt",
   ],
   stmtParser: {
+    // AnnotatedStmt = Attribute ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt )（P-07 §3.4）
+    // 语句开头 `@spin` 仍回退表达式语句，由 spin_meta 处理。
+    "@": (p): Stmt => {
+      if (p.peek(1).value === "spin") return p.parseExprOrAssignStmt();
+      const attr = p.parseAttribute();
+      p.checkAttributes([attr], "Stmt");
+      const inner = p.parseStmt();
+      const forbiddenBlockStmt =
+        inner.kind === "WhileStmt" ||
+        inner.kind === "ForStmt" ||
+        inner.kind === "GuardStmt" ||
+        inner.kind === "MaskStmt" ||
+        inner.kind === "UncheckStmt" ||
+        inner.kind === "RcheckStmt" ||
+        inner.kind === "AnnotatedStmt" ||
+        (inner.kind === "ExprStmt" && (inner.expr.kind === "IfExpr" || inner.expr.kind === "MatchExpr"));
+      if (forbiddenBlockStmt) {
+        p.noteAttrError(`属性 \`@${attr.name}\` 只能附着在单条简单语句（val/var/赋值/return/drop/表达式语句）上，不能写在块级控制流语句上（P-07 §3.4.3）。`, attr.span);
+      }
+      return { kind: "AnnotatedStmt", attr, stmt: inner, span: mergeSpans(attr.span, inner.span) };
+    },
     // DropStmt = "drop" PostfixExpr（S4）。`drop` 是上下文关键字：仅在语句开头、后随标识符或
     // self 时生效；`drop(x)`、`drop = 1`、`drop.x` 等回落为普通表达式 / 赋值语句。
     drop: (p): Stmt => {
@@ -130,6 +151,14 @@ export const feature: SyntaxFeature = {
       return { kind: "RcheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
     },
   },
-  // 2026-11-12 S2.2-1：`rcheck` 围栏与 `PlaceCall` 位置调用前缀放开门禁；检查规则随 S2.2-2，此前 decl_check 对二者失败关闭（E0348）
+  // 2026-11-12 S2.2-1：`rcheck` 围栏与 `PlaceCall` 位置调用前缀放开门禁；2026-11-23 S2.3-0：AnnotatedStmt 语句级 @safe 维持 E0109 门禁
+  gate: [
+    {
+      nodeKind: "AnnotatedStmt",
+      production: "AnnotatedStmt",
+      reason: "语句级属性标注（如语句级 `@safe`）deferred（随 S2.3 放开）",
+      fixRecipe: "暂改用函数级 `@safe(\"...\")` 或等待 S2.3 放开语句级标注",
+    },
+  ],
   corpusDir: "tests/parser/corpus",
 };

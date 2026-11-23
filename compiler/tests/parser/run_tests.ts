@@ -51,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（142 条产生式无一遗漏；2026-11-01 P-17 增 ConstDecl/TypeAliasDecl 等） ---------
-test("覆盖表条目 = 142 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（143 条产生式无一遗漏；2026-11-23 S2.3-0 增 AnnotatedStmt；2026-11-01 P-17 增 ConstDecl/TypeAliasDecl 等） ---------
+test("覆盖表条目 = 143 条产生式全集（A.8 七条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 142);
+  assert.equal(all.size, 143);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);

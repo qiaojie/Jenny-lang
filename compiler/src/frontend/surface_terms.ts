@@ -146,6 +146,9 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
         push("drop", node, `drop(${c ?? "?"})`);
         return true;
       }
+      case "AnnotatedStmt": {
+        return false; // 穿透递归子节点（s.stmt）
+      }
       case "CallExpr": {
         const e = node as CallExpr;
         if (e.args.length === 0 && e.callee.kind === "FieldExpr" && e.callee.name === "invalidate") {

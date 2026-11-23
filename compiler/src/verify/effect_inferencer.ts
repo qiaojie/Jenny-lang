@@ -1105,6 +1105,9 @@ function scanStmt(
   typeParams: ReadonlySet<string>,
 ): void {
   switch (s.kind) {
+    case "AnnotatedStmt":
+      scanStmt(node, ctx, all, pkg, s.stmt, masked, env, typeParams);
+      return;
     case "ValStmt":
     case "VarStmt": {
       scanTypeAnn(node, all, s.typeAnn);

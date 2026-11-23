@@ -1,0 +1,12 @@
+// case: E0112-N15
+// spec: next/09、P-07 §3.4.3（S2.3-0）：语句级 `@safe` 不得附着在 `if` 控制流上，报 E0112（S2.3-0 同时受 AnnotatedStmt 门禁 E0109 拦截，S2.3-1 放开门禁后仅余 E0112）
+// expect: E0109, E0112
+// mode: run
+// milestone: M5
+
+fn demo(n: i64) -> void {
+  @safe("不能写在 if 上")
+  if n > 0 {
+    val y: i64 = n
+  }
+}

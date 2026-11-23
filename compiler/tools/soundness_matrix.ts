@@ -3742,7 +3742,7 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
 //   擦除去向  next/05 §5.3：从含 guard 的具体类型构造 heap dyn 在擦除点报 E0335；不擦除的 heap 独占树、栈 dyn 仍然允许
 //   E0211 / E0203  unique 值（主柄、guard、可空主柄）同型移动缺 own 报 E0211；句柄 / guard 的载荷是视图（handle []T、handle(own) str、borrow(mut) []T）报 E0203
 
-/** E29：W0201 告警格（accept + 告警出现 / 消警后不出现 / 空申明不消警 / 无逃逸无告警） */
+/** E29：W0201 告警格（accept + 告警出现 / 消警后不出现 / 无逃逸无告警；原 `safe_empty` 格随 P-07 §3.4.2 / S2.3-0 改为解析期报 E0112，由 E16 `W0201-N7.jn` 直接断言） */
 function handleWarnCells(): { cell: Cell; unit: Unit }[] {
   const out: { cell: Cell; unit: Unit }[] = [];
   const pre = [`struct T { v: i64 }`, `struct Hold { slot: borrow T }`, `fn sink(own g: borrow T) -> i64 { return g.v }`];
@@ -3769,13 +3769,14 @@ function handleWarnCells(): { cell: Cell; unit: Unit }[] {
     for (const v of [
       { id: "bare", attr: "", warn: true },
       { id: "safe", attr: `@safe("会话表保证 guard 在主柄析构前全部归还")\n`, warn: false },
-      { id: "safe_empty", attr: `@safe("")\n`, warn: true },
     ]) {
       const id = `HW/${sh.id}/${v.id}`;
       const text = [...pre, `${v.attr}fn gw(${sh.sig}) -> ${retTy(sh.ret)} {`, ...sh.body.map((l) => `  ${l}`), `}`, ...driver(sh)].join("\n");
       const ret = sh.ret === "void" ? "1" : "1";
       out.push({
-        cell: v.warn ? { id, source: text, expect: "accept", expectCode: "W0201", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"] } : { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"], forbidWarn: ["W0201"] },
+        cell: v.warn
+          ? { id, source: text, expect: "accept", expectCode: "W0201", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"] }
+          : { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0202", "E0227", "E0345", "E0347", "E0348"], forbidWarn: ["W0201"] },
         unit: unitOf(`rule/${id}`, text),
       });
     }

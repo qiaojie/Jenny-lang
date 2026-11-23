@@ -27,6 +27,7 @@ export const ATTR_POSITIONS = [
   "TypeAliasDecl",
   "ConstDecl",
   "StaticDecl",
+  "Stmt",
 ] as const;
 export type AttrPosition = (typeof ATTR_POSITIONS)[number];
 /** 参数形态：无参数 / 一个字符串字面量 / 一个标识符 / 封闭键值参数表；未定（预留、退役、保留名）为 null */
@@ -151,7 +152,7 @@ export function generateAttrTs(reg: AttrRegistry): string {
     "",
     'export type AttrStatus = "现行" | "vnext" | "预留" | "退役" | "保留名";',
     'export type AttrCategory = "声明" | "实现" | "待定";',
-    'export type AttrPosition = "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl";',
+    `export type AttrPosition = ${ATTR_POSITIONS.map((p) => JSON.stringify(p)).join(" | ")};`,
     'export type AttrArgShape = "none" | "string" | "ident" | "kv";',
     "",
     "export interface AttrSpec {",

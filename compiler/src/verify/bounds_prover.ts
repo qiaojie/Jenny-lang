@@ -329,6 +329,9 @@ function freezeStmt(ctx: Ctx, s: Stmt, listed: ReadonlySet<string>): void {
         diag(ctx, E0202, `uncheck 围栏内列出序列 ${s.target.name} 结构冻结：禁 drop`, FIX_E0202_FENCE, s.span);
       }
       return;
+    case "AnnotatedStmt":
+      freezeStmt(ctx, s.stmt, listed);
+      return;
     case "ValStmt":
     case "VarStmt":
       freezeCheck(ctx, s.value, listed);
@@ -434,6 +437,7 @@ function collectAssigned(b: Block, out: Set<string>): void {
 }
 
 function collectAssignedStmt(s: Stmt, out: Set<string>): void {
+  if (s.kind === "AnnotatedStmt") { collectAssignedStmt(s.stmt, out); return; }
   if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") out.add(s.target.name);
   for (const [key, v] of Object.entries(s)) {
     if (NON_CHILD_KEYS.has(key)) continue;
@@ -489,6 +493,7 @@ function collectAssignedExpr(x: Expr | null, out: Set<string>): void {
 type MarkFn = (name: string, inc: boolean) => void;
 
 function collectAssignsStmt(s: Stmt, out: Map<string, "inc" | "other">, mark: MarkFn): void {
+  if (s.kind === "AnnotatedStmt") { collectAssignsStmt(s.stmt, out, mark); return; }
   if (s.kind === "DropStmt" && s.target.kind === "IdentExpr") mark(s.target.name, false);
   for (const [key, v] of Object.entries(s)) {
     if (NON_CHILD_KEYS.has(key)) continue;
@@ -720,6 +725,9 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
     case "DropStmt":
       if (s.target.kind === "IdentExpr") killLen(e, s.target.name);
       return;
+    case "AnnotatedStmt":
+      walkStmt(ctx, s.stmt, e, listed);
+      return;
     case "GuardStmt":
       scanExpr(ctx, s.cond, e, listed);
       walkBlock(ctx, s.elseBlock, e, listed);
@@ -826,6 +834,9 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
       return;
     case "DropStmt":
       if (s.target.kind === "IdentExpr") killLen(e, s.target.name);
+      return;
+    case "AnnotatedStmt":
+      scanTop(ctx, s.stmt, e);
       return;
     case "ExprStmt":
       scanExpr(ctx, s.expr, e, new Set());

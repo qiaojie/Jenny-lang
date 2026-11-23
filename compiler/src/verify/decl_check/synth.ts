@@ -110,8 +110,9 @@ export const closureBodyEnv = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "Closu
 export const blockTailEnv = (dc: DeclCheckCtx, b: Block | null, env: ReadonlyMap<string, TypeExpr>): ReadonlyMap<string, TypeExpr> => {
   if (b === null) return env;
   const m = new Map(env);
-  for (const s of b.stmts) {
-      if (s.kind === "ValStmt" || s.kind === "VarStmt") {
+  for (const rawStmt of b.stmts) {
+    const s = rawStmt.kind === "AnnotatedStmt" ? rawStmt.stmt : rawStmt;
+    if (s.kind === "ValStmt" || s.kind === "VarStmt") {
       const name = s.kind === "ValStmt"
         ? (s.pattern.kind === "PatternBinding" ? s.pattern.name : null)
         : s.name;
@@ -811,8 +812,9 @@ export const exprDiverges = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string,
 };
 
 export const diverges = (dc: DeclCheckCtx, stmts: readonly Stmt[], env: ReadonlyMap<string, TypeExpr>): boolean => {
-  for (const s of stmts) {
-      if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
+  for (const rawStmt of stmts) {
+    const s = rawStmt.kind === "AnnotatedStmt" ? rawStmt.stmt : rawStmt;
+    if (s.kind === "ReturnStmt" || s.kind === "RaiseStmt" || s.kind === "BreakStmt" || s.kind === "ContinueStmt") return true;
     // while true { B }：B 无指向本循环的 break → 无落出出口
     // `while (true)` 与 `while true` 同样发散（D12：括号只决定优先级，不改变判定，next/00 §2 括号在核心树里本就透明）
       if (s.kind === "WhileStmt" && s.cond.kind === "LiteralExpr" && s.cond.value === "true" &&
