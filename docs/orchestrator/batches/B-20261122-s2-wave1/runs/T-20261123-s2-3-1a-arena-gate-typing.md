@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：7606ebd3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h12m（Agent 2h1m + 测试 10m38s）；消耗：agy 2.20M · claude 16.03M ($8.70)
+- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：5f582622
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h31m（Agent 2h20m + 测试 10m38s）；消耗：agy 2.45M · claude 16.03M ($8.70)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-23 16:05:26 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-s2-3-1a-arena-gate-typing |
 | 2026-11-23 16:26:06 +09:00 | ACCEPTING | BLOCKED_HUMAN | 健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md |
 | 2026-11-23 16:27:59 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑；继续，做完再评估 |
+| 2026-11-23 16:46:58 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4d7b13a3 |
 
 ## 主控实测
 
@@ -52,3 +53,4 @@
 - 【流程摩擦·claude-acceptance·独立复核】一条带 shell for 循环和 grep 管道的 Bash 命令在 don't-ask 模式下被拒，我改用 run_probes.mjs 的 --msg 选项，用单条 node 命令完成，不影响结论。
 - 【流程摩擦·claude-acceptance·独立复核】交接单要求提案总表 P-33 行“追加”状态，实施方实际改写了原文“待随 S2.3-1 同批落地”；规则没写明提案总表是否也只许追加，我记为次要，没有动。
 - 【流程摩擦·claude-acceptance·独立复核】第 0 步 FC 失败关闭清单按写法形状枚举（6 类直接访问），漏了模式解构，第 0 步核对也没查出来；规则没要求按“哪些语法位置会消费 arena 内层值”系统清点，建议 1b 的设计卡按消费点列清单。
+- 【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌 narrow_to 改为在 decl_check 内报 E0109 后，spec_corpus 用 --allow-vnext 跑 E0330-P1 会误报 E0109；已向 checkDeclRules/DeclCheckInputs 透传 allowVnext（叶字段 30 不超上限 32），在 MVP 报 E0109 且 --allow-vnext 下不误报。

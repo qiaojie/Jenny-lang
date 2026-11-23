@@ -112,3 +112,8 @@
 - 发现于：ACCEPTING，2026-11-23 16:26:06 +09:00
 - 现象：验收线报告健全性缺陷 3 个：验收线回执 metrics.soundness_defects = 3。红线零容忍：不自动返工，等用户裁定。
 
+## P23：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-23 16:46:58 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌 narrow_to 改为在 decl_check 内报 E0109 后，spec_corpus 用 --allow-vnext 跑 E0330-P1 会误报 E0109；已向 checkDeclRules/DeclCheckInputs 透传 allowVnext（叶字段 30 不超上限 32），在 MVP 报 E0109 且 --allow-vnext 下不误报。
+
