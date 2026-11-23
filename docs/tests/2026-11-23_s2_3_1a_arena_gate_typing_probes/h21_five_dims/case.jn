@@ -1,0 +1,19 @@
+// H21（五维：成员导入（文法无重命名）、模块限定、类型别名跨模块、配对 .jni/.jn impl 方法）
+// 期望：L9 E0324（配对 impl 方法体里只读赋给可写）、L15 E0324（成员导入的函数 + 导入别名 RN）、L18 E0324（模块限定 pa.RN / pa.take_mut）
+//       以及 L12 / L13 的 E0515（导入泛型别名 AP<U> / 模块限定 pa.AP<U>，U 缺 ArenaStorable）
+module case
+import pa
+import pa.{RN, AP, take_mut}
+
+impl LNode {
+  pub fn up(self, p: arena LNode) -> void { val q: arena(mut) LNode = p }
+}
+
+pub fn gen_alias<U: Boxable>(p: AP<U>) -> void {}
+pub fn gen_qual<U: Boxable>(p: pa.AP<U>) -> void {}
+pub fn ro_alias(p: RN) -> void {
+  take_mut(p)
+}
+pub fn ro_qual(p: pa.RN) -> void {
+  pa.take_mut(p)
+}

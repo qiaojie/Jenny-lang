@@ -1,0 +1,12 @@
+// H07：同名异源——用户自定义 trait ArenaStorable 不得冒充内建标记特征
+// 期望：要么声明处拒绝（同名遮蔽内建），要么 g 的 `arena T` 报 E0515 / `impl ... for String` 后存入 String 被拒；
+// 绝不允许 0 错误接受（否则 String 可经泛型进入 arena，违反 next/04 §6.2）
+trait ArenaStorable {}
+impl ArenaStorable for String {}
+
+fn g<T: ArenaStorable + Boxable>(a: BumpArena, x: T) -> void {
+  val s = a.alloc_slice_fill(3, x)
+}
+fn use_it(a: BumpArena) -> void {
+  g(a, "x".to_string())
+}

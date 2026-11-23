@@ -1,0 +1,50 @@
+// H01：只读 arena 写入路径的留出变体（每个 fn 恰一处应拒写法）
+// 期望：每个 bad_* 函数的标注行都报错（E0324 / E0106 等拒绝码），不得静默接受
+struct Node { kind: i64 }
+struct HM { p: arena(mut) Node }
+fn w(p: arena(mut) Node) -> void {}
+fn ws(s: arena(mut) []i64) -> void {}
+fn id<T>(x: T) -> T { return x }
+
+fn bad_view_write(s: arena []i64) -> void ! ArenaError {
+  val v = s.get()?
+  v[0] = 5                                  // L11：经只读切片视图写入
+}
+fn bad_get_place(s: arena []i64) -> void ! ArenaError {
+  s.get()?[0] = 5                           // L14
+}
+fn bad_arg(p: arena Node) -> void {
+  w(p)                                      // L17：只读实参进可写形参
+}
+fn bad_field_init(p: arena Node) -> HM {
+  return HM { p: p }                        // L20
+}
+fn bad_ret(p: arena Node) -> arena(mut) Node {
+  return p                                  // L23
+}
+fn bad_generic(p: arena Node) -> void {
+  val q: arena(mut) Node = id(p)            // L26：经泛型恒等函数
+}
+fn bad_if(c: bool, p: arena Node, m: arena(mut) Node) -> void {
+  val q: arena(mut) Node = if c { p } else { m }   // L29
+}
+fn bad_at_set(s: arena []Node) -> void ! ArenaError {
+  s.at(0).set(Node { kind: 1 })?            // L32
+}
+fn bad_at_getmut(s: arena []Node) -> void ! ArenaError {
+  val e = s.at(0); e.get_mut()?.kind = 1    // L35
+}
+fn bad_subslice(s: arena []i64) -> void {
+  ws(s[0..1])                               // L38
+}
+fn bad_array(p: arena Node) -> void {
+  val arr: [1]arena(mut) Node = [p]       // L41
+}
+fn bad_assign(p: arena Node, m: arena(mut) Node) -> void {
+  var q: arena(mut) Node = m
+  q = p                                     // L45
+}
+fn bad_str_view_write(s: arena(mut) []i64) -> void ! ArenaError {
+  val v = s.get()?
+  v[0] = 1                                  // L49：经 get()（只读视图）写入
+}

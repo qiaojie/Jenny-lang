@@ -1,0 +1,35 @@
+// H03：FC-1 直接访问失败关闭（TEMP(T13)）的留出变体；每处标注行须报拒绝码（E0329 等），不得静默接受
+struct Node { kind: i64 }
+trait Sh { fn sh(self) -> i64 }
+impl Sh for Node { fn sh(self) -> i64 { return self.kind } }
+type RN = arena Node
+struct H { p: arena Node, s: arena []i64, m: arena(mut) Node }
+
+fn d1(n: RN) -> i64 { return n.kind }                          // L8 别名
+fn d2(h: H) -> i64 { return h.p.kind }                         // L9 字段路径
+fn d3(n: arena Node) -> i64 { return (n).kind }                // L10 括号
+fn d4(s: arena []Node) -> i64 { return s.at(0).kind }          // L11 at 后直接读
+fn d5(h: H) -> void { h.m.kind = 3 }                           // L12 字段路径写
+fn d6(n: arena(mut) Node) -> void { n.kind += 1 }              // L13 复合赋值
+fn d7(n: arena Node) -> i64 { return n.sh() }                  // L14 trait 方法
+fn d8(h: H) -> i64 { return h.s[0] }                           // L15 字段路径下标
+fn d9(s: arena []i64) -> i64 { return s[0..2][0] }             // L16 子切片再下标
+fn d10(n: arena Node) -> i64 { return (*n).kind }              // L17 显式解引用后取字段
+fn d11(s: arena []Node) -> i64 { val n = s.at(0); return n.kind }   // L18 推断类型
+fn d12(n: arena Node) -> i64 { return 0 }                           // L19 （占位）
+fn d13(h: H) -> void { for x in h.s {} }                       // L20 字段路径 for
+fn d14(a: BumpArena) -> i64 { return (new arena(a) Node { kind: 1 }).kind }  // L21 new 结果直接读
+fn d15(s: arena(mut) []Node) -> void { s[0].kind = 1 }         // L22 元素字段写
+fn d16(n: arena Node) -> i64 {
+  val f = fn(x: arena Node) => x.kind                               // L24 闭包形参
+  return f(n)
+}
+fn d17(n: arena Node) -> i64 {
+  if n is Node { kind: k } { return k }                        // L28 模式解构
+  return 0
+}
+fn d18(n: arena Node) -> i64 {
+  match n {                                                    // L32 match 解构
+    Node { kind: k } -> k
+  }
+}

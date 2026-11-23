@@ -1,0 +1,18 @@
+# H21 蓝图（配对 .jni / .jn，验收线留出探针）
+
+```jenny_decl
+module case
+import pa
+import pa.{RN, AP, take_mut}
+
+pub struct LNode { pub v: i64 }
+
+impl LNode {
+  pub fn up(self, p: arena LNode) -> void
+}
+
+pub fn gen_alias<U: Boxable>(p: AP<U>) -> void
+pub fn gen_qual<U: Boxable>(p: pa.AP<U>) -> void
+pub fn ro_alias(p: RN) -> void
+pub fn ro_qual(p: pa.RN) -> void
+```

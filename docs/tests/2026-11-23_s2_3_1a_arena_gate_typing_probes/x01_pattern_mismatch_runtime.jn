@@ -1,0 +1,10 @@
+// X01（既有问题定性，非本单引入）：结构模式与被测值类型不符时检查器不报错；看 jrt 实际怎么执行
+struct Node { kind: i64 }
+
+fn fi(n: i64) -> i64 {
+  if n is Node { kind: k } { return k + 100 }
+  return 7
+}
+fn drive() -> i64 {
+  return fi(5)
+}

@@ -1,0 +1,7 @@
+// H14：narrow_to() 归 1b，本单期间不得被静默接受
+// 期望：L6 报 E0109（门禁）或其他拒绝码；0 错误即为门禁泄漏
+struct Node { kind: i64 }
+
+fn b6(p: arena Node, a: BumpArena) -> void ! ArenaError {
+  val q: arena Node = p.narrow_to(a)?
+}

@@ -1,0 +1,40 @@
+// H11：E0202（派生借用存活时 kill 域所有者）与 E0325（整段可写切片 mut 交出）留出变体
+struct Hold { a: BumpArena, k: i64 }
+fn use_v(v: str) -> void {}
+fn mf(mut x: []i64) -> void {}
+
+fn k1() -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s = a.alloc_str("hi")
+  val v = s.get()?
+  a = BumpArena.new(32)                                       // L10 重绑定 → E0202
+  use_v(v)
+}
+fn k2(own h: Hold) -> void ! ArenaError {
+  var hh = h
+  val s = hh.a.alloc_str("hi")
+  val v = s.get()?
+  hh.a = BumpArena.new(8)                                     // L17 字段覆写 → E0202
+  use_v(v)
+}
+fn m1(s: arena(mut) []i64) -> void ! ArenaError {
+  val m = s.get_mut()?
+  val m2 = m
+  mf(mut m2)                                                  // L23 别名后 mut 交出 → E0325
+}
+fn m2(s: arena(mut) []i64) -> void ! ArenaError {
+  val m = s.get_mut()?
+  mf(mut m[0..2])                                             // L27 子切片 mut 交出 → E0325
+}
+fn m3(c: bool, s: arena(mut) []i64, t: arena(mut) []i64) -> void ! ArenaError {
+  val m = s.get_mut()?
+  val n = t.get_mut()?
+  var x = m
+  if c { x = n }
+  mf(mut x)                                                   // L34 合流后 mut 交出 → E0325
+}
+fn m4(s: arena(mut) []i64) -> void ! ArenaError {
+  val m = s.get_mut()?
+  val f = fn() => mf(mut m)                                        // L38 闭包内 mut 交出 → E0325
+  f()
+}

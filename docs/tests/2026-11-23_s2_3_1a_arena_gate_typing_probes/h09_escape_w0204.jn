@@ -1,0 +1,12 @@
+// H09：W0204 逃逸留出变体；每处标注行须报 W0204
+struct Node { kind: i64 }
+struct H { p: arena Node }
+
+fn e1(p: arena Node) -> H { return H { p: p } }              // L5 结构体
+fn e2(p: arena Node) -> (arena Node, i64) { return (p, 1) }  // L6 元组
+fn e3(p: arena Node) -> [1]arena Node { return [p] }       // L7 数组
+fn e4(p: arena Node, mut h: H) -> void { h.p = p }           // L8 mut 形参字段
+fn e5(p: arena Node, mut v: Vec<arena Node>) -> void { v.push(p) }   // L9 外部容器
+fn e6(s: arena str) -> arena str { return s[0..1] }          // L10 子串
+fn e7(p: arena Node) -> heap H { return new heap H { p: p } } // L11 堆对象
+fn e8(c: bool, p: arena Node) -> arena Node { return if c { p } else { null } }  // L12

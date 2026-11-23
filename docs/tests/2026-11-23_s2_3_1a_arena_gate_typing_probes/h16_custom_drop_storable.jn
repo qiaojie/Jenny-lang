@@ -1,0 +1,13 @@
+// H16：带 drop 钩子的类型不满足 ArenaStorable（next/04 §6.2 末段“自定义 drop 的类型不满足”）
+// 期望：L9、L10、L12 各报 E0327
+struct D { x: i64 }
+impl D {
+  fn drop(own self) -> void {}
+}
+struct Outer { d: D, k: i64 }
+
+fn c6(p: arena D) -> void {}
+fn c6b(p: arena []Outer) -> void {}
+fn c6c(a: BumpArena) -> void {
+  val q: arena(mut) D = new arena(a) D { x: 1 }
+}

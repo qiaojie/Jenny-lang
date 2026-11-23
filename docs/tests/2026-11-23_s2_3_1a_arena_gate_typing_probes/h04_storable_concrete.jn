@@ -1,0 +1,29 @@
+// H04：ArenaStorable 具体类型（E0327）留出变体；每处标注行须报 E0327（或其他拒绝码）
+struct S { name: String }
+enum E { A(String), B }
+struct D { x: i64 }
+impl Drop for D { fn drop(mut self) {} }
+type V = Vec<i64>
+struct VS { v: str }
+
+fn c1(p: arena []String) -> void {}                           // L10
+fn c2(p: arena (i64, String)) -> void {}                      // L11
+fn c3(p: arena V) -> void {}                                  // L12 别名
+fn c4(p: arena []str) -> void {}                              // L13 视图元素
+fn c5(p: arena E) -> void {}                                  // L14 枚举载荷
+fn c6(p: arena D) -> void {}                                  // L15 自定义 drop
+fn c7(p: arena [2]String) -> void {}                        // L16 定长数组
+fn c8(p: arena []arena []String) -> void {}                   // L17 嵌套切片
+fn c9(p: arena VS) -> void {}                                 // L18 含视图字段
+fn c10(a: BumpArena, s: String) -> void {
+  val x = a.alloc_slice_fill(3, s)                            // L20 泛型方法具体实参
+}
+fn c11(a: BumpArena, src: []String) -> void {
+  val x = a.alloc_slice(src)                                  // L23
+}
+fn c12(a: BumpArena) -> void {
+  val x = new arena(a) S { name: "x".to_string() }            // L26
+}
+fn c13(p: arena heap S) -> void {}                            // L28 heap
+fn c14(p: arena(mut) []Vec<i64>) -> void {}                   // L29
+fn c15(p: arena (String)) -> void {}                          // L30 括号分组

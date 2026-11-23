@@ -1,0 +1,15 @@
+// H20：对照——同样的结构模式用在 heap Node 与 handle Node 上，检查器怎么判（用于定位 H12/H13 根因）
+struct Node { kind: i64 }
+
+fn fh(n: heap Node) -> i64 {
+  if n is Node { kind: k } { return k }
+  return 0
+}
+fn fw(n: handle Node) -> i64 {
+  if n is Node { kind: k } { return k }
+  return 0
+}
+fn fi(n: i64) -> i64 {
+  if n is Node { kind: k } { return k }
+  return 0
+}

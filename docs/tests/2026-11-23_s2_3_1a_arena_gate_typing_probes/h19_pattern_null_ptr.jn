@@ -1,0 +1,16 @@
+// H19：对 null 的无品牌 arena 指针做结构模式解构——若被接受，就是对空指针的免检读取
+// 期望：L6 报拒绝码
+struct Node { kind: i64 }
+
+fn f() -> i64 {
+  val n: arena Node = null
+  if n is Node { kind: k } { return k }
+  return 0
+}
+fn g(s: arena []Node) -> i64 {
+  val e: arena Node = s.at(0)
+  return match e {
+    Node { kind: k } -> k
+    _ -> 0
+  }
+}

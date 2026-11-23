@@ -165,3 +165,16 @@
 - **交 `T-20261123-s2-3-1b-arena-brand-rules`（1b）：** 品牌体系（`BumpArena<'a>`、`arena('a) …`、`narrow_to()`、`E0321`/`E0303`/`E0330`/`E0332`/`E0333`/`E0334`/`E0340`）、kill 点实例化溯源与直接访问证明（退役 `T13`）、`E0322`（释放 `E0322-N1.jn` `mode: known` 与 `E0322-P1.jn` `gap`）以及 `E0329-P1`/`E0331-P1`/`W0204-P1` 品牌正例。
 - **交 `S2.3-2`：** `jrt` Arena 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`、`ArenaError` 运行期行为）与正例语料去 `exec: skip`（含 P-33 §9.6 第 2 行执行断言）。
 - **交 `S2.3-3`：** 为 `fuzz.ts` 补齐无品牌/有品牌 Arena 生成算子。
+
+## 验收结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线：** `claude-acceptance`（2026-11-23），验收对象 `5bdee34f`，报告 [`2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)，探针 [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/)
+- **门禁（主控实测）：** `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0 处、新种子 `20280012` fuzz 0/0。
+- **挂红原因（健全性红线，`soundness_defects = 3`）：**
+  1. **F1（本单引入）：** 用结构模式解构无品牌 arena 指针（`if n is Node { kind: k }`、`match n { Node { kind: k } -> … }`，`n` 为 `null` 也一样）0 错误接受，绕过 `get()` 校验直接读字段；FC-1 失败关闭漏了这条路径（next/04 §4.1 → `E0329` / `E0216`）。
+  2. **F2（本单引入）：** 域所有者是宿主字段 `h.a` 时，派生借用存活期间 `h.a = …`、`drop h`、`h = …` 不报 `E0202`（next/04 §4.2）。
+  3. **`D242`（既有，已登记）：** 结构模式类型头与被测类型不相容（`i64`、`handle Node`）时不报错，`jrt` 拒绝执行。
+- **其他须修：** F3 无品牌 `p.narrow_to(a)?` 让 `check` 抛 `TyCoverageError` 内部异常；F4 `E0202-N72`、`E0329-N2`、`E0324-N3` 多分支合在一个文件，撤回 drop 分支 / `for` 分支后门禁仍绿；F5 `test` 块里的语句级 `@safe` 不参与消警与 `W0307`；F6 `new arena` 同语句重复报 `E0327`；F7 重复 `E0345` 与 `showType` 丢 `(mut)`。
+- **通过项：** `ArenaStorable` 五维与同名异源、`E0324` / `E0515` 五维（含跨包配对 `.jni`）、`E0323` / `E0325` / `E0327` / `E0328` / `E0331` / `W0204` / `W0306` / `W0307`、品牌形态仍报 `E0109`、FC-1 已列 6 类直接访问的 16 种变体，均按规范报码；台账只追加合规。
+- **建议：** 用户裁定后退回同分支做 1 轮小返工，返工清单见报告 §8。本轮不追加台账与提案的“已验收”标记。

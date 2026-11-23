@@ -1,0 +1,30 @@
+// H18：域所有者为宿主字段时的 kill 点（next/04 §4.2“重绑定 / drop / 覆写”）
+// 期望：L10（字段覆写）、L17（drop 宿主）、L24（整体覆写宿主）各报 E0202；对照 L31 局部变量重绑定已报 E0202
+struct Hold { a: BumpArena, k: i64 }
+fn use_v(v: str) -> void {}
+
+fn k2(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h.a = BumpArena.new(8)
+  use_v(v)
+}
+fn k5(own h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  drop h
+  use_v(v)
+}
+fn k6(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h = Hold { a: BumpArena.new(8), k: 0 }
+  use_v(v)
+}
+fn k7() -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  a = BumpArena.new(8)
+  use_v(v)
+}
