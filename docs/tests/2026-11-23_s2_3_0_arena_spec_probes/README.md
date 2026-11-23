@@ -18,3 +18,15 @@
 | `h09b_spin_val_position.jn` | 对照 | @spin expr 写在 val 初值位 | E0348（与台账 D166 描述一致） |
 | `h10_stmt_safe_yield.jn` | 1 边界 | @safe 后面跟 yield 应被拒 | **不符：只报 E0109（AnnotatedStmt 门禁、iter fn 门禁、YieldStmt 门禁）**，和 H02 同一个根因 |
 | `h11a/b_bounds_merge_*.jn`、`h12a/b_bounds_loop_*.jn` | 4 成对 | --allow-vnext 下，带不带语句级 @safe 的边界证明结论一致 | 符合（四份都报 E0711） |
+
+## 返工复核（验收对象 `bf6d4100`）
+
+| 探针 | 实测（bf6d4100） |
+| :--- | :--- |
+| H01、H04～H08、H11/H12 | 与首轮一致，全部符合（H05、H08 run pass） |
+| `h02_stmt_safe_outside_grammar.jn` | **已修复**：E0112×3 + E0109×3 |
+| `h03_stmt_safe_forbidden.jn` | E0112×9（块尾 match 不再报两次） |
+| `h09_spin_not_hijacked.jn` | 仍抛 TyCoverageError（既有问题 D241，非本单） |
+| `h10_stmt_safe_yield.jn` | **已修复**：E0112×1 + E0109×3 |
+| `h13_whitelist_no_overreject.jn`（新增） | 右侧是 if / match 表达式的 val / 赋值 / return 与括号表达式语句：只报 E0109×4，无 E0112，白名单没有误杀 |
+| `h14_whitelist_labeled_loops.jn`（新增） | 带标签的 while / for / continue / break：E0112×4 + E0109×4 |

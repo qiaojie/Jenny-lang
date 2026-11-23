@@ -1,0 +1,20 @@
+// H13（返工复核，维度 1 防误杀）：白名单只看语句种类，不看语句里的表达式。
+// return / val / 赋值的右侧是 if / match 表达式时仍是合法 AnnotatedStmt，期望只报门禁 E0109（共 4 处），不报 E0112、0 个 E0105。
+fn pick(n: i64) -> i64 {
+  @safe("val 右侧是 if 表达式")
+  val a: i64 = if n > 0 { 1 } else { 2 }
+  var b: i64 = 0
+  @safe("赋值右侧是 match 表达式")
+  b = match n {
+    0 -> 10
+    _ -> 20
+  }
+  @safe("括号包住的调用表达式语句")
+  (pick2(a))
+  @safe("return 带 if 表达式")
+  return if b > a { b } else { a }
+}
+
+fn pick2(x: i64) -> i64 {
+  return x
+}
