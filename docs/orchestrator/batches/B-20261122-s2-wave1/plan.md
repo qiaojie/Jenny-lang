@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
@@ -66,7 +66,7 @@
 | P40 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】交接单要求提案总表 P-33 行“追加”状态，实施方实际改写了原文“待随 S2.3-1 同批落地”；规 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P41 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】第 0 步 FC 失败关闭清单按写法形状枚举（6 类直接访问），漏了模式解构，第 0 步核对也没查出来 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P42 | T-20261123-s2-3-1a-arena-gate-typing | 验收线报告健全性缺陷 3 个：验收线回执 metrics.soundness_defects = 3。红线零容忍：不自动返工，等用户裁定。 | 高 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
-| P43 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌  | 低 | 待处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P43 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -257,6 +257,12 @@
 - **做了什么**：按您拍板后对独立验收查出的全部七处问题完成了返工：补上了无品牌 Arena 指针在模式解构里的拦截，防止绕过检查直接读字段；把派生借用存活期的域销毁拦截扩到了结构体字段和宿主整体；消除了调用未开放收窄方法时的检查器崩溃，并补齐了测试块内的语句级安全标注与诊断去重。同时把原先合在一个文件里的多分支语料逐个拆开，复跑验收方原先存活的两刀撤回变异和四刀新增变异全部变红击杀。全量回归四十项、影响面扫描与预检八项全部通过，工作区干净，可转入独立返工复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m57s · 测试耗时 0s · Token 244.9k（in 191.8k / out 53.0k / think 21.3k / cache 7.40M） · 4 轮
 - **相关产出**：提交 `4d7b13a3` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 10：主控预检与全量回归（2026-11-23 16:52:03 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261123-s2-3-1a-arena-gate-typing。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m1s
+- **相关产出**：提交 `85645971`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -292,8 +298,8 @@
 
 #### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h31m（Agent 2h20m + 测试 10m38s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 2h36m（Agent 2h20m + 测试 15m39s）
 - **累计 Token 与费用**：agy 2.45M · claude 16.03M ($8.70)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
 - **需你留意的事（共 21 项）**：
