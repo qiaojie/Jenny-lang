@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-23
+> **最后更新：** 2026-11-24
 
 ---
 
@@ -18,7 +18,7 @@
 - [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）。**2026-11-23 用户定暂停实施**：规则缺口 G1～G10 集中论证后再续跑（汇总报告在 1b 工作分支 `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_rule_gaps_report.md`；决策单 Q2 暂不拍板）
   - [ ] 集中论证 1b 品牌规则缺口 G1～G10（纸面推演 + 集中裁定单），结论回写 next/04 与 P-34 `v2`
 - [ ] [P-34 带品牌参数的用户类型](../design/specs/proposal/arena_brand_parameterized_types_proposal.md)（`struct AstNode<'a>`，`G-34`）：~~独立评审~~（2026-11-23 不通过，2 Blocker / 5 Major / 9 Minor）→ 修订 `v2` → 定点复核 → 用户拍板
-- [ ] [P-35 废除 Arena 品牌系统与 `@safe` 运行期校验直访](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（用户 2026-11-23 提出，`agy-design` 起草；拍板后取代 P-34 与 `S2.3-1c`，`S2.3-1b` 改为无品牌清理）：~~独立评审~~（2026-11-23 不通过，1 Blocker / 5 Major / 9 Minor；用户已给推翻理由并接受 MVP 下终止进程，见附录 A.4）→ 修订 `v2`（[交接单](../handoff/T-20261123-p35-v2-revision.md)，交 `agy-design`）→ 定点复核 → 用户拍板
+- [ ] [P-35 废除 Arena 品牌系统与 `@safe` 运行期校验直访](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（用户 2026-11-23 提出，`agy-design` 起草；拍板后取代 P-34 与 `S2.3-1c`，`S2.3-1b` 改为无品牌清理）：~~独立评审~~（2026-11-23 不通过，1 Blocker / 5 Major / 9 Minor；用户已给推翻理由并接受 MVP 下终止进程，见附录 A.4）→ ~~修订 `v2`~~（[交接单](../handoff/T-20261123-p35-v2-revision.md)，`agy-design` 在分支 `P35-v2` 完成）→ ~~定点复核~~（2026-11-24 不通过，附录 D：1 Blocker / 1 Major / 3 Minor，复核提交 `3b6192d3` 在 `P35-v2`；Q8 侧表方案前提有误）→ 修订 `v3`（或用户先拍 Q8）→ 定点复核 → 用户拍板
 - [ ] `S2.3-1c` 落地 P-34（节点结构体的品牌形参）：交接单待 P-34 拍板后起草，排在 `S2.3-1b` 之后、`S2.3-2` 之前
 - [ ] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记）
 - [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`）：交接单待起草，需结构设计卡
