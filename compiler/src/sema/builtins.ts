@@ -50,7 +50,7 @@ export {
  * 放开某个阶段 2 条目时在这里登记一次（S2.2-1，2026-11-12：`HandleError`），所有消费者（名字解析、变体索引、核心类型模型）取 `BUILTIN_ERRORS_ACTIVE`，
  * 不各写一份名单。条目内容仍来自生成物 `BUILTIN_ERRORS_ALL`（单一真值源是 next/10）
  */
-export const STAGE2_OPENED_ERRORS: ReadonlySet<string> = new Set(["HandleError"]);
+export const STAGE2_OPENED_ERRORS: ReadonlySet<string> = new Set(["HandleError", "ArenaError"]);
 export const BUILTIN_ERRORS_ACTIVE: typeof BUILTIN_ERRORS_ALL = [
   ...BUILTIN_ERRORS_ALL.filter((e) => e.stage === 1),
   ...BUILTIN_ERRORS_ALL.filter((e) => e.stage !== 1 && STAGE2_OPENED_ERRORS.has(e.name)),

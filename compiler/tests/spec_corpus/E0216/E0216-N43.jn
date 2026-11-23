@@ -1,0 +1,13 @@
+// case: E0216-N43
+// spec: next/04 §4.1、§6.5（S2.3-1a FC-1）：对字面 `null` 的无品牌 arena 指针做结构模式解构必须报 E0216，不得绕过非空校验
+// expect: E0216
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad() -> i64 {
+  val n: arena Node = null
+  if n is Node { kind: k } { return k }
+  return 0
+}

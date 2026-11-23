@@ -83,7 +83,7 @@ test("编译器全部全名已登记（现有 88 个名字全覆盖，R15 S6-4 �
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 100); // 2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
+  assert.equal(used.size, 110); // 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

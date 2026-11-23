@@ -62,10 +62,10 @@ pub struct BumpArena {
 impl BumpArena {
   pub fn new(cap: isize) -> BumpArena
   pub fn alloc_str(self, s: str) -> arena str
-  pub fn alloc_slice<T>(self, src: []T) -> arena []T
-  pub fn alloc_slice_fill<T>(self, n: isize, fill: T) -> arena(mut) []T
-  pub fn alloc_slice_mut<T>(self, src: []T) -> arena(mut) []T
-  pub fn empty_slice<T>(self) -> arena(mut) []T
+  pub fn alloc_slice<T: ArenaStorable>(self, src: []T) -> arena []T
+  pub fn alloc_slice_fill<T: ArenaStorable>(self, n: isize, fill: T) -> arena(mut) []T
+  pub fn alloc_slice_mut<T: ArenaStorable>(self, src: []T) -> arena(mut) []T
+  pub fn empty_slice<T: ArenaStorable>(self) -> arena(mut) []T
 }
 
 @builtin(ref_ctor, syntax = "arena T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")

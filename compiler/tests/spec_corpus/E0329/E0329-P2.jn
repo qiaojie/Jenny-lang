@@ -1,0 +1,31 @@
+// case: E0329-P2
+// spec: next/04 §4.1、§4.2、§6.5、§6.6（S2.3-1a FC-1 全部 8 类非直接访问合法放行）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+struct Node { kind: i64 }
+
+fn good(a: BumpArena, p: arena(mut) Node, q: arena Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64) -> i64 ! ArenaError {
+  val n1: Node = p.get()?
+  var acc: i64 = n1.kind
+  if q.get_opt() is some(n2) {
+    acc = acc + n2.kind
+  }
+  p.get_mut()?.kind = acc
+  p.set(Node { kind: acc })?
+  val sub_s: arena str = s[0..s.len()]
+  val sub_sl: arena []i64 = sl[0..sl.len()]
+  val elem_ref: arena i64 = sl.at(0)
+  val m_elem: arena(mut) i64 = ms.at(0)
+  val eq1: bool = q == null
+  val eq2: bool = elem_ref == elem_ref
+  val m: []i64 = ms.get_mut()?
+  m[0] = acc
+  val fresh: arena(mut) Node = new arena(a) Node { kind: acc }
+  if eq1 && eq2 && sub_s.len() >= 0 && sub_sl.len() >= 0 && m_elem == m_elem && fresh != null {
+    return acc
+  }
+  return acc
+}

@@ -1159,10 +1159,10 @@ test("T24: P-31 #17 — .jni 文档表 1:1 校验、状态与 stage 一致、禁
     const dir = mkSandbox();
     try {
       const p = join(dir, "library/builtin/domains.jni");
-      const bad = readFileSync(p, "utf8").replace("| `ArenaError` | `vnext` |", "| `ArenaError` | `现行` |");
+      const bad = readFileSync(p, "utf8").replace("| `HandleError` | `现行` |", "| `HandleError` | `vnext` |");
       writeFileSync(p, bad);
       const r = checkBuiltins(dir);
-      assert.ok(r.problems.some((x) => x.includes("ArenaError") && x.includes("不一致")), r.problems.join("\n"));
+      assert.ok(r.problems.some((x) => x.includes("HandleError") && x.includes("不一致")), r.problems.join("\n"));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1286,6 +1286,7 @@ test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一
     CastError: `val x_ce: CastError = CastError.OutOfRange; val x_ce2: CastError = do_clone<CastError>(x_ce); assert(x_ce2 is CastError.OutOfRange)`,
     StrError: `val x_se: StrError = StrError.InvalidUtf8Boundary; val x_se2: StrError = do_clone<StrError>(x_se); assert(x_se2 is StrError.InvalidUtf8Boundary)`,
     HandleError: `val x_he: HandleError = HandleError.Invalid; val x_he2: HandleError = do_clone<HandleError>(x_he); assert(x_he2 is HandleError.Invalid)`,
+    ArenaError: `val x_ae: ArenaError = ArenaError.Invalid; val x_ae2: ArenaError = do_clone<ArenaError>(x_ae); assert(x_ae2 is ArenaError.Invalid)`,
     "handle T": `val x_wh: handle Node = null; assert(do_clone<handle Node>(x_wh) == null)`,
   };
   for (const h of cloneHosts) {

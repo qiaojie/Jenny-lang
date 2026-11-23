@@ -348,12 +348,14 @@ export function nestedRefAfterSubst(
     if (isRefCtor(inner)) return true;
     // D25：类型形参被代入成 `U?` 才算实例化产生的（定义里直接写出的 `heap T?` 已在定义处报 E0304）
     if (inner !== t.inner && nullableInner(t.ctor, inner)) return true;
-    // P-33 Q4-A1：无约束泛型类型别名代入后，视图进入非 shared 引用构造器直接内层（排除 heap/gc dyn/fn 与 arena str）报 E0305
+    // P-33 Q4-A1 / §9.3：无约束泛型类型别名代入后，视图进入非 shared 引用构造器直接内层（排除 heap/gc dyn/fn 与 arena []T 切片本身）报 E0305；
+    // 注：`type AP<T> = arena T` 代入 `AP<str>` 时 `inner !== t.inner` 触发 E0305（§9.6 #13），直接写的 `arena str` 满足 `inner === t.inner` 不触发；
+    // `type AS<T> = arena []T` 代入 `AS<str>` 时 `t.inner` 是 TypeSlice（`inner === t.inner`），落到 walkTypes 展开检查报 E0327
     if (
       inner !== t.inner &&
       t.ctor !== "shared" &&
       !((t.ctor === "heap" || t.ctor === "gc") && (inner.kind === "TypeDyn" || inner.kind === "TypeFn")) &&
-      !(t.ctor === "arena" && inner.kind === "TypeName" && nomName(inner) === "str") &&
+      !(t.ctor === "arena" && inner.kind === "TypeSlice") &&
       isViewCheck !== undefined &&
       isViewCheck(inner)
     ) {
@@ -540,7 +542,7 @@ export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
 };
 
 export const BUILTIN_HOSTS: ReadonlySet<string> = new Set([
-    "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError",
+    "Vec", "SlotBuf", "SlotPut", "String", "str", "literal", "AnyError", "BumpArena",
     "Range", "RangeInclusive", "Ordering", "FaultCode", ...BUILTIN_ERRORS_ACTIVE.map((e) => e.name), ...SCALARS,
 ]);
 

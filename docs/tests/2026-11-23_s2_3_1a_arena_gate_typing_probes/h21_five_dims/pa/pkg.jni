@@ -1,0 +1,12 @@
+```jenny_decl
+module pa
+
+pub struct Node {
+  pub v: i64
+}
+
+pub type RN = arena Node
+pub type AP<T> = arena T
+
+pub fn take_mut(p: arena(mut) Node) -> void
+```

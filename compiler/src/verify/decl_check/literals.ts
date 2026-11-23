@@ -145,8 +145,9 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
     // 弱柄内建 null（C15）；主柄只有 `handle(own)? T` 可空，guard 没有空位（P-20 裁定 6）
       if (want.kind === "TypeRef") {
         if (want.ctor === "handle") return yes(!want.params.includes("own"));
-      return yes(want.ctor !== "heap" && want.ctor !== "borrow");
-    }
+        if (want.ctor === "arena") return yes(want.brand === null);
+        return yes(want.ctor !== "heap" && want.ctor !== "borrow");
+      }
       if (want.kind !== "TypeName") return null;
     const n0 = nomName(want);
     if (n0 === "Self" && dc.state.ctx.selfImpl != null) return literalCompatCo(dc, dc.state.ctx.selfImpl, fam);

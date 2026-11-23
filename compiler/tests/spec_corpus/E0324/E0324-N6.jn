@@ -1,0 +1,11 @@
+// case: E0324-N6
+// spec: next/04 §4.2（S2.3-1a）：经只读 `arena Node` 直接写字段 `p.kind = 2` 报 E0324（单分支独立文件）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node) -> void {
+  p.kind = 2
+}

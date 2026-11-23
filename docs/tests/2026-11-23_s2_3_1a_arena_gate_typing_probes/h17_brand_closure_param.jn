@@ -1,0 +1,6 @@
+// H17：闭包形参类型里的品牌写法仍关门禁
+// 期望：L5 报 E0109
+fn b5() -> void {
+  val f: fn(arena('a) []i64) -> isize =
+    fn(x: arena('a) []i64) => x.len()
+}

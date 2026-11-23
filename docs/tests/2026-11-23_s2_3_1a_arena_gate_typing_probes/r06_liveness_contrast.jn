@@ -1,0 +1,33 @@
+// R06（定位 R04 第 22 行误报）：视图最后一次使用之后再覆写来源，对照普通 String 视图与局部 BumpArena
+fn use_v(v: str) -> void {}
+struct HS { s: String, k: i64 }
+struct Hold { a: BumpArena, k: i64 }
+
+fn str_field(mut h: HS) -> void {
+  val v: str = h.s[0..1]
+  use_v(v)
+  h.s = "x".to_string()
+}
+fn str_local() -> void {
+  var s: String = "ab".to_string()
+  val v: str = s[0..1]
+  use_v(v)
+  s = "x".to_string()
+}
+fn arena_local() -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(8)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  use_v(v)
+  a = BumpArena.new(8)
+}
+fn arena_field(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  use_v(v)
+  h.a = BumpArena.new(8)
+}
+fn handle_null(w: handle HS) -> i64 {
+  if w is null { return 0 }
+  return 1
+}

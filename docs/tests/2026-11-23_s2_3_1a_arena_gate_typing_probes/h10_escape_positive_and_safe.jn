@@ -1,0 +1,20 @@
+// H10：W0204 正例与 @safe 作用域（期望：0 错误；只在 L16 报 W0204，在 L14 报 W0307）
+struct Node { kind: i64 }
+struct H { p: arena Node }
+fn take(p: arena Node) -> void {}
+
+fn ok_local(p: arena Node) -> void {
+  val h = H { p: p }                                          // 存入局部 struct：不须申明
+  take(p)                                                     // 传参：不须申明
+}
+@safe("调用方保证域存活")
+fn ok_fn(p: arena Node) -> arena Node { return p }
+fn mix(c: bool, p: arena Node) -> arena Node {
+  if c {
+    @safe("此处不逃逸")                                        // L14：未覆盖任何告警 → W0307
+    val q = p
+    return q                                                  // L16：W0204
+  }
+  @safe("调用方保证域存活")
+  return p
+}

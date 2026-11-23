@@ -1,0 +1,29 @@
+// R04（返工复核留出，正例）：F2 修法不得误伤
+// 期望：0 错误（覆写宿主里与该视图无关的字段、另一只 BumpArena、视图死亡后再覆写、视图来源是形参时 drop 局部域）
+struct Hold { a: BumpArena, b: BumpArena, k: i64 }
+fn use_v(v: str) -> void {}
+
+fn ok_other_field(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h.k = 5
+  use_v(v)
+}
+fn ok_other_arena(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h.b = BumpArena.new(8)
+  use_v(v)
+}
+fn ok_after_dead(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  use_v(v)
+  h.a = BumpArena.new(8)
+}
+fn ok_param_src(p: arena str) -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(8)
+  val v: str = p.get()?
+  drop a
+  use_v(v)
+}

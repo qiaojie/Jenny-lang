@@ -632,7 +632,7 @@ flowchart LR
 
 | # | 事项 | 拍板 |
 | :-: | :--- | :--- |
-| 18 | 用户代码能否声明超 trait（`trait Sub: Base`） | **不开放。** `TraitDecl` 的超 trait 子句 `[ ":" , TraitBounds ]` 只用于内建蓝图（`ownerPkg === "<builtin>"`），用户代码写了报错，组合约束一律写 `+`。这是长期规则，不是等 `P31-2` 再开放的临时限制。**2026-11-22 加注（`P-33` 附录 F Q7-B′，用户拍板）：加内建自动标记例外——用户 trait 的超 trait 子句只允许写 `NonView` / `Boxable`（可 `+` 组合），写用户 trait、协议 trait 或约束别名照旧报错；随 `P-33` 实施单生效** |
+| 18 | 用户代码能否声明超 trait（`trait Sub: Base`） | **不开放。** `TraitDecl` 的超 trait 子句 `[ ":" , TraitBounds ]` 只用于内建蓝图（`ownerPkg === "<builtin>"`），用户代码写了报错，组合约束一律写 `+`。这是长期规则，不是等 `P31-2` 再开放的临时限制。**2026-11-22 加注（`P-33` 附录 F Q7-B′，用户拍板）：加内建自动标记例外——用户 trait 的超 trait 子句只允许写 `NonView` / `Boxable`（可 `+` 组合），写用户 trait、协议 trait 或约束别名照旧报错；随 `P-33` 实施单生效。2026-11-23 加注（`P-33` 附录 I A4，用户拍板）：白名单扩充加入 `ArenaStorable`（`NonView` / `Boxable` / `ArenaStorable`），随 `S2.3-1a` 实施单生效** |
 
 **理由：**
 - 对用户代码，超 trait 的主要好处（少写约束名、在实现处检查）用 `+` 都能做到。

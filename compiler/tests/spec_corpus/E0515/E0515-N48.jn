@@ -1,0 +1,11 @@
+// case: E0515-N48
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #1）：泛型函数把 T 分配为 arena T 且签名只写 <T>，定义处报一条合并 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+@safe("仅测 E0515")
+fn put<T>(a: BumpArena, own x: T) -> arena T {
+  val p: arena T = new arena(a) own x
+  return p
+}

@@ -17,7 +17,7 @@
 
 | 错误名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `ArenaError` | `vnext` | 阶段 2 (`S2.3`) | — | `next/04 §4.1` |
+| `ArenaError` | `现行` | 阶段 2 (`S2.3-1a`) | — | `next/04 §4.1` |
 | `HandleError` | `现行` | 阶段 2 (`S2.2`) | — | `next/05 §3` |
 
 ## 3. 方法文档表
@@ -72,11 +72,13 @@ struct BorrowGuard<T: Boxable> {}
 @builtin(ref_ctor, syntax = "borrow(mut) T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields", stage = "mvp")
 struct BorrowMutGuard<T: Boxable> {}
 
-@builtin(builtin_error, type_key = "builtin.ArenaError", stage = "vnext")
+@builtin(builtin_error, type_key = "builtin.ArenaError", stage = "mvp")
 pub error ArenaError {
   Invalid = "arena has been destroyed",
   BrandMismatch = "arena brand token does not match",
 }
+
+impl Clone for ArenaError { pub fn clone(self) -> ArenaError }
 
 @builtin(builtin_error, type_key = "builtin.HandleError", stage = "mvp")
 pub error HandleError {

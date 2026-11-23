@@ -232,16 +232,16 @@ test("DomainBound 基例与归纳（next/02 §5.1 定义）", () => {
 
 // ---------------- ArenaStorable ----------------
 
-test("ArenaStorable 基例与归纳（next/04 §6.2）", () => {
+test("ArenaStorable 基例与归纳（next/04 §6.2；P-07 §3.3.3 裁撤冻结 Vec；P-33 §9）", () => {
   for (const t of ["i64", "bool", "char", "f64", "literal", "arena Vec3", "arena str", "arena('a) Vec3",
-    "handle Vec3", "gc(weak) Vec3"]) {
+    "arena []i64", "arena(mut) []i64", "handle Vec3", "gc(weak) Vec3"]) {
     expect("arenaStorable", t, "yes");
   }
   expect("arenaStorable", "Vec3", "yes"); // 纯标量 struct
   expect("arenaStorable", "(i64, bool)", "yes");
   expect("arenaStorable", "[4]i64", "yes");
   expect("arenaStorable", "i64?", "yes");
-  expect("arenaStorable", "Vec<i64>", "yes"); // 冻结形态
+  expect("arenaStorable", "Vec<i64>", "no"); // P-07 §3.3.3 裁撤冻结 Vec
   expect("arenaStorable", "Vec<str>", "no");
   expect("arenaStorable", "Opt<i64>", "yes");
   expect("arenaStorable", "E1", "yes"); // 平凡错误载荷
@@ -360,7 +360,7 @@ test("泛型形参：裸形参保守默认", () => {
   expectIn(bare, "isView", "T", "deferred");
   expectIn(bare, "treeOnly", "T", "deferred");
   expectIn(bare, "domainBound", "T", "deferred");
-  expectIn(bare, "arenaStorable", "T", "deferred");
+  expectIn(bare, "arenaStorable", "T", "no"); // P-33 §9：无 ArenaStorable 约束的泛型形参抽象判 no
   expectIn(bare, "mayContainStrongGc", "T", "deferred");
   expectIn(bare, "needsDrop", "T", "yes"); // K1：UniqueMove∧NeedsDrop
   expectIn(bare, "send", "T", "no"); // §5.1 第 12 行
@@ -504,7 +504,7 @@ test("P-33 / D231：nonViewType / boxableType / boundsExcludeView 与 W<T> 存�
   assert.equal(nonViewType(bare, parseType("Undeclared"), true), "deferred");
   assert.equal(boxableType(bare, parseType("Undeclared"), true), "deferred");
 
-  for (const m of ["NonView", "Boxable", "TrivialCopy", "SharedValue", "Send", "Sync"]) {
+  for (const m of ["NonView", "Boxable", "TrivialCopy", "SharedValue", "Send", "Sync", "ArenaStorable"]) {
     const mx = ixWith({ T: [m] });
     assert.equal(boundsExcludeView(mx.typeParams.get("T")!), true, `boundsExcludeView(${m})`);
     assert.equal(nonViewType(mx, parseType("T"), true), "yes", `nonView(T: ${m})`);
@@ -512,6 +512,8 @@ test("P-33 / D231：nonViewType / boxableType / boundsExcludeView 与 W<T> 存�
     assert.equal(boxableType(mx, parseType("T"), true), m === "Boxable" ? "yes" : "no", `boxable(T: ${m})`);
     // 具名包装 Box<T>（非 RefCtor / 非 Nullable）只要 T: NonView 即满足 Boxable
     assert.equal(boxableType(mx, parseType("Box<T>"), true), "yes", `boxable(Box<T>: ${m})`);
+    // P-33 §9：ArenaStorable 仅由 ArenaStorable 约束满足，TrivialCopy 不可隐式升格为 ArenaStorable
+    expectIn(mx, "arenaStorable", "T", m === "ArenaStorable" ? "yes" : "no");
   }
 
   // 3. 第 0 步核对补充 #5：W<T>（不含 / 含具体 unique 字段）的 UniqueMove / TrivialCopy / SharedValue 三态与 trivialCopyBlame

@@ -1,0 +1,14 @@
+// case: E0202-N74
+// spec: next/04 §2、§4.2（S2.3-1a）：域所有者为宿主字段 `h.a` 时，派生借用存活期间覆写字段 `h.a = …` 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Hold { a: BumpArena, k: i64 }
+
+fn bad_host_field_overwrite(mut h: Hold) -> isize ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h.a = BumpArena.new(8)
+  return v.len()
+}

@@ -163,6 +163,13 @@ import {
   blockDiverges,
 } from "./synth.ts";
 import { noteGenericFnValue, reportUnprovable, assertProvableOperand, fillExtOpaque, commitDiscardedTy } from "./unprovable.ts";
+import {
+  checkArenaComparison,
+  isUnbrandedArena,
+  reportArenaDirectFieldWrite,
+  reportArenaDirectFor,
+  reportArenaDirectIndex,
+} from "../arena/index.ts";
 import { probeInvariantCheck, probeGuard } from "./probe_guard.ts";
 import { checkMethodOrAssocCall, checkFieldAccess } from "./member_access.ts";
 import { checkPattern, checkPatternShape, checkConstruct, checkExhaustive, isRefutable, isNominal } from "./patterns.ts";
@@ -790,6 +797,15 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         checkRules(dc, e.right, null, env);
         return;
       }
+      if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
+        const arenaCmp = checkArenaComparison(dc, e.op, e.left, e.right, lt, rt, e.span, (w, a) => compat(dc, w, a));
+        if (arenaCmp !== false) {
+          const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
+          checkRules(dc, e.left, isNullCmp ? (lt ?? rt) : arenaCmp === "ok" ? lt : null, env);
+          checkRules(dc, e.right, isNullCmp ? (rt ?? lt) : arenaCmp === "ok" ? rt : null, env);
+          return;
+        }
+      }
       checkBinaryCompat(dc, e, lt, rt, env);
       if (e.op === "+" && (lt?.kind === "TypeSlice" || rt?.kind === "TypeSlice")) {
         diag(dc, E0339, `切片类型 \`[]T\` 不支持 \`+\` 拼接运算符`, e.span);
@@ -1329,6 +1345,12 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           diag(dc, E0335, `\`${showType(dc, pt)}\` 含 \`TreeOnly\` 值（guard 等），不能作句柄载荷（句柄表不是树形存储，next/05 §5.3）`, e.span);
         }
       }
+      if (e.head.ctor === "arena" && e.head.arena !== null) {
+        const aTy = expandTypeAlias(dc, env.get(e.head.arena) ?? null);
+        if (aTy !== null && !(aTy.kind === "TypeName" && nomName(aTy) === "BumpArena")) {
+          diag(dc, E0345, `\`new arena(${e.head.arena})\` 的域参数须为 \`BumpArena\`，实得 \`${showType(dc, aTy)}\``, e.head.span);
+        }
+      }
       if (e.head.ctor === "heap") {
           const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
           const t = synth(dc, opnd, env);
@@ -1345,7 +1367,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
         const pt = synth(dc, opnd, env);
         if (pt !== null) {
-          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true);
+          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true, true);
         }
       }
         const prevInNew = dc.state.newStackOperand;
@@ -1397,6 +1419,17 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
     case "IndexExpr": {
       checkRules(dc, e.target, null, env);
       const bt0 = synth(dc, e.target, env);
+      if (isUnbrandedArena(bt0)) {
+        const idxTy = synth(dc, e.index, env);
+        const isRangeIdx =
+          (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
+          (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
+        if (!isRangeIdx) {
+          reportArenaDirectIndex(dc, bt0, false, e.span);
+        }
+        checkIndexExpr(dc, e.index, env);
+        return;
+      }
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
       if (bt?.kind === "TypeName") {
         const tname = nomName(bt);
@@ -1773,7 +1806,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
     case "AssignStmt": {
       const assignBody = (): void => {
       {
-        let cur = env.get(s.target.base) ?? null;
+        let cur = expandTypeAlias(dc, env.get(s.target.base) ?? null);
         let afterPlaceCall = false;
         for (const seg of s.target.path) {
           if (seg.kind === "PlaceCall") {
@@ -1793,6 +1826,16 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           afterPlaceCall = false;
           if (cur === null) break;
           const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
+          if (isUnbrandedArena(bareCur)) {
+            if (seg.kind === "field") {
+              reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
+              break;
+            }
+            if (seg.kind === "index") {
+              reportArenaDirectIndex(dc, bareCur, true, seg.span);
+              break;
+            }
+          }
           // R3-B1：赋值/复合赋值目标与字段读同一条可空判定——`o.x =`/`o.x +=`/`o[i] =` 于 `o: T?`/`heap? T` 未窄化拒绝
           if (bareCur.kind === "TypeNullable") {
             diag(dc, E0345, `可空值未窄化不能作为赋值目标（先用 \`guard\`/\`if … is some(v)\` 窄化，只读访问可用 \`?.\`）`, s.span);
@@ -2038,6 +2081,9 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         if (it0 === null && !literalOnly(iter)) reportUnprovable(dc, null, iter, env, "for 迭代源");
         // P-23 §2.3 第 5 条：迭代源类型因未声明类型名等原因未解析 → E0348（fail-closed）
         const rt = expandTypeAlias(dc, it0);
+        if (isUnbrandedArena(rt)) {
+          reportArenaDirectFor(dc, rt, iter.span);
+        }
         const ru = rt?.kind === "TypeRef" ? (expandTypeAlias(dc, rt.inner) ?? rt.inner) : rt;
         const unresolvedSrc = ru !== null && ru !== undefined && unknownTypeName(dc, ru);
           if (unresolvedSrc) {

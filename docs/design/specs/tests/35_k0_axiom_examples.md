@@ -798,7 +798,7 @@ fn bad(h: handle Session) -> gc Cache ! HandleError {
 
 guard 进入 `gc` 对象（非树宿主）。期望 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（2026-10-28 B6c 改名）。◐ 待 M5（K-2）。
 
-```jenny k0 A10-N2 mode=run expect=E0227
+```jenny k0 A10-N2 mode=run expect=E0227,W0307
 struct Session { user_id: i64 }
 @safe("调用方保证 v 存活")
 fn leak(v: Vec<Session>, i: i64) -> borrow Session {
@@ -1220,7 +1220,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-P1 | run | - | - | ✅ 通过（S2.2-4：含运行级 3 项——flag 分支、`own` 易主后、`catch` 三个出口计数均为 0） |
 | A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
-| A10-N2 | run | E0227 | E0227 | ✅ 通过（S2.2-4） |
+| A10-N2 | run | E0227,W0307 | E0227,W0307 | ✅ 通过（S2.2-4；S2.3-1a 补齐 W0307 闲置 `@safe`） |
 | A11-N1 | parse | E0322 | E0109 | 解析通过（门禁 E0109） |
 | A11-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A11-N2 | run | HandleError.Invalid | - | ✅ 通过（S2.2-4：静态零诊断；运行级 `stale()` 得 `HandleError.Invalid`） |

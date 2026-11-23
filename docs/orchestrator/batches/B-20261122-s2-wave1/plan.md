@@ -11,10 +11,10 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) |
-| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -44,6 +44,33 @@
 | P18 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】Write/Edit 工具对导出副本仍被拒；用 node 一次改提案卷、提案总表和探针 README  | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P19 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】验收 SOP §2.1/§2.3 要用 mktemp、git archive、python3 patc | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P20 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】编排提示只要求改“提案总表该提案一行”的状态栏，但 proposal/README.md 里还有一张批 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P21 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，但 spec_corpus 校验器会把  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P22 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 与 P-07 §3.4.4 未明确函数体本身已有 E0202/E0227 错误且未消警时是否 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P23 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“本单不做”第 3 条要求 E0322 语料保持 gap，而 spec_corpu | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P24 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把需要验收线答复的口径问题（E0322 的 mode、W0307 是否按严格口径） | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P25 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop §6.1 对 PASS_WITH_NOTES（补 1～2  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P26 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对要求不用 Bash 跑 grep，而 impact_scan 和先红实测都要在实 | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P27 | T-20261123-s2-3-1a-arena-gate-typing | 【缺触点·gated 跳过点逐处定】设计卡 §2.1 的 skip_audit 一行要展开成逐处清单，每处写清改成真实判定（无品牌）还是保留到 1b（品牌）：d | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P28 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，与 spec_corpus 把 gap  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P29 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单未提前提示严格落实 W0307 会波及 8 个既有含错误 run 语料、2 个既有正例与 7 个历史探 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P30 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求 E0322 语料保持 gap，而 spec_corpus.ts 的 gap  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P31 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实 | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P32 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】交接单与 spec_corpus 校验规则冲突：交接单要求 E0322 保持 gap 且 1a 期间报 W0204，但 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P33 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】W0307 波及范围未在交接单提示：严格落实 W0307 会影响 8 条既有含错 @safe 语料与 7 条历史探针； | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P34 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 Ar | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P35 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 . | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P36 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P37 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】提示词规定 soundness_defects>0 走红色熔断、不自动返工，而验收 SOP §5 第  | 高 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P38 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】spec_corpus 按文件比较诊断码集合，多分支合在一个文件时撤回单个分支门禁仍绿，和交接单“每个 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P39 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】一条带 shell for 循环和 grep 管道的 Bash 命令在 don't-ask 模式下被拒 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P40 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】交接单要求提案总表 P-33 行“追加”状态，实施方实际改写了原文“待随 S2.3-1 同批落地”；规 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P41 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】第 0 步 FC 失败关闭清单按写法形状枚举（6 类直接访问），漏了模式解构，第 0 步核对也没查出来 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P42 | T-20261123-s2-3-1a-arena-gate-typing | 验收线报告健全性缺陷 3 个：验收线回执 metrics.soundness_defects = 3。红线零容忍：不自动返工，等用户裁定。 | 高 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P43 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P44 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】提示词要求既有健全性缺陷照样计入 soundness_defects，但 D242 首轮已发现、已登记 | 高 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P45 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】首轮挂红后用户选了哪个选项，交接单和任务日志都没记录，我只能从返工内容（F1～F7 全修、D242 不 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P46 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】台账收尾只许在状态列末尾追加，但 T13 的用例栏在返工拆语料后已经过时；我不能改用例栏，只在追加文字 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P47 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】验收 SOP §6.2 规定返工复核写「## 复核结论」，本轮提示词要求追加「## 验收结论」，交接单 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -53,7 +80,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261123-s2-3-1a-arena-gate-typing | 健全性红线：验收线报告健全性缺陷 3 个 | 已拍板 | 选 A：继续，做完再评估 | [decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -111,6 +138,8 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 任务 T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
+
 #### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-23 11:38:44 +09:00）
 
 - **做了什么**：这一步已完成 Arena 规范前置单的第 0 步触点全扫、示例解析实测与结构设计卡落盘。实测确认 P-07 §3.3 的 Arena 可写切片与新方法示例现行解析器已全部无语法错误（仍由门禁拦住），只有 P-07 §3.4 的语句级 @safe 需要补一个轻量语法节点与门禁规则，且全仓不新增任何平行状态表，规模可控无需拆单。各项真值源改动、新分配警告码与故障名、新建 Arena 内建蓝图及影响面预测均已写入任务日志并提交，可转入第 0 步复核。
@@ -176,6 +205,80 @@
 - **做了什么**：在 orch/T-20261122-s2-3-0-arena-spec 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m58s
 - **相关产出**：提交 `97541588`
+
+#### 任务 T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-23 14:31:24 +09:00）
+
+- **做了什么**：这一步把无品牌 Arena 放开门禁、ArenaStorable 标记特征和语句级 @safe 的改造方案全部摸清并写成设计卡，确认可以只放开无品牌写法而不提前放出品牌语法，也不用拆单。全部 29 个内建方法核对与规范一致，可以直接复用现有内建索引而不另起平行表，未证明安全的直接访问会先用临时防线统一拦住。放开前的先红探针已全部实测完毕，同时提前扫出两处需要核对线拍板的语料细节（未实现的跨域逃逸旧用例模式冲突，以及已有报错函数上多余 @safe 警告的口径）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m · 测试耗时 0s · Token 727.6k（in 635.6k / out 92.0k / think 40.1k / cache 8.13M） · 1 轮
+- **相关产出**：提交 `1fbcd197` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 2：第 0 步独立核对（MINOR_FIX）（2026-11-23 14:36:13 +09:00）
+
+- **做了什么**：实施方的第 0 步方案大方向是对的：Arena 规则单独放进新模块，函数级和语句级 @safe 共用一套消警逻辑，品牌写法也确实可以继续关着门禁。问题有两类。一是漏了几个关键改动点：编译器里还有一份把整个 arena 当作“未开放”的名单，另有 4 处会静默放行的跳过点，方案都没列，照这样做下去，无品牌 Arena 仍会被悄悄放行，验收指标达不到。二是有几处和规范对不上，比如“能否放进 Arena”的判定被简化成“平凡可复制且不是视图”、新标记特征漏写了超特征、直接访问的拦截面画得过宽（连 get()、len() 都会拦）。这些都能讲清楚怎么改，但数量不少，又属于“缺关键触点”，所以按规定退回重写一次；实施方提出的两个口径问题，我在返工条目里一并给了答复。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m45s · 测试耗时 0s · Token 3.79M（in 68 / out 24.8k / think 14.8k / cache 3.62M） · $2.44 · 41 轮
+- **相关产出**：[docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-11-23 14:41:40 +09:00）
+
+- **做了什么**：已按第 0 步核对的全部 10 项补充意见修订设计卡并提交，逐处补齐了无品牌放开后的门禁跳过点清零清单、延迟名单全部下游依赖，以及跨存储域与隐式解引用的肯定式兼容规则。同时按规范纠正了标记特征定义、内建蓝图方法表与临时直接访问防线的精确边界，避免误伤指针自带方法和子切片等合法操作。关于未实现跨域逃逸用例的处置、多余安全标注警告的严格口径，以及既有句柄警告迁移单独成刀零漂移验证和预测不变文件依据，也已全部落实到设计卡中。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m26s · 测试耗时 0s · Token 106.2k（in 75.5k / out 30.7k / think 7.8k / cache 1.10M） · 2 轮
+- **相关产出**：提交 `c21eee8d` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-23 14:42:28 +09:00）
+
+- **做了什么**：实施方按上轮退回意见重写了方案。漏掉的改动点都补上了：编译器里把 arena 整体当“未开放”的名单、5 处静默放行的跳过点，以及几处延迟名单的下游引用，现在每处都写明了怎么改、用哪个反例验证。和规范对不上的几处也已按 P-33 和 Arena 规范改正：存放判定沿用原有的结构归纳，新标记写上了超特征，直接访问只拦 6 类写法，并列出了 8 类不能误拦的操作。我抽查了其中几处源码论断，都对得上，所以放行进入编码，只附 3 条小提醒。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 44s · 测试耗时 0s · Token 959.9k（in 10 / out 3.5k / think 1.2k / cache 909.4k） · $0.63 · 9 轮
+- **相关产出**：提交 `a687c9b9` · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 5：编码与自检（2026-11-23 16:00:22 +09:00）
+
+- **做了什么**：这单把不带品牌的 Arena 类型、ArenaStorable 标记特征以及语句级 @safe 全部放开并补齐了编译器检查，同时把带品牌的写法继续稳妥地拦在门禁外留给下一单。先单独把原有的 @safe 消警统一迁移到单一入口并验证了全仓零偏差，再落地新规则，并同步更新了规范、真值源、语料、台账与提案状态。全量回归 40 项、四类真值源校对、全仓 4248 个文件的影响面扫描、3000 轮随机测试与 10 项撤回变异检验全部通过，目前已整理好日志与汇总待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h17m · 测试耗时 0s · Token 1.37M（in 1.10M / out 268.0k / think 76.1k / cache 50.46M） · 3 轮
+- **相关产出**：提交 `a0eb1c8e` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-23 16:05:26 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261123-s2-3-1a-arena-gate-typing。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m1s
+- **相关产出**：提交 `4cd1401f`
+
+#### 步骤 7：独立验收（健全性缺陷熔断）（2026-11-23 16:26:06 +09:00）
+
+- **做了什么**：这一单放开了不带品牌的 Arena 写法，加上了 ArenaStorable 标记和语句级 @safe。门禁全绿，绝大多数规则在我独立写的探针里都按规范报错，包括跨包、导入、模块限定、配对 .jni 这几种写法。但有两个漏洞会放过本该拒绝的程序：一是用 `if n is Node { kind: k }` 这种模式匹配，可以绕过 get() 检查直接读 arena 对象，指针是 null 也照样通过；二是 arena 放在结构体字段里时（h.a），借用还活着就覆写或销毁宿主，不报 E0202。另外 narrow_to 会让检查器直接崩溃，还有两条规则的测试撤掉后门禁仍然全绿。按规矩健全性问题要先停下来请你拍板。我的建议是退回同一分支做一轮小返工，修法都很明确。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m1s · 测试耗时 5m37s · Token 11.27M（in 128 / out 73.4k / think 26.1k / cache 10.95M） · $5.64 · 115 轮
+- **相关产出**：提交 `0fd0654c` · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md) · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/run_probes.mjs](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/run_probes.mjs)（共 31 个探针文件） · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 8：人工决策 Q1（选 A）（2026-11-23 16:27:59 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续，做完再评估。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md)
+
+#### 步骤 9：编码与自检（2026-11-23 16:46:58 +09:00）
+
+- **做了什么**：按您拍板后对独立验收查出的全部七处问题完成了返工：补上了无品牌 Arena 指针在模式解构里的拦截，防止绕过检查直接读字段；把派生借用存活期的域销毁拦截扩到了结构体字段和宿主整体；消除了调用未开放收窄方法时的检查器崩溃，并补齐了测试块内的语句级安全标注与诊断去重。同时把原先合在一个文件里的多分支语料逐个拆开，复跑验收方原先存活的两刀撤回变异和四刀新增变异全部变红击杀。全量回归四十项、影响面扫描与预检八项全部通过，工作区干净，可转入独立返工复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m57s · 测试耗时 0s · Token 244.9k（in 191.8k / out 53.0k / think 21.3k / cache 7.40M） · 4 轮
+- **相关产出**：提交 `4d7b13a3` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 10：主控预检与全量回归（2026-11-23 16:52:03 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261123-s2-3-1a-arena-gate-typing。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m1s
+- **相关产出**：提交 `85645971`
+
+#### 步骤 11：独立验收（PASS_WITH_NOTES）（2026-11-23 17:04:46 +09:00）
+
+- **做了什么**：上一轮查出的漏洞这次都补上了：用模式匹配直接拆 arena 对象（包括空指针）现在会被拒；arena 放在结构体字段里时，借用还活着就覆写或销毁宿主，现在也会报错；narrow_to 不再让检查器崩溃；原来测不出来的两条规则，测试也拆开锁住了。我又专门针对返工写了一批新探针，包括嵌套模式、两层宿主、无关字段不误伤，还撤回了 6 处修法做验证，结果全部符合规范，所以判通过。剩下几件小事留给后续：既有问题 D242（模式类型对不上时检查器不报错）还没修，等你排期；另外 arena 指针判空要写 `p == null`，写 `is null` 会报错，这和 handle 现在的行为一致。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m · 测试耗时 5m40s · Token 7.65M（in 52 / out 26.3k / think 5.2k / cache 7.56M） · $2.57 · 39 轮
+- **相关产出**：提交 `7341a81f` · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md) · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/mutate.mjs](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/mutate.mjs)（共 8 个探针文件） · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 12：合入前预演合并门禁（2026-11-23 17:13:18 +09:00）
+
+- **做了什么**：在 orch/T-20261123-s2-3-1a-arena-gate-typing 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m27s
+- **相关产出**：提交 `b7fcd7f0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,7 +286,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261122-s2-3-0-arena-spec` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h56m（Agent 1h27m + 测试 29m43s）
 - **累计 Token 与费用**：agy 974.2k · claude 20.81M ($9.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
@@ -208,4 +311,56 @@
   - 【流程摩擦·claude-acceptance·独立复核】编排提示只要求改“提案总表该提案一行”的状态栏，但 proposal/README.md 里还有一张批次 2B′ 对账表也写着本单“待独立验收”；本线只改了总表和卷首状态行，对账表留给波次出口核对。
   - E0112-N16～N18 每份放了多种写法，语料工具只比对码的集合；单把 raise、break 放进白名单时 N18 仍是绿的，需在 S2.3-1 拆成一种写法一个文件。
   - proposal/README.md 的批次 2B′ 对账表里，P-07 §3.3、P-07 §3.4、P-21 乙三行仍写“待独立验收”；它不是提案总表，本线没改，留给波次出口核对。
+
+#### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
+
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261123-s2-3-1a-arena-gate-typing` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h57m（Agent 2h27m + 测试 29m46s）
+- **累计 Token 与费用**：agy 2.45M · claude 23.68M ($11.27)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
+- **需你留意的事（共 28 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，但 spec_corpus 校验器会把 gap 下多出的 W0204 判成现行误报；第 0 步未改代码，已在设计卡标出并请核对线确认在实施期暂切为 known 归属 1b。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 与 P-07 §3.4.4 未明确函数体本身已有 E0202/E0227 错误且未消警时是否仍报 W0307，实测波及 8 个既有 run 语料和 7 个历史探针；第 0 步暂按规范严格字面口径写入设计卡与影响预测，请核对线在补充说明中确认。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“本单不做”第 3 条要求 E0322 语料保持 gap，而 spec_corpus.ts judge 的 gap 分支把放开后多出的 W0204 判为现行误报，两者冲突；实施方已报告，验收线在 rework_items 里给出处置：N1 改 known 归 1b，P1 补 @safe 并保持 gap。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方把需要验收线答复的口径问题（E0322 的 mode、W0307 是否按严格口径）寄望写进 step0_notes，但本轮结论是 MINOR_FIX，回执里只有 rework_items 一个落点；验收线把两条答复并入了 rework_items，编排器需注意别把它们当成纯返工项丢掉。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop §6.1 对 PASS_WITH_NOTES（补 1～2 个点）和 MINOR_FIX（缺关键触点）的边界只给了定性描述；本轮补充点约 10 条，其中有交接单第 0 步第 2 项明确点名的 skip_audit 触点，验收线据此判 MINOR_FIX，属主观裁量。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对要求不用 Bash 跑 grep，而 impact_scan 和先红实测都要在实现后的副本上跑；本轮没有复跑实施方报的 22/22 先红与 24 条探针数字，只核对了源码与规范，相关数字仍以实施方自报为准。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，与 spec_corpus 把 gap 下多出 W0204 判成现行误报冲突；已按第 0 步核对答复定案，E0322-N1 改 mode: known（归 1b）、E0322-P1 补 @safe 保持 gap 与 expect: -。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单未提前提示严格落实 W0307 会波及 8 个既有含错误 run 语料、2 个既有正例与 7 个历史探针；已按第 0 步核对答复确认为严格口径，并约定实施期先单独成刀完成 W0201 零漂移迁移。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求 E0322 语料保持 gap，而 spec_corpus.ts 的 gap 判定会把放开后多出的 W0204 判为误报，两者冲突；本轮核实实施方已按上轮答复处理：N1 改 known 归 1b，P1 补 @safe 后保持 gap。冲突本身在交接单层面仍然存在，建议波次出口时修订交接单模板对“保持 gap”的写法。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实施方自报的 22/22 先红、census 基线 1927/542/gated 37 这些数字没有复跑，留到正式验收时实测。
+  - 【流程摩擦·agy-code·编码与自检】交接单与 spec_corpus 校验规则冲突：交接单要求 E0322 保持 gap 且 1a 期间报 W0204，但 spec_corpus 会把 gap 里多出的 W0204 判为误报；已按第 0 步核对定案将 E0322-N1 切为 mode: known（归 1b）并给 E0322-P1 补 @safe 保持 gap。
+  - 【流程摩擦·agy-code·编码与自检】W0307 波及范围未在交接单提示：严格落实 W0307 会影响 8 条既有含错 @safe 语料与 7 条历史探针；已按第 0 步核对确认严格口径，同步更新语料并先单独成刀完成 W0201 零漂移迁移。
+  - 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 ArenaStorable 无法自动进入内建标记特征表；已扩充 3 行规则纳入全部状态为现行的 marker_trait 并重新生成产物。
+  - 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 .jni（补入 h06_stmt_safe_contexts/case.jni），且 E0329-P1/E0331-P1/W0204-P1 实含品牌故保持未改留 1b（另补无品牌 P2）并从 contentDiffers 调入 expected_other_change，同时移除未变化的 h01_safe_method_jn/case.jn。
+  - 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123 后工具实跑内置随机种子 1784 且无 Arena 算子；已如实记录实测种子 1784 零缺陷结果，并将 Arena fuzz 算子按交接单口径记入已知未实现留 S2.3-3。
+  - 【流程摩擦·claude-acceptance·独立复核】提示词规定 soundness_defects>0 走红色熔断、不自动返工，而验收 SOP §5 第 4 条允许对根因清楚的局部漏路径做 1 轮小返工；两条规则冲突，我按熔断优先给了 NEED_HUMAN，在选项里推荐退回小返工。
+  - 【流程摩擦·claude-acceptance·独立复核】spec_corpus 按文件比较诊断码集合，多分支合在一个文件时撤回单个分支门禁仍绿，和交接单“每个独立分支至少一格”对不上；只能靠拆文件弥补，建议规则写明一个分支一个文件，或让工具支持逐行期望。
+  - 【流程摩擦·claude-acceptance·独立复核】一条带 shell for 循环和 grep 管道的 Bash 命令在 don't-ask 模式下被拒，我改用 run_probes.mjs 的 --msg 选项，用单条 node 命令完成，不影响结论。
+  - 【流程摩擦·claude-acceptance·独立复核】交接单要求提案总表 P-33 行“追加”状态，实施方实际改写了原文“待随 S2.3-1 同批落地”；规则没写明提案总表是否也只许追加，我记为次要，没有动。
+  - 【流程摩擦·claude-acceptance·独立复核】第 0 步 FC 失败关闭清单按写法形状枚举（6 类直接访问），漏了模式解构，第 0 步核对也没查出来；规则没要求按“哪些语法位置会消费 arena 内层值”系统清点，建议 1b 的设计卡按消费点列清单。
+  - 【流程摩擦·agy-code·编码与自检】decl_check 原未透传 allowVnext 与 gap 语料 E0330-P1 冲突：返工 F3 将无品牌 narrow_to 改为在 decl_check 内报 E0109 后，spec_corpus 用 --allow-vnext 跑 E0330-P1 会误报 E0109；已向 checkDeclRules/DeclCheckInputs 透传 allowVnext（叶字段 30 不超上限 32），在 MVP 报 E0109 且 --allow-vnext 下不误报。
+  - 【流程摩擦·claude-acceptance·独立复核】提示词要求既有健全性缺陷照样计入 soundness_defects，但 D242 首轮已发现、已登记、已报给用户，每轮重复计数会反复触发熔断；我按“首轮已报、本轮不重复计数”处理，填 0 并在报告写明。
+  - 【流程摩擦·claude-acceptance·独立复核】首轮挂红后用户选了哪个选项，交接单和任务日志都没记录，我只能从返工内容（F1～F7 全修、D242 不修）推断为选项 A；建议编排器退回时把裁定写进交接单。
+  - 【流程摩擦·claude-acceptance·独立复核】台账收尾只许在状态列末尾追加，但 T13 的用例栏在返工拆语料后已经过时；我不能改用例栏，只在追加文字里注明了实际用例。
+  - 【流程摩擦·claude-acceptance·独立复核】验收 SOP §6.2 规定返工复核写「## 复核结论」，本轮提示词要求追加「## 验收结论」，交接单里因此有两个同名标题（首轮“不通过”在前）；我按提示词写并注明“返工第 1 轮复核”，如果读取方取第一个同名标题会读错状态。
+  - 无品牌 arena 指针上写 `is null` 报 E0345（规范判空写法是 p == null），与 handle 弱柄的既有口径一致，若要放开需规范裁定。
+  - 台账 T13 的用例栏仍是拆分前的旧编号，验收线只能在状态列追加里注明实际用例 E0329-N1、N2～N7、P2。
+  - 既有 D242（结构模式类型头与被测类型不相容时不报错）仍开放，本轮不重复计入熔断。
+
+#### T-20261123-s2-3-1b-arena-brand-rules · S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md) · [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [详细流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
+- **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->

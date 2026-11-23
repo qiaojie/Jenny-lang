@@ -1,22 +1,14 @@
 // case: E0112-N17
-// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-0 返工）：语句级 `@safe` 不得附着在 `while` / `for` / `guard` 上，报 E0112（门禁态同报 E0109）
-// expect: E0109, E0112
+// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-1a 单形态独立拆分）：语句级 `@safe` 不得附着在 `match` 上，报 E0112
+// expect: E0112
 // mode: run
 // milestone: M5
 
-fn demo(n: i64?) -> i64 {
-  @safe("不能写在 guard 上")
-  guard n is some(v) else {
-    return 0
+fn demo(n: i64) -> i64 {
+  @safe("不能写在 match 上")
+  match n {
+    0 -> { val b: i64 = 0 }
+    _ -> { val c: i64 = 1 }
   }
-  var i: i64 = 0
-  @safe("不能写在 while 上")
-  while i < v {
-    i = i + 1
-  }
-  @safe("不能写在 for 上")
-  for x in 0..3 {
-    i = i + x
-  }
-  return i
+  return n
 }

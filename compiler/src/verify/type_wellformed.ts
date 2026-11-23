@@ -17,6 +17,8 @@ import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "./predicates.ts";
 export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";
 export const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
+export const E0323 = "E0323_ARENA_MUT_NON_TRIVIAL";
+export const E0331 = "E0331_REDUNDANT_ARENA_NULLABLE";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 export const W0302 = "W0302_NONCANONICAL_SHARED";
 
@@ -26,6 +28,8 @@ const FIX = {
   [E0301]: "handle T 已内建 null（idx = -1），去掉 ?：写 handle T；要指向可空值经具名 struct 字段表达。",
   [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
   [E0303]: "品牌实参 'a 只能写在 BumpArena<'a> 与 arena('a) T 里；其余位置去掉品牌。",
+  [E0323]: "arena str 恒为只读（next/04 §6.5）：去掉 mut 写 arena str；需要可变文本请用外部 String 或重新分配。",
+  [E0331]: "不带品牌的 arena 指针（arena T / arena []T / arena(mut) []T / arena str）已内建 null（next/04 §4.1），去掉 ?；带品牌的可空指针才写 arena('a)? T。",
   [W0302]: "写规范形：shared(readonly) T 写成 shared T，shared Atomic<T> 写成 shared(atomic) T。",
 } as const satisfies Record<string, string>;
 
@@ -55,10 +59,17 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], brandOk: boolean, localTy
       if (t.inner.kind === "TypeRef" && t.inner.ctor === "handle" && !t.inner.params.includes("own")) {
         diag(out, E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null", t.span);
       }
+      // next/04 §4.1（S2.3-1a）：不带品牌的 `arena? T` / `arena? []T` / `arena(mut)? []T` / `arena? str` 冗余，报 E0331
+      if (t.inner.kind === "TypeRef" && t.inner.ctor === "arena" && t.inner.brand === null) {
+        diag(out, E0331, "不带品牌的 arena 指针已内建 null，再叠加 `?` 冗余（next/04 §4.1）", t.span);
+      }
       if (t.inner.kind === "TypeDyn") diag(out, E0302, "dyn 对象不能作 Option 载荷", t.span);
       checkType(t.inner, out, false, localTypes);
       return;
     case "TypeRef":
+      if (t.ctor === "arena" && t.params.includes("mut") && t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
+        diag(out, E0323, "`arena(mut) str` 不合法：`arena str` 恒只读（next/04 §4.2、§6.5）", t.span);
+      }
       if (t.ctor === "shared") {
         const atomicInner =
           t.params.length === 0 && t.inner.kind === "TypeName" && t.inner.path.length === 1 &&

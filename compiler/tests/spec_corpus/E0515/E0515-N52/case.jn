@@ -1,0 +1,12 @@
+// case: E0515-N52
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #11）：只给 .jni 的 pub fn put<T: Boxable + ArenaStorable>，调用方传 String 报 E0515（纯 .jni 可验）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+module case
+import lib
+
+fn bad(a: BumpArena, s: String) -> void {
+  lib.put(a, s)
+}

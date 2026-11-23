@@ -1,0 +1,12 @@
+// case: E0515-P36
+// spec: next/00 §1.7.1、next/04 §6.6（P-33 §9.6 #12）：arena [](arena U) 与 arena [](i64?) 合法（切片元素不要求 Boxable）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+struct U { v: i64 }
+
+fn ok(a: arena [](arena U), b: arena [](i64?), c: arena(mut) [](handle U)) -> isize {
+  return a.len() + b.len() + c.len()
+}

@@ -1,0 +1,26 @@
+// case: W0204-N2
+// spec: next/04 §4.7（S2.3-1a 多支路逃逸覆盖）：复合结构体返回、存入 mut 形参字段、装箱入 heap 对象、被堆闭包捕获均报 W0204
+// expect: W0204
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+struct Holder { ptr: arena Node }
+
+fn leak_struct(p: arena Node) -> Holder {
+  return Holder { ptr: p }
+}
+
+fn leak_store(p: arena Node, mut dst: Holder) -> void {
+  dst.ptr = p
+}
+
+fn leak_heap(p: arena Node) -> heap Holder {
+  return new heap Holder { ptr: p }
+}
+
+fn leak_closure(p: arena Node) -> heap fn() -> i64 {
+  return new heap fn[copy p]() -> i64 {
+    return if p == null { 0 } else { 1 }
+  }
+}

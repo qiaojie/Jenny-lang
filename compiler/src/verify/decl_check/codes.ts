@@ -118,6 +118,18 @@ export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
 
 export const E0326 = "E0326_RCHECK_MUT_BORROW";
 
+export const E0323 = "E0323_ARENA_MUT_NON_TRIVIAL";
+
+export const E0324 = "E0324_ARENA_WRITE_THROUGH_READONLY";
+
+export const E0327 = "E0327_ARENA_TYPE_NOT_STORABLE";
+
+export const E0329 = "E0329_ARENA_ACCESS_UNPROVEN";
+
+export const E0331 = "E0331_REDUNDANT_ARENA_NULLABLE";
+
+export const W0306 = "W0306_ARENA_MUT_SLICE_NARROWING";
+
 export const E0106 = "E0106_READONLY_PARAM_MUTATION";
 
 /**
@@ -167,14 +179,14 @@ export const FIX = {
   [E0340]: "sizeof/alignof 目标须具编译期静态定长布局（禁止 void/never/dyn）；typeid 目标禁止视图类型与含 ~brand 的类型。",
   [E0341]: "两个不同规范化类型键产生了相同的 64 位 type_id 指纹：重命名其中一个冲突类型或模块。",
   [E0342]: "消除 type 别名展开图或 const 常量依赖图中的循环引用。",
-  [E0343]: "类型集别名（如 Int / Numeric）、内联并集（A | B）、trait 名与约束别名（如 Eq + Hash）不可直接用作值类型，内建自动标记（NonView / Boxable / Send / Sync / TrivialCopy / SharedValue / UniqueMove）亦不可作 dyn 特征对象：泛型请写 <T: ...>，特征对象请写具体行为 trait。",
+  [E0343]: "类型集别名（如 Int / Numeric）、内联并集（A | B）、trait 名与约束别名（如 Eq + Hash）不可直接用作值类型，内建自动标记（NonView / Boxable / ArenaStorable / Send / Sync / TrivialCopy / SharedValue / UniqueMove）亦不可作 dyn 特征对象：泛型请写 <T: ...>，特征对象请写具体行为 trait。",
   [E0344]: "const 初始值、[Expr]T 数组长度与 const 泛型实参必须为编译期可求值常量表达式（禁止运行期调用、除零、整数溢出或非负越界）。",
   [E0507]: "impl 方法的 requires 不得严于 trait 声明：删除新增前置条件或与 trait 保持一致。",
   [E0508]: "impl 方法的 ensures 必须蕴含 trait 声明：补齐 trait 的全部后置条件条款。",
   [E0511]: "impl Trait for Type 须提供 trait 要求的全部抽象方法（块内书写或类型自身方法签名全覆盖）。",
   [E0512]: "擦除为 dyn Trait / heap dyn Trait 前须先声明 `impl Trait for 该具体类型`（或由类型自身方法经空块 impl 盖章）。",
-  [E0513]: "impl 须遵守包级孤儿规则（next/01 §1.4）：禁止为内建类型写固有 impl、禁止手写自动派生标记 trait（含 NonView / Boxable）、禁止在外部包同时为外部 trait 与外部类型写 impl。",
-  [E0515]: "泛型定义处或实例化点不满足形参声明的 trait / 自动标记 / 类型集约束：容器元素要求 NonView（非视图）、引用构造器直接内层要求 Boxable（非视图、非引用构造器、非可空）；在泛型定义处补写 <T: NonView> / <T: Boxable> 或 trait Tr: NonView，常用组合可用约束别名（如 type Key = NonView + Eq + Hash）；或换用满足约束的具名包装类型。",
+  [E0513]: "impl 须遵守包级孤儿规则（next/01 §1.4）：禁止为内建类型写固有 impl、禁止手写自动派生标记 trait（含 NonView / Boxable / ArenaStorable）、禁止在外部包同时为外部 trait 与外部类型写 impl。",
+  [E0515]: "泛型定义处或实例化点不满足形参声明的 trait / 自动标记 / 类型集约束：容器元素要求 NonView（非视图）、引用构造器直接内层要求 Boxable、arena T 要求 Boxable + ArenaStorable、arena []T 要求 ArenaStorable；在泛型定义处补写对应约束或 trait 标记超 trait，常用组合可用约束别名（如 type ArenaObj = Boxable + ArenaStorable）；或换用满足约束的具名包装类型。",
   [E0516]: "impl 目标非法：须是名义头/元组/切片/数组/闭包/可空等完整类型，禁止 dyn/heap/shared 等引用构造器与 never/void。",
   [E0228]: "只有固有 impl 上的 `fn drop(own self) -> void` 是析构钩子（`pub` 不强制）：固有 impl 里把形状改成 `(own self) -> void`，或改名；trait 里和 `impl Trait for X` 里不能写 `drop`；自由函数 `drop` 不受限。",
   [E0517]: "drop impl 禁止特化：只能为不可实例化目标（非泛型，或目标的每个实参都是 impl 形参且互不相同，不要求顺序）写 impl drop。",
@@ -185,6 +197,12 @@ export const FIX = {
   [E0713]: "ThreadLocal<T> 或 @tls 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T）。",
   [E0106]: "只读 guard `borrow T`（`get()` 取出的、`borrow T` 形参）不能形成可写位置，也不能经 `mut` 授权写：要写就取写 guard（`get_mut()`），形参写成 `borrow(mut) T`；只读使用就去掉写操作。",
   [E0326]: "`rcheck` 围栏只产生读借用，不能写成 `borrow(mut) T`：把目标改成 `borrow T`；要修改对象，在围栏外走静态 `mut`（next/05 §5.1）。",
+  [E0323]: "`arena str` 恒只读（next/04 §6.5）：去掉 `mut` 写成 `arena str`。",
+  [E0324]: "只读 `arena T` / `arena []T` 不允许写入、调用 `mut self` 或当作 `arena(mut)` 使用：请改用可写版 `arena(mut) T` / `arena(mut) []T` 并经 `.get_mut()?` 或 `.set()` 写入（next/04 §4.2）。",
+  [E0327]: "存入 Arena 的对象与切片元素须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容且非借用视图）：文本改用 `arena str`，动态列表改用 `arena []T` / `arena(mut) []T`，句柄只存弱柄 `handle T`（next/04 §6.2）。",
+  [E0329]: "无品牌 `arena` 指针直接访问无法静态证明域存活且非空：请改写为 `x.get()?` / `x.get_opt()` / `x.get_mut()?` / `x.set(v)?`（next/04 §4.1）。",
+  [E0331]: "不带品牌的 `arena` 指针已内建 `null`：去掉 `?` 写 `arena T` / `arena []T` / `arena(mut) []T`（next/04 §4.1）。",
+  [W0306]: "`arena(mut) []T` 窄化为只读 `arena []T` 或借出只读 `[]T` 视图不排除其他可写副本写入：确认此前填充已结束且无其他可写副本写入时，在语句或函数上加 `@safe(\"原因\")` 消除本警告（next/04 §6.6）。",
   [E0347]: FIX_E0347,
 } as const satisfies Record<string, string>;
 

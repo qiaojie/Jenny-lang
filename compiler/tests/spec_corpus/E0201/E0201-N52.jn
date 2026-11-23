@@ -1,0 +1,14 @@
+// case: E0201-N52
+// spec: next/04 §2（S2.3-1a 第 0 步 §2.1a 跳过点 #3 bind-ann 清零反例）：带 arena 标注的绑定不再按 unknown 跳过，已 drop 的 BumpArena 再用于 new arena(a) 报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  drop a
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  return if p == null { 0 } else { 1 }
+}

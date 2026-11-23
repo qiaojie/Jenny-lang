@@ -1,0 +1,26 @@
+// H15：E0202（同函数派生借用存活时 kill 域所有者）留出变体
+// 期望：L10（字段覆写）、L17（drop）、L24（切片视图存活时重绑定）各报 E0202
+struct Hold { a: BumpArena, k: i64 }
+fn use_v(v: str) -> void {}
+fn use_s(v: []i64) -> void {}
+
+fn k2(mut h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  h.a = BumpArena.new(8)
+  use_v(v)
+}
+fn k3() -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  drop a
+  use_v(v)
+}
+fn k4(src: []i64) -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_mut(src)
+  val m: []i64 = s.get_mut()?
+  a = BumpArena.new(32)
+  use_s(m)
+}

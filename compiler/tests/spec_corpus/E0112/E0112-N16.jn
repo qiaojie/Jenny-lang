@@ -1,6 +1,6 @@
 // case: E0112-N16
-// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-0 返工）：语句级 `@safe` 不得附着在不在块尾的 `if` 与 `match` 上，报 E0112（门禁态同报 E0109）
-// expect: E0109, E0112
+// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-1a 单形态独立拆分）：语句级 `@safe` 不得附着在非块尾 `if` 上，报 E0112
+// expect: E0112
 // mode: run
 // milestone: M5
 
@@ -8,11 +8,6 @@ fn demo(n: i64) -> i64 {
   @safe("不能写在非块尾 if 上")
   if n > 0 {
     val a: i64 = n
-  }
-  @safe("不能写在非块尾 match 上")
-  match n {
-    0 -> { val b: i64 = 0 }
-    _ -> { val c: i64 = 1 }
   }
   return n
 }

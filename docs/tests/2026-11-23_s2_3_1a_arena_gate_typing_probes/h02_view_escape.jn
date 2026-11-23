@@ -1,0 +1,37 @@
+// H02：arena 借用绑定派生视图逃逸的留出变体（每个 fn 恰一处应拒写法）
+// 期望：每处标注行报 E0328（或其他拒绝码），不得静默接受
+struct W { v: str }
+
+fn bad_alias(s: arena str) -> str ! ArenaError {
+  val v = s.get()?
+  val w = v
+  return w                                   // L8：别名后返回
+}
+fn bad_sub(s: arena str) -> str ! ArenaError {
+  return s.get()?[0..1]                      // L11：子串后返回
+}
+fn bad_struct(s: arena str) -> W ! ArenaError {
+  return W { v: s.get()? }                   // L14：装入结构体返回
+}
+fn bad_tuple(s: arena str) -> (str, i64) ! ArenaError {
+  return (s.get()?, 1)                       // L17：装入元组返回
+}
+fn bad_if(c: bool, s: arena str) -> str ! ArenaError {
+  return if c { s.get()? } else { "x" }      // L20：分支合流返回
+}
+fn bad_push(s: arena str, mut out: Vec<str>) -> void ! ArenaError {
+  out.push(s.get()?)                         // L23：推入 mut 容器
+}
+fn bad_opt(s: arena str) -> str {
+  return s.get_opt() ?? ""                   // L26：get_opt 派生
+}
+fn bad_slice_opt(s: arena []i64) -> []i64 {
+  return s.get_opt() ?? []                   // L29
+}
+fn bad_mut_slice(s: arena(mut) []i64) -> []i64 ! ArenaError {
+  val m = s.get_mut()?
+  return m[1..2]                             // L33：可写切片绑定派生子切片返回
+}
+fn bad_mut_field(s: arena str, mut h: W) -> void ! ArenaError {
+  h.v = s.get()?                             // L36：写入 mut 形参字段
+}

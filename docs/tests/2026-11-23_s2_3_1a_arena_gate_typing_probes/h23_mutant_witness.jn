@@ -1,0 +1,17 @@
+// H23：撤回变异 A4 / A5 / A6 的见证探针（每处标注行在正常编译器上应报对应码）
+// 期望：L9 E0202（drop 域所有者时派生借用存活）、L13 E0345（arena 指针与值混写 ==）、L16 E0329（for 直接迭代）
+fn use_v(v: str) -> void {}
+
+fn k3() -> void ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  drop a
+  use_v(v)
+}
+fn cmp(p: arena str) -> bool {
+  return p == "hi"
+}
+fn it(s: arena []i64) -> void {
+  for x in s {}
+}

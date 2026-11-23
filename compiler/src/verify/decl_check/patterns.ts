@@ -173,6 +173,23 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     );
     return;
   }
+  // S2.3-1a FC-1（next/04 §4.1、§6.5）：无品牌 `arena` 指针不能用结构/变体或非空字面量模式直接解构（绕过 get() 校验即未证直接访问 / 隐式脱壳），
+  // 无论顶层还是嵌套模式位置一律失败关闭报 E0216（提示先经 p.get()? / p.get_opt() 取值再匹配）
+  if (
+    ty.kind === "TypeRef" &&
+    ty.ctor === "arena" &&
+    ty.brand === null &&
+    (p.kind === "PatternVariant" || (p.kind === "PatternLiteral" && p.litKind !== "null"))
+  ) {
+    const what = p.kind === "PatternVariant" ? `模式 \`${p.type.path.join(".")}\`` : `字面量模式`;
+    diag(
+      dc,
+      E0216,
+      `被测值是无品牌 \`${showType(dc, ty)}\`：不能直接用${what}解构 arena 对象（绕过了域存活与非空校验，属于隐式脱壳，next/04 §4.1）；请先经 \`p.get()?\` 或 \`p.get_opt()\` 取值后再匹配`,
+      p.span,
+    );
+    return;
+  }
   // 台账 D82（next/00 §5.1，用户 2026-11-16 裁定 ②）：被匹配位置的静态类型就是结构体 `R` 时，
   // 裸 `R`（`r is R`，文法里是名字恰为类型名的绑定）与空记录 `R {}` 是恒真的类型测试，没有可解构的内容——报 E0319。
   // `match` 臂顶层单独写的 `R` 仍是绑定名（现行规则，E0316 管），不在此列；`dyn` 向下转型已在上面按 D92 处理
@@ -274,8 +291,8 @@ export const checkExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
     if (!(ok && er)) diag(dc, E0337, `match 未穷尽：缺少 ${!ok ? "ok(…)" : "err(…)"} 分支或通配 \`_\``, m.span);
     return;
   }
-  // P-28 R2：heap / borrow 壳上写了变体模式，臂上已按“要显式写 *”报过，不再叠一条“不可枚举”
-  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow") && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
+  // P-28 R2 / S2.3-1a FC-1：heap / borrow / 无品牌 arena 壳上写了变体模式，臂上已按隐式脱壳报过，不再叠一条“不可枚举”
+  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow" || (st.ctor === "arena" && st.brand === null)) && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
   if (st.kind !== "TypeName") {
     // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref/brand）值域不可枚举 → 必须通配
       diag(dc, E0337, `match 未穷尽：\`${typeHeadName(st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);

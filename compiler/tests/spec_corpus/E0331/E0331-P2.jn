@@ -1,0 +1,15 @@
+// case: E0331-P2
+// spec: next/04 §4.1（S2.3-1a 无品牌正例）：无品牌 arena T / arena str / arena []T 本身内建可空，不写 ? 直接赋 null 并判等合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+struct Node { kind: i64 }
+
+fn good() -> bool {
+  val p: arena Node = null
+  val s: arena str = null
+  val sl: arena []i64 = null
+  return p == null && s == null && sl == null
+}

@@ -1,0 +1,17 @@
+// H05：ArenaStorable 正例（期望 0 错误；可能有 W0204 之外的 0 警告）
+struct Node { kind: i64, next: arena Node, name: arena str, kids: arena(mut) []Node }
+enum K { A(i64), B(arena str) }
+
+fn p1(p: arena []arena str) -> void {}
+fn p2(p: arena (i64, arena str)) -> void {}
+fn p3(p: arena [4]i64) -> void {}
+fn p4(p: arena K) -> void {}
+fn p5(p: arena Node) -> void {}
+fn p6(p: arena []i64, q: arena(mut) []bool) -> void {}
+fn p7<T: ArenaStorable + Boxable>(p: arena T) -> void {}
+fn p8<T: ArenaStorable>(a: BumpArena, x: T) -> void {
+  val s = a.alloc_slice_fill(3, x)
+}
+fn p9(a: BumpArena) -> void {
+  val n = new arena(a) Node { kind: 1, next: null, name: a.alloc_str("x"), kids: a.empty_slice() }
+}

@@ -1,0 +1,13 @@
+// R05（返工复核留出）：test 块里的语句级 @safe 能消 W0306，第二条未覆盖的仍报
+// 期望：只在 L12 报 W0306；不报 W0307
+fn mk(a: BumpArena) -> void {}
+
+test "R05" {
+  val a: BumpArena = BumpArena.new(64)
+  val src: [3]i32 = [i32 { 1 }, i32 { 2 }, i32 { 3 }]
+  val curve: arena(mut) []i32 = a.alloc_slice_mut(src[0..3])
+  @safe("填充完成")
+  val ro: arena []i32 = curve
+  val other: arena []i32 = curve
+  assert(ro.len() == other.len())
+}

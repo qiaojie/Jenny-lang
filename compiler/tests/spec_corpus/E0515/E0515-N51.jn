@@ -1,0 +1,9 @@
+// case: E0515-N51
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #8）：<T: TrivialCopy> 形参分配进 Arena 报 E0515（TrivialCopy 不蕴含 ArenaStorable）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn bad<T: TrivialCopy>(a: BumpArena, x: T) -> void {
+  val _s: arena(mut) []T = a.alloc_slice_fill(2, x)
+}

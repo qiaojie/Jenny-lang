@@ -1,0 +1,13 @@
+// H08：品牌形态仍关门禁（E0109），每处标注行须报 E0109
+struct Node { kind: i64 }
+struct B1 { p: arena(mut, 'a) Node }                          // L3
+type B2 = arena('a)? Node                                     // L4
+fn b3(v: Vec<arena('a) Node>) -> void {}                      // L5
+fn b4(a: BumpArena<'a>) -> void {}                            // L6
+fn b5() -> void {
+  val f = |x: arena('a) []i64| x.len()                        // L8
+}
+fn b6(p: arena Node, a: BumpArena) -> void ! ArenaError {
+  val q = p.narrow_to(a)?                                     // L11 narrow_to 归 1b
+}
+fn b7(s: arena('a) str) -> void {}                            // L13

@@ -190,11 +190,20 @@ export const HANDLE_OWN = "<handle_own>";
 export const HANDLE_WEAK = "<handle>";
 export const GUARD_READ = "<borrow>";
 export const GUARD_MUT = "<borrow_mut>";
+/** S2.3-1a（next/04 §1.2、§4.1、§6.5、§6.6）：无品牌 Arena 胖指针核心类型哨兵（均为 TrivialCopy ∧ ¬IsView） */
+export const ARENA_READ = "<arena>";
+export const ARENA_MUT = "<arena_mut>";
+export const ARENA_STR = "<arena_str>";
+export const ARENA_SLICE = "<arena_slice>";
+export const ARENA_MUT_SLICE = "<arena_mut_slice>";
 export function refSentinel(ctor: "handle" | "borrow", params: readonly string[]): string {
   return ctor === "handle" ? (params.includes("own") ? HANDLE_OWN : HANDLE_WEAK) : params.includes("mut") ? GUARD_MUT : GUARD_READ;
 }
+export function isArenaSentinel(name: string): boolean {
+  return name === ARENA_READ || name === ARENA_MUT || name === ARENA_STR || name === ARENA_SLICE || name === ARENA_MUT_SLICE;
+}
 export function isRefSentinel(name: string): boolean {
-  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT;
+  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name);
 }
 
 /** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify） */
@@ -216,13 +225,13 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
     case "tuple":
       return combine(ty.items.map((t) => storageClass(model, t, seen)));
     case "name": {
-      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal") return "trivial";
+      if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError") return "trivial";
       if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
-      if (ty.name === HANDLE_WEAK) return "trivial";
+      if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name)) return "trivial";
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
-      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "AnyError") return "unique";
+      if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "AnyError" || ty.name === "BumpArena") return "unique";
       if (seen.has(ty.name)) return "trivial";
       const st = model.structs.get(ty.name);
       if (st !== undefined) {
@@ -325,7 +334,7 @@ export function hasUnknown(
       return [ty.ret, ...ty.params].some((t) => hasUnknown(model, t, typeParams, seen));
     case "name": {
       if (typeParams.has(ty.name)) return true;
-      if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") {
+      if (isRefSentinel(ty.name) || SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") {
         return ty.args.some((a) => hasUnknown(model, a, typeParams, seen));
       }
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
@@ -387,7 +396,7 @@ export function isView(
       if (isRefSentinel(ty.name)) return false; // 句柄与 guard 是值，不是视图（载荷是视图已在类型层报 E0203）
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
       if (ty.name === "dyn" || ty.name === "mutdyn") return true;
-      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError") return false;
+      if (SCALARS.has(ty.name) || ty.name === "literal" || ty.name === "String" || ty.name === "AnyError" || ty.name === "BumpArena" || ty.name === "ArenaError") return false;
       if (ty.name === "Vec" || ty.name === "SlotBuf" || ty.name === "SlotPut" || ty.name === "Range" || ty.name === "RangeInclusive") {
         return ty.args.some((a) => isView(model, a, typeParams, seen));
       }

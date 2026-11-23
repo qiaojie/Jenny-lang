@@ -1,0 +1,17 @@
+// case: E0216-N40
+// spec: next/04 §4.1、§6.5（S2.3-1a）：无品牌 arena str / arena T / arena []T 隐式脱壳进入 str / T / []T 位置报 E0216（提示写 p.get()?）
+// expect: E0216
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn take_str(s: str) -> void {}
+fn take_node(n: Node) -> void {}
+fn take_slice(xs: []i64) -> void {}
+
+fn bad(s: arena str, n: arena Node, xs: arena []i64) -> void {
+  take_str(s)
+  take_node(n)
+  take_slice(xs)
+}

@@ -1,0 +1,12 @@
+// case: E0324-N3
+// spec: next/04 §4.2（S2.3-1a 同构探针：类型别名）：只读 arena 指针别名 `RNode` 调 `get_mut()` 报 E0324（单分支独立文件）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+type RNode = arena Node
+
+fn bad(p: RNode) -> Node ! ArenaError {
+  return p.get_mut()?
+}

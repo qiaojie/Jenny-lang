@@ -1,0 +1,13 @@
+// case: E0112-N19
+// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-1a 单形态独立拆分）：语句级 `@safe` 不得附着在 `guard` 上，报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+fn demo(n: i64?) -> i64 {
+  @safe("不能写在 guard 上")
+  guard n is some(v) else {
+    return 0
+  }
+  return v
+}

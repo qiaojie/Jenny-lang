@@ -113,8 +113,6 @@ const SCALARS = new Set([
 const WHITE_BOX = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);
 /** 结构化复合内建类型（Structural(T)）：所有权与 NeedsDrop 按类型实参递归归纳 */
 const STRUCTURAL_BUILTIN = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
-/** next/04 §6.2：arena 可存的冻结容器只有 Vec */
-const FROZEN_STORABLE = new Set(["Vec"]);
 /** 第 16‴ 行：锁守卫族（运行期守卫值；TreeOnly 基例只含 borrow / 冷 Fiber） */
 const LOCK_GUARDS = new Set([
   "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",
@@ -129,7 +127,7 @@ const CHANNEL_ENDS = new Set(["Sender", "Receiver", "CompletionSender", "Complet
 const SEND_SYNC_BUILTINS = new Set(["SyncContext", "WorkPool", "Atomic", "WaitGroup"]);
 /** resolver 认识但特性未放开的延迟域属主名（next/02–06 各卷的域属主与同步原语）；类型位出现即 E0109 域 */
 export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
-  "BumpArena", "FiberScope", "Fiber", "ThreadLocal", "FiberLocal",
+  "FiberScope", "Fiber", "ThreadLocal", "FiberLocal",
   "AsyncMutex", "OsMutex", "SpinLock",
   "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",
   "LocalSender", "LocalReceiver", "LocalChannel",
@@ -137,9 +135,9 @@ export const DEFERRED_HOSTS: ReadonlySet<string> = new Set([
   "SyncContext", "WorkPool", "Atomic", "WaitGroup",
 ]);
 /** resolver 认识但特性未放开的延迟域内建错误名（next/02–05 各卷）；类型位置（`! HandleError`、`err(HandleError)`）出现不报未声明，特性回归时进 next/10 */
-export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["ArenaError", "ChannelError", "SyncError", "TaskError"]);
+export const DEFERRED_ERRORS: ReadonlySet<string> = new Set(["ChannelError", "SyncError", "TaskError"]);
 /** 内建错误枚举：与具名 error 同规则（Send 恒真，载荷平凡） */
-const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", "HandleError", ...DEFERRED_ERRORS]); // HandleError：S2.2-1 放开（不再在 DEFERRED_ERRORS 里）
+const BUILTIN_ERRORS = new Set(["BoundsError", "CastError", "StrError", "HandleError", "ArenaError", ...DEFERRED_ERRORS]); // HandleError(S2.2-1) / ArenaError(S2.3-1a) 放开
 /** 域槽描述符：槽内值不属槽本身成员，按类型实参归纳（E0713 由载荷检查另行承担） */
 const SLOT_TYPES = new Set(["FiberLocal", "ThreadLocal"]);
 
@@ -309,8 +307,8 @@ function paramAnswer(pred: PredName, bounds: ReadonlySet<string>): PredAnswer {
     case "domainBound":
       return bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
     case "arenaStorable":
-      // G-32：TrivialCopy 排除视图，但仍可能实例化为非 ArenaStorable 平凡值（如 raw T），保守推迟
-      return bounds.has("SharedValue") ? NO : DEF;
+      // P-33 §9.2（2026-11-23 拍板，S2.3-1a 落地）：约束闭包含 ArenaStorable 答 yes，否则答 no（TrivialCopy 不蕴含 ArenaStorable）
+      return bounds.has("ArenaStorable") ? YES : NO;
     case "mayContainStrongGc":
       return bounds.has("TrivialCopy") || bounds.has("Send") || bounds.has("Sync") ? NO : DEF;
     case "needsDrop":
@@ -516,7 +514,6 @@ const arenaStorable: P = (ctx, t) => {
       if (n === "str" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena") return NO;
       if (BUILTIN_ERRORS.has(n)) return YES;
-      if (FROZEN_STORABLE.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
       if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return NO;
       if (STRUCTURAL_BUILTIN.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
@@ -658,7 +655,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena"
         || WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return "unique";
-      if (STRUCTURAL_BUILTIN.has(n) || FROZEN_STORABLE.has(n)) {
+      if (STRUCTURAL_BUILTIN.has(n)) {
         return combineStorage(lastArgs(t).map((a) => classifyStorage(ctx, a)));
       }
       if (ctx.ix.hasUserDrop(n)) return "unique";

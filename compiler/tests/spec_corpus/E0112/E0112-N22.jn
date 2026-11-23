@@ -1,0 +1,17 @@
+// case: E0112-N22
+// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-1a 单形态独立拆分）：语句级 `@safe` 不得附着在 `break` 上，报 E0112
+// expect: E0112
+// mode: run
+// milestone: M5
+
+fn demo(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    i = i + 1
+    if i == 2 {
+      @safe("不能写在 break 上")
+      break
+    }
+  }
+  return i
+}

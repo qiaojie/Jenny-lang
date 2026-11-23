@@ -1,7 +1,7 @@
 // case: E0109-N12
-// spec: next/00 §1.7；core/01 §1.4（台账 T4-M1，S2.1c T4 返工；2026-11-12 S2.2-1 起 `HandleError` 随句柄放开，改用仍 deferred 的 `ArenaError`）：延迟域内建错误名在类型位置报 E0109，与延迟域属主名同口径——泛型实参 `Vec<ArenaError>`
+// spec: next/00 §1.7；core/01 §1.4（台账 T4-M1；2026-11-23 S2.3-1a 起 `ArenaError` 放开，改用仍 deferred 的 `ChannelError`）：延迟域内建错误名在类型位置报 E0109——泛型实参 `Vec<ChannelError>`
 // expect: E0109
 // mode: run
 // milestone: M5
 
-fn f(v: Vec<ArenaError>) -> i64 { return 0 }
+fn f(v: Vec<ChannelError>) -> i64 { return 0 }

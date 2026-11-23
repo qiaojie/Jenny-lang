@@ -1,0 +1,11 @@
+// case: E0324-N4
+// spec: next/04 §4.2（S2.3-1a 同构探针：括号分组）：只读 arena 指针经括号 `(p).set(...)` 写入报 E0324（单分支独立文件）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node) -> void ! ArenaError {
+  (p).set(Node { kind: 1 })?
+}

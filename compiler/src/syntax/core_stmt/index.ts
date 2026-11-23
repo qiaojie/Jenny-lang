@@ -153,14 +153,7 @@ export const feature: SyntaxFeature = {
       return { kind: "RcheckStmt", names, body, span: mergeSpans(kw.span, body.span) };
     },
   },
-  // 2026-11-12 S2.2-1：`rcheck` 围栏与 `PlaceCall` 位置调用前缀放开门禁；2026-11-23 S2.3-0：AnnotatedStmt 语句级 @safe 维持 E0109 门禁
-  gate: [
-    {
-      nodeKind: "AnnotatedStmt",
-      production: "AnnotatedStmt",
-      reason: "语句级属性标注（如语句级 `@safe`）deferred（随 S2.3 放开）",
-      fixRecipe: "暂改用函数级 `@safe(\"...\")` 或等待 S2.3 放开语句级标注",
-    },
-  ],
+  // 2026-11-12 S2.2-1：`rcheck` 围栏与 `PlaceCall` 位置调用前缀放开门禁；2026-11-23 S2.3-1a：`AnnotatedStmt` 语句级 `@safe` 放开门禁
+  gate: [],
   corpusDir: "tests/parser/corpus",
 };

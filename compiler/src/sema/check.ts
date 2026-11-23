@@ -23,6 +23,7 @@ import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
+import { applySafeSuppressions } from "../verify/safe_attr.ts";
 
 export type { SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkTypeWellformed, isWarningCode };
@@ -136,7 +137,7 @@ export function checkModuleReport(
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
-  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels);
+  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext);
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
@@ -183,18 +184,19 @@ export function checkModuleReport(
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
     }
   }
+  const rawDiags: SemaDiagnostic[] = [
+    ...resolved.diagnostics,
+    ...ownership.diagnostics,
+    ...checkForbiddenTypes(file),
+    ...checkTypeWellformed(core, allowVnext),
+    ...declDiags,
+    ...checkMissingEnsures(file, blueprints),
+    ...checkBounds(core),
+    ...pkgDiags,
+    ...depGateDiags,
+  ];
   return {
-    diagnostics: [
-      ...resolved.diagnostics,
-      ...ownership.diagnostics,
-      ...checkForbiddenTypes(file),
-      ...checkTypeWellformed(core, allowVnext),
-      ...declDiags,
-      ...checkMissingEnsures(file, blueprints),
-      ...checkBounds(core),
-      ...pkgDiags,
-      ...depGateDiags,
-    ],
+    diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: true, emitUnused: true }),
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
   };

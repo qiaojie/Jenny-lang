@@ -128,3 +128,86 @@
 
 1. 全部改动提交到 `orch/T-20261123-s2-3-1a-arena-gate-typing`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261123-s2-3-1a-arena-gate-typing` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-23）
+
+实施时一并做，不再折返重写第 0 步：
+
+- E0109-N17 优先改测一个仍处于 deferred 的构造（例如 ChannelError 或 gc 头），不要直接删除。确实要退役的话，同批更新 regression_catalog 与 --catalog，并在任务日志写明 E0109 覆盖面有没有缩小。
+- library/builtin/domains.jni 里 ArenaError 的 stage 要不要从 vnext 改成 mvp，编码时二选一并写进任务日志，不要留成“若改则……”的两可状态。改的话要跑 builtin-sync 和四个 *-check，并把该文件列进 impact_scan 的 contentDiffers。
+- skip_gate 起点实测里 gated/S2.3 本来就是 0（起点 37 条 = 36 条 S3.4 + 1 条 E0221），所以准出时 gated/S2.3 = 0 不能算作已清零的证据。验收依据要换成两条：一是 §2.1a 那 5 处跳过点各自的反例在放开后真实报码；二是对 Arena 语料单独统计，确认放开后没有新出现 gated/S2.3 或 capability 记录，两个数字都写进日志。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施 Agent：** `agy-code`
+- **工作分支：** `orch/T-20261123-s2-3-1a-arena-gate-typing`
+- **任务日志：** [`T-20261123-s2-3-1a-arena-gate-typing.md`](../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+### 主要产出与提交
+1. **`4b08a6a4`（第 1 刀，`W0201` 零漂移迁移）：** 新建 `compiler/src/verify/safe_attr.ts` 单一消警入口，全仓 `4,067` 个 `.jn`/`.jni` 文件实测 `54 == 54` 逐条 `file:line:col` 零漂移。
+2. **`ce4856c2`（第 2 刀，P-33 §9 规范与真值源同批切换）：** 同步更新 `next/00`、`01`、`04`、`08`、`09`、`10` 与 `library/builtin/{marker,arena,domains}.jni`（`domains.jni` 中 `ArenaError` 定案切为 `现行`/`stage = "mvp"` 并补 `impl Clone`），更新 `builtin_sync.ts` 与 `ebnf_sync.ts`，生成全部四类真值源产物。
+3. **`c82a882b`（第 3+4 刀，编译器放开与规则实现）：** 放开无品牌 `arena`、`new arena(a)`、`BumpArena`、`ArenaError`、`AnnotatedStmt` 门禁（品牌写法继续由 `TypeRef(brand !== null)` / `TypeBrand` 报 `E0109`）；新建 `compiler/src/verify/arena/`（`748` 行，消费 `BASE_BUILTIN_INDEX` 零平行表）与完整 `safe_attr.ts`（`238` 行）；实现 `ArenaStorable`、肯定式 `compat`/`E0216`、5 处无品牌 `gated` 跳过点清零、`E0323`/`E0324`/`E0325`/`E0327`/`E0328`/`E0329`（`TEMP(T13)`）/`E0331`/`E0202`/`W0204`/`W0306`/`W0307`。
+4. **`f6c5bd27`（第 5 刀，语料、单测、台账与提案状态）：** 更新 6 组单测与 `35_k0_axiom_examples.md`，拆分 `E0112-N15..N23` 一种写法一文件，保留 `E0109-N17` 改测品牌门禁，转 `run` 非品牌既有 `gap` 语料并新增 38 条 `run` 语料（覆盖 P-33 §9.6 全 13 行、五维探针、FC-1、§2.1a 5 处跳过点反例与成对同构探针）；只追加更新 `docs/ledger/compiler.md`（`D126`、`D127`、新增 `T13`）；同步 P-33 卷首与 `proposal/README.md` 状态为自检通过待独立验收。
+5. **`90c4f70c`（第 6 刀，用户同名遮蔽修复）：** 修复 `member_access.ts:347` 使同模块用户 `struct BumpArena` 优先于 `BUILTIN_HOSTS`，恢复 `h05_arena_names_five_dims/acme/mod.jn` 为 `0` 诊断。
+
+### 实测验证摘要
+- **`cd compiler && node tools/regress.ts`：** **40 / 40 ✅ PASS**（`--catalog` `309/309` 一致，`npm run typecheck` `0` 错误，四大 `*-check` 全过，`E16` spec_corpus `1886` 项 `run 1842/1842`，`E34` 被接受单元 `capability = 0`，`E36` 冲突 `0`，`E37` `14/14`，`E40` 绕过 `0`）。
+- **Arena `skip_gate` 双轨核对：** §2.1a 全部 5 处跳过点反例 5/5 真实报码；52 个 Arena `run` 语料 `gated/S2.3 = 0`、总 `gated = 0`、被接受单元 `capability = 0`。
+- **Fuzz（`fuzz.ts --n 3000`，实跑种子 `1784`）：** `2,365` 变体 / `391,533` 步 `ref_exec`，`0` 内存缺陷、`0` 类型缺陷。
+- **`patch_census`：** `S=51(+0) F=22(+0) T=6(+0) R=270(+0) W=105(+2) K=35(-1) G=9(+0)`。
+- **撤回变异：** 导出副本上验证 `M1`～`M9`（共 10 项，含 `M7a`/`M7b`）10/10 变红击杀。
+- **`docs_audit.ts`：** `135` 篇文档 `0` 处失效链接。
+
+### 交接给后续单
+- **交 `T-20261123-s2-3-1b-arena-brand-rules`（1b）：** 品牌体系（`BumpArena<'a>`、`arena('a) …`、`narrow_to()`、`E0321`/`E0303`/`E0330`/`E0332`/`E0333`/`E0334`/`E0340`）、kill 点实例化溯源与直接访问证明（退役 `T13`）、`E0322`（释放 `E0322-N1.jn` `mode: known` 与 `E0322-P1.jn` `gap`）以及 `E0329-P1`/`E0331-P1`/`W0204-P1` 品牌正例。
+- **交 `S2.3-2`：** `jrt` Arena 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`、`ArenaError` 运行期行为）与正例语料去 `exec: skip`（含 P-33 §9.6 第 2 行执行断言）。
+- **交 `S2.3-3`：** 为 `fuzz.ts` 补齐无品牌/有品牌 Arena 生成算子。
+
+## 验收结论
+
+- **结论：** 不通过（待用户裁定）
+- **验收线：** `claude-acceptance`（2026-11-23），验收对象 `5bdee34f`，报告 [`2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)，探针 [`2026-11-23_s2_3_1a_arena_gate_typing_probes/`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/)
+- **门禁（主控实测）：** `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0 处、新种子 `20280012` fuzz 0/0。
+- **挂红原因（健全性红线，`soundness_defects = 3`）：**
+  1. **F1（本单引入）：** 用结构模式解构无品牌 arena 指针（`if n is Node { kind: k }`、`match n { Node { kind: k } -> … }`，`n` 为 `null` 也一样）0 错误接受，绕过 `get()` 校验直接读字段；FC-1 失败关闭漏了这条路径（next/04 §4.1 → `E0329` / `E0216`）。
+  2. **F2（本单引入）：** 域所有者是宿主字段 `h.a` 时，派生借用存活期间 `h.a = …`、`drop h`、`h = …` 不报 `E0202`（next/04 §4.2）。
+  3. **`D242`（既有，已登记）：** 结构模式类型头与被测类型不相容（`i64`、`handle Node`）时不报错，`jrt` 拒绝执行。
+- **其他须修：** F3 无品牌 `p.narrow_to(a)?` 让 `check` 抛 `TyCoverageError` 内部异常；F4 `E0202-N72`、`E0329-N2`、`E0324-N3` 多分支合在一个文件，撤回 drop 分支 / `for` 分支后门禁仍绿；F5 `test` 块里的语句级 `@safe` 不参与消警与 `W0307`；F6 `new arena` 同语句重复报 `E0327`；F7 重复 `E0345` 与 `showType` 丢 `(mut)`。
+- **通过项：** `ArenaStorable` 五维与同名异源、`E0324` / `E0515` 五维（含跨包配对 `.jni`）、`E0323` / `E0325` / `E0327` / `E0328` / `E0331` / `W0204` / `W0306` / `W0307`、品牌形态仍报 `E0109`、FC-1 已列 6 类直接访问的 16 种变体，均按规范报码；台账只追加合规。
+- **建议：** 用户裁定后退回同分支做 1 轮小返工，返工清单见报告 §8。本轮不追加台账与提案的“已验收”标记。
+
+---
+
+## 完成情况汇总（返工第 1 轮）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施 Agent：** `agy-code`
+- **返工提交：** `8d7320c1`（相对独立验收对象 `5bdee34f`）
+- **任务日志：** [`T-20261123-s2-3-1a-arena-gate-typing.md`](../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) §12
+
+### 返工闭环清单（F1–F7 全部修复）
+1. **F1（健全性，根本解决）：** `decl_check/patterns.ts` 对无品牌 `arena` 指针的结构/变体与非空字面量模式（顶层及嵌套）一律拒止报 `E0216` 并引导改写 `p.get()?`/`p.get_opt()`；`checkExhaustive` 同步豁免不叠 `E0337`；已补入 FC-1 清单并新增 `E0216-N41..N44` 四条单文件语料。
+2. **F2（健全性，根本解决）：** `ownership_checker.ts` 将 `arenaDomainSrc`/`arenaDomainLock` 升级为带 `fields` 路径，经 `arenaDomainLockHit` 前缀匹配统一覆盖 `h.a = …`、`h = …`、`drop h`、`own h` 等任意持有前缀；新增 `E0202-N73..N77` 单分支语料。
+3. **F3（崩溃，根本解决）：** `arena_typing.ts` 对无品牌 `.narrow_to()` 在 MVP 门禁下直接报 `E0109`（透传 `allowVnext` 不影响 `--allow-vnext` `E0330-P1`），`call_sig.ts` 返回合法结果型杜绝 `TyCoverageError`；新增 `E0109-N19`。
+4. **F4（漏测，根本解决）：** 将 `E0202-N72`（拆为 `N72`/`N73`）、`E0329-N2`（拆为 `N2..N7`）、`E0324-N3`（拆为 `N3..N6`）拆成单分支一文件；复跑 `mutate.mjs A4,A6` 均 `exit=1` 变红击杀。
+5. **F5（次要，根本解决）：** `safe_attr.ts` `collectSafeScopes` 补齐 `BlueprintTestBlock`（`test` 块）、`SpinFnDecl`、`ConstDecl`、`StaticDecl`；新增 `W0307-N3` / `W0307-P2`。
+6. **F6 / F7（次要/提示，根本解决）：** `NewExpr` `arena` 同语句 `E0327` 去重；`checkArenaComparison` 报错后不向字面量回灌 `arena` 期望型消除重复 `E0345`；`ctfe.showType` 保留 `TypeRef.params` 正确显示 `arena(mut)`。
+7. **提案表纯追加：** `docs/design/specs/proposal/README.md` P-33 行恢复原文并用 `→` 追加状态。
+
+### 返工后实测验证摘要
+- **`cd compiler && node tools/regress.ts`：** **40 / 40 ✅ PASS**（`spec_corpus --strict` `1906` 条 `run 1862/1862`、`0` 误报；`--catalog` `309/309` 一致；`tsc` `0` 错误；`E34` `1990` 单元 / `570` 接受 / `0` `capability`；`E36` `0` 冲突；`E37` `14/14`；`E40` `0` 绕过）。
+- **验收留出探针复测（`run_probes.mjs`）：** `H12`/`H13`/`H19` 报 `E0216`；`H14` 报 `E0109`（零崩溃）；`H16` L12 仅 1 条 `E0327`；`H18` 4/4 报 `E0202`；`H22` `test` 块报 `W0307` 且显示 `arena(mut)`；`H23` L13 仅 1 条 `E0345`。
+- **撤回变异：** `mutate.mjs A4,A6` 与 `R1`–`R4`（F1/F2/F3/F5）共 6 刀全部变红击杀。
+
+## 验收结论
+
+- **结论：** 已验收
+- **轮次：** 返工第 1 轮复核（`claude-acceptance`，2026-11-23），对象 `6a79e27b`；报告 [`2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md`](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md) §9（首轮结论“不通过（待用户裁定）”保留在上方作历史）
+- **门禁（主控实测）：** `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0 处、新种子 `20280013` fuzz 0/0。
+- **首轮问题：** F1～F7 首轮探针原样重跑全部按规范报码；针对返工新写的 R01～R06 留出探针（7 个模式位置、两层宿主与 `own` 交出、无关字段不误伤、`test` 块消警）全部符合；撤回变异 6/6 变红（含首轮存活的 A4、A6）。
+- **修法性质：** F1～F7 均判根本；FC-1 直接访问 `E0329` 仍为临时措施 `T13`，退役时点 1b。
+- **台账 / 提案收尾：** `D126`（`arena` 行）、`D127`（`ArenaStorable` 部分）追加“已验收（根本）”，`T13` 追加“已验收（临时措施）”；P-33 卷首状态行与提案总表追加“已验收”。
+- **注意项（交 1b / 后续，不阻塞）：** 既有 `D242` 仍开放待排期；无品牌 arena 指针上 `is null` 报 `E0345`（与 `handle` 弱柄同口径，判空写 `p == null`）；`T13` 用例栏为拆分前编号，以状态列注明为准；arena 派生借用按词法冻结，与普通视图同口径。

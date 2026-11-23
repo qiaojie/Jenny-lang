@@ -1,0 +1,25 @@
+// R02（返工复核留出，正例）：F1 修法不得误伤——匹配外层壳本身、先 get() 再匹配、含 arena 字段的宿主只绑定不解构
+// 期望：0 错误
+struct Node { kind: i64 }
+struct H { p: arena Node, k: i64 }
+
+fn ok_null(n: arena Node) -> i64 {
+  if n is null { return 0 }
+  return 1
+}
+fn ok_get(n: arena Node) -> i64 ! ArenaError {
+  val v: Node = n.get()?
+  if v is Node { kind: k } { return k }
+  return 0
+}
+fn ok_host(h: H) -> i64 {
+  if h is H { p: q, k: k } {
+    if q == null { return k }
+  }
+  return 0
+}
+fn ok_opt(n: arena Node) -> i64 {
+  val o: Node? = n.get_opt()
+  if o is some(Node { kind: k }) { return k }
+  return 0
+}

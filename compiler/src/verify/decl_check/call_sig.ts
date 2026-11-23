@@ -46,6 +46,13 @@ import { inferLiteralTargetType, literalCompat } from "./literals.ts";
 import { checkErrorChannel, derefOf } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
 import { synth, shellArmEnv } from "./synth.ts";
+import {
+  arenaBuiltinMethodSig,
+  arenaPlaceCallType,
+  checkArenaStorableArg,
+  isUnbrandedArena,
+  lookupBumpArenaMethod,
+} from "../arena/index.ts";
 
 export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {
   const c = e.callee;
@@ -189,7 +196,66 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
-      if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
+    if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
+    // S2.3-1a：无品牌 arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（零平行表）
+    if (isUnbrandedArena(bt0)) {
+      const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
+      if (asig !== null) return { params: asig.params, ret: asig.ret };
+      // 品牌收窄方法 `narrow_to` 留 1b（品牌参数体系未放开；checkArenaMethodCall 报 E0109，此处给合法结果型防止覆盖守卫崩溃）
+      if (c.name === "narrow_to") {
+        return {
+          params: [null],
+          ret: {
+            kind: "TypeResult",
+            ok: bt0,
+            error: { kind: "ErrorSingle", target: { kind: "TypeName", path: ["ArenaError"], segArgs: [[]], span: e.span }, span: e.span },
+            span: e.span,
+          } as TypeExpr,
+        };
+      }
+      // 回退：恢复定型（直接调 T 方法时 member_access 报 E0329，不叠报 E0348）
+      return null;
+    }
+    // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
+    if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
+      const bm = lookupBumpArenaMethod(c.name, false);
+      if (bm !== null) {
+        const rawParams = bm.params.filter((p) => !p.isSelf).map((p) => p.type);
+        const rawRet = bm.ret?.type ?? null;
+        if (bm.typeParams.length > 0) {
+          // 去重口径（P-33 §9.3 / §9.6 #6）：先不带约束合一出 T，再用 checkArenaStorableArg 区分具体 E0327（同行不双报）与泛型 E0515
+          const unBoundedTps = bm.typeParams.map((tp) => ({ ...tp, bounds: null, unionBounds: null }));
+          const mArgs = instantiateSig(
+            dc,
+            e.span,
+            `BumpArena.${c.name}`,
+            unBoundedTps,
+            e.typeArgs,
+            rawParams,
+            e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+            rawRet,
+            expected,
+          );
+          if (mArgs.length > 0 && mArgs[0] !== undefined) {
+            checkArenaStorableArg(
+              dc,
+              mArgs[0],
+              e.span,
+              dc.state.ctx.typeParams,
+              dc.in.predIx,
+              (ty) => satisfiesTrait(dc, ty, "ArenaStorable", dc.state.ctx.typeParams, dc.state.ctx.typeParamSets),
+              `\`BumpArena.${c.name}\` 的元素类型`,
+              true,
+            );
+          }
+          return {
+            params: rawParams.map((pt) => (pt !== null ? substTypeParams(pt, bm.typeParams, mArgs) : null)),
+            ret: fullRet(bm.ret !== null && rawRet !== null ? { ...bm.ret, type: substTypeParams(rawRet, bm.typeParams, mArgs) } : bm.ret, e.span),
+          };
+        }
+        return { params: rawParams, ret: fullRet(bm.ret, e.span) };
+      }
+    }
     const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
     const recvKey: string | null = recvKeyOf(bt);
     let recvTargs: readonly TypeExpr[] = [];
@@ -575,6 +641,15 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           return { params: am.params.map((p) => substSelf(p.type, hostTy)), ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy) ?? am.ret.type } : null, e.span) };
         }
       }
+      if (host === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
+        const bm = lookupBumpArenaMethod(c.name, true);
+        if (bm !== null) {
+          return {
+            params: bm.params.map((p) => p.type),
+            ret: fullRet(bm.ret, e.span),
+          };
+        }
+      }
       const b = BUILTIN_FUNCS.get(`${host}.${c.name}`);
       if (b) {
         // R7-B2/R7-B5：Vec.new / Vec.with_capacity / SlotBuf.new 是泛型构造——元素实参记 ctorInst，
@@ -755,6 +830,9 @@ export const placeCallType = (dc: DeclCheckCtx, cur: TypeExpr | null, seg: { rea
       diag(dc, E0339, `可空类型 \`T?\` 没有方法 \`${seg.name}\`（先窄化再调用，next/05 §1.5）`, seg.span);
     return null;
   }
+    if (isUnbrandedArena(rc)) {
+      return arenaPlaceCallType(dc, rc, seg, (where, errs, sp) => checkErrorChannel(dc, where, errs, sp), true);
+    }
     if (rc.kind !== "TypeRef" || rc.ctor !== "handle") {
       diag(dc, E0348, `位置调用 \`.${seg.name}()?\` 的接收者不是句柄：位置调用前缀只收内建白名单（core/02 §3.5），规范未规定其余写法的诊断码，检查器失败关闭`, seg.span);
     return null;
@@ -788,6 +866,8 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
       if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
+      // 无品牌 arena 直接写字段已由 AssignStmt 报 E0324 / E0329，此处返回 OPAQUE 防叠报 E0348
+      if (isUnbrandedArena(cur)) return OPAQUE;
       if (cur.kind !== "TypeName") return null;
       const st = dc.in.idx.structs.get(nomName(cur));
       const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
@@ -799,6 +879,11 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       cur = derefOf(dc, cur, seg.span, false)?.inner ?? null;
     } else if (seg.kind === "PlaceCall") {
       // 位置调用前缀：诊断由 AssignStmt 的逐段检查（placeCallType）报，这里只推类型（失败静默，不叠报）
+      if (isUnbrandedArena(cur)) {
+        cur = arenaPlaceCallType(dc, cur, seg, () => {}, false);
+        prevPlaceCall = true;
+        continue;
+      }
       const sig = cur.kind === "TypeRef" && cur.ctor === "handle" ? handleMethodSig(cur, seg.name, seg.span) : null;
       const rt = sig?.ret === null || sig === null ? null : expandTypeAlias(dc, sig.ret);
       const g = rt?.kind === "TypeResult" ? expandTypeAlias(dc, rt.ok) : null;

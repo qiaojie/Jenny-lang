@@ -1,0 +1,10 @@
+// case: E0331-N2
+// spec: next/00 §1.7、next/04 §4.1、§6.6（S2.3-1a）：无品牌 arena(mut)? / arena? str / arena? []T / 别名展开后的 arena? T 均报 E0331
+// expect: E0331
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+type MaybeArena = arena? Node
+
+fn bad(a: arena(mut)? Node, b: arena? str, c: arena? []i64, d: arena(mut)? []i64, e: MaybeArena) {}

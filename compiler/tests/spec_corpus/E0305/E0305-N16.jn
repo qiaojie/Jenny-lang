@@ -1,0 +1,9 @@
+// case: E0305-N16
+// spec: next/00 §1.7.1、next/04 §6.2（P-33 §9.6 #13）：泛型别名展开 AP<str> 经代换产生视图内层报 E0305（直写 arena str 豁免，见 E0328-P1）
+// expect: E0305
+// mode: run
+// milestone: M5
+
+type AP<T> = arena T
+
+fn bad(p: AP<str>) {}

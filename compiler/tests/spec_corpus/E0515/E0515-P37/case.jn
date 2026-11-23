@@ -1,0 +1,57 @@
+// case: E0515-P37
+// spec: next/01 §1.1.1（P-33 §9 五维探针正例：本地、成员导入、模块限定、跨包同名异源、配对 .jni 的 ArenaStorable 超 trait 闭包）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+module case
+import pa
+import pa.{NodeTag}
+import pb
+
+trait LocalArena: ArenaStorable {
+  fn val_of(self) -> i64
+}
+
+struct Item { n: i64 }
+
+impl LocalArena for Item {
+  fn val_of(self) -> i64 { return self.n }
+}
+
+impl NodeTag for Item {
+  fn id(self) -> i64 { return self.n + 1 }
+}
+
+impl pb.NodeTag for Item {
+  fn pid(self) -> i64 { return self.n + 2 }
+}
+
+fn via_local<T: LocalArena>(a: BumpArena, x: T) -> isize {
+  val y: T = x
+  val s: arena(mut) []T = a.alloc_slice_fill(2, y)
+  return s.len() + x.val_of().as<isize>()
+}
+
+fn via_member<T: NodeTag>(a: BumpArena, x: T) -> isize {
+  val s: arena(mut) []T = a.alloc_slice_fill(2, x)
+  return s.len() + x.id().as<isize>()
+}
+
+fn via_qual<T: pa.NodeTag>(a: BumpArena, x: T) -> isize {
+  val s: arena(mut) []T = a.alloc_slice_fill(2, x)
+  return s.len() + x.id().as<isize>()
+}
+
+fn via_other_pkg<T: pb.NodeTag>(a: BumpArena, x: T) -> isize {
+  val p: arena(mut) T = new arena(a) x
+  val s: arena(mut) []T = a.alloc_slice_fill(2, x)
+  val bonus: isize = if p != null { 1 } else { 0 }
+  return s.len() + x.pid().as<isize>() + bonus
+}
+
+fn good(a: BumpArena) -> isize {
+  val it: Item = Item { n: 10 }
+  return via_local(a, it) + via_member(a, it) + via_qual(a, it) + via_other_pkg(a, it)
+}

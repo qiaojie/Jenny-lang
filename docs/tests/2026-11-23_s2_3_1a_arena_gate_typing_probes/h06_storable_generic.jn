@@ -1,0 +1,21 @@
+// H06：ArenaStorable 泛型缺约束（E0515）留出变体；每处标注行须报 E0515（或其他拒绝码）
+struct Wrap<T> { p: arena T }                                 // L2 结构体字段
+trait Tr { fn mk(self, a: BumpArena) -> void }
+type AP<T> = arena T
+
+fn g1<T: Boxable + TrivialCopy>(p: arena T) -> void {}        // L6
+fn g2<T>(a: BumpArena, x: T) -> void {
+  val s = a.alloc_slice_fill(3, x)                            // L8
+}
+fn g3<T: Boxable>(p: arena []T) -> void {}                    // L10
+fn g4<U: Boxable>(p: AP<U>) -> void {}                        // L11 泛型别名
+fn g5<T: Boxable + TrivialCopy>(a: BumpArena, x: T) -> void {
+  val p = new arena(a) T { x }                                // L13 new arena 泛型
+}
+impl<T: Boxable> Wrap<T> {
+  fn m(self, q: arena T) -> void {}                           // L16 impl 方法
+}
+fn g6<T: TrivialCopy>(a: BumpArena) -> void {
+  val e: arena(mut) []T = a.empty_slice()                     // L19
+}
+fn g7<T: Boxable>(f: fn(arena T) -> void) -> void {}          // L21 函数类型

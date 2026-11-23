@@ -1,0 +1,7 @@
+```jenny_decl
+module pb
+
+pub trait NodeTag: Boxable + ArenaStorable {
+  fn pid(self) -> i64
+}
+```

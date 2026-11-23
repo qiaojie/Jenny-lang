@@ -1,0 +1,7 @@
+```jenny_decl
+module pa
+
+pub trait NodeTag: ArenaStorable {
+  fn id(self) -> i64
+}
+```

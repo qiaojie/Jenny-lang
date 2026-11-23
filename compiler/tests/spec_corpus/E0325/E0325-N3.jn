@@ -1,0 +1,16 @@
+// case: E0325-N3
+// spec: next/04 §4.2（S2.3-1a 平凡 arena 对象内联数组禁借用）：区间切片 b.get_mut()?.ids[0..2] 与 for x in b.get_mut()?.ids 均报 E0325
+// expect: E0325
+// mode: run
+// milestone: M5
+
+struct Blk { ids: [4]i64, id: i64 }
+fn take(xs: []i64) -> i64 { return xs.len().as<i64>() }
+
+fn bad(b: arena(mut) Blk) -> i64 ! ArenaError {
+  var acc: i64 = take(b.get_mut()?.ids[0..2])
+  for x in b.get_mut()?.ids {
+    acc = acc + x
+  }
+  return acc
+}

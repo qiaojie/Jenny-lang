@@ -538,6 +538,9 @@ export class JsGen {
     for (const v of ["Invalid", "Borrowed"]) {
       this.variants.set(`HandleError.${v}`, { owner: "HandleError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     }
+    for (const v of ["Invalid", "BrandMismatch"]) {
+      this.variants.set(`ArenaError.${v}`, { owner: "ArenaError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    }
     this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     for (const v of ["OutOfRange", "InvalidUtf8", "InvalidUtf8Boundary", "OutOfBounds", "DynamicLiteralPoolDisabled", "InvalidSyntax", "Overflow"]) {
       this.variants.set(`StrError.${v}`, { owner: "StrError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });

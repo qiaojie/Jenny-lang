@@ -1,0 +1,7 @@
+// case: E0343-N9
+// spec: next/01 §1.1.1、next/08（P-33 §9.6 #10）：ArenaStorable 是自动标记 trait，禁止 dyn ArenaStorable
+// expect: E0343
+// mode: run
+// milestone: M5
+
+fn bad(x: dyn ArenaStorable) {}

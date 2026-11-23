@@ -1,0 +1,29 @@
+// H22：@safe 作用域边界（语句级 / 函数级 / test 块 / 闭包）与 W0306 消警
+// 期望：
+//   L12 W0306（第二次窄化未被语句级 @safe 覆盖）；L10 的语句级 @safe 已消除 L11 的 W0306，不报 W0307
+//   L17 W0307（语句级 @safe 不进入闭包体 → 未消除任何告警）；L18 W0204（闭包体内 return 逃逸）
+//   L24 W0204（堆闭包捕获无品牌指针逃逸）
+//   L29 W0307（test 块里的语句级 @safe 未消除任何告警）
+struct Node { kind: i64 }
+
+fn demo(a: BumpArena, n: isize) -> void {
+  val curve: arena(mut) []i32 = a.alloc_slice_fill(n, i32 { 0 })
+  @safe("填充完成后无其他可写副本")
+  val ro: arena []i32 = curve
+  val other: arena []i32 = curve
+}
+fn clo(p: arena Node) -> void {
+  @safe("闭包不逃逸")
+  val f: fn() -> arena Node = fn() -> arena Node {
+    return p
+  }
+}
+fn esc(p: arena Node) -> heap fn() -> i64 {
+  return new heap fn[p]() -> i64 { return 1 }
+}
+
+test "H22" {
+  @safe("test 块里没有可消除告警")
+  val z: i64 = 1
+  assert(z == 1)
+}
