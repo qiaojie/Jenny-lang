@@ -51,6 +51,31 @@ const MUTANTS = {
     from: "  const enableStmt = opts.enableStmt ?? true;",
     to: "  const enableStmt = false && (opts.enableStmt ?? true);",
   },
+  // —— 返工复核（6a79e27b）新增 ——
+  B1: {
+    desc: "patterns.ts：无品牌 arena 壳上的结构 / 变体 / 字面量模式不再报 E0216（撤 F1 修法）",
+    file: "compiler/src/verify/decl_check/patterns.ts",
+    from: "    ty.kind === \"TypeRef\" &&\n    ty.ctor === \"arena\" &&\n    ty.brand === null &&\n    (p.kind",
+    to: "    false &&\n    ty.kind === \"TypeRef\" &&\n    ty.ctor === \"arena\" &&\n    ty.brand === null &&\n    (p.kind",
+  },
+  B2: {
+    desc: "ownership_checker.ts arenaDomainLockHit：前缀匹配退化为路径全等（撤 F2 的宿主前缀 kill）",
+    file: "compiler/src/verify/ownership_checker.ts",
+    from: "        if (fields.every((f, i) => lock.fields[i] === f)) return cand.name;",
+    to: "        if (fields.length === lock.fields.length && fields.every((f, i) => lock.fields[i] === f)) return cand.name;",
+  },
+  B3: {
+    desc: "arena_typing.ts：无品牌 narrow_to 在 MVP 门禁下不再报 E0109（撤 F3 修法）",
+    file: "compiler/src/verify/arena/arena_typing.ts",
+    from: "  if (methodName === \"narrow_to\") {\n    if (!dc.in.allowVnext) {",
+    to: "  if (methodName === \"narrow_to\") {\n    if (false && !dc.in.allowVnext) {",
+  },
+  B4: {
+    desc: "safe_attr.ts：test 块 / SpinFnDecl 不再收集语句级 @safe（撤 F5 修法）",
+    file: "compiler/src/verify/safe_attr.ts",
+    from: "      if (enableStmt) walkAstForStmtSafe(item.body, scopes);",
+    to: "      if (false && enableStmt) walkAstForStmtSafe(item.body, scopes);",
+  },
 };
 
 const ids = which === "all" ? Object.keys(MUTANTS) : which.split(",");

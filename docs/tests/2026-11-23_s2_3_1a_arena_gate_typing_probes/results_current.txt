@@ -1,6 +1,7 @@
-h01_readonly_write_paths.jn                          16e/3w  E0106@11 W0204@20 W0204@23 E0106@49 E0311@10 E0324@14 E0324@17 E0324@20 E0324@23 E0324@26 E0324@29 E0324@32 E0311@35 E0324@35 E0324@38 E0324@41 E0324@45 E0311@48 W0306@48
+# 返工复核（6a79e27b）实测
+h01_readonly_write_paths.jn                          17e/3w  E0106@11 W0204@20 W0204@23 E0106@49 E0311@10 E0324@14 E0324@17 E0324@20 E0324@23 E0345@26 E0324@26 E0324@29 E0324@32 E0311@35 E0324@35 E0324@38 E0324@41 E0324@45 E0311@48 W0306@48
 h02_view_escape.jn                                   13e/0w  E0328@8 E0328@11 E0328@14 E0328@17 E0328@20 E0203@22 E0328@26 E0328@29 E0328@33 E0328@36 E0311@6 E0311@7 E0311@32
-h03_direct_access_failclosed.jn                      21e/0w  E0106@12 E0106@22 E0329@8 E0329@9 E0329@10 E0329@11 E0329@12 E0329@13 E0329@14 E0329@15 E0329@16 E0329@17 E0311@18 E0329@18 E0329@20 E0329@21 E0329@22 E0311@24 E0329@24 E0336@32 E0337@32
+h03_direct_access_failclosed.jn                      22e/0w  E0106@12 E0106@22 E0329@8 E0329@9 E0329@10 E0329@11 E0329@12 E0329@13 E0329@14 E0329@15 E0329@16 E0329@17 E0311@18 E0329@18 E0329@20 E0329@21 E0329@22 E0311@24 E0329@24 E0216@28 E0336@32 E0216@33
 h04_storable_concrete.jn                             18e/0w  E0347@5 E0327@9 E0327@10 E0327@11 E0327@12 E0327@13 E0327@15 E0327@16 E0327@17 E0304@27 E0327@28 E0327@29 E0228@5 E0311@19 E0327@19 E0311@22 E0327@22 E0327@25
 h05_storable_positive.jn                             1e/0w  E0311@13
 h06_storable_generic.jn                              12e/0w  E0515@2 E0515@6 E0515@10 E0515@11 E0515@16 E0515@19 E0515@21 E0311@8 E0515@8 E0515@13 E0348@13 E0515@19
@@ -8,17 +9,23 @@ h07_user_trait_named_arenastorable.jn                5e/0w  E0317@4 E0513@5 E031
 h08_brand_gate_still_closed.jn                       6e/0w  E0105@8 E0109@3 E0109@4 E0109@5 E0109@6 E0109@13
 h09_escape_w0204.jn                                  0e/9w  W0204@5 W0204@6 W0204@7 W0204@8 W0204@9 W0204@10 W0204@11 W0204@11 W0204@12
 h10_escape_positive_and_safe.jn                      1e/2w  W0204@16 E0311@15 W0307@14
-h11_e0202_e0325.jn                                   21e/0w  E0316@22 E0202@10 E0211@14 E0325@23 E0325@27 E0325@34 E0212@38 E0325@38 E0311@8 E0311@9 E0311@14 E0311@15 E0311@16 E0311@21 E0311@22 E0311@26 E0311@30 E0311@31 E0311@32 E0311@37 E0311@38
-h12_is_pattern_direct.jn                             0e/0w  
-h13_match_pattern_direct.jn                          0e/0w  
-h14_narrow_to_gate.jn                                PARSE-FAIL exit=1 file:///tmp/jenny_orch_export_ov5lsa/compiler/src/verify/ty_coverage.ts:59 |   throw new TyCoverageError(`内部错误：覆盖不变式不成立——decl_check 未报错，但 ${gaps.length} 个值位置的表达式没有类型（${at}）`); |         ^
-h15_e0202_variants.jn                                2e/1w  E0202@17 E0202@24 W0306@25
-h16_custom_drop_storable.jn                          4e/0w  E0327@9 E0327@10 E0327@12 E0327@12
+h11_e0202_e0325.jn                                   22e/0w  E0316@22 E0202@10 E0211@14 E0202@17 E0325@23 E0325@27 E0325@34 E0212@38 E0325@38 E0311@8 E0311@9 E0311@14 E0311@15 E0311@16 E0311@21 E0311@22 E0311@26 E0311@30 E0311@31 E0311@32 E0311@37 E0311@38
+h12_is_pattern_direct.jn                             1e/0w  E0216@6
+h13_match_pattern_direct.jn                          1e/0w  E0216@7
+h14_narrow_to_gate.jn                                1e/0w  E0109@6
+h15_e0202_variants.jn                                3e/1w  E0202@10 E0202@17 E0202@24 W0306@25
+h16_custom_drop_storable.jn                          3e/0w  E0327@9 E0327@10 E0327@12
 h17_brand_closure_param.jn                           2e/0w  E0109@4 E0109@5
-h18_e0202_host_kill.jn                               1e/0w  E0202@28
-h19_pattern_null_ptr.jn                              0e/0w  
+h18_e0202_host_kill.jn                               4e/0w  E0202@9 E0202@15 E0202@21 E0202@28
+h19_pattern_null_ptr.jn                              2e/0w  E0216@7 E0216@13
 h20_pattern_heap_contrast.jn                         1e/0w  E0216@5
 h21_five_dims/case.jn                                5e/0w  E0515@12 E0515@13 E0324@9 E0324@15 E0324@18
-h22_safe_scopes.jn                                   2e/4w  W0204@18 E0212@18 W0204@22 W0306@13 E0205@22 W0307@16
-h23_mutant_witness.jn                                4e/0w  E0202@9 E0345@13 E0345@13 E0329@16
+h22_safe_scopes.jn                                   2e/5w  W0204@18 E0212@18 W0204@22 W0306@13 E0205@22 W0307@16 W0307@26
+h23_mutant_witness.jn                                3e/0w  E0202@9 E0345@13 E0329@16
+r01_pattern_variants.jn                              7e/0w  E0216@9 E0216@13 E0216@18 E0216@19 E0216@23 E0216@27 E0216@31
+r02_pattern_positive.jn                              1e/0w  E0345@7
+r03_host_kill_variants.jn                            4e/2w  E0202@12 E0202@18 E0202@25 W0306@26 E0202@31 W0307@24
+r04_host_kill_positive.jn                            1e/0w  E0202@22
+r05_test_block_safe.jn                               0e/1w  W0306@11
+r06_liveness_contrast.jn                             5e/0w  E0202@9 E0202@15 E0202@22 E0202@28 E0345@31
 x01_pattern_mismatch_runtime.jn                      0e/0w  

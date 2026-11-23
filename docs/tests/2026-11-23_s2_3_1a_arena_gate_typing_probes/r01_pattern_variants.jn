@@ -1,0 +1,34 @@
+// R01（返工复核留出）：F1 修法的模式位置与嵌套变体；每个 bad_* 的标注行须报拒绝码（E0216 等）
+struct Node { kind: i64 }
+struct H { p: arena Node, k: i64 }
+enum K { A(i64), B }
+type RN = arena Node
+
+fn bad_nested(h: H) -> i64 {
+  return match h {                                                 // L8 嵌套字段位（match 写法）
+    H { p: Node { kind: k }, k: _ } -> k
+  }
+}
+fn bad_guard(n: arena Node) -> i64 {
+  guard n is Node { kind: k } else { return 0 }                    // L12 guard is
+  return k
+}
+fn bad_enum(p: arena K) -> i64 {
+  return match p {                                                 // L16 变体模式
+    K.A(x) -> x
+    K.B -> 0
+  }
+}
+fn bad_alias(n: RN) -> i64 {
+  if n is Node { kind: k } { return k }                            // L22 别名被测类型
+  return 0
+}
+fn bad_val(n: arena Node) -> i64 {
+  val Node { kind } = n                                            // L30 val 解构
+  return kind
+}
+fn bad_variant_payload(e: Opt) -> i64 {
+  if e is Opt.Some(Node { kind: k }) { return k }                  // L34 枚举载荷里是 arena 指针
+  return 0
+}
+enum Opt { Some(arena Node), None }

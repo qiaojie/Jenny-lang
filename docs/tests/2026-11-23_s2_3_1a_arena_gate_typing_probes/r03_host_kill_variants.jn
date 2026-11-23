@@ -1,0 +1,33 @@
+// R03（返工复核留出）：F2 修法的宿主前缀变体
+// 期望：L12、L18 报 E0202（两层宿主）；L25 报 E0202（可写切片绑定存活时 drop 宿主）；L32 报 E0202（own 交出宿主）
+struct Hold { a: BumpArena, b: BumpArena, k: i64 }
+struct Outer { h: Hold, z: i64 }
+fn use_v(v: str) -> void {}
+fn use_s(v: []i64) -> void {}
+fn sink(own h: Hold) -> void {}
+
+fn k1(mut o: Outer) -> void ! ArenaError {
+  val s: arena str = o.h.a.alloc_str("hi")
+  val v: str = s.get()?
+  o.h.a = BumpArena.new(8)
+  use_v(v)
+}
+fn k2(mut o: Outer) -> void ! ArenaError {
+  val s: arena str = o.h.a.alloc_str("hi")
+  val v: str = s.get()?
+  o.h = Hold { a: BumpArena.new(8), b: BumpArena.new(8), k: 0 }
+  use_v(v)
+}
+fn k3(own h: Hold, src: []i64) -> void ! ArenaError {
+  val s: arena(mut) []i64 = h.a.alloc_slice_mut(src)
+  val m: []i64 = s.get_mut()?
+  @safe("只读借出")
+  drop h
+  use_s(m)
+}
+fn k4(own h: Hold) -> void ! ArenaError {
+  val s: arena str = h.a.alloc_str("hi")
+  val v: str = s.get()?
+  sink(own h)
+  use_v(v)
+}
