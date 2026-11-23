@@ -8,8 +8,8 @@
 
 ## 1. 马上要做
 
-- [ ] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`）。最迟在批次跑到第 4 单之前推送
-- [ ] 启动批次 `B-20261122-s2-wave1`：`node tools/orchestrator.ts run B-20261122-s2-wave1`（用户执行）
+- [x] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`） ✅ 2026-11-23 · 推送至 `f7741b2f`
+- [x] 启动批次 `B-20261122-s2-wave1` ✅ 2026-11-23 14:13（+09:00）· 后台 PID 77949，第 2 单 `S2.3-1a` 进入第 0 步；进度看 `node tools/orchestrator.ts status B-20261122-s2-wave1`
 
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 
