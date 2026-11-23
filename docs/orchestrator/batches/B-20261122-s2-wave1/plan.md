@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
@@ -273,6 +273,12 @@
 - **做了什么**：上一轮查出的漏洞这次都补上了：用模式匹配直接拆 arena 对象（包括空指针）现在会被拒；arena 放在结构体字段里时，借用还活着就覆写或销毁宿主，现在也会报错；narrow_to 不再让检查器崩溃；原来测不出来的两条规则，测试也拆开锁住了。我又专门针对返工写了一批新探针，包括嵌套模式、两层宿主、无关字段不误伤，还撤回了 6 处修法做验证，结果全部符合规范，所以判通过。剩下几件小事留给后续：既有问题 D242（模式类型对不上时检查器不报错）还没修，等你排期；另外 arena 指针判空要写 `p == null`，写 `is null` 会报错，这和 handle 现在的行为一致。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m · 测试耗时 5m40s · Token 7.65M（in 52 / out 26.3k / think 5.2k / cache 7.56M） · $2.57 · 39 轮
 - **相关产出**：提交 `7341a81f` · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md) · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/mutate.mjs](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/mutate.mjs)（共 8 个探针文件） · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 12：合入前预演合并门禁（2026-11-23 17:13:18 +09:00）
+
+- **做了什么**：在 orch/T-20261123-s2-3-1a-arena-gate-typing 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m27s
+- **相关产出**：提交 `b7fcd7f0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -308,8 +314,8 @@
 
 #### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h49m（Agent 2h27m + 测试 21m19s）
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261123-s2-3-1a-arena-gate-typing` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h57m（Agent 2h27m + 测试 29m46s）
 - **累计 Token 与费用**：agy 2.45M · claude 23.68M ($11.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
 - **需你留意的事（共 28 项）**：
