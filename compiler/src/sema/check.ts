@@ -23,6 +23,7 @@ import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts
 import { checkBounds } from "../verify/bounds_prover.ts";
 import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
+import { applySafeSuppressions } from "../verify/safe_attr.ts";
 
 export type { SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkTypeWellformed, isWarningCode };
@@ -183,18 +184,19 @@ export function checkModuleReport(
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
     }
   }
+  const rawDiags: SemaDiagnostic[] = [
+    ...resolved.diagnostics,
+    ...ownership.diagnostics,
+    ...checkForbiddenTypes(file),
+    ...checkTypeWellformed(core, allowVnext),
+    ...declDiags,
+    ...checkMissingEnsures(file, blueprints),
+    ...checkBounds(core),
+    ...pkgDiags,
+    ...depGateDiags,
+  ];
   return {
-    diagnostics: [
-      ...resolved.diagnostics,
-      ...ownership.diagnostics,
-      ...checkForbiddenTypes(file),
-      ...checkTypeWellformed(core, allowVnext),
-      ...declDiags,
-      ...checkMissingEnsures(file, blueprints),
-      ...checkBounds(core),
-      ...pkgDiags,
-      ...depGateDiags,
-    ],
+    diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: false, emitUnused: false }),
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
   };

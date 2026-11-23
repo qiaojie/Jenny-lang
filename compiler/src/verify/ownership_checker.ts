@@ -260,7 +260,6 @@ class Checker {
   // ---- C3.2 视图层状态 ----
   private curFn: BcFn | null = null;
   /** 当前函数带 `@safe("…")`（闭包体 `curFn` 置空，申明仍然覆盖其中的 guard 逃逸，所以单独记） */
-  private curSafe = false;
   /** 当前返回位置的期望返回类型：函数 fn.ret / 闭包 ret（验收 B3——闭包体内 return 同样走视图逃逸检查） */
   private curRet: CoreType | null = null;
   private curTypeParams: ReadonlySet<string> = new Set();
@@ -571,7 +570,6 @@ class Checker {
     this.flow = "fall";
     this.loops = [];
     this.curFn = fn;
-    this.curSafe = fn.safe === true;
     this.curRet = fn.ret;
     this.curTypeParams = new Set(fn.typeParams);
     this.viewParams = new Set(
@@ -615,7 +613,6 @@ class Checker {
     this.inDrop = false;
     this.selfType = null;
     this.curFn = null;
-    this.curSafe = false;
     this.curRet = null;
     this.curImpl = null;
     this.legalRet = new Set();
@@ -3368,7 +3365,6 @@ class Checker {
   }
 
   private warnGuard(span: SourceSpan, message: string): void {
-    if (this.curSafe) return;
     this.err(W0201, span, message);
   }
 
