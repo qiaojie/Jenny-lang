@@ -57,8 +57,9 @@ const NO_GIT_STEP0_REVIEW_NOTE = [
 /** 正式验收（导出副本，编排器按白名单回写验收产物） */
 const NO_GIT_ACCEPT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
-  "写好文件（验收报告、探针、交接单结论、台账追加、提案状态行）后直接输出 JSON 回执，由编排器把 docs/tests/、docs/ledger/、提案状态行与本单交接单的改动回写到工作分支并提交。",
-  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；做撤回变异、批量跑探针或操作临时目录时，用 node 脚本（单条命令 Bash(node *)）在临时目录里操作；本环境没有放行 shell for 循环、mkdir / cp / python3 等 shell 命令，也不要改 compiler/ 下的原文件。",
+  "你可以直接用 Write / Edit 工具读写导出副本内的 docs/tests/**、docs/handoff/**、docs/ledger/** 与 docs/design/specs/proposal/**（无需用 node 脚本绕过写入），写好后直接输出 JSON 回执，由编排器按白名单回写到工作分支并提交。",
+  "编排模式下，docs/rules/acceptance_sop.md §2.1（mktemp / git archive / ln -s）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑、也不要尝试 mktemp / git archive / ln -s / python3。",
+  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；做 §4 撤回变异或批量跑探针时，用 node 脚本（单条命令 Bash(node *)）在 os.tmpdir() 建临时副本操作：复制时用 fs.cpSync(src, dst, { recursive: true, filter: p => !p.endsWith('node_modules') }) 跳过软链，再单独 fs.symlinkSync(fs.realpathSync('compiler/node_modules'), join(dst, 'compiler/node_modules'))，测完删临时目录；本环境没有放行 shell for 循环、cd &&、环境变量前缀、mkdir / cp / python3 等 shell 命令，也不要改导出副本内 compiler/ 下的原文件。",
 ].join("\n");
 
 const head = (c: PromptCtx, role: string): string =>
@@ -122,15 +123,18 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
 }
 
 /** 正式验收（第二阶段：主控已算好事实，验收线专注判断与对抗探针） */
-export function promptAccepting(c: PromptCtx, o: { exportDir: string; facts: string; rework: boolean; reportName: string }): string {
+export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: string; facts: string; rework: boolean; reportName: string }): string {
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
+  const baseLine = o.baseDir !== undefined && o.baseDir !== ""
+    ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（已挂载 compiler/node_modules）。如需判断验收中发现的问题是否为本单引入，可直接读取该目录或运行 node " + o.baseDir + "/compiler/src/jenny.ts ... 做真实基线对照，严禁修改基线副本。"]
+    : [];
   return [
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", NO_GIT_ACCEPT_NOTE,
+    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", ...baseLine, NO_GIT_ACCEPT_NOTE,
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
     "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（只许在状态列末尾追加、或新增条目行，不得改写或删除既有内容，否则该台账的改动整份不回写）；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态列末尾追加“ → **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”）；结论为退回返工或不通过时不追加；",
-    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写；",
+    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
     "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告里列出新编号；既有健全性缺陷照样计入下面的 soundness_defects 触发熔断，同时登记，免得用户裁定后无人补登；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
     "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“不通过（待用户裁定）”）；",

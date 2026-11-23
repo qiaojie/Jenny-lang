@@ -21,6 +21,8 @@
 
 按 [编排系统设计 v2](../plan/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，§2.1 的导出副本（含待验副本与只读 `merge-base` 基线副本）与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，**无需也不应执行** `mktemp`、`git archive`、`ln -s`、`python3 patch_census.py` 等 shell 命令；撤回变异请在 `os.tmpdir()` 用单条 `node` 脚本复制副本（跳过 `node_modules` 再建软链）后执行。
+
 ### 2.1 干净导出副本与 `GIT_DIR`
 
 ```bash

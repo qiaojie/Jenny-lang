@@ -20,8 +20,12 @@ import {
 } from "./types.ts";
 
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
-/** 正式验收阶段工具层防误操作白名单（不是安全边界，见设计 §4.3；与 syncBackAcceptance 白名单对齐） */
-export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Write(docs/tests/**),Edit(docs/tests/**),Edit(docs/handoff/**),Edit(docs/ledger/**),Edit(docs/design/specs/proposal/**)";
+/**
+ * 正式验收阶段工具层防误操作白名单（不是安全边界，见设计 §4.3；与 syncBackAcceptance 白名单对齐）。
+ * 注意 Claude Code 权限语法：文件写入类（Write / Edit / NotebookEdit）统一由 Edit(path) 规则评估，
+ * 且必须带单前导斜杠 `/` 锚定当前工作目录（`exportDir`）；不带 `/` 或写 `Write(...)` 在 `--permission-mode dontAsk` 下会被拒绝（P14/P18）。
+ */
+export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Edit(/docs/tests/**),Edit(/docs/handoff/**),Edit(/docs/ledger/**),Edit(/docs/design/specs/proposal/**)";
 /** 第 0 步核对专用：导出副本只读核对 + 允许用 node/git 跑只读检查，禁止 Write/Edit */
 export const CLAUDE_STEP0_REVIEW_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *)";
 /** 开工预检智能体检专用：严格只读（禁止任何文件写操作与 git 写操作） */
@@ -50,7 +54,7 @@ export interface AgentInvocation {
 }
 
 /** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串，均透传 --model 与 --effort（支持合写自动拆参） */
-export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools">, binOverride?: string): AgentInvocation {
+export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools" | "addDirs">, binOverride?: string): AgentInvocation {
   const schema = JSON.stringify(AGENT_RECEIPT_SCHEMA);
   const resolved = resolveModelEffort(opts.cli, opts.model, opts.effort);
   if (opts.cli === "agy") {
@@ -61,6 +65,9 @@ export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" |
     return { bin: binOverride ?? "agy", args };
   }
   const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS, "--permission-mode", "dontAsk"];
+  for (const dir of opts.addDirs ?? []) {
+    if (dir !== "") args.push("--add-dir", dir);
+  }
   if (resolved.model !== undefined && resolved.model !== "") args.push("--model", resolved.model);
   if (resolved.effort !== undefined && resolved.effort !== "") args.push("--effort", resolved.effort);
   if (opts.sessionId !== undefined) args.push("--resume", opts.sessionId);

@@ -84,6 +84,8 @@ export interface AcceptanceFacts {
   changedFiles: string[];
   /** 导出副本路径（验收线的工作目录）；用完由调用方清理 */
   exportDir: string;
+  /** 基线（merge-base）只读导出副本路径，供验收线对照判断缺陷是否本单引入（P16）；用完由调用方清理 */
+  baseDir?: string;
   regressFull: { code: number; summary: string };
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
@@ -135,7 +137,11 @@ export async function computeAcceptanceFacts(
     const touchesImpact = changed.some((f) => IMPACT_DIRS.some((d) => f.startsWith(d)));
     const logText = git(o.worktree, ["show", o.tip + ":docs/log/tasks/" + o.task.id + ".md"]).out;
     const pm = /^\x60\x60\x60json\s+impact-predict\s*\n([\s\S]*?)\n\x60\x60\x60/m.exec(logText);
-    if (touchesCompiler || touchesImpact || pm !== null) baseDir = await env.runner.exportArchive(o.worktree, mb);
+    if (mb !== "") {
+      baseDir = await env.runner.exportArchive(o.worktree, mb);
+      linkNodeModules(env.repoRoot, baseDir);
+      facts.baseDir = baseDir;
+    }
     if (touchesCompiler) {
       // 参数顺序：第 1 个是当前树，第 2 个是基准树（与 impact_scan 相反）
       const c = await env.runner.runCommand(exportDir, "python3 docs/tests/patch_census.py " + shq(join(exportDir, "compiler")) + " " + shq(join(baseDir, "compiler")), t);
@@ -188,8 +194,9 @@ export async function computeAcceptanceFacts(
       facts.probes = { ran: true, script: o.task.probes_script, code: p.code, tail: tail(p.stdout + "\n" + p.stderr, 12) };
     }
     linkNodeModules(env.repoRoot, exportDir);
-  } finally {
-    if (baseDir !== "") rmSync(baseDir, { recursive: true, force: true });
+  } catch (e) {
+    if (baseDir !== "" && baseDir !== exportDir) rmSync(baseDir, { recursive: true, force: true });
+    throw e;
   }
   return facts;
 }

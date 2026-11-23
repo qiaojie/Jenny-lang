@@ -371,7 +371,7 @@ interface CallAgentOutcome {
 
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; skipHandover?: boolean },
+  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = o.field === undefined ? undefined : t[o.field];
@@ -415,6 +415,7 @@ async function callAgent(
     ...(o.model === undefined ? {} : { model: o.model }),
     ...(o.effort === undefined ? {} : { effort: o.effort }),
     ...(o.allowedTools === undefined ? {} : { allowedTools: o.allowedTools }),
+    ...(o.addDirs === undefined || o.addDirs.length === 0 ? {} : { addDirs: o.addDirs }),
     tag: { batchId: ctx.spec.batch_id, taskId: t.id, stage: t.state },
   });
   const agentMs = Math.max(0, nowOf(ctx).getTime() - t0);
@@ -1064,7 +1065,12 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       cli: d.accept_cli, cwd: facts.exportDir, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId", resume: "ACCEPTING",
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
       ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
-      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir: facts.exportDir, facts: renderFacts(facts), rework: t.reworkCount > 0, reportName }),
+      ...(facts.baseDir !== undefined && facts.baseDir !== "" ? { addDirs: [facts.baseDir] } : {}),
+      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, []), {
+        exportDir: facts.exportDir,
+        ...(facts.baseDir !== undefined && facts.baseDir !== "" ? { baseDir: facts.baseDir } : {}),
+        facts: renderFacts(facts), rework: t.reworkCount > 0, reportName,
+      }),
     });
     if (call === null) return "stop";
     const r = call.receipt;
@@ -1129,6 +1135,9 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     }
   } finally {
     rmSync(facts.exportDir, { recursive: true, force: true });
+    if (facts.baseDir !== undefined && facts.baseDir !== "" && facts.baseDir !== facts.exportDir) {
+      rmSync(facts.baseDir, { recursive: true, force: true });
+    }
   }
 }
 

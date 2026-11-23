@@ -596,6 +596,8 @@ export interface RunAgentOpts {
   model?: string;
   effort?: string;
   allowedTools?: string;
+  /** 额外授予只读访问的目录（透传给 claude --add-dir，如 merge-base 基线导出副本） */
+  addDirs?: readonly string[];
   timeoutSec: number;
   /** 软超时宽限秒数（> 0 时到点先发预警回调、继续等待用户指令或任务自愈，宽限期满无操作再终止熔断） */
   timeoutGraceSec?: number;

@@ -1462,11 +1462,129 @@ async function case15(): Promise<void> {
     !revCalls[0]!.prompt.includes("验收报告写到 docs/tests/"),
     JSON.stringify({ tools: revCalls.map((c) => c.allowedTools), snippet: revCalls[0]?.prompt.slice(0, 600) }));
 
-  expect("正式验收 CLAUDE_ALLOWED_TOOLS 覆盖 docs/tests/**、docs/ledger/** 与 docs/design/specs/proposal/**",
-    CLAUDE_ALLOWED_TOOLS.includes("Write(docs/tests/**)") &&
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(docs/ledger/**)") &&
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(docs/design/specs/proposal/**)"),
+  expect("正式验收 CLAUDE_ALLOWED_TOOLS 采用 Claude Code 生效的 Edit(/...) 前导斜杠语法，覆盖四大允许目录且不含失效的 Write(...)",
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/tests/**)") &&
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/handoff/**)") &&
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/ledger/**)") &&
+    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/design/specs/proposal/**)") &&
+    !CLAUDE_ALLOWED_TOOLS.includes("Write("),
     CLAUDE_ALLOWED_TOOLS);
+}
+
+// ---------------------------------------------------------------------------
+// 16. 正式验收透传只读 merge-base 基线副本（--add-dir + 提示词注入 + 结束后清理）与 P15/P19/P20 提示词
+// ---------------------------------------------------------------------------
+
+async function case16(): Promise<void> {
+  console.log("\n[16] 正式验收透传只读 merge-base 基线副本（--add-dir）、提示词对齐与双副本清理");
+  // 16a. buildAgentInvocation 将 addDirs 透传为 --add-dir
+  const inv = buildAgentInvocation({
+    cli: "claude", prompt: "check", addDirs: ["/tmp/base_ro"],
+  });
+  const adIdx = inv.args.indexOf("--add-dir");
+  expect("buildAgentInvocation 为 claude 透传 --add-dir <baseDir>",
+    adIdx >= 0 && inv.args[adIdx + 1] === "/tmp/base_ro",
+    inv.args.join(" "));
+
+  // 16b. ACCEPTING 完整链路：保留 baseDir 注入提示词 + addDirs，执行完毕后 exportDir 与 baseDir 双双清理
+  const repo = join(tmp, "c16_repo");
+  const bare = join(tmp, "c16_bare.git");
+  const wtsRoot = join(tmp, "c16_wts");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, ".gitignore", ".orchestrator/\n");
+  put(repo, "compiler/src/base.ts", "export const ver = 1;\n");
+  put(repo, "docs/tests/fuzz_seeds.json", JSON.stringify({ next_seed: 20280001, historical_used_seeds: [], allocations: [] }, null, 2) + "\n");
+  put(repo, "docs/handoff/T-20261123-base.md", "# T-20261123-base：基线副本透传验证\n");
+  put(repo, "docs/orchestrator/batches/B-20261123-base/batch.json", JSON.stringify({
+    batch_id: "B-20261123-base", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261123-base", title: "基线副本透传验证", handoff_path: "docs/handoff/T-20261123-base.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261123-base/plan.md", [
+    "# 批次 B-20261123-base", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261123-base | 基线副本透传验证 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  const localRunner = new LocalRunner({ repoRoot: repo, worktreesRoot: wtsRoot });
+  let wtPath = "";
+  let seenExportDir = "";
+  let seenBaseDir = "";
+  let baseExistedDuringAccept = false;
+  let baseHasOldCode = false;
+  let acceptPrompt = "";
+
+  const mockRunner = {
+    name: "mock-c16",
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await localRunner.prepareWorkspace(taskId, baseRef, opts);
+      wtPath = r.worktreePath;
+      return r;
+    },
+    async runCommand(_cwd: string, cmd: string) {
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
+      if (cmd.includes("patch_census.py")) return { code: 0, stdout: "| **合计** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
+      if (cmd.includes("impact_scan.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+        return { code: 0, stdout: "ok\n", stderr: "" };
+      }
+      if (cmd.includes("fuzz.ts")) return { code: 0, stdout: "健全性缺陷 0（内存）/ 0（类型）\n变异后不可达语句变多的变异体 0\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      if (stage === "IMPLEMENTING") {
+        put(wtPath, "compiler/src/base.ts", "export const ver = 2;\n");
+        const sha = commitIn(wtPath, "agy-code", "T-20261123-base", "feat: bump ver");
+        return { code: 0, sessionId: "s-i", rawLogPath: "i.log", receipt: { verdict: "PASS", commit: sha, summary: "done", human_note: "已修改 base.ts。", unexpected_notes: [] } };
+      }
+      if (stage === "ACCEPTING") {
+        seenExportDir = opts.cwd;
+        seenBaseDir = opts.addDirs?.[0] ?? "";
+        acceptPrompt = opts.prompt;
+        baseExistedDuringAccept = seenBaseDir !== "" && existsSync(seenBaseDir);
+        baseHasOldCode = baseExistedDuringAccept && existsSync(join(seenBaseDir, "compiler/src/base.ts")) && get(seenBaseDir, "compiler/src/base.ts").includes("ver = 1");
+        return {
+          code: 0, sessionId: "s-a", rawLogPath: "a.log",
+          receipt: {
+            verdict: "NEED_HUMAN", commit: null, summary: "验证完毕即停", human_note: "已完成基线透传验证。", unexpected_notes: [],
+            human_gate: { gate_type: "SPEC_RULING", background: "bg", evidence: "ev", options: [{ key: "A", label: "A", pros_cons: "ok" }] },
+          },
+        };
+      }
+      return { code: 0, sessionId: "s-x", rawLogPath: "x.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+    },
+    async exportArchive(wt: string, sha: string) { return localRunner.exportArchive(wt, sha); },
+    async pushWorkBranch() {},
+    async cleanupWorkspace(wt: string, br: string) { return localRunner.cleanupWorkspace(wt, br); },
+  };
+
+  const ctx = createContext({ root: repo, batchId: "B-20261123-base", runner: mockRunner, notifier: new MemoryNotifier(), worktreesRoot: wtsRoot, opts: { skipFetch: true } });
+  await runBatch(ctx);
+
+  expect("ACCEPTING 阶段通过 addDirs 透传独立的只读 merge-base 基线副本且保留旧版基线源码",
+    seenExportDir !== "" && seenBaseDir !== "" && seenBaseDir !== seenExportDir && baseExistedDuringAccept && baseHasOldCode,
+    JSON.stringify({ seenExportDir, seenBaseDir, baseExistedDuringAccept, baseHasOldCode, state: ctx.state.tasks["T-20261123-base"]?.state, block: ctx.state.tasks["T-20261123-base"]?.block }));
+  expect("ACCEPTING 提示词注入基线副本路径、SOP §2.1/§2.3 主控代跑说明、撤回变异跳过 node_modules 指引与批次对账表口径",
+    acceptPrompt.includes("基线对照副本（只读，merge-base）：" + seenBaseDir) &&
+    acceptPrompt.includes("acceptance_sop.md §2.1") &&
+    acceptPrompt.includes("filter: p => !p.endsWith('node_modules')") &&
+    acceptPrompt.includes("批次对账表等汇总表不动"),
+    acceptPrompt.slice(0, 1200));
+  expect("ACCEPTING 结束后同时清理 exportDir 与 baseDir，不留临时目录泄露",
+    !existsSync(seenExportDir) && !existsSync(seenBaseDir),
+    JSON.stringify({ exportLeft: existsSync(seenExportDir), baseLeft: existsSync(seenBaseDir) }));
 }
 
 async function main(): Promise<void> {
@@ -1486,6 +1604,7 @@ async function main(): Promise<void> {
   case13();
   case14();
   await case15();
+  await case16();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;
