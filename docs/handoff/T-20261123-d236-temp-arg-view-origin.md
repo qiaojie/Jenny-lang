@@ -1,8 +1,8 @@
 # T-20261123-d236-temp-arg-view-origin：修复 D236——临时值作实参、被调方经签名契约返回视图时来源丢失
 
 - **来自 / 交给：** claude-acceptance → agy-code → claude-acceptance（`opus-high`）
-- **执行模式：** 自动编排（批次 `B-20261122-s2-wave1` 第 4 单，依赖第 3 单 [`T-20261123-s2-3-1b-arena-brand-rules`](./T-20261123-s2-3-1b-arena-brand-rules.md)；用户 2026-11-23 定插在 `S2.3-1b` 与 `S2.3-2` 之间）
-- **分支和起点：** 编排器从最新 `origin/develop`（含 1a、1b 合入）自动创建 `orch/T-20261123-d236-temp-arg-view-origin`
+- **执行模式：** 自动编排（批次 `B-20261122-s2-wave1`）。**2026-11-24 调整：** 原依赖的旧 1b（`T-20261123-s2-3-1b-arena-brand-rules`）因 P-35 已终止，用户确认本单改为只依赖 1a [`T-20261123-s2-3-1a-arena-gate-typing`](./T-20261123-s2-3-1a-arena-gate-typing.md)，排在新 1b [`T-20261124-s2-3-1b-brandless-cleanup`](./T-20261124-s2-3-1b-brandless-cleanup.md) 之前。原排期是用户 2026-11-23 定的“插在 `S2.3-1b` 与 `S2.3-2` 之间”。
+- **分支和起点：** 编排器从最新 `origin/develop`（含 1a、1b 合入）自动创建 `orch/T-20261123-d236-temp-arg-view-origin`（2026-11-24 起，起点只含 1a，不含 1b）
 - **工作位置：** 编排模式独立 worktree（不碰主工作区）
 - **规范变更级别：** 不改规范；按现行 core/03 §3.1 第 2 条、§3.4、§3.6、§3.7 修编译器
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。若根因要求改动来源递归的公共结构，或同一根因在 `FlowImpl` / `FlowContract` 两条路径各有一份实现需要合并，按实施 SOP §4.2 交设计卡
@@ -42,7 +42,7 @@
 
 在任务日志 `docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md` 交以下内容：
 
-1. **复跑复测探针**：在起点提交上跑 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`，记录结果。和 README 的现状列对不上时（例如 1a、1b 合入后有变化），逐条说明。
+1. **复跑复测探针**：在起点提交上跑 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`，记录结果。和 README 的现状列对不上时（例如 1a 合入后有变化），逐条说明。
 2. **根因定位**：用调试输出或单测，打印漏报探针与对照组在同一位置的令牌集合，对照着找出临时值的来源在哪一步丢失，至少比较以下几组：
    - `via_dyn` 与 `via_gen` 两个被调方的 `FlowImpl` 边集；
    - `k01_temp_literal` 与 `named_local`，在调用点吸收后 `v` 的 `Origin`；
@@ -65,7 +65,7 @@
 ## 不做什么
 
 - 不改 core/03 与 next/01 的规则文字；规范不明确的写法登记后停下问。
-- 不碰 Arena（1a、1b 已做）与 `jrt`。
+- 不碰 Arena（1a 已做；新 1b、1d 在本单之后）与 `jrt`。
 - 不做 `D127`、`D232`、`D241`。
 
 ## 需要停下来问（`NEED_HUMAN`）

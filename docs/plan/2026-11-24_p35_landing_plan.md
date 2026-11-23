@@ -2,7 +2,11 @@
 
 - **日期：** 2026-11-24
 - **起草：** claude-acceptance
-- **状态：** 草案，第 5 节三项待用户确认。确认后再起草交接单、改批次。
+- **状态：** 2026-11-24 用户确认第 5 节三项：拆成两单、终止旧 1b、`D236` 提前。已执行：
+  - 旧 1b 已 `abort --cleanup`，远端分支已删除；
+  - 保留的文档已拷入 `develop`；
+  - `batch.json` / `plan.md` 已改，`validate` 通过；
+  - 两张交接单已起草，待用户确认：[`T-20261124-s2-3-1b-brandless-cleanup`](../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)、[`T-20261124-s2-3-1d-safe-direct-access`](../handoff/T-20261124-s2-3-1d-safe-direct-access.md)。
 - **依据：**
   - [P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)：附录 B 拍板结论（Q1～Q14）、§6 落地触点、§7 实施拆分；
   - [S2 收官计划](./s2_closure_execution_plan.md) §4；

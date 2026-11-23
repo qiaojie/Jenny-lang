@@ -57,8 +57,34 @@
       "handoff_path": "docs/handoff/T-20261123-d236-temp-arg-view-origin.md",
       "step0_required": true,
       "depends_on": [
-        "T-20261123-s2-3-1b-arena-brand-rules"
+        "T-20261123-s2-3-1a-arena-gate-typing"
       ]
+    },
+    {
+      "id": "T-20261124-s2-3-1b-brandless-cleanup",
+      "title": "S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243",
+      "handoff_path": "docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261123-d236-temp-arg-view-origin"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    },
+    {
+      "id": "T-20261124-s2-3-1d-safe-direct-access",
+      "title": "S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246",
+      "handoff_path": "docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261124-s2-3-1b-brandless-cleanup"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
     }
   ]
 }
