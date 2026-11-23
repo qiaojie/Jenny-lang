@@ -1026,7 +1026,7 @@ function main(argv: readonly string[]): number {
   // illtyped 单列后同样出列（验收 m1）
   const memVerified = stat.memRejected - stat.memRejectedUnverified - stat.memRejectedIlltyped;
   const rate = memVerified > 0 ? ((100 * stat.memRejectedClean) / memVerified).toFixed(1) : "-";
-  console.log(`种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
+  console.log(`随机种子 ${seed}；语料种子 ${seeds.length}；变异体 ${stat.mutants}（跳过 ${stat.skipped}；算子：${ops}）；参考执行累计 ${totalSteps} 步。`);
   if (coverageErrors > 0) console.log(`其中无包模式覆盖断言内部错误 ${coverageErrors} 个（外部成员值缺 ty，已知缺陷，记为跳过不入判定）。`);
   console.log(`变异后不可达语句变多的变异体 ${stat.deadIntroduced}（R5b，须为 0）。`);
   console.log(

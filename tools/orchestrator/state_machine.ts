@@ -7,7 +7,7 @@
 // 红线（均由确定性代码执行，不靠提示词）：
 //   · 不盲信回执数字：PREFLIGHT / ACCEPTING 事实 / MERGE_GATE 都由主控实测（gates.ts）
 //   · 回执解析失败、CLI 超时、实施线声称完成却没有新提交 → BLOCKED_HUMAN（超时保留 worktree、日志与 sessionId）
-//   · 健全性缺陷（回执或 fuzz 事实 > 0）与返工超限（reworkCount ≥ max_auto_rework）→ 🔴 熔断，不自动重试
+//   · 健全性底线：绝不允许带健全性缺陷 PASS；首轮根因清晰可交实施/验收自主返工 1 轮，复核轮仍未清零或返工超限（reworkCount ≥ max_auto_rework）→ 🔴 熔断
 //   · PREFLIGHT 退出码 2（impact_scan 超预测）→ 不重试，直接决策门；普通失败最多重试 max_preflight_retries 次
 //   · 工作分支只推 orch/<TaskID>；develop 的合并与推送永远由用户执行
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支提交
@@ -20,7 +20,7 @@ import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchDirRel, detectP
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
-import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
+import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
 import {
@@ -559,7 +559,7 @@ function ensureConclusion(ctx: OrchContext, t: TaskRunState, handoffRel: string,
   const cur = existsSync(join(wt, handoffRel)) ? readFileSync(join(wt, handoffRel), "utf8") : "";
   if (countHeads(cur, CONCLUSION_RE) > before) return false;
   const accept = defaultsOf(ctx, t.id).accept_agent_id;
-  appendToHandoff(wt, handoffRel, "---\n\n## " + (t.reworkCount > 0 ? "复核结论" : "验收结论") + "\n\n- **结论：** " + o.word + "\n- **Agent 和时间：** " + accept + "，" + dateOf(ctx) + "（由编排器按回执补写）\n- **依据：** " + o.basis);
+  appendToHandoff(wt, handoffRel, "---\n\n## " + (t.reworkCount > 0 || before > 0 ? "复核结论" : "验收结论") + "\n\n- **结论：** " + o.word + "\n- **Agent 和时间：** " + accept + "，" + dateOf(ctx) + "（由编排器按回执补写）\n- **依据：** " + o.basis);
   return true;
 }
 
@@ -883,17 +883,23 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
       return "continue";
     }
     case "MINOR_FIX":
-    case "REWORK":
+    case "REWORK": {
       recordStep0Review();
+      const mergedItems = [
+        ...(r.rework_items ?? []),
+        ...(r.step0_notes ?? []).map((n) => "口径答复/补充：" + n),
+      ];
+      const notesOut = mergedItems.length > 0 ? mergedItems : [r.summary];
       if (t.step0Fixes < 1) {
         t.step0Fixes++;
-        t.pendingNotes = r.rework_items ?? [r.summary];
-        addIssue(ctx, t, "第 0 步退回", (r.rework_items ?? [r.summary]).join("；"));
+        t.pendingNotes = notesOut;
+        addIssue(ctx, t, "第 0 步退回", notesOut.join("；"));
         transition(ctx, t, "STEP0_IMPL", "第 0 步核对 " + r.verdict + "，退回重写（第 " + t.step0Fixes + " 次）");
         return "continue";
       }
-      await blockSafe(ctx, t, { gate: "REWORK_LIMIT", title: "第 0 步第 2 次仍不合格", resume: "STEP0_IMPL", background: "第 0 步核对已退回重写 1 次，复核仍为 " + r.verdict + "。", evidence: (r.rework_items ?? [r.summary]).join("\n"), note: "第 0 步第 2 次未过" });
+      await blockSafe(ctx, t, { gate: "REWORK_LIMIT", title: "第 0 步第 2 次仍不合格", resume: "STEP0_IMPL", background: "第 0 步核对已退回重写 1 次，复核仍为 " + r.verdict + "。", evidence: notesOut.join("\n"), note: "第 0 步第 2 次未过" });
       return "stop";
+    }
     case "NEED_HUMAN":
     default:
       recordStep0Review();
@@ -1006,18 +1012,33 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   return "stop";
 }
 
-async function handleRework(ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string, o: { conclusionWord: string; ensure: { before: number } }): Promise<StepOutcome> {
+async function handleRework(
+  ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string,
+  o: { conclusionWord: string; ensure: { before: number }; soundnessDefects?: number },
+): Promise<StepOutcome> {
   clearStageStartHead(t);
   const d = defaultsOf(ctx, t.id);
   const hp = taskSpec(ctx, t.id).handoff_path;
   const appended = ensureConclusion(ctx, t, hp, o.ensure.before, { word: o.conclusionWord, basis: why + "：" + items.join("；") });
   if (appended) commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 退回返工结论（" + why + "）", [hp]);
+  const sd = o.soundnessDefects ?? 0;
   if (t.reworkCount >= d.max_auto_rework) {
-    await blockSafe(ctx, t, {
-      gate: "REWORK_LIMIT", title: "验收第 " + (t.reworkCount + 1) + " 轮仍不通过，自动返工上限 " + d.max_auto_rework + " 轮", resume: "IMPLEMENTING",
-      background: "已自动返工 " + t.reworkCount + " 轮，本轮验收仍要求返工：" + why + "。按设计第 2 轮不通过强制红色熔断，不再自动重试。",
-      evidence: items.join("\n"), note: "返工上限熔断",
-    });
+    if (sd > 0) {
+      await blockSafe(ctx, t, {
+        gate: "SOUNDNESS_REDLINE",
+        title: "复核轮仍有健全性缺陷（" + sd + " 个），自动返工上限 " + d.max_auto_rework + " 轮",
+        resume: "IMPLEMENTING",
+        background: "已自动返工 " + t.reworkCount + " 轮，本轮仍存在健全性缺陷（" + why + "）。按红线规则第 2 轮未清零强制红色熔断，交用户裁定。",
+        evidence: items.join("\n"),
+        note: "复核轮健全性缺陷熔断",
+      });
+    } else {
+      await blockSafe(ctx, t, {
+        gate: "REWORK_LIMIT", title: "验收第 " + (t.reworkCount + 1) + " 轮仍不通过，自动返工上限 " + d.max_auto_rework + " 轮", resume: "IMPLEMENTING",
+        background: "已自动返工 " + t.reworkCount + " 轮，本轮验收仍要求返工：" + why + "。按设计第 2 轮不通过强制红色熔断，不再自动重试。",
+        evidence: items.join("\n"), note: "返工上限熔断",
+      });
+    }
     return "stop";
   }
   t.reworkCount++;
@@ -1026,6 +1047,22 @@ async function handleRework(ctx: OrchContext, t: TaskRunState, items: readonly s
   addIssue(ctx, t, "验收返工", why + "：" + items.join("；"));
   transition(ctx, t, "IMPLEMENTING", "验收要求返工（第 " + t.reworkCount + " 轮）：" + why);
   return "continue";
+}
+
+function decidedNotesForAccept(t: TaskRunState): string[] {
+  return t.decisionLog
+    .filter((x) => x.status === "已拍板")
+    .map((x) => "用户已拍板决策 Q" + x.question + "（" + GATE_LABEL[x.gate_type] + " · " + x.title + "）：选 " + (x.choice ?? "—") + (x.note !== undefined && x.note !== "" ? "，说明：" + x.note : "") + "；详见 " + x.file);
+}
+
+function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRework: boolean): string {
+  const base = date + "_" + taskId.replace(/^T-\d{8}-/, "").replace(/-/g, "_") + "_acceptance";
+  const first = isRework ? base + "_rework.md" : base + ".md";
+  if (!existsSync(join(wt, "docs/tests", first))) return first;
+  for (let n = 2; ; n++) {
+    const cand = base + "_rework" + n + ".md";
+    if (!existsSync(join(wt, "docs/tests", cand))) return cand;
+  }
 }
 
 async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
@@ -1056,20 +1093,26 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     const handoffNow = existsSync(join(wt, hp)) ? readFileSync(join(wt, hp), "utf8") : "";
     const concBefore = countHeads(handoffNow, CONCLUSION_RE);
     if (fv.soundness > 0) {
-      await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷", resume: "IMPLEMENTING", background: "新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。红线零容忍，不自动返工。", evidence: renderFacts(facts), note: "健全性缺陷熔断" });
+      const fuzzDetail = "主控新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。请先定位根因并自主判断：根因清晰且属本单可修就直接修复并自检重验；若属规范空白、既有缺陷或需调整架构，请返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。\n" + renderFacts(facts);
+      if (t.reworkCount < d.max_auto_rework) {
+        return await handleRework(ctx, t, [fuzzDetail], "主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）", { conclusionWord: "退回返工", ensure: { before: concBefore }, soundnessDefects: fv.soundness });
+      }
+      await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已自动返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。第 2 轮未清零强制红色熔断，交用户裁定。", evidence: renderFacts(facts), note: "健全性缺陷熔断" });
       return "stop";
     }
     if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
-    const reportName = dateOf(ctx) + "_" + t.id.replace(/^T-\d{8}-/, "").replace(/-/g, "_") + "_acceptance" + (t.reworkCount > 0 ? "_rework" : "") + ".md";
+    const isRework = t.reworkCount > 0 || concBefore > 0;
+    const reportName = nextAcceptanceReportName(wt, dateOf(ctx), t.id, isRework);
+    const decisionNotes = decidedNotesForAccept(t);
     const call = await callAgent(ctx, t, {
       cli: d.accept_cli, cwd: facts.exportDir, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId", resume: "ACCEPTING",
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
       ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
       ...(facts.baseDir !== undefined && facts.baseDir !== "" ? { addDirs: [facts.baseDir] } : {}),
-      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, []), {
+      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, decisionNotes), {
         exportDir: facts.exportDir,
         ...(facts.baseDir !== undefined && facts.baseDir !== "" ? { baseDir: facts.baseDir } : {}),
-        facts: renderFacts(facts), rework: t.reworkCount > 0, reportName,
+        facts: renderFacts(facts), rework: isRework, reportName,
       }),
     });
     if (call === null) return "stop";
@@ -1088,7 +1131,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       for (const item of summarized) if (item.note !== undefined) linkNotes[item.path] = item.note;
       addStepLog(t, {
         at: iso(ctx), stage: "ACCEPTING",
-        title: verdictTitle ?? (t.reworkCount > 0 ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
+        title: verdictTitle ?? (isRework ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
         actor: d.accept_agent_id,
         ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
         ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
@@ -1101,15 +1144,15 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
       });
     };
-    if (sd > 0) {
-      const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
-      recordAccept(sha ?? undefined, "独立验收（健全性缺陷熔断）");
-      await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个", resume: "IMPLEMENTING", background: "验收线回执 metrics.soundness_defects = " + sd + "。红线零容忍：不自动返工，等用户裁定。", evidence: r.summary + "\n" + renderFacts(facts), note: "健全性缺陷熔断" });
-      return "stop";
-    }
     switch (r.verdict) {
       case "PASS":
       case "PASS_WITH_NOTES": {
+        if (sd > 0) {
+          const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
+          recordAccept(sha ?? undefined, "独立验收（健全性缺陷熔断）");
+          await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个（严禁带病通过）", resume: "IMPLEMENTING", background: "验收线回执 verdict = " + r.verdict + " 但 metrics.soundness_defects = " + sd + "。硬底线：绝不允许带健全性缺陷放行进 MERGE_GATE，已强制红色熔断。", evidence: r.summary + "\n" + renderFacts(facts), note: "健全性缺陷熔断" });
+          return "stop";
+        }
         ensureConclusion(ctx, t, hp, concBefore, { word: "已验收", basis: r.summary });
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 独立验收通过", [...sb.copied, hp]);
         for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
@@ -1122,13 +1165,16 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       case "REWORK": {
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
         recordAccept(sha ?? undefined);
-        return await handleRework(ctx, t, r.rework_items ?? [r.summary], "验收线退回", { conclusionWord: "退回返工", ensure: { before: concBefore } });
+        const why = sd > 0 ? "验收线退回（含健全性缺陷 " + sd + " 个，自主返工）" : "验收线退回";
+        return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, { conclusionWord: "退回返工", ensure: { before: concBefore }, ...(sd > 0 ? { soundnessDefects: sd } : {}) });
       }
       case "NEED_HUMAN":
       default: {
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（待用户裁定）", sb.copied);
-        recordAccept(sha ?? undefined);
-        if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "ACCEPTING");
+        recordAccept(sha ?? undefined, sd > 0 ? "独立验收（健全性缺陷待用户裁定）" : undefined);
+        const resumeStage: TaskState = sd > 0 || r.human_gate?.gate_type === "SOUNDNESS_REDLINE" ? "IMPLEMENTING" : "ACCEPTING";
+        if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, resumeStage);
+        else if (sd > 0) await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个", resume: "IMPLEMENTING", background: "验收线回执 metrics.soundness_defects = " + sd + "，需用户裁定。", evidence: r.summary + "\n" + renderFacts(facts), note: "健全性缺陷熔断" });
         else await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "验收回执缺 human_gate", resume: "ACCEPTING", background: "验收线返回 NEED_HUMAN，但没有 human_gate。", evidence: r.summary });
         return "stop";
       }
@@ -1316,6 +1362,11 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
     t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
     const resume = t.block.resume;
     if (resume === "PENDING") t.prestartApproved = true;
+    // 验收阶段挂起后由人工决策退回实施（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）
+    if (resume === "IMPLEMENTING" && t.history.some((h) => h.to === "ACCEPTING" || h.from === "ACCEPTING")) {
+      t.reworkCount++;
+      t.preflightRetries = 0;
+    }
     t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: resume, note: "决策 Q" + t.block.question + "：选 " + opt.key + "，续跑" + (note === "" ? "" : "；" + note) });
     t.state = resume;
     t.block = null;
@@ -1342,8 +1393,28 @@ function recordDecisionFiles(ctx: OrchContext, t: TaskRunState, blockBefore: Non
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, renderDecisionDoc(input));
   if (docRoot !== t.worktreePath) return;
+  const extraPaths: string[] = [blockBefore.decisionFile];
+  if (d.action !== "hold") {
+    const hp = taskSpec(ctx, t.id).handoff_path;
+    const hpAbs = join(docRoot, hp);
+    if (existsSync(hpAbs)) {
+      const chosenOpt = blockBefore.options.find((o) => o.key.toUpperCase() === d.choice.toUpperCase());
+      const rec = [
+        "---",
+        "",
+        "## 人工决策记录（Q" + blockBefore.question + "：" + blockBefore.title + "）",
+        "",
+        "- **选择：** " + d.choice + (chosenOpt === undefined ? "" : "（" + chosenOpt.label + "）") + "；动作：" + d.action,
+        ...(d.note === "" ? [] : ["- **说明：** " + d.note]),
+        "- **拍板人与时间：** " + d.actor + "，" + formatLocalTime(d.at),
+        "- **决策单：** `" + blockBefore.decisionFile + "`",
+      ].join("\n");
+      appendToHandoff(docRoot, hp, rec);
+      extraPaths.push(hp);
+    }
+  }
   const changed = syncPlan({ root: docRoot, spec: ctx.spec, state: ctx.state, baseRef: ctx.baseRef, current: t.id });
-  commitPaths(ctx, t, "human", "docs(orchestrator): 决策 Q" + blockBefore.question + " 拍板（选 " + d.choice + "）", [...changed, blockBefore.decisionFile]);
+  commitPaths(ctx, t, "human", "docs(orchestrator): 决策 Q" + blockBefore.question + " 拍板（选 " + d.choice + "）", [...changed, ...extraPaths]);
 }
 
 export async function decideTask(ctx: OrchContext, taskId: string, d: DecisionInput, o: { run: boolean }): Promise<{ ok: boolean; message: string; summary?: RunSummary }> {

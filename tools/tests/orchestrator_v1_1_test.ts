@@ -28,7 +28,7 @@ import {
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyTelemetryDelta, createContext, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
+  applyTelemetryDelta, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
 import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
 import { isImplCommit } from "../tickets.ts";
@@ -1587,6 +1587,164 @@ async function case16(): Promise<void> {
     JSON.stringify({ exportLeft: existsSync(seenExportDir), baseLeft: existsSync(seenBaseDir) }));
 }
 
+// ---------------------------------------------------------------------------
+// 17. 红线分层放权（保留自定义 human_gate）+ 拍板回写交接单并注入复核提示词（P25/P27）+ 第 0 步 MINOR_FIX 保留 step0_notes（P4）
+// ---------------------------------------------------------------------------
+
+async function case17(): Promise<void> {
+  console.log("\n[17] 红线保留自定义 human_gate、拍板写交接单并注入复核（P25/P27）与第 0 步 MINOR_FIX 保留 step0_notes（P4）");
+  const repo = join(tmp, "c17_repo");
+  const bare = join(tmp, "c17_bare.git");
+  const wtsRoot = join(tmp, "c17_wts");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, ".gitignore", ".orchestrator/\n");
+  put(repo, "compiler/src/f.ts", "export const x = 1;\n");
+  put(repo, "docs/tests/fuzz_seeds.json", JSON.stringify({ next_seed: 20280001, historical_used_seeds: [], allocations: [] }, null, 2) + "\n");
+  put(repo, "docs/handoff/T-20261123-red.md", "# T-20261123-red：红线与决策闭环验证\n");
+  put(repo, "docs/orchestrator/batches/B-20261123-red/batch.json", JSON.stringify({
+    batch_id: "B-20261123-red", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261123-red", title: "红线与决策闭环验证", handoff_path: "docs/handoff/T-20261123-red.md", step0_required: true, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261123-red/plan.md", [
+    "# 批次 B-20261123-red", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261123-red | 红线与决策闭环验证 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  const localRunner = new LocalRunner({ repoRoot: repo, worktreesRoot: wtsRoot });
+  let wtPath = "";
+  let step0ImplCalls = 0;
+  let step0RevCalls = 0;
+  let implCalls = 0;
+  let acceptCalls = 0;
+  let step0ImplPrompt2 = "";
+  let acceptPrompt2 = "";
+
+  const mockRunner = {
+    name: "mock-c17",
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await localRunner.prepareWorkspace(taskId, baseRef, opts);
+      wtPath = r.worktreePath;
+      return r;
+    },
+    async runCommand(_cwd: string, cmd: string) {
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
+      if (cmd.includes("patch_census.py")) return { code: 0, stdout: "| **合计** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
+      if (cmd.includes("impact_scan.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+        return { code: 0, stdout: "ok\n", stderr: "" };
+      }
+      if (cmd.includes("fuzz.ts")) return { code: 0, stdout: "健全性缺陷 0（内存）/ 0（类型）\n变异后不可达语句变多的变异体 0\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      if (stage === "STEP0_IMPL") {
+        step0ImplCalls++;
+        if (step0ImplCalls === 2) step0ImplPrompt2 = opts.prompt;
+        put(wtPath, "docs/log/tasks/T-20261123-red.md", "# log s0 r" + step0ImplCalls + "\n");
+        const sha = commitIn(wtPath, "agy-code", "T-20261123-red", "docs(tasks): 第 0 步 r" + step0ImplCalls);
+        return { code: 0, sessionId: "s-i", rawLogPath: "i.log", receipt: { verdict: "PASS", commit: sha, summary: "s0 ok", human_note: "完成设计卡。", unexpected_notes: [] } };
+      }
+      if (stage === "STEP0_REVIEW") {
+        step0RevCalls++;
+        if (step0RevCalls === 1) {
+          return {
+            code: 0, sessionId: "s-r", rawLogPath: "r1.log",
+            receipt: {
+              verdict: "MINOR_FIX", commit: null, summary: "补触点并答复口径", human_note: "退回补触点并附口径答复。",
+              rework_items: ["补齐模式解构 FC 触点"],
+              step0_notes: ["E0322-N1 改 known 归 1b"],
+              unexpected_notes: [],
+            },
+          };
+        }
+        return { code: 0, sessionId: "s-r", rawLogPath: "r2.log", receipt: { verdict: "PASS", commit: null, summary: "第 0 步通过", human_note: "核对通过。", unexpected_notes: [] } };
+      }
+      if (stage === "IMPLEMENTING") {
+        implCalls++;
+        put(wtPath, "compiler/src/f.ts", "export const x = " + (implCalls + 1) + ";\n");
+        const sha = commitIn(wtPath, "agy-code", "T-20261123-red", "feat: impl r" + implCalls);
+        return { code: 0, sessionId: "s-i", rawLogPath: "impl.log", receipt: { verdict: "PASS", commit: sha, summary: "impl ok", human_note: "编码完成。", unexpected_notes: [] } };
+      }
+      if (stage === "ACCEPTING") {
+        acceptCalls++;
+        if (acceptCalls === 1) {
+          // 首轮挂红并给出精准自定义 human_gate，同时在导出副本写入首轮报告与“## 验收结论”
+          put(opts.cwd, "docs/tests/" + new Date().toISOString().slice(0, 10) + "_red_acceptance.md", "# 首轮报告\n");
+          const curH = get(opts.cwd, "docs/handoff/T-20261123-red.md");
+          put(opts.cwd, "docs/handoff/T-20261123-red.md", curH + "\n## 验收结论\n\n- **结论：** 不通过（待用户裁定）\n");
+          return {
+            code: 0, sessionId: "s-a", rawLogPath: "a1.log",
+            receipt: {
+              verdict: "NEED_HUMAN", commit: null, summary: "发现既有 D242 与本单 1 处漏路径", human_note: "建议选 A 修本单漏路径，D242 留后续单。",
+              metrics: { soundness_defects: 2 },
+              unexpected_notes: [],
+              human_gate: {
+                gate_type: "SOUNDNESS_REDLINE",
+                background: "本单 1 处漏路径 + 既有 D242",
+                evidence: "探针 H01 / H09",
+                options: [
+                  { key: "A", label: "A（推荐）：修本单漏路径，D242 留后续单", pros_cons: "范围可控" },
+                  { key: "B", label: "B：一并修 D242", pros_cons: "扩大范围" },
+                ],
+              },
+            },
+          };
+        }
+        acceptPrompt2 = opts.prompt;
+        return { code: 0, sessionId: "s-a", rawLogPath: "a2.log", receipt: { verdict: "PASS", commit: null, summary: "复核通过", human_note: "返工已清零。", unexpected_notes: [] } };
+      }
+      return { code: 0, sessionId: "s-x", rawLogPath: "x.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+    },
+    async exportArchive(wt: string, sha: string) { return localRunner.exportArchive(wt, sha); },
+    async pushWorkBranch() {},
+    async cleanupWorkspace(wt: string, br: string) { return localRunner.cleanupWorkspace(wt, br); },
+  };
+
+  const ctx = createContext({ root: repo, batchId: "B-20261123-red", runner: mockRunner, notifier: new MemoryNotifier(), worktreesRoot: wtsRoot, opts: { skipFetch: true } });
+  await runBatch(ctx);
+  const t1 = ctx.state.tasks["T-20261123-red"]!;
+  expect("P4：第 0 步 MINOR_FIX 同时保留 step0_notes 与 rework_items 传回实施线",
+    step0ImplPrompt2.includes("补齐模式解构 FC 触点") && step0ImplPrompt2.includes("口径答复/补充：E0322-N1 改 known 归 1b"),
+    step0ImplPrompt2.slice(-500));
+  expect("验收线返回 NEED_HUMAN 且带 soundness_defects > 0 时，原样保留自定义 human_gate 选项且 resume 指向 IMPLEMENTING",
+    t1.state === "BLOCKED_HUMAN" &&
+    t1.block?.gate_type === "SOUNDNESS_REDLINE" &&
+    t1.block?.resume === "IMPLEMENTING" &&
+    t1.block?.options.some((o) => o.label.includes("修本单漏路径，D242 留后续单")) === true,
+    JSON.stringify(t1.block));
+
+  // 用户拍板选 A 并续跑至 READY_TO_MERGE
+  const dec = await decideTask(ctx, "T-20261123-red", { choice: "A", note: "按 A 修本单，D242 留后续单" }, { run: true });
+  const t2 = ctx.state.tasks["T-20261123-red"]!;
+  const handoffFinal = get(wtPath, "docs/handoff/T-20261123-red.md");
+  expect("P25/P27：拍板后推进 reworkCount、在交接单写入人工决策记录、复核提示词注入拍板摘要并要求写「## 复核结论」与 _rework 报告",
+    dec.ok &&
+    t2.state === "READY_TO_MERGE" &&
+    t2.reworkCount === 1 &&
+    handoffFinal.includes("## 人工决策记录（Q1：") &&
+    handoffFinal.includes("按 A 修本单，D242 留后续单") &&
+    handoffFinal.includes("## 复核结论") &&
+    acceptPrompt2.includes("用户已拍板决策 Q1") &&
+    acceptPrompt2.includes("按 A 修本单，D242 留后续单") &&
+    acceptPrompt2.includes("末尾追加“## 复核结论”") &&
+    acceptPrompt2.includes("_red_acceptance_rework.md"),
+    JSON.stringify({ state: t2.state, rework: t2.reworkCount, handoffTail: handoffFinal.slice(-500), promptTail: acceptPrompt2.slice(-600) }));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -1605,6 +1763,7 @@ async function main(): Promise<void> {
   case14();
   await case15();
   await case16();
+  await case17();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

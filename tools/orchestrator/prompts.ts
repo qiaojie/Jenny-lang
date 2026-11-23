@@ -88,7 +88,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     head(c, "实施线，第 0 步"), "", COMMON_RULES, "",
     "本阶段只做第 0 步，不写实现代码：",
     "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；",
-    "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；",
+    "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
     "4. 提交（含任务日志）。", notes(c), RECEIPT,
   ].join("\n");
@@ -102,7 +102,7 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
-    "- MINOR_FIX：缺关键触点或预测清单格式有误——把条目写进 rework_items（只允许退回重写 1 次）；",
+    "- MINOR_FIX：缺关键触点或预测清单格式有误——把必改条目写进 rework_items（只允许退回重写 1 次）；若同时需要答复实施方提出的口径问题，可一并填进 step0_notes，编排器会合并传回实施方；",
     "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题——附 human_gate。", notes(c), RECEIPT,
   ].join("\n");
 }
@@ -111,12 +111,12 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
 export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string {
   return [
     head(c, o.rework ? "实施线，返工" : "实施线，编码"), "", COMMON_RULES, "",
-    o.rework ? "这是返工轮：先处理下面的返工清单，再按原交接单收尾。" : "按交接单实现，流程 plan → log → tests：先写用例跑红，再实现。",
+    o.rework ? "这是返工轮：先处理下面的返工清单，再按原交接单收尾。若返工清单或主控 fuzz 报告的问题根因清晰且属本单范围可修，直接修复并自检提交；若排查后确认属规范空白/矛盾、既有缺陷或需改动架构，不要硬打补丁，直接返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。" : "按交接单实现，流程 plan → log → tests：先写用例跑红，再实现。",
     "收尾必做：",
-    "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；",
+    "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；新增反例语料尽量一分支一文件，避免同诊断码的多条分支合写在一个文件里互相遮蔽撤回变异；",
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
-    "3. 交接单点名了台账编号时更新 R15 台账（只追加，不改写既有状态历史），否则在任务日志里写“无需更新台账”；",
-    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏改为同样口径；只改状态，不改提案正文；",
+    "3. 交接单点名了台账编号时更新 R15 台账（状态列只追加，不删改既有条目历史；返工拆语料时可同步更新本单新增条目的用例列），否则在任务日志里写“无需更新台账”；",
+    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；只改状态，不改提案正文；",
     "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与全量 regress，确认没有明显失败再提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
@@ -135,12 +135,15 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: 
     "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（只许在状态列末尾追加、或新增条目行，不得改写或删除既有内容，否则该台账的改动整份不回写）；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态列末尾追加“ → **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”）；结论为退回返工或不通过时不追加；",
     "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
-    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告里列出新编号；既有健全性缺陷照样计入下面的 soundness_defects 触发熔断，同时登记，免得用户裁定后无人补登；",
+    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告里列出新编号；若某既有健全性缺陷上一轮已登记并经确认留后续单，复核轮在报告里注明仍开放即可，不再计入 metrics.soundness_defects 避免重复熔断；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
     "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“不通过（待用户裁定）”）；",
     "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
-    "- 发现任何健全性缺陷（接受了应拒的程序、运行期违例）：metrics.soundness_defects 填实际个数（> 0 会触发红色熔断，不会自动返工）。",
-    "- 结论映射：已验收 → verdict PASS（有小问题可 PASS_WITH_NOTES，并把预期外情况写进 unexpected_notes）；可修的机械 / 漏测问题 → REWORK 并写明 rework_items；",
+    "- 健全性缺陷分层处理（metrics.soundness_defects 填本轮新发现的实际个数，不含已在上一轮登记留后续单的既有缺陷）：",
+    "  · 绝不允许带健全性缺陷给 PASS / PASS_WITH_NOTES（若 soundness_defects > 0 仍给 PASS，编排器会强制红色熔断）；",
+    "  · 首轮发现本单引入、根因清晰的局部漏路径/健全性缺陷：可自主给 REWORK 并写明 rework_items（同时照实填 soundness_defects 留档），编排器自动退回实施线修复（第 2 轮仍未清零才会强制熔断）；",
+    "  · 若属规范空白/矛盾、需变更范围/方案、结构性补丁，或首轮新发现的重大既有健全性缺陷需用户定夺：给 NEED_HUMAN 并附完整 human_gate（编排器会原样呈现你的背景、证据与方案选项，不被通用模板覆盖）。",
+    "- 结论映射：已验收 → verdict PASS（有小问题可 PASS_WITH_NOTES，并把预期外情况写进 unexpected_notes）；首轮可修的机械 / 漏测 / 根因清晰局部漏路径 → REWORK 并写明 rework_items；",
     "  规范冲突或需要用户裁定 → NEED_HUMAN 并附 human_gate。", "",
     "主控实测事实：", o.facts, notes(c), RECEIPT,
   ].join("\n");

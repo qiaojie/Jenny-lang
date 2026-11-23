@@ -625,7 +625,7 @@ async function case6(): Promise<void> {
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
   expect("第 2 轮验收仍 REWORK（reworkCount ≥ 1）→ 立即 🔴 熔断（REWORK_LIMIT），不再自动重试", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.reworkCount === 1 && b.runner.calls.filter((c) => c.stage === "IMPLEMENTING").length === 2 && b.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx) + " " + b.runner.calls.map((c) => c.stage).join(","));
-  // (c) soundness_defects > 0
+  // (c) soundness_defects > 0：严禁带病 PASS；首轮 REWORK 可自主返工，复核轮仍有缺陷则强制红色熔断
   const c = makeEnv();
   c.scn.queues.ACCEPTING = [{ receipt: { verdict: "PASS", metrics: { soundness_defects: 2 } } }];
   ctx = c.ctx();
@@ -633,10 +633,15 @@ async function case6(): Promise<void> {
   ta = ctx.state.tasks[TA]!;
   expect("验收回执 soundness_defects > 0（即使 verdict 是 PASS）→ 🔴 熔断 SOUNDNESS_REDLINE，不自动返工、不进 MERGE_GATE", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 0 && !c.runner.cmds.includes("regress-full-cli") && c.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx));
   const c2 = makeEnv();
-  c2.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["x"], metrics: { soundness_defects: 1 } } }];
+  c2.scn.queues.ACCEPTING = [
+    { receipt: { verdict: "REWORK", rework_items: ["修漏路径 x"], metrics: { soundness_defects: 1 } } },
+    { receipt: { verdict: "REWORK", rework_items: ["仍未清零 x"], metrics: { soundness_defects: 1 } } },
+  ];
   ctx = c2.ctx();
   await runBatch(ctx);
-  expect("verdict 是 REWORK 但带健全性缺陷：仍然熔断，不走自动返工", ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 0);
+  expect("首轮 verdict=REWORK 且带健全性缺陷：允许自主返工 1 轮；复核轮仍未清零则强制 🔴 SOUNDNESS_REDLINE 熔断",
+    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 1 && c2.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 2,
+    states(ctx) + " rework=" + ctx.state.tasks[TA]!.reworkCount);
   // (d) 回执非法
   const d = makeEnv();
   d.scn.queues.IMPLEMENTING = [{ invalid: true }];
@@ -648,13 +653,18 @@ async function case6(): Promise<void> {
   ctx = d2.ctx();
   await runBatch(ctx);
   expect("验收线回执非法同样熔断", ctx.state.tasks[TA]!.block?.gate_type === "RUNTIME_ERROR" && ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN");
-  // (e) 主控 fuzz 实测出缺陷
+  // (e) 主控 fuzz 实测出缺陷：首轮交实施线自主判断返工（不调用验收线），复核轮仍出缺陷则强制 🔴 熔断
   const f = makeEnv();
   f.scn.touchSrc.add(TA);
-  f.scn.fuzz = [{ code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" }];
+  f.scn.fuzz = [
+    { code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
+    { code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
+  ];
   ctx = f.ctx();
   await runBatch(ctx);
-  expect("主控实测 fuzz 出健全性缺陷 → 🔴 熔断，且不调用验收线（事实先于判断）", ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && !f.runner.calls.some((x) => x.stage === "ACCEPTING"), states(ctx));
+  expect("主控实测 fuzz 出健全性缺陷：首轮交实施线自主返工（不调用验收线），第 2 轮仍未清零则 🔴 熔断 SOUNDNESS_REDLINE",
+    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 1 && !f.runner.calls.some((x) => x.stage === "ACCEPTING") && f.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 2,
+    states(ctx));
   // (e2) H02：fuzz 非零退出但健全性缺陷 0 / 0（R5b 不可达语句变多）→ 失败关闭，主控直接判返工，不放行、不调验收线
   const f2 = makeEnv();
   f2.scn.touchSrc.add(TA);
