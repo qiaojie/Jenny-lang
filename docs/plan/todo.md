@@ -14,7 +14,7 @@
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 
 - [x] `S2.3-0` Arena 规范前置（[交接单](../handoff/T-20261122-s2-3-0-arena-spec.md)） ✅ 2026-11-23 · `51625ff8` · [返工复核报告](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md)
-- [ ] `S2.3-1a` 放开无品牌 Arena 门禁，补全定型、P-33 §9 `ArenaStorable`、语句级 `@safe`（[交接单](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)，批次第 2 单）
+- [x] `S2.3-1a` 放开无品牌 Arena 门禁，补全定型、P-33 §9 `ArenaStorable`、语句级 `@safe`（[交接单](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)，批次第 2 单） ✅ 2026-11-23 · `3ae2f0b9` · [验收与返工复核报告](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)
 - [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）
 - [ ] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记）
 - [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`）：交接单待起草，需结构设计卡
@@ -40,6 +40,7 @@
 - [ ] 构造头 / 字面量小单：`D123` / `D129`、`D126` ①、`D161` + `D162`
 - [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
 - [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
+- [ ] `D242`（健全性 Major）：结构模式类型头与被测类型不相容时不报错（`S2.3-1a` 验收发现并登记台账）
 - [ ] `D127` 剩余部分（`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>`、外层 `T?`）与 `D232`
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 
