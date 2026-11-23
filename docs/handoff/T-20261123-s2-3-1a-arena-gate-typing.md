@@ -128,3 +128,11 @@
 
 1. 全部改动提交到 `orch/T-20261123-s2-3-1a-arena-gate-typing`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261123-s2-3-1a-arena-gate-typing` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-23）
+
+实施时一并做，不再折返重写第 0 步：
+
+- E0109-N17 优先改测一个仍处于 deferred 的构造（例如 ChannelError 或 gc 头），不要直接删除。确实要退役的话，同批更新 regression_catalog 与 --catalog，并在任务日志写明 E0109 覆盖面有没有缩小。
+- library/builtin/domains.jni 里 ArenaError 的 stage 要不要从 vnext 改成 mvp，编码时二选一并写进任务日志，不要留成“若改则……”的两可状态。改的话要跑 builtin-sync 和四个 *-check，并把该文件列进 impact_scan 的 contentDiffers。
+- skip_gate 起点实测里 gated/S2.3 本来就是 0（起点 37 条 = 36 条 S3.4 + 1 条 E0221），所以准出时 gated/S2.3 = 0 不能算作已清零的证据。验收依据要换成两条：一是 §2.1a 那 5 处跳过点各自的反例在放开后真实报码；二是对 Arena 语料单独统计，确认放开后没有新出现 gated/S2.3 或 capability 记录，两个数字都写进日志。
