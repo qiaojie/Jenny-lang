@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -29,7 +29,11 @@
 | P06 | T-20261122-s2-3-0-arena-spec | 补全 Stmt 消费点（重新全仓检索 Stmt.kind 分发，不能只搜 case "DropStmt"）：至少补上 compiler/src/core/ast | 中 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P07 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 现文与既有语料 W0201-N7.jn 按“@safe 空串不消警”口径，而 P-07 §3 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P08 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·第 0 步：写设计卡】attributes/registry_sync.ts 对 next/09“附着位置”列做精确枚举匹配不允许 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
-| P09 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收线提示词要求把只读核对的流程摩擦写在回执里；上一轮用 Write 写第 0 步核对报 | 低 | 待处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P09 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收线提示词要求把只读核对的流程摩擦写在回执里；上一轮用 Write 写第 0 步核对报 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P10 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·编码与自检】P-07 §3.3.5 与 next/08 引用 next/01 §3.2.1（CanonicalTypeKey），但 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P11 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·编码与自检】next/09 原文规定 @safe("") 不消警且 W0201-N7 / w_safe_empty.jn / E2 | 高 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P12 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·编码与自检】attributes/registry_sync.ts 对 next/09 附着位置列做精确枚举匹配且 parseAr | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P13 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·agy-code·编码与自检】交接单 §编码实现 第 4 条提到在门禁内按 parse / gap 模式登记语料，但现行 spec_corpus.t | 低 | 待处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -95,6 +99,12 @@
 - **做了什么**：实施方按上次退回的意见重写了设计：漏掉的编译器改动点都补上了，故障码的手抄表改为直接引用自动生成的那一份，Arena 内建蓝图也没有提前写入您还没裁定的 ArenaStorable 约束，整体可以开工。我复核时发现一处遗漏：空理由 @safe("") 改成报错以后，除了他们列出的那条语料，docs/tests 里还有一份 11 月 14 日的历史探针也会从“只有警告”变成“报错”。我实测过，这份探针现在是“通过，1 条警告”；不补进预测清单的话，编排器会把它当成预测外变化拦下来。这一条和另外 3 个小的实现细节一起写成补充要求，直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m21s · 测试耗时 0s · Token 1.75M（in 20 / out 6.8k / think 3.0k / cache 1.70M） · $0.77 · 11 轮
 - **相关产出**：提交 `2c19006c` · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
+
+#### 步骤 5：编码与自检（2026-11-23 12:36:33 +09:00）
+
+- **做了什么**：这一步把 P-07 §3.3/§3.4 和 P-21 乙三块已拍板的 Arena 规则正式写进了规范卷与四大真值源（诊断码、属性表、附录 A 文法、新建 arena.jni 内建蓝图），并补了语句级 @safe 的最小解析与 @safe("") 空串报错，但按要求把所有 Arena 和语句级 @safe 门禁继续关着不放开。同时顺手清掉了三处历史平行表（属性位置联合、宿主映射表、运行时故障码手抄表），零新增临时措施。导出副本全量回归 40/40 全绿、preflight 含 4252 份文件全仓影响扫描零预测外变化、撤回变异均能抓红，已自检通过待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-medium） · Agent 耗时 47m11s · 测试耗时 0s · Token 513.8k（in 390.0k / out 123.9k / think 21.8k / cache 22.32M） · 3 轮
+- **相关产出**：提交 `0c7d6c89` · [docs/log/tasks/T-20261122-s2-3-0-arena-spec.md](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -102,11 +112,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m39s（Agent 16m39s + 测试 0s）
-- **累计 Token 与费用**：agy 400.4k · claude 6.17M ($3.35)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h3m（Agent 1h3m + 测试 0s）
+- **累计 Token 与费用**：agy 914.2k · claude 6.17M ($3.35)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
-- **需你留意的事（共 8 项）**：
+- **需你留意的事（共 12 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】P-07 §3.3.5 与 next/08 引用了 next/01 §3.2.1，但现行 next/01 中规范化类型键实际位于 §2.2（L361–L372）；已在第 0 步触点表中按实测行号纠正指向 §2.2。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 现文与既有语料 W0201-N7.jn 按“@safe 空串不消警”口径，而 P-07 §3.4.2 拍板要求空串报 E0112；按本单不改现行检查器语义的边界，设计卡明确只改规范与真值源文案、不改函数级 @safe("") 检查逻辑，W0201-N7.jn 留 S2.3-1 翻转。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收线提示词要求写验收报告，并在报告里单列“流程摩擦”一节；用 Write 写 docs/tests/2026-11-23_s2_3_0_arena_spec_step0_check.md 时被权限拒绝（don't ask 模式）。我没有改用 node 绕过写文件，核对结论、返工条目和摩擦只写在本回执里，需要编排器或用户决定是否补写报告文件。
@@ -115,4 +125,8 @@
   - 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 现文与既有语料 W0201-N7.jn 按“@safe 空串不消警”口径，而 P-07 §3.4.2 拍板要求空串报 E0112；已在第 0 步修订中采纳方案 (a)，本单直接让函数级 @safe("") 报 E0112 并将 W0201-N7.jn 列入 expected_new_reject，零临时措施。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】attributes/registry_sync.ts 对 next/09“附着位置”列做精确枚举匹配不允许加括注，因此在附着位置写 FnDecl、Stmt，改在“作用”列开头显式标注 Stmt 属 vnext/deferred 随 S2.3 放开且目前报 E0109。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】验收线提示词要求把只读核对的流程摩擦写在回执里；上一轮用 Write 写第 0 步核对报告文件被权限拒绝（don't ask 模式），这一轮没有再写报告文件，结论只放在本回执里，没有用 node 绕过写文件。
+  - 【流程摩擦·agy-code·编码与自检】P-07 §3.3.5 与 next/08 引用 next/01 §3.2.1（CanonicalTypeKey），但现行 next/01 无 §3.2.1、对应正文在 §2.2（L361–372），已按实测位置落笔并在任务日志注明。
+  - 【流程摩擦·agy-code·编码与自检】next/09 原文规定 @safe("") 不消警且 W0201-N7 / w_safe_empty.jn / E29 soundness_matrix 均按旧口径验收，与 P-07 §3.4.2 统一报 E0112 冲突，按方案 (a) 同步更新编译器与测试并将前两文件列入 impact-predict 的 expected_new_reject。
+  - 【流程摩擦·agy-code·编码与自检】attributes/registry_sync.ts 对 next/09 附着位置列做精确枚举匹配且 parseArgShape 对参数列文案有固定匹配，故将 Stmt 属 vnext/deferred 的阶段说明写在“作用”列开头，参数列写成“一个字符串字面量（必填且非空；...）”，兼顾 attr-check 与可读性。
+  - 【流程摩擦·agy-code·编码与自检】交接单 §编码实现 第 4 条提到在门禁内按 parse / gap 模式登记语料，但现行 spec_corpus.ts 仅支持 run | gap | known 三种模式，已改用 mode: run（验 0 E0105 且命中 E0109/E0112）与 mode: gap（vnext: true）登记并通过 --strict 127/127 全码覆盖。
 <!-- ORCH:END:human_summary -->
