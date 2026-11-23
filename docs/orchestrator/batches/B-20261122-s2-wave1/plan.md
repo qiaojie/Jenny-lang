@@ -14,6 +14,7 @@
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -63,7 +64,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。第 1 单 `S2.3-0` 已于 2026-11-23 验收并合入 `develop`。`ArenaStorable` 的泛型检查方式你已在 2026-11-23 拍板（P-33 §9，A1～A5 全按推荐），所以现在加进第 2、3 单：原计划的 `S2.3-1` 拆成 **1a**（无品牌部分）和 **1b**（品牌部分）两单，串行执行。`S2.3-2`（`jrt` 运行时）、`S2.3-3`（矩阵、Fuzz、语料收口）、`P-26`、`P-29` 等前一单验收后再起草加入。独立验收模型 **`opus-high`**，每单都含**第 0 步先审方案再写**。实施模型 **`gemini-4-neon-high`**（你 2026-11-23 定；第 1 单实际是用 `gemini-4-neon-medium` 跑的）。第 2、3 单改动面大，实施时限放宽到 90 分钟、验收 60 分钟。
+本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。第 1 单 `S2.3-0` 已于 2026-11-23 验收并合入 `develop`。`ArenaStorable` 的泛型检查方式你已在 2026-11-23 拍板（P-33 §9，A1～A5 全按推荐），所以现在加进第 2、3 单：原计划的 `S2.3-1` 拆成 **1a**（无品牌部分）和 **1b**（品牌部分）两单，串行执行；之后插入第 4 单 **D236** 健全性修复（你 2026-11-23 定）。`S2.3-2`（`jrt` 运行时）、`S2.3-3`（矩阵、Fuzz、语料收口）、`P-26`、`P-29` 等前一单验收后再起草加入。独立验收模型 **`opus-high`**，每单都含**第 0 步先审方案再写**。实施模型 **`gemini-4-neon-high`**（你 2026-11-23 定；第 1 单实际是用 `gemini-4-neon-medium` 跑的）。第 2、3 单改动面大，实施时限放宽到 90 分钟、验收 60 分钟。
 
 #### 任务 1：`T-20261122-s2-3-0-arena-spec` —— 先把 Arena 的规则写进规范，再动编译器
 
@@ -92,8 +93,16 @@
 - **不动什么？** `gc` 路径上的品牌展宽（`gc` 到 `S2.4` 才开放）、运行时。
 - **开工前提：** 1a 验收合入。验收线如有补充，会写在交接单末尾。
 
+#### 任务 4：`T-20261123-d236-temp-arg-view-origin` —— 修一个会导致悬空访问的检查漏洞（D236）
+
+- **要解决什么问题？** 这是目前唯一开放的健全性缺陷。把一个临时值（比如当场写的 `Holder { s: buf.as_str() }`）传给函数，函数返回从它里面取出的字符串视图；接着改写 `buf`，再读这个视图。编译器什么都不报，实际运行时读到的是已释放的内存。把临时值先存进一个变量再传，编译器就能正确报错。
+- **比原先登记的更宽：** 我今天复测发现，不只是“经 `dyn` 擦除”的写法。被调函数是泛型（`T: Tr`）时也会漏，临时值是调用结果、枚举、括号或 `if` 分支产出的也会漏。共同点是：被调函数体内是经 trait 方法（`dyn` 或泛型约束）拿到这个视图的。15 个复测探针和结果存在 `docs/tests/2026-11-23_d236_scope_probes/`。
+- **怎么做？** 第 0 步先定位根因（我排除了一个最容易想到的猜测，但没找到真正的位置），再按“被调函数形态 × 实参形态 × 去向”做一张正交扫描表，把漏掉的格子全找出来；修法要求在一处修好，`dyn`、泛型、函数值共用，不许分别打补丁。修完会有一部分现在能通过的写法改报错，实施方要先预扫影响面，出现规范本该接受却被拒的情况就停下来问你。
+- **为什么排在这里？** 它和 Arena 无关，但 `S2.3-2` 起要在运行时上做 Arena 的借用计数，先把静态视图检查的这个洞补上，后面排查运行期问题时少一个干扰。
+- **不动什么？** 不改规范文字，不碰 Arena 和运行时。
+
 #### 详细文档链接
-- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)
+- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md)
 - 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)
 - 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)
 - 提案 P-21：[arena_cross_thread_transfer_and_global_table_proposal.md](../../../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md)

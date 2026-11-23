@@ -50,6 +50,15 @@
         "impl_timeout_sec": 5400,
         "accept_timeout_sec": 3600
       }
+    },
+    {
+      "id": "T-20261123-d236-temp-arg-view-origin",
+      "title": "修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）",
+      "handoff_path": "docs/handoff/T-20261123-d236-temp-arg-view-origin.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261123-s2-3-1b-arena-brand-rules"
+      ]
     }
   ]
 }
