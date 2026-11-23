@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -121,6 +121,12 @@
 - **做了什么**：这一单把 Arena 可写切片、语句级 @safe 和全局 ArenaTable 表结构写进了规范卷和各个真值源，门禁仍然挡着，没放开。回归、影响面和新种子模糊测试都干净，同名类型、蓝图配对等留出探针也都通过。退回有两个原因。第一，语句级 @safe 后面跟 raise、break、continue 会被当成合法写法，现在只是靠门禁挡着，下一单放开门禁后就会漏。第二，“@safe 不能写在 if/while/for/guard 上”这条规则，把检查代码删掉后测试照样全绿，说明没有测试锁住它。两处改动都很小，返工一轮就能收口。另外还查到一个原本就有的问题：语句开头写 @spin if 时编译器会内部崩溃，已登记为 D241，不算健全性缺陷。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m33s · 测试耗时 6m17s · Token 9.45M（in 150 / out 56.9k / think 17.3k / cache 9.22M） · $4.38 · 94 轮
 - **相关产出**：提交 `1f010448` · [docs/tests/2026-11-23_s2_3_0_arena_spec_acceptance.md](../../../tests/2026-11-23_s2_3_0_arena_spec_acceptance.md) · [docs/tests/2026-11-23_s2_3_0_arena_spec_probes/README.md](../../../tests/2026-11-23_s2_3_0_arena_spec_probes/README.md)（共 27 个探针文件） · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-11-23 13:07:44 +09:00）
+
+- **做了什么**：返工按验收意见全部改妥：把语句级 @safe 的允许内层从黑名单改成 6 类简单语句白名单，现在 @safe 写在 raise/break/continue/yield 或任意非简单语句上都会报 E0112，同时消除了块尾 if/match 重复报两次 E0112、优化了嵌套属性提示文案，并补齐了非块尾 if/match、guard/while/for、raise/break/continue 三条反例语料及回测清单。导出副本全量回归 40/40、catalog 一致、preflight 零预测外变化，且撤掉白名单（变异 M3）后 4 条语料全红，已自检通过待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-medium） · Agent 耗时 8m59s · 测试耗时 0s · Token 60.0k（in 45.0k / out 15.0k / think 3.9k / cache 2.45M） · 4 轮
+- **相关产出**：提交 `9d9a000e` · [docs/log/tasks/T-20261122-s2-3-0-arena-spec.md](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -128,9 +134,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h25m（Agent 1h14m + 测试 11m31s）
-- **累计 Token 与费用**：agy 914.2k · claude 15.61M ($7.73)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h34m（Agent 1h23m + 测试 11m31s）
+- **累计 Token 与费用**：agy 974.2k · claude 15.61M ($7.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
 - **需你留意的事（共 15 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】P-07 §3.3.5 与 next/08 引用了 next/01 §3.2.1，但现行 next/01 中规范化类型键实际位于 §2.2（L361–L372）；已在第 0 步触点表中按实测行号纠正指向 §2.2。
