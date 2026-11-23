@@ -13,10 +13,10 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
-| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已终止（P-35 废除品牌，2026-11-24） | 已人工终止 | —（已删除） | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [任务日志](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
-| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -73,6 +73,13 @@
 | P45 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】首轮挂红后用户选了哪个选项，交接单和任务日志都没记录，我只能从返工内容（F1～F7 全修、D242 不 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P46 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】台账收尾只许在状态列末尾追加，但 T13 的用例栏在返工拆语料后已经过时；我不能改用例栏，只在追加文字 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P47 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·独立复核】验收 SOP §6.2 规定返工复核写「## 复核结论」，本轮提示词要求追加「## 验收结论」，交接单 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P48 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261123-s2-3-1b-arena-brand-rules. | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P49 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】AGENTS.md 铁律 1 与现行规范 next/04 / 要求语言规则以规范为准且矛盾时停下 / 实际  | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P50 | T-20261123-s2-3-1b-arena-brand-rules | 完成 S2.3-1b 第 0 步结构设计卡、7×10 品牌正交全表、AST 消费点失败关闭清单与影响面预测并提交（40d：第 0 步正交表扫描发现 3 组必须在 | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P51 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261123-s2-3-1b-arena-brand-rules. | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P52 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/compiler.md 第 3 行与交接单 L126/L133 / compiler | 高 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P53 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L107/L115/L128 与工作区隔离规则 / 交接单引用了仅在 develop 上的 P-34 | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
+| P54 | T-20261123-s2-3-1b-arena-brand-rules | 按 Q1–Q3 裁定更新 S2.3-1b 第 0 步设计卡（品牌表示按任意具名类型通用化），实测追加核对两项均确认存在宿：本轮已按 2026-11-23 用户裁 | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -83,6 +90,8 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261123-s2-3-1a-arena-gate-typing | 健全性红线：验收线报告健全性缺陷 3 个 | 已拍板 | 选 A：继续，做完再评估 | [decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md) |
+| Q02 | T-20261123-s2-3-1b-arena-brand-rules | 规范裁定：完成 S2.3-1b 第 0 步结构设计卡、7×10 品牌正交全表、AST 消费点失败关闭清单与影响面预测并提交（40d | 已拍板 | 选 A：改选 A 续跑，但 Q1 以交接单文末“用户裁定（2026-11-23）”一节为准（提交 9dde69fb）：节点结构体 | [decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md) |
+| Q03 | T-20261123-s2-3-1b-arena-brand-rules | 规范裁定：按 Q1–Q3 裁定更新 S2.3-1b 第 0 步设计卡（品牌表示按任意具名类型通用化），实测追加核对两项均确认存在宿 | 待拍板 | — | [decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -304,6 +313,32 @@
 - **做了什么**：在 orch/T-20261123-s2-3-1a-arena-gate-typing 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m27s
 - **相关产出**：提交 `b7fcd7f0`
+
+#### 任务 T-20261123-s2-3-1b-arena-brand-rules · S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-11-23 18:00:56 +09:00）
+
+- **做了什么**：第 0 步设计卡和全量品牌正交表已经梳理完并提交，确认品牌与失效追踪可以收口在单个模块里、不需要新增平行表。扫描中查出一处规范内部直接矛盾：现行规则要求品牌只能出现在带 Arena 字段的宿主结构体或函数形参里，但规范后面的语法树节点示例和一条现有语料却在普通节点结构体里直接写了带品牌字段；如果不加品牌参数直接放行，会在双 Arena 场景下造成悬垂读写。此外还有三处细节需要一起拍板（带品牌形参禁可变用哪个错误码、显式收窄的传参范围、以及宿主三条约束是否随本单一起落地），因此按规则先停下来请你一次性定调，拍板后就能直接进实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m55s · 测试耗时 0s · Token 697.2k（in 612.2k / out 85.0k / think 32.9k / cache 7.21M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md)
+
+#### 步骤 2：人工决策 Q1（选 B）（2026-11-23 18:15:02 +09:00）
+
+- **做了什么**：用户拍板选择 B（hold）：Q1 不选 A：节点结构体须能含 arena('a) 字段（next/04 §4.1 推论、§5、§6.5、§6.6、附录 D.10 第 3 点）。改走 next/04 小修订（B 级规范缺陷，不走完整提案）：品牌携带类型 = 隐式全称品牌参数，不加文法；修订稿由 claude-acceptance 起草、用户拍板后，1b 按新条文从第 0 步续跑并同批落地规范文字。Q2、Q3 按推荐。。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-11-23 18:45:01 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：改选 A 续跑，但 Q1 以交接单文末“用户裁定（2026-11-23）”一节为准（提交 9dde69fb）：节点结构体另走 P-34 显式 struct AstNode<'a>（排期甲，S2.3-1c 落地）；本单旧写法默认与 --allow-vnext 均报 E0303，E0109-N18 改期望 E0303，不改 §6.5/§6.6 示例正文，不做文中“示例勘误”；品牌表示按任意具名类型可带品牌实参设计。Q2、Q3 按推荐。第 0 步追加核对宿主 mut 传参整体重绑与 static 宿主两项。。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)
+
+#### 步骤 4：第 0 步：触点扫描与设计卡（待用户裁定）（2026-11-23 18:53:10 +09:00）
+
+- **做了什么**：已经按照 Q1 到 Q3 的拍板把第 0 步设计卡更新完，品牌表示改为支持任意具名类型携带品牌参数，给后续 1c 留好了位子，也先把 type_id 的两处偏差记进了台账。按你追加的要求实测了两项宿主问题，两项都确认存在健全性缺口：一是品牌宿主作为可变参数传给函数或泛型替换函数时会被整值替换并销毁旧域，如果调用方不把它当失效点，之前取出的指针会直接悬垂读写；二是静态或线程局部宿主没有词法栈锚点且在域结束时逆序析构，规范还没写清读出字段要不要像托管对象那样自动展宽，而且现有编译器对线程局部和共享互斥宿主还有误报和漏报。按交接单要求，已把问题登记进台账并先停下请你拍板这两项怎么处理，拍完就能直接进编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m6s · 测试耗时 0s · Token 176.4k（in 127.6k / out 48.8k / think 16.7k / cache 2.65M） · 2 轮
+- **相关产出**：[docs/log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -339,7 +374,7 @@
 
 #### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
 
-- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261123-s2-3-1a-arena-gate-typing` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 2h57m（Agent 2h27m + 测试 29m46s）
 - **累计 Token 与费用**：agy 2.45M · claude 23.68M ($11.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
@@ -375,17 +410,38 @@
 
 #### T-20261123-s2-3-1b-arena-brand-rules · S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：已人工终止。
+- **总耗时拆解**：总 24m1s（Agent 24m1s + 测试 0s）
+- **累计 Token 与费用**：agy 873.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md) · [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [详细流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 5 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261123-s2-3-1b-arena-brand-rules.md / 标题、必读与规则表码列仅列 E0321/E0322/E0329/E0330 / 实际规则表第 1 行正文含宿主写一次与禁部分解构，且 1a 已将 E0332/E0333/E0334 6 条 gap 语料移交 1b / 已一并纳入设计卡与 Q2c 请用户确认。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】AGENTS.md 铁律 1 与现行规范 next/04 / 要求语言规则以规范为准且矛盾时停下 / 实际 next/04 §0.1 #20、§4.7（E0303）与 §6.5/§6.6（struct Ident/AstNode）及 E0109-N18.jn 矛盾，且 M-F2-02 缺诊断码、arena.jni 缺 narrow_to / 完成第 0 步全量设计卡后以 NEED_HUMAN（SPEC_RULING）一次问清，未自行择一。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261123-s2-3-1b-arena-brand-rules.md / 标题、必读与规则表码列仅列 E0321/E0322/E0329/E0330 / 实际规则表第 1 行正文含宿主写一次与禁部分解构，且 1a 已将 E0332/E0333/E0334 6 条 gap 语料移交 1b / 经首轮汇报已由用户 Q2c 拍板并入 1b。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/compiler.md 第 3 行与交接单 L126/L133 / compiler.md 写明只有验收线增删条目，且 spec_gap_ledger.md 的 G-34 在 develop 而不在本分支 / 实际交接单要求实施方在第 0 步先在台账登记 type_id 偏差与确认的健全性缺口 / 已按交接单在 compiler.md 追加登记 D243–D245（合入时由验收线核对编号），未动 spec_gap_ledger.md 以免 G-34 冲突。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L107/L115/L128 与工作区隔离规则 / 交接单引用了仅在 develop 上的 P-34 提案与 p34 探针目录 / 实际本分支不含上述文件且通用规则禁止切分支或碰主工作区 / 已仅依据本工作树现行规范、编译器源码与实测探针完成两项追加核对。
 
 #### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [详细流水](runs/T-20261124-s2-3-1d-safe-direct-access.md)
 - **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
