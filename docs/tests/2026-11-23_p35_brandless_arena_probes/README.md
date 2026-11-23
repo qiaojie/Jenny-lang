@@ -1,10 +1,10 @@
 # P-35 现状探针：无品牌 Arena 与 `@safe` 运行期校验直访
 
-- **用途：** 给 [P-35](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §1.3、§5 与附录 C 提供现状实测
+- **用途：** 给 [P-35](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §1.3、§5 与附录 C / E 提供现状实测
 - **运行：**
   - 作者探针（19 个）：`node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`
-  - 独立评审探针（14 个）：`node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`
-- **基线：** `develop` = `701eb079`（含 `S2.3-1a`），2026-11-23 `v2` 修订重跑（相对 `5d45eb40` / `c20c9d41` 全部 33 行 0 变化）
+  - 独立评审探针（16 个，含 `cx02`、`cx03`）：`node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`
+- **基线：** `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a`），2026-11-24 `v3` 修订重跑（全部 35 行相对 `701eb079` / `a0679521` 0 变化）
 
 ## 1. 作者探针结果（19 个）
 
@@ -30,7 +30,7 @@ n11_safe_narrowing_forbidden   默认=E0329,E0345,W0307  --allow-vnext=E0329,E03
 n12_local_no_l0_bypass         默认=E0329  --allow-vnext=E0329  run=◇ 不可执行：f：未定义的名字 BumpArena（local.jn:4） ✗ f：unrunnable f：未定义的名字 BumpArena（local.jn:4） run：1
 ```
 
-## 2. 独立评审探针结果（14 个，`--allow-vnext`）
+## 2. 独立评审探针结果（16 个，`--allow-vnext`）
 
 ```text
 cx01_ro_method_kill                    W0204,E0329
@@ -61,5 +61,5 @@ v11_branded_slice_ro_binding_write     E0106
 - `n07`：当前 `*p.text` 返回报 `E0207` + `E0329`，落地后 `@safe` 放行 `E0329`，视图逃出函数由 `E0328` 拦截。
 - `n08`、`n09`、`v07`：当前文法仍接受 `BumpArena<'a>` / `arena('a) T`（`--allow-vnext` 零诊断），落地后在文法层移除 `Brand` 报 `E0105` 并附 P-35 迁移提示。
 - `n12`：当前 `develop` 上局部 `new arena(a)` 直访已报 `E0329`（未实现 L0 局部免检）；`jrt` 尚无 `BumpArena`（随 `S2.3-2`），全部运行期用例当前不可执行。
-- `cx01`、`v05`、`v06`、`v08`、`v09`、`v10`：分别验证只读方法调用需明确运行期副本调用语义（R3 / Q8）、无品牌与带品牌当前均报 `Hash` `E0515`（Q9），以及现行已存在单函数局部域产物溯源的 `E0202` 检查（R4）。
-- `cx02`、`cx03`（2026-11-24 `v2` 定点复核补充，提案附录 D）：两者都是现行默认轨的合法程序，现状零诊断。`cx02` 说明，Q8 (a) 把 `get()` 改成原地借用后，默认轨会新增 `RUNTIME_BORROW_VIOLATION`（D-B1）；`cx03` 说明，后端消除借用登记项时，若缺“无别名写”前提会击穿窄化（D-M1）。`jrt` 尚无 `BumpArena`，两者的运行期后果均为纸面推演。
+- `cx01`、`v05`、`v06`、`v08`、`v09`、`v10`：分别验证只读方法调用需明确运行期借用语义（R3 / Q8）、无品牌与带品牌当前均报 `Hash` `E0515`（Q9），以及现行已存在单函数局部域产物溯源的 `E0202` 检查（R4）。
+- `cx02`、`cx03`（2026-11-24 `v2` 定点复核补充，提案附录 D）：两者都是现行默认轨的合法程序，在 `532bd7f0` 上重跑均零诊断。`cx02` 原用于暴露 `v2` 下默认轨 `get()` 改原地借用会新增 `RUNTIME_BORROW_VIOLATION`（D-B1），经用户 2026-11-24 裁定（D.5）后，`v3` 规定默认轨借用冲突返回 `ArenaError.Borrowed`、`cx02` 落地后 `p.set(next)?` 返回错误而非故障；`cx03` 说明后端消除借用登记项时若缺“无可能别名写检查点”第 4 条前提（对照 `next/03` L584 `E-2`）会击穿窄化（D-M1），已列入 `v3` `S2.3-2` / C99 差分测试。`jrt` 尚无 `BumpArena`，两者的运行期后果均为纸面推演。

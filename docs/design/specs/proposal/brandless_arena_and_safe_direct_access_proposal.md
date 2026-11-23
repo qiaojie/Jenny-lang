@@ -1,9 +1,9 @@
 # P-35：废除 Arena 品牌系统（`'a`）与 `@safe` 运行期校验直访提案
 
 - **编号：** P-35
-- **状态：** **`v2` 定点复核不通过，待修订到 `v3`**（2026-11-23 `v1` 独立评审见[附录 A](#附录-a独立评审)：1 Blocker / 5 Major / 9 Minor；同日用户就 A-B1 给出说明见附录 A.4；`v2` 修订对账见[附录 C](#附录-cv2-修订对账表)；2026-11-24 定点复核见[附录 D](#附录-dv2-定点复核claude-acceptance2026-11-24)：1 Blocker / 1 Major / 3 Minor，Q8 侧表方案的前提有误；同日用户说明见 D.4，D-B1 改按 (ii) 补文本）
-- **级别：** A 级语言变更（删减 next/00 `Brand` 文法与词法、改写 next/04 第四/五/六/十一/十二轮品牌条款、部分推翻 2026-10-26 abort 盘点 R8 与 P-07 §3.4 两条原则、扩充 next/09 `@safe` 放行 `E0329`、退役 7 个品牌与逃逸诊断码、恢复可恢复级运行期故障 `ARENA_STALE_ACCESS`）
-- **来源：** `S2.3-1b` 品牌规则缺口集中复盘（`B-20261122-s2-wave1` 规则缺口汇总报告 G1～G10、台账 `D243`～`D246`、`G-34`）与用户 2026-11-23 战略取舍讨论（交接单 [`T-20261123-p35-v2-revision`](../../../handoff/T-20261123-p35-v2-revision.md)）
+- **状态：** **`v3` 修订完成，待定点复核**（2026-11-23 `v1` 独立评审见[附录 A](#附录-a独立评审)：1 Blocker / 5 Major / 9 Minor；同日用户说明见附录 A.4；`v2` 修订对账见[附录 C](#附录-cv2-修订对账表)；2026-11-24 定点复核见[附录 D](#附录-dv2-定点复核claude-acceptance2026-11-24)：1 Blocker / 1 Major / 3 Minor；同日用户说明与裁定见 D.4、D.5；`v3` 修订对账见[附录 E](#附录-ev3-修订对账表)，§9 共 13 项待复核通过后交用户一次拍板）
+- **级别：** A 级语言变更（删减 next/00 `Brand` 文法与词法、改写 next/04 第四/五/六/十一/十二轮品牌条款、部分推翻 2026-10-26 abort 盘点 R8、P-07 §3.4 与 P-07 §3.3.1 三项既有裁定、扩充 next/09 `@safe` 放行 `E0329`、退役 7 个品牌与逃逸诊断码、扩充 `ArenaError.Borrowed`、恢复可恢复级运行期故障 `ARENA_STALE_ACCESS`）
+- **来源：** `S2.3-1b` 品牌规则缺口集中复盘（`B-20261122-s2-wave1` 规则缺口汇总报告 G1～G10、台账 `D243`～`D246` 与 `G-34`，其中 `D243`～`D245` 的合入路径见 §7 与 §9 Q7）与用户 2026-11-23 / 2026-11-24 战略取舍讨论（修订单 [`T-20261123-p35-v2-revision`](../../../handoff/T-20261123-p35-v2-revision.md)、[`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)）
 - **取代：** [`P-34`（带品牌参数的用户类型 `struct AstNode<'a>` 提案）](./arena_brand_parameterized_types_proposal.md)（本提案拍板后，`P-34` 撤回/归档，不再修订 `v2` 或开 `S2.3-1c`）
 - **拍板前：** 不改现行规范、真值源、编译器、语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）
 
@@ -28,13 +28,13 @@
 
 本提案采用**无品牌双轨访问**，在简化写法、控制签名污染与守住 L0 健全性之间重新平衡：
 
-- **默认轨（显式 `get()` / `get_opt()` / `get_mut()`）**：无 `@safe` 时，直接访问 `arena` 指针报 **`E0329_ARENA_ACCESS_UNPROVEN`**，引导使用显式 `get()?` / `get_opt()` / `get_mut()?`（零隐式故障，适合边界接口与可能失效的弱观察）。
+- **默认轨（显式 `get()` / `get_opt()` / `get_mut()` / `set()`）**：无 `@safe` 时，直接访问 `arena` 指针报 **`E0329_ARENA_ACCESS_UNPROVEN`**，引导使用显式 `get()?` / `get_opt()` / `get_mut()?` / `set()?`。按用户 2026-11-24 裁定（[附录 D.5](#d5-用户裁定2026-11-24)），默认轨所有带错误通道的入口在**失效**与**同对象借用冲突**两类异常下**均走错误通道**（返回 `ArenaError.Invalid` 或 `ArenaError.Borrowed`，对照 `HandleError.Borrowed`），**零隐式故障**，适合边界接口与可能失效或存在写冲突的弱观察。
 - **审计直访轨（函数级 / 语句级 `@safe("理由")`）**：在顶层已确认域存活（如 `Document` 内部私有遍历函数）处，用现行 `P-07 §3.4` 的函数级或语句级 `@safe("非空理由")` 显式放行 `E0329`，允许直接写 `p.kind`、`*p.text`、`p.children[i].parent = p`，**零 `<'a>` 且零 `! ArenaError` 签名污染**。
-- **L0 内存安全绝不打折**：`@safe` **不关闭任何运行期检查**；其覆盖下的每次直接访问（含只读借用 `foo(*p)` / `p.m()`，按 R3 推荐方案入活跃只读侧表 `active_reads` 并持 `KR`，实现与 `heap`/`handle`/`gc` 一致的零拷贝原地借用与逐对象读写互斥）均先执行 `(owner_domain, gen)` 与非空校验，失配时触发确定性的可恢复级故障 **`ARENA_STALE_ACCESS`**（纳入 `FaultCode`，与数组越界 `INDEX_OUT_OF_BOUNDS`、写独占冲突 `RUNTIME_BORROW_VIOLATION` 同级；MVP 下无隔离单元，按 `core/04 §7.4` L471 终止进程），诊断事件附带 `(idx, gen)` 与对应 `@safe` 申明，**结构性不可能 UAF**。
+- **L0 内存安全绝不打折**：`@safe` **不关闭任何运行期检查**；其覆盖下的每次直接访问（含只读借用 `foo(*p)` / `p.m()`，按 R3 推荐方案入活跃只读侧表 `active_reads` 并持 `KR`，实现与 `heap`/`handle`/`gc` 一致的零拷贝原地借用与逐对象读写互斥）均先执行 `(owner_domain, gen)` 与非空校验，失配时触发确定性的可恢复级故障 **`ARENA_STALE_ACCESS`**（纳入 `FaultCode`），无错误通道的 `@safe` 直访遇同对象借用冲突时触发 **`RUNTIME_BORROW_VIOLATION`**（MVP 下无隔离单元，可恢复级故障按 `core/04 §7.4` L471 均终止进程），诊断事件附带 `(idx, gen)` 与对应 `@safe` 申明，**结构性不可能 UAF**。
 
 ### 1.3 现状实测
 
-探针归档在 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)（作者探针 19 个 + 独立评审探针 `review/` 14 个），在新基线 `develop` = `701eb079`（含 `S2.3-1a`）下全部重跑，结果与 `5d45eb40` / `c20c9d41` 逐行一致：
+探针归档在 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)（作者探针 19 个 + 独立评审探针 `review/` 16 个，共 35 个），在新基线 `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a`）下全部重跑，与 `701eb079` / `a0679521` 逐行一致：
 
 | 探针 | 写法要点 | 默认 | `--allow-vnext` | 备注 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -58,11 +58,11 @@
 | `n11_safe_narrowing_forbidden` | `@safe("...")` 下 `if p.opt != null { return p.opt }` | `E0329,E0345,W0307` | `E0329,E0345,W0307` | 经 arena 胖指针字段永不窄化 |
 | `n12_local_no_l0_bypass` | 局部 `new arena(a)` 后直接 `p.kind` | `E0329` | `E0329` | 现行本就不做 L0 局部免检；`jrt run` 报 `未定义的名字 BumpArena`（随 `S2.3-2`） |
 
-另：独立评审 14 个探针（`review/run_review_probes.mjs`，`develop` @ `701eb079` `--allow-vnext`）重跑全部一致，关键事实：`cx01` 报 `W0204,E0329`（验证只读方法调用 `p.m()` 必须定明运行期语义）；`v05`（`p.k()`）与 `v06`（`(*p).k()`）均报 `E0329,W0307`；`v08`/`v09` 均报 `E0515`（现行编译器无论是否带品牌均未开放 `Hash`）；`v10` 报 `E0202`（现行已实现局部域派生借用与 `drop a` 冲突检查）。
+另：独立评审 16 个探针（`review/run_review_probes.mjs`，`P35-v2` @ `532bd7f0` `--allow-vnext`）重跑全部一致，关键事实：`cx01` 报 `W0204,E0329`（验证只读方法调用 `p.m()` 必须定明运行期语义）；`cx02` 与 `cx03` 均零诊断（现行默认轨合法程序，分别用作 D-B1/D.5 与 D-M1 纸面反例）；`v05`（`p.k()`）与 `v06`（`(*p).k()`）均报 `E0329,W0307`；`v08`/`v09` 均报 `E0515`（现行编译器无论是否带品牌均未开放 `Hash`）；`v10` 报 `E0202`（现行已实现局部域派生借用与 `drop a` 冲突检查）。
 
-### 1.4 被推翻裁定的复核（A-B1）
+### 1.4 被推翻裁定的复核（A-B1、D-B1）
 
-本提案明确**部分推翻两项既有用户裁定**。按铁律 1 与铁律 8 纪律，此处原文引出原裁定及其理由，并说明在“废除品牌”这一新前提下推翻的依据：
+本提案明确**部分推翻三项既有用户裁定**。按铁律 1 与铁律 8 纪律，此处原文引出每项原裁定及其理由，并说明在“废除品牌 + 统一只读借用心智”这一新前提下推翻的依据：
 
 #### 裁定一：2026-10-26 abort 盘点 R8 / Q8（第十一轮）
 
@@ -75,8 +75,8 @@
 - **为什么现在可以部分推翻**：
   1. **R8 依赖的品牌免检前提已撤销**：用户 2026-11-23 说明（[附录 A.4](#a4-用户说明2026-11-23评审后) 原话）：“arena 之前主要由品牌免检来承载访问，现在去掉品牌之后每次访问都要求用户做可空检查，代码会显得繁琐，所以改成由运行期检查来简化写法；`@safe` 申明是用来提示使用者如何正确使用、避免运行期错误。”
   2. **违反 `@safe` 申明属于程序缺陷，与现行保留故障同类**：不写 `@safe` 时，直接访问仍按 R8 报 `E0329`；只有用户主动写明 `@safe("存活理由")` 断言此处域存活且非空，才启用运行期校验直访。违反该使用条件属于程序逻辑错误，与 `INDEX_OUT_OF_BOUNDS`、`CONTRACT_VIOLATION` 同类——后者在 abort 盘点 §2.3 L121 正是以“程序逻辑错误；已有或可有不 abort 的写法（`get_opt`、`requires ... else E`）”为由保留的。
-  3. **零故障替代写法完备**：凡不接受运行期故障或面向不可信/可能失效引用的代码，仍可直接写 `get()?` / `get_opt()` / `get_mut()?` 走 `ArenaError.Invalid`。
-  4. **MVP 下终止进程（明确告知后果）**：按 `core/04 §7.4` L471，“MVP：只有根域，没有隔离单元，可恢复故障一律按致命处置（终止进程）”。因此 `@safe` 直访在 MVP 下遇空或失效指针即终止进程（与原 abort 同果），vNext 下在发布配置 `panic = contain` 隔离拆除所属域；**用户已于 2026-11-23 表示接受这一后果**（见交接单“用户已定”第 3 点）。
+  3. **默认轨零隐式故障替代写法完备**：按用户 2026-11-24 裁定（[附录 D.5](#d5-用户裁定2026-11-24)），默认轨所有带错误通道的入口（`get()`、`get_mut()`、`set()`）在**失效与借用冲突下均走错误通道**（`ArenaError.Invalid` / `ArenaError.Borrowed`），零隐式故障；凡不接受运行期故障的代码仍可直接走默认轨。
+  4. **MVP 下终止进程（明确告知后果）**：按 `core/04 §7.4` L471，“MVP：只有根域，没有隔离单元，可恢复故障一律按致命处置（终止进程）”。因此 `@safe` 直访在 MVP 下遇空/失效指针（`ARENA_STALE_ACCESS`）或借用冲突（`RUNTIME_BORROW_VIOLATION`）即终止进程，vNext 下在发布配置 `panic = contain` 隔离拆除所属域；**用户已于 2026-11-23 表示接受这一后果**（见交接单“用户已定”）。
 
 #### 裁定二：P-07 §3.4（2026-11-02 拍板，2026-11-22 合入）
 
@@ -88,6 +88,20 @@
   - 将 `@safe` 的定位统一为“**使用条件申明**”：既可消除封闭集内“编译器证不出”的警告（`W0201`、`W0306`），亦作为**唯一受控例外**放行 `E0329_ARENA_ACCESS_UNPROVEN`（选择“带运行期 `(owner_domain, gen)` 校验的直访 + 失配报 `ARENA_STALE_ACCESS`”）；
   - P-07 §3.4 与 `next/09` 的铁律改写为：**“除 `E0329` 外不影响任何错误诊断”**（`E0202`、`E0216`、`E0227`、`E0322`、`E0324`、`E0325`、`E0327`、`E0328`、`E0335` 等一切其他错误仍绝对不可豁免）；且 `@safe` 依然**绝不关闭任何运行期检查**，不打开 UB。
 
+#### 裁定三：P-07 §3.3.1 模型乙——只登记 `mut`、读按位复制（2026-11-02 / 2026-11-17 拍板，2026-11-22 合入）
+
+- **原裁定原文**（[`P-07 §3.3`](./compile_time_spin_and_syntax_tail_proposal.md) L175、L180、L219、L456 与 [`next/04`](../next/04_arena.md) L317、L351）：
+  - `P-07 §3.3.1` L175：“`| 只读方法、只读实参 | 按位复制后传入（传顶层整对象给 : T 形参时带品牌写 foo(*p)、无品牌写 foo(p.get()?)，不写 * 报 E0216，与 P-28 一致） |`”
+  - `P-07 §3.3.1` L180：“**复制消除的义务**：`get()` 和只读调用的复制可以优化掉，但必须同时满足：能证明调用期内没有经其他副本的写入；消除后持读者计数，因为被调方可能销毁域。证明不了就保留复制。否则被调方里的字段窄化会重新暴露上面的缺口（37 号 🟠-1，39 号）。”
+  - `P-07 §3.3.3` L219：“**代价**：内联数组不能再取视图（`E0325`），先复制或改用 `arena []T`；整段可写切片不能作 `mut []T` 外发；`get()` 和只读调用都是按位复制。AST 节点的复制成本为目标值（待实测，S2.3 回填）。”
+  - `P-07` 附录 B.3 L456：“KB 也登记读访问，本方案只登记 `mut`，要说明为什么只读一侧不需要：读是按位复制，加上模型乙的两条约束。”
+  - `next/04 §4.1` L317：“`| x.get() | T ! ArenaError / []T ! ArenaError / str ! ArenaError | 单对象按位复制得 T；arena str / arena []T / arena(mut) []T 得只读视图并持 KR（可写切片触发 W0306） |`”
+  - `next/04 §4.2` L351：“写权限由类型承载（`TrivialCopy`，不按 `val`/`var` 区分）；单对象读一律按位复制（`E0325` 禁内联数组取视图），只读传参/方法调用显式写 `*p` / `p.get()?`（不写 `*` 报 `E0216`），复制消除必须同时证明调用期无其他副本写入且持 `KR`；”
+- **为什么现在部分推翻（D-B1、D.4、D.5）**：
+  1. **跨存储域心智一致性（用户 2026-11-24 原话，[附录 D.4](#d4-用户说明2026-11-24复核后)）**：“按位复制的问题是只有arena的只读解引用是按位复制的，这会让使用者感到迷惑”。核对现行规范：`handle`（`h.get()` 返回 `borrow T` 带读锁计数 +1，`next/05` L251/L310）、`gc`（借用期登记 `KB` 读访问，`next/03` L570/L581）、`heap`（只读实参 `foo(*h)` 走静态借用，`core/02 §2.3.1`）三者的只读借用均为原地借用，在 `P-07 §3.3.1` 之下唯独 `arena` 按位复制。改为只读借用入非原子 `active_reads` 侧表 + `KR` 后，全语言全部安全内存域的只读借用统一为零拷贝原地借用（而一般右值 `val v: T = *e` 的按位复制维持全语言统一规则 `core/02 §2.3.1` 第 4 条不变）。
+  2. **同步按 D.5 统一默认轨借用冲突为错误返回**：用户 2026-11-24 裁定“冲突返回错误”（[附录 D.5](#d5-用户裁定2026-11-24)），在 `ArenaError` 新增 `Borrowed` 变体（对照 `HandleError.Borrowed`），默认轨中带错误通道的入口（`get()`、`get_mut()`、`set()`）检出读写冲突或写写冲突一律返回 `ArenaError.Borrowed`，既关闭 `cx02` 在默认轨新增故障的问题，又同步覆盖现行 `next/04` L356/L358/L359 的默认轨写写冲突故障（明示于 R3 与 §6）。
+  3. **如实承受的新增代价**：① 当存在活跃只读借用（`read_count > 0` 或 `slice_read_count > 0`）时，写入与写检查点除查 `active_muts` 外还须查 `active_reads` / `active_slice_reads`；② `S2.3-2` 的 `jrt` 需同步实现 `active_reads`、`active_slice_reads` 侧表及默认轨 `ArenaError.Borrowed` 返回分支；③ `next/04 §9.2` 的借用登记项消除须增加“无可能别名写检查点”第 4 条前提（对照 `next/03` L584 `E-2`）。
+
 ---
 
 ## 2. A / B / C 三角取舍
@@ -97,8 +111,8 @@
 | 维度 | 取舍、收益与已接受的代价 |
 | :--- | :--- |
 | **A（AI / 人类心智负担）— 净受益（保），伴明确局部代价** | **收益**：全语言彻底回到 **0 个 `<'a>`**（取消 `next/00 §9` 第 2 条的唯一 `<'a>` 受控例外）。结构体、枚举、`impl`、容器、`dyn`、闭包、`gc`、`handle`、`typeid` 对 `arena` 零特殊规则；`@safe("...")` 复用现行属性零新语法，避免 AST 级联遍历被 `! ArenaError` 染红。默认轨与 `handle` 同用显式 `get()?`，但两者**不对称**：`handle` 无 `@safe` 直访通道（直访一律 `E0339`），而 `arena` 为 AST/IR 高频访问额外提供 `@safe` 审计直访轨。<br>**已接受代价**：① 相比品牌体系下 `Document` 模式零标注直访，本提案下**每处直访（含 `n12` 中同函数刚分配的局部指针）都必须写 `@safe("...")` 或 `get()?`**（详见 Q2）；② **能力回退（A-M4）**：无品牌后全部 arena 指针按 `next/01 §1.2` L102/L107 走 C15 规范化 `Eq`（含失效后单调跳变例外）并禁 `Hash`/`Ord`（`v08`、`v09` 实测均报 `E0515`），AST/IR 的“节点 → 侧表”映射与去重集合不能直接以 `arena Node` 作 `HashMap`/`HashSet` 键（处置见 §9 Q9）。 |
-| **B（分层 L0 安全性）— 显著强化（保），伴一项静态检出退让** | **收益**：取消静态存活免检（含品牌与单函数 L0 局部免检）后，**G1～G4 四项红色 UAF 漏洞结构性消失**。一切访问（含只读方法调用 `p.m()`，见 R3）均先走 `(owner_domain, gen)` 运行期校验；`@safe` 仅在显式申明使用条件后将失效报告方式由 `ArenaError.Invalid` 切换为可恢复级故障 `ARENA_STALE_ACCESS`（MVP 下终止进程），绝不打开 UB/UAF，也不豁免除 `E0329` 外的任何编译期错误。<br>**已接受代价（A-m9）**：**跨域链接失去原 `E0321` 的编译期静态检出**——把另一域的指针写入 `p.children[i].parent = q` 可以编译通过，若另一域提前销毁，错误推迟到后续访问该指针时才报 `Invalid` / `ARENA_STALE_ACCESS`，且报错点远离写入点。 |
-| **C（运行期零成本）— 明确降级为实现期优化目标（让）** | 每次 `arena` 访问在语义层保留一次非空与全局表 `(owner_domain, gen)` 非原子比较（同一域表项热驻 L1，**理论估算 ~1–2 ns/次，目标值待阶段 2 C99 原型实测**）；只读借用（`foo(*p)` / `p.m()` / `p.get()?`）按 R3 推荐方案走首块头部非原子 `active_reads` 侧表 + `KR`（读-读不冲突，纯读热路径为 `mut_count == 0` 一次比较 + 栈顶 $O(1)$ push/pop，无原子指令与 OS 锁；单字段读取 `p.kind` 不入侧表、不加 `KR`、免整结构值拷贝）。未来 C99 后端可在**严格满足健全性前提的无中断区间内**（无非纯内建调用、无 `.await`、对可能含 `BumpArena` 的位置无 `drop`/赋值/`own`/`mut` 借出，详见 R2 与 `next/04 §9.2` 改写）经 CSE / LICM 消除同 `(idx, gen)` 的重复校验、嵌套 `KR` 与 `active_reads` 进出，不向语言类型系统转嫁复杂度。 |
+| **B（分层 L0 安全性）— 显著强化（保），伴一项静态检出退让** | **收益**：取消静态存活免检（含品牌与单函数 L0 局部免检）后，**G1～G4 四项红色 UAF 漏洞结构性消失**。一切访问（含只读借用 `foo(*p)` / `p.m()` / `p.get()?`，见 R3）均先走 `(owner_domain, gen)` 运行期校验与逐对象读写侧表互斥；默认轨带错误通道的入口（`get()`/`get_mut()`/`set()`）在失效与借用冲突下均走错误通道（`ArenaError.Invalid` / `ArenaError.Borrowed`），`@safe` 直访在显式申明使用条件后将失效与借用冲突报告为可恢复级故障 `ARENA_STALE_ACCESS` / `RUNTIME_BORROW_VIOLATION`（MVP 下终止进程），绝不打开 UB/UAF，也不豁免除 `E0329` 外的任何编译期错误。<br>**已接受代价（A-m9）**：**跨域链接失去原 `E0321` 的编译期静态检出**——把另一域的指针写入 `p.children[i].parent = q` 可以编译通过，若另一域提前销毁，错误推迟到后续访问该指针时才报 `Invalid` / `ARENA_STALE_ACCESS`，且报错点远离写入点。 |
+| **C（运行期零成本）— 明确降级为实现期优化目标（让）** | 每次 `arena` 访问在语义层保留一次非空与全局表 `(owner_domain, gen)` 非原子比较（同一域表项热驻 L1，**理论估算 ~1–2 ns/次，目标值待阶段 2 C99 原型实测**）；只读借用（`foo(*p)` / `p.m()` / `val r = p.get()?`）按 R3 推荐方案走首块头部非原子 `active_reads` 侧表 + `KR`（读-读不冲突，纯读热路径为 `mut_count == 0` 一次比较 + 栈顶 $O(1)$ push/pop，无原子指令与 OS 锁；单字段读取 `p.kind` 不入侧表、不加 `KR`、不查 `active_muts`、免整结构值拷贝）；**新增写侧成本（D-B1）**：当 `read_count > 0` 或 `slice_read_count > 0` 时，每次写检查点除查 `active_muts` 外还须查 `active_reads` / `active_slice_reads`（无活跃只读借用时 `read_count == 0 && slice_read_count == 0` 走零查找快路径）。未来 C99 后端按 R2 与 `next/04 §9.2` **两类分离前提**实施优化：① 冗余 `(idx, gen)` 校验与嵌套 `KR` 消除须满足三条无销毁前提；② `active_muts` / `active_reads` / `active_slice_reads` 登记项消除须额外满足第 4 条前提（区间内无可能与登记对象别名的 arena 写检查点，对照 `next/03` L584 `E-2`），不向语言类型系统转嫁复杂度。 |
 
 ---
 
@@ -110,7 +124,7 @@
 - 删除词法记号 `Brand`（`'Ident`）与全部品牌类型写法：`BumpArena<'a>`、`arena('a) T`、`arena(mut, 'a) T`、`arena('a)? T`、`arena(mut, 'a)? T`、`arena('a) str`、`arena('a) []T`、`arena(mut, 'a) []T`。
 - **迁移友好诊断（A-m3）**：词法层在遇到 `'` 后紧跟标识符且其后不是 `'`（而非闭合字符字面量，对照 `review/v07_lexer_unterminated_char.jn`）时，仍报 `E0105`，但给出专门迁移提示（“Arena 品牌语法已由 P-35 移除，请删去 `'a`”），避免只报模糊的“未闭合的字符字面量”。
 - `BumpArena` 与 5 种 Arena 胖指针（`arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T`）均只有**唯一无品牌形态**，均内建 `null`（`idx = u32::MAX`）；外层叠加 `?`（如 `arena? T`、`arena? []T`、`arena(mut)? []T`）一律报 `E0331_REDUNDANT_ARENA_NULLABLE`（不再有 `arena('a)? T` 例外）。
-- 删除 `narrow_to()` 方法与 `ArenaError.BrandMismatch` 变体；`ArenaError` 只保留 `Invalid`。
+- 删除 `narrow_to()` 方法与 `ArenaError.BrandMismatch` 变体；按用户 2026-11-24 裁定（附录 D.5）新增 `ArenaError.Borrowed` 变体（对照 `HandleError.Borrowed`），`ArenaError` 最终保留 `Invalid` 与 `Borrowed` 两项。
 - 删除宿主结构体的品牌专属限制：同一 `struct` 允许持有多个 `BumpArena` 字段（废 `E0332`）；`BumpArena` 字段按普通 `UniqueMove` 字段走现行 `core/02` 规则，不再额外加“写一次三件套”（废 `E0333`）与“禁部分解构”（废 `E0334`）。
 - 删除全语言对 `ContainsBrand(T)` 谓词的引用：`typeid<T>()` 仅禁止 `IsView(T)`（`E0340`），`typeid<BumpArena>()`、`typeid<Document>()`、`typeid<arena Node>()` 均合法（同步关闭台账 `D243` 的 `type_id.ts:183` 误报）。
 - `next/01 §4.3` 擦除载体谓词封闭表删除“品牌”一行；`next/04 §4.5` 经 `gc` 路径的“品牌展宽”特例删除（已无品牌，全部路径天然一致）；`P-21 丙`（阶段 3 跨线程移交）中的品牌闭合措辞随阶段 3 实施时同步简化为无品牌形态。
@@ -118,10 +132,13 @@
 **R2　取消单函数 L0 局部静态免检与 `ArenaKillTracker`，并规定后端消除健全性前提。**
 - 取消 `next/04 §4.4` 的 L0 同作用域静态消除通道与 `§4.5` 的第 25 条 kill 点实例化溯源规则（不再要求前端追踪重绑定/覆写/`drop`/`mut` 传参/闭包调用的 kill 状态）。
 - 在同一函数内刚通过 `new arena(a) T { ... }` 得到的局部指针，访问规则与跨函数传入的指针完全一致：要么用 `get()?`/`get_opt()`/`get_mut()?`，要么在 `@safe("...")` 下直接访问（与当前 `develop` 探针 `n12` 实测行为一致）。
-- **后端消除的健全性前提（A-M3，写入 `next/04 §9.2` 取代原静态消除通道）**：校验指令合并/外提与嵌套 `KR` / `active_reads` 进出消除属于实现期优化（L2 目标），但**只允许发生在同时满足以下三条条件的连续区间内**，任一条不满足必须保守保留校验、`KR` 与侧表登记：
-  1. 区间内**没有任何用户调用**（含函数、方法、闭包、`dyn`、析构钩子），只放行白名单中确定不可能销毁任何 `BumpArena` 的纯内建操作（算术、比较、`len`、切片索引/边界计算等）；
-  2. 区间内**没有 `.await` 挂起点**；
-  3. 区间内**对任何类型可能含 `BumpArena` 的位置（含未具化泛型形参、外部不透明类型或含它们的复合值），没有 `drop`、赋值/重绑定、`own` 移交或 `mut` 借出**。
+- **后端消除的分层健全性前提（A-M3、D-M1，写入 `next/04 §9.2` 取代原静态消除通道）**：后端优化必须严格区分以下**两类消除**，任一前提不满足必须保守保留运行期检查或登记：
+  - **第一类：冗余 `(idx, gen)` 校验与嵌套 `KR` 增减的消除**——只允许发生在同时满足以下三条无销毁条件的连续区间内：
+    1. 区间内**没有任何用户调用**（含函数、方法、闭包、`dyn`、析构钩子），只放行白名单中确定不可能销毁任何 `BumpArena` 的纯内建操作（算术、比较、`len`、切片索引/边界计算等）；
+    2. 区间内**没有 `.await` 挂起点**；
+    3. 区间内**对任何类型可能含 `BumpArena` 的位置（含未具化泛型形参、外部不透明类型或含它们的复合值），没有 `drop`、赋值/重绑定、`own` 移交或 `mut` 借出**。
+  - **第二类：`active_muts`、`active_reads`、`active_slice_reads` 借用登记项的消除（D-M1，对照 `next/03 §8.6` L584 `E-2`）**——三条无销毁前提防不住别名写（见 `review/cx03_elide_borrow_entry_alias_write.jn`），借用登记项可以省略**当且仅当同时满足上述第 1～3 条且满足第 4 条**：
+    4. 区间内**不含任何可能与该登记对象（或切片区间）别名的 arena 写检查点**（包括 `set()`、`*x = v`、字段/下标单次写入临时左值及新的 `mut` 借用入口）——即要么区间内没有任何 arena 写入，要么编译器能静态证明每处写入的目标与登记对象必不别名（参照 `next/03` L584 `E-2`：“借用可以不登记 KB，当且仅当其区间内不运行用户代码，且不含任何类型可能等于 O 的类型的 `gc` 对象上的写检查点”）。
 
 **R3　双轨访问与 `@safe("理由")` 门控 `E0329`。**
 - **默认轨（无 `@safe`）**：对任意无品牌 `arena` 胖指针执行以下 6 类直接访问时，一律报编译错误 **`E0329_ARENA_ACCESS_UNPROVEN`**，fix_recipe 同时给出两种路径：① 改写为显式 `get()?` / `get_opt()` / `get_mut()?`；② 在已确认域存活且非空时，在函数或语句上添加 `@safe("理由")` 启用运行期校验直访：
@@ -141,14 +158,33 @@
   - **运行期语义（L0 兜底绝不关闭）**：
     - 放行上述 6 类直接访问，**每处访问均先按 `next/04 §4.1` 校验 `x.idx != u32::MAX && entry.owner_domain == current_domain && entry.gen == x.gen`**；
     - 校验失败触发可恢复级运行期故障 **`ARENA_STALE_ACCESS`**（纳入 `FaultCode.ArenaStaleAccess`；MVP 无隔离单元，按 `core/04 §7.4` L471 终止进程；诊断事件携带逻辑点位、`(idx, gen)` 与所处 `@safe` 申明的位置和理由；若为 `null` 则注记 `idx = null`）；
-    - **只读访问、只读借用与只读方法调用（A-M1，待裁定 §9 Q8，推荐 (a) 只读借用入侧表）**：
+    - **只读访问、只读借用与只读方法调用（A-M1、D-B1、D.4、D-m1、D-m2，待裁定 §9 Q8 / Q12 / Q13）**：
       - **侧表结构扩展（`next/04 §3.1` 首块头部 `JnArenaHeader`）**：在现有活跃 `mut` 集合 `active_muts` 旁增设非原子 **`active_reads`** 活跃只读借用侧表（按根对象首地址 `void* obj` 登记，默认头内联小栈如 16 槽、深递归溢出扩容，超过阈值如 32 项切小哈希表防止边读边写线性退化），并附极小的活跃切片区间表 `active_slice_reads`（记录 `(ptr, byte_len)`，无活跃切片视图借用时 `slice_read_count == 0` 零开销），仍保持对象本体零对象头与 bump 分配；
-      - **四类只读借用入口（零拷贝原地借用，与 `heap`/`handle`/`gc` 心智一致）**：① 只读 `self` 方法调用 `p.m(...)` / `(*p).m(...)`（`@safe` 下允许点号穿透，无 `@safe` 均报 `E0329`，与 `review/v05`/`v06` 实测一致）；② 只读形参实参 `foo(*p)`；③ 显式局部只读借用绑定 `val r = p.get()?`（与 `val g = p.get_mut()?` 完全对称，离开作用域自动退表；若直接流入 `return p.get()?` 等值位则拷贝 `TrivialCopy` 后立即退表）；④ 视图借用 `*s` / `for x in s` / `s.get()?`（`arena str` / `arena []T`，登记切片区间并持 `KR`，派生视图逃出函数报 `E0328`）。进入序列：校验 `(owner_domain, gen)` 与非空 → 查 `borrow < u32::MAX` → **仅查 `active_muts`**（读-读不冲突，无需扫 `active_reads`；`mut_count == 0` 为 1 条快路径比较，命中报 `RUNTIME_BORROW_VIOLATION`）→ 将 `p.obj` 压入 `active_reads`（或切片区间入 `active_slice_reads`）并 `KR++` → 直接传 8B 指针；退出严格逆序（同步调用 99% LIFO 栈顶 $O(1)$ 弹出，跨 `.await` 乱序按值摘除，再 `KR--`，归零且 `pending == 1` 时延迟释放旧块）。由此同时关闭 `cx01` 销毁宿主 UAF（§4.1 T12）与回调写同对象破坏 `T?`/`enum` 窄化漏洞（§4.1 T12b），且支持同域“读着节点 A、同时改写无关节点 B”，并允许进入只读借用后的 `self.opt` / `param.opt` / `r.opt` 照常可空窄化；
-      - **单字段读取 `p.f`**：不入 `active_reads`、不持 `KR`；校验 `(owner_domain, gen)` 后，若 `mut_count > 0` 查 `p.obj ∉ active_muts`（命中报 `RUNTIME_BORROW_VIOLATION`），直接按偏移加载单个字段；
-      - **一般右值拷贝位置**：`val v: T = *p`、`return *p`、字段初值与 `p.get_opt()` 严格对齐 `core/02 §2.3.1` 第 4 条（与 `heap`/`borrow` 一致）——校验并过 `mut_count` 读检查后按位复制得独立 `TrivialCopy` 值 `T`，不持借用；
-      - **统一 `E0216` / `E0329` 边界**：普通值/实参位置（如 `take(p)` 传 `: T`、`take(p.text)` 传 `: str`）仍须显式写 `*p` / `p.get()?`，否则报 `E0216`；方法接收者位置优先匹配胖指针闭集内建方法，其余目标类型 `T` 的方法在 `@safe` 下直接穿透、无 `@safe` 报 `E0329`（同步修订 `next/04 §4.2` L351 与 `core/02 §2.3`）；
-      - *备选*：按位副本调用（不持 `KR`、无 `active_reads`）与域级读写锁详见 §9 Q8；
-    - **可写访问（与 `active_reads` 协同实现逐对象读写互斥）**：写字段、写元素、`*p = v`、`mut self` 方法、`mut` 实参、`mut` 捕获沿用 `next/04 §4.2` 6 类封闭写独占协议（写权限由 `arena(mut)` 类型承载，不按绑定 `val`/`var` 区分；单对象/单元素 1～4 类入 `active_muts` 并持 `KR`），并将进入检查与第 6 类单次写检查点快路径统一扩为 `mut_count == 0 && read_count == 0 && slice_read_count == 0`——非零时同时检查目标地址不在 `active_muts`、`active_reads` 及不落入 `active_slice_reads` 区间，命中即先于写入报 `RUNTIME_BORROW_VIOLATION`；同时在第 1 步修复 `D246`（可变性检查在 arena 切片下标路径中间段推不出类型而误报 `E0106`，见 `p03`、`review/v02`～`v03c`）；
+      - **四类只读借用入口（零拷贝原地借用，与 `heap`/`handle`/`gc` 心智一致，部分推翻 P-07 §3.3.1）**：
+        1. 只读 `self` 方法调用 `p.m(...)` / `(*p).m(...)`（`@safe` 下允许非同名方法点号穿透，无 `@safe` 均报 `E0329`，与 `review/v05`/`v06` 实测一致）；
+        2. 只读形参实参 `foo(*p)`；
+        3. 显式局部只读借用绑定 **`val r = p.get()?`**（与 `val g = p.get_mut()?` 完全对称，列入 `core/02 §2.3.1` 第 4 条与 `§4.1` 借用绑定受控入口列表；`arena.jni` 签名保持 `T ! ArenaError` 或改 `borrow T` 见 §9 Q12）；
+        4. 视图借用 `*s` / `for x in s` / `s.get()?`（`arena str` / `arena []T`，登记切片区间并持 `KR`，派生视图逃出函数报 `E0328`）。
+        进入序列：校验 `(owner_domain, gen)` 与非空 → 查 `borrow < u32::MAX` → **仅查 `active_muts`**（读-读不冲突，无需扫 `active_reads`；`mut_count == 0` 为 1 条快路径整数比较；冲突处置按 D.5 分流：默认轨 `get()` 返回 `ArenaError.Borrowed`，`@safe` 直访触发 `RUNTIME_BORROW_VIOLATION`）→ 将 `p.obj` 压入 `active_reads`（或切片区间入 `active_slice_reads`）并 `KR++` → 直接传 8B 指针；退出严格逆序（同步调用 99% LIFO 栈顶 $O(1)$ 弹出，跨 `.await` 乱序按值摘除，再 `KR--`，归零且 `pending == 1` 时延迟释放旧块）。由此同时关闭 `cx01`（§4.1 T12）与“仅持 `KR` 不拦写”时的 `T12b` 窄化篡改风险，支持同域“读着节点 A、同时改写无关节点 B”，且进入只读借用后的 `self.opt` / `param.opt` / `r.opt` 照常可空窄化；
+      - **`p.get()?` 绑定与复制的精确边界（D-B1 / D.4 第 4 点）**：
+        - **借用位置**：直接绑定为局部只读借用绑定 `val r = p.get()?`（含块内绑定 `val r: T = p.get()?`），其存活期内持续登记 `active_reads` 与 `KR`，作用域出口按 LIFO 自动退表；同理 `val g = p.get_mut()?` 登记 `active_muts` 与 `KR`；
+        - **复制位置**：`return p.get()?`、一般右值解引用 `val v: T = *p` / `return *p`、结构体/数组/元组字段初值 `S { f: p.get()? }` 等不形成借用绑定的值槽位，严格对齐 `core/02 §2.3.1` 第 4 条（全语言统一）——经校验与借用冲突检查后，按位复制 `TrivialCopy` 值 `T` 并立即结束临时借用，不留存 `active_reads` 登记；
+        - **`p.get_opt()` 遇冲突的处置（待裁定 §9 Q11）**：`get_opt()` 无错误通道，推荐返回 `null`（零故障，代价是冲突与失效均表现为 `null`；备选为单对象纯按位复制不查冲突，详见 §9 Q11）；
+      - **单字段读取 `p.f`（D-m2）**：不入 `active_reads`、不持 `KR`、**不查 `active_muts`**（沿用现行 `next/04` L358/L362，只给写入设检查点；单字段读不破坏第 ③ 类窄化，不额外引入故障）；校验 `(owner_domain, gen)` 后直接按偏移加载单个字段；
+      - **统一 `E0216` / `E0329` 与接收者同名解析规则（A-M1、D-m1，待裁定 §9 Q13）**：
+        - 普通值/实参位置（如 `take(p)` 传 `: T`、`take(p.text)` 传 `: str`）仍须显式写 `*p` / `p.get()?`，否则报 `E0216`；
+        - 方法接收者位置**优先解析胖指针闭集内建方法**（`get`/`get_opt`/`get_mut`/`set`/`eq`/`len`/`at`/`clone`）；当 `T` 自身也定义了同名方法（如实现 `Eq`/`Clone` 或自定义 `fn get(self)`）时，**`p.m(...)` 解析到胖指针内建方法，与 `(*p).m(...)` 不等价**（例如 `p.eq(q)` 比较胖指针身份、`(*p).eq(*q)` 比较目标内容）——调用 `T` 的同名方法**必须显式写 `(*p).m(...)`**（`@safe` 覆盖下，否则报 `E0329`）；仅在**无同名冲突**的普通方法上，`@safe` 下的 `p.m(...)` 与 `(*p).m(...)` 等价穿透（同名遮蔽是否发警告见 §9 Q13；同步修订 `next/04 §4.2` L351 与 `core/02 §2.3`）；
+      - *备选*：沿用现行 `P-07 §3.3.1` 按位复制与域级读写锁详见 §9 Q8；
+    - **借用冲突的统一分流（用户 2026-11-24 裁定 D.5，同步更新默认轨与 `@safe` 直访）**：
+      - **默认轨（有错误通道的入口）→ 返回 `ArenaError.Borrowed`（不触发故障）**：
+        - `p.get()` / `s.get()`：目标对象或切片区间命中 `active_muts` 时，返回 `Err(ArenaError.Borrowed)`；
+        - `p.get_mut()` / `s.get_mut()`：目标对象（或整段切片区间）命中 `active_muts`、`active_reads` 或 `active_slice_reads` 时，返回 `Err(ArenaError.Borrowed)`；
+        - `p.set(v)`：目标对象命中 `active_muts`、`active_reads` 或 `active_slice_reads` 时，先于写入返回 `Err(ArenaError.Borrowed)`（例如 `review/cx02_get_borrow_default_track.jn` 落地后 `p.set(next)?` 返回 `ArenaError.Borrowed` 而非故障）；
+        - 经 `get()` / `get_mut()` 产出的局部借用绑定在进入检查失败时即返回 `ArenaError.Borrowed`；
+        - **明示覆盖现行写写冲突规则（验收线理解，见交接单 D.5）**：本裁定按字面一并覆盖默认轨中现行的写写冲突——即经 `p.get_mut()` 进入、经 `p.set(v)` 写入时撞上已有活跃 `mut` 登记的情形；现行 `next/04` L356、L358、L359 对这些情况原报 `RUNTIME_BORROW_VIOLATION`，`v3` 统一改为返回 `ArenaError.Borrowed`（列进 §6 触点）；
+      - **无错误通道的 `@safe` 直访（及无错误通道的切片下标直接赋值）→ 触发可恢复级故障 `RUNTIME_BORROW_VIOLATION`（MVP 下终止进程）**：
+        - 覆盖字段写（`p.f = v`、`s[i].f = v`）、整值覆写（`*p = v`、`s[i] = v`、`m[i] = v`）、`mut self` 方法调用、`mut` 实参、`mut` 捕获、以及只读方法调用 `p.m()`、只读实参 `foo(*p)`、`*s` / `for x in s`；
+        - **可写访问进入与单次写检查点**：6 类封闭写独占入口（写权限由 `arena(mut)` 类型承载，不按 `val`/`var` 区分；单对象/单元素 1～4 类入 `active_muts` 并持 `KR`）与第 6 类单次写检查点的快路径统一为 `mut_count == 0 && read_count == 0 && slice_read_count == 0`——非零时同时检查目标地址不在 `active_muts`、`active_reads` 及不落入 `active_slice_reads` 区间，命中则按上述入口归属返回 `ArenaError.Borrowed`（默认轨）或先于写入触发 `RUNTIME_BORROW_VIOLATION`（`@safe` 直访）；同时在第 1 步修复 `D246`（可变性检查在 arena 切片下标路径中间段推不出类型而误报 `E0106`，见 `p03`、`review/v02`～`v03c`）；
     - 整段可写切片 `arena(mut) []T` 经 `*s` 或 `for` 借出只读视图时，按 `next/04 §6.6` 产生 `W0306`，同一覆盖范围的 `@safe` 可同时满足 `E0329` 放行与 `W0306` 消警。
   - **永不豁免的编译期错误（`@safe` 绝对边界）**：
     - `E0216`（普通值/实参位置的隐式脱壳：即使在 `@safe` 下，把 `arena T` / `arena str` / `arena []T` 传给 `: T` / `: str` / `: []T` 仍须显式写 `*p`，探针 `n10`）；
@@ -184,8 +220,8 @@
 - **恢复运行期故障与内建枚举**：
   - `next/08 §4`：`ARENA_STALE_ACCESS` 由 `退役` 恢复为 **`可恢复` / `vnext`**（定义处 `next/04 §4.1`；触发：`@safe` 直接访问空或已销毁/归属域不匹配的 `arena` 胖指针；MVP 按 `core/04 §7.4` 终止进程）；
   - `library/builtin/marker.jni`：`FaultCode` 新增变体 `ArenaStaleAccess`（总计 16 项），`core/04 §7.5` 同步更新；
-  - `library/builtin/domains.jni`：`ArenaError` 移除 `BrandMismatch` 变体；
-  - `library/builtin/arena.jni`：清理文档表中所有品牌形态（`BumpArena<'a>`、`arena('a) T`、`narrow_to` 等）说明。
+  - `library/builtin/domains.jni`：`ArenaError` 移除 `BrandMismatch` 变体，新增 **`Borrowed`** 变体（对照 `HandleError.Borrowed`，最终为 `Invalid`、`Borrowed` 两项，落实 D.5 默认轨借用冲突返回错误）；
+  - `library/builtin/arena.jni`：清理文档表中所有品牌形态（`BumpArena<'a>`、`arena('a) T`、`narrow_to` 等）说明，同步更新 `get()` / `get_mut()` / `set()` 说明（含 `ArenaError.Borrowed` 与局部只读借用绑定语义，按 Q8 / Q12 拍板结果定稿）。
 
 **R6　`new arena(a) ...` 声明处类型可见性（`next/00 §2.1`）。**
 - 取消品牌化结果后，所有 `new arena(a) T { ... }` 的结果类型恒为 `arena(mut) T`（可由 `new arena(a) T` 本身在声明行直接看出），统一满足 `next/00 §2.1` 规则一第 5 条（L203）免标注条件，删除“品牌化结果必须标注”的特例。
@@ -283,8 +319,8 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **T9** | `@safe` 下派生视图逃逸：`return *p.text` | 视图悬垂 | **成立（安全）**：`@safe` 不豁免 `E0328`，编译期拒绝（探针 `n07`） |
 | **T10** | `@safe` 下局部域逃逸：`var a = BumpArena.new(64); return new arena(a) Node { ... }` | 必败指针逃逸 | **成立（安全）**：`@safe` 不豁免 `E0322`（R4 局部域产物溯源），编译期拒绝（探针 `n05`） |
 | **T11** | 语句级 `@safe` 包裹含闭包语句：`@safe("...") val c = fn[copy p]() { return p.kind }` | 误扩大审计范围 | **成立（安全）**：沿用 `P-07 §3.4.3`，语句级 `@safe` 排除内部 `ClosureExpr.body`，闭包体内 `p.kind` 仍报 `E0329`（探针 `n02`） |
-| **T12** | **A-M1 评审反例 `review/cx01_ro_method_kill.jn`（纸面反例）**：`@safe` 函数中 `val p = d.root; return p.peek(fn[mut d]() { d = make_doc() })`，`peek(self, f)` 先调 `f()` 再读 `(*self.text).len()` | 若 `self` 直指块内存且不持 `KR`：`f()` 释放旧块后读 `self.text` 胖指针本身即为 🔴 UAF | **成立（安全）**：按 R3 推荐方案 (a)，`p.peek(...)` 进入前先校验 `p` 并过 `active_muts` 检查，将 `p.obj` 压入 `active_reads` 且 `KR++`，传 8B 指针作 `self`；`f()` 重建 `d` 使旧域 `gen++`、标 `pending = 1`（因 `KR > 0` 旧块延迟至 `peek` 返回后再释放）；随后 `peek` 读取 `self.text` 内存完好无 UAF，对 `*self.text` 执行 `(owner_domain, gen)` 校验时检出旧 `gen` 失配，确定性触发 `ARENA_STALE_ACCESS`（退栈时 LIFO 摘除 `active_reads` 并 `KR--` 归零释放旧块）；若改选备选 (b) 按位副本调用同样无 UAF |
-| **T12b** | **纸面反例（只读方法内回调经别名写同对象破坏 `T?` / `enum` 窄化）**：`struct Leaf { opt: i64? }`，`ro.check(fn[mut d]() { d.root.opt = null })`，`check(self, f)` 内 `if self.opt != null { f(); return self.opt }` | 若仅沿用 `next/04` L382“持 `KR` 延迟释放但不拦截同对象写入”：`f()` 可在 `self.opt` 窄化区间内把同对象改写为 `null`（或换 `enum` 变体），🔴 破坏窄化与只读借用不变式 | **成立（安全）**：按 R3 推荐方案 (a)，进入 `ro.check(...)` 时 `ro.obj` 已登记入 `active_reads`；`f()` 试图执行 `d.root.opt = null` 时，写检查点查得 `read_count > 0` 且 `d.root.obj ∈ active_reads`，在覆盖内存前确定性触发 `RUNTIME_BORROW_VIOLATION`；与此同时，若 `f()` 改写的是同域**另一个**无关节点 `other.opt = null`（`other.obj ∉ active_reads`），则合法放行不误杀 |
+| **T12** | **A-M1 评审反例 `review/cx01_ro_method_kill.jn`（纸面反例）**：`@safe` 函数中 `val p = d.root; return p.peek(fn[mut d]() { d = make_doc() })`，`peek(self, f)` 先调 `f()` 再读 `(*self.text).len()` | 若 `self` 直指块内存且不持 `KR`：`f()` 释放旧块后读 `self.text` 胖指针本身即为 🔴 UAF | **成立（安全）**：按 R3 推荐方案 (a)，`p.peek(...)` 进入前先校验 `p` 并过 `active_muts` 检查，将 `p.obj` 压入 `active_reads` 且 `KR++`，传 8B 指针作 `self`；`f()` 重建 `d` 使旧域 `gen++`、标 `pending = 1`（因 `KR > 0` 旧块延迟至 `peek` 返回后再释放）；随后 `peek` 读取 `self.text` 内存完好无 UAF，对 `*self.text` 执行 `(owner_domain, gen)` 校验时检出旧 `gen` 失配——在 `@safe` 直访下确定性触发 `ARENA_STALE_ACCESS`，若改为默认轨 `self.text.get()?` 则返回 `ArenaError.Invalid`（退栈时 LIFO 摘除 `active_reads` 并 `KR--` 归零释放旧块）；若改选备选 (b)（现行 `P-07 §3.3.1` 按位复制）同样无 UAF |
+| **T12b** | **纸面反例（只读方法内回调经别名写同对象破坏 `T?` / `enum` 窄化）**：`struct Leaf { opt: i64? }`，`ro.check(fn[mut d]() { d.root.opt = null })`，`check(self, f)` 内 `if self.opt != null { f(); return self.opt }` | **反驳对象澄清（D-B1）**：本反例反驳的是“**`self` 直指块内存、仅持 `KR` 延迟释放而不拦截同对象写入**”这一假想方案，**不是现行规则**（现行 `P-07 §3.3.1` / `next/04` L351 采用按位复制，本身已关闭此缺口；不选按位复制的理由见 §1.4 裁定三——跨存储域心智统一） | **成立（安全）**：按 R3 推荐方案 (a)，进入 `ro.check(...)` 时 `ro.obj` 已登记入 `active_reads`；`f()` 试图修改同对象时，写检查点查得 `read_count > 0` 且 `d.root.obj ∈ active_reads`——若 `f()` 走 `@safe` 直访（`d.root.opt = null`）则在覆盖前触发 `RUNTIME_BORROW_VIOLATION`，若 `f()` 走默认轨（`d.root.set(...)?` 或 `d.root.get_mut()?`）则按 D.5 返回 `ArenaError.Borrowed`；与此同时，若 `f()` 改写同域**另一个**无关节点 `other.opt = null`（`other.obj ∉ active_reads`），则合法放行不误杀 |
 
 ### 4.2 四张正交微矩阵（无品牌形态全检，防边界盲区）
 
@@ -294,16 +330,16 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 
 | 形态 | 只读形参 `x: T` | `mut` 形参 `mut x: T` | `own` 形参 `own x: T` | 方法接收者穿透与脱壳（A-M1 统一口径） | `jrt` 检出 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `arena T` / `arena(mut) T` | 按位复制传入（`TrivialCopy`）；写权限由 `arena(mut)` 类型携带，不要求绑定为 `var`/`mut` | 允许（**改写调用方的胖指针槽位**，不修改目标对象；A-m2） | 允许（`W0203` 多余 `own`，`TrivialCopy` 按位复制） | 普通值/实参位不自动脱壳（`E0216`；显式传 `foo(*p)` 入 `active_reads` + `KR` 零拷贝原地借用，一般右值拷贝位 `val v = *p` 按位复制）。方法接收者位优先解析胖指针闭集内建方法（`get`/`get_opt`/`get_mut`/`set`/`eq`/`clone`，无需 `@safe`）；目标类型 `T` 的方法在 `@safe` 下允许穿透 `p.m(...)`（等价于 `(*p).m(...)`，只读 `self` 入 `active_reads` + `KR` 零拷贝原地借用、`mut self` 入 `active_muts` + `KR`，`arena T` 调 `mut self` 报 `E0324`），无 `@safe` 均报 `E0329` | `gen` / `owner_domain` 失配报 `ARENA_STALE_ACCESS`；同对象读写/写写冲突报 `RUNTIME_BORROW_VIOLATION` |
-| `arena str` | 按位复制 24B 胖指针 | 同上（改写调用方槽位） | 同上（`W0203`） | 普通值/实参位不自动脱壳（`E0216`）；内建 `len()`/`eq()`/`get()`/`get_opt()` 直接可用，转 `str` 须 `get()?` 或 `@safe` 下 `*s`（持 `KR`） | 失配报 `ArenaError.Invalid` / `ARENA_STALE_ACCESS`；`KR` 溢出报 `BORROW_COUNT_OVERFLOW` |
-| `arena []T` / `arena(mut) []T` | 按位复制 24B 胖指针 | 同上（改写调用方槽位）；注意整段解引用视图 `*s` / `get_mut()?` 禁以 `mut` 交出（`E0325`） | 同上（`W0203`） | 普通值/实参位不自动脱壳（`E0216`）；内建 `len()`/`at(i)`/`eq()`/`get()`/`get_opt()`/`get_mut()` 直接可用，下标 `s[i]` 与 `*s` 须 `@safe`（否则 `E0329`） | `at(i)` / `s[i]` 越界报 `INDEX_OUT_OF_BOUNDS`；失效报 `ARENA_STALE_ACCESS`；活跃写冲突报 `RUNTIME_BORROW_VIOLATION` |
+| `arena T` / `arena(mut) T` | 按位复制传入（`TrivialCopy`）；写权限由 `arena(mut)` 类型携带，不要求绑定为 `var`/`mut` | 允许（**改写调用方的胖指针槽位**，不修改目标对象；A-m2） | 允许（`W0203` 多余 `own`，`TrivialCopy` 按位复制） | 普通值/实参位不自动脱壳（`E0216`；显式传 `foo(*p)` 入 `active_reads` + `KR` 零拷贝原地借用，一般右值拷贝位 `val v = *p` 按位复制）。方法接收者位**优先解析胖指针闭集内建方法**（`get`/`get_opt`/`get_mut`/`set`/`eq`/`clone`，无需 `@safe`；与 `T` 同名时 `p.m()` 固定解析到内建方法，调用 `T` 的同名方法须写 `(*p).m()`，D-m1）；目标类型 `T` 的非同名方法在 `@safe` 下允许穿透 `p.m(...)`（等价于 `(*p).m(...)`，只读 `self` 入 `active_reads` + `KR` 零拷贝原地借用、`mut self` 入 `active_muts` + `KR`，`arena T` 调 `mut self` 报 `E0324`），无 `@safe` 均报 `E0329` | 失效：默认轨返 `ArenaError.Invalid`、`@safe` 报 `ARENA_STALE_ACCESS`；借用冲突：默认轨（`get`/`get_mut`/`set`）返 `ArenaError.Borrowed`、`@safe` 直访报 `RUNTIME_BORROW_VIOLATION` |
+| `arena str` | 按位复制 24B 胖指针 | 同上（改写调用方槽位） | 同上（`W0203`） | 普通值/实参位不自动脱壳（`E0216`）；内建 `len()`/`eq()`/`get()`/`get_opt()` 直接可用，转 `str` 须 `get()?` 或 `@safe` 下 `*s`（入 `active_slice_reads` + 持 `KR`） | 失效返 `ArenaError.Invalid` / 报 `ARENA_STALE_ACCESS`；`KR` 溢出报 `BORROW_COUNT_OVERFLOW` |
+| `arena []T` / `arena(mut) []T` | 按位复制 24B 胖指针 | 同上（改写调用方槽位）；注意整段解引用视图 `*s` / `get_mut()?` 禁以 `mut` 交出（`E0325`） | 同上（`W0203`） | 普通值/实参位不自动脱壳（`E0216`）；内建 `len()`/`at(i)`/`eq()`/`get()`/`get_opt()`/`get_mut()` 直接可用，下标 `s[i]` 与 `*s` 须 `@safe`（否则 `E0329`） | `at(i)` / `s[i]` 越界报 `INDEX_OUT_OF_BOUNDS`；失效返 `Invalid` / 报 `ARENA_STALE_ACCESS`；冲突：默认轨返 `ArenaError.Borrowed`、`@safe` 与下标直写报 `RUNTIME_BORROW_VIOLATION` |
 
 #### 矩阵 2：`arena` × 可空提升、`!` / `?` / `catch`、`dyn` 擦除、泛型与特化 `impl`
 
 | 维度 | 规则 | `jrt` 检出 |
 | :--- | :--- | :--- |
 | 可空提升 `T → T?` | `arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T` 均内建 `null`（`idx = u32::MAX`），禁止再套外层 `?`（`E0331`）；禁止内层 `T?`（`E0304`/`E0305`） | `null` 解引用与失效不可区分（C15）：`get()` 返回 `Invalid`，`@safe` 直访报 `ARENA_STALE_ACCESS` |
-| 错误传播 `!` / `?` / `catch` | `get()` / `get_mut()` / `set()` 返回 `... ! ArenaError`（`Invalid`），常规 `?` / `catch` 传播；`ArenaError` 满足 `TrivialCopy ∧ Send`；`arena T` 本身 16B 且 `!Send`，禁作错误载荷（`E0217`）；`@safe` 直访不经错误通道，失配走可恢复故障（MVP 下终止进程） | `ArenaError.Invalid` 走结果通道；`ARENA_STALE_ACCESS` 走可恢复故障展开（MVP 终止进程；vNext 隔离拆除按 LIFO，拆除中再故障升格 `FAULT_DURING_TEARDOWN`） |
+| 错误传播 `!` / `?` / `catch` | `get()` / `get_mut()` / `set()` 返回 `... ! ArenaError`（`Invalid` / `Borrowed`，D.5 裁定默认轨失效与借用冲突均走错误通道），常规 `?` / `catch` 传播；`ArenaError` 满足 `TrivialCopy ∧ Send`；`arena T` 本身 16B 且 `!Send`，禁作错误载荷（`E0217`）；`@safe` 直访不经错误通道，失效走 `ARENA_STALE_ACCESS`、借用冲突走 `RUNTIME_BORROW_VIOLATION`（MVP 下均终止进程） | `ArenaError.Invalid` / `ArenaError.Borrowed` 走结果通道；`ARENA_STALE_ACCESS` / `RUNTIME_BORROW_VIOLATION` 走可恢复故障展开（MVP 终止进程；vNext 隔离拆除按 LIFO，拆除中再故障升格 `FAULT_DURING_TEARDOWN`） |
 | `dyn` 擦除 | 无品牌 `arena` 指针或含 `arena` 字段的结构体**完全允许**擦除为栈 `dyn` / `heap dyn` / `gc dyn`（以及进 `heap fn` / `gc fn` / `Fiber`），不设任何品牌擦除禁令 | vtable 内的方法照常携带运行期校验，域销毁后调用触发 `Invalid` 或 `ARENA_STALE_ACCESS` |
 | 泛型约束与特化 `impl` | 泛型形参进 `arena T` 须 `Boxable + ArenaStorable`，进 `arena []T` 须 `ArenaStorable`（`E0515`，P-33 §9 不变）；引用构造器自身不得作 `impl` 目标（`E0516`）；`struct AstNode` 无品牌形参，P-24 不相交特化与 `typeid` 零额外规则；`Hash`/`Ord` 禁止（`E0515`，见 §9 Q9） | 字典模式与单态化行为一致，无品牌实例膨胀问题 |
 
@@ -312,7 +348,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | 维度 | 规则 | `jrt` 检出 |
 | :--- | :--- | :--- |
 | 模式借用绑定 | `arena` 胖指针自身为 `TrivialCopy`，`match` / `if is` / `for`（在 `Vec<arena T>` 上）按位复制不锁宿主；在 `@safe` 下对 `arena []T` 执行 `for x in s` 持 `KR` 并按元素按位复制（`ArenaStorable ⟹ TrivialCopy`） | `for` 期间 `KR > 0`，若域析构则触发第 45 条延迟释放，循环结束释放 `KR` 后再回收块 |
-| 窄化锁 | `p != null` 仅是普通 C15 布尔判等（不改静态类型、不加窄化锁）；经 `arena` 胖指针字段路径（`p.opt`）与切片下标路径（`s[i].opt`）**永不开放可空窄化**（使用处按 `T?` 报 `E0345`，A-m5）；已登记入 `active_reads` 或 `active_muts` 侧表的单对象借用路径（`val r = p.get()?`、`val g = p.get_mut()?`、方法内 `self.opt`、形参 `param.opt`）照常窄化 | 若窄化期内别处试图写同对象，写检查点查得命中 `active_reads` / `active_muts` 先于写入报 `RUNTIME_BORROW_VIOLATION` |
+| 窄化锁 | `p != null` 仅是普通 C15 布尔判等（不改静态类型、不加窄化锁）；经 `arena` 胖指针字段路径（`p.opt`）与切片下标路径（`s[i].opt`）**永不开放可空窄化**（使用处按 `T?` 报 `E0345`，A-m5）；已登记入 `active_reads` 或 `active_muts` 侧表的单对象借用路径（`val r = p.get()?`、`val g = p.get_mut()?`、方法内 `self.opt`、形参 `param.opt`）照常窄化 | 若窄化期内别处试图写同对象，写检查点查得命中 `active_reads` / `active_muts` 先于写入拦下：默认轨（`set`/`get_mut`）返 `ArenaError.Borrowed`，`@safe` 直访报 `RUNTIME_BORROW_VIOLATION` |
 | 块出口 `Locals(B)` | `arena` 胖指针本身非视图（`¬IsView`），可自由离开块与函数（除 R4 局部 `BumpArena` 必死报 `E0322`）；由 `get()` / `get_mut()` / `@safe *s` 派生的 `str`/`[]T` 视图及局部绑定来源为局部令牌 `{b}`，离开当前函数报 `E0328`，同函数内局部所有者 `drop`/重绑报 `E0202`（R4），块出口与作用域析构按 LIFO 释放 `KR` 与活跃借用登记项 | 退出严格逆序：先从 `active_reads` / `active_slice_reads` / `active_muts` 摘除对应项，再 `borrow--`，归零且 `pending == 1` 时释放块 |
 
 #### 矩阵 4：跨模块同名异源、类型别名展开、包内外可见性
@@ -339,7 +375,9 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **P6** | `p06_dyn_closure_typeid`（两域节点同 `Vec`、`dyn` 擦除、`fn[copy p1]` 闭包、`typeid<Doc>()`） | `W0204,E0329,E0340,W0307` / 不可执行 | 零诊断（`@safe` 放行 `Wrap.k` 内 `E0329`，`typeid<Doc>()` 合法）/ 返回非零指纹，销毁其中一域后经 `dyn`/闭包访问该域触发 `ARENA_STALE_ACCESS` |
 | **P7** | `p07_get_opt_null_check`（`get_opt()` 判空与失效兜底） | 零诊断 / 不可执行 | 零诊断 / 有效返回 `kind`，`null` 或域销毁后返回 `0` |
 | **P8** | 语句级/函数级 `@safe` 同时放行 `E0329` 并消除 `W0306`（如 `(*p.children).len()`） | —（实施单补测） | 零诊断（不报 `W0307`）/ 正常返回长度 |
-| **P9** | `review/v05_ro_method_direct`、`v06_ro_method_deref`（`@safe` 下 `p.k()` 与 `(*p).k()`） | `E0329,W0307` / 不可执行 | 零诊断（R3 方案 (a) 入 `active_reads` + `KR` 零拷贝原地借用）/ 正常返回精确值；配合 `review/cx01` 销毁旧域触发 `ARENA_STALE_ACCESS`（延迟释放无 UAF）；配合 T12b 回调写同对象报 `RUNTIME_BORROW_VIOLATION`，写同域不同节点合法放行 |
+| **P9** | `review/v05_ro_method_direct`、`v06_ro_method_deref`（`@safe` 下非同名方法 `p.k()` 与 `(*p).k()`） | `E0329,W0307` / 不可执行 | 零诊断（R3 方案 (a) 入 `active_reads` + `KR` 零拷贝原地借用）/ 正常返回精确值；配合 `review/cx01` 销毁旧域触发 `ARENA_STALE_ACCESS`（延迟释放无 UAF）；配合 T12b 回调写同对象在 `@safe` 下报 `RUNTIME_BORROW_VIOLATION`、在默认轨 `set`/`get_mut` 下返 `ArenaError.Borrowed`，写同域不同节点合法放行 |
+| **P10** | `review/cx02_get_borrow_default_track` 与默认轨写写/读写冲突（`val prev = p.get()?; p.set(next)?`、`val g = p.get_mut()?; p.get_mut()?`、`val g = p.get_mut()?; p.set(v)?`；D.5） | `cx02` 零诊断 / 不可执行 | 零诊断 / 三类默认轨冲突均不触发故障，统一返回 `Err(ArenaError.Borrowed)`（原对象内容未被覆写）；`val v: Node = return p.get()?` 等复制位置不留存借用登记 |
+| **P11** | 同名接收者解析区分（D-m1：`T` 实现 `Eq`/`Clone` 或自定义 `fn get(self)` 时，`p.eq(q)` 调内建身份判等、`(*p).eq(*q)` 与 `@safe` 下 `(*p).get()` 调 `T` 的同名方法） | —（实施单补测） | 零诊断 / 两个不同节点含相同字段值时 `p.eq(q) == false`、`(*p).eq(*q) == true`，`(*p).get()` 调用到 `T.get` |
 | **N1** | `n01_direct_without_safe`（无 `@safe` 直接读 `p.kind`） | `E0329` / — | `E0329`（提示改用 `get()?`/`get_opt()` 或加 `@safe("...")`）/ — |
 | **N2** | `n02_safe_stmt_closure_escape`（语句级 `@safe` 不进入内部闭包体） | `E0329,W0307` / — | `E0329`（闭包体内拒绝，外层语句级 `@safe` 未使用报 `W0307`）/ — |
 | **N3** | `n03_safe_empty_reason`（`@safe("")` 或 `@safe`） | `E0112,E0329` / — | `E0112`（且不放行 `E0329`）/ — |
@@ -357,8 +395,10 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **N15** | 写 `p.narrow_to(doc)` | — | `E0339`（无此方法）/ — |
 | **N16** | `review/v10_e0202_local_owner_drop`（同函数 `get()?` 视图存活时 `drop a`） | `E0202` / — | `E0202`（R4 保留局部域产物溯源）/ — |
 | **N17** | `review/v08_hash_unbranded`（`arena Node` 作 `<K: Hash>` 实参） | `E0515` / — | `E0515`（若 Q9 选 (a)）/ — |
+| **N18** | 同名遮蔽误调用（D-m1：`T` 自定义 `fn get(self, k: i64) -> i64`，`@safe` 下写 `p.get(1)` 优先解析为内建 `arena T.get()`） | —（实施单补测） | `E0345`（参数不匹配，诊断附“当前解析为 `arena` 内建方法，若需调用目标类型同名方法请写 `(*p).get(1)`”提示；若 Q13 选 (b) 同名均另报警告）/ — |
+| **N19** | `review/cx03_elide_borrow_entry_alias_write`（纸面反例，D-M1：无调用/无 `.await`/无 `BumpArena` 改动但含 `q.set(z)?`） | 零诊断 / 不可执行 | 零诊断 / 后端**不得**消除 `g` 的 `active_muts` 登记；`p == q` 时 `q.set(z)?` 返回 `Err(ArenaError.Borrowed)`（开关优化差分测试断言行为一致，绝不令窄化后的 `g.opt` 读出 `null`） |
 
-> 按 SOP §3 第 5 步，落地实施单须为关键反例（N1、N2、N5、N6、N7、N10、N11、N14、N16）补齐**类型别名展开、括号包裹与跨模块同构变体**，并在 `S2.3-2` 为 P2～P6、P9 及 T1～T7、T12、T12b 补齐 `jrt` 运行期故障与正常值断言测试（含开关优化差分测试）。
+> 按 SOP §3 第 5 步，落地实施单须为关键反例（N1、N2、N5、N6、N7、N10、N11、N14、N16、N18）补齐**类型别名展开、括号包裹与跨模块同构变体**，并在 `S2.3-2` 为 P2～P6、P9～P11、N19 及 T1～T7、T12、T12b 补齐 `jrt` 运行期故障/错误与正常值断言测试（含开关优化差分测试）。
 
 ---
 
@@ -369,10 +409,10 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **真值源 1（文法）** | [`next/00`](../next/00_syntax_and_control_flow.md) §1.3、§1.7（L154～L155）、§1.7.1（L166 外层 `?` 合法表删 `arena('a)`、L175～L176、L184）、§2.1（L203）、§5.2、§9 第 2 条、附录 A | 移除 `Brand` 词法项、`ArenaArgs`、`TypeArg` 中的 `Brand` 分支；`RefCtor` 改为 `"arena" , [ "(" , "mut" , ")" ]`；清理 §1.7 / §1.7.1 / §2.1 全部品牌条款与外层 `?` 例外；§9 第 2 条恢复无 `<'a>` 例外；运行 `grammar-sync` |
 | **真值源 2（诊断）** | [`next/08`](../next/08_diagnostics_registry.md) §2、§3、§4 | 退役 `E0303`、`E0321`、`E0330`、`E0332`、`E0333`、`E0334`、`W0204`（全名入 §3）；更新 `E0301`、`E0304`、`E0322`、`E0329`、`E0331`、`E0340`、`E0216`、`E0325`、`E0345`、`W0306`、`W0307`（A-m4 补齐 `E0301`/`E0304`/`E0322`）；§4 恢复 `ARENA_STALE_ACCESS`（可恢复 / `vnext`）；运行 `diag-sync` |
 | **真值源 3（属性）** | [`next/09`](../next/09_attributes_registry.md) §2 `@safe` 行 | 删 `W0204`，新增“放行 `E0329_ARENA_ACCESS_UNPROVEN`（运行期校验失效报可恢复故障 `ARENA_STALE_ACCESS`，MVP 下终止进程）”，改写为“除 `E0329` 外不豁免任何错误诊断”；按 §9 Q10 写明函数级 `@safe` 闭包体边界；同步 `W0307` 判定口径；运行 `attr-sync` |
-| **真值源 4（内建）** | [`library/builtin/arena.jni`](../../../../library/builtin/arena.jni)、[`domains.jni`](../../../../library/builtin/domains.jni)、[`marker.jni`](../../../../library/builtin/marker.jni) | `arena.jni` 清理全部品牌措辞，若 Q8 采推荐 (a) 同步更新 `arena T.get` / `arena(mut) T.get` 说明为入 `active_reads` 局部只读借用绑定（与 `get_mut` 对称）；`domains.jni` 删 `ArenaError.BrandMismatch`；`marker.jni` `FaultCode` 增 `ArenaStaleAccess`（15→16）；运行 `builtin-sync`（同步 `next/10`、`builtins.gen.ts`、`builtins_ast.gen.ts`） |
-| **核心与扩展规范卷** | [`next/04`](../next/04_arena.md) §0.1、§1.2、§1.3、§3.1、§4.1、§4.2（**L351、L360、L361**）、§4.3～§4.7、§5、§6.1、§6.5、§6.6、§9.2、附录 D | §0.1 新增第十三轮“废除 Arena 品牌系统与 `@safe` 运行期校验直访（P-35）”，对第四/五/六/十一/十二轮品牌与 R8 条款加 supersede 注记；§3.1 首块头部增非原子 `active_reads` 与 `active_slice_reads`（按 Q8 裁定）；§4.2 L351 按 R3 统一方法接收者穿透与侧表只读借用口径（A-M1）、L360 第 ① 类窄化禁令改码为 `E0345`（A-m5）、L361 删品牌 `Eq + Hash` 支；重写 §4.1、§4.3～§4.7、§5、§6.5、§6.6；**§9.2 改写为后端校验、`KR` 与侧表进出消除的三条健全性前提（A-M3）** |
-| | [`core/00`](../core/00_memory_model.md)、[`core/01`](../core/01_types.md)、[`core/02`](../core/02_ownership_and_borrowing.md) **§2.3**、[`core/03`](../core/03_views_and_origin.md)、[`core/04`](../core/04_errors_and_effects.md) §7.5、[`core/05`](../core/05_storage_classes.md) | 清理品牌与 `ContainsBrand` 措辞；`core/02 §2.3` 同步 `arena` 接收者穿透与普通值位 `E0216` 边界（A-M1 / A-m4）；`core/04 §7.5` 补 `ARENA_STALE_ACCESS` 与 `FaultCode.ArenaStaleAccess`（15→16） |
-| | [`next/01`](../next/01_traits_and_generics.md) §1.2、§2.2、§4.1、§4.3；[`next/02`](../next/02_concurrency_and_fiber.md) §5.1；[`next/03`](../next/03_gc_and_managed_heap.md)；[`next/05`](../next/05_handle_and_runtime_borrow.md)；[`P-07 §3.4`](./compile_time_spin_and_syntax_tail_proposal.md) | `next/01` 删 `ContainsBrand(T)` 与 §4.3“品牌”行、更新 `arena` 族 `Eq`/`Hash`（全无品牌 C15 `Eq`、禁 `Hash`）；`P-07 §3.4` 原则文字加注由 P-35 局部修订（“除 `E0329` 外不影响任何错误诊断”）；其余卷清理品牌旁注 |
+| **真值源 4（内建）** | [`library/builtin/arena.jni`](../../../../library/builtin/arena.jni)、[`domains.jni`](../../../../library/builtin/domains.jni)、[`marker.jni`](../../../../library/builtin/marker.jni)、[`next/10`](../next/10_builtins_registry.md) | `arena.jni` 清理全部品牌措辞，按 Q8 / Q12 同步更新 `get()` / `get_mut()` / `set()` 说明（局部只读借用绑定与 `ArenaError.Borrowed`）；`domains.jni` 删 `ArenaError.BrandMismatch`、增 **`ArenaError.Borrowed`**（D.5）；`marker.jni` `FaultCode` 增 `ArenaStaleAccess`（15→16）；运行 `builtin-sync`（同步 `next/10`、`builtins.gen.ts`、`builtins_ast.gen.ts`） |
+| **核心与扩展规范卷** | [`next/04`](../next/04_arena.md) §0.1、§1.2、§1.3、§3.1、§4.1（**L310～L319**）、§4.2（**L351、L356～L361**）、§4.3～§4.7、§5、§6.1、§6.5、§6.6、§9.2、附录 D | §0.1 新增第十三轮“废除 Arena 品牌系统与 `@safe` 运行期校验直访（P-35）”，对第四/五/六/十一/十二轮品牌与 R8、P-07 §3.3.1 条款加 supersede 注记；§3.1 首块头部增非原子 `active_reads` 与 `active_slice_reads`（按 Q8 裁定）；§4.1 L310～L319 增 `ArenaError.Borrowed` 并更新 `get()`/`get_opt()`/`get_mut()` 表；§4.2 L351 按 R3 统一方法接收者同名解析与侧表只读借用口径（A-M1、D-m1）、**L356～L359 默认轨 `get_mut()`/`set()` 写写与读写冲突由 `RUNTIME_BORROW_VIOLATION` 改为返回 `ArenaError.Borrowed`（D.5）**、L360 第 ① 类窄化禁令改码为 `E0345`（A-m5）且第 ③ 类补入已入 `active_reads` 借用路径、L361 删品牌 `Eq + Hash` 支；重写 §4.3～§4.7、§5、§6.5、§6.6；**§9.2 改写为两类分离后端消除前提（(idx, gen) 与 KR 用三条无销毁前提；借用登记项额外增加第 4 条“无可能别名写检查点”前提，对照 `next/03` L584 `E-2`，A-M3/D-M1）** |
+| | [`core/00`](../core/00_memory_model.md)、[`core/01`](../core/01_types.md)、[`core/02`](../core/02_ownership_and_borrowing.md) **§2.3、§2.3.1 第 4 条、§4.1**、[`core/03`](../core/03_views_and_origin.md)、[`core/04`](../core/04_errors_and_effects.md) §7.5、[`core/05`](../core/05_storage_classes.md) | 清理品牌与 `ContainsBrand` 措辞；`core/02 §2.3` 同步 `arena` 接收者同名优先与普通值位 `E0216` 边界（A-M1 / A-m4 / D-m1）；**`core/02 §2.3.1` 第 4 条与 `§4.1` 借用绑定受控入口列表补入 `p.get()?` 与 `p.get_mut()?`（D-B1 / D.4）**；`core/04 §7.5` 补 `ARENA_STALE_ACCESS` 与 `FaultCode.ArenaStaleAccess`（15→16） |
+| | [`next/01`](../next/01_traits_and_generics.md) §1.2、§2.2、§4.1、§4.3；[`next/02`](../next/02_concurrency_and_fiber.md) §5.1；[`next/03`](../next/03_gc_and_managed_heap.md)；[`next/05`](../next/05_handle_and_runtime_borrow.md)；[`P-07 §3.3` / `§3.4`](./compile_time_spin_and_syntax_tail_proposal.md) | `next/01` 删 `ContainsBrand(T)` 与 §4.3“品牌”行、更新 `arena` 族 `Eq`/`Hash`（全无品牌 C15 `Eq`、禁 `Hash`）；`P-07 §3.3` 加注由 P-35 部分推翻模型乙“只登记 `mut`、读按位复制”（按 Q8 裁定，D-B1）；`P-07 §3.4` 原则文字加注由 P-35 局部修订（“除 `E0329` 外不影响任何错误诊断”）；其余卷清理品牌旁注 |
 | **编译器前端** | `lexer.ts`、`rd_parser.ts`、`surface_ast.ts`、`core/ast.ts`、`ast_printer.ts`、`blueprint_signature.ts`、`surface_terms.ts`、`type_terms.ts`、`syntax/types/`、`syntax/new_expr/`、`grammar/*` | 移除 `Brand` token、`TypeRef.brand` / `TypeArg` 品牌分支与打印/解析逻辑；在 `lexer.ts` 为 `'` + 标识符 + 非 `'` 增加 P-35 迁移提示（A-m3）；重新生成 grammar 表 |
 | **编译器语义与检查** | `verify/safe_attr.ts`、`verify/arena/arena_typing.ts`、`verify/arena/arena_ownership.ts`、`verify/decl_check/*`、`verify/ownership_checker.ts`、`verify/type_wellformed.ts`、`sema/type_id.ts`、`backend/js/gen.ts` | ① `safe_attr.ts` 移除 `W0204`，支持在合法 `@safe` 作用域内放行 `E0329` 并计入 `used`（防误报 `W0307`），按 Q10 落实函数级闭包边界；② 修复 `D246`（arena 切片下标中间段类型推导，消除 `p03`/`v02`～`v03c` 误报 `E0106`），落实 `@safe` 下的成员/方法/下标/解引用/`for`/写检查（保留 `E0216`/`E0324`/`E0325`/`E0328`/`E0345` 窄化禁令）；③ 按 R4 封闭定义实现局部域产物溯源的 `E0322`（打包 `own a` 入 `Document` 不误报，`@safe` 不豁免）并保持 `E0202`（`v10`）；④ 关闭 `D243`（`type_id.ts` 去掉 `~brand` 误判、修正 `arena []T` 24B 布局） |
 | **测试与语料** | `compiler/tests/spec_corpus/{E0303,E0321,E0322,E0329,E0330,E0332,E0333,E0334,W0204}`、`E0109-N18.jn`、`tests/{lexer,parser,c1_gate,diagnostics,sema}/`、`docs/design/specs/tests/regression_catalog.md` | 退役码语料按既有退役惯例归档/移除，补齐 §5 全部正反例与同构变体；更新 `regression_catalog.md` §1～§3 |
@@ -385,12 +425,13 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 本提案分两步落地，直接衔接当前 `B-20261122-s2-wave1` 批次，**取消原 `S2.3-1c`**：
 
 1. **第 1 步（重构 `S2.3-1b`：`T-20261123-s2-3-1b` 转为无品牌清理 + `@safe` 直访门控）**：
-   - 同批切换四大真值源（`grammar/diag/attr/builtin-sync`）、受影响规范卷、编译器前端/语义/检查器与语料；
-   - 实现 `@safe` 放行 `E0329`、R3 接收者穿透与只读借用语义（按 Q8 裁定）与 `D246` 修复、R4 局部域产物溯源（`E0322` + `E0202`）与 `D243` 修复，并退役 `T13`；
+   - **台账合入前置顺序（D-m3）**：`D243`～`D245` 目前仅存在于暂停分支 `orch/T-20261123-s2-3-1b-arena-brand-rules` 的台账中，尚未合入 `develop`（`develop` 顶上仅到 `D242`，本提案在 `P35-v2` 新增了 `D246`）。拍板后合入 `P35-v2` 或开实施单前，须先把 1b 分支的规则缺口报告与 `D243`～`D245` 台账提交合入 `develop`（或先在 `develop` 补登 `D243`～`D245` 再合并 `D246`），确保 `D243`～`D246` 无悬空编号；该合入顺序须写入拍板后的实施单；
+   - 同批切换四大真值源（`grammar/diag/attr/builtin-sync`，含 `domains.jni` `ArenaError.Borrowed`）、受影响规范卷、编译器前端/语义/检查器与语料；
+   - 实现 `@safe` 放行 `E0329`、R3 接收者同名优先解析与只读借用语义（按 Q8 / Q12 / Q13 裁定）与 `D246` 修复、R4 局部域产物溯源（`E0322` + `E0202`）与 `D243` 修复，并退役 `T13`；
    - 关闭暂停中的 `S2.3-1b` 决策单 Q2、`G-34`、`D244` 并撤回归档 `P-34`。
 2. **第 2 步（原 `S2.3-2`：`jrt` Arena 运行期实现与后续 C99 后端优化）**：
-   - 在 `jrt` 实现 `BumpArena`、全局 `ArenaTable`（`owner_domain` / `gen` / `borrow` / `pending`）、首块活跃 `mut` 集合与活跃只读侧表（`active_reads` + `active_slice_reads`，按 Q8 裁定）、`ARENA_STALE_ACCESS`（携带 `(idx, gen)` 与 `@safe` 申明信息）、`FaultCode.ArenaStaleAccess`，跑通 §5 全部 `jrt` 正反例与 T1～T7、T12、T12b 运行期验证；
-   - **差分测试（A-M3）**：`S2.3-2` 与阶段 4 C99 后端各自配一组“开启校验/`KR`/侧表消除 vs 关闭消除”的差分对抗测试（覆盖 `cx01`、`T12b`、`D244` 泛型 `replace<T>`、`fn[mut a]` 闭包重绑等场景），确保后端优化不违背 `next/04 §9.2` 三条健全性前提。
+   - **新增 `jrt` 工作量明示（D-B1）**：相比原仅维护 `active_muts` 的设计，本提案在 `jrt` 中需额外实现首块非原子 **`active_reads`** 活跃只读侧表（含扩容/哈希切换）、**`active_slice_reads`** 活跃切片区间表、以及默认轨入口（`get()` / `get_mut()` / `set()`）命中冲突时返回 **`ArenaError.Borrowed`** 的错误分支（`@safe` 直访仍报 `RUNTIME_BORROW_VIOLATION`），连同 `BumpArena`、全局 `ArenaTable`（`owner_domain` / `gen` / `borrow` / `pending`）、`ARENA_STALE_ACCESS`（携带 `(idx, gen)` 与 `@safe` 申明信息）、`FaultCode.ArenaStaleAccess` 一并实现，跑通 §5 全部 `jrt` 正反例（含 `P9`～`P11`、`N19`）与 `T1`～`T7`、`T12`、`T12b` 运行期验证；
+   - **差分测试（A-M3、D-M1）**：`S2.3-2` 与阶段 4 C99 后端各自配一组“开启两类优化消除 vs 关闭消除”的差分对抗测试，明确覆盖 `review/cx01`、`T12b`、**`review/cx03_elide_borrow_entry_alias_write.jn`**（验证无调用/无 `.await` 但含别名写检查点时不得消除 `active_muts`/`active_reads` 登记）、`D244` 泛型 `replace<T>`、`fn[mut a]` 闭包重绑等场景，确保后端优化严格遵守 `next/04 §9.2` 两类前提。
 3. **原规则缺口报告中全部基线缺陷 B1～B6 的逐项去向（A-m6）**：
 
 | 基线缺陷 | 内容 | 台账 | 去向 |
@@ -412,7 +453,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | 改动位置 | 对应公理 | 须回测的回归项与用例 |
 | :--- | :--- | :--- |
 | `next/00`（删 `Brand` / `ArenaArgs`、`RefCtor`、`TypeArg`） | 按改动的构造 | **E1**（文法同步）、**E4**（C1 门禁）、**E5**（解析器）、**E6**（词法器）、**E8**（打印往返）、**E12**、**E13**、**E14** |
-| `next/04 §4.1、§4.2`（`@safe` 直访、副本方法调用、KR、`E0328`、窄化改码 `E0345`） | **A4、A9、A10** | **E14**、35 号 A4/A9/A10 用例、29/31 号 C-02/C-03/C-10/C-58/C-59、`E0328` 语料 |
+| `next/04 §3.1、§4.1、§4.2`（`@safe` 直访、侧表只读借用、默认轨 `ArenaError.Borrowed`、KR、`E0328`、窄化改码 `E0345`） | **A4、A9、A10** | **E14**、35 号 A4/A9/A10 用例、29/31 号 C-02/C-03/C-10/C-58/C-59、`E0328` 与 `cx02`/`cx03` 语料 |
 | `next/04 §4.4、§4.5、§6.2、§9.2`（取消品牌与 kill 点、保留局部溯源与 `ArenaStorable`、新增后端消除前提） | **A5、A11、A12、A15** | **E14**、**E25**；原 [04 号品牌推演](../tests/04_arena_brand_dry_run.md) 与 [16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-2 涉及品牌与 `E0329` 的条目在本提案 §4.1 重推替换 |
 | `next/01 §1.2、§2.2、§4.1、§4.3`（删 `ContainsBrand` 与擦除表“品牌”行、无品牌 `Eq`/禁 `Hash`） | **A4、A12、A14**（含 K5 **J14**） | **E14**、**E25**、**E16**（`E0340` / `E0515` 语料）；K5 J14 随品牌撤出自然平凡成立（所有擦除载体均走运行期校验） |
 | `next/08`（退役 7 码、更新 11 码、恢复 `ARENA_STALE_ACCESS`） | 按诊断归属 | **E2**（`diag-check`）、**E11**、**E16**（35 号与诊断语料）、**E29** |
@@ -424,20 +465,23 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 
 ## 9. 待裁定项
 
-> 说明：以下 Q1～Q10 均待定点复核通过后由用户一次拍板；其中 Q1、Q2、Q4 的推荐方案已对齐用户 2026-11-23 说明（[附录 A.4](#a4-用户说明2026-11-23评审后)）。
+> 说明：以下 Q1～Q13 均待定点复核通过后由用户一次拍板；其中 Q1、Q2、Q4 的推荐方案已对齐用户 2026-11-23 说明（[附录 A.4](#a4-用户说明2026-11-23评审后)），Q6、Q8 的推荐方案已对齐用户 2026-11-24 说明与裁定（[附录 D.4](#d4-用户说明2026-11-24复核后)、[D.5](#d5-用户裁定2026-11-24)）。
 
 | # | 议题 | 推荐方案 | 备选方案 |
 | :-: | :--- | :--- | :--- |
-| **Q1** | **总体方向：废除 Arena 品牌系统（`'a`），部分推翻 2026-10-26 abort 盘点 R8 与 P-07 §3.4 两条原则（详见 §1.4），撤回 `P-34` 并取消 `S2.3-1c`** | **采纳**（全语言回归 0 个 `<'a>`，一次性清零 G1～G10；`@safe` 作为使用条件申明放行 `E0329`，仍不豁免其余错误、不关闭运行期检查） | 保留 `'a` 并按“甲 + 乙调用点根冻结”补齐 G1～G10 与 `P-34 v2` |
+| **Q1** | **总体方向：废除 Arena 品牌系统（`'a`），部分推翻 2026-10-26 abort 盘点 R8、P-07 §3.4 与 P-07 §3.3.1 三项既有裁定（详见 §1.4），撤回 `P-34` 并取消 `S2.3-1c`** | **采纳**（全语言回归 0 个 `<'a>`，一次性清零 G1～G10；`@safe` 作为使用条件申明放行 `E0329`，仍不豁免其余错误、不关闭运行期检查） | 保留 `'a` 并按“甲 + 乙调用点根冻结”补齐 G1～G10 与 `P-34 v2` |
 | **Q2** | **无 `@safe` 时直接访问 `arena` 指针的处置** | **A（推荐，对齐 A.4 第 3 点）：保持编译错误 `E0329`**，由函数级/语句级 `@safe("理由")` 显式放行 | ① **维持 R8 原线**：不开放直访，全部只用 `get()?` / `get_opt()`（代价：AST 级联遍历函数签名普遍染上 `! ArenaError`）；② **B**：改为默认警告 `Wxxxx`，`@safe("...")` 纯消警；③ **记录备选 C（A-m7，不作推荐）**：默认允许直访，运行期校验失败报故障（同 `v[i]`） |
-| **Q3** | **单函数内 L0 局部静态免检是否一并取消** | **A（推荐）：一并取消**（不维护前端 `ArenaKillTracker`，保留 R4 lint 级局部域产物溯源；后端校验/`KR` 消除须严守 `next/04 §9.2` 三条健全性前提并配差分测试） | B：仅保留单块无分支/无调用的极简局部直访 |
+| **Q3** | **单函数内 L0 局部静态免检是否一并取消** | **A（推荐）：一并取消**（不维护前端 `ArenaKillTracker`，保留 R4 lint 级局部域产物溯源；后端优化按 `next/04 §9.2` 两类分离前提执行并配含 `cx03` 的差分测试） | B：仅保留单块无分支/无调用的极简局部直访 |
 | **Q4** | **部分推翻 2026-10-26 R8 退役决议，恢复失效运行期故障 `ARENA_STALE_ACCESS` 为可恢复级并入 `FaultCode`** | **采纳**（`FaultCode.ArenaStaleAccess`，15→16 项；空指针与已销毁域统一触发，与 C15 一致；**明示 MVP 无隔离单元，按 `core/04 §7.4` L471 触发即终止进程**，用户 2026-11-23 已表示接受） | 拆为 `ARENA_NULL_DEREF` 与 `ARENA_STALE_ACCESS` 两项 |
 | **Q5** | **退役逃逸警告 `W0204`，仅保留局部域产物溯源的硬错误 `E0322` 与 `E0202`（R4）** | **采纳**（无品牌是唯一正常形态，工厂函数与 `Document` 打包返回不再贴无意义逃逸 `@safe`；`E0322`、`E0202` 均不可由 `@safe` 豁免） | 保留 `W0204`，所有返回/存储 `arena T` 均须贴 `@safe` |
-| **Q6** | **7 个品牌与逃逸诊断码按 `next/08 §5` 退役，且移除 `ArenaError.BrandMismatch`** | **采纳**（退役 `E0303`/`E0321`/`E0330`/`E0332`/`E0333`/`E0334`/`W0204`，码号永不复用；词法层对 `'a` 报 `E0105` 附 P-35 迁移提示） | — |
-| **Q7** | **将 `D243`（`type_id.ts` 两处）与 `D246`（arena 切片下标路径中间段定型失败误报 `E0106`）并入第 1 步（`S2.3-1b`）** | **采纳**（第 1 步同批关闭 `D243`、`D246` 并退役 `T13`；`D245` 非品牌三项 B2/B3/B4 与 B6 独立排单） | `D243` 单独开单 |
-| **Q8** | **只读借用（`p.m()` / `foo(*p)` / `p.get()?`）的运行期语义与接收者穿透口径（A-M1）** | **(a)（推荐）：只读借用入非原子侧表 `active_reads` + 持 `KR`（零拷贝原地借用、逐对象读写互斥）+ `@safe` 下允许 `p.m()` 与 `(*p).m()` 等价穿透**（与 `heap`/`handle`/`gc` 心智完全对齐，保留零对象头 bump 分配，纯读热路径 $O(1)$，支持同域“读 A 改 B”与借用期内 `self.opt`/`r.opt` 窄化，堵死 `cx01` 与 `T12b`；普通值/实参位仍须 `*p` 否则 `E0216`，一般右值位 `val v = *p` 按 `core/02 §2.3.1` 第 4 条按位复制；同步修订 `next/04 §3.1/§4.2`、`arena.jni` 与 `core/02 §2.3`） | **(b)**：按位副本调用（校验后按位复制 `*p.obj` 到栈副本上调用，零 `active_reads`、不持 `KR`，关闭 `cx01` 与 `T12b`，但 `arena` 成为全语言唯一在只读借用时整值拷贝的内存域）；**(c)**：`BumpArena` 域级读写锁（零侧表、零拷贝，但只读借用任意节点期间禁写同域所有节点，不适合“读 A 改 B”）。*注*：原 `next/04` L382“仅持 `KR` 延迟释放而不拦截同对象写入”对含 `T?`/`enum` 的对象存在 `T12b` 窄化篡改漏洞，不作健全备选 |
+| **Q6** | **7 个品牌与逃逸诊断码按 `next/08 §5` 退役，且 `ArenaError` 移除 `BrandMismatch`、新增 `Borrowed`（D.5）** | **采纳**（退役 `E0303`/`E0321`/`E0330`/`E0332`/`E0333`/`E0334`/`W0204`，码号永不复用；词法层对 `'a` 报 `E0105` 附 P-35 迁移提示；`ArenaError` 最终为 `Invalid`、`Borrowed` 两项，默认轨冲突全部返回 `Borrowed`） | — |
+| **Q7** | **将 `D243`（`type_id.ts` 两处）与 `D246`（arena 切片下标路径中间段定型失败误报 `E0106`）并入第 1 步（`S2.3-1b`），并明示 `D243`～`D245` 台账合入顺序（D-m3）** | **采纳**（拍板后先将暂停 1b 分支的规则缺口报告与 `D243`～`D245` 台账提交合入 `develop` 或在 `develop` 补登后再合并 `D246`，杜绝悬空编号；第 1 步同批关闭 `D243`、`D246` 并退役 `T13`；`D245` 非品牌三项 B2/B3/B4 与 B6 独立排单） | `D243` 单独开单 |
+| **Q8** | **只读借用（`p.m()` / `foo(*p)` / `val r = p.get()?`）的运行期语义与接收者穿透口径——部分推翻 P-07 §3.3.1 模型乙“只登记 `mut`、读按位复制”（A-M1、D-B1、D.4、D.5）** | **(a)（推荐，对齐 D.4 用户原话与 D.5 裁定）：只读借用入非原子侧表 `active_reads`（及 `active_slice_reads`）+ 持 `KR`（零拷贝原地借用、逐对象读写互斥）+ 非同名方法 `@safe` 下允许 `p.m()` 与 `(*p).m()` 等价穿透**（使全语言所有安全域 `heap`/`handle`/`gc`/`arena` 的只读借用心智统一，保留零对象头 bump 分配，纯读热路径 $O(1)$，支持同域“读 A 改 B”与借用期内 `self.opt`/`r.opt` 窄化；按 D.5 默认轨冲突返 `ArenaError.Borrowed`、`@safe` 直访报 `RUNTIME_BORROW_VIOLATION`；一般右值位 `val v = *p` 维持 `core/02 §2.3.1` 第 4 条按位复制；同步修订 `next/04 §3.1/§4.1/§4.2`、`domains.jni`、`arena.jni`、`core/02 §2.3/§2.3.1/§4.1` 与 `P-07 §3.3`） | **(b)**：**维持现行 `P-07 §3.3.1` / `next/04` L351、L317 规则**（单对象 `get()` 与只读调用按位复制，不入 `active_reads`、不持 `KR`；无需推翻既有裁定，同样可关闭 `cx01` 与 `T12b`，写路径不查 `active_reads`，但只有 `arena` 的只读借用按位复制、与 `heap`/`handle`/`gc` 心智不统一）；**(c)**：`BumpArena` 域级读写锁（零侧表、零拷贝，但只读借用任意节点期间禁写同域所有节点，不适合“读 A 改 B”）。*注*：仅持 `KR` 延迟释放而不拦截同对象写入的假想方案对含 `T?`/`enum` 的对象存在 `T12b` 窄化篡改漏洞，不作健全备选 |
 | **Q9** | **无品牌后 arena 指针禁 `Hash` 的能力回退处置（A-M4）** | **(a)（推荐）：接受回退**，维持全无品牌 C15 `Eq`、禁 `Hash`/`Ord`，AST/IR 侧表以节点内 `id` 字段或平行切片索引作键（零新增内建类型/API） | **(b)**：新增不做 C15 规范化的不透明身份键 `p.key() -> ArenaKey`（包装 `(idx, gen, obj)` 原位模式，满足 `Eq + Hash` 且失效后不跳变；若选此项须补 `arena.jni` 登记与正反例）；**(c)**：由标准库提供显式包装器 |
 | **Q10** | **函数级 `@safe("...")` 是否进入内部嵌套闭包体（A-m1）** | **(a)（推荐）：不进入内部嵌套闭包体**（与语句级 `@safe` 保持一致；闭包可能逃逸到函数返回后执行，闭包体内直访须在闭包内自写语句级 `@safe`） | **(b)**：覆盖整个函数体（含内部嵌套闭包体），并在 `next/09` 明文写清此口径 |
+| **Q11** | **无错误通道的 `get_opt()` 遇到同对象借用冲突时的处置（D-B1 / D.5 新增）** | **(a)（推荐）：返回 `null`**（保持 `get_opt() -> T?` / `[]? T` / `str?` 零故障、不改签名；代价是借用冲突与失效统一表现为 `null`，需区分两者时改用 `get()?` 匹配 `ArenaError.Invalid` / `ArenaError.Borrowed`） | **(b)**：仅对单对象 `arena T.get_opt()` / `arena(mut) T.get_opt()` 改为纯按位复制并不检查冲突（与 `get()` 借用语义不对称、无法适用于 `arena str`/`arena []T` 视图，且在活跃 `mut` 修改途中可能读出中间态） |
+| **Q12** | **`arena.jni` 中 `get()` / `get_mut()` 的返回签名是否引入 `borrow T` / `borrow(mut) T` 卫兵类型（D-B1 / D.4 第 4 点新增）** | **(a)（推荐）：保持现行 `arena.jni` 签名 `get(self) -> T ! ArenaError` / `get_mut(self) -> T ! ArenaError`**（表面类型维持 `T`，编译器按 `core/02 §2.3.1` 第 4 条与 `§4.1` 将直接局部绑定 `val r = p.get()?` / `val g = p.get_mut()?` 识别为受控借用绑定、`return p.get()?` 等值位识别为复制退出；与现行 `next/04` L319 `get_mut()` 及 `S2.3-1a` 已落地语料 `p01`/`v04` 零破坏兼容，无需多套一层 `*r` / `mut *g`，仅更新 `arena.jni` 方法文档表说明） | **(b)**：改为返回 `borrow T ! ArenaError` / `borrow(mut) T ! ArenaError`（与 `handle` 形态完全一致、类型层显式区分借用卫兵与值副本，消除 `val r = p.get()?` 与 `return p.get()?` 的上下文分流；代价是须改 `arena.jni` 签名、迁移既有语料、统一 `borrow T` 指向 `arena` 与 `handle` 的运行期表示，且传参需写 `*r`/`mut *g`） |
+| **Q13** | **目标类型 `T` 定义了与 `arena` 胖指针闭集内建方法同名的成员时，`p.m()` 优先解析到内建方法是否发警告（D-m1 新增）** | **(a)（推荐）：静默解析到胖指针内建方法，仅在实参类型/个数不匹配报 `E0345` 时附 `(*p).m(...)` 提示**（避免对每个实现 `Eq`/`Clone` 的结构体产生全仓 `p.eq(q)` / `p.clone()` 误警噪声，与 `next/01 §1.2` 指针 `==` 总原则一致；规范与文档明示同名时调用 `T` 的方法须写 `(*p).m(...)`） | **(b)**：凡 `T` 存在与胖指针内建闭集同名的方法、在胖指针上写 `p.m(...)` 时一律发编译期警告（须在 `next/08` 新分配可消警告码，对 `eq`/`clone` 需决定是否豁免） |
 
 ---
 
@@ -835,6 +879,31 @@ fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
 > 用户：“冲突返回错误，交给 agy-design 修订 v3”
 
 即 D.4 第 3 点所提问题的答案：默认轨入口有错误通道，在这些入口检出同对象借用冲突时，返回 `ArenaError.Borrowed`（对照 next/05 的 `HandleError.Borrowed`），不触发故障。`RUNTIME_BORROW_VIOLATION` 只留给没有错误通道的 `@safe` 直访。修订单见 [`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)。
+
+---
+
+## 附录 E：`v3` 修订对账表
+
+**修订人：** `agy-design`　**日期：** 2026-11-24　**任务：** [`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)　**基线：** `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`）
+
+### E.1 逐条对账（对应附录 D、D.4 与 D.5）
+
+| 编号 | 附录 D / D.4 / D.5 要点 | `v3` 处置 | 落点 |
+| :-: | :--- | :--- | :--- |
+| **D-B1 + D.4 #1** | §1.4 补“裁定三：P-07 §3.3.1 模型乙”原文复核；Q8 标明部分推翻 P-07 §3.3.1；写清写路径新增侧表查询成本与 `S2.3-2` `jrt` 工作量变化 | §1.4 新增“裁定三：P-07 §3.3.1 模型乙”，逐字照录 `P-07` L175、L180、L219、L456 与 `next/04` L317、L351，以附录 D.4 用户原话与 `handle`/`gc`/`heap` 现行三域核对作推翻理由；在 §1.4、§2 C 行与 §7 第 2 步如实写出写路径查 `active_reads`/`active_slice_reads` 成本及 `jrt` 工作量；卷首级别、§9 Q1 与 Q8 同步改为“部分推翻 P-07 §3.3.1”；§6 补 `P-07 §3.3` 触点 | 卷首、§1.4 裁定三、§2 C 行、§6、§7、§9 Q1 / Q8 |
+| **D-B1 + D.4 #2** | 改正 `T12b` 归因（反驳“仅持 `KR` 不拦写”，非现行规则）；Q8 备选 (b) 如实写为现行 `P-07 §3.3.1` 规则；不动附录 C | 改写 §4.1 `T12b` 与 §9 Q8，明确 `T12b` 反驳的是“仅持 `KR` 不拦写”假想方案、不是现行规则；Q8 备选 (b) 改写为“维持现行 `P-07 §3.3.1` / `next/04` L351、L317 按位复制规则（同样关闭 `cx01` 与 `T12b`，无需推翻既有裁定，不选理由为跨存储域心智不统一）”；附录 C 正文未改，在此对账说明 | §4.1 T12b、§9 Q8、本附录 |
+| **D-B1 + D.4 #3 + D.5** | 落实用户 2026-11-24 裁定“冲突返回错误”：`ArenaError` 增 `Borrowed`，默认轨带错误通道入口（`get()`/`get_mut()`/`set()`）冲突返回 `ArenaError.Borrowed`（含覆盖现行 `next/04` L356/L358/L359 写写冲突，须明示），`RUNTIME_BORROW_VIOLATION` 仅留给无错误通道的 `@safe` 直访；`get_opt()` 遇冲突写成新待裁定 | `domains.jni` 触点与 R1/R5/Q6 明确 `ArenaError` 最终为 `Invalid`、`Borrowed`；R3 逐项列出 `get()`/`get_mut()`/`set()` 返回 `ArenaError.Borrowed` 的冲突条件与 `@safe` 直访报 `RUNTIME_BORROW_VIOLATION` 的边界，并在 R3 正文明示按 D.5 覆盖现行 `next/04` L356/L358/L359 默认轨写写冲突；改写 §1.2、§1.4 第 3 点、§2 B 行、矩阵 1～3、T12/T12b；§5 新增 `P10`（含 `cx02` 预期返回 `ArenaError.Borrowed`）；§6 增列 `next/04` L310～L319、L356～L359、`domains.jni`、`next/10`、`builtin-sync`；新增待裁定 **§9 Q11**（`get_opt()` 遇冲突处置，推荐 (a) 返回 `null`） | §1.2、§1.4、§2 B 行、R1、R3、R5、§4.1 T12/T12b、矩阵 1～3、§5 P10、§6、§9 Q6 / Q11、探针 README |
+| **D-B1 + D.4 #4** | 写明 `p.get()?` 借用与复制边界；列入 `core/02 §2.3.1` 第 4 条与 `§4.1` 触点；`arena.jni` 签名保持 `T ! ArenaError` 还是改 `borrow T` 写成待裁定 | 在 R3 明确分界：`val r = p.get()?` 为局部只读借用绑定（入 `active_reads` + `KR`），`return p.get()?`、`val v: T = *p`、字段初值等按 `core/02 §2.3.1` 第 4 条复制并立即退表；§6 补列 `core/02 §2.3.1` 第 4 条与 `§4.1` 触点；新增待裁定 **§9 Q12**（推荐 (a) 保持 `arena.jni` 表面签名 `T ! ArenaError` 与 `get_mut()` 对称、零迁移破坏；备选 (b) 改返回 `borrow T` / `borrow(mut) T` 卫兵） | R3、§6、§9 Q12 |
+| **D-M1 + D.4 #5** | 两类后端消除分开写前提：`(idx, gen)` 与 `KR` 沿用三条无销毁前提；`active_muts`/`active_reads`/`active_slice_reads` 登记项对照 `next/03` L584 `E-2` 补第 4 条“无可能别名写检查点”；差分测试加 `cx03` | 在 R2 第 3 段、§2 C 行与 §6 `next/04 §9.2` 改写为两类分离前提（引用 `next/03` L584 `E-2` 原文，第 4 条明示覆盖 `set`、`*x = v`、字段/下标单次写入临时左值及新 `mut` 借用入口）；§5 新增 `N19`、§7 差分测试显式纳入 `review/cx03_elide_borrow_entry_alias_write.jn` | §2 C 行、R2、§5 N19、§6、§7、§9 Q3 |
+| **D-m1 + D.4 #6** | 写明接收者同名解析规则（同名时 `p.m()` 走内建方法、调 `T` 方法须写 `(*p).m()`），评估是否告警并补正反例 | 在 R3 与矩阵 1 写明同名时 `p.m()` 固定解析到胖指针内建方法、`p.m()` 与 `(*p).m()` 仅在非同名方法上等价，调 `T` 同名方法须写 `(*p).m()`；新增待裁定 **§9 Q13**（推荐 (a) 静默解析 + `E0345` 附 `(*p).m(...)` 提示，备选 (b) 同名均发警告）；§5 新增正例 `P11` 与反例 `N18` | R3、矩阵 1、§5 P11/N18、§9 Q13 |
+| **D-m2 + D.4 #6** | 单字段读 `p.f` 的 `active_muts` 检查删去或写明动机并列触点 | **直接删去**：在 R3 与 §2 C 行明确 `p.f` 不入 `active_reads`、不持 `KR`、不查 `active_muts`（沿用现行 `next/04` L358/L362，只给写入设检查点，不平白新增终止进程的故障） | §2 C 行、R3 |
+| **D-m3 + D.4 #6** | 写明 `D243`～`D245` 合入 `develop` 的路径，防合入后出现悬空编号 | 在卷首“来源”行、§7 第 1 步与 §9 Q7 明示：`D243`～`D245` 须随暂停 1b 分支的规则缺口报告提交先合入 `develop`（或先在 `develop` 补登后再合并 `D246`），该合入顺序写入拍板后的实施单 | 卷首、§7、§9 Q7 |
+
+### E.2 新基线重测带来的变化
+
+- **新基线**：`P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a` 与附录 D 新增的 `cx02`、`cx03`）。
+- **重跑范围**：作者探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`（19 个）+ 评审探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`（16 个，含 `cx02`、`cx03`），共 **35 个探针**。
+- **变化**：**0 处变化**——19 个作者探针与既有 14 个评审探针结果与 `701eb079` / `a0679521` 逐行一致，新增 `cx02_get_borrow_default_track` 与 `cx03_elide_borrow_entry_alias_write` 均复现**零诊断**（已同步更新探针 [`README.md`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)）。
 
 ## 附录 B：拍板结论
 
