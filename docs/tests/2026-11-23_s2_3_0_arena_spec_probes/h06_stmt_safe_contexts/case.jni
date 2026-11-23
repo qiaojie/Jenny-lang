@@ -1,0 +1,13 @@
+# H06 蓝图
+
+```jenny_decl
+module case
+
+pub struct P { pub v: i64 }
+
+impl P {
+  pub fn bump(self) -> i64
+}
+
+pub fn top(n: i64) -> i64
+```

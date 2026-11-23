@@ -1,0 +1,37 @@
+// H03（维度 1 反例）：P-07 §3.4.3 —— if / match / while / for / guard、块尾值、非 @safe 属性、嵌套标注、空理由均报 E0112。
+// 期望：每处各有 E0112（共 9 处），0 个 E0105；门禁 E0109 可同时出现。
+fn f_if(n: i64) -> i64 {
+  @safe("if")
+  if n > 0 { return 1 }
+  @safe("match")
+  match n {
+    0 -> { return 0 }
+    _ -> { return 2 }
+  }
+}
+
+fn f_loops(n: i64) -> i64 {
+  var s: i64 = 0
+  @safe("while")
+  while s < n { s += 1 }
+  @safe("for")
+  for i in 0..n { s += i }
+  @safe("guard")
+  guard s > 0 else { return 0 }
+  return s
+}
+
+fn f_tail(n: i64) -> i64 {
+  val y: i64 = n
+  @safe("块尾值")
+  y
+}
+
+fn f_other(n: i64) -> i64 {
+  @tls
+  val z: i64 = n
+  @safe("外层") @safe("内层") val w: i64 = z
+  @safe("")
+  val q: i64 = w
+  return q
+}

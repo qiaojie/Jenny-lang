@@ -1,0 +1,43 @@
+// H05（维度 1～5）：用户自定义类型 / 函数与新内建 arena.jni 条目同名（BumpArena、ArenaSlice、ArenaRef、ArenaStr、ArenaMutSlice、empty_slice、alloc_str、get_mut、at、len、set）。
+// 本地声明、成员导入、模块限定、泛型形参遮蔽、.jni/.jn 配对五维；期望 0 诊断，jrt 运行断言具体值 = 1000+101+70+3+5+77+9 = 1265。
+module case
+import acme.{BumpArena}
+import beta
+
+struct ArenaSlice { n: i64 }
+
+impl ArenaSlice {
+  fn len(self) -> i64 { return self.n }
+  fn at(self, i: i64) -> i64 { return self.n + i }
+}
+
+struct LocalRef { v: i64 }
+
+impl LocalRef {
+  fn get(self) -> i64 { return self.v }
+}
+
+type ArenaRef = LocalRef
+
+impl ArenaMutSlice {
+  pub fn set(self, v: i64) -> i64 { return self.k + v }
+  pub fn get_mut(self) -> i64 { return self.k }
+}
+
+fn pick<ArenaStr>(x: ArenaStr) -> ArenaStr {
+  return x
+}
+
+pub fn run_five_dims() -> i64 {
+  val s: ArenaSlice = ArenaSlice { n: 1000 }
+  val a: BumpArena = BumpArena.new(100)
+  val bs: beta.ArenaStr = beta.ArenaStr { n: 7 }
+  val r: ArenaRef = LocalRef { v: 5 }
+  val m: ArenaMutSlice = ArenaMutSlice { k: 70 }
+  val p: i64 = pick(9)
+  return s.len() + a.alloc_str("x") + bs.len() + beta.empty_slice() + r.get() + m.set(7) + p + (s.at(0) - s.len())
+}
+
+test "H05 arena 同名五维" {
+  assert(run_five_dims() == 1265)
+}

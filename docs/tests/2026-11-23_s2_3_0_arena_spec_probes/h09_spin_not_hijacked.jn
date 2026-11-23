@@ -1,0 +1,13 @@
+// H09（维度 4 同形异义）：语句开头 @spin if / @spin expr 与 @safe 同为 "@" 起头，必须仍走 SpinExpr，
+// 期望：只报 SpinExpr 的门禁 E0109，不报 AnnotatedStmt 门禁、不报 E0112、0 个 E0105。
+fn g(cond: bool) -> i64 {
+  @spin if cond {
+    1
+  } else {
+    2
+  }
+  @spin expr {
+    3
+  }
+  return 0
+}

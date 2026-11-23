@@ -1,0 +1,7 @@
+// H09b（对照）：@spin expr 写在 val 初始化位（非语句开头），判断 H09 的内部异常是否与本单语句分支无关。
+fn g() -> i64 {
+  val b: i64 = @spin expr {
+    3
+  }
+  return b
+}

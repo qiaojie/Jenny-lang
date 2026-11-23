@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[dependencies]
+acme = { path = "acme" }
+beta = { path = "beta" }

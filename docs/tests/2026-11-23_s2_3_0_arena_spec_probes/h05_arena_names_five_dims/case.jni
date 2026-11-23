@@ -1,0 +1,14 @@
+# H05 蓝图
+
+```jenny_decl
+module case
+
+pub struct ArenaMutSlice { pub k: i64 }
+
+impl ArenaMutSlice {
+  pub fn set(self, v: i64) -> i64
+  pub fn get_mut(self) -> i64
+}
+
+pub fn run_five_dims() -> i64
+```

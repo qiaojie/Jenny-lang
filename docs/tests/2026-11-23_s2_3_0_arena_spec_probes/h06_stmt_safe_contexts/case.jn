@@ -1,0 +1,27 @@
+// H06（维度 2/3/5 入口切换）：语句级 @safe 出现在配对 impl 方法体、闭包体、test 块、依赖模块函数体中，
+// 每处都必须报门禁 E0109（共 4 处：dep 1 + bump 1 + 闭包 1 + test 1），0 个 E0105。
+module case
+import dep
+
+impl P {
+  pub fn bump(self) -> i64 {
+    @safe("impl 方法体")
+    val w: i64 = self.v + 1
+    return w
+  }
+}
+
+pub fn top(n: i64) -> i64 {
+  val f = fn(x: i64) -> i64 {
+    @safe("闭包体")
+    val y: i64 = x
+    return y
+  }
+  return f(n) + dep.in_dep(n)
+}
+
+test "H06" {
+  @safe("test 块")
+  val z: i64 = top(1)
+  assert(z == 2)
+}

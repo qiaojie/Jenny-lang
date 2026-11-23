@@ -1,0 +1,13 @@
+module arenamod
+
+pub struct ArenaStr {
+  pub n: i64,
+}
+
+impl ArenaStr {
+  pub fn len(self) -> i64 { return self.n * 10 }
+}
+
+pub fn empty_slice() -> i64 {
+  return 3
+}

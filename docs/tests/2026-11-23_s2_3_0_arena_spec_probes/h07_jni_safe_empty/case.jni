@@ -1,0 +1,10 @@
+# H07 蓝图
+
+```jenny_decl
+module case
+
+pub struct S { pub id: i64 }
+
+@safe("")
+pub fn checkout(h: handle S) -> borrow S ! HandleError
+```

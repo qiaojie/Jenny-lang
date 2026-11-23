@@ -1,0 +1,7 @@
+module m
+
+pub fn in_dep(n: i64) -> i64 {
+  @safe("依赖模块里的语句级标注")
+  val k: i64 = n
+  return k
+}

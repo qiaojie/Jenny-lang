@@ -1,0 +1,29 @@
+// H04（维度 1 字面量形态）：函数级 @safe 判空按解码后的字符串值。
+// 期望：f_esc（"\n" 解码后非空）、f_space（" " 非空，规范未要求拦空白）只报 W0201、不报 E0112；
+//       f_empty（""）、f_noarg（无参数）、f_paren（空括号）各报 E0112。
+struct S { id: i64 }
+
+@safe("\n")
+fn f_esc(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}
+
+@safe(" ")
+fn f_space(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}
+
+@safe("")
+fn f_empty(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}
+
+@safe
+fn f_noarg(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}
+
+@safe()
+fn f_paren(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}

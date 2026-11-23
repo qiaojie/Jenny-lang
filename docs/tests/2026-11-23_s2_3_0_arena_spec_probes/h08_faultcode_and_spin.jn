@@ -1,0 +1,14 @@
+// H08（维度 1）：FaultCode.ArenaSliceBadLength 在检查器与 jrt 两端一致；语句开头 @spin if 不被 AnnotatedStmt 劫持。
+// 期望：check 0 错误；run 断言 name() 与穷尽 match 分支值。
+fn code_of(c: FaultCode) -> i64 {
+  return match c {
+    FaultCode.IntegerOverflow -> 0
+    FaultCode.ArenaSliceBadLength -> 14
+    _ -> 99
+  }
+}
+
+test "H08" {
+  assert(FaultCode.ArenaSliceBadLength.name() == "ARENA_SLICE_BAD_LENGTH")
+  assert(code_of(FaultCode.ArenaSliceBadLength) == 14)
+}
