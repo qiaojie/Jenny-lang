@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -142,6 +142,12 @@
 - **做了什么**：这一单把 Arena 可写切片、语句级 @safe 和全局 Arena 表结构写进了规范卷，门禁照旧挡着，没有放开。上一轮查出的两个问题都已从根上修好：@safe 写在 raise、break、continue、yield、带标签的循环前面，现在都会被拒；“不能写在 if/while/for/guard 上”这条规则也有测试锁住了，把检查代码删掉测试就会变红。回归、影响面和新种子模糊测试都干净，所以通过。只剩一个小尾巴交给下一单：几份测试把多种写法放在同一个文件里，没法单独锁住每一种，下一单改这些测试时顺手拆开。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m40s · 测试耗时 5m25s · Token 5.19M（in 48 / out 20.3k / think 2.7k / cache 5.13M） · $1.80 · 34 轮
 - **相关产出**：提交 `f8fc744a` · [docs/tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md](../../../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md) · [docs/tests/2026-11-23_s2_3_0_arena_spec_probes/README.md](../../../tests/2026-11-23_s2_3_0_arena_spec_probes/README.md) · [docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h13_whitelist_no_overreject.jn](../../../tests/2026-11-23_s2_3_0_arena_spec_probes/h13_whitelist_no_overreject.jn) · [docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h14_whitelist_labeled_loops.jn](../../../tests/2026-11-23_s2_3_0_arena_spec_probes/h14_whitelist_labeled_loops.jn) · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
+
+#### 步骤 11：合入前预演合并门禁（2026-11-23 13:29:47 +09:00）
+
+- **做了什么**：在 orch/T-20261122-s2-3-0-arena-spec 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m58s
+- **相关产出**：提交 `97541588`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -149,8 +155,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h48m（Agent 1h27m + 测试 21m45s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261122-s2-3-0-arena-spec` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h56m（Agent 1h27m + 测试 29m43s）
 - **累计 Token 与费用**：agy 974.2k · claude 20.81M ($9.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
 - **需你留意的事（共 20 项）**：
