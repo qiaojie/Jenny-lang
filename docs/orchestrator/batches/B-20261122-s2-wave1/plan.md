@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -37,7 +37,7 @@
 | P14 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】编排提示要求验收线把报告、探针、交接单结论和台账写进导出副本，但 Write/Edit 工具写导出副本 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P15 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】验收 SOP §2.1/§2.3 要用 mktemp、git archive、ln -s、python | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 | P16 | T-20261122-s2-3-0-arena-spec | 【流程摩擦·claude-acceptance·独立复核】按验收要求判断问题是不是本单引入时，要拿 origin/develop 的编译器做基线对照，但导出副本 | 低 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
-| P17 | T-20261122-s2-3-0-arena-spec | 验收线退回：compiler/src/syntax/core_stmt/index.ts 的 "@" 分支改为白名单：内层只接受 ValStmt/VarStmt | 中 | 待处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
+| P17 | T-20261122-s2-3-0-arena-spec | 验收线退回：compiler/src/syntax/core_stmt/index.ts 的 "@" 分支改为白名单：内层只接受 ValStmt/VarStmt | 中 | 已处理 | [issues/T-20261122-s2-3-0-arena-spec.md](issues/T-20261122-s2-3-0-arena-spec.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -127,6 +127,12 @@
 - **做了什么**：返工按验收意见全部改妥：把语句级 @safe 的允许内层从黑名单改成 6 类简单语句白名单，现在 @safe 写在 raise/break/continue/yield 或任意非简单语句上都会报 E0112，同时消除了块尾 if/match 重复报两次 E0112、优化了嵌套属性提示文案，并补齐了非块尾 if/match、guard/while/for、raise/break/continue 三条反例语料及回测清单。导出副本全量回归 40/40、catalog 一致、preflight 零预测外变化，且撤掉白名单（变异 M3）后 4 条语料全红，已自检通过待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-medium） · Agent 耗时 8m59s · 测试耗时 0s · Token 60.0k（in 45.0k / out 15.0k / think 3.9k / cache 2.45M） · 4 轮
 - **相关产出**：提交 `9d9a000e` · [docs/log/tasks/T-20261122-s2-3-0-arena-spec.md](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [docs/handoff/T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
+
+#### 步骤 9：主控预检与全量回归（2026-11-23 13:12:36 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261122-s2-3-0-arena-spec。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m49s
+- **相关产出**：提交 `a8937516`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -134,8 +140,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h34m（Agent 1h23m + 测试 11m31s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h39m（Agent 1h23m + 测试 16m20s）
 - **累计 Token 与费用**：agy 974.2k · claude 15.61M ($7.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
 - **需你留意的事（共 15 项）**：
