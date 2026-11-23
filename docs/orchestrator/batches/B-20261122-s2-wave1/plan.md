@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
@@ -54,7 +54,12 @@
 | P28 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，与 spec_corpus 把 gap  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P29 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单未提前提示严格落实 W0307 会波及 8 个既有含错误 run 语料、2 个既有正例与 7 个历史探 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 | P30 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求 E0322 语料保持 gap，而 spec_corpus.ts 的 gap  | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
-| P31 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实 | 中 | 待处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P31 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实 | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P32 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】交接单与 spec_corpus 校验规则冲突：交接单要求 E0322 保持 gap 且 1a 期间报 W0204，但 | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P33 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】W0307 波及范围未在交接单提示：严格落实 W0307 会影响 8 条既有含错 @safe 语料与 7 条历史探针； | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P34 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 Ar | 低 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P35 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 . | 中 | 已处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
+| P36 | T-20261123-s2-3-1a-arena-gate-typing | 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123  | 低 | 待处理 | [issues/T-20261123-s2-3-1a-arena-gate-typing.md](issues/T-20261123-s2-3-1a-arena-gate-typing.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -215,6 +220,12 @@
 - **做了什么**：实施方按上轮退回意见重写了方案。漏掉的改动点都补上了：编译器里把 arena 整体当“未开放”的名单、5 处静默放行的跳过点，以及几处延迟名单的下游引用，现在每处都写明了怎么改、用哪个反例验证。和规范对不上的几处也已按 P-33 和 Arena 规范改正：存放判定沿用原有的结构归纳，新标记写上了超特征，直接访问只拦 6 类写法，并列出了 8 类不能误拦的操作。我抽查了其中几处源码论断，都对得上，所以放行进入编码，只附 3 条小提醒。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 44s · 测试耗时 0s · Token 959.9k（in 10 / out 3.5k / think 1.2k / cache 909.4k） · $0.63 · 9 轮
 - **相关产出**：提交 `a687c9b9` · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 5：编码与自检（2026-11-23 16:00:22 +09:00）
+
+- **做了什么**：这单把不带品牌的 Arena 类型、ArenaStorable 标记特征以及语句级 @safe 全部放开并补齐了编译器检查，同时把带品牌的写法继续稳妥地拦在门禁外留给下一单。先单独把原有的 @safe 消警统一迁移到单一入口并验证了全仓零偏差，再落地新规则，并同步更新了规范、真值源、语料、台账与提案状态。全量回归 40 项、四类真值源校对、全仓 4248 个文件的影响面扫描、3000 轮随机测试与 10 项撤回变异检验全部通过，目前已整理好日志与汇总待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h17m · 测试耗时 0s · Token 1.37M（in 1.10M / out 268.0k / think 76.1k / cache 50.46M） · 3 轮
+- **相关产出**：提交 `a0eb1c8e` · [docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -250,11 +261,11 @@
 
 #### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 28m54s（Agent 28m54s + 测试 0s）
-- **累计 Token 与费用**：agy 833.8k · claude 4.75M ($3.07)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h46m（Agent 1h46m + 测试 0s）
+- **累计 Token 与费用**：agy 2.20M · claude 4.75M ($3.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
-- **需你留意的事（共 10 项）**：
+- **需你留意的事（共 15 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单要求 E0322 语料保持 gap 且本单期间报 W0204，但 spec_corpus 校验器会把 gap 下多出的 W0204 判成现行误报；第 0 步未改代码，已在设计卡标出并请核对线确认在实施期暂切为 known 归属 1b。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】next/09 与 P-07 §3.4.4 未明确函数体本身已有 E0202/E0227 错误且未消警时是否仍报 W0307，实测波及 8 个既有 run 语料和 7 个历史探针；第 0 步暂按规范严格字面口径写入设计卡与影响预测，请核对线在补充说明中确认。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“本单不做”第 3 条要求 E0322 语料保持 gap，而 spec_corpus.ts judge 的 gap 分支把放开后多出的 W0204 判为现行误报，两者冲突；实施方已报告，验收线在 rework_items 里给出处置：N1 改 known 归 1b，P1 补 @safe 并保持 gap。
@@ -265,6 +276,11 @@
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单未提前提示严格落实 W0307 会波及 8 个既有含错误 run 语料、2 个既有正例与 7 个历史探针；已按第 0 步核对答复确认为严格口径，并约定实施期先单独成刀完成 W0201 零漂移迁移。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求 E0322 语料保持 gap，而 spec_corpus.ts 的 gap 判定会把放开后多出的 W0204 判为误报，两者冲突；本轮核实实施方已按上轮答复处理：N1 改 known 归 1b，P1 补 @safe 后保持 gap。冲突本身在交接单层面仍然存在，建议波次出口时修订交接单模板对“保持 gap”的写法。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实施方自报的 22/22 先红、census 基线 1927/542/gated 37 这些数字没有复跑，留到正式验收时实测。
+  - 【流程摩擦·agy-code·编码与自检】交接单与 spec_corpus 校验规则冲突：交接单要求 E0322 保持 gap 且 1a 期间报 W0204，但 spec_corpus 会把 gap 里多出的 W0204 判为误报；已按第 0 步核对定案将 E0322-N1 切为 mode: known（归 1b）并给 E0322-P1 补 @safe 保持 gap。
+  - 【流程摩擦·agy-code·编码与自检】W0307 波及范围未在交接单提示：严格落实 W0307 会影响 8 条既有含错 @safe 语料与 7 条历史探针；已按第 0 步核对确认严格口径，同步更新语料并先单独成刀完成 W0201 零漂移迁移。
+  - 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 ArenaStorable 无法自动进入内建标记特征表；已扩充 3 行规则纳入全部状态为现行的 marker_trait 并重新生成产物。
+  - 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 .jni（补入 h06_stmt_safe_contexts/case.jni），且 E0329-P1/E0331-P1/W0204-P1 实含品牌故保持未改留 1b（另补无品牌 P2）并从 contentDiffers 调入 expected_other_change，同时移除未变化的 h01_safe_method_jn/case.jn。
+  - 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123 后工具实跑内置随机种子 1784 且无 Arena 算子；已如实记录实测种子 1784 零缺陷结果，并将 Arena fuzz 算子按交接单口径记入已知未实现留 S2.3-3。
 
 #### T-20261123-s2-3-1b-arena-brand-rules · S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）
 

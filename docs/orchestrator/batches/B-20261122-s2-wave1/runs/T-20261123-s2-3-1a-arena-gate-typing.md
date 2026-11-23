@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：a687c9b9
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 28m54s（Agent 28m54s + 测试 0s）；消耗：agy 833.8k · claude 4.75M ($3.07)
+- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：90c3d9af
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h46m（Agent 1h46m + 测试 0s）；消耗：agy 2.20M · claude 4.75M ($3.07)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-11-23 14:36:13 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-11-23 14:41:42 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 c21eee8d 并推送 |
 | 2026-11-23 14:42:28 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-23 16:00:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a0eb1c8e |
 
 ## 主控实测
 
@@ -34,3 +35,8 @@
 - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单未提前提示严格落实 W0307 会波及 8 个既有含错误 run 语料、2 个既有正例与 7 个历史探针；已按第 0 步核对答复确认为严格口径，并约定实施期先单独成刀完成 W0201 零漂移迁移。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求 E0322 语料保持 gap，而 spec_corpus.ts 的 gap 判定会把放开后多出的 W0204 判为误报，两者冲突；本轮核实实施方已按上轮答复处理：N1 改 known 归 1b，P1 补 @safe 后保持 gap。冲突本身在交接单层面仍然存在，建议波次出口时修订交接单模板对“保持 gap”的写法。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对不允许跑实现后的 impact_scan 和先红探针，本轮只核对了源码与规范，实施方自报的 22/22 先红、census 基线 1927/542/gated 37 这些数字没有复跑，留到正式验收时实测。
+- 【流程摩擦·agy-code·编码与自检】交接单与 spec_corpus 校验规则冲突：交接单要求 E0322 保持 gap 且 1a 期间报 W0204，但 spec_corpus 会把 gap 里多出的 W0204 判为误报；已按第 0 步核对定案将 E0322-N1 切为 mode: known（归 1b）并给 E0322-P1 补 @safe 保持 gap。
+- 【流程摩擦·agy-code·编码与自检】W0307 波及范围未在交接单提示：严格落实 W0307 会影响 8 条既有含错 @safe 语料与 7 条历史探针；已按第 0 步核对确认严格口径，同步更新语料并先单独成刀完成 W0201 零漂移迁移。
+- 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 ArenaStorable 无法自动进入内建标记特征表；已扩充 3 行规则纳入全部状态为现行的 marker_trait 并重新生成产物。
+- 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 .jni（补入 h06_stmt_safe_contexts/case.jni），且 E0329-P1/E0331-P1/W0204-P1 实含品牌故保持未改留 1b（另补无品牌 P2）并从 contentDiffers 调入 expected_other_change，同时移除未变化的 h01_safe_method_jn/case.jn。
+- 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123 后工具实跑内置随机种子 1784 且无 Arena 算子；已如实记录实测种子 1784 零缺陷结果，并将 Arena fuzz 算子按交接单口径记入已知未实现留 S2.3-3。
