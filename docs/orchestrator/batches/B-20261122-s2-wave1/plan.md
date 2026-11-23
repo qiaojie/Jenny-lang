@@ -11,10 +11,10 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) |
-| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -111,6 +111,8 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 任务 T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
+
 #### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-23 11:38:44 +09:00）
 
 - **做了什么**：这一步已完成 Arena 规范前置单的第 0 步触点全扫、示例解析实测与结构设计卡落盘。实测确认 P-07 §3.3 的 Arena 可写切片与新方法示例现行解析器已全部无语法错误（仍由门禁拦住），只有 P-07 §3.4 的语句级 @safe 需要补一个轻量语法节点与门禁规则，且全仓不新增任何平行状态表，规模可控无需拆单。各项真值源改动、新分配警告码与故障名、新建 Arena 内建蓝图及影响面预测均已写入任务日志并提交，可转入第 0 步复核。
@@ -183,7 +185,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261122-s2-3-0-arena-spec · S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁）
 
-- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261122-s2-3-0-arena-spec` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h56m（Agent 1h27m + 测试 29m43s）
 - **累计 Token 与费用**：agy 974.2k · claude 20.81M ($9.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261122-s2-3-0-arena-spec.md) · [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [详细流水](runs/T-20261122-s2-3-0-arena-spec.md)
@@ -208,4 +210,28 @@
   - 【流程摩擦·claude-acceptance·独立复核】编排提示只要求改“提案总表该提案一行”的状态栏，但 proposal/README.md 里还有一张批次 2B′ 对账表也写着本单“待独立验收”；本线只改了总表和卷首状态行，对账表留给波次出口核对。
   - E0112-N16～N18 每份放了多种写法，语料工具只比对码的集合；单把 raise、break 放进白名单时 N18 仍是绿的，需在 S2.3-1 拆成一种写法一个文件。
   - proposal/README.md 的批次 2B′ 对账表里，P-07 §3.3、P-07 §3.4、P-21 乙三行仍写“待独立验收”；它不是提案总表，本线没改，留给波次出口核对。
+
+#### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261123-s2-3-1b-arena-brand-rules · S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md) · [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [详细流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
+- **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
