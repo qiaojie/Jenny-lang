@@ -15,6 +15,7 @@ import {
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
 import {
+  arenaStorableType,
   boxableType,
   isViewType,
   nonViewType,
@@ -27,6 +28,7 @@ import {
   type PredAnswer,
   type PredIndex,
 } from "../predicates.ts";
+import { checkArenaStorableArg, isAbstractTypeForArena } from "../arena/index.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
@@ -37,7 +39,7 @@ import { expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraint
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
-import { type FixCode, E0218, E0217, E0203, E0335, E0515, E0512, E0344, E0343, E0304, E0340, E0339, E0305 } from "./codes.ts";
+import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0304, E0340, E0339, E0305 } from "./codes.ts";
 import {
   INT_BYTES,
   intLitValue,
@@ -307,6 +309,7 @@ const evalAutoMarker = (ix: PredIndex, t: TypeExpr, marker: string): PredAnswer 
   switch (marker) {
     case "NonView": return nonViewType(ix, t, true);
     case "Boxable": return boxableType(ix, t, true);
+    case "ArenaStorable": return arenaStorableType(ix, t);
     case "TrivialCopy": return trivialCopyType(ix, t);
     case "SharedValue": return sharedValueType(ix, t);
     case "UniqueMove": return uniqueMoveType(ix, t);
@@ -373,6 +376,18 @@ export const autoMarkerFailMsg = (
     }
     return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请为泛型形参补写 \`Boxable\` 约束（如 \`<${typeHeadName(arg)}: Boxable>\`，常用组合可用约束别名如 \`type Key = Boxable + Eq + Hash\`）`;
   }
+  if (traitName === "ArenaStorable") {
+    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+      return `${contextLabel}：\`Self\` 不满足 \`ArenaStorable\` 约束（需不含析构、\`gc\` 与视图）${srcNote}；请为 trait 声明加上 \`: ArenaStorable\`（如 \`trait Node: ArenaStorable\`）`;
+    }
+    if (isViewType(dc.in.predIx, resolved) === "yes") {
+      return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`ArenaStorable\` 约束（文本用 \`arena str\`，动态序列用 \`arena []T\`）${srcNote}`;
+    }
+    if (!isAbstractTypeForArena(dc, resolved, dc.state.ctx.typeParams)) {
+      return `${contextLabel}：\`${shown}\` 不满足 \`ArenaStorable\` 约束（需要析构、含 \`gc\` 内容或非可存类型，不能存入 Arena）${srcNote}`;
+    }
+    return `${contextLabel}不满足 \`ArenaStorable\` 约束${srcNote}；请为泛型形参补写 \`ArenaStorable\` 约束（如 \`<${typeHeadName(arg)}: ArenaStorable>\`，常用组合可用约束别名如 \`type ArenaObj = Boxable + ArenaStorable\`）`;
+  }
   return `${contextLabel}不满足 \`${traitName}\` 约束${srcNote}`;
 };
 
@@ -395,7 +410,52 @@ export const checkRefCtorInnerBoxable = (
   if (ctor === "shared" || ctor === "raw") return;
   const innerResolved = expandTypeAlias(dc, innerTy) ?? innerTy;
   if ((ctor === "heap" || ctor === "gc") && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) return;
-  if (ctor === "arena" && innerResolved.kind === "TypeName" && nomName(innerResolved) === "str") return;
+  if (ctor === "arena") {
+    if (innerResolved.kind === "TypeName" && nomName(innerResolved) === "str") return;
+    if (innerResolved.kind === "TypeSlice") {
+      // P-33 §9.3：`arena []T` / `arena(mut) []T` 豁免 Boxable 与 E0203，仅查元素 T 满足 ArenaStorable（具体报 E0327、泛型报 E0515）
+      checkArenaStorableArg(
+        dc,
+        innerResolved.elem,
+        span,
+        tpBounds,
+        buildMarkerPredIx(dc, tpBounds, tpSets),
+        (t) => satisfiesTrait(dc, t, "ArenaStorable", tpBounds, tpSets),
+        `\`arena []${showType(dc, innerResolved.elem)}\` 的元素类型`,
+      );
+      return;
+    }
+    if (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn") return; // 已由 walkTypes 报 E0304，不叠报
+    if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return; // 已报 E0304，不叠报
+    if (isAbstractTypeForArena(dc, innerResolved, tpBounds)) {
+      const boxOk = satisfiesTrait(dc, innerResolved, "Boxable", tpBounds, tpSets);
+      const storOk = satisfiesTrait(dc, innerResolved, "ArenaStorable", tpBounds, tpSets);
+      if (!boxOk && !storOk) {
+        const tn = typeHeadName(innerTy);
+        diag(
+          dc,
+          E0515,
+          `引用构造器 \`arena ${showType(dc, innerTy)}\` 的内层类型不满足 \`Boxable + ArenaStorable\` 约束；请补写 \`<${tn}: Boxable + ArenaStorable>\`（常用组合可用约束别名如 \`type ArenaObj = Boxable + ArenaStorable\`）`,
+          span,
+        );
+      } else if (!boxOk) {
+        diag(dc, E0515, autoMarkerFailMsg(dc, innerTy, "Boxable", `引用构造器 \`arena ${showType(dc, innerTy)}\` 的内层类型`, ""), span);
+      } else if (!storOk) {
+        diag(dc, E0515, autoMarkerFailMsg(dc, innerTy, "ArenaStorable", `引用构造器 \`arena ${showType(dc, innerTy)}\` 的内层类型`, ""), span);
+      }
+      return;
+    }
+    checkArenaStorableArg(
+      dc,
+      innerTy,
+      span,
+      tpBounds,
+      buildMarkerPredIx(dc, tpBounds, tpSets),
+      (t) => satisfiesTrait(dc, t, "ArenaStorable", tpBounds, tpSets),
+      `\`arena ${showType(dc, innerTy)}\` 的对象类型`,
+    );
+    return;
+  }
   if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return;
   if (isViewType(dc.in.predIx, innerResolved) === "yes") {
     if (ctor === "handle" || ctor === "borrow") {
@@ -978,6 +1038,17 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
           // 台账 D202：修复建议按构造器头是否带品牌区分——`arena('a) (T?)` 写 `arena('a)? T`，不带品牌的写 `arena? T`
           const head = t.brand !== null ? `${t.ctor}('${t.brand})` : t.ctor;
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${head}? T\`，要装可空值经具名 struct 字段`, tSpan);
+        } else if (t.ctor === "arena" && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) {
+          diag(dc, E0304, `引用构造器 \`arena\` 的直接内层不得为 \`${innerResolved.kind === "TypeDyn" ? "dyn" : "fn"}\`（next/00 §1.7.1）`, tSpan);
+        } else if (
+          t.ctor === "arena" &&
+          t.params.includes("mut") &&
+          innerResolved.kind === "TypeName" &&
+          nomName(innerResolved) === "str" &&
+          !(t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str")
+        ) {
+          // 别名展开后的 `arena(mut) str` 同样报 E0323（直接写出的由 type_wellformed 报，不重复）
+          diag(dc, E0323, "`arena(mut) str` 不合法：`arena str` 恒只读（类型别名展开后同样检查，next/04 §6.5）", tSpan);
         }
         // P-33 + D89：统一走 checkRefCtorInnerBoxable（泛型类型别名体在定义处豁免，展开使用点全检）
         if (!inGenericAliasBody) {
@@ -991,6 +1062,9 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         // 裁定 P-20 第 11 项（别名展开同查）：别名展开后的 `handle? T`（弱柄）同样报 E0301；直接写出的由 type_wellformed 报，这里只补别名路径
         if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "handle" && !innerResolved.params.includes("own")) {
           diag(dc, E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null（类型别名展开后同样检查）", t.span);
+        }
+        if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "arena" && innerResolved.brand === null) {
+          diag(dc, E0331, "不带品牌的 arena 指针已内建 null，再叠加 `?` 冗余（类型别名展开后同样检查，next/04 §4.1）", t.span);
         }
         if (isRefCtor(innerResolved) && innerResolved.ctor === "borrow") {
           diag(dc, E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / arena('a) / handle(own) / raw 合法）`, t.span);
@@ -1101,7 +1175,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
             const argForCheck = resolveSelfIn(nextSelfType, arg);
             for (const tr of exp.traits) {
-              if (inGenericAliasBody && (tr.key === "NonView" || tr.key === "Boxable")) continue;
+              if (inGenericAliasBody && (tr.key === "NonView" || tr.key === "Boxable" || tr.key === "ArenaStorable")) continue;
               if (!satisfiesTrait(dc, argForCheck, tr.key, curBounds, curSets)) {
                 if (tr.key === "Boxable") failedBoxableParams.add(tp.name);
                 // P-33 Q2-A：内建容器 Vec/SlotBuf/SlotPut 的具体视图实参在函数体内交由 checkViewContainer 唯一报 E0203；
@@ -1119,7 +1193,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
                   }
                 }
                 const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
-                if (tr.key === "NonView" || tr.key === "Boxable") {
+                if (tr.key === "NonView" || tr.key === "Boxable" || tr.key === "ArenaStorable") {
                   diag(dc, E0515, autoMarkerFailMsg(dc, arg, tr.key, `\`${head}<${showType(dc, arg)}>\` 的类型实参`, srcNote), tSpan);
                 } else {
                   diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, tSpan);

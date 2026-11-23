@@ -196,7 +196,7 @@ export function checkModuleReport(
     ...depGateDiags,
   ];
   return {
-    diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: false, emitUnused: false }),
+    diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: true, emitUnused: true }),
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
   };

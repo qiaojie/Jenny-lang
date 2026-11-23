@@ -17,11 +17,13 @@ export const feature: SyntaxFeature = {
   gate: [
     {
       nodeKind: "TypeRef",
-      // S1.3：`heap T` / `heap dyn` / `heap fn` 已放开；gc 系（含 gc dyn / gc fn
-      // 托管擦除载体）与其余存储构造器仍 deferred。S2.2-1（2026-11-12）：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 放开
+      // S1.3：`heap T` / `heap dyn` / `heap fn` 已放开；S2.2-1：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 放开；
+      // S2.3-1a（2026-11-23）：无品牌 `arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T` 放开；
+      // 带品牌 `arena('a) ...` 仍维持 E0109 门禁（归 1b）
       matches: (n) => {
-        const c = (n as { ctor: string }).ctor;
-        return c !== "heap" && c !== "handle" && c !== "borrow";
+        const ref = n as { ctor: string; brand: string | null };
+        if (ref.ctor === "arena") return ref.brand !== null;
+        return ref.ctor !== "heap" && ref.ctor !== "handle" && ref.ctor !== "borrow";
       },
       production: "RefCtor",
       reason: "`gc` / `raw` / `arena` / `shared` 存储/引用构造器 deferred（随 next/02–04、06 卷回归）",

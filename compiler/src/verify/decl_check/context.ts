@@ -510,7 +510,7 @@ export const okWant = (dc: DeclCheckCtx, w: TypeExpr | null): TypeExpr | null =>
 };
 
 /** 语义上确知的非数值名：`void`/`AnyError`/`Range`/`RangeInclusive` 进名位须严格比较（不能宽松放行） */
-export const SPECIAL_NAMES: ReadonlySet<string> = new Set(["void", "AnyError", "Range", "RangeInclusive"]);
+export const SPECIAL_NAMES: ReadonlySet<string> = new Set(["void", "AnyError", "Range", "RangeInclusive", "BumpArena"]);
 
 /** 名字确知：标量、字符串族、本构建可见的 struct / enum / error、泛型名义内建（`Vec`/`SlotBuf`/`SlotPut`——
     R4-B4 实例实参不变式要求进入严格比较）；其余（opaque、Self、Ordering/FaultCode/具名错误等）不比较。 */
@@ -561,8 +561,8 @@ export const unknownTypeName = (dc: DeclCheckCtx, t: TypeExpr): boolean =>
  * - "reported"：命中已登记的诊断域（值位未知名=E0347、可见宿主未知成员=E0339）——由对应管线报告。
  * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
  */
-// S2.2-1（2026-11-12）：`handle` / `borrow` 放开，类型有完整判定，不再是门禁内构造器
-export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["gc", "raw", "arena", "shared"]);
+// S2.2-1（2026-11-12）：`handle` / `borrow` 放开；S2.3-1a（2026-11-23）：无品牌 `arena` 放开（带品牌 `arena('a)` 由 deferredOwnerIn 单独归 S2.3）
+export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["gc", "raw", "shared"]);
 
 /**
  * S5e：外部不透明节点的来源——根名是 `import c` 别名（`import_c`），否则是导入的包成员（`package`：根名是导入名，或根是
@@ -627,7 +627,10 @@ export const gatedBy = (dc: DeclCheckCtx, owner: string): "gated" => { dc.state.
 /** 类型里第一个延迟域构造器 / 属主名的归属切片；没有则 null（`containsDeferredTy` 就是它非 null——一个遍历，不另写一份） */
 export const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string | null => {
   if (t === null || t === undefined || d > 8) return null;
-  if (t.kind === "TypeRef") return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.3–S4.1" : deferredOwnerIn(t.inner, d + 1);
+  if (t.kind === "TypeRef") {
+    if (t.ctor === "arena") return t.brand !== null ? (GATED_CTOR_OWNER.arena ?? "S2.3") : deferredOwnerIn(t.inner, d + 1);
+    return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.3–S4.1" : deferredOwnerIn(t.inner, d + 1);
+  }
   if (t.kind === "TypeName") {
     if (DEFERRED_HOSTS.has(nomName(t))) return gatedOwnerOfHost(nomName(t));
     for (const seg of t.segArgs) for (const a of seg) { const o = deferredOwnerIn(a, d + 1); if (o !== null) return o; }

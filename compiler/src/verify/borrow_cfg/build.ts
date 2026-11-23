@@ -46,7 +46,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
 import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
-import { refSentinel } from "./types.ts";
+import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
 
 const unknown = (): CoreType => ({ kind: "unknown" });
 const opaque = (span: SourceSpan, path: readonly string[] | null = null): BcExpr => ({
@@ -130,10 +130,20 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         const f = t.inner;
         return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
       }
-      // S2.2-1（2026-11-12）：句柄与 guard 有完整的核心类型——以哨兵名 + 内层实参表示（storageClass / hasUnknown / isView 按名判，见 borrow_cfg/types.ts）；
-      // 其余构造器（gc / arena / shared / raw）仍 deferred，按未知处理
+      // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a：无品牌 arena 族（5 种形态）有完整核心类型；
+      // 带品牌 arena('a) 与 gc / shared / raw 仍 deferred，按未知处理
       if (t.ctor === "handle" || t.ctor === "borrow") {
         return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(t.inner, seenAliases) ?? unknown()] };
+      }
+      if (t.ctor === "arena" && t.brand === null) {
+        const isMut = t.params.includes("mut");
+        if (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
+          return { kind: "name", name: ARENA_STR, args: [] };
+        }
+        if (t.inner.kind === "TypeSlice") {
+          return { kind: "name", name: isMut ? ARENA_MUT_SLICE : ARENA_SLICE, args: [coreType(t.inner.elem, seenAliases) ?? unknown()] };
+        }
+        return { kind: "name", name: isMut ? ARENA_MUT : ARENA_READ, args: [coreType(t.inner, seenAliases) ?? unknown()] };
       }
       return unknown();
     case "TypeNullable":
@@ -680,7 +690,11 @@ function buildBcExprNode(e: Expr): BcExpr {
       // 复验 Minor1：`new stack` 的非合法操作数已被 E0309 拦截——脱糖为 opaque
       // （不可证值），避免操作数的 seq 再连带出 E0207 噪声
       if (e.head.ctor === "stack") return { kind: "opaque", path: null, span: e.span };
-      const parts = [...e.options.map((o) => buildBcExpr(o.value)), buildBcExpr(op)];
+      const parts = [
+        ...(e.head.ctor === "arena" && e.head.arena !== null ? [{ kind: "ident" as const, name: e.head.arena, span: e.head.span }] : []),
+        ...e.options.map((o) => buildBcExpr(o.value)),
+        buildBcExpr(op),
+      ];
       // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
       // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };

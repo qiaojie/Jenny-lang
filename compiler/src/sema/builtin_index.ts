@@ -397,6 +397,16 @@ export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; rea
       if (t.ctor === "borrow") {
         return { host: t.params.includes("mut") ? "borrow(mut) T" : "borrow T", args: [t.inner] };
       }
+      if (t.ctor === "arena" && t.brand === null) {
+        const isMut = t.params.includes("mut");
+        if (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
+          return isMut ? null : { host: "arena str", args: [] };
+        }
+        if (t.inner.kind === "TypeSlice") {
+          return { host: isMut ? "arena(mut) []T" : "arena []T", args: [t.inner.elem] };
+        }
+        return { host: isMut ? "arena(mut) T" : "arena T", args: [t.inner] };
+      }
       return null;
     }
     case "TypeDyn":

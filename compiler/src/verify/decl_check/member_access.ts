@@ -14,6 +14,12 @@ import { inferLiteralTargetType } from "./literals.ts";
 import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl } from "./call_sig.ts";
 import { synth } from "./synth.ts";
 import { unresolvedHost } from "./unprovable.ts";
+import {
+  checkArenaMethodCall,
+  isUnbrandedArena,
+  lookupBumpArenaMethod,
+  reportArenaDirectFieldRead,
+} from "../arena/index.ts";
 
 /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
 export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
@@ -51,7 +57,13 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
       }
       return;
     }
-    if (BUILTIN_HOSTS.has(host)) {
+    if (BUILTIN_HOSTS.has(host) && !dc.in.idx.structs.has(host) && !dc.in.idx.enums.has(host)) {
+      if (host === "BumpArena") {
+        if (lookupBumpArenaMethod(c.name, true) === null) {
+          diag(dc, E0339, `内建类型 \`BumpArena\` 没有关联函数 \`${c.name}\``, c.span);
+        }
+        return;
+      }
       const hasDefault = c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined;
       if (!hasDefault && !BUILTIN_FUNCS.has(`${host}.${c.name}`) && !dc.in.idx.methods.has(`${host}.${c.name}`) && !dc.in.idx.variants.has(`${host}.${c.name}`)) {
         diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
@@ -85,6 +97,43 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     const isWeakClone = c.name === "clone" && !bt0.params.includes("own");
     if (!isWeakClone && handleMethodSig(bt0, c.name, c.span) === null) {
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有方法 \`${c.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard；内建方法：${bt0.params.includes("own") ? "weak / " : ""}get / get_mut / is_borrowed${bt0.params.includes("own") ? "" : " / eq / clone"}）`, c.span);
+    }
+    return;
+  }
+  if (isUnbrandedArena(bt0)) {
+    checkArenaMethodCall(dc, bt0, c.name, c.span, (inner, mName) => {
+      const prov = pickProvider(dc.in.idx, { kind: "member", name: mName }, inner);
+      if (prov !== null) {
+        const selfParam = prov.prov.fn.params.find((p) => p.isSelf);
+        return { exists: true, isMutSelf: selfParam?.mode === "mut" };
+      }
+      if (inner.kind === "TypeName") {
+        const tn = nomName(inner);
+        const bm = BUILTIN_METHODS.get(`${tn}.${mName}`);
+        if (bm !== undefined) {
+          const selfParam = bm.sig.params.find((p) => p.isSelf);
+          return { exists: true, isMutSelf: selfParam?.mode === "mut" };
+        }
+        const mDecl = dc.in.idx.methods.get(`${tn}.${mName}`);
+        if (mDecl !== undefined) {
+          const selfParam = mDecl.params.find((p) => p.isSelf);
+          return { exists: true, isMutSelf: selfParam?.mode === "mut" };
+        }
+      }
+      if (inner.kind === "TypeSlice") {
+        const bm = BUILTIN_METHODS.get(`[]T.${mName}`);
+        if (bm !== undefined) {
+          const selfParam = bm.sig.params.find((p) => p.isSelf);
+          return { exists: true, isMutSelf: selfParam?.mode === "mut" };
+        }
+      }
+      return { exists: false, isMutSelf: false };
+    });
+    return;
+  }
+  if (bt0.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
+    if (lookupBumpArenaMethod(c.name, false) === null) {
+      diag(dc, E0339, `内建类型 \`BumpArena\` 没有方法 \`${c.name}\``, c.span);
     }
     return;
   }
@@ -268,7 +317,11 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
   if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
     return;
-    }
+  }
+  if (isUnbrandedArena(bt0)) {
+    reportArenaDirectFieldRead(dc, bt0, e.name, e.span);
+    return;
+  }
   const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   if (bt.kind === "TypeName") {
     const tname = nomName(bt);

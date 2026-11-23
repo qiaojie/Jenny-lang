@@ -122,7 +122,8 @@ export const feature: SyntaxFeature = {
         !(n as { recovery: boolean }).recovery &&
         (n as { ctor: string }).ctor !== "heap" &&
         (n as { ctor: string }).ctor !== "stack" &&
-        (n as { ctor: string }).ctor !== "handle", // S2.2-1（2026-11-12）：`new handle T { … }` 放开
+        (n as { ctor: string }).ctor !== "handle" && // S2.2-1（2026-11-12）：`new handle T { … }` 放开
+        (n as { ctor: string }).ctor !== "arena", // S2.3-1a（2026-11-23）：无品牌 `new arena(a) T { … }` 放开（品牌由 BumpArena<'a> 的 TypeBrand 门禁继续拦）
       production: "NewHead",
       reason: "`new` 的 gc / shared / arena 类型头 deferred（随对应 vNext 卷回归）",
       fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆；帧栈动态分配写 `new stack [n]T { fill: v }`",

@@ -1,0 +1,186 @@
+// ============================================================================
+// verify/arena/arena_ownership —— 无品牌 Arena 族所有权与借用规则
+//
+// 规范依据：next/04 §4.1、§4.2、§4.7、§6.6；P-07 §3.3.2。
+// 承载规则：
+//   - E0325：平凡 arena 对象内联数组视图/for 借用；整段可写切片 `arena(mut) []T` / `Origin={m}` 禁以 `mut` 交出；
+//   - E0328：`get()` / `get_mut()` 局部借用令牌 `Origin={b}` 派生视图逃出所在函数；
+//   - E0202：同一函数内派生借用存活时对所属 `BumpArena` 重绑定 / `drop` / 覆写；
+//   - W0204：无品牌 arena 指针（含复合载体）经返回 / 长寿位置 / 逃逸闭包逃逸（可由 `@safe` 消除）；
+//   - W0306：局部可写切片绑定 `m = s.get_mut()?` 借出只读 `[]T` 视图（可由 `@safe` 消除）。
+//
+// 边界：不预放任何品牌或 kill 点版本状态（留 1b 设计卡统一定）。
+// ============================================================================
+
+import type { CoreType } from "../../core/types.ts";
+import type { SourceSpan } from "../../frontend/span.ts";
+import type { BcModule } from "../borrow_cfg/ir.ts";
+import {
+  ARENA_MUT,
+  ARENA_MUT_SLICE,
+  ARENA_READ,
+  ARENA_SLICE,
+  ARENA_STR,
+  isArenaSentinel,
+} from "../borrow_cfg/types.ts";
+
+export const E0325 = "E0325_ARENA_BORROW_OF_TRIVIAL";
+export const E0328 = "E0328_ARENA_VIEW_ESCAPES_CALL";
+export const W0204 = "W0204_ARENA_ESCAPE";
+export const W0306 = "W0306_ARENA_MUT_SLICE_NARROWING";
+
+/** 局部 arena 借用令牌前缀（Origin = {b}，逃出函数报 E0328 而非通用 E0207） */
+export const ARENA_TOK_PREFIX = "arena_tok:";
+/** 局部可写 arena 切片绑定 `val m = s.get_mut()?` 派生来源前缀（Origin = {m}，禁整段 `mut` 交出报 E0325） */
+export const ARENA_MSLICE_PREFIX = "arena_mslice:";
+
+export function isArenaTokOrigin(tok: string): boolean {
+  const bare = tok.endsWith("!ro") ? tok.slice(0, -3) : tok;
+  return bare.startsWith(ARENA_TOK_PREFIX);
+}
+
+export function isArenaMutSliceOrigin(tok: string): boolean {
+  const bare = tok.endsWith("!ro") ? tok.slice(0, -3) : tok;
+  return bare.startsWith(ARENA_MSLICE_PREFIX);
+}
+
+export function isArenaPtrType(ty: CoreType | null): boolean {
+  return ty !== null && ty.kind === "name" && isArenaSentinel(ty.name);
+}
+
+export function isArenaMutSliceType(ty: CoreType | null): boolean {
+  return ty !== null && ty.kind === "name" && ty.name === ARENA_MUT_SLICE;
+}
+
+export function isArenaMutRefType(ty: CoreType | null): boolean {
+  return ty !== null && ty.kind === "name" && ty.name === ARENA_MUT;
+}
+
+export function isArenaReadRefType(ty: CoreType | null): boolean {
+  return ty !== null && ty.kind === "name" && (ty.name === ARENA_READ || ty.name === ARENA_SLICE || ty.name === ARENA_STR);
+}
+
+/**
+ * 类型是否本身是或传递包含无品牌 arena 胖指针（用于 W0204 逃逸检查）：
+ * 覆盖直接 `arena ...`、结构体字段、枚举载荷、元组、数组、可空、容器实参等。
+ */
+export function containsArenaPtr(
+  model: BcModule,
+  ty: CoreType | null,
+  seen: Set<string> = new Set(),
+): boolean {
+  if (ty === null) return false;
+  switch (ty.kind) {
+    case "unknown":
+    case "slice":
+    case "closure":
+      return false;
+    case "star":
+    case "nullable":
+      return containsArenaPtr(model, ty.inner, seen);
+    case "array":
+      return containsArenaPtr(model, ty.elem, seen);
+    case "tuple":
+      return ty.items.some((t) => containsArenaPtr(model, t, seen));
+    case "name": {
+      if (isArenaSentinel(ty.name)) return true;
+      if (ty.args.some((a) => containsArenaPtr(model, a, seen))) return true;
+      if (seen.has(ty.name)) return false;
+      const st = model.structs.get(ty.name);
+      if (st !== undefined) {
+        seen.add(ty.name);
+        const r = st.fields.some((f) => containsArenaPtr(model, f.ty, seen));
+        seen.delete(ty.name);
+        return r;
+      }
+      const en = model.enums.get(ty.name);
+      if (en !== undefined) {
+        seen.add(ty.name);
+        const r = en.variants.some((v) => v.payload.some((t) => containsArenaPtr(model, t, seen)));
+        seen.delete(ty.name);
+        return r;
+      }
+      return false;
+    }
+  }
+}
+
+export type ArenaDiagEmit = (code: string, span: SourceSpan, message: string) => void;
+
+/** `W0204`：无品牌 arena 指针逃逸（可由 `@safe("...")` 在 `safe_attr.ts` 消除） */
+export function emitArenaEscapeWarning(
+  emit: ArenaDiagEmit,
+  span: SourceSpan,
+  way: "return" | "store" | "closure",
+): void {
+  const detail =
+    way === "return"
+      ? "经 `return` 离开当前函数"
+      : way === "store"
+        ? "存入比当前函数更长寿的位置"
+        : "被可能逃逸的闭包捕获";
+  emit(
+    W0204,
+    span,
+    `不带品牌的 arena 指针（或含它的复合值）${detail}，编译器无法静态证明其所属域在后续使用时仍存活（next/04 §4.7）；确认安全请在函数或语句上写 \`@safe("申明原因")\``,
+  );
+}
+
+/** `E0328`：从 arena 派生的视图经返回或 `mut` 去向逃出所在函数 */
+export function emitArenaViewEscape(
+  emit: ArenaDiagEmit,
+  span: SourceSpan,
+  way: "return" | "mut_dest",
+): void {
+  const detail = way === "return" ? "经 `return` 返回" : "写入比当前函数更长寿的 `mut` 位置";
+  emit(
+    E0328,
+    span,
+    `从 arena 借用绑定（\`get()\` / \`get_mut()\`）派生的视图是局部令牌，不能${detail}逃出所在函数（next/04 §4.2）；请返回 \`arena T\` / \`arena str\` / \`arena []T\` 胖指针或复制为拥有值`,
+  );
+}
+
+/** `E0325`（整段可写切片 `mut` 禁令，next/04 §6.6） */
+export function emitArenaMutSlicePassForbidden(
+  emit: ArenaDiagEmit,
+  span: SourceSpan,
+  way: "mut_arg" | "mut_self" | "mut_capture",
+): void {
+  const detail =
+    way === "mut_arg"
+      ? "作为 `mut` 实参交出"
+      : way === "mut_self"
+        ? "调用整段 `mut self` 方法"
+        : "被闭包以 `mut` 捕获";
+  emit(
+    E0325,
+    span,
+    `整段可写 arena 切片（\`s.get_mut()?\` 及其派生 \`[]T\` 位置）严禁${detail}（next/04 §4.2、§6.6）；请改传 \`arena(mut) []T\` 胖指针，或对单元素 \`m[i]\` / \`s.at(i)\` 做 \`mut\` 借用`,
+  );
+}
+
+/** `E0325`（平凡 arena 对象禁取视图/借用，next/04 §4.2） */
+export function emitArenaTrivialBorrowForbidden(
+  emit: ArenaDiagEmit,
+  span: SourceSpan,
+  detail: string,
+): void {
+  emit(
+    E0325,
+    span,
+    `不能从平凡 arena 对象${detail}（平凡 arena 对象只支持按位复制读与单次写，禁止取内联数组视图或借用，next/04 §4.2）`,
+  );
+}
+
+/** `W0306`（局部可写切片绑定 `m = s.get_mut()?` 借出只读 `[]T` 视图） */
+export function emitArenaMutSliceReadonlyView(
+  emit: ArenaDiagEmit,
+  span: SourceSpan,
+  where: string,
+): void {
+  emit(
+    W0306,
+    span,
+    `从可写 arena 切片借用绑定${where}借出只读 \`[]T\` 视图（不排除其他可写副本并发写入；确认安全请加 \`@safe("...")\`，next/04 §6.6）`,
+  );
+}
