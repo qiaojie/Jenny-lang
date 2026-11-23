@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：4cd1401f
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h51m（Agent 1h46m + 测试 5m1s）；消耗：agy 2.20M · claude 4.75M ($3.07)
+- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：0fd0654c
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h12m（Agent 2h1m + 测试 10m38s）；消耗：agy 2.20M · claude 16.03M ($8.70)
 
 ## 状态迁移
 
@@ -19,10 +19,15 @@
 | 2026-11-23 14:42:28 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-23 16:00:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a0eb1c8e |
 | 2026-11-23 16:05:26 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-s2-3-1a-arena-gate-typing |
+| 2026-11-23 16:26:06 +09:00 | ACCEPTING | BLOCKED_HUMAN | 健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
+- regress --full：40/40
+- patch_census：| 合计 | 51 | 22 | 6 | 270 | 105（+2） | 35（-1） | 9 |
+- impact_scan：可比 4248 个，预测外 0 处
+- fuzz：种子 20280012，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -41,3 +46,8 @@
 - 【流程摩擦·agy-code·编码与自检】builtin_sync 导出过滤限制：原脚本只导出文档表阶段 1 类型且保留状态列反引号，导致阶段 2 现行的 ArenaStorable 无法自动进入内建标记特征表；已扩充 3 行规则纳入全部状态为现行的 marker_trait 并重新生成产物。
 - 【流程摩擦·agy-code·编码与自检】impact_scan 配对路径与 3 条品牌正例归属微调：impact_scan 对配对探针同时登记 .jn 与 .jni（补入 h06_stmt_safe_contexts/case.jni），且 E0329-P1/E0331-P1/W0204-P1 实含品牌故保持未改留 1b（另补无品牌 P2）并从 contentDiffers 调入 expected_other_change，同时移除未变化的 h01_safe_method_jn/case.jn。
 - 【流程摩擦·agy-code·编码与自检】fuzz.ts 暂未支持显式 --seed 透传与无品牌 Arena 生成算子：传入 --seed 20261123 后工具实跑内置随机种子 1784 且无 Arena 算子；已如实记录实测种子 1784 零缺陷结果，并将 Arena fuzz 算子按交接单口径记入已知未实现留 S2.3-3。
+- 【流程摩擦·claude-acceptance·独立复核】提示词规定 soundness_defects>0 走红色熔断、不自动返工，而验收 SOP §5 第 4 条允许对根因清楚的局部漏路径做 1 轮小返工；两条规则冲突，我按熔断优先给了 NEED_HUMAN，在选项里推荐退回小返工。
+- 【流程摩擦·claude-acceptance·独立复核】spec_corpus 按文件比较诊断码集合，多分支合在一个文件时撤回单个分支门禁仍绿，和交接单“每个独立分支至少一格”对不上；只能靠拆文件弥补，建议规则写明一个分支一个文件，或让工具支持逐行期望。
+- 【流程摩擦·claude-acceptance·独立复核】一条带 shell for 循环和 grep 管道的 Bash 命令在 don't-ask 模式下被拒，我改用 run_probes.mjs 的 --msg 选项，用单条 node 命令完成，不影响结论。
+- 【流程摩擦·claude-acceptance·独立复核】交接单要求提案总表 P-33 行“追加”状态，实施方实际改写了原文“待随 S2.3-1 同批落地”；规则没写明提案总表是否也只许追加，我记为次要，没有动。
+- 【流程摩擦·claude-acceptance·独立复核】第 0 步 FC 失败关闭清单按写法形状枚举（6 类直接访问），漏了模式解构，第 0 步核对也没查出来；规则没要求按“哪些语法位置会消费 arena 内层值”系统清点，建议 1b 的设计卡按消费点列清单。
