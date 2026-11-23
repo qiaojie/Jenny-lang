@@ -1,0 +1,15 @@
+module demo.local
+struct Leaf { opt: i64? }
+// 纸面反例（P-35 v2 定点复核 D-M1）：默认轨，无 @safe。
+// 区间内无用户调用、无 .await、不碰 BumpArena，满足 v2 R2 三条前提。
+// 若后端据此消去 g 的 active_muts 登记，p == q 时 q.set(z) 不再触发 RUNTIME_BORROW_VIOLATION，
+// 已窄化的 g.opt 随后读到 null。
+fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g: Leaf = p.get_mut()?
+  if g.opt != null {
+    val z: Leaf = Leaf { opt: null }
+    q.set(z)?
+    return g.opt
+  }
+  return 0
+}

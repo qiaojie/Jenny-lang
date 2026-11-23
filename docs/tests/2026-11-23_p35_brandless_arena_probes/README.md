@@ -34,6 +34,8 @@ n12_local_no_l0_bypass         默认=E0329  --allow-vnext=E0329  run=◇ 不可
 
 ```text
 cx01_ro_method_kill                    W0204,E0329
+cx02_get_borrow_default_track          零诊断
+cx03_elide_borrow_entry_alias_write    零诊断
 v01_ro_param_field_write               E0329,W0307
 v02_slice_elem_write_via_field         E0106,E0329,W0307
 v03_slice_param_elem_write             E0106,E0329,W0307
@@ -60,3 +62,4 @@ v11_branded_slice_ro_binding_write     E0106
 - `n08`、`n09`、`v07`：当前文法仍接受 `BumpArena<'a>` / `arena('a) T`（`--allow-vnext` 零诊断），落地后在文法层移除 `Brand` 报 `E0105` 并附 P-35 迁移提示。
 - `n12`：当前 `develop` 上局部 `new arena(a)` 直访已报 `E0329`（未实现 L0 局部免检）；`jrt` 尚无 `BumpArena`（随 `S2.3-2`），全部运行期用例当前不可执行。
 - `cx01`、`v05`、`v06`、`v08`、`v09`、`v10`：分别验证只读方法调用需明确运行期副本调用语义（R3 / Q8）、无品牌与带品牌当前均报 `Hash` `E0515`（Q9），以及现行已存在单函数局部域产物溯源的 `E0202` 检查（R4）。
+- `cx02`、`cx03`（2026-11-24 `v2` 定点复核补充，提案附录 D）：两者都是现行默认轨的合法程序，现状零诊断。`cx02` 说明，Q8 (a) 把 `get()` 改成原地借用后，默认轨会新增 `RUNTIME_BORROW_VIOLATION`（D-B1）；`cx03` 说明，后端消除借用登记项时，若缺“无别名写”前提会击穿窄化（D-M1）。`jrt` 尚无 `BumpArena`，两者的运行期后果均为纸面推演。
