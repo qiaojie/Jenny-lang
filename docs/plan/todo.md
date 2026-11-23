@@ -15,7 +15,8 @@
 
 - [x] `S2.3-0` Arena 规范前置（[交接单](../handoff/T-20261122-s2-3-0-arena-spec.md)） ✅ 2026-11-23 · `51625ff8` · [返工复核报告](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md)
 - [x] `S2.3-1a` 放开无品牌 Arena 门禁，补全定型、P-33 §9 `ArenaStorable`、语句级 `@safe`（[交接单](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)，批次第 2 单） ✅ 2026-11-23 · `3ae2f0b9` · [验收与返工复核报告](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)
-- [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）
+- [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）。2026-11-23 第 0 步暂停：决策单 Q1 选 B，等下一项拍板后续跑
+  - [ ] 拍板 [next/04 修订稿：品牌携带类型](./next04_brand_carrying_struct_amendment.md)（`G-34`，节点结构体的 `arena('a)` 字段），拍板后 1b 从第 0 步续跑并同批落地
 - [ ] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记）
 - [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`）：交接单待起草，需结构设计卡
 - [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口（`E0321`～`E0329` 全转 `run`，`S2.3` 的 `gated` 跳过清零）：交接单待起草
