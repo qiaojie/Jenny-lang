@@ -1,0 +1,11 @@
+// case: E0339-N170
+// spec: next/04 §4.1（S2.3-1a 第 0 步 §2.1a 跳过点 #1 清零反例）：无品牌 arena 指针调用不存在的方法报 E0339，不再按 gated 跳过
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(n: arena Node) -> void {
+  n.no_such_method()
+}

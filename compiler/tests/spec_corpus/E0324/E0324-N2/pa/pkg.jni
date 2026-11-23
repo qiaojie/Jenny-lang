@@ -1,0 +1,9 @@
+```jenny_decl
+module pa
+
+pub struct Node {
+  pub v: i64
+}
+
+pub fn take_mut(p: arena(mut) Node) -> void
+```

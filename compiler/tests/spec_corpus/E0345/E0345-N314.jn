@@ -1,0 +1,13 @@
+// case: E0345-N314
+// spec: next/04 §4.2、§6.5（S2.3-1a 第 0 步 §2.1a 跳过点 #2 清零反例）：裸值进 arena 位、heap↔arena 跨构造器、arena str 与 str 混写 == 均报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(n: Node, own h: heap Node, s: arena str) -> bool {
+  val p: arena Node = n
+  val q: arena Node = own h
+  return p == q && s == "abc"
+}

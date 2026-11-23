@@ -1,0 +1,10 @@
+// case: E0327-N3
+// spec: next/04 §6.2（P-33 §9.6 #13）：泛型别名展开 AP<String> 与 AS<String> 均报 E0327
+// expect: E0327
+// mode: run
+// milestone: M5
+
+type AP<T> = arena T
+type AS<T> = arena []T
+
+fn bad(p: AP<String>, s: AS<String>) {}

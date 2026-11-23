@@ -1,0 +1,18 @@
+// case: E0515-P33
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #4）：只要求 <T: ArenaStorable> 的切片 API（a.alloc_slice_fill(n, h)，h: handle U）零诊断（元素不要求 Boxable）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+struct U { v: i64 }
+
+@safe("调用方保证 arena 存活")
+fn make_handles<T: ArenaStorable>(a: BumpArena, n: isize, fill: T) -> arena(mut) []T {
+  return a.alloc_slice_fill(n, fill)
+}
+
+fn good(a: BumpArena, h: handle U) -> isize {
+  val s: arena(mut) []handle U = make_handles(a, 4, h)
+  return s.len()
+}

@@ -1,0 +1,21 @@
+// case: E0202-N72
+// spec: next/04 §2、§4.2（S2.3-1a）：同一函数内派生借用存活期间对所属 BumpArena 执行 drop 或重绑定报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad_drop() -> isize ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  drop a
+  return v.len()
+}
+
+fn bad_rebind() -> isize ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("hi")
+  val v: str = s.get()?
+  a = BumpArena.new(64)
+  return v.len()
+}

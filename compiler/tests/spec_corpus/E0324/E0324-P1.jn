@@ -1,9 +1,9 @@
 // case: E0324-P1
 // spec: next/04 §4.2
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
 
 struct Point { x: i64, y: i64 }
 fn look(p: arena Point) {}

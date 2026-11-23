@@ -1,0 +1,23 @@
+// case: E0329-N2
+// spec: next/04 §4.1、§4.2、§6.6（S2.3-1a FC-1 全部 6 类无品牌直接访问失败关闭报 E0329，TEMP(T13) 留 1b 放宽）
+// expect: E0329
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn read_kind(self) -> i64 { return self.kind }
+}
+
+fn bad(n: arena Node, p: arena(mut) Node, s: arena []i64) -> i64 {
+  val a: i64 = n.kind
+  p.kind = a
+  val b: i64 = n.read_kind()
+  val c: Node = *n
+  val d: i64 = s[0]
+  var acc: i64 = a + b + c.kind + d
+  for x in s {
+    acc = acc + x
+  }
+  return acc
+}

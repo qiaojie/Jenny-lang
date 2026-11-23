@@ -1,0 +1,19 @@
+// case: E0324-N3
+// spec: next/04 §4.2（S2.3-1a 多支路与别名/括号/字段路径同构探针）：只读 arena 指针（含别名 RNode、括号 (p)、结构体字段 h.p）调 get_mut/set/mut self 或写字段均报 E0324
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn inc(mut self) -> void { self.kind = self.kind + 1 }
+}
+type RNode = arena Node
+struct Holder { p: RNode }
+
+fn bad(p: RNode, h: Holder) -> void ! ArenaError {
+  val _1: Node = p.get_mut()?
+  (p).set(Node { kind: 1 })?
+  h.p.inc()
+  p.kind = 2
+}

@@ -1,14 +1,14 @@
 // case: E0112-P2
-// spec: next/09、next/05 §5.2（S2.2-2）：`@safe("申明文字")` 附着在函数（自由函数与 impl 方法）上合法，默认模式（无 `--allow-vnext`）不再报 E0109
+// spec: next/09、next/05 §5.2（S2.2-2 + S2.3-1a）：`@safe("申明文字")` 附着在自由函数与 impl 方法上合法且实际消除 W0201（不触发 W0307）
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip 只验证属性门禁放开，检查器零诊断即可
+// exec: skip 只验证属性门禁与消警，检查器零诊断即可
 
-struct S { v: i64 }
-@safe("申明")
-fn free() {}
+struct S { o: handle(own) i64 }
+@safe("调用方保证主柄存活")
+fn free(o: handle(own) i64) -> borrow i64 ! HandleError { return o.get()? }
 impl S {
-  @safe("申明")
-  fn m(self) -> i64 { return self.v }
+  @safe("调用方保证 self.o 存活")
+  fn m(self) -> borrow i64 ! HandleError { return self.o.get()? }
 }

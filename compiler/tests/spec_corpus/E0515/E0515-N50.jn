@@ -1,0 +1,19 @@
+// case: E0515-N50
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #5）：以 String / Vec<i64> / handle(own) U / heap U 调用 <T: Boxable + ArenaStorable> 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct U { v: i64 }
+
+@safe("调用方保证 arena 存活")
+fn put<T: Boxable + ArenaStorable>(a: BumpArena, x: T) -> arena T {
+  return new arena(a) x
+}
+
+fn bad(a: BumpArena, s: String, v: Vec<i64>, o: handle(own) U, h: heap U) -> void {
+  put(a, s)
+  put(a, v)
+  put(a, o)
+  put(a, h)
+}

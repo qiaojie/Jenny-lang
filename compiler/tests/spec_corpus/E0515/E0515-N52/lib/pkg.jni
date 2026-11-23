@@ -1,0 +1,5 @@
+```jenny_decl
+module lib
+
+pub fn put<T: Boxable + ArenaStorable>(a: BumpArena, x: T) -> arena T
+```

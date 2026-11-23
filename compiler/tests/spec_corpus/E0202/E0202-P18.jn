@@ -7,13 +7,11 @@
 struct S { v: i64 }
 struct Hold { slot: borrow S, n: i64 }
 enum Eg { A(borrow S), B }
-@safe("guard 只活在本函数内")
 fn inStruct(o: handle(own) S) -> i64 ! HandleError {
   val h: Hold = Hold { slot: o.get()?, n: 1 }
   assert(h.n == 1)
   return 0
 }
-@safe("guard 只活在本函数内")
 fn inEnum(o: handle(own) S) -> i64 ! HandleError {
   val e: Eg = Eg.A(o.get()?)
   match e {
@@ -22,7 +20,6 @@ fn inEnum(o: handle(own) S) -> i64 ! HandleError {
   }
   return 0
 }
-@safe("guard 只活在本函数内")
 fn inArray(o: handle(own) S) -> i64 ! HandleError {
   val g1: borrow S = o.get()?
   val g2: borrow S = o.get()?

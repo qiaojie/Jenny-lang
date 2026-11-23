@@ -1,9 +1,9 @@
 // case: E0322-N1
 // spec: next/04 §4.7
 // expect: E0322
-// mode: gap
+// mode: known
+// known: S2.3-1a 放开无品牌门禁后返回局部 BumpArena 指针先报 W0204；必然失效静态拒 E0322 归 T-20261123-s2-3-1b-arena-brand-rules
 // milestone: M5
-// vnext: true
 
 struct Node { kind: i64 }
 fn bad() -> arena Node {

@@ -1,11 +1,10 @@
 // case: E0109-N17
-// spec: next/00 附录 A `AnnotatedStmt`、next/09（P-07 §3.4，S2.3-0 补解析并维持 E0109 门禁，放开随 S2.3-1）
+// spec: next/04 §4.4（2026-11-23 S2.3-1a：`AnnotatedStmt` 门禁放开，按第 0 步复核保留编号改测仍 deferred 的品牌化 `BumpArena<'a>` / `arena('a) T` 门禁，留 1b 放开）
 // expect: E0109
 // mode: run
 // milestone: M5
 
-fn demo() -> i64 {
-  @safe("语句级标注在 S2.3-0 可解析但仍由 E0109 门禁拦住")
-  val x: i64 = 1
-  return x
+struct Node { k: i64 }
+fn demo(a: BumpArena<'a>, n: arena('a) Node) -> i64 {
+  return 0
 }

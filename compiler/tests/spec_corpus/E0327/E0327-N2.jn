@@ -1,0 +1,14 @@
+// case: E0327-N2
+// spec: next/04 §6.2（P-33 §9.6 #6）：具体类型 new arena(a) 含 String 字段的结构体与 val s: arena []String = a.empty_slice() 均只报 E0327、不叠报 E0515
+// expect: E0327
+// mode: run
+// milestone: M5
+
+struct HasStr { s: String }
+
+fn bad(a: BumpArena) -> void {
+  val _1: arena HasStr = new arena(a) HasStr { s: String.from_str("x") }
+  val _2: arena(mut) []String = a.empty_slice()
+  val _3: arena(mut) []String = a.alloc_slice_fill(2, String.from_str("y"))
+  val _4: arena Vec<i64> = null
+}

@@ -1,0 +1,20 @@
+// case: E0324-N2
+// spec: next/04 §4.2（S2.3-1a 五维探针反例：本地、成员导入、模块限定、跨包同名异源、配对 .jni 下只读 arena 传入 arena(mut) 均报 E0324）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+module case
+import pa
+import pa.{take_mut}
+import pb
+
+struct LocalNode { v: i64 }
+fn local_mut(p: arena(mut) LocalNode) -> void {}
+
+fn bad(l: arena LocalNode, a: arena pa.Node, b: arena pb.Node) -> void {
+  local_mut(l)
+  take_mut(a)
+  pa.take_mut(a)
+  pb.take_mut(b)
+}

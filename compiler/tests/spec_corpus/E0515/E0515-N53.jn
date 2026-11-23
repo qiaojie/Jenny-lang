@@ -1,0 +1,9 @@
+// case: E0515-N53
+// spec: next/04 §6.2（P-33 §9.6 #13）：泛型函数体内展开 AP<U>（U 无约束）报 E0515；别名体自身不报
+// expect: E0515
+// mode: run
+// milestone: M5
+
+type AP<T> = arena T
+
+fn bad<U>(p: AP<U>) {}

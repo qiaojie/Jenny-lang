@@ -1,0 +1,12 @@
+// case: E0515-P34
+// spec: next/01 §1.1.1、next/04 §6.2（P-33 §9.6 #7）：<T: Int> 封闭类型集形参分配进 Arena 零诊断（候选全员满足 Boxable + ArenaStorable）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+@safe("调用方保证 arena 存活")
+fn put_int<T: Int>(a: BumpArena, x: T) -> arena T {
+  val _s: arena(mut) []T = a.alloc_slice_fill(2, x)
+  return new arena(a) x
+}

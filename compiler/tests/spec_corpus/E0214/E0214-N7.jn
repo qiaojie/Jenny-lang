@@ -1,0 +1,15 @@
+// case: E0214-N7
+// spec: core/02 §3.3、next/04 §3.1（S2.3-1a 第 0 步 §2.1a 跳过点 #4 清零反例）：含 BumpArena 字段的结构体不再按 deferred 跳过，单独 own 移出字段报 E0214
+// expect: E0214
+// mode: run
+// milestone: M5
+
+struct Doc {
+  arena: BumpArena
+  root: arena i64
+}
+
+fn bad(own d: Doc) -> void {
+  val a: BumpArena = own d.arena
+  drop a
+}

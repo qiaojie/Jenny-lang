@@ -1,9 +1,8 @@
 // case: E0325-N1
 // spec: next/04 §4.2
 // expect: E0325
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 struct Blk { ids: [4]i64, id: i64 }
 fn sum(s: []i64) {}

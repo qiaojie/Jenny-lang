@@ -1,9 +1,9 @@
 // case: W0307-P1
 // spec: next/09、P-07 §3.4.4（实现随 S2.3-1）：覆盖范围内实际消除了可消除警告的 @safe 标注不报 W0307
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
 
 struct Node { kind: i64 }
 @safe("调用方保证 arena 存活")

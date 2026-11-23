@@ -1,0 +1,11 @@
+// case: E0221-N3
+// spec: core/02 §3.4、next/04 §1.2（S2.3-1a 第 0 步 §2.1a 跳过点 #5 清零反例）：无品牌 arena 胖指针是 TrivialCopy，显式 drop 报 E0221
+// expect: E0221
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node) -> void {
+  drop p
+}

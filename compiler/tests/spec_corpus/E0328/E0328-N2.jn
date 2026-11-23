@@ -1,0 +1,10 @@
+// case: E0328-N2
+// spec: next/04 §4.2、§6.6（S2.3-1a）：从 arena []T.get()? / arena(mut) []T.get_mut()? 派生的切片视图写入 mut 形参逃出函数报 E0328
+// expect: E0328
+// mode: run
+// milestone: M5
+
+fn bad(s: arena []i64, ms: arena(mut) []i64, mut out: []i64) -> void ! ArenaError {
+  out = s.get()?
+  out = ms.get_mut()?
+}

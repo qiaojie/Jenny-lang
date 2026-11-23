@@ -1,0 +1,16 @@
+// case: W0307-N2
+// spec: next/09、P-07 §3.4.3/§3.4.4（S2.3-1a 闭包边界同构探针）：语句级 @safe 不进入内部 ClosureExpr 闭包体——外层语句级 @safe 未消警报 W0307，闭包体内 W0204 不被消除
+// expect: W0204, W0307
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(a: BumpArena) -> bool {
+  @safe("外层语句级标注不应覆盖内部闭包体内的 return")
+  val f: fn() -> arena Node = fn[a]() -> arena Node {
+    return new arena(a) Node { kind: 1 }
+  }
+  val r: arena Node = f()
+  return r != null
+}

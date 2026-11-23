@@ -1,9 +1,8 @@
 // case: E0328-N1
 // spec: next/04 §4.2；core/03 §3.3
 // expect: E0328
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 fn bad(s: arena str) -> str ! ArenaError {
   return s.get()?

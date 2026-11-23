@@ -1,0 +1,16 @@
+// case: E0325-P2
+// spec: next/04 §4.2、§6.6（S2.3-1a 单元素写与单元素 mut 借用合法）：m = s.get_mut()? 的单元素 m[0] = v 与 mut m[0] 放行（不误报 E0325 / E0106）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
+
+fn bump(mut x: i64) -> void {
+  x = x + 1
+}
+
+fn good(s: arena(mut) []i64) -> void ! ArenaError {
+  val m: []i64 = s.get_mut()?
+  m[0] = 9
+  bump(mut m[0])
+}

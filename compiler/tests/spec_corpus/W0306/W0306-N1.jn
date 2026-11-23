@@ -1,11 +1,10 @@
 // case: W0306-N1
 // spec: next/04 §6.6（P-07 §3.3.2，实现随 S2.3-1）：arena(mut) []T 窄化为只读 arena []T 默认报 W0306，可用 @safe 消除
 // expect: W0306
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
-fn narrow(s: arena(mut) []i32) -> arena []i32 {
+fn narrow(s: arena(mut) []i32) -> isize {
   val ro: arena []i32 = s
-  return ro
+  return ro.len()
 }
