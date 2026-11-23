@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：90c3d9af
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h46m（Agent 1h46m + 测试 0s）；消耗：agy 2.20M · claude 4.75M ($3.07)
+- 工作分支：orch/T-20261123-s2-3-1a-arena-gate-typing；最新提交：4cd1401f
+- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h51m（Agent 1h46m + 测试 5m1s）；消耗：agy 2.20M · claude 4.75M ($3.07)
 
 ## 状态迁移
 
@@ -18,10 +18,11 @@
 | 2026-11-23 14:41:42 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 c21eee8d 并推送 |
 | 2026-11-23 14:42:28 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-23 16:00:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a0eb1c8e |
+| 2026-11-23 16:05:26 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-s2-3-1a-arena-gate-typing |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 40/40；catalog 一致
 
 ## 预期外情况
 
