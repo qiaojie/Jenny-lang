@@ -520,6 +520,23 @@ export class Parser {
           break;
         }
         this.pos = save;
+      } else if (
+        stmt.kind === "AnnotatedStmt" &&
+        stmt.stmt.kind === "ExprStmt" &&
+        stmt.stmt.expr.kind !== "IfExpr" &&
+        stmt.stmt.expr.kind !== "MatchExpr"
+      ) {
+        // P-07 §3.4.3：块尾表达式不是语句，不能附着属性（报 E0112；if/match 已在 core_stmt 报过一次，此处不重复报）
+        const save = this.pos;
+        let explicitSemi = false;
+        while (this.peek().kind === "semi") {
+          if (this.peek().asi === false) explicitSemi = true;
+          this.next();
+        }
+        if (this.at("}") && !explicitSemi) {
+          this.note(E0112, `属性 \`@${stmt.attr.name}\` 不能附着在块尾表达式上（请先绑定到 val/var 语句再标注）。`, FIX_E0112, stmt.attr.span);
+        }
+        this.pos = save;
       }
       stmts.push(stmt);
     }
@@ -1192,47 +1209,78 @@ export class Parser {
 
   // ---------------- 基质：属性（next/00 §2.4、next/09） ----------------
 
+  /** 解析单个属性（供 AttributeList 与 AnnotatedStmt 共用） */
+  parseAttribute(): Attribute {
+    const at = this.next();
+    const name = this.expectIdent("属性名");
+    const args: { key?: string; kind: "string" | "ident" | "literal"; text: string }[] = [];
+    let hasParens = false;
+    let end = name.span;
+    if (this.at("(")) {
+      hasParens = true;
+      this.next();
+      if (!this.at(")")) {
+        for (;;) {
+          let key: string | undefined;
+          if (this.peek().kind === "ident" && this.peek(1).value === "=") {
+            key = this.next().value;
+            this.next(); // =
+          }
+          const t = this.next();
+          if (t.kind === "string") args.push(key !== undefined ? { key, kind: "string", text: t.value } : { kind: "string", text: t.value });
+          else if (t.kind === "ident") args.push(key !== undefined ? { key, kind: "ident", text: t.value } : { kind: "ident", text: t.value });
+          else if (t.kind === "int" || t.kind === "float" || t.kind === "char" || t.value === "true" || t.value === "false") {
+            args.push(key !== undefined ? { key, kind: "literal", text: t.value } : { kind: "literal", text: t.value });
+          } else this.error(`属性参数只能是字面量或标识符，得到 ${describeToken(t)}`, t.span);
+          if (!this.at(",")) break;
+          this.next();
+        }
+      }
+      end = this.expect(")", "属性参数表闭合 `)`").span;
+    }
+    const attr: Attribute = { kind: "Attribute", name: name.value, args, hasParens, span: mergeSpans(at.span, end) };
+    this.skipSemis();
+    return attr;
+  }
+
   /** AttributeList = Attribute {Attribute}；Attribute = "@" Ident ["(" [AttrArg {"," AttrArg}] ")"]。`@spin` 不在此列 */
   parseAttributeList(): Attribute[] {
     const attrs: Attribute[] = [];
     while (this.at("@") && this.peek(1).value !== "spin") {
-      const at = this.next();
-      const name = this.expectIdent("属性名");
-      const args: { key?: string; kind: "string" | "ident" | "literal"; text: string }[] = [];
-      let hasParens = false;
-      let end = name.span;
-      if (this.at("(")) {
-        hasParens = true;
-        this.next();
-        if (!this.at(")")) {
-          for (;;) {
-            let key: string | undefined;
-            if (this.peek().kind === "ident" && this.peek(1).value === "=") {
-              key = this.next().value;
-              this.next(); // =
-            }
-            const t = this.next();
-            if (t.kind === "string") args.push(key !== undefined ? { key, kind: "string", text: t.value } : { kind: "string", text: t.value });
-            else if (t.kind === "ident") args.push(key !== undefined ? { key, kind: "ident", text: t.value } : { kind: "ident", text: t.value });
-            else if (t.kind === "int" || t.kind === "float" || t.kind === "char" || t.value === "true" || t.value === "false") {
-              args.push(key !== undefined ? { key, kind: "literal", text: t.value } : { kind: "literal", text: t.value });
-            } else this.error(`属性参数只能是字面量或标识符，得到 ${describeToken(t)}`, t.span);
-            if (!this.at(",")) break;
-            this.next();
-          }
-        }
-        end = this.expect(")", "属性参数表闭合 `)`").span;
-      }
-      attrs.push({ kind: "Attribute", name: name.value, args, hasParens, span: mergeSpans(at.span, end) });
-      this.skipSemis();
+      attrs.push(this.parseAttribute());
     }
     return attrs;
+  }
+
+  /** 记录属性附着/形态错误（供 core_stmt AnnotatedStmt 使用） */
+  noteAttrError(message: string, span: SourceSpan): void {
+    this.note(E0112, message, FIX_E0112, span);
+  }
+
+  /** 解码字符串字面量原始切片为实际字符串值（用于 @safe 非空判空，避免按原始长度误判） */
+  private decodeStringValue(raw: string): string {
+    if (raw.length < 2 || raw[0] !== '"' || raw[raw.length - 1] !== '"') return raw;
+    let out = "";
+    for (let i = 1; i < raw.length - 1; i++) {
+      const ch = raw[i]!;
+      if (ch === "\\" && i + 1 < raw.length - 1) {
+        const next = raw[++i]!;
+        if (next === "n") out += "\n";
+        else if (next === "t") out += "\t";
+        else if (next === "r") out += "\r";
+        else if (next === "0") out += "\0";
+        else out += next;
+      } else {
+        out += ch;
+      }
+    }
+    return out;
   }
 
   /** 按 next/09 登记表校验名字、附着位置与参数形态（E0112）；vnext 状态由特性门禁报 E0109 */
   checkAttributes(
     attrs: readonly Attribute[],
-    position: "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl" | null,
+    position: "FnDecl" | "StructDecl" | "EnumDecl" | "ErrorDecl" | "TraitDecl" | "TypeAliasDecl" | "ConstDecl" | "StaticDecl" | "Stmt" | null,
   ): void {
     for (const a of attrs) {
       const spec = ATTRIBUTES.find((x) => x.name === a.name);
@@ -1263,6 +1311,11 @@ export class Parser {
         : true;
       if (!shapeOk) {
         this.note(E0112, `属性 \`@${a.name}\` 参数形态不符（登记为 ${spec.arg}）。`, FIX_E0112, a.span);
+        continue;
+      }
+      // P-07 §3.4.2 / next/09：@safe 申明理由必填且非空，空串 "" 报 E0112（按解码后字符串值判空）
+      if (a.name === "safe" && this.decodeStringValue(a.args[0]!.text) === "") {
+        this.note(E0112, `属性 \`@safe\` 申明理由不能为空字符串（next/09、P-07 §3.4.2）。`, FIX_E0112, a.span);
         continue;
       }
       if (a.name === "builtin") {
@@ -1548,6 +1601,10 @@ const BUILTIN_SYNTAX_ENUM = new Set([
   "borrow T",
   "borrow(mut) T",
   "arena T",
+  "arena(mut) T",
+  "arena str",
+  "arena []T",
+  "arena(mut) []T",
   "shared T",
   "raw T",
 ]);

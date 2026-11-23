@@ -1,0 +1,11 @@
+// case: W0204-P1
+// spec: next/04 §4.7（P-07 §3.4.1 / §3.4.7，实现随 S2.3-1）：带品牌 arena('a) 指针向上返回或函数级 @safe 消警不报 W0204
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+struct Node { kind: i64 }
+fn keep_branded(a: BumpArena<'a>) -> arena('a) Node {
+  return new arena(a) Node { kind: 1 }
+}

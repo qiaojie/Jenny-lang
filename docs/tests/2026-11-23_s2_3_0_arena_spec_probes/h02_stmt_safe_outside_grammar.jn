@@ -1,0 +1,27 @@
+// H02（维度 1 边界）：next/00 附录 A AnnotatedStmt 只列 ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt。
+// raise / break / continue 不在文法内，按文法应被拒（E0105 或 E0112），不应只报门禁 E0109。
+error E1 { Bad }
+
+fn r(n: i64) -> i64 ! E1 {
+  if n < 0 {
+    @safe("raise 不在 AnnotatedStmt 文法内")
+    raise E1.Bad
+  }
+  return n
+}
+
+fn loops(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    i += 1
+    if i == 2 {
+      @safe("continue 不在文法内")
+      continue
+    }
+    if i == 5 {
+      @safe("break 不在文法内")
+      break
+    }
+  }
+  return i
+}

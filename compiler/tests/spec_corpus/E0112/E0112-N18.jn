@@ -1,0 +1,30 @@
+// case: E0112-N18
+// spec: next/09、next/00 附录 A、P-07 §3.4.3（S2.3-0 返工）：语句级 `@safe` 白名单只接受 6 类简单语句，`raise` / `break` / `continue` 一律报 E0112（门禁态同报 E0109）
+// expect: E0109, E0112
+// mode: run
+// milestone: M5
+
+error DemoErr {
+  Fail
+}
+
+fn demo_raise() -> void ! DemoErr {
+  @safe("不能写在 raise 上")
+  raise DemoErr.Fail
+}
+
+fn demo_loop(n: i64) -> i64 {
+  var i: i64 = 0
+  while i < n {
+    i = i + 1
+    if i == 1 {
+      @safe("不能写在 continue 上")
+      continue
+    }
+    if i == 2 {
+      @safe("不能写在 break 上")
+      break
+    }
+  }
+  return i
+}

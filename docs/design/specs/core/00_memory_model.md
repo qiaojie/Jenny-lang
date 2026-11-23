@@ -19,7 +19,7 @@ Jenny 的全部数据居住在**九类存储**中（§10.1“存储类别”）�
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **栈**（Stack） | `val`/`var` 绑定、函数帧；栈动态分配 `new stack [n]T { fill: v }` → `[]T`（vNext：alloca 替代物，返回 `Origin = {LocalFrame}` 栈视图——**零新类型构造器**，单对象用 `var`，动态尺寸用切片） | 进入词法作用域 | **词法出口**（LIFO 级联析构；动态分配帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；栈动态分配【vNext】（专卷草案 next/07） |
 | **原生独占堆**（Native Heap） | `heap T`、`heap? T` | `new heap T { … }`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `drop p`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
-| **Arena**（显式，`BumpArena`） | `arena T`（**16B 胖指针** `{idx, gen, obj}`，自描述借用；记号更名自 `*in(arena) T`，2026-10-24 随命名提案拍板追认） | 显式 `BumpArena` 分配（`new arena(a) T{...}`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除，复用 = 销毁 + 重绑定新值）；先 `gen++`，读者计数为 0 即释放全部块，否则延迟到最后一个读者释放（2026-10-26）；不执行任何析构（对象类型须 `ArenaStorable`：不需要析构、不含 `gc` 内容，2026-10-25）；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**：元数据在首块头部，域销毁后只留可复用的 8B 表项（2026-10-25）；不带品牌的可空，访问前 `get()` 比较表项代际号，失效返回 `ArenaError.Invalid`；带品牌的非空，品牌作用域内直接访问（2026-10-26）；非平凡对象创建后只读、平凡对象经 `arena(mut) T` 可写且不可取视图；派生借用持域级读者计数（普通对象运行期借用的特例，根对象 = 域）；容器冻结进 arena；不带品牌的指针逃逸须 `@safe`；静态分析与品牌只用于检查消除；非空拥有字段同寿 | 域私有 `!Send`；arena 表挂执行载体 | 【vNext】（候选卷 next/04） |
+| **Arena**（显式，`BumpArena`） | `arena T` / `arena(mut) T`（**16B 胖指针** `{idx, gen, obj}`）、`arena str` / `arena []T` / `arena(mut) []T`（**24B 胖指针** `{idx, gen, ptr, len}`；`P-07 §3.3`，2026-11-22 合入） | 显式 `BumpArena` 分配（`new arena(a) T{...}`、`a.alloc_str`、`a.alloc_slice*`、`a.empty_slice`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除，复用 = 销毁 + 重绑定新值）；先 `gen++`，读者计数为 0 即释放全部块，否则延迟到最后一个读者释放（2026-10-26）；不执行任何析构（对象类型须 `ArenaStorable`，裁撤冻结 `Vec` 后恒满足 `TrivialCopy ∧ ¬IsView`，2026-11-22）；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**：元数据在首块头部（含按条目删除的活跃 `mut` 根对象首地址小多重集），表项存于全局分段 `ArenaTable`（`P-21 乙`，2026-11-22 合入，S2 单线程下 `owner_domain == current_domain` 恒成立）；不带品牌的可空，访问前 `get()`/`get_mut()` 比较归属域与代际号，失效返回 `ArenaError.Invalid`；带品牌的非空，品牌作用域内直接访问；单对象与单切片元素 `mut` 借用走首块头部活跃 `mut` 集合写独占（冲突报 `RUNTIME_BORROW_VIOLATION`），整段可写切片禁 `mut` 交出（`E0325`）；不带品牌指针逃逸报 `W0204`、可写切片窄化/取视图报 `W0306`，均可用 `@safe` 消除；静态分析与品牌只用于检查消除；非空拥有字段同寿 | 域私有 `!Send`（S2 规范层不变，跨线程 `Send` 留 S3.x `P-21 丙`）；全局表按 `owner_domain` 绑定当前载体 | 【vNext】（候选卷 next/04） |
 | **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（非移动；分配器为实现候选） | 统一引用计数：**最后一个强引用消失即析构**；不可达的环由后备追踪回收（2026-10-26） | 对象头 `rc` + 影子帧根枚举 + 五类复合根登记（next/03 §3.2）；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `raw T`（C 裸指针；定名已拍板——命名统一提案；🔬 可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
 | **静态区**（Static） | `static`、`@tls static` | 程序启动 | 进程终止（`@tls static`：域终止） | 编译期常量 / `shared(mode) T` 自身机制 / `@tls` 槽位 | `static` 全局共享（限常量或 `shared(mode) T`）；`@tls static` 域私有（随 Strand 迁移，`E0704` 强制分流） | `static` 常量【MVP】；`shared(mode) T`/`@tls`【vNext】 |
@@ -89,9 +89,10 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `gc(weak) T` | 8B `{entry_idx, gen}` | `TrivialCopy` | 弱表项代际号，到上限即退役、永不回绕（A11，2026-10-28 随 B1 改写） | 【vNext】 |
 | `handle(own) T`（主柄，P-20） | 8B `{idx: u32, gen: u32}`，与弱柄同布局；本身非空，可空写 `handle(own)? T`（`idx = u32::MAX` 空位，8B 零膨胀）；不做观测规范化写回 | `UniqueMove ∧ NeedsDrop`（`¬TrivialCopy`，转移须写 `own`）；`¬ArenaStorable`、`¬TreeOnly`、`DomainBound`、`¬Send ∧ ¬Sync`、`MayContainStrongGc` 假（句柄表自身为第 5 类复合根，next/03 §3.2） | 句柄表项 gen / `type_id` + 读写借用计数；析构时 `gen++`，有存活 guard 则 `Deferred`（next/05 §2.2） | 【vNext】 |
 | `handle T`（弱柄，P-20） | 8B `{idx: u32, gen: u32}`；`idx = u32::MAX` 内建 null；失效观测可内部写回当前槽位（C15，仅弱柄） | `TrivialCopy ∧ ¬NeedsDrop`（含 Handle 特有内建内部可变性）；`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`；只经 `owner.weak()` 派生 | 句柄表项 gen / `type_id` + 读写借用计数；无销毁权 | 【vNext】 |
-| `arena T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（表项挂执行载体，gen 饱和即退役，2026-10-25） | `TrivialCopy` | 不带品牌的可空，`get()` 检查表项代际号，失效返回 `ArenaError.Invalid`；带品牌的非空，品牌作用域内直接访问（2026-10-26）+ 域级读者计数；只读，`arena(mut) T` 仅限平凡类型（2026-10-25）；不带品牌逃逸须 `@safe`；静态分析只用于检查消除 | 【vNext】 |
-| `arena('a) T`（品牌，`BumpArena<'a>` 拥有者内） | **16B `{idx, gen, obj}`，一切存储语境相同**（局部、参数、返回、字段、容器元素、切片；2026-10-30 内存简化 M-S2 废止字段 8B 瘦存储，next/04 卷首） | `TrivialCopy` | 同 `arena T`（品牌静态校验同域，虚假品牌 = 编译错误） | 【vNext】 |
-| `arena str` / `arena('a) str`（vNext） | 24B `{idx, gen, ptr, len}`，一切存储语境相同（M-S2） | `TrivialCopy`、`ArenaStorable`、非视图 | 表项代际号；子串同域零拷贝；读取得 `str` 视图并持读者计数（next/04 §6.5） | 【vNext】 |
+| `arena T` / `arena(mut) T` | **16B 胖指针** `{idx: u32, gen: u32, obj}`（32 位 12B；表项位于全局 `ArenaTable`，gen 饱和即退役，`P-21 乙`，2026-11-22 合入） | `TrivialCopy` | 不带品牌的可空，`get()`/`get_mut()` 校验归属域与代际号，失效返回 `ArenaError.Invalid`；带品牌的非空，品牌作用域内直接访问；单对象 `mut` 借用走首块头部活跃 `mut` 集合写独占（冲突报 `RUNTIME_BORROW_VIOLATION`）+ 域级读者计数；不带品牌逃逸报 `W0204`（`@safe` 消警）；静态分析只用于检查消除 | 【vNext】 |
+| `arena('a) T` / `arena(mut, 'a) T`（品牌，`BumpArena<'a>` 拥有者内） | **16B `{idx, gen, obj}`，一切存储语境相同**（2026-10-30 内存简化 M-S2 废止字段 8B 瘦存储，next/04 卷首） | `TrivialCopy` | 同 `arena T` / `arena(mut) T`（品牌静态校验同域，虚假品牌 = 编译错误 `E0321`） | 【vNext】 |
+| `arena str` / `arena('a) str`（vNext） | 24B `{idx, gen, ptr, len}`（32 位 16B），一切存储语境相同（M-S2） | `TrivialCopy`、`ArenaStorable`、非视图 | 表项代际号；恒只读（`arena(mut) str` 报 `E0323`）；子串同域零拷贝；显式 `*s` / `s.get()?` 得 `str` 视图持读者计数；`==` 按指针身份比较（next/04 §6.5，`P-07 §3.3`，2026-11-22 合入） | 【vNext】 |
+| `arena []T` / `arena(mut) []T`（含品牌版，vNext） | 24B `{idx, gen, ptr, len}`（32 位 16B），一切存储语境相同（`P-07 §3.3`，2026-11-22 合入） | `TrivialCopy`、`ArenaStorable`、非视图 | 取代冻结 `Vec`；`T` 须 `ArenaStorable`（`E0327`）；`alloc_slice*`/`empty_slice` 创建、`s.at(i)` 取单元素指针；整段可写切片及派生禁 `mut` 交出（`E0325`），单元素写与 `mut` 借用走活跃 `mut` 集合；可写切片窄化或借只读 `[]T` 报 `W0306`（`@safe` 消警，next/04 §6.6） | 【vNext】 |
 | `borrow T` | 指针 + 计数槽位（编译器可知） | `UniqueMove`，`!Copy` | 被借对象的读写借用计数 | 【vNext】 |
 | `borrow(mut) T` | 同 `borrow T`（guard 物理布局属实现，移入实测档，next/05 附录 A-8，2026-10-25） | `UniqueMove`，`!Copy` | 写锁（计数 := -1，排他）；经 guard 写 `T` 须对 guard 持 `mut` / `own`（next/05 §4，候选 A） | 【vNext】 |
 | `shared(mode) T` | 按 Mode（原子 RC / 锁） | `SharedValue` | 原子计数 / 锁 | 【vNext】（deferred 于 MVP） |
@@ -309,7 +310,7 @@ core/00（本卷：内存模型总纲）
 
 | 项 | 策略 | 承接 |
 | :--- | :--- | :--- |
-| `arena(mut) T` 多副本交错写平凡对象 | 允许（已接受边界） | Arena 卡片第 7、17 行 |
+| 无活跃 `mut` 借用时 `arena(mut) T` / `arena(mut) []T` 多副本单次交错写（及可写切片借出只读 `[]T` 期间的外部写入） | 允许（已接受边界；若存在同对象/同元素的活跃 `mut` 借用，则由 `A9` 活跃 `mut` 集合先于写入报 `RUNTIME_BORROW_VIOLATION`，见 `P-07 §3.3.1` 与 39 号 §7，2026-11-22 合入） | Arena 卡片第 7、17 行 |
 | `mut` 借用对普通值的独占 | 额外禁止：保持“可写即独占”的心智模型 | A3 |
 | 锁序与死锁（`E0705`、`E0707`） | 诊断，不属内存安全 | next/02 §8 |
 
@@ -366,7 +367,7 @@ core/00（本卷：内存模型总纲）
 >
 > 跨越挂起点的 `mut` 借用（`async` 调用的 `mut` 实参）是对调用方位置的原地借用，区间从打包入帧起，到持有该借用的 `Fiber`（含经 `own` 移交后的新持有者）被消费或析构为止。
 
-- **服务**：$\Omega_2$；$E$ = 唯一。共享路径上的别名改写由 A9 承担，不在本公理范围。被调帧保存的 `mut` 目标地址是地址引用，其地址不变由 A7 给出（调用方帧地址恒定），其寿命由本公理的独占区间与 A13 取消次序 (a′) 给出。
+- **服务**：$\Omega_2$；$E$ = 唯一。共享路径上的别名改写由 A9 承担，不在本公理范围（`arena(mut)` 跨入普通 `mut` 借用后，跨共享边入口由 A9 首块头部活跃 `mut` 集合把关，跨入后的内部全所有权子路径由本公理把关，`P-07 §3.3.1`，2026-11-22 合入）。被调帧保存的 `mut` 目标地址是地址引用，其地址不变由 A7 给出（调用方帧地址恒定），其寿命由本公理的独占区间与 A13 取消次序 (a′) 给出。
 - **承接**：异步帧卡片第 2、3、5 行；原生堆：独占卡片第 7 行。
 - **推论**：`f(mut a, mut a)`、`v.push_str(v.as_str())` 被拒；下标接收者的预订与激活作用于容器根；移交冷 `Fiber` 不解除独占。
 - **规范落点与执行**：core/02 §2.1、§3.1、§4（借用区间表）；next/02 §1.3（保障二改写）；静态；`E0106`、`E0202`。
@@ -421,7 +422,7 @@ core/00（本卷：内存模型总纲）
 > 若借用路径是共享路径，其最后一条共享边进入对象 O，则在借用区间内，O 须由其存储类别的见证覆盖（保活与内容稳定，按类别所需），或满足该类别的静态消除条件；否则编译期拒绝。可空窄化是借用。静态消除条件须排除区间内经别名改写 O 的一切操作，包括不运行用户代码的白盒写原语。写出共享类别的类型，即声明接受其见证。
 
 - **服务**：$\Omega_2$；$E$ = 共享。
-- **承接**：各共享类别卡片第 6、7、8 行——托管堆（KA / KB，写检查点封闭集与消除规则 E-1 至 E-3，卡片 §5）、Arena（读者计数，直接访问的存活证明）、句柄（表项借用锁）、`FiberLocal` 与 `ThreadLocal` 槽（槽状态，混合取向 E-1′ 至 E-3′；静态区卡片 §13.1）、原生堆：计数（临界区借用）。
+- **承接**：各共享类别卡片第 6、7、8 行——托管堆（KA / KB，写检查点封闭集与消除规则 E-1 至 E-3，卡片 §5）、Arena（域级读者计数 `KR` + 首块头部活跃 `mut` 根对象首地址小多重集写独占，跨共享边入口由本公理把关、内部全所有权子路径由 A3 把关，`P-07 §3.3.1`，2026-11-22 合入；直接访问的存活证明）、句柄（表项借用锁）、`FiberLocal` 与 `ThreadLocal` 槽（槽状态，混合取向 E-1′ 至 E-3′；静态区卡片 §13.1）、原生堆：计数（临界区借用）。
 - **推论**：K3 引理 W（见证挂在最后一个共享对象上）；赋值经共享路径时见证在右值求值之后、写入之前获取；`rcheck` guard 不得逃逸出围栏块。
 - **P-20 纸面推演（2026-11-12 落卷）**：主柄 / 弱柄都经“句柄表项 → 对象”这条共享边访问，路径分类与卡片第 2 行不变；主柄存在只多出一个词法可命名的持有位置，由主柄位置锁（next/05 §2.3 / P-20 §3.1）实例化 A15 的“静态知识存在处不许 fallback”，不新增见证类别。结论：公理文字不改，句柄行的“表项借用锁”对主柄、弱柄同样适用。
 - **规范落点与执行**：本卷 §6；next/03 §8.6；next/04 §4；next/05；运行期机制 + 静态消除；`E0215`、`E0329`；`RUNTIME_BORROW_VIOLATION`、`BORROW_COUNT_OVERFLOW`。

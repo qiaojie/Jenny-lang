@@ -99,19 +99,11 @@ export interface BuiltinIndex {
   }>;
 }
 
-const HOST_REMAP: Readonly<Record<string, string>> = {
-  Slice: "[]T",
-  Array: "[N]T",
-  Nullable: "T?",
-  Result: "T ! E",
-  HeapBox: "heap T",
+/** 非 syntax 属性承载的内部宿主名映射（其余 type_ctor / ref_ctor 统一从 `@builtin(syntax = ...)` 推导，消除平行表） */
+const NON_SYNTAX_HOST_REMAP: Readonly<Record<string, string>> = {
   DynObject: "dyn",
   ErrorValue: "<error>",
   ChainedError: "<error_parent>",
-  OwnedHandle: "handle(own) T",
-  WeakHandle: "handle T",
-  BorrowGuard: "borrow T",
-  BorrowMutGuard: "borrow(mut) T",
 };
 
 const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
@@ -181,6 +173,20 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
     (rec[key] ??= []).push(item);
   };
 
+  // 从冻结 AST 的 `@builtin(..., syntax = "...")` 推导宿主名映射（单一真值源，消除与 builtin_sync 的平行表）
+  const syntaxByDecl = new Map<string, string>();
+  for (const mods of Object.values(astByFile)) {
+    for (const mod of mods) {
+      for (const item of mod.items) {
+        if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
+          const syn = attrKv(attrOf(item.attrs, "builtin"), "syntax");
+          if (syn) syntaxByDecl.set(item.name, syn);
+        }
+      }
+    }
+  }
+  const remapHost = (raw: string): string => NON_SYNTAX_HOST_REMAP[raw] ?? syntaxByDecl.get(raw) ?? raw;
+
   for (const mods of Object.values(astByFile)) {
     for (const mod of mods) {
       for (const item of mod.items) {
@@ -215,7 +221,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
           if (item.supertraits && item.supertraits.length > 0) {
             traitSupertraits[item.name] = Object.freeze(item.supertraits.map((st) => st.path.join(".")));
           }
-          const host = HOST_REMAP[item.name] ?? item.name;
+          const host = remapHost(item.name);
           for (const m of item.members) {
             if (m.kind !== "FnDecl") continue;
             const first = m.params[0];
@@ -245,7 +251,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             // Trait impl: `impl<...> Trait for Type`
             const traitName = item.target.path[item.target.path.length - 1]!;
             const rawTarget = item.forType.kind === "TypeName" ? item.forType.path[item.forType.path.length - 1]! : printType(item.forType);
-            const host = HOST_REMAP[rawTarget] ?? rawTarget;
+            const host = remapHost(rawTarget);
             const { typeParams, typeParamBounds } = extractBounds(item.typeParams);
             push(traitImpls, host, {
               host,
@@ -258,7 +264,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             continue;
           }
           const rawHost = item.target.path[item.target.path.length - 1]!;
-          const host = HOST_REMAP[rawHost] ?? rawHost;
+          const host = remapHost(rawHost);
           for (const m of item.members) {
             if (m.kind !== "FnDecl") continue;
             const opAttr = attrOf(m.attrs, "operator");

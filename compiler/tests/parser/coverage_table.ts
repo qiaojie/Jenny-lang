@@ -87,6 +87,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["ForStmt", FN(`:outer for own k, v in own map {\n  break :outer\n}\nfor i in 0..10 {\n}`)],
   ["ForBinding", FN(`for i: i64 in 0..10 {\n}\nfor own k: K, own v: V in own m {\n}`)],
   ["DropStmt", FN(`drop p\ndrop self`)],
+  ["AnnotatedStmt", FN(`@safe("probe")\nval x: i64 = 1`)],
   ["WhileStmt", FN(`:w while x < 10 {\n  continue :w\n}`)],
   ["Label", FN(`:outer for i in xs {\n  break :outer\n}`)],
   ["ReturnStmt", M(`fn f() -> i64 {\n  return 1\n}\nfn g() {\n  return\n}`)],

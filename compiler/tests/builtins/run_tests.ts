@@ -776,9 +776,11 @@ fn check_fault_code() -> isize {
   val n1: str = describe_fault(c1)
   val n2: str = c2.name()
   val n3: str = FaultCode.HandleDestroyWithLiveGuard.name()
+  val n4: str = FaultCode.ArenaSliceBadLength.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
+  if n4 != "ARENA_SLICE_BAD_LENGTH" { return -8 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
@@ -795,6 +797,7 @@ fn check_fault_code() -> isize {
     FaultCode.HandleDestroyWithLiveGuard -> 11
     FaultCode.FaultDuringTeardown -> 12
     FaultCode.DomainSealedAccess -> 13
+    FaultCode.ArenaSliceBadLength -> 14
   }
   return tag + 100
 }
@@ -1203,12 +1206,23 @@ test("T24: P-31 #17 — .jni 文档表 1:1 校验、状态与 stage 一致、禁
 
 test("P31-2 T25：Default / Clone 执行表与 BASE_BUILTIN_INDEX.traitImpls 一致性单测（正例全覆盖 jrt 执行 + 反例检查器拒绝）", () => {
   // 1) 枚举 BASE_BUILTIN_INDEX.traitImpls 中所有 Default 与 Clone 宿主，验证集合完整覆盖
+  // 从冻结内建声明中自动识别仍处于 stage = "vnext" 门禁内的宿主（如 S2.3-0 的 arena 族），不纳入 MVP jrt 执行测试
+  const vnextGatedHosts = new Set<string>();
+  for (const s of Object.values(BASE_BUILTIN_INDEX.decls.structs)) {
+    const ba = s.attrs?.find((a) => a.name === "builtin");
+    const stageArg = ba?.args.find((a) => a.key === "stage")?.text;
+    if (stageArg === '"vnext"') {
+      vnextGatedHosts.add(s.name);
+      const syn = ba?.args.find((a) => a.key === "syntax")?.text;
+      if (syn && syn.startsWith('"') && syn.endsWith('"')) vnextGatedHosts.add(syn.slice(1, -1));
+    }
+  }
   const defaultHosts = Object.entries(BASE_BUILTIN_INDEX.traitImpls)
-    .filter(([, impls]) => impls.some((ti) => ti.traitName === "Default"))
+    .filter(([h, impls]) => !vnextGatedHosts.has(h) && impls.some((ti) => ti.traitName === "Default"))
     .map(([h]) => h)
     .sort();
   const cloneHosts = Object.entries(BASE_BUILTIN_INDEX.traitImpls)
-    .filter(([, impls]) => impls.some((ti) => ti.traitName === "Clone"))
+    .filter(([h, impls]) => !vnextGatedHosts.has(h) && impls.some((ti) => ti.traitName === "Clone"))
     .map(([h]) => h)
     .sort();
 

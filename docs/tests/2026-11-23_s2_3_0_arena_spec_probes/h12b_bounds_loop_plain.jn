@@ -1,0 +1,15 @@
+// H12b（维度 4 成对同构，--allow-vnext 下观察）：循环体内整绑定赋值 i = i + 100 回写，uncheck 围栏里 v[i] 必须证不出（E0711）。
+fn g(v: []i64) -> i64 {
+  guard v.len() > 0 else { return 0 }
+  var i: i64 = 0
+  var s: i64 = 0
+  var k: i64 = 0
+  while k < 3 {
+    uncheck(v) {
+      s += v[i]
+    }
+    i = i + 100
+    k += 1
+  }
+  return s
+}

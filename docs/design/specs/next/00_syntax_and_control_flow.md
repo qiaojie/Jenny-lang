@@ -65,7 +65,8 @@
 
 1. 当前行最后一个有效 Token 为二元中缀运算符、管道符 `|>`、逗号 `,`、冒号 `:` 或箭头 `->` / `=>`；
 2. 当前行处于未闭合的 `(...)`、`[...]` 内部；
-3. 下一行第一个有效 Token 为 `.`、`|>` 或契约子句关键字（`mask`、`requires`、`ensures`、`else`）。
+3. 下一行第一个有效 Token 为 `.`、`|>` 或契约子句关键字（`mask`、`requires`、`ensures`、`else`）；
+4. 当前行以属性标注（`Attribute`，如 `@safe("...")`）结尾时，换行不断句，该属性附着于下一行的声明或语句（`P-07 §3.4`，2026-11-22 合入）。
 
 > **前缀 `*` 与续行（P-28）**：括号内换行不插分号（规则 2），所以 `foo(a\n *p)` 在上一行漏写逗号时按中缀乘法 `a * p` 解析（与 Go / Rust 的括号内续行同则）；多行实参每行以 `,` 结尾。括号外上一行以标识符 / 字面量 / 右括号结尾时自动补分号，下一行开头的 `*b` 是独立的前缀解引用语句，丢弃型 `*e` 报 `W0305_UNUSED_VALUE`（§3.2），提示检查上一行的乘法是否被换行截断或漏写了 `= rhs`。
 
@@ -171,8 +172,8 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ❌ `E0304` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0203` | ❌ `E0304`（第 1 条，2026-10-26 K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
 | `raw` | ✅（C 布局） | 【阶段 4】next/06 | ❌ `E0203` | ❌ `E0304` | 【阶段 4】next/06（C 函数指针） | ❌ `E0304` | 【阶段 4】next/06（可空表示） |
-| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`；非平凡对象只读 | `Vec` ✅ 冻结只读（next/04 §8.2，元素须 `ArenaStorable`）；`String` ❌ `E0327`（文本用 `arena str`） | 仅 `arena str`（arena 字符串，next/04 §6.5）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（不带品牌的 `arena T` 本身可空，`arena? T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T`，next/04 §4.1） |
-| `arena(mut)` / `arena(mut, 'a)` | ✅ 仅平凡类型（否则 `E0323`，next/04 §4.2） | ❌ `E0323` | ❌ `E0323` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
+| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`（P-07 §3.3 起全体 arena 对象均为平凡类型） | ❌ `E0327`（`Vec` 冻结形态已随 P-07 §3.3 裁撤，动态列表用 `arena []T`；`String` 用 `arena str`） | 仅 `arena str` / `arena('a) str`（next/04 §6.5）与 `arena []T` / `arena('a) []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（不带品牌的 `arena T` / `arena []T` 本身可空，`arena? T` / `arena? []T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T` / `arena('a)? []T`，next/04 §4.1） |
+| `arena(mut)` / `arena(mut, 'a)` | ✅ 须 `ArenaStorable`（即 `TrivialCopy ∧ ¬IsView`，否则 `E0327`） | ❌ `E0327` | 仅 `arena(mut) []T` / `arena(mut, 'a) []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；`arena(mut) str` ❌ `E0323`（`arena str` 恒只读） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
 | `handle`（弱柄） | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（`handle? T` 为 `E0301`） |
 | `handle(own)` / `handle(own)?`（主柄 / 可空主柄，`P20-R2`） | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（泛型实例化后 `E0305`；外层可空写 `handle(own)? T`，合法，复用 `idx = u32::MAX` 空位） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（与 `handle` 行一致：`handle T?` 本身已禁，`get()` 不再产出 `borrow (T?)`；外层 `borrow? T` / `borrow(mut)? T` 同报 `E0304`，见第 1 条 `P20-R6`；2026-11-09 D25，原 2026-10-26 C-42） |
@@ -669,7 +670,8 @@ ScalarType      = "i8" | "i16" | "i32" | "i64" | "i128" | "isize"
 Block           = "{" , { Stmt } , [ Expr ] , "}" ;      (* 尾表达式即块值，仅值位置有意义，§3.2 *)
 Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
-                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | ExprStmt ;
+                | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | AnnotatedStmt | ExprStmt ;
+AnnotatedStmt   = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;   (* deferred：语句级 @safe 随 S2.3 放开，P-07 §3.4 *)
 ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E（2026-10-29 S1-5）；Brand 实参由语义层拒绝 *)
 VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;

@@ -1,0 +1,6 @@
+// H07（维度 5）：蓝图 .jni 声明上写 @safe("")，实现 .jn 不写。期望 E0112（理由必填），不得静默放行。
+module case
+
+pub fn checkout(h: handle S) -> borrow S ! HandleError {
+  return h.get()?
+}

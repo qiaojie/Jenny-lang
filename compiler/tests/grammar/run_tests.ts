@@ -35,8 +35,8 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 
 // ---- 正例 1：真值源解析统计量（对齐 §1.2 / §1.5 / 附录 A） ------------------
 const analysis = analyzeSpec(doc);
-await test("附录 A 解析出 142 条产生式（2026-11-01 P-17 增 ConstDecl/TypeAliasDecl/ConstGenericParam 等）", () => {
-  assert.equal(analysis.productions.length, 142);
+await test("附录 A 解析出 143 条产生式（2026-11-23 S2.3-0 / P-07 §3.4 增 AnnotatedStmt）", () => {
+  assert.equal(analysis.productions.length, 143);
 });
 await test("§1.2 关键字表 = 49 项（2026-11-02 P-07 删 try），且与标题声明数一致", () => {
   assert.equal(analysis.keywords.length, 49);
@@ -53,9 +53,9 @@ await test("一致性校验零违规（白名单豁免仅作提示）", () => {
   assert.deepEqual(analysis.violations, []);
   assert.ok(analysis.notes.length > 0); // DelegateClause 等豁免提示存在
 });
-await test("deferred tier：YieldStmt / DelegateClause / NewHeadRecovery 为 vnext，其余 mvp（2026-11-12 S2.2-1：RcheckStmt / PlaceCall 放开门禁转 mvp）", () => {
+await test("deferred tier：AnnotatedStmt / YieldStmt / DelegateClause / NewHeadRecovery 为 vnext，其余 mvp（2026-11-23 S2.3-0：新增 AnnotatedStmt 为 vnext）", () => {
   const vnext = analysis.productions.filter((p) => p.tier === "vnext").map((p) => p.name);
-  assert.deepEqual(vnext.sort(), ["DelegateClause", "NewHeadRecovery", "YieldStmt"]);
+  assert.deepEqual(vnext.sort(), ["AnnotatedStmt", "DelegateClause", "NewHeadRecovery", "YieldStmt"]);
 });
 
 // ---- 正例 2：当前工作区 grammar-check 四方一致 ------------------------------

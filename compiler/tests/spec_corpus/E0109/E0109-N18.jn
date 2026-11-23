@@ -1,0 +1,24 @@
+// case: E0109-N18
+// spec: next/04 §6.6（P-07 §3.3.2 / §3.3.4，S2.3-0）：`arena(mut, 'a) []T`、`a.empty_slice()`、`a.alloc_slice_fill(...)` 零语法错误解析并仍由 E0109 门禁拦截（注：S2.3-1 补齐 `type_wellformed` 对 `arena []T` 的豁免后，E0203 将消退，仅余 E0109）
+// expect: E0109, E0203
+// mode: run
+// milestone: M5
+
+struct AstNode {
+  kind: i64
+  text: arena('a) str
+  children: arena(mut, 'a) []AstNode
+}
+
+fn make_group(a: BumpArena<'a>, src: str, count: isize) -> arena(mut, 'a) AstNode {
+  val leaf: AstNode = AstNode {
+    kind: 1,
+    text: a.alloc_str(src),
+    children: a.empty_slice()
+  }
+  return new arena(a) AstNode {
+    kind: 2,
+    text: a.alloc_str(src),
+    children: a.alloc_slice_fill(count, leaf)
+  }
+}

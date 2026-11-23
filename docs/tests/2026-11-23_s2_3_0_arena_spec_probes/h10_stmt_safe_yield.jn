@@ -1,0 +1,5 @@
+// H10（维度 1 边界）：yield 不在 AnnotatedStmt 文法内（next/00 附录 A），iter fn 体内 @safe("...") yield 应被拒（E0105 或 E0112）。
+iter fn gen(n: i64) -> i64 {
+  @safe("yield 不在文法内")
+  yield n
+}

@@ -1,0 +1,10 @@
+module arenamod
+
+pub struct BumpArena {
+  pub cap: i64,
+}
+
+impl BumpArena {
+  pub fn new(cap: i64) -> BumpArena { return BumpArena { cap: cap } }
+  pub fn alloc_str(self, s: str) -> i64 { return self.cap + 1 }
+}

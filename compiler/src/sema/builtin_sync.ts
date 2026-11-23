@@ -31,6 +31,7 @@ export const BUILTIN_JNI_FILES = [
   "vec.jni",
   "slots.jni",
   "domains.jni",
+  "arena.jni",
 ] as const;
 
 export interface BuiltinTypeRow {
@@ -641,6 +642,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   RuntimeBorrowViolation: "RUNTIME_BORROW_VIOLATION",
   BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
   StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
+  ArenaSliceBadLength: "ARENA_SLICE_BAD_LENGTH",
   HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
   HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
   FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
@@ -908,15 +910,11 @@ const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
 const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "Nullable", "Array"]);
 const STRING_FAMILY_HOSTS: ReadonlySet<string> = new Set(["String", "str", "literal"]);
 
-const JNI_HOST_REMAP: Readonly<Record<string, string>> = {
-  Slice: "[]T",
-  Array: "[N]T",
-  Nullable: "T?",
+/** 非 syntax 属性承载的内部宿主名映射（其余 type_ctor / ref_ctor 统一从 `@builtin(syntax = ...)` 推导，消除平行表） */
+const NON_SYNTAX_HOST_REMAP: Readonly<Record<string, string>> = {
   DynObject: "dyn",
   ErrorValue: "<error>",
   ChainedError: "<error_parent>",
-  OwnedHandle: "handle(own) T",
-  WeakHandle: "handle T",
 };
 
 function pascalToScreamingSnake(name: string): string {
@@ -1242,7 +1240,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
   const queryRows: BuiltinMethodRow[] = [];
 
   for (const { fileName, mods } of parsedFiles) {
-    const isDomainsFile = fileName === "domains.jni";
+    const isDomainsFile = fileName === "domains.jni" || fileName === "arena.jni";
     for (const { mod } of mods) {
       for (const item of mod.items) {
         if (
@@ -1538,7 +1536,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     fn: FnDecl,
     isTraitDecl: boolean,
   ): void => {
-    const mappedHost = JNI_HOST_REMAP[rawDeclHost] ?? rawDeclHost;
+    const meta = typeMetaByDecl.get(rawDeclHost);
+    const mappedHost = NON_SYNTAX_HOST_REMAP[rawDeclHost] ?? meta?.syntax ?? rawDeclHost;
     const fnLabel = fn.name !== "" ? `${mappedHost}.${fn.name}` : `${mappedHost}.<unnamed>`;
     for (const a of fn.attrs) {
       if (a.name === "builtin") {
@@ -1551,7 +1550,6 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     const opAttr = fn.attrs.find((a) => a.name === "operator");
     const isOperator = opAttr !== undefined;
     const isBuiltinOp = bKind === "builtin_op";
-    const meta = typeMetaByDecl.get(rawDeclHost);
 
     // P-31 #19：内建 @operator 函数必须省略函数名，按 (host, op, arity) 唯一性检查
     if (opAttr) {
@@ -1638,7 +1636,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       return;
     }
 
-    const isDomainsFile = fileName === "domains.jni";
+    const isDomainsFile = fileName === "domains.jni" || fileName === "arena.jni";
     const stageAttr = getAttrKv(bAttr, "stage");
     const expectedStatus = stageAttr ? formatStatusCell(stageAttr) : (meta?.status ?? "`现行`");
     const docHostKey = isTraitDecl

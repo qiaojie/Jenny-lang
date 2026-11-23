@@ -1,6 +1,6 @@
 // case: W0201-N7
-// spec: next/05 §5.2、next/09（S2.2-2）：`@safe("")` 空申明文字不消警（申明文字必填且非空）
-// expect: W0201
+// spec: next/05 §5.2、next/09、P-07 §3.4.2（S2.3-0 统一口径）：`@safe("")` 空申明文字报 E0112（申明文字必填且非空）
+// expect: E0112, W0201
 // mode: run
 // milestone: M5
 

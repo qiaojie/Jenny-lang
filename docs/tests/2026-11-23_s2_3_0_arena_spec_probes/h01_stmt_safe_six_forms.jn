@@ -1,0 +1,24 @@
+// H01（维度 1 本作用域）：语句级 @safe 附着六类简单语句（val / var / 赋值 / 复合赋值 / drop / 表达式语句 / return），
+// 含同行与换行两种排版。期望：0 个 E0105，每处 AnnotatedStmt 各 1 个 E0109（共 7 个），无 E0112。
+struct Box1 { v: i64 }
+
+fn side(x: i64) -> i64 {
+  return x + 1
+}
+
+fn demo(n: i64) -> i64 {
+  @safe("val 换行")
+  val a: i64 = n
+  @safe("var 同行") var b: i64 = a
+  @safe("赋值")
+  b = b + 1
+  @safe("复合赋值")
+  b += 2
+  val bx: Box1 = Box1 { v: b }
+  @safe("drop")
+  drop bx
+  @safe("表达式语句")
+  side(b)
+  @safe("return")
+  return b
+}

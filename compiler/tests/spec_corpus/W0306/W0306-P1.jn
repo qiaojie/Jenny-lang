@@ -1,0 +1,12 @@
+// case: W0306-P1
+// spec: next/04 §6.6（P-07 §3.3.2 / §3.4，实现随 S2.3-1）：只读 arena []T 借出 []T 视图零警告；可写切片窄化加语句级 @safe 消警不报 W0306
+// expect: -
+// mode: gap
+// milestone: M5
+// vnext: true
+
+fn narrow_safe(s: arena(mut) []i32) -> arena []i32 {
+  @safe("填充已完成，此后无其他 arena(mut) 副本写入")
+  val ro: arena []i32 = s
+  return ro
+}

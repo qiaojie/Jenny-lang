@@ -1,0 +1,16 @@
+// H14（返工复核，维度 1 边界）：带标签的循环 :outer while / :outer for、带标签的 break / continue 也不在白名单内，期望各报 E0112（共 4 处），0 个 E0105。
+fn lab(n: i64) -> i64 {
+  var s: i64 = 0
+  @safe("带标签 while")
+  :outer while s < n {
+    s += 1
+    @safe("带标签 continue")
+    continue :outer
+  }
+  @safe("带标签 for")
+  :inner for i in 0..n {
+    @safe("带标签 break")
+    break :inner
+  }
+  return s
+}

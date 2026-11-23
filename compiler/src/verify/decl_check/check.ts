@@ -1740,6 +1740,9 @@ export function checkNode(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env:
 
 export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>): void {
   switch (s.kind) {
+    case "AnnotatedStmt":
+      stmtCheck(dc, s.stmt, env);
+      return;
     case "ValStmt": case "VarStmt": {
       const pat = s.kind === "ValStmt" ? s.pattern : null;
       const name = s.kind === "ValStmt" ? (s.pattern.kind === "PatternBinding" ? s.pattern.name : null) : s.name;

@@ -3,7 +3,7 @@
 > **成熟度**：现行（单一真值源）（2026-10-25 起由[总索引](../README.md) §2 汇总；目录不代表成熟度）
 > **定位**：全语言属性（`@名字` / `@名字(参数, …)`）的**唯一登记处**（2026-10-25 [文法缺口提案](../../../plan/archive/grammar_gaps_proposal.md) G4，用户提出单独成卷）。在此之前属性散落在 next/00–06 各卷，无处可查全貌。
 > **规则出处不变**：本卷只登记“有哪些属性、能附着在哪里、参数是什么、状态如何”；属性的语义规则仍写在“定义处”所指的专卷，本卷不复述。
-> **文法**：属性的外形由 [next/00 附录 A](./00_syntax_and_control_flow.md) `AttributeList` / `Attribute` / `AttrArg` 给出，附着位置为 `FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`；§2 表格中的“附着位置”只能取这些位置的子集。
+> **文法**：属性的外形由 [next/00 附录 A](./00_syntax_and_control_flow.md) `AttributeList` / `Attribute` / `AttrArg` / `AnnotatedStmt` 给出，附着位置为 `FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`、`Stmt`；§2 表格中的“附着位置”只能取这些位置的子集。多附着位置属性的阶段差异以“作用”列注记为准。
 > **诊断**：未登记的属性名、附着位置不在登记范围内、参数形态不符，报 `E0112_UNKNOWN_ATTRIBUTE`；登记状态为 `vnext` 的属性在 MVP 编译中报 `E0109`（deferred 门禁）；`退役` 属性报 `E0112` 并给出替代写法。
 > **机器校验**：`cd compiler && node src/jenny.ts attr-sync` 由 §2 表格生成 `compiler/src/attributes/registry.gen.ts`；`attr-check` 校验生成物一致，且 `docs/design/specs/` 下 core / surface / next 三个卷组（不含 `tests/` 推演报告） 正文代码块中出现的每个 `@名字` 均已登记（保留名同样计入）。
 
@@ -24,7 +24,7 @@
 | 属性 | 状态 | 类别 | 附着位置 | 参数 | 定义处 | 作用 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `@tls` | vnext | 声明 | StaticDecl | 无 | next/02 §5.2、§7.2 | 域局部静态（随 `JnGcHeapDomain`，Strand 迁移时随域走）；允许含托管对象 |
-| `@safe` | 现行 | 实现 | FnDecl | 一个字符串字面量（必填，空串不消警） | next/05 §5.2 | 申明 guard 逃逸的安全性，消除逃逸警告 `W0201`；不豁免 `E0202`、`E0227`、`E0335`；申明文字接入诊断输出（2026-11-14 `S2.2-2`：随 `handle` / `borrow` 放开门禁，与它们同批可用） |
+| `@safe` | 现行 | 实现 | FnDecl、Stmt | 一个字符串字面量（必填且非空；空标注 `@safe` 或空串 `@safe("")` 均报 `E0112`） | next/05 §5.2、next/04 §4.7（P-07 §3.4，2026-11-22 合入） | （`FnDecl` 现行，`Stmt` 属 `vnext`/deferred 随 `S2.3` 放开，目前报 `E0109`）显式申明安全理由，仅消除封闭集合内的“编译器证不出”警告：`W0201`（句柄 guard 逃逸）、`W0204`（不带品牌 arena 指针逃逸）、`W0306`（`arena(mut) []T` 窄化/取视图）；语句级仅覆盖紧跟的一条简单语句（`val`/`var`/赋值/`return`/`drop`/表达式语句，不进入闭包体、禁附着 `if`/`match`/`while`/`for`/`guard` 与块尾表达式，违者报 `E0112`）；不豁免任何错误诊断（`E0202`/`E0227`/`E0322`/`E0335` 等）与其他警告；覆盖范围内无任何可消除警告时报 `W0307_UNUSED_SAFE_ATTR`；申明位置与理由汇入诊断与 `spindle audit` |
 | `@operator` | 现行 | 声明 | FnDecl | 一个字符串字面量（14 个白名单算符，见 next/01 §1.7） | next/01 §1.7 | 把 `impl` 或 `trait` 中的方法绑定到运算符（`@operator("+")`、`@operator("==")`、`@operator("[]")`、`@operator("[]=")`） |
 | `@builtin` | 现行 | 声明 | FnDecl、StructDecl、EnumDecl、ErrorDecl、TraitDecl、TypeAliasDecl | 封闭键值参数表（首个标识符 `kind` + 键值属性，仅限 `ownerPkg === "<builtin>"`，用户代码使用报 `E0112`；含 `scalar` 的 `ieee_cmp`、`builtin_op` 的 `op`/`elem_mode`/`ret_view`/`fault`/`utf8_boundary_fault`/`drops`、`method_meta` 的 `drops`/`ret_view` 及通用阶段键 `stage`） | next/10 §2 | 语言内建类型、特征、错误、透明别名与内建算符的唯一受信语义描述符（`P-17` / `P-31`） |
 | `@dynamic` | vnext | 待定 | FnDecl | 无 | next/01 §3 | 泛型函数在 Release 下也采用字典传递，保持单份机器码 |
@@ -38,7 +38,7 @@
 ## 3. 维护规则
 
 1. **先登记，再使用**：规范新增属性必须先在 §2 登记（状态、类别、附着位置、参数、定义处），再在专卷写语义；`attr-check` 拒绝未登记的名字。
-2. **附着位置只取文法允许的位置**（`FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`）；需要新的附着位置时先改 next/00 附录 A。
+2. **附着位置只取文法允许的位置**（`FnDecl`、`StructDecl`、`EnumDecl`、`ErrorDecl`、`TraitDecl`、`TypeAliasDecl`、`ConstDecl`、`StaticDecl`、`Stmt`）；需要新的附着位置时先改 next/00 附录 A。
 3. **语义只写一处**：本卷“作用”列是一句话摘要，规则以定义处为准；两者冲突时修本卷。
 4. **退役不删行**：退役属性保留行与替代写法，名字不得复用。
 5. **表格格式**：§2 每行七列，属性名用反引号包裹且以 `@` 开头，“类别”列只取 `声明`、`实现`、`待定` 或 `—`（非可用状态填 `—`）；`attr-sync` 按此解析。

@@ -1,0 +1,11 @@
+// case: W0307-N1
+// spec: next/09、P-07 §3.4.4（实现随 S2.3-1）：覆盖范围内无任何可消除警告的 @safe 标注报 W0307
+// expect: W0307
+// mode: gap
+// milestone: M5
+// vnext: true
+
+@safe("这里没有需要消除的警告")
+fn clean(x: i64) -> i64 {
+  return x + 1
+}

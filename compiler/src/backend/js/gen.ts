@@ -2121,6 +2121,11 @@ export class JsGen {
         this.emit(`rt.dropCell(${c}, ${st});`);
         break;
       }
+      case "AnnotatedStmt": {
+        // P-07 §3.4：语句级属性标注不影响代码生成与运行期检查，直接穿透到 s.stmt（门禁由 E0109 把守）
+        this.stmt(s.stmt);
+        break;
+      }
       default:
         throw new Unsupported(`语句 ${s.kind}`, s.span);
     }

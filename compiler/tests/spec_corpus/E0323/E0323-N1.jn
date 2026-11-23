@@ -1,9 +1,8 @@
 // case: E0323-N1
-// spec: next/04 §4.2
+// spec: next/04 §4.2、§6.5（P-07 §3.3.3，S2.3-0 收窄为 arena(mut) str，实现随 S2.3-1）
 // expect: E0323
 // mode: gap
 // milestone: M5
 // vnext: true
 
-struct Tree { kids: Vec<i64> }
-fn bad(t: arena(mut) Tree) {}
+fn bad(s: arena(mut) str) {}

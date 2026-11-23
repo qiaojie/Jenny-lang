@@ -1,0 +1,14 @@
+// H11b（维度 4 成对同构，--allow-vnext 下观察）：分支内整绑定赋值 i = 100 后合流，uncheck 围栏里 v[i] 必须证不出（E0711）。
+// a 版赋值带语句级 @safe，b 版不带；两版的边界证明结论必须一致（@safe 不影响任何错误诊断，P-07 §3.4.1）。
+fn f(v: []i64, c: bool) -> i64 {
+  guard v.len() > 0 else { return 0 }
+  var i: i64 = 0
+  var s: i64 = 0
+  if c {
+    i = 100
+  }
+  uncheck(v) {
+    s = v[i]
+  }
+  return s
+}

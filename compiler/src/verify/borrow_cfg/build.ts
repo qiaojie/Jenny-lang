@@ -799,6 +799,8 @@ function desugarBlock(b: Block): Extract<BcStmt, { kind: "block" }> {
 
 function desugarStmt(s: Stmt): BcStmt[] {
   switch (s.kind) {
+    case "AnnotatedStmt":
+      return desugarStmt(s.stmt);
     case "ValStmt": {
       const init = buildBcExpr(s.value);
       if (s.pattern.kind === "PatternBinding") {
