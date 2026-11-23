@@ -1,7 +1,7 @@
 # P-34：带品牌参数的用户类型（`struct AstNode<'a>`）提案
 
 - **编号：** P-34
-- **状态：** `v1` 草案；2026-11-23 独立评审**不通过**（[附录 A](#附录-a独立评审)：2 Blocker / 5 Major / 9 Minor），待修订到 `v2` 后定点复核
+- **状态：** **已撤回**（2026-11-24 由 [P-35](./brandless_arena_and_safe_direct_access_proposal.md) Q1 拍板取代，不再修订 `v2`，`S2.3-1c` 取消）；原状态：`v1` 草案；2026-11-23 独立评审**不通过**（[附录 A](#附录-a独立评审)：2 Blocker / 5 Major / 9 Minor），待修订到 `v2` 后定点复核
 - **级别：** A 级语言变更：改 next/00 文法，并部分推翻 next/04 第六轮第 20 条中“struct 级 `<'a>` 维持否决”一句
 - **来源：** [`S2.3-1b` 决策单 Q1](../../../orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)；规范缺口台账 [`G-34`](../../../ledger/spec_gap_ledger.md)
 - **用户已定（2026-11-23）：**
