@@ -1,0 +1,14 @@
+module demo.local
+struct AstNode {
+  kind: i64
+  text: arena('a) str
+}
+trait K { fn k(self) -> isize }
+impl K for AstNode {
+  fn k(self) -> isize { return (*self.text).len() }
+}
+fn g(x: dyn K) -> isize { return x.k() }
+fn f(a: BumpArena<'a>) -> isize {
+  val n: AstNode = AstNode { kind: 1, text: a.alloc_str("abc") }
+  return g(n)
+}

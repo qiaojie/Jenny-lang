@@ -1,0 +1,11 @@
+module demo.local
+struct Node { kind: i64 }
+fn kill(mut b: BumpArena) -> void {
+  b = BumpArena.new(64)
+}
+fn f() -> i64 {
+  var a: BumpArena<'a> = BumpArena.new(64)
+  val p: arena(mut, 'a) Node = new arena(a) Node { kind: 1 }
+  kill(mut a)
+  return p.kind
+}

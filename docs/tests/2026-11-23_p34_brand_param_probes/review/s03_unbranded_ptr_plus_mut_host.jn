@@ -1,0 +1,19 @@
+module demo.local
+struct Node { kind: i64 }
+struct Doc {
+  arena: BumpArena<'a>
+  root: arena('a) Node
+}
+fn make() -> Doc {
+  var a: BumpArena<'a> = BumpArena.new(64)
+  val r: arena('a) Node = new arena(a) Node { kind: 1 }
+  return Doc { arena: own a, root: r }
+}
+fn h(r: arena Node, mut d: Doc) -> i64 {
+  d = make()
+  return r.get()?.kind
+} 
+fn f() -> i64 {
+  var d: Doc = make()
+  return h(d.root, mut d)
+}

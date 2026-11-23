@@ -1,0 +1,6 @@
+module demo.local
+struct P<T> { x: T }
+fn f(a: BumpArena<'a>) -> void {
+  val v: P<i64, 'a>? = null
+  return
+}

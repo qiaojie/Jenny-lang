@@ -1,0 +1,8 @@
+module demo.local
+struct AstNode {
+  kind: i64
+  text: arena('a) str
+}
+impl AstNode {
+  fn tlen(self) -> isize { return (*self.text).len() }
+}

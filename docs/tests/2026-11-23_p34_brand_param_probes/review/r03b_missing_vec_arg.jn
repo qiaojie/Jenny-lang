@@ -1,0 +1,5 @@
+module demo.local
+fn f() -> isize {
+  val v: Vec = Vec.new()
+  return v.len()
+}

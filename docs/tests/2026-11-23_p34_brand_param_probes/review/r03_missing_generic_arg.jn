@@ -1,0 +1,5 @@
+module demo.local
+struct P<T> { x: T }
+fn f(p: P) -> i64 {
+  return 0
+}

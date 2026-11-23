@@ -1,0 +1,4 @@
+module demo.local
+fn f(mut a: BumpArena<'a>) -> void {
+  return
+}

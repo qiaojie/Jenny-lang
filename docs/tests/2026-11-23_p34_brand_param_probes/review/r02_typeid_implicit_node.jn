@@ -1,0 +1,8 @@
+module demo.local
+struct AstNode {
+  kind: i64
+  text: arena('a) str
+}
+fn f(a: BumpArena<'a>) -> u64 {
+  return typeid<AstNode>()
+}

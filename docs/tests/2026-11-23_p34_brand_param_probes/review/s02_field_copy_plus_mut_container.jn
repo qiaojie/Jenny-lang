@@ -1,0 +1,11 @@
+module demo.local
+struct S { x: i64 }
+struct Hold { s: S }
+fn h(v: S, mut hd: Hold) -> i64 {
+  hd = Hold { s: S { x: 2 } }
+  return v.x
+}
+fn f() -> i64 {
+  var hold: Hold = Hold { s: S { x: 1 } }
+  return h(hold.s, mut hold)
+}

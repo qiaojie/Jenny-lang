@@ -1,0 +1,7 @@
+module demo.local
+struct Node { kind: i64 }
+struct Two {
+  a: BumpArena<'a>
+  b: BumpArena<'b>
+  root: arena('a) Node
+}
