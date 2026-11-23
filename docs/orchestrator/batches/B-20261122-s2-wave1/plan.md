@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
-| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1b-arena-brand-rules | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 <!-- ORCH:END:tasks -->
@@ -75,7 +75,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261123-s2-3-1a-arena-gate-typing | 健全性红线：验收线报告健全性缺陷 3 个 | 待拍板 | — | [decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md) |
+| Q01 | T-20261123-s2-3-1a-arena-gate-typing | 健全性红线：验收线报告健全性缺陷 3 个 | 已拍板 | 选 A：继续，做完再评估 | [decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -244,6 +244,12 @@
 - **做了什么**：这一单放开了不带品牌的 Arena 写法，加上了 ArenaStorable 标记和语句级 @safe。门禁全绿，绝大多数规则在我独立写的探针里都按规范报错，包括跨包、导入、模块限定、配对 .jni 这几种写法。但有两个漏洞会放过本该拒绝的程序：一是用 `if n is Node { kind: k }` 这种模式匹配，可以绕过 get() 检查直接读 arena 对象，指针是 null 也照样通过；二是 arena 放在结构体字段里时（h.a），借用还活着就覆写或销毁宿主，不报 E0202。另外 narrow_to 会让检查器直接崩溃，还有两条规则的测试撤掉后门禁仍然全绿。按规矩健全性问题要先停下来请你拍板。我的建议是退回同一分支做一轮小返工，修法都很明确。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m1s · 测试耗时 5m37s · Token 11.27M（in 128 / out 73.4k / think 26.1k / cache 10.95M） · $5.64 · 115 轮
 - **相关产出**：提交 `0fd0654c` · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md) · [docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/run_probes.mjs](../../../tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/run_probes.mjs)（共 31 个探针文件） · [docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
+
+#### 步骤 8：人工决策 Q1（选 A）（2026-11-23 16:27:59 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续，做完再评估。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md](decisions/T-20261123-s2-3-1a-arena-gate-typing_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -279,7 +285,7 @@
 
 #### T-20261123-s2-3-1a-arena-gate-typing · S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe
 
-- **结论**：当前等待你拍板（健全性红线：验收线报告健全性缺陷 3 个）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h12m（Agent 2h1m + 测试 10m38s）
 - **累计 Token 与费用**：agy 2.20M · claude 16.03M ($8.70)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-s2-3-1a-arena-gate-typing.md) · [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [详细流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md)
