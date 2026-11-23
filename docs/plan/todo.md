@@ -1,0 +1,51 @@
+# 待办总表
+
+> **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
+> **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
+> **最后更新：** 2026-11-23
+
+---
+
+## 1. 马上要做
+
+- [ ] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`）。最迟在批次跑到第 4 单之前推送
+- [ ] 启动批次 `B-20261122-s2-wave1`：`node tools/orchestrator.ts run B-20261122-s2-wave1`（用户执行）
+
+## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
+
+- [x] `S2.3-0` Arena 规范前置（[交接单](../handoff/T-20261122-s2-3-0-arena-spec.md)） ✅ 2026-11-23 · `51625ff8` · [返工复核报告](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md)
+- [ ] `S2.3-1a` 放开无品牌 Arena 门禁，补全定型、P-33 §9 `ArenaStorable`、语句级 `@safe`（[交接单](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)，批次第 2 单）
+- [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）
+- [ ] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记）
+- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`）：交接单待起草，需结构设计卡
+- [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口（`E0321`～`E0329` 全转 `run`，`S2.3` 的 `gated` 跳过清零）：交接单待起草
+- [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对）
+- [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`、`D167`（及 `D147` `val` 解构），退役 `T12`
+- [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿
+
+## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
+
+- [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）
+- [ ] `S2.5` GC 隐式守卫 `KA` / `KB`
+- [ ] `S2.6` 共用降级层 `backend/lower/` 与四项独立审计（需结构设计卡，带导入方向守卫）
+- [ ] `S2.7` 后备追踪、同步域结束与 `rc_only`
+
+## 4. Wave 3：`S2.8` 独立复验与同步卷升格
+
+- [ ] `S2.8` next/04、05、07 跨卷复审与 `G-05` 示例块拆分；阶段 2 复验报告；三卷升格现行，解锁 `M0.2.3` C99 后端
+
+## 5. 主线外（排期待定）
+
+- [ ] [`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)（`D133`，建议 `v0.3` 标准库大量用 `drop` 前落地）
+- [ ] 构造头 / 字面量小单：`D123` / `D129`、`D126` ①、`D161` + `D162`
+- [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
+- [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
+- [ ] `D127` 剩余部分（`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>`、外层 `T?`）与 `D232`
+- [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
+
+---
+
+## 已完成
+
+- [x] Wave 0：`D72` + `D226`、P-33（`NonView` / `Boxable`，同批 `D231`）、`D233` 三张编码单与 P-07 §3.3 复核 ✅ 2026-11-22 · 出口实测见 [S2 收官计划](./s2_closure_execution_plan.md) §3.3
+- [x] 文档线拍板：P-33 §9 `ArenaStorable`、P-29 `v2`、P-04 `v4` ✅ 2026-11-23
