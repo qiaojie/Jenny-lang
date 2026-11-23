@@ -2,7 +2,7 @@
   "schema_version": 1,
   "description": "差分模糊测试（compiler/tools/fuzz.ts）种子单一登记表。每次新种子验证从 next_seed 起单调递增分配（若命中 historical_used_seeds 则继续 +1），禁止复用历史已用种子。",
   "default_n": 3000,
-  "next_seed": 20280011,
+  "next_seed": 20280012,
   "historical_used_seeds": [
     1000, 1346, 1355, 1414, 1591, 1606, 1611, 1612, 1619, 1626, 1630, 1633, 1637,
     2359, 2399, 2409, 2413, 2418, 2437, 2442, 2448, 2449, 2461, 2467, 2469, 2472,
@@ -36,6 +36,7 @@
     { "seed": 20280007, "task_id": "T-20261122-p33-nonview-boxable", "phase": "ACCEPTING", "allocated_at": "2026-11-22T11:25:02.224Z" },
     { "seed": 20280008, "task_id": "T-20261122-d233-readonly-view-write", "phase": "ACCEPTING", "allocated_at": "2026-11-22T13:43:28.333Z" },
     { "seed": 20280009, "task_id": "T-20261122-d233-readonly-view-write", "phase": "ACCEPTING", "allocated_at": "2026-11-22T14:11:10.168Z" },
-    { "seed": 20280010, "task_id": "T-20261122-s2-3-0-arena-spec", "phase": "ACCEPTING", "allocated_at": "2026-11-23T03:47:53.897Z" }
+    { "seed": 20280010, "task_id": "T-20261122-s2-3-0-arena-spec", "phase": "ACCEPTING", "allocated_at": "2026-11-23T03:47:53.897Z" },
+    { "seed": 20280011, "task_id": "T-20261122-s2-3-0-arena-spec", "phase": "ACCEPTING", "allocated_at": "2026-11-23T04:17:46.258Z" }
   ]
 }
