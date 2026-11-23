@@ -1,6 +1,6 @@
 # 阶段 2（`S2`）剩余收官执行计划（Wave 0 $\rightarrow$ Wave 3）
 
-> **状态**：🚧 **进行中**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1）。**Wave 0 已于 2026-11-22 完成**：三张编码单（`D72`+`D226`、P-33、`D233`）均已验收并合入，P-07 §3.3 复核通过并合入；出口门槛实测见 §3.3 末尾。下一步 **Wave 1**
+> **状态**：🚧 **进行中**（2026-11-22 立项，用户确认四波次排期及 `P-29` 归入 Wave 1）。**Wave 0 已于 2026-11-22 完成**：三张编码单（`D72`+`D226`、P-33、`D233`）均已验收并合入，P-07 §3.3 复核通过并合入；出口门槛实测见 §3.3 末尾。**Wave 1 进行中**：`S2.3-0` 已于 2026-11-23 验收合入（`51625ff8`）；`S2.3-1` 拆为 `S2.3-1a` / `S2.3-1b` 两单（见 §4），已加入批次 `B-20261122-s2-wave1`，待启动
 > **上级总计划**：[`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §4.1 · [`roadmap_v0.2.md`](../roadmap/roadmap_v0.2.md) §3.3
 > **防坑参考**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) §4–§5
 > **台账真值源**：[`docs/ledger/compiler.md`](../ledger/compiler.md) · [`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)
@@ -78,8 +78,8 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 
 | 切片 | 核心范围 | 前置 | 关键产线约束 |
 | :--- | :--- | :--- | :--- |
-| **`S2.3-0` Arena 规范前置** | 合入 `P-07 §3.3/§3.4`（含 D.2 可写切片传播）+ `P-21 乙`（全局 `ArenaTable` 表项结构）至 `next/04`、`next/00`、`next/08`、`next/10`、`core/00`/`05`，跑全套 `*-sync`，**不放开 `E0109` 门禁** | Wave 0 D1 通过 | 同批校验 `spec_audit` 与语料解析 |
-| **`S2.3-1` Arena 静态检查** | 放开 `arena` / `arena(mut)` / `BumpArena<'a>` / `arena []T` / `arena str` 门禁；品牌铸造（`E0321`）、kill 点溯源（`E0322`）、`arena(mut)`（`E0323`–`E0325`）、`ArenaStorable`（`E0327`）、`@safe` / 未证明访问（`E0329`）、可写切片身份按来源传播 | `S2.3-0` + Wave 0 编码线 | **需结构设计卡**：先画“品牌 ×（构造/分支/循环/`mut` 传参/字段/泛型/跨模块别名）”正交表，品牌表与 kill 点收口为单一模块 |
+| **`S2.3-0` Arena 规范前置**（✅ 2026-11-23 验收合入） | 合入 `P-07 §3.3/§3.4`（含 D.2 可写切片传播）+ `P-21 乙`（全局 `ArenaTable` 表项结构）至 `next/04`、`next/00`、`next/08`、`next/10`、`core/00`/`05`，跑全套 `*-sync`，**不放开 `E0109` 门禁** | Wave 0 D1 通过 | 同批校验 `spec_audit` 与语料解析 |
+| **`S2.3-1` Arena 静态检查**（2026-11-23 拆为两单：[`S2.3-1a`](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) 无品牌门禁、定型、P-33 §9 `ArenaStorable`、语句级 `@safe`；[`S2.3-1b`](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) 品牌、kill 点溯源、直接访问证明、`E0322`） | 放开 `arena` / `arena(mut)` / `BumpArena<'a>` / `arena []T` / `arena str` 门禁；品牌铸造（`E0321`）、kill 点溯源（`E0322`）、`arena(mut)`（`E0323`–`E0325`）、`ArenaStorable`（`E0327`）、`@safe` / 未证明访问（`E0329`）、可写切片身份按来源传播 | `S2.3-0` + Wave 0 编码线 | **需结构设计卡**：先画“品牌 ×（构造/分支/循环/`mut` 传参/字段/泛型/跨模块别名）”正交表，品牌表与 kill 点收口为单一模块 |
 | **`S2.3-2` Arena `jrt` 运行时** | 分块 `ArenaTable`（`{gen, readers}`）、`KR` 隐式读者计数、首块活跃 `mut` 根地址小多重集（冲突报 `RUNTIME_BORROW_VIOLATION`）、块释放零钩子解耦 | `S2.3-1` | **需结构设计卡**；独立性护栏（`jrt.ts`/`gen.ts` 不 import `verify/`） |
 | **`S2.3-3` Arena 矩阵 / Fuzz / 语料收口** | `E0321`–`E0329` 全转 `run`、35 号 `A9-N1`/`A15-N1` 转 `run`、矩阵扩格、绕检反例运行级验证与新种子 Fuzz | `S2.3-2` | `S2.3` 归属 `gated` 跳过清零、`E34` `capability=0` |
 | **`P-26` 结构体字段可见性** | 按既有交接单 [`T-20261117-p26-field-visibility.md`](../handoff/T-20261117-p26-field-visibility.md) 落地 `E0519_FIELD_NOT_VISIBLE` 7 类站点、配对一致性与五维探针 | `S2.3-3`（或 `S2.3-0` 后独立穿插，避免真值源冲突） | 覆盖五维探针（本地/成员导入/模块限定/跨包同名/配对 `.jni`） |
