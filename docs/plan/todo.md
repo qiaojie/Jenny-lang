@@ -15,7 +15,8 @@
 
 - [x] `S2.3-0` Arena 规范前置（[交接单](../handoff/T-20261122-s2-3-0-arena-spec.md)） ✅ 2026-11-23 · `51625ff8` · [返工复核报告](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md)
 - [x] `S2.3-1a` 放开无品牌 Arena 门禁，补全定型、P-33 §9 `ArenaStorable`、语句级 `@safe`（[交接单](../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)，批次第 2 单） ✅ 2026-11-23 · `3ae2f0b9` · [验收与返工复核报告](../tests/2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md)
-- [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）。2026-11-23 第 0 步决策单 Q1：节点结构体另走 P-34（排期“甲”），1b 期间旧写法按现行 §4.7 报 `E0303`，Q2、Q3 按推荐，续跑
+- [ ] `S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）。**2026-11-23 用户定暂停实施**：规则缺口 G1～G10 集中论证后再续跑（汇总报告在 1b 工作分支 `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_rule_gaps_report.md`；决策单 Q2 暂不拍板）
+  - [ ] 集中论证 1b 品牌规则缺口 G1～G10（纸面推演 + 集中裁定单），结论回写 next/04 与 P-34 `v2`
 - [ ] [P-34 带品牌参数的用户类型](../design/specs/proposal/arena_brand_parameterized_types_proposal.md)（`struct AstNode<'a>`，`G-34`）：~~独立评审~~（2026-11-23 不通过，2 Blocker / 5 Major / 9 Minor）→ 修订 `v2` → 定点复核 → 用户拍板
 - [ ] `S2.3-1c` 落地 P-34（节点结构体的品牌形参）：交接单待 P-34 拍板后起草，排在 `S2.3-1b` 之后、`S2.3-2` 之前
 - [ ] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记）
