@@ -24,6 +24,32 @@
       "handoff_path": "docs/handoff/T-20261122-s2-3-0-arena-spec.md",
       "step0_required": true,
       "depends_on": []
+    },
+    {
+      "id": "T-20261123-s2-3-1a-arena-gate-typing",
+      "title": "S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe",
+      "handoff_path": "docs/handoff/T-20261123-s2-3-1a-arena-gate-typing.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261122-s2-3-0-arena-spec"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    },
+    {
+      "id": "T-20261123-s2-3-1b-arena-brand-rules",
+      "title": "S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330）",
+      "handoff_path": "docs/handoff/T-20261123-s2-3-1b-arena-brand-rules.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261123-s2-3-1a-arena-gate-typing"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
     }
   ]
 }

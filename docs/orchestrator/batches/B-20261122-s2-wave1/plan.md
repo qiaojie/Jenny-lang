@@ -12,6 +12,8 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
+| T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) |
+| T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 待开工 | 待指派 | — | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -61,7 +63,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。目前先放第 1 单 `S2.3-0`；`S2.3-1` 起的后续单在第 1 单完成、并且你对 `ArenaStorable` 的泛型检查方式做出裁定后再加进来。实施模型 **`gemini-4-neon-high`**，独立验收模型 **`opus-high`**，含**第 0 步先审方案再写**；改动面较大，实施时限 60 分钟、验收 45 分钟。
+本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) 的 **Wave 1**（`S2.3` Arena + `P-26` + `P-29`）。第 1 单 `S2.3-0` 已于 2026-11-23 验收并合入 `develop`。`ArenaStorable` 的泛型检查方式你已在 2026-11-23 拍板（P-33 §9，A1～A5 全按推荐），所以现在加进第 2、3 单：原计划的 `S2.3-1` 拆成 **1a**（无品牌部分）和 **1b**（品牌部分）两单，串行执行。`S2.3-2`（`jrt` 运行时）、`S2.3-3`（矩阵、Fuzz、语料收口）、`P-26`、`P-29` 等前一单验收后再起草加入。独立验收模型 **`opus-high`**，每单都含**第 0 步先审方案再写**。实施模型：本批次 `batch.json` 当前写的是 **`gemini-4-neon-medium`**（第 1 单实际也是 medium 跑的），本节旧稿写的是 high，**开跑前请你定用哪一档**。第 2、3 单改动面大，实施时限放宽到 90 分钟、验收 60 分钟。
 
 #### 任务 1：`T-20261122-s2-3-0-arena-spec` —— 先把 Arena 的规则写进规范，再动编译器
 
@@ -74,8 +76,25 @@
 - **不动什么？** 不实现检查规则和运行时；`ArenaStorable` 在泛型里怎么检查还等你裁定，本单不改这部分；不做跨线程移交（P-21 丙）。
 - **开跑前需要你确认：** P-07 §3.3 的状态里记着“未见整节拍板记录，合入前须用户确认”。附录 B.6、D.4、I 里各项细节你都确认过，但“整节按修订稿合入规范卷”这句还没有明确说过。确认后验收线在交接单里补记，再启动本批次。
 
+#### 任务 2：`T-20261123-s2-3-1a-arena-gate-typing` —— 先放开不带品牌的 Arena，把类型和基本规则做全
+
+- **为什么要拆单？** 原计划的 `S2.3-1` 一单要做：放开 5 种 Arena 类型和 `new arena`、`ArenaStorable` 落地、9 个错误码和 3 个警告、语句级 `@safe`、品牌和 kill 点。第 1 单只改规范就用了 47 分钟，这些放在一单里肯定超时，出了问题也很难定位。Handle 那一段（`S2.2-1` 门禁与定型、`S2.2-2` 规则）就是这样拆的，效果不错。这次沿“品牌”切开：品牌是 Jenny 第一个“每次运行都新铸造的身份”，防坑指南坑 2 专门要求它单独设计、收在一个模块里。
+- **要解决什么问题？** Arena 的写法现在全被门禁挡着，报“特性未开放”。本单放开**不带品牌**的 `arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 和 `new arena(a)`，让它们有完整的类型，并实现不依赖品牌的规则：只读不能写（`E0324`）、`arena(mut) str` 禁止（`E0323`）、不能从平凡对象取视图或整段交出可写切片（`E0325`）、`get()` 借出的视图不能逃出函数（`E0328`）、冗余可空（`E0331`），以及逃逸 / 窄化 / 多余 `@safe` 三个警告。
+- **`ArenaStorable` 在这单落地：** 按你拍板的 P-33 §9，把它做成签名里能写的内建标记特征（`T: ArenaStorable`），泛型函数缺这个约束就在定义处报错，不再靠还没实现的“实例化后复查”。这样放开 Arena 后，泛型函数没法把 `String`、`Vec` 这类需要析构的值偷偷放进 Arena。
+- **一处有意的保守：** 判断“直接访问 Arena 对象时所属的域一定还活着”要靠 kill 点分析，那是 1b 的事。所以本单期间，不带品牌的 Arena 值一律要写 `x.get()?` 才能访问，直接写 `x.field` 会报 `E0329`。这是登记过的临时措施，1b 放宽。
+- **顺带收尾第 1 单留下的事：** 把 `@safe` 白名单的三份测试拆成一种写法一个文件，让每一种被禁的语句都单独锁住。
+- **不动什么？** 品牌、kill 点、`E0322`（这一条要靠域溯源，和 kill 点是同一套分析，放 1b；在 1a 和 1b 之间这类写法只报警告，但访问都经过 `get()` 校验，不会出现悬空访问）、运行时（`S2.3-2`）。
+
+#### 任务 3：`T-20261123-s2-3-1b-arena-brand-rules` —— 再放开品牌，做 kill 点溯源和直接访问证明
+
+- **要解决什么问题？** 品牌（`BumpArena<'a>`、`arena('a) T`）让编译器在编译期就知道“这个指针属于哪个域、域一定还活着”，这样就能直接访问、不用每次 `get()`。规则包括：品牌对不上报 `E0321`；把局部域的产物返回出去必然失效，报 `E0322`；品牌证明不了时须写 `narrow_to()`，否则报 `E0330`；带品牌的值传给普通位置要写 `*p`。
+- **怎么做？** 第 0 步先交**结构设计卡**：画出“品牌的各种来源 × 分支、循环、`mut` 传参、字段、泛型、闭包、跨模块、配对 `.jni`”的正交全表，每格写规范期望和实测现状；品牌表与 kill 点溯源收在**一个模块**里，不许在两个检查器里各存一份。设计卡核对通过后才编码。完成后退役 1a 的“直接访问一律报错”临时措施。
+- **不动什么？** `gc` 路径上的品牌展宽（`gc` 到 `S2.4` 才开放）、运行时。
+- **开工前提：** 1a 验收合入。验收线如有补充，会写在交接单末尾。
+
 #### 详细文档链接
-- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md)
+- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)
+- 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)
 - 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)
 - 提案 P-21：[arena_cross_thread_transfer_and_global_table_proposal.md](../../../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md)
 - 目标规范卷 next/04：[04_arena.md](../../../design/specs/next/04_arena.md)
