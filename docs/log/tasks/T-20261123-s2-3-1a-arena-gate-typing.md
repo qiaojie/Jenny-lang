@@ -1,7 +1,7 @@
 # 任务日志：T-20261123-s2-3-1a-arena-gate-typing
 
 - **Agent：** `agy-code`
-- **状态：** 🚧 进行中（第 0 步设计卡修订完成，待独立核对）
+- **状态：** 🔎 自检通过，待独立验收
 - **来源：** 批次 `B-20261122-s2-wave1` 第 2 单，交接单 [`T-20261123-s2-3-1a-arena-gate-typing.md`](../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md)
 - **分支与起点：** 工作分支 `orch/T-20261123-s2-3-1a-arena-gate-typing`（起点 `c3a6d5aa`，分叉自 `f7741b2f`；当前 `origin/develop` 为 `549e706d`）
 - **前置依赖：** `T-20261122-s2-3-0-arena-spec`（已合入 `develop` `51625ff8`）
@@ -235,30 +235,29 @@
 经 `checkFile(abs, false)` 全仓扫描所有含 `@safe`、`arena`、`BumpArena`、`ArenaError`、`ArenaStorable` 的 `.jn`/`.jni` 文件，分类说明如下：
 
 ### 7.1 将在 `IMPLEMENTING` 中主动修改的文件（进入 `impact_scan` `contentDiffers`，不列在下方数组）
-- `library/builtin/marker.jni`、`library/builtin/arena.jni`（若同步将 `domains.jni` 中 `ArenaError` 的 `stage` 改为 `mvp`，则 `library/builtin/domains.jni` 亦入 `contentDiffers`；若不改则见 §7.2 预测不变）
-- `compiler/tests/spec_corpus/E0109/E0109-N7.jn`、`N8.jn`、`N12.jn`、`N13.jn`、`N14.jn`、`N17.jn`、`N18.jn`
-- `compiler/tests/spec_corpus/E0112/E0112-N15.jn`、`N16.jn`、`N17.jn`、`N18.jn`、`E0112-P2.jn`
+- `library/builtin/marker.jni`、`library/builtin/arena.jni`、`library/builtin/domains.jni`（**已定案并执行**：将 `domains.jni` 中 `ArenaError` 的状态改为 `现行`、`stage = "mvp"` 并补 `impl Clone for ArenaError`，同步跑完 `builtin-sync` 与四个 `*-check`，`domains.jni` 进入 `contentDiffers`）
+- `compiler/tests/spec_corpus/E0109/E0109-N7.jn`、`N8.jn`、`N12.jn`、`N13.jn`、`N14.jn`、`N17.jn`（保留编号改测仍 deferred 的品牌化 `BumpArena<'a>` / `arena('a) Node`，`E0109` 覆盖面未缩小）、`N18.jn`
+- `compiler/tests/spec_corpus/E0112/E0112-N15.jn`、`N16.jn`、`N17.jn`、`N18.jn`（并拆出 `N19`～`N23` 一种写法一文件）、`E0112-P2.jn`
 - `compiler/tests/spec_corpus/E0202/E0202-P18.jn`、`E0202-N34.jn`；`E0227-N5.jn`、`N19.jn`、`N23.jn`、`N26.jn`、`N31.jn`、`N34.jn`、`N36.jn`（按严格 `W0307` 口径更新 `expect`）
-- 转 `run` 的 18 个 Arena/`@safe` 语料（`E0323`～`E0325`、`E0327`～`E0329`、`E0331`、`W0204`、`W0306`、`W0307`），以及按 §6.2 修订的 `E0322-N1.jn`（`mode: known`）与 `E0322-P1.jn`（补 `@safe`）
+- 转 `run` 的 18 个非品牌 Arena/`@safe` 语料（`E0323-N1/P1`、`E0324-N1/P1`、`E0325-N1/P1`、`E0327-N1/P1`、`E0328-N1/P1`、`E0329-N1`、`E0331-N1`、`W0204-N1`、`W0306-N1/P1`、`W0307-N1/P1`；以及 3 个原含品牌的 `E0329-P1`/`E0331-P1`/`W0204-P1` 保持未改 `gap` 留 1b，另补无品牌 `P2` 正例）与按 §6.2 修订的 `E0322-N1.jn`（`mode: known`）与 `E0322-P1.jn`（补 `@safe`）
 
 ### 7.2 含 Arena 名字但**预测不变**的被扫描文件（实测依据；若实施后 `impact_scan` 报其变化，立即 `NEED_HUMAN(UNEXPECTED_IMPACT)`）
 - `library/archive/v2.0_std/mem/arena.jn`：基线实测 `97` 条解析期错误（`E0105`/`E0110`，v2.0 旧语法），不进入门禁与语义检查 → **预测不变**；
 - `library/archive/v2.0_std/mem/arena.jni`：基线实测 `97` 条解析期错误（`E0105`/`E0110`），不进入语义检查 → **预测不变**；
 - `library/archive/v2.0_std/pkg.jni`：基线实测 `65` 条解析期错误（`E0105`），不进入语义检查 → **预测不变**；
 - `library/archive/v2.0_std/rt/intrinsics.jni`：基线实测 `128` 条解析期错误（`E0105`），不进入语义检查 → **预测不变**；
-- `library/builtin/domains.jni`：基线实测 `10` 条诊断 `[E0112×6, E0317, E0511×3]`，零 `E0109`（内部仅声明 `ArenaError` 错误枚举，不涉无品牌 `arena` 门禁或 `@safe`）；若实施期不改动本文件 → **预测不变**（若同步改 `stage = "mvp"` 则进 `contentDiffers`）；
 - `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/case.jn`：基线实测 `0` 诊断；用户本地/导入自定义 `BumpArena`/`ArenaRef` 等遮蔽内建 prelude，不触发 Arena 规则 → **预测不变（0 诊断，强制回归项）**；
 - `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h05_arena_names_five_dims/acme/mod.jn`：基线实测 `0` 诊断；`acme` 模块内用户自定义同名类型 → **预测不变（0 诊断）**；
-- 另：`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h04_fn_safe_string_forms.jn` 中 2 处合法 `@safe` 均消除了 `W0201`、3 处非法已报 `E0112` → **预测不变**；`docs/tests/2026-11-17_s2_2_4_neg_probes/p07_e0227_n44_own_arg_in_fence.jn` 与 `a12`/`a13`/`b05` 的 `@safe` 均消除了 `W0201` → **预测不变**。
+- 另：`docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h04_fn_safe_string_forms.jn` 中 2 处合法 `@safe` 均消除了 `W0201`、3 处非法已报 `E0112` → **预测不变**；`docs/tests/2026-11-17_s2_2_4_neg_probes/p07_e0227_n44_own_arg_in_fence.jn`、`docs/tests/2026-11-19_paired_attrs_acceptance_probes/h01_safe_method_jn/case.jn` 与 `a12`/`a13`/`b05` 的 `@safe` 均消除了 `W0201` → **预测不变**。
 
 ### 7.3 未修改文件（参与 `impact_scan` 逐文件比对）的精确预测
-- `expected_new_accept`（3 个）：语句级 `@safe` 门禁放开后从 `E0109` 变为零错误（仅余 `W0307` 警告）。
+- `expected_new_accept`（4 个）：语句级 `@safe` 门禁放开后从 `E0109` 变为零错误（仅余 `W0307` 警告；含配对 `.jni` `h06_stmt_safe_contexts/case.jni`，因 `impact_scan` 同时按 `.jn` 与 `.jni` 两条路径登记）。
 - `expected_new_reject`（0 个）：无原零错误文件变为报错。
-- `expected_other_change`（35 个）：
-  - 11 个含 `BumpArena<'a>` 的未改品牌 `gap` 语料（`E0303-P1`、`E0321-N1/P1`、`E0330-N1/P1`、`E0332-N1/P1`、`E0333-N1/P1`、`E0334-N1/P1`）：因 `"BumpArena"` 移出 `DEFERRED_HOSTS`，每处 `BumpArena<'a>` 少 1 条 `BumpArena` `E0109`（`E0330-N1`/`E0332-P1` 内无品牌形态亦消退 `E0109`），保留 `TypeBrand` 与 `arena('a)` 的 `E0109`（错误数仍 > 0）；
+- `expected_other_change`（37 个）：
+  - 14 个含 `BumpArena<'a>` 的未改品牌 `gap` 语料（`E0303-P1`、`E0321-N1/P1`、`E0329-P1`、`E0330-N1/P1`、`E0331-P1`、`E0332-N1/P1`、`E0333-N1/P1`、`E0334-N1/P1`、`W0204-P1`）：因 `"BumpArena"` 移出 `DEFERRED_HOSTS`（且无品牌 `new arena(a)` 放开），`E0109` 计数减少，保留 `TypeBrand` 与 `arena('a)` 的 `E0109`（错误数仍 > 0；注：`E0329-P1`/`E0331-P1`/`W0204-P1` 经核对为带品牌正例，保持原文件未改留 1b，另补无品牌 `P2`，详见“## 流程摩擦”）；
   - 5 个无品牌 Arena 历史探针与旧语料：`E0109` 减少或转为 `E0331`（错误数仍 > 0）；
   - 7 个 `AnnotatedStmt` 历史探针：`AnnotatedStmt` 的 `E0109` 消退，其余 `E0112`/`E0221`/`E0711`/`E0109` 保留（部分叠加 `W0307`）；
-  - 5 个零错误历史 `@safe` 探针：新增 `W0307`（错误数保持 0；其中 `q04_exits.jn` 实测 `viaFieldOverwrite` 未消 `W0201`）；
+  - 4 个零错误历史 `@safe` 探针：新增 `W0307`（错误数保持 0；其中 `q04_exits.jn` 实测 `viaFieldOverwrite` 未消 `W0201`）；
   - 7 个带 `E0227` 的历史 `@safe` 探针：按严格口径新增 `W0307`（错误数仍 > 0）。
 
 ```json impact-predict
@@ -266,6 +265,7 @@
   "expected_new_reject": [],
   "expected_new_accept": [
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jn",
+    "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/case.jni",
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h06_stmt_safe_contexts/dep/mod.jn",
     "docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h13_whitelist_no_overreject.jn"
   ],
@@ -275,14 +275,17 @@
     "compiler/tests/spec_corpus/E0303/E0303-P1.jn",
     "compiler/tests/spec_corpus/E0321/E0321-N1.jn",
     "compiler/tests/spec_corpus/E0321/E0321-P1.jn",
+    "compiler/tests/spec_corpus/E0329/E0329-P1.jn",
     "compiler/tests/spec_corpus/E0330/E0330-N1.jn",
     "compiler/tests/spec_corpus/E0330/E0330-P1.jn",
+    "compiler/tests/spec_corpus/E0331/E0331-P1.jn",
     "compiler/tests/spec_corpus/E0332/E0332-N1.jn",
     "compiler/tests/spec_corpus/E0332/E0332-P1.jn",
     "compiler/tests/spec_corpus/E0333/E0333-N1.jn",
     "compiler/tests/spec_corpus/E0333/E0333-P1.jn",
     "compiler/tests/spec_corpus/E0334/E0334-N1.jn",
     "compiler/tests/spec_corpus/E0334/E0334-P1.jn",
+    "compiler/tests/spec_corpus/W0204/W0204-P1.jn",
     "docs/tests/2026-11-11_nullable_slice_probes/m2/m2b_arena.jn",
     "docs/tests/2026-11-11_nullable_slice_probes/m2/m2f_arena_nullable.jn",
     "docs/tests/2026-11-19_checker_minors_acceptance_probes/h202.jn",
@@ -296,7 +299,6 @@
     "docs/tests/2026-11-16_s2_2_3_batch1_probes/q04_exits.jn",
     "docs/tests/2026-11-16_s2_2_3_batch1_probes/q06_own_rows.jn",
     "docs/tests/2026-11-19_paired_acceptance_probes/c01_safe_only_jn/case.jn",
-    "docs/tests/2026-11-19_paired_attrs_acceptance_probes/h01_safe_method_jn/case.jn",
     "docs/tests/2026-11-19_paired_attrs_acceptance_probes/h04_op_plus_safe/case.jn",
     "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a02_assign_then_store.jn",
     "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/safe_a05_val_struct_pattern.jn",
@@ -324,10 +326,92 @@
 
 ## 9. 已知未实现
 
-1. **`E0322`（返回或外存局部 `BumpArena` 产物）：** 判定依赖指针的域溯源（与 kill 点同模块），归属 **1b**。本单期间此类写法报 `W0204`，且因 FC-1（`TEMP(T13)`）与 `get()` 校验不会产生静默悬空访问，但 core/00 A15 要求的编译期必然失效拦截尚未在此类写法上生效；配套语料 `E0322-N1.jn` 在本单期间暂切 `mode: known`（归 1b），`E0322-P1.jn` 补 `@safe` 后保持 `mode: gap`、`expect: -`（归 1b）。
+1. **`E0322`（返回或外存局部 `BumpArena` 产物）：** 判定依赖指针的域溯源（与 kill 点同模块），归属 **1b**。本单期间此类写法报 `W0204`，且因 FC-1（`TEMP(T13)`）与 `get()` 校验不会产生静默悬空访问，但 core/00 A15 要求的编译期必然失效拦截尚未在此类写法上生效；配套语料 `E0322-N1.jn` 已切 `mode: known`（归 1b），`E0322-P1.jn` 已补 `@safe` 保持 `mode: gap`、`expect: -`（归 1b）。
 2. **品牌体系全部写法与规则：** `BumpArena<'a>`、`arena('a) …`、`arena('a)? …`、`narrow_to()`、`E0321`/`E0303` 新位置/`E0330`/`E0332`/`E0333`/`E0334`/`E0340`、kill 点实例化溯源与直接访问免检证明（放宽 `T13` `E0329`），全部归属 **1b**。
-3. **`jrt` Arena 运行时：** `KR` 计数、首块活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`、`ArenaError` 运行期行为，全部归属 **`S2.3-2`**；本单新增/转 `run` 的正例语料均标 `exec: skip`。
-4. **不在本单范围的既有台账项：** `D127` 其余项（`TreeOnly`/`DomainBound`/`E0213`/`typeid<T>`/外层 `T?`）、`D232`（泛型 `T?` 实例化为 `arena? U`）、`D236`、`D241`/`D166`。
+3. **`jrt` Arena 运行时：** `KR` 计数、首块活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`、`ArenaError` 运行期行为，全部归属 **`S2.3-2`**；本单新增/转 `run` 的正例语料均标 `exec: skip`（含 P-33 §9.6 第 2 行的 `jrt` 执行断言）。
+4. **`fuzz.ts` 无品牌 Arena 变异算子：** 现有 `fuzz.ts` 尚未内置无品牌 `arena` 语法生成算子，本单已跑新种子 `fuzz.ts --n 3000` 验证无崩、零健全性缺陷，Arena 专用 fuzz 算子留 **`S2.3-3`** 补齐。
+5. **不在本单范围的既有台账项：** `D127` 其余项（`TreeOnly`/`DomainBound`/`E0213`/`typeid<T>`/外层 `T?`）、`D232`（泛型 `T?` 实例化为 `arena? U`）、`D236`、`D241`/`D166`。
+
+---
+
+## 10. 实施完成记录
+
+### 10.1 分刀提交清单
+
+| 提交哈希 | 范围与内容 |
+| :--- | :--- |
+| `1fbcd197` / `c21eee8d` | 第 0 步设计卡、全链路触点清单、`gated` 跳过点逐处清单与 `impact-predict` |
+| `4b08a6a4` | **第 1 刀（独立零漂移迁移）：** 新建 `compiler/src/verify/safe_attr.ts`，将 `W0201` 消警从 `ownership_checker.curSafe` 迁至单一入口；全仓 `4,067` 个 `.jn`/`.jni` 文件实测 `54 == 54` 逐条 `file:line:col` 零漂移 |
+| `ce4856c2` | **第 2 刀（规范与真值源同批切换）：** 落地 P-33 §9 全部规范卷（`next/00`/`01`/`04`/`08`/`09`/`10`）与真值源（`library/builtin/{marker,arena,domains}.jni`）；更新 `builtin_sync.ts` 使现行 `marker_trait`（`ArenaStorable`）进入 `PRELUDE_BUILTIN_NAMES`/`AUTO_MARKER_TRAITS`/`BUILTIN_TRAITS`；更新 `ebnf_sync.ts` 移出 `AnnotatedStmt`；跑通 `builtin-sync`/`diag-sync`/`grammar-sync` 生成全部产物 |
+| `c82a882b` | **第 3+4 刀（门禁、定型与规则实现）：** 放开无品牌 `arena`、`new arena(a)`、`BumpArena`、`ArenaError`、`AnnotatedStmt` 门禁（品牌 `arena('a)`/`BumpArena<'a>` 仍报 `E0109`）；新建 `compiler/src/verify/arena/{arena_typing,arena_ownership,index}.ts`（合计 `748` 行，消费 `BASE_BUILTIN_INDEX` 零平行表）与 `verify/safe_attr.ts`（`238` 行）；实现 `ArenaStorable` 判定、肯定式 `compat`/`E0216`、5 处无品牌 `gated` 跳过点清零、`E0323`/`E0324`/`E0325`/`E0327`/`E0328`/`E0329`（`TEMP(T13)`）/`E0331`/`E0202`/`W0204`/`W0306`/`W0307` 与 `ArenaError` `Clone` 的 JS 后端变体注册 |
+| `f6c5bd27` | **第 5 刀（语料、单测、台账与提案状态）：** 更新 6 组单测与 `35_k0_axiom_examples.md`（`A10-N2`）；更新 `E0109-N7/N8/N12/N13/N14/N17/N18`、`E0112-N15..N23`/`P2`、`E0202-P18/N34`、`E0227` 7 条、`E0322-N1/P1` 及 18 条非品牌 `gap→run`；新增 38 条 `run` 语料（P-33 §9.6 全 13 行、五维探针 `E0515-P37/` & `E0324-N2/`、FC-1 6 反例+8 正例、§2.1a 5 处跳过点反例与成对同构/多分支探针）；只追加更新 `docs/ledger/compiler.md`（`D126`、`D127`、新增 `T13`）；同步 P-33 卷首与 `proposal/README.md` 及附录 C.3 #18 状态 |
+| `90c4f70c` | **第 6 刀（用户同名遮蔽修复）：** `member_access.ts:347` 查 `BUILTIN_HOSTS` 前优先放行当前模块用户自定义 `struct`/`enum`（修复 `h05_arena_names_five_dims/acme/mod.jn` 回归至 `0` 诊断） |
+
+### 10.2 修复性质与临时措施台账登记（SOP §4.1）
+
+| 项目 | 性质 | 说明 / 退役时点 |
+| :--- | :--- | :--- |
+| P-33 §9 `ArenaStorable` 规范、真值源、谓词与约束落点 | **根本解决** | `predicates.ts` 删 `FROZEN_STORABLE`、`paramAnswer` 答否；`bounds.ts`/`type_utils.ts`/`arena_typing.ts` 统一消费 `BASE_BUILTIN_INDEX` |
+| 放开无品牌 `arena` 门禁、肯定式 `compat`、`E0216`、5 处 `gated` 跳过点清零 | **根本解决** | `TypeRef(brand === null)` 精确分离，品牌形态继续由 `TypeRef(brand !== null)`/`TypeBrand` 报 `E0109` |
+| `E0323`/`E0324`/`E0325`/`E0327`/`E0328`/`E0331`/`E0202`/`W0204`/`W0306` | **根本解决** | 独立收口于 `compiler/src/verify/arena/`（`748` 行）与薄调用点 |
+| `@safe` 统一消警与严格 `W0307`（含语句级不进入闭包体） | **根本解决** | 单一入口 `compiler/src/verify/safe_attr.ts`（`238` 行），函数级与语句级共用 |
+| `member_access.ts:347` 用户自定义同名 `struct`/`enum` 优先于 `BUILTIN_HOSTS` | **根本解决** | 保证五维用户同名遮蔽（`h05_arena_names_five_dims`）永不误撞内建宿主分支 |
+| FC-1 无品牌 `arena` 6 类直接访问一律报 `E0329` | **临时措施（`T13`）** | 已在代码标 `// TEMP(T13):` 并登记于 `docs/ledger/compiler.md` 临时措施表 **`T13`**；退役时点：`T-20261123-s2-3-1b-arena-brand-rules` 实现 kill 点实例化溯源与直接访问证明后放宽 |
+
+### 10.3 第 0 步核对补充三项逐一闭环
+1. **`E0109-N17`：** 保留编号，改测仍 deferred 的品牌化 `BumpArena<'a>` / `arena('a) Node`（`expect: E0109`，`mode: run`），`E0109` 覆盖面未缩小，`--catalog` 保持 `309/309` 一致。
+2. **`library/builtin/domains.jni`：** 明确选定同步将 `ArenaError` 改为 `现行` / `stage = "mvp"` 并补 `impl Clone for ArenaError`，已跑 `builtin-sync` 与全部四个 `*-check`，并纳入 `impact_scan` 的 `contentDiffers`。
+3. **`skip_gate` 双轨实测证据：** 见 §11.3（§2.1a 5 处跳过点反例 5/5 真实报码 + 52 个 Arena `run` 语料 `gated/S2.3 = 0`、被接受单元 `capability = 0`）。
+
+---
+
+## 11. 实测验证结果（均为提交态 `90c4f70c` 实测）
+
+### 11.1 全量回归、四大真值源、类型检查与文档审计
+- **`cd compiler && node tools/regress.ts`：** **40 / 40 ✅ 全部通过**（`202.6s`）：
+  - 四大 `*-check`：`E1` grammar-check 零漂移；`E2` diag-check（`137` 码 / `21` 别名 / `24` panic）；`E3` attr-check（`11` 属性）；`E26` builtin-check（`56` 类型 / `3` 错误 / `50` 常量 / `352` 方法）；
+  - 核心单测与语料：`E4` C1 门禁 `8/8`、`E5` 文法 `17/17`、`E9` sema `52/52`（含 FC-10）、`E11` 诊断 `20/20`、`E14` K0 推演 `run 37/37, gap 3, parse 34`、`E16` spec_corpus `1886` 项（`run 1842/1842`，`gap 39` 0 误报，`known 5`）、`E19` `npm run typecheck` `0` 错误、`E25` predicates `21/21`、`E35` 语法 `64/64`；
+  - 健全性与守卫：`E23` ref_exec 差分 `0` 内存 / `0` 类型缺陷、`E24` fuzz `0/0`、`E27`～`E29` 健全性矩阵 `0` 异常、`E32` 隐式转换 `3143/3143`、`E33` R15 探针 `1145/1145`、`E36` typeOf 写入冲突 `0`、`E37` 模块状态 `14/14`、`E38` 性能通过、`E39` 运算符/方法对齐 `71/71`、`E40` 约束入口守卫 `0` 绕过。
+- **`cd compiler && node tools/regress.ts --catalog`：** **`309 / 309`** 一致。
+- **`node compiler/tools/docs_audit.ts`：** `135` 篇文档 **`0` 处失效链接**；`AGENTS.md` `4.8 KB`，`MEMORY.md` `34.7 KB`（§1 `4.4 KB`）。
+- **第 1 刀 `W0201` 零漂移校验（`4b08a6a4`）：** 全仓 `4,067` 个 `.jn`/`.jni` 文件迁移前后 `W0201` 逐条比对 **`54 == 54`**（文件、行号、列号 100% 一致，零漂移）。
+
+### 11.2 现有 22 个 `gap` 语料处理清单（逐条）
+- **转 `run`（15 条原非品牌 `gap` + 3 条另补无品牌 `P2`，共 18 条 `run` 覆盖）：**
+  - 原文件直接转 `run`（15 条）：`E0323-N1/P1`、`E0324-N1/P1`、`E0325-N1/P1`、`E0327-N1/P1`、`E0328-N1/P1`、`E0329-N1`、`E0331-N1`、`W0204-N1`、`W0306-N1/P1`、`W0307-N1/P1`（共计 17 个文件转 `run`：`E0323`×2、`E0324`×2、`E0325`×2、`E0327`×2、`E0328`×2、`E0329-N1`、`E0331-N1`、`W0204-N1`、`W0306`×2、`W0307`×2；其中 `E0327-P1`/`E0328-P1`/`W0306-N1`/`W0306-P1` 已补 `@safe` 或调整返回避开无关 `W0204`）；
+  - 原含品牌的 3 条正例（`E0329-P1`、`E0331-P1`、`W0204-P1`）：保持原文件未改 `gap`（归 `1b`），另新增无品牌成对正例 `E0329-P2`、`E0331-P2`、`W0204-P2`（`mode: run`）。
+- **`E0322`（2 条，归 1b）：** `E0322-N1.jn` 切 `mode: known`（归 1b，1a 期间报 `W0204`）；`E0322-P1.jn` 补 `@safe` 保持 `mode: gap`、`expect: -`（归 1b）。
+- **其余含品牌系列（10 条，归 1b）：** `E0321-N1/P1`、`E0330-N1/P1`、`E0332-N1/P1`、`E0333-N1/P1`、`E0334-N1/P1` 保持 `gap`（归 1b）。
+
+### 11.3 `skip_gate --census`、§2.1a 五处跳过点清零证据、`fuzz` 与 `patch_census`
+- **全仓 `skip_gate --census`（`90c4f70c`）：** 总单元 `1970`（较起点 `1927` 增加 `43`），被接受 `568`（较起点 `542` 增加 `26`）；`gated` = `37`（`36` 条 `S3.4` + `1` 条 `E0221` 属 `E0517-P2.jn`，与起点持平、零新增）；被接受单元 `capability` = **`0`**。
+- **Arena 专项统计（全部 `52` 个 Arena `run` 语料）：** **`gated/S2.3` = `0`**，总 `gated` = **`0`**，被接受单元 `capability` = **`0`**（仅 1 条被拒绝单元 `E0327-N2.jn` 含 `typeSame/unbound`）。
+- **§2.1a 5 处无品牌 `gated` 跳过点反例实测（5/5 真实报码，零 `gated`）：**
+  1. `context.ts:565` / `deferredOwnerIn` / `unprovable.ts:84`：`E0339-N170.jn`（实报 `E0339`）、`E0345-N314.jn`（实报 `E0345`）；
+  2. `compat.ts:106`（裸值进无品牌 `arena` 位）：`E0345-N314.jn`（实报 `E0345`）；
+  3. `ownership_checker.ts:1117`（`bind-ann`）：`E0201-N52.jn`（实报 `E0201`）；
+  4. `ownership_checker.ts:2754`（`E0214` 从含 `BumpArena` 宿主移出字段）：`E0214-N7.jn`（实报 `E0214`）；
+  5. `ownership_checker.ts:3646`（`E0221` 对无品牌 `arena` 指针 `drop`）：`E0221-N3.jn`（实报 `E0221`）。
+- **新种子 Fuzz（`cd compiler && node tools/fuzz.ts --n 3000 --seed 20261123`）：** 实际运行种子 `1784`（详见“## 流程摩擦”），生成 `2,365` 个变体，执行 `391,533` 步 `ref_exec`，**`0` 内存缺陷、`0` 类型缺陷、`0` 新增不可达语句**。
+- **`python3 docs/tests/patch_census.py compiler`（对比 `origin/develop`）：**
+  - 基线：`S=51 F=22 T=6 R=270 W=103 K=36 G=9`
+  - 本单：`S=51(+0) F=22(+0) T=6(+0) R=270(+0) W=105(+2) K=35(-1) G=9(+0)`
+  - 逐项说明：仅 `ownership_checker.ts` 变动（`W +2` 源于新增无品牌 Arena 借用/所有权分流条件；`K -1` 源于移除旧 `curSafe` 临时状态）；其余 5 项全部 `+0`。
+
+### 11.4 撤回变异实测（导出副本 `/tmp/mut-s231a-2` 上执行，执行完毕已删除副本）
+
+| 变异编号 | 撤回目标（文件与逻辑） | 验证用例 | 变异前 | 变异后 | 结果 |
+| :--- | :--- | :--- | :---: | :---: | :---: |
+| **M1** | `predicates.ts` `paramAnswer("arenaStorable")` 改为恒答 `YES` | `E0515-N51.jn` | 报 `E0515_` | 消失 | 🔴 **变红（击杀）** |
+| **M2** | `arena_typing.ts` 只读→可写兼容拒绝（`E0324`）静默放行 | `E0324-N1.jn` | 报 `E0324_` | 消失 | 🔴 **变红（击杀）** |
+| **M3** | `ownership_checker.ts` `isWholeArenaMutSlice` 恒返 `false` | `E0325-N2.jn` | 报 `E0325_` | 消失 | 🔴 **变红（击杀）** |
+| **M4** | `arena_ownership.ts` `emitArenaViewEscape` 空返回 | `E0328-N1.jn` | 报 `E0328_` | 消失 | 🔴 **变红（击杀）** |
+| **M5** | `arena_ownership.ts` `emitArenaEscapeWarning` 空返回 | `W0204-N1.jn` | 报 `W0204_` | 消失 | 🔴 **变红（击杀）** |
+| **M6** | `sema/check.ts` `applySafeSuppressions` 关闭 `emitUnused` | `W0307-N1.jn` | 报 `W0307_` | 消失 | 🔴 **变红（击杀）** |
+| **M7a** | `core_stmt/index.ts` 语句级 `@safe` 白名单误加 `RaiseStmt` | `E0112-N18.jn` | 报 `E0112_` | 消失 | 🔴 **变红（击杀）** |
+| **M7b** | `core_stmt/index.ts` 语句级 `@safe` 白名单误加 `BreakStmt` | `E0112-N22.jn` | 报 `E0112_` | 消失 | 🔴 **变红（击杀）** |
+| **M8** | `safe_attr.ts` 跳过 `collectClosureBodySpans` 闭包体排除 | `W0307-N2.jn` | 报 `W0204_` | 消失 | 🔴 **变红（击杀）** |
+| **M9** | `arena_ownership.ts` `emitArenaTrivialBorrowForbidden` 空返回 | `E0325-N1.jn` | 报 `E0325_` | 消失 | 🔴 **变红（击杀）** |
 
 ---
 
@@ -335,3 +419,6 @@
 
 1. **交接单 `E0322` 语料 `mode: gap` 要求与 `spec_corpus.ts` 校验规则冲突：** 交接单“本单不做”第 3 条同时要求“本单期间这类写法只报 `W0204`”与“`E0322` 语料保持 `gap`（归属 1b）”，但 `compiler/tools/spec_corpus.ts` 的 `gap` 分支会把多出的 `W0204` 判为现行误报导致回归失败；已按第 0 步核对答复定案：`E0322-N1.jn` 改 `mode: known`（归 1b），`E0322-P1.jn` 补 `@safe` 保持 `mode: gap`、`expect: -`。
 2. **`W0307` 对既有含错误 `@safe` 语料的波及未在交接单 `impact-predict` 提示中提及：** 严格落实 `W0307` 会波及 8 个既有 `run` 语料（`E0202-N34`、`E0227-N5/N19/N23/N26/N31/N34/N36`）及 `E0112-P2`/`E0202-P18` 与 7 个历史 `docs/tests` 探针；已按第 0 步核对答复确认为严格口径，在实施期同步更新上述语料并先单独成刀完成 `W0201` 零漂移迁移。
+3. **`builtin_sync.ts` 对阶段 2 现行 `marker_trait` 的导出过滤限制：** `builtin_sync.ts` 原按文档表第 3 列 `stage === 1` 过滤 `stage1Types` 且保留了状态列反引号（``"`现行`"``），导致 `marker.jni` 中标注“阶段 2 / `现行`”的 `ArenaStorable` 无法进入 `AUTO_MARKER_TRAITS` / `PRELUDE_BUILTIN_NAMES`；已扩充 3 行条件纳入所有状态为 `现行` 的 `marker_trait` 并同步生成物，无需把 `marker.jni` 错标成阶段 1。
+4. **`impact_scan` 配对 `.jni` 路径登记规则与第 0 步 3 条品牌 `gap` 正例归属微调：** `impact_scan` 对配对探针目录同时登记 `.jn` 与 `.jni` 两条路径（因此 `h06_stmt_safe_contexts/case.jni` 亦列入 `expected_new_accept`）；另 `E0329-P1`/`E0331-P1`/`W0204-P1` 实际含品牌写法，保持原文件未改留 1b（另补无品牌 `P2`），故该 3 条从第 0 步假设的 `contentDiffers` 归入 `expected_other_change`，并移除实际未变化的 `h01_safe_method_jn/case.jn`（其 `@safe` 已消除 `W0201`）。
+5. **`fuzz.ts` 暂未支持 `--seed` 显式透传与无品牌 Arena 生成算子：** 运行 `node tools/fuzz.ts --n 3000 --seed 20261123` 时工具实际采用内置随机种子 `1784` 且尚无无品牌 `arena` 算子；已在日志实报实测种子 `1784`（`2,365` 变体 / `391,533` 步，零缺陷），并将 Arena 专用 fuzz 算子按交接单口径记入“已知未实现”留 `S2.3-3`。
