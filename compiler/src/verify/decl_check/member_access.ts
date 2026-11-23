@@ -344,7 +344,7 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       }
       return;
     }
-    if (BUILTIN_HOSTS.has(tname)) {
+    if (BUILTIN_HOSTS.has(tname) && !dc.in.idx.structs.has(tname) && !dc.in.idx.enums.has(tname)) {
         diag(dc, E0339, `内建类型 \`${tname}\` 没有公开字段 \`${e.name}\`（若为方法调用请补括号 \`()\`）`, e.span);
     } else if (dc.in.idx.structs.has(tname) || dc.in.idx.enums.has(tname)) {
       // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
