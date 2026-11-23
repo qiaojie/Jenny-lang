@@ -1,0 +1,11 @@
+// case: W0307-N3
+// spec: next/09 `@safe`（S2.3-1a）：`test` 块内的语句级 `@safe` 覆盖范围内无可消除警告时报 W0307
+// expect: W0307
+// mode: run
+// milestone: M5
+
+test "unused safe in test block" {
+  @safe("此处没有可消除警告")
+  val z: i64 = 1
+  assert(z == 1)
+}

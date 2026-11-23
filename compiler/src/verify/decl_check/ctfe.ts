@@ -647,7 +647,10 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
     case "TypeNullable": {
       // P-27 NS-7 / 附录 C #3、#4：可空按结合规则显示——`?` 紧跟构造器：`heap? P`、`[]? T`、`[N]? T`；函数类型与双重可空整体加括号
       const x = t.inner;
-      if (x.kind === "TypeRef") return `${x.ctor}? ${showType(dc, x.inner)}`;
+      if (x.kind === "TypeRef") {
+        const ps = x.params.length > 0 ? `(${x.params.join(", ")})` : "";
+        return `${x.ctor}${ps}? ${showType(dc, x.inner)}`;
+      }
       if (x.kind === "TypeSlice") return `[]? ${showElem(dc, x.elem)}`;
       if (x.kind === "TypeArray") return `[${x.len === "" ? "_" : x.len}]? ${showElem(dc, x.elem)}`;
       if (x.kind === "TypeFn" || x.kind === "TypeNullable") return `(${showType(dc, x)})?`;
@@ -659,7 +662,10 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       }
     case "TypeSlice": return `[]${showElem(dc, t.elem)}`;
       case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showElem(dc, t.elem)}`;
-    case "TypeRef": return `${t.ctor} ${showType(dc, t.inner)}`;
+    case "TypeRef": {
+      const ps = t.params.length > 0 ? `(${t.params.join(", ")})` : "";
+      return `${t.ctor}${ps} ${showType(dc, t.inner)}`;
+    }
       case "TypeTuple": return `(${t.items.map((t) => showType(dc, t)).join(", ")})`;
       case "TypeFn": return `fn(${t.params.map((t) => showType(dc, t)).join(", ")}) -> ${showType(dc, t.ret.type)}`;
     default: return typeHeadName(t);

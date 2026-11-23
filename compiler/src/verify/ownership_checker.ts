@@ -225,10 +225,10 @@ interface Binding {
   deferredOwn?: boolean;
   /** S1.6 B1：drop 钩子内已 own / drop 移出的字段路径（core/02 §3.4 第 5 条）；may 并集汇合 */
   movedFields?: Set<string>;
-  /** S2.3-1a：该 arena 指针所属的同函数局部 `BumpArena`（仅用于词法可判的 E0202 域销毁锁） */
-  arenaDomainSrc?: { readonly name: string; readonly seq: number };
-  /** S2.3-1a：该派生借用绑定持有的同函数局部 `BumpArena` 域锁（存活期间禁 drop / own / 覆写域所有者，E0202） */
-  arenaDomainLock?: { readonly name: string; readonly seq: number };
+  /** S2.3-1a：该 arena 指针所属的同函数局部 `BumpArena` 路径（支持局部 `a` 与宿主字段 `h.a`，仅用于词法可判的 E0202 域销毁锁） */
+  arenaDomainSrc?: { readonly name: string; readonly seq: number; readonly fields: readonly string[] };
+  /** S2.3-1a：该派生借用绑定持有的同函数局部 `BumpArena` 域锁路径（存活期间禁 drop / own / 覆写域所有者或其任意持有前缀，E0202） */
+  arenaDomainLock?: { readonly name: string; readonly seq: number; readonly fields: readonly string[] };
   /** S2.3-1a：经 `arena(mut) T.get_mut()?` 产出的局部可写对象借用（允许 `val g` 写字段，禁取内联数组视图报 E0325） */
   arenaMutObj?: boolean;
 }
@@ -364,8 +364,8 @@ class Checker {
     return { method: m, recv: inner.callee.target, recvTy: rt };
   }
 
-  /** S2.3-1a：求无品牌 arena 指针表达式在当前函数内词法溯源到的 `BumpArena` 绑定（仅同函数 E0202 用） */
-  private arenaDomainOfExpr(e: BcExpr): { readonly name: string; readonly seq: number } | null {
+  /** S2.3-1a：求无品牌 arena 指针表达式在当前函数内词法溯源到的 `BumpArena` 路径（局部 `a` 或宿主字段 `h.a`，仅同函数 E0202 用） */
+  private arenaDomainOfExpr(e: BcExpr): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
     switch (e.kind) {
       case "ident":
       case "self": {
@@ -379,7 +379,7 @@ class Checker {
       case "seq": {
         if (e.src?.kind === "NewExpr" && e.src.head.ctor === "arena" && e.src.head.arena !== null) {
           const b = this.lookup(e.src.head.arena);
-          if (b !== null) return { name: b.name, seq: b.seq };
+          if (b !== null) return { name: b.name, seq: b.seq, fields: [] };
         }
         return null;
       }
@@ -389,9 +389,9 @@ class Checker {
         const rt = this.tyOf(recv);
         if (rt !== null && rt.kind === "name" && rt.name === "BumpArena") {
           const path = this.plainPath(recv);
-          if (path !== null && path.fields.length === 0) {
+          if (path !== null) {
             const b = this.lookup(path.name);
-            if (b !== null) return { name: b.name, seq: b.seq };
+            if (b !== null) return { name: b.name, seq: b.seq, fields: path.fields };
           }
           return null;
         }
@@ -409,8 +409,8 @@ class Checker {
     }
   }
 
-  /** S2.3-1a：求派生借用表达式所持有的同函数 `BumpArena` 域锁 */
-  private arenaDomainLockOfExpr(e: BcExpr): { readonly name: string; readonly seq: number } | null {
+  /** S2.3-1a：求派生借用表达式所持有的同函数 `BumpArena` 域锁路径 */
+  private arenaDomainLockOfExpr(e: BcExpr): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
     const ab = this.arenaBorrowCall(e);
     if (ab !== null) {
       // `arena T.get()` / `get_opt()` 按位复制返回，不持域级读者锁；切片 / 字符串 / `get_mut()` 持锁
@@ -439,12 +439,14 @@ class Checker {
     }
   }
 
-  /** S2.3-1a：查找栈上是否仍有存活的派生借用锁定该 `BumpArena` 绑定 */
-  private arenaDomainLockHit(b: Binding): string | null {
+  /** S2.3-1a：查找栈上是否仍有存活的派生借用锁定该 `BumpArena` 路径（`fields` 是锁路径的前缀含相等即命中，覆盖 `h.a = …`、`h = …`、`drop h`、`own h`） */
+  private arenaDomainLockHit(b: Binding, fields: readonly string[]): string | null {
     for (const frame of this.stack) {
       for (const cand of frame) {
         if (cand.state !== "alive" || cand.arenaDomainLock === undefined) continue;
-        if (cand.arenaDomainLock.name === b.name && cand.arenaDomainLock.seq === b.seq) return cand.name;
+        const lock = cand.arenaDomainLock;
+        if (lock.name !== b.name || lock.seq !== b.seq) continue;
+        if (fields.every((f, i) => lock.fields[i] === f)) return cand.name;
       }
     }
     return null;
@@ -1445,11 +1447,11 @@ class Checker {
         return;
       }
     }
-    // S2.3-1a：同一函数内派生借用存活期间重绑定 / 覆写 `BumpArena` → E0202（next/04 §4.2）
-    if (st.fields.length === 0 && !st.indexed && st.deref !== true) {
-      const arenaLock = this.arenaDomainLockHit(b);
+    // S2.3-1a：同一函数内派生借用存活期间重绑定 / 覆写 `BumpArena` 或其任意持有前缀（如 `h.a = …`、`h = …`）→ E0202（next/04 §4.2）
+    {
+      const arenaLock = this.arenaDomainLockHit(b, st.fields);
       if (arenaLock !== null) {
-        this.err(E0202, st.span, `位置 ${st.base} 仍有存活的 arena 派生借用 ${arenaLock}，派生借用存活期间禁重绑定或覆写所属 BumpArena（next/04 §4.2）`);
+        this.err(E0202, st.span, `位置 ${st.base}${st.fields.length > 0 ? "." + st.fields.join(".") : ""} 仍有存活的 arena 派生借用 ${arenaLock}，派生借用存活期间禁重绑定或覆写所属 BumpArena（next/04 §4.2）`);
         return;
       }
     }
@@ -2986,11 +2988,11 @@ class Checker {
       this.err(E0202, cur.span, `位置 ${path.name}${path.fields.length > 0 ? "." + path.fields.join(".") : ""} 被存活的 guard ${lockedBy} 锁定（主柄位置锁 / rcheck 围栏锁），guard 存活期间禁 own 移交 / drop（next/05 §3.5、§4.2）`);
       return;
     }
-    // S2.3-1a：同一函数内派生借用存活期间 drop / own 域所有者 `BumpArena` → E0202（next/04 §4.2）
-    if (isWhole(path)) {
-      const arenaLockedBy = this.arenaDomainLockHit(b);
+    // S2.3-1a：同一函数内派生借用存活期间 drop / own 域所有者 `BumpArena` 或其任意持有前缀（如 `drop h`、`own h`）→ E0202（next/04 §4.2）
+    if (!path.indexed) {
+      const arenaLockedBy = this.arenaDomainLockHit(b, path.fields);
       if (arenaLockedBy !== null) {
-        this.err(E0202, cur.span, `位置 ${path.name} 仍有存活的 arena 派生借用 ${arenaLockedBy}，派生借用存活期间禁 drop / own 销毁所属 BumpArena（next/04 §4.2）`);
+        this.err(E0202, cur.span, `位置 ${path.name}${path.fields.length > 0 ? "." + path.fields.join(".") : ""} 仍有存活的 arena 派生借用 ${arenaLockedBy}，派生借用存活期间禁 drop / own 销毁所属 BumpArena（next/04 §4.2）`);
         return;
       }
     }

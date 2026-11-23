@@ -201,13 +201,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     if (isUnbrandedArena(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
       if (asig !== null) return { params: asig.params, ret: asig.ret };
-      // 品牌收窄方法 `narrow_to` 留 1b（品牌参数体系未放开）
+      // 品牌收窄方法 `narrow_to` 留 1b（品牌参数体系未放开；checkArenaMethodCall 报 E0109，此处给合法结果型防止覆盖守卫崩溃）
       if (c.name === "narrow_to") {
         return {
           params: [null],
           ret: {
             kind: "TypeResult",
-            ok: OPAQUE,
+            ok: bt0,
             error: { kind: "ErrorSingle", target: { kind: "TypeName", path: ["ArenaError"], segArgs: [[]], span: e.span }, span: e.span },
             span: e.span,
           } as TypeExpr,

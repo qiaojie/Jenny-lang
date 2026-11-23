@@ -1,0 +1,13 @@
+// case: E0329-N7
+// spec: next/04 §4.1、§6.6（S2.3-1a FC-1 #6，TEMP(T13)）：直接对无品牌 `arena []T` 做 `for x in s` 迭代失败关闭报 E0329（单分支独立文件）
+// expect: E0329
+// mode: run
+// milestone: M5
+
+fn bad(s: arena []i64) -> i64 {
+  var acc: i64 = 0
+  for x in s {
+    acc = acc + x
+  }
+  return acc
+}

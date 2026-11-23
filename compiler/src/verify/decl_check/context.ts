@@ -44,6 +44,7 @@ export interface DeclCheckInputs {
   readonly importPathSegs: ReadonlySet<string>;
   readonly importCAliases: ReadonlySet<string>;
   readonly moduleGated: boolean;
+  readonly allowVnext: boolean;
   readonly fnTypeidParams: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
@@ -89,6 +90,7 @@ export function createDeclCheckCtx(
   declRefs: ReadonlyMap<object, DeclRef>,
   pkgLabels?: ReadonlyMap<string, string>,
   nameFiles?: readonly ModuleFile[],
+  allowVnext = false,
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
@@ -233,6 +235,7 @@ const newStackOperand: Expr | null = null;
       importPathSegs,
       importCAliases,
       moduleGated,
+      allowVnext,
       fnTypeidParams,
     },
     ledger: {

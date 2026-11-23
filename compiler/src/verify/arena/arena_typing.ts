@@ -25,6 +25,7 @@ import { arenaStorableType, isViewType, type PredIndex } from "../predicates.ts"
 import { skip } from "../skip_audit.ts";
 import { nomName } from "../type_names.ts";
 import {
+  E0109,
   E0216,
   E0323,
   E0324,
@@ -369,9 +370,16 @@ export function checkArenaMethodCall(
     }
     return;
   }
-  // 品牌收窄方法 `narrow_to` 归 1b（品牌参数体系未放开）
+  // 品牌收窄方法 `narrow_to` 归 1b（品牌参数体系未放开）：MVP 门禁下直接报 E0109，不落 gated 也不触发覆盖守卫崩溃；`--allow-vnext` 时不叠 E0109
   if (methodName === "narrow_to") {
-    skip("arena/narrow_to", "gated", `${showType(dc, recv)}.narrow_to [S2.3：品牌收窄方法，归 1b]`);
+    if (!dc.in.allowVnext) {
+      diag(
+        dc,
+        E0109,
+        `品牌收窄方法 \`.narrow_to()\` 属于品牌 Arena 体系（S2.3-1b），当前 MVP 门禁未开放（next/04 §4.4）`,
+        span,
+      );
+    }
     return;
   }
   // 只读指针调可写专属方法 `get_mut` / `set` → E0324
@@ -478,7 +486,7 @@ export function reportArenaDirectFor(dc: DeclCheckCtx, recv: ArenaRefType, span:
 
 /**
  * 无品牌 Arena 指针的比较运算符检查（next/04 §4.2、next/01 §1.2）：
- * - 返回 `true` 表示本函数已接管该比较表达式的合法性检查（含报码或放行）。
+ * - 返回 `"ok"` 表示合法放行，`"err"` 表示已报码拒绝，`false` 表示非无品牌 Arena 比较。
  */
 export function checkArenaComparison(
   dc: DeclCheckCtx,
@@ -489,7 +497,7 @@ export function checkArenaComparison(
   rt0: TypeExpr | null,
   span: SourceSpan,
   compatFn: (w: TypeExpr, a: TypeExpr) => boolean,
-): boolean {
+): "ok" | "err" | false {
   const lt = lt0 !== null ? (expandTypeAlias(dc, lt0) ?? lt0) : null;
   const rt = rt0 !== null ? (expandTypeAlias(dc, rt0) ?? rt0) : null;
   const lArena = isUnbrandedArena(lt);
@@ -498,9 +506,9 @@ export function checkArenaComparison(
 
   // `p == null` / `p != null` 合法（无品牌 arena 指针内建可空，C15 同口径）
   if (leftExpr.kind === "NullExpr" || rightExpr.kind === "NullExpr") {
-    if (op === "==" || op === "!=") return true;
+    if (op === "==" || op === "!=") return "ok";
     diag(dc, E0339, `\`${showType(dc, (lArena ? lt : rt)!)}\` 不支持有序比较运算符 \`${op}\``, span);
-    return true;
+    return "err";
   }
 
   // 有序比较 `<` / `<=` / `>` / `>=`：arena 指针不实现 Ord → E0339
@@ -511,13 +519,13 @@ export function checkArenaComparison(
       `\`${showType(dc, (lArena ? lt : rt)!)}\` 不支持有序比较运算符 \`${op}\`（arena 胖指针只实现身份 \`Eq\`，不实现 \`Ord\`，next/01 §1.2）`,
       span,
     );
-    return true;
+    return "err";
   }
 
   // `==` / `!=`：双方均为无品牌 arena 且内层兼容 → 身份判等合法
   if (lArena && rArena) {
     if (compatFn(lt!.inner, rt!.inner) || compatFn(rt!.inner, lt!.inner)) {
-      return true;
+      return "ok";
     }
     diag(
       dc,
@@ -525,7 +533,7 @@ export function checkArenaComparison(
       `运算符 \`${op}\` 两侧的 arena 指针类型不兼容：\`${showType(dc, lt!)}\` 与 \`${showType(dc, rt!)}\``,
       span,
     );
-    return true;
+    return "err";
   }
 
   // 一侧是 arena 指针、另一侧是值类型 / 字面量 / str / []T → E0345（提示按内容比较写 p.get()? == v）
@@ -538,7 +546,7 @@ export function checkArenaComparison(
     `\`${showType(dc, aTy)}\` 与 ${vDesc} 不能直接用 \`${op}\` 比较（arena 胖指针 \`==\` 比较身份，next/04 §4.2）；按内容比较请显式写 \`p.get()? ${op} ...\``,
     span,
   );
-  return true;
+  return "err";
 }
 
 /** 路径中任一前缀是否为 `arena` 胖指针（next/04 §4.2：经 arena 胖指针字段路径永不窄化） */

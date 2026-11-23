@@ -406,6 +406,7 @@ export const checkRefCtorInnerBoxable = (
   tpBounds: ReadonlyMap<string, ReadonlySet<string>>,
   tpSets: ReadonlyMap<string, CandSet>,
   inFnWithBody: boolean,
+  dedupSameLine = false,
 ): void => {
   if (ctor === "shared" || ctor === "raw") return;
   const innerResolved = expandTypeAlias(dc, innerTy) ?? innerTy;
@@ -453,6 +454,7 @@ export const checkRefCtorInnerBoxable = (
       buildMarkerPredIx(dc, tpBounds, tpSets),
       (t) => satisfiesTrait(dc, t, "ArenaStorable", tpBounds, tpSets),
       `\`arena ${showType(dc, innerTy)}\` 的对象类型`,
+      dedupSameLine,
     );
     return;
   }

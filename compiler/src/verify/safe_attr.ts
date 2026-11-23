@@ -164,6 +164,10 @@ function collectSafeScopes(core: CoreModuleFile, enableStmt: boolean): SafeScope
       for (const m of item.members) {
         if (m.kind === "FnDecl") collectFnSafeScope(m, scopes, enableStmt);
       }
+    } else if (item.kind === "BlueprintTestBlock" || item.kind === "SpinFnDecl") {
+      if (enableStmt) walkAstForStmtSafe(item.body, scopes);
+    } else if (item.kind === "ConstDecl" || item.kind === "StaticDecl") {
+      if (enableStmt) walkAstForStmtSafe(item.value, scopes);
     }
   }
   return scopes;

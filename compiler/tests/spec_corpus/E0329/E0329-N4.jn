@@ -1,0 +1,14 @@
+// case: E0329-N4
+// spec: next/04 §4.1（S2.3-1a FC-1 #3，TEMP(T13)）：无品牌 arena 指针直接调用内层值类型方法 `n.read_kind()` 失败关闭报 E0329（单分支独立文件）
+// expect: E0329
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn read_kind(self) -> i64 { return self.kind }
+}
+
+fn bad(n: arena Node) -> i64 {
+  return n.read_kind()
+}

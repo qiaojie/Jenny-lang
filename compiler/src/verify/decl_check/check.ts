@@ -797,13 +797,14 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         checkRules(dc, e.right, null, env);
         return;
       }
-      if (
-        (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") &&
-        checkArenaComparison(dc, e.op, e.left, e.right, lt, rt, e.span, (w, a) => compat(dc, w, a))
-      ) {
-        checkRules(dc, e.left, lt ?? rt, env);
-        checkRules(dc, e.right, rt ?? lt, env);
-        return;
+      if (e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=") {
+        const arenaCmp = checkArenaComparison(dc, e.op, e.left, e.right, lt, rt, e.span, (w, a) => compat(dc, w, a));
+        if (arenaCmp !== false) {
+          const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
+          checkRules(dc, e.left, isNullCmp ? (lt ?? rt) : arenaCmp === "ok" ? lt : null, env);
+          checkRules(dc, e.right, isNullCmp ? (rt ?? lt) : arenaCmp === "ok" ? rt : null, env);
+          return;
+        }
       }
       checkBinaryCompat(dc, e, lt, rt, env);
       if (e.op === "+" && (lt?.kind === "TypeSlice" || rt?.kind === "TypeSlice")) {
@@ -1366,7 +1367,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
         const pt = synth(dc, opnd, env);
         if (pt !== null) {
-          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true);
+          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true, true);
         }
       }
         const prevInNew = dc.state.newStackOperand;

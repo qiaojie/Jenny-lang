@@ -116,8 +116,10 @@ export function checkDeclRules(
   pkgLabels?: ReadonlyMap<string, string>,
   /** 唯一名表文件集（可选；依赖实现定型时传与被检单元一致的 nameFiles，使 inst/implId 与 borrow_cfg 同表） */
   nameFiles?: readonly ModuleFile[],
+  /** `--allow-vnext` 越门禁检查模式（默认 false；为 true 时不发 E0109） */
+  allowVnext = false,
 ): SemaDiagnostic[] {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
