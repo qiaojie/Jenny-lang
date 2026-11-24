@@ -98,3 +98,14 @@
 - **说明：** 继续
 - **拍板人与时间：** human，2026-11-24 11:47:58 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-24）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 【失败关闭】§5.1 第 3 项和 FC-D236-6 里 mapTok("in") 的非视图过滤（实参类型非视图、没有 ToDyn 时返回 []）必须加一个前提：实参类型完全已知（hasUnknown(aTy) 为假，口径与 ownership_checker 里其他 hasUnknown 判定一致）。isView 对 unknown 返回 false，含 unknown 的结构体也会被判成非视图，不加这个前提就会把 gc / arena / shared 等目前定型为 unknown 的实参来源整个丢掉，等于失败开放。类型含 unknown 时保留原来的 originSet(a, true) 兜底，并补一条含 unknown 字段实参的锁定语料。
+- 【Self 代换只代 Self 位】build.ts:1374 用 trait 名（如 Tr）编码 Self，而 types.ts:54 的 subst 是深层代换。如果 effTy 对整个形参 / 返回类型套 substEnv(Tr→接收者类型)，签名里本来写的 dyn Tr、heap dyn Tr 也会被改成 dyn<dyn Tr> 或 dyn<T> 这类畸形类型；后续拿它做 dynMethodSig 时 args[0] 查不到签名，会退回空签名，变成失败开放。代换只能作用在 self 和原来声明为 Self 的位置，不能碰 trait 名的其他出现。补探针：trait 成员带 o: dyn Tr 形参，或返回 heap dyn Tr，分别经 dyn 接收者和 T: Tr 约束调用。
+- 【触点口径更正】types.ts 的 callSig / callRet 是死代码：callRet 全仓没有调用点，callSig 只被 callRet 用到。设计卡 §5.1 第 1 项说要让 callSig 构造 substEnv，这一步不要做，只改真正在用的 builtinSig 路径，否则 patch_census 和 diff 会多出无效改动。另外 FC-D236-2 写的“凡解析到 TraitDecl 签名的入口均须传递 substEnv”范围说大了：ownership_checker.callSig → checkCallModes / pipeMut 拿到的仍是未代换的签名，只用来读模态。请把 FC-D236-2 的范围收窄成“视图流边计算入口”，并注明模态检查不受影响。
+- 【撤回变异补刀】交接单完成标准第 3 条要求“每个独立判定分支至少一刀”，设计卡 §7 只列了 4 刀，还要补：(5) 去掉 mapTok("in") 非视图过滤（应该让近邻正例出现误报）；(6) 去掉 isStackDynSelf 排除（R1_dyn_named_ok、R6_dyn_outer_host_ok 应该变成误报）；(7) mutViewDests 不再包含 mut dyn 形参；(8) build.ts 不再给 TraitDecl 补 trait 级 typeParams（需要泛型 trait 的探针）；(9) 去掉 retMayBeView；(10) flow_summary.contractEdges 改回旧循环（补一条单测：FlowImpl(via_gen) = {in:t, place:t} 时 implWithinContract 不报越界）。
+- 【栈 dyn 的 Place 口径对称性】isStackDynSelf 只排除 self 接收者的 Place 边，但非 self 的 mut dyn 形参在 placeCanEscape(types.ts:441) 里仍然得到 Place(p)，FlowImpl 的 legalRet(ownership_checker.ts:772) 也一样，两边不对称。请在日志里按 core/03 §2 路径规则（栈 dyn 解引用走视图边）和 §3.7 Place 映射写明：为什么只在 self 上排除、非 self 的 mut dyn 为什么保持现状。另补一条 fn(mut dyn Tr) -> str 函数值走 FlowContract 的探针，证明修复前后结论不变。
+- 【对照组多报与默认方法口径】(a) 对照组 direct_method_dyn_local 修复后从 E0207, E0202 变成 E0207, E0207, E0202。交接单要求对照组“不多报”，请在日志里按 core/03 §3.4 / §3.7（d 的 Origin 里含 Temp_stmt，经 In(self) 并入 v）写明这条新增 E0207 是规范要求的级联，并在语料里锁定确切的诊断条数；如果认定这算多报，就停下来问。(b) R5_default_req_temp / R5_default_dyn_temp 现在走的是“回退 FlowContract”，而 core/03 §3.6 调用点选用表第 2 行规定：静态解析到未覆盖默认方法时，用默认方法体推导出的 FlowImpl。这是既有偏差，结果偏保守，请在日志和 D247 条目里注明，不要把只有走 FlowContract 才会出现的多余拒绝当成规范期望写进语料。
