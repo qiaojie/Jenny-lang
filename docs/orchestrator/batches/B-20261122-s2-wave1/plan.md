@@ -14,7 +14,7 @@
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
@@ -101,7 +101,7 @@
 | Q02 | T-20261123-s2-3-1b-arena-brand-rules | 规范裁定：完成 S2.3-1b 第 0 步结构设计卡、7×10 品牌正交全表、AST 消费点失败关闭清单与影响面预测并提交（40d | 已拍板 | 选 A：改选 A 续跑，但 Q1 以交接单文末“用户裁定（2026-11-23）”一节为准（提交 9dde69fb）：节点结构体 | [decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md) |
 | Q03 | T-20261123-s2-3-1b-arena-brand-rules | 规范裁定：按 Q1–Q3 裁定更新 S2.3-1b 第 0 步设计卡（品牌表示按任意具名类型通用化），实测追加核对两项均确认存在宿 | 待拍板 | — | [decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md) |
 | Q04 | T-20261123-d236-temp-arg-view-origin | 范围变更：完成 D236 第 0 步根因定位、设计卡、全仓 impact_scan（4430 文件零变化）与正交扫描；发现不同根因 | 已拍板 | 选 A：继续 | [decisions/T-20261123-d236-temp-arg-view-origin_Q1.md](decisions/T-20261123-d236-temp-arg-view-origin_Q1.md) |
-| Q05 | T-20261123-d236-temp-arg-view-origin | 健全性红线：D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24 | 待拍板 | — | [decisions/T-20261123-d236-temp-arg-view-origin_Q2.md](decisions/T-20261123-d236-temp-arg-view-origin_Q2.md) |
+| Q05 | T-20261123-d236-temp-arg-view-origin | 健全性红线：D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24 | 已拍板 | 选 A：好的 | [decisions/T-20261123-d236-temp-arg-view-origin_Q2.md](decisions/T-20261123-d236-temp-arg-view-origin_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -393,6 +393,12 @@
 - **做了什么**：这一单修好了“把临时值传给经 dyn 或泛型约束调用的函数后，返回的视图来源丢失”这个漏洞。我在五个维度上补了 32 个探针，原来会漏掉、运行时会出内存错误的写法现在全部能在检查阶段报出来，正常写法也没有被误报。不过探针顺带查出另一个老问题：函数返回类型写成关联类型（比如 T.Item）时，编译器同样会放过一个运行期内存错误。改动前的版本也是这样，原因和本单修的不是同一处，我已登记为 D248。按规则，带着健全性缺陷不能直接签“已验收”，所以请你决定 D248 怎么排期；我建议另开一单处理，本单按通过收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m13s · 测试耗时 5m37s · Token 12.16M（in 164 / out 69.5k / think 25.6k / cache 11.88M） · $5.48 · 98 轮
 - **相关产出**：提交 `d576f0a8` · [docs/tests/2026-11-24_d236_acceptance_probes/mutations.mjs](../../../tests/2026-11-24_d236_acceptance_probes/mutations.mjs) · [docs/tests/2026-11-24_d236_acceptance_probes/run_probes.mjs](../../../tests/2026-11-24_d236_acceptance_probes/run_probes.mjs) · [docs/tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md](../../../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md) · [docs/handoff/T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md)
+
+#### 步骤 8：人工决策 Q2（选 A）（2026-11-24 13:07:57 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：好的。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q2.md](decisions/T-20261123-d236-temp-arg-view-origin_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -477,7 +483,7 @@
 
 #### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
 
-- **结论**：当前等待你拍板（健全性红线：D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h41m（Agent 1h31m + 测试 10m34s）
 - **累计 Token 与费用**：agy 1.54M · claude 14.98M ($7.60)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
