@@ -15,7 +15,7 @@
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
@@ -532,6 +532,12 @@
 - **做了什么**：这一单验收通过，可以合入。返工把 Arena 规范卷里历次旧裁定上缺的“已被 P-35 废止”标注都补齐了，编译器代码这轮没有动。前面拦住本单的 2 处“类型缺陷”，我关掉新加的过滤又跑了一遍同一种子，2 处原样复现；再把这两个变异程序按完整包交给编译器检查，都被正确报错。说明问题出在模糊测试工具没加载同包另一个文件，不是编译器漏洞，代价是 21 个多文件语料暂时不参加模糊测试。上一轮登记的 3 个老问题（D250～D252）和本单无关，仍待以后排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m27s · 测试耗时 5m21s · Token 5.62M（in 40 / out 21.1k / think 3.5k / cache 5.54M） · $1.98 · 33 轮
 - **相关产出**：提交 `d0b4946c` · [docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h40_fuzz_fp_extra_arg/Tapestry.toml](../../../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h40_fuzz_fp_extra_arg/Tapestry.toml)（共 7 个探针文件） · [docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md](../../../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md) · [docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
+
+#### 步骤 14：合入前预演合并门禁（2026-11-24 21:03:09 +09:00）
+
+- **做了什么**：在 orch/T-20261124-s2-3-1b-brandless-cleanup 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m5s
+- **相关产出**：提交 `dd2f734a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -634,8 +640,8 @@
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h17m（Agent 1h44m + 测试 32m49s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 3 次），分支 `orch/T-20261124-s2-3-1b-brandless-cleanup` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h25m（Agent 1h44m + 测试 40m54s）
 - **累计 Token 与费用**：agy 1.82M · claude 19.51M ($9.26)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
 - **需你留意的事（共 26 项）**：
