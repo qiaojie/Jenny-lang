@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：03210327
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h12m（Agent 1h6m + 测试 5m9s）；消耗：agy 1.58M · claude 3.32M ($2.02)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：20fc93a6
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h28m（Agent 1h17m + 测试 10m57s）；消耗：agy 1.58M · claude 13.89M ($7.28)
 
 ## 状态迁移
 
@@ -17,10 +17,15 @@
 | 2026-11-24 18:48:51 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-24 19:39:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 fc1b0917 |
 | 2026-11-24 19:44:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1b-brandless-cleanup |
+| 2026-11-24 20:01:16 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
+- regress --full：40/40
+- patch_census：| 合计 | 51 | 22 | 6 | 270 | 104（-1） | 35 | 9 |
+- impact_scan：可比 4474 个，预测外 0 处
+- fuzz：种子 20280016，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -34,3 +39,7 @@
 - 【流程摩擦·agy-code·编码与自检】交接单 L117 提及的探针 n08/n09 不是独立 .jn 文件而是内联在 run_probes.mjs 中；已改跑 run_probes.mjs 验证前后翻转。
 - 【流程摩擦·agy-code·编码与自检】环境未安装 rg（ripgrep）命令；全仓检索已改用 git grep 与 Node 脚本完成。
 - 【流程摩擦·agy-code·编码与自检】git archive 导出副本不含 compiler/node_modules，直接跑 G4 会使 E19（tsc）与 E37（state_guard）因缺 typescript 失败；已将工作区 compiler/node_modules 只读软链入导出副本后重跑全量 regress 40/40 通过。
+- 【流程摩擦·claude-acceptance·独立复核】Grep 工具 / 规范表格和台账行太长，只显示“Omitted long matching line” / 改用单条只读 node -e 截取片段核对。
+- 【流程摩擦·claude-acceptance·独立复核】编排模式禁用 diff / 验收要逐文件比对待验副本和基线副本 / 改用单条 node -e 做逐文件、逐行集合比对（只读）。
+- 【流程摩擦·claude-acceptance·独立复核】Bash 权限 / 一条带“; echo $?”的检查命令被拒 / 之后只用 node 开头的单条命令，探针和变异脚本放在报告探针目录里用 node 执行。
+- 【流程摩擦·claude-acceptance·独立复核】jenny run CLI / 加 --all 时只驱动自由函数、不跑 .jni 的 jenny_test 段，帮助里没写清 / 第一次配对探针的结果读错了，已在 run_probes.mjs 里按有没有 .jni 分开跑。
