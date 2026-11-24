@@ -1,0 +1,9 @@
+// H40（D253 复核）：fuzz 种子 20280017 缺陷 #2 的等价变异——跨模块 dep.via_dyn 多传 1 个实参；按包检查必须报 E0346
+module case
+import case.dep
+pub fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  val h: dep.Holder = dep.Holder { s: buf.as_str() }
+  val v1: str = dep.via_dyn(h, h)
+  return v1.len()
+}
