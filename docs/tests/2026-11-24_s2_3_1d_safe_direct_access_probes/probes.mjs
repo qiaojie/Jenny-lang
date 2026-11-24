@@ -107,6 +107,48 @@ export const probes = {
     expect: [],
   },
 
+  // ───────────── 返工复核新增：R1 修复后豁免不得过宽 ─────────────
+  H17_rw_chain_pack_then_return: {
+    // d 持 own a，w 持 own d，return w → a 传递移出，零诊断
+    src: L(NODE + DOC, "struct W { doc: Doc }", "fn mk() -> W {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: Doc = Doc { arena: own a, root: p }", "  val w: W = W { doc: own d }", "  return w", "}"),
+    expect: [],
+  },
+  H18_rw_return_other_local: {
+    // d 持 own a 但未移出；返回的是另一个局部指针 e → a 出口必然析构，仍应报 E0322
+    src: L(NODE + DOC, "fn bad() -> arena Node {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: Doc = Doc { arena: own a, root: p }", "  val e: arena Node = p", "  return e", "}"),
+    expect: ["E0322"],
+  },
+  H19_rw_return_field_of_holder: {
+    // 只返回 d.root，d 本身未移出：R4 传播封闭定义不含“从局部结构体取字段”，属允许漏报（首轮 da153049 同口径），运行期 L0 兜底
+    src: L(NODE + DOC, "fn bad() -> arena Node {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: Doc = Doc { arena: own a, root: p }", "  return d.root", "}"),
+    expect: [],
+  },
+  H19b_rw_return_holder_field_direct_p: {
+    // 返回 p（不是 d），d 未移出 → 仍应报 E0322
+    src: L(NODE + DOC, "fn bad() -> arena Node {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: Doc = Doc { arena: own a, root: p }", "  return p", "}"),
+    expect: ["E0322"],
+  },
+  H19c_rw_closure_body_return_not_exempt: {
+    // 闭包体内 return d 只从闭包返回，不能让外层 a 豁免；外层 return p 仍应报 E0322
+    src: L(NODE + DOC, "fn bad() -> arena Node {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: Doc = Doc { arena: own a, root: p }", "  val f: fn() -> i64 = fn[]() -> i64 { return 1 }", "  return p", "}"),
+    expect: ["E0322"],
+  },
+  H19d_rw_cross_pkg_pack_store_param: {
+    // D3：跨包 pa.Doc 打包到局部后 own 存入外部 Vec，零诊断
+    src: {
+      "Tapestry.toml": TOML_DEP(["pa"]),
+      "local.jn": "module demo.local\nimport pa\n\nfn mk(mut out: Vec<pa.Doc>) -> void {\n  val a: BumpArena = BumpArena.new(64)\n  val r: arena pa.Node = new arena(a) pa.Node { v: 1 }\n  val d: pa.Doc = pa.Doc { arena: own a, root: r }\n  out.push(own d)\n}\n",
+      "pa/Tapestry.toml": "[package]\nname = \"pa\"\n",
+      "pa/pkg.jni": "```jenny_decl\nmodule pa\n\npub struct Node {\n  pub v: i64\n}\n\npub struct Doc {\n  pub arena: BumpArena,\n  pub root: arena Node\n}\n```\n",
+    },
+    expect: [],
+  },
+  H19e_rw_alias_doc_return: {
+    // D2：Doc 类型别名 + 打包到局部再 return
+    src: L(NODE + DOC, "type D2 = Doc", "fn mk() -> D2 {", "  var a: BumpArena = BumpArena.new(64)", "  val p: arena Node = new arena(a) Node { kind: 1 }", "  val d: D2 = Doc { arena: own a, root: p }", "  return d", "}"),
+    expect: [],
+  },
+
   // ───────────── R3：@safe 放行 E0329 与边界 ─────────────
   H20_safe_impl_method: {
     // D5：impl 方法上的函数级 @safe

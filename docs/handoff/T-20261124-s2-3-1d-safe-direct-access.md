@@ -212,3 +212,16 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
   - 独立验收 49 格五维留出探针：**49 / 49 全部符合（0 不符）**
   - 临时副本撤回 `arenaShadowHintOfCall` 变异：`diagnostics/run_tests.ts` 退出码 1（第 21 项精准变红）
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md`](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) §10 与 `## 流程摩擦`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 时间：** `claude-acceptance`，2026-11-25（返工复核轮），对象提交 `2e80395e`
+- **报告：** [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md`](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md)
+- **门禁（主控事实）：** `regress --full` 40/40，`--catalog` 一致，`impact_scan` 意外变化 0，新种子 `20280020` fuzz 健全性缺陷 0/0。
+- **返工项：** R1（`return d` 误报 `E0322`）已根本修复，H01/H02/H13/H16 转为零诊断，撤回修复后 `E0322-P4`、`E0322-P5` 精准变红；R2（Q13 提示漏测）已补正反对照单测，撤回提示后诊断单测变红。
+- **对抗复核：** 7 刀撤回变异全部精准变红；五维留出探针 56 格全部符合（含本轮新增 7 格“豁免不过宽”检查）；本单健全性缺陷 0。
+- **小提醒：** `return d.root`（局部结构体取字段返回、结构体本身留在函数内析构）静态不报，属 R4 封闭定义允许的漏报，运行期 L0 兜底。
+- **台账 / 提案收尾：** `D246`、`T13` 状态列与 P-35 卷首状态行、提案总表 P-35 状态栏已追加“已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）”。

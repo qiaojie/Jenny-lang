@@ -1,6 +1,6 @@
 # P-35：废除 Arena 品牌系统（`'a`）与 `@safe` 运行期校验直访提案
 
-> **状态（2026-11-25 实施完成）**：第 1 步后半（`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源、`W0204` 与 `T13` 退役、`D246` 修复、`ArenaError.Borrowed` 与 `FaultCode.ArenaStaleAccess`）实施单 [`T-20261124-s2-3-1d-safe-direct-access`](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) 自检通过，待独立验收（第 1 步已全部落地，运行期留 `S2.3-2`）。
+> **状态（2026-11-25 实施完成）**：第 1 步后半（`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源、`W0204` 与 `T13` 退役、`D246` 修复、`ArenaError.Borrowed` 与 `FaultCode.ArenaStaleAccess`）实施单 [`T-20261124-s2-3-1d-safe-direct-access`](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) 自检通过，待独立验收（第 1 步已全部落地，运行期留 `S2.3-2`）。 → **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**
 > **状态（2026-11-24 实施完成）**：第 1 步前半（无品牌清理、退役 6 个品牌诊断码、修复 `D243`）实施单 [`T-20261124-s2-3-1b-brandless-cleanup`](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) 自检通过，待独立验收（第 1 步后半 `@safe` 放行 `E0329`、`W0204` 退役、局部溯源 `E0322`、`D246` 与 `ArenaError.Borrowed` 留 `S2.3-1d`；运行期留 `S2.3-2`）。 → **已验收（第 1 步前半，报告 2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md）**
 - **编号：** P-35
 - **状态：** **已拍板（2026-11-24，Q1～Q14 全部按推荐，见[附录 B](#附录-b拍板结论)）**，待随 `S2.3-1b`（重写为无品牌清理）与 `S2.3-2` 落地。历史：`v1` 评审见[附录 A](#附录-a独立评审) → `v2` 对账见[附录 C](#附录-cv2-修订对账表) → `v2` 复核见[附录 D](#附录-dv2-定点复核claude-acceptance2026-11-24) → `v3` 对账见[附录 E](#附录-ev3-修订对账表) → `v3` 复核通过见[附录 F](#附录-fv3-定点复核claude-acceptance2026-11-24)
