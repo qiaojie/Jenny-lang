@@ -14,7 +14,7 @@
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
@@ -89,6 +89,8 @@
 | P61 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·独立复核】交接单结论首行只能写三个固定词，“修复合格、因范围外既有缺陷待裁定”只能写成“不通过（待用户裁定）”， | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P62 | T-20261123-d236-temp-arg-view-origin | D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24：T-20261123-d236-tem | 高 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P63 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·agy-code·编码与自检】编排器 Q2 选 A 拍板（D236 按已验收收尾、D248 另开单）后，decide --choice A 仍将任务 | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P64 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·独立复核】编排器在用户 Q2 选 A（直接按已验收收尾）后，仍把任务退回实施线跑了一轮返工，而不是直达验收收尾； | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P65 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·独立复核】上一轮的导出副本已被清理，没法对两轮的编译器源码直接做哈希比对；我改为与 merge-base 重新  | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -412,6 +414,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261123-d236-temp-arg-view-origin。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m
 - **相关产出**：提交 `31acfffc`
+
+#### 步骤 11：独立返工复核（PASS）（2026-11-24 13:31:14 +09:00）
+
+- **做了什么**：D236 这一单正式验收通过。按你上次选的 A，编译器代码保持不变，我复查确认它和上一轮审过的修复完全一致。实施方这一轮补了一条测试，把上次验收发现没被锁住的闭包路径锁住了，我把那段逻辑撤掉验证过，测试确实会报错。上次查出的关联类型那个老漏洞（D248）和另外两条老问题仍留在台账里，等后续单处理，不影响本单合入。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m14s · 测试耗时 5m36s · Token 3.02M（in 24 / out 10.1k / think 1.3k / cache 2.98M） · $1.11 · 18 轮
+- **相关产出**：提交 `533e71cb` · [docs/tests/2026-11-24_d236_temp_arg_view_origin_acceptance_rework.md](../../../tests/2026-11-24_d236_temp_arg_view_origin_acceptance_rework.md) · [docs/handoff/T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -496,11 +504,11 @@
 
 #### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h56m（Agent 1h40m + 测试 15m35s）
-- **累计 Token 与费用**：agy 1.61M · claude 14.98M ($7.60)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 2h4m（Agent 1h43m + 测试 21m10s）
+- **累计 Token 与费用**：agy 1.61M · claude 18.00M ($8.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
-- **需你留意的事（共 7 项）**：
+- **需你留意的事（共 10 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】按提示词“批量跑探针用 Bash(node *)、不要写文件”：我想用 node --input-type=module -e 内联脚本在系统临时目录跑 3 个补充探针（R1_dyn_named_inner、R7_fnval_req_temp 等）来复核实施方的正交扫描，被权限拒绝；只读阶段又不能写脚本文件，所以只复跑了仓库里现成的 run_probes.mjs，正交扫描其余格子和“全仓 impact_scan 零变化”只能按实施方自报数字核对，没有独立实测。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】第 0 步核对要求评审 impact-predict 是否合理，但实施方的原型修复代码只存在于他们自己的导出副本里，没有提交到分支，验收线看不到原型 diff，只能对照设计卡文字和现有代码推断改动点。
   - 【流程摩擦·agy-code·编码与自检】fuzz.ts 的 withMain 会删去目录种子的 u.src 路径，但 fuzz.ts:869-871 仅跳过含 lib/ 或 Tapestry.toml 含 path = 的目录种子，未跳过同包多模块目录语料；变异同包 dep.jn 时 checkerVerdict 以 pkg=null 零诊断放行而 jrt 同装两文件跑出预期 UAF，造成 E24 误报。本单未改动测试基础设施 fuzz.ts，改为将新增跨模块语料 E0207-N61/N66 对齐 E0207-N30 的 path = "dep" 跨包布局，并将同包 case.dep 检验锁入 flow_summary_tests T52。
@@ -508,6 +516,9 @@
   - 【流程摩擦·claude-acceptance·独立复核】带环境变量前缀的命令（D236_VERBOSE=1 node …）和 cd && ls && cat 被权限拒绝；我给探针脚本加了 --verbose / --only= 参数，查看文件改用 Read / Glob。
   - 【流程摩擦·claude-acceptance·独立复核】交接单结论首行只能写三个固定词，“修复合格、因范围外既有缺陷待裁定”只能写成“不通过（待用户裁定）”，字面上容易被误读为修复不合格；我照写，并在结论正文里说明了原因。
   - 【流程摩擦·agy-code·编码与自检】编排器 Q2 选 A 拍板（D236 按已验收收尾、D248 另开单）后，decide --choice A 仍将任务从 BLOCKED_HUMAN 路由回实施线返工轮而非直接进入验收收尾，多跑一轮实施与完整 regress/preflight；处理为不改已过验编译器源码，利用返工轮补齐验收报告 §5 建议的 A6 锁定语料 E0202-N91、注明 A2/A3/A5/A8 精度性质并同步台账与交接单汇总后交回验收线。
+  - 【流程摩擦·claude-acceptance·独立复核】编排器在用户 Q2 选 A（直接按已验收收尾）后，仍把任务退回实施线跑了一轮返工，而不是直达验收收尾；实施方顺便补了 A6 锁定语料，验收线照常复核。
+  - 【流程摩擦·claude-acceptance·独立复核】上一轮的导出副本已被清理，没法对两轮的编译器源码直接做哈希比对；我改为与 merge-base 重新 diff，逐处对照上一轮的审阅内容确认没有变化。
+  - 留出探针仍有 4 条与期望不符，全是已登记的既有问题：D248（健全性，用户 Q2 已定另开单）各 2 条、D249（误报 E0345）2 条，本轮没有新发现。
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 

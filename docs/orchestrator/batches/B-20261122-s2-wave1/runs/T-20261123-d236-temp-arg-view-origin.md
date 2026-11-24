@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：31acfffc
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h56m（Agent 1h40m + 测试 15m35s）；消耗：agy 1.61M · claude 14.98M ($7.60)
+- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：533e71cb
+- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h4m（Agent 1h43m + 测试 21m10s）；消耗：agy 1.61M · claude 18.00M ($8.71)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-24 13:07:57 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑；好的 |
 | 2026-11-24 13:17:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 496cb7d9 |
 | 2026-11-24 13:22:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-d236-temp-arg-view-origin |
+| 2026-11-24 13:31:14 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS） |
 
 ## 主控实测
 
@@ -30,7 +31,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 22 | 6 | 270 | 105 | 35 | 9 |
 - impact_scan：可比 4430 个，预测外 0 处
-- fuzz：种子 20280014，健全性缺陷 0/0
+- fuzz：种子 20280015，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -41,3 +42,6 @@
 - 【流程摩擦·claude-acceptance·独立复核】带环境变量前缀的命令（D236_VERBOSE=1 node …）和 cd && ls && cat 被权限拒绝；我给探针脚本加了 --verbose / --only= 参数，查看文件改用 Read / Glob。
 - 【流程摩擦·claude-acceptance·独立复核】交接单结论首行只能写三个固定词，“修复合格、因范围外既有缺陷待裁定”只能写成“不通过（待用户裁定）”，字面上容易被误读为修复不合格；我照写，并在结论正文里说明了原因。
 - 【流程摩擦·agy-code·编码与自检】编排器 Q2 选 A 拍板（D236 按已验收收尾、D248 另开单）后，decide --choice A 仍将任务从 BLOCKED_HUMAN 路由回实施线返工轮而非直接进入验收收尾，多跑一轮实施与完整 regress/preflight；处理为不改已过验编译器源码，利用返工轮补齐验收报告 §5 建议的 A6 锁定语料 E0202-N91、注明 A2/A3/A5/A8 精度性质并同步台账与交接单汇总后交回验收线。
+- 【流程摩擦·claude-acceptance·独立复核】编排器在用户 Q2 选 A（直接按已验收收尾）后，仍把任务退回实施线跑了一轮返工，而不是直达验收收尾；实施方顺便补了 A6 锁定语料，验收线照常复核。
+- 【流程摩擦·claude-acceptance·独立复核】上一轮的导出副本已被清理，没法对两轮的编译器源码直接做哈希比对；我改为与 merge-base 重新 diff，逐处对照上一轮的审阅内容确认没有变化。
+- 留出探针仍有 4 条与期望不符，全是已登记的既有问题：D248（健全性，用户 Q2 已定另开单）各 2 条、D249（误报 E0345）2 条，本轮没有新发现。
