@@ -15,7 +15,7 @@
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
@@ -473,6 +473,12 @@
 - **做了什么**：这一单把 Arena 的品牌写法（'a）从语言里整个删掉了，并修了 typeid 误报和 arena 切片尺寸算错（D243）。我用 18 组没公开过的探针做了对照，又撤掉关键代码看测试会不会变红：编译器这一侧都对，旧写法每处只报一条带迁移提示的错误，正常的字符字面量也不受影响。退回的原因只有一个：交接单要求在 Arena 规范卷的历史裁定条目上逐条标注“已被 P-35 废止”，实施方只标了第十二轮，第四到第十一轮和卷首几条都没动，读的人会以为那些品牌规则还有效。这次返工只改文档，不碰代码。顺带发现 3 个以前就有、和本单无关的小问题，已登记为 D250～D252。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m55s · 测试耗时 5m48s · Token 10.56M（in 130 / out 62.7k / think 20.2k / cache 10.25M） · $5.26 · 112 轮
 - **相关产出**：提交 `20fc93a6` · [docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance.md](../../../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance.md) · [docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/run_probes.mjs](../../../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/run_probes.mjs)（共 32 个探针文件） · [docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-11-24 20:12:08 +09:00）
+
+- **做了什么**：本次返工按验收报告的 4 条必改清单，把 Arena 规范卷里所有遗漏的历史品牌条款、卷首历史注记、第四和第五节状态说明以及附录表格全部补齐了废止指向，同时清理了第五节示例注释里的“不带品牌”旧对比说法，没有改动一行编译器代码。任务日志也已如实写清首轮已完成和本轮补做的边界，并在交接单补了返工完成汇总。全量 40 项回归、规范审计、链接检查和 8 项预检全部通过，没有新增任何失败，可以进入验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m50s · 测试耗时 0s · Token 135.3k（in 97.2k / out 38.1k / think 7.0k / cache 3.61M） · 3 轮
+- **相关产出**：提交 `78b7294f` · [docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -575,9 +581,9 @@
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h28m（Agent 1h17m + 测试 10m57s）
-- **累计 Token 与费用**：agy 1.58M · claude 13.89M ($7.28)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h39m（Agent 1h28m + 测试 10m57s）
+- **累计 Token 与费用**：agy 1.71M · claude 13.89M ($7.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
 - **需你留意的事（共 14 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 / 交接单完成标准：SOP 规定实施方 G4 跑全量 regress 加 --catalog 且交接单不得把实施方门禁提升到 --full，但本单交接单 L142 要求完成标准为 regress --full 全绿（本单未触及交叉校验/状态复位例外）；已在任务日志登记，留待第 0 步复核明确实施期门禁口径。
