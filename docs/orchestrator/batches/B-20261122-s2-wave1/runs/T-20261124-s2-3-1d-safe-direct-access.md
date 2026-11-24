@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：2dcbafab
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：13b811e8
+- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 23m11s（Agent 23m11s + 测试 0s）；消耗：agy 741.9k · claude 5.01M ($3.01)
 
 ## 状态迁移
@@ -15,6 +15,7 @@
 | 2026-11-25 01:54:25 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261124-s2-3-1d-safe-direct-access 与独立 worktree，先做第 0 步 |
 | 2026-11-25 02:11:43 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 ca386cab 并推送 |
 | 2026-11-25 02:17:44 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md |
+| 2026-11-25 02:29:49 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；以 next/08 为准：实参个数不符报 E0346、类型不符报 E0345，两者均附 (*p).m(...) 提示；P-35 §5 N18 与附录 B Q13 加注记更正，并按第 0 步核对的返工清单与补充重写第 0 步 |
 
 ## 主控实测
 

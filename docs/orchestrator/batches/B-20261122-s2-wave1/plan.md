@@ -16,7 +16,7 @@
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
-| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 | T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
@@ -121,7 +121,7 @@
 | P92 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 要求第 0 步发现的范围外既有问题“登记台 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 | P93 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单要求第 0 步给出 1b 遗留“逐文件清单”，但没有规定检索口径（只查“无品牌/不 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 | P94 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】检索工具限制：只读核对禁止用 Bash 跑 grep，git grep 等价物只能用 G | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
-| P95 | T-20261124-s2-3-1d-safe-direct-access | 第 0 步核对：设计方向（@safe 单一入口事后放行 E0329、W0204 退役、D246 在 borrow_cfg：P-35 已拍板的 Q13 与 §5  | 低 | 待处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
+| P95 | T-20261124-s2-3-1d-safe-direct-access | 第 0 步核对：设计方向（@safe 单一入口事后放行 E0329、W0204 退役、D246 在 borrow_cfg：P-35 已拍板的 Q13 与 §5  | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -138,7 +138,7 @@
 | Q05 | T-20261123-d236-temp-arg-view-origin | 健全性红线：D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24 | 已拍板 | 选 A：好的 | [decisions/T-20261123-d236-temp-arg-view-origin_Q2.md](decisions/T-20261123-d236-temp-arg-view-origin_Q2.md) |
 | Q06 | T-20261124-s2-3-1b-brandless-cleanup | 健全性红线：主控 fuzz 实测出现健全性缺陷（复核轮仍未清零） | 已拍板 | 选 A：决策单中没有看到根因，先查一下 | [decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md](decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md) |
 | Q07 | T-20261124-s2-3-1b-brandless-cleanup | 健全性红线：已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn | 已拍板 | 选 A：好的 | [decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md](decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md) |
-| Q08 | T-20261124-s2-3-1d-safe-direct-access | 规范裁定：第 0 步核对：设计方向（@safe 单一入口事后放行 E0329、W0204 退役、D246 在 borrow_cfg | 待拍板 | — | [decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md](decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md) |
+| Q08 | T-20261124-s2-3-1d-safe-direct-access | 规范裁定：第 0 步核对：设计方向（@safe 单一入口事后放行 E0329、W0204 退役、D246 在 borrow_cfg | 已拍板 | 选 A：以 next/08 为准：实参个数不符报 E0346、类型不符报 E0345，两者均附 (*p).m(...) 提示；P | [decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md](decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -571,6 +571,12 @@
 - **做了什么**：这一步只审实施方的设计方案，还没有改代码。大方向是对的：@safe 放行 E0329、退役 W0204、修 D246、内建错误变体改从真值源自动生成，这几块设计都合理。不过查出一处规范打架：提案 P-35 说 `p.get(1)` 这种同名误调用报 E0345，但诊断登记表现行规定“实参个数不对”报 E0346，实施方自己挑了 E0346，按规矩得您来定。另外，方案里列的“1b 遗留要清理的语料文件”和实际对不上，跟 1b 第一轮被退回的原因一样；局部 arena 逃逸检查（E0322）的范围也比提案写的宽，还有几处规范和代码触点漏列。所以请您先拍板错误码，再让实施方按返工清单把方案重写一次。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m58s · 测试耗时 0s · Token 5.01M（in 86 / out 35.9k / think 21.7k / cache 4.81M） · $3.01 · 59 轮
 - **相关产出**：[docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-11-25 02:29:49 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：以 next/08 为准：实参个数不符报 E0346、类型不符报 E0345，两者均附 (*p).m(...) 提示；P-35 §5 N18 与附录 B Q13 加注记更正，并按第 0 步核对的返工清单与补充重写第 0 步。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md](decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -707,7 +713,7 @@
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 
-- **结论**：当前等待你拍板（规范裁定：第 0 步核对：设计方向（@safe 单一入口事后放行 E0329、W0204 退役、D246 在 borrow_cfg）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 23m11s（Agent 23m11s + 测试 0s）
 - **累计 Token 与费用**：agy 741.9k · claude 5.01M ($3.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [详细流水](runs/T-20261124-s2-3-1d-safe-direct-access.md)
