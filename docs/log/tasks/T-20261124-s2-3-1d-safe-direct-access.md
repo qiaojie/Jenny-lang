@@ -4,7 +4,7 @@
 - **标题**：`S2.3-1d` `@safe` 直访门控与局部溯源（P-35 第 1 步后半）：`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源，退役 `W0204` 与 `T13`，修复 `D246`，内建变体真值源单一化与 1b 遗留收尾
 - **交接单**：[`docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md`](../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
 - **工作分支**：`orch/T-20261124-s2-3-1d-safe-direct-access`（起点基线 `HEAD = ee3f6252`，对照基准 `origin/develop = a690ab34`）
-- **当前阶段**：第 0 步返工重写（按第 0 步核对返工清单 15 项与用户 Q1 裁定 A 补全设计卡、全链路触点、状态归属、失败关闭清单与影响面预测；**不写实现代码**）
+- **当前阶段**：实施完成（**🔎 自检通过，待独立验收**）
 
 ---
 
@@ -120,53 +120,53 @@
 ### 2.5 1b 遗留收尾逐文件清单（100% 按 `git grep` 实测重列，逐条可勾）
 
 #### (a) `spec_corpus` 中实测含“无品牌 / 不带品牌”的精确 20 个文件
-- [ ] `compiler/tests/spec_corpus/E0109/E0109-N7.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0216/E0216-N40.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0216/E0216-N41.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0216/E0216-N42.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0216/E0216-N43.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0216/E0216-N44.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0221/E0221-N3.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0322/E0322-N1.jn`（清“无品牌”注释并由 `known` 转 `run`）
-- [ ] `compiler/tests/spec_corpus/E0327/E0327-N1.jn`（清“无品牌”注释并同步去掉为消 `W0204` 写的 `@safe`）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N2.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N3.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N4.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N5.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N6.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0329/E0329-N7.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0331/E0331-N2.jn`（清“不带品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0331/E0331-P2.jn`（清“不带品牌”注释）
-- [ ] `compiler/tests/spec_corpus/E0339/E0339-N170.jn`（清“无品牌”注释）
-- [ ] `compiler/tests/spec_corpus/W0204/W0204-N1.jn`（随 `W0204/` 目录整体删除）
-- [ ] `compiler/tests/spec_corpus/W0204/W0204-P2.jn`（随 `W0204/` 目录整体删除；同目录 `W0204-N2.jn` 一并删除，共删 3 文件）
+- [x] `compiler/tests/spec_corpus/E0109/E0109-N7.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0216/E0216-N40.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0216/E0216-N41.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0216/E0216-N42.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0216/E0216-N43.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0216/E0216-N44.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0221/E0221-N3.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0322/E0322-N1.jn`（清“无品牌”注释并由 `known` 转 `run`）
+- [x] `compiler/tests/spec_corpus/E0327/E0327-N1.jn`（清“无品牌”注释并同步去掉为消 `W0204` 写的 `@safe`）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N2.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N3.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N4.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N5.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N6.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0329/E0329-N7.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0331/E0331-N2.jn`（清“不带品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0331/E0331-P2.jn`（清“不带品牌”注释）
+- [x] `compiler/tests/spec_corpus/E0339/E0339-N170.jn`（清“无品牌”注释）
+- [x] `compiler/tests/spec_corpus/W0204/W0204-N1.jn`（随 `W0204/` 目录整体删除）
+- [x] `compiler/tests/spec_corpus/W0204/W0204-P2.jn`（随 `W0204/` 目录整体删除；同目录 `W0204-N2.jn` 一并删除，共删 3 文件）
 
 #### (b) `spec_corpus` 中另外含“品牌”字样文件的逐个判定
 - `compiler/tests/spec_corpus/E0105/E0105-N17.jn`（`BumpArena<'a>` 品牌语法已移除报 `E0105`）→ **退役/迁移提示记录，保留不改**。
 - `compiler/tests/spec_corpus/E0105/E0105-N18.jn`（`arena('a) T` 品牌引用语法已移除报 `E0105`）→ **退役/迁移提示记录，保留不改**。
 - `compiler/tests/spec_corpus/E0105/E0105-N19.jn`（`arena(mut, 'a) []T` 品牌可写切片语法已移除报 `E0105`）→ **退役/迁移提示记录，保留不改**。
 - `compiler/tests/spec_corpus/E0105/E0105-N20.jn`（`'1x` 非标识符未闭合字符字面量不误走品牌迁移提示对照）→ **退役/迁移提示对照记录，保留不改**。
-- `E0105-N21.jn` → **实测仓库中无此文件**（`E0105` 仅至 `N20`）。
+- `compiler/tests/spec_corpus/E0105/E0105-N21/`（更正第 0 步误记：实为目录语料，含 `case.jn`、`case.jni`、`Tapestry.toml`，测 `.jni` 蓝图品牌写法报 `E0105_JNI_PARSE_ERROR`）→ **退役/迁移提示记录，保留不改**。
 - `compiler/tests/spec_corpus/E0339/E0339-N172.jn`（`ArenaError.BrandMismatch` 已从 `domains.jni` 移除，访问报 `E0339`）→ **退役记录，保留不改**。
 
 #### (c) `compiler/src/` 实测含“无品牌 / 不带品牌 / W0204”的精确 11 个文件
-- [ ] `compiler/src/verify/arena/arena_ownership.ts`
-- [ ] `compiler/src/verify/arena/arena_typing.ts`
-- [ ] `compiler/src/verify/borrow_cfg/types.ts`
-- [ ] `compiler/src/verify/decl_check/call_sig.ts`
-- [ ] `compiler/src/verify/decl_check/codes.ts`
-- [ ] `compiler/src/verify/decl_check/compat.ts`
-- [ ] `compiler/src/verify/decl_check/context.ts`
-- [ ] `compiler/src/verify/decl_check/patterns.ts`
-- [ ] `compiler/src/verify/ownership_checker.ts`
-- [ ] `compiler/src/verify/safe_attr.ts`
-- [ ] `compiler/src/diagnostics/registry.gen.ts`（由 `diag-sync` 自动重生成，严禁手改）
+- [x] `compiler/src/verify/arena/arena_ownership.ts`
+- [x] `compiler/src/verify/arena/arena_typing.ts`
+- [x] `compiler/src/verify/borrow_cfg/types.ts`
+- [x] `compiler/src/verify/decl_check/call_sig.ts`
+- [x] `compiler/src/verify/decl_check/codes.ts`
+- [x] `compiler/src/verify/decl_check/compat.ts`
+- [x] `compiler/src/verify/decl_check/context.ts`
+- [x] `compiler/src/verify/decl_check/patterns.ts`
+- [x] `compiler/src/verify/ownership_checker.ts`
+- [x] `compiler/src/verify/safe_attr.ts`
+- [x] `compiler/src/diagnostics/registry.gen.ts`（由 `diag-sync` 自动重生成，严禁手改）
 - *核实说明*：经 `git grep` 实测，`compiler/src/sema/builtins_ast.gen.ts` **未命中**“无品牌 / 不带品牌 / W0204 / 品牌”任何字样（已移除误记）。
 
 #### (d) 因 `W0204` 退役需同步更新的语料与单测
-- [ ] `compiler/tests/diagnostics/run_tests.ts`（`:47` 统计文案与 `W0204` 记录、`:86` `used.size` 注释、退役码 14→15、别名 27→28、`PANIC_LEVELS.ARENA_STALE_ACCESS === "可恢复"`）
-- [ ] `compiler/tests/builtins/run_tests.ts`（`:797-813` T16 补 `FaultCode.ArenaStaleAccess -> 15`；新增单测锁定 `FaultCode` 布局变体数 == `FAULT_CODE_VARIANTS.length` 与 `gen.ts` `ArenaError` 变体集合 == `BUILTIN_ERRORS_ACTIVE.get("ArenaError")`）
-- [ ] 12 个原先用 `@safe` 消 `W0204` 的 `spec_corpus` 文件（不更新将因 `W0204` 退役触发 `W0307`）：`E0322/E0322-P1.jn`、`E0327/E0327-N1.jn`（已列于 (a)）、`E0327/E0327-P1.jn`、`E0328/E0328-P1.jn`、`E0515/E0515-N48.jn`、`E0515/E0515-N49.jn`、`E0515/E0515-N50.jn`、`E0515/E0515-P32.jn`、`E0515/E0515-P33.jn`、`E0515/E0515-P34.jn`、`W0307/W0307-N2.jn`、`W0307/W0307-P1.jn`
+- [x] `compiler/tests/diagnostics/run_tests.ts`（`:47` 统计文案与 `W0204` 记录、`:86` `used.size` 注释、退役码 14→15、别名 27→28、`PANIC_LEVELS.ARENA_STALE_ACCESS === "可恢复"`）
+- [x] `compiler/tests/builtins/run_tests.ts`（`:797-813` T16 补 `FaultCode.ArenaStaleAccess -> 15`；新增 T30 锁定 `FaultCode` 布局变体数 == `FAULT_CODE_VARIANTS.length` 与 `gen.ts` `ArenaError` 变体集合 == `BUILTIN_ERRORS_ACTIVE`）
+- [x] 12 个原先用 `@safe` 消 `W0204` 的 `spec_corpus` 文件（不更新将因 `W0204` 退役触发 `W0307`）：`E0322/E0322-P1.jn`、`E0327/E0327-N1.jn`（已列于 (a)）、`E0327/E0327-P1.jn`、`E0328/E0328-P1.jn`、`E0515/E0515-N48.jn`、`E0515/E0515-N49.jn`、`E0515/E0515-N50.jn`、`E0515/E0515-P32.jn`、`E0515/E0515-P33.jn`、`E0515/E0515-P34.jn`、`W0307/W0307-N2.jn`、`W0307/W0307-P1.jn`
 
 ---
 
@@ -357,6 +357,71 @@
 
 ---
 
+## 9. 实施与验证记录（提交态实测）
+
+### 9.1 做了什么（含根本解决 / 临时措施退役标注）
+
+1. **真值源、规范与自动生成物（根本解决）**：
+   - 真值源更新：`library/builtin/domains.jni`（增 `ArenaError.Borrowed`）、`library/builtin/marker.jni`（增 `FaultCode.ArenaStaleAccess`，15→16）、`library/builtin/arena.jni`（同步 Q8/Q11/Q12/Q14）、`docs/design/specs/next/08_diagnostics_registry.md`（退役 `W0204_ARENA_ESCAPE` 入 §3、更新 `E0216`/`E0322`/`E0329`/`E0345`/`E0346`/`W0306`/`W0307`/`RUNTIME_BORROW_VIOLATION`、§4 恢复 `ARENA_STALE_ACCESS` 为现行可恢复故障）、`docs/design/specs/next/09_attributes_registry.md`（`@safe` 行删 `W0204` 增 `E0329` 与 Q10 闭包边界）。
+   - 生成物经 `diag-sync`、`attr-sync`、`builtin-sync` 同步：`compiler/src/diagnostics/registry.gen.ts`、`compiler/src/sema/builtins.gen.ts`、`compiler/src/sema/builtins_ast.gen.ts`、`docs/design/specs/next/10_builtins_registry.md`。
+   - 规范与提案同步：`docs/design/specs/next/04_arena.md`（§3.1、§4.1–§4.5 取消 L0 免检、§4.7、§5、§9.1–§9.2）、`core/02_ownership_and_borrowing.md`（§2.3、§2.3.1 #4、§4.1）、`core/04_errors_and_effects.md`（§7.5 16 项）、`core/05_storage_classes.md`（L142–L151）、`P-07`（§3.3/§3.4 修订注记）、`P-35`（卷首状态 + Q14/E-m1/E-m2 + 用户 Q1 裁定 A 的 §5 N18 / 附录 B Q13 注记）与 `docs/design/specs/proposal/README.md`。
+2. **`@safe` 单一入口与 `assertTyCoverage` 预过滤（根本解决）**：
+   - `compiler/src/verify/safe_attr.ts`：`SAFE_SUPPRESSIBLE` 切换为 `{ E0329, W0201, W0306 }`；`collectFnSafeScope` 与 `collectStmtSafeScopes` 共用 `collectClosureBodySpans` 排除嵌套 `ClosureExpr.body`（Q10），并递归 `ClosureExpr.captures`。
+   - `compiler/src/sema/check.ts`：`assertTyCoverage` 门控先经同一 `applySafeSuppressions(..., { enableStmt: true, emitUnused: false })` 预过滤，新增 `E0112-N24.jn` 实测锁定解析期无关 `E0112` 不触发 `TyCoverageError`。
+3. **R3 静态规则、FC-1～FC-6 与退役 `T13`（根本解决，临时措施 `T13` 退役）**：
+   - `compiler/src/verify/arena/arena_typing.ts`：清除全部 6 处 `// TEMP(T13)` 与“无品牌”措辞，统一 5 类只读写入路径唯一报 `E0324`（含 `*p = v`、`(*p).mut_m()`、`mut` 实参、`mut` 捕获、`p.ro_children[0].kind = v`），补 `reportArenaMutSliceDirectRead`（`*ms` / `for x in ms` 报 `W0306`）。
+   - `compiler/src/verify/decl_check/{codes,compat,context,patterns,member_access,call_sig,synth,check}.ts`：补齐 FC-1 字段存在性先于 `E0329` 与删除 `?? OPAQUE`、FC-2 `lvalueType` 穿透 `arena` 与 `AssignStmt` `lastArenaIdx` 不提前 `break`、FC-3 非内建方法签名穿透与 Q13 `E0346`/`E0345` 附 `(*p).m(...)` 提示、FC-6 `mut` 实参/捕获校验；并在 `synth`/`checkRules` 补充 `settleCover !== null` 快路径，避免 `add500` 深递归栈帧膨胀（E38 恢复绿）。
+4. **R4 局部溯源 `E0322` 与退役 `W0204`（根本解决，零平行状态表）**：
+   - 新建纯函数模块 `compiler/src/verify/arena/arena_provenance.ts`（方案 a，复用 `ownership_checker.ts` 现有 `Binding.arenaDomainSrc`，零模块级可变状态），实现封闭来源（仅局部 `val`/`var` `BumpArena`）+ 封闭传播（直接产物、局部绑定复制/重赋值、局部 struct/元组/数组字面量字段）+ 传递闭包式整函数 `own` 移出豁免（排除 `drop a` 与未移出的局部重绑 `val a2 = own a`）。
+   - `compiler/src/verify/ownership_checker.ts` 与 `arena_ownership.ts`：删除全部 `W0204` 发射；保持既有 `E0202` 完整范围不回退；补 Q12/Q14 单对象 `get()?` 借用位置域锁（`E0202`）与 `p.get()?.m()` / `*s` 派生视图 `ARENA_TOK_PREFIX`（`E0328`）。
+5. **修复 `D246`（根本解决）与根治手写变体清单（根本解决）**：
+   - `compiler/src/verify/borrow_cfg/types.ts`：`autoDeref` 穿透 `ARENA_READ`/`ARENA_MUT`，`elemType` 支持 `ARENA_SLICE`/`ARENA_MUT_SLICE`/`ARENA_STR`。
+   - `compiler/src/verify/ownership_checker.ts`：`placeWriteError` 对经 `arena` 间接路径（含 `mut self` 接收者 `h.p.inc()`）不误报 `E0106` 且不叠报 `E0324`。
+   - `compiler/src/backend/js/gen.ts` 改从 `BUILTIN_ERRORS_ALL` 循环生成内建错误表；`compiler/src/sema/type_id.ts` 改从 `FAULT_CODE_VARIANTS.length` 计算 `FaultCode` 判别式；`compiler/src/sema/builtin_sync.ts` 补兜底映射 `ArenaStaleAccess`。
+   - 台账 `docs/ledger/compiler.md`：`D246` 追加“已修复（根本）”、`T13` 追加“已退役”，并修正 `D241` 状态列为严格末尾追加格式。
+6. **先红后绿、1b 遗留收尾与五维单分支语料**：
+   - 先红验证：实现前先建 10 条核心语料（`E0329-P3/P4/N8`、`E0322-N2/P2`、`E0324-N7`、`E0328-N3`、`E0202-N92`、`E0346-N13`、`E0339-N173`），基线上 10/10 全部跑红，实现后 10/10 全部转绿。
+   - 语料与单测更新：删除 `W0204/` 3 文件；更新 `E0322-N1`（`known`→`run`）、`E0322-P1`（`gap`→`run`）、12 个 `W0204` 关联文件与全部 1b 遗留“无品牌/不带品牌”注释（`compiler/src/` 与 `spec_corpus/` 零残留）；新增单分支正反例 `E0112-N24`、`E0322-N3..N5`、`E0322-P3/`（跨包）、`E0324-N8..N13`、`E0329-N9`、`E0329-P5/`（跨包同名）、`E0329-P6/`（配对 `.jni`）、`E0345-N315..N317`、`W0306-N3..N4`；更新 `diagnostics/run_tests.ts`（20/20）与 `builtins/run_tests.ts`（30/30，含 T16 16 变体与 T30 单一真值源防漂移锁定）。
+
+### 9.2 提交记录
+
+- `0c2cda55`：`[agy-code] S2.3-1d 第 0 步返工：按核对清单与 Q1 裁定 A 重写设计卡、触点清单与影响面预测`
+- `d0fbc35f`：`[agy-code] S2.3-1d：@safe 放行 E0329、R3 静态规则、E0322 局部溯源、退役 W0204/T13、修复 D246`
+- 紧随其后的文档闭环提交（更新本日志、交接单汇总与 `D241` 台账严格追加格式）。
+
+### 9.3 验证结果（`d0fbc35f` 提交态实测）
+
+- **`node compiler/tools/regress.ts`**：**40 / 40 项通过**（耗时 234.5s）：
+  - E1 `grammar-check` 零漂移；E2 `diag-check`（137 码 / 28 别名 / 24 panic 名）；E3 `attr-check`（11 属性）；E26 `builtin-check`（56 类 / 3 错误 / 50 常量 / 352 方法）；
+  - E9 语义（含 `FC-10 Checker` 52 passed）；E11 诊断格式 20/20；`builtins/run_tests.ts` 30/30；
+  - E15 `spec_audit` 220 条（D1 22、D2 0、D3 20、D3f 35、D4 68、D5 75）；
+  - E16 `spec_corpus --strict` 共 1984 条：`run 1955 / 1955` 通过、`gap 25`、`known 4`；
+  - E19 `tsc` 0 错误；E23 参考执行差分健全性缺陷 `0 / 0`；E24 差分模糊健全性缺陷 `0 / 0`；
+  - E27 视图逃逸矩阵 1169 组合异常 0；E29 规则矩阵 849 组合异常 0；E32 转换网格 v2 3143/3143；E33 R15 探针 1145/1145；E34 能力缺口门禁 0 新发现；E36 `typeOf` 写入冲突 0；E37 模块级状态守卫 14/14 一致；E38 检查耗时守卫 3/3 通过；E39 算符/方法成对同构 71 格不符 0；E40 约束展开守卫 0 绕过。
+- **`node compiler/tools/regress.ts --catalog`**：出处 309 个 ID，清单 309 个 ID，一致。
+- **P-35 35 探针全量实测**（`run_probes.mjs` 19 项 + `review/run_review_probes.mjs` 16 项）：35 / 35 全部达到 §6.1 目标状态（`p01..p07`、`cx02`、`cx03`、`v01..v06` 零诊断；`n01..n12`、`cx01`、`v07..v11` 精确命中目标诊断码）。
+- **FC-11 `jrt` 运行期失败关闭实测**（对构造 `BumpArena` 并在 `@safe` 下读 `p.kind` 的正例执行 `jenny run --fn main`）：
+  ```text
+  status= 1
+  ◇ 不可执行：main：未定义的名字 BumpArena（/tmp/fc11_jrt.jn:4）
+  ✗ main：unrunnable  main：未定义的名字 BumpArena（/tmp/fc11_jrt.jn:4）
+  run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1 个。
+  ```
+- **`node tools/preflight.ts --task T-20261124-s2-3-1d-safe-direct-access --base origin/develop`**：
+  - `impact_scan` 实测（`d0fbc35f` vs `a690ab34`）：可比文件 **4483 个**，诊断变化 **100% 落在 `impact-predict` 预测清单内（0 个意外变化）**；
+  - `patch_census`：`S=51 F=21(-1) T=6 R=282(+12) W=104 K=36(+1) G=9`；
+  - 文档闭环提交后再次全量运行 `preflight.ts` 验证 8/8 全绿。
+
+### 9.4 没做 / 交接
+
+- `BumpArena` 运行期块分配、活跃借用侧表、`ArenaError.Borrowed` / `ARENA_STALE_ACCESS` 运行期抛出及 `ArenaError.error_code()` 运行期实现均按计划留交 `S2.3-2`。
+- `D241`（`h09_spin_not_hijacked.jn` 报 `TyCoverageError`）属既有独立缺陷（关联 `D166`），不动。
+- `--full` / `--with-cli` 与独立变异留待独立验收线执行。
+
+---
+
 ## 流程摩擦
 
-1. `docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md`（完成标准 §"回归"）要求实施方达到“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` §5（实施方按 G4 分档仅跑 `regress` + `--catalog`，规定“交接单不得把实施方门禁提升到 `--full` / `--with-cli`”，例外仅限新增模块级可变状态或改动交叉验证/`state_reset`）冲突；本单零新增模块级可变状态且不改 `state_reset`，后续实施阶段将按 `implementation_sop.md` §5 执行 G4 门禁并留 `--full` 给验收线（同时在日志和回执中如实说明）。
+1. `docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md`（完成标准 §"回归"）要求实施方达到“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` §5（实施方按 G4 分档仅跑 `regress` + `--catalog`，规定“交接单不得把实施方门禁提升到 `--full` / `--with-cli`”，例外仅限新增模块级可变状态或改动交叉验证/`state_reset`）冲突；本单零新增模块级可变状态且不改 `state_reset`，已按 `implementation_sop.md` §5 跑完 `regress`（40/40）与 `--catalog`（309/309），将 `--full` 留待验收线。
+2. 编排器通用实施提示词第 3 条写“只改状态，不改提案正文”，但本单交接单、P-35 附录 B（“交给实施单的事项”1～3）与用户 Q1 裁定 A 均明确要求修改 P-07 §3.3/§3.4 注记及 P-35 正文/§5/附录 B（R3 借用位置清单、E-m1、E-m2、§5 N18 与附录 B Q13 注记）；实施按交接单与用户裁定执行了这些具体修订，特此报备口径冲突。
+3. 编排器通用实施提示词第 4 条写“自行跑 `node tools/preflight.ts` 与全量 regress”，其中“全量 regress”与 `implementation_sop.md` §5（G4 分档不要求 `--full`）存在措辞歧义；已按 `implementation_sop.md` §5 执行完整 `node compiler/tools/regress.ts`（40/40）+ `--catalog` + `preflight.ts`。

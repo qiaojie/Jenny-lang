@@ -158,3 +158,24 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 - 新语料编号避开现有文件：E0112/E0112-N12.jn 已存在，计划的 .jni 写 @safe 配对目录改用 E0112 下一个空号。其余计划编号（E0202-N92、E0322-N2～N5/P2/P3、E0329-N8/N9/P3～P8、E0324-N2、E0328-N3、W0306-N3）在建立前也要逐个确认未被占用。
 - R4 采用方案 (a)：在 Binding.arenaDomainSrc 记录上附加的“局部 val/var 来源且只经 R4 允许路径传播”标志，只能由 arena_provenance.ts 的 E0322 判定使用；E0202 继续按原记录、不看该标志判定，用 r03_host_kill_variants、h15_e0202_variants、h18_e0202_host_kill 加上新增的 E0202-N92 锁定不回退。
 - assertTyCoverage 预过滤补一格回归语料：同一文件既有与 @safe 无关的解析期 E0112（如未知属性 @foo），又在合法 @safe 下直访 arena，断言只出诊断、不抛 TyCoverageError，用来实测锁定设计卡 §3.1 第 2 点的论证。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行者 / 分支**：`agy-code` / `orch/T-20261124-s2-3-1d-safe-direct-access`
+- **主要提交**：`0c2cda55`（第 0 步设计卡返工）、`d0fbc35f`（核心实现、真值源与规范、语料与单测、台账更新）及紧随的文档闭环提交
+- **关键交付**：
+  1. `@safe` 单一入口（`safe_attr.ts`）切换为 `{ E0329, W0201, W0306 }`，统一函数级/语句级 Q10 嵌套闭包边界；`sema/check.ts` `assertTyCoverage` 预过滤落地并以 `E0112-N24.jn` 锁定。
+  2. R3 静态规则与 FC-1～FC-6 完整落地：`arena_typing.ts` 清零全部 6 处 `TEMP(T13)` 并统一 5 类只读写入单点报 `E0324`；Q13 按用户 Q1 裁定 A（个数不符 `E0346`、类型不符 `E0345`，目标有同名方法均附 `(*p).m(...)` 提示）；Q12/Q14 单对象 `get()?` 借用位置域锁（`E0202`）与 `*s` / `p.get()?.m()` 派生视图溯源（`E0328`）落地。
+  3. R4 局部 `BumpArena` 溯源 `E0322` 以纯函数模块 `verify/arena/arena_provenance.ts`（复用 `Binding.arenaDomainSrc`，零平行状态表、零模块级可变状态）落地；`W0204_ARENA_ESCAPE` 退役并删除 `W0204/` 3 文件；既有 `E0202` 完整范围零回退。
+  4. `D246` 根本修复（`borrow_cfg/types.ts` + `ownership_checker.ts` `placeWriteError`）并更新台账 `D246` 与 `T13`（均待独立验收）。
+  5. `ArenaError.Borrowed`、`FaultCode.ArenaStaleAccess`（15→16）与 `ARENA_STALE_ACCESS`（可恢复）入真值源并经 `*-sync` 同步；根治 `gen.ts` 与 `type_id.ts` 手写变体清单并由 `builtins/run_tests.ts` T30 锁定；同步 `next/04`、`core/{02,04,05}`、`P-07`、`P-35` 与 `proposal/README.md`，清零 1b 遗留清单。
+- **提交态实测**：
+  - `node compiler/tools/regress.ts`：**40 / 40 通过**（E16 `spec_corpus --strict` 1984 条 `run 1955/1955`；E15 `spec_audit` 220 条 D1 22 / D2 0 / D3 20；E19 `tsc` 0 错；E23/E24 健全性缺陷 0/0；E37 14/14；E38 3/3）
+  - `node compiler/tools/regress.ts --catalog`：**309 / 309 一致**
+  - P-35 作者 19 探针 + 复核 16 探针：**35 / 35 全部达到目标状态**
+  - FC-11 `jrt` 实测：`@safe` 直访正例构造 `BumpArena` 拒绝执行（`status=1`，`未定义的名字 BumpArena`）
+  - `tools/preflight.ts`：`impact_scan` 4483 可比文件 **0 意外变化**
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md`](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) §9 与 `## 流程摩擦`。
