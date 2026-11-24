@@ -109,3 +109,19 @@
 - 【撤回变异补刀】交接单完成标准第 3 条要求“每个独立判定分支至少一刀”，设计卡 §7 只列了 4 刀，还要补：(5) 去掉 mapTok("in") 非视图过滤（应该让近邻正例出现误报）；(6) 去掉 isStackDynSelf 排除（R1_dyn_named_ok、R6_dyn_outer_host_ok 应该变成误报）；(7) mutViewDests 不再包含 mut dyn 形参；(8) build.ts 不再给 TraitDecl 补 trait 级 typeParams（需要泛型 trait 的探针）；(9) 去掉 retMayBeView；(10) flow_summary.contractEdges 改回旧循环（补一条单测：FlowImpl(via_gen) = {in:t, place:t} 时 implWithinContract 不报越界）。
 - 【栈 dyn 的 Place 口径对称性】isStackDynSelf 只排除 self 接收者的 Place 边，但非 self 的 mut dyn 形参在 placeCanEscape(types.ts:441) 里仍然得到 Place(p)，FlowImpl 的 legalRet(ownership_checker.ts:772) 也一样，两边不对称。请在日志里按 core/03 §2 路径规则（栈 dyn 解引用走视图边）和 §3.7 Place 映射写明：为什么只在 self 上排除、非 self 的 mut dyn 为什么保持现状。另补一条 fn(mut dyn Tr) -> str 函数值走 FlowContract 的探针，证明修复前后结论不变。
 - 【对照组多报与默认方法口径】(a) 对照组 direct_method_dyn_local 修复后从 E0207, E0202 变成 E0207, E0207, E0202。交接单要求对照组“不多报”，请在日志里按 core/03 §3.4 / §3.7（d 的 Origin 里含 Temp_stmt，经 In(self) 并入 v）写明这条新增 E0207 是规范要求的级联，并在语料里锁定确切的诊断条数；如果认定这算多报，就停下来问。(b) R5_default_req_temp / R5_default_dyn_temp 现在走的是“回退 FlowContract”，而 core/03 §3.6 调用点选用表第 2 行规定：静态解析到未覆盖默认方法时，用默认方法体推导出的 FlowImpl。这是既有偏差，结果偏保守，请在日志和 D247 条目里注明，不要把只有走 FlowContract 才会出现的多余拒绝当成规范期望写进语料。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，`orch/T-20261123-d236-temp-arg-view-origin`（核心实现提交 `0271cde3`、`4640d9b4`）
+- **修法性质：** 根本解决（零临时补丁、零 `TEMP` 标记；`patch_census` 7 列增量全为 `+0`）
+- **核心改动：**
+  - 在 `compiler/src/verify/borrow_cfg/types.ts` 新增 `FlowContract` 唯一真值实现 `flowContractEdges`（合并 `ownership_checker.ts` 与 `flow_summary.ts` 两份平行实现：`In`/`Place` 独立判定、纳入 `"Self"` 与 `sig.typeParams`、覆盖 `mut dyn` 去向且排除 `d === p.name` 自环、`isStackDynSelf` 仅在栈 `dyn`/`mut dyn` `self` 接收者上排除 `Place`），并在 `builtinSig` 为 `dynMethodSig` / `tpBounds` / `boundMethodSig` 构造 `Self` 与 trait 泛型实参代换表（未碰 `callSig`/`callRet` 死代码）。
+  - 在 `compiler/src/verify/borrow_cfg/build.ts` 以独立哨兵 `"Self"` 编码 `TraitDecl` 的 `Self` 并并入 trait 级 `typeParams`，同时在 `TypeDyn`/`heap dyn` 保留 trait 泛型实参（满足核对补充 N2）。
+  - 在 `compiler/src/verify/ownership_checker.ts#mapTok("in")` 按 core/03 §3.7 对完全已知非视图非 `dyn` 实参返回 `[]` 并加 `!hasUnknown` 失败关闭守卫（满足核对补充 N1）。
+  - 6 项第 0 步核对补充（N1～N6）全部落实并记录于[任务日志](../log/tasks/T-20261123-d236-temp-arg-view-origin.md)。
+- **测试与语料：** 新增 58 条规范语料（`E0207-N34`～`N66` / `P16`～`P24`、`E0202-N78`～`N90`、`E0203-N27`～`N29`，起点 `dc8c18c5` 先红 42 条）与 `flow_summary_tests` T48～T52（起点 `T48`/`T49`/`T52` 先红）；复测探针 15/15 全部吻合期望；同步回测清单 E16 基线与台账 `D236`/`D247`。
+- **提交态 `4640d9b4` 导出副本实测：** 四大 `*-check` 通过、`typecheck` 0 错、`regress` **40/40**、`--catalog` **309/309**、`docs_audit` 失效链接 **0**、`fuzz --n 3000 --seed 2026112401` 健全性缺陷 **0/0**、`impact_scan` 可比 **4430/4430** 零变化、13 刀撤回变异全部变红。
+- **未做 / 边界：** 不同根因 `D247` 按用户 Q1（选 A）保持台账登记另开修复单；未改动规范、生成物、Arena、`jrt` 与 `fuzz.ts`。

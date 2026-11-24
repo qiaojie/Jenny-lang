@@ -1,7 +1,7 @@
 # T-20261123-d236-temp-arg-view-origin：修复 D236——临时值作实参、被调方经签名契约返回视图时来源丢失
 
 - **Agent：** agy-code
-- **状态：** 🚧 进行中（第 0 步完成；用户决策 Q1 拍板选 A——按本设计卡推进 `D236`，`D247` 另开独立修复单排期，待第 0 步独立核对）
+- **状态：** 🔎 自检通过，待独立验收（实现提交 `0271cde3`、`4640d9b4`）
 - **来源：** [交接单 `T-20261123-d236-temp-arg-view-origin`](../../handoff/T-20261123-d236-temp-arg-view-origin.md)、[复测探针与结果](../../tests/2026-11-23_d236_scope_probes/README.md)、[编译器台账 `D236` / `D247`](../../ledger/compiler.md)
 - **分支和起点：** `orch/T-20261123-d236-temp-arg-view-origin`，`9b95216e`（对照基准 `origin/develop` `ab00da31`）
 
@@ -269,6 +269,109 @@
 
 ---
 
+## 编码实施与自检（IMPLEMENTING）
+
+### 1. 做了什么（全部属根本解决，零临时补丁 / 零 `TEMP` 标记）
+
+1. **统一 `FlowContract(sig)` 唯一真值实现（`compiler/src/verify/borrow_cfg/types.ts:446-508`）：**
+   - 新增 `FlowContractEdge` 与 `flowContractEdges(model, sig, opts)`，合并原分散在 `ownership_checker.ts` 与 `flow_summary.ts` 的两份平行循环。
+   - `allTp` / `viewTp` 统一纳入 `"Self"` 与 `sig.typeParams`（并集调用方 `callerTypeParams` / `callerViewParams`）；`effTy(p)` 对 `p.isSelf` 优先取调用点 `recvTy`，其余经 `substEnv` 代换。
+   - `retMayBeView = effRet !== null && isView(model, effRet, viewTp)` 守卫所有 `→ ret` 边；`mutViewDests` 覆盖 `p.mode === "mut"` 与 `mut dyn`（`pk.name === "mutdyn"`）。
+   - `In(p)` 与 `Place(p)` 为两条独立 `if`（非 `else if`），覆盖泛型 `T` 与复合视图+拥有结构（如 `Req`）；向 `mutViewDests` 发射 `In` 边时排除 `d === p.name` 自环（避免 `mut self` 经 `ToDyn` 擦除调用 `mut dyn` 方法时把 `Place(self)` 误写回 `self` 触发 `E0203`，修复 `E33 NM8`）。
+   - `isStackDynSelf` 仅对 `p.isSelf` 且类型为栈 `dyn` / `mut dyn` 排除 `Place(recv)`。
+2. **Trait `Self` 独立哨兵与泛型实参保留（`compiler/src/verify/borrow_cfg/build.ts:126-129, 173-177, 1160-1171, 1376-1382`）：**
+   - `TraitDecl` 成员签名统一用独立哨兵 `{ kind: "name", name: "Self", args: [] }` 编码 `Self`（不再用 trait 名，杜绝 `subst` 污染签名里的 `dyn Tr` / `heap dyn Tr`），并将 trait 级 `item.typeParams` 合并进 `sig.typeParams`。
+   - `TypeDyn` 与 `heap dyn` 降级到 `CoreType` 时保留 `lastTypeArgs(target)`（使 `dyn Mapper<Holder>` 携带 `[Holder]`）。
+3. **仅在真正在用的 `builtinSig` 路径构造 `substEnv`（`compiler/src/verify/borrow_cfg/types.ts:961-1010`）：**
+   - `dynMethodSig` 命中时构造 `Self -> rt` 及 `traitArgs -> sig.typeParams[0..n]`；`tpBounds` 命中时构造 `Self -> autoDeref(rt)`；`boundMethodSig` 命中时构造 `Self -> name(owner)`。
+   - **未碰 `callSig` / `callRet` 死代码**（核对补充 N3）。
+4. **消费侧委托与非视图实参过滤（`compiler/src/verify/flow_summary.ts:32-40`、`compiler/src/verify/ownership_checker.ts:2761-2785, 2823-2833`）：**
+   - `flow_summary.ts#contractEdges` 与 `ownership_checker.ts#callApply` 均删除旧手写循环，统一委托 `flowContractEdges`。
+   - `ownership_checker.ts#mapTok("in")` 按 core/03 §3.7 对 `aTy !== null && !hasUnknown(this.model, aTy, this.curTypeParams) && !this.isViewTy(aTy) && this.toDyn(a) === null && !this.isDynTy(pTy)` 返回 `[]`（含 `!hasUnknown` 失败关闭守卫，核对补充 N1）。
+5. **规范语料与单测锁定：**
+   - 新增 **58 条**规范语料（严格一分支一文件）：`E0207-N34`～`N66`（33 条）、`E0202-N78`～`N90`（13 条）、`E0203-N27`～`N29`（3 条）、`E0207-P16`～`P24`（9 条），覆盖 9 个复测漏报探针、6 个对照组、正交扫描全部同因漏报格、6 项核对补充、13 刀撤回变异锁死、跨包/纯 `.jni`/别名/括号同构对与近邻正例。
+   - `compiler/tests/sema/flow_summary_tests.ts` 新增 **T48～T52**（刀 10 `implWithinContract`、N6a 精确诊断条数、N5 `fn(mut dyn Tr) -> str`、5 条驱动豁免正例 `ok()` 的 `jrt` 实跑断言、`NM8` 自环去重与同包 `case.dep` 跨模块检验）。
+   - 同步更新 `docs/design/specs/tests/regression_catalog.md` §1 E16 基线（`1964 条：run 1920/1920、gap 39、known 5`）与 `docs/ledger/compiler.md` `D236` / `D247` 状态列（只追加）。
+
+### 2. 对第 0 步核对补充（N1～N6）的逐项落实
+
+| 补充项 | 落实说明与锁死证据 |
+| :--- | :--- |
+| **N1（`!hasUnknown` 失败关闭）** | `ownership_checker.ts:2776` 明确要求 `!hasUnknown(this.model, aTy, this.curTypeParams)`；含 `gc` 字段结构体实参（定型为 `unknown`）保留 `originSet(a, true)` 兜底并由 `E0207-N65.jn` 锁死（刀 5b 撤回即红）。 |
+| **N2（`Self` 哨兵不碰 trait 名）** | `build.ts:1380` 改以 `"Self"` 哨兵编码 `Self`，`types.ts:961-1010` 仅代换 `"Self"`（与 trait 泛型形参 `U`），绝不代换 trait 名 `Tr`；由 `E0207-N58`、`E0207-N59`、`E0202-N82`、`E0202-N89` 覆盖 `o: dyn Tr` 与 `-> heap dyn Tr` 的 `dyn` / `T: Tr` 双路径。 |
+| **N3（不碰 `callSig`/`callRet` 与收窄 `FC-D236-2`）** | `types.ts` 中 `callSig` / `callRet` 零改动；`FC-D236-2` 范围收窄为**“视图流边计算入口（`builtinSig` → `flowContractEdges`）”**，模态检查路径（`ownership_checker.callSig` → `checkCallModes` / `pipeMut`）仅读参数 `mode` 字段而不消费 `Self` 类型，不受影响。 |
+| **N4（撤回变异补满 10+ 刀）** | 在导出副本上实测全部 10 刀 + N1 刀 5b + 自环去重刀 11 + 核对刀 1a/1b，共 13 刀全部变红（详见下表 §5）。 |
+| **N5（栈 `dyn` 的 `Place` 口径对称性说明）** | 按 core/03 §2 路径规则第 2 条（栈 `dyn` / `mut dyn` 经视图边解引用）与 §3.1/§3.7：对 `d.name()` 的 **`self` 接收者**，方法调用解引用到的是底层宿主对象而非 16B 胖指针槽位 `d`，底层宿主的 `PlaceRoot(x)` 已由 `Origin(dyn(x)) = PlaceRoot(x) ∪ Origin(x)` 经 `In(self)` 承载；而对**非 `self` 的 `mut dyn` 形参**（如 `fn(mut dyn Tr) -> str`），`placeCanEscape`（`types.ts:441`）与 `FlowImpl` 的 `legalRet`（`ownership_checker.ts:772`）保持现有对称口径，以保证函数值调用 `g(mut h)` 在内层块 `h` 场景下沿用 K1-T1 拒绝（由 `E0207-P21` 与 `T50` 锁死修复前后一致：外层局部合法、内层局部报 `E0203 + E0202`）。 |
+| **N6(a)（`direct_method_dyn_local` 新增第 2 条 `E0207`）** | 按 core/03 §3.4 与 §3.7：`val d: dyn Tr = Holder { s: buf.as_str() }` 处 `d` 的 `Origin` 含 `Temp_stmt`（第 1 条 `E0207`）；随后 `val v: str = d.name()` 经 `FlowContract(Tr.name)` 的 `In(self) → ret` 吸收 `Origin(d)`，故 `Origin(v)` 同样含 `Temp_stmt`（第 2 条 `E0207`，并注明“此处使用签名契约”）。此条为规范要求的级联诊断而非多报；已由 `T49` 锁定精确条数（2 条 `E0207` + 1 条 `E0202`）并由 `E0207-N64` 入库。 |
+| **N6(b)（静态未覆盖默认方法回退 `FlowContract` 既有偏差）** | `R5_default_req_temp` 静态解析到未覆盖默认方法时，当前 `calleeKey` 查 `Tr|T#m` 命不中 `Tr.m` 的 `FlowImpl` 而按 `viaDefault` 回退 `FlowContract`，与 core/03 §3.6 调用点选用表第 2 行（应复用默认方法体推导出的 `FlowImpl`）存在既有保守偏差。已在 `docs/ledger/compiler.md` `D247` 状态列补注，且**未**把仅因回退 `FlowContract` 产生的多余拒绝写入规范语料（`E0207-N57` 测的是经 `dyn` 调用默认方法，按 core/03 §3.6 第 3 行本应走 `FlowContract`）。 |
+
+### 3. 必做失败关闭防线逐项代码定位（SOP §5 G4）
+
+| 防线编号 | 落点（`file:line`） | 核对结果 |
+| :--- | :--- | :---: |
+| **FC-D236-1** | `compiler/src/verify/borrow_cfg/types.ts:458-507`（`flowContractEdges`）、`ownership_checker.ts:2825-2833`、`flow_summary.ts:33-40` | ✅ 唯一入口、`In`/`Place` 独立 `if`、排除 `d === p.name` 自环 |
+| **FC-D236-2**（按 N3 收窄为视图流边计算入口） | `compiler/src/verify/borrow_cfg/build.ts:126-129, 173-177, 1160-1171, 1376-1382`、`types.ts:961-1010`（`builtinSig`）；模态检查入口 `ownership_checker.callSig` 不受影响 | ✅ `Self` 哨兵 + trait `typeParams` + `dyn` 泛型实参透传 |
+| **FC-D236-3** | `compiler/src/verify/borrow_cfg/types.ts:496-500`（`isStackDynSelf`） | ✅ 栈 `dyn`/`mut dyn` 接收者走 `In(self)` 不叠 `Place(recv)`，`heap dyn` 走 `Place(self)` |
+| **FC-D236-4** | `compiler/src/verify/borrow_cfg/types.ts:481-487, 494`（`mutViewDests`） | ✅ 覆盖 `mut` 与 `mutdyn`，过滤 `d === p.name` 自环 |
+| **FC-D236-5** | `compiler/src/verify/ownership_checker.ts:2825-2838`（统一回流 `result` / `dests` / `viaContract`） | ✅ 新绑定 / 赋值 / `mut` 去向 / `return` 四类去向共用 |
+| **FC-D236-6** | `compiler/src/verify/ownership_checker.ts:2761-2785`（`mapTok("in")` + `!hasUnknown` 守卫 + `placeRoots`） | ✅ 完整覆盖全部实参形态及 `unknown` 失败关闭 |
+| **FC-D236-7** | 跨包 `E0207-N61`/`N66`、纯 `.jni` `E0207-N62`/`N63`/`P24`、同包 `T52`、函数值/闭包/前向引用 `E0207-N53`～`N56` | ✅ 全路径统一收口 |
+| **FC-D236-8** | `D247` 未动（`docs/ledger/compiler.md` 已登记并获 Q1 拍板选 A） | ✅ 范围严格隔离 |
+
+### 4. 提交
+
+- `8224649b` / `20d941d6`：第 0 步触点扫描、设计卡、正交扫描、`D247` 登记与用户 Q1 裁定同步。
+- `0271cde3`：`[agy-code] feat(compiler)` — D236 核心实现（`flowContractEdges`、Trait `Self` 哨兵与泛型实参代换、`mapTok("in")` `!hasUnknown` 守卫）、57 条规范语料、`flow_summary_tests` T48～T51 与回测清单 E16 基线。
+- `4640d9b4`：`[agy-code] fix(compiler)` — 去除 `flowContractEdges` `mut` 去向自环边（修复 `E33 NM8`）、补齐刀 6（`E0207-P17` `mut dyn` 内层接收者）/ 刀 7（`E0202-N90` `fn(mut dyn Settable, str) -> void`）与 `T52`、统一 `E0207-N61`/`N66` 为跨包 `path = "dep"` 布局并更新 E16 基线至 1964 条。
+- `docs(tasks)` 收尾提交：见本日志所在提交（同步任务日志、交接单完成情况汇总与 `D236`/`D247` 台账）。
+
+### 5. 验证（全部为提交态 `4640d9b4` 在 `git archive` 干净导出副本上的实测数字）
+
+- **G2 先红实测（将 `4640d9b4` 最终 58 条语料与 `flow_summary_tests.ts` 拷入导出副本 `dc8c18c5`）：**
+  - `spec_corpus.ts --strict`：`1878 / 1920` 通过，**42 / 58 条新增语料红**（`E0202-N78`～`N83`/`N89`/`N90`、`E0203-N27`～`N29`、`E0207-N34`～`N57`/`N60`～`N63`/`N65`/`N66`、`E0207-P19`；其余 16 条为 6 个对照组 + 8 条正例 + N2 防回归锁 `E0207-N58`/`N59`）。
+  - `flow_summary_tests.ts`：`T48`、`T49`、`T52` FAIL（`T50`/`T51` 为对照与正例通过）。
+- **复测探针 `node docs/tests/2026-11-23_d236_scope_probes/run_probes.mjs`（`4640d9b4`）：** 15 / 15 全部符合规范期望，3 个 UAF 探针（`k01_temp_literal`、`temp_call_result`、`generic_temp`）均在 `check` 阶段拦截（`exit=1 E0207, E0202`）。
+- **四大 `*-check` + `typecheck`（导出副本 `4640d9b4`）：**
+  - `grammar-check`：通过（四方一致，零漂移）。
+  - `diag-check`：通过（137 码 / 21 别名 / 24 panic 名）。
+  - `attr-check`：通过（11 属性）。
+  - `builtin-check`：通过（56 类 / 3 错误 / 50 常量 / 352 方法）。
+  - `npm run typecheck`：`tsc 0 错误`。
+- **全量回归与目录校验（导出副本 `4640d9b4`）：**
+  - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`E1`–`E40` 全绿；`E16` `1964` 条 `run 1920/1920`、`E23` 健全性缺陷 `0/0`、`E24` `0/0`、`E27/E28/E29` 异常 `0`、`E32` `3143/3143`、`E33` `1145/1145` 不符 `0`、`E34` `0`、`E36` 冲突 `0`、`E37` `14/14`、`E38` `3/3`、`E39` `71/71`、`E40` `0`）。
+  - `cd compiler && node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+- **文档审计（导出副本 `4640d9b4`）：** `node tools/docs_audit.ts` — **失效链接 0 个（139 个文件）**。
+- **新种子差分模糊（导出副本 `4640d9b4`）：**
+  - `node tools/fuzz.ts --n 3000 --seed 2026112401 --show 0`：语料种子 `1860`，变异体 `2370`（跳过 `630`），参考执行累计 `256,619` 步，不可达语句变多 `0`，**健全性缺陷 `0`（内存）/ `0`（类型）**（接受 `384`：干净 `260`、未验证 `124`；拒绝 `1986`：违例 `245`、`illtyped 533`）。
+- **`patch_census.py`（`4640d9b4` 对照 `origin/develop` `ab00da31`）：**
+  - 合计 `S=51, F=22, T=6, R=270, W=105, K=35, G=9`，**7 列增量全为 `+0`**（无任何补丁特征增长）。
+- **`impact_scan.ts`（`ab00da31` 对照 `4640d9b4`，`--report-only`）：**
+  - 当前树 `4,494` 个文件，可比 `4,430` 个（只在当前有 `64` 个新增语料文件）；**相同 `4,430`，新增拒绝 `0`，新增接受 `0`，其他诊断变化 `0`**（预期外变化 `0`，与第 0 步 `impact-predict` 完全吻合）。
+- **G4 撤回变异全表（导出副本 `4640d9b4` 上逐刀实测，13 / 13 刀全红）：**
+
+| 刀号 | 撤回的判定分支 | 实测变红用例 |
+| :--- | :--- | :--- |
+| **刀 1a** | `dynMethodSig` 返回空 `substEnv`（不代换 `Self` 与 trait 泛型实参） | `E0202-N83` 红（多 `E0207`；`1919/1920`） |
+| **刀 1b** | 撤回 `flowContractEdges` 的 `Self` 识别与 `effTy` 代换（D236 主修复） | **34 条红**（`E0202-N78`～`N83`/`N89`、`E0203-N27`～`N29`、`E0207-N34`～`N52`/`N57`/`N60`/`N61`/`N65`/`N66`；`1886/1920`） |
+| **刀 2** | `effTy` 忽略 `recvTy` 与 `substEnv` | **7 条红**（`E0202-N83`/`N84`/`N86`、`E0203-N27`/`N29`、`E0207-P16`/`P17`；`1913/1920`） |
+| **刀 3** | `flowContractEdges` 中 `Place` 独立 `if` 改回 `else if` | **13 条红**（`E0203-N28`、`E0207-N42`/`N49`～`N56`/`N62`/`N63`/`N66`；`1907/1920`） |
+| **刀 4** | `viewTp` 移除 `sig.typeParams` | **2 条红**（`E0207-N56`、`E0207-N62`；`1918/1920`） |
+| **刀 5a** | 去掉 `mapTok("in")` 非视图过滤 | `E0207-P20` 红（多 `E0207`；`1919/1920`） |
+| **刀 5b（N1）** | 去掉 `mapTok("in")` 的 `!hasUnknown` 守卫 | `E0207-N65` 红（缺 `E0207`；`1919/1920`） |
+| **刀 6** | 去掉 `isStackDynSelf` 排除 | `E0207-P17` 红（多 `E0203`；`1919/1920`） |
+| **刀 7** | `mutViewDests` 去掉 `mutdyn` | `E0202-N90` 红（缺 `E0202`；`1919/1920`） |
+| **刀 8** | `build.ts` 去掉 `TraitDecl` 的 `item.typeParams` | `E0202-N83` 红（缺 `E0202`；`1919/1920`） |
+| **刀 9** | 去掉 `retMayBeView` 守卫 | `E0207-P19` 红（多 `E0202`；`1919/1920`） |
+| **刀 10** | `flow_summary.contractEdges` 改回旧 `else if` 循环 | `flow_summary_tests` **`T48` FAIL**（`from_req: place:r; via_gen: place:t`） |
+| **刀 11** | 去掉 `d !== p.name` 自环去重 | `flow_summary_tests` **`T52` FAIL**（且 `E33 NM8` 误报 `E0203`） |
+
+### 6. 没做 / 交接
+
+- 按用户 Q1 拍板（选 A），不同根因的 `D247`（`TraitDecl` 默认方法体内部 `self.src.ty = Self` 导致 `builtinSig` 失效，及静态未覆盖默认方法 `viaDefault` 回退 `FlowContract` 的既有偏差）保持台账登记，留待独立修复单，本单未动。
+- 未改动任何规范卷、四大生成物、Arena、`jrt` 或 `fuzz.ts`。
+
+---
+
 ## 流程摩擦
 
-无。
+1. **`fuzz.ts` 内存单文件剥离路径（`withMain` 删 `u.src`）与同包多模块目录语料不兼容：** `compiler/tools/fuzz.ts:869-871` 仅跳过含 `lib/` 或 `Tapestry.toml` 含 `path =` 的目录种子，未跳过不含 `path =` 的同包多模块目录语料（如原 `E0207-N61` 含 `Tapestry.toml` + `dep.jn` + `case.jn`）。变异 `dep.jn` 时 `withMain` 删除 `u.src`，导致 `checkerVerdict` 以 `pkg = null` 把 `import case.dep` 当作外部未装载模块零诊断放行，而 `load(asts)` 又把两文件同装进 `jrt` 跑出预期 UAF，造成 `E24` 误报“内存健全性缺陷 #1”。因 `fuzz.ts` 属测试基础设施且不在本单范围，未修改 `fuzz.ts`，改为将 `E0207-N61` / `E0207-N66` 对齐既有 `E0207-N30` 的 `[dependencies] dep = { path = "dep" }` 布局，并将同包 `case.dep` 跨模块检验锁入 `flow_summary_tests` `T52`；建议后续另单补齐 `fuzz.ts` 对多 `.jn` 同包目录种子的过滤或内存包装载。
