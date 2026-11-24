@@ -14,7 +14,7 @@
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
@@ -81,6 +81,8 @@
 | P53 | T-20261123-s2-3-1b-arena-brand-rules | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L107/L115/L128 与工作区隔离规则 / 交接单引用了仅在 develop 上的 P-34 | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
 | P54 | T-20261123-s2-3-1b-arena-brand-rules | 按 Q1–Q3 裁定更新 S2.3-1b 第 0 步设计卡（品牌表示按任意具名类型通用化），实测追加核对两项均确认存在宿：本轮已按 2026-11-23 用户裁 | 低 | 已处理 | [issues/T-20261123-s2-3-1b-arena-brand-rules.md](issues/T-20261123-s2-3-1b-arena-brand-rules.md) | — |
 | P55 | T-20261123-d236-temp-arg-view-origin | 完成 D236 第 0 步根因定位、设计卡、全仓 impact_scan（4430 文件零变化）与正交扫描；发现不同根因：第 0 步已定位 D236 的唯一根因 | 中 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P56 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】按提示词“批量跑探针用 Bash(node *)、不要写文件”：我想用 node --i | 中 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P57 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】第 0 步核对要求评审 impact-predict 是否合理，但实施方的原型修复代码只 | 中 | 待处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -361,6 +363,12 @@
 - **做了什么**：已按您 Q1 拍板（选 A）把决策回填到任务日志和 D247 台账：本单聚焦 D236 同根因范围，把两处重复的签名契约实现合并成同一份规则，在临时副本上已验证 15 个复测探针与 33 个同类漏报场景全部修好且全仓 4430 个文件零误拒；不同根因的 D247 保持台账登记、另开独立修复单排期。第 0 步设计卡与影响预测清单已提交，现转交验收线做第 0 步独立核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m18s · 测试耗时 0s · Token 434.9k（in 432.0k / out 2.8k / think 1.0k / cache 1.27M） · 2 轮
 - **相关产出**：提交 `20d941d6` · [docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-24 11:54:20 +09:00）
+
+- **做了什么**：实施方把临时值经 dyn 方法或泛型约束返回视图时来源丢失的根因找准了：签名契约那段代码没有把 trait 的 Self 换成实际接收者类型，而且同样的逻辑在两个文件里各写了一份、写法都有错。方案是合并成一处统一修，不按 dyn 或泛型分别打补丁。我复跑了 15 个复测探针，起点结果和实施方记录完全一致，所以放行进入编码。另外要求编码时补几处防线：遇到类型不明确的实参要按保守处理，不能放过；把 Self 换成实际类型时不能误改签名里写的 dyn Tr；撤回变异要覆盖每个独立判定分支；有一个对照组多出一条 E0207，要写明规范依据。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m56s · 测试耗时 0s · Token 2.82M（in 60 / out 26.1k / think 14.3k / cache 2.66M） · $2.12 · 36 轮
+- **相关产出**：提交 `bc78b3ca` · [docs/handoff/T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -445,11 +453,13 @@
 
 #### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 24m27s（Agent 24m27s + 测试 0s）
-- **累计 Token 与费用**：agy 988.9k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 29m23s（Agent 29m23s + 测试 0s）
+- **累计 Token 与费用**：agy 988.9k · claude 2.82M ($2.12)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】按提示词“批量跑探针用 Bash(node *)、不要写文件”：我想用 node --input-type=module -e 内联脚本在系统临时目录跑 3 个补充探针（R1_dyn_named_inner、R7_fnval_req_temp 等）来复核实施方的正交扫描，被权限拒绝；只读阶段又不能写脚本文件，所以只复跑了仓库里现成的 run_probes.mjs，正交扫描其余格子和“全仓 impact_scan 零变化”只能按实施方自报数字核对，没有独立实测。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】第 0 步核对要求评审 impact-predict 是否合理，但实施方的原型修复代码只存在于他们自己的导出副本里，没有提交到分支，验收线看不到原型 diff，只能对照设计卡文字和现有代码推断改动点。
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
