@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：533e71cb
-- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h4m（Agent 1h43m + 测试 21m10s）；消耗：agy 1.61M · claude 18.00M ($8.71)
+- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：de1ee695
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h13m（Agent 1h43m + 测试 29m22s）；消耗：agy 1.61M · claude 18.00M ($8.71)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-11-24 13:17:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 496cb7d9 |
 | 2026-11-24 13:22:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-d236-temp-arg-view-origin |
 | 2026-11-24 13:31:14 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS） |
+| 2026-11-24 13:39:29 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261123-d236-temp-arg-view-origin |
 
 ## 主控实测
 
@@ -32,6 +33,7 @@
 - patch_census：| 合计 | 51 | 22 | 6 | 270 | 105 | 35 | 9 |
 - impact_scan：可比 4430 个，预测外 0 处
 - fuzz：种子 20280015，健全性缺陷 0/0
+- merge_gate：预演合并 regress --full --with-cli 40/40
 
 ## 预期外情况
 
