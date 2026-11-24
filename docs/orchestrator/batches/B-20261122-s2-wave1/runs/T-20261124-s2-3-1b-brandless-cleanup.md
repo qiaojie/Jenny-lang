@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：b1d6175c
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h44m（Agent 1h28m + 测试 16m2s）；消耗：agy 1.71M · claude 13.89M ($7.28)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：83ed4143
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h50m（Agent 1h28m + 测试 21m33s）；消耗：agy 1.71M · claude 13.89M ($7.28)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-11-24 20:01:16 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-24 20:12:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 78b7294f |
 | 2026-11-24 20:17:17 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1b-brandless-cleanup |
+| 2026-11-24 20:22:50 +09:00 | ACCEPTING | BLOCKED_HUMAN | 健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md |
 
 ## 主控实测
 
@@ -27,7 +28,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 22 | 6 | 270 | 104（-1） | 35 | 9 |
 - impact_scan：可比 4474 个，预测外 0 处
-- fuzz：种子 20280016，健全性缺陷 0/0
+- fuzz：种子 20280017，健全性缺陷 0/2
 
 ## 预期外情况
 

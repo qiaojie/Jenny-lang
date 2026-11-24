@@ -15,7 +15,7 @@
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
@@ -106,6 +106,7 @@
 | P78 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·claude-acceptance·独立复核】Bash 权限 / 一条带“; echo $?”的检查命令被拒 / 之后只用 node 开头的单条命令 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P79 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·claude-acceptance·独立复核】jenny run CLI / 加 --all 时只驱动自由函数、不跑 .jni 的 jenny_te | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P80 | T-20261124-s2-3-1b-brandless-cleanup | 验收线退回：next/04 §0.1：第四、五、六、七、八、十、十一轮里提到品牌的条目（至少第 17、19、25、26、30、32、34、43、46 条；第 2 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P81 | T-20261124-s2-3-1b-brandless-cleanup | 主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）：已自动返工 1 轮，新种子 20280017 的差分模糊仍发现健全性缺陷：内存 0 / 类型 2。第 2  | 高 | 待处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -120,6 +121,7 @@
 | Q03 | T-20261123-s2-3-1b-arena-brand-rules | 规范裁定：按 Q1–Q3 裁定更新 S2.3-1b 第 0 步设计卡（品牌表示按任意具名类型通用化），实测追加核对两项均确认存在宿 | 待拍板 | — | [decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md](decisions/T-20261123-s2-3-1b-arena-brand-rules_Q2.md) |
 | Q04 | T-20261123-d236-temp-arg-view-origin | 范围变更：完成 D236 第 0 步根因定位、设计卡、全仓 impact_scan（4430 文件零变化）与正交扫描；发现不同根因 | 已拍板 | 选 A：继续 | [decisions/T-20261123-d236-temp-arg-view-origin_Q1.md](decisions/T-20261123-d236-temp-arg-view-origin_Q1.md) |
 | Q05 | T-20261123-d236-temp-arg-view-origin | 健全性红线：D236 修复独立验收：修法根本、门禁全绿，留出探针与对照组都符合期望；但查出一处基线就有、根因不同的健全性缺陷 D24 | 已拍板 | 选 A：好的 | [decisions/T-20261123-d236-temp-arg-view-origin_Q2.md](decisions/T-20261123-d236-temp-arg-view-origin_Q2.md) |
+| Q06 | T-20261124-s2-3-1b-brandless-cleanup | 健全性红线：主控 fuzz 实测出现健全性缺陷（复核轮仍未清零） | 待拍板 | — | [decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md](decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -587,8 +589,8 @@
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h44m（Agent 1h28m + 测试 16m2s）
+- **结论**：当前等待你拍板（健全性红线：主控 fuzz 实测出现健全性缺陷（复核轮仍未清零））。
+- **总耗时拆解**：总 1h50m（Agent 1h28m + 测试 21m33s）
 - **累计 Token 与费用**：agy 1.71M · claude 13.89M ($7.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
 - **需你留意的事（共 14 项）**：
