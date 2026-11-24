@@ -1,0 +1,8 @@
+```jenny_decl
+module case.ext
+pub struct Holder { pub s: str }
+pub trait Tr { fn name(self) -> str }
+impl Tr for Holder { pub fn name(self) -> str }
+pub fn ext_dyn(t: dyn Tr) -> str
+pub fn ext_gen<T: Tr>(t: T) -> str
+```

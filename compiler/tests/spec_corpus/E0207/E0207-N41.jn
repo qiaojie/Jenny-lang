@@ -1,0 +1,13 @@
+// case: E0207-N41
+// spec: core/03 §3.1 第 2 条、§3.4、§3.6、§3.7（D236 temp_nonview_struct）：不含视图的临时结构体擦除为 dyn，Origin(dyn(x)) = {Temp_stmt}，须报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct Own { n: i64 }
+trait Tr { fn name(self) -> str }
+impl Tr for Own { fn name(self) -> str { return "k" } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn bad() -> i64 {
+  val v: str = via_dyn(Own { n: 1 })
+  return v.len()
+}

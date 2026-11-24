@@ -1,0 +1,16 @@
+// case: E0202-N79
+// spec: core/03 §3.3a、§3.6、§3.7（D236 正交 R2_gen_dest_mut_put）：泛型约束调用经 mut 形参带出视图，修改源须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr { fn put(self, mut dst: Holder) -> void }
+impl Tr for Holder { fn put(self, mut dst: Holder) -> void { dst.s = self.s } }
+fn via_gen_put<T: Tr>(t: T, mut dst: Holder) -> void { t.put(mut dst) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  var dst: Holder = Holder { s: "a" }
+  via_gen_put(Holder { s: buf.as_str() }, mut dst)
+  buf = String.from_str("x")
+  return dst.s.len()
+}

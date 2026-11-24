@@ -1,0 +1,13 @@
+// case: E0207-N66
+// spec: core/03 §3.6、§3.7（D236 跨模块同构对）：跨模块调用 dep.via_gen 传临时值，与单文件 E0207-N42 结论一致
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+module case
+import case.dep
+fn bad_gen() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = dep.via_gen(dep.Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

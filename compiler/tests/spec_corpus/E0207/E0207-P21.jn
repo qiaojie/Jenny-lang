@@ -1,0 +1,18 @@
+// case: E0207-P21
+// spec: core/03 §3.6、§3.7（D236 核对补充 N5）：函数值 fn(mut dyn Tr) -> str 走 FlowContract，传入外层可变具名局部合法执行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助函数 via_mdyn 含 mut dyn 形参，驱动无法合成实参；ok() 实跑见 flow_summary_tests T51
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_mdyn(t: mut dyn Tr) -> str { return t.name() }
+pub fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  var h: Holder = Holder { s: buf.as_str() }
+  val g: fn(mut dyn Tr) -> str = via_mdyn
+  val v: str = g(mut h)
+  assert(v.len() == 5)
+  return v.len()
+}

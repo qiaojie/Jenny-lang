@@ -1,0 +1,16 @@
+// case: E0207-P23
+// spec: core/03 §3.6、§3.7（D236 跨模块近邻正例）：跨模块 dep.via_dyn / dep.via_gen 传入具名局部且不改源，合法通过并正确执行
+// expect: -
+// mode: run
+// milestone: M5
+module case
+import case.dep
+pub fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  val h: dep.Holder = dep.Holder { s: buf.as_str() }
+  val v1: str = dep.via_dyn(h)
+  val v2: str = dep.via_gen(h)
+  val total: i64 = v1.len() + v2.len()
+  assert(total == 10)
+  return total
+}

@@ -1,0 +1,22 @@
+// case: E0207-N59
+// spec: core/03 §3.6、§3.7（D236 核对补充 N2）：trait 成员带 o: dyn Tr 形参，经 T: Tr 约束接收者调用时 Self 代换不破坏 dyn Tr，传临时实参须报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr {
+  fn name(self) -> str
+  fn pick_dyn(self, o: dyn Tr) -> str
+}
+impl Tr for Holder {
+  fn name(self) -> str { return self.s }
+  fn pick_dyn(self, o: dyn Tr) -> str { return o.name() }
+}
+fn via_gen_pick<T: Tr>(a: T, b: dyn Tr) -> str { return a.pick_dyn(b) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val a: Holder = Holder { s: "a" }
+  val v: str = via_gen_pick(a, Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

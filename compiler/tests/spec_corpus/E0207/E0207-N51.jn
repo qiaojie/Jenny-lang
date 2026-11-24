@@ -1,0 +1,16 @@
+// case: E0207-N51
+// spec: core/03 §3.6、§3.7（D236 正交 R2_gen2_self_second_param）：trait 成员带第二 Self 形参 other: Self，经泛型约束调用须代换 Self 为 T 并报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr2 { fn pick(self, other: Self) -> str }
+impl Tr2 for Holder { fn pick(self, other: Holder) -> str { return other.s } }
+fn via_gen2<T: Tr2>(a: T, b: T) -> str { return a.pick(b) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val a: Holder = Holder { s: "a" }
+  val v: str = via_gen2(a, Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

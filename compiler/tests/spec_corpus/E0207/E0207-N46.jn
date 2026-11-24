@@ -1,0 +1,17 @@
+// case: E0207-N46
+// spec: core/03 §3.3、§3.4、§3.6、§3.7（D236 正交 R1_dyn_dest_return）：return 去向返回 via_dyn(temp)，须报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+struct Holder { s: str }
+enum E { A(str) }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+impl Tr for E { fn name(self) -> str { return match self { E.A(s) -> s } } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn mk(s: str) -> Holder { return Holder { s: s } }
+
+fn bad(buf: String) -> str {
+  return via_dyn(Holder { s: buf.as_str() })
+}

@@ -1,0 +1,13 @@
+// case: E0207-N49
+// spec: core/03 §3.4、§3.6、§3.7（D236 正交 R2_gen_nonview_temp）：不含视图的临时拥有值传给泛型约束函数 via_gen，Place(t) 映射为 Temp_stmt 报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct OwnedBuf { buf: String }
+trait Tr { fn name(self) -> str }
+impl Tr for OwnedBuf { fn name(self) -> str { return self.buf.as_str() } }
+fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+fn bad() -> i64 {
+  val v: str = via_gen(OwnedBuf { buf: String.from_str("hi") })
+  return v.len()
+}

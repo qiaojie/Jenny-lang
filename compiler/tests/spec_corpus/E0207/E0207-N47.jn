@@ -1,0 +1,16 @@
+// case: E0207-N47
+// spec: core/03 §3.3a、§3.4、§3.6、§3.7（D236 正交 R1_dyn_dest_mut）：经 dyn 方法写入 mut 去向，临时实参须报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr { fn put(self, mut dst: Holder) -> void }
+impl Tr for Holder { fn put(self, mut dst: Holder) -> void { dst.s = self.s } }
+fn via_dyn_put(t: dyn Tr, mut dst: Holder) -> void { t.put(mut dst) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  var dst: Holder = Holder { s: "a" }
+  via_dyn_put(Holder { s: buf.as_str() }, mut dst)
+  buf = String.from_str("x")
+  return dst.s.len()
+}

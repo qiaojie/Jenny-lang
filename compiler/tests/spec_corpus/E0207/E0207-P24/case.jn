@@ -1,0 +1,15 @@
+// case: E0207-P24
+// spec: core/03 §3.6、§3.7（D236 纯 .jni 近邻正例）：纯 .jni 外部函数传入具名局部且不改源，合法通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 纯 .jni 外部蓝图无实现体
+module case
+import case.ext
+pub fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  val h: ext.Holder = ext.Holder { s: buf.as_str() }
+  val v1: str = ext.ext_dyn(h)
+  val v2: str = ext.ext_gen(h)
+  return v1.len() + v2.len()
+}

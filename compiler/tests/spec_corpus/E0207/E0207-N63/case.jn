@@ -1,0 +1,11 @@
+// case: E0207-N63
+// spec: core/03 §2、§3.6、§3.7（D236 正交 R10_jni_req_temp）：纯 .jni 外部函数收复合结构 Req 回退 FlowContract，In 与 Place 并存，临时实参报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+module case
+import case.ext
+fn bad() -> i64 {
+  val v: str = ext.ext_req(ext.Req { s: "a", buf: String.from_str("hello") })
+  return v.len()
+}

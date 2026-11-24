@@ -1,0 +1,18 @@
+// case: E0207-N57
+// spec: core/03 §3.6、§3.7（D236 正交 R5_default_dyn_temp）：经 dyn 调用未覆盖 trait 默认方法走 FlowContract，须报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr {
+  fn name(self) -> str
+  fn alias(self) -> str { return self.name() }
+}
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_alias(t: dyn Tr) -> str { return t.alias() }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val v: str = via_alias(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

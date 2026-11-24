@@ -1,0 +1,13 @@
+// case: E0202-N85
+// spec: core/03 §3.2、§3.6（D236 对照组 no_dyn）：具体类型形参 via_val(Holder { ... }) 后改源，锁定报 E0202 不变
+// expect: E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+fn via_val(t: Holder) -> str { return t.s }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = via_val(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

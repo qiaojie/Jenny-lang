@@ -1,0 +1,21 @@
+// case: E0202-N84
+// spec: core/03 §3.2、§3.6（D236 对照组 named_local）：具名局部传入 via_dyn 后改写源，锁定报 E0202 不变
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Holder { s: str }
+enum E { A(str) }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+impl Tr for E { fn name(self) -> str { return match self { E.A(s) -> s } } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn mk(s: str) -> Holder { return Holder { s: s } }
+
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val h: Holder = Holder { s: buf.as_str() }
+  val v: str = via_dyn(h)
+  buf = String.from_str("x")
+  return v.len()
+}

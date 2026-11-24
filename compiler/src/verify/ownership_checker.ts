@@ -52,6 +52,7 @@ import {
   elemType,
   isRefSentinel,
   fieldType,
+  flowContractEdges,
   hasCustomDrop,
   hasUnknown,
   isView,
@@ -2760,10 +2761,24 @@ class Checker {
       if (t === "in") {
         // 实参的擦除边在实参叶子的 `ToDyn` 上（P-25 DO-1）；按值数组形参（[N]VT）取实参的元素来源（复验 Q2）
         const p = sig !== null ? sig.params[i] : undefined;
-        if (p !== undefined && p.ty !== null && (this.toDyn(a) !== null || this.isViewTy(this.tyOf(a)))) {
+        const pTy =
+          p !== undefined && p.ty !== null && hit !== null && hit.substEnv.size > 0 ? subst(p.ty, hit.substEnv) : (p?.ty ?? null);
+        const aTy = this.tyOf(a);
+        if (pTy !== null && (this.toDyn(a) !== null || this.isViewTy(aTy))) {
           const out = new Set<string>();
           this.originOf(a, out);
           return [...out];
+        }
+        // core/03 §3.7（核对补充 N1 失败关闭）：仅当实参类型完全已知（不含 unknown）且非视图、无 ToDyn、非栈 dyn 形参时，
+        // 实例化后 In(p) 映射为空；类型含 unknown 时保留 originSet(a, true) 兜底，防止 gc/arena/shared 实参来源静默丢失
+        if (
+          aTy !== null &&
+          !hasUnknown(this.model, aTy, this.curTypeParams) &&
+          !this.isViewTy(aTy) &&
+          this.toDyn(a) === null &&
+          !this.isDynTy(pTy)
+        ) {
+          return [];
         }
         return [...this.originSet(a, true).org];
       }
@@ -2805,21 +2820,16 @@ class Checker {
       for (const [dname, toks] of impl.dests) for (const t of toks) applyTok(t, dname);
       return { result, dests, sig, selfInSig, viaContract };
     }
-    // FlowContract：只由签名决定的合法边（前向引用 / 函数值被调回退此处）
-    const tp = new Set(sig.typeParams);
-    const mutViewDests = sig.params.filter((p) => p.mode === "mut" && isView(this.model, p.ty, this.viewParams));
-    apply("static", -1, "ret");
-    sig.params.forEach((p, i) => {
-      if (isView(this.model, p.ty, this.viewParams)) {
-        apply("in", i, "ret");
-        for (const d of mutViewDests) apply("in", i, d.name);
-      } else if (placeCanEscape(this.model, p, tp)) {
-        apply("place", i, "ret");
-      }
-    });
-    if (closureTy !== null) {
-      apply("env", -1, "ret");
-      for (const d of mutViewDests) apply("env", -1, d.name);
+    // FlowContract：只由签名决定的合法边（前向引用 / 函数值 / dyn / 泛型约束统一经 flowContractEdges，core/03 §3.6）
+    const recvTy = recv !== null ? this.tyOf(recv) : null;
+    for (const edge of flowContractEdges(this.model, sig, {
+      substEnv: hit?.substEnv,
+      recvTy,
+      callerTypeParams: this.curTypeParams,
+      callerViewParams: this.viewParams,
+      hasEnv: closureTy !== null,
+    })) {
+      apply(edge.kind, edge.paramIndex, edge.dest);
     }
     // 契约路径产出的令牌记入追踪集（K1 §5.4：诊断注明“此处使用签名契约”）
     for (const t of result) viaContract.add(t);

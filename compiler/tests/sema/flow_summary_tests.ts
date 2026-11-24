@@ -6,7 +6,7 @@
 
 import { coreOf } from "../../src/core/lower.ts";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
@@ -18,6 +18,7 @@ import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
 import { collectDecls, dependencyInputs, drive, load, parseSource } from "../../src/backend/js/run.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
+import { checkDeclRules } from "../../src/verify/decl_check.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 import {
@@ -1195,6 +1196,118 @@ fn ok(mut buf: String) -> i64 {
     assert.equal(okRes.errors, 0, `wrap_static 命中 Box<i64>.mk 返回 static 视图，修改 buf 应零诊断，实得错误 ${okRes.errors}`);
   });
 });
+
+// ---------- T-20261123-d236-temp-arg-view-origin：FlowContract 单一实现与 D236 锁死测试 ----------
+
+test("T48 D236（刀 10 锁死）：contractEdges 与 FlowImpl 统一口径——via_gen 与复合结构 Req 的 implWithinContract 零越界，Trait 签名含 in:self 与 place:self", () => {
+  const src = `
+pub struct Req { pub s: str, pub buf: String }
+pub trait Tr { fn name(self) -> str }
+impl Tr for Req { pub fn name(self) -> str { return self.buf.as_str() } }
+pub fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+pub fn from_req(r: Req) -> str { return r.buf.as_str() }
+`;
+  const lx = lex(src, "d236_t48.jn");
+  const pr = parseTokens(lx.tokens, "d236_t48.jn");
+  assert.ok(pr.file !== null);
+  const core = coreOf(pr.file);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  const rep = checkOwnership(model);
+
+  const genImpl = rep.flowImpls.get("via_gen");
+  assert.ok(genImpl !== undefined, "via_gen 须产出 FlowImpl");
+  assert.ok(genImpl.ret.has("in:t") && genImpl.ret.has("place:t"), `FlowImpl(via_gen) 须同时含 in:t 与 place:t，实得 [${[...genImpl.ret].join(", ")}]`);
+
+  const reqImpl = rep.flowImpls.get("from_req");
+  assert.ok(reqImpl !== undefined && reqImpl.ret.has("place:r"));
+
+  const { violations } = buildSummaries(model, rep.flowImpls);
+  assert.deepEqual(violations, [], `via_gen 与 from_req 的 FlowImpl 均不得超出 FlowContract：${violations.join("; ")}`);
+
+  const trSig = model.sigs.get("Tr.name");
+  assert.ok(trSig !== undefined);
+  const trEdges = contractEdges(model, trSig);
+  assert.ok(trEdges.has("in:self") && trEdges.has("place:self"), `Tr.name 的 contractEdges 须含 in:self 与 place:self，实得 [${[...trEdges].join(", ")}]`);
+});
+
+test("T51 D236（正例 jrt 实跑锁死）：E0207-P16 / P17 / P20 / P21 / P22 的 ok() 均在 jrt 中无违例跑通", () => {
+  const cases = [
+    "tests/spec_corpus/E0207/E0207-P16.jn",
+    "tests/spec_corpus/E0207/E0207-P17.jn",
+    "tests/spec_corpus/E0207/E0207-P20.jn",
+    "tests/spec_corpus/E0207/E0207-P21.jn",
+    "tests/spec_corpus/E0207/E0207-P22.jn",
+  ];
+  const root = resolve(import.meta.dirname, "../..");
+  for (const rel of cases) {
+    const abs = join(root, rel);
+    const r = checkFile(abs, false);
+    assert.equal(r.errors, 0, `${rel} 应零错误，实得 ${r.errors}`);
+    const parsed = parseSource(readFileSync(abs, "utf8"), abs);
+    const ld = load(parsed.inputs, 50_000);
+    const decls = collectDecls(parsed.inputs.map((x) => x.ast));
+    const okDecl = decls.fns.get("ok");
+    assert.ok(okDecl !== undefined, `${rel} 须含 ok()`);
+    const out = drive(ld, okDecl, decls, 0);
+    assert.equal(out.kind, "pass", `${rel} ok() 在 jrt 应 pass，实得 ${out.kind}: ${out.detail}`);
+  }
+});
+
+test("T49 D236（核对补充 N6a）：direct_method_dyn_local 精确报 2 条 E0207 + 1 条 E0202（d 的 Temp_stmt 经 In(self) 级联流入 v）", () => {
+  const ds = diags(`
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val d: dyn Tr = Holder { s: buf.as_str() }
+  val v: str = d.name()
+  buf = String.from_str("x")
+  return v.len()
+}
+`);
+  const e207 = ds.filter((d) => d.code === "E0207_LOCAL_VIEW_RETURN_ESCAPE");
+  const e202 = ds.filter((d) => d.code === "E0202_VIEW_INVALIDATION");
+  assert.equal(e207.length, 2, `期望恰 2 条 E0207（绑定 d 处 1 条 + v = d.name() 经 In(self) 级联 1 条），实得 ${e207.length}：${JSON.stringify(ds)}`);
+  assert.equal(e202.length, 1, `期望恰 1 条 E0202，实得 ${e202.length}`);
+  assert.ok(e207[1]!.message.includes("此处使用签名契约"), `第 2 条 E0207 应注明“此处使用签名契约”，实得：${e207[1]!.message}`);
+});
+
+test("T50 D236（核对补充 N5）：函数值 fn(mut dyn Tr) -> str 走 FlowContract——外层局部合法，内层局部报 E0203+E0202", () => {
+  clean(`
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_mdyn(t: mut dyn Tr) -> str { return t.name() }
+fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  var h: Holder = Holder { s: buf.as_str() }
+  val g: fn(mut dyn Tr) -> str = via_mdyn
+  val v: str = g(mut h)
+  return v.len()
+}
+`);
+  expect(`
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_mdyn(t: mut dyn Tr) -> str { return t.name() }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  var v: str = ""
+  if true {
+    var h: Holder = Holder { s: buf.as_str() }
+    val g: fn(mut dyn Tr) -> str = via_mdyn
+    v = g(mut h)
+  }
+  buf = String.from_str("x")
+  return v.len()
+}
+`, ["E0203_VIEW_STRUCT_ESCAPE", "E0202_VIEW_INVALIDATION"]);
+});
+
 
 
 

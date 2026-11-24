@@ -1,0 +1,23 @@
+// case: E0207-P22
+// spec: core/03 §3.6、§3.7（D236 近邻正例）：函数值、闭包与拥有值非视图返回调用传入具名局部合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助函数 via_dyn_len 含 dyn 形参，驱动无法合成实参；ok() 实跑见 flow_summary_tests T51
+struct Holder { s: str }
+struct Req { s: str, buf: String }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_req(r: Req) -> str { return r.buf.as_str() }
+fn via_dyn_len(t: dyn Tr) -> i64 { return t.name().len() }
+pub fn ok() -> i64 {
+  val r: Req = Req { s: "a", buf: String.from_str("hello") }
+  val g1: fn(Req) -> str = via_req
+  val v1: str = g1(r)
+  val g2 = fn(x: Req) -> str { return x.s }
+  val v2: str = g2(r)
+  val n: i64 = via_dyn_len(Holder { s: "temp_nonview_ret" })
+  val total: i64 = v1.len() + v2.len() + n
+  assert(total == 22)
+  return total
+}

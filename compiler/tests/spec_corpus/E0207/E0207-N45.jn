@@ -1,0 +1,21 @@
+// case: E0207-N45
+// spec: core/03 §3.4、§3.6、§3.7（D236 正交 R1_dyn_dest_assign）：已有绑定赋值去向吸收 via_dyn(temp)，须报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+
+struct Holder { s: str }
+enum E { A(str) }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+impl Tr for E { fn name(self) -> str { return match self { E.A(s) -> s } } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn mk(s: str) -> Holder { return Holder { s: s } }
+
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  var v: str = ""
+  v = via_dyn(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

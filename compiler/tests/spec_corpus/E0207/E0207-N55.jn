@@ -1,0 +1,11 @@
+// case: E0207-N55
+// spec: core/03 §2、§3.6、§3.7（D236 正交 R3_fwd_req_temp）：前向引用具名函数收复合结构 Req 回退 FlowContract，临时实参报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct Req { s: str, buf: String }
+fn bad() -> i64 {
+  val v: str = fwd_req(Req { s: "a", buf: String.from_str("hi") })
+  return v.len()
+}
+fn fwd_req(r: Req) -> str { return r.buf.as_str() }

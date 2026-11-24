@@ -1,0 +1,12 @@
+// case: E0207-N50
+// spec: core/03 §3.3、§3.4、§3.6、§3.7（D236 正交 R2_gen_dest_return）：return 去向返回 via_gen(temp)，Place(t) 映射为 Temp_stmt 报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+fn bad(buf: String) -> str {
+  return via_gen(Holder { s: buf.as_str() })
+}

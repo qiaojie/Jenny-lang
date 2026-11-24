@@ -443,6 +443,69 @@ export function placeCanEscape(
   return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
 }
 
+export interface FlowContractEdge {
+  readonly kind: "in" | "place" | "env" | "static";
+  readonly paramIndex: number;
+  readonly dest: string;
+}
+
+/**
+ * FlowContract(sig) 唯一定义处（core/03 §3.6，D236 根本修复）：`ownership_checker` 与 `flow_summary` 共用。
+ * - `Self`（未代换时）与 `sig.typeParams` 并入类型形参集；调用点传入 `substEnv` / `recvTy` 时先完成 `Self` 代换；
+ * - `In(p)` 与 `Place(p)` 两条独立判定（非 `else if`），覆盖泛型 `T` 与复合视图+拥有结构；
+ * - 栈 `dyn`/`mut dyn` 接收者经视图边解引用（core/03 §2 路径规则第 2 条），底层位置已由 `Origin(dyn(x))` 经 `In(self)` 承载，不叠加 `Place(recv)`。
+ */
+export function flowContractEdges(
+  model: BcModule,
+  sig: FnSig,
+  opts?: {
+    readonly substEnv?: ReadonlyMap<string, CoreType>;
+    readonly recvTy?: CoreType | null;
+    readonly callerTypeParams?: ReadonlySet<string>;
+    readonly callerViewParams?: ReadonlySet<string>;
+    readonly hasEnv?: boolean;
+  },
+): FlowContractEdge[] {
+  const sub = opts?.substEnv;
+  const effTy = (p: FnSig["params"][number]): CoreType | null => {
+    if (p.isSelf && opts?.recvTy !== undefined && opts.recvTy !== null) return opts.recvTy;
+    if (p.ty === null) return null;
+    return sub !== undefined && sub.size > 0 ? subst(p.ty, sub) : p.ty;
+  };
+  const allTp = new Set<string>(["Self", ...sig.typeParams]);
+  if (opts?.callerTypeParams !== undefined) for (const t of opts.callerTypeParams) allTp.add(t);
+  const viewTp = new Set<string>(["Self", ...sig.typeParams]);
+  if (opts?.callerViewParams !== undefined) for (const t of opts.callerViewParams) viewTp.add(t);
+  const effRet = sig.ret !== null && sub !== undefined && sub.size > 0 ? subst(sig.ret, sub) : sig.ret;
+  const retMayBeView = effRet !== null && isView(model, effRet, viewTp);
+  const mutViewDests: string[] = [];
+  for (const p of sig.params) {
+    const ty = effTy(p);
+    const pk = ty !== null ? peelNullable(ty) : null;
+    const isMut = p.mode === "mut" || (pk !== null && pk.kind === "name" && pk.name === "mutdyn");
+    if (isMut && isView(model, ty, viewTp)) mutViewDests.push(p.name);
+  }
+  const edges: FlowContractEdge[] = [];
+  if (retMayBeView) edges.push({ kind: "static", paramIndex: -1, dest: "ret" });
+  sig.params.forEach((p, i) => {
+    const ty = effTy(p);
+    if (isView(model, ty, viewTp)) {
+      if (retMayBeView) edges.push({ kind: "in", paramIndex: i, dest: "ret" });
+      for (const d of mutViewDests) edges.push({ kind: "in", paramIndex: i, dest: d });
+    }
+    const isStackDynSelf =
+      p.isSelf && ty !== null && ty.kind === "name" && (ty.name === "dyn" || ty.name === "mutdyn");
+    if (retMayBeView && !isStackDynSelf && placeCanEscape(model, { mode: p.mode, ty }, allTp)) {
+      edges.push({ kind: "place", paramIndex: i, dest: "ret" });
+    }
+  });
+  if (opts?.hasEnv === true) {
+    if (retMayBeView) edges.push({ kind: "env", paramIndex: -1, dest: "ret" });
+    for (const d of mutViewDests) edges.push({ kind: "env", paramIndex: -1, dest: d });
+  }
+  return edges;
+}
+
 // ---------------------------------------------------------------------------
 // 表达式类型推导
 // ---------------------------------------------------------------------------
@@ -896,7 +959,14 @@ export function builtinSig(
       if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
     const dynSig = dynMethodSig(model, rt, c.name);
-    if (dynSig !== null) return { sig: dynSig, builtin: null, substEnv: new Map() };
+    if (dynSig !== null) {
+      const envMap = new Map<string, CoreType>([["Self", rt]]);
+      const base = autoDeref(rt);
+      const traitArgs = base.kind === "name" && base.args[0]?.kind === "name" ? base.args[0].args : [];
+      const n = Math.min(traitArgs.length, dynSig.typeParams.length);
+      for (let i = 0; i < n; i++) envMap.set(dynSig.typeParams[i]!, traitArgs[i]!);
+      return { sig: dynSig, builtin: null, substEnv: envMap };
+    }
     const key = receiverKey(rt);
     {
       const hit = selectMethodSig(model, rt, c.name);
@@ -914,7 +984,7 @@ export function builtinSig(
         for (const b of tpBounds) {
           const bSig = model.sigs.get(`${b}.${c.name}`);
           if (bSig !== undefined) {
-            return { sig: bSig, builtin: null, substEnv: new Map([[b, autoDeref(rt)]]) };
+            return { sig: bSig, builtin: null, substEnv: new Map([["Self", autoDeref(rt)]]) };
           }
         }
       }
@@ -937,7 +1007,7 @@ export function builtinSig(
       const as = assocFnCandidate(model, owner, member, e.implId);
       if (as !== null) return { sig: as.sig, builtin: null, substEnv: new Map() };
       const bs = boundMethodSig(model, env, owner, member);
-      if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map() };
+      if (bs !== null) return { sig: bs, builtin: null, substEnv: new Map([["Self", name(owner)]]) };
     }
     const last = c.path[c.path.length - 1];
     if (last !== undefined) {

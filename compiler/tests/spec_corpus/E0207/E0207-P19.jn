@@ -1,0 +1,15 @@
+// case: E0207-P19
+// spec: core/03 §3.6（D236 刀 9 锁死）：返回值不含视图的前向引用函数（FlowContract）不产出 -> ret 视图边，将结果放入含视图结构后修改原宿主合法
+// expect: -
+// mode: run
+// milestone: M5
+struct Holder { s: str, n: i64 }
+pub fn ok() -> i64 {
+  var buf: String = String.from_str("hello")
+  val h: Holder = Holder { s: "lit", n: measure(buf.as_str()) }
+  buf = String.from_str("x")
+  val total: i64 = h.s.len() + h.n
+  assert(total == 8)
+  return total
+}
+fn measure(s: str) -> i64 { return s.len() }

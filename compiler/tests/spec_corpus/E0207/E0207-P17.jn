@@ -1,0 +1,23 @@
+// case: E0207-P17
+// spec: core/03 §2 路径规则第 2 条、§3.1（D236 刀 6 锁死）：栈 dyn 接收者经视图边解引用不叠加 Place(recv)，外层宿主 + 内层 d: dyn Tr 合法；字符串字面量擦除为 dyn 取 Static 合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助函数 via_dyn 含 dyn 形参，驱动无法合成实参；ok() 实跑见 flow_summary_tests T51
+struct Own { n: i64 }
+trait Tr { fn name(self) -> str }
+impl Tr for Own { fn name(self) -> str { return "own" } }
+impl Tr for str { fn name(self) -> str { return self } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+pub fn ok() -> i64 {
+  val o: Own = Own { n: 1 }
+  var v1: str = ""
+  if true {
+    val d: dyn Tr = o
+    v1 = d.name()
+  }
+  val v2: str = via_dyn("hello")
+  val total: i64 = v1.len() + v2.len()
+  assert(total == 8)
+  return total
+}

@@ -1,0 +1,27 @@
+// case: E0207-P16
+// spec: core/03 §3.1、§3.6、§3.7（D236 近邻正例）：具名局部且不改源，经 via_dyn / via_gen / via_hdyn / 直接 d.name() 均合法通过并正确执行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助函数 via_dyn / via_gen / via_hdyn 含 dyn / 泛型形参，驱动无法合成实参；ok() 实跑见 flow_summary_tests T51
+struct Holder { s: str }
+struct OwnedBuf { buf: String }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+impl Tr for OwnedBuf { fn name(self) -> str { return self.buf.as_str() } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+fn via_hdyn(t: heap dyn Tr) -> str { return t.name() }
+pub fn ok() -> i64 {
+  val buf: String = String.from_str("hello")
+  val h: Holder = Holder { s: buf.as_str() }
+  val v1: str = via_dyn(h)
+  val v2: str = via_gen(h)
+  val d: dyn Tr = h
+  val v3: str = d.name()
+  val hb: heap dyn Tr = new heap OwnedBuf { buf: String.from_str("world!") }
+  val v4: str = via_hdyn(hb)
+  val total: i64 = v1.len() + v2.len() + v3.len() + v4.len()
+  assert(total == 21)
+  return total
+}

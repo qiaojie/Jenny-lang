@@ -1,0 +1,15 @@
+// case: E0207-N52
+// spec: core/03 §3.6、§3.7（D236 正交 R2_gen2_bound_assoc）：经泛型约束调用关联函数 T.from_other(x)（x: Self），须代换 Self 为 T 并报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr2 { fn from_other(x: Self) -> str }
+impl Tr2 for Holder { fn from_other(x: Holder) -> str { return x.s } }
+fn via_assoc<T: Tr2>(x: T) -> str { return T.from_other(x) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val v: str = via_assoc(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

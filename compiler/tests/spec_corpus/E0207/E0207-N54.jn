@@ -1,0 +1,11 @@
+// case: E0207-N54
+// spec: core/03 §2、§3.6、§3.7（D236 正交 R8_closure_req_temp）：复合结构 Req 经闭包调用走 FlowContract，临时实参报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct Req { s: str, buf: String }
+fn bad() -> i64 {
+  val g = fn(r: Req) -> str { return r.buf.as_str() }
+  val v: str = g(Req { s: "a", buf: String.from_str("hi") })
+  return v.len()
+}

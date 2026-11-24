@@ -1,0 +1,5 @@
+```jenny_decl
+module case.ext
+pub struct Req { pub s: str, pub buf: String }
+pub fn ext_req(r: Req) -> str
+```

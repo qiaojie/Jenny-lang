@@ -1,0 +1,20 @@
+// case: E0202-N86
+// spec: core/03 §3.2、§3.6（D236 对照组 temp_dyn_method_direct）：静态解析 (Holder { ... }).name() 走 FlowImpl，改源锁定报 E0202 不变
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct Holder { s: str }
+enum E { A(str) }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+impl Tr for E { fn name(self) -> str { return match self { E.A(s) -> s } } }
+fn via_dyn(t: dyn Tr) -> str { return t.name() }
+fn mk(s: str) -> Holder { return Holder { s: s } }
+
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = (Holder { s: buf.as_str() }).name()
+  buf = String.from_str("x")
+  return v.len()
+}

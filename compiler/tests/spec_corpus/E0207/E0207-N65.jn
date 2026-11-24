@@ -1,0 +1,13 @@
+// case: E0207-N65
+// spec: core/03 §3.7（D236 核对补充 N1 失败关闭）：含 unknown 字段（gc i64）的实参不得被 mapTok("in") 非视图过滤静默放行，须保留 originSet 兜底报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+// vnext: true
+struct GcBox { g: gc i64, n: i64 }
+trait TrOwn { fn consume(own self) -> str }
+impl TrOwn for GcBox { fn consume(own self) -> str { return "ok" } }
+fn via_gen_own<T: TrOwn>(own t: T) -> str { return t.consume() }
+fn bad(b: gc i64) -> str {
+  return via_gen_own(GcBox { g: b, n: i64.MAX })
+}

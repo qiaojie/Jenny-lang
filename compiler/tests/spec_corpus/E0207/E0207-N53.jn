@@ -1,0 +1,12 @@
+// case: E0207-N53
+// spec: core/03 §2、§3.6、§3.7（D236 正交 R7_fnval_req_temp，刀 3）：复合视图+拥有结构 Req 经函数值调用走 FlowContract，In 与 Place 并存，临时实参报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct Req { s: str, buf: String }
+fn via_req(r: Req) -> str { return r.buf.as_str() }
+fn bad() -> i64 {
+  val g: fn(Req) -> str = via_req
+  val v: str = g(Req { s: "a", buf: String.from_str("hi") })
+  return v.len()
+}

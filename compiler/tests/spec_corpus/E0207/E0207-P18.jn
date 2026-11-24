@@ -1,0 +1,16 @@
+// case: E0207-P18
+// spec: core/03 §3.6（D236 近邻正例）：静态解析具体方法或自由函数返回 Static 来源（FlowImpl = {static}），传临时值合法
+// expect: -
+// mode: run
+// milestone: M5
+struct Own { n: i64 }
+trait Tr { fn name(self) -> str }
+impl Tr for Own { fn name(self) -> str { return "static" } }
+fn ret_static(o: Own) -> str { return "ok" }
+pub fn ok() -> i64 {
+  val v1: str = (Own { n: 1 }).name()
+  val v2: str = ret_static(Own { n: 2 })
+  val total: i64 = v1.len() + v2.len()
+  assert(total == 8)
+  return total
+}

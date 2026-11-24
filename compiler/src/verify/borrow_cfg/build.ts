@@ -124,7 +124,8 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       // S1.3：heap dyn / heap fn 为堆上擦除载体——star 归 unique 存储类；
       // dyn 具体类型以 name("dyn", [trait]) 保留 trait 名供分发/检查使用
       if (t.ctor === "heap" && t.inner.kind === "TypeDyn") {
-        return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: [] }] } };
+        const targs = lastTypeArgs(t.inner.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+        return { kind: "star", inner: { kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] } };
       }
       if (t.ctor === "heap" && t.inner.kind === "TypeFn") {
         const f = t.inner;
@@ -169,9 +170,11 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
     case "TypeBrand":
     case "TypeConstArg":
       return unknown();
-    case "TypeDyn":
-      // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名）；借用语义由检查侧承担
-      return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: nomName(t.target), args: [] }] };
+    case "TypeDyn": {
+      // S1.3：栈 dyn 胖指针=视图位（name 键 "dyn"/"mutdyn" 带 trait 名与泛型实参）；借用语义由检查侧承担
+      const targs = lastTypeArgs(t.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+      return { kind: "name", name: t.mode === "mut" ? "mutdyn" : "dyn", args: [{ kind: "name", name: nomName(t.target), args: targs }] };
+    }
   }
 }
 
@@ -1154,6 +1157,7 @@ function registerSig(
   host: DropHost | null = null,
   /** impl 方法实现的 trait 成员（台账 D192：算符属性随 trait 声明，由 `core/operator_attr.ts` 一处读） */
   traitMember: FnDecl | null = null,
+  ownerTypeParams: readonly TypeParam[] = [],
 ): void {
   const prevAlias = selfAlias;
   selfAlias = selfTy;
@@ -1167,7 +1171,7 @@ function registerSig(
     }));
     const ret = coreType(fn.ret !== null ? fn.ret.type : null);
     const sig: FnSig = {
-      typeParams: fn.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name),
+      typeParams: [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst).map((tp) => tp.name),
       params,
       ret,
     };
@@ -1370,8 +1374,10 @@ export function buildBorrowCfg(
           break;
         }
         case "TraitDecl":
+          // D236（核对补充 N2）：Trait 成员签名中的 Self 位一律用独立哨兵名 "Self" 编码（不与 trait 名混用），
+          // 防止 subst 深层代换时把签名里显式写的 `dyn Tr` / `heap dyn Tr` 误改写成畸形类型；同时纳入 trait 级 typeParams
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: U(mod, item.name), args: [] }, null, false, tab, null, "trait");
+            if (m.kind === "FnDecl") registerSig(m, U(mod, item.name), { kind: "name", name: "Self", args: [] }, null, false, tab, null, "trait", null, item.typeParams);
           }
           break;
         default:

@@ -1,0 +1,13 @@
+// case: E0207-N48
+// spec: core/03 §2 所有权边、§3.4、§3.6、§3.7（D236 正交 R1_hdyn_temp）：临时 heap dyn Tr 作实参，被调经 heap dyn 方法返回视图，Place(self) 映射到 Temp_stmt 报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+struct OwnedBuf { buf: String }
+trait Tr { fn name(self) -> str }
+impl Tr for OwnedBuf { fn name(self) -> str { return self.buf.as_str() } }
+fn via_hdyn(t: heap dyn Tr) -> str { return t.name() }
+fn bad() -> i64 {
+  val v: str = via_hdyn(new heap OwnedBuf { buf: String.from_str("hi") })
+  return v.len()
+}

@@ -9,7 +9,7 @@
 
 import type { FnSig } from "../core/types.ts";
 import type { BcModule } from "../verify/borrow_cfg/ir.ts";
-import { isView, placeCanEscape } from "./borrow_cfg/types.ts";
+import { flowContractEdges } from "./borrow_cfg/types.ts";
 import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
 
 /** 产物文件中的单函数摘要（数组形式，键序稳定） */
@@ -29,13 +29,12 @@ export interface FlowSummaryFile {
   readonly fns: Readonly<Record<string, FlowSummaryEntry>>;
 }
 
-/** 契约边集：FlowContract 允许的 ret / mut 去向令牌（形参名编码，core/03 §3.6） */
+/** 契约边集：FlowContract 允许的 ret / mut 去向令牌（形参名编码，core/03 §3.6；委托唯一定义处 flowContractEdges） */
 export function contractEdges(model: BcModule, sig: FnSig): Set<string> {
-  const tp = new Set(sig.typeParams);
   const out = new Set<string>(["static", "env"]);
-  for (const p of sig.params) {
-    if (isView(model, p.ty, tp)) out.add(`in:${p.name}`);
-    else if (placeCanEscape(model, p, tp)) out.add(`place:${p.name}`);
+  for (const e of flowContractEdges(model, sig, { hasEnv: true })) {
+    if (e.kind === "in") out.add(`in:${sig.params[e.paramIndex]!.name}`);
+    else if (e.kind === "place") out.add(`place:${sig.params[e.paramIndex]!.name}`);
   }
   return out;
 }

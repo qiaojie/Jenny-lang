@@ -1,0 +1,16 @@
+// case: E0202-N80
+// spec: core/03 §3.3a、§3.6、§3.7（D236 正交 R2_gen_dest_mut_self）：泛型约束调用经 mut self 接收者带出视图，修改源须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Settable { fn set_s(mut self, s: str) -> void }
+impl Settable for Holder { fn set_s(mut self, s: str) -> void { self.s = s } }
+fn via_gen_set<T: Settable>(mut t: T, s: str) -> void { t.set_s(s) }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  var h: Holder = Holder { s: "a" }
+  via_gen_set(mut h, buf.as_str())
+  buf = String.from_str("x")
+  return h.s.len()
+}

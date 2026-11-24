@@ -1,0 +1,16 @@
+// case: E0202-N88
+// spec: core/03 §3.2、§3.6（D236 对照组 generic_named）：具名局部传入 via_gen 后改源，锁定报 E0202 不变
+// expect: E0202
+// mode: run
+// milestone: M5
+struct Holder { s: str }
+trait Tr { fn name(self) -> str }
+impl Tr for Holder { fn name(self) -> str { return self.s } }
+fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val h: Holder = Holder { s: buf.as_str() }
+  val v: str = via_gen(h)
+  buf = String.from_str("x")
+  return v.len()
+}

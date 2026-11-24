@@ -1,0 +1,6 @@
+module case.dep
+pub struct Holder { pub s: str }
+pub trait Tr { fn name(self) -> str }
+impl Tr for Holder { pub fn name(self) -> str { return self.s } }
+pub fn via_dyn(t: dyn Tr) -> str { return t.name() }
+pub fn via_gen<T: Tr>(t: T) -> str { return t.name() }

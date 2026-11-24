@@ -1,0 +1,20 @@
+// case: E0202-N89
+// spec: core/03 §3.2、§3.6、§3.7（D236 核对补充 N2）：trait 成员返回 heap dyn Tr，经泛型 T: Tr 调用后 Self 代换不破坏返回类型中的 Tr，h.name() 后 drop h 须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+struct OwnedBuf { buf: String }
+trait Tr {
+  fn name(self) -> str
+  fn to_heap(self) -> heap dyn Tr
+}
+impl Tr for OwnedBuf {
+  fn name(self) -> str { return self.buf.as_str() }
+  fn to_heap(self) -> heap dyn Tr { return new heap OwnedBuf { buf: String.from_str("a") } }
+}
+fn bad_gen<T: Tr>(a: T) -> i64 {
+  val h: heap dyn Tr = a.to_heap()
+  val v: str = h.name()
+  drop h
+  return v.len()
+}
