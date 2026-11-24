@@ -22,3 +22,8 @@
 - 发现于：STEP0_IMPL，2026-11-24 18:45:30 +09:00
 - 现象：【流程摩擦·agy-code·第 0 步：写设计卡】环境工具：系统未安装 rg（ripgrep 报 command not found）；已改用 git grep 与 Node 脚本完成全仓精确扫描。
 
+## P5：流程摩擦
+
+- 发现于：STEP0_REVIEW，2026-11-24 18:48:51 +09:00
+- 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对要求用 Grep 工具检索代码，但 Grep 对超长的规范表格行（next/09 第 27 行、P-35 §6 等）只显示『Omitted long matching line』，看不到上下文；我改用允许的单条 node -e 命令只读截取那一行的片段来核对，没有写任何文件。
+
