@@ -206,6 +206,7 @@ export function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMer
   }
   const line = /^- \*\*结论[^\n]*$/m.exec(sec.body)?.[0] ?? sec.body.slice(0, 200);
   if (/不通过|未通过|退回|返工/.test(line)) return { state: "退回返工", why: "最后一节是结论：" + line.replace(/^- \*\*结论[：:]?\*\*[：:]?/, "").trim().slice(0, 40) };
+  if (/待用户裁定|待裁定/.test(line)) return { state: "暂停", why: "最后一节是结论：待用户裁定" };
   if (/通过|已验收|✅/.test(line)) return hasOpenBranch ? { state: "已验收待合入", why: "已验收，任务分支还没合入基准" } : { state: "已验收/已关闭", why: "已验收，没有未合入的任务分支" };
   return { state: "待验收", why: "最后一节是结论，但无法判读，按待验收处理" };
 }

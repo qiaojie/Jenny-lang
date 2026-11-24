@@ -31,8 +31,9 @@ const RECEIPT = [
   "  process_friction（必填，没有就填 []）：本轮遇到的流程摩擦，每条 1 句，写清“哪条规则或哪个工具 / 要求什么 / 实际遇到什么 / 你怎么处理的”，与任务日志或验收报告里“## 流程摩擦”一节一致",
   "  可选：step0_notes（PASS_WITH_NOTES 时要追加进交接单的补充要求）、rework_items（退回时的明确返工条目）、",
   "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}",
-  "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons}]}，",
+  "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons,next_stage?}]}，",
   "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
+  "  options[] 可选填 next_stage（STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：例如验收挂起后“确认放行/直接按已验收收尾”填 ACCEPTING，“退回修改/扩大范围”填 IMPLEMENTING，“暂停”填 HOLD，“终止”填 ABORT，避免选放行也被误打回实施线空跑。",
   "  background / evidence / options 写成能让用户直接拍板的完整文字：精确到规范条款、文件与符号、报错码和实测数字；不要贴源码片段或 diff。",
 ].join("\n");
 
@@ -51,7 +52,7 @@ const COMMON_RULES = [
 const NO_GIT_STEP0_REVIEW_NOTE = [
   "导出副本说明（只读核对）：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
   "本阶段为只读核对，不要写任何文件（不要用 Write / Edit 创建或修改验收报告、交接单或任何文档——导出副本在结束后直接销毁，不会回写）；核对结论、补充点（step0_notes）、返工条目（rework_items）与流程摩擦（process_friction）全部写在最终 JSON 回执里即可。",
-  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；需要批量跑探针或执行脚本时，用 node 脚本（单条命令 Bash(node *)）在临时目录里操作，不要用 shell 的 for 循环、mkdir、cp 或 python3，也不要改 compiler/ 下的原文件。",
+  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；需要执行只读检查或少量内联探针时，用 node 脚本且命令必须严格以 `node ` 开头（单条命令 `Bash(node *)`，例如 `node --input-type=module -e '...'`），严禁带 `cd ... &&`、环境变量前缀（如 `FOO=1 node ...`）、管道（`| grep` / `| head`）、`diff`、`for` 循环、`mkdir`、`cp` 或 `python3`，也不要改 compiler/ 下的原文件。",
 ].join("\n");
 
 /** 正式验收（导出副本，编排器按白名单回写验收产物） */
@@ -59,7 +60,7 @@ const NO_GIT_ACCEPT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
   "你可以直接用 Write / Edit 工具读写导出副本内的 docs/tests/**、docs/handoff/**、docs/ledger/** 与 docs/design/specs/proposal/**（无需用 node 脚本绕过写入），写好后直接输出 JSON 回执，由编排器按白名单回写到工作分支并提交。",
   "编排模式下，docs/rules/acceptance_sop.md §2.1（mktemp / git archive / ln -s）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑、也不要尝试 mktemp / git archive / ln -s / python3。",
-  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；做 §4 撤回变异或批量跑探针时，用 node 脚本（单条命令 Bash(node *)）在 os.tmpdir() 建临时副本操作：复制时用 fs.cpSync(src, dst, { recursive: true, filter: p => !p.endsWith('node_modules') }) 跳过软链，再单独 fs.symlinkSync(fs.realpathSync('compiler/node_modules'), join(dst, 'compiler/node_modules'))，测完删临时目录；本环境没有放行 shell for 循环、cd &&、环境变量前缀、mkdir / cp / python3 等 shell 命令，也不要改导出副本内 compiler/ 下的原文件。",
+  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find / diff）；做 §4 撤回变异或批量跑探针时，用 node 脚本且命令必须严格以 `node ` 开头（单条命令 `Bash(node *)`），在 os.tmpdir() 建临时副本操作：复制时用 fs.cpSync(src, dst, { recursive: true, filter: p => !p.endsWith('node_modules') }) 跳过软链，再单独 fs.symlinkSync(fs.realpathSync('compiler/node_modules'), join(dst, 'compiler/node_modules'))，测完删临时目录；本环境没有放行 `cd &&`、环境变量前缀（`FOO=1 node ...`）、管道（`| grep` / `| head`）、`diff`、shell for 循环、`mkdir` / `cp` / `python3` 等命令，也不要改导出副本内 compiler/ 下的原文件。",
 ].join("\n");
 
 const head = (c: PromptCtx, role: string): string =>
@@ -90,7 +91,8 @@ export function promptStep0Impl(c: PromptCtx): string {
     "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；",
     "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
-    "4. 提交（含任务日志）。", notes(c), RECEIPT,
+    "4. 减少不必要停单：扫描中若发现明确属不同根因、不影响本单设计卡的既有问题，直接登记台账、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交，不必为此发 NEED_HUMAN 停单（仅在是否同根因存疑、需扩大本单范围、规范未决或出现预期外误拒时停下问用户）；",
+    "5. 提交（含任务日志）。", notes(c), RECEIPT,
   ].join("\n");
 }
 
@@ -100,10 +102,11 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
     head(c, "验收线，第 0 步核对"), "", COMMON_RULES, "",
     "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。", NO_GIT_STEP0_REVIEW_NOTE,
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
+    "- 只读核对边界：只审设计卡结构、触点完整性与 impact-predict 是否明显遗漏（基于现行代码与规范），不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff；数字实测统一留待 PREFLIGHT / ACCEPTING 由主控验证；",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
     "- MINOR_FIX：缺关键触点或预测清单格式有误——把必改条目写进 rework_items（只允许退回重写 1 次）；若同时需要答复实施方提出的口径问题，可一并填进 step0_notes，编排器会合并传回实施方；",
-    "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题——附 human_gate。", notes(c), RECEIPT,
+    "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题或范围存疑——附 human_gate（各选项标明 next_stage）。", notes(c), RECEIPT,
   ].join("\n");
 }
 
@@ -135,15 +138,16 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: 
     "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（只许在状态列末尾追加、或新增条目行，不得改写或删除既有内容，否则该台账的改动整份不回写）；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态列末尾追加“ → **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”）；结论为退回返工或不通过时不追加；",
     "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
-    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告里列出新编号；若某既有健全性缺陷上一轮已登记并经确认留后续单，复核轮在报告里注明仍开放即可，不再计入 metrics.soundness_defects 避免重复熔断；",
+    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；来源栏写本报告名与探针名；状态写“开放（…）”），并在报告与 unexpected_notes 里醒目列出新编号；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
-    "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“不通过（待用户裁定）”）；",
+    "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“待用户裁定”“不通过（待用户裁定）”；本单修复合格、仅因外部/范围裁定挂起时优先写“待用户裁定”）；",
     "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
-    "- 健全性缺陷分层处理（metrics.soundness_defects 填本轮新发现的实际个数，不含已在上一轮登记留后续单的既有缺陷）：",
-    "  · 绝不允许带健全性缺陷给 PASS / PASS_WITH_NOTES（若 soundness_defects > 0 仍给 PASS，编排器会强制红色熔断）；",
+    "- 健全性缺陷分层处理（metrics.soundness_defects 只计本单引入或本单范围内的新发现缺陷，不含经基线确认既有且根因独立的范围外缺陷，也不含上轮已登记的既有缺陷）：",
+    "  · 绝不允许带本单健全性缺陷给 PASS / PASS_WITH_NOTES（若 soundness_defects > 0 仍给 PASS，编排器会强制红色熔断）；",
     "  · 首轮发现本单引入、根因清晰的局部漏路径/健全性缺陷：可自主给 REWORK 并写明 rework_items（同时照实填 soundness_defects 留档），编排器自动退回实施线修复（第 2 轮仍未清零才会强制熔断）；",
-    "  · 若属规范空白/矛盾、需变更范围/方案、结构性补丁，或首轮新发现的重大既有健全性缺陷需用户定夺：给 NEED_HUMAN 并附完整 human_gate（编排器会原样呈现你的背景、证据与方案选项，不被通用模板覆盖）。",
-    "- 结论映射：已验收 → verdict PASS（有小问题可 PASS_WITH_NOTES，并把预期外情况写进 unexpected_notes）；首轮可修的机械 / 漏测 / 根因清晰局部漏路径 → REWORK 并写明 rework_items；",
+    "  · 经基线对照确认属基线既有、与本单根因独立且不在本单范围内的缺陷：新增台账条目 + 在报告与 unexpected_notes 醒目列出，不计入 soundness_defects；若本单自身修复合格，直接给 PASS_WITH_NOTES 放行，不必停单；",
+    "  · 若属规范空白/矛盾、需变更范围/方案、结构性补丁，或无法确认是否本单引入/是否同根因存疑需用户定夺：给 NEED_HUMAN 并附完整 human_gate，且为每个选项标明 next_stage（如“本单直接收尾”填 ACCEPTING、“退回修改”填 IMPLEMENTING、“暂停”填 HOLD）。",
+    "- 结论映射：已验收 → verdict PASS（发现范围外既有缺陷已登记台账或有小提醒时用 PASS_WITH_NOTES，并把摘要写进 unexpected_notes）；首轮可修的机械 / 漏测 / 根因清晰局部漏路径 → REWORK 并写明 rework_items；",
     "  规范冲突或需要用户裁定 → NEED_HUMAN 并附 human_gate。", "",
     "主控实测事实：", o.facts, notes(c), RECEIPT,
   ].join("\n");

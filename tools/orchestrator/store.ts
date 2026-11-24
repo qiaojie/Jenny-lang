@@ -474,6 +474,10 @@ export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string
             to = "IMPLEMENTING";
             ts.reworkCount = Math.max(ts.reworkCount, 1);
             note = "从 git 与交接单重建：交接单末尾是退回结论，回到实施";
+          } else if (last !== undefined && last.kind === "结论" && /待用户裁定|待裁定/.test(verdictLine)) {
+            to = "BLOCKED_HUMAN";
+            ts.block = recoverBlockFromBranch(root, tipRef, spec.batch_id, t.id);
+            note = "从 git 与交接单重建：交接单末尾是待用户裁定结论，保持挂起";
           } else if (last !== undefined && last.kind === "结论") {
             to = "READY_TO_MERGE";
             note = "从 git 与交接单重建：交接单末尾是通过结论，分支未合入";

@@ -26,12 +26,13 @@ import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderTimeoutWarningCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
+import { promptAccepting, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyTelemetryDelta, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
+  applyDecision, applyTelemetryDelta, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
 import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
-import { isImplCommit } from "../tickets.ts";
+import { deriveTicketState, isImplCommit } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, formatModelSpec, newTaskState, normalizeReceipt, resolveModelEffort, validateBatchSpec,
   type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState,
@@ -1731,7 +1732,7 @@ async function case17(): Promise<void> {
   const dec = await decideTask(ctx, "T-20261123-red", { choice: "A", note: "按 A 修本单，D242 留后续单" }, { run: true });
   const t2 = ctx.state.tasks["T-20261123-red"]!;
   const handoffFinal = get(wtPath, "docs/handoff/T-20261123-red.md");
-  expect("P25/P27：拍板后推进 reworkCount、在交接单写入人工决策记录、复核提示词注入拍板摘要并要求写「## 复核结论」与 _rework 报告",
+  expect("P25/P27：拍板后推进 reworkCount、在交接单写入人工决策记录、复核提示词注入拍板摘要与相对上轮增量改动并要求写「## 复核结论」与 _rework 报告",
     dec.ok &&
     t2.state === "READY_TO_MERGE" &&
     t2.reworkCount === 1 &&
@@ -1740,9 +1741,190 @@ async function case17(): Promise<void> {
     handoffFinal.includes("## 复核结论") &&
     acceptPrompt2.includes("用户已拍板决策 Q1") &&
     acceptPrompt2.includes("按 A 修本单，D242 留后续单") &&
+    acceptPrompt2.includes("相对上一轮验收提交") &&
+    acceptPrompt2.includes("compiler/src/f.ts") &&
     acceptPrompt2.includes("末尾追加“## 复核结论”") &&
     acceptPrompt2.includes("_red_acceptance_rework.md"),
     JSON.stringify({ state: t2.state, rework: t2.reworkCount, handoffTail: handoffFinal.slice(-500), promptTail: acceptPrompt2.slice(-600) }));
+}
+
+async function case18(): Promise<void> {
+  console.log("\n[18] SOP 减停单闭环：选项级 next_stage 直达 ACCEPTING 复用主控事实 + 待用户裁定语义 + 提示词对齐");
+  // 1) normalizeReceipt 支持 human_gate.options[].next_stage，非法值拒绝
+  const okRec = normalizeReceipt({
+    verdict: "NEED_HUMAN", commit: null, summary: "范围外既有缺陷待裁定", unexpected_notes: [],
+    human_gate: {
+      gate_type: "SOUNDNESS_REDLINE", background: "bg", evidence: "ev",
+      options: [
+        { key: "A", label: "本单直接收尾", pros_cons: "省一轮返工", next_stage: "ACCEPTING" },
+        { key: "B", label: "扩范围修", pros_cons: "返工", next_stage: "IMPLEMENTING" },
+        { key: "C", label: "暂停", pros_cons: "人工看", next_stage: "HOLD" },
+        { key: "D", label: "终止", pros_cons: "放弃", next_stage: "ABORT" },
+      ],
+    },
+  });
+  expect("normalizeReceipt：接受合法 next_stage（ACCEPTING/IMPLEMENTING/HOLD/ABORT）",
+    okRec.errors.length === 0 && okRec.receipt?.human_gate?.options[0]?.next_stage === "ACCEPTING",
+    JSON.stringify(okRec));
+  const badRec = normalizeReceipt({
+    verdict: "NEED_HUMAN", commit: null, summary: "s", unexpected_notes: [],
+    human_gate: {
+      gate_type: "SCOPE_CHANGE", background: "bg", evidence: "ev",
+      options: [{ key: "A", label: "x", pros_cons: "y", next_stage: "INVALID_STAGE" }],
+    },
+  });
+  expect("normalizeReceipt：拒绝非法 next_stage", badRec.errors.length > 0, JSON.stringify(badRec));
+
+  // 2) tickets.ts 对“待用户裁定”映射为“暂停”，而非“退回返工”
+  const stPending = deriveTicketState("# T\n\n## 验收结论\n\n- **结论：** 待用户裁定\n", { openBranch: true, merged: false, locked: false });
+  const stFail = deriveTicketState("# T\n\n## 验收结论\n\n- **结论：** 不通过（待用户裁定）\n", { openBranch: true, merged: false, locked: false });
+  expect("tickets.ts：「待用户裁定」映射为暂停，「不通过（待用户裁定）」仍映射为退回返工",
+    stPending.state === "暂停" && stFail.state === "退回返工",
+    JSON.stringify({ stPending, stFail }));
+
+  // 3) 提示词对齐：第 0 步核对禁用 cd && / 环境变量前缀 / 管道 & 不要求复现原型；验收支持范围外既有缺陷 PASS_WITH_NOTES
+  const pCtx = {
+    batchId: "B-20261124-sop", task: { id: "T-20261124-sop", title: "sop", handoff_path: "docs/handoff/T-20261124-sop.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261124-sop.md", logPath: "docs/log/tasks/T-20261124-sop.md", branch: "orch/T-20261124-sop", baseRef: "origin/develop", agentId: "claude-acceptance",
+  };
+  const pStep0Impl = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
+  const pStep0Rev = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
+  const pAcc = promptAccepting(pCtx, { exportDir: "/tmp/exp", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-11-24_sop_acceptance.md" });
+  expect("提示词同步：第 0 步减停单、只读核对命令前缀禁令与不要求复现原型、验收范围外既有缺陷直接 PASS_WITH_NOTES",
+    pStep0Impl.includes("减少不必要停单") &&
+    pStep0Rev.includes("cd ... &&") &&
+    pStep0Rev.includes("不要求复现实施方") &&
+    pAcc.includes("直接给 PASS_WITH_NOTES 放行") &&
+    pAcc.includes("待用户裁定") &&
+    pAcc.includes("next_stage"),
+    JSON.stringify({ s0i: pStep0Impl.length, s0r: pStep0Rev.length, acc: pAcc.length }));
+
+  // 4) 端到端：验收挂 NEED_HUMAN 且选项 A 标 next_stage="ACCEPTING" → 选 A 直达 ACCEPTING，不回 IMPLEMENTING、不重跑 regress --full/fuzz，直接复用上轮全绿事实收尾
+  const base = join(tmp, "c18_direct_accept");
+  const repo = join(base, "repo");
+  const bare = join(base, "bare.git");
+  const wtsRoot = join(base, "wts");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  G(repo, ["config", "user.name", "t"]);
+  G(repo, ["config", "user.email", "t@x.invalid"]);
+  put(repo, "compiler/src/f.ts", "export const x = 1;\n");
+  put(repo, "docs/tests/fuzz_seeds.json", JSON.stringify({ next_seed: 20290001, historical_used_seeds: [], allocations: [] }, null, 2));
+  put(repo, "docs/handoff/T-20261124-da.md", "# T-20261124-da：直达验收收尾\n\n## 要做什么\n修 bug\n");
+  put(repo, "docs/orchestrator/batches/B-20261124-da/batch.json", JSON.stringify({
+    batch_id: "B-20261124-da", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 1, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261124-da", title: "直达验收收尾", handoff_path: "docs/handoff/T-20261124-da.md", step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261124-da/plan.md", [
+    "# 批次 B-20261124-da", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261124-da | 直达验收收尾 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+
+  const localRunner = new LocalRunner({ repoRoot: repo, worktreesRoot: wtsRoot });
+  let wtPath = "";
+  let implCalls = 0;
+  let acceptCalls = 0;
+  let regressFullRuns = 0;
+  let fuzzRuns = 0;
+  let acceptPrompt2 = "";
+
+  const mockRunner = {
+    name: "mock-c18",
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await localRunner.prepareWorkspace(taskId, baseRef, opts);
+      wtPath = r.worktreePath;
+      return r;
+    },
+    async runCommand(_cwd: string, cmd: string) {
+      if (cmd.includes("regress.ts --full") && !cmd.includes("--with-cli")) regressFullRuns++;
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
+      if (cmd.includes("patch_census.py")) return { code: 0, stdout: "| **合计** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
+      if (cmd.includes("impact_scan.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+        return { code: 0, stdout: "ok\n", stderr: "" };
+      }
+      if (cmd.includes("fuzz.ts")) { fuzzRuns++; return { code: 0, stdout: "健全性缺陷 0（内存）/ 0（类型）\n变异后不可达语句变多的变异体 0\n", stderr: "" }; }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      if (stage === "IMPLEMENTING") {
+        implCalls++;
+        put(wtPath, "compiler/src/f.ts", "export const x = 2;\n");
+        const sha = commitIn(wtPath, "agy-code", "T-20261124-da", "feat: fix");
+        return { code: 0, sessionId: "s-i", rawLogPath: "i.log", receipt: { verdict: "PASS", commit: sha, summary: "impl ok", human_note: "编码完成。", unexpected_notes: [] } };
+      }
+      if (stage === "ACCEPTING") {
+        acceptCalls++;
+        if (acceptCalls === 1) {
+          put(opts.cwd, "docs/tests/2026-11-24_da_acceptance.md", "# 首轮报告\n");
+          const curH = get(opts.cwd, "docs/handoff/T-20261124-da.md");
+          put(opts.cwd, "docs/handoff/T-20261124-da.md", curH + "\n## 验收结论\n\n- **结论：** 待用户裁定\n");
+          return {
+            code: 0, sessionId: "s-a", rawLogPath: "a1.log",
+            receipt: {
+              verdict: "NEED_HUMAN", commit: null, summary: "本单合格，范围存疑待裁定", human_note: "选 A 直接收尾，选 B 扩范围返工。",
+              metrics: { soundness_defects: 1 },
+              unexpected_notes: [],
+              human_gate: {
+                gate_type: "SOUNDNESS_REDLINE", background: "范围存疑", evidence: "H01",
+                options: [
+                  { key: "A", label: "A（推荐）：按已验收收尾，另开单", pros_cons: "不空转", next_stage: "ACCEPTING" },
+                  { key: "B", label: "B：扩范围退回实施线修", pros_cons: "需返工", next_stage: "IMPLEMENTING" },
+                ],
+              },
+            },
+          };
+        }
+        acceptPrompt2 = opts.prompt;
+        return { code: 0, sessionId: "s-a", rawLogPath: "a2.log", receipt: { verdict: "PASS", commit: null, summary: "按 Q1 选 A 收尾通过", human_note: "已追加台账与验收结论。", unexpected_notes: [] } };
+      }
+      return { code: 0, sessionId: "s-x", rawLogPath: "x.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+    },
+    async exportArchive(wt: string, sha: string) { return localRunner.exportArchive(wt, sha); },
+    async pushWorkBranch() {},
+    async cleanupWorkspace(wt: string, br: string) { return localRunner.cleanupWorkspace(wt, br); },
+  };
+
+  const ctx = createContext({ root: repo, batchId: "B-20261124-da", runner: mockRunner, notifier: new MemoryNotifier(), worktreesRoot: wtsRoot, opts: { skipFetch: true } });
+  await runBatch(ctx);
+  const tBlocked = ctx.state.tasks["T-20261124-da"]!;
+  expect("验收线带 next_stage=ACCEPTING 的选项保留在 block.options 中",
+    tBlocked.state === "BLOCKED_HUMAN" && tBlocked.block?.options[0]?.resume === "ACCEPTING" && tBlocked.block?.options[1]?.resume === "IMPLEMENTING",
+    JSON.stringify(tBlocked.block));
+
+  // 同时验证选 B 会正确路由回 IMPLEMENTING（纯函数不改真实 ctx）
+  const previewB = applyDecision(ctx.state, "T-20261124-da", { choice: "B", note: "扩范围修" }, new Date().toISOString());
+  expect("applyDecision：选 B 按 next_stage 回到 IMPLEMENTING 且 reworkCount 推进为 1",
+    previewB.error === undefined && previewB.state.tasks["T-20261124-da"]?.state === "IMPLEMENTING" && previewB.state.tasks["T-20261124-da"]?.reworkCount === 1,
+    JSON.stringify(previewB.state.tasks["T-20261124-da"]));
+
+  // 真实拍板选 A：直达 ACCEPTING，跳过 IMPLEMENTING 与主控重跑，复用上轮事实收尾
+  const decA = await decideTask(ctx, "T-20261124-da", { choice: "A", note: "直接收尾" }, { run: true });
+  const tDone = ctx.state.tasks["T-20261124-da"]!;
+  expect("选 A 直达 ACCEPTING 收尾：零无效实施返工、不重跑 regress --full/fuzz、复用上轮全绿事实、最终进入 READY_TO_MERGE",
+    decA.ok &&
+    tDone.state === "READY_TO_MERGE" &&
+    implCalls === 1 &&
+    acceptCalls === 2 &&
+    tDone.reworkCount === 0 &&
+    regressFullRuns === 1 &&
+    fuzzRuns === 1 &&
+    acceptPrompt2.includes("直接复用上一轮已全绿的主控实测事实") &&
+    acceptPrompt2.includes("源码 / 语料 / 库 / 规范零改动"),
+    JSON.stringify({ state: tDone.state, implCalls, acceptCalls, rework: tDone.reworkCount, regressFullRuns, fuzzRuns, promptHead: acceptPrompt2.slice(0, 500) }));
 }
 
 async function main(): Promise<void> {
@@ -1764,6 +1946,7 @@ async function main(): Promise<void> {
   await case15();
   await case16();
   await case17();
+  await case18();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

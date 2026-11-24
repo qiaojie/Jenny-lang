@@ -28,6 +28,10 @@ export const RED_GATES: readonly GateType[] = ["REWORK_LIMIT", "SOUNDNESS_REDLIN
 export const VERDICTS = ["PASS", "PASS_WITH_NOTES", "MINOR_FIX", "REWORK", "NEED_HUMAN"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
+/** 决策单选项可选的精确去向：支持同张决策单内不同选项路由到不同阶段（如直达 ACCEPTING 收尾 vs 退回 IMPLEMENTING 修改） */
+export const OPTION_NEXT_STAGES = ["STEP0_IMPL", "IMPLEMENTING", "ACCEPTING", "HOLD", "ABORT"] as const;
+export type OptionNextStage = (typeof OPTION_NEXT_STAGES)[number];
+
 // ---------------------------------------------------------------------------
 // 批次清单（设计 §4.1）
 // ---------------------------------------------------------------------------
@@ -293,6 +297,8 @@ export interface DecisionOption {
   pros_cons: string;
   /** resume 续跑（默认）；hold 只记录、保持暂停；abort 终止任务 */
   action?: "resume" | "hold" | "abort";
+  /** 选项级目标恢复阶段（resume 时优先于 block.resume，例如验收挂起后“直接收尾”选项指向 ACCEPTING） */
+  resume?: TaskState;
 }
 
 export interface DecisionRecord {
@@ -422,6 +428,10 @@ export interface TaskRunState {
   /** 本阶段首次进入时的分支 HEAD（用于跨超时/重试续跑时识别该阶段已产生的真实实施提交，防二次熔断） */
   stageStartHead?: string;
   stageStartStage?: TaskState;
+  /** 上一轮进入正式验收时的提交哈希（复核轮生成相对上轮的增量改动摘要，且零代码改动直达收尾时复用全绿事实） */
+  lastAcceptedTip?: string;
+  /** 上一轮主控全绿实测事实块文本（与 lastAcceptedTip 配对） */
+  lastAcceptanceFactsText?: string;
   startedAt?: string;
   updatedAt: string;
 }
@@ -451,7 +461,7 @@ export interface HumanGate {
   gate_type: GateType;
   background: string;
   evidence: string;
-  options: { key: string; label: string; pros_cons: string }[];
+  options: { key: string; label: string; pros_cons: string; next_stage?: OptionNextStage }[];
 }
 
 export interface AgentReceipt {
@@ -512,7 +522,12 @@ export const AGENT_RECEIPT_SCHEMA = {
             type: "object",
             additionalProperties: false,
             required: ["key", "label", "pros_cons"],
-            properties: { key: { type: "string" }, label: { type: "string" }, pros_cons: { type: "string" } },
+            properties: {
+              key: { type: "string" },
+              label: { type: "string" },
+              pros_cons: { type: "string" },
+              next_stage: { type: "string", enum: [...OPTION_NEXT_STAGES] },
+            },
           },
         },
       },
@@ -556,10 +571,29 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
       const opts = g["options"];
       if (typeof gt !== "string" || !(GATE_TYPES as readonly string[]).includes(gt)) errors.push("human_gate.gate_type 非法：" + JSON.stringify(gt));
       if (typeof g["background"] !== "string" || typeof g["evidence"] !== "string") errors.push("human_gate.background / evidence 必须是字符串");
-      if (!Array.isArray(opts) || opts.length === 0 || !opts.every((o) => isObj(o) && typeof o["key"] === "string" && typeof o["label"] === "string" && typeof o["pros_cons"] === "string")) {
-        errors.push("human_gate.options 必须是非空数组，每项含 key / label / pros_cons");
+      const validOpt = (o: unknown): boolean =>
+        isObj(o) &&
+        typeof o["key"] === "string" &&
+        typeof o["label"] === "string" &&
+        typeof o["pros_cons"] === "string" &&
+        (o["next_stage"] === undefined || (typeof o["next_stage"] === "string" && (OPTION_NEXT_STAGES as readonly string[]).includes(o["next_stage"])));
+      if (!Array.isArray(opts) || opts.length === 0 || !opts.every(validOpt)) {
+        errors.push("human_gate.options 必须是非空数组，每项含 key / label / pros_cons（可选 next_stage 须为 " + OPTION_NEXT_STAGES.join(" / ") + "）");
       } else if (errors.length === 0) {
-        humanGate = { gate_type: gt as GateType, background: g["background"] as string, evidence: g["evidence"] as string, options: opts as HumanGate["options"] };
+        humanGate = {
+          gate_type: gt as GateType,
+          background: g["background"] as string,
+          evidence: g["evidence"] as string,
+          options: opts.map((o) => {
+            const r = o as Record<string, unknown>;
+            return {
+              key: r["key"] as string,
+              label: r["label"] as string,
+              pros_cons: r["pros_cons"] as string,
+              ...(typeof r["next_stage"] === "string" ? { next_stage: r["next_stage"] as OptionNextStage } : {}),
+            };
+          }),
+        };
       }
     }
   }
