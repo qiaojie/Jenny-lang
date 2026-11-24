@@ -15,7 +15,7 @@
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
@@ -108,7 +108,9 @@
 | P80 | T-20261124-s2-3-1b-brandless-cleanup | 验收线退回：next/04 §0.1：第四、五、六、七、八、十、十一轮里提到品牌的条目（至少第 17、19、25、26、30、32、34、43、46 条；第 2 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P81 | T-20261124-s2-3-1b-brandless-cleanup | 主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）：已自动返工 1 轮，新种子 20280017 的差分模糊仍发现健全性缺陷：内存 0 / 类型 2。第 2  | 高 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P82 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuz | 高 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
-| P83 | T-20261124-s2-3-1b-brandless-cleanup | 已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn：主控在复核轮对提交 709b4899  | 高 | 待处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P83 | T-20261124-s2-3-1b-brandless-cleanup | 已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn：主控在复核轮对提交 709b4899  | 高 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P84 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 - | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P85 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuz | 高 | 待处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -508,6 +510,12 @@
 - **做了什么**：用户拍板选择 A（resume）：好的。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md](decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md)
+
+#### 步骤 11：返工修改（第 3 轮）（2026-11-24 20:40:09 +09:00）
+
+- **做了什么**：已按您的 Q2 拍板补上了模糊测试脚本对同包多源码文件目录种子的过滤，并在台账新登记了 D253，彻底消除了之前把跨模块调用误报成类型健全性缺陷的假阳性。补完后重跑了原触发熔断的种子 20280017，内存和类型健全性缺陷都归零；同时按规范补跑了完整版 40 项回归（含 5 遍语料交叉校验）和 8 项预检，全部全绿通过，已准备好进入验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m29s · 测试耗时 0s · Token 43.7k（in 32.3k / out 11.3k / think 3.0k / cache 2.98M） · 5 轮
+- **相关产出**：提交 `c96dc6eb` · [docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -610,11 +618,11 @@
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h54m（Agent 1h32m + 测试 21m33s）
-- **累计 Token 与费用**：agy 1.78M · claude 13.89M ($7.28)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h2m（Agent 1h41m + 测试 21m33s）
+- **累计 Token 与费用**：agy 1.82M · claude 13.89M ($7.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
-- **需你留意的事（共 15 项）**：
+- **需你留意的事（共 18 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 / 交接单完成标准：SOP 规定实施方 G4 跑全量 regress 加 --catalog 且交接单不得把实施方门禁提升到 --full，但本单交接单 L142 要求完成标准为 regress --full 全绿（本单未触及交叉校验/状态复位例外）；已在任务日志登记，留待第 0 步复核明确实施期门禁口径。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L67 / next/08 诊断码清单：交接单点名清理 E0301、E0304、E0329（删“或为形参补品牌”）、E0331、E0340、E0216，实查发现 E0301/E0322/E0329 在 next/08 正文原无品牌措辞（“或为形参补品牌”在 next/04），而 E0325、E0345、W0306 在 next/08 确含品牌措辞未点名；已按实查结果在设计卡触点清单补齐。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L117 先红用例路径：交接单要求实测 n08、n09，但对应探针目录里 n08/n09 并非独立 .jn 文件而是内联在 run_probes.mjs 中；已通过运行该脚本完成实测并记录现状。
@@ -630,6 +638,9 @@
   - 【流程摩擦·claude-acceptance·独立复核】Bash 权限 / 一条带“; echo $?”的检查命令被拒 / 之后只用 node 开头的单条命令，探针和变异脚本放在报告探针目录里用 node 执行。
   - 【流程摩擦·claude-acceptance·独立复核】jenny run CLI / 加 --all 时只驱动自由函数、不跑 .jni 的 jenny_test 段，帮助里没写清 / 第一次配对探针的结果读错了，已在 run_probes.mjs 里按有没有 .jni 分开跑。
   - 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能看到具体变异并查明属 fuzz.ts 既有框架假阳性。
+  - 【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 --catalog 冲突；第 0 步核对裁明本单未触发例外，按 SOP 执行 regress 与 --catalog，--full 留给验收线（返工 2 按 Q2 拍板改动交叉校验工具 fuzz.ts 后已依 SOP 补跑 regress --full 40/40 + E16x 通过）。
+  - 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能查明系 fuzz.ts 既有框架假阳性（D253）。
+  - 主控 fuzz 种子 20280017 报出的 2 处类型缺陷已查明属 compiler/tools/fuzz.ts 未过滤同包多 .jn 目录种子的既有框架假阳性（origin/develop b51630c7 100% 复现，真实编译器均正确拒绝），已按 Q2 拍板登记 D253 并在本单修复验证。
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 

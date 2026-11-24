@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：39a1aab4
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h54m（Agent 1h32m + 测试 21m33s）；消耗：agy 1.78M · claude 13.89M ($7.28)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：24424b01
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h2m（Agent 1h41m + 测试 21m33s）；消耗：agy 1.82M · claude 13.89M ($7.28)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-11-24 20:26:25 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；决策单中没有看到根因，先查一下 |
 | 2026-11-24 20:30:29 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md |
 | 2026-11-24 20:31:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
+| 2026-11-24 20:40:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c96dc6eb |
 
 ## 主控实测
 
@@ -50,3 +51,6 @@
 - 【流程摩擦·claude-acceptance·独立复核】Bash 权限 / 一条带“; echo $?”的检查命令被拒 / 之后只用 node 开头的单条命令，探针和变异脚本放在报告探针目录里用 node 执行。
 - 【流程摩擦·claude-acceptance·独立复核】jenny run CLI / 加 --all 时只驱动自由函数、不跑 .jni 的 jenny_test 段，帮助里没写清 / 第一次配对探针的结果读错了，已在 run_probes.mjs 里按有没有 .jni 分开跑。
 - 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能看到具体变异并查明属 fuzz.ts 既有框架假阳性。
+- 【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 --catalog 冲突；第 0 步核对裁明本单未触发例外，按 SOP 执行 regress 与 --catalog，--full 留给验收线（返工 2 按 Q2 拍板改动交叉校验工具 fuzz.ts 后已依 SOP 补跑 regress --full 40/40 + E16x 通过）。
+- 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能查明系 fuzz.ts 既有框架假阳性（D253）。
+- 主控 fuzz 种子 20280017 报出的 2 处类型缺陷已查明属 compiler/tools/fuzz.ts 未过滤同包多 .jn 目录种子的既有框架假阳性（origin/develop b51630c7 100% 复现，真实编译器均正确拒绝），已按 Q2 拍板登记 D253 并在本单修复验证。
