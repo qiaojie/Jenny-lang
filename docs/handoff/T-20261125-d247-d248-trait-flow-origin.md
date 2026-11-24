@@ -1,0 +1,119 @@
+# T-20261125-d247-d248-trait-flow-origin：修复 D247 + D248——trait 默认方法体与关联类型投影的视图来源丢失
+
+- **来自 / 交给：** claude-acceptance → agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261122-s2-wave1`。依赖 [`T-20261124-s2-3-1d-safe-direct-access`](./T-20261124-s2-3-1d-safe-direct-access.md)。用户 2026-11-25 定：插在 1d 之后；`S2.3-2` 暂缓起草。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261125-d247-d248-trait-flow-origin`，起点含 1d。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **规范变更级别：** 不改规范。按现行 core/03 §3.3、§3.3a、§3.6、§3.7 与 next/01 §1.1 修编译器。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。两条缺陷都改 `FlowImpl` / `FlowContract` 的推导入口，按实施 SOP §4.2 交设计卡。
+
+## 背景
+
+两条都是健全性 Major，都会造成运行期 UAF，都是 `D236` 第 0 步与验收里查出、根因与 `D236` 不同的既有缺陷。用户 2026-11-24 两次拍板“另开独立修复单”（`D236` 决策单 Q1、Q2），2026-11-25 定两条合成一单。2026-11-25 在 `develop` @ `1d0d8506` 上复现，见 [复现探针](../tests/2026-11-25_d247_d248_repro/README.md)。
+
+**`D247`：trait 默认方法体内经 `self` 调其他 trait 方法、写进 `mut` 去向时漏报 `E0203`。**
+
+```jenny
+pub trait BadDef {
+  fn get(self) -> str
+  fn leak(self, mut dst: Holder) -> void { dst.s = self.get() }
+}
+impl BadDef for OwnedBuf { pub fn get(self) -> str { return self.buf.as_str() } }
+```
+
+调用方在内层块建 `ob` 并调用 `ob.leak(mut dst)`，出块后读 `dst.s`。`check` 零诊断，`run --unchecked` 报 UAF。台账记录的线索（第 0 步须实测核实，不能直接照抄）：
+
+- `borrow_cfg/build.ts` 给默认方法 `pushFn` 时，没有把 `Self` 纳入 `typeParams` / `typeParamBounds`，`self.get()` 在 `builtinSig` 里查不到签名，根本没进 `FlowContract`；
+- 默认方法体的 `legalRet` / `self.origin` 缺 `in:self` / `place:self`；
+- 附带的既有偏差：静态解析到未覆盖的默认方法时，`calleeKey` 查 `Tr|T#m` 命不中 `Tr.m` 的 `FlowImpl`，回退到 `FlowContract`。core/03 §3.6 调用点选用表规定这时用“默认方法体在 trait 定义处推导的单份 `FlowImpl`”。现状偏保守（多拒），台账注明并入本条一起修。
+
+**`D248`：返回类型是关联类型投影（`T.Item` / `Self.Item`）时，返回视图的来源整个丢失。**
+
+```jenny
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for Holder { type Item = str; fn get(self) -> str { return self.s } }
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+```
+
+`val v: str = via_gt(Holder { s: buf.as_str() })` 后改写 `buf` 再读 `v`（`H21`），或内层块具名局部经 `v = via_gt(h)` 出块后改写 `buf`（`H26`），`check` 都零诊断，运行报 UAF。同一 trait 的静态解析调用能正确报 `E0202`（`H27` 对照）。台账线索：`ownership_checker.ts` `checkRetView` 在 `!isView(curRet)` 时直接返回，`borrow_cfg/types.ts` `isView` 对投影名落到末尾 `return false`，`FlowContract` 的 `retMayBeView` 也判否。core/03 §3.6 写明契约边的形参 / 返回类型“可能含视图，含 `Self`、类型形参、关联类型”。
+
+## 必读
+
+- [core/03](../design/specs/core/03_views_and_origin.md)：§1.1（`IsView`）、§2、§3.3、§3.3a（K1-I0）、§3.4、§3.6（两层摘要与调用点选用表，尤其“未被覆盖的 trait 默认方法”一行）、§3.7；
+- [next/01](../design/specs/next/01_traits_and_generics.md) §1.1（默认实现与关联类型投影 `T.Item`）；
+- [D236 交接单](./T-20261123-d236-temp-arg-view-origin.md)“第 0 步核对补充”与[任务日志](../log/tasks/T-20261123-d236-temp-arg-view-origin.md) §2.4、§3（`R5_default_*` 各格）、N6(b)：`flowContractEdges`、`Self` 哨兵与代换、`mapTok("in")` 的 `hasUnknown` 失败关闭守卫都是 `D236` 刚落地的，本单在其上修，不另起一套；
+- 台账 [`D247`、`D248`](../ledger/compiler.md)；[D236 验收报告](../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md) §4 与[留出探针](../tests/2026-11-24_d236_acceptance_probes/run_probes.mjs)（`H21`～`H29`）；
+- 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。
+
+## 用户已定
+
+- 2026-11-24 `D236` 决策单 Q1：`D247` 另开独立修复单；Q2：`D248` 同样另开。
+- 2026-11-25：两条合成一单，排在 1d 之后。
+- 没有新增语言裁定。规范对某种写法该报什么码不明确时，登记后停下问，不自行补规则。
+
+---
+
+## 要做什么
+
+### 第 0 步（`STEP0_IMPL`，先不改代码）
+
+在任务日志 `docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md` 交以下内容：
+
+1. **复跑复现探针**：在起点提交（含 1d）上跑 [复现探针](../tests/2026-11-25_d247_d248_repro/README.md) 与 `run_probes.mjs --only=H2`，记录结果；和 README 对不上的逐条说明。
+2. **台账扫描（坑 5）：** 用 `默认方法`、`viaDefault`、`关联类型`、`投影`、`Self`、`FlowContract`、`isView`、`retMayBeView` 检索 `docs/ledger/`，逐条标出“本单处理 / 不相关”。`D249`（泛型 trait 形参同名误报 `E0345`）在 `decl_check` 签名代入，不在本单范围，除非第 0 步证明同根。
+3. **根因定位，两条分开做**：用调试输出或单测打印漏报探针与对照组在同一位置的令牌集合，写明根因所在的函数与行号，以及它违反 core/03 哪一条。台账里的线索逐条核实，不成立的写明。
+   - `D247`：默认方法体的 `FlowImpl` 推导、体内 `self.m()` 的签名解析、静态 `viaDefault` 调用的 `calleeKey`；
+   - `D248`：`isView`、`checkRetView` / `checkBind`、`retMayBeView` 对投影类型的判定，以及调用点按实参代换后能否得到具体类型。
+4. **类型类别清扫**：“可能是视图”的判定要对 `Self`、类型形参、关联类型投影统一口径。列出编译器里所有判“类型可能含视图”的入口（`isView`、`retMayBeView`、`placeCanEscape`、`hasUnknown` 相关分支等），逐个写它对这三类各返回什么。修法要求一处表达、各入口共用，不许按 `Self` / 投影分别打补丁。
+5. **正交扫描**（防止只修一格）：
+   - **`D247` 行**：默认方法体内经 `self` 调用的对象（必需方法、另一个默认方法、泛型 trait `Tr<U>` 的方法、带 `other: Self` 形参的方法）；**列**：去向（`return`、`mut` 形参、`mut self`、默认方法局部绑定后再写）；再分调用方式（静态解析、`dyn`、泛型约束 `T: Tr`、跨模块 `impl`、配对 `.jni` 里的 trait 声明）。
+   - **`D248` 行**：投影写法（`T.Item`、`Self.Item`、`T.Item?`、`[]T.Item`、泛型结构体包住投影 `Bx<T.Item>`、带泛型实参的投影 `Foo<i64>.Item`、投影作 `mut` 形参类型）；**列**：调用形态（泛型约束、`dyn`、静态）与实例化结果（视图 `str`、含视图的结构体、非视图 `i64`）；去向分新绑定、已有绑定赋值、`mut` 去向、`return`。
+   - 每格写规范期望（引条文）与起点实测，标出全部漏报格与误拒格。格子太多时分组抽样，但每个被调方形态至少覆盖 4 种实参形态。
+6. **修法与影响面**：分别说明 `D247`、`D248` 在哪一处修、为什么是根本解决。`D248` 若在泛型体内把投影保守判为“可能是视图”，要说明调用点如何按实参代换后再判，确保投影实例化为非视图（如 `i64`）时调用方不被误拒；`calleeKey` 改为复用默认方法体 `FlowImpl` 会**减少**拒绝，必须在默认方法体 `FlowImpl` 推导修好之后再切，并说明二者顺序。
+7. **```json impact-predict``` 清单**：用 `impact_scan` 预扫全仓 `.jn` / `.jni`（含 `docs/tests/`、提案探针目录、规范示例、`library/`、`benchmarks/`），逐个列出预期新增拒绝与预期新增接受的文件，判断每一处是“规范本来就该拒 / 该收”还是“误拒 / 误收”。出现误拒就停下问。
+8. **规模评估**：两条若需要改 `FlowImpl` / `FlowContract` 的公共结构或摘要格式，用 `NEED_HUMAN` 说明；超出一单承载量的，提出拆单方案。
+
+### 编码实现（`IMPLEMENTING`）
+
+顺序：先红 → `D247` 默认方法体 `FlowImpl` → `D247` 静态调用复用默认方法 `FlowImpl` → `D248` 投影判定 → 语料与回测 → 台账。
+
+1. **先红**：复现探针与第 0 步正交扫描的漏报格先落为规范语料（`E0203` / `E0207` / `E0202` 反例，`mode: run`），任务日志记下修复前全红。
+2. **根本修复**：两条各自修，修法性质各标“根本 / 补丁 / 临时措施”；只能先做补丁的，写明原因与退役计划并登记台账。
+3. **对照组与近邻正例锁定**：`H22`、`H27`、`H28`、`H29` 结论不变；补“修复后仍接受”的近邻正例：默认方法体返回非视图、默认方法体只在本语句内用 `self.get()`、投影实例化为 `i64`、投影实例化为含 `gc` 字段（`unknown`）的结构体（按 `D236` 的 `hasUnknown` 口径失败关闭）。
+4. **`calleeKey` 偏差**：修好后，原来只因回退 `FlowContract` 而多出的拒绝会消失。逐条列出这些变化，按 core/03 §3.6 判定都应接受，再落正例锁定；判不清的停下问。
+5. **五维探针**：两条规则各做本地、成员导入、模块限定、跨包同名、配对 `.jni`。跨包同名与配对 `.jni` 两维必须落成手写语料（`D253` 之后 fuzz 不覆盖同包多 `.jn`）。关键反例补类型别名、括号包裹与跨模块同构变体。
+6. **台账**：`D247`、`D248` 状态列末尾追加处理结果（只追加）；过程中发现的新问题新增条目（先核对当前最大 D 号，并核对最近提交，防止并行线撞号）。
+
+## 不做什么
+
+- 不改 core/03 与 next/01 的规则文字；规范不明确的写法登记后停下问。
+- 不做 `D249`～`D252`、`D242`、`D127`、`D232`。
+- 不碰 Arena 与 `jrt`。
+- 不改编排器与钩子脚本。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 正交扫描中某格规范期望不明确，或规范条文之间矛盾；
+- 投影保守判定带来误拒，且不能靠调用点代换消除；
+- `impact_scan` 出现预测之外的变化；
+- 根因需要改 `FlowImpl` / `FlowContract` 的公共结构或摘要格式；
+- 第 0 步查出与 `D247`、`D248` 不同根因的漏报（登记新条目后报用户定排期，不顺手修）；
+- 同一根因类修一处破一处（AGENTS.md 铁律 5）。
+
+## 完成标准
+
+1. `d247_default_body_bad_mut` 在 `leak` 定义处报 `E0203`；`H21` 报 `E0207, E0202`，`H26` 报 `E0203, E0202`；三个探针在 `check` 阶段被拒。`H22`、`H27`、`H28`、`H29` 结论不变。
+2. 第 0 步正交扫描的漏报格全部修复并有语料锁定；近邻正例零误拒。
+3. 静态解析到未覆盖默认方法时复用默认方法体 `FlowImpl`（core/03 §3.6），有正反例锁定。
+4. 撤回变异：撤掉修复，新增反例语料全红；每个独立判定分支至少一刀（含：默认方法 `Self` 绑定、`calleeKey` 复用、投影“可能是视图”判定、调用点代换）。
+5. 门禁：四个 `*-check` 通过；`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致；`npm run typecheck` 0 错误；`node tools/preflight.ts --task T-20261125-d247-d248-trait-flow-origin --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；新种子 `fuzz.ts --n 3000` 健全性缺陷 0。
+6. 修法性质逐项标注；`patch_census` 对起点的增减逐项说明。
+7. 文档闭环：任务日志（含“## 流程摩擦”，没有就写“无”）；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261125-d247-d248-trait-flow-origin`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-d247-d248-trait-flow-origin` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

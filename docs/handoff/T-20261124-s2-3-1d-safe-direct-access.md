@@ -7,6 +7,7 @@
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** A。P-35 落地，规范卷、真值源、生成物、编译器、语料同批切换。
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。
+- **2026-11-25 调整（新 1b 合入后，claude-acceptance）：** §4.2 改为按内容定位（1b 加注记后行号下移）；“内建”一项补上后端与布局里手写的变体清单；新增“1b 遗留收尾”一项与对应完成标准；五维探针里跨包同名、配对 `.jni` 两维须手写语料。本单之后批次排 [`T-20261125-d247-d248-trait-flow-origin`](./T-20261125-d247-d248-trait-flow-origin.md)。
 
 ## 必读
 
@@ -59,9 +60,10 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 | 复制位置的冲突检查原则 | 写清“哪些位置检查借用冲突”，与 Q11（`get_opt()` 冲突返回 `null`）保持一致；本单只写进规范，运行期由 `S2.3-2` 实现 | 附录 B 第 1 条（E-m1） |
 | R4 局部溯源 | 退役 `W0204`（next/08 §5）。按 R4 的封闭定义实现 `E0322`：来源、传播范围、判定、随 `own a` 打包移出的豁免，允许漏报、不许误报。保留 `E0202`（评审探针 `v10`） | R4；探针 `n05`、`p05` |
 | `D246` | 修复可变性检查在 `arena(mut) []T` 下标路径中间段推不出类型、误报 `E0106` 的问题；只读 `arena []T` 仍报 `E0324` | 台账 `D246`；探针 `p03`、评审探针 `v02`～`v03c` |
-| 内建 | `domains.jni` 的 `ArenaError` 增加 `Borrowed`；`marker.jni` 的 `FaultCode` 增加 `ArenaStaleAccess`（15 → 16）；`arena.jni` 方法说明按 Q8、Q12 更新；跑 `builtin-sync`，同步更新 next/10 与生成物 | R5；Q6、Q12 |
+| 内建 | `domains.jni` 的 `ArenaError` 增加 `Borrowed`；`marker.jni` 的 `FaultCode` 增加 `ArenaStaleAccess`（15 → 16）；`arena.jni` 方法说明按 Q8、Q12 更新；跑 `builtin-sync`，同步更新 next/10 与生成物。**手写副本同批处理：** `backend/js/gen.ts` 的 `ArenaError` 变体表现在写死为 `["Invalid"]`（1b 任务日志已注明 `Borrowed` 留本单）；`sema/type_id.ts` `evalLayout` 把 `FaultCode` 变体数写死为 14，而 `marker.jni` 起点已有 15 个，已经不一致。两处都改为从内建真值源派生（`FAULT_CODE_VARIANTS`、内建错误的变体表），不再手改数字，修法按根本解决标注；第 0 步全仓检索其他手写的 `ArenaError` / `FaultCode` 变体清单，一并列入触点 | R5；Q6、Q12；1b 验收报告 §7 提示 |
 | 诊断与属性 | next/08 §4 中 `ARENA_STALE_ACCESS` 由退役恢复为“可恢复 / `vnext`”；更新 `RUNTIME_BORROW_VIOLATION` 说明（默认轨改为错误返回）；更新 `E0322`、`E0329`、`E0345`、`W0306`、`W0307` 文案；next/09 `@safe` 行按 R5 改写（“除 `E0329` 外不豁免任何错误诊断”、闭包边界）；跑 `diag-sync`、`attr-sync` | R5 |
 | 规范卷 | 见下方“规范卷改写” | P-35 §6 |
+| 1b 遗留收尾 | 1b 交接单“完成标准例外声明”留给本单的项逐条处理：`next/09` `@safe` 行的 `W0204` 文案；`verify/arena/arena_ownership.ts`、`verify/borrow_cfg/types.ts`、`verify/ownership_checker.ts` 中 `W0204` 与“无品牌”的文案和注释；`spec_corpus` 中头注释仍写“无品牌”的语料（起点检索 19 个文件，如 `E0216-N40`～`N44`、`E0329-N2`～`N7`、`E0331-N2/P2`、`E0339-N170`、`W0204-N1/P2`）。第 0 步列出逐文件清单，编码阶段逐项勾掉。1b 首轮就是因为“逐条加注”没有逐条列出而退回 | [1b 交接单](./T-20261124-s2-3-1b-brandless-cleanup.md)“完成标准例外声明” |
 | 台账与提案 | 关闭 `D246`；退役 `T13`；P-35 卷首状态行与提案总表一行改为“第 1 步已落地，待独立验收”；顺手改正 P-35 §5 P10 的笔误（附录 F E-m2），并加注记 | 附录 B |
 
 **规范卷改写：**
@@ -69,7 +71,7 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 - **next/04：**
   - §3.1：首块头部增加 `active_reads`、`active_slice_reads`；
   - §4.1：访问与检查，写入 `ARENA_STALE_ACCESS` 与 `ArenaError.Borrowed`；
-  - §4.2：L351 改为接收者与只读借用口径；L356～L359 的默认轨冲突改为返回错误；补只读借用入口；
+  - §4.2（1b 合入后行号已变，按内容定位）：“只读传参/方法调用显式写 `*p` / `p.get()?`（不写 `*` 报 `E0216`）”一条改为接收者与只读借用口径；“进入/退出保序与内部子路径”一条里命中活跃 `mut` 集合即报 `RUNTIME_BORROW_VIOLATION` 的默认轨冲突，改为返回 `ArenaError.Borrowed`；补只读借用入口；
   - §4.3：子原则按 P-35 改写；
   - §4.7：退役 `W0204`，写入 R4；
   - §9.1、§9.2：后端消除的两类前提。
@@ -100,7 +102,7 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 在任务日志 `docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md` 交以下内容：
 
 1. **台账扫描（坑 5）：** 用 `@safe`、`E0329`、`E0322`、`W0204`、`W0307`、`T13`、`D246`、`ArenaError`、`FaultCode`、`ARENA_STALE_ACCESS` 检索 `docs/ledger/`，逐条标出“本单处理 / `S2.3-2` / 不相关”。
-2. **触点清单：** grep 列出 `safe_attr.ts`、`verify/arena/`、`ownership_checker.ts`、`decl_check`（`member_access`、`call_sig`、`synth`、`patterns`）、可变性路径检查（`D246`）、`effect_inferencer`、`skip_audit` 中与本单规则相关的全部位置，逐处写“改 / 不改”。
+2. **触点清单：** grep 列出 `safe_attr.ts`、`verify/arena/`、`ownership_checker.ts`、`decl_check`（`member_access`、`call_sig`、`synth`、`patterns`）、可变性路径检查（`D246`）、`effect_inferencer`、`skip_audit` 中与本单规则相关的全部位置，以及 `backend/js/gen.ts`、`sema/type_id.ts` 等处手写的 `ArenaError` / `FaultCode` 变体清单，逐处写“改 / 不改”。另附“1b 遗留收尾”的逐文件清单。
 3. **落点（坑 1）：**
    - `@safe` 放行与 `W0307` 统计要放在同一个入口；
    - R4 局部溯源放在 `verify/arena/` 下的单一模块，状态不复制到 `ownership_checker.ts`；
@@ -116,7 +118,7 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 顺序：先红 → 真值源与规范卷 → `@safe` 放行与 `T13` 退役 → R3 静态规则 → R4 与 `W0204` 退役 → `D246` → 语料与回测 → 台账与提案状态。
 
 - 每条规则按 SOP §5 G2 至少配一格反例，撤掉实现后这格要变红。
-- `@safe` 放行与 `E0322` 两条规则要做五维探针：本地、成员导入、模块限定、跨包同名、配对 `.jni`。
+- `@safe` 放行与 `E0322` 两条规则要做五维探针：本地、成员导入、模块限定、跨包同名、配对 `.jni`。跨包同名与配对 `.jni` 两维必须落成手写语料：`D253` 之后，同包多 `.jn` 的目录种子已移出 fuzz 种子池，fuzz 覆盖不到这两维。
 - 关键反例要补类型别名展开、括号包裹、跨模块同构变体（P-35 §5 末注）：N1、N2、N5、N6、N7、N10、N11、N14、N16、N18。
 
 ### 完成标准
@@ -124,6 +126,8 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 - `regress --full` 全绿，四个 `*-check` 退出 0，`spec_audit` 无新增失败，`docs_audit` 失效链接为 0。
 - P-35 §5 中编译期可判的各行，检查器结果与“落地后”一栏一致。
 - `TEMP(T13)` 清零；`W0204` 退役；`D246` 关闭。
+- 在 `compiler/src`、`compiler/tests/spec_corpus`、`docs/design/specs/next/09_attributes_registry.md` 中检索 `W0204` 与“无品牌”，除退役记录（next/08 退役表、台账、语料里的退役说明）外为 0。
+- `backend/js/gen.ts`、`sema/type_id.ts` 中不再有手写的 `ArenaError` / `FaultCode` 变体清单或变体数；补单测锁定：`FaultCode` 布局用的变体数等于 `FAULT_CODE_VARIANTS.length`，`jrt` 认识的 `ArenaError` 变体与 `domains.jni` 一致。
 
 ## 需要停下来问（`NEED_HUMAN`）
 

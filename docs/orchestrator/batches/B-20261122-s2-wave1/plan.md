@@ -17,6 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -199,9 +200,20 @@
   - 修好 `p03` 的误报（`D246`）；
   - 把运行期的新语义（只读借用登记、冲突返回 `ArenaError.Borrowed`、失效故障 `ARENA_STALE_ACCESS`）写进规范。
 - **不动什么？** 运行期实现留给 `S2.3-2`。
+- **2026-11-25 补充：** 交接单按新 1b 的实际结果做了几处调整：规范卷改写按内容定位；后端和布局里手写的 `ArenaError` / `FaultCode` 变体清单改为从内建真值源派生（`FaultCode` 的变体数起点就已经对不上）；1b 留下的 `W0204`、“无品牌”文案和注释逐文件清理；跨包、配对 `.jni` 两维要手写语料，因为 fuzz 已经不覆盖多模块包。
+
+#### 任务 7：`T-20261125-d247-d248-trait-flow-origin` —— 修两个会导致悬空访问的检查漏洞（D247、D248）
+
+- **要解决什么问题？** 都是 D236 那一单查出来、原因不同的老问题，你当时定了另开单：
+  - **D247：** trait 的默认方法体里经 `self` 调另一个 trait 方法拿到字符串视图，再写进 `mut` 参数。编译器什么都不报，运行时读到已释放的内存；
+  - **D248：** 泛型函数返回关联类型（`T.Item`），实际是字符串视图时，编译器把它当成“不是视图”，同样漏报，运行时 UAF。
+  - 两条我在 2026-11-25 的 `develop` 上都复现了。
+- **怎么做？** 第 0 步分别定位根因；把编译器里所有判断“这个类型可能是视图”的地方，对 `Self`、类型形参、关联类型三类列成一张表，统一成一处判定，不许分别打补丁。再做一张正交扫描表找全漏掉的格子。顺带修一个偏保守的老偏差：直接调用没被覆盖的默认方法时，应该用默认方法体自己推出的结果，现在用的是更宽的签名契约，会多拒一些合法写法。
+- **为什么排在这里？** 你 2026-11-25 定插在 1d 之后。两条都在 D236 刚统一过的视图流摘要附近，现在做最顺手。`S2.3-2` 暂缓起草。
+- **不动什么？** 不改规范文字，不碰 Arena 和运行时；`D249`～`D252` 不在本单。
 
 #### 详细文档链接
-- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
+- 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
 - 提案 P-35（废除品牌）：[brandless_arena_and_safe_direct_access_proposal.md](../../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) · [落地计划](../../../plan/2026-11-24_p35_landing_plan.md)
 - 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)
 - 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)

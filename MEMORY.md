@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-11-23
+> **最后更新**：2026-11-25
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -9,11 +9,11 @@
 ## 1. 当前状态
 
 - **主线基线（`develop`）**：`fix-1118`、P-31（`P31-1` / `P31-2`）、`D222` + `D224`、`P32-1`、半自动化异构 Agent 编排器（V1 → V1.1 → V1.1.1）、`D209`（消除 `decl_check` 平行状态 + `fuzz.ts` R5b 守卫修复）与独立台账目录 `docs/ledger/` 均已验收并合入 `develop`（2026-11-19～2026-11-22 过程原文见 [memo 归档](./docs/memo/memory_archive_2026-11-22.md)）。**Wave 0 已完成（2026-11-22）**：`D72`+`D226`、P-33（`NonView` / `Boxable`，同批 `D231`）、`D233`（只读视图转存后可写）三张编码单与 P-07 §3.3 修订均已验收合入；出口实测见 [S2 收官计划](./docs/plan/s2_closure_execution_plan.md) §3.3。
-- **下一步主线**：按 [`s2_closure_execution_plan.md`](./docs/plan/s2_closure_execution_plan.md) 分四波次推进 `S2` 收官（**当前 Wave 1**：批次 [`B-20261122-s2-wave1`](./docs/orchestrator/batches/B-20261122-s2-wave1/plan.md) 第 1 单 `S2.3-0` Arena 规范前置已于 2026-11-23 验收合入（`51625ff8`）；`S2.3-1` 拆为 1a（无品牌门禁、定型、P-33 §9 `ArenaStorable`、语句级 `@safe`）与 1b（品牌、kill 点溯源、直接访问证明），交接单已起草、待用户审阅 `plan.md` 附 1 并定实施模型后启动；之后 `S2.3-2` `jrt`、`S2.3-3` 收口、`P-26`、`P-29` → Wave 2 `S2.4`–`S2.7` → Wave 3 `S2.8`）；暂缓主线外：[`T-20261112-dropeff-inference`](./docs/handoff/T-20261112-dropeff-inference.md)（`D133`）。
+- **下一步主线**：按 [`s2_closure_execution_plan.md`](./docs/plan/s2_closure_execution_plan.md) 分四波次推进 `S2` 收官（**当前 Wave 1**，批次 [`B-20261122-s2-wave1`](./docs/orchestrator/batches/B-20261122-s2-wave1/plan.md)：`S2.3-0`、`S2.3-1a`、`D236`（`bde07762`）、新 `S2.3-1b` 无品牌清理（`1d0d8506`，2026-11-24）均已验收合入；排队中：`S2.3-1d` `@safe` 直访门控 → `D247` + `D248` 健全性修复（用户 2026-11-25 定插入）；`S2.3-2` `jrt` 交接单用户定暂缓起草；之后 `S2.3-3` 收口、`P-26`、`P-29` → Wave 2 `S2.4`–`S2.7` → Wave 3 `S2.8`）；暂缓主线外：[`T-20261112-dropeff-inference`](./docs/handoff/T-20261112-dropeff-inference.md)（`D133`）。
 - **待办总表**：[`docs/plan/todo.md`](./docs/plan/todo.md)，待执行的计划都记在这里，完成一项勾选一项。
 - **并行文档线**：P-33 §9 `ArenaStorable`、P-29 `v2`（附录 E）、P-04 `v4`（附录 C）均已于 2026-11-23 拍板，分别随 `S2.3-1a`、Wave 1 末 P-29 实施单（关 `D134`、`D153`、`D165`、`D167`，退役 `T12`）、Wave 2 `S2.4` 落地；P-30 `v2`。
-- **P-35 已拍板（2026-11-24，Q1～Q14 全部按推荐）**：废除 Arena 品牌系统，`@safe` 放行 `E0329` 改为运行期校验直访；只读借用登记 `active_reads` 并持 `KR`；默认轨借用冲突返回 `ArenaError.Borrowed`。P-34 撤回，`S2.3-1c` 取消，`S2.3-1b` 重写为无品牌清理。提案在 `P35-v2` 分支（`99ce1c08`），待合入 `develop`。
-- **台账**：统一收口在 [`docs/ledger/`](./docs/ledger/README.md)（编译器见 [`docs/ledger/compiler.md`](./docs/ledger/compiler.md)；在用临时措施只剩 `T12`；`D72` 已于 2026-11-22 根本解决）。健全性开放项：`D236`（临时值作实参、被调方经签名契约返回视图时漏报，Major；2026-11-23 复测范围含泛型，已排入 Wave 1 批次第 4 单）；`D241`（语句位 `@spin` 让 check 抛内部异常，Minor，随 `D166`）；层 2 开放：`D127`、`D232`。已裁定待排期：`D123`/`D129`、`D161`+`D162`、`D126` ①；排期待用户定：`D218`、`D223`、`D226`、`D228`、`D229`、`D230`；`D143` 排在 C99 后端开工前；`D76` 另案；`D46` 暂缓；`D41` 余量转推导引擎重构。
+- **P-35 已拍板（2026-11-24，Q1～Q14 全部按推荐）**：废除 Arena 品牌系统，`@safe` 放行 `E0329` 改为运行期校验直访；只读借用登记 `active_reads` 并持 `KR`；默认轨借用冲突返回 `ArenaError.Borrowed`。P-34 撤回，`S2.3-1c` 取消。已合入 `develop`（`ef45cee5`）；第 1 步前半（新 1b）已验收，后半在 `S2.3-1d`，运行期在 `S2.3-2`。
+- **台账**：统一收口在 [`docs/ledger/`](./docs/ledger/README.md)（编译器见 [`docs/ledger/compiler.md`](./docs/ledger/compiler.md)；在用临时措施 `T12`（随 `P-29` 退役）、`T13`（随 `S2.3-1d` 退役）；`D72` 已于 2026-11-22 根本解决）。健全性开放项：`D247`、`D248`（Major，运行期 UAF，已排 1d 之后修复单）；`D242`（Major，修复归属待用户定）；`D241`（语句位 `@spin` 让 check 抛内部异常，Minor，随 `D166`）；层 2 开放：`D127`、`D232`。既有 Minor 待排期：`D249`～`D252`、`D245` ②③；已裁定待排期：`D123`/`D129`、`D161`+`D162`、`D126` ①；排期待用户定：`D218`、`D223`、`D226`、`D228`、`D229`、`D230`；`D143` 排在 C99 后端开工前；`D76` 另案；`D46` 暂缓；`D41` 余量转推导引擎重构。
 - **多 Agent 编排工具链（顶层 `tools/`）**：[`preflight.ts`](./tools/preflight.ts)、[`tickets.ts`](./tools/tickets.ts)、[`orchestrator.ts`](./tools/orchestrator.ts)（V1.1.1，[设计](./docs/plan/agent_orchestrator_design.md)）已投入使用，支持默认后台运行、`watch` 看门狗、无参数 `status`（逐步骤进度）、合写模型/推理强度（如 `gemini-4-neon-high` / `opus-high`）、Native Token/费用去重、两段式人话 `plan.md` 与飞书精简通知。
 - **vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)）：阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型；D-2 暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。下一步 next/02–05 全卷复审；完成前 next/04、05、07 不升现行，不推进阶段 4/5。
 - **路线与总计划**：[`ROADMAP.md`](./ROADMAP.md)（`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std` → `v0.4` 多线程与异步 → `v1.0` 自举）；[全局实施计划](./docs/plan/next_full_implementation_plan.md)（已按新路线图重写，旧版与历史切片计划均已归档至 `docs/plan/archive/`）。暂缓：`README.md`、N3 实测、`public/`。

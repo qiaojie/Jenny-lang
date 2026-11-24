@@ -1,0 +1,16 @@
+module case
+pub struct Holder { pub s: str }
+pub struct OwnedBuf { pub buf: String }
+pub trait BadDef {
+  fn get(self) -> str
+  fn leak(self, mut dst: Holder) -> void { dst.s = self.get() }
+}
+impl BadDef for OwnedBuf { pub fn get(self) -> str { return self.buf.as_str() } }
+fn f() -> i64 {
+  var dst: Holder = Holder { s: "" }
+  if true {
+    val ob: OwnedBuf = OwnedBuf { buf: String.from_str("hello") }
+    ob.leak(mut dst)
+  }
+  return dst.s.len()
+}

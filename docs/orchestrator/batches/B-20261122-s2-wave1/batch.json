@@ -85,6 +85,15 @@
         "impl_timeout_sec": 5400,
         "accept_timeout_sec": 3600
       }
+    },
+    {
+      "id": "T-20261125-d247-d248-trait-flow-origin",
+      "title": "修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）",
+      "handoff_path": "docs/handoff/T-20261125-d247-d248-trait-flow-origin.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261124-s2-3-1d-safe-direct-access"
+      ]
     }
   ]
 }
