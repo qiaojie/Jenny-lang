@@ -16,7 +16,7 @@
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
-| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 | T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
@@ -640,6 +640,12 @@
 - **做了什么**：上一轮退回的两处都修好了。一是“先把 arena 和指针打包进局部变量，再返回这个变量”这种合法写法，不再被误判成错误。二是您在 Q1 裁定里要的“(*p).m(...)”提示，现在有测试锁住，撤掉就会报红。我还专门补了 7 格检查，确认修复没有把该报的错放过去；全部检查都通过，所以给出已验收。另记一条不影响合入的提醒：“从局部结构体取出指针字段再返回”这类写法静态查不出来，这是规范允许的漏报，运行期校验会兜底。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m49s · 测试耗时 5m42s · Token 3.65M（in 28 / out 17.5k / think 3.1k / cache 3.59M） · $1.42 · 24 轮
 - **相关产出**：提交 `aa16dce9` · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md) · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs) · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs) · [docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
+
+#### 步骤 12：合入前预演合并门禁（2026-11-25 04:27:32 +09:00）
+
+- **做了什么**：在 orch/T-20261124-s2-3-1d-safe-direct-access 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m39s
+- **相关产出**：提交 `12dc09c5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -776,8 +782,8 @@
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h11m（Agent 1h49m + 测试 22m16s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261124-s2-3-1d-safe-direct-access` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h20m（Agent 1h49m + 测试 30m55s）
 - **累计 Token 与费用**：agy 2.12M · claude 19.47M ($10.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [详细流水](runs/T-20261124-s2-3-1d-safe-direct-access.md)
 - **需你留意的事（共 22 项）**：
