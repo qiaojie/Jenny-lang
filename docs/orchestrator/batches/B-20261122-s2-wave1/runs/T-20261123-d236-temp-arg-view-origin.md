@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：4af4c0e1
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h51m（Agent 1h40m + 测试 10m34s）；消耗：agy 1.61M · claude 14.98M ($7.60)
+- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：31acfffc
+- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h56m（Agent 1h40m + 测试 15m35s）；消耗：agy 1.61M · claude 14.98M ($7.60)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-11-24 13:06:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q2.md |
 | 2026-11-24 13:07:57 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑；好的 |
 | 2026-11-24 13:17:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 496cb7d9 |
+| 2026-11-24 13:22:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-d236-temp-arg-view-origin |
 
 ## 主控实测
 
