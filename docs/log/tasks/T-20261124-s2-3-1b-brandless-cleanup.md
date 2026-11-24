@@ -2,8 +2,8 @@
 
 - **任务**：S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 `D243`
 - **批次**：`B-20261122-s2-wave1`
-- **Agent**：`agy-code`（实施线，第 0 步 + 编码实施 + 返工 1）
-- **分支 / 基准**：`orch/T-20261124-s2-3-1b-brandless-cleanup`（起点 `HEAD 1f9d0200`；对照基准 `origin/develop` `b51630c7`；实现提交 `a6c33acc`；返工提交 `8aa8c6ff`）
+- **Agent**：`agy-code`（实施线，第 0 步 + 编码实施 + 返工 1 + 返工 2/Q2）
+- **分支 / 基准**：`orch/T-20261124-s2-3-1b-brandless-cleanup`（起点 `HEAD 1f9d0200`；对照基准 `origin/develop` `b51630c7`；实现提交 `a6c33acc`；返工 1 提交 `8aa8c6ff`；返工 2 / Q2 提交 `b586c532`）
 - **交接单**：[`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md`](../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
 - **依据提案**：[`P-35`（已拍板 2026-11-24，Q1～Q14 全部按推荐）](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)
 - **状态**：🔎 自检通过，待独立验收
@@ -460,10 +460,29 @@
 
 ---
 
+## 11. 返工轮 2（Q1/Q2 拍板：排查种子 `20280017` 并修复 `fuzz.ts` 既有假阳性，台账 `D253`）
+
+- **起因**：复核轮主控对 `709b4899` 跑差分模糊种子 `20280017` 报“内存 0 / 类型 2”，触发 `Q1` 健全性红线；用户选 A 要求先查明根因，后对 `Q2` 拍板选 A 授权本单顺手修复 `compiler/tools/fuzz.ts` 多 `.jn` 目录种子过滤并登记台账 `D253`。
+- **根因定位与基线对照实测**：
+  - 两个“类型健全性缺陷”均源自多模块目录语料 `compiler/tests/spec_corpus/E0207/E0207-P23`（含 `Tapestry.toml`、`case.jn`、`dep.jn`）：① 变异「借用类型（borrow）」把 `dep.Holder { ... }` 赋给 `borrow dep.Holder`；② 变异「增加实参」调用 `dep.via_dyn(h, h)`（实参 2、形参 1）。
+  - 真实编译器 `jenny check` 在基线 `b51630c7` 与当前分支对两例结果完全一致：例 ① 报 4 条诊断（`E0203`、`E0345`×2、`E0515`），例 ② 报 1 条诊断（`E0346_ARG_COUNT_MISMATCH`）；**编译器健全性缺陷实为 `0`**。
+  - 假阳性根因：`fuzz.ts:816-820` `withMain` 剥离 `Unit.src`，使 `corpus.ts:143` `checkerVerdict` 以 `pkg = null` 跑 `checkModule`，无法装载同包兄弟模块 `dep.jn`，按 `surface/02 §7 第 7 条` 将 `dep.*` 降级为未装载外部成员而放行；但 `fuzz.ts:780` 仍把 `Unit.files` 里全部 `.jn` 传给 `jrt` 执行，造成检查器未加载 `dep.jn` 与 `jrt` 加载了 `dep.jn` 的不对称。在 `origin/develop`（`b51630c7`）导出副本上按 `withMain → checkerVerdict → jrt` 复现，两例 100% 产出相同假阳性。`fuzz.ts:869-871` 先例（`2e6b674b`、`e45cf1f7`）只过滤了含 `lib/` 与 `path =` 的目录种子，漏掉了 21 个同包多 `.jn` 目录。
+- **修复提交**：`b586c532` `[agy-code] fix(tools): 按 Q2 拍板修复 fuzz.ts 过滤同包多 .jn 目录种子（台账 D253）`（2 files changed, 6 insertions(+)）：
+  - `compiler/tools/fuzz.ts:873`：增过滤 `u.src !== undefined && statSync(u.src).isDirectory() && u.files.filter((f) => f.name.endsWith(".jn")).length > 1`（与既有 `lib/`、`path =` 过滤同口径；长期可升级 `checkerVerdict` 支持内存多模块包装载）。
+  - `docs/ledger/compiler.md`：新登记台账 **`D253`** 并按 Q2 选 A 标注自检通过待独立验收，追加变更日志一行。
+- **提交态实测（`b586c532`）**：
+  - **`node tools/fuzz.ts --n 3000 --seed 20280017 --show 5`**：语料种子 `1822`（过滤 21 个多 `.jn` 目录共 44 个 `.jn` 种子），有效变异体 `2374`（跳过 626），参考执行 `208006` 步，不可达语句变多 `0`，**健全性缺陷 `0`（内存）/ `0`（类型）**；
+  - **`node tools/regress.ts --full`**（按改动交叉校验工具 SOP 要求自跑 `--full`）：**`40 / 40`** 项通过（+ `E16x` `spec_corpus --cross-check` `1958 条 × 5 遍 差异 0` ✅），总耗时 `245.8s`；
+  - **`node tools/regress.ts --catalog`**：**`309 / 309`** 一致；
+  - **`node tools/preflight.ts --task T-20261124-s2-3-1b-brandless-cleanup --base origin/develop`**：提交本文档后复跑确认 8/8 通过。
+
+---
+
 ## 流程摩擦
 
-1. **交接单完成标准与实施 SOP G4 门禁口径冲突（已由第 0 步核对裁明）**：`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md` L142 写“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` L144 实施期 G4 跑 `regress` + `--catalog` 冲突；第 0 步核对明确本单未触发例外，实施方跑 `regress` + `--catalog`，`--full` 留验收线，已按此执行。
+1. **交接单完成标准与实施 SOP G4 门禁口径冲突（已由第 0 步核对裁明）**：`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md` L142 写“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` L144 实施期 G4 跑 `regress` + `--catalog` 冲突；第 0 步核对明确本单未触发例外，实施方跑 `regress` + `--catalog`，`--full` 留验收线（注：返工 2 按 Q2 拍板改动交叉校验工具 `fuzz.ts` 后，依 SOP 补跑了 `regress --full` 40/40 + `E16x` 通过）。
 2. **交接单 L67 与 `next/08` 实际含品牌措辞的诊断码清单有出入**：交接单列 `E0301`/`E0304`/`E0329`/`E0331`/`E0340`/`E0216`，但实查 `next/08` 中 `E0301`/`E0322`/`E0329` 原无品牌措辞，而 `E0325`/`E0345`/`W0306` 确含品牌措辞未点名；已按实查结果一并清理。
 3. **交接单 L117 提及的 `n08`/`n09` 不是独立 `.jn` 文件**：`docs/tests/2026-11-23_p35_brandless_arena_probes/` 下以 `run_probes.mjs` 内联保存 `n08`/`n09`；已改跑 `run_probes.mjs` 实测前后翻转。
 4. **环境缺少 `rg` 命令**：系统未安装 `ripgrep`，全仓检索已改用 `git grep` 与 Node 脚本。
 5. **`git archive` 导出副本不含 `compiler/node_modules`，直接跑 G4 导致 `E19` 与 `E37` 失败**：`git archive HEAD` 导出后首轮在 `/tmp/jenny-g4-1b` 跑 `regress.ts` 时因缺少 `node_modules` 中的 `typescript`，`E19`（`tsc`）与 `E37`（`state_guard.ts`）失败（38/40）；将工作区 `compiler/node_modules` 只读软链入导出副本后重跑全量 `regress.ts` 40/40 通过。
+6. **编排器生成 Q1 健全性红线决策单时未附 `fuzz --show` 变异体详情**：`T-20261124-s2-3-1b-brandless-cleanup_Q1.md` 仅给出“内存 0 / 类型 2”数字而未附最小化变异体，导致项目负责人与实施方需重新执行 `fuzz --seed 20280017 --show 5` 才能查明系 `fuzz.ts` 既有框架假阳性（`D253`）。

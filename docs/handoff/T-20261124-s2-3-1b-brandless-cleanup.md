@@ -224,6 +224,21 @@ P-35 第 1 步有两条相互独立的线：
 
 ---
 
+## 完成情况汇总（返工 2 · Q2 修复 D253）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 返工 2 提交**：`agy-code` / `b586c532`（改动 `compiler/tools/fuzz.ts` 与 `docs/ledger/compiler.md`，+6 行；零编译器源码改动）
+- **Q1/Q2 根因排查与修复**：
+  - 查明主控 fuzz 种子 `20280017` 报出的 2 处类型缺陷（源自 `E0207/E0207-P23` 多模块目录）均为 `compiler/tools/fuzz.ts` 既有框架假阳性（`withMain` 剥离 `Unit.src` 使 `checkerVerdict` 以 `pkg = null` 未加载 `dep.jn`，但 `jrt` 加载了全部 `.jn`；在 `origin/develop` `b51630c7` 导出副本 100% 复现，真实 `jenny check` 对两例分别正确报 4 条诊断与 `E0346`）。
+  - 按用户 Q2 拍板选 A，在 `compiler/tools/fuzz.ts:873` 参照 `2e6b674b`/`e45cf1f7` 过滤同包多 `.jn` 目录种子（涵盖 21 个目录），并在 `docs/ledger/compiler.md` 新登记台账 **`D253`**（状态：🔎 自检通过，待独立验收）。
+- **提交态实测验证（`b586c532`）**：
+  - `node tools/fuzz.ts --n 3000 --seed 20280017 --show 5`：1822 种子、2374 有效变异体、208006 步，**健全性缺陷 `0`（内存）/ `0`（类型）**；
+  - `node tools/regress.ts --full`：**`40 / 40`** 项通过（+ `E16x` `spec_corpus --cross-check` `1958 条 × 5 遍 差异 0` ✅），耗时 `245.8s`；
+  - `node tools/regress.ts --catalog`：**`309 / 309`** 一致；
+  - `node tools/preflight.ts --task T-20261124-s2-3-1b-brandless-cleanup --base origin/develop`：8 / 8 全部通过（`impact_scan` 4474 可比文件、预测外变化 **0**；`patch_census` 七列无增加 `W` -1）。
+
+---
+
 ## 人工决策记录（Q1：主控 fuzz 实测出现健全性缺陷（复核轮仍未清零））
 
 - **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
