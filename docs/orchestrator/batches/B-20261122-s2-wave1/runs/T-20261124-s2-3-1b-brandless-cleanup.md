@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：c13b9727
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h50m（Agent 1h28m + 测试 21m33s）；消耗：agy 1.71M · claude 13.89M ($7.28)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：0e33a5b4
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h32m + 测试 21m33s）；消耗：agy 1.78M · claude 13.89M ($7.28)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-11-24 20:17:17 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1b-brandless-cleanup |
 | 2026-11-24 20:22:50 +09:00 | ACCEPTING | BLOCKED_HUMAN | 健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md |
 | 2026-11-24 20:26:25 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；决策单中没有看到根因，先查一下 |
+| 2026-11-24 20:30:29 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md |
 
 ## 主控实测
 
@@ -47,3 +48,4 @@
 - 【流程摩擦·claude-acceptance·独立复核】编排模式禁用 diff / 验收要逐文件比对待验副本和基线副本 / 改用单条 node -e 做逐文件、逐行集合比对（只读）。
 - 【流程摩擦·claude-acceptance·独立复核】Bash 权限 / 一条带“; echo $?”的检查命令被拒 / 之后只用 node 开头的单条命令，探针和变异脚本放在报告探针目录里用 node 执行。
 - 【流程摩擦·claude-acceptance·独立复核】jenny run CLI / 加 --all 时只驱动自由函数、不跑 .jni 的 jenny_test 段，帮助里没写清 / 第一次配对探针的结果读错了，已在 run_probes.mjs 里按有没有 .jni 分开跑。
+- 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能看到具体变异并查明属 fuzz.ts 既有框架假阳性。
