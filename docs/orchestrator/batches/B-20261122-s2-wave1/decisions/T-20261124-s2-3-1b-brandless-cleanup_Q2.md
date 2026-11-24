@@ -1,7 +1,7 @@
 # T-20261124-s2-3-1b-brandless-cleanup · 决策单 Q2：健全性红线 · 已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261122-s2-wave1
 - 任务：T-20261124-s2-3-1b-brandless-cleanup · 已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261124-s2-3-1b-brandless-cleanup @ 0e33a5b4
+- 分支与最新提交：orch/T-20261124-s2-3-1b-brandless-cleanup @ 39a1aab4
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：好的
+- 拍板人：human，2026-11-24 20:31:38 +09:00

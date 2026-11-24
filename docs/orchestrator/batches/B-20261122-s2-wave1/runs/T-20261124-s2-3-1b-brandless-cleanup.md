@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：0e33a5b4
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：39a1aab4
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h54m（Agent 1h32m + 测试 21m33s）；消耗：agy 1.78M · claude 13.89M ($7.28)
 
 ## 状态迁移
@@ -23,6 +23,7 @@
 | 2026-11-24 20:22:50 +09:00 | ACCEPTING | BLOCKED_HUMAN | 健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md |
 | 2026-11-24 20:26:25 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；决策单中没有看到根因，先查一下 |
 | 2026-11-24 20:30:29 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md |
+| 2026-11-24 20:31:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
 
 ## 主控实测
 

@@ -230,3 +230,12 @@ P-35 第 1 步有两条相互独立的线：
 - **说明：** 决策单中没有看到根因，先查一下
 - **拍板人与时间：** human，2026-11-24 20:26:25 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md`
+
+---
+
+## 人工决策记录（Q2：已查明种子 20280017 的 2 处类型缺陷均为 compiler/tools/fuzz.ts 未过滤同包多 .jn）
+
+- **选择：** A（(推荐) 授权本单顺手修复 fuzz.ts 多 .jn 目录种子过滤并登记台账 D253，重跑门禁后送验收复核）；动作：resume（→ IMPLEMENTING）
+- **说明：** 好的
+- **拍板人与时间：** human，2026-11-24 20:31:38 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md`
