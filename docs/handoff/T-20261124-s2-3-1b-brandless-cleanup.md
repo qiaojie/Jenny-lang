@@ -221,3 +221,12 @@ P-35 第 1 步有两条相互独立的线：
   - `node tools/regress.ts --catalog`：**`309 / 309`** 一致；`docs_audit` 失效链接 **0**（139 文件）
   - `node tools/preflight.ts --task T-20261124-s2-3-1b-brandless-cleanup --base origin/develop`：8 / 8 全部通过（`impact_scan` 4474 可比文件、预测外变化 **0**；`patch_census` 七列无增加 `W` -1）
 - **台账与提案状态**：沿用首轮 `a6c33acc` 的“🔎 自检通过，待独立验收”口径（`D243`/`D244`/`G-34`/`T13` 与 P-35 状态行均已登记），待独立验收复核通过后由验收线收尾。
+
+---
+
+## 人工决策记录（Q1：主控 fuzz 实测出现健全性缺陷（复核轮仍未清零））
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 决策单中没有看到根因，先查一下
+- **拍板人与时间：** human，2026-11-24 20:26:25 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q1.md`
