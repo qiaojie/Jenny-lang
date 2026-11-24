@@ -1308,6 +1308,58 @@ fn bad() -> i64 {
 `, ["E0203_VIEW_STRUCT_ESCAPE", "E0202_VIEW_INVALIDATION"]);
 });
 
+test("T52 D236（自环去重与同包跨模块锁死）：mut self 经 mut dyn 不自环污染 place:self（NM8）；同包 case.dep via_dyn/via_gen 均拦截临时值", () => {
+  clean(`
+struct Sc { s: []i64, n: i64 }
+trait Tm { fn inc(mut self) -> i64 }
+impl Tm for Sc { fn inc(mut self) -> i64 { self.n = self.n + 1; return self.n } }
+fn bump(mut d: dyn Tm) -> i64 { return d.inc() }
+impl Sc { fn sel(mut self) -> i64 { return bump(mut self) } }
+fn ok() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(7)
+  var r: Sc = Sc { s: a.as_slice(), n: 1 }
+  return r.sel()
+}
+`);
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(
+      join(dir, "dep.jn"),
+      `module case.dep
+pub struct Holder { pub s: str }
+pub trait Tr { fn name(self) -> str }
+impl Tr for Holder { pub fn name(self) -> str { return self.s } }
+pub fn via_dyn(t: dyn Tr) -> str { return t.name() }
+pub fn via_gen<T: Tr>(t: T) -> str { return t.name() }
+`,
+    );
+    const badPath = join(dir, "main.jn");
+    writeFileSync(
+      badPath,
+      `module case
+import case.dep
+fn bad_dyn() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = dep.via_dyn(dep.Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+fn bad_gen() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = dep.via_gen(dep.Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}
+`,
+    );
+    const r = checkFile(badPath, false);
+    const codes = r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code));
+    assert.equal(codes.filter((c) => c === "E0207_LOCAL_VIEW_RETURN_ESCAPE").length, 2, `同包跨模块须报 2 条 E0207，实得：[${codes.join(", ")}]`);
+    assert.equal(codes.filter((c) => c === "E0202_VIEW_INVALIDATION").length, 2, `同包跨模块须报 2 条 E0202，实得：[${codes.join(", ")}]`);
+  });
+});
+
 
 
 

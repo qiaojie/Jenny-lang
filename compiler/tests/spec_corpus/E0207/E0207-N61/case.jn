@@ -1,10 +1,10 @@
 // case: E0207-N61
-// spec: core/03 §3.6、§3.7（D236 跨模块同构对）：跨模块调用 dep.via_dyn 传临时值，与单文件 E0207-N34 结论一致
+// spec: core/03 §3.6、§3.7（D236 跨模块同构对）：跨包调用 dep.via_dyn 传临时值，与单文件 E0207-N34 结论一致
 // expect: E0207, E0202
 // mode: run
 // milestone: M5
 module case
-import case.dep
+import dep
 fn bad_dyn() -> i64 {
   var buf: String = String.from_str("hello")
   val v: str = dep.via_dyn(dep.Holder { s: buf.as_str() })

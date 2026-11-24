@@ -491,7 +491,7 @@ export function flowContractEdges(
     const ty = effTy(p);
     if (isView(model, ty, viewTp)) {
       if (retMayBeView) edges.push({ kind: "in", paramIndex: i, dest: "ret" });
-      for (const d of mutViewDests) edges.push({ kind: "in", paramIndex: i, dest: d });
+      for (const d of mutViewDests) if (d !== p.name) edges.push({ kind: "in", paramIndex: i, dest: d });
     }
     const isStackDynSelf =
       p.isSelf && ty !== null && ty.kind === "name" && (ty.name === "dyn" || ty.name === "mutdyn");
