@@ -15,7 +15,7 @@
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
-| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
+| T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
 
@@ -91,6 +91,10 @@
 | P63 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·agy-code·编码与自检】编排器 Q2 选 A 拍板（D236 按已验收收尾、D248 另开单）后，decide --choice A 仍将任务 | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P64 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·独立复核】编排器在用户 Q2 选 A（直接按已验收收尾）后，仍把任务退回实施线跑了一轮返工，而不是直达验收收尾； | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P65 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·独立复核】上一轮的导出副本已被清理，没法对两轮的编译器源码直接做哈希比对；我改为与 merge-base 重新  | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P66 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 / 交接单完成标准：SOP 规定实施方 G4 跑全量 regress 加 --catal | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P67 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L67 / next/08 诊断码清单：交接单点名清理 E0301、E0304、E0329（删“或为 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P68 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L117 先红用例路径：交接单要求实测 n08、n09，但对应探针目录里 n08/n09 并非独立  | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P69 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·agy-code·第 0 步：写设计卡】环境工具：系统未安装 rg（ripgrep 报 command not found）；已改用 git gre | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -426,6 +430,14 @@
 - **做了什么**：在 orch/T-20261123-d236-temp-arg-view-origin 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m12s
 - **相关产出**：提交 `de1ee695`
+
+#### 任务 T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-24 18:45:30 +09:00）
+
+- **做了什么**：第 0 步已把全仓所有 Arena 品牌触点、开放台账、规范条款与先红基线全部核实清楚并落盘，未改实现代码。实查确认：删除品牌不会造成字符字面量歧义，退役 6 个品牌码的语料已有三次整目录删除的明确先例，删去品牌条款也不会留下无品牌语义缺口，且整体以纯删减为主、无需再拆单。同时额外查出参考后端枚举、内建同步脚本和两份规范附页里遗漏的品牌残留，已一并纳入设计卡与影响预测清单，可直接进入第 0 步复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m17s · 测试耗时 0s · Token 553.8k（in 494.8k / out 59.0k / think 20.5k / cache 6.56M） · 1 轮
+- **相关产出**：提交 `4d3377b5` · [docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -528,11 +540,15 @@
 
 #### T-20261124-s2-3-1b-brandless-cleanup · S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 13m17s（Agent 13m17s + 测试 0s）
+- **累计 Token 与费用**：agy 553.8k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md) · [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [详细流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 4 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】实施 SOP §5 / 交接单完成标准：SOP 规定实施方 G4 跑全量 regress 加 --catalog 且交接单不得把实施方门禁提升到 --full，但本单交接单 L142 要求完成标准为 regress --full 全绿（本单未触及交叉校验/状态复位例外）；已在任务日志登记，留待第 0 步复核明确实施期门禁口径。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L67 / next/08 诊断码清单：交接单点名清理 E0301、E0304、E0329（删“或为形参补品牌”）、E0331、E0340、E0216，实查发现 E0301/E0322/E0329 在 next/08 正文原无品牌措辞（“或为形参补品牌”在 next/04），而 E0325、E0345、W0306 在 next/08 确含品牌措辞未点名；已按实查结果在设计卡触点清单补齐。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L117 先红用例路径：交接单要求实测 n08、n09，但对应探针目录里 n08/n09 并非独立 .jn 文件而是内联在 run_probes.mjs 中；已通过运行该脚本完成实测并记录现状。
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】环境工具：系统未安装 rg（ripgrep 报 command not found）；已改用 git grep 与 Node 脚本完成全仓精确扫描。
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 
