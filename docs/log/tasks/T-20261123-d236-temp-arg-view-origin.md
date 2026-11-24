@@ -372,6 +372,30 @@
 
 ---
 
+## 返工与 Q2 裁定响应（REWORK）
+
+### 1. 做了什么
+
+1. **执行用户 Q2 裁定（选 A，`4af4c0e1`）：** 独立验收（[`2026-11-24_d236_temp_arg_view_origin_acceptance.md`](../../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md)）确认本单 D236 修复本身合格、修法根本、门禁全绿、留出探针 28/28 符合期望、零误拒；因新查出既有且不同根因的健全性缺陷 `D248`（关联类型投影 `T.Item` 返回来源丢失），用户拍板选 A——`D248` 与 `D247` 同样留在台账另开独立修复单排期，`D236` 按“已验收（根本）”收尾。因此本轮**零改动编译器源码**（`compiler/src/` 与独立验收对象 `33945f63` 完全一致）。
+2. **落实验收报告 §5 附带建议：**
+   - **A6 闭包 `env` 边锁定（提交 `c98e73e7`）：** 新增 `compiler/tests/spec_corpus/E0202/E0202-N91.jn`（闭包在内层块捕获外层 `buf` 的视图 `s` 并经 `v = g()` 返回给外层变量，块外改写 `buf` 须报 `E0202`），同步更新 `docs/design/specs/tests/regression_catalog.md` §1 E16 基线至 `1965 条（run 1921/1921、gap 39、known 5）`。
+   - **A2 / A3 / A5 / A8 精度与对称性分支说明：**
+     - `A2`（`tpBounds` 的 `Self -> autoDeref(rt)`）、`A3`（`boundMethodSig` 的 `Self -> name(owner)`）与 `A8`（`mapTok("in")` 中 `subst(p.ty, hit.substEnv)`）服务于调用点类型代换精度与口径统一；单刀撤回后 `"Self"` 仍留在 `allTp` / `viewTp` 内并走失败关闭保守判定，且 `mapTok("in")` 对非视图具体实参返回空集，故不影响健全性。
+     - `A5`（`callApply` 传 `recvTy`）与 `substEnv["Self"]` 语义一致，确保 `effTy(self)` 始终准确读取调用点接收者类型（含 `isStackDynSelf` 区分栈 `dyn`/`mut dyn` 与 `heap dyn`），单刀撤回后有 `substEnv["Self"]` 兜底，不影响健全性。
+3. **文档与台账闭环：** 在 `docs/ledger/compiler.md` 为 `D248` 追加用户 Q2 选 A 拍板记录、为 `D236` 追加返工补 A6 锁定语料记录（实施方严守铁律 6，仍写“自检通过，待独立验收”，由验收线在复核轮写入“已验收（根本）”）；在交接单文末追加 `## 完成情况汇总（返工）`。
+
+### 2. 返工轮提交与实测验证（提交态 `c98e73e7`）
+
+- **提交：** `c98e73e7`（`[agy-code] test(corpus): 新增 E0202-N91 锁死 FlowContract 闭包 env 边（验收撤回变异 A6）`）+ 本次 `docs(tasks)` 返工收尾提交。
+- **验收脚本 `mutations.mjs A6` 实测：** `FlowContract 不发 env 边（hasEnv 恒 false）` → 语料 `1920/1921`，**`E0202-N91` 变红（缺 `E0202`）**。
+- **全量回归与目录校验（`c98e73e7`）：**
+  - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`E16` `1965` 条 `run 1921/1921`、`E23` `0/0`、`E24` `0/0`、`E33` `1145/1145`）。
+  - `cd compiler && node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+- **文档审计与 `preflight`：** 详见本次 `docs(tasks)` 提交后的最终实测（`docs_audit` 失效链接 `0`、`preflight` 8/8 通过退出码 `0`）。
+
+---
+
 ## 流程摩擦
 
 1. **`fuzz.ts` 内存单文件剥离路径（`withMain` 删 `u.src`）与同包多模块目录语料不兼容：** `compiler/tools/fuzz.ts:869-871` 仅跳过含 `lib/` 或 `Tapestry.toml` 含 `path =` 的目录种子，未跳过不含 `path =` 的同包多模块目录语料（如原 `E0207-N61` 含 `Tapestry.toml` + `dep.jn` + `case.jn`）。变异 `dep.jn` 时 `withMain` 删除 `u.src`，导致 `checkerVerdict` 以 `pkg = null` 把 `import case.dep` 当作外部未装载模块零诊断放行，而 `load(asts)` 又把两文件同装进 `jrt` 跑出预期 UAF，造成 `E24` 误报“内存健全性缺陷 #1”。因 `fuzz.ts` 属测试基础设施且不在本单范围，未修改 `fuzz.ts`，改为将 `E0207-N61` / `E0207-N66` 对齐既有 `E0207-N30` 的 `[dependencies] dep = { path = "dep" }` 布局，并将同包 `case.dep` 跨模块检验锁入 `flow_summary_tests` `T52`；建议后续另单补齐 `fuzz.ts` 对多 `.jn` 同包目录种子的过滤或内存包装载。
+2. **编排器 Q2 选 A 拍板后路由回实施返工而非直接进验收收尾：** 验收线因范围外既有缺陷 `D248` 挂 `NEED_HUMAN`（Q2），用户拍板选 A（D236 直接按“已验收（根本）”收尾，D248 另开单），但编排器 `decide --choice A` 仍将任务从 `BLOCKED_HUMAN` 路由回实施线 `IMPLEMENTING`（返工轮），多跑一轮实施与完整 `regress`/`preflight`。处理：本轮不改动已通过验收的编译器源码，利用返工轮补齐验收报告 §5 建议的 A6 闭包 `env` 边锁定语料 `E0202-N91`、注明 A2/A3/A5/A8 精度性质并同步台账 `D248` 拍板状态，重跑全量 `regress` 与 `preflight` 后交回验收线写“已验收（根本）”。

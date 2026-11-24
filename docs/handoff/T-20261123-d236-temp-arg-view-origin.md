@@ -142,3 +142,16 @@
 - **说明：** 好的
 - **拍板人与时间：** human，2026-11-24 13:07:57 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，`orch/T-20261123-d236-temp-arg-view-origin`（返工提交 `c98e73e7`）
+- **Q2 裁定响应：** 按用户 Q2 拍板（选 A，`4af4c0e1`），`D248`（关联类型投影返回来源丢失，与 `D236` 不同根因）与 `D247` 一样保持台账登记另开独立修复单，本轮未改动任何编译器源码（`compiler/src/` 与独立验收对象 `33945f63` 完全一致）。
+- **落实验收报告 §5 建议：**
+  - 新增规范语料 `compiler/tests/spec_corpus/E0202/E0202-N91.jn`（共 59 条），锁死 `FlowContract` 闭包捕获 `env → ret` 边（实测 `mutations.mjs A6` 将 `hasEnv` 改 `false` 后 `E0202-N91` 立即变红：`1920/1921`）；同步更新回测清单 E16 基线至 `1965 条（run 1921/1921）`。
+  - 在任务日志中注明 A2 / A3 / A5 / A8 为精度/对称性分支（单刀撤回退回 `"Self"` 兜底，仅偏保守而不影响健全性）。
+  - 在 `docs/ledger/compiler.md` 追加 `D248` 的 Q2 拍板记录与 `D236` 的返工自检记录（只追加，不越权写“已验收”）。
+- **提交态 `c98e73e7` 实测：** `mutations.mjs A6` 红 `E0202-N91`；`cd compiler && node tools/regress.ts` **40 / 40**；`regress.ts --catalog` **309 / 309 一致**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 `0`。
