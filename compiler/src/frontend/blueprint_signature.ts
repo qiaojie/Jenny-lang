@@ -112,8 +112,7 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
       }).join(".");
     }
     case "TypeNullable": return `${ser(t.inner, env, seen)}?`;
-    case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""}${t.brand !== null ? `('${t.brand})` : ""} ${ser(t.inner, env, seen)}`;
-    case "TypeBrand": return `'${t.name}`;
+    case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${ser(t.inner, env, seen)}`;
     case "TypeConstArg": return `#${serAny(t.expr, env)}`;
     case "TypeArray": {
       const lenId = t.lenExpr === undefined ? null : t.lenExpr.kind === "IdentExpr" ? t.lenExpr.name : null;

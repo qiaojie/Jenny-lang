@@ -131,12 +131,12 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         const f = t.inner;
         return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
       }
-      // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a：无品牌 arena 族（5 种形态）有完整核心类型；
-      // 带品牌 arena('a) 与 gc / shared / raw 仍 deferred，按未知处理
+      // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a/1b：arena 族（5 种形态，P-35 已移除品牌）有完整核心类型；
+      // gc / shared / raw 仍 deferred，按未知处理
       if (t.ctor === "handle" || t.ctor === "borrow") {
         return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(t.inner, seenAliases) ?? unknown()] };
       }
-      if (t.ctor === "arena" && t.brand === null) {
+      if (t.ctor === "arena") {
         const isMut = t.params.includes("mut");
         if (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
           return { kind: "name", name: ARENA_STR, args: [] };
@@ -167,7 +167,6 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
     case "TypeResult":
       // 类型实参位置的 T ! E：值类型按 ok 侧取（错误侧不进签名）
       return coreType(t.ok, seenAliases);
-    case "TypeBrand":
     case "TypeConstArg":
       return unknown();
     case "TypeDyn": {

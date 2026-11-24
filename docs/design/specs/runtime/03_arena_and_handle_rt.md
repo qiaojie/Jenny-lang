@@ -31,10 +31,9 @@ typedef struct jn_arena_chunk {
 
 ### 1.2 `arena T` 解引用校验与 `KR` 读者计数守卫（对应 [`core/05`](../core/05_storage_classes.md)）
 
-1. **无品牌 `arena T` 动态校验**：
-   * 物理表示为 `{ idx: u32, gen: u32, obj: T* }`（64 位 16B / 32 位 12B；`idx == UINT32_MAX` 为 `null`）；
-   * 在 `p.get()` 或解引用点：检验 `idx < table.len && table.slots[idx].gen == p.gen && table.slots[idx].head_chunk != NULL`，失配立即触发 `ARENA_STALE_ACCESS`（或返回空/错误）；
-   * 带品牌 `arena('a) T` 在品牌作用域内由静态类型系统保证 `table.slots[idx].gen == p.gen`，免除运行期代际比对，但物理布局与 `arena T` 100% 位恒等（M-S2）。
+1. **`arena T` 动态校验**（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌）：
+   * 物理表示为 `{ idx: u32, gen: u32, obj: T* }`（64 位 16B / 32 位 12B；`idx == UINT32_MAX` 为 `null`）；`arena str` / `arena []T` / `arena(mut) []T` 为 `{ idx: u32, gen: u32, ptr, len }`（64 位 24B / 32 位 16B）；
+   * 在 `p.get()` 或解引用点：检验 `idx < table.len && table.slots[idx].gen == p.gen && table.slots[idx].head_chunk != NULL`，失配返回空/错误（`ArenaError.Invalid`）。
 2. **`KR` 读者计数守卫与三步销毁协议**：
    * 当从非平凡 `arena T` 对象派生局部视图（如 `arena str` 借出 `str`）时，入口执行 `slot->readers++`（检出达到 `UINT32_MAX` 时触发 `REFCOUNT_OVERFLOW`），视图借用区间结束（或拆栈）时执行 `slot->readers--`；
    * **`__jn_arena_destroy(idx, gen)` 三步协议**：

@@ -117,9 +117,8 @@ const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   ["gc(weak) T 类型", M(`fn f(w: gc(weak) Node) {}`), "RefCtor"],
   ["gc dyn 托管擦除载体", M(`fn f(w: gc dyn Show) {}`), "RefCtor"],
   ["gc fn 托管函数载体", M(`fn f(w: gc fn() -> void) {}`), "RefCtor"],
-  ["arena('a) T 品牌化类型（留 1b）", M(`fn f(p: arena('a) Node) {}`), "RefCtor"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
-]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena 类型头、new arena(a) 与 AnnotatedStmt 语句级 @safe
+]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena / new arena(a) / AnnotatedStmt；2026-11-24 S2.3-1b / P-35 移除品牌系统
 
 test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
@@ -153,7 +152,7 @@ test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} /
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
 });
 
-test("③ 门禁放开（S2.2-1 + S2.3-1a）：handle / borrow / 无品牌 arena / new arena(a) / AnnotatedStmt 不再命中 E0109；gc / 品牌化 arena('a) / shared / raw 仍拦", () => {
+test("③ 门禁放开（S2.2-1 + S2.3-1a/1b）：handle / borrow / arena / new arena(a) / AnnotatedStmt 不再命中 E0109；gc / shared / raw 仍拦", () => {
   const open = M(
     `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64) -> void ! HandleError {\n` +
       `  val h = new handle Node { v: 0 }\n` +
@@ -165,8 +164,8 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a）：handle / borrow / 无品牌 arena
   );
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
-  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a 放开的构造不得触发 E0109");
-  for (const [name, src] of [["gc", "fn f(p: gc Node) {}"], ["branded arena", "fn f(p: arena('a) Node) {}"], ["branded BumpArena", "fn f(a: BumpArena<'a>) {}"], ["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new gc", "fn f() {\n  val n = new gc Node { v: 0 }\n}"]] as const) {
+  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b 放开的构造不得触发 E0109");
+  for (const [name, src] of [["gc", "fn f(p: gc Node) {}"], ["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new gc", "fn f() {\n  val n = new gc Node { v: 0 }\n}"]] as const) {
     const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
     assert.ok(featureGate(q.file).length > 0, `${name} 仍须被门禁拦下`);
   }

@@ -1,0 +1,9 @@
+// case: E0339-N172
+// spec: next/04 §1.2, next/10（P-35 废除品牌系统后，ArenaError.BrandMismatch 已从 domains.jni 移除，访问已移除变体报 E0339）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> void ! ArenaError {
+  raise ArenaError.BrandMismatch
+}

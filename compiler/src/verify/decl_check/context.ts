@@ -631,7 +631,7 @@ export const gatedBy = (dc: DeclCheckCtx, owner: string): "gated" => { dc.state.
 export const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string | null => {
   if (t === null || t === undefined || d > 8) return null;
   if (t.kind === "TypeRef") {
-    if (t.ctor === "arena") return t.brand !== null ? (GATED_CTOR_OWNER.arena ?? "S2.3") : deferredOwnerIn(t.inner, d + 1);
+    if (t.ctor === "arena") return deferredOwnerIn(t.inner, d + 1);
     return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.3–S4.1" : deferredOwnerIn(t.inner, d + 1);
   }
   if (t.kind === "TypeName") {

@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub fn f(a: BumpArena<'a>, p: arena('a) Node) -> i64
+```

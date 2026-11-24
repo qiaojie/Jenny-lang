@@ -335,7 +335,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | :-: | :--- | :--- | :--- |
 | 1 | 标量、`bool`、`char`、`literal`、`String` | 是 | 是（`String` 的前提：`0b01` 态 RC 原子增减，[core/01 §3.2](../core/01_types.md)） |
 | 2 | 视图：`str`、`[]T`、`fn(A) -> B`（栈接口与栈闭包）、`dyn Trait` / `mut dyn Trait`（栈胖指针）、含视图字段或载荷的聚合 | 否 | 否 |
-| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle(own) U`、`handle U`（主柄与弱柄，P-20，`P20-R7`）、`borrow U`、`borrow(mut) U`、`arena U`、`arena('a) U`、`arena(mut) U`、`arena(mut, 'a) U`、`arena str`、`arena('a) str`、`BumpArena`、`BumpArena<'a>`（`arena(mut)` 与 `arena str` 2026-10-26 补行，同 [next/04](./04_arena.md) 的 `!Send`） | 否 | 否 |
+| 3 | 域绑定：`gc U`、`gc? U`、`gc(weak) U`、`gc fn`、`gc dyn Trait`、`handle(own) U`、`handle U`（主柄与弱柄，P-20，`P20-R7`）、`borrow U`、`borrow(mut) U`、`arena U`、`arena(mut) U`、`arena str`、`arena []U`、`arena(mut) []U`、`BumpArena`（`arena(mut)` 与 `arena str` 2026-10-26 补行；`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌形态并补切片，同 [next/04](./04_arena.md) 的 `!Send`） | 否 | 否 |
 | 4 | `raw U` | 否（默认；豁免机制见 next/06 §B.4） | 否 |
 | 5 | `heap U`、`heap? U` | $\iff \text{Send}(U)$ | $\iff \text{Sync}(U)$ |
 | 6 | 聚合与和类型：struct、元组、`[N]T`、enum、`T?`、`T ! E`、具名 `error` | 全部字段 / 元素 / 变体载荷均 `Send` | 全部均 `Sync` |

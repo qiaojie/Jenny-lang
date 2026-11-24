@@ -1,0 +1,28 @@
+// case: E0340-P4
+// spec: next/01 §2.2、§3.2（台账 D243 ① / P-35 R1）：泛型两阶段 typeid<T>() 以 BumpArena / Document / arena Node 实例化均合法
+// expect: -
+// mode: run
+// exec: driver 含泛型辅助函数 tid<T>
+// milestone: M5
+
+struct Node { kind: i64 }
+struct Document {
+  arena: BumpArena
+  root: arena Node
+}
+
+fn tid<T>() -> u64 {
+  return typeid<T>()
+}
+
+fn good_d243_generic_typeid() -> u64 {
+  val a: u64 = typeid<BumpArena>()
+  val b: u64 = typeid<Document>()
+  val ga: u64 = tid<BumpArena>()
+  val gb: u64 = tid<Document>()
+  val gn: u64 = tid<arena Node>()
+  assert(a == ga)
+  assert(b == gb)
+  assert(gn != 0)
+  return ga
+}

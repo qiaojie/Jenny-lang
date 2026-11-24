@@ -44,14 +44,14 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：137 码（退役 8），21 别名，24 故障名（2026-11-23 S2.3-0：W0204/W0306/W0307 与 ARENA_SLICE_BAD_LENGTH 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：137 码（退役 14），27 别名，24 故障名（2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 与 ARENA_SLICE_BAD_LENGTH 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 137);
-  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 8);
-  assert.equal(reg.aliases.length, 21);
+  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 14);
+  assert.equal(reg.aliases.length, 27);
   assert.equal(reg.panics.length, 24);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/archive/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0303: "退役", E0321: "退役", E0330: "退役", E0332: "退役", E0333: "退役", E0334: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });
@@ -83,7 +83,7 @@ test("编译器全部全名已登记（现有 88 个名字全覆盖，R15 S6-4 �
   assert.ok(!files.some((f) => f.path === REGISTRY_GEN_REL), "生成物不参与扫描");
   assert.deepEqual(scanCompilerSources(files, reg), []);
   const used = new Set(files.flatMap((f) => [...f.text.matchAll(/"([EW]\d{4}_[A-Z0-9_]+)"/g)].map((m) => m[1])));
-  assert.equal(used.size, 110); // 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
+  assert.equal(used.size, 109); // 2026-11-24 S2.3-1b / P-35 退役 E0303（110 → 109）；此前 2026-11-23 S2.3-1a 增 10 码（E0323/E0324/E0325/E0327/E0328/E0329/E0331/W0204/W0306/W0307）；此前 100：2026-11-22 G-04 / F9 退役并移除未用常量 E0706；此前 101：D198 增 E0115（.jn 中未在 .jni 声明的 pub 项）；P-28 增 W0305（丢弃型 *e 的未使用值警告）；P-27 增 W0304（可空元素歧义警告，解析器直接发）；D178 增 E0114（配对签名不一致）；D124 增 E0352；D115 增 E0228；D114 增 W0203（多写的 own）；S2.2-1 增 E0335（TreeOnly 擦除 / 句柄载荷）；S2.2-2 增 E0227 / E0326（rcheck 围栏）、W0201（guard 逃逸告警）
 });
 
 test("规范正文全部码与全名一致（扫描覆盖 mvp 与 next 两目录）", () => {

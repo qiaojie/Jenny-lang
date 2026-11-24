@@ -51,10 +51,10 @@ function parse(src: string, file: string): { ast: ModuleFile; diagnostics: Parse
 const fmtDiags = (ds: readonly ParseDiagnostic[]): string =>
   ds.map((d) => `${d.message} @${d.span.startLine}:${d.span.startCol}`).join("\n");
 
-// ---- 正例 1：覆盖表完备性（143 条产生式无一遗漏；2026-11-23 S2.3-0 增 AnnotatedStmt；2026-11-01 P-17 增 ConstDecl/TypeAliasDecl 等） ---------
-test("覆盖表条目 = 143 条产生式全集（A.8 七条词法元素豁免）", () => {
+// ---- 正例 1：覆盖表完备性（141 条产生式无一遗漏；2026-11-24 S2.3-1b / P-35 删 ArenaArgs 与 Brand） ---------
+test("覆盖表条目 = 141 条产生式全集（A.8 六条词法元素豁免）", () => {
   const all = new Set(PRODUCTIONS.map((p) => p.name));
-  assert.equal(all.size, 143);
+  assert.equal(all.size, 141);
   const covered = new Set(COVERAGE.map(([n]) => n));
   for (const [name] of COVERAGE) {
     assert.ok(all.has(name), `覆盖表条目 ${name} 不是附录 A 产生式名`);
@@ -160,21 +160,28 @@ test("类型命名空间保留域词：struct heap / 泛型形参 shared 报诊�
   assert.ok(d2.some((d) => d.message.includes("类型命名空间保留")), fmtDiags(d2));
 });
 
-test("嵌套泛型 >> 闭合与品牌实参：Vec<Vec<i64>> / BumpArena<'a> / arena('a) T", () => {
-  const { ast, diagnostics } = parse(M(`fn f(v: Vec<Vec<i64>>, mut a: BumpArena<'a>, n: arena('a) Node) -> shared Atomic<i64> {\n  return x.as<Vec<i64>>()\n}`), "<nest>");
+test("嵌套泛型 >> 闭合与无品牌 Arena：Vec<Vec<i64>> / BumpArena / arena Node", () => {
+  const { ast, diagnostics } = parse(M(`fn f(v: Vec<Vec<i64>>, mut a: BumpArena, n: arena Node) -> shared Atomic<i64> {\n  return x.as<Vec<i64>>()\n}`), "<nest>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const kinds = countNodeKinds(ast);
-  assert.equal(kinds.get("TypeBrand"), 1);
   assert.equal(kinds.get("TypeRef"), 2);
 });
 
-test("ArenaArgs：arena(mut) / arena(mut, 'a) 往返打印；品牌在前加 mut 报顺序诊断", () => {
-  const { ast, diagnostics } = parse(M(`fn f(a: arena(mut) Cell, c: arena(mut, 'a) Cell, n: arena('a) Node) {}`), "<arena>");
+test("arena(mut) 往返打印；P-35 移除品牌后 BumpArena<'a> / arena('a) / arena(mut, 'a) 各恰报 1 条词法 E0105 且零级联解析错", () => {
+  const { ast, diagnostics } = parse(M(`fn f(a: arena(mut) Cell, n: arena Node) {}`), "<arena>");
   assert.deepEqual(diagnostics, [], fmtDiags(diagnostics));
   const out = printModule(ast);
-  assert.ok(out.includes("arena(mut) Cell") && out.includes("arena(mut, 'a) Cell") && out.includes("arena('a) Node"), out);
-  const bad = parse(M(`fn f(c: arena('a, mut) Cell) {}`), "<arena-bad>").diagnostics;
-  assert.ok(bad.some((d) => d.message.includes("`mut` 在前")), fmtDiags(bad));
+  assert.ok(out.includes("arena(mut) Cell") && out.includes("arena Node"), out);
+  for (const [label, code] of [
+    ["BumpArena<'a>", M(`fn f(a: BumpArena<'a>) {}`)],
+    ["arena('a) Node", M(`fn f(n: arena('a) Node) {}`)],
+    ["arena(mut, 'a) Cell", M(`fn f(c: arena(mut, 'a) Cell) {}`)],
+    ["arena('a, mut) Cell", M(`fn f(c: arena('a, mut) Cell) {}`)],
+  ] as const) {
+    const r = parse(code, `<${label}>`);
+    assert.equal(r.diagnostics.length, 1, `${label} 应恰报 1 条迁移诊断，实际：${fmtDiags(r.diagnostics)}`);
+    assert.ok(r.diagnostics[0]!.message.includes("P-35"), fmtDiags(r.diagnostics));
+  }
 });
 
 test("import c 仅在其后为字符串时是 C 导入；import c.x 是普通模块路径", () => {

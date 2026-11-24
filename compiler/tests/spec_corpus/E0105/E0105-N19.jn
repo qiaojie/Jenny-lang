@@ -1,0 +1,11 @@
+// case: E0105-N19
+// spec: next/00 附录 A、next/04 §0.1 第十三轮（P-35 R1）：arena(mut, 'a) []T 品牌可写切片语法已移除，报 E0105 并附迁移提示
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(s: arena(mut, 'a) []Node) -> isize {
+  return s.len()
+}

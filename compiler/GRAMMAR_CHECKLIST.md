@@ -1,10 +1,10 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
-> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 21e06ac9ce82）。
+> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 8f412bb64568）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
-- 产生式总数：**143**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
+- 产生式总数：**141**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
 - vnext（整个 deferred）产生式：`DelegateClause`、`YieldStmt`、`NewHeadRecovery`
 - 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
   - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
@@ -83,14 +83,13 @@
 | `TypeExpr` | mvp | — | ✅ | — | — | — |
 | `BaseType` | mvp | — | ✅ | — | — | — |
 | `RefCtor` | mvp | ◐ | ✅ | ✅ | ✅ | — |
-| `ArenaArgs` | mvp | — | ✅ | ✅ | ⬜ | — |
 | `SharedArgs` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `SharedMode` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `TypePath` | mvp | — | ✅ | ✅ | ✅ | — |
 | `PathHead` | mvp | — | ✅ | ✅ | ✅ | — |
 | `PathSeg` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeArgList` | mvp | — | ✅ | ✅ | ✅ | — |
-| `TypeArg` | mvp | ◐ | ✅ | ✅ | ✅ | — |
+| `TypeArg` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ConstArgExpr` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FnTypeParam` | mvp | — | ✅ | ✅ | ✅ | — |
 | `TypeList` | mvp | — | ✅ | ✅ | ✅ | — |
@@ -197,17 +196,15 @@
 | `CharLit` | mvp | — | — | — | — | — |
 | `EscapeSeq` | mvp | — | — | — | — | — |
 | `Ident` | mvp | — | — | — | — | — |
-| `Brand` | mvp | — | — | — | — | — |
 
 ## 门禁明细（gate 规则原因）
 
 - `Attribute`（部分）：该属性随 vNext 特性回归（状态见 next/09 属性登记表）
 - `DelegateClause`（整个）：`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）
 - `FnHeader`（部分）：`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）；`async fn` 为 vNext deferred（next/02 §1.1）
-- `RefCtor`（部分）：`gc` / `raw` / `arena` / `shared` 存储/引用构造器 deferred（随 next/02–04、06 卷回归）
-- `TypeArg`（部分）：Arena 品牌实参 `'a` deferred（随 next/04 卷回归）
+- `RefCtor`（部分）：`gc` / `raw` / `shared` 存储/引用构造器 deferred（随 next/02–03、06 卷回归）
 - `YieldStmt`（整个）：`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）
-- `NewHead`（部分）：`new` 的 gc / shared / arena 类型头 deferred（随对应 vNext 卷回归）
+- `NewHead`（部分）：`new` 的 gc / shared 类型头 deferred（随对应 vNext 卷回归）
 - `NewHeadRecovery`（整个）：弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）
 - `PostfixOp`（部分）：`.await` 后缀 deferred（随 next/02 并发卷回归）
 
@@ -221,7 +218,6 @@
 - `FnHeader`：规范注释“"iter" 前缀 deferred（产生式尾注）”；有门禁规则
 - `BaseType`：规范注释“heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）”；**没有门禁规则**
 - `RefCtor`：规范注释“heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）”；有门禁规则
-- `TypeArg`：规范注释“Brand 实参 deferred（行尾注释）”；有门禁规则
 - `NewHead`：规范注释“heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）”；有门禁规则
 - `PostfixOp`：规范注释“".await" 后缀 deferred（行内注释）”；有门禁规则
 - `ScalarType`：规范注释“i128 / u128 / f16 deferred（尾注）”；**没有门禁规则**

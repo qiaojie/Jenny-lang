@@ -176,7 +176,7 @@ export const FIX = {
   [E0336]: "非 void 函数与多行闭包的所有控制流出口必须显式 return expr。",
   [E0338]: "guard 的 else 块必须发散：以 return/raise/break/continue 或 never 调用等终止语句结束。",
   [E0339]: "该类型或接收者未声明此成员或方法：核对 surface/03 内建与 std 签名，或检查拼写与 impl 声明。",
-  [E0340]: "sizeof/alignof 目标须具编译期静态定长布局（禁止 void/never/dyn）；typeid 目标禁止视图类型与含 ~brand 的类型。",
+  [E0340]: "sizeof/alignof 目标须具编译期静态定长布局（禁止 void/never/dyn）；typeid 目标禁止视图类型与 void/never。",
   [E0341]: "两个不同规范化类型键产生了相同的 64 位 type_id 指纹：重命名其中一个冲突类型或模块。",
   [E0342]: "消除 type 别名展开图或 const 常量依赖图中的循环引用。",
   [E0343]: "类型集别名（如 Int / Numeric）、内联并集（A | B）、trait 名与约束别名（如 Eq + Hash）不可直接用作值类型，内建自动标记（NonView / Boxable / ArenaStorable / Send / Sync / TrivialCopy / SharedValue / UniqueMove）亦不可作 dyn 特征对象：泛型请写 <T: ...>，特征对象请写具体行为 trait。",

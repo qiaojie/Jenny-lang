@@ -782,16 +782,25 @@ export class Parser {
     return { kind: "TypeName", path, segArgs, span: mergeSpans(first.span, this.peek(-1).span) };
   }
 
-  /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr ["!" ErrorSpec] | Brand | ConstArgExpr */
+  /** "<" TypeArg {"," TypeArg} ">"；TypeArg = TypeExpr ["!" ErrorSpec] | ConstArgExpr（P-35 已移除 Brand） */
   parseTypeArgs(): TypeExpr[] {
     const args: TypeExpr[] = [];
     this.expect("<");
     this.skipSemis();
+    // P-35 错误恢复：如 `BumpArena<'a>` 词法层已报 E0105 并丢弃 `'a`，静默闭合避免级联解析报错
+    if ((this.at(">") || this.at(">>")) && this.peek().afterRemovedBrand) {
+      this.splitShr();
+      this.next();
+      return args;
+    }
     for (;;) {
-      if (this.atKind("brand")) {
-        const b = this.next();
-        args.push({ kind: "TypeBrand", name: b.value.slice(1), span: b.span });
-      } else if (this.isConstArgLiteralStart()) {
+      if (this.at(",") && this.peek().afterRemovedBrand) {
+        this.next();
+        this.skipSemis();
+        if (this.at(">") || this.at(">>")) break;
+        continue;
+      }
+      if (this.isConstArgLiteralStart()) {
         const expr = this.parseConstLiteralArg();
         args.push({ kind: "TypeConstArg", expr, span: expr.span });
       } else if (this.at("(") && !this.looksLikeTupleTypeArg()) {
@@ -812,6 +821,7 @@ export class Parser {
       if (!this.at(",")) break;
       this.next();
       this.skipSemis();
+      if ((this.at(">") || this.at(">>")) && this.peek().afterRemovedBrand) break;
     }
     this.splitShr();
     this.expect(">", "泛型实参列表闭合 `>`");
@@ -875,7 +885,7 @@ export class Parser {
   }
 
   /**
-   * RefCtor ["?"] TypeExpr。构造器参数表：gc(weak) / arena(mut | 'a | mut, 'a) / borrow(mut) /
+   * RefCtor ["?"] TypeExpr。构造器参数表：gc(weak) / arena(mut) / handle(own) / borrow(mut) /
    * shared(Mode[, weak] | weak)。`(` 后不是该构造器的合法参数词时，`(` 属于内层类型
    * （如 `heap (i64, bool)`）。参数取值/顺序错误给出针对性诊断（P7：文法层只拒 malformed）。
    */
@@ -883,42 +893,43 @@ export class Parser {
     const ctorTok = this.next();
     const ctor = ctorTok.value as RefCtorName;
     const params: string[] = [];
-    let brand: string | null = null;
     const p1 = this.peek(1);
+    // P-35 错误恢复：`arena('a) T` / `arena('a, mut) T` 词法层已报 E0105 并丢弃 `'a`，静默闭合避免级联解析报错
+    const removedBrandEmpty = ctor === "arena" && this.at("(") && p1.value === ")" && p1.afterRemovedBrand === true;
+    const removedBrandBeforeComma = ctor === "arena" && this.at("(") && p1.value === "," && p1.afterRemovedBrand === true;
     const hasParams =
       this.at("(") &&
       ((ctor === "gc" && p1.value === "weak") ||
-        (ctor === "arena" && (p1.kind === "brand" || p1.value === "mut")) ||
+        (ctor === "arena" && p1.value === "mut") ||
         (ctor === "borrow" && p1.value === "mut") ||
         (ctor === "handle" && p1.value === "own") || // P-20：handle(own) T 唯一所有权主柄（弱柄写 handle T）
         (ctor === "shared" && (p1.value === "weak" || SHARED_MODES.has(p1.value))));
-    // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) / handle('a) …）：针对性诊断（提案 §5.3 第 1 条）
-    if (!hasParams && this.at("(") && (p1.kind === "brand" || p1.value === "weak" || p1.value === "mut" || p1.value === "own" || SHARED_MODES.has(p1.value))) {
+    // 参数形态写在不接受它的构造器上（heap(weak) / gc(mut) …）：针对性诊断（提案 §5.3 第 1 条）
+    if (!hasParams && !removedBrandEmpty && !removedBrandBeforeComma && this.at("(") && (p1.value === "weak" || p1.value === "mut" || p1.value === "own" || SHARED_MODES.has(p1.value))) {
       const allowed: Record<string, string> = {
         gc: "只接受 `gc(weak)`",
         handle: "只接受 `handle(own)`（唯一所有权主柄；弱柄写 `handle T`）",
-        arena: "只接受 `arena(mut)`、品牌 `arena('a)` 或 `arena(mut, 'a)`",
+        arena: "只接受 `arena(mut)`（品牌语法已随 P-35 移除）",
         borrow: "只接受 `borrow(mut)`",
         shared: "只接受 Mode 与尾置 `weak`",
       };
       this.error(`\`${ctor}\` ${allowed[ctor] ?? "不接受构造器参数"}，得到 \`${p1.value}\`（\`weak\` 只用于 \`gc\` / \`shared\`）`, p1.span);
     }
-    if (hasParams) {
+    if (removedBrandEmpty) {
+      this.next(); // (
+      this.next(); // )
+    } else if (removedBrandBeforeComma) {
+      this.next(); // (
+      this.next(); // ,
+      if (this.at("mut")) params.push(this.next().value);
+      this.expect(")", `\`arena(...)\` 参数表闭合 \`)\``);
+    } else if (hasParams) {
       this.next(); // (
       if (ctor === "arena") {
-        // ArenaArgs = "mut" [ "," Brand ] | Brand（mut 固定在前，2026-10-25 平凡对象可写特例）
-        const first = this.next();
-        if (first.value === "mut") {
-          params.push("mut");
-          if (this.at(",")) {
-            this.next();
-            const b = this.peek();
-            if (b.kind !== "brand") this.error(`\`arena(mut, ...)\` 第二参数只能是品牌，得到 ${describeToken(b)}`, b.span);
-            brand = this.next().value.slice(1);
-          }
-        } else {
-          brand = first.value.slice(1);
-          if (this.at(",")) this.error("`arena(...)` 参数顺序：`mut` 在前、品牌在后（如 `arena(mut, 'a)`）", this.peek().span);
+        params.push(this.next().value); // mut
+        // P-35 错误恢复：`arena(mut, 'a) T` 丢弃 `'a` 后剩 `, )`，静默跳过逗号避免级联 E0105
+        if (this.at(",") && this.peek(1).value === ")" && this.peek(1).afterRemovedBrand) {
+          this.next(); // ,
         }
       } else if (ctor === "shared") {
         const first = this.next();
@@ -934,14 +945,14 @@ export class Parser {
           params.push(this.next().value);
         }
       } else {
-        params.push(this.next().value); // weak / mut
+        params.push(this.next().value); // weak / mut / own
       }
       this.expect(")", `\`${ctor}(...)\` 参数表闭合 \`)\``);
     }
     let nullable: SourceSpan | null = null;
     if (this.at("?")) nullable = this.next().span;
     const inner = this.parseTypeExpr(true);
-    const ref: TypeRef = { kind: "TypeRef", ctor, params, brand, inner, span: mergeSpans(ctorTok.span, inner.span) };
+    const ref: TypeRef = { kind: "TypeRef", ctor, params, inner, span: mergeSpans(ctorTok.span, inner.span) };
     if (nullable === null) return ref;
     return { kind: "TypeNullable", inner: ref, span: ref.span };
   }
@@ -957,6 +968,11 @@ export class Parser {
     const params: TypeParam[] = [];
     this.expect("<");
     this.skipSemis();
+    if ((this.at(">") || this.at(">>")) && this.peek().afterRemovedBrand) {
+      this.splitShr();
+      this.next();
+      return params;
+    }
     for (;;) {
       if (this.at("const")) {
         const constTok = this.next();

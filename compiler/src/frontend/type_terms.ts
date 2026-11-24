@@ -27,7 +27,6 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeName",
   "TypeNullable",
   "TypeRef",
-  "TypeBrand",
   "TypeConstArg",
   "TypeArray",
   "TypeSlice",
@@ -43,7 +42,6 @@ function ctor(name: string, params: readonly string[], inner: string): string {
 }
 
 function refTerm(t: TypeRef): string {
-  if (t.brand !== null) return ctor(t.ctor, [...t.params, `'${t.brand}`], typeTerm(t.inner));
   const params = t.params.filter((p) => p !== "readonly"); // readonly 是默认（提案 §4.2 规范形）
   let inner = t.inner;
   // shared Atomic<T> ≡ shared(atomic) T（规范形）
@@ -83,8 +81,6 @@ export function typeTerm(t: TypeExpr): string {
       return `?(${typeTerm(t.inner)})`;
     case "TypeRef":
       return refTerm(t);
-    case "TypeBrand":
-      return `'${t.name}`;
     case "TypeConstArg":
       return t.expr.kind === "LiteralExpr" ? t.expr.value : `const_expr`;
     case "TypeArray":

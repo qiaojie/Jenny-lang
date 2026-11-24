@@ -178,7 +178,6 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
   if (
     ty.kind === "TypeRef" &&
     ty.ctor === "arena" &&
-    ty.brand === null &&
     (p.kind === "PatternVariant" || (p.kind === "PatternLiteral" && p.litKind !== "null"))
   ) {
     const what = p.kind === "PatternVariant" ? `模式 \`${p.type.path.join(".")}\`` : `字面量模式`;
@@ -291,10 +290,10 @@ export const checkExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
     if (!(ok && er)) diag(dc, E0337, `match 未穷尽：缺少 ${!ok ? "ok(…)" : "err(…)"} 分支或通配 \`_\``, m.span);
     return;
   }
-  // P-28 R2 / S2.3-1a FC-1：heap / borrow / 无品牌 arena 壳上写了变体模式，臂上已按隐式脱壳报过，不再叠一条“不可枚举”
-  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow" || (st.ctor === "arena" && st.brand === null)) && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
+  // P-28 R2 / S2.3-1a FC-1：heap / borrow / arena 壳上写了变体模式，臂上已按隐式脱壳报过，不再叠一条“不可枚举”
+  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow" || st.ctor === "arena") && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
   if (st.kind !== "TypeName") {
-    // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref/brand）值域不可枚举 → 必须通配
+    // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref）值域不可枚举 → 必须通配
       diag(dc, E0337, `match 未穷尽：\`${typeHeadName(st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
     return;
   }

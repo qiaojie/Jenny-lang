@@ -85,7 +85,6 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   TypeExpr: UNION,
   BaseType: UNION,
   RefCtor: nodes(["TypeRef"]),
-  ArenaArgs: nodes(["TypeRef", (n) => n.ctor === "arena" && (nonEmpty(n.params) || n.brand !== null)]),
   SharedArgs: nodes(["TypeRef", (n) => n.ctor === "shared" && nonEmpty(n.params)]),
   SharedMode: nodes(
     ["TypeRef", (n) => n.ctor === "shared" && (n.params as string[]).some((p) => p !== "weak")],
@@ -189,7 +188,6 @@ export const PRODUCTION_PROBES: Readonly<Record<string, Probe>> = {
   CharLit: LEXICAL,
   EscapeSeq: LEXICAL,
   Ident: LEXICAL,
-  Brand: LEXICAL,
 };
 
 /** kind → [产生式, 谓词] 索引（一次构建） */

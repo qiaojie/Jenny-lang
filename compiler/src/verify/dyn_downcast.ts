@@ -49,10 +49,10 @@ export function dynDowncast(p: Pattern, scrutTy: TypeExpr | null): Downcast | nu
 export function downcastBindingType(d: Downcast, own: boolean): TypeExpr {
   const concrete = d.concrete as TypeExpr;
   if (d.form === "gc") {
-    return { kind: "TypeRef", ctor: "gc", params: [], brand: null, inner: concrete, span: d.concrete.span } as unknown as TypeExpr;
+    return { kind: "TypeRef", ctor: "gc", params: [], inner: concrete, span: d.concrete.span } as unknown as TypeExpr;
   }
   if (d.form === "heap" && own) {
-    return { kind: "TypeRef", ctor: "heap", params: [], brand: null, inner: concrete, span: d.concrete.span } as unknown as TypeExpr;
+    return { kind: "TypeRef", ctor: "heap", params: [], inner: concrete, span: d.concrete.span } as unknown as TypeExpr;
   }
   return concrete;
 }

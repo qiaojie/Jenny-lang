@@ -135,7 +135,6 @@ export function typeChildren(t: TypeExpr): readonly TypeExpr[] {
     case "TypeFn": return [...t.params, t.ret.type];
     case "TypeResult": return [t.ok];
     case "TypeDyn":
-    case "TypeBrand":
     case "TypeConstArg": return [];
   }
 }
@@ -144,7 +143,6 @@ export type TypeExpr =
   | TypeName
   | TypeNullable
   | TypeRef
-  | TypeBrand
   | TypeConstArg
   | TypeArray
   | TypeSlice
@@ -256,19 +254,13 @@ export interface TypeNullable extends Node {
   readonly kind: "TypeNullable";
   readonly inner: TypeExpr; // T?
 }
-/** 存储/引用构造器 RefCtor TypeExpr（命名统一提案）：`heap T` / `gc(weak) T` / `arena('a) T` / `shared(mutex, weak) T` …
+/** 存储/引用构造器 RefCtor TypeExpr（命名统一提案）：`heap T` / `gc(weak) T` / `arena(mut) T` / `shared(mutex, weak) T` …
  *  `heap? T` 解析为 TypeNullable(TypeRef)；`heap T?` 解析为 TypeRef(inner = TypeNullable) */
 export interface TypeRef extends Node {
   readonly kind: "TypeRef";
   readonly ctor: RefCtorName;
-  readonly params: readonly string[]; // weak / mut / readonly|mutex|rwlock|atomic（源序）
-  readonly brand: string | null; // arena('a) 的品牌名（不含 '）
+  readonly params: readonly string[]; // weak / mut / own / readonly|mutex|rwlock|atomic（源序）
   readonly inner: TypeExpr;
-}
-/** 品牌实参 `'a`（仅 BumpArena<'a> 品牌染色位，语义层判定；deferred） */
-export interface TypeBrand extends Node {
-  readonly kind: "TypeBrand";
-  readonly name: string; // 不含 '
 }
 /** 常量泛型实参 ConstArgExpr = Literal | "(" Expr ")"（P-17 §2.5） */
 export interface TypeConstArg extends Node {

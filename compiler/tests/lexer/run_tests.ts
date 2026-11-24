@@ -91,12 +91,17 @@ test("字符串：转义 \\t \\\" \\\\ \\n；字符：'x' '\\n'", () => {
   assert.equal(ts[2].value, "'\\n'");
 });
 
-test("品牌 token：'a / 'arena 为 brand，'a' 仍是字符字面量（A.8 Brand）", () => {
-  const ts = lex("arena('a) BumpArena<'arena> 'a'", "t.jn").tokens.filter((t) => t.kind !== "semi" && t.kind !== "eof");
+test("P-35 品牌移除：'a / 'arena 触发词法迁移诊断且不产出 token，'a' 仍是字符字面量，'1x 仍报未闭合字符", () => {
+  const r = lex("arena('a) BumpArena<'arena> 'a'", "t.jn");
+  assert.equal(r.diagnostics.length, 2, r.diagnostics.map((d) => d.message).join("\n"));
+  assert.ok(r.diagnostics.every((d) => d.message.includes("P-35") && d.message.includes("删去品牌参数")));
+  const ts = r.tokens.filter((t) => t.kind !== "semi" && t.kind !== "eof");
   assert.deepEqual(ts.map((t) => [t.kind, t.value]), [
-    ["ident", "arena"], ["punct", "("], ["brand", "'a"], ["punct", ")"],
-    ["ident", "BumpArena"], ["op", "<"], ["brand", "'arena"], ["op", ">"], ["char", "'a'"],
+    ["ident", "arena"], ["punct", "("], ["punct", ")"],
+    ["ident", "BumpArena"], ["op", "<"], ["op", ">"], ["char", "'a'"],
   ]);
+  const unclosed = lex("val c: char = '1x", "t.jn");
+  assert.ok(unclosed.diagnostics.some((d) => d.message.includes("未闭合的字符")));
 });
 
 test("上下文关键字：c / weak / heap 等按 ident 产出（next/00 §1.2）", () => {

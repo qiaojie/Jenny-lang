@@ -37,7 +37,6 @@ const TYPE_KINDS: ReadonlySet<string> = new Set([
   "TypeName",
   "TypeNullable",
   "TypeRef",
-  "TypeBrand",
   "TypeConstArg",
   "TypeArray",
   "TypeSlice",

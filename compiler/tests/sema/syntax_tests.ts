@@ -562,7 +562,6 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
 {
   const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
   const E0302 = "E0302_NULLABLE_DYN";
-  const E0303 = "E0303_BRAND_OUTSIDE_BUMPARENA";
   const E0304 = "E0304_NESTED_REF_CTOR";
   const W0302 = "W0302_NONCANONICAL_SHARED";
   const G = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
@@ -575,8 +574,9 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   expectCodes("E0301 近邻：handle T 不报", "fn f(a: handle Node) {}\n", []);
   expectCodes("E0302 反例：heap dyn P? 只报 E0302 不叠加 E0304", "fn f(a: heap dyn Show?) {}\n", [E0302]); // `heap dyn` 已不在 E0109 门禁内
   expectCodes("E0302 近邻：heap? dyn P 合法", "fn f(a: heap? dyn Show) {}\n", []);
-  expectCodes("E0303 反例：品牌实参不在 BumpArena 位置", "fn f(a: Vec<'a>) {}\n", [G, E0303]);
-  expectCodes("E0303 近邻：BumpArena<'a> 与 arena('a) T 合法", "fn f(mut a: BumpArena<'a>, n: arena('a) Node) {}\n", [G, G]); // S2.3-1a 放开无品牌 BumpArena 后，仅剩品牌实参 'a 与品牌化 arena('a) 各计 1 条 E0109（留 1b 放开）
+  expectCodes("P-35 品牌移除：Vec<'a> / BumpArena<'a> / arena('a) 均在词法层报 E0105_JN_PARSE_ERROR（原 E0303 已退役）", "fn f(a: Vec<'a>) {}\n", [E0105_JN]);
+  expectCodes("P-35 品牌移除：BumpArena 与 arena T 合法零诊断", "fn f(mut a: BumpArena, n: arena Node) {}\n", []);
+  expectCodes("P-35 品牌移除：.jni 中品牌写法报 E0105_JNI_PARSE_ERROR", "```jenny_decl\npub fn f(a: BumpArena<'a>) -> i64\n```\n", [E0105_JNI], "t.jni");
   expectCodes("W0302 反例：shared(readonly) T 非规范形", "fn f(a: shared(readonly) Node) {}\n", [G, W0302]);
   expectCodes("W0302 反例：shared Atomic<T> 非规范形", "fn f(a: shared Atomic<i64>) {}\n", [G, W0302, G]); // Atomic 属主名同上也计 E0109
   expectCodes("W0302 近邻：shared(atomic) T 规范形", "fn f(a: shared(atomic) i64) {}\n", [G]);
@@ -729,7 +729,7 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
   });
 }
 
-// 台账 D202：E0304 对 arena 的修复建议按构造器头是否带品牌区分（带品牌写 arena('a)? T，不带写 arena? T）；语料只比码，文案在这里断言
+// 台账 D202 / P-35：E0304 对 arena 的修复建议指引 `arena T`（已内建可空，不建议 `arena? T` 或已移除的品牌），其余构造器指引 `<ctor>? T`
 {
   const e304Msgs = (params: string): string[] => {
     const dir = mkdtempSync(join(tmpdir(), "jenny-e0304-"));
@@ -745,15 +745,11 @@ test("seed_10 解析仍为零诊断，E0107 为零，配对 E0104/E0108 为零",
     const rep = JSON.parse(out) as { segments: { diagnostics: { code: string; message: string }[] }[] };
     return rep.segments.flatMap((s) => s.diagnostics).filter((d) => d.code.startsWith("E0304")).map((d) => d.message);
   };
-  test("D202：E0304 的修复建议——带品牌的 arena 写 arena('a)? T，不带品牌的写 arena? T，其余构造器不变", () => {
-    const branded = e304Msgs("arena('a) ([]u8)?");
-    assert.equal(branded.length, 1, `带品牌应恰有 1 条 E0304：${branded.join(" | ")}`);
-    assert.ok(branded[0]!.includes("可空指针写 `arena('a)? T`"), branded[0]);
-    assert.ok(!branded[0]!.includes("`arena? T`"), `带品牌不应建议 arena? T：${branded[0]}`);
+  test("D202 / P-35：E0304 的修复建议——arena 指引 `arena T`（已内建可空、无品牌），heap 指引 `heap? T`", () => {
     const plain = e304Msgs("arena ([]u8)?");
-    assert.equal(plain.length, 1, `不带品牌应恰有 1 条 E0304：${plain.join(" | ")}`);
-    assert.ok(plain[0]!.includes("可空指针写 `arena? T`"), plain[0]);
-    assert.ok(!plain[0]!.includes("'a"), `不带品牌不应出现品牌：${plain[0]}`);
+    assert.equal(plain.length, 1, `arena 应恰有 1 条 E0304：${plain.join(" | ")}`);
+    assert.ok(plain[0]!.includes("已内建可空") && plain[0]!.includes("`arena T`"), plain[0]);
+    assert.ok(!plain[0]!.includes("'a"), `不应出现品牌：${plain[0]}`);
     const heap = e304Msgs("heap ([]u8)?");
     assert.equal(heap.length, 1, heap.join(" | "));
     assert.ok(heap[0]!.includes("可空指针写 `heap? T`"), heap[0]);

@@ -1,0 +1,10 @@
+// case: E0105-N20
+// spec: next/00 附录 A（P-35 A-m3 / v07 对照）：非标识符未闭合字符字面量 `'1x` 仍报 E0105（不误走品牌迁移提示）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad() -> void {
+  val c: char = '1x
+  return
+}

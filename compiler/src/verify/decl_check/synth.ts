@@ -44,7 +44,7 @@ import { literalOnly, literalNaturalType, inferLiteralTargetType } from "./liter
 import { compat, derefOf } from "./compat.ts";
 import { unaryOp, opCallOf, unifyForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
-import { hasArenaPrefixInExpr, isUnbrandedArena } from "../arena/index.ts";
+import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -498,7 +498,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         }
       }
       const bt = expandTypeAlias(dc, synth(dc, e.target, env));
-      if (isUnbrandedArena(bt)) {
+      if (isArenaRef(bt)) {
         return memberTyOf(dc, expandTypeAlias(dc, bt.inner) ?? bt.inner, e.name) ?? OPAQUE;
       }
       return memberTyOf(dc, bt, e.name);
@@ -531,7 +531,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       const isRangeIdx =
         (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
         (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
-      if (isUnbrandedArena(bt0)) {
+      if (isArenaRef(bt0)) {
         const inner = expandTypeAlias(dc, bt0.inner) ?? bt0.inner;
         if (isRangeIdx) return bt0; // 子串/子切片 s[i..j] 保持同域同可变性 arena 胖指针（next/04 §6.5/§6.6）
         if (inner.kind === "TypeSlice") return inner.elem; // 单元素下标恢复定型（checkRules 报 E0329，不叠报 E0348）
@@ -561,15 +561,6 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         return null;
       }
       const inner = synth(dc, e.operand, env);
-      let arenaBrand: string | null = null;
-      if (e.head.ctor === "arena" && e.head.arena !== null) {
-        const at = expandTypeAlias(dc, env.get(e.head.arena) ?? null);
-        if (at?.kind === "TypeName" && nomName(at) === "BumpArena") {
-          const lastArgs = at.segArgs[at.segArgs.length - 1] ?? [];
-          const br = lastArgs.find((a) => a.kind === "TypeBrand");
-          if (br?.kind === "TypeBrand") arenaBrand = br.name;
-        }
-      }
       // S2.1b-3：保留真实域头（gc/arena/…）——probeRef 的门禁归因依赖宿主 ctor
       if (inner !== null) {
         // S5b0（S5 设计 §3.2“还要一起修的三处”第 1 条）：保留 `shared(mutex)` 等模式参数
@@ -580,11 +571,11 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
             : e.head.ctor === "arena" && !e.head.params.includes("mut")
               ? [...e.head.params, "mut"]
               : e.head.params;
-        return { kind: "TypeRef", ctor: e.head.ctor, params: hp, brand: arenaBrand, inner, span: e.span } as TypeExpr;
+        return { kind: "TypeRef", ctor: e.head.ctor, params: hp, inner, span: e.span } as TypeExpr;
       }
       // 操作数是纯字面量族时定型依赖上下文（`new heap 1` 进 `heap i64`）——内层按 <opaque>，内容由 checkRules 裁定
       if (literalOnly(e.operand)) {
-        return { kind: "TypeRef", ctor: e.head.ctor, params: e.head.params, brand: arenaBrand, inner: OPAQUE, span: e.span } as TypeExpr;
+        return { kind: "TypeRef", ctor: e.head.ctor, params: e.head.params, inner: OPAQUE, span: e.span } as TypeExpr;
         }
       return null;
       }

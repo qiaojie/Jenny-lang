@@ -43,7 +43,7 @@ export const COVERAGE_TABLE_REL = "compiler/tests/parser/coverage_table.ts";
 
 /** A.8 词法元素：Parser 列不适用（词法器持有，无特性登记要求） */
 const LEXICAL_PRODUCTION_NAMES: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "Brand",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -169,7 +169,6 @@ const PARTIAL_DEFERRED_PRODUCTIONS: ReadonlyMap<string, string> = new Map([
   ["FnHeader", '"iter" 前缀 deferred（产生式尾注）'],
   ["BaseType", "heap 以外的 RefCtor / heap dyn / heap fn / dyn 两态 deferred（行内注释）"],
   ["RefCtor", "heap 为 MVP，gc/raw/arena/handle/borrow/shared deferred（门禁按构造器判定）"],
-  ["TypeArg", "Brand 实参 deferred（行尾注释）"],
   ["NewHead", "heap / stack 已实现；gc / shared / handle / arena deferred（行尾注释，门禁按类型头判定）"],
   ["PostfixOp", '".await" 后缀 deferred（行内注释）'],
   ["ScalarType", "i128 / u128 / f16 deferred（尾注）"],

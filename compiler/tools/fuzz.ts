@@ -262,7 +262,7 @@ function ownedRoot(s: Sites, block: W, upto: number, name: string): boolean {
 const hIdent = (name: string, span: unknown): W => ({ kind: "IdentExpr", name, span });
 const hCall = (target: W, method: string, span: unknown): W => ({ kind: "CallExpr", callee: { kind: "FieldExpr", target, name: method, span }, args: [], span });
 const hVal = (name: string, typeAnn: W | null, value: W, span: unknown): W => ({ kind: "ValStmt", pattern: { kind: "PatternBinding", mode: null, name, span }, typeAnn, value, span });
-const hBorrow = (inner: W, mut: boolean, span: unknown): W => ({ kind: "TypeRef", ctor: "borrow", params: mut ? ["mut"] : [], brand: null, inner, span });
+const hBorrow = (inner: W, mut: boolean, span: unknown): W => ({ kind: "TypeRef", ctor: "borrow", params: mut ? ["mut"] : [], inner, span });
 
 /** S2.1b-5 之前的算子个数；新算子都排在后面，`--legacy-ops` 只取前面这些 */
 const LEGACY_OPS = 16;
@@ -614,7 +614,7 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
       if (afterTerminator(st as unknown as Stmt[], at)) return null;
       const nm = `__hw${Math.floor(rng() * 1_000_000)}`;
-      const weakTy: W = { kind: "TypeRef", ctor: "handle", params: [], brand: null, inner: structuredClone(h.inner), span };
+      const weakTy: W = { kind: "TypeRef", ctor: "handle", params: [], inner: structuredClone(h.inner), span };
       const ins: W[] = [hVal(nm, weakTy, hCall(hIdent(h.name, span), "weak", span), span)];
       if (rng() < 0.5) ins.push(hVal(`${nm}g`, hBorrow(structuredClone(h.inner), false, span), { kind: "PropagateExpr", inner: hCall(hIdent(nm, span), "get", span), span }, span));
       st.splice(at, 0, ...ins);

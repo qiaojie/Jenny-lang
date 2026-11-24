@@ -156,9 +156,9 @@ function orAny(xs: readonly PredAnswer[]): PredAnswer {
 
 // ---------------- 小工具 ----------------
 
-/** 末段泛型实参，跳过品牌位 `'a` 与常量泛型实参（TypeBrand / TypeConstArg 非类型） */
+/** 末段泛型实参，跳过常量泛型实参（TypeConstArg 非类型） */
 function lastArgs(t: TypeName): readonly TypeExpr[] {
-  return (t.segArgs[t.segArgs.length - 1] ?? []).filter((a) => a.kind !== "TypeBrand" && a.kind !== "TypeConstArg");
+  return (t.segArgs[t.segArgs.length - 1] ?? []).filter((a) => a.kind !== "TypeConstArg");
 }
 function isParam(ix: PredIndex, t: TypeName): ReadonlySet<string> | null {
   return t.path.length === 1 && lastArgs(t).length === 0 ? (ix.typeParams.get(t.path[0]) ?? null) : null;
@@ -190,15 +190,14 @@ function subst(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
     case "TypeFn": return { ...t, params: t.params.map((p) => subst(p, env)), ret: { ...t.ret, type: subst(t.ret.type, env) } };
     case "TypeDyn": return { ...t, target: subst(t.target, env) as TypeName };
     case "TypeResult": return { ...t, ok: subst(t.ok, env) };
-    case "TypeBrand":
     case "TypeConstArg":
       return t;
   }
 }
 
-/** 具名声明的形参 → 实参代换表（按位置对齐，品牌形参与常量形参除外） */
+/** 具名声明的形参 → 实参代换表（按位置对齐，常量形参除外） */
 function declEnv(params: readonly TypeParam[], args: readonly TypeExpr[]): Map<string, TypeExpr> {
-  const typeParamsOnly = params.filter((p) => !p.name.startsWith("'") && !p.isConst);
+  const typeParamsOnly = params.filter((p) => !p.isConst);
   const env = new Map<string, TypeExpr>();
   for (let i = 0; i < typeParamsOnly.length && i < args.length; i++) {
     env.set(typeParamsOnly[i].name, args[i]);
@@ -333,7 +332,7 @@ const isView: P = (ctx, t) => {
     case "TypeArray": return isView(ctx, t.elem);
     case "TypeTuple": return orAny(t.items.map((i) => isView(ctx, i)));
     case "TypeResult": return orAny(resultParts(t).map((p) => isView(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": return NO; // 全部引用构造器都不是视图（borrow 是 guard 值；arena 2026-10-23 起非视图）
     case "TypeName": {
       const b = isParam(ctx.ix, t);
@@ -367,7 +366,7 @@ const treeOnly: P = (ctx, t) => {
     case "TypeArray": return treeOnly(ctx, t.elem);
     case "TypeTuple": return orAny(t.items.map((i) => treeOnly(ctx, i)));
     case "TypeResult": return orAny(resultParts(t).map((p) => treeOnly(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       if (t.ctor === "borrow") return YES; // §5.3 基例：guard
       if (t.ctor === "handle") return NO; // P-20 §4（next/05 §5.3，P20-R7）：handle(own) T 与 handle T 都非 TreeOnly，句柄表项不进词法树
@@ -398,7 +397,7 @@ const domainBound: P = (ctx, t) => {
     case "TypeArray": return domainBound(ctx, t.elem);
     case "TypeTuple": return orAny(t.items.map((i) => domainBound(ctx, i)));
     case "TypeResult": return orAny(resultParts(t).map((p) => domainBound(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "gc": case "arena": case "handle": case "borrow": return YES; // §5.1 定义基例
@@ -432,7 +431,7 @@ const mayContainStrongGc: P = (ctx, t) => {
     case "TypeArray": return mayContainStrongGc(ctx, t.elem);
     case "TypeTuple": return orAny(t.items.map((i) => mayContainStrongGc(ctx, i)));
     case "TypeResult": return orAny(resultParts(t).map((p) => mayContainStrongGc(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "gc": return t.params.includes("weak") ? NO : YES; // 弱引用不持强边；gc dyn/fn F：真
@@ -464,7 +463,7 @@ const needsDrop: P = (ctx, t) => {
     case "TypeArray": return needsDrop(ctx, t.elem);
     case "TypeTuple": return orAny(t.items.map((i) => needsDrop(ctx, i)));
     case "TypeResult": return orAny(resultParts(t).map((p) => needsDrop(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "heap": case "shared": return YES; // 释放堆壳 / RC
@@ -498,7 +497,7 @@ const arenaStorable: P = (ctx, t) => {
     case "TypeArray": return arenaStorable(ctx, t.elem);
     case "TypeTuple": return andAll(t.items.map((i) => arenaStorable(ctx, i)));
     case "TypeResult": return andAll(resultParts(t).map((p) => arenaStorable(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "arena": return isErased(t) ? NO : YES; // §6.2 基例；`arena dyn`/`arena fn` 为 E0304 禁用形态
@@ -530,7 +529,7 @@ const send: P = (ctx, t) => {
     case "TypeArray": return send(ctx, t.elem);
     case "TypeTuple": return andAll(t.items.map((i) => send(ctx, i)));
     case "TypeResult": return andAll(resultParts(t).map((p) => send(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "heap": return isErased(t) ? NO : send(ctx, t.inner); // §4.3 P：擦除载体类型层否
@@ -571,7 +570,7 @@ const sync: P = (ctx, t) => {
     case "TypeArray": return sync(ctx, t.elem);
     case "TypeTuple": return andAll(t.items.map((i) => sync(ctx, i)));
     case "TypeResult": return andAll(resultParts(t).map((p) => sync(ctx, p)));
-    case "TypeBrand": case "TypeConstArg": return NO;
+    case "TypeConstArg": return NO;
     case "TypeRef": {
       switch (t.ctor) {
         case "heap": return isErased(t) ? NO : sync(ctx, t.inner); // §4.3 F：擦除载体 Sync 恒假
@@ -626,7 +625,7 @@ function combineStorage(xs: readonly StorageKind[]): StorageKind {
 function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
   switch (t.kind) {
     case "TypeSlice": case "TypeFn": case "TypeDyn": return "view";
-    case "TypeBrand": case "TypeConstArg": return "trivial";
+    case "TypeConstArg": return "trivial";
     case "TypeNullable": return classifyStorage(ctx, t.inner);
     case "TypeArray": return classifyStorage(ctx, t.elem);
     case "TypeTuple": return combineStorage(t.items.map((i) => classifyStorage(ctx, i)));

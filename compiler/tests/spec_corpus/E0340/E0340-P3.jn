@@ -1,0 +1,29 @@
+// case: E0340-P3
+// spec: next/04 §1.2、§6.6（台账 D243 ②）：64 位目标下 sizeof<arena []T>() == 24、sizeof<arena(mut) []T>() == 24、alignof == 8（含类型别名）
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+type NodeSlice = arena []Node
+type MutNodeSlice = arena(mut) []Node
+
+fn good_d243_sizeof() -> usize {
+  val s1: usize = sizeof<arena []i64>()
+  val s2: usize = sizeof<arena(mut) []i64>()
+  val s3: usize = sizeof<NodeSlice>()
+  val s4: usize = sizeof<MutNodeSlice>()
+  val a1: usize = alignof<arena []i64>()
+  val a2: usize = alignof<arena(mut) []i64>()
+  val ss: usize = sizeof<arena str>()
+  val sp: usize = sizeof<arena Node>()
+  assert(s1 == 24)
+  assert(s2 == 24)
+  assert(s3 == 24)
+  assert(s4 == 24)
+  assert(a1 == 8)
+  assert(a2 == 8)
+  assert(ss == 24)
+  assert(sp == 16)
+  return s1 + s2
+}

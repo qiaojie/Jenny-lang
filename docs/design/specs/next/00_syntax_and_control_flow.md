@@ -57,7 +57,7 @@
 
 ### 1.3 禁用语法清单（静态报错 `E0101`–`E0107`、`E0110`、`E0111`、`E0223`，L0）
 
-严禁出现：`&T` / `&mut T` / `&self` / `&mut self` / `&heap T` / `&gc T`（`E0101`；命名统一前写作 `&*T` / `&^T`）；`let` / `if let`（`E0102`）；`x as T` C/Rust 风格截断转换（`E0103`）；`view struct` 与 `<'a>` 生命周期标注（受控例外：`BumpArena<'a>` / `arena('a) T` 的品牌染色位，纯名义标签、不是生命周期参数，next/04 §0.1 第 20 条；出现在其他类型实参位报 `E0303`）；`loop` / `defer`；`? :` 三元运算符；`++` / `--`；`Option<T>` / `Result<T, E>` 显式枚举名（`E0107`，统一写 `T?` 与 `T ! E`）；`#if`（统一用 `@spin if`，见 §3.6）；路径分隔符 `::`（`E0110`，统一写 `.`，2026-10-25 S4）；函数调用形态的 `drop(x)`（`E0111`，释放写语句 `drop x`；名字解析命中用户自定义的 `drop` 函数时按普通调用）；连续叠用的 `own own`（`E0223`）。
+严禁出现：`&T` / `&mut T` / `&self` / `&mut self` / `&heap T` / `&gc T`（`E0101`；命名统一前写作 `&*T` / `&^T`）；`let` / `if let`（`E0102`）；`x as T` C/Rust 风格截断转换（`E0103`）；`view struct` 与 `<'a>` 生命周期标注（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除 Arena 品牌系统：不再设受控例外，任何 `'a` 记号在词法层直接报 `E0105` 并提示删去品牌，原 `E0303` 退役）；`loop` / `defer`；`? :` 三元运算符；`++` / `--`；`Option<T>` / `Result<T, E>` 显式枚举名（`E0107`，统一写 `T?` 与 `T ! E`）；`#if`（统一用 `@spin if`，见 §3.6）；路径分隔符 `::`（`E0110`，统一写 `.`，2026-10-25 S4）；函数调用形态的 `drop(x)`（`E0111`，释放写语句 `drop x`；名字解析命中用户自定义的 `drop` 函数时按普通调用）；连续叠用的 `own own`（`E0223`）。
 
 ### 1.4 分号省略与续行（ASI）
 
@@ -151,8 +151,7 @@
 | :--- | :--- | :--- | :--- |
 | `E0301_REDUNDANT_HANDLE_NULLABLE` | 错误 | `handle? T`：弱柄已内建 null（next/05 C15），再叠加 Option 冗余（`handle(own)? T` 是合法的可空主柄，不触发本码；P20-R1） | 写 `handle T`；句柄指向可空值经具名 struct 字段表达（`handle T?`、`handle(own) T?` 同属 §1.7.1 第 1 条的 `T?` 内层，报 `E0304`） |
 | `E0302_NULLABLE_DYN` | 错误 | `dyn P?` / `heap dyn P?`：不定长 trait 对象不能作 Option 载荷 | 可空的堆上多态写 `heap? dyn P` / `gc? dyn P` |
-| `E0303_BRAND_OUTSIDE_BUMPARENA` | 错误 | 品牌实参 `'a` 出现在 `BumpArena<'a>` 以外的类型实参位（next/04 第六轮第 20 条） | 去掉品牌；品牌引用写 `arena('a) T` |
-| `E0331_REDUNDANT_ARENA_NULLABLE` | 错误 | `arena? T` / `arena(mut)? T`：不带品牌的 arena 指针已内建 null（next/04 §4.1），再叠加 Option 冗余 | 写 `arena T`；带品牌的指针才写 `arena('a)? T` |
+| `E0331_REDUNDANT_ARENA_NULLABLE` | 错误 | `arena? T` / `arena(mut)? T` / `arena? []T` / `arena(mut)? []T`：arena 指针已内建 `null`（next/04 §4.1；`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌），再叠加 Option 冗余 | 写 `arena T` / `arena(mut) T` / `arena []T` / `arena(mut) []T` |
 | `W0302_NONCANONICAL_SHARED` | 警告 | `shared(readonly) T`、`shared Atomic<T>` 非规范形（提案 §4.2） | 写 `shared T` / `shared(atomic) T` |
 | `W0304_AMBIGUOUS_NULLABLE_ELEMENT` | 警告 | 切片 / 定长数组 / 数组构造头（含 `new stack` 的操作数）的直接元素由后缀产生式 `TypeExpr = BaseType "?"` 直接产出：`[]u8?`、`[3]i64?`、`[3]i64? { … }`、`[]([]u8)?`、`[]? u8?`（P-27 NS-4；括号包住 `T?`——`[](u8?)`——或由前缀 `?`——`[]? u8`、`heap? T`——产出的不报；别名展开与泛型代入得到的类型不是源码，不报）。含义不变，仍是元素可空；**`@safe` 不可消**（改写法即可消，不属“编译器证不出”） | 元素可空写 `[](T?)`，可空的切片写 `[]? T`（数组同理 `[N](T?)` / `[N]? T`） |
 
@@ -163,7 +162,7 @@
 
 > 拍板：用户 2026-10-25（病态域嵌套须在编译器阻止并列组合矩阵；泛型实例化之后再检查一次）。论证见 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §5。
 
-1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型，**也不能是可空类型 `T?`**（含分组形式 `(T?)` 与别名展开后的 `T?`；2026-11-09 R15 台账 D25 用户裁定，取代原 `W0301` 警告）：可空引用写 `heap? T`（`Option<heap T>`，指针本身可空），确需堆上装一个可空值则经具名 struct 字段表达；**引用构造器的外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法**（`P20-R6`，2026-11-11 拍板）：`borrow? T`、`borrow(mut)? T`（含分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 `E0304`，泛型实参代入后出现报 `E0305`（`borrow T` / `borrow(mut) T` 是栈帧内的借用锁，没有“空位”；确需条件持锁，由用户自定义 `TreeOnly` 枚举表达）；弱柄 `handle? T` 报 `E0301`，`handle T?` 报 `E0304`（内层 `T?`）；`handle(own) T?` 同报 `E0304`（`P20-R1`）；`shared(m)`（锁保护的可空槽位）与 `raw`（阶段 4，随 [next/06](./06_domain_boundary.md)）不受此限。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
+1. **结构规则：引用构造器不得直接嵌套**。引用构造器（`heap` / `gc` / `gc(weak)` / `raw` / `arena` / `handle` / `borrow` / `shared`）的直接内层只能是值类型（标量、struct、enum、数组、元组、容器）、`dyn P` 或 `fn`（后两者仅限 `heap` / `gc`），不能是另一个引用构造器类型，**也不能是可空类型 `T?`**（含分组形式 `(T?)` 与别名展开后的 `T?`；2026-11-09 R15 台账 D25 用户裁定，取代原 `W0301` 警告）：可空引用写 `heap? T`（`Option<heap T>`，指针本身可空），确需堆上装一个可空值则经具名 struct 字段表达；**引用构造器的外层 `?` 仅对 `heap`、`gc`、`handle(own)`、`raw` 合法**（`P20-R6`，2026-11-11 拍板；`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除 `arena('a)`）：`borrow? T`、`borrow(mut)? T`（含分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 `E0304`，泛型实参代入后出现报 `E0305`（`borrow T` / `borrow(mut) T` 是栈帧内的借用锁，没有“空位”；确需条件持锁，由用户自定义 `TreeOnly` 枚举表达）；弱柄 `handle? T` 报 `E0301`，`handle T?` 报 `E0304`（内层 `T?`）；`handle(own) T?` 同报 `E0304`（`P20-R1`）；`shared(m)`（锁保护的可空槽位）与 `raw`（阶段 4，随 [next/06](./06_domain_boundary.md)）不受此限。跨域组合一律经**具名类型的字段或容器元素**表达，由 [core/00 §4.1](../core/00_memory_model.md) 持有矩阵与 `Send` / `ContainsManaged` 等谓词裁定。直接嵌套没有一种是经字段表达不了的：`handle heap T` / `shared heap T` / `gc heap T` / `heap heap T` 只是多一层指针；`heap gc(weak) T` / `heap raw T` / `shared handle T` / `heap arena T` 把可平凡复制的引用装盒无意义；`handle gc T` 写成 `handle NodeRef`（`struct NodeRef { node: gc Node }`）语义相同、意图更清楚。
 2. **矩阵**（外层 × 直接内层；2026-10-26 全量推演 G10 补全诊断码，`raw` 未决格改为阶段 4 指针）。❌ 格的码由第 1 条推出：内层为视图 → `E0203`；内层为 `dyn P` / `fn` / 另一引用构造器 / `T?` → `E0304`（泛型实例化后为 `E0305`）。各格只写专码与条件：
 
 | 外层 ↓ \ 内层 → | 值类型 | 容器 `Vec` / `String` | 视图 `str` / `[]T` | `dyn P` | `fn` | 另一引用构造器 | `T?` |
@@ -172,8 +171,8 @@
 | `gc` / `gc?` | ✅ | ✅ | ❌ `E0203` | ✅ | ✅ | ❌ `E0304` | ❌ `E0304` |
 | `gc(weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0203` | ❌ `E0304`（第 1 条，2026-10-26 K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
 | `raw` | ✅（C 布局） | 【阶段 4】next/06 | ❌ `E0203` | ❌ `E0304` | 【阶段 4】next/06（C 函数指针） | ❌ `E0304` | 【阶段 4】next/06（可空表示） |
-| `arena` / `arena('a)` | ✅ 须 `ArenaStorable`，否则 `E0327`（P-07 §3.3 起全体 arena 对象均为平凡类型） | ❌ `E0327`（`Vec` 冻结形态已随 P-07 §3.3 裁撤，动态列表用 `arena []T`；`String` 用 `arena str`） | 仅 `arena str` / `arena('a) str`（next/04 §6.5）与 `arena []T` / `arena('a) []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（不带品牌的 `arena T` / `arena []T` 本身可空，`arena? T` / `arena? []T` 为 `E0331`；带品牌的非空，可空写 `arena('a)? T` / `arena('a)? []T`，next/04 §4.1） |
-| `arena(mut)` / `arena(mut, 'a)` | ✅ 须 `ArenaStorable`（即 `TrivialCopy ∧ ¬IsView`，否则 `E0327`） | ❌ `E0327` | 仅 `arena(mut) []T` / `arena(mut, 'a) []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；`arena(mut) str` ❌ `E0323`（`arena str` 恒只读） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
+| `arena` | ✅ 须 `ArenaStorable`，否则 `E0327`（P-07 §3.3 起全体 arena 对象均为平凡类型） | ❌ `E0327`（`Vec` 冻结形态已随 P-07 §3.3 裁撤，动态列表用 `arena []T`；`String` 用 `arena str`） | 仅 `arena str`（next/04 §6.5）与 `arena []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；其余 ❌ `E0203` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（`arena T` / `arena []T` 本身内建可空，`arena? T` / `arena? []T` 为 `E0331`，next/04 §4.1；`P-35` 移除品牌） |
+| `arena(mut)` | ✅ 须 `ArenaStorable`（即 `TrivialCopy ∧ ¬IsView`，否则 `E0327`） | ❌ `E0327` | 仅 `arena(mut) []T`（`T` 须 `ArenaStorable`，next/04 §6.6；P-07 §3.3，2026-11-22 合入）；`arena(mut) str` ❌ `E0323`（`arena str` 恒只读） | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` |
 | `handle`（弱柄） | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（`handle? T` 为 `E0301`） |
 | `handle(own)` / `handle(own)?`（主柄 / 可空主柄，`P20-R2`） | ✅ | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（泛型实例化后 `E0305`；外层可空写 `handle(own)? T`，合法，复用 `idx = u32::MAX` 空位） |
 | `borrow` / `borrow(mut)` | ✅ 只经 `get()` / `get_mut()` 或围栏（围栏只产生 `borrow`） | ✅ | ❌ `E0203` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304` | ❌ `E0304`（与 `handle` 行一致：`handle T?` 本身已禁，`get()` 不再产出 `borrow (T?)`；外层 `borrow? T` / `borrow(mut)? T` 同报 `E0304`，见第 1 条 `P20-R6`；2026-11-09 D25，原 2026-10-26 C-42） |
@@ -181,7 +180,7 @@
 | `shared(m, weak)` | ✅ 只经 `.weak()` | ✅ | ❌ `E0704` | ❌ `E0304`（K2） | ❌ `E0304` | ❌ `E0304` | ✅ |
 
    **`raw` 的内层**：限 C 布局值类型，由 [next/06](./06_domain_boundary.md) 定义（阶段 4）；容器、C 函数指针与可空表示随 next/06 定稿（2026-10-26 C-40 / C-41）。
-   附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪；`arena('a)` 的品牌规则不变。
+   附加约束沿用现行规则：`shared(atomic)` 的内层限原子可用标量；`gc` 的内层须可追踪。
 3. **源码检查、定义处 `Boxable` / `ArenaStorable` 约束与实例化期 `E0305` 留用范围（2026-11-22 `P-33` 修订；P-33 §9，2026-11-23 拍板，`S2.3-1a` 落地）**：
    - **源码**：源码写出的具体类型（含单目标非泛型类型别名展开后）在定义处检查，违者报 `E0304_NESTED_REF_CTOR`（内层为具体视图报 `E0203`，`arena T` / `arena []T` 具体非 `ArenaStorable` 报 `E0327`）；**类型别名展开后，`E0301`、`E0304`、`E0331` 同样检查**（`P20-R11`：`type G = handle(own) T` 之后写 `G?` 与直接写 `handle(own) T?` 等价，报 `E0304`；`type B = borrow T` 之后写 `B?` 同理）；
    - **泛型定义处 `Boxable` / `ArenaStorable` 检查（`E0515`）**：当泛型形参、用户 trait 的 `Self` 或关联类型投影 `A.Out` 直接出现在引用构造器（`heap` / `handle(own)` / `handle` / `borrow` / `borrow(mut)` / `arena` 及未来放开的 `gc`；`shared` 另按 v0.4 规则单列）内层（含无显式标注的 `new heap own x` / `new handle own x` / `new arena(a) ...`）时，定义处要求内层类型满足内建自动标记 **`Boxable`**（`¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable`）；对 `arena T` / `arena(mut) T` 同时要求 **`ArenaStorable`**（同一位置双缺时合并报一条 `E0515`），对 `arena []T` / `arena(mut) []T` 豁免 `Boxable`、仅要求元素 `T` 满足 **`ArenaStorable`**（P-33 §9，2026-11-23 拍板，`S2.3-1a` 落地）；缺失即在定义处报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；调用点 / 实例化点按签名校验实参（不满足报 `E0515`），单态化、字典传递、擦除三种编译模式及跨模块纯 `.jni` 蓝图边界统一闭合；
@@ -200,7 +199,7 @@
   2. 变体构造：位置变体 `NetEvent.Ping(1)`、单元变体 `NetEvent.Connected`——判据是该路径经名字解析（[surface/02 §7](../surface/02_modules_and_blueprint.md)）为枚举 / 错误变体，`Limits.MAX` 这类关联常量、`Type.func()` 静态函数都不算；
   3. 类型构造 `T { v }`：`i64 { 42 }`（`T` 限 `ConstructableScalar`，[core/01 §1.2](../core/01_types.md)）；
   4. 数组构造 `[N]T { … }`：`[3]i64 { 1, 2, 3 }`、`[256]u8 { fill: 0 }`；
-  5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`；`new arena(a) …` 仅当 `a` 的声明类型写为不带品牌的 `BumpArena` 时免标注，品牌化结果（`a: BumpArena<'a>` → `arena('a) V`）必须标注；
+  5. `new <类型头> <名义构造>`：`new heap Packet { … }`、`new heap i64 { 42 }`、`new stack [n]u8 { fill: 0 }`、`new arena(a) Node { … }`（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌后，`new arena(a)` 产出 `arena(mut) V`，结果类型本行可见，免标注）；
   6. 签名完整写出的闭包字面量：`fn(x: i64) -> i64 => x + 1`。
 
   名义构造外加分组括号仍是名义构造（`val x = (Pt { a: 1 })`，括号透明，§3.8）。
@@ -376,7 +375,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - `match` 必须**穷尽**（编译期检查 `E0337`，S1-4，2026-10-29；`_` 通配或**不可反驳绑定臂** `n -> …` 收口）；严禁 `if let` 旧语法。**带 `if` 守卫的臂一律不计入穷尽**——穷尽判定只看未加守卫的臂。按被匹配值类型分域判定：
   - **有限域可枚举**：枚举须覆盖全部变体；`T?` 须 `some(…)` + `null` 两臂；`T ! E` 须 `ok(…)` + `err(…)` 两臂；`bool` 须 `true` + `false` 两臂；结构体为单构造域，未加守卫的同型解构臂即穷尽；
-  - **非有限域或已知不可枚举**（标量整型/浮点/字符、`str`/`String`/`literal`、切片/元组/数组/函数/`dyn`/引用构造器/品牌、内建名义类型）：必须 `_` 或绑定臂收口；
+  - **非有限域或已知不可枚举**（标量整型/浮点/字符、`str`/`String`/`literal`、切片/元组/数组/函数/`dyn`/引用构造器、内建名义类型）：必须 `_` 或绑定臂收口；
   - **被匹配值类型在本处不可见**（未解析/导入类型）：按 Q4 免报。
 - `match` 臂形式为 `Pattern [if guard_expr] -> (Expr | Block)`（作为值表达式时各臂类型必须一致）：
 
@@ -552,7 +551,7 @@ val report = raw_text
 ## 9. 语言铁律速查（违反即错）
 
 1. 严禁 `&T` / `&mut T` / `&self` / `&mut self` / `&heap T` / `&gc T`；参数与接收者默认只读借用，原地修改写 `mut`、接管所有权写 `own`；
-2. 严禁 `view struct` 与 `<'a>` 生命周期标注（唯一受控例外：arena 品牌染色位 `BumpArena<'a>` / `arena('a) T`，next/04 §0.1 第 20 条）；
+2. 严禁 `view struct` 与 `<'a>` 生命周期标注（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除 Arena 品牌系统，无任何受控例外）；
 3. 严禁 `? :` 三元运算符（条件取值用 `if` 值表达式）；严禁 `++` / `--`；
 4. 严禁 `if let` / `let`（统一 `val` / `var` / `if x is Pattern`）；
 5. `if` / `match` 是值表达式；具名函数与多行闭包返回非 `void` 时所有出口必须显式 `return`；
@@ -645,18 +644,17 @@ BaseType        = ScalarType
 RefCtor         = "heap"                                              (* 原生独占堆 *)
                 | "gc" , [ "(" , "weak" , ")" ]                       (* 托管堆 / 代际弱引用 *)
                 | "raw"                                               (* 外来地址 *)
-                | "arena" , [ "(" , ArenaArgs , ")" ]                 (* Arena 域内引用 / 品牌引用；mut 仅限平凡类型（next/04 §4.2，2026-10-25） *)
+                | "arena" , [ "(" , "mut" , ")" ]                     (* Arena 域内引用；mut 仅限非 str 平凡类型，P-35，2026-11-24 拍板，S2.3-1b 落地移除品牌 *)
                 | "handle" , [ "(" , "own" , ")" ]                    (* 池槽句柄：handle T 弱柄（内建 null）/ handle(own) T 唯一所有权主柄（P-20，2026-11-11 拍板） *)
                 | "borrow" , [ "(" , "mut" , ")" ]                    (* 运行期读 / 写借用 guard *)
                 | "shared" , [ "(" , SharedArgs , ")" ] ;             (* 跨线程共享 *)
-ArenaArgs       = "mut" , [ "," , Brand ] | Brand ;                   (* mut 固定在前：arena(mut) / arena('a) / arena(mut, 'a)；门禁随 RefCtor *)
 SharedArgs      = SharedMode , [ "," , "weak" ] | "weak" ;            (* weak 固定尾置；仅经 shared 构造器可达，门禁随 RefCtor *)
 SharedMode      = "readonly" | "mutex" | "rwlock" | "atomic" ;        (* readonly 为默认，规范形省略；门禁随 RefCtor *)
 TypePath        = PathHead , { "." , PathSeg } ;                      (* 逐段由名字解析分类（surface/02 §7）*)
 PathHead        = "Self" | PathSeg ;
 PathSeg         = Ident , [ "<" , TypeArgList , ">" ] ;               (* 实参只许附着于泛型类型 / 关联类型段，模块段报 E0318 *)
 TypeArgList     = TypeArg , { "," , TypeArg } ;
-TypeArg         = TypeExpr , [ "!" , ErrorSpec ] | Brand | ConstArgExpr ; (* 类型实参可为错误联合 Fiber<void ! AnyError>（1C G6）、Brand 实参（deferred：仅 BumpArena<'a> 品牌染色位）或常量泛型实参 ConstArgExpr（P-17 §2.5） *)
+TypeArg         = TypeExpr , [ "!" , ErrorSpec ] | ConstArgExpr ;     (* 类型实参可为错误联合 Fiber<void ! AnyError>（1C G6）或常量泛型实参 ConstArgExpr（P-17 §2.5）；Brand 实参已随 P-35 S2.3-1b 移除 *)
 ConstArgExpr    = Literal | "(" , Expr , ")" ;                        (* 单一标识符 N、点分常量 Limits.MAX 与类型查询 sizeof<U>() 在语法上由 TypeExpr 分支承载，在 <...> 内写算术表达式须加括号如 SmallBuf<i32, (2 + 2)> *)
 FnTypeParam     = [ ParamMode ] , TypeExpr ;
 TypeList        = TypeExpr , { "," , TypeExpr } ;
@@ -672,7 +670,7 @@ Stmt            = ValStmt | VarStmt | AssignStmt | GuardStmt
                 | ForStmt | WhileStmt | ReturnStmt | RaiseStmt | YieldStmt
                 | BreakStmt | ContinueStmt | MaskStmt | UncheckStmt | RcheckStmt | DropStmt | AnnotatedStmt | ExprStmt ;
 AnnotatedStmt   = Attribute , ( ValStmt | VarStmt | AssignStmt | ReturnStmt | DropStmt | ExprStmt ) ;   (* 语句级 @safe，P-07 §3.4，S2.3-1a 放开 *)
-ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E（2026-10-29 S1-5）；Brand 实参由语义层拒绝 *)
+ValStmt         = "val" , Pattern , [ ":" , TypeArg ] , "=" , Expr ;   (* 标注位复用 TypeArg：TypeExpr ("!" ErrorSpec)?，允许 val r: T ! E（2026-10-29 S1-5） *)
 VarStmt         = "var" , Ident , [ ":" , TypeArg ] , "=" , Expr ;
 AssignStmt      = LValue , AssignOp , Expr ;
 AssignOp        = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
@@ -799,7 +797,6 @@ StringLit       = '"' , { CharNoQuote | EscapeSeq } , '"' ;
 CharLit         = "'" , ( CharNoQuote | EscapeSeq ) , "'" ;
 EscapeSeq       = "\" , ( "\" | '"' | "'" | "n" | "t" | "r" | "0" ) ;   (* C1.2 回填：转义全集见 §1.6 *)
 Ident           = ( Letter | "_" ) , { Letter | Digit | "_" } ;
-Brand           = "'" , Ident ;                                       (* Arena 品牌：' 后接标识符且其后不是 '，与 CharLit 区分 *)
 ```
 
 ---

@@ -1,0 +1,15 @@
+// case: E0105-N21
+// spec: next/00 附录 A、next/08（P-35 R1 / 第 0 步补充 5a）：.jni 蓝图中的品牌写法归 E0105_JNI_PARSE_ERROR 并透传阻断
+// expect: E0105
+// mode: run
+// milestone: M5
+
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub fn f(a: BumpArena, p: arena Node) -> i64 {
+  return 0
+}

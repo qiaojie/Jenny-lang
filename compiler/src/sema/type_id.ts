@@ -147,81 +147,6 @@ function substTypeExpr(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExp
   }
 }
 
-/**
- * 判定类型 `T` 是否含编译期区域品牌 `'a`（`BumpArena<'a>`、`arena('a) U` 或递归含品牌字段的复合类型）。
- * 含品牌类型禁止 `typeid<T>()`（报 `E0340_INVALID_TYPE_QUERY_TARGET`，next/01 §2.2）。
- */
-export function containsBrand(
-  raw: TypeExpr,
-  ctx: TypeQueryContext,
-  seen: Set<string> = new Set(),
-): boolean {
-  const t = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
-  switch (t.kind) {
-    case "TypeBrand":
-      return true;
-    case "TypeConstArg":
-      return false;
-    case "TypeRef":
-      if (t.brand !== null) return true;
-      return containsBrand(t.inner, ctx, seen);
-    case "TypeNullable":
-      return containsBrand(t.inner, ctx, seen);
-    case "TypeArray":
-    case "TypeSlice":
-      return containsBrand(t.elem, ctx, seen);
-    case "TypeTuple":
-      return t.items.some((x) => containsBrand(x, ctx, seen));
-    case "TypeFn":
-      return t.params.some((p) => containsBrand(p, ctx, seen)) || containsBrand(t.ret.type, ctx, seen);
-    case "TypeResult":
-      return containsBrand(t.ok, ctx, seen);
-    case "TypeDyn":
-      return lastTypeArgs(t.target).some((a) => containsBrand(a, ctx, seen));
-    case "TypeName": {
-      const declName = nomName(t); // 声明表按唯一名登记（同名异源的类型各一条，S2.1b-4 D56）
-      if (declName === "BumpArena" || declName.startsWith("'")) return true;
-      for (const seg of t.segArgs) {
-        if (seg.some((a) => containsBrand(a, ctx, seen))) return true;
-      }
-      if (seen.has(declName)) return false;
-      const st = ctx.structs.get(declName);
-      if (st !== undefined) {
-        if (st.typeParams.some((tp) => tp.name.startsWith("'"))) return true;
-        seen.add(declName);
-        const args = lastTypeArgs(t);
-        const env = new Map<string, TypeExpr>();
-        st.typeParams.forEach((tp, i) => {
-          if (args[i] !== undefined) env.set(tp.name, args[i]!);
-        });
-        const r = st.members.some(
-          (m) => m.kind === "FieldDecl" && containsBrand(substTypeExpr(m.type, env), ctx, seen),
-        );
-        seen.delete(declName);
-        return r;
-      }
-      const en = ctx.enums.get(declName);
-      if (en !== undefined) {
-        if (en.typeParams.some((tp) => tp.name.startsWith("'"))) return true;
-        seen.add(declName);
-        const args = lastTypeArgs(t);
-        const env = new Map<string, TypeExpr>();
-        en.typeParams.forEach((tp, i) => {
-          if (args[i] !== undefined) env.set(tp.name, args[i]!);
-        });
-        const r = en.variants.some(
-          (v) =>
-            (v.tuplePayload?.some((p) => containsBrand(substTypeExpr(p, env), ctx, seen)) ?? false) ||
-            (v.recordPayload?.some((f) => containsBrand(substTypeExpr(f.type, env), ctx, seen)) ?? false),
-        );
-        seen.delete(declName);
-        return r;
-      }
-      return false;
-    }
-  }
-}
-
 function alignUp(offset: number, align: number): number {
   if (align <= 1) return offset;
   return Math.ceil(offset / align) * align;
@@ -483,7 +408,6 @@ export function evalLayout(
   const u64Field = { size: 8, align: 8 };
   const t = ctx.resolveType !== undefined ? ctx.resolveType(raw) : raw;
   switch (t.kind) {
-    case "TypeBrand":
     case "TypeConstArg":
     case "TypeDyn":
       return null;
@@ -508,9 +432,14 @@ export function evalLayout(
         }
         return evalFieldsLayout([ptrField, ptrField]);
       }
-      // ArenaRef<T>: arena('a) str => { idx: u32, gen: u32, data: ptr<u8>, len_and_tag: usize }; arena('a) T => { idx: u32, gen: u32, obj: ptr<T> }
+      // ArenaRef<T>: arena str / arena []T / arena(mut) []T => { idx: u32, gen: u32, ptr, len }（64 位 24B / 32 位 16B，台账 D243）；
+      // arena T / arena(mut) T => { idx: u32, gen: u32, obj: ptr<T> }（64 位 16B / 32 位 12B）
       if (t.ctor === "arena") {
         if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") {
+          return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
+        }
+        if (inner.kind === "TypeSlice") {
+          if (evalLayout(inner.elem, ctx, typeParams, seen) === null) return null;
           return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
         }
         if (evalLayout(inner, ctx, typeParams, seen) === null) return null;
@@ -584,7 +513,7 @@ export function evalLayout(
         declName === "RangeInclusive"
       ) {
         for (const a of lastTypeArgs(t)) {
-          if (a.kind !== "TypeBrand" && evalLayout(a, ctx, typeParams, seen) === null) return null;
+          if (evalLayout(a, ctx, typeParams, seen) === null) return null;
         }
       }
       const instKey = layoutInstKey(t, ctx);
@@ -685,8 +614,6 @@ export function canonicalTypeParts(
   const fullName = (tn: TypeName): string => full(tn);
 
   switch (t.kind) {
-    case "TypeBrand":
-      return { pkgModKey: "builtin", canonicalKey: `'${t.name}` };
     case "TypeConstArg": {
       const n = evalConstTypeQuery(t.expr, ctx);
       if (n !== null) return { pkgModKey: "builtin", canonicalKey: String(n) };

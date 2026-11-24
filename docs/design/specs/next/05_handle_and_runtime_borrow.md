@@ -86,7 +86,7 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 - **弱柄内建空值**：`idx = u32::MAX` 表示 null（2026-10-25 A-7），`gen` 在空值中无意义。弱柄自身包含空值，**不再另设 `handle? T` 作为弱柄空值形式**；空值初始化显式写 `var w: handle Session = null`，不引入无初始化声明。
 - **主柄拥有表项与对象**：主柄的死亡触发析构（§2.2）；弱柄不拥有表项与对象，弱柄绑定的死亡不触发任何动作。
 - **不可入错误载荷**（2026-10-25 错误载荷提案）：句柄（含弱柄）虽为 8B，但域绑定、`¬Send`，不满足 core/04 §2.2 的载荷限定 `TrivialCopy ∧ Send`（`E0217`）；主柄另为 `UniqueMove`。错误里放业务标识（如会话号），句柄留在调用方。
-- **嵌套与可空的拒绝（P20-R1、R2、R6）**：引用构造器的直接内层不得为 `T?`——`handle T?`、`handle(own) T?`（含括号分组 `handle (T?)`、`handle(own) (T?)` 与类型别名展开）报 **`E0304`**，泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1、3 条）；不使用已退役的 boxed-option 警告（见 next/08 退役记录）。`handle? T` 报 `E0301`；`handle(own)? T` 合法（§1.5）。`borrow? T`、`borrow(mut)? T`（含分组 `(borrow T)?` 与别名展开）一律不合法，报 `E0304` / `E0305`（§4.1）；引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法（next/00 §1.7.1 第 1 条）。
+- **嵌套与可空的拒绝（P20-R1、R2、R6）**：引用构造器的直接内层不得为 `T?`——`handle T?`、`handle(own) T?`（含括号分组 `handle (T?)`、`handle(own) (T?)` 与类型别名展开）报 **`E0304`**，泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1、3 条）；不使用已退役的 boxed-option 警告（见 next/08 退役记录）。`handle? T` 报 `E0301`；`handle(own)? T` 合法（§1.5）。`borrow? T`、`borrow(mut)? T`（含分组 `(borrow T)?` 与别名展开）一律不合法，报 `E0304` / `E0305`（§4.1）；引用构造器外层 `?` 仅对 `heap`、`gc`、`handle(own)`、`raw` 合法（next/00 §1.7.1 第 1 条；`P-35`，2026-11-24 拍板，`S2.3-1b` 移除 `arena('a)`）。
 - **`impl` 目标（P20-R9）**：引用构造器（`heap` / `handle` / `handle(own)` / `borrow` 等）作固有 `impl` 与 trait `impl` 的目标，统一报已登记的 `E0516_IMPL_TARGET_MALFORMED`；`impl` 目标须为名义类型（`struct` / `enum` / `error` / 内建名义类型）或其实例。
 
 ### 1.2 空值与失效值的观测等价、规范化与内部写回（C15）
@@ -347,7 +347,7 @@ fn escape() -> borrow T ! HandleError {
   - `borrow T` 透明支持 `T` 的字段读取与 `self` 方法调用（调 `mut self` 方法报可变性错误）；`borrow(mut) T` 在绑定自身具 `mut` 或 `own` 权限（上条）时透明支持字段读写及 `self` / `mut self` 方法调用；
   - 经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**：guard 仅持表项借用锁，不得移出表内对象。规则写入 core/02 §2.5。
 - **整值位置写 `*g`（P-28，core/02 §2.3.1）**：`*g` 是 guard 覆盖位置上的 `T`：`foo(*g)` 只读借出（派生视图的来源是局部卫兵，内联 `*(h.get()?)` 的来源是语句级临时，存入局部绑定或返回报 `E0207`）；`mut *g` 与 `*g = rhs` 要求 `borrow(mut) T` 且 guard 绑定具 `mut` / `own` 权限（同上条），`*g = rhs` 对表项槽原位先写后析构，写完归还卫兵；`borrow T` 只读卫兵上写报 `E0106`，`own *g` 报 **`E0211`**（guard 不拥有表项对象）；`*h.get_mut()? = rhs` 的临时可变卫兵保活到新值写入之后、旧值析构之前释放。guard 的 `==` / `<` 报 `E0339`，内容比较写 `*g == *h`（台账 `D168`，指针 `==` 总则）。
-- **禁止可空 guard（P20-R6）**：`borrow? T`、`borrow(mut)? T`（含括号分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 **`E0304`**、泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1 条：引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法）。Jenny 禁用显式 `Option<...>`（`E0107`），`(borrow T)?` 字段同禁；确需栈帧局部条件持锁，可由用户自定义 `TreeOnly` 枚举表达。
+- **禁止可空 guard（P20-R6）**：`borrow? T`、`borrow(mut)? T`（含括号分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 **`E0304`**、泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1 条：引用构造器外层 `?` 仅对 `heap`、`gc`、`handle(own)`、`raw` 合法；`P-35`，2026-11-24 拍板，`S2.3-1b` 移除 `arena('a)`）。Jenny 禁用显式 `Option<...>`（`E0107`），`(borrow T)?` 字段同禁；确需栈帧局部条件持锁，可由用户自定义 `TreeOnly` 枚举表达。
 - **统一形态**：`h.get()`/`get_mut()` 与普通对象 `rcheck` 围栏内的借用返回**同一 guard 类型族**（`borrow T` / `borrow(mut) T`；`rcheck` 只产生 `borrow T`，2026-10-25），同一运行期原语、同一计数（方案 §8.3）。
 
 ### 4.2 σ 自动机零扩展与全出口解锁（L0）

@@ -18,7 +18,7 @@ import {
   typeChildren,
 } from "../../core/ast.ts";
 import { identName, nomName, variantPathOf } from "../type_names.ts";
-import { canonicalTypeParts, containsBrand, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
+import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -165,7 +165,7 @@ import {
 import { noteGenericFnValue, reportUnprovable, assertProvableOperand, fillExtOpaque, commitDiscardedTy } from "./unprovable.ts";
 import {
   checkArenaComparison,
-  isUnbrandedArena,
+  isArenaRef,
   reportArenaDirectFieldWrite,
   reportArenaDirectFor,
   reportArenaDirectIndex,
@@ -611,12 +611,11 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         sc === "void" ||
         sc === "never" ||
         isViewType(dc.in.predIx, e.targetType) === "yes" ||
-        containsBrand(e.targetType, dc.in.idx.typeQueryContext) ||
         containsTypeParam(e.targetType, tpNames)
       ) {
         diag(dc, 
           E0340,
-            `\`typeid<${typeHeadName(e.targetType)}>()\` 禁止作用于视图类型、含 ~brand 的类型、void/never 或含泛型形参的复合类型`,
+            `\`typeid<${typeHeadName(e.targetType)}>()\` 禁止作用于视图类型、void/never 或含泛型形参的复合类型`,
           e.span,
         );
         return;
@@ -1081,8 +1080,8 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               }
               if (tidParams?.has(tpName)) {
                 const at = synth(dc, a.value, env);
-                if (at !== null && (isViewType(dc.in.predIx, at) === "yes" || containsBrand(at, dc.in.idx.typeQueryContext))) {
-                    diag(dc, E0340, `泛型函数 \`${e.callee.name}\` 内含 \`typeid<${tpName}>()\`，禁止以视图类型或含 ~brand 类型 \`${typeHeadName(at)}\` 实例化`, a.value.span);
+                if (at !== null && isViewType(dc.in.predIx, at) === "yes") {
+                    diag(dc, E0340, `泛型函数 \`${e.callee.name}\` 内含 \`typeid<${tpName}>()\`，禁止以视图类型 \`${typeHeadName(at)}\` 实例化`, a.value.span);
                 }
               }
             }
@@ -1419,7 +1418,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
     case "IndexExpr": {
       checkRules(dc, e.target, null, env);
       const bt0 = synth(dc, e.target, env);
-      if (isUnbrandedArena(bt0)) {
+      if (isArenaRef(bt0)) {
         const idxTy = synth(dc, e.index, env);
         const isRangeIdx =
           (e.index.kind === "BinaryExpr" && (e.index.op === ".." || e.index.op === "..=")) ||
@@ -1826,7 +1825,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           afterPlaceCall = false;
           if (cur === null) break;
           const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
-          if (isUnbrandedArena(bareCur)) {
+          if (isArenaRef(bareCur)) {
             if (seg.kind === "field") {
               reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
               break;
@@ -2081,7 +2080,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         if (it0 === null && !literalOnly(iter)) reportUnprovable(dc, null, iter, env, "for 迭代源");
         // P-23 §2.3 第 5 条：迭代源类型因未声明类型名等原因未解析 → E0348（fail-closed）
         const rt = expandTypeAlias(dc, it0);
-        if (isUnbrandedArena(rt)) {
+        if (isArenaRef(rt)) {
           reportArenaDirectFor(dc, rt, iter.span);
         }
         const ru = rt?.kind === "TypeRef" ? (expandTypeAlias(dc, rt.inner) ?? rt.inner) : rt;

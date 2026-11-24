@@ -76,11 +76,11 @@ test(`投影：提案 §4 映射 ${MAPPING.length} 行逐行命中`, () => {
   assert.deepEqual(wrong, []);
 });
 
-test("投影：漏迁的旧名泛型按普通泛型输出（差分中暴露），品牌参与语义项", () => {
+test("投影：漏迁的旧名泛型按普通泛型输出（差分中暴露）；arena(mut) 与 BumpArena 参与语义项（P-35 已移除品牌）", () => {
   assert.equal(termOf("Handle<Node>"), "Handle<Node>");
   assert.equal(termOf("Shared<Node, Mutex>"), "Shared<Node, Mutex>");
-  assert.equal(termOf("arena('a) Node"), "arena['a](Node)");
-  assert.equal(termOf("BumpArena<'a>"), "BumpArena<'a>");
+  assert.equal(termOf("arena(mut) Node"), "arena[mut](Node)");
+  assert.equal(termOf("BumpArena"), "BumpArena");
   assert.equal(termOf("(i64, bool)"), "(i64, bool)");
 });
 

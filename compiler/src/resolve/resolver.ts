@@ -493,8 +493,6 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         if (t.error.kind === "ErrorSingle") checkTypeName(stack, t.error.target);
         else if (t.error.kind === "ErrorUnion") for (const e of t.error.targets) checkTypeName(stack, e);
         return;
-      case "TypeBrand":
-        return;
       case "TypeConstArg":
         walkExpr(stack as Scope[], t.expr);
         return;

@@ -39,7 +39,7 @@ export const FLOATS: ReadonlySet<string> = new Set(["f32", "f64"]);
 export const SCALARS: ReadonlySet<string> = new Set([...Object.keys(INT_BYTES), ...FLOATS]);
 
 export const TYPE_KINDS: ReadonlySet<string> = new Set([
-  "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn", "TypeResult", "TypeConstArg",
+  "TypeName", "TypeNullable", "TypeRef", "TypeArray", "TypeSlice", "TypeDyn", "TypeTuple", "TypeFn", "TypeResult", "TypeConstArg",
 ]);
 
 export const EXPR_KINDS: ReadonlySet<string> = new Set([
@@ -66,7 +66,7 @@ export const BINARY_ARITH_BIT_OPS: ReadonlySet<string> = new Set([
  */
 export function builtinLacksOperator(t: TypeExpr, op: string): boolean {
   if (t.kind === "TypeRef" && t.ctor === "heap") return false;
-  if (t.kind === "TypeBrand" || t.kind === "TypeConstArg") return false;
+  if (t.kind === "TypeConstArg") return false;
   if (t.kind === "TypeName") {
     const tname = nomName(t);
     if (tname === "void" || tname === "never") return true;
@@ -328,7 +328,6 @@ export function typeHeadName(t: TypeExpr): string {
     case "TypeFn": return "fn";
     case "TypeDyn": return "dyn";
     case "TypeResult": return "result";
-    case "TypeBrand": return "brand";
     case "TypeConstArg": return "const";
   }
 }
@@ -490,10 +489,10 @@ export const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name:
   const own = h.params.includes("own");
   const m = (own ? OWNER_HANDLE_METHODS : WEAK_HANDLE_METHODS).find((x) => x.name === name);
   if (m === undefined) return null;
-  const guard = (params: readonly string[]): TypeExpr => ({ kind: "TypeRef", ctor: "borrow", params, brand: null, inner: h.inner, span } as TypeExpr);
+  const guard = (params: readonly string[]): TypeExpr => ({ kind: "TypeRef", ctor: "borrow", params, inner: h.inner, span } as TypeExpr);
   const bool = { kind: "TypeName", path: ["bool"], segArgs: [[]], span } as TypeExpr;
   const ret: TypeExpr | null =
-    m.ret === "weak" ? ({ kind: "TypeRef", ctor: "handle", params: [], brand: null, inner: h.inner, span } as TypeExpr)
+    m.ret === "weak" ? ({ kind: "TypeRef", ctor: "handle", params: [], inner: h.inner, span } as TypeExpr)
     : m.ret === "guard" ? wrapBuiltinRet(guard([]), "HandleError", span)
     : m.ret === "guard_mut" ? wrapBuiltinRet(guard(["mut"]), "HandleError", span)
     : bool;

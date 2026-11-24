@@ -114,7 +114,7 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
     case "TypeNullable":
       return JSON.stringify({ kind: "TypeNullable", inner: h() });
     case "TypeRef":
-      return JSON.stringify({ kind: "TypeRef", ctor: r.ctor, params: r.params, brand: r.brand, inner: h() });
+      return JSON.stringify({ kind: "TypeRef", ctor: r.ctor, params: r.params, inner: h() });
     default:
       return JSON.stringify(strip(r));
   }
@@ -538,7 +538,7 @@ export class JsGen {
     for (const v of ["Invalid", "Borrowed"]) {
       this.variants.set(`HandleError.${v}`, { owner: "HandleError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     }
-    for (const v of ["Invalid", "BrandMismatch"]) {
+    for (const v of ["Invalid"]) {
       this.variants.set(`ArenaError.${v}`, { owner: "ArenaError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
     }
     this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });

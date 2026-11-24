@@ -4,7 +4,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
 import { displayName, identName, nomName, unameOfKey } from "../type_names.ts";
 import { isViewType } from "../predicates.ts";
-import { containsBrand, evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
+import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../bound_alias.ts";
@@ -190,7 +190,7 @@ export function evalConstVal(dc: DeclCheckCtx,
     case "TypeQueryExpr": {
       const tpNames = new Set(constParams.keys());
       if (e.op === "typeid") {
-        if (isViewType(dc.in.predIx, e.targetType) === "yes" || containsBrand(e.targetType, dc.in.idx.typeQueryContext)) {
+        if (isViewType(dc.in.predIx, e.targetType) === "yes") {
           return null;
         }
         try {

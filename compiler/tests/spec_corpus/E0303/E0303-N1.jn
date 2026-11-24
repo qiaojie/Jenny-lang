@@ -1,7 +1,0 @@
-// case: E0303-N1
-// spec: next/00 §1.7
-// expect: E0109,E0303
-// mode: run
-// milestone: M1
-
-fn bad(a: Vec<'a>) {}

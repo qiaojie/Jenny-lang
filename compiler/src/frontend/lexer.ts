@@ -33,7 +33,6 @@ export type TokenKind =
   | "float"
   | "string"
   | "char"
-  | "brand" // Arena 品牌 'a（A.8 Brand：' + 标识符且其后不是 '）
   | "op" // §1.5 算符表中的符号 token
   | "punct" // 结构符号：() [] {} , : :: -> => ... @
   | "semi" // 语句终结符：显式 `;`（asi=false）或 ASI 注入（asi=true）
@@ -45,6 +44,8 @@ export interface Token {
   readonly span: SourceSpan;
   readonly newlineBefore: boolean; // 本 token 之前（含注释内）是否有物理换行
   readonly asi?: boolean; // 仅 semi：true = ASI 注入；false/缺省 = 显式 `;`
+  /** P-35 移除品牌后的错误恢复标记：本 token 紧跟在被词法器拒收并丢弃的 `'ident` 之后，仅用于避免级联解析报错 */
+  readonly afterRemovedBrand?: boolean;
 }
 
 export interface LexDiagnostic {
@@ -134,6 +135,7 @@ class Scanner {
   private line = 1;
   private col = 1;
   private sawNewline = false; // 自上一 token 以来是否遇过换行
+  private sawRemovedBrand = false; // 刚丢弃一个已移除的 `'ident` 品牌记号，标记到下一个产出 token
   readonly tokens: Token[] = [];
   readonly diagnostics: LexDiagnostic[] = [];
 
@@ -172,8 +174,12 @@ class Scanner {
   }
 
   private push(kind: TokenKind, value: string, span: SourceSpan): void {
-    this.tokens.push({ kind, value, span, newlineBefore: this.sawNewline });
+    const tok: Token = this.sawRemovedBrand
+      ? { kind, value, span, newlineBefore: this.sawNewline, afterRemovedBrand: true }
+      : { kind, value, span, newlineBefore: this.sawNewline };
+    this.tokens.push(tok);
     this.sawNewline = false;
+    this.sawRemovedBrand = false;
   }
 
   run(): void {
@@ -204,7 +210,7 @@ class Scanner {
         continue;
       }
       if (c === "'") {
-        if (this.atBrand()) this.scanBrand();
+        if (this.atRemovedBrand()) this.rejectRemovedBrand();
         else this.scanChar();
         continue;
       }
@@ -355,21 +361,26 @@ class Scanner {
     this.push("string", this.src.slice(start, this.pos), this.spanFrom(sl, sc));
   }
 
-  /** `'a` 品牌 vs `'a'` 字符：' 后是标识符串且串后不是 ' 才是品牌 */
-  private atBrand(): boolean {
+  /** 已移除的 `'a` 品牌形态 vs `'a'` 字符字面量：' 后是标识符串且串后不是 ' 时给出迁移报错（P-35，S2.3-1b） */
+  private atRemovedBrand(): boolean {
     let i = this.pos + 1;
     if (i >= this.src.length || !isIdentStart(this.src[i])) return false;
     while (i < this.src.length && isIdentPart(this.src[i])) i += 1;
     return this.src[i] !== "'";
   }
 
-  private scanBrand(): void {
+  private rejectRemovedBrand(): void {
     const sl = this.line;
     const sc = this.col;
     const start = this.pos;
     this.advance(); // '
     while (this.pos < this.src.length && isIdentPart(this.peek())) this.advance();
-    this.push("brand", this.src.slice(start, this.pos), this.spanFrom(sl, sc));
+    const raw = this.src.slice(start, this.pos);
+    this.error(
+      `Arena 品牌语法已由 P-35 移除，请删去品牌参数 \`${raw}\`（如 \`BumpArena\`、\`arena T\`、\`arena(mut) T\`）`,
+      this.spanFrom(sl, sc),
+    );
+    this.sawRemovedBrand = true;
   }
 
   private scanChar(): void {

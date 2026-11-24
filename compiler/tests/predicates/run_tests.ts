@@ -212,8 +212,8 @@ test("TreeOnly 基例与归纳（next/05 §5.3）", () => {
 
 test("DomainBound 基例与归纳（next/02 §5.1 定义）", () => {
   for (const t of ["gc Vec3", "gc? Vec3", "gc(weak) Vec3", "handle Vec3", "borrow Vec3", "borrow(mut) Vec3",
-    "arena Vec3", "arena('a) Vec3", "arena(mut) Vec3", "arena(mut, 'a) Vec3", "arena str", "arena('a) str",
-    "BumpArena", "BumpArena<'a>", "LocalSender<i64>", "LocalReceiver<i64>"]) {
+    "arena Vec3", "arena(mut) Vec3", "arena str", "arena []Vec3", "arena(mut) []Vec3",
+    "BumpArena", "LocalSender<i64>", "LocalReceiver<i64>"]) {
     expect("domainBound", t, "yes");
   }
   expect("domainBound", "GcCell", "yes"); // struct 按成员归纳
@@ -233,7 +233,7 @@ test("DomainBound 基例与归纳（next/02 §5.1 定义）", () => {
 // ---------------- ArenaStorable ----------------
 
 test("ArenaStorable 基例与归纳（next/04 §6.2；P-07 §3.3.3 裁撤冻结 Vec；P-33 §9）", () => {
-  for (const t of ["i64", "bool", "char", "f64", "literal", "arena Vec3", "arena str", "arena('a) Vec3",
+  for (const t of ["i64", "bool", "char", "f64", "literal", "arena Vec3", "arena(mut) Vec3", "arena str",
     "arena []i64", "arena(mut) []i64", "handle Vec3", "gc(weak) Vec3"]) {
     expect("arenaStorable", t, "yes");
   }

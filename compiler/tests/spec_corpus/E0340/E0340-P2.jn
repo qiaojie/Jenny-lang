@@ -1,0 +1,25 @@
+// case: E0340-P2
+// spec: next/01 §2.2、§3.2（台账 D243 ① / P-35 R1）：删除 ContainsBrand 后 typeid<BumpArena>() / typeid<Document>() / typeid<arena Node>() / typeid<arena []i64>() 均合法
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+struct Document {
+  arena: BumpArena
+  root: arena Node
+}
+
+fn good_d243_typeid() -> u64 {
+  val a: u64 = typeid<BumpArena>()
+  val b: u64 = typeid<Document>()
+  val c: u64 = typeid<arena Node>()
+  val d: u64 = typeid<arena []i64>()
+  assert(a != 0)
+  assert(b != 0)
+  assert(c != 0)
+  assert(d != 0)
+  assert(a != b)
+  assert(c != d)
+  return a
+}

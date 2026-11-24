@@ -17,7 +17,7 @@ import {
   type DeclCheckCtx,
 } from "./context.ts";
 import { normalizeTy, showType, lenValOf, evalArrayLenExpr } from "./ctfe.ts";
-import { isArenaMut, isUnbrandedArena, noteArenaCompat, reportArenaDirectDeref } from "../arena/index.ts";
+import { isArenaMut, isArenaRef, noteArenaCompat, reportArenaDirectDeref } from "../arena/index.ts";
 
 // --- S1.6 B2：类型兼容（core/01 §1.4）。只在两侧都确知时报，未知不报（Q4） ---
 export const WIDEN: Readonly<Record<string, readonly string[]>> = {
@@ -38,7 +38,7 @@ export function heapUnboxSite(dc: DeclCheckCtx, want0: TypeExpr, act0: TypeExpr)
   const peel = (t: TypeExpr): TypeExpr => (t.kind === "TypeNullable" ? peel(t.inner) : t);
   const want = peel(want0);
   const act = peel(act0);
-  if (act.kind !== "TypeRef" || (act.ctor !== "heap" && !(act.ctor === "arena" && act.brand === null)) || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
+  if (act.kind !== "TypeRef" || (act.ctor !== "heap" && act.ctor !== "arena") || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
   return !unknownTypeName(dc, want);
 }
 
@@ -93,15 +93,10 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
           const flag = want.ctor === "handle" ? "own" : "mut";
         return want.params.includes(flag) === act.params.includes(flag) ? yes(compat(dc, want.inner, act.inner)) : null;
       }
-      // S2.3-1a（next/04 §4.2、§6.6）：无品牌 arena 族肯定式兼容——跨构造器（如 heap↔arena）一律 E0345；
-      // 同为无品牌 arena 时允许同形态与 arena(mut)→arena 降级（切片降级由 noteArenaCompat 发 W0306），反向只读→可写由 noteArenaCompat 报 E0324；
-      // 带品牌 arena('a) 留 1b（gated）
-      if (isUnbrandedArena(want) || isUnbrandedArena(act)) {
+      // S2.3-1a/1b（next/04 §4.2、§6.6；P-35 移除品牌）：arena 族肯定式兼容——跨构造器（如 heap↔arena）一律 E0345；
+      // 同为 arena 时允许同形态与 arena(mut)→arena 降级（切片降级由 noteArenaCompat 发 W0306），反向只读→可写由 noteArenaCompat 报 E0324
+      if (isArenaRef(want) || isArenaRef(act)) {
         if (want.ctor !== act.ctor) return null;
-        if (want.brand !== null || act.brand !== null) {
-          skip("compat/ref", "gated", `${showType(dc, act)}→${showType(dc, want)} [S2.3：arena 品牌兼容，归 1b]`);
-          return OK;
-        }
         if (!compat(dc, want.inner, act.inner)) return null;
         if (want.params.includes("mut") && !act.params.includes("mut")) return null;
         return OK;
@@ -113,7 +108,7 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     // 其他存储类别的 `T → ref T`（borrow 借用、gc/arena/handle/raw 门禁内域）归各卷规则，能力域放行
     // 延迟域构造器位（gc / raw / arena / handle / borrow / shared）：特性门禁（E0109）已拦，由对应切片放开并补兼容规则
     // 裸值进句柄 / guard 位置不成立（句柄只经 `new handle`、`.weak()`，guard 只经 `get()` / `get_mut()` 取得）；未知名按能力域放行
-    if (want.ctor === "handle" || want.ctor === "borrow" || isUnbrandedArena(want)) {
+    if (want.ctor === "handle" || want.ctor === "borrow" || isArenaRef(want)) {
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→${want.ctor}`); return OK; }
       return null;
     }
@@ -130,7 +125,7 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     // S2.3-1a（next/04 §4.1、§6.5）：无品牌 `arena X` 进入非引用位 `want`：
     // dyn 位按 trait 擦除放行；未知名按能力域放行；若内层 `X` 兼容 `want`（含 `arena str → str`、`arena []T → []T`、`arena T → T`），
     // 打 `HeapUnbox` 链由 `reportHeapUnbox` 报 E0216（提示 `p.get()?`），内层不兼容则返回 null 报 E0345
-    if (isUnbrandedArena(act)) {
+    if (isArenaRef(act)) {
       if (want.kind === "TypeDyn") return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
       if (unknownTypeName(dc, want)) { skip("compat/ref", unkCat(dc, want, act), `arena→${showType(dc, want)}`); return OK; }
       const inner = compatCo(dc, want, act.inner);
@@ -164,12 +159,9 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     if (unknownTypeName(dc, want)) { skip("compat/fn", unkCat(dc, want, act), `fn→${showType(dc, want)}`); return OK; }
     return null;
   }
-    // 品牌位（arena 生命周期）与常量实参占位不是兼容位——能力域放行
-  if (want.kind === "TypeBrand" || act.kind === "TypeBrand") {
-      skip("compat/brand", "gated", `${want.kind}~${act.kind} [S2.3：arena 品牌，放开时补兼容规则]`); return OK;
-    }
+    // 常量实参占位不是兼容位——能力域放行
   if (want.kind === "TypeConstArg" || act.kind === "TypeConstArg") {
-    skip("compat/brand", "capability", `${want.kind}~${act.kind}`); return OK;
+    skip("compat/const_arg", "capability", `${want.kind}~${act.kind}`); return OK;
     }
     if (want.kind === "TypeTuple") {
     if (act.kind === "TypeTuple") {
@@ -369,8 +361,6 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
       const aa = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
         return dynTraitSame(dc, w, aa);
     }
-    case "TypeBrand":
-        return w.name === (a as Extract<TypeExpr, { kind: "TypeBrand" }>).name;
     default:
       return true;
   }
@@ -475,7 +465,7 @@ export function noteCompat(dc: DeclCheckCtx, cs: readonly Coercion[] | null, e: 
 export function reportHeapUnbox(dc: DeclCheckCtx, cs: readonly Coercion[], e: Expr, want: TypeExpr, act: TypeExpr, where: string): void {
   if (cs.some((c) => c.kind === "HeapUnbox")) {
     const an = normalizeTy(dc, act);
-    if (isUnbrandedArena(an)) {
+    if (isArenaRef(an)) {
       diag(
         dc,
         E0216,
@@ -524,7 +514,7 @@ export function derefOf(dc: DeclCheckCtx, t0: TypeExpr | null, span: SourceSpan,
       return { inner, ctor: "heap", mut: false };
     }
       if (t.ctor === "borrow") return { inner, ctor: "borrow", mut: t.params.includes("mut") };
-      if (isUnbrandedArena(t)) {
+      if (isArenaRef(t)) {
         if (report) reportArenaDirectDeref(dc, t, span);
         return { inner, ctor: "arena", mut: isArenaMut(t) };
       }

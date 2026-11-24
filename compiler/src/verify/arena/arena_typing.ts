@@ -1,8 +1,7 @@
 // ============================================================================
-// verify/arena/arena_typing —— 无品牌 Arena 族定型、兼容、方法消费与 FC-1 失败关闭
+// verify/arena/arena_typing —— Arena 族定型、兼容、方法消费与 FC-1 失败关闭
 //
-// 规范依据：next/04 §1.3、§4.1、§4.2、§6.2、§6.5、§6.6；next/00 §1.7.1；P-33 §9。
-// 边界：仅处理无品牌 Arena（brand === null）；带品牌形态留 1b（仍由门禁报 E0109）。
+// 规范依据：next/04 §1.3、§4.1、§4.2、§6.2、§6.5、§6.6；next/00 §1.7.1；P-33 §9；P-35（2026-11-24 移除品牌）。
 // 单一真值源：全部 Arena 内建方法与 trait impl 经 BASE_BUILTIN_INDEX 消费 arena.jni，
 // 零平行方法表，无模块级可变状态（E37 安全）。
 // ============================================================================
@@ -25,7 +24,6 @@ import { arenaStorableType, isViewType, type PredIndex } from "../predicates.ts"
 import { skip } from "../skip_audit.ts";
 import { nomName } from "../type_names.ts";
 import {
-  E0109,
   E0216,
   E0323,
   E0324,
@@ -52,12 +50,11 @@ import {
 
 export type ArenaRefType = Extract<TypeExpr, { kind: "TypeRef" }> & {
   readonly ctor: "arena";
-  readonly brand: null;
 };
 
-/** 是否为无品牌 `arena` 引用构造器（品牌版 `brand !== null` 归 1b） */
-export function isUnbrandedArena(t: TypeExpr | null | undefined): t is ArenaRefType {
-  return t !== null && t !== undefined && t.kind === "TypeRef" && t.ctor === "arena" && t.brand === null;
+/** 是否为 `arena` 引用构造器（P-35 已整体移除品牌） */
+export function isArenaRef(t: TypeExpr | null | undefined): t is ArenaRefType {
+  return t !== null && t !== undefined && t.kind === "TypeRef" && t.ctor === "arena";
 }
 
 export function isArenaMut(t: ArenaRefType): boolean {
@@ -212,8 +209,8 @@ export function noteArenaCompat(
   if (cs === null) {
     // 只读 `arena T` / `arena []T` 赋给可写 `arena(mut) T` / `arena(mut) []T` → E0324（非 E0345）
     if (
-      isUnbrandedArena(want) &&
-      isUnbrandedArena(act) &&
+      isArenaRef(want) &&
+      isArenaRef(act) &&
       isArenaMut(want) &&
       !isArenaMut(act) &&
       compatFn(want.inner, act.inner)
@@ -231,8 +228,8 @@ export function noteArenaCompat(
 
   // `arena(mut) []T` 隐式窄化为只读 `arena []T` → 发 W0306（可由 `@safe("...")` 消除）
   if (
-    isUnbrandedArena(want) &&
-    isUnbrandedArena(act) &&
+    isArenaRef(want) &&
+    isArenaRef(act) &&
     !isArenaMut(want) &&
     isArenaMut(act) &&
     isArenaSlice(dc, want) &&
@@ -370,18 +367,6 @@ export function checkArenaMethodCall(
     }
     return;
   }
-  // 品牌收窄方法 `narrow_to` 归 1b（品牌参数体系未放开）：MVP 门禁下直接报 E0109，不落 gated 也不触发覆盖守卫崩溃；`--allow-vnext` 时不叠 E0109
-  if (methodName === "narrow_to") {
-    if (!dc.in.allowVnext) {
-      diag(
-        dc,
-        E0109,
-        `品牌收窄方法 \`.narrow_to()\` 属于品牌 Arena 体系（S2.3-1b），当前 MVP 门禁未开放（next/04 §4.4）`,
-        span,
-      );
-    }
-    return;
-  }
   // 只读指针调可写专属方法 `get_mut` / `set` → E0324
   if (!isArenaMut(recv) && (methodName === "get_mut" || methodName === "set")) {
     if (isArenaStr(dc, recv)) {
@@ -500,8 +485,8 @@ export function checkArenaComparison(
 ): "ok" | "err" | false {
   const lt = lt0 !== null ? (expandTypeAlias(dc, lt0) ?? lt0) : null;
   const rt = rt0 !== null ? (expandTypeAlias(dc, rt0) ?? rt0) : null;
-  const lArena = isUnbrandedArena(lt);
-  const rArena = isUnbrandedArena(rt);
+  const lArena = isArenaRef(lt);
+  const rArena = isArenaRef(rt);
   if (!lArena && !rArena) return false;
 
   // `p == null` / `p != null` 合法（无品牌 arena 指针内建可空，C15 同口径）

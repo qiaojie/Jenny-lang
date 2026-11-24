@@ -50,7 +50,7 @@ import {
   arenaBuiltinMethodSig,
   arenaPlaceCallType,
   checkArenaStorableArg,
-  isUnbrandedArena,
+  isArenaRef,
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
 
@@ -197,23 +197,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
     if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
-    // S2.3-1a：无品牌 arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（零平行表）
-    if (isUnbrandedArena(bt0)) {
+    // S2.3-1a/1b：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（零平行表；P-35 已移除 narrow_to）
+    if (isArenaRef(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
       if (asig !== null) return { params: asig.params, ret: asig.ret };
-      // 品牌收窄方法 `narrow_to` 留 1b（品牌参数体系未放开；checkArenaMethodCall 报 E0109，此处给合法结果型防止覆盖守卫崩溃）
-      if (c.name === "narrow_to") {
-        return {
-          params: [null],
-          ret: {
-            kind: "TypeResult",
-            ok: bt0,
-            error: { kind: "ErrorSingle", target: { kind: "TypeName", path: ["ArenaError"], segArgs: [[]], span: e.span }, span: e.span },
-            span: e.span,
-          } as TypeExpr,
-        };
-      }
-      // 回退：恢复定型（直接调 T 方法时 member_access 报 E0329，不叠报 E0348）
+      // 回退：恢复定型（直接调 T 方法时 member_access 报 E0329，未知方法报 E0339，不叠报 E0348）
       return null;
     }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
@@ -830,7 +818,7 @@ export const placeCallType = (dc: DeclCheckCtx, cur: TypeExpr | null, seg: { rea
       diag(dc, E0339, `可空类型 \`T?\` 没有方法 \`${seg.name}\`（先窄化再调用，next/05 §1.5）`, seg.span);
     return null;
   }
-    if (isUnbrandedArena(rc)) {
+    if (isArenaRef(rc)) {
       return arenaPlaceCallType(dc, rc, seg, (where, errs, sp) => checkErrorChannel(dc, where, errs, sp), true);
     }
     if (rc.kind !== "TypeRef" || rc.ctor !== "handle") {
@@ -867,7 +855,7 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
       if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
       // 无品牌 arena 直接写字段已由 AssignStmt 报 E0324 / E0329，此处返回 OPAQUE 防叠报 E0348
-      if (isUnbrandedArena(cur)) return OPAQUE;
+      if (isArenaRef(cur)) return OPAQUE;
       if (cur.kind !== "TypeName") return null;
       const st = dc.in.idx.structs.get(nomName(cur));
       const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
@@ -879,7 +867,7 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       cur = derefOf(dc, cur, seg.span, false)?.inner ?? null;
     } else if (seg.kind === "PlaceCall") {
       // 位置调用前缀：诊断由 AssignStmt 的逐段检查（placeCallType）报，这里只推类型（失败静默，不叠报）
-      if (isUnbrandedArena(cur)) {
+      if (isArenaRef(cur)) {
         cur = arenaPlaceCallType(dc, cur, seg, () => {}, false);
         prevPlaceCall = true;
         continue;

@@ -119,8 +119,6 @@ export function printType(t: TypeExpr): string {
       return `${printType(t.inner)}?`;
     case "TypeRef":
       return `${printRefHead(t)} ${printType(t.inner)}`;
-    case "TypeBrand":
-      return `'${t.name}`;
     case "TypeConstArg":
       return t.expr.kind === "LiteralExpr" ? t.expr.value : `(${printExpr(t.expr, 0, "")})`;
     case "TypeArray":
@@ -146,9 +144,8 @@ function printAttrs(attrs?: readonly Attribute[]): string {
     .join("");
 }
 
-/** 构造器头：heap / gc(weak) / arena('a) / borrow(mut) / shared(mutex, weak)；readonly 是默认，规范形省略 */
+/** 构造器头：heap / gc(weak) / arena(mut) / handle(own) / borrow(mut) / shared(mutex, weak)；readonly 是默认，规范形省略 */
 function printRefHead(t: TypeRef): string {
-  if (t.brand !== null) return t.params.length > 0 ? `${t.ctor}(${t.params.join(", ")}, '${t.brand})` : `${t.ctor}('${t.brand})`;
   const params = t.params.filter((p) => p !== "readonly");
   return params.length > 0 ? `${t.ctor}(${params.join(", ")})` : t.ctor;
 }

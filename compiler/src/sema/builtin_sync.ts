@@ -1462,7 +1462,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
             const contracts = item.contracts.map((c) => `${c.kind === "RequiresClause" ? "requires" : "ensures"} ${printExpr(c.expr)}`);
             const tpNote =
               item.name === "typeid"
-                ? "`T` *(`¬IsView(T) ∧ ¬ContainsBrand(T)` 且非 `void`/`never`，否则报 `E0340`)*"
+                ? "`T` *(`¬IsView(T)` 且非 `void`/`never`，否则报 `E0340`)*"
                 : "`T` *(完整定长类型，否则报 `E0340`)*";
             queryRows.push({
               rawHost: "*(内建类型查询算符)*",

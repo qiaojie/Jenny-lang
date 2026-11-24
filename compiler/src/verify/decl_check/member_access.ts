@@ -16,7 +16,7 @@ import { synth } from "./synth.ts";
 import { unresolvedHost } from "./unprovable.ts";
 import {
   checkArenaMethodCall,
-  isUnbrandedArena,
+  isArenaRef,
   lookupBumpArenaMethod,
   reportArenaDirectFieldRead,
 } from "../arena/index.ts";
@@ -100,7 +100,7 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     }
     return;
   }
-  if (isUnbrandedArena(bt0)) {
+  if (isArenaRef(bt0)) {
     checkArenaMethodCall(dc, bt0, c.name, c.span, (inner, mName) => {
       const prov = pickProvider(dc.in.idx, { kind: "member", name: mName }, inner);
       if (prov !== null) {
@@ -318,7 +318,7 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
     return;
   }
-  if (isUnbrandedArena(bt0)) {
+  if (isArenaRef(bt0)) {
     reportArenaDirectFieldRead(dc, bt0, e.name, e.span);
     return;
   }

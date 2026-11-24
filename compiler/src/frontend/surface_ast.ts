@@ -20,7 +20,6 @@ export type TypeExpr =
   | TypeName
   | TypeNullable
   | TypeRef
-  | TypeBrand
   | TypeConstArg
   | TypeArray
   | TypeSlice
@@ -80,8 +79,7 @@ export function implEntityKey(d: ImplDecl): string {
         return segs.join(".");
       }
       case "TypeNullable": return `?(${ser(t.inner)})`; // 台账 D94：前缀包裹，`([]u8)?` 与 `[](u8?)` 不再拼成同一个串
-      case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""}${t.brand !== null ? `('${t.brand})` : ""} ${ser(t.inner)}`;
-      case "TypeBrand": return `'${t.name}`;
+      case "TypeRef": return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${ser(t.inner)}`;
       case "TypeConstArg": return `#${serAny(t.expr)}`;
       case "TypeArray": {
         const lenId = t.lenExpr === undefined ? null : t.lenExpr.kind === "IdentExpr" ? t.lenExpr.name : null;
@@ -102,20 +100,14 @@ export interface TypeNullable extends Node {
   readonly kind: "TypeNullable";
   readonly inner: TypeExpr; // T?
 }
-/** 存储/引用构造器 RefCtor TypeExpr（命名统一提案）：`heap T` / `gc(weak) T` / `arena('a) T` / `shared(mutex, weak) T` …
+/** 存储/引用构造器 RefCtor TypeExpr（命名统一提案）：`heap T` / `gc(weak) T` / `arena(mut) T` / `shared(mutex, weak) T` …
  *  `heap? T` 解析为 TypeNullable(TypeRef)；`heap T?` 解析为 TypeRef(inner = TypeNullable) */
 export type RefCtorName = "heap" | "gc" | "raw" | "arena" | "handle" | "borrow" | "shared";
 export interface TypeRef extends Node {
   readonly kind: "TypeRef";
   readonly ctor: RefCtorName;
-  readonly params: readonly string[]; // weak / mut / readonly|mutex|rwlock|atomic（源序）
-  readonly brand: string | null; // arena('a) 的品牌名（不含 '）
+  readonly params: readonly string[]; // weak / mut / own / readonly|mutex|rwlock|atomic（源序）
   readonly inner: TypeExpr;
-}
-/** 品牌实参 `'a`（仅 BumpArena<'a> 品牌染色位，语义层判定；deferred） */
-export interface TypeBrand extends Node {
-  readonly kind: "TypeBrand";
-  readonly name: string; // 不含 '
 }
 /** 常量泛型实参 ConstArgExpr = Literal | "(" Expr ")"（P-17 §2.5） */
 export interface TypeConstArg extends Node {

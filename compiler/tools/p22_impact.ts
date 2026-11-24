@@ -31,7 +31,7 @@ const compilerDir = join(here, "..");
 const repo = join(compilerDir, "..");
 
 const TYPE_KINDS = new Set([
-  "TypeName", "TypeNullable", "TypeRef", "TypeBrand", "TypeArray", "TypeSlice",
+  "TypeName", "TypeNullable", "TypeRef", "TypeArray", "TypeSlice",
   "TypeDyn", "TypeTuple", "TypeFn", "TypeResult", "TypeConstArg",
 ]);
 const SCALARS = new Set([

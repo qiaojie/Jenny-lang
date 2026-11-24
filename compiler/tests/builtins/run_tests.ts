@@ -582,6 +582,18 @@ error MyErr { Bad }
   const vecRes = (parseType("Vec<Vec<u8> ! MyErr>") as Extract<TypeExpr, { kind: "TypeName" }>).segArgs[0]![0]!;
   assert.deepEqual(evalLayout(vecRes, ctx64), { size: 32, align: 8 });
   assert.deepEqual(evalLayout(vecRes, ctx32), { size: 24, align: 8 });
+  // 台账 D243 ②：arena []T / arena(mut) []T 64 位 24B/align 8、32 位 16B/align 4；无定长元素返回 null
+  assert.deepEqual(evalLayout(parseType("arena []i64"), ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(parseType("arena(mut) []i64"), ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(parseType("arena []i64"), ctx32), { size: 16, align: 4 });
+  assert.deepEqual(evalLayout(parseType("arena(mut) []i64"), ctx32), { size: 16, align: 4 });
+  assert.deepEqual(evalLayout(parseType("arena str"), ctx64), { size: 24, align: 8 });
+  assert.deepEqual(evalLayout(parseType("arena str"), ctx32), { size: 16, align: 4 });
+  assert.deepEqual(evalLayout(parseType("arena i64"), ctx64), { size: 16, align: 8 });
+  assert.deepEqual(evalLayout(parseType("arena i64"), ctx32), { size: 12, align: 4 });
+  assert.equal(evalLayout(parseType("arena []void"), ctx64), null);
+  assert.equal(evalLayout(parseType("arena []dyn Show"), ctx64), null);
+  assert.equal(evalLayout(parseType("arena []T"), ctx64, new Set(["T"])), null);
 });
 
 // 14. P-17 独立验收 B1–B4 专项回归：Result 布局、三轨闭包布局、普通 enum 最小判别式与 sizeof<T ! E>() 端到端

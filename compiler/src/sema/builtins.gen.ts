@@ -796,8 +796,7 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
     "stage": 2,
     "jniFile": "domains.jni",
     "variants": [
-      "Invalid",
-      "BrandMismatch"
+      "Invalid"
     ],
     "typeKey": "builtin.ArenaError",
     "specRef": "`next/04 §4.1`"

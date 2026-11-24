@@ -61,15 +61,14 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["TypeUnionBound", M(`fn clamp<T: i32 | i64 | f64>(x: T) -> T {\n  return x\n}`)],
   ["TypeExpr", M(`fn f(x: i64?) {}`)],
   ["BaseType", M(`fn f(a: heap i64, b: arena Node, cc: gc Node, d: gc(weak) Node, e: [4]i64, f: []i64, nq: []? i64, na: [3]? i64, g: dyn Show, h: mut dyn Show, i: heap dyn Show, t: (i64, bool), cb: heap fn(i64) -> i64, sf: fn(i64) -> i64?, p: Iterator.Item) {}`)],
-  ["RefCtor", M(`fn f(a: heap i64, b: gc(weak) Node, c: raw u8, d: arena('a) Node, e: handle Node, g: borrow(mut) Node, h: shared(mutex) Node) {}`)],
-  ["ArenaArgs", M(`fn f(a: arena(mut) Cell, b: arena('a) Node, c: arena(mut, 'a) Cell) {}`)],
+  ["RefCtor", M(`fn f(a: heap i64, b: gc(weak) Node, c: raw u8, d: arena(mut) Node, e: handle Node, g: borrow(mut) Node, h: shared(mutex) Node) {}`)],
   ["SharedArgs", M(`fn f(a: shared(rwlock, weak) Node, b: shared(weak) Node) {}`)],
   ["SharedMode", M(`fn f(a: shared(readonly) Node, b: shared(atomic) i64) {}`)],
   ["TypePath", M(`fn f(v: std.vec.Vec<i64>, o: Foo<i64>.Output, i: T.Iter.Item) {}`)],
   ["PathHead", M(`fn f(x: Self.Frame) {}`)],
   ["PathSeg", M(`fn f(o: std.codec.Foo<i64>.Output) {}`)],
   ["TypeArgList", M(`fn f(m: HashMap<String, Vec<Vec<i64>>>) {}`)],
-  ["TypeArg", M(`fn f(mut a: BumpArena<'a>, n: arena('a) Node, k: Fiber<void ! AnyError>, c: Sink<i64!>) {}`)],
+  ["TypeArg", M(`fn f(mut a: BumpArena, n: arena Node, k: Fiber<void ! AnyError>, c: Sink<i64!>) {}`)],
   ["ConstArgExpr", M(`fn f(a: SmallBuf<i32, 4>, b: SmallBuf<i32, (2 + 2)>) {}`)],
   ["FnTypeParam", M(`fn scope(body: fn(mut FiberScope, i64) -> void ! TaskError) {}`)],
   ["TypeList", M(`enum E {\n  A(i64, bool)\n}\nfn f(v: Vec<(i64, bool), String>) {}`)], // TypeList 只出现在变体的元组载荷位（EBNF ErrorVariant / EnumVariant）；后半是原片段
@@ -155,7 +154,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["BlueprintTest", M(`fn add(a: i64, b: i64) -> i64 {\n  return a + b\n}\nadd(1, 2) => 3\nbomb() => err(LexError)\ntest "smoke" {\n  val x = 1\n}`)],
 ];
 
-/** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复） */
+/** A.8 词法元素（由 tests/lexer 的语料覆盖，parser 层不重复；P-35 已移除 Brand） */
 export const LEXICAL_PRODUCTIONS: ReadonlySet<string> = new Set([
-  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident", "Brand",
+  "IntLit", "FloatLit", "StringLit", "CharLit", "EscapeSeq", "Ident",
 ]);

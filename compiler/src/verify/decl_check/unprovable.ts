@@ -81,7 +81,7 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         }
         // 延迟存储域（gc/raw/arena/handle/borrow/shared）宿主 → gated（特性未放开，E0109 域）
         const tt = synth(dc, x.target, env);
-        if (tt?.kind === "TypeRef" && (DEFERRED_CTORS.has(tt.ctor) || (tt.ctor === "arena" && tt.brand !== null))) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S2.3–S4.1"); return; }
+        if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S2.3–S4.1"); return; }
         const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
           if (bt?.kind === "TypeName") {
           const h = nomName(bt);

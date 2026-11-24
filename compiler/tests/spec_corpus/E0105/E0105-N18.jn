@@ -1,0 +1,11 @@
+// case: E0105-N18
+// spec: next/00 附录 A、next/04 §0.1 第十三轮（P-35 R1 / n09）：arena('a) T 品牌引用语法已移除，报 E0105 并附迁移提示
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena('a) Node) -> i64 {
+  return 0
+}

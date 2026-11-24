@@ -1,0 +1,11 @@
+// case: E0339-N171
+// spec: next/04 §4.1（P-35 R1 / §5 N15）：narrow_to() 已移除，在 arena 指针上调用报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node, a: BumpArena) -> void ! ArenaError {
+  val q: arena Node = p.narrow_to(a)?
+}

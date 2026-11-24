@@ -1037,9 +1037,12 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (isRefCtor(innerResolved)) {
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, tSpan);
         } else if (nullableInner(t.ctor, innerResolved)) {
-          // 台账 D202：修复建议按构造器头是否带品牌区分——`arena('a) (T?)` 写 `arena('a)? T`，不带品牌的写 `arena? T`
-          const head = t.brand !== null ? `${t.ctor}('${t.brand})` : t.ctor;
-          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：可空指针写 \`${head}? T\`，要装可空值经具名 struct 字段`, tSpan);
+          // 台账 D202 / P-35：arena / handle 自身已内建 null，其余引用构造器可空写 `<ctor>? T`
+          const tip =
+            t.ctor === "arena" || (t.ctor === "handle" && !t.params.includes("own"))
+              ? `\`${t.ctor}\` 已内建可空，直接写 \`${t.ctor} T\`，要装可空值经具名 struct 字段`
+              : `可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`;
+          diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：${tip}`, tSpan);
         } else if (t.ctor === "arena" && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) {
           diag(dc, E0304, `引用构造器 \`arena\` 的直接内层不得为 \`${innerResolved.kind === "TypeDyn" ? "dyn" : "fn"}\`（next/00 §1.7.1）`, tSpan);
         } else if (
@@ -1058,18 +1061,18 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
       }
       if (t.kind === "TypeNullable") {
-        // 裁定 P-20 第 6 项（附录 F）：引用构造器外层 `?` 仅对 heap / gc / arena('a) / handle(own) / raw 合法；
+        // 裁定 P-20 第 6 项（附录 F；P-35 移除 arena('a)）：引用构造器外层 `?` 仅对 heap / gc / handle(own) / raw 合法；
         // `borrow? T`、`borrow(mut)? T`（含分组与别名展开）报 E0304（泛型实参代入后出现的由 nestedRefAfterSubst 报 E0305）
         const innerResolved = expandTypeAlias(dc, t.inner) ?? t.inner;
         // 裁定 P-20 第 11 项（别名展开同查）：别名展开后的 `handle? T`（弱柄）同样报 E0301；直接写出的由 type_wellformed 报，这里只补别名路径
         if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "handle" && !innerResolved.params.includes("own")) {
           diag(dc, E0301, "handle? T 叠加了冗余的可空：弱柄自身已含 null（类型别名展开后同样检查）", t.span);
         }
-        if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "arena" && innerResolved.brand === null) {
-          diag(dc, E0331, "不带品牌的 arena 指针已内建 null，再叠加 `?` 冗余（类型别名展开后同样检查，next/04 §4.1）", t.span);
+        if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "arena") {
+          diag(dc, E0331, "arena 指针已内建 null，再叠加 `?` 冗余（类型别名展开后同样检查，next/04 §4.1）", t.span);
         }
         if (isRefCtor(innerResolved) && innerResolved.ctor === "borrow") {
-          diag(dc, E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / arena('a) / handle(own) / raw 合法）`, t.span);
+          diag(dc, E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / handle(own) / raw 合法）`, t.span);
         }
       }
       if (t.kind === "TypeArray") {
