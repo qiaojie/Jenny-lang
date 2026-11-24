@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：2e1c4904
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 29m37s（Agent 29m37s + 测试 0s）；消耗：agy 869.9k · claude 6.50M ($3.84)
+- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：09392c26
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h21m（Agent 1h21m + 测试 0s）；消耗：agy 1.72M · claude 6.50M ($3.84)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-11-25 02:29:49 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；以 next/08 为准：实参个数不符报 E0346、类型不符报 E0345，两者均附 (*p).m(...) 提示；P-35 §5 N18 与附录 B Q13 加注记更正，并按第 0 步核对的返工清单与补充重写第 0 步 |
 | 2026-11-25 02:35:34 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 0c2cda55 并推送 |
 | 2026-11-25 02:36:23 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-25 03:27:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3e12f29a |
 
 ## 主控实测
 
@@ -32,3 +33,8 @@
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】检索工具限制：只读核对禁止用 Bash 跑 grep，git grep 等价物只能用 Grep 工具。实施方声称“实测 git grep 清点”，本线无法在无 .git 的副本上复现同一命令，只能用 Grep 重查，结果不一致。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准要求实施方跑 regress --full，与 implementation_sop.md §5 / L196-199 规定的“实施方只跑全量 regress 加 --catalog，--full 留给验收线”冲突。实施方已在日志里如实报出，本线核实属实，按 SOP 执行，建议改交接单模板。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.2 要求验收结论落盘到验收报告并追加进交接单，但本阶段是只读导出副本、禁止写文件，本线只能把核对结论、补充点和流程摩擦写进 JSON 回执，由编排器回写。
+- 【流程摩擦·agy-code·编码与自检】交接单完成标准要求实施方跑 regress --full，与 docs/rules/implementation_sop.md §5（G4 分档规定交接单不得把实施方门禁提升到 --full/--with-cli，除非新增模块级可变状态或改 state_reset）冲突；本单零新增模块级可变状态且未改 state_reset，已按 SOP §5 跑完 regress（40/40）+ --catalog（309/309），--full 留待验收线。
+- 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 3 条写“只改状态，不改提案正文”，与本单交接单、P-35 附录 B“交给实施单的事项”1～3 及用户 Q1 裁定 A（要求更新 P-07 §3.3/§3.4 注记与 P-35 正文 R3 借用位置清单、E-m1、E-m2、§5 N18、附录 B Q13 注记）冲突；本单已按交接单与用户裁定执行了上述修订。
+- 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 4 条写“与全量 regress”，与 docs/rules/implementation_sop.md §5 G4 分档口径存在措辞歧义；本单已运行完整默认 regress（40/40）+ --catalog（309/309）+ preflight.ts（8/8）。
+- docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h09_spin_not_hijacked.jn 在基线即报 TyCoverageError，已核实对应台账既有缺陷 D241（关联 D166），属不同根因，已在 D241 状态列末尾追加复现记录且未修改。
+- 第 0 步核对补充确认 E0105-N21 实为目录语料（E0105-N21/{case.jn,case.jni,Tapestry.toml}），属 .jni 品牌语法退役记录，已更正任务日志说明并保留不动。
