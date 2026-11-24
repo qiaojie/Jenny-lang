@@ -1,0 +1,12 @@
+// H12（维度 1 反例 / 两阶段）：删 containsBrand 后视图类型仍须报 E0340（直接 2 处 + 泛型实例化点 2 处，共 4 条）
+fn tid<T>() -> u64 {
+  return typeid<T>()
+}
+
+fn bad() -> u64 {
+  val a: u64 = typeid<str>()
+  val b: u64 = typeid<[]i64>()
+  val c: u64 = tid<str>()
+  val d: u64 = tid<[]i64>()
+  return a + b + c + d
+}

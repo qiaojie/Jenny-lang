@@ -1,0 +1,47 @@
+```jenny_decl
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+  items: arena []Node
+}
+
+pub struct Doc2 {
+  arena: BumpArena
+  root: arena Node
+  items: arena Node
+}
+
+pub fn doc_size() -> usize
+
+pub fn doc2_size() -> usize
+```
+
+```jenny_test
+test "t1 slice 24" {
+  assert(sizeof<arena []Node>() == 24)
+}
+test "t2 doc matches impl" {
+  assert(sizeof<Doc>() == doc_size())
+}
+test "t3 doc2 matches impl" {
+  assert(sizeof<Doc2>() == doc2_size())
+}
+test "t4 impl diff 8" {
+  assert(doc_size() - doc2_size() == 8)
+}
+test "t5 doc ba plus 40" {
+  assert(sizeof<Doc>() == sizeof<BumpArena>() + 40)
+}
+test "t6 doc2 ba plus 32" {
+  assert(sizeof<Doc2>() == sizeof<BumpArena>() + 32)
+}
+test "t7 diff in test" {
+  assert(sizeof<Doc>() - sizeof<Doc2>() == 8)
+}
+```

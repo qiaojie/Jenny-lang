@@ -1,0 +1,18 @@
+```jenny_decl
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+}
+
+pub trait Walk {
+  fn walk(self, n: arena('w) Node) -> i64
+}
+
+pub fn doc_id() -> u64
+```

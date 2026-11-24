@@ -1,0 +1,9 @@
+module acme
+pub struct Node { pub kind: i64 }
+pub struct Doc {
+  pub arena: BumpArena
+  pub root: arena Node
+  pub items: arena []Node
+}
+pub fn doc_id() -> u64 { return typeid<Doc>() }
+pub fn doc_size() -> usize { return sizeof<Doc>() }

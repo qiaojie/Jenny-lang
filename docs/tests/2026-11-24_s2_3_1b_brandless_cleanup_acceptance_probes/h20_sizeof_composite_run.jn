@@ -1,0 +1,17 @@
+// H20（维度 1 本地 / D243 ② 复合布局）：arena []T 24B 在结构体字段、元组、定长数组、数组长度常量位中的传播，执行断言
+struct Node { kind: i64 }
+struct S {
+  xs: arena []i64
+  k: u8
+}
+type Pair = (arena(mut) []Node, u8)
+
+fn good_sizes() -> usize {
+  assert(sizeof<S>() == 32)
+  assert(alignof<S>() == 8)
+  assert(sizeof<Pair>() == 32)
+  assert(sizeof<[2]arena []i64>() == 48)
+  val buf: [alignof<arena []i64>()]u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+  assert(buf.len() == 8)
+  return sizeof<S>()
+}

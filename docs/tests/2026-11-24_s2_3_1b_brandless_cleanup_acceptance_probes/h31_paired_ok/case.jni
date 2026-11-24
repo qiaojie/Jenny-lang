@@ -1,0 +1,32 @@
+```jenny_decl
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+  items: arena []Node
+}
+
+pub struct Doc2 {
+  arena: BumpArena
+  root: arena Node
+  items: arena Node
+}
+
+pub fn doc_id() -> u64
+
+pub fn doc_size() -> usize
+```
+
+```jenny_test
+test "typeid and sizeof of brandless host" {
+  assert(doc_id() == typeid<Doc>())
+  assert(doc_id() != typeid<Doc2>())
+  assert(doc_size() == sizeof<Doc>())
+  assert(sizeof<Doc>() - sizeof<Doc2>() == 8)
+}
+```

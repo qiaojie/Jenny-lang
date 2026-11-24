@@ -1,0 +1,6 @@
+// H21（对照）：泛型体内 sizeof 复合类型的一致性观测（arena []T 与 arena T / 元组 / 切片 / 数组对照），记录实测码，不预设
+fn s1<T: ArenaStorable>() -> usize { return sizeof<arena []T>() }
+fn s2<T: Boxable + ArenaStorable>() -> usize { return sizeof<arena T>() }
+fn s3<T>() -> usize { return sizeof<(T, i64)>() }
+fn s4<T>() -> usize { return sizeof<[]T>() }
+fn s5<T>() -> usize { return sizeof<[2]T>() }

@@ -1,0 +1,14 @@
+// H34（定位 H31，与 arena 无关的对照）：蓝图测试上下文与实现上下文对同一用户 struct 求 typeid 应一致（next/01 §3.2 PkgModKey 规则）
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub fn node_id() -> u64 {
+  return typeid<Node>()
+}
+
+pub fn i64_id() -> u64 {
+  return typeid<i64>()
+}

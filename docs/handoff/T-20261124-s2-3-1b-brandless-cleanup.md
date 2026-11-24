@@ -189,3 +189,18 @@ P-35 第 1 步有两条相互独立的线：
   - `preflight.ts` `impact_scan`：4474 可比文件，诊断变化全在 `impact-predict` 内，**预期外变化 `0`**
 - **完成标准例外声明（留 `1d`，P-35 拆单）**：
   - `docs/design/specs/next/09_attributes_registry.md` `@safe` 行 `W0204（不带品牌 arena 指针逃逸）`、`compiler/src/verify/arena/arena_ownership.ts:2,9,12,64,110,125`、`compiler/src/verify/borrow_cfg/types.ts:193`、`compiler/src/verify/ownership_checker.ts` 中的 `W0204`/无品牌文案与注释、`compiler/src/verify/arena/arena_typing.ts` 6 处 `// TEMP(T13)`，以及 `spec_corpus` 中仅头注释含“无品牌”的既有语料（`E0216-N40～N44`、`E0329-N2～N7`、`E0331-N2/P2`、`E0339-N170`、`W0204-N1/P2` 等），均归 `T-20261124-s2-3-1d-safe-direct-access` 处理，本单保留不动。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 对象：** `claude-acceptance`，提交 `d1e47807`；报告 [`2026-11-24_s2_3_1b_brandless_cleanup_acceptance.md`](../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance.md)
+- **实测：** `regress --full` 40/40，`--catalog` 一致，`patch_census` 七列无增加（`W` -1），`impact_scan` 4474 个文件预测外变化 0，新种子 `20280016` 健全性缺陷 0/0；撤回变异 4 刀中 3 刀精准变红（第 4 刀为不可观察的后端变体表，记提示）；五维留出探针 18 组，本单相关结论全部符合预期。
+- **合格部分：** 词法 / 文法 / AST 去品牌、6 码退役、`narrow_to` 与 `BrandMismatch` 移除、`D243` 两处修复均为根本解决；台账只追加；未新增临时措施。
+- **退回原因（机械性文档缺项）：** 交接单要求 next/04 §0.1“第四、五、六、十一、十二轮的品牌条款加 supersede 注记”，实测只改了第十二轮；第四～十一轮各条、卷首 L6～L8 / L19～L20 历史注记、附录 A 品牌条目与基线逐字相同，任务日志设计卡却写了“逐条加注”。
+- **必改（只动 next/04 与任务日志，不改编译器）：**
+  1. next/04 §0.1 第 17、19、20～26、30、32、34、43、46、47 条逐条加 supersede 注记（格式同第 48 条，保留历史原文）；
+  2. 卷首 L6、L7、L8、L19、L20 各加 supersede 指向；
+  3. 附录 A 表 L698～L704 品牌条目、§4 引言 L302、§5 验证状态行 L455 加注，§5 示例 L472 / L476 的“不带品牌”措辞删去或改写（`spec_audit` 不得新增失败）；
+  4. 任务日志 §2.3 / §9 如实更新已做与补做项。
+- **范围外既有缺陷（已登记，不阻塞本单）：** `D250`（显式类型实参实例化 `typeid` 漏报 `E0340`）、`D251`（`jrt` 字符 `\u{…}` 转义取值错误）、`D252`（蓝图测试段与实现段 `typeid` 不一致）。
+- **台账收尾：** 本轮退回，`D243`、`D244`、`G-34` 与 P-35 状态行不追加“已验收”，复核通过时再追加。

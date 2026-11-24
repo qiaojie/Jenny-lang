@@ -1,0 +1,30 @@
+// H03（维度 1 本地 / 词法反向）：合法字符字面量不得被误判为已移除品牌；按函数拆开断言，便于定位
+fn c1() -> i64 {
+  val a: char = 'a'
+  val u: char = '_'
+  assert(a != u)
+  assert(a == 'a')
+  return 0
+}
+fn c2() -> i64 {
+  val q: char = '\''
+  val n: char = '\n'
+  assert(q != n)
+  return 0
+}
+fn c3() -> i64 {
+  val z: char = '\u{5A}'
+  assert(z == 'Z')
+  return 0
+}
+fn c4() -> i64 {
+  val n: char = '\n'
+  assert(n == '\u{A}')
+  return 0
+}
+fn c5() -> i64 {
+  val d: char = '9'
+  val e: char = '8'
+  assert(d != e)
+  return 0
+}

@@ -1,0 +1,26 @@
+// H33（定位 H31，维度 5）：蓝图测试上下文与实现上下文的 sizeof 一致性分解
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+  items: arena []Node
+}
+
+pub struct Doc2 {
+  arena: BumpArena
+  root: arena Node
+  items: arena Node
+}
+
+pub fn doc_size() -> usize {
+  return sizeof<Doc>()
+}
+
+pub fn doc2_size() -> usize {
+  return sizeof<Doc2>()
+}

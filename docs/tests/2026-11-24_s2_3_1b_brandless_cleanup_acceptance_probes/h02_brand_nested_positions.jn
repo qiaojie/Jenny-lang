@@ -1,0 +1,6 @@
+// H02（维度 1 本地 / 文法全位置）：闭包类型、元组、可空、切片、Vec 实参里的品牌，期望每处恰 1 条 E0105（共 5 条），无级联
+struct Node { kind: i64 }
+
+fn g(cb: fn(arena('a) Node) -> i64, t: (arena(mut, 'a) Node, i64), p: arena('a)? Node, s: arena('a) []Node, v: Vec<'a>) -> i64 {
+  return 0
+}

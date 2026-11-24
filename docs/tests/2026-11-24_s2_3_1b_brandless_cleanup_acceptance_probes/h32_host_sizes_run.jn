@@ -1,0 +1,50 @@
+// H32（定位 H31）：同一宿主结构体在纯 .jn 中的布局分解——arena []Node 字段应比 arena Node 字段多 8B
+struct Node { kind: i64 }
+struct Doc {
+  arena: BumpArena
+  root: arena Node
+  items: arena []Node
+}
+struct Doc2 {
+  arena: BumpArena
+  root: arena Node
+  items: arena Node
+}
+struct NoBa {
+  root: arena Node
+  items: arena []Node
+}
+struct NoBa2 {
+  root: arena Node
+  items: arena Node
+}
+
+fn d_diff() -> i64 {
+  assert(sizeof<Doc>() - sizeof<Doc2>() == 8)
+  return 0
+}
+fn d_noba() -> i64 {
+  assert(sizeof<NoBa>() == 40)
+  assert(sizeof<NoBa2>() == 32)
+  return 0
+}
+fn d_ba_align() -> i64 {
+  assert(alignof<BumpArena>() == 8)
+  return 0
+}
+fn d_ba_size16() -> i64 {
+  assert(sizeof<BumpArena>() == 16)
+  return 0
+}
+fn d_ba_size8() -> i64 {
+  assert(sizeof<BumpArena>() == 8)
+  return 0
+}
+fn d_doc_eq() -> i64 {
+  assert(sizeof<Doc>() == sizeof<BumpArena>() + 40)
+  return 0
+}
+fn d_doc2_eq() -> i64 {
+  assert(sizeof<Doc2>() == sizeof<BumpArena>() + 32)
+  return 0
+}

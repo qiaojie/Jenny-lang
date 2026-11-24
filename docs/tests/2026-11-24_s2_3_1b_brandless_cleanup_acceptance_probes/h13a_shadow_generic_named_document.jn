@@ -1,0 +1,16 @@
+// H13a（维度 4 同名异源，遮蔽版）：泛型形参名与外层 struct Document 同名，以视图 str 实例化须报 E0340（1 条），以 BumpArena 实例化合法
+struct Node { kind: i64 }
+struct Document {
+  arena: BumpArena
+  root: arena Node
+}
+
+fn tid<Document>() -> u64 {
+  return typeid<Document>()
+}
+
+fn use_it() -> u64 {
+  val ok: u64 = tid<BumpArena>()
+  val bad: u64 = tid<str>()
+  return ok + bad
+}

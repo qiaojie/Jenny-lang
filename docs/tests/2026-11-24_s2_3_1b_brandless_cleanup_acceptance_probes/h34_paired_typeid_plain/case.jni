@@ -1,0 +1,20 @@
+```jenny_decl
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub fn node_id() -> u64
+
+pub fn i64_id() -> u64
+```
+
+```jenny_test
+test "builtin typeid matches impl" {
+  assert(i64_id() == typeid<i64>())
+}
+test "user struct typeid matches impl" {
+  assert(node_id() == typeid<Node>())
+}
+```

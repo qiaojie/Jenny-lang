@@ -1,0 +1,13 @@
+// H04（维度 1 本地 / 声明位）：结构体字段、impl 方法形参、返回类型里的品牌，期望 3 条 E0105，无级联
+struct Node { kind: i64 }
+
+struct Doc {
+  arena: BumpArena<'d>
+  root: arena(mut) Node
+}
+
+impl Doc {
+  fn first(self, p: arena('d) Node) -> arena('d) Node {
+    return p
+  }
+}

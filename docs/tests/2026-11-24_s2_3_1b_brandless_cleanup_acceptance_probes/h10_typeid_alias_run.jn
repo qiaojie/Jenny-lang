@@ -1,0 +1,21 @@
+// H10（维度 2 别名）：类型别名展开后 typeid 与原名一致且合法（D243 ①），执行断言
+struct Node { kind: i64 }
+struct Document {
+  arena: BumpArena
+  root: arena Node
+}
+type A = BumpArena
+type D = Document
+type NP = arena Node
+type SL = arena(mut) []Node
+
+fn good_alias_typeid() -> i64 {
+  assert(typeid<A>() == typeid<BumpArena>())
+  assert(typeid<D>() == typeid<Document>())
+  assert(typeid<NP>() == typeid<arena Node>())
+  assert(typeid<SL>() == typeid<arena(mut) []Node>())
+  assert(typeid<SL>() != typeid<arena []Node>())
+  assert(typeid<Vec<arena Node>>() != 0)
+  assert(typeid<arena str>() != 0)
+  return 0
+}

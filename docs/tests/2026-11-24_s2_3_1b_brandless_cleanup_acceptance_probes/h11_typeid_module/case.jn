@@ -1,0 +1,14 @@
+// H11（维度 2 成员导入 + 维度 3 模块限定）：跨包宿主结构体 typeid 合法且三种写法指纹一致；sizeof 跨包一致（D243 ①②）
+module case
+import acme
+import acme.{Doc}
+
+pub fn main() -> i64 {
+  val q: u64 = typeid<acme.Doc>()
+  val m: u64 = typeid<Doc>()
+  assert(q == m)
+  assert(q == acme.doc_id())
+  assert(sizeof<acme.Doc>() == acme.doc_size())
+  assert(sizeof<Doc>() == acme.doc_size())
+  return 0
+}

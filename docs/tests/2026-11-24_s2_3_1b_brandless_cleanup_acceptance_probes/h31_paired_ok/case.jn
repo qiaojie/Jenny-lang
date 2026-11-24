@@ -1,0 +1,26 @@
+// H31（维度 5 .jni/.jn 配对正例）：蓝图宿主含 BumpArena + arena Node + arena []Node，实现侧 typeid 合法；蓝图测试断言 arena []Node 比 arena Node 多 8B（24B vs 16B）
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+  items: arena []Node
+}
+
+pub struct Doc2 {
+  arena: BumpArena
+  root: arena Node
+  items: arena Node
+}
+
+pub fn doc_id() -> u64 {
+  return typeid<Doc>()
+}
+
+pub fn doc_size() -> usize {
+  return sizeof<Doc>()
+}

@@ -1,0 +1,16 @@
+// H13b（维度 4 同名异源，改名对照版）：与 H13a 同构，泛型形参改名为 U，结论须与 H13a 一致（1 条 E0340）
+struct Node { kind: i64 }
+struct Document {
+  arena: BumpArena
+  root: arena Node
+}
+
+fn tid<U>() -> u64 {
+  return typeid<U>()
+}
+
+fn use_it() -> u64 {
+  val ok: u64 = tid<BumpArena>()
+  val bad: u64 = tid<str>()
+  return ok + bad
+}

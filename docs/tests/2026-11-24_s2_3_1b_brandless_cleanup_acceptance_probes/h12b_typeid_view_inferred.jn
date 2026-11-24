@@ -1,0 +1,8 @@
+// H12b（对照 H12）：实参推断路径的两阶段实例化——以 str / []i64 值调用含 typeid<T>() 的泛型函数，期望实例化点报 E0340（2 条）
+fn tidv<T>(x: T) -> u64 {
+  return typeid<T>()
+}
+
+fn bad(s: str, xs: []i64) -> u64 {
+  return tidv(s) + tidv(xs)
+}

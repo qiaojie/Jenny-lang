@@ -1,0 +1,19 @@
+// H30（维度 5 .jni/.jn 配对）：.jni trait 方法签名里的品牌须报 E0105（JNI 变体），且只报 1 条、不出 E0114 级联
+module case
+
+pub struct Node {
+  kind: i64
+}
+
+pub struct Doc {
+  arena: BumpArena
+  root: arena Node
+}
+
+pub trait Walk {
+  fn walk(self, n: arena Node) -> i64
+}
+
+pub fn doc_id() -> u64 {
+  return typeid<Doc>()
+}
