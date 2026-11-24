@@ -17,3 +17,8 @@
 - 发现于：STEP0_REVIEW，2026-11-24 11:54:20 +09:00
 - 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】第 0 步核对要求评审 impact-predict 是否合理，但实施方的原型修复代码只存在于他们自己的导出副本里，没有提交到分支，验收线看不到原型 diff，只能对照设计卡文字和现有代码推断改动点。
 
+## P4：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 12:36:00 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】fuzz.ts 的 withMain 会删去目录种子的 u.src 路径，但 fuzz.ts:869-871 仅跳过含 lib/ 或 Tapestry.toml 含 path = 的目录种子，未跳过同包多模块目录语料；变异同包 dep.jn 时 checkerVerdict 以 pkg=null 零诊断放行而 jrt 同装两文件跑出预期 UAF，造成 E24 误报。本单未改动测试基础设施 fuzz.ts，改为将新增跨模块语料 E0207-N61/N66 对齐 E0207-N30 的 path = "dep" 跨包布局，并将同包 case.dep 检验锁入 flow_summary_tests T52。
+
