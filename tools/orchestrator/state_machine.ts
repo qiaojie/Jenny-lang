@@ -346,6 +346,15 @@ async function blockSafe(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promi
 
 async function blockFromReceipt(ctx: OrchContext, t: TaskRunState, r: AgentReceipt, resume: TaskState): Promise<void> {
   const g = r.human_gate!;
+  // 同时返回 NEED_HUMAN 与 rework_items / step0_notes（例如第 0 步核对既要用户裁定规范、又列了返工清单）时，
+  // 必须把返工条目与补充保留进 pendingNotes，否则拍板退回 STEP0_IMPL / IMPLEMENTING 后实施线看不到这些条目。
+  const carried = [
+    ...(r.rework_items ?? []),
+    ...(r.step0_notes ?? []).map((n) => "口径答复/补充：" + n),
+  ];
+  for (const item of carried) {
+    if (!t.pendingNotes.includes(item)) t.pendingNotes.push(item);
+  }
   await blockSafe(ctx, t, {
     gate: g.gate_type, title: r.summary.slice(0, 60), background: g.background, evidence: g.evidence, resume,
     options: g.options.map((x) => {

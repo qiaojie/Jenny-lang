@@ -1925,6 +1925,97 @@ async function case18(): Promise<void> {
     acceptPrompt2.includes("直接复用上一轮已全绿的主控实测事实") &&
     acceptPrompt2.includes("源码 / 语料 / 库 / 规范零改动"),
     JSON.stringify({ state: tDone.state, implCalls, acceptCalls, rework: tDone.reworkCount, regressFullRuns, fuzzRuns, promptHead: acceptPrompt2.slice(0, 500) }));
+
+  // 5) NEED_HUMAN 伴随 rework_items / step0_notes 时，拍板退回 STEP0_IMPL 必须完整保留传给实施线
+  const base2 = join(tmp, "c18_need_human_carry");
+  const repo2 = join(base2, "repo");
+  const bare2 = join(base2, "bare.git");
+  const wtsRoot2 = join(base2, "wts");
+  mkdirSync(repo2, { recursive: true });
+  G(repo2, ["init", "-q", "-b", "develop"]);
+  G(repo2, ["config", "user.name", "t"]);
+  G(repo2, ["config", "user.email", "t@x.invalid"]);
+  put(repo2, "docs/handoff/T-20261125-nh.md", "# T-20261125-nh：NEED_HUMAN 携带返工项\n\n## 要做什么\n测试\n");
+  put(repo2, "docs/orchestrator/batches/B-20261125-nh/batch.json", JSON.stringify({
+    batch_id: "B-20261125-nh", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 1, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: "T-20261125-nh", title: "NEED_HUMAN 携带返工项", handoff_path: "docs/handoff/T-20261125-nh.md", step0_required: true, depends_on: [] }],
+  }, null, 2));
+  put(repo2, "docs/orchestrator/batches/B-20261125-nh/plan.md", [
+    "# 批次 B-20261125-nh", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261125-nh | NEED_HUMAN 携带返工项 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  G(repo2, ["add", "-A"]);
+  G(repo2, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare2]);
+  G(repo2, ["remote", "add", "origin", bare2]);
+  G(repo2, ["push", "-q", "-u", "origin", "develop"]);
+  const lr2 = new LocalRunner({ repoRoot: repo2, worktreesRoot: wtsRoot2 });
+  let wt2 = "";
+  let s0Calls = 0;
+  let s0Prompt2 = "";
+  const mr2 = {
+    name: "mock-c18-nh",
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await lr2.prepareWorkspace(taskId, baseRef, opts);
+      wt2 = r.worktreePath;
+      return r;
+    },
+    async runCommand(_cwd: string, cmd: string) {
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      if (stage === "STEP0_IMPL") {
+        s0Calls++;
+        if (s0Calls === 2) s0Prompt2 = opts.prompt;
+        put(wt2, "docs/log/tasks/T-20261125-nh.md", "# log " + s0Calls + "\n");
+        const sha = commitIn(wt2, "agy-code", "T-20261125-nh", "docs(tasks): s0 " + s0Calls);
+        return { code: 0, sessionId: "s-i2", rawLogPath: "i2.log", receipt: { verdict: "PASS", commit: sha, summary: "s0 ok", human_note: "设计卡完成。", unexpected_notes: [] } };
+      }
+      if (stage === "STEP0_REVIEW") {
+        if (s0Calls === 1) {
+          return {
+            code: 0, sessionId: "s-r2", rawLogPath: "r2.log",
+            receipt: {
+              verdict: "NEED_HUMAN", commit: null, summary: "规范裁定并退回重写", human_note: "需裁定并补触点。",
+              rework_items: ["补齐 arena_typing.ts 6 处触点"],
+              step0_notes: ["明确跨包同名手写语料名"],
+              unexpected_notes: [],
+              human_gate: {
+                gate_type: "SPEC_RULING", background: "bg", evidence: "ev",
+                options: [{ key: "A", label: "选 A 并重写第 0 步", pros_cons: "ok", next_stage: "STEP0_IMPL" }],
+              },
+            },
+          };
+        }
+        return { code: 0, sessionId: "s-r2", rawLogPath: "r2b.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+      }
+      if (stage === "IMPLEMENTING") {
+        put(wt2, "docs/log/tasks/T-20261125-nh.md", "# impl\n");
+        const sha = commitIn(wt2, "agy-code", "T-20261125-nh", "docs(tasks): impl");
+        return { code: 0, sessionId: "s-i2", rawLogPath: "i2b.log", receipt: { verdict: "PASS", commit: sha, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+      }
+      return { code: 0, sessionId: "s-a2", rawLogPath: "a2.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "ok", unexpected_notes: [] } };
+    },
+    async exportArchive(wt: string, sha: string) { return lr2.exportArchive(wt, sha); },
+    async pushWorkBranch() {},
+    async cleanupWorkspace(wt: string, br: string) { return lr2.cleanupWorkspace(wt, br); },
+  };
+  const ctx2 = createContext({ root: repo2, batchId: "B-20261125-nh", runner: mr2, notifier: new MemoryNotifier(), worktreesRoot: wtsRoot2, opts: { skipFetch: true } });
+  await runBatch(ctx2);
+  await decideTask(ctx2, "T-20261125-nh", { choice: "A", note: "按 A 执行" }, { run: true });
+  expect("NEED_HUMAN 携带的 rework_items 与 step0_notes 在拍板退回 STEP0_IMPL 时完整传入提示词",
+    s0Prompt2.includes("补齐 arena_typing.ts 6 处触点") &&
+    s0Prompt2.includes("口径答复/补充：明确跨包同名手写语料名") &&
+    s0Prompt2.includes("按 A 执行"),
+    s0Prompt2.slice(-700));
 }
 
 async function main(): Promise<void> {
