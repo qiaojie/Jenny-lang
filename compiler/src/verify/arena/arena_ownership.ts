@@ -1,15 +1,12 @@
 // ============================================================================
-// verify/arena/arena_ownership —— 无品牌 Arena 族所有权与借用规则
+// verify/arena/arena_ownership —— Arena 族所有权与借用规则
 //
-// 规范依据：next/04 §4.1、§4.2、§4.7、§6.6；P-07 §3.3.2。
+// 规范依据：next/04 §4.1、§4.2、§4.7、§6.6；P-07 §3.3.2；P-35（2026-11-24 拍板，S2.3-1d 落地）。
 // 承载规则：
 //   - E0325：平凡 arena 对象内联数组视图/for 借用；整段可写切片 `arena(mut) []T` / `Origin={m}` 禁以 `mut` 交出；
-//   - E0328：`get()` / `get_mut()` 局部借用令牌 `Origin={b}` 派生视图逃出所在函数；
+//   - E0328：`get()` / `get_mut()` / `*s` 局部借用令牌 `Origin={b}` 派生视图逃出所在函数；
 //   - E0202：同一函数内派生借用存活时对所属 `BumpArena` 重绑定 / `drop` / 覆写；
-//   - W0204：无品牌 arena 指针（含复合载体）经返回 / 长寿位置 / 逃逸闭包逃逸（可由 `@safe` 消除）；
 //   - W0306：局部可写切片绑定 `m = s.get_mut()?` 借出只读 `[]T` 视图（可由 `@safe` 消除）。
-//
-// 边界：不预放任何品牌或 kill 点版本状态（留 1b 设计卡统一定）。
 // ============================================================================
 
 import type { CoreType } from "../../core/types.ts";
@@ -26,7 +23,6 @@ import {
 
 export const E0325 = "E0325_ARENA_BORROW_OF_TRIVIAL";
 export const E0328 = "E0328_ARENA_VIEW_ESCAPES_CALL";
-export const W0204 = "W0204_ARENA_ESCAPE";
 export const W0306 = "W0306_ARENA_MUT_SLICE_NARROWING";
 
 /** 局部 arena 借用令牌前缀（Origin = {b}，逃出函数报 E0328 而非通用 E0207） */
@@ -61,7 +57,7 @@ export function isArenaReadRefType(ty: CoreType | null): boolean {
 }
 
 /**
- * 类型是否本身是或传递包含无品牌 arena 胖指针（用于 W0204 逃逸检查）：
+ * 类型是否本身是或传递包含 arena 胖指针：
  * 覆盖直接 `arena ...`、结构体字段、枚举载荷、元组、数组、可空、容器实参等。
  */
 export function containsArenaPtr(
@@ -106,25 +102,6 @@ export function containsArenaPtr(
 }
 
 export type ArenaDiagEmit = (code: string, span: SourceSpan, message: string) => void;
-
-/** `W0204`：无品牌 arena 指针逃逸（可由 `@safe("...")` 在 `safe_attr.ts` 消除） */
-export function emitArenaEscapeWarning(
-  emit: ArenaDiagEmit,
-  span: SourceSpan,
-  way: "return" | "store" | "closure",
-): void {
-  const detail =
-    way === "return"
-      ? "经 `return` 离开当前函数"
-      : way === "store"
-        ? "存入比当前函数更长寿的位置"
-        : "被可能逃逸的闭包捕获";
-  emit(
-    W0204,
-    span,
-    `不带品牌的 arena 指针（或含它的复合值）${detail}，编译器无法静态证明其所属域在后续使用时仍存活（next/04 §4.7）；确认安全请在函数或语句上写 \`@safe("申明原因")\``,
-  );
-}
 
 /** `E0328`：从 arena 派生的视图经返回或 `mut` 去向逃出所在函数 */
 export function emitArenaViewEscape(

@@ -7,7 +7,6 @@
 
 struct U { v: i64 }
 
-@safe("调用方保证 arena 存活")
 fn make_handles<T: ArenaStorable>(a: BumpArena, n: isize, fill: T) -> arena(mut) []T {
   return a.alloc_slice_fill(n, fill)
 }

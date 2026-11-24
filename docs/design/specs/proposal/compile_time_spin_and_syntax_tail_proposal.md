@@ -181,7 +181,7 @@ impl Node {
 
 **受影响的现行规则**：`core/00` §10.4 前提、§11.1 `A3` 与 §11.2 `A9`（Arena 可写借用在跨共享边入口由 `A9` 活跃 `mut` 集合保证、内部子路径由 `A3` 保证），`core/05` Arena 卡片第 6、7、8、15、17 行，`next/04` §0.1 第 35 条（其“struct”列举与 §4.2 公式不一致，以公式为准，`enum` 可写）、§4.2 表第 2 行与“已知边界”段（改为同对象活跃 `mut` 借用期内别名写触发 `RUNTIME_BORROW_VIOLATION`），`next/08` §4 第 203 行 `RUNTIME_BORROW_VIOLATION` 判定列，09 号 S7，[39 号 §7](../tests/39_arena_alias_write_rederivation.md#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等)。
 
-#### 3.3.2 `arena []T` 与 `arena(mut) []T`（2026-11-02 增补可写切片、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议）
+#### 3.3.2 `arena []T` 与 `arena(mut) []T`（2026-11-02 增补可写切片、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议；**注：§3.3 整体由 [`P-35`](./brandless_arena_and_safe_direct_access_proposal.md)（2026-11-24 拍板，`S2.3-1b`/`S2.3-1d` 落地）局部修订——移除品牌、默认轨只读借用入 `active_reads` 且冲突返 `ArenaError.Borrowed`、第 ① 类窄化禁令改码 `E0345`**）
 
 `arena []T` / `arena('a) []T` 与可写版本 `arena(mut) []T` / `arena(mut, 'a) []T` 均与 `arena str` 物理同构（推导依据见 [39 号推演 §3.3–§3.4](../tests/39_arena_alias_write_rederivation.md)，已通过独立复审；用户已拍板模型乙 + 窄化警告协议）。
 
@@ -285,7 +285,7 @@ fn set_parents(a: BumpArena<'a>, p: arena(mut, 'a) AstNode) -> void {
 | **S4** | 复合载体（`struct` / 元组 / 定长数组 / 可空值）装入来源含 `m` 的视图分量后再以 `mut` 交出（如 `var w = W { s: m }; g(mut w)`，附录 F M2） | **选项 (a)（推荐）**：复合值中来源含 `m` 的视图字段一律按 [`core/02` §3.5 第 276 行](../core/02_ownership_and_borrowing.md#L276)“视图路径默认只读”处理、**不设可写视图字段例外**（`g` 内写 `w.s[0] = v` 或传 `mut w.s` 由 `D233` 修复静态报 `E0106`，同时允许 `g` 正常修改 `w` 的其他非视图字段；与 [`T-20261122-d233-readonly-view-write`](../../../handoff/T-20261122-d233-readonly-view-write.md) 第 0 步口径联动） | **选项 (b)**：将整段禁令扩充到“类型含 `[]T` 分量且该分量 `Origin` 含 `m`”的复合位置（`g(mut w)` / `fn[mut w]` / `w.mut_method()` 直接报 `E0325`，不依赖 `D233` 对可写视图字段的口径，代价是拒绝仅改非视图字段的 `mut` 传递） | **已确认（2026-11-22）** |
 | **S5** | 多 Arena 合流后来源为 `{m_a, m_b}`（含 $\ge 2$ 个不同 Arena 的可写切片令牌，如 `val cur = if c { m_a } else { m_b }`）时的下标写与单元素 `mut` 借用处理（附录 F.3 #1） | **选项 (i)（推荐）**：运行期检查静态 `Origin` 中**全部候选 Arena** 的活跃 `mut` 集合（快路径逐一判 `mut_count == 0`，慢路径按目标元素首地址 `&cur.ptr[i]` 比对，不同 Arena 地址互不相交零误报；保留跨分支合流后下标写表达力） | **选项 (ii)**：静态拒绝来源跨越 $\ge 2$ 个不同 Arena 的 `[]T` 绑定进行下标写或单元素 `mut` 借用（报 `E0325`，仅允许只读访问，提示在各分支内完成写入） | **已确认（2026-11-22）** |
 
-### 3.4 语句级 `@safe` 与消警范围（2026-11-02 用户拍板，待合入）
+### 3.4 语句级 `@safe` 与消警范围（2026-11-02 用户拍板，待合入；**注：本节由 [`P-35`](./brandless_arena_and_safe_direct_access_proposal.md)（2026-11-24 拍板，`S2.3-1d` 落地）局部修订——退役 `W0204`、`@safe` 扩充放行 `E0329` 并统一函数级与语句级均不进入嵌套闭包体**）
 
 **动机**：窄化警告（§3.3.2）要在某一条语句上消除，而 `@safe` 现在只能写在函数上，会把整个函数的同类警告都消掉。需要一个精确到语句的写法。
 

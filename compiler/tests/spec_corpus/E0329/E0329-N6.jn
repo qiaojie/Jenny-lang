@@ -1,5 +1,5 @@
 // case: E0329-N6
-// spec: next/04 §4.1、§6.6（S2.3-1a FC-1 #5，TEMP(T13)）：无品牌 `arena []T` 直接单元素下标 `s[0]` 失败关闭报 E0329（单分支独立文件）
+// spec: next/04 §4.1、§6.6（S2.3-1a FC-1 #5）：默认轨对 `arena []T` 直接单元素下标 `s[0]` 失败关闭报 E0329（单分支独立文件）
 // expect: E0329
 // mode: run
 // milestone: M5

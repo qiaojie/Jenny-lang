@@ -200,8 +200,8 @@ export const FIX = {
   [E0323]: "`arena str` 恒只读（next/04 §6.5）：去掉 `mut` 写成 `arena str`。",
   [E0324]: "只读 `arena T` / `arena []T` 不允许写入、调用 `mut self` 或当作 `arena(mut)` 使用：请改用可写版 `arena(mut) T` / `arena(mut) []T` 并经 `.get_mut()?` 或 `.set()` 写入（next/04 §4.2）。",
   [E0327]: "存入 Arena 的对象与切片元素须满足 `ArenaStorable`（不需要析构、不含 `gc` 内容且非借用视图）：文本改用 `arena str`，动态列表改用 `arena []T` / `arena(mut) []T`，句柄只存弱柄 `handle T`（next/04 §6.2）。",
-  [E0329]: "无品牌 `arena` 指针直接访问无法静态证明域存活且非空：请改写为 `x.get()?` / `x.get_opt()` / `x.get_mut()?` / `x.set(v)?`（next/04 §4.1）。",
-  [E0331]: "不带品牌的 `arena` 指针已内建 `null`：去掉 `?` 写 `arena T` / `arena []T` / `arena(mut) []T`（next/04 §4.1）。",
+  [E0329]: "`arena` 指针直接访问在默认轨需要显式校验：请改写为 `x.get()?` / `x.get_opt()` / `x.get_mut()?` / `x.set(v)?`，或在函数/语句上加 `@safe(\"理由\")` 放行直访（运行期仍保留失效校验，next/04 §4.1）。",
+  [E0331]: "`arena` 指针已内建 `null`：去掉 `?` 写 `arena T` / `arena []T` / `arena(mut) []T`（next/04 §4.1）。",
   [W0306]: "`arena(mut) []T` 窄化为只读 `arena []T` 或借出只读 `[]T` 视图不排除其他可写副本写入：确认此前填充已结束且无其他可写副本写入时，在语句或函数上加 `@safe(\"原因\")` 消除本警告（next/04 §6.6）。",
   [E0347]: FIX_E0347,
 } as const satisfies Record<string, string>;

@@ -796,7 +796,8 @@ export const BUILTIN_ERRORS_ALL: readonly GenBuiltinError[] = [
     "stage": 2,
     "jniFile": "domains.jni",
     "variants": [
-      "Invalid"
+      "Invalid",
+      "Borrowed"
     ],
     "typeKey": "builtin.ArenaError",
     "specRef": "`next/04 §4.1`"
@@ -9789,12 +9790,13 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   "BorrowCountOverflow": "BORROW_COUNT_OVERFLOW",
   "StackAllocBadLength": "STACK_ALLOC_BAD_LENGTH",
   "ArenaSliceBadLength": "ARENA_SLICE_BAD_LENGTH",
+  "ArenaStaleAccess": "ARENA_STALE_ACCESS",
   "HandlePoolDestroying": "HANDLE_POOL_DESTROYING",
   "HandleDestroyWithLiveGuard": "HANDLE_DESTROY_WITH_LIVE_GUARD",
   "FaultDuringTeardown": "FAULT_DURING_TEARDOWN",
   "DomainSealedAccess": "DOMAIN_SEALED_ACCESS"
 };
-export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","StackAllocBadLength","ArenaSliceBadLength","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
+export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","StackAllocBadLength","ArenaSliceBadLength","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
 
 export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","HeapBox"]);

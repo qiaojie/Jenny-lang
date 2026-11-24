@@ -1,0 +1,17 @@
+// case: E0345-N315
+// spec: next/04 §4.1、P-35 Q13（用户 2026-11-24 裁定 Q1=A）：目标类型有同名方法 `eq(self, x: i64)`，点号调 `p.eq(123)` 先绑定到内建 `arena T.eq(self, other: arena T)` 并因实参类型不符报 E0345（附 `(*p).eq(...)` 提示）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn eq(self, x: i64) -> bool { return self.kind == x }
+}
+
+@safe("测试 Q13 内建遮蔽实参类型不匹配报 E0345")
+fn bad(p: arena Node) -> bool {
+  val k: i64 = p.kind
+  val b: bool = p.eq(k)
+  return b
+}

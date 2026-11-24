@@ -1,0 +1,15 @@
+// case: E0324-N10
+// spec: next/04 §4.2（P-35 R3、FC-6）：@safe 内经只读 arena 指针字段向 mut 形参传入 `mut p.kind` 报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+fn bump_i64(mut x: i64) -> void { x = x + 1 }
+
+@safe("测试只读 arena 字段传 mut 实参")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  bump_i64(mut p.kind)
+  return k
+}

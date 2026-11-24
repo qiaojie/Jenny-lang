@@ -564,7 +564,7 @@ export const unknownTypeName = (dc: DeclCheckCtx, t: TypeExpr): boolean =>
  * - "reported"：命中已登记的诊断域（值位未知名=E0347、可见宿主未知成员=E0339）——由对应管线报告。
  * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
  */
-// S2.2-1（2026-11-12）：`handle` / `borrow` 放开；S2.3-1a（2026-11-23）：无品牌 `arena` 放开（带品牌 `arena('a)` 由 deferredOwnerIn 单独归 S2.3）
+// S2.2-1（2026-11-12）：`handle` / `borrow` 放开；S2.3-1a/1d：`arena` 放开
 export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["gc", "raw", "shared"]);
 
 /**

@@ -1,0 +1,17 @@
+// case: E0346-N13
+// spec: next/04 §4.1、next/08（P-35 Q13 / 用户 Q1 裁定 A，S2.3-1d）：目标类型有同名 get(self, k)，p.get(1) 优先解析为 arena 内建方法报 E0346 并附 (*p).get(...) 提示
+// expect: E0346
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn get(self, k: i64) -> i64 { return self.kind + k }
+}
+
+@safe("测试同名方法遮蔽")
+fn bad(p: arena Node) -> i64 {
+  val x: i64 = p.kind
+  p.get(1)
+  return x
+}

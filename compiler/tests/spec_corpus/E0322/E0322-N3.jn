@@ -1,0 +1,13 @@
+// case: E0322-N3
+// spec: next/04 §4.7（P-35 R4）：局部 BumpArena 分配的指针包入元组字面量并写入外部 mut 形参，静态报 E0322
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(mut slot: (arena Node, i64)) -> void {
+  val a: BumpArena = BumpArena.new(64)
+  val n: arena Node = new arena(a) Node { kind: 1 }
+  slot = (n, 42)
+}

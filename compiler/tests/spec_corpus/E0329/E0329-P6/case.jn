@@ -1,0 +1,17 @@
+// case: E0329-P6
+// spec: next/04 §4.1、next/09（S2.3-1d 配对 .jni/.jn 正例）：.jni 蓝图不写 `@safe`，.jn 实现加 `@safe` 放行 arena 直访零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+
+module case
+
+pub struct Node {
+  pub kind: i64
+}
+
+@safe("调用方保证 arena 存活")
+pub fn read_kind(p: arena Node) -> i64 {
+  return p.kind
+}

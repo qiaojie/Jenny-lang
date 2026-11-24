@@ -1,0 +1,12 @@
+// case: E0328-N3
+// spec: next/04 §4.2（P-35 R3 / n07，S2.3-1d）：@safe 下显式解引用 return *p.text 派生视图逃出函数报 E0328（非 E0207）
+// expect: E0328
+// mode: run
+// milestone: M5
+
+struct Node { text: arena str }
+
+@safe("测试 *p.text 视图逃逸不可豁免")
+fn bad(p: arena Node) -> str {
+  return *p.text
+}

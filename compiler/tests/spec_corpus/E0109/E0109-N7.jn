@@ -1,5 +1,5 @@
 // case: E0109-N7
-// spec: next/00 §1.7；core/01 §1.4（台账 T4-M1；2026-11-23 S2.3-1a 起 `ArenaError` 随无品牌 arena 放开，改用仍 deferred 的 `ChannelError`）：延迟域内建错误名在类型位置报 E0109——形参类型 `ChannelError`
+// spec: next/00 §1.7；core/01 §1.4（台账 T4-M1；2026-11-23 S2.3-1a 起 `ArenaError` 随 arena 放开，改用仍 deferred 的 `ChannelError`）：延迟域内建错误名在类型位置报 E0109——形参类型 `ChannelError`
 // expect: E0109
 // mode: run
 // milestone: M5

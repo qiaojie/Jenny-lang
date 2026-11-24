@@ -1,0 +1,16 @@
+// case: E0322-N2
+// spec: next/04 §4.7（P-35 R4，S2.3-1d）：局部 val BumpArena 产物装入局部结构体字面量返回报 E0322，且 @safe 不可豁免（另报 W0307）
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+struct Holder { root: arena Node }
+
+@safe("放行直访但无法豁免局部域逃逸")
+fn bad() -> Holder {
+  val a: BumpArena = BumpArena.new(64)
+  val n: arena Node = new arena(a) Node { kind: 1 }
+  val _k: i64 = n.kind
+  return Holder { root: n }
+}

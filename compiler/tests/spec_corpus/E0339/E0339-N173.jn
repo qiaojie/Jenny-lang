@@ -1,0 +1,13 @@
+// case: E0339-N173
+// spec: next/04 §4.1（P-35 FC-1，S2.3-1d）：@safe 下访问不存在的字段 p.missing 报 E0339，不得因 E0329 放行而静默通过
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@safe("测试不存在字段失败关闭")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  return k + p.missing
+}

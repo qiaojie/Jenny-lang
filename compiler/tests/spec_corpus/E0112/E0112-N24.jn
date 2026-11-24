@@ -1,0 +1,17 @@
+// case: E0112-N24
+// spec: next/09、P-35（S2.3-1d 第 0 步核对补充）：同文件既有与 `@safe` 无关的解析期未知属性 `E0112`（如 `@foo`），又在合法 `@safe` 下直访 `arena`；断言仅报 `E0112`、不抛内部 `TyCoverageError`
+// expect: E0112
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@foo
+fn unrelated() -> i64 {
+  return 1
+}
+
+@safe("调用方保证 arena 存活")
+fn direct_read(p: arena Node) -> i64 {
+  return p.kind
+}

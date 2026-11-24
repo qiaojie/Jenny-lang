@@ -3,10 +3,10 @@
 //
 // 规范依据：next/09 `@safe`、next/04 §4.7 / §6.6、next/05 §5.2、P-07 §3.4。
 // 设计原则：
-//   1. 所有可消除警告（W0201 / W0204 / W0306）在产生点无条件发出，不就地消警；
-//   2. `sema/check.ts` 汇总全部模块诊断后唯一调用一次 `applySafeSuppressions`；
+//   1. 所有可放行直访 / 可消除警告（E0329 / W0201 / W0306）在产生点无条件发出，不就地放行或消警；
+//   2. `sema/check.ts` 汇总全部模块诊断后唯一调用一次 `applySafeSuppressions`（覆盖不变式门控亦复用同一函数且 `emitUnused: false`）；
 //   3. 函数级（FnDecl）与语句级（AnnotatedStmt）共用同一套作用域收集与最内层匹配；
-//   4. 语句级 `@safe` 不进入内部嵌套的 `ClosureExpr.body`（P-07 §3.4.3）；
+//   4. 函数级与语句级 `@safe` 均不进入内部嵌套的 `ClosureExpr.body`（P-35 Q10 / P-07 §3.4.3）；
 //   5. 已因语法/位置非法而报 `E0112` 的 `@safe` 不收集，避免叠加误报 `W0307`。
 // ============================================================================
 
@@ -23,10 +23,10 @@ import type { SemaDiagnostic } from "./ownership_checker.ts";
 
 export const W0307 = "W0307_UNUSED_SAFE_ATTR";
 
-/** 封闭的 `@safe("...")` 可消除警告集合（next/09） */
+/** 封闭的 `@safe("...")` 可放行直访 / 可消除警告集合（next/09，P-35 S2.3-1d：W0204 退役，增 E0329） */
 export const SAFE_SUPPRESSIBLE: ReadonlySet<string> = new Set([
+  "E0329_ARENA_ACCESS_UNPROVEN",
   "W0201_GUARD_ESCAPE",
-  "W0204_ARENA_ESCAPE",
   "W0306_ARENA_MUT_SLICE_NARROWING",
 ]);
 
@@ -91,6 +91,8 @@ function collectClosureBodySpans(node: unknown, out: SourceSpan[]): void {
   }
   const obj = node as Record<string, unknown>;
   if (obj.kind === "ClosureExpr" && obj.body && typeof obj.body === "object") {
+    // 捕获初始化器中也可能嵌套闭包：先遍历 captures，再排除本闭包体
+    if (obj.captures !== undefined) collectClosureBodySpans(obj.captures, out);
     const body = obj.body as { span?: SourceSpan };
     if (body.span) out.push(body.span);
     return; // 外层闭包体 span 已覆盖其内部嵌套闭包
@@ -140,11 +142,14 @@ function collectFnSafeScope(fn: FnDecl, scopes: SafeScope[], enableStmt: boolean
   if (fn.body === null) return;
   const safeAttr = fn.attrs.find(isValidSafeAttr);
   if (safeAttr !== undefined) {
+    // P-35 Q10：函数级 `@safe` 与语句级一致，不进入内部嵌套的 `ClosureExpr.body`
+    const excludedSpans: SourceSpan[] = [];
+    collectClosureBodySpans(fn.body, excludedSpans);
     scopes.push({
       kind: "fn",
       attrSpan: safeAttr.span,
       coverSpan: fn.body.span,
-      excludedSpans: [],
+      excludedSpans,
       used: false,
     });
   }
@@ -230,8 +235,8 @@ export function applySafeSuppressions(
       if (!sc.used) {
         kept.push({
           code: W0307,
-          message: `${sc.kind === "fn" ? "函数" : "语句"}上的 \`@safe\` 标注覆盖范围内没有产生任何可消除警告（W0201 / W0204 / W0306）`,
-          fixRecipe: "移除多余的 `@safe(...)` 标注，或确认其位置是否覆盖了目标警告所在语句",
+          message: `${sc.kind === "fn" ? "函数" : "语句"}上的 \`@safe\` 标注覆盖范围内没有放行任何直访（E0329）也未消除任何可消除警告（W0201 / W0306）`,
+          fixRecipe: "移除多余的 `@safe(...)` 标注，或确认其位置是否覆盖了目标直访或警告所在语句",
           span: sc.attrSpan,
         });
       }

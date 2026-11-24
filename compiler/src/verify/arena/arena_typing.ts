@@ -88,7 +88,7 @@ export function isAbstractTypeForArena(
   return first === "Self" || tpBounds.has(first) || dc.state.ctx.typeParams.has(first);
 }
 
-/** 查 `BASE_BUILTIN_INDEX` 消费 `arena.jni` 声明的无品牌 Arena 指针方法签名（零平行表） */
+/** 查 `BASE_BUILTIN_INDEX` 消费 `arena.jni` 声明的 Arena 指针方法签名（零平行表） */
 export function arenaBuiltinMethodSig(
   dc: DeclCheckCtx,
   recv: ArenaRefType,
@@ -189,7 +189,7 @@ export function checkArenaStorableArg(
 }
 
 /**
- * 叶子兼容结果中针对无品牌 Arena 的专用报码与告警（`noteCompat` 调用）：
+ * 叶子兼容结果中针对 Arena 的专用报码与告警（`noteCompat` 调用）：
  * - 返回 `true` 表示已发专码（调用方不再发通用 `E0345`）；
  * - `arena(mut) []T → arena []T` 合法降级时补发 `W0306`（可由 `@safe` 消除）。
  */
@@ -246,7 +246,7 @@ export function noteArenaCompat(
 }
 
 /**
- * 无品牌 Arena 的位置调用前缀 `.get_mut()?`（`a.get_mut()?.succ = b`、`s.get_mut()?[i] = v`）：
+ * Arena 的位置调用前缀 `.get_mut()?`（`a.get_mut()?.succ = b`、`s.get_mut()?[i] = v`）：
  * - 可写 `arena(mut) T` / `arena(mut) []T` 的 `.get_mut()?` 校验 `ArenaError` 通道后返回内层 `T` / `[]T`；
  * - 只读 `arena T` / `arena []T` 或 `.get()?` 报 `E0324`；
  * - 其余方法名报 `E0339`。
@@ -297,7 +297,7 @@ export function arenaPlaceCallType(
 }
 
 /**
- * TEMP(T13)：无品牌 Arena 指针直接字段读 `n.k` 失败关闭报 `E0329`（退役时点：1b kill 点实例化溯源）。
+ * Arena 指针直接字段读 `n.k` 报 `E0329`（可由合法 `@safe("理由")` 放行，next/04 §4.1）。
  */
 export function reportArenaDirectFieldRead(
   dc: DeclCheckCtx,
@@ -305,17 +305,16 @@ export function reportArenaDirectFieldRead(
   fieldName: string,
   span: SourceSpan,
 ): void {
-  // TEMP(T13): 本单未做 kill 点溯源，无品牌 arena 指针直接字段读一律失败关闭报 E0329，1b 放宽
   diag(
     dc,
     E0329,
-    `不能直接读取无品牌 \`${showType(dc, recv)}\` 的字段 \`${fieldName}\`（无法静态证明域存活且非空）；请改写为 \`x.get()?.${fieldName}\` 或 \`x.get_opt()\``,
+    `不能直接读取 \`${showType(dc, recv)}\` 的字段 \`${fieldName}\`（默认轨须显式校验域存活与非空）；请改写为 \`x.get()?.${fieldName}\` / \`x.get_opt()\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
     span,
   );
 }
 
 /**
- * TEMP(T13)：无品牌 Arena 指针直接字段写 `n.k = v`——只读报 `E0324`，可写报 `E0329`（1b 放宽）。
+ * Arena 指针直接字段写 `n.k = v`——只读报唯一 `E0324`（`@safe` 不豁免），可写报 `E0329`（可由 `@safe("理由")` 放行）。
  */
 export function reportArenaDirectFieldWrite(
   dc: DeclCheckCtx,
@@ -327,26 +326,50 @@ export function reportArenaDirectFieldWrite(
     diag(
       dc,
       E0324,
-      `不能经只读 \`${showType(dc, recv)}\` 写入字段 \`${fieldName}\`（请改用 \`arena(mut)\` 并经 \`.get_mut()?.${fieldName} = ...\` 写入，next/04 §4.2）`,
+      `不能经只读 \`${showType(dc, recv)}\` 写入字段 \`${fieldName}\`（请改用 \`arena(mut)\` 并经 \`.get_mut()?.${fieldName} = ...\` 或 \`@safe\` 写入，next/04 §4.2）`,
       span,
     );
     return;
   }
-  // TEMP(T13): 本单未做 kill 点溯源，无品牌 arena(mut) 直接字段写一律失败关闭报 E0329，1b 放宽
   diag(
     dc,
     E0329,
-    `不能直接写入无品牌 \`${showType(dc, recv)}\` 的字段 \`${fieldName}\`（无法静态证明域存活且非空）；请改写为 \`x.get_mut()?.${fieldName} = ...\``,
+    `不能直接写入 \`${showType(dc, recv)}\` 的字段 \`${fieldName}\`（默认轨须显式校验域存活与非空）；请改写为 \`x.get_mut()?.${fieldName} = ...\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
     span,
   );
 }
 
 /**
- * 无品牌 Arena 指针上的方法调用判定（FC-1 精确边界）：
+ * Arena 指针显式解引用写 `*p = v`——只读报唯一 `E0324`（`@safe` 不豁免），可写报 `E0329`（可由 `@safe("理由")` 放行）。
+ */
+export function reportArenaDirectDerefWrite(
+  dc: DeclCheckCtx,
+  recv: ArenaRefType,
+  span: SourceSpan,
+): void {
+  if (!isArenaMut(recv)) {
+    diag(
+      dc,
+      E0324,
+      `不能经只读 \`${showType(dc, recv)}\` 执行解引用写入 \`*p = ...\`（请改用 \`arena(mut)\`，next/04 §4.2）`,
+      span,
+    );
+    return;
+  }
+  diag(
+    dc,
+    E0329,
+    `不能直接经 \`${showType(dc, recv)}\` 执行 \`*p = ...\`（默认轨须显式校验）；请改写为 \`p.set(v)?\` / \`p.get_mut()?\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
+    span,
+  );
+}
+
+/**
+ * Arena 指针上的方法调用判定（next/04 §4.1、P-35 R3 / Q13）：
  * - `arena.jni` 指针自带方法（`get`/`get_opt`/`get_mut`/`set`/`len`/`at`/`eq`/`clone`）：合法放行（其中 `arena(mut) []T` 的 `get`/`get_opt` 发 `W0306`）；
  * - 只读 `arena T`/`arena []T` 调 `get_mut`/`set`：报 `E0324`；
- * - 目标值类型 `T` 自身存在该方法：只读指针调 `mut self` 报 `E0324`，否则 `TEMP(T13)` 报 `E0329`；
- * - 指针与 `T` 均无该方法：报 `E0339`（清零 §2.1a 跳过点 #1）。
+ * - 目标值类型 `T` 自身存在该方法：只读指针调 `mut self` 报唯一 `E0324`，否则报 `E0329`（可由 `@safe` 放行）；
+ * - 指针与 `T` 均无该方法：报 `E0339`。
  */
 export function checkArenaMethodCall(
   dc: DeclCheckCtx,
@@ -393,11 +416,10 @@ export function checkArenaMethodCall(
       );
       return;
     }
-    // TEMP(T13): 本单未做 kill 点溯源，无品牌 arena 指针直接调 T 自身方法一律失败关闭报 E0329，1b 放宽
     diag(
       dc,
       E0329,
-      `不能直接经无品牌 \`${showType(dc, recv)}\` 调用内层方法 \`${methodName}\`（无法静态证明域存活且非空）；请改写为 \`x.${im.isMutSelf ? "get_mut()?" : "get()?"}.${methodName}(...)\``,
+      `不能直接经 \`${showType(dc, recv)}\` 调用内层方法 \`${methodName}\`（默认轨须显式校验域存活与非空）；请改写为 \`x.${im.isMutSelf ? "get_mut()?" : "get()?"}.${methodName}(...)\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
       span,
     );
     return;
@@ -411,20 +433,38 @@ export function checkArenaMethodCall(
 }
 
 /**
- * TEMP(T13)：无品牌 Arena 显式 `*p` / `*p = v` 失败关闭报 `E0329`（退役时点：1b）。
+ * Arena 显式解引用读 `*p` 报 `E0329`（可由 `@safe("理由")` 放行，next/04 §4.1）。
  */
 export function reportArenaDirectDeref(dc: DeclCheckCtx, recv: ArenaRefType, span: SourceSpan): void {
-  // TEMP(T13): 本单未做 kill 点溯源，无品牌 arena 显式 *p 一律失败关闭报 E0329，1b 放宽
   diag(
     dc,
     E0329,
-    `不能直接解引用无品牌 \`${showType(dc, recv)}\`（\`*p\` 需要域存活且非空证明）；请改写为 \`p.get()?\` / \`p.get_opt()\` / \`p.set(v)?\``,
+    `不能直接解引用 \`${showType(dc, recv)}\`（默认轨须显式校验域存活与非空）；请改写为 \`p.get()?\` / \`p.get_opt()\` / \`p.set(v)?\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
     span,
   );
 }
 
 /**
- * TEMP(T13)：无品牌 `arena []T` / `arena(mut) []T` 元素下标 `s[i]` 与 `for x in s` 失败关闭报 `E0329`（子切片 `s[i..j]` 合法放行）。
+ * `arena(mut) []T` 经 `*s` 或 `for x in s` 借出只读切片视图时发 `W0306`（可由 `@safe("...")` 消除，next/04 §6.6）。
+ */
+export function reportArenaMutSliceDirectRead(
+  dc: DeclCheckCtx,
+  recv: ArenaRefType,
+  where: string,
+  span: SourceSpan,
+): void {
+  if (isArenaMut(recv) && isArenaSlice(dc, recv)) {
+    diag(
+      dc,
+      W0306,
+      `经 ${where} 对可写切片 \`${showType(dc, recv)}\` 借出只读 \`[]T\` 视图（不排除其他可写副本写入；确认安全请加 \`@safe("...")\`，next/04 §6.6）`,
+      span,
+    );
+  }
+}
+
+/**
+ * `arena []T` / `arena(mut) []T` 单元素下标 `s[i]` 与 `for x in s` 报 `E0329`（只读写报唯一 `E0324`，子切片 `s[i..j]` 合法放行）。
  */
 export function reportArenaDirectIndex(
   dc: DeclCheckCtx,
@@ -436,7 +476,7 @@ export function reportArenaDirectIndex(
     diag(
       dc,
       E0324,
-      `不能经只读 \`${showType(dc, recv)}\` 写入元素（请改用 \`arena(mut) []T\` 并经 \`s.get_mut()?[i] = ...\` 写入，next/04 §4.2）`,
+      `不能经只读 \`${showType(dc, recv)}\` 写入元素（请改用 \`arena(mut) []T\` 并经 \`s.get_mut()?[i] = ...\` 或 \`@safe\` 写入，next/04 §4.2）`,
       span,
     );
     return;
@@ -450,28 +490,101 @@ export function reportArenaDirectIndex(
     );
     return;
   }
-  // TEMP(T13): 本单未做 kill 点溯源，无品牌 arena 切片单元素下标 s[i] 一律失败关闭报 E0329，1b 放宽
   diag(
     dc,
     E0329,
-    `不能直接对无品牌 \`${showType(dc, recv)}\` 做单元素下标${isWrite ? "写入" : "读取"}；请改写为 \`s.${isWrite ? "get_mut()?[i] = ..." : "get()?[i]\` 或 \`s.at(i).get()?"}\``,
+    `不能直接对 \`${showType(dc, recv)}\` 做单元素下标${isWrite ? "写入" : "读取"}（默认轨须显式校验）；请改写为 \`s.${isWrite ? "get_mut()?[i] = ..." : "get()?[i]\` / \`s.at(i).get()?"}\`，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
     span,
   );
 }
 
 export function reportArenaDirectFor(dc: DeclCheckCtx, recv: ArenaRefType, span: SourceSpan): void {
-  // TEMP(T13): 本单未做 kill 点溯源，直接对无品牌 arena 切片/字符串做 for 迭代一律失败关闭报 E0329，1b 放宽
   diag(
     dc,
     E0329,
-    `不能直接对无品牌 \`${showType(dc, recv)}\` 做 \`for\` 迭代（无法静态证明域存活且非空）；请先写 \`val v = s.get()?\` 再遍历 \`v\``,
+    `不能直接对 \`${showType(dc, recv)}\` 做 \`for\` 迭代（默认轨须显式校验）；请改写为 \`val v = s.get()?\` 再遍历，或在函数/语句上加 \`@safe("理由")\` 放行直访`,
     span,
   );
 }
 
 /**
- * 无品牌 Arena 指针的比较运算符检查（next/04 §4.2、next/01 §1.2）：
- * - 返回 `"ok"` 表示合法放行，`"err"` 表示已报码拒绝，`false` 表示非无品牌 Arena 比较。
+ * 沿表达式位置路径（`FieldExpr` / `IndexExpr` / `UnaryExpr("*")` / `ParenExpr`）查找距叶最近的 `arena` 间接。
+ * 仅当路径实际穿过某层 `arena` 解引用/字段/下标时返回该 `ArenaRefType`；裸变量 `p` 本身（重绑指针槽）返回 `null`。
+ */
+export function lastArenaIndirectionInExpr(
+  dc: DeclCheckCtx,
+  e: Expr,
+  synthFn: (x: Expr) => TypeExpr | null,
+): ArenaRefType | null {
+  let cur: Expr = e;
+  for (;;) {
+    if (cur.kind === "UnaryExpr" && cur.op === "*") {
+      const ot = expandTypeAlias(dc, synthFn(cur.operand));
+      if (isArenaRef(ot)) return ot;
+      cur = cur.operand;
+      continue;
+    }
+    if (cur.kind === "FieldExpr") {
+      const tt = expandTypeAlias(dc, synthFn(cur.target));
+      if (isArenaRef(tt)) return tt;
+      cur = cur.target;
+      continue;
+    }
+    if (cur.kind === "IndexExpr") {
+      const tt = expandTypeAlias(dc, synthFn(cur.target));
+      if (isArenaRef(tt)) return tt;
+      cur = cur.target;
+      continue;
+    }
+    return null;
+  }
+}
+
+/**
+ * 唯一 `E0324` 发射点：`mut` 实参（`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])`）与闭包 `mut` 捕获经只读 `arena` 路径时报错。
+ */
+export function checkArenaMutPlaceUse(
+  dc: DeclCheckCtx,
+  e: Expr,
+  synthFn: (x: Expr) => TypeExpr | null,
+  span: SourceSpan,
+  kindLabel: "mut 实参" | "mut 捕获",
+): void {
+  const ar = lastArenaIndirectionInExpr(dc, e, synthFn);
+  if (ar !== null && !isArenaMut(ar)) {
+    diag(
+      dc,
+      E0324,
+      `不能经只读 \`${showType(dc, ar)}\` 形成${kindLabel}（请改用 \`arena(mut)\`，next/04 §4.2）`,
+      span,
+    );
+  }
+}
+
+/**
+ * 唯一 `E0324` 发射点：经显式解引用或字段/下标路径（`(*p).mut_m()`、`p.f.mut_m()`、`s[0].mut_m()`）调用 `mut self` 方法且末级 `arena` 只读时报错。
+ */
+export function checkArenaMutReceiver(
+  dc: DeclCheckCtx,
+  target: Expr,
+  methodName: string,
+  synthFn: (x: Expr) => TypeExpr | null,
+  span: SourceSpan,
+): void {
+  const ar = lastArenaIndirectionInExpr(dc, target, synthFn);
+  if (ar !== null && !isArenaMut(ar)) {
+    diag(
+      dc,
+      E0324,
+      `不能经只读 \`${showType(dc, ar)}\` 调用 \`mut self\` 方法 \`${methodName}\`（next/04 §4.2）`,
+      span,
+    );
+  }
+}
+
+/**
+ * Arena 指针的比较运算符检查（next/04 §4.2、next/01 §1.2）：
+ * - 返回 `"ok"` 表示合法放行，`"err"` 表示已报码拒绝，`false` 表示非 Arena 比较。
  */
 export function checkArenaComparison(
   dc: DeclCheckCtx,
@@ -489,7 +602,7 @@ export function checkArenaComparison(
   const rArena = isArenaRef(rt);
   if (!lArena && !rArena) return false;
 
-  // `p == null` / `p != null` 合法（无品牌 arena 指针内建可空，C15 同口径）
+  // `p == null` / `p != null` 合法（arena 指针内建可空，C15 同口径）
   if (leftExpr.kind === "NullExpr" || rightExpr.kind === "NullExpr") {
     if (op === "==" || op === "!=") return "ok";
     diag(dc, E0339, `\`${showType(dc, (lArena ? lt : rt)!)}\` 不支持有序比较运算符 \`${op}\``, span);
@@ -507,7 +620,7 @@ export function checkArenaComparison(
     return "err";
   }
 
-  // `==` / `!=`：双方均为无品牌 arena 且内层兼容 → 身份判等合法
+  // `==` / `!=`：双方均为 arena 且内层兼容 → 身份判等合法
   if (lArena && rArena) {
     if (compatFn(lt!.inner, rt!.inner) || compatFn(rt!.inner, lt!.inner)) {
       return "ok";

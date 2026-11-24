@@ -75,6 +75,7 @@ struct BorrowMutGuard<T: Boxable> {}
 @builtin(builtin_error, type_key = "builtin.ArenaError", stage = "mvp")
 pub error ArenaError {
   Invalid = "arena has been destroyed",
+  Borrowed = "arena target is already borrowed incompatibly",
 }
 
 impl Clone for ArenaError { pub fn clone(self) -> ArenaError }

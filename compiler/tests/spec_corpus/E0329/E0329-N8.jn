@@ -1,0 +1,14 @@
+// case: E0329-N8
+// spec: next/04 §4.1、next/09（P-35 Q10，S2.3-1d）：函数级 @safe 不进入内部嵌套闭包体，闭包体内直访仍报 E0329
+// expect: E0329
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@safe("外层函数体有直访，但不得穿透到嵌套闭包体")
+fn bad_nested_closure(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  val f = fn[p]() -> i64 { return p.kind }
+  return k + f()
+}

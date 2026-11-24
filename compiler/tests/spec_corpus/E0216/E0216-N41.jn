@@ -1,5 +1,5 @@
 // case: E0216-N41
-// spec: next/04 §4.1、§6.5（S2.3-1a FC-1）：经 `if n is Node { kind: k }` 模式解构无品牌 arena 指针属隐式脱壳 / 未证直接访问，报 E0216
+// spec: next/04 §4.1、§6.5（S2.3-1a FC-1）：经 `if n is Node { kind: k }` 模式解构 arena 指针属隐式脱壳 / 未证直接访问，报 E0216
 // expect: E0216
 // mode: run
 // milestone: M5

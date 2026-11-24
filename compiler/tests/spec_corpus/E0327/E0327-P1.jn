@@ -6,7 +6,6 @@
 // exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
 
 struct Good { k: i64, next: arena Good }
-@safe("调用方保证 arena 存活")
 fn good(a: BumpArena) -> arena Good {
   return new arena(a) Good { k: 1, next: null }
 }

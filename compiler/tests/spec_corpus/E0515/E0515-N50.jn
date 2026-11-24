@@ -6,7 +6,6 @@
 
 struct U { v: i64 }
 
-@safe("调用方保证 arena 存活")
 fn put<T: Boxable + ArenaStorable>(a: BumpArena, x: T) -> arena T {
   return new arena(a) x
 }

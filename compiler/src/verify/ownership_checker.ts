@@ -70,20 +70,23 @@ import {
 import {
   ARENA_MSLICE_PREFIX,
   ARENA_TOK_PREFIX,
+  E0322,
   E0325,
   E0328,
-  W0204,
   W0306,
-  containsArenaPtr,
-  emitArenaEscapeWarning,
+  collectMovedOutLocalArenas,
   emitArenaMutSlicePassForbidden,
   emitArenaMutSliceReadonlyView,
   emitArenaTrivialBorrowForbidden,
   emitArenaViewEscape,
+  emitLocalArenaEscapeIfUnmoved,
   isArenaMutSliceOrigin,
   isArenaPtrType,
   isArenaTokOrigin,
-} from "./arena/arena_ownership.ts";
+  r4LocalSourcesOfExpr,
+  type ArenaDomainSource,
+  type R4LocalArena,
+} from "./arena/index.ts";
 
 
 export type SemaCode =
@@ -102,11 +105,11 @@ export type SemaCode =
   | "E0221_DROP_NOTHING_TO_RELEASE"
   | "E0225_COPY_CAPTURE_NOT_COPYABLE"
   | "E0226_DROP_HOOK_ON_VIEW_TYPE"
+  | "E0322_ARENA_REF_OUTLIVES_DOMAIN"
   | "E0325_ARENA_BORROW_OF_TRIVIAL"
   | "E0328_ARENA_VIEW_ESCAPES_CALL"
   | "W0201_GUARD_ESCAPE"
   | "W0203_REDUNDANT_OWN"
-  | "W0204_ARENA_ESCAPE"
   | "W0306_ARENA_MUT_SLICE_NARROWING"
   | "E0227_RCHECK_GUARD_ESCAPES_FENCE"
   | "W0202_FLOW_IMPL_WIDENED";
@@ -139,7 +142,7 @@ const FIX: Record<SemaCode, string> = {
   E0227_RCHECK_GUARD_ESCAPES_FENCE: "`rcheck` 产出的普通对象 guard（以及装着它的结构体 / 元组 / 枚举 / 数组、捕获它的闭包）不能离开围栏：不能 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（含管道左端、`own self` 接收者），`@safe` 不豁免（next/05 §5.2）。只在围栏内使用；需要跨函数或入容器持有时改用 `handle T`。",
   W0203_REDUNDANT_OWN: "去掉 own：`own` 只用来从具名位置移走 NeedsDrop 的值（或未定泛型 T）；TrivialCopy、视图、临时值按值传递，多写的 own 是空操作，位置照常可用。",
   W0201_GUARD_ESCAPE: "句柄 guard 逃出了词法可判的借用区间（返回、存入更长寿的位置、被闭包捕获或跨 .await 存活）：改成在区间内用完，或在函数上写 @safe(\"申明 guard 寿命为什么安全\")（申明文字必填，next/05 §5.2）。",
-  W0204_ARENA_ESCAPE: "不带品牌的 arena 指针（或含它的复合值）逃出了当前函数（返回、存入长寿位置或被逃逸闭包捕获）；确认安全请在函数或语句上写 `@safe(\"申明原因\")`（next/04 §4.7）。",
+  E0322_ARENA_REF_OUTLIVES_DOMAIN: "局部 `BumpArena` 在当前函数出口必然销毁，其分配的 `arena` 指针不能返回或存入更长寿的位置（`@safe` 不可豁免）；请将 `own a` 一并打包返回或移交（next/04 §4.7）。",
   W0306_ARENA_MUT_SLICE_NARROWING: "可写 arena 切片窄化为只读切片或借出只读 `[]T` 视图；确认无并发可写副本写入后可在函数或语句上加 `@safe(\"申明原因\")` 消警（next/04 §6.6）。",
   W0202_FLOW_IMPL_WIDENED: "FlowImpl 边集比上一构建扩大，可能影响下游调用点的视图判定。复核该函数的来源去向，必要时收紧实现。",
 };
@@ -226,8 +229,8 @@ interface Binding {
   deferredOwn?: boolean;
   /** S1.6 B1：drop 钩子内已 own / drop 移出的字段路径（core/02 §3.4 第 5 条）；may 并集汇合 */
   movedFields?: Set<string>;
-  /** S2.3-1a：该 arena 指针所属的同函数局部 `BumpArena` 路径（支持局部 `a` 与宿主字段 `h.a`，仅用于词法可判的 E0202 域销毁锁） */
-  arenaDomainSrc?: { readonly name: string; readonly seq: number; readonly fields: readonly string[] };
+  /** S2.3-1a/1d：该 arena 指针所属的同函数 `BumpArena` 路径（E0202 域锁 + R4 封闭局部来源） */
+  arenaDomainSrc?: ArenaDomainSource;
   /** S2.3-1a：该派生借用绑定持有的同函数局部 `BumpArena` 域锁路径（存活期间禁 drop / own / 覆写域所有者或其任意持有前缀，E0202） */
   arenaDomainLock?: { readonly name: string; readonly seq: number; readonly fields: readonly string[] };
   /** S2.3-1a：经 `arena(mut) T.get_mut()?` 产出的局部可写对象借用（允许 `val g` 写字段，禁取内联数组视图报 E0325） */
@@ -352,7 +355,7 @@ class Checker {
     return (code, span, message) => this.err(code as SemaCode, span, message);
   }
 
-  /** S2.3-1a：检测 `recv.get()?` / `recv.get_opt()` / `recv.get_mut()?`（接收者为无品牌 arena 胖指针） */
+  /** S2.3-1a/1d：检测 `recv.get()?` / `recv.get_opt()` / `recv.get_mut()?`（接收者为 arena 胖指针） */
   private arenaBorrowCall(
     e: BcExpr,
   ): { readonly method: "get" | "get_opt" | "get_mut"; readonly recv: BcExpr; readonly recvTy: Extract<CoreType, { kind: "name" }> } | null {
@@ -365,8 +368,20 @@ class Checker {
     return { method: m, recv: inner.callee.target, recvTy: rt };
   }
 
-  /** S2.3-1a：求无品牌 arena 指针表达式在当前函数内词法溯源到的 `BumpArena` 路径（局部 `a` 或宿主字段 `h.a`，仅同函数 E0202 用） */
-  private arenaDomainOfExpr(e: BcExpr): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
+  private movedOutLocalArenas: ReadonlySet<string> = new Set();
+
+  private r4LocalsOf(e: BcExpr): readonly R4LocalArena[] {
+    return r4LocalSourcesOfExpr(e, (n) => this.lookup(n), (x) => this.tyOf(x));
+  }
+
+  /** S2.3-1a/1d：求 arena 指针表达式在当前函数内词法溯源到的 `BumpArena` 路径（E0202 范围完整不变；附 R4 封闭局部来源） */
+  private arenaDomainOfExpr(e: BcExpr): ArenaDomainSource | null {
+    const r4 = this.r4LocalsOf(e);
+    const attach = (base: { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null): ArenaDomainSource | null => {
+      if (base !== null) return r4.length > 0 ? { ...base, r4Locals: r4 } : base;
+      if (r4.length > 0) return { name: "", seq: -1, fields: [], r4Locals: r4 };
+      return null;
+    };
     switch (e.kind) {
       case "ident":
       case "self": {
@@ -376,47 +391,62 @@ class Checker {
       case "own":
       case "unwrap":
       case "deref":
-        return this.arenaDomainOfExpr(e.inner);
+        return attach(this.arenaDomainOfExpr(e.inner));
       case "seq": {
         if (e.src?.kind === "NewExpr" && e.src.head.ctor === "arena" && e.src.head.arena !== null) {
           const b = this.lookup(e.src.head.arena);
-          if (b !== null) return { name: b.name, seq: b.seq, fields: [] };
+          if (b !== null) return attach({ name: b.name, seq: b.seq, fields: [] });
         }
-        return null;
+        return attach(null);
       }
       case "call": {
-        if (e.callee.kind !== "field") return null;
+        if (e.callee.kind !== "field") return attach(null);
         const recv = e.callee.target;
         const rt = this.tyOf(recv);
         if (rt !== null && rt.kind === "name" && rt.name === "BumpArena") {
           const path = this.plainPath(recv);
           if (path !== null) {
             const b = this.lookup(path.name);
-            if (b !== null) return { name: b.name, seq: b.seq, fields: path.fields };
+            if (b !== null) return attach({ name: b.name, seq: b.seq, fields: path.fields });
           }
-          return null;
+          return attach(null);
         }
         if (isArenaPtrType(rt) && (e.callee.name === "at" || e.callee.name === "clone")) {
-          return this.arenaDomainOfExpr(recv);
+          // E0202 溯源保留 at()/clone()；R4 封闭定义不跨 at()/clone()，r4 此处为空
+          const sub = this.arenaDomainOfExpr(recv);
+          return sub !== null && sub.seq >= 0 ? { name: sub.name, seq: sub.seq, fields: sub.fields } : null;
         }
-        return null;
+        return attach(null);
       }
       case "index": {
-        if (isArenaPtrType(this.tyOf(e.target))) return this.arenaDomainOfExpr(e.target);
-        return null;
+        // E0202 溯源保留子切片 s[i..j]；R4 封闭定义不跨子切片
+        if (isArenaPtrType(this.tyOf(e.target))) {
+          const sub = this.arenaDomainOfExpr(e.target);
+          return sub !== null && sub.seq >= 0 ? { name: sub.name, seq: sub.seq, fields: sub.fields } : null;
+        }
+        return attach(null);
       }
       default:
-        return null;
+        return attach(null);
     }
   }
 
-  /** S2.3-1a：求派生借用表达式所持有的同函数 `BumpArena` 域锁路径 */
-  private arenaDomainLockOfExpr(e: BcExpr): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
+  /** S2.3-1a/1d：求派生借用表达式所持有的同函数 `BumpArena` 域锁路径（Q12：单对象直接局部绑定 `val r = p.get()?` 持锁；`*s` 同构持锁） */
+  private arenaDomainLockOfExpr(
+    e: BcExpr,
+    allowSingleObjGet = false,
+  ): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
     const ab = this.arenaBorrowCall(e);
     if (ab !== null) {
-      // `arena T.get()` / `get_opt()` 按位复制返回，不持域级读者锁；切片 / 字符串 / `get_mut()` 持锁
-      if (ab.method === "get_mut" || ab.recvTy.name === ARENA_STR || ab.recvTy.name === ARENA_SLICE || ab.recvTy.name === ARENA_MUT_SLICE) {
-        return this.arenaDomainOfExpr(ab.recv);
+      const holdsLock =
+        ab.method === "get_mut" ||
+        ab.recvTy.name === ARENA_STR ||
+        ab.recvTy.name === ARENA_SLICE ||
+        ab.recvTy.name === ARENA_MUT_SLICE ||
+        (allowSingleObjGet && ab.method === "get" && (ab.recvTy.name === ARENA_READ || ab.recvTy.name === ARENA_MUT));
+      if (holdsLock) {
+        const dom = this.arenaDomainOfExpr(ab.recv);
+        return dom !== null && dom.seq >= 0 ? { name: dom.name, seq: dom.seq, fields: dom.fields } : null;
       }
       return null;
     }
@@ -428,13 +458,20 @@ class Checker {
       }
       case "own":
       case "unwrap":
-      case "deref":
-        return this.arenaDomainLockOfExpr(e.inner);
+        return this.arenaDomainLockOfExpr(e.inner, allowSingleObjGet);
+      case "deref": {
+        const it = this.tyOf(e.inner);
+        if (it !== null && it.kind === "name" && (it.name === ARENA_STR || it.name === ARENA_SLICE || it.name === ARENA_MUT_SLICE)) {
+          const dom = this.arenaDomainOfExpr(e.inner);
+          return dom !== null && dom.seq >= 0 ? { name: dom.name, seq: dom.seq, fields: dom.fields } : null;
+        }
+        return this.arenaDomainLockOfExpr(e.inner, allowSingleObjGet);
+      }
       case "field":
       case "index":
         return this.arenaDomainLockOfExpr(e.target);
       case "call":
-        return e.callee.kind === "field" && this.isViewTy(this.tyOf(e)) ? this.arenaDomainLockOfExpr(e.callee.target) : null;
+        return e.callee.kind === "field" && this.isViewTy(this.tyOf(e)) ? this.arenaDomainLockOfExpr(e.callee.target, true) : null;
       default:
         return null;
     }
@@ -743,6 +780,7 @@ class Checker {
     this.flow = "fall";
     this.loops = [];
     this.curFn = fn;
+    this.movedOutLocalArenas = collectMovedOutLocalArenas(fn);
     this.curRet = fn.ret;
     this.curTypeParams = new Set(fn.typeParams);
     this.viewParams = new Set(
@@ -1287,7 +1325,8 @@ class Checker {
     // 初值的 guard 来源在消费初值之前取（`own g` 把 g 标成已移交，但它的来源还要传给新绑定，结构设计卡 §2.5 第 1 条）
     const initSrcs = this.guardSources(st.init);
     const initArenaDom = this.arenaDomainOfExpr(peeled.expr);
-    const initArenaLock = this.arenaDomainLockOfExpr(peeled.expr);
+    // P-35 Q12：直接局部绑定 `val r = p.get()?` 属借用位置，登记同函数 BumpArena 域锁（E0202）
+    const initArenaLock = this.arenaDomainLockOfExpr(peeled.expr, true);
     const initAb = this.arenaBorrowCall(peeled.expr);
     const initArenaMutObj = initAb !== null && initAb.method === "get_mut" && initAb.recvTy.name === ARENA_MUT;
     if (ty !== null && ty.kind === "unknown") {
@@ -1359,16 +1398,15 @@ class Checker {
       this.consumeInit(st.value, false, null);
       this.callReserve = saved;
       this.noteFenceStore(st, b);
-      // S2.3-1a：经句柄 `h.get_mut()?.f = p` 存入不带品牌的 arena 指针 → W0204（存入比当前函数长寿的位置）
+      // P-35 R4：经句柄 `h.get_mut()?.f = p` 存入当前函数局部必死 BumpArena 产物 → E0322（W0204 已退役）
       const pcRecvTy = this.tyOf(st.placeCall.recv);
       const pcPeeled = pcRecvTy !== null ? peelNullable(pcRecvTy) : null;
       if (
         pcPeeled !== null &&
         pcPeeled.kind === "name" &&
-        (pcPeeled.name === HANDLE_OWN || pcPeeled.name === HANDLE_WEAK) &&
-        containsArenaPtr(this.model, this.tyOf(st.value))
+        (pcPeeled.name === HANDLE_OWN || pcPeeled.name === HANDLE_WEAK)
       ) {
-        emitArenaEscapeWarning(this.arenaEmit, st.span, "store");
+        emitLocalArenaEscapeIfUnmoved(this.arenaEmit, st.span, "store", this.r4LocalsOf(st.value), this.movedOutLocalArenas);
       }
       this.checkPlaceWritable({ kind: "placeCall", placeCall: st.placeCall }, st.span);
       return;
@@ -1456,12 +1494,11 @@ class Checker {
         return;
       }
     }
-    // S2.3-1a：无品牌 arena 指针存入比当前函数长寿的位置（mut 形参 / 堆对象字段） → W0204（next/04 §4.7）
-    // 目标槽为门禁未放开类型（如 1b 品牌字段 `arena('a) T`，CoreType 记 unknown）时不叠 W0204
-    if (destTy?.kind !== "unknown" && containsArenaPtr(this.model, this.tyOf(st.value))) {
+    // P-35 R4：局部必死 BumpArena 产物存入比当前函数长寿的位置（mut 形参 / 堆对象字段） → E0322（W0204 已退役）
+    if (destTy?.kind !== "unknown") {
       const destIsHeap = st.deref === true || (b.ty !== null && peelNullable(b.ty).kind === "star");
       if (b.isParam || destIsHeap) {
-        emitArenaEscapeWarning(this.arenaEmit, st.span, "store");
+        emitLocalArenaEscapeIfUnmoved(this.arenaEmit, st.span, "store", this.r4LocalsOf(st.value), this.movedOutLocalArenas);
       }
     }
     // guard 槽与主柄的声明次序（next/05 §3.5 第 4 条）/ 存入更长寿的位置（§5.2）：值里的 guard 取自比目标槽声明得更晚的主柄，
@@ -1489,6 +1526,10 @@ class Checker {
       // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
       if (before === "moved" && b.state === "moved" && this.diagnostics.length > n0) return;
       b.state = "alive";
+      // P-35 R4：局部 var 绑定重赋值同步传播 R4 局部来源
+      const newDom = this.arenaDomainOfExpr(this.peelOwn(st.value).expr);
+      if (newDom !== null) b.arenaDomainSrc = newDom;
+      else delete b.arenaDomainSrc;
       this.absorbAssign(b, st);
       this.noteAssignGuard(b, st);
       return;
@@ -1728,13 +1769,9 @@ class Checker {
 
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false, isRaise = false): void {
     if (value === null) return;
-    // S2.3-1a：无品牌 arena 指针（或含它的复合值）经 return 逃逸 → W0204（@safe 消警，next/04 §4.7）
-    if (
-      !isRaise &&
-      (containsArenaPtr(this.model, this.tyOf(value)) ||
-        (this.curRet !== null && containsArenaPtr(this.model, this.curRet)))
-    ) {
-      emitArenaEscapeWarning(this.arenaEmit, span, "return");
+    // P-35 R4：局部必死 BumpArena 产物经 return 离开当前函数 → E0322（@safe 不可豁免；W0204 已退役）
+    if (!isRaise && this.curFn !== null) {
+      emitLocalArenaEscapeIfUnmoved(this.arenaEmit, span, "return", this.r4LocalsOf(value), this.movedOutLocalArenas);
     }
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
     // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
@@ -1921,9 +1958,23 @@ class Checker {
         this.originOf(e.inner, out);
         return;
       case "unwrap":
-      case "deref": // P-28：`*e` 的来源就是 `e` 的来源（PlaceRoot(*e) = PlaceRoot(e)，提案 §3.4）
         this.originOf(e.inner, out);
         return;
+      case "deref": {
+        // P-35 R3 / FC-4：`*s`（s: arena str / arena []T / arena(mut) []T）产出局部令牌 Origin={b}（逃出报 E0328 而非 E0207）
+        const it = this.tyOf(e.inner);
+        if (it !== null && it.kind === "name" && (it.name === ARENA_STR || it.name === ARENA_SLICE || it.name === ARENA_MUT_SLICE)) {
+          const rp = this.rootPath(e.inner);
+          const rb = rp !== null ? this.lookup(rp.name) : null;
+          const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
+          out.add(`${ARENA_TOK_PREFIX}${tag}`);
+          if (it.name === ARENA_MUT_SLICE) out.add(`${ARENA_MSLICE_PREFIX}${tag}`);
+          return;
+        }
+        // P-28：`*e` 的来源就是 `e` 的来源（PlaceRoot(*e) = PlaceRoot(e)，提案 §3.4）
+        this.originOf(e.inner, out);
+        return;
+      }
       case "coalesce":
         this.originOf(e.left, out);
         return;
@@ -1983,7 +2034,7 @@ class Checker {
         return;
       }
       case "call": {
-        // S2.3-1a：无品牌 arena 借用调用（`s.get()?` / `s.get_opt()` / `s.get_mut()?`）产出局部令牌 `Origin = {b}`（E0328）；
+        // S2.3-1a：arena 借用调用（`s.get()?` / `s.get_opt()` / `s.get_mut()?`）产出局部令牌 `Origin = {b}`（E0328）；
         // `arena(mut) []T.get_mut()?` 额外携带 `arena_mslice:` 标记（用于整段 mut 禁令 E0325 与单元素写入放行）
         const ab = this.arenaBorrowCall(e);
         if (
@@ -1998,6 +2049,17 @@ class Checker {
             out.add(`${ARENA_MSLICE_PREFIX}${tag}`);
           }
           return;
+        }
+        // P-35 Q14：`p.get()?.m(...)` / `p.get_mut()?.m(...)` 返回视图时携带局部令牌（逃出报 E0328）
+        if (e.callee.kind === "field" && this.isViewTy(this.tyOf(e))) {
+          const recvAb = this.arenaBorrowCall(e.callee.target);
+          if (recvAb !== null) {
+            const rp = this.rootPath(recvAb.recv);
+            const rb = rp !== null ? this.lookup(rp.name) : null;
+            const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
+            out.add(`${ARENA_TOK_PREFIX}${tag}`);
+            return;
+          }
         }
         const r = this.callApply(e).result;
         if (r.size > 0) {
@@ -3146,7 +3208,7 @@ class Checker {
     target:
       | { readonly kind: "assign"; readonly stmt: Extract<BcStmt, { kind: "assign" }> }
       | { readonly kind: "placeCall"; readonly placeCall: NonNullable<Extract<BcStmt, { kind: "assign" }>["placeCall"]> }
-      | { readonly kind: "mut_use"; readonly expr: BcExpr; readonly fallback: string },
+      | { readonly kind: "mut_use"; readonly expr: BcExpr; readonly fallback: string; readonly mutSelfRecv?: boolean },
   ): string | null {
     if (target.kind === "placeCall") {
       // FC-6：检查 `h.get_mut()?.s[0] = v` 经写 guard 之后的后置路径是否穿透复合值视图字段或只读 guard
@@ -3218,9 +3280,23 @@ class Checker {
     }
     // 整绑定重绑（`l = other`、`g = other`）只改局部槽本身，不经视图或只读 guard 写底层数据
     const isWholeAssign = target.kind === "assign" && steps.length === 0 && !indexed && !deref;
-    // S2.3-1a：`val g = p.get_mut()?` 与 `val m = s.get_mut()?` 写权限由 `arena(mut)` 借用承载（不按 val/var 区分），允许字段/元素写入；
-    // 直接写 `arena` 胖指针字段/下标（如 `p.kind = v`）已由 `decl_check` 报 E0324 / E0329，不叠报 E0106
-    const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || [...b.origin].some(isArenaMutSliceOrigin) || isArenaPtrType(b.ty));
+    // S2.3-1a/1d + 台账 D246 根治：路径只要穿过任意 `arena` 胖指针间接（如 `p.kind = v`、`h.m.kind = v`、`p.children[0].inferred = v`、`*p = v`），
+    // 其写权限由 `arena(mut)` 类型承载而非 `val`/`var` 绑定，且只读 `arena` 已由 `decl_check`（arena_typing.ts）唯一报 E0324，
+    // 本处不再误报 E0106 亦绝不叠报 E0324
+    let pathThroughArena = !isWholeAssign && isArenaPtrType(b.ty);
+    if (!isWholeAssign && !pathThroughArena && steps.length > 0) {
+      let probeTy: CoreType | null = b.ty;
+      for (let i = 0; i < steps.length; i++) {
+        if (probeTy === null) break;
+        if (isArenaPtrType(probeTy)) { pathThroughArena = true; break; }
+        const seg = steps[i]!;
+        probeTy = seg.kind === "field" ? this.fieldType(probeTy, seg.name) : elemType(probeTy);
+      }
+      if (!pathThroughArena && (deref || (target.kind === "mut_use" && target.mutSelfRecv === true)) && isArenaPtrType(probeTy)) {
+        pathThroughArena = true;
+      }
+    }
+    const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || [...b.origin].some(isArenaMutSliceOrigin) || pathThroughArena);
     if (!b.mutable && !arenaMutWritable) {
       return target.kind === "assign" ? `不能给只读绑定 ${base} 赋值` : target.fallback;
     }
@@ -3277,7 +3353,7 @@ class Checker {
     target:
       | { readonly kind: "assign"; readonly stmt: Extract<BcStmt, { kind: "assign" }> }
       | { readonly kind: "placeCall"; readonly placeCall: NonNullable<Extract<BcStmt, { kind: "assign" }>["placeCall"]> }
-      | { readonly kind: "mut_use"; readonly expr: BcExpr; readonly fallback: string },
+      | { readonly kind: "mut_use"; readonly expr: BcExpr; readonly fallback: string; readonly mutSelfRecv?: boolean },
     span: SourceSpan,
   ): boolean {
     const err = this.placeWriteError(target);
@@ -3718,7 +3794,7 @@ class Checker {
       }
       // D98（core/02 §2.5 第 6 条）：`heap T` 接收者与栈值同判——预约冲突与冻结（视图冻结、窄化冻结）都查，不因脱壳整段跳过。
       // D99（P-28 Q2 = A，core/02 §2.5 第 3 条矩阵）：`heap T` 的 `mut self` 同样要求可变绑定（`var` / `mut` / `own` 形参）
-      if (!this.checkPlaceWritable({ kind: "mut_use", expr, fallback: "mut self 方法需要 var 或 mut 绑定" }, expr.span)) {
+      if (!this.checkPlaceWritable({ kind: "mut_use", expr, fallback: "mut self 方法需要 var 或 mut 绑定", mutSelfRecv: true }, expr.span)) {
         // 保持与原流程一致：仍登记预订以免同一调用内后续实参漏检
       } else if (this.reserveConflict(expr, "mut", expr.span)) return; // C3.3：撞外层预约
       else this.checkFrozen(expr, expr.span, "mut self 借用"); // C3.3：冻结位置禁 mut 出借
@@ -3837,9 +3913,9 @@ class Checker {
         const dest = path === null ? null : this.lookup(path.name);
         if (dest !== null) {
           for (const a of call.args) {
-            // S2.3-1a：经外部/长寿 `mut` 容器形参存入无品牌 arena 指针（如 `out.push(p)`）→ W0204
-            if (dest.isParam && containsArenaPtr(this.model, this.tyOf(a.expr))) {
-              emitArenaEscapeWarning(this.arenaEmit, a.span, "store");
+            // P-35 R4：经外部/长寿 `mut` 容器形参存入局部必死 BumpArena 产物（如 `out.push(r)`）→ E0322（W0204 已退役）
+            if (dest.isParam) {
+              emitLocalArenaEscapeIfUnmoved(this.arenaEmit, a.span, "store", this.r4LocalsOf(a.expr), this.movedOutLocalArenas);
             }
             const owned = a.mode === "own" || a.expr.kind === "own";
             if (!owned) continue;
@@ -4128,18 +4204,18 @@ class Checker {
             this.checkExpr(e.exprs[0]!);
             this.evalSiblings(e.exprs.slice(1).map((x) => ({ expr: x })));
           } else {
-            // S2.3-1a：`new heap` / `new handle` 装箱无品牌 arena 指针或含其捕获的堆闭包 → W0204（next/04 §4.7）
+            // P-35 R4：`new heap` / `new handle` 装箱局部必死 BumpArena 产物或含其捕获的堆闭包 → E0322（W0204 已退役）
             if (e.src?.kind === "NewExpr" && (e.src.head.ctor === "heap" || e.src.head.ctor === "handle")) {
               for (const x of e.exprs) {
                 if (x.kind === "closure") {
                   for (const c of x.captures) {
-                    const ct = c.init !== null ? this.tyOf(c.init) : (this.lookup(c.name)?.ty ?? null);
-                    if (containsArenaPtr(this.model, ct)) {
-                      emitArenaEscapeWarning(this.arenaEmit, c.span, "closure");
-                    }
+                    const locals = c.init !== null
+                      ? this.r4LocalsOf(c.init)
+                      : (this.lookup(c.name)?.arenaDomainSrc?.r4Locals ?? []);
+                    emitLocalArenaEscapeIfUnmoved(this.arenaEmit, c.span, "closure", locals, this.movedOutLocalArenas);
                   }
-                } else if (containsArenaPtr(this.model, this.tyOf(x))) {
-                  emitArenaEscapeWarning(this.arenaEmit, e.span, "store");
+                } else {
+                  emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.span, "store", this.r4LocalsOf(x), this.movedOutLocalArenas);
                 }
               }
             }
@@ -4153,10 +4229,8 @@ class Checker {
         // S1.6 B1（core/02 §3.1 第 4 条 F6）：字面量字段是消费位置，UniqueMove 须写 own；字段位按其类型定去向
         this.evalSiblings(e.fields.map((f) => ({ expr: f })));
         if (e.kind === "struct") break;
-        // S2.3-1a：`new heap Holder { ptr: p }` 把无品牌 arena 指针存入堆对象 → W0204（next/04 §4.7）
-        if (e.fields.some((f) => containsArenaPtr(this.model, this.tyOf(f)))) {
-          emitArenaEscapeWarning(this.arenaEmit, e.span, "store");
-        }
+        // P-35 R4：`new heap Holder { ptr: p }` 把局部必死 BumpArena 产物存入堆对象 → E0322（W0204 已退役）
+        emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.span, "store", this.r4LocalsOf(e), this.movedOutLocalArenas);
         // C3.2：视图不得驻留堆上（core/03 §3.1）
         if (isView(this.model, { kind: "name", name: e.typeName, args: e.typeArgs ?? [] }, this.viewParams)) {
           this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);

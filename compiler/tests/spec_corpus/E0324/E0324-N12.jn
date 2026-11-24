@@ -1,0 +1,15 @@
+// case: E0324-N12
+// spec: next/04 §4.2（P-35 R3、FC-6）：@safe 内经只读 arena 指针字段做闭包 mut 捕获 `fn[mut x = p.kind]` 报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@safe("测试只读 arena 字段做闭包 mut 捕获")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  val f: fn() -> void = fn[mut x = p.kind]() -> void { x = 1 }
+  f()
+  return k
+}

@@ -1,0 +1,16 @@
+// case: E0322-N4
+// spec: next/04 §4.7（P-35 R4）：局部 BumpArena 分配的指针包入数组字面量并被逃逸闭包捕获，静态报 E0322
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad() -> heap fn() -> bool {
+  val a: BumpArena = BumpArena.new(64)
+  val n: arena Node = new arena(a) Node { kind: 1 }
+  val arr: [1]arena Node = [n]
+  return new heap fn[copy arr]() -> bool {
+    return arr[0] != null
+  }
+}
