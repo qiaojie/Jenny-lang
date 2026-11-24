@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：024d73f8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 16m34s（Agent 16m34s + 测试 0s）；消耗：agy 553.8k · claude 3.32M ($2.02)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：605ad606
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h6m（Agent 1h6m + 测试 0s）；消耗：agy 1.58M · claude 3.32M ($2.02)
 
 ## 状态迁移
 
@@ -15,6 +15,7 @@
 | 2026-11-24 18:32:10 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261124-s2-3-1b-brandless-cleanup 与独立 worktree，先做第 0 步 |
 | 2026-11-24 18:45:32 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4d3377b5 并推送 |
 | 2026-11-24 18:48:51 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-24 19:39:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 fc1b0917 |
 
 ## 主控实测
 
@@ -27,3 +28,8 @@
 - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 L117 先红用例路径：交接单要求实测 n08、n09，但对应探针目录里 n08/n09 并非独立 .jn 文件而是内联在 run_probes.mjs 中；已通过运行该脚本完成实测并记录现状。
 - 【流程摩擦·agy-code·第 0 步：写设计卡】环境工具：系统未安装 rg（ripgrep 报 command not found）；已改用 git grep 与 Node 脚本完成全仓精确扫描。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对要求用 Grep 工具检索代码，但 Grep 对超长的规范表格行（next/09 第 27 行、P-35 §6 等）只显示『Omitted long matching line』，看不到上下文；我改用允许的单条 node -e 命令只读截取那一行的片段来核对，没有写任何文件。
+- 【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 --catalog 冲突；第 0 步核对裁明本单未触发例外，按 SOP 执行 regress 与 --catalog，--full 留给验收线。
+- 【流程摩擦·agy-code·编码与自检】交接单 L67 列出的 next/08 含品牌措辞诊断码与原文有出入（E0301/E0322/E0329 原无品牌措辞，而 E0325/E0345/W0306 确有但未点名）；已按实查结果全部清理。
+- 【流程摩擦·agy-code·编码与自检】交接单 L117 提及的探针 n08/n09 不是独立 .jn 文件而是内联在 run_probes.mjs 中；已改跑 run_probes.mjs 验证前后翻转。
+- 【流程摩擦·agy-code·编码与自检】环境未安装 rg（ripgrep）命令；全仓检索已改用 git grep 与 Node 脚本完成。
+- 【流程摩擦·agy-code·编码与自检】git archive 导出副本不含 compiler/node_modules，直接跑 G4 会使 E19（tsc）与 E37（state_guard）因缺 typescript 失败；已将工作区 compiler/node_modules 只读软链入导出副本后重跑全量 regress 40/40 通过。

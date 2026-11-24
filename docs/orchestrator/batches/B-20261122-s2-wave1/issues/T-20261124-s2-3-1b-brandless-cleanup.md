@@ -27,3 +27,28 @@
 - 发现于：STEP0_REVIEW，2026-11-24 18:48:51 +09:00
 - 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】只读核对要求用 Grep 工具检索代码，但 Grep 对超长的规范表格行（next/09 第 27 行、P-35 §6 等）只显示『Omitted long matching line』，看不到上下文；我改用允许的单条 node -e 命令只读截取那一行的片段来核对，没有写任何文件。
 
+## P6：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 19:39:17 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 --catalog 冲突；第 0 步核对裁明本单未触发例外，按 SOP 执行 regress 与 --catalog，--full 留给验收线。
+
+## P7：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 19:39:17 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】交接单 L67 列出的 next/08 含品牌措辞诊断码与原文有出入（E0301/E0322/E0329 原无品牌措辞，而 E0325/E0345/W0306 确有但未点名）；已按实查结果全部清理。
+
+## P8：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 19:39:17 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】交接单 L117 提及的探针 n08/n09 不是独立 .jn 文件而是内联在 run_probes.mjs 中；已改跑 run_probes.mjs 验证前后翻转。
+
+## P9：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 19:39:17 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】环境未安装 rg（ripgrep）命令；全仓检索已改用 git grep 与 Node 脚本完成。
+
+## P10：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-24 19:39:17 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】git archive 导出副本不含 compiler/node_modules，直接跑 G4 会使 E19（tsc）与 E37（state_guard）因缺 typescript 失败；已将工作区 compiler/node_modules 只读软链入导出副本后重跑全量 regress 40/40 通过。
+
