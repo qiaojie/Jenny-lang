@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：bff71f09
-- 当前阶段：ACCEPTING（独立复核）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h8m（Agent 1h41m + 测试 27m28s）；消耗：agy 1.82M · claude 13.89M ($7.28)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：d0b4946c
+- 当前阶段：MERGE_GATE（合并预演）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h17m（Agent 1h44m + 测试 32m49s）；消耗：agy 1.82M · claude 19.51M ($9.26)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-11-24 20:31:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
 | 2026-11-24 20:40:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c96dc6eb |
 | 2026-11-24 20:46:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1b-brandless-cleanup |
+| 2026-11-24 20:54:59 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -33,7 +34,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 22 | 6 | 270 | 104（-1） | 35 | 9 |
 - impact_scan：可比 4474 个，预测外 0 处
-- fuzz：种子 20280017，健全性缺陷 0/2
+- fuzz：种子 20280018，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -55,3 +56,11 @@
 - 【流程摩擦·agy-code·编码与自检】交接单完成标准写“regress --full 全绿”与实施 SOP §5 G4 要求实施期跑 regress 加 --catalog 冲突；第 0 步核对裁明本单未触发例外，按 SOP 执行 regress 与 --catalog，--full 留给验收线（返工 2 按 Q2 拍板改动交叉校验工具 fuzz.ts 后已依 SOP 补跑 regress --full 40/40 + E16x 通过）。
 - 【流程摩擦·agy-code·编码与自检】编排器生成 Q1 健全性红线决策单时未附 fuzz --show 变异体详情，导致项目负责人与实施方需重新执行 fuzz --seed 20280017 --show 5 才能查明系 fuzz.ts 既有框架假阳性（D253）。
 - 主控 fuzz 种子 20280017 报出的 2 处类型缺陷已查明属 compiler/tools/fuzz.ts 未过滤同包多 .jn 目录种子的既有框架假阳性（origin/develop b51630c7 100% 复现，真实编译器均正确拒绝），已按 Q2 拍板登记 D253 并在本单修复验证。
+- 【流程摩擦·claude-acceptance·独立复核】交接单范围 / 原范围不含 fuzz.ts 种子过滤，但决策 Q2 拍板让本单顺手修，交接单“本单要做”表没有更新 / 验收线以决策单 Q2 为依据复核，并把 D253 一并收尾。
+- 【流程摩擦·claude-acceptance·独立复核】提示词的提案收尾格式 / 要求追加“已验收（报告 …）”，但 P-35 只落地了第 1 步前半 / 写成“已验收（第 1 步前半，报告 …）”，避免误读为整份提案已验收。
+- 【流程摩擦·claude-acceptance·独立复核】提示词的台账收尾规则 / 要求给交接单点名的条目追加“已验收”，但点名的 T13 仍在用、要转交 1d 退役 / 未给 T13 追加，并在报告 §6 说明原因。
+- 【流程摩擦·claude-acceptance·独立复核】命令形态限制 / 撤回 fuzz 过滤要对比两次 3000 轮 fuzz，不能用 shell 组合命令 / 写成 node 脚本，在 os.tmpdir() 复制副本后后台运行，跑完删除副本。
+- 上一轮登记的基线既有缺陷 D250（显式类型实参实例化时 typeid 漏报 E0340）、D251（jrt 字符 \u{…} 转义取值错误）、D252（蓝图测试段和实现段 typeid 不一致）仍开放，本轮重跑探针结果不变。
+- D253 的过滤让 fuzz 种子池从 1866 降到 1822，21 个同包多 .jn 目录退出差分模糊覆盖；让 checkerVerdict 支持内存多模块包装载的长期方案未排期。
+- 本单范围由决策 Q2 扩大到交叉校验工具 compiler/tools/fuzz.ts，交接单“本单要做”表没有同步更新。
+- P-35 状态行写的是“已验收（第 1 步前半）”，1d 和 S2.3-2 还没落地；T13 仍是在用的临时措施，本单没有给它追加“已验收”。
