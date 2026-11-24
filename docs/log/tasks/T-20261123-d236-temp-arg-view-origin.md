@@ -1,7 +1,7 @@
 # T-20261123-d236-temp-arg-view-origin：修复 D236——临时值作实参、被调方经签名契约返回视图时来源丢失
 
 - **Agent：** agy-code
-- **状态：** ⏸ 待用户裁定（第 0 步完成；同根因设计卡与全仓 `impact_scan` 已就绪，正交扫描检出不同根因健全性漏洞 `D247`，按交接单报 `NEED_HUMAN` 定排期）
+- **状态：** 🚧 进行中（第 0 步完成；用户决策 Q1 拍板选 A——按本设计卡推进 `D236`，`D247` 另开独立修复单排期，待第 0 步独立核对）
 - **来源：** [交接单 `T-20261123-d236-temp-arg-view-origin`](../../handoff/T-20261123-d236-temp-arg-view-origin.md)、[复测探针与结果](../../tests/2026-11-23_d236_scope_probes/README.md)、[编译器台账 `D236` / `D247`](../../ledger/compiler.md)
 - **分支和起点：** `orch/T-20261123-d236-temp-arg-view-origin`，`9b95216e`（对照基准 `origin/develop` `ab00da31`）
 
@@ -214,7 +214,7 @@
 - 不改 core/03、next/01 或任何现行规范文字与四大生成物。
 - 不改 `FlowImpl` 与 `FlowSummaryFile` 的公共数据结构与序列化格式。
 - 不碰 Arena 与 `jrt`；不做 `D127`、`D232`、`D241`。
-- **不顺手修复不同根因的 `D247`**（`TraitDecl` 默认方法体内部 `self.src.ty = Self` 导致 `builtinSig` 失效与 K1-I0 漏检），待用户裁定排期。
+- **不顺手修复不同根因的 `D247`**（`TraitDecl` 默认方法体内部 `self.src.ty = Self` 导致 `builtinSig` 失效与 K1-I0 漏检）——用户已于 2026-11-24 在 Q1（`7f0f1bde`）拍板选 A：本单按当前设计卡推进 `D236`，`D247` 保持台账登记并另开独立修复单排期。
 
 #### 5.3 修法性质与规模评估（SOP §4.1）
 
@@ -234,7 +234,7 @@
 | **FC-D236-5** | 调用返回值 4 类去向消费点（`checkBind` 新绑定、`checkAssign`/`absorbAssign` 赋值、`checkRetView` 返回、`originOf` 嵌套表达式/复合构造/分支臂尾） | 4 类消费点全部读取同一 `callApply` 产出的 `result` 与 `viaContract`：`Temp_stmt` 混入绑定/赋值/返回均报 `E0207`，源修改均报 `E0202`，寿命越界均报 `E0203`，经契约路径产出的令牌继续附“此处使用签名契约”。 |
 | **FC-D236-6** | 实参形态消费点（字面量 / 枚举 / 调用 / 括号 / `if` / `match` / `??` / 管道 `|>` / `own` 临时 / 字符串字面量 / 非视图临时） | `mapTok("in")` 按 core/03 §3.7 对非 `dyn` 形参且 `¬isViewTy(aTy)` 的实参返回 `[]`，但对栈 `dyn` 形参（即使 `ToDyn` 挂在 `if`/`match`/`??` 分支叶子上）必须完整递归 `originOf`；`mapTok("place")` 统一经 `placeRoots` 对所有非位置右值临时产出 `temp`。 |
 | **FC-D236-7** | 跨模块与外部声明消费点（跨模块 `FlowImpl`、纯 `.jni`、前向引用、函数值、闭包、未覆盖 trait 默认方法调用） | 跨模块有 `.jn` 的 `via_dyn`/`via_gen` 推导出的 `FlowImpl` 在依赖侧即经 `flowContractEdges` 完整保留 `in`/`place` 边；无 `FlowImpl` 的纯 `.jni`/前向引用/函数值/闭包/默认方法调用回退同一 `flowContractEdges`，不遗漏 `sig.typeParams` 或 `Place` 边。 |
-| **FC-D236-8** | 范围隔离防线（不同根因 `D247`） | `TraitDecl` 默认方法体内部 `self.src.ty = Self` 导致的 `builtinSig` 失效（`D247`）不在本单静默打补丁，已独立登记台账并经 `NEED_HUMAN` 交用户拍板排期。 |
+| **FC-D236-8** | 范围隔离防线（不同根因 `D247`） | `TraitDecl` 默认方法体内部 `self.src.ty = Self` 导致的 `builtinSig` 失效（`D247`）不在本单静默打补丁，已独立登记台账并经用户 Q1（`7f0f1bde`）拍板选 A 另开独立修复单排期。 |
 
 ---
 
