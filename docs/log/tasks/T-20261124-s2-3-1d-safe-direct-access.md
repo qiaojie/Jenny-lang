@@ -86,7 +86,7 @@
 | `docs/design/specs/core/02_ownership_and_borrowing.md` | • **§2.3**：补接收者同名解析（Q13：胖指针内建闭集优先于 `T` 同名方法）与 `E0216` 显式解引用边界<br>• **§2.3.1 第 4 条与 §4.1**：受控借用入口补入 `val r = p.get()?`、`val g = p.get_mut()?` 以及 Q14 的 `foo(p.get()?)`、`p.get()?.m(...)` |
 | `docs/design/specs/core/04_errors_and_effects.md` | • **§7.5**（非 §7.4）：同步 `FaultCode` 枚举清点增 `ArenaStaleAccess`（并与 `marker.jni` 16 项完全对齐） |
 | `docs/design/specs/core/05_storage_classes.md` | • **L144 卡片第 8 行**（**Q3 取消 L0 局部静态免检，本单同批改写，不静默留存**）：删除“L0 同作用域推导免检直接访问”，改为“默认轨须显式 `get()`，直访须 `@safe` 放行并保留 L0 运行期校验；后端按 `next/04 §9.2` 两类前提做纯优化消除”；同步第 6/7 行 `active_reads` 与 `ArenaError.Borrowed` |
-| `docs/design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md`（P-07） | • **§3.3、§3.4**：加注“由 `P-35`（2026-11-24 拍板，`S2.3-1d` 落地）局部修订”并给出指向 |
+| `docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`（P-07） | • **§3.3、§3.4**：加注“由 `P-35`（2026-11-24 拍板，`S2.3-1d` 落地）局部修订”并给出指向 |
 | `docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md`（P-35）与 `docs/design/specs/proposal/README.md` | • 实施完成时将 P-35 卷首状态行与 `proposal/README.md` 总表改为“第 1 步已落地，待独立验收”<br>• **按用户 Q1 裁定 A**：在 P-35 §5 N18 与附录 B Q13 加注记更正（实参个数不符报 `E0346`、类型不符报 `E0345`，两者均附 `(*p).m(...)` 提示）<br>• 落实交接事项：附录 F E-m1 复制位置冲突原则、E-m2 修正 §5 P10 笔误、R3 借用位置清单补 `foo(p.get()?)` / `p.get()?.m(...)` |
 
 ### 2.3 编译器核心模块（含明确的改/不改结论）
@@ -417,6 +417,36 @@
 - `BumpArena` 运行期块分配、活跃借用侧表、`ArenaError.Borrowed` / `ARENA_STALE_ACCESS` 运行期抛出及 `ArenaError.error_code()` 运行期实现均按计划留交 `S2.3-2`。
 - `D241`（`h09_spin_not_hijacked.jn` 报 `TyCoverageError`）属既有独立缺陷（关联 `D166`），不动。
 - `--full` / `--with-cli` 与独立变异留待独立验收线执行。
+
+---
+
+## 10. 返工轮记录（R1 / R2，2026-11-25）
+
+### 10.1 做了什么（含根本解决标注）
+
+1. **R1（根本解决）**：修正 `compiler/src/verify/arena/arena_provenance.ts` `collectMovedOutLocalArenas`——`walkExpr` 增加 `inReturnValue` 上下文（并在 `return` / `raise` / `?? return` 处传入 `true`，由 `walkTailStmts` 穿透 `branch` 臂尾与嵌套 `block`，并透传给元组、单元素括号、结构体/数组字面量与 `unwrap`，而对 `field`/`index`/`call`/`deref`/运算 `seq` 阻断以免 `return a.used_bytes()` 等误判）；`closure` 仅扫描 `captures` 避免内层同名变量遮蔽误豁免。由此按真实移动语义把 `return <局部绑定>`（含分支内、嵌套块内、`if`/`match` 臂尾与 `own` 包裹形式）纳入 `holds` 传递闭包，使 P-35 R4 第 3 条点名的 `val d = Document { arena: own a, root: r }; return d` 豁免 `E0322`，同时 `val a2 = own a; return p`（H05）仍报 `E0322`。
+   - 先红后绿新增语料：`compiler/tests/spec_corpus/E0322/E0322-P4.jn`（R4 原文未标注写法、`var d`、分支内 `return d`、嵌套 `if` 块、`if` 表达式尾、`match` 臂块尾）、`E0322/E0322-P5/`（跨包目录语料 `pa.Doc`，同 H13）、`E0322/E0322-N6.jn`（H05 不回退锁定）。实施前 `E0322-P4`（8 条 `E0322`）与 `E0322-P5`（1 条 `E0322`）全部跑红，修复后全部零诊断转绿。
+2. **R2（漏测补齐）**：在 `compiler/tests/diagnostics/run_tests.ts` 新增第 21 项单测，断言消息文字锁定 Q1 裁定 A 的 `(*p).m(...)` 提示：覆盖 `E0346`（个数不符）与 `E0345`（类型不符，分别覆盖 `val b: bool = p.eq(k)` 的 `leafCompat` 路径与独立语句 `p.eq(k)` 的 `checkArgs` 路径）在目标类型有同名方法时消息含 `当前解析为 \`arena\` 内建方法` 与 `(*p).m(...)`，目标类型无同名方法时均不含。在 `os.tmpdir()` 导出副本上将 `arenaShadowHintOfCall` 撤回为恒返回空串，实测 `diagnostics/run_tests.ts` 退出码 1（第 21 项精准变红）。
+3. **首轮验收小提醒一并落实**：
+   - `docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md` §5 N18 与附录 B Q13 恢复原拍板原句，仅保留追加的 Q1 裁定 A 注记更正。
+   - 本日志 §2.2 的 P-07 文件名修正为 `docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`。
+4. **台账与提案状态**：`docs/ledger/compiler.md` 中 `D246`、`T13` 与 `P-35` / `proposal/README.md` 首轮均已标为“自检通过，待独立验收”，返工轮无需改动既有历史状态。
+
+### 10.2 返工提交
+
+- `406eb954`：`[agy-code] S2.3-1d 返工（R1/R2）：修正 return 局部绑定隐式移出传递闭包与补齐 Q13 提示文案单测`
+- 紧随其后的返工文档闭环提交（更新本日志 §10 与交接单 `## 完成情况汇总（返工）`）。
+
+### 10.3 返工验证结果（`406eb954` 提交态实测）
+
+- **`node compiler/tools/regress.ts`**：**40 / 40 项通过**：
+  - E11 诊断格式：**21 项全部通过**（含 R2 Q13 提示文案正反断言）；
+  - E16 `spec_corpus --strict`：**共 1987 条：`run 1958 / 1958` 通过**、`gap 25`、`known 4`；
+  - E19 `tsc` 0 错误；E23 / E24 健全性缺陷 `0 / 0`；E34 2071 单元 0 新发现；E36 6572 单元 0 冲突；E37 14/14 一致；E38 3/3 在阈值内。
+- **`node compiler/tools/regress.ts --catalog`**：出处 309 个 ID，清单 309 个 ID，一致。
+- **独立验收 49 格五维留出探针**（`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs`）：**符合 49，不符 0**（H01、H02、H13、H16 均转零诊断，H05 保持 `E0322`）。
+- **R2 撤回变异实测**（`os.tmpdir()` 临时副本撤回 `arenaShadowHintOfCall`）：`diagnostics/run_tests.ts` 退出码 `1`，第 21 项失败变红。
+- **`node tools/preflight.ts --task T-20261124-s2-3-1d-safe-direct-access --base origin/develop`**：返工文档闭环提交后再次全量运行验证 8/8 通过。
 
 ---
 

@@ -194,3 +194,21 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
   2. **R2（漏测）：** 用户 Q1 裁定 A 要求的 `(*p).m(...)` 提示没有测试锁住——撤回 `arenaShadowHintOfCall` 后 `spec_corpus` 仍 1955/1955 全绿。补能断言消息文字的单测：`E0346`、`E0345` 在目标类型有同名方法时含提示、无同名方法时不含。
 - **小提醒（不阻塞）：** P-35 §5 N18 与附录 B Q13 除追加注记外还改了原句，建议恢复原句只留注记；任务日志 §2.2 的 P-07 文件名写错（实际改的是 `compile_time_spin_and_syntax_tail_proposal.md`，改动本身正确）。
 - **台账 / 提案：** 本轮退回，`D246`、`T13` 与 P-35 状态均不追加“已验收”。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行者 / 分支**：`agy-code` / `orch/T-20261124-s2-3-1d-safe-direct-access`
+- **返工提交**：`406eb954`（R1/R2 根治与单测语料、P-35 原句恢复）及紧随的返工文档闭环提交
+- **返工完成项**：
+  1. **R1（根本解决）**：修正 `compiler/src/verify/arena/arena_provenance.ts` `collectMovedOutLocalArenas`，按真实移动语义把 `return` / `raise` / `?? return` 返回值位置（含分支臂尾、嵌套块内 `return`、复合字面量与 `own` 包裹形式）的局部绑定计为移出当前函数并参与 `holds` 传递闭包，使 `val d = Document { arena: own a, root: r }; return d` 不再误报 `E0322`；闭包仅扫 `captures` 防同名遮蔽误豁免。新增正例语料 `E0322-P4.jn`（R4 原文未标注、`var d`、分支/嵌套块/`if` 与 `match` 臂尾）、跨包目录语料 `E0322-P5/`（同 H13）及不回退反例 `E0322-N6.jn`（H05）。
+  2. **R2（漏测补齐）**：在 `compiler/tests/diagnostics/run_tests.ts` 新增第 21 项单测，断言消息文字锁定 `E0346`（个数不符）与 `E0345`（类型不符，覆盖 `leafCompat` 与 `checkArgs` 两路径）在目标类型有同名方法时含 `当前解析为 \`arena\` 内建方法` 与 `(*p).m(...)` 提示、无同名方法时不含；在临时副本撤回 `arenaShadowHintOfCall` 后实测退出码 1 变红。
+  3. **验收小提醒落实**：P-35 §5 N18 与附录 B Q13 恢复原拍板原句仅留注记；任务日志 §2.2 修正 P-07 文件名。
+- **提交态实测（`406eb954`）**：
+  - `node compiler/tools/regress.ts`：**40 / 40 通过**（E11 诊断格式 **21/21**；E16 `spec_corpus --strict` 1987 条 **`run 1958/1958`**；E19 `tsc` 0 错；E23/E24 健全性缺陷 0/0；E37 14/14；E38 3/3）
+  - `node compiler/tools/regress.ts --catalog`：**309 / 309 一致**
+  - 独立验收 49 格五维留出探针：**49 / 49 全部符合（0 不符）**
+  - 临时副本撤回 `arenaShadowHintOfCall` 变异：`diagnostics/run_tests.ts` 退出码 1（第 21 项精准变红）
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md`](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) §10 与 `## 流程摩擦`。
