@@ -1,0 +1,16 @@
+// case: E0322-P5
+// spec: next/04 §4.7、P-35 R4（S2.3-1d 返工 R1，跨包目录语料同 H13）：跨包 `pa.Doc` 先打包到局部绑定 `d` 再裸 `return d`，零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+
+module case
+import pa
+
+pub fn build_doc() -> pa.Doc {
+  val a: BumpArena = BumpArena.new(64)
+  val r: arena pa.Node = new arena(a) pa.Node { v: 1 }
+  val d: pa.Doc = pa.Doc { arena: own a, root: r }
+  return d
+}

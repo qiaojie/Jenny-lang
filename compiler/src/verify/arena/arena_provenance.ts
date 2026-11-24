@@ -60,9 +60,12 @@ function dedupLocals(list: readonly R4LocalArena[]): readonly R4LocalArena[] {
 }
 
 /**
- * R4 整函数移出豁免扫描：收集函数体内存在任意 `own` 移出当前函数的 `BumpArena` 绑定名。
+ * R4 整函数移出豁免扫描：收集函数体内存在任意移出当前函数的 `BumpArena` 绑定名。
  * - `drop a` 在 IR 中是 `{ kind: "own", drop: true }`，销毁而非移出，不计入移出豁免；
- * - 若移入另一个局部绑定（如 `val d = Doc { arena: own a, root: p }`），仅当该局部绑定最终也移出函数时才豁免，
+ * - 显式 `own x`、`own` 实参/捕获、写入形参/堆位置，以及 `return` / `raise` / `?? return` 返回值位置上的
+ *   局部绑定（含分支臂尾、嵌套块内的 `return`、元组/结构体/数组字面量与 `own` 包裹形式）均计为移出当前函数；
+ * - 若移入另一个局部绑定（如 `val d = Document { arena: own a, root: p }`），经 `holds` 传递闭包，
+ *   仅当该局部绑定最终也移出函数（如 `return d`、`return own d`、`out.push(own d)`）时才豁免，
  *   避免 `val a2 = own a` 仍在函数出口析构时漏报 `E0322`。
  */
 export function collectMovedOutLocalArenas(fn: BcFn): ReadonlySet<string> {
@@ -83,78 +86,95 @@ export function collectMovedOutLocalArenas(fn: BcFn): ReadonlySet<string> {
     }
   };
 
-  const walkExpr = (e: BcExpr | null | undefined, localDest: string | null): void => {
+  const walkTailStmts = (stmts: readonly BcStmt[], localDest: string | null, inReturnValue: boolean): void => {
+    for (let i = 0; i < stmts.length; i++) {
+      const st = stmts[i]!;
+      const isLast = i === stmts.length - 1;
+      if (isLast && st.kind === "expr") {
+        walkExpr(st.expr, localDest, inReturnValue);
+      } else if (isLast && st.kind === "block") {
+        walkTailStmts(st.stmts, localDest, inReturnValue);
+      } else {
+        walkStmt(st);
+      }
+    }
+  };
+
+  const walkExpr = (e: BcExpr | null | undefined, localDest: string | null, inReturnValue: boolean): void => {
     if (e === null || e === undefined) return;
     switch (e.kind) {
+      case "ident":
+        if (inReturnValue) recordMove(e.name, null);
+        return;
       case "own": {
         if (e.drop === true) return;
         let cur: BcExpr = e.inner;
         while (cur.kind === "own" && cur.drop !== true) cur = cur.inner;
         if (cur.kind === "ident") recordMove(cur.name, localDest);
-        walkExpr(e.inner, localDest);
+        walkExpr(e.inner, localDest, inReturnValue);
         return;
       }
       case "unwrap":
+        walkExpr(e.inner, localDest, inReturnValue);
+        return;
       case "deref":
       case "unscopedOwn":
-        walkExpr(e.inner, localDest);
+        walkExpr(e.inner, localDest, false);
         return;
       case "coalesce":
-        walkExpr(e.left, localDest);
-        if (e.value !== null) walkExpr(e.value, e.form === "return" ? null : localDest);
+        walkExpr(e.left, localDest, inReturnValue);
+        if (e.value !== null) {
+          const retJump = e.form === "return";
+          walkExpr(e.value, retJump ? null : localDest, retJump ? true : inReturnValue);
+        }
         return;
       case "field":
-        walkExpr(e.target, localDest);
+        walkExpr(e.target, localDest, false);
         return;
       case "index":
-        walkExpr(e.target, localDest);
-        walkExpr(e.index, null);
+        walkExpr(e.target, localDest, false);
+        walkExpr(e.index, null, false);
         return;
       case "call":
-        walkExpr(e.callee, null);
+        walkExpr(e.callee, null, false);
         for (const a of e.args) {
           if (a.mode === "own" && a.expr.kind === "ident") recordMove(a.expr.name, null);
-          walkExpr(a.expr, null);
+          walkExpr(a.expr, null, false);
         }
         return;
       case "struct":
       case "alloc":
-        for (const f of e.fields) walkExpr(f, localDest);
+        for (const f of e.fields) walkExpr(f, localDest, inReturnValue);
         return;
       case "arrlit":
-        for (const it of e.items) walkExpr(it, localDest);
-        walkExpr(e.fill, localDest);
-        walkExpr(e.len, null);
+        for (const it of e.items) walkExpr(it, localDest, inReturnValue);
+        walkExpr(e.fill, localDest, inReturnValue);
+        walkExpr(e.len, null, false);
         return;
-      case "seq":
-        for (const x of e.exprs) walkExpr(x, localDest);
+      case "seq": {
+        const forwardsValue = e.src?.kind === "TupleExpr" || (e.exprs.length === 1 && e.op === undefined);
+        for (const x of e.exprs) walkExpr(x, localDest, forwardsValue ? inReturnValue : false);
         return;
+      }
       case "branch":
-        walkExpr(e.cond, null);
-        for (const arm of e.arms) {
-          for (let i = 0; i < arm.length; i++) {
-            const st = arm[i]!;
-            const isTail = i === arm.length - 1 && st.kind === "expr";
-            if (isTail) walkExpr(st.expr, localDest);
-            else walkStmt(st);
-          }
-        }
+        walkExpr(e.cond, null, false);
+        for (const arm of e.arms) walkTailStmts(arm, localDest, inReturnValue);
         return;
       case "loop":
-        walkExpr(e.cond, null);
-        walkExpr(e.iter, null);
+        walkExpr(e.cond, null, false);
+        walkExpr(e.iter, null, false);
         for (const st of e.body) walkStmt(st);
         return;
       case "closure":
+        // 闭包只能通过显式捕获列表访问外层局部绑定，不再深入闭包体以免同名遮蔽误判外层移出
         for (const c of e.captures) {
           if (c.mode === "own" && c.init === null) recordMove(c.name, localDest);
-          walkExpr(c.init, localDest);
+          walkExpr(c.init, localDest, false);
         }
-        for (const st of e.body) walkStmt(st);
         return;
       case "stackalloc":
-        walkExpr(e.len, null);
-        walkExpr(e.fill, localDest);
+        walkExpr(e.len, null, false);
+        walkExpr(e.fill, localDest, false);
         return;
       default:
         return;
@@ -165,24 +185,24 @@ export function collectMovedOutLocalArenas(fn: BcFn): ReadonlySet<string> {
     switch (st.kind) {
       case "bind":
         if (st.consuming && st.init.kind === "ident") recordMove(st.init.name, st.name);
-        walkExpr(st.init, st.name);
+        walkExpr(st.init, st.name, false);
         return;
       case "assign": {
-        if (st.placeCall !== undefined) walkExpr(st.placeCall.recv, null);
-        for (const ix of st.indexes) walkExpr(ix, null);
+        if (st.placeCall !== undefined) walkExpr(st.placeCall.recv, null, false);
+        for (const ix of st.indexes) walkExpr(ix, null, false);
         const dest =
           st.placeCall !== undefined || st.deref === true || paramNames.has(st.base)
             ? null
             : st.base;
-        walkExpr(st.value, dest);
+        walkExpr(st.value, dest, false);
         return;
       }
       case "return":
       case "raise":
-        walkExpr(st.value, null);
+        walkExpr(st.value, null, true);
         return;
       case "expr":
-        walkExpr(st.expr, null);
+        walkExpr(st.expr, null, false);
         return;
       case "block":
         for (const sub of st.stmts) walkStmt(sub);

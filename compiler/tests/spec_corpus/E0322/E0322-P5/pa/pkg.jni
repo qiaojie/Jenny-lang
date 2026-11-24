@@ -1,0 +1,12 @@
+```jenny_decl
+module pa
+
+pub struct Node {
+  pub v: i64
+}
+
+pub struct Doc {
+  pub arena: BumpArena,
+  pub root: arena Node
+}
+```

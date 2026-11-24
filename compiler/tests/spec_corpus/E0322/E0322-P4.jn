@@ -1,0 +1,62 @@
+// case: E0322-P4
+// spec: next/04 §4.7、P-35 R4 第 3 条（S2.3-1d 返工 R1）：局部打包后裸 `return d`（R4 原文未标注写法、`var d`、分支内 `return d`、表达式分支尾与嵌套块 `return d`）均将 `own a` 传递移出，零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+
+struct Node { kind: i64 }
+struct Document { arena: BumpArena, root: arena Node }
+
+fn pack_val_unannotated() -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r = new arena(a) Node { kind: 1 }
+  val d = Document { arena: own a, root: r }
+  return d
+}
+
+fn pack_var() -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena Node = new arena(a) Node { kind: 2 }
+  var d: Document = Document { arena: own a, root: r }
+  return d
+}
+
+fn pack_branch_return(c: bool) -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena Node = new arena(a) Node { kind: 3 }
+  val d: Document = Document { arena: own a, root: r }
+  if c {
+    return d
+  }
+  return d
+}
+
+fn pack_nested_block(c: bool) -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena Node = new arena(a) Node { kind: 4 }
+  val d: Document = Document { arena: own a, root: r }
+  if true {
+    if c {
+      return d
+    }
+  }
+  return d
+}
+
+fn pack_if_expr_tail(c: bool) -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena Node = new arena(a) Node { kind: 5 }
+  val d: Document = Document { arena: own a, root: r }
+  return if c { d } else { d }
+}
+
+fn pack_match_arm_tail(c: bool) -> Document {
+  var a: BumpArena = BumpArena.new(64)
+  val r: arena Node = new arena(a) Node { kind: 6 }
+  val d: Document = Document { arena: own a, root: r }
+  return match c {
+    true -> { d }
+    false -> d
+  }
+}

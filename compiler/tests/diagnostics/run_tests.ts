@@ -314,4 +314,70 @@ test("D212：配对 .jni 解析期错误整体透传，双文件同检去重只�
   }
 });
 
+// S2.3-1d 返工 R2（用户 Q1 裁定 A）：Q13 arena 内建同名遮蔽提示文案锁定（E0346 与 E0345 正反对照）
+test("S2.3-1d Q1 裁定 A：arena 内建同名遮蔽的 E0346（个数不符）与 E0345（类型不符）在目标类型有同名方法时消息含 (*p).m(...) 提示，无同名方法时不含", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-q13-hint-"));
+  try {
+    const cases: readonly { name: string; src: string; code: string; wantHint: string | null }[] = [
+      {
+        name: "e0346_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn get(self, k: i64) -> i64 { return self.kind + k } }\n@safe(\"test\")\nfn bad(p: arena Node) -> i64 {\n  val k: i64 = p.kind\n  p.get(1)\n  return k\n}\n",
+        code: "E0346",
+        wantHint: "(*p).get(...)",
+      },
+      {
+        name: "e0346_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> i64 {\n  val k: i64 = p.kind\n  p.get(1)\n  return k\n}\n",
+        code: "E0346",
+        wantHint: null,
+      },
+      {
+        name: "e0345_bind_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn eq(self, x: i64) -> bool { return self.kind == x } }\n@safe(\"test\")\nfn bad(p: arena Node) -> bool {\n  val k: i64 = p.kind\n  val b: bool = p.eq(k)\n  return b\n}\n",
+        code: "E0345",
+        wantHint: "(*p).eq(...)",
+      },
+      {
+        name: "e0345_stmt_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn eq(self, x: i64) -> bool { return self.kind == x } }\n@safe(\"test\")\nfn bad(p: arena Node) -> i64 {\n  val k: i64 = p.kind\n  p.eq(k)\n  return k\n}\n",
+        code: "E0345",
+        wantHint: "(*p).eq(...)",
+      },
+      {
+        name: "e0345_bind_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> bool {\n  val k: i64 = p.kind\n  val b: bool = p.eq(k)\n  return b\n}\n",
+        code: "E0345",
+        wantHint: null,
+      },
+      {
+        name: "e0345_stmt_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> i64 {\n  val k: i64 = p.kind\n  p.eq(k)\n  return k\n}\n",
+        code: "E0345",
+        wantHint: null,
+      },
+    ];
+    for (const c of cases) {
+      const file = join(dir, `${c.name}.jn`);
+      writeFileSync(file, c.src);
+      const { current, paired } = frontendRun(file, true, false);
+      const diags = [...current.segs.flatMap((sg) => sg.diagnostics), ...paired.map((p) => p.diag)].filter((d) => d.code?.startsWith(c.code));
+      assert.equal(diags.length, 1, `${c.name}：应恰报 1 条 ${c.code}，实际 ${diags.map((d) => `${d.code}:${d.message}`).join(" | ")}`);
+      const msg = diags[0]!.message;
+      if (c.wantHint !== null) {
+        assert.ok(
+          msg.includes("当前解析为 `arena` 内建方法") && msg.includes(c.wantHint),
+          `${c.name}：消息应含「当前解析为 \`arena\` 内建方法」与「${c.wantHint}」，实际：${msg}`,
+        );
+      } else {
+        assert.ok(
+          !msg.includes("当前解析为") && !msg.includes("(*p)."),
+          `${c.name}：目标类型无同名方法时消息不应含 (*p).m(...) 提示，实际：${msg}`,
+        );
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} 项全部通过`);
