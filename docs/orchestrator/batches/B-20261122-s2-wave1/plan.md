@@ -14,7 +14,7 @@
 | T-20261122-s2-3-0-arena-spec | S2.3-0 Arena 规范前置：P-07 §3.3/§3.4 与 P-21 乙并入规范卷（不放开门禁） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-s2-3-0-arena-spec | [交接单](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [流水](runs/T-20261122-s2-3-0-arena-spec.md) |
 | T-20261123-s2-3-1a-arena-gate-typing | S2.3-1a 放开无品牌 Arena 门禁，补全定型、ArenaStorable（P-33 §9）与语句级 @safe | T-20261122-s2-3-0-arena-spec | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-s2-3-1a-arena-gate-typing | [交接单](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [流水](runs/T-20261123-s2-3-1a-arena-gate-typing.md) |
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
-| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
+| T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 <!-- ORCH:END:tasks -->
@@ -83,7 +83,7 @@
 | P55 | T-20261123-d236-temp-arg-view-origin | 完成 D236 第 0 步根因定位、设计卡、全仓 impact_scan（4430 文件零变化）与正交扫描；发现不同根因：第 0 步已定位 D236 的唯一根因 | 中 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P56 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】按提示词“批量跑探针用 Bash(node *)、不要写文件”：我想用 node --i | 中 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 | P57 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】第 0 步核对要求评审 impact-predict 是否合理，但实施方的原型修复代码只 | 中 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
-| P58 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·agy-code·编码与自检】fuzz.ts 的 withMain 会删去目录种子的 u.src 路径，但 fuzz.ts:869-871 仅跳过含 | 低 | 待处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
+| P58 | T-20261123-d236-temp-arg-view-origin | 【流程摩擦·agy-code·编码与自检】fuzz.ts 的 withMain 会删去目录种子的 u.src 路径，但 fuzz.ts:869-871 仅跳过含 | 低 | 已处理 | [issues/T-20261123-d236-temp-arg-view-origin.md](issues/T-20261123-d236-temp-arg-view-origin.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -376,6 +376,12 @@
 - **做了什么**：已经完成了 D236 的根本修复并通过了全部门禁检查。核心改动是把编译器里原本分散在两处、且漏掉 trait Self 代换与 In/Place 共存的签名契约规则收口到同一个实现里，修补了临时值经 dyn 方法、泛型约束、函数值、闭包或跨模块调用返回视图时来源丢失导致的悬垂漏洞，同时也把第 0 步核对补充的 6 项细节（含 unknown 兜底防线、Self 独立哨兵与 mut 自环去重）一并落地。全量回归 40/40、新增 58 条语料、3000 轮新种子模糊测试（0 缺陷）、4430 个文件全仓影响面对比（0 意外变化）和 13 刀撤回变异全部实测过关，现转交独立验收线核验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 41m39s · 测试耗时 0s · Token 548.5k（in 415.5k / out 133.0k / think 53.3k / cache 17.73M） · 3 轮
 - **相关产出**：提交 `a5f30d67` · [docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [docs/handoff/T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-24 12:41:01 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261123-d236-temp-arg-view-origin。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m58s
+- **相关产出**：提交 `f57cb315`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -460,8 +466,8 @@
 
 #### T-20261123-d236-temp-arg-view-origin · 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h11m（Agent 1h11m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h15m（Agent 1h11m + 测试 4m58s）
 - **累计 Token 与费用**：agy 1.54M · claude 2.82M ($2.12)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261123-d236-temp-arg-view-origin.md) · [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [详细流水](runs/T-20261123-d236-temp-arg-view-origin.md)
 - **需你留意的事（共 3 项）**：
