@@ -149,3 +149,12 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
 - **说明：** 以 next/08 为准：实参个数不符报 E0346、类型不符报 E0345，两者均附 (*p).m(...) 提示；P-35 §5 N18 与附录 B Q13 加注记更正，并按第 0 步核对的返工清单与补充重写第 0 步
 - **拍板人与时间：** human，2026-11-25 02:29:49 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1d-safe-direct-access_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-24）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 改正 §2.5(b) 对 E0105-N21 的判定：它是目录语料（case.jn、case.jni、Tapestry.toml），头注释写的是“.jni 蓝图中的品牌写法归 E0105_JNI_PARSE_ERROR”，属退役 / 迁移提示记录，保留不改；任务日志中“仓库中无此文件”的说法要改正。
+- 新语料编号避开现有文件：E0112/E0112-N12.jn 已存在，计划的 .jni 写 @safe 配对目录改用 E0112 下一个空号。其余计划编号（E0202-N92、E0322-N2～N5/P2/P3、E0329-N8/N9/P3～P8、E0324-N2、E0328-N3、W0306-N3）在建立前也要逐个确认未被占用。
+- R4 采用方案 (a)：在 Binding.arenaDomainSrc 记录上附加的“局部 val/var 来源且只经 R4 允许路径传播”标志，只能由 arena_provenance.ts 的 E0322 判定使用；E0202 继续按原记录、不看该标志判定，用 r03_host_kill_variants、h15_e0202_variants、h18_e0202_host_kill 加上新增的 E0202-N92 锁定不回退。
+- assertTyCoverage 预过滤补一格回归语料：同一文件既有与 @safe 无关的解析期 E0112（如未知属性 @foo），又在合法 @safe 下直访 arena，断言只出诊断、不抛 TyCoverageError，用来实测锁定设计卡 §3.1 第 2 点的论证。
