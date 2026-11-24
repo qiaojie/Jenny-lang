@@ -155,3 +155,14 @@ P-35 第 1 步有两条相互独立的线：
 
 1. 任务日志写“## 流程摩擦”一节，没有就写“无”；在本文末写“完成情况汇总”。
 2. 状态只写到“自检通过，待独立验收”。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-24）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 触点补漏：compiler/tools/fuzz.ts:265（hBorrow）与 :617（weakTy）构造 TypeRef 时仍写 brand: null。该文件的 W 类型是 Record<string, unknown>，tsc --strict 查不出来，设计卡附录『tsc 静态保证无遗漏写入点』对 tools/ 不成立。须把这两处一并删去并列入触点清单；compiler/tools/p22_impact.ts:34 已在清单内。
+- 命名残留：arena_typing.ts 导出的 isUnbrandedArena 被 decl_check/member_access.ts:19、:103、:321 调用。删除品牌后建议改成不带品牌语义的名字（如 isArenaRef），并同步这 3 个调用点；若为减少改动保留原名，须在定义处注明『P-35 已移除品牌，名称为历史遗留』。设计卡对 member_access.ts 的处置写得含糊，按本条落实。
+- 完成标准例外声明：next/09 @safe 行的『W0204（不带品牌 arena 指针逃逸）』、arena_ownership.ts:2/9/12/64/110/125 的 W0204 文案与注释（含诊断文案『不带品牌的 arena 指针』）、borrow_cfg/types.ts:193 和 ownership_checker.ts 中的『无品牌』注释，都属于 1d 范围（W0204 在 1d 退役，next/09 在 1d 走 attr-sync）。本单可以不动，但须在任务日志和交接单『完成情况汇总』里逐条列为『留 1d，P-35 拆单』，免得验收时被判为违反『规范卷除 supersede 注记外无品牌写法』。spec_corpus 里只在头注释提到『无品牌』的语料（E0216-N40～N44、E0329-N2～N7、E0331-N2/P2、E0339-N170、W0204-N1/P2 等）同样不必改，但要在日志里说明保留理由。
+- 答复流程摩擦第 1 条（门禁口径）：本单没有触发实施 SOP 的例外（没改交叉校验工具、状态复位或模块级状态），实施期门禁按 implementation_sop §5 G4 执行，即导出副本上跑全量 regress 加 --catalog；交接单完成标准里的 regress --full 由验收线执行。实施方可以顺手跑 --full 做参考，但不能把它记成实施门禁结论。
+- 词法与诊断实测要求：(a) 词法器遇到 'ident 时不推入记号，要实测下游解析器的恢复情况：每处品牌只出一条带迁移提示的 E0105，不出内部异常或 TyCoverageError；.jni 文件里的同类写法归到 E0105_JNI 变体。这两点各配 1 个 .jn 和 1 个 .jni 用例。(b) FC-8 说引用 ArenaError.BrandMismatch 会报 E0339，这只是推测，须按 §6.3 第 3 项实测，以实测码为准写进日志和语料。
+- D243 正反例补充：evalLayout 给 arena []T 增加的分支要沿用现有 arena T 分支的写法，先确认元素布局不是 null。除 64 位 24B / align 8 外，32 位目标 16B / align 4 须有单测断言；反例 sizeof<arena []dyn Tr>() 要实测，确认仍报 E0340，不能误返回 24。
