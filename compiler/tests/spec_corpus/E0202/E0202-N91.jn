@@ -1,0 +1,16 @@
+// case: E0202-N91
+// spec: core/03 §3.6、§3.7（D236 返工锁死 A6）：闭包捕获内层视图并在内层块调用返回给外层变量，FlowContract 必须发射 env → ret 边将捕获源并入返回视图，块外改源须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  var v: str = ""
+  if true {
+    val s: str = buf.as_str()
+    val g = fn[s]() -> str { return s }
+    v = g()
+  }
+  buf = String.from_str("x")
+  return v.len()
+}
