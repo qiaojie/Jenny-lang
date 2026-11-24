@@ -869,6 +869,10 @@ function main(argv: readonly string[]): number {
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "lib"))) continue;
     // 带路径依赖包的目录种子：变异体是内存单元、不带依赖包（见上 coverageErrors 注），依赖里的调用成了未初始化的槽，不作种子
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "Tapestry.toml")) && /\bpath\s*=/.test(readFileSync(join(u.src, "Tapestry.toml"), "utf8"))) continue;
+    // 台账 D253（Q2 拍板）：同包多 .jn 目录种子（含兄弟模块，如 E0207/E0207-P23）不作种子——
+    // withMain 剥离磁盘路径后 checkerVerdict 以 pkg = null 运行，兄弟模块退化为未装载外部成员而放行，
+    // 但 load(asts) 仍把全部 .jn 交给 jrt 执行，二者不对称会产出假类型健全性缺陷
+    if (u.src !== undefined && statSync(u.src).isDirectory() && u.files.filter((f) => f.name.endsWith(".jn")).length > 1) continue;
     const v = checkerVerdict(u);
     if (v.verdict !== "accepted" && v.verdict !== "rejected") continue;
     for (const f of u.files) {
