@@ -2,11 +2,11 @@
 
 - **任务**：S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 `D243`
 - **批次**：`B-20261122-s2-wave1`
-- **Agent**：`agy-code`（实施线，第 0 步）
-- **分支 / 基准**：`orch/T-20261124-s2-3-1b-brandless-cleanup`（起点 `HEAD 1f9d0200`；对照基准 `origin/develop` `b51630c7`）
+- **Agent**：`agy-code`（实施线，第 0 步 + 编码实施）
+- **分支 / 基准**：`orch/T-20261124-s2-3-1b-brandless-cleanup`（起点 `HEAD 1f9d0200`；对照基准 `origin/develop` `b51630c7`；实现提交 `a6c33acc`）
 - **交接单**：[`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md`](../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
 - **依据提案**：[`P-35`（已拍板 2026-11-24，Q1～Q14 全部按推荐）](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)
-- **状态**：🚧 第 0 步设计卡与影响预测已完成，待 `STEP0_REVIEW` 核对（未写实现代码）
+- **状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -358,9 +358,95 @@
 
 ---
 
+## 9. 实施记录与验证（`IMPLEMENTING`，提交态实测）
+
+### 9.1 做了什么与提交清单
+
+- **实现提交**：`a6c33acc` `[agy-code] feat(spec+compiler): S2.3-1b 移除 Arena 品牌系统、退役 6 品牌码并修复 D243`（105 files changed, 700 insertions(+), 933 deletions(-)，净删 233 行）。
+- **修法性质**：全量项（品牌语法/AST/类型清理、6 码退役、`narrow_to`/`BrandMismatch` 移除、`D243` 两处修复）均为**根本解决**；保留 6 处 `// TEMP(T13)` 属 1a 既登临时措施，按 2026-11-24 P-35 拆单转交 `T-20261124-s2-3-1d-safe-direct-access` 退役，本单未新增临时措施。
+- **第 0 步核对 6 项补充全部落实**：
+  1. `compiler/tools/fuzz.ts:265,617` 删除 `brand: null`；`compiler/tools/p22_impact.ts:34` 删除 `"TypeBrand"`。
+  2. `verify/arena/arena_typing.ts` 将 `isUnbrandedArena` 重命名为 `isArenaRef`，同步更新 `decl_check/member_access.ts` 3 处调用点与 `arena_typing.ts` 内部调用点。
+  3. 1d 留置例外清单见 §9.6 与交接单“完成情况汇总”。
+  4. 实施期 G4 按 `implementation_sop.md §5` 在导出副本上跑全量 `regress` + `--catalog`（`--full` 留验收线）。
+  5. 词法与诊断实测见 §9.3（`.jn` 每处品牌精确 1 条 `E0105_JN_PARSE_ERROR`、`.jni` 每处精确 1 条 `E0105_JNI_PARSE_ERROR`，零级联解析错与内部异常；`ArenaError.BrandMismatch` 实测报 `E0339_UNKNOWN_MEMBER_OR_METHOD` 并入 `E0339-N172.jn`）。
+  6. `sema/type_id.ts:441-444` `evalLayout` 对 `arena []T` / `arena(mut) []T` 先验 `evalLayout(inner.elem, ctx, typeParams, seen) !== null` 再返回 64 位 24B/align 8、32 位 16B/align 4；`tests/builtins/run_tests.ts` 增加 64 位与 32 位断言及 `arena []void` / `arena []dyn Show` / `arena []T` 返回 `null` 断言；`sizeof<arena []dyn Show>()` 实测由 `bounds.ts` 先报 `E0327_ARENA_TYPE_NOT_STORABLE`（非 24B），开放泛型 `sizeof<arena []T>()`（`<T: ArenaStorable>`）报 `E0340`（锁入 `E0340-N2.jn`）。
+- **源码残留核查**：`git grep` 检索 `compiler/src/` 与 `library/builtin/` 中的 `TypeBrand|containsBrand|ContainsBrand|narrow_to|isUnbrandedArena|BrandMismatch|E0303|E0321|E0330|E0332|E0333|E0334`，实现残留为 **0**（仅 `diagnostics/registry.gen.ts` 的 6 项退役码登记/别名与 `decl_check/call_sig.ts:200` 历史注释 `P-35 已移除 narrow_to`）。
+
+### 9.2 先红后绿实测对照
+
+改动任何编译器源码之前（`HEAD 605ad606`），先写入 8 个新语料并实跑 `node tools/spec_corpus.ts`：
+
+| 用例 / 探针 | 改前（红基线，`HEAD 605ad606`） | 改后（提交态 `a6c33acc`） |
+| :--- | :--- | :--- |
+| `E0105-N17.jn`（`BumpArena<'a>`） | ❌ 红：报 `E0109`（期望 `E0105`） | ✅ 绿：1 条 `E0105_JN_PARSE_ERROR`（含 P-35 迁移提示） |
+| `E0105-N18.jn`（`arena('a) Node`） | ❌ 红：报 `E0109`（期望 `E0105`） | ✅ 绿：1 条 `E0105_JN_PARSE_ERROR`（含 P-35 迁移提示） |
+| `E0105-N19.jn`（`arena(mut, 'a) []Node`） | ❌ 红：报 `E0109`（期望 `E0105`） | ✅ 绿：1 条 `E0105_JN_PARSE_ERROR`（含 P-35 迁移提示） |
+| `E0105-N20.jn`（`'1x` 对照 `v07`） | ✅ 绿：报 `E0105`（未闭合字符字面量） | ✅ 绿：保持 `E0105`（不误报 P-35 品牌提示） |
+| `E0105-N21/{case.jni,case.jn}`（`.jni` 品牌） | ❌ 红：报 `E0114, E0109` | ✅ 绿：2 条 `E0105_JNI_PARSE_ERROR`（2 处品牌各 1 条，零 `E0114`/级联错） |
+| `E0339-N171.jn`（`p.narrow_to(a)?`） | ❌ 红：报 `E0109`（期望 `E0339`） | ✅ 绿：1 条 `E0339_UNKNOWN_MEMBER_OR_METHOD` |
+| `E0339-N172.jn`（`ArenaError.BrandMismatch`） | （依实测补入） | ✅ 绿：1 条 `E0339_UNKNOWN_MEMBER_OR_METHOD` |
+| `E0340-P2.jn` / `P4.jn`（`D243` ① `typeid`） | ❌ 红：报 `E0340`（期望零诊断） | ✅ 绿：0 诊断，`P2` 经 `jrt` 执行 `assert` 全通 |
+| `E0340-P3.jn`（`D243` ② `sizeof<arena []i64>()`） | ❌ 红：`jrt` 断言 `s1 == 24` 失败（实算 16） | ✅ 绿：0 诊断，`jrt` 断言 24B / align 8 / 16B 全通 |
+| `E0340-N2.jn`（`D243` ② `sizeof<arena []T>()`） | （依 `evalLayout` 递归校验补入） | ✅ 绿：1 条 `E0340_INVALID_TYPE_QUERY_TARGET` |
+| `run_probes.mjs` `n08` / `n09` | 默认 `E0109` / `--allow-vnext` 零诊断 | 默认 `E0105` / `--allow-vnext` `E0105` |
+
+### 9.3 失败关闭（FC）防线提交态对照（`a6c33acc`）
+
+| 编号 | 提交态代码定位（`file:line`） | 锁定测试 / 语料 |
+| :-: | :--- | :--- |
+| **FC-1** | `frontend/lexer.ts:48,178,213,372`（`atRemovedBrand` + `rejectRemovedBrand`，删 `"brand"` `TokenKind`） | `tests/lexer/run_tests.ts`、`E0105-N17..N21` |
+| **FC-2** | `frontend/rd_parser.ts:791,797,824,898-899,931,971`（`afterRemovedBrand` 精准恢复；`TypeBrand` / `TypeRef.brand` 已从 AST 静态删除） | `tests/parser/run_tests.ts`、`tests/grammar/run_tests.ts`、`tsc --noEmit` |
+| **FC-3** | `verify/type_wellformed.ts:20,30,57-59`、`verify/decl_check/bounds.ts:1040-1075`（删 `E0303` 与 `brand` 例外，全部 `arena?` 报 `E0331`，`arena T?` 报 `E0304`） | `tests/sema/syntax_tests.ts`、`E0331-N1..N2/P2`、`E0304-*` |
+| **FC-4** | `verify/decl_check/compat.ts:120-138,464-477`、`literals.ts:148`、`context.ts:634`、`unprovable.ts:84`（删全部品牌 `gated` 跳过） | `E34` 能力缺口门禁、`E28`/`E29`/`E32`、`E0216-N40..N44` |
+| **FC-5** | `verify/arena/arena_typing.ts:56,351-395`（`isArenaRef`；删 `narrow_to` 特判；保留 6 处 `// TEMP(T13)`） | `E0339-N171`、`E0329-N1..N7/P2` |
+| **FC-6** | `verify/decl_check/patterns.ts:177-186`（无 `brand === null` 条件，全部 `arena` 模式隐式脱壳报 `E0216`） | `E0216-N43..N44` |
+| **FC-7** | `sema/type_id.ts:437-447`、`verify/decl_check/check.ts:595-622`（删 `containsBrand`；`arena []T` 先验元素再返 24B/16B） | `tests/builtins/run_tests.ts`、`E0340-P2/P3/P4/N2` |
+| **FC-8** | `verify/borrow_cfg/build.ts:139-148`、`backend/js/gen.ts:539`（`ArenaError` 仅 `["Invalid"]`） | `E0339-N172`、`E18`/`E20`/`E21`/`E23` |
+
+### 9.4 撤回变异实验（在 `git archive a6c33acc` 导出副本 `/tmp/jenny-mut-1b` 上执行，完后删除副本）
+
+| 变异 | 撤回目标 | 验证结果（是否被杀） |
+| :-: | :--- | :--- |
+| **M1** | `frontend/lexer.ts` `rejectRemovedBrand` 关闭诊断推入 | ✅ **被杀**：`tests/lexer/run_tests.ts` 失败；`E0105-N17.jn` 与 `E0105-N21/case.jn` 从报 `E0105` 变零诊断（与期望不符） |
+| **M2** | `verify/decl_check/check.ts` `typeid<T>()` 恢复拒绝 `BumpArena` | ✅ **被杀**：`E0340-P2.jn` 报 `E0340_INVALID_TYPE_QUERY_TARGET` 失败 |
+| **M3** | `sema/type_id.ts` `evalLayout` 屏蔽 `inner.kind === "TypeSlice"` 24B 分支 | ✅ **被杀**：`tests/builtins/run_tests.ts` 失败；`spec_corpus` 失败 2 条（`run 1925/1927`：`E0340-P3` 16B≠24B 与 `E0340-N2` 漏判开放 `T`） |
+| **M4** | `verify/arena/arena_typing.ts` `checkArenaMethodCall` 恢复 `narrow_to` 报 `E0109` 特判 | ✅ **被杀**：`E0339-N171.jn` 改报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（期望 `E0339`） |
+
+### 9.5 G4 提交态实测汇总（`git archive a6c33acc` 导出副本 + 软链 `compiler/node_modules`）
+
+- **全量回归（`node tools/regress.ts`）**：**`40 / 40`** 项全部通过（总耗时 `214.5s`）：
+  - 四大真值源：`E1` `grammar-check` 零漂移（141 产生式）；`E2` `diag-check` 137 码 / 27 别名 / 24 panic 名一致；`E3` `attr-check` 11 属性一致；`E26` `builtin-check` 56 类 / 3 错误 / 50 常量 / 352 方法一致；
+  - 单测与语法：`E4` 8/8、`E5` 17/17、`E6` 28/28、`E7` 7/7、`E8` 33/33、`E9` 52/52、`E11` 20/20、`E12` 24/24、`E25` 21/21、`E35` 65/65；`tests/builtins/run_tests.ts` 29/29；`E19` `tsc` 0 错误；
+  - 语料与审计：`E15` `spec_audit` 219 条（`D1 22`、`D2 0`、`D3 18`（基线 19，净减 1）、`D3f 36`（基线 39，净减 3）、`D4 68`、`D5 75`）；`E16` `spec_corpus --strict` 覆盖 `122/122` 码，共 `1958` 条（`run 1927/1927` 通过、`gap 26`、`known 5`）；`docs_audit` 失效链接 `0` 个（139 个文件）；
+  - 差分、矩阵与守卫：`E23` 差分 `0` 内存 / `0` 类型健全性缺陷；`E24` 差分模糊 `0 / 0`；`E27` 视图逃逸矩阵 1169 格 `0` 异常；`E28` 类型矩阵 `0` 异常；`E29` 规则矩阵 849 格 `0` 异常；`E32` 转换网格 3143 格全通；`E34` 能力缺口 `0` 意外；`E36` `typeOf` 写入冲突 `0`；`E37` 模块级状态 `14/14`；`E38` 耗时 `3/3`；`E39` 算符同构 71/71；`E40` 约束展开 `0` 未登记绕过。
+- **回测清单覆盖校验（`node tools/regress.ts --catalog`）**：`309 / 309` 一致。
+- **新种子差分模糊（`node tools/fuzz.ts --n 3000 --seed 2026112411 --show 0`）**：语料种子 1866，有效变异体 `2377`（跳过 623），参考执行 `238196` 步，不可达语句变多 `0`，**健全性缺陷 `0`（内存）/ `0`（类型）**。
+- **补丁指标普查（`patch_census.py` 对照 `origin/develop`）**：`S=51(+0) F=22(+0) T=6(+0) R=270(+0) W=104(-1) K=35(+0) G=9(+0)`（7 列全无增加，`sema/type_id.ts` `W` 净减 1）。
+- **全仓 `impact_scan`（`preflight.ts` 检查 6）**：可比文件 `4474` 个，所有诊断变化（25 个未改动 `docs/tests/` 历史探针）均在 `impact-predict` 清单内，**预期外变化 `0` 个**。
+- **台账与提案同步**：`docs/ledger/compiler.md`（`D243`/`D244` 只追加待独立验收关闭，`T13` 追加退役转交 `S2.3-1d`）、`docs/ledger/spec_gap_ledger.md`（`G-34` 只追加待独立验收关闭）、`P-35` 卷首与 `proposal/README.md` 状态同步更新（`preflight` 检查 7 核对 262 条既有台账全部只追加通过）。
+
+### 9.6 `1d` 留置与完成标准例外声明（P-35 拆单）
+
+以下含“无品牌 / 不带品牌”措辞或 `W0204` / `T13` 的文件按 P-35 拆单归 **`T-20261124-s2-3-1d-safe-direct-access`**，本单刻意不动：
+- `docs/design/specs/next/09_attributes_registry.md` `@safe` 行中的 `W0204（不带品牌 arena 指针逃逸）`（留 1d，随 `attr-sync` 一起改为放行 `E0329` 并删 `W0204`）；
+- `compiler/src/verify/arena/arena_ownership.ts:2,9,12,64,110,125`（`W0204` 实现与“不带品牌的 arena 指针”文案/注释，留 1d 退役 `W0204` 时整体清理）；
+- `compiler/src/verify/borrow_cfg/types.ts:193`、`compiler/src/verify/ownership_checker.ts` 中 `W0204`/无品牌注释（留 1d）；
+- `compiler/src/verify/arena/arena_typing.ts` 全部 6 处 `// TEMP(T13)`（维持无品牌直访报 `E0329`，留 1d 落地 `@safe` 直访时退役）；
+- `compiler/tests/spec_corpus/` 中仅头注释提及“无品牌”的既有语料（`E0216-N40～N44`、`E0329-N2～N7`、`E0331-N2/P2`、`E0339-N170`、`W0204-N1/P2` 等，源码本身均为合法无品牌代码，保留不动避免引入无关改动）。
+
+### 9.7 没做 / 交接
+
+- **`S2.3-1d`（`T-20261124-s2-3-1d-safe-direct-access`）**：`@safe` 放行 `E0329` 与 `W0307`/闭包边界、退役 `W0204` 与 `T13`、局部溯源 `E0322`、`next/04 §4.2` ① 改码 `E0345`、接收者穿透/同名解析（Q8/Q13）、`get()` 借用/复制位置分类（Q12/Q14）、`D246`、`ArenaError.Borrowed`、`FaultCode.ArenaStaleAccess` / `ARENA_STALE_ACCESS`、`next/09`/`core/02`/`core/04` 语义切换。
+- **`S2.3-2`**：`jrt` Arena 运行期实现。
+- **独立验收线**：按交接单完成标准执行 `regress --full`、核查 6 码退役与 `D243` 并关闭台账 `D243`/`D244`/`G-34`。
+
+---
+
 ## 流程摩擦
 
-1. **交接单完成标准把实施方回归门禁提升到 `regress --full`，与实施 SOP §5 / 协作规范 §4 模板冲突**：`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md` L142 要求完成标准为“`regress --full` 全绿”，而 `docs/rules/implementation_sop.md` L144 与 `docs/rules/agent_collaboration.md` L112 明确规定实施方 G4 跑全量 `regress` 加 `--catalog`、交接单不得把实施方门禁提升到 `--full`（除改动交叉校验工具/状态复位/模块级状态等例外），`--full` 归验收线；本单未触发例外，先在日志登记，待 `STEP0_REVIEW` 明确实施期门禁口径。
-2. **交接单 L67 与 `next/08` 实际含品牌措辞的诊断码清单有出入**：交接单 L67 列出 `E0301`、`E0304`、`E0329`（“删‘或为形参补品牌’”）、`E0331`、`E0340`、`E0216`，但实查 `next/08` 发现 `E0301`、`E0322`、`E0329` 正文原无品牌措辞（“或为形参补品牌”在 `next/04 §4.1` L340），而 `E0325`（L103）、`E0345`（L123）、`W0306`（L166）在 `next/08` 确含品牌措辞未点名；已按实查结果在 §2.3 补全。
-3. **交接单 L117 提及的 `n08`/`n09` 不是独立 `.jn` 文件**：`docs/tests/2026-11-23_p35_brandless_arena_probes/` 下仅以 `run_probes.mjs` 内联源码保存 `n08`/`n09`（只有 `review/` 下是独立 `.jn` 文件）；已改跑 `run_probes.mjs` 获取实测基线。
-4. **环境缺少 `rg` 命令**：系统未安装 `ripgrep`（执行 `rg` 报 `command not found`），已改用 `git grep` 与 Node 脚本完成全仓扫描。
+1. **交接单完成标准与实施 SOP G4 门禁口径冲突（已由第 0 步核对裁明）**：`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md` L142 写“`regress --full` 全绿”，与 `docs/rules/implementation_sop.md` L144 实施期 G4 跑 `regress` + `--catalog` 冲突；第 0 步核对明确本单未触发例外，实施方跑 `regress` + `--catalog`，`--full` 留验收线，已按此执行。
+2. **交接单 L67 与 `next/08` 实际含品牌措辞的诊断码清单有出入**：交接单列 `E0301`/`E0304`/`E0329`/`E0331`/`E0340`/`E0216`，但实查 `next/08` 中 `E0301`/`E0322`/`E0329` 原无品牌措辞，而 `E0325`/`E0345`/`W0306` 确含品牌措辞未点名；已按实查结果一并清理。
+3. **交接单 L117 提及的 `n08`/`n09` 不是独立 `.jn` 文件**：`docs/tests/2026-11-23_p35_brandless_arena_probes/` 下以 `run_probes.mjs` 内联保存 `n08`/`n09`；已改跑 `run_probes.mjs` 实测前后翻转。
+4. **环境缺少 `rg` 命令**：系统未安装 `ripgrep`，全仓检索已改用 `git grep` 与 Node 脚本。
+5. **`git archive` 导出副本不含 `compiler/node_modules`，直接跑 G4 导致 `E19` 与 `E37` 失败**：`git archive HEAD` 导出后首轮在 `/tmp/jenny-g4-1b` 跑 `regress.ts` 时因缺少 `node_modules` 中的 `typescript`，`E19`（`tsc`）与 `E37`（`state_guard.ts`）失败（38/40）；将工作区 `compiler/node_modules` 只读软链入导出副本后重跑全量 `regress.ts` 40/40 通过。

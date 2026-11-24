@@ -166,3 +166,26 @@ P-35 第 1 步有两条相互独立的线：
 - 答复流程摩擦第 1 条（门禁口径）：本单没有触发实施 SOP 的例外（没改交叉校验工具、状态复位或模块级状态），实施期门禁按 implementation_sop §5 G4 执行，即导出副本上跑全量 regress 加 --catalog；交接单完成标准里的 regress --full 由验收线执行。实施方可以顺手跑 --full 做参考，但不能把它记成实施门禁结论。
 - 词法与诊断实测要求：(a) 词法器遇到 'ident 时不推入记号，要实测下游解析器的恢复情况：每处品牌只出一条带迁移提示的 E0105，不出内部异常或 TyCoverageError；.jni 文件里的同类写法归到 E0105_JNI 变体。这两点各配 1 个 .jn 和 1 个 .jni 用例。(b) FC-8 说引用 ArenaError.BrandMismatch 会报 E0339，这只是推测，须按 §6.3 第 3 项实测，以实测码为准写进日志和语料。
 - D243 正反例补充：evalLayout 给 arena []T 增加的分支要沿用现有 arena T 分支的写法，先确认元素布局不是 null。除 64 位 24B / align 8 外，32 位目标 16B / align 4 须有单测断言；反例 sizeof<arena []dyn Tr>() 要实测，确认仍报 E0340，不能误返回 24。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支**：`agy-code` / `orch/T-20261124-s2-3-1b-brandless-cleanup`（对照基准 `origin/develop` `b51630c7`）
+- **实现提交**：`a6c33acc`（105 文件，+700 / -933，净删 233 行）；任务日志见 [`docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md`](../log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md)
+- **核心交付（均为根本解决，零新增临时措施）**：
+  1. **词法/文法/AST 彻底去品牌**：删除 `Brand` / `ArenaArgs` 产生式、`TypeBrand`、`TypeRef.brand` 与词法 `"brand"` 记号；词法层遇 `'ident` 消费片段不推记号、每处品牌精确报 1 条 `E0105`（`.jn` → `E0105_JN_PARSE_ERROR`，`.jni` → `E0105_JNI_PARSE_ERROR`）附 P-35 迁移提示，解析器按 `afterRemovedBrand` 干净恢复无级联错；字符字面量 `'a'`/`'\n'` 与 `'1x`（`v07`）行为不变。
+  2. **6 码退役与内建清理**：`next/08` 退役 `E0303`/`E0321`/`E0330`/`E0332`/`E0333`/`E0334`（全名迁 §3）并清理 7 个现行码品牌措辞；`domains.jni` 删 `ArenaError.BrandMismatch`（实测引用报 `E0339`），`arena.jni` 清理文档表，`builtin_sync.ts` 删 `¬ContainsBrand(T)`；移除 `narrow_to` 特判（调用报 `E0339`）；`grammar-sync`/`diag-sync`/`builtin-sync` 生成物全同步（`141` 产生式、`137` 码 / `14` 退役 / `27` 别名）。
+  3. **`D243` 两处修复**：删除 `sema/type_id.ts` `containsBrand` 放行 `typeid<BumpArena>()` / `typeid<Document>()` / `typeid<arena Node>()`（含泛型两阶段实例化）；`evalLayout` 对 `arena []T` / `arena(mut) []T` 先递归验元素非 `null` 再返回 64 位 24B/align 8、32 位 16B/align 4（`tests/builtins/run_tests.ts` 补 64/32 位与 `void`/`dyn`/`T` 返回 `null` 断言；源码 `sizeof<arena []dyn Show>()` 先由 `bounds.ts` 报 `E0327` 不返 24B，`sizeof<arena []T>()` 报 `E0340`）。
+  4. **第 0 步核对 6 项补充闭环**：同步删除 `compiler/tools/fuzz.ts:265,617` `brand: null` 与 `p22_impact.ts:34` `"TypeBrand"`；`isUnbrandedArena` 重命名为 `isArenaRef` 并同步 `member_access.ts` 3 处调用点；`compiler/src/` 源码品牌实现残留为 0。
+  5. **规范卷、语料、单测、台账与提案**：更新 `next/00,01,02,03,04,05,08`、`core/00,01,03,05`、`runtime/03`、`specs/README`；删 6 退役码目录（12 文件）与 6 品牌/gap 语料，新增 11 条正反例语料（`E0105-N17..N21`、`E0339-N171..N172`、`E0340-N2/P2/P3/P4`），更新 10 个单测文件；台账只追加关闭 `D243`/`D244`/`G-34` 并将 `T13` 退役转交 `1d`；同步 P-35 卷首与 `proposal/README.md` 状态。
+- **G4 提交态实测（`git archive a6c33acc` 导出副本）**：
+  - `node tools/regress.ts`：**`40 / 40`** 通过（214.5s；`E16` `1958` 条、`run 1927/1927`、122/122 码覆盖；`E15` `spec_audit` D3 18(-1)、D3f 36(-3)；`E23`/`E24` 健全性缺陷 0/0；`E19` `tsc` 0 错；`E1`/`E2`/`E3`/`E26` 四个 `*-check` 全 0 漂移）
+  - `node tools/regress.ts --catalog`：**`309 / 309`** 一致；`docs_audit` 失效链接 **0**（139 文件）
+  - 新种子 `node tools/fuzz.ts --n 3000 --seed 2026112411 --show 0`：2377 变异体、238196 步，**健全性缺陷 `0`（内存）/ `0`（类型）**
+  - `patch_census.py`（vs `origin/develop`）：`S=51(+0) F=22(+0) T=6(+0) R=270(+0) W=104(-1) K=35(+0) G=9(+0)`
+  - 4 项撤回变异（M1 词法诊断 / M2 `D243` `typeid` / M3 `D243` `evalLayout` 24B / M4 `narrow_to` `E0109`）在导出副本上 **4 / 4 全部被杀**
+  - `preflight.ts` `impact_scan`：4474 可比文件，诊断变化全在 `impact-predict` 内，**预期外变化 `0`**
+- **完成标准例外声明（留 `1d`，P-35 拆单）**：
+  - `docs/design/specs/next/09_attributes_registry.md` `@safe` 行 `W0204（不带品牌 arena 指针逃逸）`、`compiler/src/verify/arena/arena_ownership.ts:2,9,12,64,110,125`、`compiler/src/verify/borrow_cfg/types.ts:193`、`compiler/src/verify/ownership_checker.ts` 中的 `W0204`/无品牌文案与注释、`compiler/src/verify/arena/arena_typing.ts` 6 处 `// TEMP(T13)`，以及 `spec_corpus` 中仅头注释含“无品牌”的既有语料（`E0216-N40～N44`、`E0329-N2～N7`、`E0331-N2/P2`、`E0339-N170`、`W0204-N1/P2` 等），均归 `T-20261124-s2-3-1d-safe-direct-access` 处理，本单保留不动。
