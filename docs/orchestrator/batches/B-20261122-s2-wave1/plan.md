@@ -16,7 +16,7 @@
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
-| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 | T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
@@ -131,7 +131,9 @@
 | P102 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·独立复核】Bash 输出重定向（node ... > 文件）被权限拒绝，改为直接输出到终端，最后做成了。 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 | P103 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·独立复核】spec_corpus.ts 没有按语料 ID 过滤的参数，每刀撤回变异只能全量跑 1984 条；6  | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 | P104 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·独立复核】交接单完成标准要求实施方跑 regress --full，与实施 SOP §5（实施方不跑 --ful | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
-| P105 | T-20261124-s2-3-1d-safe-direct-access | 验收线退回：R1：修正 verify/arena/arena_provenance.ts collectMovedOutLocalArenas，把 return | 低 | 待处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
+| P105 | T-20261124-s2-3-1d-safe-direct-access | 验收线退回：R1：修正 verify/arena/arena_provenance.ts collectMovedOutLocalArenas，把 return | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
+| P106 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 3 条写“只改状态，不改提案正文”，与本单交接单、P-35 附录 B“交给实施单的事项”1～3 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
+| P107 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 4 条写“与全量 regress”，与 docs/rules/implementation_s | 低 | 待处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -617,6 +619,12 @@
 - **做了什么**：这一单让 @safe 能放行 arena 直访，同时退役 W0204 警告，改用更严格的 E0322 局部溯源。大部分改动经实测合格：门禁全绿，6 刀撤回变异里 5 刀精准变红，49 格留出探针符合 45 格。不符的 4 格是同一个问题：P-35 原文明确说“先把 own a 和指针打包到局部变量 d，再 return d”不该报错，现在却报了 E0322，基线只是一条警告，所以合法程序被误拒。另外，您在 Q1 裁定要求附带的“(*p).m(...)”提示没有任何测试锁住，撤掉它测试照样全绿。两处根因都清楚、改动范围小，所以退回实施线修一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m13s · 测试耗时 6m9s · Token 9.32M（in 120 / out 56.1k / think 17.5k / cache 9.03M） · $4.78 · 68 轮
 - **相关产出**：提交 `bc7e95a4` · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md) · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/mutations.mjs) · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/probes.mjs) · [docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs](../../../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs) · [docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
+
+#### 步骤 9：返工修改（第 1 轮）（2026-11-25 04:02:59 +09:00）
+
+- **做了什么**：本轮返工彻底修掉了局部打包后再直接返回（如先构造 Document 再 return d）误报 E0322 的问题，按真实移动语义把返回值里的局部绑定纳入移出传递闭包，并补齐了本地、分支、嵌套块和跨包正例以及局部重绑仍报错的防回退用例。同时为同名方法遮蔽提示补了直接断言诊断文字的单测，确认 E0346 和 E0345 在有同名方法时带提示、无同名方法时不带，并在临时副本撤回提示代码后实测变红。也顺手按验收小提醒恢复了 P-35 提案原句并修正了日志里的文件名笔误；回归 40/40、清单校验 309/309、49 个留出探针和 preflight 8 项全部通过，现转交独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m21s · 测试耗时 0s · Token 403.9k（in 378.8k / out 25.1k / think 11.0k / cache 5.49M） · 4 轮
+- **相关产出**：提交 `46f1a6c3` · [docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [docs/handoff/T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -753,11 +761,11 @@
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h44m（Agent 1h33m + 测试 11m24s）
-- **累计 Token 与费用**：agy 1.72M · claude 15.82M ($8.62)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h56m（Agent 1h44m + 测试 11m24s）
+- **累计 Token 与费用**：agy 2.12M · claude 15.82M ($8.62)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [详细流水](runs/T-20261124-s2-3-1d-safe-direct-access.md)
-- **需你留意的事（共 16 项）**：
+- **需你留意的事（共 18 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准要求实施方跑完 regress --full 全绿，但实施规范第五节明确禁止交接单把实施门禁提升到 --full（无新增模块级可变状态等例外），已在任务日志流程摩擦一节登记，后续实施期按实施规范分档跑 regress 与 --catalog，留 --full 给验收线。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准要求实施方达到“regress --full 全绿”，但 implementation_sop.md L196-199 与 §5 G4 规定实施方只跑全量 regress 加 --catalog，--full 由验收线跑。实施方已在日志“流程摩擦”中如实上报，本线核实属实，建议修订交接单模板。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 要求第 0 步发现的范围外既有问题“登记台账”，但本阶段是只读导出副本、禁止写任何文件，无法登记 h09_spin_not_hijacked 的 TyCoverageError。本线改为写入 unexpected_notes，并在返工条目里要求实施方登记。
@@ -774,6 +782,8 @@
   - 【流程摩擦·claude-acceptance·独立复核】Bash 输出重定向（node ... > 文件）被权限拒绝，改为直接输出到终端，最后做成了。
   - 【流程摩擦·claude-acceptance·独立复核】spec_corpus.ts 没有按语料 ID 过滤的参数，每刀撤回变异只能全量跑 1984 条；6 刀在临时副本里并行跑完，最后做成了。
   - 【流程摩擦·claude-acceptance·独立复核】交接单完成标准要求实施方跑 regress --full，与实施 SOP §5（实施方不跑 --full）冲突，实施方已在日志报备；本轮 --full 直接采用主控事实块的 40/40。
+  - 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 3 条写“只改状态，不改提案正文”，与本单交接单、P-35 附录 B“交给实施单的事项”1～3、用户 Q1 裁定 A 以及首轮验收小提醒（要求在 P-35 §5 N18 与附录 B Q13 恢复原句仅留注记）冲突；本轮已按验收小提醒与裁定精准修订，特此报备。
+  - 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 4 条写“与全量 regress”，与 docs/rules/implementation_sop.md §5 G4 分档口径存在措辞歧义；本轮已运行完整默认 regress（40/40）+ --catalog（309/309）+ preflight.ts（8/8）。
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：bc7e95a4
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h44m（Agent 1h33m + 测试 11m24s）；消耗：agy 1.72M · claude 15.82M ($8.62)
+- 工作分支：orch/T-20261124-s2-3-1d-safe-direct-access；最新提交：1d95aabb
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h56m（Agent 1h44m + 测试 11m24s）；消耗：agy 2.12M · claude 15.82M ($8.62)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-25 03:27:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3e12f29a |
 | 2026-11-25 03:33:08 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1d-safe-direct-access |
 | 2026-11-25 03:51:35 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-25 04:02:59 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 46f1a6c3 |
 
 ## 主控实测
 
@@ -48,3 +49,5 @@
 - 【流程摩擦·claude-acceptance·独立复核】Bash 输出重定向（node ... > 文件）被权限拒绝，改为直接输出到终端，最后做成了。
 - 【流程摩擦·claude-acceptance·独立复核】spec_corpus.ts 没有按语料 ID 过滤的参数，每刀撤回变异只能全量跑 1984 条；6 刀在临时副本里并行跑完，最后做成了。
 - 【流程摩擦·claude-acceptance·独立复核】交接单完成标准要求实施方跑 regress --full，与实施 SOP §5（实施方不跑 --full）冲突，实施方已在日志报备；本轮 --full 直接采用主控事实块的 40/40。
+- 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 3 条写“只改状态，不改提案正文”，与本单交接单、P-35 附录 B“交给实施单的事项”1～3、用户 Q1 裁定 A 以及首轮验收小提醒（要求在 P-35 §5 N18 与附录 B Q13 恢复原句仅留注记）冲突；本轮已按验收小提醒与裁定精准修订，特此报备。
+- 【流程摩擦·agy-code·编码与自检】编排器通用实施提示词第 4 条写“与全量 regress”，与 docs/rules/implementation_sop.md §5 G4 分档口径存在措辞歧义；本轮已运行完整默认 regress（40/40）+ --catalog（309/309）+ preflight.ts（8/8）。
