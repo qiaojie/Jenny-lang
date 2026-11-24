@@ -179,3 +179,18 @@ P-35 于 2026-11-24 拍板，Q1～Q14 全部按推荐（附录 B）。与本单�
   - FC-11 `jrt` 实测：`@safe` 直访正例构造 `BumpArena` 拒绝执行（`status=1`，`未定义的名字 BumpArena`）
   - `tools/preflight.ts`：`impact_scan` 4483 可比文件 **0 意外变化**
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md`](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) §9 与 `## 流程摩擦`。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 时间：** `claude-acceptance`，2026-11-25（首轮正式验收），对象提交 `da153049`
+- **报告：** [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md`](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；留出探针与撤回变异脚本在 [`docs/tests/2026-11-24_s2_3_1d_safe_direct_access_probes/`](../tests/2026-11-24_s2_3_1d_safe_direct_access_probes/run_probes.mjs)
+- **门禁（主控事实）：** `regress --full` 40/40，`--catalog` 一致，`impact_scan` 意外变化 0，新种子 `20280019` fuzz 健全性缺陷 0/0。
+- **通过的部分：** `@safe` 放行 `E0329` 单一入口与 Q10 闭包边界、`T13` 退役、R3 静态规则与 `E0324` 单点、`D246`、Q12 单对象 `get()` 借用、手写变体清单根治，修法均判根本；撤回变异 6 刀中 5 刀精准变红；P-35 35 个既有探针复跑全部达标；49 格五维留出探针符合 45 格。
+- **必改清单：**
+  1. **R1（本单引入的误报）：** P-35 R4 第 3 条原文点名豁免的“`val d = Document { arena: own a, root: r }; return d`”现在报 `E0322`（基线只是 `W0204` 警告），留出探针 H01、H02、H13（跨包）、H16（分支内 return）复现。根因在 `verify/arena/arena_provenance.ts` `collectMovedOutLocalArenas`：`return <局部绑定>` 的隐式移出没有记为移出，`holds` 传递闭包不触发。修正后补正例语料（R4 原文未标注写法、`var d`、分支内 `return d`、跨包目录语料），并确认 H05（`val a2 = own a` 未移出仍报 `E0322`）不回退。
+  2. **R2（漏测）：** 用户 Q1 裁定 A 要求的 `(*p).m(...)` 提示没有测试锁住——撤回 `arenaShadowHintOfCall` 后 `spec_corpus` 仍 1955/1955 全绿。补能断言消息文字的单测：`E0346`、`E0345` 在目标类型有同名方法时含提示、无同名方法时不含。
+- **小提醒（不阻塞）：** P-35 §5 N18 与附录 B Q13 除追加注记外还改了原句，建议恢复原句只留注记；任务日志 §2.2 的 P-07 文件名写错（实际改的是 `compile_time_spin_and_syntax_tail_proposal.md`，改动本身正确）。
+- **台账 / 提案：** 本轮退回，`D246`、`T13` 与 P-35 状态均不追加“已验收”。
