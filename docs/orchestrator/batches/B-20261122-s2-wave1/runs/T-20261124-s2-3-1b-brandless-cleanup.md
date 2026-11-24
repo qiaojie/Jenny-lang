@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261124-s2-3-1b-brandless-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：24424b01
-- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h2m（Agent 1h41m + 测试 21m33s）；消耗：agy 1.82M · claude 13.89M ($7.28)
+- 工作分支：orch/T-20261124-s2-3-1b-brandless-cleanup；最新提交：bff71f09
+- 当前阶段：ACCEPTING（独立复核）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h8m（Agent 1h41m + 测试 27m28s）；消耗：agy 1.82M · claude 13.89M ($7.28)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-11-24 20:30:29 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261124-s2-3-1b-brandless-cleanup_Q2.md |
 | 2026-11-24 20:31:38 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
 | 2026-11-24 20:40:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c96dc6eb |
+| 2026-11-24 20:46:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261124-s2-3-1b-brandless-cleanup |
 
 ## 主控实测
 
