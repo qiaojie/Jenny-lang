@@ -16,7 +16,7 @@
 | T-20261123-s2-3-1b-arena-brand-rules | S2.3-1b 放开 Arena 品牌，实现 kill 点溯源与直接访问证明（E0321/E0322/E0329/E0330） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已终止（进度 1/8） | orch/T-20261123-s2-3-1b-arena-brand-rules | [交接单](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [流水](runs/T-20261123-s2-3-1b-arena-brand-rules.md) |
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
-| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
+| T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
 | T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
@@ -116,6 +116,7 @@
 | P87 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·claude-acceptance·独立复核】提示词的提案收尾格式 / 要求追加“已验收（报告 …）”，但 P-35 只落地了第 1 步前半 / 写 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P88 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·claude-acceptance·独立复核】提示词的台账收尾规则 / 要求给交接单点名的条目追加“已验收”，但点名的 T13 仍在用、要转交 1d | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
 | P89 | T-20261124-s2-3-1b-brandless-cleanup | 【流程摩擦·claude-acceptance·独立复核】命令形态限制 / 撤回 fuzz 过滤要对比两次 3000 轮 fuzz，不能用 shell 组合命令 | 低 | 已处理 | [issues/T-20261124-s2-3-1b-brandless-cleanup.md](issues/T-20261124-s2-3-1b-brandless-cleanup.md) | — |
+| P90 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准要求实施方跑完 regress --full 全绿，但实施规范第五节明确禁止交接单把实施门禁提 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -550,6 +551,14 @@
 - **做了什么**：在 orch/T-20261124-s2-3-1b-brandless-cleanup 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m5s
 - **相关产出**：提交 `dd2f734a`
+
+#### 任务 T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-25 02:11:41 +09:00）
+
+- **做了什么**：这一步没有改动任何编译器代码，而是把整张改造蓝图和风险防线先梳理清楚并提交了任务日志。摸底查清了几处关键隐患：一是如果直接用 @safe 放行直访而不加固，字段读写、只读可变借用和视图解引用会漏检或报错码；二是找到了既有问题 D246 误报的根因和两处手写内建错误与故障清单的漂移源头；三是核实了把单对象读取改为借用不会误伤现有用例。整体结构能收拢在单一入口且零新增全局状态，一次交付即可完成，因此通过第 0 步准备进入实施。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m13s · 测试耗时 0s · Token 741.9k（in 661.5k / out 80.4k / think 30.6k / cache 7.46M） · 1 轮
+- **相关产出**：提交 `ca386cab` · [docs/log/tasks/T-20261124-s2-3-1d-safe-direct-access.md](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -686,11 +695,12 @@
 
 #### T-20261124-s2-3-1d-safe-direct-access · S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 17m13s（Agent 17m13s + 测试 0s）
+- **累计 Token 与费用**：agy 741.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md) · [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [详细流水](runs/T-20261124-s2-3-1d-safe-direct-access.md)
-- **需你留意的事**：无预期外情况。
+- **需你留意的事（共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准要求实施方跑完 regress --full 全绿，但实施规范第五节明确禁止交接单把实施门禁提升到 --full（无新增模块级可变状态等例外），已在任务日志流程摩擦一节登记，后续实施期按实施规范分档跑 regress 与 --catalog，留 --full 给验收线。
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
