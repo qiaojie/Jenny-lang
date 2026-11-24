@@ -155,3 +155,10 @@
   - 在任务日志中注明 A2 / A3 / A5 / A8 为精度/对称性分支（单刀撤回退回 `"Self"` 兜底，仅偏保守而不影响健全性）。
   - 在 `docs/ledger/compiler.md` 追加 `D248` 的 Q2 拍板记录与 `D236` 的返工自检记录（只追加，不越权写“已验收”）。
 - **提交态 `c98e73e7` 实测：** `mutations.mjs A6` 红 `E0202-N91`；`cd compiler && node tools/regress.ts` **40 / 40**；`regress.ts --catalog` **309 / 309 一致**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 `0`。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 对象：** `claude-acceptance`，`cfd06747`；报告 [`2026-11-24_d236_temp_arg_view_origin_acceptance_rework.md`](../tests/2026-11-24_d236_temp_arg_view_origin_acceptance_rework.md)
+- **依据：** 用户 Q2 选 A，D236 按根本解决收尾。本轮编译器源码与上一轮审阅过的改动一致；返工新增的 `E0202-N91` 经撤回变异 A6 实测变红，锁住了闭包 env 边。门禁 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外变化 0、新种子 `20280015` fuzz 0/0；留出探针 28/32，剩下 4 条是已登记的既有问题（D248 两条、D249 两条）。
+- **台账：** `D236` 已追加“已验收（根本）”；`D247`、`D248`（健全性，用户已定另开单）与 `D249`（误拒）仍开放。
