@@ -89,3 +89,12 @@
 
 1. 全部改动提交到 `orch/T-20261123-d236-temp-arg-view-origin`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261123-d236-temp-arg-view-origin` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 D236 第 0 步根因定位、设计卡、全仓 impact_scan（4430 文件零变化）与正交扫描；发现不同根因）
+
+- **选择：** A（按当前设计卡推进 D236 编码实施，D247 保持台账登记并另开独立修复单排期（推荐））；动作：resume
+- **说明：** 继续
+- **拍板人与时间：** human，2026-11-24 11:47:58 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q1.md`
