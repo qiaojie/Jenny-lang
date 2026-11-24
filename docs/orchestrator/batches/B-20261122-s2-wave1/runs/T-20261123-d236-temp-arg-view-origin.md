@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261123-d236-temp-arg-view-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：a6ec7784
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h41m（Agent 1h31m + 测试 10m34s）；消耗：agy 1.54M · claude 14.98M ($7.60)
+- 工作分支：orch/T-20261123-d236-temp-arg-view-origin；最新提交：4af4c0e1
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h51m（Agent 1h40m + 测试 10m34s）；消耗：agy 1.61M · claude 14.98M ($7.60)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-24 12:41:01 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261123-d236-temp-arg-view-origin |
 | 2026-11-24 13:06:54 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-d236-temp-arg-view-origin_Q2.md |
 | 2026-11-24 13:07:57 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑；好的 |
+| 2026-11-24 13:17:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 496cb7d9 |
 
 ## 主控实测
 
@@ -38,3 +39,4 @@
 - 【流程摩擦·claude-acceptance·独立复核】验收 SOP §5 第 4 条要求带任何健全性缺陷都不能给“已验收”，但本轮发现的 D248 是基线就有、范围外、根因不同的缺陷，导致合格的修复只能挂“不通过（待用户裁定）”；我按规则给了 NEED_HUMAN，并把“另开单后按已验收收尾”列为推荐选项。
 - 【流程摩擦·claude-acceptance·独立复核】带环境变量前缀的命令（D236_VERBOSE=1 node …）和 cd && ls && cat 被权限拒绝；我给探针脚本加了 --verbose / --only= 参数，查看文件改用 Read / Glob。
 - 【流程摩擦·claude-acceptance·独立复核】交接单结论首行只能写三个固定词，“修复合格、因范围外既有缺陷待裁定”只能写成“不通过（待用户裁定）”，字面上容易被误读为修复不合格；我照写，并在结论正文里说明了原因。
+- 【流程摩擦·agy-code·编码与自检】编排器 Q2 选 A 拍板（D236 按已验收收尾、D248 另开单）后，decide --choice A 仍将任务从 BLOCKED_HUMAN 路由回实施线返工轮而非直接进入验收收尾，多跑一轮实施与完整 regress/preflight；处理为不改已过验编译器源码，利用返工轮补齐验收报告 §5 建议的 A6 锁定语料 E0202-N91、注明 A2/A3/A5/A8 精度性质并同步台账与交接单汇总后交回验收线。
