@@ -106,3 +106,12 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 1. 全部改动提交到 `orch/T-20261125-s2-3-2b-arena-elide-diff`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-s2-3-2b-arena-elide-diff` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡（共用设计卡 §11 加任务日志）结构合格：单一出口、3 处差距、两类前提判定器、12 条失败关闭防线、）
+
+- **选择：** A（（推荐）B1 选 A：只改 arena_rt.ts 中 elideBorrow:true 分支的约 12 行，保留入口冲突检查和写检查，只跳过 checkBorrowCap、登记和 KR，默认关闭路径不变；B2 确认沿用 Q1 的 A6 和四层开关命名；step0_notes 追加进交接单后直接进入编码）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续
+- **拍板人与时间：** human，2026-11-25 22:31:13 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2b-arena-elide-diff_Q1.md`
