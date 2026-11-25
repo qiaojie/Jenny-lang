@@ -2,4 +2,13 @@
 
 > 副本。缺陷与临时措施的状态以 R15 台账为准；这里记录本任务编排过程中暴露的问题（预检失败、返工清单、熔断原因）。
 
-（暂无）
+## P1：流程摩擦
+
+- 发现于：STEP0_REVIEW，2026-11-25 13:28:00 +09:00
+- 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】编排模式只读核对要求不写任何文件，而 `jenny check` 只能读文件、不能从标准输入读，所以我没法写探针实测 impl 体内 `-> Self.Item` 是否放行。这一条是对照代码推断的（build.ts:96 coreType 只处理单段 Self，pushFn 不把 Self 放进 typeParams，types.ts isView 对未知名返回 false）；我把它列为返工条目，要求实施线在原型副本上补测确认。
+
+## P2：第 0 步退回
+
+- 发现于：STEP0_REVIEW，2026-11-25 13:28:01 +09:00
+- 现象：【D248 关键触点缺失·失败关闭缺口】设计卡 §3.2、§7.1、FC-D248-1 目前只保留投影路径，`isView` 也只在投影根属于 allTypeParams 时判可能是视图。下面两类会照旧判成非视图名，返回或写出视图时漏报：① impl 块体内的 `Self.Name`（build.ts:96 的 coreType 只对单段 `Self` 走 selfAlias；pushFn 的 typeParams 里没有 `Self`）；② 具体宿主投影 `Holder.Item` / `Foo<i64>.Item`。按方案它们会变成名字 `Self.Item` / `Foo.Item`，isView 返回 false，checkRetView 直接返回，FlowImpl.ret 为空，调用方拿到空来源。next/01 §1.1 第 3 条明文允许 impl 内写 `Self.Name`，并规定按 impl 绑定归一。请补设计：coreType（或 borrow_cfg 的签名、字段类型入口）怎样把这两类投影归一成绑定的具体类型。必须和 decl_check 的 resolveAssocBinding / assocCands 共用同一个真值源，不许在 borrow_cfg 另建第二张关联类型绑定表；解析不了的投影要失败关闭（按可能是视图处理，或抛内部断言），不许落成非视图裸名。同步改写 FC-D248-1 的措辞。；【D248 正交矩阵补格】在 §5.2 补以下各格的基线与原型实测，每个被调方形态至少 4 种实参形态：impl 体 `fn get(self) -> Self.Item { return 局部视图 }`（定义处应报 E0207）、impl 体返回 `self.s` 后调用方静态调用并改写源（应报 E0202）、impl 体 `mut dst: Self.Item` 去向、自由函数签名 `-> Holder.Item` / `mut dst: Holder.Item`、结构体字段 `x: Holder.Item`（结构体按字段传染视图）、`Foo<i64>.Item` 实例化为 str 的反例，以及上述写法实例化为 i64 的近邻正例（不得误拒）。另外确认 E0511-P2 这类既有 impl 投影语料结论不变。；【impact-predict 复核】补完上面的设计后，在原型副本上重跑全仓 impact_scan，更新 ```json impact-predict``` 清单。如果出现新增拒绝，逐个判断是规范本该拒还是误拒，出现误拒就按交接单停下问。；口径答复/补充：assocNonView 要写清键的结构（建议用 trait 唯一名加关联类型名），并覆盖 externalDecls 里导入的 trait（五维中的成员导入、模块限定、跨包同名），否则导入的 `type Item: NonView` 会被误拒；多级投影 `T.It.Item` 解析不了时一律按可能是视图处理，并补一格探针。；口径答复/补充：D247-C 在配对 `.jni` / dep.bpFile 上跑 checkDeclRules 和 checkOwnership 时，只取含默认方法体的 TraitDecl 产生的诊断，`.jni` 里其他声明的诊断不得泄漏或重复上报（对照 check_file 已有的配对通道去重）。请补一条“.jni 另有一个无关声明错误”的探针，确认诊断不翻倍。另外在日志里注明：规范没写明默认方法体能否放在 `.jni`，本单按失败关闭检查，不改规范。；口径答复/补充：FC-D247-2 断言 selectMethodSig(Self, m) 恒返回 null，这一点要用探针锁定，不能只靠推断：补一格存在 blanket impl（`impl<T> Other for T`，方法与默认体内调用的方法同名）或固有同名方法的情况，确认默认体内的 `self.m()` 仍走 FlowContract(Tr.m)，或者失败关闭。；口径答复/补充：按 SOP §4.2 第 3 项，在影响面里补一份 grep 触点清单：全仓构造或改写 CoreType `kind: "name"` 的位置，以及按 `name` 字符串查表的位置（model.structs / enums / sigs / typeAliases.get 等）。逐个确认带 `.` 的投影名进入这些表时不会误命中，也不会静默落入 trivial / 非视图分支。；口径答复/补充：storageClass / classify 对抽象投影名判 trivial 的问题，请先用探针核实：`T.Item` 实例化为 String 时，移动后再使用是否漏报。确认后登记新台账条目（先核对当前最大 D 号），本单不修。
+
