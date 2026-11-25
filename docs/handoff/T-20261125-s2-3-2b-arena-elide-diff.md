@@ -149,6 +149,20 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 ---
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式首轮，验收对象 `8dff6eb9`）
+- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)；留出探针 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
+- **实现：** 判定器、`arena_rt.ts` B1-A 微调、四层开关透传审阅合格，修法性质均为根本；29 个单文件留出探针 + 4 个跨模块 / 配对入口 + 7 条过检复核版，开 / 关消除全部一致，本单健全性缺陷 0。
+- **退回原因（漏测）：** 撤回设计卡 `FC2-8` 的三处控制流防线（`while` 循环头清空、`for` 循环头清空、`if` 分支汇合清空）后，`E41` 与 `jrt_tests` 全绿，开消除模式会产生 `violation(UAF)`，只有验收线探针 `h07` / `h30` / `h19` / `h21` 能抓到。
+- **必改清单：**
+  1. 把上述四种控制流形态加进 `E41` 对抗用例（`expectOff` 断言 `ARENA_STALE_ACCESS`），最好配一个“汇合 / 循环头不清空”的显式变异纳入自验；任务日志记录三刀撤回转红实测。
+  2. `E41` 内联与跨模块用例补齐类型标注、去掉对无资源值的 `drop`，做到 `jenny check` 零错误；确属检查器静态拒绝或受 `D263` 阻挡的用例（`t3_base_closure_rebind_default`、`t12b_*`）列例外名单并写理由，建议加“除例外外 `check` 零错误”断言。
+- **新登记台账（范围外、基线既有）：** `D263`（闭包体 `expr?` 语句令检查器崩溃）、`D264`（用户自定义 `fn assert` 被 `jrt` 静默替换为内建断言）。
+
+---
+
 ## 完成情况汇总（返工）
 
 - **状态：** 🔎 自检通过，待独立验收
@@ -172,17 +186,3 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
   - **ME**（`walkForStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_for_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
   - **MD**（`IfExpr` 分支汇合不清空）：`E41` 转红（`exit=1`），`fc2_8_if_merge_kill` 与 `fc2_8_inner_block_arena_drop` 共 2 处报 `ARENA_STALE_ACCESS` vs `violation(UAF)`。
 - **门禁**：`node tools/regress.ts` **41 / 41 项通过**（`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 73/73 分歧 0）；`--catalog` **309 / 309 一致**；`patch_census` 维持 **`R -1` 其余 `+0`**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 **0**。无需更新台账（`D263` / `D264` 已由验收线登记）。
-
----
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式首轮，验收对象 `8dff6eb9`）
-- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)；留出探针 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
-- **实现：** 判定器、`arena_rt.ts` B1-A 微调、四层开关透传审阅合格，修法性质均为根本；29 个单文件留出探针 + 4 个跨模块 / 配对入口 + 7 条过检复核版，开 / 关消除全部一致，本单健全性缺陷 0。
-- **退回原因（漏测）：** 撤回设计卡 `FC2-8` 的三处控制流防线（`while` 循环头清空、`for` 循环头清空、`if` 分支汇合清空）后，`E41` 与 `jrt_tests` 全绿，开消除模式会产生 `violation(UAF)`，只有验收线探针 `h07` / `h30` / `h19` / `h21` 能抓到。
-- **必改清单：**
-  1. 把上述四种控制流形态加进 `E41` 对抗用例（`expectOff` 断言 `ARENA_STALE_ACCESS`），最好配一个“汇合 / 循环头不清空”的显式变异纳入自验；任务日志记录三刀撤回转红实测。
-  2. `E41` 内联与跨模块用例补齐类型标注、去掉对无资源值的 `drop`，做到 `jenny check` 零错误；确属检查器静态拒绝或受 `D263` 阻挡的用例（`t3_base_closure_rebind_default`、`t12b_*`）列例外名单并写理由，建议加“除例外外 `check` 零错误”断言。
-- **新登记台账（范围外、基线既有）：** `D263`（闭包体 `expr?` 语句令检查器崩溃）、`D264`（用户自定义 `fn assert` 被 `jrt` 静默替换为内建断言）。
