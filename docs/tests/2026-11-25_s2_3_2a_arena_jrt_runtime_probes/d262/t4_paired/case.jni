@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub fn eat(own v: Vec<i64>) -> i64
+```
+
+```jenny_test
+test "paired use after own" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  val a: i64 = eat(own ov)
+  assert(ov.len() == 1)
+}
+```

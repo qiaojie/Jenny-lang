@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.3-1a 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
 
 fn narrow_safe(s: arena(mut) []i32) -> isize {
   @safe("填充已完成，此后无其他 arena(mut) 副本写入")

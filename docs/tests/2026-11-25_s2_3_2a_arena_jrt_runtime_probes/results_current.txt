@@ -1,0 +1,92 @@
+== d1/h01_local.jn  check: 零诊断
+   h01a_basic: pass = ok(92)
+   h01b_deferred: pass = 1005
+   h01c_guard_into_struct: pass = ok(34)
+   h01d_copy_then_write: pass = ok(68)
+   h01e_loop_exit: pass = ok(53)
+   h01f_propagate_exit: pass = ok(37)
+   h01g_safe_write_conflict: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 对象 #10[0] 存在冲突的活跃读/写借用，写入被拒 @d1/h01_local.j
+   h01h_field_read_no_side: pass = ok(9)
+   h01i_copy_conflict: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 对象 #12[0] 正被活跃 mut 借用，不能只读访问 @d1/h01_local.
+   h01j_default_conflict: pass = ok(73)
+== d1/h02_slice.jn  check: W0306
+   h02a_disjoint_ok: pass = ok(102)
+   h02b_intersect_blocked: pass = ok(71)
+   h02c_subslice_identity: pass = ok(72)
+   h02d_mutslice_vs_read: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 切片元素 #4[1] 存在冲突的活跃读/写借用，写入被拒 @d1/h02_slice.
+   h02e_mutslice_sub: pass = ok(30)
+   h02f2_mutslice_sub_disjoint: pass = ok(31)
+   h02f_mutslice_sub_conflict: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 切片元素 #7[3] 存在冲突的活跃读/写借用，写入被拒 @d1/h02_slice.
+   h02h_for_exit: pass = 104
+   h02i_str_vs_obj: pass = ok(10)
+   h02j_empty_at: fault INDEX_OUT_OF_BOUNDS INDEX_OUT_OF_BOUNDS: arena 切片下标 0 不在 [0, 0) @d1/h02_slice.jn:102:10
+   h02k_slice_deferred: pass = 1042
+== d2_member/case.jn  check: 零诊断
+   h2a_alias_default: pass = ok(304)
+   h2b_cross_kr_release: pass = ok(200009)
+   h2c_alias_safe_method: pass = 102
+   h2d_alias_stale: fault ARENA_STALE_ACCESS ARENA_STALE_ACCESS: Arena 失效访问（stale_gen，idx=0, gen=3, tableGen=4，@safe("H2d 别名类型失效直访") @docs/tests/2026-11-25_s2_3_2a_arena_jrt_r
+   h2e_cross_conflict: pass = ok(-7)
+== d3_qualified/case.jn  check: E0202
+   h3a_qualified: pass = ok(4021)
+   h3b_qualified_slice: pass = 306
+   h3c_qualified_for_conflict: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 对象 #3[0] 存在冲突的活跃读/写借用 @d3_qualified/case.jn
+   h3d_qualified_cross_read_deferred: pass = 6001
+== d4_shadow/h4_shadow.jn  check: 零诊断
+   h4a_shadow: pass = ok(1135)
+   h4b_renamed: pass = ok(1135)
+   h4c_deref_same_name: pass = 715
+   h4d_param_shadow: pass = ok(11)
+   h4e_driver: pass = ok(6)
+== d5_paired/case.jn  check: E0322,E0329,W0307
+   h5a_paired: pass = ok(75)
+   h5b_closure_mut_cap: pass = 111
+   h5c_trait_dyn_stale: fault ARENA_STALE_ACCESS ARENA_STALE_ACCESS: Arena 失效访问（stale_gen，idx=0, gen=2, tableGen=3，@safe("H5c trait impl 里直访") @docs/tests/2026-11-25_s2_3_2a_arena
+   h5d_generic: pass = ok(78)
+   h5e_closure_not_covered: pass = 4
+== adv/h06_escape_forms.jn  check: W0203
+   h06a_return_if: pass = ok(23)
+   h06b_return_pair_twice: pass = ok(445)
+   h06c_own_arg: pass = ok(67)
+   h06d_copy_binding: pass = ok(39)
+   h06f_array_lit: pass = ok(64)
+   h06g_match_bind: pass = ok(56)
+   h06h_pending_no_reuse: pass = 1071
+   h06i_chain: pass = ok(72)
+   h06j_var_copy: pass = ok(123)
+   h06k_compound_conflict: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 对象 #12[0] 存在冲突的活跃读/写借用，写入被拒 @adv/h06_escape
+   h06l_write_stale: fault ARENA_STALE_ACCESS ARENA_STALE_ACCESS: Arena 失效访问（stale_gen，idx=0, gen=7, tableGen=8，@safe("H06l 写失效") @docs/tests/2026-11-25_s2_3_2a_arena_jrt_runti
+   h06m_deref_write_stale: fault ARENA_STALE_ACCESS ARENA_STALE_ACCESS: Arena 失效访问（stale_gen，idx=0, gen=8, tableGen=9，@safe("H06m 解引用写失效") @docs/tests/2026-11-25_s2_3_2a_arena_jrt_ru
+== adv/h07_caps.jn  check: 零诊断
+   h07a_kr_cap: pass = ok(3)
+   h07b_gen_retire: pass = 3
+== adv2/h08_deref_view.jn  check: W0306
+   h08a_deref_slice_deferred: pass = 42
+   h08b_deref_str_deferred: pass = 5
+   h08c_default_control: pass = ok(42)
+   h08d_deref_view_then_write: fault RUNTIME_BORROW_VIOLATION RUNTIME_BORROW_VIOLATION: Arena 对象 #7[0] 存在冲突的活跃读/写借用，写入被拒 @adv2/h08_deref_
+   h08e_default_view_then_write: pass = ok(71)
+== adv2/h09_copy_slot.jn  check: 零诊断
+   h09a_safe_copy_then_write: pass = 15
+   h09b_struct_field_copy_then_write: pass = ok(26)
+   h09c_coalesce_copy_then_write: pass = ok(37)
+   h09d_return_deref_then_write: pass = ok(48)
+== adv2/h10_same_stmt.jn  check: E0106
+   h10a_same_stmt_method: pass = 32
+   h10b_same_stmt_args: pass = 1211
+   h10c_default_same_stmt: pass = ok(32)
+== adv2/h11_is_null.jn  check: E0345
+   h11a_is_null_after_drop: pass = 11
+   h07a_kr_cap: fault BORROW_COUNT_OVERFLOW BORROW_COUNT_OVERFLOW: Arena 域读者计数 KR 已达上限 1 @adv/h07_caps.jn:5:17
+   h07b_gen_retire: pass = 3
+
+== d260（检查器：现 / 基线 c64d0033）
+   n1_val_bind.jn: 现 E0345  | 基线 零诊断
+   n2_free_fn_return.jn: 现 E0345  | 基线 零诊断
+   n3_arg.jn: 现 E0345  | 基线 零诊断
+   n4_mixed_scalar.jn: 现 E0345  | 基线 零诊断
+   n5_trait_default.jn: 现 E0345  | 基线 零诊断
+   n6_int_lit_bad_cand.jn: 现 E0345  | 基线 E0345 
+   p1_nullable_wrap.jn: 现 零诊断 | 基线 零诊断
+   p2_all_nullable.jn: 现 零诊断 | 基线 零诊断
+   p3_int_lit_still_ok.jn: 现 零诊断 | 基线 零诊断

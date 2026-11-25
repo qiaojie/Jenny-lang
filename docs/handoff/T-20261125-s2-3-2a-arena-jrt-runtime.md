@@ -205,3 +205,153 @@
 
 1. 全部改动提交到 `orch/T-20261125-s2-3-2a-arena-jrt-runtime`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-s2-3-2a-arena-jrt-runtime` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤）
+
+- **选择：** A（（推荐）A1 选 A：本单不同步 runtime/03，已登记 G-35；A2、A3、A4、A6 都按设计卡推荐选 A；A5(i) 改选 B：不改 spec_corpus.ts，为 W0307-P2 补自由函数或在 exec_tests 锁定；A5(ii) 登记规范缺口，先按失败关闭的临时措施实现、不写锁定语料，日后再定。退回实施方按 R1～R6 重写第 0 步一次，再交验收线复核。）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-11-25 18:39:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-25）
+
+实施时一并做，不再折返重写第 0 步：
+
+- `var r = p.get()?` 的事实纠正与处置：设计卡 §2.5 的 R3 边界表写“ownership_checker 同判不挂域锁，全仓 0 既有语料漂移”，与代码不符。verify/ownership_checker.ts 绑定处（约 :1335）对 val 和 var 一律调用 arenaDomainLockOfExpr(peeled.expr, true)，现行会给 var 也挂域锁，并在活着时报 E0202。运行期按复制位处理是对的，依据是 core/02 §2.3.1 第 4 条“借用绑定仍只由……直接局部绑定 `val r = p.get()?`……产生”（封闭列举），另有 specs/tests/37 的 R12“var c = x.get()?……c 是普通局部”。但交接单规定本单只搬迁检查器、不改结论，所以：① 检查器接入 classifyArenaGetRole 时，必须保持 var 现行挂锁行为不变（偏严但健全）；② R3 全量一致性测试把“检查器对 var 挂锁、运行期复制”声明为唯一允许的不对称，逐条列明，不许笼统放宽断言；③ 在 docs/ledger/compiler.md 新登记一条 D 项（先核对当前最大 D 号），记下检查器对 `var r = p.get()?` 的 E0202 偏严，交用户排期；④ 若实施方认为必须在本单撤掉这道锁，那属于检查器新增接受、结论改变，须同步改 impact-predict 并走 NEED_HUMAN，不得自行改。
+- 检查器经 BcExpr.src / BcStmt.srcStmt 接入 classifyArenaGetRole 时，src 字段是可选的（borrow_cfg/ir.ts 里 BcExpr 的 src?: CoreExpr）。遇到 arena get/get_opt/get_mut 调用却取不到 src 的情况，必须失败关闭：内部断言，或保留旧判定并经 skip() 记账；不得默认按复制位或不挂锁放行。impact_scan 零漂移要在这条防线落地之后再测。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **任务日志：** [`docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`](../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+- **共用设计卡（已回填 FC-1～FC-18 落点）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)
+- **核心交付：**
+  1. **中立层单一真值源下沉**：新增 `compiler/src/core/safe_scope.ts` 与 `compiler/src/core/arena_access.ts`（零 `verify/`、零 `sema/` 依赖）；`verify/safe_attr.ts`、`verify/arena/arena_typing.ts` 与 `verify/ownership_checker.ts`（经 `BcExpr.src`/`BcStmt.srcStmt` + 缺失 `src` 失败关闭 `skip()` + 保留 `var r = p.get()?` 既有域锁并登记 **`D259`**）强制接入，`impact_scan` 相对 `origin/develop` 实测 `相同 4605 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0`；
+  2. **Arena 运行期本体**：新增 `compiler/runtime/arena_rt.ts` 并在 `compiler/runtime/jrt.ts` 接薄胶水，实现 `BumpArena`、全局 `ArenaTable`（LIFO 复用、`owner_domain`、R1 先 `gen++` 后判饱和退役、R2 规范三条件校验 + 通过后 `Live` 内部断言、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY`、`// TEMP(T14)` 负 `cap` 失败关闭）、首块头部侧表（`active_muts`/`active_reads`/`active_slice_reads` 含 `arena str` 负命名空间隔离）、可观测释放（`chunk.freed`/`cell.dead`/`strBuf.freed` + FC-8 零钩子零 `dropValue` 断言）、`KR` 延迟释放、`ARENA_STALE_ACCESS` 诊断事件、默认轨/可选轨/直访轨冲突分流、以及由 `BUILTIN_ERRORS_ALL` 派生的 `ArenaError` 合成方法族；
+  3. **单一发射出口与驱动**：新增 `compiler/src/backend/js/arena_emit.ts`（`ArenaEmitter` + `NO_ELIDE_POLICY`，预留第 2 单 `ArenaElidePolicy` 接口不实现开关，消费 `sema/builtin_index.ts`），接入 `gen.ts` 全部静态 `arena` 访问形态（显式声明 R4 唯一例外 `m[i]` 经 `Loc.arenaSliceElem` 动态触发）并补纯 `.jni` 无实现体 `impl` 方法不可执行桩；扩展 `run.ts` 自动驱动（`BumpArena`、`arena` 胖指针、递归计数封口、Arena 别名与跨模块结构），按 Q1 A5(i)-B 未改动 `spec_corpus.ts`；
+  4. **语料、测试与变异验证**：26 条指向 `S2.3-2` 的 `exec: skip` 归零（20 条真跑含 `W0307-P2` 补等价自由函数并保留原 `test` 块、5 条泛型辅助改标 `exec: driver`、1 条 `E0329-P5` 因纯 `.jni` 蓝图无实现体改标非 Arena 跳过），同步 `grammar-sync`（`AnnotatedStmt` `jrt` 列转 `✅`）；`builtins/run_tests.ts` 31/31（新增 T31 `ArenaError` 合成方法）、`jrt_tests.ts` 91/91（新增 7 组含矩阵 §6.1/§6.2、R1/R2/M1/M2/M5/M11/M12 隔离、FC-1～FC-11、独立性导入守卫、R3 全量语料一致性守卫）、`exec_tests.ts` 89/89（新增 6 组含 `b01`～`b04`、`W0307-P2` 原 `test` 块、P-35 P1～P11/N19/T1～T5/T12/T12b、`E0515-P34`/`P35` 泛型包装、§6.3 出口释放矩阵、`ANV-1`～`ANV-8`）；12 刀撤回变异 `M1`～`M12` 在导出副本上全部实测变红；
+  5. **全量门禁实测**：`npm run typecheck` 0 错误、`regress.ts` 40/40 通过、`regress.ts --catalog` 一致（309/309）、`docs_audit` 失效链接 0、新种子 `fuzz.ts --n 3000 --seed 2026112503` 健全性缺陷 0/0、`preflight.ts` 退出码 0。
+- **未做 / 交接给第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）：** `next/04 §4.5`/`§9.2` 两类检查消除与开/关消除差分对抗（`ArenaElidePolicy` 接口已就位）；`T6`（`gc` 属 `S2.4`）、`T7`（`@tls static`）、跨 `.await` 语法格（`v0.4`）保持 skip；台账 `D259` 与 `G-35`/`G-36`/`G-37`（`T14`）待后续排期与裁定。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-25（由编排器按回执补写）
+- **依据：** 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 20280023 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定位根因并自主判断：根因清晰且属本单可修就直接修复并自检重验；若属规范空白、既有缺陷或需调整架构，请返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。
+验收对象提交：4a2f061a（相对 merge-base c64d0033，改动 54 个文件）
+- regress --full：通过 40/40
+- regress --catalog：一致
+- patch_census：| 合计 | 51 | 21 | 6 | 295（+13） | 104 | 38（+2） | 9 |
+- impact_scan：可比文件 4605 个；预测清单之外的变化 0 处（预测来源：任务日志 impact-predict 代码块）
+- 新种子 fuzz：种子 20280023，退出码 1，健全性缺陷 0（内存）/ 1（类型），R5b 不可达语句变多 0
+- probes_script：无
+
+---
+
+## 人工决策记录（Q2：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检）
+
+- **选择：** A（（推荐）授权本单顺手登记并修复 D260（literals.ts null 类型集逐候选校验），补正反例语料并重验种子 20280023 归零）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续
+- **拍板人与时间：** human，2026-11-25 20:24:28 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **决策依据：** Q2 选 A（授权本单顺手登记并修复主控 fuzz 种子 `20280023` 暴露的基线既有缺陷 **`D260`**）
+- **返工改动与验证：**
+  1. **根本修复 `D260`**：修改 `compiler/src/verify/decl_check/literals.ts` `literalCompatCo`，将 `D86`/`D189` 类型集逐候选校验循环提至 `fam === "null"` 分支之前，使 `null` 与全部标量字面量统一走同一逐候选判定（零重复分支，`badLitCandidate` 自动点名拒绝候选）；同步更新 `docs/ledger/compiler.md` 登记并关闭待验 `D260`；
+  2. **先红后绿一分支一文件补语料**：新增 `E0345-N321.jn`（`impl<T: A | B> Store for W<T>` 返回 `null`，种子 `20280023` 精确复现，修前 0 诊断、修后报 `E0345` 点名候选 `A`）、`E0345-N322.jn`（混合候选 `T: i64? | B` 返回 `null`，修前 0 诊断、修后报 `E0345` 点名候选 `B`）、`E0345-P84.jn`（全可空候选 `i64? | str?`、`A? | B?` 返回 `null` 零诊断且 `jrt` `good()` 实跑 `pass`）；
+  3. **撤回变异 `M13`（导出副本）**：撤回 `literals.ts` `D260` 改动后 `spec_corpus` 立即变红（`E0345-N321`、`E0345-N322` 漏报）；
+  4. **全量复验实测**：`fuzz.ts --n 3000 --seed 20280023` 实测 `健全性缺陷 0（内存）/ 0（类型）`、`R5b 0`；`regress.ts` 40/40 通过（`spec_corpus` 2045 条 `run 2016/2016`）；`regress.ts --catalog` 309/309 一致；`preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop` 退出码 0（`impact_scan` 4605 个可比文件零漂移）；同步更新 `docs/design/specs/tests/regression_catalog.md` 与任务日志。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** `claude-acceptance`，2026-11-25
+- **验收对象：** `1cfce95a`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md)，留出探针 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `20280024` fuzz 0/0；验收线补跑 `jrt_tests` 91、`exec_tests` 89、`builtins` 31 均通过；五维 + 对抗留出探针 76 格全部符合规范；健全性缺陷 0。
+- **修法性质：** 中立层分类器下沉、`arena_rt.ts` 运行期本体、`ArenaEmitter` 单一出口、`D260` 均为根本；`T14` 为已登记临时措施。Q1、Q2 决策均已落实。
+- **退回原因（漏测，不是实现错误）：** 撤回变异 V6（`@safe` 复制位 `*p` 改发只读借用）与 V7（调用级 Arena 守卫拖到语句末释放）在 `jrt_tests` / `exec_tests` / `spec_corpus` 上全部仍绿，只有验收线留出探针 `h09`、`h10` 变红；另 `proposal/README.md` P-35 一行状态栏被整格改写，丢了 `S2.3-1d` 的已验收轨迹。
+- **必改：**
+  1. 补锁复制位界线：`@safe` 下 `val v: T = *p` / `return *p` 之后对同一对象写成功并断言返回值（参照 `h09a`～`h09d`）；临时副本撤 `gen.ts` `UnaryExpr("*")` 的 `"read_copy"` 确认变红，记入撤回变异表。
+  2. 补锁调用级守卫调用返回即释放：同一语句先只读调用后可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`，参照 `h10a`、`h10b`）；临时副本置空 `jrt.ts` `dropTempCell` 确认变红；顺带改正 `exec_tests.ts` P3 那条与用例不符的注释。
+  3. 恢复 `docs/design/specs/proposal/README.md` P-35 状态栏原文（含 `→ **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**`），本单状态只在末尾追加。
+- 台账与提案状态本轮不追加“已验收”。
+
+---
+
+## 人工决策记录（Q3：验收第 3 轮仍不通过，自动返工上限 1 轮）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按验收三项补锁
+- **拍板人与时间：** human，2026-11-25 20:55:49 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md`
+
+---
+
+## 完成情况汇总（返工 #2）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **决策依据：** Q3 选 A（按复核验收三项补锁，不改动实现代码、不更新台账、不提前标“已验收”）
+- **返工 #2 改动与实测验证：**
+  1. **补锁 V6 复制位界线与 V7 同语句调用级守卫返回即释放**：在 `compiler/tests/runtime/exec_tests.ts` 新增第 90 组用例（`p35_v6_v7_lock.jn`，经 `jenny check --allow-vnext` 零诊断通过），锁定 V6 五种复制位（`@safe val v = *p`、`return *p`、`Wrap { n: p.get()? }`、`o ?? p.get()?`、`@safe val elem = s[0]` 后同对象写成功并断言精确返回值）与 V7 四种同语句先后只读/可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`、`(*p).score() + (*p).bump()`、`p.get()?.score() + p.bump()`），并修正 P3 处与两行语句不符的旧注释；
+  2. **撤回变异复验（临时导出副本，工作区零残留）**：V6（`gen.ts:2914` `UnaryExpr("*")` `"read_copy" → "borrow_read_obj"`）与 V7（`jrt.ts:1054` `dropTempCell` 置空）均令 `exec_tests.ts` 立即变红（退出码 1，`RUNTIME_BORROW_VIOLATION` 精确命中 `v6_safe_copy_then_write` 与 `v7_same_stmt_method`），已记入任务日志撤回变异表（`M14 (V6)` / `M15 (V7)`）；
+  3. **恢复提案总表 P-35 状态栏**：逐字恢复 `docs/design/specs/proposal/README.md` P-35 原文（含 `S2.3-1d` 已验收报告轨迹），仅在末尾追加本单 `S2.3-2a` 待独立验收状态；同步更新 `docs/design/specs/tests/regression_catalog.md` `E20`（`89 → 90 通过`）与任务日志。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** `claude-acceptance`，2026-11-25（第 2 次返工复核）
+- **验收对象：** `f8930893`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `20280025` fuzz 0/0；验收线补跑 `exec_tests` 90、`jrt_tests` 91 通过；前序留出探针运行期 67 格与 `D260` 9 格在新提交上结果不变。
+- **三项返工：** V6 复制位界线 5 格、V7 同语句调用级守卫 4 格已锁（测试程序经 `check` 零诊断）；验收线撤回 V6 / V7（及同机制 V5）均令 `exec_tests` 退出码 1、精准报 `RUNTIME_BORROW_VIOLATION`；提案总表 P-35 状态栏已恢复原文并只在末尾追加。
+- **修法性质：** 运行期本体、中立层分类器、单一发射出口、`D260` 为根本；`T14` 为已登记临时措施。
+- **收尾：** `D260` 追加“已验收（根本）”，`T14` 追加“已验收（临时措施）”；P-35 卷首状态行与提案总表状态栏追加“已验收”。`D259`、`G-35`～`G-37` 仍开放。
+
+---
+
+## 完成情况汇总（返工：合入前预演修复）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `claude-code`（2026-11-25，Q4 预演合并冲突，用户选 A：解冲突并在本单修复 `D262`）
+- **解冲突：** 合并提交 `e334c855`。本单台账 `D259` 与已合入的 `D259` 撞号，改编 **`D261`**（本交接单前文、验收报告与留出探针里的 `D259` 即 `D261`）；`fuzz_seeds.json` 合并两批分配记录。
+- **`D262`（根本）：** 所有权检查从不进 `test` 块体（`verify/borrow_cfg/build.ts`），块内 `own` 实参进 `mut` 形参不报 `E0211`、移交后再读不报 `E0201`，运行期泄漏 / 读已移交；基线既有，合并后经 E24 暴露。按 surface/02 §2 把测试块包成 `-> void!` 函数交借用层；补 `E0211-N63`、`E0201-N58`、`E0201-P21`，撤回变异 M14 变红。
+- **实测：** `regress --full` 40/40、`--catalog` 309/309、`impact_scan` 仅 `library/std/mem/mod.jni` 新增 1 条 `W0203`（已入 `impact-predict`）。详见[任务日志](../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)“合入前预演修复记录”。
+
+---
+
+## 人工决策记录（Q4：预演合并冲突）
+
+- **选择：** retry；动作：resume（→ ACCEPTING）
+- **说明：** 人工 retry
+- **拍板人与时间：** human，2026-11-25 21:35:59 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md`
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** `claude-acceptance`，2026-11-25（第 3 次复核，合入前预演修复后）
+- **验收对象：** `2fd2ba6e`（merge-base `45565179`）；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 4711 个可比文件预测外 0、新种子 `20280026` fuzz 0/0；验收线补跑 `exec_tests` 90、`jrt_tests` 91、`spec_corpus --only=E0211,E0201` 134/134。
+- **合并核对：** `D259` → `D261` 重编号同步到台账、代码注释与 R3 守卫；台账只追加，前轮“已验收”轨迹保留。
+- **`D262`：** 根本修复（测试块按 `void!` 函数体进借用层）；撤回后 `E0211-N63`、`E0201-N58` 变红；新增五维留出 `probes/d262/` 全部命中，基线全部漏报；`std.mem` 新增 1 条正确的 `W0203` 已在预测内。
+- **主体回归：** V6 / V7 撤回仍变红；前序 67 格运行期探针与 `D260` 9 格结果不变。
+- **收尾：** `D262` 追加“已验收（根本）”；`D260`、`T14` 与 P-35 状态行已于上一轮追加，不重复。`D261`、`G-35`～`G-37` 仍开放。

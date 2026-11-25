@@ -1,0 +1,51 @@
+module case
+impl Score for Node {
+  fn score(self) -> i64 { return self.kind * 3 }
+}
+struct Holder { p: arena Node }
+impl Score for Holder {
+  @safe("H5c trait impl 里直访")
+  fn score(self) -> i64 { return self.p.kind }
+}
+pub fn h5a_paired() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val v: i64 = p.get()?.score()
+  p.set(Node { kind: 5 })?
+  return v * 10 + p.get()?.score()
+}
+// 闭包 mut 捕获 p.kind 存活期间默认轨 get()? 冲突返 Borrowed；闭包丢弃后可读
+@safe("H5b 闭包 mut 捕获")
+pub fn h5b_closure_mut_cap() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  var hit: i64 = 0
+  if true {
+    val f = fn[mut x = p.kind]() -> void { x = x + 10 }
+    f()
+    hit = if p.get_opt() is some(n) { -1 } else { 100 }
+  }
+  return hit + p.kind
+}
+pub fn h5c_trait_dyn_stale() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 33 }
+  val h: heap dyn Score = new heap Holder { p: p }
+  drop a
+  return h.score()
+}
+fn first<T: Node | i64>(p: arena T) -> T ! ArenaError { return p.get()? }
+pub fn h5d_generic() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  val n: Node = first<Node>(p)?
+  p.set(Node { kind: 8 })?
+  return n.kind * 10 + p.get()?.kind
+}
+@safe("H5e 函数级 @safe 不进闭包体")
+pub fn h5e_closure_not_covered() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 4 }
+  val f: fn() -> i64 = fn[p]() -> i64 { return p.kind }
+  return f()
+}

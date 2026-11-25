@@ -1,0 +1,116 @@
+// 维度 1：本地直接声明（切片 / 字符串：区间求交、可写整段借用、单元素检查点）
+struct Cnt { n: i64 }
+fn set_i(p: arena(mut) i64, v: i64) -> i64 {
+  p.set(v) catch x {
+    if x is ArenaError.Borrowed { return 7 }
+    return -1
+  }
+  return 0
+}
+fn h02a_disjoint_ok() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(6, 1)
+  val lo: arena(mut) []i64 = s[0..3]
+  @safe("只读视图") val v: []i64 = lo.get()?
+  s.at(3).set(40)?
+  s.at(5).set(60)?
+  return v[0] + v[2] + s.at(3).get()? + s.at(5).get()?
+}
+fn h02b_intersect_blocked() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(6, 1)
+  val mid: arena(mut) []i64 = s[2..4]
+  @safe("只读视图") val v: []i64 = mid.get()?
+  val e: i64 = set_i(s.at(3), 99)
+  return e * 10 + v[1]
+}
+// 子切片的 at 与原切片同一身份：sub.at(0) 的 get_mut 存活时 s.at(2).set 冲突
+fn h02c_subslice_identity() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(6, 1)
+  val sub: arena(mut) []i64 = s[2..5]
+  val g: i64 = sub.at(0).get_mut()?
+  val e: i64 = set_i(s.at(2), 5)
+  val ok2: i64 = s.at(1).get()?
+  return e * 10 + ok2 + g
+}
+// 可写整段借用 m 与只读视图并存时，m[i] 写入被单元素检查点拦下（期望 fault RUNTIME_BORROW_VIOLATION）
+fn h02d_mutslice_vs_read() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 1)
+  val m: []i64 = s.get_mut()?
+  @safe("只读视图") val ro: []i64 = s[1..2].get()?
+  m[1] = 9
+  return ro[0]
+}
+// m 的子切片 mm 写入落到正确槽位
+fn h02e_mutslice_sub() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 1)
+  if true {
+    val m: []i64 = s.get_mut()?
+    val mm: []i64 = m[2..4]
+    mm[1] = 30
+  }
+  return s.at(3).get()?
+}
+// 子切片 mm 的写对相交读视图仍触发检查点（期望 fault RUNTIME_BORROW_VIOLATION）
+fn h02f_mutslice_sub_conflict() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 1)
+  val m: []i64 = s.get_mut()?
+  val mm: []i64 = m[2..4]
+  @safe("只读视图") val ro: []i64 = s[3..4].get()?
+  mm[1] = 30
+  return ro[0]
+}
+// mm 写与不相交读视图并存：通过
+fn h02f2_mutslice_sub_disjoint() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 1)
+  val m: []i64 = s.get_mut()?
+  val mm: []i64 = m[2..4]
+  @safe("只读视图") val ro: []i64 = s[0..2].get()?
+  mm[1] = 30
+  return ro[0] + mm[1]
+}
+@safe("H02h for 正常/break 出口后写")
+fn h02h_for_exit() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 2)
+  var acc: i64 = 0
+  for x in s {
+    acc = acc + x
+    if acc >= 4 { break }
+  }
+  s[0] = 100
+  return acc + s[0]
+}
+// arena str 子串与同块对象槽号不得假碰撞
+fn h02i_str_vs_obj() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val t: arena str = a.alloc_str("hello")
+  val c: arena(mut) Cnt = new arena(a) Cnt { n: 1 }
+  val sv: str = t.get()?
+  c.set(Cnt { n: 5 })?
+  return sv.len() + c.get()?.n
+}
+// 空切片 at(0) 越界（期望 fault INDEX_OUT_OF_BOUNDS）
+fn h02j_empty_at() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.empty_slice()
+  return s.at(0).get()?
+}
+// 切片读视图在域销毁后延迟释放期间仍可读，返回后 get_opt 为 null
+fn sum_then_kill(mut a: BumpArena, s: arena []i64) -> i64 ! ArenaError {
+  val v: []i64 = s.get()?
+  a = BumpArena.new(8)
+  return v[0] + v[1]
+}
+fn h02k_slice_deferred() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 21)
+  val k: i64 = sum_then_kill(mut a, s) catch e { -100 }
+  val after: i64 = if s.get_opt() is some(v) { -1 } else { 1000 }
+  return k + after
+}

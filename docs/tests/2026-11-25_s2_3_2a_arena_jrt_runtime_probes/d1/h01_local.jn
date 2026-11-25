@@ -1,0 +1,135 @@
+// 维度 1：本地直接声明（单对象：默认轨、延迟释放、出口释放、冲突分流）
+struct Node { kind: i64  inferred: i64 }
+struct Wrap { n: Node  tag: i64 }
+
+fn set_code(p: arena(mut) Node, v: Node) -> i64 {
+  p.set(v) catch x {
+    if x is ArenaError.Borrowed { return 7 }
+    return -1
+  }
+  return 0
+}
+
+fn rebind_while_reading(mut a: BumpArena, p: arena Node) -> i64 ! ArenaError {
+  // 跨函数延迟释放：r 存活期间重绑定域所有者（a 与 p 无词法联系，检查器放行），r 照常可读
+  val r: Node = p.get()?
+  a = BumpArena.new(16)
+  return r.kind
+}
+
+// H01a：默认轨 set/get 值
+fn h01a_basic() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7, inferred: 1 }
+  p.set(Node { kind: 9, inferred: 2 })?
+  val r: Node = p.get()?
+  return r.kind * 10 + r.inferred
+}
+
+// H01b：延迟释放：读者存活期间读到原值，返回后旧指针 get_opt 为 null
+fn h01b_deferred() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5, inferred: 0 }
+  val k: i64 = rebind_while_reading(mut a, p) catch e { -100 }
+  val after: i64 = if p.get_opt() is some(v) { v.kind } else { 1000 }
+  return k + after
+}
+
+// H01c：借用绑定 r 的值存入结构体字段，作用域结束后写成功（不得残留 KR / 双释）
+fn h01c_guard_into_struct() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3, inferred: 0 }
+  var w: Wrap = Wrap { n: Node { kind: 0, inferred: 0 }, tag: 0 }
+  if true {
+    val r: Node = p.get()?
+    w = Wrap { n: r, tag: 1 }
+  }
+  p.set(Node { kind: 4, inferred: 0 })?
+  return w.n.kind * 10 + p.get()?.kind
+}
+
+// H01d：复制位 return p.get()? 后调用方立即写，不得残留 KR
+fn read_copy(p: arena Node) -> Node ! ArenaError {
+  return p.get()?
+}
+fn h01d_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 6, inferred: 0 }
+  val n: Node = read_copy(p)?
+  p.set(Node { kind: 8, inferred: 0 })?
+  return n.kind * 10 + p.get()?.kind
+}
+
+// H01e：循环里 val r = p.get()? 后 break / continue，出口后写必须成功
+fn h01e_loop_exit() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1, inferred: 0 }
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 5 {
+    i = i + 1
+    val r: Node = p.get()?
+    if i == 2 { continue }
+    acc = acc + r.kind
+    if i == 4 { break }
+  }
+  p.set(Node { kind: 50, inferred: 0 })?
+  return acc + p.get()?.kind
+}
+
+// H01f：? 发散出口释放 KR（第一个 get 成功、第二个失败传播）
+fn two(p: arena Node, q: arena Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  val s: Node = q.get()?
+  return r.kind + s.kind
+}
+fn h01f_propagate_exit() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val b: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(b) Node { kind: 1, inferred: 0 }
+  val q: arena(mut) Node = new arena(a) Node { kind: 2, inferred: 0 }
+  a = BumpArena.new(8)
+  val e: i64 = two(p, q) catch x { if x is ArenaError.Invalid { 7 } else { -1 } }
+  p.set(Node { kind: 30, inferred: 0 })?
+  return e + p.get()?.kind
+}
+
+// H01g：@safe 直写在默认轨读借用存活时报 RUNTIME_BORROW_VIOLATION（期望 fault）
+@safe("H01g 冲突直写")
+fn h01g_safe_write_conflict() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1, inferred: 0 }
+  val r: Node = p.get()?
+  p.kind = 2
+  return r.kind
+}
+
+// H01h：get_mut 存活时 @safe 单字段读 p.f 不查侧表（读到经 g 写入的值）
+@safe("H01h 单字段读不查侧表")
+fn h01h_field_read_no_side() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1, inferred: 0 }
+  val g: Node = p.get_mut()?
+  g.kind = 9
+  val x: i64 = p.kind
+  return x
+}
+
+// H01i：get_mut 存活时 @safe 复制位 *p 查 active_muts → RUNTIME_BORROW_VIOLATION（期望 fault）
+@safe("H01i 复制位查写者")
+fn h01i_copy_conflict() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1, inferred: 0 }
+  val g: Node = p.get_mut()?
+  val v: Node = *p
+  return v.kind + g.kind
+}
+
+// H01j：默认轨冲突 set 返 Borrowed、原值保留
+fn h01j_default_conflict() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3, inferred: 0 }
+  val r: Node = p.get()?
+  val e: i64 = set_code(p, Node { kind: 8, inferred: 0 })
+  return e * 10 + r.kind
+}

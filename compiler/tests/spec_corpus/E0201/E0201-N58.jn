@@ -1,0 +1,16 @@
+// case: E0201-N58
+// spec: surface/02 §2（`test` 块体按 `-> void!` 函数体处理）、core/02 §2.2（台账 D262）：测试块里移交后再读同一绑定报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn take(own v: Vec<i64>) -> i64 {
+  return v[0]
+}
+
+test "use after own" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  val a: i64 = take(own ov)
+  assert(a == 1 && ov[0] == 1)
+}

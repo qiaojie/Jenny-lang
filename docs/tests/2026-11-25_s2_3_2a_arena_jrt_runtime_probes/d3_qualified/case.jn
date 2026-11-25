@@ -1,0 +1,46 @@
+module case
+import pa.m
+
+fn set_code(p: arena(mut) m.Node) -> i64 {
+  p.set(m.Node { kind: 0, extra: 0 }) catch x {
+    if x is ArenaError.Borrowed { return 1 }
+    return -1
+  }
+  return 0
+}
+fn h3a_qualified() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) m.Node = new arena(a) m.Node { kind: 4, extra: 2 }
+  val r: m.Node = p.get()?
+  val e: i64 = set_code(p)
+  return r.score() * 10 + e
+}
+@safe("H3b 限定类型 for 迭代与单元素写")
+fn h3b_qualified_slice() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []m.Node = a.alloc_slice_fill(3, m.Node { kind: 1, extra: 0 })
+  s[1].extra = 5
+  s[2].bump()
+  var acc: i64 = 0
+  for x in s { acc = acc + x.score() }
+  return acc
+}
+@safe("H3c 限定类型 for 期间 mut self 冲突")
+fn h3c_qualified_for_conflict() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []m.Node = a.alloc_slice_fill(2, m.Node { kind: 1, extra: 0 })
+  var acc: i64 = 0
+  for x in s {
+    s[0].bump()
+    acc = acc + x.kind
+  }
+  return acc
+}
+fn h3d_qualified_cross_read_deferred() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) m.Node = m.mk(mut a, 6)
+  val k: i64 = m.read(p) catch x { -1 }
+  drop a
+  val k2: i64 = m.read(p) catch x { if x is ArenaError.Invalid { 1 } else { -2 } }
+  return k * 10 + k2
+}

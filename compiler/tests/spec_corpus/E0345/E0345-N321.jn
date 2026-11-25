@@ -1,0 +1,30 @@
+// case: E0345-N321
+// spec: next/01 §2.4、core/01 §1.1（台账 D260 / D86）：类型集约束 T: A | B 的候选均不可空，null 进 T 位报 E0345 并点名候选 A（主控 fuzz 种子 20280023 回归）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Tr { fn score(self) -> i64 }
+struct A { x: i64 }
+struct B { y: i64 }
+impl Tr for A { fn score(self) -> i64 { return self.x } }
+impl Tr for B { fn score(self) -> i64 { return self.y } }
+
+trait Store {
+  type Key: Tr
+  fn key(self) -> Self.Key
+}
+
+struct W<T> { k: T }
+
+impl<T: A | B> Store for W<T> {
+  type Key = T
+  fn key(self) -> T {
+    return null
+  }
+}
+
+fn good() -> i64 {
+  val wa: W<A> = W<A> { k: A { x: 10 } }
+  return wa.key().score()
+}

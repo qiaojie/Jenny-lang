@@ -2603,4 +2603,838 @@ struct Pair { a: Gn<1>, b: Gn<2> }
   assert.deepEqual(lay, { size: 3, align: 1 }, "不同常量实参不应在 layoutInstKey 中碰撞");
 });
 
+// ============================================================================
+// S2.3-2 Arena jrt 端到端运行期测试：b01–b04、W0307-P2 test 块、P-35 P1–P11/N19/T1–T5/T12/T12b、
+// §6.3 出口释放矩阵、§6.4 ANV-1–ANV-8 反例运行级验证格、E0515-P34/P35 泛型包装
+// ============================================================================
+
+import { readFileSync as readFileSyncExec } from "node:fs";
+
+test("Arena 基线探针 b01–b04：默认轨、@safe 失效事件(idx/gen/safeSite/safeReason)、默认轨冲突原值未改、alloc_slice_fill 负长故障", () => {
+  // b01：默认轨 get()? 返回 7
+  const ld1 = compile(`
+struct Node { kind: i64 }
+fn b01() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  val r = p.get()?
+  return r.kind
+}
+`, "b01.jn");
+  assert.equal(call(ld1, "b01"), 7n);
+  assert.equal(run(ld1, "b01").kind, "pass");
+
+  // b02：@safe 失效直访抛 ARENA_STALE_ACCESS，事件带 idx/gen/tableGen/safeSite/safeReason
+  const ld2 = compile(`
+struct Node { kind: i64 }
+@safe("测试探针")
+fn b02() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  drop a
+  return p.kind
+}
+`, "b02.jn");
+  const r2 = run(ld2, "b02");
+  assert.equal(r2.kind, "fault");
+  assert.equal(r2.fault, "ARENA_STALE_ACCESS");
+  assert.ok(ld2.rt.arenaFaultEvents.length >= 1);
+  const ev2 = ld2.rt.arenaFaultEvents[ld2.rt.arenaFaultEvents.length - 1]!;
+  assert.equal(ev2.fault, "ARENA_STALE_ACCESS");
+  assert.equal(ev2.idx, 0);
+  assert.equal(ev2.gen, 0);
+  assert.equal(ev2.tableGen, 1);
+  assert.equal(ev2.reason, "stale_gen");
+  assert.ok(ev2.safeSite !== null && ev2.safeSite.includes("b02.jn"));
+  assert.equal(ev2.safeReason, "测试探针");
+
+  // b03：默认轨冲突返回 Err(ArenaError.Borrowed)，原值未改
+  const ld3 = compile(`
+struct Node { kind: i64 }
+fn b03() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val r = p.get()?
+  val hit: i64 = p.set(Node { kind: 2 }) catch e {
+    if e is ArenaError.Borrowed { 10 } else { -1 }
+  }
+  return hit + r.kind
+}
+`, "b03.jn");
+  assert.equal(call(ld3, "b03"), 11n);
+  assert.equal(run(ld3, "b03").kind, "pass");
+
+  // b04：alloc_slice_fill 负长度先于分配抛 ARENA_SLICE_BAD_LENGTH
+  const ld4 = compile(`
+fn b04() -> i64 {
+  val a = BumpArena.new(64)
+  val s = a.alloc_slice_fill(-1, 0)
+  return s.len()
+}
+`, "b04.jn");
+  const r4 = run(ld4, "b04");
+  assert.equal(r4.kind, "fault");
+  assert.equal(r4.fault, "ARENA_SLICE_BAD_LENGTH");
+});
+
+test("Arena W0307-P2 原 test 块直接运行（Q1 A5(i)-B）：ld.tests 断言 ro.len() == 4 干净通过", () => {
+  const wPath = join(compilerDir, "tests", "spec_corpus", "W0307", "W0307-P2.jn");
+  const src = readFileSyncExec(wPath, "utf8");
+  const parsed = parseSource(src, wPath);
+  assert.deepEqual(parsed.parseErrors, []);
+  const ld = load(parsed.inputs);
+  assert.deepEqual(ld.unsupported, []);
+  assert.equal(ld.tests.length, 1, "W0307-P2 应保留原 test 块");
+  assert.equal(ld.tests[0]!.name, "used safe in test block");
+  const out = runOne(ld, ld.tests[0]!.name, ld.tests[0]!.fn);
+  assert.equal(out.kind, "pass", out.detail);
+  assert.equal(call(ld, "check_safe_narrow_len"), 4n);
+});
+
+test("Arena P-35 §5 P1–P11 与 N19（cx03）：端到端值、错误与故障断言", () => {
+  const ld = compile(`
+struct Node {
+  kind: i64
+  inferred: i64
+  opt: i64?
+}
+
+impl Node {
+  fn score(self) -> i64 { return self.kind + self.inferred }
+  fn bump(mut self) -> void { self.inferred = self.inferred + 1 }
+  fn get(self, d: i64) -> i64 { return self.kind + d }
+  fn eq(self, other: Node) -> bool { return self.kind == other.kind }
+}
+
+trait Reader {
+  fn read_kind(self) -> i64
+}
+
+struct Holder { p: arena Node }
+impl Reader for Holder {
+  @safe("测试 P6/T5 经 dyn 擦除访问失效指针")
+  fn read_kind(self) -> i64 { return self.p.kind }
+}
+
+fn read_n(n: Node) -> i64 { return n.kind }
+fn inc_i64(mut x: i64) -> void { x = x + 1 }
+fn inc_node(mut n: Node) -> void { n.kind = n.kind + 10 }
+
+// P1 + P2 + P5 + P8：分配、切片/子串、C15 判等、默认轨读写与降级
+fn p1_p2_p5_p8() -> i64 ! ArenaError {
+  val a = BumpArena.new(128)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, inferred: 1, opt: 5 }
+  val ro: arena Node = p
+  if !(p == ro) { return -1 }
+  val s_str: arena str = a.alloc_str("abcdef")
+  val sub_str: arena str = s_str[1..4]
+  val sv: str = sub_str.get()?
+  if sv.len() != 3 || sub_str.len() != 3 { return -2 }
+  val empty: arena(mut) []i64 = a.empty_slice()
+  if empty == null || empty.len() != 0 { return -3 }
+  val nums: arena(mut) []i64 = a.alloc_slice_fill(3, 4)
+  val m = nums.get_mut()?
+  m[1] = 20
+  inc_i64(mut m[2])
+  val sum_m: i64 = m[0] + m[1] + m[2]
+  drop m
+  p.get_mut()?.kind = 15
+  val v1 = p.get()?
+  val r_val: i64 = v1.kind + sum_m
+  drop v1
+  drop sv
+  drop a
+  if !(p == null) || !(empty == null) { return -4 }
+  return r_val
+}
+
+// P3：@safe 六类写、四类读借、单字段读、for、闭包 mut 捕获与调用级立即释放
+@safe("P3 全部直访形态")
+fn p3_safe_all() -> i64 {
+  val a = BumpArena.new(128)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2, inferred: 3, opt: 9 }
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 1, inferred: 0, opt: null })
+  // 先后调用只读与可写方法（真正同语句调用级立即释放由下方 V7 独立用例锁定）
+  val c0: i64 = p.score()
+  p.bump()
+  val c1: i64 = (*p).score()
+  inc_node(mut *p)
+  inc_i64(mut p.inferred)
+  s[0].kind = 5
+  inc_i64(mut s[1].kind)
+  if true {
+    val f = fn[mut x = p.inferred]() -> void { x = x + 10 }
+    f()
+  }
+  var acc: i64 = c0 + c1 + p.kind + p.inferred + read_n(*p)
+  for x in s { acc = acc + x.kind }
+  return acc
+}
+
+// P6：dyn + 闭包 + typeid，销毁一域后触发 ARENA_STALE_ACCESS
+fn p6_dyn_stale() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 33, inferred: 0, opt: null }
+  val _tid = typeid<Holder>()
+  val h: heap dyn Reader = new heap Holder { p: p }
+  val run_h = fn[h]() -> i64 { return h.read_kind() }
+  drop a
+  return run_h()
+}
+
+// P7：get_opt() 冲突与失效均返回 null 且无故障（M10）
+fn p7_get_opt() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7, inferred: 0, opt: null }
+  val g = p.get_mut()?
+  val hit_conflict: bool = p.get_opt() == null
+  drop g
+  val ok_v: i64 = if p.get_opt() is some(v) { v.kind } else { -1 }
+  drop a
+  val hit_stale: bool = p.get_opt() == null
+  if hit_conflict && ok_v == 7 && hit_stale { return 1 }
+  return 0
+}
+
+// P10 (cx02)：三类默认轨冲突均返 ArenaError.Borrowed 且原值未改
+fn p10_cx02() -> i64 ! ArenaError {
+  val a = BumpArena.new(128)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, inferred: 0, opt: null }
+  // 1) active_reads 挡 set()
+  val r = p.get()?
+  val e1: i64 = p.set(Node { kind: 99, inferred: 0, opt: null }) catch e {
+    if e is ArenaError.Borrowed { 1 } else { -1 }
+  }
+  val orig1: i64 = r.kind
+  drop r
+  // 2) active_muts 挡 get()
+  val g = p.get_mut()?
+  val e2: Node = p.get() catch e {
+    if e is ArenaError.Borrowed { Node { kind: 2, inferred: 0, opt: null } } else { Node { kind: -2, inferred: 0, opt: null } }
+  }
+  drop g
+  // 3) active_slice_reads 挡 s.at(1).set()
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 5)
+  val sub = s[0..2]
+  val sv = sub.get()?
+  val e3: i64 = s.at(1).set(999) catch e {
+    if e is ArenaError.Borrowed { 3 } else { -3 }
+  }
+  val orig3: i64 = sv[1]
+  drop sv
+  return e1 * 1000 + orig1 * 100 + e2.kind * 10 + e3 + orig3
+}
+
+// P11：同名遮蔽 p.eq(q)（身份）vs (*p).eq(*q)（值）及 (*p).get(5) 显式消歧
+@safe("P11 解引用消歧")
+fn p11_disambig() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 10, inferred: 0, opt: null }
+  val q: arena Node = new arena(a) Node { kind: 10, inferred: 0, opt: null }
+  val id_eq: bool = p.eq(q)
+  val val_eq: bool = (*p).eq(*q)
+  val g_val: i64 = (*p).get(5)
+  if !id_eq && val_eq && g_val == 15 { return 1 }
+  return 0
+}
+
+// N19 (cx03)：别名指针写冲突在 get_mut 存活期间返回 ArenaError.Borrowed，g.opt 保持原值非 null
+fn n19_cx03() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1, inferred: 0, opt: 42 }
+  val q: arena(mut) Node = p
+  val g = p.get_mut()?
+  val blocked: i64 = q.set(Node { kind: 2, inferred: 0, opt: null }) catch e {
+    if e is ArenaError.Borrowed { 100 } else { -1 }
+  }
+  val kept: i64 = g.opt ?? -999
+  return blocked + kept
+}
+`, "p35_suite.jn");
+
+  assert.equal(call(ld, "p1_p2_p5_p8"), 44n); // 15 + (4 + 20 + 5) = 44
+  assert.equal(run(ld, "p1_p2_p5_p8").kind, "pass");
+  // p3: c0=5, bump->inf=4, c1=6, inc_node->kind=12, inc_i64->inf=5, f()->inf=15, read_n=12, s[0]=5, s[1]=2 => 5+6+12+15+12+5+2 = 57
+  assert.equal(call(ld, "p3_safe_all"), 57n);
+  assert.equal(run(ld, "p3_safe_all").kind, "pass");
+  const r6 = run(ld, "p6_dyn_stale");
+  assert.equal(r6.kind, "fault");
+  assert.equal(r6.fault, "ARENA_STALE_ACCESS");
+  assert.equal(call(ld, "p7_get_opt"), 1n);
+  assert.equal(call(ld, "p10_cx02"), 2028n); // 1*1000 + 10*100 + 2*10 + 3 + 5 = 2028
+  assert.equal(call(ld, "p11_disambig"), 1n);
+  assert.equal(call(ld, "n19_cx03"), 142n);
+  assert.equal(run(ld, "n19_cx03").kind, "pass");
+});
+
+test("Arena P-35 §4.1 T1–T5、T12(cx01)、T12b 与 E0515-P34/P35 泛型包装实测（T6 gc / T7 @tls static 跳过）", () => {
+  const ld = compile(`
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+
+fn swap_doc<T>(mut dst: T, own src: T) -> void {
+  dst = own src
+}
+
+// T1 (D244)：泛型 replace 重建宿主，旧指针在默认轨得 Invalid、@safe 报 ARENA_STALE_ACCESS
+fn t1_default() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var d = Doc { arena: own a, root: p }
+  val old_p: arena Node = d.root
+  swap_doc<Doc>(mut d, own Doc { arena: BumpArena.new(64), root: null })
+  val res: Node = old_p.get() catch e {
+    if e is ArenaError.Invalid { Node { kind: 42 } } else { Node { kind: -1 } }
+  }
+  return res.kind
+}
+
+@safe("T1 @safe 失效")
+fn t1_safe() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var d = Doc { arena: own a, root: p }
+  val old_p: arena Node = d.root
+  swap_doc<Doc>(mut d, own Doc { arena: BumpArena.new(64), root: null })
+  return old_p.kind
+}
+
+// T2：peek(mut self) 重建宿主使原域延迟释放，之后 *old_s 报 ARENA_STALE_ACCESS
+struct TextDoc { arena: BumpArena, text: arena str }
+impl TextDoc {
+  @safe("T2 重建宿主后访问旧 arena str")
+  fn peek(mut self) -> isize {
+    val old_s = self.text
+    self.arena = BumpArena.new(64)
+    val sv = *old_s
+    return sv.len()
+  }
+}
+fn t2_rebuild() -> isize {
+  val a = BumpArena.new(64)
+  val s = a.alloc_str("abc")
+  var d = TextDoc { arena: own a, text: s }
+  return d.peek()
+}
+
+// T3：fn[mut a] 闭包重绑 a，旧指针报 ARENA_STALE_ACCESS
+@safe("T3 闭包重绑")
+fn t3_closure_rebind() -> i64 {
+  var a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  val f = fn[mut a]() -> void { a = BumpArena.new(64) }
+  f()
+  return p.kind
+}
+
+// T4：copy 捕获闭包在 drop a 后调用报 ARENA_STALE_ACCESS
+@safe("T4 闭包 copy 捕获失效")
+fn t4_closure_copy() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 9 }
+  val f = fn[p]() -> i64 {
+    @safe("T4 内层")
+    return p.kind
+  }
+  drop a
+  return f()
+}
+
+// T12 (cx01) + T12b：回调重建宿主延迟释放无 UAF；回调写同对象报 RBV/Borrowed，写不同对象放行
+fn invoke_with_doc(mut d: Doc, cb: fn(mut Doc) -> i64) -> i64 {
+  return cb(mut d)
+}
+
+fn t12_cx01_safe() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  val r = d.root.get()?
+  val rebuild = fn(mut doc: Doc) -> i64 {
+    doc.arena = BumpArena.new(64)
+    return 1
+  }
+  val _k = invoke_with_doc(mut d, rebuild)
+  // 旧读者 r 仍读到完好值 11（延迟释放无 UAF）
+  val alive_val: i64 = r.kind
+  if alive_val != 11 { return -1 }
+  // 再访问旧指针：失效报 ARENA_STALE_ACCESS
+  @safe("T12 延迟释放后新访报失效")
+  return d.root.kind
+}
+
+fn t12b_same_obj_safe() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val r = p.get()?
+  val cb = fn[p]() -> void {
+    @safe("T12b 回调写同对象冲突")
+    p.kind = 99
+  }
+  cb()
+  return r.kind
+}
+
+fn t12b_diff_obj_ok() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val q: arena(mut) Node = new arena(a) Node { kind: 6 }
+  val r = p.get()?
+  val cb = fn[q]() -> void {
+    @safe("T12b 回调写同域不同对象放行")
+    q.kind = 60
+  }
+  cb()
+  @safe("读 q")
+  return r.kind + q.kind
+}
+
+// E0515-P34 / E0515-P35 泛型辅助函数非泛型包装实测
+fn put_int<T: Int>(a: BumpArena, x: T) -> arena T {
+  val _s: arena(mut) []T = a.alloc_slice_fill(2, x)
+  return new arena(a) x
+}
+fn copy_and_fill<T: ArenaStorable>(a: BumpArena, x: T) -> isize {
+  val y: T = x
+  val z: T = x
+  val s: arena(mut) []T = a.alloc_slice_fill(2, y)
+  val s2: arena(mut) []T = a.alloc_slice_fill(1, z)
+  return s.len() + s2.len()
+}
+fn run_p34_p35() -> i64 ! ArenaError {
+  val a = BumpArena.new(128)
+  val pi: arena i64 = put_int<i64>(a, 88)
+  val v: i64 = pi.get()?
+  val n: isize = copy_and_fill<i64>(a, 7)
+  return v + n
+}
+`, "p35_t1_t12.jn");
+
+  assert.equal(call(ld, "t1_default"), 42n);
+  assert.equal(run(ld, "t1_safe").fault, "ARENA_STALE_ACCESS");
+  assert.equal(run(ld, "t2_rebuild").fault, "ARENA_STALE_ACCESS");
+  assert.equal(run(ld, "t3_closure_rebind").fault, "ARENA_STALE_ACCESS");
+  assert.equal(run(ld, "t4_closure_copy").fault, "ARENA_STALE_ACCESS");
+  assert.equal(run(ld, "t12_cx01_safe").fault, "ARENA_STALE_ACCESS");
+  assert.equal(run(ld, "t12b_same_obj_safe").fault, "RUNTIME_BORROW_VIOLATION");
+  assert.equal(call(ld, "t12b_diff_obj_ok"), 65n);
+  assert.equal(run(ld, "t12b_diff_obj_ok").kind, "pass");
+  assert.equal(call(ld, "run_p34_p35"), 91n);
+  assert.equal(run(ld, "run_p34_p35").kind, "pass");
+});
+
+test("Arena §6.3 出口释放矩阵：全部持有形态 × 全部控制流出口，出口后侧表清空且 KR 归零无泄漏", () => {
+  const ld = compile(`
+struct Node { kind: i64 }
+error MyErr { Boom }
+impl Node { fn score(self) -> i64 { return self.kind } }
+fn read_n(n: Node) -> i64 { return n.kind }
+fn touch_n(mut n: Node) -> void { n.kind = n.kind + 1 }
+
+fn fail_now() -> i64 ! MyErr { raise MyErr.Boom }
+fn may_null() -> i64? { return null }
+
+fn exit_return(p: arena(mut) Node) -> i64 ! ArenaError {
+  val r = p.get()?
+  return r.kind
+}
+
+fn exit_propagate(p: arena(mut) Node) -> i64 ! MyErr {
+  val _r = p.get() catch _ { return -1 }
+  val x = fail_now()?
+  return x
+}
+
+fn exit_diverge(p: arena(mut) Node) -> i64 ! ArenaError {
+  val r = p.get()?
+  val _x = may_null() ?? return r.kind
+  return 0
+}
+
+@safe("exit_matrix for 与直访")
+fn exit_matrix() -> i64 ! ArenaError {
+  val a = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 5)
+  var sum: i64 = 0
+
+  // 1) 块尾出口 + val r / val g / val m / val v
+  if true {
+    val r = p.get()?
+    sum = sum + r.kind
+  }
+  p.set(Node { kind: 11 })?
+  if true {
+    val g = p.get_mut()?
+    g.kind = 12
+  }
+  p.set(Node { kind: 13 })?
+  if true {
+    val m = s.get_mut()?
+    m[0] = 6
+  }
+  s.at(0).set(7)?
+
+  // 2) return / ? / raise / catch / ?? return 出口
+  sum = sum + exit_return(p)?
+  p.set(Node { kind: 14 })?
+  val _e = exit_propagate(p) catch _ { 1 }
+  p.set(Node { kind: 15 })?
+  sum = sum + exit_diverge(p)?
+  p.set(Node { kind: 16 })?
+
+  // 3) 带标号 break / continue 出口（含 for x in s 与局部借用）
+  :outer for i in 0..3 {
+    val r = p.get()?
+    if i == 0 {
+      sum = sum + r.kind
+      continue :outer
+    }
+    for x in s {
+      if x == 7 { break :outer }
+    }
+  }
+  p.set(Node { kind: 17 })?
+  s.at(0).set(8)?
+
+  // 4) if is / while is / match / guard is 守卫移交出口
+  if s.get_opt() is some(sv) {
+    sum = sum + sv[0]
+  }
+  s.at(0).set(9)?
+  val matched: i64 = match s.get() {
+    ok(sv) -> sv[0]
+    err(_) -> -1
+  }
+  sum = sum + matched
+  s.at(0).set(10)?
+  if true {
+    guard s.get_opt() is some(sv) else { return -99 }
+    sum = sum + sv[0]
+  }
+  s.at(0).set(11)?
+
+  // 5) 调用级借用 + 位置调用 + 闭包 mut 捕获 + drop + 覆写
+  sum = sum + read_n(p.get()?) + p.get()?.score()
+  p.set(Node { kind: 18 })?
+  p.get_mut()?.kind = 19
+  p.set(Node { kind: 20 })?
+  if true {
+    @safe("调用级 mut")
+    touch_n(mut *p)
+    @safe("闭包 mut 捕获")
+    val f = fn[mut x = p.kind]() -> void { x = x + 1 }
+    f()
+  }
+  p.set(Node { kind: 21 })?
+
+  // 6) own a 移交与显式 drop（全部 KR 已归零，a 立即释放非 Pending）
+  val a2 = own a
+  drop a2
+  return sum
+}
+`, "exit_matrix.jn");
+
+  const r = run(ld, "exit_matrix");
+  assert.equal(r.kind, "pass", r.detail);
+  assert.equal(call(ld, "exit_matrix"), 10n + 13n + 15n + 16n + 8n + 9n + 10n + 17n + 17n);
+  // 确认表项 0 已立即 Free（而非 Pending），证明 KR 彻底归零
+  const entry0 = (ld.rt as unknown as { atab: { getEntryForTest(i: number): { state: string; borrow: number } | undefined } }).atab.getEntryForTest(0);
+  assert.equal(entry0?.state, "Free");
+  assert.equal(entry0?.borrow, 0);
+});
+
+test("Arena §6.4 反例运行级验证格 ANV-1～ANV-8（绕过静态检查直入 jrt）", () => {
+  // ANV-1 (E0322)：局部 BumpArena 未移出返回胖指针 → 默认 Invalid，@safe ARENA_STALE_ACCESS
+  {
+    const ld = compile(`
+struct Node { kind: i64 }
+fn leak_ptr() -> arena Node {
+  val a = BumpArena.new(64)
+  return new arena(a) Node { kind: 1 }
+}
+fn anv1_def() -> i64 {
+  val p = leak_ptr()
+  val r = p.get() catch e { if e is ArenaError.Invalid { Node { kind: 9 } } else { Node { kind: -1 } } }
+  return r.kind
+}
+@safe("ANV-1")
+fn anv1_safe() -> i64 {
+  val p = leak_ptr()
+  return p.kind
+}
+`, "anv1.jn");
+    assert.equal(call(ld, "anv1_def"), 9n);
+    assert.equal(run(ld, "anv1_safe").fault, "ARENA_STALE_ACCESS");
+  }
+
+  // ANV-2 (E0328)：视图逃出函数后销毁域再读 → Violation("UAF")
+  {
+    const ld = compile(`
+fn escape_view(s: arena str) -> str ! ArenaError {
+  val sv: str = s.get()?
+  return sv
+}
+fn anv2() -> isize ! ArenaError {
+  val a = BumpArena.new(64)
+  val s = a.alloc_str("boom")
+  val sv = escape_view(s)?
+  drop a
+  return sv.len()
+}
+`, "anv2.jn");
+    const r = run(ld, "anv2");
+    assert.equal(r.kind, "violation", r.detail);
+    assert.match(r.detail, /UAF/);
+  }
+
+  // ANV-3 (E0345 窄化禁令)：@safe 下别名置 null 导致返回 null 进 i64 报 TypeConfusion；对比 get_mut 拦下别名写
+  {
+    const ld = compile(`
+struct Node { opt: i64? }
+@safe("ANV-3")
+fn clear_opt(q: arena(mut) Node) -> void { q.opt = null }
+@safe("ANV-3 强制窄化")
+fn anv3_bad() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { opt: 7 }
+  if p.opt != null {
+    clear_opt(p)
+    return p.opt + 1
+  }
+  return 0
+}
+fn anv3_guarded() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { opt: 7 }
+  val g = p.get_mut()?
+  val hit: i64 = p.set(Node { opt: null }) catch e { if e is ArenaError.Borrowed { 1 } else { -1 } }
+  return hit + (g.opt ?? -99)
+}
+`, "anv3.jn");
+    assert.equal(run(ld, "anv3_bad").kind, "illtyped");
+    assert.equal(call(ld, "anv3_guarded"), 8n);
+  }
+
+  // ANV-4 (E0324)：绕过只读权限写入在无借用时放行（静态独占），有活跃借用仍触发 RBV
+  {
+    const ld = compile(`
+struct Node { kind: i64 }
+@safe("ANV-4")
+fn anv4_unborrowed() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  p.kind = 2
+  return p.kind
+}
+@safe("ANV-4 冲突")
+fn anv4_borrowed() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  val r = p.get()?
+  p.kind = 2
+  return r.kind
+}
+`, "anv4.jn");
+    assert.equal(call(ld, "anv4_unborrowed"), 2n);
+    assert.equal(run(ld, "anv4_borrowed").fault, "RUNTIME_BORROW_VIOLATION");
+  }
+
+  // ANV-5 (E0202)：val r = p.get()? 存活时 drop a → Pending 延迟释放，r 仍完好，新访得 Invalid，出口补释无泄漏
+  {
+    const ld = compile(`
+struct Node { kind: i64 }
+fn anv5() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 42 }
+  val r = p.get()?
+  drop a
+  val stale: Node = p.get() catch e { if e is ArenaError.Invalid { Node { kind: 100 } } else { Node { kind: -1 } } }
+  return r.kind + stale.kind
+}
+`, "anv5.jn");
+    assert.equal(call(ld, "anv5"), 142n);
+    assert.equal(run(ld, "anv5").kind, "pass");
+  }
+
+  // ANV-6 (E0211)：复制 BumpArena 两次先后析构 → DOUBLE_DROP
+  {
+    const ld = compile(`
+fn anv6() -> i64 {
+  val a = BumpArena.new(64)
+  val b = a
+  drop a
+  drop b
+  return 0
+}
+`, "anv6.jn");
+    const r = run(ld, "anv6");
+    assert.equal(r.kind, "violation", r.detail);
+    assert.match(r.detail, /DOUBLE_DROP/);
+  }
+
+  // ANV-7 (E0329)：无 @safe 直接访问失效指针 → ARENA_STALE_ACCESS 且 safeSite === null
+  {
+    const ld = compile(`
+struct Node { kind: i64 }
+fn anv7() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  drop a
+  return p.kind
+}
+`, "anv7.jn");
+    const r = run(ld, "anv7");
+    assert.equal(r.kind, "fault");
+    assert.equal(r.fault, "ARENA_STALE_ACCESS");
+    const ev = ld.rt.arenaFaultEvents[ld.rt.arenaFaultEvents.length - 1]!;
+    assert.equal(ev.safeSite, null);
+    assert.equal(ev.safeReason, null);
+  }
+
+  // ANV-8 (E0216)：对 arena E 直接模式匹配 is E.A(k) → matchAt 不脱壳 ArenaPtrV，返回 0 不读已释块内存
+  {
+    const ld = compile(`
+enum E { A(i64), B }
+fn anv8() -> i64 {
+  val a = BumpArena.new(64)
+  val p: arena E = new arena(a) E.A(5)
+  drop a
+  if p is E.A(k) { return k }
+  return 0
+}
+`, "anv8.jn");
+    assert.equal(call(ld, "anv8"), 0n);
+    assert.equal(run(ld, "anv8").kind, "pass");
+  }
+});
+
+test("Arena 返工补锁 V6（复制位界线不挂只读借用）与 V7（同语句调用级守卫返回即释放）", () => {
+  const ld = compile(`
+struct Node { kind: i64 }
+struct Wrap { n: Node }
+
+impl Node {
+  fn score(self) -> i64 { return self.kind }
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+fn rd(n: Node) -> i64 { return n.kind }
+fn inc(mut x: i64) -> i64 {
+  x = x + 10
+  return x
+}
+
+// V6-a：@safe 下 val v: Node = *p 为复制位，复制后不持 active_reads，随后同对象直写成功
+@safe("V6-a *p 复制位后写")
+fn v6_safe_copy_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val v: Node = *p
+  p.kind = 5
+  return v.kind * 10 + p.kind
+}
+
+// V6-b：@safe fn 返回 *p 为复制位，返回后调用方同对象 set 成功
+@safe("V6-b return *p 复制位")
+fn ret_deref(p: arena Node) -> Node { return *p }
+
+fn v6_return_deref_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  val n: Node = ret_deref(p)
+  p.set(Node { kind: 8 })?
+  return n.kind * 10 + p.get()?.kind
+}
+
+// V6-c：默认轨结构体字段构造位 Wrap { n: p.get()? } 为复制位，随后 set 成功
+fn v6_struct_field_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val w: Wrap = Wrap { n: p.get()? }
+  p.set(Node { kind: 6 })?
+  return w.n.kind * 10 + p.get()?.kind
+}
+
+// V6-d：默认轨 ?? 右侧 o ?? p.get()? 为复制位，随后 set 成功
+fn v6_coalesce_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val o: Node? = null
+  val n: Node = o ?? p.get()?
+  p.set(Node { kind: 7 })?
+  return n.kind * 10 + p.get()?.kind
+}
+
+// V6-e：@safe 切片元素复制位 val elem: Node = s[0]，随后 s[0].kind 写成功
+@safe("V6-e s[0] 复制位后写")
+fn v6_safe_slice_elem_copy_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 9 })
+  val elem: Node = s[0]
+  s[0].kind = 4
+  return elem.kind * 10 + s[0].kind
+}
+
+// V7-a：同语句先只读方法调用 p.score()、后可写方法调用 p.bump()，调用级守卫返回即释放无假冲突
+@safe("V7-a 同语句只读方法 + mut self 方法")
+fn v7_same_stmt_method() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.score() + p.bump()
+  return c * 10 + p.kind
+}
+
+// V7-b：同语句先只读实参 rd(*p)、后可变实参 inc(mut p.kind)，调用级守卫返回即释放无假冲突
+@safe("V7-b 同语句只读实参 + mut 实参")
+fn v7_same_stmt_args() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = rd(*p) + inc(mut p.kind)
+  return c * 100 + p.kind
+}
+
+// V7-c：同语句显式解引用 (*p).score() + (*p).bump()
+@safe("V7-c 同语句 (*p) 只读方法 + mut self 方法")
+fn v7_same_stmt_deref_method() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = (*p).score() + (*p).bump()
+  return c * 10 + p.kind
+}
+
+// V7-d：同语句默认轨链式只读调用 p.get()?.score() + @safe 可写调用 p.bump()
+@safe("V7-d 同语句 p.get()?.score() + p.bump()")
+fn v7_same_stmt_get_then_bump() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.get()?.score() + p.bump()
+  return c * 10 + p.kind
+}
+`, "p35_v6_v7_lock.jn");
+
+  assert.equal(call(ld, "v6_safe_copy_then_write"), 15n);
+  assert.equal(run(ld, "v6_safe_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_return_deref_then_write"), 48n);
+  assert.equal(run(ld, "v6_return_deref_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_struct_field_copy_then_write"), 26n);
+  assert.equal(run(ld, "v6_struct_field_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_coalesce_copy_then_write"), 37n);
+  assert.equal(run(ld, "v6_coalesce_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_safe_slice_elem_copy_then_write"), 94n);
+  assert.equal(run(ld, "v6_safe_slice_elem_copy_then_write").kind, "pass");
+
+  assert.equal(call(ld, "v7_same_stmt_method"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_method").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_args"), 1211n);
+  assert.equal(run(ld, "v7_same_stmt_args").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_deref_method"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_deref_method").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_get_then_bump"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_get_then_bump").kind, "pass");
+});
+
 console.log(`\n${passed} passed`);

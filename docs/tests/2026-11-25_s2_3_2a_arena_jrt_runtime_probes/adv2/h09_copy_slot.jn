@@ -1,0 +1,35 @@
+// 复制位置界线（附录 F E-m1）：复制后立即结束临时借用，之后同对象写必须成功
+struct Node { kind: i64 }
+@safe("H09a *p 复制位后写")
+fn h09a_safe_copy_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val v: Node = *p
+  p.kind = 5
+  return v.kind * 10 + p.kind
+}
+fn h09b_struct_field_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val w: Wrap = Wrap { n: p.get()? }
+  p.set(Node { kind: 6 })?
+  return w.n.kind * 10 + p.get()?.kind
+}
+struct Wrap { n: Node }
+fn h09c_coalesce_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val o: Node? = null
+  val n: Node = o ?? p.get()?
+  p.set(Node { kind: 7 })?
+  return n.kind * 10 + p.get()?.kind
+}
+@safe("H09d return *p 复制位")
+fn x_ret_deref(p: arena Node) -> Node { return *p }
+fn h09d_return_deref_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  val n: Node = x_ret_deref(p)
+  p.set(Node { kind: 8 })?
+  return n.kind * 10 + p.get()?.kind
+}

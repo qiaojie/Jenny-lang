@@ -1,0 +1,25 @@
+fn eat(own v: Vec<i64>) -> i64 { return v[0] }
+fn may(x: i64) -> i64 ! BoundsError {
+  if x < 0 { raise BoundsError.OutOfBounds }
+  return x
+}
+test "ok own then rebind" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  val a: i64 = eat(own ov)
+  ov = Vec.new()
+  ov.push(a + 1)
+  assert(ov[0] == 2)
+}
+test "ok question mark" {
+  val y: i64 = may(3)?
+  assert(y == 3)
+}
+test "ok same desc twice" {
+  val z: i64 = 1
+  assert(z == 1)
+}
+test "ok same desc twice" {
+  val z: i64 = 2
+  assert(z == 2)
+}

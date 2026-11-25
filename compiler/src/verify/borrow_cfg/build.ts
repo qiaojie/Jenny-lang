@@ -28,6 +28,7 @@ import type {
   Expr,
   FieldInit,
   FnDecl,
+  BlueprintTestBlock,
   ImplDecl,
   InitList,
   ModuleFile,
@@ -578,6 +579,28 @@ export function toCoreType(t: TypeExpr | null): CoreType | null {
   return coreType(t);
 }
 
+/** S2.3-2 R3 方案 (a)：沿当前模块的 `typeAliases` 展开表层 `TypeExpr` 别名，供 `core/arena_access.ts` 回调注入 */
+export function expandSurfaceTypeAlias(
+  t: TypeExpr | null,
+  seenAliases: Set<string> = new Set(),
+): TypeExpr | null {
+  if (t === null) return null;
+  if (t.kind !== "TypeName") return t;
+  const name = nomName(t);
+  const alias = typeAliases.get(name);
+  if (alias === undefined || alias.targets.length !== 1 || seenAliases.has(name)) return t;
+  seenAliases.add(name);
+  const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
+  const tps = alias.typeParams.filter((tp) => !tp.isConst);
+  const env = new Map<string, TypeExpr>();
+  tps.forEach((tp, i) => {
+    if (args[i] !== undefined) env.set(tp.name, args[i]!);
+  });
+  const expanded = expandSurfaceTypeAlias(substSurfaceType(alias.targets[0]!, env), seenAliases);
+  seenAliases.delete(name);
+  return expanded;
+}
+
 function buildBcExprNode(e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
@@ -877,6 +900,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
             sel: null,
             ty: coreType(s.typeAnn),
             init,
+            srcStmt: s,
             span: s.span,
           },
         ];
@@ -901,6 +925,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           sel: null,
           ty: coreType(s.typeAnn),
           init: buildBcExpr(s.value),
+          srcStmt: s,
           span: s.span,
         },
       ];
@@ -1511,6 +1536,10 @@ export function buildBorrowCfg(
       case "FnDecl":
         pushFn(item, null, null, [], fns, boundCtx, U(file, item.name));
         break;
+      case "BlueprintTestBlock":
+        // 台账 D262：surface/02 §2 规定测试块体按 `-> void!` 函数体处理，所有权检查同样要走一遍（此前不进 fns，块内移交、模态全部漏检）
+        pushFn(testBlockAsFn(item), null, null, [], fns, boundCtx, null);
+        break;
       case "ImplDecl": {
         const owner = implOwner(item);
         const target = implTarget(item);
@@ -1535,4 +1564,16 @@ export function buildBorrowCfg(
     }
   }
   return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
+}
+
+/** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */
+function testBlockAsFn(t: BlueprintTestBlock): FnDecl {
+  const span = t.span;
+  const voidTy: TypeExpr = { kind: "TypeName", span, path: ["void"], segArgs: [[]] } as unknown as TypeExpr;
+  return {
+    kind: "FnDecl", span, attrs: [], vis: null, isIter: false, isAsync: false,
+    name: "test " + t.desc, typeParams: [], params: [], variadic: null,
+    ret: { kind: "ReturnSpec", span, type: voidTy, error: { kind: "ErrorAny", span } },
+    mask: null, contracts: [], body: t.body,
+  };
 }

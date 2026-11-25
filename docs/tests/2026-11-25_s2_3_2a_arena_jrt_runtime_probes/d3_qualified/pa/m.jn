@@ -1,0 +1,13 @@
+module pa.m
+pub struct Node { pub kind: i64  pub extra: i64 }
+impl Node {
+  pub fn score(self) -> i64 { return self.kind * 100 + self.extra }
+  pub fn bump(mut self) -> void { self.extra = self.extra + 1 }
+}
+pub fn mk(mut a: BumpArena, k: i64) -> arena(mut) Node {
+  return new arena(a) Node { kind: k, extra: 0 }
+}
+pub fn read(p: arena Node) -> i64 ! ArenaError {
+  val r = p.get()?
+  return r.score()
+}

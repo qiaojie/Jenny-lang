@@ -1,0 +1,6 @@
+struct A { x: i64 }
+struct B { y: i64 }
+fn k<T: A | B>() -> T {
+  val t: T = null
+  return t
+}

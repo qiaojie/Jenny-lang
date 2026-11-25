@@ -27,10 +27,16 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
+import type { Expr as CoreExpr, TypeExpr } from "../core/ast.ts";
+import {
+  classifyArenaGetRole,
+  matchArenaBorrowCall,
+  type ArenaGetParent,
+} from "../core/arena_access.ts";
 import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
-import { toCoreType } from "../verify/borrow_cfg/build.ts";
+import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import { boundsExcludeView } from "./predicates.ts";
@@ -358,7 +364,14 @@ class Checker {
     return (code, span, message) => this.err(code as SemaCode, span, message);
   }
 
-  /** S2.3-1a/1d：检测 `recv.get()?` / `recv.get_opt()` / `recv.get_mut()?`（接收者为 arena 胖指针） */
+  private readonly resolveCoreExprTy = (x: CoreExpr): TypeExpr | null =>
+    expandSurfaceTypeAlias(x.ty ?? null);
+
+  /**
+   * S2.3-1a/1d + S2.3-2 R3 方案 (a)：经 `BcExpr.src` 强制调用中立层 `core/arena_access.ts` 的 `matchArenaBorrowCall`
+   * 检测 `recv.get()?` / `recv.get_opt()` / `recv.get_mut()?`。
+   * 失败关闭：若存在 arena `get/get_opt/get_mut` 调用却缺失 `e.src`，绝不静默降级为非借用位，而是经 `skip()` 记账并保留结构兜底判定。
+   */
   private arenaBorrowCall(
     e: BcExpr,
   ): { readonly method: "get" | "get_opt" | "get_mut"; readonly recv: BcExpr; readonly recvTy: Extract<CoreType, { kind: "name" }> } | null {
@@ -366,8 +379,16 @@ class Checker {
     if (inner.kind !== "call" || inner.callee.kind !== "field" || inner.args.length !== 0) return null;
     const m = inner.callee.name;
     if (m !== "get" && m !== "get_opt" && m !== "get_mut") return null;
+    if (e.src !== undefined) {
+      const matched = matchArenaBorrowCall(e.src, this.resolveCoreExprTy);
+      if (matched === null) return null;
+      const rt = this.tyOf(inner.callee.target);
+      if (!isArenaPtrType(rt) || rt === null || rt.kind !== "name") return null;
+      return { method: matched.method, recv: inner.callee.target, recvTy: rt };
+    }
     const rt = this.tyOf(inner.callee.target);
     if (!isArenaPtrType(rt) || rt === null || rt.kind !== "name") return null;
+    skip("arena-get-no-src", "capability", `${m}@${e.span.file}:${e.span.startLine}`);
     return { method: m, recv: inner.callee.target, recvTy: rt };
   }
 
@@ -1327,8 +1348,34 @@ class Checker {
     // 初值的 guard 来源在消费初值之前取（`own g` 把 g 标成已移交，但它的来源还要传给新绑定，结构设计卡 §2.5 第 1 条）
     const initSrcs = this.guardSources(st.init);
     const initArenaDom = this.arenaDomainOfExpr(peeled.expr);
-    // P-35 Q12：直接局部绑定 `val r = p.get()?` 属借用位置，登记同函数 BumpArena 域锁（E0202）
-    const initArenaLock = this.arenaDomainLockOfExpr(peeled.expr, true);
+    // P-35 Q12 + S2.3-2 R3 方案 (a)：统一经 `core/arena_access.ts` `classifyArenaGetRole` 判定绑定角色；
+    // 失败关闭：若 `st.srcStmt` 或 `peeled.expr.src` 缺失但命中 arena `get()`，保留旧挂锁判定并经 `skip()` 记账；
+    // 台账 D261：对 `var r = p.get()?` 暂保留检查器既有偏严域锁以锁死本单零诊断漂移（运行期按复制位处理）。
+    let allowSingleObjGetLock = false;
+    if (st.srcStmt !== undefined && peeled.expr.src !== undefined) {
+      const parent: ArenaGetParent =
+        st.srcStmt.kind === "ValStmt"
+          ? { kind: "ValStmt", stmt: st.srcStmt }
+          : { kind: "VarStmt", stmt: st.srcStmt };
+      const cls = classifyArenaGetRole(parent, st.srcStmt.value, this.resolveCoreExprTy, expandSurfaceTypeAlias);
+      if (cls !== null) {
+        allowSingleObjGetLock =
+          cls.role === "local_bind_read" ||
+          cls.role === "local_bind_mut" ||
+          cls.role === "view_borrow" ||
+          // D261：检查器对 `var r = p.get()?` 暂保留既有偏严域锁，不改本单检查结论
+          (st.srcStmt.kind === "VarStmt" && cls.call.method === "get");
+      } else {
+        // 如 `val r = p.get()?` 经多层 unwrap/deref 等复合路径，交由 arenaDomainLockOfExpr 按既定路径下钻
+        allowSingleObjGetLock = true;
+      }
+    } else {
+      if (this.arenaBorrowCall(peeled.expr) !== null) {
+        skip("arena-bind-no-src", "capability", `${st.name}@${st.span.file}:${st.span.startLine}`);
+      }
+      allowSingleObjGetLock = true;
+    }
+    const initArenaLock = this.arenaDomainLockOfExpr(peeled.expr, allowSingleObjGetLock);
     const initAb = this.arenaBorrowCall(peeled.expr);
     const initArenaMutObj = initAb !== null && initAb.method === "get_mut" && initAb.recvTy.name === ARENA_MUT;
     if (ty !== null && ty.kind === "unknown") {
@@ -2052,9 +2099,22 @@ class Checker {
           }
           return;
         }
-        // P-35 Q14：`p.get()?.m(...)` / `p.get_mut()?.m(...)` 返回视图时携带局部令牌（逃出报 E0328）
+        // P-35 Q14 + S2.3-2 R3 方案 (a)：`p.get()?.m(...)` / `p.get_mut()?.m(...)` 返回视图时携带局部令牌（逃出报 E0328）
         if (e.callee.kind === "field" && this.isViewTy(this.tyOf(e))) {
-          const recvAb = this.arenaBorrowCall(e.callee.target);
+          let isMethodRecvBorrow = false;
+          if (e.callee.target.src !== undefined) {
+            const cls = classifyArenaGetRole(
+              { kind: "MethodRecv" },
+              e.callee.target.src,
+              this.resolveCoreExprTy,
+              expandSurfaceTypeAlias,
+            );
+            isMethodRecvBorrow = cls !== null && cls.role !== "copy_slot";
+          } else if (this.arenaBorrowCall(e.callee.target) !== null) {
+            skip("arena-recv-no-src", "capability", `${e.callee.name}@${e.span.file}:${e.span.startLine}`);
+            isMethodRecvBorrow = true;
+          }
+          const recvAb = isMethodRecvBorrow ? this.arenaBorrowCall(e.callee.target) : null;
           if (recvAb !== null) {
             const rp = this.rootPath(recvAb.recv);
             const rb = rp !== null ? this.lookup(rp.name) : null;

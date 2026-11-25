@@ -1,0 +1,20 @@
+module case
+import pa.m
+import pa.m.{eat}
+test "qualified use after own" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  val a: i64 = m.eat(own ov)
+  assert(ov.len() == 1)
+}
+test "member import use after own, shadowed name" {
+  var m2: Vec<i64> = Vec.new()
+  m2.push(1)
+  val take: i64 = eat(own m2)
+  assert(m2.len() == take)
+}
+test "qualified ok" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(7)
+  assert(m.eat(own ov) == 7)
+}

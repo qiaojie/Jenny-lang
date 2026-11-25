@@ -1,0 +1,22 @@
+// case: E0201-P21
+// spec: surface/02 §2（`test` 块体按 `-> void!` 函数体处理，台账 D262 对照正例）：测试块里 own 移交给 own 形参、移交后不再使用，零诊断且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+fn take(own v: Vec<i64>) -> i64 {
+  return v[0] + v.len()
+}
+
+fn peek(v: Vec<i64>) -> i64 {
+  return v[1]
+}
+
+test "own transfer then no reuse" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(4)
+  ov.push(5)
+  assert(peek(ov) == 5)
+  val a: i64 = take(own ov)
+  assert(a == 6)
+}

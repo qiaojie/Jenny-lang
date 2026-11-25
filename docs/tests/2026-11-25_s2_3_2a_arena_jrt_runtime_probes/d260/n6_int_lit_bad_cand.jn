@@ -1,0 +1,2 @@
+struct A { x: i64 }
+fn k<T: i64 | A>() -> T { return 3 }

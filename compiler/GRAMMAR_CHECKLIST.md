@@ -101,7 +101,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | `Block` | mvp | — | ✅ | ✅ | ✅ | — |
 | `Stmt` | mvp | — | ✅ | — | — | — |
-| `AnnotatedStmt` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `AnnotatedStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `ValStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `VarStmt` | mvp | — | ✅ | ✅ | ✅ | — |
 | `AssignStmt` | mvp | — | ✅ | ✅ | ✅ | — |

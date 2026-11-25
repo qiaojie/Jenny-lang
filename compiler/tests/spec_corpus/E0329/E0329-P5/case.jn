@@ -3,7 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+// exec: skip 纯 .jni 外部蓝图 pa.Node.get 无实现体
 
 module case
 import pa
