@@ -1,0 +1,18 @@
+// case: E0345-P93
+// spec: next/00 §2.2、§3.2（台账 D267 正交扫描格 20）：`-> void` 块体闭包块尾为 `FieldExpr` 丢弃语句时不崩溃
+// expect: -
+// mode: run
+// milestone: M5
+
+struct BoxVal { x: i64 }
+
+fn go() -> i64 {
+  var hit: i64 = 0
+  val cb = fn[mut hit](p: BoxVal) -> void {
+    hit = p.x
+    p.x
+  }
+  cb(BoxVal { x: 9 })
+  assert(hit == 9)
+  return hit
+}

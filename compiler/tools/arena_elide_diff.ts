@@ -1770,10 +1770,8 @@ test "cli arena elide switch" {
 // 7b. jenny check 过检守卫（仅允许确属检查器静态拒绝或基线 D267 阻挡的用例列为例外）
 // ---------------------------------------------------------------------------
 
-/** 显式过检例外名单：key = 用例 ID，value = 不可过检的精确原因（陈旧例外将被断言拒绝） */
-const CHECK_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
-  ["t12b_base_default_same", "台账 D267：闭包体内 `p.set(...)?` 语句触发基线检查器 TyCoverageError"],
-]);
+/** 显式过检例外名单：key = 用例 ID，value = 不可过检的精确原因（陈旧例外将被断言拒绝；D267 修好后已清空） */
+const CHECK_EXEMPTIONS: ReadonlyMap<string, string> = new Map();
 
 function verifyCheckGate(
   inlineSpecs: readonly DiffCaseSpec[],

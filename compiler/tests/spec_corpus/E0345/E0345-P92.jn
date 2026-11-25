@@ -1,0 +1,16 @@
+// case: E0345-P92
+// spec: next/00 §2.2、§3.2（台账 D267 正交扫描格 12）：`-> void` 块体闭包块尾为 `IdentExpr` 丢弃语句时不崩溃
+// expect: -
+// mode: run
+// milestone: M5
+
+fn go() -> i64 {
+  var hit: i64 = 0
+  val cb = fn[mut hit](x: i64) -> void {
+    hit = x
+    x
+  }
+  cb(7)
+  assert(hit == 7)
+  return hit
+}

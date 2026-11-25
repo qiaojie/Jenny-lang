@@ -1,0 +1,26 @@
+// case: E0345-P85
+// spec: next/00 §2.2、§3.2；core/04 §4（台账 D267）：栈闭包块体以 `expr?` 作块尾语句（`-> void ! E`）不崩溃，错误经 `?` 传出闭包由调用方捕获
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+  if x < 0 { raise PropErr.Bad }
+  return x + 10
+}
+
+fn run_case(k: i64) -> i64 ! PropErr {
+  val cb = fn[k]() -> void ! PropErr {
+    may_fail(k)?
+  }
+  cb()?
+  return k + 1
+}
+
+fn go() -> i64 {
+  assert((run_case(5) catch -1) == 6)
+  assert((run_case(-1) catch -1) == -1)
+  return 1
+}

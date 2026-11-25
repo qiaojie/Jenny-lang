@@ -1,0 +1,29 @@
+// case: E0345-P88
+// spec: next/00 §2.2、§3.2；core/04 §4（台账 D267 正交扫描格 4）：嵌套闭包块尾 `expr?` 语句不崩溃且逐层传出错误
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+  if x < 0 { raise PropErr.Bad }
+  return x
+}
+
+fn run_case(k: i64) -> i64 ! PropErr {
+  val outer = fn[k]() -> void ! PropErr {
+    val inner = fn[k]() -> void ! PropErr {
+      may_fail(k)?
+    }
+    inner()?
+  }
+  outer()?
+  return k + 4
+}
+
+fn go() -> i64 {
+  assert((run_case(2) catch -1) == 6)
+  assert((run_case(-4) catch -1) == -1)
+  return 1
+}

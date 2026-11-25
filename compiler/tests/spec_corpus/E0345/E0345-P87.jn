@@ -1,0 +1,26 @@
+// case: E0345-P87
+// spec: next/00 §2.2、§3.2；core/04 §4（台账 D267 正交扫描格 3）：堆闭包 `new heap fn[copy k]` 块尾 `expr?` 语句不崩溃且正确传播错误
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+  if x < 0 { raise PropErr.Bad }
+  return x
+}
+
+fn run_case(k: i64) -> i64 ! PropErr {
+  val cb: heap fn() -> void ! PropErr = new heap fn[copy k]() -> void ! PropErr {
+    may_fail(k)?
+  }
+  cb()?
+  return k + 3
+}
+
+fn go() -> i64 {
+  assert((run_case(4) catch -1) == 7)
+  assert((run_case(-3) catch -1) == -1)
+  return 1
+}

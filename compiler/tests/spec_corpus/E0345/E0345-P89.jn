@@ -1,0 +1,29 @@
+// case: E0345-P89
+// spec: next/00 §2.2、§3.2；core/04 §4（台账 D267 正交扫描格 5）：闭包直接作调用实参传入且块尾为 `expr?` 语句，不崩溃且正确传播错误
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+  if x < 0 { raise PropErr.Bad }
+  return x
+}
+
+fn invoke(f: fn() -> void ! PropErr) -> void ! PropErr {
+  f()?
+}
+
+fn run_case(k: i64) -> i64 ! PropErr {
+  invoke(fn[k]() -> void ! PropErr {
+    may_fail(k)?
+  })?
+  return k + 5
+}
+
+fn go() -> i64 {
+  assert((run_case(1) catch -1) == 6)
+  assert((run_case(-5) catch -1) == -1)
+  return 1
+}

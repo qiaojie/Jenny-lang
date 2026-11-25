@@ -1,0 +1,30 @@
+// case: E0345-P91
+// spec: next/00 §2.2、§3.2；core/04 §4（台账 D267 正交扫描格 19）：闭包体语句位 `match` 表达式臂为 `expr?` 语句，不崩溃且正确传播错误
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+  if x < 0 { raise PropErr.Bad }
+  return x
+}
+
+fn run_case(n: i64) -> i64 ! PropErr {
+  val cb = fn(v: i64) -> void ! PropErr {
+    match v {
+      0 -> may_fail(1)?
+      _ -> may_fail(v)?
+    }
+  }
+  cb(n)?
+  return n + 20
+}
+
+fn go() -> i64 {
+  assert((run_case(0) catch -1) == 20)
+  assert((run_case(3) catch -1) == 23)
+  assert((run_case(-1) catch -1) == -1)
+  return 1
+}

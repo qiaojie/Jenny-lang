@@ -1482,8 +1482,9 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       };
       if (e.body.kind === "Block") {
         // R6-F1：块体即多行闭包，全出口须显式 return；单行简写为 `=> expr` 表达式体（S1.1 验收 B3，撤销尾值块豁免）
+        // 台账 D267：多行闭包块体与具名函数（decl_rules.ts visitFn）走同一丢弃块尾入口（tailExpected = null）
         if (e.ret !== null && scalarOf(e.ret.type) !== "void") checkReturnExits(dc, "闭包", e.ret.type, e.body, e.span, cenv, false);
-        blockLits(dc, e.body, e.ret?.type ?? null, cenv);
+        blockLits(dc, e.body, null, cenv);
       } else {
           // S5b1-5（第 6 类值位置）：箭头体，去向是闭包返回类型
         check(dc, 

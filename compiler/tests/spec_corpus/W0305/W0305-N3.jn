@@ -1,0 +1,14 @@
+// case: W0305-N3
+// spec: next/00 §3.2、next/08（台账 D267 正交扫描格 14）：`-> void` 块体闭包块尾丢弃型 `*p` 与具名函数同口径报 W0305
+// expect: W0305
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val p: heap i64 = new heap i64 { 1 }
+  val cb = fn[p]() -> void {
+    *p
+  }
+  cb()
+  return 0
+}
