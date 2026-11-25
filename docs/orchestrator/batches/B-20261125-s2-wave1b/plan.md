@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
@@ -31,6 +31,8 @@
 | P06 | T-20261125-assoc-proj-category | 验收线退回（含健全性缺陷 2 个，自主返工）：R1（健全性回归）：修 borrow_cfg/types.ts#abstractNameMayBeView 的集合 | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P07 | T-20261125-assoc-proj-category | 【流程摩擦·claude-acceptance·独立复核】交接单“需要停下来问”第 2 条要求保守误拒时停下来问，验收 SOP §5 第 4 条又只允许 1 轮 | 低 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P08 | T-20261125-assoc-proj-category | 返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr：本单修 D256（Major，健全性） | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
+| P09 | T-20261125-d258-paired-assoc-binding | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-d258-paired-assoc-binding.md § | 低 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
+| P10 | T-20261125-d258-paired-assoc-binding | 完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分：任务 T-20261125-d258- | 低 | 待处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -42,6 +44,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261125-assoc-proj-category | 规范裁定：完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627 | 已拍板 | 选 A：按建议 | [decisions/T-20261125-assoc-proj-category_Q1.md](decisions/T-20261125-assoc-proj-category_Q1.md) |
 | Q02 | T-20261125-assoc-proj-category | 返工上限：返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr | 已拍板 | 选 A：继续 | [decisions/T-20261125-assoc-proj-category_Q2.md](decisions/T-20261125-assoc-proj-category_Q2.md) |
+| Q03 | T-20261125-d258-paired-assoc-binding | 规范裁定：完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分 | 待拍板 | — | [decisions/T-20261125-d258-paired-assoc-binding_Q1.md](decisions/T-20261125-d258-paired-assoc-binding_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -159,6 +162,14 @@
 - **做了什么**：在 orch/T-20261125-assoc-proj-category 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m38s
 - **相关产出**：提交 `05072cb2`
+
+#### 任务 T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-11-25 22:11:04 +09:00）
+
+- **做了什么**：第 0 步分析、设计卡和 4777 个文件的全仓影响面预扫已经做完并提交，确认了蓝图一致性检查漏掉关联类型绑定和没展开 Self.Item 的根因，同时也顺带查出两项范围外的既有漏比项并已登记新台账（D263 和 D264）留后续单。现在停下来请您一次性确认两件事：一是拍板 surface/02 和诊断注册表的澄清文案；二是确认把 trait impl 里没写 pub 的方法也纳入签名比对（否则像交接单示例里那样省略 pub 的方法根本走不到 Self.Item 比对，全仓预扫确认零误伤，只会让一条历史反例探针补报本就该报的错）。您选推荐方案 A 后可直接进入编码，不用重跑第 0 步。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m57s · 测试耗时 0s · Token 561.9k（in 460.7k / out 101.1k / think 52.4k / cache 11.04M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261125-d258-paired-assoc-binding.md](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,11 +194,13 @@
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（规范裁定：完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分）。
+- **总耗时拆解**：总 19m57s（Agent 19m57s + 测试 0s）
+- **累计 Token 与费用**：agy 561.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-d258-paired-assoc-binding.md §“用户已定”第 38 行要求规范口径开跑前由用户确认并由验收线补记在该节，且 §“需要停下来问”第 77 行要求未确认时发 NEED_HUMAN，但编排器在确认结果未落盘交接单前已启动 STEP0_IMPL（且 docs/rules/agent_collaboration.md §4 禁止验收线回改交接单前文）；本轮完整提交第 0 步设计卡、正交实测与全仓预扫后，合并待确认项一次性发 NEED_HUMAN 交由决策单记录。
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
