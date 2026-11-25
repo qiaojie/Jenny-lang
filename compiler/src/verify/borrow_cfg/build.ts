@@ -28,6 +28,7 @@ import type {
   Expr,
   FieldInit,
   FnDecl,
+  BlueprintTestBlock,
   ImplDecl,
   InitList,
   ModuleFile,
@@ -1535,6 +1536,10 @@ export function buildBorrowCfg(
       case "FnDecl":
         pushFn(item, null, null, [], fns, boundCtx, U(file, item.name));
         break;
+      case "BlueprintTestBlock":
+        // 台账 D262：surface/02 §2 规定测试块体按 `-> void!` 函数体处理，所有权检查同样要走一遍（此前不进 fns，块内移交、模态全部漏检）
+        pushFn(testBlockAsFn(item), null, null, [], fns, boundCtx, null);
+        break;
       case "ImplDecl": {
         const owner = implOwner(item);
         const target = implTarget(item);
@@ -1559,4 +1564,16 @@ export function buildBorrowCfg(
     }
   }
   return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
+}
+
+/** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */
+function testBlockAsFn(t: BlueprintTestBlock): FnDecl {
+  const span = t.span;
+  const voidTy: TypeExpr = { kind: "TypeName", span, path: ["void"], segArgs: [[]] } as unknown as TypeExpr;
+  return {
+    kind: "FnDecl", span, attrs: [], vis: null, isIter: false, isAsync: false,
+    name: "test " + t.desc, typeParams: [], params: [], variadic: null,
+    ret: { kind: "ReturnSpec", span, type: voidTy, error: { kind: "ErrorAny", span } },
+    mask: null, contracts: [], body: t.body,
+  };
 }

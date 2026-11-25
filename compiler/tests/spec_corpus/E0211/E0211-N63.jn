@@ -1,0 +1,15 @@
+// case: E0211-N63
+// spec: surface/02 §2（`test` 块体按 `-> void!` 函数体处理）、core/02 §2.1（台账 D262）：测试块里把 own 实参传给 mut 形参同样报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn take(mut v: Vec<i64>) -> i64 {
+  return v[0]
+}
+
+test "own into mut param" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  assert(take(own ov) == 1)
+}

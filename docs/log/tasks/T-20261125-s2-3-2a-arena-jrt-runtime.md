@@ -58,9 +58,11 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
-  "expected_other_change": []
+  "expected_other_change": ["library/std/mem/mod.jni"]
 }
 ```
+
+> 2026-11-25 合入前预演修复 `D262`（`claude-code`）追加：测试块体进借用层后，`library/std/mem/mod.jni` 的测试块 `replace(mut a, own 99)` 新增 1 条 `W0203_REDUNDANT_OWN` 警告（0 错误 → 0 错误）；全仓其余 4765 个文件诊断不变，新增拒绝 / 新增接受 0。
 
 ---
 
@@ -171,6 +173,17 @@
   - **返工 #2 提交：** `095a95ae`（`[agy-code] test(compiler): 返工 #2 按 Q3 补锁 V6/V7 测例并恢复 P-35 状态栏`）。
 
 ---
+
+## 合入前预演修复记录（2026-11-25，Q4：用户选 A；`claude-code`）
+
+- **起因：** 合入前门禁预演 `--no-ff` 合并 `origin/develop`（`45565179`）冲突：`docs/ledger/compiler.md`、`docs/tests/fuzz_seeds.json`。
+- **解冲突（合并提交 `e334c855`）：** 本单 `D259` 与已合入的 `T-20261125-assoc-proj-category` 的 `D259` 撞号，本单改编 **`D261`**（同步 `ownership_checker.ts` 注释、`jrt_tests.ts`、回测清单与本日志；验收报告与留出探针保留原文，台账行注明原编号）；`fuzz_seeds.json` 两批分配记录合并，`next_seed` 取 `20280026`（两批并行各自分配了 `20280023`/`20280024`，编排器种子去重看不到另一台机器未合入分支上的分配）。
+- **合并后 `regress --full` 39/40：** E24（`fuzz --seed 1`）命中 1 例内存健全性缺陷。最小化程序在合并前分支 `e4ecfbf8` 与 `origin/develop` 上同样零诊断并泄漏——基线既有；合并只是改变了语料组成，使种子 1 选中了这条变异。
+- **根因与修复（`D262`，根本）：** `verify/borrow_cfg/build.ts` 第 2 遍只收集函数与方法，`test` 块体从不进所有权检查。按 surface/02 §2“块体按 `-> void!` 函数体处理”，新增 `testBlockAsFn` 把测试块包成无形参、返回 `void!` 的函数交 `pushFn`。
+- **先红后绿：** 新增 `E0211-N63`、`E0201-N58`（修前缺码，2 条红）与正例 `E0201-P21`（修前后均绿，`jrt` 跑通）。
+- **撤回变异 M14（导出副本）：** 去掉 `BlueprintTestBlock` 分支 → `E0211-N63`、`E0201-N58` 变红。
+- **实测：** `regress --full` 40/40（E24 健全性缺陷 0/0）；`--catalog` 309/309 一致；`compiler` `tsc` 0 错误；`impact_scan`（修复前合并树 → 修复后）相同 4765、其他诊断变化 1（`library/std/mem/mod.jni` 新增 `W0203`，已写入 `impact-predict`），新增拒绝 / 接受 0。
+- **状态：** 🔎 自检通过，待独立验收（合并与 `D262` 均在原验收提交 `2778e778` 之后，需重新验收）。
 
 ## 需留意事项（告知）
 
