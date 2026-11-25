@@ -72,3 +72,12 @@
 
 1. 全部改动提交到 `orch/T-20261126-d267-d268-closure-prop-assert`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-d267-d268-closure-prop-assert` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：D267 已定位单行根本修法，但 D268“仅测试区识别内建 assert”要求与现有 272 个 .jn 语料/测试文）
+
+- **选择：** A（（推荐）单一判定按“非局部且未决议到任何用户声明（declKey === undefined）”识别内建 assert，暂保留 .jn 驱动内建兼容并登记后续清债台账）；动作：resume（→ IMPLEMENTING）
+- **说明：** 好的
+- **拍板人与时间：** human，2026-11-26 02:18:50 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md`
