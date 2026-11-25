@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 4/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -40,7 +40,7 @@
 | P16 | T-20261125-s2-3-2b-arena-elide-diff | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“要做什么 #4”要求把“默认不消除”列为待裁定，但交接单起草早于第 1 单决策单 | 低 | 已处理 | [issues/T-20261125-s2-3-2b-arena-elide-diff.md](issues/T-20261125-s2-3-2b-arena-elide-diff.md) | — |
 | P17 | T-20261125-s2-3-2b-arena-elide-diff | 第 0 步设计卡（共用设计卡 §11 加任务日志）结构合格：单一出口、3 处差距、两类前提判定器、12 条失败关闭防线、：本单是 S2.3-2 第 2 单，任务 | 低 | 已处理 | [issues/T-20261125-s2-3-2b-arena-elide-diff.md](issues/T-20261125-s2-3-2b-arena-elide-diff.md) | — |
 | P18 | T-20261125-s2-3-2b-arena-elide-diff | 【流程摩擦·claude-acceptance·独立复核】Neither the handoff nor the implementation SOP requ | 低 | 已处理 | [issues/T-20261125-s2-3-2b-arena-elide-diff.md](issues/T-20261125-s2-3-2b-arena-elide-diff.md) | — |
-| P19 | T-20261125-s2-3-2b-arena-elide-diff | 验收线退回：Add FC2-8 control-flow adversarial cases to E41: a kill at the end of a wh | 低 | 待处理 | [issues/T-20261125-s2-3-2b-arena-elide-diff.md](issues/T-20261125-s2-3-2b-arena-elide-diff.md) | — |
+| P19 | T-20261125-s2-3-2b-arena-elide-diff | 验收线退回：Add FC2-8 control-flow adversarial cases to E41: a kill at the end of a wh | 低 | 已处理 | [issues/T-20261125-s2-3-2b-arena-elide-diff.md](issues/T-20261125-s2-3-2b-arena-elide-diff.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -270,6 +270,12 @@
 - **做了什么**：返工两项必改已全部补齐：一是在差分对抗门禁里补上了循环头与分支汇合、内层块析构四类控制流对抗用例及对应显式变异，实测验收报告点名的三刀撤回变异均立刻转红；二是给全部对抗用例补齐了类型标注并去掉了无效释放，加上了自动过检守卫，除唯一受既有基线缺陷阻挡的闭包传播用例列入显式例外名单外，其余五十条对抗用例均零错误过检。全量回归 41 项、目录校验与预检全部通过，待独立复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m35s · 测试耗时 0s · Token 197.9k（in 142.8k / out 55.1k / think 10.5k / cache 9.58M） · 3 轮
 - **相关产出**：提交 `48ee0a23` · [docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-25 23:43:12 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261125-s2-3-2b-arena-elide-diff。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m43s
+- **相关产出**：提交 `d0794c5b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -310,8 +316,8 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h25m（Agent 1h19m + 测试 5m48s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h28m（Agent 1h19m + 测试 8m32s）
 - **累计 Token 与费用**：agy 1.39M · claude 9.96M ($5.94)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
 - **需你留意的任务事项（共 7 项）**：

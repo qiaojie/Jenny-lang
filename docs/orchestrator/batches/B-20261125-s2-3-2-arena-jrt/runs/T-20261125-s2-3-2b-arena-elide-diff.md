@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：68b88ae0
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h25m（Agent 1h19m + 测试 5m48s）；消耗：agy 1.39M · claude 9.96M ($5.94)
+- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：d0794c5b
+- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h28m（Agent 1h19m + 测试 8m32s）；消耗：agy 1.39M · claude 9.96M ($5.94)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-25 23:11:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
 | 2026-11-25 23:25:49 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-25 23:40:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 48ee0a23 |
+| 2026-11-25 23:43:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
 
 ## 主控实测
 
