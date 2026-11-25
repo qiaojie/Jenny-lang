@@ -1,0 +1,24 @@
+// case: E0345-N318
+// spec: core/01 §1.4、next/01 §1.1 第 3 条（D248 返工 R2 / D257 反例，对照 B28）：单 trait 关联类型投影 via_gt(ob) 归一为 str，进入 OwnedBuf 位报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct OwnedBuf { buf: String }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for OwnedBuf {
+  type Item = str
+  fn get(self) -> str { return self.buf.as_str() }
+}
+impl OwnedBuf {
+  fn peek(self) -> i64 { return self.buf.len() }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn f() -> i64 {
+  val ob: OwnedBuf = OwnedBuf { buf: String.from_str("abcdef") }
+  val v: OwnedBuf = via_gt(ob)
+  return v.peek()
+}

@@ -371,6 +371,7 @@ export const visitFn = (dc: DeclCheckCtx,
   outerTypeParams: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
   outerTypeParamSets: ReadonlyMap<string, CandSet> = new Map(),
   outerConstParams: ReadonlyMap<string, TypeExpr> = new Map(),
+  selfTraitKey: string | null = null,
 ): void => {
   const env = new Map<string, TypeExpr>();
   checkGuardParamModes(dc, d.params);
@@ -388,6 +389,7 @@ export const visitFn = (dc: DeclCheckCtx,
     typeParamAliases: extractBoundAliasInfo(dc, d.typeParams),
     constParams: nextConstParams,
     selfImpl: selfType !== null && !outerTypeParams.has("Self") ? selfType : null,
+    selfTraitKey: selfType !== null && !outerTypeParams.has("Self") ? selfTraitKey : null,
   };
   if (d.ret !== null) env.set("result", d.ret.type);
   for (const c of d.contracts) {
@@ -660,7 +662,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             }
             seenEqSources.add(implKey);
           }
-          visitFn(dc, m, selfT, implBounds, implSets, implConstParams);
+          visitFn(dc, m, selfT, implBounds, implSets, implConstParams, d.forType !== null ? nomName(d.target) : null);
         } else if (m.kind === "ConstDecl") {
           // S5b1-6（第 2 类值位置）：impl 成员常量初值走 check——按声明类型兼容
           check(dc, m.value, m.type, new Map(), "常量初值");

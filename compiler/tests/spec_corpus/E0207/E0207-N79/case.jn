@@ -1,0 +1,15 @@
+// case: E0207-N79
+// spec: core/03 §3.6、next/01 §1.1 第 3 条（D248 返工 R1 反例）：同模块配对 .jni/.jn 调用 via_gt 传临时 OwnedBuf，精确归一后只报 E0207（不误叠 E0345）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+impl Gt for OwnedBuf {
+  type Item = str
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+pub fn f() -> i64 {
+  val v: str = via_gt(OwnedBuf { buf: String.from_str("abc") })
+  return v.len()
+}

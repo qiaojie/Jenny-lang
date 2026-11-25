@@ -1534,6 +1534,76 @@ pub fn f<T: NonView>(t: T) -> i64 { return 0 }
     "T: NonView 调约束 trait 未声明的 blanket_only 不得被 resolveBoundMethodSig 截断（保留 selectMethodSig 兜底）");
 });
 
+test("T58 D248/D257（返工精准锁定）：两 trait 同名 Item 保留归属 trait、配对 .jni/.jn 合并去重无杂码、未归一具体投影失败关闭", () => {
+  // 1) 两 trait 同名 Item 正例（B26）与类型混淆反例（B27）及真歧义失败关闭（E0345-N320）
+  expect(`
+struct Holder { s: str }
+struct OwnedBuf { buf: String }
+trait Gt { type Item; fn get(self) -> Self.Item }
+trait Gn { type Item; fn gn(self) -> Self.Item }
+impl Gt for Holder { type Item = str; fn get(self) -> str { return self.s } }
+impl Gn for Holder { type Item = i64; fn gn(self) -> i64 { return 1 } }
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn ok() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val v: str = via_gt(h)
+  return v.len()
+}
+`, []);
+  expect(`
+struct OwnedBuf { buf: String }
+trait Gt { type Item; fn get(self) -> Self.Item }
+trait Gn { type Item; fn gn(self) -> Self.Item }
+impl Gt for OwnedBuf { type Item = str; fn get(self) -> str { return self.buf.as_str() } }
+impl Gn for OwnedBuf { type Item = str; fn gn(self) -> str { return "k" } }
+impl OwnedBuf { fn peek(self) -> i64 { return self.buf.len() } }
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn bad() -> i64 {
+  val ob: OwnedBuf = OwnedBuf { buf: String.from_str("abcdef") }
+  val v: OwnedBuf = via_gt(ob)
+  return v.peek()
+}
+`, ["E0345_TYPE_MISMATCH"]);
+  expect(`
+struct OwnedBuf { buf: String }
+trait Gt { type Item; fn get(self) -> Self.Item }
+trait Gn { type Item; fn gn(self) -> Self.Item }
+impl Gt for OwnedBuf { type Item = str; fn get(self) -> str { return self.buf.as_str() } }
+impl Gn for OwnedBuf { type Item = i64; fn gn(self) -> i64 { return 1 } }
+fn bad(x: OwnedBuf.Item) -> OwnedBuf { return x }
+`, ["E0345_TYPE_MISMATCH"]);
+  // 2) 同模块配对 .jni/.jn 正例（B24 零诊断）与反例（B25 纯 E0207 无 E0345 杂码）
+  withTmpDir((dir) => {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\nversion = "0.1.0"\n`);
+    writeFileSync(join(dir, "case.jni"), [
+      "```jenny_decl",
+      "module case",
+      "pub struct Holder { pub s: str }",
+      "pub struct OwnedBuf { pub buf: String }",
+      "pub trait Gt { type Item; fn get(self) -> Self.Item }",
+      "impl Gt for Holder { type Item = str; fn get(self) -> str }",
+      "impl Gt for OwnedBuf { type Item = str; fn get(self) -> str }",
+      "pub fn via_gt<T: Gt>(t: T) -> T.Item",
+      "pub fn ok() -> i64",
+      "pub fn f() -> i64",
+      "```",
+    ].join("\n") + "\n");
+    const jnPath = join(dir, "case.jn");
+    writeFileSync(jnPath, [
+      "module case",
+      "impl Gt for Holder { type Item = str; fn get(self) -> Self.Item { return self.s } }",
+      "impl Gt for OwnedBuf { type Item = str; fn get(self) -> str { return self.buf.as_str() } }",
+      "pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }",
+      "pub fn ok() -> i64 { val h: Holder = Holder { s: \"abc\" }; val v: str = via_gt(h); return v.len() }",
+      "pub fn f() -> i64 { val v: str = via_gt(OwnedBuf { buf: String.from_str(\"abc\") }); return v.len() }",
+    ].join("\n") + "\n");
+    const r = checkFile(jnPath, false);
+    const codes = [...new Set(r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)))].sort();
+    assert.deepEqual(codes, ["E0207_LOCAL_VIEW_RETURN_ESCAPE"], `配对模块应仅报 E0207 且不得误叠 E0345，实得 [${codes.join(", ")}]`);
+  });
+});
+
+
 
 
 

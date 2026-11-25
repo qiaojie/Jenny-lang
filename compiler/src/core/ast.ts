@@ -85,7 +85,7 @@ export interface Inst {
  * 不是语法子树的字段（R15 S5 设计 §3.1，附录 T S5-T1）：全部反射遍历、序列化、结构比较都跳过它们。
  * S4 的 `grouped`、`pipe` 不在其中（它们不是子树，遍历走进去也无害）；结构比较另跳过 SYNTAX_MARK_KEYS。
  */
-export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "pkgModKey", "pkgId"]);
+export const NON_CHILD_KEYS: ReadonlySet<string> = new Set(["span", "ty", "coerce", "inst", "iterFn", "itemTy", "secondTy", "binderTy", "ext", "declKey", "declSegs", "projTrait", "pkgModKey", "pkgId"]);
 
 /**
  * 语法痕迹标记（S4 的 `grouped`、`pipe`）：不改变表达式的意义（括号透明，台账 D12）。结构比较、拼键时与 NON_CHILD_KEYS
@@ -169,6 +169,8 @@ export interface TypeName extends Node {
   readonly declKey?: string;
   /** 路径里“模块前缀 + 类型名”占的段数；之后的段是类型成员（变体、关联类型） */
   readonly declSegs?: number;
+  /** 关联类型投影首段归一归属的 trait 唯一名（由调用点/Self 代换从被调方约束传入，供单源 resolveAssocChain 消歧） */
+  readonly projTrait?: string;
 }
 
 /** 单文件（没有 `module` 头）单元的模块键（next/01 §2.2 的 `<main>`） */

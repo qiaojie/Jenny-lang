@@ -1,0 +1,34 @@
+// case: E0203-P13
+// spec: core/03 §3.6、next/01 §1.1 第 3 条（D248 返工 R1 正例）：宿主含视图字段且同时实现两个带 Item 的 trait，mut out: T.Item 经 Gn(NonView) 精确归一为 i64 零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+struct HS { s: str, n: i64 }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+trait Gn {
+  type Item: NonView
+  fn gn(self) -> Self.Item
+}
+impl Gt for HS {
+  type Item = i64
+  fn get(self) -> i64 { return self.n }
+}
+impl Gn for HS {
+  type Item = i64
+  fn gn(self) -> i64 { return self.n }
+}
+fn put<T: Gn>(t: T, mut out: T.Item) -> void { out = t.gn() }
+
+fn main() -> i64 {
+  var buf: String = String.from_str("hello")
+  var n: i64 = 0
+  put(HS { s: buf.as_str(), n: 3 }, mut n)
+  buf = String.from_str("x")
+  if n == 3 { return 0 }
+  return 1
+}

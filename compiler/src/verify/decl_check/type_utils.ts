@@ -144,35 +144,64 @@ export function expandAliasWithMap(
 }
 
 /** 关联类型投影判定：未实例化抽象投影（T.Item / Self.Item / T.It.Item：无 declKey 且 path>=2）或具体投影（Holder.Item / Foo<i64>.Item：declSegs < path.length） */
-export function isAbstractAssocProj(t: TypeExpr): t is TypeName {
+export function isAbstractAssocProj(t: TypeExpr): boolean {
   return t.kind === "TypeName" && t.declKey === undefined && t.path.length >= 2;
 }
 export function isConcreteAssocProj(t: TypeExpr): boolean {
   return t.kind === "TypeName" && t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length;
 }
-function replaceProjHead(t: TypeName, head: TypeExpr, restSegArgs: readonly (readonly TypeExpr[])[]): TypeExpr {
+/** 仍未归一的具体宿主关联类型投影（Holder.Item / Foo<i64>.Item / i64.Item 等）：绝不能退化为宿主名义类型，必须失败关闭 */
+export function isUnresolvedConcreteProj(t: TypeExpr): boolean {
+  if (t.kind !== "TypeName") return false;
+  if (isConcreteAssocProj(t)) return true;
+  if (t.declKey === undefined && t.path.length >= 2) {
+    const h = t.path[0]!;
+    if (SCALARS.has(h) || STR_NAMES.has(h) || BUILTIN_HOSTS.has(h)) return true;
+  }
+  return false;
+}
+/** 投影归属 trait 解析器：给定形参声明与关联类型名，按唯一约束展开入口求唯一声明该关联类型的 trait 唯一名 */
+export type ProjTraitLookup = (tp: TypeParam, assocName: string) => string | undefined;
+
+function replaceProjHead(
+  t: TypeName,
+  head: TypeExpr,
+  restSegArgs: readonly (readonly TypeExpr[])[],
+  projTrait?: string,
+): TypeExpr {
   if (head.kind !== "TypeName") return { ...t, segArgs: restSegArgs };
+  const headIsProj = isConcreteAssocProj(head) || isAbstractAssocProj(head);
+  const nextTrait = headIsProj ? head.projTrait : (t.projTrait ?? projTrait);
   return {
     ...t,
     path: [...head.path, ...t.path.slice(1)],
     segArgs: [...head.segArgs, ...restSegArgs.slice(1)],
     declKey: head.declKey,
     declSegs: head.declKey !== undefined ? (head.declSegs ?? head.path.length) : undefined,
+    ...(nextTrait !== undefined ? { projTrait: nextTrait } : {}),
   };
 }
 
-export function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[], args: readonly TypeExpr[]): TypeExpr {
+export function substTypeParamsStatic(
+  t: TypeExpr,
+  params: readonly TypeParam[],
+  args: readonly TypeExpr[],
+  projTraitLookup?: ProjTraitLookup,
+): TypeExpr {
   if (params.length === 0 || args.length === 0) return t;
   switch (t.kind) {
     case "TypeName": {
-      const subArgs = t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args)));
+      const subArgs = t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args, projTraitLookup)));
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
         const ti = params.findIndex((p) => p.name === t.path[0]);
         if (ti >= 0 && args[ti] !== undefined) return args[ti];
       }
       if (t.declKey === undefined && t.path.length >= 2) {
         const ti = params.findIndex((p) => !p.isConst && p.name === t.path[0]);
-        if (ti >= 0 && args[ti] !== undefined) return replaceProjHead(t, args[ti]!, subArgs);
+        if (ti >= 0 && args[ti] !== undefined) {
+          const traitKey = t.projTrait ?? projTraitLookup?.(params[ti]!, t.path[1]!);
+          return replaceProjHead(t, args[ti]!, subArgs, traitKey);
+        }
       }
       return {
         ...t,
@@ -180,11 +209,11 @@ export function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[],
       };
     }
     case "TypeNullable":
-      return { ...t, inner: substTypeParamsStatic(t.inner, params, args) };
+      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup) };
     case "TypeRef":
-      return { ...t, inner: substTypeParamsStatic(t.inner, params, args) };
+      return { ...t, inner: substTypeParamsStatic(t.inner, params, args, projTraitLookup) };
     case "TypeArray": {
-      const elem = substTypeParamsStatic(t.elem, params, args);
+      const elem = substTypeParamsStatic(t.elem, params, args, projTraitLookup);
       const lenIdent = t.lenExpr?.kind === "IdentExpr" ? t.lenExpr.name : null;
       if (lenIdent !== null) {
         const ti = params.findIndex((p) => p.isConst && p.name === lenIdent);
@@ -207,17 +236,17 @@ export function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[],
       return { ...t, elem };
     }
     case "TypeSlice":
-      return { ...t, elem: substTypeParamsStatic(t.elem, params, args) };
+      return { ...t, elem: substTypeParamsStatic(t.elem, params, args, projTraitLookup) };
     case "TypeTuple":
-      return { ...t, items: t.items.map((x) => substTypeParamsStatic(x, params, args)) };
+      return { ...t, items: t.items.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup)) };
     case "TypeResult":
-      return { ...t, ok: substTypeParamsStatic(t.ok, params, args) };
+      return { ...t, ok: substTypeParamsStatic(t.ok, params, args, projTraitLookup) };
     case "TypeFn":
       // R9-M5：fn 类型形参位同样代入（`ap<T>(g: fn(T) -> usize, …)` 的 g 在 T := i32 下是 `fn(i32) -> usize`）
       return {
         ...t,
-        params: t.params.map((x) => substTypeParamsStatic(x, params, args)),
-        ret: t.ret !== null ? { ...t.ret, type: substTypeParamsStatic(t.ret.type, params, args) } : t.ret,
+        params: t.params.map((x) => substTypeParamsStatic(x, params, args, projTraitLookup)),
+        ret: t.ret !== null ? { ...t.ret, type: substTypeParamsStatic(t.ret.type, params, args, projTraitLookup) } : t.ret,
       };
     default:
       return t;
@@ -270,16 +299,16 @@ export const NONCONSTRUCTIBLE_HEADS: ReadonlySet<string> = new Set([
   ...SCALARS, "str", "literal", "void", "never", "Result", "Option", ...OPAQUE_BUILTIN_STRUCTS,
 ]);
 
-export function substSelf(t: TypeExpr | null, selfT: TypeExpr): TypeExpr | null {
+export function substSelf(t: TypeExpr | null, selfT: TypeExpr, selfTraitKey?: string): TypeExpr | null {
   if (t === null) return null;
   switch (t.kind) {
     case "TypeName": {
-      const subArgs = t.segArgs.map((args) => args.map((a) => substSelf(a, selfT) ?? a));
+      const subArgs = t.segArgs.map((args) => args.map((a) => substSelf(a, selfT, selfTraitKey) ?? a));
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && t.path[0] === "Self") {
         return selfT;
       }
       if (t.declKey === undefined && t.path.length >= 2 && t.path[0] === "Self") {
-        return replaceProjHead(t, selfT, subArgs);
+        return replaceProjHead(t, selfT, subArgs, t.projTrait ?? selfTraitKey);
       }
       return {
         ...t,
@@ -287,26 +316,26 @@ export function substSelf(t: TypeExpr | null, selfT: TypeExpr): TypeExpr | null 
       };
     }
     case "TypeNullable":
-      return { ...t, inner: substSelf(t.inner, selfT) ?? t.inner };
+      return { ...t, inner: substSelf(t.inner, selfT, selfTraitKey) ?? t.inner };
     case "TypeRef":
-      return { ...t, inner: substSelf(t.inner, selfT) ?? t.inner };
+      return { ...t, inner: substSelf(t.inner, selfT, selfTraitKey) ?? t.inner };
     case "TypeArray":
-      return { ...t, elem: substSelf(t.elem, selfT) ?? t.elem };
+      return { ...t, elem: substSelf(t.elem, selfT, selfTraitKey) ?? t.elem };
     case "TypeSlice":
-      return { ...t, elem: substSelf(t.elem, selfT) ?? t.elem };
+      return { ...t, elem: substSelf(t.elem, selfT, selfTraitKey) ?? t.elem };
     case "TypeTuple":
-      return { ...t, items: t.items.map((x) => substSelf(x, selfT) ?? x) };
+      return { ...t, items: t.items.map((x) => substSelf(x, selfT, selfTraitKey) ?? x) };
     case "TypeResult":
-      return { ...t, ok: substSelf(t.ok, selfT) ?? t.ok };
+      return { ...t, ok: substSelf(t.ok, selfT, selfTraitKey) ?? t.ok };
     // S5b0（S5 设计 §3.2 第 1 条）：fn 类型与 dyn 目标里的 Self 同样代入
     case "TypeFn":
       return {
         ...t,
-        params: t.params.map((p) => substSelf(p, selfT) ?? p),
-        ret: { ...t.ret, type: substSelf(t.ret.type, selfT) ?? t.ret.type },
+        params: t.params.map((p) => substSelf(p, selfT, selfTraitKey) ?? p),
+        ret: { ...t.ret, type: substSelf(t.ret.type, selfT, selfTraitKey) ?? t.ret.type },
       };
     case "TypeDyn": {
-      const target = substSelf(t.target, selfT);
+      const target = substSelf(t.target, selfT, selfTraitKey);
       return target !== null && target.kind === "TypeName" ? { ...t, target } : t;
     }
     default:
@@ -491,8 +520,12 @@ export function keyOf(x: unknown): string {
   return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k) && !SYNTAX_MARK_KEYS.has(k)).sort().map((k) => `${k}:${keyOf(o[k])}`).join(",")}}`;
 }
 
-export const substTypeParams = (t: TypeExpr, params: readonly TypeParam[], args: readonly TypeExpr[]): TypeExpr =>
-  substTypeParamsStatic(t, params, args);
+export const substTypeParams = (
+  t: TypeExpr,
+  params: readonly TypeParam[],
+  args: readonly TypeExpr[],
+  projTraitLookup?: ProjTraitLookup,
+): TypeExpr => substTypeParamsStatic(t, params, args, projTraitLookup);
 
 export const wrapBuiltinRet = (okRet: TypeExpr | null, err: string | null, span: SourceSpan): TypeExpr | null => {
   if (okRet === null) return null;
@@ -560,7 +593,10 @@ export const fullRet = (r: ReturnSpec | null | undefined, span: SourceSpan): Typ
 
 /** 接收者的标签键（诊断文案、实例化标签；内建方法表的宿主键同此口径） */
 export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
-  if (bt?.kind === "TypeName") return nomName(bt);
+  if (bt?.kind === "TypeName") {
+    if (isConcreteAssocProj(bt) || isAbstractAssocProj(bt)) return null;
+    return nomName(bt);
+  }
   if (bt?.kind === "TypeSlice") return "[]T";
   if (bt?.kind === "TypeArray") return "[N]T";
   if (bt?.kind === "TypeNullable") return "T?";

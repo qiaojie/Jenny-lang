@@ -1,0 +1,26 @@
+// case: E0345-N320
+// spec: core/01 §1.4、next/01 §1.1 第 3 条（D248 返工 R2 / D257 失败关闭反例）：具体投影因两 trait 同名歧义无法归一时，绝不退化成宿主名义类型 OwnedBuf，失败关闭报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct OwnedBuf { buf: String }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+trait Gn {
+  type Item
+  fn gn(self) -> Self.Item
+}
+impl Gt for OwnedBuf {
+  type Item = str
+  fn get(self) -> str { return self.buf.as_str() }
+}
+impl Gn for OwnedBuf {
+  type Item = i64
+  fn gn(self) -> i64 { return 1 }
+}
+fn bad(x: OwnedBuf.Item) -> OwnedBuf {
+  return x
+}

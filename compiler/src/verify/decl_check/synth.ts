@@ -38,6 +38,7 @@ import {
   BUILTIN_HOSTS,
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
+import { assocTraitLookup } from "./decl_index.ts";
 import { expandTypeAlias, effect, diag, hostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr } from "./ctfe.ts";
 import { literalOnly, literalNaturalType, inferLiteralTargetType } from "./literals.ts";
@@ -711,11 +712,12 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
       }
       const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
       const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
+      const projLookup = assocTraitLookup(dc.in.idx);
       if (p.tuple !== null) {
         for (const [i, sub] of p.tuple.entries()) {
           const rawPay = vi?.variant.tuplePayload?.[i];
           const subTy = rawPay && ownerTps.length
-            ? substTypeParams(rawPay, ownerTps, ownerTargs)
+            ? substTypeParams(rawPay, ownerTps, ownerTargs, projLookup)
             : (rawPay ?? missTy);
           bindPattern(dc, sub, subTy, env);
         }
@@ -727,7 +729,7 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
           const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
             ?? (sf && sf.kind === "FieldDecl" ? sf.type : missTy);
           const ft = ownerTps.length
-            ? substTypeParams(rawFt, ownerTps, ownerTargs)
+            ? substTypeParams(rawFt, ownerTps, ownerTargs, projLookup)
             : rawFt;
           if (f.pattern) bindPattern(dc, f.pattern, ft, env); else env.set(f.name, ft);
         }

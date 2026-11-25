@@ -488,19 +488,21 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
             path: cur.path.slice(0, cur.declSegs!),
             segArgs: cur.segArgs.slice(0, cur.declSegs!),
             declSegs: cur.declSegs,
+            projTrait: undefined,
           };
-          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(cur.declSegs!));
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(cur.declSegs!), cur.projTrait);
           if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
         } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
-          const resolved = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, cur.path.slice(1));
+          const resolved = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, cur.path.slice(1), cur.projTrait ?? dc.state.ctx.selfTraitKey ?? undefined);
           if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
         } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] !== "Self" && !dc.state.ctx.typeParams.has(cur.path[0]!)) {
           const base: TypeExpr = {
             ...cur,
             path: cur.path.slice(0, 1),
             segArgs: cur.segArgs.slice(0, 1),
+            projTrait: undefined,
           };
-          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(1));
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(1), cur.projTrait);
           if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
         }
         return cur;
@@ -654,9 +656,6 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
   if (t === null) return "?";
   switch (t.kind) {
     case "TypeName": {
-      // m1：诊断显示实例实参（`O<i64>` 而非 `O`）——常量实参按其标识符名显示，不可求值表达式显示原文本
-      const args = t.segArgs[t.segArgs.length - 1] ?? [];
-      if (args.length === 0) return displayName(nomName(t));
       const showArg = (a: TypeExpr): string => {
         if (a.kind === "TypeConstArg") {
           const v = evalArrayLenExpr(dc, a.expr);
@@ -664,9 +663,17 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
           return a.expr.kind === "IdentExpr" ? a.expr.name : "…";
         }
         return showType(dc, a);
-        };
-        return `${displayName(nomName(t))}<${args.map(showArg).join(", ")}>`;
+      };
+      if (isConcreteAssocProj(t)) {
+        const hostArgs = t.segArgs[t.declSegs! - 1] ?? [];
+        const hostStr = hostArgs.length === 0 ? displayName(nomName(t)) : `${displayName(nomName(t))}<${hostArgs.map(showArg).join(", ")}>`;
+        return `${hostStr}.${t.path.slice(t.declSegs!).join(".")}`;
       }
+      // m1：诊断显示实例实参（`O<i64>` 而非 `O`）——常量实参按其标识符名显示，不可求值表达式显示原文本
+      const args = t.segArgs[t.segArgs.length - 1] ?? [];
+      if (args.length === 0) return displayName(nomName(t));
+      return `${displayName(nomName(t))}<${args.map(showArg).join(", ")}>`;
+    }
     case "TypeNullable": {
       // P-27 NS-7 / 附录 C #3、#4：可空按结合规则显示——`?` 紧跟构造器：`heap? P`、`[]? T`、`[N]? T`；函数类型与双重可空整体加括号
       const x = t.inner;

@@ -1,0 +1,34 @@
+// case: E0345-P83
+// spec: next/01 §1.1 第 3 条（D248 返工 R1 正例）：宿主同时实现两个含同名关联类型 Item 的 trait，调用泛型函数按形参约束保留归属 trait 精确归一
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+struct Holder { s: str }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+trait Gn {
+  type Item
+  fn gn(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+}
+impl Gn for Holder {
+  type Item = i64
+  fn gn(self) -> i64 { return 7 }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn via_gn<T: Gn>(t: T) -> T.Item { return t.gn() }
+
+fn main() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val v: str = via_gt(h)
+  val n: i64 = via_gn(h)
+  if v.len() == 3 && n == 7 { return 0 }
+  return 1
+}

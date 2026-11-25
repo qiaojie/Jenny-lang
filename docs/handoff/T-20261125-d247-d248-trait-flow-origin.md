@@ -162,3 +162,25 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 - **返工项**：见报告 §7 的 R1～R3。R1 要保留投影所属 trait，并合并配对重复登记，补正例和反例语料；R2 要用语料锁住 `B27`、`B28`（类型混淆反例），仍解不出的投影要失败关闭，否则留在 `D257`；R3 改正日志里三处前后不一致，并把错挂的文档注释挪回原处。
 - **新登记**：**`D257`**（Major，类型健全，基线既有）：泛型返回 `T.Item` 时，有歧义的情况下调用点结果类型退化成宿主类型，`check` 零诊断通过，run 报 `illtyped`。与 R1 是同一代码路径，返工修好后可一并复核。
 - `D247`、`D248` 不追加“已验收”。范围外待排期的 `D254`、`D255`、`D256` 仍开放。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent**：`agy-code`（2026-11-25 返工）
+- **修复性质**：R1 / R2（含 `D257` 收口）均为**根本解决**（0 临时措施、`patch_census` 7 列相对起点全 `+0`：`S=51, F=21, T=6, R=282, W=104, K=36, G=9`）
+- **返工完成内容**：
+  1. **R1（调用点/Self 投影代换保留归属 trait + 配对去重）**：`core/ast.ts` `TypeName` 新增 `projTrait` 元信息字段（列入 `NON_CHILD_KEYS` 并同步 `typed_core_tests.ts`）；`decl_index.ts` 新增经唯一约束展开入口 `expandTypeParamConstraints` 的 `assocTraitOfParam` / `assocTraitLookup`（过 `E40`），并在 `resolveAssocBinding` 中对同模块配对 `.jni`/`.jn` 重复登记的同一 `(modKey, trait, resolvedTypeKey)` 绑定合并去重；`type_utils.ts`、`call_sig.ts`、`operators.ts`、`bounds.ts`、`decl_rules.ts`、`context.ts`、`ctfe.ts`、`check.ts`、`synth.ts`、`unprovable.ts`、`borrow_cfg/build.ts` 全链路传播 `projTrait` 与 `selfTraitKey`。补正反例语料 `E0345-P83.jn`、`E0203-P13.jn`、`E0207-P34/`、`E0207-N79/` 及单测 `T58`。
+  2. **R2（未归一具体投影失败关闭，一并收口 `D257`）**：对经 `normalizeTy` 仍未归一的具体宿主投影（双 trait 真歧义或缺失绑定），在 `compat.ts`（`compatCo`/`typeSame`）、`context.ts`（`unknownTypeName`/`tyNoteKey`）、`impl_pat.ts`（`matchPat`/`recvBucketOf`）、`type_utils.ts`（`recvKeyOf`）、`call_sig.ts`（`memberTyOf`/`lvalueType`）和 `ctfe.ts`（`showType`）统一失败关闭，杜绝退化为宿主名义类型；落反例语料 `E0345-N318.jn`（`B28`）、`E0345-N319.jn`（`B27`）、`E0345-N320.jn`（双 trait 真歧义具体投影失败关闭）。
+  3. **R3（日志与注释修正）**：修正任务日志 §11.1 基线提交说明、§6.1 / §3.2 的 `state_reset` 15 项口径、§6.2(a) `<assoc:...>` 专用哨兵说明；将 `decl_index.ts` 中错挂在 `resolveAssocBinding` 上方的 `inherentProviderFor` 文档注释挪回原处。
+- **返工实测结果**：
+  - 独立验收 50 格留出探针 `run_probes.mjs`：**50 / 50 与期望一致**（`B01`/`B24`/`B26` 零诊断且 `jrt` 跑通，`B21`/`B25` 仅报期望码，`B27`/`B28` 报 `E0345`）；`D236` `--only=H2`：**10 / 10**；
+  - `npm run typecheck` **0 错误**；`flow_summary_tests.ts` **58 / 58 通过**；
+  - `regress.ts` **40 / 40 通过**（`E16` 2042 条 `run 2013/2013`、`E31` 21 passed、`E34` 0 capability 跳过、`E36` 0 冲突、`E37` 15/15、`E40` 0 绕过）；`regress.ts --catalog` **309 / 309 一致**；
+  - `fuzz.ts --n 3000 --seed 2026112502`：**0（内存）/ 0（类型）** 健全性缺陷，R5b 不可达语句变多 0；
+  - `impact_scan`（vs `origin/develop`，4552 可比文件 + 68 个本单新增 `.jn`/`.jni` 文件）：相同 4549，新增拒绝 1，新增接受 0，其他变化 2，预期外变化 **0**；
+  - 返工撤回变异 `M11`～`M13`（隔离副本）：**3 / 3 全红**；
+  - `docs_audit`：失效链接 **0**；`preflight.ts`：提交态实跑确认退出码 **0**。
+- **台账与范围外问题**：`D248` 与 `D257` 已在 `docs/ledger/compiler.md` 状态列末尾追加返工自检通过记录（只追加）；范围外既有问题 `D254`、`D255`、**`D256`（健全性 Major，待另立切片排期）**仍保持开放。
+- **详尽记录**：见任务日志 [`docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md`](../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) §12。

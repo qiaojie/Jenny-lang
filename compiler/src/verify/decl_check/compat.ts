@@ -4,9 +4,10 @@ import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../type_names.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0216 } from "./codes.ts";
-import { errorNamesOf, STR_NAMES, SCALARS } from "./type_utils.ts";
+import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS } from "./type_utils.ts";
 import {
   isRigidAssocProj,
+  isUnresolvedImplSelfProj,
   unknownTypeName,
   unkCat,
   knownName,
@@ -214,6 +215,10 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
     }
     return null;
   }
+  // 仍未归一的具体宿主投影（D257）：绝不退化成宿主名义类型，失败关闭
+  if (isUnresolvedConcreteProj(want) || isUnresolvedConcreteProj(act) || isUnresolvedImplSelfProj(dc, want) || isUnresolvedImplSelfProj(dc, act)) {
+    return null;
+  }
   const w = nomName(want);
   const a = nomName(act);
   if (dc.state.ctx.typeParams.has(w) || dc.state.ctx.typeParams.has(a)) {
@@ -316,6 +321,9 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
     if (w.kind === "TypeName" && a.kind === "TypeName") {
     if (isRigidAssocProj(dc, w) || isRigidAssocProj(dc, a)) {
       return isRigidAssocProj(dc, w) && isRigidAssocProj(dc, a) && w.path.length === a.path.length && w.path.every((s, i) => s === a.path[i]);
+    }
+    if (isUnresolvedConcreteProj(w) || isUnresolvedConcreteProj(a) || isUnresolvedImplSelfProj(dc, w) || isUnresolvedImplSelfProj(dc, a)) {
+      return false;
     }
     const wn = nomName(w);
     const an = nomName(a);

@@ -6,6 +6,7 @@ import { identName, nomName } from "../type_names.ts";
 import { DEFERRED_HOSTS } from "../predicates.ts";
 import { E0348, E0345 } from "./codes.ts";
 import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy } from "./type_utils.ts";
+import { assocTraitLookup } from "./decl_index.ts";
 import {
   onResolvedModule,
   effect,
@@ -241,8 +242,9 @@ export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "I
   const same = (a: TypeExpr | null, b: TypeExpr | null): boolean =>
     tyNoteKey(a === null ? null : expandTypeAlias(dc, a) ?? a) === tyNoteKey(b === null ? null : expandTypeAlias(dc, b) ?? b);
   const VOID: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr;
-  const ps = fd.params.map((p) => (p.type !== null ? substTypeParams(p.type, fd.typeParams, args) : null));
-  const rt = fd.ret?.type != null ? substTypeParams(fd.ret.type, fd.typeParams, args) : VOID;
+  const projLookup = assocTraitLookup(dc.in.idx);
+  const ps = fd.params.map((p) => (p.type !== null ? substTypeParams(p.type, fd.typeParams, args, projLookup) : null));
+  const rt = fd.ret?.type != null ? substTypeParams(fd.ret.type, fd.typeParams, args, projLookup) : VOID;
   const modesOk = fd.params.every((p, i) => (p.mode ?? null) === (w.paramModes[i] ?? null));
   if (!modesOk || !ps.every((p, i) => same(p, w.params[i] ?? null)) || !same(rt, w.ret.type)) {
       diag(dc, E0345, `${where}：泛型函数 \`${e.name}\` 实例化为 \`fn(${ps.map((p) => (p !== null ? showType(dc, p) : "?")).join(", ")}) -> ${showType(dc, rt)}\`，与期望 \`${showType(dc, w)}\` 不符`, e.span);

@@ -24,7 +24,7 @@ import {
   BINARY_ARITH_BIT_OPS,
 } from "./type_utils.ts";
 import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf } from "./impl_pat.ts";
-import { implInstOf, pickProvider } from "./decl_index.ts";
+import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
 import { expandTypeAlias, diag, knownName, effect, noteCall, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import {
@@ -32,7 +32,7 @@ import {
   satisfiesCandidateSet,
   satisfiesTrait,
   implBoundFailures,
-  findTraitBoundOperator,
+  findTraitBoundOperatorWithTrait,
   hasUnresolvedTraitBound,
 } from "./bounds.ts";
 
@@ -273,12 +273,13 @@ export const memberCallSig = (dc: DeclCheckCtx,
         ? `接收者 \`${label}\` 的实参 \`${showType(dc, f.arg)}\` 不在 impl 形参 \`${f.tp.name}\` 的候选类型集内`
         : `接收者 \`${label}\` 的实参 \`${showType(dc, f.arg)}\` 不满足 impl 形参 \`${f.tp.name}: ${f.bound}\` 约束`, span);
   }
+  const projLookup = assocTraitLookup(dc.in.idx);
   const sub = (t: TypeExpr | null): TypeExpr | null => {
     if (t === null || bt === undefined) return t;
     const s1 = implTps.length > 0
-      ? substTypeParams(t, implTps, implArgs)
+      ? substTypeParams(t, implTps, implArgs, projLookup)
       : t;
-    return bt !== null ? substSelf(s1, bt) ?? s1 : s1;
+    return bt !== null ? substSelf(s1, bt, sel.prov.entity.trait ?? undefined) ?? s1 : s1;
   };
   const subbedParams = m.params.filter((p) => !p.isSelf).map((p) => sub(p.type));
   const subbedRet = sub(m.ret?.type ?? null);
@@ -295,9 +296,9 @@ export const memberCallSig = (dc: DeclCheckCtx,
     if (call.node !== null) noteCall(dc, call.node, { recvTy: bt ?? recv.noteTy ?? null, implArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(sel.prov.entity) }, [...implPh, ...[...dc.ledger.instUndet]], call.expected);
     return {
       fn: m,
-      params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs) : null)),
+      params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs, projLookup) : null)),
       ret: fullRet(m.ret !== null
-        ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs) : m.ret.type }
+        ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs, projLookup) : m.ret.type }
         : null, span),
     };
   }
@@ -312,9 +313,9 @@ export const memberCallSig = (dc: DeclCheckCtx,
 };
 
 /** 类型形参接收者的约束成员签名（设计卡 §3.4）：只代入 Self；返回类型不包装 */
-export const boundMemberSig = (fn: FnDecl, recvTy: TypeExpr): { params: (TypeExpr | null)[]; ret: TypeExpr | null } => ({
-  params: fn.params.filter((p) => !p.isSelf).map((p) => substSelf(p.type, recvTy)),
-  ret: substSelf(fn.ret?.type ?? null, recvTy),
+export const boundMemberSig = (fn: FnDecl, recvTy: TypeExpr, traitKey?: string): { params: (TypeExpr | null)[]; ret: TypeExpr | null } => ({
+  params: fn.params.filter((p) => !p.isSelf).map((p) => substSelf(p.type, recvTy, traitKey)),
+  ret: substSelf(fn.ret?.type ?? null, recvTy, traitKey),
 });
 
 /** 比较算符：存在性由 `judge` 的 `satisfiesTrait(…, Eq / Ord)` 判（台账 D144），用户名义类型无提供者时不是“缺失”（可自动合成 Eq） */
@@ -352,12 +353,13 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
   }
   const name = nomName(recv);
   if (dc.state.ctx.typeParams.has(name)) {
-    const bound = findTraitBoundOperator(dc, name, lop, arity);
-    if (bound !== null) {
+    const boundHit = findTraitBoundOperatorWithTrait(dc, name, lop, arity);
+    if (boundHit !== null) {
+      const bound = boundHit.fn;
       // 约束里的算符成员同样过签名形态谓词（声明处已报 E0112 的，调用点不叠报）
       const bAttr = bound.attrs.find((x) => x.name === "operator");
       if (operatorShapeError(dc, bound, lop, bAttr?.span ?? bound.span, null, "Self") !== null) return { k: "declBad" };
-      const s = boundMemberSig(bound, recv);
+      const s = boundMemberSig(bound, recv, boundHit.traitKey);
       return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
     }
     if (name === "Self") return { k: "opaque" };

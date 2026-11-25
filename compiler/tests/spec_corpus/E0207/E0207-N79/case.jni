@@ -1,0 +1,14 @@
+```jenny_decl
+pub struct OwnedBuf { pub buf: String }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for OwnedBuf {
+  type Item = str
+  fn get(self) -> str
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item
+pub fn f() -> i64
+  ensures true
+```

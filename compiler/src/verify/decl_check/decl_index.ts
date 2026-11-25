@@ -24,6 +24,7 @@ import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
   classifyTypeAliases,
   collectUserTraitSupertraits,
+  expandTypeParamConstraints,
   type BoundAliasContext,
   type ResolvedBoundAlias,
 } from "../bound_alias.ts";
@@ -31,7 +32,7 @@ import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { type ImplEntity, type ImplProvider, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, expandAliasWithMap, isConcreteAssocProj, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
+import { OPAQUE_SPAN, expandAliasWithMap, isConcreteAssocProj, keyOf, type ProjTraitLookup, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 
@@ -333,6 +334,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
           malformed,
           trait: d.forType !== null ? nomName(d.target) : null,
           forType: ownerT,
+          modKey: modKeyOf(f),
         });
       }
     }
@@ -463,7 +465,44 @@ export function traitImplMatch(
   return null;
 }
 
-/** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
+/** 按唯一约束展开入口（bound_alias.ts）求形参 tp 上唯一声明关联类型 assocName 的 trait 唯一名；无或歧义返回 undefined */
+export function assocTraitOfParam(idx: DeclIndex, tp: TypeParam, assocName: string): string | undefined {
+  const exp = expandTypeParamConstraints(tp, idx.boundAliasCtx);
+  let hit: string | undefined;
+  for (const tk of exp.traitKeys) {
+    const tr = idx.traits.get(tk);
+    if (tr === undefined) continue;
+    if (tr.members.some((m) => m.kind === "AssocTypeDecl" && m.name === assocName)) {
+      if (hit !== undefined && hit !== tk) return undefined;
+      hit = tk;
+    }
+  }
+  return hit;
+}
+
+export function assocTraitLookup(idx: DeclIndex): ProjTraitLookup {
+  return (tp, assocName) => assocTraitOfParam(idx, tp, assocName);
+}
+
+function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string {
+  const x = expandAliasWithMap(t, aliases) ?? t;
+  if (x.kind === "TypeName") {
+    const head = isConcreteAssocProj(x)
+      ? `${nomName(x)}.${x.path.slice(x.declSegs!).join(".")}`
+      : x.declKey !== undefined ? nomName(x) : x.path.join(".");
+    const args = (x.segArgs[x.segArgs.length - 1] ?? []).map((a) => assocBoundKey(a, aliases)).join(",");
+    return args.length > 0 ? `${head}<${args}>` : head;
+  }
+  if (x.kind === "TypeNullable") return `${assocBoundKey(x.inner, aliases)}?`;
+  if (x.kind === "TypeRef") return `${x.ctor}(${x.params.join(",")}) ${assocBoundKey(x.inner, aliases)}`;
+  if (x.kind === "TypeArray") return `[${x.len}]${assocBoundKey(x.elem, aliases)}`;
+  if (x.kind === "TypeSlice") return `[]${assocBoundKey(x.elem, aliases)}`;
+  if (x.kind === "TypeTuple") return `(${x.items.map((i) => assocBoundKey(i, aliases)).join(",")})`;
+  if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}!${keyOf(x.error)}`;
+  if (x.kind === "TypeFn") return `fn(${x.params.map((p) => assocBoundKey(p, aliases)).join(",")})->${assocBoundKey(x.ret.type, aliases)}`;
+  return keyOf(x);
+}
+
 /** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
 export function resolveAssocBinding(
   idx: DeclIndex,
@@ -477,23 +516,30 @@ export function resolveAssocBinding(
     ...(bucket !== null ? (idx.assocCands.get(`${bucket}.${assocName}`) ?? []) : []),
     ...(idx.assocCands.get(`*.${assocName}`) ?? []),
   ];
-  const hits: { entity: ImplEntity; binding: AssocTypeBinding; theta: Map<string, TypeExpr> }[] = [];
+  const lookup = assocTraitLookup(idx);
+  const resolved: TypeExpr[] = [];
+  const seenPaired = new Set<string>();
   for (const c of cands) {
     if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
     const theta = new Map<string, TypeExpr>();
-    if (matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases)) {
-      hits.push({ ...c, theta });
+    if (!matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases)) continue;
+    let bound = c.binding.bound;
+    const tps = c.entity.decl.typeParams;
+    if (tps.length > 0) {
+      const args = tps.map((tp) => theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: bound.span } as TypeExpr));
+      bound = substTypeParams(bound, tps, args, lookup);
     }
+    const ty = substSelf(bound, expHost, c.entity.trait ?? undefined) ?? bound;
+    // 合并同模块配对 .jni/.jn 重复登记的同一个 trait impl 绑定，避免被误判为歧义
+    if (c.entity.trait !== null && c.entity.modKey !== undefined) {
+      const dedupKey = `${c.entity.modKey}|${c.entity.trait}|${assocBoundKey(ty, idx.typeAliases)}`;
+      if (seenPaired.has(dedupKey)) continue;
+      seenPaired.add(dedupKey);
+    }
+    resolved.push(ty);
   }
-  if (hits.length !== 1) return null;
-  const h = hits[0]!;
-  let bound = h.binding.bound;
-  const tps = h.entity.decl.typeParams;
-  if (tps.length > 0) {
-    const args = tps.map((tp) => h.theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: bound.span } as TypeExpr));
-    bound = substTypeParams(bound, tps, args);
-  }
-  return substSelf(bound, expHost) ?? bound;
+  if (resolved.length !== 1) return null;
+  return resolved[0]!;
 }
 
 /** 连续解析多段关联类型投影链（供 decl_check 与 borrow_cfg.coreType 共用，唯一真值源） */
@@ -516,8 +562,9 @@ export function resolveAssocChain(
         path: exp.path.slice(0, exp.declSegs!),
         segArgs: exp.segArgs.slice(0, exp.declSegs!),
         declSegs: exp.declSegs,
+        projTrait: undefined,
       };
-      cur = resolveAssocChain(idx, base, exp.path.slice(exp.declSegs!), undefined, depth + 1) ?? exp;
+      cur = resolveAssocChain(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait, depth + 1) ?? exp;
     } else {
       cur = exp;
     }
@@ -525,6 +572,7 @@ export function resolveAssocChain(
   return cur;
 }
 
+/** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
 export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeExpr): FnDecl | null {
   for (const h of idx.implEntities) {
     if (h.trait !== null) continue;

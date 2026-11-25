@@ -36,12 +36,14 @@ import {
   STR_NAMES,
   coreToTypeExpr,
   BUILTIN_HOSTS,
+  isAbstractAssocProj,
+  isConcreteAssocProj,
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
-import { pickProvider, implInstOf } from "./decl_index.ts";
+import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
 import { expandTypeAlias, noteCall, modFnOf, diag, hostNameOf, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { findTraitBoundMethod, substCand, satisfiesTrait } from "./bounds.ts";
+import { findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType, literalCompat } from "./literals.ts";
 import { checkErrorChannel, derefOf } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
@@ -141,9 +143,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           }),
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
+        const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs) : null)),
-          ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs) } : null, e.span),
+          params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs, projLookup) : null)),
+          ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs, projLookup) } : null, e.span),
         };
       }
       return { params: d.params.map((p) => p.type), ret: fullRet(d.ret, e.span) };
@@ -187,9 +190,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           }),
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
+        const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs) : null)),
-          ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs) } : null, e.span),
+          params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup) : null)),
+          ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs, projLookup) } : null, e.span),
         };
       }
       return { params: mf.params.map((p) => p.type), ret: fullRet(mf.ret, e.span) };
@@ -274,10 +278,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
             subbedR, expected);
           noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+          const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs) : null)),
+            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
             ret: fullRet(tm.ret !== null
-              ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs) : tm.ret.type }
+              ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
           };
         }
@@ -288,9 +293,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     }
     if (recvKey !== null && dc.state.ctx.typeParams.has(recvKey) && bt0 !== null && bt0 !== undefined) {
       if (c.name === "dyn_type_id") return { params: [], ret: U64 };
-      const tm = findTraitBoundMethod(dc, recvKey, c.name, false);
-      if (tm !== null) {
-        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt0);
+      const tmHit = findTraitBoundMethodWithTrait(dc, recvKey, c.name, false);
+      if (tmHit !== null) {
+        const tm = tmHit.fn;
+        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt0, tmHit.traitKey);
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
         if (tm.typeParams.length > 0) {
             const mArgs = instantiateSig(dc, e.span, `${recvKey}.${c.name}`, tm.typeParams, e.typeArgs,
@@ -298,10 +304,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
             okRet, expected);
           noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+          const projLookup = assocTraitLookup(dc.in.idx);
           return {
-            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs) : null)),
+            params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
             ret: fullRet(tm.ret !== null
-              ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs) : tm.ret.type }
+              ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
           };
         }
@@ -335,8 +342,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         if (sel0 !== null && cts.every((cand) => pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand) !== null)) {
           const m0 = sel0.prov.fn;
           const { implTps: m0ImplTps, implArgs: m0ImplArgs } = implInstOf(sel0, e.span);
+          const projLookup = assocTraitLookup(dc.in.idx);
           const inst = (t: TypeExpr | null): TypeExpr | null =>
-            substCand(dc, t === null || m0ImplTps.length === 0 ? t : substTypeParams(t, m0ImplTps, m0ImplArgs), cand0, bt0);
+            substCand(dc, t === null || m0ImplTps.length === 0 ? t : substTypeParams(t, m0ImplTps, m0ImplArgs, projLookup), cand0, bt0);
           const subbedP = m0.params.filter((p) => !p.isSelf).map((p) => inst(p.type));
           const okRet = inst(m0.ret?.type ?? null);
           // R7-B2：类型集分派的泛型方法同样实例化记注解（impl 字典取自接收者值）
@@ -347,9 +355,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
               okRet, expected);
             noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
             return {
-              params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs) : null)),
+              params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
               ret: fullRet(m0.ret !== null
-                ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs) : m0.ret.type }
+                ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
                 : null, e.span),
             };
           }
@@ -421,12 +429,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       const hostShadowed = c.target.kind === "IdentExpr" && env.has(c.target.name);
       if (!hostShadowed && dc.state.ctx.typeParams.has(host)) {
         const tpTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
-        const tm = findTraitBoundMethod(dc, host, c.name, true);
-        if (tm !== null) {
+        const tmHit = findTraitBoundMethodWithTrait(dc, host, c.name, true);
+        if (tmHit !== null) {
+          const tm = tmHit.fn;
+          const projLookup = assocTraitLookup(dc.in.idx);
           // R8：方法层泛型 `T.mg<U>()` 同走统一实例化——字典实参记 dictArgs，
           // impl 层由运行期从 td.instanceDicts 恢复（recvDicts）
-          const patParams = tm.params.map((p) => substSelf(p.type, tpTy));
-          const retPat = substSelf(tm.ret?.type ?? null, tpTy);
+          const patParams = tm.params.map((p) => substSelf(p.type, tpTy, tmHit.traitKey));
+          const retPat = substSelf(tm.ret?.type ?? null, tpTy, tmHit.traitKey);
           const mArgs = tm.typeParams.length > 0
             ? instantiateSig(dc, 
                 e.span, `${host}.${c.name}`, tm.typeParams, e.typeArgs,
@@ -435,15 +445,15 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                 retPat, expected)
             : [];
           noteCall(dc, e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true }, mArgs.length > 0 ? [...dc.ledger.instUndet] : [], expected);
-          const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs) : null;
+          const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs, projLookup) : null;
           const okRet = tm.ret !== null && retPat !== null && okRet0 === null
-            ? substSelf(tm.ret.type ?? null, tpTy)
+            ? substSelf(tm.ret.type ?? null, tpTy, tmHit.traitKey)
             : okRet0 ?? retPat;
           const ret = tm.ret?.error && okRet
             ? ({ kind: "TypeResult", ok: okRet, error: tm.ret.error, span: e.span } as TypeExpr)
             : okRet;
           return {
-            params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs) : null)),
+            params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
             ret,
           };
         }
@@ -487,8 +497,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         );
         // R7-B2：元组变体构造的属主实参 → EnumV 实例字典
         noteCtor(dc, e, resolved, [...dc.ledger.instUndet], expected);
+        const projLookup = assocTraitLookup(dc.in.idx);
         return {
-          params: payload.map((p) => substTypeParams(p, ownerTps, resolved)),
+          params: payload.map((p) => substTypeParams(p, ownerTps, resolved, projLookup)),
           ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[...resolved]], span: e.span } as TypeExpr,
         };
       }
@@ -556,8 +567,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             segArgs: [implTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
             span: e.span,
           } as TypeExpr;
-          const patParams = am.params.map((p) => substSelf(p.type, hostInst));
-          const retPat = substSelf(am.ret?.type ?? null, hostInst);
+          const projLookup = assocTraitLookup(dc.in.idx);
+          const implTraitKey = impl !== undefined && impl.forType !== null ? nomName(impl.target) : undefined;
+          const patParams = am.params.map((p) => substSelf(p.type, hostInst, implTraitKey));
+          const retPat = substSelf(am.ret?.type ?? null, hostInst, implTraitKey);
           const combined = [
             ...am.typeParams,
             ...implTps.filter((tp) => !am.typeParams.some((a) => a.name === tp.name)),
@@ -575,7 +588,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                   ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))
               : [...(entity.forType.kind === "TypeName" ? lastTypeArgs(entity.forType) : [])];
             const subI = (pt: TypeExpr | null): TypeExpr | null =>
-              pt !== null ? substTypeParams(pt, eTps, iArgs) : pt;
+              pt !== null ? substTypeParams(pt, eTps, iArgs, projLookup) : pt;
             const mArgs = am.typeParams.length > 0
               ? instantiateSig(dc, 
                   e.span, `${host}.${c.name}`, am.typeParams, e.typeArgs,
@@ -596,10 +609,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             return {
               params: patParams.map((pt) => {
                 const s = subI(pt);
-                return s !== null ? substTypeParams(s, am.typeParams, mArgs) : null;
+                return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : null;
               }),
               ret: fullRet(am.ret !== null
-                ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs) : am.ret.type; })() }
+                ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : am.ret.type; })() }
                 : null, e.span),
             };
           }
@@ -619,14 +632,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
               recvDicts: false,
             }, [...phC.slice(am.typeParams.length), ...phC.slice(0, am.typeParams.length)], expected);
             return {
-              params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, combined, resolved) : null)),
+              params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, combined, resolved, projLookup) : null)),
               ret: fullRet(am.ret !== null
-                ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved) : am.ret.type }
+                ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved, projLookup) : am.ret.type }
                 : null, e.span),
             };
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
-          return { params: am.params.map((p) => substSelf(p.type, hostTy)), ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy) ?? am.ret.type } : null, e.span) };
+          return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span) };
         }
       }
       if (host === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -854,7 +867,7 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
       if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap" || cur.ctor === "arena")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
-      if (cur.kind !== "TypeName") return null;
+      if (cur.kind !== "TypeName" || isConcreteAssocProj(cur) || isAbstractAssocProj(cur)) return null;
       const st = dc.in.idx.structs.get(nomName(cur));
       const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
       cur = f?.kind === "FieldDecl" ? expandTypeAlias(dc, f.type) : null;
@@ -998,7 +1011,7 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
       if (bt.ctor === "handle") return null; // 句柄不自动脱壳（P-20 裁定 4）；guard `borrow T` 透明投射到 `T`
     bt = expandTypeAlias(dc, bt.inner);
   }
-  if (bt === null || bt.kind !== "TypeName") return null;
+  if (bt === null || bt.kind !== "TypeName" || isConcreteAssocProj(bt) || isAbstractAssocProj(bt)) return null;
   const tname = nomName(bt);
     if ((tname === "Range" || tname === "RangeInclusive") && (name === "start" || name === "end")) {
     return expandTypeAlias(dc, bt.segArgs[bt.segArgs.length - 1]?.[0] ?? null);
@@ -1013,7 +1026,7 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
         // 台账 D189：泛型字段按候选的实例实参代入（`W<i64>.v` 得 `i64`，不是泛型形参名 `T`）
         const ft0 = expandTypeAlias(dc, f0.type);
         const cargs = cand0.kind === "TypeName" ? (cand0.segArgs[cand0.segArgs.length - 1] ?? []) : [];
-        return ft0 !== null && st0!.typeParams.length > 0 && cargs.length === st0!.typeParams.length ? substTypeParams(ft0, st0!.typeParams, [...cargs]) : ft0;
+        return ft0 !== null && st0!.typeParams.length > 0 && cargs.length === st0!.typeParams.length ? substTypeParams(ft0, st0!.typeParams, [...cargs], assocTraitLookup(dc.in.idx)) : ft0;
       }
     }
   }
@@ -1028,7 +1041,7 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
   // S2.1b-3 复验 B6：泛型字段按实参替换（`Gb<bool>.v` → `bool`）
   const targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
   if (ft !== null && st!.typeParams.length > 0 && targs.length === st!.typeParams.length) {
-    return substTypeParams(ft, st!.typeParams, [...targs]);
+    return substTypeParams(ft, st!.typeParams, [...targs], assocTraitLookup(dc.in.idx));
   }
   return ft;
 };

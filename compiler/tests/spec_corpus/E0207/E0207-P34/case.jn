@@ -1,0 +1,17 @@
+// case: E0207-P34
+// spec: next/01 §1.1 第 3 条（D248 返工 R1 正例）：同模块配对 .jni/.jn 各写一份 impl Gt for Holder 绑定，调用 via_gt(h) 合并去重精确归一为 str 零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 配对 .jni 静态检查正例
+
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+pub fn ok() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val v: str = via_gt(h)
+  return v.len()
+}

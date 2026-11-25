@@ -100,11 +100,11 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
       // 共用 decl_check/decl_index.ts 的 resolveAssocChain 唯一真值源归一；无法解析者编码为专用哨兵 <assoc:...> 由 isView 失败关闭
       if (t.declKey === undefined && t.path.length >= 2) {
         if (t.path[0] === "Self" && selfAlias !== null && selfAlias.ast !== null && declIdx !== null) {
-          const resolved = resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), selfAlias.traitKey ?? undefined);
+          const resolved = resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), t.projTrait ?? selfAlias.traitKey ?? undefined);
           if (resolved !== null) return coreType(resolved, seenAliases);
         } else if (t.path[0] !== "Self" && declIdx !== null) {
-          const base: TypeExpr = { ...t, path: t.path.slice(0, 1), segArgs: t.segArgs.slice(0, 1) };
-          const resolved = resolveAssocChain(declIdx, base, t.path.slice(1));
+          const base: TypeExpr = { ...t, path: t.path.slice(0, 1), segArgs: t.segArgs.slice(0, 1), projTrait: undefined };
+          const resolved = resolveAssocChain(declIdx, base, t.path.slice(1), t.projTrait);
           if (resolved !== null) return coreType(resolved, seenAliases);
         }
         const head = t.path[0] === "Self" && selfAlias !== null && selfAlias.core.kind === "name" ? selfAlias.core.name : t.path[0]!;
@@ -121,8 +121,9 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
             path: t.path.slice(0, t.declSegs),
             segArgs: t.segArgs.slice(0, t.declSegs),
             declSegs: t.declSegs,
+            projTrait: undefined,
           };
-          const resolved = resolveAssocChain(declIdx, base, t.path.slice(t.declSegs));
+          const resolved = resolveAssocChain(declIdx, base, t.path.slice(t.declSegs), t.projTrait);
           if (resolved !== null) return coreType(resolved, seenAliases);
         }
         return {

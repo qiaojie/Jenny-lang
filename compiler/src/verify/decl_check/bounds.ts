@@ -61,7 +61,7 @@ import {
   nestedRefAfterSubst,
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";
-import { type DeclIndex, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
+import { type DeclIndex, assocTraitLookup, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
 import { diag, errReportedAt, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
 import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt, normalizeTy } from "./ctfe.ts";
 
@@ -558,8 +558,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
           const fields = stDecl.members.filter(
             (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
           );
+          const projLookup = assocTraitLookup(dc.in.idx);
           return fields.every((f) =>
-            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args), "Eq", tpBounds, tpSets, depth + 1),
+            satisfiesTrait(dc, substTypeParams(f.type, stDecl.typeParams, args, projLookup), "Eq", tpBounds, tpSets, depth + 1),
           );
         }
         if (traitName === "Hash") {
@@ -568,8 +569,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
           const fields = stDecl.members.filter(
             (m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl",
           );
+          const projLookup = assocTraitLookup(dc.in.idx);
           return fields.every((f) => {
-            const ft = substTypeParams(f.type, stDecl.typeParams, args);
+            const ft = substTypeParams(f.type, stDecl.typeParams, args, projLookup);
             return (
               satisfiesTrait(dc, ft, "Eq", tpBounds, tpSets, depth + 1) &&
               satisfiesTrait(dc, ft, "Hash", tpBounds, tpSets, depth + 1)
@@ -588,8 +590,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             ...(v.tuplePayload ?? []),
             ...(v.recordPayload ?? []).map((f) => f.type),
           ]);
+          const projLookup = assocTraitLookup(dc.in.idx);
           return payloads.every((pt) =>
-            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args), "Eq", tpBounds, tpSets, depth + 1),
+            satisfiesTrait(dc, substTypeParams(pt, enDecl.typeParams, args, projLookup), "Eq", tpBounds, tpSets, depth + 1),
           );
         }
         if (traitName === "Hash") {
@@ -599,8 +602,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
             ...(v.tuplePayload ?? []),
             ...(v.recordPayload ?? []).map((f) => f.type),
           ]);
+          const projLookup = assocTraitLookup(dc.in.idx);
           return payloads.every((pt) => {
-            const ft = substTypeParams(pt, enDecl.typeParams, args);
+            const ft = substTypeParams(pt, enDecl.typeParams, args, projLookup);
             return (
               satisfiesTrait(dc, ft, "Eq", tpBounds, tpSets, depth + 1) &&
               satisfiesTrait(dc, ft, "Hash", tpBounds, tpSets, depth + 1)
@@ -850,7 +854,7 @@ export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boole
   return false;
 };
 
-export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null => {
+export const findTraitBoundMethodWithTrait = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): { fn: FnDecl; traitKey: string } | null => {
   const bs = dc.state.ctx.typeParams.get(tpName);
   if (bs === undefined) return null;
   // 内建超 trait 闭包（Ord -> Eq）已在 bound_alias.ts 展开入口一次性完成
@@ -860,25 +864,31 @@ export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodNam
     for (const m of tr.members) {
       if (m.kind === "FnDecl" && m.name === methodName) {
         const hasSelf = m.params.length > 0 && m.params[0].isSelf;
-        if (isAssoc ? !hasSelf : hasSelf) return m;
+        if (isAssoc ? !hasSelf : hasSelf) return { fn: m, traitKey: bName };
       }
     }
   }
   return null;
 };
 
-export const findTraitBoundOperator = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): FnDecl | null => {
+export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null =>
+  findTraitBoundMethodWithTrait(dc, tpName, methodName, isAssoc)?.fn ?? null;
+
+export const findTraitBoundOperatorWithTrait = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): { fn: FnDecl; traitKey: string } | null => {
   const bs = dc.state.ctx.typeParams.get(tpName);
   if (bs === undefined) return null;
   for (const bName of bs) {
     const tr = dc.in.idx.traits.get(bName);
     if (tr === undefined) continue;
     for (const m of tr.members) {
-      if (m.kind === "FnDecl" && m.params.length === arity && operatorOf(m, null) === op) return m;
+      if (m.kind === "FnDecl" && m.params.length === arity && operatorOf(m, null) === op) return { fn: m, traitKey: bName };
     }
   }
   return null;
 };
+
+export const findTraitBoundOperator = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): FnDecl | null =>
+  findTraitBoundOperatorWithTrait(dc, tpName, op, arity)?.fn ?? null;
 
 /**
  * 类型集分派的方法签名里，把候选类型本身（按完整类型比较，`W<i64>` 不是 `W<bool>`）与 `Self` 换成类型形参（台账 D189；

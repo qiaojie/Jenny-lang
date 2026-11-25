@@ -80,6 +80,7 @@ import {
   lastSeg,
   I64,
 } from "./type_utils.ts";
+import { assocTraitLookup } from "./decl_index.ts";
 import {
   diag,
   type Fence,
@@ -1293,14 +1294,14 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               // R3-B2：省略实参的构造头按 ctorArgs 推导结果替换（`A { d: b }` 的 `d` 期望 `[3]u8`）
               const subst = ctorArgs?.map((a, i) => a ?? ({ kind: "TypeName", path: [st.typeParams[i]!.name], segArgs: [[]], span: f.type.span } as TypeExpr));
               return st.typeParams.length > 0 && subst !== null && subst !== undefined
-                ? substTypeParams(rawFt, st.typeParams, subst)
+                ? substTypeParams(rawFt, st.typeParams, subst, assocTraitLookup(dc.in.idx))
                 : rawFt;
             }
             return null;
           }
           const f = vInfo?.variant.recordPayload?.find((x) => x.name === name);
           return variantArgs !== null && f !== undefined && vOwnerTps.length > 0
-            ? substTypeParams(f.type, vOwnerTps, variantArgs)
+            ? substTypeParams(f.type, vOwnerTps, variantArgs, assocTraitLookup(dc.in.idx))
             : f?.type ?? null;
         };
         // 字段类型不可见（头未解析或字段未知，E0315/E0314 已按其码报出）→ OPAQUE 不连坐 E0312

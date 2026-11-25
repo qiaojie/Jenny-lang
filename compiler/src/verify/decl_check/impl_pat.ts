@@ -2,7 +2,7 @@
 import { type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
 import { nomName } from "../type_names.ts";
 import { lastTypeArgs } from "../../core/ast.ts";
-import { keyOf, expandAliasWithMap } from "./type_utils.ts";
+import { keyOf, expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "./type_utils.ts";
 
 // ============================================================================
 // P-24 / R8：impl 实体层——完整目标模式 + 匹配/合一 + 提供者解析
@@ -36,6 +36,8 @@ export interface ImplEntity {
   readonly forType: TypeExpr;
   /** P-24 IT-2/IT-3：目标含未声明名/投影或 impl 形参未出现在目标 → malformed，不注册提供者 */
   readonly malformed: string | null;
+  /** 声明该 impl 所在的模块键（用于合并同模块配对 .jni/.jn 重复登记的同一绑定） */
+  readonly modKey?: string;
 }
 
 export interface ImplProvider {
@@ -186,7 +188,7 @@ export function matchPat(
   }
   switch (pat.k) {
     case "t": {
-      if (x.kind !== "TypeName") return false;
+      if (x.kind !== "TypeName" || isConcreteAssocProj(x) || isAbstractAssocProj(x)) return false;
       if (normHead(nomName(x)) !== pat.name) return false;
       const xs = lastTypeArgs(x);
       if (xs.length !== pat.args.length) return false;
@@ -299,7 +301,7 @@ export function implIdOf(e: ImplEntity): string {
 export function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>): string | null {
   const x = expandAliasWithMap(t, aliases) ?? t;
   switch (x.kind) {
-    case "TypeName": return normHead(nomName(x));
+    case "TypeName": return isConcreteAssocProj(x) || isAbstractAssocProj(x) ? null : normHead(nomName(x));
     case "TypeSlice": return "[]T";
     case "TypeArray": return "[N]T";
     case "TypeFn": return "fn";
