@@ -2754,7 +2754,7 @@ fn p3_safe_all() -> i64 {
   val a = BumpArena.new(128)
   val p: arena(mut) Node = new arena(a) Node { kind: 2, inferred: 3, opt: 9 }
   val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 1, inferred: 0, opt: null })
-  // 同语句先后调用只读与可写方法，调用级借用立即释放无假冲突
+  // 先后调用只读与可写方法（真正同语句调用级立即释放由下方 V7 独立用例锁定）
   val c0: i64 = p.score()
   p.bump()
   val c1: i64 = (*p).score()
@@ -3307,6 +3307,134 @@ fn anv8() -> i64 {
     assert.equal(call(ld, "anv8"), 0n);
     assert.equal(run(ld, "anv8").kind, "pass");
   }
+});
+
+test("Arena 返工补锁 V6（复制位界线不挂只读借用）与 V7（同语句调用级守卫返回即释放）", () => {
+  const ld = compile(`
+struct Node { kind: i64 }
+struct Wrap { n: Node }
+
+impl Node {
+  fn score(self) -> i64 { return self.kind }
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+fn rd(n: Node) -> i64 { return n.kind }
+fn inc(mut x: i64) -> i64 {
+  x = x + 10
+  return x
+}
+
+// V6-a：@safe 下 val v: Node = *p 为复制位，复制后不持 active_reads，随后同对象直写成功
+@safe("V6-a *p 复制位后写")
+fn v6_safe_copy_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val v: Node = *p
+  p.kind = 5
+  return v.kind * 10 + p.kind
+}
+
+// V6-b：@safe fn 返回 *p 为复制位，返回后调用方同对象 set 成功
+@safe("V6-b return *p 复制位")
+fn ret_deref(p: arena Node) -> Node { return *p }
+
+fn v6_return_deref_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  val n: Node = ret_deref(p)
+  p.set(Node { kind: 8 })?
+  return n.kind * 10 + p.get()?.kind
+}
+
+// V6-c：默认轨结构体字段构造位 Wrap { n: p.get()? } 为复制位，随后 set 成功
+fn v6_struct_field_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val w: Wrap = Wrap { n: p.get()? }
+  p.set(Node { kind: 6 })?
+  return w.n.kind * 10 + p.get()?.kind
+}
+
+// V6-d：默认轨 ?? 右侧 o ?? p.get()? 为复制位，随后 set 成功
+fn v6_coalesce_copy_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val o: Node? = null
+  val n: Node = o ?? p.get()?
+  p.set(Node { kind: 7 })?
+  return n.kind * 10 + p.get()?.kind
+}
+
+// V6-e：@safe 切片元素复制位 val elem: Node = s[0]，随后 s[0].kind 写成功
+@safe("V6-e s[0] 复制位后写")
+fn v6_safe_slice_elem_copy_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 9 })
+  val elem: Node = s[0]
+  s[0].kind = 4
+  return elem.kind * 10 + s[0].kind
+}
+
+// V7-a：同语句先只读方法调用 p.score()、后可写方法调用 p.bump()，调用级守卫返回即释放无假冲突
+@safe("V7-a 同语句只读方法 + mut self 方法")
+fn v7_same_stmt_method() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.score() + p.bump()
+  return c * 10 + p.kind
+}
+
+// V7-b：同语句先只读实参 rd(*p)、后可变实参 inc(mut p.kind)，调用级守卫返回即释放无假冲突
+@safe("V7-b 同语句只读实参 + mut 实参")
+fn v7_same_stmt_args() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = rd(*p) + inc(mut p.kind)
+  return c * 100 + p.kind
+}
+
+// V7-c：同语句显式解引用 (*p).score() + (*p).bump()
+@safe("V7-c 同语句 (*p) 只读方法 + mut self 方法")
+fn v7_same_stmt_deref_method() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = (*p).score() + (*p).bump()
+  return c * 10 + p.kind
+}
+
+// V7-d：同语句默认轨链式只读调用 p.get()?.score() + @safe 可写调用 p.bump()
+@safe("V7-d 同语句 p.get()?.score() + p.bump()")
+fn v7_same_stmt_get_then_bump() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.get()?.score() + p.bump()
+  return c * 10 + p.kind
+}
+`, "p35_v6_v7_lock.jn");
+
+  assert.equal(call(ld, "v6_safe_copy_then_write"), 15n);
+  assert.equal(run(ld, "v6_safe_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_return_deref_then_write"), 48n);
+  assert.equal(run(ld, "v6_return_deref_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_struct_field_copy_then_write"), 26n);
+  assert.equal(run(ld, "v6_struct_field_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_coalesce_copy_then_write"), 37n);
+  assert.equal(run(ld, "v6_coalesce_copy_then_write").kind, "pass");
+  assert.equal(call(ld, "v6_safe_slice_elem_copy_then_write"), 94n);
+  assert.equal(run(ld, "v6_safe_slice_elem_copy_then_write").kind, "pass");
+
+  assert.equal(call(ld, "v7_same_stmt_method"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_method").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_args"), 1211n);
+  assert.equal(run(ld, "v7_same_stmt_args").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_deref_method"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_deref_method").kind, "pass");
+  assert.equal(call(ld, "v7_same_stmt_get_then_bump"), 32n);
+  assert.equal(run(ld, "v7_same_stmt_get_then_bump").kind, "pass");
 });
 
 console.log(`\n${passed} passed`);

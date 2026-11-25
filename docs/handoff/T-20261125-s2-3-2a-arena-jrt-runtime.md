@@ -299,3 +299,15 @@
 - **说明：** 按验收三项补锁
 - **拍板人与时间：** human，2026-11-25 20:55:49 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md`
+
+---
+
+## 完成情况汇总（返工 #2）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **决策依据：** Q3 选 A（按复核验收三项补锁，不改动实现代码、不更新台账、不提前标“已验收”）
+- **返工 #2 改动与实测验证：**
+  1. **补锁 V6 复制位界线与 V7 同语句调用级守卫返回即释放**：在 `compiler/tests/runtime/exec_tests.ts` 新增第 90 组用例（`p35_v6_v7_lock.jn`，经 `jenny check --allow-vnext` 零诊断通过），锁定 V6 五种复制位（`@safe val v = *p`、`return *p`、`Wrap { n: p.get()? }`、`o ?? p.get()?`、`@safe val elem = s[0]` 后同对象写成功并断言精确返回值）与 V7 四种同语句先后只读/可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`、`(*p).score() + (*p).bump()`、`p.get()?.score() + p.bump()`），并修正 P3 处与两行语句不符的旧注释；
+  2. **撤回变异复验（临时导出副本，工作区零残留）**：V6（`gen.ts:2914` `UnaryExpr("*")` `"read_copy" → "borrow_read_obj"`）与 V7（`jrt.ts:1054` `dropTempCell` 置空）均令 `exec_tests.ts` 立即变红（退出码 1，`RUNTIME_BORROW_VIOLATION` 精确命中 `v6_safe_copy_then_write` 与 `v7_same_stmt_method`），已记入任务日志撤回变异表（`M14 (V6)` / `M15 (V7)`）；
+  3. **恢复提案总表 P-35 状态栏**：逐字恢复 `docs/design/specs/proposal/README.md` P-35 原文（含 `S2.3-1d` 已验收报告轨迹），仅在末尾追加本单 `S2.3-2a` 待独立验收状态；同步更新 `docs/design/specs/tests/regression_catalog.md` `E20`（`89 → 90 通过`）与任务日志。

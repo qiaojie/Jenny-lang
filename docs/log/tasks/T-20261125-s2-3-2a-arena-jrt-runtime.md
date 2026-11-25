@@ -144,6 +144,45 @@
 
 ---
 
+## 返工轮 #2 记录（2026-11-25，决策 Q3 选 A：补锁 V6 / V7 与恢复提案总表 P-35 状态栏）
+
+- **触发原因**：复核验收报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md`](../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md)（待验提交 `1cfce95a`）实测健全性缺陷 0、`regress --full` 40/40、留出探针 76/76 全部通过且所有实现与 `D260` 修复均为根本，仅因 3 项补锁/文档问题退回返工；用户拍板 Q3 选 **A（按验收三项补锁）**，本轮不改动任何实现代码，无需更新台账（`docs/ledger/` 无改动）。
+- **改动清单（修法性质：根本——测试与文档补锁，零实现改动）**：
+  1. **补锁 V6（复制位界线）与 V7（同语句调用级守卫返回即释放）**：在 `compiler/tests/runtime/exec_tests.ts` 新增第 90 组用例 `Arena 返工补锁 V6（复制位界线不挂只读借用）与 V7（同语句调用级守卫返回即释放）`（程序 `p35_v6_v7_lock.jn` 经 `jenny check --allow-vnext` 实测 15 顶层声明、504 AST 节点、0 诊断通过），覆盖：
+     - **V6（5 格）**：`@safe` `val v: Node = *p` 后直写 `p.kind = 5`（`15n`）、`@safe fn ret_deref(p) -> Node { return *p }` 后调用方 `p.set(..)?`（`48n`）、默认轨 `Wrap { n: p.get()? }` 后 `p.set(..)?`（`26n`）、默认轨 `o ?? p.get()?` 后 `p.set(..)?`（`37n`）、`@safe` `val elem: Node = s[0]` 后直写 `s[0].kind = 4`（`94n`）；
+     - **V7（4 格）**：同语句 `@safe` `p.score() + p.bump()`（`32n`）、`rd(*p) + inc(mut p.kind)`（`1211n`）、`(*p).score() + (*p).bump()`（`32n`）、`p.get()?.score() + p.bump()`（`32n`）；
+     - 同时修正 `exec_tests.ts` P3 用例中与两行代码不符的旧注释。
+  2. **恢复 `docs/design/specs/proposal/README.md` P-35 状态栏原文**：逐字恢复 `origin/develop` 基线中含 `→ **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**` 的历史轨迹，仅在末尾追加本单 `S2.3-2a` 状态（`自检通过，待独立验收`），未覆盖任何历史记录、未提前写“已验收”。
+  3. **同步回测清单**：更新 `docs/design/specs/tests/regression_catalog.md` `E20` 基线由 `89 通过` 为 `90 通过`。
+- **补锁撤回变异实测（导出副本验证，工作区零残留）**：
+
+| 刀 | 撤回点 | 实测结果 | 触发变红的套件与实测失败摘要 |
+| :-: | :--- | :---: | :--- |
+| **M14 (V6)** | `compiler/src/backend/js/gen.ts:2914` `UnaryExpr("*")` 由 `"read_copy"` 改为 `"borrow_read_obj"` | **RED ✅** | `exec_tests.ts` 退出码 1：`Fault [Error]: RUNTIME_BORROW_VIOLATION: Arena 对象 #1[0] 存在冲突的活跃读/写借用，写入被拒 @p35_v6_v7_lock.jn:25:3`（`v6_safe_copy_then_write`） |
+| **M15 (V7)** | `compiler/runtime/jrt.ts:1054` `dropTempCell` 函数体置空（令调用级守卫延迟至语句末释放） | **RED ✅** | `exec_tests.ts` 退出码 1：`Fault [Error]: RUNTIME_BORROW_VIOLATION: Arena 对象 #11[0] 存在冲突的活跃读/写借用 @p35_v6_v7_lock.jn:75:28`（`v7_same_stmt_method`） |
+
+- **返工轮 #2 实测结果**：
+  - `cd compiler && node tests/runtime/exec_tests.ts`：**90 / 90 通过**；
+  - `cd compiler && npm run typecheck`：**0 错误**；
+  - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`E16` 2045 条 `run 2016/2016`、`E18` 91 通过、`E20` 90 通过、`E23` 健全性缺陷 0/0、`E24` 健全性缺陷 0/0）；
+  - `cd compiler && node tools/regress.ts --catalog`：**出处 309 / 清单 309 一致**；
+  - `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**（145 个文件）；
+  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待本轮提交后实测**；
+  - **返工 #2 提交：** 待提交回填。
+
+---
+
+## 需留意事项（告知）
+
+1. **新登记台账（供合并与后续排期知情）**：
+   - [`D259`](../../ledger/compiler.md)：`verify/ownership_checker.ts` 维持 `var r = p.get()?` 既有域锁（`E0202` 偏严但健全，满足本单检查器零漂移约束），运行期按规范复制位执行，后续可择机排期放宽；
+   - [`D260`](../../ledger/compiler.md)：返工轮 #1 经用户 Q2 授权顺修的 `origin/develop` 基线既有类型健全性缺陷（`literals.ts` `null` 进非空类型集形参漏检），已标注“已修（根本修复），待验收线关闭”；
+   - [`G-35`](../../ledger/spec_gap_ledger.md)（`runtime/03 §1` 滞后，按 Q1 A1-A 留阶段 4）、[`G-36`](../../ledger/spec_gap_ledger.md)（`next/04 §6.6` 措辞残留）、[`G-37`](../../ledger/spec_gap_ledger.md) + [`T14`](../../ledger/compiler.md)（`BumpArena.new` 负 `cap` 临时措施 `OUT_OF_MEMORY`，待裁定退役）。
+2. **返工轮 #2 范围边界**：本轮仅补锁 `exec_tests.ts`（V6/V7 + 修正 P3 注释）、恢复 `docs/design/specs/proposal/README.md` P-35 历史轨迹并同步 `regression_catalog.md` 与收口文档，未改动任何编译器源码或运行时源码。
+3. **交接给第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）**：`next/04 §4.5`/`§9.2` 检查消除与开关差分（`ArenaElidePolicy` 接口已就位）；`T6`（`gc` 属 `S2.4`）、`T7`（`@tls static`）、跨 `.await` 语法格（`v0.4`）保持 skip。
+
+---
+
 ## 流程摩擦
 
 - **第 0 步首轮（已报）**：
@@ -153,4 +192,5 @@
 - **编码阶段（已报）**：
   1. 清理 26 条 `S2.3-2` `exec: skip` 时发现 `E0329-P5/pa/pkg.jni` 仅声明了 `pub fn get(self, d: i64) -> i64` 而无 `.jn` 实现体（此前被 `S2.3-2` skip 掩盖），且 `gen.ts` 对无实现体的纯 `.jni` `impl` 方法此前未登记不可执行桩，导致 `E23`（`ref_exec.ts`）将其误报为类型健全性缺陷（`illtyped: 未定义的方法 rec.get`）。已在 `gen.ts` 按外部自由函数同口径补登记 `Unrunnable` 桩并将 `E0329-P5` 标为非 Arena 的纯 `.jni` 蓝图跳过（同 `E0207-P24` 惯例）；
   2. `docs/tests/patch_census.py` 的 `R` 列正则 `\bR[0-9]+\b` 将注释中引用设计卡条款编号（如 `R1`/`R2`/`R3`/`R4`/`R5`）也计入了轮次补丁计数（`+13`），实际并非补丁轮次标记，已在日志逐项说明。
-- **返工轮（本轮新增）**：无。
+- **返工轮 #1（已报）**：无。
+- **返工轮 #2（本轮新增）**：无。
