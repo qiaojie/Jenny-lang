@@ -139,7 +139,8 @@
   - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`spec_corpus` 2045 条：`run 2016/2016`）；
   - `cd compiler && node tools/regress.ts --catalog`：**出处 309 / 清单 309 一致**；
   - `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**；
-  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待提交后终测记录**。
+  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**退出码 0（8/8 PASS，覆盖 `9b0832e0`，`literals.ts` 补丁指标 7 列全 `+0`，`impact_scan` 4605 可比文件零漂移）**；
+  - **返工提交：** `9b0832e0`（`[agy-code] fix(compiler): 返工按 Q2 修复基线类型健全性缺陷 D260`）。
 
 ---
 
