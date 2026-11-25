@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261125-d247-d248-trait-flow-origin；最新提交：8da5dd69
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 53m16s（Agent 53m16s + 测试 0s）；消耗：agy 1.19M · claude 1.62M ($1.54)
+- 工作分支：orch/T-20261125-d247-d248-trait-flow-origin；最新提交：c1cb8363
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 55m6s（Agent 55m6s + 测试 0s）；消耗：agy 1.19M · claude 3.22M ($2.45)
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-11-25 13:24:10 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 d55191de 并推送 |
 | 2026-11-25 13:28:01 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-11-25 13:48:32 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 cd680938 并推送 |
+| 2026-11-25 13:50:25 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
@@ -24,3 +25,5 @@
 ## 预期外情况
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】编排模式只读核对要求不写任何文件，而 `jenny check` 只能读文件、不能从标准输入读，所以我没法写探针实测 impl 体内 `-> Self.Item` 是否放行。这一条是对照代码推断的（build.ts:96 coreType 只处理单段 Self，pushFn 不把 Self 放进 typeParams，types.ts isView 对未知名返回 false）；我把它列为返工条目，要求实施线在原型副本上补测确认。
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单"需要停下来问"一节把"第 0 步查出与 D247/D248 不同根因的漏报（登记后报用户定排期）"列为 NEED_HUMAN 触发项，验收 SOP §6.1 却规定不同根因的既有问题登记后继续流转、不为此停单，两处说法不一致。对新登记的 D256 我按 §6.1 放行，同时写进 unexpected_notes 和 human_note 报给用户定排期。
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方任务日志的"## 流程摩擦"写的是"无"，但它其实碰到了上面这条口径冲突（D256 是 Major 漏报，却没有停单）。只读核对阶段不能写文件，这条无法在日志里更正，只记在本回执里。

@@ -17,7 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
-| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -139,6 +139,8 @@
 | P110 | T-20261124-s2-3-1d-safe-direct-access | 【流程摩擦·claude-acceptance·独立复核】留出探针脚本在 docs/tests 下随分支入库；本轮在同一脚本里追加 7 格，并把 H19 的期望 | 低 | 已处理 | [issues/T-20261124-s2-3-1d-safe-direct-access.md](issues/T-20261124-s2-3-1d-safe-direct-access.md) | — |
 | P111 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】编排模式只读核对要求不写任何文件，而 `jenny check` 只能读文件、不能从标准 | 低 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
 | P112 | T-20261125-d247-d248-trait-flow-origin | 【D248 关键触点缺失·失败关闭缺口】设计卡 §3.2、§7.1、FC-D248-1 目前只保留投影路径，`isView` 也只在投影根属于 allTypeP | 中 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
+| P113 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单"需要停下来问"一节把"第 0 步查出与 D247/D248 不同根因的漏报（登记 | 低 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
+| P114 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方任务日志的"## 流程摩擦"写的是"无"，但它其实碰到了上面这条口径冲突（D256 | 低 | 待处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -668,6 +670,12 @@
 - **做了什么**：本轮按核对意见补齐了第 0 步设计卡，把实现块里的关联类型和具体宿主的关联类型都统一接到同一份声明索引做归一化，解析不了的投影一律失败关闭按可能含视图处理，同时也堵住了同名通配或固有方法劫持默认方法体契约检查、以及蓝图里其他无关错误被重复或泄漏上报的口子。在隔离副本上补跑了实现块、自由函数、结构体字段、泛型具体宿主四类场景的多种实参组合，以及跨模块同名特征、多级投影和全仓四千多个文件的影响面比对，结果没有误伤任何合法代码，原有门禁全部通过。另外按要求实测确认了抽象关联类型在重复移交时确实会漏报并在运行期触发已移交读取错误，已经作为新的独立健全性缺陷登记进台账，本单范围保持不变。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m28s · 测试耗时 0s · Token 317.2k（in 213.6k / out 103.7k / think 39.0k / cache 10.96M） · 2 轮
 - **相关产出**：提交 `cd680938` · [docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-25 13:50:25 +09:00）
+
+- **做了什么**：上轮退回的问题已经补上：impl 块里写的 Self.Item、签名里直接写的 Holder.Item，现在都按实际绑定类型换算；换算不了的一律按"可能是视图"从严处理，不会再静默放过。整个方案只用一张关联类型绑定表，没有另起平行表，影响面预测也合理（只新拦下复现例，外加两个本来就该多报一条 E0515 的旧负例）。实施方顺带查出一个新的健全性 Major（D256）：泛型里的关联类型值如果实际是 String 或 Vec，移交两次不报错，运行期才读到已移交的槽。这个根因和本单不同，已登记台账，需要您另排期。剩下几处小问题作为补充要求带进编码，不再退回。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m50s · 测试耗时 0s · Token 1.59M（in 22 / out 9.3k / think 5.1k / cache 1.53M） · $0.91 · 12 轮
+- **相关产出**：提交 `c1cb8363` · [docs/handoff/T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -834,10 +842,12 @@
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 53m16s（Agent 53m16s + 测试 0s）
-- **累计 Token 与费用**：agy 1.19M · claude 1.62M ($1.54)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 55m6s（Agent 55m6s + 测试 0s）
+- **累计 Token 与费用**：agy 1.19M · claude 3.22M ($2.45)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [详细流水](runs/T-20261125-d247-d248-trait-flow-origin.md)
-- **需你留意的事（共 1 项）**：
+- **需你留意的事（共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】编排模式只读核对要求不写任何文件，而 `jenny check` 只能读文件、不能从标准输入读，所以我没法写探针实测 impl 体内 `-> Self.Item` 是否放行。这一条是对照代码推断的（build.ts:96 coreType 只处理单段 Self，pushFn 不把 Self 放进 typeParams，types.ts isView 对未知名返回 false）；我把它列为返工条目，要求实施线在原型副本上补测确认。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单"需要停下来问"一节把"第 0 步查出与 D247/D248 不同根因的漏报（登记后报用户定排期）"列为 NEED_HUMAN 触发项，验收 SOP §6.1 却规定不同根因的既有问题登记后继续流转、不为此停单，两处说法不一致。对新登记的 D256 我按 §6.1 放行，同时写进 unexpected_notes 和 human_note 报给用户定排期。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方任务日志的"## 流程摩擦"写的是"无"，但它其实碰到了上面这条口径冲突（D256 是 Major 漏报，却没有停单）。只读核对阶段不能写文件，这条无法在日志里更正，只记在本回执里。
 <!-- ORCH:END:human_summary -->
