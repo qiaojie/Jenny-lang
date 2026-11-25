@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -28,7 +28,8 @@
 | P04 | T-20261125-s2-3-2a-arena-jrt-runtime | 第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤：S2.3-2 第 1 单（Arena  | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P05 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·agy-code·编码与自检】清理 26 条 S2.3-2 exec: skip 时发现 E0329-P5/pa/pkg.jni 仅声明 pub f | 高 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P06 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·agy-code·编码与自检】patch_census.py 的 R 列正则 \bR[0-9]+\b 将注释中引用设计卡条款号（R1/R2/R3/R | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
-| P07 | T-20261125-s2-3-2a-arena-jrt-runtime | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 20280023 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定位 | 高 | 待处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P07 | T-20261125-s2-3-2a-arena-jrt-runtime | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 20280023 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定位 | 高 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P08 | T-20261125-s2-3-2a-arena-jrt-runtime | 已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检：主控新种子 20280023 在本单待 | 高 | 待处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -39,6 +40,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261125-s2-3-2a-arena-jrt-runtime | 规范裁定：第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤 | 已拍板 | 选 A：按推荐 | [decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) |
+| Q02 | T-20261125-s2-3-2a-arena-jrt-runtime | 健全性红线：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检 | 待拍板 | — | [decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -133,6 +135,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-s2-3-2a-arena-jrt-runtime。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m38s
 - **相关产出**：提交 `6faa8f48`
+
+#### 步骤 8：返工修改（第 1 轮）（待用户裁定）（2026-11-25 19:58:04 +09:00）
+
+- **做了什么**：主控种子 20280023 查出的唯一类型健全性缺陷不是本单引入的：它在基准 origin/develop 上本来就存在，与 Arena 运行期毫无关系。根因是静态类型检查器在处理 null 放进类型集约束泛型形参（如 T: A | B）时漏掉了 D86 已定过的逐候选检查，导致把 null 放进了不可空结构体类型集。我已在临时副本验证补上 6 行逐候选校验就能让 20280023 归零且不破任何既有语料，但修改静态检查器超出本单范围，特停下请您拍板是顺手在本单修掉（推荐），还是单开小单放行本单继续验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m52s · 测试耗时 0s · Token 50.1k（in 41.7k / out 8.4k / think 4.3k / cache 3.99M） · 4 轮
+- **相关产出**：[docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -140,9 +148,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h39m（Agent 1h34m + 测试 5m36s）
-- **累计 Token 与费用**：agy 2.04M · claude 4.60M ($3.31)
+- **结论**：当前等待你拍板（健全性红线：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检）。
+- **总耗时拆解**：总 1h42m（Agent 1h37m + 测试 5m36s）
+- **累计 Token 与费用**：agy 2.09M · claude 4.60M ($3.31)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **需你留意的事（共 8 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
