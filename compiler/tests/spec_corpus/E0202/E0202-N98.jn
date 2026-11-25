@@ -1,0 +1,23 @@
+// case: E0202-N98
+// spec: core/03 §3.3、§3.6（D248 if 块尾投影视图）：if 分支块尾返回 via_gt(h) 后改源须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn bad(c: bool) -> i64 {
+  var buf: String = String.from_str("hi")
+  val h: Holder = Holder { s: buf.as_str() }
+  val v: str = if c { via_gt(h) } else { "x" }
+  buf.push_str("!")
+  return v.len()
+}

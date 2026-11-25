@@ -30,7 +30,7 @@ import type { DeclRef } from "../resolve/module_paths.ts";
 
 import { E0317, FIX } from "./decl_check/codes.ts";
 import { type ImplEntity, serPat, unifyPat, type ImplProvider } from "./decl_check/impl_pat.ts";
-import { buildIndex } from "./decl_check/decl_index.ts";
+import { buildIndex, type DeclIndex } from "./decl_check/decl_index.ts";
 import { createDeclCheckCtx } from "./decl_check/context.ts";
 import { checkAliasCycles, initCtfe, checkConstDecls } from "./decl_check/ctfe.ts";
 import { checkErrorDeclsAndTypeTree } from "./decl_check/bounds.ts";
@@ -105,6 +105,31 @@ export function checkPackageImplOverlap(files: readonly ModuleFile[]): SemaDiagn
   return out;
 }
 
+export function checkDeclRulesWithIndex(
+  file: ModuleFile,
+  blueprints: readonly ModuleFile[],
+  fileStem: string | null = null,
+  priorDiags: readonly SemaDiagnostic[] = [],
+  declRefs: ReadonlyMap<object, DeclRef> = new Map(),
+  pkgLabels?: ReadonlyMap<string, string>,
+  nameFiles?: readonly ModuleFile[],
+  allowVnext = false,
+): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext);
+  // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
+  typedCore.add(dc.in.file);
+  checkAliasCycles(dc);
+  initCtfe(dc);
+  checkModulePairing(dc, fileStem);
+  checkErrorDeclsAndTypeTree(dc);
+  checkConstDecls(dc);
+  registerNominalTypeIds(dc);
+  checkTopDecls(dc);
+  settleModuleChecks(dc);
+
+  return { diagnostics: dc.ledger.out, idx: dc.in.idx };
+}
+
 export function checkDeclRules(
   file: ModuleFile,
   blueprints: readonly ModuleFile[],
@@ -119,17 +144,5 @@ export function checkDeclRules(
   /** `--allow-vnext` 越门禁检查模式（默认 false；为 true 时不发 E0109） */
   allowVnext = false,
 ): SemaDiagnostic[] {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext);
-  // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
-  typedCore.add(dc.in.file);
-  checkAliasCycles(dc);
-  initCtfe(dc);
-  checkModulePairing(dc, fileStem);
-  checkErrorDeclsAndTypeTree(dc);
-  checkConstDecls(dc);
-  registerNominalTypeIds(dc);
-  checkTopDecls(dc);
-  settleModuleChecks(dc);
-
-  return dc.ledger.out;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext).diagnostics;
 }

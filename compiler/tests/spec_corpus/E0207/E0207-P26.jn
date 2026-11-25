@@ -1,0 +1,20 @@
+// case: E0207-P26
+// spec: core/03 §3.6 第 2 行（D247-B 静态 viaDefault 精准来源）：默认方法 keep_first 仅返回 self.get()，传具名 self 与临时 other 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct OwnedBuf { buf: String }
+trait Tr {
+  fn get(self) -> str
+  fn keep_first(self, other: Self) -> str { return self.get() }
+}
+impl Tr for OwnedBuf {
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn ok() -> i64 {
+  val a: OwnedBuf = OwnedBuf { buf: String.from_str("hello") }
+  val v: str = a.keep_first(OwnedBuf { buf: String.from_str("tmp") })
+  assert(v.len() == 5)
+  return v.len()
+}

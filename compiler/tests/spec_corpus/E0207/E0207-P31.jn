@@ -1,0 +1,24 @@
+// case: E0207-P31
+// spec: next/01 §1.1 第 3 条（D248 同名 struct Item 防撞正例）：同模块存在 struct Item 时，via_gt(Own{42}) 归一为 i64 不与 struct Item 碰撞
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助泛型函数驱动无法合成实参；ok() 实跑见 flow_summary_tests T56
+
+struct Item { x: i64 }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Own { n: i64 }
+impl Gt for Own {
+  type Item = i64
+  fn get(self) -> i64 { return self.n }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+pub fn ok() -> i64 {
+  val it: Item = Item { x: 1 }
+  val x: i64 = via_gt(Own { n: 41 })
+  assert(it.x + x == 42)
+  return it.x + x
+}

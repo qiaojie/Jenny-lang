@@ -1,5 +1,6 @@
 // decl_check/decl_index.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import {
+  type AssocTypeBinding,
   type ConstDecl,
   type EnumDecl,
   type ErrorDecl,
@@ -30,7 +31,7 @@ import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { type ImplEntity, type ImplProvider, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, expandAliasWithMap, keyOf, SCALARS } from "./type_utils.ts";
+import { OPAQUE_SPAN, expandAliasWithMap, isConcreteAssocProj, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 
@@ -59,6 +60,7 @@ export interface DeclIndex {
   readonly memberAll: Map<string, ImplProvider[]>; // member → 全部提供者（重叠判定用）
   readonly opCands: Map<string, ImplProvider[]>; // "${bucket}.${op}.${arity}"
   readonly implConsts: Map<string, { entity: ImplEntity; decl: ConstDecl }[]>; // member → impl 常量提供者（P-24 §7 宿主实参路径）
+  readonly assocCands: Map<string, { entity: ImplEntity; binding: AssocTypeBinding }[]>; // "${bucket}.${assocName}" → impl 关联类型绑定
   readonly explicitEq: Set<string>;
   readonly rawTypeAliases: Map<string, TypeAliasDecl>;
   readonly typeAliases: Map<string, TypeAliasDecl>; // ValueTypeAlias
@@ -142,6 +144,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
     memberAll: new Map(),
     opCands: new Map(),
     implConsts: new Map(),
+    assocCands: new Map(),
     explicitEq,
     rawTypeAliases,
     typeAliases,
@@ -375,10 +378,16 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       for (const p of provs) if (opOfProv(p) === "==" && p.fn.params.length === 2) idx.explicitEq.add(owner);
       if (e.malformed !== null) continue; // P-24：非法目标 impl 不注册提供者（声明处 E0516 收口）
       for (const m of e.decl.members) {
-        if (m.kind !== "ConstDecl") continue;
-        const l = idx.implConsts.get(m.name) ?? [];
-        l.push({ entity: e, decl: m });
-        idx.implConsts.set(m.name, l);
+        if (m.kind === "ConstDecl") {
+          const l = idx.implConsts.get(m.name) ?? [];
+          l.push({ entity: e, decl: m });
+          idx.implConsts.set(m.name, l);
+        } else if (m.kind === "AssocTypeBinding") {
+          const k = `${e.head}.${m.name}`;
+          const l = idx.assocCands.get(k) ?? [];
+          l.push({ entity: e, binding: m });
+          idx.assocCands.set(k, l);
+        }
       }
       for (const p of provs) {
         pushP(idx.memberCands, `${e.head}.${p.fn.name}`, p);
@@ -455,6 +464,67 @@ export function traitImplMatch(
 }
 
 /** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
+/** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
+export function resolveAssocBinding(
+  idx: DeclIndex,
+  hostTy: TypeExpr,
+  assocName: string,
+  traitKey?: string,
+): TypeExpr | null {
+  const expHost = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
+  const bucket = recvBucketOf(expHost, idx.typeAliases);
+  const cands = [
+    ...(bucket !== null ? (idx.assocCands.get(`${bucket}.${assocName}`) ?? []) : []),
+    ...(idx.assocCands.get(`*.${assocName}`) ?? []),
+  ];
+  const hits: { entity: ImplEntity; binding: AssocTypeBinding; theta: Map<string, TypeExpr> }[] = [];
+  for (const c of cands) {
+    if (traitKey !== undefined && c.entity.trait !== traitKey) continue;
+    const theta = new Map<string, TypeExpr>();
+    if (matchPat(c.entity.target, expHost, theta, new Set(c.entity.tps), idx.typeAliases)) {
+      hits.push({ ...c, theta });
+    }
+  }
+  if (hits.length !== 1) return null;
+  const h = hits[0]!;
+  let bound = h.binding.bound;
+  const tps = h.entity.decl.typeParams;
+  if (tps.length > 0) {
+    const args = tps.map((tp) => h.theta.get(tp.name) ?? ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: bound.span } as TypeExpr));
+    bound = substTypeParams(bound, tps, args);
+  }
+  return substSelf(bound, expHost) ?? bound;
+}
+
+/** 连续解析多段关联类型投影链（供 decl_check 与 borrow_cfg.coreType 共用，唯一真值源） */
+export function resolveAssocChain(
+  idx: DeclIndex,
+  hostTy: TypeExpr,
+  assocSegs: readonly string[],
+  traitKey?: string,
+  depth = 0,
+): TypeExpr | null {
+  if (depth > 8 || assocSegs.length === 0) return null;
+  let cur: TypeExpr = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
+  for (let i = 0; i < assocSegs.length; i++) {
+    const next = resolveAssocBinding(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
+    if (next === null) return null;
+    const exp = expandAliasWithMap(next, idx.typeAliases) ?? next;
+    if (exp.kind === "TypeName" && isConcreteAssocProj(exp)) {
+      const base: TypeExpr = {
+        ...exp,
+        path: exp.path.slice(0, exp.declSegs!),
+        segArgs: exp.segArgs.slice(0, exp.declSegs!),
+        declSegs: exp.declSegs,
+      };
+      cur = resolveAssocChain(idx, base, exp.path.slice(exp.declSegs!), undefined, depth + 1) ?? exp;
+    } else {
+      cur = exp;
+    }
+  }
+  return cur;
+}
+
 export function inherentProviderFor(idx: DeclIndex, mem: string, forType: TypeExpr): FnDecl | null {
   for (const h of idx.implEntities) {
     if (h.trait !== null) continue;

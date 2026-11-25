@@ -1,0 +1,10 @@
+// case: E0203-N33
+// spec: core/03 §3.3a、§3.7（D247 正交）：trait 默认方法体含非 self 的 other: Self 形参，dst = other.get() 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub trait Tr {
+  fn get(self) -> str
+  fn leak_other(self, other: Self, mut dst: str) -> void { dst = other.get() }
+}

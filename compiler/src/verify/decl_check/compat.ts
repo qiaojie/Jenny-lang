@@ -6,6 +6,7 @@ import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0216 } from "./codes.ts";
 import { errorNamesOf, STR_NAMES, SCALARS } from "./type_utils.ts";
 import {
+  isRigidAssocProj,
   unknownTypeName,
   unkCat,
   knownName,
@@ -206,6 +207,13 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       if (unknownTypeName(dc, want) || unknownTypeName(dc, act)) { skip("compat/kind", unkCat(dc, want, act), `${want.kind}~${act.kind}`); return OK; }
     return null;
   }
+  // 刚性抽象关联类型投影（T.Item / Self.Item / T.It.Item）：按完整路径逐段比较，不落入末段裸名（防撞 struct Item 与 capability skip）
+  if (isRigidAssocProj(dc, want) || isRigidAssocProj(dc, act)) {
+    if (isRigidAssocProj(dc, want) && isRigidAssocProj(dc, act)) {
+      return yes(want.path.length === act.path.length && want.path.every((s, i) => s === act.path[i]));
+    }
+    return null;
+  }
   const w = nomName(want);
   const a = nomName(act);
   if (dc.state.ctx.typeParams.has(w) || dc.state.ctx.typeParams.has(a)) {
@@ -306,6 +314,9 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
   // 已声明类型形参仍走严格分支（`Vec<T>` ↛ `Vec<gc DomNode>`）
   if (unknownTypeName(dc, w) || unknownTypeName(dc, a)) { skip("typeSame/unbound", unkCat(dc, w, a), `${showType(dc, w)}~${showType(dc, a)}`); return true; }
     if (w.kind === "TypeName" && a.kind === "TypeName") {
+    if (isRigidAssocProj(dc, w) || isRigidAssocProj(dc, a)) {
+      return isRigidAssocProj(dc, w) && isRigidAssocProj(dc, a) && w.path.length === a.path.length && w.path.every((s, i) => s === a.path[i]);
+    }
     const wn = nomName(w);
     const an = nomName(a);
     if (wn !== an) {

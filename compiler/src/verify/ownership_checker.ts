@@ -55,6 +55,8 @@ import {
   flowContractEdges,
   hasCustomDrop,
   hasUnknown,
+  resolveBoundMethodSig,
+  isAssocProjName,
   isView,
   named,
   peelNullable,
@@ -522,7 +524,11 @@ class Checker {
   }
 
   private isViewTy(ty: CoreType | null): boolean {
-    return isView(this.model, ty, this.viewParams);
+    return isView(this.model, ty, {
+      viewParams: this.viewParams,
+      allTypeParams: this.curTypeParams,
+      typeParamBounds: this.env.typeParamBounds,
+    });
   }
 
   /** 栈 `dyn Trait` / `mut dyn Trait`（name 键 "dyn" / "mutdyn"）——S1.3 B1 视图公理 */
@@ -755,7 +761,7 @@ class Checker {
 
   /** 形参的绑定：函数形参与闭包形参共用这一处（台账 D53：闭包形参此前没有绑定，体内同名引用解析到外层绑定） */
   private paramBinding(p: BcParam, seq: number): Binding {
-    const view = isView(this.model, p.ty, this.viewParams);
+    const view = this.isViewTy(p.ty);
     const mutDyn = this.isMutDynTy(p.ty);
     return {
       name: p.name,
@@ -807,7 +813,7 @@ class Checker {
     const tp = this.curTypeParams;
     const legalRet = new Set<string>(["static"]);
     const bindings = fn.params.map((p, i): Binding => {
-      if (isView(this.model, p.ty, this.viewParams)) legalRet.add(`in:${p.name}`);
+      if (this.isViewTy(p.ty)) legalRet.add(`in:${p.name}`);
       if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
       return this.paramBinding(p, i);
     });
@@ -1272,7 +1278,7 @@ class Checker {
       // 视图载荷的借用绑定经宿主溯源：形参宿主记 In，局部视图宿主并入其 Origin
       // （core/02 §4.6 / core/03 §2；宿主临时值的 Live 覆盖整个模式语句，不查 Temp）
       const origin = new Set<string>();
-      if (isView(this.model, ty, this.viewParams) && st.host !== null) {
+      if (this.isViewTy(ty) && st.host !== null) {
         const sub = new Set<string>();
         this.originOf(st.host, sub, true);
         // S4 选项 a（第 0 步补充 1）：宿主或绑定本身是复合值视图宿主（结构体/枚举/元组/数组/可空）时，取出/解构的视图一律标 `!ro`
@@ -1340,7 +1346,7 @@ class Checker {
     }
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
-    if (isView(this.model, ty, this.viewParams)) {
+    if (this.isViewTy(ty)) {
       const { org, via } = this.originSet(st.init, false);
       const ro = this.isCompositeViewHolder(ty);
       for (const t of org) origin.add(ro ? this.markRo(t) : t);
@@ -1799,7 +1805,7 @@ class Checker {
     }
     // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
     const rt = this.curRet;
-    if (!skipView && isView(this.model, rt, this.viewParams)) {
+    if (!skipView && this.isViewTy(rt)) {
       this.checkExpr(value);
       return;
     }
@@ -1845,7 +1851,7 @@ class Checker {
    */
   private checkRetView(value: BcExpr, span: SourceSpan): void {
     const rt = this.curRet;
-    if (!isView(this.model, rt, this.viewParams)) return;
+    if (!this.isViewTy(rt)) return;
     // 栈闭包逃逸（core/03 §1.1 两分 (b) / §3.5）：fn 类型值不得离开本次调用，
     // 唯一豁免是构造点的零捕获字面量（F5）——包括直接返回 fn 形参（E0205-N2）
     if (rt !== null && rt.kind === "closure") {
@@ -2207,7 +2213,7 @@ class Checker {
     if (ty.kind === "nullable") return this.isViewTy(ty.inner);
     if (ty.kind === "slice" || ty.kind === "closure") return false;
     if (ty.kind === "name" && (ty.name === "str" || ty.name === "dyn" || ty.name === "mutdyn")) return false;
-    if (ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name)) return false;
+    if (ty.kind === "name" && ((ty.args.length === 0 && this.curTypeParams.has(ty.name)) || isAssocProjName(ty.name))) return false;
     return this.isViewTy(ty);
   }
 
@@ -2742,8 +2748,19 @@ class Checker {
       const rt = this.tyOf(c.target);
       if (rt === null) return null;
       const t = autoDeref(rt);
+      // FC-D247-2（核对补充 #2）：与 builtinSig 共用 resolveBoundMethodSig——经 trait 约束解析到的抽象调用走 FlowContract 键，
+      // 防止同名 blanket/固有 impl 劫持；仅由 blanket impl 提供（约束 trait 未声明）的方法照常落入 selectMethodSig
+      if (resolveBoundMethodSig(this.model, rt, c.name, this.env.typeParamBounds) !== null) {
+        return t.kind === "name" ? `${t.name}.${c.name}` : null;
+      }
       const ms = selectMethodSig(this.model, rt, c.name);
-      if (ms !== null) return `${ms.ms.implId}#${c.name}`;
+      if (ms !== null) {
+        if (ms.ms.viaDefault) {
+          const bar = ms.ms.implId.indexOf("|");
+          if (bar > 0) return `${ms.ms.implId.slice(0, bar)}.${c.name}`;
+        }
+        return `${ms.ms.implId}#${c.name}`;
+      }
       if (t.kind === "name") return `${t.name}.${c.name}`;
     }
     if (c.kind === "opaque" && c.path !== null) {
@@ -2878,7 +2895,10 @@ class Checker {
           if (i >= 0) apply(inf.kind, i, d);
         }
       };
-      for (const t of impl.ret) applyTok(t, "ret");
+      const callRetTy = this.tyOf(call);
+      if (callRetTy === null || this.isViewTy(callRetTy)) {
+        for (const t of impl.ret) applyTok(t, "ret");
+      }
       for (const [dname, toks] of impl.dests) for (const t of toks) applyTok(t, dname);
       return { result, dests, sig, selfInSig, viaContract };
     }
@@ -2889,6 +2909,8 @@ class Checker {
       recvTy,
       callerTypeParams: this.curTypeParams,
       callerViewParams: this.viewParams,
+      typeParamBounds: this.env.typeParamBounds,
+      traitKey: hit?.traitKey,
       hasEnv: closureTy !== null,
     })) {
       apply(edge.kind, edge.paramIndex, edge.dest);
@@ -4112,7 +4134,7 @@ class Checker {
         // 验收 B3：闭包体内 return 按闭包自身 ret 检查——Legal(ret) 同形参规则重建
         const clLegal = new Set<string>(["static"]);
         for (const p of e.params) {
-          if (isView(this.model, p.ty, this.viewParams)) clLegal.add(`in:${p.name}`);
+          if (this.isViewTy(p.ty)) clLegal.add(`in:${p.name}`);
           if (placeCanEscape(this.model, p, this.curTypeParams)) clLegal.add(`place:${p.name}`);
         }
         // S2.1b-2 O4（验收 B2）：In(env) 补位——捕获的全部来源令牌对闭包体内合法
@@ -4232,7 +4254,7 @@ class Checker {
         // P-35 R4：`new heap Holder { ptr: p }` 把局部必死 BumpArena 产物存入堆对象 → E0322（W0204 已退役）
         emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.span, "store", this.r4LocalsOf(e), this.movedOutLocalArenas);
         // C3.2：视图不得驻留堆上（core/03 §3.1）
-        if (isView(this.model, { kind: "name", name: e.typeName, args: e.typeArgs ?? [] }, this.viewParams)) {
+        if (this.isViewTy({ kind: "name", name: e.typeName, args: e.typeArgs ?? [] })) {
           this.err(E0203, e.span, `视图类型 ${e.typeName} 不得驻留堆上`);
         }
         break;

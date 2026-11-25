@@ -1,0 +1,11 @@
+module case.dep
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub struct Holder { pub s: str }
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> str { return self.s }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }

@@ -128,3 +128,27 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 - 【typeAliases 换表需要零差异证明】build.ts 原表收集 [...externalDecls, file] 的全部 TypeAliasDecl；decl_index 的 idx.typeAliases 只收 classifyAliases 分出来的值别名，类型集别名和约束别名不在内。coreType 原先会展开单目标别名，请实测证明替换后对单目标约束别名、类型集别名、跨模块别名零差异；不能证明就保留原表、只新增 declIdx 读取，别把等价重构混进本单。
 - 【门禁口径】本单改动 src/state_reset.ts，并把 build.ts 的模块级状态从 typeAliases 换成 declIdx，命中实施 SOP §5"--full 归验收线"一节的例外条款。实施线 G4 除常规门禁外，还要跑 regress --full --with-cli 并把结果写进日志。
 - 【D256 报告】D256 是健全性 Major，交接单要求"登记后报用户定排期"。请在交接单完成情况汇总和回执 unexpected_notes 里显式列出 D256，不要顺手修。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent**：`agy-code`（2026-11-25）
+- **修复性质**：`D247` 根本解决、`D248` 根本解决（0 临时措施、`patch_census` 7 列相对起点全 `+0`：`S=51, F=21, T=6, R=282, W=104, K=36, G=9`）
+- **完成内容**：
+  1. **`D247` 根本修复**：`borrow_cfg/build.ts` 对 `TraitDecl` 默认方法体注入 `"Self"` 哨兵与 `expandTraitSelfBounds`；`borrow_cfg/types.ts#resolveBoundMethodSig` 与 `ownership_checker.ts#calleeKey` 同口径优先走 trait 约束（`FlowContract`）防同名固有/blanket 劫持，并在 `viaDefault` 静态调用时复用默认方法体 `FlowImpl`（core/03 §3.6 第 2 行）；`sema/check.ts` 经 `traitDefaultOnly` 隔离检查配对 `.jni` / `dep.bpFile` 默认方法体，不泄漏也不重报无关声明诊断。
+  2. **`D248` 根本修复**：`decl_check/decl_index.ts` 新增单源 `assocCands` / `resolveAssocBinding` / `resolveAssocChain`，供 `decl_check`（`expandTypeAlias`、`normalizeTy`、`substSelf`、`substTypeParamsStatic`、`isRigidAssocProj`）与 `borrow_cfg/build.ts#coreType`（经 `sharedDeclIdx` 透传，保留 `build.ts` 原 `typeAliases` 表，统一归一 `impl` 体 `Self.Name` 与具体 `Holder.Item`/`Foo<i64>.Item`）共用；未归一投影改用专用哨兵 `<assoc:...>` 编码（不撞含点包标签）并经单源 `ViewScope` 失败关闭，仅单级抽象投影命中跨模块唯一名 `assocNonView` 时豁免。
+  3. **语料与单测**：新增 48 条规范语料（一分支一文件：`E0203-N30`～`N44`/`P8`～`P12`、`E0207-N67`～`N78`/`P25`～`P33`、`E0202-N93`～`N99`，含跨包带点包标签正例 `E0203-P12`）与 `flow_summary_tests.ts` T53～T57（含 9 条正例 `jrt` 实跑）；9 刀独立撤回变异（`M1`～`M8`、`M10`）在隔离副本上全部变红。
+- **关键实测结果**：
+  - 复现探针：`d247_default_body_bad_mut/case.jn` 报 `E0203`；`run_probes.mjs --only=H2` **10/10**（`H21` 报 `E0202, E0207`，`H26` 报 `E0202, E0203`，`H20`/`H22`～`H25`/`H27`～`H29` 不变）；
+  - `npm run typecheck` **0 错误**；`regress.ts --full --with-cli` **41 / 41 通过**（含四项 `*-check`、`E16` 2035 条 `run 2006/2006`、`E34` 0 次 `capability` 跳过、`E37` 15/15、`E16x` 2035 × 6 遍含逐条起进程差异 0）；`regress.ts --catalog` **309 / 309 一致**；
+  - `fuzz.ts --n 3000 --seed 2026112501`：**0（内存）/ 0（类型）** 健全性缺陷；
+  - `impact_scan`（vs `origin/develop`，4552 可比文件）：相同 4549，新增拒绝 1（`d247_default_body_bad_mut/case.jn`），新增接受 0，其他诊断变化 2（`E0515-N43.jn`、`a8_assoc.jn`），预期外变化 **0**；
+  - `docs_audit`：失效链接 **0**；`preflight.ts`：退出码 **0**。
+- **台账更新**：`D247`、`D248` 已在 `docs/ledger/compiler.md` 状态列追加“🔎 自检通过，待独立验收”；本单不涉及提案状态更新。
+- **范围外既有问题上报（待用户定排期，本单未修）**：
+  - **`D256`（健全性 Major，重点提报用户定排期）**：抽象关联类型投影 `T.Item` 被 `ownership_checker.ts:606` `classify` / `storageClass` 判成 `"trivial"`，实例化为 `String` 或 `Vec<i64>` 后重复 `own` 移交 `jenny check` 零诊断、`jenny run --unchecked` 触发 `[READ_MOVED]`（与 `D247`/`D248` 视图来源追踪根因独立，已登记台账 `D256`，本单未顺手修）；
+  - **`D254`（Minor）**：多层关联类型投影 `T.It` 调用关联约束赋予的 trait 方法误报 `E0348`；
+  - **`D255`（Minor）**：`predicates.ts` 8 个 K-2 谓词对抽象投影 `T.Item` 截为末段裸名撞同模块 `struct Item` 误报 `E0203`，及 `showType` 末段展示失真。
+- **详尽记录**：见任务日志 [`docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md`](../log/tasks/T-20261125-d247-d248-trait-flow-origin.md)。

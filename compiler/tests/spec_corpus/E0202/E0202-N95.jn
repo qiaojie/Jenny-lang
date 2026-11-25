@@ -1,0 +1,22 @@
+// case: E0202-N95
+// spec: core/03 §3.3、next/01 §1.1 第 3 条（D248 impl Self.Item 分支调用结果）：impl 体返回 Self.Item（str），if 分支调用结果接收者后改源报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+fn mk(s: str) -> Holder { return Holder { s: s } }
+fn bad(c: bool) -> i64 {
+  var buf: String = String.from_str("hi")
+  val v: str = (if c { mk(buf.as_str()) } else { mk(buf.as_str()) }).get()
+  buf.push_str("!")
+  return v.len()
+}

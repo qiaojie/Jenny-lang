@@ -1,0 +1,19 @@
+// case: E0207-P29
+// spec: core/03 §3.3a（D247 近邻正例）：默认方法体返回非视图 i64 且仅在语句内使用 self.get() 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct OwnedBuf { buf: String }
+trait Tr {
+  fn get(self) -> str
+  fn get_len(self) -> i64 { return self.get().len() }
+}
+impl Tr for OwnedBuf {
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn ok() -> i64 {
+  val n: i64 = (OwnedBuf { buf: String.from_str("hello") }).get_len()
+  assert(n == 5)
+  return n
+}

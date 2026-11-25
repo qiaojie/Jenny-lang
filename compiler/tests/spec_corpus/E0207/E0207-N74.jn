@@ -1,0 +1,20 @@
+// case: E0207-N74
+// spec: core/03 §1.2、§3.3、next/01 §1.1 第 3 条（D248 字段视图传染）：struct WrapH { x: Holder.Item } 返回局部视图须报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+struct WrapH { x: Holder.Item }
+fn bad() -> WrapH {
+  val loc: String = String.from_str("hi")
+  return WrapH { x: loc.as_str() }
+}

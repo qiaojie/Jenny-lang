@@ -1,0 +1,18 @@
+// case: E0207-N73
+// spec: core/03 §3.3、next/01 §1.1 第 3 条（D248 impl Self.Item）：impl 体返回 Self.Item（归一为 str）返回局部视图须报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { n: i64 }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item {
+    val loc: String = String.from_str("local")
+    return loc.as_str()
+  }
+}

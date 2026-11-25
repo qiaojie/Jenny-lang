@@ -1,0 +1,15 @@
+// case: E0203-N36
+// spec: core/03 §3.3a（D247 配对 .jni 维度）：配对 .jni 中的 trait 默认方法体违反 K1-I0 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+impl BadDef for OwnedBuf {
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn run_bad() -> i64 {
+  var out: str = "init"
+  val b: OwnedBuf = OwnedBuf { buf: String.from_str("hi") }
+  b.leak(mut out)
+  return out.len()
+}

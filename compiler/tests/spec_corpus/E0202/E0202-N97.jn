@@ -1,0 +1,22 @@
+// case: E0202-N97
+// spec: core/03 §3.3、next/01 §1.1 第 3 条（D248 泛型具体投影 Foo<i64>.Item）：Foo<i64>.Item 归一为 str，调用后改源报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Foo<U> { s: str, k: U }
+impl<U> Gt for Foo<U> {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+fn get_foo(x: Foo<i64>) -> Foo<i64>.Item { return x.s }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  val v: str = get_foo(Foo { s: buf.as_str(), k: 1 })
+  buf.push_str("!")
+  return v.len()
+}

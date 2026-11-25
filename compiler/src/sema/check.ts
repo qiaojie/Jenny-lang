@@ -16,7 +16,7 @@ import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_pac
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
-import { checkDeclRules, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
+import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
@@ -113,31 +113,67 @@ export function checkModuleReport(
   // 类型身份（S2.1b-4 D56，设计 §4.4；D72 前置）：先对包内全部模块写类型身份，确保依赖实现定型时所引用的跨模块声明均已带 declKey
   const pkgUnstamped = pkg !== null ? stampPackage(pkg) : [];
   const allPkgCores = pkg !== null ? pkg.modules.map((m) => coreOf(m.file)) : [];
+  const hasTraitDefaultBody = (f: CoreModuleFile): boolean =>
+    f.items.some((it) => it.kind === "TraitDecl" && it.members.some((m) => m.kind === "FnDecl" && m.body !== null));
+  const traitDefaultOnly = (f: CoreModuleFile): CoreModuleFile => ({
+    ...f,
+    items: f.items.filter((it) => it.kind === "TraitDecl" && it.members.some((m) => m.kind === "FnDecl" && m.body !== null)),
+  });
+  const depBpOwnDiags: SemaDiagnostic[] = [];
   for (const dep of depMods) {
-    if (dep.implFile !== null && dep.implFile !== undefined && (dep.parseDiags === undefined || dep.parseDiags.length === 0)) {
+    if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) continue;
+    const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+    const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
+    const depBpRaw = dep.bpFile !== null && dep.bpFile !== undefined ? coreOf(dep.bpFile) : null;
+    if (depBpRaw !== null && hasTraitDefaultBody(depBpRaw)) {
+      const depBpFile = dep.implFile !== null && dep.implFile !== undefined ? pairedBpForImpl(depBpRaw, coreOf(dep.implFile)) : depBpRaw;
+      const bpRes = resolveModule(depBpFile, [], depLoaded, scope);
+      const bpIdx = !typedCore.has(depBpFile)
+        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles).idx
+        : undefined;
+      const bpOwn = checkOwnership(
+        buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx),
+        externalImpls,
+      );
+      for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
+    }
+    if (dep.implFile !== null && dep.implFile !== undefined) {
       const depImpl = coreOf(dep.implFile);
-      const depBp = dep.bpFile !== null && dep.bpFile !== undefined ? [pairedBpForImpl(coreOf(dep.bpFile), depImpl)] : [];
-      const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+      const depBp = depBpRaw !== null ? [pairedBpForImpl(depBpRaw, depImpl)] : [];
       const depExtDecls = [...depBp, ...depSubMods];
-      const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
       const depRes = resolveModule(depImpl, depBp, depLoaded, scope);
       // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
       // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
-      if (!typedCore.has(depImpl)) {
-        checkDeclRules(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles);
-      }
+      const depIdx = !typedCore.has(depImpl)
+        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles).idx
+        : undefined;
       const depOwn = checkOwnership(
-        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels),
+        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx),
         externalImpls,
       );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
     }
   }
+  // 本模块配对 .jni 中带默认方法体的 TraitDecl（仅抽取 TraitDecl 默认体检查 K1-I0 与推导 FlowImpl，不泄漏也不重报 .jni 其余声明诊断）
+  for (const bp of coreBps) {
+    if (!hasTraitDefaultBody(bp)) continue;
+    const bpRes = resolveModule(bp, [], loadedModules, scope);
+    const bpIdx = !typedCore.has(bp)
+      ? checkDeclRulesWithIndex(bp, externalDecls, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, allowVnext).idx
+      : undefined;
+    const bpOwn = checkOwnership(
+      buildBorrowCfg(traitDefaultOnly(bp), bpRes.opaque, [bp, ...externalDecls], bpRes.declRefs, nameFiles, pkgLabels, bpIdx),
+      externalImpls,
+    );
+    for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
+    for (const d of bpOwn.diagnostics) depBpOwnDiags.push(d);
+  }
   const resolved = resolveModule(core, coreBps, loadedModules, scope);
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
-  // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费
-  const declDiags = checkDeclRules(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext);
+  // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext);
+  const declDiags = declRes.diagnostics;
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
@@ -154,7 +190,7 @@ export function checkModuleReport(
     }
     assertTyCoverage(core, resolved.opaque, typeNames);
   }
-  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels), externalImpls);
+  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx), externalImpls);
   const pkgDiags: SemaDiagnostic[] = [];
   if (pkg !== null) {
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
@@ -188,6 +224,7 @@ export function checkModuleReport(
   }
   const rawDiags: SemaDiagnostic[] = [
     ...resolved.diagnostics,
+    ...depBpOwnDiags,
     ...ownership.diagnostics,
     ...checkForbiddenTypes(file),
     ...checkTypeWellformed(core, allowVnext),

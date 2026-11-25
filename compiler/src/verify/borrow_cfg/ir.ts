@@ -229,5 +229,7 @@ export interface BcModule {
   readonly operators?: ReadonlyMap<string, readonly MethodSig[]>;
   /** 自定义 drop：`owner bucket` → 提供 drop 的 impl 目标模式列表 */
   readonly userDrop: ReadonlyMap<string, readonly MethodSig[]>;
+  /** 关联类型声明中经 expandAssocTypeBounds 排除视图（含 NonView 闭包）的条目："${traitUniqueName}.${assocName}" */
+  readonly assocNonView?: ReadonlySet<string>;
   readonly fns: readonly BcFn[];
 }

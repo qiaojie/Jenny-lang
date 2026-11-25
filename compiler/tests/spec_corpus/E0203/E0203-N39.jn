@@ -1,0 +1,13 @@
+// case: E0203-N39
+// spec: core/03 §3.3a、§3.6（D248 正交）：关联类型投影作 mut 形参去向，未声明 NonView 时写入 t.get() 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+fn bad<T: Gt>(t: T, mut dst: T.Item) -> void {
+  dst = t.get()
+}

@@ -17,8 +17,10 @@ import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import { buildBoundAliasContextFromFiles, expandTypeParamConstraints, type BoundAliasContext } from "../bound_alias.ts";
-import { SCALARS } from "./types.ts";
+import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../bound_alias.ts";
+import { boundsExcludeView } from "../predicates.ts";
+import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
+import { assocProjName, SCALARS } from "./types.ts";
 import type {
   Block,
   EnumDecl,
@@ -93,7 +95,42 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
   switch (t.kind) {
     case "TypeName": {
       // impl 体内 Self 解析为宿主目标模式（P-24：含 impl 形参实参位）
-      if (t.path[0] === "Self" && selfAlias !== null && t.path.length === 1) return selfAlias;
+      if (t.path[0] === "Self" && selfAlias !== null && t.path.length === 1) return selfAlias.core;
+      // 关联类型投影（impl 体内 Self.Name、具体宿主 Holder.Item / Foo<i64>.Item、抽象 T.Item / Self.Item / T.It.Item）：
+      // 共用 decl_check/decl_index.ts 的 resolveAssocChain 唯一真值源归一；无法解析者编码为专用哨兵 <assoc:...> 由 isView 失败关闭
+      if (t.declKey === undefined && t.path.length >= 2) {
+        if (t.path[0] === "Self" && selfAlias !== null && selfAlias.ast !== null && declIdx !== null) {
+          const resolved = resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), selfAlias.traitKey ?? undefined);
+          if (resolved !== null) return coreType(resolved, seenAliases);
+        } else if (t.path[0] !== "Self" && declIdx !== null) {
+          const base: TypeExpr = { ...t, path: t.path.slice(0, 1), segArgs: t.segArgs.slice(0, 1) };
+          const resolved = resolveAssocChain(declIdx, base, t.path.slice(1));
+          if (resolved !== null) return coreType(resolved, seenAliases);
+        }
+        const head = t.path[0] === "Self" && selfAlias !== null && selfAlias.core.kind === "name" ? selfAlias.core.name : t.path[0]!;
+        return {
+          kind: "name",
+          name: assocProjName([head, ...t.path.slice(1)]),
+          args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
+        };
+      }
+      if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
+        if (declIdx !== null) {
+          const base: TypeExpr = {
+            ...t,
+            path: t.path.slice(0, t.declSegs),
+            segArgs: t.segArgs.slice(0, t.declSegs),
+            declSegs: t.declSegs,
+          };
+          const resolved = resolveAssocChain(declIdx, base, t.path.slice(t.declSegs));
+          if (resolved !== null) return coreType(resolved, seenAliases);
+        }
+        return {
+          kind: "name",
+          name: assocProjName([unameOfKey(t.declKey), ...t.path.slice(t.declSegs)]),
+          args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
+        };
+      }
       const name = nomName(t);
       const alias = typeAliases.get(name);
       if (alias !== undefined && alias.targets.length === 1 && !seenAliases.has(name)) {
@@ -214,8 +251,14 @@ let chainRefs: ReadonlyMap<object, DeclRef> = new Map();
 let enumNames: Set<string> = new Set();
 //   selfAlias：impl/trait 体内 Self 的宿主核心类型（P-24：impl 用完整目标模式，
 //   `impl<Y,X> Pr<Y,X>` 体内 Self := Pr<Y,X> 而非裸头名）。
-let selfAlias: CoreType | null = null;
+interface SelfAliasInfo {
+  readonly core: CoreType;
+  readonly ast: TypeExpr | null;
+  readonly traitKey: string | null;
+}
+let selfAlias: SelfAliasInfo | null = null;
 let typeAliases: Map<string, TypeAliasDecl> = new Map();
+let declIdx: DeclIndex | null = null;
 
 /** 统一复位入口（`state_reset.ts`）：各项回到刚加载时的初值（与上面的声明一致；`buildBorrowCfg` 每次调用仍会自行重设，这里保证两次检查之间不留上一次的表） */
 export function resetBorrowCfgState(): void {
@@ -224,6 +267,7 @@ export function resetBorrowCfgState(): void {
   enumNames = new Set();
   selfAlias = null;
   typeAliases = new Map();
+  declIdx = null;
   narrowSeq = 0;
 }
 
@@ -1157,9 +1201,11 @@ function registerSig(
   /** impl 方法实现的 trait 成员（台账 D192：算符属性随 trait 声明，由 `core/operator_attr.ts` 一处读） */
   traitMember: FnDecl | null = null,
   ownerTypeParams: readonly TypeParam[] = [],
+  selfAst: TypeExpr | null = null,
+  selfTraitKey: string | null = null,
 ): void {
   const prevAlias = selfAlias;
-  selfAlias = selfTy;
+  selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
   try {
     const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
@@ -1190,10 +1236,10 @@ function registerSig(
 }
 
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
-function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null): void {
+function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null, traitSelfBounds?: readonly string[], selfAst: TypeExpr | null = null, selfTraitKey: string | null = null): void {
   if (fn.body === null) return;
   const prevAlias = selfAlias;
-  selfAlias = selfTy;
+  selfAlias = selfTy !== null ? { core: selfTy, ast: selfAst, traitKey: selfTraitKey } : null;
   try {
     const params: BcParam[] = fn.params.map((p) => ({
       name: p.name,
@@ -1220,13 +1266,18 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       }
       if (bs.length > 0) typeParamBounds[tp.name] = bs;
     }
+    const typeParams = allTps.map((tp) => tp.name);
+    if (traitSelfBounds !== undefined) {
+      if (!typeParams.includes("Self")) typeParams.push("Self");
+      typeParamBounds["Self"] = [...traitSelfBounds];
+    }
     fns.push({
       name: fn.name,
       owner,
       implKey,
       isDrop,
       safe: fn.attrs.some((a) => a.name === "safe" && a.args.length === 1 && a.args[0]?.kind === "string" && a.args[0].text.length > 2),
-      typeParams: allTps.map((tp) => tp.name),
+      typeParams,
       typeParamBounds,
       params,
       ret: coreType(fn.ret !== null ? fn.ret.type : null),
@@ -1249,9 +1300,12 @@ export function buildBorrowCfg(
   declRefs: ReadonlyMap<object, DeclRef> = new Map(),
   nameFiles?: readonly ModuleFile[],
   pkgLabels?: ReadonlyMap<string, string>,
+  sharedDeclIdx?: DeclIndex,
 ): BcModule {
   opaquePaths = opaque;
   chainRefs = declRefs;
+  // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands）；独立单测未传入时经同一 buildIndex 构造
+  declIdx = sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles);
   // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同。
   // 依赖模块的流摘要与被检单元用同一个文件集（`nameFiles`）建表，两处的唯一名一致，摘要的键才对得上（跨包同名函数 / 类型不串）
   installNameTable(nameFiles ?? [file, ...externalDecls], [], pkgLabels);
@@ -1367,8 +1421,9 @@ export function buildBorrowCfg(
           const implId = `${traitName ?? ""}|${serCore(target)}`;
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
+          const selfAst = item.forType ?? item.target;
           for (const m of item.members) {
-            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m));
+            if (m.kind === "FnDecl") registerSig(m, owner, target, { implId, target, implTps }, false, tab, null, hostOfImpl(item), traitMemberOf(implTrait, m), [], selfAst, traitName);
           }
           break;
         }
@@ -1398,10 +1453,23 @@ export function buildBorrowCfg(
           matchCorePattern(h.target, new Set(h.implTps), ie.target) !== null,
       );
       if (covered) continue;
-      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl");
+      registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], ie.d.forType ?? ie.d.target, nomName(ie.d.target));
     }
   }
   const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
+  const assocNonView = new Set<string>();
+  for (const [trKey, td] of traitDecls) {
+    for (const mem of td.members) {
+      if (mem.kind !== "AssocTypeDecl") continue;
+      const exp = expandAssocTypeBounds(mem, boundCtx);
+      const bs = [...exp.traitKeys, ...exp.markerNames];
+      const allScalarUnion =
+        exp.rawUnionTypes !== null &&
+        exp.rawUnionTypes.length > 0 &&
+        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!));
+      if (boundsExcludeView(bs) || allScalarUnion) assocNonView.add(`${trKey}.${mem.name}`);
+    }
+  }
   // 第 2 遍：函数体
   for (const item of file.items) {
     switch (item.kind) {
@@ -1413,19 +1481,23 @@ export function buildBorrowCfg(
         const target = implTarget(item);
         const traitName = item.forType !== null ? nomName(item.target) : null;
         const implId = `${traitName ?? ""}|${serCore(target)}`;
+        const selfAst = item.forType ?? item.target;
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item));
+          if (m.kind === "FnDecl") pushFn(m, owner, target, item.typeParams, fns, boundCtx, `${implId}#${m.name}`, hostOfImpl(item), undefined, selfAst, traitName);
         }
         break;
       }
-      case "TraitDecl":
+      case "TraitDecl": {
+        const trKey = U(file, item.name);
+        const selfBounds = [...expandTraitSelfBounds(trKey, item, boundCtx)];
         for (const m of item.members) {
-          if (m.kind === "FnDecl") pushFn(m, U(file, item.name), { kind: "name", name: U(file, item.name), args: [] }, item.typeParams, fns, boundCtx, null, "trait");
+          if (m.kind === "FnDecl") pushFn(m, trKey, { kind: "name", name: "Self", args: [] }, item.typeParams, fns, boundCtx, null, "trait", selfBounds, null, trKey);
         }
         break;
+      }
       default:
         break;
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocNonView, fns };
 }

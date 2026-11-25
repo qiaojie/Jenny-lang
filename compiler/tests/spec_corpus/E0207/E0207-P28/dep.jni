@@ -1,0 +1,9 @@
+```jenny_decl
+module case.dep
+pub trait Tr {
+  fn get(self) -> str
+  fn tag(self) -> str { return "ok" }
+}
+pub fn helper() -> i64
+  ensures true
+```

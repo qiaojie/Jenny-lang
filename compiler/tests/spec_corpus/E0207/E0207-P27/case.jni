@@ -1,0 +1,9 @@
+```jenny_decl
+pub struct OwnedBuf { pub buf: String }
+pub trait Tr {
+  fn get(self) -> str
+  fn tag(self) -> str { return "ok" }
+}
+pub fn ok() -> i64
+  ensures true
+```

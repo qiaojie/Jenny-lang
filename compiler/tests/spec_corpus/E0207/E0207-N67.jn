@@ -1,0 +1,22 @@
+// case: E0207-N67
+// spec: core/03 §3.6、§3.7（D248 复现 H21）：泛型函数返回关联类型投影 T.Item，实参为临时值并改写源须报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val v: str = via_gt(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return v.len()
+}

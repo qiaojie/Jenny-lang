@@ -1,0 +1,14 @@
+// case: E0203-N32
+// spec: core/03 §3.3a、§3.6 第 2 行（D247 正交）：trait 默认方法体调用另一默认方法 self.mid() 须按 FlowContract 判源，防具体 impl 覆写引入 UAF
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub struct OwnedBuf { pub buf: String }
+pub trait Tr {
+  fn mid(self) -> str { return "static" }
+  fn leak(self, mut dst: str) -> void { dst = self.mid() }
+}
+impl Tr for OwnedBuf {
+  pub fn mid(self) -> str { return self.buf.as_str() }
+}

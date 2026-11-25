@@ -1,0 +1,9 @@
+```jenny_decl
+pub struct OwnedBuf { pub buf: String }
+pub trait BadDef {
+  fn get(self) -> str
+  fn leak(self, mut dst: str) -> void { dst = self.get() }
+}
+pub fn run_bad() -> i64
+  ensures true
+```

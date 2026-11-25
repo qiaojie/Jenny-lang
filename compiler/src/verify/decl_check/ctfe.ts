@@ -8,7 +8,8 @@ import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } f
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../bound_alias.ts";
-import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
+import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf, isConcreteAssocProj } from "./type_utils.ts";
+import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
 
 export const isValidConstType = (dc: DeclCheckCtx, t0: TypeExpr | null): boolean => {
@@ -480,7 +481,29 @@ export function normalizeTy(dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | nu
     switch (x.kind) {
       case "TypeName": {
         const segArgs = x.segArgs.map((sa) => sa.map(lens));
-        return segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
+        const cur: TypeName = segArgs.every((sa, i) => sa.every((a, j) => a === x.segArgs[i]![j])) ? x : { ...x, segArgs };
+        if (isConcreteAssocProj(cur)) {
+          const base: TypeExpr = {
+            ...cur,
+            path: cur.path.slice(0, cur.declSegs!),
+            segArgs: cur.segArgs.slice(0, cur.declSegs!),
+            declSegs: cur.declSegs,
+          };
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(cur.declSegs!));
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+        } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
+          const resolved = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, cur.path.slice(1));
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+        } else if (cur.declKey === undefined && cur.path.length >= 2 && cur.path[0] !== "Self" && !dc.state.ctx.typeParams.has(cur.path[0]!)) {
+          const base: TypeExpr = {
+            ...cur,
+            path: cur.path.slice(0, 1),
+            segArgs: cur.segArgs.slice(0, 1),
+          };
+          const resolved = resolveAssocChain(dc.in.idx, base, cur.path.slice(1));
+          if (resolved !== null) return lens(expandTargetAlias(expandTypeAlias(dc, resolved) ?? resolved));
+        }
+        return cur;
       }
       case "TypeArray": {
         const elem = lens(x.elem);

@@ -1,0 +1,12 @@
+// case: E0207-P33
+// spec: next/01 §1.1 第 3 条（D248 跨模块非视图正例）：跨模块调用 dep.via_gt(dep.Own{42}) 归一为 i64 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+module case
+import case.dep
+pub fn ok() -> i64 {
+  val x: i64 = dep.via_gt(dep.Own { n: 42 })
+  assert(x == 42)
+  return x
+}

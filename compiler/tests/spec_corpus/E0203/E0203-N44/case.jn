@@ -1,0 +1,11 @@
+// case: E0203-N44
+// spec: core/03 §3.6（D248 跨模块同名 assocNonView 隔离）：dep.NvGt 标 Item: NonView，但同名 dep2.NvGt 未标，用 dep2.NvGt 写 mut 去向仍须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+module case
+import case.dep
+import case.dep2
+fn put_bad<T: dep2.NvGt>(t: T, mut dst: T.Item) -> void {
+  dst = t.get()
+}

@@ -1,0 +1,12 @@
+// case: E0203-P9
+// spec: core/03 §3.6（D248 跨模块导入 assocNonView 正例）：同时存在同名 dep2.NvGt 时，模块限定 dep.NvGt 与成员导入 NvGt 均识别 Item: NonView 零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 仅静态泛型约束正例
+module case
+import case.dep
+import case.dep2
+import case.dep.{NvGt}
+pub fn put_qual_ok<T: dep.NvGt>(t: T, mut dst: T.Item) -> void { dst = t.get() }
+pub fn put_mem_ok<T: NvGt>(t: T, mut dst: T.Item) -> void { dst = t.get() }

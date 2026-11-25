@@ -1,0 +1,25 @@
+// case: E0203-P8
+// spec: core/03 §3.6（D248 精度正例）：trait Gt 声明 type Item: NonView 时写 mut dst: T.Item 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助泛型函数驱动无法合成实参；ok() 实跑见 flow_summary_tests T56
+
+trait Gt {
+  type Item: NonView
+  fn get(self) -> Self.Item
+}
+struct Own { n: i64 }
+impl Gt for Own {
+  type Item = i64
+  fn get(self) -> i64 { return self.n }
+}
+fn put_nv<T: Gt>(t: T, mut dst: T.Item) -> void {
+  dst = t.get()
+}
+pub fn ok() -> i64 {
+  var out: i64 = 0
+  put_nv(Own { n: 42 }, mut out)
+  assert(out == 42)
+  return out
+}

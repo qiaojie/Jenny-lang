@@ -1,0 +1,21 @@
+// case: E0203-P10
+// spec: next/01 §1.1 第 3 条（D248 具体非视图字段正例）：struct WrapO { x: Own.Item } 归一为 i64，装入 heap 与字面量 42 均合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Own { n: i64 }
+impl Gt for Own {
+  type Item = i64
+  fn get(self) -> Self.Item { return self.n }
+}
+struct WrapO { x: Own.Item }
+pub fn ok() -> i64 {
+  val b: heap WrapO = new heap WrapO { x: 42 }
+  assert(b.x == 42)
+  return b.x
+}

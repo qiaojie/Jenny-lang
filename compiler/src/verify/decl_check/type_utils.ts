@@ -143,17 +143,40 @@ export function expandAliasWithMap(
   }
 }
 
+/** 关联类型投影判定：未实例化抽象投影（T.Item / Self.Item / T.It.Item：无 declKey 且 path>=2）或具体投影（Holder.Item / Foo<i64>.Item：declSegs < path.length） */
+export function isAbstractAssocProj(t: TypeExpr): t is TypeName {
+  return t.kind === "TypeName" && t.declKey === undefined && t.path.length >= 2;
+}
+export function isConcreteAssocProj(t: TypeExpr): boolean {
+  return t.kind === "TypeName" && t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length;
+}
+function replaceProjHead(t: TypeName, head: TypeExpr, restSegArgs: readonly (readonly TypeExpr[])[]): TypeExpr {
+  if (head.kind !== "TypeName") return { ...t, segArgs: restSegArgs };
+  return {
+    ...t,
+    path: [...head.path, ...t.path.slice(1)],
+    segArgs: [...head.segArgs, ...restSegArgs.slice(1)],
+    declKey: head.declKey,
+    declSegs: head.declKey !== undefined ? (head.declSegs ?? head.path.length) : undefined,
+  };
+}
+
 export function substTypeParamsStatic(t: TypeExpr, params: readonly TypeParam[], args: readonly TypeExpr[]): TypeExpr {
   if (params.length === 0 || args.length === 0) return t;
   switch (t.kind) {
     case "TypeName": {
+      const subArgs = t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args)));
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
         const ti = params.findIndex((p) => p.name === t.path[0]);
         if (ti >= 0 && args[ti] !== undefined) return args[ti];
       }
+      if (t.declKey === undefined && t.path.length >= 2) {
+        const ti = params.findIndex((p) => !p.isConst && p.name === t.path[0]);
+        if (ti >= 0 && args[ti] !== undefined) return replaceProjHead(t, args[ti]!, subArgs);
+      }
       return {
         ...t,
-        segArgs: t.segArgs.map((sa) => sa.map((a) => substTypeParamsStatic(a, params, args))),
+        segArgs: subArgs,
       };
     }
     case "TypeNullable":
@@ -250,14 +273,19 @@ export const NONCONSTRUCTIBLE_HEADS: ReadonlySet<string> = new Set([
 export function substSelf(t: TypeExpr | null, selfT: TypeExpr): TypeExpr | null {
   if (t === null) return null;
   switch (t.kind) {
-    case "TypeName":
+    case "TypeName": {
+      const subArgs = t.segArgs.map((args) => args.map((a) => substSelf(a, selfT) ?? a));
       if (t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0 && t.path[0] === "Self") {
         return selfT;
       }
+      if (t.declKey === undefined && t.path.length >= 2 && t.path[0] === "Self") {
+        return replaceProjHead(t, selfT, subArgs);
+      }
       return {
         ...t,
-        segArgs: t.segArgs.map((args) => args.map((a) => substSelf(a, selfT) ?? a)),
+        segArgs: subArgs,
       };
+    }
     case "TypeNullable":
       return { ...t, inner: substSelf(t.inner, selfT) ?? t.inner };
     case "TypeRef":

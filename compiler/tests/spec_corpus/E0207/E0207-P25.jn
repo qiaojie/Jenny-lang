@@ -1,0 +1,19 @@
+// case: E0207-P25
+// spec: core/03 §3.6 第 2 行（D247-B 静态 viaDefault 复用默认体 FlowImpl）：安全默认方法 tag() 返回静态字面量，临时值静态调用合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct OwnedBuf { buf: String }
+trait Tr {
+  fn get(self) -> str
+  fn tag(self) -> str { return "ok" }
+}
+impl Tr for OwnedBuf {
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn ok() -> i64 {
+  val v: str = (OwnedBuf { buf: String.from_str("hi") }).tag()
+  assert(v.len() == 2)
+  return v.len()
+}

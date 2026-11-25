@@ -1,0 +1,23 @@
+// case: E0207-N76
+// spec: core/03 §1.2、§3.6（D248 含未知/gc 字段视图结构体实例化）：type Item = ViewWithGc 经 via_gt 仍按失败关闭报 E0207 与 E0202
+// expect: E0207, E0202
+// mode: run
+// milestone: M5
+
+struct ViewWithGc { s: str, n: i64 }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = ViewWithGc
+  fn get(self) -> ViewWithGc { return ViewWithGc { s: self.s, n: 1 } }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+fn bad() -> i64 {
+  var buf: String = String.from_str("hello")
+  val w: ViewWithGc = via_gt(Holder { s: buf.as_str() })
+  buf = String.from_str("x")
+  return w.s.len()
+}

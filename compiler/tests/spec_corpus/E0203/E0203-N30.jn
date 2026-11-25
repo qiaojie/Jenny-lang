@@ -1,0 +1,15 @@
+// case: E0203-N30
+// spec: core/03 §3.3a（K1-I0，D247 复现）：trait 默认方法体内经 self.get() 写进 mut 去向须在定义处报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub struct Holder { pub s: str }
+pub struct OwnedBuf { pub buf: String }
+pub trait BadDef {
+  fn get(self) -> str
+  fn leak(self, mut dst: Holder) -> void { dst.s = self.get() }
+}
+impl BadDef for OwnedBuf {
+  pub fn get(self) -> str { return self.buf.as_str() }
+}

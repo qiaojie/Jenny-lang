@@ -1,0 +1,29 @@
+// case: E0207-P30
+// spec: next/01 §1.1 第 3 条（D248 实例化非视图正例）：via_gt(Own{42})、视图结构体字面量含 via_gt(Own) 与静态 viaDefault dup() 实例化为 i64 均合法通过且零 capability skip
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助泛型函数驱动无法合成实参；ok() 实跑见 flow_summary_tests T56
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+  fn dup(self) -> Self.Item { return self.get() }
+}
+struct Own { n: i64 }
+impl Gt for Own {
+  type Item = i64
+  fn get(self) -> Self.Item { return self.n }
+}
+fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+struct Pair { n: i64, s: str }
+fn mk_pair(s: str) -> Pair {
+  return Pair { n: via_gt(Own { n: 20 }), s: s }
+}
+pub fn ok() -> i64 {
+  val a: i64 = via_gt(Own { n: 10 })
+  val b: i64 = (Own { n: 12 }).dup()
+  val p: Pair = mk_pair("hi")
+  assert(a + b + p.n == 42)
+  return a + b + p.n
+}

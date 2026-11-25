@@ -1,0 +1,14 @@
+// case: E0203-N37
+// spec: core/03 §3.3a（D247 泛型 trait 维度）：泛型 trait Tr<U> 默认方法体写 mut 去向须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub struct Buf<U> { pub s: String, pub tag: U }
+pub trait Tr<U> {
+  fn get(self) -> str
+  fn leak(self, mut dst: str) -> void { dst = self.get() }
+}
+impl<U> Tr<U> for Buf<U> {
+  pub fn get(self) -> str { return self.s.as_str() }
+}

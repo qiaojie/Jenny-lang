@@ -1,0 +1,10 @@
+// case: E0203-N34
+// spec: core/03 §3.3a、§3.7（D247 正交）：trait BadDef: NonView 标超 trait NonView 不屏蔽 place:self，默认体写 mut 去向仍报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub trait BadDef: NonView {
+  fn get(self) -> str
+  fn leak(self, mut dst: str) -> void { dst = self.get() }
+}

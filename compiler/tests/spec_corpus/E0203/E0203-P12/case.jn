@@ -1,0 +1,18 @@
+// case: E0203-P12
+// spec: core/03 §1.1（D248 核对补充 #1 跨包同名带点包标签正例）：本包名含点 my.app 且与依赖包 lib2 同模块路径 case、同非视图结构体 Node，唯一名 Node~my.app::case 含 ASCII 点不得被误判为投影或视图
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 多包跨依赖检查正例
+module case
+import lib2
+pub struct Node { pub n: i64 }
+pub fn ok() -> i64 {
+  var a: Node = Node { n: 1 }
+  var b: lib2.Node = lib2.mk(2)
+  val h1: heap Node = new heap Node { n: a.n }
+  val h2: heap lib2.Node = new heap lib2.Node { n: b.n }
+  a = Node { n: 3 }
+  b = lib2.mk(4)
+  return h1.n + h2.n + a.n + b.n
+}

@@ -1,0 +1,23 @@
+// case: E0202-N99
+// spec: core/03 §3.3、next/01 §1.1 第 3 条（D248 impl mut Self.Item 调用方改源）：impl 体写 In(self) 到 mut dst: Self.Item 后调用方改源报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Wt {
+  type Item
+  fn write_to(self, mut dst: Self.Item) -> void
+}
+struct Holder { s: str }
+impl Wt for Holder {
+  type Item = str
+  fn write_to(self, mut dst: Self.Item) -> void { dst = self.s }
+}
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  var out: str = "init"
+  val h: Holder = Holder { s: buf.as_str() }
+  h.write_to(mut out)
+  buf.push_str("!")
+  return out.len()
+}

@@ -1,0 +1,37 @@
+// case: E0207-P32
+// spec: next/01 §1.1 第 3 条（D248 具体投影非视图全形态正例）：impl Self.Item、自由 Own.Item 与泛型 Foo<i64>.Item 实例化为 i64，4 种实参形态均合法通过
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Own { n: i64 }
+impl Gt for Own {
+  type Item = i64
+  fn get(self) -> Self.Item { return self.n }
+}
+struct Foo<U> { k: U }
+impl<U> Gt for Foo<U> {
+  type Item = U
+  fn get(self) -> Self.Item { return self.k }
+}
+fn mk_own(n: i64) -> Own { return Own { n: n } }
+fn free_get(o: Own) -> Own.Item { return o.n }
+fn get_foo(x: Foo<i64>) -> Foo<i64>.Item { return x.k }
+pub fn ok() -> i64 {
+  val a: i64 = (Own { n: 1 }).get()
+  val o: Own = Own { n: 2 }
+  val b: i64 = o.get()
+  var d: i64 = 0
+  if true {
+    val o2: Own = Own { n: 3 }
+    d = free_get(o2)
+  }
+  val e: i64 = free_get(if true { mk_own(4) } else { mk_own(5) })
+  val g: i64 = get_foo(Foo { k: 32 })
+  assert(a + b + d + e + g == 42)
+  return a + b + d + e + g
+}

@@ -1,0 +1,15 @@
+// case: E0203-N40
+// spec: core/03 §3.3a、next/01 §1.1 第 3 条（D248 impl Self.Item）：impl 体 mut dst: Self.Item 归一为 str，写 Place(self) 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait Wt {
+  type Item
+  fn write_to(self, mut dst: Self.Item) -> void
+}
+struct OwnedBuf { buf: String }
+impl Wt for OwnedBuf {
+  type Item = str
+  fn write_to(self, mut dst: Self.Item) -> void { dst = self.buf.as_str() }
+}

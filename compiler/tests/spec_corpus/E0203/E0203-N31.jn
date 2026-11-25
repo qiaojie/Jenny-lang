@@ -1,0 +1,13 @@
+// case: E0203-N31
+// spec: core/03 §3.3a（D247 正交）：trait 默认方法体内经局部绑定中转 self.get() 写进 mut 去向须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+pub trait BadDef {
+  fn get(self) -> str
+  fn leak(self, mut dst: str) -> void {
+    val tmp: str = self.get()
+    dst = tmp
+  }
+}

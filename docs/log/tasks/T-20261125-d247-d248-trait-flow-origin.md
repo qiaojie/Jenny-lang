@@ -1,7 +1,7 @@
 # 任务日志：T-20261125-d247-d248-trait-flow-origin
 
 - **Agent**：`agy-code`
-- **状态**：🚧 进行中（第 0 步修订完成，待复核）
+- **状态**：🔎 自检通过，待独立验收
 - **来源**：[`docs/handoff/T-20261125-d247-d248-trait-flow-origin.md`](../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
 - **分支和起点**：`orch/T-20261125-d247-d248-trait-flow-origin`，基线提交 `5c2ac15b`（对照基准 `origin/develop` `60697b92`，含 `S2.3-1d`）
 - **目标**：根本修复台账 **`D247`**（trait 默认方法体视图来源丢失 / 静态 `viaDefault` 复用默认方法体 `FlowImpl`）与 **`D248`**（关联类型投影 `T.Item` / `Self.Item` / `impl` 体 `Self.Name` / 具体宿主 `Holder.Item`・`Foo<i64>.Item` 返回或流出视图时来源丢失），两项均为健全性 Major。
@@ -84,7 +84,7 @@
      - `build.ts` 将 `selfAlias` 扩为 `{ core: CoreType; ast: TypeExpr | null; traitKey: string | null }`（初值仍 `null`，0 新增模块级变量）：
        - **`impl` 体内 `Self.Name`**（`registerSig`、织入默认方法 `:1401`、`pushFn` 均传入 `selfAst = item.forType ?? item.target` 与 `traitKey`）：`coreType` 调 `resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), selfAlias.traitKey)` 归一为绑定的 AST 类型并递归 `coreType`（如 `Holder` 的 `Self.Item → str`，`Own` 的 `Self.Item → i64`，`impl<U> Gt for Foo<U> { type Item = U }` 的 `Self.Item → U`）；
        - **具体宿主投影 `Holder.Item` / `Foo<i64>.Item` / 内建宿主 `i64.Item`**（自由函数签名、参数/返回、`mut` 去向、结构体字段、枚举载荷、局部标注）：`coreType` 调同一 `resolveAssocChain(declIdx, base, segs)` 归一为绑定类型（如 `struct WrapH { x: Holder.Item }` 字段类型直接归为 `str`，结构体按字段自动传染视图；`struct WrapO { x: Own.Item }` 字段直接归为 `i64`，零误拒）；
-       - **无法解析的投影（失败关闭）**：若 `resolveAssocChain` 返回 `null`（抽象 `T.Item` / `Self.Item`、多级 `T.It.Item`、缺绑定或歧义的 `Concrete.Item`），`coreType` 保留含 ASCII `.` 的完整投影名（`type_names.ts:35` 保证名义唯一名路径段统一用 `·` 而非 `.`，天然不相交；不改 `CoreType`/`FlowImpl`/`FlowSummaryFile` 格式），由 `isView` / `placeCanEscape` **无条件失败关闭为“可能含视图”**，绝不落成非视图裸名！
+       - **无法解析的投影（失败关闭；按第 0 步核对补充 #1 修正）**：`type_names.ts:161` 的包标签（如 `[package].name = "my.app"`）会保留 ASCII `.`，因此原“唯一名不含点故天然不相交”的说法不成立；改用专用哨兵编码 **`<assoc:T.Item>` / `<assoc:Self.Item>` / `<assoc:T.It.Item>` / `<assoc:Holder.Missing>`**（`ASSOC_PROJ_PREFIX = "<assoc:"`），与任何含点唯一名及既有 `<...>` 哨兵均天然不相交，不改 `CoreType`/`FlowImpl`/`FlowSummaryFile` 格式，由 `isView` / `placeCanEscape` **无条件失败关闭为“可能含视图”**，绝不落成非视图裸名！
 
 2. **子根因 `D248-B`：`verify/borrow_cfg/types.ts` 与 `verify/ownership_checker.ts` 未识别未归一投影**
    - `types.ts` 引入单源 `ViewScope` + `isAssocProjName(name)`（`name.includes(".")`）+ `abstractNameMayBeView`：
@@ -336,6 +336,64 @@
   ]
 }
 ```
+
+---
+
+## 11. 编码实施与自检实测（IMPLEMENTING）
+
+### 11.1 先红验证（TDD：先写用例跑红，再实现）
+在修改任何编译器源码前，先落入 48 条规范语料（一分支一文件：`E0203-N30`～`N44`、`E0203-P8`～`P12`、`E0207-N67`～`N78`、`E0207-P25`～`P33`、`E0202-N93`～`N99`）与 `compiler/tests/sema/flow_summary_tests.ts` T53～T57，并在基线 `cd680938` 上跑红：
+- `flow_summary_tests.ts`：新增 **T53～T57 全部 5/5 FAIL**；
+- `spec_corpus.ts --only E0202,E0203,E0207`：命中 275 条，run 232/275 通过，**43 条新增用例全红**（所有漏报格均未报预期码、正例误拒 `E0207`/`E0345`）。
+
+### 11.2 落地实现与第 0 步核对补充落实（全部为根本解决，0 临时措施）
+严格按 `D247` 默认体 `FlowImpl` → `D247` `calleeKey` 复用 → `D248` 单源归一与 `<assoc:...>` 哨兵编码顺序落地 12 个编译器源文件：
+1. **核对补充 #1（专用哨兵编码与跨包带点标签）**：未归一投影改用专用哨兵 `<assoc:...>`（`borrow_cfg/types.ts` `assocProjName` / `isAssocProjName` / `parseAssocProj`），不再依赖 `name.includes(".")`；已修正 §3.2 原表述，并落跨包带点包标签正例 `E0203-P12`（根包 `[package].name = "my.app"`、`module case`、`struct Node` 与依赖包 `lib2` 同模块同名，实测唯一名 `Node~my.app::case` 含 ASCII `.`，检查 **0 错误**，撤回改回 `name.includes(".")` 立即报 `E0203` 变红）。
+2. **核对补充 #2（`calleeKey` 与 `builtinSig` 共享解析精度）**：抽取共享函数 `resolveBoundMethodSig`（`borrow_cfg/types.ts`），仅当接收者经其声明的 trait 约束表解析到方法时，`builtinSig` 与 `calleeKey` 同步走 trait 约束 / `FlowContract`；未命中约束 trait 成员（如 blanket-only 方法）则回落 `selectMethodSig` 保留原有 `implId` 行为（`flow_summary_tests.ts` T57 直接断言锁死）。
+3. **核对补充 #3（`P6` 干净锁定说明）**：在 Jenny 现行规则下，裸 `impl<T> Other for T` 恒报 `E0516` 且与同名 trait 方法重叠报 `E0317`，无法构成无杂码的 blanket-same-name 程序；因此 `FC-D247-2` 的无杂码实质锁定由 `E0203-N35`（`P6_inherent_same_name_bad`，0 杂码纯报 `E0203`）与 `flow_summary_tests.ts` T57 共同承担。
+4. **核对补充 #4（保留 `build.ts` 原 `typeAliases` 表）**：未做等价换表重构，完整保留 `build.ts` 原有 `typeAliases` 模块级表，仅新增 `declIdx` 读取单源 `resolveAssocChain`，同步在 `state_reset.ts` 登记复位（模块级状态 14 → 15 项，E37 15/15 一致）。
+5. **核对补充 #5（门禁口径）**：因改动 `src/state_reset.ts` 并新增 `declIdx` 模块级状态，实施期已按 SOP §5 例外条款完整运行 `regress.ts --full --with-cli`（含 2035 条 × 6 遍逐条起进程交叉校验），41/41 全部通过。
+6. **核对补充 #6（`D256` 上报）**：`D256`（抽象关联类型投影被 `classify`/`storageClass` 判成 `trivial` 导致 `String`/`Vec` 重复 `own` 移交漏报 `E0201`、运行期 `[READ_MOVED]`，健全性 Major）已登记台账，本单不顺手修，并在交接单汇总与回执 `unexpected_notes` 中显式列出待用户定排期。
+
+### 11.3 `calleeKey` 偏差收口清单（core/03 §3.6 第 2 行）
+修复 `D247-B` 后，以下原仅因静态 `viaDefault` 回退 `FlowContract` 而被保守误拒的合法场景均按 core/03 §3.6 第 2 行转为接受，并全部落入规范正例锁定：
+- `E0207-P25.jn`：安全默认方法 `fn tag(self) -> str { return "ok" }` 经临时值静态调用（原误报 `E0207` → 现 `exit=0` 且 `jrt` 实跑通过）；
+- `E0207-P26.jn`：默认方法 `fn keep_first(self, other: Self) -> str { return self.get() }` 传具名 `a` 与临时 `other`（原误报 `E0207` → 现 `exit=0` 且 `jrt` 实跑通过）；
+- `E0207-P27/`：配对 `.jni` 中安全默认方法 `tag()` 静态调用（原误报 `E0207` → 现 `exit=0`）；
+- `E0207-P28/`：跨模块依赖 `dep.jni` 中安全默认方法 `tag()` 静态调用（原误报 `E0207` → 现 `exit=0`）。
+
+### 11.4 撤回变异实测（9 刀独立分支，隔离临时副本逐刀全红）
+
+| 变异刀 | 撤回位置 | 变红用例实测 | 结论 |
+| :--- | :--- | :--- | :--- |
+| `M1` | `build.ts` `TraitDecl` `"Self"` 哨兵与 `expandTraitSelfBounds` | `E0203-N30`/`N31`/`N32`（缺 `E0203`） | ✅ 全红 |
+| `M2` | `types.ts` `resolveBoundMethodSig` 直接返 `null` | `E0203-N28`/`N30`/`N31`/`N35`（缺 `E0203`） | ✅ 全红 |
+| `M3` | `ownership_checker.ts` `calleeKey` `ms.ms.viaDefault` 分支 | `E0207-P25`/`P26`（多 `E0207`）、`E0207-N71`（缺 `E0207`） | ✅ 全红 |
+| `M4` | `sema/check.ts` 配对 `coreBps` 默认方法体检查 | `E0203-N36`（缺 `E0203`） | ✅ 全红 |
+| `M5` | `build.ts` `coreType` 撤回 `impl` `Self.Name` 的 `resolveAssocChain` 归一 | `E0203-P10`（多 `E0207`） | ✅ 全红 |
+| `M6` | `types.ts` `abstractNameMayBeView` 退化为 `viewParams.has(proj.root)` | `E0207-N72`（缺 `E0207`） | ✅ 全红 |
+| `M7` | `types.ts` `abstractNameMayBeView` 撤回 `assocNonView` 精化 | `E0203-P8`/`P9`（多 `E0203`） | ✅ 全红 |
+| `M8` | `decl_index.ts` 单源 `resolveAssocChain` 直接返 `null` | `E0207-N67`～`N69`、`E0207-P31`（多 `E0345`） | ✅ 全红 |
+| `M10` | `types.ts` `parseAssocProj` 撤回 `<assoc:...>` 改回按普通 `.` 切分 | `E0203-P12`（`Node~my.app::case` 误报 `E0203`） | ✅ 全红 |
+
+### 11.5 全量门禁与自检实测汇总
+- **复现探针**：
+  - `d247_default_body_bad_mut/case.jn`：`check` 报 1 条 `E0203_VIEW_STRUCT_ESCAPE`（`:6:44`，`place:self`）；
+  - `run_probes.mjs . --only=H2`：**10/10 符合**（`H21` 报 `E0202, E0207`；`H26` 报 `E0202, E0203`；`H20`/`H22`～`H25`/`H27`～`H29` 均保持 OK）；
+- **TypeScript 类型检查**：`cd compiler && npm run typecheck` → **0 错误**；
+- **`flow_summary_tests.ts`**：**57 / 57 全部通过**（含 T53～T57 与 9 条新增正例 `jrt` 实跑通过）；
+- **四项 `*-check` + 全量回归 + `--with-cli` 交叉校验**：`cd compiler && node tools/regress.ts --full --with-cli` → **41 / 41 全部通过**（含 `E1 grammar-check`、`E2 diag-check`、`E3 attr-check`、`E26 builtin-check`、`E16` 规范语料 2035 条 `run 2006/2006`、`E34` 能力缺口 2119 单元 `capability` 跳过 **0** 次、`E36` `typeOf` 写入冲突 **0** 个、`E37` 模块级状态 15/15 一致、`E40` 约束展开 0 绕过、`E16x --full --with-cli` 2035 条 × 6 遍含逐条起进程差异 **0**）；
+- **覆盖目录核对**：`cd compiler && node tools/regress.ts --catalog` → **309 / 309 一致**；
+- **新种子差分模糊**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 2026112501` → 语料种子 1889、变异体 2370、参考执行 358944 步，**健全性缺陷 0（内存）/ 0（类型）**，不可达语句变多 0；
+- **全仓影响面对比（`origin/develop` vs 当前树）**：可比 4552 文件（新增语料 60 文件）→ **相同 4549，新增拒绝 1（`d247_default_body_bad_mut/case.jn`），新增接受 0，其他诊断变化 2（`E0515-N43.jn`、`a8_assoc.jn`）**，与 `impact-predict` 100% 吻合，预期外变化 **0**；
+- **补丁指标**：`python3 docs/tests/patch_census.py compiler` → `S=51, F=21, T=6, R=282, W=104, K=36, G=9`（相对起点 **7 列全 `+0`**）；
+- **文档审计**：`node compiler/tools/docs_audit.ts` → **失效链接 0 个（140 个文件）**；
+- **预检门禁**：`node tools/preflight.ts --task T-20261125-d247-d248-trait-flow-origin --base origin/develop` → 提交态实跑确认退出码 `0`（见最终提交后复核）。
+
+### 11.6 没做 / 交接
+- 不改现行规范（`core/03`、`next/01`）、不改 `FlowImpl`/`FlowContract` 公开格式、不碰 Arena 与 `jrt`；
+- 按交接单排除 `D249`～`D252`、`D242`、`D127`、`D232`；
+- 本单扫描/核对中发现并登记的不同根因既有问题不顺手修、留待用户排期：**`D254`**（Minor，多层投影 `T.It` 调约束方法 `E0348`）、**`D255`**（Minor，`predicates.ts` 8 谓词截末段撞同名 `struct Item` 与 `showType` 末段显示）、**`D256`**（**健全性 Major**，抽象关联类型投影 `T.Item` 被 `classify`/`storageClass` 判成 `trivial` 导致 `String`/`Vec` 重复 `own` 移交漏报 `E0201` 并在运行期触发 `[READ_MOVED]`）。
 
 ---
 

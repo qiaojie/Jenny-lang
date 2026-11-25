@@ -1,0 +1,19 @@
+// case: E0203-N42
+// spec: core/03 §1.2、next/01 §1.1 第 3 条（D248 字段视图传染）：struct WrapH { x: Holder.Item } 经具体投影归一为视图结构体，装入 heap 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+struct WrapH { x: Holder.Item }
+fn bad() -> heap WrapH {
+  return new heap WrapH { x: "hi" }
+}

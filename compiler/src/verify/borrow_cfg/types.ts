@@ -57,6 +57,14 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>): CoreTyp
     case "name": {
       const hit = env.get(ty.name);
       if (hit !== undefined) return hit;
+      const proj = parseAssocProj(ty.name);
+      if (proj !== null) {
+        const rootHit = env.get(proj.root);
+        if (rootHit !== undefined && rootHit.kind === "name") {
+          const args = ty.args.length === 0 ? [] : ty.args.map((a) => subst(a, env));
+          return { kind: "name", name: assocProjName([rootHit.name, proj.assoc]), args };
+        }
+      }
       if (ty.args.length === 0) return ty;
       return { kind: "name", name: ty.name, args: ty.args.map((a) => subst(a, env)) };
     }
@@ -370,10 +378,55 @@ export function hasUnknown(
  * "dyn" / "mutdyn"，S1.3 起有 AST 入口），结构体与枚举按字段 / 负载传染；
  * 泛型实参代换后递归。裸类型形参（typeParams 内）按“可能含视图”取真（core/03 §3.3a 第 4 条）。
  */
+/** 未归一关联类型投影的专用哨兵编码（`<assoc:T.Item>` / `<assoc:Self.Item>` / `<assoc:T.It.Item>`）：
+ * 与含点包标签的唯一名（如 `Node~my.lib::m`）及既有 `<...>` 哨兵均天然不相交 */
+export const ASSOC_PROJ_PREFIX = "<assoc:";
+export function assocProjName(segments: readonly string[]): string {
+  return `${ASSOC_PROJ_PREFIX}${segments.join(".")}>`;
+}
+export function isAssocProjName(name: string): boolean {
+  return name.startsWith(ASSOC_PROJ_PREFIX) && name.endsWith(">");
+}
+export function parseAssocProj(name: string): { readonly root: string; readonly assoc: string } | null {
+  if (!isAssocProjName(name)) return null;
+  const body = name.slice(ASSOC_PROJ_PREFIX.length, -1);
+  const dot = body.indexOf(".");
+  if (dot <= 0) return null;
+  return { root: body.slice(0, dot), assoc: body.slice(dot + 1) };
+}
+
+/** 抽象类型视图判定作用域：统一表达类型形参、Self 与未归一关联类型投影（一处定义，各入口共用） */
+export interface ViewScope {
+  /** 未排除视图的裸类型形参集合（含 Self） */
+  readonly viewParams: ReadonlySet<string>;
+  /** 作用域内全部类型形参集合（含 Self 与带 NonView 约束的形参，用于识别抽象关联类型投影根） */
+  readonly allTypeParams: ReadonlySet<string>;
+  /** 可选：类型形参的 trait 约束表（用于按 AssocTypeDecl.bounds 排除已知非视图的单级投影，如 type Item: NonView） */
+  readonly typeParamBounds?: (tp: string) => readonly string[] | undefined;
+}
+
+function abstractNameMayBeView(model: BcModule, name: string, scope: ReadonlySet<string> | ViewScope): boolean {
+  const viewParams = "has" in scope ? scope : scope.viewParams;
+  const allTp = "has" in scope ? scope : scope.allTypeParams;
+  const tpBounds = "has" in scope ? undefined : scope.typeParamBounds;
+  if (viewParams.has(name)) return true;
+  const proj = parseAssocProj(name);
+  if (proj !== null) {
+    // 任何未归一关联类型投影（抽象 T.Item/Self.Item、多级 T.It.Item、无法解析的具体投影）一律失败关闭判为可能含视图；
+    // 仅当单级抽象投影在 model.assocNonView 中明确证明排除视图时豁免
+    if (!proj.assoc.includes(".") && allTp.has(proj.root) && tpBounds !== undefined && model.assocNonView !== undefined) {
+      const bs = tpBounds(proj.root);
+      if (bs !== undefined && bs.some((b) => model.assocNonView!.has(`${b}.${proj.assoc}`))) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
 export function isView(
   model: BcModule,
   ty: CoreType | null,
-  typeParams: ReadonlySet<string> = new Set(),
+  typeParams: ReadonlySet<string> | ViewScope = new Set(),
   seen: Set<string> = new Set(),
 ): boolean {
   if (ty === null) return false;
@@ -392,7 +445,7 @@ export function isView(
     case "tuple":
       return ty.items.some((t) => isView(model, t, typeParams, seen));
     case "name": {
-      if (typeParams.has(ty.name)) return true;
+      if (abstractNameMayBeView(model, ty.name, typeParams)) return true;
       if (ty.name === "str") return true;
       if (isRefSentinel(ty.name)) return false; // 句柄与 guard 是值，不是视图（载荷是视图已在类型层报 E0203）
       // S1.3 B1：栈 `dyn Trait` / `mut dyn Trait` 是借用胖指针（视图），按视图公理
@@ -440,7 +493,7 @@ export function placeCanEscape(
   // S1.3 B1：`mut dyn` 形参（mut 写在类型里）是调用方位置的独占借用
   const pk = p.ty !== null ? peelNullable(p.ty) : null;
   if (pk !== null && pk.kind === "name" && pk.name === "mutdyn") return true;
-  if (p.ty !== null && p.ty.kind === "name" && typeParams.has(p.ty.name)) return true; // 泛型只读形参按地址
+  if (p.ty !== null && p.ty.kind === "name" && (typeParams.has(p.ty.name) || isAssocProjName(p.ty.name))) return true; // 泛型/Self/未归一投影只读形参按地址
   return storageClass(model, p.ty) !== "trivial" || (p.ty !== null && peelNullable(p.ty).kind === "star");
 }
 
@@ -464,6 +517,8 @@ export function flowContractEdges(
     readonly recvTy?: CoreType | null;
     readonly callerTypeParams?: ReadonlySet<string>;
     readonly callerViewParams?: ReadonlySet<string>;
+    readonly typeParamBounds?: (tp: string) => readonly string[] | undefined;
+    readonly traitKey?: string;
     readonly hasEnv?: boolean;
   },
 ): FlowContractEdge[] {
@@ -478,19 +533,27 @@ export function flowContractEdges(
   const viewTp = new Set<string>(["Self", ...sig.typeParams]);
   if (opts?.callerViewParams !== undefined) for (const t of opts.callerViewParams) viewTp.add(t);
   const effRet = sig.ret !== null && sub !== undefined && sub.size > 0 ? subst(sig.ret, sub) : sig.ret;
-  const retMayBeView = effRet !== null && isView(model, effRet, viewTp);
+  const tpBounds = (tp: string): readonly string[] | undefined => {
+    const fromCaller = opts?.typeParamBounds?.(tp);
+    if (tp === "Self" && opts?.traitKey !== undefined) {
+      return fromCaller !== undefined ? [...fromCaller, opts.traitKey] : [opts.traitKey];
+    }
+    return fromCaller;
+  };
+  const scope: ViewScope = { viewParams: viewTp, allTypeParams: allTp, typeParamBounds: tpBounds };
+  const retMayBeView = effRet !== null && isView(model, effRet, scope);
   const mutViewDests: string[] = [];
   for (const p of sig.params) {
     const ty = effTy(p);
     const pk = ty !== null ? peelNullable(ty) : null;
     const isMut = p.mode === "mut" || (pk !== null && pk.kind === "name" && pk.name === "mutdyn");
-    if (isMut && isView(model, ty, viewTp)) mutViewDests.push(p.name);
+    if (isMut && isView(model, ty, scope)) mutViewDests.push(p.name);
   }
   const edges: FlowContractEdge[] = [];
   if (retMayBeView) edges.push({ kind: "static", paramIndex: -1, dest: "ret" });
   sig.params.forEach((p, i) => {
     const ty = effTy(p);
-    if (isView(model, ty, viewTp)) {
+    if (isView(model, ty, scope)) {
       if (retMayBeView) edges.push({ kind: "in", paramIndex: i, dest: "ret" });
       for (const d of mutViewDests) if (d !== p.name) edges.push({ kind: "in", paramIndex: i, dest: d });
     }
@@ -937,12 +1000,33 @@ export function calleeClosureSig(
   };
 }
 
+/**
+ * 抽象接收者（类型形参 / Self）经其声明 trait 约束解析到的成员签名（builtinSig 与 ownership_checker.calleeKey 共用，保证同口径）：
+ * 命中时代表该调用走 trait 约束分派（不可被同名 blanket/固有 impl 劫持，须走 FlowContract）；未命中则可继续兜底 selectMethodSig。
+ */
+export function resolveBoundMethodSig(
+  model: BcModule,
+  rt: CoreType,
+  name: string,
+  typeParamBounds?: (tp: string) => readonly string[] | undefined,
+): { readonly sig: FnSig; readonly traitKey: string } | null {
+  const key = receiverKey(rt);
+  if (key === null || typeParamBounds === undefined) return null;
+  const tpBounds = typeParamBounds(key);
+  if (tpBounds === undefined) return null;
+  for (const b of tpBounds) {
+    const bSig = model.sigs.get(`${b}.${name}`);
+    if (bSig !== undefined) return { sig: bSig, traitKey: b };
+  }
+  return null;
+}
+
 /** 内建签名：供 view 检查复用（C3.2 起） */
 export function builtinSig(
   model: BcModule,
   e: Extract<BcExpr, { kind: "call" }>,
   env: TypeEnv,
-): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType> } | null {
+): { sig: FnSig; builtin: BuiltinSig | null; substEnv: ReadonlyMap<string, CoreType>; traitKey?: string } | null {
   const memSig = memIntrinsicSig(model, e, env);
   if (memSig !== null) {
     return {
@@ -966,9 +1050,15 @@ export function builtinSig(
       const traitArgs = base.kind === "name" && base.args[0]?.kind === "name" ? base.args[0].args : [];
       const n = Math.min(traitArgs.length, dynSig.typeParams.length);
       for (let i = 0; i < n; i++) envMap.set(dynSig.typeParams[i]!, traitArgs[i]!);
-      return { sig: dynSig, builtin: null, substEnv: envMap };
+      const tKey = base.kind === "name" && base.args[0]?.kind === "name" ? base.args[0].name : undefined;
+      return { sig: dynSig, builtin: null, substEnv: envMap, traitKey: tKey };
     }
     const key = receiverKey(rt);
+    // FC-D247-2：先查抽象接收者的 trait 约束表（与 calleeKey 共用 resolveBoundMethodSig），防同名 blanket impl 劫持 trait 分派
+    const boundHit = resolveBoundMethodSig(model, rt, c.name, env.typeParamBounds);
+    if (boundHit !== null) {
+      return { sig: boundHit.sig, builtin: null, substEnv: new Map([["Self", autoDeref(rt)]]), traitKey: boundHit.traitKey };
+    }
     {
       const hit = selectMethodSig(model, rt, c.name);
       if (hit !== null) return { sig: hit.ms.sig, builtin: null, substEnv: hit.substEnv };
@@ -979,15 +1069,6 @@ export function builtinSig(
         const base = autoDeref(rt);
         const args = base.kind === "name" ? base.args : base.kind === "slice" || base.kind === "array" ? [base.elem] : [];
         return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, args) };
-      }
-      const tpBounds = env.typeParamBounds?.(key);
-      if (tpBounds !== undefined) {
-        for (const b of tpBounds) {
-          const bSig = model.sigs.get(`${b}.${c.name}`);
-          if (bSig !== undefined) {
-            return { sig: bSig, builtin: null, substEnv: new Map([["Self", autoDeref(rt)]]) };
-          }
-        }
       }
     }
     const tf = traitMethodFallbackSig(rt, c.name);

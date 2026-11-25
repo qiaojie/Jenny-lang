@@ -20,6 +20,7 @@ import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { checkDeclRules } from "../../src/verify/decl_check.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
+import { resolveBoundMethodSig } from "../../src/verify/borrow_cfg/types.ts";
 import { checkOwnership } from "../../src/verify/ownership_checker.ts";
 import {
   buildSummaries,
@@ -1359,6 +1360,180 @@ fn bad_gen() -> i64 {
     assert.equal(codes.filter((c) => c === "E0202_VIEW_INVALIDATION").length, 2, `同包跨模块须报 2 条 E0202，实得：[${codes.join(", ")}]`);
   });
 });
+
+// ---------- T-20261125-d247-d248-trait-flow-origin：D247 + D248 摘要、.jni 隔离、精度与跨包带点标签锁死 ----------
+
+test("T53 D247（默认方法体 FlowImpl 与 viaDefault 复用）：BadDef.leak 报 E0203；Tr.tag 产出 static、Tr.keep_first 仅含 place:self", () => {
+  const src = `
+pub struct OwnedBuf { pub buf: String }
+pub trait Tr {
+  fn get(self) -> str
+  fn tag(self) -> str { return "ok" }
+  fn keep_first(self, other: Self) -> str { return self.get() }
+  fn leak(self, mut dst: str) -> void { dst = self.get() }
+}
+impl Tr for OwnedBuf {
+  pub fn get(self) -> str { return self.buf.as_str() }
+}
+`;
+  const lx = lex(src, "d247_t53.jn");
+  const pr = parseTokens(lx.tokens, "d247_t53.jn");
+  assert.ok(pr.file !== null);
+  const core = coreOf(pr.file);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  const rep = checkOwnership(model);
+
+  assert.ok(
+    rep.diagnostics.some((d) => d.code === "E0203_VIEW_STRUCT_ESCAPE"),
+    `Tr.leak 须报 E0203，实得：${JSON.stringify(rep.diagnostics.map((d) => d.code))}`,
+  );
+  const tagImpl = rep.flowImpls.get("Tr.tag");
+  assert.ok(tagImpl !== undefined, "Tr.tag 须产出 FlowImpl");
+  assert.deepEqual([...tagImpl.ret], ["static"], `Tr.tag FlowImpl.ret 应仅含 static，实得 [${[...tagImpl.ret].join(", ")}]`);
+
+  const kfImpl = rep.flowImpls.get("Tr.keep_first");
+  assert.ok(kfImpl !== undefined, "Tr.keep_first 须产出 FlowImpl");
+  assert.ok(kfImpl.ret.has("place:self") && !kfImpl.ret.has("place:other") && !kfImpl.ret.has("in:other"),
+    `Tr.keep_first FlowImpl.ret 应仅含 self 来源、不含 other，实得 [${[...kfImpl.ret].join(", ")}]`);
+});
+
+test("T54 D248（关联类型投影 FlowImpl 与 assocNonView 锁死）：via_gt 产出 t 来源；impl Self.Item 归一为 str；NonView 投影登记 assocNonView", () => {
+  const src = `
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub trait NvGt {
+  type Item: NonView
+  fn get(self) -> Self.Item
+}
+pub struct Holder { pub s: str }
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> Self.Item { return self.s }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
+`;
+  const lx = lex(src, "d248_t54.jn");
+  const pr = parseTokens(lx.tokens, "d248_t54.jn");
+  assert.ok(pr.file !== null);
+  const core = coreOf(pr.file);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  const rep = checkOwnership(model);
+
+  const viaImpl = rep.flowImpls.get("via_gt");
+  assert.ok(viaImpl !== undefined, "via_gt 须产出 FlowImpl");
+  assert.ok(viaImpl.ret.has("place:t") && viaImpl.ret.has("in:t"),
+    `FlowImpl(via_gt) 须含 in:t 与 place:t，实得 [${[...viaImpl.ret].join(", ")}]`);
+
+  const holderGet = rep.flowImpls.get("Gt|Holder#get");
+  assert.ok(holderGet !== undefined && holderGet.ret.has("in:self"),
+    `impl Gt for Holder 的 get(self) -> Self.Item 须归一为 str 并记录 in:self，实得 [${holderGet ? [...holderGet.ret].join(", ") : "undefined"}]`);
+
+  assert.ok(model.assocNonView?.has("NvGt.Item") === true, "NvGt.Item 须登记到 model.assocNonView");
+  assert.ok(model.assocNonView?.has("Gt.Item") !== true, "无 NonView 约束的 Gt.Item 不得进入 model.assocNonView");
+});
+
+test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离）：.jni 同时含违例默认体与无关声明错误时，检 .jni 不翻倍、检 .jn 不泄漏无关错误", () => {
+  withTmpDir((dir) => {
+    const jniPath = join(dir, "case.jni");
+    const jnPath = join(dir, "case.jn");
+    writeFileSync(
+      jniPath,
+      "```jenny_decl\n" +
+      "pub trait BadDef {\n" +
+      "  fn get(self) -> str\n" +
+      "  fn leak(self, mut dst: str) -> void { dst = self.get() }\n" +
+      "}\n" +
+      "pub struct BadS { v: Vec<str> }\n" +
+      "pub fn ok_fn() -> i64\n" +
+      "  ensures true\n" +
+      "```\n",
+    );
+    writeFileSync(jnPath, "pub fn ok_fn() -> i64 { return 0 }\n");
+
+    const rJni = checkFile(jniPath, false);
+    const jniCodes = [
+      ...rJni.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)),
+      ...rJni.paired.map((p) => p.diag.code),
+    ];
+    assert.equal(jniCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 2,
+      `检 .jni 须恰报 2 条 E0203（BadS 1 条 + BadDef.leak 1 条，不翻倍），实得：[${jniCodes.join(", ")}]`);
+
+    const rJn = checkFile(jnPath, false);
+    const jnCodes = [
+      ...rJn.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)),
+      ...rJn.paired.map((p) => p.diag.code),
+    ];
+    assert.equal(jnCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 1,
+      `检 .jn 须恰报 1 条 E0203（仅 BadDef.leak，不泄漏 BadS），实得：[${jnCodes.join(", ")}]`);
+  });
+});
+
+test("T56 D248（核对补充 #1 跨包带点标签零误拒 + 正例 jrt 实跑）：两包名含点 my.lib1/my.lib2 同名非视图结构体零误拒，且新增正例 jrt 跑通", () => {
+  const root = resolve(import.meta.dirname, "../..");
+  const dotted = join(root, "tests/spec_corpus/E0203/E0203-P12/case.jn");
+  const rDot = checkFile(dotted, false);
+  assert.equal(rDot.errors, 0, `跨包带点标签同名非视图结构体 E0203-P12 须零错误，实得 ${rDot.errors}`);
+
+  const runnable = [
+    "tests/spec_corpus/E0203/E0203-P8.jn",
+    "tests/spec_corpus/E0203/E0203-P10.jn",
+    "tests/spec_corpus/E0203/E0203-P11.jn",
+    "tests/spec_corpus/E0207/E0207-P25.jn",
+    "tests/spec_corpus/E0207/E0207-P26.jn",
+    "tests/spec_corpus/E0207/E0207-P29.jn",
+    "tests/spec_corpus/E0207/E0207-P30.jn",
+    "tests/spec_corpus/E0207/E0207-P31.jn",
+    "tests/spec_corpus/E0207/E0207-P32.jn",
+  ];
+  for (const rel of runnable) {
+    const abs = join(root, rel);
+    const r = checkFile(abs, false);
+    assert.equal(r.errors, 0, `${rel} 应零错误，实得 ${r.errors}`);
+    const parsed = parseSource(readFileSync(abs, "utf8"), abs);
+    const ld = load(parsed.inputs, 50_000);
+    const decls = collectDecls(parsed.inputs.map((x) => x.ast));
+    const okDecl = decls.fns.get("ok");
+    assert.ok(okDecl !== undefined, `${rel} 须含 ok()`);
+    const out = drive(ld, okDecl, decls, 0);
+    assert.equal(out.kind, "pass", `${rel} ok() 在 jrt 应 pass，实得 ${out.kind}: ${out.detail}`);
+  }
+});
+
+test("T57 D247（核对补充 #2 FC-D247-2 精度锁死）：固有同名方法不劫持 Self.mid()；resolveBoundMethodSig 仅命中约束 trait 成员、未命中时回落 selectMethodSig", () => {
+  expect(`
+struct Buf { s: String }
+trait Tr {
+  fn mid(self) -> str { return "static" }
+  fn leak(self, mut dst: str) -> void { dst = self.mid() }
+}
+impl Buf {
+  fn mid(self) -> str { return self.s.as_str() }
+}
+impl Tr for Buf {}
+`, ["E0203_VIEW_STRUCT_ESCAPE"]);
+  const src = `
+pub trait Tr { fn mid(self) -> str }
+pub fn f<T: NonView>(t: T) -> i64 { return 0 }
+`;
+  const pr = parseTokens(lex(src, "d247_t57.jn").tokens, "d247_t57.jn");
+  const core = coreOf(pr.file!);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  const selfTy = { kind: "name" as const, name: "Self", args: [] };
+  const tTy = { kind: "name" as const, name: "T", args: [] };
+  assert.ok(resolveBoundMethodSig(model, selfTy, "mid", (k) => k === "Self" ? ["Tr"] : undefined) !== null,
+    "Self 带 Tr 约束调 mid 须命中 resolveBoundMethodSig（走 FlowContract）");
+  assert.equal(resolveBoundMethodSig(model, tTy, "blanket_only", (k) => k === "T" ? ["NonView"] : undefined), null,
+    "T: NonView 调约束 trait 未声明的 blanket_only 不得被 resolveBoundMethodSig 截断（保留 selectMethodSig 兜底）");
+});
+
 
 
 

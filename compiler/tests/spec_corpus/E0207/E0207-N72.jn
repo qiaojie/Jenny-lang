@@ -1,0 +1,20 @@
+// case: E0207-N72
+// spec: core/03 §3.6（D248 allTypeParams 边界）：T: Gt + NonView 排除 T 本身为视图，但未约束的 T.Item 仍可绑定 str，局部返回逃逸须报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct OwnedBuf { buf: String }
+impl Gt for OwnedBuf {
+  type Item = str
+  fn get(self) -> str { return self.buf.as_str() }
+}
+fn via_nv<T: Gt + NonView>(t: T) -> T.Item { return t.get() }
+fn bad() -> str {
+  val b: OwnedBuf = OwnedBuf { buf: String.from_str("hi") }
+  return via_nv(b)
+}

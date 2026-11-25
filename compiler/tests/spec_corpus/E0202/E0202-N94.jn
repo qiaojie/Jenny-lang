@@ -1,0 +1,25 @@
+// case: E0202-N94
+// spec: core/03 §3.3、next/01 §1.1 第 3 条（D248 impl Self.Item 内层块写外层 var）：impl 体返回 Self.Item（str），内层块赋值外层 var 后改源报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+struct Holder { s: str }
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item { return self.s }
+}
+fn bad() -> i64 {
+  var buf: String = String.from_str("hi")
+  var v: str = "init"
+  if true {
+    val h: Holder = Holder { s: buf.as_str() }
+    v = h.get()
+  }
+  buf.push_str("!")
+  return v.len()
+}

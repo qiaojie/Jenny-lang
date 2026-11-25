@@ -1,0 +1,15 @@
+// case: E0203-N35
+// spec: core/03 §3.6（FC-D247-2）：存在固有同名方法 impl Buf { fn mid } 时，trait 默认体 self.mid() 仍按 FlowContract 报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Buf { s: String }
+trait Tr {
+  fn mid(self) -> str { return "static" }
+  fn leak(self, mut dst: str) -> void { dst = self.mid() }
+}
+impl Buf {
+  fn mid(self) -> str { return self.s.as_str() }
+}
+impl Tr for Buf {}

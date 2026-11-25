@@ -45,7 +45,7 @@ export const STATE_REGISTRY: readonly StateRegistration[] = [
   { file: "verify/type_names.ts", vars: ["activeNames"], kind: "reset", resetName: "resetTypeNamesState", reset: resetTypeNamesState, reason: "" },
   {
     file: "verify/borrow_cfg/build.ts",
-    vars: ["opaquePaths", "chainRefs", "enumNames", "selfAlias", "typeAliases", "narrowSeq"],
+    vars: ["opaquePaths", "chainRefs", "enumNames", "selfAlias", "typeAliases", "declIdx", "narrowSeq"],
     kind: "reset",
     resetName: "resetBorrowCfgState",
     reset: resetBorrowCfgState,

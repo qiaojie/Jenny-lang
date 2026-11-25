@@ -1,0 +1,26 @@
+// case: E0203-P11
+// spec: next/01 §1.1 第 3 条（D248 具体非视图 mut 去向正例）：impl 体 mut dst: Self.Item 与自由函数 mut dst: Own.Item 实例化为 i64 合法通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 辅助函数含 Own.Item 形参驱动不合成；ok() 实跑见 flow_summary_tests T56
+
+trait Wt {
+  type Item
+  fn write_to(self, mut dst: Self.Item) -> void
+}
+struct Own { n: i64 }
+impl Wt for Own {
+  type Item = i64
+  fn write_to(self, mut dst: Self.Item) -> void { dst = self.n }
+}
+fn free_put(o: Own, mut dst: Own.Item) -> void { dst = o.n }
+pub fn ok() -> i64 {
+  var a: i64 = 0
+  var b: i64 = 0
+  val o: Own = Own { n: 21 }
+  o.write_to(mut a)
+  free_put(o, mut b)
+  assert(a + b == 42)
+  return a + b
+}

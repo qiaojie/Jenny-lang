@@ -1,0 +1,5 @@
+module case.dep
+pub trait NvGt {
+  type Item: NonView
+  fn get(self) -> Self.Item
+}

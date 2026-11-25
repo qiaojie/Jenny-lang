@@ -1,0 +1,16 @@
+// case: E0207-P28
+// spec: core/03 §3.6 第 2 行（D247-C 跨模块依赖 .jni 正例）：导入 dep.jni 安全默认方法 tag() 经静态 viaDefault 调用合法通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 跨模块配对 .jni 静态检查正例
+module case
+import case.dep
+struct Buf { buf: String }
+impl dep.Tr for Buf {
+  fn get(self) -> str { return self.buf.as_str() }
+}
+pub fn ok() -> i64 {
+  val v: str = (Buf { buf: String.from_str("hi") }).tag()
+  return v.len() + dep.helper()
+}

@@ -23,8 +23,8 @@ import { type TypeIdEntry } from "../../sema/type_id.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "../type_wellformed.ts";
 import { type FixCode, FIX, E0345 } from "./codes.ts";
-import { expandAliasWithMap, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
-import { type VariantInfo, buildIndex, type DeclIndex } from "./decl_index.ts";
+import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
+import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from "./decl_index.ts";
 import { type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
@@ -406,8 +406,27 @@ export const noteCtor = (dc: DeclCheckCtx, e: Expr, args: readonly TypeExpr[], p
   putCtorInst(dc, e, { v: merged.args, prio, ph: merged.ph });
 };
 
-export const expandTypeAlias = (dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | null =>
-  t === null ? null : expandAliasWithMap(t, dc.in.idx.typeAliases);
+export const expandTypeAlias = (dc: DeclCheckCtx, t: TypeExpr | null): TypeExpr | null => {
+  if (t === null) return null;
+  const exp = expandAliasWithMap(t, dc.in.idx.typeAliases) ?? t;
+  if (exp.kind === "TypeName") {
+    if (isConcreteAssocProj(exp)) {
+      const base: TypeExpr = { ...exp, path: exp.path.slice(0, exp.declSegs!), segArgs: exp.segArgs.slice(0, exp.declSegs!), declSegs: exp.declSegs };
+      const r = resolveAssocChain(dc.in.idx, base, exp.path.slice(exp.declSegs!));
+      if (r !== null) return expandAliasWithMap(r, dc.in.idx.typeAliases) ?? r;
+    } else if (exp.declKey === undefined && exp.path.length >= 2) {
+      if (exp.path[0] === "Self" && dc.state.ctx.selfImpl != null) {
+        const r = resolveAssocChain(dc.in.idx, dc.state.ctx.selfImpl, exp.path.slice(1));
+        if (r !== null) return expandAliasWithMap(r, dc.in.idx.typeAliases) ?? r;
+      } else if (exp.path[0] !== "Self" && !dc.state.ctx.typeParams.has(exp.path[0]!)) {
+        const base: TypeExpr = { ...exp, path: exp.path.slice(0, 1), segArgs: exp.segArgs.slice(0, 1) };
+        const r = resolveAssocChain(dc.in.idx, base, exp.path.slice(1));
+        if (r !== null) return expandAliasWithMap(r, dc.in.idx.typeAliases) ?? r;
+      }
+    }
+  }
+  return exp;
+};
 
 export const scalarOfResolved = (dc: DeclCheckCtx, t: TypeExpr | null): string | null =>
   scalarOf(expandTypeAlias(dc, t));
@@ -554,8 +573,11 @@ export const knownName = (dc: DeclCheckCtx, n: string): boolean => resolveTypeNa
 export const unkCat = (dc: DeclCheckCtx, ...ts: readonly TypeExpr[]): "external" | "capability" =>
   ts.every((t) => !unknownTypeName(dc, t) || (t.kind === "TypeName" && resolveTypeName(dc, nomName(t)) === "external")) ? "external" : "capability";
 
+export const isRigidAssocProj = (dc: DeclCheckCtx, t: TypeExpr): t is TypeName =>
+    isAbstractAssocProj(t) && ((t.path[0] === "Self" && dc.state.ctx.selfImpl == null) || dc.state.ctx.typeParams.has(t.path[0]!));
+
 export const unknownTypeName = (dc: DeclCheckCtx, t: TypeExpr): boolean =>
-    t.kind === "TypeName" && !dc.state.ctx.typeParams.has(nomName(t)) && !dc.state.ctx.constParams.has(nomName(t)) && !knownName(dc, nomName(t));
+    t.kind === "TypeName" && !isRigidAssocProj(dc, t) && !dc.state.ctx.typeParams.has(nomName(t)) && !dc.state.ctx.constParams.has(nomName(t)) && !knownName(dc, nomName(t));
 
 /**
  * S2.1b-3：定型不出时的责任归属三态判定。
