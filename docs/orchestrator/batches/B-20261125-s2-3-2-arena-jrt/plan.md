@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -215,6 +215,12 @@
 - **做了什么**：After merging the latest develop, this branch fixed one more pre-existing memory-safety bug: the compiler never checked ownership inside test blocks, so code like moving a value and then reading it again inside a test was accepted silently. Test blocks now get the same checks as normal functions. I wrote test blocks across local code, cross-package calls, module-qualified calls, name shadowing and paired .jni files; all are now caught, while the old code caught none. The Arena runtime work was rechecked after the merge and has not regressed, and the ledger was only appended to (the duplicate number D259 became D261). This unit is accepted.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m45s · 测试耗时 3m4s · Token 4.78M（in 30 / out 14.7k / think 2.2k / cache 4.44M） · $3.83 · 17 轮
 - **相关产出**：提交 `268638df` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md) · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 11 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+
+#### 步骤 20：合入前预演合并门禁（2026-11-25 21:46:33 +09:00）
+
+- **做了什么**：在 orch/T-20261125-s2-3-2a-arena-jrt-runtime 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m38s
+- **相关产出**：提交 `9dff4e18`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -222,8 +228,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h35m（Agent 2h12m + 测试 23m9s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 2 次），分支 `orch/T-20261125-s2-3-2a-arena-jrt-runtime` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h40m（Agent 2h12m + 测试 27m47s）
 - **累计 Token 与费用**：agy 2.33M · claude 28.36M ($15.08)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **需你留意的任务事项（共 14 项）**：

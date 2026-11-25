@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：268638df
-- 当前阶段：MERGE_GATE（合并预演）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h35m（Agent 2h12m + 测试 23m9s）；消耗：agy 2.33M · claude 28.36M ($15.08)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：9dff4e18
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h40m（Agent 2h12m + 测试 27m47s）；消耗：agy 2.33M · claude 28.36M ($15.08)
 
 ## 状态迁移
 
@@ -34,6 +34,7 @@
 | 2026-11-25 21:15:56 +09:00 | MERGE_GATE | BLOCKED_HUMAN | 预演合并冲突（2 个文件）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md |
 | 2026-11-25 21:35:59 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
 | 2026-11-25 21:41:51 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-25 21:46:33 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
 
 ## 主控实测
 
@@ -42,7 +43,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 302（+13） | 106 | 38（+2） | 9 |
 - impact_scan：可比 4711 个，预测外 0 处
 - fuzz：种子 20280026，健全性缺陷 0/0
-- merge_gate：预演合并冲突（2 个文件）
+- merge_gate：预演合并 regress --full --with-cli 40/40
 
 ## 任务告知与需留意事项
 
