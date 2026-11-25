@@ -1,0 +1,11 @@
+// C15：失效 arena 胖指针在 is null / is some 模式下按空匹配（与 == null 同口径）
+struct Node { kind: i64 }
+fn h11a_is_null_after_drop() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val before: i64 = if p is null { 1 } else { 0 }
+  a = BumpArena.new(8)
+  val after: i64 = if p is null { 1 } else { 0 }
+  val eqn: i64 = if p == null { 1 } else { 0 }
+  return before * 100 + after * 10 + eqn
+}

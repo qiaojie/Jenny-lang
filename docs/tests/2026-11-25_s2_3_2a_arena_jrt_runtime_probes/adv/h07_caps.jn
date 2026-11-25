@@ -1,0 +1,27 @@
+// 测试钩子（RT_OPTS）下的计数上限与代际饱和
+struct Node { kind: i64 }
+fn read2(p: arena Node, q: arena Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  val s: Node = q.get()?
+  return r.kind + s.kind
+}
+// arenaBorrowCap=1 时，第二个读者进入报 BORROW_COUNT_OVERFLOW（期望 fault）
+fn h07a_kr_cap() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val q: arena(mut) Node = new arena(a) Node { kind: 2 }
+  return read2(p, q)
+}
+// arenaGenCap=2：同一 idx 销毁两次后退役，新域换新 idx，旧指针均失效
+fn h07b_gen_retire() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p0: arena(mut) Node = new arena(a) Node { kind: 1 }
+  a = BumpArena.new(64)
+  val p1: arena(mut) Node = new arena(a) Node { kind: 2 }
+  a = BumpArena.new(64)
+  val p2: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val v0: i64 = if p0.get_opt() is some(v) { v.kind } else { 0 }
+  val v1: i64 = if p1.get_opt() is some(v) { v.kind } else { 0 }
+  val v2: i64 = if p2.get_opt() is some(v) { v.kind } else { 0 }
+  return v0 * 100 + v1 * 10 + v2
+}

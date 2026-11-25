@@ -1,0 +1,4 @@
+struct A { x: i64 }
+struct B { y: i64 }
+fn id<T: A | B>(t: T) -> i64 { return 1 }
+fn use_it<T: A | B>() -> i64 { return id<T>(null) }

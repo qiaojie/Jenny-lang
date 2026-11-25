@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub struct Node { pub kind: i64 }
+pub trait Score { fn score(self) -> i64 }
+pub fn h5a_paired() -> i64 ! ArenaError
+pub fn h5b_closure_mut_cap() -> i64
+pub fn h5c_trait_dyn_stale() -> i64
+pub fn h5d_generic() -> i64 ! ArenaError
+pub fn h5e_closure_not_covered() -> i64
+```

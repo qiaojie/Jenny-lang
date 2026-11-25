@@ -1,0 +1,57 @@
+struct Node { kind: i64 }
+impl Node {
+  fn get(self, d: i64) -> i64 { return self.kind + d }
+  fn set(self, d: i64) -> i64 { return self.kind * d }
+}
+
+// 局部名 get / set / a 遮蔽内建方法名与形参名：结论须与改名版一致
+struct Cnt { v: i64 }
+fn h4e_driver() -> i64 ! ArenaError { return x4e_param_named_get(2) }
+fn set_code(p: arena(mut) Node) -> i64 {
+  p.set(Node { kind: 8 }) catch x {
+    if x is ArenaError.Borrowed { return 5 }
+    return -1
+  }
+  return 0
+}
+fn h4a_shadow() -> i64 ! ArenaError {
+  val get: i64 = 100
+  val set: i64 = 1000
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val r: Node = p.get()?
+  val e: i64 = set_code(p)
+  return get + set + r.kind * 10 + e
+}
+fn h4b_renamed() -> i64 ! ArenaError {
+  val g0: i64 = 100
+  val s0: i64 = 1000
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val r: Node = p.get()?
+  val e: i64 = set_code(p)
+  return g0 + s0 + r.kind * 10 + e
+}
+// 目标类型同名方法须经 (*p).get(d) / (*p).set(d) 显式消歧，结果走 T 的方法
+@safe("H4c 同名方法消歧")
+fn h4c_deref_same_name() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 3 }
+  return (*p).get(4) * 100 + (*p).set(5)
+}
+// 形参名 a 遮蔽外层 BumpArena 局部
+fn mk_in(mut a: BumpArena) -> arena Node { return new arena(a) Node { kind: 11 } }
+fn h4d_param_shadow() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = mk_in(mut a)
+  val q: arena Node = p
+  if !(p == q) { return -1 }
+  return p.get()?.kind
+}
+// 形参名 get 遮蔽内建方法名
+fn x4e_param_named_get(get: i64) -> i64 ! ArenaError {
+  val x: Cnt = Cnt { v: get }
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  return x.v + p.get()?.kind
+}

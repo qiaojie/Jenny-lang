@@ -1,0 +1,58 @@
+// 对抗：@safe 视图借用入口 ④ `*s`（arena []T / arena str）在借用绑定存活期间须持 KR
+@safe("H08 *s 视图借用跨域销毁")
+fn x_sum_then_kill(mut a: BumpArena, s: arena []i64) -> i64 {
+  val v: []i64 = *s
+  a = BumpArena.new(8)
+  return v[0] + v[1]
+}
+fn h08a_deref_slice_deferred() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 21)
+  return x_sum_then_kill(mut a, s)
+}
+@safe("H08b *t 字符串视图借用跨域销毁")
+fn x_len_then_kill(mut a: BumpArena, t: arena str) -> i64 {
+  val v: str = *t
+  a = BumpArena.new(8)
+  return v.len()
+}
+fn h08b_deref_str_deferred() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val t: arena str = a.alloc_str("hello")
+  return x_len_then_kill(mut a, t)
+}
+// 默认轨对照组：s.get()? 同构写法
+fn x_sum_then_kill_default(mut a: BumpArena, s: arena []i64) -> i64 ! ArenaError {
+  val v: []i64 = s.get()?
+  a = BumpArena.new(8)
+  return v[0] + v[1]
+}
+fn h08c_default_control() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 21)
+  return x_sum_then_kill_default(mut a, s)
+}
+// 同函数内：*s 视图存活期间 @safe 单元素写须报 RUNTIME_BORROW_VIOLATION（入口 ④ 登记 active_slice_reads）
+@safe("H08d *s 视图存活期间写")
+fn h08d_deref_view_then_write() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  val v: []i64 = *s
+  s[0] = 50
+  return v[0]
+}
+// 默认轨对照：s.get()? 视图存活期间 s.at(0).set 返回 Borrowed
+fn x_set0(s: arena(mut) []i64) -> i64 {
+  s.at(0).set(50) catch x {
+    if x is ArenaError.Borrowed { return 7 }
+    return -1
+  }
+  return 0
+}
+fn h08e_default_view_then_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  @safe("只读视图") val v: []i64 = s.get()?
+  val e: i64 = x_set0(s)
+  return e * 10 + v[0]
+}

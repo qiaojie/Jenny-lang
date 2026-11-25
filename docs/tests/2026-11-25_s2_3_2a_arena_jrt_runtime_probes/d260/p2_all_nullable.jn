@@ -1,0 +1,5 @@
+fn k<T: i64? | bool?>() -> T { return null }
+fn good() -> i64 {
+  val r: i64? = k<i64?>()
+  return r ?? 5
+}

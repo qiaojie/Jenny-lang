@@ -1,0 +1,2 @@
+fn k<T: i64 | i32>() -> T { return 3 }
+fn good() -> i64 { return k<i64>() }

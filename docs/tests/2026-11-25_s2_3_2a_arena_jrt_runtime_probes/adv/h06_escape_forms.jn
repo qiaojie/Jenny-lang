@@ -1,0 +1,145 @@
+// 对抗：借用绑定值经各种表达式形态离开作用域，不得泄漏 KR / 双释 / 假冲突
+struct Node { kind: i64 }
+struct Pair { a: Node  b: Node }
+fn ret_if(p: arena Node, c: bool) -> Node ! ArenaError {
+  val r: Node = p.get()?
+  return if c { r } else { r }
+}
+fn h06a_return_if() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val n: Node = ret_if(p, true)?
+  p.set(Node { kind: 3 })?
+  return n.kind * 10 + p.get()?.kind
+}
+fn ret_pair(p: arena Node) -> Pair ! ArenaError {
+  val r: Node = p.get()?
+  return Pair { a: r, b: r }
+}
+fn h06b_return_pair_twice() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  val q: Pair = ret_pair(p)?
+  p.set(Node { kind: 5 })?
+  return q.a.kind * 100 + q.b.kind * 10 + p.get()?.kind
+}
+fn take_own(own n: Node) -> i64 { return n.kind }
+fn h06c_own_arg() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 6 }
+  var k: i64 = 0
+  if true {
+    val r: Node = p.get()?
+    k = take_own(own r)
+  }
+  p.set(Node { kind: 7 })?
+  return k * 10 + p.get()?.kind
+}
+fn h06d_copy_binding() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  var k: i64 = 0
+  if true {
+    val r: Node = p.get()?
+    val r2: Node = r
+    val r3: Node = r2
+    k = r.kind + r2.kind + r3.kind
+  }
+  p.set(Node { kind: 9 })?
+  return k * 10 + p.get()?.kind
+}
+fn h06f_array_lit() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  var s: i64 = 0
+  if true {
+    val r: Node = p.get()?
+    val arr: [2]Node = [r, r]
+    s = arr[0].kind + arr[1].kind
+  }
+  p.set(Node { kind: 4 })?
+  return s * 10 + p.get()?.kind
+}
+fn h06g_match_bind() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val k: i64 = match p.get_opt() {
+    some(v) -> v.kind
+    null -> -1
+  }
+  p.set(Node { kind: 6 })?
+  return k * 10 + p.get()?.kind
+}
+// 延迟释放期间新建域不得复用 Pending 表项；读者释放后旧指针仍失效
+fn x_hold_and_kill(mut a: BumpArena, p: arena Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  a = BumpArena.new(16)
+  val b: BumpArena = BumpArena.new(16)
+  val q: arena(mut) Node = new arena(b) Node { kind: 70 }
+  return r.kind + q.get()?.kind
+}
+fn h06h_pending_no_reuse() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val k: i64 = x_hold_and_kill(mut a, p) catch e { -100 }
+  val after: i64 = if p.get_opt() is some(v) { -1 } else { 1000 }
+  return k + after
+}
+// 嵌套 arena 指针：在借用绑定内取下一跳
+struct Link { v: i64  next: arena Link }
+fn h06i_chain() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val tail: arena(mut) Link = new arena(a) Link { v: 2, next: null }
+  val head: arena(mut) Link = new arena(a) Link { v: 1, next: tail }
+  val h: Link = head.get()?
+  val t: Link = h.next.get()?
+  val e: i64 = mut_link(tail)
+  return e * 10 + t.v
+}
+// var 绑定 get()? 运行期按复制位：之后写成功（检查器 D259 偏严报 E0202，--unchecked 语义）
+fn h06j_var_copy() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  var r: Node = p.get()?
+  p.set(Node { kind: 3 })?
+  r.kind = r.kind + 10
+  return r.kind * 10 + p.get()?.kind
+}
+// @safe 复合赋值在读借用存活时冲突（期望 fault RUNTIME_BORROW_VIOLATION）
+@safe("H06k 复合赋值冲突")
+fn h06k_compound_conflict() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  val r: Node = p.get()?
+  p.kind += 1
+  return r.kind
+}
+// @safe 写失效指针：*p = v / s[i] = v（期望 fault ARENA_STALE_ACCESS）
+@safe("H06l 写失效")
+fn h06l_write_stale() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  a = BumpArena.new(8)
+  s[0] = 5
+  return 0
+}
+@safe("H06m 解引用写失效")
+fn h06m_deref_write_stale() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  a = BumpArena.new(8)
+  *p = Node { kind: 3 }
+  return 0
+}
+// 默认轨 get_mut()?.f = v 在读借用存活时返回 Borrowed，原值不变
+fn mut_link(p: arena(mut) Link) -> i64 {
+  val r: void ! ArenaError = try_mut(p)
+  r catch x {
+    if x is ArenaError.Borrowed { return 7 }
+    return -1
+  }
+  return 0
+}
+fn try_mut(p: arena(mut) Link) -> void ! ArenaError {
+  p.get_mut()?.v = 9
+}

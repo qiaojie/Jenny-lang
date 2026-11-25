@@ -1,0 +1,28 @@
+// 调用级借用守卫“调用返回即释放”：同一语句内先只读调用、后可写调用，不得假冲突
+struct Node { kind: i64 }
+impl Node {
+  fn score(self) -> i64 { return self.kind }
+  fn bump(mut self) -> i64 { self.kind = self.kind + 1  return self.kind }
+}
+fn rd(n: Node) -> i64 { return n.kind }
+fn inc(mut x: i64) -> i64 { x = x + 10  return x }
+@safe("H10a 同语句 读调用 + mut self 调用")
+fn h10a_same_stmt_method() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.score() + p.bump()
+  return c * 10 + p.kind
+}
+@safe("H10b 同语句 只读实参 + mut 实参")
+fn h10b_same_stmt_args() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = rd(*p) + inc(mut p.kind)
+  return c * 100 + p.kind
+}
+fn h10c_default_same_stmt() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val c: i64 = p.get()?.score() + p.get_mut()?.bump()
+  return c * 10 + p.get()?.kind
+}

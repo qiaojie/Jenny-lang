@@ -1,0 +1,46 @@
+module case
+import pa.m
+import pa.m.{Node, mk, read}
+type PN = Node
+
+type NP = arena(mut) PN
+
+fn h2a_alias_default() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: NP = mk(mut a, 3)
+  p.get_mut()?.extra = 4
+  val s: i64 = read(p)?
+  return s
+}
+// 跨包函数里的借用绑定 r 存活期间不残留 KR：返回后立刻写成功
+fn h2b_cross_kr_release() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: NP = mk(mut a, 2)
+  val s: i64 = read(p)?
+  p.set(PN { kind: 9, extra: 9 })?
+  return s * 1000 + p.get()?.kind
+}
+@safe("H2c 别名类型 @safe 方法穿透 + mut self")
+fn h2c_alias_safe_method() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: NP = mk(mut a, 1)
+  p.bump()
+  p.bump()
+  return p.score()
+}
+@safe("H2d 别名类型失效直访")
+fn h2d_alias_stale() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: NP = mk(mut a, 1)
+  a = BumpArena.new(8)
+  return p.score()
+}
+// 默认轨跨包冲突：get_mut 存活时跨包 read() 内 get()? 得 Borrowed
+fn h2e_cross_conflict() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: NP = mk(mut a, 5)
+  val g: PN = p.get_mut()?
+  val e: i64 = read(p) catch x { if x is ArenaError.Borrowed { -7 } else { -1 } }
+  g.extra = 1
+  return e
+}

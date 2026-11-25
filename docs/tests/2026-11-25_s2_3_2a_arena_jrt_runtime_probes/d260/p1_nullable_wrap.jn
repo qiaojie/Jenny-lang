@@ -1,0 +1,7 @@
+struct A { x: i64 }
+struct B { y: i64 }
+fn k<T: A | B>() -> T? { return null }
+fn good() -> i64 {
+  val r: A? = k<A>()
+  return if r == null { 1 } else { 0 }
+}

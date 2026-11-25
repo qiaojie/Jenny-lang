@@ -1,0 +1,3 @@
+struct A { x: i64 }
+struct B { y: i64 }
+fn k<T: A | B>() -> T { return null }

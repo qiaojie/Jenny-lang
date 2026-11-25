@@ -1,0 +1,3 @@
+struct A { x: i64 }
+struct B { y: i64 }
+trait Mk { fn mk<T: A | B>(self) -> T { return null } }

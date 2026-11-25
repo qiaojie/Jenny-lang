@@ -274,3 +274,19 @@
   2. **先红后绿一分支一文件补语料**：新增 `E0345-N321.jn`（`impl<T: A | B> Store for W<T>` 返回 `null`，种子 `20280023` 精确复现，修前 0 诊断、修后报 `E0345` 点名候选 `A`）、`E0345-N322.jn`（混合候选 `T: i64? | B` 返回 `null`，修前 0 诊断、修后报 `E0345` 点名候选 `B`）、`E0345-P84.jn`（全可空候选 `i64? | str?`、`A? | B?` 返回 `null` 零诊断且 `jrt` `good()` 实跑 `pass`）；
   3. **撤回变异 `M13`（导出副本）**：撤回 `literals.ts` `D260` 改动后 `spec_corpus` 立即变红（`E0345-N321`、`E0345-N322` 漏报）；
   4. **全量复验实测**：`fuzz.ts --n 3000 --seed 20280023` 实测 `健全性缺陷 0（内存）/ 0（类型）`、`R5b 0`；`regress.ts` 40/40 通过（`spec_corpus` 2045 条 `run 2016/2016`）；`regress.ts --catalog` 309/309 一致；`preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop` 退出码 0（`impact_scan` 4605 个可比文件零漂移）；同步更新 `docs/design/specs/tests/regression_catalog.md` 与任务日志。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** `claude-acceptance`，2026-11-25
+- **验收对象：** `1cfce95a`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md)，留出探针 [`2026-11-25_s2_3_2a_arena_jrt_runtime_probes/`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `20280024` fuzz 0/0；验收线补跑 `jrt_tests` 91、`exec_tests` 89、`builtins` 31 均通过；五维 + 对抗留出探针 76 格全部符合规范；健全性缺陷 0。
+- **修法性质：** 中立层分类器下沉、`arena_rt.ts` 运行期本体、`ArenaEmitter` 单一出口、`D260` 均为根本；`T14` 为已登记临时措施。Q1、Q2 决策均已落实。
+- **退回原因（漏测，不是实现错误）：** 撤回变异 V6（`@safe` 复制位 `*p` 改发只读借用）与 V7（调用级 Arena 守卫拖到语句末释放）在 `jrt_tests` / `exec_tests` / `spec_corpus` 上全部仍绿，只有验收线留出探针 `h09`、`h10` 变红；另 `proposal/README.md` P-35 一行状态栏被整格改写，丢了 `S2.3-1d` 的已验收轨迹。
+- **必改：**
+  1. 补锁复制位界线：`@safe` 下 `val v: T = *p` / `return *p` 之后对同一对象写成功并断言返回值（参照 `h09a`～`h09d`）；临时副本撤 `gen.ts` `UnaryExpr("*")` 的 `"read_copy"` 确认变红，记入撤回变异表。
+  2. 补锁调用级守卫调用返回即释放：同一语句先只读调用后可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`，参照 `h10a`、`h10b`）；临时副本置空 `jrt.ts` `dropTempCell` 确认变红；顺带改正 `exec_tests.ts` P3 那条与用例不符的注释。
+  3. 恢复 `docs/design/specs/proposal/README.md` P-35 状态栏原文（含 `→ **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**`），本单状态只在末尾追加。
+- 台账与提案状态本轮不追加“已验收”。
