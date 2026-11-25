@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：f40695e5
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 16m43s（Agent 16m43s + 测试 0s）；消耗：agy 529.4k · claude 956.4k ($1.31)
+- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：b2c6dacd
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 54m30s（Agent 54m30s + 测试 0s）；消耗：agy 1.20M · claude 956.4k ($1.31)
 
 ## 状态迁移
 
@@ -17,10 +17,18 @@
 | 2026-11-25 22:17:49 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 fe71dc7d 并推送 |
 | 2026-11-25 22:20:52 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2b-arena-elide-diff_Q1.md |
 | 2026-11-25 22:31:13 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；继续 |
+| 2026-11-25 23:09:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c07aaa4c |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 按决策 Q1 B1-A 微调了 arena_rt.ts 中此前零覆盖的 elideBorrow: true 预留分支以保留入口冲突检查与写检查点（默认 elideBorrow: false 语义零改动），并用 6 原语单测锁死。
+- 按第 0 步补充 #1～#4 补齐了用户 fn drop 钩子阻断（含同块 LIFO 声明与子表达式临时值析构）、双点站点键碰撞防线、局部借用绑定逃逸白名单，E41 全程在默认 borrowCap 下运行。
+- 因改动 compiler/tools/regress.ts 新增 E41，按实施 SOP §5 在导出副本跑完了全量 regress --full --with-cli（41/41 + E16x 2088x6 差异 0）。
+- 范围外既有台账（D261、G-35～G-37/T14）及两项检查器偏严观察未触碰，无需更新 R15 台账。
 
 ## 流程摩擦
 

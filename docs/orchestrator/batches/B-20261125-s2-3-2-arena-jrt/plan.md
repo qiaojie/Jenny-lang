@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -244,6 +244,12 @@
 - **做了什么**：用户拍板选择 A（resume）：继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2b-arena-elide-diff_Q1.md](decisions/T-20261125-s2-3-2b-arena-elide-diff_Q1.md)
+
+#### 步骤 4：编码与自检（2026-11-25 23:09:03 +09:00）
+
+- **做了什么**：本单已经实现了 Arena 后端的两类冗余检查消除判定器、默认关闭的四层开关，以及覆盖五类对抗写法、析构钩子与全部既有正例的开/关差分对抗测试并纳入回归门禁。按您拍板的方案微调了消除分支，保证入口冲突检查与写检查点始终兜底，同时默认关消除路径零改动。实测全量回归 41 项全绿、新种子三千次模糊测试零缺陷、三组故障变异和两刀撤回变异全部必红，已就绪待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 37m48s · 测试耗时 0s · Token 667.2k（in 492.4k / out 174.8k / think 45.9k / cache 17.29M） · 2 轮
+- **相关产出**：提交 `c07aaa4c` · [docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -284,11 +290,15 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m43s（Agent 16m43s + 测试 0s）
-- **累计 Token 与费用**：agy 529.4k · claude 956.4k ($1.31)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 54m30s（Agent 54m30s + 测试 0s）
+- **累计 Token 与费用**：agy 1.20M · claude 956.4k ($1.31)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 按决策 Q1 B1-A 微调了 arena_rt.ts 中此前零覆盖的 elideBorrow: true 预留分支以保留入口冲突检查与写检查点（默认 elideBorrow: false 语义零改动），并用 6 原语单测锁死。
+  - 按第 0 步补充 #1～#4 补齐了用户 fn drop 钩子阻断（含同块 LIFO 声明与子表达式临时值析构）、双点站点键碰撞防线、局部借用绑定逃逸白名单，E41 全程在默认 borrowCap 下运行。
+  - 因改动 compiler/tools/regress.ts 新增 E41，按实施 SOP §5 在导出副本跑完了全量 regress --full --with-cli（41/41 + E16x 2088x6 差异 0）。
+  - 范围外既有台账（D261、G-35～G-37/T14）及两项检查器偏严观察未触碰，无需更新 R15 台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“要做什么 #4”要求把“默认不消除”列为待裁定，但交接单起草早于第 1 单决策单 Q1，A6 已在 2026-11-25 拍板却没回填到本单“用户已定”。实施方只好把已决事项当作 B2 再列一次，验收线按“待裁定非空即 NEED_HUMAN”的规则一并上报，处理办法是在 human_gate 里建议直接确认沿用。
 <!-- ORCH:END:human_summary -->
