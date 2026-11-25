@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261122-s2-wave1
-- 工作分支：orch/T-20261125-d247-d248-trait-flow-origin；最新提交：2d8d3a65
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h48m（Agent 1h38m + 测试 10m47s）；消耗：agy 1.47M · claude 10.63M ($6.77)
+- 工作分支：orch/T-20261125-d247-d248-trait-flow-origin；最新提交：96d3062e
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h16m（Agent 2h5m + 测试 10m47s）；消耗：agy 1.99M · claude 10.63M ($6.77)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-11-25 14:19:25 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 93261e3d |
 | 2026-11-25 14:24:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-d247-d248-trait-flow-origin |
 | 2026-11-25 14:44:20 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-25 15:11:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 dc82abf1 |
 
 ## 主控实测
 
@@ -39,3 +40,6 @@
 - D256（Major 健全性缺陷，范围外，已登记台账，待另立切片排期）：未实例化关联类型投影 T.Item 在 borrow_cfg 分类时落入 trivial，String/Vec 等移动语义实参在方法体内多次消费时静态通过但运行期触发 [READ_MOVED]。
 - 【流程摩擦·claude-acceptance·独立复核】验收 SOP §3 和交接单的五维探针要求测“成员导入与重命名（`{Item as Alias}`）”，但现行文法不支持 import 重命名，也不支持用户 trait 写用户超 trait（都报 E0105）；验收线改用具名成员导入加类型别名、带方法级类型形参的默认体代替，并在报告里说明。
 - 【流程摩擦·claude-acceptance·独立复核】主控事实块里 regress --full 是 40/40，实施方日志写的是 --full --with-cli 41/41，两边口径不同；验收线按“E16x 只在 --with-cli 下跑”判断不矛盾，没有重跑。
+- D254（Minor，范围外，已登记台账）：多层关联类型投影值调用关联约束方法误报 E0348，留待后续切片处理。
+- D255（Minor，范围外，已登记台账）：predicates.ts 8 个 K-2 谓词对抽象投影截末段撞同名 struct Item 误报 E0203 及 showType 末段展示，留待后续切片处理。
+- D256（Major 健全性缺陷，范围外，已登记台账，待另立切片排期）：未实例化关联类型投影 T.Item 在 borrow_cfg 分类时落入 trivial，String/Vec 实参重复 own 移交静态通过但运行期触发 [READ_MOVED]。
