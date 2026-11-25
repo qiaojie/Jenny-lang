@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：6a29a473
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 57m15s（Agent 54m30s + 测试 2m45s）；消耗：agy 1.20M · claude 956.4k ($1.31)
+- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：09eda007
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h11m（Agent 1h5m + 测试 5m48s）；消耗：agy 1.20M · claude 9.96M ($5.94)
 
 ## 状态迁移
 
@@ -19,10 +19,15 @@
 | 2026-11-25 22:31:13 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；继续 |
 | 2026-11-25 23:09:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c07aaa4c |
 | 2026-11-25 23:11:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
+| 2026-11-25 23:25:49 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full：41/41
+- patch_census：| 合计 | 51 | 21 | 6 | 301（-1） | 106 | 38 | 9 |
+- impact_scan：可比 4777 个，预测外 0 处
+- fuzz：种子 437641000，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -34,3 +39,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“要做什么 #4”要求把“默认不消除”列为待裁定，但交接单起草早于第 1 单决策单 Q1，A6 已在 2026-11-25 拍板却没回填到本单“用户已定”。实施方只好把已决事项当作 B2 再列一次，验收线按“待裁定非空即 NEED_HUMAN”的规则一并上报，处理办法是在 human_gate 里建议直接确认沿用。
+- 【流程摩擦·claude-acceptance·独立复核】Neither the handoff nor the implementation SOP requires differential or execution adversarial cases to pass `jenny check` first, and `load()` does not run the checker, so 41 of 42 inline cases with E0311 and similar errors got into the gate unnoticed. I had to extract the sources and check them one by one to find this. Suggest the SOP or handoff template require these cases to pass check, with an explicit exception list.
