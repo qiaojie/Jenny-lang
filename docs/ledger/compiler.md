@@ -56,8 +56,8 @@
 | [**D239**](#d239) | `E0515-N44` 多场景混写 & 两处手写内建泛型名单未复用常量 | P-33 验收 | 语料 / bounds / ownership | ⚪ 结构债 | 开放 | 待排期 |
 | [**D240**](#d240) | `matchBrokenImport` 另写一份导入路径候选规则，存在漂移风险 | D72/D226 验收 | module/package.ts | ⚪ 结构债 | 开放 | 待排期 |
 | [**D241**](#d241) | 语句位 `@spin if` / `@spin expr` 让 `jenny check` 抛内部异常 | S2.3-0 验收 | 门禁 / decl_check | 🟡 Minor | 开放 | 随 D166 |
-| [**D242**](#d242) | 结构/变体模式类型头与被测值静态类型不相容漏报 | S2.3-1a 验收 | decl_check/patterns.ts | 🔴 Major | 已排单 | wave1b #3 |
-| [**D245**](#d245) | `@tls static` 两处误拒 & `static shared(mutex)` 漏查 `Send` | S2.3-1b 第 0 步 | decl_check/decl_rules.ts | 🔴 Major | 已排单 | wave1b #3 |
+| [**D242**](#d242) | 结构/变体模式类型头与被测值静态类型不相容漏报 | S2.3-1a 验收 | decl_check/patterns.ts | 🔴 Major | 待验收 | wave1b #3 |
+| [**D245**](#d245) | `@tls static` 两处误拒 & `static shared(mutex)` 漏查 `Send` | S2.3-1b 第 0 步 | decl_check/decl_rules.ts | 🔴 Major | 待验收 | wave1b #3 |
 | [**D249**](#d249) | 泛型 trait 形参与调用方形参同名时返回值定型误报 `E0345` | D236 验收 | decl_check 方法代入 | 🟡 Minor | 开放 | 待排期 |
 | [**D250**](#d250) | 含 `typeid<T>()` 泛型函数显式传视图类型实参漏报 `E0340` | S2.3-1b 验收 | decl_check/check.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
@@ -658,6 +658,7 @@
 - **状态轨迹**：
   - 开放（健全性红线计入，修复归属待用户裁定）
   - → 2026-11-25（`claude-acceptance`）：`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/d242.jn)），排入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；模式类型头相容校验收敛至 `checkPatternShape` 唯一定义处，按用户 Q1 拍板落地 Q1–Q4 口径，补齐 27 条正反例含五维探针）
 
 ### D245
 
@@ -672,6 +673,7 @@
 - **状态轨迹**：
   - 开放（健全性缺口，已触发 `SPEC_RULING` 待裁定）
   - → 2026-11-25（`claude-acceptance`）：① 随 P-35 废除品牌系统前提不复存在（`S2.3-1b` `1d0d8506` 已验收）；② B2（`@tls static` 误报 `E0713`）、B3（`@tls static` 只读方法误报 `E0348`）与 ③ B4（`static shared(mutex)` 漏查 `Send`，应报 `E0704`）规范已有明文（next/00 `static` 条、next/02 §5.2 / §7.2、next/04 §6.1），不再待裁定；`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/README.md)），用户 2026-11-25 定并入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：②③ 已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；`E0713` 仅约束 `ThreadLocal<T>`、`typeHostNameOf` 统一排除 `statics` 并按 Q5 补齐静态赋值 `E0106` 与 `own`/`drop` `E0211`、全局 `shared` 静态接入 `sendType` 报 `E0704`；补齐 24 条正反例含五维探针；`jrt` 缺 `StaticDecl` 登记 `D269`、`@tls` 漏查 `TreeOnly` 登记 `D270`）
 
 ### D249
 
