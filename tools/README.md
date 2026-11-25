@@ -56,7 +56,7 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | 4 | **临时措施标记登记** | 扫描非 `.md` 文件新增行中的 `TEMP(...)` 标记：必须是 `T<数字>` 且已登记于 `docs/ledger/*.md` 的“临时措施”表，禁止挂 `D<数字>` |
 | 5 | **提交标记格式** | 核查 `merge-base..HEAD` 的非合并提交：主题首行以 `[<已登记 Agent>]` 开头（名单动态读自 [`docs/rules/agent_collaboration.md`](../docs/rules/agent_collaboration.md) §1，拒绝已退役旧名），尾标含一致的 `Agent:` 与本次 `Task:`（`Merge ` 与 `human` 提交跳过） |
 | 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供预测清单时，在 `git archive` 导出副本上运行 [`compiler/tools/impact_scan.ts`](../compiler/tools/impact_scan.ts)，比对 `expected_new_reject` / `expected_new_accept` / `expected_other_change` |
-| 7 | **台账状态列只追加** | 改动触及 `docs/ledger/*.md`（不含 `README.md`）时，确认既有条目未被删除且状态列完整保留基准原文为前缀 |
+| 7 | **台账状态轨迹只追加** | 改动触及 `docs/ledger/*.md`（不含 `README.md`）时，确认既有条目未被删除且状态轨迹完整保留基准原文为前缀（卡片模式守卫 `- **状态轨迹**：` 并校验总览与详情编号一致；表格模式守卫末列），跨文件整行/整卡归档放行 |
 | 8 | **`patch_census` 自动实跑** | 改动触及 `compiler/` 时，在导出副本上运行 [`docs/tests/patch_census.py`](../docs/tests/patch_census.py)（参数序：当前树在前、基准树在后），校验 7 列合计行非全 0 |
 
 此外，若仓库内存在 `docs/orchestrator/batches/*/plan.md`，`preflight` 会在末尾附带调用 `tickets.ts` 检查 `plan.md` 与权威来源的一致性，偏差仅打印 `[WARN]`，不影响退出码。

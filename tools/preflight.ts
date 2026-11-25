@@ -408,36 +408,200 @@ export interface LedgerRow {
   readonly id: string;
   readonly line: number;
   readonly status: string;
+  readonly kind?: "table" | "card";
 }
 
-/** 解析台账里 | **D数字** | / | **T数字** | / 其他模块前缀 | **<1~3大写字母><数字>** | 行；状态列取最后一列 */
-export function parseLedgerRows(text: string): Map<string, LedgerRow> {
+interface ParsedLedgerDoc {
+  readonly rows: Map<string, LedgerRow>;
+  readonly summaryIds: Map<string, number>;
+  readonly cardIds: Map<string, number>;
+  readonly duplicateSummaryIds: { id: string; line: number }[];
+  readonly duplicateCardIds: { id: string; line: number }[];
+  readonly emptyTraceCards: { id: string; line: number }[];
+  readonly hasSummarySection: boolean;
+  readonly hasDetailSection: boolean;
+}
+
+const TABLE_ID_RE = /^\|\s*(?:\[\*\*([A-Z]{1,3}\d+)\*\*\]\([^)]*\)|\*\*([A-Z]{1,3}\d+)\*\*)\s*\|/;
+const CARD_HEAD_RE = /^###\s+([A-Z]{1,3}\d+)(?:$|\s|[:：])/;
+const TRACE_HEAD_RE = /^-\s+\*\*状态轨迹\*\*\s*[：:]\s*(.*)$/;
+const FENCE_RE = /^[ \t]*(`{3,}|~{3,})/;
+
+/**
+ * 解析台账文档，同时支持两种形态：
+ * 1. 卡片模式（`## 总览` 精简表 + `## 条目详情` 下的 `### <ID>` 卡片）：
+ *    以卡片内 `- **状态轨迹**：` 下的列表项为只追加真值源，总览表的短状态 / 排期允许更新；
+ * 2. 纯表格模式（`compiler_archive.md`、`spec_gap_ledger.md`、`## 临时措施` 等）：
+ *    以 `| **<ID>** | ... | <状态> |` 表格行最后一列为只追加真值源。
+ */
+function parseLedgerDocument(text: string): ParsedLedgerDoc {
+  const tableRows = new Map<string, LedgerRow>();
+  const summaryTableRows = new Map<string, LedgerRow>();
+  const cardRows = new Map<string, LedgerRow>();
+  const summaryIds = new Map<string, number>();
+  const cardIds = new Map<string, number>();
+  const duplicateSummaryIds: { id: string; line: number }[] = [];
+  const duplicateCardIds: { id: string; line: number }[] = [];
+  const emptyTraceCards: { id: string; line: number }[] = [];
+  let hasSummarySection = false;
+  let hasDetailSection = false;
+  let section = "";
+  let fenceChar = "";
+  let fenceLen = 0;
+
+  interface ActiveCard {
+    id: string;
+    line: number;
+    inTrace: boolean;
+    traceParts: string[];
+  }
+  let curCard: ActiveCard | null = null;
+  const flushCard = (): void => {
+    if (curCard === null) return;
+    const status = curCard.traceParts.join(" ").trim();
+    if (status === "") emptyTraceCards.push({ id: curCard.id, line: curCard.line });
+    if (!cardRows.has(curCard.id)) {
+      cardRows.set(curCard.id, { id: curCard.id, line: curCard.line, status, kind: "card" });
+    }
+    curCard = null;
+  };
+
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    const ln = i + 1;
+    const fm = FENCE_RE.exec(line);
+    if (fm !== null) {
+      const marker = fm[1]!;
+      if (fenceChar === "") { fenceChar = marker[0]!; fenceLen = marker.length; continue; }
+      if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = ""; fenceLen = 0; continue;
+      }
+    }
+    if (fenceChar !== "") continue;
+
+    const h2 = /^##\s+(.+)$/.exec(line);
+    if (h2 !== null) {
+      flushCard();
+      section = h2[1]!.trim();
+      if (section.startsWith("总览")) hasSummarySection = true;
+      if (section.startsWith("条目详情")) hasDetailSection = true;
+      continue;
+    }
+
+    const h3 = CARD_HEAD_RE.exec(line);
+    if (h3 !== null) {
+      flushCard();
+      const id = h3[1]!;
+      if (cardIds.has(id)) duplicateCardIds.push({ id, line: ln });
+      else cardIds.set(id, ln);
+      curCard = { id, line: ln, inTrace: false, traceParts: [] };
+      continue;
+    }
+
+    if (curCard !== null) {
+      const tm = TRACE_HEAD_RE.exec(line);
+      if (tm !== null) {
+        curCard.inTrace = true;
+        const inline = tm[1]!.trim();
+        if (inline !== "") curCard.traceParts.push(inline);
+        continue;
+      }
+      if (curCard.inTrace) {
+        const bm = /^[ \t]+-\s+(.*)$/.exec(line);
+        if (bm !== null) {
+          const item = bm[1]!.trim();
+          if (item !== "") curCard.traceParts.push(item);
+          continue;
+        }
+        if (/^[ \t]+\S/.test(line)) {
+          if (curCard.traceParts.length > 0) curCard.traceParts[curCard.traceParts.length - 1] += " " + line.trim();
+          else curCard.traceParts.push(line.trim());
+          continue;
+        }
+        if (line.trim() === "") continue;
+        curCard.inTrace = false;
+      }
+      continue;
+    }
+
+    const rm = TABLE_ID_RE.exec(line);
+    if (rm !== null) {
+      const id = (rm[1] ?? rm[2])!;
+      const cells = splitRow(line);
+      if (cells.length < 2) continue;
+      const row: LedgerRow = { id, line: ln, status: cells[cells.length - 1]!, kind: "table" };
+      if (section.startsWith("总览")) {
+        if (summaryIds.has(id)) duplicateSummaryIds.push({ id, line: ln });
+        else summaryIds.set(id, ln);
+        summaryTableRows.set(id, row);
+      } else {
+        tableRows.set(id, row);
+      }
+    }
+  }
+  flushCard();
+
   const rows = new Map<string, LedgerRow>();
-  text.split("\n").forEach((line, i) => {
-    const m = /^\|\s*\*\*([A-Z]{1,3}\d+)\*\*\s*\|/.exec(line);
-    if (m === null) return;
-    const cells = splitRow(line);
-    if (cells.length < 2) return;
-    rows.set(m[1]!, { id: m[1]!, line: i + 1, status: cells[cells.length - 1]! });
-  });
-  return rows;
+  for (const [id, r] of tableRows) rows.set(id, r);
+  if (!hasDetailSection) {
+    for (const [id, r] of summaryTableRows) rows.set(id, r);
+  }
+  for (const [id, r] of cardRows) rows.set(id, r);
+
+  return { rows, summaryIds, cardIds, duplicateSummaryIds, duplicateCardIds, emptyTraceCards, hasSummarySection, hasDetailSection };
 }
 
-/** 去掉粗体符号、压缩空白，供状态列“原文是否保留为前缀”的比较 */
+/** 校验卡片式台账自身结构一致性：总览与条目详情 ID 一一对应、无重号、卡片含非空状态轨迹 */
+export function checkLedgerStructure(text: string, fileLabel?: string): string[] {
+  const doc = parseLedgerDocument(text);
+  const pfx = fileLabel === undefined ? "" : `[${fileLabel}] `;
+  const errs: string[] = [];
+  for (const d of doc.duplicateCardIds) errs.push(`${pfx}${d.id}（第 ${d.line} 行）：同一台账出现多张 ### ${d.id} 详情卡片`);
+  for (const e of doc.emptyTraceCards) errs.push(`${pfx}${e.id}（第 ${e.line} 行）：详情卡片缺少非空的“- **状态轨迹**：”`);
+  if (doc.hasSummarySection && doc.hasDetailSection) {
+    for (const d of doc.duplicateSummaryIds) errs.push(`${pfx}${d.id}（第 ${d.line} 行）：总览表出现重复编号`);
+    for (const [id, ln] of doc.summaryIds) {
+      if (!doc.cardIds.has(id)) errs.push(`${pfx}${id}（第 ${ln} 行）：总览表列有 ${id}，但“条目详情”缺少对应的 ### ${id} 卡片`);
+    }
+    for (const [id, ln] of doc.cardIds) {
+      if (!doc.summaryIds.has(id)) errs.push(`${pfx}${id}（第 ${ln} 行）：“条目详情”有 ### ${id} 卡片，但“总览”表缺少对应行`);
+    }
+  }
+  return errs;
+}
+
+/** 解析台账条目（兼容卡片模式与传统表格模式） */
+export function parseLedgerRows(text: string): Map<string, LedgerRow> {
+  return parseLedgerDocument(text).rows;
+}
+
+/** 去掉粗体符号、统一箭头两侧空白并压缩空白，供状态列 / 状态轨迹“原文是否保留为前缀”的比较 */
 export function normStatus(s: string): string {
-  return s.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  return s.replace(/\*\*/g, "").replace(/\s*→\s*/g, " → ").replace(/\s+/g, " ").trim();
 }
 
-/** 台账“临时措施”一节登记的 T 编号 */
+/** 台账“临时措施”一节登记的 T 编号（支持表格行 `| **Txx** |`、`|[**Txx**](#...)|` 与卡片 `### Txx`） */
 export function registeredTemps(text: string): Set<string> {
   const s = text.search(/^## 临时措施/m);
   const out = new Set<string>();
   if (s < 0) return out;
   const rest = text.slice(s + 3);
   const next = rest.search(/^## /m);
+  let fenceChar = "";
+  let fenceLen = 0;
   for (const line of (next < 0 ? rest : rest.slice(0, next)).split("\n")) {
-    const m = /^\|\s*\*\*(T\d+)\*\*\s*\|/.exec(line);
-    if (m !== null) out.add(m[1]!);
+    const fm = FENCE_RE.exec(line);
+    if (fm !== null) {
+      const marker = fm[1]!;
+      if (fenceChar === "") { fenceChar = marker[0]!; fenceLen = marker.length; continue; }
+      if (marker[0] === fenceChar && marker.length >= fenceLen && line.trim() === marker) {
+        fenceChar = ""; fenceLen = 0; continue;
+      }
+    }
+    if (fenceChar !== "") continue;
+    const m = /^\|\s*(?:\[\*\*(T\d+)\*\*\]\([^)]*\)|\*\*(T\d+)\*\*)\s*\|/.exec(line) ?? /^###\s+(T\d+)(?:$|\s|[:：])/.exec(line);
+    if (m !== null) out.add((m[1] ?? m[2])!);
   }
   return out;
 }
@@ -460,11 +624,11 @@ export function checkTempMarkers(added: readonly AddedLine[], registered: Readon
   return errs;
 }
 
-/** 第 7 项核心：台账状态列只许追加。返回违规描述（含 HEAD 里的行号） */
+/** 第 7 项核心：台账状态列 / 卡片状态轨迹只许追加。返回违规描述（含 HEAD 里的行号） */
 export function checkLedgerAppendOnly(baseText: string, headText: string): string[] {
   const base = parseLedgerRows(baseText);
   const head = parseLedgerRows(headText);
-  const errs: string[] = [];
+  const errs: string[] = [...checkLedgerStructure(headText)];
   for (const [id, b] of base) {
     const h = head.get(id);
     if (h === undefined) {
@@ -475,7 +639,7 @@ export function checkLedgerAppendOnly(baseText: string, headText: string): strin
     const nh = normStatus(h.status);
     if (!nh.startsWith(nb)) {
       errs.push(
-        `${id}（台账第 ${h.line} 行）：状态列没有完整保留原文，只许在末尾追加\n` +
+        `${id}（台账第 ${h.line} 行）：状态没有完整保留原文，只许在末尾追加\n` +
           `      基准：${nb.slice(0, 160)}${nb.length > 160 ? "…" : ""}\n` +
           `      HEAD：${nh.slice(0, 160)}${nh.length > 160 ? "…" : ""}`,
       );
@@ -486,21 +650,23 @@ export function checkLedgerAppendOnly(baseText: string, headText: string): strin
 
 export interface LedgerSetCheck {
   readonly errors: string[];
-  /** 整行移到另一份台账的条目（如已关闭条目归档到 compiler_archive.md） */
+  /** 整行 / 整卡移到另一份台账的条目（如已关闭条目归档到 compiler_archive.md） */
   readonly moved: { id: string; from: string; to: string }[];
   /** 基准里的既有条目数（全部台账合计） */
   readonly rows: number;
 }
 
 /**
- * 第 7 项核心（2026-11-26 台账拆分起）：把 docs/ledger/ 下全部模块台账当作一个集合核对。
- * 基准里的每个条目，在 HEAD 里先找同一文件、再找其他台账文件；找到即要求状态列只追加。
- * 因此“已关闭条目整行移到归档台账”放行，删除、改写、复制成多份都拦截。
+ * 第 7 项核心（2026-11-26 台账拆分与卡片化）：把 docs/ledger/ 下全部模块台账当作一个集合核对。
+ * 基准里的每个条目，在 HEAD 里先找同一文件、再找其他台账文件；找到即要求状态列 / 卡片状态轨迹只追加。
+ * 因此“已关闭条目整行或整卡移到归档台账”放行，删除、改写、复制成多份、总览与详情失配都拦截。
  * base / head：台账相对路径 → 全文（文件不存在就不放进去）。
  */
 export function checkLedgerSetAppendOnly(base: ReadonlyMap<string, string>, head: ReadonlyMap<string, string>): LedgerSetCheck {
+  const errors: string[] = [];
   const headRows = new Map<string, { file: string; row: LedgerRow }[]>();
   for (const [file, text] of head) {
+    errors.push(...checkLedgerStructure(text, file));
     for (const row of parseLedgerRows(text).values()) {
       const list = headRows.get(row.id) ?? [];
       list.push({ file, row });
@@ -515,16 +681,15 @@ export function checkLedgerSetAppendOnly(base: ReadonlyMap<string, string>, head
       baseFilesOf.set(row.id, [...(baseFilesOf.get(row.id) ?? []), file]);
     }
   }
-  const errors: string[] = [];
   const moved: { id: string; from: string; to: string }[] = [];
   for (const { file, row: b } of baseRows) {
     const hits = headRows.get(b.id) ?? [];
     if (hits.length === 0) {
-      errors.push(`[${file}] ${b.id}：基准里有这一行，HEAD 里没有了（台账条目不删除；归档请把整行移到 docs/ledger/ 下的另一份台账）`);
+      errors.push(`[${file}] ${b.id}：基准里有这一行，HEAD 里没有了（台账条目不删除；归档请把整行或整卡移到 docs/ledger/ 下的另一份台账）`);
       continue;
     }
     if (hits.length > 1 && (baseFilesOf.get(b.id)?.length ?? 0) < hits.length) {
-      errors.push(`[${hits.map((h) => h.file).join("、")}] ${b.id}：同一编号出现在多份台账里（移动要整行剪切，不留原行）`);
+      errors.push(`[${hits.map((h) => h.file).join("、")}] ${b.id}：同一编号出现在多份台账里（移动要整行/整卡剪切，不留原条）`);
       continue;
     }
     const h = hits.find((x) => x.file === file) ?? hits[0]!;
@@ -533,7 +698,7 @@ export function checkLedgerSetAppendOnly(base: ReadonlyMap<string, string>, head
     const nh = normStatus(h.row.status);
     if (!nh.startsWith(nb)) {
       errors.push(
-        `[${h.file}] ${b.id}（台账第 ${h.row.line} 行）：状态列没有完整保留原文，只许在末尾追加\n` +
+        `[${h.file}] ${b.id}（台账第 ${h.row.line} 行）：状态没有完整保留原文，只许在末尾追加\n` +
           `      基准：${nb.slice(0, 160)}${nb.length > 160 ? "…" : ""}\n` +
           `      HEAD：${nh.slice(0, 160)}${nh.length > 160 ? "…" : ""}`,
       );

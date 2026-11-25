@@ -677,6 +677,42 @@ function case8(): void {
   expect("改写台账既有状态：拦截（1 越界）且 worktree 里的台账保持原样",
     rLedgerBad.violations.length === 1 && rLedgerBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
     JSON.stringify(rLedgerBad));
+
+  // 8a-card. 卡片式台账：改总览短状态 + 卡片状态轨迹追加 + 新增条目 → 回写；改写轨迹或漏写卡片 → 拦截
+  const cardLedgerBase = [
+    "# 编译器台账",
+    "",
+    "## 总览",
+    "",
+    "| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |",
+    "| :-- | :-- | :-- | :-- | :-: | :-: | :-- |",
+    "| [**D1**](#d1) | 甲 | 验收 | sema | 🟡 Minor | 待验收 | wave1 |",
+    "",
+    "## 条目详情",
+    "",
+    "### D1",
+    "> **甲**",
+    "",
+    "- **状态轨迹**：",
+    "  - 开放",
+    "  - → **已修，待独立验收**",
+    "",
+  ].join("\n");
+  put(wt, "docs/ledger/compiler.md", cardLedgerBase);
+  const cardLedgerOk = cardLedgerBase
+    .replace("| 待验收 | wave1 |", "| 已验收 | wave1 |\n| [**D2**](#d2) | 乙 | 验收 | jrt | 🟡 Minor | 开放 | 待排期 |")
+    .replace("  - → **已修，待独立验收**", "  - → **已修，待独立验收**\n  - → **已验收（根本，报告 x）**")
+    + "\n### D2\n> **乙**\n\n- **状态轨迹**：\n  - 开放（Minor）\n";
+  put(exp, "docs/ledger/compiler.md", cardLedgerOk);
+  const rCardOk = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("卡片式台账更新总览短状态 + 追加轨迹 + 新增条目：回写成功、0 越界",
+    rCardOk.violations.length === 0 && rCardOk.copied.includes("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
+    JSON.stringify(rCardOk));
+  put(exp, "docs/ledger/compiler.md", cardLedgerBase.replace("  - 开放\n  - → **已修，待独立验收**", "  - 已关闭"));
+  const rCardBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
+  expect("卡片式台账改写既有轨迹：拦截（1 越界）且 worktree 保持原样",
+    rCardBad.violations.length === 1 && rCardBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
+    JSON.stringify(rCardBad));
   rmSync(join(exp, "docs/ledger/compiler.md"));
 
   // 8b. 提案文档：只改状态行 → 回写；改到正文 → 拦截

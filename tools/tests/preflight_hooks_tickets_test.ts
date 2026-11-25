@@ -193,11 +193,27 @@ function rewriteStatus(id: string, f: (status: string) => string): void {
   put(file, lines.join("\n"));
 }
 
-/** 编译器台账（现行）里最后一条 D 条目的编号：拆分前后都在 compiler.md 里 */
+/** 编译器台账（现行）里最后一条 D 条目的编号：兼容表格与卡片两种模式 */
 function lastActiveRowId(): string {
-  const ids = [...get(LEDGER).matchAll(/^\| \*\*(D\d+)\*\* \|/gm)].map((m) => m[1]!);
+  const txt = get(LEDGER);
+  const cardIds = [...txt.matchAll(/^###\s+(D\d+)(?:$|\s|[:：])/gm)].map((m) => m[1]!);
+  if (cardIds.length > 0) return cardIds[cardIds.length - 1]!;
+  const ids = [...txt.matchAll(/^\| \*\*(D\d+)\*\* \|/gm)].map((m) => m[1]!);
   if (ids.length === 0) throw new Error("compiler.md 里没有 D 条目");
   return ids[ids.length - 1]!;
+}
+
+/** 在卡片式台账中定位 ### <id> 卡片的起止行 [start, end) 以及总览表行号 */
+function ledgerCardSpan(text: string, id: string): { cardStart: number; cardEnd: number; summaryIdx: number; lines: string[] } {
+  const lines = text.split("\n");
+  const summaryIdx = lines.findIndex((l) => new RegExp(`^\\|\\s*(?:\\[\\*\\*${id}\\*\\*\\]\\([^)]*\\)|\\*\\*${id}\\*\\*)\\s*\\|`).test(l));
+  const cardStart = lines.findIndex((l) => new RegExp(`^###\\s+${id}(?:$|\\s|[:：])`).test(l));
+  if (cardStart < 0) throw new Error(`找不到卡片 ### ${id}`);
+  let cardEnd = lines.length;
+  for (let i = cardStart + 1; i < lines.length; i++) {
+    if (/^##\s|^###\s/.test(lines[i]!)) { cardEnd = i; break; }
+  }
+  return { cardStart, cardEnd, summaryIdx, lines };
 }
 
 // ---------------------------------------------------------------------------
@@ -240,6 +256,71 @@ function unitTests(): void {
   expect("checkLedgerSetAppendOnly：复制成两份（原行未删）→ 违规", dup.errors.length === 1 && dup.errors[0]!.includes("多份台账"), JSON.stringify(dup));
   const same = checkLedgerSetAppendOnly(base, new Map([[A, two + "| **D3** | z | 开放 |\n"], [AR, "# 归档\n"]]));
   expect("checkLedgerSetAppendOnly：原地新增条目 → 无违规、无移动", same.errors.length === 0 && same.moved.length === 0 && same.rows === 2, JSON.stringify(same));
+
+  // 卡片式台账（总览表 + 条目详情卡片；状态轨迹在卡片中只追加，总览表短状态/排期可更新）
+  const cardBaseDoc = [
+    "# 编译器台账",
+    "",
+    "## 总览",
+    "",
+    "| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |",
+    "| :-- | :-- | :-- | :-- | :-: | :-: | :-- |",
+    "| [**D1**](#d1) | 甲问题 | 测试 | sema | 🟡 Minor | 开放 | 待排期 |",
+    "| [**D2**](#d2) | 乙问题 | 测试 | jrt | 🔴 Major | 已排单 | wave1b |",
+    "",
+    "## 条目详情",
+    "",
+    "### D1",
+    "> **甲问题**",
+    "",
+    "- **现象**：详见代码",
+    "  ```jenny",
+    "  ### D999 围栏内的假标题",
+    "  | **D999** | 假行 |",
+    "  ```",
+    "- **状态轨迹**：",
+    "  - 开放（Minor）",
+    "",
+    "### D2",
+    "> **乙问题**",
+    "",
+    "- **状态轨迹**：",
+    "  - 开放（Major）",
+    "  - → 2026-11-25：已排单",
+    "",
+  ].join("\n");
+  const cardBase = new Map([[A, cardBaseDoc], [AR, "# 归档\n"]]);
+  const cardUpdateSummaryAndAppend = cardBaseDoc
+    .replace("| 开放 | 待排期 |", "| 待验收 | wave1b |")
+    .replace("  - 开放（Minor）", "  - 开放（Minor）\n  - 2026-11-26：**已修，待独立验收**");
+  const cOk = checkLedgerSetAppendOnly(cardBase, new Map([[A, cardUpdateSummaryAndAppend], [AR, "# 归档\n"]]));
+  expect("卡片台账：改总览短状态/排期 + 卡片状态轨迹追加（且忽略代码块内假标题）→ 0 违规", cOk.errors.length === 0 && cOk.rows === 2, JSON.stringify(cOk));
+
+  const cardRewriteTrace = cardBaseDoc.replace("  - 开放（Minor）", "  - 已关闭");
+  const cBad = checkLedgerSetAppendOnly(cardBase, new Map([[A, cardRewriteTrace], [AR, "# 归档\n"]]));
+  expect("卡片台账：改写卡片状态轨迹 → 违规点名 D1", cBad.errors.length === 1 && cBad.errors[0]!.includes("D1"), JSON.stringify(cBad));
+
+  const cardMismatch = cardBaseDoc.replace("| [**D2**](#d2) | 乙问题 | 测试 | jrt | 🔴 Major | 已排单 | wave1b |\n", "");
+  const cMis = checkLedgerSetAppendOnly(cardBase, new Map([[A, cardMismatch], [AR, "# 归档\n"]]));
+  expect("卡片台账：总览表缺少卡片对应的 D2 → 违规提示总览与详情不一致", cMis.errors.length >= 1 && cMis.errors.some((e) => e.includes("D2") && e.includes("总览")), JSON.stringify(cMis));
+
+  const cardMissingDetail = cardBaseDoc.replace("### D2\n> **乙问题**\n\n- **状态轨迹**：\n  - 开放（Major）\n  - → 2026-11-25：已排单\n", "");
+  const cMissCard = checkLedgerSetAppendOnly(cardBase, new Map([[A, cardMissingDetail], [AR, "# 归档\n"]]));
+  expect("卡片台账：删除 D2 详情卡片但留总览行 → 违规点名 D2", cMissCard.errors.length >= 1 && cMissCard.errors.some((e) => e.includes("D2")), JSON.stringify(cMissCard));
+
+  // 卡片条目归档到归档台账（移除现行总览行与卡片，整卡移入归档并追加轨迹）
+  const cardHeadAfterArchive = cardBaseDoc
+    .replace("| [**D1**](#d1) | 甲问题 | 测试 | sema | 🟡 Minor | 开放 | 待排期 |\n", "")
+    .replace(/### D1[\s\S]*?(?=### D2)/, "");
+  const archivedCard = "# 归档\n\n## 条目详情（已关闭）\n\n### D1\n> **甲问题**\n\n- **状态轨迹**：\n  - 开放（Minor）\n  - 2026-11-26：**已验收（根本，报告 r）**\n";
+  const cArchOk = checkLedgerSetAppendOnly(cardBase, new Map([[A, cardHeadAfterArchive], [AR, archivedCard]]));
+  expect("卡片台账：整卡归档到归档文件 + 追加状态轨迹 → 0 违规且记 1 条移动", cArchOk.errors.length === 0 && cArchOk.moved.length === 1 && cArchOk.moved[0]!.id === "D1" && cArchOk.moved[0]!.to === AR, JSON.stringify(cArchOk));
+
+  // 旧表行无损迁移为卡片（含 → 多段轨迹）
+  const legacyToCardBase = new Map([[A, "| **D1** | 甲 | 开放 → 2026-11-25：已排单 |\n"]]);
+  const legacyToCardHead = new Map([[A, "# 台账\n\n## 总览\n\n| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |\n| :-- | :-- | :-- | :-- | :-: | :-: | :-- |\n| [**D1**](#d1) | 甲 | 测试 | sema | 🟡 Minor | 已排单 | wave1b |\n\n## 条目详情\n\n### D1\n> **甲**\n\n- **状态轨迹**：\n  - 开放\n  - → 2026-11-25：已排单\n"]]);
+  const cMig = checkLedgerSetAppendOnly(legacyToCardBase, legacyToCardHead);
+  expect("旧表格行迁入卡片模式（轨迹按 → 分项保留原文）→ 0 违规", cMig.errors.length === 0, JSON.stringify(cMig));
 }
 
 function case0(): void {
@@ -478,24 +559,64 @@ function case7(): void {
   const r = pf(t);
   expect("删除既有条目整行 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
 
-  // 跨文件移动（2026-11-26 台账拆分）：已关闭条目从 compiler.md 整行移到 compiler_archive.md，状态列只追加 → 放行；
-  // 移动时改写状态、复制成两份 → 拦截
+  // 跨文件移动（2026-11-26 台账拆分与卡片化）：已关闭条目从 compiler.md 移到 compiler_archive.md，状态轨迹只追加 → 放行；
+  // 移动时改写状态、复制成两份 → 拦截；在现行卡片台账改总览短状态 + 追加轨迹 → 放行
   const mv = lastActiveRowId();
-  const moveTo = (name: string, f: (s: string) => string, keepSource: boolean, want: number, mustSay: string): void => {
-    const tm = goodBranch();
-    const { line, idx: i, lines: ls } = ledgerRow(mv);
-    const [a, b] = lastCellSpan(line);
-    const moved = line.slice(0, a) + " " + f(line.slice(a, b).trim()) + " " + line.slice(b);
-    if (!keepSource) { ls.splice(i, 1); put(LEDGER, ls.join("\n")); }
-    const arch = existsSync(join(repo, LEDGER_ARCHIVE)) ? get(LEDGER_ARCHIVE) : "# 归档\n\n| 编号 | 现象 | 状态 |\n| :-- | :-- | :-- |\n";
-    put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n") + moved + "\n");
-    commitAll(`[claude-code] test: ${mv} ${name}`, "claude-code", tm);
-    const rm = pf(tm);
-    expect(`跨文件移动 ${mv}：${name} → ${want}`, rm.code === want && checkLine(rm.out, 7, want === 0 ? "PASS" : "FAIL") && rm.out.includes(mustSay), rm.out);
-  };
-  moveTo("整行移到归档并在状态列末尾追加", (s) => s + " → **已验收（根本，报告 x）**", false, 0, "移到");
-  moveTo("移到归档时改写状态", () => "已关闭", false, 1, mv);
-  moveTo("复制到归档而不删原行", (s) => s, true, 1, "多份台账");
+  const isCardMode = /^##\s+条目详情/m.test(get(LEDGER));
+  if (isCardMode) {
+    // 卡片式原位更新：总览改短状态 + 卡片追加轨迹 → 0；改写既有轨迹 → 1
+    const tc1 = goodBranch();
+    const sp1 = ledgerCardSpan(get(LEDGER), mv);
+    const ls1Clean = [...sp1.lines];
+    ls1Clean[sp1.summaryIdx] = ls1Clean[sp1.summaryIdx]!.replace(/\|\s*(开放|待裁定|已排单|已拍板|部分关闭|暂缓)\s*\|/, "| 待验收 |");
+    let insertAt = sp1.cardEnd;
+    while (insertAt > sp1.cardStart && ls1Clean[insertAt - 1]!.trim() === "") insertAt--;
+    ls1Clean.splice(insertAt, 0, "  - → **已修，待独立验收**");
+    put(LEDGER, ls1Clean.join("\n"));
+    commitAll(`[claude-code] test: 卡片台账 ${mv} 改总览短状态并追加轨迹`, "claude-code", tc1);
+    const rc1 = pf(tc1);
+    expect(`卡片台账 ${mv}：改总览短状态 + 卡片轨迹追加 → 0`, rc1.code === 0 && checkLine(rc1.out, 7, "PASS"), rc1.out);
+
+    const moveCard = (name: string, transformCard: (cardLines: string[]) => string[], keepSource: boolean, want: number, mustSay: string): void => {
+      const tm = goodBranch();
+      const sp = ledgerCardSpan(get(LEDGER), mv);
+      const cardSlice = transformCard(sp.lines.slice(sp.cardStart, sp.cardEnd));
+      if (!keepSource) {
+        const next = [...sp.lines];
+        next.splice(sp.cardStart, sp.cardEnd - sp.cardStart);
+        next.splice(sp.summaryIdx, 1);
+        put(LEDGER, next.join("\n"));
+      }
+      const arch = existsSync(join(repo, LEDGER_ARCHIVE)) ? get(LEDGER_ARCHIVE) : "# 归档\n";
+      put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n\n") + "## 条目详情（已关闭）\n\n" + cardSlice.join("\n").replace(/\n*$/, "\n"));
+      commitAll(`[claude-code] test: ${mv} ${name}`, "claude-code", tm);
+      const rm = pf(tm);
+      expect(`跨文件移动 ${mv}：${name} → ${want}`, rm.code === want && checkLine(rm.out, 7, want === 0 ? "PASS" : "FAIL") && rm.out.includes(mustSay), rm.out);
+    };
+    moveCard("整卡移到归档并在状态轨迹末尾追加", (cl) => {
+      let at = cl.length;
+      while (at > 0 && cl[at - 1]!.trim() === "") at--;
+      return [...cl.slice(0, at), "  - → **已验收（根本，报告 x）**", ...cl.slice(at)];
+    }, false, 0, "移到");
+    moveCard("移到归档时改写状态轨迹", (cl) => cl.map((l) => (/^[ \t]+-\s+/.test(l) ? "  - 已关闭" : l)), false, 1, mv);
+    moveCard("复制到归档而不删现行卡片", (cl) => cl, true, 1, "多份台账");
+  } else {
+    const moveTo = (name: string, f: (s: string) => string, keepSource: boolean, want: number, mustSay: string): void => {
+      const tm = goodBranch();
+      const { line, idx: i, lines: ls } = ledgerRow(mv);
+      const [a, b] = lastCellSpan(line);
+      const moved = line.slice(0, a) + " " + f(line.slice(a, b).trim()) + " " + line.slice(b);
+      if (!keepSource) { ls.splice(i, 1); put(LEDGER, ls.join("\n")); }
+      const arch = existsSync(join(repo, LEDGER_ARCHIVE)) ? get(LEDGER_ARCHIVE) : "# 归档\n\n| 编号 | 现象 | 状态 |\n| :-- | :-- | :-- |\n";
+      put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n") + moved + "\n");
+      commitAll(`[claude-code] test: ${mv} ${name}`, "claude-code", tm);
+      const rm = pf(tm);
+      expect(`跨文件移动 ${mv}：${name} → ${want}`, rm.code === want && checkLine(rm.out, 7, want === 0 ? "PASS" : "FAIL") && rm.out.includes(mustSay), rm.out);
+    };
+    moveTo("整行移到归档并在状态列末尾追加", (s) => s + " → **已验收（根本，报告 x）**", false, 0, "移到");
+    moveTo("移到归档时改写状态", () => "已关闭", false, 1, mv);
+    moveTo("复制到归档而不删原行", (s) => s, true, 1, "多份台账");
+  }
 
   // 多台账目录守卫：docs/ledger/ 下新建第二个模块台账（如 tools.md）同样受只追加守卫与 TEMP(Txx) 登记支持
   G(["checkout", "-q", "develop"]);
