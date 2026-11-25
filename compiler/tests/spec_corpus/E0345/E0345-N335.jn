@@ -1,0 +1,13 @@
+// case: E0345-N335
+// spec: core/01 §1.4 第 4 条；next/00 §5.1（台账 D242，用户 2026-11-26 Q3 拍板）：类型集约束形参 T: Ints 作被测值匹配结构模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+type Ints = i32 | i64
+
+fn f<T: Ints>(x: T) -> i64 {
+  if x is Node { kind: k } { return k }
+  return 0
+}

@@ -88,6 +88,7 @@ import {
   expandTypeAlias,
   okWant,
   hostNameOf,
+  lookupLocalOrStatic,
   knownName,
   variantOf,
   errReportedAt,
@@ -1891,7 +1892,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         // P-35 FC-2：预扫赋值路径，定位末级 arena 间接索引——前段 arena 仅属读间接（报 E0329），末级 arena 才检查只读写权限（唯一 E0324），且不因 E0329 提前 break
         let lastArenaIdx = -1;
         {
-          let probe = expandTypeAlias(dc, env.get(s.target.base) ?? null);
+          let probe = lookupLocalOrStatic(dc, s.target.base, env);
           let probeAfterPc = false;
           for (let i = 0; i < s.target.path.length; i++) {
             const seg = s.target.path[i]!;
@@ -1913,7 +1914,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
           }
         }
-        let cur = expandTypeAlias(dc, env.get(s.target.base) ?? null);
+        let cur = lookupLocalOrStatic(dc, s.target.base, env);
         let afterPlaceCall = false;
         for (let idx = 0; idx < s.target.path.length; idx++) {
           const seg = s.target.path[idx]!;

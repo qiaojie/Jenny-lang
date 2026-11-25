@@ -1,0 +1,9 @@
+// case: E0704-N2
+// spec: next/02 §5.1、§5.2；next/04 §6.1（台账 D245 ③ B4）：全局 static shared(mutex) 持含 BumpArena（!Send）的结构体报 E0704
+// expect: E0704
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct Doc { a: BumpArena }
+static G_DOC: shared(mutex) Doc = new shared(mutex) Doc { a: BumpArena.new(64) }

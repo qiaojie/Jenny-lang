@@ -1,0 +1,13 @@
+// case: E0704-N10
+// spec: next/02 §5.1、§5.2（台账 D245 ③ B4 五维探针：跨包同名异源 + 成员导入 + 模块限定）：pkga.Doc 满足 Send，pkgb.Doc 含 BumpArena 报 E0704
+// expect: E0704
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import pkga.{Doc}
+import pkgb
+
+static G_OK: shared(mutex) Doc = new shared(mutex) Doc { n: 1 }
+static G_BAD: shared(mutex) pkgb.Doc = new shared(mutex) pkgb.Doc { a: BumpArena.new(64) }

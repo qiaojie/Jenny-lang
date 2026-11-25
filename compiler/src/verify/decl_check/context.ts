@@ -661,6 +661,32 @@ export function hostNameOf(dc: DeclCheckCtx, t: Expr): string | null {
   return null;
 }
 
+/** 值标识判定唯一入口（台账 D245 ② B3，设计卡 FC-6）：局部绑定、常量形参、顶层 const 与顶层 static 均属值而非类型宿主 */
+export function isValueIdent(dc: DeclCheckCtx, t: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
+  if (t.kind !== "IdentExpr") return false;
+  return (
+    env.has(t.name) ||
+    dc.state.ctx.constParams.has(t.name) ||
+    dc.in.idx.constDecls.has(identName(t)) ||
+    dc.in.idx.statics.has(identName(t))
+  );
+}
+
+/** 仅当点分首段为类型宿主（非局部/常量/静态值标识）时返回宿主唯一名 */
+export function typeHostNameOf(dc: DeclCheckCtx, t: Expr, env: ReadonlyMap<string, TypeExpr>): string | null {
+  if (isValueIdent(dc, t, env)) return null;
+  return hostNameOf(dc, t);
+}
+
+/** 赋值目标根类型查询（设计卡 FC-7）：局部绑定优先，回退顶层 static（含本模块唯一名）以便由所有权层报 E0106 而非 E0348 */
+export function lookupLocalOrStatic(dc: DeclCheckCtx, name: string, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+  const local = env.get(name);
+  if (local !== undefined) return expandTypeAlias(dc, local);
+  const st = dc.in.idx.statics.get(name) ?? dc.in.idx.statics.get(uOf(dc, name));
+  if (st !== undefined && st.type !== null) return expandTypeAlias(dc, st.type) ?? st.type;
+  return null;
+}
+
 export const memberVisible = (dc: DeclCheckCtx, host: string, name: string): boolean =>
     dc.in.idx.methods.has(`${host}.${name}`) || dc.in.idx.variants.has(`${host}.${name}`) ||
     BUILTIN_METHODS.has(`${host}.${name}`) || BUILTIN_FUNCS.has(`${host}.${name}`) ||

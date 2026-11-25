@@ -1,0 +1,14 @@
+// case: E0704-P3
+// spec: next/02 §5.1、§5.2（台账 D245 ③ B4 五维正例：成员导入、模块限定、跨包同名与配对 .jni）：两侧 Send 结构体进 static shared(mutex) 均零误拒
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D269）
+
+module case
+import pkga.{Doc}
+import pkgb
+
+static G_A: shared(mutex) Doc = new shared(mutex) Doc { n: 1 }
+static G_B: shared(mutex) pkgb.Doc = new shared(mutex) pkgb.Doc { s: "ok" }

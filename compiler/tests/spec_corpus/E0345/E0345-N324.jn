@@ -1,0 +1,14 @@
+// case: E0345-N324
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：标量 i64 被测值在 match 臂匹配结构体模式 Node { kind: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn fm(n: i64) -> i64 {
+  return match n {
+    Node { kind: k } -> k
+    _ -> 0
+  }
+}

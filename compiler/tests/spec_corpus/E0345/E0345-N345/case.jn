@@ -1,0 +1,12 @@
+// case: E0345-N345
+// spec: core/01 §1.4；surface/02 §1（台账 D242 五维探针：配对 .jni/.jn）：在配对模块中对 i64 匹配蓝图声明的 Node 模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn bad(n: i64) -> i64 {
+  if n is Node { kind: k } { return k }
+  return 0
+}

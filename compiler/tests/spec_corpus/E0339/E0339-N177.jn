@@ -1,0 +1,11 @@
+// case: E0339-N177
+// spec: surface/01 §7（台账 D245 ② B3）：@tls static 上调用不存在的方法报 E0339（不再落入 E0348）
+// expect: E0339
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct Doc { n: i64 }
+@tls static T_DOC: Doc = Doc { n: 1 }
+
+fn bad() -> i64 { return T_DOC.nope() }

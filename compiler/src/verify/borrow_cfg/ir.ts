@@ -244,5 +244,7 @@ export interface BcModule {
   readonly assocBounds?: ReadonlyMap<string, readonly string[]>;
   /** impl 关联类型绑定表：`${bucket}.${assocName}` → 候选绑定（供具体投影 `<assoc:C.Item>` 按 next/01 §1.1 第 3 条归一） */
   readonly assocBindings?: ReadonlyMap<string, readonly AssocBindingInfo[]>;
+  /** 顶层 static / @tls static 绑定名集合（只读静态槽，不可赋值报 E0106、不可 own/drop 报 E0211，设计卡 FC-7） */
+  readonly statics?: ReadonlySet<string>;
   readonly fns: readonly BcFn[];
 }

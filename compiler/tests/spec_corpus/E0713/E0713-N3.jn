@@ -1,0 +1,11 @@
+// case: E0713-N3
+// spec: next/02 §7.2（台账 D245 ② B2 近邻锁定）：ThreadLocal<Doc>（含 BumpArena 字段）含 DomainBound 载荷仍报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct Doc { a: BumpArena }
+static TL_DOC: ThreadLocal<Doc> = ThreadLocal.define(fn() -> Doc {
+  return Doc { a: BumpArena.new(64) }
+})

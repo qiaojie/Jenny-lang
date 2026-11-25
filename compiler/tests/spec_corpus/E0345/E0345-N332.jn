@@ -1,0 +1,16 @@
+// case: E0345-N332
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：联合错误结果 i64 ! (E1 | E2) 匹配 err(E3.C) 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+pub error E1 { A }
+pub error E2 { B }
+pub error E3 { C }
+
+fn mk() -> i64 ! (E1 | E2) { return 1 }
+
+fn f() -> i64 {
+  if mk() is err(E3.C) { return 1 }
+  return 0
+}

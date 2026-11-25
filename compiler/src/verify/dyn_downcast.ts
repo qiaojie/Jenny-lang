@@ -36,6 +36,8 @@ export function dynDowncast(p: Pattern, scrutTy: TypeExpr | null): Downcast | nu
   if (p.kind !== "PatternVariant") return null;
   const pv: PatternVariant = p;
   if (pv.tuple === null || pv.tuple.length !== 1 || pv.record !== null) return null;
+  // 台账 D242（用户 2026-11-26 Q2 拍板）：限定枚举/错误变体（如 E.B(k) / mod.E.B(k)，declSegs < path.length）不是 Concrete(v) 向下转型
+  if (pv.type.declSegs !== undefined && pv.type.declSegs < pv.type.path.length) return null;
   const form = dynFormOf(scrutTy);
   if (form === null) return null;
   return { concrete: pv.type, form, inner: pv.tuple[0]! };

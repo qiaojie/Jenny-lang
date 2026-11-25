@@ -1,0 +1,2 @@
+module pkga
+pub fn mk() -> Node { return Node { kind: 42 } }

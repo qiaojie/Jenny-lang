@@ -1,0 +1,12 @@
+// case: E0216-N45
+// spec: core/02 §2.3.1 第 5 条（台账 D242，用户 2026-11-26 Q4a 拍板）：嵌套在 some(...) 里的 heap Node 直接匹配同型结构模式报 E0216
+// expect: E0216
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn f(h: heap? Node) -> i64 {
+  if h is some(Node { kind: k }) { return k }
+  return 0
+}

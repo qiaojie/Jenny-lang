@@ -1,0 +1,42 @@
+// case: E0345-P85
+// spec: core/01 §1.4；core/04 §3；next/00 §5.1（台账 D242 近邻正例）：同型结构体、别名双向、窄化可空与 some(...)、泛型省略与同实参、AnyError 匹配具名错误变体、联合错误 err(...) 均零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含结构体字段模式 is（台账 D138）
+
+struct Node { kind: i64 }
+type N = Node
+struct Box<T> { v: T }
+pub error E1 { A(i64) }
+pub error E2 { B(i64) }
+
+fn f_alias(a: N, b: Node) -> i64 {
+  if a is Node { kind: k1 } {
+    if b is N { kind: k2 } { return k1 + k2 }
+  }
+  return 0
+}
+
+fn f_opt(x: Node?) -> i64 {
+  if x is some(Node { kind: k }) { return k }
+  if x != null {
+    if x is Node { kind: k } { return k }
+  }
+  return 0
+}
+
+fn f_gen(b: Box<i64>) -> i64 {
+  if b is Box { v: k1 } {
+    if b is Box<i64> { v: k2 } { return k1 + k2 }
+  }
+  return 0
+}
+
+fn mk_union() -> i64 ! (E1 | E2) { return 1 }
+
+fn f_err(e: AnyError) -> i64 {
+  if e is E1.A(k) { return k }
+  if mk_union() is err(E2.B(k)) { return k }
+  return 0
+}

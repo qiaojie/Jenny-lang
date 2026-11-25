@@ -1,0 +1,12 @@
+// case: E0345-N323
+// spec: core/01 §1.4；next/00 §5.1（台账 D242，用户 2026-11-26 Q1 拍板）：标量 i64 被测值在 if is 匹配结构体模式 Node { kind: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn fi(n: i64) -> i64 {
+  if n is Node { kind: k } { return k }
+  return 0
+}

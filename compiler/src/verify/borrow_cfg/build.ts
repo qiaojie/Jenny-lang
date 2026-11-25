@@ -1563,7 +1563,13 @@ export function buildBorrowCfg(
         break;
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
+  const statics = new Set<string>();
+  for (const f of [...externalDecls, file]) {
+    for (const item of f.items) {
+      if (item.kind === "StaticDecl") statics.add(item.name);
+    }
+  }
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, fns };
 }
 
 /** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */

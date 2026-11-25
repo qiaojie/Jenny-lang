@@ -1517,7 +1517,13 @@ class Checker {
     }
     this.noteFenceStore(st, b);
     if (b !== null && this.rejectSameRootValue(b, st.value, st.span)) return;
-    if (b === null) return;
+    if (b === null) {
+      // 台账 D245 ② 连带修复（core/02 §3.1 第 9 条，设计卡 FC-7）：静态绑定（static / @tls static）只读，禁整体或字段赋值（E0106）
+      if (this.model.statics?.has(st.base) === true) {
+        this.checkPlaceWritable({ kind: "assign", stmt: st }, st.span);
+      }
+      return;
+    }
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
     if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed && st.deref !== true) {
       this.err(E0219, st.span, "drop 钩子里不能整体覆写 self");
@@ -3111,7 +3117,13 @@ class Checker {
       return;
     }
     const b = this.lookup(path.name);
-    if (b === null) return;
+    if (b === null) {
+      // 台账 D245 ② 连带修复（core/02 §3.1 第 4、9 条、§3.4 第 3 条，设计卡 FC-7）：静态绑定不可 own / drop / 调 own self（E0211）
+      if (this.model.statics?.has(path.name) === true) {
+        this.err(E0211, cur.span, `静态绑定 ${path.name} 是只读静态槽，没有可移交的所有权（core/02 §3.1 第 4、9 条）`);
+      }
+      return;
+    }
     if (b.state === "moved") {
       this.err(E0201, cur.span, `绑定 ${path.name} 已移交，不能再 own`);
       return;

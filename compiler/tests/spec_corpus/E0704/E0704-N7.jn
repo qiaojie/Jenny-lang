@@ -1,0 +1,9 @@
+// case: E0704-N7
+// spec: next/02 §5.1、§5.2（台账 D245 ③ B4）：全局 static shared(mutex) 持泛型结构体实例化 Box<BumpArena>（!Send）报 E0704
+// expect: E0704
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct Box<T> { v: T }
+static G_BOX: shared(mutex) Box<BumpArena> = new shared(mutex) Box<BumpArena> { v: BumpArena.new(64) }

@@ -1,0 +1,15 @@
+// case: E0106-P15
+// spec: core/02 §3.1 第 9 条；next/02 §5.2（台账 D245 ② B3 跨模块正例：成员导入与模块限定调用 @tls static 只读方法）
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D269）
+
+module case
+import pkga
+import pkga.{T_DOC}
+
+pub fn good() -> i64 {
+  return T_DOC.get() + pkga.T_DOC.get()
+}

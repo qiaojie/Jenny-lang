@@ -41,7 +41,7 @@ import {
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
-import { expandTypeAlias, noteCall, modFnOf, diag, hostNameOf, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, lookupLocalOrStatic, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType, literalCompat } from "./literals.ts";
@@ -425,11 +425,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
     }
     // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
-    const hostName0 = hostNameOf(dc, c.target);
+    const hostName0 = typeHostNameOf(dc, c.target, env);
     if (hostName0 !== null) {
       const host = resolveNominalHost(dc, hostName0);
-      const hostShadowed = c.target.kind === "IdentExpr" && env.has(c.target.name);
-      if (!hostShadowed && dc.state.ctx.typeParams.has(host)) {
+      if (dc.state.ctx.typeParams.has(host)) {
         const tpTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
         const tmHit = findTraitBoundMethodWithTrait(dc, host, c.name, true);
         if (tmHit !== null) {
@@ -505,8 +504,8 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           ret: { kind: "TypeName", path: [v.ownerName], segArgs: [[...resolved]], span: e.span } as TypeExpr,
         };
       }
-      // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名）
-      if (!hostShadowed) {
+      // S1.6 B2：用户关联函数 T.f(...)（实参与个数检查需要其签名；typeHostNameOf 已排除值标识）
+      {
         // P-24 IT-5（用户裁定 2026-11-04）：`W.mk()` 不写类型实参（现行文法不接受 `W<u8>.mk()`）。
         // 候选包括固有 impl 与 trait impl 的提供者（viaDefault 默认体除外，仍报 E0348）——
         // 唯一候选按期望类型绑定 impl 形参；多候选按期望类型与返回类型筛选，仍不唯一 → E0518
@@ -709,8 +708,8 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
     return env.has(c.name) ? 0 : null; // 局部值确知非泛型；未知名留能力域
     }
   if (c.kind === "FieldExpr") {
-    const hostName2 = hostNameOf(dc, c.target);
-    if (hostName2 !== null && !(c.target.kind === "IdentExpr" && env.has(c.target.name))) {
+    const hostName2 = typeHostNameOf(dc, c.target, env);
+    if (hostName2 !== null) {
       const host = resolveNominalHost(dc, hostName2);
       const am = dc.in.idx.methods.get(`${host}.${c.name}`);
       if (am !== undefined && !am.params.some((p) => p.isSelf)) return am.typeParams.length;
@@ -765,8 +764,8 @@ export const calleeDeclOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExp
   if (memCallKind(dc, e) !== null) return null;
     if (c.kind === "IdentExpr") return env.has(c.name) ? null : (dc.in.idx.fns.get(identName(c)) ?? null);
     if (c.kind === "FieldExpr") {
-    const hostName2 = hostNameOf(dc, c.target);
-    if (hostName2 !== null && !(c.target.kind === "IdentExpr" && env.has(c.target.name))) {
+    const hostName2 = typeHostNameOf(dc, c.target, env);
+    if (hostName2 !== null) {
       return dc.in.idx.methods.get(`${resolveNominalHost(dc, hostName2)}.${c.name}`) ?? null;
     }
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
@@ -860,7 +859,7 @@ export const placeCallType = (dc: DeclCheckCtx, cur: TypeExpr | null, seg: { rea
 };
 
 export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStmt" }>["target"], env: ReadonlyMap<string, TypeExpr>): TypeExpr | null => {
-  let cur = expandTypeAlias(dc, env.get(t.base) ?? null);
+  let cur = lookupLocalOrStatic(dc, t.base, env);
   let prevPlaceCall = false;
   for (const seg of t.path) {
     if (cur === null) return null;
