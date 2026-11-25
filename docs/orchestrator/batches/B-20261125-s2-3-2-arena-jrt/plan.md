@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -106,6 +106,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md)
+
+#### 步骤 4：第 0 步：触点扫描与设计卡（2026-11-25 18:51:34 +09:00）
+
+- **做了什么**：本轮把独立核对指出的六项设计缺陷和用户拍板意见全部改到位了：代际号改成先加一再判饱和退役，访问校验严格缩回规范三条并把表项复用与异域注入拆成独立变异格；get() 的借用与复制位分类彻底收拢到中立层同一函数，检查器和生成器强制共用，同时把五种边界写法定死并明确了动态切片元素检查作为唯一不经发射出口且下一单不可消除的例外。另外消除了失败关闭清单的未决项，不改动语料框架以免波及无关测试，把负容量缺口和失败关闭临时措施都登记进台账，也给第一批设了四十分钟超时熔断，现交验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m23s · 测试耗时 0s · Token 316.5k（in 239.6k / out 76.9k / think 22.2k / cache 3.43M） · 2 轮
+- **相关产出**：提交 `97f51ab5` · [docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,9 +119,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 23m53s（Agent 23m53s + 测试 0s）
-- **累计 Token 与费用**：agy 704.1k · claude 2.99M ($2.34)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 36m17s（Agent 36m17s + 测试 0s）
+- **累计 Token 与费用**：agy 1.02M · claude 2.99M ($2.34)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **需你留意的事（共 3 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。

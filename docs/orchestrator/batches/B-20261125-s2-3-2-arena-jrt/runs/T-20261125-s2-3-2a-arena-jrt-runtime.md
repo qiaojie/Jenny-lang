@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：cb3b0711
-- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 23m53s（Agent 23m53s + 测试 0s）；消耗：agy 704.1k · claude 2.99M ($2.34)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：10b57061
+- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 36m17s（Agent 36m17s + 测试 0s）；消耗：agy 1.02M · claude 2.99M ($2.34)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-11-25 18:32:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4531335c 并推送 |
 | 2026-11-25 18:37:03 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md |
 | 2026-11-25 18:39:08 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
+| 2026-11-25 18:51:36 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 97f51ab5 并推送 |
 
 ## 主控实测
 
