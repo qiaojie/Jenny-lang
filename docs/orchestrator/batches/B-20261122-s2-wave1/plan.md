@@ -17,7 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
-| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -143,7 +143,7 @@
 | P114 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方任务日志的"## 流程摩擦"写的是"无"，但它其实碰到了上面这条口径冲突（D256 | 低 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
 | P115 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·独立复核】验收 SOP §3 和交接单的五维探针要求测“成员导入与重命名（`{Item as Alias}`）” | 低 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
 | P116 | T-20261125-d247-d248-trait-flow-origin | 【流程摩擦·claude-acceptance·独立复核】主控事实块里 regress --full 是 40/40，实施方日志写的是 --full --wit | 低 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
-| P117 | T-20261125-d247-d248-trait-flow-origin | 验收线退回：R1：decl_check 调用点投影代换（type_utils.ts substTypeParamsStatic/substSelf/replac | 中 | 待处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
+| P117 | T-20261125-d247-d248-trait-flow-origin | 验收线退回：R1：decl_check 调用点投影代换（type_utils.ts substTypeParamsStatic/substSelf/replac | 中 | 已处理 | [issues/T-20261125-d247-d248-trait-flow-origin.md](issues/T-20261125-d247-d248-trait-flow-origin.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -703,6 +703,12 @@
 - **做了什么**：已完成验收退回的全部三项返工，并顺带把同一路径上的既有类型混淆缺陷 D257 一并根本修好。现在调用泛型函数或方法时，关联类型投影会带上它所属的接口约束，同模块配对文件的重复实现绑定也会先合并去重，不再误拒合法代码；如果遇到真正无法消歧的投影，编译器会直接拒绝，不再退化成宿主类型造成类型混淆。复跑验收线的 50 格留出探针全部通过，全量回归、3000 轮模糊测试、撤回变异和预检门禁全部过绿，零临时措施和零预期外变化；前序发现的范围外重要健全性缺陷 D256 仍留台账待另立切片排期。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m21s · 测试耗时 0s · Token 518.6k（in 428.5k / out 90.1k / think 33.8k / cache 15.00M） · 4 轮
 - **相关产出**：提交 `dc82abf1` · [docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [docs/handoff/T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
+
+#### 步骤 9：主控预检与全量回归（2026-11-25 15:16:55 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-d247-d248-trait-flow-origin。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m8s
+- **相关产出**：提交 `162d2a81`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -869,8 +875,8 @@
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h16m（Agent 2h5m + 测试 10m47s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 2h21m（Agent 2h5m + 测试 15m55s）
 - **累计 Token 与费用**：agy 1.99M · claude 10.63M ($6.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [详细流水](runs/T-20261125-d247-d248-trait-flow-origin.md)
 - **需你留意的事（共 11 项）**：
