@@ -1,0 +1,14 @@
+struct Node { kind: i64 }
+struct Holder { arena: BumpArena }
+@safe("H16 胖指针自身重绑到失效指针")
+fn run() -> i64 {
+  val b: BumpArena = BumpArena.new(64)
+  val y: arena(mut) Node = new arena(b) Node { kind: 3 }
+  var h: Holder = Holder { arena: own b }
+  h.arena = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
+  var p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  val pre: i64 = p.kind
+  p = y
+  return pre + p.kind
+}

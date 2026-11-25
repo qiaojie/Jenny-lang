@@ -1,0 +1,16 @@
+struct Node { kind: i64 }
+@safe("H29 只读借用存活跨循环内别名写")
+fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  var i: i64 = 0
+  while i < 2 {
+    if i == 1 { q.kind = 4 }
+    i = i + 1
+  }
+  return r.kind
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  return f(p, p)
+}

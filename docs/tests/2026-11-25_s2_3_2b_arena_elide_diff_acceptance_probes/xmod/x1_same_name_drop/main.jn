@@ -1,0 +1,22 @@
+import dep
+type D2 = dep.Doc
+struct Doc { n: i64 }
+@safe("H22 同名异源：本地 Doc 无 BumpArena，dep.Doc 含 BumpArena；drop dep.Doc 后访问")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 11 }
+  val d: dep.Doc = dep.make_doc(own a, p)
+  val local: Doc = Doc { n: 1 }
+  val pre: i64 = p.kind
+  drop d
+  return pre + local.n + p.kind
+}
+@safe("H23 成员导入重命名：D2 覆写")
+fn run2() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 11 }
+  var d: D2 = dep.make_doc(own a, p)
+  val pre: i64 = p.kind
+  d = dep.make_doc(own BumpArena.new(8), p)
+  return pre + p.kind
+}

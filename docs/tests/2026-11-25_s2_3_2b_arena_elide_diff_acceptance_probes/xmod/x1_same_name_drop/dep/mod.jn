@@ -1,0 +1,4 @@
+module dep
+pub struct Node { pub kind: i64 }
+pub struct Doc { pub arena: BumpArena, pub root: arena(mut) Node }
+pub fn make_doc(own a: BumpArena, p: arena(mut) Node) -> Doc { return Doc { arena: own a, root: p } }

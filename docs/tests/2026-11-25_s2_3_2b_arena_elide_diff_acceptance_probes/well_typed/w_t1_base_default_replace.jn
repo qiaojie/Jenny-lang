@@ -1,0 +1,15 @@
+
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val old_p: arena Node = d.root
+  val r1: Node = old_p.get()?
+  val pre: i64 = r1.kind
+  replace_doc<Doc>(mut d, own Doc { arena: BumpArena.new(64), root: null })
+  val r2: Node = old_p.get()?
+  return pre + r2.kind
+}

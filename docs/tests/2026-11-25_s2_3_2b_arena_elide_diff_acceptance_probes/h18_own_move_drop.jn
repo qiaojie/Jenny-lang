@@ -1,0 +1,12 @@
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn consume(own d: Doc) -> i64 { return 1 }
+@safe("H18 own 移交后被调方析构")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  val d: Doc = Doc { arena: own a, root: p }
+  val pre: i64 = p.kind
+  val k: i64 = consume(own d)
+  return pre + k + p.kind
+}

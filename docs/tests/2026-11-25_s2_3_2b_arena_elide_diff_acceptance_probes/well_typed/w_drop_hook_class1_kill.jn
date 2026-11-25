@@ -1,0 +1,12 @@
+
+struct Leaf { kind: i64 }
+struct ArenaBox { a: BumpArena, tag: i64 }
+@safe("含 BumpArena 的宿主在显式 drop 后必须清空 provenValid")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Leaf = new arena(a) Leaf { kind: 9 }
+  val bx = ArenaBox { a: own a, tag: 1 }
+  val pre: i64 = p.kind
+  drop bx
+  return pre + p.kind
+}

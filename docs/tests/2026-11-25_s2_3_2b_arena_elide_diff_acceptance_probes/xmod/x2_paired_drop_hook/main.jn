@@ -1,0 +1,23 @@
+import dep
+struct Outer { inner: dep.HookWriter, n: i64 }
+fn f(p: arena(mut) dep.Leaf, q: arena(mut) dep.Leaf) -> i64 ! ArenaError {
+  val g: dep.Leaf = p.get_mut()?
+  val _o: Outer = Outer { inner: dep.HookWriter { target: q, flag: 1 }, n: 2 }
+  return g.kind
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) dep.Leaf = new arena(a) dep.Leaf { kind: 7, opt: 42 }
+  return f(p, p)
+}
+fn f2(p: arena(mut) dep.Leaf, q: arena(mut) dep.Leaf) -> i64 ! ArenaError {
+  var o: Outer = Outer { inner: dep.HookWriter { target: q, flag: 1 }, n: 2 }
+  val g: dep.Leaf = p.get_mut()?
+  o.inner = dep.HookWriter { target: q, flag: 3 }
+  return g.kind + o.n
+}
+fn run2() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) dep.Leaf = new arena(a) dep.Leaf { kind: 7, opt: 42 }
+  return f2(p, p)
+}

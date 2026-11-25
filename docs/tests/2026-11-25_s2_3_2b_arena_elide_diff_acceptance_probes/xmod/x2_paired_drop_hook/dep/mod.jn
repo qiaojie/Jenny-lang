@@ -1,0 +1,9 @@
+module dep
+pub struct Leaf { pub kind: i64, pub opt: i64? }
+pub struct HookWriter { pub target: arena(mut) Leaf, pub flag: i64 }
+impl HookWriter {
+  pub fn drop(own self) -> void {
+    @safe("配对析构钩子经别名写同对象")
+    self.target.opt = null
+  }
+}

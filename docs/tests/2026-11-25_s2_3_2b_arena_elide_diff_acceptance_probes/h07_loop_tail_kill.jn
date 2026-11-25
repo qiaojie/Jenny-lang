@@ -1,0 +1,17 @@
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+@safe("H07 循环尾 kill 回到循环头")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  var i: i64 = 0
+  var s: i64 = 0
+  val pre: i64 = p.kind
+  while i < 2 {
+    s = s + p.kind
+    d.arena = BumpArena.new(64)
+    i = i + 1
+  }
+  return s + pre
+}

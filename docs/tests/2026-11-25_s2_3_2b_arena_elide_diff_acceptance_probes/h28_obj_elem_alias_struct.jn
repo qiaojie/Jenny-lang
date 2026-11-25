@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+struct Pair { x: arena(mut) Node, y: i64 }
+@safe("H28 只读借用期间经结构体字段里的别名指针写")
+fn f(p: arena(mut) Node, pr: Pair) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  pr.x.kind = 9
+  return r.kind
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  return f(p, Pair { x: p, y: 0 })
+}

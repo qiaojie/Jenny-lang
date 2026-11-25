@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn rebuild(mut d: Doc) -> isize { d.arena = BumpArena.new(64); return 0 }
+@safe("H01 赋值求值序：左侧下标含 kill")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  var arr: [2]i64 = [0, 0]
+  val pre: i64 = p.kind
+  arr[rebuild(mut d)] = p.kind
+  return pre + arr[0]
+}
