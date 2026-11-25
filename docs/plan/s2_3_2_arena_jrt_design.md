@@ -1,25 +1,25 @@
 # `S2.3-2` 共用结构设计卡：Arena `jrt` 运行期语义与后端检查消除差分
 
-> **状态：** v1（`agy-code`，2026-11-25，第 0 步初稿），**待独立核对**（`claude-acceptance`）。核对通过（及待裁定项拍板）后才能编码。
+> **状态：** v2（`agy-code`，2026-11-25，第 0 步返工修订：已按 R1～R6 与用户决策 Q1 拍板修订），**待独立复核**（`claude-acceptance`）。复核通过后开始编码。
 > **覆盖范围：** 本卡同时覆盖批次 `B-20261125-s2-3-2-arena-jrt` 的两张串行单：
 > - **第 1 单（本单）：** [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)（Arena 全部运行期语义、全局表、侧表与冲突分流、`KR` 与延迟释放、单一发射出口）
 > - **第 2 单：** [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)（`next/04 §4.5` / `§9.2` 两类检查消除开关与差分对抗测试；第 2 单第 0 步在本文 §11 复核增补，不另起新卡）
 > **规范依据：** [`next/04`](../design/specs/next/04_arena.md)（候选卷，含 `P-07 §3.3`、`P-21 乙`、`P-35`）、[`next/08`](../design/specs/next/08_diagnostics_registry.md) §2/§4、[`core/04`](../design/specs/core/04_errors_and_effects.md) §7、[`core/02`](../design/specs/core/02_ownership_and_borrowing.md) §2.3.1/§4.1/§4.7、[`library/builtin/arena.jni`](../../library/builtin/arena.jni) / [`domains.jni`](../../library/builtin/domains.jni) / [`marker.jni`](../../library/builtin/marker.jni)、[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（2026-11-24 全案拍板）。
 > **先例：** [`S2.2-3` jrt 设计卡](./archive/s2_2_3_jrt_handle_borrow_design.md)（出口解锁单一机制 §2.6、`gen`/`jrt` 分工 §2.9、失败关闭防线 §6、反例运行级验证 §7.4）。
 > **基线探针：** [`docs/tests/2026-11-25_s2_3_2_baseline/`](../tests/2026-11-25_s2_3_2_baseline/README.md)（`b01`～`b04`）；P-35 探针 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）。
-> **本卷不自行替用户拍板。** 待定事项全部列在 §10，每项给建议。
+> **决策 Q1（2026-11-25 拍板 A）：** §10 待裁定项 A1～A6 已全部由用户拍板定案，本卡 v2 已全部落入正文。
 
 ---
 
 ## 0. 一页结论
 
 1. **运行期状态只在 `jrt`（`compiler/runtime/arena_rt.ts` + `Runtime` 实例）一处。** 全局分段 `ArenaTable`、首块头部 `ArenaHeader`（`active_muts` / `active_reads` / `active_slice_reads`）、底层块 `ArenaChunk` 与 `ARENA_STALE_ACCESS` 诊断事件均由 `Runtime` 实例持有；`gen.ts` 与 `arena_emit.ts` 不维护任何运行期表，也不 import `verify/` 的任何检查结论（§2.1、§3）。
-2. **模块拆分不往巨文件硬堆（防坑 1）。** 新增四个边界清晰的小模块：① `compiler/src/core/safe_scope.ts`（中立层 `@safe` 作用域与理由提取）；② `compiler/src/core/arena_access.ts`（中立层 `get()?` 借用/复制位与 6 写 / 4 读借用分类器）；③ `compiler/runtime/arena_rt.ts`（Arena 运行期数据结构与状态机本体）；④ `compiler/src/backend/js/arena_emit.ts`（后端唯一发射出口 `ArenaEmitter`）。`jrt.ts` 与 `gen.ts` 只加最小胶水（§2.1、§2.5、§2.9）。
-3. **单一真值源零平行分类器（防坑 2）。** 将 `@safe` 覆盖边界、`get()?` 借用/复制位分类、6 类写入口与 4 类只读借用入口的纯语法/定型分类下沉到 `core/`，由 `verify/` 与 `backend/js/` 共用；`verify/` 仅搬迁不改判定，靠 `impact_scan` 锁零漂移（§2.5）。
+2. **模块拆分不往巨文件硬堆（防坑 1）。** 新增四个边界清晰的小模块：① `compiler/src/core/safe_scope.ts`（中立层 `@safe` 作用域与理由提取）；② `compiler/src/core/arena_access.ts`（中立层纯 AST 分类器，采用回调注入，**只依赖 `core/ast.ts`，零 `verify/` 反向导入、零新增 `core/ → sema/` 依赖**）；③ `compiler/runtime/arena_rt.ts`（Arena 运行期数据结构与状态机本体）；④ `compiler/src/backend/js/arena_emit.ts`（后端唯一发射出口 `ArenaEmitter`，Arena 闭集内建方法直接消费 `sema/builtin_index.ts` 真值源）。`jrt.ts` 与 `gen.ts` 只加最小胶水（§2.1、§2.5、§2.9）。
+3. **单一真值源零平行分类器（防坑 2，R3 选方案 (a)）。** `@safe` 覆盖边界、`get()?` 借用位/复制位角色分类（按“父 Core 节点 + 子表达式”由 `classifyArenaGetRole` 唯一判定，显式定性 `val r: T = p.get()?`、`var r = p.get()?`、`val r = own p.get()?`、带括号写法、`??` 右侧 5 类边界）与路径末级 Arena 间接查找全部下沉到 `core/`；`verify/safe_attr.ts`、`verify/arena/arena_typing.ts` 与 `verify/ownership_checker.ts`（经 `BcExpr.src` / `BcStmt.srcStmt`）强制改用同一中立函数，靠 `impact_scan` 零漂移与全量语料一致性测试双锁（§2.5）。
 4. **出口释放严格沿用 `S2.2-3` §2.6 单一机制。** 新增 `ArenaGuardV` 作为 `GuardV` 第 3 通道（`chan: "arena"`），析构即解锁（先摘除侧表条目，再 `borrow--`，归零且 `pending` 时补做块释放）。所有词法/控制流出口汇入 `dropValue`；调用级只读/可写借用（`p.m()`、`foo(*p)`、`foo(p.get()?)`、`p.get()?.m()`、`f(mut *p)`）在调用返回后立即释放，避免同语句后续操作假冲突；`if is`/`match`/`guard is` 的切片/字符串临时守卫由 `bindPayload` 转移到绑定单元，避免 `rt.tend` 提前解锁（§2.6）。
 5. **对象身份统一与块释放可观测。** Arena 对象/元素身份唯一定义为 `(chunkId, slot)`，`s[i]`、`s.at(i)`、`s[i..j][k]`、`m[i]` 全部落到同一 `(chunkId, slot)`；块释放时将全部 `chunk.freed = true`、所有单元置 `dead = true` 且**绝不调用 `dropValue` 或任何用户钩子**（零钩子解耦断言锁住）；绕过校验访问已释放块必抛 `Violation("UAF")`，为第 2 单差分测试提供尖牙（§2.2、§2.4）。
-6. **两单衔接零重构。** `gen.ts` 全部 Arena 校验与侧表登记只经 `ArenaEmitter.emitAccess(req)` 这一个出口发出；第 1 单接入 `NO_ELIDE_POLICY`（全量不消除），第 2 单只需插拔 `ArenaElidePolicy` 即可落地两类消除开关与差分测试（§2.9、§11）。
-7. **已知规范出入均已核实登记。** `runtime/03 §1` 落后于 `next/04`（登记 [`G-35`](../ledger/spec_gap_ledger.md)），本单按 `next/04` + `next/08` 实现；`next/04 §6.6` L568 确认为 `S2.3-1d` 遗留措辞残留而非语义冲突（登记 [`G-36`](../ledger/spec_gap_ledger.md)），按 `next/04 §4.1`/`§4.2` 执行（§1.4）。
+6. **两单衔接零重构与唯一显式例外（R4）。** 所有**静态类型为 `arena` 胖指针**的校验与侧表登记全部经 `ArenaEmitter.emitAccess(req)` 这一个出口发出（第 1 单挂 `NO_ELIDE_POLICY`，不实现第 2 单开关；第 2 单只需插拔 `ArenaElidePolicy`）；**唯一封闭例外**：`val m: []T = s.get_mut()?` 派生的 `m[i]` 因静态类型擦除为普通 `[]T`，生成器静态分不出其是否来自 arena，故其单元素写检查点与单元素 `mut` 借用由 `jrt` 经 `Loc.arenaSliceElem` 动态触发，并在第 2 单中显式声明为**不可消除**（§2.6、§2.9、§11）。
+7. **规范出入与拍板全部闭环。** `runtime/03 §1` 落后于 `next/04`（登记 [`G-35`](../ledger/spec_gap_ledger.md)，Q1 拍板 A1=A 本单不同步）；`next/04 §6.6` L568 确认为措辞残留（登记 [`G-36`](../ledger/spec_gap_ledger.md)）；`BumpArena.new(cap: isize)` 负 `cap` 规范未定义（登记 [`G-37`](../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../ledger/compiler.md)，先按失败关闭抛 `OUT_OF_MEMORY` 且不写锁定语料）；`W0307-P2` 按 Q1 A5(i)=B 不改 `spec_corpus.ts`（§1.4、§7.1、§10）。
 
 ---
 
@@ -162,11 +162,14 @@ run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1
 
 1. **`runtime/03 §1`（草案 v1，2026-10-30）落后于 `next/04` + `next/08` → 登记 `G-35`**：
    - 已核实 `runtime/03` L16–22 表项 `{gen, readers, head_chunk}` 与饱和水位 `0xFFFFFFFE` 落后于 `next/04 §3.2`（`{owner_domain, gen, borrow, pending, prev_owned, next_owned, pending_head}`、`gen == u32::MAX` 退役）；L39–40 销毁冲突报 `ARENA_BORROW_VIOLATION` 落后于 `next/04 §2` 延迟释放与 `next/08 §4` 退役表；L38 `REFCOUNT_OVERFLOW` 落后于 `BORROW_COUNT_OVERFLOW`。
-   - **本单按 `next/04` + `next/08` 实现**；是否顺带同步 `runtime/03 §1` 列入 §10 待裁定项 **A1**。
+   - **决策 Q1（2026-11-25 拍板 A1=A）：本单按 `next/04` + `next/08` 实现，不同步 `runtime/03 §1`。**
 2. **`next/04 §6.6` L568 vs `next/04 §4.1` / `§4.2`（P-35 Q3 / Q8）→ 判定为措辞残留，登记 `G-36`**：
    - `next/04 §6.6` L568 原文：“`s[i]` / `for x in s` 按位复制（须满足 §4.1 免检条件，否则 `E0329`）”。该句落于 `S2.3-0`（2026-11-22，`P-07 §3.3.2`），早于 `P-35`（2026-11-24）。`S2.3-1d` 合入 P-35 时已修订 `§4.1`（L347 取消前端 L0 免检、6 类直访无 `@safe` 一律 `E0329`）与 `§4.2`（L358 第 ④ 类明确 `for x in s` 登记 `active_slice_reads` + `KR`），但漏改 `§6.6` L568 括号措辞。
    - 此外，P-35 矩阵 3（L352）原文同时确认：“在 `@safe` 下对 `arena []T` 执行 `for x in s` 持 `KR` 并按元素按位复制（`ArenaStorable ⟹ TrivialCopy`）”，即循环整体登记 `active_slice_reads` + `KR`，每趟绑定 `x: T` 按位复制，语义并无冲突。
    - **结论：属措辞残留，不触发 `NEED_HUMAN`；已登记 `G-36`，本单严格按 `next/04 §4.1` / `§4.2` 执行。**
+3. **`BumpArena.new(cap: isize)` 负 `cap` 规范缺口 → 登记 `G-37` + 临时措施 `T14`**：
+   - `library/builtin/arena.jni` 声明 `fn new(cap: isize) -> BumpArena`，`next/04 §3.4` 仅说明 `cap` 是首块容量、用尽追加块、内存不足报 `OUT_OF_MEMORY`，未规定 `cap < 0` 的处置。
+   - **决策 Q1（2026-11-25 拍板 A5(ii)）：已登记 [`G-37`](../ledger/spec_gap_ledger.md) 报用户待裁定；本单先按失败关闭临时措施 [`T14`](../ledger/compiler.md) 实现（`cap < 0` 抛 `Fault("OUT_OF_MEMORY")`，代码标 `// TEMP(T14)`），不写任何把该行为锁死为规范的语料，待用户裁定后退役 `T14`。**
 
 ### 1.5 独立性护栏现状审计
 
@@ -192,10 +195,10 @@ run：1 项，通过 0，未通过 1（unrunnable 1）；不可执行的声明 1
 
 | 新增/改动模块 | 归属层 | 职责 | 依赖方向 |
 | :--- | :--- | :--- | :--- |
-| **`compiler/src/core/safe_scope.ts`**（新增） | `core/` 中立层 | `@safe("...")` 作用域收集（函数级不入闭包体、语句级 6 类简单语句白名单、排除 `IfExpr`/`MatchExpr` 与闭包体）、最内层匹配与理由提取 | 只 import `core/ast.ts`、`frontend/span.ts` |
-| **`compiler/src/core/arena_access.ts`**（新增） | `core/` 中立层 | Arena 胖指针类型谓词、闭集内建方法表、`get()` 借用/复制位置分类（Q12/Q14/E-m1）、6 类写入口与 4 类只读借用入口枚举及路径末级 Arena 间接查找 | 只 import `core/ast.ts`、`sema/builtins.gen.ts` |
+| **`compiler/src/core/safe_scope.ts`**（新增） | `core/` 中立层 | `@safe("...")` 作用域收集（函数级不入闭包体、语句级 6 类简单语句白名单、排除 `IfExpr`/`MatchExpr` 与闭包体）、最内层匹配与理由提取 | **只 import `core/ast.ts`、`frontend/span.ts`**（严格维持现有 `core/` 纯依赖边界） |
+| **`compiler/src/core/arena_access.ts`**（新增） | `core/` 中立层 | Arena 胖指针类型谓词（`isArenaRef` / `isArenaMut` / `isArenaStr` / `isArenaSlice`）、`matchArenaBorrowCall`、`classifyArenaGetRole`（按“父 Core 节点 + 子表达式”判定 `get()` 借用/复制位）、6 写 / 4 读借用操作枚举 `ArenaOpKind` 及 `lastArenaIndirectionInExpr`（全部类型别名展开/类型查询采用回调注入） | **只 import `core/ast.ts`**（**严禁反向 import `verify/`，亦不新增 `core/ → sema/` 依赖**；Arena 闭集内建方法表直接由消费方查 `sema/builtin_index.ts`，不另建平行列表） |
 | **`compiler/runtime/arena_rt.ts`**（新增） | `runtime/` | `GlobalArenaTable`、`ArenaEntry`、`ArenaHeader`、`ArenaChunk`、`BumpArenaV`、`ArenaPtrV`、`ArenaGuardV`、`ArenaStaleEvent` 与全部 Arena 运行期状态机操作 | 只 import `jrt.ts` 基础类型与错误类（零 `verify/` 依赖） |
-| **`compiler/src/backend/js/arena_emit.ts`**（新增） | `backend/js/` | 唯一 Arena 运行期校验与侧表登记发射出口 `ArenaEmitter`（内含 `ArenaElidePolicy` 接口；第 1 单挂 `NO_ELIDE_POLICY`，第 2 单插拔消除分析器） | 只 import `core/ast.ts`、`core/safe_scope.ts`、`core/arena_access.ts`（零 `verify/` 依赖） |
+| **`compiler/src/backend/js/arena_emit.ts`**（新增） | `backend/js/` | 唯一静态 `arena` 访问发射出口 `ArenaEmitter`（内含 `ArenaElidePolicy` 接口；第 1 单挂 `NO_ELIDE_POLICY`，第 2 单插拔消除分析器） | 只 import `core/ast.ts`、`core/safe_scope.ts`、`core/arena_access.ts`、`sema/builtin_index.ts`（`arena.jni` 单一真值源；零 `verify/` 依赖） |
 | `compiler/runtime/jrt.ts`（薄胶水） | `runtime/` | `Value`/`GuardV`/`ResKind` 扩联合、`ArenaError` 从 `BUILTIN_ERRORS_ALL` 派生登记、把 `dropValue`/`storage`/`eq`/`place`/`retBinding`/`bindPayload`/`lwrite`/`call`/`callStatic`/`builtin` 分派到 `arena_rt.ts` | 零 `verify/` 依赖 |
 | `compiler/src/backend/js/gen.ts`（薄胶水） | `backend/js/` | 实例化 `ArenaEmitter`，在 `NewExpr`/`CallExpr`/`FieldExpr`/`UnaryExpr`/`IndexExpr`/`AssignStmt`/`ValStmt`/`VarStmt`/`ForStmt`/`ClosureExpr` 统一经 `arenaEmit.emitAccess` 发出运行期调用 | 零新增 `verify/` 依赖 |
 
@@ -288,7 +291,7 @@ export interface ArenaEntry {
 | **RF-2** | 空 `arena` 胖指针用 JS `null` 表示，不用 `idx = u32::MAX` 的对象 | `next/04 §4.1` C15：空与失效不可区分 | 与 `HandleV`（`S2.2-3` RF-2）一致，直接复用 `null` 判等与 `is null`；空非空切片（`empty_slice`）仍为 `ArenaPtrV`（`chunk = null, len = 0`）保留 `{ idx, gen }` |
 | **RF-3** | 对象身份用 `(chunkId, slot)`，切片区间用半开槽位区间 `[lo, hi)` 而非 `(ptr, byte_len)` | `next/04 §3.1` 写 `(ptr, byte_len)` | 抽象机无物理地址，元素槽位区间与单元素槽位求交在语义上与字节区间完全等价且无地址依赖（满足 C9 禁裸地址） |
 | **RF-4** | 一个 `Runtime` 实例持有一个单线程 `GlobalArenaTable` 与 `currentDomainId = 1n` | `next/04 §3.2` 进程级全局表，S2 单线程 `owner_domain == current_domain` 恒成立 | 与 `HandleTable`（`S2.2-3` RF-7）同口径；仍完整存储并校验 `ownerDomain`（单测可经钩子注入异域 `ownerDomain` 验证校验逻辑） |
-| **RF-5** | `RuntimeOptions` 增测试专用 `arenaGenCap` / `arenaBorrowCap` / `arenaAllocCap` | `next/04 §3.2` / `§4.2`：`u32::MAX` | 与 `S2.2-3` J3 同理，使饱和退役、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY` 在 `jrt_tests` 可达（待裁定 A2、A3） |
+| **RF-5** | `RuntimeOptions` 增测试专用 `arenaGenCap` / `arenaBorrowCap` / `arenaAllocCap` | `next/04 §3.2` / `§4.2`：`u32::MAX` | 与 `S2.2-3` J3 同理，使饱和退役、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY` 在 `jrt_tests` 可达（Q1 已拍板 A2/A3=A） |
 | **RF-6** | `ArenaGuardV` 放在单对象局部借用绑定槽（`val r = p.get()?` / `val g = p.get_mut()?`）内，`rt.place(c)` 穿透返回 `guard.at` | `next/04 §4.1` Q12：表面类型为 `T`，非 `borrow T` | 令 `g.f = v`、`f(mut g)` 中 `x = newVal` 原地写进块内且不冲掉绑定槽里的守卫；`retBinding(c)` 按值复制内层不移出守卫，守卫在作用域出口恰好解锁一次 |
 | **RF-7** | 侧表小多重集在 `jrt` 中用有序数组实现（LIFO 优先从尾向头查找摘除），不模拟 4/16/32 槽阈值切哈希表 | `next/04 §3.1` 写头内联小栈/超阈值切哈希表 | 语义等价，抽象机下数组按值摘除完全确定且便于断言 |
 | **RF-8** | `arena str` 按 JS UTF-16 长度与 `checkStrSliceBoundary`（与现有 `jrt.ts` `str` 一致） | `next/04 §6.5` 同 `str` | 与 `jrt.ts` 现有 `str` 行为一致（台账 `D170` 已挂账至 C99 前统一改 UTF-8 字节） |
@@ -298,31 +301,51 @@ export interface ArenaEntry {
 ### 2.3 全局分段 `ArenaTable`、代际与内建错误
 
 - **单例与无全民税**：`Runtime` 实例持有 `private readonly atab = new GlobalArenaTable(opts)`，初始 `entries = []`、`free = []`（LIFO 栈）、`ownedArenaHead = -1`、`currentDomainId = 1n`。未调用 `BumpArena.new` 的程序零表项分配。
-- **`owner_domain` 存储与校验**：每次 `BumpArena.new` 写入 `entry.ownerDomain = atab.currentDomainId`；每次访问均校验 `entry.ownerDomain === atab.currentDomainId && entry.gen === ptr.gen`。提供仅限 `jrt_tests` 使用的内部方法 `atab.setDomainForTest(id)` / `atab.setEntryOwnerForTest(idx, id)` 以测试异域失配（及撤回变异）。
-- **饱和退役（`gen == u32::MAX`）**：销毁时若 `entry.gen >= arenaGenCap`（默认 `0xffff_ffff`），置 `entry.state = "Retired"`，不推入 `free` 栈、永不复用。
+- **`BumpArena.new(cap: isize)` 负 `cap` 临时措施（`G-37` / `T14`，Q1 拍板）**：`next/04 §3.4` 未定义 `cap < 0` 语义，已登记 [`G-37`](../ledger/spec_gap_ledger.md) 报用户待裁定；本单在 `arenaNew` 中先按失败关闭临时措施处理（`if (cap < 0n) throw new Fault("OUT_OF_MEMORY", ...)`，代码标注 `// TEMP(T14)`，登记 [`compiler.md`](../ledger/compiler.md) `T14`），**绝不写任何把负 `cap` 行为锁死为规范的语料**。
+- **`owner_domain` 存储与校验**：每次 `BumpArena.new` 写入 `entry.ownerDomain = atab.currentDomainId`（同时内部断言 `entry.gen < arenaGenCap`）；每次访问均严格按规范三条条件校验 `ptr !== null && entry.ownerDomain === atab.currentDomainId && entry.gen === ptr.gen`（R2）。提供仅限 `jrt_tests` 使用的内部方法 `atab.setDomainForTest(id)` / `atab.setEntryOwnerForTest(idx, id)` 以测试异域失配（及撤回变异 M2）。
+- **饱和退役（R1，与 `next/04 §3.2` 逐字对齐）**：每次域销毁**先执行 `entry.gen++`**；若递增后 **`entry.gen >= arenaGenCap`**（默认 `0xffff_ffff`，即 `u32::MAX`），立即置为饱和退役（`entry.state = "Retired"`，**绝不归还 `free` 栈、永不再分配**）。因此凡在役表项必满足 `entry.gen < arenaGenCap`（且发出的全部胖指针均满足 `ptr.gen < arenaGenCap`），退役表项 `entry.gen === arenaGenCap` 与一切历史胖指针自然失配，无需靠 `jrt` 独有的 `state` 字段兜底！
 - **`BORROW_COUNT_OVERFLOW`**：每次进入读/写借用增加 `KR` 前，检查 `entry.borrow >= arenaBorrowCap`（默认 `0xffff_ffff`，严格按 `next/08 §4` L226 区分于 Handle 的 `u32::MAX - 1`），达上限抛 `Fault("BORROW_COUNT_OVERFLOW")`，不回绕、不修改侧表与计数。
 - **`ArenaError` 单一真值源登记**：`Runtime` 构造函数中从 `BUILTIN_ERRORS_ALL`（导入自 `compiler/src/sema/builtins.gen.ts`）读取 `ArenaError` 变体清单（`Invalid`、`Borrowed`）并登记进 `this.errors`，不再手写变体名数组，使 `ArenaError.error_code()`、`variant_name()`、`message()`、`declared_message()`、`format()`、`to_any_error()` 全部开箱即用（同步关闭 `builtins/run_tests.ts:1578` 注释所留项）。
 
 ### 2.4 销毁序与零钩子解耦
 
 - **`BumpArena` 析构唯一入口**：`dropValue` 新增 `case "arena": this.dropBumpArena(v, site); return;`。作用域出口（`exit`）、提前返回/传播/跳转（`unwindTo`）、显式 `drop a`（`dropCell`）、重绑定 `a = BumpArena.new(…)`（`assign`/`store`）、结构体字段覆写 `d.arena = …`（`lwrite`）、宿主结构体/枚举/容器析构（`dropValue` 递归）及 `own a` 移交终点，**全部经既有析构链汇入 `dropBumpArena`，零新增语法特判**。
-- **三步协议（A-S3）**：
-  1. 校验 `v.res.live`（重复析构 → `Violation("DOUBLE_DROP")`）并 `release(v.res, "arena", site)`；校验 `entry.state === "Live" && entry.gen === v.gen`（否则内部断言 FC-11）；从 `ownedArenaHead` 双向链表摘除 `v.idx`；
-  2. 逻辑失效：若 `entry.gen >= arenaGenCap` 置 `retired = true`，否则 `entry.gen++`；
-  3. 分流释放：
-     - `entry.borrow === 0`：立即 `freeArenaChunks(v.head, site)`，`entry.head = null`，`entry.ownerDomain = 0n`；若 `retired` 置 `state = "Retired"`，否则置 `state = "Free"` 并 `free.push(v.idx)`（LIFO）；
-     - `entry.borrow > 0`：置 `entry.pending = true`，`entry.pendingHead = v.head`，`entry.head = null`，`entry.state = "Pending"`（块不释放、不入 `free` 栈）。待最后一个 `ArenaGuardV` 解锁使 `entry.borrow` 降为 `0` 时，执行 `freeArenaChunks(entry.pendingHead, site)`，清空 `pending`/`pendingHead`/`ownerDomain`，按是否饱和置 `"Retired"` 或 `"Free"` + `free.push(idx)`。
+- **三步协议（A-S3，含 R1 修正）**：
+  1. 校验 `v.res.live`（重复析构 → `Violation("DOUBLE_DROP")`）并 `release(v.res, "arena", site)`；校验 `entry.state === "Live" && entry.gen === v.gen && entry.gen < arenaGenCap`（否则内部断言 FC-11）；从 `ownedArenaHead` 双向链表摘除 `v.idx`；
+  2. **逻辑失效（先增后判饱和，R1）**：执行 **`entry.gen++`**；`const retired = entry.gen >= arenaGenCap`（递增后等于 `arenaGenCap` 即永久退役，不归还 `free` 栈）；
+  3. **分流释放**：
+     - `entry.borrow === 0`：立即 `freeArenaChunks(v.head, site)`，`entry.head = null`，`entry.ownerDomain = 0n`；若 `retired` 置 `state = "Retired"`（不入栈），否则置 `state = "Free"` 并 `free.push(v.idx)`（LIFO）；
+     - `entry.borrow > 0`：置 `entry.pending = true`，`entry.pendingHead = v.head`，`entry.head = null`，`entry.state = "Pending"`（块暂不释放、表项暂不入 `free` 栈；此时 `entry.gen` 已在第 2 步递增，故新访问自然因 `entry.gen !== ptr.gen` 判失效）。待最后一个 `ArenaGuardV` 解锁使 `entry.borrow` 降为 `0` 时，执行 `freeArenaChunks(entry.pendingHead, site)`，清空 `pending`/`pendingHead`/`ownerDomain = 0n`，再按 `entry.gen >= arenaGenCap` 置 `"Retired"`（不入栈）或 `"Free"` + `free.push(idx)`。
 - **零钩子解耦断言**：`Runtime` 维护只读单调计数器 `userDropHookCalls`（每次执行结构体/枚举用户 `drop` 钩子时递增）与 `dropValueCalls`（每次进入 `dropValue` 时递增）。`freeArenaChunks` 前后断言 `dropValueCalls === beforeDrop && userDropHookCalls === beforeHook`，从结构上与运行时双重锁死“域销毁不运行任何用户代码、不对 arena 对象调 `dropValue`”。
 
-### 2.5 单一真值源下沉方案（防坑 2）
+### 2.5 单一真值源下沉方案（防坑 2，R3 选方案 (a) + 依赖边界守卫）
 
-三类分类器全部下沉至中立层 `compiler/src/core/`（与既有 `core/drop_hook.ts`、`core/operator_attr.ts` 同层），`verify/` 与 `backend/js/` 共用，零 `verify/` 结论导入、零重复副本：
+三类分类器全部下沉至中立层 `compiler/src/core/`（与既有 `core/drop_hook.ts`、`core/operator_attr.ts` 同层），**严守现有 `core/*.ts` 纯依赖方向（只 import `frontend/` 与 `core/`，零 `verify/` 反向导入、零新增 `core/ → sema/` 依赖）**；Arena 闭集内建方法由 `verify/arena/arena_typing.ts` 与 `backend/js/arena_emit.ts` 直接查 `sema/builtin_index.ts`（`arena.jni` 唯一真值源）：
 
-| 分类器 | 现行位置 | 下沉目标（中立层 `core/`） | `verify/` 改动（零结论漂移） | `backend/js/` 消费方式 |
+| 分类器 | 现行位置 | 下沉目标（中立层 `core/`） | `verify/` 强制接入（零结论漂移） | `backend/js/` 消费方式 |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. `@safe` 覆盖范围与理由** | `verify/safe_attr.ts` (`isValidSafeAttr`, `STMT_SAFE_ALLOWED`, `collectClosureBodySpans`, `walkAstForStmtSafe`, `collectFnSafeScope`, `collectSafeScopes`, `coversDiag`) | **`core/safe_scope.ts`**：导出 `isValidSafeAttr`、`extractSafeReason`、`SafeScopeInfo`、`collectSafeScopes(core, enableStmt)`、`findInnermostSafeScope(scopes, span)` | `verify/safe_attr.ts` 改为直接调用 `collectSafeScopes` 与 `findInnermostSafeScope`（仅留 `SAFE_SUPPRESSIBLE` 与 `W0307` 逻辑） | `gen.ts` 装载每文件时调一次 `collectSafeScopes(inp.ast, true)`；`arenaEmit` 按 `expr.span` 调 `findInnermostSafeScope` 取 `{ safeSite, safeReason }` |
-| **2. `get()?` 借用位 vs 复制位分类（Q12/Q14/E-m1）** | `verify/ownership_checker.ts:361,437,1335` | **`core/arena_access.ts`**：导出 `ArenaGetRole = "local_bind" \| "ro_arg" \| "method_recv" \| "copy_slot"`、`matchArenaBorrowCall(e, tyOf)`、`isSingleObjGetBorrowRole(role)` | `verify/arena/arena_typing.ts` 复用 `isArenaRefType`/`isArenaMutType`/`lastArenaIndirectionInExpr`；`ownership_checker.ts` 可复用 `ARENA_BORROW_METHODS` 与 `isSingleObjGetBorrowRole`（仅搬迁纯判定，不改诊断结论） | `gen.ts` 在 `ValStmt`/`VarStmt` 传 `"local_bind"`、`arg(mode===null)` 传 `"ro_arg"`、`call` 接收者传 `"method_recv"`、其余走 `"copy_slot"`，统一查 `isSingleObjGetBorrowRole` |
-| **3. 6 类写入口与 4 类只读借用入口** | `verify/arena/arena_typing.ts:514` (`lastArenaIndirectionInExpr`) 与 `checkArenaMethodCall` | **`core/arena_access.ts`**：导出闭集 `ARENA_BUILTIN_METHODS`、`isArenaBuiltinMethod(ty, name)`、`lastArenaIndirectionInExpr(e, tyOf)`、`ArenaOpKind`（7 种规范操作枚举） | `verify/arena/arena_typing.ts` 改为从 `core/arena_access.ts` 导入 `lastArenaIndirectionInExpr` 等纯工具 | `arena_emit.ts` 与 `gen.ts` 直接按 `core/arena_access.ts` 枚举与 `lastArenaIndirectionInExpr` 分派到唯一出口 |
+| **2. `get()?` 借用位 vs 复制位分类（R3 方案 (a)）** | `verify/ownership_checker.ts`（`:361` `arenaBorrowCall`、`:1335` 绑定域锁、`:2045–:2061` 实参/接收者） | **`core/arena_access.ts`**：导出 `matchArenaBorrowCall(e, resolveType)` 与 **`classifyArenaGetRole(parent, e, resolveType)`**（基于“父 Core 节点 `ArenaGetParent` + 子表达式 `Expr`”的唯一判定函数，见下表） | `borrow_cfg/ir.ts` 在 `BcStmt("bind")` 增可选 `readonly srcStmt?: ValStmt \| VarStmt`（`build.ts:869,893` 透传）；`ownership_checker.ts`（`:361`/`:1335`/`:2045–:2061`）**经 `BcExpr.src` / `BcStmt.srcStmt` 强制改用** `matchArenaBorrowCall` 与 `classifyArenaGetRole`，并用 `impact_scan` 锁零漂移 + 新增全量语料一致性测试 | `gen.ts` 在 `ValStmt` / `VarStmt` / `CallArg` / `MethodRecv` / 其余位置把父 Core 节点与子表达式直接交给同一个 `classifyArenaGetRole` |
+| **3. 路径末级 Arena 间接与类型谓词** | `verify/arena/arena_typing.ts`（`:51–:72`、`:514–:541` `lastArenaIndirectionInExpr`） | **`core/arena_access.ts`**：导出 `ArenaRefType`、`isArenaRef`、`isArenaMut`、`isArenaStr(t, expandAlias)`、`isArenaSlice(t, expandAlias)`、`lastArenaIndirectionInExpr(e, resolveType)`、`ArenaOpKind`（**通过 `resolveType` / `expandAlias` 回调注入，不依赖 `DeclCheckCtx`，零 `verify/` 导入**） | `verify/arena/arena_typing.ts` 传入 `(x) => expandTypeAlias(dc, synthFn(x))` 复用 `core/arena_access.ts`；内建闭集方法继续直接查 `sema/builtin_index.ts` | `arena_emit.ts` 与 `gen.ts` 传入 `(x) => expandAliasWithMap(x.ty, aliasMap)` 复用 `core/arena_access.ts`；内建闭集方法同样直接查 `sema/builtin_index.ts` |
+
+#### `classifyArenaGetRole(parent, e, resolveType)` 封闭规则与 R3 五种边界形态定性
+
+`ArenaGetRole = "local_bind_read" | "local_bind_mut" | "ro_arg" | "method_recv" | "view_borrow" | "copy_slot"`。
+`ArenaGetParent = { kind: "ValStmt", stmt: ValStmt } | { kind: "VarStmt", stmt: VarStmt } | { kind: "CallArg", mode: "mut" | "own" | null } | { kind: "MethodRecv" } | { kind: "Other" }`。
+
+- 切片/字符串接收者（`arena str` / `arena []T` / `arena(mut) []T`）的 `get()` / `get_opt()` 无论父节点为何一律判 **`"view_borrow"`**（产出视图，登记 `active_slice_reads` + `KR`）；`get_mut()` 一律判 **`"local_bind_mut"`**（或 `PlaceCall` 临时可写守卫）。
+- 单对象接收者（`arena T` / `arena(mut) T`）的 `get_mut()` 在 `ValStmt`/`VarStmt` 判 **`"local_bind_mut"`**，在 `MethodRecv` 判 **`"method_recv"`**，其余为单次写/临时可写借用；`get_opt()` 恒按可选复制位（查 `active_muts`，冲突/失效返 `null`）。
+- **单对象 `p.get()?` 的五种关键边界形态（R3 逐条锁定，`ownership_checker.ts` 与 `gen.ts` 严格共用同一结果）**：
+
+| 边界形态 | Core AST 父节点与子表达式 | `classifyArenaGetRole` 返回 | 语义与健全性依据 |
+| :--- | :--- | :---: | :--- |
+| **`val r: T = p.get()?`**（带显式类型标注的 `val`） | `ValStmt`（`pattern: PatternBinding`、`typeAnn: T`）+ `PropagateExpr(CallExpr(p.get))` | **`"local_bind_read"`（借用位）** | `next/04 §4.2` L358 明确写明 `val r = p.get()?`（`val r: T = p.get()?`，Q12）为局部只读借用绑定：登记 `active_reads` + `KR`，`ownership_checker` 挂同函数域锁 |
+| **`var r = p.get()?`**（含 `var r: T = p.get()?`） | `VarStmt` + `PropagateExpr(CallExpr(p.get))` | **`"copy_slot"`（复制位）** | `var r` 为可变局部槽（静态类型 `T` 非 `borrow T`，`ownership_checker.ts:3322` 放行 `r.f = v` 与 `r = other`）；若存 `ArenaGuardV(obj_read)` 会写穿只读 `arena T` 破坏健全性！故单对象 `var r = p.get()?` 必须走复制位（查域与 `active_muts` 冲突后按位复制进局部可变槽并立即释放临时借用，不持 `active_reads`/`KR`；`ownership_checker` 同判不挂域锁，全仓 0 既有语料漂移）。注：`var g = p.get_mut()?` / `var m = s.get_mut()?` 仍为 `"local_bind_mut"`（兼容 `E0325-N2.jn:12`），`var v = s.get()?` 仍为 `"view_borrow"` |
+| **`val r = own p.get()?`**（含 `val own r = p.get()?`） | `ValStmt` + `OwnExpr(PropagateExpr(CallExpr(p.get)))` | **`"local_bind_read"`（借用位）** | `core/02 §2.1`（台账 D114）：`p.get()?` 是平凡类型临时调用结果，多写的 `own` 是空操作（`W0203`）；`classifyArenaGetRole` 在 `ValStmt` 上剥除 `OwnExpr`（与 `ownership_checker.ts:1329,1335` 现行行为完全一致，0 漂移），按 `val r = p.get()?` 归局部只读借用绑定 |
+| **带括号写法 `val r = (p.get()?)`、`foo((p.get()?))`、`(p.get()?).m()`、`return (p.get()?)`** | `core/lower.ts:36-37` 已剥除 `GroupExpr`，仅在节点留 `grouped?: true` 透明标记 | **与无括号完全相同**（依次为 `"local_bind_read"` / `"ro_arg"` / `"method_recv"` / `"copy_slot"`） | 对齐台账 D12 括号透明裁定（`core/ast.ts:91-95`）：`classifyArenaGetRole` 忽略 `grouped`，检查器与生成器天然一致 |
+| **`??` 右侧 `opt ?? p.get()?` / `val r = opt ?? p.get()?` / `x ?? return p.get()?`** | 父节点为 `BinaryExpr("??")` 或 `DivergeExpr`（归 `{ kind: "Other" }`） | **`"copy_slot"`（复制位）** | `val r = opt ?? p.get()?` 的初始化式是合流表达式而非直接借用绑定，左臂产拥有值而右臂若产守卫会导致绑定析构态分裂；`ownership_checker.ts:437-478` 亦不挂域锁。故单对象一律走复制位（查域与 `active_muts` 后按位复制立即释放）。注：切片/串 `opt ?? s.get()?` 产出视图恒为 `"view_borrow"`，仅右臂求值时建守卫并在绑定/合流处移交 |
+
+**双保险一致性守卫（Batch 1 落地）：** ① 迁移 `ownership_checker.ts` 后即跑 `impact_scan` 锁全仓 0 漂移；② 在 `compiler/tests/runtime/jrt_tests.ts` 增一条自动化一致性测试：对全部 Arena 语料分别收集 `ownership_checker.ts` 判定为借用位的 `get()` 源码 span 集合与 `gen.ts` / `ArenaEmitter` 判定为借用位的 `get()` span 集合，断言两集合**完全相等**。
 
 ### 2.6 出口释放单一机制（沿用 `S2.2-3` §2.6）
 
@@ -347,14 +370,14 @@ export interface ArenaEntry {
 | `own` 易主（如 `val d = Document { arena: own a, root: r }`） | `move`/`take` 将旧槽置 `moved`、新槽 `owned=true` | `BumpArena` 只在新主终点析构一次 |
 | **跨 `.await` 乱序摘除（`next/04 §4.2` / `§7`）** | **当前 `jrt` 不可达**（`gen.ts` 尚无 `AwaitExpr` / `async fn` 状态机，属 `v0.4`） | 侧表底层仍按**按值摘除**实现（天然支持乱序），`gen.ts` 遇 `AwaitExpr` 保持 `Unsupported`（FC-16） |
 
-**已跨入的内部子路径不重复检查（A-S10 末句）：**
+**已跨入的内部子路径不重复检查（A-S10 末句）与 `m[i]` 动态标记说明（R4）：**
 - `ArenaGuardV(obj_read | obj_mut)` 的 `guard.at` 是**已授权位置**（不带 `arenaSliceElem` 标记）；通过 `r`/`g`/`self`/`param` 做的内部读/写/字段访问直接读写 `chunk.cells[slot]`（仍受 `chunk.freed` UAF 保护与 `rcheck` `writeGate` 保护），不重复入侧表、不误撞自身登记项。
-- `ArenaGuardV(slice_mut)`（`val m = s.get_mut()?`）的 `View` 携带 `arenaSliceMut: { header, chunk, base }`，其元素 `m[i]`（及派生子切片 `m[a..b][k]`）产出携带 `arenaSliceElem: { header, chunk, slot }` 的 `Loc`：`lwrite`/`indexSet`/`compoundAssign` 见 `arenaSliceElem` 自动过单元素写检查点（冲突报 `RUNTIME_BORROW_VIOLATION`），`mutPlace`/`call(mut self)`/`closure(mut)` 见 `arenaSliceElem` 自动入 `active_muts` + `KR`！
+- `ArenaGuardV(slice_mut)`（`val m = s.get_mut()?`）的 `View` 携带 `arenaSliceMut: { header, chunk, base }`，其元素 `m[i]`（及派生子切片 `m[a..b][k]`）产出携带 `arenaSliceElem: { header, chunk, slot }` 的 `Loc`：`lwrite`/`indexSet`/`compoundAssign` 见 `arenaSliceElem` 动态执行单元素写检查点（冲突报 `RUNTIME_BORROW_VIOLATION`），`mutPlace`/`call(mut self)`/`closure(mut)` 见 `arenaSliceElem` 动态入 `active_muts` + `KR`。**这是 `ArenaEmitter.emitAccess` 单一发射出口的唯一封闭例外**（理由与第 2 单处置见 §2.9 与 §11）。
 
 ### 2.7 活跃读写侧表、进入/退出保序与冲突分流总表
 
-**进入保序（严格 4 步，A-S10）：**
-1. 校验非空（`ptr !== null`）、`entry.state === "Live"`、`entry.ownerDomain === currentDomain`、`entry.gen === ptr.gen`（失配 → 失效结果，不查侧表、不改计数）；
+**进入保序（严格 4 步，A-S10，含 R2 修正）：**
+1. **规范三条校验谓词（与 `next/04 §4.1` 逐字一致，不掺杂 `state`）**：校验非空（`ptr !== null`，对应 `x.idx != u32::MAX`）、`entry.ownerDomain === atab.currentDomainId`、`entry.gen === ptr.gen`（任一失配 → 直接返回失效结果，不查侧表、不改计数）。**三条通过后**，再做内部不变量断言 `if (entry.state !== "Live") throw new Error("jrt 内部断言：Arena 表项状态不变量破损")`（同 FC-11 口径；因 `Free`/`Pending`/`Retired`/`Reused` 全部已由 `gen++` 或 `ownerDomain = 0n` 拦截，绝不可能漏入非 `Live` 状态）；
 2. 若需持 `KR`，校验 `entry.borrow < arenaBorrowCap`（达上限 → 抛 `Fault("BORROW_COUNT_OVERFLOW")`，不改侧表与计数）；
 3. 查侧表冲突（写入口与写检查点查 `active_muts` + `active_reads` + `active_slice_reads`；只读借用与复制位仅查 `active_muts`；单字段读不查侧表；命中 → 冲突结果，不改侧表与计数）；
 4. 若需持 `KR`：`entry.borrow++` 并压入对应侧表（`slice_mut` 只 `borrow++` 不入侧表）。
@@ -418,8 +441,12 @@ export interface ArenaElidePolicy {
 }
 ```
 
-- **第 1 单：** `ArenaEmitter` 固定使用 `NO_ELIDE_POLICY`（均返回 `false`），输出 `rt.arenaAccess(op, track, ptr, opts, site)`（其中 `opts` 携带 `{ index, fieldPath, rhs, compoundOp, safeSite, safeReason, elideCheck: false, elideBorrow: false }`）。
+- **第 1 单：** `ArenaEmitter` 固定使用 `NO_ELIDE_POLICY`（均返回 `false`，不实现开关），输出 `rt.arenaAccess(op, track, ptr, opts, site)`（其中 `opts` 携带 `{ index, fieldPath, rhs, compoundOp, safeSite, safeReason, elideCheck: false, elideBorrow: false }`）。
 - **第 2 单：** 仅需在 `generateJs` 选项里注入 `ArenaElideAnalyzer implements ArenaElidePolicy`；当 `elideDomainCheck(req)` 为真时 `opts.elideCheck = true`（`jrt` 跳过 `ArenaTable` 代际校验直达块槽位，块释放后仍由 `chunk.freed` 抓出 `UAF`）；当 `elideBorrowEntry(req)` 为真时 `opts.elideBorrow = true`（`jrt` 跳过侧表登记，遇别名写立即在差分中暴露不一致）。**第 1 单代码零重构。**
+- **单一发射出口的唯一封闭例外（R4 显式声明）：**
+  - 所有**静态类型为 `arena` 胖指针**的访问（6 写 / 4 读借 / 复制位 / 单字段读 / `set` / `get` / `get_opt` / `get_mut` / `for x in s`）全部经 `ArenaEmitter.emitAccess(req)` 发出；
+  - **唯一例外**：`val m: []T = s.get_mut()?` 及其派生子切片 `m[a..b]` 的表面静态类型是普通切片视图 `[]T`（`next/04 §4.2` 第 5 条），可传入任意 `fn f(xs: []T)` 辅助函数或与 `new stack` / `Vec.as_slice()` 在分支合流，`gen.ts` 静态上无法区分一个 `[]T` 是否来自 arena。因此，`m[i]` 的单元素写检查点（`lwrite`/`indexSet`/`compoundAssign`）与单元素 `mut` 借用（`mutPlace`/`call(mut self)`/`closure(mut)`）由 `jrt` 经 `Loc.arenaSliceElem` 动态触发，**不经过 `ArenaEmitter.emitAccess`**；
+  - **第 2 单处置契约**：`s.get_mut()?` 入口本身仍经 `ArenaEmitter.emitAccess` 发射并受 `ArenaElidePolicy` 控制；进入后 `m` 已持切片 `KR`，`m[i]` 本就不做域/代际校验；而 `Loc.arenaSliceElem` 触发的单元素写检查点与 `active_muts` 登记在第 2 单中**显式声明为不可消除**（开/关消除模式一律常开，杜绝跨 `[]T` 别名误消除）。
 
 **`gen.ts` 与 `jrt.ts` / `arena_rt.ts` 分工总表：**
 
@@ -429,7 +456,8 @@ export interface ArenaElidePolicy {
 | `new arena(a) T { … }`（`NewExpr` `ctor === "arena"`，先求 `a` 再求操作数） | `arenaAllocObj(aLoc, tn, val, site)` |
 | `a.alloc_str` / `alloc_slice` / `alloc_slice_mut` / `alloc_slice_fill` / `empty_slice` | `builtin` 按 `base.k === "arena"` 分派到 `arena_rt.ts` |
 | 胖指针元数据方法 `len` / `at` / `eq` / `clone` 与子切片 `s[i..j]` | `builtin` / `index` / `eq` / `valClone` 按 `base.k === "arena_ptr"` 分派 |
-| 全部 6 写 / 4 读借 / 复制位 / 单字段读 / `set` / `get` / `get_opt` / `get_mut` / `for x in s` | **全部经 `arenaEmit.emitAccess(req)` 单一出口** → `rt.arenaAccess(...)` |
+| 全部静态 `arena` 胖指针访问（6 写 / 4 读借 / 复制位 / 单字段读 / `set` / `get` / `get_opt` / `get_mut` / `for x in s`） | **全部经 `arenaEmit.emitAccess(req)` 单一出口** → `rt.arenaAccess(...)` |
+| 唯一例外：`val m: []T = s.get_mut()?` 派生的 `m[i]` 单元素写与单元素 `mut` 借用（静态类型已擦除为 `[]T`） | 由 `jrt` `lwrite`/`indexSet`/`compoundAssign`/`mutPlace`/`call` 见 `Loc.arenaSliceElem` 动态触发（第 2 单明确不可消除） |
 | 调用级借用释放 | `rt.dropTempCell(gLoc, site)`（调用返回立即释放；早退 `?` 由 `tend` 释放） |
 
 ### 2.10 `run.ts` 自动驱动扩展
@@ -454,11 +482,11 @@ export interface ArenaElidePolicy {
 | 流水线阶段 | 读写内容 | 本单改动 | 平行状态表核查 |
 | :--- | :--- | :--- | :--- |
 | 1. 前端解析与门禁（`lexer`/`rd_parser`/`feature_gate`/`syntax_checker`） | 解析 `new arena(a)`、`arena(mut)`、`AnnotatedStmt`；门禁 `E0109` 已放开 | 无 | 无 |
-| 2. Core 去糖与名字解析（`core/lower`、`resolve/resolver`） | 无运行期状态；新增中立纯函数模块 `core/safe_scope.ts`、`core/arena_access.ts` | 新增纯无状态分类器 | 零模块级可变状态（E37 清洁） |
-| 3. 语义验证（`verify/decl_check`、`verify/arena/*`、`verify/safe_attr.ts`、`verify/ownership_checker.ts`、`verify/effect_inferencer.ts`、`verify/bounds_prover.ts`） | 静态类型、借用、R4 溯源、`@safe` 放行；产出 Core 节点 `e.ty`/`e.coerce`/`e.inst` | 仅把纯分类器改为 import `core/safe_scope.ts` 与 `core/arena_access.ts`，不改任何诊断结论 | **消除**平行分类风险；零新增表 |
-| 4. 参考后端生成（`backend/js/gen.ts`、`backend/js/arena_emit.ts`） | 只读 Core AST + `e.ty` + `core/safe_scope.ts`；经单一出口 `ArenaEmitter` 发射调用 | §2.9 | 无运行期表；`safeScopes` 仅在单次 `generate()` 内局部持有，不跨调用存活（E37 清洁） |
+| 2. Core 去糖与名字解析（`core/lower`、`resolve/resolver`） | 无运行期状态；新增中立纯函数模块 `core/safe_scope.ts`、`core/arena_access.ts`（均只依赖 `frontend/` 与 `core/`，零新增向 `sema/` 或 `verify/` 的依赖方向） | 新增纯无状态分类器 | 零模块级可变状态（E37 清洁） |
+| 3. 语义验证（`verify/decl_check`、`verify/arena/*`、`verify/safe_attr.ts`、`verify/ownership_checker.ts`、`verify/borrow_cfg/*`、`verify/effect_inferencer.ts`、`verify/bounds_prover.ts`） | 静态类型、借用、R4 溯源、`@safe` 放行；产出 Core 节点 `e.ty`/`e.coerce`/`e.inst` | `safe_attr.ts` / `arena_typing.ts` / `ownership_checker.ts`（经 `BcExpr.src` + `BcStmt.srcStmt`）强制复用 `core/safe_scope.ts` 与 `core/arena_access.ts`，不改既有诊断结论 | **彻底消除**平行分类风险（R3 方案 (a)）；零新增表 |
+| 4. 参考后端生成（`backend/js/gen.ts`、`backend/js/arena_emit.ts`） | 只读 Core AST + `e.ty` + `core/safe_scope.ts` + `core/arena_access.ts` + `sema/builtin_index.ts`；静态 `arena` 访问全部经单一出口 `ArenaEmitter` 发射 | §2.9 | 无运行期表；`safeScopes` 仅在单次 `generate()` 内局部持有，不跨调用存活（E37 清洁） |
 | 5. 审计运行时（`runtime/jrt.ts`、`runtime/arena_rt.ts`） | **唯一**持有全局 `ArenaTable`、首块头部侧表、块资源、`ARENA_STALE_ACCESS` 事件 | §2.2～§2.8 | **唯一真值运行期状态**，全部挂在 `Runtime` 实例上，无模块级全局单例 |
-| 6. 装载、驱动与语料工具（`run.ts`、`corpus.ts`、`tools/spec_corpus.ts`） | 自动驱动、结果归类 | §2.10（及待裁定 A5 的 `spec_corpus.ts` `ld.tests` 支持） | 无运行期状态 |
+| 6. 装载、驱动与语料工具（`run.ts`、`corpus.ts`、`tools/spec_corpus.ts`） | 自动驱动、结果归类 | §2.10（按 Q1 A5(i)-B，**不改 `spec_corpus.ts` 的 `ld.tests` 行为**，仅同步 `collectDecls` 对 `dep.extra` 类型声明的收集） | 无运行期状态 |
 
 **核对结论：** 全流水线不存在平行运行期状态表，不存在按裸名索引的第二张表，不新增任何模块级可变状态（E37 零新增）。
 
@@ -480,13 +508,13 @@ export interface ArenaElidePolicy {
 | `View` / `Loc` | `jrt.ts:198`、`:222` | `View` 增加可选 `arenaSliceMut`；`Loc` 增加可选 `arenaSliceElem`（用于 `m = s.get_mut()?` 派生切片单元素写检查点与单元素 `mut` 借用） |
 | `GuardV` | `jrt.ts:255`～`:274` | 并入 `ArenaGuardV`（`chan: "arena"`） |
 | `Value` | `jrt.ts:301`～`:322` | 并入 `BumpArenaV \| ArenaPtrV` |
-| `RuntimeOptions` | `jrt.ts:486`～`:490` | 增可选 `arenaGenCap`、`arenaBorrowCap`、`arenaAllocCap`（测试专用，待裁定 A2/A3） |
+| `RuntimeOptions` | `jrt.ts:486`～`:490` | 增可选 `arenaGenCap`、`arenaBorrowCap`、`arenaAllocCap`（测试专用，Q1 已拍板 A2/A3=A） |
 | `Runtime` 构造函数 | `jrt.ts:564`～`:583` | 增 `private readonly atab = new GlobalArenaTable(opts)`、`readonly arenaFaultEvents: ArenaStaleEvent[] = []`；从 `BUILTIN_ERRORS_ALL` 派生登记 `ArenaError`（含 `Invalid` / `Borrowed`） |
 | `release` / `leaks` | `jrt.ts:1062` / `:1069` | 不改；`arena`、`arena_chunk`、`guard` 的“恰好一次”与零泄漏靠它们兜底 |
 | `exit` / `unwindTo` / `tend` | `jrt.ts:1096` / `:1119` / `:2339` | 不改控制流；自动析构拥有槽中的 `BumpArenaV` 与 `ArenaGuardV` |
 | `writeGate` | `jrt.ts:869` | 不改语义；`arena_rt.ts` 的块释放与内部写操作不绕过 `writeGate`，`jrt_tests.ts` FC-16 源码扫描同步登记 |
-| `lwrite` / `indexSet` / `compoundAssign` | `jrt.ts:1252` / `:3118` / `:3142` | 若目标 `Loc` 带 `arenaSliceElem`，先执行 Arena 单元素写检查点（冲突报 `RUNTIME_BORROW_VIOLATION`） |
-| `mutPlace` | `jrt.ts:880` | 若 `p` 带 `arenaSliceElem`，进入 `active_muts` + `KR` 并返回授权 `Loc` 与临时守卫 |
+| `lwrite` / `indexSet` / `compoundAssign` | `jrt.ts:1252` / `:3118` / `:3142` | R4 唯一封闭例外：若目标 `Loc` 带 `arenaSliceElem`（来自 `m = s.get_mut()?`），动态执行 Arena 单元素写检查点（冲突报 `RUNTIME_BORROW_VIOLATION`；第 2 单不可消除） |
+| `mutPlace` | `jrt.ts:880` | R4 唯一封闭例外：若 `p` 带 `arenaSliceElem`，动态进入 `active_muts` + `KR` 并返回授权 `Loc` 与临时守卫（第 2 单不可消除） |
 | `deref` | `jrt.ts:1414` | `case "guard"` 若 `chan === "arena"` 且为切片/串守卫则返回 `g.view`，否则返回 `lread(g.at)`（均校验 `chunk.freed`） |
 | `place` | `jrt.ts:4501` | 若槽内为 `ArenaGuardV(obj_read \| obj_mut)` 直接返回 `g.at`（RF-6） |
 | `retBinding` | `jrt.ts:2443` | 若槽内为 `ArenaGuardV`，返回 `copy(deref(v))`（绝不移出守卫，令其在出口释放） |
@@ -505,12 +533,12 @@ export interface ArenaElidePolicy {
 | 触点 | 位置（`10a4b610`） | 保留 / 改动策略 |
 | :--- | :--- | :--- |
 | `generate` | `gen.ts:386`～`:440` | 为每份 `inp.ast` 调 `collectSafeScopes(inp.ast, true)` 交给 `ArenaEmitter` |
-| `ValStmt` / `VarStmt` | `gen.ts:1964`～`:2039` | 用 `matchArenaBorrowCall(s.value)` 识别 `local_bind` 角色经 `ArenaEmitter` 发借用模式 `get()` / `get_mut()` |
+| `ValStmt` / `VarStmt` | `gen.ts:1964`～`:2039` | 调用 `core/arena_access.ts` 的 `classifyArenaGetRole`（R3 方案 (a)，与 `ownership_checker.ts` 同一函数）分派 `local_bind_read` / `local_bind_mut` / `view_borrow` / `copy_slot` 经 `ArenaEmitter` 发射 |
 | `AssignStmt` / `lvaluePath` / `lvalueSeg` | `gen.ts:2150`～`:2250` | `PlaceCall` 识别 `arena(mut)` 接收者经 `ArenaEmitter` 发 `get_mut()`；直接路径写（`p.f = v`、`*p = v`、`s[i] = v`、`s[i].f = v`、`p.children[i].parent = p`、`+=`）经 `ArenaEmitter` 发 `write_single` |
 | `ForStmt` | `gen.ts:2314`～`:2392` | `s.iter` 为 `arena []T`/`arena(mut) []T`/`arena str` 时，经 `ArenaEmitter` 发 `borrow_read_slice` 并在外围作用域持有 `ArenaGuardV` |
 | `ClosureExpr` | `gen.ts:1698`～`:1790` | `c.mode === "mut"` 且 `lastArenaIndirectionInExpr(c.init)` 命中时，经 `ArenaEmitter` 发 `borrow_mut_obj` 并在外围作用域持有 `ArenaGuardV` |
 | `gpPlain`: `UnaryExpr("*")` / `FieldExpr` / `IndexExpr` / `NewExpr` | `gen.ts:2735` / `:2755` / `:2768` / `:2939` | `NewExpr(arena)` 调 `rt.arenaAllocObj`；`*p`/`*s`、`p.f`、`s[i]` 经 `ArenaEmitter` 统一发出（`s[i..j]` 走零拷贝子切片） |
-| `call` / `arg` | `gen.ts:3643`～`:3861` | 静态拥有者加 `"BumpArena"`；`arena` 胖指针闭集内建方法 vs 目标 `T` 穿透方法由 `core/arena_access.ts` 唯一分派；`foo(*p)`、`foo(p.get()?)`、`p.get()?.m()`、`p.m()`、`(*p).m()`、`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])` 经 `ArenaEmitter` 发调用级借用并在调用返回后立即 `dropTempCell` |
+| `call` / `arg` | `gen.ts:3643`～`:3861` | 静态拥有者加 `"BumpArena"`；`arena` 胖指针闭集内建方法 vs 目标 `T` 穿透方法查 `sema/builtin_index.ts` 单一真值源；`foo(*p)`、`foo(p.get()?)`、`p.get()?.m()`、`p.m()`、`(*p).m()`、`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])` 经 `classifyArenaGetRole` + `ArenaEmitter` 发调用级借用并在调用返回后立即 `dropTempCell` |
 | `AnnotatedStmt` | `gen.ts:2122` | 保持穿透 `this.stmt(s.stmt)`（`@safe` 范围已由 `core/safe_scope.ts` 按 span 统一计算，不在 `gen.ts` 另建状态栈） |
 
 ### 4.3 `run.ts`、`spec_corpus.ts`、`verify/` 与测试触点
@@ -518,16 +546,18 @@ export interface ArenaElidePolicy {
 | 文件 | 位置 | 改动策略 |
 | :--- | :--- | :--- |
 | `compiler/src/backend/js/run.ts` | `:208`、`collectDecls`、`:309` `sampleValue` | 扩 `TypeAliasDecl` + 跨模块声明 + `BumpArena` / `arena` 样本合成（含防自引用死循环） |
-| `compiler/tools/spec_corpus.ts` | `:332`～`:336` | `collectDecls` 合并 `dep.extra` 类型声明（仅驱动入口仍取 `asts`）；若 A5 选 A，`ld.tests` 并入执行 |
+| `compiler/tools/spec_corpus.ts` | `:332`～`:336` | 仅让 `collectDecls` 合并 `dep.extra` 类型声明（驱动入口仍只取 `asts`）；**按 Q1 A5(i)-B 不改 `ld.tests` 行为，不影响 `E0106-P8`～`P13`** |
 | `compiler/src/verify/safe_attr.ts` | `:33`～`:187` | 改为调用 `core/safe_scope.ts`，零语义变化 |
-| `compiler/src/verify/arena/arena_typing.ts` | `:51`～`:72`、`:514`～`:541` | 改为复用 `core/arena_access.ts` 纯函数，零语义变化 |
-| `compiler/tests/runtime/jrt_tests.ts` | `:1118`（FC-16 源码扫描）与末尾 | 登记 `arena_rt` 写存储方法；新增 §6 全部单元与变异区分测试 + 独立性导入守卫 |
+| `compiler/src/verify/arena/arena_typing.ts` | `:51`～`:72`、`:514`～`:541` | 改为以回调注入复用 `core/arena_access.ts` 纯函数（零 `core/ → verify/` 反向导入），零语义变化 |
+| `compiler/src/verify/borrow_cfg/ir.ts` & `build.ts` | `ir.ts:130`、`build.ts:869,893` | `BcStmt("bind")` 增可选 `readonly srcStmt?: ValStmt \| VarStmt`，供 `ownership_checker.ts` 接入 R3 方案 (a) |
+| `compiler/src/verify/ownership_checker.ts` | `:361`、`:1335`、`:2045–:2061` | 强制改用 `core/arena_access.ts` 的 `matchArenaBorrowCall` 与 `classifyArenaGetRole`（经 `BcExpr.src`/`BcStmt.srcStmt`），`impact_scan` 锁 0 漂移 |
+| `compiler/tests/runtime/jrt_tests.ts` | `:1118`（FC-16 源码扫描）与末尾 | 登记 `arena_rt` 写存储方法；新增 §6 全部单元与变异区分测试 + R3 借用位一致性守卫 + 独立性导入守卫 |
 | `compiler/tests/builtins/run_tests.ts` | `:1578` | 补 `ArenaError.Invalid.error_code()` / `ArenaError.Borrowed.error_code()` / `message()` / `format()` 运行断言 |
-| `compiler/tests/spec_corpus/` | 26 条 `exec: skip` + 新增语料 | 按 §7 清理 26 条 `skip`，补 P-35 P1～P11、N19、T1～T5、T12、T12b 与 `b01`～`b04` |
+| `compiler/tests/spec_corpus/` | 26 条 `exec: skip` + 新增语料 | 按 §7 清理 26 条 `skip`（含 `W0307-P2.jn` 保留原 `test` 块并补等价自由函数真跑），补 P-35 P1～P11、N19、T1～T5、T12、T12b 与 `b01`～`b04`（并在 `exec_tests.ts` 直接跑 `W0307-P2` 原 `test` 块） |
 
 ---
 
-## 5. 失败关闭防线清单（SOP §4.2 第 4 项，按 AST 消费点与运行期不变量系统清点）
+## 5. 失败关闭防线清单（SOP §4.2 第 4 项，按 AST 消费点与运行期不变量系统清点，零未决项）
 
 G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
@@ -539,11 +569,11 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 | **FC-2** | `KR` 计数下溢（`dropArenaGuard` 解锁前 `entry.borrow <= 0`） | 抛内部断言 `Error("jrt 内部断言：Arena KR 下溢")` | 静默夹到 0 |
 | **FC-3** | 侧表摘除时找不到对应条目（`active_reads` / `active_muts` / `active_slice_reads` 缺失待摘项） | 抛内部断言 `Error("jrt 内部断言：Arena 侧表摘除未命中")` | 静默忽略 |
 | **FC-4** | 访问已释放块（绕过代际校验触达 `chunk.freed === true` 或 `cell.dead === true` 或 `strBuf.freed === true`） | 抛 `Violation("UAF")`（计入 `BAD`，第 2 单差分测试核心抓手） | 读到旧值继续执行 |
-| **FC-5** | 在销毁过程中 / 已销毁待释放（`entry.state !== "Live"`，含 `"Pending"` / `"Free"` / `"Retired"`）经胖指针访问 | 校验阶段 `entry.gen !== ptr.gen || entry.state !== "Live"` 必拒：默认轨 `ArenaError.Invalid`、`get_opt` 返 `null`、`@safe` 抛 `Fault("ARENA_STALE_ACCESS")`；若绕过校验进入释放态触块则 FC-4 `Violation("UAF")` | 因 `Pending` 块未释而放行新访问 |
+| **FC-5** | 已销毁 / 待释放 / 复用 / 退役域的旧胖指针访问（R2 对齐规范） | 校验谓词严格只判规范三条（`ptr !== null && entry.ownerDomain === currentDomain && entry.gen === ptr.gen`），失配返回默认轨 `ArenaError.Invalid` / 可选轨 `null` / `@safe` 抛 `Fault("ARENA_STALE_ACCESS")`；**三条通过后**加内部不变量断言 `entry.state === "Live"`（同 FC-11，不将 `state` 掺入校验谓词）；若绕过校验触块则 FC-4 `Violation("UAF")` | 把 `entry.state === "Live"` 混进校验谓词掩盖 `gen`/`owner_domain` 缺陷，或因 `Pending` 块未释而放行新访问 |
 | **FC-6** | `owner_domain` 不匹配（`entry.ownerDomain !== atab.currentDomainId`） | 视为失效：默认轨 `ArenaError.Invalid`、`get_opt` 返 `null`、`@safe` 抛 `Fault("ARENA_STALE_ACCESS")`（事件 `reason: "domain_mismatch"`） | 跳过 `owner_domain` 校验 |
 | **FC-7** | 守卫出口未恰好释放一次（漏释或双释） | 双释 → `release(g.res)` 抛 `Violation("DOUBLE_DROP")`；漏释 → 驱动结束 `rt.leaks()` 抛 `Violation("LEAK")`（均计 `BAD`） | 吞掉重复解锁或跳过泄漏检查 |
 | **FC-8** | 块释放时触发用户代码或调用 `dropValue` | `freeArenaChunks` 前后断言 `dropValueCalls` 与 `userDropHookCalls` 增量均为 0，违者抛内部断言 | 对 Arena 内容递归调 `dropValue` |
-| **FC-9** | `KR` 达上限（`arenaBorrowCap`，默认 `u32::MAX`）再借用；或 `gen` 达上限（`arenaGenCap`，默认 `u32::MAX`）再销毁 | `KR` 满 → 抛 `Fault("BORROW_COUNT_OVERFLOW")`，不改计数与侧表；`gen` 满 → 置 `"Retired"` 永不入 `free` 栈 | 回绕到 0 |
+| **FC-9** | `KR` 达上限（`arenaBorrowCap`，默认 `u32::MAX`）再借用；或销毁先 `gen++` 达上限（`arenaGenCap`，默认 `u32::MAX`）（R1） | `KR` 满 → 抛 `Fault("BORROW_COUNT_OVERFLOW")`，不改计数与侧表；销毁先 `entry.gen++`，等于 `arenaGenCap` 即置 `"Retired"` 永不入 `free` 栈（`arenaNew` 断言 `entry.gen < arenaGenCap`） | 回绕到 0，或将 `gen == arenaGenCap` 的表项推回 `free` 栈再复用一次 |
 | **FC-10** | `dropValue` / `storage` / `coerce` / `arenaNew` 遇到未知值种类或非 Arena 值传给 Arena 原语 | 未知种类抛内部断言；值种类不符抛 `TypeConfusion`（`illtyped`） | 默认按 `trivial` 或按 `null` 吞掉 |
 | **FC-11** | `dropBumpArena` 时 `entry.gen !== v.gen` 或 `entry.state !== "Live"`，或重复析构同一 `BumpArena` | 重复析构 `v.res.live === false` → `Violation("DOUBLE_DROP")`；表项不变量破损 → 内部断言 | 静默跳过或二次推进 `gen` |
 
@@ -552,9 +582,9 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 | 编号 | AST 消费点 | 异常 / 边界场景 | 失败关闭动作 |
 | :- | :--- | :--- | :--- |
 | **FC-12** | `NewExpr(arena)` | `e.head.arena` 为 `null` 或不在当前作用域，或槽内不是 `BumpArenaV` | `gen` 抛 `Unsupported`；运行期非 `BumpArenaV` 抛 `TypeConfusion`；`a` 已 `Moved`/`Dropped` 抛 `READ_MOVED`/`UAF` |
-| **FC-13** | `CallExpr`（`BumpArena` 静态/实例、`arena` 内建、目标 `T` 穿透） | 未知 `BumpArena` 方法；`arena` 上非法方法；同名遮蔽走内建闭集不误穿透；`alloc_slice_fill` 负长或溢出 | 未知方法抛 `TypeConfusion`；`n < 0` 或溢出先于分配抛 `Fault("ARENA_SLICE_BAD_LENGTH")`；超 `arenaAllocCap` 抛 `Fault("OUT_OF_MEMORY")` |
+| **FC-13** | `CallExpr`（`BumpArena` 静态/实例、`arena` 内建、目标 `T` 穿透） | 未知 `BumpArena` 方法；`arena` 上非法方法；同名遮蔽走内建闭集不误穿透；`alloc_slice_fill` 负长或溢出；`BumpArena.new` 负 `cap` | 未知方法抛 `TypeConfusion`；`alloc_slice_fill` 的 `n < 0` 或溢出先于分配抛 `Fault("ARENA_SLICE_BAD_LENGTH")`；超 `arenaAllocCap` 抛 `Fault("OUT_OF_MEMORY")`；`BumpArena.new` 负 `cap` 暂按临时措施 `TEMP(T14)` 抛 `Fault("OUT_OF_MEMORY")`（对应缺口 `G-37`，不写锁定语料） |
 | **FC-14** | `FieldExpr` / `UnaryExpr("*")` / `IndexExpr`（含 `s[i..j]` 与 `s[i]`） | 对 `arena str` 做单点下标 `s[i]`（绕过 `E0339`）；对 `arena T` 做下标；`s[i]` / `s.at(i)` / `s[i..j]` 越界 | 种类不符抛 `TypeConfusion`；越界先于访问抛 `Fault("INDEX_OUT_OF_BOUNDS")`；`s[i]` 失效先报 `ARENA_STALE_ACCESS` 再判越界（空指针 `len == 0` 直访亦先报 `ARENA_STALE_ACCESS`） |
-| **FC-15** | `AssignStmt` / `LValue` / `PlaceCall` / 复合赋值 `op=` | 绕过 `E0324` 经只读 `arena T` / `arena []T` 写入、调 `get_mut`/`set`/`mut self`；`PlaceCall` 出现非 `get_mut` 方法 | **运行期核对 `ptr.mut === true`**？注：按 R0 §0 不复判纯静态只读约束，但 `arena str` 写入 / 非 `get_mut` `PlaceCall` 必抛 `TypeConfusion`/`Unsupported`；`arena(mut)` 写必过全侧表写检查点，冲突抛 `RUNTIME_BORROW_VIOLATION` / 返 `ArenaError.Borrowed` |
+| **FC-15** | `AssignStmt` / `LValue` / `PlaceCall` / 复合赋值 `op=`（R5 定锤，与 `ANV-4` 一致） | 绕过 `E0324` 经只读 `arena T` / `arena []T` 写入；绕过 `E0323` 写入 `arena str`；`PlaceCall` 出现非 `get_mut` 方法 | **定锤：`jrt` 不复判静态只读权限 `ptr.mut === true`**（按 R0 §0 第 1 条与 `ANV-4` 保持一致，`E0324` 登记为“仅靠静态拦截”）；但**强制失败关闭三件事**：① 对 `arena str`（`sub === "str"`）写入或 `get_mut` 必抛 `TypeConfusion`；② 非 `get_mut` 的 `arena` `PlaceCall` 在 `gen.ts` 必抛 `Unsupported`；③ 一切对 Arena 对象/元素的写入在改写存储前必过全侧表写检查点（`active_muts ∪ active_reads ∪ active_slice_reads`），冲突抛 `Fault("RUNTIME_BORROW_VIOLATION")` / 返 `Err(ArenaError.Borrowed)` |
 | **FC-16** | `ForStmt` / `ClosureExpr` / `AwaitExpr` | `for own x in own s`（绕过 `E0211` 对 `arena []T` 消费迭代）；闭包捕获未定义绑定；`AwaitExpr` 跨挂起乱序摘除 | `for own` 对 `arena_ptr` 抛 `TypeConfusion`；未定义捕获抛 `Unsupported`；`AwaitExpr` 维持 `Unsupported`（当前 `jrt` 不可达） |
 | **FC-17** | `MatchExpr` / `IsTestExpr` / `GuardStmt` / `ValStmt` 解构 | 绕过 `E0216` 对 `arena Node` 直接模式匹配 `is Node { kind }`；`val` 非绑定解构模式 | `matchAt` 不对 `ArenaPtrV` 自动脱壳（`variant` 匹配失败或 `TypeConfusion`）；`ValStmt` 解构维持 `Unsupported`；`some(v)`/`ok(v)` 遇 `ArenaGuardV` 必移交所有权防提前释放 |
 | **FC-18** | `ReturnStmt` / `PropagateExpr` / `CatchExpr` / `DropStmt` / `TypeQueryExpr` | `return r`（`r` 槽内为 `ArenaGuardV`）；`drop p`（`p: arena T`）；`sizeof`/`typeid` | `retBinding` 绝不把 `ArenaGuardV` 移出函数（按值复制内层、守卫留槽在出口释放）；`drop p` 对 `TrivialCopy` 空操作、`drop a` 触发 `dropBumpArena`；`sizeof`/`typeid` 走既定布局/指纹真值源 |
@@ -640,7 +670,7 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 | `E0515/E0515-P37/case.jn` | `NoDriver: 泛型函数`（`via_*<T>`） | **改标 `exec: driver`** | B3（`good` 非泛型入口已真执行） |
 | `W0306/W0306-P1.jn` | `NoDriver: arena 类型（vnext）` | **真跑** | B3（删 skip） |
 | `W0307/W0307-P1.jn` | `NoDriver: arena 类型（vnext）` | **真跑** | B3（删 skip） |
-| `W0307/W0307-P2.jn` | `noentry: 无可执行入口`（仅含 `test` 块） | **真跑**（按待裁定 A5） | B3（A5 选 A：`spec_corpus.ts` 支持运行 `ld.tests`，删 skip 真跑 `assert(ro.len() == 4)`） |
+| `W0307/W0307-P2.jn` | `noentry: 无可执行入口`（仅含 `test` 块） | **真跑（按 Q1 A5(i)-B）** | B3（**不改 `spec_corpus.ts`**，避免波及 `E0106-P8`～`P13`；在 `W0307-P2.jn` 保留原 `test "used safe in test block"` 块不变的同时补一个等价自由函数 `fn check_safe_narrow_len() -> usize` 供 `spec_corpus` 删 skip 真跑，维持 `expect: -` 零诊断变化，并在 `exec_tests.ts` 直接运行该 `test` 块断言 `ro.len() == 4`） |
 
 **汇总**：21 条真跑 + 5 条改标 `exec: driver`（其中 3 条的非泛型入口在 `spec_corpus` 与 `jenny run` 中真跑）= 26 条，**残留指向 `S2.3-2` 的 `exec: skip` 清零为 0**。
 
@@ -660,12 +690,13 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 ## 8. 台账扫描（防坑 5）
 
-**实际检索目录与正则：** `grep -rnE "Arena|BumpArena|ArenaError|ARENA_|active_reads|active_muts|\bKR\b|S2\.3-2|\bjrt\b|FaultCode|exec: skip" docs/ledger/`（当前 `compiler.md` 最大编号 **`D258`**，`spec_gap_ledger.md` 原最大编号 `G-34`，本步新增 `G-35`、`G-36`）。
+**实际检索目录与正则：** `grep -rnE "Arena|BumpArena|ArenaError|ARENA_|active_reads|active_muts|\bKR\b|S2\.3-2|\bjrt\b|FaultCode|exec: skip" docs/ledger/`（当前 `compiler.md` 最大缺陷 `D258`、最大临时措施由 `T13` 增至 **`T14`**，`spec_gap_ledger.md` 由 `G-34` 增至 **`G-37`**）。
 
 | 台账编号 | 摘要 | 归属判定 | 说明 |
 | :--- | :--- | :---: | :--- |
-| **`G-35`**（本步新增） | `runtime/03 §1` 草案 v1 落后于 `next/04` + `next/08` | **本单按 `next/04` 实现（A1 待裁定是否同步文档）** | §1.4 第 1 条 |
+| **`G-35`**（本步新增） | `runtime/03 §1` 草案 v1 落后于 `next/04` + `next/08` | **决策 Q1 A1=A：本单不同步文档，按 `next/04` 实现** | §1.4 第 1 条 |
 | **`G-36`**（本步新增） | `next/04 §6.6` L568 措辞残留 | **本单按 `next/04 §4.2` 执行** | §1.4 第 2 条 |
+| **`G-37` + `T14`**（返工新增） | `BumpArena.new(cap: isize)` 负 `cap` 规范缺口与失败关闭临时措施 | **决策 Q1 A5(ii)：暂按 `// TEMP(T14)` 抛 `OUT_OF_MEMORY`，不写锁定语料** | §1.4 第 3 条、§2.3 |
 | `D243` / `D244` / `D246` / `T13` / `G-34` | `S2.3-1b` / `S2.3-1d` 已验收关闭或退役的 Arena 项 | **已关闭/退役，不重开** | `D244` 泛型 `replace` 运行期验证由本单 T1 覆盖、差分由第 2 单覆盖 |
 | `D245` ②③ | `@tls static` / `shared(mutex)` 宿主路径 | **不相关（`wave1b` 第 3 单）** | `jrt` 暂不支持 `@tls static`，T7 标 skip |
 | `D127` / `D242` / `D256` / `D257` / `D258` | 泛型体复查、模式类型头、关联类型投影 | **不相关（`wave1b` / 独立排期）** | 与 Arena `jrt` 根因独立 |
@@ -676,37 +707,39 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 ## 9. 第 1 单分批、规模评估、撤回变异与门禁预期
 
-### 9.1 规模评估
+### 9.1 规模评估与 40 分钟熔断门槛
 
-预估新增/改动代码约 1,800～2,200 行（以 4 个新独立小模块为主，胶水代码极薄），测试与语料补齐集中在 3 个清晰批次内完成，预计实施耗时约 60～90 分钟，**在单次 120 分钟实施时限内可控，无需对第 1 单再拆**。
+本单同时涵盖 4 个新模块、`verify/` 三个文件（`safe_attr.ts`、`arena_typing.ts`、`ownership_checker.ts` + `borrow_cfg`）的下沉与接入、26 条语料清理、P1～P11 / N19 / T1～T5 / T12 / T12b 与三张运行期矩阵，初稿估计 60～90 分钟偏乐观，实操体量偏紧（预估新增/改动约 2,000～2,600 行，用时约 80～115 分钟）。
+
+- **硬熔断红线：** **Batch 1 若超过约 40 分钟，立即停下经 `NEED_HUMAN` 报再拆方案**（如拆出独立文档/语料单或将 Batch 2/3 切为串行子单），**严禁自行缩小本单范围（铁律 8）**。
 
 ### 9.2 分批计划
 
 每批严格遵守 `先红 → 实现 → 撤回变异 → 回测`：
 
-- **Batch 1：中立层下沉 + `arena_rt.ts` 核心 + 默认轨与 `ArenaError`**
-  - 落 `core/safe_scope.ts`、`core/arena_access.ts`，迁移 `verify/safe_attr.ts` 与 `verify/arena/arena_typing.ts` 的纯分类器（先验 `impact_scan` 零差异）；
-  - 落 `compiler/runtime/arena_rt.ts`：`GlobalArenaTable`、LIFO 复用、`owner_domain`、`gen` 饱和退役、`BumpArena`（`new` / `alloc_*` / `empty_slice` / `drop` / 延迟释放 / 零钩子释放）、`ArenaPtrV`、`ArenaGuardV`、`ArenaError` 从 `BUILTIN_ERRORS_ALL` 派生登记；
+- **Batch 1（40 分钟熔断检查点）：中立层下沉（含 R3 方案 (a)）+ `arena_rt.ts` 核心 + 默认轨与 `ArenaError`**
+  - 落 `core/safe_scope.ts`、`core/arena_access.ts`（纯 `core/` 零 `verify/`/`sema/` 依赖，回调注入），迁移 `verify/safe_attr.ts`、`verify/arena/arena_typing.ts` 与 `verify/ownership_checker.ts`（`borrow_cfg` 透传 `srcStmt`，经 `BcExpr.src`/`BcStmt.srcStmt` 强制接入 `classifyArenaGetRole`），**先验 `impact_scan` 零差异**；
+  - 落 `compiler/runtime/arena_rt.ts`：`GlobalArenaTable`、LIFO 复用、`owner_domain`、**R1 先 `gen++` 再判饱和退役**、**R2 规范三条校验谓词 + 通过后 `Live` 内部断言**、`BumpArena`（`new` 含 `// TEMP(T14)` 负 `cap` / `alloc_*` / `empty_slice` / `drop` / 延迟释放 / 零钩子释放）、`ArenaPtrV`、`ArenaGuardV`、`ArenaError` 从 `BUILTIN_ERRORS_ALL` 派生登记；
   - 接 `gen.ts` 的 `BumpArena.new`、`new arena(a)`、默认轨 `get` / `get_opt` / `get_mut` / `set`、`len` / `at` / `s[i..j]` / `eq` / `clone` 与 `PlaceCall`（`p.get_mut()?.f = v`）；
   - **先红格**：`b01`、`b03`、`b04`、`ArenaError.error_code` 单测、`jrt_tests` 默认轨/延迟释放/饱和退役/溢出/零钩子格（起点全部 `unrunnable` 或红）。
 - **Batch 2：`arena_emit.ts` 单一出口 + `@safe` 审计直访 + 全量侧表与冲突分流**
-  - 落 `compiler/src/backend/js/arena_emit.ts`（`NO_ELIDE_POLICY`），将全部 Arena 校验与侧表操作收口到 `ArenaEmitter.emitAccess`；
-  - 实现 6 类写入口（含 `mut self`、`mut` 实参、闭包 `mut` 捕获、单元素 `m[i]` 写与 `mut` 借用）、4 类只读借用入口（含 `p.m()`/`(*p).m()`/`foo(*p)`/`foo(p.get()?)`/`p.get()?.m()`/`for x in s`/`*s`）、整值复制位与单字段读、`ARENA_STALE_ACCESS` 诊断事件（带 `(idx, gen)` 与 `@safe` 位置/理由）、调用级借用立即释放与 `bindPayload` 守卫移交；
-  - **先红格**：`b02`、§6.1～§6.3 矩阵格、`cx01`/`cx02`/`cx03`/`v05`/`v06`/`T12b`、FC-1～FC-18（起点 `unrunnable` 或缺校验）。
+  - 落 `compiler/src/backend/js/arena_emit.ts`（`NO_ELIDE_POLICY`，消费 `sema/builtin_index.ts` 真值源），将全部静态 `arena` 访问收口到 `ArenaEmitter.emitAccess`（并落实 R4 唯一封闭例外 `Loc.arenaSliceElem` 动态触发）；
+  - 实现 6 类写入口（含 `mut self`、`mut` 实参、闭包 `mut` 捕获、单元素 `m[i]` 写与 `mut` 借用）、4 类只读借用入口（含 `p.m()`/`(*p).m()`/`foo(*p)`/`foo(p.get()?)`/`p.get()?.m()`/`for x in s`/`*s`）、整值复制位（含 R3 五种边界形态）与单字段读、`ARENA_STALE_ACCESS` 诊断事件（带 `(idx, gen)` 与 `@safe` 位置/理由）、调用级借用立即释放与 `bindPayload` 守卫移交；
+  - **先红格**：`b02`、§6.1～§6.3 矩阵格、`cx01`/`cx02`/`cx03`/`v05`/`v06`/`T12b`、FC-1～FC-18、R3 全量语料一致性测试。
 - **Batch 3：`run.ts` 自动驱动 + 26 条 `exec: skip` 清零 + P-35 语料与反例运行级验证 + G4 门禁**
-  - 扩展 `run.ts` 驱动（`BumpArena`、`arena` 胖指针、递归防环、`TypeAliasDecl`、跨模块结构）与 `spec_corpus.ts`（按 A5 裁定）；
-  - 清理 26 条 `exec: skip`（21 真跑 + 5 改标 `exec: driver`），落 P1～P11、N19、T1～T5、T12、T12b、`b01`～`b04` 与反例运行级格 `ANV-1`～`ANV-8`、独立性导入守卫；
-  - 导出副本全量 G4 验证、`fuzz --n 3000` 新种子、`patch_census`、`impact_scan`、全量撤回变异、`regression_catalog.md` 同步与文档闭环。
+  - 扩展 `run.ts` 驱动（`BumpArena`、`arena` 胖指针、递归防环、`TypeAliasDecl`、跨模块结构）；`spec_corpus.ts` 按 Q1 A5(i)-B 不改 `ld.tests`；
+  - 清理 26 条 `exec: skip`（21 真跑含 `W0307-P2.jn` 补等价自由函数 + 5 改标 `exec: driver`，并在 `exec_tests.ts` 直接运行 `W0307-P2` 原 `test` 块），落 P1～P11、N19、T1～T5、T12、T12b、`b01`～`b04` 与反例运行级格 `ANV-1`～`ANV-8`、独立性导入守卫；
+  - 导出副本全量 G4 验证、`fuzz --n 3000` 新种子、`patch_census`、`impact_scan`、全量 12 刀撤回变异、`regression_catalog.md` 同步与文档闭环。
 
-### 9.3 撤回变异清单（12 刀，覆盖交接单全部 11 项 + 零钩子）
+### 9.3 撤回变异清单（12 刀，覆盖交接单全部 11 项 + 零钩子；已按 R1/R2 校准隔离格）
 
-| 刀 | 撤回点 | 必变红的区分格 |
+| 刀 | 撤回点 | 必变红的隔离区分格 |
 | :- | :--- | :--- |
-| **M1** | 代际校验（跳过 `entry.gen === ptr.gen`） | `b02` / `T1`：`ARENA_STALE_ACCESS` 未触发且落入 `UAF` 或读到复用的新对象 |
-| **M2** | `owner_domain` 校验（跳过 `entry.ownerDomain === currentDomain`） | `jrt_tests` 异域注入格：应返 `ArenaError.Invalid` / 抛 `ARENA_STALE_ACCESS`（`domain_mismatch`），撤回后误放行 |
+| **M1** | 代际校验（跳过 `entry.gen === ptr.gen`） | **表项已复用隔离格（R2）**：域 A 占 `idx=0, gen=0` 分配 `p` 后 `drop a`，域 B 经 LIFO 复用同一 `idx=0`（`state="Live"`、`ownerDomain === currentDomain` 完全相同，**仅 `gen=1 !== p.gen=0` 不同**）；访问 `p` 期望 `Err(ArenaError.Invalid)` / `Fault("ARENA_STALE_ACCESS")`，撤回 `gen` 校验后校验误放行并落入 `Violation("UAF")`（绝不依赖 `ownerDomain` 兜底） |
+| **M2** | `owner_domain` 校验（跳过 `entry.ownerDomain === currentDomain`） | **Live + `gen` 匹配异域注入隔离格（R2）**：域 A 存活（`state="Live"`、`entry.gen === p.gen === 0` 完全相同），仅调 `atab.setEntryOwnerForTest(idx, 999n)` 注入异域；访问 `p` 期望 `Err(ArenaError.Invalid)` / `Fault("ARENA_STALE_ACCESS", reason: "domain_mismatch")`，撤回后因 `gen` 匹配且块存活直接静默返回旧值而变红 |
 | **M3** | `KR` 出口释放（`dropArenaGuard` 不执行 `entry.borrow--`） | 出口释放矩阵格：`val r = p.get()?` 退出后 `drop a` 仍滞留 `Pending`、块未释放 → `LEAK` |
 | **M4** | 延迟释放（`dropBumpArena` 不看 `entry.borrow`，直接 `freeArenaChunks`） | `cx01`（`T12`）与 `ANV-5`：旧读者在 `drop a` 后读取完好对象时误触发 `UAF` |
-| **M5** | `gen` 饱和退役（达 `arenaGenCap` 仍推回 `free` 栈复用） | `jrt_tests`（调小 `arenaGenCap`）：退役槽被新 `BumpArena` 复用并 ABA 撞上旧 `gen` |
+| **M5** | `gen` 饱和退役（`entry.gen >= arenaGenCap` 仍推回 `free` 栈复用） | **R1 饱和退役隔离格**：调小 `arenaGenCap = 2`，连续创建并销毁 `BumpArena` 直至表项 `idx=0` 的 `gen` 递增到 `arenaGenCap`（退役），再调一次 `BumpArena.new(64)` 断言新域**不得**拿到已退役的 `idx=0`（须分配新槽 `idx=1`）；撤回后 LIFO 栈弹出退役槽 `idx=0` 立即变红 |
 | **M6** | `active_muts` 写检查点（写入口不查 `active_muts`） | `cx03`（`N19`）与 `P10` 双写格：`q.set(z)?` 不再返回 `ArenaError.Borrowed`，破坏 `g.opt` 窄化 |
 | **M7** | `active_reads` 进入检查（写入口不查 `active_reads`） | `b03` / `P10`（`cx02`）与 `T12b`：`p.set(next)?` 不再返回 `ArenaError.Borrowed` / `@safe` 写不再报 `RBV` |
 | **M8** | `active_slice_reads` 区间求交（单元素写不查 `active_slice_reads`） | 切片相交格：`val v = s[1..3].get()?` 存活时 `s.at(2).set(x)?` 不再返回 `ArenaError.Borrowed` |
@@ -722,20 +755,20 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
   - `W`：`jrt.ts` / `gen.ts` 预期 `+0`（新逻辑集中在 `arena_rt.ts` 与 `arena_emit.ts`，不增加额外 `switch (x.kind)` 遍历入口）；
   - `K`：`Runtime` 新增成员 `atab`、`arenaFaultEvents` 均为 `private readonly` / `readonly`（按正则不计入 `K`，但此处如实说明：新增的运行期状态全挂在 `Runtime` 实例上，是规范定义的运行期模型本身，不是跨调用侧信道）；`gen.ts` 若新增 `private arenaEmit` 亦声明为 `private readonly` 且随单次 `generate()` 重建。
 - **`impact_scan` 判据**：
-  - 本单不修改任何静态检查规则；`core/safe_scope.ts` 与 `core/arena_access.ts` 仅为纯函数搬迁，**`impact_scan` 预期可比文件 0 新增拒绝、0 新增接受、0 其他诊断变化**。出现任何预期外诊断漂移立即停单（`NEED_HUMAN`）。
+  - 本单不修改任何静态检查规则；`core/safe_scope.ts` 与 `core/arena_access.ts` 仅为纯函数搬迁（含 `ownership_checker.ts` 接入 `classifyArenaGetRole`），**`impact_scan` 预期可比文件 0 新增拒绝、0 新增接受、0 其他诊断变化**。出现任何预期外诊断漂移立即停单（`NEED_HUMAN`）。
 
 ---
 
-## 10. 待裁定项
+## 10. 决策 Q1 拍板结论（2026-11-25 用户选 A，全部定案）
 
-| 编号 | 议题 | 选项 | 建议 |
+| 编号 | 议题 | 已拍板结论（2026-11-25 Q1 选 A） | 落地约束 |
 | :-: | :--- | :--- | :--- |
-| **A1** | **`runtime/03 §1` 是否在本单同步到 `next/04`？** | **A.** 本单不同步，已登记 `G-35`，留待 C99 运行时 `M0.2.3` 或独立文档单统一更新 `runtime/03`。<br>**B.** 本单在文档收尾提交顺带同步 `runtime/03 §1`。 | **建议 A**：`runtime/03` 是阶段 4 C99 运行期草案卷，非语言规范；保持本单聚焦 `jrt` + 后端，避免扩散评审面。 |
-| **A2** | **`gen == u32::MAX` 饱和退役与 `BORROW_COUNT_OVERFLOW`（`u32::MAX`）的测试触达方式** | **A.** 沿用 `S2.2-3` 已拍板先例 J3：在 `RuntimeOptions` 增测试专用 `arenaGenCap` / `arenaBorrowCap`（默认严格为 `0xffff_ffff`），仅 `jrt_tests` 使用，语料与 CLI 不暴露。<br>**B.** 不加选项，仅靠代码审查。 | **建议 A**：与 `S2.2-3` J3 同口径，使撤回变异 M5 与溢出测试真正可执行。 |
-| **A3** | **`OUT_OF_MEMORY` 是否需要在 `jrt` 里可触发？** | **A.** 在 `RuntimeOptions` 增测试专用 `arenaAllocCap`（默认 `Infinity`），超限抛致命级 `Fault("OUT_OF_MEMORY")`；`jrt_tests` 覆盖。<br>**B.** `jrt` 不模拟 OOM，仅验证 `FaultCode.OutOfMemory` 枚举。 | **建议 A**：仅 3 行检查，零常态开销，使 `next/04 §3.4` 的 `OUT_OF_MEMORY` 故障在单测中可触发验证。 |
-| **A4** | **`ARENA_STALE_ACCESS` 的 MVP 终止在 `jrt` 结果里的归类** | **A.** 归为故障 **F 类**（`TestOutcome.kind === "fault"`、`fault === "ARENA_STALE_ACCESS"`，事件细目入 `rt.arenaFaultEvents` 与 `detail`），不计入 `violation`（`BAD`）。<br>**B.** 归为 `violation`（`BAD`）。 | **建议 A**：`next/08 §4` 与 `core/04 §7.5` 已定性 `ARENA_STALE_ACCESS` 为可恢复级故障（同 `INDEX_OUT_OF_BOUNDS` / `RUNTIME_BORROW_VIOLATION`）；若归 `BAD` 会把合法 `@safe` 探针传 `null` 的组 1 误报为编译器健全性缺陷。 |
-| **A5** | **`W0307-P2.jn`（仅含 `test` 块无自由函数）执行方式，及 `BumpArena.new(cap)` 负 `cap` 处置** | **(i) `W0307-P2`**：**A.** `spec_corpus.ts` `execRun` 增支持运行 `ld.tests`（G4 同步按例外跑 `--full --with-cli`）；**B.** 不改 `spec_corpus.ts`，为 `W0307-P2` 补一个调用等价逻辑的自由函数或在 `exec_tests.ts` 锁定。<br>**(ii) `BumpArena.new(cap)` 负 `cap`**：**A.** `cap < 0` 抛 `Fault("OUT_OF_MEMORY")`（防静默吞错）；**B.** `cap < 0` 按 `0` 钳位（首块按需增长）。 | **(i) 建议 A**（不改 `W0307-P2` 测 `test` 块的原意，顺带让全部带 `test` 块的正例受门禁执行）；<br>**(ii) 建议 A**（失败关闭，不静默吞掉负容量；同时登记入 `spec_gap_ledger.md` 备注）。 |
-| **A6** | **（第 2 单预留）Arena 检查消除开关的默认状态** | **A.** `jrt` 默认关闭消除（`elideArenaChecks: false`），通过 `run` 选项/开关显式开启，差分测试同时跑开/关两模式。<br>**B.** 默认开启。 | **建议 A**：`jrt` 作为审计参考执行默认应保留全部检查，消除模式用于差分对抗验证。 |
+| **A1** | **`runtime/03 §1` 是否在本单同步到 `next/04`？** | **已拍板 A**：本单不同步 `runtime/03 §1`，已登记 [`G-35`](../ledger/spec_gap_ledger.md)，留待阶段 4 C99 `M0.2.3` 或独立文档单更新 | 本单严格按 `next/04` + `next/08` 实现 |
+| **A2** | **`gen == u32::MAX` 饱和退役与 `BORROW_COUNT_OVERFLOW`（`u32::MAX`）的测试触达方式** | **已拍板 A**：沿用 `S2.2-3` J3，在 `RuntimeOptions` 增测试专用 `arenaGenCap` / `arenaBorrowCap`（默认严格为 `0xffff_ffff`），仅 `jrt_tests` 使用 | 配合 R1 先增后判与 M5 隔离格 |
+| **A3** | **`OUT_OF_MEMORY` 是否需要在 `jrt` 里可触发？** | **已拍板 A**：在 `RuntimeOptions` 增测试专用 `arenaAllocCap`（默认 `Infinity`），超限抛致命级 `Fault("OUT_OF_MEMORY")` | `jrt_tests` 覆盖，零常态开销 |
+| **A4** | **`ARENA_STALE_ACCESS` 的 MVP 终止在 `jrt` 结果里的归类** | **已拍板 A**：归为故障 **F 类**（`TestOutcome.kind === "fault"`、`fault === "ARENA_STALE_ACCESS"`，事件细目入 `rt.arenaFaultEvents` 与 `detail`），不计入 `violation`（`BAD`） | 与 `next/08 §4`、`core/04 §7.5` 一致 |
+| **A5** | **`W0307-P2.jn` 执行方式与 `BumpArena.new(cap)` 负 `cap` 处置** | **(i) 已拍板 B**：**不改 `spec_corpus.ts`**（不波及 `E0106-P8`～`P13`），在 `W0307-P2.jn` 保留原 `test` 块并补等价自由函数供真跑，同时在 `exec_tests.ts` 直接运行该 `test` 块；<br>**(ii) 已拍板登记缺口 + 临时措施**：已登记 [`G-37`](../ledger/spec_gap_ledger.md) 与临时措施 [`T14`](../ledger/compiler.md)（`cap < 0` 先按失败关闭抛 `OUT_OF_MEMORY`，标 `// TEMP(T14)`，不写任何锁定语料） | 待用户后续裁定 `G-37` 后退役 `T14` |
+| **A6** | **（第 2 单专属）Arena 检查消除开关的默认状态** | **已预拍板 A（归第 2 单）**：`jrt` 默认关闭消除（`elideArenaChecks: false`），通过显式开关开启并做差分对抗测试 | **本单只预留 `ArenaElidePolicy` 接口，不实现开关** |
 
 ---
 
@@ -743,11 +776,11 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 > 本节为第 2 单预留结构框架，第 2 单第 0 步在此节上对照第 1 单落地代码复核增补，不另起新卡。
 
-1. **接入点（零重构）**：第 2 单在 `compiler/src/backend/js/arena_elide.ts` 实现 `ArenaElideAnalyzer implements ArenaElidePolicy`（不 import `verify/`），通过 `GenerateOptions.elideArenaChecks?: boolean`（默认 `false`，待裁定 A6）注入 `ArenaEmitter`。
+1. **接入点（零重构）与例外边界（R4）**：第 2 单在 `compiler/src/backend/js/arena_elide.ts` 实现 `ArenaElideAnalyzer implements ArenaElidePolicy`（不 import `verify/`），按 Q1 A6 预拍板在 `GenerateOptions.elideArenaChecks?: boolean`（默认 `false`）中接入 `ArenaEmitter`（本单仅预留接口，不实现开关）。**R4 明确契约**：`s.get_mut()?` 自身走 `ArenaEmitter.emitAccess` 并受策略控制；而 `val m: []T = s.get_mut()?` 派生的 `m[i]` 经 `Loc.arenaSliceElem` 动态触发的单元素写检查点与 `active_muts` 登记**声明为不可消除**（开/关模式均常开），`ArenaEmitter` 消除率统计只计经由 `emitAccess` 的静态 `arena` 访问点。
 2. **两类前提（`next/04 §4.5` / `§9.2`，保守为先——宁可少消除、绝不错消除）**：
    - **作用范围**：基本块内直线段（遇分支汇合、循环回边、任意未知用户调用、闭包调用、`dyn` 调用、`.await` 即清空前导证明集）；
    - **第 ① 类（`elideDomainCheck`）**：同一胖指针绑定已有支配性的前导校验，且区间内无任何 kill 点（任何类型可能含 `BumpArena` 的位置的 `drop` / 重绑定 / 覆写 / `own` 移交 / `mut` 实参传递，以及任何未知用户调用或闭包调用，覆盖 `T1` `D244` 泛型 `replace`、`T3` `fn[mut a]`、`cx01`）；
-   - **第 ② 类（`elideBorrowEntry`）**：满足第 ① 类全部条件 **且** 区间内不含任何可能别名的 Arena 写检查点（`set()`、`*q = v`、`q.f = v`、`q[i] = v`、`get_mut()`、`mut self`、`mut` 实参、`mut` 捕获，覆盖 `cx03` / `T12b`）。
+   - **第 ② 类（`elideBorrowEntry`）**：满足第 ① 类全部条件 **且** 区间内不含任何可能别名的 Arena 写检查点（`set()`、`*q = v`、`q.f = v`、`q[i] = v`、`get_mut()`、`mut self`、`mut` 实参、`mut` 捕获，以及任意可能承载 `arenaSliceMut` 的 `[]T` 写操作，覆盖 `cx03` / `T12b`）。
 3. **差分判据**：同一程序在 `elideArenaChecks = false` 与 `true` 下对比可观测量元组 `(outcome.kind, returnValue, errorVariant, faultCode, violationKind)`，要求 100% 逐项一致；同时记录 `ArenaEmitter` 实测统计的 `(totalChecks, elidedDomainChecks, elidedBorrowEntries)`（只报实测消除率）。
 4. **有牙变异矩阵（3 个故意写错的判定器变异）**：
    - **E-M1**：忽略第 ② 类的“可能别名写检查点”前提 → `cx03` 两种模式结果不同（关消除返 `Err(ArenaError.Borrowed)`，开错误消除覆写后 `g.opt` 读出 `null` 触发 `TypeConfusion` / 错值）；
