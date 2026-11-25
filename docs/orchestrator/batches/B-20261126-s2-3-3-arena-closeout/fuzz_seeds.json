@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261126-s2-3-3-arena-closeout",
+  "seed_range": [
+    775151000,
+    775152000
+  ],
+  "allocations": [
+    {
+      "seed": 775151000,
+      "task_id": "T-20261126-d267-d268-closure-prop-assert",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-25T17:41:12.667Z"
+    }
+  ]
+}
