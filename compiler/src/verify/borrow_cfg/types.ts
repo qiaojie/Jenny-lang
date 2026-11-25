@@ -11,6 +11,7 @@ import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { armTailExpr } from "./ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
+import { boundsExcludeView } from "../predicates.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
 
@@ -52,7 +53,83 @@ function argMap(typeParams: readonly string[], args: readonly CoreType[]): Reado
   return m;
 }
 
-export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>): CoreType {
+/** CoreType 分桶键（与 build.ts implBucket 同口径，供 assocBindings 查表） */
+function coreTypeBucket(t: CoreType): string {
+  switch (t.kind) {
+    case "name": return t.name;
+    case "slice": return "[]T";
+    case "array": return "[N]T";
+    case "closure": return "fn";
+    case "nullable":
+    case "star":
+      return coreTypeBucket(t.inner);
+    default:
+      return "*";
+  }
+}
+
+function serCoreType(t: CoreType): string {
+  switch (t.kind) {
+    case "name": return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(serCoreType).join(",")}>`;
+    case "star": return `*${serCoreType(t.inner)}`;
+    case "nullable": return `${serCoreType(t.inner)}?`;
+    case "slice": return `[]${serCoreType(t.elem)}`;
+    case "array": return `[${t.len ?? "_"}]${serCoreType(t.elem)}`;
+    case "tuple": return `(${t.items.map(serCoreType).join(",")})`;
+    case "closure": return `fn(${t.params.map(serCoreType).join(",")})->${t.ret !== null ? serCoreType(t.ret) : "void"}`;
+    case "unknown": return "?";
+  }
+}
+
+/**
+ * 具体宿主关联类型投影归一唯一入口（next/01 §1.1 第 3 条；R1/R2 根本修复）：
+ * 按 `model.assocBindings` 逐跳匹配 `impl Trait for Target` 的 `type X = Bound` 绑定，
+ * 恰有 1 个候选（按 `(traitKey, bound)` 去重配对 `.jni`/`.jn`）时展开；0 命中或 ≥2 歧义一律返回 null（由调用方失败关闭）。
+ */
+export function resolveConcreteCoreAssoc(
+  model: BcModule,
+  hostTy: CoreType,
+  segs: readonly string[],
+  firstTrait?: string,
+  depth = 0,
+): CoreType | null {
+  if (depth > 8 || segs.length === 0 || model.assocBindings === undefined) return null;
+  let cur: CoreType = hostTy;
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i]!;
+    const bucket = coreTypeBucket(cur);
+    const cands = [
+      ...(model.assocBindings.get(`${bucket}.${seg}`) ?? []),
+      ...(bucket !== "*" ? (model.assocBindings.get(`*.${seg}`) ?? []) : []),
+    ];
+    const resolved: CoreType[] = [];
+    const seen = new Set<string>();
+    for (const c of cands) {
+      if (i === 0 && firstTrait !== undefined && c.traitKey !== firstTrait) continue;
+      const theta = matchCorePattern(c.target, new Set(c.implTps), cur);
+      if (theta === null) continue;
+      const env = new Map<string, CoreType>(theta);
+      env.set("Self", cur);
+      const nextTy = subst(c.bound, env, model);
+      const dedup = `${c.traitKey ?? ""}|${serCoreType(nextTy)}`;
+      if (seen.has(dedup)) continue;
+      seen.add(dedup);
+      resolved.push(nextTy);
+    }
+    if (resolved.length !== 1) return null;
+    cur = resolved[0]!;
+    if (cur.kind === "name") {
+      const nested = parseAssocProj(cur.name);
+      if (nested !== null) {
+        const sub = resolveConcreteCoreAssoc(model, { kind: "name", name: nested.root, args: cur.args }, nested.segs, nested.firstTrait, depth + 1);
+        if (sub !== null) cur = sub;
+      }
+    }
+  }
+  return cur;
+}
+
+export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>, model?: BcModule): CoreType {
   switch (ty.kind) {
     case "name": {
       const hit = env.get(ty.name);
@@ -60,30 +137,47 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>): CoreTyp
       const proj = parseAssocProj(ty.name);
       if (proj !== null) {
         const rootHit = env.get(proj.root);
-        if (rootHit !== undefined && rootHit.kind === "name") {
-          const args = ty.args.length === 0 ? [] : ty.args.map((a) => subst(a, env));
-          return { kind: "name", name: assocProjName([rootHit.name, proj.assoc]), args };
+        if (rootHit !== undefined) {
+          if (rootHit.kind === "name") {
+            const hitProj = parseAssocProj(rootHit.name);
+            if (hitProj !== null) {
+              const args = ty.args.length === 0 ? [] : ty.args.map((a) => subst(a, env, model));
+              return {
+                kind: "name",
+                name: assocProjName([hitProj.root, ...hitProj.segs, ...proj.segs], hitProj.firstTrait),
+                args,
+              };
+            }
+          }
+          if (model !== undefined) {
+            const norm = resolveConcreteCoreAssoc(model, rootHit, proj.segs, proj.firstTrait);
+            if (norm !== null) return norm;
+          }
+          if (rootHit.kind === "name") {
+            const args = ty.args.length === 0 ? [] : ty.args.map((a) => subst(a, env, model));
+            return { kind: "name", name: assocProjName([rootHit.name, ...proj.segs], proj.firstTrait), args };
+          }
         }
       }
       if (ty.args.length === 0) return ty;
-      return { kind: "name", name: ty.name, args: ty.args.map((a) => subst(a, env)) };
+      return { kind: "name", name: ty.name, args: ty.args.map((a) => subst(a, env, model)) };
     }
     case "star":
-      return { kind: "star", inner: subst(ty.inner, env) };
+      return { kind: "star", inner: subst(ty.inner, env, model) };
     case "nullable":
-      return { kind: "nullable", inner: subst(ty.inner, env) };
+      return { kind: "nullable", inner: subst(ty.inner, env, model) };
     case "slice":
-      return { kind: "slice", elem: subst(ty.elem, env) };
+      return { kind: "slice", elem: subst(ty.elem, env, model) };
     case "array":
-      return { kind: "array", elem: subst(ty.elem, env) };
+      return { kind: "array", elem: subst(ty.elem, env, model) };
     case "tuple":
-      return { kind: "tuple", items: ty.items.map((i) => subst(i, env)) };
+      return { kind: "tuple", items: ty.items.map((i) => subst(i, env, model)) };
     case "closure":
       return {
         kind: "closure",
-        params: ty.params.map((p) => subst(p, env)),
+        params: ty.params.map((p) => subst(p, env, model)),
         modes: ty.modes,
-        ret: ty.ret !== null ? subst(ty.ret, env) : null,
+        ret: ty.ret !== null ? subst(ty.ret, env, model) : null,
       };
     case "unknown":
       return ty;
@@ -98,7 +192,7 @@ export function fieldType(model: BcModule, ty: CoreType, field: string): CoreTyp
     if (st === undefined) return null;
     const f = st.fields.find((x) => x.name === field);
     if (f === undefined) return null;
-    return st.typeParams.length > 0 ? subst(f.ty, argMap(st.typeParams, cur.args)) : f.ty;
+    return st.typeParams.length > 0 ? subst(f.ty, argMap(st.typeParams, cur.args), model) : f.ty;
   }
   if (cur.kind === "tuple") {
     const i = Number(field);
@@ -123,13 +217,13 @@ function variantPayload(
   const env = en.typeParams.length > 0 ? argMap(en.typeParams, cur.args) : new Map<string, CoreType>();
   if (typeof pick === "number") {
     const t = v.payload[pick];
-    return t === undefined ? null : subst(t, env);
+    return t === undefined ? null : subst(t, env, model);
   }
   if (v.fieldNames === null) return null;
   const i = v.fieldNames.indexOf(pick);
   if (i < 0) return null;
   const t = v.payload[i];
-  return t === undefined ? null : subst(t, env);
+  return t === undefined ? null : subst(t, env, model);
 }
 
 /** 容器 / 序列元素类型（for 元素、下标）：Vec/SlotBuf/[]T/[N]T/arena []T → T；String/str/arena str → char */
@@ -215,8 +309,13 @@ export function isRefSentinel(name: string): boolean {
   return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name);
 }
 
-/** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify） */
-export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<string> = new Set()): Storage {
+/** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify，统一覆盖裸形参、Self、抽象关联类型投影及复合包装） */
+export function storageClass(
+  model: BcModule,
+  ty: CoreType | null,
+  scope?: ViewScope,
+  seen: Set<string> = new Set(),
+): Storage {
   if (ty === null) return "trivial";
   switch (ty.kind) {
     case "unknown":
@@ -228,12 +327,31 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
     case "star":
       return "unique";
     case "nullable":
-      return storageClass(model, ty.inner, seen);
+      return storageClass(model, ty.inner, scope, seen);
     case "array":
-      return storageClass(model, ty.elem, seen);
+      return storageClass(model, ty.elem, scope, seen);
     case "tuple":
-      return combine(ty.items.map((t) => storageClass(model, t, seen)));
+      return combine(ty.items.map((t) => storageClass(model, t, scope, seen)));
     case "name": {
+      const proj = parseAssocProj(ty.name);
+      if (proj !== null) {
+        if (scope !== undefined && scope.allTypeParams.has(proj.root)) {
+          const absBs = resolveCoreAssocBounds(model, ty.name, scope.allTypeParams, scope.typeParamBounds) ?? [];
+          if (absBs.includes("TrivialCopy")) return "trivial";
+          if (absBs.includes("SharedValue")) return "shared";
+          return "unique";
+        }
+        // R2（next/01 §1.1 第 3 条）：具体根投影 `<assoc:C.Item>` 先按 impl 绑定归一，归一不了时失败关闭为 unique
+        const norm = resolveConcreteCoreAssoc(model, { kind: "name", name: proj.root, args: ty.args }, proj.segs, proj.firstTrait);
+        if (norm !== null) return storageClass(model, norm, scope, seen);
+        return "unique";
+      }
+      const absBs = abstractCoreBounds(model, ty, scope);
+      if (absBs !== null) {
+        if (absBs.includes("TrivialCopy")) return "trivial";
+        if (absBs.includes("SharedValue")) return "shared";
+        return "unique";
+      }
       if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError") return "trivial";
       if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
       if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name)) return "trivial";
@@ -246,7 +364,7 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
       if (st !== undefined) {
         seen.add(ty.name);
         const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
-        const parts = st.fields.map((f) => storageClass(model, env !== undefined ? subst(f.ty, env) : f.ty, seen));
+        const parts = st.fields.map((f) => storageClass(model, env !== undefined ? subst(f.ty, env, model) : f.ty, scope, seen));
         seen.delete(ty.name);
         return combine(parts);
       }
@@ -255,7 +373,7 @@ export function storageClass(model: BcModule, ty: CoreType | null, seen: Set<str
         seen.add(ty.name);
         const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
         const parts = en.variants.flatMap((v) =>
-          v.payload.map((t) => storageClass(model, env !== undefined ? subst(t, env) : t, seen)),
+          v.payload.map((t) => storageClass(model, env !== undefined ? subst(t, env, model) : t, scope, seen)),
         );
         seen.delete(ty.name);
         const comb = combine(parts);
@@ -287,6 +405,12 @@ export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<st
     case "tuple":
       return ty.items.some((t) => containsGuard(model, t, seen));
     case "name": {
+      const proj = parseAssocProj(ty.name);
+      if (proj !== null) {
+        const norm = resolveConcreteCoreAssoc(model, { kind: "name", name: proj.root, args: ty.args }, proj.segs, proj.firstTrait);
+        if (norm !== null) return containsGuard(model, norm, seen);
+        return false;
+      }
       if (ty.name === GUARD_READ || ty.name === GUARD_MUT) return true;
       if (isRefSentinel(ty.name)) return false;
       if (ty.args.some((a) => containsGuard(model, a, seen))) return true;
@@ -295,7 +419,7 @@ export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<st
       if (st !== undefined) {
         seen.add(ty.name);
         const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
-        const r = st.fields.some((f) => containsGuard(model, env !== undefined ? subst(f.ty, env) : f.ty, seen));
+        const r = st.fields.some((f) => containsGuard(model, env !== undefined ? subst(f.ty, env, model) : f.ty, seen));
         seen.delete(ty.name);
         return r;
       }
@@ -303,7 +427,7 @@ export function containsGuard(model: BcModule, ty: CoreType | null, seen: Set<st
       if (en !== undefined) {
         seen.add(ty.name);
         const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
-        const r = en.variants.some((v) => v.payload.some((t) => containsGuard(model, env !== undefined ? subst(t, env) : t, seen)));
+        const r = en.variants.some((v) => v.payload.some((t) => containsGuard(model, env !== undefined ? subst(t, env, model) : t, seen)));
         seen.delete(ty.name);
         return r;
       }
@@ -354,7 +478,7 @@ export function hasUnknown(
       if (st !== undefined) {
         seen.add(ty.name);
         const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
-        const r = st.fields.some((f) => hasUnknown(model, env !== undefined ? subst(f.ty, env) : f.ty, typeParams, seen));
+        const r = st.fields.some((f) => hasUnknown(model, env !== undefined ? subst(f.ty, env, model) : f.ty, typeParams, seen));
         seen.delete(ty.name);
         return r;
       }
@@ -363,7 +487,7 @@ export function hasUnknown(
         seen.add(ty.name);
         const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
         const r = en.variants.some((v) =>
-          v.payload.some((t) => hasUnknown(model, env !== undefined ? subst(t, env) : t, typeParams, seen)),
+          v.payload.some((t) => hasUnknown(model, env !== undefined ? subst(t, env, model) : t, typeParams, seen)),
         );
         seen.delete(ty.name);
         return r;
@@ -381,44 +505,112 @@ export function hasUnknown(
 /** 未归一关联类型投影的专用哨兵编码（`<assoc:T.Item>` / `<assoc:Self.Item>` / `<assoc:T.It.Item>`）：
  * 与含点包标签的唯一名（如 `Node~my.lib::m`）及既有 `<...>` 哨兵均天然不相交 */
 export const ASSOC_PROJ_PREFIX = "<assoc:";
-export function assocProjName(segments: readonly string[]): string {
-  return `${ASSOC_PROJ_PREFIX}${segments.join(".")}>`;
+export function assocProjName(segments: readonly string[], firstTrait?: string): string {
+  const body = segments.join(".");
+  return firstTrait !== undefined && firstTrait !== ""
+    ? `${ASSOC_PROJ_PREFIX}${body}@${firstTrait}>`
+    : `${ASSOC_PROJ_PREFIX}${body}>`;
 }
 export function isAssocProjName(name: string): boolean {
   return name.startsWith(ASSOC_PROJ_PREFIX) && name.endsWith(">");
 }
-export function parseAssocProj(name: string): { readonly root: string; readonly assoc: string } | null {
+export function parseAssocProj(
+  name: string,
+): { readonly root: string; readonly segs: readonly string[]; readonly firstTrait?: string } | null {
   if (!isAssocProjName(name)) return null;
-  const body = name.slice(ASSOC_PROJ_PREFIX.length, -1);
-  const dot = body.indexOf(".");
-  if (dot <= 0) return null;
-  return { root: body.slice(0, dot), assoc: body.slice(dot + 1) };
+  const raw = name.slice(ASSOC_PROJ_PREFIX.length, -1);
+  const at = raw.indexOf("@");
+  const body = at >= 0 ? raw.slice(0, at) : raw;
+  const firstTrait = at >= 0 ? raw.slice(at + 1) : undefined;
+  const parts = body.split(".");
+  if (parts.length < 2 || parts.some((p) => p === "")) return null;
+  return {
+    root: parts[0]!,
+    segs: parts.slice(1),
+    ...(firstTrait !== undefined && firstTrait !== "" ? { firstTrait } : {}),
+  };
 }
 
-/** 抽象类型视图判定作用域：统一表达类型形参、Self 与未归一关联类型投影（一处定义，各入口共用） */
+/** 抽象类型视图/类别/约束判定作用域：统一表达类型形参、Self 与未归一关联类型投影（一处定义，各入口共用） */
 export interface ViewScope {
   /** 未排除视图的裸类型形参集合（含 Self） */
   readonly viewParams: ReadonlySet<string>;
   /** 作用域内全部类型形参集合（含 Self 与带 NonView 约束的形参，用于识别抽象关联类型投影根） */
   readonly allTypeParams: ReadonlySet<string>;
-  /** 可选：类型形参的 trait 约束表（用于按 AssocTypeDecl.bounds 排除已知非视图的单级投影，如 type Item: NonView） */
+  /** 可选：类型形参的 trait 约束表（用于按 model.assocBounds 逐跳解析单级与多级抽象投影） */
   readonly typeParamBounds?: (tp: string) => readonly string[] | undefined;
+  /** R1 具体视图检查模式（checkViewContainer / drop 自检）：仅跳过根在 allTypeParams 内的抽象投影（交 decl_check 报 E0515），具体根投影仍归一并失败关闭 */
+  readonly concreteOnly?: boolean;
+}
+
+/**
+ * CoreType 抽象关联类型投影约束解析唯一入口（单级 `T.Item`/`Self.Item` 与多级 `T.It.Item` 同口径）：
+ * 逐跳查 `model.assocBounds`，每跳恰 1 个 trait 声明该关联类型才展开；0 命中或 >=2 歧义一律失败关闭返回空表 `[]`。
+ */
+export function resolveCoreAssocBounds(
+  model: BcModule,
+  name: string,
+  allTp: ReadonlySet<string> | undefined,
+  tpBounds?: (tp: string) => readonly string[] | undefined,
+): readonly string[] | null {
+  const proj = parseAssocProj(name);
+  if (proj === null) return null;
+  if (model.assocBounds === undefined || tpBounds === undefined) return [];
+  if (allTp !== undefined && !allTp.has(proj.root)) return [];
+  if (proj.segs.length > 8) return [];
+  let cur: readonly string[] | undefined = tpBounds(proj.root);
+  if (cur === undefined) return [];
+  for (let i = 0; i < proj.segs.length; i++) {
+    const seg = proj.segs[i]!;
+    const candidates: readonly string[] =
+      i === 0 && proj.firstTrait !== undefined && model.assocBounds.has(`${proj.firstTrait}.${seg}`)
+        ? [proj.firstTrait]
+        : cur;
+    const seenTr = new Set<string>();
+    const hits: (readonly string[])[] = [];
+    for (const tk of candidates) {
+      if (seenTr.has(tk)) continue;
+      seenTr.add(tk);
+      const next = model.assocBounds.get(`${tk}.${seg}`);
+      if (next !== undefined) hits.push(next);
+    }
+    if (hits.length !== 1) return [];
+    cur = hits[0]!;
+  }
+  return cur;
+}
+
+/**
+ * 抽象 CoreType（裸形参 `T` / `Self` / 抽象关联类型投影 `<assoc:...>`）的规范约束列表；非抽象返回 null。
+ * 供 `storageClass` 与 `abstractNameMayBeView` 共享。
+ */
+function abstractCoreBounds(model: BcModule, ty: Extract<CoreType, { kind: "name" }>, scope?: ViewScope): readonly string[] | null {
+  if (scope === undefined) return null;
+  const proj = parseAssocProj(ty.name);
+  if (proj !== null) {
+    if (!scope.allTypeParams.has(proj.root)) return null;
+    return resolveCoreAssocBounds(model, ty.name, scope.allTypeParams, scope.typeParamBounds) ?? [];
+  }
+  if (ty.args.length === 0 && scope.allTypeParams.has(ty.name)) {
+    return scope.typeParamBounds?.(ty.name) ?? [];
+  }
+  return null;
 }
 
 function abstractNameMayBeView(model: BcModule, name: string, scope: ReadonlySet<string> | ViewScope): boolean {
-  const viewParams = "has" in scope ? scope : scope.viewParams;
-  const allTp = "has" in scope ? scope : scope.allTypeParams;
-  const tpBounds = "has" in scope ? undefined : scope.typeParamBounds;
-  if (viewParams.has(name)) return true;
   const proj = parseAssocProj(name);
+  if ("has" in scope) {
+    if (scope.has(name)) return true;
+    // R1：集合作用域（含 EMPTY_PARAMS）不再盲放行未归一投影；所有未归一具体/未知投影一律失败关闭为可能视图
+    if (proj !== null) return true;
+    return false;
+  }
+  if (scope.viewParams.has(name)) return true;
   if (proj !== null) {
-    // 任何未归一关联类型投影（抽象 T.Item/Self.Item、多级 T.It.Item、无法解析的具体投影）一律失败关闭判为可能含视图；
-    // 仅当单级抽象投影在 model.assocNonView 中明确证明排除视图时豁免
-    if (!proj.assoc.includes(".") && allTp.has(proj.root) && tpBounds !== undefined && model.assocNonView !== undefined) {
-      const bs = tpBounds(proj.root);
-      if (bs !== undefined && bs.some((b) => model.assocNonView!.has(`${b}.${proj.assoc}`))) return false;
-    }
-    return true;
+    // R1：concreteOnly 模式仅跳过根在当前函数 allTypeParams 中的抽象投影（交 decl_check 报 E0515）；具体根投影由 isView 先归一并失败关闭
+    if (scope.concreteOnly === true && scope.allTypeParams.has(proj.root)) return false;
+    const bs = resolveCoreAssocBounds(model, name, scope.allTypeParams, scope.typeParamBounds);
+    return bs === null || !boundsExcludeView(bs);
   }
   return false;
 }
@@ -445,6 +637,16 @@ export function isView(
     case "tuple":
       return ty.items.some((t) => isView(model, t, typeParams, seen));
     case "name": {
+      const proj = parseAssocProj(ty.name);
+      if (proj !== null) {
+        const isAbs = "has" in typeParams ? typeParams.has(proj.root) : typeParams.allTypeParams.has(proj.root);
+        if (!isAbs) {
+          // R1：具体根投影 `<assoc:C.Item>` 先按 impl 绑定归一，归一成功按结果递归，归一不了失败关闭为 true
+          const norm = resolveConcreteCoreAssoc(model, { kind: "name", name: proj.root, args: ty.args }, proj.segs, proj.firstTrait);
+          if (norm !== null) return isView(model, norm, typeParams, seen);
+          return true;
+        }
+      }
       if (abstractNameMayBeView(model, ty.name, typeParams)) return true;
       if (ty.name === "str") return true;
       if (isRefSentinel(ty.name)) return false; // 句柄与 guard 是值，不是视图（载荷是视图已在类型层报 E0203）
@@ -459,7 +661,7 @@ export function isView(
       if (st !== undefined) {
         seen.add(ty.name);
         const env = st.typeParams.length > 0 ? argMap(st.typeParams, ty.args) : undefined;
-        const r = st.fields.some((f) => isView(model, env !== undefined ? subst(f.ty, env) : f.ty, typeParams, seen));
+        const r = st.fields.some((f) => isView(model, env !== undefined ? subst(f.ty, env, model) : f.ty, typeParams, seen));
         seen.delete(ty.name);
         return r;
       }
@@ -468,7 +670,7 @@ export function isView(
         seen.add(ty.name);
         const env = en.typeParams.length > 0 ? argMap(en.typeParams, ty.args) : undefined;
         const r = en.variants.some((v) =>
-          v.payload.some((t) => isView(model, env !== undefined ? subst(t, env) : t, typeParams, seen)),
+          v.payload.some((t) => isView(model, env !== undefined ? subst(t, env, model) : t, typeParams, seen)),
         );
         seen.delete(ty.name);
         return r;
@@ -526,13 +728,13 @@ export function flowContractEdges(
   const effTy = (p: FnSig["params"][number]): CoreType | null => {
     if (p.isSelf && opts?.recvTy !== undefined && opts.recvTy !== null) return opts.recvTy;
     if (p.ty === null) return null;
-    return sub !== undefined && sub.size > 0 ? subst(p.ty, sub) : p.ty;
+    return sub !== undefined && sub.size > 0 ? subst(p.ty, sub, model) : p.ty;
   };
   const allTp = new Set<string>(["Self", ...sig.typeParams]);
   if (opts?.callerTypeParams !== undefined) for (const t of opts.callerTypeParams) allTp.add(t);
   const viewTp = new Set<string>(["Self", ...sig.typeParams]);
   if (opts?.callerViewParams !== undefined) for (const t of opts.callerViewParams) viewTp.add(t);
-  const effRet = sig.ret !== null && sub !== undefined && sub.size > 0 ? subst(sig.ret, sub) : sig.ret;
+  const effRet = sig.ret !== null && sub !== undefined && sub.size > 0 ? subst(sig.ret, sub, model) : sig.ret;
   const tpBounds = (tp: string): readonly string[] | undefined => {
     const fromCaller = opts?.typeParamBounds?.(tp);
     if (tp === "Self" && opts?.traitKey !== undefined) {
@@ -919,7 +1121,7 @@ function callRet(
 ): CoreType | null {
   const hit = callSig(model, e, env);
   if (hit === null) return null;
-  return hit.sig.ret !== null ? subst(hit.sig.ret, hit.substEnv) : null;
+  return hit.sig.ret !== null ? subst(hit.sig.ret, hit.substEnv, model) : null;
 }
 
 /**
@@ -1012,8 +1214,10 @@ export function resolveBoundMethodSig(
 ): { readonly sig: FnSig; readonly traitKey: string } | null {
   const key = receiverKey(rt);
   if (key === null || typeParamBounds === undefined) return null;
-  const tpBounds = typeParamBounds(key);
-  if (tpBounds === undefined) return null;
+  const tpBounds = isAssocProjName(key)
+    ? resolveCoreAssocBounds(model, key, undefined, typeParamBounds)
+    : typeParamBounds(key);
+  if (tpBounds === null || tpBounds === undefined) return null;
   for (const b of tpBounds) {
     const bSig = model.sigs.get(`${b}.${name}`);
     if (bSig !== undefined) return { sig: bSig, traitKey: b };

@@ -1,0 +1,27 @@
+// case: E0201-P20
+// spec: next/01 §4.1 K1 第 2 条（D256 近邻正例）：type Item: TrivialCopy 的抽象投影可自由复制并多次传入 own 位，零诊断且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Mk {
+  type Item: TrivialCopy
+  fn make(self) -> Self.Item
+}
+struct Counter { v: i64 }
+impl Mk for Counter {
+  type Item = i64
+  fn make(self) -> i64 { return self.v }
+}
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn ok<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+  return consume(a) + consume(b)
+}
+fn main() -> i64 {
+  val r: i64 = ok(Counter { v: 7 })
+  if r == 2 { return 0 }
+  return 1
+}

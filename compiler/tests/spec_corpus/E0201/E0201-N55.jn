@@ -1,0 +1,18 @@
+// case: E0201-N55
+// spec: next/01 §4.1 K1、core/02 §3.3（D256 括号与泛型别名包装变体）：经泛型别名 type Wrap<U> = (U) 包裹抽象投影 T.Item 后二次 own 仍报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+type AliasId<U> = U
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn bad<T: Mk>(x: T) -> i64 {
+  val a: AliasId<T.Item> = x.make()
+  val r1: i64 = consume(own a)
+  val r2: i64 = consume(own a)
+  return r1 + r2
+}

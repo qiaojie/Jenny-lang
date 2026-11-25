@@ -1,0 +1,16 @@
+```jenny_decl
+module case
+
+pub trait Iter {
+  type Item: NonView
+  fn next(self) -> Self.Item
+}
+pub trait Src {
+  type It: Iter
+  fn it(self) -> Self.It
+}
+pub struct Run<T: Src> { pub t: T }
+impl<T: Src> Run<T> {
+  pub fn first(self) -> T.It.Item
+}
+```

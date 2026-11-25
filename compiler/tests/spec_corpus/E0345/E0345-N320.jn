@@ -1,6 +1,6 @@
 // case: E0345-N320
-// spec: core/01 §1.4、next/01 §1.1 第 3 条（D248 返工 R2 / D257 失败关闭反例）：具体投影因两 trait 同名歧义无法归一时，绝不退化成宿主名义类型 OwnedBuf，失败关闭报 E0345
-// expect: E0345
+// spec: core/01 §1.4、next/01 §1.1 第 3 条（D248 返工 R2 / D257 + D256 返工 R2 失败关闭反例）：具体投影因两 trait 同名歧义无法归一时，绝不退化成宿主名义类型 OwnedBuf（报 E0345），且存储类失败关闭为 unique（读参返回报 E0211）
+// expect: E0345, E0211
 // mode: run
 // milestone: M5
 

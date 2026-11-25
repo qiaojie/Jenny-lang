@@ -1,0 +1,15 @@
+trait B {
+  type Item
+  fn gb(self) -> Self.Item
+}
+struct C { s: String }
+impl B for C {
+  type Item = i64
+  fn gb(self) -> i64 { return 2 }
+}
+enum E<T: B> { P(T.Item), N }
+fn main() -> i64 {
+  val e: E<C> = E.P(5)
+  val f: E<C> = e
+  return match e { E.P(x) -> { x } _ -> { 0 } }
+}

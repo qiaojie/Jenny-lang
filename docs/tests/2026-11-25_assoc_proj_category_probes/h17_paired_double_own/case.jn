@@ -1,0 +1,11 @@
+module case
+
+pub trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+pub fn consume<U>(own u: U) -> i64 { return 1 }
+pub fn bad<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  return consume(own a) + consume(own a)
+}

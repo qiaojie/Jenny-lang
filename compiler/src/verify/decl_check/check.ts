@@ -99,10 +99,12 @@ import {
 } from "./context.ts";
 import { showType, lenValOf, tyHasOpaque, fillOpaque, stripOpaque, normalizeTy, commitTy, evalConstVal } from "./ctfe.ts";
 import {
+  abstractBoundsOf,
   checkErasureLeaf,
   checkRefCtorInnerBoxable,
   satisfiesOrd,
   hasUnresolvedTraitBound,
+  hasUnresolvedTraitBoundInSet,
   satisfiesTrait,
   extractCandidateSets,
   satisfiesCandidateSet,
@@ -887,22 +889,32 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         // 具名左操作数先判；左侧满足或不是具名类型时再判右侧的组合类型（右侧是具名类型的写法历来不单独判，类型不符归 E0345）
           const typeSetOk = (t: TypeExpr): boolean => {
           if (t.kind !== "TypeName") return false;
+          const abs = abstractBoundsOf(dc, t);
+          if (abs !== null && abs.isProj) {
+            return abs.rawUnionTypes !== null && abs.rawUnionTypes.length > 0 && abs.rawUnionTypes.every((c) => candOk(dc, c, e.op, 2, e.span));
+          }
           const cs = dc.state.ctx.typeParams.has(nomName(t)) ? dc.state.ctx.typeParamSets.get(nomName(t)) : undefined;
           return cs !== undefined && cs.size > 0 && [...cs.values()].every((c) => candOk(dc, c, e.op, 2, e.span));
         };
-          const mentionsUnresolved = (t: TypeExpr): boolean =>
-          (t.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(t)) && hasUnresolvedTraitBound(dc, nomName(t))) || typeChildren(t).some(mentionsUnresolved);
+          const mentionsUnresolved = (t: TypeExpr): boolean => {
+            if (t.kind === "TypeName") {
+              const abs = abstractBoundsOf(dc, t);
+              if (abs !== null && hasUnresolvedTraitBoundInSet(dc, abs.traitKeys)) return true;
+            }
+            return typeChildren(t).some(mentionsUnresolved);
+          };
         const judge = (t: TypeExpr, named: boolean): boolean => {
           if (t.kind === "TypeName") {
             if (!named) return false;
-              const tname = nomName(t);
-            if (tname === "<opaque>" || tname === "Self" || typeSetOk(t)) return false;
+            const abs = abstractBoundsOf(dc, t);
+            const tname = abs !== null && abs.isProj ? showType(dc, t) : nomName(t);
+            if (tname === "<opaque>" || (tname === "Self" && !(abs !== null && abs.isProj)) || typeSetOk(t)) return false;
             // P-31：浮点标量表达式层 IEEE 754 比较例外由蓝图 `@builtin(scalar, ieee_cmp = "true")` 给出（BASE_BUILTIN_INDEX.ieeeCmpTypes）
-            if (hasBuiltinIeeeCmp(tname)) return false;
+            if (abs === null && hasBuiltinIeeeCmp(tname)) return false;
             // 其余具名类型（含内建名义类型 Vec / SlotBuf / Range / String 等）一律走 satisfiesTrait；未解析约束的类型形参不判（Q4）
-            if (dc.state.ctx.typeParams.has(tname) && hasUnresolvedTraitBound(dc, tname)) return false;
+            if (abs !== null && hasUnresolvedTraitBoundInSet(dc, abs.traitKeys)) return false;
             if (satisfiesTrait(dc, t, cmpNeed!, dc.state.ctx.typeParams)) return false;
-            const aliasList = dc.state.ctx.typeParamAliases?.get(tname);
+            const aliasList = abs !== null && !abs.isProj ? dc.state.ctx.typeParamAliases?.get(tname) : undefined;
             const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
             diag(dc, 
                 E0339,
@@ -1311,7 +1323,8 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const ft = fieldType(fi.name);
           if (st && (stBoundsMap.size > 0 || stCandSets.size > 0)) {
             const fDecl = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
-            if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName") {
+            // R3：仅对裸类型形参字段（`v: T`）用初值类型核对形参约束，投影字段（`v: T.Item`）不误按 `T` 的约束核对
+            if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName" && fDecl.type.path.length === 1 && (fDecl.type.segArgs[0]?.length ?? 0) === 0) {
               const tpName = fDecl.type.path[0];
               const reqSet = stCandSets.get(tpName);
               const reqBounds = stBoundsMap.get(tpName);

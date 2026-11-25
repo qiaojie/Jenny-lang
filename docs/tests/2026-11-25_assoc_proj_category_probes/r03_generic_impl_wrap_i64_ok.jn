@@ -1,0 +1,16 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct Wrap<U> { u: U }
+impl<U> Mk for Wrap<U> {
+  type Item = U
+  fn make(self) -> U { return self.u }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn main() -> i64 {
+  val e: E<Wrap<i64>> = E.A(7)
+  val f: E<Wrap<i64>> = e
+  val g: E<Wrap<i64>> = e
+  return match g { E.A(x) -> { x } _ -> { 0 } }
+}

@@ -1,0 +1,8 @@
+module case
+import pa
+import pb
+
+fn amb<T: pa.Gt + pb.Gt>(x: T) -> void {
+  val a: T.Item = x.get()
+  val b: T.Item = a
+}

@@ -1,0 +1,9 @@
+trait Mk {
+  type Item: Mk
+  fn make(self) -> Self.Item
+}
+struct W<T: Mk> { v: T.Item }
+fn build<T: Mk>(x: T) -> i64 {
+  val w: W<T> = W { v: x.make() }
+  return 1
+}

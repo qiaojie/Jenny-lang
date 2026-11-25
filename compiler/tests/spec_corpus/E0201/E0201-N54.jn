@@ -1,0 +1,17 @@
+// case: E0201-N54
+// spec: next/01 §4.1 K1、core/02 §3.3（D256 SharedValue 抽象投影二次 own 反例）：type Item: SharedValue 支持复制但 own 移交后不可再 own，报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item: SharedValue
+  fn make(self) -> Self.Item
+}
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn bad<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val r1: i64 = consume(own a)
+  val r2: i64 = consume(own a)
+  return r1 + r2
+}

@@ -43,7 +43,7 @@ import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdO
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
 import { expandTypeAlias, noteCall, modFnOf, diag, hostNameOf, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
+import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType, literalCompat } from "./literals.ts";
 import { checkErrorChannel, derefOf } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
@@ -291,15 +291,17 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(tm.ret, e.span) };
       }
     }
-    if (recvKey !== null && dc.state.ctx.typeParams.has(recvKey) && bt0 !== null && bt0 !== undefined) {
+    const absRecv = bt !== null && bt !== undefined ? abstractBoundsOf(dc, bt) : null;
+    if (absRecv !== null && bt !== null && bt !== undefined && bt0 !== null && bt0 !== undefined) {
       if (c.name === "dyn_type_id") return { params: [], ret: U64 };
-      const tmHit = findTraitBoundMethodWithTrait(dc, recvKey, c.name, false);
+      const tmHit = findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false);
       if (tmHit !== null) {
         const tm = tmHit.fn;
-        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt0, tmHit.traitKey);
+        const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt, tmHit.traitKey);
+        const recvLabel = showType(dc, bt);
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
         if (tm.typeParams.length > 0) {
-            const mArgs = instantiateSig(dc, e.span, `${recvKey}.${c.name}`, tm.typeParams, e.typeArgs,
+          const mArgs = instantiateSig(dc, e.span, `${recvLabel}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
             e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
             okRet, expected);
@@ -322,7 +324,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           ret,
         };
       }
-      const cs = dc.state.ctx.typeParamSets.get(recvKey);
+      const cs = !absRecv.isProj && recvKey !== null ? dc.state.ctx.typeParamSets.get(recvKey) : undefined;
       if (cs !== undefined && cs.size > 0) {
         const cts = candTypes(cs);
         const cand0 = cts[0]!;

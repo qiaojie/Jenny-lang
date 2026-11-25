@@ -1,0 +1,14 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { s: String }
+impl Mk for C {
+  type Item = str
+  fn make(self) -> str { return self.s.as_str() }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn main() -> void {
+  var v: Vec<E<C>> = Vec.new()
+  v.push(E.N)
+}

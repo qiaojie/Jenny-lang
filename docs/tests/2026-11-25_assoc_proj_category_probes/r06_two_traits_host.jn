@@ -1,0 +1,24 @@
+trait A {
+  type Item
+  fn ga(self) -> Self.Item
+}
+trait B {
+  type Item
+  fn gb(self) -> Self.Item
+}
+struct C { s: String }
+impl A for C {
+  type Item = i64
+  fn ga(self) -> i64 { return 1 }
+}
+impl B for C {
+  type Item = String
+  fn gb(self) -> String { return self.s.clone() }
+}
+enum E<T: B> { P(T.Item), N }
+fn sink(own e: E<C>) -> i64 { return 1 }
+fn main() -> void {
+  val e: E<C> = E.P("x".to_string())
+  val r1: i64 = sink(own e)
+  val r2: i64 = sink(own e)
+}

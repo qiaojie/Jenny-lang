@@ -1,0 +1,31 @@
+// case: E0203-P15
+// spec: next/01 §1.1、§4.1 K1（D255 同名 struct Item 碰撞正例）：struct Item { s: str } 存在时，heap T.Item（Boxable）与 Vec<T.Item>（NonView）均不碰撞 struct Item 且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+struct Item { s: str }
+trait Gt {
+  type Item: Boxable
+  fn get(self) -> Self.Item
+}
+struct S<T: Gt> {
+  b: heap T.Item,
+}
+struct Num { v: i64 }
+impl Gt for Num {
+  type Item = i64
+  fn get(self) -> i64 { return self.v }
+}
+fn vec_len<T: Gt>(v: Vec<T.Item>) -> isize { return v.len() }
+fn wrap<T: Gt>(x: T) -> S<T> {
+  return S { b: new heap x.get() }
+}
+fn main() -> i64 {
+  val s: S<Num> = wrap(Num { v: 11 })
+  val v: Vec<i64> = Vec.new()
+  val n: isize = vec_len<Num>(v)
+  if *s.b == 11 && n == 0 { return 0 }
+  return 1
+}

@@ -1,0 +1,29 @@
+// case: E0339-P45
+// spec: next/01 §1.1、§4.1 K1、surface/02 §7（D254/D256 五维模块正例）：成员导入、模块限定与跨包同名异源 trait 均正确解析投影约束与方法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 多包跨依赖检查正例
+
+module case
+import pa
+import pa.{IntoIter}
+import pb
+
+pub fn via_member<T: IntoIter>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}
+pub fn via_qual<T: pa.IntoIter>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}
+pub fn via_pkg_tc<T: pa.Gt>(x: T) -> T.Item {
+  val a: T.Item = x.get()
+  val b: T.Item = a
+  return b
+}
+pub fn via_pkg_move<T: pb.Gt>(x: T) -> T.Item {
+  val a: T.Item = x.get()
+  return own a
+}

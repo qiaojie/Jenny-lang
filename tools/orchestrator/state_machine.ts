@@ -491,10 +491,11 @@ async function callAgent(
     });
     return null;
   }
-  // 流程摩擦：统一在这里收口（所有角色、所有阶段的回执都经过此处），进 plan.md 问题索引与“需留意”
+  // 流程摩擦：统一在这里收口进 t.frictions 与问题索引，不再混入业务告知项 t.unexpected
   for (const f of res.receipt.process_friction ?? []) {
     const text = "【流程摩擦·" + incomingAgent + "·" + STAGE_LABEL[t.state] + "】" + f;
-    if (!t.unexpected.includes(text)) { t.unexpected.push(text); addIssue(ctx, t, "流程摩擦", text); }
+    t.frictions ??= [];
+    if (!t.frictions.includes(text)) { t.frictions.push(text); addIssue(ctx, t, "流程摩擦", text); }
   }
   if ((res.receipt.process_friction ?? []).length > 0) save(ctx, t);
   return {
@@ -1290,12 +1291,16 @@ async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const lastAcceptNote = [...(t.stepLogs ?? [])].reverse().find((s) => s.stage === "ACCEPTING")?.humanNote;
   const whatDone = lastImplNote ?? lastAcceptNote ?? taskSpec(ctx, t.id).title;
   const usageText = formatTaskUsageTotals(t);
+  const legacyFrictions = t.unexpected.filter((u) => u.trimStart().startsWith("【流程摩擦"));
+  const taskNotices = t.unexpected.filter((u) => !u.trimStart().startsWith("【流程摩擦"));
+  const allFrictions = [...new Set([...(t.frictions ?? []), ...legacyFrictions])];
   await notify(ctx, t, "done", renderDoneCard({
     taskId: t.id, title: taskSpec(ctx, t.id).title, whatDone, regress: g.summary, reworkCount: t.reworkCount,
     durationText: formatTaskDurationSummary(t),
     ...(usageText === "" ? {} : { usageText }),
     branch: t.branch!, batchId: ctx.spec.batch_id, planPath: batchDirRel(ctx.spec.batch_id) + "/plan.md",
-    unexpected: t.unexpected,
+    unexpected: taskNotices,
+    ...(allFrictions.length > 0 ? { frictionCount: allFrictions.length } : {}),
     fuzz: fz === undefined ? "改动未触及检查器与运行时，未跑 fuzz" : "新" + fz.replace("，", "，"),
   }), d.accept_agent_id);
   if (stop !== null) throw stop;

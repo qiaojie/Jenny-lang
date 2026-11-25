@@ -1,0 +1,13 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { n: i64 }
+impl Mk for C {
+  type Item = i64
+  fn make(self) -> i64 { return self.n }
+}
+struct W<T: Mk> { v: T.Item }
+fn main() -> void {
+  val w: W<C> = W { v: "x".to_string() }
+}

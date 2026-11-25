@@ -669,3 +669,95 @@ export function expandTraitSelfBounds(
 export function aliasBoundTargetsOf(d: TypeAliasDecl): readonly TypeName[] {
   return d.boundTargets ?? [];
 }
+
+/** 抽象类型（类型形参 / Self / 抽象关联类型投影）的展开约束结果（单一入口，供 predicates / decl_check 共用） */
+export interface ResolvedAbstractBounds {
+  readonly isProj: boolean;
+  readonly resolved: boolean;
+  readonly traitKeys: ReadonlySet<string>;
+  readonly markerNames: ReadonlySet<string>;
+  readonly rawUnionTypes: readonly TypeExpr[] | null;
+}
+
+/**
+ * 关联类型投影约束解析唯一入口（单级 `T.Item`/`Self.Item` 与多级 `T.It.Item` 同口径）：
+ * 逐跳查当前约束集合中的 trait 声明；每跳仅当恰有 1 个 trait 声明该关联类型时展开其 `AssocTypeDecl.bounds`，
+ * 0 命中或 >=2 个不同 trait 声明同名关联类型时一律失败关闭（`resolved: false`，返回空集合）。
+ */
+export function resolveAssocProjBounds(
+  rootTraitKeys: ReadonlySet<string>,
+  assocSegs: readonly string[],
+  traits: ReadonlyMap<string, TraitDecl> | undefined,
+  ctx: BoundAliasContext,
+  firstTraitKey?: string,
+): ResolvedAbstractBounds {
+  const empty: ResolvedAbstractBounds = {
+    isProj: true,
+    resolved: false,
+    traitKeys: new Set(),
+    markerNames: new Set(),
+    rawUnionTypes: null,
+  };
+  if (assocSegs.length === 0 || assocSegs.length > 8 || traits === undefined) return empty;
+  let curTraits: ReadonlySet<string> = rootTraitKeys;
+  let lastExp: ExpandedConstraints | null = null;
+  for (let i = 0; i < assocSegs.length; i++) {
+    const seg = assocSegs[i]!;
+    const candidates: readonly string[] =
+      i === 0 && firstTraitKey !== undefined && traits.has(firstTraitKey)
+        ? [firstTraitKey]
+        : [...curTraits];
+    const seenTr = new Set<string>();
+    const hits: { readonly traitKey: string; readonly decl: Extract<TraitDecl["members"][number], { kind: "AssocTypeDecl" }> }[] = [];
+    for (const tk of candidates) {
+      if (seenTr.has(tk)) continue;
+      seenTr.add(tk);
+      const td = traits.get(tk);
+      if (td === undefined) continue;
+      for (const mem of td.members) {
+        if (mem.kind === "AssocTypeDecl" && mem.name === seg) {
+          hits.push({ traitKey: tk, decl: mem });
+          break;
+        }
+      }
+    }
+    if (hits.length !== 1) return empty;
+    lastExp = expandAssocTypeBounds(hits[0]!.decl, ctx);
+    const nextTraits = new Set<string>(lastExp.traitKeys);
+    for (const m of lastExp.markerNames) nextTraits.add(m);
+    curTraits = nextTraits;
+  }
+  if (lastExp === null) return empty;
+  return {
+    isProj: true,
+    resolved: true,
+    traitKeys: lastExp.traitKeys,
+    markerNames: lastExp.markerNames,
+    rawUnionTypes: lastExp.rawUnionTypes,
+  };
+}
+
+/** 抽象类型（裸形参 / Self / 抽象关联类型投影）统一约束展开入口 */
+export function resolveAbstractTypeBounds(
+  t: TypeName,
+  tpTraitKeys: ReadonlyMap<string, ReadonlySet<string>>,
+  traits: ReadonlyMap<string, TraitDecl> | undefined,
+  ctx: BoundAliasContext,
+): ResolvedAbstractBounds | null {
+  if (t.declKey !== undefined) return null;
+  if (t.path.length === 1) {
+    const lastArgs = (t.segArgs[0] ?? []).filter((a) => a.kind !== "TypeConstArg");
+    if (lastArgs.length > 0) return null;
+    const bs = tpTraitKeys.get(t.path[0]!);
+    if (bs === undefined) return null;
+    const markerNames = new Set<string>();
+    for (const k of bs) if (AUTO_MARKER_TRAITS.has(k)) markerNames.add(k);
+    return { isProj: false, resolved: true, traitKeys: bs, markerNames, rawUnionTypes: null };
+  }
+  if (t.path.length >= 2) {
+    const rootBs = tpTraitKeys.get(t.path[0]!);
+    if (rootBs === undefined) return null;
+    return resolveAssocProjBounds(rootBs, t.path.slice(1), traits, ctx, t.projTrait);
+  }
+  return null;
+}

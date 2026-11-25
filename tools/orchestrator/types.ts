@@ -412,7 +412,10 @@ export interface TaskRunState {
   measurements: Record<string, string>;
   issues: IssueRecord[];
   decisionLog: DecisionLogEntry[];
+  /** 任务告知 / 需留意事项（新台账、顺手同源修复、覆盖面提醒等业务/技术事实，不含流程摩擦） */
   unexpected: string[];
+  /** 流程摩擦（仅限规则/SOP/交接单模板/提示词/编排器/工具本身的问题，与 unexpected 独立存储展示） */
+  frictions?: string[];
   fuzzSeed?: number;
   /** 按 sessionId 保存的上次原始遥测快照（防 --conversation / --resume 重复累加） */
   sessionSnapshots?: Record<string, SessionSnapshot>;
@@ -447,7 +450,7 @@ export function newTaskState(id: string, now: string): TaskRunState {
   return {
     id, state: "PENDING", branch: null, worktreePath: null, lastCommit: null,
     reworkCount: 0, preflightRetries: 0, step0Fixes: 0, pendingNotes: [], block: null,
-    steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [],
+    steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [], frictions: [],
     sessionSnapshots: {}, usageTotals: {}, agentMsTotal: 0, testMsTotal: 0, stepLogs: [],
     updatedAt: now,
   };

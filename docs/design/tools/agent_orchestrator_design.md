@@ -126,7 +126,7 @@ flowchart TB
 - **附录（给人看的说明与实施纪实）**：
   - **附 1. 任务目标、背景与实施方案**：锚点外静态区，批前用人话写清目标、方案与排除范围并交用户审阅后开工，编排器永不覆盖；
   - **附 2. 实施与验收过程**（`<!-- ORCH:BEGIN:human_log -->`）：按时间顺序列出每一步（含 `DECIDE`、`RETRY`、智能体检、超时或无新提交记录）的 `human_note`、执行信息（Agent、模型与推理强度合写、Agent 耗时、测试耗时、单步增量 Token/费用）与产出链接（探针子目录超 3 个文件自动折叠为目录链接 + 文件总数）；
-  - **附 3. 最终结果与需你留意的事**（`<!-- ORCH:BEGIN:human_summary -->`）：每张单的一句话结果、总耗时与总消耗账单、去噪后的预期外事项与流程摩擦摘要。
+  - **附 3. 最终结果与需你留意的事**（`<!-- ORCH:BEGIN:human_summary -->`）：每张单的一句话结果、总耗时与总消耗账单，以及分开展示的**“需你留意的任务事项”**（业务/技术告知）与**“流程摩擦（供后续优化流程）”**（无摩擦时省略）。问题索引中 `流程摩擦` 固定严重度为 `低`（不因正文含“健全性”误标 `高`）。
 
 **允许冗余 + 唯一权威来源规则**（副本由 `plan_sync.ts` 经整行锚点定位 + 锚点中和重写，且在工作树内实时同步）：
 
@@ -276,8 +276,8 @@ export interface AgentReceipt {
   human_note?: string;              // 2～4 句通俗人话总结（进 plan.md 附 2 与飞书卡片）
   step0_notes?: string[];           // PASS_WITH_NOTES / MINOR_FIX / NEED_HUMAN 随附口径补充
   rework_items?: string[];          // 退回时的明确返工条目
-  unexpected_notes: string[];       // 预期外情况 1 句摘要数组
-  process_friction?: string[];      // 流程摩擦必报数组（由 callAgent 统一收口进 issues 与附 3）
+  unexpected_notes: string[];       // 任务告知 / 需留意项（新台账、顺手修法、覆盖面提醒等业务/技术事实）
+  process_friction?: string[];      // 流程摩擦（仅限规则/SOP/模板/提示词/编排器/工具问题，存入 t.frictions 与 issues，不混入 unexpected）
   metrics?: {
     regress?: string;
     fuzz_seed?: number;
@@ -338,7 +338,7 @@ export interface AgentReceipt {
 | `timeout_warn` | 🟠 软超时预警 | 到达 `timeoutSec` 未结束，给出 PID、已耗时、剩余宽限期与 `timeout --extend / --kill` 命令。 |
 | `decision` | 🟠 决策卡（`SPEC_RULING` / `SCOPE_CHANGE` / `UNEXPECTED_IMPACT` / `MERGE_APPROVAL`） | 直接由 `decisions/<TaskID>_Q<k>.md` 渲染 5 段完整信息 + 可复制 `decide` 命令。 |
 | `meltdown` | 🔴 熔断卡（`REWORK_LIMIT` / `SOUNDNESS_REDLINE` / `RUNTIME_ERROR`） | 同 5 段结构，标红醒目提示熔断原因与保留现场路径。 |
-| `done` | 🟢 精简完成摘要卡（进入 `READY_TO_MERGE`） | 人话总结、预期内门禁一句话带过、总耗时（Agent + 测试）与总 Token/费用、去重后的预期外条目（无则省去）、分支名与 `plan.md` 路径。 |
+| `done` | 🟢 精简完成摘要卡（进入 `READY_TO_MERGE`） | 人话总结、预期内门禁一句话带过、总耗时（Agent + 测试）与总 Token/费用、“需留意”仅列业务/技术告知项（无则省去）、若有流程摩擦另在末尾轻带一句计数（不挤占正文）、分支名与 `plan.md` 路径。 |
 | `watchdog` | 🔴 看门狗 / 崩溃告警 | 进程退出、心跳停滞或未捕获崩溃详情、PID 与 `daemon.log` 路径（按 key 去重）。 |
 
 ### 5.3 终端控制命令集（`tools/orchestrator.ts`）
@@ -496,7 +496,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
-| 2026-11-25 | 流程摩擦治理（导出副本权限放开 + 口径对齐 + `--only` 过滤） | `agy-design` | ① 正式验收改用 `--permission-mode bypassPermissions` + `Read,Glob,Grep,Bash,Edit,Write`，第 0 步核对放开完整 `Bash`（仅主工作区开工预检保持严格只读），删除 `prompts.ts` 与 `acceptance_sop.md` 中细粒度命令规避补丁话术；② 对齐 `prompts.ts`（实施回归命令、提案按裁定追加注记保原句、不重复报前序摩擦、清点清单写明检索口径）与 `acceptance_sop.md`（编排模式只读第 0 步与复核轮探针追加规则）；③ `compiler/tools/spec_corpus.ts` 增 `--only=<码或ID列表>` 加速撤回变异；④ `orchestrator.ts validate` 增交接单误写 `regress --full` 静检预警（`validateBatchWarnings`）。 |
+| 2026-11-25 | 任务告知项与流程摩擦二分拆解 | `agy-design` | ① `TaskRunState` 新增独立 `frictions[]`，`callAgent` 将 `process_friction` 单独收口不再混入 `t.unexpected`（渲染兼容旧 state 缓存里历史混入项）；② `plan.md` 附 3 与 `runs/` 分开呈现“需你留意的任务事项”与“流程摩擦（供后续优化流程）”，问题索引中 `流程摩擦` 固定严重度 `低`（防正文含“健全性”误标 `高`）；③ 飞书 🟢 完成卡“需留意”只列任务告知项，流程摩擦仅以轻计数提示不挤占前 3 条名额；④ `prompts.ts`、`acceptance_sop.md`、`agent_collaboration.md` 同步分节定义，并补明文“第 2 轮非健全性误拒走 `NEED_HUMAN(REWORK_LIMIT)`”与“不要求验收线回改交接单前文”。 |
+| 2026-11-25 | `60697b92` | `agy-design` | ① 正式验收改用 `--permission-mode bypassPermissions` + `Read,Glob,Grep,Bash,Edit,Write`，第 0 步核对放开完整 `Bash`（仅主工作区开工预检保持严格只读），删除 `prompts.ts` 与 `acceptance_sop.md` 中细粒度命令规避补丁话术；② 对齐 `prompts.ts`（实施回归命令、提案按裁定追加注记保原句、不重复报前序摩擦、清点清单写明检索口径）与 `acceptance_sop.md`（编排模式只读第 0 步与复核轮探针追加规则）；③ `compiler/tools/spec_corpus.ts` 增 `--only=<码或ID列表>` 加速撤回变异；④ `orchestrator.ts validate` 增交接单误写 `regress --full` 静检预警（`validateBatchWarnings`）。 |
 | 2026-11-25 | `4b66f9a7` | `agy-design` | 文档从 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；将 V1.1 之后 16 轮演进（截至 `7be57727`）全面对齐回写正文，补全模块/CLI/状态机/白名单回写/通知矩阵，并建立本修改日志规范。 |
 | 2026-11-25 | `7be57727` | `agy-design` | `blockFromReceipt` 在 Agent 同时返回 `NEED_HUMAN` 与 `rework_items` / `step0_notes` 时去重保留进 `pendingNotes`，避免决策退回后丢失核对清单（V1.1 单测 115/115）。 |
 | 2026-11-24 | `b51630c7` | `agy-design` | 优化 SOP 减少不必要停单；`HumanGate.options[]` 支持选项级路由 `next_stage`；复核轮新增相对上轮增量摘要并在零源码/规范改动时复用上轮全绿主控事实（V1.1 114/114）。 |

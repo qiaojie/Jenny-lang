@@ -70,7 +70,7 @@
 
 | 序号 | 改动项 | 涉及文件 | 修法性质 | 说明 |
 | :-: | :--- | :--- | :---: | :--- |
-| 1 | 中立层 `@safe` 作用域与 Arena 访问分类器下沉 + `verify/` 强制接入（含第 0 步核对补充 `D259` 与缺失 `src` 失败关闭 `skip()`） | `compiler/src/core/safe_scope.ts`、`compiler/src/core/arena_access.ts`、`compiler/src/verify/safe_attr.ts`、`compiler/src/verify/arena/arena_typing.ts`、`compiler/src/verify/borrow_cfg/ir.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/verify/ownership_checker.ts`、`docs/ledger/compiler.md` | **根本** | `core/` 零 `sema/`/`verify/` 依赖（回调注入）；`ownership_checker.ts` 保留 `var r = p.get()?` 既有域锁并登记 `D259`，`impact_scan` 零漂移 |
+| 1 | 中立层 `@safe` 作用域与 Arena 访问分类器下沉 + `verify/` 强制接入（含第 0 步核对补充 `D261` 与缺失 `src` 失败关闭 `skip()`） | `compiler/src/core/safe_scope.ts`、`compiler/src/core/arena_access.ts`、`compiler/src/verify/safe_attr.ts`、`compiler/src/verify/arena/arena_typing.ts`、`compiler/src/verify/borrow_cfg/ir.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/verify/ownership_checker.ts`、`docs/ledger/compiler.md` | **根本** | `core/` 零 `sema/`/`verify/` 依赖（回调注入）；`ownership_checker.ts` 保留 `var r = p.get()?` 既有域锁并登记 `D261`，`impact_scan` 零漂移 |
 | 2 | Arena `jrt` 运行期本体（`BumpArena`、全局 `ArenaTable`、LIFO 复用、R1 先增后判退役、R2 规范三条件 + `Live` 断言、`KR` 延迟释放、活跃读写侧表、`arena str` 负命名空间防假碰撞、可观测释放与 FC-8 零钩子断言、`ARENA_STALE_ACCESS` 事件、默认/可选/直访冲突分流、`ArenaError` 单一真值源登记） | `compiler/runtime/arena_rt.ts`、`compiler/runtime/jrt.ts` | **根本** | 全部运行期状态挂在 `Runtime` 实例，无模块级全局状态（E37 清洁）；测试实施期间由 `p1_p2_p5_p8` 抓出 `arena str` 字符区间与同块 `chunk.cells` 槽位假碰撞并从根源以负命名空间隔离 |
 | 3 | `BumpArena.new(cap: isize)` 负 `cap` 失败关闭 | `compiler/runtime/arena_rt.ts:324`（标 `// TEMP(T14)`） | **临时措施** | 对应规范缺口 `G-37`（决策 Q1 A5(ii)），仅 `jrt_tests.ts` 内部自检，未写锁定语料；待用户裁定 `G-37` 后按拍板退役 |
 | 4 | 后端单一发射出口 `ArenaEmitter` + `NO_ELIDE_POLICY` + `gen.ts` 全形态接入（含 R4 唯一封闭例外 `Loc.arenaSliceElem` 动态触发与纯 `.jni` 无实现体 `impl` 方法不可执行桩） | `compiler/src/backend/js/arena_emit.ts`、`compiler/src/backend/js/gen.ts` | **根本** | 消费 `sema/builtin_index.ts` 单一真值源，零 `verify/` 导入；预留第 2 单 `ArenaElidePolicy` 接口不实现开关；纯 `.jni` 蓝图方法桩消除 `E23` `E0329-P5` 误报 `illtyped` |
@@ -121,7 +121,7 @@
 
 - 不实现 `next/04 §4.5` / `§9.2` 检查消除与开关差分（已预留 `ArenaElidePolicy` 接口与 `opts.elideCheck`/`opts.elideBorrow` 及可观测块释放 `chunk.freed`/`cell.dead`/`strBuf.freed` 抓 `UAF` 基石）。
 - `T6`（`gc` 内联宿主属 `S2.4`）、`T7`（`@tls static` 域结束拆除）、跨 `.await` 语法格（`v0.4`，底层侧表按值摘除 API 已在 `jrt_tests` 验证）保持 skip。
-- 台账未决项：`D259`（`ownership_checker.ts` 对 `var r = p.get()?` 偏严 `E0202` 锁，待用户排期放宽）、`G-35`（`runtime/03 §1` 同步留阶段 4）、`G-36`（`next/04 §6.6` 措辞残留）、`G-37` + `T14`（`BumpArena.new` 负 `cap` 裁定与退役）。
+- 台账未决项：`D261`（`ownership_checker.ts` 对 `var r = p.get()?` 偏严 `E0202` 锁，待用户排期放宽）、`G-35`（`runtime/03 §1` 同步留阶段 4）、`G-36`（`next/04 §6.6` 措辞残留）、`G-37` + `T14`（`BumpArena.new` 负 `cap` 裁定与退役）。
 
 ---
 
@@ -175,7 +175,7 @@
 ## 需留意事项（告知）
 
 1. **新登记台账（供合并与后续排期知情）**：
-   - [`D259`](../../ledger/compiler.md)：`verify/ownership_checker.ts` 维持 `var r = p.get()?` 既有域锁（`E0202` 偏严但健全，满足本单检查器零漂移约束），运行期按规范复制位执行，后续可择机排期放宽；
+   - [`D261`](../../ledger/compiler.md)：`verify/ownership_checker.ts` 维持 `var r = p.get()?` 既有域锁（`E0202` 偏严但健全，满足本单检查器零漂移约束），运行期按规范复制位执行，后续可择机排期放宽；
    - [`D260`](../../ledger/compiler.md)：返工轮 #1 经用户 Q2 授权顺修的 `origin/develop` 基线既有类型健全性缺陷（`literals.ts` `null` 进非空类型集形参漏检），已标注“已修（根本修复），待验收线关闭”；
    - [`G-35`](../../ledger/spec_gap_ledger.md)（`runtime/03 §1` 滞后，按 Q1 A1-A 留阶段 4）、[`G-36`](../../ledger/spec_gap_ledger.md)（`next/04 §6.6` 措辞残留）、[`G-37`](../../ledger/spec_gap_ledger.md) + [`T14`](../../ledger/compiler.md)（`BumpArena.new` 负 `cap` 临时措施 `OUT_OF_MEMORY`，待裁定退役）。
 2. **返工轮 #2 范围边界**：本轮仅补锁 `exec_tests.ts`（V6/V7 + 修正 P3 注释）、恢复 `docs/design/specs/proposal/README.md` P-35 历史轨迹并同步 `regression_catalog.md` 与收口文档，未改动任何编译器源码或运行时源码。

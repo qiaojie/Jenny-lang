@@ -1,0 +1,15 @@
+// case: E0515-N58
+// spec: next/01 §1.1、§4.1（R4 锁死 M4 撤回变异，H24）：同模块两 trait A/B 均声明 Item（A.Item: Boxable、B.Item 无界），T: A + B 歧义失败关闭报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait A {
+  type Item: Boxable
+  fn ga(self) -> Self.Item
+}
+trait B {
+  type Item
+  fn gb(self) -> Self.Item
+}
+struct H<T: A + B> { p: heap T.Item }

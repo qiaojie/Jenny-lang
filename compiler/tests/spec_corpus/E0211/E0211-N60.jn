@@ -1,0 +1,10 @@
+// case: E0211-N60
+// spec: next/01 §4.1 K1、core/02 §1（D256 同源修复 Q1 确认）：裸类型形参可空包装 T? 保守为 UniqueMove，隐式复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn bad<T>(own x: T) -> void {
+  val a: T? = own x
+  val b: T? = a
+}

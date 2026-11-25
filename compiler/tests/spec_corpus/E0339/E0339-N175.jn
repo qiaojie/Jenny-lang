@@ -1,0 +1,18 @@
+// case: E0339-N175
+// spec: next/01 §1.1、§2.2（D254 字段访问失败关闭）：同名 struct It { n: i64 } 存在时，抽象投影 it: T.It 读 it.n 须报 E0339 而非碰撞 struct It
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct It { n: i64 }
+trait Iter {
+  type Item
+  fn next(self) -> Self.Item
+}
+trait IntoIter {
+  type It: Iter
+  fn make_it(self) -> Self.It
+}
+fn bad<T: IntoIter>(it: T.It) -> i64 {
+  return it.n
+}

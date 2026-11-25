@@ -1,0 +1,10 @@
+trait Mk {
+  type Item: SharedValue
+  fn make(self) -> Self.Item
+}
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn p<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+  return consume(own a) + consume(own b)
+}

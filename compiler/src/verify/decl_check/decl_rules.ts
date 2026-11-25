@@ -42,7 +42,7 @@ import {
 } from "./codes.ts";
 import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
-import { type DeclIndex, inherentProviderFor, explicitEqFor } from "./decl_index.ts";
+import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
 import {
@@ -88,28 +88,41 @@ export function keyNorm(
   assoc: ReadonlyMap<string, TypeExpr>,
   forType: TypeExpr | null,
   depth: number,
+  idx?: DeclIndex,
 ): string {
   if (depth > 64) return "?";
   if (x === null || x === undefined) return "null";
   if (typeof x !== "object") return JSON.stringify(x);
-  if (Array.isArray(x)) return `[${x.map((y) => keyNorm(y, selfName, assoc, forType, depth + 1)).join(",")}]`;
+  if (Array.isArray(x)) return `[${x.map((y) => keyNorm(y, selfName, assoc, forType, depth + 1, idx)).join(",")}]`;
   const t = x as TypeExpr;
   if (t.kind === "TypeName") {
-    if (t.path.length === 2 && (t.path[0] === "Self" || t.path[0] === selfName)) {
+    if (t.path.length >= 2 && (t.path[0] === "Self" || t.path[0] === selfName)) {
       const bound = assoc.get(t.path[1] ?? "");
-      if (bound !== undefined) return keyNorm(bound, selfName, assoc, forType, depth + 1);
+      if (bound !== undefined) {
+        if (t.path.length === 2) return keyNorm(bound, selfName, assoc, forType, depth + 1, idx);
+        if (idx !== undefined) {
+          const rest = resolveAssocChain(idx, bound, t.path.slice(2));
+          if (rest !== null) return keyNorm(rest, selfName, assoc, forType, depth + 1, idx);
+        }
+      }
     }
     if (isSelfType(t, selfName, forType)) return `Self:=${selfName ?? "?"}`;
   }
   const o = x as Record<string, unknown>;
-  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyNorm(o[k], selfName, assoc, forType, depth + 1)}`).join(",")}}`;
+  return `{${Object.keys(o).filter((k) => !NON_CHILD_KEYS.has(k)).sort().map((k) => `${k}:${keyNorm(o[k], selfName, assoc, forType, depth + 1, idx)}`).join(",")}}`;
 }
 
 /** 签名比较：序列化时将 trait 侧的 Self 与「写出来等于 for 类型」的写法归一；
- *  `Self.X` / `Owner.X` 关联类型投影经 impl `type X = T` 绑定解析到具体类型 */
-export function sigKey(t: TypeExpr | null, selfName: string | null, assoc: ReadonlyMap<string, TypeExpr>, forType: TypeExpr | null): string {
+ *  `Self.X` / `Owner.X` / 多级 `Self.It.Item` 关联类型投影经 impl `type X = T` 与 resolveAssocChain 解析到具体类型 */
+export function sigKey(
+  t: TypeExpr | null,
+  selfName: string | null,
+  assoc: ReadonlyMap<string, TypeExpr>,
+  forType: TypeExpr | null,
+  idx?: DeclIndex,
+): string {
   if (t === null) return "void";
-  return keyNorm(t, selfName, assoc, forType, 0);
+  return keyNorm(t, selfName, assoc, forType, 0, idx);
 }
 
 /** 形参/返回签名形状兼容（不含契约；契约由里氏校验另查） */
@@ -119,6 +132,7 @@ export function sigCompat(
   ownerName: string,
   assoc: ReadonlyMap<string, TypeExpr>,
   forType: TypeExpr | null,
+  idx?: DeclIndex,
 ): boolean {
   if (traitM.params.length !== implM.params.length) return false;
   if ((traitM.variadic === null) !== (implM.variadic === null)) return false;
@@ -131,10 +145,10 @@ export function sigCompat(
       continue;
     }
     if (tp.mode !== ip.mode) return false;
-    if (sigKey(tp.type, ownerName, assoc, forType) !== sigKey(ip.type, ownerName, assoc, forType)) return false;
+    if (sigKey(tp.type, ownerName, assoc, forType, idx) !== sigKey(ip.type, ownerName, assoc, forType, idx)) return false;
   }
-  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName, assoc, forType);
-  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName, assoc, forType);
+  const tr = traitM.ret === null ? "void" : sigKey(traitM.ret.type, ownerName, assoc, forType, idx);
+  const ir = implM.ret === null ? "void" : sigKey(implM.ret.type, ownerName, assoc, forType, idx);
   return tr === ir;
 }
 
@@ -321,7 +335,7 @@ export function checkTraitImpl(
     const cand = d.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === mem.name)
       ?? inherentProviderFor(idx, mem.name, d.forType!) ?? undefined;
     if (cand === undefined && (delegated || mem.body !== null)) continue; // delegate 合成 / trait 默认体兜底：不强制覆盖
-    if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!)) {
+    if (cand === undefined || !sigCompat(mem, cand, ownerName, assoc, d.forType!, idx)) {
       diag(E0511, `\`impl ${tr.name} for ${ownerName}\` 未满足 trait 方法 \`${mem.name}\`（缺失或签名不符）`, d.span);
       continue;
     }

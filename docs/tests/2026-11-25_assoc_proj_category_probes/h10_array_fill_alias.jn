@@ -1,0 +1,10 @@
+type TC = TrivialCopy + Eq
+trait Mk {
+  type Item: TC
+  fn make(self) -> Self.Item
+}
+fn p<T: Mk>(x: T) -> void {
+  val a: T.Item = x.make()
+  val arr: [2]T.Item = [2]T.Item { fill: a }
+  val b: T.Item = a
+}

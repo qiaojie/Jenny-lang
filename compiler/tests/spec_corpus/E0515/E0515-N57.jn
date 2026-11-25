@@ -1,0 +1,8 @@
+// case: E0515-N57
+// spec: next/01 §4.1 K1（D255 函数形参位 Vec<T.Item> 反例）：无 NonView 约束的 T.Item 进 Vec<T.Item> 仅报 E0515（不与 ownership_checker 双报 E0203）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Gt { type Item }
+fn bad<T: Gt>(v: Vec<T.Item>) -> isize { return v.len() }

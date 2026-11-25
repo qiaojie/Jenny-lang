@@ -1,0 +1,94 @@
+// case: E0207-P35
+// spec: next/01 §1.1、surface/02 §7 第 5 条（D254 正例）：Iter.Item: NonView 局部 it.next()、非 NonView 形参 it.next()、heap T.It 调 next() 与 3 跳投影均合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait IterNv {
+  type Item: NonView
+  fn next(self) -> Self.Item
+}
+trait IntoIterNv {
+  type It: IterNv + Boxable
+  fn make_it(self) -> Self.It
+}
+trait IterRaw {
+  type Item
+  fn next(self) -> Self.Item
+}
+trait IntoIterRaw {
+  type It: IterRaw
+  fn make_it(self) -> Self.It
+}
+trait L3 {
+  type Val: NonView
+  fn val_of(self) -> Self.Val
+}
+trait L2 {
+  type N3: L3
+  fn to3(self) -> Self.N3
+}
+trait L1 {
+  type N2: L2
+  fn to2(self) -> Self.N2
+}
+
+struct CntNv { v: i64 }
+impl IterNv for CntNv {
+  type Item = i64
+  fn next(self) -> i64 { return self.v + 1 }
+}
+impl L3 for CntNv {
+  type Val = i64
+  fn val_of(self) -> i64 { return self.v + 3 }
+}
+struct CntRaw { v: i64 }
+impl IterRaw for CntRaw {
+  type Item = i64
+  fn next(self) -> i64 { return self.v + 2 }
+}
+struct SrcNv { v: i64 }
+impl IntoIterNv for SrcNv {
+  type It = CntNv
+  fn make_it(self) -> CntNv { return CntNv { v: self.v } }
+}
+impl L2 for SrcNv {
+  type N3 = CntNv
+  fn to3(self) -> CntNv { return CntNv { v: self.v } }
+}
+struct SrcRaw { v: i64 }
+impl IntoIterRaw for SrcRaw {
+  type It = CntRaw
+  fn make_it(self) -> CntRaw { return CntRaw { v: self.v } }
+}
+struct Root { v: i64 }
+impl L1 for Root {
+  type N2 = SrcNv
+  fn to2(self) -> SrcNv { return SrcNv { v: self.v } }
+}
+
+fn via_local_nv<T: IntoIterNv>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}
+fn via_param_raw<T: IntoIterRaw>(it: T.It) -> T.It.Item {
+  return it.next()
+}
+fn via_heap_it<T: IntoIterNv>(it: heap T.It) -> T.It.Item {
+  return it.next()
+}
+fn via_3hop<T: L1>(r: T) -> T.N2.N3.Val {
+  val a: T.N2 = r.to2()
+  val b: T.N2.N3 = a.to3()
+  return b.val_of()
+}
+
+fn main() -> i64 {
+  val r1: i64 = via_local_nv(SrcNv { v: 10 })
+  val r2: i64 = via_param_raw<SrcRaw>(CntRaw { v: 10 })
+  val r3: i64 = via_heap_it<SrcNv>(new heap CntNv { v: 10 })
+  val r4: i64 = via_3hop(Root { v: 10 })
+  if r1 == 11 && r2 == 12 && r3 == 11 && r4 == 13 { return 0 }
+  return 1
+}

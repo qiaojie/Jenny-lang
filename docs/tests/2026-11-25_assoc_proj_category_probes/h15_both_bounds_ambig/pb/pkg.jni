@@ -1,0 +1,8 @@
+```jenny_decl
+module pb
+
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+```

@@ -1,0 +1,14 @@
+// case: E0211-N58
+// spec: next/01 §4.1 K1、core/02 §1（D256 可空复合包装 T.Item? 隐式复制反例）：可空包装无界抽象投影保守为 UniqueMove，复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn bad<T: Mk>(x: T) -> void {
+  val a: T.Item? = x.make()
+  val b: T.Item? = a
+}

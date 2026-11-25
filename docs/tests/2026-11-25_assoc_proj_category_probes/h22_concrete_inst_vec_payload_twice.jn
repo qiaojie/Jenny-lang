@@ -1,0 +1,19 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { n: i64 }
+impl Mk for C {
+  type Item = Vec<i64>
+  fn make(self) -> Vec<i64> { var v: Vec<i64> = Vec.new(); v.push(self.n); return v }
+}
+struct W<T: Mk> { v: T.Item }
+fn mk<T: Mk>(own w: W<T>) -> i64 { return 1 }
+fn sink(own w: W<C>) -> i64 { return 1 }
+fn wrap(own x: Vec<i64>) -> W<C> { return W<C> { v: own x } }
+fn main() -> void {
+  val c = C { n: 3 }
+  val w: W<C> = wrap(own c.make())
+  val a: i64 = sink(own w)
+  val b: i64 = sink(own w)
+}

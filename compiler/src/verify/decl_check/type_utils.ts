@@ -376,7 +376,10 @@ export function nullableInner(ctor: string, inner: TypeExpr): boolean {
 
 export function typeHeadName(t: TypeExpr): string {
   switch (t.kind) {
-    case "TypeName": return nomName(t);
+    case "TypeName":
+      if (isAbstractAssocProj(t)) return t.path.join(".");
+      if (isConcreteAssocProj(t)) return `${nomName(t)}.${t.path.slice(t.declSegs!).join(".")}`;
+      return nomName(t);
     case "TypeRef": return t.ctor;
     case "TypeArray": return "array";
     case "TypeSlice": return "slice";

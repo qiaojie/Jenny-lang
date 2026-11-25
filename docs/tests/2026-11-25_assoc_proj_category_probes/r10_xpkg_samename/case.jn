@@ -1,0 +1,12 @@
+module case
+import pa
+import pb
+
+fn sink(own e: pa.E<pa.C>) -> i64 { return 1 }
+fn bad(own e: pa.E<pa.C>) -> i64 {
+  return sink(own e) + sink(own e)
+}
+fn ok(own e: pa.E<pb.C>) -> void {
+  val f: pa.E<pb.C> = e
+  val g: pa.E<pb.C> = e
+}

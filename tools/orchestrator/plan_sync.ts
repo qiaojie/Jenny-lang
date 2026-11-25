@@ -264,7 +264,9 @@ function renderIssues(spec: BatchSpec, state: BatchState): string {
     ts.issues.forEach((is, i) => {
       n++;
       const open = ts.state === "BLOCKED_HUMAN" || ts.state === "IMPLEMENTING" || ts.state === "PREFLIGHT" ? (i === ts.issues.length - 1 ? "待处理" : "已处理") : "已处理";
-      const sev = /soundness|健全性/i.test(is.kind + is.text) ? "高" : /impact|预测外|熔断|超时/.test(is.kind + is.text) ? "中" : "低";
+      const sev = is.kind === "流程摩擦"
+        ? "低"
+        : /soundness|健全性/i.test(is.kind + is.text) ? "高" : /impact|预测外|熔断|超时/.test(is.kind + is.text) ? "中" : "低";
       L.push("| P" + String(n).padStart(2, "0") + " | " + t.id + " | " + is.text.replace(/\|/g, "\\|").replace(/\n/g, " ").slice(0, 80) + " | " + sev + " | " + open + " | [issues/" + t.id + ".md](issues/" + t.id + ".md) | — |");
     });
   }
@@ -485,6 +487,26 @@ function renderHumanLog(spec: BatchSpec, state: BatchState): string {
   return L.join("\n").trimEnd();
 }
 
+/** 拆分任务告知项与流程摩擦（兼容旧 state 缓存里曾混入 unexpected 的【流程摩擦·...】条目） */
+function splitNoticesAndFrictions(ts: TaskRunState): { notices: string[]; frictions: string[] } {
+  const notices: string[] = [];
+  const frictions: string[] = [];
+  const seenN = new Set<string>();
+  const seenF = new Set<string>();
+  const pushF = (raw: string): void => {
+    const clean = neutralizeAnchors(raw.trim());
+    if (clean !== "" && !seenF.has(clean)) { seenF.add(clean); frictions.push(clean); }
+  };
+  for (const u of ts.unexpected) {
+    const clean = neutralizeAnchors(u.trim());
+    if (clean === "") continue;
+    if (clean.startsWith("【流程摩擦")) { pushF(clean); continue; }
+    if (!seenN.has(clean)) { seenN.add(clean); notices.push(clean); }
+  }
+  for (const f of ts.frictions ?? []) pushF(f);
+  return { notices, frictions };
+}
+
 function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
   const bdir = batchDirRel(spec.batch_id);
   const L: string[] = [];
@@ -510,17 +532,16 @@ function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
       "[详细流水](runs/" + t.id + ".md)",
     ];
     L.push("- **详细文档**：" + links.join(" · "));
-    if (ts.unexpected.length === 0) {
-      L.push("- **需你留意的事**：无预期外情况。");
+    const { notices, frictions } = splitNoticesAndFrictions(ts);
+    if (notices.length === 0) {
+      L.push("- **需你留意的任务事项**：无。");
     } else {
-      L.push("- **需你留意的事（共 " + ts.unexpected.length + " 项）**：");
-      const seen = new Set<string>();
-      for (const u of ts.unexpected) {
-        const clean = neutralizeAnchors(u.trim());
-        if (clean === "" || seen.has(clean)) continue;
-        seen.add(clean);
-        L.push("  - " + clean.replace(/\n/g, " "));
-      }
+      L.push("- **需你留意的任务事项（共 " + notices.length + " 项）**：");
+      for (const n of notices) L.push("  - " + n.replace(/\n/g, " "));
+    }
+    if (frictions.length > 0) {
+      L.push("- **流程摩擦（供后续优化流程，共 " + frictions.length + " 项）**：");
+      for (const f of frictions) L.push("  - " + f.replace(/\n/g, " "));
     }
     L.push("");
   }
@@ -542,7 +563,9 @@ function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
   const ms = Object.entries(ts.measurements);
   if (ms.length === 0) L.push("（暂无）");
   for (const [k, v] of ms) L.push("- " + k + "：" + v);
-  if (ts.unexpected.length > 0) { L.push("", "## 预期外情况", ""); for (const u of ts.unexpected) L.push("- " + u); }
+  const { notices, frictions } = splitNoticesAndFrictions(ts);
+  if (notices.length > 0) { L.push("", "## 任务告知与需留意事项", ""); for (const n of notices) L.push("- " + n); }
+  if (frictions.length > 0) { L.push("", "## 流程摩擦", ""); for (const f of frictions) L.push("- " + f); }
   return L.join("\n") + "\n";
 }
 

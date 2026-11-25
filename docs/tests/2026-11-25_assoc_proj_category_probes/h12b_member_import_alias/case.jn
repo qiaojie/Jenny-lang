@@ -1,0 +1,8 @@
+module case
+import pb.{Gt}
+type G = Gt + Eq
+
+fn bad<T: G>(x: T) -> void {
+  val a: T.Item = x.get()
+  val b: T.Item = a
+}
