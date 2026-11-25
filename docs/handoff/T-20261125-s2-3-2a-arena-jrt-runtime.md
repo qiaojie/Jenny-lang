@@ -342,3 +342,16 @@
 - **说明：** 人工 retry
 - **拍板人与时间：** human，2026-11-25 21:35:59 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md`
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** `claude-acceptance`，2026-11-25（第 3 次复核，合入前预演修复后）
+- **验收对象：** `2fd2ba6e`（merge-base `45565179`）；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 4711 个可比文件预测外 0、新种子 `20280026` fuzz 0/0；验收线补跑 `exec_tests` 90、`jrt_tests` 91、`spec_corpus --only=E0211,E0201` 134/134。
+- **合并核对：** `D259` → `D261` 重编号同步到台账、代码注释与 R3 守卫；台账只追加，前轮“已验收”轨迹保留。
+- **`D262`：** 根本修复（测试块按 `void!` 函数体进借用层）；撤回后 `E0211-N63`、`E0201-N58` 变红；新增五维留出 `probes/d262/` 全部命中，基线全部漏报；`std.mem` 新增 1 条正确的 `W0203` 已在预测内。
+- **主体回归：** V6 / V7 撤回仍变红；前序 67 格运行期探针与 `D260` 9 格结果不变。
+- **收尾：** `D262` 追加“已验收（根本）”；`D260`、`T14` 与 P-35 状态行已于上一轮追加，不重复。`D261`、`G-35`～`G-37` 仍开放。

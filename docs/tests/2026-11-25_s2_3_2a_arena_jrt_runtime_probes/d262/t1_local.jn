@@ -1,0 +1,33 @@
+fn take(mut v: Vec<i64>) -> i64 { return v[0] }
+fn eat(own v: Vec<i64>) -> i64 { return v[0] }
+fn may(x: i64) -> i64 ! BoundsError {
+  if x < 0 { raise BoundsError.OutOfBounds }
+  return x
+}
+test "A own into mut" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  assert(take(own ov) == 1)
+}
+test "B use after own" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(1)
+  val a: i64 = eat(own ov)
+  assert(ov.len() == 1 && a == 1)
+}
+test "C view freeze" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  for x in v { v.push(x) }
+}
+test "D question mark ok" {
+  val y: i64 = may(3)?
+  assert(y == 3)
+}
+test "E closure capture after move" {
+  var ov: Vec<i64> = Vec.new()
+  ov.push(2)
+  val n: i64 = eat(own ov)
+  val f = fn[ov]() -> i64 { return ov.len() }
+  assert(f() == n)
+}

@@ -1,0 +1,14 @@
+struct Node { kind: i64 }
+test "arena lock in test" {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val r: Node = p.get()?
+  a = BumpArena.new(8)
+  assert(r.kind == 1)
+}
+test "arena ok in test" {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val r: Node = p.get()?
+  assert(r.kind == 1)
+}

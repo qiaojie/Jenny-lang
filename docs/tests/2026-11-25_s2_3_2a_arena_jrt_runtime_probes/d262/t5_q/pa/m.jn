@@ -1,0 +1,2 @@
+module pa.m
+pub fn eat(own v: Vec<i64>) -> i64 { return v[0] }

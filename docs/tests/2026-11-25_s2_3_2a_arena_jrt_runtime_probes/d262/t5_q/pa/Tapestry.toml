@@ -1,0 +1,5 @@
+[package]
+name = "pa"
+
+[modules]
+m = { path = "m.jn", vis = "pub" }
