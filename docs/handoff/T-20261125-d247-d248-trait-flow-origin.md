@@ -184,3 +184,10 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
   - `docs_audit`：失效链接 **0**；`preflight.ts`：提交态实跑确认退出码 **0**。
 - **台账与范围外问题**：`D248` 与 `D257` 已在 `docs/ledger/compiler.md` 状态列末尾追加返工自检通过记录（只追加）；范围外既有问题 `D254`、`D255`、**`D256`（健全性 Major，待另立切片排期）**仍保持开放。
 - **详尽记录**：见任务日志 [`docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md`](../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) §12。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期 / 对象**：`claude-acceptance`，2026-11-25，`f540305f`。报告：[`2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md`](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)；探针：[`run_probes.mjs`](../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs)（首轮 50 格 + 复核追加 15 格，65/65 与期望一致）。
+- **返工核对**：R1（投影代换保留所属 trait、配对 `.jni`/`.jn` 重复绑定合并）、R2（未归一具体投影失败关闭）、R3（日志与注释修正）都已落实，修法性质都是根本解决；3 刀撤回变异全部变红；`H2` 组 10/10。本单健全性缺陷 0。
+- **台账**：`D247`、`D248`、`D257` 已追加“已验收（根本）”。新登记 **`D258`**（Major，类型健全，基线既有，与本单根因独立）：配对 `.jni`/`.jn` 写了不同的关联类型绑定时，蓝图一致性检查不报，跨模块使用会在 run 时 `illtyped`，待另开单。`D254`、`D255`、`D256` 仍开放。
