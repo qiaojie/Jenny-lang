@@ -311,3 +311,15 @@
   1. **补锁 V6 复制位界线与 V7 同语句调用级守卫返回即释放**：在 `compiler/tests/runtime/exec_tests.ts` 新增第 90 组用例（`p35_v6_v7_lock.jn`，经 `jenny check --allow-vnext` 零诊断通过），锁定 V6 五种复制位（`@safe val v = *p`、`return *p`、`Wrap { n: p.get()? }`、`o ?? p.get()?`、`@safe val elem = s[0]` 后同对象写成功并断言精确返回值）与 V7 四种同语句先后只读/可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`、`(*p).score() + (*p).bump()`、`p.get()?.score() + p.bump()`），并修正 P3 处与两行语句不符的旧注释；
   2. **撤回变异复验（临时导出副本，工作区零残留）**：V6（`gen.ts:2914` `UnaryExpr("*")` `"read_copy" → "borrow_read_obj"`）与 V7（`jrt.ts:1054` `dropTempCell` 置空）均令 `exec_tests.ts` 立即变红（退出码 1，`RUNTIME_BORROW_VIOLATION` 精确命中 `v6_safe_copy_then_write` 与 `v7_same_stmt_method`），已记入任务日志撤回变异表（`M14 (V6)` / `M15 (V7)`）；
   3. **恢复提案总表 P-35 状态栏**：逐字恢复 `docs/design/specs/proposal/README.md` P-35 原文（含 `S2.3-1d` 已验收报告轨迹），仅在末尾追加本单 `S2.3-2a` 待独立验收状态；同步更新 `docs/design/specs/tests/regression_catalog.md` `E20`（`89 → 90 通过`）与任务日志。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** `claude-acceptance`，2026-11-25（第 2 次返工复核）
+- **验收对象：** `f8930893`；报告 [`2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md`](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md)
+- **实测：** 主控事实块 `regress --full` 40/40、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `20280025` fuzz 0/0；验收线补跑 `exec_tests` 90、`jrt_tests` 91 通过；前序留出探针运行期 67 格与 `D260` 9 格在新提交上结果不变。
+- **三项返工：** V6 复制位界线 5 格、V7 同语句调用级守卫 4 格已锁（测试程序经 `check` 零诊断）；验收线撤回 V6 / V7（及同机制 V5）均令 `exec_tests` 退出码 1、精准报 `RUNTIME_BORROW_VIOLATION`；提案总表 P-35 状态栏已恢复原文并只在末尾追加。
+- **修法性质：** 运行期本体、中立层分类器、单一发射出口、`D260` 为根本；`T14` 为已登记临时措施。
+- **收尾：** `D260` 追加“已验收（根本）”，`T14` 追加“已验收（临时措施）”；P-35 卷首状态行与提案总表状态栏追加“已验收”。`D259`、`G-35`～`G-37` 仍开放。
