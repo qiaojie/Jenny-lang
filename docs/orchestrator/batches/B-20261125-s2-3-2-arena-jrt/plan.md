@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -176,6 +176,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按验收三项补锁。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md)
+
+#### 步骤 14：返工修改（第 3 轮）（2026-11-25 21:04:28 +09:00）
+
+- **做了什么**：按决策 Q3（选 A）完成全部三项补锁，未改动任何编译器或运行期实现代码、未改动台账、未提前标“已验收”： 1. 在 exec_tests.ts 补锁 V6（@safe 下 val v = *p、return *p、val elem = s[0] 及默认轨 Wrap { n: p.get()? }、o ?? p.get()? 五种复制位之后同对象写成功并断言精确返回值）与 V7（同一语句先后只读/可写调用 p.score() + p.bump()、rd(*p) + inc(mut p.kind)、(*p).score() + (*p).bump()、p.get()?.score() + p.bump() 无假冲突），同时修正 P3 处与两行代码不符的旧注释；导出副本上单独撤回 V6（gen.ts:2914）与 V7（jrt.ts:1054）均实测令 exec_tests.ts 变红。 2. 逐字恢复 docs/design/specs/proposal/README.md 中 P-35 原文（保留 S2.3-1d 已验收报告轨迹），仅在末尾追加本单 S2.3-2a 自检通过待验收状态，并同步回测清单 E20（90 通过）与任务日志/交接单。 3. 全量门禁复跑全部通过（typecheck 0 错误、regress 40/40、--catalog 309/309、docs_audit 0 失效链接、preflight 8/8 PASS、impact_scan 4605 文件零漂移），请安排独立复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m37s · 测试耗时 0s · Token 165.5k（in 142.7k / out 22.9k / think 5.5k / cache 3.23M） · 6 轮
+- **相关产出**：提交 `8e67433a` · [docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -183,15 +189,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h9m（Agent 1h58m + 测试 11m16s）
-- **累计 Token 与费用**：agy 2.17M · claude 19.96M ($10.05)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h18m（Agent 2h7m + 测试 11m16s）
+- **累计 Token 与费用**：agy 2.33M · claude 19.96M ($10.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 按第 0 步核对补充在 docs/ledger/compiler.md 登记 D259（ownership_checker.ts 对 var r = p.get()? 保留既有偏严 E0202 域锁以锁死本单零漂移，运行期按复制位处理，R3 一致性守卫中逐条声明为唯一合法非对称）
   - T14（BumpArena.new 负 cap 抛 OUT_OF_MEMORY，对应 G-37）已按 Q1 A5(ii) 落地于 compiler/runtime/arena_rt.ts:324，仅 jrt_tests.ts 内部自检覆盖，未写规范锁定语料
   - E0329-P5 因依赖 pa/pkg.jni 无 .jn 实现体改标非 Arena 跳过，gen.ts 同步为纯 .jni 无实现体 impl 方法登记 Unrunnable 桩消除 E23 误报 illtyped；测试实施中由 p1_p2_p5_p8 暴露 arena str 字符区间与同块 chunk.cells 槽号碰撞，已用负命名空间从根源修复
   - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
+  - 新登记台账（首轮/返工轮 #1 登记，本轮未改台账，供合并与后续排期知情）：D259（ownership_checker.ts 对 var r = p.get()? 偏严 E0202 锁，保持零漂移待后续放宽）、D260（返工轮 #1 经 Q2 授权顺修的基线既有类型健全性缺陷，待验收线关闭）、G-35（runtime/03 §1 留阶段 4）、G-36（next/04 §6.6 措辞残留）、G-37 + T14（BumpArena.new 负 cap 临时措施 OUT_OF_MEMORY 待裁定退役）。
+  - 交接给第 2 单 T-20261125-s2-3-2b-arena-elide-diff：next/04 §4.5/§9.2 检查消除与开关差分（ArenaElidePolicy 接口已就位）；T6（gc 属 S2.4）、T7（@tls static）、跨 .await 语法格（v0.4）保持 skip。
 - **流程摩擦（供后续优化流程，共 8 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/spec_gap_ledger.md 的既有 §4 统计要求与表格行数一致，但 G-34 落地后统计仍滞留在合计 33；本次登记 G-35/G-36 时一并按表内实际 36 条做了校准并在标题注明。

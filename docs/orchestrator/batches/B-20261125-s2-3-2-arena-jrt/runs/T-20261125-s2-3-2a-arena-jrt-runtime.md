@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：227dc747
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h9m（Agent 1h58m + 测试 11m16s）；消耗：agy 2.17M · claude 19.96M ($10.05)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：fecf6245
+- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h18m（Agent 2h7m + 测试 11m16s）；消耗：agy 2.33M · claude 19.96M ($10.05)
 
 ## 状态迁移
 
@@ -28,6 +28,7 @@
 | 2026-11-25 20:34:50 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
 | 2026-11-25 20:51:57 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工上限熔断；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md |
 | 2026-11-25 20:55:49 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；按验收三项补锁 |
+| 2026-11-25 21:04:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8e67433a |
 
 ## 主控实测
 
@@ -43,6 +44,8 @@
 - T14（BumpArena.new 负 cap 抛 OUT_OF_MEMORY，对应 G-37）已按 Q1 A5(ii) 落地于 compiler/runtime/arena_rt.ts:324，仅 jrt_tests.ts 内部自检覆盖，未写规范锁定语料
 - E0329-P5 因依赖 pa/pkg.jni 无 .jn 实现体改标非 Arena 跳过，gen.ts 同步为纯 .jni 无实现体 impl 方法登记 Unrunnable 桩消除 E23 误报 illtyped；测试实施中由 p1_p2_p5_p8 暴露 arena str 字符区间与同块 chunk.cells 槽号碰撞，已用负命名空间从根源修复
 - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
+- 新登记台账（首轮/返工轮 #1 登记，本轮未改台账，供合并与后续排期知情）：D259（ownership_checker.ts 对 var r = p.get()? 偏严 E0202 锁，保持零漂移待后续放宽）、D260（返工轮 #1 经 Q2 授权顺修的基线既有类型健全性缺陷，待验收线关闭）、G-35（runtime/03 §1 留阶段 4）、G-36（next/04 §6.6 措辞残留）、G-37 + T14（BumpArena.new 负 cap 临时措施 OUT_OF_MEMORY 待裁定退役）。
+- 交接给第 2 单 T-20261125-s2-3-2b-arena-elide-diff：next/04 §4.5/§9.2 检查消除与开关差分（ArenaElidePolicy 接口已就位）；T6（gc 属 S2.4）、T7（@tls static）、跨 .await 语法格（v0.4）保持 skip。
 
 ## 流程摩擦
 
