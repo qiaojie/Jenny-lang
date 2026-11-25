@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d258-paired-assoc-binding.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：12add4bd
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 19m57s（Agent 19m57s + 测试 0s）；消耗：agy 561.9k
+- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：483ef90d
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 40m59s（Agent 40m59s + 测试 0s）；消耗：agy 819.0k
 
 ## 状态迁移
 
@@ -16,10 +16,17 @@
 | 2026-11-25 21:51:04 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261125-d258-paired-assoc-binding 与独立 worktree，先做第 0 步 |
 | 2026-11-25 22:11:04 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d258-paired-assoc-binding_Q1.md |
 | 2026-11-25 22:29:19 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；确认规范澄清稿 |
+| 2026-11-25 22:50:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b7ea7581 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 第 0 步成分清扫新登记 2 条范围外基线 Minor 台账 D263（配对 impl 类型形参约束不一致）与 D264（配对 const/static 声明不一致），留后续单排期，本单未扩大范围。
+- 同源收口了蓝图比对中的 3 处关联类型投影与 trait 方法缺口（省略 pub/pkg 的 trait impl 方法纳入签名比对、具体投影尾段保真、抽象形参投影首段归一），全仓 4777 文件 impact_scan 零预测外变化，仅历史反例探针 e07_trait_impl_method_sig 按预测补报 E0114。
+- 多级关联类型投影 Self.It.Item 仅展开首跳并保留尾段，不另建平行匹配引擎跨其他 impl 折叠为最终具体类型（按失败关闭报 E0114，无健全性风险）。
 
 ## 流程摩擦
 
