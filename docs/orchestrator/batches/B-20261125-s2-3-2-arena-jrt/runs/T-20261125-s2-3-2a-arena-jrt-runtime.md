@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：19039737
-- 当前阶段：ACCEPTING（独立复核）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h22m（Agent 2h7m + 测试 14m59s）；消耗：agy 2.33M · claude 19.96M ($10.05)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：2778e778
+- 当前阶段：MERGE_GATE（合并预演）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h29m（Agent 2h9m + 测试 20m4s）；消耗：agy 2.33M · claude 23.57M ($11.25)
 
 ## 状态迁移
 
@@ -30,6 +30,7 @@
 | 2026-11-25 20:55:49 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；按验收三项补锁 |
 | 2026-11-25 21:04:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8e67433a |
 | 2026-11-25 21:08:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
+| 2026-11-25 21:15:54 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -37,7 +38,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 21 | 6 | 295（+13） | 104 | 38（+2） | 9 |
 - impact_scan：可比 4605 个，预测外 0 处
-- fuzz：种子 20280024，健全性缺陷 0/0
+- fuzz：种子 20280025，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -47,6 +48,10 @@
 - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
 - 新登记台账（首轮/返工轮 #1 登记，本轮未改台账，供合并与后续排期知情）：D259（ownership_checker.ts 对 var r = p.get()? 偏严 E0202 锁，保持零漂移待后续放宽）、D260（返工轮 #1 经 Q2 授权顺修的基线既有类型健全性缺陷，待验收线关闭）、G-35（runtime/03 §1 留阶段 4）、G-36（next/04 §6.6 措辞残留）、G-37 + T14（BumpArena.new 负 cap 临时措施 OUT_OF_MEMORY 待裁定退役）。
 - 交接给第 2 单 T-20261125-s2-3-2b-arena-elide-diff：next/04 §4.5/§9.2 检查消除与开关差分（ArenaElidePolicy 接口已就位）；T6（gc 属 S2.4）、T7（@tls static）、跨 .await 语法格（v0.4）保持 skip。
+- D259 is still open: the checker over-strictly reports E0202 for `var r = p.get()?`. This unit does not fix it; it needs scheduling.
+- G-35 and G-36 (spec text wording to sync) are pending; G-37 (what a negative cap means for BumpArena.new) awaits a user ruling. The temporary measure T14 has been accepted as a temporary measure and will be retired once G-37 is ruled on.
+- Two checker strictness observations are still unclassified and not in the ledger: `p.get_mut()?.bump()` reports E0106, and `is null` on an arena pointer reports E0345. The baseline behaves the same and the spec doesn't say either way; suggest confirming them in 2b or during S2.3-3's matrix expansion.
+- E0329-P5 (cross-package + alias + @safe) is still exec: skip. That dimension's runtime coverage exists only in the acceptance holdout probes H2/H3, which are not part of the regression gate.
 
 ## 流程摩擦
 
