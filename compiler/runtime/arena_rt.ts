@@ -1025,10 +1025,11 @@ export function arenaAccess(
     }
 
     // 2) 整值复制位（return p.get()? / p.get_opt() / S { f: p.get()? } / @safe val v = *p / s[i]）：
-    //    查 active_muts 冲突，通过后按位复制立即结束临时借用，不留存 active_reads/KR（A-S9）
+    //    查 active_muts 冲突，通过后按位复制立即结束临时借用，不留存 active_reads/KR（A-S9）；
+    //    不登记侧表，elideBorrow 不跳过入口冲突检查（决策 Q1 B1-A）
     case "read_copy": {
       const { cell, objId } = resolveObjSlot(host, p, opts, site);
-      if (!elideBorrow && hasReadConflictForObj(header, objId)) {
+      if (hasReadConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃 mut 借用，不能只读访问`, site);
       }
       const copied = host.copy(cell.value);
@@ -1036,14 +1037,15 @@ export function arenaAccess(
     }
 
     // 3) 单对象只读借用（p.m() / foo(*p) / foo(p.get()?) / p.get()?.m() / val r = p.get()?）：
-    //    步骤 2 查 borrowCap → 步骤 3 查 active_muts → 步骤 4 KR++ 并入 active_reads
+    //    步骤 2 查 borrowCap → 步骤 3 查 active_muts → 步骤 4 KR++ 并入 active_reads；
+    //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_reads 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_read_obj": {
       const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
+      if (hasReadConflictForObj(header, objId)) {
+        return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃 mut 借用，不能建立只读借用`, site);
+      }
       if (!elideBorrow) {
-        checkBorrowCap(host.atab, entry, site);
-        if (hasReadConflictForObj(header, objId)) {
-          return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃 mut 借用，不能建立只读借用`, site);
-        }
         entry.borrow++;
         header.activeReads.push(objId);
       }
@@ -1067,17 +1069,18 @@ export function arenaAccess(
     }
 
     // 4) 切片/字符串只读借用（s.get()? / s.get_opt() / @safe *s / for x in s）：
-    //    步骤 2 查 borrowCap → 步骤 3 区间与 active_muts 求交 → 步骤 4 KR++ 并入 active_slice_reads
+    //    步骤 2 查 borrowCap → 步骤 3 区间与 active_muts 求交 → 步骤 4 KR++ 并入 active_slice_reads；
+    //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_slice_reads 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_read_slice": {
       if (p.sub !== "slice" && p.sub !== "str") {
         throw new TypeConfusion(`jrt：borrow_read_slice 仅适用于 arena 切片或字符串 @${site}`);
       }
       const span = sliceIntervalOf(p);
+      if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
+      if (hasReadConflictForSlice(header, span)) {
+        return handleConflict(host, track, `Arena 切片区间 [${span.lo}, ${span.hi}) 与活跃 mut 借用冲突`, site);
+      }
       if (!elideBorrow) {
-        checkBorrowCap(host.atab, entry, site);
-        if (hasReadConflictForSlice(header, span)) {
-          return handleConflict(host, track, `Arena 切片区间 [${span.lo}, ${span.hi}) 与活跃 mut 借用冲突`, site);
-        }
         entry.borrow++;
         header.activeSliceReads.push(span);
       }
@@ -1102,14 +1105,15 @@ export function arenaAccess(
     }
 
     // 5) 单对象/单元素可写借用（写入口 1～4：mut self / mut 实参 / 闭包 mut 捕获 / val g = p.get_mut()?）：
-    //    步骤 2 查 borrowCap → 步骤 3 查全侧表 → 步骤 4 KR++ 并入 active_muts
+    //    步骤 2 查 borrowCap → 步骤 3 查全侧表 → 步骤 4 KR++ 并入 active_muts；
+    //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_muts 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_mut_obj": {
       const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
+      if (hasWriteConflictForObj(header, objId)) {
+        return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 存在冲突的活跃读/写借用`, site);
+      }
       if (!elideBorrow) {
-        checkBorrowCap(host.atab, entry, site);
-        if (hasWriteConflictForObj(header, objId)) {
-          return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 存在冲突的活跃读/写借用`, site);
-        }
         entry.borrow++;
         header.activeMuts.push(objId);
       }
@@ -1133,17 +1137,18 @@ export function arenaAccess(
     }
 
     // 6) 整段切片可写借用（写入口 5：val m = s.get_mut()?）：
-    //    不入 active_muts，仅检查区间冲突并 KR++；元素写/mut 借用经 View.arenaSliceMut → Loc.arenaSliceElem 动态触发（R4）
+    //    不入 active_muts，仅检查区间冲突并 KR++；元素写/mut 借用经 View.arenaSliceMut → Loc.arenaSliceElem 动态触发（设计卡 R4）；
+    //    elideBorrow: true 仅跳过 borrowCap / KR++，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_mut_slice": {
       if (p.sub !== "slice") {
         throw new TypeConfusion(`jrt：borrow_mut_slice 仅适用于 arena 切片（arena str 恒只读）@${site}`);
       }
       const span = sliceIntervalOf(p);
+      if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
+      if (hasWriteConflictForSlice(header, span)) {
+        return handleConflict(host, track, `Arena 切片区间 [${span.lo}, ${span.hi}) 存在冲突的活跃读/写借用`, site);
+      }
       if (!elideBorrow) {
-        checkBorrowCap(host.atab, entry, site);
-        if (hasWriteConflictForSlice(header, span)) {
-          return handleConflict(host, track, `Arena 切片区间 [${span.lo}, ${span.hi}) 存在冲突的活跃读/写借用`, site);
-        }
         entry.borrow++;
       }
       const view = makeSliceView(host, p, header, true, site);
@@ -1167,10 +1172,10 @@ export function arenaAccess(
     }
 
     // 7) 单次写入临时左值（写入口 6：p.set(v)? / p.f = v / *p = v / s[i] = v / s[i].f = v / op=）：
-    //    不入 active_muts，不持 KR；写入前必过全侧表写检查点（先于破坏）
+    //    不入 active_muts，不持 KR；写入前必过全侧表写检查点（先于破坏），按 next/03 §8.6 E-1 永不消除（决策 Q1 B1-A）
     case "write_single": {
       const { cell, objId } = resolveObjSlot(host, p, opts, site);
-      if (!elideBorrow && hasWriteConflictForObj(header, objId)) {
+      if (hasWriteConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 存在冲突的活跃读/写借用，写入被拒`, site);
       }
       const fp = opts.fieldPath ?? [];

@@ -1901,6 +1901,7 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
     "runtime/arena_rt.ts",
     "runtime/jrt.ts",
     "src/backend/js/arena_emit.ts",
+    "src/backend/js/arena_elide.ts",
     "src/backend/js/gen.ts",
   ];
   for (const rel of rtAndBackend) {
@@ -1914,6 +1915,10 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
           !imp.includes("verify/borrow_cfg"),
         `${rel} 禁止导入检查器内部模块：${imp}`,
       );
+      if (rel === "src/backend/js/arena_elide.ts") {
+        assert.ok(!imp.includes("verify/"), `${rel} 禁止导入 verify/：${imp}`);
+        assert.ok(!imp.includes("sema/"), `${rel} 禁止导入 sema/：${imp}`);
+      }
     }
   }
 });
@@ -2118,6 +2123,244 @@ fn coalesce_drop(opt: Node?) -> i64 ! ArenaError {
   }
   assert.ok(checkedFiles >= 10, `应至少核对 10 个 Arena 正例文件，实际：${checkedFiles}`);
   assert.ok(totalMatchedBorrowGets >= 5, `应至少命中 5 处 Arena 借用位 get()，实际：${totalMatchedBorrowGets}`);
+});
+
+import { ArenaEmitter, arenaSiteKey, type ArenaAccessRequest, type ArenaElidePolicy } from "../../src/backend/js/arena_emit.ts";
+import { createArenaElidePolicy } from "../../src/backend/js/arena_elide.ts";
+
+test("Arena 补充 #4：elideBorrow=true 覆盖全部 6 原语冲突仍拒，dropArenaGuard(elidedBorrow=true) 不动侧表与 KR 且零泄漏", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.arenaNew(rt.int(256n, "isize"), S);
+  const aCell = rt.decl("a", a, true, S);
+  const aLoc = rt.loc(aCell, [], S);
+  const p = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 10n), S);
+  const s = rt.call(aLoc, "alloc_slice_fill", [rt.int(4n, "isize"), rt.int(5n, "i64")], S) as ArenaPtrV;
+  const sAt1 = rt.call(s, "at", [rt.int(1n, "isize")], S) as ArenaPtrV;
+
+  // 1) 持有对象写借用（p 与 s.at(1)）时，6 种原语在 elideBorrow=true 下均必须继续拒冲突
+  const gMutObj = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", p, {}, S)) as ArenaGuardV;
+  const gMutElem = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", sAt1, {}, S)) as ArenaGuardV;
+  assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 2);
+
+  // read_copy（对象）
+  assert.equal(arenaErrVariant(rt.arenaAccess("read_copy", "default_err", p, { elideBorrow: true }, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("read_copy", "safe_direct", p, { elideBorrow: true, safeSite: "t:1:1" }, S),
+  );
+  // borrow_read_obj
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_read_obj", "default_err", p, { elideBorrow: true }, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("borrow_read_obj", "safe_direct", p, { elideBorrow: true, safeSite: "t:1:2" }, S),
+  );
+  // borrow_mut_obj
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_obj", "default_err", p, { elideBorrow: true }, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("borrow_mut_obj", "safe_direct", p, { elideBorrow: true, safeSite: "t:1:3" }, S),
+  );
+  // write_single（对象）
+  assert.equal(
+    arenaErrVariant(rt.arenaAccess("write_single", "default_err", p, { elideBorrow: true, rhs: mkNodeVal(rt, 99n) }, S)),
+    "Borrowed",
+  );
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("write_single", "safe_direct", p, { elideBorrow: true, rhs: mkNodeVal(rt, 99n), safeSite: "t:1:4" }, S),
+  );
+  // borrow_read_slice
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_read_slice", "default_err", s, { elideBorrow: true }, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("borrow_read_slice", "safe_direct", s, { elideBorrow: true, safeSite: "t:1:5" }, S),
+  );
+  // borrow_mut_slice
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_slice", "default_err", s, { elideBorrow: true }, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("borrow_mut_slice", "safe_direct", s, { elideBorrow: true, safeSite: "t:1:6" }, S),
+  );
+
+  // 2) 释放上述两个真实守卫，验证无冲突时 elideBorrow=true 产出的守卫不入侧表、不增 KR，析构不动侧表与 KR 且零泄漏
+  rt.dropValue(gMutObj, S);
+  rt.dropValue(gMutElem, S);
+  assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 0);
+  assert.equal(a.head.activeReads.length, 0);
+  assert.equal(a.head.activeMuts.length, 0);
+  assert.equal(a.head.activeSliceReads.length, 0);
+
+  // 同时挂一个无关真实只读借用（验证 elidedBorrow=true 析构不误减其 KR 或误摘其侧表条目）
+  const pOther = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 20n), S);
+  const gReal = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", pOther, {}, S)) as ArenaGuardV;
+  assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 1);
+  assert.equal(a.head.activeReads.length, 1);
+
+  for (const [op, ptr] of [
+    ["borrow_read_obj", p],
+    ["borrow_mut_obj", p],
+    ["borrow_read_slice", s],
+    ["borrow_mut_slice", s],
+  ] as const) {
+    const gElided = arenaOkVal(rt.arenaAccess(op, "default_err", ptr, { elideBorrow: true }, S)) as ArenaGuardV;
+    assert.equal(gElided.elidedBorrow, true, `${op} 消除态守卫应标 elidedBorrow=true`);
+    assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 1, `${op} 消除态不应增加 KR`);
+    assert.equal(a.head.activeReads.length, 1);
+    assert.equal(a.head.activeMuts.length, 0);
+    assert.equal(a.head.activeSliceReads.length, 0);
+    rt.dropValue(gElided, S);
+    assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 1, `${op} 消除态析构不应减少 KR`);
+    assert.equal(a.head.activeReads.length, 1, `${op} 消除态析构不应摘除真实侧表条目`);
+  }
+
+  rt.dropValue(gReal, S);
+  assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 0);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("Arena 补充 #2：站点键碰撞在 prepare 与 emitAccess 两处均失败关闭并计入 siteCollisions", () => {
+  // 1) prepare 阶段碰撞：手工构造同一 (span, op) 映射到两个 AST 节点且决策不同（第一次 elideDomain=false，第二次 true）
+  const src = `
+struct Node { kind: i64 }
+@safe("碰撞测试")
+fn f(p: arena Node) -> i64 {
+  val x: i64 = p.kind
+  val y: i64 = p.kind
+  return x + y
+}
+`;
+  const parsed = parseSource(src, "collide.jn");
+  assert.deepEqual(parsed.parseErrors, []);
+  const core = coreOf(parsed.inputs[0]!.ast);
+  checkDeclRules(core, []);
+  const fnDecl = core.items.find((it) => it.kind === "FnDecl" && it.name === "f");
+  assert.ok(fnDecl !== undefined && fnDecl.kind === "FnDecl" && fnDecl.body !== null);
+  // 把第二句 `p.kind` 的 span 改成与第一句完全相同，构造合成碰撞
+  const st0 = fnDecl.body.stmts[0]!;
+  const st1 = fnDecl.body.stmts[1]!;
+  assert.ok(st0.kind === "ValStmt" && st1.kind === "ValStmt");
+  (st1.value as { span: typeof st0.value.span }).span = { ...st0.value.span };
+
+  const policy = createArenaElidePolicy();
+  policy.prepare([core], expandSurfaceTypeAlias);
+  assert.ok(policy.siteCollisions >= 1, `prepare 阶段碰撞应计数 >= 1，实际 ${policy.siteCollisions}`);
+  const probeReq: ArenaAccessRequest = {
+    op: "read_field",
+    track: "safe_direct",
+    ptrCode: "p",
+    fieldPath: ["kind"],
+    span: st0.value.span,
+    astNode: st1.value,
+  };
+  assert.equal(policy.elideDomainCheck(probeReq), false, "prepare 碰撞站点必须退回 elideDomainCheck=false");
+  assert.equal(policy.elideBorrowEntry(probeReq), false, "prepare 碰撞站点必须退回 elideBorrowEntry=false");
+
+  // 2) emitAccess 阶段碰撞：即使策略返回 true，同一 (span, op) 对不同 astNode 发射二次时强制不消除并计数
+  const alwaysTrue: ArenaElidePolicy = {
+    elideDomainCheck: () => true,
+    elideBorrowEntry: () => true,
+  };
+  const emitter = new ArenaEmitter(alwaysTrue);
+  const fakeSpan = { file: "emit_col.jn", startLine: 10, startCol: 5, endLine: 10, endCol: 12 };
+  const nodeA = st0.value;
+  const nodeB = st1.value;
+  const keyA = arenaSiteKey(fakeSpan, "borrow_read_obj");
+  assert.equal(keyA, "emit_col.jn:10:5:10:12#borrow_read_obj");
+
+  const code1 = emitter.emitAccess(
+    {
+      op: "borrow_read_obj",
+      track: "default_err",
+      ptrCode: "p",
+      span: fakeSpan,
+      astNode: nodeA,
+    },
+    '"emit_col.jn:10:5"',
+  );
+  assert.ok(code1.includes("elideCheck: true") && code1.includes("elideBorrow: true"), `首次发射应允许消除：${code1}`);
+  assert.equal(emitter.stats.siteCollisions, 0);
+
+  const code2 = emitter.emitAccess(
+    {
+      op: "borrow_read_obj",
+      track: "default_err",
+      ptrCode: "p",
+      span: fakeSpan,
+      astNode: nodeB,
+    },
+    '"emit_col.jn:10:5"',
+  );
+  assert.ok(!code2.includes("elideCheck: true") && !code2.includes("elideBorrow: true"), `碰撞发射必须强制退回不消除：${code2}`);
+  assert.equal(emitter.stats.siteCollisions, 1, "emitAccess 碰撞应计入 stats.siteCollisions");
+});
+
+test("Arena 补充 #1 & #3：用户 drop 钩子阻断消除 + 局部借用绑定逃逸禁消单元测试", () => {
+  const checkElideCounts = (src: string, file: string) => {
+    const p = parseSource(src, file);
+    assert.deepEqual(p.parseErrors, [], p.parseErrors.join("; "));
+    const res = generateJs(p.inputs, null, { elideArenaChecks: true });
+    return res.arenaStats;
+  };
+
+  // 补充 #1：带用户 fn drop 的类型在借用区间内（同块 LIFO / 内层块 / 显式 drop / 临时值）均阻断第 ② 类消除
+  const hookStats = checkElideCounts(
+    `
+struct Leaf { kind: i64, opt: i64? }
+struct HookWriter { target: arena(mut) Leaf, flag: i64 }
+impl HookWriter {
+  fn drop(own self) -> void {
+    @safe("钩子写")
+    self.target.opt = null
+  }
+}
+fn c1(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val _hw = HookWriter { target: q, flag: 1 }
+  return g.kind
+}
+fn c2(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  val fl: i64 = HookWriter { target: q, flag: 2 }.flag
+  return g.kind + fl
+}
+`,
+    "hook_unit.jn",
+  );
+  assert.equal(hookStats.elidedBorrowEntries, 0, `带用户 drop 钩子的区间不得消除第 ② 类：${JSON.stringify(hookStats)}`);
+
+  // 补充 #3：局部借用绑定仅读写字段时允许第 ② 类消除；传参/复制/捕获/drop 时禁消
+  const pureStats = checkElideCounts(
+    `
+struct Leaf { kind: i64 }
+fn ok_use(p: arena(mut) Leaf) -> i64 ! ArenaError {
+  val g = p.get_mut()?
+  g.kind = g.kind + 1
+  return g.kind
+}
+`,
+    "pure_use.jn",
+  );
+  assert.equal(pureStats.elidedBorrowEntries, 1, `仅读写自身字段应消除 1 处第 ② 类：${JSON.stringify(pureStats)}`);
+
+  const escapeStats = checkElideCounts(
+    `
+struct Leaf { kind: i64 }
+fn take(x: Leaf) -> i64 { return x.kind }
+fn esc1(p: arena(mut) Leaf) -> i64 ! ArenaError {
+  val r = p.get()?
+  return take(r)
+}
+fn esc2(p: arena(mut) Leaf) -> i64 ! ArenaError {
+  val r = p.get()?
+  val c: Leaf = r
+  return c.kind
+}
+fn esc3(p: arena(mut) Leaf) -> i64 ! ArenaError {
+  val r = p.get()?
+  val k: i64 = r.kind
+  drop r
+  return k
+}
+`,
+    "esc_use.jn",
+  );
+  assert.equal(escapeStats.elidedBorrowEntries, 0, `逃逸或非白名单使用局部借用绑定不得消除第 ② 类：${JSON.stringify(escapeStats)}`);
 });
 
 console.log(`\n${passed} passed`);
