@@ -1,0 +1,11 @@
+struct Node { kind: i64 }
+fn mk(mut a: BumpArena) -> arena Node {
+  return new arena(a) Node { kind: 7 }
+}
+@safe("基线探针：域重绑定后直访旧指针，修复后期望 ARENA_STALE_ACCESS")
+fn main() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = mk(mut a)
+  a = BumpArena.new(64)
+  return p.kind
+}

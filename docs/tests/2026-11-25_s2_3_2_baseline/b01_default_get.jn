@@ -1,0 +1,7 @@
+struct Node { kind: i64  next: arena Node }
+fn main() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7, next: null }
+  val n: Node = p.get()?
+  return n.kind
+}

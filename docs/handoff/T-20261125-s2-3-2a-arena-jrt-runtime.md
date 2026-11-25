@@ -1,0 +1,207 @@
+# T-20261125-s2-3-2a-arena-jrt-runtime：`S2.3-2` 第 1 单——Arena `jrt` 运行期语义（域、全局表项、访问校验、`KR`、活跃读写侧表与冲突分流；含两单共用的结构设计卡）
+
+- **来自 / 交给：** claude-acceptance → agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261125-s2-3-2-arena-jrt` 第 1 单，无依赖。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261125-s2-3-2a-arena-jrt-runtime`，起点含 `S2.3-1d`（`5b5ad7b3`）。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **规范变更级别：** 不改现行规范的语义。按 next/04、next/08、core/04 实现运行期；规范之间的出入（见“已知规范出入”）第 0 步核实后登记，按本单写明的口径执行，或停下问。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`）。设计卡写 `docs/plan/s2_3_2_arena_jrt_design.md`，**覆盖 `S2.3-2` 两单**（本单的运行期语义 + 第 2 单的检查消除开关与差分测试）。第 2 单的第 0 步在这张卡上复核增补，不另起。
+- **落地的提案：** [P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步的运行期部分；[P-07 §3.3](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 与 [P-21 乙](../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 的运行期部分（规范已于 `S2.3-0`、`S2.3-1b`、`S2.3-1d` 合入）。
+
+## 背景
+
+`S2.3-0`、`S2.3-1a`、新 `S2.3-1b`、`S2.3-1d` 已验收合入。检查器已经按 P-35 接受 Arena 程序：默认轨 `get()?` / `get_opt()` / `get_mut()?` / `set(v)?`，以及 `@safe("理由")` 放行的直访。但 `jrt` 里还**完全没有 Arena**，这些程序一律不可执行。
+
+`S2.3-2` 按 [S2 收官计划](../plan/s2_closure_execution_plan.md) §4 是独立一单，量大，拆成两单串行：
+
+| 单 | 内容 |
+| :-- | :-- |
+| **第 1 单（本单）** | P-35 / next/04 规定的**全部运行期语义**：`BumpArena`、全局 `ArenaTable`、胖指针、默认轨与直访校验、`KR` 与延迟释放、`active_muts` / `active_reads` / `active_slice_reads` 与冲突分流、四个运行期故障。做完后 Arena 程序按规范跑起来 |
+| **第 2 单** [`T-20261125-s2-3-2b-arena-elide-diff`](./T-20261125-s2-3-2b-arena-elide-diff.md) | next/04 §4.5 / §9.2 两类后端检查消除的开关，以及“开消除 vs 关消除”差分对抗测试（`cx01`、`cx03`、`T12b`、`D244` 泛型 `replace`、`fn[mut a]` 闭包重绑） |
+
+这样切，第 1 单结束时 `jrt` 的运行期语义已经完整，不存在“能跑但结果不符合规范”的中间态。
+
+## 已知现状（验收线 2026-11-25 在 `develop` @ `858c2d49` 实测，第 0 步要自己复核）
+
+- **`compiler/runtime/jrt.ts`（4,884 行）没有 Arena 的任何结构**；`backend/js/gen.ts` 遇到 `new arena` 抛 `Unsupported("new arena（vnext）")`，`BumpArena` 是未定义名字。两者都归“不可执行”，**失败关闭成立**，没有静默放行。
+- **基线探针** [`docs/tests/2026-11-25_s2_3_2_baseline/`](../tests/2026-11-25_s2_3_2_baseline/README.md)：4 个探针 `check --allow-vnext` 全部零诊断，`run --fn main` 全部 `unrunnable`。
+- **语料：** 26 条写着 `exec: skip`、理由指向 `S2.3-2`（`grep -rh "exec: *skip" compiler/tests/spec_corpus | grep -c S2.3-2`），分布在 `E0322`、`E0323`～`E0325`、`E0327`～`E0329`、`E0331`、`E0515`、`W0306`、`W0307`。另有 `compiler/tests/builtins/run_tests.ts:1578` 注明 `ArenaError.error_code` 属本单。
+- **独立性护栏的现状：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行规定 `backend/js/`、`runtime/jrt.ts` 不得 import `verify/` 的任何**结论**。`gen.ts` 目前已 import `verify/type_names.ts`、`verify/decl_check.ts`（`typedCore`、`checkDeclRules`）、`verify/decl_check/type_utils.ts`、`verify/decl_check/impl_pat.ts`（`gen.ts:19`、`:60`～`:62`）。第 0 步说明这些属于“定型注解 / 纯工具”还是“检查结论”；**本单新增的 Arena 逻辑不得 import `verify/safe_attr.ts`、`verify/arena/*` 或所有权检查器的任何判定**。
+
+### 已知规范出入（第 0 步核实，登记 `docs/ledger/spec_gap_ledger.md`）
+
+1. **[runtime/03](../design/specs/runtime/03_arena_and_handle_rt.md) §1 是草案 v1，落后于 next/04：**
+   - §1.1 表项写 `{gen, readers, head_chunk}`、饱和水位 `0xFFFFFFFE`；next/04 §3.2 是 `{owner_domain, gen, borrow, pending, prev_owned, next_owned, pending_head}`，`gen == u32::MAX` 退役；
+   - §1.2 第 1 步“销毁时 `readers != 0` 报 `ARENA_BORROW_VIOLATION`”；next/04 §2 第 3 步是延迟释放，next/08 已把 `ARENA_BORROW_VIOLATION` 列为退役；
+   - §1.2 计数溢出写 `REFCOUNT_OVERFLOW`；next/04 §4.2 与 next/08 是 `BORROW_COUNT_OVERFLOW`。
+
+   **本单按 next/04 + next/08 实现。** runtime/03 是运行期设计专卷，不是语言规范；是否在本单顺带把 runtime/03 §1 同步到 next/04，列入设计卡待裁定项。
+2. **next/04 §6.6（约 L568）** 写 `s[i]` / `for x in s` “按位复制（须满足 §4.1 免检条件，否则 `E0329`）”。而 §4.2 第 ④ 类把 `for x in s` 列为登记 `active_slice_reads` 的视图借用入口，Q3 也已取消前端免检。第 0 步判断这是措辞残留还是语义冲突：
+   - 措辞残留：登记后按 §4.2 执行；
+   - 语义冲突：`NEED_HUMAN`。
+
+## 必读
+
+- **next/04：** §1.2～§1.3、§2（销毁序）、§3（全部：句柄与首块头部、全局分段表、谱系、块管理）、§4.1、§4.2（侧表、6 类写入口、4 类只读借用入口、复制位置界线、进入 / 退出保序、`KR`、延迟释放、计数上限）、§4.3、§4.5、§6.5、§6.6、§7、§8.1、§9.1、§9.2；
+- **next/08：** §2 `E0322`～`E0329`；§4 `ARENA_STALE_ACCESS`、`ARENA_SLICE_BAD_LENGTH`、`BORROW_COUNT_OVERFLOW`、`RUNTIME_BORROW_VIOLATION`（Arena 侧表部分）、`OUT_OF_MEMORY`、`ARENA_BORROW_VIOLATION`（退役）；
+- **core/04** §7（故障分级、§7.4 MVP 终止进程、§7.5 `FaultCode`）；**core/02** §2.3.1 第 4 条、§4.1（借用绑定的受控入口含 `p.get()?` / `p.get_mut()?`）、§4.7（守卫在每个出口恰好释放一次）；
+- **内建：** `library/builtin/arena.jni`、`domains.jni`（`ArenaError { Invalid, Borrowed }`）、`marker.jni`（`FaultCode.ArenaStaleAccess`）；
+- **P-35：** §3.1 R1～R6 的运行期部分、§4.1 T1～T12b、§5 P1～P11 与 N19、§7 第 2 步、附录 B（Q4、Q8、Q11、Q12、Q14 与“交给实施单”第 1 条）、附录 D.4、D.5；探针目录 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)（含 `review/cx01`～`cx03`、`v05`、`v06`）；
+- **先例：** [`S2.2-3` jrt 设计卡](../plan/archive/s2_2_3_jrt_handle_borrow_design.md)，重点 §2.6 出口解锁单一机制、§2.9 `gen` / `jrt` 分工、§6 失败关闭防线、§7.4 反例运行级验证格、§8 `exec: skip` 去向。本单的守卫释放**沿用 §2.6 的机制，不另起一套**；
+- **执行语义：** [`m2b_reference_execution_semantics.md`](../plan/m2b_reference_execution_semantics.md) §0；[next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行（独立性护栏）、§3.1 第 4 条（反例运行级验证）；
+- **前序：** [`S2.3-1d` 交接单](./T-20261124-s2-3-1d-safe-direct-access.md)“失败关闭清单”与 FC-11、[任务日志](../log/tasks/T-20261124-s2-3-1d-safe-direct-access.md)、[验收报告](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance.md)；
+- **规则：** [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[架构指南](../rules/compiler_architecture_guide.md) §1、§2.6（`gen.ts` 地标）；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
+
+## 用户已定
+
+- 2026-11-24：P-35 Q1～Q14 全部按推荐拍板（附录 B）；D.5：默认轨冲突返回 `ArenaError.Borrowed`，`RUNTIME_BORROW_VIOLATION` 只留给 `@safe` 直访。
+- 2026-11-25：`S2.3-2` 为独立任务，在健全性清障批 `B-20261125-s2-wave1b` 之后。
+- **拆成两单（开跑前请用户确认，确认结果由验收线补记在本节）：** 本单做全部运行期语义，第 2 单做检查消除开关与差分测试。用户若要合成一单或换拆法，本单停下。
+
+---
+
+## 要做什么
+
+### 第 0 步（`STEP0_IMPL`，先不改代码）
+
+交结构设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` 和任务日志 `docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`。设计卡结构参照 `S2.2-3` 设计卡，**SOP §4.2 四项必须齐全**：
+
+1. **基准与现状：** 写明基准 `HEAD` 短哈希；复跑基线探针与 26 条 `exec: skip` 语料（临时去掉 skip 实跑），输出原样粘贴；现状断言附 `文件:行号`；引用规范逐字摘录并写明小节。
+2. **消费方核对：** 按架构指南 §1 的流水线，逐阶段列出读写 Arena 运行期状态的位置，确认没有平行表。
+3. **触点清单：** 用 grep 列出 `gen.ts`、`jrt.ts`、`run.ts`、`corpus.ts` 及测试工具里涉及 σ、析构、故障、`Res`、守卫、`FaultCode`、`ArenaError` 的全部触点，逐处写保留策略。
+4. **失败关闭防线清单：** 编号列出，每条写明报什么故障或抛什么断言，不能静默放行。至少包括：
+   - 认不出的 Arena 访问形态；
+   - `KR` 下溢；
+   - 侧表摘除时找不到条目；
+   - 访问已释放块；
+   - 在销毁过程中访问；
+   - `owner_domain` 不匹配；
+   - 守卫出口没有恰好释放一次。
+
+**设计卡必须回答：**
+
+- **抽象机表示：**
+  - `jrt` 只按抽象机语义判违例，不依赖 16B / 24B 布局或 ABI（验收线一贯口径）。
+  - 写清对象身份的表示：一个 arena 对象由什么唯一确定；`s.at(i)`、`&s.ptr[i]`、子切片 `s[i..j]` 的第 `k` 个元素如何落到**同一身份**，使单元素写检查点能与 `active_slice_reads` 的区间正确求交。
+  - **块释放必须可观测：** 块释放后，任何绕过校验到达块内存的访问记为 `jrt` 违例（UAF），不能读到旧值继续跑。第 2 单的差分测试靠这一点抓错误消除。
+  - 凡借助表示事实（如地址、字节长度）的地方都要标出来并说明理由。
+- **单一真值源（坑 2）：** 以下三类判定，检查器已有一份（`verify/`），生成器不得 import，也不得再手写一份按语法形状分派的副本：
+  1. `@safe` 覆盖范围（函数级不进入嵌套闭包体，语句级只覆盖 6 类简单语句）；
+  2. `get()?` 的借用位置与复制位置分类（Q12、Q14、附录 F E-m1）；
+  3. 6 类写入口与 4 类只读借用入口的分类。
+
+  给出方案：把纯语法 / 定型层面的分类器下沉到中立层（如 `core/`），检查器与生成器共用；或说明为什么生成器可以只依赖定型注解自行判定且不构成第二份真值源。
+- **出口释放：** `KR`、`active_reads` / `active_muts` 条目在 `return`、`?`、`catch`、`??` 发散分支、`break` / `continue`（含标号）、作用域出口、`drop`、`own` 易主等出口**恰好释放一次**。落在 `S2.2-3` 设计卡 §2.6 的哪一个机制上；新出口形态如何靠去糖自动覆盖。跨 `.await` 的乱序摘除（next/04 §4.2）当前 `jrt` 是否可达，不可达就写明并列入失败关闭。
+- **销毁序与零钩子：**
+  - `BumpArena` 析构的触发点（作用域出口、`drop`、重绑定、字段覆写、`own` 移交终点）全部经现有析构机制进入，不新增按语法形状的特判；
+  - 销毁按 next/04 §2：`gen++` → `KR == 0` 释放块，否则置 `pending`，最后一个读者释放时补做；
+  - 销毁不运行任何用户代码，也不对 arena 对象调 `dropValue`。给出一条断言锁住这一点（S2 收官计划“块释放零钩子解耦”）。
+- **表项与代际：**
+  - 全局表单例、`owner_domain`（S2 恒等于 `current_domain`，仍要存并校验）、LIFO 确定性复用；
+  - `gen == u32::MAX` 永久退役，以及测试如何触达饱和（故障注入或测试钩子，列入待裁定）；
+  - `BORROW_COUNT_OVERFLOW`（arena 为 `u32::MAX`）同理。
+- **冲突分流：** 列一张表：入口（6 类写入口、4 类只读借用入口、复制位置、单字段读 `p.f`）× 轨道（默认轨 / `@safe` 直访）× 结果（`Invalid` / `Borrowed` / `null` / `ARENA_STALE_ACCESS` / `RUNTIME_BORROW_VIOLATION` / 正常）。每格引 next/04 §4.1、§4.2 原文。要点：
+  - `get_opt()` 冲突返回 `null`（Q11）；
+  - `p.f` 不查侧表、不持 `KR`；
+  - 复制位置查 `active_muts` 后立即结束临时借用；
+  - 进入 / 退出保序：先校验，再查 `borrow < u32::MAX`，再查侧表，最后 `borrow++` 并入集；退出时先移出条目，再 `borrow--`。
+- **`ARENA_STALE_ACCESS` 事件内容：** 逻辑点位、`(idx, gen)`、所处 `@safe` 的申明位置与理由。说明生成器如何把 `@safe` 位置与理由带给 `jrt`（与上面单一真值源一致）。
+- **给第 2 单留的接口：** 所有运行期校验与侧表登记都从 `gen.ts` 的**一个出口**发出，使第 2 单的检查消除只是在这个出口上过滤，不需要重构本单的代码。写清这个出口的形状。
+- **独立性护栏：** 回答上面“已知现状”最后一条。
+- **26 条 `exec: skip` 与 P-35 运行期用例的去向：** 逐条列出本单改成真跑，还是继续 skip（写明理由）。预计继续 skip 的：
+  - `T6`（`gc` 运行时属 `S2.4`）；
+  - `T7`（`jrt` 不支持 `@tls static`，见 `B-20261125-s2-wave1b` 第 3 单）；
+  - 依赖 `async` / `.await` 的格。
+- **矩阵：**
+  - 胖指针形态（`arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T`，各含 `null`）× 操作（第 1 步所列）× 域状态（存活 / 已销毁 / 销毁待释放 / 表项已复用）；
+  - 入口 × 冲突状态（无 / 同对象读 / 同对象写 / 同域不同对象 / 切片区间相交 / 不相交）。
+
+  每个反例格写明期望的运行期结果。另要有**反例运行级验证格**：`E0322`、`E0328`、`E0345` 窄化禁令、`E0324` 等静态反例用 `--unchecked` 送进 `jrt`，记录后果（期望被运行期校验接住，或明确登记为“仅靠静态拦截”）。
+- **分批：** 本单内部分几批、每批改什么、先红格数（在起点上实测后再写）、撤回变异打哪几刀（每个新机制至少一刀，配能区分对错的格）、`patch_census` 预期、`impact_scan` 判据。
+- **待裁定项：** 一次列完，每项给建议。至少包括：
+  - runtime/03 §1 是否在本单同步；
+  - 饱和与溢出的触达方式；
+  - `OUT_OF_MEMORY` 是否需要在 `jrt` 里可触发；
+  - `ARENA_STALE_ACCESS` 的 MVP 终止在 `jrt` 结果里的归类（故障 F 类）。
+
+**第 0 步其他要求：**
+
+- **台账扫描（坑 5）：** 用 `Arena`、`BumpArena`、`ArenaError`、`ARENA_`、`active_reads`、`active_muts`、`KR`、`S2.3-2`、`jrt`、`FaultCode`、`exec: skip` 检索 `docs/ledger/`，逐条标出“本单处理 / 第 2 单 / `S2.3-3` / 不相关”。
+- **规模评估：** 若本单量超出单次实施时限（实施 120 分钟），在设计卡里给出再拆方案，用 `NEED_HUMAN` 交用户定。不许自行缩小范围（AGENTS.md 铁律 8）。
+
+### 编码实现（`IMPLEMENTING`）
+
+按设计卡的分批执行。每批顺序：先红 → 实现 → 撤回变异 → 回测。
+
+1. **先红：** 设计卡矩阵的格先落成语料或 `jrt` 单测。正例带精确返回值断言，反例断言故障码或 `Err(ArenaError.X)`。任务日志记下修复前结果（都应为 `unrunnable`）。
+2. **运行期结构：** `BumpArena`、全局 `ArenaTable`、块、胖指针值、侧表，放在 `jrt.ts`（或按坑 1 从 `jrt.ts` 拆出的新模块）。不往 4,884 行的 `jrt.ts` 里硬堆；拆分方式写进设计卡。
+3. **内建与故障：**
+   - `BumpArena` 的 `new` / `alloc_str` / `alloc_slice` / `alloc_slice_mut` / `alloc_slice_fill` / `empty_slice`；
+   - 胖指针的 `get` / `get_opt` / `get_mut` / `set` / `len` / `at` / `eq` / `clone`；
+   - 子切片 `s[i..j]`；
+   - `ArenaError.error_code`；
+   - `ARENA_STALE_ACCESS`、`ARENA_SLICE_BAD_LENGTH`、`BORROW_COUNT_OVERFLOW`、`RUNTIME_BORROW_VIOLATION`。
+
+   变体清单与变体数一律取生成物（`FAULT_CODE_VARIANTS`、`BUILTIN_ERRORS_ALL`），不手写。
+4. **生成器：** `new arena(a) T { … }`、默认轨四个方法、`@safe` 直访 6 类、借用位置与复制位置、6 类写入口与 4 类只读借用入口，全部经设计卡定下的单一出口发出运行期调用。
+5. **语料：**
+   - 26 条 `exec: skip` 按设计卡去向处理，能跑的删掉 skip 并补精确断言；
+   - P-35 §5 的 P1～P11、N19 与 §4.1 的 T1～T5、T12、T12b 落成语料，T6、T7 按设计卡写明 skip 理由；
+   - 基线探针 `b01`～`b04` 按 README“修复后期望”转为语料。
+6. **台账：** 规范出入登记 `spec_gap_ledger.md`；过程中发现的新问题新增条目（先核对当前最大 D 号与最近提交，防止并行线撞号）。
+
+## 不做什么
+
+- 不做 next/04 §4.5 / §9.2 的检查消除和差分测试（第 2 单）。本单所有检查一律不消除。
+- 不改语言规范的规则文字；规范不明确的写法登记后停下问。runtime/03 是否同步按待裁定结果执行。
+- 不做 `S2.3-3` 的矩阵扩格、fuzz 生成器与绕检反例全量运行级验证；本单只做设计卡矩阵里的格。
+- 不实现跨线程移交（`P-21 丙`，`S3.x`）、`gc` 运行时（`S2.4`）、`@tls static` 的 `jrt` 支持。
+- 不碰检查器的判定（`verify/`），除非设计卡定下“把纯分类器下沉到中立层”，此时只做搬迁、不改结论，并用回测锁定零漂移。
+- 不改编排器与钩子脚本。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 用户没有确认两单拆法；
+- 已知规范出入第 2 条判定为语义冲突，或矩阵中某格规范期望不明确；
+- 单一真值源无法在不 import `verify/` 结论的前提下做到；
+- 规模超出时限需要再拆；
+- `impact_scan` 出现预测之外的变化（尤其是检查器结论漂移）；
+- 同一机制修一处破一处（AGENTS.md 铁律 5）。
+
+与本单根因不同的既有问题：按验收 SOP §6.1 登记台账后继续，不停单，写进回执 `unexpected_notes` 报用户定排期。
+
+## 完成标准
+
+1. 基线探针 `b01`～`b04` 的运行结果与 README“修复后期望”一致。
+2. 设计卡矩阵全部格有语料或单测锁定；26 条 `exec: skip` 中除设计卡写明理由的以外全部真跑通过；P1～P11、N19、T1～T5、T12、T12b 的运行期断言通过。
+3. **跑通即干净的口径：** 不可执行的单元不算通过；`spec_corpus` 统计里 Arena 正例的 `unrunnable` 数，除设计卡写明理由的以外为 0。
+4. 撤回变异：每个新机制至少一刀，配能区分对错的格。至少包括：
+   - 代际校验；
+   - `owner_domain` 校验；
+   - `KR` 出口释放；
+   - 延迟释放；
+   - `gen` 饱和退役；
+   - `active_muts` 写检查点；
+   - `active_reads` 进入检查；
+   - `active_slice_reads` 区间求交；
+   - 默认轨 / 直访分流；
+   - `get_opt()` 冲突返回 `null`；
+   - 块释放后访问判违例。
+5. 门禁：
+   - 四个 `*-check` 通过；
+   - `cd compiler && node tools/regress.ts` 全部通过，且 `--catalog` 一致；
+   - `npm run typecheck` 0 错误；
+   - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop` 退出码 `0`；
+   - `docs_audit` 失效链接 0；
+   - 新种子 `fuzz.ts --n 3000` 健全性缺陷 0；
+   - 检查器结论零漂移：`impact_scan` 只出现设计卡预测的变化。
+6. 修法性质逐项标注“根本 / 补丁 / 临时措施”；`patch_census` 对起点的增减逐项说明。
+7. 文档闭环：
+   - 任务日志含“## 流程摩擦”，没有就写“无”；
+   - `docs/design/specs/tests/regression_catalog.md` 同步；
+   - 本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261125-s2-3-2a-arena-jrt-runtime`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-s2-3-2a-arena-jrt-runtime` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

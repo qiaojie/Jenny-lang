@@ -1,0 +1,46 @@
+{
+  "batch_id": "B-20261125-s2-3-2-arena-jrt",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261125-s2-3-2a-arena-jrt-runtime",
+      "title": "S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）",
+      "handoff_path": "docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 7200,
+        "accept_timeout_sec": 3600
+      }
+    },
+    {
+      "id": "T-20261125-s2-3-2b-arena-elide-diff",
+      "title": "S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）",
+      "handoff_path": "docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261125-s2-3-2a-arena-jrt-runtime"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

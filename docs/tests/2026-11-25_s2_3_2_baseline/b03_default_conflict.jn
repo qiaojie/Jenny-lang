@@ -1,0 +1,8 @@
+struct Leaf { v: i64 }
+fn main() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Leaf = new arena(a) Leaf { v: 1 }
+  val r: Leaf = p.get()?
+  p.set(Leaf { v: 2 })?
+  return r.v
+}

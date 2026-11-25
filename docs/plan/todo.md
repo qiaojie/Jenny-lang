@@ -31,7 +31,9 @@
   - [ ] 第 1 单 [`T-20261125-assoc-proj-category`](../handoff/T-20261125-assoc-proj-category.md)：`D256`（健全性 Major）+ `D255` + `D254`，抽象关联类型投影的类别与约束判定统一
   - [ ] 第 2 单 [`T-20261125-d258-paired-assoc-binding`](../handoff/T-20261125-d258-paired-assoc-binding.md)：`D258`（类型健全 Major），配对蓝图关联类型绑定不一致报 `E0114`
   - [ ] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③
-- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一单，交接单待起草，需结构设计卡
+- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一批 [`B-20261125-s2-3-2-arena-jrt`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/plan.md)，2026-11-25 起草两单（待用户确认拆法与启动时机）：
+  - [ ] 第 1 单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)：全部运行期语义，第 0 步交两单共用的结构设计卡
+  - [ ] 第 2 单 [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)：后端检查消除开关与差分对抗测试
 - [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口（`E0321`～`E0329` 全转 `run`，`S2.3` 的 `gated` 跳过清零）：交接单待起草
 - [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对）
 - [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`、`D167`（及 `D147` `val` 解构），退役 `T12`
