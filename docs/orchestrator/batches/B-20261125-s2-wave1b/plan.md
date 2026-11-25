@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -235,6 +235,12 @@
 - **做了什么**：用户拍板选择 A（resume）：是否可以让验收线开个小单把规范回填？。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d242-d245-decl-rules_Q1.md](decisions/T-20261125-d242-d245-decl-rules_Q1.md)
+
+#### 步骤 3：编码与自检（2026-11-26 02:18:07 +09:00）
+
+- **做了什么**：已经按您拍板的口径完成 D242 和 D245 ②③ 的全部修复，并顺手补齐了静态变量赋值误报和 own/drop 漏报问题，同时新增 51 条覆盖各类边界与跨包场景的测试用例。提交态下全量 41 项回归、3000 次模糊测试、5 刀撤回变异和 preflight 8 项核查全部通过，没有任何反补丁指标增长或预测外影响。关于您提到的规范回填：本单按约定没有改动规范正文，完全可以在独立验收通过后由验收线另开一个小单，把这次拍板的模式匹配边界口径补进规范里。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 30m13s · 测试耗时 0s · Token 392.5k（in 301.9k / out 90.6k / think 27.7k / cache 18.07M） · 2 轮
+- **相关产出**：提交 `694ad11d` · [docs/log/tasks/T-20261125-d242-d245-decl-rules.md](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -278,9 +284,13 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 29m54s（Agent 29m54s + 测试 0s）
-- **累计 Token 与费用**：agy 505.8k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h0m（Agent 1h0m + 测试 0s）
+- **累计 Token 与费用**：agy 898.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 建议独立验收通过后由验收线开立轻量规范回填小单，将本次 Q1–Q4 拍板的模式类型头相容通用条文、handle/dyn/类型形参报 E0345 及 heap/borrow 嵌套与异型口径补入 core/01 §1.4、next/00 §5.1 与 next/05。
+  - 按 Q5 拍板顺手根治了静态绑定赋值（由 E0348 修正为 E0106）及对 static/@tls static 显式 own/drop/own self 漏报（修正为 E0211）的同源问题。
+  - 第 0 步新登记范围外台账 2 条：D269（jrt 未实现 StaticDecl 代码生成，static/@tls static 正例沿用 exec: skip）与 D270（@tls static 漏查 TreeOnly 载荷报 E0335）。
+  - 能力面提醒：effect_inferencer.ts 已记录 @tls static 的 AccessDomainLocal 事实，但 WorkPool.spawn_parallel 的 E0704 投递拦截全仓尚未实现，属 next/02 并发投递入口后续排期。
 <!-- ORCH:END:human_summary -->
