@@ -17,7 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
-| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -716,6 +716,12 @@
 - **做了什么**：这轮返工修好了上次退回的问题：一个类型同时实现两个都带 Item 的 trait，或同一模块 .jni 和 .jn 各写一份 impl 时，不再误报类型不匹配；之前查到的“结果被当成宿主类型用”的老问题（D257）也一起修好了。我在上次 50 个测试场景之外又补了 15 个变体（跨模块、模块限定、配对文件等），全部通过；故意撤掉 3 处关键修复后，测试都能抓到，所以给通过。另外顺带发现一个早就存在、和本单无关的问题：.jni 和 .jn 对同一个关联类型写了不同的绑定时编译器不报错，跨模块用起来会在运行时类型错乱。已登记为 D258，建议和 D256 一起尽快排单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m48s · 测试耗时 5m43s · Token 5.38M（in 44 / out 22.8k / think 4.6k / cache 5.30M） · $1.96 · 23 轮
 - **相关产出**：提交 `d6781cab` · [docs/tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md](../../../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md) · [docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs](../../../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs) · [docs/handoff/T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
+
+#### 步骤 11：合入前预演合并门禁（2026-11-25 15:41:26 +09:00）
+
+- **做了什么**：在 orch/T-20261125-d247-d248-trait-flow-origin 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m52s
+- **相关产出**：提交 `730d83bd`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -882,8 +888,8 @@
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h36m（Agent 2h15m + 测试 21m38s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261125-d247-d248-trait-flow-origin` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h45m（Agent 2h15m + 测试 30m30s）
 - **累计 Token 与费用**：agy 1.99M · claude 16.01M ($8.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [详细流水](runs/T-20261125-d247-d248-trait-flow-origin.md)
 - **需你留意的事（共 15 项）**：
