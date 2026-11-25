@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-assoc-proj-category.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：64243c45
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：581f27a3
+- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 2h4m（Agent 1h43m + 测试 21m43s）；消耗：agy 2.07M · claude 10.35M ($5.28)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-11-25 19:42:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 efb79161 |
 | 2026-11-25 19:47:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-assoc-proj-category |
 | 2026-11-25 20:00:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q2.md |
+| 2026-11-25 20:25:07 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；继续 |
 
 ## 主控实测
 
