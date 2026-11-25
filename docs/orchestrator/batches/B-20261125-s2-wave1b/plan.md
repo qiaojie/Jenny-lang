@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -50,7 +50,7 @@
 | Q02 | T-20261125-assoc-proj-category | 返工上限：返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr | 已拍板 | 选 A：继续 | [decisions/T-20261125-assoc-proj-category_Q2.md](decisions/T-20261125-assoc-proj-category_Q2.md) |
 | Q03 | T-20261125-d258-paired-assoc-binding | 规范裁定：完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分 | 已拍板 | 选 A：确认规范澄清稿 | [decisions/T-20261125-d258-paired-assoc-binding_Q1.md](decisions/T-20261125-d258-paired-assoc-binding_Q1.md) |
 | Q04 | T-20261125-d242-d245-decl-rules | 规范裁定：完成 D242 + D245 ②③ 第 0 步根因定位、正交扫描、导出副本全仓 impact_scan 预扫（4,876 | 已拍板 | 选 A：是否可以让验收线开个小单把规范回填？ | [decisions/T-20261125-d242-d245-decl-rules_Q1.md](decisions/T-20261125-d242-d245-decl-rules_Q1.md) |
-| Q05 | T-20261125-d242-d245-decl-rules | 范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25 | 待拍板 | — | [decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md) |
+| Q05 | T-20261125-d242-d245-decl-rules | 范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25 | 已拍板 | 选 A：好的 | [decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -256,6 +256,12 @@
 - **做了什么**：查清楚了，种子 258726002 报的这条“类型缺陷”不是编译器写坏了，而是模糊测试工具 fuzz.ts 自己漏过滤了一批历史测试目录导致的假警报。真实编译器不管在老基线还是本单代码上，都会正确拦住这段代码并报 4 个错；只是 fuzz.ts 在上一次修 D253 时只过滤了“多个 .jn 文件”的目录，漏掉了 E0207-P24 这种“一个 .jn 配一个兄弟 .jni”的 9 个目录。我已经用导出副本实测过，只要把那行过滤条件改成按模块名去重，种子 258726002 立刻 0 缺陷通过；因为 fuzz.ts 不在本单原范围里，请您拍板是授权本单顺手补上并登记台账，还是不改工具直接进独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m46s · 测试耗时 0s · Token 87.7k（in 71.8k / out 15.9k / think 7.9k / cache 3.11M） · 3 轮
 - **相关产出**：[docs/log/tasks/T-20261125-d242-d245-decl-rules.md](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
+
+#### 步骤 6：人工决策 Q2（选 A）（2026-11-26 02:35:51 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：好的。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -299,7 +305,7 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：当前等待你拍板（范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h16m（Agent 1h4m + 测试 11m34s）
 - **累计 Token 与费用**：agy 986.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
