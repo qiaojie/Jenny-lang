@@ -199,7 +199,8 @@ export interface BatchDefaults {
   accept_model?: string;           // 支持合写（如 "opus-high" / "opus-5.5-high"）自动拆参
   accept_effort?: EffortLevel;
   max_preflight_retries: number;   // 默认 2
-  max_auto_rework: number;         // 默认 1
+  max_auto_rework: number;         // 默认 1：验收退回后无条件自动返工的基础额度
+  max_rework_rounds: number;       // 默认 3：返工总上限（含人工拍板后的返工轮）；超出基础额度后由验收线 rework_assessment 判定可否自动续返工；不得小于 max_auto_rework
   impl_timeout_sec: number;        // 默认 1800（30 分钟）
   accept_timeout_sec: number;      // 默认 1500（25 分钟）
   timeout_grace_sec?: number;      // 软超时宽限期，默认 1800（30 分钟；0 = 立即硬超时）
@@ -244,7 +245,7 @@ export interface BatchSpec {
 | `STEP0_REVIEW` | `claude -p`（只读导出副本） | `PASS` → `IMPLEMENTING`；`PASS_WITH_NOTES` → 主控把 `step0_notes` 追加进交接单并提交后直进 `IMPLEMENTING`。 | `MINOR_FIX`（≤1 次）→ 合并 `rework_items` 与 `step0_notes` 回 `STEP0_IMPL`；`NEED_HUMAN` 或第 2 次未过 → `BLOCKED_HUMAN`（**`blockFromReceipt` 同时保留 `NEED_HUMAN` 随附的 `rework_items` / `step0_notes` 进 `pendingNotes`**）。 |
 | `IMPLEMENTING` | `agy -p` | 按交接单或返工清单实现、更新任务日志/交接汇总/台账/落地提案状态并提交 → `PREFLIGHT`。 | 主动 `NEED_HUMAN` / 超时 / 无新提交（对照 `stageStartHead`）→ `BLOCKED_HUMAN`。 |
 | `PREFLIGHT` | 主控脚本 | `preflight.ts` + 全量 `regress` + `--catalog` 全绿 → 自动推送 `orch/<TaskID>` → `ACCEPTING`。 | 退出码 `2`（`impact_scan` 预测外变化）→ 推送分支并进 `BLOCKED_HUMAN`；其他机械失败且重试 `< max_preflight_retries` → 回 `IMPLEMENTING`，否则 `BLOCKED_HUMAN`。 |
-| `ACCEPTING` | 主控 + `claude -p` | ① **主控先算事实**：导出待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮附带相对 `lastAcceptedTip` 的增量文件摘要，若未触及 `compiler/`、`library/`、`docs/design/specs/`、`tools/` 则直接复用上轮全绿事实；否则重跑 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；<br>② **验收线专注判断**：五维留出探针、撤回变异、修法性质审阅、写验收报告/交接结论与台账/提案状态收尾；<br>③ **出口白名单回写**（`syncBackAcceptance`）并提交；`PASS` / `PASS_WITH_NOTES` → `MERGE_GATE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 第 2 轮仍未清零、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。 |
+| `ACCEPTING` | 主控 + `claude -p` | ① **主控先算事实**：导出待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮附带相对 `lastAcceptedTip` 的增量文件摘要，若未触及 `compiler/`、`library/`、`docs/design/specs/`、`tools/` 则直接复用上轮全绿事实；否则重跑 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；<br>② **验收线专注判断**：五维留出探针、撤回变异、修法性质审阅、写验收报告/交接结论与台账/提案状态收尾；<br>③ **出口白名单回写**（`syncBackAcceptance`）并提交；`PASS` / `PASS_WITH_NOTES` → `MERGE_GATE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 复核轮仍有本单健全性缺陷、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。<br>**返工轮次（`decideAutoRework`）**：<br>· `reworkCount` 只在“验收退回”或“验收阶段挂起后拍板退回实施”时推进；返工轮内实施线上抛 `NEED_HUMAN` 后拍板续跑仍是同一轮（按 `block.raisedIn` 判定，旧缓存回推 `history`）；<br>· 超出基础额度、未达 `max_rework_rounds` 且无本单健全性缺陷时，看验收线回执 `rework_assessment`：`auto_rework_ok`、`same_root_cause = false`、`kind ∈ {test_gap, doc_fix, local_fix}` 三者同时满足才自动续返工（问题台账与迁移说明写明“验收线判定可自动返工”及理由），否则 🔴 `REWORK_LIMIT`；<br>· 熔断文案统一写“第 N 轮验收”（N = `reworkCount + 1`）、“已返工 M 轮（基础自动额度、返工总上限）”与未自动续返工的具体原因。 |
 | `MERGE_GATE` | 主控脚本 | 在 `orch/<TaskID>` 与最新 `origin/develop` `--no-ff` 预演合并的临时 worktree 上跑唯一一次 `regress --full --with-cli` 全绿 → 推送终态 `orch/<TaskID>` → `READY_TO_MERGE`（发 🟢 完成卡）。 | 合并冲突或门禁失败 → 🔴 熔断 `BLOCKED_HUMAN`。 |
 | `READY_TO_MERGE` | 等待用户 | 用户合入并推送 `develop` 后，下次 `run` 或 **`status`** 经 git 核对发现已合入基准 → 清理本地 worktree、分支与锁 → `MERGED`，并推进下一单。 | 用户可执行 `decide` / `abort`。 |
 
@@ -276,6 +277,12 @@ export interface AgentReceipt {
   human_note?: string;              // 2～4 句通俗人话总结（进 plan.md 附 2 与飞书卡片）
   step0_notes?: string[];           // PASS_WITH_NOTES / MINOR_FIX / NEED_HUMAN 随附口径补充
   rework_items?: string[];          // 退回时的明确返工条目
+  rework_assessment?: {             // 验收线退回（REWORK / MINOR_FIX）时必填：能否不经用户自动返工
+    auto_rework_ok: boolean;
+    kind: "test_gap" | "doc_fix" | "local_fix" | "structural" | "spec_gap" | "scope_change";
+    same_root_cause: boolean;       // 与此前任一轮返工同一根因（铁律 5）
+    reason: string;
+  };
   unexpected_notes: string[];       // 任务告知 / 需留意项（新台账、顺手修法、覆盖面提醒等业务/技术事实）
   process_friction?: string[];      // 流程摩擦（仅限规则/SOP/模板/提示词/编排器/工具问题，存入 t.frictions 与 issues，不混入 unexpected）
   metrics?: {
@@ -388,8 +395,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
 - `cd tools && npm run typecheck`（0 错误）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
-- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 144 项）
-- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 115 项）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 158 项）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 125 项）
 
 ---
 
@@ -496,6 +503,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-25 | 返工计数与验收线判定自动续返工（`T-20261125-orch-rework-policy`） | `claude-code` | ① 修返工计数：`applyDecision` 原按“历史里出现过 `ACCEPTING`”推进 `reworkCount`，返工轮内实施线上抛 `NEED_HUMAN` 拍板续跑会多记一轮（`T-20261125-s2-3-2a` 实际 1 轮记成 2 轮）；改为只认挂起时所处阶段（`BlockInfo.raisedIn`，旧缓存回推 `history`）；② 熔断文案：去掉“自动返工上限 1 轮 / 已自动返工 N 轮 / 按设计第 2 轮…”这类与实际计数和配置脱节的硬编码，改写“第 N 轮验收”“已返工 M 轮（基础自动额度、返工总上限）”和未自动续返工的具体原因；③ 新增 `defaults.max_rework_rounds`（默认 3）与回执 `rework_assessment`，超出基础额度后由验收线判定可否自动续返工（纯函数 `decideAutoRework`），健全性红线与同根因复发（铁律 5）仍熔断；④ 同步 `prompts.ts`、`acceptance_sop.md` §4 第 4 条。 |
 | 2026-11-25 | 任务告知项与流程摩擦二分拆解 | `agy-design` | ① `TaskRunState` 新增独立 `frictions[]`，`callAgent` 将 `process_friction` 单独收口不再混入 `t.unexpected`（渲染兼容旧 state 缓存里历史混入项）；② `plan.md` 附 3 与 `runs/` 分开呈现“需你留意的任务事项”与“流程摩擦（供后续优化流程）”，问题索引中 `流程摩擦` 固定严重度 `低`（防正文含“健全性”误标 `高`）；③ 飞书 🟢 完成卡“需留意”只列任务告知项，流程摩擦仅以轻计数提示不挤占前 3 条名额；④ `prompts.ts`、`acceptance_sop.md`、`agent_collaboration.md` 同步分节定义，并补明文“第 2 轮非健全性误拒走 `NEED_HUMAN(REWORK_LIMIT)`”与“不要求验收线回改交接单前文”。 |
 | 2026-11-25 | `60697b92` | `agy-design` | ① 正式验收改用 `--permission-mode bypassPermissions` + `Read,Glob,Grep,Bash,Edit,Write`，第 0 步核对放开完整 `Bash`（仅主工作区开工预检保持严格只读），删除 `prompts.ts` 与 `acceptance_sop.md` 中细粒度命令规避补丁话术；② 对齐 `prompts.ts`（实施回归命令、提案按裁定追加注记保原句、不重复报前序摩擦、清点清单写明检索口径）与 `acceptance_sop.md`（编排模式只读第 0 步与复核轮探针追加规则）；③ `compiler/tools/spec_corpus.ts` 增 `--only=<码或ID列表>` 加速撤回变异；④ `orchestrator.ts validate` 增交接单误写 `regress --full` 静检预警（`validateBatchWarnings`）。 |
 | 2026-11-25 | `4b66f9a7` | `agy-design` | 文档从 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；将 V1.1 之后 16 轮演进（截至 `7be57727`）全面对齐回写正文，补全模块/CLI/状态机/白名单回写/通知矩阵，并建立本修改日志规范。 |

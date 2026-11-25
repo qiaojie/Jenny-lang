@@ -2098,7 +2098,7 @@ function case20(): void {
   const spec = {
     batch_id: bid, base_branch: "origin/develop", mode: "serial" as const,
     auto_push_work_branch: true as const, auto_merge_develop: false as const, auto_push_develop: false as const,
-    defaults: { impl_cli: "agy" as const, impl_agent_id: "agy-code", accept_cli: "claude" as const, accept_agent_id: "claude-acceptance" as const, max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    defaults: { impl_cli: "agy" as const, impl_agent_id: "agy-code", accept_cli: "claude" as const, accept_agent_id: "claude-acceptance" as const, max_preflight_retries: 2, max_auto_rework: 1, max_rework_rounds: 3, impl_timeout_sec: 60, accept_timeout_sec: 60 },
     tasks: [{ id: tid, title: "二分拆解", handoff_path: "docs/handoff/" + tid + ".md", step0_required: false, depends_on: [] }],
   };
   const ts = newTaskState(tid, "2026-11-25T10:00:00.000Z");

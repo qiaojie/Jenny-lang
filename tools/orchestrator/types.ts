@@ -49,7 +49,13 @@ export interface BatchDefaults {
   accept_model?: string;
   accept_effort?: EffortLevel;
   max_preflight_retries: number;
+  /** 验收退回后无条件自动返工的轮数（基础额度） */
   max_auto_rework: number;
+  /**
+   * 返工总上限（含基础额度与人工拍板后的返工轮）。超出基础额度、未达总上限时，
+   * 由验收线回执 rework_assessment 判定可否自动续返工（见 decideAutoRework），否则熔断交用户。
+   */
+  max_rework_rounds: number;
   impl_timeout_sec: number;
   accept_timeout_sec: number;
   /** 超时后先发消息预警并宽限等待用户操作，超时无操作再自动熔断（默认 1800 秒 = 30 分钟；0 = 立即硬超时） */
@@ -89,6 +95,7 @@ export const DEFAULT_DEFAULTS: BatchDefaults = {
   accept_agent_id: "claude-acceptance",
   max_preflight_retries: 2,
   max_auto_rework: 1,
+  max_rework_rounds: 3,
   impl_timeout_sec: 1800,
   accept_timeout_sec: 1500,
   timeout_grace_sec: DEFAULT_TIMEOUT_GRACE_SEC,
@@ -121,12 +128,14 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
   if (!isObj(dIn)) errors.push("defaults 必须是对象");
   else {
-    for (const k of ["max_preflight_retries", "max_auto_rework", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec"] as const) {
+    for (const k of ["max_preflight_retries", "max_auto_rework", "max_rework_rounds", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec"] as const) {
       const v = dIn[k];
       if (v === undefined) continue;
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0) errors.push("defaults." + k + " 必须是非负数字");
       else defaults[k] = v;
     }
+    if (dIn["max_rework_rounds"] === undefined) defaults.max_rework_rounds = Math.max(defaults.max_rework_rounds, defaults.max_auto_rework);
+    else if (defaults.max_rework_rounds < defaults.max_auto_rework) errors.push("defaults.max_rework_rounds（返工总上限）不能小于 max_auto_rework（基础自动额度）");
     if (dIn["impl_agent_id"] !== undefined) {
       if (typeof dIn["impl_agent_id"] !== "string" || dIn["impl_agent_id"] === "") errors.push("defaults.impl_agent_id 必须是字符串");
       else defaults.impl_agent_id = dIn["impl_agent_id"];
@@ -323,6 +332,8 @@ export interface BlockInfo {
   /** 决策单相对路径（相对其所在根：任务 worktree，或 .orchestrator/pending 兜底） */
   decisionFile: string;
   decision?: DecisionRecord;
+  /** 挂起时所处阶段（决定拍板续跑是否算新的一轮返工；旧缓存缺省时按 history 回推） */
+  raisedIn?: TaskState;
 }
 
 export interface IssueRecord {
@@ -467,6 +478,21 @@ export interface HumanGate {
   options: { key: string; label: string; pros_cons: string; next_stage?: OptionNextStage }[];
 }
 
+/** 验收退回的返工性质（rework_assessment.kind） */
+export const REWORK_KINDS = ["test_gap", "doc_fix", "local_fix", "structural", "spec_gap", "scope_change"] as const;
+export type ReworkKind = (typeof REWORK_KINDS)[number];
+/** 超出基础额度后仍可自动续返工的性质：补测试锁、文档 / 台账修正、根因清晰的局部修复；结构性、规范、范围类一律交用户 */
+export const AUTO_REWORK_KINDS: readonly ReworkKind[] = ["test_gap", "doc_fix", "local_fix"];
+
+/** 验收线对“本次退回能否不经用户、自动交实施线返工”的判断（verdict 为 REWORK / MINOR_FIX 时填写） */
+export interface ReworkAssessment {
+  auto_rework_ok: boolean;
+  kind: ReworkKind;
+  /** 与此前任何一轮返工是同一根因（铁律 5：同类问题连续复发须停下写结构方案） */
+  same_root_cause: boolean;
+  reason: string;
+}
+
 export interface AgentReceipt {
   verdict: Verdict;
   commit: string | null;
@@ -484,6 +510,7 @@ export interface AgentReceipt {
   /** 流程摩擦：规则、交接单、提示词、工具或权限之间互相冲突、做不到、只能绕过或跳过的地方（每条一句：哪条规则/工具、要求什么、实际遇到什么、怎么处理的） */
   process_friction?: string[];
   rework_items?: string[];
+  rework_assessment?: ReworkAssessment;
   human_gate?: HumanGate;
 }
 
@@ -511,6 +538,17 @@ export const AGENT_RECEIPT_SCHEMA = {
     unexpected_notes: { type: "array", items: { type: "string" } },
     process_friction: { type: "array", items: { type: "string" } },
     rework_items: { type: "array", items: { type: "string" } },
+    rework_assessment: {
+      type: "object",
+      additionalProperties: false,
+      required: ["auto_rework_ok", "kind", "same_root_cause", "reason"],
+      properties: {
+        auto_rework_ok: { type: "boolean" },
+        kind: { type: "string", enum: [...REWORK_KINDS] },
+        same_root_cause: { type: "boolean" },
+        reason: { type: "string" },
+      },
+    },
     human_gate: {
       type: "object",
       additionalProperties: false,
@@ -565,6 +603,16 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
       }
     }
   }
+  let assessment: ReworkAssessment | undefined;
+  const ra = x["rework_assessment"];
+  if (ra !== undefined) {
+    if (!isObj(ra) || typeof ra["auto_rework_ok"] !== "boolean" || typeof ra["same_root_cause"] !== "boolean" || typeof ra["reason"] !== "string" ||
+      typeof ra["kind"] !== "string" || !(REWORK_KINDS as readonly string[]).includes(ra["kind"])) {
+      errors.push("rework_assessment 须含 auto_rework_ok（布尔）、kind（" + REWORK_KINDS.join(" / ") + "）、same_root_cause（布尔）、reason（字符串）");
+    } else {
+      assessment = { auto_rework_ok: ra["auto_rework_ok"], kind: ra["kind"] as ReworkKind, same_root_cause: ra["same_root_cause"], reason: ra["reason"] };
+    }
+  }
   let humanGate: HumanGate | undefined;
   if (verdict === "NEED_HUMAN" || x["human_gate"] !== undefined) {
     const g = x["human_gate"];
@@ -607,6 +655,7 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   if (x["rework_items"] !== undefined) receipt.rework_items = x["rework_items"] as string[];
   if (x["process_friction"] !== undefined) receipt.process_friction = (x["process_friction"] as string[]).filter((s) => s.trim() !== "");
   if (m !== undefined) receipt.metrics = m as NonNullable<AgentReceipt["metrics"]>;
+  if (assessment !== undefined) receipt.rework_assessment = assessment;
   if (humanGate !== undefined) receipt.human_gate = humanGate;
   return { receipt, errors };
 }

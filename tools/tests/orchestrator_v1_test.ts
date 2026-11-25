@@ -11,7 +11,7 @@
 // 十组用例（对应交接单“自动化 Mock 单测”）：
 //   1 validate 静态校验   2 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单   3 断点重启与状态缓存重建
 //   4 超时保留现场与 retry（含 LocalRunner 真调 fake CLI）   5 PREFLIGHT 退出码 2 决策门与 decide 闭环、机械失败重试上限
-//   6 返工上限与健全性零容忍熔断、回执非法熔断   7 MERGE_GATE 预演合并冲突熔断   8 plan_sync 与 tickets.ts 零偏差
+//   6 返工上限与健全性零容忍熔断、回执非法熔断   6b 返工计数与验收线判定自动续返工   7 MERGE_GATE 预演合并冲突熔断   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
 // ============================================================================
 
@@ -721,6 +721,85 @@ async function case6(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// 6b 返工计数与“验收线判定可否自动续返工”（T-20261125-orch-rework-policy）
+// ---------------------------------------------------------------------------
+
+async function case6b(): Promise<void> {
+  console.log("\n[6b] 返工计数、熔断文案与验收线判定自动续返工");
+  const okA = (kind = "test_gap", same = false): Record<string, unknown> => ({ auto_rework_ok: true, kind, same_root_cause: same, reason: "只缺测试锁，实现已核对正确" });
+  // (a) 复现 T-20261125-s2-3-2a：首轮退回 → 返工中实施线上抛 NEED_HUMAN → 拍板续跑；拍板不应再记一轮返工
+  const a = makeEnv();
+  a.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["问题 1"] } }, { receipt: { verdict: "REWORK", rework_items: ["问题 2"] } }];
+  a.scn.queues.IMPLEMENTING = [{}, { receipt: { verdict: "NEED_HUMAN", summary: "基线既有缺陷待授权", human_gate: { gate_type: "SOUNDNESS_REDLINE", background: "基线既有", evidence: "种子 x", options: [{ key: "A", label: "A：授权顺修", pros_cons: "小" }] } } } as never];
+  let ctx = a.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  expect("（前置）返工轮内实施线上抛 NEED_HUMAN → BLOCKED_HUMAN，reworkCount = 1", ta.state === "BLOCKED_HUMAN" && ta.reworkCount === 1, states(ctx) + " rework=" + ta.reworkCount);
+  const prev = applyDecision(ctx.state, TA, { choice: "A" }, "2026-11-25T00:00:00.000Z");
+  expect("实施阶段挂起的决策续跑回 IMPLEMENTING：仍是同一返工轮，reworkCount 不推进（修前误记为 2）", prev.error === undefined && prev.state.tasks[TA]!.reworkCount === 1, JSON.stringify({ rework: prev.state.tasks[TA]?.reworkCount, err: prev.error }));
+  await decideTask(ctx, TA, { choice: "A", note: "授权" }, { run: true });
+  ta = ctx.state.tasks[TA]!;
+  expect("第 2 轮验收仍退回且无验收线判定 → REWORK_LIMIT 熔断；标题写“第 2 轮验收”、背景写“已返工 1 轮”，不再出现“第 3 轮 / 已自动返工 2 轮”",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.reworkCount === 1 && ta.block.title.includes("第 2 轮验收") && ta.block.background.includes("已返工 1 轮") && !ta.block.title.includes("第 3 轮") && !ta.block.background.includes("已自动返工 2"),
+    JSON.stringify({ title: ta.block?.title, bg: ta.block?.background, rework: ta.reworkCount }));
+  expect("熔断背景写明未自动续返工的原因（缺验收线判定）", ta.block?.background.includes("rework_assessment") === true, ta.block?.background ?? "");
+  // (b) 验收线判定可自动返工（漏测类、非同根因）→ 超出基础额度也自动续返工，复核通过
+  const b = makeEnv();
+  b.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["问题 1"] } }, { receipt: { verdict: "REWORK", rework_items: ["补测试锁 V6"], rework_assessment: okA() } as never }, {}];
+  ctx = b.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("第 2 轮验收退回但验收线判定 auto_rework_ok（test_gap、非同根因）→ 自动续返工，不发熔断卡，复核通过到 READY_TO_MERGE",
+    ta.state === "READY_TO_MERGE" && ta.reworkCount === 2 && b.runner.calls.filter((c) => c.stage === "IMPLEMENTING").length === 3 && !b.notifier.sent.some((m) => m.kind === "meltdown") && ta.decisionLog.length === 0,
+    states(ctx) + " rework=" + ta.reworkCount);
+  expect("自动续返工留痕：问题台账与状态迁移写明“验收线判定可自动返工”及理由", ta.issues.some((i) => i.text.includes("验收线判定可自动返工") && i.text.includes("只缺测试锁")) && ta.history.some((h) => h.note.includes("验收线判定可自动返工")), JSON.stringify(ta.issues.map((i) => i.text)));
+  // (c) 同一根因复发 → 熔断（铁律 5）
+  const c = makeEnv();
+  c.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["问题 1"] } }, { receipt: { verdict: "REWORK", rework_items: ["同一问题"], rework_assessment: okA("local_fix", true) } as never }];
+  ctx = c.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("验收线判定 same_root_cause = true → 不自动续返工，REWORK_LIMIT 熔断并写明“同一根因”", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.block.background.includes("同一根因"), ta.block?.background ?? states(ctx));
+  // (d) 结构性 / 规范类返工即使 auto_rework_ok 也不自动
+  const d = makeEnv();
+  d.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["问题 1"] } }, { receipt: { verdict: "REWORK", rework_items: ["要改架构"], rework_assessment: okA("structural") } as never }];
+  ctx = d.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("kind = structural 即使 auto_rework_ok 也熔断（结构性改动须用户确认）", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.block.background.includes("structural"), ta.block?.background ?? states(ctx));
+  // (e) 总上限：默认 max_rework_rounds = 3
+  const e = makeEnv();
+  e.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["1"] } }, ...[2, 3, 4].map((n) => ({ receipt: { verdict: "REWORK", rework_items: [String(n)], rework_assessment: okA() } } as never))];
+  ctx = e.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("返工总上限 max_rework_rounds（默认 3）：第 4 轮验收即使验收线判定可自动也熔断，背景写明总上限",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "REWORK_LIMIT" && ta.reworkCount === 3 && e.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 4 && ta.block.title.includes("第 4 轮验收") && ta.block.background.includes("总上限 3"),
+    JSON.stringify({ s: states(ctx), rework: ta.reworkCount, title: ta.block?.title, bg: ta.block?.background }));
+  // (f) 健全性红线不受验收线判定影响
+  const f = makeEnv();
+  f.scn.queues.ACCEPTING = [
+    { receipt: { verdict: "REWORK", rework_items: ["x"], metrics: { soundness_defects: 1 } } },
+    { receipt: { verdict: "REWORK", rework_items: ["仍未清零"], metrics: { soundness_defects: 1 }, rework_assessment: okA("local_fix") } as never },
+  ];
+  ctx = f.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("复核轮仍有本单健全性缺陷：即使验收线判定可自动也照旧 🔴 SOUNDNESS_REDLINE", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE", states(ctx));
+  // (g) 提示词、回执与批次清单校验
+  expect("验收提示词要求退回时填写 rework_assessment", b.runner.calls.filter((x) => x.stage === "ACCEPTING").every((x) => x.prompt.includes("rework_assessment")));
+  const rc = { verdict: "REWORK", commit: null, summary: "s", unexpected_notes: [] };
+  const good = parseAgentOutput(JSON.stringify({ ...rc, rework_assessment: okA("doc_fix") }));
+  const bad = parseAgentOutput(JSON.stringify({ ...rc, rework_assessment: { auto_rework_ok: "yes", kind: "whatever", same_root_cause: false, reason: "" } }));
+  expect("回执校验：合法 rework_assessment 保留；非法 kind / 非布尔 auto_rework_ok 报错", good.receipt?.rework_assessment?.kind === "doc_fix" && bad.errors.some((x) => x.includes("rework_assessment")), JSON.stringify([good, bad.errors]));
+  expect("回执 JSON Schema 声明 rework_assessment", JSON.stringify(AGENT_RECEIPT_SCHEMA).includes("rework_assessment"));
+  const raw = JSON.parse(batchJson()) as Record<string, unknown>;
+  const v1 = validateBatchSpec({ ...raw, defaults: { max_auto_rework: 2, max_rework_rounds: 1 } });
+  const v2 = validateBatchSpec(raw);
+  expect("validateBatchSpec：max_rework_rounds 小于 max_auto_rework 报错；缺省补默认值 3", v1.errors.some((x) => x.includes("max_rework_rounds")) && v2.errors.length === 0 && (v2.spec?.defaults as unknown as Record<string, unknown>)["max_rework_rounds"] === 3, JSON.stringify([v1.errors, v2.spec?.defaults]));
+}
+
+// ---------------------------------------------------------------------------
 // 7 MERGE_GATE 预演合并冲突熔断
 // ---------------------------------------------------------------------------
 
@@ -948,6 +1027,7 @@ async function main(): Promise<void> {
   await case4();
   await case5();
   await case6();
+  await case6b();
   await case7();
   await case8();
   await case9();

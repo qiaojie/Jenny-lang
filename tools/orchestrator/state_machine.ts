@@ -7,7 +7,9 @@
 // 红线（均由确定性代码执行，不靠提示词）：
 //   · 不盲信回执数字：PREFLIGHT / ACCEPTING 事实 / MERGE_GATE 都由主控实测（gates.ts）
 //   · 回执解析失败、CLI 超时、实施线声称完成却没有新提交 → BLOCKED_HUMAN（超时保留 worktree、日志与 sessionId）
-//   · 健全性底线：绝不允许带健全性缺陷 PASS；首轮根因清晰可交实施/验收自主返工 1 轮，复核轮仍未清零或返工超限（reworkCount ≥ max_auto_rework）→ 🔴 熔断
+//   · 健全性底线：绝不允许带健全性缺陷 PASS；首轮根因清晰可交实施/验收自主返工 1 轮，复核轮仍未清零 → 🔴 熔断
+//   · 返工轮次：基础额度（max_auto_rework）内无条件自动返工；超出后由验收线回执 rework_assessment 判定可否自动续返工
+//     （仅漏测 / 文档 / 局部修复、非同根因、未达总上限 max_rework_rounds），否则 🔴 REWORK_LIMIT 熔断（decideAutoRework）
 //   · PREFLIGHT 退出码 2（impact_scan 超预测）→ 不重试，直接决策门；普通失败最多重试 max_preflight_retries 次
 //   · 工作分支只推 orch/<TaskID>；develop 的合并与推送永远由用户执行
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支提交
@@ -25,6 +27,7 @@ import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Im
 import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
 import {
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
+  AUTO_REWORK_KINDS, type ReworkAssessment,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
   type LarkCard, type Notifier, type StepLogEntry, type TaskRunState, type TaskSpec, type TaskState, type TokenUsage, type WorkerRunner,
 } from "./types.ts";
@@ -322,7 +325,7 @@ async function block(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promise<v
   mkdirSync(dirname(join(docRoot, decisionPath)), { recursive: true });
   const docText = renderDecisionDoc(input);
   writeFileSync(join(docRoot, decisionPath), docText);
-  t.block = { gate_type: o.gate, red, title: o.title, background: o.background, evidence: o.evidence, options, resume: o.resume, question, decisionFile: decisionPath };
+  t.block = { gate_type: o.gate, red, title: o.title, background: o.background, evidence: o.evidence, options, resume: o.resume, question, decisionFile: decisionPath, raisedIn: prev };
   t.decisionLog.push({ question, gate_type: o.gate, title: o.title, file: decisionPath, status: "待拍板" });
   addIssue(ctx, t, GATE_LABEL[o.gate], o.title + "：" + o.background.split("\n")[0]!.slice(0, 120));
   const extra = docRoot === t.worktreePath ? [decisionPath] : [];
@@ -1027,9 +1030,36 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   return "stop";
 }
 
+export interface AutoReworkDecision {
+  /** true = 自动退回 IMPLEMENTING；false = 熔断交用户 */
+  readonly auto: boolean;
+  /** true = 超出基础额度、凭验收线判定放行 */
+  readonly byAgent: boolean;
+  readonly reason: string;
+}
+
+/**
+ * 验收退回后能否不经用户自动返工（纯函数）。reworkCount 是此前已进行的返工轮数（不含本次）。
+ *   1. 基础额度内（reworkCount < maxAuto）→ 自动；
+ *   2. 复核轮仍有本单健全性缺陷 → 不自动（健全性红线，不论验收线判定）；
+ *   3. 已达返工总上限 maxRounds → 不自动；
+ *   4. 其余看验收线 rework_assessment：auto_rework_ok、非同根因（铁律 5）、性质属 AUTO_REWORK_KINDS 才自动。
+ */
+export function decideAutoRework(o: { reworkCount: number; maxAuto: number; maxRounds: number; soundnessDefects: number; assessment?: ReworkAssessment }): AutoReworkDecision {
+  if (o.reworkCount < o.maxAuto) return { auto: true, byAgent: false, reason: "基础自动返工额度内（第 " + (o.reworkCount + 1) + " 轮，额度 " + o.maxAuto + " 轮）" };
+  if (o.soundnessDefects > 0) return { auto: false, byAgent: false, reason: "复核轮仍有本单健全性缺陷 " + o.soundnessDefects + " 个，按健全性红线必须交用户裁定" };
+  if (o.reworkCount >= o.maxRounds) return { auto: false, byAgent: false, reason: "已达返工总上限 " + o.maxRounds + " 轮" };
+  const a = o.assessment;
+  if (a === undefined) return { auto: false, byAgent: false, reason: "验收线回执没有给出可否自动续返工的判断（rework_assessment）" };
+  if (!a.auto_rework_ok) return { auto: false, byAgent: false, reason: "验收线判定不宜自动续返工（" + a.kind + "）：" + a.reason };
+  if (a.same_root_cause) return { auto: false, byAgent: false, reason: "验收线判定与此前返工属同一根因（铁律 5：同类问题连续复发须停下写结构方案）：" + a.reason };
+  if (!AUTO_REWORK_KINDS.includes(a.kind)) return { auto: false, byAgent: false, reason: "返工性质为 " + a.kind + "，只有 " + AUTO_REWORK_KINDS.join(" / ") + " 可自动续返工：" + a.reason };
+  return { auto: true, byAgent: true, reason: "验收线判定可自动返工（" + a.kind + "，非同根因）：" + a.reason };
+}
+
 async function handleRework(
   ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string,
-  o: { conclusionWord: string; ensure: { before: number }; soundnessDefects?: number },
+  o: { conclusionWord: string; ensure: { before: number }; soundnessDefects?: number; assessment?: ReworkAssessment },
 ): Promise<StepOutcome> {
   clearStageStartHead(t);
   const d = defaultsOf(ctx, t.id);
@@ -1037,21 +1067,24 @@ async function handleRework(
   const appended = ensureConclusion(ctx, t, hp, o.ensure.before, { word: o.conclusionWord, basis: why + "：" + items.join("；") });
   if (appended) commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 退回返工结论（" + why + "）", [hp]);
   const sd = o.soundnessDefects ?? 0;
-  if (t.reworkCount >= d.max_auto_rework) {
+  const dec = decideAutoRework({ reworkCount: t.reworkCount, maxAuto: d.max_auto_rework, maxRounds: d.max_rework_rounds, soundnessDefects: sd, ...(o.assessment === undefined ? {} : { assessment: o.assessment }) });
+  if (!dec.auto) {
+    const round = t.reworkCount + 1;
+    const policy = "已返工 " + t.reworkCount + " 轮（基础自动额度 " + d.max_auto_rework + " 轮，返工总上限 " + d.max_rework_rounds + " 轮）";
     if (sd > 0) {
       await blockSafe(ctx, t, {
         gate: "SOUNDNESS_REDLINE",
-        title: "复核轮仍有健全性缺陷（" + sd + " 个），自动返工上限 " + d.max_auto_rework + " 轮",
+        title: "第 " + round + " 轮验收仍有健全性缺陷（" + sd + " 个）",
         resume: "IMPLEMENTING",
-        background: "已自动返工 " + t.reworkCount + " 轮，本轮仍存在健全性缺陷（" + why + "）。按红线规则第 2 轮未清零强制红色熔断，交用户裁定。",
+        background: policy + "；第 " + round + " 轮验收仍存在本单健全性缺陷（" + why + "）。" + dec.reason + "。",
         evidence: items.join("\n"),
         note: "复核轮健全性缺陷熔断",
       });
     } else {
       await blockSafe(ctx, t, {
-        gate: "REWORK_LIMIT", title: "验收第 " + (t.reworkCount + 1) + " 轮仍不通过，自动返工上限 " + d.max_auto_rework + " 轮", resume: "IMPLEMENTING",
-        background: "已自动返工 " + t.reworkCount + " 轮，本轮验收仍要求返工：" + why + "。按设计第 2 轮不通过强制红色熔断，不再自动重试。",
-        evidence: items.join("\n"), note: "返工上限熔断",
+        gate: "REWORK_LIMIT", title: "第 " + round + " 轮验收仍要求返工，未满足自动续返工条件", resume: "IMPLEMENTING",
+        background: policy + "；第 " + round + " 轮验收仍要求返工：" + why + "。未自动续返工的原因：" + dec.reason + "。",
+        evidence: items.join("\n"), note: "返工熔断（" + dec.reason.slice(0, 40) + "）",
       });
     }
     return "stop";
@@ -1059,8 +1092,9 @@ async function handleRework(
   t.reworkCount++;
   t.preflightRetries = 0;
   t.pendingNotes = [...items];
-  addIssue(ctx, t, "验收返工", why + "：" + items.join("；"));
-  transition(ctx, t, "IMPLEMENTING", "验收要求返工（第 " + t.reworkCount + " 轮）：" + why);
+  const tag = dec.byAgent ? "（" + dec.reason + "）" : "";
+  addIssue(ctx, t, "验收返工", why + tag + "：" + items.join("；"));
+  transition(ctx, t, "IMPLEMENTING", "验收要求返工（第 " + t.reworkCount + " 轮）：" + why + tag);
   return "continue";
 }
 
@@ -1150,7 +1184,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         if (t.reworkCount < d.max_auto_rework) {
           return await handleRework(ctx, t, [fuzzDetail], "主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）", { conclusionWord: "退回返工", ensure: { before: concBefore }, soundnessDefects: fv.soundness });
         }
-        await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已自动返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。第 2 轮未清零强制红色熔断，交用户裁定。", evidence: baseFactsText, note: "健全性缺陷熔断" });
+        await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。第 2 轮未清零强制红色熔断，交用户裁定。", evidence: baseFactsText, note: "健全性缺陷熔断" });
         return "stop";
       }
       if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
@@ -1224,7 +1258,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
         recordAccept(sha ?? undefined);
         const why = sd > 0 ? "验收线退回（含健全性缺陷 " + sd + " 个，自主返工）" : "验收线退回";
-        return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, { conclusionWord: "退回返工", ensure: { before: concBefore }, ...(sd > 0 ? { soundnessDefects: sd } : {}) });
+        return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, { conclusionWord: "退回返工", ensure: { before: concBefore }, ...(sd > 0 ? { soundnessDefects: sd } : {}), ...(r.rework_assessment === undefined ? {} : { assessment: r.rework_assessment }) });
       }
       case "NEED_HUMAN":
       default: {
@@ -1424,8 +1458,9 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
     t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
     const resume = opt.resume ?? t.block.resume;
     if (resume === "PENDING") t.prestartApproved = true;
-    // 验收阶段挂起后由人工决策退回实施（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）
-    if (resume === "IMPLEMENTING" && t.history.some((h) => h.to === "ACCEPTING" || h.from === "ACCEPTING")) {
+    // 验收阶段挂起后由人工决策退回实施（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
+    // 只认“挂起时正处于 ACCEPTING”：返工轮内实施线上抛 NEED_HUMAN 后续跑仍是同一轮，不得再记一轮
+    if (resume === "IMPLEMENTING" && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
       t.reworkCount++;
       t.preflightRetries = 0;
     }
@@ -1435,6 +1470,15 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   }
   t.updatedAt = nowIso;
   return { state, action };
+}
+
+/** 旧状态缓存里的 block 没有 raisedIn：按最近一次进入 BLOCKED_HUMAN 的迁移回推挂起前阶段 */
+function blockedFrom(t: TaskRunState): TaskState | null {
+  for (let i = t.history.length - 1; i >= 0; i--) {
+    const h = t.history[i]!;
+    if (h.to === "BLOCKED_HUMAN" && h.from !== null && h.from !== "BLOCKED_HUMAN") return h.from;
+  }
+  return null;
 }
 
 function findTask(ctx: OrchContext, taskId: string): TaskRunState {
