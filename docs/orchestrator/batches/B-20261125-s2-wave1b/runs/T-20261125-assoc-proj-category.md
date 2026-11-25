@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-assoc-proj-category.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：581f27a3
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h4m（Agent 1h43m + 测试 21m43s）；消耗：agy 2.07M · claude 10.35M ($5.28)
+- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：6fc712cf
+- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h6m（Agent 1h44m + 测试 21m43s）；消耗：agy 2.07M · claude 12.08M ($5.94)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-25 19:47:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-assoc-proj-category |
 | 2026-11-25 20:00:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q2.md |
 | 2026-11-25 20:25:07 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；继续 |
+| 2026-11-25 20:26:23 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -41,3 +42,4 @@
 - 【流程摩擦·claude-acceptance·独立复核】交接单“用户已定”第 2 条要求验收线把规范口径的确认结果补记在该节，但编排模式只允许验收线追加交接单末尾的结论；已改为在验收报告 §2 和交接单 `## 验收结论` 里补记 Q1 确认结果，原节不动。
 - 【流程摩擦·claude-acceptance·独立复核】主控确定性门禁全绿、impact_scan 预测外变化为 0，却没能发现本单引入的视图容器健全性回归（全仓没有对应样本），只能靠留出探针发现；已在返工条目里要求补语料，作为门禁覆盖面的提醒上报。
 - 【流程摩擦·claude-acceptance·独立复核】交接单“需要停下来问”第 2 条要求保守误拒时停下来问，验收 SOP §5 第 4 条又只允许 1 轮自动返工，但 SOP 只为健全性缺陷规定了第 2 轮熔断去向，“第 2 轮出现非健全性的本单误拒”该怎么处理没有写；我按交接单给 NEED_HUMAN，gate_type 选 REWORK_LIMIT。
+- 新增台账 D259（Minor，误拒）：借用层的泛型类型字段投影没有记录所属 trait，宿主或形参同时满足两个都声明 Item 的 trait 时，复制误报 E0211（探针 r07 / r07d）；用户 Q2 选 A，定登记留后续单。
