@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -36,7 +36,7 @@
 | P11 | T-20261125-d258-paired-assoc-binding | 验收线退回：compiler/src/frontend/blueprint_signature.ts 的 ser() 具体投影分支：宿主规范化后等于当前 imp | 中 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
 | P12 | T-20261125-d242-d245-decl-rules | 完成 D242 + D245 ②③ 第 0 步根因定位、正交扫描、导出副本全仓 impact_scan 预扫（4,876：B、C、D 三项（D245 ②③：`@ | 中 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 | P13 | T-20261125-d242-d245-decl-rules | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 258726002 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
-| P14 | T-20261125-d242-d245-decl-rules | 查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25：主控用新种子 258726002 跑差 | 高 | 待处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
+| P14 | T-20261125-d242-d245-decl-rules | 查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25：主控用新种子 258726002 跑差 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -268,6 +268,12 @@
 - **做了什么**：已按您 Q2 拍板补齐模糊测试工具的兄弟蓝图目录过滤并新登记台账 D271，精准移出 9 个含兄弟 .jni 的多模块目录、保留全部 79 个配对单模块目录。导出副本提交态下重跑主控原种子 258726002 已完全归零（内存 0 / 类型 0），撤回该行过滤会立即复现原 E0207-P24 假警报，且 41 项全量回归与 preflight 8 项核查全部通过。现已补齐返工日志与交接汇总，可进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m10s · 测试耗时 0s · Token 52.0k（in 40.6k / out 11.4k / think 2.8k / cache 1.94M） · 4 轮
 - **相关产出**：提交 `e87c036a` · [docs/log/tasks/T-20261125-d242-d245-decl-rules.md](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-26 02:49:29 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261125-d242-d245-decl-rules。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m22s
+- **相关产出**：提交 `331ebe59`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -311,8 +317,8 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h24m（Agent 1h13m + 测试 11m34s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h29m（Agent 1h13m + 测试 16m55s）
 - **累计 Token 与费用**：agy 1.04M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
 - **需你留意的任务事项（共 7 项）**：
