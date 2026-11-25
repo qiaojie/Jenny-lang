@@ -186,7 +186,50 @@
 
 - 阶段 4 C99 后端的 Arena 检查消除与差分测试（留阶段 4）；
 - 抽取共用降级层 `backend/lower/`（留 `S2.6`）；
-- 范围外台账 `D261`、`G-35`～`G-37`（`T14`）及第 1 单验收报告记录的两项偏严观察不触碰。
+- 范围外台账 `D261`、`D263`、`D264`、`G-35`～`G-37`（`T14`）及第 1 单验收报告记录的两项偏严观察不触碰。
+
+---
+
+## 返工轮记录（2026-11-25，对照首轮验收报告 §7 两项必改）
+
+首轮验收报告 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) 确认实现零健全性缺陷，退回补锁两项测试门禁缺口：
+
+### 1. 返工改动（均为根本解决 / 测试补锁，无临时补丁）
+
+| 文件 | 修法性质 | 改动内容 |
+| :--- | :---: | :--- |
+| `compiler/src/backend/js/arena_elide.ts` | **根本解决（测试变异）** | 新增第 4 个显式故障注入变异 `ignore_cf_merge_and_loop_clear`（`E-M4`），分别在 `WhileStmt`、`walkForStmt` 循环头与 `IfExpr` 分支汇合处跳过 `provenValid.clear()`（真实模式行为零变化） |
+| `compiler/tools/arena_elide_diff.ts` | **根本解决（门禁补锁）** | ① 新增 4 条 `FC2-8` 控制流对抗用例（`fc2_8_while_loop_kill` 同 `h07`、`fc2_8_for_loop_kill` 同 `h30`、`fc2_8_if_merge_kill` 同 `h19`、`fc2_8_inner_block_arena_drop` 同 `h21`，`expectOff` 均断言 `Fault("ARENA_STALE_ACCESS")`），并将 `E-M4` 纳入 `MUTANT_CHECKS` 必抓全部 4 例；② 补齐全部 51 条内联与跨模块对抗用例类型标注、消除对无资源值的 `drop`（`E0221`）、修正跨模块入口文件名 `app.jn` 与 `e2e_p1_p2_p5_p8_p10_p11` 作用域退出；③ 新增 `verifyCheckGate` 断言除显式 `CHECK_EXEMPTIONS`（仅 1 条：`t12b_base_default_same` 受基线 `D263` 闭包 `expr?` 语句 `TyCoverageError` 阻挡）外全部 50 条对抗用例通过 `jenny check` 零错误，且例外表禁止陈旧项 |
+| `docs/design/specs/tests/regression_catalog.md` | 文档同步 | 更新 `E41` 基线行至返工实测值 |
+
+- **R15 台账更新**：**无需更新台账**（`D263`、`D264` 属基线既有问题，已由首轮验收线登记；本轮未发现新缺陷）。
+- **提案状态同步**：P-35 卷首与总表 `README.md` 已于首轮写为 `自检通过，待独立验收`，保持不变。
+
+### 2. 返工提交态实测（`b3ca01bf` 导出副本）
+
+#### A. 验收报告 3 刀撤回变异实测（每刀仅改 `arena_elide.ts` 单点，基于 `git archive b3ca01bf`）
+
+| 刀 | 撤回内容（对应验收报告 §4） | `E41` 实测结果 |
+| :-: | :--- | :--- |
+| **MB** | `WhileStmt` 循环头不清空，循环体继承前导 `provenValid` | **转红（`exit=1`）**：`fc2_8_while_loop_kill` 报 `OFF=fault(ARENA_STALE_ACCESS) vs ON=violation(UAF)`（1 处分歧） |
+| **ME** | `walkForStmt` 循环头不清空，循环体继承前导 `provenValid` | **转红（`exit=1`）**：`fc2_8_for_loop_kill` 报 `OFF=fault(ARENA_STALE_ACCESS) vs ON=violation(UAF)`（1 处分歧） |
+| **MD** | `IfExpr` 分支汇合不清空 `provenValid` | **转红（`exit=1`）**：`fc2_8_if_merge_kill` 与 `fc2_8_inner_block_arena_drop` 共 **2 处分歧**（均 `OFF=fault(ARENA_STALE_ACCESS) vs ON=violation(UAF)`） |
+
+#### B. 返工门禁实测汇总
+
+| 门禁 | 实测结果 |
+| :--- | :--- |
+| `E41`（`node tools/arena_elide_diff.ts`） | **73 例（对抗 51 [check 过检 50 / 例外 1] + 语料正例 22）分歧 0**，访问点 **139**，消除 ① **30（21.6%）** / ② **12（8.6%）**，站点碰撞 **0**；变异自验 **`E-M1` 抓 8 例、`E-M2` 抓 16 例、`E-M3` 抓 13 例、`E-M4` 抓 4 例**；CLI 开关通过 |
+| `E-M4` 单变异 CLI（`--mutant=ignore_cf_merge_and_loop_clear`） | 退出码 **`1`（红）**，51 例捕获分歧 **4 例**（4 条 `fc2_8_*` 全命中 `ARENA_STALE_ACCESS` vs `violation(UAF)`） |
+| `node tools/regress.ts`（`b3ca01bf` 导出副本） | **41 / 41 项通过**（总耗时 113.3s；`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 73/73 分歧 0） |
+| `node tools/regress.ts --catalog` | 出处 **309** 个 ID，清单 **309** 个 ID，**一致** |
+| `python3 docs/tests/patch_census.py`（`b3ca01bf` 对 `origin/develop` `6e0b9fd8`） | 合计 `51 / 21 / 6 / 301（-1）/ 106 / 38 / 9`（仅 `R -1`，其余 `+0`） |
+| `node tools/docs_audit.ts` & `node tools/preflight.ts` | 见返工文档提交后实测（失效链接 `0`、`preflight` 退出码 `0`） |
+
+### 3. 返工提交记录
+
+- `b3ca01bf`：`[agy-code] fix(compiler): 返工补锁 E41 控制流防线 FC2-8（含 E-M4 变异）与全量用例过检守卫`
+- 返工文档提交（见 `git log` 末条）：更新回测清单 §1、交接单 `## 完成情况汇总（返工）` 与本任务日志。
 
 ---
 

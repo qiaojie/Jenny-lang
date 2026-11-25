@@ -149,6 +149,32 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 ---
 
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **完成方与日期：** `agy-code`，2026-11-25（对照首轮验收报告 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) §7 两项必改清单）
+- **分支与返工提交：** `orch/T-20261125-s2-3-2b-arena-elide-diff`；代码提交 `b3ca01bf`（另含返工文档提交）
+
+### 返工改动（均为根本解决 / 测试补锁，无临时补丁）
+
+1. **把 `FC2-8` 控制流防线锁进 `E41` 并增显式变异 `E-M4`**：
+   - 在 `compiler/tools/arena_elide_diff.ts` 新增 4 条控制流对抗用例（`fc2_8_while_loop_kill` 同 `h07`、`fc2_8_for_loop_kill` 同 `h30`、`fc2_8_if_merge_kill` 同 `h19`、`fc2_8_inner_block_arena_drop` 同 `h21`），每条 `expectOff` 均断言 `Fault("ARENA_STALE_ACCESS")`；
+   - 在 `compiler/src/backend/js/arena_elide.ts` 新增第 4 个故障注入变异 `ignore_cf_merge_and_loop_clear`（`E-M4`），覆盖 `WhileStmt` / `walkForStmt` 循环头与 `IfExpr` 分支汇合不清空，纳入 `MUTANT_CHECKS` 必抓全部 4 条 `FC2-8` 用例。
+2. **`E41` 对抗用例过检与过检守卫**：
+   - 补齐全部 51 条内联与跨模块对抗用例的类型标注，消除对无资源值的 `drop`（`E0221`），并修正跨模块入口文件名 `app.jn` 与 `e2e_p1_p2_p5_p8_p10_p11` 块作用域释放；
+   - 在 `arena_elide_diff.ts` 新增 `verifyCheckGate` 与显式例外表 `CHECK_EXEMPTIONS`（仅 1 例 `t12b_base_default_same`，受基线 `D263` 闭包 `expr?` 语句 `TyCoverageError` 阻挡），硬断言所有非例外用例（50 / 51）通过 `jenny check` 零错误且例外表无陈旧项。
+
+### 返工提交态实测（`b3ca01bf` 导出副本）
+
+- **`E41`**：**73 例（对抗 51 [check 过检 50 / 例外 1] + 语料正例 22）分歧 0**，访问点 **139**，实测消除 ① **30（21.6%）** / ② **12（8.6%）**，站点碰撞 **0**；变异自验 **`E-M1` 抓 8 例、`E-M2` 抓 16 例、`E-M3` 抓 13 例、`E-M4` 抓 4 例**；CLI 开关通过。
+- **验收报告 3 刀撤回变异复测（`b3ca01bf` 导出副本，每刀只动一处）**：
+  - **MB**（`WhileStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_while_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
+  - **ME**（`walkForStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_for_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
+  - **MD**（`IfExpr` 分支汇合不清空）：`E41` 转红（`exit=1`），`fc2_8_if_merge_kill` 与 `fc2_8_inner_block_arena_drop` 共 2 处报 `ARENA_STALE_ACCESS` vs `violation(UAF)`。
+- **门禁**：`node tools/regress.ts` **41 / 41 项通过**（`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 73/73 分歧 0）；`--catalog` **309 / 309 一致**；`patch_census` 维持 **`R -1` 其余 `+0`**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 **0**。无需更新台账（`D263` / `D264` 已由验收线登记）。
+
+---
+
 ## 验收结论
 
 - **结论：** 退回返工
