@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-assoc-proj-category.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：6fc712cf
-- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h6m（Agent 1h44m + 测试 21m43s）；消耗：agy 2.07M · claude 12.08M ($5.94)
+- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：05072cb2
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h15m（Agent 1h44m + 测试 31m21s）；消耗：agy 2.07M · claude 12.08M ($5.94)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-11-25 20:00:37 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q2.md |
 | 2026-11-25 20:25:07 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING）；继续 |
 | 2026-11-25 20:26:23 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-25 20:36:05 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261125-assoc-proj-category |
 
 ## 主控实测
 
@@ -32,6 +33,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 289（+7） | 106（+2） | 36 | 9 |
 - impact_scan：可比 4625 个，预测外 0 处
 - fuzz：种子 20280024，健全性缺陷 0/0
+- merge_gate：预演合并 regress --full --with-cli 40/40
 
 ## 预期外情况
 

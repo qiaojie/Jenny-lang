@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
@@ -153,6 +153,12 @@
 - **做了什么**：这一单通过验收。关联类型的三个问题都已从根上修好，其中包括会导致运行时“用了已经交出去的值”的严重问题；三轮共 39 个对抗探针和全部回归都通过，没有遗留安全漏洞。按您上一步的决定，剩下那个“两个 trait 都叫 Item 时编译器保守多拒”的小问题已登记为新问题 D259，留给后续单处理。这一轮代码没有改动，只做了核对和台账收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m12s · 测试耗时 0s · Token 1.73M（in 14 / out 7.3k / think 457 / cache 1.70M） · $0.66 · 9 轮
 - **相关产出**：提交 `6fc712cf` · [docs/tests/2026-11-25_assoc_proj_category_acceptance_rework2.md](../../../tests/2026-11-25_assoc_proj_category_acceptance_rework2.md) · [docs/handoff/T-20261125-assoc-proj-category.md](../../../handoff/T-20261125-assoc-proj-category.md)
+
+#### 步骤 11：合入前预演合并门禁（2026-11-25 20:36:05 +09:00）
+
+- **做了什么**：在 orch/T-20261125-assoc-proj-category 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 9m38s
+- **相关产出**：提交 `05072cb2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -160,8 +166,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 2h6m（Agent 1h44m + 测试 21m43s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261125-assoc-proj-category` 已推送，待你合入 develop。
+- **总耗时拆解**：总 2h15m（Agent 1h44m + 测试 31m21s）
 - **累计 Token 与费用**：agy 2.07M · claude 12.08M ($5.94)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)
 - **需你留意的事（共 8 项）**：
