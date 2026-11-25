@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
@@ -32,7 +32,7 @@
 | P07 | T-20261125-assoc-proj-category | 【流程摩擦·claude-acceptance·独立复核】交接单“需要停下来问”第 2 条要求保守误拒时停下来问，验收 SOP §5 第 4 条又只允许 1 轮 | 低 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P08 | T-20261125-assoc-proj-category | 返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr：本单修 D256（Major，健全性） | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P09 | T-20261125-d258-paired-assoc-binding | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-d258-paired-assoc-binding.md § | 低 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
-| P10 | T-20261125-d258-paired-assoc-binding | 完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分：任务 T-20261125-d258- | 低 | 待处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
+| P10 | T-20261125-d258-paired-assoc-binding | 完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分：任务 T-20261125-d258- | 低 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -182,6 +182,12 @@
 - **做了什么**：已按拍板的方案 A 修好配对蓝图与实现文件里关联类型绑定不一致漏报的问题，并同步补齐了规范澄清文字。现在不管是在同模块、跨模块还是跨包场景下，只要两边对同一个 impl 写了不同的关联类型绑定或方法签名展开后对不上，类型检查阶段就会直接报错拦截，不再放行到运行期崩溃；同时写别名、混写 Self.Item 与具体类型、泛型改名等合法写法都全部正常放行。全量 40 项回归、新种子 3000 次模糊测试、四刀撤回变异以及全仓 4777 个文件的影响面扫描全部通过且无预期外变化，自检完成，可以进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m2s · 测试耗时 0s · Token 257.1k（in 204.6k / out 52.5k / think 12.0k / cache 7.82M） · 2 轮
 - **相关产出**：提交 `b7ea7581` · [docs/log/tasks/T-20261125-d258-paired-assoc-binding.md](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [docs/handoff/T-20261125-d258-paired-assoc-binding.md](../../../handoff/T-20261125-d258-paired-assoc-binding.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-25 22:55:57 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-d258-paired-assoc-binding。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m30s
+- **相关产出**：提交 `93a288a9`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -206,8 +212,8 @@
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 40m59s（Agent 40m59s + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 46m28s（Agent 40m59s + 测试 5m30s）
 - **累计 Token 与费用**：agy 819.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
 - **需你留意的任务事项（共 3 项）**：
