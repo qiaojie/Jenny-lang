@@ -2045,10 +2045,11 @@ async function case19(): Promise<void> {
     handoffPath: "docs/handoff/T-20261125-p.md", logPath: "docs/log/tasks/T-20261125-p.md",
     branch: "orch/T-20261125-p", baseRef: "origin/develop", agentId: "agy-code",
   }, { rework: false });
-  expect("实施提示词明确回归分档（默认不跑 --full）、提案按裁定追加注记保原句且不重复报同条流程摩擦",
+  expect("实施提示词明确回归分档（默认不跑 --full）、提案按裁定追加注记保原句且区分任务告知项与流程摩擦",
     implP.includes("默认不跑 --full") &&
     implP.includes("追加注记并保留原拍板原句") &&
-    implP.includes("不必重复上报本单前序阶段已报过的同一摩擦"),
+    implP.includes("需留意事项（告知）") &&
+    implP.includes("不重复上报前序阶段已报过的同一摩擦"),
     implP.slice(0, 1200));
 
   const repo = join(tmp, "c19_repo");
@@ -2082,6 +2083,81 @@ async function case19(): Promise<void> {
     joined);
 }
 
+// ---------------------------------------------------------------------------
+// 20. 任务告知项与流程摩擦二分拆解（plan.md 附 3、问题索引严重度、飞书完成卡与旧缓存兼容）
+// ---------------------------------------------------------------------------
+
+function case20(): void {
+  console.log("\n[20] 任务告知项与流程摩擦二分拆解（附 3 分区、问题索引严重度、飞书完成卡与旧缓存兼容）");
+  const repo = join(tmp, "c20_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  const bid = "B-20261125-split";
+  const tid = "T-20261125-split";
+  put(repo, "docs/handoff/" + tid + ".md", "# " + tid + "：二分拆解\n");
+  const spec = {
+    batch_id: bid, base_branch: "origin/develop", mode: "serial" as const,
+    auto_push_work_branch: true as const, auto_merge_develop: false as const, auto_push_develop: false as const,
+    defaults: { impl_cli: "agy" as const, impl_agent_id: "agy-code", accept_cli: "claude" as const, accept_agent_id: "claude-acceptance" as const, max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: tid, title: "二分拆解", handoff_path: "docs/handoff/" + tid + ".md", step0_required: false, depends_on: [] }],
+  };
+  const ts = newTaskState(tid, "2026-11-25T10:00:00.000Z");
+  ts.state = "READY_TO_MERGE";
+  ts.branch = "orch/" + tid;
+  // 混合：正常告知项 + 新字段 frictions + 旧缓存遗留混入 unexpected 的【流程摩擦·...】
+  ts.unexpected = [
+    "新增台账 D259（Minor，留后续单）",
+    "【流程摩擦·agy-code·第 0 步：写设计卡】旧缓存混入的摩擦条目",
+  ];
+  ts.frictions = [
+    "【流程摩擦·claude-acceptance·独立复核】SOP 未写第 2 轮非健全性误拒去向",
+  ];
+  ts.issues = [
+    { at: "2026-11-25T10:01:00.000Z", stage: "ACCEPTING", kind: "流程摩擦", text: "【流程摩擦·claude-acceptance·独立复核】正文含健全性字样的摩擦" },
+    { at: "2026-11-25T10:02:00.000Z", stage: "ACCEPTING", kind: "验收返工", text: "退回（含健全性缺陷 1 个）" },
+  ];
+  const state = { schema_version: 1 as const, batch_id: bid, updated_at: "2026-11-25T10:05:00.000Z", tasks: { [tid]: ts } };
+  syncPlan({ root: repo, spec, state, baseRef: "HEAD", current: tid });
+
+  const planMd = get(repo, "docs/orchestrator/batches/" + bid + "/plan.md");
+  const runsMd = get(repo, "docs/orchestrator/batches/" + bid + "/runs/" + tid + ".md");
+  expect("plan.md 附 3 分开展示“需你留意的任务事项（共 1 项）”与“流程摩擦（供后续优化流程，共 2 项）”且兼容剥离旧缓存摩擦",
+    planMd.includes("**需你留意的任务事项（共 1 项）**") &&
+    planMd.includes("新增台账 D259（Minor，留后续单）") &&
+    planMd.includes("**流程摩擦（供后续优化流程，共 2 项）**") &&
+    planMd.includes("旧缓存混入的摩擦条目") &&
+    planMd.includes("SOP 未写第 2 轮非健全性误拒去向"),
+    planMd.slice(-900));
+  expect("plan.md 问题索引中 kind=流程摩擦 即使正文含“健全性”严重度仍为低，真正健全性返工仍为高",
+    planMd.includes("| P01 | " + tid + " | 【流程摩擦·claude-acceptance·独立复核】正文含健全性字样的摩擦 | 低 |") &&
+    planMd.includes("| P02 | " + tid + " | 退回（含健全性缺陷 1 个） | 高 |"),
+    planMd.slice(0, 1200));
+  expect("runs/ 流水文件同样分开“## 任务告知与需留意事项”与“## 流程摩擦”",
+    runsMd.includes("## 任务告知与需留意事项") && runsMd.includes("## 流程摩擦"),
+    runsMd);
+
+  const cardWithBoth = renderDoneCard({
+    taskId: tid, title: "二分拆解", regress: "40/40", branch: "orch/" + tid, batchId: bid,
+    unexpected: ["新增台账 D259（Minor）", "【流程摩擦·旧】不该挤占需留意"],
+    frictionCount: 2,
+  });
+  const txtBoth = cardText(cardWithBoth);
+  expect("飞书完成卡“需留意”仅列业务告知项（剔除流程摩擦不挤占正文），末尾另附流程摩擦计数提示",
+    txtBoth.includes("**需留意**：1) 新增台账 D259（Minor）。") &&
+    !txtBoth.includes("不该挤占需留意") &&
+    txtBoth.includes("**流程摩擦**：本单记录 3 条（供后续优化流程，详见 plan.md 附 3）。"),
+    txtBoth);
+
+  const cardFrictionOnly = renderDoneCard({
+    taskId: tid, title: "仅摩擦", regress: "40/40", branch: "orch/" + tid, batchId: bid,
+    unexpected: [], frictionCount: 1,
+  });
+  const txtFOnly = cardText(cardFrictionOnly);
+  expect("仅有流程摩擦、无任务告知时，省略“需留意”整段，仅在末尾附流程摩擦轻提示",
+    !txtFOnly.includes("**需留意**") && txtFOnly.includes("**流程摩擦**：本单记录 1 条"),
+    txtFOnly);
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2103,6 +2179,7 @@ async function main(): Promise<void> {
   await case17();
   await case18();
   await case19();
+  case20();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

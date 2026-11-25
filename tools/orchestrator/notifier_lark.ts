@@ -236,8 +236,10 @@ export interface DoneCardOpts {
   branch: string;
   batchId: string;
   planPath?: string;
-  /** 预期外情况；空时省略“需留意”整段 */
+  /** 任务告知 / 需留意事项（不含流程摩擦）；空时省略“需留意”整段 */
   unexpected: readonly string[];
+  /** 可选：本单记录的流程摩擦条数（>0 时在末尾轻提示一句，不挤占“需留意”正文） */
+  frictionCount?: number;
 }
 
 function shortenNote(raw: string, max = 100): string {
@@ -263,13 +265,19 @@ export function renderDoneCard(o: DoneCardOpts): LarkCard {
   }
   const deduped: string[] = [];
   const seen = new Set<string>();
+  let extraFrictions = 0;
   for (const u of o.unexpected) {
+    if (u.trimStart().startsWith("【流程摩擦")) { extraFrictions++; continue; }
     const s = shortenNote(u, 100);
     if (s !== "" && !seen.has(s)) { seen.add(s); deduped.push(s); }
   }
   if (deduped.length > 0) {
     const items = deduped.slice(0, 3).map((s, i) => (i + 1) + ") " + s).join("；");
     lines.push("**需留意**：" + items + (deduped.length > 3 ? "（共 " + deduped.length + " 项，其余见 plan.md 附 3）" : "") + "。");
+  }
+  const fCount = (o.frictionCount ?? 0) + extraFrictions;
+  if (fCount > 0) {
+    lines.push("**流程摩擦**：本单记录 " + fCount + " 条（供后续优化流程，详见 plan.md 附 3）。");
   }
   const planPath = o.planPath ?? "docs/orchestrator/batches/" + o.batchId + "/plan.md";
   lines.push("**合并分支**：" + o.branch + " → develop · 详情见 " + planPath);
