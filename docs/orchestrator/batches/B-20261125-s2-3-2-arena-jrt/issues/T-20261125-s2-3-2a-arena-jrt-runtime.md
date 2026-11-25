@@ -74,3 +74,13 @@
 - 发现于：MERGE_GATE，2026-11-25 21:15:56 +09:00
 - 现象：预演合并冲突：orch/T-20261125-s2-3-2a-arena-jrt-runtime 与最新 origin/develop 预演 --no-ff 合并时冲突，涉及：docs/ledger/compiler.md、docs/tests/fuzz
 
+## P14：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 21:41:51 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】The controller facts block reports '197 files touched relative to the previous commit', which mixes in changes merged from develop without separating this unit's own changes. To establish this unit's actual change set, I diffed against a copy of the new merge-base myself.
+
+## P15：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 21:41:51 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】The orchestrator allocates new fuzz seeds from fuzz_seeds.json using only the current branch. Two parallel batches each allocated the same seeds (20280023/20280024), and this only surfaced as a fuzz_seeds.json conflict during the pre-merge rehearsal. This round I used the controller results from seed 20280026 (the next_seed after merging) and did nothing further.
+

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：e4ecfbf8
-- 当前阶段：ACCEPTING（独立复核）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h29m（Agent 2h9m + 测试 20m5s）；消耗：agy 2.33M · claude 23.57M ($11.25)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：268638df
+- 当前阶段：MERGE_GATE（合并预演）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h35m（Agent 2h12m + 测试 23m9s）；消耗：agy 2.33M · claude 28.36M ($15.08)
 
 ## 状态迁移
 
@@ -33,14 +33,15 @@
 | 2026-11-25 21:15:54 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 | 2026-11-25 21:15:56 +09:00 | MERGE_GATE | BLOCKED_HUMAN | 预演合并冲突（2 个文件）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md |
 | 2026-11-25 21:35:59 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
+| 2026-11-25 21:41:51 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
 - regress --full：40/40
-- patch_census：| 合计 | 51 | 21 | 6 | 295（+13） | 104 | 38（+2） | 9 |
-- impact_scan：可比 4605 个，预测外 0 处
-- fuzz：种子 20280025，健全性缺陷 0/0
+- patch_census：| 合计 | 51 | 21 | 6 | 302（+13） | 106 | 38（+2） | 9 |
+- impact_scan：可比 4711 个，预测外 0 处
+- fuzz：种子 20280026，健全性缺陷 0/0
 - merge_gate：预演合并冲突（2 个文件）
 
 ## 任务告知与需留意事项
@@ -55,6 +56,10 @@
 - G-35 and G-36 (spec text wording to sync) are pending; G-37 (what a negative cap means for BumpArena.new) awaits a user ruling. The temporary measure T14 has been accepted as a temporary measure and will be retired once G-37 is ruled on.
 - Two checker strictness observations are still unclassified and not in the ledger: `p.get_mut()?.bump()` reports E0106, and `is null` on an arena pointer reports E0345. The baseline behaves the same and the spec doesn't say either way; suggest confirming them in 2b or during S2.3-3's matrix expansion.
 - E0329-P5 (cross-package + alias + @safe) is still exec: skip. That dimension's runtime coverage exists only in the acceptance holdout probes H2/H3, which are not part of the regression gate.
+- During the pre-merge rehearsal this unit also fixed the pre-existing memory-safety bug D262 (ownership checking skipped test-block bodies entirely), authorized when Q4 was handled. After the fix, the test block in library/std/mem/mod.jni gets one new, correct W0203 warning, and that change was predicted.
+- This unit's original ledger number D259 collided with an already-merged entry and was renamed D261 at merge time; earlier acceptance reports and probes that say D259 mean D261. D261 is still open and needs scheduling.
+- G-35 and G-36 are still pending; G-37 awaits a user ruling, and temporary measure T14 retires once it is ruled on.
+- Two checker strictness observations remain unclassified (p.get_mut()?.bump() reports E0106; `is null` on an arena pointer reports E0345), and E0329-P5 is still exec: skip.
 
 ## 流程摩擦
 
@@ -66,3 +71,5 @@
 - 【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts block without re-running anything, but the block has no per-suite counts for jrt_tests, exec_tests or builtins. To check the implementer's numbers I ran those three read-only suites myself; regress, fuzz and impact_scan were not re-run.
 - 【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink when building a mutation copy, but does not mention that library/ must be copied too. A copy of compiler/ alone made spec_corpus --only falsely report 2 failures; copying the whole export (minus docs/ and node_modules) fixed it.
 - 【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a mutation survives (missing test), but does not say how that interacts with being in a rework-review round. The previous round was a fuzz auto-reject with no full review, so this is the first full review yet already a rework round. I returned it per SOP with soundness_defects=0 and left any rework-limit decision to the orchestrator.
+- 【流程摩擦·claude-acceptance·独立复核】The controller facts block reports '197 files touched relative to the previous commit', which mixes in changes merged from develop without separating this unit's own changes. To establish this unit's actual change set, I diffed against a copy of the new merge-base myself.
+- 【流程摩擦·claude-acceptance·独立复核】The orchestrator allocates new fuzz seeds from fuzz_seeds.json using only the current branch. Two parallel batches each allocated the same seeds (20280023/20280024), and this only surfaced as a fuzz_seeds.json conflict during the pre-merge rehearsal. This round I used the controller results from seed 20280026 (the next_seed after merging) and did nothing further.
