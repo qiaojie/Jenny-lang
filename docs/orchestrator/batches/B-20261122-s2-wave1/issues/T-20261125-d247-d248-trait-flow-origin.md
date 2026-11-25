@@ -22,3 +22,18 @@
 - 发现于：STEP0_REVIEW，2026-11-25 13:50:25 +09:00
 - 现象：【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施方任务日志的"## 流程摩擦"写的是"无"，但它其实碰到了上面这条口径冲突（D256 是 Major 漏报，却没有停单）。只读核对阶段不能写文件，这条无法在日志里更正，只记在本回执里。
 
+## P5：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 14:44:20 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】验收 SOP §3 和交接单的五维探针要求测“成员导入与重命名（`{Item as Alias}`）”，但现行文法不支持 import 重命名，也不支持用户 trait 写用户超 trait（都报 E0105）；验收线改用具名成员导入加类型别名、带方法级类型形参的默认体代替，并在报告里说明。
+
+## P6：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 14:44:20 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】主控事实块里 regress --full 是 40/40，实施方日志写的是 --full --with-cli 41/41，两边口径不同；验收线按“E16x 只在 --with-cli 下跑”判断不矛盾，没有重跑。
+
+## P7：验收返工
+
+- 发现于：ACCEPTING，2026-11-25 14:44:20 +09:00
+- 现象：验收线退回：R1：decl_check 调用点投影代换（type_utils.ts substTypeParamsStatic/substSelf/replaceProjHead）要保留投影所属 trait（取自被调方形参约束，作为 traitKey 传给 resolveAssocChain）；decl_index.ts resolveAssocBinding 判歧义前，先合并同模块配对 .jni/.jn 重复登记的同一个 impl 绑定。修完后探针 B01、B24、B26 零诊断，B21、B25 只报期望码；补两个 trait 同名 Item 的正例语料，以及同模块配对 + 泛型投影返回的正例和反例语料。；R2：把 B27（两个 trait 同名 Item，`val v: OwnedBuf = via_gt(ob)`，应报 E0345）和 B28 落成反例语料；仍然解不出的具体投影不能退化成宿主名义类型，要失败关闭。如果超出本单承载量，就留在 D257，并在任务日志里说明。；R3：改正任务日志三处不一致（§11.1 跑红基线提交号、§6.1 与 §11.2 的 state_reset 项数、§6.2(a) 的“type_names.ts:35 天然不相交”说法）；把 decl_index.ts 里错挂在 resolveAssocBinding 上的 inherentProviderFor 文档注释挪回原处。；返工后复跑 docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs，50 格应全部符合期望；impact-predict 清单按新增语料更新。
+
