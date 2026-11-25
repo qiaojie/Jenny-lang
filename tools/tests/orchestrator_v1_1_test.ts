@@ -2250,6 +2250,9 @@ function case21(): void {
     s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待裁定项") && /待裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
   expect("验收撤回变异副本：复制整个导出副本（含 library/，仅排除 docs/ 与 node_modules）",
     acc.includes("复制整个导出副本") && acc.includes("library/"), acc.slice(0, 200));
+  expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
+    s0i.includes("implementation_sop.md §4.3") && s0i.includes("连带修复项") && s0r.includes("implementation_sop.md §4.3") && s0r.includes("连带修复项"),
+    JSON.stringify({ s0i: s0i.includes("连带修复项"), s0r: s0r.includes("连带修复项") }));
 }
 
 async function main(): Promise<void> {

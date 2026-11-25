@@ -96,7 +96,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
     "3b. 设计卡必须有“## 待裁定项”一节：列出需要用户拍板的规范口径、范围取舍，以及交接单要求开跑前由用户确认、但交接单里还没有记录确认结果的事项；没有就写“无”；",
     "3c. 若在导出副本上做过原型或探针实测，把探针源文件提交到 docs/tests/<日期>_<任务短名>_step0/，并在设计卡里写原型改动摘要（改了哪些文件、函数，各自改什么），供核对线复核；原型代码本身不提交；",
-    "4. 减少不必要停单：扫描中若发现明确属不同根因、不影响本单设计卡的既有问题，直接登记台账、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交，不必为此发 NEED_HUMAN 停单（仅在是否同根因存疑、需扩大本单范围、规范未决或出现预期外误拒时停下问用户）；",
+    "4. 减少不必要停单与连带修复分流（见 docs/rules/implementation_sop.md §4.3）：扫描中发现基线既有的小问题时，若同时满足【同触点（同文件/同入口）、规范明文（零待裁定）、小改动（约 ≤ 30 行 + 2～3 条正反例）、边界可控（可写进 impact-predict 与 FC 清单）】4 项门槛，可在设计卡“改什么”单列为连带修复项一并纳入，不必为此发 NEED_HUMAN 停单；不满足门槛且属不同根因的既有问题，直接登记台账、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交（仅在是否同根因存疑、超出 4 项门槛需扩大范围、规范未决或出现预期外误拒时停下问用户）；",
     "5. 提交（含任务日志）。", notes(c), RECEIPT,
   ].join("\n");
 }
@@ -107,7 +107,7 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
     head(c, "验收线，第 0 步核对"), "", COMMON_RULES, "",
     "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）；不要改 compiler/、library/、规范。", NO_GIT_STEP0_REVIEW_NOTE,
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
-    "- 只读核对边界：只审设计卡结构、触点完整性与 impact-predict 是否明显遗漏（基于现行代码与规范），不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff；数字实测统一留待 PREFLIGHT / ACCEPTING 由主控验证；",
+    "- 只读核对边界：只审设计卡结构、触点完整性与 impact-predict 是否明显遗漏（基于现行代码与规范），不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff；数字实测统一留待 PREFLIGHT / ACCEPTING 由主控验证；实施方按 implementation_sop.md §4.3 纳入满足 4 项门槛（同触点、规范明文、小改动、边界可控）的连带修复项时，核对无误可直接 PASS / PASS_WITH_NOTES 放行，不必为此发 NEED_HUMAN；",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
     "- MINOR_FIX：缺关键触点或预测清单格式有误——把必改条目写进 rework_items（只允许退回重写 1 次）；若同时需要答复实施方提出的口径问题，可一并填进 step0_notes，编排器会合并传回实施方；",
