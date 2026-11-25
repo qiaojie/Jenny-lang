@@ -1,7 +1,7 @@
 # 编译器已知问题台账（现行）
 
 > **定位：** 本文件只记录**当前仍需处理**的编译器缺陷/遗留（`Dxxx`）与**在用临时措施**（`Txx`）。已关闭条目、已退役临时措施及 2026-11-26 之前的变更记录见 [`compiler_archive.md`](./compiler_archive.md)。
-> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，新登记取两份文件最大号 + 1（当前 `D` 至 `D268`，`T` 至 `T14`）。并行分支合入撞号时，后合入方改号并在来源中注明原编号。
+> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，新登记取两份文件最大号 + 1（当前 `D` 至 `D270`，`T` 至 `T14`）。并行分支合入撞号时，后合入方改号并在来源中注明原编号。
 > **结构约定（2026-11-26 起）：**
 > 1. **总览表（`## 总览`）**：按编号顺序排列，每条严格一行（7 列：`ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期`），`ID` 链向下方详情卡片（`[#dxxx]`）。**状态**、**排期**、**优先级**可随进展直接更新为短标签。
 > 2. **条目详情（`## 条目详情`）**：每条一张 `### Dxxx` 卡片，承载来源、归属、运行违例、现象、复现、修法/关闭条件与**状态轨迹**。禁止使用“同上”等相对指代，每张卡片须自包含。
@@ -70,6 +70,8 @@
 | [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D265 同单） |
 | [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 待裁定 | 待裁定后排期 |
+| [**D269**](#d269) | `jrt` 未实现顶层 `static` / `@tls static` 代码生成，运行报未定义名字 | D242/D245 第 0 步 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 vNext（static 运行期） |
+| [**D270**](#d270) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -826,6 +828,32 @@
 - **修法 / 关闭条件**：规范裁定 `assert` 的地位后二选一：检查器对用户定义 `assert` 报重名，或生成器按决议符号分派到用户函数；同步 `arena_elide.ts` 的 `PURE_FREE_FNS` 口径
 - **状态轨迹**：
   - 开放（Minor，参考执行与检查器不一致；基线既有，与本单根因无关，待裁定 / 排期）
+
+### D269
+
+> **`jrt`（`backend/js/gen.ts`）未实现顶层 `static` / `@tls static` 代码生成，运行时报“未定义的名字”**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 第 0 步核查（2026-11-26，`agy-code`；基线 `HEAD` `3f6feb03` 实测复现）
+- **归属**：编译器（`backend/js/gen.ts`：顶层 `StaticDecl` 发射与初始化）
+- **运行违例**：否（失败关闭，报 `unrunnable`：“未定义的名字 `T_DOC`”）
+- **现象**：`backend/js/gen.ts` 仅在 `:604` 将 `StaticDecl` 纳入声明名集合，缺少 `case "StaticDecl"` 的发射与初始化逻辑；访问 `@tls static T_DOC: Doc = ...` 的程序在 `jenny run --unchecked --fn main` 中直接报 `unrunnable`（未定义的名字 `T_DOC`）。因此 `D245` 正例语料暂时标注 `exec: skip`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-11-25_wave1b_repro/d245_tls_ro.jn --unchecked --fn main`
+- **修法 / 关闭条件**：在 `gen.ts` / `jrt` 补齐顶层 `static` 与 `@tls static`（域局部初始化与域结束逆序析构）的代码生成与运行期支持；补齐后去掉相关正例语料的 `exec: skip`
+- **状态轨迹**：
+  - 开放（Minor，能力缺口；基线既有，不在 `T-20261125-d242-d245-decl-rules` 范围，随 `next/02` `static` 运行期支持排期）
+
+### D270
+
+> **`@tls static` 声明未检查 `TreeOnly` 载荷，存入含 `borrow T` 等非树禁止类型漏报 `E0335`**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 第 0 步 B/C 正交扫描（2026-11-26，`agy-code`；基线 `HEAD` `3f6feb03` 实测确认）
+- **归属**：编译器（`verify/decl_check/decl_rules.ts` `StaticDecl` 声明检查）
+- **运行违例**：否（当前 `borrow T` 构造初值仍受限于无字面构造，但类型声明处漏报 `E0335`；`D245` B 项去除 `@tls static` 误报的 `E0713` 后该缺口会显露）
+- **现象**：`next/05 §5.3`、`core/00 A12` 与 `next/08` `E0335` 明文规定 `TreeOnly` 值（guard `borrow T`/`borrow(mut) T`、冷 `Fiber` 及含它们的类型）禁止进入 `@tls static` 等非树宿主，违者报 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（`@safe` 不豁免）。现状 `decl_rules.ts:705` 的 `StaticDecl` 分支未调用 `treeOnlyType(dc.in.predIx, stTy)` 检查 `E0335`；此前仅因 `borrow T` 碰巧同时是 `DomainBound` 被误报的 `E0713` 掩盖
+- **复现**：`struct S { x: i64 }; struct H { g: borrow S }; @tls static T: H = ...`（在移除 `@tls` 的 `E0713` 后不报 `E0335`）
+- **修法 / 关闭条件**：在 `decl_rules.ts` `StaticDecl` 分支对 `@tls static`（及非树宿主 `shared` 载荷）经 `treeOnlyType` 唯一入口检查并报 `E0335`；补正反例语料
+- **状态轨迹**：
+  - 开放（Minor，漏报；与 `D245` B 项去除误报 `E0713` 属不同规则，暂登记待排期）
 
 ## 临时措施
 

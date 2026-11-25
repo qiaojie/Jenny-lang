@@ -1,0 +1,22 @@
+// 第 0 步探针（A 项）：泛型结构/变体模式显式泛型实参不符，及 Result err() 子模式类型不符
+struct Box<T> { v: T }
+enum Opt<T> { V(T), N }
+pub error E1 { A }
+pub error E2 { A }
+
+fn f_box(b: Box<i64>) -> i64 {
+  if b is Box<bool> { v: k } { return 1 }
+  return 0
+}
+
+fn f_opt(o: Opt<i64>) -> i64 {
+  if o is Opt<bool>.V(k) { return 1 }
+  return 0
+}
+
+fn mk() -> i64 ! E1 { return 1 }
+
+fn f_err() -> i64 {
+  if mk() is err(E2.A) { return 1 }
+  return 0
+}

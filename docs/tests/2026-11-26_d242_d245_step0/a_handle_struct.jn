@@ -1,0 +1,12 @@
+// 第 0 步探针（A 项待裁定 Q1）：handle / handle(own) 被测值匹配结构模式
+struct Node { kind: i64 }
+
+fn f_weak(h: handle Node) -> i64 {
+  if h is Node { kind: k } { return k }
+  return 0
+}
+
+fn f_own(h: handle(own) Node) -> i64 {
+  if h is Node { kind: k } { return k }
+  return 0
+}
