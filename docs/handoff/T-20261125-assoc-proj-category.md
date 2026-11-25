@@ -184,3 +184,13 @@
 - **说明：** 继续
 - **拍板人与时间：** human，2026-11-25 20:25:07 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q2.md`
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 对象：** `claude-acceptance`，用户 Q2 选 A 后的收尾复核，提交 `eb8423b1`（相对上一轮源码、语料零改动）；报告 [`2026-11-25_assoc_proj_category_acceptance_rework2.md`](../tests/2026-11-25_assoc_proj_category_acceptance_rework2.md)
+- **门禁（主控实测）：** `regress --full` 40/40，`--catalog` 一致，`patch_census` `R+7` / `W+2` / `T+0`，`impact_scan` 预测外变化 0，fuzz 种子 `20280024` 健全性缺陷 0/0。
+- **修法性质：** `D254`、`D255`、`D256` 都是根本解决，0 临时措施；`soundness_defects = 0`。
+- **台账：** `D254` / `D255` / `D256` 已追加“已验收（根本，报告 2026-11-25_assoc_proj_category_acceptance_rework2.md）”；按 Q2 新增 **`D259`**（Minor，误拒：借用层泛型类型字段投影没记所属 trait，双 trait 同名关联类型时复制误报 `E0211`，探针 `r07` / `r07d`），留后续单。
