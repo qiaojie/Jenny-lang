@@ -124,3 +124,15 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
   - 撤回变异 M1～M4（撤 `AssocTypeBinding` 比对 / `Self.Name` 展开 / `!b.isTraitImpl` / 具体投影尾段）：4/4 变红。
 - **没做 / 留后续单：** 范围外 `D263`（配对 `impl` 形参约束）、`D264`（配对 `const`/`static` 声明）、门禁内 `DelegateClause`、以及多级 `Self.It.Item` 跨其他 `impl` 折叠（按设计卡 FC-8 失败关闭）。
 - **下一步：** 交由 `claude-acceptance` 独立验收。详情见任务日志 [T-20261125-d258-paired-assoc-binding.md](../log/tasks/T-20261125-d258-paired-assoc-binding.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期：** `claude-acceptance`，2026-11-25；验收对象 `8044e0a8`（实现 `10241205`）；报告 [2026-11-25_d258_paired_assoc_binding_acceptance.md](../tests/2026-11-25_d258_paired_assoc_binding_acceptance.md)
+- **用户裁定补记：** 2026-11-25 决策 Q1 选 A（确认规范澄清稿，并同意把省略 `pub`/`pkg` 的 trait `impl` 方法纳入签名比较）。
+- **通过的部分：** 规范澄清与 Q1 稿逐字一致；绑定比较、`Self.Name` 展开、`T.Item` 归一均为根本修法；26 条五维留出探针中，基线漏报的 15 格全部改报 `E0114`；撤回变异 M1、M2 复跑与自报一致；健全性缺陷 0。
+- **退回原因（本单引入，误拒）：** 同一 `impl` 内 `Holder.Item` 与 `str` / `Self.Item` 混写（两侧绑定一致）被误报 `E0114`（探针 `L01`、`L02`；基线零诊断且 `run` 通过）。原因是无 `pub` 的 trait 方法纳入比较后，`ser()` 对具体投影只保留字面，没有按 next/01 §1.1 归一。
+- **返工条目：** 见报告 §7（宿主即本 `impl` 的 `Self` 时，具体投影与 `Self.Name` 共用展开入口；补 `L01`/`L02`/`L14` 正例语料与变异；`E0114-N33` 结论不变；`D265` 不在本轮范围）。
+- **新登记：** `D265`（自由函数 / 其他 `impl` 宿主的具体投影误拒，基线既有）、`G-38`（`impl` 写 trait 未声明的关联类型绑定，规范未定）。
