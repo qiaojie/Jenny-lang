@@ -1,0 +1,14 @@
+```jenny_decl
+module pa
+
+pub trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+pub enum E<T: Mk> { A(T.Item), N }
+pub struct C { pub s: String }
+impl Mk for C {
+  type Item = str
+  fn make(self) -> str
+}
+```

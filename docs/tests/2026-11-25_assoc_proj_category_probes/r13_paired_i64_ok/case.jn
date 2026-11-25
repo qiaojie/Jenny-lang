@@ -1,0 +1,16 @@
+module case
+
+pub trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+pub enum E<T: Mk> { A(T.Item), N }
+pub struct C { pub n: i64 }
+impl Mk for C {
+  type Item = i64
+  fn make(self) -> i64 { return self.n }
+}
+pub fn f(own e: E<C>) -> void {
+  val a: E<C> = e
+  val b: E<C> = e
+}

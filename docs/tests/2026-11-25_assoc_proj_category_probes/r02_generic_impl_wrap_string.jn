@@ -1,0 +1,16 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct Wrap<U> { u: U }
+impl<U> Mk for Wrap<U> {
+  type Item = U
+  fn make(self) -> U { return self.u }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn sink(own e: E<Wrap<String>>) -> i64 { return 1 }
+fn main() -> void {
+  val e: E<Wrap<String>> = E.A("hi".to_string())
+  val r1: i64 = sink(own e)
+  val r2: i64 = sink(own e)
+}

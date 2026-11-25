@@ -1,0 +1,10 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+enum E<T: Mk> { A(T.Item), N }
+fn pass<U: Mk>(own e: E<U>) -> E<U> { return own e }
+fn dup<U: Mk>(own e: E<U>) -> void {
+  val a: E<U> = pass(own e)
+  val b: E<U> = a
+}

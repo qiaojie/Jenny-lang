@@ -1,0 +1,13 @@
+trait A {
+  type Item
+  fn ga(self) -> Self.Item
+}
+trait B {
+  type Item: TrivialCopy
+  fn gb(self) -> Self.Item
+}
+enum E<T: B> { P(T.Item), N }
+fn dup<U: A + B>(own e: E<U>) -> void {
+  val a: E<U> = e
+  val b: E<U> = e
+}

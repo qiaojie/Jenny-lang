@@ -162,3 +162,16 @@
   - `fuzz.ts --n 3000 --seed 2026112503`：2390 变异体、238,943 步，**健全性缺陷 0（内存）/ 0（类型）**，R5b 0；
   - `patch_census`：`S=51, F=21, T=6, R=289 (+7), W=106 (+2), K=36, G=9`（`T +0`；`W+2` 为 `coreTypeBucket`/`serCoreType` 两个辅助 `switch`、`R+7` 为注释中的 `R1`/`R2`/`R3` 标签）；
   - `docs/ledger/compiler.md` 中 `D254`/`D255`/`D256` 已只追加更新至“🔎 自检通过，待独立验收”；`docs_audit` 与 `preflight` 见最终文档提交态复核。详情见 [任务日志](../log/tasks/T-20261125-assoc-proj-category.md) §9。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收线 / 对象：** `claude-acceptance`，返工复核（第 2 轮），提交 `eb8423b1`；报告 [`2026-11-25_assoc_proj_category_acceptance_rework.md`](../tests/2026-11-25_assoc_proj_category_acceptance_rework.md)，探针追加在 [`2026-11-25_assoc_proj_category_probes/`](../tests/2026-11-25_assoc_proj_category_probes/)（R01～R13）
+- **门禁（主控实测）：** `regress --full` 40/40，`--catalog` 一致，`patch_census` `R+7`、`W+2`、`T+0`（已核实），`impact_scan` 预测外变化 0，fuzz 种子 `20280024` 健全性缺陷 0/0。
+- **首轮 R1～R4：** 全部根本修好。首轮 26 个探针、本轮 13 个探针（泛型 impl、多级具体投影、跨包同名宿主、配对 `.jni` / `.jn` 绑定）的健全性结论全部正确；`soundness_defects = 0`。
+- **撤回变异：** 10 刀。健全方向的失败关闭分支都被锁住；`subst` 与 `storageClass` / `isView` 两层归一是冗余防线，单层撤回语料不变红、两层一起撤精准变红。
+- **挂起原因（本单引入的保守误拒，非健全性）：** 泛型类型字段上的投影（如 `enum E<T: B> { P(T.Item) }`）在借用层没有带上所属 trait。实例化成同时实现 `A`、`B` 两个都声明 `Item` 的宿主（探针 R07），或 `U: A + B` 的形参（R07d）时，被判为歧义并失败关闭，`B.Item` 是 `i64` 或标了 `TrivialCopy` 时也报 `E0211`；next/01 §1.1 第 3 条要求接受。交接单“需要停下来问”第 2 条要求这种情况停下来问，本轮又已是第 2 轮，不能自动返工。
+- **待裁定选项：** A（推荐）登记新台账条目留后续单，本单按已验收收尾；B 授权再返工一轮，让借用层字段投影带上所属 trait；C 暂停。
+- **台账：** `D254` / `D255` / `D256` 只追加核对通过；本轮不追加“已验收”，不新增条目（等裁定后由收尾验收处理）。

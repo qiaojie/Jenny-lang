@@ -1,0 +1,25 @@
+trait Inner {
+  type Item
+  fn get(self) -> Self.Item
+}
+trait Outer {
+  type It: Inner
+  fn it(self) -> Self.It
+}
+struct I { s: String }
+impl Inner for I {
+  type Item = String
+  fn get(self) -> String { return self.s.clone() }
+}
+struct O { i: I }
+impl Outer for O {
+  type It = I
+  fn it(self) -> I { return I { s: self.i.s.clone() } }
+}
+enum E<T: Outer> { A(T.It.Item), N }
+fn sink(own e: E<O>) -> i64 { return 1 }
+fn main() -> void {
+  val e: E<O> = E.A("x".to_string())
+  val r1: i64 = sink(own e)
+  val r2: i64 = sink(own e)
+}
