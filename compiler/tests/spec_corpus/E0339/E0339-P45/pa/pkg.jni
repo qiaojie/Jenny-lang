@@ -1,0 +1,16 @@
+```jenny_decl
+module pa
+
+pub trait Iter {
+  type Item: NonView
+  fn next(self) -> Self.Item
+}
+pub trait IntoIter {
+  type It: Iter
+  fn make_it(self) -> Self.It
+}
+pub trait Gt {
+  type Item: TrivialCopy
+  fn get(self) -> Self.Item
+}
+```

@@ -1,0 +1,17 @@
+// case: E0211-N61
+// spec: next/01 §1.1、§4.1 K1（D256 双 trait 歧义失败关闭）：T: A + B 两者均声明 Item: TrivialCopy 时，T.Item 歧义一律失败关闭按 UniqueMove 处理，复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait A {
+  type Item: TrivialCopy
+  fn a(self) -> Self.Item
+}
+trait B {
+  type Item: TrivialCopy
+  fn b(self) -> Self.Item
+}
+fn bad<T: A + B>(x: T.Item) -> void {
+  val y: T.Item = x
+}

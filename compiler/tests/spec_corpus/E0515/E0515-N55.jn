@@ -1,0 +1,9 @@
+// case: E0515-N55
+// spec: next/01 §4.1 K1、§4.3（D255 复合包装进 heap 反例）：无 NonView/Boxable 的 T.Item 经 Bx<T.Item> 包装后进 heap 须报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Bx<U> { v: U }
+trait Gt { type Item }
+struct H<T: Gt> { p: heap Bx<T.Item> }

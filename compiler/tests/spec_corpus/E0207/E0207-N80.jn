@@ -1,0 +1,18 @@
+// case: E0207-N80
+// spec: core/03 §3.3、next/01 §1.1（D254 + Q1 确认健全性反例）：Iter.Item 未标 NonView 时，返回局部变量 it: T.It 的 it.next() 须报 E0207（不得报 E0348 亦不得放行）
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait Iter {
+  type Item
+  fn next(self) -> Self.Item
+}
+trait IntoIter {
+  type It: Iter
+  fn make_it(self) -> Self.It
+}
+fn bad<T: IntoIter>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}

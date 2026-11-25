@@ -1,0 +1,85 @@
+// case: E0211-P14
+// spec: next/01 §4.1 K1 第 2 条、§1.1 第 3 条（D256 近邻正例）：SharedValue、约束别名 TrivialCopy、多级 TrivialCopy 与具体投影 Foo<i64>.Item 均允许复制且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+type TC = TrivialCopy + Eq
+
+trait Sh {
+  type Item: SharedValue
+  fn make(self) -> Self.Item
+}
+trait Al {
+  type Item: TC
+  fn make(self) -> Self.Item
+}
+trait InnerTc {
+  type Item: TrivialCopy
+  fn get(self) -> Self.Item
+}
+trait OuterTc {
+  type It: InnerTc
+  fn it(self) -> Self.It
+}
+trait Boxed {
+  type Item
+  fn get(self) -> Self.Item
+}
+
+struct StrMk {}
+impl Sh for StrMk {
+  type Item = String
+  fn make(self) -> String { return String.from_str("ok") }
+}
+struct IntMk { v: i64 }
+impl Al for IntMk {
+  type Item = i64
+  fn make(self) -> i64 { return self.v }
+}
+impl InnerTc for IntMk {
+  type Item = i64
+  fn get(self) -> i64 { return self.v }
+}
+struct WrapMk { inner: IntMk }
+impl OuterTc for WrapMk {
+  type It = IntMk
+  fn it(self) -> IntMk { return IntMk { v: self.inner.v } }
+}
+struct Foo<A> { v: A }
+impl<A> Boxed for Foo<A> {
+  type Item = A
+  fn get(self) -> A { return self.v }
+}
+
+fn dup_shared<T: Sh>(x: T) -> isize {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+  return 2
+}
+fn dup_alias<T: Al>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+  if a == b { return 1 }
+  return 0
+}
+fn dup_multi<T: OuterTc>(x: T) -> i64 {
+  val it: T.It = x.it()
+  val a: T.It.Item = it.get()
+  val b: T.It.Item = a
+  return 1
+}
+fn dup_concrete(x: Foo<i64>.Item) -> i64 {
+  val y: Foo<i64>.Item = x
+  return x + y
+}
+
+fn main() -> i64 {
+  val s: isize = dup_shared(StrMk {})
+  val a: i64 = dup_alias(IntMk { v: 5 })
+  val m: i64 = dup_multi(WrapMk { inner: IntMk { v: 9 } })
+  val c: i64 = dup_concrete(3)
+  if s == 2 && a == 1 && m == 1 && c == 6 { return 0 }
+  return 1
+}

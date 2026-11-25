@@ -1,0 +1,10 @@
+// case: E0515-N56
+// spec: next/01 §1.1、§4.1（D255 非自动标记用户 trait 失败关闭反例）：无 Bar 约束的 T.Item 传入 need_bar<U: Bar> 须报 E0515，不得 fail-open 放行
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Bar { fn bar(self) -> i64 }
+trait Gt { type Item }
+fn need_bar<U: Bar>(u: U) -> i64 { return u.bar() }
+fn bad<T: Gt>(x: T.Item) -> i64 { return need_bar(x) }

@@ -1,0 +1,10 @@
+// case: E0352-N15
+// spec: next/01 §4.1 K1、core/02 §1（D255/D124 trivialCopyBlame 抽象投影反例）：无 TrivialCopy 约束的 T.Item 用于数组 fill 构造报 E0352
+// expect: E0352
+// mode: run
+// milestone: M5
+
+trait Gt { type Item }
+fn bad<T: Gt>(own a: T.Item) -> [2]T.Item {
+  return [2]T.Item { fill: own a }
+}

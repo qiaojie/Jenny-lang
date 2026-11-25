@@ -1,0 +1,38 @@
+// case: E0515-P38
+// spec: next/01 §1.1、§4.1（D255 同名 struct Item 碰撞下的用户 trait / Send / 复合 Bx<T.Item> 正例）：均通过约束检查且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+struct Item { s: str }
+struct Bx<U> { v: U }
+trait Bar { fn bar(self) -> i64 }
+trait Gt {
+  type Item: Bar + Send + NonView
+  fn get(self) -> Self.Item
+}
+struct Val { n: i64 }
+impl Bar for Val { fn bar(self) -> i64 { return self.n } }
+struct Host { v: Val }
+impl Gt for Host {
+  type Item = Val
+  fn get(self) -> Val { return Val { n: self.v.n } }
+}
+fn need_bar<U: Bar>(u: U) -> i64 { return u.bar() }
+fn need_send<U: Send>(own u: U) -> i64 { return 1 }
+struct Holder<T: Gt> { p: heap Bx<T.Item> }
+
+fn ok<T: Gt>(x: T) -> i64 {
+  val a: T.Item = x.get()
+  val r1: i64 = need_bar(a)
+  val r2: i64 = need_send(own a)
+  val h: Holder<T> = Holder { p: new heap Bx { v: x.get() } }
+  return r1 + r2 + (*h.p).v.bar()
+}
+
+fn main() -> i64 {
+  val r: i64 = ok(Host { v: Val { n: 10 } })
+  if r == 21 { return 0 }
+  return 1
+}

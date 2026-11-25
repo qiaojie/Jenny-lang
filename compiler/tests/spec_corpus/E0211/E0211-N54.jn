@@ -1,0 +1,14 @@
+// case: E0211-N54
+// spec: next/01 §4.1 K1、core/02 §1（D256 无界抽象投影隐式复制反例）：无界 T.Item 保守为 UniqueMove，val b = a 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn bad<T: Mk>(x: T) -> void {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+}

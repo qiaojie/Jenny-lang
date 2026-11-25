@@ -34,6 +34,7 @@ import { literalOnly, literalNaturalType } from "./literals.ts";
 import { compat } from "./compat.ts";
 import { instantiateSig } from "./operators.ts";
 import { typeNameCallee, sigOf } from "./call_sig.ts";
+import { abstractBoundsOf } from "./bounds.ts";
 import { synth, closureBodyEnv, shellArmEnv, blockDiverges } from "./synth.ts";
 
 /**
@@ -87,12 +88,17 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           if (bt?.kind === "TypeName") {
           const h = nomName(bt);
           if (DEFERRED_HOSTS.has(h)) { verdict = gatedBy(dc, gatedOwnerOfHost(h)); return; }
-          if (dc.state.ctx.typeParams.has(h)) {
-            const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(h));
-            if (cands === undefined || cands.size === 0) verdict = "external";
-            else for (const cname of cands) {
-              if (!hostVisible(dc, cname)) { verdict = "external"; break; }
-              if (!memberVisible(dc, cname, x.name)) { verdict = "reported"; break; }
+          const absRecv = abstractBoundsOf(dc, bt);
+          if (absRecv !== null) {
+            if (absRecv.isProj) {
+              verdict = "reported";
+            } else {
+              const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(h));
+              if (cands === undefined || cands.size === 0) verdict = "external";
+              else for (const cname of cands) {
+                if (!hostVisible(dc, cname)) { verdict = "external"; break; }
+                if (!memberVisible(dc, cname, x.name)) { verdict = "reported"; break; }
+              }
             }
           } else if (!hostVisible(dc, h)) {
             // 失败关闭（设计 §5.1 第 5 条）：名字解析已把类型指到一个声明（键含 `:`）却查不到它，不是外部成员——外部成员只有蓝图不可用的

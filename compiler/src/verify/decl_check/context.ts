@@ -105,7 +105,20 @@ const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles);
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记） */
 const curModKey = moduleKeyOf(file);
 
-const predIx = baseIndex(idx);
+const predIx = baseIndex({
+  ...idx,
+  resolveAssoc: (t) => {
+    if (t.declKey === undefined || t.declSegs === undefined || t.declSegs >= t.path.length) return null;
+    const base: TypeExpr = {
+      ...t,
+      path: t.path.slice(0, t.declSegs),
+      segArgs: t.segArgs.slice(0, t.declSegs),
+      declSegs: t.declSegs,
+      projTrait: undefined,
+    };
+    return resolveAssocChain(idx, base, t.path.slice(t.declSegs), t.projTrait);
+  },
+});
 
 const constValCache = new Map<string, ConstVal | null>();
 

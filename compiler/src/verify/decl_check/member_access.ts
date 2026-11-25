@@ -5,11 +5,18 @@ import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUC
 import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
 import { E0343, E0339, E0515 } from "./codes.ts";
-import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt } from "./type_utils.ts";
+import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isAbstractAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
 import { modFnOf, hostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { hasUnresolvedTraitBound, findTraitBoundMethod, checkBuiltinTraitImplBounds } from "./bounds.ts";
+import {
+  abstractBoundsOf,
+  findTraitBoundMethodInSet,
+  hasUnresolvedTraitBound,
+  hasUnresolvedTraitBoundInSet,
+  findTraitBoundMethod,
+  checkBuiltinTraitImplBounds,
+} from "./bounds.ts";
 import { inferLiteralTargetType } from "./literals.ts";
 import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl } from "./call_sig.ts";
 import { synth } from "./synth.ts";
@@ -196,24 +203,42 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     return;
   }
   if (bt.kind === "TypeName") {
-      const tname = nomName(bt);
-    if (tname === "<opaque>" || tname === "Self") return;
-    if (dc.state.ctx.typeParams.has(tname)) {
-      const cands = dc.state.ctx.typeParamSets.get(tname);
-      if (cands !== undefined) {
-        const allOk = cands.size > 0 && candTypes(cands).every((cand) => candidateSupportsMethod(dc, cand, c.name));
-        if (!allOk && !hasUnresolvedTraitBound(dc, tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(dc, tname, c.name, false) === null) {
+    const absRecv = abstractBoundsOf(dc, bt);
+    if (absRecv !== null) {
+      const label = showType(dc, bt);
+      if (!absRecv.isProj) {
+        const tname = nomName(bt);
+        if (tname === "Self") return;
+        const cands = dc.state.ctx.typeParamSets.get(tname);
+        if (cands !== undefined) {
+          const allOk = cands.size > 0 && candTypes(cands).every((cand) => candidateSupportsMethod(dc, cand, c.name));
+          if (!allOk && !hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) && c.name !== "dyn_type_id" && findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false) === null) {
             diag(dc, E0339, `类型形参 \`${tname}\` 的候选集并非所有成员都支持方法 \`${c.name}\``, c.span);
+          }
+          return;
+        }
+        if (!hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) && c.name !== "dyn_type_id" && findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false) === null) {
+          const aliasList = dc.state.ctx.typeParamAliases?.get(tname);
+          const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
+          diag(dc, E0339, `类型形参 \`${tname}\` 的 Trait 约束${aliasNote}未声明方法 \`${c.name}\``, c.span);
         }
         return;
       }
-      if (!hasUnresolvedTraitBound(dc, tname) && c.name !== "dyn_type_id" && findTraitBoundMethod(dc, tname, c.name, false) === null) {
-        const aliasList = dc.state.ctx.typeParamAliases?.get(tname);
-        const aliasNote = aliasList && aliasList.length > 0 ? `（来自约束别名 ${aliasList.map((a) => `\`${a}\``).join(" + ")}）` : "";
-        diag(dc, E0339, `类型形参 \`${tname}\` 的 Trait 约束${aliasNote}未声明方法 \`${c.name}\``, c.span);
+      if (absRecv.rawUnionTypes !== null && absRecv.rawUnionTypes.length > 0) {
+        const allOk = absRecv.rawUnionTypes.every((cand) => candidateSupportsMethod(dc, cand, c.name));
+        if (allOk) return;
+      }
+      if (!hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) && c.name !== "dyn_type_id" && findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false) === null) {
+        diag(dc, E0339, `关联类型投影 \`${label}\` 的 Trait 约束未声明方法 \`${c.name}\``, c.span);
       }
       return;
     }
+    if (isAbstractAssocProj(bt) || isUnresolvedConcreteProj(bt)) {
+      diag(dc, E0339, `关联类型投影 \`${showType(dc, bt)}\` 未声明方法 \`${c.name}\``, c.span);
+      return;
+    }
+    const tname = nomName(bt);
+    if (tname === "<opaque>" || tname === "Self") return;
     if (BUILTIN_HOSTS.has(tname)) {
       const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
         || dc.in.idx.methods.has(`${tname}.${c.name}`)
@@ -342,24 +367,38 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
     return;
   }
   if (bt.kind === "TypeName") {
-    const tname = nomName(bt);
-    if (tname === "<opaque>" || tname === "Self") {
-      if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
-      return;
-    }
-    if (dc.state.ctx.typeParams.has(tname)) {
-      const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(tname));
-      if (cands !== undefined && cands.size > 0) {
-        const allHaveField = [...cands].every((cand) => {
-          const st = dc.in.idx.structs.get(cand);
-          return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
-        });
-        if (allHaveField) {
+    const absRecv = abstractBoundsOf(dc, bt);
+    if (absRecv !== null) {
+      if (!absRecv.isProj) {
+        const tname = nomName(bt);
+        if (tname === "Self") {
           if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
           return;
         }
+        const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(tname));
+        if (cands !== undefined && cands.size > 0) {
+          const allHaveField = [...cands].every((cand) => {
+            const st = dc.in.idx.structs.get(cand);
+            return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
+          });
+          if (allHaveField) {
+            if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+            return;
+          }
         }
         diag(dc, E0339, `类型形参 \`${tname}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+        return;
+      }
+      diag(dc, E0339, `关联类型投影 \`${showType(dc, bt)}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+      return;
+    }
+    if (isAbstractAssocProj(bt) || isUnresolvedConcreteProj(bt)) {
+      diag(dc, E0339, `关联类型投影 \`${showType(dc, bt)}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
+      return;
+    }
+    const tname = nomName(bt);
+    if (tname === "<opaque>" || tname === "Self") {
+      if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       return;
     }
     if (tname === "Range" || tname === "RangeInclusive") {

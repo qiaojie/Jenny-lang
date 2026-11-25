@@ -8,7 +8,7 @@ import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } f
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import { aliasBoundTargetsOf } from "../bound_alias.ts";
-import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf, isConcreteAssocProj } from "./type_utils.ts";
+import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf, isAbstractAssocProj, isConcreteAssocProj } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
 
@@ -668,6 +668,14 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
         const hostArgs = t.segArgs[t.declSegs! - 1] ?? [];
         const hostStr = hostArgs.length === 0 ? displayName(nomName(t)) : `${displayName(nomName(t))}<${hostArgs.map(showArg).join(", ")}>`;
         return `${hostStr}.${t.path.slice(t.declSegs!).join(".")}`;
+      }
+      if (isAbstractAssocProj(t)) {
+        return t.path
+          .map((seg, i) => {
+            const sa = t.segArgs[i] ?? [];
+            return sa.length === 0 ? seg : `${seg}<${sa.map(showArg).join(", ")}>`;
+          })
+          .join(".");
       }
       // m1：诊断显示实例实参（`O<i64>` 而非 `O`）——常量实参按其标识符名显示，不可求值表达式显示原文本
       const args = t.segArgs[t.segArgs.length - 1] ?? [];

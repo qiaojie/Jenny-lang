@@ -1,0 +1,14 @@
+// case: E0211-N62
+// spec: next/01 §4.1 K1、surface/02 §7（D256 跨包同名 trait 隔离反例）：pa.Gt 含 type Item: TrivialCopy，同名 pb.Gt 无界，用 T: pb.Gt 复制 T.Item 不得串台，须报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+module case
+import pa
+import pb
+
+fn bad<T: pb.Gt>(x: T) -> void {
+  val a: T.Item = x.get()
+  val b: T.Item = a
+}

@@ -1,0 +1,19 @@
+// case: E0211-N56
+// spec: next/01 §4.1 K1、surface/02 §7 第 5 条（D256 多级抽象投影隐式复制反例）：无界 T.It.Item 复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait Inner {
+  type Item
+  fn get(self) -> Self.Item
+}
+trait Outer {
+  type It: Inner
+  fn it(self) -> Self.It
+}
+fn bad<T: Outer>(x: T) -> void {
+  val it: T.It = x.it()
+  val a: T.It.Item = it.get()
+  val b: T.It.Item = a
+}

@@ -1,0 +1,36 @@
+// case: E0339-P44
+// spec: next/01 §1.2、§2.2（D254 比较与用户算符正例）：T.Item: Eq 支持 ==、T.Item: Addable 支持 +，均合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Addable {
+  @operator("+")
+  fn add(self, other: Self) -> Self
+}
+trait Gt {
+  type Item: Eq + Addable
+  fn get(self) -> Self.Item
+}
+struct Vec1 { x: i64 }
+impl Eq for Vec1 {
+  fn eq(self, other: Vec1) -> bool { return self.x == other.x }
+}
+impl Addable for Vec1 {
+  fn add(self, other: Vec1) -> Vec1 { return Vec1 { x: self.x + other.x } }
+}
+struct Box1 { v: Vec1 }
+impl Gt for Box1 {
+  type Item = Vec1
+  fn get(self) -> Vec1 { return Vec1 { x: self.v.x } }
+}
+fn ok<T: Gt>(a: T.Item, b: T.Item, expect_sum: T.Item) -> bool {
+  val sum: T.Item = a + b
+  return sum == expect_sum
+}
+fn main() -> i64 {
+  val pass: bool = ok<Box1>(Vec1 { x: 2 }, Vec1 { x: 3 }, Vec1 { x: 5 })
+  if pass { return 0 }
+  return 1
+}

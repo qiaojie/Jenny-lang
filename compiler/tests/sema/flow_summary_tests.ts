@@ -1434,8 +1434,8 @@ pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
   assert.ok(holderGet !== undefined && holderGet.ret.has("in:self"),
     `impl Gt for Holder 的 get(self) -> Self.Item 须归一为 str 并记录 in:self，实得 [${holderGet ? [...holderGet.ret].join(", ") : "undefined"}]`);
 
-  assert.ok(model.assocNonView?.has("NvGt.Item") === true, "NvGt.Item 须登记到 model.assocNonView");
-  assert.ok(model.assocNonView?.has("Gt.Item") !== true, "无 NonView 约束的 Gt.Item 不得进入 model.assocNonView");
+  assert.ok(model.assocBounds?.get("NvGt.Item")?.includes("NonView") === true, "NvGt.Item 须在 model.assocBounds 中含 NonView");
+  assert.ok(model.assocBounds?.get("Gt.Item")?.includes("NonView") !== true, "无 NonView 约束的 Gt.Item 不得含 NonView");
 });
 
 test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离）：.jni 同时含违例默认体与无关声明错误时，检 .jni 不翻倍、检 .jn 不泄漏无关错误", () => {
@@ -1601,6 +1601,73 @@ fn bad(x: OwnedBuf.Item) -> OwnedBuf { return x }
     const codes = [...new Set(r.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)))].sort();
     assert.deepEqual(codes, ["E0207_LOCAL_VIEW_RETURN_ESCAPE"], `配对模块应仅报 E0207 且不得误叠 E0345，实得 [${codes.join(", ")}]`);
   });
+});
+
+test("T59 D256/D255/D254（抽象关联类型投影类别与约束统一锁死）：assocBounds 逐跳解析、storageClass 复合包装、d254 E0207 健全性与 NonView 正例", () => {
+  const src = `
+pub trait IterRaw {
+  type Item
+  fn next(self) -> Self.Item
+}
+pub trait IterNv {
+  type Item: TrivialCopy
+  fn next(self) -> Self.Item
+}
+pub trait IntoRaw {
+  type It: IterRaw
+  fn make_it(self) -> Self.It
+}
+pub trait IntoNv {
+  type It: IterNv
+  fn make_it(self) -> Self.It
+}
+pub fn ok_nv<T: IntoNv>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  val a: T.It.Item = it.next()
+  val b: T.It.Item = a
+  return b
+}
+`;
+  const lx = lex(src, "d256_t59.jn");
+  const pr = parseTokens(lx.tokens, "d256_t59.jn");
+  assert.ok(pr.file !== null);
+  const core = coreOf(pr.file);
+  const res = resolveModule(core, []);
+  checkDeclRules(core, [], null, res.diagnostics, res.declRefs);
+  const model = buildBorrowCfg(core, res.opaque, [], res.declRefs);
+  assert.ok(model.assocBounds?.get("IterNv.Item")?.includes("TrivialCopy") === true);
+  assert.ok(model.assocBounds?.get("IterNv.Item")?.includes("NonView") === true);
+  assert.ok(model.assocBounds?.get("IntoNv.It")?.includes("IterNv") === true);
+  const rep = checkOwnership(model);
+  assert.deepEqual(rep.diagnostics, [], `ok_nv 应零诊断，实得：${JSON.stringify(rep.diagnostics)}`);
+
+  // D256：无界 T.Item 二次 own 报 E0201，复合 Bx<T> 复制报 E0211
+  expect(`
+trait Mk { type Item; fn make(self) -> Self.Item }
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn bad<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val r1: i64 = consume(own a)
+  val r2: i64 = consume(own a)
+  return r1 + r2
+}
+`, ["E0201_USE_AFTER_OWN"]);
+  expect(`
+struct Bx<U> { v: U }
+fn bad<T>(own x: T) -> void {
+  val a: Bx<T> = Bx { v: own x }
+  val b: Bx<T> = a
+}
+`, ["E0211_IMPLICIT_MOVE_FORBIDDEN"]);
+  // D254：IterRaw.Item 无 NonView，局部 it.next() 返回触发 E0207（而非 E0348）
+  expect(`
+trait Iter { type Item; fn next(self) -> Self.Item }
+trait IntoIter { type It: Iter; fn make_it(self) -> Self.It }
+fn bad<T: IntoIter>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}
+`, ["E0207_LOCAL_VIEW_RETURN_ESCAPE"]);
 });
 
 
