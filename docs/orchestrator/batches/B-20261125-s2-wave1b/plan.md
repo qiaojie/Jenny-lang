@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
@@ -213,6 +213,12 @@
 - **做了什么**：上一轮退回的问题已经修好：同一个 impl 里把 `Holder.Item` 和 `str` 或 `Self.Item` 混着写，这种本来等价的写法不再被误报，程序也能正常运行。实施方把两种展开合成了一个入口，没有打补丁，我把这段逻辑撤掉之后对应的测试会变红，说明测试确实锁住了它。复核时还发现一个老问题：一个类型实现了两个都带 `Item` 的 trait，在 .jni 里写 `Holder.Item` 时，声明处不会报歧义，要到别的模块使用它时才报错。基线也是这样，不会放行错误的程序，已登记为 D266，留到后续单处理。本单放行。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m34s · 测试耗时 6m32s · Token 2.00M（in 22 / out 16.8k / think 3.7k / cache 1.94M） · $1.09 · 12 轮
 - **相关产出**：提交 `89f1f8e6` · [docs/tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md](../../../tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md) · [docs/tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs](../../../tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs) · [docs/handoff/T-20261125-d258-paired-assoc-binding.md](../../../handoff/T-20261125-d258-paired-assoc-binding.md)
+
+#### 步骤 9：合入前预演合并门禁（2026-11-25 23:50:02 +09:00）
+
+- **做了什么**：在 orch/T-20261125-d258-paired-assoc-binding 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m3s
+- **相关产出**：提交 `b65d9638`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -237,8 +243,8 @@
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h30m（Agent 1h6m + 测试 23m52s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261125-d258-paired-assoc-binding` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h40m（Agent 1h6m + 测试 33m55s）
 - **累计 Token 与费用**：agy 932.4k · claude 5.29M ($3.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
 - **需你留意的任务事项（共 9 项）**：
