@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-25
+> **最后更新：** 2026-11-25（Wave 1 首批完成，开 `B-20261125-s2-wave1b`）
 
 ---
 
@@ -18,14 +18,20 @@
 - [x] ~~`S2.3-1b` 放开品牌，实现 kill 点溯源与直接访问证明；退役 1a 的 `E0329` 失败关闭（[交接单](../handoff/T-20261123-s2-3-1b-arena-brand-rules.md)，批次第 3 单）。**2026-11-23 用户定暂停实施**：规则缺口 G1～G10 集中论证后再续跑（汇总报告在 1b 工作分支 `docs/orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_rule_gaps_report.md`；决策单 Q2 暂不拍板）~~ ✅ 2026-11-24 · 已终止（P-35 废除品牌），由新 1b、1d 取代
   - [x] [P-35 落地计划](./2026-11-24_p35_landing_plan.md) ✅ 2026-11-24 · 用户确认拆两单、终止旧 1b（已 `abort`，分支已删）、`D236` 提前
   - [x] 新 `S2.3-1b` 无品牌清理（[交接单](../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)） ✅ 2026-11-24 · `1d0d8506` · [返工复核报告](../tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md)（顺带 `D253`；新登既有缺陷 `D250`～`D252`）
-  - [ ] `S2.3-1d` `@safe` 直访门控与局部溯源（[交接单](../handoff/T-20261124-s2-3-1d-safe-direct-access.md)，批次第 6 单）
+  - [x] `S2.3-1d` `@safe` 直访门控与局部溯源（[交接单](../handoff/T-20261124-s2-3-1d-safe-direct-access.md)，批次第 6 单） ✅ 2026-11-25 · `5b5ad7b3` · [返工复核报告](../tests/2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md)（退役 `W0204`、`T13`，修复 `D246`）
   - [x] ~~集中论证 1b 品牌规则缺口 G1～G10~~ ✅ 2026-11-24 · 由 P-35 废除品牌一并消解
 - [x] ~~[P-34 带品牌参数的用户类型](../design/specs/proposal/arena_brand_parameterized_types_proposal.md)（`struct AstNode<'a>`，`G-34`）：~~独立评审~~（2026-11-23 不通过，2 Blocker / 5 Major / 9 Minor）→ 修订 `v2` → 定点复核 → 用户拍板~~ ✅ 2026-11-24 · 已撤回，由 P-35 Q1 取代
 - [x] [P-35 废除 Arena 品牌系统与 `@safe` 运行期校验直访](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（用户 2026-11-23 提出，`agy-design` 起草；拍板后取代 P-34 与 `S2.3-1c`，`S2.3-1b` 改为无品牌清理）：~~独立评审~~（2026-11-23 不通过，1 Blocker / 5 Major / 9 Minor；用户已给推翻理由并接受 MVP 下终止进程，见附录 A.4）→ ~~修订 `v2`~~（[交接单](../handoff/T-20261123-p35-v2-revision.md)，`agy-design` 在分支 `P35-v2` 完成）→ ~~定点复核~~（2026-11-24 不通过，附录 D：1 Blocker / 1 Major / 3 Minor，复核提交 `3b6192d3` 在 `P35-v2`；Q8 侧表方案前提有误）→ 修订 `v3`（2026-11-24 用户定 Q8 维持侧表、默认轨冲突返回 `ArenaError.Borrowed`，见附录 D.4、D.5；修订单 `T-20261124-p35-v3-revision` 在 `P35-v2` 分支，`agy-design` 完成）→ ~~定点复核~~（2026-11-24 `v3` 通过，附录 F；新增 Q14）→ 用户拍板 Q1～Q14 → 用户合入 `P35-v2` ✅ 2026-11-24 · 已拍板（Q1～Q14 全部按推荐，附录 B，`P35-v2` @ `99ce1c08`）；已合入 `develop`（`ef45cee5`）
 - [x] ~~`S2.3-1c` 落地 P-34（节点结构体的品牌形参）：交接单待 P-34 拍板后起草，排在 `S2.3-1b` 之后、`S2.3-2` 之前~~ ✅ 2026-11-24 · 取消（P-35 Q1）
 - [x] `D236` 健全性修复：临时值作实参、被调方经签名契约返回视图时来源丢失（[交接单](../handoff/T-20261123-d236-temp-arg-view-origin.md)，批次第 4 单；根因不同的路径另登记） ✅ 2026-11-24 · `bde07762` · 新登 `D247`～`D249`
-- [ ] `D247` + `D248` 健全性修复（[交接单](../handoff/T-20261125-d247-d248-trait-flow-origin.md)，批次第 7 单，依赖 1d；用户 2026-11-25 定插入）：trait 默认方法体经 `self` 写 `mut` 去向漏报 `E0203`；关联类型投影返回视图来源丢失（均为运行期 UAF）
-- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`）：交接单待起草，需结构设计卡（用户 2026-11-25 定暂缓起草）
+- [x] `D247` + `D248` 健全性修复（[交接单](../handoff/T-20261125-d247-d248-trait-flow-origin.md)，批次第 7 单，依赖 1d；用户 2026-11-25 定插入）：trait 默认方法体经 `self` 写 `mut` 去向漏报 `E0203`；关联类型投影返回视图来源丢失（均为运行期 UAF） ✅ 2026-11-25 · 本地 `develop` 快进到 `e433041b`（待推送）· [返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)（同修 `D257`；新登 `D254`～`D256`、`D258`）
+- [x] 批次 `B-20261122-s2-wave1` 全部 7 单完成 ✅ 2026-11-25
+- [ ] 推送本地 `develop`（含 `D247` + `D248` 与新批次派单），推送后跑 `node tools/orchestrator.ts status B-20261122-s2-wave1` 让编排器标 `MERGED` 并清理工作树
+- [ ] 新批次 [`B-20261125-s2-wave1b`](../orchestrator/batches/B-20261125-s2-wave1b/plan.md)（健全性清障，2026-11-25 用户定开）：用户确认 `plan.md` 附 1 的两项规范口径 → 推送 → `node tools/orchestrator.ts run B-20261125-s2-wave1b`
+  - [ ] 第 1 单 [`T-20261125-assoc-proj-category`](../handoff/T-20261125-assoc-proj-category.md)：`D256`（健全性 Major）+ `D255` + `D254`，抽象关联类型投影的类别与约束判定统一
+  - [ ] 第 2 单 [`T-20261125-d258-paired-assoc-binding`](../handoff/T-20261125-d258-paired-assoc-binding.md)：`D258`（类型健全 Major），配对蓝图关联类型绑定不一致报 `E0114`
+  - [ ] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③
+- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一单，交接单待起草，需结构设计卡
 - [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口（`E0321`～`E0329` 全转 `run`，`S2.3` 的 `gated` 跳过清零）：交接单待起草
 - [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对）
 - [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`、`D167`（及 `D147` `val` 解构），退役 `T12`
@@ -48,8 +54,7 @@
 - [ ] 构造头 / 字面量小单：`D123` / `D129`、`D126` ①、`D161` + `D162`
 - [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
 - [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
-- [ ] `D242`（健全性 Major）：结构模式类型头与被测类型不相容时不报错（`S2.3-1a` 验收发现并登记台账）
-- [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）；`D245` ②③（`@tls static` 误报、`shared(mutex)` 漏报 `E0704`，P-35 §7 B2～B4）
+- [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）（`D245` ②③ 已并入批次 `B-20261125-s2-wave1b` 第 3 单）
 - [ ] `D127` 剩余部分（`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>`、外层 `T?`）与 `D232`
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 
