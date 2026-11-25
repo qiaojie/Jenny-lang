@@ -19,7 +19,7 @@
 //   1 四大真值源零漂移（grammar/diag/attr/builtin-check；改动触及 tools/**/*.ts 时另跑 tools 类型检查）   2 三件套闭环（任务日志、交接单汇总、台账点名）
 //   3 工作区洁净与防越界（禁改文件、疑似密钥）            4 临时措施标记登记（须为 T 号且已登记在台账）
 //   5 提交标记格式（[<已登记 Agent>] 前缀与 Agent:、Task: 尾标）
-//   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 R15 台账状态列只追加
+//   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 台账状态列只追加（全部台账按编号跨文件核对，允许整行归档）
 //   8 patch_census 双目录实跑（第 1 个参数是当前树，第 2 个是基准树；与 impact_scan 相反）
 //
 // 开始前要求：已追踪文件无未提交改动（测的是提交态）；jenny.code-workspace、.orchestrator/ 的改动不计入。
@@ -484,6 +484,64 @@ export function checkLedgerAppendOnly(baseText: string, headText: string): strin
   return errs;
 }
 
+export interface LedgerSetCheck {
+  readonly errors: string[];
+  /** 整行移到另一份台账的条目（如已关闭条目归档到 compiler_archive.md） */
+  readonly moved: { id: string; from: string; to: string }[];
+  /** 基准里的既有条目数（全部台账合计） */
+  readonly rows: number;
+}
+
+/**
+ * 第 7 项核心（2026-11-26 台账拆分起）：把 docs/ledger/ 下全部模块台账当作一个集合核对。
+ * 基准里的每个条目，在 HEAD 里先找同一文件、再找其他台账文件；找到即要求状态列只追加。
+ * 因此“已关闭条目整行移到归档台账”放行，删除、改写、复制成多份都拦截。
+ * base / head：台账相对路径 → 全文（文件不存在就不放进去）。
+ */
+export function checkLedgerSetAppendOnly(base: ReadonlyMap<string, string>, head: ReadonlyMap<string, string>): LedgerSetCheck {
+  const headRows = new Map<string, { file: string; row: LedgerRow }[]>();
+  for (const [file, text] of head) {
+    for (const row of parseLedgerRows(text).values()) {
+      const list = headRows.get(row.id) ?? [];
+      list.push({ file, row });
+      headRows.set(row.id, list);
+    }
+  }
+  const baseFilesOf = new Map<string, string[]>();
+  const baseRows: { file: string; row: LedgerRow }[] = [];
+  for (const [file, text] of base) {
+    for (const row of parseLedgerRows(text).values()) {
+      baseRows.push({ file, row });
+      baseFilesOf.set(row.id, [...(baseFilesOf.get(row.id) ?? []), file]);
+    }
+  }
+  const errors: string[] = [];
+  const moved: { id: string; from: string; to: string }[] = [];
+  for (const { file, row: b } of baseRows) {
+    const hits = headRows.get(b.id) ?? [];
+    if (hits.length === 0) {
+      errors.push(`[${file}] ${b.id}：基准里有这一行，HEAD 里没有了（台账条目不删除；归档请把整行移到 docs/ledger/ 下的另一份台账）`);
+      continue;
+    }
+    if (hits.length > 1 && (baseFilesOf.get(b.id)?.length ?? 0) < hits.length) {
+      errors.push(`[${hits.map((h) => h.file).join("、")}] ${b.id}：同一编号出现在多份台账里（移动要整行剪切，不留原行）`);
+      continue;
+    }
+    const h = hits.find((x) => x.file === file) ?? hits[0]!;
+    if (h.file !== file) moved.push({ id: b.id, from: file, to: h.file });
+    const nb = normStatus(b.status);
+    const nh = normStatus(h.row.status);
+    if (!nh.startsWith(nb)) {
+      errors.push(
+        `[${h.file}] ${b.id}（台账第 ${h.row.line} 行）：状态列没有完整保留原文，只许在末尾追加\n` +
+          `      基准：${nb.slice(0, 160)}${nb.length > 160 ? "…" : ""}\n` +
+          `      HEAD：${nh.slice(0, 160)}${nh.length > 160 ? "…" : ""}`,
+      );
+    }
+  }
+  return { errors, moved, rows: baseRows.length };
+}
+
 // ---------------------------------------------------------------------------
 // 第 6、8 项用到的导出副本
 // ---------------------------------------------------------------------------
@@ -783,20 +841,29 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
       const touchedLedgers = files.filter(isLedgerFile);
       if (touchedLedgers.length === 0) { r.status = "skip"; r.lines.push("台账未改动"); }
       else {
-        let totalRows = 0;
-        for (const lf of touchedLedgers) {
-          const baseText = showAt(root, mb, lf);
-          const headText = showAt(root, "HEAD", lf) ?? "";
-          if (baseText === null) { r.lines.push(`${lf}：新增模块台账，基准里尚无既有行`); continue; }
-          const errs = checkLedgerAppendOnly(baseText, headText);
-          if (errs.length > 0) {
-            r.status = "fail";
-            r.lines.push(...errs.map((e) => `[${lf}] ${e}`));
-          } else {
-            totalRows += parseLedgerRows(baseText).size;
-          }
+        // 全部台账一起核对：条目可整行移到另一份台账（归档），但不许删、改写或复制成多份
+        const listAt = (rev: string): string[] => splitZ(git(root, ["ls-tree", "-r", "--name-only", "-z", rev, "--", LEDGER_DIR_REL]).out).filter(isLedgerFile);
+        const baseSet = new Map<string, string>();
+        const headSet = new Map<string, string>();
+        for (const lf of new Set([...listAt(mb), ...listAt("HEAD")])) {
+          const b = showAt(root, mb, lf);
+          const h = showAt(root, "HEAD", lf);
+          if (b !== null) baseSet.set(lf, b);
+          else r.lines.push(`${lf}：新增台账文件，基准里尚无既有行`);
+          if (h !== null) headSet.set(lf, h);
         }
-        if (r.status !== "fail" && totalRows > 0) r.lines.push(`共核对 ${touchedLedgers.length} 份台账（既有条目 ${totalRows} 条），状态列均为只追加`);
+        const res = checkLedgerSetAppendOnly(baseSet, headSet);
+        if (res.errors.length > 0) {
+          r.status = "fail";
+          r.lines.push(...res.errors);
+        } else {
+          if (res.moved.length > 0) {
+            const groups = new Map<string, string[]>();
+            for (const m of res.moved) groups.set(`${m.from} → ${m.to}`, [...(groups.get(`${m.from} → ${m.to}`) ?? []), m.id]);
+            for (const [k, ids] of groups) r.lines.push(`整行移到另一份台账 ${ids.length} 条（${k}）：${ids.slice(0, 8).join("、")}${ids.length > 8 ? " …" : ""}`);
+          }
+          if (res.rows > 0) r.lines.push(`共核对 ${baseSet.size} 份台账（既有条目 ${res.rows} 条，本次改动 ${touchedLedgers.length} 份），状态列均为只追加`);
+        }
       }
     }
 

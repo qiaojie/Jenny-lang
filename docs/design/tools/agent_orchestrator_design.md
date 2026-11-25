@@ -160,7 +160,7 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | 4 | **`TEMP(` 临时措施登记核对** | 扫描非 `.md` 新增行中的 `TEMP(...)`：必须是 `T<数字>` 且已在 `docs/ledger/*.md`「临时措施」表登记，**禁止挂 `D<数字>`**。 |
 | 5 | **提交标记格式校验** | 核查 `merge-base..HEAD` 非合并提交均带 `[<已登记 Agent>]` 前缀及一致的 `Agent:`、`Task: <TaskID>` 尾标（动态读自 `agent_collaboration.md` §1，拒绝已退役旧名；`human` 与 `Merge ` 跳过）。 |
 | 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供 `--predict` 时，自动读取任务日志中 ```` ```json impact-predict ```` 在导出副本上跑 `impact_scan.ts`；出现预测外变化时返回**特定退出码 `2`**（机械失败优先返回 `1`）。 |
-| 7 | **多模块台账状态列只追加** | 核查 `docs/ledger/*.md`（排除 `README.md`）既有条目未被删除且状态列完整保留基准原文为前缀。 |
+| 7 | **多模块台账状态列只追加** | 核查 `docs/ledger/*.md`（排除 `README.md`）既有条目未被删除且状态列完整保留基准原文为前缀。全部台账按编号当一个集合核对，条目整行移到另一份台账（归档）放行，一行留两份拦截（2026-11-26）。 |
 | 8 | **`patch_census` 双目录自动实跑** | 改动触及 `compiler/` 时，在导出副本上按正确参数序（当前树在前、基准树在后）调用 `docs/tests/patch_census.py`，校验 7 列合计行非全 0。 |
 
 末尾另附调用 `tickets.ts` 检查 `plan.md` 与权威来源一致性，偏差仅打印 `[WARN]`、不影响退出码。
@@ -503,6 +503,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-26 | 编译器台账拆分（`T-20261126-ledger-split`） | `claude-code` | `preflight` 第 7 项改为 `checkLedgerSetAppendOnly`：`docs/ledger/` 全部台账按编号当一个集合核对，条目整行移到另一份台账（归档）放行，删除、改写状态原文、一行留两份拦截；单文件版 `checkLedgerAppendOnly` 保留给 `syncBackAcceptance`。`compiler.md` 只留开放条目与在用临时措施，已关闭条目移到 `compiler_archive.md`。 |
 | 2026-11-25 | 流程摩擦优化 1～7（`T-20261125-orch-friction-fixes`） | `claude-code` | ① 主控 fuzz 改 `--show 3`，有健全性缺陷时 `extractFuzzDefects` 把缺陷行与最小化程序写进事实块（返工条目、熔断决策单直接可见）；② 事实块附 `regress --full` 分项（`parseRegressSuites`），验收线核对单项数字不必重跑；③ 第 0 步核对允许在 `/tmp` 自建临时探针抽样实测（导出副本仍只读）；第 0 步写卡须提交原型探针到 `docs/tests/<日期>_<任务>_step0/` 并写原型改动摘要；④ 设计卡必须有“## 待裁定项”，非空（或交接单要求开跑前确认而未记录）一律 `NEED_HUMAN` 汇总，缺该节按 `MINOR_FIX` 退回；⑤ 撤回变异临时副本须复制整个导出副本（含 `library/`）；⑥ 实施 SOP G2 写明“一个分支一个文件”；⑦ `patch_census.py` 的 R 列不再计“设计卡 R3”“P20-R1”这类带前缀引用，实施提示词要求引用设计卡条款写“设计卡 R3”。 |
 | 2026-11-25 | fuzz 种子按批次号段分配（`T-20261125-orch-seed-by-batch`） | `claude-code` | 起因：`B-20261125-s2-wave1b` 与 `B-20261125-s2-3-2-arena-jrt` 在不同机器并行，都从 `origin/develop` 的 `next_seed` 起分配，撞号 `20280023`/`20280024`，且同改 `docs/tests/fuzz_seeds.json` 致预演合并冲突。① `batchSeedRange(batch_id)`：FNV-1a 32 位哈希取段，起点 `1e8`、每段 1000 个、共 100 万段（< 2^31），段内单调、跳过已用、用尽抛错；② 分配登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，编排器不再改写全局 `docs/tests/fuzz_seeds.json`（保留为历史与手工分配登记表，仍参与去重）；③ 本机缓存 `fuzz_seeds_local.json` 记录 `batch_id` 继续防未合入重试撞号；④ 删除 `applyAllocationText`。 |
 | 2026-11-25 | 返工计数与验收线判定自动续返工（`T-20261125-orch-rework-policy`） | `claude-code` | ① 修返工计数：`applyDecision` 原按“历史里出现过 `ACCEPTING`”推进 `reworkCount`，返工轮内实施线上抛 `NEED_HUMAN` 拍板续跑会多记一轮（`T-20261125-s2-3-2a` 实际 1 轮记成 2 轮）；改为只认挂起时所处阶段（`BlockInfo.raisedIn`，旧缓存回推 `history`）；② 熔断文案：去掉“自动返工上限 1 轮 / 已自动返工 N 轮 / 按设计第 2 轮…”这类与实际计数和配置脱节的硬编码，改写“第 N 轮验收”“已返工 M 轮（基础自动额度、返工总上限）”和未自动续返工的具体原因；③ 新增 `defaults.max_rework_rounds`（默认 3）与回执 `rework_assessment`，超出基础额度后由验收线判定可否自动续返工（纯函数 `decideAutoRework`），健全性红线与同根因复发（铁律 5）仍熔断；④ 同步 `prompts.ts`、`acceptance_sop.md` §4 第 4 条。 |

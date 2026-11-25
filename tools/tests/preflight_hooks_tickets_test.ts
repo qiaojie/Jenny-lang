@@ -17,7 +17,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../preflight.ts";
+import { checkLedgerSetAppendOnly, git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../preflight.ts";
 
 // ---------------------------------------------------------------------------
 // 断言与进程小工具
@@ -165,6 +165,7 @@ function checkLine(out: string, n: number, status: string): boolean {
 // ---------------------------------------------------------------------------
 
 const LEDGER = "docs/ledger/compiler.md";
+const LEDGER_ARCHIVE = "docs/ledger/compiler_archive.md";
 
 /** 取表格行最后一个单元格的起止下标（最后一个未转义竖线之前的那段） */
 function lastCellSpan(line: string): [number, number] {
@@ -174,18 +175,29 @@ function lastCellSpan(line: string): [number, number] {
   return [i + 1, end];
 }
 
-function ledgerRow(id: string): { line: string; idx: number; lines: string[] } {
-  const lines = get(LEDGER).split("\n");
-  const idx = lines.findIndex((l) => l.startsWith(`| **${id}** |`));
-  if (idx < 0) throw new Error(`台账里没有 ${id}`);
-  return { line: lines[idx]!, idx, lines };
+/** 在编译器台账及其归档（2026-11-26 拆分后已关闭条目在归档里）中找条目行 */
+function ledgerRow(id: string): { line: string; idx: number; lines: string[]; file: string } {
+  for (const file of [LEDGER, LEDGER_ARCHIVE]) {
+    if (!existsSync(join(repo, file))) continue;
+    const lines = get(file).split("\n");
+    const idx = lines.findIndex((l) => l.startsWith(`| **${id}** |`));
+    if (idx >= 0) return { line: lines[idx]!, idx, lines, file };
+  }
+  throw new Error(`台账里没有 ${id}`);
 }
 
 function rewriteStatus(id: string, f: (status: string) => string): void {
-  const { line, idx, lines } = ledgerRow(id);
+  const { line, idx, lines, file } = ledgerRow(id);
   const [a, b] = lastCellSpan(line);
   lines[idx] = line.slice(0, a) + " " + f(line.slice(a, b).trim()) + " " + line.slice(b);
-  put(LEDGER, lines.join("\n"));
+  put(file, lines.join("\n"));
+}
+
+/** 编译器台账（现行）里最后一条 D 条目的编号：拆分前后都在 compiler.md 里 */
+function lastActiveRowId(): string {
+  const ids = [...get(LEDGER).matchAll(/^\| \*\*(D\d+)\*\* \|/gm)].map((m) => m[1]!);
+  if (ids.length === 0) throw new Error("compiler.md 里没有 D 条目");
+  return ids[ids.length - 1]!;
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +225,21 @@ function unitTests(): void {
   expect("parseTrailers：遇到非纯尾标段落即停，不把更前面的正文当尾标", bodyOnly["note"] === undefined && bodyOnly["co-authored-by"]?.length === 1, JSON.stringify(bodyOnly));
   const trailing = parseTrailers("[claude-code] s\n\nAgent: claude-code\nTask: T-20261121-x\n\n结尾正文，不是尾标\n");
   expect("parseTrailers：末段是正文时不向上吸收更早的尾标段", Object.keys(trailing).length === 0, JSON.stringify(trailing));
+
+  // 台账集合只追加（2026-11-26 台账拆分：条目可整行移到同目录另一份台账）
+  const A = "docs/ledger/a.md", AR = "docs/ledger/a_archive.md";
+  const two = "| **D1** | x \\| y | 开放 |\n| **D2** | y | 开放 |\n";
+  const base = new Map([[A, two], [AR, "# 归档\n"]]);
+  const mvOk = checkLedgerSetAppendOnly(base, new Map([[A, "| **D2** | y | 开放 |\n"], [AR, "# 归档\n| **D1** | x \\| y | 开放 → **已验收** |\n"]]));
+  expect("checkLedgerSetAppendOnly：整行移到另一份台账 + 状态列追加 → 无违规，记 1 条移动", mvOk.errors.length === 0 && mvOk.moved.length === 1 && mvOk.moved[0]!.id === "D1" && mvOk.moved[0]!.to === AR, JSON.stringify(mvOk));
+  const mvBad = checkLedgerSetAppendOnly(base, new Map([[A, "| **D2** | y | 开放 |\n"], [AR, "# 归档\n| **D1** | x | 已关闭 |\n"]]));
+  expect("checkLedgerSetAppendOnly：移动时改写状态 → 违规点名 D1 与所在文件", mvBad.errors.length === 1 && mvBad.errors[0]!.includes("D1") && mvBad.errors[0]!.includes(AR), JSON.stringify(mvBad));
+  const gone = checkLedgerSetAppendOnly(base, new Map([[A, "| **D2** | y | 开放 |\n"], [AR, "# 归档\n"]]));
+  expect("checkLedgerSetAppendOnly：整行删除 → 违规", gone.errors.length === 1 && gone.errors[0]!.includes("D1：基准里有这一行"), JSON.stringify(gone));
+  const dup = checkLedgerSetAppendOnly(base, new Map([[A, two], [AR, "# 归档\n| **D1** | x \\| y | 开放 |\n"]]));
+  expect("checkLedgerSetAppendOnly：复制成两份（原行未删）→ 违规", dup.errors.length === 1 && dup.errors[0]!.includes("多份台账"), JSON.stringify(dup));
+  const same = checkLedgerSetAppendOnly(base, new Map([[A, two + "| **D3** | z | 开放 |\n"], [AR, "# 归档\n"]]));
+  expect("checkLedgerSetAppendOnly：原地新增条目 → 无违规、无移动", same.errors.length === 0 && same.moved.length === 0 && same.rows === 2, JSON.stringify(same));
 }
 
 function case0(): void {
@@ -444,12 +471,31 @@ function case7(): void {
     attempt("原状态原样保留（含粗体）并在末尾追加", (s) => s + " → **已修，待独立验收**", 0);
   }
   const t = goodBranch();
-  const { lines, idx } = ledgerRow("D1");
+  const { lines, idx, file: d1File } = ledgerRow("D1");
   lines.splice(idx, 1);
-  put(LEDGER, lines.join("\n"));
+  put(d1File, lines.join("\n"));
   commitAll("[claude-code] test: 删除 D1 整行", "claude-code", t);
   const r = pf(t);
   expect("删除既有条目整行 → 1", r.code === 1 && r.out.includes("D1：基准里有这一行"), r.out);
+
+  // 跨文件移动（2026-11-26 台账拆分）：已关闭条目从 compiler.md 整行移到 compiler_archive.md，状态列只追加 → 放行；
+  // 移动时改写状态、复制成两份 → 拦截
+  const mv = lastActiveRowId();
+  const moveTo = (name: string, f: (s: string) => string, keepSource: boolean, want: number, mustSay: string): void => {
+    const tm = goodBranch();
+    const { line, idx: i, lines: ls } = ledgerRow(mv);
+    const [a, b] = lastCellSpan(line);
+    const moved = line.slice(0, a) + " " + f(line.slice(a, b).trim()) + " " + line.slice(b);
+    if (!keepSource) { ls.splice(i, 1); put(LEDGER, ls.join("\n")); }
+    const arch = existsSync(join(repo, LEDGER_ARCHIVE)) ? get(LEDGER_ARCHIVE) : "# 归档\n\n| 编号 | 现象 | 状态 |\n| :-- | :-- | :-- |\n";
+    put(LEDGER_ARCHIVE, arch.replace(/\n*$/, "\n") + moved + "\n");
+    commitAll(`[claude-code] test: ${mv} ${name}`, "claude-code", tm);
+    const rm = pf(tm);
+    expect(`跨文件移动 ${mv}：${name} → ${want}`, rm.code === want && checkLine(rm.out, 7, want === 0 ? "PASS" : "FAIL") && rm.out.includes(mustSay), rm.out);
+  };
+  moveTo("整行移到归档并在状态列末尾追加", (s) => s + " → **已验收（根本，报告 x）**", false, 0, "移到");
+  moveTo("移到归档时改写状态", () => "已关闭", false, 1, mv);
+  moveTo("复制到归档而不删原行", (s) => s, true, 1, "多份台账");
 
   // 多台账目录守卫：docs/ledger/ 下新建第二个模块台账（如 tools.md）同样受只追加守卫与 TEMP(Txx) 登记支持
   G(["checkout", "-q", "develop"]);

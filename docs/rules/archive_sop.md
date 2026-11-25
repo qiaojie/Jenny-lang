@@ -47,6 +47,7 @@
 | 内容 | 处理 |
 | :--- | :--- |
 | `docs/log/`、`docs/log/tasks/`、`docs/tests/` | 不归档，它们本身就是记录 |
+| `docs/ledger/` | 现行台账里已关闭的条目（状态列已追加“已验收”“已关闭”）、已退役的临时措施，整行剪切到同模块归档台账对应表的末尾（编译器：`compiler.md` → `compiler_archive.md`），状态列原样保留，在现行台账“变更记录”记一行；部分关闭、还有余项的条目留在现行。单独一个 `docs(archive)` 提交，`preflight` 第 7 项按编号跨文件核对 |
 | `docs/handoff/` | 阶段收尾时，把已闭环（有完成情况汇总，需要验收的还要有验收结论）的文档用 `docs_links.ts --move` 移到 `docs/handoff/archive/`（[`agent_collaboration.md`](./agent_collaboration.md) §4） |
 
 ## 5. 检查命令
