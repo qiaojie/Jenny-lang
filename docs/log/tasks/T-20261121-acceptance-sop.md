@@ -2,7 +2,7 @@
 
 - **Agent：** `agy-acceptance`
 - **日期：** 2026-11-21
-- **来源：** 用户直接安排（对应 [编排系统设计 v2](../../plan/agent_orchestrator_design.md) §7 任务 `1b` 与附录 A.3 第 2 条）
+- **来源：** 用户直接安排（对应 [编排系统设计 v2](../../design/tools/agent_orchestrator_design.md) §7 任务 `1b` 与附录 A.3 第 2 条）
 - **分支：** `develop`（起点 `1510d8c7`）
 - **性质：** 工程规范与测试真值源建档（纯文档/JSON，无需更新 R15 台账，无修复补丁）
 

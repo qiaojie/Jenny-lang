@@ -24,7 +24,7 @@
 
 ## 1. 提交前与验收前查漏：`preflight.ts`
 
-统一执行提交态门禁检查（设计见 [`docs/plan/agent_orchestrator_design.md`](../docs/plan/agent_orchestrator_design.md) §3.1、§3.2、§6.2），在仓库根目录或 `compiler/` 目录下均可执行。
+统一执行提交态门禁检查（设计见 [`docs/design/tools/agent_orchestrator_design.md`](../docs/design/tools/agent_orchestrator_design.md) §3.1、§3.2、§6.2），在仓库根目录或 `compiler/` 目录下均可执行。
 
 ### 基本用法
 
@@ -124,7 +124,7 @@ node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
 
 ## 4. 半自动化异构 Agent 编排器：`orchestrator.ts` 与 `orchestrator/`
 
-驱动多任务串行批次（实施线 `agy` + 独立验收线 `claude`），自动维护独立 worktree、主控实测门禁、`plan.md` 两段式同步与飞书通知（详细设计见 [`docs/plan/agent_orchestrator_design.md`](../docs/plan/agent_orchestrator_design.md) §4～§6 及附录 C）。
+驱动多任务串行批次（实施线 `agy` + 独立验收线 `claude`），自动维护独立 worktree、主控实测门禁、`plan.md` 两段式同步与飞书通知（详细设计见 [`docs/design/tools/agent_orchestrator_design.md`](../docs/design/tools/agent_orchestrator_design.md) §4～§6 及附录 C）。
 
 ### CLI 子命令
 

@@ -1,0 +1,520 @@
+# Jenny 半自动化异构 Agent 编排系统设计
+
+> **状态**：✅ **现行（已投产，持续演进）**——已与现行实现对齐至 `7be57727`（2026-11-25，V1 → V1.1 → V1.1.1 及多轮稳定性/SOP 对齐优化）。
+> **维护纪律（用户 2026-11-25 定）**：本文是 `tools/orchestrator`、`tools/preflight.ts`、`tools/tickets.ts` 与 `tools/githooks/` 的**单一现行设计文档**。后续任何对编排器或流程工具的功能调整、权限边界改动、门禁/通知/状态机变更，**必须同步更新本文对应正文，并在文末[修改日志](#修改日志)登记日期、提交号与变更要点**，杜绝实现与设计再次漂移。
+> **文档迁移（2026-11-25）**：由 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；附录 A（2026-11-20 独立评审）与附录 B（v2 修订对账）作为历史记录保留原文不改。
+> **目录迁移历史（2026-11-22，单 2b `T-20261122-workflow-tools-relocate`）**：`preflight.ts`、`tickets.ts`、`orchestrator.ts`、`orchestrator/` 与两套单测均位于顶层 `tools/`、`tools/tests/`（类型检查用 `tools/tsconfig.json`，复用 `compiler/node_modules`）。
+> **前置背景**：[`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](../../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 坑 6 与 §7
+> **遵循的现行规则**：[`AGENTS.md`](../../../AGENTS.md)（铁律 10 编排模式推送例外）、[`agent_collaboration.md`](../../rules/agent_collaboration.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)、[`git_commit.md`](../../rules/git_commit.md)
+
+---
+
+## 1. 设计目标、不可突破红线与演进路线
+
+### 1.1 要解决的核心问题
+
+面向多 Agent 研发流水线，解决 5 类核心痛点：
+1. **人工调度摩擦高**：写交接单 → 通知实施方 → 核对第 0 步 → 通知编码 → 通知验收 → 转达返工 → 复核 → 合入，每张单手动中转 5～8 次；
+2. **机械收尾易漏**：漏跑 `*-sync`、漏更新任务日志/交接汇总/台账/提案状态、误触 `jenny.code-workspace` 或只读归档目录；
+3. **重复开工与分支冲突**：同一单在两条分支被重复执行、批前立项提交被误判为已合入、并行分支在台账和 `MEMORY.md` 上冲突；
+4. **预测外变化未及时停下**：`impact_scan` 出现第 0 步预测之外的变化时，靠文字约定难以硬拦截；
+5. **长跑可观测性与算力瓶颈**：开发机 2 核串行调度下，需要脱离终端后台运行、心跳看门狗、软超时宽限、精确耗时与 Token/费用账单。
+
+### 1.2 核心设计原则（不可突破的红线）
+
+1. **异构双线严格独立**：实施线（`agy -p`，默认 `agy-code`）与独立验收线（`claude -p`，默认 `claude-acceptance`）使用不同厂商模型与不同工作副本，**绝不允许实施方自验**（`AGENTS.md` 铁律 6）。
+2. **确定性主控 + 受控 LLM 执行**：状态机、分支锁、worktree 管理、回归门禁、2 轮返工熔断以及事实类指标（`patch_census`、`impact_scan` 预测对比、fuzz 种子分配与运行、`probes_script`）均由确定性 TypeScript 脚本计算并注入验收线，验收线专注语义判断与对抗探针。
+3. **不改现行门禁分档**：遵守回归分档——实施 `PREFLIGHT` 跑全量 `regress` + `--catalog`；独立验收 `ACCEPTING` 跑 `regress --full` + `--catalog`；合入 `develop` 前在预演合并副本上唯一一次跑 `regress --full --with-cli`（`MERGE_GATE`）。
+4. **人类决策权与 `develop` 主干权不可越界**：凡涉及语言规范裁定、范围变更、预测外影响、连续 2 轮验收失败或复核轮仍存本单健全性缺陷，**强制暂停并通知用户**；编排器仅允许按 `AGENTS.md` 铁律 10 例外自动推送本单 `orch/<TaskID>` 工作分支到 `origin`，**`develop` / `master` 的合并与推送永远由用户执行**（`auto_merge_develop` / `auto_push_develop` 在类型层与运行时双重锁死为 `false`）。
+5. **协作规范优先、架构隔离为主**：主工作区 `/home/ubuntu/workspace/jenny` 及其未提交文件（如 `jenny.code-workspace`）绝不触碰；验收线运行在无 `.git` 的临时导出副本，出口由 `syncBackAcceptance()` 严格白名单回写把关。
+
+### 1.3 三期演进路线
+
+| 阶段 | 状态 | 范围与核心交付 |
+| :---: | :---: | :--- |
+| **V1（地基 + 单机串行）** | ✅ 已投产 | ① 地基：`preflight.ts`（8 项门禁）+ `tools/githooks/` + `tickets.ts`；<br>② 编排器：`orchestrator.ts`（`LocalRunner` 独立 worktree 串行调度 `agy -p` / `claude -p` → 自动推送 `orch/<TaskID>` → 飞书单向通知 → 用户合入或终端 `decide` 续跑）。 |
+| **V1.1 / V1.1.1+（工程成熟化）** | ✅ 已投产 | 默认脱离终端后台运行 + `watch` 外部看门狗、软超时预警宽限（`timeout --kill / --extend`）、两级开工预检（脚本 + 只读智能体检）、无参全局 `status`（逐步骤进度 + 缺失缓存跨机重建 + 自动收口已合入任务）、合写模型/推理强度、Native Token/费用去重遥测、两段式人话 `plan.md`、验收台账/提案状态收尾与流程摩擦必报、红线分层放权自主返工、选项级路由 `next_stage`、复核轮事实复用与只读 `merge-base` 基线副本透传。 |
+| **V2（交互升级）** | 规划中 | 新增 `LarkWsAdapter`（`im.message.receive_v1` + `open_id` 白名单，无需公网 IP），在飞书直接回复选项调用同一 `applyDecision()` 自动续跑，编排核心零改动。 |
+| **V3（多机扩展）** | 规划中 | 新增 `SshRunner` 实现同一 `WorkerRunner` 接口，经 SSH 调度远端主机，直接通过 `origin` 上的 `orch/<TaskID>` 分支同步代码；`develop` 合并与推送仍由用户执行。 |
+
+---
+
+## 2. 系统总体架构与目录结构
+
+### 2.1 总体架构图
+
+```mermaid
+flowchart TB
+    User["👤 用户<br/>1) 批前审阅 plan.md 附 1 与 batch.json<br/>2) 收飞书卡片 + GitHub 看 diff<br/>3) 终端 decide / timeout / 人工合并推送 develop"]
+
+    subgraph Control["主控进程：tools/orchestrator.ts + tools/orchestrator/（确定性 TS 状态机，零 LLM Token）"]
+        CLI["orchestrator.ts<br/>validate / run / status / decide / retry / abort / timeout / watch"]
+        DAEMON["daemon.ts<br/>默认 detached 后台 + 60s 心跳 + 崩溃兜底 + watch 看门狗"]
+        SM["state_machine.ts<br/>9 流转态 + 3 挂起/终态 + 两级开工预检 + 选项级路由 + 白名单回写"]
+        STORE["store.ts<br/>.orchestrator/state/&lt;batch&gt;.json（可重建缓存）+ 锁 + fuzz 种子分配"]
+        GATE["gates.ts<br/>preflight + regress(--full/--with-cli) + patch_census + impact_scan + fuzz + 合并预演"]
+        SYNC["plan_sync.ts<br/>两段式 plan.md（锚点整行重写）+ runs / issues / decisions"]
+        NOTIF["notifier_lark.ts + redact.ts<br/>7 类飞书卡片 + 泛型尖括号保护 + 去源码/diff + 脱敏"]
+        RUNNER["runner_local.ts（WorkerRunner 接口）<br/>LocalRunner（V1/V1.1） / SshRunner（V3 预留）"]
+    end
+
+    subgraph Agents["异构子 Agent（受控非交互 CLI）"]
+        AGY["agy -p（agy-code）<br/>独立 worktree：第 0 步 / 编码 / 返工"]
+        CLAUDE["claude -p（claude-acceptance）<br/>导出副本 + 只读基线副本：开工智能体检 / 第 0 步核对 / 独立验收"]
+    end
+
+    LARK["📨 Lark 群机器人<br/>🔵开工 / 交接 / 🟠超时预警 / 🟠决策 / 🔴熔断与看门狗 / 🟢精简完成"]
+
+    User <--> CLI
+    CLI --> DAEMON
+    CLI --> SM
+    SM <--> STORE
+    SM --> GATE
+    SM --> SYNC
+    SM --> NOTIF --> LARK --> User
+    SM --> RUNNER
+    RUNNER --> AGY
+    RUNNER --> CLAUDE
+```
+
+### 2.2 仓库文件与运行态目录
+
+**入库文件（Git 追踪，零新增第三方 npm 依赖，Node v24+ 原生运行，类型检查用 `tools/tsconfig.json`）**：
+
+| 路径 | 职责 |
+| :--- | :--- |
+| `tools/preflight.ts` | 第一层地基：提交前与验收前 8 项确定性门禁脚本，同时提供 Git 钩子规则实现 |
+| `tools/tickets.ts` | 只读任务总览、`isImplCommit` / `isImplFile` 实施提交正向判定与 `plan.md` 一致性提示 |
+| `tools/githooks/pre-commit`、`commit-msg` | 仓库内 git 钩子（`git config core.hooksPath tools/githooks` 启用），直接委托 `preflight.ts` |
+| `tools/orchestrator.ts` | 编排器 CLI 薄入口（8 个子命令，默认后台拉起与前台分发） |
+| `tools/orchestrator/types.ts` | `BatchSpec`、`TaskSpec`、`TaskRunState`、`AgentReceipt`、`WorkerRunner` 契约、`batch.json` 校验与模型/推理强度合写解析 |
+| `tools/orchestrator/state_machine.ts` | 状态机流转、两级开工预检、重试/熔断、选项级路由、验收 4 类白名单回写、复核事实复用、全局/单批 `status`（含无缓存只读重建与已合入自动收口） |
+| `tools/orchestrator/gates.ts` | `PREFLIGHT`、`ACCEPTING` 确定性实测事实采集（含 `merge-base` 基线副本导出）与 `MERGE_GATE` 预演合并门禁 |
+| `tools/orchestrator/runner_local.ts` | 本机执行器：独立 worktree 准备（`--no-track` 防误推）、`agy`/`claude` 调用、软超时宽限期控制、Native Token/费用遥测提取、`orch/*` 安全推送 |
+| `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、`fuzz_seeds.json` 与本机防撞号种子单调分配 |
+| `tools/orchestrator/daemon.ts` | 脱离终端后台运行（`detached: true` + `--fg`）、60 秒心跳、崩溃信号兜底告警与外部看门狗 `watch` |
+| `tools/orchestrator/plan_sync.ts` | 两段式 `plan.md` 同步器（锚点整行定位 + 锚点中和）、本地带时区时间格式化、外挂 `runs/`、`issues/`、`decisions/` 维护 |
+| `tools/orchestrator/prompts.ts` | 开工只读体检、第 0 步写/核对、编码/返工、独立验收各阶段提示词与结构化 JSON 回执契约注入 |
+| `tools/orchestrator/notifier_lark.ts` | 7 类飞书卡片渲染与发送、`sanitizeLarkMd` 深度嵌套泛型保护、`stripCodeAndDiff` 隐私防线、2500 字截断与可选 HMAC-SHA256 签名 |
+| `tools/orchestrator/redact.ts` | 日志、终端输出与外发载荷的 Lark Webhook Token 及 `JENNY_LARK_SECRET` 脱敏 |
+| `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts` |
+| `docs/orchestrator/batches/<batch-id>/` | 批次目录（随 Git 追踪）：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/` |
+
+**本地底层运行态（已加入 `.gitignore`，受 `preflight` 严禁入库）**：
+
+```text
+.orchestrator/
+  state/<batch-id>.json              # 实时状态机缓存（含 sessionId、遥测快照、stepLogs、lastAcceptedTip）
+  state/fuzz_seeds_local.json        # 本机已分配 fuzz 种子（防未合入重试撞号）
+  locks/<task-id>.lock               # 任务排他锁（PID、时间、批次、分支）
+  runtime/<batch-id>.json            # 后台进程心跳与崩溃告警去重记录（供 watch 巡检）
+  runtime/timeout_<task-id>.json     # 软超时宽限期用户指令 IPC（kill / extend）
+  schemas/agent_receipt.schema.json  # 运行期落盘的回执 JSON Schema 备查
+  logs/<batch-id>/daemon.log         # 后台模式主控日志
+  logs/<batch-id>/<task-id>/         # 每次 Agent 调用的脱敏 stdout / stderr / receipt.json
+```
+
+### 2.3 两段式批次主视图 `plan.md` 与权威来源规则
+
+每个批次目录 `docs/orchestrator/batches/B-<YYYYMMDD>-<短名>/` 包含 `plan.md`、`batch.json` 及三类外挂详情目录（`issues/`、`decisions/`、`runs/`）。
+
+`plan.md` 采用**两段式结构**（前半面向 Agent/工具、后半面向项目负责人）：
+- **第一部分（给 Agent 与工具用）**：
+  1. **任务总表**（`<!-- ORCH:BEGIN:tasks -->`）：含任务 ID、依赖、执行/验收角色、**显式三态执行状态（`待开工 / 实施中 / 已完成`）**、与 `tickets.ts` 同口径的权威状态、细分阶段、分支与链接；
+  2. **问题与待办索引**（`<!-- ORCH:BEGIN:issues -->`）：索引预检失败、验收返工、流程摩擦、健全性红线等，链接到 `issues/<TaskID>.md`；
+  3. **人工决策记录**（`<!-- ORCH:BEGIN:decisions -->`）：索引全部 `Q1..Qk` 决策单，链接到 `decisions/<TaskID>_Q<k>.md`。
+- **附录（给人看的说明与实施纪实）**：
+  - **附 1. 任务目标、背景与实施方案**：锚点外静态区，批前用人话写清目标、方案与排除范围并交用户审阅后开工，编排器永不覆盖；
+  - **附 2. 实施与验收过程**（`<!-- ORCH:BEGIN:human_log -->`）：按时间顺序列出每一步（含 `DECIDE`、`RETRY`、智能体检、超时或无新提交记录）的 `human_note`、执行信息（Agent、模型与推理强度合写、Agent 耗时、测试耗时、单步增量 Token/费用）与产出链接（探针子目录超 3 个文件自动折叠为目录链接 + 文件总数）；
+  - **附 3. 最终结果与需你留意的事**（`<!-- ORCH:BEGIN:human_summary -->`）：每张单的一句话结果、总耗时与总消耗账单、去噪后的预期外事项与流程摩擦摘要。
+
+**允许冗余 + 唯一权威来源规则**（副本由 `plan_sync.ts` 经整行锚点定位 + 锚点中和重写，且在工作树内实时同步）：
+
+| 事实 | 权威来源 | 出现副本的地方 |
+| :--- | :--- | :--- |
+| 缺陷与临时措施状态 | 模块台账（`docs/ledger/*.md`） | `plan.md` 问题索引、`issues/` |
+| 用户裁定、任务范围 | 交接单 / 提案附录 | `plan.md` 决策记录、`decisions/` |
+| 实施过程与实测数字 | 任务日志（`docs/log/tasks/`）、验收报告（`docs/tests/`） | `plan.md` 附 2 / 附 3、`runs/` |
+| 提交、分支、是否已合入 | git | `plan.md` 任务总表、`.orchestrator/state/*.json` |
+
+---
+
+## 3. 第一层地基设计（`preflight.ts` + Git 钩子 + `tickets.ts`）
+
+第一层既服务于人工派单，也是编排器 `PREFLIGHT` 与状态推导的底层引擎。
+
+### 3.1 `tools/preflight.ts`（8 项确定性门禁）
+
+```bash
+node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
+  [--skip-impact] [--skip-census] [--impact-filter <子串>]... [--json <out>]
+```
+
+前置条件：工作树为干净的**提交态**（`jenny.code-workspace` 与 `.orchestrator/` 除外）。8 项检查如下：
+
+| # | 检查项 | 现行实现逻辑 |
+| :-: | :--- | :--- |
+| 1 | **四大真值源零漂移 + `tools/` 类型检查** | 并发跑 `grammar-check`、`diag-check`、`attr-check`、`builtin-check`；改动触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时额外执行 `tools` 的 `tsc --noEmit`。 |
+| 2 | **三件套闭环核对** | 核查 `docs/log/tasks/<TaskID>.md` 与 `docs/handoff/<TaskID>.md` 存在且随改动提交、交接单末尾有非空 `## 完成情况汇总`（返工轮须有新一轮汇总）；交接单点名 `D<数字>` 时核查 `docs/ledger/*.md` 已更新（或日志声明“无需更新台账”）。 |
+| 3 | **工作区洁净、防越界与历史密钥扫描** | 拦截 `jenny.code-workspace`、`.orchestrator/`、`docs/design/archive/`、`library/archive/`，扫描私钥与疑似密钥（Lark Webhook 地址受 IP 白名单保护不拦）；**逐笔扫描中间提交**防止历史泄漏。 |
+| 4 | **`TEMP(` 临时措施登记核对** | 扫描非 `.md` 新增行中的 `TEMP(...)`：必须是 `T<数字>` 且已在 `docs/ledger/*.md`「临时措施」表登记，**禁止挂 `D<数字>`**。 |
+| 5 | **提交标记格式校验** | 核查 `merge-base..HEAD` 非合并提交均带 `[<已登记 Agent>]` 前缀及一致的 `Agent:`、`Task: <TaskID>` 尾标（动态读自 `agent_collaboration.md` §1，拒绝已退役旧名；`human` 与 `Merge ` 跳过）。 |
+| 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供 `--predict` 时，自动读取任务日志中 ```` ```json impact-predict ```` 在导出副本上跑 `impact_scan.ts`；出现预测外变化时返回**特定退出码 `2`**（机械失败优先返回 `1`）。 |
+| 7 | **多模块台账状态列只追加** | 核查 `docs/ledger/*.md`（排除 `README.md`）既有条目未被删除且状态列完整保留基准原文为前缀。 |
+| 8 | **`patch_census` 双目录自动实跑** | 改动触及 `compiler/` 时，在导出副本上按正确参数序（当前树在前、基准树在后）调用 `docs/tests/patch_census.py`，校验 7 列合计行非全 0。 |
+
+末尾另附调用 `tickets.ts` 检查 `plan.md` 与权威来源一致性，偏差仅打印 `[WARN]`、不影响退出码。
+
+### 3.2 仓库内 Git 钩子（`tools/githooks/`）
+
+通过 `git config core.hooksPath tools/githooks` 启用，规则完全复用 `tools/preflight.ts`：
+- **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查。
+- **`commit-msg`**：校验主题前缀与 `Agent:` / `Task:` 尾标；支持 `JENNY_HUMAN_COMMIT=1` 放行用户提交、`Merge ` 自动放行、`JENNY_SKIP_HOOKS=1` 应急跳过。
+
+### 3.3 `tools/tickets.ts`
+
+```bash
+node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
+```
+
+- 扫描 `docs/handoff/T-*.md`、git 分支/提交与 `.orchestrator/locks/`，推导 7 类权威状态（`实施中`、`待验收`、`已验收待合入`、`退回返工`、`暂停`、`待指派`、`已验收/已关闭`），并核对 `plan.md` 一致性（只警告不拦截）。
+- **实施提交正向判定（`isImplCommit` / `isImplFile`）**：导出供 `orchestrator/store.ts` 共用，显式区分真实实施产出提交与批前规划/立项提交（仅改交接单、`batch.json`、`plan.md` 或规划文档），防止批前准备提交被误判为任务已合入。
+
+---
+
+## 4. 核心编排器设计（`tools/orchestrator/`）
+
+### 4.1 批次清单 Schema（`batch.json`）
+
+```ts
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface BatchDefaults {
+  impl_cli: "agy";
+  impl_agent_id: string;           // 默认 "agy-code"
+  impl_model?: string;             // 支持合写（如 "gemini-4-neon-high"）或与 effort 分写
+  impl_effort?: EffortLevel;
+  accept_cli: "claude";
+  accept_agent_id: "claude-acceptance";
+  accept_model?: string;           // 支持合写（如 "opus-high" / "opus-5.5-high"）自动拆参
+  accept_effort?: EffortLevel;
+  max_preflight_retries: number;   // 默认 2
+  max_auto_rework: number;         // 默认 1
+  impl_timeout_sec: number;        // 默认 1800（30 分钟）
+  accept_timeout_sec: number;      // 默认 1500（25 分钟）
+  timeout_grace_sec?: number;      // 软超时宽限期，默认 1800（30 分钟；0 = 立即硬超时）
+}
+
+export interface TaskSpec {
+  id: string;                      // T-YYYYMMDD-短名
+  title: string;
+  handoff_path: string;            // 必填：须先起草交接单并进入基准分支
+  step0_required: boolean;
+  depends_on: string[];            // 须引用批内前置任务且无环、按序排列
+  probes_script?: string;          // 可选：主控在导出副本上运行
+  worker?: string;                 // V1 省略（"local"）；V3 填远端主机名
+  override?: Partial<BatchDefaults>;
+}
+
+export interface BatchSpec {
+  batch_id: string;                // B-YYYYMMDD-短名
+  base_branch: string;             // 默认 "origin/develop"
+  mode: "serial";
+  auto_push_work_branch: true;
+  auto_merge_develop: false;       // 类型层 + 运行时校验双重锁死 false
+  auto_push_develop: false;        // 类型层 + 运行时校验双重锁死 false
+  defaults: BatchDefaults;
+  tasks: TaskSpec[];
+}
+```
+
+**模型与推理强度合写解析（`resolveModelEffort` / `formatModelSpec`）**：
+- `agy`：原生模型名自带档位后缀（如 `gemini-4-neon-high`），`model` 原样透传，显式配置 `effort` 时另附 `--effort`。
+- `claude`：原生 CLI 将 `--model` 与 `--effort` 拆开；若 `model` 末尾带 `-(low|medium|high|xhigh|max)`，自动拆成 `base` + `effort`，并将简写 `opus-5.5` / `sonnet-5.5` 规范为 `claude-opus-5-5` / `claude-sonnet-5-5`。报告与飞书卡片统一展示为合写格式。
+
+### 4.2 状态机与流转规则
+
+共 **9 个流转态**（`PENDING` → `PREPARE` → `[STEP0_IMPL → STEP0_REVIEW]` → `IMPLEMENTING` → `PREFLIGHT` → `ACCEPTING` → `MERGE_GATE` → `READY_TO_MERGE`）与 **3 个挂起/终态**（`MERGED`、`BLOCKED_HUMAN`、`ABORTED`）。
+
+| 状态 | 执行者 | 正常出口 | 异常 / 卡点出口 |
+| :--- | :--- | :--- | :--- |
+| `PENDING` | 主控（+ 可选只读体检） | ① `git fetch` 确认全部 `depends_on` 已进入基准、交接单在基准分支存在；<br>② **一级预检**：若 `plan.md` 执行状态为 `已完成`，直接转 `MERGED`；<br>③ **二级预检**：脚本快速查分支/提交异常（0 Token），无异常直接进 `PREPARE`；有疑点且未人工放行时，交给只读 `claude` 智能体检，放行后置 `prestartApproved = true` 进 `PREPARE`。 | 交接单缺失、或智能体检返回 `NEED_HUMAN` → `BLOCKED_HUMAN`。 |
+| `PREPARE` | 主控 | 校验排他锁与同任务分支冲突 → `git worktree add --no-track -b orch/<TaskID>`（并防御性解绑误追踪上游）→ 软链 `compiler/node_modules`（登记 `.git/info/exclude`）→ 写排他锁、发 🔵 开工卡 → 按 `step0_required` 进 `STEP0_IMPL` 或 `IMPLEMENTING`。 | 同任务已有其他分支或活跃锁 → `BLOCKED_HUMAN`（`WorkspaceConflict`）。 |
+| `STEP0_IMPL` | `agy -p` | 扫描触点、写设计卡与 `impact-predict`、提交并推送 `orch/<TaskID>` → `STEP0_REVIEW`。记录 `stageStartHead` 供超时续跑防误判。 | 超时 / 回执非法 / 主动 `NEED_HUMAN` → `BLOCKED_HUMAN`（保留现场、会话与 `stepLogs`）。 |
+| `STEP0_REVIEW` | `claude -p`（只读导出副本） | `PASS` → `IMPLEMENTING`；`PASS_WITH_NOTES` → 主控把 `step0_notes` 追加进交接单并提交后直进 `IMPLEMENTING`。 | `MINOR_FIX`（≤1 次）→ 合并 `rework_items` 与 `step0_notes` 回 `STEP0_IMPL`；`NEED_HUMAN` 或第 2 次未过 → `BLOCKED_HUMAN`（**`blockFromReceipt` 同时保留 `NEED_HUMAN` 随附的 `rework_items` / `step0_notes` 进 `pendingNotes`**）。 |
+| `IMPLEMENTING` | `agy -p` | 按交接单或返工清单实现、更新任务日志/交接汇总/台账/落地提案状态并提交 → `PREFLIGHT`。 | 主动 `NEED_HUMAN` / 超时 / 无新提交（对照 `stageStartHead`）→ `BLOCKED_HUMAN`。 |
+| `PREFLIGHT` | 主控脚本 | `preflight.ts` + 全量 `regress` + `--catalog` 全绿 → 自动推送 `orch/<TaskID>` → `ACCEPTING`。 | 退出码 `2`（`impact_scan` 预测外变化）→ 推送分支并进 `BLOCKED_HUMAN`；其他机械失败且重试 `< max_preflight_retries` → 回 `IMPLEMENTING`，否则 `BLOCKED_HUMAN`。 |
+| `ACCEPTING` | 主控 + `claude -p` | ① **主控先算事实**：导出待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮附带相对 `lastAcceptedTip` 的增量文件摘要，若未触及 `compiler/`、`library/`、`docs/design/specs/`、`tools/` 则直接复用上轮全绿事实；否则重跑 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；<br>② **验收线专注判断**：五维留出探针、撤回变异、修法性质审阅、写验收报告/交接结论与台账/提案状态收尾；<br>③ **出口白名单回写**（`syncBackAcceptance`）并提交；`PASS` / `PASS_WITH_NOTES` → `MERGE_GATE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 第 2 轮仍未清零、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。 |
+| `MERGE_GATE` | 主控脚本 | 在 `orch/<TaskID>` 与最新 `origin/develop` `--no-ff` 预演合并的临时 worktree 上跑唯一一次 `regress --full --with-cli` 全绿 → 推送终态 `orch/<TaskID>` → `READY_TO_MERGE`（发 🟢 完成卡）。 | 合并冲突或门禁失败 → 🔴 熔断 `BLOCKED_HUMAN`。 |
+| `READY_TO_MERGE` | 等待用户 | 用户合入并推送 `develop` 后，下次 `run` 或 **`status`** 经 git 核对发现已合入基准 → 清理本地 worktree、分支与锁 → `MERGED`，并推进下一单。 | 用户可执行 `decide` / `abort`。 |
+
+**关键状态机保障**：
+- **选项级路由（`HumanGate.options[].next_stage`）**：支持 `STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT`，允许同一决策单的不同选项路由到不同阶段（例如验收挂起后“确认放行”直达 `ACCEPTING` 复用全绿事实收尾，而非误打回 `IMPLEMENTING`）。
+- **`plan.md` 同步提交归属**：状态迁移时自动生成的 `docs(orchestrator): 同步 plan.md` 提交，归属迁出态 `from` 的执行方，保证提交历史角色准确。
+- **验收产出白名单回写（`syncBackAcceptance`）**：
+  1. `docs/tests/**`（报告与留出探针）；
+  2. 本单交接单 `handoffRel`；
+  3. `docs/ledger/*.md`（排除 `README.md`，必须通过 `checkLedgerAppendOnly`，改写既有内容整份不回写并报越界）；
+  4. `docs/design/specs/proposal/*.md`（必须通过 `proposalStatusOnlyViolation`：提案正文仅允许增删改 `> **状态` 行，总表 `README.md` 仅允许改 `| **P-数字** |` 行；改到正文整份不回写）。
+  - 自动忽略运行期缓存（`.git`、`.jenny-cache`、`node_modules`、`__pycache__`、`.DS_Store`）及导出后由主控自己改过的文件（如 `fuzz_seeds.json`）。
+
+### 4.3 异构 CLI 适配、权限配置与结构化回执契约
+
+**CLI 调用参数（`tools/orchestrator/runner_local.ts`）**：
+- **实施线（`agy`）**：`agy -p <prompt> --mode auto --output-format json --json-schema <inline_json> [--model …] [--effort …] [--conversation <implSessionId>]`，工作目录为独立 worktree。
+- **验收线（`claude`）**：`claude -p <prompt> --output-format json --json-schema <inline_json> --allowedTools <tools> --permission-mode dontAsk [--add-dir <baseDir>] [--model …] [--effort …] [--resume <sessionId>]`。现行三档工具白名单：
+  - `CLAUDE_ALLOWED_TOOLS`（正式验收，导出副本）：`Read,Glob,Grep,Bash(node *),Bash(git *),Edit(/docs/tests/**),Edit(/docs/handoff/**),Edit(/docs/ledger/**),Edit(/docs/design/specs/proposal/**)`（Claude Code 写规则须用单前导 `/` 锚定 `cwd`）；
+  - `CLAUDE_STEP0_REVIEW_TOOLS`（第 0 步核对，只读导出副本）：`Read,Glob,Grep,Bash(node *),Bash(git *)`；
+  - `CLAUDE_READONLY_TOOLS`（开工智能体检，主工作区只读）：`Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)`。
+  > 说明：`--allowedTools` 仅作工具层防误操作，**不作为安全硬边界**（真正的隔离由导出副本 + `syncBackAcceptance()` 白名单承担）。
+
+**结构化回执 `AgentReceipt`（`types.ts`）**：
+```ts
+export interface AgentReceipt {
+  verdict: "PASS" | "PASS_WITH_NOTES" | "MINOR_FIX" | "REWORK" | "NEED_HUMAN";
+  commit: string | null;
+  summary: string;
+  human_note?: string;              // 2～4 句通俗人话总结（进 plan.md 附 2 与飞书卡片）
+  step0_notes?: string[];           // PASS_WITH_NOTES / MINOR_FIX / NEED_HUMAN 随附口径补充
+  rework_items?: string[];          // 退回时的明确返工条目
+  unexpected_notes: string[];       // 预期外情况 1 句摘要数组
+  process_friction?: string[];      // 流程摩擦必报数组（由 callAgent 统一收口进 issues 与附 3）
+  metrics?: {
+    regress?: string;
+    fuzz_seed?: number;
+    soundness_defects?: number;
+    impact_scan_unexpected?: number;
+  };
+  human_gate?: {
+    gate_type: "SPEC_RULING" | "SCOPE_CHANGE" | "UNEXPECTED_IMPACT"
+             | "REWORK_LIMIT" | "SOUNDNESS_REDLINE" | "MERGE_APPROVAL" | "RUNTIME_ERROR";
+    background: string;
+    evidence: string;
+    options: Array<{
+      key: string;
+      label: string;
+      pros_cons: string;
+      next_stage?: "STEP0_IMPL" | "IMPLEMENTING" | "ACCEPTING" | "HOLD" | "ABORT";
+    }>;
+  };
+}
+```
+
+**耗时与 Native Token / USD 精确去重遥测**：
+- 耗时由主控墙钟实测拆分为 `agentMs` 与 `testMs`；
+- Token 与费用按两端 `--resume` 实测特性去重：`agy` 同会话 `usage.*` 为单调累计值 → 按 `sessionId` 取差分；`claude` `usage.*` 为单次增量直接累加，而 `total_cost_usd` 为同会话累计值 → 按 `sessionId` 取差分。
+
+### 4.4 后台运行、软超时宽限期与看门狗（`daemon.ts` / `runner_local.ts`）
+
+1. **默认脱离终端后台运行**：`run`、`decide`（非 `--no-run`）、`retry`（非 `--no-run`）先在主进程完成轻量静态预检（批次合法性、决策选项合法性、防双开检查），通过后以 `detached: true` + `--fg` 拉起后台进程，日志写入 `.orchestrator/logs/<batch-id>/daemon.log`；传 `--fg` 强制前台运行。
+2. **心跳与崩溃兜底**：后台进程每 60 秒原子刷新 `.orchestrator/runtime/<batch-id>.json`（含 `pid`、`task_id`、`stage`、`heartbeat_at`、`status`）；捕获 `uncaughtException` / `unhandledRejection` / `SIGTERM` / `SIGINT` 时标记 `crashed` 并尽力在 3 秒内发送 🔴 看门狗卡。
+3. **外部看门狗 `watch`**：巡检 `.orchestrator/runtime/*.json`，对 `dead_pid`、`stale_heartbeat`（含非法时间戳失败关闭）、`crashed` 按 `batch_id:pid:kind` 去重发送 🔴 飞书告警（健康返回 `0`，异常返回 `2`）。推荐本机配置 5 分钟 cron。
+4. **软超时预警宽限期**：Agent 调用达到 `timeoutSec` 且 `timeout_grace_sec > 0`（默认 1800s）时，不立即杀进程，而是先发 🟠 超时预警卡并每 2 秒轮询 `.orchestrator/runtime/timeout_<taskId>.json`：
+   - 若期间子进程自行完成，正常继续；
+   - 若用户执行 `timeout <task-id> --extend [秒数]`，延长硬截止时间；
+   - 若用户执行 `timeout <task-id> --kill` 或宽限期满无操作，终止进程组、**保留 worktree / 日志 / sessionId** 并进 `BLOCKED_HUMAN`。
+
+### 4.5 `WorkerRunner` 抽象接口（为 V3 多机预留）
+
+`WorkerRunner` 定义 6 个操作：`prepareWorkspace`、`runCommand`、`runAgent`、`exportArchive`、`pushWorkBranch`、`cleanupWorkspace`。V1/V1.1 由 `LocalRunner` 实现；V3 新增 `SshRunner` 时状态机与通知模块零改动。
+
+---
+
+## 5. 飞书通知、隐私防线与 CLI 命令
+
+### 5.1 Webhook、签名与隐私脱敏
+
+- **Webhook 地址**：按发出通知的角色动态读取自 [`docs/rules/agent_collaboration.md`](../../rules/agent_collaboration.md) §1 Agent 表的 `lark-webhook` 列（IP 白名单保护）；若设置环境变量 `JENNY_LARK_SECRET`，自动附带 `timestamp` 与 HMAC-SHA256 `sign`。
+- **三层外发防线**：
+  1. `stripCodeAndDiff`：自动剥离源码围栏与 unified diff，替换为指向仓库文档的提示；
+  2. `sanitizeLarkMd`：按尖括号深度扫描保护任意层嵌套泛型（如 `Vec<Option<T>>`、`<U: A | B>`）不被 `lark_md` 吞掉，同时保留 `<at>` / `<font>` / `<text_tag>` 标签；
+  3. `redactDeep` + `fitText`：屏蔽所有 Webhook Token 与密钥，超 2500 字截断并附文档路径与行号定位。
+
+### 5.2 七类飞书卡片（`LarkMessage.kind`）
+
+| `kind` | 颜色 / 触发时机 | 核心内容 |
+| :--- | :--- | :--- |
+| `start` | 🔵 开工卡（`PREPARE` 首次就绪） | 任务目标、模型与推理强度合写、`plan.md` 路径。 |
+| `handover` | 接手 / 交接通知 | Agent 接手某阶段时同步进度，显示本地时间（带时区偏移）。 |
+| `timeout_warn` | 🟠 软超时预警 | 到达 `timeoutSec` 未结束，给出 PID、已耗时、剩余宽限期与 `timeout --extend / --kill` 命令。 |
+| `decision` | 🟠 决策卡（`SPEC_RULING` / `SCOPE_CHANGE` / `UNEXPECTED_IMPACT` / `MERGE_APPROVAL`） | 直接由 `decisions/<TaskID>_Q<k>.md` 渲染 5 段完整信息 + 可复制 `decide` 命令。 |
+| `meltdown` | 🔴 熔断卡（`REWORK_LIMIT` / `SOUNDNESS_REDLINE` / `RUNTIME_ERROR`） | 同 5 段结构，标红醒目提示熔断原因与保留现场路径。 |
+| `done` | 🟢 精简完成摘要卡（进入 `READY_TO_MERGE`） | 人话总结、预期内门禁一句话带过、总耗时（Agent + 测试）与总 Token/费用、去重后的预期外条目（无则省去）、分支名与 `plan.md` 路径。 |
+| `watchdog` | 🔴 看门狗 / 崩溃告警 | 进程退出、心跳停滞或未捕获崩溃详情、PID 与 `daemon.log` 路径（按 key 去重）。 |
+
+### 5.3 终端控制命令集（`tools/orchestrator.ts`）
+
+```bash
+# 1. 静态校验批次目录（batch.json、依赖无环、plan.md 一致、交接单就位）
+node tools/orchestrator.ts validate <batch-id>
+
+# 2. 启动或断点续跑（默认脱离终端后台运行；--fg 切前台）
+node tools/orchestrator.ts run <batch-id> [--fg]
+
+# 3. 查看进度（无参数总览全部活跃批次、后台 PID/心跳、逐步骤进度、待决策/待合入；
+#    自动核对并收口已合入基准的 READY_TO_MERGE；缺失本地缓存时按 Git + plan.md 只读重建）
+node tools/orchestrator.ts status [<batch-id>] [--all]
+
+# 4. 下达决策并续跑（--no-run 只记录不续跑，--fg 前台）
+node tools/orchestrator.ts decide <task-id> --choice <A|B|...> [--note "..."] [--no-run] [--fg] [--batch <batch-id>]
+
+# 5. 从最近干净状态重试失败步骤（保留 sessionId 与现场）
+node tools/orchestrator.ts retry <task-id> [--no-run] [--fg] [--batch <batch-id>]
+
+# 6. 人工终止任务（加 --cleanup 才删除 worktree 与本地分支）
+node tools/orchestrator.ts abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]
+
+# 7. 处理软超时宽限中的子进程：立即熔断或延长宽限（默认再延 1800 秒）
+node tools/orchestrator.ts timeout <task-id> (--kill | --extend [1800])
+
+# 8. 外部看门狗（健康返回 0，异常返回 2；推荐配 5 分钟 cron）
+node tools/orchestrator.ts watch [--stale-sec 900]
+```
+
+> **会话内口头委托拍板**：用户可在常规交互式 Agent 对话中要求 Agent 查 `status`、用人话解读决策单并在用户**明确说出选择**后代为执行 `decide` / `retry` / `abort`；严禁 Agent 未经用户明确指令擅自调用 `decide` 或 `abort`。
+
+---
+
+## 6. 安全清单与测试基线
+
+### 6.1 防误操作安全清单
+
+1. **排他锁与两级开工预检**：`.orchestrator/locks/<TaskID>.lock` + `git branch -a --list "*<TaskID>*"` + `plan.md` 三态执行状态 + 脚本/智能体检双重把关，防重复开工与误判已合入。
+2. **分支与推送硬边界**：`pushWorkBranch` 强制校验 `/^orch\/T-\d{8}-[a-z0-9-]+$/`，禁止 `--force`；worktree 创建强制 `--no-track` 并自动清理误设上游；`auto_merge_develop` / `auto_push_develop` 锁死 `false`。
+3. **导出副本 + 白名单回写**：验收在无 `.git` 导出副本执行，出口由 `syncBackAcceptance()` 校验 4 类白名单、台账只追加与提案仅改状态行；越界修改自动忽略并记入问题索引。
+4. **超时保留现场与幂等恢复**：超时、异常或崩溃均保留 worktree、日志与 `sessionId`；状态文件原子写，丢失可按 Git 与 `plan.md` 重建。
+
+### 6.2 自动化单测与类型检查
+
+改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
+- `cd tools && npm run typecheck`（0 错误）
+- `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 144 项）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 115 项）
+
+---
+
+## 附录 A：独立评审（`claude-acceptance`，2026-11-20，历史原文）
+
+### A.1 结论
+
+- **方向赞同：** 确定性主控、异构双线（`agy` 实施、`claude` 验收）、卡点停下等用户拍板、`develop` 由用户合入，与阶段回顾 §7 的分层思路一致。
+- **更正：** 阶段回顾 §7.3 说“本机没有其他实施方产品的命令行”，是验收线漏查。`agy` 在 `~/.local/bin`，支持 `-p`、`--mode auto`、`--output-format json`、`--json-schema`、`--conversation`，本设计用到的参数都存在（2026-11-20 `agy --help` 实测）。
+- **用户 2026-11-20 定：** ① 下面 A.2 的各项**不做硬约束**（不加分支保护、`pre-push` 钩子、独立 clone 或工具白名单一类的强制手段），写成协作规范，由 agent 按实际情况执行；② 用户需要一份清晰可读的文档，**允许冗余**，处理方式见 A.2 第 4 条。A.5 给出拟写入协作规范的条文。
+
+### A.2 与现行规则的衔接（协作规范）
+
+1. **推送。** 铁律 10 现为“推送一律等用户要求”。本设计让编排器推送 `orch/<TaskID>` 工作分支，需要用户在铁律 10 旁写明这一授权。规范内容：
+   - 只推本单的 `orch/*` 工作分支；不推、不合并 `develop` / `master`；不 `--force`；
+   - 推送前看一眼本次提交，确认没有凭证、`.orchestrator/`、`jenny.code-workspace` 等无关文件。
+2. **工作位置。** 协作规范 §6“工作位置”定的是“主线任务在主工作区做”。编排模式下每单在 `orch-<TaskID>` worktree 里做，作为这条规则的例外写明，避免两条规则打架。
+3. **权限边界。** 靠规范约束，不靠工具硬锁：
+   - **实施线：** 只改本单 worktree 和本单分支；不动其他分支的引用；不碰主工作区。
+   - **验收线：** 在 `git archive` 导出副本上复测；只回写 `docs/tests/` 下的报告、探针，以及交接单末尾的验收结论。
+   - `--allowedTools` 只用来减少误操作，不当安全边界写进文档。本文 §4.3 写“在工具层硬限制验收线不能修改 `compiler/`”不准确：`Bash(git *)`、`Bash(node *)` 实际放行了 `git push`、`git reset --hard`，以及 `node -e` 写任意文件。请改成“规范约束 + 工具层防误操作”。
+4. **可读主视图与单一真值源。** 用户 2026-11-20 指出：agent 能在多份文档间高效检索，但用户需要一份能直接读懂的文档，所以**允许冗余**。本设计 §2.3 的 `plan.md` 主视图加 `issues/`、`decisions/`、`runs/` 详情文档保留，按下面三条处理冗余：
+   1. **每类事实指定一个权威来源，副本标明出处：**
+
+      | 事实 | 权威来源 | 出现副本的地方 |
+      | :-- | :-- | :-- |
+      | 缺陷与临时措施的状态 | R15 台账 | `plan.md` §4、`issues/` |
+      | 用户裁定、范围 | 交接单 / 提案附录 | `plan.md` §5、`decisions/` |
+      | 实施过程与实测数字 | 任务日志、验收报告 | `plan.md` §6、`runs/` |
+      | 提交、分支、是否已合入 | git | `plan.md` §2 / §3、`state.json` |
+
+      副本里写明“以某处为准”。
+   2. **副本由工具同步，不靠人分头维护。** `plan.md` 里放的是能直接读懂的摘要，不只是链接；由 `plan_sync.ts` 在每次状态变化时，从权威来源重写锚点区块。agent 手动改动时，先改权威来源，再同步副本。
+   3. **定期查一致性。** `tickets.ts` / `preflight` 比对 `plan.md` 与权威来源的状态，发现不一致就提示（不拦截），以权威来源为准修正。
+   - `state.json` 仍只当缓存，丢失后可以由 git 和交接单重建。
+
+### A.3 根据近期验收经验的建议
+
+1. **数字由主控确定性地算，验收线只做判断。** 把“不盲信回执数字”扩大到：
+   - `patch_census`、`impact_scan` 与预测清单的比对、fuzz、P-32 这类 `run_probes`，都由编排器在导出副本上跑，结果作为事实交给验收线。
+   - 先例：`P32-1` 实施方给 `patch_census` 传了提交区间（脚本要的是两个目录路径），输出全 0，日志就记成了“七列全 0”。
+   - fuzz 种子现在靠交接单手写“已用到 2026122x”，改由编排器分配并登记。
+2. **先写验收 SOP，再自动化验收。** 现在验收的做法散在历次验收报告里，没有成文；一次性的 `claude -p` 没有依据，容易退化成走清单。至少写进：
+   - **五维留出探针：** 本地、成员导入、模块限定、同名异源、配对 `.jni`/`.jn`。`D224`、`D217` 都是靠这一类探针查出来的。
+   - **测试是否锁住规则的撤回变异：** 例如 `P32-1` 删掉 9A 来源别名后测试全绿，说明消息文字没有测试锁定。
+   - **核对实施方报的数字是否实测**（铁律 7）。
+   - **核对台账状态是否只追加：** `P32-1` 覆盖了 `D220`、`D221`、`D225` 的状态历史。
+   - **`run_probes.mjs` 会覆盖 `results_current.txt`：** 在导出副本里跑（导出副本没有 `.git` 时，加 `GIT_DIR` 指向主仓库）。
+   - **门禁分档：** 实施方跑全量 `regress`，验收跑 `--full`，合入前跑 `--with-cli`。
+3. **`preflight` 补两项：** 台账状态列只许追加、不许覆盖；`patch_census` 由脚本按正确参数跑。
+4. **第 0 步核对加 `PASS_WITH_NOTES`。** 近期的第 0 步核对几乎都是“通过，补 N 条，实施时一并做，不再停”（`P31-2`、`P32-1`）。状态机只有 `PASS` / `MINOR_FIX` 时，这种情况会被退回重写。建议加 `PASS_WITH_NOTES`：把补充追加到交接单，直接进入 `IMPLEMENTING`。
+5. **超时按单设，超时后保留现场。** 30 分钟对 `P32-1` 这种量级（实现提交 +1,854 行）不够。超时应停下发卡片、保留 worktree 和会话，不要杀掉重来。
+6. **`MERGE_GATE` 在合并预演副本上跑。** `--with-cli` 应跑在“`orch` 分支与最新 `develop` 合并后”的副本上；否则这期间 `develop` 有别的合入，测的就是旧基线。
+7. **小处：**
+   - 模板 B 写的 `39/39` 现在是 40 项（`P32-1` 加了 `E40`）；
+   - `claude -p` 的调用也加 `--json-schema`（`claude --help` 实测支持），与 `agy` 一致；
+   - Lark 是外部服务，卡片只放摘要和仓库内路径，不贴代码或 diff。
+
+### A.4 对 §7 四个问题的意见
+
+1. **`batch.json`：** 同意。
+2. **交接单起草：** V1 建议要求先有交接单再启动，`HANDOFF` 阶段不自动起草。交接单是确认范围的环节（铁律 8“用户确认的方案不能悄悄缩小”）；目前每张都由验收线起草、用户看过再派，这一步不宜自动化。等跑稳后，再考虑对“台账已裁定、范围明确”的小单放开。
+3. **预测清单写在任务日志的 `json impact-predict` 代码块里：** 同意；比对由编排器自己跑（A.3 第 1 条）。
+4. **落地顺序：** 单 1（`preflight` + 钩子 + `tickets.ts`）不依赖本附录里的其他意见，可以先开工。同时补验收 SOP（A.3 第 2 条）和 fuzz 种子登记。编排器 V1 等 A.2、A.3 的修订落进正文、用户拍板后再开工；第一张试跑单用 `D209` 合适。
+
+### A.5 拟写入协作规范的条文（编排器 V1 落地时同批写入 `agent_collaboration.md`）
+
+> **编排模式（`orchestrator.ts` 调度的任务）：**
+> - **工作位置：** 每单在 `/home/ubuntu/workspace/.worktrees/jenny/orch-<TaskID>` 做，是“主线任务在主工作区”的例外；不碰主工作区和其中未提交的文件。
+> - **分支与推送：** 只在本单 `orch/<TaskID>` 分支上提交；按用户授权可以推送这一分支，推送前确认没有凭证与无关文件；不推送、不合并 `develop` / `master`，不改写已推送的提交。
+> - **实施线：** 只改本单范围内的文件；遇到规范未定、范围要变、预测外影响时，用 `NEED_HUMAN` 停下，不自行处理。
+> - **验收线：** 在导出副本上复测；只回写验收报告、留出探针和交接单末尾的验收结论；结论按验收 SOP 给出。
+> - **记录：** 批次 `plan.md` 是给用户读的主视图，要能直接读懂（写摘要，不只放链接），允许与台账、任务日志、交接单冗余。每类事实以权威来源为准（缺陷状态以台账为准，裁定以交接单或提案为准，过程与数字以任务日志和验收报告为准，提交以 git 为准）：先改权威来源，再同步副本；发现不一致时以权威来源修正。
+> - 以上是协作规范，不靠工具强制；遇到规范没覆盖的情况，按铁律的本意判断，并在日志里写明。
+
+---
+
+## 附录 B：`v2` 修订对账表（对照附录 A，`agy-design`，2026-11-21，历史记录）
+
+| 评审条目 | 附录 A 要求 | `v2` 修订内容 |
+| :--- | :--- | :--- |
+| **A.1 / A.2 #1–#3** | 不做重型硬锁，推送/工作位置/权限边界靠协作规范约束；`--allowedTools` 定位改“规范约束 + 工具层防误操作” | 更新核心原则第 4/5 条、§4.3、§6.1 |
+| **A.2 #4** | 允许 `plan.md` 主视图冗余，指定四类事实唯一权威来源、副本由 `plan_sync.ts` 同步、`tickets`/`preflight` 只提示不拦截、`state.json` 可重建 | 更新 §2.3、§3.1、§3.3、§4.2 |
+| **A.3 #1** | `patch_census`、`impact_scan`、fuzz 种子分配与运行、`run_probes` 由主控确定性跑 | 更新 §1.2、§2.1、§4.1、§4.2 |
+| **A.3 #2** | 先补验收 SOP 与 fuzz 种子登记再自动化验收 | 落地 `docs/rules/acceptance_sop.md` 与 `docs/tests/fuzz_seeds.json` |
+| **A.3 #3** | `preflight` 补台账只追加与 `patch_census` 自动执行 | §3.1 扩为 8 项检查 |
+| **A.3 #4** | 第 0 步核对增加 `PASS_WITH_NOTES` | §4.2 `STEP0_REVIEW` 与 §4.3 `AgentReceipt` 新增 `PASS_WITH_NOTES` / `step0_notes` |
+| **A.3 #5** | 超时按单可配、超时保留现场与会话 | §4.1、§4.2、§6.1 补入 |
+| **A.3 #6** | `MERGE_GATE` 在合并预演副本上跑 `--with-cli` | §1.2、§4.2、§5.2 同步 |
+| **A.3 #7** | 门禁 40 项、`claude -p` 加 `--json-schema`、飞书不贴源码/diff | §4.3、§5.2 同步 |
+| **A.4 #1–#4** | 同意 `batch.json` 与 `impact-predict`；V1 先有交接单再启动（精简为 9 态） | §4.1 `handoff_path` 必填、§4.2 精简为 9 流转态 |
+
+---
+
+## 附录 C：V1.1 升级设计索引（2026-11-22，已并入正文）
+
+原 V1.1 升级设计（对应交接单 [`T-20261122-orchestrator-v1-1`](../../handoff/T-20261122-orchestrator-v1-1.md)）的 C.1～C.7 各项（默认后台与看门狗 `daemon.ts`、无参全局 `status`、模型与推理强度透传、精确耗时与 Token/USD 去重遥测、两段式 `plan.md`、飞书卡片重构与 `lark_md` 泛型保护、导出副本缓存过滤）已全部落地并随 2026-11-25 全面对齐整合至正文 §2～§6，演进详情见下方[修改日志](#修改日志)。
+
+---
+
+## 修改日志
+
+> **登记规则**：以后每次改动 `tools/orchestrator`、`tools/preflight.ts`、`tools/tickets.ts` 或 `tools/githooks/` 的行为、接口、权限边界、门禁或通知逻辑时，须先更新上文对应章节，再在本表**顶部**追加一行记录。
+
+| 日期 | 版本 / 提交 | 作者 | 变更要点 |
+| :--- | :--- | :--- | :--- |
+| 2026-11-25 | 文档迁移与全面对齐 | `agy-design` | 文档从 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；将 V1.1 之后 16 轮演进（截至 `7be57727`）全面对齐回写正文，补全模块/CLI/状态机/白名单回写/通知矩阵，并建立本修改日志规范。 |
+| 2026-11-25 | `7be57727` | `agy-design` | `blockFromReceipt` 在 Agent 同时返回 `NEED_HUMAN` 与 `rework_items` / `step0_notes` 时去重保留进 `pendingNotes`，避免决策退回后丢失核对清单（V1.1 单测 115/115）。 |
+| 2026-11-24 | `b51630c7` | `agy-design` | 优化 SOP 减少不必要停单；`HumanGate.options[]` 支持选项级路由 `next_stage`；复核轮新增相对上轮增量摘要并在零源码/规范改动时复用上轮全绿主控事实（V1.1 114/114）。 |
+| 2026-11-24 | `d0c176b6` | `agy-design` | 健全性红线分层（首轮根因清晰放权自主返工、范围外基线既有缺陷不阻塞本单）；补全拍板回写交接单与复核轮次闭环；消歧 fuzz 种子输出（V1.1 107/107）。 |
+| 2026-11-23 | `e6088531` | `agy-design` | 修复 `CLAUDE_ALLOWED_TOOLS` 路径规则（改为单前导 `/` 的 `Edit(/docs/...)`）；`ACCEPTING` 透传只读 `merge-base` 基线副本（`--add-dir`）供验收线做基线对照（V1.1 104/104）。 |
+| 2026-11-23 | `6bf0a9cf` | `agy-design` | worktree 建分支加 `--no-track` 并自动解绑误追踪上游防误推 `develop`；修正 `plan.md` 同步提交归属迁出态执行方；第 0 步核对专用 `CLAUDE_STEP0_REVIEW_TOOLS` 只读约束（V1.1 100/100）。 |
+| 2026-11-23 | `fd2d4710` | `agy-design` | 无参数 `status` 缺失本地 `.orchestrator/state/` 时按 Git + `plan.md` 只读重建，强化跨机查看与状态恢复（V1.1 93/93）。 |
+| 2026-11-23 | `5324670f` | `claude-acceptance` | 提案状态随单收尾：`syncBackAcceptance` 放行提案卷首状态行与提案总表对应行（改到正文整份拦截）；验收 SOP 增 §7 波次出口核对。 |
+| 2026-11-23 | `4eedbc37` | `claude-acceptance` | 流程摩擦必报：`AgentReceipt` 增 `process_friction`，`callAgent` 统一收口进 `issues/`、`plan.md` 问题索引与附 3。 |
+| 2026-11-23 | `84b8dfc1` | `claude-acceptance` | 验收线负责台账收尾：`syncBackAcceptance` 放行 `docs/ledger/*.md` 只追加回写（改写既有内容整份拦截）。 |
+| 2026-11-23 | `baf7b1d0` | `agy-code` | `status` 自动核对并收口已合入基准的 `READY_TO_MERGE` 任务。 |
+| 2026-11-23 | `7be13926` | `agy-code` | 新增软超时预警宽限期（默认 1800s，配 `timeout <id> --kill / --extend` 与 `timeout_warn` 卡片）及 `stageStartHead` 防续跑二次熔断。 |
+| 2026-11-23 | `0697e9ba` | `agy-code` | 步骤触发人工决策、超时或无新提交时仍保留 Agent `stepLogs` 执行与消耗记录。 |
+| 2026-11-23 | `503d7321` | `agy-code` | `plan.md` 引入显式三态执行状态（`待开工 / 实施中 / 已完成`）、两级开工预检（脚本 + 只读智能体检）与 `isImplCommit` 正向判定。 |
+| 2026-11-23 | `36e1a33a` / `f530a110` | `agy-code` | 折叠 `plan.md` 产出中超 3 文件的探针子目录链接；修复批前起草交接单连带改规划文档被误判为 `MERGED`。 |
+| 2026-11-22 | `c16094a9`（V1.1.1） | `agy-code` | 体验升级：Agent 接手通知（`handover`）、本地带时区时间、`status` 逐步骤进度、工作树内实时同步 `plan.md`。 |
+| 2026-11-22 | `fb14cc4e` / `5d9e2baf` | `agy-code` | 台账迁至 `docs/ledger/` 目录并升级 `preflight` 多模块台账守卫；模型与推理强度支持合写格式（如 `gemini-4-neon-high`、`opus-high`）。 |
+| 2026-11-22 | `73b77fbe` / `3b5bb832`（V1.1） | `agy-code` | V1.1 升级落地：默认后台运行与 `watch` 看门狗、无参 `status`、模型与 `effort` 透传、耗时与 Token/USD 去重遥测、两段式 `plan.md`（锚点中和/整行定位）、飞书卡片重构与深度嵌套泛型保护、`.jenny-cache` 过滤。 |
+| 2026-11-22 | `b6c5458b` / `400cfba3` | `claude-code` / `agy-code` | 流程与编排工具迁至顶层 `tools/`（配 `tools/tsconfig.json`）；批前规划脚手架不计为已合入实施提交。 |
+| 2026-11-21 | `4877007d`（v2 定稿） | `agy-design` | 吸收附录 A 评审意见修订至 v2（9 流转态、`PASS_WITH_NOTES`、8 项 `preflight`、主控算事实、`MERGE_GATE` 预演合并、权威来源规则），随后落地 V1（`T-20261121-preflight-hooks-tickets`、`T-20261121-orchestrator-v1`）。 |
+| 2026-11-20 | `84c1bcf7` / `6bbe2bf1`（v1 初稿） | `agy-design` / `claude-acceptance` | 编排系统设计初稿 v1 与独立评审（附录 A）入库。 |

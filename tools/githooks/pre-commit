@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# pre-commit —— Jenny 仓库内提交前钩子（T-20261121-preflight-hooks-tickets；设计：docs/plan/agent_orchestrator_design.md §3.2）
+# pre-commit —— Jenny 仓库内提交前钩子（T-20261121-preflight-hooks-tickets；设计：docs/design/tools/agent_orchestrator_design.md §3.2）
 #
 # 启用（一次性，本脚本不改任何 git 配置）：  git config core.hooksPath tools/githooks
 # 做的事（规则全在 tools/preflight.ts 里，与 preflight 共用，这里只是壳）：

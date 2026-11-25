@@ -115,7 +115,7 @@
 - 暂不做飞书长连接反向点按钮（V2）和跨机器 SSH 调度（V3），保持现有预留接口不变。
 
 #### 详细文档链接
-- V1.1 完整工程设计（附录 C）：[agent_orchestrator_design.md](../../../plan/agent_orchestrator_design.md)
+- V1.1 完整工程设计（附录 C）：[agent_orchestrator_design.md](../../../design/tools/agent_orchestrator_design.md)
 - 本次任务交接单与验收标准：[T-20261122-orchestrator-v1-1.md](../../../handoff/T-20261122-orchestrator-v1-1.md)
 - 协作规范（编排模式条款）：[agent_collaboration.md](../../../rules/agent_collaboration.md)
 - 编排器现行入口源码：[tools/orchestrator.ts](../../../../tools/orchestrator.ts)

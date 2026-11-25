@@ -4,7 +4,7 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261122-orchestrator-v1-1`
 - **工作位置：** 编排模式独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/orch-T-20261122-orchestrator-v1-1`（绝不碰主工作区 `/home/ubuntu/workspace/jenny`）
 - **必读：**
-  - [`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md)（重点读正文 §4～§6 及 **附录 C：V1.1 升级设计**）
+  - [`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（重点读正文 §4～§6 及 **附录 C：V1.1 升级设计**）
   - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md) §1（Agent 表与模型/webhook 配置）、§6（编排模式）
   - [`docs/rules/implementation_sop.md`](../rules/implementation_sop.md) §4.1（根本解决判据）
   - 涉及代码：[`tools/orchestrator.ts`](../../tools/orchestrator.ts) 及 [`tools/orchestrator/`](../../tools/orchestrator/state_machine.ts) 全套子模块、[`tools/tests/orchestrator_v1_test.ts`](../../tools/tests/orchestrator_v1_test.ts)
@@ -132,7 +132,7 @@
 - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md) §6“编排模式”补充：
   1. **会话内口头委托拍板红线**：允许用户在常规 Agent 对话中要求 Agent 查卡点（`node tools/orchestrator.ts status`）、解读决策单并给建议，并在用户**明确说出选择**后代为执行 `decide` / `retry` / `abort`；**严禁 Agent 未经用户明确指令擅自调用 `decide` 或 `abort`**。
   2. **人话交付摘要**：编排模式下各阶段 Agent 回执应填写面向负责人的通俗 `human_note` 与精炼的 `unexpected_notes`。
-- [`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md) 附录 C（已在起草本单时同步写出）在实现如有细微偏差时按实测回填校准。
+- [`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 附录 C（已在起草本单时同步写出）在实现如有细微偏差时按实测回填校准。
 
 ---
 

@@ -39,7 +39,7 @@
 | **`S2.1 + S2.1b`** | `next/07` 栈动态分配 `new stack [n]T { fill: v }`；默认拒绝架构升级（`P-22` 带类型 Core AST、三维健全性矩阵 `E27`–`E29`、转换网格 v2 `E32`、`E34` 能力缺口归零）；不相交特化（`P-24`）、显式视图转换与栈 `dyn` 来源统一（`P-25`）、内建迭代协议（`P-23`） | ✅ 已验收合入 | [`s2_1b_checker_fail_closed_plan.md`](./archive/s2_1b_checker_fail_closed_plan.md)、[`s2_1b_r15_structural_plan.md`](./archive/s2_1b_r15_structural_plan.md) |
 | **`S2.1c`** | `S2.1` 复盘 T1–T8 全落地（SOP 转正、`jenny run` 先检、包身份键 `D60`、错误通道相容、`dyn` 下转型、`P-20` 整案拍板） | ✅ 已验收合入 | [`s2_1c_retro_landing_plan.md`](./archive/s2_1c_retro_landing_plan.md)、[`s2_1c_t3_pkg_identity_design.md`](./archive/s2_1c_t3_pkg_identity_design.md) |
 | **`S2.2`** | `next/05` Handle 与运行期借用全闭环：`P-20 v3.1` 主柄 `handle(own) T` / 弱柄 `handle T` 分离、延迟析构 `Deferred`、`borrow`/`borrow(mut)` 守卫、`rcheck` 围栏与 `jrt` `HandleTable` C15 规范化 | ✅ 已验收合入 | [`s2_2_handle_runtime_borrow_plan.md`](./archive/s2_2_handle_runtime_borrow_plan.md)、[`s2_2_2_fence_provenance_design.md`](./archive/s2_2_2_fence_provenance_design.md)、[`s2_2_3_jrt_handle_borrow_design.md`](./archive/s2_2_3_jrt_handle_borrow_design.md) |
-| **架构与表面加固（2026-11-18～22）** | `P-27` 可空切片 `[]? T`、`P-28` 显式解引用、`D172`–`D181` 算符调用统一、`decl_check.ts` 18 子模块拆分（`fix-1118`）、`P-31` 内建 `.jni` 真值源、`P-32` 约束别名（`E40`）、`D209` 消除平行状态；顶层 `tools/orchestrator.ts` V1.1.1 异构编排器与独立台账目录 [`docs/ledger/`](../ledger/README.md) | ✅ 已验收合入 | [`decl_check_split_design.md`](./archive/decl_check_split_design.md)、[`user_op_call_unification_design.md`](./archive/user_op_call_unification_design.md)、[`agent_orchestrator_design.md`](./agent_orchestrator_design.md) |
+| **架构与表面加固（2026-11-18～22）** | `P-27` 可空切片 `[]? T`、`P-28` 显式解引用、`D172`–`D181` 算符调用统一、`decl_check.ts` 18 子模块拆分（`fix-1118`）、`P-31` 内建 `.jni` 真值源、`P-32` 约束别名（`E40`）、`D209` 消除平行状态；顶层 `tools/orchestrator.ts` V1.1.1 异构编排器与独立台账目录 [`docs/ledger/`](../ledger/README.md) | ✅ 已验收合入 | [`decl_check_split_design.md`](./archive/decl_check_split_design.md)、[`user_op_call_unification_design.md`](./archive/user_op_call_unification_design.md)、[`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) |
 
 ### 2.2 量化基线（2026-11-22 实测）
 
@@ -69,7 +69,7 @@
 
 ### 3.2 多 Agent 异构编排工作流
 
-自 2026-11-22 起，日常中大型切片与缺陷单优先通过顶层编排器 [`tools/orchestrator.ts`](../../tools/orchestrator.ts)（V1.1.1，详见 [`agent_orchestrator_design.md`](./agent_orchestrator_design.md)）驱动异构 Agent 流水线：
+自 2026-11-22 起，日常中大型切片与缺陷单优先通过顶层编排器 [`tools/orchestrator.ts`](../../tools/orchestrator.ts)（V1.1.1，详见 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)）驱动异构 Agent 流水线：
 
 - **角色分离**：实施方与独立验收方原则上异构配置（例如 `gemini-4-neon-high` 实施 + `opus-high` 独立验收，或在交接单/批次配置中显式指定），在隔离 `orch/<任务 ID>` worktree 中执行 `Step 0 复核 → 编码与自检 → 独立验收 / 留出探针 → 返工收敛`；
 - **人机决策点**：遇需用户拍板的规范或范围问题时，编排器落盘结构化决策单并暂停，用户通过自然语言或 `decide` 命令裁定后自动恢复；
@@ -189,7 +189,7 @@ flowchart TD
 | **现行配套计划** | [`stage2_proposal_integration_plan.md`](./stage2_proposal_integration_plan.md) | 阶段 2 提案分批并入细则（批次 2B′ `P-07 §3.3/§3.4`、批次 2C `P-04 v4` 仍用于 `S2.3`–`S2.7`） |
 | **现行配套计划** | [`vnext_domain_maturation_plan.md`](./vnext_domain_maturation_plan.md) | `next/02`–`05` 全卷复审与跨卷一致性成熟化门槛 |
 | **现行配套指南** | [`2026-11-20_compiler_stage_retrospective_and_risk_guide.md`](./2026-11-20_compiler_stage_retrospective_and_risk_guide.md) | `S2.3` → C99 后端工程防坑指南与结构收敛红线 |
-| **现行编排设计** | [`agent_orchestrator_design.md`](./agent_orchestrator_design.md) | 顶层 `tools/orchestrator.ts`（V1.1.1 / V2）异构 Agent 编排设计 |
+| **现行编排设计** | [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) | 顶层 `tools/orchestrator.ts`（V1.1.1 / V2）异构 Agent 编排设计 |
 | **现行语义参考** | [`m2b_reference_execution_semantics.md`](./m2b_reference_execution_semantics.md) | `compiler/runtime/jrt.ts` 与 `backend/js/gen.ts` 动态语义对照表 |
 | **持续维护台账** | [`docs/ledger/compiler.md`](../ledger/compiler.md) · [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) | 编译器延迟问题/临时措施台账；规范缺口与论证状态总台账 |
 | **历史原件归档** | [`archive/next_full_implementation_plan_v1.md`](./archive/next_full_implementation_plan_v1.md) | 2026-10-29 旧版总计划（保留 §7 `F3`–`F10`/`G1`–`G2`、§8 `S1-1`–`S1-13`/`J1`–`J5` 等原始裁定文本） |

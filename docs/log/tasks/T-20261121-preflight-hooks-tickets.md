@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261121-preflight-hooks-tickets.md)；设计 [编排系统设计 v2](../../plan/agent_orchestrator_design.md) §3
+- **来源：** [交接单](../../handoff/T-20261121-preflight-hooks-tickets.md)；设计 [编排系统设计 v2](../../design/tools/agent_orchestrator_design.md) §3
 - **分支和起点：** `preflight-hooks-tickets`（独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/preflight-hooks-tickets`），起点 `develop` `4877007d`；交接单为该分支第一个提交 `7f0a1a25`
 - **性质：** 纯工具单。没有改 `compiler/src/`、`library/`、规范、语料、生成物，也没有改任何 git 配置；**无需更新台账**（R15 台账不需要改，本单无缺陷登记、无临时措施）。没有补丁式修复，全部是新增工具。
 

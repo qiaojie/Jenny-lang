@@ -4,7 +4,7 @@
 - **分支和起点：** `orchestrator-v1`（起点 `develop` `8b985556`），本文档所在提交
 - **工作位置：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/orchestrator-v1`（不碰主工作区 `/home/ubuntu/workspace/jenny`）
 - **必读：**
-  - [`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md) 全文（重点 §2.2～§2.3、§4.1～§4.4、§5.1～§5.4、§6.1～§6.2、§7 及附录 A.2 / A.3 / A.5）
+  - [`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 全文（重点 §2.2～§2.3、§4.1～§4.4、§5.1～§5.4、§6.1～§6.2、§7 及附录 A.2 / A.3 / A.5）
   - 单 1 已合入实现：[`compiler/tools/preflight.ts`](../../tools/preflight.ts)、[`compiler/tools/tickets.ts`](../../tools/tickets.ts)
   - 编排前置 1b：[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json)
   - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md)、[`docs/rules/implementation_sop.md`](../rules/implementation_sop.md) §5
@@ -14,7 +14,7 @@
 
 ## 要做什么
 
-严格按 [`agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md) 落地编排器 V1 全部模块、配置同步与自动化 Mock 单测，**保持 `compiler/package.json` 零新增第三方依赖**（仅用 Node 原生 API + 仓库既有脚本）：
+严格按 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 落地编排器 V1 全部模块、配置同步与自动化 Mock 单测，**保持 `compiler/package.json` 零新增第三方依赖**（仅用 Node 原生 API + 仓库既有脚本）：
 
 ### 1. 编排器核心与 CLI（`compiler/tools/orchestrator.ts` 及 `compiler/tools/orchestrator/`）
 
@@ -68,7 +68,7 @@
 1. **`.gitignore`**：加入 `.orchestrator/`（保留末尾换行）。
 2. **[`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md)**：
    - 更新 §3“检查”段（原第 58 行“提交钩子已于 2026-11-04 移除，没有自动检查”）：改为说明推荐执行 `git config core.hooksPath tools/githooks` 启用仓库内 `pre-commit` / `commit-msg` 钩子，提交后验收前运行 `node compiler/tools/preflight.ts --task <TaskID> --base develop`；
-   - 在 §6“协作流程”末尾合入[设计附录 A.5](../plan/agent_orchestrator_design.md#a5-拟写入协作规范的条文编排器-v1-落地时同批写入-agent_collaborationmd) 的“编排模式（`orchestrator.ts` 调度的任务）”六条规范条文。
+   - 在 §6“协作流程”末尾合入[设计附录 A.5](../design/tools/agent_orchestrator_design.md#a5-拟写入协作规范的条文编排器-v1-落地时同批写入-agent_collaborationmd) 的“编排模式（`orchestrator.ts` 调度的任务）”六条规范条文。
 
 ### 3. 自动化 Mock 单测：`compiler/tests/tools/orchestrator_v1_test.ts`
 

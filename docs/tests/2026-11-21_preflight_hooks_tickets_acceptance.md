@@ -4,7 +4,7 @@
 - **日期：** 2026-11-21
 - **实施 Agent：** `claude-code`
 - **任务单与日志：** [`T-20261121-preflight-hooks-tickets.md`](../handoff/T-20261121-preflight-hooks-tickets.md)、[任务日志](../log/tasks/T-20261121-preflight-hooks-tickets.md)
-- **设计依据：** [编排系统设计 v2](../plan/agent_orchestrator_design.md) §3.1～§3.3、§6.2 第 1 条
+- **设计依据：** [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §3.1～§3.3、§6.2 第 1 条
 - **验收对象：** 分支 `preflight-hooks-tickets` 首轮 `bbdd1bfc` → 返工终态 `25c34224`（相对 `develop` merge-base `4877007d` 共 8 个提交，改动 8 个文件）
 - **终态结论：** **已验收（首轮 `bbdd1bfc` 退回小返工；返工 `25c34224` 全部必改项与小意见闭环通过，准予合回 `develop`）**
 
@@ -122,4 +122,4 @@
 
 ### 5.3 最终结论
 
-**已验收**。编排地基工具单 1（`preflight.ts`、`tools/githooks/{pre-commit,commit-msg}`、`tickets.ts` 及 95 断言自动化造错单测）满足交接单与[编排系统设计 v2](../plan/agent_orchestrator_design.md) §3、§6.2 第 1 条全部要求，可合入 `develop`，随后即可启动单 2（编排器 V1）。
+**已验收**。编排地基工具单 1（`preflight.ts`、`tools/githooks/{pre-commit,commit-msg}`、`tickets.ts` 及 95 断言自动化造错单测）满足交接单与[编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §3、§6.2 第 1 条全部要求，可合入 `develop`，随后即可启动单 2（编排器 V1）。

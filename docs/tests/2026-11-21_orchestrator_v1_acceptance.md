@@ -4,7 +4,7 @@
 - **日期：** 2026-11-21
 - **实施 Agent：** `claude-code`
 - **任务单与日志：** [`T-20261121-orchestrator-v1.md`](../handoff/T-20261121-orchestrator-v1.md)、[任务日志](../log/tasks/T-20261121-orchestrator-v1.md)
-- **设计依据：** [编排系统设计 v2](../plan/agent_orchestrator_design.md) §2.2～§2.3、§4～§6、附录 A.2 / A.3 / A.5；[验收 SOP](../rules/acceptance_sop.md)
+- **设计依据：** [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §2.2～§2.3、§4～§6、附录 A.2 / A.3 / A.5；[验收 SOP](../rules/acceptance_sop.md)
 - **验收对象：** 分支 `orchestrator-v1` 首轮 `c1d8e555` → 返工终态 `f9d51f28`（相对 `develop` merge-base `8b985556` 共 6 个提交，改动 19 个文件）
 - **终态结论：** **已验收（首轮 `c1d8e555` 退回小返工；返工 `f9d51f28` 全部必改项与建议闭环通过，准予合回 `develop`）**
 
@@ -115,4 +115,4 @@
 
 ### 5.3 最终结论
 
-**已验收**。半自动化异构 Agent 编排器 V1（单 2：`T-20261121-orchestrator-v1`）全部模块、协作规范同步与双姿态自动化单测均满足交接单与[编排系统设计 v2](../plan/agent_orchestrator_design.md) 要求，可合入 `develop`。合入后按先前约定先执行一次编排与流程工具向顶层 `tools/` 目录的归位迁移（单 2b），再用 `D209` 启动首轮真实端到端试跑。
+**已验收**。半自动化异构 Agent 编排器 V1（单 2：`T-20261121-orchestrator-v1`）全部模块、协作规范同步与双姿态自动化单测均满足交接单与[编排系统设计 v2](../design/tools/agent_orchestrator_design.md) 要求，可合入 `develop`。合入后按先前约定先执行一次编排与流程工具向顶层 `tools/` 目录的归位迁移（单 2b），再用 `D209` 启动首轮真实端到端试跑。

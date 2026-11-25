@@ -5,7 +5,7 @@
 - **总体目标**：以台账 Minor 结构清理项 **`D209`**（消除 `decl_check` 平行状态 `dc.state.activeCandidateSets`）作为半自动化异构 Agent 编排器 V1 的首张真实试跑单，端到端验证顶层 `tools/orchestrator.ts`、`agy -p`（`agy-code`）、`claude -p`（`claude-acceptance`）、`tools/preflight.ts`、单调 fuzz 种子分配、预演合并 `MERGE_GATE`、GitHub `orch/*` 自动推送、`plan.md` 全程自动同步与真实 Lark 卡片投递。
 - **纳入项**：`T-20261122-d209`（含 `step0_required: true`，覆盖全部 9 态状态机）。
 - **明确排除项**：不改语言规范与诊断语义；不自动合入或推送 `develop`（仍由用户审阅后人工合入推送）。
-- **前置裁定**：按 [编排系统设计 v2](../../../plan/agent_orchestrator_design.md) §6.2 第 2 条与 §7 落地顺序，先跑通本单试跑确认稳定，再投入正式 `S2.3` 前清障批。
+- **前置裁定**：按 [编排系统设计 v2](../../../design/tools/agent_orchestrator_design.md) §6.2 第 2 条与 §7 落地顺序，先跑通本单试跑确认稳定，再投入正式 `S2.3` 前清障批。
 
 ## 2. 实施步骤与任务总表
 

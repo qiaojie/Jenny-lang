@@ -1,7 +1,7 @@
 # 验收 SOP
 
 > **何时读**：执行独立验收（G5）、核对第 0 步设计卡 / 影响面预测、编写盲测留出探针与验收报告时（含人工调度与编排器 `STEP0_REVIEW` / `ACCEPTING` 阶段）。
-> **状态**：✅ 现行（2026-11-21 定稿，源自 [编排系统设计 v2](../plan/agent_orchestrator_design.md) 附录 A.3 第 2 条与历次验收复盘）。
+> **状态**：✅ 现行（2026-11-21 定稿，源自 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) 附录 A.3 第 2 条与历次验收复盘）。
 > **关系**：实施流程看 [`implementation_sop.md`](./implementation_sop.md)；协作角色与交接单看 [`agent_collaboration.md`](./agent_collaboration.md)；提交格式看 [`git_commit.md`](./git_commit.md)。
 
 ---
@@ -19,7 +19,7 @@
 
 ## 2. 事实层与判断层分工（门禁分档与导出副本规范）
 
-按 [编排系统设计 v2](../plan/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
+按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
 > **编排模式提示**：在编排器 `ACCEPTING` 阶段，§2.1 的导出副本（含待验副本与只读 `merge-base` 基线副本）与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，**无需也不应执行** `mktemp`、`git archive`、`ln -s`、`python3 patch_census.py` 等 shell 命令；撤回变异请在 `os.tmpdir()` 用单条 `node` 脚本复制副本（跳过 `node_modules` 再建软链）后执行。
 

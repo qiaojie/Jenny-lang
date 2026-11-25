@@ -2,7 +2,7 @@
 
 - **Agent：** claude-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [交接单](../../handoff/T-20261122-workflow-tools-relocate.md)；背景见 [编排系统设计](../../plan/agent_orchestrator_design.md) 文首迁移注记
+- **来源：** [交接单](../../handoff/T-20261122-workflow-tools-relocate.md)；背景见 [编排系统设计](../../design/tools/agent_orchestrator_design.md) 文首迁移注记
 - **分支和起点：** `workflow-tools-relocate`（独立工作树 `/home/ubuntu/workspace/.worktrees/jenny/workflow-tools-relocate`），起点 `develop` `698bdba2`；交接单为该分支第一个提交 `4831e193`
 - **性质：** 纯仓库目录重构与路径同步，零语义逻辑变更（唯一新增行为是下文的 tools 类型检查守卫）。没有改 `compiler/src/`、`library/`、规范卷、语料、生成物，也没有改任何 git 配置；**无需更新台账**（R15 台账不需要改，本单无缺陷登记、无临时措施）。没有补丁式修复。
 

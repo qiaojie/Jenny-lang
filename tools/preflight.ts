@@ -1,7 +1,7 @@
 // ============================================================================
 // preflight —— 提交前与验收前统一查漏脚本（T-20261121-preflight-hooks-tickets，编排地基工具单 1）
 //
-// 设计依据：docs/plan/agent_orchestrator_design.md §3.1、§3.2、§6.2；零新增第三方依赖（Node 原生 API + 现有 python3）。
+// 设计依据：docs/design/tools/agent_orchestrator_design.md §3.1、§3.2、§6.2；零新增第三方依赖（Node 原生 API + 现有 python3）。
 //
 // 用法（仓库根目录或 compiler/ 目录下都行）：
 //   node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] [--skip-impact] [--skip-census]

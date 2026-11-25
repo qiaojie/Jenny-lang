@@ -6,7 +6,7 @@
 - **必读：**
   - [`docs/rules/project_discipline.md`](../rules/project_discipline.md) 第 6 条（`public/` 开源同步边界）
   - [`compiler/tsconfig.json`](../../compiler/tsconfig.json)、[`tools/githooks/pre-commit`](../../tools/githooks/pre-commit)、[`tools/githooks/commit-msg`](../../tools/githooks/commit-msg)
-  - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md)
+  - [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md)、[`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md)、[`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)
 - **结构设计卡：** 不适用（纯仓库工程工具目录重构与路径同步，零语义逻辑变更）
 
 ---
@@ -68,7 +68,7 @@
 - 更新以下**现行活跃文档**中的路径引用（`compiler/tools/{preflight,tickets,orchestrator}` → `tools/{preflight,tickets,orchestrator}`，`compiler/tests/tools/*` → `tools/tests/*`）：
   1. [`docs/rules/agent_collaboration.md`](../rules/agent_collaboration.md) §3；
   2. [`docs/rules/acceptance_sop.md`](../rules/acceptance_sop.md) §2.3；
-  3. [`docs/plan/agent_orchestrator_design.md`](../plan/agent_orchestrator_design.md) 正文 §2～§7（**注意：设计文档“附录 A：独立评审”为历史评审原文，保持原文不改**；可在文首状态栏或 §7 表末补一行注明单 2b 已迁至顶层 `tools/`）。
+  3. [`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 正文 §2～§7（**注意：设计文档“附录 A：独立评审”为历史评审原文，保持原文不改**；可在文首状态栏或 §7 表末补一行注明单 2b 已迁至顶层 `tools/`）。
 
 ---
 

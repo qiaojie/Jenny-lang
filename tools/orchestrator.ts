@@ -1,5 +1,5 @@
 // ============================================================================
-// orchestrator —— 半自动化异构 Agent 编排器 V1.1 的 CLI 薄入口（T-20261122-orchestrator-v1-1；设计 docs/plan/agent_orchestrator_design.md §5.3 & 附录 C）
+// orchestrator —— 半自动化异构 Agent 编排器 V1.1 的 CLI 薄入口（T-20261122-orchestrator-v1-1；设计 docs/design/tools/agent_orchestrator_design.md §5.3 & 附录 C）
 //
 // 用法（在主仓库或任一 worktree 的任意子目录）：
 //   node tools/orchestrator.ts validate <batch-id>

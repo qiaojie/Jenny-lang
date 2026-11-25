@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **来源：** [`docs/handoff/T-20261122-orchestrator-v1-1.md`](../../handoff/T-20261122-orchestrator-v1-1.md)、[`docs/plan/agent_orchestrator_design.md`](../../plan/agent_orchestrator_design.md) 附录 C
+- **来源：** [`docs/handoff/T-20261122-orchestrator-v1-1.md`](../../handoff/T-20261122-orchestrator-v1-1.md)、[`docs/design/tools/agent_orchestrator_design.md`](../../design/tools/agent_orchestrator_design.md) 附录 C
 - **分支和起点：** `orch/T-20261122-orchestrator-v1-1`，基于 `origin/develop`（`81876c1a`）
 
 ## 做了什么
