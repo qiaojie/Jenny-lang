@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：6faa8f48
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h36m（Agent 1h34m + 测试 2m38s）；消耗：agy 2.04M · claude 4.60M ($3.31)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：00212f82
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h39m（Agent 1h34m + 测试 5m36s）；消耗：agy 2.04M · claude 4.60M ($3.31)
 
 ## 状态迁移
 
@@ -21,10 +21,15 @@
 | 2026-11-25 18:53:05 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-25 19:49:31 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 98ba1268 |
 | 2026-11-25 19:52:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
+| 2026-11-25 19:55:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
+- regress --full：40/40
+- patch_census：| 合计 | 51 | 21 | 6 | 295（+13） | 104 | 38（+2） | 9 |
+- impact_scan：可比 4605 个，预测外 0 处
+- fuzz：种子 20280023，健全性缺陷 0/1
 
 ## 预期外情况
 
