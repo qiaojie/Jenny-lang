@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：09eda007
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h11m（Agent 1h5m + 测试 5m48s）；消耗：agy 1.20M · claude 9.96M ($5.94)
+- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：68b88ae0
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h25m（Agent 1h19m + 测试 5m48s）；消耗：agy 1.39M · claude 9.96M ($5.94)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-11-25 23:09:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c07aaa4c |
 | 2026-11-25 23:11:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
 | 2026-11-25 23:25:49 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-25 23:40:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 48ee0a23 |
 
 ## 主控实测
 
@@ -35,6 +36,9 @@
 - 按第 0 步补充 #1～#4 补齐了用户 fn drop 钩子阻断（含同块 LIFO 声明与子表达式临时值析构）、双点站点键碰撞防线、局部借用绑定逃逸白名单，E41 全程在默认 borrowCap 下运行。
 - 因改动 compiler/tools/regress.ts 新增 E41，按实施 SOP §5 在导出副本跑完了全量 regress --full --with-cli（41/41 + E16x 2088x6 差异 0）。
 - 范围外既有台账（D261、G-35～G-37/T14）及两项检查器偏严观察未触碰，无需更新 R15 台账。
+- E41 新增 verifyCheckGate 过检守卫，51 条对抗用例中 50 条（含 t3_base_closure_rebind_default 与除 D263 外全部 t12b_*、跨模块与 FC2-8 用例）均已通过 jenny check 零错误；仅 t12b_base_default_same 因基线台账 D263（闭包内 expr? 语句触发 TyCoverageError）列入显式 CHECK_EXEMPTIONS，并防陈旧例外。
+- 验收报告三刀撤回变异 MB（WhileStmt）、ME（walkForStmt）、MD（IfExpr 汇合）在导出副本上逐刀复测均使 E41 立即转红（分别检出 1、1、2 处 ARENA_STALE_ACCESS vs UAF 分歧），且新增显式变异 E-M4 纳入常驻自验必抓 4 例。
+- 无需更新 R15 台账（D263 / D264 已由首轮验收线登记，本轮未发现新缺陷）。
 
 ## 流程摩擦
 

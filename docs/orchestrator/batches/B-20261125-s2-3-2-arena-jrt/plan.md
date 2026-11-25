@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -264,6 +264,12 @@
 - **做了什么**：This task adds an optional switch that lets the reference executor skip arena safety checks it can prove redundant, plus a test that runs every case with skipping on and off and compares the results. The implementation is sound: about 40 attack programs of my own, covering evaluation order, loops, branches, aliasing, cross-module and paired-file shapes, all behave the same in both modes, and no safety defects turned up. It goes back for one test gap. If someone later breaks how the checker treats loops and if-branches, no existing gate catches it, even though that break would let the program read freed arena memory. The test cases also need tidying, because almost all of them fail the type checker for missing type annotations. I logged two pre-existing, unrelated bugs, D263 and D264.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m53s · 测试耗时 3m4s · Token 9.00M（in 126 / out 61.9k / think 20.4k / cache 8.73M） · $4.62 · 66 轮
 - **相关产出**：提交 `09eda007` · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)（共 53 个探针文件） · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-11-25 23:40:26 +09:00）
+
+- **做了什么**：返工两项必改已全部补齐：一是在差分对抗门禁里补上了循环头与分支汇合、内层块析构四类控制流对抗用例及对应显式变异，实测验收报告点名的三刀撤回变异均立刻转红；二是给全部对抗用例补齐了类型标注并去掉了无效释放，加上了自动过检守卫，除唯一受既有基线缺陷阻挡的闭包传播用例列入显式例外名单外，其余五十条对抗用例均零错误过检。全量回归 41 项、目录校验与预检全部通过，待独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m35s · 测试耗时 0s · Token 197.9k（in 142.8k / out 55.1k / think 10.5k / cache 9.58M） · 3 轮
+- **相关产出**：提交 `48ee0a23` · [docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -304,15 +310,18 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h11m（Agent 1h5m + 测试 5m48s）
-- **累计 Token 与费用**：agy 1.20M · claude 9.96M ($5.94)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h25m（Agent 1h19m + 测试 5m48s）
+- **累计 Token 与费用**：agy 1.39M · claude 9.96M ($5.94)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 按决策 Q1 B1-A 微调了 arena_rt.ts 中此前零覆盖的 elideBorrow: true 预留分支以保留入口冲突检查与写检查点（默认 elideBorrow: false 语义零改动），并用 6 原语单测锁死。
   - 按第 0 步补充 #1～#4 补齐了用户 fn drop 钩子阻断（含同块 LIFO 声明与子表达式临时值析构）、双点站点键碰撞防线、局部借用绑定逃逸白名单，E41 全程在默认 borrowCap 下运行。
   - 因改动 compiler/tools/regress.ts 新增 E41，按实施 SOP §5 在导出副本跑完了全量 regress --full --with-cli（41/41 + E16x 2088x6 差异 0）。
   - 范围外既有台账（D261、G-35～G-37/T14）及两项检查器偏严观察未触碰，无需更新 R15 台账。
+  - E41 新增 verifyCheckGate 过检守卫，51 条对抗用例中 50 条（含 t3_base_closure_rebind_default 与除 D263 外全部 t12b_*、跨模块与 FC2-8 用例）均已通过 jenny check 零错误；仅 t12b_base_default_same 因基线台账 D263（闭包内 expr? 语句触发 TyCoverageError）列入显式 CHECK_EXEMPTIONS，并防陈旧例外。
+  - 验收报告三刀撤回变异 MB（WhileStmt）、ME（walkForStmt）、MD（IfExpr 汇合）在导出副本上逐刀复测均使 E41 立即转红（分别检出 1、1、2 处 ARENA_STALE_ACCESS vs UAF 分歧），且新增显式变异 E-M4 纳入常驻自验必抓 4 例。
+  - 无需更新 R15 台账（D263 / D264 已由首轮验收线登记，本轮未发现新缺陷）。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“要做什么 #4”要求把“默认不消除”列为待裁定，但交接单起草早于第 1 单决策单 Q1，A6 已在 2026-11-25 拍板却没回填到本单“用户已定”。实施方只好把已决事项当作 B2 再列一次，验收线按“待裁定非空即 NEED_HUMAN”的规则一并上报，处理办法是在 human_gate 里建议直接确认沿用。
   - 【流程摩擦·claude-acceptance·独立复核】Neither the handoff nor the implementation SOP requires differential or execution adversarial cases to pass `jenny check` first, and `load()` does not run the checker, so 41 of 42 inline cases with E0311 and similar errors got into the gate unnoticed. I had to extract the sources and check them one by one to find this. Suggest the SOP or handoff template require these cases to pass check, with an explicit exception list.
