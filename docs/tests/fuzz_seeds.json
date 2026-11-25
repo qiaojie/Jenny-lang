@@ -2,7 +2,7 @@
   "schema_version": 1,
   "description": "差分模糊测试（compiler/tools/fuzz.ts）种子单一登记表。每次新种子验证从 next_seed 起单调递增分配（若命中 historical_used_seeds 则继续 +1），禁止复用历史已用种子。",
   "default_n": 3000,
-  "next_seed": 20280024,
+  "next_seed": 20280025,
   "historical_used_seeds": [
     1000, 1346, 1355, 1414, 1591, 1606, 1611, 1612, 1619, 1626, 1630, 1633, 1637,
     2359, 2399, 2409, 2413, 2418, 2437, 2442, 2448, 2449, 2461, 2467, 2469, 2472,
@@ -49,6 +49,7 @@
     { "seed": 20280020, "task_id": "T-20261124-s2-3-1d-safe-direct-access", "phase": "ACCEPTING", "allocated_at": "2026-11-24T19:13:39.075Z" },
     { "seed": 20280021, "task_id": "T-20261125-d247-d248-trait-flow-origin", "phase": "ACCEPTING", "allocated_at": "2026-11-25T05:30:00.355Z" },
     { "seed": 20280022, "task_id": "T-20261125-d247-d248-trait-flow-origin", "phase": "ACCEPTING", "allocated_at": "2026-11-25T06:22:23.558Z" },
-    { "seed": 20280023, "task_id": "T-20261125-assoc-proj-category", "phase": "ACCEPTING", "allocated_at": "2026-11-25T10:08:20.394Z" }
+    { "seed": 20280023, "task_id": "T-20261125-assoc-proj-category", "phase": "ACCEPTING", "allocated_at": "2026-11-25T10:08:20.394Z" },
+    { "seed": 20280024, "task_id": "T-20261125-assoc-proj-category", "phase": "ACCEPTING", "allocated_at": "2026-11-25T10:52:43.974Z" }
   ]
 }
