@@ -1,0 +1,22 @@
+// case: E0114-P14
+// spec: surface/02 §1（台账 D258）：多 trait 同名关联类型（`Gt.Item = str`、`Gn.Item = i64`）两侧各自一致且混写 `Self.Item` 与具体类型，互不干扰，零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> str { return self.s }
+}
+impl Gn for Holder {
+  type Item = i64
+  pub fn gn(self) -> i64 { return self.n }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "hi", n: 40 }
+  val r: i64 = h.get().len() + h.gn()
+  assert(r == 42)
+  return r
+}

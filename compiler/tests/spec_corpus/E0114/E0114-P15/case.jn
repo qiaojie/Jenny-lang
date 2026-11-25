@@ -1,0 +1,21 @@
+// case: E0114-P15
+// spec: surface/02 §1（台账 D258，设计卡 FC-3）：`Self.Item` 嵌套在可空、元组、切片、定长数组、泛型容器、错误返回、`heap` 与函数类型各消费位时均递归展开与具体类型一致，零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Tr for H {
+  type Item = i64
+  pub fn f1(self, a: i64?, b: (i64, i64), c: []i64, d: [2]i64) -> Vec<i64> ! E { return Vec.new() }
+  pub fn f2(self, p: heap i64, cb: fn(i64) -> i64) -> i64 { return cb(*p) }
+}
+fn inc(x: i64) -> i64 { return x + 1 }
+pub fn good() -> i64 {
+  val h: H = H { n: 10 }
+  val p: heap i64 = new heap i64 { 41 }
+  val r: i64 = h.f2(p, inc)
+  assert(r == 42)
+  return r
+}

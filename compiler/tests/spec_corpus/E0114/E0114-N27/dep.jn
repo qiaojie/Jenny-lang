@@ -1,0 +1,7 @@
+module case.dep
+
+impl Gt for Holder {
+  type Item = i64
+  fn get(self) -> i64 { return 42 }
+}
+pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }

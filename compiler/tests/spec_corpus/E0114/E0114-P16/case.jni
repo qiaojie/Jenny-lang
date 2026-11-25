@@ -1,0 +1,15 @@
+```jenny_decl
+module case
+
+pub struct Holder { pub s: str }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> str
+}
+pub fn via<T: Gt>(t: T) -> T.Item
+pub fn good() -> i64
+```

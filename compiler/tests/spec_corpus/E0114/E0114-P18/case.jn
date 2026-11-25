@@ -1,0 +1,21 @@
+// case: E0114-P18
+// spec: surface/02 §1、next/01 §1.1（台账 D258 返工）：同 impl 内无 pub 方法在返回与形参位将具体投影 `Holder.Item` 与具体类型 `str` 混写，按本 impl 绑定展开后零诊断且 jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+  fn echo(self, x: str) -> Holder.Item { return x }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val a: str = h.get()
+  val b: str = h.echo("hello")
+  assert(a.len() == 3)
+  assert(b.len() == 5)
+  return a.len() + b.len()
+}

@@ -1,0 +1,17 @@
+```jenny_decl
+module case
+
+pub error E { Fail }
+pub struct H { pub n: i64 }
+pub trait Tr {
+  type Item: Boxable
+  fn f1(self, a: Self.Item?, b: (Self.Item, i64), c: []Self.Item, d: [2]Self.Item) -> Vec<Self.Item> ! E
+  fn f2(self, p: heap Self.Item, cb: fn(Self.Item) -> Self.Item) -> Self.Item
+}
+impl Tr for H {
+  type Item = i64
+  pub fn f1(self, a: Self.Item?, b: (Self.Item, i64), c: []Self.Item, d: [2]Self.Item) -> Vec<Self.Item> ! E
+  pub fn f2(self, p: heap Self.Item, cb: fn(Self.Item) -> Self.Item) -> Self.Item
+}
+pub fn good() -> i64
+```

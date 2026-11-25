@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+
+pub struct Holder { pub s: str }
+pub trait Gt {
+  type Item
+  fn pick(self, a: Self.Item) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  fn pick(self, a: Self.Item) -> Self.Item
+}
+```

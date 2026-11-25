@@ -1,0 +1,22 @@
+// case: E0114-P12
+// spec: surface/02 §1（台账 D258）：本模块与跨模块类型别名（`LocalStr` / `a.MyStr`）与原类型 `str` 在关联类型绑定及方法签名混写，展开别名后解析到同一类型，零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> Self.Item { return self.s }
+}
+impl G2 for Holder {
+  type Item = str
+  pub fn get2(self) -> str { return self.s }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "jenny" }
+  val r: i64 = h.get().len() + h.get2().len()
+  assert(r == 10)
+  return r
+}

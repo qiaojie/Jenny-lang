@@ -1,0 +1,13 @@
+// case: E0114-N26
+// spec: surface/02 §1（台账 D258）：同模块配对 impl 关联类型绑定不一致（.jni `type Item = str; fn get(self) -> Self.Item`，.jn `type Item = i64; fn get(self) -> i64`），无使用点亦报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl Gt for Holder {
+  type Item = i64
+  fn get(self) -> i64 { return 42 }
+}

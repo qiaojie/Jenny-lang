@@ -1,0 +1,15 @@
+// case: E0114-N27
+// spec: surface/02 §1（台账 D258，报告 §4.3 跨模块变体）：依赖模块 dep.jni 写 `Item = str`、dep.jn 写 `Item = i64`，调用方按蓝图把 `dep.via_gt(h)` 当 `str` 用，须报 E0114（不再 check 零诊断、run 报 illtyped）
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+import case.dep
+
+pub fn f() -> i64 {
+  val h: dep.Holder = dep.Holder { s: "abc" }
+  val s: str = dep.via_gt(h)
+  return s.len()
+}

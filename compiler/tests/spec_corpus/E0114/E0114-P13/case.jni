@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub struct W<T: NonView> { pub v: T }
+pub trait Gt {
+  type Item
+  fn make(self) -> Self.Item
+}
+impl<T: NonView> Gt for W<T> {
+  type Item = Vec<T>
+  pub fn make(self) -> Self.Item
+}
+pub fn good() -> i64
+```

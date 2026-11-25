@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+import case.a
+
+pub struct H { pub n: i64 }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for H {
+  type Item = a.Foo
+  fn get(self) -> Self.Item
+}
+```

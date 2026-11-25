@@ -1,0 +1,13 @@
+// case: E0114-N35
+// spec: surface/02 §1（台账 D258）：同模块配对两侧均写 `fn get(self) -> Self.Item` 但关联类型绑定不同（.jni `str` vs .jn `i64`），须在 impl/方法处报 E0114（不再只报 E0345）
+// expect: E0114, E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl Gt for Holder {
+  type Item = i64
+  fn get(self) -> Self.Item { return 42 }
+}

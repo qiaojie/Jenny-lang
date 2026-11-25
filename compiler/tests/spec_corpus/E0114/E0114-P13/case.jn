@@ -1,0 +1,18 @@
+// case: E0114-P13
+// spec: surface/02 §1（台账 D258）：泛型 impl 形参改名（`impl<T: NonView>` ↔ `impl<U: NonView>`）下 `type Item = Vec<T>` 与 `Vec<U>` 按位置归一视为一致，`Self.Item` 与 `Vec<U>` 混写零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl<U: NonView> Gt for W<U> {
+  type Item = Vec<U>
+  pub fn make(self) -> Vec<U> { return Vec.new() }
+}
+pub fn good() -> i64 {
+  val w: W<i64> = W<i64> { v: 7 }
+  val xs: Vec<i64> = w.make()
+  assert(xs.len() == 0)
+  return w.v
+}

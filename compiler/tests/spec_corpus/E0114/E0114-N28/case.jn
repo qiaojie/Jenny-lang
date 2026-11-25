@@ -1,0 +1,15 @@
+// case: E0114-N28
+// spec: surface/02 §1（台账 D258，跨包变体）：依赖包 acme 的 mod.jni 写 `Item = str`、mod.jn 写 `Item = i64`，消费包检查须报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+import acme
+
+pub fn f() -> i64 {
+  val h: acme.Holder = acme.Holder { s: "abc" }
+  val s: str = acme.via_gt(h)
+  return s.len()
+}

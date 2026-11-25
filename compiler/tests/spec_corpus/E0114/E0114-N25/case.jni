@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+
+pub struct Holder { pub n: i64 }
+pub trait Tag {
+  type Item
+  fn tag(self) -> i64
+}
+impl Tag for Holder {
+  type Item = str
+  pub fn tag(self) -> i64
+}
+```
