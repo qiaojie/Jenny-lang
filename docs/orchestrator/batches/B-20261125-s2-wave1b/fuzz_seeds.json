@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261125-s2-wave1b",
+  "seed_range": [
+    258726000,
+    258727000
+  ],
+  "allocations": [
+    {
+      "seed": 258726000,
+      "task_id": "T-20261125-d258-paired-assoc-binding",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-25T14:01:53.097Z"
+    }
+  ]
+}
