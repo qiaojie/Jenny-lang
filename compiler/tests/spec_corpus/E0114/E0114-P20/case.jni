@@ -1,0 +1,16 @@
+```jenny_decl
+module case
+
+pub struct Holder { pub s: str }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+  fn echo(self, x: Self.Item) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> Self.Item
+  pub fn echo(self, x: Holder.Item) -> Self.Item
+}
+pub fn good() -> i64
+```

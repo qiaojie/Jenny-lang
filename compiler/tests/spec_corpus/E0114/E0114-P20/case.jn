@@ -1,0 +1,21 @@
+// case: E0114-P20
+// spec: surface/02 §1、next/01 §1.1（台账 D258 返工）：同 impl 内 pub 方法在返回与形参位混写 `Self.Item`、`Holder.Item` 与具体类型 `str`，按本 impl 绑定展开后零诊断且 jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> Holder.Item { return self.s }
+  pub fn echo(self, x: Self.Item) -> str { return x }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "abcde" }
+  val a: str = h.get()
+  val b: str = h.echo("z")
+  assert(a.len() == 5)
+  assert(b.len() == 1)
+  return a.len() + b.len()
+}

@@ -100,23 +100,28 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
     case "TypeName": {
       const single = t.path.length === 1;
       const firstArgs = t.segArgs[0] ?? [];
-      // 台账 D258（设计卡 FC-2/FC-3/FC-6）：impl 内 Self 与 Self.Name 按本 impl 目标与关联类型绑定展开，seen 阻断自引用循环
+      const renderTailFrom = (start: number): string =>
+        t.path.slice(start).map((s, i) => {
+          const a = t.segArgs[start + i] ?? [];
+          return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
+        }).join(".");
+      // 台账 D258（设计卡 FC-2/FC-3/FC-4/FC-6）：Self.Name 与本 impl 宿主的具体投影共用同一关联类型展开入口，带 seen 环路保护
+      const expandSelfAssoc = (tailStart: number): string | null => {
+        if (env.selfAssoc === undefined || tailStart >= t.path.length) return null;
+        if ((t.segArgs[tailStart] ?? []).length !== 0) return null;
+        const assocName = t.path[tailStart]!;
+        const hit = env.selfAssoc.get(assocName);
+        const cycleKey = `selfAssoc:${assocName}`;
+        if (hit === undefined || seen.has(cycleKey)) return null;
+        const headSer = ser(hit.bound, hit.env, new Set([...seen, cycleKey]));
+        return tailStart + 1 === t.path.length ? headSer : `${headSer}.${renderTailFrom(tailStart + 1)}`;
+      };
       if (t.path[0] === "Self" && firstArgs.length === 0) {
         if (single) {
           if (env.selfType !== undefined) return env.selfType;
-        } else if (env.selfAssoc !== undefined) {
-          const assocName = t.path[1]!;
-          const hit = env.selfAssoc.get(assocName);
-          const cycleKey = `selfAssoc:${assocName}`;
-          if (hit !== undefined && !seen.has(cycleKey)) {
-            const headSer = ser(hit.bound, hit.env, new Set([...seen, cycleKey]));
-            if (t.path.length === 2) return headSer;
-            const tail = t.path.slice(2).map((s, i) => {
-              const a = t.segArgs[i + 2] ?? [];
-              return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
-            }).join(".");
-            return `${headSer}.${tail}`;
-          }
+        } else {
+          const expanded = expandSelfAssoc(1);
+          if (expanded !== null) return expanded;
         }
       }
       if (single && firstArgs.length === 0) {
@@ -124,7 +129,7 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
         if (b !== undefined) return b;
       }
       const idKey = t.declKey;
-      // 设计卡 FC-4：具体关联类型投影（declSegs < path.length，如 Holder.Item / dep.Holder.Item / W<i64>.Item）保留尾段，不塌缩为宿主类型
+      // 设计卡 FC-4：具体关联类型投影（declSegs < path.length，如 Holder.Item / dep.Holder.Item / W<i64>.Item）保留尾段不塌缩为宿主；宿主归一为本 impl 的 selfType 时复用 expandSelfAssoc 展开
       const segs = idKey !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
       const isConcreteProj = idKey !== undefined && segs < t.path.length;
       const hostArgs = t.segArgs[segs - 1] ?? [];
@@ -132,20 +137,23 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
         (idKey !== undefined ? env.aliases.byKey.get(idKey) : undefined) ??
         (single && idKey === undefined ? env.aliases.byName.get(t.path[0]!) : undefined);
       const seenKey = idKey ?? (single ? t.path[0]! : t.path.join("."));
-      const renderTail = (): string =>
-        t.path.slice(segs).map((s, i) => {
-          const a = t.segArgs[segs + i] ?? [];
-          return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
-        }).join(".");
+      const finishHost = (base: string): string => {
+        if (!isConcreteProj) return base;
+        if (env.selfType !== undefined && base === env.selfType) {
+          const expanded = expandSelfAssoc(segs);
+          if (expanded !== null) return expanded;
+        }
+        return `${base}.${renderTailFrom(segs)}`;
+      };
       if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === hostArgs.length) {
         const bind = new Map<string, string>();
         alias.typeParams.forEach((tp, i) => bind.set(tp.name, ser(hostArgs[i]!, env, seen)));
         const base = ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, seenKey]));
-        return isConcreteProj ? `${base}.${renderTail()}` : base;
+        return finishHost(base);
       }
       if (idKey !== undefined) {
         const base = hostArgs.length === 0 ? `@${idKey}` : `@${idKey}<${hostArgs.map((x) => ser(x, env, seen)).join(",")}>`;
-        return isConcreteProj ? `${base}.${renderTail()}` : base;
+        return finishHost(base);
       }
       // 设计卡 FC-5：抽象形参关联类型投影（如 T.Item）首段按位置归一，避免形参改名误报 E0114
       return t.path.map((s, i) => {
