@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
@@ -120,6 +120,12 @@
 - **做了什么**：这一单把 T.Item 这类关联类型统一按泛型形参的规则判定。泛型函数里的复制、重复移交、方法查找和同名结构体撞名都修好了，回归和 fuzz 全部通过。但验收自己写的探针查出问题：泛型容器用具体类型实例化以后（比如 Vec<E<C>>，C.Item 是 str），本单把基线原本能拦住的“视图放进容器”放行了，带检查运行直接报释放后使用。另外，同类写法把 String 当成可复制的情况也还没修；还有一处新增的误拒（泛型结构体字段写 T.Item 时，构造会报约束不满足）。所以退回返工。返工条目都很具体，不需要您裁定。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m19s · 测试耗时 5m44s · Token 5.62M（in 98 / out 41.5k / think 13.5k / cache 5.42M） · $3.19 · 52 轮
 - **相关产出**：提交 `1489ac55` · [docs/tests/2026-11-25_assoc_proj_category_acceptance.md](../../../tests/2026-11-25_assoc_proj_category_acceptance.md) · [docs/tests/2026-11-25_assoc_proj_category_probes/h01_struct_field_proj_copy.jn](../../../tests/2026-11-25_assoc_proj_category_probes/h01_struct_field_proj_copy.jn)（共 61 个探针文件） · [docs/handoff/T-20261125-assoc-proj-category.md](../../../handoff/T-20261125-assoc-proj-category.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-11-25 19:42:05 +09:00）
+
+- **做了什么**：已按验收意见完成全部四项返工修复：补回具体泛型容器里视图关联类型投影的逃逸拦截，补齐具体实例化后容器值所有权与移动检查并同步更新歧义用例，消除了结构体字面量里关联类型投影字段的误报，同时补齐了多特征同名关联类型歧义失败关闭的测试覆盖。全部新增正反例、十组验收留出探针、六处撤回变异测试、全量回归、三千例新种子模糊测试及预检门禁均已通过，零健全性缺陷、零预期外影响。当前已提交至任务分支，处于待独立复核验收状态。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m6s · 测试耗时 0s · Token 817.5k（in 733.9k / out 83.7k / think 23.9k / cache 14.43M） · 3 轮
+- **相关产出**：提交 `efb79161` · [docs/log/tasks/T-20261125-assoc-proj-category.md](../../../log/tasks/T-20261125-assoc-proj-category.md) · [docs/handoff/T-20261125-assoc-proj-category.md](../../../handoff/T-20261125-assoc-proj-category.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,9 +133,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h22m（Agent 1h11m + 测试 10m53s）
-- **累计 Token 与费用**：agy 1.25M · claude 5.62M ($3.19)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h46m（Agent 1h35m + 测试 10m53s）
+- **累计 Token 与费用**：agy 2.07M · claude 5.62M ($3.19)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)
 - **需你留意的事（共 6 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-assoc-proj-category.md §“用户已定”第 35 行注明规范口径开跑前请用户确认且第 78 行要求未确认时发 NEED_HUMAN，但编排器在确认结果未补记进交接单的情况下已启动 STEP0_IMPL；本轮完成全部第 0 步设计卡与隔离原型实测并提交日志后，合并所有待裁定项一次性发出 NEED_HUMAN。

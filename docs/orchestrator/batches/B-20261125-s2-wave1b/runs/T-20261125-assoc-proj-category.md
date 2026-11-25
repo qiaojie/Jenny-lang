@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-assoc-proj-category.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：1489ac55
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h22m（Agent 1h11m + 测试 10m53s）；消耗：agy 1.25M · claude 5.62M ($3.19)
+- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：e339e46b
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h46m（Agent 1h35m + 测试 10m53s）；消耗：agy 2.07M · claude 5.62M ($3.19)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-25 18:57:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b9808b4c |
 | 2026-11-25 19:02:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-assoc-proj-category |
 | 2026-11-25 19:17:56 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 2 个，自主返工） |
+| 2026-11-25 19:42:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 efb79161 |
 
 ## 主控实测
 
