@@ -1,0 +1,12 @@
+struct Node { kind: i64 }
+@safe("H27 只读借用期间同指针字段写")
+fn f(p: arena(mut) Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  p.kind = 3
+  return r.kind
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  return f(p)
+}

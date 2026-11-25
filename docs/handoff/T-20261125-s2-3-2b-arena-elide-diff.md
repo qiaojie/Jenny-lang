@@ -34,6 +34,8 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 - 2026-11-24：P-35 Q3 选 A，后端消除按 R2 的两类前提执行，并配含 `cx03` 的差分测试。
 - 2026-11-25：用户确认拆成两单，与 `B-20261125-s2-wave1b` 并行执行（记录见第 1 单“用户已定”）。
+- 2026-11-25 18:39（第 1 单决策单 `Q1` A6）：`jrt` 默认关闭 Arena 检查消除（`elideArenaChecks: false`），由显式开关开启并做差分对抗测试。
+- 2026-11-25 22:31（本单决策单 `Q1` 选 A）：B1 选 A（仅微调 `arena_rt.ts` 中 `elideBorrow: true` 预留分支约 12 行，保留入口冲突检查与写检查点，仅跳过 `checkBorrowCap` / 侧表登记 / `KR`，默认 `elideBorrow: false` 路径零改动）；B2 确认沿用 Q1 A6 与四层开关命名（`GenOptions.elideArenaChecks`、`run.ts` `load(..., genOpts)`、`jenny run --elide-arena-checks`、`JENNY_ELIDE_ARENA_CHECKS=1`），并落实第 0 步补充 #1～#5。
 
 ---
 
@@ -106,3 +108,91 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 1. 全部改动提交到 `orch/T-20261125-s2-3-2b-arena-elide-diff`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-s2-3-2b-arena-elide-diff` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡（共用设计卡 §11 加任务日志）结构合格：单一出口、3 处差距、两类前提判定器、12 条失败关闭防线、）
+
+- **选择：** A（（推荐）B1 选 A：只改 arena_rt.ts 中 elideBorrow:true 分支的约 12 行，保留入口冲突检查和写检查，只跳过 checkBorrowCap、登记和 KR，默认关闭路径不变；B2 确认沿用 Q1 的 A6 和四层开关命名；step0_notes 追加进交接单后直接进入编码）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续
+- **拍板人与时间：** human，2026-11-25 22:31:13 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2b-arena-elide-diff_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **完成方与日期：** `agy-code`，2026-11-25
+- **分支与主要提交：** `orch/T-20261125-s2-3-2b-arena-elide-diff`；代码提交 `6aab889e`（另含第 0 步设计卡 `fe71dc7d` 与收尾文档提交）
+- **任务日志：** [`docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md`](../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)
+
+### 核心产出
+
+1. **`compiler/src/backend/js/arena_elide.ts`（新增，根本解决）**：实现 `ArenaElideAnalyzer implements ArenaElidePolicy`（零 `verify/`、零 `sema/` 导入，零模块级可变状态，已入 `jrt_tests.ts` 导入守卫，未来 `S2.6` 可平移至 `backend/lower/`），涵盖两类检查消除、补充 #1 用户 `fn drop` 析构钩子（`DropStmt`/覆写旧值/内层块出口/同块 LIFO 后续声明/语句末临时值）、补充 #2 `prepare` 阶段站点键碰撞失败关闭、补充 #3 局部借用绑定逃逸白名单，及 3 个故障注入变异（`E-M1`/`E-M2`/`E-M3`）。
+2. **`compiler/runtime/arena_rt.ts`、`arena_emit.ts`、`gen.ts`、`run.ts`、`jenny.ts`（根本解决）**：按 Q1 B1-A 仅微调 `arena_rt.ts` 中 `elideBorrow: true` 预留分支保留入口冲突检查与写检查点（`elideBorrow: false` 默认语义零变化）；`arena_emit.ts` 增加 `preparePolicy` 与 `emitAccess` 碰撞防线；打通 `GenOptions.elideArenaChecks`、`run.ts` `load(..., genOpts)`、`jenny run --elide-arena-checks`、`JENNY_ELIDE_ARENA_CHECKS=1` 四层开关（默认关）。
+3. **`compiler/tools/arena_elide_diff.ts`（新增，`E41`）与 `compiler/tests/runtime/jrt_tests.ts`**：差分对抗测试进 `regress.ts` 作为 `E41` 并同步 `regression_catalog.md` §1；`jrt_tests.ts` 补锁补充 #1/#2/#3/#4（94 passed）。
+4. **文档闭环**：同步设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` §11（含 G4 `文件:行号` 回填）、提案 P-35 卷首与总表 `README.md` 状态（不改正文）。无需更新 R15 台账。
+
+### 实测验证（提交态 `6aab889e` 导出副本）
+
+- **`E41`（`tools/arena_elide_diff.ts`）**：**69 例（对抗 47 + 语料正例 22）分歧 0**，访问点 **131**，实测消除 ① **31（23.7%）** / ② **11（8.4%）**，站点碰撞 **0**；3 个故障注入变异全抓（`E-M1` 7 例、`E-M2` 16 例、`E-M3` 13 例）；CLI 开关端到端通过。
+- **2 刀导出副本撤回变异**：`R-M1`（撤别名写检查点）转红 **7** 例（全部 `cx03`）；`R-M2`（撤 kill 点判定）转红 **17** 例（`cx01`、`T1`、`T3`、`drop_hook_class1_kill`，全由 `ARENA_STALE_ACCESS`/`Invalid` 变为 `violation(UAF)`）。
+- **全量回归**：`node tools/regress.ts --full --with-cli` **41 / 41 项通过**（`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 69/69 分歧 0、`E16x` 2088 条 × 6 遍差异 0）；`--catalog` **309 / 309 一致**。
+- **新种子模糊**：`fuzz.ts --n 3000 --seed 20290101 --show 0` 接受 374，**健全性缺陷 0（内存）/ 0（类型）**。
+- **`patch_census`**：对 `origin/develop`（`6e0b9fd8`）为 **`R -1`（`gen.ts` 55 (-1)），其余 S/F/T/W/K/G 全为 `+0`**。
+- **`docs_audit` & `preflight`**：失效链接 **0**；`preflight.ts` 退出码 **0**。
+
+### 未做 / 交接给后续
+
+- 阶段 4 C99 后端的消除与差分测试不在本单（待阶段 4）；抽 `backend/lower/` 不在本单（待 `S2.6`）；`D261`、`G-35`～`G-37`/`T14` 保持原状态不触碰。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式首轮，验收对象 `8dff6eb9`）
+- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md)；留出探针 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md)
+- **实现：** 判定器、`arena_rt.ts` B1-A 微调、四层开关透传审阅合格，修法性质均为根本；29 个单文件留出探针 + 4 个跨模块 / 配对入口 + 7 条过检复核版，开 / 关消除全部一致，本单健全性缺陷 0。
+- **退回原因（漏测）：** 撤回设计卡 `FC2-8` 的三处控制流防线（`while` 循环头清空、`for` 循环头清空、`if` 分支汇合清空）后，`E41` 与 `jrt_tests` 全绿，开消除模式会产生 `violation(UAF)`，只有验收线探针 `h07` / `h30` / `h19` / `h21` 能抓到。
+- **必改清单：**
+  1. 把上述四种控制流形态加进 `E41` 对抗用例（`expectOff` 断言 `ARENA_STALE_ACCESS`），最好配一个“汇合 / 循环头不清空”的显式变异纳入自验；任务日志记录三刀撤回转红实测。
+  2. `E41` 内联与跨模块用例补齐类型标注、去掉对无资源值的 `drop`，做到 `jenny check` 零错误；确属检查器静态拒绝或受 `D267` 阻挡的用例（`t3_base_closure_rebind_default`、`t12b_*`）列例外名单并写理由，建议加“除例外外 `check` 零错误”断言。
+- **新登记台账（范围外、基线既有）：** `D267`（闭包体 `expr?` 语句令检查器崩溃）、`D268`（用户自定义 `fn assert` 被 `jrt` 静默替换为内建断言）。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **完成方与日期：** `agy-code`，2026-11-25（对照首轮验收报告 [`2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) §7 两项必改清单）
+- **分支与返工提交：** `orch/T-20261125-s2-3-2b-arena-elide-diff`；代码提交 `b3ca01bf`（另含返工文档提交）
+
+### 返工改动（均为根本解决 / 测试补锁，无临时补丁）
+
+1. **把 `FC2-8` 控制流防线锁进 `E41` 并增显式变异 `E-M4`**：
+   - 在 `compiler/tools/arena_elide_diff.ts` 新增 4 条控制流对抗用例（`fc2_8_while_loop_kill` 同 `h07`、`fc2_8_for_loop_kill` 同 `h30`、`fc2_8_if_merge_kill` 同 `h19`、`fc2_8_inner_block_arena_drop` 同 `h21`），每条 `expectOff` 均断言 `Fault("ARENA_STALE_ACCESS")`；
+   - 在 `compiler/src/backend/js/arena_elide.ts` 新增第 4 个故障注入变异 `ignore_cf_merge_and_loop_clear`（`E-M4`），覆盖 `WhileStmt` / `walkForStmt` 循环头与 `IfExpr` 分支汇合不清空，纳入 `MUTANT_CHECKS` 必抓全部 4 条 `FC2-8` 用例。
+2. **`E41` 对抗用例过检与过检守卫**：
+   - 补齐全部 51 条内联与跨模块对抗用例的类型标注，消除对无资源值的 `drop`（`E0221`），并修正跨模块入口文件名 `app.jn` 与 `e2e_p1_p2_p5_p8_p10_p11` 块作用域释放；
+   - 在 `arena_elide_diff.ts` 新增 `verifyCheckGate` 与显式例外表 `CHECK_EXEMPTIONS`（仅 1 例 `t12b_base_default_same`，受基线 `D267` 闭包 `expr?` 语句 `TyCoverageError` 阻挡），硬断言所有非例外用例（50 / 51）通过 `jenny check` 零错误且例外表无陈旧项。
+
+### 返工提交态实测（`b3ca01bf` 导出副本）
+
+- **`E41`**：**73 例（对抗 51 [check 过检 50 / 例外 1] + 语料正例 22）分歧 0**，访问点 **139**，实测消除 ① **30（21.6%）** / ② **12（8.6%）**，站点碰撞 **0**；变异自验 **`E-M1` 抓 8 例、`E-M2` 抓 16 例、`E-M3` 抓 13 例、`E-M4` 抓 4 例**；CLI 开关通过。
+- **验收报告 3 刀撤回变异复测（`b3ca01bf` 导出副本，每刀只动一处）**：
+  - **MB**（`WhileStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_while_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
+  - **ME**（`walkForStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_for_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
+  - **MD**（`IfExpr` 分支汇合不清空）：`E41` 转红（`exit=1`），`fc2_8_if_merge_kill` 与 `fc2_8_inner_block_arena_drop` 共 2 处报 `ARENA_STALE_ACCESS` vs `violation(UAF)`。
+- **门禁**：`node tools/regress.ts` **41 / 41 项通过**（`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 73/73 分歧 0）；`--catalog` **309 / 309 一致**；`patch_census` 维持 **`R -1` 其余 `+0`**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 **0**。无需更新台账（`D267` / `D268` 已由验收线登记）。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式复核轮，验收对象 `fac88d1f`）
+- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md)
+- **核对：** 上轮两项必改都已完成。首轮 MB / ME / MD 三刀撤回（`while` / `for` 循环头、`if` 汇合不清空）在新 `E41` 上全部转红；`E41` 过检守卫有效（删掉唯一例外后转红），验收线独立逐段 `check` 45 / 46 段零错误，唯一例外是 `D267`。实现部分未变，修法性质维持根本；留出探针 36 / 36 + 跨模块 4 个入口开 / 关一致；本单健全性缺陷 0。
+- **收尾：** P-35 卷首 `S2.3-2b` 状态行与提案总表已追加“已验收”。交接单没有点名要关闭的台账条目；`D267`、`D268` 仍开放。

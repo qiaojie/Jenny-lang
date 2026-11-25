@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+@safe("H19 分支内 kill 汇合后访问")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val pre: i64 = p.kind
+  if pre == 11 {
+    d.arena = BumpArena.new(64)
+  }
+  return pre + p.kind
+}

@@ -1,0 +1,11 @@
+
+struct Node { kind: i64 }
+@safe("T3 闭包重绑前导支配后必须失效")
+fn run() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  val pre: i64 = p.kind
+  val f = fn[mut a]() -> void { a = BumpArena.new(64) }
+  f()
+  return pre + p.kind
+}

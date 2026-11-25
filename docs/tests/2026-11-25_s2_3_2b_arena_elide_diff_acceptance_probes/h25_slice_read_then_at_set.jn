@@ -1,0 +1,12 @@
+fn f(s: arena(mut) []i64, t: arena(mut) []i64) -> i64 ! ArenaError {
+  val v: []i64 = s.get()?
+  t.at(0).set(77)?
+  return v[0]
+}
+@safe("H25 只读切片借用期间经 at() 元素指针别名写")
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val src: [3]i64 = [1, 2, 3]
+  val s: arena(mut) []i64 = a.alloc_slice_mut(src.as_slice())
+  return f(s, s)
+}

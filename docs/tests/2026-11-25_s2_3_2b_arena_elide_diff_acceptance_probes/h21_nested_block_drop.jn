@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+@safe("H21 内层块持有 BumpArena 出口析构后外层访问")
+fn run() -> i64 {
+  val z: BumpArena = BumpArena.new(8)
+  var p: arena(mut) Node = new arena(z) Node { kind: 1 }
+  var pre: i64 = 0
+  if true {
+    val a: BumpArena = BumpArena.new(64)
+    p = new arena(a) Node { kind: 11 }
+    pre = p.kind
+  }
+  return pre + p.kind
+}

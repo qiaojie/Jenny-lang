@@ -43,16 +43,28 @@ export interface ArenaAccessRequest {
   readonly astNode: Expr | Stmt;
 }
 
-/** 第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）预留消除策略接口；第 1 单固定挂 `NO_ELIDE_POLICY` */
+/** 第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）检查消除策略接口；默认固定挂 `NO_ELIDE_POLICY` */
 export interface ArenaElidePolicy {
+  /** 在全部 CoreModuleFile 完成定型之后、函数发射之前调用一次 */
+  prepare?(
+    files: readonly CoreModuleFile[],
+    expandAlias: (t: TypeExpr | null) => TypeExpr | null,
+  ): void;
   elideDomainCheck(req: ArenaAccessRequest): boolean;
   elideBorrowEntry(req: ArenaAccessRequest): boolean;
+  /** 可选：报告 prepare 阶段检出的站点键碰撞次数（步骤 0 补充 #2） */
+  readonly siteCollisions?: number;
 }
 
 export const NO_ELIDE_POLICY: ArenaElidePolicy = {
   elideDomainCheck: () => false,
   elideBorrowEntry: () => false,
 };
+
+/** 站点复合键：以全量位置五元组 + ArenaOpKind 标识，免疫 AST 节点对象复用并用于防碰撞检测 */
+export function arenaSiteKey(span: SourceSpan, op: ArenaOpKind): string {
+  return `${span.file}:${span.startLine}:${span.startCol}:${span.endLine}:${span.endCol}#${op}`;
+}
 
 /**
  * 查询 `methodName` 是否属于 `arena` 胖指针内建闭集方法（直接消费 `sema/builtin_index.ts` / `arena.jni` 单一真值源）。
@@ -90,15 +102,18 @@ export interface ArenaEmitterStats {
   totalChecks: number;
   elidedDomainChecks: number;
   elidedBorrowEntries: number;
+  siteCollisions: number;
 }
 
 export class ArenaEmitter {
   private readonly scopesByFile = new Map<string, readonly SafeScopeInfo[]>();
+  private readonly emittedDecisions = new Map<string, { readonly astNode: Expr | Stmt; readonly elideCheck: boolean; readonly elideBorrow: boolean }>();
   private readonly policy: ArenaElidePolicy;
   readonly stats: ArenaEmitterStats = {
     totalChecks: 0,
     elidedDomainChecks: 0,
     elidedBorrowEntries: 0,
+    siteCollisions: 0,
   };
 
   constructor(policy: ArenaElidePolicy = NO_ELIDE_POLICY) {
@@ -109,16 +124,40 @@ export class ArenaEmitter {
     this.scopesByFile.set(file, collectSafeScopes(ast, true));
   }
 
+  preparePolicy(
+    files: readonly CoreModuleFile[],
+    expandAlias: (t: TypeExpr | null) => TypeExpr | null,
+  ): void {
+    this.policy.prepare?.(files, expandAlias);
+    if (typeof this.policy.siteCollisions === "number" && this.policy.siteCollisions > 0) {
+      this.stats.siteCollisions += this.policy.siteCollisions;
+    }
+  }
+
   /**
    * 后端唯一静态 `arena` 访问发射出口：
    * - 统一查 `core/safe_scope.ts` 附带最内层 `@safe` 位置与理由（零 `verify/` 依赖）；
-   * - 统一经 `ArenaElidePolicy` 产出 `elideCheck` / `elideBorrow`（第 1 单恒 `false`）；
+   * - 统一经 `ArenaElidePolicy` 产出 `elideCheck` / `elideBorrow`（默认恒 `false`）；
+   * - 站点键防碰撞（步骤 0 补充 #2）：同一 `(spanKey, op)` 被多次发射且 AST 位置不同或结论不同时强制回退不消除并计入 `siteCollisions`；
    * - 统一生成 `rt.arenaAccess(op, track, ptr, opts, site)` 调用表达式。
    */
   emitAccess(req: ArenaAccessRequest, siteCode: string): string {
     this.stats.totalChecks++;
-    const elideCheck = this.policy.elideDomainCheck(req);
-    const elideBorrow = this.policy.elideBorrowEntry(req);
+    const key = arenaSiteKey(req.span, req.op);
+    let elideCheck = this.policy.elideDomainCheck(req);
+    let elideBorrow = this.policy.elideBorrowEntry(req);
+
+    const prev = this.emittedDecisions.get(key);
+    if (prev !== undefined) {
+      if (prev.astNode !== req.astNode || prev.elideCheck !== elideCheck || prev.elideBorrow !== elideBorrow) {
+        this.stats.siteCollisions++;
+        elideCheck = false;
+        elideBorrow = false;
+      }
+    } else {
+      this.emittedDecisions.set(key, { astNode: req.astNode, elideCheck, elideBorrow });
+    }
+
     if (elideCheck) this.stats.elidedDomainChecks++;
     if (elideBorrow) this.stats.elidedBorrowEntries++;
 

@@ -1,0 +1,21 @@
+
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+struct Reader { tag: i64 }
+impl Reader {
+  fn trigger(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.tag
+  }
+}
+@safe("cx01 原形：只读方法内经回调重建宿主")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val ro: Reader = Reader { tag: 1 }
+  val cb = fn[mut d]() -> void { d.arena = BumpArena.new(64) }
+  val pre: i64 = p.kind
+  val _k: i64 = ro.trigger(cb)
+  return pre + p.kind
+}

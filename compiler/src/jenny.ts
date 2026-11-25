@@ -171,7 +171,7 @@ const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail
 function cmdRun(args: string[]): number {
   const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--fn");
   if (file === undefined) {
-    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles]");
+    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks]");
     return 1;
   }
   const json = args.includes("--json");
@@ -217,7 +217,9 @@ function cmdRun(args: string[]): number {
   }
   // 把装载的包图交给生成：各输入带自己的包身份与 `[dependencies]` 别名，多包执行不串
   // `--strict-handles`（J1）：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置，供 CI 拦下这类程序
-  const ld = load(inputs, undefined, pkg, { strict: args.includes("--strict-handles") });
+  // `--elide-arena-checks` / `JENNY_ELIDE_ARENA_CHECKS=1`（决策 Q1 A6/B2）：默认关闭，显式开启 Arena 后端检查消除
+  const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
+  const ld = load(inputs, undefined, pkg, { strict: args.includes("--strict-handles") }, { elideArenaChecks });
   const decls = collectDecls(inputs.map((i) => i.ast));
   const outcomes: TestOutcome[] = [];
   if (fnName !== null) {

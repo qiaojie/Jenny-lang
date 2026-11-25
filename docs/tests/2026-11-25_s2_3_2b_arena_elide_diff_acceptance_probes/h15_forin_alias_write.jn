@@ -1,0 +1,15 @@
+@safe("H13 别名写")
+fn f(s: arena(mut) []i64, t: arena(mut) []i64) -> i64 ! ArenaError {
+  var sum: i64 = 0
+  for x in s {
+    t[0] = 50
+    sum = sum + x
+  }
+  return sum
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val src: [3]i64 = [1, 2, 3]
+  val s: arena(mut) []i64 = a.alloc_slice_mut(src.as_slice())
+  return f(s, s)
+}

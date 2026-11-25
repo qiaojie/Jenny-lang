@@ -1,0 +1,10 @@
+struct Node { kind: i64 }
+@safe("H20 容器内 BumpArena 被覆写")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var arr: [1]BumpArena = [own a]
+  val pre: i64 = p.kind
+  arr[0] = BumpArena.new(64)
+  return pre + p.kind
+}

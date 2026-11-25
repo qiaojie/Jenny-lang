@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
+  val g: Node = p.get_mut()?
+  val o: Node? = q.get_opt()
+  g.kind = 5
+  if o is null { return -7 }
+  return g.kind
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  return f(p, p)
+}

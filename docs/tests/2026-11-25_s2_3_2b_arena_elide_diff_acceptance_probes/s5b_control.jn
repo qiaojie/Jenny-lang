@@ -1,0 +1,9 @@
+fn chk(c: bool) -> void {
+  val x: [1]i64 = [1]
+  val i: isize = 5
+  val y: i64 = x[i]
+}
+fn run() -> i64 {
+  chk(true)
+  return 1
+}

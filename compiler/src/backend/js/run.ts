@@ -21,7 +21,8 @@ import {
   type Value,
   Violation,
 } from "../../../runtime/jrt.ts";
-import { dictTmpl, type GenInput, generateJs } from "./gen.ts";
+import { dictTmpl, type GenInput, type GenOptions, generateJs } from "./gen.ts";
+import type { ArenaEmitterStats } from "./arena_emit.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import { loadPackage, reachableModules, type LoadedPackage } from "../../module/package.ts";
@@ -119,10 +120,18 @@ export interface Loaded {
   readonly unsupported: readonly string[];
   /** 全装载单元（含依赖模块）的类型与别名声明，供自动驱动构造跨包与别名实参 */
   readonly allDecls?: Decls;
+  /** Arena 后端静态检查发射与消除统计（默认不消除时 elided 均为 0） */
+  readonly arenaStats: ArenaEmitterStats;
 }
 
-export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: LoadedPackage | null = null, opts: RuntimeOptions = {}): Loaded {
-  const { code, unsupported, typeQuery } = generateJs(inputs, pkg);
+export function load(
+  inputs: readonly GenInput[],
+  budget = 1_000_000,
+  pkg: LoadedPackage | null = null,
+  opts: RuntimeOptions = {},
+  genOpts: GenOptions = {},
+): Loaded {
+  const { code, unsupported, typeQuery, arenaStats } = generateJs(inputs, pkg, genOpts);
   const allDecls = collectDecls(inputs.map((i) => i.ast));
   const install = runInNewContext(`(function () {\n${code}\n})()`, {}) as (
     rt: Runtime,
@@ -134,7 +143,7 @@ export function load(inputs: readonly GenInput[], budget = 1_000_000, pkg: Loade
   rt.enter(); // 全局作用域（调用实参的临时与驱动绑定）
   const m = install(rt, J);
   // 生成代码在 vm 沙箱的 realm 中创建对象；测试表转成宿主 realm 的数组
-  return { rt, fns: m.fns, tests: Array.from(m.tests, (t) => ({ ...t })), code, unsupported, allDecls };
+  return { rt, fns: m.fns, tests: Array.from(m.tests, (t) => ({ ...t })), code, unsupported, allDecls, arenaStats };
 }
 
 /** 执行一个零参函数并归类（蓝图测试与驱动共用）；本次运行记录的轻微级事件条数附在结果里（J2） */

@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn check_it(c: bool, cb: fn() -> void) -> void { cb() }
+@safe("H12b 改名无冲突对照")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val cb = fn[mut d]() -> void { d.arena = BumpArena.new(64) }
+  val pre: i64 = p.kind
+  check_it(true, cb)
+  return pre + p.kind
+}

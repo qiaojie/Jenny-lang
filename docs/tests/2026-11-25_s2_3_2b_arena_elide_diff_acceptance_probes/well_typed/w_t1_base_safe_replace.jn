@@ -1,0 +1,14 @@
+
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
+@safe("T1 D244 泛型 replace_doc 前导支配后必须失效")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val old_p: arena Node = d.root
+  val pre: i64 = old_p.kind
+  replace_doc<Doc>(mut d, own Doc { arena: BumpArena.new(64), root: null })
+  return pre + old_p.kind
+}

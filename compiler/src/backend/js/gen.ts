@@ -68,7 +68,9 @@ import {
   isArenaBuiltinMethodName,
   isArenaSliceOrStr,
   type ArenaElidePolicy,
+  type ArenaEmitterStats,
 } from "./arena_emit.ts";
+import { createArenaElidePolicy } from "./arena_elide.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
@@ -92,9 +94,11 @@ interface CoreGenInput {
 }
 
 export interface GenOptions {
-  /** 第 2 单预留：注入 Arena 检查消除策略（第 1 单固定使用 NO_ELIDE_POLICY） */
+  /** 是否开启 Arena 后端检查消除（决策 Q1 A6/B2：默认 false；显式传 `arenaElidePolicy` 时优先） */
+  readonly elideArenaChecks?: boolean;
+  /** 注入自定义 Arena 检查消除策略（如变异策略测试；未提供时按 `elideArenaChecks` 选择） */
   readonly arenaElidePolicy?: ArenaElidePolicy;
-  /** R3 一致性守卫观测钩子：记录生成器按借用位发射的 `get()` 源码 span（无模块级状态） */
+  /** 设计卡 R3 一致性守卫观测钩子：记录生成器按借用位发射的 `get()` 源码 span（无模块级状态） */
   readonly onArenaBorrowGet?: (span: SourceSpan) => void;
 }
 
@@ -104,6 +108,8 @@ export interface GenResult {
   readonly unsupported: readonly string[];
   /** R9-B2：运行期字典的布局与 typeid 查询器——与静态 sizeof/alignof/typeid 同一组函数、同一 TypeQueryContext */
   readonly typeQuery: RtTypeQuery;
+  /** Arena 后端静态检查发射与消除统计 */
+  readonly arenaStats: ArenaEmitterStats;
 }
 
 /** R9-B2：装载器注入 jrt 的类型查询接口（ty 为字典携带的具体类型 TypeExpr JSON） */
@@ -402,7 +408,10 @@ export class JsGen {
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
 
   constructor(opts: GenOptions = {}) {
-    this.arenaEmit = new ArenaEmitter(opts.arenaElidePolicy ?? NO_ELIDE_POLICY);
+    const policy =
+      opts.arenaElidePolicy ??
+      (opts.elideArenaChecks === true ? createArenaElidePolicy() : NO_ELIDE_POLICY);
+    this.arenaEmit = new ArenaEmitter(policy);
     this.onArenaBorrowGet = opts.onArenaBorrowGet;
   }
 
@@ -459,6 +468,7 @@ export class JsGen {
         installNameTable(genFiles, genKeys); // 检查器按它自己的文件集重设了唯一名表，换回生成的表（标签只由生成的输入决定）
       }
     }
+    this.arenaEmit.preparePolicy(genFiles, this.expandAliasFn);
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
     for (const s of this.structs.values()) this.emitType(s);
@@ -546,7 +556,7 @@ export class JsGen {
         }
       }),
     };
-    return { code: this.lines.join("\n"), unsupported: this.unsupported, typeQuery };
+    return { code: this.lines.join("\n"), unsupported: this.unsupported, typeQuery, arenaStats: this.arenaEmit.stats };
   }
 
   private initBuiltins(): void {
