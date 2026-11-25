@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
@@ -33,6 +33,7 @@
 | P08 | T-20261125-assoc-proj-category | 返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr：本单修 D256（Major，健全性） | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P09 | T-20261125-d258-paired-assoc-binding | 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-d258-paired-assoc-binding.md § | 低 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
 | P10 | T-20261125-d258-paired-assoc-binding | 完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分：任务 T-20261125-d258- | 低 | 已处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
+| P11 | T-20261125-d258-paired-assoc-binding | 验收线退回：compiler/src/frontend/blueprint_signature.ts 的 ser() 具体投影分支：宿主规范化后等于当前 imp | 中 | 待处理 | [issues/T-20261125-d258-paired-assoc-binding.md](issues/T-20261125-d258-paired-assoc-binding.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -188,6 +189,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-d258-paired-assoc-binding。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m30s
 - **相关产出**：提交 `93a288a9`
+
+#### 步骤 5：独立验收（REWORK）（2026-11-25 23:11:11 +09:00）
+
+- **做了什么**：这一单让编译器在 .jni 和 .jn 对同一个 impl 写了不同关联类型时报 E0114，原来的漏洞已经堵上：26 条独立探针里，基线漏掉的 15 种写法现在都能报出来，模糊测试和全量回归也没有发现新的健全性问题。不过把不带 pub 的 trait 方法纳入签名比较之后，在同一个 impl 里写 `Holder.Item` 和写 `str`（或 `Self.Item`）这种本来等价的写法会被误拒。这种程序以前能编译、能运行，属于本单造成的回退，所以退回返工。改法很局部，我在临时副本上试过，大约 8 行就能修好，不需要你再拍板。另外顺手记了两条老问题：D265（自由函数里写 `Holder.Item` 同样会误拒）和 G-38（impl 里多写 trait 没声明的关联类型，规范没规定该怎么处理），都留到后续单。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m58s · 测试耗时 6m13s · Token 3.29M（in 64 / out 41.0k / think 13.0k / cache 3.10M） · $2.63 · 35 轮
+- **相关产出**：提交 `a9875784` · [docs/tests/2026-11-25_d258_paired_assoc_binding_acceptance.md](../../../tests/2026-11-25_d258_paired_assoc_binding_acceptance.md) · [docs/tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs](../../../tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs) · [docs/handoff/T-20261125-d258-paired-assoc-binding.md](../../../handoff/T-20261125-d258-paired-assoc-binding.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -212,9 +219,9 @@
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 46m28s（Agent 40m59s + 测试 5m30s）
-- **累计 Token 与费用**：agy 819.0k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h1m（Agent 49m57s + 测试 11m43s）
+- **累计 Token 与费用**：agy 819.0k · claude 3.29M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
 - **需你留意的任务事项（共 3 项）**：
   - 第 0 步成分清扫新登记 2 条范围外基线 Minor 台账 D263（配对 impl 类型形参约束不一致）与 D264（配对 const/static 声明不一致），留后续单排期，本单未扩大范围。
