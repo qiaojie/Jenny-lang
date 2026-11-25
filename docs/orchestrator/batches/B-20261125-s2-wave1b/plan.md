@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -37,6 +37,8 @@
 | P12 | T-20261125-d242-d245-decl-rules | 完成 D242 + D245 ②③ 第 0 步根因定位、正交扫描、导出副本全仓 impact_scan 预扫（4,876：B、C、D 三项（D245 ②③：`@ | 中 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 | P13 | T-20261125-d242-d245-decl-rules | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 258726002 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 | P14 | T-20261125-d242-d245-decl-rules | 查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25：主控用新种子 258726002 跑差 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
+| P15 | T-20261125-d242-d245-decl-rules | 验收线在导出副本里改了 1 个允许范围之外的文件，已忽略不回写：docs/handoff/T-20261126-pattern-head-spec-backfi | 低 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
+| P16 | T-20261125-d242-d245-decl-rules | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 待处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -51,6 +53,7 @@
 | Q03 | T-20261125-d258-paired-assoc-binding | 规范裁定：完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分 | 已拍板 | 选 A：确认规范澄清稿 | [decisions/T-20261125-d258-paired-assoc-binding_Q1.md](decisions/T-20261125-d258-paired-assoc-binding_Q1.md) |
 | Q04 | T-20261125-d242-d245-decl-rules | 规范裁定：完成 D242 + D245 ②③ 第 0 步根因定位、正交扫描、导出副本全仓 impact_scan 预扫（4,876 | 已拍板 | 选 A：是否可以让验收线开个小单把规范回填？ | [decisions/T-20261125-d242-d245-decl-rules_Q1.md](decisions/T-20261125-d242-d245-decl-rules_Q1.md) |
 | Q05 | T-20261125-d242-d245-decl-rules | 范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25 | 已拍板 | 选 A：好的 | [decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md) |
+| Q06 | T-20261125-d242-d245-decl-rules | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 待拍板 | — | [decisions/T-20261125-d242-d245-decl-rules_Q3.md](decisions/T-20261125-d242-d245-decl-rules_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -274,6 +277,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261125-d242-d245-decl-rules。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m22s
 - **相关产出**：提交 `331ebe59`
+
+#### 步骤 9：独立返工复核（REWORK）（2026-11-26 03:04:45 +09:00）
+
+- **做了什么**：这一单修的四个问题基本都修对了：模式类型头不相容现在会报错，@tls static 不再误报，全局共享静态也开始检查 Send。撤回修复的变异测试全部变红，我另写的留出探针也都符合预期。问题出在您 Q5 批准一并修的“静态变量不准改、不准拿走”：用 `pkga.T_DOC` 或 `ext.T_DOC` 这种“模块名.变量名”的写法去改或拿走静态变量，现在仍然不报错，可能导致同一份数据被释放两次；改成先导入再直接写变量名就能正确报错。原因很清楚，修起来也是局部改动，所以退回实施线补上。另外按您的备注，我开了一个小单，等这一单合并后把 Q1–Q5 的裁定写进规范。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m6s · 测试耗时 6m7s · Token 5.89M（in 98 / out 45.8k / think 13.7k / cache 5.67M） · $3.42 · 52 轮
+- **相关产出**：提交 `17001da2` · [docs/tests/2026-11-25_d242_d245_decl_rules_acceptance_rework.md](../../../tests/2026-11-25_d242_d245_decl_rules_acceptance_rework.md) · [docs/tests/2026-11-25_d242_d245_rework_probes/README.md](../../../tests/2026-11-25_d242_d245_rework_probes/README.md)（共 70 个探针文件） · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -317,11 +326,11 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h29m（Agent 1h13m + 测试 16m55s）
-- **累计 Token 与费用**：agy 1.04M
+- **结论**：当前等待你拍板（健全性红线：第 2 轮验收仍有健全性缺陷（1 个））。
+- **总耗时拆解**：总 1h45m（Agent 1h22m + 测试 23m2s）
+- **累计 Token 与费用**：agy 1.04M · claude 5.89M ($3.42)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 建议独立验收通过后由验收线开立轻量规范回填小单，将本次 Q1–Q4 拍板的模式类型头相容通用条文、handle/dyn/类型形参报 E0345 及 heap/borrow 嵌套与异型口径补入 core/01 §1.4、next/00 §5.1 与 next/05。
   - 按 Q5 拍板顺手根治了静态绑定赋值（由 E0348 修正为 E0106）及对 static/@tls static 显式 own/drop/own self 漏报（修正为 E0211）的同源问题。
   - 第 0 步新登记范围外台账 2 条：D269（jrt 未实现 StaticDecl 代码生成，static/@tls static 正例沿用 exec: skip）与 D270（@tls static 漏查 TreeOnly 载荷报 E0335）。
@@ -329,4 +338,5 @@
   - 按用户 Q2 拍板选 A 顺手修复 compiler/tools/fuzz.ts:875（原 D253 遗漏）并新登记台账 D271（待验收）：按去后缀主干数 > 1 移出 9 个含兄弟 .jni 目录种子（种子池 1984 → 1975），保留全部 79 个同主干配对 .jn+.jni 目录种子。
   - 建议独立验收通过后由验收线开立轻量规范回填小单，将本次 Q1–Q4 拍板的模式类型头相容边界口径补入 core/01 §1.4、next/00 §5.1 与 next/05。
   - 第 0 步新登记范围外台账 2 条仍开放：D269（jrt 未实现 StaticDecl 代码生成）与 D270（@tls static 漏查 TreeOnly 载荷报 E0335）；WorkPool.spawn_parallel 投递检查属 next/02 后续排期。
+  - 验收线在导出副本里改了 1 个允许范围之外的文件，已忽略不回写：docs/handoff/T-20261126-pattern-head-spec-backfill.md
 <!-- ORCH:END:human_summary -->
