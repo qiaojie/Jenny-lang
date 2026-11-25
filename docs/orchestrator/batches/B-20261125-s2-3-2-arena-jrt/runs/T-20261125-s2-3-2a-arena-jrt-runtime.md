@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：8028a103
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：e4ecfbf8
+- 当前阶段：ACCEPTING（独立复核）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 2h29m（Agent 2h9m + 测试 20m5s）；消耗：agy 2.33M · claude 23.57M ($11.25)
 
 ## 状态迁移
@@ -32,6 +32,7 @@
 | 2026-11-25 21:08:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
 | 2026-11-25 21:15:54 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 | 2026-11-25 21:15:56 +09:00 | MERGE_GATE | BLOCKED_HUMAN | 预演合并冲突（2 个文件）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md |
+| 2026-11-25 21:35:59 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
 
 ## 主控实测
 

@@ -333,3 +333,12 @@
 - **解冲突：** 合并提交 `e334c855`。本单台账 `D259` 与已合入的 `D259` 撞号，改编 **`D261`**（本交接单前文、验收报告与留出探针里的 `D259` 即 `D261`）；`fuzz_seeds.json` 合并两批分配记录。
 - **`D262`（根本）：** 所有权检查从不进 `test` 块体（`verify/borrow_cfg/build.ts`），块内 `own` 实参进 `mut` 形参不报 `E0211`、移交后再读不报 `E0201`，运行期泄漏 / 读已移交；基线既有，合并后经 E24 暴露。按 surface/02 §2 把测试块包成 `-> void!` 函数交借用层；补 `E0211-N63`、`E0201-N58`、`E0201-P21`，撤回变异 M14 变红。
 - **实测：** `regress --full` 40/40、`--catalog` 309/309、`impact_scan` 仅 `library/std/mem/mod.jni` 新增 1 条 `W0203`（已入 `impact-predict`）。详见[任务日志](../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)“合入前预演修复记录”。
+
+---
+
+## 人工决策记录（Q4：预演合并冲突）
+
+- **选择：** retry；动作：resume（→ ACCEPTING）
+- **说明：** 人工 retry
+- **拍板人与时间：** human，2026-11-25 21:35:59 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q4.md`
