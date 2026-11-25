@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：ddd0144a
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 27m48s（Agent 25m1s + 测试 2m48s）；消耗：agy 538.4k
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：c889cce3
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 30m56s（Agent 25m1s + 测试 5m55s）；消耗：agy 538.4k
 
 ## 状态迁移
 
@@ -18,10 +18,15 @@
 | 2026-11-26 02:18:50 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；好的 |
 | 2026-11-26 02:35:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9c9c4464 |
 | 2026-11-26 02:38:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
+| 2026-11-26 02:41:21 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full：41/41
+- patch_census：| 合计 | 51 | 21 | 6 | 301 | 106 | 38 | 9 |
+- impact_scan：可比 4876 个，预测外 0 处
+- fuzz：种子 775151000，健全性缺陷 0/1
 
 ## 任务告知与需留意事项
 
