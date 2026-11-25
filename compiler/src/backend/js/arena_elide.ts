@@ -52,7 +52,8 @@ export type ArenaElideMutantKind =
   | "none"
   | "ignore_alias_write"
   | "ignore_unknown_call"
-  | "ignore_mut_arg_and_rebind";
+  | "ignore_mut_arg_and_rebind"
+  | "ignore_cf_merge_and_loop_clear";
 
 export interface ArenaElideOptions {
   readonly mutant?: ArenaElideMutantKind;
@@ -807,12 +808,13 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
 
       case "WhileStmt": {
         // FC2-8：循环头与出口清空 provenValid
-        provenValid.clear();
-        const condState = new Set<string>();
+        const skipClear = this.mutant === "ignore_cf_merge_and_loop_clear";
+        if (!skipClear) provenValid.clear();
+        const condState = skipClear ? new Set(provenValid) : new Set<string>();
         this.walkExpr(s.cond, condState, false);
-        const bodyState = new Set<string>();
+        const bodyState = skipClear ? new Set(provenValid) : new Set<string>();
         this.walkBlock(s.body, bodyState, true);
-        provenValid.clear();
+        if (!skipClear) provenValid.clear();
         return { hasBumpArena: false, hasDropHook: false };
       }
 
@@ -988,16 +990,17 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
       this.walkExpr(it, provenValid, false);
     }
     // FC2-8：循环体与循环出口清空 provenValid
-    provenValid.clear();
+    const skipClear = this.mutant === "ignore_cf_merge_and_loop_clear";
+    if (!skipClear) provenValid.clear();
     this.pushScope();
     this.bind(s.item, s.itemType ?? s.itemTy ?? null);
     if (s.second !== null) {
       this.bind(s.second, s.secondType ?? s.secondTy ?? null);
     }
-    const bodyState = new Set<string>();
+    const bodyState = skipClear ? new Set(provenValid) : new Set<string>();
     this.walkBlock(s.body, bodyState, true);
     this.popScope();
-    provenValid.clear();
+    if (!skipClear) provenValid.clear();
   }
 
   private walkAssignStmt(s: AssignStmt, provenValid: Set<string>): void {
@@ -1323,7 +1326,9 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
           }
         }
         // FC2-8：分支汇合清空
-        provenValid.clear();
+        if (this.mutant !== "ignore_cf_merge_and_loop_clear") {
+          provenValid.clear();
+        }
         return;
       }
 

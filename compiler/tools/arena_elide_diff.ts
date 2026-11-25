@@ -41,7 +41,7 @@ import { createArenaElidePolicy, type ArenaElideMutantKind } from "../src/backen
 import type { ArenaEmitterStats } from "../src/backend/js/arena_emit.ts";
 import type { GenInput, GenOptions } from "../src/backend/js/gen.ts";
 import { collectDecls, dependencyInputs, driveRet, load, parseSource, type Loaded } from "../src/backend/js/run.ts";
-import { loadFile, siblingPath } from "../src/check_file.ts";
+import { checkFile, loadFile, siblingPath } from "../src/check_file.ts";
 import type { LoadedPackage } from "../src/module/package.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -275,7 +275,7 @@ impl Reader {
 }
 @safe("cx01 原形：只读方法内经回调重建宿主")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 11 }
   var d = Doc { arena: own a, root: p }
   val ro = Reader { tag: 1 }
@@ -306,7 +306,7 @@ impl Reader {
 }
 @safe("cx01 别名形态")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: MutNode = new arena(a) Node { kind: 11 }
   val q: RoNode = p
   var d: ArenaDoc = Doc { arena: own a, root: p }
@@ -335,7 +335,7 @@ impl Reader {
 }
 @safe("cx01 括号透明形态")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 11 }
   var d = Doc { arena: own a, root: p }
   val ro = Reader { tag: 1 }
@@ -356,12 +356,12 @@ struct Node { kind: i64 }
 struct Doc { arena: BumpArena, root: arena(mut) Node }
 fn invoke_rebuild(mut d: Doc, cb: fn(mut Doc) -> i64) -> i64 { return cb(mut d) }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 11 }
   var d = Doc { arena: own a, root: p }
-  val r = d.root.get()?
+  val r: Node = d.root.get()?
   val rebuild = fn(mut doc: Doc) -> i64 { doc.arena = BumpArena.new(64); return 1 }
-  val _k = invoke_rebuild(mut d, rebuild)
+  val _k: i64 = invoke_rebuild(mut d, rebuild)
   if r.kind != 11 { return -1 }
   @safe("cx01 延迟释放后新访")
   return d.root.kind
@@ -369,7 +369,7 @@ fn run() -> i64 ! ArenaError {
 `,
   },
 
-  // ---- cx03：别名写冲突（p == q 与 p != q 对照、@safe、read+set、mut+read_field、别名、括号）----
+  // ---- cx03：别名写冲突（p == q 与 p != q 对照、@safe、read+set、mut+deref、别名、括号）----
   {
     id: "cx03_base_same_alias_default",
     group: "A",
@@ -378,12 +378,12 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64, opt: i64? }
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Node = p.get_mut()?
   q.set(Node { kind: 2, opt: null })?
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -397,12 +397,12 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64, opt: i64? }
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Node = p.get_mut()?
   q.set(Node { kind: 2, opt: null })?
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 1, opt: 42 }
   val q: arena(mut) Node = new arena(a) Node { kind: 3, opt: 99 }
   return f(p, q)
@@ -418,12 +418,12 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64, opt: i64? }
 @safe("cx03 @safe 别名字段写冲突")
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Node = p.get_mut()?
   q.opt = null
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -437,12 +437,12 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64, opt: i64? }
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
+  val r: Node = p.get()?
   q.set(Node { kind: 9, opt: null })?
   return r.kind
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -457,13 +457,13 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64, opt: i64? }
 @safe("cx03 可写借用期间 @safe 别名整值解引用冲突")
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  var g: Node = p.get_mut()?
   val snap: Node = *q
   g.kind = snap.kind + 1
   return g.kind
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7, opt: 42 }
   return f(p, p)
 }
@@ -478,12 +478,12 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64, opt: i64? }
 type MutNode = arena(mut) Node
 fn f(p: MutNode, q: MutNode) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Node = p.get_mut()?
   q.set(Node { kind: 2, opt: null })?
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: MutNode = new arena(a) Node { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -498,12 +498,12 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64, opt: i64? }
 @safe("cx03 括号透明形态")
 fn f(p: arena(mut) Node, q: arena(mut) Node) -> i64 ! ArenaError {
-  val g = (p.get_mut()?)
+  val g: Node = (p.get_mut()?)
   (q).opt = null
   return (g).opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 1, opt: 42 }
   return f((p), (p))
 }
@@ -519,13 +519,13 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 5 }
   val cb = fn[p]() -> void {
     @safe("T12b 回调写同对象")
     p.kind = 99
   }
-  val r = p.get()?
+  val r: Node = p.get()?
   cb()
   return r.kind
 }
@@ -546,7 +546,7 @@ impl Node {
 }
 @safe("T12b 方法接收者调用级借用 + 回调写同对象")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 5 }
   val cb = fn[p]() -> void {
     @safe("回调写同对象")
@@ -564,12 +564,12 @@ fn run() -> i64 {
     source: `
 struct Node { kind: i64 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 5 }
   val cb = fn[p]() -> void ! ArenaError {
     p.set(Node { kind: 99 })?
   }
-  val r = p.get()?
+  val r: Node = p.get()?
   cb()?
   return r.kind
 }
@@ -583,14 +583,14 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 5 }
   val q: arena(mut) Node = new arena(a) Node { kind: 6 }
   val cb = fn[q]() -> void {
     @safe("T12b 写不同对象")
     q.kind = 60
   }
-  val r = p.get()?
+  val r: Node = p.get()?
   cb()
   @safe("读 q")
   return r.kind + q.kind
@@ -606,13 +606,13 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64 }
 type MutNode = arena(mut) Node
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: MutNode = new arena(a) Node { kind: 5 }
   val cb = fn[p]() -> void {
     @safe("T12b 别名回调写同对象")
     p.kind = 99
   }
-  val r = p.get()?
+  val r: Node = p.get()?
   cb()
   return r.kind
 }
@@ -626,13 +626,13 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 5 }
   val cb = fn[p]() -> void {
     @safe("T12b 括号回调写同对象")
     (p).kind = 99
   }
-  val r = (p.get()?)
+  val r: Node = (p.get()?)
   (cb)()
   return (r).kind
 }
@@ -651,7 +651,7 @@ struct Doc { arena: BumpArena, root: arena(mut) Node }
 fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
 @safe("T1 D244 泛型 replace_doc 前导支配后必须失效")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7 }
   var d = Doc { arena: own a, root: p }
   val old_p: arena Node = d.root
@@ -671,15 +671,13 @@ struct Node { kind: i64 }
 struct Doc { arena: BumpArena, root: arena(mut) Node }
 fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7 }
   var d = Doc { arena: own a, root: p }
   val old_p: arena Node = d.root
-  val r1 = old_p.get()?
-  val pre: i64 = r1.kind
-  drop r1
+  val pre: i64 = (old_p.get()?).kind
   replace_doc<Doc>(mut d, own Doc { arena: BumpArena.new(64), root: null })
-  val r2 = old_p.get()?
+  val r2: Node = old_p.get()?
   return pre + r2.kind
 }
 `,
@@ -698,7 +696,7 @@ type ArenaDoc = Doc
 fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
 @safe("T1 别名形态")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: MutNode = new arena(a) Node { kind: 7 }
   var d: ArenaDoc = Doc { arena: own a, root: p }
   val old_p: RoNode = d.root
@@ -719,7 +717,7 @@ struct Doc { arena: BumpArena, root: arena(mut) Node }
 fn replace_doc<T>(mut dst: T, own src: T) -> void { dst = own src }
 @safe("T1 括号透明形态")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7 }
   var d = Doc { arena: own a, root: p }
   val old_p: arena Node = (d.root)
@@ -740,7 +738,7 @@ fn run() -> i64 {
 struct Node { kind: i64 }
 @safe("T3 闭包重绑前导支配后必须失效")
 fn run() -> i64 {
-  var a = BumpArena.new(64)
+  var a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 1 }
   val pre: i64 = p.kind
   val f = fn[mut a]() -> void { a = BumpArena.new(64) }
@@ -757,14 +755,12 @@ fn run() -> i64 {
     source: `
 struct Node { kind: i64 }
 fn run() -> i64 ! ArenaError {
-  var a = BumpArena.new(64)
+  var a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 1 }
-  val r1 = p.get()?
-  val pre: i64 = r1.kind
-  drop r1
+  val pre: i64 = (p.get()?).kind
   val f = fn[mut a]() -> void { a = BumpArena.new(64) }
   f()
-  val r2 = p.get()?
+  val r2: Node = p.get()?
   return pre + r2.kind
 }
 `,
@@ -778,7 +774,7 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64 }
 @safe("T3 直接局部重绑 a")
 fn run() -> i64 {
-  var a = BumpArena.new(64)
+  var a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 3 }
   val pre: i64 = p.kind
   a = BumpArena.new(64)
@@ -795,7 +791,7 @@ fn run() -> i64 {
 struct Node { kind: i64 }
 @safe("T3 显式 drop a")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 3 }
   val pre: i64 = p.kind
   drop a
@@ -832,12 +828,104 @@ fn run() -> i64 {
 struct Node { kind: i64 }
 @safe("T3 括号透明形态")
 fn run() -> i64 {
-  var a = BumpArena.new(64)
+  var a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 1 }
   val pre: i64 = (p).kind
   val f = fn[mut a]() -> void { a = BumpArena.new(64) }
   (f)()
   return pre + ((p)).kind
+}
+`,
+  },
+
+  // ---- FC2-8：控制流防线对抗（while / for 循环尾 kill、if 分支内 kill 后汇合、内层块析构 BumpArena）----
+  {
+    id: "fc2_8_while_loop_kill",
+    group: "A",
+    entry: "run",
+    expectOff: { outcomeKind: "fault", faultCode: "ARENA_STALE_ACCESS" },
+    source: `
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+@safe("FC2-8 while 循环尾 kill 回循环头访问")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  var i: i64 = 0
+  var s: i64 = 0
+  val pre: i64 = p.kind
+  while i < 2 {
+    s = s + p.kind
+    d.arena = BumpArena.new(64)
+    i = i + 1
+  }
+  return s + pre
+}
+`,
+  },
+  {
+    id: "fc2_8_for_loop_kill",
+    group: "A",
+    entry: "run",
+    expectOff: { outcomeKind: "fault", faultCode: "ARENA_STALE_ACCESS" },
+    source: `
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+@safe("FC2-8 for 循环尾 kill 回循环头访问")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  var s: i64 = 0
+  val pre: i64 = p.kind
+  for i in 0..2 {
+    s = s + p.kind
+    d.arena = BumpArena.new(64)
+  }
+  return s + pre
+}
+`,
+  },
+  {
+    id: "fc2_8_if_merge_kill",
+    group: "A",
+    entry: "run",
+    expectOff: { outcomeKind: "fault", faultCode: "ARENA_STALE_ACCESS" },
+    source: `
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+@safe("FC2-8 if 分支内 kill 汇合后访问")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d = Doc { arena: own a, root: p }
+  val pre: i64 = p.kind
+  if pre == 11 {
+    d.arena = BumpArena.new(64)
+  }
+  return pre + p.kind
+}
+`,
+  },
+  {
+    id: "fc2_8_inner_block_arena_drop",
+    group: "A",
+    entry: "run",
+    expectOff: { outcomeKind: "fault", faultCode: "ARENA_STALE_ACCESS" },
+    source: `
+struct Node { kind: i64 }
+@safe("FC2-8 内层块持有 BumpArena 出口析构后外层访问")
+fn run() -> i64 {
+  val z: BumpArena = BumpArena.new(8)
+  var p: arena(mut) Node = new arena(z) Node { kind: 1 }
+  var pre: i64 = 0
+  if true {
+    val a: BumpArena = BumpArena.new(64)
+    p = new arena(a) Node { kind: 11 }
+    pre = p.kind
+  }
+  return pre + p.kind
 }
 `,
   },
@@ -863,14 +951,14 @@ impl HookWriter {
   }
 }
 fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Leaf = p.get_mut()?
   if true {
     val _hw = HookWriter { target: q, flag: 1 }
   }
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -891,13 +979,13 @@ impl HookWriter {
   }
 }
 fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Leaf = p.get_mut()?
   val hw = HookWriter { target: q, flag: 1 }
   drop hw
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -918,12 +1006,12 @@ impl HookWriter {
   }
 }
 fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Leaf = p.get_mut()?
   val _hw = HookWriter { target: q, flag: 1 }
   return g.kind
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 7, opt: 42 }
   return f(p, p)
 }
@@ -944,12 +1032,12 @@ impl HookWriter {
   }
 }
 fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: Leaf = p.get_mut()?
   val fl: i64 = HookWriter { target: q, flag: 3 }.flag
   return (g.opt ?? -1) + fl
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -971,12 +1059,12 @@ impl HookWriter {
 }
 fn f(p: arena(mut) Leaf, q: arena(mut) Leaf, other: arena(mut) Leaf) -> i64 ! ArenaError {
   var hw = HookWriter { target: q, flag: 1 }
-  val g = p.get_mut()?
+  val g: Leaf = p.get_mut()?
   hw = HookWriter { target: other, flag: 2 }
   return g.opt ?? -1
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 1, opt: 42 }
   val o: arena(mut) Leaf = new arena(a) Leaf { kind: 2, opt: 99 }
   return f(p, p, o)
@@ -993,7 +1081,7 @@ struct Leaf { kind: i64 }
 struct ArenaBox { a: BumpArena, tag: i64 }
 @safe("含 BumpArena 的宿主在显式 drop 后必须清空 provenValid")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Leaf = new arena(a) Leaf { kind: 9 }
   val bx = ArenaBox { a: own a, tag: 1 }
   val pre: i64 = p.kind
@@ -1019,7 +1107,7 @@ const GROUP_C_ELISION_AND_INTERACTION: readonly DiffCaseSpec[] = [
 struct Node { kind: i64, inferred: i64, extra: i64 }
 @safe("直线段局部新分配后多次读写可消第 ① 类")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 10, inferred: 20, extra: 3 }
   p.extra = 3
   return p.kind + p.inferred + p.extra
@@ -1039,7 +1127,7 @@ fn sum3(p: arena Node) -> i64 {
   return p.kind + p.inferred + p.kind
 }
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 15, inferred: 10 }
   return sum3(p)
 }
@@ -1054,11 +1142,11 @@ fn run() -> i64 {
     source: `
 struct Node { kind: i64, inferred: i64 }
 fn read_only(p: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
+  val r: Node = p.get()?
   return r.kind + r.inferred
 }
 fn mut_only(p: arena(mut) Node) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  var g: Node = p.get_mut()?
   g.kind = g.kind + 5
   return g.kind + g.inferred
 }
@@ -1071,7 +1159,7 @@ fn sum_slice(s: arena(mut) []Node) -> i64 {
   return acc
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(128)
+  val a: BumpArena = BumpArena.new(128)
   val p: arena(mut) Node = new arena(a) Node { kind: 10, inferred: 5 }
   val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 5, inferred: 0 })
   val v1: i64 = read_only(p)?
@@ -1090,13 +1178,13 @@ fn run() -> i64 ! ArenaError {
     source: `
 struct Node { kind: i64 }
 fn read_straight(p: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
+  val r: Node = p.get()?
   return r.kind
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7 }
-  val g = p.get_mut()?
+  val g: Node = p.get_mut()?
   val v: i64 = read_straight(p)?
   return v + g.kind
 }
@@ -1112,24 +1200,23 @@ fn run() -> i64 ! ArenaError {
 struct Node { kind: i64 }
 fn take_copy(n: Node) -> i64 { return n.kind }
 fn escape_arg(p: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
+  val r: Node = p.get()?
   return take_copy(r)
 }
-fn escape_drop(p: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
-  val k: i64 = r.kind
-  drop r
-  return k
+fn escape_closure_capture(p: arena(mut) Node) -> i64 ! ArenaError {
+  val r: Node = p.get()?
+  val f = fn[r]() -> i64 { return r.kind }
+  return f()
 }
 fn escape_copy_bind(p: arena(mut) Node) -> i64 ! ArenaError {
-  val r = p.get()?
+  val r: Node = p.get()?
   val c: Node = r
   return c.kind
 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) Node = new arena(a) Node { kind: 7 }
-  return escape_arg(p)? + escape_drop(p)? + escape_copy_bind(p)?
+  return escape_arg(p)? + escape_closure_capture(p)? + escape_copy_bind(p)?
 }
 `,
   },
@@ -1175,7 +1262,7 @@ module app
 import dep
 @safe("cx01 跨模块重建宿主")
 pub fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 11 }
   var d = dep.Doc { arena: own a, root: p }
   val cb = fn[mut d]() -> void { d.arena = BumpArena.new(64) }
@@ -1205,12 +1292,12 @@ pub type MutNode = arena(mut) Node
 module app
 import dep
 fn f(p: dep.MutNode, q: dep.MutNode) -> i64 ! ArenaError {
-  val g = p.get_mut()?
+  val g: dep.Node = p.get_mut()?
   q.set(dep.Node { kind: 2, opt: null })?
   return g.opt ?? -1
 }
 pub fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: dep.MutNode = new arena(a) dep.Node { kind: 1, opt: 42 }
   return f(p, p)
 }
@@ -1236,13 +1323,13 @@ pub fn invoke(cb: fn() -> void) -> void { cb() }
 module app
 import dep
 pub fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 5 }
   val cb = fn[p]() -> void {
     @safe("T12b 跨模块回调写同对象")
     p.kind = 99
   }
-  val r = p.get()?
+  val r: dep.Node = p.get()?
   dep.invoke(cb)
   return r.kind
 }
@@ -1271,7 +1358,7 @@ module app
 import dep
 @safe("T1 跨模块泛型 replace_doc")
 pub fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena(mut) dep.Node = new arena(a) dep.Node { kind: 7 }
   var d = dep.Doc { arena: own a, root: p }
   val old_p: arena dep.Node = d.root
@@ -1302,7 +1389,7 @@ module app
 import dep
 @safe("T3 跨模块类型闭包重绑")
 pub fn run() -> i64 {
-  var a = BumpArena.new(64)
+  var a: BumpArena = BumpArena.new(64)
   val p: dep.RoNode = new arena(a) dep.Node { kind: 1 }
   val pre: i64 = p.kind
   val f = fn[mut a]() -> void { a = BumpArena.new(64) }
@@ -1329,7 +1416,7 @@ function runCrossModCases(onGenOpts: GenOptions, checkExpectOff: boolean): DiffO
         `[package]\nname = "app"\n\n[dependencies]\ndep = { path = "dep" }\n`,
         "utf8",
       );
-      const mainPath = join(dir, "main.jn");
+      const mainPath = join(dir, "app.jn");
       writeFileSync(mainPath, spec.mainJn.trimStart(), "utf8");
 
       const parsed = parseSource(spec.mainJn.trimStart(), mainPath);
@@ -1486,41 +1573,54 @@ impl Node {
 }
 fn inc_i64(mut x: i64) -> void { x = x + 1 }
 fn run() -> i64 ! ArenaError {
-  val a = BumpArena.new(256)
+  val a: BumpArena = BumpArena.new(256)
   val p: arena(mut) Node = new arena(a) Node { kind: 10, inferred: 1, opt: 5 }
   val ro: arena Node = p
   if !(p == ro) { return -1 }
   val nums: arena(mut) []i64 = a.alloc_slice_fill(3, 4)
-  val m = nums.get_mut()?
-  m[1] = 20
-  inc_i64(mut m[2])
-  val sum_m: i64 = m[0] + m[1] + m[2]
-  drop m
+  var sum_m: i64 = 0
+  if true {
+    var m: []i64 = nums.get_mut()?
+    m[1] = 20
+    inc_i64(mut m[2])
+    sum_m = m[0] + m[1] + m[2]
+  }
   p.get_mut()?.kind = 15
-  val v1 = p.get()?
-  val r_val: i64 = v1.kind + sum_m
-  drop v1
+  var r_val: i64 = 0
+  if true {
+    val v1: Node = p.get()?
+    r_val = v1.kind + sum_m
+  }
   // P10 (cx02) 冲突
-  val r = p.get()?
-  val e1: i64 = p.set(Node { kind: 99, inferred: 0, opt: null }) catch e {
-    if e is ArenaError.Borrowed { 1 } else { -1 }
+  var e1: i64 = 0
+  var orig1: i64 = 0
+  if true {
+    val r: Node = p.get()?
+    p.set(Node { kind: 99, inferred: 0, opt: null }) catch e {
+      if e is ArenaError.Borrowed { e1 = 1 } else { e1 = -1 }
+    }
+    orig1 = r.kind
   }
-  val orig1: i64 = r.kind
-  drop r
-  val g = p.get_mut()?
-  val e2: Node = p.get() catch e {
-    if e is ArenaError.Borrowed { Node { kind: 2, inferred: 0, opt: null } } else { Node { kind: -2, inferred: 0, opt: null } }
+  var e2_kind: i64 = 0
+  if true {
+    val _g: Node = p.get_mut()?
+    val e2: Node = p.get() catch e {
+      if e is ArenaError.Borrowed { Node { kind: 2, inferred: 0, opt: null } } else { Node { kind: -2, inferred: 0, opt: null } }
+    }
+    e2_kind = e2.kind
   }
-  drop g
   val s: arena(mut) []i64 = a.alloc_slice_fill(4, 5)
-  val sub = s[0..2]
-  val sv = sub.get()?
-  val e3: i64 = s.at(1).set(999) catch e {
-    if e is ArenaError.Borrowed { 3 } else { -3 }
+  val sub: arena(mut) []i64 = s[0..2]
+  var e3: i64 = 0
+  var orig3: i64 = 0
+  if true {
+    val sv: []i64 = sub.get()?
+    s.at(1).set(999) catch e {
+      if e is ArenaError.Borrowed { e3 = 3 } else { e3 = -3 }
+    }
+    orig3 = sv[1]
   }
-  val orig3: i64 = sv[1]
-  drop sv
-  return r_val + (e1 * 1000 + orig1 * 100 + e2.kind * 10 + e3 + orig3) - 500
+  return r_val + (e1 * 1000 + orig1 * 100 + e2_kind * 10 + e3 + orig3) - 500
 }
 `,
   },
@@ -1534,15 +1634,15 @@ struct TextDoc { arena: BumpArena, text: arena str }
 impl TextDoc {
   @safe("T2 重建宿主后访问旧 arena str")
   fn peek(mut self) -> isize {
-    val old_s = self.text
+    val old_s: arena str = self.text
     self.arena = BumpArena.new(64)
-    val sv = *old_s
+    val sv: str = *old_s
     return sv.len()
   }
 }
 fn run() -> isize {
-  val a = BumpArena.new(64)
-  val s = a.alloc_str("abc")
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("abc")
   var d = TextDoc { arena: own a, text: s }
   return d.peek()
 }
@@ -1557,7 +1657,7 @@ fn run() -> isize {
 struct Node { kind: i64 }
 @safe("T4 闭包 copy 捕获失效")
 fn run() -> i64 {
-  val a = BumpArena.new(64)
+  val a: BumpArena = BumpArena.new(64)
   val p: arena Node = new arena(a) Node { kind: 9 }
   val f = fn[p]() -> i64 {
     @safe("T4 内层")
@@ -1574,9 +1674,9 @@ fn run() -> i64 {
     entry: "run",
     expectOff: { outcomeKind: "fault", faultCode: "ARENA_SLICE_BAD_LENGTH" },
     source: `
-fn run() -> i64 {
-  val a = BumpArena.new(64)
-  val s = a.alloc_slice_fill(-1, 0)
+fn run() -> isize {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(-1, 0)
   return s.len()
 }
 `,
@@ -1667,7 +1767,92 @@ test "cli arena elide switch" {
 }
 
 // ---------------------------------------------------------------------------
-// 8. 3 个故障注入变异自验（E-M1 / E-M2 / E-M3）
+// 7b. jenny check 过检守卫（仅允许确属检查器静态拒绝或基线 D263 阻挡的用例列为例外）
+// ---------------------------------------------------------------------------
+
+/** 显式过检例外名单：key = 用例 ID，value = 不可过检的精确原因（陈旧例外将被断言拒绝） */
+const CHECK_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
+  ["t12b_base_default_same", "台账 D263：闭包体内 `p.set(...)?` 语句触发基线检查器 TyCoverageError"],
+]);
+
+function verifyCheckGate(
+  inlineSpecs: readonly DiffCaseSpec[],
+  crossSpecs: readonly CrossModSpec[],
+): { checked: number; exempt: number } {
+  const root = mkdtempSync(join(tmpdir(), "jenny_e41_check_"));
+  let checked = 0;
+  let exempt = 0;
+  const seenIds = new Set<string>();
+  try {
+    const verifyOne = (id: string, filePath: string): void => {
+      seenIds.add(id);
+      const reason = CHECK_EXEMPTIONS.get(id);
+      let errors = 0;
+      let diagSummary = "";
+      let crashed = false;
+      try {
+        const res = checkFile(filePath, false);
+        errors = res.errors;
+        if (errors > 0) {
+          const codes = [
+            ...new Set([
+              ...res.current.segs.flatMap((s) => s.diagnostics).filter((d) => !d.code?.startsWith("W")).map((d) => `${d.code}:${d.message}`),
+              ...res.paired.filter((p) => !p.diag.code?.startsWith("W")).map((p) => `${p.diag.code}:${p.diag.message}`),
+            ]),
+          ];
+          diagSummary = codes.slice(0, 4).join(" | ");
+        }
+      } catch (e) {
+        crashed = true;
+        diagSummary = `${(e as Error).constructor.name}: ${(e as Error).message}`;
+      }
+      if (reason !== undefined) {
+        assert.ok(
+          crashed || errors > 0,
+          `${id} 已列入 CHECK_EXEMPTIONS（${reason}），但实际 check 零错误——请移出陈旧例外名单`,
+        );
+        exempt++;
+      } else {
+        assert.ok(
+          !crashed && errors === 0,
+          `${id} 不在 CHECK_EXEMPTIONS 内，但 check 未通过（errors=${errors}）：${diagSummary}`,
+        );
+        checked++;
+      }
+    };
+
+    for (const sp of inlineSpecs) {
+      const f = join(root, `${sp.id}.jn`);
+      writeFileSync(f, sp.source.trimStart(), "utf8");
+      verifyOne(sp.id, f);
+    }
+    for (const spec of crossSpecs) {
+      const dir = join(root, spec.id);
+      const depDir = join(dir, "dep");
+      mkdirSync(depDir, { recursive: true });
+      writeFileSync(join(depDir, "Tapestry.toml"), `[package]\nname = "dep"\n`, "utf8");
+      writeFileSync(join(depDir, "mod.jni"), spec.depJni.trimStart(), "utf8");
+      writeFileSync(join(depDir, "mod.jn"), spec.depJn.trimStart(), "utf8");
+      writeFileSync(
+        join(dir, "Tapestry.toml"),
+        `[package]\nname = "app"\n\n[dependencies]\ndep = { path = "dep" }\n`,
+        "utf8",
+      );
+      const mainPath = join(dir, "app.jn");
+      writeFileSync(mainPath, spec.mainJn.trimStart(), "utf8");
+      verifyOne(spec.id, mainPath);
+    }
+    for (const key of CHECK_EXEMPTIONS.keys()) {
+      assert.ok(seenIds.has(key), `CHECK_EXEMPTIONS 含不存在的用例 ID：${key}`);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  return { checked, exempt };
+}
+
+// ---------------------------------------------------------------------------
+// 8. 4 个故障注入变异自验（E-M1 / E-M2 / E-M3 / E-M4）
 // ---------------------------------------------------------------------------
 
 interface MutantCheckSpec {
@@ -1730,6 +1915,16 @@ const MUTANT_CHECKS: readonly MutantCheckSpec[] = [
       "drop_hook_class1_kill",
     ],
   },
+  {
+    label: "E-M4",
+    mutant: "ignore_cf_merge_and_loop_clear",
+    mustCatchIds: [
+      "fc2_8_while_loop_kill",
+      "fc2_8_for_loop_kill",
+      "fc2_8_if_merge_kill",
+      "fc2_8_inner_block_arena_drop",
+    ],
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -1749,7 +1944,8 @@ function main(): number {
     if (
       cliMutant !== "ignore_alias_write" &&
       cliMutant !== "ignore_unknown_call" &&
-      cliMutant !== "ignore_mut_arg_and_rebind"
+      cliMutant !== "ignore_mut_arg_and_rebind" &&
+      cliMutant !== "ignore_cf_merge_and_loop_clear"
     ) {
       console.error(`未知 --mutant 值：${cliMutant}`);
       return 2;
@@ -1767,7 +1963,8 @@ function main(): number {
     return diffs.length > 0 ? 1 : 0;
   }
 
-  // 默认 E41 门禁模式：1) 健全模式全量零分歧；2) 3 变异全量必红；3) CLI 开关验证
+  // 默认 E41 门禁模式：0) 非例外用例 check 零错误；1) 健全模式全量零分歧；2) 4 变异全量必红；3) CLI 开关验证
+  const checkSummary = verifyCheckGate(allInline, GROUP_A_CROSS_MOD);
   const soundOpts: GenOptions = { elideArenaChecks: true };
   const inlineRes = runAllInline(allInline, soundOpts, true);
   const xmodRes = runCrossModCases(soundOpts, true);
@@ -1828,7 +2025,7 @@ function main(): number {
   verifyCliSwitch();
 
   console.log(
-    `通过：${allRes.length} 例（对抗 ${inlineRes.length + xmodRes.length} + 语料正例 ${corpusRes.length}）分歧 0，访问点 ${totalAccess}，消除 ① ${totalElidedDom} / ② ${totalElidedBor}，站点碰撞 ${totalCollisions}；变异自验 ${mutantSummaries.join("、")}；CLI 开关通过`,
+    `通过：${allRes.length} 例（对抗 ${inlineRes.length + xmodRes.length} [check 过检 ${checkSummary.checked} / 例外 ${checkSummary.exempt}] + 语料正例 ${corpusRes.length}）分歧 0，访问点 ${totalAccess}，消除 ① ${totalElidedDom} / ② ${totalElidedBor}，站点碰撞 ${totalCollisions}；变异自验 ${mutantSummaries.join("、")}；CLI 开关通过`,
   );
   return 0;
 }
