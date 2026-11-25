@@ -105,3 +105,24 @@
 - **说明：** 按建议
 - **拍板人与时间：** human，2026-11-25 18:30:39 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，`orch/T-20261125-assoc-proj-category`（代码提交 `7a17dae8`；文档收尾见后续提交）
+- **核心改动（全部为根本解决，0 临时补丁，0 新增平行状态表）：**
+  1. `compiler/src/verify/bound_alias.ts`：新增唯一抽象投影约束展开入口 `resolveAssocProjBounds` / `resolveAbstractTypeBounds`（单级与多级统一逐跳解析，0 命中或 ≥2 trait 歧义一律失败关闭）。
+  2. `compiler/src/verify/borrow_cfg/{ir,build,types}.ts` + `ownership_checker.ts`（`D256`）：以 `BcModule.assocBounds` 替代 `assocNonView`；`ownership_checker.classify` 一行委托带 `ViewScope` 的 `storageClass`，经 `resolveCoreAssocBounds` 统一单级/多级抽象投影及 `Bx<T>`/`T?` 复合包装（按 Q1 选项 A 一并封闭裸形参复合包装漏洞）；`ownMoves` 同步豁免 `isAssocProjName`；`abstractNameMayBeView` 在 `EMPTY_PARAMS` 具体容器检查下不再误拦截或双报泛型容器 `E0203`；`resolveBoundMethodSig` 与 `subst` 支持多级 `<assoc:...>` 与 `firstTrait`。
+  3. `compiler/src/verify/predicates.ts` + `decl_check/{context,bounds,ctfe,type_utils}.ts`（`D255`）：`PredIndex` 接入 `traits` 与 `resolveAssoc`（复用 `resolveAssocChain` 单源），`abstractParamBounds` 统一覆盖全部 8 个三态谓词 + `classifyStorage` + `boxableType` + `trivialCopyBlame`，杜绝碰撞同名 `struct Item`；`satisfiesTrait` 删除手写单级特判并封闭非自动标记 fail-open 分支；`showType` / `typeHeadName` 完整渲染抽象/具体投影路径。
+  4. `compiler/src/verify/decl_check/{call_sig,member_access,operators,check,unprovable,decl_rules}.ts`（`D254`）：统一消费 `bounds.ts#abstractBoundsOf` / `findTraitBoundMethodInSet` / `findTraitBoundOperatorInSet`；`decl_rules.ts#keyNorm` 支持多级 `Self.It.Item` 签名归一。
+  5. 语料与单测：按 Q1 选项 A 更新 `E0203-N43.jn` 并新增 31 个 `spec_corpus` 语料（含跨包同名 `E0211-N62`、配对 `.jni`/`.jn` `E0203-P16`、5 维正例 `E0339-P45`、8 个 `jrt` 实跑正例与 `D254` 健全性反例 `E0207-N80`）；新增 `predicates` #22 与 `flow_summary` T59 并更新 T54；追加更新 `docs/ledger/compiler.md` 中 `D254`/`D255`/`D256` 状态。
+- **提交态实测（`7a17dae8`）：**
+  - `d256.jn` 报 `E0201_USE_AFTER_OWN`、`d255.jn` 零诊断、`d254.jn` 消除 `E0348` 并按 Q1 裁定正确报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`；
+  - `cd compiler && node tools/regress.ts`：**E1–E40 全 40/40 通过**（`E16` 2044/2044、`E19` `tsc` 0 错、`E25` 22/22、`E34` 0 能力跳过、`E37` 15/15、`E40` 0 绕过）；`--catalog` 309/309 一致；
+  - `fuzz.ts --n 3000 --seed 2026112502`：2438 变异体、371,509 步，**健全性缺陷 0（内存）/ 0（类型）**，R5b 0；
+  - `patch_census`：`S=51, F=21, T=6, R=282, W=104, K=36, G=9`（相对起点全 7 列 `+0`）；
+  - 撤回变异 5 刀（共用入口、`storageClass` 投影分支、`predicates` 投影分支、`call_sig` 投影展开、`satisfiesTrait` 非自动标记分支）全部击杀；
+  - `preflight.ts --task T-20261125-assoc-proj-category --base origin/develop`：文档提交后实跑校验。
+- **未做 / 交接：** `D258`（同批第 2 单）、`D242`/`D245`（同批第 3 单）与值位置关联静态调用语法 `T.Item.make()` 不在本单范围，已完整保留给后续单处理。详情见 [任务日志](../log/tasks/T-20261125-assoc-proj-category.md)。

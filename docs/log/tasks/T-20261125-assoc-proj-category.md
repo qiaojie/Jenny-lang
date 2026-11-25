@@ -233,7 +233,7 @@
 - 新增接受：**2** 个（`d255.jn`，`1→0`：`-E0203`；`E0203-N43.jn`，`1→0`：`-E0203`）；
 - 其他诊断变化：**2** 个（`d254.jn`，`1→1`：`-E0348 / +E0207`；`E0345-N320.jn`，`1→2`：`+E0211_IMPLICIT_MOVE_FORBIDDEN`，因无法归一的歧义具体投影 `OwnedBuf.Item` 失败关闭按 `unique` 归类，读参 `return x` 同时触 `E0211` 与 `E0345`）。
 
-> 注：下列清单按推荐方案（选项 A，全栈统一单级与多级投影）填写；若用户拍板选项 A 且在实施阶段同步改写 `E0203-N43.jn`，该文件进入 `contentDiffers` 不触发 `impact_scan` 预测外报警。
+> 注：用户 Q1 拍板选项 A 后，实施阶段已同步改写 `E0203-N43.jn`（纳入 `contentDiffers`），并将 `borrow_cfg/types.ts#abstractCoreBounds` 限定在 `scope.allTypeParams.has(proj.root)`（仅对抽象投影保守归类，避免未归一具体投影 `E0345-N320.jn` 叠报 `E0211`），故相对 `origin/develop` 的全仓 `impact_scan` 精确收敛为以下 3 份复现探针。
 
 ```json impact-predict
 {
@@ -241,19 +241,75 @@
     "docs/tests/2026-11-25_wave1b_repro/d256.jn"
   ],
   "expected_new_accept": [
-    "docs/tests/2026-11-25_wave1b_repro/d255.jn",
-    "compiler/tests/spec_corpus/E0203/E0203-N43.jn"
+    "docs/tests/2026-11-25_wave1b_repro/d255.jn"
   ],
   "expected_other_change": [
-    "docs/tests/2026-11-25_wave1b_repro/d254.jn",
-    "compiler/tests/spec_corpus/E0345/E0345-N320.jn"
+    "docs/tests/2026-11-25_wave1b_repro/d254.jn"
   ]
 }
 ```
 
 ---
 
+## 8. 编码实现与提交态实测（`IMPLEMENTING`）
+
+### 8.1 用户裁定 Q1 落地确认
+
+2026-11-25 18:30 项目负责人拍板 **选项 A**（按建议）：
+1. 确认“抽象关联类型投影（`T.Item`/`Self.Item`/`T.It.Item`）与裸类型形参 `T` 同口径”，单级与多级统一走单一入口；
+2. 确认更新 `compiler/tests/spec_corpus/E0203/E0203-N43.jn` 为无 `NonView` 的多级失败关闭反例，并补多级 `NonView` 正例 `E0203-P14.jn`；
+3. 确认 `docs/tests/2026-11-25_wave1b_repro/d254.jn` 消除 `E0348` 后改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE` 为健全行为（锁定反例 `E0207-N80.jn` 与正例 `E0207-P35.jn`）；
+4. 确认保留 `ownership_checker.classify → storageClass(model, ty, scope)` 带来的裸形参复合包装 `Bx<T>`/`T?` 同源修复（锁定反例 `E0211-N59.jn`/`N60.jn`）。
+
+### 8.2 先红后绿与语料清单（一分支一文件）
+
+- **先红基线（未改编译器前实测）**：32 个新增/更新语料中 **28 红 / 4 绿**（其中 `E0515-N57` 在基线多报 `E0203` 双报；其余 `E0201-N53`～`N55`/`P20`、`E0211-N54`～`N62`/`P14`、`E0203-P14`～`P16`、`E0515-N54`～`N56`/`P38`、`E0352-N15`、`E0207-N80`/`P35`、`E0339-N174`～`N176`/`P45` 全部按预期跑红）。
+- **实现后全绿（提交 `7a17dae8` 实测）**：32/32 全部通过，且全部 8 个含 `main()` 的近邻正例（`E0201-P20`、`E0211-P14`、`E0203-P14`、`E0203-P15`、`E0515-P38`、`E0352-P10`、`E0207-P35`、`E0339-P44`）经 `jenny run --fn main` 在 `jrt` 实跑均为 `✓ main：pass`；5 维模块语料涵盖跨包同名隔离（`E0211-N62/`）、配对 `.jni`/`.jn` 碰撞隔离（`E0203-P16/`）与成员导入/模块限定/跨包同名正例（`E0339-P45/`）；单元测试新增 `predicates/run_tests.ts` #22 与 `flow_summary_tests.ts` T59（并更新 T54 断言 `model.assocBounds`）。
+
+### 8.3 改动文件与修法性质逐项表
+
+| 文件 | 核心变更 | 修法性质 |
+| :--- | :--- | :--- |
+| `compiler/src/verify/bound_alias.ts` | 新增 `resolveAssocProjBounds` / `resolveAbstractTypeBounds` 唯一约束解析入口 | **根本** |
+| `compiler/src/verify/predicates.ts` + `decl_check/context.ts` | `PredIndex` 接入 `traits` 与 `resolveAssoc`（单源 `resolveAssocChain`）；`abstractParamBounds` 统一全部 8 谓词 + `classifyStorage` + `boxableType` + `trivialCopyBlame` + `subst` | **根本** |
+| `compiler/src/verify/decl_check/bounds.ts` | 删 `satisfiesTrait` 手写单级特判，统一自动标记走 `evalAutoMarker`、非自动标记与候选集走 `resolveAbstractTypeBounds`；导出 `abstractBoundsOf` / `findTraitBoundMethodInSet` / `findTraitBoundOperatorInSet`；`checkRefCtorInnerBoxable` / `autoMarkerFailMsg` 传入 `buildMarkerPredIx` | **根本** |
+| `compiler/src/verify/decl_check/{call_sig,member_access,operators,check,unprovable}.ts` | 统一改为消费 `bounds.ts#abstractBoundsOf`（`call_sig` 用脱壳 `bt` 代换 `Self`） | **根本** |
+| `compiler/src/verify/decl_check/decl_rules.ts` | `keyNorm` / `sigKey` / `sigCompat` 复用 `resolveAssocChain` 归一多级 `Self.It.Item` | **根本** |
+| `compiler/src/verify/decl_check/{ctfe,type_utils}.ts` | `showType` 与 `typeHeadName` 保留抽象/具体投影完整路径 | **根本** |
+| `compiler/src/verify/borrow_cfg/{ir,build,types}.ts` + `ownership_checker.ts` | `BcModule.assocBounds` 替代 `assocNonView`；`assocProjName`/`parseAssocProj`/`subst` 支持多段与 `firstTrait`；新增 `resolveCoreAssocBounds` 供 `storageClass`/`abstractNameMayBeView`/`resolveBoundMethodSig` 共用；`classify` 一行委托 `storageClass(model, ty, viewScope())`；`ownMoves` 同步认 `isAssocProjName` | **根本** |
+
+> 零临时补丁（0 `TEMP`），零新增平行状态表。
+
+### 8.4 撤回变异验证（隔离副本 `/tmp/mut-check`，测完已删）
+
+| 刀位 | 撤回点 | 击杀结果 |
+| :--- | :--- | :--- |
+| 刀 1 | `bound_alias.ts#resolveAssocProjBounds` 强制返回空集 | 4/4 击杀（`E0203-P15`、`E0515-P38`、`E0207-P35`、`E0339-P44` 全红） |
+| 刀 2 | `borrow_cfg/types.ts#abstractCoreBounds` 跳过投影分支 | 8/8 击杀（`E0201-N53/N54`、`E0211-N54/N55/N56/N57/N61/N62` 全红） |
+| 刀 3 | `predicates.ts#isParam` 退回旧单段判断 | 4/4 击杀（`E0515-N54/N55`、`E0352-N15`、`E0203-P15` 全红） |
+| 刀 4 | `decl_check/bounds.ts#abstractBoundsOf` 退回仅认单段形参 | 3/5 击杀（`E0207-N80/P35`、`E0339-P45` 红；`E0339-N174/N175` 由 `member_access.ts` 失败关闭次级防线兜住） |
+| 刀 5 | `decl_check/bounds.ts#satisfiesTrait` 撤回非自动标记投影分支 | 3/3 击杀（`E0515-N56/P38`、`E0339-N176` 全红） |
+
+### 8.5 提交态门禁实测（`7a17dae8`）
+
+- **复现探针**：`d256.jn` 报 `E0201_USE_AFTER_OWN`；`d255.jn` 零诊断通过；`d254.jn` 消除 `E0348` 并报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`（符合 Q1 拍板）。
+- **全量回归**（`cd compiler && node tools/regress.ts`）：**E1–E40 全 40/40 通过**，其中 `E1`/`E2`/`E3`/`E26` 四大真值源零漂移、`E16` 规范语料 `run 2044/2044`、`E19` `tsc 0 错误`、`E23`/`E24` 健全性缺陷 `0/0`、`E25` 谓词封闭表 `22/22`、`E27` 1169 组合 0 异常、`E29` 849 组合 0 异常、`E32` 3143 格全过、`E33` 1145/1145、`E34` 能力跳过 0 次、`E36` 写入冲突 0 个、`E37` 15/15、`E39` 71 格 0 不符、`E40` 44 文件 0 绕过。
+- **覆盖校验**（`cd compiler && node tools/regress.ts --catalog`）：出处 309 个 ID，清单 309 个 ID，一致。
+- **新种子差分模糊**（`cd compiler && node tools/fuzz.ts --n 3000 --seed 2026112502`）：语料种子 1925，变异体 2438（跳过 562），参考执行累计 371,509 步，R5b 不可达退化 0，**健全性缺陷 0（内存）/ 0（类型）**。
+- **`patch_census`**：`S=51, F=21, T=6, R=282, W=104, K=36, G=9`（相对起点 `5d4cfd02` 全 7 列 `+0`）。
+- **R15 台账**：已按只追加原则更新 `docs/ledger/compiler.md` 的 `D254`/`D255`/`D256` 状态列至“🔎 自检通过，待独立验收”。
+- **`preflight` 与 `docs_audit`**：文档收尾提交后实跑 `node tools/preflight.ts --task T-20261125-assoc-proj-category --base origin/develop` 与 `node compiler/tools/docs_audit.ts`。
+
+### 8.6 没做 / 交接
+
+- `D258`（同批第 2 单）、`D242`/`D245`（同批第 3 单）、值位置关联静态调用 `T.Item.make()`、`drop` 免报口径与 `Self` 非自动标记策略均按范围保持不变。
+- 当前状态：**🔎 自检通过，待独立验收**。
+
+---
+
 ## 流程摩擦
 
-1. 交接单 `docs/handoff/T-20261125-assoc-proj-category.md` §"用户已定"（第 35 行）注明“开跑前请用户确认，确认结果由验收线补记在本节”，且 §"需要停下来问"（第 78 行）要求未确认时发 `NEED_HUMAN`，但编排器在确认结果未写回交接单的情况下已启动 `STEP0_IMPL`；本轮先完成全部第 0 步分析与隔离原型实测并提交任务日志，再统一发出一次 `NEED_HUMAN` 请项目负责人一并裁定并直进 `IMPLEMENTING`。
-2. 交接单第 65 行（要求 `D247`/`D248` 语料 `E0203-N30`～`N44` 结论不变）及 `docs/tests/2026-11-25_wave1b_repro/README.md`（预期 `d254.jn` 零错误）与“单级/多级投影统一入口”及 `core/03 §3.3` 视图逃逸健全性存在实质冲突（`E0203-N43.jn` 变为 0 错、`d254.jn` 由 `E0348` 变为健全性 `E0207`）；本轮未擅自改写既有语料或添加豁免补丁，而是完整记录实测证据并交由 `NEED_HUMAN` 裁定。
+- **第 0 步（已上报，经 Q1 拍板解决）**：
+  1. 交接单 `docs/handoff/T-20261125-assoc-proj-category.md` §"用户已定"（第 35 行）注明“开跑前请用户确认，确认结果由验收线补记在本节”，且 §"需要停下来问"（第 78 行）要求未确认时发 `NEED_HUMAN`，但编排器在确认结果未写回交接单的情况下已启动 `STEP0_IMPL`；第 0 步完成全部设计卡与隔离原型实测后发出 `NEED_HUMAN`，已由 Q1 拍板解决。
+  2. 交接单第 65 行（要求 `D247`/`D248` 语料 `E0203-N30`～`N44` 结论不变）及 `docs/tests/2026-11-25_wave1b_repro/README.md`（预期 `d254.jn` 零错误）与“单级/多级投影统一入口”及 `core/03 §3.3` 视图逃逸健全性存在实质冲突；已由 Q1 拍板选项 A 解决。
+- **本轮编码实施阶段（`IMPLEMENTING`）**：无新流程摩擦。
