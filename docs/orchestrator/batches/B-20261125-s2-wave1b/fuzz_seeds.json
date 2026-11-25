@@ -17,6 +17,12 @@
       "task_id": "T-20261125-d258-paired-assoc-binding",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-25T14:35:58.704Z"
+    },
+    {
+      "seed": 258726002,
+      "task_id": "T-20261125-d242-d245-decl-rules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-25T17:29:29.043Z"
     }
   ]
 }
