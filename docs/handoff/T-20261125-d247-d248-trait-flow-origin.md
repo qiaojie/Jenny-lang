@@ -117,3 +117,14 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 
 1. 全部改动提交到 `orch/T-20261125-d247-d248-trait-flow-origin`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-d247-d248-trait-flow-origin` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-25）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 【含点判定与跨包同名】isAssocProjName 不能只靠 name.includes(".")。type_names.ts 第 161 行的包标签（[package].name、依赖别名或目录基名）没有把 ASCII 点转义成 ·，跨包同名、同模块路径、标签带点时（例如目录名 my.lib），非视图结构体的唯一名会含点，被误判为可能是视图而误拒。请任选一种做法：未归一投影改用不会与唯一名相交的专用哨兵编码（类似既有的 <...> 哨兵）；或者把投影识别改成结构化判断。不建议为此去改 type_names 的标签格式，那超出本单范围。另外改正设计卡里"type_names.ts:35 保证天然不相交"的说法，并补一格五维中的跨包同名探针：两包同模块路径、标签带点、同名非视图结构体，断言零误拒。
+- 【calleeKey 跳过 selectMethodSig 的精度】现方案对所有 curTypeParams 接收者（不只 Self）都跳过 selectMethodSig。泛型 T 调用一个只由 blanket impl 提供、约束 trait 里没有的方法时，原先用 blanket impl 的 FlowImpl，改后回退 FlowContract，会多拒。建议 calleeKey 与 builtinSig 采用同一解析结果：经约束 trait 解析到的走 FlowContract 键，经 selectMethodSig 兜底解析到的仍用它的 implId 键。并补近邻正例：fn f<T: NonView>(t: T) 调用 blanket-only 方法后结论不变。
+- 【P6 blanket 探针要干净】P6_blanket_impl_same_name_bad 的基线和原型都带 E0317、E0516 杂码，说明这种写法本身可能非法，做不了有效锁定。请改造成除预期 E0203 外无其他诊断的形态；如果确认同名 blanket 与 trait 方法共存必然报 E0317，就在日志注明 FC-D247-2 的实质锁定由 P6_inherent_same_name_bad 承担。
+- 【typeAliases 换表需要零差异证明】build.ts 原表收集 [...externalDecls, file] 的全部 TypeAliasDecl；decl_index 的 idx.typeAliases 只收 classifyAliases 分出来的值别名，类型集别名和约束别名不在内。coreType 原先会展开单目标别名，请实测证明替换后对单目标约束别名、类型集别名、跨模块别名零差异；不能证明就保留原表、只新增 declIdx 读取，别把等价重构混进本单。
+- 【门禁口径】本单改动 src/state_reset.ts，并把 build.ts 的模块级状态从 typeAliases 换成 declIdx，命中实施 SOP §5"--full 归验收线"一节的例外条款。实施线 G4 除常规门禁外，还要跑 regress --full --with-cli 并把结果写进日志。
+- 【D256 报告】D256 是健全性 Major，交接单要求"登记后报用户定排期"。请在交接单完成情况汇总和回执 unexpected_notes 里显式列出 D256，不要顺手修。
