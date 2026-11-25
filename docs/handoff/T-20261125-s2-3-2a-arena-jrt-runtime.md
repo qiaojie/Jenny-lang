@@ -252,3 +252,12 @@
 - impact_scan：可比文件 4605 个；预测清单之外的变化 0 处（预测来源：任务日志 impact-predict 代码块）
 - 新种子 fuzz：种子 20280023，退出码 1，健全性缺陷 0（内存）/ 1（类型），R5b 不可达语句变多 0
 - probes_script：无
+
+---
+
+## 人工决策记录（Q2：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检）
+
+- **选择：** A（（推荐）授权本单顺手登记并修复 D260（literals.ts null 类型集逐候选校验），补正反例语料并重验种子 20280023 归零）；动作：resume（→ IMPLEMENTING）
+- **说明：** 继续
+- **拍板人与时间：** human，2026-11-25 20:24:28 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md`
