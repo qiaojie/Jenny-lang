@@ -774,7 +774,7 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
 ## 11. 第 2 单设计（`T-20261125-s2-3-2b-arena-elide-diff`：Arena 后端检查消除开关与差分对抗）
 
-> **状态：** 第 0 步设计完成（`agy-code`，2026-11-25，基于 `HEAD` `77700254` / `origin/develop` `6e0b9fd8`），**待独立复核**（`claude-acceptance`）。
+> **状态：** 🔎 自检通过，待独立验收（`agy-code`，2026-11-25；代码提交 `6aab889e`，已按决策单 `Q1` 选 A 及第 0 步补充 #1～#5 全部落地并回填 G4 `文件:行号`）。
 > **交接单：** [`docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)；**任务日志：** [`docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md`](../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)。
 > **规范依据：** [`next/04`](../design/specs/next/04_arena.md) §4.3、§4.5、§9.2；对照 [`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §8.6 L583–584（`E-1`、`E-2`）；[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) R2、§4.1 T1/T3/T12/T12b、§5 N19、§7 第 2 步第 2 条、附录 A A-M3、附录 D D-M1、附录 B Q3；决策单 [`T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md)（A6）。
 
@@ -944,22 +944,22 @@ export interface DiffSnapshot {
 | **6. 直线段正例与调用方借用反例** | 连续直访 `p.kind + p.inferred + p.extra`、新建即读、纯 `val r = p.get()?`、`for x in s { sum += x.kind }`、`val g = p.get_mut()?; g.kind = 5`、以及 **调用方持 `get_mut()?` 调用直线 `read_kind(p)`**（验证 B1 边界） | 同组含别名与括号 | 同组含括号 | — |
 | **7. 第 1 单全部 Arena 正例** | 动态扫描 `compiler/tests/spec_corpus/` 中全部可执行 Arena 正例（`E0322-P1..P5`、`E0323-P1`、`E0324-P1`、`E0325-P1..P2`、`E0327-P1`、`E0328-P1`、`E0329-P2..P4,P6`、`E0331-P2`、`E0340-P2..P4`、`E0515-P32..P33,P36..P37`、`W0306-P1`、`W0307-P1..P2`，排除纯 `.jni` `E0329-P5` 与单泛型无非泛型入口 `E0515-P34/P35`）+ `exec_tests.ts` 第 84～90 组全部 Arena 正例（`b01`–`b04`、`P1`–`P11`、`N19`、`T1`–`T5`、`T12`、`T12b`、出口矩阵、V6/V7） | — | — | 已含 `E0322-P3/P5`、`E0329-P6`、`E0515-P37` 等跨包语料 |
 
-### 11.8 失败关闭防线清单（按 AST 消费点与运行期不变量系统清点，G4 逐号回填 `文件:行号`）
+### 11.8 失败关闭防线清单（按 AST 消费点与运行期不变量系统清点，已按补充 #1～#4 增补并回填 G4 `文件:行号`）
 
-| 编号 | 消费点 / 不变量 | 异常 / 边界情形 | 失败关闭动作 | 落点（G4 回填） |
+| 编号 | 消费点 / 不变量 | 异常 / 边界情形 | 失败关闭动作 | 落点（G4 实测 `文件:行号`） |
 | :- | :--- | :--- | :--- | :--- |
-| **FC2-1** | `ArenaElidePolicy` 查表与未知 `ArenaOpKind` | `(spanKey, op)` 不在预计算表内，或遇未知 `ArenaOpKind` | `elideDomainCheck` / `elideBorrowEntry` 一律返回 `false`（不消除） | 待实施回填 |
-| **FC2-2** | 写检查点与非登记原语（`next/03 E-1`） | `write_single`、`read_copy`、`read_field` | `elideBorrowEntry` 恒返回 `false`；若采纳 B1，`arena_rt.ts` 运行期同步禁止 `elideBorrow` 跳过 `write_single`/`read_copy` 与 `borrow_*` 入口冲突检查 | 待实施回填 |
-| **FC2-3** | R4 动态例外 `m[i]`（`[]T` 写检查点） | 借用存活区间内存在任意 `[]T` 下标赋值、`mut` 实参、`mut self` 或 `mut` 捕获 | 一律视为可能别名写检查点阻断外围借用消除；`Loc.arenaSliceElem` 动态检查永不消除 | 待实施回填 |
-| **FC2-4** | `mayContainBumpArena(ty)` 类型判定 | `ty === null`、未解析/外部不透明类型、未具化泛型形参 `T`、`Self`、别名环、`TypeDyn`、`TypeFn`、`TypeUnion`、未知 `TypeExpr` | 一律返回 `true`（保守视作可能含 `BumpArena`） | 待实施回填 |
-| **FC2-5** | `CallExpr` 与用户 `@operator`（`BinaryExpr`/`UnaryExpr`/`IndexExpr`） | 非封闭纯内建白名单的任意调用，或带 `e.inst?.call` 的重载运算 | 清空 `provenValid` 且阻断覆盖该点的全部第 ② 类借用消除 | 待实施回填 |
-| **FC2-6** | `AwaitExpr` | 任意 `.await` 表达式 | 清空 `provenValid` 且阻断第 ② 类消除 | 待实施回填 |
-| **FC2-7** | `DropStmt` / `AssignStmt` / `OwnExpr` / `CallArg(mut/own)` / `ClosureExpr(mut)` | 目标 `mayContainBumpArena` 或 `arena` 胖指针自身被重绑 / `mut` 借出 | 目标 `mayContainBumpArena` 时清空全局 `provenValid` 并阻断第 ② 类；胖指针自身重绑必从 `provenValid` 移除该绑定 | 待实施回填 |
-| **FC2-8** | 控制流汇合、循环、内层块与闭包体（`IfExpr`/`MatchExpr`/`CatchExpr`/`WhileStmt`/`ForStmt`/`Block`/`ClosureExpr`） | 分支汇合、循环回边、内层块析构局部 `BumpArena`、闭包延迟调用 | 汇合点与循环头/尾清空 `provenValid`；含 `mayContainBumpArena` 声明的块出口清空 `provenValid`；闭包体以 `∅` 独立起算 | 待实施回填 |
-| **FC2-9** | 支配证明生成点（`PropagateExpr` / `CatchExpr` / `get_opt`） | 未带 `?` 的 `get()`/`get_mut()`/`set()`、`catch` 捕获体、`get_opt()` | 严禁加入 `provenValid`（失败不中止，后续语句仍可达） | 待实施回填 |
-| **FC2-10** | 模式解构与绑定（`ValStmt`/`VarStmt`/`IsTestExpr`/`MatchExpr`/`GuardStmt`） | 非简单绑定或模式载荷移交的 `ArenaGuardV`（如 `if s.get_opt() is some(v)`） | `elideBorrowEntry` 保守返回 `false` | 待实施回填 |
-| **FC2-11** | `AssignStmt` 与 `PlaceCall` 求值序（`core/02 §3.1` 第 7 条） | `p.a = foo()`（先右后左）、`p.get_mut()?.x += q.set(z)?`（复合赋值先左后右） | 严格按实际求值序更新 `provenValid` 并扫描 `PlaceCall` 存活期子表达式，有冲突/调用即阻断消除 | 待实施回填 |
-| **FC2-12** | 未知 AST 节点、独立性导入与 E37 模块级状态 | 未枚举的 `Expr`/`Stmt` 种类；跨层导入；模块级可变容器 | 未知节点按保守 kill + 不可消除处理；`arena_elide.ts` 进 `jrt_tests.ts` 导入守卫（零 `verify/` 导入）；白名单用 `ReadonlySet`，E37 零新增 | 待实施回填 |
+| **FC2-1** | `ArenaElidePolicy` 查表、未知 `ArenaOpKind` 与站点键碰撞（补充 #2） | `(spanKey, op)` 不在预计算表内、遇未知 `ArenaOpKind`，或在 `prepare` / `emitAccess` 中同一 `(spanKey, op)` 对应不同 AST 位置或不同结论 | `elideDomainCheck` / `elideBorrowEntry` 一律返回 `false`；碰撞时强制退回不消除并累加 `siteCollisions`（由 `jrt_tests.ts` 单测锁定） | `arena_elide.ts:267-309`、`arena_emit.ts:65-67,132-169`、`jrt_tests.ts:2218-2292` |
+| **FC2-2** | 写检查点与非登记原语（`next/03 E-1`、Q1 B1-A、补充 #4） | `write_single`、`read_copy`、`read_field`，以及 `borrow_*` 入口冲突检查 | `elideBorrowEntry` 对非登记/写检查点恒返回 `false`；`arena_rt.ts` 在 `elideBorrow: true` 下对全部 6 种原语均保留入口冲突检查，仅跳过 `checkBorrowCap`/侧表登记/`KR`，`dropArenaGuard(elidedBorrow: true)` 不动侧表与 `KR`（6 原语全格由 `jrt_tests.ts` 锁定） | `arena_elide.ts:273-282`、`arena_rt.ts:1030-1199,1268-1315`、`jrt_tests.ts:2131-2216` |
+| **FC2-3** | R4 动态例外 `m[i]`（`[]T` 写检查点） | 借用存活区间内存在任意 `[]T` 下标赋值、`mut` 实参、`mut self` 或 `mut` 捕获（及可写借用下对其他 `[]T` 下标读） | 一律视为可能别名写检查点阻断外围借用消除；`Loc.arenaSliceElem` 动态检查永不消除 | `arena_elide.ts:1914-1917,1993-2003,2079-2084` |
+| **FC2-4** | `mayContainBumpArena(ty)` 与 `mayHaveUserDropHook(ty)` 类型判定（补充 #1） | `ty === null`、未解析/外部不透明类型、未具化泛型形参 `T`、`Self`、别名环、`TypeDyn`、`TypeFn`、`TypeUnion`、未知 `TypeExpr`，或可传递含用户 `fn drop` 钩子的类型 | 两个谓词均默认返回 `true`（Fail-Closed：保守视作可能销毁 `BumpArena` 或触发用户 `fn drop` 钩子） | `arena_elide.ts:393-542` |
+| **FC2-5** | `CallExpr`、用户 `@operator` 与用户 `fn drop` 析构钩子（补充 #1） | 非封闭纯内建白名单的任意调用、带 `e.inst?.call` 的重载运算，以及触发 `mayHaveUserDropHook` 类型的任意析构点（`DropStmt`、覆写赋值旧值、内层块出口、同块 LIFO 后续声明、语句末临时值） | 清空 `provenValid` 且阻断覆盖该点的全部第 ② 类借用消除（由 `drop_hook_*` 6 条对抗用例与 `E-M2` 变异锁定） | `arena_elide.ts:654-662,737-738,767-768,803-804,1134-1135,1417-1441,1728-1748,1774-1821,1934-1936,2194-2221` |
+| **FC2-6** | `AwaitExpr` | 任意 `.await` 表达式 | 清空 `provenValid` 且阻断第 ② 类消除 | `arena_elide.ts:1270-1275,2055-2057` |
+| **FC2-7** | `DropStmt` / `AssignStmt` / `OwnExpr` / `CallArg(mut/own)` / `ClosureExpr(mut)`（含补充 #1 析构钩子） | 目标 `mayContainBumpArena` 或 `mayHaveUserDropHook`，或 `arena` 胖指针自身被重绑 / `mut` 借出 | 目标 `mayContainBumpArena` 或 `mayHaveUserDropHook` 时清空全局 `provenValid` 并阻断第 ② 类；胖指针自身重绑必从 `provenValid` 移除该绑定 | `arena_elide.ts:795-805,1127-1136,1171-1175,1346-1376,1644-1657,1814-1822,1930-1936,2046-2053,2076-2087` |
+| **FC2-8** | 控制流汇合、循环、内层块、LIFO 声明、临时值与闭包体（含补充 #1） | 分支汇合、循环回边、内层块析构局部 `BumpArena` 或带用户 `fn drop` 钩子变量、同块后续 LIFO 声明、表达式临时值语句末析构、闭包延迟调用 | 汇合点与循环头/尾清空 `provenValid`；含 `mayContainBumpArena` 或 `mayHaveUserDropHook` 声明的块出口与临时值位置清空 `provenValid` 且阻断第 ② 类；闭包体以 `∅` 独立起算 | `arena_elide.ts:720-739,808-821,987-1000,1253-1258,1293-1441,1706-1750,1767-1800,2180-2225` |
+| **FC2-9** | 支配证明生成点（`PropagateExpr` / `CatchExpr` / `get_opt`） | 未带 `?` 的 `get()`/`get_mut()`/`set()`、`catch` 捕获体、`get_opt()` | 严禁加入 `provenValid`（失败不中止，后续语句仍可达） | `arena_elide.ts:905-907,1265-1267,1293-1311,1493,1504-1506` |
+| **FC2-10** | 模式解构与局部借用绑定逃逸白名单（补充 #3） | 非简单绑定或模式载荷移交的 `ArenaGuardV`，以及局部借用绑定（`r`/`g`/`v`/`m`）出现任何移动、赋值/复制、闭包捕获、传参、`return`、`drop`、子切片或穿透嵌套 `arena` 字段 | 仅放行借用绑定自身直接非 `arena` 字段/单点下标读写与 `.len()`；任何非白名单使用均保守 `elideBorrowEntry = false`（由 `jrt_tests.ts` 与 `E41` 逃逸对照锁定） | `arena_elide.ts:878-901,1814-1816,1868-1902,1957-2004,2159-2161,2231-2239`、`jrt_tests.ts:2294-2355` |
+| **FC2-11** | `AssignStmt` 与 `PlaceCall` 求值序（`core/02 §3.1` 第 7 条） | `p.a = foo()`（先右后左）、`p.get_mut()?.x += q.set(z)?`（复合赋值先左后右） | 严格按实际求值序更新 `provenValid` 并扫描 `PlaceCall` 存活期子表达式，有冲突/调用即阻断消除 | `arena_elide.ts:1003-1137,1674-1680` |
+| **FC2-12** | 未知 AST 节点、独立性导入与 E37 模块级状态 | 未枚举的 `Expr`/`Stmt` 种类；跨层导入；模块级可变容器 | 未知节点按保守 kill + 不可消除处理；`arena_elide.ts` 进 `jrt_tests.ts` 导入守卫（零 `verify/`、零 `sema/` 导入）；白名单用 `ReadonlySet`，E37 零新增 | `arena_elide.ts:80-118,842-846,1447-1450,2226-2229`、`jrt_tests.ts:1899-1922` |
 
 ### 11.9 触点清单、消费方核对、规模评估与待裁定项
 
