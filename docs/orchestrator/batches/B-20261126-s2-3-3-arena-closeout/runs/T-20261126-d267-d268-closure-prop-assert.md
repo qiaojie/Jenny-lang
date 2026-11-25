@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：cc33f3af
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 25m1s（Agent 25m1s + 测试 0s）；消耗：agy 538.4k
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：ddd0144a
+- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 27m48s（Agent 25m1s + 测试 2m48s）；消耗：agy 538.4k
 
 ## 状态迁移
 
@@ -17,10 +17,11 @@
 | 2026-11-26 02:17:39 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md |
 | 2026-11-26 02:18:50 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；好的 |
 | 2026-11-26 02:35:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9c9c4464 |
+| 2026-11-26 02:38:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 
