@@ -1,0 +1,11 @@
+// case: E0345-N322
+// spec: next/01 §2.4、core/01 §1.1（台账 D260 / D86）：类型集约束含混合候选 T: i64? | B 时，候选 B 不可空，null 进 T 位报 E0345 并点名候选 B
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct B { y: i64 }
+
+fn bad<T: i64? | B>(x: T) -> T {
+  return null
+}

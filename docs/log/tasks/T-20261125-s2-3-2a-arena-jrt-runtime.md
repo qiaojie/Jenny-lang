@@ -125,12 +125,31 @@
 
 ---
 
+## 返工轮记录（2026-11-25，决策 Q2 选 A：基线缺陷 `D260`）
+
+- **触发原因**：验收轮主控新种子 `20280023` 在待验提交 `4a2f061a` 上命中 1 例类型健全性缺陷（`E0515/E0515-P24.jn` 经“值位替换为异类字面量”变异为 `impl<T: A | B> Store for W<T> { fn key(self) -> T { return null } }` 后零诊断接受、`jrt` 运行 `good()` 报 `illtyped: 未定义的方法 null.score`）。在 `origin/develop`（`c64d0033`）导出副本上实测 100% 复现（`jenny check` 退出码 0、`jenny run` 报 `illtyped`），确认为基线既有缺陷；经 `NEED_HUMAN` 上报 Q2，用户拍板 **A（授权本单顺手登记并修复 `D260`）**。
+- **根本修复（修法性质：根本）**：修改 `compiler/src/verify/decl_check/literals.ts` `literalCompatCo`，将 `D86`/`D189` 的类型集约束形参逐候选校验循环提至 `fam === "null"` 分支之前，使 `null` 与全部标量字面量统一走同一逐候选判定（零重复分支，`badLitCandidate` 自动点名拒绝候选）；同步更新 `docs/ledger/compiler.md` 登记并标记 `D260` 为“已修（根本修复），🔎 自检通过，待独立验收”。
+- **先红后绿一分支一文件语料（3 条）**：
+  - `compiler/tests/spec_corpus/E0345/E0345-N321.jn`（`impl<T: A | B> Store for W<T>` 返回 `null`，种子 `20280023` 精确复现）：修前 0 诊断（红），修后报 `E0345` 点名候选 `A`；
+  - `compiler/tests/spec_corpus/E0345/E0345-N322.jn`（混合候选 `T: i64? | B` 返回 `null`）：修前 0 诊断（红），修后报 `E0345` 点名候选 `B`；
+  - `compiler/tests/spec_corpus/E0345/E0345-P84.jn`（全可空候选 `T: i64? | str?`、`T: A? | B?` 返回 `null`）：零诊断且 `good()` 在 `jrt` 实跑 `pass`。
+- **撤回变异 `M13`（导出副本）**：将 `literals.ts` 恢复为 `origin/develop` 原文后，`spec_corpus --strict` 立即变红（`E0345-N321`、`E0345-N322` 均缺 `E0345`，`run 2014/2016`）。
+- **返工轮实测结果**：
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 20280023 --show 0`：**变异体 2397（跳过 603），参考执行 190,352 步，接受 385（干净 289，未验证 96），健全性缺陷 0（内存）/ 0（类型），R5b 0**；
+  - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`spec_corpus` 2045 条：`run 2016/2016`）；
+  - `cd compiler && node tools/regress.ts --catalog`：**出处 309 / 清单 309 一致**；
+  - `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**；
+  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待提交后终测记录**。
+
+---
+
 ## 流程摩擦
 
 - **第 0 步首轮（已报）**：
   1. 提示词与交接单对设计卡落盘路径描述不一致（已双向兼顾）；
   2. `spec_gap_ledger.md` §4 既有统计滞后 1 条（已校准）。
 - **第 0 步返工轮（已报）**：无。
-- **编码阶段（本轮新增）**：
+- **编码阶段（已报）**：
   1. 清理 26 条 `S2.3-2` `exec: skip` 时发现 `E0329-P5/pa/pkg.jni` 仅声明了 `pub fn get(self, d: i64) -> i64` 而无 `.jn` 实现体（此前被 `S2.3-2` skip 掩盖），且 `gen.ts` 对无实现体的纯 `.jni` `impl` 方法此前未登记不可执行桩，导致 `E23`（`ref_exec.ts`）将其误报为类型健全性缺陷（`illtyped: 未定义的方法 rec.get`）。已在 `gen.ts` 按外部自由函数同口径补登记 `Unrunnable` 桩并将 `E0329-P5` 标为非 Arena 的纯 `.jni` 蓝图跳过（同 `E0207-P24` 惯例）；
   2. `docs/tests/patch_census.py` 的 `R` 列正则 `\bR[0-9]+\b` 将注释中引用设计卡条款编号（如 `R1`/`R2`/`R3`/`R4`/`R5`）也计入了轮次补丁计数（`+13`），实际并非补丁轮次标记，已在日志逐项说明。
+- **返工轮（本轮新增）**：无。

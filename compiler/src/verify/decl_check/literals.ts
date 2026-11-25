@@ -61,7 +61,7 @@ export function literalCompat(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNullabl
  * 兼容返回转换链（`null → T?`、`"s" → str`、字面量 → `dyn` …）。
  */
 /**
- * 字面量位置上“不比较”的名字：不透明的外部成员、已报错的禁用头、类型集约束的形参（候选集下字面量是否合法规范未写，维持现状）、
+ * 字面量位置上“不比较”的名字：不透明的外部成员、已报错的禁用头、空候选集占位（非空类型集约束形参已由 D86 / D189 / D260 在 literalCompatCo 统一逐候选判定）、
  * 以及当前函数看不到的别处的类型形参（调用点上未代换的被调函数的形参）。**当前函数自己的类型形参（含 trait 默认方法里的 `Self`）
  * 是刚性的，字面量不是它的值**——放行等于接受 `fn id<T>(x: T) -> T { return true }`（台账 D83）
  */
@@ -138,6 +138,16 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   const want = expandTypeAlias(dc, want0);
   if (want === null) return OK;
     if (want.kind === "TypeResult") return lift(literalCompatCo(dc, want.ok, fam), { kind: "ResultLift", to: want });
+  // D86 / D189 / D260：类型集约束形参——全部字面量族（含 null）统一对每个完整候选类型调用本函数，有一个不兼容即拒
+  if (want.kind === "TypeName") {
+    const nSet = nomName(want);
+    if (dc.state.ctx.typeParams.has(nSet) && (dc.state.ctx.typeParamSets.get(nSet)?.size ?? 0) > 0) {
+      for (const c of candTypes(dc.state.ctx.typeParamSets.get(nSet)!)) {
+        if (literalCompatCo(dc, c, fam) === null) return null;
+      }
+      return OK;
+    }
+  }
   if (fam === "null") {
     // null 只进可空位（`T?`、`heap? T` 都是 TypeNullable）；类型形参与未知名字不比较
       if (want.kind === "TypeNullable") return [{ kind: "NullLift", to: want }];
@@ -171,14 +181,6 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   }
   if (want.kind !== "TypeName") return OK;
   const n = nomName(want);
-  // D86：类型集约束形参——字面量须与每个候选都兼容（逐个调用本函数，同一份判定）
-  if (dc.state.ctx.typeParams.has(n) && (dc.state.ctx.typeParamSets.get(n)?.size ?? 0) > 0) {
-    // 台账 D189：同上，逐候选按完整类型判
-    for (const c of candTypes(dc.state.ctx.typeParamSets.get(n)!)) {
-      if (literalCompatCo(dc, c, fam) === null) return null;
-    }
-    return OK;
-  }
   if (!knownName(dc, n)) {
     // 不在索引里的名字（索引已含包内外部声明，别名已展开）：除类型形参外都是名义类型，字面量确知不兼容
     if (n === "Self" && dc.state.ctx.selfImpl != null) return literalCompatCo(dc, dc.state.ctx.selfImpl, fam);

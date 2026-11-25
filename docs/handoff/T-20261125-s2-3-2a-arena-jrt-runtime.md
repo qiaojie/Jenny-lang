@@ -261,3 +261,16 @@
 - **说明：** 继续
 - **拍板人与时间：** human，2026-11-25 20:24:28 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **决策依据：** Q2 选 A（授权本单顺手登记并修复主控 fuzz 种子 `20280023` 暴露的基线既有缺陷 **`D260`**）
+- **返工改动与验证：**
+  1. **根本修复 `D260`**：修改 `compiler/src/verify/decl_check/literals.ts` `literalCompatCo`，将 `D86`/`D189` 类型集逐候选校验循环提至 `fam === "null"` 分支之前，使 `null` 与全部标量字面量统一走同一逐候选判定（零重复分支，`badLitCandidate` 自动点名拒绝候选）；同步更新 `docs/ledger/compiler.md` 登记并关闭待验 `D260`；
+  2. **先红后绿一分支一文件补语料**：新增 `E0345-N321.jn`（`impl<T: A | B> Store for W<T>` 返回 `null`，种子 `20280023` 精确复现，修前 0 诊断、修后报 `E0345` 点名候选 `A`）、`E0345-N322.jn`（混合候选 `T: i64? | B` 返回 `null`，修前 0 诊断、修后报 `E0345` 点名候选 `B`）、`E0345-P84.jn`（全可空候选 `i64? | str?`、`A? | B?` 返回 `null` 零诊断且 `jrt` `good()` 实跑 `pass`）；
+  3. **撤回变异 `M13`（导出副本）**：撤回 `literals.ts` `D260` 改动后 `spec_corpus` 立即变红（`E0345-N321`、`E0345-N322` 漏报）；
+  4. **全量复验实测**：`fuzz.ts --n 3000 --seed 20280023` 实测 `健全性缺陷 0（内存）/ 0（类型）`、`R5b 0`；`regress.ts` 40/40 通过（`spec_corpus` 2045 条 `run 2016/2016`）；`regress.ts --catalog` 309/309 一致；`preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop` 退出码 0（`impact_scan` 4605 个可比文件零漂移）；同步更新 `docs/design/specs/tests/regression_catalog.md` 与任务日志。

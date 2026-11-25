@@ -1,0 +1,30 @@
+// case: E0345-P84
+// spec: next/01 §2.4、core/01 §1.1（台账 D260 / D86 正例）：类型集约束全部候选均可空（i64? | str?、A? | B?）时，null 进 T 位零诊断且 jrt 真执行返回 null
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 泛型辅助函数无法自动合成实参；good 经调用点实例化执行
+
+struct A { x: i64 }
+struct B { y: i64 }
+
+fn empty_opt<T: i64? | str?>(x: T) -> T {
+  return null
+}
+
+fn empty_rec<T: A? | B?>(x: T) -> T {
+  return null
+}
+
+fn good() -> i64 {
+  val n1: i64? = 1
+  val s1: str? = "ok"
+  val a1: A? = A { x: 7 }
+  val r1: i64? = empty_opt<i64?>(n1)
+  val r2: str? = empty_opt<str?>(s1)
+  val r3: A? = empty_rec<A?>(a1)
+  assert(r1 == null)
+  assert(r2 == null)
+  assert(r3 == null)
+  return 1
+}
