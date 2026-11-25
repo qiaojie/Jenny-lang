@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：10a4b610
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 19m22s（Agent 19m22s + 测试 0s）；消耗：agy 704.1k
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：230f8b68
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 23m53s（Agent 23m53s + 测试 0s）；消耗：agy 704.1k · claude 2.99M ($2.34)
 
 ## 状态迁移
 
@@ -15,6 +15,7 @@
 | 2026-11-25 18:13:04 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-25 18:13:04 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261125-s2-3-2a-arena-jrt-runtime 与独立 worktree，先做第 0 步 |
 | 2026-11-25 18:32:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4531335c 并推送 |
+| 2026-11-25 18:37:03 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md |
 
 ## 主控实测
 
@@ -24,3 +25,4 @@
 
 - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
 - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/spec_gap_ledger.md 的既有 §4 统计要求与表格行数一致，但 G-34 落地后统计仍滞留在合计 33；本次登记 G-35/G-36 时一并按表内实际 36 条做了校准并在标题注明。
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施 SOP 规定待裁定项“未决不动相关代码”，G1 也要求“有待裁定项时已得到回复”；但编排器第 0 步核对的 PASS / PASS_WITH_NOTES 路径会直接进入编码，没有收用户对设计卡 §10 A1～A6 答复的环节。我改用 NEED_HUMAN，把裁定项和返工清单一并交给用户。
