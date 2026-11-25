@@ -186,3 +186,13 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
   - **ME**（`walkForStmt` 循环头不清空）：`E41` 转红（`exit=1`），`fc2_8_for_loop_kill` 报 `ARENA_STALE_ACCESS` vs `violation(UAF)`；
   - **MD**（`IfExpr` 分支汇合不清空）：`E41` 转红（`exit=1`），`fc2_8_if_merge_kill` 与 `fc2_8_inner_block_arena_drop` 共 2 处报 `ARENA_STALE_ACCESS` vs `violation(UAF)`。
 - **门禁**：`node tools/regress.ts` **41 / 41 项通过**（`E18` 94 passed、`E19` tsc 0 错误、`E20` 90 passed、`E37` 15/15 一致、`E40` 0 绕过、`E41` 73/73 分歧 0）；`--catalog` **309 / 309 一致**；`patch_census` 维持 **`R -1` 其余 `+0`**；`docs_audit` 失效链接 **0**；`preflight.ts` 退出码 **0**。无需更新台账（`D263` / `D264` 已由验收线登记）。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-11-25（编排模式复核轮，验收对象 `fac88d1f`）
+- **报告：** [`docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md)
+- **核对：** 上轮两项必改都已完成。首轮 MB / ME / MD 三刀撤回（`while` / `for` 循环头、`if` 汇合不清空）在新 `E41` 上全部转红；`E41` 过检守卫有效（删掉唯一例外后转红），验收线独立逐段 `check` 45 / 46 段零错误，唯一例外是 `D263`。实现部分未变，修法性质维持根本；留出探针 36 / 36 + 跨模块 4 个入口开 / 关一致；本单健全性缺陷 0。
+- **收尾：** P-35 卷首 `S2.3-2b` 状态行与提案总表已追加“已验收”。交接单没有点名要关闭的台账条目；`D263`、`D264` 仍开放。

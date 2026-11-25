@@ -44,3 +44,9 @@ JENNY_ELIDE_ARENA_CHECKS=1 node src/jenny.ts run <probes>/xmod/x1_same_name_drop
 | `while` 循环头不清空（body 继承前导证明） | 绿 | 绿 | `h07` 变红（`violation(UAF)`） |
 | `for` 循环头不清空 | 绿 | 绿 | `h30` 变红（`violation(UAF)`） |
 | `if` 汇合不清空 | 绿 | 绿 | `h19`、`h21` 变红（`violation(UAF)`） |
+
+## 复核轮（2026-11-25，验收对象 `fac88d1f`）
+
+- 本目录 29 个单文件探针 + 7 条 `well_typed` 复核版在真实判定器下 36 / 36 一致；`xmod` 4 个入口开 / 关一致。
+- 本目录探针在 4 个变异判定器下各自抓到分歧：`E-M1` 8 条（`h09`、`h11`、`h25`～`h28`、`w_cx03` ×2）、`E-M2` 2 条（`h12b`、`w_cx01`）、`E-M3` 11 条、新增 `E-M4`（`ignore_cf_merge_and_loop_clear`）4 条（`h07`、`h19`、`h21`、`h30`）。
+- 首轮 MB / ME / MD 三刀在返工后的 `E41` 上全部转红（分别由 `fc2_8_while_loop_kill`、`fc2_8_for_loop_kill`、`fc2_8_if_merge_kill` + `fc2_8_inner_block_arena_drop` 抓到）。复核轮未新增探针文件。
