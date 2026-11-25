@@ -167,8 +167,8 @@
   - `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（`E16` 2045 条 `run 2016/2016`、`E18` 91 通过、`E20` 90 通过、`E23` 健全性缺陷 0/0、`E24` 健全性缺陷 0/0）；
   - `cd compiler && node tools/regress.ts --catalog`：**出处 309 / 清单 309 一致**；
   - `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**（145 个文件）；
-  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待本轮提交后实测**；
-  - **返工 #2 提交：** 待提交回填。
+  - `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**退出码 0（8/8 PASS，覆盖 `095a95ae`，`impact_scan` 4605 个可比文件零漂移，`patch_census` 7 列相对返工轮 #1 全 `+0`）**；
+  - **返工 #2 提交：** `095a95ae`（`[agy-code] test(compiler): 返工 #2 按 Q3 补锁 V6/V7 测例并恢复 P-35 状态栏`）。
 
 ---
 
