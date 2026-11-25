@@ -65,11 +65,11 @@
 
 ```json impact-predict
 {
-  "expect_new_rejects": [],
-  "expect_new_accepts": [
+  "expected_new_reject": [],
+  "expected_new_accept": [
     "docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn"
   ],
-  "expect_diag_changes": []
+  "expected_other_change": []
 }
 ```
 
