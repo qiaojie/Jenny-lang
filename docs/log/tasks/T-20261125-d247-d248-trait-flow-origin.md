@@ -1,16 +1,16 @@
 # 任务日志：T-20261125-d247-d248-trait-flow-origin
 
 - **Agent**：`agy-code`
-- **状态**：🚧 进行中（第 0 步完成，待核对）
+- **状态**：🚧 进行中（第 0 步修订完成，待复核）
 - **来源**：[`docs/handoff/T-20261125-d247-d248-trait-flow-origin.md`](../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
 - **分支和起点**：`orch/T-20261125-d247-d248-trait-flow-origin`，基线提交 `5c2ac15b`（对照基准 `origin/develop` `60697b92`，含 `S2.3-1d`）
-- **目标**：根本修复台账 **`D247`**（trait 默认方法体视图来源丢失 / 静态 `viaDefault` 复用默认方法体 `FlowImpl`）与 **`D248`**（关联类型投影 `T.Item` / `Self.Item` 返回视图来源丢失），两项均为健全性 Major。
+- **目标**：根本修复台账 **`D247`**（trait 默认方法体视图来源丢失 / 静态 `viaDefault` 复用默认方法体 `FlowImpl`）与 **`D248`**（关联类型投影 `T.Item` / `Self.Item` / `impl` 体 `Self.Name` / 具体宿主 `Holder.Item`・`Foo<i64>.Item` 返回或流出视图时来源丢失），两项均为健全性 Major。
 
 ---
 
 ## 1. 基线实测与复现探针核对
 
-在基线 `5c2ac15b` 上逐项实测（工作区零改动）：
+在基线 `5c2ac15b` 上逐项实测（编译器源码零改动）：
 
 | 检查项 | 命令 | 基线实测结果 |
 | :--- | :--- | :--- |
@@ -38,13 +38,14 @@
 | `docs/ledger/compiler.md` | `D222` | 已验收关闭 | `checkTraitImpl` 校验 `AssocTypeDecl.bounds` | **不相关**（已关闭；本单复用其已验证的关联类型约束真值） |
 | `docs/ledger/compiler.md` | `D236` | 已验收关闭 | `FlowContract` 唯一真值 `flowContractEdges`；本单复用其架构并补足 `Self` / 投影 | **前置已闭环**（背景参考） |
 | `docs/ledger/compiler.md` | **`D247`** | 开放（Major） | `TraitDecl` 默认方法体 `Self` 丢失 + 静态 `viaDefault` 回退 `FlowContract` | **本单处理** |
-| `docs/ledger/compiler.md` | **`D248`** | 开放（Major） | 关联类型投影 `T.Item` / `Self.Item` 返回视图来源丢失 | **本单处理** |
+| `docs/ledger/compiler.md` | **`D248`** | 开放（Major） | 关联类型投影（`T.Item`/`Self.Item`/`impl` 体 `Self.Name`/具体 `Holder.Item`）来源丢失 | **本单处理** |
 | `docs/ledger/compiler.md` | `D249` | 开放（Minor） | 泛型 trait 形参与调用方形参同名误报 `E0345`（`decl_check` 签名代入作用域遮蔽） | **不相关**（按交接单明确排除，根因独立） |
 | `docs/ledger/spec_gap_ledger.md` | `G-16`、`G-27`、`G-32` | 均已回填/已验收 | 历史规范条文补齐记录 | **不相关**（背景参考） |
 
-**本轮扫描新登记的既有范围外问题（不同根因，不扩大本单范围）：**
-- **`D254`**（Minor，误拒）：多层关联类型投影值上调用关联类型约束所赋予的 trait 方法报 `E0348`（如 `val it: T.It = t.make_it(); return it.next()`）。根因在 `decl_check/call_sig.ts` 未将 `AssocTypeDecl.bounds` 纳入投影接收者的方法查找表，与本单视图来源/归一化根因独立。
-- **`D255`**（Minor，误拒/诊断失真）：`verify/predicates.ts` 的 `isView` 等三态谓词（`:338-356`）对抽象关联类型投影 `T.Item` 经 `nomName(t)` 截为末段 `"Item"` 后落入 `foldNamed`，当同模块恰有同名 `struct Item { s: str }` 时，`struct S<T: Gt> { b: heap T.Item }`（其中 `type Item: Boxable`）被误报 `E0203`（实测基线确认）；另 `decl_check/type_utils.ts#showType` / `typeHeadName` 将投影 `A.Out` 渲染为末段 `Out`。根因在 K-2 谓词全表与诊断格式化层，与 `D247`/`D248` 视图来源跟踪独立。
+**本轮扫描及核对补充新登记的既有范围外问题（明确不同根因，不扩大本单范围）：**
+- **`D254`**（Minor，误拒）：多层关联类型投影值上调用关联类型约束所赋予的 trait 方法报 `E0348`（如 `val it: T.It = t.make_it(); return it.next()`）。根因在 `decl_check/call_sig.ts` 未将 `AssocTypeDecl.bounds` 纳入投影接收者的方法查找表，与本单视图来源/归一根因独立。
+- **`D255`**（Minor，误拒/诊断失真）：`verify/predicates.ts` 的 `isView` 等全部 8 个 K-2 谓词（`:338-356`）对抽象关联类型投影 `T.Item` 经 `nomName(t)` 截为末段 `"Item"` 后落入 `foldNamed`，同模块恰有同名 `struct Item { s: str }` 时，`struct S<T: Gt> { b: heap T.Item }`（其中 `type Item: Boxable`）在基线误报 `E0203`；另 `decl_check/type_utils.ts#showType` / `typeHeadName` 将投影 `A.Out` 渲染为末段 `Out`。根因在 K-2 谓词全表与诊断格式化层，与本单视图来源追踪独立。
+- **`D256`**（Major，健全性，核对补充 #8 实测确认）：`ownership_checker.ts:606` `classify(ty)` 仅对 `this.curTypeParams.has(ty.name)` 的裸类型形参按 K1 保守归类为 `"unique"`，对抽象关联类型投影 `T.Item` 落入 `storageClass(this.model, ty)`（`borrow_cfg/types.ts:258`）末尾默认返回 `"trivial"`。基线 `5c2ac15b` 实测：`P8_assoc_string_move_twice`（`type Item = String`）与 `P8_assoc_vec_move_twice`（`type Item = Vec<i64>`）在泛型体内 `val a: T.Item = x.make(); consume(own a); consume(own a)` 均 **`jenny check` 零诊断通过**、**`jenny run --unchecked --fn main` 报 `violation [READ_MOVED] 槽 a 已移交`**（对照组 `P8_T_move_twice_ctrl` 正确报 `E0201_USE_AFTER_OWN`）。与本单视图来源根因独立，已登记台账 `D256`，本单不修。
 
 ---
 
@@ -54,176 +55,197 @@
 
 违背规范：`core/03 §3.3a`（K1-I0：`Place(self)` 不得经 `mut` 去向逃逸）、`core/03 §3.6` 第 2 行（静态解析到 trait 未覆盖默认方法时复用默认方法体的 `FlowImpl`；默认方法体内调另一 trait 方法按 `FlowContract` 计算，因具体 `impl` 可覆盖该被调方法）、`core/03 §3.7`（`Self` 视为抽象类型形参）。
 
-在基线 `5c2ac15b` 上逐条实测核对台账线索并补全遗漏触点，共 **3 个子根因**：
+在基线 `5c2ac15b` 上实测核对，共 **3 个子根因（含第 0 步补充 #5、#6 查出的两处关键边界）**：
 
-1. **子根因 `D247-A`：`verify/borrow_cfg/build.ts:1421-1425`（`TraitDecl` 第 2 遍 `pushFn` 未按抽象 `Self` 建模）**
-   - 现状：第 1 遍 `registerSig`（`:1379`）已把 trait 方法签名的 `self` 注册为哨兵 `{ kind: "name", name: "Self", args: [] }`；但第 2 遍 `pushFn`（`:1423`）却把 `selfTy` 传成了 `{ kind: "name", name: U(file, item.name), args: [] }`（trait 名 `BadDef`），且未把 `"Self"` 写入 `BcFn.typeParams` 与 `BcFn.typeParamBounds["Self"]`（对照 `decl_check/decl_rules.ts:673` 已通过 `expandTraitSelfBounds` 给 `Self` 写入本 trait 与标记超 trait 闭包）。
-   - 基线实测后果：在 `BadDef.leak` 检查期间（`ownership_checker.ts:785-813`）：
-     - `curTypeParams` / `viewParams` 均不含 `"Self"`；`self.ty = BadDef`（非视图、非 `typeParams`）；
-     - `legalRet` 缺失 `in:self` 与 `place:self`，`self.origin = ∅`；
-     - `decl_check` 留在 `self` 表达式上的注解类型是 `TypeName(["Self"])`，故 `self.get()` 进入 `borrow_cfg/types.ts:983` `builtinSig` 时查 `env.typeParamBounds("Self") === undefined`，直接返回 `null`！`callApply` 跳过 `FlowContract`，`self.get()` 的来源集合为空 `∅`；
-     - 实测打印 `BadDef.leak` 的 `FlowImpl` 为空（`ret: [], dests: {}`），因此 `dst.s = self.get()` 零诊断放行，运行期发生 `[UAF]`。
-   - 关键细节确认：若默认方法 `leak` 调用同 trait 的另一**默认方法** `self.mid()`（即使 `mid` 默认体返回静态字面量 `"static"`），由于具体 `impl` 可覆盖 `mid` 为返回 `self.buf.as_str()`，在 `leak` 体内对 `self: Self` 调 `selectMethodSig(model, Self, "mid")` 恒返 `null`，`calleeKey` 返回 `"Self.mid"`（不在 `this.impls` 中），从而**天然按 `FlowContract(Tr.mid)`（产出 `place:self`）处理**，符合 `core/03 §3.6` 第 2 行，杜绝覆写后的 UAF。
+1. **子根因 `D247-A`：`verify/borrow_cfg/build.ts:1421-1425`（`TraitDecl` 第 2 遍 `pushFn` 未按抽象 `Self` 建模）+ `types.ts#builtinSig` / `ownership_checker.ts#calleeKey`（防 blanket impl 劫持 `Self`）**
+   - 现状：第 1 遍 `registerSig`（`:1379`）已把 trait 方法签名的 `self` 注册为哨兵 `{ kind: "name", name: "Self", args: [] }`；但第 2 遍 `pushFn`（`:1423`）把 `selfTy` 传成 trait 名 `U(file, item.name)`，且未把 `"Self"` 写入 `BcFn.typeParams` 与 `BcFn.typeParamBounds["Self"]`（对照 `decl_check/decl_rules.ts:673` 的 `expandTraitSelfBounds`）。
+   - 基线实测后果：`BadDef.leak` 检查期间 `curTypeParams`/`viewParams` 均不含 `"Self"`、`legalRet` 缺失 `in:self`/`place:self`、`self.get()` 在 `builtinSig`（`types.ts:983`）查 `env.typeParamBounds("Self") === undefined` 返回 `null`，`FlowImpl(BadDef.leak)` 为空（`ret: [], dests: {}`），导致 `dst.s = self.get()` 零诊断放行、运行期 `[UAF]`。
+   - **核对补充 #6 查出的隐蔽绕过（关键修复）**：`borrow_cfg/types.ts:805` 的 `selectMethodSig(model, rt, name)` 会合并通配桶 `model.methodSigs.get("*.${name}")`（blanket impl）。当 `rt = Self`（或泛型形参 `T`）调用 `self.mid()` 且模块内存在同名方法 `*.mid` 时，`matchCorePattern(T, {T}, Self)` 会命中 blanket impl，导致 `builtinSig`（`:973`）和 `calleeKey`（`:2745`）**绕过 `FlowContract(Tr.mid)`** 改用 blanket impl 的空 `FlowImpl`！因此必须在：① `builtinSig` 中对有 `env.typeParamBounds(key)` 的抽象接收者**先查 trait 约束表再走 `selectMethodSig`**；② `calleeKey` 中对 `t.kind === "name" && this.curTypeParams.has(t.name)`（含 trait 默认体内的 `"Self"`）**跳过 `selectMethodSig`** 直接返回 `${t.name}.${c.name}`，确保一律走 `FlowContract(Tr.m)`。
 
 2. **子根因 `D247-B`：`verify/ownership_checker.ts:2745-2746`（静态解析命中 `viaDefault` 时 `calleeKey` 查错键）**
-   - 现状：`selectMethodSig` 在 `ms.viaDefault === true` 时返回的是合成的 `implId = "${traitUniqueName}|${target}"`（如 `Tr|OwnedBuf`），`calleeKey` 直接拼成 `"Tr|OwnedBuf#tag"`；但默认方法体的 `FlowImpl` 是以 `"${traitUniqueName}.${member}"`（如 `"Tr.tag"`）存进 `this.impls` 的，必然命不中而回退 `FlowContract`。
-   - 基线实测后果：安全默认方法 `fn tag(self) -> str { return "ok" }` 被 `(OwnedBuf { ... }).tag()` 静态调用，或 `fn keep_first(self, other: Self) -> str { return self.get() }` 传临时 `other`，均因回退 `FlowContract` 被保守误拒报 `E0207`。
-   - **关键次序依赖**：必须先修复 `D247-A`（保证 `Tr.m` 的 `FlowImpl` 正确包含 `place:self` / `in:self`）再切换 `D247-B`；若顺序反了，原本靠回退 `FlowContract` 误打误撞拦住的 `fn ret_get(self) -> str { return self.get() }` 静态临时调用会从报 `E0207` 退化为静默 UAF！
+   - 现状：`ms.ms.viaDefault === true` 时 `calleeKey` 返回 `"${implId}#${name}"`（如 `Tr|OwnedBuf#tag`），命不中 `this.impls` 里的 `"Tr.tag"`，回退 `FlowContract` 误拒安全默认方法（如 `(OwnedBuf{...}).tag()`、`a.keep_first(temp_other)` 误报 `E0207`）。
+   - **关键次序依赖**：必须先修复 `D247-A`（保证 `Tr.m` 的 `FlowImpl` 含 `place:self`/`in:self`）再切换 `D247-B`，否则原本靠回退契约拦住的违例默认体调用会退化为静默 UAF。
 
 3. **子根因 `D247-C`：`sema/check.ts:116-157`（配对 `.jni` 中 `pub trait` 默认方法体既未检 K1-I0 也未收集 `FlowImpl`）**
-   - 现状：`checkModuleReport` 只对 `.jn` 主文件（`core`）和依赖 `.jn` 实现（`dep.implFile`）运行 `checkDeclRules` + `checkOwnership`；当 `pub trait` 及其默认方法体写在配对 `case.jni` 或依赖 `dep.jni` 中时，`.jni` 仅进入 `allExternalDecls` 供注册签名，其默认方法体从不进入 `buildBorrowCfg` 第 2 遍，导致：① 默认方法体违反 K1-I0 时检查 `.jn` 或 `.jni` 均零诊断（运行期 UAF）；② 安全默认方法在调用方找不到 `FlowImpl` 被 `FlowContract` 误拒 `E0207`。
-   - 基线实测确认：`D247_self_paired_body_in_jni` 与 `D247_xmod_paired_dep_leak_bad/dep.jni` / `dep.jn` 在基线均 `exit=0`；`D247_self_paired_safe_tag_in_jni` 在基线误报 `E0207`。
+   - **规范口径注明（补充 #5）**：现行规范未明文规定 trait 默认方法体能否写在 `.jni` 蓝图中；本单按**失败关闭**原则对已出现在配对 `.jni` / `dep.bpFile` 中的默认方法体执行 K1-I0 检查并推导 `FlowImpl`，**不修改现行规范**。
+   - **诊断隔离机制（补充 #5）**：在 `sema/check.ts` 对 `coreBps` 与 `dep.bpFile` 跑 `resolveModule` + `checkDeclRulesWithIndex`（`typedCore` 守卫）时，**丢弃 `bp` 的解析/定型诊断**（不重复也不泄漏 `.jni` 其余声明的错误），并以 `traitDefaultOnly(bp)`（仅保留含默认方法体的 `TraitDecl`，完整 `bp` 放在 `externalDecls` 供类型查表）调 `buildBorrowCfg` + `checkOwnership`，只收集 `TraitDecl` 默认方法体的所有权诊断与 `FlowImpl`。
 
-### 3.2 `D248`：关联类型投影（`T.Item` / `Self.Item`）返回视图来源丢失
+### 3.2 `D248`：关联类型投影（抽象 `T.Item`/`Self.Item`、`impl` 体 `Self.Name`、具体 `Holder.Item`/`Foo<i64>.Item`）视图来源丢失
 
-违背规范：`core/03 §3.6`（`FlowContract` 契约边覆盖“可能含视图，含 `Self`、类型形参、关联类型”的形参和返回类型）、`core/03 §3.3`（返回 / 绑定 / `mut` 去向视图来源追踪）、`next/01 §1.1` 第 3 条（`T.Item` / `Self.Item` 投影并在具体实例化处按 `impl` 绑定归一化）。
+违背规范：`core/03 §3.6`（`FlowContract` 契约边覆盖“可能含视图，含 `Self`、类型形参、关联类型”）、`core/03 §3.3`（返回 / 绑定 / `mut` 去向视图来源追踪）、`next/01 §1.1` 第 3 条（允许在 trait/泛型签名写 `T.Item`/`Self.Item`、允许在 `impl` 体内写 `Self.Name`、在具体类型/实例化处按 `impl` 绑定归一化）。
 
-在基线 `5c2ac15b` 上逐条实测核对，共 **3 个子根因**：
+在基线 `5c2ac15b` 上实测核对（含核对补充 #1 查出的两处关键触点），共 **3 个子根因**：
 
-1. **子根因 `D248-A`：`verify/borrow_cfg/build.ts:94-118`（`coreType` 丢失投影前缀，截为末段裸名）**
-   - 现状：`coreType` 对 `TypeName` 无条件调用 `nomName(t)`，只取 `path` 末段：
-     - 抽象投影 `T.Item` / `Self.Item` / `T.It.Item`（`declKey === undefined && path.length >= 2`）被截成 `{ kind: "name", name: "Item", args: [] }`，丢掉宿主根 `T` / `Self`，且与同模块声明的 `struct Item` / `type Item` 发生名字碰撞（基线实测：`struct Item { s: str }` 导致 `fn f<T: Gt>(t: T) -> heap T.Item`（即使 `type Item: Boxable`）误报 `E0203`）；
-     - 具体泛型投影 `Foo<i64>.Item`（`declKey !== undefined && declSegs < path.length`）被 `unameOfKey` 截成 `"Foo"`，丢掉 `.Item`。
-   - 架构契合点：`verify/type_names.ts:35` 生成的名义唯一名统一用 `·` 分隔路径（绝不含 ASCII `.`），哨兵名用 `<...>` 包裹，因此直接在 `CoreType` `kind: "name"` 的 `name` 中保留投影路径（`"T.Item"`、`"Self.Item"`、`"T.It.Item"`、`"Foo.Item"`）与全部名义唯一名天然不相交，**无需改动 `CoreType` 联合结构、无需改动 `FlowImpl` / `FlowSummaryFile` 公开格式**。
+1. **子根因 `D248-A`：`verify/borrow_cfg/build.ts:94-118`（`coreType` 既丢前缀又不按单源 `impl` 绑定归一 `impl` `Self.Name` 与具体投影 `Holder.Item`/`Foo<i64>.Item`）**
+   - 现状：`coreType` 对 `TypeName` 直接调 `nomName(t)`，把 `T.Item` / `Self.Item` 截成 `"Item"`（撞同模块 `struct Item`），把 `Holder.Item` / `Foo<i64>.Item` 截成 `"Holder"` / `"Foo"`；且 `build.ts:96` 只对单段 `Self` 走 `selfAlias`，`impl Gt for Holder { type Item = str; fn get(self) -> Self.Item }` 内的 `Self.Item` 与自由函数/结构体字段里的 `Holder.Item`、`Foo<i64>.Item` 都无法还原成 `str`（或 `i64`）！
+   - **单源真值归一化设计（核对补充 #1）**：
+     - 在 `verify/decl_check/decl_index.ts`（**唯一真值源**）新增 `DeclIndex.assocCands` 与 `resolveAssocBinding(idx, hostTy, assocName, traitKey?)` / `resolveAssocChain(idx, hostTy, assocSegs, traitKey?)`（复用既有 `matchPat` 与 `expandAliasWithMap`，`depth <= 8` 防环）；
+     - `decl_check.ts` 暴露 `checkDeclRulesWithIndex`，由 `sema/check.ts` 把**同一份已构造的 `DeclIndex`** 直接透传给 `buildBorrowCfg(..., sharedDeclIdx)`（独立单测未传入时也调同一 `buildIndex`），**绝不在 `borrow_cfg` 另建第二张关联类型绑定表**；同时 `build.ts` 用 `declIdx.typeAliases` 取代原先重复收集的模块级 `typeAliases`（不仅 0 新增状态，还消除了既有平行表！）；
+     - `build.ts` 将 `selfAlias` 扩为 `{ core: CoreType; ast: TypeExpr | null; traitKey: string | null }`（初值仍 `null`，0 新增模块级变量）：
+       - **`impl` 体内 `Self.Name`**（`registerSig`、织入默认方法 `:1401`、`pushFn` 均传入 `selfAst = item.forType ?? item.target` 与 `traitKey`）：`coreType` 调 `resolveAssocChain(declIdx, selfAlias.ast, t.path.slice(1), selfAlias.traitKey)` 归一为绑定的 AST 类型并递归 `coreType`（如 `Holder` 的 `Self.Item → str`，`Own` 的 `Self.Item → i64`，`impl<U> Gt for Foo<U> { type Item = U }` 的 `Self.Item → U`）；
+       - **具体宿主投影 `Holder.Item` / `Foo<i64>.Item` / 内建宿主 `i64.Item`**（自由函数签名、参数/返回、`mut` 去向、结构体字段、枚举载荷、局部标注）：`coreType` 调同一 `resolveAssocChain(declIdx, base, segs)` 归一为绑定类型（如 `struct WrapH { x: Holder.Item }` 字段类型直接归为 `str`，结构体按字段自动传染视图；`struct WrapO { x: Own.Item }` 字段直接归为 `i64`，零误拒）；
+       - **无法解析的投影（失败关闭）**：若 `resolveAssocChain` 返回 `null`（抽象 `T.Item` / `Self.Item`、多级 `T.It.Item`、缺绑定或歧义的 `Concrete.Item`），`coreType` 保留含 ASCII `.` 的完整投影名（`type_names.ts:35` 保证名义唯一名路径段统一用 `·` 而非 `.`，天然不相交；不改 `CoreType`/`FlowImpl`/`FlowSummaryFile` 格式），由 `isView` / `placeCanEscape` **无条件失败关闭为“可能含视图”**，绝不落成非视图裸名！
 
-2. **子根因 `D248-B`：`verify/borrow_cfg/types.ts`（`isView` / `placeCanEscape` / `subst` / `flowContractEdges`）与 `verify/ownership_checker.ts` 未识别抽象关联类型投影**
-   - 现状：
-     - `borrow_cfg/types.ts:372` `isView` 只查 `typeParams.has(ty.name)`，对投影名一律落到末尾 `return false`；
-     - `ownership_checker.ts` 内部 9 处视图判定（`isViewTy :758`、`paramBinding`、`checkFn :810`、`checkBind :1343`、`checkRetView :1848` 等）只传 `this.viewParams`，因此 `via_gt<T: Gt>(t: T) -> T.Item` 在 `checkRetView` 直接 `return`、不记录 `FlowImpl.ret`（实测 `FlowImpl(via_gt) = { ret: [], dests: {} }`），`flowContractEdges` 的 `retMayBeView` 也判 `false`；
-     - `placeCanEscape`（`types.ts:482`）只查 `typeParams.has(p.ty.name)`，未含 `T.Item` 只读形参；
-     - `subst`（`types.ts:57-62`）不替换投影前缀（`Self.Item` 在 `Self -> T` 代换后仍是 `Self.Item`，而非 `T.Item`）；
-     - 两个极易漏掉的边界：
-       1. `T: Gt + NonView` 时 `T` 本身被排除出 `viewParams`，但 `T.Item` 仍可绑定为 `str`（`impl Gt for OwnedBuf { type Item = str }`），因此判定投影是否抽象须查 **`allTypeParams`（含 `NonView` 形参和 `Self`）**，不能只查 `viewParams`；
-       2. `trait Gt { type Item: NonView }` 时，关联类型已显式排除视图（经单源 `expandAssocTypeBounds` + `boundsExcludeView`），此时 `T.Item` 应判为非视图，避免误拒 `fn put_nv<T: Gt>(t: T, mut dst: T.Item) { dst = t.get() }`。
-     - 另 `ownership_checker.ts:2210` `isCompositeViewHolder` 排除了裸类型形参 `curTypeParams`，也须同步排除抽象关联类型投影，防止裸 `T.Item` 被误标复合只读 `!ro`。
+2. **子根因 `D248-B`：`verify/borrow_cfg/types.ts` 与 `verify/ownership_checker.ts` 未识别未归一投影**
+   - `types.ts` 引入单源 `ViewScope` + `isAssocProjName(name)`（`name.includes(".")`）+ `abstractNameMayBeView`：
+     - **任何含 `.` 的未归一投影名一律默认返回 `true`（失败关闭）**；
+     - 仅当它是**单级**抽象投影（`!assoc.includes(".")`）、根 `root ∈ allTypeParams`（含 `Self` 与带 `NonView` 约束的形参，确保 `T: Gt + NonView` 下无约束的 `T.Item` 仍判真），且 `tpBounds(root)` 中存在 trait 唯一名 `b` 使 `model.assocNonView.has("${b}.${assoc}")` 时，才返回 `false`；
+     - 多级投影（如 `T.It.Item`）因 `assoc.includes(".")` 恒跳过豁免、**一律失败关闭为 `true`**。
+   - `assocNonView` 键结构与作用域覆盖（核对补充 #4）：
+     - 键格式固定为 **`"${traitUniqueName}.${assocName}"`**，其中 `traitUniqueName = U(mod, traitDecl.name)` 与 `buildNameTable(nameFiles)`（成员导入、模块限定、跨包同名 `NvGt~case·dep` vs `NvGt~case·dep2`）完全一致；
+     - `traitDecls` 遍历 `[...externalDecls, file]`，覆盖本模块及全部导入模块（含配对 `.jni`），通过唯一约束展开入口 `expandAssocTypeBounds`（过 `E40`）+ 单源 `boundsExcludeView` 填充。
+   - `ownership_checker.ts` 内部 9 处 `isView(..., this.viewParams)` 全部统一收口至 `this.isViewTy`；`isCompositeViewHolder` 排除 `isAssocProjName`；`callApply` 消费 `impl.ret` 时检查 `callRetTy === null || this.isViewTy(callRetTy)`，避免 `Pair { n: via_gt(Own { n: 42 }), s }` 与 `(Own { n: 42 }).dup()` 被误拒。
 
-3. **子根因 `D248-C`：`verify/decl_check/` 缺失投影代换与具体实现归一化（直接牵涉非视图实例化零误拒与 `E34` `skip_gate`）**
-   - 基线实测暴露的连锁缺陷：
-     - `decl_check/type_utils.ts` 的 `substSelf` 与 `substTypeParamsStatic` 只处理单段 `path.length === 1`，导致调用 `via_gt(Own { n: 42 })`（其中 `Own.Item = i64`）后，表达式注解 `CallExpr.ty` 仍停留在未代换的 `TypeName(["T", "Item"])`（甚至 `a.get()` 停留在 `Self.Out`）；
-     - `decl_check/ctfe.ts#normalizeTy` 不按 `impl AssocTypeBinding` 归约 `Own.Item -> i64` / `Holder.Item -> str` / `Foo<i64>.Item -> str`；
-     - `decl_check/compat.ts` 把未归约的 `T.Item` 交给 `unknownTypeName` 触发 **`capability` skip**（基线实测 `val x: i64 = via_gt(Own { n: 42 })` 触发 2 次 `capability` skip，正例入语料库必撞 `E34` 门禁！），而若同模块存在 `struct Item`，则会因 `nomName` 撞车直接报 `E0345: Item 不能进入 i64 位置`；
-     - 在无显式类型标注的位置（如 `if true { val o = Own { n: 42 }; via_gt(o) } else { 0 }`），调用点若不把 `Own.Item` 归一化为 `i64`，`ownership_checker` 看到 `CallExpr.ty = T.Item`（可能为视图），无法区分 `Own`（非视图，应接受）与 `Holder`（视图，应拒 `E0202`）。
-   - 修复依据：完全按 `next/01 §1.1` 第 3 条（交接单明文要求）在 `decl_check` 补齐 `assocCands` 索引 + `resolveAssocBinding` + `substSelf`/`substTypeParamsStatic` 投影头代换 + `normalizeTy` 具体投影归约 + `isRigidAssocProj` 完整路径比较。
+3. **子根因 `D248-C`：`verify/decl_check/` 缺失投影代换与归一化（保障 `impl` `Self.Name` / `Holder.Item` / `Foo<i64>.Item` / 调用点非视图 `i64` 零误拒且过 `E34` `skip_gate`）**
+   - `decl_check/type_utils.ts`：`substSelf` 与 `substTypeParamsStatic` 支持投影头替换（`Self.Item -> T.Item` / `Holder.Item`，`T.Item -> Own.Item`）；
+   - `decl_check/context.ts`：`expandTypeAlias` 复用 `resolveAssocChain` 归一顶层具体投影与 `impl` 体 `Self.Name`（当 `dc.state.ctx.selfImpl != null`），使字面量兼容（`literals.ts`）、引用构造器检查（`bounds.ts`）、模式与运算全链路共享同一归一化；`isRigidAssocProj` 仅对非 `impl` 的 `Self.X` 与 `typeParams` 根 `T.X` 返回真；
+   - `decl_check/ctfe.ts`：`normalizeTy` 递归复用 `resolveAssocChain` 归一嵌套具体投影；
+   - `decl_check/compat.ts`：`isRigidAssocProj` 按完整路径逐段比较，不触发 `capability` skip（`E34` 实测 0 次跳过）、不撞同模块 `struct Item`。
 
 ---
 
 ## 4. 类型类别清点（编译器全部“可能含视图”判定入口）
 
-按交接单要求，逐一清点编译器中所有判定“类型是否视图 / 可能含视图”的入口点及其对 `Self`、裸类型形参 `T`、关联类型投影 `T.Item` / `Self.Item` 的处理口径：
-
-| 入口位置 | 用途 | `Self`（基线 → 设计） | 裸类型形参 `T`（基线 → 设计） | 抽象投影 `T.Item`/`Self.Item`（基线 → 设计） | `type Item: NonView`（基线 → 设计） | 统一方案 |
+| 入口位置 | 用途 | `Self`（基线 → 设计） | 裸类型形参 `T`（基线 → 设计） | 抽象投影 `T.Item`/`Self.Item` 与未归一投影（基线 → 设计） | 具体投影 `impl Self.Item`/`Holder.Item`/`Foo<i64>.Item`（基线 → 设计） | 统一方案 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `verify/borrow_cfg/types.ts:372` `isView(model, ty, scope)` | 所有权检查核心视图谓词 | 仅在 `viewParams` 含 `"Self"` 时真（`TraitDecl` 漏注入）→ **经 `ViewScope` 统一判定（`trait Tr: NonView` 自动排除）** | `viewParams.has(T)` → **同左（复用 `boundsExcludeView`）** | 恒 `false` → **查 `allTypeParams` 根 + `assocNonView` 排除表** | 未查 → **`false`（单源 `expandAssocTypeBounds` + `boundsExcludeView`）** | **单源 `ViewScope` + `abstractNameMayBeView`** |
-| `verify/ownership_checker.ts:758` `isViewTy` 及内部 8 处 `isView(..., this.viewParams)`（`:763, :810, :1299, :1343, :1848, :1869, :2614, :2854`） | 形参绑定、`legalRet`、绑定初始化、`checkRetView`、闭包 `clLegal`、构造器视图检查 | 漏注入 `Self` → **统一改走 `this.isViewTy`** | `this.viewParams` → **统一改走 `this.isViewTy`** | 恒 `false` → **统一改走 `this.isViewTy`** | 未查 → **自动排除** | **9 处全部收口到 `this.isViewTy`** |
-| `verify/ownership_checker.ts:804, :2930` `E0226` / `checkViewContainer`（`isView(..., EMPTY_PARAMS)`） | 具体视图容器禁用（`heap`/`gc`/`Vec` 等） | `false`（刻意，泛型定义处由 `decl_check` 报 `E0515`，防 P-33 双报）→ **保持不变** | `false`（刻意）→ **保持不变** | `false`（刻意；具体化后由 `normalizeTy` 变成 `str` 再拦截，且不再撞同模块 `struct Item`）→ **保持不变** | `false` → **保持不变** | 明确为“仅查具体视图”入口 |
-| `verify/borrow_cfg/types.ts:482` `placeCanEscape(model, p, typeParams)` | 判断只读形参是否按地址可能派生 `Place(p)` | `TraitDecl` 缺 `"Self"` 判 `false` → **`typeParams` 含 `"Self"` 判 `true`** | `typeParams.has(T)` → **保持 `true`** | 恒 `false` → **`isAssocProjOf(name, typeParams)` 判 `true`** | 按地址只读形参非视图亦可派生投影地址，保守 `true`（仅在 `retMayBeView` 为真时产出边） | 复用 `isAssocProjOf` |
-| `verify/borrow_cfg/types.ts:520` `flowContractEdges`（`retMayBeView` / `mutViewDests` / 形参入边） | `FlowContract` 唯一真值实现（`D236` 产物） | 依赖 `callerViewParams` → **构造 `ViewScope`（含 `traitKey` 补 `"Self"` 约束）** | `viewTp` → **经 `ViewScope`** | 恒 `false` → **经 `ViewScope` 判 `true`（受 `assocNonView` 精化）** | 未查 → **自动排除** | 与 `ownership_checker` 共用 `isView(..., scope)` |
-| `verify/ownership_checker.ts:2210` `isCompositeViewHolder` | 区分复合含视图宿主（需标 `!ro`）与裸抽象视图 | `curTypeParams` 漏 `"Self"` → **含 `"Self"` 返回 `false`** | 返回 `false` → **保持** | 落入 `isView` 分支 → **增加 `isAssocProjOf` 排除返回 `false`** | 返回 `false` | 复用 `isAssocProjOf` |
-| `verify/borrow_cfg/types.ts:460` `hasUnknown` | 未定型占位检查 | `false` | `false` | `false` | `false` | 无变化（投影不是 `unknown`） |
-| `verify/predicates.ts:328` `isView`（及 `decl_check/bounds.ts:462, :494` `satisfiesTrait`） | K-2 静态谓词表与 `NonView` / `Boxable` / `ArenaStorable` 约束检查 | `bounds.ts:490` 已查 `tpBounds.get("Self")` | `predicates.ts:338` `isParam` → `DEF`/`NO` | `bounds.ts:494` 已查 `AssocTypeDecl.bounds`；但 `predicates.ts:356` 截为末段撞同名 `struct Item`（**已另登 `D255`**） | `bounds.ts:502` 已经 `expandAssocTypeBounds` 放行 | 本单不改 `predicates.ts`（`D255` 另案统一处理全部 8 个 K-2 谓词） |
+| `verify/borrow_cfg/build.ts#coreType` | AST `TypeExpr` 降级为 `CoreType` | `impl` 单段 `Self` 走 `selfAlias`；`TraitDecl` 传错为 trait 名 → **`TraitDecl` 用 `"Self"` 哨兵；`impl` `Self.X` 归一** | 裸名 `T` | 截成末段 `"Item"`（撞 `struct Item`）→ **保留点分路径 `"T.Item"`/`"Self.Item"`/`"T.It.Item"`** | 截成 `"Holder"`/`"Foo"`/`"Item"` → **经 `decl_index.resolveAssocChain` 归一为具体 `CoreType`（解不出留点分路径失败关闭）** | 单源 `resolveAssocChain` |
+| `verify/borrow_cfg/types.ts:372` `isView(model, ty, scope)` | 所有权核心视图谓词 | `TraitDecl` 漏注入 → **经 `ViewScope`（`trait Tr: NonView` 自动排除）** | `viewParams.has(T)` | 恒 `false` → **凡含 `.` 失败关闭为 `true`；仅单级且 `assocNonView` 证伪时为 `false`** | 截成非视图名判 `false` → **已归一为具体 `str`/`i64` 精准判定（未归一失败关闭 `true`）** | 单源 `ViewScope` + `isAssocProjName` |
+| `verify/ownership_checker.ts` 9 处视图位（`:758, :763, :810, :1299, :1343, :1848, :1869, :2614, :2854`） | 形参、`legalRet`、绑定、`checkRetView`、闭包、构造器 | 漏注入 `Self` → **统一收口 `this.isViewTy`** | `this.viewParams` → **`this.isViewTy`** | 恒 `false` → **`this.isViewTy`** | 失真 → **归一后精准判定** | 9 处合一 |
+| `verify/ownership_checker.ts:804, :2930` `E0226` / `checkViewContainer`（`EMPTY_PARAMS`） | 具体视图容器/堆禁令 | `false`（泛型定义处归 `decl_check` `E0515`） | `false`（刻意） | `false`（不再撞 `struct Item`）；**具体化 `Holder.Item = str` 已归一为 `str`，正确报 `E0203`** | `struct WrapH { x: Holder.Item }` 归一后 `heap WrapH` 正确报 `E0203`，`Own.Item = i64` 放行 | 保持“仅查具体视图” |
+| `verify/borrow_cfg/types.ts:482` `placeCanEscape` | 只读形参是否按地址派生 `Place(p)` | `TraitDecl` 漏 `"Self"` → **`true`** | `true` | `false` → **`isAssocProjName` 失败关闭 `true`** | 归一后按具体类型判（`Holder` 为 `true`，`i64` 为 `false`） | 复用 `isAssocProjName` |
+| `verify/borrow_cfg/types.ts:520` `flowContractEdges` | `FlowContract` 唯一真值（`D236`） | 经 `ViewScope` + `traitKey` | 经 `ViewScope` | 恒 `false` → **经 `ViewScope` 失败关闭 `true`（受 `assocNonView` 精化）** | 归一后精准判定 | 与 `isView` 共用 `ViewScope` |
+| `verify/ownership_checker.ts:2210` `isCompositeViewHolder` | 复合视图宿主 `!ro` 判定 | 含 `"Self"` 返 `false` | `false` | **增 `isAssocProjName` 排除返 `false`** | 归一后按具体类型判 | 复用 `isAssocProjName` |
+| `verify/ownership_checker.ts:2444` `provenNonViewTy` | 同根写入 `E0202` 放行守卫 | 调 `this.isViewTy` 自动覆盖 | 调 `this.isViewTy` | 含 `.` 返 `isViewTy=true` → `provenNonViewTy=false`（自动失败关闭） | 归一后精准判定 | 复用 `this.isViewTy` |
+| `verify/predicates.ts:328` `isView`（及其余 7 谓词） | K-2 静态谓词表 | `bounds.ts:490` 查 `tpBounds` | `isParam` → `DEF`/`NO` | `bounds.ts:494` 查 `AssocTypeDecl.bounds`；`predicates.ts:356` 截末段撞 `struct Item`（**已另登 `D255`**） | `bounds.ts:412` 调 `expandTypeAlias` 自动拿到归一后具体类型 | 本单不改 `predicates.ts`（`D255` 另案） |
 
 ---
 
-## 5. 正交扫描（基线 `5c2ac15b` vs 导出副本原型实测）
+## 5. 正交扫描（基线 `5c2ac15b` vs 隔离原型 v2 实测）
 
-为验证设计卡无盲区且零工作区污染，已用 `git archive HEAD` 在独立临时目录搭建原型副本并实跑全部 37 组正交探针（实测完毕已彻底删除临时目录，工作区保持 100% 干净）。
+全部探针均在 `git archive HEAD` 导出的独立临时目录上对基线与 v2 原型同口径对照实跑（实测完毕已删除全部 `/tmp/d247*` 临时文件，工作区零代码改动）。
 
-### 5.1 `D247` 正交矩阵（18 组）
+### 5.1 `D247` 正交矩阵（21 组，含核对补充 #5、#6）
 
-| 探针 | 场景 | 规范预期（条款） | 基线 `5c2ac15b` 实测 | 原型实测 | 结论 |
+| 探针 | 场景 | 规范预期（条款） | 基线 `5c2ac15b` 实测 | 原型 v2 实测 | 结论 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `D247_repro_case` | `docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn` | 拒 `E0203`（core/03 §3.3a） | `exit=0`（运行 UAF） | `exit=1 E0203` | 预期修复 |
-| `D247_req_to_mut_static` | 默认体 `dst = self.get()`，具体类型静态调 | 拒 `E0203`（core/03 §3.3a） | `exit=0` | `exit=1 E0203` | 预期修复 |
-| `D247_req_to_ret_static` | 默认体 `return self.get()`，临时值静态调 | 拒 `E0207`（core/03 §3.6） | `exit=1 E0207`（仅靠回退契约） | `exit=1 E0207`（经 `FlowImpl`） | 保持且归因正确 |
-| `D247_static_ret_default_ok` | 安全默认体 `return "ok"`，临时值静态调 | 接受（core/03 §3.6 第 2 行） | `exit=1 E0207`（误拒） | `exit=0 -` | 消除保守误拒 |
+| `D247_repro_case` | `d247_default_body_bad_mut/case.jn` | 拒 `E0203`（core/03 §3.3a） | `exit=0`（运行 UAF） | `exit=1 E0203` | 预期修复 |
+| `D247_req_to_mut_static` | 默认体 `dst = self.get()`，具体静态调 | 拒 `E0203` | `exit=0` | `exit=1 E0203` | 预期修复 |
+| `D247_req_to_ret_static` | 默认体 `return self.get()`，临时值静态调 | 拒 `E0207`（core/03 §3.6） | `exit=1 E0207`（靠回退契约） | `exit=1 E0207`（经 `FlowImpl`） | 保持且归因正确 |
+| `D247_static_ret_default_ok` | 安全默认体 `return "ok"`，临时值静态调 | 接受（core/03 §3.6 第 2 行） | `exit=1 E0207`（误拒） | `exit=0 -` | 消除误拒 |
 | `D247_req_to_mut_self` | 默认体 `fn leak(mut self) { self.set(self.get()) }` | 拒 `E0203`/`E0202` | `exit=1 E0106`（漏 `E0203`） | `exit=1 E0106,E0202,E0203` | 补齐 K1-I0 |
 | `D247_req_via_local_to_mut` | 默认体经局部变量 `val tmp = self.get(); dst = tmp` | 拒 `E0203` | `exit=0` | `exit=1 E0203` | 预期修复 |
-| `D247_def_to_def_override_uaf` | 默认体 `leak` 调另一默认体 `self.mid()`（默认返回 `"static"`），`impl` 覆写 `mid` 返回 `self.buf.as_str()` | 拒 `E0203`（core/03 §3.6：`leak` 内对 `self.mid()` 走 `FlowContract`） | `exit=0` | `exit=1 E0203` | 防覆写 UAF |
-| `D247_gen_trait_mut_leak_gen_impl` | 泛型 trait `trait Tr<U>` + `impl<U> Tr<U> for Buf<U>` 默认体漏 | 拒 `E0203` | `exit=0` | `exit=1 E0203` | 预期修复（注：具体 `impl Tr<str>` 命中既有 `D223` `E0511`） |
-| `D247_other_self_to_mut` | 默认体 `fn leak(self, other: Self, mut dst: str) { dst = other.get() }` | 拒 `E0203`（`place:other`） | `exit=0` | `exit=1 E0203` | 覆盖非 `self` 的 `Self` 形参 |
-| `D247_other_self_to_ret` | 默认体 `fn pick(self, other: Self) -> str { return other.get() }`，传临时 `other` | 拒 `E0207` | `exit=1 E0207` | `exit=1 E0207` | 保持正确 |
-| `D247_other_self_ret_first_ok` | 默认体 `fn keep_first(self, other: Self) -> str { return self.get() }`，传具名 `a` + 临时 `other` | 接受（`FlowImpl.ret` 仅含 `place:self`） | `exit=1 E0207`（回退契约误拒） | `exit=0 -` | 消除保守误拒 |
-| `D247_xmod_tag_ok` | 跨模块调用安全默认体 `tag()` | 接受 | `exit=1 E0207` | `exit=0 -` | 跨模块 `FlowImpl` 传递正常 |
-| `D247_xmod_alias_bad` | 跨模块调用返回 `self.get()` 的默认体传临时值 | 拒 `E0207` | `exit=1 E0207` | `exit=1 E0207` | 保持正确 |
-| `D247_self_paired_body_in_jni` | 本模块配对 `.jni` 中 `pub trait` 默认体写 `mut dst = self.get()` | 拒 `E0203` | `exit=0`（运行 UAF） | `exit=1 E0203` | 补齐配对 `.jni` |
-| `D247_self_paired_safe_tag_in_jni` | 本模块配对 `.jni` 中安全默认体 `tag()` 临时静态调 | 接受 | `exit=1 E0207` | `exit=0 -` | 补齐配对 `.jni` `FlowImpl` |
-| `D247_paired_dep_jni_tag_ok` | 依赖模块配对 `dep.jni` 中安全默认体 `tag()` | 接受 | `exit=1 E0207` | `exit=0 -` | 补齐依赖 `.jni` `FlowImpl` |
-| `D247_xmod_paired_dep_leak_bad` | 依赖模块 `dep.jni` 默认体 `dst = self.mid()`，分别检查 `dep.jni` 与 `dep.jn` | 均拒 `E0203` | `dep.jni`: `exit=0`；`dep.jn`: `exit=0` | `dep.jni`: `exit=1 E0203`；`dep.jn`: `exit=1 E0203` | 双入口均拦截 |
-| `D247_supertrait_nonview_mut_leak` | `trait BadDef: NonView` 默认体 `dst = self.get()` | 拒 `E0203`（`self: Self` 仍可派生 `place:self`） | `exit=0` | `exit=1 E0203` | `NonView` 不屏蔽 `place:self` |
-| `D247_default_ret_nonview_ok` | 默认体返回 `i64`（非视图） | 接受 | `exit=0` | `exit=0 -` | 零误报 |
+| `D247_def_to_def_override_uaf` | 默认体 `leak` 调另一默认体 `self.mid()`，`impl` 覆写 `mid` | 拒 `E0203`（core/03 §3.6） | `exit=0` | `exit=1 E0203` | 防覆写 UAF |
+| `D247_gen_trait_mut_leak_gen_impl` | 泛型 trait `trait Tr<U>` + `impl<U> Tr<U> for Buf<U>` | 拒 `E0203` | `exit=0` | `exit=1 E0203` | 预期修复（具体 `impl Tr<str>` 属既有 `D223`） |
+| `D247_other_self_to_mut` | 默认体 `fn leak(self, other: Self, mut dst: str) { dst = other.get() }` | 拒 `E0203` | `exit=0` | `exit=1 E0203` | 覆盖非 `self` `Self` 形参 |
+| `D247_other_self_to_ret` | 默认体 `return other.get()` 传临时 `other` | 拒 `E0207` | `exit=1 E0207` | `exit=1 E0207` | 保持正确 |
+| `D247_other_self_ret_first_ok` | 默认体 `return self.get()` 传具名 `a` + 临时 `other` | 接受 | `exit=1 E0207`（误拒） | `exit=0 -` | 消除误拒 |
+| `D247_xmod_tag_ok` / `alias_bad` | 跨模块安全默认体 `tag()` / 违例默认体传临时 | 接受 / 拒 `E0207` | `E0207` / `E0207` | `exit=0` / `E0207` | 跨模块 `FlowImpl` 正常 |
+| `D247_self_paired_body_in_jni` | 配对 `.jni` 默认体写 `mut dst = self.get()` | 拒 `E0203` | `exit=0`（UAF） | `exit=1 E0203` | 补齐配对 `.jni` |
+| `D247_self_paired_safe_tag_in_jni` / `dep_jni_tag_ok` | 配对本模块/依赖 `.jni` 安全默认体 `tag()` | 接受 | `exit=1 E0207` | `exit=0 -` | 补齐 `.jni` `FlowImpl` |
+| `D247_xmod_paired_dep_leak_bad` | 依赖 `dep.jni` 默认体 `dst = self.mid()`（检 `dep.jni` 与 `dep.jn`） | 均拒 `E0203` | `exit=0` / `exit=0` | `E0203` / `E0203` | 双入口拦截 |
+| `D247_supertrait_nonview_mut_leak` | `trait BadDef: NonView` 默认体 `dst = self.get()` | 拒 `E0203` | `exit=0` | `exit=1 E0203` | `NonView` 不屏蔽 `place:self` |
+| `D247_default_ret_nonview_ok` | 默认体返回 `i64` | 接受 | `exit=0` | `exit=0 -` | 零误报 |
+| **`P5_jni_unrelated`（补充 #5）** | `.jni` 同时含违例默认体 `BadDef.leak` 与无关声明错误 `pub struct BadS { v: Vec<str> }` | 检 `.jni` 报 2 条不翻倍；检 `.jn` 只报 1 条 `BadDef.leak` 不泄漏 `BadS` | `.jni`: `n=1 E0203`（漏 `leak`）；`.jn`: `n=0` | **`.jni`: `n=2 E0203`；`.jn`: `n=1 E0203`** | 诊断严格隔离、0 翻倍 |
+| **`P6_blanket_impl_same_name_bad`（补充 #6）** | 存在 blanket impl `impl<T: NonView> Other for T { fn mid }` 与 `Tr.mid` 同名 | `Tr.leak` 内 `self.mid()` 仍走 `FlowContract(Tr.mid)` 报 `E0203` | `exit=1 E0317,E0516`（**无 `E0203`**） | **`exit=1 E0203,E0317,E0516`** | 防 blanket `*.mid` 劫持 |
+| **`P6_inherent_same_name_bad`（补充 #6）** | 存在固有 `impl Buf { fn mid }` 与 `Tr.mid` 同名，且 `impl Tr for Buf {}` | `Tr.leak` 内 `self.mid()` 仍走 `FlowContract(Tr.mid)` 报 `E0203` | `exit=0 -`（漏报！） | **`exit=1 E0203`** | 锁定 `FC-D247-2` |
 
-### 5.2 `D248` 正交矩阵（19 组）
+### 5.2 `D248` 正交矩阵（36 组，含核对补充 #1、#2、#4 全量扩格与 `E0511-P2`）
 
-| 探针 | 场景 | 规范预期（条款） | 基线 `5c2ac15b` 实测 | 原型实测 | 结论 |
+| 探针 | 场景 | 规范预期（条款） | 基线 `5c2ac15b` 实测 | 原型 v2 实测 | 结论 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `H21_assoc_proj_ret_gen` | `via_gt(Holder { s: buf.as_str() })` 临时值返回 `T.Item` 后改 `buf` | 拒 `E0202, E0207` | `exit=0`（UAF） | `exit=1 E0202,E0207` | 预期修复 |
-| `H26_assoc_proj_named_outer` | 内层块具名 `h` 经 `v = via_gt(h)` 出块后改 `buf` | 拒 `E0202, E0203` | `exit=0`（UAF） | `exit=1 E0202,E0203` | 预期修复 |
-| `H20`/`H22`～`H25`/`H27`～`H29` | `run_probes.mjs --only=H2` 其余 8 条对照 | 全 OK | 8/8 OK | 8/8 OK（整组 **10/10**） | 零回归 |
-| `D248_opt_proj_ret` | 返回 `T.Item?`（复合包装含投影） | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | 复合穿透生效 |
-| `D248_slice_proj_ret` | 返回 `[]T.Item` | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | 复合穿透生效 |
-| `D248_bx_proj_ret` | 返回 `Wrap<T.Item>`（泛型结构体含投影字段） | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | 泛型实参递归生效 |
-| `D248_proj_mut_param_def` | `fn bad<T: Gt>(t: T, mut dst: T.Item) { dst = t.get() }` | 拒 `E0203`（`place:t` 禁入 `mut dst`） | `exit=0` | `exit=1 E0203` | `mut` 去向生效 |
-| `D248_proj_mut_param_call` | 调用点经 `mut dst: str` 接收 `T.Item` 后改写源 | 拒 `E0202` | `exit=0` | `exit=1 E0202` | 调用点去向生效 |
-| `D248_proj_inst_i64_ok` | `via_gt(Own { n: 42 })`（`Own.Item = i64`）含内层块/无标注/赋值 | **接受且 0 `capability` skip** | `exit=0`（但触发 **2 次 `capability` skip**） | `exit=0 -`（**0 skips**） | 归一化零误拒 + 过 E34 |
-| `D248_if_tail_view_bad` | `if true { val h = Holder{...}; via_gt(h) } else { "x" }` 无标注块尾 | 拒 `E0202` | `exit=0` | `exit=1 E0202` | 块尾与调用点一致 |
-| `D248_proj_ret_dest` | `fn f() -> str { val h = Holder{...}; return via_gt(h) }` | 拒 `E0207` | `exit=0` | `exit=1 E0207` | 局部变量返回逃逸拦截 |
-| `D248_self_item_in_default` | trait 默认体 `fn dup(self) -> Self.Item { return self.get() }`，临时值调 | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | `D247`+`D248` 交叉闭环 |
-| `D248_proj_inst_view_struct` | `impl Gt for Holder { type Item = ViewWrap }`（含 `str` 结构体） | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | 结构传染视图生效 |
-| `D248_proj_inst_gc_struct` | `impl Gt for Holder { type Item = ViewWithGc }` | 拒 `E0202, E0207` | `exit=0` | `exit=1 E0202,E0207` | 生效 |
-| `D248_concrete_proj_foo_i64` | 泛型宿主具体投影 `Foo<i64>.Item`（归一化为 `str`） | 接受（next/01 §1.1 第 3 条） | `exit=1 E0345`（截成 `Foo` 误拒） | `exit=0 -` | 修复具体泛型投影 |
-| `D248_dyn_assoc_trait` | `dyn Gt`（Jenny 无 `dyn Tr<Item = ...>` 语法）调用 `get()` 进 `str` | 拒 `E0345`（`Self.Item` 与 `str` 不兼容） | `exit=1 E0345` | `exit=1 E0345` | 保持失败关闭 |
-| `D248_proj_nonview_bound_ok` | `trait Gt { type Item: NonView }`，`fn put_nv<T: Gt>(t: T, mut dst: T.Item) { dst = t.get() }` | 接受（已声明 `NonView`） | `exit=0` | `exit=0 -` | 精准不误拒 |
-| `D248_nonview_T_view_item_bad` | `fn f<T: Gt + NonView>(t: T) -> T.Item` 配 `impl Gt for OwnedBuf { type Item = str }` | 拒 `E0207`（`T` 非视图但 `T.Item` 可为视图） | `exit=0` | `exit=1 E0207` | `allTypeParams` 防漏 |
-| `D248_struct_Item_collision_ok` | 同模块定义 `struct Item { x: i64 }` + `via_gt(Own { n: 42 })` | 接受 | `exit=1 E0345`（`Item` 撞车） | `exit=0 -` | 消除末段裸名碰撞 |
-| `D248_new_heap_unboxed_assoc` | `trait Tk { type Out; fn get(self) -> Self.Out }`，`val x = new heap a.get()` | 拒 `E0515`（`A.Out` 无 `Boxable`） | 无 `E0515`（`Self.Out` 未代换） | `E0515` | 顺带闭合 `substSelf` 漏洞 |
+| `H21_assoc_proj_ret_gen` / `H26_assoc_proj_named_outer` | 泛型 `via_gt<T: Gt>(t) -> T.Item`（临时值 / 内层块具名局部） | 拒 `E0202,E0207` / `E0202,E0203` | `exit=0`（UAF）×2 | `E0202,E0207` / `E0202,E0203`（`H2` 整组 **10/10**） | 预期修复 |
+| `D248_opt` / `slice` / `bx` `_proj_ret` | 复合包装返回 `T.Item?` / `[]T.Item` / `Wrap<T.Item>` | 均拒 `E0202,E0207` | `exit=0` ×3 | `E0202,E0207` ×3 | 复合穿透生效 |
+| `D248_proj_mut_param_def` / `_call` | `mut dst: T.Item` 定义处写 `t.get()` / 调用点接收后改源 | 拒 `E0203` / `E0202` | `exit=0` ×2 | `E0203` / `E0202` | `mut` 去向生效 |
+| `D248_proj_inst_i64_ok` / `D248_if_tail_view_bad` / `D248_proj_ret_dest` | `via_gt(Own{42})`（`i64`）/ 无标注 `if` 块尾视图 / 局部返回逃逸 | 接受（0 capSkip）/ `E0202` / `E0207` | `exit=0`（2 capSkip）/ `0` / `0` | `exit=0`（**0 skip**）/ `E0202` / `E0207` | 归一化精确 |
+| `D248_self_item_in_default` / `proj_inst_view_struct` / `gc_struct` | trait 默认体 `-> Self.Item` / `Item = ViewWrap` / `ViewWithGc` | 均拒 `E0202,E0207` | `exit=0` ×3 | `E0202,E0207` ×3 | `D247`+`D248` 交叉闭环 |
+| `D248_proj_nonview_bound_ok` / `nonview_T_view_item_bad` | `type Item: NonView` 写 `mut dst` / `T: Gt + NonView` 伴视图 `Item` | 接受 / 拒 `E0207` | `exit=0` / `exit=0` | `exit=0` / `E0207` | `allTypeParams`+`assocNonView` |
+| `D248_struct_Item_collision_ok` / `dyn_assoc_trait` / `new_heap_unboxed_assoc` | 同名 `struct Item` / `dyn Gt` / `new heap a.get()` | 接受 / `E0345` / `E0515` | `E0345` / `E0345` / 漏 `E0515` | `exit=0` / `E0345` / `E0515` | 防撞 + 顺带闭合 `E0515` |
+| **`P2_impl_self_item_local_view_bad` / `_local_i64_ok`（补充 #2）** | `impl` 体 `fn get(self) -> Self.Item` 返回局部 `str` / 局部 `i64` | 定义处拒 `E0207` / 接受 | `exit=0`（漏报！）/ `exit=0` | **`E0207`** / **`exit=0`** | 补齐 `impl` `Self.Item` |
+| **`P2_impl_static_{temp,named,outer_var,call_if}_bad`（补充 #2，4 实参形态）** | `impl` 体 `-> Self.Item` 返回 `self.s`，静态调用（临时构造 / 具名局部 / 内层块写外层 `var` / `if`+调用结果）后改写源 | 4 形态均拒 `E0202` | `temp`/`outer`/`call_if` 均 **`exit=0`**（UAF!）；`named`: `E0202` | **4/4 均 `exit=1 E0202`** | 4 形态全闭环 |
+| **`P2_impl_static_i64_all4_ok`（补充 #2，4 实参形态正例）** | 同上 4 形态实例化为 `Own`（`Item = i64`） | 接受且 0 `capability` skip | `exit=0` | **`exit=0 -`（0 capSkip）** | 零误拒 |
+| **`P2_impl_mut_self_item_{owned_bad,holder_call_bad,i64_ok}`（补充 #2）** | `impl` 体 `mut dst: Self.Item`：`OwnedBuf` 写 `self.buf.as_str()` / `Holder` 写 `self.s` 调用方改源 / `Own` 写 `self.n` | `E0203` / `E0202` / 接受 | `exit=0`（漏报！）/ `E0202` / `exit=0` | **`E0203`** / **`E0202`** / **`exit=0`** | `impl` `mut` 去向闭环 |
+| **`P2_free_ret_holder_item_{temp,named,outer,call}_bad`（补充 #2，4 实参形态）** | 自由函数 `-> Holder.Item`，4 种实参形态调用后改源 | 4 形态均拒 `E0202`（无 `E0345`） | 4 形态均报 `E0202,E0345`（类型无法归一） | **4/4 均纯 `exit=1 E0202`** | 具体投影自由函数闭环 |
+| **`P2_free_ret_own_item_all4_ok`（补充 #2，4 实参形态正例）** | 自由函数 `-> Own.Item`（`i64`）4 种实参形态 | 接受且 0 `capability` skip | `exit=1 E0345`（误拒） | **`exit=0 -`（0 capSkip）** | 零误拒 |
+| **`P2_free_mut_{owned_item_bad,holder_item_call_bad,own_item_ok}`（补充 #2）** | 自由函数 `mut dst: OwnedBuf.Item` / `Holder.Item` / `Own.Item` | `E0203` / `E0202` / 接受 | `E0345` / `E0202,E0345` / `E0345` | **`E0203`** / **`E0202`** / **`exit=0`** | 具体投影 `mut` 去向闭环 |
+| **`P2_struct_field_holder_item_{ret_bad,heap_bad}` / `_own_item_{ok,lit_ok}`（补充 #2）** | `struct WrapH { x: Holder.Item }` 返回局部 / `new heap WrapH { x: "hi" }`；`struct WrapO { x: Own.Item }` 装局部/字面量 `42` 进 `heap` | `E0207` / 纯 `E0203`（无 `E0345`）；`Own` 均接受 | `E0207,E0345` / `E0203,E0345` / `E0345` | **`E0207`** / **`E0203`** / **`exit=0`（0 capSkip）** | 结构体字段视图传染 + 字面量归一 |
+| **`P2_foo_i64_str_{temp,named,outer,call}_bad` / `_foo_i64_i64_ok`（补充 #2，4 实参形态）** | `Foo<i64>.Item` 实例化为 `str`（4 形态）与 `i64`（`impl<U> Gt for Foo<U> { type Item = U }`） | 4 形态均纯 `E0202` / `i64` 接受 | `E0202,E0345` ×4 / `E0211,E0345` | **4/4 纯 `E0202`** / **`exit=0`（0 capSkip）** | 泛型具体投影闭环 |
+| **`P2_via_gt_own_in_view_struct_ok` / `via_default_own_item_i64_ok`** | 视图结构体字面量含 `via_gt(Own{42})` / 静态 `viaDefault` `(Own{42}).dup()` | 均接受 | `exit=0` ×2 | **`exit=0` ×2** | 防止 `impl.ret` 误污染非视图 |
+| **`E0511-P2`（补充 #2）** | `compiler/tests/spec_corpus/E0511/E0511-P2.jn`（既有 `impl` 投影语料） | 接受（`expect: -`） | `exit=0 -` | **`exit=0 -`** | 既有语料结论不变 |
+| **`P4_multilevel_proj_fail_closed_bad`（补充 #4）** | 多级投影 `T.It.Item`（即使 `Inner.Item: NonView`）写入 `mut dst: T.It.Item` | 失败关闭拒 `E0203` | `exit=0 -` | **`exit=1 E0203`** | 多级投影失败关闭 |
+| **`P4_xmod_qual_and_member_nv_ok` / `_same_name_non_nv_bad`（补充 #4）** | 跨模块同名 trait：`dep.NvGt`（`Item: NonView`，同时测限定 `dep.NvGt` 与成员导入 `NvGt`）与 `dep2.NvGt`（无 `NonView`）共存 | `dep.NvGt` 与 `NvGt` 均接受；`dep2.NvGt` 拒 `E0203` | `exit=0` / `exit=0`（漏报） | **`exit=0`** / **`exit=1 E0203`** | `assocNonView` 按唯一名跨模块不串 |
 
 ---
 
-## 6. 管线触点与平行状态核查（SOP §4.2 #2、#3）
+## 6. 管线触点、平行状态核查与全仓 `CoreType` 触点清单（SOP §4.2 #2、#3）
 
-- **涉及规范条款**（仅对照、不改现行规范）：`core/03 §3.3`、`§3.3a`（K1-I0）、`§3.6`（`FlowContract` 与静态 `viaDefault` 复用规则）、`§3.7`（`Self`）；`next/01 §1.1` 第 3 条（关联类型投影与调用点归一化）。
-- **涉及编译器模块（共 9 文件）**：
-  1. `compiler/src/verify/borrow_cfg/ir.ts`（`BcModule.assocNonView?: ReadonlySet<string>`）
-  2. `compiler/src/verify/borrow_cfg/build.ts`（`TraitDecl` 默认体 `"Self"` 哨兵与 `expandTraitSelfBounds`；`coreType` 保留投影路径；填充 `assocNonView`）
-  3. `compiler/src/verify/borrow_cfg/types.ts`（`subst` 投影根代换；单源 `ViewScope` / `isAssocProjOf` / `abstractNameMayBeView`；`isView` / `placeCanEscape` / `flowContractEdges` / `builtinSig` 透传 `traitKey`）
-  4. `compiler/src/verify/ownership_checker.ts`（9 处视图判定统一收口 `this.isViewTy`；`isCompositeViewHolder` 排除投影；`calleeKey` 处理 `viaDefault`；`flowContractEdges` 传 `typeParamBounds` / `traitKey`）
-  5. `compiler/src/sema/check.ts`（配对 `coreBps` 与依赖 `dep.bpFile` 中含默认方法体的 `TraitDecl` 走 `resolveModule` → `checkDeclRules`（`typedCore` 守卫）→ `checkOwnership`，跨文件诊断走既有 `paired` 通道，注入 `externalImpls`）
-  6. `compiler/src/verify/decl_check/type_utils.ts`（`isAbstractAssocProj` / `isConcreteAssocProj` / `replaceProjHead`；`substSelf`、`substTypeParamsStatic` 支持投影头代换）
-  7. `compiler/src/verify/decl_check/decl_index.ts`（`DeclIndex.assocCands` 与 `resolveAssocBinding`，复用既有 `matchPat`）
-  8. `compiler/src/verify/decl_check/ctfe.ts`（`normalizeTy` 归一化具体投影 `ConcreteT.Item`）
-  9. `compiler/src/verify/decl_check/context.ts` & `compat.ts`（`isRigidAssocProj`，抽象投影按完整路径比较、不落 `unknownTypeName` / `capability` skip）
-- **生成物 / 语料 / 库**：
-  - 生成物：**0** 改动（不增诊断码、不改文法、不改内建表）；
-  - 标准库 `library/`：**0** 改动；
-  - `CoreType` / `FlowImpl` / `FlowSummaryFile` 公开格式：**0** 改动；
-  - `backend/js/gen.ts` / `jrt`：**0** 改动；
-  - 语料：第 1 步在 `compiler/tests/spec_corpus/` 与 `compiler/tests/semantics/flow_summary_tests.ts` 新增正反例语料与单测。
-- **平行状态表与模块级状态核查**：
-  - 不新增任何模块级可变状态（`state_guard.ts` 14/14 不变，`E37` 通过）；
-  - 不新增任何平行类型检查表：`assocNonView` 直接复用唯一约束展开入口 `expandAssocTypeBounds`（`E40` 0 绕过）+ 单源 `boundsExcludeView`；`assocCands` 是 `DeclIndex` 内与 `implConsts` 并列的单次声明索引项；`ViewScope` 把原先分散的 9 处 `isView(..., this.viewParams)` 收口为唯一单源判定。
+### 6.1 涉及模块与零平行表核查
+- **涉及规范条款（只读对照，不改现行规范）**：`core/03 §3.3`、`§3.3a`（K1-I0）、`§3.6`、`§3.7`；`next/01 §1.1` 第 3 条。
+- **涉及编译器模块（11 文件）**：
+  1. `compiler/src/verify/decl_check/type_utils.ts`（`isAbstractAssocProj` / `isConcreteAssocProj` / `replaceProjHead`；`substSelf` / `substTypeParamsStatic`）
+  2. `compiler/src/verify/decl_check/decl_index.ts`（单源真值：`DeclIndex.assocCands`、`resolveAssocBinding`、`resolveAssocChain`）
+  3. `compiler/src/verify/decl_check/context.ts`（`expandTypeAlias` 复用 `resolveAssocChain` 归一具体与 `selfImpl` 投影；`isRigidAssocProj`）
+  4. `compiler/src/verify/decl_check/ctfe.ts`（`normalizeTy` 递归复用 `resolveAssocChain`）
+  5. `compiler/src/verify/decl_check/compat.ts`（`isRigidAssocProj` 完整路径比较，0 `capability` skip）
+  6. `compiler/src/verify/decl_check.ts`（暴露 `checkDeclRulesWithIndex`，共享同一 `DeclIndex`）
+  7. `compiler/src/verify/borrow_cfg/ir.ts`（`BcModule.assocNonView?: ReadonlySet<string>`）
+  8. `compiler/src/verify/borrow_cfg/build.ts`（复用 `sharedDeclIdx` 取代重复 `typeAliases`；`selfAlias` 扩为 `{ core, ast, traitKey }`；`coreType` 经 `resolveAssocChain` 归一 `impl` `Self.Name` 与具体投影，未归一保留点分路径；`TraitDecl` 注入 `"Self"` 与 `expandTraitSelfBounds`；填充 `assocNonView`）
+  9. `compiler/src/state_reset.ts`（`build.ts` 登记项 `typeAliases` 替换为 `declIdx`，总数保持 **14 项**不变，原型实测 `E37` 14/14 通过）
+  10. `compiler/src/verify/borrow_cfg/types.ts`（`subst` 投影根替换；单源 `ViewScope` / `isAssocProjName` / `abstractNameMayBeView` 失败关闭；`placeCanEscape`；`flowContractEdges`；`builtinSig` 约束优先于 `selectMethodSig`）
+  11. `compiler/src/verify/ownership_checker.ts`（9 处视图判定收口 `this.isViewTy`；`isCompositeViewHolder` 排除投影；`calleeKey` 对 `curTypeParams` 跳过 `selectMethodSig` + `viaDefault` 切 `trait.m`；`callApply` 守卫非视图 `impl.ret`）
+  12. `compiler/src/sema/check.ts`（透传 `DeclIndex`；配对 `.jni` / `dep.bpFile` 经 `traitDefaultOnly` 隔离检查默认方法体并收集 `FlowImpl`）
+- **生成物 / 标准库 / 公开格式 / `jrt`**：全部 **0 改动**；**0 新增平行状态表**（反而消除了 `build.ts` 原有的平行 `typeAliases` 表）。
+
+### 6.2 全仓 `CoreType` `kind: "name"` 构造/改写与按 `name` 查表触点清单（核对补充 #7）
+
+- **检索目录**：`compiler/src/`
+- **检索正则**：
+  - 构造/改写：`grep -rn 'kind: "name"' compiler/src/`
+  - 查表：`grep -rnE '\.(structs|enums|sigs|methodSigs|operators|userDrop|typeAliases|impls)\.(get|has)\(' compiler/src/verify/ compiler/src/sema/ compiler/src/core/`
+
+#### (a) `CoreType` `kind: "name"` 构造/改写触点（全仓 29 行，零遗漏）
+| 文件与行号 | 行为 | 带 `.` 投影名进入后的行为核查 |
+| :--- | :--- | :--- |
+| `core/types.ts:10, 90, 133, 145` | 联合定义、相等/模式匹配、`len:...` 常量形参 | 仅按字符串精确比较/绑定，不剥段、不误匹配 |
+| `verify/borrow_cfg/types.ts:22, 61` | `name()` 辅助与 `subst()` | `subst` 识别首段 `.` 替换投影根（`Self.Item -> T.Item`），保留后缀与 `args` |
+| `verify/borrow_cfg/build.ts:112, 114, 128, 137, 142, 145, 147, 175, 990, 1017, 1286, 1317, 1379, 1423` | `coreType`（唯一产出投影名处）与固定内建/哨兵名构造 | 具体 `impl Self.X` / `Holder.Item` / `Foo<i64>.Item` 在 `:114` 之前经 `resolveAssocChain` 归一；无法解析者保留含 `.` 路径（与 `type_names.ts:35` 用 `·` 的名义唯一名天然不相交）；其余 13 处均为固定字面量或 `nomName`（绝不含 `.`） |
+| `verify/ownership_checker.ts:361, 616, 4235` | 类型注记、标量类型集成员检测、`new` 构造 `e.typeName` 查视图 | `:4235` 已统一改走 `this.isViewTy`，不会漏判 |
+| `sema/builtins.ts:137, 142, 146-156` | 内建函数/方法签名构造 | 仅含内建类型名与单字形参 `T`，绝不含 `.` |
+
+#### (b) 按 `CoreType.name` 查表触点（`borrow_cfg` / `ownership_checker` / `arena_ownership` / `flow_summary` 全量核查）
+| 表与文件位置 | 键形态 | 带 `.` 投影名进入后是否误命中？ | 落空后的分支与安全性结论 |
+| :--- | :--- | :--- | :--- |
+| `model.structs.get` / `enums.get`：`borrow_cfg/types.ts:89, 111`（`fieldType`/`variantPayload`） | 唯一名（含 `·`，不含 `.`） | **否**（天然不相交） | 返回 `null`（安全：抽象投影无静态已知字段/变体） |
+| `model.structs.get` / `enums.get`：`borrow_cfg/types.ts:237, 245`（`storageClass`） | 唯一名 | **否** | 落入 `:258 return "trivial"` —— **核对补充 #8 已实测确认抽象 `T.Item` 实例化为 `String`/`Vec<i64>` 时漏报 `E0201`（运行 `[READ_MOVED]`），已登记新台账 `D256`，本单不修** |
+| `model.structs.get` / `enums.get`：`borrow_cfg/types.ts:286, 294`（`containsGuard`） | 唯一名 | **否** | 返回 `false`（与裸形参 `T` 同口径；具体 `Holder.Item` / `impl Self.Item` 已提前归一为具体类型，故具体 guard 投影正常命中） |
+| `model.structs.get` / `enums.get`：`borrow_cfg/types.ts:345, 353`（`hasUnknown`） | 唯一名 | **否** | 落入 `:363 return true`（**失败关闭**：视未归一投影为未知/抽象，与裸 `T` 一致） |
+| `model.structs.get` / `enums.get`：`borrow_cfg/types.ts:405, 413`（`isView`） | 唯一名 | **否** | **已被前置 `abstractNameMayBeView` 拦截**：凡含 `.` 均失败关闭返回 `true`（仅单级 `assocNonView` 豁免），绝不落到末尾 `return false` |
+| `model.structs.get` / `enums.get`：`ownership_checker.ts:2453, 2455`（`openGeneric`） | 唯一名 | **否** | 调用方 `provenNonViewTy`（`:2444`）继续调 `this.isViewTy`，含 `.` 返回 `false`（**失败关闭**） |
+| `model.structs.get` / `enums.get`：`ownership_checker.ts:2537, 2544`（`containsUserDrop`）与 `arena/arena_ownership.ts:85, 92`（`containsArenaPtr`） | 唯一名 | **否** | 返回 `false`（与裸 `T` 同口径；具体投影已提前归一，具体含 `drop`/`arena` 投影正常命中） |
+| `model.sigs` / `methodSigs` / `operators` / `userDrop`：`types.ts:537..1020`, `ownership_checker.ts:2072, 2142, 2751, 2868, 3850, 3933`, `flow_summary.ts:81` | `${owner}.${member}` 或 `${implId}#${member}` | **否**（`T.Item.foo` 不与 `Item.foo` 撞键） | 未命中回退 `null` / `FlowContract`；`Self`/`T` 在 `calleeKey` 已跳过 `selectMethodSig` 防 blanket `*.m` 劫持 |
+| `declIdx.typeAliases.get`：`build.ts:98`（及 `decl_check/*`） | 唯一名 | **否** | 仅在 `coreType` 处理完投影分支后的非投影路径查询，不会误命中 |
 
 ---
 
 ## 7. 修复设计卡
 
 ### 7.1 改什么
-1. **修复性质**：**根本解决**（0 临时措施、0 补丁指标增量，原型实测 `patch_census` 7 列全 `+0`）。
+1. **修复性质**：**根本解决**（0 临时措施、0 补丁指标增量，原型 v2 实测 `patch_census` 7 列全 `+0`）。
 2. **`D247` 实施顺序（强制先后次序）**：
-   - **Step A（先落 `FlowImpl` 建模）**：在 `borrow_cfg/build.ts` 中将 `TraitDecl` 第 2 遍 `pushFn` 的 `selfTy` 改为 `"Self"` 哨兵，向 `typeParams` 注入 `"Self"` 并向 `typeParamBounds["Self"]` 写入 `expandTraitSelfBounds(trKey, item, boundCtx)`；同时在 `sema/check.ts` 覆盖配对 `.jni`（本模块 `coreBps` 与依赖 `dep.bpFile`）的 `TraitDecl` 默认方法体定型、K1-I0 检查与 `FlowImpl` 收集。
-   - **Step B（后切 `calleeKey`）**：在确认默认方法体 `FlowImpl` 已正确携带 `place:self` / `in:self` 后，在 `ownership_checker.ts#calleeKey` 将 `ms.ms.viaDefault === true` 的静态调用键由 `"${implId}#${name}"` 改为 `"${traitName}.${name}"`（取 `implId` 中 `"|"` 之前的 trait 唯一名），使安全默认方法不再被 `FlowContract` 误拒，且违例默认方法继续经真实 `FlowImpl` 精确报码。
+   - **Step A（先落 `FlowImpl` 建模 + `FC-D247-2` 防劫持 + `.jni` 隔离）**：`borrow_cfg/build.ts` 中 `TraitDecl` 第 2 遍 `pushFn` 改为 `"Self"` 哨兵 + 注入 `expandTraitSelfBounds`；`types.ts#builtinSig` 约束查找先于 `selectMethodSig`；`ownership_checker.ts#calleeKey` 对 `curTypeParams`（含 `"Self"`）跳过 `selectMethodSig`；`sema/check.ts` 用 `traitDefaultOnly` 隔离检查配对 `.jni` / `dep.bpFile` 的默认方法体并注入 `externalImpls`。
+   - **Step B（后切 `calleeKey` `viaDefault`）**：待 `Tr.m` 的 `FlowImpl` 完备后，在 `calleeKey` 将 `ms.ms.viaDefault === true` 切至 `"${traitUniqueName}.${c.name}"`，复用默认方法体 `FlowImpl`。
 3. **`D248` 实施要点**：
-   - **`CoreType` 投影保真**：`borrow_cfg/build.ts#coreType` 保留 `T.Item` / `Self.Item` / `Concrete.Item` 完整投影路径，彻底消除与同模块 `struct Item` 的名字碰撞。
-   - **单源 `ViewScope` 视图判定**：`borrow_cfg/types.ts` 新增 `ViewScope` 与 `isAssocProjOf`，统一 `isView`、`placeCanEscape`、`subst`、`flowContractEdges`；`ownership_checker.ts` 内部 9 处全部收口至 `this.isViewTy`（仅 `checkViewContainer` 与 `E0226` 保留 `EMPTY_PARAMS` 查具体视图）；通过 `BcModule.assocNonView`（单源 `expandAssocTypeBounds` + `boundsExcludeView`）精确排除已声明 `: NonView` 的关联类型，同时确保 `T: NonView + Gt` 下的无约束 `T.Item` 仍被保守视为可能含视图。
-   - **调用点具体归一化**：在 `decl_check` 补齐 `assocCands` / `resolveAssocBinding`、`substSelf` / `substTypeParamsStatic` 投影头代换、`normalizeTy` 具体投影归约及 `isRigidAssocProj` 完整路径比较，保证 `via_gt(Own { n: 42 })` 归一为 `i64`、**零误拒且 0 次 `capability` skip（过 `E34`）**，而 `via_gt(Holder { ... })` 归一为 `str` 精确触发 `E0202`/`E0207`。
+   - **唯一真值源归一化**：`decl_check/decl_index.ts` 新增 `assocCands` + `resolveAssocBinding` + `resolveAssocChain`，同时供 `decl_check`（`expandTypeAlias` / `normalizeTy`）与 `borrow_cfg/build.ts`（`coreType` 经透传 `sharedDeclIdx` 归一 `impl` 体 `Self.Name`、自由函数/字段/局部中的 `Holder.Item` / `Foo<i64>.Item`）共用，消除 `build.ts` 原有平行 `typeAliases` 表；
+   - **未归一投影失败关闭**：任何 `resolveAssocChain` 无法解析的投影（抽象 `T.Item` / `Self.Item`、多级 `T.It.Item`、缺绑定/歧义的具体投影）在 `CoreType` 保留点分路径，由 `ViewScope` + `abstractNameMayBeView` **一律失败关闭判为可能含视图**（仅单级抽象投影命中 `assocNonView`（键 `${traitUniqueName}.${assocName}`，覆盖 `externalDecls` 导入 trait）时豁免）；
+   - **调用点非视图精度与 `E34` 门禁**：`decl_check` 补全 `substSelf`/`substTypeParamsStatic` 投影头替换、`isRigidAssocProj` 完整路径比较，`ownership_checker.ts#callApply` 对已归一的非视图返回类型跳过 `impl.ret`，确保 `Own.Item = i64` 全场景零误拒且 **0 次 `capability` skip**。
 
 ### 7.2 不改什么
-- 不改 `CoreType` / `FlowImpl` / `FlowSummaryFile` 数据格式与序列化协议；
+- 不改 `CoreType` / `FlowImpl` / `FlowSummaryFile` 公开数据格式；
 - 不改 `backend/js/gen.ts` 与 `jrt` 运行时；
-- 不改现行规范文件、诊断码表、文法或生成物；
-- 不处理台账 **`D249`**（泛型 trait 形参同名遮蔽 `E0345`，交接单明文排除）、**`D223`**（具体泛型 trait `impl Tr<str>` `E0511`）、**`D254`**（多层投影 `T.It` 接收者方法查找 `E0348`，不同根因已另登台账）、**`D255`**（`predicates.ts` 全部 K-2 谓词对投影的同名 `struct Item` 碰撞及 `showType` 末段展示，不同根因已另登台账）。
+- 不改现行规范文件、诊断码表、文法或生成物（含不改 `.jni` 是否允许默认方法体的规范条文）；
+- 不修以下明确不同根因的台账项：**`D249`**（交接单排除）、**`D223`**（具体泛型 trait `impl Tr<str>` `E0511`）、**`D254`**（多层投影 `T.It` 接收者方法查找 `E0348`）、**`D255`**（`predicates.ts` 8 个 K-2 谓词撞同名 `struct Item` 与 `showType` 末段显示）、**`D256`**（`classify`/`storageClass` 对抽象 `T.Item` 判 `trivial` 漏报 `E0201`）。
 
 ### 7.3 规模评估
-- 涉及 9 个编译器源文件（均集中在 `verify/borrow_cfg/`、`verify/ownership_checker.ts`、`verify/decl_check/` 与 `sema/check.ts`），预计净改动约 180～220 行；无架构拆分必要，单单可一次闭环实施。
+- 涉及 12 个编译器源文件，净改动约 240～290 行，0 新增模块级状态、0 新增平行表、0 补丁指标增量，单单可一次闭环实施。
 
 ---
 
@@ -233,74 +255,72 @@
 
 | 编号 | AST 消费点类别 | 消费位置与行为 | 失败关闭保证 |
 | :--- | :--- | :--- | :--- |
-| `FC-D247-1` | **声明位：`TraitDecl` 默认方法签名与体** | `borrow_cfg/build.ts` 第 2 遍 `pushFn` | `self` 一律绑定 `"Self"` 哨兵且注入 `typeParams` + `expandTraitSelfBounds`；即使 trait 标 `: NonView`，`placeCanEscape` 仍对 `Self` 只读形参产出 `place:self` |
-| `FC-D247-2` | **表达式位：默认体内 `self.m()` / `other.m()` 调用** | `types.ts#builtinSig` + `ownership_checker.ts#calleeKey` + `callApply` | 无论被调是必需方法还是另一默认方法，`selectMethodSig(Self, m)` 恒为 `null`，`calleeKey` 恒不命中 `Tr.m` 的 `FlowImpl`，**强制走 `FlowContract(Tr.m)`**，防止具体 `impl` 覆写引入 UAF |
-| `FC-D247-3` | **表达式位：静态 `viaDefault` 方法调用** | `ownership_checker.ts#calleeKey`（`ms.ms.viaDefault === true`） | 仅当 `implId` 含 `"|"` 且能在 `this.impls` 命中 `"${traitName}.${m}"` 时复用默认体 `FlowImpl`；若外部摘要缺失（如无 `.jn`/未解析），自动回退 `FlowContract`（失败关闭） |
-| `FC-D247-4` | **语句位：默认体内赋值 / `mut` 实参 / `val` 传递** | `ownership_checker.ts#checkBind` / `checkAssign` / `checkCall` | 经 `val tmp = self.get(); dst = tmp`、直接 `dst.s = self.get()` 或传给 `mut` 实参时，`place:self` 均按 K1-I0 报 `E0203` |
-| `FC-D247-5` | **语句位：默认体内 `return` / 块尾出口** | `ownership_checker.ts#checkRetView` | `self.get()` 产出 `place:self` ∈ `legalRet`，写入 `FlowImpl.ret`；局部/临时源不在 `legalRet` 中直接报 `E0207` |
-| `FC-D247-6` | **模式解构与嵌套块 / 闭包位** | `ownership_checker.ts` `MatchExpr` / `IfExpr` / `ClosureExpr` | 默认体内 `if`/`match` 分支与闭包捕获均在含 `"Self"` 的 `ViewScope` 下求来源，不丢 `place:self` |
-| `FC-D247-7` | **跨模块与配对 `.jni` 入口位** | `sema/check.ts` `dep.bpFile` 与 `coreBps` | 配对 `.jni` 中带默认方法体的 `TraitDecl` 必须跑 `resolveModule` → `checkDeclRules`（`typedCore` 守卫）→ `checkOwnership`；K1-I0 违例无论从 `.jni` 还是 `.jn` 检查均报错 |
+| `FC-D247-1` | **声明位：`TraitDecl` 默认方法签名与体** | `borrow_cfg/build.ts` 第 2 遍 `pushFn` | `self` 一律绑定 `"Self"` 哨兵并注入 `expandTraitSelfBounds`；即使 trait 标 `: NonView`，`placeCanEscape` 仍对 `Self` 只读形参产出 `place:self` |
+| `FC-D247-2` | **表达式位：默认体内 `self.m()` / `other.m()` 调用** | `types.ts#builtinSig` + `ownership_checker.ts#calleeKey` | `builtinSig` 对有 `typeParamBounds` 的抽象接收者**先查 trait 约束表再查 `selectMethodSig`**；`calleeKey` 对 `curTypeParams`（含 `"Self"`）**跳过 `selectMethodSig`**，即使存在同名 blanket impl（`*.m`）或固有同名方法，也强制走 `FlowContract(Tr.m)`（已由 `P6_blanket_impl_same_name_bad` 与 `P6_inherent_same_name_bad` 实测锁定） |
+| `FC-D247-3` | **表达式位：静态 `viaDefault` 方法调用** | `ownership_checker.ts#calleeKey`（`ms.ms.viaDefault === true`） | 仅当 `implId` 含 `"|"` 且 `this.impls` 命中 `"${traitUniqueName}.${m}"` 时复用默认体 `FlowImpl`；摘要缺失自动回退 `FlowContract` |
+| `FC-D247-4` | **语句位：默认体内赋值 / `mut` 实参 / `val` 传递** | `ownership_checker.ts#checkBind` / `checkAssign` / `checkCall` | 经局部中转、直接字段写或传 `mut` 实参时，`place:self` 均按 K1-I0 报 `E0203` |
+| `FC-D247-5` | **语句位：默认体内 `return` / 块尾出口** | `ownership_checker.ts#checkRetView` | `self.get()` 产出 `place:self` 写入 `FlowImpl.ret`；局部/临时源报 `E0207` |
+| `FC-D247-6` | **模式解构与嵌套块 / 闭包位** | `ownership_checker.ts` `MatchExpr` / `IfExpr` / `ClosureExpr` | 默认体内分支与闭包捕获在含 `"Self"` 的 `ViewScope` 下求来源，不丢 `place:self` |
+| `FC-D247-7` | **跨模块与配对 `.jni` 入口位** | `sema/check.ts` `dep.bpFile` 与 `coreBps` | 经 `traitDefaultOnly` 仅提取含默认方法体的 `TraitDecl` 跑所有权检查与 `FlowImpl` 收集；丢弃 `.jni` 其余声明的解析/定型诊断，确保检 `.jni` 诊断不翻倍、检 `.jn` 不泄漏无关错误（`P5_jni_unrelated` 实测锁定） |
 
 ### 8.2 `D248` 失败关闭清单
 
 | 编号 | AST 消费点类别 | 消费位置与行为 | 失败关闭保证 |
 | :--- | :--- | :--- | :--- |
-| `FC-D248-1` | **类型表达式降低位** | `borrow_cfg/build.ts#coreType` | 抽象投影（`declKey === undefined && path.length >= 2`）与具体投影（`declSegs < path.length`）保留完整点分路径，**永不截成末段裸名**，杜绝与同模块同名 `struct`/`type` 撞车 |
-| `FC-D248-2` | **表达式位：方法/泛型函数调用返回值** | `decl_check` `substSelf` / `substTypeParamsStatic` / `normalizeTy` + `ownership_checker` `callApply` | 抽象调用保留 `T.Item` / `Self.Item`（`retMayBeView = true`，除非 `assocNonView`）；具体调用归一化为实际绑定类型（`i64` 不误拒，`str`/视图结构体精确追踪来源） |
-| `FC-D248-3` | **表达式位：复合包装（`T.Item?`、`[]T.Item`、`Wrap<T.Item>`、`[T.Item; N]`、元组）** | `types.ts#isView` 递归结构归纳 | `ViewScope` 贯穿可空、切片、数组、元组、结构体字段、枚举载荷与泛型实参，不因外层包装丢失投影视图属性 |
-| `FC-D248-4` | **表达式位：`if` / `match` / 块尾表达式** | `ownership_checker.ts#checkBlock` / `originSet` | 无类型标注的 `if`/`match`/块尾产出 `via_gt(h)` 时，归一化后的视图类型触发块出借/逃逸检查（`E0202`/`E0203`） |
-| `FC-D248-5` | **语句位：`val`/`var` 绑定与覆写赋值** | `ownership_checker.ts#checkBind` / `checkAssign` | 经 `this.isViewTy` 识别 `T.Item` / `Self.Item` 绑定并挂接 `Origin`；外层 `var` 接收内层块投影视图报 `E0203` |
-| `FC-D248-6` | **语句位：`return` 出口** | `ownership_checker.ts#checkRetView` | 泛型函数 `-> T.Item` 或 trait 默认体 `-> Self.Item` 的 `return` 走 `this.isViewTy`，把 `place:t` / `in:t` 写入 `FlowImpl.ret`；局部/临时源报 `E0207` |
-| `FC-D248-7` | **语句位：`mut` 形参去向写入** | `ownership_checker.ts#checkAssign` + `flowContractEdges` `mutViewDests` | `fn bad<T: Gt>(t: T, mut dst: T.Item) { dst = t.get() }` 定义处报 `E0203`；仅当 `AssocTypeDecl` 声明 `: NonView` 时豁免 |
-| `FC-D248-8` | **模式解构位：`is` / `match` 枚举、可空与结构体解构** | `ownership_checker.ts` `checkBind`（模式绑定路径） + `types.ts#subst` | 解构 `Option<T.Item>` / `Wrap<T.Item>` 产出的投影字段绑定经 `this.isViewTy` 继承宿主 `Origin`；`subst` 正确替换 `Self.Item -> T.Item` |
-| `FC-D248-9` | **类型兼容与 `E34` 门禁位** | `decl_check/context.ts` + `compat.ts`（`isRigidAssocProj`） | 抽象投影按完整路径精确比较（`T.Item == T.Item`，`T.Item != U.Item`，`T.Item != str`），既不触发 `capability` skip，也不误撞 `struct Item` |
-| `FC-D248-10` | **下游分析位：`isCompositeViewHolder` 与引用构造器 `Boxable` 检查** | `ownership_checker.ts:2210` + `decl_check/bounds.ts:494` | 裸抽象投影 `T.Item` 不被误标 `!ro` 复合宿主；`substSelf` 把 `a.get()` 变为 `A.Out` 后，`new heap a.get()` 下游自动命中 `E0515`（不再静默放过） |
+| **`FC-D248-1`（修订）** | **类型表达式降低与单源归一化位（签名、字段、载荷、标注、`impl` `Self.Name`、具体 `Holder.Item`/`Foo<i64>.Item`）** | `decl_check/decl_index.ts#resolveAssocChain`（唯一真值源） + `borrow_cfg/build.ts#coreType` + `decl_check/context.ts#expandTypeAlias` / `ctfe.ts#normalizeTy` | `impl` 体内的 `Self.Name`（以 `selfAlias.ast` 与 `traitKey` 为宿主）和具体宿主投影 `Holder.Item`/`Foo<i64>.Item`（含自由函数签名、结构体字段、枚举载荷、局部标注与织入默认方法）**统一经 `resolveAssocChain` 归一为具体绑定类型**，不在 `borrow_cfg` 另建第二张绑定表；**凡无法解析的投影（抽象 `T.Item`/`Self.Item`、多级 `T.It.Item`、缺绑定或歧义的具体投影）一律保留含 ASCII `.` 的完整路径，交由 `isView`/`placeCanEscape` 失败关闭为可能含视图，绝不落成非视图裸名，也绝不与同模块同名 `struct`/`type` 碰撞** |
+| `FC-D248-2` | **表达式位：方法/泛型/自由函数调用返回值** | `decl_check` `substSelf` / `substTypeParamsStatic` / `expandTypeAlias` / `normalizeTy` + `ownership_checker#callApply` | 抽象调用保留 `T.Item`/`Self.Item`（`retMayBeView = true`，受 `assocNonView` 精化）；具体调用（`impl` `Self.Item`、自由 `Holder.Item`/`Foo<i64>.Item`、泛型实例化 `via_gt(Own)`）归一为实际绑定类型；`callApply` 仅当 `callRetTy === null \|\| isViewTy(callRetTy)` 时应用 `impl.ret` |
+| `FC-D248-3` | **表达式与声明位：复合包装与结构体字段传染（`T.Item?`、`[]T.Item`、`Wrap<T.Item>`、`struct W { x: Holder.Item }`）** | `build.ts#coreType` + `types.ts#isView` | `struct WrapH { x: Holder.Item }` 字段归一为 `str` 自动触发结构体视图传染（`E0207`/`E0203`）；`ViewScope` 贯穿可空、切片、数组、元组、泛型实参 |
+| `FC-D248-4` | **表达式位：`if` / `match` / 块尾表达式** | `ownership_checker.ts#checkBlock` / `originSet` | 无标注块尾产出视图投影（含 `impl` `Self.Item` 与 `Holder.Item`）准确触发 `E0202`/`E0203` |
+| `FC-D248-5` | **语句位：`val`/`var` 绑定与覆写赋值** | `ownership_checker.ts#checkBind` / `checkAssign` | 经 `this.isViewTy` 识别所有未归一与归一后视图绑定并挂接 `Origin`；内层块逃逸到外层 `var` 报 `E0203`/`E0202` |
+| `FC-D248-6` | **语句位：`return` 出口** | `ownership_checker.ts#checkRetView` | `fn via_gt -> T.Item`、trait 默认体 `-> Self.Item`、`impl` 体 `-> Self.Item`、自由函数 `-> Holder.Item` 均走 `this.isViewTy` 记录 `FlowImpl.ret` 并拦截局部逃逸 `E0207` |
+| `FC-D248-7` | **语句位：`mut` 形参去向写入** | `ownership_checker.ts#checkAssign` + `flowContractEdges` `mutViewDests` | `mut dst: T.Item` / `impl` `mut dst: Self.Item` / 自由 `mut dst: OwnedBuf.Item` 写 `Place` 报 `E0203`，写 `In` 在调用方改源报 `E0202`；仅单级 `assocNonView` 或具体非视图 `Own.Item` 放行 |
+| `FC-D248-8` | **模式解构位：`is` / `match` 枚举、可空与结构体解构** | `ownership_checker.ts` 模式绑定路径 + `types.ts#subst` | 解构 `Option<T.Item>` / `Wrap<T.Item>` / `WrapH` 产出绑定继承宿主 `Origin`；`subst` 正确替换 `Self.Item -> T.Item` |
+| `FC-D248-9` | **类型兼容、字面量与 `E34` 门禁位** | `decl_check/context.ts`（`expandTypeAlias` / `isRigidAssocProj`） + `compat.ts` | 抽象投影按完整路径精确比较、0 `capability` skip；具体投影与 `impl` `Self.Name` 经 `expandTypeAlias` 归一，支持 `"hi"` 进 `Holder.Item`、`42` 进 `Own.Item` |
+| `FC-D248-10` | **下游分析位：`isCompositeViewHolder`、`provenNonViewTy`、引用构造器 `Boxable`** | `ownership_checker.ts:2210, :2444` + `decl_check/bounds.ts:494` | 裸投影不误标 `!ro`；`provenNonViewTy` 自动失败关闭；`new heap a.get()` 随 `substSelf` 自动命中 `E0515` |
 
 ---
 
 ## 9. 探针维度与撤回变异计划（供第 1 步落地）
 
 ### 9.1 语料与单测维度
-- **核心复现锁定**：`D247` 复现例（`E0203`）与 `D248` `H21`/`H26`（`E0202`/`E0207`/`E0203`）全部收入 `spec_corpus`（`E0202`/`E0203`/`E0207`）；
-- **五维覆盖**：位置形状（`val`/`var`/字段/参数/临时/`if` 块尾）、调用形态（静态 `viaDefault`/泛型 `T: Tr`/trait 默认体内互调/`dyn` 边界）、类型包装（裸 `T.Item`/`Self.Item`/`T.Item?`/`[]T.Item`/`Wrap<T.Item>`/视图结构体/含 `gc` 视图结构体/具体泛型 `Foo<i64>.Item`）、约束组合（`trait Tr: NonView`、`type Item: NonView`、`T: Gt + NonView` 伴视图 `Item`）、同模块同名冲突（`struct Item`）与配对 `.jni` / 跨模块导入；
-- **近邻正例**：安全默认体 `tag()`、`keep_first(self, other)` 传临时 `other`、`via_gt(Own { n: 42 })`（`Item = i64`，无标注/块尾/跨模块，且 `E34` 0 `capability` skip）、`type Item: NonView` 写 `mut dst: T.Item`；
-- **同构对**：`H21`（泛型 `T: Gt`）vs `H27`（具体 `Holder` 静态调）；`D247` 同文件默认体 vs 配对 `.jni` 默认体 vs 跨模块依赖 `.jni` 默认体；
-- **`flow_summary_tests.ts` 单测**：直接断言 `BadDef.leak` 的 `FlowImpl`、安全默认体 `Tr.tag` 的 `FlowImpl` 与静态 `viaDefault` 命中、`via_gt<T: Gt> -> T.Item` 的 `FlowImpl.ret = ["place:t"]`、`type Item: NonView` 的 `assocNonView` 排除。
+- **核心复现**：`D247` 复现例（`E0203`）与 `D248` `H21`/`H26` 收入 `spec_corpus`；
+- **`D248` 具体投影与 `impl` `Self.Name` 矩阵**：全部 §5.2 补格（`impl` `Self.Item` 局部返回/静态 4 实参形态/`mut` 去向、自由 `Holder.Item` 4 形态/`mut` 去向、`struct WrapH { x: Holder.Item }` 传染、`Foo<i64>.Item` 4 形态，及对应 `i64` 正例 + `E0511-P2`）；
+- **补充 #4/#5/#6 锁定用例**：跨模块同名 trait `dep.NvGt`（`Item: NonView`）vs `dep2.NvGt`（成员导入 + 模块限定）、多级投影 `T.It.Item` 失败关闭、配对 `.jni` 含无关错误不翻倍/不泄漏、同名 blanket impl 与固有方法不劫持 `Self.mid()`；
+- **`flow_summary_tests.ts` 单测**：断言 `BadDef.leak` / `Tr.tag` / `via_gt -> T.Item` / `impl` `Self.Item` / `free_get -> Holder.Item` 的 `FlowImpl` 与 `assocNonView` 跨模块唯一名键。
 
 ### 9.2 撤回变异计划（每条独立分支 ≥ 1 刀，第 1 步导出副本逐刀验证全红）
-- **M1（`D247-A` `Self` 哨兵与 `expandTraitSelfBounds`）**：在 `borrow_cfg/build.ts` 撤回 `TraitDecl` 的 `"Self"` 与 `traitSelfBounds` → `D247` 复现语料变红（漏报 `E0203`）；
-- **M2（`D247-B` `calleeKey` `viaDefault` 分支）**：在 `ownership_checker.ts` 撤回 `ms.ms.viaDefault` 分支 → `D247` 安全默认体正例（`tag()` / `keep_first()`）变红（误报 `E0207`）；
-- **M3（`D247-C` 配对 `.jni` 检查与 `FlowImpl` 注入）**：在 `sema/check.ts` 撤回 `coreBps` / `dep.bpFile` 默认方法体检查 → 配对 `.jni` 负例（漏 `E0203`）与正例（误 `E0207`）双双变红；
-- **M4（`D248-A` `coreType` 投影保真）**：在 `borrow_cfg/build.ts` 撤回投影分支 → `H21`/`H26` 与 `struct Item` 碰撞正例变红；
-- **M5（`D248-B` `ViewScope` 使用 `allTypeParams` 而非 `viewParams`）**：把 `abstractNameMayBeView` 里的 `allTp` 退化为 `viewParams` → `T: Gt + NonView` 配视图 `Item` 负例变红；
-- **M6（`D248-B` `assocNonView` 精化）**：撤回 `assocNonView` 排除判断 → `type Item: NonView` 写 `mut dst: T.Item` 正例变红；
-- **M7（`D248-B` `subst` 投影根替换）**：撤回 `types.ts#subst` 投影分支 → trait 默认体返回 `Self.Item` 的跨调负例变红；
-- **M8（`D248-C` `decl_check` 归一化与 `isRigidAssocProj`）**：撤回 `normalizeTy` 投影归约或 `isRigidAssocProj` → `D248_proj_inst_i64_ok` / `D248_concrete_proj_foo_i64` / `E34` `skip_gate` 变红。
+- **M1（`D247-A` `Self` 哨兵与 `expandTraitSelfBounds`）**：撤回 `build.ts` `TraitDecl` `"Self"` → `D247` 复现语料变红；
+- **M2（`D247-A` `FC-D247-2` 防 blanket/固有劫持）**：撤回 `calleeKey` 的 `curTypeParams` 跳过或 `builtinSig` 约束优先 → `P6` 探针变红；
+- **M3（`D247-B` `calleeKey` `viaDefault` 分支）**：撤回 `viaDefault` 切 `trait.m` → `tag()`/`keep_first()` 正例变红；
+- **M4（`D247-C` `.jni` `traitDefaultOnly` 隔离检查）**：撤回 `sema/check.ts` `.jni` 块（或去掉 `traitDefaultOnly`）→ 配对 `.jni` 负例/正例/`P5_jni_unrelated` 变红；
+- **M5（`D248-A` `coreType` 单源 `resolveAssocChain` 归一 `impl` `Self.Name` 与具体投影）**：撤回 `build.ts#coreType` 对 `selfAlias.ast` 或 `isConcreteAssocProj` 的归一调用 → `P2_impl_self_item_local_view_bad`、`P2_struct_field_holder_item_ret_bad`、`P2_free_ret_own_item_all4_ok` 变红；
+- **M6（`D248-B` `abstractNameMayBeView` 失败关闭 + `allTypeParams`）**：退化 `allTp` 为 `viewParams` 或对未解析投影返回 `false` → `D248_nonview_T_view_item_bad`、`P4_multilevel_proj_fail_closed_bad` 变红；
+- **M7（`D248-B` `assocNonView` 跨模块唯一名精化）**：撤回 `assocNonView` 或改裸名建键 → `P4_xmod_qual_and_member_nv_ok` / `_same_name_non_nv_bad` 变红；
+- **M8（`D248-B/C` `subst` 投影根替换 + `decl_check` 归一 + `callApply` 非视图守卫）**：撤回任一处 → `D248_self_item_in_default`、`D248_proj_inst_i64_ok`（`E34`）、`P2_via_gt_own_in_view_struct_ok` 变红。
 
 ---
 
-## 10. 影响面预判与原型门禁实测
+## 10. 影响面预判与原型 v2 门禁实测（核对补充 #3）
 
-### 10.1 导出副本全仓 `impact_scan` 实测（`5c2ac15b` 基准 vs 原型副本）
-- 扫描文件：**4552** 个（可比 4552，内容不同 0），总耗时 114.0 秒；
+### 10.1 导出副本 v2 全仓 `impact_scan` 实测（`5c2ac15b` 基准 vs 原型 v2 副本）
+- 扫描文件：**4552** 个（可比 4552，内容不同 0），总耗时 131.5 秒；
 - **相同**：**4549** 个；
-- **新增拒绝**：**1** 个（精确命中 `D247` 复现例）：
+- **新增拒绝**：**1** 个（规范本该拒，精确命中 `D247` 复现例，**0 误拒**）：
   - `docs/tests/2026-11-25_d247_d248_repro/d247_default_body_bad_mut/case.jn`（错误 `0 → 1`：`+ :6:44 E0203_VIEW_STRUCT_ESCAPE`）；
 - **新增接受**：**0** 个；
-- **其他诊断变化**：**2** 个（均为**既有负例**，错误数 `1 → 2`，新增同一规范要求码 `E0515`）：
-  - `compiler/tests/spec_corpus/E0515/E0515-N43.jn`（错误 `1 → 2`：`+ :15:30 E0515` on `new heap a.get()`）；
-  - `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn`（错误 `1 → 2`，警告 `1 → 1`：`+ :8:55 E0515` on `new heap own a.get()`）。
-  - **原因**：`substSelf` 修复后 `a.get()` 的类型由原先未代换的 `Self.Out` 正确变为 `A.Out`，`checkRefCtorInnerBoxable` 得以命中 `satisfiesTrait` 的关联类型投影分支，补齐了 `new heap a.get()` 原先漏报的 `E0515`；两个文件均为 `expect: E0515` 的负例，`E16` 规范语料 1958/1958 全通过，无任何误拒。
+- **其他诊断变化**：**2** 个（均为既有 `expect: E0515` 负例，错误 `1 → 2`，新增规范本该报的 `E0515`，**0 误拒**）：
+  - `compiler/tests/spec_corpus/E0515/E0515-N43.jn`（`+ :15:30 E0515` on `new heap a.get()`）；
+  - `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_assoc.jn`（`+ :8:55 E0515` on `new heap own a.get()`）。
 
-### 10.2 导出副本关键门禁实测（`regress --only E9,E16,E34,E36,E37,E40` + `patch_census`）
+### 10.2 导出副本 v2 关键门禁实测（`regress --only E9,E16,E34,E36,E37,E40` + `patch_census`）
 - `npm run typecheck`：**0** 错误；
 - `E9`（语义）：✅ 52/52 通过；
-- `E16`（规范语料）：✅ 1987 条（run 1958/1958，gap 25，known 4）；
+- `E16`（规范语料）：✅ 1987 条（run 1958/1958，gap 25，known 4；含 `E0511-P2` 通过）；
 - `E34`（能力缺口门禁）：✅ 2071 单元，接受 583，被接受单元 `capability` 跳过 **0** 次；
 - `E36`（`typeOf` 写入冲突）：✅ 6572 单元，563687 次求值，冲突 **0** 个；
 - `E37`（模块级状态登记守卫）：✅ 14/14 一致；
 - `E40`（约束展开唯一入口守卫）：✅ 44 文件，未登记绕过 **0** 处；
-- `patch_census.py`（原型相对基线）：7 列全部 **`+0`**（`S=51, F=21, T=6, R=282, W=104, K=36, G=9`）。
+- `patch_census.py`（原型 v2 相对基线）：7 列全部 **`+0`**（`S=51, F=21, T=6, R=282, W=104, K=36, G=9`）。
 
 ### 10.3 `impact-predict` 预判清单
 
