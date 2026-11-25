@@ -205,3 +205,12 @@
 
 1. 全部改动提交到 `orch/T-20261125-s2-3-2a-arena-jrt-runtime`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-s2-3-2a-arena-jrt-runtime` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤）
+
+- **选择：** A（（推荐）A1 选 A：本单不同步 runtime/03，已登记 G-35；A2、A3、A4、A6 都按设计卡推荐选 A；A5(i) 改选 B：不改 spec_corpus.ts，为 W0307-P2 补自由函数或在 exec_tests 锁定；A5(ii) 登记规范缺口，先按失败关闭的临时措施实现、不写锁定语料，日后再定。退回实施方按 R1～R6 重写第 0 步一次，再交验收线复核。）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-11-25 18:39:08 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`
