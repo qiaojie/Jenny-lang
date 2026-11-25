@@ -221,3 +221,19 @@
 
 - `var r = p.get()?` 的事实纠正与处置：设计卡 §2.5 的 R3 边界表写“ownership_checker 同判不挂域锁，全仓 0 既有语料漂移”，与代码不符。verify/ownership_checker.ts 绑定处（约 :1335）对 val 和 var 一律调用 arenaDomainLockOfExpr(peeled.expr, true)，现行会给 var 也挂域锁，并在活着时报 E0202。运行期按复制位处理是对的，依据是 core/02 §2.3.1 第 4 条“借用绑定仍只由……直接局部绑定 `val r = p.get()?`……产生”（封闭列举），另有 specs/tests/37 的 R12“var c = x.get()?……c 是普通局部”。但交接单规定本单只搬迁检查器、不改结论，所以：① 检查器接入 classifyArenaGetRole 时，必须保持 var 现行挂锁行为不变（偏严但健全）；② R3 全量一致性测试把“检查器对 var 挂锁、运行期复制”声明为唯一允许的不对称，逐条列明，不许笼统放宽断言；③ 在 docs/ledger/compiler.md 新登记一条 D 项（先核对当前最大 D 号），记下检查器对 `var r = p.get()?` 的 E0202 偏严，交用户排期；④ 若实施方认为必须在本单撤掉这道锁，那属于检查器新增接受、结论改变，须同步改 impact-predict 并走 NEED_HUMAN，不得自行改。
 - 检查器经 BcExpr.src / BcStmt.srcStmt 接入 classifyArenaGetRole 时，src 字段是可选的（borrow_cfg/ir.ts 里 BcExpr 的 src?: CoreExpr）。遇到 arena get/get_opt/get_mut 调用却取不到 src 的情况，必须失败关闭：内部断言，或保留旧判定并经 skip() 记账；不得默认按复制位或不挂锁放行。impact_scan 零漂移要在这条防线落地之后再测。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行人：** `agy-code`（2026-11-25）
+- **任务日志：** [`docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md`](../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+- **共用设计卡（已回填 FC-1～FC-18 落点）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)
+- **核心交付：**
+  1. **中立层单一真值源下沉**：新增 `compiler/src/core/safe_scope.ts` 与 `compiler/src/core/arena_access.ts`（零 `verify/`、零 `sema/` 依赖）；`verify/safe_attr.ts`、`verify/arena/arena_typing.ts` 与 `verify/ownership_checker.ts`（经 `BcExpr.src`/`BcStmt.srcStmt` + 缺失 `src` 失败关闭 `skip()` + 保留 `var r = p.get()?` 既有域锁并登记 **`D259`**）强制接入，`impact_scan` 相对 `origin/develop` 实测 `相同 4605 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0`；
+  2. **Arena 运行期本体**：新增 `compiler/runtime/arena_rt.ts` 并在 `compiler/runtime/jrt.ts` 接薄胶水，实现 `BumpArena`、全局 `ArenaTable`（LIFO 复用、`owner_domain`、R1 先 `gen++` 后判饱和退役、R2 规范三条件校验 + 通过后 `Live` 内部断言、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY`、`// TEMP(T14)` 负 `cap` 失败关闭）、首块头部侧表（`active_muts`/`active_reads`/`active_slice_reads` 含 `arena str` 负命名空间隔离）、可观测释放（`chunk.freed`/`cell.dead`/`strBuf.freed` + FC-8 零钩子零 `dropValue` 断言）、`KR` 延迟释放、`ARENA_STALE_ACCESS` 诊断事件、默认轨/可选轨/直访轨冲突分流、以及由 `BUILTIN_ERRORS_ALL` 派生的 `ArenaError` 合成方法族；
+  3. **单一发射出口与驱动**：新增 `compiler/src/backend/js/arena_emit.ts`（`ArenaEmitter` + `NO_ELIDE_POLICY`，预留第 2 单 `ArenaElidePolicy` 接口不实现开关，消费 `sema/builtin_index.ts`），接入 `gen.ts` 全部静态 `arena` 访问形态（显式声明 R4 唯一例外 `m[i]` 经 `Loc.arenaSliceElem` 动态触发）并补纯 `.jni` 无实现体 `impl` 方法不可执行桩；扩展 `run.ts` 自动驱动（`BumpArena`、`arena` 胖指针、递归计数封口、Arena 别名与跨模块结构），按 Q1 A5(i)-B 未改动 `spec_corpus.ts`；
+  4. **语料、测试与变异验证**：26 条指向 `S2.3-2` 的 `exec: skip` 归零（20 条真跑含 `W0307-P2` 补等价自由函数并保留原 `test` 块、5 条泛型辅助改标 `exec: driver`、1 条 `E0329-P5` 因纯 `.jni` 蓝图无实现体改标非 Arena 跳过），同步 `grammar-sync`（`AnnotatedStmt` `jrt` 列转 `✅`）；`builtins/run_tests.ts` 31/31（新增 T31 `ArenaError` 合成方法）、`jrt_tests.ts` 91/91（新增 7 组含矩阵 §6.1/§6.2、R1/R2/M1/M2/M5/M11/M12 隔离、FC-1～FC-11、独立性导入守卫、R3 全量语料一致性守卫）、`exec_tests.ts` 89/89（新增 6 组含 `b01`～`b04`、`W0307-P2` 原 `test` 块、P-35 P1～P11/N19/T1～T5/T12/T12b、`E0515-P34`/`P35` 泛型包装、§6.3 出口释放矩阵、`ANV-1`～`ANV-8`）；12 刀撤回变异 `M1`～`M12` 在导出副本上全部实测变红；
+  5. **全量门禁实测**：`npm run typecheck` 0 错误、`regress.ts` 40/40 通过、`regress.ts --catalog` 一致（309/309）、`docs_audit` 失效链接 0、新种子 `fuzz.ts --n 3000 --seed 2026112503` 健全性缺陷 0/0、`preflight.ts` 退出码 0。
+- **未做 / 交接给第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）：** `next/04 §4.5`/`§9.2` 两类检查消除与开/关消除差分对抗（`ArenaElidePolicy` 接口已就位）；`T6`（`gc` 属 `S2.4`）、`T7`（`@tls static`）、跨 `.await` 语法格（`v0.4`）保持 skip；台账 `D259` 与 `G-35`/`G-36`/`G-37`（`T14`）待后续排期与裁定。

@@ -2,7 +2,6 @@
 // spec: next/09 `@safe`（S2.3-1a）：`test` 块内的语句级 `@safe` 消除 `W0306` 窄化警告，零诊断通过
 // expect: -
 // mode: run
-// exec: skip Arena 运行时留 S2.3-2
 // milestone: M5
 
 test "used safe in test block" {
@@ -11,4 +10,13 @@ test "used safe in test block" {
   @safe("填充完毕后无其他可写副本")
   val ro: arena []i32 = s
   assert(ro.len() == 4)
+}
+
+fn check_safe_narrow_len() -> isize {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i32 = a.alloc_slice_fill(4, i32 { 0 })
+  @safe("填充完毕后无其他可写副本")
+  val ro: arena []i32 = s
+  assert(ro.len() == 4)
+  return ro.len()
 }

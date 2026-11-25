@@ -1,0 +1,148 @@
+// ============================================================================
+// backend/js/arena_emit —— 后端唯一 Arena 运行期校验与侧表登记发射出口
+//
+// 规范依据：next/04 §4.1、§4.2、§4.5、§9.2；设计卡 §2.9、§11。
+// 依赖边界：只 import `core/` 与 `sema/builtin_index.ts`（`arena.jni` 单一真值源），严禁 import `verify/`。
+// 单一发射出口契约（R4）：
+//   - 全部静态类型为 `arena` 胖指针的校验与侧表登记只经 `ArenaEmitter.emitAccess` 发出；
+//   - 唯一封闭例外：`val m: []T = s.get_mut()?` 派生的 `m[i]` 因静态类型擦除为普通 `[]T`，
+//     其单元素写检查点与单元素 mut 借用由 `jrt` 经 `Loc.arenaSliceElem` 动态触发，第 2 单声明不可消除。
+// ============================================================================
+
+import type { Expr, ModuleFile as CoreModuleFile, Stmt, TypeExpr } from "../../core/ast.ts";
+import type { SourceSpan } from "../../frontend/span.ts";
+import {
+  collectSafeScopes,
+  findInnermostSafeScope,
+  type SafeScopeInfo,
+} from "../../core/safe_scope.ts";
+import {
+  isArenaMut,
+  isArenaSliceType,
+  isArenaStrType,
+  type ArenaOpKind,
+  type ArenaRefType,
+} from "../../core/arena_access.ts";
+import {
+  builtinHostKeyAndArgs,
+  lookupBuiltinMethod,
+  lookupBuiltinTraitImpl,
+} from "../../sema/builtin_index.ts";
+
+export type ArenaTrack = "default_err" | "default_opt" | "safe_direct";
+
+export interface ArenaAccessRequest {
+  readonly op: ArenaOpKind;
+  readonly track: ArenaTrack;
+  readonly ptrCode: string;
+  readonly indexCode?: string;
+  readonly fieldPath?: readonly string[];
+  readonly rhsCode?: string;
+  readonly compoundOp?: string;
+  readonly span: SourceSpan;
+  readonly astNode: Expr | Stmt;
+}
+
+/** 第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）预留消除策略接口；第 1 单固定挂 `NO_ELIDE_POLICY` */
+export interface ArenaElidePolicy {
+  elideDomainCheck(req: ArenaAccessRequest): boolean;
+  elideBorrowEntry(req: ArenaAccessRequest): boolean;
+}
+
+export const NO_ELIDE_POLICY: ArenaElidePolicy = {
+  elideDomainCheck: () => false,
+  elideBorrowEntry: () => false,
+};
+
+/**
+ * 查询 `methodName` 是否属于 `arena` 胖指针内建闭集方法（直接消费 `sema/builtin_index.ts` / `arena.jni` 单一真值源）。
+ * 注意：同时检查只读/可写变体（即使绕过 E0324 经只读指针调 `get_mut`/`set` 也识别为内建方法而非穿透至 `T`）。
+ */
+export function isArenaBuiltinMethodName(
+  ty: ArenaRefType,
+  methodName: string,
+  expandAlias: (t: TypeExpr | null) => TypeExpr | null,
+): boolean {
+  const normTy: ArenaRefType = { ...ty, inner: expandAlias(ty.inner) ?? ty.inner };
+  const hostInfo = builtinHostKeyAndArgs(normTy);
+  if (hostInfo !== null) {
+    if (lookupBuiltinMethod(hostInfo.host, methodName) !== null) return true;
+    if (methodName === "clone" && lookupBuiltinTraitImpl(hostInfo.host, "Clone") !== null) return true;
+    if (methodName === "eq" && lookupBuiltinTraitImpl(hostInfo.host, "Eq") !== null) return true;
+  }
+  // 绕过静态 E0324 经只读 `arena T`/`arena []T` 调 `get_mut`/`set` 时，仍按内建闭集识别（不误穿透至 T）
+  if (!isArenaMut(normTy) && !isArenaStrType(normTy, expandAlias)) {
+    const mutTy: ArenaRefType = { ...normTy, params: [...normTy.params, "mut"] };
+    const mutHost = builtinHostKeyAndArgs(mutTy);
+    if (mutHost !== null && lookupBuiltinMethod(mutHost.host, methodName) !== null) return true;
+  }
+  return false;
+}
+
+export function isArenaSliceOrStr(
+  ty: ArenaRefType,
+  expandAlias: (t: TypeExpr | null) => TypeExpr | null,
+): boolean {
+  return isArenaSliceType(ty, expandAlias) || isArenaStrType(ty, expandAlias);
+}
+
+export interface ArenaEmitterStats {
+  totalChecks: number;
+  elidedDomainChecks: number;
+  elidedBorrowEntries: number;
+}
+
+export class ArenaEmitter {
+  private readonly scopesByFile = new Map<string, readonly SafeScopeInfo[]>();
+  private readonly policy: ArenaElidePolicy;
+  readonly stats: ArenaEmitterStats = {
+    totalChecks: 0,
+    elidedDomainChecks: 0,
+    elidedBorrowEntries: 0,
+  };
+
+  constructor(policy: ArenaElidePolicy = NO_ELIDE_POLICY) {
+    this.policy = policy;
+  }
+
+  registerFile(file: string, ast: CoreModuleFile): void {
+    this.scopesByFile.set(file, collectSafeScopes(ast, true));
+  }
+
+  /**
+   * 后端唯一静态 `arena` 访问发射出口：
+   * - 统一查 `core/safe_scope.ts` 附带最内层 `@safe` 位置与理由（零 `verify/` 依赖）；
+   * - 统一经 `ArenaElidePolicy` 产出 `elideCheck` / `elideBorrow`（第 1 单恒 `false`）；
+   * - 统一生成 `rt.arenaAccess(op, track, ptr, opts, site)` 调用表达式。
+   */
+  emitAccess(req: ArenaAccessRequest, siteCode: string): string {
+    this.stats.totalChecks++;
+    const elideCheck = this.policy.elideDomainCheck(req);
+    const elideBorrow = this.policy.elideBorrowEntry(req);
+    if (elideCheck) this.stats.elidedDomainChecks++;
+    if (elideBorrow) this.stats.elidedBorrowEntries++;
+
+    const optsParts: string[] = [];
+    if (req.indexCode !== undefined) optsParts.push(`index: ${req.indexCode}`);
+    if (req.fieldPath !== undefined && req.fieldPath.length > 0) {
+      optsParts.push(`fieldPath: ${JSON.stringify(req.fieldPath)}`);
+    }
+    if (req.rhsCode !== undefined) optsParts.push(`rhs: ${req.rhsCode}`);
+    if (req.compoundOp !== undefined) optsParts.push(`compoundOp: ${JSON.stringify(req.compoundOp)}`);
+
+    if (req.track === "safe_direct") {
+      const scopes = this.scopesByFile.get(req.span.file) ?? [];
+      const sc = findInnermostSafeScope(scopes, req.span);
+      if (sc !== null) {
+        const safeSite = `${sc.attrSpan.file}:${sc.attrSpan.startLine}:${sc.attrSpan.startCol}`;
+        optsParts.push(`safeSite: ${JSON.stringify(safeSite)}`);
+        optsParts.push(`safeReason: ${JSON.stringify(sc.reason)}`);
+      }
+    }
+    if (elideCheck) optsParts.push(`elideCheck: true`);
+    if (elideBorrow) optsParts.push(`elideBorrow: true`);
+
+    const optsLiteral = optsParts.length === 0 ? "{}" : `{ ${optsParts.join(", ")} }`;
+    return `rt.arenaAccess(${JSON.stringify(req.op)}, ${JSON.stringify(req.track)}, ${req.ptrCode}, ${optsLiteral}, ${siteCode})`;
+  }
+}

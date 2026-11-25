@@ -1575,7 +1575,7 @@ test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 bu
   const genSrc = readFileSync(join(root, "compiler/src/backend/js/gen.ts"), "utf8");
   assert.ok(genSrc.includes("BUILTIN_ERRORS_ALL"), "gen.ts 应从 BUILTIN_ERRORS_ALL 循环生成内建错误枚举");
 
-  // 3) ArenaError.Borrowed 端到端静态检查 + JS 生成（含 Borrowed 变体）+ jrt 运行（注：ArenaError.error_code 属 jrt S2.3-2）
+  // 3) ArenaError.Borrowed 端到端静态检查 + JS 生成（含 Borrowed 变体）+ jrt 运行（完整合成方法见下方 T31）
   const src = `
 fn check_arena_err() -> i64 {
   val e1: ArenaError = ArenaError.Invalid
@@ -1594,6 +1594,40 @@ fn check_arena_err() -> i64 {
   assert.deepEqual(gen.unsupported, []);
   assert.ok(gen.code.includes('"ArenaError"') && gen.code.includes('"Borrowed"'), "gen.ts 应为 ArenaError.Borrowed 生成代码");
   assert.equal(runCode(src, "check_arena_err"), 1n);
+});
+
+// ============================================================================
+// T31：S2.3-2 ArenaError 运行期合成方法（error_code / variant_name / message / declared_message / format / to_any_error）
+// ============================================================================
+test("S2.3-2 T31：ArenaError.Invalid 与 ArenaError.Borrowed 的合成方法与 to_any_error 端到端实测", () => {
+  const src = `
+fn check_arena_err_methods() -> i64 {
+  val e1: ArenaError = ArenaError.Invalid
+  val e2: ArenaError = ArenaError.Borrowed
+  val c1: i64 = e1.error_code()
+  val c2: i64 = e2.error_code()
+  if c1 == 0 || c2 == 0 || c1 == c2 { return -1 }
+  val v1: str = e1.variant_name()
+  val v2: str = e2.variant_name()
+  if v1 != "Invalid" || v2 != "Borrowed" { return -2 }
+  val m1: String = e1.message()
+  val m2: String = e2.message()
+  if m1.len() == 0 || m2.len() == 0 { return -3 }
+  val d1: String = e1.declared_message()
+  val d2: String = e2.declared_message()
+  if d1.len() == 0 || d2.len() == 0 { return -4 }
+  val f1: String = e1.format()
+  val f2: String = e2.format()
+  if f1.len() == 0 || f2.len() == 0 { return -5 }
+  val a1: AnyError = e1.to_any_error()
+  val a2: AnyError = e2.to_any_error()
+  if a1.error_code() != c1 || a2.error_code() != c2 { return -6 }
+  if a1.message().len() == 0 || a2.format().len() == 0 { return -7 }
+  return 1
+}
+`;
+  assert.deepEqual(checkCodes(src), []);
+  assert.equal(runCode(src, "check_arena_err_methods"), 1n);
 });
 
 console.log(`\n${passed} passed (builtins)`);

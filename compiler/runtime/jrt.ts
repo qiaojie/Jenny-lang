@@ -12,7 +12,52 @@
 // 只判真实的内存错误（R0 §0 第 1 条），不复判静态规则；不 import 检查器（计划 §2 第 2 条）。
 // ============================================================================
 
-import { FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
+import { BUILTIN_ERRORS_ALL, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
+import type { ArenaOpKind } from "../src/core/arena_access.ts";
+import {
+  GlobalArenaTable,
+  arenaAccess,
+  arenaAllocObj,
+  arenaAllocSlice,
+  arenaAllocSliceFill,
+  arenaAllocStr,
+  arenaEmptySlice,
+  arenaNew,
+  arenaPtrAt,
+  arenaPtrEq,
+  arenaPtrLen,
+  arenaSliceElemBorrowMut,
+  arenaSliceElemWriteCheck,
+  arenaSubSlice,
+  dropArenaGuard,
+  dropBumpArena,
+  isArenaGuard,
+  isArenaPtr,
+  isArenaPtrLive,
+  isBumpArena,
+  type ArenaAccessOpts,
+  type ArenaChunk,
+  type ArenaGuardV,
+  type ArenaHost,
+  type ArenaPtrV,
+  type ArenaSliceElemInfo,
+  type ArenaSliceMutInfo,
+  type ArenaStaleEvent,
+  type ArenaTrack,
+  type BumpArenaV,
+} from "./arena_rt.ts";
+
+export {
+  isArenaGuard,
+  isArenaPtr,
+  isBumpArena,
+  type ArenaAccessOpts,
+  type ArenaGuardV,
+  type ArenaPtrV,
+  type ArenaStaleEvent,
+  type ArenaTrack,
+  type BumpArenaV,
+};
 
 // ---------------------------------------------------------------------------
 // 违例、故障与计步
@@ -75,7 +120,7 @@ export class StepLimit extends Error {}
 // 资源与存储单元
 // ---------------------------------------------------------------------------
 
-export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node" | "stackbuf" | "guard" | "hobj";
+export type ResKind = "box" | "buf" | "strbuf" | "inst" | "node" | "stackbuf" | "guard" | "hobj" | "arena" | "arena_chunk";
 
 export class Res {
   readonly id: number;
@@ -204,6 +249,10 @@ export interface View {
   readonly hi: number;
   readonly hostCell?: Cell;
   readonly hostGen?: number;
+  /** Arena 切片/串视图所属底层块（null 表示空切片/空串；块释放后访问必抛 UAF） */
+  readonly arenaChunk?: ArenaChunk | null;
+  /** `val m = s.get_mut()?` 及其子切片携带的 Arena 可写切片元信息（R4） */
+  readonly arenaSliceMut?: ArenaSliceMutInfo;
   /** 切片元素类型字典（`[]i64` 擦成 dyn 时用来匹配 `impl Tr for []i64`） */
   dicts?: readonly Value[];
 }
@@ -229,6 +278,8 @@ export interface Loc {
    * 这里回指宿主的根单元，写入关口 `writeGate` 靠它找到被围栏借用的根。省略表示根就是 `cell`（命名绑定与字段路径）
    */
   readonly root?: Cell;
+  /** R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i]` 单元素位置信息（触发单元素写检查点与单元素 mut 借用） */
+  readonly arenaSliceElem?: ArenaSliceElemInfo;
 }
 /** `heap fn` 的装箱闭包载荷：生成的函数体 + 环境盒（own/copy 捕获的拥有单元，next/01 §2.2） */
 export interface HfnV {
@@ -271,7 +322,7 @@ export interface FenceGuardV extends GuardBase {
   /** 取得它的那一层围栏（台账 D140）；围栏已不在作用域栈上（闭包体在围栏外被调用等）时为 null，不参与审计 */
   readonly token: FenceToken | null;
 }
-export type GuardV = HandleGuardV | FenceGuardV;
+export type GuardV = HandleGuardV | FenceGuardV | ArenaGuardV;
 /** 泛型实例化类型字典与见证字典（next/01 §3.2 JnTypeDict / §3.4 JnWitnessDict 的参考执行形态） */
 export interface TypeDict {
   readonly k: "tdict";
@@ -318,6 +369,8 @@ export type Value =
   | HfnV
   | HandleV
   | GuardV
+  | BumpArenaV
+  | ArenaPtrV
   | TypeDict
   | ((...args: never[]) => unknown);
 
@@ -482,11 +535,14 @@ const STACK_ALLOC_CAP = 1 << 22;
 // 运行时
 // ---------------------------------------------------------------------------
 
-/** `Runtime` 构造选项：全部只用于测试与 CLI 开关，语料和差分工具不开放 `genCap` / `borrowCap`（J1、J3） */
+/** `Runtime` 构造选项：全部只用于测试与 CLI 开关，语料和差分工具不开放 `genCap` / `borrowCap`（J1、J3；Q1 A2/A3） */
 export interface RuntimeOptions {
   readonly strict?: boolean;
   readonly genCap?: number;
   readonly borrowCap?: number;
+  readonly arenaGenCap?: number;
+  readonly arenaBorrowCap?: number;
+  readonly arenaAllocCap?: number;
 }
 
 /** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
@@ -558,6 +614,14 @@ export class Runtime {
   private readonly borrowCap: number;
   /** 句柄表：初始为空表（没有 `new handle` 就没有表项，S-17“无全民税”：没有句柄的程序不付任何代价） */
   private readonly htab: HandleTable = { entries: [], free: [], state: "Open", pending: new Set() };
+  /** 全局分段 ArenaTable（单线程单例，初始空表零成本；设计卡 §2.3） */
+  readonly atab: GlobalArenaTable;
+  /** `ARENA_STALE_ACCESS` 诊断事件记录（带逻辑点位、`(idx, gen)` 与 `@safe` 位置/理由） */
+  readonly arenaFaultEvents: ArenaStaleEvent[] = [];
+  /** FC-8 零钩子解耦断言计数器 */
+  private dropValueCallsCount = 0;
+  private userDropHookCallsCount = 0;
+  private readonly arenaHost: ArenaHost;
   /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
   readonly minorEvents: MinorEvent[] = [];
 
@@ -566,10 +630,56 @@ export class Runtime {
     this.strict = opts.strict ?? false;
     this.genCap = opts.genCap ?? 0xffff_ffff;
     this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
+    this.atab = new GlobalArenaTable(opts);
+    const self = this;
+    this.arenaHost = {
+      atab: this.atab,
+      arenaFaultEvents: this.arenaFaultEvents,
+      get dropValueCalls() { return self.dropValueCallsCount; },
+      get userDropHookCalls() { return self.userDropHookCallsCount; },
+      nextCellId: () => self.nextId++,
+      newRes: (kind, type, site) => self.newRes(kind, type, site),
+      release: (r, what, site) => self.release(r, what, site),
+      assertion: (msg) => self.assertion(msg),
+      val: (v, site) => self.val(v, site),
+      deref: (v, site) => self.deref(v, site),
+      copy: (v) => self.copy(v),
+      ok: (v) => self.ok(v),
+      err: (v) => self.err(v),
+      enumv: (t, v, p) => self.enumv(t, v, p),
+      int: (v, w) => self.int(v, w),
+      text: (v, site) => self.text(v, site),
+      field: (v, name, site) => self.field(v, name, site),
+      lwrite: (l, v, site) => self.lwrite(l, v, site),
+      lread: (l, site) => self.lread(l, site),
+      binop: (op, a, b, site) => self.binop(op, a, b, site),
+      viewCellsOf: (v, site) => {
+        const d = self.deref(self.val(v, site), site);
+        if (isView(d)) return self.viewCells(d, site);
+        if (d !== null && typeof d === "object" && "k" in d && d.k === "vec") return self.asSlice(d, site).cells;
+        throw new TypeConfusion(`jrt：alloc_slice 期望切片视图 []T，得到 ${describe(d)} @${site}`);
+      },
+      checkStrBoundary: (txt, lo, hi, site) => self.checkStrSliceBoundary(txt, lo, hi, site),
+      checkScalarWriteField: (old, v, what, site) => self.checkScalarWrite(old, v, what, site),
+      recOfVal: (v, site) => self.recOf(v, site),
+    };
     this.errors.set("HandleError", {
       Invalid: { msg: "句柄为空、已失效或类型不符", rec: null },
       Borrowed: { msg: "借用冲突：读借用遇写者，或写借用遇任何非零计数", rec: null },
     });
+    // 从单一真值源 BUILTIN_ERRORS_ALL 派生登记 ArenaError（不手写变体名数组）
+    const aeMeta = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
+    if (aeMeta !== undefined) {
+      const aeMap: Record<string, { msg: string; rec: readonly string[] | null }> = {};
+      for (const v of aeMeta.variants) {
+        aeMap[v] = {
+          msg: v === "Invalid" ? "Arena 指针为空、归属域不匹配或所属域已销毁" : "Arena 借用冲突：目标对象或切片正处于冲突的活跃读/写借用中",
+          rec: null,
+        };
+      }
+      this.errors.set(aeMeta.name, aeMap);
+      this.errorCodeNames.set(aeMeta.name, aeMeta.typeKey);
+    }
     this.types.set("Range", { fields: ["start", "end"], hook: null });
     this.types.set("RangeInclusive", { fields: ["start", "end"], hook: null });
     this.errors.set("BoundsError", { OutOfBounds: { msg: "索引或切片区间越界", rec: null } });
@@ -876,10 +986,79 @@ export class Runtime {
     );
   }
 
-  /** `mut` 实参的位置：取位置并过写入关口（被调方经它改写根对象，设计卡 §2.7.2 “`mut` 实参”） */
-  mutPlace(p: Value, site: string): Value {
+  /** `mut` 实参的位置：取位置并过写入关口（被调方经它改写根对象，设计卡 §2.7.2 “`mut` 实参”；R4 遇 `arenaSliceElem` 动态入 `active_muts` + `KR`） */
+  mutPlace(p: Value, site: string, callGuards?: Loc[]): Value {
     this.writeGate(p, "write", site);
+    if (isLoc(p) && p.arenaSliceElem !== undefined) {
+      const ag = arenaSliceElemBorrowMut(this.arenaHost, p.arenaSliceElem, p, site);
+      const gLoc = this.tmp(ag, site);
+      if (callGuards !== undefined) callGuards.push(gLoc);
+      return ag.at;
+    }
     return p;
+  }
+
+  /** FC-16 / 失败关闭：生成期识别的静态绕检非法操作在运行期抛 TypeConfusion */
+  typeConfusion(msg: string, site: string): never {
+    throw new TypeConfusion(`${msg} @${site}`);
+  }
+
+  /** Arena 公开运行期原语（全部核心状态机在 arena_rt.ts 中，jrt.ts 仅薄胶水） */
+  arenaNew(cap: Value, site: string): BumpArenaV {
+    return arenaNew(this.arenaHost, cap, site);
+  }
+
+  arenaAllocObj(a: Value, typeName: string, val: Value, site: string): ArenaPtrV {
+    return arenaAllocObj(this.arenaHost, a, typeName, val, site);
+  }
+
+  arenaAccess(op: ArenaOpKind, track: ArenaTrack, ptr: Value, opts: ArenaAccessOpts, site: string): Value {
+    return arenaAccess(this.arenaHost, op, track, ptr, opts, site);
+  }
+
+  arenaSubSlice(p: Value, lo: bigint, hi: bigint, site: string): ArenaPtrV {
+    const base = this.deref(this.val(p, site), site);
+    if (base !== null && !isArenaPtr(base)) {
+      throw new TypeConfusion(`jrt：arenaSubSlice 期望 arena 胖指针，得到 ${describe(base)} @${site}`);
+    }
+    return arenaSubSlice(this.arenaHost, base as ArenaPtrV | null, lo, hi, site);
+  }
+
+  arenaLen(p: Value, site: string): Value {
+    return arenaPtrLen(this.arenaHost, p, site);
+  }
+
+  arenaAt(p: Value, i: Value, site: string): ArenaPtrV {
+    return arenaPtrAt(this.arenaHost, p, i, site);
+  }
+
+  /** R4 闭包 `mut` 捕获 `fn[mut x = m[i]]`：若位置带 `arenaSliceElem`，在当前作用域声明守卫并返回授权位置 */
+  arenaSliceCapMut(p: Value, site: string): Value {
+    this.writeGate(p, "write", site);
+    if (isLoc(p) && p.arenaSliceElem !== undefined) {
+      const ag = arenaSliceElemBorrowMut(this.arenaHost, p.arenaSliceElem, p, site);
+      this.decl("<arena slice cap>", ag, true, site);
+      return ag.at;
+    }
+    return p;
+  }
+
+  /** 从调用级 ArenaGuardV 取出已授权的位置（或视图），供 `p.m()` / `foo(*p)` / `foo(p.get()?)` / `f(mut *p)` 传参 */
+  arenaGuardAt(g: Value, site: string): Value {
+    const d = this.val(g, site);
+    if (isArenaGuard(d)) return d.view !== null ? d.view : d.at;
+    return g;
+  }
+
+  /** 调用级借用守卫立即释放（正常返回立刻解锁；若中途异常未执行到此处，由 tend 兜底释放，绝不双解） */
+  dropTempCell(l: Loc, site: string): void {
+    if (l.cell.state === "alive" && !l.cell.dead) this.dropCell(l.cell, site);
+  }
+
+  dropTempCells(ls: readonly Loc[], site: string): void {
+    for (let i = ls.length - 1; i >= 0; i--) {
+      this.dropTempCell(ls[i]!, site);
+    }
   }
 
   /**
@@ -1011,6 +1190,10 @@ export class Runtime {
   /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
   private dropGuard(g: GuardV, site: string): void {
     this.release(g.res, "guard", site);
+    if (g.chan === "arena") {
+      dropArenaGuard(this.arenaHost, g, site);
+      return;
+    }
     if (g.chan === "fence") {
       // 围栏通道：计数记在根单元上；下溢是 jrt 自身的不变量被破坏（FC-1）
       if (g.root.rbc <= 0) this.assertion(`围栏 guard 解锁时根单元 ${g.root.name} 的计数为 ${g.root.rbc}`);
@@ -1227,9 +1410,16 @@ export class Runtime {
     return { k: "loc", cell: c, gen: c.gen, path };
   }
 
-  /** 位置引用的子路径（字段访问不改变根） */
+  /** 位置引用的子路径（字段访问不改变根，亦透传 R4 arenaSliceElem 标记） */
   subLoc(l: Loc, field: string): Loc {
-    return l.root !== undefined ? { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field], root: l.root } : { k: "loc", cell: l.cell, gen: l.gen, path: [...l.path, field] };
+    return {
+      k: "loc",
+      cell: l.cell,
+      gen: l.gen,
+      path: [...l.path, field],
+      ...(l.root !== undefined ? { root: l.root } : {}),
+      ...(l.arenaSliceElem !== undefined ? { arenaSliceElem: l.arenaSliceElem } : {}),
+    };
   }
 
   private checkLoc(l: Loc, site: string): void {
@@ -1248,9 +1438,10 @@ export class Runtime {
     return v;
   }
 
-  /** 经位置引用写（覆写三步，作用于路径末端） */
+  /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点） */
   lwrite(l: Loc, v: Value, site: string): void {
     this.checkLoc(l, site);
+    if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
@@ -1295,6 +1486,7 @@ export class Runtime {
   private swapWriteLoc(l0: Value, v: Value, site: string): Value {
     const l = this.resolveTargetLoc(l0, site);
     this.checkLoc(l, site);
+    if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
@@ -1418,8 +1610,16 @@ export class Runtime {
         return v.cell.value;
       }
       if (v.k === "loc") return this.deref(this.lread(v, site), site);
-      // guard 透明投射（§2.2）：字段读取、方法调用取接收者值、写入下钻都穿过 guard 落在被借对象上
-      if (v.k === "guard") return this.deref(this.lread(v.at, site), site);
+      // guard 透明投射（§2.2）：Arena 切片/串守卫直出视图（并检块存活），其余穿过 guard 落在被借对象上
+      if (v.k === "guard") {
+        if (v.chan === "arena" && v.view !== null) {
+          if (v.view.arenaChunk !== undefined && v.view.arenaChunk !== null && v.view.arenaChunk.freed) {
+            throw new Violation("UAF", `Arena 视图所属底层块 #${v.view.arenaChunk.id} 已释放`, site);
+          }
+          return v.view;
+        }
+        return this.deref(this.lread(v.at, site), site);
+      }
     }
     return v;
   }
@@ -1827,6 +2027,7 @@ export class Runtime {
   // ---- 析构（core/02 §3.2；R0 §4） -------------------------------------------
 
   dropValue(v: Value, site: string): void {
+    this.dropValueCallsCount++;
     if (v === null || v === undefined || typeof v !== "object") return;
     switch (v.k) {
       case "rec": {
@@ -1838,7 +2039,10 @@ export class Runtime {
           }
           const desc = this.types.get(v.t);
           v.res.dropping = true;
-          desc?.hook?.(v);
+          if (desc?.hook !== null && desc?.hook !== undefined) {
+            this.userDropHookCallsCount++;
+            desc.hook(v);
+          }
           v.res.dropping = false;
           this.release(v.res, "inst", site);
         }
@@ -1858,6 +2062,7 @@ export class Runtime {
         if (hook !== undefined) {
           if (v.hooked === true) throw new Violation("DOUBLE_DROP", `${v.t}.${v.v} 被重复析构`, site);
           v.hooked = true;
+          this.userDropHookCallsCount++;
           hook(v);
         }
         for (let i = v.p.length - 1; i >= 0; i--) if (v.mv?.has(String(i)) !== true) this.dropValue(v.p[i], site);
@@ -1924,15 +2129,19 @@ export class Runtime {
         // 弱柄不拥有；主柄析构走 §2.5 协议
         if (v.own) this.dropMainHandle(v, site);
         return;
+      case "arena":
+        dropBumpArena(this.arenaHost, v, site);
+        return;
       case "guard":
         this.dropGuard(v, site);
         return;
+      case "arena_ptr":
       case "view":
       case "loc":
       case "int":
       case "char":
       case "tdict":
-        return; // 视图、位置引用、整数、字符、类型字典：不拥有
+        return; // Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
       default:
         // FC-2：认不出的值种类不静默吞掉（现状的 default: return 会让新种类漏析构）
         return this.assertion(`dropValue 遇到未知值种类 ${describe(v)} @${site}`);
@@ -2213,6 +2422,12 @@ export class Runtime {
   }
 
   private viewCells(w: View, site: string): readonly Cell[] {
+    if (w.arenaChunk !== undefined) {
+      if (w.arenaChunk !== null && w.arenaChunk.freed) {
+        throw new Violation("UAF", `Arena 切片视图所属底层块 #${w.arenaChunk.id} 已释放`, site);
+      }
+      return w.cells;
+    }
     if (w.hostCell !== undefined) {
       if (w.hostCell.dead) throw new Violation("UAF", `切片视图的宿主数组 ${w.hostCell.name} 存储已释放`, site);
       if (w.hostCell.gen !== w.hostGen || w.hostCell.state !== "alive") {
@@ -2232,7 +2447,15 @@ export class Runtime {
     if (w.sb !== null) {
       const txt = this.text(w, site);
       this.checkStrSliceBoundary(txt, Number(i), Number(j), site);
-      return { k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(i), hi: w.lo + Number(j) };
+      return {
+        k: "view",
+        sb: w.sb,
+        buf: null,
+        cells: [],
+        lo: w.lo + Number(i),
+        hi: w.lo + Number(j),
+        ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      };
     }
     return {
       k: "view",
@@ -2242,6 +2465,10 @@ export class Runtime {
       lo: w.lo + Number(i),
       hi: w.lo + Number(j),
       ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
+      ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      ...(w.arenaSliceMut !== undefined
+        ? { arenaSliceMut: { ...w.arenaSliceMut, base: w.arenaSliceMut.base + Number(i) } }
+        : {}),
     };
   }
 
@@ -2261,6 +2488,21 @@ export class Runtime {
     }
     const c = cells[Number(i)];
     if (c === undefined) throw new Error("jrt：下标单元缺失");
+    if (isView(d) && d.arenaSliceMut !== undefined && d.arenaSliceMut.chunk !== null) {
+      return {
+        k: "loc",
+        cell: c,
+        gen: c.gen,
+        path: [],
+        arenaSliceElem: {
+          idx: d.arenaSliceMut.idx,
+          gen: d.arenaSliceMut.gen,
+          header: d.arenaSliceMut.header,
+          chunk: d.arenaSliceMut.chunk,
+          slot: d.arenaSliceMut.base + Number(i),
+        },
+      };
+    }
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
@@ -2443,6 +2685,8 @@ export class Runtime {
   retBinding(c: Cell, site: string): Value {
     const v = this.read(c, site);
     if (isLoc(v)) return this.use(v, site);
+    // FC-18：绝不把 ArenaGuardV 移出函数（按值复制内层，守卫留在槽内由出口解锁）
+    if (isArenaGuard(v)) return this.copy(this.deref(v, site));
     if (c.owned && this.storage(v) !== "trivial") return this.move(c, site);
     return this.copy(v);
   }
@@ -2801,6 +3045,8 @@ export class Runtime {
     if (isRes(a) || isRes(b)) throw new TypeConfusion(`jrt：Result 未解包就参与比较 @${site}`);
     // 弱柄判等：失效按空，再比 { idx, gen }
     if (isHandleV(a) || isHandleV(b)) return this.handleEq(a, b);
+    // Arena 胖指针判等（C15）：规范化胖指针身份，不读块内存
+    if (isArenaPtr(a) || isArenaPtr(b)) return arenaPtrEq(this.atab, a, b);
     if (a === null || b === null || a === undefined || b === undefined) return a === b;
     if (isInt(a) && isInt(b)) return a.v === b.v;
     if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);
@@ -3047,6 +3293,9 @@ export class Runtime {
       if (!isInt(s) || !isInt(e)) throw new TypeConfusion(`jrt：切片区间端点须为整数 @${site}`);
       const lo = s.v;
       const hi = iv.t === "RangeInclusive" ? e.v + 1n : e.v;
+      if (isArenaPtr(base)) {
+        return this.tmpRval(arenaSubSlice(this.arenaHost, base, lo, hi, site), site);
+      }
       if (isText(base)) {
         const w = this.asStr(base, site);
         const txt = this.text(base, site);
@@ -3571,6 +3820,9 @@ export class Runtime {
     if (name === "default" && args.length === 0) {
       return this.defaultOfType(t, origDict, site, dicts);
     }
+    if (t === "BumpArena" && name === "new" && args.length === 1) {
+      return arenaNew(this.arenaHost, args[0], site);
+    }
     if (t === "Vec" && (name === "new" || name === "with_capacity")) {
       const elem = dicts?.[0];
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
@@ -3670,6 +3922,16 @@ export class Runtime {
       }
       if (m.self === "mut") {
         this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+        // R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
+        if (isLoc(place) && place.arenaSliceElem !== undefined) {
+          const ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
+          const gLoc = this.tmp(ag, site);
+          try {
+            return m.fn(...lead, ag.at, ...args);
+          } finally {
+            this.dropTempCell(gLoc, site);
+          }
+        }
         return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
       }
       return m.fn(...lead, place, ...args);
@@ -3729,6 +3991,16 @@ export class Runtime {
       }
       if (m.self === "mut") {
         this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+        // R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
+        if (isLoc(place) && place.arenaSliceElem !== undefined) {
+          const ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
+          const gLoc = this.tmp(ag, site);
+          try {
+            return m.fn(...lead, ag.at, ...args);
+          } finally {
+            this.dropTempCell(gLoc, site);
+          }
+        }
         return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
       }
       return m.fn(...lead, place, ...args);
@@ -3908,6 +4180,10 @@ export class Runtime {
         case "handle":
           if (d.own) throw new TypeConfusion(`jrt：主柄 handle(own) T 不支持 Clone.clone() @${site}`);
           return { ...d };
+        case "arena_ptr":
+          return { ...d };
+        case "arena":
+          throw new TypeConfusion(`jrt：BumpArena 是 UniqueMove，不支持 Clone.clone() @${site}`);
         default:
           break;
       }
@@ -3917,6 +4193,67 @@ export class Runtime {
 
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const a0 = args[0];
+    // BumpArena 闭集内建方法分派（FC-1 / FC-13：未知方法直接 TypeConfusion，不落兜底）
+    if (isBumpArena(base)) {
+      switch (name) {
+        case "alloc_str":
+          return arenaAllocStr(this.arenaHost, recv, a0, site);
+        case "alloc_slice":
+          return arenaAllocSlice(this.arenaHost, recv, a0, false, site);
+        case "alloc_slice_mut":
+          return arenaAllocSlice(this.arenaHost, recv, a0, true, site);
+        case "alloc_slice_fill":
+          return arenaAllocSliceFill(this.arenaHost, recv, a0, args[1], site);
+        case "empty_slice":
+          return arenaEmptySlice(this.arenaHost, recv, site);
+        default:
+          throw new TypeConfusion(`jrt：BumpArena 上没有方法 ${name} @${site}`);
+      }
+    }
+    // Arena 胖指针闭集内建方法分派（FC-1 / FC-13）
+    if (isArenaPtr(base)) {
+      switch (name) {
+        case "len":
+          return arenaPtrLen(this.arenaHost, recv, site);
+        case "at":
+          return arenaPtrAt(this.arenaHost, recv, a0, site);
+        case "eq":
+          return arenaPtrEq(this.atab, base, this.val(a0, site));
+        case "clone":
+          return { ...base };
+        case "get":
+          return arenaAccess(
+            this.arenaHost,
+            base.sub === "obj" ? "borrow_read_obj" : "borrow_read_slice",
+            "default_err",
+            recv,
+            {},
+            site,
+          );
+        case "get_opt":
+          return arenaAccess(
+            this.arenaHost,
+            base.sub === "obj" ? "read_copy" : "borrow_read_slice",
+            "default_opt",
+            recv,
+            {},
+            site,
+          );
+        case "get_mut":
+          return arenaAccess(
+            this.arenaHost,
+            base.sub === "obj" ? "borrow_mut_obj" : "borrow_mut_slice",
+            "default_err",
+            recv,
+            {},
+            site,
+          );
+        case "set":
+          return arenaAccess(this.arenaHost, "write_single", "default_err", recv, { rhs: a0 }, site);
+        default:
+          throw new TypeConfusion(`jrt：arena 胖指针上没有内建方法 ${name} @${site}`);
+      }
+    }
     // 句柄方法按值种类分派：HandleV，或空弱柄（`null`）上的观测方法（`eq` 走下面的通用判等）
     if (HANDLE_METHODS.has(name) && (isHandleV(base) || (base === null && name !== "weak"))) {
       return this.handleBuiltin(recv, base, name, args, site);
@@ -4497,10 +4834,12 @@ export class Runtime {
   // R2：绑定、模式、转换、测试（R0 §2、§7、§10）
   // =========================================================================
 
-  /** 绑定的位置：槽里存的是位置引用（引用形参、借用绑定）则用它，否则为槽自身 */
+  /** 绑定的位置：槽里存的是位置引用或单对象 ArenaGuardV（RF-6）则用它，否则为槽自身 */
   place(c: Cell, site: string): Loc {
     const v = this.read(c, site);
-    return isLoc(v) ? v : this.loc(c, [], site);
+    if (isLoc(v)) return v;
+    if (isArenaGuard(v) && v.view === null) return v.at;
+    return this.loc(c, [], site);
   }
 
   /** 给绑定赋值：引用绑定经位置写，其余按覆写三步写槽 */
@@ -4520,6 +4859,7 @@ export class Runtime {
       case "vec":
       case "slotbuf":
       case "guard":
+      case "arena":
         return "unique";
       case "handle":
         return v.own ? "unique" : "trivial";
@@ -4534,6 +4874,7 @@ export class Runtime {
         if (this.errors.has(v.t) && c !== "trivial") return "unique";
         return c;
       }
+      case "arena_ptr":
       case "view":
       case "loc":
       case "int":
@@ -4551,10 +4892,14 @@ export class Runtime {
   /**
    * 模式载荷绑定（core/02 §4.1）：UniqueMove 载荷为借用（槽存位置引用，不拥有）；
    * TrivialCopy 复制、SharedValue 计数加一（拥有，出口析构）。consume = own 模式。
+   * S2.3-2：若 `place` 是语句临时槽且值为 `ArenaGuardV`，移交所有权入绑定槽，避免 `rt.tend` 提前解锁 `KR`。
    */
   bindPayload(name: string, place: Loc, consume: boolean, site: string): Cell {
     if (consume) return this.decl(name, this.take(place, site), true, site);
     const v = this.lread(place, site);
+    if (place.cell.stmtTemp && isArenaGuard(v)) {
+      return this.decl(name, this.take(place, site), true, site);
+    }
     if (this.storage(v) === "unique") return this.decl(name, place, false, site);
     return this.decl(name, this.copy(v), true, site);
   }
@@ -4580,9 +4925,10 @@ export class Runtime {
       case "lit":
         return this.eq(v, pat.v, site);
       case "null":
-        return v === null;
+        // C15：已失效的 arena 胖指针按 null 匹配
+        return v === null || (isArenaPtr(v) && !isArenaPtrLive(this.atab, v));
       case "some":
-        return v !== null && v !== undefined && this.matchAt(p, pat.p, out, site);
+        return v !== null && v !== undefined && !(isArenaPtr(v) && !isArenaPtrLive(this.atab, v)) && this.matchAt(p, pat.p, out, site);
       case "ok":
       case "err": {
         if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "res") return false;
@@ -4592,6 +4938,8 @@ export class Runtime {
       case "variant": {
         // Result 上只能用 ok(p) / err(p)（next/00 §5.1）；裸变体模式作用于 Result 是类型错误
         if (isRes(v)) throw new TypeConfusion(`jrt：变体模式 ${pat.v} 直接作用于 Result，应写 err(…) / ok(…) @${site}`);
+        // FC-17：严禁对 ArenaPtrV 自动脱壳匹配
+        if (isArenaPtr(v)) return false;
         const tp = p;
         const e = this.deref(v, site);
         // dyn / heap dyn 向下转型（next/01 §2.3）：`x is Button(b)` 命中 rec —— b 借用同一位置
@@ -4820,7 +5168,7 @@ function isView(v: Value): v is View {
 }
 
 /** 非标量对象：String、记录、枚举、堆块、容器、视图（台账 D35 的类型核对用） */
-const NON_SCALAR_KINDS = new Set(["str", "rec", "enum", "box", "vec", "slotbuf", "view"]);
+const NON_SCALAR_KINDS = new Set(["str", "rec", "enum", "box", "vec", "slotbuf", "view", "arena", "arena_ptr"]);
 function isNonScalar(v: Value): boolean {
   return v !== null && typeof v === "object" && "k" in v && NON_SCALAR_KINDS.has(v.k);
 }

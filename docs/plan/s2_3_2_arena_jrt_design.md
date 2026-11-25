@@ -561,33 +561,33 @@ export interface ArenaElidePolicy {
 
 G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 
-### 5.1 运行期核心防线（`arena_rt.ts` / `jrt.ts`）
+### 5.1 运行期核心防线（`arena_rt.ts` / `jrt.ts`，已回填 G4 `文件:行号`）
 
-| 编号 | 未识别 / 越界 / 违例情形 | 失败关闭动作 | 严禁 |
-| :- | :--- | :--- | :--- |
-| **FC-1** | 认不出的 Arena 访问形态（未知 `ArenaOpKind`、未知 `ArenaTrack`、未知 `BumpArena`/`arena_ptr` 方法名） | `Unsupported`（编译期）或内部断言 `Error("jrt 内部断言：…")` / `TypeConfusion`（运行期） | 落进通用 `builtin` 兜底或静默跳过校验 |
-| **FC-2** | `KR` 计数下溢（`dropArenaGuard` 解锁前 `entry.borrow <= 0`） | 抛内部断言 `Error("jrt 内部断言：Arena KR 下溢")` | 静默夹到 0 |
-| **FC-3** | 侧表摘除时找不到对应条目（`active_reads` / `active_muts` / `active_slice_reads` 缺失待摘项） | 抛内部断言 `Error("jrt 内部断言：Arena 侧表摘除未命中")` | 静默忽略 |
-| **FC-4** | 访问已释放块（绕过代际校验触达 `chunk.freed === true` 或 `cell.dead === true` 或 `strBuf.freed === true`） | 抛 `Violation("UAF")`（计入 `BAD`，第 2 单差分测试核心抓手） | 读到旧值继续执行 |
-| **FC-5** | 已销毁 / 待释放 / 复用 / 退役域的旧胖指针访问（R2 对齐规范） | 校验谓词严格只判规范三条（`ptr !== null && entry.ownerDomain === currentDomain && entry.gen === ptr.gen`），失配返回默认轨 `ArenaError.Invalid` / 可选轨 `null` / `@safe` 抛 `Fault("ARENA_STALE_ACCESS")`；**三条通过后**加内部不变量断言 `entry.state === "Live"`（同 FC-11，不将 `state` 掺入校验谓词）；若绕过校验触块则 FC-4 `Violation("UAF")` | 把 `entry.state === "Live"` 混进校验谓词掩盖 `gen`/`owner_domain` 缺陷，或因 `Pending` 块未释而放行新访问 |
-| **FC-6** | `owner_domain` 不匹配（`entry.ownerDomain !== atab.currentDomainId`） | 视为失效：默认轨 `ArenaError.Invalid`、`get_opt` 返 `null`、`@safe` 抛 `Fault("ARENA_STALE_ACCESS")`（事件 `reason: "domain_mismatch"`） | 跳过 `owner_domain` 校验 |
-| **FC-7** | 守卫出口未恰好释放一次（漏释或双释） | 双释 → `release(g.res)` 抛 `Violation("DOUBLE_DROP")`；漏释 → 驱动结束 `rt.leaks()` 抛 `Violation("LEAK")`（均计 `BAD`） | 吞掉重复解锁或跳过泄漏检查 |
-| **FC-8** | 块释放时触发用户代码或调用 `dropValue` | `freeArenaChunks` 前后断言 `dropValueCalls` 与 `userDropHookCalls` 增量均为 0，违者抛内部断言 | 对 Arena 内容递归调 `dropValue` |
-| **FC-9** | `KR` 达上限（`arenaBorrowCap`，默认 `u32::MAX`）再借用；或销毁先 `gen++` 达上限（`arenaGenCap`，默认 `u32::MAX`）（R1） | `KR` 满 → 抛 `Fault("BORROW_COUNT_OVERFLOW")`，不改计数与侧表；销毁先 `entry.gen++`，等于 `arenaGenCap` 即置 `"Retired"` 永不入 `free` 栈（`arenaNew` 断言 `entry.gen < arenaGenCap`） | 回绕到 0，或将 `gen == arenaGenCap` 的表项推回 `free` 栈再复用一次 |
-| **FC-10** | `dropValue` / `storage` / `coerce` / `arenaNew` 遇到未知值种类或非 Arena 值传给 Arena 原语 | 未知种类抛内部断言；值种类不符抛 `TypeConfusion`（`illtyped`） | 默认按 `trivial` 或按 `null` 吞掉 |
-| **FC-11** | `dropBumpArena` 时 `entry.gen !== v.gen` 或 `entry.state !== "Live"`，或重复析构同一 `BumpArena` | 重复析构 `v.res.live === false` → `Violation("DOUBLE_DROP")`；表项不变量破损 → 内部断言 | 静默跳过或二次推进 `gen` |
+| 编号 | 未识别 / 越界 / 违例情形 | 失败关闭动作 | 严禁 | 落点（`文件:行号`） |
+| :- | :--- | :--- | :--- | :--- |
+| **FC-1** | 认不出的 Arena 访问形态（未知 `ArenaOpKind`、未知 `ArenaTrack`、未知 `BumpArena`/`arena_ptr` 方法名） | `Unsupported`（编译期）或内部断言 `Error("jrt 内部断言：…")` / `TypeConfusion`（运行期） | 落进通用 `builtin` 兜底或静默跳过校验 | `arena_rt.ts:1197`、`jrt.ts:4165-4205`、`arena_emit.ts:95` |
+| **FC-2** | `KR` 计数下溢（`dropArenaGuard` 解锁前 `entry.borrow <= 0`） | 抛内部断言 `Error("jrt 内部断言：Arena KR 下溢")` | 静默夹到 0 | `arena_rt.ts:1293-1296` |
+| **FC-3** | 侧表摘除时找不到对应条目（`active_reads` / `active_muts` / `active_slice_reads` 缺失待摘项） | 抛内部断言 `Error("jrt 内部断言：Arena 侧表摘除未命中")` | 静默忽略 | `arena_rt.ts:1277-1291` |
+| **FC-4** | 访问已释放块（绕过代际校验触达 `chunk.freed === true` 或 `cell.dead === true` 或 `strBuf.freed === true`） | 抛 `Violation("UAF")`（计入 `BAD`，第 2 单差分测试核心抓手） | 读到旧值继续执行 | `arena_rt.ts:841-846,879-890,949-951,974-976` |
+| **FC-5** | 已销毁 / 待释放 / 复用 / 退役域的旧胖指针访问（R2 对齐规范） | 校验谓词严格只判规范三条（`ptr !== null && entry.ownerDomain === currentDomain && entry.gen === ptr.gen`），失配返回默认轨 `ArenaError.Invalid` / 可选轨 `null` / `@safe` 抛 `Fault("ARENA_STALE_ACCESS")`；**三条通过后**加内部不变量断言 `entry.state === "Live"`（同 FC-11，不将 `state` 掺入校验谓词）；若绕过校验触块则 FC-4 `Violation("UAF")` | 把 `entry.state === "Live"` 混进校验谓词掩盖 `gen`/`owner_domain` 缺陷，或因 `Pending` 块未释而放行新访问 | `arena_rt.ts:855-875` |
+| **FC-6** | `owner_domain` 不匹配（`entry.ownerDomain !== atab.currentDomainId`） | 视为失效：默认轨 `ArenaError.Invalid`、`get_opt` 返 `null`、`@safe` 抛 `Fault("ARENA_STALE_ACCESS")`（事件 `reason: "domain_mismatch"`） | 跳过 `owner_domain` 校验 | `arena_rt.ts:866-868` |
+| **FC-7** | 守卫出口未恰好释放一次（漏释或双释） | 双释 → `release(g.res)` 抛 `Violation("DOUBLE_DROP")`；漏释 → 驱动结束 `rt.leaks()` 抛 `Violation("LEAK")`（均计 `BAD`） | 吞掉重复解锁或跳过泄漏检查 | `arena_rt.ts:1268`、`jrt.ts:1254,1261` |
+| **FC-8** | 块释放时触发用户代码或调用 `dropValue` | `freeArenaChunks` 前后断言 `dropValueCalls` 与 `userDropHookCalls` 增量均为 0，违者抛内部断言 | 对 Arena 内容递归调 `dropValue` | `arena_rt.ts:411-412,429-433`、`jrt.ts:622-623,2030,2043` |
+| **FC-9** | `KR` 达上限（`arenaBorrowCap`，默认 `u32::MAX`）再借用；或销毁先 `gen++` 达上限（`arenaGenCap`，默认 `u32::MAX`）（R1） | `KR` 满 → 抛 `Fault("BORROW_COUNT_OVERFLOW")`，不改计数与侧表；销毁先 `entry.gen++`，等于 `arenaGenCap` 即置 `"Retired"` 永不入 `free` 栈（`arenaNew` 断言 `entry.gen < arenaGenCap`） | 回绕到 0，或将 `gen == arenaGenCap` 的表项推回 `free` 栈再复用一次 | `arena_rt.ts:346,453-464,894-896,1306-1312` |
+| **FC-10** | `dropValue` / `storage` / `coerce` / `arenaNew` 遇到未知值种类或非 Arena 值传给 Arena 原语 | 未知种类抛内部断言；值种类不符抛 `TypeConfusion`（`illtyped`） | 默认按 `trivial` 或按 `null` 吞掉 | `arena_rt.ts:321,383,1004`、`jrt.ts:2132-2140,4876-4880,5171` |
+| **FC-11** | `dropBumpArena` 时 `entry.gen !== v.gen` 或 `entry.state !== "Live"`，或重复析构同一 `BumpArena` | 重复析构 `v.res.live === false` → `Violation("DOUBLE_DROP")`；表项不变量破损 → 内部断言 | 静默跳过或二次推进 `gen` | `arena_rt.ts:438-449` |
 
-### 5.2 按 AST 消费点系统清点的失败关闭清单（`gen.ts` / `arena_emit.ts` / `jrt.ts`）
+### 5.2 按 AST 消费点系统清点的失败关闭清单（`gen.ts` / `arena_emit.ts` / `jrt.ts`，已回填 G4 `文件:行号`）
 
-| 编号 | AST 消费点 | 异常 / 边界场景 | 失败关闭动作 |
-| :- | :--- | :--- | :--- |
-| **FC-12** | `NewExpr(arena)` | `e.head.arena` 为 `null` 或不在当前作用域，或槽内不是 `BumpArenaV` | `gen` 抛 `Unsupported`；运行期非 `BumpArenaV` 抛 `TypeConfusion`；`a` 已 `Moved`/`Dropped` 抛 `READ_MOVED`/`UAF` |
-| **FC-13** | `CallExpr`（`BumpArena` 静态/实例、`arena` 内建、目标 `T` 穿透） | 未知 `BumpArena` 方法；`arena` 上非法方法；同名遮蔽走内建闭集不误穿透；`alloc_slice_fill` 负长或溢出；`BumpArena.new` 负 `cap` | 未知方法抛 `TypeConfusion`；`alloc_slice_fill` 的 `n < 0` 或溢出先于分配抛 `Fault("ARENA_SLICE_BAD_LENGTH")`；超 `arenaAllocCap` 抛 `Fault("OUT_OF_MEMORY")`；`BumpArena.new` 负 `cap` 暂按临时措施 `TEMP(T14)` 抛 `Fault("OUT_OF_MEMORY")`（对应缺口 `G-37`，不写锁定语料） |
-| **FC-14** | `FieldExpr` / `UnaryExpr("*")` / `IndexExpr`（含 `s[i..j]` 与 `s[i]`） | 对 `arena str` 做单点下标 `s[i]`（绕过 `E0339`）；对 `arena T` 做下标；`s[i]` / `s.at(i)` / `s[i..j]` 越界 | 种类不符抛 `TypeConfusion`；越界先于访问抛 `Fault("INDEX_OUT_OF_BOUNDS")`；`s[i]` 失效先报 `ARENA_STALE_ACCESS` 再判越界（空指针 `len == 0` 直访亦先报 `ARENA_STALE_ACCESS`） |
-| **FC-15** | `AssignStmt` / `LValue` / `PlaceCall` / 复合赋值 `op=`（R5 定锤，与 `ANV-4` 一致） | 绕过 `E0324` 经只读 `arena T` / `arena []T` 写入；绕过 `E0323` 写入 `arena str`；`PlaceCall` 出现非 `get_mut` 方法 | **定锤：`jrt` 不复判静态只读权限 `ptr.mut === true`**（按 R0 §0 第 1 条与 `ANV-4` 保持一致，`E0324` 登记为“仅靠静态拦截”）；但**强制失败关闭三件事**：① 对 `arena str`（`sub === "str"`）写入或 `get_mut` 必抛 `TypeConfusion`；② 非 `get_mut` 的 `arena` `PlaceCall` 在 `gen.ts` 必抛 `Unsupported`；③ 一切对 Arena 对象/元素的写入在改写存储前必过全侧表写检查点（`active_muts ∪ active_reads ∪ active_slice_reads`），冲突抛 `Fault("RUNTIME_BORROW_VIOLATION")` / 返 `Err(ArenaError.Borrowed)` |
-| **FC-16** | `ForStmt` / `ClosureExpr` / `AwaitExpr` | `for own x in own s`（绕过 `E0211` 对 `arena []T` 消费迭代）；闭包捕获未定义绑定；`AwaitExpr` 跨挂起乱序摘除 | `for own` 对 `arena_ptr` 抛 `TypeConfusion`；未定义捕获抛 `Unsupported`；`AwaitExpr` 维持 `Unsupported`（当前 `jrt` 不可达） |
-| **FC-17** | `MatchExpr` / `IsTestExpr` / `GuardStmt` / `ValStmt` 解构 | 绕过 `E0216` 对 `arena Node` 直接模式匹配 `is Node { kind }`；`val` 非绑定解构模式 | `matchAt` 不对 `ArenaPtrV` 自动脱壳（`variant` 匹配失败或 `TypeConfusion`）；`ValStmt` 解构维持 `Unsupported`；`some(v)`/`ok(v)` 遇 `ArenaGuardV` 必移交所有权防提前释放 |
-| **FC-18** | `ReturnStmt` / `PropagateExpr` / `CatchExpr` / `DropStmt` / `TypeQueryExpr` | `return r`（`r` 槽内为 `ArenaGuardV`）；`drop p`（`p: arena T`）；`sizeof`/`typeid` | `retBinding` 绝不把 `ArenaGuardV` 移出函数（按值复制内层、守卫留槽在出口释放）；`drop p` 对 `TrivialCopy` 空操作、`drop a` 触发 `dropBumpArena`；`sizeof`/`typeid` 走既定布局/指纹真值源 |
+| 编号 | AST 消费点 | 异常 / 边界场景 | 失败关闭动作 | 落点（`文件:行号`） |
+| :- | :--- | :--- | :--- | :--- |
+| **FC-12** | `NewExpr(arena)` | `e.head.arena` 为 `null` 或不在当前作用域，或槽内不是 `BumpArenaV` | `gen` 抛 `Unsupported`；运行期非 `BumpArenaV` 抛 `TypeConfusion`；`a` 已 `Moved`/`Dropped` 抛 `READ_MOVED`/`UAF` | `gen.ts:3170-3194`、`arena_rt.ts:383,496-521` |
+| **FC-13** | `CallExpr`（`BumpArena` 静态/实例、`arena` 内建、目标 `T` 穿透） | 未知 `BumpArena` 方法；`arena` 上非法方法；同名遮蔽走内建闭集不误穿透；`alloc_slice_fill` 负长或溢出；`BumpArena.new` 负 `cap` | 未知方法抛 `TypeConfusion`；`alloc_slice_fill` 的 `n < 0` 或溢出先于分配抛 `Fault("ARENA_SLICE_BAD_LENGTH")`；超 `arenaAllocCap` 抛 `Fault("OUT_OF_MEMORY")`；`BumpArena.new` 负 `cap` 暂按临时措施 `TEMP(T14)` 抛 `Fault("OUT_OF_MEMORY")`（对应缺口 `G-37`，不写锁定语料） | `gen.ts:3989-4060`、`arena_rt.ts:324,620`、`jrt.ts:4165-4205` |
+| **FC-14** | `FieldExpr` / `UnaryExpr("*")` / `IndexExpr`（含 `s[i..j]` 与 `s[i]`） | 对 `arena str` 做单点下标 `s[i]`（绕过 `E0339`）；对 `arena T` 做下标；`s[i]` / `s.at(i)` / `s[i..j]` 越界 | 种类不符抛 `TypeConfusion`；越界先于访问抛 `Fault("INDEX_OUT_OF_BOUNDS")`；`s[i]` 失效先报 `ARENA_STALE_ACCESS` 再判越界（空指针 `len == 0` 直访亦先报 `ARENA_STALE_ACCESS`） | `gen.ts:2920-3030`、`arena_rt.ts:713-775,905-922,1010` |
+| **FC-15** | `AssignStmt` / `LValue` / `PlaceCall` / 复合赋值 `op=`（R5 定锤，与 `ANV-4` 一致） | 绕过 `E0324` 经只读 `arena T` / `arena []T` 写入；绕过 `E0323` 写入 `arena str`；`PlaceCall` 出现非 `get_mut` 方法 | **定锤：`jrt` 不复判静态只读权限 `ptr.mut === true`**（按 R0 §0 第 1 条与 `ANV-4` 保持一致，`E0324` 登记为“仅靠静态拦截”）；但**强制失败关闭三件事**：① 对 `arena str`（`sub === "str"`）写入或 `get_mut` 必抛 `TypeConfusion`；② 非 `get_mut` 的 `arena` `PlaceCall` 在 `gen.ts` 必抛 `Unsupported`；③ 一切对 Arena 对象/元素的写入在改写存储前必过全侧表写检查点（`active_muts ∪ active_reads ∪ active_slice_reads`），冲突抛 `Fault("RUNTIME_BORROW_VIOLATION")` / 返 `Err(ArenaError.Borrowed)` | `gen.ts:2271-2295,4532-4620`、`arena_rt.ts:1100,1135,1165,1204` |
+| **FC-16** | `ForStmt` / `ClosureExpr` / `AwaitExpr` | `for own x in own s`（绕过 `E0211` 对 `arena []T` 消费迭代）；闭包捕获未定义绑定；`AwaitExpr` 跨挂起乱序摘除 | `for own` 对 `arena_ptr` 抛 `TypeConfusion`；未定义捕获抛 `Unsupported`；`AwaitExpr` 维持 `Unsupported`（当前 `jrt` 不可达） | `gen.ts:1755-1820,2445-2565`、`jrt.ts:1540` |
+| **FC-17** | `MatchExpr` / `IsTestExpr` / `GuardStmt` / `ValStmt` 解构 | 绕过 `E0216` 对 `arena Node` 直接模式匹配 `is Node { kind }`；`val` 非绑定解构模式 | `matchAt` 不对 `ArenaPtrV` 自动脱壳（`variant` 匹配失败或 `TypeConfusion`）；`ValStmt` 解构维持 `Unsupported`；`some(v)`/`ok(v)` 遇 `ArenaGuardV` 必移交所有权防提前释放 | `jrt.ts:4897-4965` |
+| **FC-18** | `ReturnStmt` / `PropagateExpr` / `CatchExpr` / `DropStmt` / `TypeQueryExpr` | `return r`（`r` 槽内为 `ArenaGuardV`）；`drop p`（`p: arena T`）；`sizeof`/`typeid` | `retBinding` 绝不把 `ArenaGuardV` 移出函数（按值复制内层、守卫留槽在出口释放）；`drop p` 对 `TrivialCopy` 空操作、`drop a` 触发 `dropBumpArena`；`sizeof`/`typeid` 走既定布局/指纹真值源 | `jrt.ts:2132-2140,2685-2700` |
 
 ---
 
@@ -659,7 +659,7 @@ G4 时逐号回填 `文件:行号`；任何一条不得静默放行。
 | `E0329/E0329-P2.jn` | `NoDriver: 未知类型 BumpArena` | **真跑** | B3（删 skip，覆盖全部 8 类默认轨操作） |
 | `E0329/E0329-P3.jn` | `NoDriver: arena 类型（vnext）` | **真跑** | B3（删 skip，`run.ts` 支持别名 + 递归深度封口，覆盖 6 类 `@safe` 直访） |
 | `E0329/E0329-P4.jn` | `NoDriver: arena 类型（vnext）` | **真跑** | B3（删 skip，语句级 `@safe` + 闭包内 `@safe`） |
-| `E0329/E0329-P5/case.jn` | `NoDriver: 未知类型 PaPtr` | **真跑** | B3（删 skip，`run.ts` 支持别名 + 跨包结构 + `(*a).get(2)`） |
+| `E0329/E0329-P5/case.jn` | `NoDriver: 未知类型 PaPtr` | **改标非 Arena `exec: skip`** | B3（实测其依赖 `pa/pkg.jni` 仅声明 `pub fn get(self, d: i64) -> i64` 无 `.jn` 实现体，按 `E0207-P24` 同口径标 `// exec: skip 纯 .jni 外部蓝图 pa.Node.get 无实现体`，`gen.ts` 补纯蓝图方法不可执行桩消去 `E23` 误报 `illtyped`） |
 | `E0329/E0329-P6/case.jn` | `NoDriver: arena 类型（vnext）` | **真跑** | B3（删 skip，配对 `.jni`/`.jn`） |
 | `E0331/E0331-P2.jn` | **起点已通过**（陈旧标注） | **删 skip 真跑** | B3（删除陈旧 `exec: skip`） |
 | `E0515/E0515-P32.jn` | `NoDriver: 泛型函数`（`put<T>`） | **改标 `exec: driver`** | B3（`caller` 非泛型入口已真执行，同 `E0515-P20` 惯例） |

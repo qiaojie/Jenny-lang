@@ -577,6 +577,28 @@ export function toCoreType(t: TypeExpr | null): CoreType | null {
   return coreType(t);
 }
 
+/** S2.3-2 R3 方案 (a)：沿当前模块的 `typeAliases` 展开表层 `TypeExpr` 别名，供 `core/arena_access.ts` 回调注入 */
+export function expandSurfaceTypeAlias(
+  t: TypeExpr | null,
+  seenAliases: Set<string> = new Set(),
+): TypeExpr | null {
+  if (t === null) return null;
+  if (t.kind !== "TypeName") return t;
+  const name = nomName(t);
+  const alias = typeAliases.get(name);
+  if (alias === undefined || alias.targets.length !== 1 || seenAliases.has(name)) return t;
+  seenAliases.add(name);
+  const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
+  const tps = alias.typeParams.filter((tp) => !tp.isConst);
+  const env = new Map<string, TypeExpr>();
+  tps.forEach((tp, i) => {
+    if (args[i] !== undefined) env.set(tp.name, args[i]!);
+  });
+  const expanded = expandSurfaceTypeAlias(substSurfaceType(alias.targets[0]!, env), seenAliases);
+  seenAliases.delete(name);
+  return expanded;
+}
+
 function buildBcExprNode(e: Expr): BcExpr {
   switch (e.kind) {
     case "LiteralExpr":
@@ -876,6 +898,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
             sel: null,
             ty: coreType(s.typeAnn),
             init,
+            srcStmt: s,
             span: s.span,
           },
         ];
@@ -900,6 +923,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           sel: null,
           ty: coreType(s.typeAnn),
           init: buildBcExpr(s.value),
+          srcStmt: s,
           span: s.span,
         },
       ];

@@ -14,6 +14,14 @@ import {
   type TypeName,
   type TypeParam,
 } from "../../core/ast.ts";
+import {
+  isArenaMut,
+  isArenaRef,
+  isArenaSliceType,
+  isArenaStrType,
+  lastArenaIndirectionInExpr as coreLastArenaIndirectionInExpr,
+  type ArenaRefType,
+} from "../../core/arena_access.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import {
   builtinHostKeyAndArgs,
@@ -48,27 +56,14 @@ import {
   typeHeadName,
 } from "../decl_check/type_utils.ts";
 
-export type ArenaRefType = Extract<TypeExpr, { kind: "TypeRef" }> & {
-  readonly ctor: "arena";
-};
-
-/** 是否为 `arena` 引用构造器（P-35 已整体移除品牌） */
-export function isArenaRef(t: TypeExpr | null | undefined): t is ArenaRefType {
-  return t !== null && t !== undefined && t.kind === "TypeRef" && t.ctor === "arena";
-}
-
-export function isArenaMut(t: ArenaRefType): boolean {
-  return t.params.includes("mut");
-}
+export { isArenaMut, isArenaRef, type ArenaRefType };
 
 export function isArenaStr(dc: DeclCheckCtx, t: ArenaRefType): boolean {
-  const inn = expandTypeAlias(dc, t.inner) ?? t.inner;
-  return inn.kind === "TypeName" && nomName(inn) === "str";
+  return isArenaStrType(t, (x) => expandTypeAlias(dc, x));
 }
 
 export function isArenaSlice(dc: DeclCheckCtx, t: ArenaRefType): boolean {
-  const inn = expandTypeAlias(dc, t.inner) ?? t.inner;
-  return inn.kind === "TypeSlice";
+  return isArenaSliceType(t, (x) => expandTypeAlias(dc, x));
 }
 
 /** 抽象类型判定：泛型类型形参、`Self` 或关联类型投影（泛型报 E0515，具体类型报 E0327） */
@@ -516,28 +511,7 @@ export function lastArenaIndirectionInExpr(
   e: Expr,
   synthFn: (x: Expr) => TypeExpr | null,
 ): ArenaRefType | null {
-  let cur: Expr = e;
-  for (;;) {
-    if (cur.kind === "UnaryExpr" && cur.op === "*") {
-      const ot = expandTypeAlias(dc, synthFn(cur.operand));
-      if (isArenaRef(ot)) return ot;
-      cur = cur.operand;
-      continue;
-    }
-    if (cur.kind === "FieldExpr") {
-      const tt = expandTypeAlias(dc, synthFn(cur.target));
-      if (isArenaRef(tt)) return tt;
-      cur = cur.target;
-      continue;
-    }
-    if (cur.kind === "IndexExpr") {
-      const tt = expandTypeAlias(dc, synthFn(cur.target));
-      if (isArenaRef(tt)) return tt;
-      cur = cur.target;
-      continue;
-    }
-    return null;
-  }
+  return coreLastArenaIndirectionInExpr(e, (x) => expandTypeAlias(dc, synthFn(x)));
 }
 
 /**

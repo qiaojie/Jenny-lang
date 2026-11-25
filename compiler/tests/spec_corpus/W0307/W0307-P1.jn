@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.3-1d 仅落地前端/定型/所有权，运行期 jrt 留 S2.3-2
 
 struct Node { kind: i64 }
 @safe("调用方保证 arena 存活")

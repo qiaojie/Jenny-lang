@@ -1472,4 +1472,652 @@ test("D145 / R1：销毁期遇到写 guard（计数 -1）的表项同样跳过�
   assert.deepEqual(order, [10, 12], "之后不补做析构");
 });
 
+// ============================================================================
+// S2.3-2 Arena jrt 运行期语义自检（矩阵 §6.1 / §6.2、R1/R2/M1–M12 隔离、FC-1–FC-11、独立性守卫、R3 一致性）
+// ============================================================================
+
+import type { ArenaGuardV, ArenaPtrV, GlobalArenaTable } from "../../runtime/arena_rt.ts";
+import { parseSource } from "../../src/backend/js/run.ts";
+import { generateJs } from "../../src/backend/js/gen.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { checkDeclRules } from "../../src/verify/decl_check.ts";
+import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
+import { checkOwnership } from "../../src/verify/ownership_checker.ts";
+import { classifyArenaGetRole } from "../../src/core/arena_access.ts";
+import { expandSurfaceTypeAlias } from "../../src/verify/borrow_cfg/build.ts";
+import type { Block as CoreBlock, Expr as CoreExpr, Stmt as CoreStmt, TypeExpr as CoreTypeExpr } from "../../src/core/ast.ts";
+import { readdirSync, statSync } from "node:fs";
+
+function atabOf(rt: Runtime): GlobalArenaTable {
+  return (rt as unknown as { atab: GlobalArenaTable }).atab;
+}
+
+function dropCallsOf(rt: Runtime): { dropValueCalls: number; userDropHookCalls: number } {
+  const r = rt as unknown as { dropValueCallsCount: number; userDropHookCallsCount: number };
+  return { dropValueCalls: r.dropValueCallsCount, userDropHookCalls: r.userDropHookCallsCount };
+}
+
+function arenaErrVariant(v: Value): string {
+  if (!(v !== null && typeof v === "object" && "k" in v && v.k === "res" && !v.ok)) {
+    assert.fail(`应返回 Err，实际：${String(v !== null && typeof v === "object" && "k" in v ? v.k : v)}`);
+  }
+  assert.ok(v.v !== null && typeof v.v === "object" && "k" in v.v && v.v.k === "enum" && v.v.t === "ArenaError");
+  return v.v.v;
+}
+
+function arenaOkVal(v: Value): Value {
+  if (!(v !== null && typeof v === "object" && "k" in v && v.k === "res" && v.ok)) {
+    assert.fail(`应返回 Ok，实际：${String(v !== null && typeof v === "object" && "k" in v ? v.k : v)}`);
+  }
+  return v.v;
+}
+
+function mkNodeVal(rt: Runtime, kind: bigint, inferred = 0n): Value {
+  return rt.rec("Node", { kind: rt.int(kind, "i64"), inferred: rt.int(inferred, "i64") }, S);
+}
+
+test("Arena §6.1 矩阵：5 种胖指针形态 × 6 种域状态（Live/Free/Pending/Reused/Retired/null）与 C15 规范化判等", () => {
+  const rt = new Runtime(1_000_000, { arenaGenCap: 2 });
+  rt.enter();
+
+  // 1) Live 状态：分配 5 种胖指针
+  const a1 = rt.arenaNew(rt.int(128n, "isize"), S);
+  const a1Cell = rt.decl("a1", a1, true, S);
+  const a1Loc = rt.loc(a1Cell, [], S);
+
+  const pMut = rt.arenaAllocObj(a1Loc, "Node", mkNodeVal(rt, 10n, 1n), S);
+  const pRo: ArenaPtrV = { ...pMut, mut: false };
+  const sStr = rt.call(a1Loc, "alloc_str", [rt.literal("hello")], S) as ArenaPtrV;
+  const vSrc = rt.vec("Node", S);
+  rt.push(vSrc, mkNodeVal(rt, 20n, 2n), S);
+  rt.push(vSrc, mkNodeVal(rt, 30n, 3n), S);
+  const sRo = rt.call(a1Loc, "alloc_slice", [rt.asSlice(vSrc, S)], S) as ArenaPtrV;
+  const sMut = rt.call(a1Loc, "alloc_slice_mut", [rt.asSlice(vSrc, S)], S) as ArenaPtrV;
+  const sEmpty = rt.call(a1Loc, "empty_slice", [], S) as ArenaPtrV;
+  rt.dropValue(vSrc, S);
+
+  // Live 态访问全部成功
+  const g1 = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", pRo, {}, S)) as ArenaGuardV;
+  assert.equal((rt.field(rt.deref(g1, S), "kind", S) as { v: bigint }).v, 10n);
+  rt.dropValue(g1, S);
+
+  const g2 = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", pMut, {}, S)) as ArenaGuardV;
+  rt.lwrite(rt.subLoc(g2.at, "kind"), rt.int(11n, "i64"), S);
+  rt.dropValue(g2, S);
+  assert.equal((rt.arenaAccess("read_field", "safe_direct", pRo, { fieldPath: ["kind"], safeSite: "t:1:1", safeReason: "ok" }, S) as { v: bigint }).v, 11n);
+
+  const gStr = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sStr, {}, S)) as ArenaGuardV;
+  assert.equal((rt.len(rt.deref(gStr, S), S)), 5n);
+  rt.dropValue(gStr, S);
+  assert.equal((rt.arenaLen(sStr, S) as { v: bigint }).v, 5n);
+  assert.equal((rt.arenaLen(sEmpty, S) as { v: bigint }).v, 0n);
+  assert.equal(rt.eq(sEmpty, null, S), false, "非空零长切片存活时不等于 null");
+
+  const gSlice = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sRo, {}, S)) as ArenaGuardV;
+  assert.equal(rt.len(rt.deref(gSlice, S), S), 2n);
+  rt.dropValue(gSlice, S);
+
+  // Live 态 C15 判等：不同对象不等，同对象相等，与 null 不等
+  assert.equal(rt.eq(pMut, pRo, S), true);
+  assert.equal(rt.eq(pRo, null, S), false);
+  const p2 = rt.arenaAllocObj(a1Loc, "Node", mkNodeVal(rt, 99n), S);
+  assert.equal(rt.eq(pMut, p2, S), false);
+
+  // 2) Pending 状态：持有旧读者 gHold 时 drop a1
+  const gHold = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", pRo, {}, S)) as ArenaGuardV;
+  rt.dropCell(a1Cell, S);
+  assert.equal(atabOf(rt).getEntryForTest(a1.idx)?.state, "Pending");
+  // 旧读者仍可读完好块
+  assert.equal((rt.field(rt.deref(gHold, S), "kind", S) as { v: bigint }).v, 11n);
+  // 5 种形态在 Pending 下新访问全部失效，C15 均等于 null
+  for (const ptr of [pRo, pMut, sStr, sRo, sMut, sEmpty]) {
+    assert.equal(arenaErrVariant(rt.arenaAccess(ptr.sub === "obj" ? "borrow_read_obj" : "borrow_read_slice", "default_err", ptr, {}, S)), "Invalid");
+    assert.equal(rt.arenaAccess(ptr.sub === "obj" ? "read_copy" : "borrow_read_slice", "default_opt", ptr, {}, S), null);
+    expectFault("ARENA_STALE_ACCESS", () =>
+      rt.arenaAccess(ptr.sub === "obj" ? "read_copy" : "borrow_read_slice", "safe_direct", ptr, { safeSite: "t:2:1", safeReason: "pending" }, S),
+    );
+    assert.equal(rt.eq(ptr, null, S), true);
+  }
+  assert.equal(rt.eq(pRo, p2, S), true, "C15：两个已失效指针规范化后互等");
+  assert.equal((rt.arenaLen(sStr, S) as { v: bigint }).v, 5n, "len() 只读胖指针字段，不查表项");
+
+  // 3) Free 状态：释放 gHold → 补释块，表项 gen=1 (< genCap=2) 归还 LIFO 栈
+  rt.dropValue(gHold, S);
+  assert.equal(atabOf(rt).getEntryForTest(a1.idx)?.state, "Free");
+  for (const ptr of [pRo, pMut, sStr, sRo, sMut]) {
+    assert.equal(arenaErrVariant(rt.arenaAccess(ptr.sub === "obj" ? "borrow_read_obj" : "borrow_read_slice", "default_err", ptr, {}, S)), "Invalid");
+    assert.equal(rt.eq(ptr, null, S), true);
+  }
+
+  // 4) Reused 状态：LIFO 复用 idx=0，gen=1
+  const a2 = rt.arenaNew(rt.int(64n, "isize"), S);
+  assert.equal(a2.idx, a1.idx, "LIFO 复用刚归还的表项");
+  assert.equal(a2.gen, 1);
+  const a2Cell = rt.decl("a2", a2, true, S);
+  for (const ptr of [pRo, pMut, sStr, sRo, sMut]) {
+    assert.equal(arenaErrVariant(rt.arenaAccess(ptr.sub === "obj" ? "borrow_read_obj" : "borrow_read_slice", "default_err", ptr, {}, S)), "Invalid");
+    expectFault("ARENA_STALE_ACCESS", () =>
+      rt.arenaAccess(ptr.sub === "obj" ? "read_copy" : "borrow_read_slice", "safe_direct", ptr, { safeSite: "t:3:1", safeReason: "reused" }, S),
+    );
+  }
+
+  // 5) Retired 状态：再销毁 a2，gen++ 变为 2 === arenaGenCap → 永久退役
+  rt.dropCell(a2Cell, S);
+  assert.equal(atabOf(rt).getEntryForTest(a1.idx)?.state, "Retired");
+  const a3 = rt.arenaNew(rt.int(64n, "isize"), S);
+  assert.notEqual(a3.idx, a1.idx, "饱和退役表项绝不再分配");
+  const a3Cell = rt.decl("a3", a3, true, S);
+  for (const ptr of [pRo, pMut, sStr, sRo, sMut]) {
+    assert.equal(arenaErrVariant(rt.arenaAccess(ptr.sub === "obj" ? "borrow_read_obj" : "borrow_read_slice", "default_err", ptr, {}, S)), "Invalid");
+  }
+
+  // 6) null 胖指针
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_read_obj", "default_err", null, {}, S)), "Invalid");
+  assert.equal(rt.arenaAccess("read_copy", "default_opt", null, {}, S), null);
+  expectFault("ARENA_STALE_ACCESS", () =>
+    rt.arenaAccess("read_copy", "safe_direct", null, { safeSite: "t:4:1", safeReason: "null" }, S),
+  );
+  assert.equal(rt.arenaFaultEvents[rt.arenaFaultEvents.length - 1]!.idx, "null");
+  assert.equal((rt.arenaLen(null, S) as { v: bigint }).v, 0n);
+  expectFault("INDEX_OUT_OF_BOUNDS", () => rt.arenaAt(null, rt.int(0n, "isize"), S));
+  expectFault("INDEX_OUT_OF_BOUNDS", () => rt.arenaSubSlice(null, 0n, 1n, S));
+
+  rt.dropCell(a3Cell, S);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("Arena §6.2 矩阵：全部入口 × 6 种冲突状态、s.at(i) vs s[a..b] 求交/不相交、单字段读不查侧表、M9/M10 分流", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.arenaNew(rt.int(128n, "isize"), S);
+  const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
+  const p = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 10n, 1n), S);
+  const q = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 20n, 2n), S);
+  const v = rt.vec("Node", S);
+  for (let i = 0n; i < 4n; i++) rt.push(v, mkNodeVal(rt, 100n + i, i), S);
+  const s = rt.call(aLoc, "alloc_slice_mut", [rt.asSlice(v, S)], S) as ArenaPtrV;
+  rt.dropValue(v, S);
+
+  // 状态 A：同对象活跃读 (active_reads)
+  const r1 = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+  // 读-读不冲突
+  const r2 = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+  assert.equal((rt.field(rt.deref(r2, S), "kind", S) as { v: bigint }).v, 10n);
+  rt.dropValue(r2, S);
+  // get_opt 读-读不冲突
+  assert.notEqual(rt.arenaAccess("read_copy", "default_opt", p, {}, S), null);
+  // 默认轨写全部返回 ArenaError.Borrowed，原值未改（M7 / M9）
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_obj", "default_err", p, {}, S)), "Borrowed");
+  assert.equal(arenaErrVariant(rt.arenaAccess("write_single", "default_err", p, { rhs: mkNodeVal(rt, 999n) }, S)), "Borrowed");
+  assert.equal((rt.field(rt.deref(r1, S), "kind", S) as { v: bigint }).v, 10n, "冲突时原值未改");
+  // @safe 写全部抛 RUNTIME_BORROW_VIOLATION（M7 / M9）
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("write_single", "safe_direct", p, { fieldPath: ["kind"], rhs: rt.int(999n, "i64") }, S),
+  );
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("borrow_mut_obj", "safe_direct", p, {}, S),
+  );
+  // 不同对象 q 写不冲突
+  arenaOkVal(rt.arenaAccess("write_single", "default_err", q, { rhs: mkNodeVal(rt, 21n) }, S));
+  rt.dropValue(r1, S);
+
+  // 状态 B：同对象活跃写 (active_muts)
+  const w1 = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", p, {}, S)) as ArenaGuardV;
+  // 默认轨读/写/set 全部 Borrowed（M6）
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)), "Borrowed");
+  assert.equal(arenaErrVariant(rt.arenaAccess("read_copy", "default_err", p, {}, S)), "Borrowed");
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_obj", "default_err", p, {}, S)), "Borrowed");
+  assert.equal(arenaErrVariant(rt.arenaAccess("write_single", "default_err", p, { rhs: mkNodeVal(rt, 888n) }, S)), "Borrowed");
+  // 可选轨 get_opt 冲突返回 null 且不抛故障（M10）
+  assert.equal(rt.arenaAccess("read_copy", "default_opt", p, {}, S), null);
+  // @safe 读借 / 整值复制 / 写 均报 RUNTIME_BORROW_VIOLATION
+  expectFault("RUNTIME_BORROW_VIOLATION", () => rt.arenaAccess("borrow_read_obj", "safe_direct", p, {}, S));
+  expectFault("RUNTIME_BORROW_VIOLATION", () => rt.arenaAccess("read_copy", "safe_direct", p, {}, S));
+  expectFault("RUNTIME_BORROW_VIOLATION", () => rt.arenaAccess("write_single", "safe_direct", p, { fieldPath: ["kind"], rhs: rt.int(1n, "i64") }, S));
+  // @safe 单字段读不查侧表（next/04 §4.2 D-m2）
+  assert.equal((rt.arenaAccess("read_field", "safe_direct", p, { fieldPath: ["kind"] }, S) as { v: bigint }).v, 10n);
+  // 同域不同对象 q 写不冲突
+  const wq = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", q, {}, S)) as ArenaGuardV;
+  rt.dropValue(wq, S);
+  rt.dropValue(w1, S);
+
+  // 状态 C：切片区间 [1, 3) 活跃只读 (active_slice_reads) — M8 区分格
+  const sub13 = rt.arenaSubSlice(s, 1n, 3n, S);
+  const gSliceRead = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sub13, {}, S)) as ArenaGuardV;
+  // s.at(2) 落在 [1, 3) 内：相交冲突！
+  const at2 = rt.arenaAt(s, rt.int(2n, "isize"), S);
+  assert.equal(arenaErrVariant(rt.arenaAccess("write_single", "default_err", at2, { rhs: mkNodeVal(rt, 777n) }, S)), "Borrowed");
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_obj", "default_err", at2, {}, S)), "Borrowed");
+  expectFault("RUNTIME_BORROW_VIOLATION", () =>
+    rt.arenaAccess("write_single", "safe_direct", s, { index: rt.int(2n, "isize"), fieldPath: ["kind"], rhs: rt.int(777n, "i64") }, S),
+  );
+  // 整段 s.get_mut() 与 [1, 3) 相交：Borrowed
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_mut_slice", "default_err", s, {}, S)), "Borrowed");
+  // 不相交子切片 s[0..1].get_mut() 与 s.at(0) / s.at(3) 写入均合法放行！
+  const sub01 = rt.arenaSubSlice(s, 0n, 1n, S);
+  const gSub01Mut = arenaOkVal(rt.arenaAccess("borrow_mut_slice", "default_err", sub01, {}, S)) as ArenaGuardV;
+  rt.dropValue(gSub01Mut, S);
+  const at0 = rt.arenaAt(s, rt.int(0n, "isize"), S);
+  const at3 = rt.arenaAt(s, rt.int(3n, "isize"), S);
+  arenaOkVal(rt.arenaAccess("write_single", "default_err", at0, { rhs: mkNodeVal(rt, 500n) }, S));
+  arenaOkVal(rt.arenaAccess("write_single", "default_err", at3, { rhs: mkNodeVal(rt, 503n) }, S));
+  rt.dropValue(gSliceRead, S);
+
+  // 状态 D：s.at(1) 活跃写 vs 切片只读（相交冲突，不相交放行）
+  const at1 = rt.arenaAt(s, rt.int(1n, "isize"), S);
+  const wAt1 = arenaOkVal(rt.arenaAccess("borrow_mut_obj", "default_err", at1, {}, S)) as ArenaGuardV;
+  assert.equal(arenaErrVariant(rt.arenaAccess("borrow_read_slice", "default_err", sub13, {}, S)), "Borrowed");
+  assert.equal(rt.arenaAccess("borrow_read_slice", "default_opt", sub13, {}, S), null);
+  expectFault("RUNTIME_BORROW_VIOLATION", () => rt.arenaAccess("borrow_read_slice", "safe_direct", sub13, {}, S));
+  const gDisjoint = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sub01, {}, S)) as ArenaGuardV;
+  rt.dropValue(gDisjoint, S);
+  rt.dropValue(wAt1, S);
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("Arena R1/R2/M1/M2/M5 隔离格：复用 gen 失配(M1)、Live+gen 匹配异域注入(M2)、先增后判饱和退役(M5)", () => {
+  // M1 隔离：同一 idx=0 经 LIFO 复用，state="Live" 且 ownerDomain 相同，仅 gen=1 !== ptr.gen=0
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const a1 = rt.arenaNew(rt.int(64n, "isize"), S);
+    const c1 = rt.decl("a1", a1, true, S);
+    const p1 = rt.arenaAllocObj(rt.loc(c1, [], S), "Node", mkNodeVal(rt, 42n), S);
+    rt.dropCell(c1, S);
+    const a2 = rt.arenaNew(rt.int(64n, "isize"), S);
+    assert.equal(a2.idx, 0);
+    assert.equal(a2.gen, 1);
+    rt.decl("a2", a2, true, S);
+    assert.equal(atabOf(rt).getEntryForTest(0)?.state, "Live");
+    assert.equal(atabOf(rt).getEntryForTest(0)?.ownerDomain, atabOf(rt).currentDomainId);
+    assert.equal(arenaErrVariant(rt.arenaAccess("read_copy", "default_err", p1, {}, S)), "Invalid");
+    expectFault("ARENA_STALE_ACCESS", () =>
+      rt.arenaAccess("read_copy", "safe_direct", p1, { safeSite: "m1:1:1", safeReason: "m1" }, S),
+    );
+    const ev = rt.arenaFaultEvents[rt.arenaFaultEvents.length - 1]!;
+    assert.equal(ev.reason, "stale_gen");
+    assert.equal(ev.idx, 0);
+    assert.equal(ev.gen, 0);
+    assert.equal(ev.tableGen, 1);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // M2 隔离：域 Live 且 entry.gen === p.gen === 0 完全相同，仅注入异域 ownerDomain=999n
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const a = rt.arenaNew(rt.int(64n, "isize"), S);
+    const c = rt.decl("a", a, true, S);
+    const p = rt.arenaAllocObj(rt.loc(c, [], S), "Node", mkNodeVal(rt, 77n), S);
+    atabOf(rt).setEntryOwnerForTest(a.idx, 999n);
+    assert.equal(arenaErrVariant(rt.arenaAccess("read_copy", "default_err", p, {}, S)), "Invalid");
+    expectFault("ARENA_STALE_ACCESS", () =>
+      rt.arenaAccess("read_copy", "safe_direct", p, { safeSite: "m2:1:1", safeReason: "m2" }, S),
+    );
+    assert.equal(rt.arenaFaultEvents[rt.arenaFaultEvents.length - 1]!.reason, "domain_mismatch");
+    // 恢复属主以便正常退出不泄
+    atabOf(rt).setEntryOwnerForTest(a.idx, atabOf(rt).currentDomainId);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // M5 隔离（R1 先增后判）：arenaGenCap=2，idx=0 销毁 2 次后 gen===2 永久退役，第 3 次必须给 idx=1
+  {
+    const rt = new Runtime(1_000_000, { arenaGenCap: 2 });
+    rt.enter();
+    const a0 = rt.arenaNew(rt.int(64n, "isize"), S);
+    assert.equal(a0.idx, 0);
+    assert.equal(a0.gen, 0);
+    rt.dropValue(a0, S); // gen: 0 -> 1 (< 2)，回 free 栈
+    const a1 = rt.arenaNew(rt.int(64n, "isize"), S);
+    assert.equal(a1.idx, 0);
+    assert.equal(a1.gen, 1);
+    rt.dropValue(a1, S); // gen: 1 -> 2 (>= 2)，永久退役不入 free 栈
+    assert.equal(atabOf(rt).getEntryForTest(0)?.state, "Retired");
+    const a2 = rt.arenaNew(rt.int(64n, "isize"), S);
+    assert.equal(a2.idx, 1, "已饱和退役的 idx=0 绝不可再次分配");
+    assert.equal(a2.gen, 0);
+    rt.dropValue(a2, S);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("Arena M11/FC-4 与 M12/FC-8 隔离格：elideCheck 绕过校验触已释块报 UAF；域销毁零钩子零 dropValue", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const a = rt.arenaNew(rt.int(64n, "isize"), S);
+  const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
+  const p = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 55n), S);
+  const s = rt.call(aLoc, "alloc_str", [rt.literal("abc")], S) as ArenaPtrV;
+
+  // M12 / FC-8：销毁域时绝不触发用户 drop 钩子、绝不对块内对象递归 dropValue
+  const before = dropCallsOf(rt);
+  rt.exit(S);
+  const after = dropCallsOf(rt);
+  assert.equal(after.userDropHookCalls, before.userDropHookCalls, "域销毁零用户 drop 钩子");
+  // 只有 BumpArena 自身进了一次 dropValue
+  assert.equal(after.dropValueCalls - before.dropValueCalls, 1, "块内对象不进 dropValue");
+  assert.deepEqual(rt.leaks(), []);
+
+  // M11 / FC-4：即使第 2 单错误消除跳过代际校验（且原表项已被 LIFO 新域复用使 entry.head 非空），
+  // 触达已释放对象或字符串块仍必由 chunk.freed/cell.dead/strBuf.freed 抓出 Violation("UAF")
+  rt.enter();
+  const aReuse = rt.arenaNew(rt.int(64n, "isize"), S);
+  assert.equal(aReuse.idx, a.idx, "LIFO 复用 idx，使 entry.head 非空以隔离 chunk.freed/cell.dead");
+  rt.decl("aReuse", aReuse, true, S);
+  expectViolation("UAF", () => rt.arenaAccess("read_copy", "safe_direct", p, { elideCheck: true }, S));
+  expectViolation("UAF", () => rt.arenaAccess("read_field", "safe_direct", p, { fieldPath: ["kind"], elideCheck: true }, S));
+  expectViolation("UAF", () => rt.arenaAccess("borrow_read_slice", "safe_direct", s, { elideCheck: true }, S));
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("Arena 故障与失败关闭（FC-1/2/3/9/10/11 + T14 负 cap 内部测试 + 跨 await 乱序摘除 API）", () => {
+  // BORROW_COUNT_OVERFLOW (arenaBorrowCap = 2)
+  {
+    const rt = new Runtime(1_000_000, { arenaBorrowCap: 2 });
+    rt.enter();
+    const a = rt.arenaNew(rt.int(64n, "isize"), S);
+    const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
+    const p = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 1n), S);
+    const g1 = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+    const g2 = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+    expectFault("BORROW_COUNT_OVERFLOW", () => rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S));
+    assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 2, "溢出前不修改 KR");
+    assert.equal(a.head.activeReads.length, 2, "溢出前不修改侧表");
+    // 乱序摘除（模拟跨 .await：先放 g1 再放 g2）
+    rt.dropValue(g1, S);
+    assert.equal(a.head.activeReads.length, 1);
+    rt.dropValue(g2, S);
+    assert.equal(a.head.activeReads.length, 0);
+    assert.equal(atabOf(rt).getEntryForTest(a.idx)?.borrow, 0);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // OUT_OF_MEMORY (arenaAllocCap = 2) + TEMP(T14) 负 cap 内部失败关闭测试（不进 spec_corpus）
+  {
+    const rt = new Runtime(1_000_000, { arenaAllocCap: 2 });
+    rt.enter();
+    expectFault("OUT_OF_MEMORY", () => rt.arenaNew(rt.int(-1n, "isize"), S));
+    const a = rt.arenaNew(rt.int(64n, "isize"), S); // 消耗 1
+    const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
+    rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 1n), S); // 消耗 2
+    expectFault("OUT_OF_MEMORY", () => rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 2n), S)); // 超限
+    expectFault("ARENA_SLICE_BAD_LENGTH", () => rt.call(aLoc, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S));
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // FC-1 / FC-2 / FC-3 / FC-10 / FC-11
+  {
+    const rt = new Runtime();
+    rt.enter();
+    const a = rt.arenaNew(rt.int(64n, "isize"), S);
+    const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
+    const p = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 1n), S);
+    // FC-1: 未知 op → 内部断言；未知 BumpArena 方法 → TypeConfusion
+    assert.throws(() => rt.arenaAccess("bogus_op" as never, "default_err", p, {}, S), /内部断言/);
+    assert.throws(() => rt.call(aLoc, "unknown_method", [], S), TypeConfusion);
+    // FC-10: 非 Arena 值传给 Arena 原语 → TypeConfusion
+    assert.throws(() => rt.arenaAllocObj(rt.int(1n, "i64"), "Node", mkNodeVal(rt, 1n), S), TypeConfusion);
+    assert.throws(() => rt.arenaAccess("read_copy", "default_err", rt.int(1n, "i64"), {}, S), TypeConfusion);
+    // FC-11: BumpArena 重复析构 → DOUBLE_DROP
+    const a2 = rt.arenaNew(rt.int(64n, "isize"), S);
+    rt.dropValue(a2, S);
+    expectViolation("DOUBLE_DROP", () => rt.dropValue(a2, S));
+    // FC-3: 侧表条目缺失 → 内部断言
+    const gMiss = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+    a.head.activeReads.pop();
+    assert.throws(() => rt.dropValue(gMiss, S), /摘除未命中/);
+    // 补回使退出干净（前面 dropValue 已 release res，恢复 borrow 到 0）
+    atabOf(rt).getEntryForTest(a.idx)!.borrow = 0;
+    // FC-2: KR 下溢 → 内部断言
+    const gUnder = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", p, {}, S)) as ArenaGuardV;
+    atabOf(rt).getEntryForTest(a.idx)!.borrow = 0;
+    assert.throws(() => rt.dropValue(gUnder, S), /KR 下溢/);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 backend/js/ 零 verify/ 依赖", () => {
+  const compilerRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const coreFiles = ["src/core/safe_scope.ts", "src/core/arena_access.ts"];
+  for (const rel of coreFiles) {
+    const src = readFileSync(join(compilerRoot, rel), "utf8");
+    const imports = [...src.matchAll(/^\s*import\b[^;]*from\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
+    for (const imp of imports) {
+      assert.ok(!imp.includes("verify/"), `${rel} 禁止导入 verify/：${imp}`);
+      assert.ok(!imp.includes("sema/"), `${rel} 禁止导入 sema/：${imp}`);
+    }
+  }
+  const rtAndBackend = [
+    "runtime/arena_rt.ts",
+    "runtime/jrt.ts",
+    "src/backend/js/arena_emit.ts",
+    "src/backend/js/gen.ts",
+  ];
+  for (const rel of rtAndBackend) {
+    const src = readFileSync(join(compilerRoot, rel), "utf8");
+    const imports = [...src.matchAll(/^\s*import\b[^;]*from\s+["']([^"']+)["']/gm)].map((m) => m[1]!);
+    for (const imp of imports) {
+      assert.ok(
+        !imp.includes("verify/safe_attr") &&
+          !imp.includes("verify/arena") &&
+          !imp.includes("verify/ownership_checker") &&
+          !imp.includes("verify/borrow_cfg"),
+        `${rel} 禁止导入检查器内部模块：${imp}`,
+      );
+    }
+  }
+});
+
+test("Arena R3 借用位 vs 复制位全量语料与五种边界形态一致性守卫（含 D259 var r = p.get()? 唯一合法非对称声明）", () => {
+  const compilerRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const spanKey = (sp: { file: string; startLine: number; startCol: number }): string =>
+    `${sp.file}:${sp.startLine}:${sp.startCol}`;
+
+  // 1) 五种边界形态显式核对（同时实跑 checkOwnership 与 generateJs）
+  const boundarySrc = `
+struct Node { kind: i64 }
+impl Node { fn score(self) -> i64 { return self.kind } }
+fn read_node(n: Node) -> i64 { return n.kind }
+
+fn b1_val_ann() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 1 }
+  val r: Node = p.get()?
+  return r.kind
+}
+fn b2_var_copy() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  var r = p.get()?
+  r.kind = 9
+  return r.kind
+}
+fn b3_val_own() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 3 }
+  val r = own p.get()?
+  return r.kind
+}
+fn b4_grouped() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 4 }
+  val r = (p.get()?)
+  val x = read_node((p.get()?))
+  val y = (p.get()?).score()
+  return r.kind + x + y
+}
+fn b5_coalesce(opt: Node?) -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val r = opt ?? p.get()?
+  return r.kind
+}
+`;
+  const bp = parseSource(boundarySrc, "r3_boundary.jn");
+  assert.deepEqual(bp.parseErrors, []);
+  const bGenSpans = new Set<string>();
+  generateJs(bp.inputs, null, {
+    onArenaBorrowGet: (sp) => bGenSpans.add(spanKey(sp)),
+  });
+  // 检查各边界函数里的 p.get() 是否按 R3 表归类：
+  // b1(L9): local_bind_read; b2(L15): copy_slot(不在 gen borrow 集); b3(L22): local_bind_read;
+  // b4(L28,L29,L30): local_bind_read / ro_arg / method_recv; b5(L36): copy_slot(不在 gen borrow 集)
+  const bLines = [...bGenSpans].map((k) => Number(k.split(":")[1])).sort((x, y) => x - y);
+  assert.deepEqual(bLines, [9, 22, 28, 29, 30], `五种边界形态的生成器借用位行号应精确为 [9, 22, 28, 29, 30]，实际：${JSON.stringify(bLines)}`);
+
+  // 验证 D259：检查器对 `var r = p.get()?; drop a` 仍维持既有偏严 E0202 域锁（0 漂移），而 `val r = opt ?? p.get()?; drop a` 不挂域锁
+  const d259Probe = `
+struct Node { kind: i64 }
+fn var_drop() -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 2 }
+  var r = p.get()?
+  drop a
+  return r.kind
+}
+fn coalesce_drop(opt: Node?) -> i64 ! ArenaError {
+  val a = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 5 }
+  val r = opt ?? p.get()?
+  drop a
+  return r.kind
+}
+`;
+  const dp = parseSource(d259Probe, "d259_probe.jn");
+  const dCore = coreOf(dp.inputs[0]!.ast);
+  checkDeclRules(dCore, []);
+  const dRep = checkOwnership(buildBorrowCfg(dCore));
+  const dLines = dRep.diagnostics.filter((d) => d.code === "E0202_VIEW_INVALIDATION").map((d) => d.span.startLine);
+  assert.ok(dLines.includes(7), `D259：检查器对 var r = p.get()? 后 drop a 仍维持 E0202，实际：${JSON.stringify(dLines)}`);
+  assert.ok(!dLines.includes(14), `R3：opt ?? p.get()? 后 drop a 不挂域锁，实际：${JSON.stringify(dLines)}`);
+
+  // 2) 全量 Arena spec_corpus 语料一致性核对：共享分类器 (AST + Core ty) vs generateJs onArenaBorrowGet
+  const corpusRoot = join(compilerRoot, "tests", "spec_corpus");
+  const arenaDirs = ["E0202", "E0322", "E0323", "E0324", "E0325", "E0327", "E0328", "E0329", "E0331", "W0306", "W0307"];
+  let checkedFiles = 0;
+  let totalMatchedBorrowGets = 0;
+  for (const dir of arenaDirs) {
+    const full = join(corpusRoot, dir);
+    for (const ent of readdirSync(full)) {
+      const p = join(full, ent);
+      if (!statSync(p).isFile() || !ent.endsWith(".jn")) continue;
+      const src = readFileSync(p, "utf8");
+      const parsed = parseSource(src, p);
+      if (parsed.parseErrors.length > 0) continue;
+      const genSpans = new Set<string>();
+      generateJs(parsed.inputs, null, { onArenaBorrowGet: (sp) => genSpans.add(spanKey(sp)) });
+      // 同时跑独立 decl_check + Core AST 扫描 classifyArenaGetRole 核对两路一致
+      const core = coreOf(parsed.inputs[0]!.ast);
+      checkDeclRules(core, []);
+      const clsSpans = new Set<string>();
+      const resTy = (e: CoreExpr): CoreTypeExpr | null => e.ty ?? null;
+      const visitBlock = (b: CoreBlock | null | undefined): void => {
+        if (!b) return;
+        for (const st of b.stmts) visitStmt(st);
+        visitExpr(b.tail);
+      };
+      const visitExprOrBlock = (x: CoreExpr | CoreBlock | null | undefined): void => {
+        if (!x) return;
+        if (x.kind === "Block") visitBlock(x);
+        else visitExpr(x);
+      };
+      const visitExpr = (e: CoreExpr | null | undefined): void => {
+        if (!e) return;
+        const otherCls = classifyArenaGetRole({ kind: "Other" }, e, resTy, expandSurfaceTypeAlias);
+        if (otherCls && otherCls.call.method === "get" && otherCls.role !== "copy_slot") {
+          clsSpans.add(spanKey(otherCls.call.callExpr.span));
+        }
+        switch (e.kind) {
+          case "CallExpr": {
+            if (e.callee.kind === "FieldExpr") {
+              const cls = classifyArenaGetRole({ kind: "MethodRecv" }, e.callee.target, resTy, expandSurfaceTypeAlias);
+              if (cls && cls.call.method === "get" && cls.role !== "copy_slot") clsSpans.add(spanKey(cls.call.callExpr.span));
+            }
+            visitExpr(e.callee);
+            for (const a of e.args) {
+              const cls = classifyArenaGetRole({ kind: "CallArg", mode: a.mode }, a.value, resTy, expandSurfaceTypeAlias);
+              if (cls && cls.call.method === "get" && cls.role !== "copy_slot") clsSpans.add(spanKey(cls.call.callExpr.span));
+              visitExpr(a.value);
+            }
+            return;
+          }
+          case "FieldExpr": visitExpr(e.target); return;
+          case "IndexExpr": visitExpr(e.target); visitExpr(e.index); return;
+          case "UnaryExpr": visitExpr(e.operand); return;
+          case "PropagateExpr":
+          case "OwnExpr": visitExpr(e.inner); return;
+          case "BinaryExpr": visitExpr(e.left); visitExpr(e.right); return;
+          case "IfExpr":
+            visitExpr(e.cond); visitBlock(e.then); visitExprOrBlock(e.elseBranch); return;
+          case "MatchExpr":
+            visitExpr(e.scrutinee);
+            for (const arm of e.arms) { visitExpr(arm.guard); visitExprOrBlock(arm.body); }
+            return;
+          case "ClosureExpr":
+            for (const c of e.captures) visitExpr(c.init);
+            visitExprOrBlock(e.body);
+            return;
+          case "CatchExpr": visitExpr(e.inner); visitExprOrBlock(e.body); return;
+          case "IsTestExpr": visitExpr(e.target); return;
+          case "ConstructExpr":
+            if (e.init.kind === "FieldInits") for (const f of e.init.items) visitExpr(f.value);
+            else if (e.init.kind === "PosInits") for (const it of e.init.items) visitExpr(it);
+            else if (e.init.kind === "FillInit") visitExpr(e.init.value);
+            return;
+          case "ArrayLitExpr":
+          case "TupleExpr":
+            for (const it of e.items) visitExpr(it);
+            return;
+          case "NewExpr": visitExpr(e.operand); return;
+          default: return;
+        }
+      };
+      const visitStmt = (st: CoreStmt): void => {
+        switch (st.kind) {
+          case "ValStmt": {
+            const cls = classifyArenaGetRole({ kind: "ValStmt", stmt: st }, st.value, resTy, expandSurfaceTypeAlias);
+            if (cls && cls.call.method === "get" && cls.role !== "copy_slot") clsSpans.add(spanKey(cls.call.callExpr.span));
+            visitExpr(st.value);
+            return;
+          }
+          case "VarStmt": {
+            const cls = classifyArenaGetRole({ kind: "VarStmt", stmt: st }, st.value, resTy, expandSurfaceTypeAlias);
+            if (cls && cls.call.method === "get" && cls.role !== "copy_slot") clsSpans.add(spanKey(cls.call.callExpr.span));
+            visitExpr(st.value);
+            return;
+          }
+          case "ExprStmt": visitExpr(st.expr); return;
+          case "AssignStmt": visitExpr(st.value); return;
+          case "ReturnStmt": visitExpr(st.value); return;
+          case "WhileStmt": visitExpr(st.cond); visitBlock(st.body); return;
+          case "ForStmt": visitExpr(st.iter); visitBlock(st.body); return;
+          case "GuardStmt": visitExpr(st.cond); visitBlock(st.elseBlock); return;
+          case "AnnotatedStmt": visitStmt(st.stmt); return;
+          default: return;
+        }
+      };
+      for (const it of core.items) {
+        if (it.kind === "FnDecl" && it.body) visitBlock(it.body);
+        if (it.kind === "ImplDecl") for (const m of it.members) if (m.kind === "FnDecl" && m.body) visitBlock(m.body);
+        if (it.kind === "BlueprintTestBlock") visitBlock(it.body);
+      }
+      assert.deepEqual([...genSpans].sort(), [...clsSpans].sort(), `R3 一致性失配：${p}`);
+      checkedFiles++;
+      totalMatchedBorrowGets += genSpans.size;
+    }
+  }
+  assert.ok(checkedFiles >= 10, `应至少核对 10 个 Arena 正例文件，实际：${checkedFiles}`);
+  assert.ok(totalMatchedBorrowGets >= 5, `应至少命中 5 处 Arena 借用位 get()，实际：${totalMatchedBorrowGets}`);
+});
+
 console.log(`\n${passed} passed`);

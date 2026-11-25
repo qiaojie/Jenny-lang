@@ -9,7 +9,7 @@
 
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, ParamMode, StructInfo } from "../../core/types.ts";
-import type { Expr as CoreExpr } from "../../core/ast.ts";
+import type { Expr as CoreExpr, ValStmt as CoreValStmt, VarStmt as CoreVarStmt } from "../../core/ast.ts";
 
 export interface BcArg {
   readonly mode: ParamMode;
@@ -146,6 +146,8 @@ export type BcStmt =
       readonly sel: readonly BindSel[] | null;
       readonly ty: CoreType | null;
       readonly init: BcExpr;
+      /** S2.3-2 R3 方案 (a)：源 Core `ValStmt`/`VarStmt` 供 `ownership_checker` 经中立层 `classifyArenaGetRole` 统一判定 */
+      readonly srcStmt?: CoreValStmt | CoreVarStmt;
       readonly span: SourceSpan;
     }
   | {

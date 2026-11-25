@@ -54,6 +54,21 @@ import {
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
+import {
+  classifyArenaGetRole,
+  isArenaRef,
+  lastArenaIndirectionInExpr,
+  type ArenaGetParent,
+  type ArenaOpKind,
+  type ArenaRefType,
+} from "../../core/arena_access.ts";
+import {
+  ArenaEmitter,
+  NO_ELIDE_POLICY,
+  isArenaBuiltinMethodName,
+  isArenaSliceOrStr,
+  type ArenaElidePolicy,
+} from "./arena_emit.ts";
 import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
@@ -74,6 +89,13 @@ interface CoreGenInput {
   readonly file: string;
   readonly ast: ModuleFile;
   readonly fenceKind?: string;
+}
+
+export interface GenOptions {
+  /** 第 2 单预留：注入 Arena 检查消除策略（第 1 单固定使用 NO_ELIDE_POLICY） */
+  readonly arenaElidePolicy?: ArenaElidePolicy;
+  /** R3 一致性守卫观测钩子：记录生成器按借用位发射的 `get()` 源码 span（无模块级状态） */
+  readonly onArenaBorrowGet?: (span: SourceSpan) => void;
 }
 
 export interface GenResult {
@@ -376,6 +398,26 @@ export class JsGen {
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
+  private readonly arenaEmit: ArenaEmitter;
+  private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
+
+  constructor(opts: GenOptions = {}) {
+    this.arenaEmit = new ArenaEmitter(opts.arenaElidePolicy ?? NO_ELIDE_POLICY);
+    this.onArenaBorrowGet = opts.onArenaBorrowGet;
+  }
+
+  private readonly resolveExprArenaTy = (x: Expr): TypeExpr | null => {
+    const t = this.tyOf(x);
+    if (t !== null) return this.resolveType(t);
+    if (x.kind === "IdentExpr") {
+      const js = this.lookup(x.name);
+      if (js !== null) return this.resolveType(this.declTypes.get(js) ?? null);
+    }
+    return null;
+  };
+
+  private readonly expandAliasFn = (t: TypeExpr | null): TypeExpr | null => this.resolveType(t);
+
   /** B-α：当前文件的检查器注解表（iter 源元数、运算定型宽）——无注解时回退推导路径 */
 
   // ---- 入口 ------------------------------------------------------------------
@@ -398,7 +440,10 @@ export class JsGen {
     const genKeys = referencedKeys(genFiles);
     installNameTable(genFiles, genKeys);
     this.initBuiltins();
-    for (const inp of inputs) this.collect(inp, modHead);
+    for (const inp of inputs) {
+      this.collect(inp, modHead);
+      this.arenaEmit.registerFile(inp.file, inp.ast);
+    }
     this.classifyTypeAliases();
     // 台账 D217 返工：先为所有未定型输入运行就地检查器（写 ty/coerce/inst/implId），再发射顶层常量、impl 关联常量与函数，
     // 确保常量初值中引用另一关联常量（如 `pub const B: i64 = Lim.A * 2`）时 `e.inst.call.implId` 已就绪
@@ -1420,7 +1465,19 @@ export class JsGen {
       }
     }
     for (const m of d.members) {
-      if (m.kind !== "FnDecl" || m.body === null) continue;
+      if (m.kind !== "FnDecl") continue;
+      if (m.body === null) {
+        // 纯 .jni 外部蓝图方法无实现体时登记不可执行桩（记 unrunnable 而非 illtyped，与外部自由函数同口径）
+        const hasImpl = (this.methods.get(owner)?.get(m.name)?.length ?? 0) > 0;
+        if (!hasImpl) {
+          const self = m.params.find((p) => p.isSelf);
+          const mode = JSON.stringify(self === undefined ? "static" : (self.mode ?? "read"));
+          this.emit(
+            `rt.defineMethod(${JSON.stringify(owner)}, ${JSON.stringify(m.name)}, ${mode}, () => { throw new J.Unrunnable(${JSON.stringify(`外部蓝图方法 ${owner}.${m.name} 无实现体`)}); }, 0, 0, []);`,
+          );
+        }
+        continue;
+      }
       this.emitMethodAndOp(owner, m, false, traitMemberOf(trait, m));
     }
     if (trait !== undefined) {
@@ -1605,8 +1662,8 @@ export class JsGen {
 
   /** 宿主类型上名为 name 的字段声明类型（顶层形参按宿主实参代换） */
   private memberTy(host: TypeExpr, name: string): TypeExpr | null {
-    let t = host;
-    if (t.kind === "TypeRef" || t.kind === "TypeNullable") t = t.inner;
+    let t = this.resolveType(host) ?? host;
+    if (t.kind === "TypeRef" || t.kind === "TypeNullable") t = this.resolveType(t.inner) ?? t.inner;
     if (t.kind !== "TypeName") return null;
     const st = this.structs.get(nomName(t));
     const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
@@ -1726,6 +1783,11 @@ export class JsGen {
           const cell = `$cap${this.tmpN++}`;
           this.emit(`const ${cell} = rt.decl(${JSON.stringify(`<copy ${c.name}>`)}, ${this.gv(c.init)}, true, ${st});`);
           loc = this.tmp(`rt.loc(${cell}, [], ${st})`);
+        } else if (c.mode === "mut" && lastArenaIndirectionInExpr(c.init, this.resolveExprArenaTy) !== null) {
+          // 写入口 3：闭包 `mut` 捕获经 arena 路径（`fn[mut x = p.f]` / `fn[mut x = s[i]]`）经单一出口登记 active_muts + KR
+          loc = this.emitArenaClosureMutCapture(c.init, c.name, st);
+        } else if (c.mode === "mut") {
+          loc = this.tmp(`rt.arenaSliceCapMut(${this.gplace(c.init)}, ${st})`);
         } else {
           loc = this.gplace(c.init);
         }
@@ -1996,7 +2058,10 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const arenaVal = this.emitArenaGetWithRole({ kind: "ValStmt", stmt: s }, s.value);
+        const v = arenaVal !== null
+          ? (arenaVal.isGuard ? arenaVal.code : this.coerce(arenaVal.code, s.typeAnn, s.span))
+          : this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.pattern.name)}, ${v}, true, ${st});`);
         this.registerName(s.pattern.name, js);
         break;
@@ -2032,7 +2097,10 @@ export class JsGen {
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
         if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
-        const v = this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
+        const arenaVar = this.emitArenaGetWithRole({ kind: "VarStmt", stmt: s }, s.value);
+        const v = arenaVar !== null
+          ? (arenaVar.isGuard ? arenaVar.code : this.coerce(arenaVar.code, s.typeAnn, s.span))
+          : this.coerce(this.gv(s.value, s.typeAnn), s.typeAnn, s.span);
         this.emit(`const ${js} = rt.decl(${JSON.stringify(s.name)}, ${v}, true, ${st});`);
         this.registerName(s.name, js);
         break;
@@ -2151,6 +2219,45 @@ export class JsGen {
     let p = p0;
     let ty: TypeExpr | null = this.declTypes.get(t.base === "self" ? (this.lookup("self") ?? "") : (this.lookup(t.base) ?? "")) ?? null;
     for (const seg of segs) {
+      const rty = this.resolveType(ty);
+      if (rty !== null && isArenaRef(rty) && seg.kind !== "PlaceCall") {
+        // 前缀段穿过 arena 胖指针（如 `p.children[0].inferred = 1` 里的 `p.children`）：读出内层指针/值继续
+        if (seg.kind === "field") {
+          const val = this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "read_field", track: "safe_direct", ptrCode: p, fieldPath: [seg.name], span: seg.span, astNode: t as unknown as Stmt },
+              this.site(seg.span),
+            ),
+          );
+          p = this.tmp(`rt.tmp(${val}, ${this.site(seg.span)})`);
+          ty = this.memberTy(rty, seg.name);
+          continue;
+        }
+        if (seg.kind === "deref") {
+          const val = this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "read_copy", track: "safe_direct", ptrCode: p, span: seg.span, astNode: t as unknown as Stmt },
+              this.site(seg.span),
+            ),
+          );
+          p = this.tmp(`rt.tmp(${val}, ${this.site(seg.span)})`);
+          ty = this.resolveType(rty.inner) ?? rty.inner;
+          continue;
+        }
+        if (seg.kind === "index") {
+          const ix = this.gp(seg.index).code;
+          const val = this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "read_copy", track: "safe_direct", ptrCode: p, indexCode: ix, span: seg.span, astNode: t as unknown as Stmt },
+              this.site(seg.span),
+            ),
+          );
+          p = this.tmp(`rt.tmp(${val}, ${this.site(seg.span)})`);
+          const inner = this.resolveType(rty.inner) ?? rty.inner;
+          ty = inner.kind === "TypeSlice" ? inner.elem : null;
+          continue;
+        }
+      }
       p = this.lvalueSeg(p, seg, st, ty);
       if (ty === null) continue;
       if (seg.kind === "field") ty = this.memberTy(ty, seg.name);
@@ -2160,6 +2267,9 @@ export class JsGen {
           : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref") {
         const r = ty === null ? null : this.resolveType(ty);
+        ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
+      } else if (seg.kind === "PlaceCall") {
+        const r = this.resolveType(ty);
         ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
       } else ty = null;
     }
@@ -2171,6 +2281,23 @@ export class JsGen {
     if (seg.kind === "index") return this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
     // P-28：前缀 `*` 取盒内容 / guard 被借表项的位置，之后的字段、下标、写入都落在它上面
     if (seg.kind === "deref") return this.tmp(`rt.derefPlace(${p}, ${st})`);
+    const resolvedRecv = this.resolveType(recvTy);
+    if (resolvedRecv !== null && isArenaRef(resolvedRecv)) {
+      // FC-15：Arena 左值位置调用仅允许 get_mut
+      if (seg.name !== "get_mut") {
+        throw new Unsupported(`Arena 左值中的位置调用 ${seg.name}（仅允许 get_mut）`, seg.span);
+      }
+      const stSeg = this.site(seg.span);
+      const op: ArenaOpKind = isArenaSliceOrStr(resolvedRecv, this.expandAliasFn) ? "borrow_mut_slice" : "borrow_mut_obj";
+      const r = this.tmp(
+        this.arenaEmit.emitAccess(
+          { op, track: "default_err", ptrCode: p, span: seg.span, astNode: seg as unknown as Stmt },
+          stSeg,
+        ),
+      );
+      const unwrapped = this.emitArenaPropagate(r, seg.span);
+      return this.tmp(`rt.tmp(${unwrapped}, ${stSeg})`);
+    }
     if (!STAGE2_HANDLE_METHODS.some((m) => m.name === seg.name)) {
       throw new Unsupported(`左值中的位置调用 ${seg.name}（不在句柄方法闭集里）`, seg.span);
     }
@@ -2204,6 +2331,10 @@ export class JsGen {
     const st = this.site(span);
     const c = t.base === "self" ? this.lookup("self") : this.lookup(t.base);
     if (c === null) throw new Unsupported(`未定义的绑定 ${t.base}`, span);
+    // 写入口 6b：直接经 arena 胖指针的 `@safe` 单次写（`p.f = v`、`*p = v`、`s[i] = v`、`s[i].f = v`、`p.children[0].inferred = v`、`+=` 等）
+    if (t.path.length > 0 && this.tryEmitArenaDirectAssign(t, c, op, value, span, st)) {
+      return;
+    }
     if (op === "=") {
       // 覆写三步第 ①、①′ 步：先求值右值，再定位左值（core/02 §3.1 第 7 条）
       if (t.path.length === 0) {
@@ -2357,6 +2488,42 @@ export class JsGen {
       this.close();
       return;
     }
+    // 读借用入口 4：`@safe` 下 `for x in s`（s 为 `arena []T` / `arena(mut) []T` / `arena str`）：
+    // 在循环外围作用域持有 `ArenaGuardV(slice_read)`（登记 `active_slice_reads` + `KR`），正常/break/continue/return/? 均恰好释放一次
+    const iterArenaTy = this.resolveExprArenaTy(it);
+    if (iterArenaTy !== null && isArenaRef(iterArenaTy)) {
+      this.emit(`rt.enter();`);
+      const ptrCode = this.gplace(it);
+      const guardCode = this.arenaEmit.emitAccess(
+        { op: "borrow_read_slice", track: "safe_direct", ptrCode, span: s.span, astNode: s },
+        st,
+      );
+      const ag = `$ag${this.tmpN++}`;
+      this.emit(`const ${ag} = rt.decl("<for arena>", ${guardCode}, true, ${st});`);
+      const lp2 = this.loopCtx(s.label);
+      const view = this.tmp(`rt.place(${ag}, ${st})`);
+      const i = `$i${this.tmpN++}`;
+      this.emit(`let ${i} = 0n;`);
+      this.open(`${lp2.js}: for (;;)`);
+      this.emit(`rt.tick();`);
+      this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+      const ex = this.bind(s.item);
+      if (s.itemType !== null) this.declTypes.set(ex, s.itemType);
+      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${st});`);
+      this.emit(`${i} += 1n;`);
+      this.loops.push({ ...lp2, inner: `${lp2.outer} + 1` });
+      this.loopBodyStmts(s.body);
+      this.loops.pop();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      this.emit(`rt.stackRestore(${lp2.smark}, ${st});`);
+      this.close();
+      this.emit(`rt.exit(${st});`);
+      return;
+    }
     // 借用遍历（core/02 §4.3、§4.4）：循环开始时取遍历视图，元素位置来自视图——
     // 循环中容器重新分配时，下一次经视图访问即报失效（R0 §2）
     const src = this.gplace(it);
@@ -2396,6 +2563,12 @@ export class JsGen {
     const st = this.site(s.span);
     if (s.itemMode !== "own" || s.iterMode !== "own") throw new Unsupported("for 的两处 own 须同时出现（E0211）", s.span);
     if (s.second !== null) throw new Unsupported("for own 的双绑定", s.span);
+    // FC-16：绕过 E0211 对 arena 胖指针执行 `for own x in own s` 直接抛 TypeConfusion
+    const iterTy = this.resolveExprArenaTy(s.iter);
+    if (iterTy !== null && isArenaRef(iterTy)) {
+      this.emit(`rt.typeConfusion("jrt：arena 胖指针不支持消费式迭代 for own", ${st});`);
+      return;
+    }
     this.emit(`rt.enter();`);
     const own = this.gv({ kind: "OwnExpr", inner: s.iter, span: s.iter.span });
     const box = `$own${this.tmpN++}`;
@@ -2734,7 +2907,18 @@ export class JsGen {
         return { code: this.tmp(`rt.take(${this.gplace(e.inner)}, ${st})`), isPlace: false };
       case "UnaryExpr": {
         // P-28：前缀 `*` 是位置投影：操作数的盒内容 / guard 被借表项的位置（当值用时由 gv 的 rt.use 复制）
-        if (e.op === "*") return { code: this.tmp(`rt.derefPlace(${this.gplace(e.operand)}, ${st})`), isPlace: true };
+        if (e.op === "*") {
+          const opTy = this.resolveExprArenaTy(e.operand);
+          if (opTy !== null && isArenaRef(opTy)) {
+            const ptrCode = this.gplace(e.operand);
+            const op: ArenaOpKind = isArenaSliceOrStr(opTy, this.expandAliasFn) ? "borrow_read_slice" : "read_copy";
+            const code = this.tmp(
+              this.arenaEmit.emitAccess({ op, track: "safe_direct", ptrCode, span: e.span, astNode: e }, st),
+            );
+            return { code, isPlace: false };
+          }
+          return { code: this.tmp(`rt.derefPlace(${this.gplace(e.operand)}, ${st})`), isPlace: true };
+        }
         const tsParam = this.exprTypeSetParam(e.operand);
         if (tsParam !== null) {
           const cands = this.fn?.typeSetParams.get(tsParam);
@@ -2755,6 +2939,32 @@ export class JsGen {
       case "FieldExpr": {
         const asPath = this.staticPath(e);
         if (asPath !== null) return asPath;
+        // `@safe` 单字段读取：`p.f` / `s[i].f` 经单一出口发 `read_field`（不入 active_reads、不持 KR、不查 active_muts）
+        const tgtTy = this.resolveExprArenaTy(e.target);
+        if (tgtTy !== null && isArenaRef(tgtTy)) {
+          const ptrCode = this.gplace(e.target);
+          const code = this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "read_field", track: "safe_direct", ptrCode, fieldPath: [e.name], span: e.span, astNode: e },
+              st,
+            ),
+          );
+          return { code, isPlace: false };
+        }
+        if (e.target.kind === "IndexExpr") {
+          const idxTgtTy = this.resolveExprArenaTy(e.target.target);
+          if (idxTgtTy !== null && isArenaRef(idxTgtTy) && !this.isRangeExpr(e.target.index)) {
+            const ptrCode = this.gplace(e.target.target);
+            const indexCode = this.gp(e.target.index).code;
+            const code = this.tmp(
+              this.arenaEmit.emitAccess(
+                { op: "read_field", track: "safe_direct", ptrCode, indexCode, fieldPath: [e.name], span: e.span, astNode: e },
+                st,
+              ),
+            );
+            return { code, isPlace: false };
+          }
+        }
         const base = this.gplace(e.target);
         if (this.externTmps.has(base)) return { code: this.extValueUse(), isPlace: false };
         return { code: this.tmp(`rt.subLoc(${base}, ${JSON.stringify(e.name)})`), isPlace: true };
@@ -2766,6 +2976,26 @@ export class JsGen {
         return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(e.name)}, ${st})`), isPlace: false };
       }
       case "IndexExpr": {
+        const idxTgtTy = this.resolveExprArenaTy(e.target);
+        if (idxTgtTy !== null && isArenaRef(idxTgtTy)) {
+          const ptrCode = this.gplace(e.target);
+          if (this.isRangeExpr(e.index)) {
+            const range = e.index as Extract<Expr, { kind: "BinaryExpr" }>;
+            const lo = this.gv(range.left);
+            const hi = this.gv(range.right);
+            const hiAdj = range.op === "..=" ? `rt.val(${hi}, ${st}).v + 1n` : `rt.val(${hi}, ${st}).v`;
+            return { code: this.tmp(`rt.arenaSubSlice(${ptrCode}, rt.val(${lo}, ${st}).v, ${hiAdj}, ${st})`), isPlace: false };
+          }
+          // `@safe` 单元素读 `s[i]`（整值复制位：过校验与 active_muts，按位复制）
+          const indexCode = this.gp(e.index).code;
+          const code = this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "read_copy", track: "safe_direct", ptrCode, indexCode, span: e.span, astNode: e },
+              st,
+            ),
+          );
+          return { code, isPlace: false };
+        }
         const t = this.gplace(e.target);
         if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         const unchk = e.target.kind === "IdentExpr" && this.uncheckSeqs.has(e.target.name);
@@ -2946,6 +3176,20 @@ export class JsGen {
           const n = this.gv(op.head.len);
           const v = this.gv(op.init.value);
           return { code: this.tmp(`rt.allocStack(${n}, ${v}, ${st})`), isPlace: false };
+        }
+        // S2.3-2：`new arena(a) T { … }`（A-S2：类型头参数 a 先于操作数，各求值一次）
+        if (e.head.ctor === "arena") {
+          if (e.head.arena === null) throw new Unsupported("new arena 缺少域参数", e.span);
+          const aCell = this.lookup(e.head.arena);
+          if (aCell === null) throw new Unsupported(`未定义的 Arena 绑定 ${e.head.arena}`, e.span);
+          const aLoc = this.tmp(`rt.place(${aCell}, ${st})`);
+          const v = this.gv(e.operand);
+          const op = e.operand;
+          const tn =
+            op.kind === "ConstructExpr" && op.head.kind === "ScalarHead" ? JSON.stringify(op.head.name)
+            : op.kind === "ConstructExpr" && op.head.kind === "RecordHead" ? JSON.stringify(nomName(op.head.type))
+            : `J.typeName(${v})`;
+          return { code: this.tmp(`rt.arenaAllocObj(${aLoc}, ${tn}, ${v}, ${st})`), isPlace: false };
         }
         if (e.head.ctor !== "heap" && e.head.ctor !== "handle") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
         // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
@@ -3497,11 +3741,14 @@ export class JsGen {
   private emitGenericFnCall(f: FnInfo, e: Extract<Expr, { kind: "CallExpr" }>, st: string, want: TypeExpr | null = null): string {
     const blueprint = this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`);
     const tps = this.effectiveTypeParams(f.decl, blueprint);
-    const args = e.args.map((a, i) => this.argByParam(a, f.decl.params[i]?.type ?? null));
-    if (tps.length === 0) return this.tmp(`${f.js}(${args.join(", ")})`);
+    const guardVars: string[] = [];
+    const dynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
+    if (dynVar !== null) this.emit(`const ${dynVar} = [];`);
+    const args = e.args.map((a, i) => this.argByParam(a, f.decl.params[i]?.type ?? null, guardVars, dynVar));
+    if (tps.length === 0) return this.wrapCallWithGuards(`${f.js}(${args.join(", ")})`, guardVars, dynVar, st);
     const lead = this.genericFnLead(f, tps, e, st);
     if (typeof lead === "string") return lead;
-    return this.tmp(`${f.js}(${[...lead, ...args].join(", ")})`);
+    return this.wrapCallWithGuards(`${f.js}(${[...lead, ...args].join(", ")})`, guardVars, dynVar, st);
   }
 
   /** R7-B2 / R9-M5：泛型自由函数的前导 `[__td…, __ts…]`——字典只来自检查器注解（调用点或作值点），
@@ -3706,6 +3953,7 @@ export class JsGen {
         this.structs.has(owner) ||
         this.enums.has(owner) ||
         SCALARS.has(owner) ||
+        owner === "BumpArena" ||
         owner === "Vec" ||
         owner === "SlotBuf" ||
         owner === "String" ||
@@ -3713,10 +3961,17 @@ export class JsGen {
         owner === "literal" ||
         this.methods.has(owner)
       ) {
-        const args = e.args.map((a, i) => this.argByParam(a, this.callArgParamType(c, i, owner)));
+        const guardVars: string[] = [];
+        const dynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
+        if (dynVar !== null) this.emit(`const ${dynVar} = [];`);
+        const args = e.args.map((a, i) => this.argByParam(a, this.callArgParamType(c, i, owner), guardVars, dynVar));
         // R5-B3：静态解析出的泛型关联函数直接调 M_ 发射体（注解建字典）
         const directS = this.emitGenericMethodCall(c, e, null, args, st, want, owner);
-        if (directS !== null) return directS;
+        if (directS !== null) {
+          if (guardVars.length === 0 && dynVar === null) return directS;
+          this.emit(`rt.dropTempCells(${this.guardListCode(guardVars, dynVar)}, ${st});`);
+          return directS;
+        }
         // R7-B2/R7-B5：关联函数前导字典（callInst 的 impl+方法层全序；Vec.new 等无 impl 实体的内建构造取 ctorInst）
         const dd = this.callLead(e, st);
         const statNote = e.inst?.call ?? null;
@@ -3731,7 +3986,7 @@ export class JsGen {
         const dictArg = cd !== null
           ? `, ${cd}${idArg}`
           : idArg !== "" ? `, undefined${idArg}` : needsDicts ? `, ${this.unr(`泛型关联函数 ${owner}.${c.name} 缺检查器实例化注解`)}` : "";
-        return this.tmp(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dictArg})`);
+        return this.wrapCallWithGuards(`rt.callStatic(${JSON.stringify(owner)}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dictArg})`, guardVars, dynVar, st);
       }
       if (identOwner && this.importAliases.has(rawOwner)) {
         const f = (c.declKey !== undefined ? this.fns.get(unameOfKey(c.declKey)) : undefined) ?? this.fns.get(c.name);
@@ -3743,19 +3998,98 @@ export class JsGen {
       }
     }
     if (c.kind === "FieldExpr") {
-      // 右值接收者是语句级临时（core/03 §3.4）：语句出口析构，其上的视图随之失效
-      const recv = this.gplace(c.target);
+      // S2.3-2 Arena 胖指针闭集内建方法分派（get / get_opt / get_mut / set / len / at / eq / clone，单一真值源 sema/builtin_index.ts）
+      const arenaRecvTy = this.resolveExprArenaTy(c.target);
+      if (arenaRecvTy !== null && isArenaRef(arenaRecvTy) && isArenaBuiltinMethodName(arenaRecvTy, c.name, this.expandAliasFn)) {
+        const ptrCode = this.gplace(c.target);
+        if (c.name === "len" && e.args.length === 0) {
+          return this.tmp(`rt.arenaLen(${ptrCode}, ${st})`);
+        }
+        if (c.name === "at" && e.args.length === 1) {
+          return this.tmp(`rt.arenaAt(${ptrCode}, ${this.gp(e.args[0]!.value).code}, ${st})`);
+        }
+        if (c.name === "eq" && e.args.length === 1) {
+          return this.tmp(`rt.eq(${ptrCode}, ${this.gp(e.args[0]!.value).code}, ${st})`);
+        }
+        if (c.name === "clone" && e.args.length === 0) {
+          return this.tmp(`rt.call(${ptrCode}, "clone", [], ${st})`);
+        }
+        if (c.name === "set" && e.args.length === 1) {
+          const rhsCode = this.gv(e.args[0]!.value);
+          return this.tmp(
+            this.arenaEmit.emitAccess(
+              { op: "write_single", track: "default_err", ptrCode, rhsCode, span: e.span, astNode: e },
+              st,
+            ),
+          );
+        }
+        if ((c.name === "get" || c.name === "get_opt" || c.name === "get_mut") && e.args.length === 0) {
+          // 走到此处表示未由 ValStmt/VarStmt/CallArg/MethodRecv 拦截：按 Other 角色经单一出口发射
+          const res = this.emitArenaGetWithRole({ kind: "Other" }, e);
+          if (res !== null) return res.code;
+        }
+      }
+
+      const guardVars: string[] = [];
+      const dynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
+      if (dynVar !== null) this.emit(`const ${dynVar} = [];`);
+
+      // S2.3-2 调用级 Arena 接收者借用（① `@safe` 穿透 `p.m()`；② 默认轨 `p.get()?.m()` / `p.get_mut()?.m()`；③ `@safe` `(*p).m()` / `s[i].m()` / `p.f.mut_m()`）
+      let recv: string;
+      const arenaRecvGet = this.emitArenaGetWithRole({ kind: "MethodRecv" }, c.target);
+      if (arenaRecvGet !== null) {
+        if (arenaRecvGet.isGuard) {
+          const gLoc = this.tmp(`rt.tmp(${arenaRecvGet.code}, ${st})`);
+          guardVars.push(gLoc);
+          recv = this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        } else {
+          recv = this.tmp(`rt.tmp(${arenaRecvGet.code}, ${st})`);
+        }
+      } else if (arenaRecvTy !== null && isArenaRef(arenaRecvTy)) {
+        const ptrCode = this.gplace(c.target);
+        const isMutSelf = this.isTargetMethodMutSelf(this.resolveType(arenaRecvTy.inner), c.name, e);
+        const op: ArenaOpKind = isMutSelf ? "borrow_mut_obj" : "borrow_read_obj";
+        const gCode = this.arenaEmit.emitAccess(
+          { op, track: "safe_direct", ptrCode, span: e.span, astNode: e },
+          st,
+        );
+        const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+        guardVars.push(gLoc);
+        recv = this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+      } else if (lastArenaIndirectionInExpr(c.target, this.resolveExprArenaTy) !== null) {
+        const peeled = this.peelLastArenaIndirection(c.target);
+        if (peeled !== null) {
+          const ptrCode = this.gplace(peeled.ptrExpr);
+          const indexCode = peeled.indexExpr !== undefined ? this.gp(peeled.indexExpr).code : undefined;
+          const isMutSelf = this.isTargetMethodMutSelf(this.resolveExprArenaTy(c.target), c.name, e);
+          const op: ArenaOpKind = isMutSelf ? "borrow_mut_obj" : "borrow_read_obj";
+          const gCode = this.arenaEmit.emitAccess(
+            { op, track: "safe_direct", ptrCode, indexCode, fieldPath: peeled.fieldPath, span: e.span, astNode: e },
+            st,
+          );
+          const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+          guardVars.push(gLoc);
+          recv = this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        } else {
+          recv = this.gplace(c.target);
+        }
+      } else {
+        // 右值接收者是语句级临时（core/03 §3.4）：语句出口析构，其上的视图随之失效
+        recv = this.gplace(c.target);
+      }
       if (this.externTmps.has(recv)) return this.extValueUse();
-      const args = e.args.map((a, i) => this.tmp(this.argByParam(a, this.callArgParamType(c, i, null))));
+      const args = e.args.map((a, i) => this.tmp(this.argByParam(a, this.callArgParamType(c, i, null), guardVars, dynVar)));
       const recvTs = this.exprTypeSetParam(c.target);
       if (recvTs !== null) {
         const cands = this.fn?.typeSetParams.get(recvTs);
         if (cands !== undefined && cands.length > 0) {
           // R7-B2：类型集分派——方法层字典走注解，impl 层字典由接收者值携带
           const dd = this.callDicts(e, st);
-          return this.emitTypeSetSwitch(recvTs, cands, (cand) =>
+          const out = this.emitTypeSetSwitch(recvTs, cands, (cand) =>
             `rt.callForType(${JSON.stringify(cand.head)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
           );
+          if (guardVars.length > 0 || dynVar !== null) this.emit(`rt.dropTempCells(${this.guardListCode(guardVars, dynVar)}, ${st});`);
+          return out;
         }
       }
       // S1.6 M2：接收者静态落在类型形参上时（含字段、下标、返回值、闭包捕获），方法须在 bound 内
@@ -3763,7 +4097,7 @@ export class JsGen {
       if (recvTp !== null && c.name !== "dyn_type_id") {
         const allowed = this.allowedMethodsForTypeParam(recvTp);
         if (allowed !== null && !allowed.includes(c.name)) {
-          return this.tmp(`rt.boundViolation(${JSON.stringify(recvTp.name)}, ${JSON.stringify(c.name)}, ${st})`);
+          return this.wrapCallWithGuards(`rt.boundViolation(${JSON.stringify(recvTp.name)}, ${JSON.stringify(c.name)}, ${st})`, guardVars, dynVar, st);
         }
       }
       const sc = this.exprScalar(c.target);
@@ -3776,24 +4110,43 @@ export class JsGen {
         // R7-B2：bound 接收者——方法层字典走注解（rt.callBound → rt.call 前插），impl 字典取自接收者值
         const dd = this.callDicts(e, st);
         const scFull = dd !== null ? (scArg !== "" ? scArg : `, undefined`) : scArg;
-        return this.tmp(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
+        return this.wrapCallWithGuards(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`, guardVars, dynVar, st);
       }
       // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
       const recvDeclTy = this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null;
       if (recvDeclTy !== null && this.memberTy(recvDeclTy, c.name)?.kind === "TypeFn") {
         const fv = this.tmp(this.gp(c).code);
-        return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
+        return this.wrapCallWithGuards(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`, guardVars, dynVar, st);
       }
       // 台账 D119：句柄观测方法在接收者静态类型是 `handle T` / `handle(own) T` 时，把 `T` 的类型名带给 jrt 校验 type_id
       const hp = HANDLE_OBSERVERS.has(c.name) ? this.handlePointee(recvDeclTy) : null;
-      if (hp !== null) return this.tmp(`rt.callHandle(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}, ${JSON.stringify(hp)})`);
+      if (hp !== null) return this.wrapCallWithGuards(`rt.callHandle(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}, ${JSON.stringify(hp)})`, guardVars, dynVar, st);
       // R7-B2：静态可解析的泛型方法直接调 M_ 发射体（注解建字典）
-      const direct = this.emitGenericMethodCall(c, e, recv, args, st, want, null);
-      if (direct !== null) return direct;
+      if (guardVars.length === 0 && dynVar === null) {
+        const direct = this.emitGenericMethodCall(c, e, recv, args, st, want, null);
+        if (direct !== null) return direct;
+      } else {
+        // 含调用级 Arena 守卫时将直接调用包在 try/finally 中确保守卫及时释放
+        const savedOut = this.lines.length;
+        const direct = this.emitGenericMethodCall(c, e, recv, args, st, want, null);
+        if (direct !== null) {
+          const emittedLines = this.lines.splice(savedOut);
+          const resVar = `$r${this.tmpN++}`;
+          this.emit(`let ${resVar};`);
+          this.open(`try`);
+          for (const ln of emittedLines) this.lines.push("  " + ln);
+          this.emit(`${resVar} = ${direct};`);
+          this.close(` finally {`);
+          this.indent++;
+          this.emit(`rt.dropTempCells(${this.guardListCode(guardVars, dynVar)}, ${st});`);
+          this.close();
+          return resVar;
+        }
+      }
       // R7-B2：dyn/未直发的调用——方法层字典走注解，impl 字典取自接收者值
       const dd = this.callDicts(e, st);
       const scFull = dd !== null ? (scArg !== "" ? scArg : `, undefined`) : scArg;
-      return this.tmp(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`);
+      return this.wrapCallWithGuards(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`, guardVars, dynVar, st);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
       if (c.name === "assert") {
@@ -3810,16 +4163,19 @@ export class JsGen {
     }
     // 经函数值调用：形参、闭包值、函数名之外的被调表达式
     const fv = this.gp(c).code;
-    const args = e.args.map((a) => this.arg(a));
-    return this.tmp(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`);
+    const fnGuardVars: string[] = [];
+    const fnDynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
+    if (fnDynVar !== null) this.emit(`const ${fnDynVar} = [];`);
+    const args = e.args.map((a) => this.arg(a, fnGuardVars, fnDynVar));
+    return this.wrapCallWithGuards(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`, fnGuardVars, fnDynVar, st);
   }
 
   /** 解析方法/关联函数第 i 个实参对应的形参声明类型（供 dyn 形参擦除；解析不出返回 null） */
   private callArgParamType(c: Extract<Expr, { kind: "FieldExpr" }>, argIdx: number, staticOwner: string | null): TypeExpr | null {
     let key: string | null = staticOwner;
     if (key === null) {
-      let recvTy = this.tyOf(c.target);
-      if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
+      let recvTy = this.resolveType(this.tyOf(c.target));
+      if (recvTy?.kind === "TypeRef" && (recvTy.ctor === "heap" || recvTy.ctor === "arena")) recvTy = this.resolveType(recvTy.inner);
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(nomName(recvTy)) : null;
     }
     if (key === null) return null;
@@ -3831,32 +4187,103 @@ export class JsGen {
 
   /** 实参位按形参声明类型取值：`dyn` / `heap dyn` 形参走擦除，其余同 `arg`。
       （P-25 取消 `[N]T` / `Vec<T>` → `[]T` 隐式降级后，切片形参只收切片值，不再在此 demote） */
-  private argByParam(a: { mode: "mut" | "own" | null; value: Expr }, want: TypeExpr | null): string {
-    if (a.mode === "own") return this.arg(a);
+  private argByParam(
+    a: { mode: "mut" | "own" | null; value: Expr },
+    want: TypeExpr | null,
+    guardVars?: string[],
+    dynVar?: string | null,
+  ): string {
+    if (a.mode === "own") return this.arg(a, guardVars, dynVar);
     const w = this.resolveType(want);
-    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.arg(a);
+    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.arg(a, guardVars, dynVar);
     if (a.mode === "mut" && (w?.kind === "TypeDyn" || (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn"))) {
-      return this.gplace(a.value);
+      return this.arg(a, guardVars, dynVar);
     }
     if (this.isDynValue(a.value)) return this.gv(a.value); // S5c-5：栈 dyn 实参按 coerce / ty 判定
     // `heap dyn` 形参：检查器的 compat 对 `heap X → heap dyn` 不产生转换链（ToHeapDyn 没有产生路径），仍按形参类型借堆壳
     if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
-    return this.arg(a);
+    return this.arg(a, guardVars, dynVar);
   }
 
-  /** 实参：own 移出；mut 与只读传位置（右值放入临时）（R0 §3） */
-  private arg(a: { mode: "mut" | "own" | null; value: Expr }): string {
+  /** 实参：own 移出；mut 与只读传位置（右值放入临时）（R0 §3）；S2.3-2 接入调用级 Arena 读/写借用 */
+  private arg(
+    a: { mode: "mut" | "own" | null; value: Expr },
+    guardVars?: string[],
+    dynVar?: string | null,
+  ): string {
+    const st = this.site(a.value.span);
     if (a.mode === "own") {
       const v = this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span });
       return this.held(v, a.value.span);
+    }
+    // S2.3-2 读借用入口 2：`foo(p.get()?)` / `foo(s.get()?)` 经单一真值源 classifyArenaGetRole 判定并登记调用级守卫
+    if (a.mode === null && guardVars !== undefined) {
+      const arenaArgGet = this.emitArenaGetWithRole({ kind: "CallArg", mode: a.mode }, a.value);
+      if (arenaArgGet !== null) {
+        if (arenaArgGet.isGuard) {
+          const gLoc = this.tmp(`rt.tmp(${arenaArgGet.code}, ${st})`);
+          guardVars.push(gLoc);
+          return this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        }
+        return this.tmp(`rt.tmp(${arenaArgGet.code}, ${st})`);
+      }
+      // `@safe` 只读实参 `foo(*p)` / `foo(*s)` / `foo(s[i])`：登记 active_reads / active_slice_reads + KR，调用返回即释
+      if (a.value.kind === "UnaryExpr" && a.value.op === "*") {
+        const opTy = this.resolveExprArenaTy(a.value.operand);
+        if (opTy !== null && isArenaRef(opTy)) {
+          const ptrCode = this.gplace(a.value.operand);
+          const op: ArenaOpKind = isArenaSliceOrStr(opTy, this.expandAliasFn) ? "borrow_read_slice" : "borrow_read_obj";
+          const gCode = this.arenaEmit.emitAccess(
+            { op, track: "safe_direct", ptrCode, span: a.value.span, astNode: a.value },
+            st,
+          );
+          const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+          guardVars.push(gLoc);
+          return this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        }
+      }
+      if (a.value.kind === "IndexExpr" && !this.isRangeExpr(a.value.index)) {
+        const idxTy = this.resolveExprArenaTy(a.value.target);
+        if (idxTy !== null && isArenaRef(idxTy)) {
+          const ptrCode = this.gplace(a.value.target);
+          const indexCode = this.gp(a.value.index).code;
+          const gCode = this.arenaEmit.emitAccess(
+            { op: "borrow_read_obj", track: "safe_direct", ptrCode, indexCode, span: a.value.span, astNode: a.value },
+            st,
+          );
+          const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+          guardVars.push(gLoc);
+          return this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        }
+      }
+    }
+    // S2.3-2 写入口 2：`mut` 实参经 arena 路径（`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])`、`f(mut s[i].f)`）登记 active_muts + KR
+    if (a.mode === "mut" && guardVars !== undefined && lastArenaIndirectionInExpr(a.value, this.resolveExprArenaTy) !== null) {
+      const peeled = this.peelLastArenaIndirection(a.value);
+      if (peeled !== null) {
+        const ptrCode = this.gplace(peeled.ptrExpr);
+        const indexCode = peeled.indexExpr !== undefined ? this.gp(peeled.indexExpr).code : undefined;
+        const gCode = this.arenaEmit.emitAccess(
+          { op: "borrow_mut_obj", track: "safe_direct", ptrCode, indexCode, fieldPath: peeled.fieldPath, span: a.value.span, astNode: a.value },
+          st,
+        );
+        const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+        guardVars.push(gLoc);
+        const authLoc = this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+        if (this.leafDyn(a.value) !== null) return this.tmp(`rt.dynOf(${authLoc}, ${st}${this.dynHintArg(a.value)})`);
+        return authLoc;
+      }
     }
     // S5c-1：只读实参带 ToDyn（或壳的臂带）——按擦除位取值，不论被调签名能否在这里解析（闭包、函数值的形参）
     if (a.mode === null && (this.leafDyn(a.value) !== null || this.shellHasDyn(a.value))) return this.gv(a.value);
     // S5e：`mut` 实参带 ToDyn（擦除为 `mut dyn`）——就地擦除位置：dynOf 返回同一位置（写透），并按检查器记下的源类型挂字典、
     // 规范化具名槽里的静态串（P-25 DO-3；切片、`str` 的 `impl` 分派要它）
-    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
-    // `mut` 实参：被调方经它改写，根对象被围栏借用时拦在传参处（设计卡 §2.7.2；别名里的位置解析到同一个根）
-    if (a.mode === "mut") return this.tmp(`rt.mutPlace(${this.gplace(a.value)}, ${this.site(a.value.span)})`);
+    if (a.mode === "mut" && this.leafDyn(a.value) !== null) return this.tmp(this.dynOfExpr(a.value, st));
+    // `mut` 实参：被调方经它改写，根对象被围栏借用时拦在传参处（设计卡 §2.7.2；R4 `m[i]` 经 dynVar 收集调用级守卫）
+    if (a.mode === "mut") {
+      const cgArg = dynVar !== null && dynVar !== undefined ? `, ${dynVar}` : "";
+      return this.tmp(`rt.mutPlace(${this.gplace(a.value)}, ${st}${cgArg})`);
+    }
     return this.gplace(a.value);
   }
 
@@ -3954,9 +4381,289 @@ export class JsGen {
     const e: Expr = value ?? { kind: "IdentExpr", name, span };
     return this.gv(e, fdType);
   }
+
+  // ---- S2.3-2 Arena 代码生成辅助（全部静态 arena 访问经 arenaEmit.emitAccess 单一出口） ----
+
+  private isRangeExpr(e: Expr): boolean {
+    return e.kind === "BinaryExpr" && (e.op === ".." || e.op === "..=");
+  }
+
+  private emitArenaPropagate(resCode: string, span: SourceSpan): string {
+    const st = this.site(span);
+    this.open(`if (rt.isFail(${resCode}, ${st}))`);
+    this.emit(`const $pv = rt.propagate(${resCode}, ${this.fn?.fallible ?? false}, ${st});`);
+    this.emit(`rt.unwindTo(${this.fn?.d0 ?? "0"}, ${st});`);
+    this.emit(`rt.stackRestore(${this.fn?.smark ?? "0"}, ${st});`);
+    this.emit(`return $pv;`);
+    this.close();
+    return this.tmp(`rt.unwrap(${resCode}, ${st})`);
+  }
+
+  /**
+   * 经中立层单一真值源 `classifyArenaGetRole` 分派 `get()` / `get_opt()` / `get_mut()` 并从 `ArenaEmitter.emitAccess` 发射。
+   */
+  private emitArenaGetWithRole(
+    parent: ArenaGetParent,
+    e: Expr,
+  ): { readonly code: string; readonly isGuard: boolean } | null {
+    const cls = classifyArenaGetRole(parent, e, this.resolveExprArenaTy, this.expandAliasFn);
+    if (cls === null) return null;
+    const st = this.site(e.span);
+    const { call, role } = cls;
+    if (
+      call.method === "get" &&
+      (role === "local_bind_read" || role === "ro_arg" || role === "method_recv" || role === "view_borrow")
+    ) {
+      this.onArenaBorrowGet?.(call.callExpr.span);
+    }
+    const ptrCode = this.gplace(call.recv);
+    let op: ArenaOpKind;
+    let track: "default_err" | "default_opt" = call.method === "get_opt" ? "default_opt" : "default_err";
+    switch (role) {
+      case "view_borrow":
+        op = "borrow_read_slice";
+        break;
+      case "local_bind_mut":
+        op = isArenaSliceOrStr(call.recvTy, this.expandAliasFn) ? "borrow_mut_slice" : "borrow_mut_obj";
+        break;
+      case "local_bind_read":
+      case "ro_arg":
+        op = "borrow_read_obj";
+        break;
+      case "method_recv":
+        op = call.method === "get_mut" ? "borrow_mut_obj" : "borrow_read_obj";
+        break;
+      case "copy_slot":
+        op = "read_copy";
+        break;
+    }
+    const raw = this.tmp(
+      this.arenaEmit.emitAccess({ op, track, ptrCode, span: e.span, astNode: e }, st),
+    );
+    const code = call.unwrapped ? this.emitArenaPropagate(raw, e.span) : raw;
+    const isGuard = op !== "read_copy" && (call.unwrapped || track === "default_opt");
+    return { code, isGuard };
+  }
+
+  private peelLastArenaIndirection(
+    e: Expr,
+  ): { readonly ptrExpr: Expr; readonly ptrTy: ArenaRefType; readonly indexExpr?: Expr; readonly fieldPath: string[] } | null {
+    const fields: string[] = [];
+    let cur: Expr = e;
+    for (;;) {
+      if (cur.kind === "UnaryExpr" && cur.op === "*") {
+        const ot = this.resolveExprArenaTy(cur.operand);
+        if (isArenaRef(ot)) return { ptrExpr: cur.operand, ptrTy: ot, fieldPath: fields.reverse() };
+        cur = cur.operand;
+        continue;
+      }
+      if (cur.kind === "FieldExpr") {
+        const tt = this.resolveExprArenaTy(cur.target);
+        fields.push(cur.name);
+        if (isArenaRef(tt)) return { ptrExpr: cur.target, ptrTy: tt, fieldPath: fields.reverse() };
+        cur = cur.target;
+        continue;
+      }
+      if (cur.kind === "IndexExpr") {
+        const tt = this.resolveExprArenaTy(cur.target);
+        if (isArenaRef(tt) && !this.isRangeExpr(cur.index)) {
+          return { ptrExpr: cur.target, ptrTy: tt, indexExpr: cur.index, fieldPath: fields.reverse() };
+        }
+        return null;
+      }
+      return null;
+    }
+  }
+
+  private isTargetMethodMutSelf(
+    recvInnerTy: TypeExpr | null,
+    methodName: string,
+    callExpr: Extract<Expr, { kind: "CallExpr" }>,
+  ): boolean {
+    const r = this.resolveType(recvInnerTy);
+    if (r === null || r.kind !== "TypeName") return false;
+    const owner = this.resolveOwnerName(nomName(r));
+    const infos = this.methods.get(owner)?.get(methodName);
+    if (infos === undefined || infos.length === 0) return false;
+    const implId = callExpr.inst?.call?.implId;
+    const hit = (implId !== undefined ? infos.find((i) => i.implId === implId) : undefined) ?? infos[0];
+    return hit?.decl.params.find((p) => p.isSelf)?.mode === "mut";
+  }
+
+  private emitArenaClosureMutCapture(init: Expr, capName: string, st: string): string {
+    const peeled = this.peelLastArenaIndirection(init);
+    if (peeled === null) return this.gplace(init);
+    const ptrCode = this.gplace(peeled.ptrExpr);
+    const indexCode = peeled.indexExpr !== undefined ? this.gp(peeled.indexExpr).code : undefined;
+    const gCode = this.arenaEmit.emitAccess(
+      { op: "borrow_mut_obj", track: "safe_direct", ptrCode, indexCode, fieldPath: peeled.fieldPath, span: init.span, astNode: init },
+      st,
+    );
+    const cell = `$ac${this.tmpN++}`;
+    this.emit(`const ${cell} = rt.decl(${JSON.stringify(`<arena cap ${capName}>`)}, ${gCode}, true, ${st});`);
+    return this.tmp(`rt.arenaGuardAt(rt.read(${cell}, ${st}), ${st})`);
+  }
+
+  private guardListCode(guardVars: readonly string[], dynVar: string | null): string {
+    if (dynVar === null) return `[${guardVars.join(", ")}]`;
+    if (guardVars.length === 0) return dynVar;
+    return `[${guardVars.join(", ")}, ...${dynVar}]`;
+  }
+
+  private wrapCallWithGuards(
+    callJs: string,
+    guardVars: readonly string[],
+    dynVar: string | null,
+    st: string,
+  ): string {
+    if (guardVars.length === 0 && dynVar === null) return this.tmp(callJs);
+    const out = `$r${this.tmpN++}`;
+    this.emit(`let ${out};`);
+    this.open(`try`);
+    this.emit(`${out} = ${callJs};`);
+    this.close(` finally {`);
+    this.indent++;
+    this.emit(`rt.dropTempCells(${this.guardListCode(guardVars, dynVar)}, ${st});`);
+    this.close();
+    return out;
+  }
+
+  /**
+   * 写入口 6b：直接经 arena 胖指针的 `@safe` 赋值/复合赋值（不含 PlaceCall）。
+   * 沿 `LValue.path` 查找距叶最近的 `arena` 间接；若命中，按规范求值序先算右值（`=`）再过 `ArenaEmitter.emitAccess("write_single")` 写入。
+   */
+  private tryEmitArenaDirectAssign(
+    t: LValue,
+    c: string,
+    op: string,
+    value: Expr,
+    span: SourceSpan,
+    st: string,
+  ): boolean {
+    let ty: TypeExpr | null = this.declTypes.get(c) ?? null;
+    let lastArenaIdx = -1;
+    let hasPlaceCallAfter = false;
+    let hasNonArenaIndexAfter = false;
+    for (let i = 0; i < t.path.length; i++) {
+      const seg = t.path[i]!;
+      const rty = this.resolveType(ty);
+      if (seg.kind === "PlaceCall") {
+        if (lastArenaIdx >= 0) hasPlaceCallAfter = true;
+        ty = rty !== null && rty.kind === "TypeRef" ? (this.resolveType(rty.inner) ?? rty.inner) : null;
+        continue;
+      }
+      if (rty !== null && isArenaRef(rty)) {
+        lastArenaIdx = i;
+        hasPlaceCallAfter = false;
+        hasNonArenaIndexAfter = false;
+        if (seg.kind === "field") ty = this.memberTy(rty, seg.name);
+        else if (seg.kind === "deref") ty = this.resolveType(rty.inner) ?? rty.inner;
+        else if (seg.kind === "index") {
+          const inner = this.resolveType(rty.inner) ?? rty.inner;
+          ty = inner.kind === "TypeSlice" ? inner.elem : null;
+        }
+        continue;
+      }
+      if (lastArenaIdx >= 0 && seg.kind === "index") hasNonArenaIndexAfter = true;
+      if (ty === null) continue;
+      if (seg.kind === "field") ty = this.memberTy(ty, seg.name);
+      else if (seg.kind === "index") {
+        const r = this.resolveType(ty);
+        ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
+          : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+      } else if (seg.kind === "deref") {
+        const r = this.resolveType(ty);
+        ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
+      }
+    }
+    if (lastArenaIdx < 0 || hasPlaceCallAfter) return false;
+
+    const prefixSegs = t.path.slice(0, lastArenaIdx);
+    const arenaSeg = t.path[lastArenaIdx]!;
+    const tailSegs = t.path.slice(lastArenaIdx + 1);
+
+    // 若 arena 间接之后还穿过非 arena 下标（如 `p.arr[i] = v`）：经 borrow_mut_obj 临时守卫定位并写入，完毕即释
+    if (hasNonArenaIndexAfter) {
+      const rhsCode = op === "=" ? this.gv(value) : "";
+      let p = this.tmp(`rt.place(${c}, ${st})`);
+      p = this.lvaluePath(t, prefixSegs, p, st);
+      const indexCode = arenaSeg.kind === "index" ? this.gp(arenaSeg.index).code : undefined;
+      const gFieldPath = arenaSeg.kind === "field" ? [arenaSeg.name] : [];
+      const gCode = this.arenaEmit.emitAccess(
+        { op: "borrow_mut_obj", track: "safe_direct", ptrCode: p, indexCode, fieldPath: gFieldPath, span, astNode: value },
+        st,
+      );
+      const gLoc = this.tmp(`rt.tmp(${gCode}, ${st})`);
+      this.open(`try`);
+      let cur = this.tmp(`rt.arenaGuardAt(rt.lread(${gLoc}, ${st}), ${st})`);
+      if (op === "=") {
+        const lastTail = tailSegs[tailSegs.length - 1]!;
+        if (lastTail.kind === "index") {
+          for (const sg of tailSegs.slice(0, -1)) cur = this.lvalueSeg(cur, sg, st, null);
+          const ix = this.gp(lastTail.index).code;
+          this.emit(`rt.indexSet(${cur}, ${ix}, ${rhsCode}, false, ${st});`);
+        } else {
+          for (const sg of tailSegs) cur = this.lvalueSeg(cur, sg, st, null);
+          this.emit(`rt.lwriteDyn(${cur}, ${rhsCode}, ${st});`);
+        }
+      } else {
+        for (const sg of tailSegs) cur = this.lvalueSeg(cur, sg, st, null);
+        const crhs = this.gp(value).code;
+        this.emit(`rt.compoundAssign(${JSON.stringify(op.slice(0, -1))}, ${cur}, false, ${crhs}, ${st});`);
+      }
+      this.close(` finally {`);
+      this.indent++;
+      this.emit(`rt.dropTempCell(${gLoc}, ${st});`);
+      this.close();
+      return true;
+    }
+
+    const fieldPath: string[] = [];
+    if (arenaSeg.kind === "field") fieldPath.push(arenaSeg.name);
+    for (const sg of tailSegs) {
+      if (sg.kind === "field") fieldPath.push(sg.name);
+      else return false;
+    }
+
+    if (op === "=") {
+      // core/02 §3.1 第 7 条：先求值右值，再定位左值与下标，最后写入前过全侧表写检查点
+      const rhsCode = this.gv(value);
+      let p = this.tmp(`rt.place(${c}, ${st})`);
+      p = this.lvaluePath(t, prefixSegs, p, st);
+      const indexCode = arenaSeg.kind === "index" ? this.gp(arenaSeg.index).code : undefined;
+      this.emit(
+        `${this.arenaEmit.emitAccess(
+          { op: "write_single", track: "safe_direct", ptrCode: p, indexCode, fieldPath, rhsCode, span, astNode: value },
+          st,
+        )};`,
+      );
+      return true;
+    }
+    let p = this.tmp(`rt.place(${c}, ${st})`);
+    p = this.lvaluePath(t, prefixSegs, p, st);
+    const indexCode = arenaSeg.kind === "index" ? this.gp(arenaSeg.index).code : undefined;
+    const rhsCode = this.gp(value).code;
+    this.emit(
+      `${this.arenaEmit.emitAccess(
+        {
+          op: "write_single",
+          track: "safe_direct",
+          ptrCode: p,
+          indexCode,
+          fieldPath,
+          rhsCode,
+          compoundOp: op.slice(0, -1),
+          span,
+          astNode: value,
+        },
+        st,
+      )};`,
+    );
+    return true;
+  }
 }
 
 /** 生成器的公开入口 */
-export function generateJs(inputs: readonly GenInput[], pkg: LoadedPackage | null = null): GenResult {
-  return new JsGen().generate(inputs, pkg);
+export function generateJs(inputs: readonly GenInput[], pkg: LoadedPackage | null = null, opts: GenOptions = {}): GenResult {
+  return new JsGen(opts).generate(inputs, pkg);
 }

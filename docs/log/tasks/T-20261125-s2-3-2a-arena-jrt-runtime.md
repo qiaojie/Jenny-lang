@@ -1,7 +1,7 @@
 # T-20261125-s2-3-2a-arena-jrt-runtime：`S2.3-2` 第 1 单——Arena `jrt` 运行期语义
 
 - **Agent：** `agy-code`
-- **状态：** 🚧 进行中（第 0 步设计卡 v2 已按 R1～R6 与决策 Q1 修订，待独立复核）
+- **状态：** 🔎 自检通过，待独立验收
 - **来源：** [`docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md`](../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **分支和起点：** `orch/T-20261125-s2-3-2a-arena-jrt-runtime`，`10a4b610`（对照基准 `origin/develop`；本轮基于 Q1 拍板提交 `10b57061` 修订）
 - **完整共用结构设计卡（覆盖 2a + 2b 两单）：** [`docs/plan/s2_3_2_arena_jrt_design.md`](../../plan/s2_3_2_arena_jrt_design.md)
@@ -64,9 +64,72 @@
 
 ---
 
+## 编码实施记录（2026-11-25）
+
+### 1. 做了什么与修法性质
+
+| 序号 | 改动项 | 涉及文件 | 修法性质 | 说明 |
+| :-: | :--- | :--- | :---: | :--- |
+| 1 | 中立层 `@safe` 作用域与 Arena 访问分类器下沉 + `verify/` 强制接入（含第 0 步核对补充 `D259` 与缺失 `src` 失败关闭 `skip()`） | `compiler/src/core/safe_scope.ts`、`compiler/src/core/arena_access.ts`、`compiler/src/verify/safe_attr.ts`、`compiler/src/verify/arena/arena_typing.ts`、`compiler/src/verify/borrow_cfg/ir.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/verify/ownership_checker.ts`、`docs/ledger/compiler.md` | **根本** | `core/` 零 `sema/`/`verify/` 依赖（回调注入）；`ownership_checker.ts` 保留 `var r = p.get()?` 既有域锁并登记 `D259`，`impact_scan` 零漂移 |
+| 2 | Arena `jrt` 运行期本体（`BumpArena`、全局 `ArenaTable`、LIFO 复用、R1 先增后判退役、R2 规范三条件 + `Live` 断言、`KR` 延迟释放、活跃读写侧表、`arena str` 负命名空间防假碰撞、可观测释放与 FC-8 零钩子断言、`ARENA_STALE_ACCESS` 事件、默认/可选/直访冲突分流、`ArenaError` 单一真值源登记） | `compiler/runtime/arena_rt.ts`、`compiler/runtime/jrt.ts` | **根本** | 全部运行期状态挂在 `Runtime` 实例，无模块级全局状态（E37 清洁）；测试实施期间由 `p1_p2_p5_p8` 抓出 `arena str` 字符区间与同块 `chunk.cells` 槽位假碰撞并从根源以负命名空间隔离 |
+| 3 | `BumpArena.new(cap: isize)` 负 `cap` 失败关闭 | `compiler/runtime/arena_rt.ts:324`（标 `// TEMP(T14)`） | **临时措施** | 对应规范缺口 `G-37`（决策 Q1 A5(ii)），仅 `jrt_tests.ts` 内部自检，未写锁定语料；待用户裁定 `G-37` 后按拍板退役 |
+| 4 | 后端单一发射出口 `ArenaEmitter` + `NO_ELIDE_POLICY` + `gen.ts` 全形态接入（含 R4 唯一封闭例外 `Loc.arenaSliceElem` 动态触发与纯 `.jni` 无实现体 `impl` 方法不可执行桩） | `compiler/src/backend/js/arena_emit.ts`、`compiler/src/backend/js/gen.ts` | **根本** | 消费 `sema/builtin_index.ts` 单一真值源，零 `verify/` 导入；预留第 2 单 `ArenaElidePolicy` 接口不实现开关；纯 `.jni` 蓝图方法桩消除 `E23` `E0329-P5` 误报 `illtyped` |
+| 5 | `run.ts` 自动驱动扩展 + 26 条 `S2.3-2` `exec: skip` 清零 + `grammar-sync` 生成物同步 | `compiler/src/backend/js/run.ts`、26 份 `compiler/tests/spec_corpus/` 文件、`compiler/GRAMMAR_CHECKLIST.md` | **根本** | 20 条真跑（含 `W0307-P2` 按 Q1 A5(i)-B 保留原 `test` 块并补等价自由函数）、5 条泛型辅助改标 `exec: driver`、1 条 `E0329-P5` 改标纯 `.jni` 蓝图无实现体跳过（`S2.3-2` 残留 `exec: skip` 为 0）；`AnnotatedStmt` `jrt` 证据列经 `grammar-sync` 自动翻为 `✅`；按 Q1 A5(i)-B 未改动 `spec_corpus.ts` |
+| 6 | 全面测试矩阵与守卫 | `compiler/tests/builtins/run_tests.ts`、`compiler/tests/runtime/jrt_tests.ts`、`compiler/tests/runtime/exec_tests.ts` | **根本** | 补 T31 `ArenaError` 合成方法、`jrt_tests` 7 组（§6.1/§6.2/R1/R2/M1–M12 隔离/FC-1～11/导入独立性守卫/R3 全量一致性守卫）、`exec_tests` 6 组（`b01`～`b04`/`W0307-P2` 原 `test` 块/P-35 P1–P11/N19/T1–T5/T12/T12b/`E0515-P34,P35`/§6.3 出口矩阵/`ANV-1`～`ANV-8`） |
+
+### 2. 12 刀撤回变异实测结果（全部在导出副本验证，工作区零残留）
+
+| 刀 | 撤回点 | 实测结果 | 触发变红的套件与实测失败摘要 |
+| :-: | :--- | :---: | :--- |
+| **M1** | 跳过 `entry.gen !== ptr.gen` 代际校验 | **RED ✅** | `jrt_tests.ts`：`FC-5 内部断言：表项 idx=0 通过三条件校验但状态非 Live（state=Pending）` |
+| **M2** | 跳过 `entry.ownerDomain !== currentDomain` 校验 | **RED ✅** | `jrt_tests.ts`：Live+gen 匹配异域注入格 `应返回 Err，实际：res` |
+| **M3** | 撤回 `dropArenaGuard` 的 `entry.borrow--` | **RED ✅** | `jrt_tests.ts`：释放后仍滞留 `Pending` 与 `borrow !== 0` |
+| **M4** | 撤回 `dropBumpArena` 延迟释放判断（无视 `borrow` 直接释块） | **RED ✅** | `exec_tests.ts`：`cx01`/`ANV-5` 延迟释放旧读者触发 `UAF` |
+| **M5** | 撤回 `entry.gen >= atab.genCap` 饱和退役 | **RED ✅** | `jrt_tests.ts`：退役后 `BumpArena.new` 复用了已退役 `idx=0` 断言失败 |
+| **M6** | 撤回 `hasWriteConflictForObj` 的 `activeMuts` 检查 | **RED ✅** | `jrt_tests.ts`：活跃写期间写检查点未返 `Err(Borrowed)` |
+| **M7** | 撤回 `hasWriteConflictForObj` 的 `activeReads` 检查 | **RED ✅** | `jrt_tests.ts`：活跃读期间写检查点未返 `Err(Borrowed)` |
+| **M8** | 撤回 `hasWriteConflictForObj` 的 `activeSliceReads` 区间求交 | **RED ✅** | `jrt_tests.ts`：相交切片读期间 `s.at(2)` 写未返 `Err(Borrowed)` |
+| **M9** | 撤回默认轨冲突返 `Err(ArenaError.Borrowed)` 改抛 `RBV` | **RED ✅** | `exec_tests.ts`：`b03` / `p10_cx02` 抛出 `Fault("RUNTIME_BORROW_VIOLATION")` 而非 `Err` |
+| **M10** | 撤回 `get_opt()` 冲突返 `null` 改抛 `RBV` | **RED ✅** | `jrt_tests.ts`：冲突 `default_opt` 抛出 `Fault("RUNTIME_BORROW_VIOLATION")` |
+| **M11** | 撤回 `freeArenaChunks` 全部释放标记（`chunk.freed`/`cell.dead`/`state`/`strBuf.freed`） | **RED ✅** | `jrt_tests.ts`：LIFO 复用使 `entry.head` 非空后，`elideCheck: true` 格 `应报 UAF，实际无违例`（初次跑 M11 时发现原测试未做 LIFO 复用被 `entry.head === null` 遮蔽，立即补强隔离格后稳定变红） |
+| **M12** | 撤回零钩子解耦（在 `freeArenaChunks` 中对单元调 `dropValue`） | **RED ✅** | `jrt_tests.ts`：`FC-8 违例：Arena 块释放期间触发了 dropValue（+18）或用户 drop 钩子（+0）` |
+
+### 3. `patch_census` 实测对照（相对 `origin/develop`）
+
+- **汇总：** `S: 51 (+0)`、`F: 21 (+0)`、`T: 6 (+0)`、`W: 104 (+0)`、`G: 9 (+0)`、`K: 38 (+2)`、`R: 295 (+13)`。
+- **逐项增减说明：**
+  - `S / F / T / W / G` 全部 **`+0`**（零新增语法形状分派、零 AST 旁注表、零额外 `switch (x.kind)` 遍历入口）。
+  - `K (+2)`（`../runtime/jrt.ts`：`4 → 6`）：为实现设计卡 FC-8 零钩子断言新增的 `private dropValueCallsCount = 0` 与 `private userDropHookCallsCount = 0` 单调计数器，仅随单次 `Runtime` 实例存在，非跨调用侧信道状态。
+  - `R (+13)`（`jrt.ts +8`、`gen.ts +2`、`borrow_cfg/build.ts +1`、`ownership_checker.ts +2`）：均为注释中引用共用设计卡条款编号（`R1`/`R2`/`R3`/`R4`/`R5`）命中 `\bR[0-9]+\b` 正则，非验收补丁轮次标记。
+
+### 4. 提交态实测验证结果
+
+- `cd compiler && npm run typecheck`：**0 错误**。
+- `cd compiler && node tests/builtins/run_tests.ts`：**31 / 31 通过**（新增 T31 `ArenaError` 合成方法族）。
+- `cd compiler && node tests/runtime/jrt_tests.ts`：**91 / 91 通过**（新增 7 组 Arena 单测与守卫）。
+- `cd compiler && node tests/runtime/exec_tests.ts`：**89 / 89 通过**（新增 6 组 Arena 端到端测试）。
+- `cd compiler && node tools/spec_corpus.ts --strict`：**2042 条：run 2013/2013 通过；gap 25；known 4；覆盖 121/121 码**；26 条 `S2.3-2` `exec: skip` 清零为 0。
+- `cd compiler && node tools/regress.ts`：**40 / 40 项全部通过**（含四个 `*-check`：`grammar-check` / `diag-check` / `attr-check` / `builtin-check`，`E23` 差分 `健全性缺陷 0（内存）/ 0（类型）`，`E37` 模块级状态登记 15/15 一致）。
+- `cd compiler && node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+- `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**（145 个文件）。
+- `cd compiler && node tools/impact_scan.ts`（对照 `origin/develop`）：**可比 4605；相同 4605；新增拒绝 0；新增接受 0；其他诊断变化 0**（26 个内容不同文件均为本单清理 `exec: skip` / `W0307-P2` 的既有 `expect: -` 正例）。
+- `cd compiler && node tools/fuzz.ts --n 3000 --seed 2026112503`：**变异体 2414（跳过 586），参考执行累计 476,257 步，接受 378（干净 276，未验证 102），健全性缺陷 0（内存）/ 0（类型），R5b 不可达变多 0**。
+- `cd compiler && node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待提交后终测记录**。
+
+### 5. 没做 / 交接给第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）
+
+- 不实现 `next/04 §4.5` / `§9.2` 检查消除与开关差分（已预留 `ArenaElidePolicy` 接口与 `opts.elideCheck`/`opts.elideBorrow` 及可观测块释放 `chunk.freed`/`cell.dead`/`strBuf.freed` 抓 `UAF` 基石）。
+- `T6`（`gc` 内联宿主属 `S2.4`）、`T7`（`@tls static` 域结束拆除）、跨 `.await` 语法格（`v0.4`，底层侧表按值摘除 API 已在 `jrt_tests` 验证）保持 skip。
+- 台账未决项：`D259`（`ownership_checker.ts` 对 `var r = p.get()?` 偏严 `E0202` 锁，待用户排期放宽）、`G-35`（`runtime/03 §1` 同步留阶段 4）、`G-36`（`next/04 §6.6` 措辞残留）、`G-37` + `T14`（`BumpArena.new` 负 `cap` 裁定与退役）。
+
+---
+
 ## 流程摩擦
 
 - **第 0 步首轮（已报）**：
   1. 提示词与交接单对设计卡落盘路径描述不一致（已双向兼顾）；
   2. `spec_gap_ledger.md` §4 既有统计滞后 1 条（已校准）。
-- **第 0 步返工轮（本轮新增）**：无。
+- **第 0 步返工轮（已报）**：无。
+- **编码阶段（本轮新增）**：
+  1. 清理 26 条 `S2.3-2` `exec: skip` 时发现 `E0329-P5/pa/pkg.jni` 仅声明了 `pub fn get(self, d: i64) -> i64` 而无 `.jn` 实现体（此前被 `S2.3-2` skip 掩盖），且 `gen.ts` 对无实现体的纯 `.jni` `impl` 方法此前未登记不可执行桩，导致 `E23`（`ref_exec.ts`）将其误报为类型健全性缺陷（`illtyped: 未定义的方法 rec.get`）。已在 `gen.ts` 按外部自由函数同口径补登记 `Unrunnable` 桩并将 `E0329-P5` 标为非 Arena 的纯 `.jni` 蓝图跳过（同 `E0207-P24` 惯例）；
+  2. `docs/tests/patch_census.py` 的 `R` 列正则 `\bR[0-9]+\b` 将注释中引用设计卡条款编号（如 `R1`/`R2`/`R3`/`R4`/`R5`）也计入了轮次补丁计数（`+13`），实际并非补丁轮次标记，已在日志逐项说明。
