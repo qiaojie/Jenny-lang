@@ -26,6 +26,7 @@ import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderTimeoutWarningCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
+import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestrator/gates.ts";
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
@@ -1459,7 +1460,7 @@ async function case15(): Promise<void> {
     revCalls.every((c) => c.allowedTools === CLAUDE_STEP0_REVIEW_TOOLS) &&
     CLAUDE_STEP0_REVIEW_TOOLS.includes("Bash") && !CLAUDE_STEP0_REVIEW_TOOLS.includes("Bash(") &&
     !CLAUDE_STEP0_REVIEW_TOOLS.includes("Write") && !CLAUDE_STEP0_REVIEW_TOOLS.includes("Edit") &&
-    revCalls[0]!.prompt.includes("不要写任何文件") &&
+    revCalls[0]!.prompt.includes("不要在导出副本里写任何文件") && revCalls[0]!.prompt.includes("/tmp 自建临时目录写临时探针") &&
     revCalls[0]!.prompt.includes("Read / Glob / Grep") &&
     !revCalls[0]!.prompt.includes("验收报告写到 docs/tests/"),
     JSON.stringify({ tools: revCalls.map((c) => c.allowedTools), snippet: revCalls[0]?.prompt.slice(0, 600) }));
@@ -2158,6 +2159,63 @@ function case20(): void {
     txtFOnly);
 }
 
+function case21(): void {
+  console.log("\n[21] 流程摩擦优化：fuzz 缺陷详情、regress 分项、第 0 步临时探针与待裁定项、撤回变异副本口径");
+  // 1) fuzz 缺陷详情抽取
+  const fuzzOut = [
+    "❌ 内存健全性缺陷 #1：种子 E0106/E0106-P9.jn，变异「形参模态 → mut」：[LEAK] buf Vec<i64> 结束时仍存活",
+    "--- 最小化后 ---",
+    "fn take(mut v: Vec<i64>) -> i64 {",
+    "    return v[0]",
+    "}",
+    "",
+    "按内存规则拒绝码（拒绝数 / 其中参考执行有违例）：E0211 70/27",
+    "逐算子（变异体 / 接受 / 拒绝 / 跳过）：值位替换为异类字面量 101/6/95/0",
+    "差分：接受 132（干净 101，未验证 30，健全性缺陷 1（内存）/ 0（类型））",
+  ].join("\n");
+  const det = extractFuzzDefects(fuzzOut);
+  expect("extractFuzzDefects：取出缺陷行与最小化程序，截掉统计尾部；无缺陷时为空",
+    det.includes("内存健全性缺陷 #1") && det.includes("--- 最小化后 ---") && det.includes("fn take(mut v") && !det.includes("按内存规则拒绝码") && !det.includes("差分：") && extractFuzzDefects("差分：接受 1（健全性缺陷 0（内存）/ 0（类型））") === "",
+    det);
+  // 2) regress 分项
+  const regOut = [
+    "| ID | 项 | 结果 | 耗时 | 摘要 |",
+    "| :-- | :-- | :-: | --: | :-- |",
+    "| E18 | 参考执行运行时 | ✅ | 2.4s | 91 passed |",
+    "| E24 | 差分模糊 | ❌ | 5.6s | 差分：接受 132（健全性缺陷 1（内存）/ 0（类型）） |",
+    "| E16x | 语料交叉校验（--full） | ✅ | 12.7s | cross-check：2085 条 × 5 遍差异 0 |",
+    "",
+    "39 / 40 项通过",
+  ].join("\n");
+  const rows = parseRegressSuites(regOut);
+  expect("parseRegressSuites：逐项解析编号、名称、结果与摘要（跳过表头）",
+    rows.length === 3 && rows[0]!.id === "E18" && rows[0]!.ok && rows[0]!.detail === "91 passed" && rows[1]!.id === "E24" && !rows[1]!.ok && rows[2]!.id === "E16x",
+    JSON.stringify(rows));
+  const facts = {
+    tip: "abcdef1234", mergeBase: "1234567890", changedFiles: ["compiler/src/x.ts"], exportDir: "/tmp/x",
+    regressFull: { code: 1, summary: "39 / 40 项通过", suites: rows }, catalog: { code: 0 }, census: { ran: false },
+    impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 7, code: 1, memoryDefects: 1, typeDefects: 0, defects: det }, probes: { ran: false }, notes: [],
+  };
+  const txt = renderFacts(facts);
+  expect("renderFacts：列出 regress 分项（含 E18 91 passed、E24 ❌）与 fuzz 缺陷最小化程序",
+    txt.includes("E18 参考执行运行时 ✅ 91 passed") && txt.includes("E24 差分模糊 ❌") && txt.includes("--- 最小化后 ---") && txt.includes("fn take(mut v"),
+    txt);
+  // 3) 提示词
+  const pCtx = {
+    batchId: "B-20261125-fr", task: { id: "T-20261125-fr", title: "fr", handoff_path: "docs/handoff/T-20261125-fr.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261125-fr.md", logPath: "docs/log/tasks/T-20261125-fr.md", branch: "orch/T-20261125-fr", baseRef: "origin/develop", agentId: "claude-acceptance",
+  };
+  const s0i = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
+  const s0r = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
+  const acc = promptAccepting(pCtx, { exportDir: "/tmp/exp", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "r.md" });
+  expect("第 0 步写卡：设计卡须有“## 待裁定项”（含交接单要求开跑前确认而未记录的口径），原型探针 / 改动摘要须提交供核对",
+    s0i.includes("## 待裁定项") && s0i.includes("开跑前") && s0i.includes("原型") && s0i.includes("_step0/"), s0i);
+  expect("第 0 步核对：允许在 /tmp 自建临时目录写探针抽样实测（导出副本仍只读），待裁定项非空一律 NEED_HUMAN 汇总",
+    s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待裁定项") && /待裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
+  expect("验收撤回变异副本：复制整个导出副本（含 library/，仅排除 docs/ 与 node_modules）",
+    acc.includes("复制整个导出副本") && acc.includes("library/"), acc.slice(0, 200));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2180,6 +2238,7 @@ async function main(): Promise<void> {
   await case18();
   await case19();
   case20();
+  case21();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

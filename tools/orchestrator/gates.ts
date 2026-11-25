@@ -78,6 +78,30 @@ export async function runPreflightGate(env: GateEnv, o: { worktree: string; task
 // ACCEPTING 第一阶段：主控先算事实
 // ---------------------------------------------------------------------------
 
+export interface RegressSuite { id: string; name: string; ok: boolean; detail: string }
+
+/** 解析 regress 输出表格的逐项行：`| E18 | 参考执行运行时 | ✅ | 2.4s | 91 passed |` */
+export function parseRegressSuites(stdout: string): RegressSuite[] {
+  const out: RegressSuite[] = [];
+  for (const line of stdout.split("\n")) {
+    const m = /^\|\s*(E\d+[a-z]*)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*[^|]*\|\s*(.*?)\s*\|\s*$/.exec(line);
+    if (m === null) continue;
+    out.push({ id: m[1]!, name: m[2]!, ok: m[3]!.includes("✅"), detail: m[4]! });
+  }
+  return out;
+}
+
+/** 从 fuzz --show 输出里取缺陷行与最小化程序（到统计尾部之前为止，限 120 行 / 6000 字）；没有缺陷返回空串 */
+export function extractFuzzDefects(stdout: string): string {
+  const lines = stdout.split("\n");
+  const start = lines.findIndex((l) => l.startsWith("❌"));
+  if (start < 0) return "";
+  const stop = lines.findIndex((l, i) => i > start && /^(按内存规则拒绝码|未验证原因|逐算子|逐句柄算子|随机种子|变异后不可达|差分：)/.test(l));
+  const block = lines.slice(start, stop < 0 ? undefined : stop).join("\n").replace(/\s+$/, "");
+  const capped = block.split("\n").slice(0, 120).join("\n");
+  return capped.length > 6000 ? capped.slice(0, 6000) + "\n…（已截断）" : capped;
+}
+
 export interface AcceptanceFacts {
   tip: string;
   mergeBase: string;
@@ -86,11 +110,11 @@ export interface AcceptanceFacts {
   exportDir: string;
   /** 基线（merge-base）只读导出副本路径，供验收线对照判断缺陷是否本单引入（P16）；用完由调用方清理 */
   baseDir?: string;
-  regressFull: { code: number; summary: string };
+  regressFull: { code: number; summary: string; /** 分项结果（验收线核对实施方报的单项数字用，免重跑） */ suites?: RegressSuite[] };
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
-  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number };
+  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number; /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */ defects?: string };
   probes: { ran: boolean; script?: string; code?: number; tail?: string };
   /** 工具自身的问题（命令失败、输出无法解析） */
   notes: string[];
@@ -128,8 +152,9 @@ export async function computeAcceptanceFacts(
     const compilerDir = join(exportDir, "compiler");
     // 1 regress --full、--catalog
     const rg = await env.runner.runCommand(compilerDir, "node tools/regress.ts --full", t);
-    facts.regressFull = { code: rg.code, summary: regressSummary(rg.stdout).text };
-    if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text }; }
+    const suites = parseRegressSuites(rg.stdout);
+    facts.regressFull = { code: rg.code, summary: regressSummary(rg.stdout).text, suites };
+    if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
     const cat = await env.runner.runCommand(compilerDir, "node tools/regress.ts --catalog", t);
     facts.catalog = { code: cat.code };
     // 2 patch_census / impact_scan（相对 merge-base 的导出副本）
@@ -174,7 +199,7 @@ export async function computeAcceptanceFacts(
     // 3 新种子 fuzz（改动触及检查器 / 运行时 / 库）
     if (changed.some((f) => FUZZ_DIRS.some((d) => f.startsWith(d)))) {
       const seed = o.allocateSeed();
-      const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 0", t);
+      const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3", t);
       const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
       const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
       facts.fuzz = { ran: true, seed, code: f.code };
@@ -182,6 +207,7 @@ export async function computeAcceptanceFacts(
       if (m !== null) {
         facts.fuzz.memoryDefects = Number(m[1]);
         facts.fuzz.typeDefects = Number(m[2]);
+        if (Number(m[1]) + Number(m[2]) > 0) { const det = extractFuzzDefects(f.stdout); if (det !== "") facts.fuzz.defects = det; }
         // 健全性缺陷是 0 / 0 但 fuzz 非零退出（如 R5b 不可达语句增加）：不当成通过，factsVerdict 会判不达标
         if (f.code !== 0 && Number(m[1]) + Number(m[2]) === 0) notes.push("fuzz 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
       }
@@ -226,6 +252,11 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
   L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" + (f.fuzz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + f.fuzz.deadIntroduced) : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
+  if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
+  if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
+    L.push("- regress --full 分项（主控实测，核对实施方单项数字时直接采用）：");
+    for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));
+  }
   for (const n of f.notes) L.push("- [工具提示] " + n);
   return L.join("\n");
 }

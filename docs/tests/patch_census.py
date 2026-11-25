@@ -6,7 +6,7 @@
 #   S  按语法形状分派：出现 IfExpr / MatchExpr / CatchExpr / GroupExpr / PipeExpr / `op === "??"` 的行
 #   F  其中分派散落在多少个不同函数里（同一种形状被几个函数各自处理）
 #   T  旁注表：以 AST 节点为键的 Map / WeakMap / Set
-#   R  带验收轮次或复验修复标记的注释行（R<数字>、复验、验收 B<数字>、验收修复）
+#   R  带验收轮次或复验修复标记的注释行（R<数字>、复验、验收 B<数字>、验收修复）；“设计卡 R3”（设计卡条款号）与 P20-R1（提案子项）这类带前缀的引用不计（2026-11-25）
 #   W  对表达式种类做 switch 的遍历入口数（switch (x.kind)）
 #   K  类上的可变成员字段（private x = … / private x: … = …），常见于跨调用传信息的侧信道状态
 #   G  读语法糖标记的行：`.grouped`、`.pipe`（S4 起括号、管道去糖后留在 Core 上的痕迹；S4 验收补，S 项看不到它们）
@@ -20,7 +20,8 @@ FILES = ["verify/decl_check.ts", "verify/ownership_checker.ts", "backend/js/gen.
          "../runtime/jrt.ts"]   # jrt 在 compiler/runtime/ 下，不在 src/ 里（2026-11-06 S3 验收时补上）
 SHAPE = re.compile(r'"(IfExpr|MatchExpr|CatchExpr|GroupExpr|PipeExpr)"|op === "\?\?"|"branch"|"coalesce"')
 TABLE = re.compile(r'new (Weak)?(Map|Set)<\s*(Core|Bc)?(Expr|Stmt|CoreExpr|ModuleFile|Node)\b')   # S4：旧 Core 的 CoreExpr 改名 BcExpr
-ROUND = re.compile(r'//.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验|验收 ?B[0-9]|验收修复)|/\*.*(\bR[0-9]+(-[A-Z][0-9]+)?\b|复验)')
+RTAG = r'(?<![-\w])(?<!设计卡 )(?<!设计卡)R[0-9]+(-[A-Z][0-9]+)?\b'
+ROUND = re.compile(r'//.*(' + RTAG + r'|复验|验收 ?B[0-9]|验收修复)|/\*.*(' + RTAG + r'|复验)')
 SWITCH = re.compile(r'switch \(\s*[a-zA-Z_.]+\.kind\s*\)')
 SUGAR = re.compile(r'\.(grouped|pipe)\b')
 FIELD = re.compile(r'^\s+private\s+(?!readonly)[A-Za-z_]\w*\s*(:[^=(]*)?=')

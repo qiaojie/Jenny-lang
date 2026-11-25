@@ -117,6 +117,7 @@ const green = (n = 40): CmdItem => ({ code: 0, stdout: n + " / " + n + " 项通�
 class MockRunner extends LocalRunner {
   readonly calls: Call[] = [];
   readonly cmds: string[] = [];
+  readonly fuzzCmds: string[] = [];
   readonly scn: Scn;
   private impl = 0;
   constructor(o: ConstructorParameters<typeof LocalRunner>[0], scn: Scn) {
@@ -187,7 +188,7 @@ class MockRunner extends LocalRunner {
       if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
       return { code: 0, stdout: "impact_scan 完成\n", stderr: "" };
     }
-    if (cmd.includes("tools/fuzz.ts")) { this.cmds.push("fuzz:" + (/--seed (\d+)/.exec(cmd)?.[1] ?? "?")); return take(this.scn.fuzz, { code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }); }
+    if (cmd.includes("tools/fuzz.ts")) { this.fuzzCmds.push(cmd); this.cmds.push("fuzz:" + (/--seed (\d+)/.exec(cmd)?.[1] ?? "?")); return take(this.scn.fuzz, { code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }); }
     return super.runCommand(cwd, cmd, timeoutSec);
   }
 }
@@ -661,15 +662,21 @@ async function case6(): Promise<void> {
   // (e) 主控 fuzz 实测出缺陷：首轮交实施线自主判断返工（不调用验收线），复核轮仍出缺陷则强制 🔴 熔断
   const f = makeEnv();
   f.scn.touchSrc.add(TA);
+  const defectBlock = "❌ 内存健全性缺陷 #1：种子 E0106/E0106-P9.jn，变异「形参模态 → mut」：[LEAK] buf\n--- 最小化后 ---\nfn take(mut v: Vec<i64>) -> i64 { return v[0] }\n\n按内存规则拒绝码：E0211 1/1\n";
   f.scn.fuzz = [
-    { code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
-    { code: 1, stdout: "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
+    { code: 1, stdout: defectBlock + "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
+    { code: 1, stdout: defectBlock + "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
   ];
   ctx = f.ctx();
   await runBatch(ctx);
   expect("主控实测 fuzz 出健全性缺陷：首轮交实施线自主返工（不调用验收线），第 2 轮仍未清零则 🔴 熔断 SOUNDNESS_REDLINE",
     ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 1 && !f.runner.calls.some((x) => x.stage === "ACCEPTING") && f.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 2,
     states(ctx));
+  expect("主控 fuzz 带 --show 跑出最小化程序：首轮返工条目与熔断决策单证据都附缺陷详情（不必再手工重跑 --show）",
+    f.runner.fuzzCmds.every((c) => /--show [1-9]/.test(c)) &&
+    f.runner.calls.filter((x) => x.stage === "IMPLEMENTING")[1]!.prompt.includes("--- 最小化后 ---") &&
+    (ctx.state.tasks[TA]!.block?.evidence ?? "").includes("fn take(mut v"),
+    JSON.stringify(f.runner.fuzzCmds) + (ctx.state.tasks[TA]!.block?.evidence ?? "").slice(0, 300));
   // (e2) H02：fuzz 非零退出但健全性缺陷 0 / 0（R5b 不可达语句变多）→ 失败关闭，主控直接判返工，不放行、不调验收线
   const f2 = makeEnv();
   f2.scn.touchSrc.add(TA);

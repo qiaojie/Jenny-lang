@@ -395,8 +395,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
 - `cd tools && npm run typecheck`（0 错误）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
-- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 160 项）
-- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 125 项）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 161 项）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 131 项）
 
 ---
 
@@ -503,6 +503,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-25 | 流程摩擦优化 1～7（`T-20261125-orch-friction-fixes`） | `claude-code` | ① 主控 fuzz 改 `--show 3`，有健全性缺陷时 `extractFuzzDefects` 把缺陷行与最小化程序写进事实块（返工条目、熔断决策单直接可见）；② 事实块附 `regress --full` 分项（`parseRegressSuites`），验收线核对单项数字不必重跑；③ 第 0 步核对允许在 `/tmp` 自建临时探针抽样实测（导出副本仍只读）；第 0 步写卡须提交原型探针到 `docs/tests/<日期>_<任务>_step0/` 并写原型改动摘要；④ 设计卡必须有“## 待裁定项”，非空（或交接单要求开跑前确认而未记录）一律 `NEED_HUMAN` 汇总，缺该节按 `MINOR_FIX` 退回；⑤ 撤回变异临时副本须复制整个导出副本（含 `library/`）；⑥ 实施 SOP G2 写明“一个分支一个文件”；⑦ `patch_census.py` 的 R 列不再计“设计卡 R3”“P20-R1”这类带前缀引用，实施提示词要求引用设计卡条款写“设计卡 R3”。 |
 | 2026-11-25 | fuzz 种子按批次号段分配（`T-20261125-orch-seed-by-batch`） | `claude-code` | 起因：`B-20261125-s2-wave1b` 与 `B-20261125-s2-3-2-arena-jrt` 在不同机器并行，都从 `origin/develop` 的 `next_seed` 起分配，撞号 `20280023`/`20280024`，且同改 `docs/tests/fuzz_seeds.json` 致预演合并冲突。① `batchSeedRange(batch_id)`：FNV-1a 32 位哈希取段，起点 `1e8`、每段 1000 个、共 100 万段（< 2^31），段内单调、跳过已用、用尽抛错；② 分配登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，编排器不再改写全局 `docs/tests/fuzz_seeds.json`（保留为历史与手工分配登记表，仍参与去重）；③ 本机缓存 `fuzz_seeds_local.json` 记录 `batch_id` 继续防未合入重试撞号；④ 删除 `applyAllocationText`。 |
 | 2026-11-25 | 返工计数与验收线判定自动续返工（`T-20261125-orch-rework-policy`） | `claude-code` | ① 修返工计数：`applyDecision` 原按“历史里出现过 `ACCEPTING`”推进 `reworkCount`，返工轮内实施线上抛 `NEED_HUMAN` 拍板续跑会多记一轮（`T-20261125-s2-3-2a` 实际 1 轮记成 2 轮）；改为只认挂起时所处阶段（`BlockInfo.raisedIn`，旧缓存回推 `history`）；② 熔断文案：去掉“自动返工上限 1 轮 / 已自动返工 N 轮 / 按设计第 2 轮…”这类与实际计数和配置脱节的硬编码，改写“第 N 轮验收”“已返工 M 轮（基础自动额度、返工总上限）”和未自动续返工的具体原因；③ 新增 `defaults.max_rework_rounds`（默认 3）与回执 `rework_assessment`，超出基础额度后由验收线判定可否自动续返工（纯函数 `decideAutoRework`），健全性红线与同根因复发（铁律 5）仍熔断；④ 同步 `prompts.ts`、`acceptance_sop.md` §4 第 4 条。 |
 | 2026-11-25 | 任务告知项与流程摩擦二分拆解 | `agy-design` | ① `TaskRunState` 新增独立 `frictions[]`，`callAgent` 将 `process_friction` 单独收口不再混入 `t.unexpected`（渲染兼容旧 state 缓存里历史混入项）；② `plan.md` 附 3 与 `runs/` 分开呈现“需你留意的任务事项”与“流程摩擦（供后续优化流程）”，问题索引中 `流程摩擦` 固定严重度 `低`（防正文含“健全性”误标 `高`）；③ 飞书 🟢 完成卡“需留意”只列任务告知项，流程摩擦仅以轻计数提示不挤占前 3 条名额；④ `prompts.ts`、`acceptance_sop.md`、`agent_collaboration.md` 同步分节定义，并补明文“第 2 轮非健全性误拒走 `NEED_HUMAN(REWORK_LIMIT)`”与“不要求验收线回改交接单前文”。 |
