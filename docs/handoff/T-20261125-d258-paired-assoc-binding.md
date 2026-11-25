@@ -94,3 +94,12 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 
 1. 全部改动提交到 `orch/T-20261125-d258-paired-assoc-binding`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-d258-paired-assoc-binding` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261125-d258-paired-assoc-binding 第 0 步设计卡、ImplDecl 成分）
+
+- **选择：** A（（推荐）确认规范澄清稿，并同意把省略 pub/pkg 的 trait impl 方法纳入签名比较，直接进入编码实施）；动作：resume（→ IMPLEMENTING）
+- **说明：** 确认规范澄清稿
+- **拍板人与时间：** human，2026-11-25 22:29:19 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d258-paired-assoc-binding_Q1.md`

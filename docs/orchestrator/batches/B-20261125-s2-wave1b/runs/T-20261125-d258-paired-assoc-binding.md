@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d258-paired-assoc-binding.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：68bf1e50
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：12add4bd
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 19m57s（Agent 19m57s + 测试 0s）；消耗：agy 561.9k
 
 ## 状态迁移
@@ -15,6 +15,7 @@
 | 2026-11-25 21:51:03 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-25 21:51:04 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261125-d258-paired-assoc-binding 与独立 worktree，先做第 0 步 |
 | 2026-11-25 22:11:04 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d258-paired-assoc-binding_Q1.md |
+| 2026-11-25 22:29:19 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；确认规范澄清稿 |
 
 ## 主控实测
 
