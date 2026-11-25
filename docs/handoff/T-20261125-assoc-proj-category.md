@@ -142,3 +142,23 @@
   3. **R3（误拒，本单引入）：** `check.ts` 结构体字面量约束检查用 `fDecl.type.path[0]` 把字段 `T.Item` 当成 `T`，`W { v: x.make() }` 新报 `E0515`（H11；H11b 是同一行代码的基线既有误拒）。要求只对裸形参字段做这项检查，H11 / H11b 落成正例并 jrt 实跑。
   4. **R4（漏测）：** `bound_alias.ts#resolveAssocProjBounds` 的歧义失败关闭没有语料锁住，补 H24 形态的反例语料，并复跑撤回变异确认变红。
 - **台账：** `D254` / `D255` / `D256` 只追加核对通过；本轮退回，不追加“已验收”。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，`orch/T-20261125-assoc-proj-category`（代码提交 `9e17fdc5`、陈旧 `// exec:` 清理 `03836a09`；文档收尾见后续提交）
+- **返工修复（R1–R4 全部根本解决，0 临时补丁，0 新增平行状态表）：**
+  1. **R1（健全性回归，`Vec<E<C>>` 漏报 `E0203`）**：`borrow_cfg/types.ts` 新增 `ViewScope.concreteOnly`，`ownership_checker.ts` 新增 `concreteViewScope()` 用于 `checkViewContainer` 与 `drop` 自检；集合作用域对未归一 `<assoc:...>` 失败关闭返回 `true`，`concreteOnly` 仅跳过根在当前函数 `allTypeParams` 内的抽象投影（交 `decl_check` 报 `E0515`），具体根投影 `<assoc:C.Item>` 在 `subst`/`isView` 先按 `impl` 绑定归一、归一不了失败关闭返回 `true`。补 `E0203-N45.jn`（H21）、`E0203-N46.jn`（H23b）。
+  2. **R2（健全性漏报，`E<C>`/`W<C>` 漏报 `E0201`）**：`BcModule` 新增借用检查内部 IR 字段 `assocBindings`（与 `methodSigs` 同构，不改公共类型表示或摘要格式）与 `resolveConcreteCoreAssoc`，统一接入 `subst`/`storageClass`/`isView`/`containsGuard`；具体根投影先按 `impl` 绑定归一，归一不了失败关闭返回 `"unique"`（`E0345-N320.jn` 接受叠报 `E0211`，已更新期望为 `E0345, E0211`）。补 `E0201-N56.jn`（H19）、`E0201-N57.jn`（H22）、`E0211-P15.jn`（`C.Item = i64` 近邻正例，自动 `jrt` 跑通）。
+  3. **R3（误拒，`W { v: x.make() }` 新报 `E0515`）**：`decl_check/check.ts` 结构体字面量字段约束检查收紧为仅匹配裸类型形参字段（`path.length === 1 && segArgs[0] 为空`），不误查投影字段 `T.Item`（同源解决基线既有 H11b）。补 `E0515-P39.jn`（H11）、`E0515-P40.jn`（H11b），均自动 `jrt` 跑通。
+  4. **R4（漏测，M4 歧义分支）**：补 `E0515-N58.jn`（H24）、`E0515-N59.jn`（H24b）锁定 `resolveAssocProjBounds` 歧义失败关闭，并新增 `flow_summary_tests.ts` `T60` 锁定 R1/R2/R3。
+  5. **§8 UX 注记**：改进 `decl_check/bounds.ts#autoMarkerFailMsg`，抽象投影不满足自动标记时建议语法合法的 `type Item: Boxable`。
+- **提交态实测（`9e17fdc5` / `03836a09`）：**
+  - 先红（7/9 红）后绿（10/10 全绿，3/3 正例自动 `jrt` 跑通）；验收留出探针 10 格（`h01`/`h11`/`h11b`/`h11c`/`h19`/`h21`/`h22`/`h23b`/`h24`/`h24b`）全部命中预期；
+  - 撤回变异 6 刀（M4-R4 2/2、M8a-R1 2/2、M8b-R1 3/3、M9a-R2 3/3、M9b-R2 1/1、M10-R3 2/2）全部击杀；
+  - `regress.ts` 全量 40/40 通过（`9e17fdc5` 跑全量 39/40 + `03836a09` 删 2 行陈旧 `// exec:` 注释后复跑 `E16` `2053/2053` 全绿，`--catalog` 309/309 一致，`E19` `tsc` 0 错，`E37` 15/15，`E40` 44 文件 0 绕过）；
+  - `fuzz.ts --n 3000 --seed 2026112503`：2390 变异体、238,943 步，**健全性缺陷 0（内存）/ 0（类型）**，R5b 0；
+  - `patch_census`：`S=51, F=21, T=6, R=289 (+7), W=106 (+2), K=36, G=9`（`T +0`；`W+2` 为 `coreTypeBucket`/`serCoreType` 两个辅助 `switch`、`R+7` 为注释中的 `R1`/`R2`/`R3` 标签）；
+  - `docs/ledger/compiler.md` 中 `D254`/`D255`/`D256` 已只追加更新至“🔎 自检通过，待独立验收”；`docs_audit` 与 `preflight` 见最终文档提交态复核。详情见 [任务日志](../log/tasks/T-20261125-assoc-proj-category.md) §9。
