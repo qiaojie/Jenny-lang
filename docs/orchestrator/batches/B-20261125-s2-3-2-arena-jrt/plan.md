@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -30,6 +30,10 @@
 | P06 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·agy-code·编码与自检】patch_census.py 的 R 列正则 \bR[0-9]+\b 将注释中引用设计卡条款号（R1/R2/R3/R | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P07 | T-20261125-s2-3-2a-arena-jrt-runtime | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 20280023 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定位 | 高 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P08 | T-20261125-s2-3-2a-arena-jrt-runtime | 已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检：主控新种子 20280023 在本单待 | 高 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P09 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts bloc | 中 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P10 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink wh | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P11 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a  | 高 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P12 | T-20261125-s2-3-2a-arena-jrt-runtime | 验收第 3 轮仍不通过，自动返工上限 1 轮：已自动返工 2 轮，本轮验收仍要求返工：验收线退回。按设计第 2 轮不通过强制红色熔断，不再自动重试。 | 中 | 待处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -41,6 +45,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261125-s2-3-2a-arena-jrt-runtime | 规范裁定：第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤 | 已拍板 | 选 A：按推荐 | [decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md) |
 | Q02 | T-20261125-s2-3-2a-arena-jrt-runtime | 健全性红线：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检 | 已拍板 | 选 A：继续 | [decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md) |
+| Q03 | T-20261125-s2-3-2a-arena-jrt-runtime | 返工上限：验收第 3 轮仍不通过，自动返工上限 1 轮 | 待拍板 | — | [decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -159,6 +164,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-s2-3-2a-arena-jrt-runtime。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m39s
 - **相关产出**：提交 `77e1d5fe`
+
+#### 步骤 12：独立返工复核（REWORK）（2026-11-25 20:51:57 +09:00）
+
+- **做了什么**：This round checked the whole of the first Arena runtime unit (the jrt part) together with the authorized fix for D260 (null slipping into generic type parameters). We ran 76 test programs the implementer had not seen beforehand: local, cross-package, module-qualified, shadowed names, and paired .jni/.jn files. They covered deferred release, conflict handling, invalidation faults and the limit hooks, and every one matched the spec. The fuzz run found no soundness problems. It goes back only because two rules are correct in the code but have no test locking them: "after copying a value out, the temporary borrow ends right away" and "a function call's borrow is released as soon as the call returns". We deliberately broke each rule and every existing test still passed, so a later change could break them unnoticed; unit 2b will edit exactly this code path. Separately, the P-35 status cell in the proposal summary table was overwritten, dropping its earlier "accepted" record, and must be restored. The fix is to add a few tests and restore one line; no runtime code changes.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m4s · 测试耗时 3m1s · Token 15.36M（in 158 / out 76.8k / think 22.8k / cache 15.01M） · $6.74 · 82 轮
+- **相关产出**：提交 `6babdb7b` · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework.md) · [docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md](../../../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/README.md)（共 33 个探针文件） · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -166,11 +177,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h52m（Agent 1h44m + 测试 8m15s）
-- **累计 Token 与费用**：agy 2.17M · claude 4.60M ($3.31)
+- **结论**：当前等待你拍板（返工上限：验收第 3 轮仍不通过，自动返工上限 1 轮）。
+- **总耗时拆解**：总 2h9m（Agent 1h58m + 测试 11m16s）
+- **累计 Token 与费用**：agy 2.17M · claude 19.96M ($10.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
-- **需你留意的事（共 9 项）**：
+- **需你留意的事（共 12 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/spec_gap_ledger.md 的既有 §4 统计要求与表格行数一致，但 G-34 落地后统计仍滞留在合计 33；本次登记 G-35/G-36 时一并按表内实际 36 条做了校准并在标题注明。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施 SOP 规定待裁定项“未决不动相关代码”，G1 也要求“有待裁定项时已得到回复”；但编排器第 0 步核对的 PASS / PASS_WITH_NOTES 路径会直接进入编码，没有收用户对设计卡 §10 A1～A6 答复的环节。我改用 NEED_HUMAN，把裁定项和返工清单一并交给用户。
@@ -180,6 +191,9 @@
   - T14（BumpArena.new 负 cap 抛 OUT_OF_MEMORY，对应 G-37）已按 Q1 A5(ii) 落地于 compiler/runtime/arena_rt.ts:324，仅 jrt_tests.ts 内部自检覆盖，未写规范锁定语料
   - E0329-P5 因依赖 pa/pkg.jni 无 .jn 实现体改标非 Arena 跳过，gen.ts 同步为纯 .jni 无实现体 impl 方法登记 Unrunnable 桩消除 E23 误报 illtyped；测试实施中由 p1_p2_p5_p8 暴露 arena str 字符区间与同块 chunk.cells 槽号碰撞，已用负命名空间从根源修复
   - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
+  - 【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts block without re-running anything, but the block has no per-suite counts for jrt_tests, exec_tests or builtins. To check the implementer's numbers I ran those three read-only suites myself; regress, fuzz and impact_scan were not re-run.
+  - 【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink when building a mutation copy, but does not mention that library/ must be copied too. A copy of compiler/ alone made spec_corpus --only falsely report 2 failures; copying the whole export (minus docs/ and node_modules) fixed it.
+  - 【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a mutation survives (missing test), but does not say how that interacts with being in a rework-review round. The previous round was a fuzz auto-reject with no full review, so this is the first full review yet already a rework round. I returned it per SOP with soundness_defects=0 and left any rework-limit decision to the orchestrator.
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 

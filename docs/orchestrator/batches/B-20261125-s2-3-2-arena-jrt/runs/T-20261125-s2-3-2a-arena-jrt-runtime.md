@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：77e1d5fe
-- 当前阶段：ACCEPTING（独立复核）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h52m（Agent 1h44m + 测试 8m15s）；消耗：agy 2.17M · claude 4.60M ($3.31)
+- 工作分支：orch/T-20261125-s2-3-2a-arena-jrt-runtime；最新提交：6babdb7b
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h9m（Agent 1h58m + 测试 11m16s）；消耗：agy 2.17M · claude 19.96M ($10.05)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-11-25 20:24:28 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；继续 |
 | 2026-11-25 20:32:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4c4f60a8 |
 | 2026-11-25 20:34:50 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2a-arena-jrt-runtime |
+| 2026-11-25 20:51:57 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工上限熔断；决策单 docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md |
 
 ## 主控实测
 
@@ -33,7 +34,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 21 | 6 | 295（+13） | 104 | 38（+2） | 9 |
 - impact_scan：可比 4605 个，预测外 0 处
-- fuzz：种子 20280023，健全性缺陷 0/1
+- fuzz：种子 20280024，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -46,3 +47,6 @@
 - T14（BumpArena.new 负 cap 抛 OUT_OF_MEMORY，对应 G-37）已按 Q1 A5(ii) 落地于 compiler/runtime/arena_rt.ts:324，仅 jrt_tests.ts 内部自检覆盖，未写规范锁定语料
 - E0329-P5 因依赖 pa/pkg.jni 无 .jn 实现体改标非 Arena 跳过，gen.ts 同步为纯 .jni 无实现体 impl 方法登记 Unrunnable 桩消除 E23 误报 illtyped；测试实施中由 p1_p2_p5_p8 暴露 arena str 字符区间与同块 chunk.cells 槽号碰撞，已用负命名空间从根源修复
 - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
+- 【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts block without re-running anything, but the block has no per-suite counts for jrt_tests, exec_tests or builtins. To check the implementer's numbers I ran those three read-only suites myself; regress, fuzz and impact_scan were not re-run.
+- 【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink when building a mutation copy, but does not mention that library/ must be copied too. A copy of compiler/ alone made spec_corpus --only falsely report 2 failures; copying the whole export (minus docs/ and node_modules) fixed it.
+- 【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a mutation survives (missing test), but does not say how that interacts with being in a rework-review round. The previous round was a fuzz auto-reject with no full review, so this is the first full review yet already a rework round. I returned it per SOP with soundness_defects=0 and left any rework-limit decision to the orchestrator.

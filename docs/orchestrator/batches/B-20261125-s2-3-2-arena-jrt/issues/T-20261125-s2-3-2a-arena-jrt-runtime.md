@@ -49,3 +49,23 @@
 - 发现于：IMPLEMENTING，2026-11-25 19:58:04 +09:00
 - 现象：已定位主控 fuzz 种子 20280023 的 1 例类型健全性缺陷为 origin/develop 基线既有的静态检：主控新种子 20280023 在本单待验提交 4a2f061a 上触发 1 例类型健全性缺陷（内存 0 / 类型 1）：对既有语料 E0515/E0515-P24.jn 做“值位替换为异类字面量”变异，将 impl<T: A | B> St
 
+## P9：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 20:51:56 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts block without re-running anything, but the block has no per-suite counts for jrt_tests, exec_tests or builtins. To check the implementer's numbers I ran those three read-only suites myself; regress, fuzz and impact_scan were not re-run.
+
+## P10：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 20:51:56 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink when building a mutation copy, but does not mention that library/ must be copied too. A copy of compiler/ alone made spec_corpus --only falsely report 2 failures; copying the whole export (minus docs/ and node_modules) fixed it.
+
+## P11：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 20:51:56 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a mutation survives (missing test), but does not say how that interacts with being in a rework-review round. The previous round was a fuzz auto-reject with no full review, so this is the first full review yet already a rework round. I returned it per SOP with soundness_defects=0 and left any rework-limit decision to the orchestrator.
+
+## P12：返工上限
+
+- 发现于：ACCEPTING，2026-11-25 20:51:57 +09:00
+- 现象：验收第 3 轮仍不通过，自动返工上限 1 轮：已自动返工 2 轮，本轮验收仍要求返工：验收线退回。按设计第 2 轮不通过强制红色熔断，不再自动重试。
+
