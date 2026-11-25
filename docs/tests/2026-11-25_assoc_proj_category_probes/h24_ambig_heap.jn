@@ -1,0 +1,9 @@
+trait A {
+  type Item: Boxable
+  fn ga(self) -> Self.Item
+}
+trait B {
+  type Item
+  fn gb(self) -> Self.Item
+}
+struct H<T: A + B> { p: heap T.Item }

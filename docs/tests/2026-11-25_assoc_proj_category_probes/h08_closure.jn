@@ -1,0 +1,9 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn dup<T: Mk>(x: T) -> void {
+  val a: T.Item = x.make()
+  val g = fn() -> i64 { return consume(own a) + consume(own a) }
+}

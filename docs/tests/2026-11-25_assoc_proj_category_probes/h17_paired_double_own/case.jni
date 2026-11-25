@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+pub fn consume<U>(own u: U) -> i64
+pub fn bad<T: Mk>(x: T) -> i64
+```

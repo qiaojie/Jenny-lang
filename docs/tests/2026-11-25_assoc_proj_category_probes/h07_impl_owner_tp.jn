@@ -1,0 +1,12 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct Box2<T: Mk> { x: T }
+impl<T: Mk> Box2<T> {
+  fn dup(self) -> void {
+    val a: T.Item = self.x.make()
+    val b: T.Item = a
+    val c: T.Item = a
+  }
+}

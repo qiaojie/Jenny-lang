@@ -126,3 +126,19 @@
   - 撤回变异 5 刀（共用入口、`storageClass` 投影分支、`predicates` 投影分支、`call_sig` 投影展开、`satisfiesTrait` 非自动标记分支）全部击杀；
   - `preflight.ts --task T-20261125-assoc-proj-category --base origin/develop`：文档提交后实跑校验。
 - **未做 / 交接：** `D258`（同批第 2 单）、`D242`/`D245`（同批第 3 单）与值位置关联静态调用语法 `T.Item.make()` 不在本单范围，已完整保留给后续单处理。详情见 [任务日志](../log/tasks/T-20261125-assoc-proj-category.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 对象：** `claude-acceptance`，首轮验收，提交 `0eb19017`；报告 [`2026-11-25_assoc_proj_category_acceptance.md`](../tests/2026-11-25_assoc_proj_category_acceptance.md)，留出探针 [`2026-11-25_assoc_proj_category_probes/`](../tests/2026-11-25_assoc_proj_category_probes/)
+- **规范口径补记（交接单“用户已定”第 2 条）：** 用户 2026-11-25 经 Q1 选 A，已确认“抽象投影与类型形参同口径”，以及 `E0203-N43` 改写、`d254` 改报 `E0207`、`Bx<T>` / `T?` 同源修复三项；验收核对已落地。
+- **门禁（主控实测）：** `regress --full` 40/40，`--catalog` 一致，`patch_census` 7 列 `+0`，`impact_scan` 预测外变化 0，fuzz 种子 `20280023` 健全性缺陷 0/0。
+- **撤回变异：** 7 刀，6 刀击杀；共用入口里的歧义失败关闭分支（M4）存活。
+- **返工条目（soundness_defects = 2）：**
+  1. **R1（健全性回归，本单引入）：** `abstractNameMayBeView` 在 `EMPTY_PARAMS` 下对具体根投影 `<assoc:C.Item>` 不再失败关闭。`Vec<E<C>>`（`C.Item = str`）基线报 `E0203`，本单放行；探针 H23b 带检查运行报 `[UAF]`。要求只把抽象根投影交给 `decl_check`，具体根投影要归一或失败关闭，H21 / H23b 落成反例语料。
+  2. **R2（健全性漏报，本单 D256 范围）：** 泛型枚举 / 结构体具体实例化后，`storageClass` 里的具体投影 `<assoc:C.Item>`（`String` / `Vec<i64>`）仍落到默认 `trivial`，二次 `own` 漏报 `E0201`（H19 运行报 `[READ_MOVED]`）。要求借用层对具体投影按 `impl` 绑定归一，归一不了时失败关闭；补反例与近邻正例。
+  3. **R3（误拒，本单引入）：** `check.ts` 结构体字面量约束检查用 `fDecl.type.path[0]` 把字段 `T.Item` 当成 `T`，`W { v: x.make() }` 新报 `E0515`（H11；H11b 是同一行代码的基线既有误拒）。要求只对裸形参字段做这项检查，H11 / H11b 落成正例并 jrt 实跑。
+  4. **R4（漏测）：** `bound_alias.ts#resolveAssocProjBounds` 的歧义失败关闭没有语料锁住，补 H24 形态的反例语料，并复跑撤回变异确认变红。
+- **台账：** `D254` / `D255` / `D256` 只追加核对通过；本轮退回，不追加“已验收”。

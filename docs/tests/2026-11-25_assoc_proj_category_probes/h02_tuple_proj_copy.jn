@@ -1,0 +1,9 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn dup<T: Mk>(x: T) -> void {
+  val a: (T.Item, i64) = (x.make(), 1)
+  val b: (T.Item, i64) = a
+  val c: (T.Item, i64) = a
+}

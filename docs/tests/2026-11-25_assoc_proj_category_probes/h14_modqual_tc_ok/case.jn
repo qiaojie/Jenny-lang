@@ -1,0 +1,9 @@
+module case
+import pa
+import pb
+
+fn ok<T: pa.Gt>(x: T) -> void {
+  val a: T.Item = x.get()
+  val b: T.Item = a
+  val c: T.Item = a
+}
