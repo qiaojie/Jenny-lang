@@ -75,6 +75,17 @@
 
 ---
 
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实现提交**：
+  - `D267`：`7d24faf6`（`compiler/src/verify/decl_check/check.ts` 块体闭包改走 `blockLits(dc, e.body, null, cenv)`、清空 `E41` `CHECK_EXEMPTIONS`、补 10 条正交语料 `E0345-P85`～`P93` 与 `W0305-N3`）；
+  - `D268`：`67926ef4`（新增中立判定 `compiler/src/core/builtin_assert.ts:isBuiltinAssertCall` 归口 `gen.ts` / `arena_elide.ts` / `call_sig.ts` / `check.ts`，补齐 `resolve/stamp_package.ts` `stampInputs` 同文件 `.jni` 围栏配对，落地 `surface/02 §2` 遮蔽让位条文，补 `E0317-P8`/`P9`、`exec_tests.ts` 3 项、`jrt_tests.ts` 导入守卫与 `E41` `d268_user_assert_cb_kill`）。
+- **用户决策落地**：按决策 Q1 选 A，保留 `.jn` 无声明裸 `assert(c)` 的历史驱动测试兼容并新登记清债台账 `D269`；台账 `D267`、`D268` 已推进至“待验收”。
+- **提交态验证实测**：导出副本 `regress.ts` 41/41 通过（`E16` 2122 条 `run 2093/2093`，`E18` 94、`E19` `tsc` 0 错误、`E20` 93、`E41` 74 例对抗 52/52 过检例外 0），`regress.ts --catalog` 309/309 一致，4 项 `*-check` 全过，`docs_audit` 失效链接 0，`fuzz.ts` 种子 `202611261`（2382 变异体）健全性缺陷 0/0，`impact_scan` 新增拒绝 0、新增接受 1（仅 `s6_closure_propagate.jn`），`patch_census` 全 7 项增减均为 0，3 刀撤回变异（M1/M2/M3）全部转红。详细实测见 [任务日志](../log/tasks/T-20261126-d267-d268-closure-prop-assert.md)。
+
+---
+
 ## 人工决策记录（Q1：D267 已定位单行根本修法，但 D268“仅测试区识别内建 assert”要求与现有 272 个 .jn 语料/测试文）
 
 - **选择：** A（（推荐）单一判定按“非局部且未决议到任何用户声明（declKey === undefined）”识别内建 assert，暂保留 .jn 驱动内建兼容并登记后续清债台账）；动作：resume（→ IMPLEMENTING）
