@@ -157,3 +157,13 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
   - 撤回变异 M1～M5：5/5 变红（其中新增 M5 撤掉 `base === env.selfType` 走 `expandSelfAssoc` 致 `E0114-P18`/`P19`/`P20` 3/3 变红，`61/64`）。
 - **没做 / 留后续单：** 范围外 `D263`、`D264`、`D265`（自由函数 / 其他 `impl` 宿主具体投影归一）、`G-38`、门禁内 `DelegateClause` 及多级 `Self.It.Item` 跨 `impl` 折叠。
 - **下一步：** 交由 `claude-acceptance` 复核验收。详情见任务日志 [T-20261125-d258-paired-assoc-binding.md](../log/tasks/T-20261125-d258-paired-assoc-binding.md) §8.6。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-11-25；复核对象 `bad27194`（返工实现 `87fa839b`）；报告 [2026-11-25_d258_paired_assoc_binding_acceptance_rework.md](../tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md)
+- **用户裁定补记：** 2026-11-25 决策 Q1 选 A（确认规范澄清稿，并同意把省略 `pub`/`pkg` 的 trait `impl` 方法纳入签名比较）。
+- **核对结果：** 返工把 `Self.Name` 与“宿主即本 `impl` 的 `Self`”的具体投影收进同一个展开入口，属根本解决。首轮 26 条留出探针复跑 24 条符合，首轮退回的 `L01`/`L02`/`L14` 已零诊断且 `run` 通过，剩下 2 条是已登记的 `D265`、`G-38`。本轮 9 条对抗探针没有发现新的漏报或误拒。撤回变异 M5（61/64）、M2b（56/64）都变红。健全性缺陷 0。
+- **台账：** `D258` 状态列已追加“已验收（根本）”；新登记 `D266`（基线既有、范围外，建议与 `D265` 同单处理）。
