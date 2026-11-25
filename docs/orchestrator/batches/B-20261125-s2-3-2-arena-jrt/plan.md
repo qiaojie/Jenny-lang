@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -33,7 +33,7 @@
 | P09 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】The orchestration prompt says to use the facts bloc | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P10 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】The prompt says to skip the node_modules symlink wh | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 | P11 | T-20261125-s2-3-2a-arena-jrt-runtime | 【流程摩擦·claude-acceptance·独立复核】Acceptance SOP §4 says to return for rework when a  | 低 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
-| P12 | T-20261125-s2-3-2a-arena-jrt-runtime | 验收第 3 轮仍不通过，自动返工上限 1 轮：已自动返工 2 轮，本轮验收仍要求返工：验收线退回。按设计第 2 轮不通过强制红色熔断，不再自动重试。 | 中 | 待处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
+| P12 | T-20261125-s2-3-2a-arena-jrt-runtime | 验收第 3 轮仍不通过，自动返工上限 1 轮：已自动返工 2 轮，本轮验收仍要求返工：验收线退回。按设计第 2 轮不通过强制红色熔断，不再自动重试。 | 中 | 已处理 | [issues/T-20261125-s2-3-2a-arena-jrt-runtime.md](issues/T-20261125-s2-3-2a-arena-jrt-runtime.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -182,6 +182,12 @@
 - **做了什么**：按决策 Q3（选 A）完成全部三项补锁，未改动任何编译器或运行期实现代码、未改动台账、未提前标“已验收”： 1. 在 exec_tests.ts 补锁 V6（@safe 下 val v = *p、return *p、val elem = s[0] 及默认轨 Wrap { n: p.get()? }、o ?? p.get()? 五种复制位之后同对象写成功并断言精确返回值）与 V7（同一语句先后只读/可写调用 p.score() + p.bump()、rd(*p) + inc(mut p.kind)、(*p).score() + (*p).bump()、p.get()?.score() + p.bump() 无假冲突），同时修正 P3 处与两行代码不符的旧注释；导出副本上单独撤回 V6（gen.ts:2914）与 V7（jrt.ts:1054）均实测令 exec_tests.ts 变红。 2. 逐字恢复 docs/design/specs/proposal/README.md 中 P-35 原文（保留 S2.3-1d 已验收报告轨迹），仅在末尾追加本单 S2.3-2a 自检通过待验收状态，并同步回测清单 E20（90 通过）与任务日志/交接单。 3. 全量门禁复跑全部通过（typecheck 0 错误、regress 40/40、--catalog 309/309、docs_audit 0 失效链接、preflight 8/8 PASS、impact_scan 4605 文件零漂移），请安排独立复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m37s · 测试耗时 0s · Token 165.5k（in 142.7k / out 22.9k / think 5.5k / cache 3.23M） · 6 轮
 - **相关产出**：提交 `8e67433a` · [docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
+
+#### 步骤 15：主控预检与全量回归（2026-11-25 21:08:14 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-s2-3-2a-arena-jrt-runtime。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m43s
+- **相关产出**：提交 `19039737`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -189,8 +195,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h18m（Agent 2h7m + 测试 11m16s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 2h22m（Agent 2h7m + 测试 14m59s）
 - **累计 Token 与费用**：agy 2.33M · claude 19.96M ($10.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 - **需你留意的任务事项（共 6 项）**：
