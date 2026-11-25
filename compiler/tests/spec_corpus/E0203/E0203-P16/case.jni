@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub struct Item { pub s: str }
+pub trait Gt {
+  type Item: Boxable
+  fn get(self) -> Self.Item
+}
+pub struct Holder<T: Gt> { pub p: heap T.Item }
+pub fn make_holder<T: Gt>(x: T) -> Holder<T>
+```

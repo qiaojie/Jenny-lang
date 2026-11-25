@@ -1,0 +1,15 @@
+// case: E0211-N57
+// spec: next/01 §4.1 K1、core/02 §1（D256 复合包装 Bx<T.Item> 隐式复制反例）：泛型结构体包装无界抽象投影保守为 UniqueMove，复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<U> { v: U }
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+fn bad<T: Mk>(x: T) -> void {
+  val a: Bx<T.Item> = Bx { v: x.make() }
+  val b: Bx<T.Item> = a
+}

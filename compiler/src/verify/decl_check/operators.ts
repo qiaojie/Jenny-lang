@@ -28,12 +28,15 @@ import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
 import { expandTypeAlias, diag, knownName, effect, noteCall, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import {
+  abstractBoundsOf,
   extractCandidateSets,
   satisfiesCandidateSet,
   satisfiesTrait,
   implBoundFailures,
+  findTraitBoundOperatorInSet,
   findTraitBoundOperatorWithTrait,
   hasUnresolvedTraitBound,
+  hasUnresolvedTraitBoundInSet,
 } from "./bounds.ts";
 
 /** R3-B2：调用点泛型实参推导——按形参类型与实参类型结构合一，找 `tp` 的绑定。
@@ -352,8 +355,9 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
     return { k: "user", fn: sig.fn, params: sig.params, ret: sig.ret };
   }
   const name = nomName(recv);
-  if (dc.state.ctx.typeParams.has(name)) {
-    const boundHit = findTraitBoundOperatorWithTrait(dc, name, lop, arity);
+  const absRecv = abstractBoundsOf(dc, recv);
+  if (absRecv !== null) {
+    const boundHit = findTraitBoundOperatorInSet(dc, absRecv.traitKeys, lop, arity);
     if (boundHit !== null) {
       const bound = boundHit.fn;
       // 约束里的算符成员同样过签名形态谓词（声明处已报 E0112 的，调用点不叠报）
@@ -362,12 +366,13 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
       const s = boundMemberSig(bound, recv, boundHit.traitKey);
       return { k: "user", fn: bound, params: s.params, ret: fullRet(bound.ret !== null ? { ...bound.ret, type: s.ret ?? bound.ret.type } : null, span) };
     }
-    if (name === "Self") return { k: "opaque" };
+    if (!absRecv.isProj && name === "Self") return { k: "opaque" };
     if (CMP_OPS.has(op)) return { k: "builtin", recv };
-      if (lop === "[]" || lop === "[]=") return hasUnresolvedTraitBound(dc, name) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
-    const cands = dc.state.ctx.typeParamSets.get(name);
+    if (lop === "[]" || lop === "[]=") return hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
+    const cands = !absRecv.isProj ? dc.state.ctx.typeParamSets.get(name) : undefined;
     if (cands !== undefined && cands.size > 0 && [...cands.values()].every((c) => candOk(dc, c, lop, arity, span))) return { k: "tpOk" };
-    return hasUnresolvedTraitBound(dc, name) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
+    if (absRecv.isProj && absRecv.rawUnionTypes !== null && absRecv.rawUnionTypes.length > 0 && absRecv.rawUnionTypes.every((c) => candOk(dc, c, lop, arity, span))) return { k: "tpOk" };
+    return hasUnresolvedTraitBoundInSet(dc, absRecv.traitKeys) ? { k: "opaque" } : { k: "missing", recv, why: "tp" };
   }
     if (name === "<opaque>" || name === "Self") return { k: "opaque" };
   if ((dc.in.idx.structs.has(name) || dc.in.idx.enums.has(name)) && !CMP_OPS.has(op)) {

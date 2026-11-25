@@ -1,10 +1,10 @@
 // case: E0203-N43
-// spec: core/03 §3.6（D248 多级投影失败关闭）：多级投影 T.It.Item 无法单级证伪视图时一律失败关闭，写 mut 去向报 E0203
+// spec: core/03 §3.6、surface/02 §7 第 5 条（Q1 拍板更新）：多级投影 T.It.Item 在 Inner.Item 未标 NonView 时失败关闭为可能视图，写 mut 去向报 E0203
 // expect: E0203
 // mode: run
 // milestone: M5
 
-trait Inner { type Item: NonView }
+trait Inner { type Item }
 trait Outer {
   type It: Inner
   fn fetch(self) -> Self.It.Item

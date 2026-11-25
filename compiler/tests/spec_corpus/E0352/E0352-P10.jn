@@ -1,0 +1,25 @@
+// case: E0352-P10
+// spec: next/01 §4.1 K1（D255/D124 trivialCopyBlame 抽象投影正例）：type Item: TrivialCopy 用于数组 fill 构造合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Gt {
+  type Item: TrivialCopy
+  fn get(self) -> Self.Item
+}
+struct Src { n: i64 }
+impl Gt for Src {
+  type Item = i64
+  fn get(self) -> i64 { return self.n }
+}
+fn ok<T: Gt>(x: T) -> [2]T.Item {
+  val a: T.Item = x.get()
+  return [2]T.Item { fill: a }
+}
+fn main() -> i64 {
+  val arr: [2]i64 = ok(Src { n: 7 })
+  if arr[0] == 7 && arr[1] == 7 { return 0 }
+  return 1
+}

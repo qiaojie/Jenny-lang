@@ -1,0 +1,28 @@
+// case: E0203-P14
+// spec: core/03 §3.6、surface/02 §7 第 5 条（Q1 拍板多级投影正例）：Outer.It: Inner 且 Inner.Item: NonView 时证明 T.It.Item 非视图，写 mut 去向合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Inner { type Item: NonView }
+trait Outer {
+  type It: Inner
+  fn fetch(self) -> Self.It.Item
+}
+struct Leaf { n: i64 }
+impl Inner for Leaf { type Item = i64 }
+struct Root { n: i64 }
+impl Outer for Root {
+  type It = Leaf
+  fn fetch(self) -> i64 { return self.n }
+}
+fn store<T: Outer>(t: T, mut dst: T.It.Item) -> void {
+  dst = t.fetch()
+}
+fn main() -> i64 {
+  var out: i64 = 0
+  store(Root { n: 42 }, mut out)
+  if out == 42 { return 0 }
+  return 1
+}

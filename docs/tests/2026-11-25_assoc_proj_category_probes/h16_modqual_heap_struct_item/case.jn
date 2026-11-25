@@ -1,0 +1,5 @@
+module case
+import pb
+
+struct Item { s: str }
+struct H<T: pb.Gt> { p: heap T.Item }

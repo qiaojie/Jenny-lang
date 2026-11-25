@@ -1,0 +1,11 @@
+// case: E0211-N59
+// spec: next/01 §4.1 K1、core/02 §1（D256 同源修复 Q1 确认）：裸类型形参复合包装 Bx<T> 保守为 UniqueMove，隐式复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Bx<U> { v: U }
+fn bad<T>(own x: T) -> void {
+  val a: Bx<T> = Bx { v: own x }
+  val b: Bx<T> = a
+}

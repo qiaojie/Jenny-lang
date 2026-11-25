@@ -1,0 +1,14 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct Q { n: i64 }
+impl Mk for Q {
+  type Item = i64
+  fn make(self) -> i64 { return self.n }
+}
+fn dup<T: Mk>(x: T) -> void {
+  val a: T.Item = x.make()
+  val b: T.Item = a
+  val c: T.Item = a
+}

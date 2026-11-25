@@ -1,0 +1,18 @@
+// case: E0203-P16
+// spec: next/01 §1.1、§4.1 K1（D255 配对 .jni/.jn 同名 struct Item 碰撞正例）：蓝图与实现均声明 struct Item { pub s: str } 与 trait Gt { type Item: Boxable }，heap T.Item 零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 配对 .jni/.jn 多文件检查正例
+
+module case
+
+pub struct Item { pub s: str }
+pub trait Gt {
+  type Item: Boxable
+  fn get(self) -> Self.Item
+}
+pub struct Holder<T: Gt> { pub p: heap T.Item }
+pub fn make_holder<T: Gt>(x: T) -> Holder<T> {
+  return Holder { p: new heap x.get() }
+}

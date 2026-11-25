@@ -34,6 +34,7 @@ import { toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import { boundsExcludeView } from "./predicates.ts";
+import type { ViewScope } from "../verify/borrow_cfg/types.ts";
 import {
   assocFnCandidate,
   autoDeref,
@@ -523,12 +524,25 @@ class Checker {
     return [...org].some(isArenaMutSliceOrigin);
   }
 
-  private isViewTy(ty: CoreType | null): boolean {
-    return isView(this.model, ty, {
+  private viewScope(): ViewScope {
+    return {
       viewParams: this.viewParams,
       allTypeParams: this.curTypeParams,
       typeParamBounds: this.env.typeParamBounds,
-    });
+    };
+  }
+
+  /** 具体视图检查作用域（R1）：仅跳过当前函数类型形参及其抽象投影（交 decl_check 报 E0515），具体根投影 `<assoc:C.Item>` 仍先归一并失败关闭 */
+  private concreteViewScope(): ViewScope {
+    return {
+      viewParams: EMPTY_PARAMS,
+      allTypeParams: this.curTypeParams,
+      concreteOnly: true,
+    };
+  }
+
+  private isViewTy(ty: CoreType | null): boolean {
+    return isView(this.model, ty, this.viewScope());
   }
 
   /** 栈 `dyn Trait` / `mut dyn Trait`（name 键 "dyn" / "mutdyn"）——S1.3 B1 视图公理 */
@@ -610,25 +624,7 @@ class Checker {
   private erasing: BcExpr | null = null;
 
   private classify(ty: CoreType | null): Storage {
-    if (ty !== null && ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name)) {
-      const bounds = this.curFn?.typeParamBounds?.[ty.name] ?? [];
-      if (bounds.includes("TrivialCopy")) return "trivial";
-      // P-23 §2.3 第 7 条（P-17 §2.4 规则 3）：类型集界全部候选均 TrivialCopy → T 按值复制
-      if (
-        bounds.some(
-          (b) =>
-            b in BUILTIN_TYPE_SET_ALIASES &&
-            BUILTIN_TYPE_SET_ALIASES[b]!.every(
-              (m) => storageClass(this.model, { kind: "name", name: m, args: [] }) === "trivial",
-            ),
-        )
-      ) {
-        return "trivial";
-      }
-      if (bounds.includes("SharedValue")) return "shared";
-      return "unique";
-    }
-    return storageClass(this.model, ty);
+    return storageClass(this.model, ty, this.viewScope());
   }
 
   private fieldType(ty: CoreType, field: string): CoreType | null {
@@ -741,8 +737,8 @@ class Checker {
     // `val d: dyn T = own g` 与 `= g` 一样 d 借 g 本身（来源按 `originOf` 的 own 分支，core/03 §3.4）
     if (e.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) return true;
     // 类型里还有存储类判不了的成分（泛型复合 `W<U>`、模型里没有的外部类型名）：`storageClass` 对它们回落 trivial，不可靠，保持旧口径；
-    // 裸的类型形参 `T` 由 classify 按界精确判（无界 unique、`T: TrivialCopy` trivial），不在此列
-    const bareParam = ty.kind === "name" && ty.args.length === 0 && this.curTypeParams.has(ty.name);
+    // 裸的类型形参 `T` 与抽象关联类型投影 `T.Item`/`Self.Item` 由 classify 按界精确判（无界 unique、`: TrivialCopy` trivial），不在此列
+    const bareParam = ty.kind === "name" && ty.args.length === 0 && (this.curTypeParams.has(ty.name) || isAssocProjName(ty.name));
     if (!bareParam && hasUnknown(this.model, ty, this.curTypeParams)) return true;
     // 视图（str、[]T、只含视图字段的结构体）的存储类是 trivial，不另判 isViewTy：泛型 `T` 可能被视图实例化（viewParams），
     // 但定义处的未定 `T` 按 unique 要求写 own（core/02 §1 收口裁定 K1）；带 drop 钩子的视图类型是 E0226 的错误程序，不在这里改它的判定
@@ -807,7 +803,7 @@ class Checker {
     // self 的 impl 形参由被销毁值绑定，不按未约束形参判视（与 512 行同口径）——
     // `impl<T> W<T>` 的 drop 合法（P-24 §5 全异参数），`impl<T> W<[]T>` 仍按结构含视图而拒
     const dropSelfTy = fn.params.find((p) => p.isSelf)?.ty ?? null;
-    if (fn.isDrop && fn.owner !== null && dropSelfTy !== null && isView(this.model, dropSelfTy, EMPTY_PARAMS)) {
+    if (fn.isDrop && fn.owner !== null && dropSelfTy !== null && isView(this.model, dropSelfTy, this.concreteViewScope())) {
       this.err(E0226, fn.span, `视图类型 ${fn.owner} 不得定义 drop 钩子`);
     }
     const tp = this.curTypeParams;
@@ -2949,7 +2945,7 @@ class Checker {
   private checkViewContainer(ty: CoreType | null, span: SourceSpan, _typeParams: ReadonlySet<string> = EMPTY_PARAMS): void {
     // 类型未知时查不了“容器元素不得为视图”（E0203）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
     if (ty === null) { skip("E0203-container", "capability", `${span.file}:${span.startLine}`); return; }
-    const isViewTy = (t: CoreType | null) => isView(this.model, t, EMPTY_PARAMS);
+    const isViewTy = (t: CoreType | null) => isView(this.model, t, this.concreteViewScope());
     switch (ty.kind) {
       case "name":
         if (

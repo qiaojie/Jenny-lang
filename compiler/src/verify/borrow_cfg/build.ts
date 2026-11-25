@@ -46,7 +46,7 @@ import { moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
-import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
+import type { AssocBindingInfo, BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
 
@@ -108,9 +108,10 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
           if (resolved !== null) return coreType(resolved, seenAliases);
         }
         const head = t.path[0] === "Self" && selfAlias !== null && selfAlias.core.kind === "name" ? selfAlias.core.name : t.path[0]!;
+        const firstTrait = t.projTrait ?? (t.path[0] === "Self" ? (selfAlias?.traitKey ?? undefined) : undefined);
         return {
           kind: "name",
-          name: assocProjName([head, ...t.path.slice(1)]),
+          name: assocProjName([head, ...t.path.slice(1)], firstTrait),
           args: lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown()),
         };
       }
@@ -1236,6 +1237,22 @@ function registerSig(
   }
 }
 
+/** 将 `expandTypeParamConstraints` / `expandAssocTypeBounds` 产出的展开结果规整为借用层规范约束列表（形参与关联类型共用） */
+function expandedBoundsList(exp: ReturnType<typeof expandTypeParamConstraints>): string[] {
+  const bs = [...new Set([...exp.traitKeys, ...exp.markerNames])];
+  // P-23 §2.3 第 7 条 / P-32 / P-33：类型集界全部候选均为标量（TrivialCopy: NonView / Boxable）时，借用/所有权层按 TrivialCopy + NonView + Boxable 归类
+  if (
+    exp.rawUnionTypes !== null &&
+    exp.rawUnionTypes.length > 0 &&
+    exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!))
+  ) {
+    if (!bs.includes("TrivialCopy")) bs.push("TrivialCopy");
+    if (!bs.includes("NonView")) bs.push("NonView");
+    if (!bs.includes("Boxable")) bs.push("Boxable");
+  }
+  return bs;
+}
+
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
 function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null, traitSelfBounds?: readonly string[], selfAst: TypeExpr | null = null, selfTraitKey: string | null = null): void {
   if (fn.body === null) return;
@@ -1253,18 +1270,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
     const allTps = [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst);
     const typeParamBounds: Record<string, string[]> = {};
     for (const tp of allTps) {
-      const exp = expandTypeParamConstraints(tp, boundCtx);
-      const bs = [...new Set([...exp.traitKeys, ...exp.markerNames])];
-      // P-23 §2.3 第 7 条 / P-32 / P-33：类型集界全部候选均为标量（TrivialCopy: NonView / Boxable）时，借用/所有权层按 TrivialCopy + NonView + Boxable 归类
-      if (
-        exp.rawUnionTypes !== null &&
-        exp.rawUnionTypes.length > 0 &&
-        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!))
-      ) {
-        if (!bs.includes("TrivialCopy")) bs.push("TrivialCopy");
-        if (!bs.includes("NonView")) bs.push("NonView");
-        if (!bs.includes("Boxable")) bs.push("Boxable");
-      }
+      const bs = expandedBoundsList(expandTypeParamConstraints(tp, boundCtx));
       if (bs.length > 0) typeParamBounds[tp.name] = bs;
     }
     const typeParams = allTps.map((tp) => tp.name);
@@ -1458,17 +1464,45 @@ export function buildBorrowCfg(
     }
   }
   const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
-  const assocNonView = new Set<string>();
+  const assocBounds = new Map<string, readonly string[]>();
   for (const [trKey, td] of traitDecls) {
     for (const mem of td.members) {
       if (mem.kind !== "AssocTypeDecl") continue;
       const exp = expandAssocTypeBounds(mem, boundCtx);
-      const bs = [...exp.traitKeys, ...exp.markerNames];
-      const allScalarUnion =
-        exp.rawUnionTypes !== null &&
-        exp.rawUnionTypes.length > 0 &&
-        exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.path.length === 1 && SCALARS.has(c.path[0]!));
-      if (boundsExcludeView(bs) || allScalarUnion) assocNonView.add(`${trKey}.${mem.name}`);
+      assocBounds.set(`${trKey}.${mem.name}`, expandedBoundsList(exp));
+    }
+  }
+  // 收集全部 trait impl 的关联类型绑定（去重配对 .jni/.jn 的同一绑定），供 borrow_cfg/types.ts 归一具体投影 `<assoc:C.Item>`
+  const assocBindings = new Map<string, AssocBindingInfo[]>();
+  const seenAssocBind = new Set<string>();
+  for (const ie of implDecls) {
+    if (ie.d.forType === null) continue;
+    const traitKey = nomName(ie.d.target);
+    const selfAst = ie.d.forType;
+    const prevAlias: typeof selfAlias = selfAlias;
+    selfAlias = { core: ie.target, ast: selfAst, traitKey };
+    try {
+      for (const m of ie.d.members) {
+        if (m.kind !== "AssocTypeBinding") continue;
+        const bound = coreType(m.bound);
+        if (bound === null) continue;
+        const dedup = `${traitKey}|${serCore(ie.target)}|${m.name}|${serCore(bound)}`;
+        if (seenAssocBind.has(dedup)) continue;
+        seenAssocBind.add(dedup);
+        const bucket =
+          ie.target.kind === "name" && ie.implTps.includes(ie.target.name)
+            ? `*`
+            : ie.owner;
+        const k = `${bucket}.${m.name}`;
+        let list = assocBindings.get(k);
+        if (list === undefined) {
+          list = [];
+          assocBindings.set(k, list);
+        }
+        list.push({ traitKey, target: ie.target, implTps: ie.implTps, assocName: m.name, bound });
+      }
+    } finally {
+      selfAlias = prevAlias;
     }
   }
   // 第 2 遍：函数体
@@ -1500,5 +1534,5 @@ export function buildBorrowCfg(
         break;
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocNonView, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
 }

@@ -1,0 +1,7 @@
+module case
+import pa
+import pb
+
+fn bad() -> void {
+  var v: Vec<pa.E<pa.C>> = Vec.new()
+}

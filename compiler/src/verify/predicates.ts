@@ -23,7 +23,11 @@
 
 import { nomName } from "./type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
-import { expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
+import {
+  expandTypeParamConstraints,
+  resolveAbstractTypeBounds,
+  type BoundAliasContext,
+} from "./bound_alias.ts";
 
 // 缺省回退上下文（无用户 trait 与用户别名）：缺 userTraitSupertraits 时按失败关闭处理（只会多拒、不会放过）
 const FALLBACK_BOUND_ALIAS_CTX: BoundAliasContext = {
@@ -33,7 +37,7 @@ const FALLBACK_BOUND_ALIAS_CTX: BoundAliasContext = {
   isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
 };
 import type {
-  EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
+  EnumDecl, ErrorDecl, ErrorSpec, FieldDecl, StructDecl, TraitDecl, TypeAliasDecl, TypeExpr, TypeName, TypeParam,
 } from "../core/ast.ts";
 
 export type PredAnswer = "yes" | "no" | "deferred";
@@ -49,6 +53,10 @@ export interface PredIndex {
   enum(name: string): EnumDecl | ErrorDecl | undefined;
   /** 可选：具名值类型别名（单目标 TypeAliasDecl），展开后归纳谓词 */
   typeAlias?(name: string): TypeAliasDecl | undefined;
+  /** 可选：具名 trait 声明表（供关联类型投影按唯一入口展开 AssocTypeDecl 约束） */
+  readonly traits?: ReadonlyMap<string, TraitDecl>;
+  /** 可选：具体关联类型投影（如 `Own.Item` / `Foo<i64>.Item`）归一入口，由调用方接入 resolveAssocChain 单源 */
+  readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
   /** 该类型是否定义了 `fn drop(own self)`（含 impl 内） */
   hasUserDrop(name: string): boolean;
   /** 当前泛型作用域的形参约束：`T` -> 约束名集合（`T: TrivialCopy + Send`） */
@@ -69,6 +77,8 @@ export interface DeclIndexLike {
   readonly structs: ReadonlyMap<string, StructDecl>;
   readonly enums: ReadonlyMap<string, EnumDecl | ErrorDecl>;
   readonly typeAliases?: ReadonlyMap<string, TypeAliasDecl>;
+  readonly traits?: ReadonlyMap<string, TraitDecl>;
+  readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
   readonly boundAliasCtx?: BoundAliasContext;
   readonly methods: ReadonlyMap<string, { readonly kind: "FnDecl"; readonly params: readonly { readonly isSelf: boolean; readonly mode: "mut" | "own" | null }[] }>;
 }
@@ -79,6 +89,8 @@ export function baseIndex(idx: DeclIndexLike): PredIndex {
     struct: (n) => idx.structs.get(n),
     enum: (n) => idx.enums.get(n),
     typeAlias: (n) => idx.typeAliases?.get(n),
+    traits: idx.traits,
+    resolveAssoc: idx.resolveAssoc,
     hasUserDrop: (n) => {
       const m = idx.methods.get(`${n}.drop`);
       return m !== undefined && m.params[0]?.isSelf === true && m.params[0]?.mode === "own";
@@ -160,8 +172,56 @@ function orAny(xs: readonly PredAnswer[]): PredAnswer {
 function lastArgs(t: TypeName): readonly TypeExpr[] {
   return (t.segArgs[t.segArgs.length - 1] ?? []).filter((a) => a.kind !== "TypeConstArg");
 }
+const EMPTY_BOUND_SET: ReadonlySet<string> = new Set();
+/**
+ * 抽象类型（裸类型形参 `T`、`Self`、抽象关联类型投影 `T.Item`/`Self.Item`/`T.It.Item`）与未归一具体投影的唯一约束判定入口：
+ * - 命中作用域内形参或以其为根的抽象投影：复用 `bound_alias.ts#resolveAbstractTypeBounds` 返回规范约束集（含联合候选推导出的自动标记）；
+ * - 作用域外未归一投影（`declKey === undefined && path.length >= 2` 或 `declSegs < path.length`）：一律不落入 `nomName(t)` / `foldNamed`（防止与同名 `struct Item` 或宿主结构体碰撞），按 `"unresolved_proj"` 失败关闭。
+ */
+function abstractParamBounds(ix: PredIndex, t: TypeName): ReadonlySet<string> | "unresolved_proj" | null {
+  if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length) {
+    return "unresolved_proj";
+  }
+  if (t.declKey !== undefined) return null;
+  const res = resolveAbstractTypeBounds(t, ix.typeParams, ix.traits, ix.boundAliasCtx ?? FALLBACK_BOUND_ALIAS_CTX);
+  if (res !== null) {
+    if (!res.isProj) return res.traitKeys;
+    const merged = new Set<string>(res.traitKeys);
+    for (const m of res.markerNames) merged.add(m);
+    if (res.rawUnionTypes !== null && res.rawUnionTypes.length > 0) {
+      const emptyIx: PredIndex = { ...ix, typeParams: new Map() };
+      const allNonView = res.rawUnionTypes.every((c) => nonViewType(emptyIx, c, true) === YES);
+      const allBoxable = res.rawUnionTypes.every((c) => boxableType(emptyIx, c, true) === YES);
+      const allTrivial = res.rawUnionTypes.every((c) => trivialCopyType(emptyIx, c) === YES);
+      const allShared = res.rawUnionTypes.every((c) => sharedValueType(emptyIx, c) === YES);
+      const allUnique = res.rawUnionTypes.every((c) => uniqueMoveType(emptyIx, c) === YES);
+      const allSend = res.rawUnionTypes.every((c) => sendType(emptyIx, c) === YES);
+      const allSync = res.rawUnionTypes.every((c) => syncType(emptyIx, c) === YES);
+      const allArena = res.rawUnionTypes.every((c) => arenaStorableType(emptyIx, c) === YES);
+      if (allNonView) merged.add("NonView");
+      if (allBoxable) merged.add("Boxable");
+      if (allTrivial) merged.add("TrivialCopy");
+      if (allShared) merged.add("SharedValue");
+      if (allUnique) merged.add("UniqueMove");
+      if (allSend) merged.add("Send");
+      if (allSync) merged.add("Sync");
+      if (allArena) merged.add("ArenaStorable");
+    }
+    return merged;
+  }
+  if (t.path.length >= 2) return "unresolved_proj";
+  return null;
+}
+function resolveConcreteAssoc(ix: PredIndex, t: TypeName): TypeExpr | null {
+  if (t.declKey !== undefined && t.declSegs !== undefined && t.declSegs < t.path.length && ix.resolveAssoc !== undefined) {
+    return ix.resolveAssoc(t);
+  }
+  return null;
+}
 function isParam(ix: PredIndex, t: TypeName): ReadonlySet<string> | null {
-  return t.path.length === 1 && lastArgs(t).length === 0 ? (ix.typeParams.get(t.path[0]) ?? null) : null;
+  const r = abstractParamBounds(ix, t);
+  if (r === "unresolved_proj") return EMPTY_BOUND_SET;
+  return r;
 }
 function isErased(t: TypeExpr): boolean {
   return t.kind === "TypeRef" && (t.inner.kind === "TypeDyn" || t.inner.kind === "TypeFn");
@@ -176,9 +236,22 @@ function sharedMode(params: readonly string[]): string {
 function subst(t: TypeExpr, env: ReadonlyMap<string, TypeExpr>): TypeExpr {
   switch (t.kind) {
     case "TypeName": {
-      if (t.path.length === 1) {
+      if (t.declKey === undefined && t.path.length === 1) {
         const hit = env.get(t.path[0]);
         if (hit !== undefined) return hit;
+      }
+      if (t.declKey === undefined && t.path.length >= 2) {
+        const hit = env.get(t.path[0]);
+        if (hit !== undefined && hit.kind === "TypeName") {
+          const restSegArgs = t.segArgs.map((as) => as.map((a) => subst(a, env)));
+          return {
+            ...t,
+            path: [...hit.path, ...t.path.slice(1)],
+            segArgs: [...hit.segArgs, ...restSegArgs.slice(1)],
+            declKey: hit.declKey,
+            declSegs: hit.declKey !== undefined ? (hit.declSegs ?? hit.path.length) : undefined,
+          };
+        }
       }
       return { ...t, segArgs: t.segArgs.map((as) => as.map((a) => subst(a, env))) };
     }
@@ -335,6 +408,8 @@ const isView: P = (ctx, t) => {
     case "TypeConstArg": return NO;
     case "TypeRef": return NO; // 全部引用构造器都不是视图（borrow 是 guard 值；arena 2026-10-23 起非视图）
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return isView(ctx, assoc);
       const b = isParam(ctx.ix, t);
       if (b !== null) {
         const ans = paramAnswer("isView", b);
@@ -374,6 +449,8 @@ const treeOnly: P = (ctx, t) => {
       return treeOnly(ctx, t.inner); // heap U / gc U / shared U 等按实参归纳
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return treeOnly(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("treeOnly", b);
       const n = nomName(t);
       if (n === "Fiber") return YES; // §4.3 F：冷 Fiber 恒为树形
@@ -407,6 +484,8 @@ const domainBound: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return domainBound(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("domainBound", b);
       const n = nomName(t);
       if (n === "Fiber") return YES; // §4.3 D：保守真
@@ -441,6 +520,8 @@ const mayContainStrongGc: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return mayContainStrongGc(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("mayContainStrongGc", b);
       const n = nomName(t);
       if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
@@ -474,6 +555,8 @@ const needsDrop: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return needsDrop(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("needsDrop", b);
       const n = nomName(t);
       if (n === "Fiber" || n === "FiberScope") return YES; // §4.3 F：帧为资源
@@ -507,6 +590,8 @@ const arenaStorable: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return arenaStorable(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("arenaStorable", b);
       const n = nomName(t);
       if (SCALARS.has(n) || n === "literal") return YES; // §6.2 基例
@@ -542,6 +627,8 @@ const send: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return send(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("send", b);
       const n = nomName(t);
       if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES; // 第 1 行
@@ -583,6 +670,8 @@ const sync: P = (ctx, t) => {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return sync(ctx, assoc);
       const b = isParam(ctx.ix, t); if (b !== null) return paramAnswer("sync", b);
       const n = nomName(t);
       if (SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return YES;
@@ -640,6 +729,8 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       }
     }
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return classifyStorage(ctx, assoc);
       const b = isParam(ctx.ix, t);
       if (b !== null) {
         if (b.has("TrivialCopy")) return "trivial";
@@ -694,6 +785,8 @@ export function boxableType(ix: PredIndex, t: TypeExpr, strictParams = false): P
   let cur = t;
   const seenAlias = new Set<string>();
   while (cur.kind === "TypeName") {
+    const assoc = resolveConcreteAssoc(ix, cur);
+    if (assoc !== null) { cur = assoc; continue; }
     const n = nomName(cur);
     if (seenAlias.has(n)) return DEF;
     const ta = ix.typeAlias?.(n);
@@ -787,6 +880,8 @@ function blameChildren(ix: PredIndex, t: TypeExpr): NamedPart[] {
     case "TypeTuple": return t.items.map((type, i) => ({ label: `第 ${i + 1} 个分量`, type }));
     case "TypeResult": return resultParts(t).map((type, i) => ({ label: i === 0 ? "成功类型" : "错误类型", type }));
     case "TypeName": {
+      const assoc = resolveConcreteAssoc(ix, t);
+      if (assoc !== null) return [{ label: "", type: assoc }];
       const n = nomName(t);
       if (isParam(ix, t) !== null || ix.hasUserDrop(n)) return [];
       if (STRUCTURAL_BUILTIN.has(n)) return lastArgs(t).map((type, i) => ({ label: `第 ${i + 1} 个类型实参`, type }));

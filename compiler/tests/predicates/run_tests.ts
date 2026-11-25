@@ -560,4 +560,54 @@ test("D124：点名的位置链与原因", () => {
   assert.equal(trivialCopyBlame(ixWith({ T: ["TrivialCopy"] }), parseType("T")), null);
 });
 
+test("D255：抽象关联类型投影（T.Link / T.It.Link）不撞同名视图结构体 Link，按 AssocTypeDecl 约束与裸形参同口径", () => {
+  const trSrc = `
+pub trait GtBox { type Link: Boxable }
+pub trait GtRaw { type Link }
+pub trait GtTc { type Link: TrivialCopy + Send }
+pub trait OuterTc { type It: GtTc }
+pub trait OuterRaw { type It: GtRaw }
+`;
+  const pr = parseTokens(lex(trSrc, "tr.jn").tokens, "tr.jn");
+  assert.equal(pr.diagnostics.length, 0);
+  const traits = new Map<string, import("../../src/core/ast.ts").TraitDecl>();
+  for (const d of coreOf(pr.file).items) {
+    if (d.kind === "TraitDecl") traits.set(d.name, d);
+  }
+  const ixTr: PredIndex = { ...ix, traits };
+  const mk = (b: string[]): PredIndex => ({
+    ...ixTr,
+    typeParams: new Map([["T", new Set(b)]]),
+  });
+
+  // 1) 同名视图结构体 `struct Link { name: str }` 存在时，`T.Link` 绝不碰撞 `Link`
+  const ixBox = mk(["GtBox"]);
+  assert.equal(predicate(ixBox, "isView", parseType("T.Link")), "no");
+  assert.equal(boxableType(ixBox, parseType("T.Link"), true), "yes");
+  assert.equal(nonViewType(ixBox, parseType("T.Link"), true), "yes");
+
+  // 2) 无约束 `T.Link`：isView=deferred（strict=yes）、boxable(strict)=no、needsDrop=yes、send=no、trivialCopyBlame=param
+  const ixRaw = mk(["GtRaw"]);
+  assert.equal(predicate(ixRaw, "isView", parseType("T.Link")), "deferred");
+  assert.equal(nonViewType(ixRaw, parseType("T.Link"), true), "no");
+  assert.equal(boxableType(ixRaw, parseType("T.Link"), true), "no");
+  assert.equal(boxableType(ixRaw, parseType("Box<T.Link>"), true), "no");
+  assert.equal(predicate(ixRaw, "needsDrop", parseType("T.Link")), "yes");
+  assert.equal(predicate(ixRaw, "send", parseType("T.Link")), "no");
+  assert.equal(trivialCopyType(ixRaw, parseType("T.Link")), "no");
+  assert.equal(trivialCopyBlame(ixRaw, parseType("T.Link"))?.reason, "param");
+
+  // 3) 多级投影 `T.It.Link` 逐跳解析：OuterTc → GtTc (TrivialCopy + Send) vs OuterRaw → GtRaw (无界)
+  const ixMultiTc = mk(["OuterTc"]);
+  assert.equal(trivialCopyType(ixMultiTc, parseType("T.It.Link")), "yes");
+  assert.equal(predicate(ixMultiTc, "send", parseType("T.It.Link")), "yes");
+  assert.equal(nonViewType(ixMultiTc, parseType("T.It.Link"), true), "yes");
+  assert.equal(trivialCopyBlame(ixMultiTc, parseType("T.It.Link")), null);
+
+  const ixMultiRaw = mk(["OuterRaw"]);
+  assert.equal(nonViewType(ixMultiRaw, parseType("T.It.Link"), true), "no");
+  assert.equal(trivialCopyType(ixMultiRaw, parseType("T.It.Link")), "no");
+  assert.equal(trivialCopyBlame(ixMultiRaw, parseType("T.It.Link"))?.reason, "param");
+});
+
 console.log(`\n${passed} 个测试全部通过`);

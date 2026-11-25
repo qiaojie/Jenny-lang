@@ -35,7 +35,13 @@ import {
   builtinHostKeyAndArgs,
   lookupBuiltinTraitImpl,
 } from "../../sema/builtin_index.ts";
-import { expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints } from "../bound_alias.ts";
+import {
+  expandAssocTypeBounds,
+  expandTraitSelfBounds,
+  expandTypeParamConstraints,
+  resolveAbstractTypeBounds,
+  type ResolvedAbstractBounds,
+} from "../bound_alias.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -59,6 +65,8 @@ import {
   ISIZE,
   OPAQUE_SPAN,
   nestedRefAfterSubst,
+  isAbstractAssocProj,
+  isUnresolvedConcreteProj,
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";
 import { type DeclIndex, assocTraitLookup, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
@@ -352,12 +360,17 @@ export const autoMarkerFailMsg = (
 ): string => {
   const resolved = expandTypeAlias(dc, arg) ?? arg;
   const shown = showType(dc, arg);
+  const viewPredIx = buildMarkerPredIx(dc, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets);
   if (traitName === "NonView") {
-    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+    if (resolved.kind === "TypeName" && resolved.path.length === 1 && nomName(resolved) === "Self") {
       return `${contextLabel}：\`Self\` 不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请为 trait 声明加上 \`: NonView\`（如 \`trait Tr: NonView\`）`;
     }
-    if (isViewType(dc.in.predIx, resolved) === "yes") {
+    if (isViewType(viewPredIx, resolved) === "yes") {
       return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}`;
+    }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请在关联类型声明上补写 \`NonView\` 约束（如 \`type ${seg}: NonView\`）`;
     }
     return `${contextLabel}不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请为泛型形参补写 \`NonView\` 约束（如 \`<${typeHeadName(arg)}: NonView>\`，常用组合可用约束别名如 \`type Key = NonView + Eq + Hash\`）`;
   }
@@ -368,23 +381,31 @@ export const autoMarkerFailMsg = (
     if (resolved.kind === "TypeNullable") {
       return `${contextLabel}：可空类型 \`${shown}\` 不满足 \`Boxable\` 约束（引用构造器直接内层不得为 \`T?\`，可空引用请写外层 \`?\` 或经具名 struct 字段包装）${srcNote}`;
     }
-    if (isViewType(dc.in.predIx, resolved) === "yes") {
+    if (isViewType(viewPredIx, resolved) === "yes") {
       return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`Boxable\` 约束（视图不得作为引用构造器载荷）${srcNote}`;
     }
-    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+    if (resolved.kind === "TypeName" && resolved.path.length === 1 && nomName(resolved) === "Self") {
       return `${contextLabel}：\`Self\` 不满足 \`Boxable\` 约束${srcNote}；请为 trait 声明加上 \`: Boxable\`（如 \`trait Tr: Boxable\`）`;
+    }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请在关联类型声明上补写 \`Boxable\` 约束（如 \`type ${seg}: Boxable\`）`;
     }
     return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请为泛型形参补写 \`Boxable\` 约束（如 \`<${typeHeadName(arg)}: Boxable>\`，常用组合可用约束别名如 \`type Key = Boxable + Eq + Hash\`）`;
   }
   if (traitName === "ArenaStorable") {
-    if (resolved.kind === "TypeName" && nomName(resolved) === "Self") {
+    if (resolved.kind === "TypeName" && resolved.path.length === 1 && nomName(resolved) === "Self") {
       return `${contextLabel}：\`Self\` 不满足 \`ArenaStorable\` 约束（需不含析构、\`gc\` 与视图）${srcNote}；请为 trait 声明加上 \`: ArenaStorable\`（如 \`trait Node: ArenaStorable\`）`;
     }
-    if (isViewType(dc.in.predIx, resolved) === "yes") {
+    if (isViewType(viewPredIx, resolved) === "yes") {
       return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`ArenaStorable\` 约束（文本用 \`arena str\`，动态序列用 \`arena []T\`）${srcNote}`;
     }
     if (!isAbstractTypeForArena(dc, resolved, dc.state.ctx.typeParams)) {
       return `${contextLabel}：\`${shown}\` 不满足 \`ArenaStorable\` 约束（需要析构、含 \`gc\` 内容或非可存类型，不能存入 Arena）${srcNote}`;
+    }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`ArenaStorable\` 约束${srcNote}；请在关联类型声明上补写 \`ArenaStorable\` 约束（如 \`type ${seg}: ArenaStorable\`）`;
     }
     return `${contextLabel}不满足 \`ArenaStorable\` 约束${srcNote}；请为泛型形参补写 \`ArenaStorable\` 约束（如 \`<${typeHeadName(arg)}: ArenaStorable>\`，常用组合可用约束别名如 \`type ArenaObj = Boxable + ArenaStorable\`）`;
   }
@@ -459,7 +480,8 @@ export const checkRefCtorInnerBoxable = (
     return;
   }
   if (isRefCtor(innerResolved) || nullableInner(ctor, innerResolved)) return;
-  if (isViewType(dc.in.predIx, innerResolved) === "yes") {
+  const predIx = buildMarkerPredIx(dc, tpBounds, tpSets);
+  if (isViewType(predIx, innerResolved) === "yes") {
     if (ctor === "handle" || ctor === "borrow") {
       diag(dc, E0203, `\`${ctor}\` 的载荷不得是视图类型 \`${showType(dc, innerResolved)}\`（句柄表项与 guard 都不能指向借用视图）`, span);
     } else if (!inFnWithBody) {
@@ -481,34 +503,14 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
 ): boolean => {
   if (depth > 8) return true;
   const t = expandTypeAlias(dc, t0) ?? t0;
-  // P-33 + D231：全部内建自动标记（由生成集合 AUTO_MARKER_TRAITS 统一驱动）复用 predicates.ts 单源谓词
+  // P-33 + D231 + D255：全部内建自动标记（含裸形参、Self、抽象关联类型投影及复合包装）统一走 predicates.ts 单源谓词
   if (AUTO_MARKER_TRAITS.has(traitName)) {
-    if (t.kind === "TypeName") {
+    if (t.kind === "TypeName" && t.path.length === 1) {
       const n = nomName(t);
       if (n === "<opaque>") return true;
       // 第 0 步核对补充 #3：Self 收紧仅对 AUTO_MARKER_TRAITS 生效；协议 trait 与用户 trait 保持现状
       if (n === "Self") {
         return tpBounds.has("Self") ? tpBounds.get("Self")!.has(traitName) : true;
-      }
-      // P-33 §3.5 路径 3：关联类型投影 `A.Out` 检查 trait 声明的 AssocTypeDecl 约束
-      if (t.path.length >= 2 && tpBounds.has(t.path[0]!)) {
-        const assocName = t.path[1]!;
-        const hostBounds = tpBounds.get(t.path[0]!)!;
-        for (const trKey of hostBounds) {
-          const trDecl = dc.in.idx.traits.get(trKey);
-          if (!trDecl) continue;
-          for (const mem of trDecl.members) {
-            if (mem.kind === "AssocTypeDecl" && mem.name === assocName) {
-              const exp = expandAssocTypeBounds(mem, dc.in.idx.boundAliasCtx);
-              if (exp.traitKeys.has(traitName)) return true;
-              if (exp.rawUnionTypes !== null && exp.rawUnionTypes.length > 0) {
-                const emptyIx: PredIndex = { ...dc.in.predIx, typeParams: new Map() };
-                if (exp.rawUnionTypes.every((c) => evalAutoMarker(emptyIx, c, traitName) !== "no")) return true;
-              }
-            }
-          }
-        }
-        return false;
       }
     }
     const predIx = buildMarkerPredIx(dc, tpBounds, tpSets);
@@ -516,6 +518,16 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
   }
   switch (t.kind) {
     case "TypeName": {
+      if (isUnresolvedConcreteProj(t)) return false;
+      if (isAbstractAssocProj(t)) {
+        const abs = resolveAbstractTypeBounds(t, tpBounds, dc.in.idx.traits, dc.in.idx.boundAliasCtx);
+        if (abs === null) return false;
+        if (abs.traitKeys.has(traitName)) return true;
+        if (abs.rawUnionTypes !== null && abs.rawUnionTypes.length > 0) {
+          return abs.rawUnionTypes.every((c) => satisfiesTrait(dc, c, traitName, new Map(), tpSets, depth + 1));
+        }
+        return false;
+      }
       const n = nomName(t);
       if (n === "<opaque>" || n === "Self") return true;
       if (tpBounds.has(n)) {
@@ -741,6 +753,13 @@ export const satisfiesCandidateSet = (dc: DeclCheckCtx,
 ): boolean => {
   // P-23：isize/usize 是目标别名（isize→i64、usize→u64）——先规范化再查候选集
   const arg = candNorm(dc, arg0);
+  if (arg.kind === "TypeName" && isAbstractAssocProj(arg)) {
+    const abs = resolveAbstractTypeBounds(arg, dc.state.ctx.typeParams, dc.in.idx.traits, dc.in.idx.boundAliasCtx);
+    if (abs !== null && abs.rawUnionTypes !== null && abs.rawUnionTypes.length > 0) {
+      return abs.rawUnionTypes.every((x) => candHas(dc, cands, x));
+    }
+    return false;
+  }
     if (arg.kind === "TypeName" && arg.path.length === 1 && (arg.segArgs[0]?.length ?? 0) === 0) {
     const n = arg.path[0]!;
     if ( n === "<opaque>" || n === "Self") return true;
@@ -845,19 +864,34 @@ export const checkConstGenericArg = (dc: DeclCheckCtx,
     diag(dc, E0344, `泛型形参 \`const ${tp.name}\` 需要编译期常量实参，不能传入类型或运行期变量 \`${typeHeadName(arg)}\``, span);
 };
 
-export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boolean => {
-  const bs = dc.state.ctx.typeParams.get(tpName);
-  if (bs === undefined) return false;
+export const abstractBoundsOf = (
+  dc: DeclCheckCtx,
+  t: TypeExpr | null | undefined,
+  tpBounds: ReadonlyMap<string, ReadonlySet<string>> = dc.state.ctx.typeParams,
+): ResolvedAbstractBounds | null => {
+  if (t === null || t === undefined || t.kind !== "TypeName") return null;
+  return resolveAbstractTypeBounds(t, tpBounds, dc.in.idx.traits, dc.in.idx.boundAliasCtx);
+};
+
+export const hasUnresolvedTraitBoundInSet = (dc: DeclCheckCtx, bs: ReadonlySet<string>): boolean => {
   for (const b of bs) {
     if (!dc.in.idx.traits.has(b) && !AUTO_MARKER_TRAITS.has(b)) return true;
   }
   return false;
 };
 
-export const findTraitBoundMethodWithTrait = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): { fn: FnDecl; traitKey: string } | null => {
+export const hasUnresolvedTraitBound = (dc: DeclCheckCtx, tpName: string): boolean => {
   const bs = dc.state.ctx.typeParams.get(tpName);
-  if (bs === undefined) return null;
-  // 内建超 trait 闭包（Ord -> Eq）已在 bound_alias.ts 展开入口一次性完成
+  if (bs === undefined) return false;
+  return hasUnresolvedTraitBoundInSet(dc, bs);
+};
+
+export const findTraitBoundMethodInSet = (
+  dc: DeclCheckCtx,
+  bs: ReadonlySet<string>,
+  methodName: string,
+  isAssoc: boolean,
+): { fn: FnDecl; traitKey: string } | null => {
   for (const bName of bs) {
     const tr = dc.in.idx.traits.get(bName);
     if (tr === undefined) continue;
@@ -871,12 +905,21 @@ export const findTraitBoundMethodWithTrait = (dc: DeclCheckCtx, tpName: string, 
   return null;
 };
 
+export const findTraitBoundMethodWithTrait = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): { fn: FnDecl; traitKey: string } | null => {
+  const bs = dc.state.ctx.typeParams.get(tpName);
+  if (bs === undefined) return null;
+  return findTraitBoundMethodInSet(dc, bs, methodName, isAssoc);
+};
+
 export const findTraitBoundMethod = (dc: DeclCheckCtx, tpName: string, methodName: string, isAssoc: boolean): FnDecl | null =>
   findTraitBoundMethodWithTrait(dc, tpName, methodName, isAssoc)?.fn ?? null;
 
-export const findTraitBoundOperatorWithTrait = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): { fn: FnDecl; traitKey: string } | null => {
-  const bs = dc.state.ctx.typeParams.get(tpName);
-  if (bs === undefined) return null;
+export const findTraitBoundOperatorInSet = (
+  dc: DeclCheckCtx,
+  bs: ReadonlySet<string>,
+  op: string,
+  arity: number,
+): { fn: FnDecl; traitKey: string } | null => {
   for (const bName of bs) {
     const tr = dc.in.idx.traits.get(bName);
     if (tr === undefined) continue;
@@ -885,6 +928,12 @@ export const findTraitBoundOperatorWithTrait = (dc: DeclCheckCtx, tpName: string
     }
   }
   return null;
+};
+
+export const findTraitBoundOperatorWithTrait = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): { fn: FnDecl; traitKey: string } | null => {
+  const bs = dc.state.ctx.typeParams.get(tpName);
+  if (bs === undefined) return null;
+  return findTraitBoundOperatorInSet(dc, bs, op, arity);
 };
 
 export const findTraitBoundOperator = (dc: DeclCheckCtx, tpName: string, op: string, arity: number): FnDecl | null =>

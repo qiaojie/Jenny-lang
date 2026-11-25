@@ -1,0 +1,10 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct W<T: Mk> { v: T.Item }
+fn dup<T: Mk>(x: T) -> void {
+  val w: W<T> = W { v: x.make() }
+  val w2: W<T> = w
+  val w3: W<T> = w
+}

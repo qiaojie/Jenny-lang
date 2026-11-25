@@ -1,0 +1,20 @@
+// case: E0203-N45
+// spec: core/03 §1.3、next/01 §1.1 第 3 条（R1 健全性回归锁死，H21）：泛型枚举具体实例化 E<C>（C.Item = str）装入 Vec<E<C>> 须报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { s: String }
+impl Mk for C {
+  type Item = str
+  fn make(self) -> str { return self.s.as_str() }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn bad() -> void {
+  var v: Vec<E<C>> = Vec.new()
+  v.push(E.N)
+}

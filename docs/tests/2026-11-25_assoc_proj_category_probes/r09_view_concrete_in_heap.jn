@@ -1,0 +1,11 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { s: String }
+impl Mk for C {
+  type Item = str
+  fn make(self) -> str { return self.s.as_str() }
+}
+struct W<T: Mk> { v: T.Item }
+fn f(own h: heap W<C>) -> void { }

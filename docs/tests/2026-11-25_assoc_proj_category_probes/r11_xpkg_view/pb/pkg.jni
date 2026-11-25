@@ -1,0 +1,10 @@
+```jenny_decl
+module pb
+import pa
+
+pub struct C { pub n: i64 }
+impl pa.Mk for C {
+  type Item = i64
+  fn make(self) -> i64
+}
+```

@@ -1,0 +1,8 @@
+fn f<T: SignedInt>(a: T) -> T {
+  val b: T = a
+  val c: T = a
+  return b
+}
+fn main() -> void {
+  val x: i64 = f(3)
+}

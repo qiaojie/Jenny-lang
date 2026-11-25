@@ -1,0 +1,10 @@
+// case: E0339-N176
+// spec: next/01 §1.2（D254/D255 无 Eq 约束抽象投影比较反例）：无 Eq 约束的 T.Item 做 a == b 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+trait Gt { type Item }
+fn bad<T: Gt>(a: T.Item, b: T.Item) -> bool {
+  return a == b
+}

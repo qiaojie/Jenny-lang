@@ -1,0 +1,21 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { s: String }
+impl Mk for C {
+  type Item = str
+  fn make(self) -> str { return self.s.as_str() }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn leak() -> Vec<E<C>> {
+  val c = C { s: "hello".to_string() }
+  var v: Vec<E<C>> = Vec.new()
+  v.push(E.A(c.make()))
+  return v
+}
+fn main() -> i64 {
+  val v: Vec<E<C>> = leak()
+  val e: E<C> = v[0]
+  return match e { E.A(s) -> { s.len() } _ -> { 0 } }
+}

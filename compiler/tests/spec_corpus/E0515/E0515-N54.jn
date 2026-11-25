@@ -1,0 +1,9 @@
+// case: E0515-N54
+// spec: next/01 §4.1 K1（D255 同名 struct Item 碰撞下的无约束反例）：struct Item { s: str } 存在时，无 Boxable 的 heap T.Item 须报 E0515 而非误撞 struct Item 报 E0203
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Item { s: str }
+trait Gt { type Item }
+struct S<T: Gt> { b: heap T.Item }

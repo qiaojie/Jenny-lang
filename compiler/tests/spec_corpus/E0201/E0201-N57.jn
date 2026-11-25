@@ -1,0 +1,28 @@
+// case: E0201-N57
+// spec: next/01 §1.1 第 3 条、core/02 §3.3（R2 / D256 健全性锁死，H22 结构体变体）：泛型结构体具体实例化 W<C>（C.Item = Vec<i64>）按绑定归一为 UniqueMove，二次 own 须报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { n: i64 }
+impl Mk for C {
+  type Item = Vec<i64>
+  fn make(self) -> Vec<i64> {
+    var v: Vec<i64> = Vec.new()
+    v.push(self.n)
+    return v
+  }
+}
+struct W<T: Mk> { v: T.Item }
+fn sink(own w: W<C>) -> i64 { return 1 }
+fn bad() -> i64 {
+  val c: C = C { n: 3 }
+  val w: W<C> = W<C> { v: c.make() }
+  val r1: i64 = sink(own w)
+  val r2: i64 = sink(own w)
+  return r1 + r2
+}

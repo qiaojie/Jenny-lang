@@ -1,0 +1,14 @@
+// case: E0211-N55
+// spec: next/01 §4.1 K1、core/02 §1（D256 trait 默认体 Self.Item 隐式复制反例）：trait 默认方法内无界 Self.Item 复制报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+  fn dup(self) -> void {
+    val a: Self.Item = self.make()
+    val b: Self.Item = a
+  }
+}

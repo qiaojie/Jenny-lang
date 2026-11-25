@@ -219,6 +219,15 @@ export interface BcFn {
   readonly span: SourceSpan;
 }
 
+/** impl 块内的关联类型绑定（用于具体实例化后 `<assoc:C.Item>` 的借用层归一，与 MethodSig 同构，仅限借用检查内部 IR） */
+export interface AssocBindingInfo {
+  readonly traitKey: string | null;
+  readonly target: CoreType;
+  readonly implTps: readonly string[];
+  readonly assocName: string;
+  readonly bound: CoreType;
+}
+
 export interface BcModule {
   readonly structs: ReadonlyMap<string, StructInfo>;
   /** enum / error 名 → 变体表（名、负载类型、record 字段名） */
@@ -229,7 +238,9 @@ export interface BcModule {
   readonly operators?: ReadonlyMap<string, readonly MethodSig[]>;
   /** 自定义 drop：`owner bucket` → 提供 drop 的 impl 目标模式列表 */
   readonly userDrop: ReadonlyMap<string, readonly MethodSig[]>;
-  /** 关联类型声明中经 expandAssocTypeBounds 排除视图（含 NonView 闭包）的条目："${traitUniqueName}.${assocName}" */
-  readonly assocNonView?: ReadonlySet<string>;
+  /** 关联类型声明经 expandAssocTypeBounds 展开后的规范约束列表："${traitUniqueName}.${assocName}" → 约束名列表 */
+  readonly assocBounds?: ReadonlyMap<string, readonly string[]>;
+  /** impl 关联类型绑定表：`${bucket}.${assocName}` → 候选绑定（供具体投影 `<assoc:C.Item>` 按 next/01 §1.1 第 3 条归一） */
+  readonly assocBindings?: ReadonlyMap<string, readonly AssocBindingInfo[]>;
   readonly fns: readonly BcFn[];
 }

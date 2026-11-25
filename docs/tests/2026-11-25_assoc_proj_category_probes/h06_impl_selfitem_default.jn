@@ -1,0 +1,9 @@
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+  fn twice(self) -> void {
+    val a: Self.Item = self.make()
+    val b: Self.Item = a
+    val c: Self.Item = a
+  }
+}
