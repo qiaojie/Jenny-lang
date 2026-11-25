@@ -532,6 +532,15 @@ class Checker {
     };
   }
 
+  /** 具体视图检查作用域（R1）：仅跳过当前函数类型形参及其抽象投影（交 decl_check 报 E0515），具体根投影 `<assoc:C.Item>` 仍先归一并失败关闭 */
+  private concreteViewScope(): ViewScope {
+    return {
+      viewParams: EMPTY_PARAMS,
+      allTypeParams: this.curTypeParams,
+      concreteOnly: true,
+    };
+  }
+
   private isViewTy(ty: CoreType | null): boolean {
     return isView(this.model, ty, this.viewScope());
   }
@@ -794,7 +803,7 @@ class Checker {
     // self 的 impl 形参由被销毁值绑定，不按未约束形参判视（与 512 行同口径）——
     // `impl<T> W<T>` 的 drop 合法（P-24 §5 全异参数），`impl<T> W<[]T>` 仍按结构含视图而拒
     const dropSelfTy = fn.params.find((p) => p.isSelf)?.ty ?? null;
-    if (fn.isDrop && fn.owner !== null && dropSelfTy !== null && isView(this.model, dropSelfTy, EMPTY_PARAMS)) {
+    if (fn.isDrop && fn.owner !== null && dropSelfTy !== null && isView(this.model, dropSelfTy, this.concreteViewScope())) {
       this.err(E0226, fn.span, `视图类型 ${fn.owner} 不得定义 drop 钩子`);
     }
     const tp = this.curTypeParams;
@@ -2936,7 +2945,7 @@ class Checker {
   private checkViewContainer(ty: CoreType | null, span: SourceSpan, _typeParams: ReadonlySet<string> = EMPTY_PARAMS): void {
     // 类型未知时查不了“容器元素不得为视图”（E0203）：经 skip() 记能力缺口，不静默返回（docs/tests/2026-11-10_s2_1b_stage_recheck.md §4，S2.1c T2）
     if (ty === null) { skip("E0203-container", "capability", `${span.file}:${span.startLine}`); return; }
-    const isViewTy = (t: CoreType | null) => isView(this.model, t, EMPTY_PARAMS);
+    const isViewTy = (t: CoreType | null) => isView(this.model, t, this.concreteViewScope());
     switch (ty.kind) {
       case "name":
         if (

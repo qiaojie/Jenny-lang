@@ -1670,6 +1670,53 @@ fn bad<T: IntoIter>(t: T) -> T.It.Item {
 `, ["E0207_LOCAL_VIEW_RETURN_ESCAPE"]);
 });
 
+test("T60 D256/D255/D254 返工（具体实例化投影归一与结构体字面量约束锁死）：assocBindings、Vec<E<C>> E0203、E<C>/W<C> E0201、i64 正例、W { v: x.make() }", () => {
+  // 1) R1：Vec<E<C>>（C.Item = str）在具体视图容器检查下须报 E0203
+  expect(`
+trait Mk { type Item; fn make(self) -> Self.Item }
+struct C { s: String }
+impl Mk for C { type Item = str; fn make(self) -> str { return self.s.as_str() } }
+enum E<T: Mk> { A(T.Item), N }
+fn bad() -> void {
+  var v: Vec<E<C>> = Vec.new()
+  v.push(E.N)
+}
+`, ["E0203_VIEW_STRUCT_ESCAPE"]);
+  // 2) R2：E<C>（C.Item = String）与 W<C>（C.Item = Vec<i64>）二次 own 须报 E0201
+  expect(`
+trait Mk { type Item; fn make(self) -> Self.Item }
+struct C { s: String }
+impl Mk for C { type Item = String; fn make(self) -> String { return self.s.clone() } }
+enum E<T: Mk> { A(T.Item), N }
+fn sink(own e: E<C>) -> i64 { return 1 }
+fn bad() -> i64 {
+  val c: C = C { s: "hi".to_string() }
+  val e: E<C> = E.A(c.make())
+  return sink(own e) + sink(own e)
+}
+`, ["E0201_USE_AFTER_OWN"]);
+  // 3) R2 近邻正例 + R3：C.Item = i64 时 E<C> / W<C> 可复制且泛型/具体 W { v: make() } 零诊断
+  clean(`
+trait Mk { type Item; fn make(self) -> Self.Item }
+struct C { n: i64 }
+impl Mk for C { type Item = i64; fn make(self) -> i64 { return self.n } }
+enum E<T: Mk> { A(T.Item), N }
+struct W<T: Mk> { v: T.Item }
+fn build<T: Mk>(x: T) -> i64 {
+  val w: W<T> = W { v: x.make() }
+  return 1
+}
+fn ok() -> i64 {
+  val c: C = C { n: 5 }
+  val e: E<C> = E.A(c.make())
+  val e2: E<C> = e
+  val w: W<C> = W { v: c.make() }
+  val w2: W<C> = w
+  return build(c) + w2.v
+}
+`);
+});
+
 
 
 

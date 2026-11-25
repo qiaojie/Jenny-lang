@@ -1,0 +1,23 @@
+// case: E0515-P40
+// spec: next/01 §1.1 第 3 条（R3 误拒修复正例，H11b 具体实例）：结构体含投影字段 W<T: Mk> { v: T.Item }，具体实例化 W<C> { v: c.make() }（C.Item = i64）零误拒且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { n: i64 }
+impl Mk for C {
+  type Item = i64
+  fn make(self) -> i64 { return self.n }
+}
+struct W<T: Mk> { v: T.Item }
+fn main() -> i64 {
+  val c: C = C { n: 3 }
+  val w: W<C> = W { v: c.make() }
+  if w.v == 3 { return 0 }
+  return 1
+}

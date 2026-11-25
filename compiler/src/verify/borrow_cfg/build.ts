@@ -46,7 +46,7 @@ import { moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
-import type { BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
+import type { AssocBindingInfo, BindSel, BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { ARENA_MUT, ARENA_MUT_SLICE, ARENA_READ, ARENA_SLICE, ARENA_STR, refSentinel } from "./types.ts";
 
@@ -1472,6 +1472,39 @@ export function buildBorrowCfg(
       assocBounds.set(`${trKey}.${mem.name}`, expandedBoundsList(exp));
     }
   }
+  // 收集全部 trait impl 的关联类型绑定（去重配对 .jni/.jn 的同一绑定），供 borrow_cfg/types.ts 归一具体投影 `<assoc:C.Item>`
+  const assocBindings = new Map<string, AssocBindingInfo[]>();
+  const seenAssocBind = new Set<string>();
+  for (const ie of implDecls) {
+    if (ie.d.forType === null) continue;
+    const traitKey = nomName(ie.d.target);
+    const selfAst = ie.d.forType;
+    const prevAlias: typeof selfAlias = selfAlias;
+    selfAlias = { core: ie.target, ast: selfAst, traitKey };
+    try {
+      for (const m of ie.d.members) {
+        if (m.kind !== "AssocTypeBinding") continue;
+        const bound = coreType(m.bound);
+        if (bound === null) continue;
+        const dedup = `${traitKey}|${serCore(ie.target)}|${m.name}|${serCore(bound)}`;
+        if (seenAssocBind.has(dedup)) continue;
+        seenAssocBind.add(dedup);
+        const bucket =
+          ie.target.kind === "name" && ie.implTps.includes(ie.target.name)
+            ? `*`
+            : ie.owner;
+        const k = `${bucket}.${m.name}`;
+        let list = assocBindings.get(k);
+        if (list === undefined) {
+          list = [];
+          assocBindings.set(k, list);
+        }
+        list.push({ traitKey, target: ie.target, implTps: ie.implTps, assocName: m.name, bound });
+      }
+    } finally {
+      selfAlias = prevAlias;
+    }
+  }
   // 第 2 遍：函数体
   for (const item of file.items) {
     switch (item.kind) {
@@ -1501,5 +1534,5 @@ export function buildBorrowCfg(
         break;
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, fns };
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
 }

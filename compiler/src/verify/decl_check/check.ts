@@ -1323,7 +1323,8 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const ft = fieldType(fi.name);
           if (st && (stBoundsMap.size > 0 || stCandSets.size > 0)) {
             const fDecl = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
-            if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName") {
+            // R3：仅对裸类型形参字段（`v: T`）用初值类型核对形参约束，投影字段（`v: T.Item`）不误按 `T` 的约束核对
+            if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName" && fDecl.type.path.length === 1 && (fDecl.type.segArgs[0]?.length ?? 0) === 0) {
               const tpName = fDecl.type.path[0];
               const reqSet = stCandSets.get(tpName);
               const reqBounds = stBoundsMap.get(tpName);

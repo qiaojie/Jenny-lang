@@ -1,0 +1,24 @@
+// case: E0201-N56
+// spec: next/01 §1.1 第 3 条、core/02 §3.3（R2 / D256 健全性锁死，H19）：泛型枚举具体实例化 E<C>（C.Item = String）按绑定归一为 SharedValue，二次 own 须报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { s: String }
+impl Mk for C {
+  type Item = String
+  fn make(self) -> String { return self.s.clone() }
+}
+enum E<T: Mk> { A(T.Item), N }
+fn sink(own e: E<C>) -> i64 { return 1 }
+fn bad() -> i64 {
+  val c: C = C { s: "hi".to_string() }
+  val e: E<C> = E.A(c.make())
+  val r1: i64 = sink(own e)
+  val r2: i64 = sink(own e)
+  return r1 + r2
+}

@@ -368,6 +368,10 @@ export const autoMarkerFailMsg = (
     if (isViewType(viewPredIx, resolved) === "yes") {
       return `${contextLabel}：视图类型 \`${shown}\` 不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}`;
     }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请在关联类型声明上补写 \`NonView\` 约束（如 \`type ${seg}: NonView\`）`;
+    }
     return `${contextLabel}不满足 \`NonView\` 约束（视图不得存入容器）${srcNote}；请为泛型形参补写 \`NonView\` 约束（如 \`<${typeHeadName(arg)}: NonView>\`，常用组合可用约束别名如 \`type Key = NonView + Eq + Hash\`）`;
   }
   if (traitName === "Boxable") {
@@ -383,6 +387,10 @@ export const autoMarkerFailMsg = (
     if (resolved.kind === "TypeName" && resolved.path.length === 1 && nomName(resolved) === "Self") {
       return `${contextLabel}：\`Self\` 不满足 \`Boxable\` 约束${srcNote}；请为 trait 声明加上 \`: Boxable\`（如 \`trait Tr: Boxable\`）`;
     }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请在关联类型声明上补写 \`Boxable\` 约束（如 \`type ${seg}: Boxable\`）`;
+    }
     return `${contextLabel}不满足 \`Boxable\` 约束${srcNote}；请为泛型形参补写 \`Boxable\` 约束（如 \`<${typeHeadName(arg)}: Boxable>\`，常用组合可用约束别名如 \`type Key = Boxable + Eq + Hash\`）`;
   }
   if (traitName === "ArenaStorable") {
@@ -394,6 +402,10 @@ export const autoMarkerFailMsg = (
     }
     if (!isAbstractTypeForArena(dc, resolved, dc.state.ctx.typeParams)) {
       return `${contextLabel}：\`${shown}\` 不满足 \`ArenaStorable\` 约束（需要析构、含 \`gc\` 内容或非可存类型，不能存入 Arena）${srcNote}`;
+    }
+    if (isAbstractAssocProj(resolved)) {
+      const seg = (resolved as Extract<TypeExpr, { kind: "TypeName" }>).path.slice(-1)[0]!;
+      return `${contextLabel}不满足 \`ArenaStorable\` 约束${srcNote}；请在关联类型声明上补写 \`ArenaStorable\` 约束（如 \`type ${seg}: ArenaStorable\`）`;
     }
     return `${contextLabel}不满足 \`ArenaStorable\` 约束${srcNote}；请为泛型形参补写 \`ArenaStorable\` 约束（如 \`<${typeHeadName(arg)}: ArenaStorable>\`，常用组合可用约束别名如 \`type ArenaObj = Boxable + ArenaStorable\`）`;
   }

@@ -1,0 +1,29 @@
+// case: E0211-P15
+// spec: next/01 §1.1 第 3 条（R2 近邻正例）：泛型枚举 E<C> 与结构体 W<C> 在 C.Item = i64 时归一为 TrivialCopy，可自由复制且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 main 入口
+
+trait Mk {
+  type Item
+  fn make(self) -> Self.Item
+}
+struct C { n: i64 }
+impl Mk for C {
+  type Item = i64
+  fn make(self) -> i64 { return self.n }
+}
+enum E<T: Mk> { A(T.Item), N }
+struct W<T: Mk> { v: T.Item }
+
+fn main() -> i64 {
+  val c: C = C { n: 7 }
+  val e: E<C> = E.A(c.make())
+  val e2: E<C> = e
+  val w: W<C> = W { v: c.make() }
+  val w2: W<C> = w
+  val ev: i64 = match e2 { E.A(x) -> { x } E.N -> { 0 } }
+  if ev == 7 && w.v == 7 && w2.v == 7 { return 0 }
+  return 1
+}
