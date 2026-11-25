@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-assoc-proj-category.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：d054acb3
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h7m（Agent 1h2m + 测试 5m9s）；消耗：agy 1.25M
+- 工作分支：orch/T-20261125-assoc-proj-category；最新提交：1489ac55
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h22m（Agent 1h11m + 测试 10m53s）；消耗：agy 1.25M · claude 5.62M ($3.19)
 
 ## 状态迁移
 
@@ -18,10 +18,15 @@
 | 2026-11-25 18:30:39 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按建议 |
 | 2026-11-25 18:57:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b9808b4c |
 | 2026-11-25 19:02:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-assoc-proj-category |
+| 2026-11-25 19:17:56 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 2 个，自主返工） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 40/40；catalog 一致
+- regress --full：40/40
+- patch_census：| 合计 | 51 | 21 | 6 | 282 | 104 | 36 | 9 |
+- impact_scan：可比 4626 个，预测外 0 处
+- fuzz：种子 20280023，健全性缺陷 0/0
 
 ## 预期外情况
 
@@ -29,3 +34,5 @@
 - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-assoc-proj-category.md 第 65 行（要求 E0203-N30～N44 结论不变）及 docs/tests/2026-11-25_wave1b_repro/README.md（预期 d254.jn 零错误）与“单级/多级投影统一入口”及 core/03 §3.3 视图逃逸健全性存在实质冲突；本轮未擅自改写语料或加特判，已附完整实测证据交由 NEED_HUMAN 裁定。
 - 编写多级投影正例 E0203-P14 时顺手发现 impl 签名校验 keyNorm 仅归一单级 Self.X、未归一多级 Self.It.Item，已复用 resolveAssocChain 一并根治。
 - 将 borrow_cfg/types.ts#abstractCoreBounds 限定为仅对当前作用域类型形参根（scope.allTypeParams）生效后，未归一具体投影 E0345-N320 不再叠报 E0211，全仓 impact_scan 精确收敛到 d254/d255/d256 三份复现探针。
+- 【流程摩擦·claude-acceptance·独立复核】交接单“用户已定”第 2 条要求验收线把规范口径的确认结果补记在该节，但编排模式只允许验收线追加交接单末尾的结论；已改为在验收报告 §2 和交接单 `## 验收结论` 里补记 Q1 确认结果，原节不动。
+- 【流程摩擦·claude-acceptance·独立复核】主控确定性门禁全绿、impact_scan 预测外变化为 0，却没能发现本单引入的视图容器健全性回归（全仓没有对应样本），只能靠留出探针发现；已在返工条目里要求补语料，作为门禁覆盖面的提醒上报。
