@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261125-s2-3-2-arena-jrt",
+  "seed_range": [
+    437641000,
+    437642000
+  ],
+  "allocations": [
+    {
+      "seed": 437641000,
+      "task_id": "T-20261125-s2-3-2b-arena-elide-diff",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-25T14:14:46.512Z"
+    }
+  ]
+}
