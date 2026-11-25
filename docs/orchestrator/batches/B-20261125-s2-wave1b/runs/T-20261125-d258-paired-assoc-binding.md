@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d258-paired-assoc-binding.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：c5ff7e86
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h20m（Agent 1h2m + 测试 17m20s）；消耗：agy 932.4k · claude 3.29M ($2.63)
+- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：89f1f8e6
+- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h30m（Agent 1h6m + 测试 23m52s）；消耗：agy 932.4k · claude 5.29M ($3.72)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-25 23:11:11 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-25 23:24:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ef8b3807 |
 | 2026-11-25 23:29:44 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-d258-paired-assoc-binding |
+| 2026-11-25 23:39:54 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -28,7 +29,7 @@
 - regress --full：40/40
 - patch_census：| 合计 | 51 | 21 | 6 | 302 | 106 | 38 | 9 |
 - impact_scan：可比 4777 个，预测外 0 处
-- fuzz：种子 258726000，健全性缺陷 0/0
+- fuzz：种子 258726001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -37,6 +38,10 @@
 - 多级关联类型投影 Self.It.Item 仅展开首跳并保留尾段，不另建平行匹配引擎跨其他 impl 折叠为最终具体类型（按失败关闭报 E0114，无健全性风险）。
 - 严格遵守返工范围边界：自由函数具体投影反例 E0114-N33 保持 E0114，未触碰范围外既有台账 D265（自由函数/其他 impl 宿主的具体投影归一，探针 L15）、规范缺口 G-38（探针 X02）及第 0 步登记的 D263/D264。
 - 全仓 4777 文件 impact_scan 零预测外变化，预测清单仍仅含历史反例探针 e07_trait_impl_method_sig 的 case.jni/case.jn。
+- 新登记 D266（Minor，基线既有，范围外）：配对 .jni 签名中有歧义的具体投影 Holder.Item（宿主有两个同名关联类型）在声明处不报错，只在跨模块使用处失败关闭报 E0345；建议与 D265 同单处理。
+- 首轮登记的 D265（自由函数 / 其他 impl 宿主的具体投影误拒）和 G-38（impl 写 trait 未声明的关联类型，规范未定）仍开放。
+- 范围外的 D263（impl 形参约束）、D264（const/static）和门禁内 DelegateClause 的配对比较仍缺，留后续单。
+- 实施方自报 regress --full 41/41，与主控的 40/40 只是计数口径不同（主控分项 E1～E40 加 E16x 共 41 项），没有失败项。
 
 ## 流程摩擦
 

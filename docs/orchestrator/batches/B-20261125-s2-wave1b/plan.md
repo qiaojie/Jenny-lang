@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
@@ -207,6 +207,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-d258-paired-assoc-binding。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m38s
 - **相关产出**：提交 `c5ff7e86`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-11-25 23:39:54 +09:00）
+
+- **做了什么**：上一轮退回的问题已经修好：同一个 impl 里把 `Holder.Item` 和 `str` 或 `Self.Item` 混着写，这种本来等价的写法不再被误报，程序也能正常运行。实施方把两种展开合成了一个入口，没有打补丁，我把这段逻辑撤掉之后对应的测试会变红，说明测试确实锁住了它。复核时还发现一个老问题：一个类型实现了两个都带 `Item` 的 trait，在 .jni 里写 `Holder.Item` 时，声明处不会报歧义，要到别的模块使用它时才报错。基线也是这样，不会放行错误的程序，已登记为 D266，留到后续单处理。本单放行。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m34s · 测试耗时 6m32s · Token 2.00M（in 22 / out 16.8k / think 3.7k / cache 1.94M） · $1.09 · 12 轮
+- **相关产出**：提交 `89f1f8e6` · [docs/tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md](../../../tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md) · [docs/tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs](../../../tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes_rework.mjs) · [docs/handoff/T-20261125-d258-paired-assoc-binding.md](../../../handoff/T-20261125-d258-paired-assoc-binding.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -231,16 +237,20 @@
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h20m（Agent 1h2m + 测试 17m20s）
-- **累计 Token 与费用**：agy 932.4k · claude 3.29M ($2.63)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 1h30m（Agent 1h6m + 测试 23m52s）
+- **累计 Token 与费用**：agy 932.4k · claude 5.29M ($3.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 第 0 步成分清扫新登记 2 条范围外基线 Minor 台账 D263（配对 impl 类型形参约束不一致）与 D264（配对 const/static 声明不一致），留后续单排期，本单未扩大范围。
   - 同源收口了蓝图比对中的 3 处关联类型投影与 trait 方法缺口（省略 pub/pkg 的 trait impl 方法纳入签名比对、具体投影尾段保真、抽象形参投影首段归一），全仓 4777 文件 impact_scan 零预测外变化，仅历史反例探针 e07_trait_impl_method_sig 按预测补报 E0114。
   - 多级关联类型投影 Self.It.Item 仅展开首跳并保留尾段，不另建平行匹配引擎跨其他 impl 折叠为最终具体类型（按失败关闭报 E0114，无健全性风险）。
   - 严格遵守返工范围边界：自由函数具体投影反例 E0114-N33 保持 E0114，未触碰范围外既有台账 D265（自由函数/其他 impl 宿主的具体投影归一，探针 L15）、规范缺口 G-38（探针 X02）及第 0 步登记的 D263/D264。
   - 全仓 4777 文件 impact_scan 零预测外变化，预测清单仍仅含历史反例探针 e07_trait_impl_method_sig 的 case.jni/case.jn。
+  - 新登记 D266（Minor，基线既有，范围外）：配对 .jni 签名中有歧义的具体投影 Holder.Item（宿主有两个同名关联类型）在声明处不报错，只在跨模块使用处失败关闭报 E0345；建议与 D265 同单处理。
+  - 首轮登记的 D265（自由函数 / 其他 impl 宿主的具体投影误拒）和 G-38（impl 写 trait 未声明的关联类型，规范未定）仍开放。
+  - 范围外的 D263（impl 形参约束）、D264（const/static）和门禁内 DelegateClause 的配对比较仍缺，留后续单。
+  - 实施方自报 regress --full 41/41，与主控的 40/40 只是计数口径不同（主控分项 E1～E40 加 E16x 共 41 项），没有失败项。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-d258-paired-assoc-binding.md §“用户已定”第 38 行要求规范口径开跑前由用户确认并由验收线补记在该节，且 §“需要停下来问”第 77 行要求未确认时发 NEED_HUMAN，但编排器在确认结果未落盘交接单前已启动 STEP0_IMPL（且 docs/rules/agent_collaboration.md §4 禁止验收线回改交接单前文）；本轮完整提交第 0 步设计卡、正交实测与全仓预扫后，合并待确认项一次性发 NEED_HUMAN 交由决策单记录。
 
