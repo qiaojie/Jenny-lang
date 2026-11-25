@@ -17,7 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
-| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -646,6 +646,14 @@
 - **做了什么**：在 orch/T-20261124-s2-3-1d-safe-direct-access 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m39s
 - **相关产出**：提交 `12dc09c5`
+
+#### 任务 T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-25 13:24:08 +09:00）
+
+- **做了什么**：这一步只做摸底和方案设计，没有改编译器代码，已经分别查清了 trait 默认方法体丢来源和关联类型投影丢来源的完整根因，也把配对蓝图里的默认方法体以及调用点类型归一化补进了方案。在隔离副本上试跑了全部复现用例、37 组正交场景和全仓四千多个文件的影响面比对，结果只新增拒绝了预期的复现反例，没有误伤任何合法代码，也不需要改动公开摘要格式或运行时。扫描时还顺手查出两处和本单不同根因的老问题（多层关联类型投影调方法误报，以及静态谓词和同名结构体撞车），已单独登记台账并排在本单范围之外，方案可以直接进入第 0 步核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 29m · 测试耗时 0s · Token 867.8k（in 711.4k / out 156.4k / think 59.0k / cache 18.02M） · 1 轮
+- **相关产出**：提交 `d55191de` · [docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -812,9 +820,9 @@
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 29m（Agent 29m + 测试 0s）
+- **累计 Token 与费用**：agy 867.8k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [详细流水](runs/T-20261125-d247-d248-trait-flow-origin.md)
 - **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
