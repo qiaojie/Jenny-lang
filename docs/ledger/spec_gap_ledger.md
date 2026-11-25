@@ -56,8 +56,10 @@
 | G-32 | 2026-11-22 `P-33` 独立评审 M1（探针 `r01`） | 跨卷冲突（B 级） | **视图是否属于 `TrivialCopy` 存在现行跨卷矛盾**：`core/02 §1` 第 32 行规定“视图与四特征正交，不属于 `TrivialCopy`”，而 `core/03 §3.3` 第 131 行（`D10` / `P-25`）写着“纯视图 `[]T` / `str`……都是 `TrivialCopy`”；编译器行为亦分裂（`r01` 中 `str` 不满足 `T: TrivialCopy` 报 `E0515`，但 `predicates.ts` `paramAnswer` 注释明确不让 `TrivialCopy` 排除视图） | **待落地**（2026-11-22 用户随 [`P-33`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 拍板取 A：以 core/02 §1 为准，视图不属于 `TrivialCopy`；随 `P-33` 实施单回改 core/03 §3.3 第 131 行，`predicates.ts` `paramAnswer("isView")` 让 `TrivialCopy` 排除视图，`TrivialCopy: NonView` 并入 Q1-A；原状态：待裁定） → **已回填，待独立验收** → **已验收（根本，[报告](../tests/2026-11-22_p33_nonview_boxable_acceptance.md)；core/03 §3.1 第 131 行已回改，`E0207-N25` / `N28` 判定不变；2026-11-22 合入 develop `7edb4a47`）** | core/02 §1、core/03 §3.3 | 裁定以 `core/02`（视图不属于 `TrivialCopy`，推荐、对齐现行 `r01`）还是 `core/03` 为准；连带决定 `P-33` 中 `TrivialCopy` 是否蕴含 `Owned`/`NonView` |
 | G-33 | 2026-11-23 P-29 `v2` 定点复核 D.2 | 跨卷冲突（B 级） | **`val` 解构的绑定方式两处现行规范说法相反**：next/00 §2.1 第 211 行“解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定）”；core/02 第 503～504 行 F1 示例 `val (fa, fb) = pair_val  // 组件各成新根，宿主整体 Moved`。现行检查器对结构体按借用处理（P-29 探针 `r1`），与 next/00 一致 | **待落地**（2026-11-23 用户随 [`P-29`](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) 附录 E 第 10 项裁定取 A：以 next/00 §2.1 为准，随 P-29 第一步改 core/02 第 504 行示例并补 §4.1、§4.3 覆盖名单；原状态：待裁定） | next/00 §2.1、core/02 §4.1 / §4.3 / F1 示例 | P-29 推荐 A（以 next/00 为准，改 core/02 示例并补覆盖名单） |
 | G-34 | 2026-11-23 `S2.3-1b` 第 0 步（探针 `p15`，[决策单 Q1](../orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)） | 缺口 + 示例冲突（B 级） | **不含 `BumpArena<'a>` 字段的节点结构体（`AstNode`、`Ident`）写 `arena('a)` 字段时 `'a` 绑到哪里没有规则**：next/04 §4.7 / next/00 §1.7 `E0303` 字面要求拒绝，而 §4.1 推论、§4.4 / §5 / §6.5 / §6.6 示例、附录 D.10 第 3 条与 P-07 §3.3 都写出此类结构体；直接放行会在双 Arena 函数中把两个域的节点混为同一类型（起点 `5b437f71` 实测 `p15` 0 诊断） | **待裁定**（2026-11-23 用户在 1b 决策单选 B，随后否决隐式品牌参数的 B 级修订稿，改为显式 `struct AstNode<'a>`，走 A 级提案 [P-34](../design/specs/proposal/arena_brand_parameterized_types_proposal.md)；排期“甲”：`S2.3-1b` 期间旧写法按现行 §4.7 报 `E0303`，P-34 拍板后由 `S2.3-1c` 落地） → **2026-11-24 `T-20261124-s2-3-1b-brandless-cleanup` 随 [P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) 废除品牌系统后前提不复存在（撤回 P-34、规范与编译器已删除全部品牌规则与示例）：🔎 自检通过，待独立验收** → **已验收（根本，报告 2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md）** | next/04 §0.1、§4.1、§4.4～§4.7、§6.5、§6.6、附录 D.10；next/00 §1.7；next/01 §2.1、§4.3；next/08 | P-34 推荐：品牌参数化类型 `struct AstNode<'a>` / `enum Expr<'a>` / `impl<'a> AstNode<'a>`，使用处写全，每类型至多一个品牌形参 |
+| G-35 | 2026-11-25 `S2.3-2a` 第 0 步核实（[`T-20261125-s2-3-2a`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)） | 跨卷冲突（设计草案滞后） | **`runtime/03 §1`（草案 v1，2026-10-30）落后于现行 `next/04` 与 `next/08`**：① 表项写 `{gen, readers, head_chunk}` 与饱和水位 `0xFFFFFFFE`，而 `next/04 §3.2` 为 `{owner_domain, gen, borrow, pending, prev_owned, next_owned, pending_head}` 且 `gen == u32::MAX` 退役；② 销毁遇 `readers != 0` 写报 `ARENA_BORROW_VIOLATION`，而 `next/04 §2` 已改为延迟释放且 `next/08 §4` 已退役该故障名；③ 计数溢出写 `REFCOUNT_OVERFLOW`，而 `next/04 §4.2` 与 `next/08 §4` 为 `BORROW_COUNT_OVERFLOW`；④ 缺 `active_muts`/`active_reads`/`active_slice_reads` 与 `ARENA_STALE_ACCESS`/`ArenaError.Borrowed` | **待落地**（`runtime/03` 为运行期设计草案卷，非语言规范；`S2.3-2a` 按 `next/04` + `next/08` 实现，是否顺带同步 `runtime/03 §1` 列入设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md) §10 待裁定项 A1） | runtime/03 §1、next/04 §2/§3/§4、next/08 §4 | 同步 `runtime/03 §1` 到 `next/04` 与 `next/08`（建议随阶段 4 C99 `M0.2.3` 或独立文档单更新）；另注 `BumpArena.new(cap)` 负 `cap` 处置见设计卡 A5 |
+| G-36 | 2026-11-25 `S2.3-2a` 第 0 步核实（[`T-20261125-s2-3-2a`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)） | 措辞残留（卷内局部未同步） | **`next/04 §6.6` L568 写 `s[i]` / `for x in s`“按位复制（须满足 §4.1 免检条件，否则 `E0329`）”**：该句属 `S2.3-0`（2026-11-22）旧措辞，`S2.3-1d` 合入 P-35 Q3/Q8 时已改写 `§4.1`（取消前端 L0 免检、无 `@safe` 一律 `E0329`）与 `§4.2` 第 ④ 类（`for x in s` 登记 `active_slice_reads` + 持 `KR`，每趟按位复制元素，同 P-35 矩阵 3 L352），漏改 `§6.6` L568 括号措辞 | **待落地**（已核实为措辞残留而非语义冲突；`S2.3-2a` 按 `next/04 §4.1` / `§4.2` 与 P-35 矩阵 3 执行，留待下次规范文字同步一并修订 L568） | next/04 §6.6 | 将 L568 括号改为“须在合法 `@safe` 覆盖下，否则 `E0329`；`for x in s` 登记 `active_slice_reads` 并持 `KR`，每趟按位复制元素” |
 
-`G-14` 与计划 §8.6 的编号一致；以后新增的条目从 G-34 起编。台账编号 `G-nn` 与计划 §7 的 G1 / G2（GC 实现路线）无关。
+`G-14` 与计划 §8.6 的编号一致；以后新增的条目从 G-37 起编。台账编号 `G-nn` 与计划 §7 的 G1 / G2（GC 实现路线）无关。
 
 ## 3. 不入台账的已裁定项
 
@@ -68,15 +70,15 @@
 - G1（`jrt` GC 审计模式）、G2（首版不做 GC 静态消除）——计划 §7 的实现路线决定；
 - M-S1、M-S2（内存简化）——走完整提案流程，见计划 §8.4。
 
-## 4. 统计（2026-11-23 `G-33` 裁定后）
+## 4. 统计（2026-11-25 `G-35`、`G-36` 登记并校准 `G-34` 计数后）
 
 | 状态 | 条数 |
 | :--- | :-: |
-| 已回填 | 31 |
+| 已回填 | 32 |
 | 部分回填 | 0 |
 | 保守暂行 | 0 |
 | 待裁定 | 0 |
-| 待落地 | 2 |
-| 合计 | 33 |
+| 待落地 | 4 |
+| 合计 | 36 |
 
 本表按计划 §5 第 5 条作为阶段准出报告“规范成熟度”统计的输入。
