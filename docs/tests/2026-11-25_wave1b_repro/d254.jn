@@ -1,0 +1,9 @@
+trait Iter { type Item
+  fn next(self) -> Self.Item }
+trait IntoIter { type It: Iter
+  fn make_it(self) -> Self.It }
+fn f<T: IntoIter>(t: T) -> T.It.Item {
+  val it: T.It = t.make_it()
+  return it.next()
+}
+fn main() -> i64 { return 0 }

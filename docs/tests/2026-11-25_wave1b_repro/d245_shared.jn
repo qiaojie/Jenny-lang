@@ -1,0 +1,3 @@
+struct Doc { a: BumpArena }
+static G_DOC: shared(mutex) Doc = new shared(mutex) Doc { a: BumpArena.new(64) }
+fn main() -> i64 { return 0 }

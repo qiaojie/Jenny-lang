@@ -1,0 +1,13 @@
+trait Mk { type Item
+  fn make(self) -> Self.Item }
+struct S { n: i64 }
+impl Mk for S { type Item = String
+  fn make(self) -> String { return String.from_str("hi") } }
+fn consume<U>(own u: U) -> i64 { return 1 }
+fn f<T: Mk>(x: T) -> i64 {
+  val a: T.Item = x.make()
+  val r1: i64 = consume(own a)
+  val r2: i64 = consume(own a)
+  return r1 + r2
+}
+fn main() -> i64 { return f(S { n: 1 }) }

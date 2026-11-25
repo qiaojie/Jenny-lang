@@ -1,0 +1,51 @@
+{
+  "batch_id": "B-20261125-s2-wave1b",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261125-assoc-proj-category",
+      "title": "修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）",
+      "handoff_path": "docs/handoff/T-20261125-assoc-proj-category.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    },
+    {
+      "id": "T-20261125-d258-paired-assoc-binding",
+      "title": "修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）",
+      "handoff_path": "docs/handoff/T-20261125-d258-paired-assoc-binding.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261125-assoc-proj-category"
+      ]
+    },
+    {
+      "id": "T-20261125-d242-d245-decl-rules",
+      "title": "修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send",
+      "handoff_path": "docs/handoff/T-20261125-d242-d245-decl-rules.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261125-d258-paired-assoc-binding"
+      ]
+    }
+  ]
+}

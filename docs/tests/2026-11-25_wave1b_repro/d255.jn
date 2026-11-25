@@ -1,0 +1,5 @@
+struct Item { s: str }
+trait Gt { type Item: Boxable
+  fn get(self) -> Self.Item }
+struct S<T: Gt> { b: heap T.Item }
+fn main() -> i64 { return 0 }
