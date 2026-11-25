@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
@@ -28,7 +28,7 @@
 | P03 | T-20261125-assoc-proj-category | 完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627：任务 T-20261125-assoc | 低 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P04 | T-20261125-assoc-proj-category | 【流程摩擦·claude-acceptance·独立复核】交接单“用户已定”第 2 条要求验收线把规范口径的确认结果补记在该节，但编排模式只允许验收线追加交接单 | 低 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 | P05 | T-20261125-assoc-proj-category | 【流程摩擦·claude-acceptance·独立复核】主控确定性门禁全绿、impact_scan 预测外变化为 0，却没能发现本单引入的视图容器健全性回归（ | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
-| P06 | T-20261125-assoc-proj-category | 验收线退回（含健全性缺陷 2 个，自主返工）：R1（健全性回归）：修 borrow_cfg/types.ts#abstractNameMayBeView 的集合 | 高 | 待处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
+| P06 | T-20261125-assoc-proj-category | 验收线退回（含健全性缺陷 2 个，自主返工）：R1（健全性回归）：修 borrow_cfg/types.ts#abstractNameMayBeView 的集合 | 高 | 已处理 | [issues/T-20261125-assoc-proj-category.md](issues/T-20261125-assoc-proj-category.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -126,6 +126,12 @@
 - **做了什么**：已按验收意见完成全部四项返工修复：补回具体泛型容器里视图关联类型投影的逃逸拦截，补齐具体实例化后容器值所有权与移动检查并同步更新歧义用例，消除了结构体字面量里关联类型投影字段的误报，同时补齐了多特征同名关联类型歧义失败关闭的测试覆盖。全部新增正反例、十组验收留出探针、六处撤回变异测试、全量回归、三千例新种子模糊测试及预检门禁均已通过，零健全性缺陷、零预期外影响。当前已提交至任务分支，处于待独立复核验收状态。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m6s · 测试耗时 0s · Token 817.5k（in 733.9k / out 83.7k / think 23.9k / cache 14.43M） · 3 轮
 - **相关产出**：提交 `efb79161` · [docs/log/tasks/T-20261125-assoc-proj-category.md](../../../log/tasks/T-20261125-assoc-proj-category.md) · [docs/handoff/T-20261125-assoc-proj-category.md](../../../handoff/T-20261125-assoc-proj-category.md)
+
+#### 步骤 7：主控预检与全量回归（2026-11-25 19:47:15 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（40/40），已推送工作分支 orch/T-20261125-assoc-proj-category。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m6s
+- **相关产出**：提交 `5bdc2b9a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,8 +139,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h46m（Agent 1h35m + 测试 10m53s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h51m（Agent 1h35m + 测试 15m59s）
 - **累计 Token 与费用**：agy 2.07M · claude 5.62M ($3.19)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)
 - **需你留意的事（共 6 项）**：
