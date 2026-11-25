@@ -2,7 +2,7 @@
 
 - **Agent：** `agy-code`
 - **批次：** `B-20261125-s2-wave1b`（第 2 单，依赖第 1 单 `T-20261125-assoc-proj-category`）
-- **状态：** 🚧 第 0 步完成（`STEP0_IMPL`：只读分析、设计卡、正交扫描与隔离原型全仓预扫完成，未改编译器代码；待用户裁定规范澄清与 trait `impl` 方法纳入 `fnDiffs`）
+- **状态：** 🔎 自检通过，待独立验收
 - **来源：** [T-20261125-d258-paired-assoc-binding.md](../../handoff/T-20261125-d258-paired-assoc-binding.md)
 - **分支和起点：** `orch/T-20261125-d258-paired-assoc-binding`，基准 `HEAD` = `68bf1e50`（对照基准 `origin/develop` = `d762e24b`，已含第 1 单与 `S2.3-2a`）
 - **日期：** 2026-11-25
@@ -272,4 +272,68 @@
 
 ## 流程摩擦
 
-- `docs/handoff/T-20261125-d258-paired-assoc-binding.md` §“用户已定”（第 38 行）要求规范口径开跑前请用户确认并由验收线补记在该节，且 §“需要停下来问”（第 77 行）要求用户未确认时发 `NEED_HUMAN`；但编排器在确认结果未落盘交接单前已启动 `STEP0_IMPL`（且 `docs/rules/agent_collaboration.md` §4 禁止验收线回改交接单前文）。本轮完整交付第 0 步设计卡、正交实测、台账登记与全仓 `impact_scan` 预扫并提交后，合并规范澄清稿与 `:545` trait `impl` 方法纳入 `fnDiffs` 一次性发 `NEED_HUMAN` 请负责人拍板直进 `IMPLEMENTING`。
+- （第 0 步已报，本编码阶段无新增流程摩擦）`docs/handoff/T-20261125-d258-paired-assoc-binding.md` §“用户已定”（第 38 行）要求规范口径开跑前请用户确认并由验收线补记在该节，且 §“需要停下来问”（第 77 行）要求用户未确认时发 `NEED_HUMAN`；但编排器在确认结果未落盘交接单前已启动 `STEP0_IMPL`（且 `docs/rules/agent_collaboration.md` §4 禁止验收线回改交接单前文）。第 0 步已通过 Q1 决策单（`483ef90d`）闭环。
+
+---
+
+## 8. 编码实施与提交态自检（`IMPLEMENTING`）
+
+### 8.1 做了什么与提交清单
+
+依据用户决策 Q1 选 A（[`T-20261125-d258-paired-assoc-binding_Q1.md`](../../orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d258-paired-assoc-binding_Q1.md)，提交 `483ef90d`），按 `plan → log → tests` 顺序完成编码落地：
+
+| 提交 | 类型 | 摘要 |
+| :--- | :--- | :--- |
+| `93dec2bc` | `docs(tasks)` | 第 0 步根因定位、正交扫描、结构设计卡、`impact-predict` 及范围外台账 `D263`/`D264` 登记 |
+| `483ef90d` | `docs(orchestrator)` | 用户决策 Q1 拍板（选 A：确认规范澄清稿，同意将省略 `pub`/`pkg` 的 trait `impl` 方法纳入 `fnDiffs`） |
+| `10241205` | `feat(spec+compiler)` | 落地 `surface/02 §1` 与 `next/08` `E0114` 规范澄清、`frontend/blueprint_signature.ts` 根本修复与 19 条配对目录语料 |
+| 本提交 | `docs(tasks)` | 回填任务日志提交态验证数据、追加 `D258` 台账状态与交接单 `## 完成情况汇总` |
+
+### 8.2 修复性质与设计卡防线（FC-1～FC-8）逐号回填
+
+| 编号 | 落点（文件:行号） | 修法性质 | 理由 / 实测验证 |
+| :--- | :--- | :--- | :--- |
+| **FC-1** | `compiler/src/frontend/blueprint_signature.ts:232-247`（`implBlockInfoOf`）、`:260-291`（`collectDecls`）、`:643-675`（第 `1a` 节） | **根本** | 唯一蓝图一致性定义处按 `implKeyOf` 配对比较两侧 `AssocTypeBinding`，不建平行状态表、不改 `resolveAssocBinding`；锁 `E0114-N25`～`N31`、`N34`、`N35` 与 M1 |
+| **FC-2** | `compiler/src/frontend/blueprint_signature.ts:294-307`（`envOf`）、`:358-408`（`fnDiffs`）、`:677-691`（`:679` `!b.isTraitImpl` 放行） | **根本** | 全部方法签名位与错误域统一经 `ser()` 消费 `env.selfAssoc` / `env.selfType`，trait `impl` 中省略 `pub`/`pkg` 的方法不再被跳过；锁 `E0114-N26`/`N27`/`N28`/`N32`、`P11`～`P17` 与 M3 |
+| **FC-3** | `compiler/src/frontend/blueprint_signature.ts:98-171`（`ser`）、`:174-180`（`errKey`） | **根本** | `TypeName` 首段展开 `Self` / `Self.Name`，其余 9 种 `TypeExpr` 与 `ErrorSpec` 递归复用 `ser()`，零外层特判；锁 `E0114-P15` 与 M2 |
+| **FC-4** | `compiler/src/frontend/blueprint_signature.ts:126-149`（`segs`、`isConcreteProj`、`hostArgs`、`renderTail`） | **根本** | `declSegs < path.length` 时规范化宿主前缀与宿主泛型实参后拼回尾段，消除具体投影塌缩为宿主的同源漏报；锁 `E0114-N33` 与 M4 |
+| **FC-5** | `compiler/src/frontend/blueprint_signature.ts:150-155` | **根本** | 未解析多段路径首段查 `env.bind`，抽象形参投影按位置归一（`T.Item` ↔ `U.Item`）；锁 `E0114-P16` |
+| **FC-6** | `compiler/src/frontend/blueprint_signature.ts:109-119`（`seen` 集 `selfAssoc:${assocName}`）、`:294-307` / `:360`（`fallbackAssoc`） | **根本** | 自引用环路阻断不栈溢出；`.jn` 显式写绑定时不回退，仅对 `.jn` 省略的绑定名回退 `.jni` 以免在 `E0511` 外叠报 `E0114`；锁 `E0511-N7` |
+| **FC-7** | `compiler/src/frontend/blueprint_signature.ts:126-149`、`:192-211`（`buildAliases`） | **根本** | 复用 `stampPackage` 写入的 `declKey` 与跨模块 `aliases.byKey`；锁 `E0114-N29`（同名异源）、`E0114-P12`/`P17`（本地与跨模块/跨包别名） |
+| **FC-8** | `compiler/src/sema/check.ts:209-211`（`pairClean` 守卫）、`compiler/src/frontend/blueprint_signature.ts:113-118` | **根本** | 语法损坏文件由现有 `pairClean` 守住（`E0114-N13`）；多段 `Self.A.B` 展开首跳并保留尾段，不建平行引擎、按失败关闭处理 |
+
+规范同步落点（均属**根本**）：
+- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §1（L23、L27）
+- [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0114` 行（L52）；`diag-sync` 幂等，`compiler/src/diagnostics/registry.gen.ts` 无需变更，`diag-check` 通过。
+
+### 8.3 G2 先红记录与新增语料清单
+
+在修改编译器代码前（`HEAD = 483ef90d`）新增 19 条配对目录语料（一分支一文件），执行 `cd compiler && node tools/spec_corpus.ts --only=E0114,E0511`：
+- **修复前（先红实测）：** `44/61` 通过 —— **17/19 条新增语料变红**：
+  - 11 条反例全部变红（缺 `E0114`）：`E0114-N25`（无 `Self.Item` 方法纯绑定错配）、`E0114-N26`（同模块 `Self.Item` vs `i64` 无 `pub`）、`E0114-N27`（跨模块报告 §4.3 变体）、`E0114-N28`（跨包 `acme` 变体）、`E0114-N29`（模块限定同名异源 `a.Foo` vs `b.Foo`）、`E0114-N30`（泛型 `impl<T>` 绑定错配）、`E0114-N31`（双 trait 同名 `Item` 一对一错）、`E0114-N32`（同绑定无 `pub` 方法形参改名）、`E0114-N33`（具体投影 `Holder.Item` vs `Holder`）、`E0114-N34`（链式 `type B = Self.A` 错配）、`E0114-N35`（两侧同写 `-> Self.Item` 但绑定不同）；
+  - 6 条正例全部变红（误报 `E0114`）：`E0114-P11`（`pub fn` 混写 `Self.Item` 与 `str`）、`E0114-P12`（本地与跨模块别名）、`E0114-P13`（泛型 `impl<T>`/`impl<U>` 改名）、`E0114-P14`（双 trait 同名 `Item` 均一致）、`E0114-P15`（7 种复合 `TypeExpr` 消费位）、`E0114-P16`（泛型函数 `T.Item` ↔ `U.Item` 改名）；
+  - 2 条不退化锁：`E0114-P17`（跨包一致正例）、`E0511-N7`（`.jn` 省略 `type Item` 仅报 `E0511`、不叠报 `E0114`）。
+- **修复后（`10241205`）：** `61/61` 全部通过；7 条新增正例 `E0114-P11`～`P17` 经 `jenny run --fn good` 逐条真执行断言 **7/7 通过**；`E0114-N27` 的 `dep.jn`、`dep.jni`、`case.jn` 三入口均在 `dep.jn:3:1`（`impl Gt for Holder`）与 `dep.jn:5:3`（`fn Holder.get`）报 `E0114`。
+
+### 8.4 提交态验证汇总（G4 独立导出副本，基准 `10241205`）
+
+以下数字全部来自 `git archive 10241205` 解包至临时隔离目录后的提交态实测：
+
+| 检查项 | 命令 / 条件 | 提交态实测结果 |
+| :--- | :--- | :--- |
+| TypeScript 类型检查 | `npm run typecheck` | `0` 错误 |
+| 四个真值源门禁 | `grammar-check` / `diag-check` / `attr-check` / `builtin-check` | 4/4 通过（137 码 / 11 属性 / 56 类 352 方法零漂移） |
+| 实施期全量回归 | `cd compiler && node tools/regress.ts` | **40/40 通过**（238.7s；E16 规范语料 `2107` 条 `run 2078/2078` 通过、`gap 25`、`known 4`；E23 差分 0/0；E24 模糊 0/0；E27/E28/E29 0 异常；E36 冲突 0；E37 状态守卫 15/15；E40 约束入口守卫 0 绕过） |
+| 回测清单覆盖 | `cd compiler && node tools/regress.ts --catalog` | **309/309 一致** |
+| 新种子模糊测试 | `node tools/fuzz.ts --n 3000 --seed 2026112588 --show 0` | 语料种子 1954、变异体 2409、接受 357（干净 257，未验证 100）、**健全性缺陷 0（内存）/ 0（类型）**、R5b 0 |
+| `patch_census` | `python3 docs/tests/patch_census.py compiler` | `S=51, F=21, T=6, R=302, W=106, K=38, G=9`（对起点 `68bf1e50` **7 列全部 `+0`**） |
+| `D247/D248` 留出探针 | `node docs/tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs` | **65/65 与期望一致**（`C10` 报 `E0114,E0345`；其余 64 格结论不变） |
+| 撤回变异 M1 | 撤掉 `1a` 节 `AssocTypeBinding` 比对（`if (bt !== mt)`） | **红**（`58/61`：`E0114-N25`、`N30`、`N34` 缺 `E0114`） |
+| 撤回变异 M2 | 撤掉 `ser()` 中 `Self.Name` 展开分支 | **红**（`55/61`：`E0114-P11`、`P12`、`P13`、`P14`、`P15`、`P17` 多 `E0114`） |
+| 撤回变异 M3 | 撤掉第 `1` 节 `!b.isTraitImpl` 放行 | **红**（`60/61`：`E0114-N32` 缺 `E0114`） |
+| 撤回变异 M4 | 撤掉 `ser()` 具体投影尾段保真（`isConcreteProj`） | **红**（`60/61`：`E0114-N33` 缺 `E0114`） |
+
+### 8.5 没做 / 交接
+
+- **未做（明确范围外，不顺手修）：** `D263`（配对 `impl` 级 `typeParams` 约束）、`D264`（配对 `const`/`static` 声明）、`DelegateClause`（`E0109` 门禁内）、以及多级 `Self.It.Item` 跨其他 `impl` 折叠为最终具体类型（当前按 FC-8 失败关闭，无健全性风险）。
+- **交接下一环：** 交由 `claude-acceptance` 按交接单执行独立验收（含 `impact_scan` 与留出探针复核）。

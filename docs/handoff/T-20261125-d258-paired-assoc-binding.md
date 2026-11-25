@@ -103,3 +103,24 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 - **说明：** 确认规范澄清稿
 - **拍板人与时间：** human，2026-11-25 22:29:19 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d258-paired-assoc-binding_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施 Agent 与日期：** `agy-code`，2026-11-25
+- **实现与规范提交：** `10241205`（前置第 0 步：`93dec2bc`；用户决策 Q1 选 A：`483ef90d`）
+- **改动结果（均为根本解决，0 临时补丁、0 平行表）：**
+  1. 按用户决策 Q1 选 A 落地规范澄清：[surface/02 §1](../design/specs/surface/02_modules_and_blueprint.md) 与 [next/08 `E0114` 行](../design/specs/next/08_diagnostics_registry.md)，通过 `diag-sync` / `diag-check`。
+  2. 在配对蓝图一致性的唯一定义处 `compiler/src/frontend/blueprint_signature.ts` 补齐 `impl` 关联类型绑定比对（第 `1a` 节，在 `.jn` 的 `impl` 处报 `E0114`）、`ser()` 统一展开 `Self` / `Self.Name`（含环路保护与全部 10 种 `TypeExpr`）、放行省略 `pub`/`pkg` 的 trait `impl` 方法进入 `fnDiffs`、保真具体投影尾段（`Holder.Item`）并归一抽象形参投影首段（`T.Item` ↔ `U.Item`）；未修改 `mergePairedAst` 合并方向与 `resolveAssocBinding` 公共接口。
+  3. 新增 19 条配对目录语料（`E0114-N25`～`N35`、`E0114-P11`～`P17`、`E0511-N7`；修复前 17/19 变红、修复后 61/61 通过且 `P11`～`P17` `jrt` 7/7 通过），同步更新台账 `D258` 状态并保留第 0 步登记的范围外 Minor 台账 `D263` / `D264`。
+- **提交态验证（`git archive 10241205` 独立导出副本）：**
+  - `npm run typecheck`：0 错误；四项 `*-check`（`grammar` / `diag` / `attr` / `builtin`）：4/4 通过；
+  - `node tools/regress.ts`：**40/40 通过**（E16 `2107` 条 `run 2078/2078` 通过）；`node tools/regress.ts --catalog`：**309/309 一致**；
+  - `node tools/fuzz.ts --n 3000 --seed 2026112588 --show 0`：2409 变异体，**健全性缺陷 0（内存）/ 0（类型）**，R5b 0；
+  - `patch_census.py compiler`：`S=51, F=21, T=6, R=302, W=106, K=38, G=9`（7 列全 `+0`）；
+  - `D247/D248` 留出探针：`65/65` 与期望一致（`C10` 报 `E0114,E0345`）；`E0114-N27`（`dep.jn` / `dep.jni` / `case.jn`）三入口均报 `E0114`；
+  - 撤回变异 M1～M4（撤 `AssocTypeBinding` 比对 / `Self.Name` 展开 / `!b.isTraitImpl` / 具体投影尾段）：4/4 变红。
+- **没做 / 留后续单：** 范围外 `D263`（配对 `impl` 形参约束）、`D264`（配对 `const`/`static` 声明）、门禁内 `DelegateClause`、以及多级 `Self.It.Item` 跨其他 `impl` 折叠（按设计卡 FC-8 失败关闭）。
+- **下一步：** 交由 `claude-acceptance` 独立验收。详情见任务日志 [T-20261125-d258-paired-assoc-binding.md](../log/tasks/T-20261125-d258-paired-assoc-binding.md)。
