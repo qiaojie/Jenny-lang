@@ -11,9 +11,9 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 待开工 | 待派发 | 待启动 | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) |
-| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待派发 | 待启动 | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待派发 | 待启动 | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,15 +21,19 @@
 <!-- ORCH:BEGIN:issues_index -->
 > 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
 
-（暂无）
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
 
 <!-- ORCH:BEGIN:decisions_index -->
-> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 `decisions/`。
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-（暂无）
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -80,11 +84,33 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（批次尚未启动；执行后由编排器按步骤自动追加）
+（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
-（批次尚未完成）
+#### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261125-d258-paired-assoc-binding.md) · [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [详细流水](runs/T-20261125-d258-paired-assoc-binding.md)
+- **需你留意的事**：无预期外情况。
+
+#### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
+- **需你留意的事**：无预期外情况。
 <!-- ORCH:END:human_summary -->
