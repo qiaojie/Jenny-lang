@@ -23,6 +23,10 @@
 // 运行：node tools/spec_corpus.ts               逐条进程内执行，打印汇总
 //       node tools/spec_corpus.ts --verbose     另打印逐条结果表
 //       node tools/spec_corpus.ts --strict      覆盖缺失也算失败（T5 起由 regress 使用）
+//       node tools/spec_corpus.ts --only=<列表> 仅运行匹配的语料（逗号分隔，可重复传参）：
+//                                               纯码（如 E0322）匹配该码全部用例；码+类（如 E0322-P）匹配前缀；
+//                                               具体 ID（如 E0322-P4）精确匹配（末尾带 * 做前缀匹配）；
+//                                               自动跳过全量覆盖率检查（标注“部分运行，非门禁结论”），未命中任何用例返回退出码 2
 //       node tools/spec_corpus.ts --self-test   判定逻辑的锁定测试
 //       node tools/spec_corpus.ts --cross-check 进程内顺序 / 进程内倒序 / 进程内固定种子随机排列（3 个种子）
 //                                               各跑一遍，逐条比对退出码与诊断码，任何差异即失败（回归提速切片
@@ -105,6 +109,44 @@ export function judge(mode: Mode, expect: readonly string[], actual: readonly st
   return { ok: true, label: expect.length === 0 ? "◐ 零诊断（规则未实现）" : "◐ 漏报（规则未实现）", hit: false };
 }
 
+/** 解析 --only=<列表> / --only <列表> 参数（支持逗号分隔与多次出现）。 */
+export function parseOnlyTokens(argv: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i]!;
+    let raw: string | null = null;
+    if (a.startsWith("--only=")) raw = a.slice("--only=".length);
+    else if (a === "--only" && i + 1 < argv.length) {
+      raw = argv[i + 1]!;
+      i += 1;
+    }
+    if (raw !== null) {
+      for (const tok of raw.split(",")) {
+        const t = tok.trim();
+        if (t !== "") out.push(t);
+      }
+    }
+  }
+  return out;
+}
+
+/** 判定单条语料是否命中 --only 过滤列表：纯码按 code 匹配、码+N/P 按前缀匹配、具体 ID 精确匹配（末尾 * 做前缀匹配）。 */
+export function matchesOnly(c: Pick<Case, "id" | "code">, tokens: readonly string[]): boolean {
+  if (tokens.length === 0) return true;
+  for (const tok of tokens) {
+    if (/^[EW]\d{4}$/.test(tok)) {
+      if (c.code === tok) return true;
+    } else if (/^[EW]\d{4}-[NP]$/.test(tok)) {
+      if (c.id.startsWith(tok)) return true;
+    } else if (tok.endsWith("*")) {
+      if (c.id.startsWith(tok.slice(0, -1))) return true;
+    } else if (c.id === tok) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function selfTest(): number {
   const cases: [Mode, string[], string[], boolean][] = [
     ["run", ["E0201"], ["E0201"], true],
@@ -130,7 +172,28 @@ function selfTest(): number {
     failed += 1;
     console.log("❌ 非法 mode 未被拒绝");
   }
-  console.log(failed === 0 ? `self-test：${cases.length + 1} 项全部通过。` : `self-test：${failed} 项失败。`);
+  const onlyCases: [Pick<Case, "id" | "code">, string[], boolean][] = [
+    [{ id: "E0322-P4", code: "E0322" }, ["E0322"], true],
+    [{ id: "E0322-P4", code: "E0322" }, ["E0329"], false],
+    [{ id: "E0322-P4", code: "E0322" }, ["E0322-P"], true],
+    [{ id: "E0322-N1", code: "E0322" }, ["E0322-P"], false],
+    [{ id: "E0322-P4", code: "E0322" }, ["E0322-P4"], true],
+    [{ id: "E0322-P40", code: "E0322" }, ["E0322-P4"], false],
+    [{ id: "E0322-P40", code: "E0322" }, ["E0322-P4*"], true],
+  ];
+  for (const [c, toks, want] of onlyCases) {
+    const got = matchesOnly(c, toks);
+    if (got !== want) {
+      failed += 1;
+      console.log(`❌ matchesOnly(${c.id}, [${toks}]) 应为 ${want}，实为 ${got}`);
+    }
+  }
+  const parsedOnly = parseOnlyTokens(["--only=E0322,E0329-P3", "--only", "W0306-N"]);
+  if (parsedOnly.join("|") !== "E0322|E0329-P3|W0306-N") {
+    failed += 1;
+    console.log(`❌ parseOnlyTokens 实得 ${parsedOnly.join("|")}`);
+  }
+  console.log(failed === 0 ? `self-test：${cases.length + onlyCases.length + 2} 项全部通过。` : `self-test：${failed} 项失败。`);
   return failed === 0 ? 0 : 1;
 }
 
@@ -473,13 +536,19 @@ async function main(argv: readonly string[]): Promise<number> {
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
   const xcheck = argv.includes("--cross-check");
+  const onlyTokens = parseOnlyTokens(argv);
+  const partialOnly = onlyTokens.length > 0;
   if (argv.includes("--with-cli") && !xcheck) {
     console.error("--with-cli 只能与 --cross-check 一起用");
     return 2;
   }
+  if (partialOnly && xcheck) {
+    console.error("--only 不能与 --cross-check 混用（交叉校验须跑全量语料）");
+    return 2;
+  }
 
   const errors: string[] = [];
-  const cases: Case[] = [];
+  const allCases: Case[] = [];
   const seen = new Set<string>();
   for (const f of caseFiles(corpusDir)) {
     const rel = relative(compilerDir, f);
@@ -492,7 +561,12 @@ async function main(argv: readonly string[]): Promise<number> {
     seen.add(parsed.id);
     const dirCode = basename(dirname(basename(f) === "case.jn" ? dirname(f) : f));
     if (dirCode !== parsed.code) errors.push(`${rel}：放在 ${dirCode}/ 下，但 ID 属于 ${parsed.code}`);
-    cases.push({ ...parsed, file: rel });
+    allCases.push({ ...parsed, file: rel });
+  }
+  const cases = partialOnly ? allCases.filter((c) => matchesOnly(c, onlyTokens)) : allCases;
+  if (partialOnly && cases.length === 0) {
+    console.error(`--only=${onlyTokens.join(",")} 未命中任何语料（请检查码号或用例 ID 拼写）`);
+    return 2;
   }
 
   if (xcheck) {
@@ -534,6 +608,18 @@ async function main(argv: readonly string[]): Promise<number> {
     }
   }
   if (rows.length > 2) console.log(rows.join("\n") + "\n");
+
+  if (partialOnly) {
+    for (const e of errors) console.log(`❌ ${e}`);
+    console.log(
+      `部分运行（--only=${onlyTokens.join(",")}，跳过覆盖率检查，非门禁结论）：命中 ${cases.length} / ${allCases.length} 条；` +
+        `run ${runPass}/${runPass + runFail} 通过；` +
+        `gap ${gapWait + gapHit + gapFalse} 条（待实现 ${gapWait}，已命中 ${gapHit}，误报 ${gapFalse}）；` +
+        `known ${knownOpen + knownFixed} 条（未修 ${knownOpen}，已修 ${knownFixed}）。`,
+    );
+    const failed = runFail > 0 || gapFalse > 0 || errors.length > 0;
+    return failed ? 1 : 0;
+  }
 
   // 覆盖：现行 / vnext 码各需一条 N、一条 P
   const reg = registryCodes();

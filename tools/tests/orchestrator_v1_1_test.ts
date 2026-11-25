@@ -26,7 +26,7 @@ import {
   MemoryNotifier, cardText, renderDoneCard, renderStartCard, renderTimeoutWarningCard, renderWatchdogCard, sanitizeLarkMd,
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
-import { promptAccepting, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
+import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
   applyDecision, applyTelemetryDelta, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
@@ -1454,21 +1454,18 @@ async function case15(): Promise<void> {
     logs.join("\n"));
 
   const revCalls = captured.filter((c) => c.stage === "STEP0_REVIEW");
-  expect("STEP0_REVIEW 传入只读 CLAUDE_STEP0_REVIEW_TOOLS（无 Write/Edit）且提示词明确禁止写文件并引导 Read/Glob/Grep",
+  expect("STEP0_REVIEW 传入只读 CLAUDE_STEP0_REVIEW_TOOLS（放开完整 Bash 且无 Write/Edit）且提示词明确禁止写文件",
     revCalls.length === 2 &&
     revCalls.every((c) => c.allowedTools === CLAUDE_STEP0_REVIEW_TOOLS) &&
+    CLAUDE_STEP0_REVIEW_TOOLS.includes("Bash") && !CLAUDE_STEP0_REVIEW_TOOLS.includes("Bash(") &&
     !CLAUDE_STEP0_REVIEW_TOOLS.includes("Write") && !CLAUDE_STEP0_REVIEW_TOOLS.includes("Edit") &&
     revCalls[0]!.prompt.includes("不要写任何文件") &&
     revCalls[0]!.prompt.includes("Read / Glob / Grep") &&
     !revCalls[0]!.prompt.includes("验收报告写到 docs/tests/"),
     JSON.stringify({ tools: revCalls.map((c) => c.allowedTools), snippet: revCalls[0]?.prompt.slice(0, 600) }));
 
-  expect("正式验收 CLAUDE_ALLOWED_TOOLS 采用 Claude Code 生效的 Edit(/...) 前导斜杠语法，覆盖四大允许目录且不含失效的 Write(...)",
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/tests/**)") &&
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/handoff/**)") &&
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/ledger/**)") &&
-    CLAUDE_ALLOWED_TOOLS.includes("Edit(/docs/design/specs/proposal/**)") &&
-    !CLAUDE_ALLOWED_TOOLS.includes("Write("),
+  expect("正式验收 CLAUDE_ALLOWED_TOOLS 在独立导出副本内放开完整 Bash / Edit / Write（由 syncBackAcceptance 白名单硬把关出口）",
+    CLAUDE_ALLOWED_TOOLS === "Read,Glob,Grep,Bash,Edit,Write",
     CLAUDE_ALLOWED_TOOLS);
 }
 
@@ -1577,10 +1574,11 @@ async function case16(): Promise<void> {
   expect("ACCEPTING 阶段通过 addDirs 透传独立的只读 merge-base 基线副本且保留旧版基线源码",
     seenExportDir !== "" && seenBaseDir !== "" && seenBaseDir !== seenExportDir && baseExistedDuringAccept && baseHasOldCode,
     JSON.stringify({ seenExportDir, seenBaseDir, baseExistedDuringAccept, baseHasOldCode, state: ctx.state.tasks["T-20261123-base"]?.state, block: ctx.state.tasks["T-20261123-base"]?.block }));
-  expect("ACCEPTING 提示词注入基线副本路径、SOP §2.1/§2.3 主控代跑说明、撤回变异跳过 node_modules 指引与批次对账表口径",
+  expect("ACCEPTING 提示词注入基线副本路径、SOP §2.1/§2.3 主控代跑说明、diff/撤回变异指引与批次对账表口径",
     acceptPrompt.includes("基线对照副本（只读，merge-base）：" + seenBaseDir) &&
     acceptPrompt.includes("acceptance_sop.md §2.1") &&
-    acceptPrompt.includes("filter: p => !p.endsWith('node_modules')") &&
+    acceptPrompt.includes("diff -ru <baseDir>") &&
+    acceptPrompt.includes("spec_corpus.ts --only=") &&
     acceptPrompt.includes("批次对账表等汇总表不动"),
     acceptPrompt.slice(0, 1200));
   expect("ACCEPTING 结束后同时清理 exportDir 与 baseDir，不留临时目录泄露",
@@ -1782,7 +1780,7 @@ async function case18(): Promise<void> {
     stPending.state === "暂停" && stFail.state === "退回返工",
     JSON.stringify({ stPending, stFail }));
 
-  // 3) 提示词对齐：第 0 步核对禁用 cd && / 环境变量前缀 / 管道 & 不要求复现原型；验收支持范围外既有缺陷 PASS_WITH_NOTES
+  // 3) 提示词对齐：第 0 步核对放开 Bash 只读命令 & 不要求复现原型；验收支持范围外既有缺陷 PASS_WITH_NOTES
   const pCtx = {
     batchId: "B-20261124-sop", task: { id: "T-20261124-sop", title: "sop", handoff_path: "docs/handoff/T-20261124-sop.md", step0_required: true, depends_on: [] },
     handoffPath: "docs/handoff/T-20261124-sop.md", logPath: "docs/log/tasks/T-20261124-sop.md", branch: "orch/T-20261124-sop", baseRef: "origin/develop", agentId: "claude-acceptance",
@@ -1790,9 +1788,10 @@ async function case18(): Promise<void> {
   const pStep0Impl = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
   const pStep0Rev = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
   const pAcc = promptAccepting(pCtx, { exportDir: "/tmp/exp", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-11-24_sop_acceptance.md" });
-  expect("提示词同步：第 0 步减停单、只读核对命令前缀禁令与不要求复现原型、验收范围外既有缺陷直接 PASS_WITH_NOTES",
+  expect("提示词同步：第 0 步减停单、只读核对放开 Bash 只读命令且不要求复现原型、验收范围外既有缺陷直接 PASS_WITH_NOTES",
     pStep0Impl.includes("减少不必要停单") &&
-    pStep0Rev.includes("cd ... &&") &&
+    pStep0Rev.includes("Bash 只读命令") &&
+    !pStep0Rev.includes("严禁带 `cd ... &&`") &&
     pStep0Rev.includes("不要求复现实施方") &&
     pAcc.includes("直接给 PASS_WITH_NOTES 放行") &&
     pAcc.includes("待用户裁定") &&
@@ -2018,6 +2017,71 @@ async function case18(): Promise<void> {
     s0Prompt2.slice(-700));
 }
 
+// ---------------------------------------------------------------------------
+// 19. 权限三档分流（bypassPermissions / dontAsk）、提示词口径清理与 validate 交接单误写 regress --full 静态预警
+// ---------------------------------------------------------------------------
+
+async function case19(): Promise<void> {
+  console.log("\n[19] 权限三档分流、提示词口径清理与 validate 交接单误写 regress --full 静态预警");
+  const invAccept = buildAgentInvocation({ cli: "claude", prompt: "accept" });
+  expect("默认正式验收调用使用 bypassPermissions + 完整工具集",
+    invAccept.args[invAccept.args.indexOf("--permission-mode") + 1] === "bypassPermissions" &&
+    invAccept.args[invAccept.args.indexOf("--allowedTools") + 1] === CLAUDE_ALLOWED_TOOLS,
+    invAccept.args.join(" "));
+  const invStep0 = buildAgentInvocation({ cli: "claude", prompt: "step0", allowedTools: CLAUDE_STEP0_REVIEW_TOOLS });
+  expect("第 0 步核对调用使用 dontAsk + 完整 Bash（无 Edit/Write）",
+    invStep0.args[invStep0.args.indexOf("--permission-mode") + 1] === "dontAsk" &&
+    invStep0.args[invStep0.args.indexOf("--allowedTools") + 1] === CLAUDE_STEP0_REVIEW_TOOLS,
+    invStep0.args.join(" "));
+  const invPrestart = buildAgentInvocation({ cli: "claude", prompt: "prestart", allowedTools: CLAUDE_READONLY_TOOLS });
+  expect("主工作区开工预检保持 dontAsk + CLAUDE_READONLY_TOOLS 严格只读",
+    invPrestart.args[invPrestart.args.indexOf("--permission-mode") + 1] === "dontAsk" &&
+    invPrestart.args[invPrestart.args.indexOf("--allowedTools") + 1] === CLAUDE_READONLY_TOOLS,
+    invPrestart.args.join(" "));
+
+  const implP = promptImplementing({
+    batchId: "B-20261125-p",
+    task: { id: "T-20261125-p", title: "提示词核对", handoff_path: "docs/handoff/T-20261125-p.md", step0_required: false, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261125-p.md", logPath: "docs/log/tasks/T-20261125-p.md",
+    branch: "orch/T-20261125-p", baseRef: "origin/develop", agentId: "agy-code",
+  }, { rework: false });
+  expect("实施提示词明确回归分档（默认不跑 --full）、提案按裁定追加注记保原句且不重复报同条流程摩擦",
+    implP.includes("默认不跑 --full") &&
+    implP.includes("追加注记并保留原拍板原句") &&
+    implP.includes("不必重复上报本单前序阶段已报过的同一摩擦"),
+    implP.slice(0, 1200));
+
+  const repo = join(tmp, "c19_repo");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  put(repo, "docs/handoff/T-20261125-bad.md", "# T-20261125-bad\n\n### 完成标准\n- `regress --full` 全绿\n");
+  put(repo, "docs/handoff/T-20261125-ok.md", "# T-20261125-ok\n\n## 完成标准\n- `cd compiler && node tools/regress.ts` 与 `--catalog` 全绿（改动 `state_reset.ts` 例外时跑 `regress --full --with-cli`）\n");
+  put(repo, "docs/orchestrator/batches/B-20261125-warn/batch.json", JSON.stringify({
+    batch_id: "B-20261125-warn", base_branch: "origin/develop", mode: "serial",
+    auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [
+      { id: "T-20261125-bad", title: "误写 full", handoff_path: "docs/handoff/T-20261125-bad.md", step0_required: false, depends_on: [] },
+      { id: "T-20261125-ok", title: "正常豁免", handoff_path: "docs/handoff/T-20261125-ok.md", step0_required: false, depends_on: [] },
+    ],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/B-20261125-warn/plan.md", [
+    "# 批次 B-20261125-warn", "",
+    "<!-- ORCH:BEGIN:tasks -->",
+    "| 任务 ID | 目标 | 执行状态 | 当前状态 |",
+    "| :-- | :-- | :-- | :-- |",
+    "| T-20261125-bad | 误写 full | 待开工 | 待指派 |",
+    "| T-20261125-ok | 正常豁免 | 待开工 | 待指派 |",
+    "<!-- ORCH:END:tasks -->",
+  ].join("\n"));
+  const lines: string[] = [];
+  const rc = await cli(["validate", "B-20261125-warn"], { cwd: repo, out: (s) => lines.push(s) });
+  const joined = lines.join("\n");
+  expect("validate 对未注明 SOP §5 例外却写 regress --full 的交接单输出预警且返回 0，已注明例外的不误报",
+    rc === 0 && joined.includes("validate 通过") && joined.includes("[WARN] T-20261125-bad") && !joined.includes("T-20261125-ok"),
+    joined);
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2038,6 +2102,7 @@ async function main(): Promise<void> {
   await case16();
   await case17();
   await case18();
+  await case19();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -45,22 +45,22 @@ const COMMON_RULES = [
   "- 提交主题以 [<你的 Agent 标识>] 开头，结尾带 Agent:、Task: 尾标（格式见 docs/rules/git_commit.md 与协作规范 §3）。",
   "- 只报实测：日志里的数字必须是你实际跑出来的；没有实测的写成“目标值（待实测）”。",
   "- 报告流程摩擦：凡是规则、交接单、提示词、工具或权限之间互相冲突、做不到、要绕过或只能跳过的地方，都要报——例如规则要求你做某事但工具或权限不允许、文档写的步骤或环节并不存在、两份文档说法不一致、为了通过门禁不得不变通、某一步你没做是因为不归你或没地方写。",
-  "  在任务日志（验收线写在验收报告，只读核对写在回执里即可）单列“## 流程摩擦”一节逐条写，没有就写“无”；同时填入回执 process_friction。最后做成了也要报，拿不准算不算也报。",
+  "  在任务日志（验收线写在验收报告，只读核对写在回执里即可）单列“## 流程摩擦”一节逐条写，没有就写“无”；同时填入回执 process_friction。最后做成了也要报，拿不准算不算也报；但返工轮或后续阶段不必重复上报本单前序阶段已报过的同一摩擦，只报本轮新遇到的。",
 ].join("\n");
 
-/** 第 0 步核对（只读导出副本，不回写任何文件）：避免误导验收线尝试 Write 报告文件触发权限拒绝（P03/P09） */
+/** 第 0 步核对（只读导出副本，不回写任何文件） */
 const NO_GIT_STEP0_REVIEW_NOTE = [
   "导出副本说明（只读核对）：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
   "本阶段为只读核对，不要写任何文件（不要用 Write / Edit 创建或修改验收报告、交接单或任何文档——导出副本在结束后直接销毁，不会回写）；核对结论、补充点（step0_notes）、返工条目（rework_items）与流程摩擦（process_friction）全部写在最终 JSON 回执里即可。",
-  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find）；需要执行只读检查或少量内联探针时，用 node 脚本且命令必须严格以 `node ` 开头（单条命令 `Bash(node *)`，例如 `node --input-type=module -e '...'`），严禁带 `cd ... &&`、环境变量前缀（如 `FOO=1 node ...`）、管道（`| grep` / `| head`）、`diff`、`for` 循环、`mkdir`、`cp` 或 `python3`，也不要改 compiler/ 下的原文件。",
+  "你可以自由使用 Read / Glob / Grep 与 Bash 只读命令（如 grep、diff、node、管道等）核查代码与规范（严禁修改导出副本外的任何路径，尤其不要碰主工作区）。",
 ].join("\n");
 
 /** 正式验收（导出副本，编排器按白名单回写验收产物） */
 const NO_GIT_ACCEPT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
-  "你可以直接用 Write / Edit 工具读写导出副本内的 docs/tests/**、docs/handoff/**、docs/ledger/** 与 docs/design/specs/proposal/**（无需用 node 脚本绕过写入），写好后直接输出 JSON 回执，由编排器按白名单回写到工作分支并提交。",
-  "编排模式下，docs/rules/acceptance_sop.md §2.1（mktemp / git archive / ln -s）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑、也不要尝试 mktemp / git archive / ln -s / python3。",
-  "检索代码请直接用 Read / Glob / Grep 工具（不要用 Bash 跑 grep / rg / find / diff）；做 §4 撤回变异或批量跑探针时，用 node 脚本且命令必须严格以 `node ` 开头（单条命令 `Bash(node *)`），在 os.tmpdir() 建临时副本操作：复制时用 fs.cpSync(src, dst, { recursive: true, filter: p => !p.endsWith('node_modules') }) 跳过软链，再单独 fs.symlinkSync(fs.realpathSync('compiler/node_modules'), join(dst, 'compiler/node_modules'))，测完删临时目录；本环境没有放行 `cd &&`、环境变量前缀（`FOO=1 node ...`）、管道（`| grep` / `| head`）、`diff`、shell for 循环、`mkdir` / `cp` / `python3` 等命令，也不要改导出副本内 compiler/ 下的原文件。",
+  "你可以直接使用 Read / Glob / Grep / Bash / Edit / Write（已放开 diff、grep、管道、重定向与 /tmp 临时目录，不必手写 node 绕过脚本）；直接写导出副本内的 docs/tests/**、docs/handoff/**、docs/ledger/** 与 docs/design/specs/proposal/**，完成后输出 JSON 回执，由编排器按白名单回写到工作分支并提交（不要碰导出副本与 /tmp 之外的路径，严禁修改主工作区）。",
+  "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
+  "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制时跳过 node_modules 软链，再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要改导出副本内 compiler/ 下的原文件。",
 ].join("\n");
 
 const head = (c: PromptCtx, role: string): string =>
@@ -88,7 +88,7 @@ export function promptStep0Impl(c: PromptCtx): string {
   return [
     head(c, "实施线，第 0 步"), "", COMMON_RULES, "",
     "本阶段只做第 0 步，不写实现代码：",
-    "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；",
+    "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；凡涉及“逐文件清理清单”，须写明实际检索目录与关键词/正则，方便验收线同口径复核；",
     "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
     "4. 减少不必要停单：扫描中若发现明确属不同根因、不影响本单设计卡的既有问题，直接登记台账、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交，不必为此发 NEED_HUMAN 停单（仅在是否同根因存疑、需扩大本单范围、规范未决或出现预期外误拒时停下问用户）；",
@@ -119,8 +119,8 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；新增反例语料尽量一分支一文件，避免同诊断码的多条分支合写在一个文件里互相遮蔽撤回变异；",
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新 R15 台账（状态列只追加，不删改既有条目历史；返工拆语料时可同步更新本单新增条目的用例列），否则在任务日志里写“无需更新台账”；",
-    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；只改状态，不改提案正文；",
-    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与全量 regress，确认没有明显失败再提交；",
+    "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
+    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
 }

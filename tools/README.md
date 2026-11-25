@@ -131,7 +131,7 @@ node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
 在主仓库或任一 worktree 的任意子目录下均可执行：
 
 ```bash
-# 1. 静态校验批次目录（batch.json 合法性、依赖无环、plan.md 一致性、交接单存在）
+# 1. 静态校验批次目录（batch.json 合法性、依赖无环、plan.md 一致性、交接单存在，并对交接单误写 regress --full 发出预警）
 node tools/orchestrator.ts validate <batch-id>
 
 # 2. 启动或断点续跑（默认脱离终端后台运行；加 --fg 切前台）

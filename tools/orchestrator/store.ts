@@ -262,6 +262,36 @@ export function validateBatchDir(root: string, batchId: string): string[] {
   return out;
 }
 
+const FULL_GATE_RE = /regress\s+--full|--with-cli/;
+const FULL_GATE_EXEMPT_RE = /state_reset|spec_corpus\.ts|state_guard|state_scan|模块级|例外|验收线|不要求|不跑|不带\s*`?--full/;
+
+/** 截取交接单中的“完成标准”一节（含 ## / ### 级别）；找不到返回空串 */
+function extractDoneCriteriaSection(handoffText: string): string {
+  const lines = handoffText.split("\n");
+  const start = lines.findIndex((l) => /^#{2,3}\s+完成标准/.test(l.trim()));
+  if (start < 0) return "";
+  const level = /^###\s/.test(lines[start]!.trim()) ? /^#{2,3}\s/ : /^##\s/;
+  const end = lines.findIndex((l, i) => i > start && level.test(l.trim()));
+  return lines.slice(start + 1, end < 0 ? lines.length : end).join("\n");
+}
+
+/** validate 静检预警（只提示不阻塞）：检查交接单完成标准是否误将实施门禁提升至 regress --full / --with-cli */
+export function validateBatchWarnings(root: string, batchId: string): string[] {
+  const { spec } = loadBatch(root, batchId);
+  if (spec === undefined) return [];
+  const warnings: string[] = [];
+  for (const t of spec.tasks) {
+    if (t.handoff_path === "") continue;
+    const p = join(root, t.handoff_path);
+    if (!existsSync(p)) continue;
+    const criteria = extractDoneCriteriaSection(readFileSync(p, "utf8"));
+    if (criteria !== "" && FULL_GATE_RE.test(criteria) && !FULL_GATE_EXEMPT_RE.test(criteria)) {
+      warnings.push(t.id + "：交接单 " + t.handoff_path + " 的“完成标准”提及 regress --full / --with-cli，但未注明命中实施 SOP §5 例外，易与实施门禁分档冲突（--full 留给验收线）");
+    }
+  }
+  return warnings;
+}
+
 // ---------------------------------------------------------------------------
 // 是否已合入基准 / 断点重建
 // ---------------------------------------------------------------------------

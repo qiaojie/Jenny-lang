@@ -368,7 +368,7 @@ async function case2(): Promise<Env> {
   expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
   expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
   const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
-  expect("验收线提示词（第 0 步核对、正式验收）说明导出副本没有 .git、不要 git add / commit，探针用 node 操作临时目录；实施线提示词不带这句", ["STEP0_REVIEW", "ACCEPTING"].every((s) => pr(s as TaskState).includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr(s as TaskState).includes("用 node 脚本")) && !pr("IMPLEMENTING").includes("没有 .git 目录，不要执行"), pr("ACCEPTING").slice(0, 300));
+  expect("验收线提示词（第 0 步核对、正式验收）说明导出副本没有 .git、不要 git add / commit，且放开 Bash；实施线提示词不带这句", ["STEP0_REVIEW", "ACCEPTING"].every((s) => pr(s as TaskState).includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr(s as TaskState).includes("Bash")) && !pr("IMPLEMENTING").includes("没有 .git 目录，不要执行"), pr("ACCEPTING").slice(0, 300));
   expect("工作分支 orch/" + TA + " 已推入本地 bare origin，且与本地分支同尖", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() && originRef(e, "refs/heads/orch/" + TA) !== "", originRef(e, "refs/heads/orch/" + TA));
   expect("origin 的 develop 丝毫未动（编排器不碰 develop）", originRef(e, "refs/heads/develop") === developBefore);
   const done = e.notifier.sent.filter((m) => m.kind === "done");
@@ -525,7 +525,7 @@ async function case4(): Promise<void> {
   expect("agy：信封 structured_output 解析为回执，取到 conversation / session id", a1.receipt?.verdict === "PASS" && a1.sessionId === "conv-42" && a1.code === 0, JSON.stringify(a1));
   const c1 = await mkRunner("result").runAgent({ ...base, cli: "claude", sessionId: "s-8" });
   const args2 = readFileSync(argsFile, "utf8").split("\n");
-  expect("claude：--json-schema 内联、--allowedTools 白名单（含 Edit(/docs/tests/**)）、--permission-mode dontAsk、--resume 参数齐全", args2.includes("--json-schema") && (args2[args2.indexOf("--allowedTools") + 1] ?? "").includes("Edit(/docs/tests/**)") && args2[args2.indexOf("--permission-mode") + 1] === "dontAsk" && args2[args2.indexOf("--resume") + 1] === "s-8", args2.join(" | ").slice(0, 400));
+  expect("claude：--json-schema 内联、导出副本放开 --allowedTools（含 Bash/Edit/Write）与 --permission-mode bypassPermissions、--resume 参数齐全", args2.includes("--json-schema") && (args2[args2.indexOf("--allowedTools") + 1] ?? "").includes("Bash,Edit,Write") && args2[args2.indexOf("--permission-mode") + 1] === "bypassPermissions" && args2[args2.indexOf("--resume") + 1] === "s-8", args2.join(" | ").slice(0, 400));
   expect("claude：信封 result（JSON 字符串）解析为回执，取到 session_id", c1.receipt?.verdict === "PASS" && c1.sessionId === "s-9", JSON.stringify(c1));
   const t0 = Date.now();
   const to = await mkRunner("sleep").runAgent({ ...base, cli: "agy", timeoutSec: 1, sessionId: "keep-me" });

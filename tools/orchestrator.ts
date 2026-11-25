@@ -39,7 +39,7 @@ import {
   abortTask, applyDecision, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
   type OrchOptions,
 } from "./orchestrator/state_machine.ts";
-import { Store, batchDir, loadBatch, validateBatchDir, writeTimeoutAction } from "./orchestrator/store.ts";
+import { Store, batchDir, loadBatch, validateBatchDir, validateBatchWarnings, writeTimeoutAction } from "./orchestrator/store.ts";
 import { DEFAULT_TIMEOUT_GRACE_SEC, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
 
 export interface CliDeps {
@@ -133,7 +133,9 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     if (id === undefined) { out("validate 需要 <batch-id>\n" + USAGE); return 1; }
     const errs = validateBatchDir(root, id);
     if (errs.length > 0) { out("validate 失败（" + errs.length + " 项）：\n" + errs.map((e) => "  - " + e).join("\n")); return 1; }
+    const warns = validateBatchWarnings(root, id);
     out("validate 通过：" + batchDir(root, id).slice(root.length + 1));
+    if (warns.length > 0) out("validate 预警（" + warns.length + " 项，不阻塞）：\n" + warns.map((w) => "  [WARN] " + w).join("\n"));
     return 0;
   }
 

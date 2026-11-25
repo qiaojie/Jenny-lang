@@ -630,6 +630,8 @@ export interface RunAgentOpts {
   model?: string;
   effort?: string;
   allowedTools?: string;
+  /** 透传给 claude --permission-mode（导出副本默认 bypassPermissions，只读预检/第 0 步核对用 dontAsk） */
+  permissionMode?: "dontAsk" | "bypassPermissions";
   /** 额外授予只读访问的目录（透传给 claude --add-dir，如 merge-base 基线导出副本） */
   addDirs?: readonly string[];
   timeoutSec: number;

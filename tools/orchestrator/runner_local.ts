@@ -21,14 +21,13 @@ import {
 
 export const DEFAULT_WORKTREES_ROOT = "/home/ubuntu/workspace/.worktrees/jenny";
 /**
- * 正式验收阶段工具层防误操作白名单（不是安全边界，见设计 §4.3；与 syncBackAcceptance 白名单对齐）。
- * 注意 Claude Code 权限语法：文件写入类（Write / Edit / NotebookEdit）统一由 Edit(path) 规则评估，
- * 且必须带单前导斜杠 `/` 锚定当前工作目录（`exportDir`）；不带 `/` 或写 `Write(...)` 在 `--permission-mode dontAsk` 下会被拒绝（P14/P18）。
+ * 正式验收阶段工具权限（运行在独立临时导出副本 exportDir，出口由 syncBackAcceptance 白名单与只追加/状态行校验硬把关）。
+ * 放开全部 Bash / Edit / Write 并配合 --permission-mode bypassPermissions，彻底消除 diff / grep / 管道 / 重定向 / /tmp 临时脚本等权限摩擦。
  */
-export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *),Edit(/docs/tests/**),Edit(/docs/handoff/**),Edit(/docs/ledger/**),Edit(/docs/design/specs/proposal/**)";
-/** 第 0 步核对专用：导出副本只读核对 + 允许用 node/git 跑只读检查，禁止 Write/Edit */
-export const CLAUDE_STEP0_REVIEW_TOOLS = "Read,Glob,Grep,Bash(node *),Bash(git *)";
-/** 开工预检智能体检专用：严格只读（禁止任何文件写操作与 git 写操作） */
+export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash,Edit,Write";
+/** 第 0 步核对专用：导出副本只读核对，放开完整 Bash（含 diff / grep / 管道 / node 等只读命令），仍禁 Edit / Write 防止误改不回写的副本 */
+export const CLAUDE_STEP0_REVIEW_TOOLS = "Read,Glob,Grep,Bash";
+/** 开工预检智能体检专用：直接运行在主工作区上，保持严格只读（禁止任何文件写操作与 git 写操作） */
 export const CLAUDE_READONLY_TOOLS = "Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)";
 
 // ---------------------------------------------------------------------------
@@ -54,7 +53,7 @@ export interface AgentInvocation {
 }
 
 /** agy / claude 的命令行（不经 shell）。两端 --json-schema 都传内联 JSON 字符串，均透传 --model 与 --effort（支持合写自动拆参） */
-export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools" | "addDirs">, binOverride?: string): AgentInvocation {
+export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" | "sessionId" | "model" | "effort" | "allowedTools" | "permissionMode" | "addDirs">, binOverride?: string): AgentInvocation {
   const schema = JSON.stringify(AGENT_RECEIPT_SCHEMA);
   const resolved = resolveModelEffort(opts.cli, opts.model, opts.effort);
   if (opts.cli === "agy") {
@@ -64,7 +63,9 @@ export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" |
     if (opts.sessionId !== undefined) args.push("--conversation", opts.sessionId);
     return { bin: binOverride ?? "agy", args };
   }
-  const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS, "--permission-mode", "dontAsk"];
+  const tools = opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS;
+  const permMode = opts.permissionMode ?? (tools === CLAUDE_ALLOWED_TOOLS ? "bypassPermissions" : "dontAsk");
+  const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", tools, "--permission-mode", permMode];
   for (const dir of opts.addDirs ?? []) {
     if (dir !== "") args.push("--add-dir", dir);
   }

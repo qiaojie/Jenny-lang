@@ -21,7 +21,7 @@
 
 按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
-> **编排模式提示**：在编排器 `ACCEPTING` 阶段，§2.1 的导出副本（含待验副本与只读 `merge-base` 基线副本）与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，**无需也不应执行** `mktemp`、`git archive`、`ln -s`、`python3 patch_census.py` 等 shell 命令；撤回变异请在 `os.tmpdir()` 用单条 `node` 脚本复制副本（跳过 `node_modules` 再建软链）后执行。
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，§2.1 的导出副本（含待验副本与只读 `merge-base` 基线副本）与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，无需重跑；审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
 
 ### 2.1 干净导出副本与 `GIT_DIR`
 
@@ -67,6 +67,8 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 | **5. `.jni` 蓝图与 `.jn` 配对边界** | `.jni` 签名 + `.jn` `impl` 方法/关联函数、`struct` 的 `invariant` 子句、闭包体、泛型类型集约束 `<T: A \| B>` | 多入口上下文切换是否全部同步（如 `D205`/`D209` 在 `visitFn`、`ClosureExpr`、`invariant`、`checkTraitImpl` 四处切换状态） |
 
 > 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等。
+>
+> **返工复核轮留出探针归属**：复核轮新增的验证格直接追加到首轮同一 `docs/tests/<日期>_<短名>_probes/` 目录的脚本中，并在复核报告写明新增格编号与期望调整理由，不另开重复目录。
 
 ---
 
@@ -107,7 +109,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 - **`PASS_WITH_NOTES`**：方向与结构正确，仅有少量明确补充点（如补 1～2 个下游消费点或探针维度） → 将补充点追加至交接单后**直接进编码**，不再空转折返重写第 0 步；
 - **`MINOR_FIX`**：缺关键触点或预测清单格式有误（限退回重写 1 次）；
 - **`NEED_HUMAN`**：方案实质为平行表补丁、触及规范未决问题、是否同根因存疑需用户定范围，或第 2 次仍不合格 → 停下请用户裁定。
-- **只读核对边界**：第 0 步核对只审设计卡的结构合理性、触点完整性与 `impact-predict` 是否明显遗漏（基于现行代码与规范），**不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff**；全仓 `impact_scan` 与门禁数字的确定性核验统一留待 `PREFLIGHT` / `ACCEPTING` 由主控执行。第 0 步扫描中若发现明确属不同根因、不影响本单设计卡的既有问题，登记台账并写入设计卡“不改什么”与 `unexpected_notes` 后继续流转，不为此中断第 0 步停单。
+- **只读核对边界**：第 0 步核对只审设计卡的结构合理性、触点完整性与 `impact-predict` 是否明显遗漏（基于现行代码与规范），**不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff**；全仓 `impact_scan` 与门禁数字的确定性核验统一留待 `PREFLIGHT` / `ACCEPTING` 由主控执行。第 0 步扫描中若发现明确属不同根因、不影响本单设计卡的既有问题，登记台账并写入设计卡“不改什么”与 `unexpected_notes` 后继续流转，不为此中断第 0 步停单。**编排模式只读说明**：编排器 `STEP0_REVIEW` 运行在只读导出副本且不回写任何文件，验收线不创建/修改报告或台账，核对结论与补充点均写入 JSON 回执（由编排器追加进交接单），发现的范围外既有问题记入 `unexpected_notes` 并通过 `step0_notes` / `rework_items` 交实施线登记台账。
 
 ### 6.2 正式验收（G5 / `ACCEPTING`）报告与交接单闭环
 

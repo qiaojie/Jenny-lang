@@ -262,11 +262,10 @@ export interface BatchSpec {
 
 **CLI 调用参数（`tools/orchestrator/runner_local.ts`）**：
 - **实施线（`agy`）**：`agy -p <prompt> --mode auto --output-format json --json-schema <inline_json> [--model …] [--effort …] [--conversation <implSessionId>]`，工作目录为独立 worktree。
-- **验收线（`claude`）**：`claude -p <prompt> --output-format json --json-schema <inline_json> --allowedTools <tools> --permission-mode dontAsk [--add-dir <baseDir>] [--model …] [--effort …] [--resume <sessionId>]`。现行三档工具白名单：
-  - `CLAUDE_ALLOWED_TOOLS`（正式验收，导出副本）：`Read,Glob,Grep,Bash(node *),Bash(git *),Edit(/docs/tests/**),Edit(/docs/handoff/**),Edit(/docs/ledger/**),Edit(/docs/design/specs/proposal/**)`（Claude Code 写规则须用单前导 `/` 锚定 `cwd`）；
-  - `CLAUDE_STEP0_REVIEW_TOOLS`（第 0 步核对，只读导出副本）：`Read,Glob,Grep,Bash(node *),Bash(git *)`；
-  - `CLAUDE_READONLY_TOOLS`（开工智能体检，主工作区只读）：`Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)`。
-  > 说明：`--allowedTools` 仅作工具层防误操作，**不作为安全硬边界**（真正的隔离由导出副本 + `syncBackAcceptance()` 白名单承担）。
+- **验收线（`claude`）**：`claude -p <prompt> --output-format json --json-schema <inline_json> --allowedTools <tools> --permission-mode <mode> [--add-dir <baseDir>] [--model …] [--effort …] [--resume <sessionId>]`。按运行位置分三档权限：
+  - `CLAUDE_ALLOWED_TOOLS`（正式验收 `ACCEPTING`，独立临时导出副本）：`Read,Glob,Grep,Bash,Edit,Write` + `--permission-mode bypassPermissions`——彻底放开 `diff`、`grep`、管道、重定向与 `/tmp` 临时变异副本读写，消除细粒度命令白名单摩擦；真正的出口边界由独立导出副本 + `syncBackAcceptance()` 4 类白名单与只追加/状态行硬校验承担；
+  - `CLAUDE_STEP0_REVIEW_TOOLS`（第 0 步核对 `STEP0_REVIEW`，只读导出副本）：`Read,Glob,Grep,Bash` + `--permission-mode dontAsk`——放开完整 `Bash`（含 `diff` / `grep` / 管道 / `node` 等只读检查），仅保留禁用 `Edit` / `Write` 防止误改不会回写的临时副本；
+  - `CLAUDE_READONLY_TOOLS`（开工智能体检 `PRESTART_CHECK`，直接运行在真实主工作区）：`Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)` + `--permission-mode dontAsk`——保持严格只读。
 
 **结构化回执 `AgentReceipt`（`types.ts`）**：
 ```ts
@@ -345,7 +344,7 @@ export interface AgentReceipt {
 ### 5.3 终端控制命令集（`tools/orchestrator.ts`）
 
 ```bash
-# 1. 静态校验批次目录（batch.json、依赖无环、plan.md 一致、交接单就位）
+# 1. 静态校验批次目录（batch.json、依赖无环、plan.md 一致、交接单就位；对交接单完成标准未注明例外却写 regress --full / --with-cli 输出 [WARN] 预警）
 node tools/orchestrator.ts validate <batch-id>
 
 # 2. 启动或断点续跑（默认脱离终端后台运行；--fg 切前台）
@@ -497,7 +496,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
-| 2026-11-25 | 文档迁移与全面对齐 | `agy-design` | 文档从 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；将 V1.1 之后 16 轮演进（截至 `7be57727`）全面对齐回写正文，补全模块/CLI/状态机/白名单回写/通知矩阵，并建立本修改日志规范。 |
+| 2026-11-25 | 流程摩擦治理（导出副本权限放开 + 口径对齐 + `--only` 过滤） | `agy-design` | ① 正式验收改用 `--permission-mode bypassPermissions` + `Read,Glob,Grep,Bash,Edit,Write`，第 0 步核对放开完整 `Bash`（仅主工作区开工预检保持严格只读），删除 `prompts.ts` 与 `acceptance_sop.md` 中细粒度命令规避补丁话术；② 对齐 `prompts.ts`（实施回归命令、提案按裁定追加注记保原句、不重复报前序摩擦、清点清单写明检索口径）与 `acceptance_sop.md`（编排模式只读第 0 步与复核轮探针追加规则）；③ `compiler/tools/spec_corpus.ts` 增 `--only=<码或ID列表>` 加速撤回变异；④ `orchestrator.ts validate` 增交接单误写 `regress --full` 静检预警（`validateBatchWarnings`）。 |
+| 2026-11-25 | `4b66f9a7` | `agy-design` | 文档从 `docs/plan/agent_orchestrator_design.md` 迁至 `docs/design/tools/agent_orchestrator_design.md`；将 V1.1 之后 16 轮演进（截至 `7be57727`）全面对齐回写正文，补全模块/CLI/状态机/白名单回写/通知矩阵，并建立本修改日志规范。 |
 | 2026-11-25 | `7be57727` | `agy-design` | `blockFromReceipt` 在 Agent 同时返回 `NEED_HUMAN` 与 `rework_items` / `step0_notes` 时去重保留进 `pendingNotes`，避免决策退回后丢失核对清单（V1.1 单测 115/115）。 |
 | 2026-11-24 | `b51630c7` | `agy-design` | 优化 SOP 减少不必要停单；`HumanGate.options[]` 支持选项级路由 `next_stage`；复核轮新增相对上轮增量摘要并在零源码/规范改动时复用上轮全绿主控事实（V1.1 114/114）。 |
 | 2026-11-24 | `d0c176b6` | `agy-design` | 健全性红线分层（首轮根因清晰放权自主返工、范围外基线既有缺陷不阻塞本单）；补全拍板回写交接单与复核轮次闭环；消歧 fuzz 种子输出（V1.1 107/107）。 |
