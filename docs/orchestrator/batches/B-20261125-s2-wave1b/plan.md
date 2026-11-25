@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
@@ -99,6 +99,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按建议。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q1.md](decisions/T-20261125-assoc-proj-category_Q1.md)
+
+#### 步骤 3：编码与自检（2026-11-25 18:57:38 +09:00）
+
+- **做了什么**：已经按您拍板的方案 A 完成了抽象关联类型投影类别、谓词和约束判定的统一实现，全部走单一入口、零临时补丁、零新增平行状态表，三个问题及同源的复合包装与多级签名归一漏洞都已彻底修好。全套 40 项回归、覆盖校验、3000 次新种子差分模糊测试和 4626 个文件的全仓影响面预检全部一次通过，健全性缺陷和预测外变化都是零，正例也都实跑通过。相关语料、单测、台账和文档均已提交收口，现自检通过，可以交独立验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 26m56s · 测试耗时 0s · Token 281.6k（in 196.3k / out 85.3k / think 13.5k / cache 14.69M） · 2 轮
+- **相关产出**：提交 `b9808b4c` · [docs/log/tasks/T-20261125-assoc-proj-category.md](../../../log/tasks/T-20261125-assoc-proj-category.md) · [docs/handoff/T-20261125-assoc-proj-category.md](../../../handoff/T-20261125-assoc-proj-category.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -106,13 +112,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 35m15s（Agent 35m15s + 测试 0s）
-- **累计 Token 与费用**：agy 968.3k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h2m（Agent 1h2m + 测试 0s）
+- **累计 Token 与费用**：agy 1.25M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)
-- **需你留意的事（共 2 项）**：
+- **需你留意的事（共 4 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-assoc-proj-category.md §“用户已定”第 35 行注明规范口径开跑前请用户确认且第 78 行要求未确认时发 NEED_HUMAN，但编排器在确认结果未补记进交接单的情况下已启动 STEP0_IMPL；本轮完成全部第 0 步设计卡与隔离原型实测并提交日志后，合并所有待裁定项一次性发出 NEED_HUMAN。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/handoff/T-20261125-assoc-proj-category.md 第 65 行（要求 E0203-N30～N44 结论不变）及 docs/tests/2026-11-25_wave1b_repro/README.md（预期 d254.jn 零错误）与“单级/多级投影统一入口”及 core/03 §3.3 视图逃逸健全性存在实质冲突；本轮未擅自改写语料或加特判，已附完整实测证据交由 NEED_HUMAN 裁定。
+  - 编写多级投影正例 E0203-P14 时顺手发现 impl 签名校验 keyNorm 仅归一单级 Self.X、未归一多级 Self.It.Item，已复用 resolveAssocChain 一并根治。
+  - 将 borrow_cfg/types.ts#abstractCoreBounds 限定为仅对当前作用域类型形参根（scope.allTypeParams）生效后，未归一具体投影 E0345-N320 不再叠报 E0211，全仓 impact_scan 精确收敛到 d254/d255/d256 三份复现探针。
 
 #### T-20261125-d258-paired-assoc-binding · 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major）
 
