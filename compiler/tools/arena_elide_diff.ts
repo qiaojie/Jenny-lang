@@ -368,6 +368,27 @@ fn run() -> i64 ! ArenaError {
 }
 `,
   },
+  {
+    id: "d268_user_assert_cb_kill",
+    group: "A",
+    entry: "run",
+    expectOff: { outcomeKind: "fault", faultCode: "ARENA_STALE_ACCESS" },
+    source: `
+struct Node { kind: i64 }
+struct Doc { arena: BumpArena, root: arena(mut) Node }
+fn assert(c: bool, cb: fn() -> void) -> void { cb() }
+@safe("D268 / h12 同名异源：用户自定义 fn assert 内经回调重建宿主，不得当纯内建消除")
+fn run() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 11 }
+  var d: Doc = Doc { arena: own a, root: p }
+  val cb = fn[mut d]() -> void { d.arena = BumpArena.new(64) }
+  val pre: i64 = p.kind
+  assert(true, cb)
+  return pre + p.kind
+}
+`,
+  },
 
   // ---- cx03：别名写冲突（p == q 与 p != q 对照、@safe、read+set、mut+deref、别名、括号）----
   {
@@ -1881,6 +1902,7 @@ const MUTANT_CHECKS: readonly MutantCheckSpec[] = [
       "cx01_alias_ro_method_kill",
       "cx01_paren_ro_method_kill",
       "cx01_xmod_rebuild",
+      "d268_user_assert_cb_kill",
       "t12b_base_safe_same",
       "t12b_base_method_recv_cb",
       "t12b_base_default_same",

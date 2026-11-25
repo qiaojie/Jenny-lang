@@ -1,0 +1,19 @@
+```jenny_decl
+module case
+
+pub fn assert(x: i64) -> i64
+pub fn use_assert() -> i64
+```
+
+```jenny_test
+assert(41) => 42
+
+test "user_assert_shadows_builtin" {
+  val r: i64 = assert(41)
+  if r != 42 {
+    val a: [1]i64 = [0]
+    val i: isize = 5
+    val _boom: i64 = a[i]
+  }
+}
+```

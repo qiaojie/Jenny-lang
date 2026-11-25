@@ -19,6 +19,7 @@ import {
   typeChildren,
 } from "../../core/ast.ts";
 import { identName, nomName, variantPathOf } from "../type_names.ts";
+import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
@@ -1175,7 +1176,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       // P-35 Q13（用户 Q1 裁定 A）：检测 `p.m(...)` 命中 arena 内建闭集且目标类型 T 存在同名方法，供 E0346 / E0345 附 (*p).m(...) 提示
       const arenaShadowHint = arenaShadowHintOfCall(dc, e, env);
       // 未解析被调：实参位置有形式类型约束（不可见），不报 E0312
-      if (sig !== null && (userCallee(dc, e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
+      if (sig !== null && (userCallee(dc, e, env) || isBuiltinAssertCall(e, e.callee.kind === "IdentExpr" && env.has(e.callee.name))) && e.args.length !== sig.params.length) {
         diag(dc, E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个${arenaShadowHint}`, e.span);
       }
       const diagLenBeforeArgs = dc.ledger.out.length;

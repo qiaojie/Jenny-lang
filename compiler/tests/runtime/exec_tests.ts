@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
+import { checkFile } from "../../src/check_file.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { canonicalTypeParts, evalLayout, UnresolvedConstArgError } from "../../src/sema/type_id.ts";
@@ -3435,6 +3436,76 @@ fn v7_same_stmt_get_then_bump() -> i64 ! ArenaError {
   assert.equal(run(ld, "v7_same_stmt_deref_method").kind, "pass");
   assert.equal(call(ld, "v7_same_stmt_get_then_bump"), 32n);
   assert.equal(run(ld, "v7_same_stmt_get_then_bump").kind, "pass");
+});
+
+test("D268：.jn 用户顶层 fn assert 执行用户函数体（s5 同构触发 INDEX_OUT_OF_BOUNDS），不再静默改调内建断言", () => {
+  const ld = compile(`
+fn assert(c: bool) -> void {
+  val x: [1]i64 = [1]
+  val i: isize = 5
+  val y: i64 = x[i]
+}
+fn run() -> i64 {
+  assert(true)
+  return 1
+}
+`, "d268_s5_user_assert.jn");
+  const r = run(ld, "run");
+  assert.equal(r.kind, "fault");
+  assert.match(r.detail, /INDEX_OUT_OF_BOUNDS/);
+});
+
+test("D268：.jni 测试区可见用户 pub fn assert 时按用户声明解析并执行用户函数体（内建让位）", () => {
+  const jni = parseSource(
+    "```jenny_decl\nmodule d268_mod\n\npub fn assert(x: i64) -> i64\n```\n\n```jenny_test\nassert(41) => 42\n\ntest \"shadow_ok\" {\n  val r: i64 = assert(41)\n  if r != 42 {\n    val a: [1]i64 = [0]\n    val i: isize = 5\n    val _x: i64 = a[i]\n  }\n}\n\ntest \"shadow_fault\" {\n  val _r: i64 = assert(99)\n}\n```\n",
+    "d268_mod.jni",
+  );
+  const jn = parseSource(
+    "module d268_mod\n\npub fn assert(x: i64) -> i64 {\n  if x > 50 {\n    val a: [1]i64 = [0]\n    val i: isize = 5\n    return a[i]\n  }\n  return x + 1\n}\n",
+    "d268_mod.jn",
+  );
+  assert.deepEqual(jni.parseErrors, []);
+  assert.deepEqual(jn.parseErrors, []);
+  const ld = load([...jni.inputs, ...jn.inputs]);
+  assert.deepEqual(ld.unsupported, []);
+  const outs = ld.tests.map((t) => runOne(ld, t.name, t.fn));
+  assert.equal(outs.length, 3);
+  assert.equal(outs[0]!.kind, "pass");
+  assert.equal(outs[1]!.name, "shadow_ok");
+  assert.equal(outs[1]!.kind, "pass");
+  assert.equal(outs[2]!.name, "shadow_fault");
+  assert.equal(outs[2]!.kind, "fault");
+  assert.match(outs[2]!.detail, /INDEX_OUT_OF_BOUNDS/);
+});
+
+test("D268：检查器在用户 pub fn assert 遮蔽测试区时按用户签名检查实参（传 bool 报 E0345 而非套内建规则）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny_d268_shadow_"));
+  try {
+    const jniOk = join(dir, "ok.jni");
+    const jnOk = join(dir, "ok.jn");
+    writeFileSync(
+      jniOk,
+      "```jenny_decl\nmodule ok\n\npub fn assert(x: i64) -> i64\n```\n\n```jenny_test\ntest \"user_sig_ok\" {\n  val r: i64 = assert(41)\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(jnOk, "module ok\n\npub fn assert(x: i64) -> i64 { return x + 1 }\n", "utf8");
+    const rOk = checkFile(jniOk, false);
+    assert.equal(rOk.errors, 0, "测试区按用户 pub fn assert(i64) 签名调用应零错误");
+
+    const jniBad = join(dir, "bad.jni");
+    const jnBad = join(dir, "bad.jn");
+    writeFileSync(
+      jniBad,
+      "```jenny_decl\nmodule bad\n\npub fn assert(x: i64) -> i64\n```\n\n```jenny_test\ntest \"user_sig_bad_bool\" {\n  val r: i64 = assert(true)\n}\n```\n",
+      "utf8",
+    );
+    writeFileSync(jnBad, "module bad\n\npub fn assert(x: i64) -> i64 { return x + 1 }\n", "utf8");
+    const rBad = checkFile(jniBad, false);
+    const badCodes = rBad.current.segs.flatMap((s) => s.diagnostics).map((d) => d.code);
+    assert.ok(badCodes.some((c) => c?.startsWith("E0345")), `遮蔽后传 bool 应按用户签名报 E0345，实际：${badCodes.join(", ")}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} passed`);

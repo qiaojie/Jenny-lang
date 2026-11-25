@@ -12,6 +12,7 @@ import {
   shellOf,
 } from "../../core/ast.ts";
 import { identName, nomName } from "../type_names.ts";
+import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
@@ -159,8 +160,8 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         ret: wrapBuiltinRet(okRet, b.err, e.span),
       };
     }
-    // 测试区/驱动内建 `assert(c)`：c 须为 bool（值位内建名，签名不入 next/10 登记）
-    if (c.name === "assert") {
+    // 测试区/驱动内建 `assert(c)`（台账 D268 / D269）：经单一判定确认未决议到局部绑定或用户声明
+    if (isBuiltinAssertCall(e, env.has(c.name))) {
         return {
         params: [{ kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr],
           ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,

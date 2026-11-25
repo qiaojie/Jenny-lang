@@ -41,6 +41,7 @@ import {
   type ArenaOpKind,
   type ArenaRefType,
 } from "../../core/arena_access.ts";
+import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import {
   arenaSiteKey,
@@ -105,8 +106,6 @@ const BUMP_ARENA_ALLOC_METHODS: ReadonlySet<string> = new Set([
 const PURE_BUILTIN_OBSERVE_METHODS: ReadonlySet<string> = new Set([
   "len", "is_empty", "as_slice", "as_str",
 ]);
-
-const PURE_FREE_FNS: ReadonlySet<string> = new Set(["assert"]);
 
 // ---------------------------------------------------------------------------
 // 辅助纯函数
@@ -623,7 +622,7 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
   private isPureWhitelistedCall(e: CallExpr): boolean {
     const c = e.callee;
     if (c.kind === "IdentExpr") {
-      return PURE_FREE_FNS.has(c.name) && this.lookup(c.name) === null;
+      return isBuiltinAssertCall(e, this.lookup(c.name) !== null);
     }
     if (c.kind === "FieldExpr") {
       // BumpArena.new(cap)

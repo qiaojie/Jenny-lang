@@ -1,0 +1,21 @@
+// case: E0317-P9
+// spec: surface/02 §2（2026-11-26 用户裁定，台账 D268）：配对 `.jni` 声明 `pub fn assert(x: i64) -> i64`，`.jn` 与 `jenny_test` 均按用户声明解析并执行用户函数体（内建让位）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+pub fn assert(x: i64) -> i64 {
+  return x + 1
+}
+
+pub fn use_assert() -> i64 {
+  val r: i64 = assert(41)
+  if r != 42 {
+    val a: [1]i64 = [0]
+    val i: isize = 5
+    val _boom: i64 = a[i]
+  }
+  return r
+}

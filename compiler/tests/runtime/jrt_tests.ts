@@ -1888,7 +1888,7 @@ test("Arena 故障与失败关闭（FC-1/2/3/9/10/11 + T14 负 cap 内部测试 
 
 test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 backend/js/ 零 verify/ 依赖", () => {
   const compilerRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const coreFiles = ["src/core/safe_scope.ts", "src/core/arena_access.ts"];
+  const coreFiles = ["src/core/safe_scope.ts", "src/core/arena_access.ts", "src/core/builtin_assert.ts"];
   for (const rel of coreFiles) {
     const src = readFileSync(join(compilerRoot, rel), "utf8");
     const imports = [...src.matchAll(/^\s*import\b[^;]*from\s+["']([^"']+)["']/gm)].map((m) => m[1]!);

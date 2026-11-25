@@ -53,6 +53,7 @@ import {
 } from "../../verify/bound_alias.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
+import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import {
   classifyArenaGetRole,
@@ -4159,7 +4160,7 @@ export class JsGen {
       return this.wrapCallWithGuards(`rt.call(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`, guardVars, dynVar, st);
     }
     if (c.kind === "IdentExpr" && this.lookup(c.name) === null) {
-      if (c.name === "assert") {
+      if (isBuiltinAssertCall(e, false)) {
         const v = this.gp(e.args[0]?.value ?? c).code;
         this.emit(`rt.assertTrue(${v}, ${st});`);
         return "undefined";

@@ -110,7 +110,14 @@ export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | n
   const declRefs = new Map<ModuleFile, ReadonlyMap<object, DeclRef>>();
   for (const f of files) {
     const key = moduleKeyOf(f);
-    const pair = files.filter((g) => g !== f && f.module !== null && g.module !== null && moduleKeyOf(g) === key);
+    // 台账 D268：同一物理 `.jni` 的不同围栏段（如无 `module` 头的 `jenny_test` 与同文件 `jenny_decl`）
+    // 属于同一模块的可见声明域，与 `frontend/module_scope.ts` `segBlueprints` 同口径配对写键
+    const pair = files.filter(
+      (g) =>
+        g !== f &&
+        ((f.span.file !== "" && g.span.file === f.span.file) ||
+          (f.module !== null && g.module !== null && moduleKeyOf(g) === key)),
+    );
     const rest = files.filter((g) => g !== f && !pair.includes(g));
     const r = resolveModule(f, pair, rest, scope, true);
     unstamped.push(...r.unstamped);
