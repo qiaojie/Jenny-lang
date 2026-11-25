@@ -22,3 +22,13 @@
 - 发现于：STEP0_REVIEW，2026-11-25 18:37:03 +09:00
 - 现象：第 0 步设计卡覆盖面较全：7 条必备失败关闭防线、两张矩阵、反例运行级验证格、26 条 skip 的去向和 12 刀撤：S2.3-2 第 1 单（Arena 的 jrt 运行期语义）的第 0 步设计卡 docs/plan/s2_3_2_arena_jrt_design.md 已交。卡的 §10 列了 6 个待裁定项：A1 runtime/03 §1 是否本单
 
+## P5：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-25 19:49:31 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】清理 26 条 S2.3-2 exec: skip 时发现 E0329-P5/pa/pkg.jni 仅声明 pub fn get 无 .jn 实现体（此前被 S2.3-2 skip 掩盖），gen.ts 对无实现体的纯 .jni impl 方法未登记不可执行桩导致 E23 ref_exec 误报类型健全性缺陷（illtyped）；已在 gen.ts 补纯蓝图方法 Unrunnable 桩并将 E0329-P5 按 E0207-P24 惯例标为非 Arena 纯 .jni 蓝图跳过
+
+## P6：流程摩擦
+
+- 发现于：IMPLEMENTING，2026-11-25 19:49:31 +09:00
+- 现象：【流程摩擦·agy-code·编码与自检】patch_census.py 的 R 列正则 \bR[0-9]+\b 将注释中引用设计卡条款号（R1/R2/R3/R4/R5）计入 +13，实际非轮次补丁标记，已在任务日志逐项说明
+
