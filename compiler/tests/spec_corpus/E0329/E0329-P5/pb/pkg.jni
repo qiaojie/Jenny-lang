@@ -1,0 +1,7 @@
+```jenny_decl
+module pb
+
+pub struct Node {
+  pub tag: i64
+}
+```

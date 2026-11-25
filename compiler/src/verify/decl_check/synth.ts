@@ -210,6 +210,7 @@ export function settleOptChains(dc: DeclCheckCtx, root: Expr, env: ReadonlyMap<s
 }
 
 export function synth(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
+  if (dc.state.settleCover !== null) return synthSettled(dc, e, env);
   return inSettleExtent(dc, () => synthSettled(dc, e, env));
 }
 
@@ -499,7 +500,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       }
       const bt = expandTypeAlias(dc, synth(dc, e.target, env));
       if (isArenaRef(bt)) {
-        return memberTyOf(dc, expandTypeAlias(dc, bt.inner) ?? bt.inner, e.name) ?? OPAQUE;
+        return memberTyOf(dc, expandTypeAlias(dc, bt.inner) ?? bt.inner, e.name);
       }
       return memberTyOf(dc, bt, e.name);
     }

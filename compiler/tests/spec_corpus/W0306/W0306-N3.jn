@@ -1,0 +1,10 @@
+// case: W0306-N3
+// spec: next/04 §4.1、§6.6（FC-4）：默认轨对 `arena(mut) []i32` 做 `*ms` 直接只读解引用同时触发 E0329 与 W0306（加 `@safe` 可一并放行/消警）
+// expect: E0329, W0306
+// mode: run
+// milestone: M5
+
+fn bad(ms: arena(mut) []i32) -> isize {
+  val xs: []i32 = *ms
+  return xs.len()
+}

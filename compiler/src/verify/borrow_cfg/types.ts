@@ -26,12 +26,13 @@ export function peelNullable(ty: CoreType): CoreType {
   return ty.kind === "nullable" ? peelNullable(ty.inner) : ty;
 }
 
-/** 方法接收者与字段访问脱一层壳（core/02 §2.5）。 */
+/** 方法接收者与字段访问脱一层壳（core/02 §2.5；台账 D246 根治：`arena T` / `arena(mut) T` 透明投射内层）。 */
 export function autoDeref(ty: CoreType): CoreType {
   const t = peelNullable(ty);
   if (t.kind === "star") return peelNullable(t.inner);
   // `borrow T` / `borrow(mut) T`（guard）透明投射：成员与方法落到 `T`（next/05 §4.1）；句柄 `handle T` 不脱壳（P-20 裁定 4）
   if (t.kind === "name" && (t.name === GUARD_READ || t.name === GUARD_MUT) && t.args[0] !== undefined) return peelNullable(t.args[0]);
+  if (t.kind === "name" && (t.name === ARENA_READ || t.name === ARENA_MUT) && t.args[0] !== undefined) return peelNullable(t.args[0]);
   return t;
 }
 
@@ -123,7 +124,7 @@ function variantPayload(
   return t === undefined ? null : subst(t, env);
 }
 
-/** 容器 / 序列元素类型（for 元素、下标）：Vec/SlotBuf/[]T/[N]T → T；String/str → char */
+/** 容器 / 序列元素类型（for 元素、下标）：Vec/SlotBuf/[]T/[N]T/arena []T → T；String/str/arena str → char */
 export function elemType(ty: CoreType): CoreType | null {
   const t = autoDeref(ty);
   switch (t.kind) {
@@ -131,8 +132,8 @@ export function elemType(ty: CoreType): CoreType | null {
     case "array":
       return t.elem;
     case "name":
-      if (t.name === "Vec" || t.name === "SlotBuf") return t.args[0] ?? null;
-      if (t.name === "String" || t.name === "str" || t.name === "literal") return name("char");
+      if (t.name === "Vec" || t.name === "SlotBuf" || t.name === ARENA_SLICE || t.name === ARENA_MUT_SLICE) return t.args[0] ?? null;
+      if (t.name === "String" || t.name === "str" || t.name === "literal" || t.name === ARENA_STR) return name("char");
       return null;
     default:
       return null;
@@ -190,7 +191,7 @@ export const HANDLE_OWN = "<handle_own>";
 export const HANDLE_WEAK = "<handle>";
 export const GUARD_READ = "<borrow>";
 export const GUARD_MUT = "<borrow_mut>";
-/** S2.3-1a（next/04 §1.2、§4.1、§6.5、§6.6）：无品牌 Arena 胖指针核心类型哨兵（均为 TrivialCopy ∧ ¬IsView） */
+/** S2.3-1a/1d（next/04 §1.2、§4.1、§6.5、§6.6）：Arena 胖指针核心类型哨兵（均为 TrivialCopy ∧ ¬IsView） */
 export const ARENA_READ = "<arena>";
 export const ARENA_MUT = "<arena_mut>";
 export const ARENA_STR = "<arena_str>";

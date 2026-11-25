@@ -1,0 +1,15 @@
+// case: E0324-N9
+// spec: next/04 §4.2（P-35 R3、FC-6）：@safe 内经只读 arena 指针向 mut 形参传入 `mut *p` 报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+fn touch(mut n: Node) -> void { n.kind = 1 }
+
+@safe("测试只读 arena 解引用传 mut 实参")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  touch(mut *p)
+  return k
+}

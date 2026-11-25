@@ -1,0 +1,11 @@
+```jenny_decl
+module pa
+
+pub struct Node {
+  pub v: i64
+}
+
+impl Node {
+  pub fn get(self, d: i64) -> i64
+}
+```

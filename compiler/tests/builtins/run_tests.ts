@@ -28,6 +28,7 @@ import { checkModule } from "../../src/sema/check.ts";
 import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/sema/type_id.ts";
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
+import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/verify/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
 import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/verify/bound_alias.ts";
@@ -766,8 +767,8 @@ pub fn entry() -> isize {
   assert.equal((v as { v: bigint }).v, 40n);
 });
 
-// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、14 变体 .name()、Eq/Hash 与 match 穷尽检查
-test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、14 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、16 变体 .name()、Eq/Hash 与 match 穷尽检查
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、16 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
   const src = `
 fn describe_fault(code: FaultCode) -> str {
   return code.name()
@@ -789,10 +790,12 @@ fn check_fault_code() -> isize {
   val n2: str = c2.name()
   val n3: str = FaultCode.HandleDestroyWithLiveGuard.name()
   val n4: str = FaultCode.ArenaSliceBadLength.name()
+  val n5: str = FaultCode.ArenaStaleAccess.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
   if n4 != "ARENA_SLICE_BAD_LENGTH" { return -8 }
+  if n5 != "ARENA_STALE_ACCESS" { return -9 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
@@ -810,6 +813,7 @@ fn check_fault_code() -> isize {
     FaultCode.FaultDuringTeardown -> 12
     FaultCode.DomainSealedAccess -> 13
     FaultCode.ArenaSliceBadLength -> 14
+    FaultCode.ArenaStaleAccess -> 15
   }
   return tag + 100
 }
@@ -1549,6 +1553,47 @@ test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息�
     d2.some((d) => d.message.includes("Ord") && d.message.includes("来自约束别名") && d.message.includes("EH = Eq + Hash")),
     `E0339 消息应同时含缺失约束 Ord 与来源约束别名 EH = Eq + Hash，实际：${d2.map((d) => d.message).join(" | ")}`,
   );
+});
+
+// ============================================================================
+// T30：S2.3-1d 单一真值源防漂移锁定（FaultCode 变体数 / ArenaError 变体清单由 builtins.gen.ts 驱动）
+// ============================================================================
+test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 builtins.gen.ts 驱动，ArenaError.Borrowed 端到端可用", () => {
+  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出
+  assert.equal(FAULT_CODE_VARIANTS.length, 16);
+  assert.ok(FAULT_CODE_VARIANTS.includes("ArenaStaleAccess"));
+  const ae = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
+  assert.ok(ae !== undefined);
+  assert.deepEqual([...ae.variants], ["Invalid", "Borrowed"]);
+  const aeActive = BUILTIN_ERRORS_ACTIVE.find((e) => e.name === "ArenaError");
+  assert.ok(aeActive !== undefined);
+  assert.deepEqual([...aeActive.variants], ["Invalid", "Borrowed"]);
+
+  // 2) type_id.ts 与 gen.ts 源码不再手写变体数或 ArenaError 变体字面量清单
+  const typeIdSrc = readFileSync(join(root, "compiler/src/sema/type_id.ts"), "utf8");
+  assert.ok(typeIdSrc.includes("FAULT_CODE_VARIANTS.length"), "type_id.ts 应从 FAULT_CODE_VARIANTS.length 推导 FaultCode 判别式");
+  const genSrc = readFileSync(join(root, "compiler/src/backend/js/gen.ts"), "utf8");
+  assert.ok(genSrc.includes("BUILTIN_ERRORS_ALL"), "gen.ts 应从 BUILTIN_ERRORS_ALL 循环生成内建错误枚举");
+
+  // 3) ArenaError.Borrowed 端到端静态检查 + JS 生成（含 Borrowed 变体）+ jrt 运行（注：ArenaError.error_code 属 jrt S2.3-2）
+  const src = `
+fn check_arena_err() -> i64 {
+  val e1: ArenaError = ArenaError.Invalid
+  val e2: ArenaError = ArenaError.Borrowed
+  val ok1: bool = e1 is ArenaError.Invalid
+  val ok2: bool = e2 is ArenaError.Borrowed
+  val ok3: bool = !(e1 is ArenaError.Borrowed)
+  if ok1 && ok2 && ok3 { return 1 }
+  return 0
+}
+`;
+  assert.deepEqual(checkCodes(src), []);
+  const { inputs, parseErrors } = parseSource(src, "t30_arena_err.jn");
+  assert.deepEqual(parseErrors, []);
+  const gen = generateJs(inputs);
+  assert.deepEqual(gen.unsupported, []);
+  assert.ok(gen.code.includes('"ArenaError"') && gen.code.includes('"Borrowed"'), "gen.ts 应为 ArenaError.Borrowed 生成代码");
+  assert.equal(runCode(src, "check_arena_err"), 1n);
 });
 
 console.log(`\n${passed} passed (builtins)`);

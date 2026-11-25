@@ -1,0 +1,15 @@
+// case: E0345-N316
+// spec: next/04 §4.1、core/01 §1.4（P-35 n11）：`@safe` 放行直访后，经 arena 指针读取的可空字段不开放控制流可空窄化（`if p.opt != null { return p.opt }` 报 E0345）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { opt: i64? }
+
+@safe("放行直访但不开放经 arena 字段的可空窄化")
+fn bad(p: arena Node) -> i64 {
+  if p.opt != null {
+    return p.opt
+  }
+  return 0
+}

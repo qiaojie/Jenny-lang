@@ -122,7 +122,7 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
         if (unknownTypeName(dc, want)) { skip("compat/ref", unkCat(dc, want, act), `${act.ctor}→${showType(dc, want)}`); return OK; }
       return null;
     }
-    // S2.3-1a（next/04 §4.1、§6.5）：无品牌 `arena X` 进入非引用位 `want`：
+    // S2.3-1a/1d（next/04 §4.1、§6.5）：`arena X` 进入非引用位 `want`：
     // dyn 位按 trait 擦除放行；未知名按能力域放行；若内层 `X` 兼容 `want`（含 `arena str → str`、`arena []T → []T`、`arena T → T`），
     // 打 `HeapUnbox` 链由 `reportHeapUnbox` 报 E0216（提示 `p.get()?`），内层不兼容则返回 null 报 E0345
     if (isArenaRef(act)) {
@@ -469,7 +469,7 @@ export function reportHeapUnbox(dc: DeclCheckCtx, cs: readonly Coercion[], e: Ex
       diag(
         dc,
         E0216,
-        `${where}：无品牌 \`${showType(dc, act)}\` 不能隐式脱壳进入 \`${showType(dc, want)}\` 位置；请显式写 \`p.get()?\` 或 \`p.get_opt()\`（next/04 §4.1、§6.5）`,
+        `${where}：\`${showType(dc, act)}\` 不能隐式脱壳进入 \`${showType(dc, want)}\` 位置；请显式写 \`p.get()?\` / \`p.get_opt()\` 或在 \`@safe\` 下写 \`*p\`（next/04 §4.1、§6.5）`,
         e.span,
       );
       return;

@@ -1,0 +1,17 @@
+// case: E0324-N8
+// spec: next/04 §4.2（P-35 R3、FC-3）：@safe 内经只读 arena 指针写 `(*p).bump()` 调用 mut self 方法报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> void { self.kind = self.kind + 1 }
+}
+
+@safe("测试只读 arena 解引用调 mut self")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  (*p).bump()
+  return k
+}

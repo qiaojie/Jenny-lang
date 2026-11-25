@@ -643,6 +643,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
   StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
   ArenaSliceBadLength: "ARENA_SLICE_BAD_LENGTH",
+  ArenaStaleAccess: "ARENA_STALE_ACCESS",
   HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
   HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
   FaultDuringTeardown: "FAULT_DURING_TEARDOWN",

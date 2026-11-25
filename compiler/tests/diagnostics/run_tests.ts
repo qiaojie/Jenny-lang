@@ -44,14 +44,14 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：137 码（退役 14），27 别名，24 故障名（2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 与 ARENA_SLICE_BAD_LENGTH 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：137 码（退役 15），28 别名，24 故障名（2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为现行可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 与 ARENA_SLICE_BAD_LENGTH 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 137);
-  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 14);
-  assert.equal(reg.aliases.length, 27);
+  assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 15);
+  assert.equal(reg.aliases.length, 28);
   assert.equal(reg.panics.length, 24);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
   // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/archive/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0303: "退役", E0321: "退役", E0330: "退役", E0332: "退役", E0333: "退役", E0334: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
+  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", W0204: "退役", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0303: "退役", E0321: "退役", E0330: "退役", E0332: "退役", E0333: "退役", E0334: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext" };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
 });
@@ -66,7 +66,7 @@ test("故障名级别（core/04 §7）：现行名均有级别，退役名为 �
   assert.equal(PANIC_LEVELS.REFCOUNT_SATURATED, undefined); // 2026-10-28 B6a 退役（取代为 REFCOUNT_OVERFLOW）
   assert.equal(PANIC_LEVELS.REFCOUNT_OVERFLOW, "可恢复");
   assert.equal(PANIC_LEVELS.ARENA_SLICE_BAD_LENGTH, "可恢复");
-  assert.equal(PANIC_LEVELS.ARENA_STALE_ACCESS, undefined); // 2026-10-26 退役
+  assert.equal(PANIC_LEVELS.ARENA_STALE_ACCESS, "可恢复"); // 2026-11-24 S2.3-1d / P-35 恢复为现行可恢复故障名
   const bad = parseRegistry(readFileSync(join(root, REGISTRY_DOC_REL), "utf8").replace("| `RUNTIME_BORROW_VIOLATION` | 可恢复 |", "| `RUNTIME_BORROW_VIOLATION` | 严重 |"));
   assert.ok(bad.violations.some((v) => v.includes("RUNTIME_BORROW_VIOLATION 级别非法")));
 });
@@ -309,6 +309,72 @@ test("D212：配对 .jni 解析期错误整体透传，双文件同检去重只�
     ]).filter((d) => d.code?.startsWith("E0110"));
     assert.equal(allE110.length, 1, `同检 b.jni + b.jn 时 E0110 应去重只报 1 次，实际 ${allE110.length}`);
     assert.ok(allE110[0]!.span.file.endsWith("b.jni"), `位置应标成 .jni，实际：${allE110[0]!.span.file}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// S2.3-1d 返工 R2（用户 Q1 裁定 A）：Q13 arena 内建同名遮蔽提示文案锁定（E0346 与 E0345 正反对照）
+test("S2.3-1d Q1 裁定 A：arena 内建同名遮蔽的 E0346（个数不符）与 E0345（类型不符）在目标类型有同名方法时消息含 (*p).m(...) 提示，无同名方法时不含", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-q13-hint-"));
+  try {
+    const cases: readonly { name: string; src: string; code: string; wantHint: string | null }[] = [
+      {
+        name: "e0346_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn get(self, k: i64) -> i64 { return self.kind + k } }\n@safe(\"test\")\nfn bad(p: arena Node) -> i64 {\n  val k: i64 = p.kind\n  p.get(1)\n  return k\n}\n",
+        code: "E0346",
+        wantHint: "(*p).get(...)",
+      },
+      {
+        name: "e0346_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> i64 {\n  val k: i64 = p.kind\n  p.get(1)\n  return k\n}\n",
+        code: "E0346",
+        wantHint: null,
+      },
+      {
+        name: "e0345_bind_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn eq(self, x: i64) -> bool { return self.kind == x } }\n@safe(\"test\")\nfn bad(p: arena Node) -> bool {\n  val k: i64 = p.kind\n  val b: bool = p.eq(k)\n  return b\n}\n",
+        code: "E0345",
+        wantHint: "(*p).eq(...)",
+      },
+      {
+        name: "e0345_stmt_with_shadow",
+        src: "struct Node { kind: i64 }\nimpl Node { fn eq(self, x: i64) -> bool { return self.kind == x } }\n@safe(\"test\")\nfn bad(p: arena Node) -> i64 {\n  val k: i64 = p.kind\n  p.eq(k)\n  return k\n}\n",
+        code: "E0345",
+        wantHint: "(*p).eq(...)",
+      },
+      {
+        name: "e0345_bind_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> bool {\n  val k: i64 = p.kind\n  val b: bool = p.eq(k)\n  return b\n}\n",
+        code: "E0345",
+        wantHint: null,
+      },
+      {
+        name: "e0345_stmt_without_shadow",
+        src: "struct Plain { kind: i64 }\n@safe(\"test\")\nfn bad(p: arena Plain) -> i64 {\n  val k: i64 = p.kind\n  p.eq(k)\n  return k\n}\n",
+        code: "E0345",
+        wantHint: null,
+      },
+    ];
+    for (const c of cases) {
+      const file = join(dir, `${c.name}.jn`);
+      writeFileSync(file, c.src);
+      const { current, paired } = frontendRun(file, true, false);
+      const diags = [...current.segs.flatMap((sg) => sg.diagnostics), ...paired.map((p) => p.diag)].filter((d) => d.code?.startsWith(c.code));
+      assert.equal(diags.length, 1, `${c.name}：应恰报 1 条 ${c.code}，实际 ${diags.map((d) => `${d.code}:${d.message}`).join(" | ")}`);
+      const msg = diags[0]!.message;
+      if (c.wantHint !== null) {
+        assert.ok(
+          msg.includes("当前解析为 `arena` 内建方法") && msg.includes(c.wantHint),
+          `${c.name}：消息应含「当前解析为 \`arena\` 内建方法」与「${c.wantHint}」，实际：${msg}`,
+        );
+      } else {
+        assert.ok(
+          !msg.includes("当前解析为") && !msg.includes("(*p)."),
+          `${c.name}：目标类型无同名方法时消息不应含 (*p).m(...) 提示，实际：${msg}`,
+        );
+      }
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

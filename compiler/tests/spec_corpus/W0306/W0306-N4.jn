@@ -1,0 +1,13 @@
+// case: W0306-N4
+// spec: next/04 §4.1、§6.6（FC-5）：默认轨对 `arena(mut) []i32` 做 `for x in ms` 直接只读迭代同时触发 E0329 与 W0306（加 `@safe` 可一并放行/消警）
+// expect: E0329, W0306
+// mode: run
+// milestone: M5
+
+fn bad(ms: arena(mut) []i32) -> i32 {
+  var acc: i32 = 0
+  for x in ms {
+    acc = acc + x
+  }
+  return acc
+}

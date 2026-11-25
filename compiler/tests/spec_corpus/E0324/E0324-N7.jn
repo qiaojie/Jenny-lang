@@ -1,0 +1,14 @@
+// case: E0324-N7
+// spec: next/04 §4.2（P-35 R3 / FC-2，S2.3-1d）：@safe 下只读 arena Node 显式解引用写 *p = v 报唯一 E0324，不叠报 E0106
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@safe("只读 arena 不得解引用写入")
+fn bad(p: arena Node) -> i64 {
+  val k: i64 = p.kind
+  *p = Node { kind: k + 1 }
+  return k
+}

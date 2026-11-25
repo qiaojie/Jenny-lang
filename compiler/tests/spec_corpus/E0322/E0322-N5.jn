@@ -1,0 +1,14 @@
+// case: E0322-N5
+// spec: next/04 §4.7（P-35 R4）：局部 BumpArena 分配的指针经类型别名写入外部 mut Vec，静态报 E0322
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+type NodePtr = arena Node
+
+fn bad(mut out: Vec<NodePtr>) -> void {
+  val a: BumpArena = BumpArena.new(64)
+  val n: NodePtr = new arena(a) Node { kind: 1 }
+  out.push(n)
+}

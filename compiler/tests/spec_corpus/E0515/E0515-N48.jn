@@ -4,7 +4,6 @@
 // mode: run
 // milestone: M5
 
-@safe("仅测 E0515")
 fn put<T>(a: BumpArena, own x: T) -> arena T {
   val p: arena T = new arena(a) own x
   return p

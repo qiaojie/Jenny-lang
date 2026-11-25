@@ -1,0 +1,15 @@
+// case: E0329-N9
+// spec: next/09、P-35 Q10：语句级 @safe 覆盖闭包捕获初始化表达式（外层 p.kind 放行），但不覆盖内部 ClosureExpr 闭包体（内层 p.kind 报 E0329）
+// expect: E0329
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node) -> i64 {
+  @safe("仅放行捕获初始化中的 p.kind")
+  val f: fn() -> i64 = fn[x = p.kind, p]() -> i64 {
+    return x + p.kind
+  }
+  return f()
+}

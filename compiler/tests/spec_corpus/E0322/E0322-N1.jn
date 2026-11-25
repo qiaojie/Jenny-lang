@@ -1,8 +1,7 @@
 // case: E0322-N1
-// spec: next/04 §4.7
+// spec: next/04 §4.7（P-35 R4）：局部 BumpArena 在函数出口必然析构，直接返回其分配的 arena 指针静态报 E0322
 // expect: E0322
-// mode: known
-// known: S2.3-1a 放开无品牌门禁后返回局部 BumpArena 指针先报 W0204；P-35 废除品牌后必然失效静态拒 E0322 归 T-20261124-s2-3-1d-safe-direct-access
+// mode: run
 // milestone: M5
 
 struct Node { kind: i64 }

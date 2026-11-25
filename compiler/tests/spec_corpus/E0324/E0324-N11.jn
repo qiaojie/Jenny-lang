@@ -1,0 +1,14 @@
+// case: E0324-N11
+// spec: next/04 §4.2（P-35 R3、FC-6）：@safe 内经只读 arena []i64 元素向 mut 形参传入 `mut s[0]` 报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+fn bump_i64(mut x: i64) -> void { x = x + 1 }
+
+@safe("测试只读 arena 切片元素传 mut 实参")
+fn bad(s: arena []i64) -> i64 {
+  val v: i64 = s[0]
+  bump_i64(mut s[0])
+  return v
+}

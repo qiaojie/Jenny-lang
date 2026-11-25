@@ -1,0 +1,16 @@
+// case: E0322-P3
+// spec: next/04 §4.7（S2.3-1d 跨包正例）：跨包类型 pa::Doc 打包带出局部 BumpArena（先写外部 Vec 再打包 return）零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+
+module case
+import pa
+
+pub fn build_doc(mut out: Vec<arena pa.Node>) -> pa.Doc {
+  val a: BumpArena = BumpArena.new(64)
+  val r: arena pa.Node = new arena(a) pa.Node { v: 1 }
+  out.push(r)
+  return pa.Doc { arena: own a, root: r }
+}

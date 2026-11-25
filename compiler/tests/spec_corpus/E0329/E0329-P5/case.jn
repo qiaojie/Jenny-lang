@@ -1,0 +1,20 @@
+// case: E0329-P5
+// spec: next/04 §4.1（S2.3-1d 五维探针正例）：跨包同名异源（pa::Node / pb::Node）、成员导入、模块限定、类型别名与 `(*p).get(1)` 显式消歧在 `@safe` 下均零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.3-1d 仅落地静态检查，运行期 jrt 留 S2.3-2
+
+module case
+import pa
+import pa.{Node}
+import pb
+
+type PaPtr = arena Node
+type PbMutPtr = arena(mut) pb.Node
+
+@safe("跨包同名异源与类型别名直访测试")
+pub fn walk_cross(a: PaPtr, b: PbMutPtr) -> i64 {
+  b.tag = a.v + (*a).get(2)
+  return b.tag
+}

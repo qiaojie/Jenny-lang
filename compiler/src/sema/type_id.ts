@@ -16,6 +16,7 @@ import type {
 import { posix } from "node:path";
 import { lastTypeArgs } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
+import { FAULT_CODE_VARIANTS } from "./builtins.gen.ts";
 
 const FIXED_SCALAR_LAYOUT: Readonly<Record<string, { size: number; align: number }>> = {
   bool: { size: 1, align: 1 },
@@ -586,7 +587,8 @@ export function evalLayout(
         return evalEnumLayout(3, [[], [], []]);
       }
       if (declName === "FaultCode") {
-        return evalEnumLayout(14, Array.from({ length: 14 }, () => []));
+        const n = FAULT_CODE_VARIANTS.length;
+        return evalEnumLayout(n, Array.from({ length: n }, () => []));
       }
       if (declName === "SlotPut") {
         const arg = lastTypeArgs(t)[0];

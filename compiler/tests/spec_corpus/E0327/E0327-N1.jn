@@ -6,7 +6,6 @@
 
 struct Node { v: i64 }
 struct Bad { p: heap Node }
-@safe("仅测 E0327，消除返回无品牌 arena 指针的 W0204")
 fn bad(a: BumpArena, own n: heap Node) -> arena Bad {
   return new arena(a) Bad { p: own n }
 }

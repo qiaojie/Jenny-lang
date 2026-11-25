@@ -1,5 +1,6 @@
 # P-35：废除 Arena 品牌系统（`'a`）与 `@safe` 运行期校验直访提案
 
+> **状态（2026-11-25 实施完成）**：第 1 步后半（`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源、`W0204` 与 `T13` 退役、`D246` 修复、`ArenaError.Borrowed` 与 `FaultCode.ArenaStaleAccess`）实施单 [`T-20261124-s2-3-1d-safe-direct-access`](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) 自检通过，待独立验收（第 1 步已全部落地，运行期留 `S2.3-2`）。 → **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**
 > **状态（2026-11-24 实施完成）**：第 1 步前半（无品牌清理、退役 6 个品牌诊断码、修复 `D243`）实施单 [`T-20261124-s2-3-1b-brandless-cleanup`](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) 自检通过，待独立验收（第 1 步后半 `@safe` 放行 `E0329`、`W0204` 退役、局部溯源 `E0322`、`D246` 与 `ArenaError.Borrowed` 留 `S2.3-1d`；运行期留 `S2.3-2`）。 → **已验收（第 1 步前半，报告 2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md）**
 - **编号：** P-35
 - **状态：** **已拍板（2026-11-24，Q1～Q14 全部按推荐，见[附录 B](#附录-b拍板结论)）**，待随 `S2.3-1b`（重写为无品牌清理）与 `S2.3-2` 落地。历史：`v1` 评审见[附录 A](#附录-a独立评审) → `v2` 对账见[附录 C](#附录-cv2-修订对账表) → `v2` 复核见[附录 D](#附录-dv2-定点复核claude-acceptance2026-11-24) → `v3` 对账见[附录 E](#附录-ev3-修订对账表) → `v3` 复核通过见[附录 F](#附录-fv3-定点复核claude-acceptance2026-11-24)
@@ -167,9 +168,9 @@
         3. 显式局部只读借用绑定 **`val r = p.get()?`**（与 `val g = p.get_mut()?` 完全对称，列入 `core/02 §2.3.1` 第 4 条与 `§4.1` 借用绑定受控入口列表；`arena.jni` 签名保持 `T ! ArenaError` 或改 `borrow T` 见 §9 Q12）；
         4. 视图借用 `*s` / `for x in s` / `s.get()?`（`arena str` / `arena []T`，登记切片区间并持 `KR`，派生视图逃出函数报 `E0328`）。
         进入序列：校验 `(owner_domain, gen)` 与非空 → 查 `borrow < u32::MAX` → **仅查 `active_muts`**（读-读不冲突，无需扫 `active_reads`；`mut_count == 0` 为 1 条快路径整数比较；冲突处置按 D.5 分流：默认轨 `get()` 返回 `ArenaError.Borrowed`，`@safe` 直访触发 `RUNTIME_BORROW_VIOLATION`）→ 将 `p.obj` 压入 `active_reads`（或切片区间入 `active_slice_reads`）并 `KR++` → 直接传 8B 指针；退出严格逆序（同步调用 99% LIFO 栈顶 $O(1)$ 弹出，跨 `.await` 乱序按值摘除，再 `KR--`，归零且 `pending == 1` 时延迟释放旧块）。由此同时关闭 `cx01`（§4.1 T12）与“仅持 `KR` 不拦写”时的 `T12b` 窄化篡改风险，支持同域“读着节点 A、同时改写无关节点 B”，且进入只读借用后的 `self.opt` / `param.opt` / `r.opt` 照常可空窄化；
-      - **`p.get()?` 绑定与复制的精确边界（D-B1 / D.4 第 4 点）**：
-        - **借用位置**：直接绑定为局部只读借用绑定 `val r = p.get()?`（含块内绑定 `val r: T = p.get()?`），其存活期内持续登记 `active_reads` 与 `KR`，作用域出口按 LIFO 自动退表；同理 `val g = p.get_mut()?` 登记 `active_muts` 与 `KR`；
-        - **复制位置**：`return p.get()?`、一般右值解引用 `val v: T = *p` / `return *p`、结构体/数组/元组字段初值 `S { f: p.get()? }` 等不形成借用绑定的值槽位，严格对齐 `core/02 §2.3.1` 第 4 条（全语言统一）——经校验与借用冲突检查后，按位复制 `TrivialCopy` 值 `T` 并立即结束临时借用，不留存 `active_reads` 登记；
+      - **`p.get()?` 绑定与复制的精确边界（D-B1 / D.4 第 4 点；按 Q14 与附录 F E-m1 补齐）**：
+        - **借用位置**：直接绑定为局部只读借用绑定 `val r = p.get()?`（含块内绑定 `val r: T = p.get()?`）、只读实参 `foo(p.get()?)` 与方法接收者 `p.get()?.m(...)`（Q14），其存活期/调用期内持续登记 `active_reads` 与 `KR`，退出按 LIFO 自动退表；同理 `val g = p.get_mut()?` 登记 `active_muts` 与 `KR`；
+        - **复制位置与冲突检查界线（附录 F E-m1）**：`return p.get()?`、一般右值解引用 `val v: T = *p` / `return *p`、结构体/数组/元组字段初值 `S { f: p.get()? }` 等不形成借用绑定的值槽位，严格对齐 `core/02 §2.3.1` 第 4 条（全语言统一）——**整值复制槽位与 `p.get_opt()` 均先查 `active_muts` 冲突**（`get()` 冲突返 `ArenaError.Borrowed`、`get_opt()` 冲突返 `null`、`*p` 冲突报 `RUNTIME_BORROW_VIOLATION`），通过后按位复制 `TrivialCopy` 值 `T` 并立即结束临时借用、不留存 `active_reads`；相对地，**单字段读取 `p.f`** 不入 `active_reads`、不持 `KR`、不查 `active_muts`（不破坏第 ③ 类窄化）；
         - **`p.get_opt()` 遇冲突的处置（待裁定 §9 Q11）**：`get_opt()` 无错误通道，推荐返回 `null`（零故障，代价是冲突与失效均表现为 `null`；备选为单对象纯按位复制不查冲突，详见 §9 Q11）；
       - **单字段读取 `p.f`（D-m2）**：不入 `active_reads`、不持 `KR`、**不查 `active_muts`**（沿用现行 `next/04` L358/L362，只给写入设检查点；单字段读不破坏第 ③ 类窄化，不额外引入故障）；校验 `(owner_domain, gen)` 后直接按偏移加载单个字段；
       - **统一 `E0216` / `E0329` 与接收者同名解析规则（A-M1、D-m1，待裁定 §9 Q13）**：
@@ -377,7 +378,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **P7** | `p07_get_opt_null_check`（`get_opt()` 判空与失效兜底） | 零诊断 / 不可执行 | 零诊断 / 有效返回 `kind`，`null` 或域销毁后返回 `0` |
 | **P8** | 语句级/函数级 `@safe` 同时放行 `E0329` 并消除 `W0306`（如 `(*p.children).len()`） | —（实施单补测） | 零诊断（不报 `W0307`）/ 正常返回长度 |
 | **P9** | `review/v05_ro_method_direct`、`v06_ro_method_deref`（`@safe` 下非同名方法 `p.k()` 与 `(*p).k()`） | `E0329,W0307` / 不可执行 | 零诊断（R3 方案 (a) 入 `active_reads` + `KR` 零拷贝原地借用）/ 正常返回精确值；配合 `review/cx01` 销毁旧域触发 `ARENA_STALE_ACCESS`（延迟释放无 UAF）；配合 T12b 回调写同对象在 `@safe` 下报 `RUNTIME_BORROW_VIOLATION`、在默认轨 `set`/`get_mut` 下返 `ArenaError.Borrowed`，写同域不同节点合法放行 |
-| **P10** | `review/cx02_get_borrow_default_track` 与默认轨写写/读写冲突（`val prev = p.get()?; p.set(next)?`、`val g = p.get_mut()?; p.get_mut()?`、`val g = p.get_mut()?; p.set(v)?`；D.5） | `cx02` 零诊断 / 不可执行 | 零诊断 / 三类默认轨冲突均不触发故障，统一返回 `Err(ArenaError.Borrowed)`（原对象内容未被覆写）；`val v: Node = return p.get()?` 等复制位置不留存借用登记 |
+| **P10** | `review/cx02_get_borrow_default_track` 与默认轨写写/读写冲突（`val prev = p.get()?; p.set(next)?`、`val g = p.get_mut()?; p.get_mut()?`、`val g = p.get_mut()?; p.set(v)?`；D.5） | `cx02` 零诊断 / 不可执行 | 零诊断 / 三类默认轨冲突均不触发故障，统一返回 `Err(ArenaError.Borrowed)`（原对象内容未被覆写）；`return p.get()?`、`S { f: p.get()? }` 等复制位置不留存借用登记（按附录 F E-m2 修正原笔误） |
 | **P11** | 同名接收者解析区分（D-m1：`T` 实现 `Eq`/`Clone` 或自定义 `fn get(self)` 时，`p.eq(q)` 调内建身份判等、`(*p).eq(*q)` 与 `@safe` 下 `(*p).get()` 调 `T` 的同名方法） | —（实施单补测） | 零诊断 / 两个不同节点含相同字段值时 `p.eq(q) == false`、`(*p).eq(*q) == true`，`(*p).get()` 调用到 `T.get` |
 | **N1** | `n01_direct_without_safe`（无 `@safe` 直接读 `p.kind`） | `E0329` / — | `E0329`（提示改用 `get()?`/`get_opt()` 或加 `@safe("...")`）/ — |
 | **N2** | `n02_safe_stmt_closure_escape`（语句级 `@safe` 不进入内部闭包体） | `E0329,W0307` / — | `E0329`（闭包体内拒绝，外层语句级 `@safe` 未使用报 `W0307`）/ — |
@@ -396,7 +397,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 | **N15** | 写 `p.narrow_to(doc)` | — | `E0339`（无此方法）/ — |
 | **N16** | `review/v10_e0202_local_owner_drop`（同函数 `get()?` 视图存活时 `drop a`） | `E0202` / — | `E0202`（R4 保留局部域产物溯源）/ — |
 | **N17** | `review/v08_hash_unbranded`（`arena Node` 作 `<K: Hash>` 实参） | `E0515` / — | `E0515`（若 Q9 选 (a)）/ — |
-| **N18** | 同名遮蔽误调用（D-m1：`T` 自定义 `fn get(self, k: i64) -> i64`，`@safe` 下写 `p.get(1)` 优先解析为内建 `arena T.get()`） | —（实施单补测） | `E0345`（参数不匹配，诊断附“当前解析为 `arena` 内建方法，若需调用目标类型同名方法请写 `(*p).get(1)`”提示；若 Q13 选 (b) 同名均另报警告）/ — |
+| **N18** | 同名遮蔽误调用（D-m1：`T` 自定义 `fn get(self, k: i64) -> i64`，`@safe` 下写 `p.get(1)` 优先解析为内建 `arena T.get()`） | —（实施单补测） | `E0345`（参数不匹配，诊断附“当前解析为 `arena` 内建方法，若需调用目标类型同名方法请写 `(*p).get(1)`”提示；若 Q13 选 (b) 同名均另报警告；注：2026-11-25 用户 Q1 裁定 A 更正，以 `next/08` 为准——实参个数不符报 `E0346`、实参类型不符报 `E0345`，两者在目标类型有同名方法时均附 `(*p).m(...)` 提示）/ — |
 | **N19** | `review/cx03_elide_borrow_entry_alias_write`（纸面反例，D-M1：无调用/无 `.await`/无 `BumpArena` 改动但含 `q.set(z)?`） | 零诊断 / 不可执行 | 零诊断 / 后端**不得**消除 `g` 的 `active_muts` 登记；`p == q` 时 `q.set(z)?` 返回 `Err(ArenaError.Borrowed)`（开关优化差分测试断言行为一致，绝不令窄化后的 `g.opt` 读出 `null`） |
 
 > 按 SOP §3 第 5 步，落地实施单须为关键反例（N1、N2、N5、N6、N7、N10、N11、N14、N16、N18）补齐**类型别名展开、括号包裹与跨模块同构变体**，并在 `S2.3-2` 为 P2～P6、P9～P11、N19 及 T1～T7、T12、T12b 补齐 `jrt` 运行期故障/错误与正常值断言测试（含开关优化差分测试）。
@@ -984,7 +985,7 @@ R3“`p.get()?` 绑定与复制的精确边界”只列了两类位置：
 | Q10 | (a)：函数级 `@safe` 不进入内部嵌套闭包体 |
 | Q11 | (a)：`get_opt()` 遇借用冲突返回 `null` |
 | Q12 | (a)：`arena.jni` 保持 `get(self) -> T ! ArenaError` / `get_mut(self) -> T ! ArenaError`；直接局部绑定识别为借用绑定，值槽位识别为复制 |
-| Q13 | (a)：同名时 `p.m()` 静默解析到胖指针内建方法；仅在实参不匹配报 `E0345` 时附 `(*p).m(...)` 提示 |
+| Q13 | (a)：同名时 `p.m()` 静默解析到胖指针内建方法；仅在实参不匹配报 `E0345` 时附 `(*p).m(...)` 提示（注：2026-11-25 用户 Q1 裁定 A 更正，以 `next/08` 为准——实参个数不符报 `E0346`、实参类型不符报 `E0345`，两者均附该提示） |
 | Q14 | 借用：默认轨的 `foo(p.get()?)` 与 `p.get()?.m(...)` 在调用期间临时登记 `active_reads` 并持 `KR`，与 `foo(*p)` 同等处理 |
 
 **交给实施单的事项：**

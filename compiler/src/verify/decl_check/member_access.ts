@@ -16,6 +16,7 @@ import { synth } from "./synth.ts";
 import { unresolvedHost } from "./unprovable.ts";
 import {
   checkArenaMethodCall,
+  checkArenaMutReceiver,
   isArenaRef,
   lookupBumpArenaMethod,
   reportArenaDirectFieldRead,
@@ -119,12 +120,18 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
           const selfParam = mDecl.params.find((p) => p.isSelf);
           return { exists: true, isMutSelf: selfParam?.mode === "mut" };
         }
+        if (isTraitValueMethodAllowed(dc, inner, mName)) {
+          return { exists: true, isMutSelf: false };
+        }
       }
       if (inner.kind === "TypeSlice") {
         const bm = BUILTIN_METHODS.get(`[]T.${mName}`);
         if (bm !== undefined) {
           const selfParam = bm.sig.params.find((p) => p.isSelf);
           return { exists: true, isMutSelf: selfParam?.mode === "mut" };
+        }
+        if (isTraitValueMethodAllowed(dc, inner, mName)) {
+          return { exists: true, isMutSelf: false };
         }
       }
       return { exists: false, isMutSelf: false };
@@ -243,6 +250,13 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         // surface/02 §7 第 3 条）查不到报 E0339。泛型 impl（P-24 模式匹配）提供的成员经 pickProvider；
         // 错误类型的合成方法族经 errorSynthMethod（台账 D68：此前错误类型落到下面的外部成员分支）
         diag(dc, E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
+      } else {
+        // P-35 FC-3：经 `(*p).mut_m()` / `p.f.mut_m()` / `s[0].mut_m()` 调 `mut self` 方法且末级 arena 只读 → 唯一 E0324
+        const prov = pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt);
+        const mDecl = prov?.prov.fn ?? dc.in.idx.methods.get(`${tname}.${c.name}`);
+        if (mDecl !== undefined && mDecl.params.find((p) => p.isSelf)?.mode === "mut") {
+          checkArenaMutReceiver(dc, c.target, c.name, (x) => synth(dc, x, env), c.span);
+        }
       }
     } else {
       // 其余具名类型：蓝图不可用模块上的外部类型、`<ext_opaque>` 是 surface/02 §7 第 7 条外部成员，不判成员；
@@ -318,14 +332,21 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
     return;
   }
-  if (isArenaRef(bt0)) {
-    reportArenaDirectFieldRead(dc, bt0, e.name, e.span);
+  // P-35 FC-1：arena 指针字段读先查内层字段存在性（缺字段直接报 E0339 不报 E0329），存在时再报 E0329（由 @safe 统一放行）
+  const arenaRecv = isArenaRef(bt0) ? bt0 : null;
+  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena")
+    ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner)
+    : bt0;
+  if (arenaRecv !== null && bt.kind !== "TypeName") {
+    diag(dc, E0339, `\`${showType(dc, arenaRecv)}\` 没有字段 \`${e.name}\``, e.span);
     return;
   }
-  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   if (bt.kind === "TypeName") {
     const tname = nomName(bt);
-    if (tname === "<opaque>" || tname === "Self") return;
+    if (tname === "<opaque>" || tname === "Self") {
+      if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+      return;
+    }
     if (dc.state.ctx.typeParams.has(tname)) {
       const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(tname));
       if (cands !== undefined && cands.size > 0) {
@@ -333,7 +354,10 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
           const st = dc.in.idx.structs.get(cand);
           return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
         });
-        if (allHaveField) return;
+        if (allHaveField) {
+          if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+          return;
+        }
         }
         diag(dc, E0339, `类型形参 \`${tname}\` 不支持直接访问字段 \`${e.name}\`（Trait 约束仅提供方法）`, e.span);
       return;
@@ -341,6 +365,8 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
     if (tname === "Range" || tname === "RangeInclusive") {
       if (e.name !== "start" && e.name !== "end") {
           diag(dc, E0339, `\`${tname}\` 没有字段 \`${e.name}\``, e.span);
+      } else if (arenaRecv !== null) {
+        reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       }
       return;
     }
@@ -350,12 +376,15 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
       if (!memberVisible(dc, tname, e.name) && pickProvider(dc.in.idx, { kind: "member", name: e.name }, bt) === null) {
           diag(dc, E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
+      } else if (arenaRecv !== null) {
+        reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       }
     } else if (!isExternalType(dc, bt)) {
       // 不是外部成员（名字解析已指到声明、索引里却没有它，或丢了身份）：不放行（失败关闭，设计 §5.1 第 5 条）
       unresolvedHost(dc, e.target, env, e.span, "字段访问接收者");
       } else {
-      skip("E0339", "external", siteOf(e.span)); // 外部类型（蓝图不可用）：surface/02 §7 第 7 条
+      if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+      else skip("E0339", "external", siteOf(e.span)); // 外部类型（蓝图不可用）：surface/02 §7 第 7 条
     }
   }
 };

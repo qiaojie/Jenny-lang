@@ -173,7 +173,7 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     );
     return;
   }
-  // S2.3-1a FC-1（next/04 §4.1、§6.5）：无品牌 `arena` 指针不能用结构/变体或非空字面量模式直接解构（绕过 get() 校验即未证直接访问 / 隐式脱壳），
+  // S2.3-1a/1d FC-7（next/04 §4.1、§6.5）：`arena` 指针不能用结构/变体或非空字面量模式直接解构（绕过 get() 校验即未证直接访问 / 隐式脱壳），
   // 无论顶层还是嵌套模式位置一律失败关闭报 E0216（提示先经 p.get()? / p.get_opt() 取值再匹配）
   if (
     ty.kind === "TypeRef" &&
@@ -184,7 +184,7 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     diag(
       dc,
       E0216,
-      `被测值是无品牌 \`${showType(dc, ty)}\`：不能直接用${what}解构 arena 对象（绕过了域存活与非空校验，属于隐式脱壳，next/04 §4.1）；请先经 \`p.get()?\` 或 \`p.get_opt()\` 取值后再匹配`,
+      `被测值是 \`${showType(dc, ty)}\`：不能直接用${what}解构 arena 对象（绕过了域存活与非空校验，属于隐式脱壳，next/04 §4.1）；请先经 \`p.get()?\` 或 \`p.get_opt()\` 取值后再匹配`,
       p.span,
     );
     return;

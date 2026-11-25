@@ -1,0 +1,15 @@
+// case: E0324-N13
+// spec: next/04 §4.2（P-35 R3、FC-2）：@safe 内多层 arena 路径 `p.ro_children[0].kind = 1` 由最后一层只读 arena []Node 决定，报 E0324（不报 E0106）
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Child { kind: i64 }
+struct Parent { ro_children: arena []Child }
+
+@safe("测试多层 arena 路径最内层只读拦截")
+fn bad(p: arena(mut) Parent) -> i64 {
+  val k: i64 = p.ro_children[0].kind
+  p.ro_children[0].kind = 9
+  return k
+}

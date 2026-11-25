@@ -135,7 +135,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "W0201", fullName: "W0201_GUARD_ESCAPE", level: "W", status: "vnext" },
   { code: "W0202", fullName: "W0202_FLOW_IMPL_WIDENED", level: "W", status: "现行" },
   { code: "W0203", fullName: "W0203_REDUNDANT_OWN", level: "W", status: "现行" },
-  { code: "W0204", fullName: "W0204_ARENA_ESCAPE", level: "W", status: "vnext" },
+  { code: "W0204", fullName: null, level: "W", status: "退役" },
   { code: "W0301", fullName: null, level: "W", status: "退役" },
   { code: "W0302", fullName: "W0302_NONCANONICAL_SHARED", level: "W", status: "现行" },
   { code: "W0303", fullName: "W0303_NEW_STACK_CONSTANT_LENGTH", level: "W", status: "现行" },
@@ -186,6 +186,7 @@ export const RETIRED_NAMES: Readonly<Record<string, string>> = {
   E0332_MULTIPLE_BRAND_FIELDS: "E0332",
   E0333_BRAND_HOST_ARENA_FIELD_WRITE: "E0333",
   E0334_BRAND_HOST_PARTIAL_DESTRUCTURE: "E0334",
+  W0204_ARENA_ESCAPE: "W0204",
 };
 
 export const PANIC_NAMES: readonly string[] = [
@@ -220,6 +221,7 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   RUNTIME_BORROW_VIOLATION: "可恢复",
   HANDLE_POOL_DESTROYING: "致命",
   HANDLE_DESTROY_WITH_LIVE_GUARD: "轻微",
+  ARENA_STALE_ACCESS: "可恢复",
   BORROW_COUNT_OVERFLOW: "可恢复",
   INTEGER_OVERFLOW: "可恢复",
   DIVIDE_BY_ZERO: "可恢复",

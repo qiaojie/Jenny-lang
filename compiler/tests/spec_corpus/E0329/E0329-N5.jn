@@ -1,5 +1,5 @@
 // case: E0329-N5
-// spec: next/04 §4.1（S2.3-1a FC-1 #4，TEMP(T13)）：无品牌 arena 指针直接显式解引用 `*n` 失败关闭报 E0329（单分支独立文件）
+// spec: next/04 §4.1（S2.3-1a FC-1 #4）：默认轨对 arena 指针直接显式解引用 `*n` 失败关闭报 E0329（单分支独立文件）
 // expect: E0329
 // mode: run
 // milestone: M5

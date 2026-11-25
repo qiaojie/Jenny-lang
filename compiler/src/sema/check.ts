@@ -143,7 +143,9 @@ export function checkModuleReport(
   // `--allow-vnext` 越门禁检查时会走到这里）属 core/01 §1.4 第 5 条例外，不断言
   // 被检文件配对的蓝图（或实现）命中门禁，同样按“命中门禁”处理；诊断由 check_file 报在配对文件自己的位置（台账 T4-M4）
   const moduleGated = depGateDiags.length > 0 || blueprints.some((b) => moduleGateDiags(b).length > 0) || featureGate(file).length > 0 || checkTypeWellformed(core).some((d) => d.code !== null && d.code.startsWith("E0109"));
-  if (!moduleGated && ![...resolved.diagnostics, ...declDiags].some((d) => d.code !== null && !isWarningCode(d.code))) {
+  // P-35 S2.3-1d：复用同一 applySafeSuppressions 过滤被合法 `@safe` 放行的 E0329，保证 `@safe` 函数仍受覆盖不变式守门
+  const preFiltered = applySafeSuppressions(core, [...resolved.diagnostics, ...declDiags], { enableStmt: true, emitUnused: false });
+  if (!moduleGated && !preFiltered.some((d) => d.code !== null && !isWarningCode(d.code))) {
     const typeNames = new Set<string>();
     for (const f of [core, ...allExternalDecls]) {
       for (const it of f.items) {

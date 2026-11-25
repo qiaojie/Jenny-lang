@@ -1,6 +1,7 @@
 // decl_check/check.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { BUILTIN_FUNCS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
+import { BUILTIN_FUNCS, BUILTIN_METHODS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
+import { pickProvider } from "./decl_index.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
 import {
   type Block,
@@ -164,11 +165,17 @@ import {
 } from "./synth.ts";
 import { noteGenericFnValue, reportUnprovable, assertProvableOperand, fillExtOpaque, commitDiscardedTy } from "./unprovable.ts";
 import {
+  arenaBuiltinMethodSig,
   checkArenaComparison,
+  checkArenaMutPlaceUse,
   isArenaRef,
+  reportArenaDirectDeref,
+  reportArenaDirectDerefWrite,
+  reportArenaDirectFieldRead,
   reportArenaDirectFieldWrite,
   reportArenaDirectFor,
   reportArenaDirectIndex,
+  reportArenaMutSliceDirectRead,
 } from "../arena/index.ts";
 import { probeInvariantCheck, probeGuard } from "./probe_guard.ts";
 import { checkMethodOrAssocCall, checkFieldAccess } from "./member_access.ts";
@@ -176,6 +183,24 @@ import { checkPattern, checkPatternShape, checkConstruct, checkExhaustive, isRef
 
 /** P-23 §2.3 第 5 条：区间「迭代」的 T: Int 约束（isize/usize 经 expandTypeAlias 展开入集） */
 export const INT_SET: CandSet = new Map((BUILTIN_TYPE_SET_ALIASES["Int"] ?? []).map((n) => [n, { kind: "TypeName", path: [n], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr] as const));
+
+/**
+ * P-35 Q13（用户 Q1 裁定 A）：检测 `p.m(...)` 命中 `arena` 内建闭集且目标类型 `T` 存在同名方法，
+ * 供 `E0346` / `E0345` 附加 `(*p).m(...)` 提示。
+ */
+const arenaShadowHintOfCall = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): string => {
+  if (e.callee.kind !== "FieldExpr") return "";
+  const recvTy = expandTypeAlias(dc, synth(dc, e.callee.target, env));
+  if (!isArenaRef(recvTy) || arenaBuiltinMethodSig(dc, recvTy, e.callee.name, e.span) === null) return "";
+  const innerTy = expandTypeAlias(dc, recvTy.inner) ?? recvTy.inner;
+  const hasInnerMethod =
+    pickProvider(dc.in.idx, { kind: "member", name: e.callee.name }, innerTy) !== null ||
+    (innerTy.kind === "TypeName" && (dc.in.idx.methods.has(`${nomName(innerTy)}.${e.callee.name}`) || BUILTIN_METHODS.has(`${nomName(innerTy)}.${e.callee.name}`))) ||
+    (innerTy.kind === "TypeSlice" && BUILTIN_METHODS.has(`[]T.${e.callee.name}`));
+  return hasInnerMethod
+    ? `；当前解析为 \`arena\` 内建方法，若需调用目标类型同名方法请写 \`(*p).${e.callee.name}(...)\``
+    : "";
+};
 
 /**
  * P-28 附录 C `R1`：被丢弃的 `*e`（表达式语句、没有期望类型的块尾——函数体尾部、语句位 if / match 各臂的块尾）报 W0305：
@@ -313,6 +338,8 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
       act = expandTypeAlias(dc, sigE.ret) ?? act;
       // R6-C：期望优先推导下实参仍须按实例化形参校验——`if p.m(n)`（T:=bool）不许 `n: i64` 静默进 T 位；
       // 绑定位 checkRules 的「第 N 个实参」检查在条件位不跑，此处补齐（同 span 诊断经去重不级联）
+      const arenaShadowHint = arenaShadowHintOfCall(dc, e, env);
+      const diagLenBefore = dc.ledger.out.length;
       for (const [i, a] of e.args.entries()) {
         const p = sigE.params[i];
         if (p !== null && p !== undefined && iterCallInfo(dc, a.value, env) === null) {
@@ -322,6 +349,14 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
             continue;
           }
             leafCompat(dc, p, a.value, env, `${where} 的第 ${i + 1} 个实参`);
+        }
+      }
+      if (arenaShadowHint !== "") {
+        for (let di = diagLenBefore; di < dc.ledger.out.length; di++) {
+          const d = dc.ledger.out[di]!;
+          if (d.code === E0345 && !d.message.includes(arenaShadowHint)) {
+            dc.ledger.out[di] = { ...d, message: `${d.message}${arenaShadowHint}` };
+          }
         }
       }
     }
@@ -542,10 +577,16 @@ export function checkIndexExpr(dc: DeclCheckCtx, ix: Expr, env: Map<string, Type
  * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
  */
 export function checkRules(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+  if (dc.state.settleCover !== null) {
+    settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
+    checkRulesAt(dc, e, expected0, env);
+    if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
+    return;
+  }
   inSettleExtent(dc, () => {
     settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
     checkRulesAt(dc, e, expected0, env);
-      if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
+    if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
   });
 }
 
@@ -705,6 +746,10 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           return;
         }
         const dr = derefOf(dc, ot, e.span, true);
+        const otExp = expandTypeAlias(dc, ot);
+        if (isArenaRef(otExp)) {
+          reportArenaMutSliceDirectRead(dc, otExp, "显式解引用 `*s`", e.span);
+        }
         effect(() => { if (e.ty === undefined && dr !== null) (e as { ty?: TypeExpr }).ty = dr.inner; });
         return;
         }
@@ -1114,11 +1159,28 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           // 二次复验：语句位调用类型名（`u64(x);`）同样判类型错误——类型不在值命名空间
         diag(dc, E0345, `\`${e.callee.name}\` 是类型名不是函数，类型构造写 \`${e.callee.name} { … }\`、标量转换写 \`.as<${e.callee.name}>()\``, e.span);
         }
+      // P-35 Q13（用户 Q1 裁定 A）：检测 `p.m(...)` 命中 arena 内建闭集且目标类型 T 存在同名方法，供 E0346 / E0345 附 (*p).m(...) 提示
+      const arenaShadowHint = arenaShadowHintOfCall(dc, e, env);
       // 未解析被调：实参位置有形式类型约束（不可见），不报 E0312
       if (sig !== null && (userCallee(dc, e, env) || (e.callee.kind === "IdentExpr" && e.callee.name === "assert")) && e.args.length !== sig.params.length) {
-        diag(dc, E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个`, e.span);
+        diag(dc, E0346, `调用实参 ${e.args.length} 个，签名要求 ${sig.params.length} 个${arenaShadowHint}`, e.span);
+      }
+      const diagLenBeforeArgs = dc.ledger.out.length;
+      checkArgs(dc, e, sig === null ? null : sig.params, e.args.map((a) => a.value), env);
+      if (arenaShadowHint !== "") {
+        for (let di = diagLenBeforeArgs; di < dc.ledger.out.length; di++) {
+          const d = dc.ledger.out[di]!;
+          if (d.code === E0345 && !d.message.includes(arenaShadowHint)) {
+            dc.ledger.out[di] = { ...d, message: `${d.message}${arenaShadowHint}` };
+          }
         }
-        checkArgs(dc, e, sig === null ? null : sig.params, e.args.map((a) => a.value), env);
+      }
+      // P-35 FC-6：`mut` 实参经只读 arena 路径（`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])`）报唯一 E0324
+      for (const a of e.args) {
+        if (a.mode === "mut") {
+          checkArenaMutPlaceUse(dc, a.value, (x) => synth(dc, x, env), a.value.span, "mut 实参");
+        }
+      }
       return;
     }
     case "ConstructExpr": {
@@ -1384,7 +1446,14 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       return;
     }
     case "ClosureExpr": {
-      for (const c of e.captures) if (c.init) checkRules(dc, c.init, null, env);
+      for (const c of e.captures) {
+        if (c.init) {
+          checkRules(dc, c.init, null, env);
+          if (c.mode === "mut") {
+            checkArenaMutPlaceUse(dc, c.init, (x) => synth(dc, x, env), c.span, "mut 捕获");
+          }
+        }
+      }
       // D105：闭包体的环境是外层 env 的副本（closureBodyEnv），闭包里的一切绑定不泄漏到外层
       const cenv = closureBodyEnv(dc, e, env);
       checkGuardParamModes(dc, e.params);
@@ -1805,9 +1874,35 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
     case "AssignStmt": {
       const assignBody = (): void => {
       {
+        // P-35 FC-2：预扫赋值路径，定位末级 arena 间接索引——前段 arena 仅属读间接（报 E0329），末级 arena 才检查只读写权限（唯一 E0324），且不因 E0329 提前 break
+        let lastArenaIdx = -1;
+        {
+          let probe = expandTypeAlias(dc, env.get(s.target.base) ?? null);
+          let probeAfterPc = false;
+          for (let i = 0; i < s.target.path.length; i++) {
+            const seg = s.target.path[i]!;
+            if (probe === null) break;
+            if (seg.kind === "PlaceCall") {
+              probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
+              probeAfterPc = true;
+              continue;
+            }
+            if (seg.kind === "deref") {
+              if (probeAfterPc) { probeAfterPc = false; continue; }
+              if (isArenaRef(probe)) lastArenaIdx = i;
+              probe = derefOf(dc, probe, seg.span, false)?.inner ?? null;
+              continue;
+            }
+            probeAfterPc = false;
+            const bareProbe = probe.kind === "TypeRef" && probe.ctor === "heap" ? probe.inner : probe;
+            if (isArenaRef(bareProbe)) lastArenaIdx = i;
+            probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
+          }
+        }
         let cur = expandTypeAlias(dc, env.get(s.target.base) ?? null);
         let afterPlaceCall = false;
-        for (const seg of s.target.path) {
+        for (let idx = 0; idx < s.target.path.length; idx++) {
+          const seg = s.target.path[idx]!;
           if (seg.kind === "PlaceCall") {
             cur = placeCallType(dc, cur, seg);
             if (cur === null) break;
@@ -1818,6 +1913,12 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             // P-28：赋值目标里的前缀 `*`——可解引用性与表达式位置同一个判定（derefOf）。紧跟 PlaceCall 的 `*` 是对 guard 解引用，
             // PlaceCall 一段已给出 guard 覆盖位置的类型 T，这里不再变
             if (afterPlaceCall) { afterPlaceCall = false; continue; }
+            if (isArenaRef(cur)) {
+              if (idx === lastArenaIdx) reportArenaDirectDerefWrite(dc, cur, seg.span);
+              else reportArenaDirectDeref(dc, cur, seg.span);
+              cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
+              continue;
+            }
             cur = derefOf(dc, cur, seg.span, true)?.inner ?? null;
             if (cur === null) break;
             continue;
@@ -1827,12 +1928,22 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
           if (isArenaRef(bareCur)) {
             if (seg.kind === "field") {
-              reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
-              break;
+              const innerHost = expandTypeAlias(dc, bareCur.inner) ?? bareCur.inner;
+              const innerName = innerHost.kind === "TypeName" ? nomName(innerHost) : null;
+              const hst = innerName !== null ? dc.in.idx.structs.get(innerName) : undefined;
+              if (hst !== undefined && !hst.members.some((m) => m.kind === "FieldDecl" && m.name === seg.name)) {
+                diag(dc, E0339, `类型 \`${innerName}\` 没有字段 \`${seg.name}\``, s.span);
+                break;
+              }
+              if (idx === lastArenaIdx) reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
+              else reportArenaDirectFieldRead(dc, bareCur, seg.name, seg.span);
+              cur = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
+              continue;
             }
             if (seg.kind === "index") {
-              reportArenaDirectIndex(dc, bareCur, true, seg.span);
-              break;
+              reportArenaDirectIndex(dc, bareCur, idx === lastArenaIdx, seg.span);
+              cur = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
+              continue;
             }
           }
           // R3-B1：赋值/复合赋值目标与字段读同一条可空判定——`o.x =`/`o.x +=`/`o[i] =` 于 `o: T?`/`heap? T` 未窄化拒绝
@@ -2082,6 +2193,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         const rt = expandTypeAlias(dc, it0);
         if (isArenaRef(rt)) {
           reportArenaDirectFor(dc, rt, iter.span);
+          reportArenaMutSliceDirectRead(dc, rt, "`for` 迭代", iter.span);
         }
         const ru = rt?.kind === "TypeRef" ? (expandTypeAlias(dc, rt.inner) ?? rt.inner) : rt;
         const unresolvedSrc = ru !== null && ru !== undefined && unknownTypeName(dc, ru);

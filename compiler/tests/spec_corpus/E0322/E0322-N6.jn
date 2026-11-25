@@ -1,0 +1,14 @@
+// case: E0322-N6
+// spec: next/04 §4.7、P-35 R4（S2.3-1d 返工 R1，H05 不回退锁定）：`val a2: BumpArena = own a` 仅移入另一局部绑定且未移出函数，`return p` 仍报 E0322
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad() -> arena Node {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  val a2: BumpArena = own a
+  return p
+}

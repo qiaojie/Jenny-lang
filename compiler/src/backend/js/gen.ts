@@ -42,7 +42,7 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import {
   classifyTypeAliases,
@@ -534,16 +534,11 @@ export class JsGen {
     }
     this.variants.set("SlotPut.Placed", { owner: "SlotPut", name: "Placed", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
     this.variants.set("SlotPut.Full", { owner: "SlotPut", name: "Full", tuple: 1, tupleTypes: null, record: null, recordTypes: null });
-    this.variants.set("BoundsError.OutOfBounds", { owner: "BoundsError", name: "OutOfBounds", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
-    for (const v of ["Invalid", "Borrowed"]) {
-      this.variants.set(`HandleError.${v}`, { owner: "HandleError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
-    }
-    for (const v of ["Invalid"]) {
-      this.variants.set(`ArenaError.${v}`, { owner: "ArenaError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
-    }
-    this.variants.set("CastError.OutOfRange", { owner: "CastError", name: "OutOfRange", tuple: 0, tupleTypes: null, record: null, recordTypes: null });
-    for (const v of ["OutOfRange", "InvalidUtf8", "InvalidUtf8Boundary", "OutOfBounds", "DynamicLiteralPoolDisabled", "InvalidSyntax", "Overflow"]) {
-      this.variants.set(`StrError.${v}`, { owner: "StrError", name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+    // 单一真值源：全部内建错误变体从 library/builtin/*.jni（builtins.gen.ts）动态装载，不再手写变体清单
+    for (const err of BUILTIN_ERRORS_ALL) {
+      for (const v of err.variants) {
+        this.variants.set(`${err.name}.${v}`, { owner: err.name, name: v, tuple: 0, tupleTypes: null, record: null, recordTypes: null });
+      }
     }
   }
 

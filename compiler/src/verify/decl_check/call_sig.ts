@@ -50,6 +50,7 @@ import {
   arenaBuiltinMethodSig,
   arenaPlaceCallType,
   checkArenaStorableArg,
+  isArenaMut,
   isArenaRef,
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
@@ -197,12 +198,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
     if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
-    // S2.3-1a/1b：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（零平行表；P-35 已移除 narrow_to）
+    // S2.3-1a/1b/1d：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（内建闭集优先；非内建方法在下方剥壳解析 T 签名）
     if (isArenaRef(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
       if (asig !== null) return { params: asig.params, ret: asig.ret };
-      // 回退：恢复定型（直接调 T 方法时 member_access 报 E0329，未知方法报 E0339，不叠报 E0348）
-      return null;
+      if (!isArenaMut(bt0) && (c.name === "get_mut" || c.name === "set")) return null;
     }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -244,7 +244,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         return { params: rawParams, ret: fullRet(bm.ret, e.span) };
       }
     }
-    const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+    const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
     const recvKey: string | null = recvKeyOf(bt);
     let recvTargs: readonly TypeExpr[] = [];
     let dynTrait: string | null = null;
@@ -853,9 +853,7 @@ export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStm
       if (seg.kind === "field") {
       // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
-      if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
-      // 无品牌 arena 直接写字段已由 AssignStmt 报 E0324 / E0329，此处返回 OPAQUE 防叠报 E0348
-      if (isArenaRef(cur)) return OPAQUE;
+      if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap" || cur.ctor === "arena")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
       if (cur.kind !== "TypeName") return null;
       const st = dc.in.idx.structs.get(nomName(cur));
       const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);

@@ -1,0 +1,12 @@
+// case: E0345-N317
+// spec: next/04 §4.1（FC-2）：`@safe` 放行 `arena(mut)` 写字段后，右值类型不匹配仍正常报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+@safe("放行直访但右值类型须匹配")
+fn bad(p: arena(mut) Node) -> void {
+  p.kind = "bad"
+}
