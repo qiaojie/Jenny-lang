@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: driver 含 main 入口
 
 trait Mk {
   type Item
