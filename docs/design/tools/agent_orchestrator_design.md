@@ -91,21 +91,21 @@ flowchart TB
 | `tools/orchestrator/state_machine.ts` | 状态机流转、两级开工预检、重试/熔断、选项级路由、验收 4 类白名单回写、复核事实复用、全局/单批 `status`（含无缓存只读重建与已合入自动收口） |
 | `tools/orchestrator/gates.ts` | `PREFLIGHT`、`ACCEPTING` 确定性实测事实采集（含 `merge-base` 基线副本导出）与 `MERGE_GATE` 预演合并门禁 |
 | `tools/orchestrator/runner_local.ts` | 本机执行器：独立 worktree 准备（`--no-track` 防误推）、`agy`/`claude` 调用、软超时宽限期控制、Native Token/费用遥测提取、`orch/*` 安全推送 |
-| `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、`fuzz_seeds.json` 与本机防撞号种子单调分配 |
+| `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、按 `batch_id` 派生号段的 fuzz 种子分配（本批次登记表 + 本机缓存防撞号） |
 | `tools/orchestrator/daemon.ts` | 脱离终端后台运行（`detached: true` + `--fg`）、60 秒心跳、崩溃信号兜底告警与外部看门狗 `watch` |
 | `tools/orchestrator/plan_sync.ts` | 两段式 `plan.md` 同步器（锚点整行定位 + 锚点中和）、本地带时区时间格式化、外挂 `runs/`、`issues/`、`decisions/` 维护 |
 | `tools/orchestrator/prompts.ts` | 开工只读体检、第 0 步写/核对、编码/返工、独立验收各阶段提示词与结构化 JSON 回执契约注入 |
 | `tools/orchestrator/notifier_lark.ts` | 7 类飞书卡片渲染与发送、`sanitizeLarkMd` 深度嵌套泛型保护、`stripCodeAndDiff` 隐私防线、2500 字截断与可选 HMAC-SHA256 签名 |
 | `tools/orchestrator/redact.ts` | 日志、终端输出与外发载荷的 Lark Webhook Token 及 `JENNY_LARK_SECRET` 脱敏 |
 | `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts` |
-| `docs/orchestrator/batches/<batch-id>/` | 批次目录（随 Git 追踪）：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/` |
+| `docs/orchestrator/batches/<batch-id>/` | 批次目录（随 Git 追踪）：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/`、`fuzz_seeds.json`（本批次 fuzz 种子登记表：`batch_id`、号段 `seed_range`、`allocations`） |
 
 **本地底层运行态（已加入 `.gitignore`，受 `preflight` 严禁入库）**：
 
 ```text
 .orchestrator/
   state/<batch-id>.json              # 实时状态机缓存（含 sessionId、遥测快照、stepLogs、lastAcceptedTip）
-  state/fuzz_seeds_local.json        # 本机已分配 fuzz 种子（防未合入重试撞号）
+  state/fuzz_seeds_local.json        # 本机已分配 fuzz 种子（各批次，防未合入重试撞号）
   locks/<task-id>.lock               # 任务排他锁（PID、时间、批次、分支）
   runtime/<batch-id>.json            # 后台进程心跳与崩溃告警去重记录（供 watch 巡检）
   runtime/timeout_<task-id>.json     # 软超时宽限期用户指令 IPC（kill / extend）
@@ -395,7 +395,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
 - `cd tools && npm run typecheck`（0 错误）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
-- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 158 项）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 160 项）
 - `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 125 项）
 
 ---
@@ -503,6 +503,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-25 | fuzz 种子按批次号段分配（`T-20261125-orch-seed-by-batch`） | `claude-code` | 起因：`B-20261125-s2-wave1b` 与 `B-20261125-s2-3-2-arena-jrt` 在不同机器并行，都从 `origin/develop` 的 `next_seed` 起分配，撞号 `20280023`/`20280024`，且同改 `docs/tests/fuzz_seeds.json` 致预演合并冲突。① `batchSeedRange(batch_id)`：FNV-1a 32 位哈希取段，起点 `1e8`、每段 1000 个、共 100 万段（< 2^31），段内单调、跳过已用、用尽抛错；② 分配登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，编排器不再改写全局 `docs/tests/fuzz_seeds.json`（保留为历史与手工分配登记表，仍参与去重）；③ 本机缓存 `fuzz_seeds_local.json` 记录 `batch_id` 继续防未合入重试撞号；④ 删除 `applyAllocationText`。 |
 | 2026-11-25 | 返工计数与验收线判定自动续返工（`T-20261125-orch-rework-policy`） | `claude-code` | ① 修返工计数：`applyDecision` 原按“历史里出现过 `ACCEPTING`”推进 `reworkCount`，返工轮内实施线上抛 `NEED_HUMAN` 拍板续跑会多记一轮（`T-20261125-s2-3-2a` 实际 1 轮记成 2 轮）；改为只认挂起时所处阶段（`BlockInfo.raisedIn`，旧缓存回推 `history`）；② 熔断文案：去掉“自动返工上限 1 轮 / 已自动返工 N 轮 / 按设计第 2 轮…”这类与实际计数和配置脱节的硬编码，改写“第 N 轮验收”“已返工 M 轮（基础自动额度、返工总上限）”和未自动续返工的具体原因；③ 新增 `defaults.max_rework_rounds`（默认 3）与回执 `rework_assessment`，超出基础额度后由验收线判定可否自动续返工（纯函数 `decideAutoRework`），健全性红线与同根因复发（铁律 5）仍熔断；④ 同步 `prompts.ts`、`acceptance_sop.md` §4 第 4 条。 |
 | 2026-11-25 | 任务告知项与流程摩擦二分拆解 | `agy-design` | ① `TaskRunState` 新增独立 `frictions[]`，`callAgent` 将 `process_friction` 单独收口不再混入 `t.unexpected`（渲染兼容旧 state 缓存里历史混入项）；② `plan.md` 附 3 与 `runs/` 分开呈现“需你留意的任务事项”与“流程摩擦（供后续优化流程）”，问题索引中 `流程摩擦` 固定严重度 `低`（防正文含“健全性”误标 `高`）；③ 飞书 🟢 完成卡“需留意”只列任务告知项，流程摩擦仅以轻计数提示不挤占前 3 条名额；④ `prompts.ts`、`acceptance_sop.md`、`agent_collaboration.md` 同步分节定义，并补明文“第 2 轮非健全性误拒走 `NEED_HUMAN(REWORK_LIMIT)`”与“不要求验收线回改交接单前文”。 |
 | 2026-11-25 | `60697b92` | `agy-design` | ① 正式验收改用 `--permission-mode bypassPermissions` + `Read,Glob,Grep,Bash,Edit,Write`，第 0 步核对放开完整 `Bash`（仅主工作区开工预检保持严格只读），删除 `prompts.ts` 与 `acceptance_sop.md` 中细粒度命令规避补丁话术；② 对齐 `prompts.ts`（实施回归命令、提案按裁定追加注记保原句、不重复报前序摩擦、清点清单写明检索口径）与 `acceptance_sop.md`（编排模式只读第 0 步与复核轮探针追加规则）；③ `compiler/tools/spec_corpus.ts` 增 `--only=<码或ID列表>` 加速撤回变异；④ `orchestrator.ts validate` 增交接单误写 `regress --full` 静检预警（`validateBatchWarnings`）。 |

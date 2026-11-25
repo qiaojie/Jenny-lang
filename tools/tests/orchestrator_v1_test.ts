@@ -27,7 +27,7 @@ import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
 import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
-import { allocateFuzzSeed, applyAllocationText, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
+import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -384,8 +384,13 @@ async function case2(): Promise<Env> {
   const s2 = await runBatch(ctx);
   expect("用户把第 1 单合入 develop 后再 run：第 1 单自动 MERGED，清理 worktree、锁与本地分支", ctx.state.tasks[TA]!.state === "MERGED" && !existsSync(wtA) && !existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")) && G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "", states(ctx) + "\n" + e.log.slice(-6).join("\n"));
   expect("同一次 run 自动拉起第 2 单并推进到 READY_TO_MERGE（无第 0 步：PREPARE 后直接 IMPLEMENTING）", ctx.state.tasks[TB]!.state === "READY_TO_MERGE" && s2.at?.task === TB && !path9(ctx, TB).includes("STEP0_IMPL"), JSON.stringify(path9(ctx, TB)));
-  expect("第 2 单改动触及 compiler/src：主控跑了 patch_census、impact_scan 与新种子 fuzz（种子 20280001）", e.runner.cmds.includes("census") && e.runner.cmds.includes("impact") && e.runner.cmds.includes("fuzz:20280001"), e.runner.cmds.join(","));
-  expect("fuzz 种子同时登记进工作分支的 fuzz_seeds.json 与本地缓存，next_seed 推进", /"seed": 20280001, "task_id": "T-20261121-bbb"/.test(get(ctx.state.tasks[TB]!.worktreePath!, "docs/tests/fuzz_seeds.json")) && /"next_seed": 20280002/.test(get(ctx.state.tasks[TB]!.worktreePath!, "docs/tests/fuzz_seeds.json")) && existsSync(join(e.work, ".orchestrator/state/fuzz_seeds_local.json")));
+  const seed0 = batchSeedRange(BATCH)[0];
+  expect("第 2 单改动触及 compiler/src：主控跑了 patch_census、impact_scan 与新种子 fuzz（本批次号段起点）", e.runner.cmds.includes("census") && e.runner.cmds.includes("impact") && e.runner.cmds.includes("fuzz:" + seed0), e.runner.cmds.join(","));
+  const batchReg = join(ctx.state.tasks[TB]!.worktreePath!, BATCH_REL + "/fuzz_seeds.json");
+  expect("fuzz 种子登记进本批次登记表（随工作分支提交）与本地缓存，全局 fuzz_seeds.json 不动",
+    existsSync(batchReg) && (JSON.parse(readFileSync(batchReg, "utf8")) as { allocations: { seed: number; task_id: string }[] }).allocations.some((a) => a.seed === seed0 && a.task_id === TB) &&
+    git(ctx.state.tasks[TB]!.worktreePath!, ["log", "--format=%s", "-1", "--", BATCH_REL + "/fuzz_seeds.json"]).out.includes("登记 fuzz 种子 " + seed0) &&
+    !get(ctx.state.tasks[TB]!.worktreePath!, "docs/tests/fuzz_seeds.json").includes(String(seed0)) && existsSync(join(e.work, ".orchestrator/state/fuzz_seeds_local.json")));
   return e;
 }
 
@@ -673,7 +678,8 @@ async function case6(): Promise<void> {
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
   expect("H02 fuzz 退出码非 0（健全性缺陷 0 / 0，R5b = 3）：不当成通过——主控直接判返工（不调用验收线），事实里写明退出码与 R5b", ta.reworkCount === 1 && ta.issues.some((x) => x.text.includes("新种子 fuzz 未通过") && x.text.includes("退出码 1") && x.text.includes("R5b") && x.text.includes("变异体 3")) && f2.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
-  expect("H02 返工后换新种子（20280002）重跑 fuzz，通过后进入 READY_TO_MERGE", ta.state === "READY_TO_MERGE" && f2.runner.cmds.filter((c) => c.startsWith("fuzz:")).join(",") === "fuzz:20280001,fuzz:20280002", f2.runner.cmds.join(","));
+  const sb0 = batchSeedRange(BATCH)[0];
+  expect("H02 返工后换新种子（号段内下一个）重跑 fuzz，通过后进入 READY_TO_MERGE", ta.state === "READY_TO_MERGE" && f2.runner.cmds.filter((c) => c.startsWith("fuzz:")).join(",") === "fuzz:" + sb0 + ",fuzz:" + (sb0 + 1), f2.runner.cmds.join(","));
   const fz = (o: Partial<AcceptanceFacts["fuzz"]>): AcceptanceFacts => ({ tip: "abc", mergeBase: "def", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "40/40" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 20280009, ...o }, probes: { ran: false }, notes: [] });
   const v1 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, deadIntroduced: 2 }));
   const v2 = factsVerdict(fz({ code: 0, memoryDefects: 0, typeDefects: 0 }));
@@ -992,25 +998,32 @@ async function case10(): Promise<void> {
   G(e.work, ["commit", "-q", "-m", "work 的提交"]);
   expect("远端同名分支已分叉时 pushWorkBranch 失败（不 --force），远端分支纯属原样", (await rejects("orch/" + C)) && originRef(e, "refs/heads/orch/" + C) === remoteTip);
   G(e.work, ["checkout", "-q", "develop"]);
-  // fuzz 种子：从 20280001 单调递增，跳过 historical_used_seeds（含刚加的 20280002）
-  const wtFile = join(e.dir, "seeds_wt.json");
+  // fuzz 种子：按 batch_id 派生号段，段内单调递增；登记进本批次自己的登记表，不改全局 fuzz_seeds.json
+  const [lo, hi] = batchSeedRange(BATCH);
+  const [lo2] = batchSeedRange("B-20261121-other");
+  expect("号段由 batch_id 确定：同一批次恒定、两个批次不同、段长 1000、落在历史手工种子之外且不超过 32 位",
+    batchSeedRange(BATCH)[0] === lo && hi - lo === 1000 && lo2 !== lo && lo >= 100_000_000 && hi <= 2 ** 31, JSON.stringify([lo, hi, lo2]));
+  const wtFile = join(e.dir, "seeds_batch.json");
   const baseText = get(e.work, "docs/tests/fuzz_seeds.json");
-  writeFileSync(wtFile, baseText);
-  const alloc = (task: string): number => allocateFuzzSeed(e.work, { taskId: task, phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [baseText, readFileSync(wtFile, "utf8")], worktreeFile: wtFile });
-  const s = [alloc("T-20261121-s1"), alloc("T-20261121-s2"), alloc("T-20261121-s3")];
-  expect("分配从 20280001 起单调递增，并自动跳过已用的 20280002", JSON.stringify(s) === JSON.stringify([20280001, 20280003, 20280004]), JSON.stringify(s));
-  const after = JSON.parse(readFileSync(wtFile, "utf8")) as { next_seed: number; allocations: { seed: number; task_id: string; phase: string }[]; historical_used_seeds: number[] };
-  expect("分配记入工作分支的 fuzz_seeds.json：allocations 追加 {seed, task_id, phase, allocated_at}，next_seed 推进，历史列表不动", after.next_seed === 20280005 && after.allocations.length === 3 && after.allocations[1]!.task_id === "T-20261121-s2" && after.allocations[1]!.phase === "ACCEPTING" && after.historical_used_seeds.includes(20280002) && !after.historical_used_seeds.includes(20280001));
-  const textAfter = readFileSync(wtFile, "utf8");
-  expect("改文件时只动 next_seed 与 allocations 两处（其余排版不变）", textAfter.split("\n").length < baseText.split("\n").length + 12 && textAfter.includes("    1000, 1346, 1355, 1414,"));
-  // 未合入重试撞号：工作分支文件被还原，本地缓存仍然防止复用
-  writeFileSync(wtFile, baseText);
-  const again = allocateFuzzSeed(e.work, { taskId: "T-20261121-s4", phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [baseText], worktreeFile: wtFile });
-  expect("本地缓存防未合入重试撞号：工作分支登记被还原后仍不复用已分配的号（得 20280005）", again === 20280005, String(again));
-  // 登记表里已有 allocations 的号（别的分支合入后）也会被避开
-  const merged = applyAllocationText(baseText, { seed: 20280006, task_id: "T-20261121-other", phase: "ACCEPTING", allocated_at: "x" });
-  const nxt = allocateFuzzSeed(e.work, { taskId: "T-20261121-s5", phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [merged] });
-  expect("基准登记表里别的任务已登记的 allocations 也被跳过（next_seed 已推进到 20280007）", nxt === 20280007, String(nxt));
+  const preUsed = JSON.stringify({ schema_version: 1, batch_id: BATCH, seed_range: [lo, hi], allocations: [{ seed: lo + 1, task_id: "T-20261121-old", phase: "ACCEPTING", allocated_at: "x" }] });
+  const alloc = (task: string, extra: (string | null)[] = []): number => allocateFuzzSeed(e.work, { batchId: BATCH, taskId: task, phase: "ACCEPTING", now: "2026-11-21T00:00:00.000Z", registrySources: [baseText, ...extra, existsSync(wtFile) ? readFileSync(wtFile, "utf8") : null], worktreeFile: wtFile });
+  const s = [alloc("T-20261121-s1", [preUsed]), alloc("T-20261121-s2", [preUsed]), alloc("T-20261121-s3", [preUsed])];
+  expect("段内从号段起点单调递增，并跳过登记表里已用的号（lo+1）", JSON.stringify(s) === JSON.stringify([lo, lo + 2, lo + 3]), JSON.stringify([s, lo]));
+  const after = JSON.parse(readFileSync(wtFile, "utf8")) as { batch_id: string; seed_range: number[]; allocations: { seed: number; task_id: string; phase: string }[] };
+  expect("分配记入本批次登记表：batch_id、号段与 allocations {seed, task_id, phase, allocated_at}", after.batch_id === BATCH && after.seed_range[0] === lo && after.allocations.length === 3 && after.allocations[1]!.task_id === "T-20261121-s2" && after.allocations[1]!.phase === "ACCEPTING");
+  expect("全局 docs/tests/fuzz_seeds.json 不再被改写（避免并行批次合并冲突）", get(e.work, "docs/tests/fuzz_seeds.json") === baseText);
+  // 未合入重试撞号：本批次登记表被删，本地缓存仍然防止复用
+  rmSync(wtFile);
+  const again = alloc("T-20261121-s4", [preUsed]);
+  expect("本地缓存防未合入重试撞号：登记表被还原后仍不复用已分配的号（得 lo+4）", again === lo + 4, String(again - lo));
+  // 另一批次互不干扰：从自己号段起点开始
+  const other = allocateFuzzSeed(e.work, { batchId: "B-20261121-other", taskId: "T-20261121-o1", phase: "ACCEPTING", now: "x", registrySources: [baseText] });
+  expect("另一批次在自己的号段里分配（得其起点），与本批次不撞号", other === lo2, String(other));
+  // 号段用尽失败关闭
+  const full = JSON.stringify({ allocations: Array.from({ length: 1000 }, (_v, i) => ({ seed: lo + i, task_id: "T-20261121-x", phase: "ACCEPTING", allocated_at: "x" })) });
+  let threw = "";
+  try { allocateFuzzSeed(e.work, { batchId: BATCH, taskId: "T-20261121-s9", phase: "ACCEPTING", now: "x", registrySources: [full] }); } catch (err) { threw = String(err); }
+  expect("号段 1000 个号用尽时抛错（失败关闭，不越段）", threw.includes("号段"), threw);
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,4 +1058,4 @@ try {
 }
 
 // 这些导入在后续用例组里使用
-void [chmodSync, readdirSync, LarkNotifier, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff, parseDecisionDoc, renderDecisionDoc, redact, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, applyDecision, abortTask, decideTask, retryTask, syncBackAcceptance, allocateFuzzSeed, applyAllocationText, AGENT_RECEIPT_SCHEMA, git, runTickets, userCommitDevelop];
+void [chmodSync, readdirSync, LarkNotifier, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff, parseDecisionDoc, renderDecisionDoc, redact, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, applyDecision, abortTask, decideTask, retryTask, syncBackAcceptance, allocateFuzzSeed, batchSeedRange, AGENT_RECEIPT_SCHEMA, git, runTickets, userCommitDevelop];

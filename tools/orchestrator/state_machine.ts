@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { checkLedgerAppendOnly, git } from "../preflight.ts";
-import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
@@ -1140,10 +1140,16 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const wt = wtOf(t);
   const tip = headOf(wt);
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
-  const seedFile = join(wt, FUZZ_SEEDS_REL);
+  // fuzz 种子：按 batch_id 派生号段，登记进本批次登记表（并行批次不撞号、不改同一文件）
+  const seedRel = batchSeedsRel(ctx.spec.batch_id);
+  const seedFile = join(wt, seedRel);
   const allocateSeed = (): number => allocateFuzzSeed(ctx.root, {
-    taskId: t.id, phase: "ACCEPTING", now: iso(ctx), worktreeFile: seedFile,
-    registrySources: [git(ctx.root, ["show", ctx.baseRef + ":" + FUZZ_SEEDS_REL]).out || null, existsSync(seedFile) ? readFileSync(seedFile, "utf8") : null],
+    batchId: ctx.spec.batch_id, taskId: t.id, phase: "ACCEPTING", now: iso(ctx), worktreeFile: seedFile,
+    registrySources: [
+      git(ctx.root, ["show", ctx.baseRef + ":" + FUZZ_SEEDS_REL]).out || null,
+      git(ctx.root, ["show", ctx.baseRef + ":" + seedRel]).out || null,
+      existsSync(seedFile) ? readFileSync(seedFile, "utf8") : null,
+    ],
   });
   const hp = ts.handoff_path;
   const handoffNow = existsSync(join(wt, hp)) ? readFileSync(join(wt, hp), "utf8") : "";
@@ -1176,7 +1182,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
       if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0);
       save(ctx, t);
-      if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [FUZZ_SEEDS_REL]);
+      if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [seedRel]);
       const fv = factsVerdict(facts);
       const baseFactsText = renderFacts(facts);
       if (fv.soundness > 0) {

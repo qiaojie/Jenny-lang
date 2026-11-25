@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import {
@@ -548,7 +548,7 @@ export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string
 }
 
 // ---------------------------------------------------------------------------
-// fuzz 种子分配（单调、跳过已用、双写：本地缓存 + 工作分支文件）
+// fuzz 种子分配（按 batch_id 派生号段、段内单调、跳过已用；双写：本地缓存 + 本批次登记表）
 // ---------------------------------------------------------------------------
 
 interface SeedRegistry {
@@ -565,48 +565,64 @@ function parseRegistry(text: string | null): SeedRegistry | null {
   } catch { return null; }
 }
 
-interface LocalSeeds { next_seed: number; allocated: { seed: number; task_id: string; phase: string; allocated_at: string }[] }
+interface LocalSeeds { next_seed?: number; allocated: { seed: number; task_id: string; phase: string; allocated_at: string; batch_id?: string }[] }
 
-/** 在 registryText 里推进 next_seed、追加 allocations，保持文件其余排版不变（只改这两处） */
-export function applyAllocationText(text: string, entry: { seed: number; task_id: string; phase: string; allocated_at: string }): string {
-  let out = text.replace(/("next_seed":\s*)\d+/, (_all, p1: string) => p1 + String(entry.seed + 1));
-  const m = /("allocations":\s*)\[([\s\S]*?)\]\s*\n\}/.exec(out);
-  const line = "    { \"seed\": " + entry.seed + ", \"task_id\": \"" + entry.task_id + "\", \"phase\": \"" + entry.phase + "\", \"allocated_at\": \"" + entry.allocated_at + "\" }";
-  if (m === null) throw new Error("fuzz_seeds.json 里找不到 allocations 数组");
-  const existing = m[2]!.trim();
-  const body = existing === "" ? "\n" + line + "\n  " : "\n" + existing.replace(/\s+$/, "") + ",\n" + line + "\n  ";
-  out = out.slice(0, m.index) + m[1] + "[" + body + "]\n}" + out.slice(m.index + m[0].length);
-  return out;
+/** 编排器批次种子号段：起点 1e8（避开 docs/tests/fuzz_seeds.json 里的历史 / 手工种子），每段 1000 个，共 100 万段（最大约 1.1e9，< 2^31） */
+export const BATCH_SEED_BASE = 100_000_000;
+export const BATCH_SEED_BLOCK = 1000;
+export const BATCH_SEED_SLOTS = 1_000_000;
+
+/** 本批次的种子号段 [起, 止)：由 batch_id 的 FNV-1a 32 位哈希确定，同一批次恒定，与机器、分支无关 */
+export function batchSeedRange(batchId: string): [number, number] {
+  let h = 0x811c9dc5;
+  for (const b of new TextEncoder().encode(batchId)) {
+    h ^= b;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const start = BATCH_SEED_BASE + (h % BATCH_SEED_SLOTS) * BATCH_SEED_BLOCK;
+  return [start, start + BATCH_SEED_BLOCK];
+}
+
+/** 本批次的种子登记表（只由本批次写，并行批次互不改同一文件，合并不冲突） */
+export function batchSeedsRel(batchId: string): string {
+  return batchDirRel(batchId) + "/fuzz_seeds.json";
 }
 
 /**
- * 分配一个新 fuzz 种子：从 next_seed 起单调递增，跳过 historical_used_seeds、已有 allocations 与本机缓存里的号。
- * registrySources：参与去重的登记表文本（基准版本、任务 worktree 里的版本）；worktreeFile 给定时同时把分配写进该文件。
+ * 分配一个新 fuzz 种子：在本批次号段（batchSeedRange）内从起点单调递增，跳过 historical_used_seeds、各登记表已有 allocations 与本机缓存里的号；
+ * 号段用尽即抛错（失败关闭，不越段）。
+ * registrySources：参与去重的登记表文本（全局 docs/tests/fuzz_seeds.json、本批次登记表的基准版本与 worktree 版本）；
+ * worktreeFile 给定时把分配追加进该文件（本批次登记表，不存在则新建）。全局 fuzz_seeds.json 不再由编排器改写。
  */
-export function allocateFuzzSeed(root: string, o: { taskId: string; phase: string; now: string; registrySources: (string | null)[]; worktreeFile?: string }): number {
-  const regs = o.registrySources.map(parseRegistry).filter((r): r is SeedRegistry => r !== null);
-  if (regs.length === 0) throw new Error("读不到 " + FUZZ_SEEDS_REL + "，无法分配 fuzz 种子");
+export function allocateFuzzSeed(root: string, o: { batchId: string; taskId: string; phase: string; now: string; registrySources: (string | null)[]; worktreeFile?: string }): number {
+  const [lo, hi] = batchSeedRange(o.batchId);
   const used = new Set<number>();
-  let start = 0;
-  for (const r of regs) {
-    start = Math.max(start, r.next_seed);
+  for (const r of o.registrySources.map(parseRegistry)) {
+    if (r === null) continue;
     for (const s of r.historical_used_seeds) used.add(s);
-    for (const a of r.allocations) { used.add(a.seed); start = Math.max(start, a.seed + 1); }
+    for (const a of r.allocations) used.add(a.seed);
   }
   const localPath = join(orchDir(root), "state", "fuzz_seeds_local.json");
-  let local: LocalSeeds = { next_seed: 0, allocated: [] };
+  let local: LocalSeeds = { allocated: [] };
   if (existsSync(localPath)) { try { local = JSON.parse(readFileSync(localPath, "utf8")) as LocalSeeds; } catch { /* 当作空 */ } }
-  for (const a of local.allocated) used.add(a.seed);
-  start = Math.max(start, local.next_seed);
-  let seed = start;
-  while (used.has(seed)) seed++;
+  for (const a of local.allocated ?? []) used.add(a.seed);
+  let seed = lo;
+  while (seed < hi && used.has(seed)) seed++;
+  if (seed >= hi) throw new Error("批次 " + o.batchId + " 的 fuzz 种子号段 [" + lo + ", " + hi + ") 已用尽");
   const entry = { seed, task_id: o.taskId, phase: o.phase, allocated_at: o.now };
-  local.allocated.push(entry);
-  local.next_seed = seed + 1;
+  local.allocated = [...(local.allocated ?? []), { ...entry, batch_id: o.batchId }];
   atomicWrite(localPath, JSON.stringify(local, null, 2) + "\n");
   if (o.worktreeFile !== undefined) {
-    const cur = readFileSync(o.worktreeFile, "utf8");
-    atomicWrite(o.worktreeFile, applyAllocationText(cur, entry));
+    let reg: { schema_version: number; batch_id: string; seed_range: [number, number]; allocations: (typeof entry)[] } = { schema_version: 1, batch_id: o.batchId, seed_range: [lo, hi], allocations: [] };
+    if (existsSync(o.worktreeFile)) {
+      try {
+        const cur = JSON.parse(readFileSync(o.worktreeFile, "utf8")) as Partial<typeof reg>;
+        reg = { ...reg, allocations: Array.isArray(cur.allocations) ? cur.allocations : [] };
+      } catch { /* 坏文件：按新表重写，已用号仍由本机缓存与基准版本兜住 */ }
+    }
+    reg.allocations.push(entry);
+    mkdirSync(dirname(o.worktreeFile), { recursive: true });
+    atomicWrite(o.worktreeFile, JSON.stringify(reg, null, 2) + "\n");
   }
   return seed;
 }
