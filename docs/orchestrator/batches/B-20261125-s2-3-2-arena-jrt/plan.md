@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -221,6 +221,14 @@
 - **做了什么**：在 orch/T-20261125-s2-3-2a-arena-jrt-runtime 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（40/40），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m38s
 - **相关产出**：提交 `9dff4e18`
+
+#### 任务 T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-25 22:17:47 +09:00）
+
+- **做了什么**：这一步把 Arena 检查消除开关和差分对抗测试的完整方案补进了共用设计卡和任务日志，并复跑确认上一单留下的全部 Arena 测试起点全绿。核查上一单预留接口时发现了三处细节要衔接，最关键的一处是“跳过侧表登记”那个此前没启用过的预留分支同时跳过了入口冲突检查和写检查点，如果原样启用会让形参函数在调用方已借用时出现结果分叉，因此把微调该预留分支以及确认默认关闭开关这两项放进了待裁定清单。其余两类消除前提、十二条兜底防线、五组对抗场景的同构变体以及三个故意写错的变异测试都已经定死，现提交给独立核对把关。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m42s · 测试耗时 0s · Token 529.4k（in 453.4k / out 76.1k / think 49.8k / cache 5.93M） · 1 轮
+- **相关产出**：提交 `fe71dc7d` · [docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -261,9 +269,9 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 13m42s（Agent 13m42s + 测试 0s）
+- **累计 Token 与费用**：agy 529.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
