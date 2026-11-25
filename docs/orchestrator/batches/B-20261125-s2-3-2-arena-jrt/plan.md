@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
 | T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
@@ -147,6 +147,12 @@
 - **做了什么**：用户拍板选择 A（resume）：继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md](decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q2.md)
+
+#### 步骤 10：返工修改（第 2 轮）（2026-11-25 20:32:08 +09:00）
+
+- **做了什么**：按您 Q2 选 A 的拍板，已在本单登记并根本修复了主控种子 20280023 暴露的基线类型健全性缺陷 D260：把类型集约束泛型形参的逐候选检查统一提到了 null 分支之前，让 null 和所有标量字面量走同一套检查，补齐了三条先红后绿的正反例语料（含种子精确复现与混合候选反例，撤回变异 M13 实测变红）。重验全部通过：种子 20280023 健全性缺陷已归零（0 内存 / 0 类型），全量回归 40/40、回测清单与文档审计零问题、preflight 8/8 全通过且对既有 4605 个可比文件零诊断漂移，现已提交可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m38s · 测试耗时 0s · Token 74.0k（in 52.3k / out 21.7k / think 5.8k / cache 7.27M） · 5 轮
+- **相关产出**：提交 `4c4f60a8` · [docs/log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [docs/handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -154,11 +160,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h42m（Agent 1h37m + 测试 5m36s）
-- **累计 Token 与费用**：agy 2.09M · claude 4.60M ($3.31)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h50m（Agent 1h44m + 测试 5m36s）
+- **累计 Token 与费用**：agy 2.17M · claude 4.60M ($3.31)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
-- **需你留意的事（共 8 项）**：
+- **需你留意的事（共 9 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】编排第 0 步通用提示词要求在任务日志里写设计卡，但本单交接单要求写进两单共用的 docs/plan/s2_3_2_arena_jrt_design.md；我把完整设计卡落盘在交接单指定文件，同时在任务日志里保留核心摘要与 impact-predict 并做双向链接，兼顾两边要求。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】docs/ledger/spec_gap_ledger.md 的既有 §4 统计要求与表格行数一致，但 G-34 落地后统计仍滞留在合计 33；本次登记 G-35/G-36 时一并按表内实际 36 条做了校准并在标题注明。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】实施 SOP 规定待裁定项“未决不动相关代码”，G1 也要求“有待裁定项时已得到回复”；但编排器第 0 步核对的 PASS / PASS_WITH_NOTES 路径会直接进入编码，没有收用户对设计卡 §10 A1～A6 答复的环节。我改用 NEED_HUMAN，把裁定项和返工清单一并交给用户。
@@ -167,6 +173,7 @@
   - 按第 0 步核对补充在 docs/ledger/compiler.md 登记 D259（ownership_checker.ts 对 var r = p.get()? 保留既有偏严 E0202 域锁以锁死本单零漂移，运行期按复制位处理，R3 一致性守卫中逐条声明为唯一合法非对称）
   - T14（BumpArena.new 负 cap 抛 OUT_OF_MEMORY，对应 G-37）已按 Q1 A5(ii) 落地于 compiler/runtime/arena_rt.ts:324，仅 jrt_tests.ts 内部自检覆盖，未写规范锁定语料
   - E0329-P5 因依赖 pa/pkg.jni 无 .jn 实现体改标非 Arena 跳过，gen.ts 同步为纯 .jni 无实现体 impl 方法登记 Unrunnable 桩消除 E23 误报 illtyped；测试实施中由 p1_p2_p5_p8 暴露 arena str 字符区间与同块 chunk.cells 槽号碰撞，已用负命名空间从根源修复
+  - 返工按决策 Q2 选 A 登记并根本修复基线既有类型健全性缺陷 D260（literals.ts null 类型集逐候选校验，补 E0345-N321/N322/P84，patch_census 在 literals.ts 上 7 列全 +0），种子 20280023 健全性缺陷由 0/1 降至 0/0
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
