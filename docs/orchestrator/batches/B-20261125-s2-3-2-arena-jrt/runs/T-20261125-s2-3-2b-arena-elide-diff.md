@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-3-2-arena-jrt
-- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：23a612df
-- 当前阶段：MERGE_GATE（合并预演）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h33m（Agent 1h22m + 测试 11m36s）；消耗：agy 1.39M · claude 12.98M ($7.07)
+- 工作分支：orch/T-20261125-s2-3-2b-arena-elide-diff；最新提交：298cdd03
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 1h22m + 测试 15m48s）；消耗：agy 1.39M · claude 12.98M ($7.07)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-25 23:40:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 48ee0a23 |
 | 2026-11-25 23:43:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
 | 2026-11-25 23:48:25 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-25 23:52:41 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261125-s2-3-2b-arena-elide-diff |
 
 ## 主控实测
 
@@ -31,6 +32,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 301（-1） | 106 | 38 | 9 |
 - impact_scan：可比 4777 个，预测外 0 处
 - fuzz：种子 437641001，健全性缺陷 0/0
+- merge_gate：预演合并 regress --full --with-cli 41/41
 
 ## 任务告知与需留意事项
 

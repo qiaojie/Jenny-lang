@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 5/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -282,6 +282,12 @@
 - **做了什么**：Last round sent this back for two things: no test covered how the checker-skipping logic handles loops and if-branches, and the test programs mostly failed the type checker. Both are fixed. If someone now breaks the loop or branch handling, the gate catches it immediately; I confirmed this by breaking each of the three spots myself. Apart from one known checker crash (D263), every test program now passes the type checker, and a guard keeps it that way. The actual skipping logic is unchanged, no safety defects turned up, and this is accepted; the two unrelated bugs logged last round are still open.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m7s · 测试耗时 3m4s · Token 3.02M（in 26 / out 11.8k / think 1.4k / cache 2.97M） · $1.13 · 14 轮
 - **相关产出**：提交 `23a612df` · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/README.md) · [docs/tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md](../../../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md) · [docs/handoff/T-20261125-s2-3-2b-arena-elide-diff.md](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)
+
+#### 步骤 10：合入前预演合并门禁（2026-11-25 23:52:41 +09:00）
+
+- **做了什么**：在 orch/T-20261125-s2-3-2b-arena-elide-diff 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m12s
+- **相关产出**：提交 `298cdd03`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -322,8 +328,8 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h33m（Agent 1h22m + 测试 11m36s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 1 次），分支 `orch/T-20261125-s2-3-2b-arena-elide-diff` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h37m（Agent 1h22m + 测试 15m48s）
 - **累计 Token 与费用**：agy 1.39M · claude 12.98M ($7.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
 - **需你留意的任务事项（共 11 项）**：
