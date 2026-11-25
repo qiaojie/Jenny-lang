@@ -290,3 +290,12 @@
   2. 补锁调用级守卫调用返回即释放：同一语句先只读调用后可写调用（`p.score() + p.bump()`、`rd(*p) + inc(mut p.kind)`，参照 `h10a`、`h10b`）；临时副本置空 `jrt.ts` `dropTempCell` 确认变红；顺带改正 `exec_tests.ts` P3 那条与用例不符的注释。
   3. 恢复 `docs/design/specs/proposal/README.md` P-35 状态栏原文（含 `→ **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**`），本单状态只在末尾追加。
 - 台账与提案状态本轮不追加“已验收”。
+
+---
+
+## 人工决策记录（Q3：验收第 3 轮仍不通过，自动返工上限 1 轮）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按验收三项补锁
+- **拍板人与时间：** human，2026-11-25 20:55:49 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q3.md`

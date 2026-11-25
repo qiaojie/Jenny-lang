@@ -1,15 +1,15 @@
 # T-20261125-s2-3-2a-arena-jrt-runtime · 决策单 Q3：返工上限 · 验收第 3 轮仍不通过，自动返工上限 1 轮
 
 - **卡点类型：** REWORK_LIMIT（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261125-s2-3-2-arena-jrt
 - 任务：T-20261125-s2-3-2a-arena-jrt-runtime · 验收第 3 轮仍不通过，自动返工上限 1 轮
-- 当前阶段：ACCEPTING（独立复核）
-- 分支与最新提交：orch/T-20261125-s2-3-2a-arena-jrt-runtime @ 6babdb7b
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261125-s2-3-2a-arena-jrt-runtime @ 227dc747
 
 ## 2. 完整背景与具体现象
 
@@ -37,4 +37,6 @@ Restore the P-35 status cell in docs/design/specs/proposal/README.md to its orig
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按验收三项补锁
+- 拍板人：human，2026-11-25 20:55:49 +09:00
