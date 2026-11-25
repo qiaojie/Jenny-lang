@@ -17,7 +17,7 @@
 | T-20261123-d236-temp-arg-view-origin | 修复 D236：临时值作实参、被调方经签名契约（dyn 方法 / 泛型约束）返回视图时来源丢失（健全性 Major） | T-20261123-s2-3-1a-arena-gate-typing | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261123-d236-temp-arg-view-origin | [交接单](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [流水](runs/T-20261123-d236-temp-arg-view-origin.md) |
 | T-20261124-s2-3-1b-brandless-cleanup | S2.3-1b 无品牌清理（P-35 第 1 步前半）：删除 Arena 品牌系统，退役 6 个品牌码，修复 D243 | T-20261123-d236-temp-arg-view-origin | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1b-brandless-cleanup | [交接单](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [流水](runs/T-20261124-s2-3-1b-brandless-cleanup.md) |
 | T-20261124-s2-3-1d-safe-direct-access | S2.3-1d @safe 直访门控与局部溯源（P-35 第 1 步后半）：@safe 放行 E0329、R3 静态规则、E0322 局部溯源，退役 W0204 与 T13，修复 D246 | T-20261124-s2-3-1b-brandless-cleanup | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261124-s2-3-1d-safe-direct-access | [交接单](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [流水](runs/T-20261124-s2-3-1d-safe-direct-access.md) |
-| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
+| T-20261125-d247-d248-trait-flow-origin | 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2） | T-20261124-s2-3-1d-safe-direct-access | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261125-d247-d248-trait-flow-origin | [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [流水](runs/T-20261125-d247-d248-trait-flow-origin.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -662,6 +662,12 @@
 - **做了什么**：实施方把两个漏洞的根因找得很准：trait 默认方法里的 Self 没建模、静态调用查错了键、配对 .jni 里的默认体没检查、关联类型投影的名字被截成末段。修法统一走同一个"可能是视图"的判定入口，没有另起平行表，顺序安排也合理。问题在于，方案只管了泛型函数里的 `T.Item` 和 trait 默认体里的 `Self.Item`。impl 块里把返回类型写成 `Self.Item`（规范明文允许的写法），或者签名里直接写 `Holder.Item`，按方案改完借用层还是把它当普通非视图名，返回局部视图照样不报错，运行期仍可能 UAF。所以退回一次补这部分设计，其余几点作为补充要求一并带回。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m48s · 测试耗时 0s · Token 1.62M（in 40 / out 20.1k / think 12.7k / cache 1.50M） · $1.54 · 26 轮
 - **相关产出**：[docs/handoff/T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-11-25 13:48:30 +09:00）
+
+- **做了什么**：本轮按核对意见补齐了第 0 步设计卡，把实现块里的关联类型和具体宿主的关联类型都统一接到同一份声明索引做归一化，解析不了的投影一律失败关闭按可能含视图处理，同时也堵住了同名通配或固有方法劫持默认方法体契约检查、以及蓝图里其他无关错误被重复或泄漏上报的口子。在隔离副本上补跑了实现块、自由函数、结构体字段、泛型具体宿主四类场景的多种实参组合，以及跨模块同名特征、多级投影和全仓四千多个文件的影响面比对，结果没有误伤任何合法代码，原有门禁全部通过。另外按要求实测确认了抽象关联类型在重复移交时确实会漏报并在运行期触发已移交读取错误，已经作为新的独立健全性缺陷登记进台账，本单范围保持不变。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m28s · 测试耗时 0s · Token 317.2k（in 213.6k / out 103.7k / think 39.0k / cache 10.96M） · 2 轮
+- **相关产出**：提交 `cd680938` · [docs/log/tasks/T-20261125-d247-d248-trait-flow-origin.md](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -828,9 +834,9 @@
 
 #### T-20261125-d247-d248-trait-flow-origin · 修复 D247 + D248：trait 默认方法体与关联类型投影返回视图时来源丢失（健全性 Major ×2）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 32m48s（Agent 32m48s + 测试 0s）
-- **累计 Token 与费用**：agy 867.8k · claude 1.62M ($1.54)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 53m16s（Agent 53m16s + 测试 0s）
+- **累计 Token 与费用**：agy 1.19M · claude 1.62M ($1.54)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d247-d248-trait-flow-origin.md) · [交接单](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md) · [详细流水](runs/T-20261125-d247-d248-trait-flow-origin.md)
 - **需你留意的事（共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】编排模式只读核对要求不写任何文件，而 `jenny check` 只能读文件、不能从标准输入读，所以我没法写探针实测 impl 体内 `-> Self.Item` 是否放行。这一条是对照代码推断的（build.ts:96 coreType 只处理单段 Self，pushFn 不把 Self 放进 typeParams，types.ts isView 对未知名返回 false）；我把它列为返工条目，要求实施线在原型副本上补测确认。
