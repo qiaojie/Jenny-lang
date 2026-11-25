@@ -3,6 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
+// exec: driver 形参含类型别名 Col / AnyError，驱动合成不出实参；main 自行驱动并断言
 
 enum Color { Red(i64), Blue(i64) }
 type Col = Color
@@ -37,7 +38,7 @@ fn check_any(e: AnyError) -> i64 {
   return 0
 }
 
-fn good() {
+fn main() -> void {
   assert(pick(Color.Red(5)) == 15)
   assert(pick(Color.Blue(5)) == 0)
   assert(pick_opt(Color.Blue(7)) == 27)

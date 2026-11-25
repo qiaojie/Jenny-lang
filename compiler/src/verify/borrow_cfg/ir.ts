@@ -120,8 +120,8 @@ export type BindSel =
   | { readonly kind: "whole" }
   | { readonly kind: "elem" }                                        // for 元素
   | { readonly kind: "index" }                                       // for 下标（for i, x 的 i）
-  | { readonly kind: "variantIndex"; readonly variant: string; readonly index: number }
-  | { readonly kind: "variantField"; readonly variant: string; readonly field: string }
+  | { readonly kind: "variantIndex"; readonly variant: string; readonly index: number; readonly owner?: string }
+  | { readonly kind: "variantField"; readonly variant: string; readonly field: string; readonly owner?: string }
   | { readonly kind: "tupleIndex"; readonly index: number }
   | { readonly kind: "some" } | { readonly kind: "ok" } | { readonly kind: "err" };
 

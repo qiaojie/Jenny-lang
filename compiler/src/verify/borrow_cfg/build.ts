@@ -368,18 +368,31 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
       });
       return;
     case "PatternVariant": {
-      // 路径 ≥2 段按枚举变体下钻；单段 record 按结构体字段、单段 tuple 按未限定变体下钻
+      // 路径末段是变体时（declSegs < path.length，或无 declSegs 且 path.length > 1）按枚举/错误变体下钻；
+      // 模块限定结构体（如 pkgb.Node，declSegs === path.length）或单段 record 按结构体字段下钻
       const last = p.type.path[p.type.path.length - 1] ?? "";
-      const qualified = p.type.path.length > 1;
+      const qualified = p.type.declSegs !== undefined ? p.type.declSegs < p.type.path.length : p.type.path.length > 1;
+      let owner: string | undefined;
+      if (qualified) {
+        const segs = p.type.declSegs !== undefined && p.type.declSegs < p.type.path.length ? p.type.declSegs : p.type.path.length - 1;
+        const headTy = coreType({
+          kind: "TypeName",
+          path: p.type.path.slice(0, segs),
+          segArgs: p.type.segArgs.slice(0, segs),
+          span: p.type.span,
+          ...(p.type.declKey !== undefined ? { declKey: p.type.declKey, declSegs: segs } : {}),
+        });
+        owner = headTy?.kind === "name" ? headTy.name : p.type.path[segs - 1];
+      }
       if (p.tuple !== null) {
         p.tuple.forEach((sub, i) =>
-          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i }], out),
+          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i, ...(owner !== undefined ? { owner } : {}) }], out),
         );
       }
       if (p.record !== null) {
         for (const f of p.record) {
           const seg: BindSel = qualified
-            ? { kind: "variantField", variant: last, field: f.name }
+            ? { kind: "variantField", variant: last, field: f.name, ...(owner !== undefined ? { owner } : {}) }
             : { kind: "variantField", variant: "", field: f.name };
           if (f.pattern === null) {
             out.push({ name: f.name, borrow: f.mode === "own" ? "consume" : "borrow", sel: [...base, seg], span: f.span });

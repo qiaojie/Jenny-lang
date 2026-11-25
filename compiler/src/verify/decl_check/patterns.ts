@@ -262,7 +262,7 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
           if (p.inner.kind === "PatternVariant") {
             const vi = variantOf(dc, p.inner.type);
             if (vi !== null && vi.owner.kind === "ErrorDecl") {
-              if (!unionNames.has(vi.ownerName)) {
+              if (!unionNames.has(vi.ownerName) && !unionNames.has("AnyError")) {
                 diag(dc, E0345, `变体模式 \`${p.inner.type.path.join(".")}\` 属于 \`${vi.ownerName}\`，不在错误联合 \`${showType(dc, ty)}\` 内`, p.inner.span);
                 return;
               }
@@ -270,7 +270,12 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
                 const ex = expandTypeAlias(dc, et as unknown as TypeExpr) ?? (et as unknown as TypeExpr);
                 return (ex.kind === "TypeName" ? nomName(ex) : nomName(et)) === vi.ownerName;
               });
-              checkPatternShape(dc, p.inner, (matched ?? OPAQUE) as unknown as TypeExpr, depth + 1);
+              const errTy =
+                matched ??
+                (unionNames.has("AnyError")
+                  ? ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: ty.error.span } as unknown as TypeExpr)
+                  : OPAQUE);
+              checkPatternShape(dc, p.inner, errTy as unknown as TypeExpr, depth + 1);
               return;
             }
             const head = patHeadName(dc, p.inner.type);
@@ -384,7 +389,7 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
           }
         }
       }
-      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : (patStruct?.typeParams ?? []);
       const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
       if (p.tuple !== null) {
         for (const [i, sub] of p.tuple.entries()) {

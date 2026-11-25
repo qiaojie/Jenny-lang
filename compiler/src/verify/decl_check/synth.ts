@@ -702,7 +702,8 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
       // 定为 `<ext_opaque>`，与其他外部不透明节点同一口径；变体已知、元数不符等已报错的情形仍记 OPAQUE
       const unresolvedHead = (vi === null || vi === undefined) && !dc.in.idx.structs.has(patHeadName(dc, p.type));
       const missTy: TypeExpr = unresolvedHead ? ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: p.span } as TypeExpr) : OPAQUE;
-      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+      const st = vi === null ? dc.in.idx.structs.get(patHeadName(dc, p.type)) : undefined;
+      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : (st?.typeParams ?? []);
       const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
       const projLookup = assocTraitLookup(dc.in.idx);
       if (p.tuple !== null) {
@@ -715,7 +716,6 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
         }
       }
       if (p.record !== null) {
-        const st = dc.in.idx.structs.get(patHeadName(dc, p.type));
         for (const f of p.record) {
           const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
           const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type
