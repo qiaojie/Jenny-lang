@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
-| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
+| T-20261125-s2-3-2a-arena-jrt-runtime | S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261125-s2-3-2a-arena-jrt-runtime | [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md) |
+| T-20261125-s2-3-2b-arena-elide-diff | S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑） | T-20261125-s2-3-2a-arena-jrt-runtime | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261125-s2-3-2b-arena-elide-diff | [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -228,7 +228,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-s2-3-2a-arena-jrt-runtime · S2.3-2 第 1 单：Arena jrt 运行期语义（BumpArena、全局 ArenaTable、默认轨与 @safe 直访校验、KR 与延迟释放、活跃读写侧表与冲突分流；含两单共用设计卡）
 
-- **结论**：独立验收与合入前门禁全部通过（自动返工 2 次），分支 `orch/T-20261125-s2-3-2a-arena-jrt-runtime` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 2h40m（Agent 2h12m + 测试 27m47s）
 - **累计 Token 与费用**：agy 2.33M · claude 28.36M ($15.08)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [交接单](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) · [详细流水](runs/T-20261125-s2-3-2a-arena-jrt-runtime.md)
@@ -261,7 +261,7 @@
 
 #### T-20261125-s2-3-2b-arena-elide-diff · S2.3-2 第 2 单：Arena 后端检查消除开关与“开消除 vs 关消除”差分对抗测试（cx01、cx03、T12b、D244 replace、闭包重绑）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-s2-3-2b-arena-elide-diff.md) · [交接单](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) · [详细流水](runs/T-20261125-s2-3-2b-arena-elide-diff.md)
