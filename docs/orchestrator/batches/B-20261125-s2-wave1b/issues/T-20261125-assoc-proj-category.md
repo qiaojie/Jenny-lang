@@ -32,3 +32,13 @@
 - 发现于：ACCEPTING，2026-11-25 19:17:56 +09:00
 - 现象：验收线退回（含健全性缺陷 2 个，自主返工）：R1（健全性回归）：修 borrow_cfg/types.ts#abstractNameMayBeView 的集合作用域分支，只把根是当前函数类型形参的抽象投影交给 decl_check（可让 checkViewContainer 拿到函数的 allTypeParams 来区分）；具体根投影 <assoc:C.Item> 先归一再判，归一不了就失败关闭为可能是视图。把探针 H21、H23b（docs/tests/2026-11-25_assoc_proj_category_probes/）落成 E0203 反例语料（mode: run）。；R2（健全性漏报，D256 范围）：borrow_cfg 的 storageClass 对泛型类型具体实例化后 subst 产生的具体投影 <assoc:C.Item> 按 impl 关联类型绑定归一（next/01 §1.1 第 3 条），归一不了时失败关闭为 unique。把 H19（enum E<C>、C.Item=String、二次 own）和 H22 的结构体变体落成 E0201 反例，再补 C.Item=i64 时可复制的近邻正例（jrt 实跑）。在日志里说明 E0345-N320 是否接受叠报 E0211；如果要给 BcModule 增加绑定表，说明它不属于改公共类型表示或摘要格式。；R3（误拒）：decl_check/check.ts 结构体字面量约束检查只对裸形参字段（fDecl.type.path.length === 1）用 path[0] 查约束，投影字段 T.Item 不按 T 的约束检查；H11（泛型）、H11b（具体实例）落成正例语料并 jrt 实跑。；R4（漏测）：给 bound_alias.ts#resolveAssocProjBounds 的歧义失败关闭（hits.length !== 1）补反例语料（H24 / H24b 形态：同模块两个 trait 都声明 Item，struct H<T: A + B> { p: heap T.Item } 报 E0515），并复跑撤回变异确认变红。；返工后对 R1、R2 的新分支各补一刀撤回变异，任务日志的修法性质表补上这两条路径。
 
+## P7：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-25 20:00:37 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】交接单“需要停下来问”第 2 条要求保守误拒时停下来问，验收 SOP §5 第 4 条又只允许 1 轮自动返工，但 SOP 只为健全性缺陷规定了第 2 轮熔断去向，“第 2 轮出现非健全性的本单误拒”该怎么处理没有写；我按交接单给 NEED_HUMAN，gate_type 选 REWORK_LIMIT。
+
+## P8：返工上限
+
+- 发现于：ACCEPTING，2026-11-25 20:00:37 +09:00
+- 现象：返工复核：首轮 R1～R4 全部根本修好，健全性缺陷清零；但新查出一处本单引入的保守误拒（泛型类型字段投影丢了所属 tr：本单修 D256（Major，健全性）、D255、D254：关联类型投影 T.Item 在各个判定入口统一按泛型形参的规则处理。首轮验收退回了 R1～R4（视图容器回归、具体实例化存储类漏报、结构体字面量误报、歧义分支漏测），本轮返工全部根
+
