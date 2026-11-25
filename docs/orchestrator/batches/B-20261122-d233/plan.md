@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
+| T-20261122-d233-readonly-view-write | 修复只读视图经转存或结构体转手后可写（D233） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-d233-readonly-view-write | [交接单](../../../handoff/T-20261122-d233-readonly-view-write.md) · [流水](runs/T-20261122-d233-readonly-view-write.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引

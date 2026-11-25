@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209-v11 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑） | — | agy-code → claude-acceptance | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261122-d209-v11 | [交接单](../../../handoff/T-20261122-d209-v11.md) · [流水](runs/T-20261122-d209-v11.md) |
+| T-20261122-d209-v11 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209；V1.1 对照重跑） | — | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261122-d209-v11 | [交接单](../../../handoff/T-20261122-d209-v11.md) · [流水](runs/T-20261122-d209-v11.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引

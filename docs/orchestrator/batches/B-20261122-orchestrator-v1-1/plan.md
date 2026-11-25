@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
+| T-20261122-orchestrator-v1-1 | 编排器 V1.1 升级（默认后台/看门狗/耗时与Token遥测/模型与推理强度/两段式人话plan.md/瘦身飞书通知） | — | agy-code → claude-acceptance | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261122-orchestrator-v1-1 | [交接单](../../../handoff/T-20261122-orchestrator-v1-1.md) · [流水](runs/T-20261122-orchestrator-v1-1.md) |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
