@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
+| T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
 | T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
@@ -35,7 +35,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261125-assoc-proj-category | 规范裁定：完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627 | 待拍板 | — | [decisions/T-20261125-assoc-proj-category_Q1.md](decisions/T-20261125-assoc-proj-category_Q1.md) |
+| Q01 | T-20261125-assoc-proj-category | 规范裁定：完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627 | 已拍板 | 选 A：按建议 | [decisions/T-20261125-assoc-proj-category_Q1.md](decisions/T-20261125-assoc-proj-category_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -93,6 +93,12 @@
 - **做了什么**：第 0 步设计卡和隔离原型全仓预扫已经完成并提交，三个问题的共同根因（抽象关联类型投影缺少统一的约束与类别判定入口）已完全摸清，全仓 4627 个文件预扫零误伤。停下来请您一次性拍板三件事：确认“抽象投影与类型形参同口径”的规范口径；决定多级投影语料 E0203-N43 是随统一语义改写为无 NonView 反例还是保留单级特判；确认 d254 复现文件在去掉推不出错误后改报局部视图逃逸错误是正确且必须保留的安全拦截。您确认推荐方案后可直接进入实现阶段，无需重跑第 0 步。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 35m15s · 测试耗时 0s · Token 968.3k（in 821.7k / out 146.6k / think 58.2k / cache 16.15M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261125-assoc-proj-category.md](../../../log/tasks/T-20261125-assoc-proj-category.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-11-25 18:30:39 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按建议。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q1.md](decisions/T-20261125-assoc-proj-category_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,7 +106,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261125-assoc-proj-category · 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1）
 
-- **结论**：当前等待你拍板（规范裁定：完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 35m15s（Agent 35m15s + 测试 0s）
 - **累计 Token 与费用**：agy 968.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-assoc-proj-category.md) · [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [详细流水](runs/T-20261125-assoc-proj-category.md)

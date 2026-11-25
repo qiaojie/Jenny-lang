@@ -96,3 +96,12 @@
 
 1. 全部改动提交到 `orch/T-20261125-assoc-proj-category`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261125-assoc-proj-category` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261125-assoc-proj-category 第 0 步设计卡、正交与 5 维模块实测及 4627）
+
+- **选择：** A（（推荐）确认四项口径并直进实施：统一单级/多级投影、更新 E0203-N43.jn、确认 d254.jn 报 E0207 健全、保留 Bx<T>/T? 同源修复）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按建议
+- **拍板人与时间：** human，2026-11-25 18:30:39 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-assoc-proj-category_Q1.md`
