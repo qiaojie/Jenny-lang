@@ -136,3 +136,24 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 - **退回原因（本单引入，误拒）：** 同一 `impl` 内 `Holder.Item` 与 `str` / `Self.Item` 混写（两侧绑定一致）被误报 `E0114`（探针 `L01`、`L02`；基线零诊断且 `run` 通过）。原因是无 `pub` 的 trait 方法纳入比较后，`ser()` 对具体投影只保留字面，没有按 next/01 §1.1 归一。
 - **返工条目：** 见报告 §7（宿主即本 `impl` 的 `Self` 时，具体投影与 `Self.Name` 共用展开入口；补 `L01`/`L02`/`L14` 正例语料与变异；`E0114-N33` 结论不变；`D265` 不在本轮范围）。
 - **新登记：** `D265`（自由函数 / 其他 `impl` 宿主的具体投影误拒，基线既有）、`G-38`（`impl` 写 trait 未声明的关联类型绑定，规范未定）。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施 Agent 与日期：** `agy-code`，2026-11-25
+- **返工实现提交：** `87fa839b`（对照首轮实现 `10241205` 与验收报告 [2026-11-25_d258_paired_assoc_binding_acceptance.md](../tests/2026-11-25_d258_paired_assoc_binding_acceptance.md) §7）
+- **改动结果（均为根本解决，0 补丁、0 平行表）：**
+  1. 在 `compiler/src/frontend/blueprint_signature.ts` `ser()` 内抽取共用辅助 `expandSelfAssoc` 与 `finishHost`，让具体投影宿主规范化后等于当前 `impl` 的 `env.selfType` 且尾段首名在 `env.selfAssoc` 中时，与 `Self.Name` 共用同一展开入口与同一 `seen` 环路保护；自由函数及其他 `impl` 宿主行为保持不变（`E0114-N33` 维持 `E0114`，未顺手做范围外 `D265`）。
+  2. 新增 3 条配对目录正例语料 `E0114-P18`（无 `pub`，返回与形参位 `Holder.Item` ↔ `str`，锁 `L01`）、`E0114-P19`（无 `pub`，返回与形参位 `Self.Item` ↔ `Holder.Item`，锁 `L02`）、`E0114-P20`（`pub` 方法，返回与形参位混写 `Self.Item`/`Holder.Item`/`str`，锁 `L14`）；修改代码前 3/3 变红（`61/64`），修复后 `64/64` 通过且 `P18`～`P20` 经 `jenny run --fn good` 实跑断言 3/3 通过。
+  3. 同步追加更新台账 `D258` 状态与任务日志 §8.6。
+- **提交态验证（`git archive 87fa839b` 独立导出副本）：**
+  - `npm run typecheck`：0 错误；四项 `*-check`：4/4 通过；
+  - `node tools/regress.ts --full`：**41/41 通过**（E16 `2110` 条 `run 2081/2081`，E16x 5 遍差异 0）；`node tools/regress.ts --catalog`：**309/309 一致**；
+  - `node tools/fuzz.ts --n 3000 --seed 2026112589 --show 0`：2393 变异体，**健全性缺陷 0（内存）/ 0（类型）**，R5b 0；
+  - `run_probes.mjs`（26 格独立验收留出探针）：**符合 24 / 不符 2**，`L01`/`L02`/`L14` 全部转为 `OK`（零诊断且 `run=0`），仅范围外 `L15`（`D265`）与 `X02`（`G-38`）保持原样；
+  - `patch_census.py compiler`：`S=51, F=21, T=6, R=302, W=106, K=38, G=9`（7 列全 `+0`）；
+  - 撤回变异 M1～M5：5/5 变红（其中新增 M5 撤掉 `base === env.selfType` 走 `expandSelfAssoc` 致 `E0114-P18`/`P19`/`P20` 3/3 变红，`61/64`）。
+- **没做 / 留后续单：** 范围外 `D263`、`D264`、`D265`（自由函数 / 其他 `impl` 宿主具体投影归一）、`G-38`、门禁内 `DelegateClause` 及多级 `Self.It.Item` 跨 `impl` 折叠。
+- **下一步：** 交由 `claude-acceptance` 复核验收。详情见任务日志 [T-20261125-d258-paired-assoc-binding.md](../log/tasks/T-20261125-d258-paired-assoc-binding.md) §8.6。

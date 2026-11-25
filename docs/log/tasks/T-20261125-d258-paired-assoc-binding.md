@@ -335,5 +335,25 @@
 
 ### 8.5 没做 / 交接
 
-- **未做（明确范围外，不顺手修）：** `D263`（配对 `impl` 级 `typeParams` 约束）、`D264`（配对 `const`/`static` 声明）、`DelegateClause`（`E0109` 门禁内）、以及多级 `Self.It.Item` 跨其他 `impl` 折叠为最终具体类型（当前按 FC-8 失败关闭，无健全性风险）。
-- **交接下一环：** 交由 `claude-acceptance` 按交接单执行独立验收（含 `impact_scan` 与留出探针复核）。
+- **未做（明确范围外，不顺手修）：** `D263`（配对 `impl` 级 `typeParams` 约束）、`D264`（配对 `const`/`static` 声明）、`D265`（自由函数或其他 `impl` 宿主的具体投影归一，基线既有）、`G-38`（`impl` 写 trait 未声明的关联类型绑定，规范未定）、门禁内 `DelegateClause`，以及多级 `Self.It.Item` 跨其他 `impl` 折叠为最终具体类型（当前按 FC-8 失败关闭，无健全性风险）。
+- **交接下一环：** 交由 `claude-acceptance` 按交接单执行独立验收复核。
+
+### 8.6 返工修复与提交态自检（验收报告 §7，实现提交 `87fa839b`）
+
+- **退回根因：** 独立验收报告（[`2026-11-25_d258_paired_assoc_binding_acceptance.md`](../../tests/2026-11-25_d258_paired_assoc_binding_acceptance.md) §4.2、§7）指出，无 `pub` 的 trait `impl` 方法纳入 `fnDiffs` 后，`ser()` 对本 `impl` 宿主的具体投影（`Holder.Item`）只保留字面未按 `env.selfAssoc` 归一，导致同一 `impl` 内 `Holder.Item` 与 `str` / `Self.Item` 混写（探针 `L01`、`L02`、`L14`）误报 `E0114`。
+- **修复落点与性质（根本，0 补丁、0 平行表）：**
+  - `compiler/src/frontend/blueprint_signature.ts:103-160`（提交 `87fa839b`）：在 `ser()` 内抽取共用辅助 `expandSelfAssoc(tailStart)` 与 `finishHost(base)`；`Self.Name`（`:120-128`）与具体投影宿主规范化后等于当前 `impl` 的 `env.selfType`（`:142-149`）共用同一展开逻辑与同一 `seen` 环路保护（`selfAssoc:<name>`），绝不复制代码；自由函数与其他 `impl` 宿主因 `env.selfType` 缺失或不等仍保留字面尾段（`E0114-N33` 保持 `E0114`，不触碰范围外 `D265`）。
+- **G2 先红与新增语料：**
+  - 新增 3 条配对目录正例语料：`E0114-P18`（无 `pub`，返回与形参位混写 `Holder.Item` 与 `str`，锁 `L01`）、`E0114-P19`（无 `pub`，返回与形参位混写 `Self.Item` 与 `Holder.Item`，锁 `L02`）、`E0114-P20`（`pub` 方法，返回与形参位混写 `Self.Item`、`Holder.Item` 与 `str`，锁 `L14`）。
+  - 修改代码前（`dfd15f5c`）跑 `spec_corpus --only=E0114,E0511`：`61/64`（`P18`/`P19`/`P20` 3/3 变红，均多 `E0114`）；修复后 `64/64` 全部通过，且 `P18`/`P19`/`P20` 经 `jenny run --fn good` 真执行断言 **3/3 通过**，`E0114-N33` 保持 `E0114`。
+- **提交态验证汇总（`git archive 87fa839b` 独立导出副本）：**
+
+| 检查项 | 命令 / 条件 | 提交态实测结果 |
+| :--- | :--- | :--- |
+| TypeScript 与四大真值源 | `npm run typecheck` + 4 个 `*-check` | `tsc` 0 错误，4/4 通过 |
+| 全量回归（含 `--full`） | `cd compiler && node tools/regress.ts --full` | **41/41 通过**（E16 `2110` 条 `run 2081/2081`、`gap 25`、`known 4`；E16x `2110 × 5` 遍差异 0；E23/E24 健全性 0/0；E27/E28/E29 0 异常；E36 冲突 0；E37 15/15；E40 0 绕过） |
+| 回测清单覆盖 | `cd compiler && node tools/regress.ts --catalog` | **309/309 一致** |
+| 新种子模糊测试 | `node tools/fuzz.ts --n 3000 --seed 2026112589 --show 0` | 语料种子 1957、变异体 2393、接受 391（干净 267，未验证 124）、**健全性缺陷 0（内存）/ 0（类型）**、R5b 0 |
+| 独立验收留出探针 | `node docs/tests/2026-11-25_d258_paired_assoc_binding_probes/run_probes.mjs` | **符合 24 / 不符 2**：`L01`、`L02`、`L14` 全部转为 `OK`（零诊断 + `run=0`）；仅范围外 `L15`（`D265`）与 `X02`（`G-38`）保持不符，其余 21 格结论不变 |
+| `patch_census` | `python3 docs/tests/patch_census.py compiler` | `S=51, F=21, T=6, R=302, W=106, K=38, G=9`（7 列全 `+0`） |
+| 撤回变异 M1～M5 | M1～M4 同 §8.4；新增 **M5**（撤掉 `base === env.selfType` 走 `expandSelfAssoc`） | **5/5 全红**：M1 `61/64`（`N25`/`N30`/`N34` 缺 `E0114`）、M2 `55/64`（`P11`～`P15`/`P17`～`P20` 多 `E0114`）、M3 `63/64`（`N32` 缺 `E0114`）、M4 `60/64`（`N33` 缺 `E0114`、`P18`～`P20` 多 `E0114`）、**M5 `61/64`（`P18`/`P19`/`P20` 多 `E0114`）** |
