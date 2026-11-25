@@ -11,6 +11,12 @@
       "task_id": "T-20261125-s2-3-2b-arena-elide-diff",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-25T14:14:46.512Z"
+    },
+    {
+      "seed": 437641001,
+      "task_id": "T-20261125-s2-3-2b-arena-elide-diff",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-25T14:46:08.603Z"
     }
   ]
 }
