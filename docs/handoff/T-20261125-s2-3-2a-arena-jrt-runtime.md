@@ -214,3 +214,10 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-11-25 18:39:08 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261125-s2-3-2-arena-jrt/decisions/T-20261125-s2-3-2a-arena-jrt-runtime_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-25）
+
+实施时一并做，不再折返重写第 0 步：
+
+- `var r = p.get()?` 的事实纠正与处置：设计卡 §2.5 的 R3 边界表写“ownership_checker 同判不挂域锁，全仓 0 既有语料漂移”，与代码不符。verify/ownership_checker.ts 绑定处（约 :1335）对 val 和 var 一律调用 arenaDomainLockOfExpr(peeled.expr, true)，现行会给 var 也挂域锁，并在活着时报 E0202。运行期按复制位处理是对的，依据是 core/02 §2.3.1 第 4 条“借用绑定仍只由……直接局部绑定 `val r = p.get()?`……产生”（封闭列举），另有 specs/tests/37 的 R12“var c = x.get()?……c 是普通局部”。但交接单规定本单只搬迁检查器、不改结论，所以：① 检查器接入 classifyArenaGetRole 时，必须保持 var 现行挂锁行为不变（偏严但健全）；② R3 全量一致性测试把“检查器对 var 挂锁、运行期复制”声明为唯一允许的不对称，逐条列明，不许笼统放宽断言；③ 在 docs/ledger/compiler.md 新登记一条 D 项（先核对当前最大 D 号），记下检查器对 `var r = p.get()?` 的 E0202 偏严，交用户排期；④ 若实施方认为必须在本单撤掉这道锁，那属于检查器新增接受、结论改变，须同步改 impact-predict 并走 NEED_HUMAN，不得自行改。
+- 检查器经 BcExpr.src / BcStmt.srcStmt 接入 classifyArenaGetRole 时，src 字段是可选的（borrow_cfg/ir.ts 里 BcExpr 的 src?: CoreExpr）。遇到 arena get/get_opt/get_mut 调用却取不到 src 的情况，必须失败关闭：内部断言，或保留旧判定并经 skip() 记账；不得默认按复制位或不挂锁放行。impact_scan 零漂移要在这条防线落地之后再测。
