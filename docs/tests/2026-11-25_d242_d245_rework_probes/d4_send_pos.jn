@@ -1,0 +1,8 @@
+// 期望：零诊断（Send 载荷：Vec<String>、枚举 i64 载荷、别名 Send 结构体、rwlock 平凡结构体）；vnext
+struct P { n: i64, s: String }
+type PA = P
+enum E { N, A(i64) }
+static G1: shared(mutex) Vec<String> = new shared(mutex) Vec.new()
+static G2: shared(mutex) E = new shared(mutex) E.N
+static G3: shared(mutex) PA = new shared(mutex) P { n: 1, s: "x" }
+static G4: shared(rwlock) P = new shared(rwlock) P { n: 1, s: "x" }

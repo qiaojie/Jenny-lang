@@ -1,0 +1,28 @@
+// 期望：零诊断（别名实参、别名被测值、嵌套同型、显式脱壳、泛型载荷同型）
+struct Node { kind: i64 }
+type N = Node
+type I = i64
+struct Box<T> { v: T }
+enum Opt<T> { N, V(T) }
+type OI = Opt<i64>
+struct Outer { n: N }
+fn f1(b: Box<i64>) -> i64 {
+  if b is Box<I> { v: k } { return k }
+  return 0
+}
+fn f2(o: OI) -> i64 {
+  if o is Opt<i64>.V(k) { return k }
+  if o is Opt.V(k) { return k }
+  return 0
+}
+fn f3(o: Outer) -> i64 {
+  match o { Outer { n: Node { kind: k } } -> { return k } }
+}
+fn f4(h: heap Node) -> i64 {
+  if *h is Node { kind: k } { return k }
+  return 0
+}
+fn f5(x: Opt<Node>) -> i64 {
+  if x is Opt.V(Node { kind: k }) { return k }
+  return 0
+}

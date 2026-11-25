@@ -1,0 +1,3 @@
+// 期望：E0704（Vec<handle S> 非 Send）；vnext
+struct S { n: i64 }
+static G: shared(mutex) Vec<handle S> = new shared(mutex) Vec.new()

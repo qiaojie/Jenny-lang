@@ -1,0 +1,29 @@
+// 期望：零诊断（Self/泛型 impl 内同型结构与变体模式不误拒）
+struct Node { kind: i64 }
+enum E { A, B(i64) }
+struct Box<T> { v: T }
+enum Opt<T> { N, V(T) }
+impl Node {
+  pub fn k(self) -> i64 {
+    if self is Node { kind: k } { return k }
+    return 0
+  }
+}
+impl E {
+  pub fn n(self) -> i64 {
+    match self {
+      E.A -> { return 0 }
+      E.B(x) -> { return x }
+    }
+  }
+}
+impl<T> Box<T> {
+  pub fn get(self) -> T {
+    match self { Box { v: x } -> { return x } }
+  }
+}
+impl<T> Opt<T> {
+  pub fn has(self) -> bool {
+    match self { Opt.N -> { return false } Opt.V(_) -> { return true } }
+  }
+}

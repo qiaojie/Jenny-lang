@@ -1,0 +1,6 @@
+// 期望：E0345（元组变体载荷 i64 与 Node 不相容）
+struct Node { kind: i64 }
+enum W { P(i64, i64) }
+fn f(x: W) -> i64 {
+  match x { W.P(Node { kind: k }, _) -> { return k } }
+}

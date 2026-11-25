@@ -1,0 +1,5 @@
+// 期望：E0106（非 @tls 全局 static 整体重赋值）；vnext
+static G: shared(mutex) i64 = new shared(mutex) 1
+fn f() -> void {
+  G = new shared(mutex) 2
+}

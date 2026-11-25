@@ -1,0 +1,3 @@
+// 期望：零诊断？（@tls static 持 shared(mutex) 非 Send 载荷不走全局 Send 判定）——仅记录
+struct Doc { a: BumpArena }
+@tls static T: Doc = Doc { a: BumpArena.new(64) }

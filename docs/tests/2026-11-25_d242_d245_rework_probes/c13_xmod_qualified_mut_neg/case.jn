@@ -1,0 +1,7 @@
+// 期望：E0106 ×2（模块限定 @tls static 调 mut self 方法、以 mut 实参传入）；vnext
+module case
+import pkga
+
+fn bump(mut d: pkga.Doc) -> void { d.n = d.n + 1 }
+pub fn bad1() -> void { pkga.T_DOC.inc() }
+pub fn bad2() -> void { bump(mut pkga.T_DOC) }

@@ -1,0 +1,5 @@
+// 期望：E0106（模块限定的 @tls static 字段赋值）；vnext
+module case
+import pkga
+
+pub fn bad() -> void { pkga.T_DOC.n = 2 }

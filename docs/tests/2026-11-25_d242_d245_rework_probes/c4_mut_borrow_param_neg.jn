@@ -1,0 +1,5 @@
+// 期望：E0106（@tls static 以 mut 实参传入）；vnext
+struct Doc { n: i64 }
+@tls static T_DOC: Doc = Doc { n: 7 }
+fn bump(mut d: Doc) -> void { d.n = d.n + 1 }
+fn f() -> void { bump(mut T_DOC) }

@@ -1,0 +1,16 @@
+# case
+
+```jenny_decl
+module case
+
+pub enum E {
+  A,
+  B(i64)
+}
+
+pub struct Node {
+  pub kind: i64
+}
+
+pub fn good(e: E, n: Node) -> i64
+```

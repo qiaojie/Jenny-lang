@@ -1,0 +1,7 @@
+// 期望：E0345（配对蓝图声明：Node 被测值匹配 E.B 变体）
+module case
+
+pub fn good(e: E, n: Node) -> i64 {
+  if n is E.B(k) { return k }
+  return 0
+}

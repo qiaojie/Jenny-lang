@@ -1,0 +1,6 @@
+// 期望：E0345（str 与 Node 不相容）
+struct Node { kind: i64 }
+fn f(s: str) -> i64 {
+  if s is Node { kind: k } { return k }
+  return 0
+}

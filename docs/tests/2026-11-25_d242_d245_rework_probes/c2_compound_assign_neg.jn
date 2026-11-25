@@ -1,0 +1,7 @@
+// 期望：E0106（@tls static 字段复合赋值）；vnext
+struct Doc { n: i64 }
+@tls static T_DOC: Doc = Doc { n: 7 }
+fn f() -> i64 {
+  T_DOC.n += 1
+  return T_DOC.n
+}

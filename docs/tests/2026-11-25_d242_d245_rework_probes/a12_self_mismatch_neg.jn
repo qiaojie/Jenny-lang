@@ -1,0 +1,9 @@
+// 期望：E0345（impl Node 内 self 匹配异型 Other 结构模式）
+struct Node { kind: i64 }
+struct Other { kind: i64 }
+impl Node {
+  pub fn k(self) -> i64 {
+    if self is Other { kind: k } { return k }
+    return 0
+  }
+}

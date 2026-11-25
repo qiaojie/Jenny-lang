@@ -1,0 +1,4 @@
+// 期望：E0704（别名指向含 BumpArena 的结构体）；vnext
+struct Doc { a: BumpArena }
+type D = Doc
+static G: shared(mutex) D = new shared(mutex) Doc { a: BumpArena.new(64) }

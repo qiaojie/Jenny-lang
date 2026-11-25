@@ -1,0 +1,9 @@
+// 期望：同包兄弟模块限定访问静态绑定：字段赋值 / 整体赋值报 E0106，own / own self 报 E0211；vnext
+module case
+import case.ext
+
+fn eat(own d: ext.Doc) -> i64 { return d.n }
+pub fn w1() -> void { ext.T_DOC.n = 2 }
+pub fn w2() -> void { ext.G = new shared(mutex) 2 }
+pub fn o1() -> i64 { return eat(own ext.T_DOC) }
+pub fn o2() -> i64 { return ext.T_DOC.take() }

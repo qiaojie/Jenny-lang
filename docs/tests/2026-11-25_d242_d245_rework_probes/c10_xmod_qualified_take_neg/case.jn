@@ -1,0 +1,5 @@
+// 期望：E0211（模块限定 @tls static 调 own self 方法）；vnext
+module case
+import pkga
+
+pub fn bad() -> i64 { return pkga.T_DOC.take() }
