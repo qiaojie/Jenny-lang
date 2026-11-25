@@ -114,7 +114,8 @@
 - `cd compiler && node tools/docs_audit.ts`：**失效链接 0 个**（145 个文件）。
 - `cd compiler && node tools/impact_scan.ts`（对照 `origin/develop`）：**可比 4605；相同 4605；新增拒绝 0；新增接受 0；其他诊断变化 0**（26 个内容不同文件均为本单清理 `exec: skip` / `W0307-P2` 的既有 `expect: -` 正例）。
 - `cd compiler && node tools/fuzz.ts --n 3000 --seed 2026112503`：**变异体 2414（跳过 586），参考执行累计 476,257 步，接受 378（干净 276，未验证 102），健全性缺陷 0（内存）/ 0（类型），R5b 不可达变多 0**。
-- `cd compiler && node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**待提交后终测记录**。
+- `node tools/preflight.ts --task T-20261125-s2-3-2a-arena-jrt-runtime --base origin/develop`：**退出码 0（8/8 PASS，覆盖 `75763036`）**。
+- **实现提交：** `75763036`（`[agy-code] feat(compiler): 实现 S2.3-2a Arena jrt 运行期语义与单发射出口`）。
 
 ### 5. 没做 / 交接给第 2 单（`T-20261125-s2-3-2b-arena-elide-diff`）
 
