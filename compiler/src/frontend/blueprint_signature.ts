@@ -11,11 +11,13 @@
 //   2. 属性（D195，E0114）：`.jn` 可以省略，自动沿用 `.jni`；两侧都写须一致；`.jni` 未写而 `.jn` 新增报 E0114。
 //   3. 可见性（D194，E0114）：`.jn` 可以省略，以 `.jni` 为准；两侧都写须一致。
 //   4. 类型体（D196、D197，E0114）：`.jn` 可以重述 `.jni` 已声明的 `struct` / `enum` / `error`，但须完全一致（按类型身份口径）。
-//   5. 未在蓝图声明的 `pub` 项（D198，E0115）：`.jn` 中的 `pub` 函数、方法、类型、常量、静态变量须已在 `.jni` 声明；私有项不报。
+//   5. 配对 `impl` 关联类型绑定与 `Self.Name` 展开（D258，E0114）：两侧都写了同一关联类型绑定时须解析到同一类型；方法签名里的 `Self` / `Self.Name` 按本 `impl` 目标与绑定展开后再比较，trait `impl` 中省略 `pub`/`pkg` 的方法同样参与比较。
+//   6. 未在蓝图声明的 `pub` 项（D198，E0115）：`.jn` 中的 `pub` 函数、方法、类型、常量、静态变量须已在 `.jni` 声明；私有项不报。
 // ============================================================================
 
 import { declKeyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
 import type {
+  AssocTypeBinding,
   AssocTypeDecl,
   Attribute,
   EnumDecl,
@@ -68,10 +70,19 @@ interface AliasIndex {
   readonly allFiles: readonly ModuleFile[];
 }
 
+interface SelfAssocEntry {
+  readonly bound: TypeExpr;
+  readonly env: Env;
+}
+
 interface Env {
   /** 名字 → 规范化后的写法（impl 形参 / 方法类型形参 / 别名形参的位置归一或实参代入） */
   readonly bind: ReadonlyMap<string, string>;
   readonly aliases: AliasIndex;
+  /** 当前 impl 块的规范 Self 类型串（仅 impl 内有效；trait 声明内为 undefined，保留抽象 Self） */
+  readonly selfType?: string;
+  /** 当前 impl 块的关联类型绑定表（用于按本 impl 绑定展开 Self.Name，台账 D258） */
+  readonly selfAssoc?: ReadonlyMap<string, SelfAssocEntry>;
 }
 
 function serAny(x: unknown, env: Env): string {
@@ -88,27 +99,59 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
   switch (t.kind) {
     case "TypeName": {
       const single = t.path.length === 1;
-      const args = t.segArgs[t.segArgs.length - 1] ?? [];
-      if (single && args.length === 0) {
+      const firstArgs = t.segArgs[0] ?? [];
+      // 台账 D258（设计卡 FC-2/FC-3/FC-6）：impl 内 Self 与 Self.Name 按本 impl 目标与关联类型绑定展开，seen 阻断自引用循环
+      if (t.path[0] === "Self" && firstArgs.length === 0) {
+        if (single) {
+          if (env.selfType !== undefined) return env.selfType;
+        } else if (env.selfAssoc !== undefined) {
+          const assocName = t.path[1]!;
+          const hit = env.selfAssoc.get(assocName);
+          const cycleKey = `selfAssoc:${assocName}`;
+          if (hit !== undefined && !seen.has(cycleKey)) {
+            const headSer = ser(hit.bound, hit.env, new Set([...seen, cycleKey]));
+            if (t.path.length === 2) return headSer;
+            const tail = t.path.slice(2).map((s, i) => {
+              const a = t.segArgs[i + 2] ?? [];
+              return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
+            }).join(".");
+            return `${headSer}.${tail}`;
+          }
+        }
+      }
+      if (single && firstArgs.length === 0) {
         const b = env.bind.get(t.path[0]!);
         if (b !== undefined) return b;
       }
       const idKey = t.declKey;
+      // 设计卡 FC-4：具体关联类型投影（declSegs < path.length，如 Holder.Item / dep.Holder.Item / W<i64>.Item）保留尾段，不塌缩为宿主类型
+      const segs = idKey !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
+      const isConcreteProj = idKey !== undefined && segs < t.path.length;
+      const hostArgs = t.segArgs[segs - 1] ?? [];
       const alias =
         (idKey !== undefined ? env.aliases.byKey.get(idKey) : undefined) ??
         (single && idKey === undefined ? env.aliases.byName.get(t.path[0]!) : undefined);
       const seenKey = idKey ?? (single ? t.path[0]! : t.path.join("."));
-      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === args.length) {
+      const renderTail = (): string =>
+        t.path.slice(segs).map((s, i) => {
+          const a = t.segArgs[segs + i] ?? [];
+          return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
+        }).join(".");
+      if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === hostArgs.length) {
         const bind = new Map<string, string>();
-        alias.typeParams.forEach((tp, i) => bind.set(tp.name, ser(args[i]!, env, seen)));
-        return ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, seenKey]));
+        alias.typeParams.forEach((tp, i) => bind.set(tp.name, ser(hostArgs[i]!, env, seen)));
+        const base = ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, seenKey]));
+        return isConcreteProj ? `${base}.${renderTail()}` : base;
       }
       if (idKey !== undefined) {
-        return args.length === 0 ? `@${idKey}` : `@${idKey}<${args.map((x) => ser(x, env, seen)).join(",")}>`;
+        const base = hostArgs.length === 0 ? `@${idKey}` : `@${idKey}<${hostArgs.map((x) => ser(x, env, seen)).join(",")}>`;
+        return isConcreteProj ? `${base}.${renderTail()}` : base;
       }
+      // 设计卡 FC-5：抽象形参关联类型投影（如 T.Item）首段按位置归一，避免形参改名误报 E0114
       return t.path.map((s, i) => {
         const a = t.segArgs[i] ?? [];
-        return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
+        const head = i === 0 && a.length === 0 ? (env.bind.get(s) ?? s) : s;
+        return a.length === 0 ? head : `${head}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
       }).join(".");
     }
     case "TypeNullable": return `${ser(t.inner, env, seen)}?`;
@@ -176,35 +219,91 @@ function implKeyOf(d: ImplDecl, aliases: AliasIndex): string {
   return `|${ser(d.target, env)}`;
 }
 
+interface ImplBlockInfo {
+  readonly decl: ImplDecl;
+  readonly key: string;
+  readonly label: string;
+  readonly isTraitImpl: boolean;
+  readonly selfType: string;
+  readonly env: Env;
+  readonly assocs: ReadonlyMap<string, SelfAssocEntry>;
+}
+
+function implBlockInfoOf(it: ImplDecl, aliases: AliasIndex): ImplBlockInfo {
+  const key = implKeyOf(it, aliases);
+  const label = it.forType !== null ? `${printType(it.target)} for ${printType(it.forType)}` : printType(it.target);
+  const bind = new Map<string, string>();
+  it.typeParams.forEach((tp, i) => bind.set(tp.name, `?${i}`));
+  const baseEnv: Env = { bind, aliases };
+  const selfType = ser(it.forType ?? it.target, baseEnv);
+  const assocs = new Map<string, SelfAssocEntry>();
+  const env: Env = { bind, aliases, selfType, selfAssoc: assocs };
+  for (const m of it.members) {
+    if (m.kind === "AssocTypeBinding" && !assocs.has(m.name)) {
+      assocs.set(m.name, { bound: m.bound, env });
+    }
+  }
+  return { decl: it, key, label, isTraitImpl: it.forType !== null, selfType, env, assocs };
+}
+
 interface FnEntry {
   readonly fn: FnDecl;
   /** impl 实体键（自由函数为 null）；impl 形参名按位置 */
   readonly implKey: string | null;
   readonly implTps: readonly TypeParam[];
   readonly implLabel: string | null;
+  readonly isTraitImpl: boolean;
+  readonly selfType?: string;
+  readonly selfAssoc?: ReadonlyMap<string, SelfAssocEntry>;
 }
 
-function collectFns(file: ModuleFile, aliases: AliasIndex): Map<string, FnEntry> {
-  const out = new Map<string, FnEntry>();
+function collectDecls(file: ModuleFile, aliases: AliasIndex): {
+  readonly fns: Map<string, FnEntry>;
+  readonly impls: Map<string, ImplBlockInfo[]>;
+} {
+  const fns = new Map<string, FnEntry>();
+  const impls = new Map<string, ImplBlockInfo[]>();
   for (const it of file.items as readonly TopDecl[]) {
-    if (it.kind === "FnDecl") out.set(it.name, { fn: it, implKey: null, implTps: [], implLabel: null });
-    else if (it.kind === "ImplDecl") {
-      const key = implKeyOf(it, aliases);
-      const label = printType(it.forType ?? it.target);
+    if (it.kind === "FnDecl") {
+      fns.set(it.name, { fn: it, implKey: null, implTps: [], implLabel: null, isTraitImpl: false });
+    } else if (it.kind === "ImplDecl") {
+      const info = implBlockInfoOf(it, aliases);
+      const list = impls.get(info.key) ?? [];
+      list.push(info);
+      impls.set(info.key, list);
+      const fnLabel = printType(it.forType ?? it.target);
       for (const m of it.members) {
-        if (m.kind === "FnDecl") out.set(`${key}.${m.name}`, { fn: m, implKey: key, implTps: it.typeParams, implLabel: label });
+        if (m.kind === "FnDecl") {
+          fns.set(`${info.key}.${m.name}`, {
+            fn: m,
+            implKey: info.key,
+            implTps: it.typeParams,
+            implLabel: fnLabel,
+            isTraitImpl: info.isTraitImpl,
+            selfType: info.selfType,
+            selfAssoc: info.assocs,
+          });
+        }
       }
     }
   }
-  return out;
+  return { fns, impls };
 }
 
-/** 两侧的类型形参各自按位置归一：impl 形参 `?i`、方法类型形参 `!j` */
-function envOf(e: FnEntry, aliases: AliasIndex): Env {
+/** 两侧的类型形参各自按位置归一：impl 形参 `?i`、方法类型形参 `!j`；fallbackAssoc 仅在 .jn 省略某绑定（已由 E0511 报）时用于避免 Self.Name 叠报 E0114 */
+function envOf(e: FnEntry, aliases: AliasIndex, fallbackAssoc?: ReadonlyMap<string, SelfAssocEntry>): Env {
   const bind = new Map<string, string>();
   e.implTps.forEach((tp, i) => bind.set(tp.name, `?${i}`));
   e.fn.typeParams.forEach((tp, j) => bind.set(tp.name, `!${j}`));
-  return { bind, aliases };
+  let selfAssoc = e.selfAssoc;
+  if (fallbackAssoc !== undefined && fallbackAssoc.size > 0) {
+    const merged = new Map<string, SelfAssocEntry>(fallbackAssoc);
+    if (e.selfAssoc !== undefined) {
+      for (const [k, v] of e.selfAssoc) merged.set(k, v);
+    }
+    selfAssoc = merged;
+  }
+  return { bind, aliases, selfType: e.selfType, selfAssoc };
 }
 
 function serExpandedConstraints(exp: ExpandedConstraints, env: Env, seen?: ReadonlySet<string>): string {
@@ -258,7 +357,7 @@ function attrDiffs(bpAttrs: readonly Attribute[] | undefined, imAttrs: readonly 
 /** 一对同键函数的差异清单（空 = 一致） */
 function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex): string[] {
   const out: string[] = [];
-  const be = envOf(bp, aliases), ie = envOf(im, aliases);
+  const be = envOf(bp, aliases), ie = envOf(im, aliases, bp.selfAssoc);
   const bf = bp.fn, mf = im.fn;
   // 可见性（D194）：.jn 可以省略以沿用 .jni；两侧都写须一致
   if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) {
@@ -458,8 +557,8 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
       continue;
     }
     const ds = fnDiffs(
-      { fn: bf, implKey: bp.name, implTps: bp.typeParams, implLabel: bp.name },
-      { fn: mf, implKey: im.name, implTps: im.typeParams, implLabel: im.name },
+      { fn: bf, implKey: bp.name, implTps: bp.typeParams, implLabel: bp.name, isTraitImpl: false },
+      { fn: mf, implKey: im.name, implTps: im.typeParams, implLabel: im.name, isTraitImpl: false },
       aliases,
     );
     if (ds.length > 0) out.push(`方法 \`${bf.name}\`：${ds.join("；")}`);
@@ -537,12 +636,47 @@ export function blueprintSignatureMismatches(
   allModules: readonly ModuleFile[] = [],
 ): SigMismatch[] {
   const aliases = buildAliases(bp, im, allModules);
-  const bpFns = collectFns(bp, aliases), imFns = collectFns(im, aliases);
+  const bpCol = collectDecls(bp, aliases), imCol = collectDecls(im, aliases);
+  const bpFns = bpCol.fns, imFns = imCol.fns;
   const out: SigMismatch[] = [];
 
-  // 1. 同键函数 / 方法签名、声明属性、可见性（E0114）
+  // 1a. 配对 impl 实体的关联类型绑定一致性（台账 D258、设计卡 FC-1，surface/02 §1，E0114）
+  for (const [key, imBlocks] of imCol.impls) {
+    const bpBlocks = bpCol.impls.get(key);
+    if (bpBlocks === undefined) continue;
+    const bpAssocs = new Map<string, SelfAssocEntry>();
+    for (const blk of bpBlocks) {
+      for (const [name, entry] of blk.assocs) {
+        if (!bpAssocs.has(name)) bpAssocs.set(name, entry);
+      }
+    }
+    if (bpAssocs.size === 0) continue;
+    for (const imBlk of imBlocks) {
+      const ds: string[] = [];
+      for (const m of imBlk.decl.members) {
+        if (m.kind !== "AssocTypeBinding") continue;
+        const bpEntry = bpAssocs.get(m.name);
+        if (bpEntry === undefined) continue;
+        const bt = ser(bpEntry.bound, bpEntry.env);
+        const mt = ser(m.bound, imBlk.env);
+        if (bt !== mt) {
+          ds.push(`关联类型 \`${m.name}\`：.jni \`${printType(bpEntry.bound)}\`，.jn \`${printType(m.bound)}\``);
+        }
+      }
+      if (ds.length > 0) {
+        out.push({
+          code: E0114,
+          span: imBlk.decl.span,
+          message: `.jn 的 \`impl ${imBlk.label}\` 关联类型绑定与 .jni 声明不一致：${ds.join("；")}（surface/02 §1）`,
+          fixRecipe: FIX_E0114,
+        });
+      }
+    }
+  }
+
+  // 1. 同键函数 / 方法签名、声明属性、可见性（E0114；设计卡 FC-2：trait impl 中省略 pub/pkg 的方法同样参与比较）
   for (const [key, b] of bpFns) {
-    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg") continue;
+    if (b.fn.vis !== "pub" && b.fn.vis !== "pkg" && !b.isTraitImpl) continue;
     const m = imFns.get(key);
     if (m === undefined || m.fn.body === null) continue;
     const ds = fnDiffs(b, m, aliases);

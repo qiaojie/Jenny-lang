@@ -1,0 +1,14 @@
+// case: E0114-N29
+// spec: surface/02 §1（台账 D258）：配对 impl 关联类型绑定分别指向不同模块的同名类型（.jni `a.Foo`，.jn `b.Foo`），按解析后 declKey 身份判定不一致报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+import case.b
+
+impl Gt for H {
+  type Item = b.Foo
+  fn get(self) -> b.Foo { return b.Foo { y: "hi" } }
+}

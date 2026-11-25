@@ -1,0 +1,21 @@
+// case: E0114-P11
+// spec: surface/02 §1（台账 D258，锁定撤回变异 M2）：同模块配对中关联类型绑定一致，方法形参与返回混写 `Self.Item` 与具体类型 `str`，按本 impl 绑定展开后零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  pub fn get(self) -> str { return self.s }
+  pub fn id(self, x: str) -> Self.Item { return x }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val a: str = h.get()
+  val b: str = h.id("hello")
+  assert(a.len() == 3)
+  assert(b.len() == 5)
+  return a.len() + b.len()
+}

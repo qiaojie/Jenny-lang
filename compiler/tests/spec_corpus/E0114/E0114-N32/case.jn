@@ -1,0 +1,13 @@
+// case: E0114-N32
+// spec: surface/02 §1（台账 D258，用户决策 Q1 选 A）：trait impl 中省略 pub/pkg 的方法同样参与签名一致性比较——关联类型绑定一致但形参改名（`a` vs `b`），报 E0114（锁定撤回变异 M3）
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  fn pick(self, b: str) -> str { return b }
+}

@@ -1,0 +1,17 @@
+// case: E0114-N31
+// spec: surface/02 §1（台账 D258）：双 trait 同名关联类型 `Item`，`Gt` 两侧一致（`str`），`Gn` 两侧不一致（.jni `i64` vs .jn `str`），须报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+}
+impl Gn for Holder {
+  type Item = str
+  fn gn(self) -> str { return self.s }
+}

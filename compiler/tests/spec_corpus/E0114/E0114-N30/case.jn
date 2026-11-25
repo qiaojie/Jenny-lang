@@ -1,0 +1,13 @@
+// case: E0114-N30
+// spec: surface/02 §1（台账 D258）：泛型 impl 配对关联类型绑定不一致（.jni `type Item = Vec<T>`，.jn `type Item = Vec<i64>`），方法不引用 `Self.Item`，报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl<U: NonView> Tag for W<U> {
+  type Item = Vec<i64>
+  pub fn id(self) -> i64 { return 1 }
+}

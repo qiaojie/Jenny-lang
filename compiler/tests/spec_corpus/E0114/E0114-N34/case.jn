@@ -1,0 +1,14 @@
+// case: E0114-N34
+// spec: surface/02 §1（台账 D258）：同 impl 链式关联类型绑定不一致（.jni `type A = str; type B = Self.A`，.jn `type A = str; type B = i64`），展开 `Self.A` 后报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl Gt for H {
+  type A = str
+  type B = i64
+  pub fn tag(self) -> i64 { return 1 }
+}

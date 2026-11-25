@@ -1,0 +1,15 @@
+// case: E0114-P17
+// spec: surface/02 §1（台账 D258，跨包正例）：依赖包 acme 配对的 mod.jni 写 `type Item = MyStr; fn get(self) -> Self.Item`、mod.jn 写 `type Item = str; fn get(self) -> str`，消费包调用 `acme.via_gt(h)` 零诊断且 jrt 实跑断言值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import acme
+
+pub fn good() -> i64 {
+  val h: acme.Holder = acme.Holder { s: "jenny!" }
+  val s: str = acme.via_gt(h)
+  assert(s.len() == 6)
+  return s.len()
+}

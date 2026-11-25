@@ -1,0 +1,24 @@
+```jenny_decl
+module case
+import case.a
+
+pub type LocalStr = str
+pub struct Holder { pub s: str }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+pub trait G2 {
+  type Item
+  fn get2(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = a.MyStr
+  pub fn get(self) -> a.MyStr
+}
+impl G2 for Holder {
+  type Item = LocalStr
+  pub fn get2(self) -> Self.Item
+}
+pub fn good() -> i64
+```

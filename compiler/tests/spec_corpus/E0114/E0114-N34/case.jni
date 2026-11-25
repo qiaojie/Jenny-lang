@@ -1,0 +1,15 @@
+```jenny_decl
+module case
+
+pub struct H { pub s: str }
+pub trait Gt {
+  type A
+  type B
+  fn tag(self) -> i64
+}
+impl Gt for H {
+  type A = str
+  type B = Self.A
+  pub fn tag(self) -> i64
+}
+```
