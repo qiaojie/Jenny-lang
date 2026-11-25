@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261125-d258-paired-assoc-binding.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261125-s2-wave1b
-- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：dfd15f5c
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h14m（Agent 1h2m + 测试 11m43s）；消耗：agy 932.4k · claude 3.29M ($2.63)
+- 工作分支：orch/T-20261125-d258-paired-assoc-binding；最新提交：c5ff7e86
+- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h20m（Agent 1h2m + 测试 17m20s）；消耗：agy 932.4k · claude 3.29M ($2.63)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-11-25 22:55:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-d258-paired-assoc-binding |
 | 2026-11-25 23:11:11 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-25 23:24:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ef8b3807 |
+| 2026-11-25 23:29:44 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261125-d258-paired-assoc-binding |
 
 ## 主控实测
 
