@@ -1,0 +1,128 @@
+# T-20261126-s2-3-3-arena-closeout：`S2.3-3` Arena 矩阵、模糊测试与语料收口（并入 `D261`），做 `S2.3` 整体准出自检
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261126-s2-3-3-arena-closeout` 第 2 单，依赖第 1 单 [`T-20261126-d267-d268-closure-prop-assert`](./T-20261126-d267-d268-closure-prop-assert.md)（`D267` 修好后 P-35 T12b 的回调写法才能写成过检程序）。与 `B-20261125-s2-wave1b` 第 3 单并行（用户 2026-11-26 确认）。
+- **分支和起点：** 编排器在第 1 单合入 `origin/develop` 后，从最新 `origin/develop` 自动创建 `orch/T-20261126-s2-3-3-arena-closeout`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **结构设计卡：** 本单含第 0 步（`step0_required: true`），方案写在任务日志的“第 0 步”一节（规模与 `S2.2-4` 同类，不另起设计卡；第 0 步若判断需要单独设计卡，在“## 待裁定项”说明）。
+- **规范变更级别：**
+  - 不改规范语义。35 号语料的 `mode` 翻转与状态表更新属语料维护。
+  - `D261` 按现行条文（core/02 §2.3.1 第 4 条、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md) R12）放宽检查器，不改规范。
+  - 发现规范没写明或卷间矛盾的，登记 [`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md)，写进“## 待裁定项”，不自行择一。
+- **计划依据：** [S2 收官计划](../plan/s2_closure_execution_plan.md) §4 `S2.3-3` 一行（“`E0322`–`E0329` 全转 `run`、35 号转 `run`、矩阵扩格、绕检反例运行级验证与新种子 Fuzz；`S2.3` 归属 `gated` 跳过清零、`E34` `capability=0`”）；先例 [`S2.2-4` 交接单](./T-20261116-s2-2-4-matrix-fuzz-corpus.md)（句柄运行时的同类收口）。
+
+## 背景与起点实测（`develop` @ `3ae67217`，起草时实测，开工时复测）
+
+- **规范语料：** `E0322`～`E0329` 共 60 条，已全部是 `mode: run`；指向 `S2.3-2` 的 26 条 `exec: skip` 已由 2a 清零。剩下 `E0329-P5`（纯 `.jni` 外部蓝图无实现体）一条 `exec: skip`，其余与 Arena 无关的 `exec: skip` 属 `gc` / `async`。所以计划里“全转 `run`”的语料部分基本已完成，本单只做核对与补缺。
+- **35 号：** `A11-N1`（`E0322`）、`A12-N1`（`E0327`）、`A15-N1`（`E0322`）仍是 `mode=parse`，检查器已报出期望码；`A9-N1`（`gc`，门禁 `E0109`）、`A10-N1`、`A16-*` 属 `gc` 等后续切片。
+- **`skip_gate --census`：** `gated` 全部单元 40、被接受单元 1（`gated/E0221`）；门禁内跳过按归属 `S2.3–S4.1` 4 处、`S3.4` 36 处。归属 `S2.3–S4.1` 的跳过点把 `gc` / `arena` / `shared` / `raw` 混在一起，例如 `verify/ownership_checker.ts` 的 `bind-ann`（:1385）、`E0214` 字段移出（:3153）、`E0221`（:4109），以及 `decl_check/context.ts` 的 `lastGatedOwner` 与 `GATED_CTOR_OWNER`。
+- **矩阵：** `tools/soundness_matrix.ts`（E27 / E28 / E29）目前没有 Arena 形态格（句柄形态由 `S2.2-4` 加入）。
+- **`fuzz.ts`：** 没有任何 Arena 生成算子（`S2.3-1a` 日志明确留给本单）。
+- **已有的运行级格：** 2a 落地了反例运行级格 `ANV-1`～`ANV-8` 与 P-35 P1～P11、N19、T1～T5、T12、T12b；2b 的 `E41` 已做开 / 关消除差分。本单复用，不重做。
+- **验收线留下的两项检查器偏严观察**（2a [第 2 次返工复核报告](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md)“需留意事项”第 3 条，基线相同、规范未明写、未登记）：`p.get_mut()?.bump()`（默认轨可写借用作 `mut self` 接收者）报 `E0106`；`arena` 胖指针上 `p is null` 报 `E0345`。
+
+## 必读
+
+- next/04 全卷（重点 §2～§4、§6、§9）；[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §4～§7、附录 B；P-07 §3.3、§3.4；P-21 乙；
+- 2a / 2b 设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)（反例运行级格、R3 一致性守卫、`ArenaEmitter` 单一出口）与两单验收报告；
+- [35 号](../design/specs/tests/35_k0_axiom_examples.md) A11、A12、A15 各节与 §5、§6 状态表；
+- 台账 [`D261`](../ledger/compiler.md#d261)；[`G-35`～`G-37`](../ledger/spec_gap_ledger.md)、[`T14`](../ledger/compiler.md)（不处理，只避开）；
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5。
+
+## 用户已定
+
+- 2026-11-26：`S2.3-3` 本批开跑，前置第 1 单（`D267` + `D268`）；`D261` 并入本单；与 wave1b 第 3 单并行。
+
+---
+
+## 第 0 步（`STEP0_IMPL`，先不改代码）
+
+建任务日志 `docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md`，在“第 0 步”一节写清：
+
+1. **起点复测：** 上面“起点实测”的每个数字在本单起点重测一遍（规范语料 Arena 码条数与 `exec` 状态、35 号 Arena 条目、`skip_gate --census` 四类与归属、三个矩阵格数、`fuzz` 算子清单）。不一致的逐条写明。
+2. **`gated` 清点：** 列出所有归属含 `S2.3` 或描述含 `arena` 的 `gated` 跳过点（文件:行、规则、触发它的单元）。逐个给方案：Arena 类型在这里应该得到什么精确判定（引规范条文）。目标是 Arena 部分全部改为精确判定、不再 `skip`；剩下的 `gc` / `shared` / `raw` 部分把归属改写成各自切片（如 `S2.4`、`S3.x`），不能留“`S2.3–S4.1`”这种含 `S2.3` 的区间。
+3. **矩阵扩格方案（E27 / E28 / E29）：**
+   - **来源：** `new arena(a) T` 得到的 `arena T`、`arena(mut) T`、`arena []T` / `arena(mut) []T`（含 `alloc_slice_fill`）、`arena str`（`alloc_str`）、默认轨 `get()?` / `get_mut()?` 借出的值、`@safe` 直访；
+   - **中转：** 绑定（`val` / `var`）、实参（只读 / `mut` / `own`）、结构体 / 元组 / 定长数组字段、闭包捕获；
+   - **去向与 kill 点：** `return`、存进外层位置、`own` 交出、域 `drop a` / 重绑 / 覆写之后再用、`mut BumpArena` 传参之后再用；
+   - E27：Arena 借出值作为借用来源的逃逸格；E28：`arena T` / `arena(mut) T` / 普通值之间的转换与兼容格；E29：`E0322`～`E0329`、`E0202`（域锁）、`E0203` 等规则格。
+   - 每类写清格数估计、期望怎么推（引条文）、接受格的 `jrt` 断言。接受格要求 `jrt` 干净（每个函数跑到 `pass`）。
+4. **`fuzz.ts` Arena 算子方案：** 建域（`BumpArena.new`）、分配（`new arena(a)`、`alloc_slice_fill`、`alloc_str`）、默认轨借出（`get()?` / `get_mut()?` / `set`）、`@safe` 直访（语句级与块级）、域 `drop` / 重绑、`mut BumpArena` 传参。说明各算子如何保证生成体大多能过检，以及健全性判据（被接受的变异体在 `jrt` 上不得出现 `UAF` / `ARENA_STALE_ACCESS` 以外的未声明违例，口径与现有判据一致）。
+5. **35 号翻转：** `A11-N1`、`A12-N1`、`A15-N1` 由 `parse` 改 `run`；M5 行其余条目逐条列去向（属 `gc` 等后续切片的不动）。同步 35 号 §5、§6 状态表。
+6. **反例运行级验证（全量）：** Arena 相关全部反例（`E0322`～`E0329` 的 `N` 格，以及其他码目录里写 Arena 的反例，如 `E0202`、`E0203`、`E0211`、`E0214`）绕过检查器送进 `jrt`，按 `ref_exec` 归类：“`jrt` 独立捕获”口径为 `ARENA_STALE_ACCESS`、`RUNTIME_BORROW_VIOLATION`、`ArenaError.Invalid` / `ArenaError.Borrowed`、`ARENA_SLICE_BAD_LENGTH`、`UAF`、`READ_MOVED`、`illtyped`；轻微事件单列。已在 `ANV-1`～`ANV-8` 里的注明出处。捕获不到的按总计划 §5 判定是规则过严、反例写法问题还是 `jrt` 缺口，登记，不在本单改规则。
+7. **`D261`：** 确认 `checkBind` 里对 `VarStmt` + `get()` 的保留分支与 `core/arena_access.ts` `classifyArenaGetRole`（`copy_slot`）的差异，给出删分支后的预期影响面（2a 的 R3 一致性守卫里“唯一允许不对称项”要随之删除）。
+8. **两项偏严观察：** 逐字摘规范相关条文，判断 `p.get_mut()?.bump()` 与 `p is null` 在规范下是否合法：
+   - 规范明写合法 → 属误拒，登台账新条目，写进“## 待裁定项”请用户定是否并入本单；
+   - 规范没写明 → 登 `G-xx`，写进“## 待裁定项”；
+   - 规范明写不合法 → 补反例语料守住，日志说明。
+9. **台账扫描（坑 5）：** 用 `Arena`、`BumpArena`、`ArenaError`、`ARENA_`、`arena`、`S2.3`、`gated`、`fuzz` 检索 `docs/ledger/`（现行与归档），逐条标“本单处理 / 不相关 / 后续切片”。
+10. **规模评估：** 超出单次实施时限（120 分钟）的，用 `NEED_HUMAN` 给出拆单方案（建议拆法：矩阵 + 35 号 + `gated` 一单，`fuzz` + 反例运行级验证一单）。
+11. **“## 待裁定项”：** 上面第 8 条及任何拿不准的规范口径都列在这里；没有就写“无”。
+
+## 编码实现（`IMPLEMENTING`）
+
+按第 0 步核对通过的方案做，每项先红后绿（起点上先跑新语料 / 新矩阵格 / 新测试，红格数写进日志）：
+
+1. **`gated` 清零：** Arena 部分改精确判定；其余改写归属。
+2. **`D261`：** 删偏严保留分支，补 `var r = p.get()?; drop a; return r.kind` 正例（`jrt` 真跑），删 R3 一致性守卫里的对应不对称项。
+3. **三个矩阵扩格**，漏报、误报为 0；新增格逐类列在日志里（每类多少格、接受多少格、期望码分布）。
+4. **`fuzz.ts` Arena 算子**，逐算子“变异体 / 接受 / 拒绝 / 跳过”计数出现在输出里。
+5. **35 号翻转与状态表。**
+6. **反例运行级验证全量执行与归类**，逐格结论进日志；新增格进 `exec_tests` 或 `ref_exec`（按现有分工）。
+7. **语料补缺：** 第 0 步核对出缺正例 / 反例的码补齐。
+8. **台账：** 本单处理的条目追加状态轨迹；新发现新增条目（先核对现行与归档两份文件的最大 D 号）。
+
+## `S2.3` 整体准出自检（G4，导出副本上跑，数字进日志）
+
+- **常规：** 四个 `*-check`；`cd compiler && node tools/regress.ts` 全部通过、`--catalog` 一致（本单属阶段准出，命中[实施 SOP](../rules/implementation_sop.md) §5 例外，**另跑一遍 `regress --full`** 并记录）；`npm run typecheck` 0 错误；`patch_census`；`impact_scan`（门禁与 `--allow-vnext` 各一遍）。
+- **准出指标：**
+  1. `E34` 被接受单元 `capability` 0；`E36` 写入冲突 0；
+  2. `skip_gate --census` 与起点对照：`capability` 0；`gated` 中归属含 `S2.3` 的清零；其余不上升；四类在全部单元与被接受单元里分列；
+  3. 三个矩阵漏报、误报为 0；
+  4. **两个没用过的种子**各跑 `fuzz --n 5000`，健全性缺陷 0。种子号写进日志，先查 `docs/orchestrator/batches/*/fuzz_seeds.json` 与历次报告，不能重复；
+  5. 补丁指标对本单起点不增加，增加的逐项写理由。
+- **撤回变异（每项至少一刀）：**
+  - `gated`：任一 Arena 精确判定退回 `skip`，`census` 或对应语料变红；
+  - `D261`：恢复保留分支，新正例转红；
+  - 矩阵：去掉一类 Arena 形态的期望推导，对应格报“码不符”；
+  - `fuzz`：关掉 Arena 算子，逐算子计数变化；
+  - 35 号：`A15-N1` 期望码改错，转红；
+  - 归类：`ARENA_STALE_ACCESS` 不算捕获，归类数字变化。
+- **`impact_scan` 判据：** 新增拒绝只能来自 `gated` 改精确判定的 Arena 写法，逐条判断是程序本来违规还是规则写错，拿不准就停下；新增接受只来自 `D261`（`var r = p.get()?`）；其余变化逐条说明。
+- **基线变化：** 规范语料、35 号、矩阵格数、`jrt_tests` / `exec_tests` 项数、`ref_exec` / `fuzz` 各类计数逐项写进日志；按 SOP 更新回测清单与 `regression_catalog.md`。
+
+## 收尾（提案与计划状态）
+
+- 实施方：P-35 卷首状态行、[提案总表](../design/specs/proposal/README.md)中 P-35 行，以及“批次 2B′ 对账表”里 P-07 §3.3、§3.4 与 P-21 乙三行，**在末尾追加**“实现完成（`S2.3-0`～`S2.3-3`），待独立验收”（只追加，不改原文）。
+- 验收线通过时追加“已验收”。
+
+## 不做什么
+
+- 不做 `gc` / `shared` / `raw` 的放开与类型补全（只改写它们的 `gated` 归属）。
+- 不改 `jrt` 的 Arena 运行期语义，不改 `E41` 消除判定器的两类前提；矩阵、`fuzz`、反例验证暴露 `jrt` 缺陷时登记，交验收线判断。
+- 不处理 `G-35`～`G-37`、`T14`；不做阶段 4 C99 后端。
+- 不修与本单无关的台账条目（`D264`～`D266` 配对比较、`D249`～`D252` 等）。
+- 不缩小范围。工作量超出预期需要拆单的，先问用户。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 第 0 步“## 待裁定项”非空；
+- `gated` 改精确判定时，规范对某种 Arena 写法的期望不明确；
+- 新算子在起点种子上的被接受变异体里出现健全性缺陷（本单引入的不能带病交，起点既有的按健全性红线分流规则处理）；
+- `impact_scan` 出现判据外的新增拒绝 / 接受；
+- 规模超出时限需要再拆。
+
+## 完成标准
+
+1. 准出指标 1～5 全部满足，撤回变异各自转红，结果写进日志。
+2. `A11-N1`、`A12-N1`、`A15-N1` 为 `run` 且通过；Arena 码规范语料除确有理由的 `exec: skip`（逐条写理由）外全部真跑。
+3. Arena 全部反例的运行级验证逐格有结论。
+4. 门禁：同上“常规”；`node tools/preflight.ts --task T-20261126-s2-3-3-arena-closeout --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0。
+5. 修法性质逐项标注；`patch_census` 对起点的增减逐项说明。
+6. 台账：`D261` 卡片状态轨迹末尾追加 `→ **已修，待独立验收**`，总览行改“待验收”。
+7. 文档闭环：任务日志含“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261126-s2-3-3-arena-closeout`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-s2-3-3-arena-closeout` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-25（Wave 1 首批完成，开 `B-20261125-s2-wave1b`）
+> **最后更新：** 2026-11-26（`S2.3-2` 两单与 wave1b 前两单合入；起草 `S2.3-3` 批次 `B-20261126-s2-3-3-arena-closeout`）
 
 ---
 
@@ -27,16 +27,19 @@
 - [x] `D247` + `D248` 健全性修复（[交接单](../handoff/T-20261125-d247-d248-trait-flow-origin.md)，批次第 7 单，依赖 1d；用户 2026-11-25 定插入）：trait 默认方法体经 `self` 写 `mut` 去向漏报 `E0203`；关联类型投影返回视图来源丢失（均为运行期 UAF） ✅ 2026-11-25 · `e433041b` · [返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md)（同修 `D257`；新登 `D254`～`D256`、`D258`）
 - [x] 批次 `B-20261122-s2-wave1` 全部 7 单完成 ✅ 2026-11-25
 - [x] 推送 `develop`（`e433041b`，含 `D247` + `D248`），编排器 `status` 标 `MERGED` 并清理工作树 ✅ 2026-11-25（`status` 收口不重写 `plan.md`，5 份批次 `plan.md` 的任务行已手工对齐，`tickets.ts` 告警清零）
-- [ ] 新批次 [`B-20261125-s2-wave1b`](../orchestrator/batches/B-20261125-s2-wave1b/plan.md)（健全性清障，2026-11-25 用户定开）：用户确认 `plan.md` 附 1 的两项规范口径 → 推送派单提交 → `node tools/orchestrator.ts run B-20261125-s2-wave1b`
-  - [ ] 第 1 单 [`T-20261125-assoc-proj-category`](../handoff/T-20261125-assoc-proj-category.md)：`D256`（健全性 Major）+ `D255` + `D254`，抽象关联类型投影的类别与约束判定统一
-  - [ ] 第 2 单 [`T-20261125-d258-paired-assoc-binding`](../handoff/T-20261125-d258-paired-assoc-binding.md)：`D258`（类型健全 Major），配对蓝图关联类型绑定不一致报 `E0114`
-  - [ ] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③
-- [ ] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一批 [`B-20261125-s2-3-2-arena-jrt`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/plan.md)，2026-11-25 起草两单，用户确认拆法，与 wave1b 并行执行：
-  - [ ] 第 1 单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)：全部运行期语义，第 0 步交两单共用的结构设计卡
-  - [ ] 第 2 单 [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)：后端检查消除开关与差分对抗测试
-- [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口（`E0321`～`E0329` 全转 `run`，`S2.3` 的 `gated` 跳过清零）：交接单待起草
-- [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对）
+- [x] ~~开批~~ ✅ 2026-11-25 · 已启动；新批次 [`B-20261125-s2-wave1b`](../orchestrator/batches/B-20261125-s2-wave1b/plan.md)（健全性清障，2026-11-25 用户定开）：用户确认 `plan.md` 附 1 的两项规范口径 → 推送派单提交 → `node tools/orchestrator.ts run B-20261125-s2-wave1b`
+  - [x] 第 1 单 [`T-20261125-assoc-proj-category`](../handoff/T-20261125-assoc-proj-category.md)：`D256`（健全性 Major）+ `D255` + `D254`，抽象关联类型投影的类别与约束判定统一 ✅ 2026-11-25 · `45565179` · [返工复核报告](../tests/2026-11-25_assoc_proj_category_acceptance_rework2.md)（新登 `D259`）
+  - [x] 第 2 单 [`T-20261125-d258-paired-assoc-binding`](../handoff/T-20261125-d258-paired-assoc-binding.md)：`D258`（类型健全 Major），配对蓝图关联类型绑定不一致报 `E0114` ✅ 2026-11-25 · `5b7834e5` · [返工复核报告](../tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md)（新登 `D263`～`D266`、`G-38`）
+  - [ ] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③（2026-11-26 实施中）
+- [x] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一批 [`B-20261125-s2-3-2-arena-jrt`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/plan.md)，2026-11-25 起草两单，用户确认拆法，与 wave1b 并行执行：
+  - [x] 第 1 单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)：全部运行期语义，第 0 步交两单共用的结构设计卡 ✅ 2026-11-25 · `d762e24b` · [第 3 次返工复核报告](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md)（顺修 `D260`、`D262`；新登 `D261`、`G-35`～`G-37`、`T14`）
+  - [x] 第 2 单 [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)：后端检查消除开关与差分对抗测试 ✅ 2026-11-26 · `5cef8fef` · [返工复核报告](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md)（新登 `D267`、`D268`）
+- [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口与 `S2.3` 准出：批次 [`B-20261126-s2-3-3-arena-closeout`](../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)（2026-11-26 起草，用户确认与 wave1b 第 3 单并行）→ 推送派单提交 → `node tools/orchestrator.ts run B-20261126-s2-3-3-arena-closeout`
+  - [ ] 第 1 单 [`T-20261126-d267-d268-closure-prop-assert`](../handoff/T-20261126-d267-d268-closure-prop-assert.md)：`D267`（闭包体 `expr?` 语句崩溃）+ `D268`（用户 `fn assert` 被改调内建，按用户 2026-11-26 裁定）
+  - [ ] 第 2 单 [`T-20261126-s2-3-3-arena-closeout`](../handoff/T-20261126-s2-3-3-arena-closeout.md)：矩阵扩格、`fuzz` Arena 算子、35 号翻转、反例运行级验证、`gated` 清零，并入 `D261`
+- [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对；排在 wave1b 第 3 单合入之后，与 `P-29` 串行——两单都改 next/00 附录 A、next/08 与模式检查）
 - [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`、`D167`（及 `D147` `val` 解构），退役 `T12`
+- [ ] 配对比较收口单（`P-26` 之后）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`：交接单待起草
 - [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）

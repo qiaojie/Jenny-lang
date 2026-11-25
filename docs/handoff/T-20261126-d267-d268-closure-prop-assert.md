@@ -1,0 +1,74 @@
+# T-20261126-d267-d268-closure-prop-assert：`D267` 闭包体 `expr?` 语句崩溃 + `D268` 用户 `fn assert` 被 `jrt` 改调内建
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261126-s2-3-3-arena-closeout` 第 1 单，无依赖。与 `B-20261125-s2-wave1b` 第 3 单并行（用户 2026-11-26 确认）。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261126-d267-d268-closure-prop-assert`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 本单不走 `STEP0_IMPL`（`step0_required: false`），但两项都要**先在任务日志里写根因定位和正交扫描结果，再写用例跑红，最后改代码**（铁律 4）。
+- **规范变更级别：**
+  - `D267`：不改规范，按现行条文修编译器。
+  - `D268`：**B 级（规则漏写），用户 2026-11-26 已裁定**，按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步在本单同批落地：surface/02 §2 测试区补充规则补一句（见下文），编译器与语料同批切换。不涉及诊断码与生成物。
+- **两项根因无关**，放一单只是因为都小、都挡 `S2.3-3`（`D267` 让 P-35 T12b 的回调写法写不成过检程序；`D268` 牵涉 Arena 检查消除的 `PURE_FREE_FNS` 白名单）。两项各自一次 `fix` 提交。
+
+## 1. `D267`：闭包体内以 `expr?` 作语句时检查器内部崩溃
+
+- **台账：** [`D267`](../ledger/compiler.md#d267)（Minor，内部崩溃，失败关闭；基线既有）。
+- **现象：** `val cb = fn() -> void ! ArenaError { may_fail(1)? }` 让 `jenny check` 抛 `TyCoverageError`（“decl_check 未报错，但 1 个值位置的表达式没有类型（`PropagateExpr`）”）；同样的语句写在普通函数体里零诊断。探针：[`s6_closure_propagate.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s6_closure_propagate.jn)（崩溃）、对照 [`s7_fn_propagate.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s7_fn_propagate.jn)（零诊断）。
+- **要做：**
+  1. **根因定位：** 找出闭包体语句位的 `PropagateExpr` 为什么没有定型 / 没回写 `ty`，与函数体的处理差在哪一处。写进日志，附文件与函数名。
+  2. **正交扫描（实施 SOP §5 G2，一个分支一个文件）：** 语句位表达式种类（`expr?`、`catch`、调用、`if` / `match` 表达式作语句、块）× 闭包形态（栈闭包 `fn[...]`、`new heap fn`、嵌套闭包、闭包作实参直接传入）× 有无错误域（`! E`、`!`、无）。逐格记“起点崩溃 / 误报 / 正常”。同一根因的格一起修；根因不同的另登台账，不顺手修。
+  3. **根本修复：** 闭包体语句位与函数体走同一个定型入口，不在崩溃点补 `ty`。
+  4. **语料：** 闭包体 `expr?` 语句正例（`jrt` 真跑，错误经 `?` 传出闭包、再由调用方处理）；扫描里起点崩溃的格各一条。放在 `?` 传播相关码的近邻正例目录，按语料目录约定选。
+  5. **连带：** `compiler/tools/arena_elide_diff.ts` 的 `CHECK_EXEMPTIONS` 现在唯一一条例外 `t12b_base_default_same` 就是因 `D267` 豁免的。修好后它会被 `verifyCheckGate` 判为“例外表里已过检的过期条目”，`E41` 转红——这是预期，把这条例外删掉，例外表清空后 `E41` 应全绿。日志写明。
+- **撤回变异：** 撤回修复，正例与扫描格转红（`TyCoverageError`），`E41` 的 `t12b_base_default_same` 过检守卫转红。
+
+## 2. `D268`：用户自定义 `fn assert` 被 `jrt` 静默改调内建断言
+
+- **台账：** [`D268`](../ledger/compiler.md#d268)（Minor，参考执行与检查器不一致）。
+- **用户裁定（2026-11-26）：** `assert` 不做全局内建，不抢占用户名字。
+  - surface/02 §2 已写明 `assert(c)` 只是**测试区内建**，`jenny_decl` 区与 `.jn` 中没有这个名字。所以 `.jn` 里用户定义的 `fn assert` 是普通函数，调用它必须执行用户函数体。
+  - **测试区里有用户声明的同名 `assert` 可见时，按用户声明解析，内建让位**（由“不抢占用户名字”推出，用户已确认按此起草）。
+- **现象：** [`s5_assert_dispatch.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5_assert_dispatch.jn)：用户 `fn assert` 体内越界下标，`run` 却是 `pass`；同体改名后（[`s5b_control.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/s5b_control.jn)）报 `INDEX_OUT_OF_BOUNDS`。原因：`backend/js/gen.ts` 对“非局部绑定、名为 `assert` 的 `IdentExpr`”一律发 `rt.assertTrue`，不看名字决议到谁。`backend/js/arena_elide.ts` 的 `PURE_FREE_FNS` 白名单按同一口径把 `assert` 当纯内建（探针 [`h12_user_assert_cb.jn`](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_probes/h12_user_assert_cb.jn)）。
+- **要做：**
+  1. **规范（同批）：** surface/02 §2“测试区补充规则”的 `assert(c)` 一条末尾补一句，意思是：`assert` 不是保留名，测试区里若有用户声明的同名 `assert` 可见，按用户声明解析，内建让位（用户 2026-11-26 裁定，台账 `D268`）。措辞按规范卷文风写，不新增诊断码。
+  2. **单一判定：** “这个调用是否是测试区内建 `assert`”只在一处判定（按名字决议结果：只有在测试区、且该名字没有决议到任何用户声明时才是内建）。生成器与 `arena_elide.ts` 的 `PURE_FREE_FNS` 都读这一处，不各写一份名字比较。判定放在后端可用的中立位置，**后端不得 import `verify/`**（独立性护栏）。
+  3. **检查器：** 不对用户定义的 `assert` 报 `E0317`（现状已如此，补正例守住）。核对检查器对测试区 `assert(c)` 的 `bool` 参数检查：用户 `assert` 遮蔽时，按用户函数签名检查实参，不再套内建规则。
+  4. **语料与测试：**
+     - `.jn` 里用户 `fn assert` 被调用：`run` 级断言用户函数体执行（副作用或故障可见，如 `s5` 应报 `INDEX_OUT_OF_BOUNDS`）；
+     - 测试区里用户 `assert` 遮蔽内建（`.jni` 声明 `pub fn assert`、`jenny_test` 区调用）：执行的是用户函数；
+     - 测试区没有用户声明时内建 `assert` 照旧（既有语料应已覆盖，核对后在日志写出处）；
+     - Arena 检查消除：用户 `assert` 内含回调 / 写操作时不得当纯函数消除（`E41` 补一条开 / 关消除差分用例，参照 `h12`）。
+- **撤回变异：** ① 生成器退回按名字发 `rt.assertTrue`，`s5` 同构正例转红；② `PURE_FREE_FNS` 退回按名字白名单，`E41` 新用例转红。
+
+## 必读
+
+- 台账卡片 `D267`、`D268`；[2b 验收报告](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance.md) §6；
+- surface/02 §2（测试区补充规则）；next/00 中 `?` 传播与闭包定型的条文；
+- [实施 SOP](../rules/implementation_sop.md) §4.1（修法性质）、§4.2、§5（G2 一个分支一个文件）；[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步。
+
+## 不做什么
+
+- 不碰 `S2.3-3` 的范围（矩阵、fuzz、35 号翻转、`gated` 清零）。
+- 扫描里发现与 `D267` 根因不同的问题，登记台账，不顺手修。
+- 不改诊断码、文法与生成物；不改 `jrt` 的 Arena 运行期语义与消除判定器的两类前提。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- `D267` 的根本修法需要重构闭包定型的主流程（不只是让闭包体走同一入口）；
+- 测试区名字决议现状无法区分“用户声明的 `assert`”与内建（需要改名字解析结构）；
+- 规范别处有与本裁定相反的写法。
+
+## 完成标准
+
+1. `s6` 同构正例零诊断且 `jrt` 跑通；正交扫描各格结论写进日志；`E41` 例外表清空且全绿。
+2. `s5` 同构正例 `run` 报 `INDEX_OUT_OF_BOUNDS`；测试区遮蔽用例执行用户函数；`E41` 新增差分用例开 / 关一致。
+3. 上述撤回变异各自转红，结果写进日志。
+4. 门禁：四个 `*-check` 通过；`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致；`npm run typecheck` 0 错误；`node tools/preflight.ts --task T-20261126-d267-d268-closure-prop-assert --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0。
+5. 修法性质逐项标注；`patch_census` 对起点的增减逐项说明；`impact_scan` 新增拒绝 0、新增接受只来自 `D267` 同根因的格，逐条说明。
+6. 台账：`D267`、`D268` 卡片状态轨迹末尾追加 `→ **已修，待独立验收**`，总览行状态改“待验收”；新发现另登。
+7. 文档闭环：任务日志 `docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md` 含“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261126-d267-d268-closure-prop-assert`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-d267-d268-closure-prop-assert` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

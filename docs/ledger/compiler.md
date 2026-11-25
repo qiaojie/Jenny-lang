@@ -63,13 +63,13 @@
 | [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D252**](#d252) | `.jni` 测试段与 `.jn` 实现段对用户 `struct` 求 `typeid` 不一致 | S2.3-1b 验收 | sema/type_id.ts / jrt | 🟡 Minor | 开放 | 待排期 |
 | [**D259**](#d259) | 借用层泛型字段关联投影未记 trait，双 trait 误报 `E0211` | assoc-proj 返工 | verify/borrow_cfg/ | 🟡 Minor | 开放 | 待排期 |
-| [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 已排单 | B-20261126-s2-3-3-arena-closeout #2 |
 | [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 开放 | 待排期 |
+| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已拍板 | 与 D263/D265/D266 合单（P-26 后） |
 | [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D266 同单） |
 | [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D265 同单） |
-| [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 开放 | 待排期 |
-| [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 待裁定 | 待裁定后排期 |
+| [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 已排单 | B-20261126-s2-3-3-arena-closeout #1 |
+| [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 已排单 | B-20261126-s2-3-3-arena-closeout #1 |
 
 ## 条目详情
 
@@ -774,6 +774,7 @@
 - **修法 / 关闭条件**：明确 `.jn` 重述 `const`/`static`（含 `impl` 关联常量）的一致性比较范围（类型、可见性、声明属性、初值是否要求一致）后并入 `blueprint_signature.ts` 报 `E0114`；补正反例
 - **状态轨迹**：
   - 开放（Minor，漏报；`D258` 范围外既有问题，待另行排期）
+  - → **用户 2026-11-26 裁定**：`.jn` 不需要重述 `.jni` 已声明的 `const` / `static`，改为禁止重述，以简化实现——配对模块中 `.jn` 重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，一律报 `E0317_DUPLICATE_NAME`（重复声明），不再做逐成分一致性比较；`.jn` 出现 `.jni` 未声明的 `pub const` / `pub static` 仍报 `E0115`。落地时同批改 surface/02 §1（配对规则补一条）与 next/08 `E0317` 说明（`diag-sync`），补正反例，`impact_scan` 核查全仓既有重述；状态：已拍板，待排期
 
 ### D265
 
@@ -826,6 +827,7 @@
 - **修法 / 关闭条件**：规范裁定 `assert` 的地位后二选一：检查器对用户定义 `assert` 报重名，或生成器按决议符号分派到用户函数；同步 `arena_elide.ts` 的 `PURE_FREE_FNS` 口径
 - **状态轨迹**：
   - 开放（Minor，参考执行与检查器不一致；基线既有，与本单根因无关，待裁定 / 排期）
+  - → **用户 2026-11-26 裁定**：`assert` 不做全局内建，不抢占用户名字。surface/02 §2 已写明 `assert(c)` 只是测试区内建、`.jn` 与 `jenny_decl` 区没有这个名字，所以 `.jn` 里用户定义的 `fn assert` 是普通函数，探针 `s5` 的现象属编译器缺陷（`gen.ts` 按名字而非决议符号分派）；测试区里有用户声明的同名 `assert` 可见时，按用户声明解析、内建让位（按“不抢占用户名字”推出，落地时补进 surface/02 §2 测试区补充规则）。修法：生成器只在名字决议到测试区内建时发 `rt.assertTrue`，其余按决议符号调用户函数；`arena_elide.ts` 的 `PURE_FREE_FNS` 同口径；检查器不对用户 `assert` 报 `E0317`；补正反例（含 `run` 级）；状态：已拍板，待排期
 
 ## 临时措施
 

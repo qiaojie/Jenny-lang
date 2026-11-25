@@ -1,0 +1,42 @@
+{
+  "batch_id": "B-20261126-s2-3-3-arena-closeout",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261126-d267-d268-closure-prop-assert",
+      "title": "S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）",
+      "handoff_path": "docs/handoff/T-20261126-d267-d268-closure-prop-assert.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261126-s2-3-3-arena-closeout",
+      "title": "S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检",
+      "handoff_path": "docs/handoff/T-20261126-s2-3-3-arena-closeout.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261126-d267-d268-closure-prop-assert"
+      ],
+      "override": {
+        "impl_timeout_sec": 7200,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}
