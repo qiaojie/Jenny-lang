@@ -1,0 +1,10 @@
+// H08e 维度 1：for (a, b) 借用遍历期间修改容器 → E0202
+fn bad(own v: Vec<(Vec<i64>, i64)>) -> i64 {
+  var w: Vec<(Vec<i64>, i64)> = own v
+  var s: i64 = 0
+  for (a, b) in w {
+    w.push((Vec.new(), 1))
+    s = s + a.len() + b
+  }
+  return s
+}

@@ -1,0 +1,6 @@
+// H02d 维度 1：嵌套元组 own 解构后再次解构宿主 → E0201
+fn bad(own t: ((Vec<i64>, i64), i64)) -> i64 {
+  val ((own v, n), m) = t
+  val (x, y) = t
+  return v.len() + n + m + y
+}

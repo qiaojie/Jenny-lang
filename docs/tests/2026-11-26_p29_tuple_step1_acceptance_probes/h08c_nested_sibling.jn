@@ -1,0 +1,5 @@
+// H08c 维度 1：嵌套模式外层 UniqueMove 兄弟不写 own（同一模式已有内层 own）→ E0201（Q1=B）
+fn bad(own t: ((Vec<i64>, i64), Vec<i64>)) -> i64 {
+  val ((own a, n), c) = t
+  return a.len() + n + c.len()
+}

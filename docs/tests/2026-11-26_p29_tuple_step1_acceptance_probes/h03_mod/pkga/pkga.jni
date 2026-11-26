@@ -1,0 +1,10 @@
+```jenny_decl
+module pkga
+
+pub type Pair = (Vec<i64>, i64)
+pub struct Wrap {
+  pub t: (i64, (i64, bool)),
+}
+pub fn mk(n: i64) -> (Vec<i64>, i64)
+pub fn sum(w: Wrap) -> i64
+```

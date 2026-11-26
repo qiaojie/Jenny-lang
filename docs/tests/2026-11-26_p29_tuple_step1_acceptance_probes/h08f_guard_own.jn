@@ -1,0 +1,6 @@
+// H08f 维度 1：guard is 元组 own 后读宿主 → E0201
+fn bad(own t: (Vec<i64>, i64)?) -> i64 {
+  guard t is some((own a, n)) else { return 0 }
+  val u: i64 = t?.p1 ?? 0
+  return a.len() + n + u
+}

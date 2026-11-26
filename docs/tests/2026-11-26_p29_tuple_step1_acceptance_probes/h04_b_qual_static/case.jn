@@ -1,0 +1,8 @@
+// H04b 维度 3：模块限定 static 元组宿主 own 解构 → E0211（vnext）
+// vnext: true
+module case
+import pkga
+pub fn bad() -> i64 {
+  val (own v, n) = pkga.G
+  return v.len() + n
+}

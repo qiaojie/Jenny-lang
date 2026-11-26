@@ -1,0 +1,20 @@
+// H07a D296 维度 2/4：候选方法形参类型同型异写（本地别名 vs 原名、元组别名）应放行并运行
+struct K { v: i64 }
+type KA = K
+type PA = (i64, K)
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn m(self, o: K, p: (i64, K)) -> i64 { return self.x + o.v + p.p0 }
+}
+impl B {
+  pub fn m(self, o: KA, p: PA) -> i64 { return self.x + o.v + p.p1.v }
+}
+fn g<T: A | B>(a: T) -> i64 {
+  return a.m(K { v: 100 }, (1000, K { v: 10 }))
+}
+fn good() -> i64 {
+  assert(g(A { x: 1 }) == 1101)
+  assert(g(B { x: 2 }) == 112)
+  return 1
+}

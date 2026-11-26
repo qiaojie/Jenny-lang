@@ -1,0 +1,16 @@
+// H06b 维度 5：闭包体内 own 元组解构后读宿主 → E0201；impl 方法内只读 self 字段 own 解构 → E0214/E0211
+struct H { t: (Vec<i64>, i64) }
+impl H {
+  pub fn bad_m(self) -> i64 {
+    val (own v, n) = self.t
+    return v.len() + n
+  }
+}
+fn bad_c() -> i64 {
+  val f = fn(own t: (Vec<i64>, i64)) -> i64 {
+    val (own v, n) = t
+    return v.len() + n + t.p1
+  }
+  var v: Vec<i64> = Vec.new()
+  return f((own v, 1))
+}

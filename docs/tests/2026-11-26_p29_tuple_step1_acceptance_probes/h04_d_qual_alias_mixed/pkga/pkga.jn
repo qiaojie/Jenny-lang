@@ -1,0 +1,3 @@
+module pkga
+pub type Pair = (Vec<i64>, i64)
+pub static G: (Vec<i64>, i64) = (Vec.new(), 1)

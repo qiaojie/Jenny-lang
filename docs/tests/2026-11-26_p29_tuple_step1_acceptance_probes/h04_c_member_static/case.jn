@@ -1,0 +1,7 @@
+// H04c 维度 2：成员导入 static 元组宿主 own 解构 → E0211（vnext）
+module case
+import pkga.{G}
+pub fn bad() -> i64 {
+  val (own v, n) = G
+  return v.len() + n
+}

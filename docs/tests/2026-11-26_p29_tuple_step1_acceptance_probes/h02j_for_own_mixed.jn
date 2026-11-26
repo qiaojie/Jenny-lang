@@ -1,0 +1,8 @@
+// H02j 维度 1：借用遍历内嵌 own 子绑定 → E0211
+fn bad(v: Vec<(Vec<i64>, i64)>) -> i64 {
+  var s: i64 = 0
+  for (own a, b) in v {
+    s = s + a.len() + b
+  }
+  return s
+}

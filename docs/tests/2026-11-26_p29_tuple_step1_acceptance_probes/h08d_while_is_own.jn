@@ -1,0 +1,8 @@
+// H08d 维度 1：while is 元组 own 绑定在循环中反复消费同一宿主 → E0201
+fn bad(own t: (Vec<i64>, i64)?) -> i64 {
+  var s: i64 = 0
+  while t is some((own a, n)) {
+    s = s + a.len() + n
+  }
+  return s
+}

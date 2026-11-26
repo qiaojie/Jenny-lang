@@ -1,0 +1,5 @@
+// H08b 维度 1：own t.p0 部分移出 → E0214（与结构体字段同口径）
+fn bad(own t: (Vec<i64>, i64)) -> i64 {
+  val a: Vec<i64> = own t.p0
+  return a.len() + t.p1
+}

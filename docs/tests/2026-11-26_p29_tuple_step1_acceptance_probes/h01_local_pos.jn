@@ -1,0 +1,65 @@
+// H01 维度 1 本地正例：分量读写、val/match/is/for 元组模式、own 解构，断言计算值
+struct S { p0: i64, p1: i64 }
+
+fn sum3(t: (i64, i64, i64)) -> i64 {
+  return t.p0 * 100 + t.p1 * 10 + t.p2
+}
+
+fn nine() -> i64 {
+  val t: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+  val u: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+  assert(t == u)
+  return t.p8
+}
+
+fn rw() -> i64 {
+  var t: (i64, (i64, bool)) = (1, (2, true))
+  t.p0 = 7
+  t.p1.p0 = 30
+  return t.p0 + t.p1.p0
+}
+
+fn pat() -> i64 {
+  val t: (i64, (i64, i64)) = (1, (2, 3))
+  val (a, (b, c)) = t
+  val r: i64 = match t {
+    (0, _) -> 0
+    (x, (y, _)) -> x * 10 + y
+  }
+  return a * 100 + b * 10 + c + r
+}
+
+fn own_destr(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n
+}
+
+fn for_pairs() -> i64 {
+  var v: Vec<(i64, i64)> = Vec.new()
+  v.push((1, 2))
+  v.push((3, 4))
+  var s: i64 = 0
+  for (a, b) in v {
+    s = s + a * b
+  }
+  return s
+}
+
+fn user_p0() -> i64 {
+  val s: S = S { p0: 5, p1: 6 }
+  return s.p0 * 10 + s.p1
+}
+
+fn good() -> i64 {
+  assert(sum3((1, 2, 3)) == 123)
+  assert(nine() == 9)
+  assert(rw() == 37)
+  assert(pat() == 123 + 12)
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  assert(own_destr((own v, 5)) == 7)
+  assert(for_pairs() == 14)
+  assert(user_p0() == 56)
+  return 1
+}

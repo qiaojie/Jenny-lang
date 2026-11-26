@@ -1,0 +1,5 @@
+// H02c 维度 1：只读形参宿主 val own 解构 → E0211（D165 元组版）
+fn bad(t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n
+}
