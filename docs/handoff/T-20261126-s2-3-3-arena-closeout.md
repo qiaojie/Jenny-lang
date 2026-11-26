@@ -209,3 +209,12 @@
 - **报告**：[`2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md`](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)
 - **要点**：返工按用户决策 Q2 选 A 撤掉句柄临时 guard 静态锁与 `mut` 实参 Arena 域锁，保留 Arena 临时接收者 + `own a` / `drop` 的 `E0202`；`regress --full` 41/41、新种子 `775151010` 健全性缺陷 0/0、`impact_scan` 预测外 0；首轮 14 组留出探针重跑全部符合新口径，2 刀撤回变异转红。
 - **台账 / 提案**：`D261`、`G-39`、`G-40` 与 P-35 卷首、提案总表已追加“已验收（报告 2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md）”。
+
+---
+
+## 人工决策记录（Q3：预演合并冲突）
+
+- **选择：** retry；动作：resume（→ MERGE_GATE）
+- **说明：** 人工 retry
+- **拍板人与时间：** human，2026-11-26 17:50:04 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q3.md`
