@@ -23,7 +23,7 @@
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D123**](#d123) | 部分构造表达式在解析层报 `E0105` 而非语义 `E0314`/`E0315` | 规范待补清点 | frontend/rd_parser | 🟡 Minor | 已拍板 | 构造/字面量小单 |
 | [**D126**](#d126) | 构造器组合矩阵（① `E0203` 改矩阵；② vNext 各行漏检） | 规范待补清点 | 规范 + decl_check | 🟡 Minor | 部分关闭 | ① 待排期；② 随 vNext |
-| [**D127**](#d127) | 泛型实例化后仅复查签名/字段，不复查函数体内类型 | 规范待补清点 | decl_check 实例化点 | 🔴 Major | 部分关闭 | 待排期（层 2） |
+| [**D127**](#d127) | 泛型实例化后仅复查签名/字段，不复查函数体内类型 | 规范待补清点 | decl_check 实例化点 | 🔴 Major | 部分关闭 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D129**](#d129) | `E0313` 浮点字面量溢出 / 下溢漏报 | 规范待补清点 | decl_check 字面量定型 | 🟡 Minor | 开放 | 构造/字面量小单 |
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
@@ -49,7 +49,7 @@
 | [**D228**](#d228) | 无 `.jni` 模块公开签名引用更窄可见性类型/trait 无规则 | P-32 v2 修订 | 规范（surface/02）+ 编译器 | ⚪ 议题 | 待裁定 | 规范议题（待评估） |
 | [**D229**](#d229) | 泛型调用实参不满足约束时同一次调用重复报 3 条 `E0515` | P32-1 验收 | decl_check 泛型调用 | 🟡 Minor | 开放 | 待排期 |
 | [**D230**](#d230) | 模块限定类型集候选在跨模块条件 `impl` 匹配中被误拒 | D209 验收 | decl_check/bounds.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D232**](#d232) | 泛型 `T?` 实例化为 `handle S` / `dyn Sh` 时实例化点漏报 | P-33 v2 复核 | decl_check 实例化点 | 🔴 Major | 开放 | 待排期（层 2，同 D127） |
+| [**D232**](#d232) | 泛型 `T?` 实例化为 `handle S` / `dyn Sh` 时实例化点漏报 | P-33 v2 复核 | decl_check 实例化点 | 🔴 Major | 已排单 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D234**](#d234) | `[][]T` 与 `Vec<[]T>` 经路径中段写入元素规范口径待定 | D233 验收 | 规范（core/02）+ ownership | 🟡 Minor | 待裁定 | 待用户确认口径 |
 | [**D235**](#d235) | 跨包同名模块（`lib`）成员导入调用时 `FlowImpl` 摘要串号 | D233 验收 | ownership_checker.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D237**](#d237) | 嵌套泛型别名代入视图时误报 `E0203` 而非 `E0305` | P-33 验收 | decl_check 别名展开 | 🟡 Minor | 开放 | 待排期 |
@@ -84,14 +84,15 @@
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
 | [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
-| [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 开放 | 待排期 |
+| [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 已排单 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D290**](#d290) | 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃 | paired-sig-closeout 第 0 步核对补充 #7 | decl_check / sema `CallExpr` 定型 | 🟡 Minor | 开放 | 待排期 |
-| [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 开放 | 待排期 |
+| [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 已排单 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D292**](#d292) | 模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a” | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 名字解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 待验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
+| [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
 
 ## 条目详情
 
@@ -246,6 +247,7 @@
   - → 2026-11-22 用户拍板 `P-33`：范围收窄为“`next/01 §4.1` 第 4 条其余两阶段良构谓词与外层 `T?` 的实例化后复查（含函数体）”，承接 `r06`、`r12`，**不随 `P-33` 关闭**
   - → 2026-11-23 `T-20261123-s2-3-1a-arena-gate-typing` 推进（`P-33 §9`）：`ArenaStorable` 移出两阶段名单改为定义处自动标记约束，范围再缩小，待独立验收（继续开放）
   - → **已验收（根本，报告 2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md；`ArenaStorable` 移出部分，条目继续开放）**
+  - → 已排单（2026-11-27 用户拍板 Wave 2 排雷 Q8 取 A：S2.4 前单立清障单；批次 `B-20261127-s2-4-prep-cleanup` `T-20261127-s2-4-prep-cleanup`，P-29 合入后开跑）
 
 ### D129
 
@@ -597,6 +599,7 @@
 - **修法 / 关闭条件**：`N<handle S>`、`N<dyn Sh>` 及泛型函数调用/函数体内同类实例化均按 `P-33` Q4 裁定码拒绝并补正反例语料；**不随 `P-33` 关闭**
 - **状态轨迹**：
   - 开放（Major；层 2，不随 `P-33` 关闭，与收窄后 `D127` 同归实例化后复查）
+  - → 已排单（2026-11-27 用户拍板 Wave 2 排雷 Q8 取 A：S2.4 前单立清障单；批次 `B-20261127-s2-4-prep-cleanup` `T-20261127-s2-4-prep-cleanup`，P-29 合入后开跑）
 
 ### D234
 
@@ -1107,6 +1110,7 @@
 - **修法 / 关闭条件**：`gen.ts` 对 `FieldExpr` 被调者按 `callee.ty`（`TypeFn` / `heap fn`）识别字段函数值，生成取字段后调用，补正例 `jrt` 真跑
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 正例实测登记，基线既有，与 `D287` 检查器范围独立）
+  - → 已排单（2026-11-27 用户拍板 Wave 2 排雷 Q8 取 A：S2.4 前单立清障单；批次 `B-20261127-s2-4-prep-cleanup` `T-20261127-s2-4-prep-cleanup`，P-29 合入后开跑）
 
 ### D290
 
@@ -1133,6 +1137,7 @@
 - **修法 / 关闭条件**：被调表达式为右值（函数返回值等）时按语句级临时处理，调用结束后在语句出口析构；补 `jrt` 正例（`mk(k)()`、`a.mk(k)()`、`mk(k)()?`）断言无泄漏
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `claude-acceptance` 验收登记，基线既有，与本单根因独立，不计入本单健全性缺陷）
+  - → 已排单（2026-11-27 用户拍板 Wave 2 排雷 Q8 取 A：S2.4 前单立清障单；批次 `B-20261127-s2-4-prep-cleanup` `T-20261127-s2-4-prep-cleanup`，P-29 合入后开跑）
 
 ### D292
 
@@ -1199,6 +1204,18 @@
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261126-p29-tuple-step1` 返工排查经 `ledger_seq.ts alloc` 领号登记，根因与 P-29 独立，呈报高优单开清障单）
   - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261126-p29-tuple-step1` Q3 拍板选 B 扩单修复：`decl_check/call_sig.ts` 抽离 `sigTypeSame` / `canonMethodTp` / `unifyTypeSetSlot` / `resolveTypeSetField` / `typeSetMethodSig` / `typeSetAssocFuncSig`，`bounds.ts` `substCand` 补 `TypeFn`，`member_access.ts` `checkFieldAccess` 接跨候选字段类型校验；跨候选签名/字段不一致统一报 `E0345`；新增 `E0345-N362`～`N369`、`E0345-P99` 共 9 条语料，主控 fuzz 种子 `311762004` 复验 0/0 健全性缺陷）
+
+### D297
+
+> **`--allow-vnext` 下 `gc` 接收者的方法调用完全不检查**
+
+- **来源**：2026-11-26 `claude-code` 写 [Wave 2 GC 现状与开工前排雷](../plan/2026-11-26_wave2_gc_readiness.md) 时实测（W2-7；[探针](../tests/2026-11-26_wave2_gc_probes/README.md) `gc_bogus.jn`、`gc_weak.jn`；`develop` @ `d757770c`）
+- **归属**：编译器（`verify/decl_check` 成员调用：`gc` 宿主的方法解析）
+- **运行违例**：否（门禁 `E0109` 下不可达；放开门禁后会放行调用不存在的方法）
+- **现象**：`fn f(g: gc N) -> i64 { return g.nonexistent(1, 2) }` 在 `check --allow-vnext` 下零诊断；`g.weak()`、`w.is_alive()` 在 `gc` 未进内建真值源时同样零诊断。对照：`gc` 宿主的字段读取已能定型（`return g.v` 到 `str` 位置报 `E0345`）
+- **修法 / 关闭条件**：随 S2.4 放开门禁同批修：`g.m(...)` 先匹配 `gc T` 内建方法闭集，未命中再脱壳一层解析 `T` 的方法（用户 2026-11-27 拍板 Q6，见排雷文档 §9.2），未知方法报 `E0339`；补正反例
+- **状态轨迹**：
+  - 开放（Minor；基线既有，门禁内不可达；随 S2.4）
 
 ## 临时措施
 

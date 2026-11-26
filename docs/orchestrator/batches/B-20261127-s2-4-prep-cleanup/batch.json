@@ -1,0 +1,33 @@
+{
+  "batch_id": "B-20261127-s2-4-prep-cleanup",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261127-s2-4-prep-cleanup",
+      "title": "S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成",
+      "handoff_path": "docs/handoff/T-20261127-s2-4-prep-cleanup.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

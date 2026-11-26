@@ -1,0 +1,4 @@
+module gc_mismatch
+
+struct N { v: i64 }
+fn f(g: gc N) -> str { return g.v }
