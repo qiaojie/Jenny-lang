@@ -1,0 +1,85 @@
+# T-20261127-s2-4-prep-cleanup：S2.4 前编译器清障——`D127` + `D232` 泛型实例化后复查（含函数体），`D289` + `D291` `jrt` 闭包调用代码生成
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261127-s2-4-prep-cleanup`，一单。**等 `P-29`（`T-20261126-p29-tuple-step1`）合入 `develop` 后再运行本批**：两单都改 `decl_check` 的泛型 / 元组定型与 `gen.ts`，P-29 还引入内建参数包 `Tuple<...T>`。可与 `G-41`（字面量定型）、`S2.4-0`（纯文档）并行。
+- **所属波次：** Wave 2 开工前置（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §9.2 Q8，用户 2026-11-27 拍板 A：S2.4 前单立一张轻量清障单，与 S2.4 主逻辑解耦）。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261127-s2-4-prep-cleanup`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
+- **规范变更级别：** 不改规范。按现行 next/01 §3.1 第 4 条、§4.1 第 4 条，next/00 §1.7.1，P-33 拍板（Q4 取 A1：实例化后才出现的组合违例统一报 `E0305`）修编译器；`D289` / `D291` 是参考执行缺陷。
+- **结构设计卡：** 必需（实例化后复查要收成一个入口，S2.4 会往里加 `gc` 谓词；见 §4 第 1 项）。
+- **落地的提案：** 无。
+- **两组根因无关**：`D127` + `D232` 是检查器的实例化后复查，`D289` + `D291` 是 `jrt` 调用代码生成。放一单是因为都要在 S2.4 前清掉（排雷文档 W2-16），每组各自一次 `fix` 提交。
+
+## 1. 为什么要在 S2.4 前做
+
+- **`D127` / `D232`：** [防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md) 第 6 行定为“必须在 `S2.3 Arena` 与 `S2.4 GC` 放开前关闭”，S2.3 已放开而未关。S2.4 的 next/03 §11 第 3 条（定义了 `drop` 钩子的泛型类型实例化后含 `gc` 报 `E0213`）、`E0335`（`TreeOnly` 进 `gc` 对象）、`E0305`（泛型嵌套引用构造器）在函数体局部类型上的拦截，都依赖“实例化后复查函数体内类型”这一机制。
+- **`D289` / `D291`：** P-04 头号示例 `Controller { pub on_event: gc? fn() -> void }` 调用字段闭包会直接撞上 `D289`；S2.4 要支持 `gc fn`，调用代码生成必须先正确。
+
+## 2. 第一组：泛型实例化后复查（`D127` + `D232`）
+
+- **台账：** [`D127`](../ledger/compiler.md#d127)（🔴 Major，部分关闭）、[`D232`](../ledger/compiler.md#d232)（🔴 Major，开放）。
+- **`D127` 剩余范围**（2026-11-22 P-33 拍板收窄、2026-11-23 `ArenaStorable` 移出后）：next/01 §4.1 第 4 条其余两阶段良构谓词与外层 `T?` 的实例化后复查，**含函数体**（`new` 结果类型、局部绑定类型）。复现：
+  - [`a8_body_only.jn`](../tests/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn)、[`a8_body_opt.jn`](../tests/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn)（函数体内 `heap T` 以 `heap U` 实例化零诊断，应报 `E0305`；对照 `a8_field_inst.jn`、`a8_boxed_ret.jn` 已报）；
+  - [`r06_body_opt_borrow.jn`](../tests/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn)（体内 `val y: T? = null` 代入 `borrow S`）、[`r12_struct_guard_handle.jn`](../tests/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn)（`H<G>` 的 `TreeOnly`）。
+- **`D232`：** `struct N<T> { x: T? }` 以 `N<handle S>`（代入后 `handle? S`）与 `N<dyn Sh>`（代入后 `dyn Sh?`）实例化零诊断。复现 [`v01_opt_handle.jn`](../tests/2026-11-22_p33_review_probes/v01_opt_handle.jn)、[`v02_opt_dyn.jn`](../tests/2026-11-22_p33_review_probes/v02_opt_dyn.jn)。按 P-33 Q4-A1 报 `E0305`。
+- **要做：**
+  1. **根因定位**：实例化点现在只复查签名、字段与类型实参位，函数体内类型在哪一步没有代入后重查；写进日志，附文件与函数名。
+  2. **唯一入口**：实例化后复查只有一个入口，对签名、字段、类型实参位、函数体内类型（`new` 结果、局部绑定、`as` 目标等，第 0 步列全）统一代入后过一遍 next/00 §1.7.1 组合矩阵与 next/01 §4.1 第 4 条两阶段谓词。谓词按表登记，S2.4 只需往表里加 `gc` 相关行（`MayContainStrongGc` 的 `E0213`、`E0335`），不再改入口。
+  3. **正交扫描（实施 SOP §5 G2，一格一个文件）**：违例种类（外层 `T?` 代入 `borrow` / `borrow(mut)` / `handle` / `handle(own)` / `dyn` / `heap dyn`；嵌套引用构造器 `heap heap`；`TreeOnly` 进字段；两阶段谓词其余各条）× 出现位置（字段、签名、函数体局部绑定、`new` 结果、闭包体、`impl` 方法体）× 实例化方式（显式类型实参、推断、经泛型类型别名、经另一泛型函数转手）。逐格记“起点漏报 / 正确报错 / 误报”。
+  4. **语料**：`a8_*`、`r06`、`r12`、`v01`、`v02` 同构反例各一条（`E0305` 或按谓词原码），扫描中起点漏报的格各一条；合法实例化的正例（`N<i64>`、`N<String>` 等）确认不误报。
+  5. **与 P-29 的交叉**：内建 `Tuple<...T>` 是 `@builtin` 参数包，确认实例化后复查对它不误报、也不因参数包崩溃。
+- **撤回变异**：撤回函数体复查，`a8_body_*`、`r06` 同构反例转红；撤回外层 `T?` 代入检查，`v01` / `v02` 同构反例转红。
+
+## 3. 第二组：`jrt` 闭包调用代码生成（`D289` + `D291`）
+
+- **台账：** [`D289`](../ledger/compiler.md#d289)、[`D291`](../ledger/compiler.md#d291)（均 Minor）。
+- **`D289` 现象**：`struct Holder { f: heap fn(i64) -> i64 }`，`h.f(4)` 检查器零诊断，`jenny run` 报 `illtyped jrt：未定义的方法 rec.f`。`gen.ts` 对 `FieldExpr` 被调者没有区分方法调用与函数类型字段调用。
+- **`D291` 现象**：`fn mk(k: i64) -> heap fn() -> i64`，`return mk(k)()` 零诊断但 `jrt` 报 `[LEAK]`；先绑定再调用正常；`a.mk(k)()` 同样泄漏。复现 [`d291_callee_temp_heap_fn_leak.jn`](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)。
+- **要做：**
+  1. 根因定位写进日志（`D291` 台账只做了初判：被调表达式为右值时没有像右值接收者 / 操作数那样进语句级临时槽，core/03 §3.4）。
+  2. **`D289`**：被调者是函数类型字段时按 `callee.ty` 识别，生成“取字段后调用”；判断只在一处，方法调用路径不受影响。
+  3. **`D291`**：被调表达式为右值时按语句级临时处理，调用结束后在语句出口析构，与右值接收者 / 操作数共用同一条临时槽路径。
+  4. **正交扫描**：被调形态（结构体字段 `heap fn` / 栈 `fn` 字段（若规范允许）/ 可空字段窄化后 / 嵌套字段 `a.b.f()`、函数返回的 `heap fn`、模块限定 `a.mk(k)()`、方法返回的闭包 `h.get_f()()`）× 调用形态（`f()`、`f()?`、作实参、链式）。逐格记 `run` 结果。
+  5. **语料**：每格 `jrt` 真跑的正例，断言返回值、无泄漏、无重复析构。
+- **撤回变异**：撤回 `D289` 修复，字段闭包调用正例回到 `未定义的方法`；撤回 `D291` 修复，`mk(k)()` 正例回到 `[LEAK]`。
+
+## 4. 第 0 步（`STEP0_IMPL`）要交的东西
+
+1. **结构设计卡**：实例化后复查唯一入口的位置与谓词登记表形态（S2.4 加 `gc` 行时不改入口）；函数体内要复查的类型出现位置清单；`D289` 字段函数调用判断与 `D291` 被调右值临时槽的落点；必做防线清单。
+2. **正交扫描设计**（§2 第 3 项、§3 第 4 项两张矩阵）与起点实测。
+3. **影响面预测**：`impact_scan` 门禁与 `--allow-vnext` 各一遍的预测（`impact-predict` 代码块）。新增拒绝只该来自 `D127` / `D232` 的漏报收口；`library/`、`benchmarks/` 若有新增拒绝，逐条说明是否真违例。
+
+## 必读
+
+- 台账卡片 `D127`、`D232`、`D289`、`D291`；[P-33](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 层 2 说明与 Q4；
+- next/01 §3.1 第 4 条、§4.1 第 4 条；next/00 §1.7.1；core/03 §3.4（语句级临时）；
+- [排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) W2-16、§9.2 Q8；
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5。
+
+## 不做什么
+
+- 不放开 `gc` 门禁，不加 `gc` 相关谓词行（S2.4 做）；不碰 `D292` / `D294`（模块限定常量，留在 Minor 清理批）。
+- 不改规范、诊断码与文法。
+- 扫描里根因不同的问题登记台账，不顺手修。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 实例化后复查唯一入口需要重构泛型实例化主流程（不只是补函数体这一路）；
+- 某类实例化后违例的报码规范没写（P-33 Q4-A1 之外）；
+- `impact_scan` 出现预测之外的差异，或 `library/` / `benchmarks/` 出现新增拒绝；
+- `D291` 的修法需要改语句级临时的整体模型。
+
+## 完成标准
+
+1. §2、§3 的复现件与扫描各格按结论成立，写进日志；两张扫描矩阵完整。
+2. 撤回变异（第一组 2 刀、第二组 2 刀）各自转红，结果写进日志。
+3. 门禁：四个 `*-check` 通过；`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（E23 / E24 健全性缺陷 0）；`npm run typecheck` 0 错误；`node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；从本批次 `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json` 号段取一个未用种子跑 `fuzz --n 3000`，健全性缺陷 0 / 0，并追加进该表 `allocations`（`phase: "IMPLEMENTING"`），不改全局 `docs/tests/fuzz_seeds.json`。
+4. 修法性质逐项标注；`patch_census` 对起点的增减逐项说明；`impact_scan` 符合 §4 第 3 项预测，逐条说明。
+5. 台账：`D127`、`D232`、`D289`、`D291` 卡片状态轨迹末尾追加 `→ **已修，待独立验收**`，总览行改“待验收”；新发现另登，用 `node tools/ledger_seq.ts alloc` 领号。
+6. 文档闭环：任务日志 `docs/log/tasks/T-20261127-s2-4-prep-cleanup.md` 含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261127-s2-4-prep-cleanup`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261127-s2-4-prep-cleanup` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
