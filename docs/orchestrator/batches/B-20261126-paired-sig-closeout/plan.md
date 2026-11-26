@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261126-paired-sig-closeout | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batche | 低 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
-| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
+| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 待处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -90,6 +90,12 @@
 - **做了什么**：已按你拍板的方案 A 将第 0 步结构设计卡定稿并提交：具体关联投影的归一与多实现歧义拦截统一收口到同一入口，单文件与配对蓝图声明处都将一致报 E0345；实现文件入口检查会同循环覆盖配对蓝图的声明区与测试区，一并解决漏检测试区和禁重述后漏检蓝图常量的问题。全仓扫描共确认 4 处需改写的既有语料和 21 个预期变化的历史探针/库文件，无未决待裁定项，已可交验收线核对后动工。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m52s · 测试耗时 0s · Token 50.3k（in 35.6k / out 14.7k / think 5.1k / cache 2.09M） · 2 轮
 - **相关产出**：提交 `385df276` · [docs/log/tasks/T-20261126-paired-sig-closeout.md](../../../log/tasks/T-20261126-paired-sig-closeout.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-26 21:23:22 +09:00）
+
+- **做了什么**：这一步只核对了实施方的施工方案，没有动代码。五个问题各自只在一处修：配对比较、关联类型归一和 .jn 入口的检查范围都是在原有的唯一入口上改，没有另起一套规则表。用户已拍板的 Q1/Q2 也如实写进了方案。抽查发现两处小漏：一是有一条既有语料（E0345-N320）在修完后会多出一条位置不同的报错，影响面预测里没列出来；二是歧义投影修完后会不会在签名比较处多报 E0511、E0114，方案没说清楚。这两点都补进了要求，可以直接开工。另外顺手测出一个和本单无关的老崩溃：配对模块里 .jn 调用 .jni 声明的无 self 关联函数时，检查器会崩溃。已要求登记台账，本单不修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m41s · 测试耗时 0s · Token 3.29M（in 70 / out 23.4k / think 12.6k / cache 3.15M） · $2.08 · 37 轮
+- **相关产出**：提交 `d234ca8f` · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,9 +103,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 20m38s（Agent 20m38s + 测试 0s）
-- **累计 Token 与费用**：agy 545.0k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 25m19s（Agent 25m19s + 测试 0s）
+- **累计 Token 与费用**：agy 545.0k · claude 3.29M ($2.08)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
