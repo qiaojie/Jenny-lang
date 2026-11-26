@@ -32,3 +32,8 @@
 - 发现于：MERGE_GATE，2026-11-26 17:43:09 +09:00
 - 现象：预演合并冲突：orch/T-20261126-s2-3-3-arena-closeout 与最新 origin/develop 预演 --no-ff 合并时冲突，涉及：compiler/GRAMMAR_CHECKLIST.md、compiler/src/
 
+## P7：运行异常
+
+- 发现于：MERGE_GATE，2026-11-26 17:50:07 +09:00
+- 现象：预演合并冲突：orch/T-20261126-s2-3-3-arena-closeout 与最新 origin/develop 预演 --no-ff 合并时冲突，涉及：。已在临时副本里放弃，真实 develop 与 orch/T-20261126-s2-
+
