@@ -1,0 +1,10 @@
+// probe: h10
+// 断言：core/02 §2.3.1 第 5 条新文（Q1+Q4a 交叉）：handle(own)? 嵌在 some(...) 内匹配结构模式报 E0345
+// 期望：E0345
+
+struct Node { kind: i64 }
+
+fn f(h: handle(own)? Node) -> i64 {
+  if h is some(Node { kind: k }) { return k }
+  return 0
+}

@@ -1,0 +1,15 @@
+// probe: h16
+// 断言：next/00 §5.1 新文：错误联合含 AnyError 成员时 err(...) 放行任意具名 error 变体；对照 h17
+// 期望：零诊断
+
+pub error E1 { A(i64) }
+pub error E3 { C(i64) }
+
+fn g(v: i64) -> i64 ! (E1 | AnyError) {
+  raise E3.C(v)
+}
+
+fn f(v: i64) -> i64 {
+  if g(v) is err(E3.C(k)) { return k }
+  return 0
+}

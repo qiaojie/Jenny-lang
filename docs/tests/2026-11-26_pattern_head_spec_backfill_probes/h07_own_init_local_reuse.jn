@@ -1,0 +1,10 @@
+// probe: h07
+// 断言：core/02 §4.6 新文：fn[own x = 拥有局部] 后再用报 E0201
+// 期望：E0201
+
+struct Doc { n: i64, v: Vec<i64> }
+fn bad() -> i64 {
+  val d: Doc = Doc { n: 1, v: Vec.new() }
+  val h = fn[own x = d]() -> i64 { return x.n }
+  return h() + d.n
+}

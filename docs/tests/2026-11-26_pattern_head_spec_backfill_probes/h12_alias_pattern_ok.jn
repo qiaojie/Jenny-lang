@@ -1,0 +1,11 @@
+// probe: h12
+// 断言：next/00 §5.1 新文：别名先展开，别名被测值匹配原类型模式零误拒
+// 期望：零诊断
+
+struct Node { kind: i64 }
+type N2 = Node
+
+fn f(x: N2) -> i64 {
+  if x is Node { kind: k } { return k }
+  return 0
+}

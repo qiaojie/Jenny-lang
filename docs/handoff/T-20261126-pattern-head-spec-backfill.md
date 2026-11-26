@@ -59,3 +59,11 @@
 - **没做 / 遗留：** 按范围未改编译器逻辑与语料结论；`D277` 非静态语料留待 `D277` 自身排期；`D95` / `D275` / `D276` 不在本单。
 - **下一步：** 交给 `claude-acceptance` 做独立验收；合入 `develop` 后可解封 `P-26`。
 - **任务日志：** [`docs/log/tasks/T-20261126-pattern-head-spec-backfill.md`](../log/tasks/T-20261126-pattern-head-spec-backfill.md)
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [验收报告](../tests/2026-11-26_pattern_head_spec_backfill_acceptance.md)。导出副本 `regress --full` 41/41、`--catalog` 309/309 一致，四个 `*-check` 通过，`preflight` 退出码 0；58 个引用语料 ID 全部存在且结论一致；17 个留出探针全部与新条文一致；2 刀撤回变异均变红。修法性质：根本。告知 2 项（core/02 §3.4 第 3 条措辞略宽但与编译器一致；§4.6 语料引用偏宽，随 `D277` 修正），不阻塞合入。

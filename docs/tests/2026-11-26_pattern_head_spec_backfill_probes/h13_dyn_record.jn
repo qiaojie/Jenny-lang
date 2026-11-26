@@ -1,0 +1,12 @@
+// probe: h13
+// 断言：next/01 §2.3 ②（未变）：dyn 上记录形态报 E0319
+// 期望：E0319
+
+trait Sh { fn area(self) -> i64 }
+struct Sq { s: i64 }
+impl Sh for Sq { fn area(self) -> i64 { return self.s } }
+
+fn f(d: dyn Sh) -> i64 {
+  if d is Sq { s: k } { return k }
+  return 0
+}

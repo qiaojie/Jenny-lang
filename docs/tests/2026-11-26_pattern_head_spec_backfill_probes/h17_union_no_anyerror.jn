@@ -1,0 +1,16 @@
+// probe: h17
+// 断言：h16 对照：联合不含 AnyError 时 err(E3.C) 报 E0345
+// 期望：E0345
+
+pub error E1 { A(i64) }
+pub error E2 { B(i64) }
+pub error E3 { C(i64) }
+
+fn g(v: i64) -> i64 ! (E1 | E2) {
+  raise E2.B(v)
+}
+
+fn f(v: i64) -> i64 {
+  if g(v) is err(E3.C(k)) { return k }
+  return 0
+}

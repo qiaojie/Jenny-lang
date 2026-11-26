@@ -1,0 +1,11 @@
+// probe: h03
+// 断言：core/02 §4.6 新文：fn[mut 静态] 报 E0106
+// 期望：E0106
+
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+
+fn bad() -> i64 {
+  val h = fn[mut T_DOC]() -> i64 { return T_DOC.n }
+  return h()
+}
