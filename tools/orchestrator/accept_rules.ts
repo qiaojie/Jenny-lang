@@ -11,7 +11,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
-import { checkLedgerAppendOnly, git } from "../preflight.ts";
+import { git } from "../lib/git_exec.ts";
+import { checkLedgerAppendOnly } from "../lib/ledger_rules.ts";
 
 export interface AcceptWriteRule {
   readonly id: "tests" | "own-handoff" | "new-handoff" | "ledger" | "proposal";

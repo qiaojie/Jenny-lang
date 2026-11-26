@@ -168,7 +168,7 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 ### 3.2 仓库内 Git 钩子（`tools/githooks/`）
 
 通过 `git config core.hooksPath tools/githooks` 启用，规则完全复用 `tools/preflight.ts`：
-- **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查；当前分支是验收分支 `orch/<TaskID>-acc` 时，暂存区每个改动对照验收起点调用 `accept_rules.checkAcceptanceChange`，越界当场拒绝并打印可写范围（越界时跳过耗时的 `*-check` 与类型检查）。编排器只为验收子进程注入 `GIT_CONFIG_COUNT/KEY_0/VALUE_0`（`core.hooksPath=<验收 worktree>/tools/githooks`）启用本钩子，不改用户 git 配置。
+- **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查；当前分支是验收分支 `orch/<TaskID>-acc` 时（`accept_rules.ts` 静态导入，只依赖 `tools/lib/` 叶子模块，不反向导入 `preflight.ts` 入口），暂存区每个改动对照验收起点调用 `accept_rules.checkAcceptanceChange`，越界当场拒绝并打印可写范围（越界时跳过耗时的 `*-check` 与类型检查）。编排器只为验收子进程注入 `GIT_CONFIG_COUNT/KEY_0/VALUE_0`（`core.hooksPath=<验收 worktree>/tools/githooks`）启用本钩子，不改用户 git 配置。
 - **`commit-msg`**：校验主题前缀与 `Agent:` / `Task:` 尾标；支持 `JENNY_HUMAN_COMMIT=1` 放行用户提交、`Merge ` 自动放行、`JENNY_SKIP_HOOKS=1` 应急跳过。
 
 ### 3.3 `tools/tickets.ts`
@@ -399,7 +399,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 - `cd tools && npm run typecheck`（0 错误）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
 - `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 183 项）
-- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子/路由/摩擦收口单测，当前 145 项）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子（含真实 CLI 入口与壳脚本 `git commit`）/路由/摩擦收口单测，当前 150 项）
 
 ---
 
@@ -506,6 +506,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-26 | 验收自提交单返工（`T-20261126-orch-acceptance-self-commit` 返工 1） | `claude-code` | 验收阻断缺陷 B1：acc 分支上经 CLI 入口的 pre-commit 钩子因 `preflight.ts`（入口、顶层 `await`）动态导入 `accept_rules.ts`、后者又（直接及经 `ledger_seq.ts`）反向导入 `preflight.ts` 而死锁（退出码 13）。① 拆出叶子模块 `tools/lib/git_exec.ts`（`git` / `repoRootOf` / `showAt`）与 `tools/lib/ledger_rules.ts`（台账解析与只追加校验），`preflight.ts` 原样再导出；`accept_rules.ts`、`ledger_seq.ts` 只从叶子模块导入；`hookPreCommit` 改静态导入；② V1.1 用例 8 新增经真实 CLI 入口与壳脚本真实 `git commit` 的放行 / 拒绝 4 格；③ 新增守卫 8g：`tools/` 下带顶层 `await` 的模块导入闭包不得绕回自身。 |
 | 2026-11-26 | 验收线在 git worktree 里自己提交（`T-20261126-orch-acceptance-self-commit`） | `claude-code` | 起因：wave1b 第 3 单验收线三轮新建的后续交接单都没进分支——写入规则在提示词与 `syncBackAcceptance` 各写一份且对不上，越界产出被静默丢弃。① 新建 `accept_rules.ts`：`ACCEPT_WRITE_RULES` / `checkAcceptanceChange` 唯一定义（新增“本单交接单只许末尾追加”），提示词可写范围由 `renderAcceptWriteRules` 生成；② `ACCEPTING` 改为在 `orch/<TaskID>-acc` worktree 里调验收线、由它自己提交，`accRun` 记起点 / 回执 / 续接次数；③ 收单 `inspectAcceptance`（未提交改动、历史、内容）→ 不通过续接同一会话一次（`promptAcceptWriteFix`）→ 仍不通过 `BLOCKED_HUMAN` 保留 acc；通过则 `landAcceptance`（ff-only；任务分支只多了 `docs/orchestrator/` 记录时 cherry-pick；幂等），占位号兜底领号替换；④ pre-commit 钩子识别验收分支按同一规则当场拒绝，编排器经 `GIT_CONFIG_*` 只为验收子进程启用 `tools/githooks`；⑤ 验收进行中的人工决策记录延后补进交接单（`accRun.deferredHandoff`）；`abort --cleanup` 一并清理 acc；删除 `syncBackAcceptance`。第 0 步核对、实施线与合并门禁不变。 |
 | 2026-11-26 | 批次收口同步 plan.md（`T-20261126-orch-merged-reconcile` 第 2 轮） | `claude-code` | 起因：收口后 worktree 已删，`plan.md` 无处提交，批次最后一单在 `develop` 上永远停在收口前状态（`858c2d49` 曾手工对齐 5 份）。① `TaskRunState.planSyncPending`：`finishMerged` 与 `reconcileMergedTasks` 收口时置位；② `syncClosedBatchPlan`：批次全部结束后由单批 / 全局 `status` 在主检出本地基准分支逐单提交 `[<验收 Agent>] docs(orchestrator): 收口同步 plan.md（<TaskID> → MERGED）`（带 `Task:` 尾标，只含本批次目录，不推送），守卫见状态表 `READY_TO_MERGE` 行，失败只提示、下次重试；③ `syncPlan` 新增 `onTaskBranch`（默认 true），基准分支同步传 false，使该单“当前状态”按 git 推导为已验收/已关闭；④ AGENTS.md 铁律 10 补授权；⑤ 单测：V1 7b-A 增 4 条（中途不提交、脏工作区跳过并保留标记、结束后提交且只含批次目录不推送、不重复），V1.1 用例 12 增全局 `status` 提交 1 条。 |
 | 2026-11-26 | 合并门禁已合入收口（`T-20261126-orch-merged-reconcile`） | `claude-code` | 起因：`T-20261125-d242-d245-decl-rules` 预演合并冲突，用户直接在 `develop` 合并解冲突并推送，任务仍停在 `BLOCKED_HUMAN`（`status` 只收口 `READY_TO_MERGE`）；而 `retry` 会先把决策单与 `plan.md` 提交到任务分支，分支尖跑到基准前面，判不出已合入，只会再走一轮预演、再等合入。① `reconcileReadyToMerge` 改名 `reconcileMergedTasks`，按 `isAtMergeSide` 覆盖 `READY_TO_MERGE`、`MERGE_GATE` 与暂停点回到 `MERGE_GATE` 的 `BLOCKED_HUMAN`，收口时把暂停中的决策单索引记为已拍板；② `doMergeGate` 开头先核对已合入，已合入则跳过预演与 `--with-cli` 回归直接收口；③ `retryTask` 对暂停点为 `MERGE_GATE` 且已合入的单不写决策单、不追加提交，直接经 `doMergeGate` 收口；④ 抽出 `finishMerged`（先清理 worktree 再迁 `MERGED`，避免迁移时的 `plan.md` 同步提交落到任务分支）；⑤ V1 单测新增 7b（status / retry / MERGE_GATE 三条收口路径 + 未合入、暂停点在验收两个反例）。 |

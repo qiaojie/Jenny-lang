@@ -14,7 +14,7 @@
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { main as cli } from "../orchestrator.ts";
@@ -755,6 +755,70 @@ async function case8(): Promise<void> {
   G(hr, ["checkout", "-q", "orch/T-20261122-sb"]);
   const h7 = await tryStage("lib/x.txt", "x\n");
   expect("钩子：非验收分支不套用验收规则（同样的越界路径放行）", h7.code === 0, h7.out);
+
+// 8c. 经真实入口触发钩子（返工 R2）：preflight.ts 作为 CLI 入口带顶层 await，被它导入的 accept_rules 若反向导入入口会死锁（退出码 13）；
+  //     单测里 import 调用 hookPreCommit 测不到，这里起子进程走 node tools/preflight.ts --hook pre-commit 与壳脚本 + 真实 git commit
+  const hc = join(tmp, "c8_hook_cli");
+  mkdirSync(hc, { recursive: true });
+  G(hc, ["init", "-q", "-b", "develop"]);
+  put(hc, H, "# h\n\n正文\n");
+  G(hc, ["add", "-A"]);
+  G(hc, ["commit", "-q", "-m", "base"]);
+  G(hc, ["branch", "orch/T-20261122-sb"]);
+  G(hc, ["checkout", "-q", "-b", "orch/T-20261122-sb-acc"]);
+  // 被测工具（含壳脚本）与 Agent 登记表拷进临时仓库，不入暂存区
+  cpSync(join(srcRoot!, "tools"), join(hc, "tools"), { recursive: true, filter: (s) => !/[\\/](node_modules|tests|vscode-jenny|__pycache__)([\\/]|$)/.test(s.slice(join(srcRoot!, "tools").length)) });
+  put(hc, "docs/rules/agent_collaboration.md", readFileSync(join(srcRoot!, "docs/rules/agent_collaboration.md"), "utf8"));
+  const hookEnv = { ...process.env, JENNY_SKIP_HOOKS: "", JENNY_HUMAN_COMMIT: "" };
+  const cliHook = (): { code: number | null; out: string } => {
+    const r = spawnSync(process.execPath, [join(hc, "tools/preflight.ts"), "--hook", "pre-commit"], { cwd: hc, encoding: "utf8", env: hookEnv, timeout: 60_000 });
+    return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") };
+  };
+  put(hc, "docs/tests/2026-11-22_cli_ok.md", "# 报告\n");
+  G(hc, ["add", "docs/tests/2026-11-22_cli_ok.md"]);
+  const c1 = cliHook();
+  expect("真实 CLI 入口：验收分支合法改动 → 退出码 0（无顶层 await 死锁、无退出码 13）", c1.code === 0 && !c1.out.includes("unsettled top-level await"), String(c1.code) + " " + c1.out);
+  put(hc, "compiler/src/x.ts", "export const x = 1;\n");
+  G(hc, ["add", "compiler/src/x.ts"]);
+  const c2 = cliHook();
+  expect("真实 CLI 入口：验收分支越界改动 → 退出码 1 并打印违规原因与可写范围", c2.code === 1 && c2.out.includes("compiler/src/x.ts：不在验收线可写范围内") && c2.out.includes("验收线可写范围"), String(c2.code) + " " + c2.out);
+  G(hc, ["reset", "-q", "--", "compiler/src/x.ts"]);
+  const msg = "[claude-acceptance] docs(tests): 真实钩子用例\n\nAgent: claude-acceptance\nTask: T-20261122-sb\nCo-Authored-By: Mock <mock@example.invalid>\n";
+  const realCommit = (): { code: number | null; out: string } => {
+    const r = spawnSync("git", [...ID, "-c", "core.hooksPath=" + join(hc, "tools/githooks"), "commit", "-q", "-m", msg], { cwd: hc, encoding: "utf8", env: hookEnv, timeout: 60_000 });
+    return { code: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") };
+  };
+  const before = G(hc, ["rev-parse", "HEAD"]).trim();
+  const g1 = realCommit();
+  const after1 = G(hc, ["rev-parse", "HEAD"]).trim();
+  expect("经壳脚本的真实 git commit：验收分支合法改动提交成功（pre-commit 与 commit-msg 钩子都放行）", g1.code === 0 && after1 !== before, String(g1.code) + " " + g1.out);
+  G(hc, ["add", "compiler/src/x.ts"]);
+  const g2 = realCommit();
+  expect("经壳脚本的真实 git commit：验收分支越界改动被钩子拒绝，HEAD 不动，打印违规原因",
+    g2.code !== 0 && G(hc, ["rev-parse", "HEAD"]).trim() === after1 && g2.out.includes("compiler/src/x.ts：不在验收线可写范围内"), String(g2.code) + " " + g2.out);
+
+// 8g. 守卫（返工 R3）：tools/ 下带顶层 await 的模块，其导入闭包（含动态 import）不得绕回自身，否则作 CLI 入口时会死锁
+  {
+    const toolsRoot = join(srcRoot!, "tools");
+    const listTs = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? (["node_modules", "vscode-jenny", "__pycache__"].includes(e.name) ? [] : listTs(join(d, e.name))) : e.name.endsWith(".ts") ? [join(d, e.name)] : []);
+    const files = listTs(toolsRoot);
+    const src = new Map(files.map((f) => [f, readFileSync(f, "utf8")] as const));
+    const deps = (f: string): string[] => {
+      const t = src.get(f)!;
+      return [...t.matchAll(/^(?:import|export)\s[^;]*?from\s+"(\.{1,2}\/[^"]+\.ts)"/gm), ...t.matchAll(/import\(\s*"(\.{1,2}\/[^"]+\.ts)"\s*\)/g)].map((m) => resolve(dirname(f), m[1]!));
+    };
+    const tla = /^(?:await\s|(?:const|let|var)\s[^=\n]+=\s*await\s|\s{0,2}process\.exitCode\s*=\s*await\s)/m;
+    const bad: string[] = [];
+    for (const f of files) {
+      if (!tla.test(src.get(f)!)) continue;
+      const seen = new Set<string>();
+      const st = deps(f);
+      while (st.length > 0) { const x = st.pop()!; if (seen.has(x) || !src.has(x)) continue; seen.add(x); st.push(...deps(x)); }
+      if (seen.has(f)) bad.push(f.slice(toolsRoot.length + 1));
+    }
+    expect("守卫：tools/ 下带顶层 await 的入口模块，导入闭包（含动态 import）不绕回自身（preflight.ts 等不再被反向导入）", bad.length === 0, bad.join("、"));
+  }
 
   // 8p. 提示词可写范围由 ACCEPT_WRITE_RULES 生成（改规则只改一处）
   const pc = {
