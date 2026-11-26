@@ -1,0 +1,50 @@
+// H02 维度 2（别名 / 泛型代入）：静态方法经类型别名、泛型形参构造
+type IV = Vec<i64>
+type IS = []i64
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}
+fn p_alias_cap() -> i64 {               // 期望 4
+  val v: IV = IV.with_capacity(4)
+  return chk(v.cap(), 4)
+}
+fn n_alias_neg() -> i64 {               // 期望 BAD_LENGTH
+  val v: IV = IV.with_capacity(-2)
+  return v.cap()
+}
+fn mk<T: NonView>(n: isize) -> Vec<T> {
+  return Vec.with_capacity(n)
+}
+fn p_generic_cap() -> i64 {             // 期望 3
+  val v: Vec<String> = mk(3)
+  return chk(v.cap(), 3)
+}
+fn n_generic_neg() -> i64 {             // 期望 BAD_LENGTH（泛型函数体内）
+  val v: Vec<String> = mk(-1)
+  return v.cap()
+}
+fn sub<T>(s: []T, a: isize, n: isize) -> isize {
+  val t: []T = s.slice(a, n)
+  return t.len()
+}
+fn p_generic_slice() -> i64 {           // 期望 2
+  val arr: [3]i64 = [3]i64 { 1, 2, 3 }
+  return chk(sub(arr.as_slice(), 1, 2), 2)
+}
+fn n_generic_slice_neg_len() -> i64 {   // 期望 BAD_LENGTH（泛型 []T）
+  val arr: [3]i64 = [3]i64 { 1, 2, 3 }
+  return sub(arr.as_slice(), 0, -1)
+}
+fn n_alias_slice() -> i64 {             // 期望 INDEX_OUT_OF_BOUNDS（别名 []i64）
+  val arr: [3]i64 = [3]i64 { 1, 2, 3 }
+  val s: IS = arr.as_slice()
+  val t: IS = s.slice(2, 2)
+  return t.len()
+}
+fn n_closure_reserve() -> i64 {         // 期望 BAD_LENGTH（闭包体内）
+  var v: Vec<i64> = Vec.new()
+  val f: fn(mut Vec<i64>) -> void = fn[](mut w: Vec<i64>) -> void { w.reserve(-3) }
+  f(mut v)
+  return v.len()
+}

@@ -1,0 +1,14 @@
+module case.buf
+pub struct Bag { pub v: Vec<i64> }
+pub type V = Vec<i64>
+impl Bag {
+  pub fn make(n: isize) -> Bag {
+    return Bag { v: Vec.with_capacity(n) }
+  }
+  pub fn cut(mut self, n: isize) {
+    self.v.truncate(n)
+  }
+  pub fn part(self, a: isize, n: isize) -> isize {
+    return self.v.as_slice().slice(a, n).len()
+  }
+}

@@ -79,6 +79,7 @@
 | [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
 | [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 待验收 | T-20261126-builtin-size-index-faults |
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 待验收 | T-20261126-builtin-size-index-faults |
+| [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -979,6 +980,19 @@
 - **状态轨迹**：
   - 开放（Minor；随 `G-37` 裁定排入 `T-20261126-builtin-size-index-faults`）
   - → **已修，待独立验收**（2026-11-26，`agy-code`，`T-20261126-builtin-size-index-faults`；`[]T.slice` 经单一入口先检 `len >= 0` 报 `BAD_LENGTH`、再检 `start` / `start + len` 报 `INDEX_OUT_OF_BOUNDS`，正常直接返回裸 `[]T` 不再包 `ok/err`，补齐运行级正反例）
+
+### D282
+
+> **`new heap Vec.new()` 让 `check` 抛 `TyCoverageError` 崩溃**
+
+- **来源**：2026-11-26 `claude-acceptance` 验收 `T-20261126-builtin-size-index-faults` 时写留出探针 H03 发现（报告 [`2026-11-26_builtin_size_index_faults_acceptance.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance.md)，探针 `docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn`）
+- **归属**：检查器 `new` 表达式定型（`verify/` 下 `NewExpr` 操作数为无类型实参的关联函数调用时）；覆盖断言 `verify/ty_coverage.ts`
+- **运行违例**：否（检查器崩溃，程序无法通过检查）
+- **现象**：`fn f() -> i64 { var h: heap Vec<i64> = new heap Vec.new()  h.push(1)  return h.len() }`，`jenny check` 以 `TyCoverageError`“覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（`CallExpr`）”退出，没有诊断码。这正是 next/01 正文“确需把容器本身装盒写 `val v: heap Vec<i64> = new heap Vec.new()`”的写法。先建绑定再 `new heap own v0` 正常
+- **基线对照**：基线 `59a0b130` 导出副本同样抛出，与本单无关
+- **修法 / 关闭条件**：`new heap` 的操作数按声明处标注 `heap Vec<i64>` 下推期望类型给 `Vec.new()` 定型（或报诊断码），不得抛内部异常；补 spec_corpus 正例
+- **状态轨迹**：
+  - 开放（Minor；验收线登记，基线既有，与 G-37 根因独立）
 
 ## 临时措施
 

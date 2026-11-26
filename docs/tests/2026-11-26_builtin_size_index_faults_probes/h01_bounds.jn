@@ -1,0 +1,124 @@
+// H01 维度 1（本地直接）：上限与边界值，期望值写在函数名注释里
+// 上限 BUILTIN_ALLOC_CAP = 4194304（参考实现）
+fn p_cap_exact() -> i64 {             // 期望 4194304
+  val v: Vec<i64> = Vec.with_capacity(4194304)
+  return chk(v.cap(), 4194304)
+}
+fn n_cap_over() -> i64 {              // 期望 BAD_LENGTH
+  val v: Vec<i64> = Vec.with_capacity(4194305)
+  return v.cap()
+}
+fn p_cap_zero_then_push() -> i64 {    // 期望 3：cap >= len
+  var v: Vec<i64> = Vec.with_capacity(0)
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  if v.cap() < v.len() { return -1 }
+  return chk(v.len(), 3)
+}
+fn p_reserve_zero() -> i64 {          // 期望 2
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.reserve(0)
+  return chk(v.len(), 2)
+}
+fn p_reserve_exact() -> i64 {         // 期望 4194304：len 2 + 4194302
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.reserve(4194302)
+  return chk(v.cap(), 4194304)
+}
+fn n_reserve_over() -> i64 {          // 期望 BAD_LENGTH：len 2 + 4194303
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.reserve(4194303)
+  return v.cap()
+}
+fn p_truncate_noop() -> i64 {         // 期望 33：truncate(len) 与 truncate(len+5) 都是无操作
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.truncate(3)
+  v.truncate(8)
+  return chk(v.len() * 11, 33)
+}
+fn n_truncate_neg_empty() -> i64 {    // 期望 BAD_LENGTH（空 Vec 上负数也报）
+  var v: Vec<i64> = Vec.new()
+  v.truncate(-1)
+  return v.len()
+}
+fn p_insert_at_len() -> i64 {         // 期望 137
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.insert(2, 9)
+  v.insert(0, 1)
+  return chk(v[0] * 100 + v[1] * 10 + v[3] + v.len() - 4 + 18, 137)
+}
+fn n_insert_len_plus1() -> i64 {      // 期望 INDEX_OUT_OF_BOUNDS
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.insert(2, 9)
+  return v.len()
+}
+fn n_remove_at_len() -> i64 {         // 期望 INDEX_OUT_OF_BOUNDS
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  return v.remove(2)
+}
+fn p_slice_tail_empty() -> i64 {      // 期望 3：slice(len, 0) 合法
+  val arr: [3]i64 = [3]i64 { 5, 6, 7 }
+  val s: []i64 = arr.as_slice()
+  val t: []i64 = s.slice(3, 0)
+  return chk(t.len() + s.len(), 3)
+}
+fn p_slice_of_slice() -> i64 {        // 期望 68：二级切片，越界按子切片长度算
+  val arr: [4]i64 = [4]i64 { 5, 6, 7, 8 }
+  val s: []i64 = arr.as_slice().slice(1, 3)
+  val t: []i64 = s.slice(0, 2)
+  return chk(t[0] * 10 + t[1] + t.len() - 2 + 1, 68)
+}
+fn n_slice_of_slice_oob() -> i64 {    // 期望 INDEX_OUT_OF_BOUNDS：子切片长 3，slice(1, 3) 越界（父切片里不越界）
+  val arr: [4]i64 = [4]i64 { 5, 6, 7, 8 }
+  val s: []i64 = arr.as_slice().slice(1, 3)
+  val t: []i64 = s.slice(1, 3)
+  return t.len()
+}
+fn n_slice_start_past_len() -> i64 {  // 期望 INDEX_OUT_OF_BOUNDS：slice(len+1, 0)
+  val arr: [3]i64 = [3]i64 { 5, 6, 7 }
+  val t: []i64 = arr.as_slice().slice(4, 0)
+  return t.len()
+}
+fn n_stack_over() -> i64 {            // 期望 BAD_LENGTH
+  val n: isize = 4194305
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+fn n_slotbuf_over() -> i64 {          // 期望 BAD_LENGTH
+  val b: SlotBuf<i64> = SlotBuf.new(4194305)
+  return b.cap()
+}
+fn p_slotbuf_take_oob() -> i64 {      // 期望 5：越界 take 返回 null（连带修复，surface/03 §3）
+  var b: SlotBuf<i64> = SlotBuf.new(1)
+  if b.take(1) != null { return -1 }
+  if b.take(-7) != null { return -2 }
+  return chk(5, 5)
+}
+fn u_contract(n: isize) -> isize
+  requires n >= 0
+{
+  return n
+}
+fn n_user_contract() -> isize {       // 期望 CONTRACT_VIOLATION：用户契约不变
+  return u_contract(-1)
+}
+
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}

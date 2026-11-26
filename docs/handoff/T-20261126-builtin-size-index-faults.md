@@ -109,3 +109,16 @@
 - **没做 / 遗留：** 按范围未改静态检查（不新增编译期拒绝、不实现静态省检查）、未改带错误通道接口与 `OUT_OF_MEMORY` / 用户契约 `CONTRACT_VIOLATION` 行为、未改未实现的 `next/02` 并发通道。
 - **下一步：** 交给 `claude-acceptance` 做独立验收。
 - **任务日志：** [`docs/log/tasks/T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方和时间：** `claude-acceptance`，2026-11-26；验收对象 `d6808c9b`
+- **报告：** [`2026-11-26_builtin_size_index_faults_acceptance.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance.md)（留出探针在 [`2026-11-26_builtin_size_index_faults_probes/`](../tests/2026-11-26_builtin_size_index_faults_probes/README.md)）
+- **门禁实测：** `regress --full` 41/41，E16x 差异 0；`--catalog` 309/309；`preflight` 通过；`impact_scan` 新增拒绝只有预测内的 1 个历史探针；fuzz 种子 `20280027` 健全性缺陷 0/0。
+- **行为：** 留出探针 H01～H06 全部符合 `G-37` 裁定，无健全性缺陷。
+- **退回项：**
+  1. **R1：** 实例方法的前置条件要在 `Runtime.builtin()` 分派入口统一执行。现在是 7 处按方法手写硬编码键，与任务日志 0.3 节的设计不符；给实例方法加 `requires` 后运行期不检查（变异 M7 实测）。同时补一个守卫测试，保证每个 `BUILTIN_PRECONDITIONS` 键都有违例样本。
+  2. **R2：** 补 `reserve` 按 `len + additional` 累计上限的正反例（变异 M2 存活）。
+  3. **R3：** 改写任务日志 0.3 节与“做了什么”第 2 项；登记 fuzz 种子 `2026112601`；修正 `new stack` 故障文案里重复的“长度”。
+- **范围外新登记：** `D282`（`new heap Vec.new()` 让检查器崩溃，基线既有）。

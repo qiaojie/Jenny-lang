@@ -1,0 +1,34 @@
+module case
+import case.buf
+import case.buf.{Bag, V}
+type B = Bag
+
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}
+fn p_pair() -> i64 {                 // 期望 5：配对模块里的内建调用合法边界
+  var b: B = B.make(5)
+  b.v.push(1)
+  b.v.push(2)
+  b.cut(1)
+  return chk(b.v.cap() + b.part(1, 0) + b.v.len() - 1, 5)
+}
+fn n_pair_make() -> i64 {            // 期望 BAD_LENGTH（.jni/.jn 配对实现内，经成员导入 + 本地别名调用）
+  val b: B = B.make(-1)
+  return b.v.len()
+}
+fn n_pair_cut() -> i64 {             // 期望 BAD_LENGTH（模块限定）
+  var b: buf.Bag = buf.Bag.make(0)
+  b.cut(-2)
+  return b.v.len()
+}
+fn n_pair_part() -> i64 {            // 期望 INDEX_OUT_OF_BOUNDS
+  var b: buf.Bag = buf.Bag.make(0)
+  b.v.push(1)
+  return b.part(1, 1)
+}
+fn n_imported_alias() -> i64 {       // 期望 BAD_LENGTH（导入的类型别名 V = Vec<i64>）
+  val v: V = V.with_capacity(-4)
+  return v.len()
+}

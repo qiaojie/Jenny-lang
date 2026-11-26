@@ -1,0 +1,47 @@
+// H03 维度 3（接收者路径形态）：字段、mut 形参、heap、Vec 元素、方法链
+struct Box2 { v: Vec<i64> }
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}
+fn n_field_insert() -> i64 {            // 期望 INDEX_OUT_OF_BOUNDS（字段接收者）
+  var b: Box2 = Box2 { v: Vec.new() }
+  b.v.insert(3, 1)
+  return b.v.len()
+}
+fn rm(mut w: Vec<i64>, i: isize) -> i64 {
+  return w.remove(i)
+}
+fn n_mut_param_remove() -> i64 {        // 期望 INDEX_OUT_OF_BOUNDS（mut 形参）
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  return rm(mut v, -1)
+}
+fn p_mut_param_remove() -> i64 {        // 期望 4
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  return chk(rm(mut v, 0), 4)
+}
+fn n_heap_truncate() -> i64 {           // 期望 BAD_LENGTH（heap 接收者）
+  val v0: Vec<i64> = Vec.new()
+  var h: heap Vec<i64> = new heap own v0
+  h.truncate(-1)
+  return h.len()
+}
+fn n_nested_vec_reserve() -> i64 {      // 期望 BAD_LENGTH（Vec<Vec<i64>> 元素接收者）
+  var vv: Vec<Vec<i64>> = Vec.new()
+  vv.push(Vec.new())
+  vv[0].reserve(-1)
+  return vv.len()
+}
+fn n_chain_slice() -> i64 {             // 期望 INDEX_OUT_OF_BOUNDS（as_slice().slice 链）
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v.as_slice().slice(0, 2).len()
+}
+fn n_field_slice() -> i64 {             // 期望 BAD_LENGTH（字段.as_slice()）
+  var b: Box2 = Box2 { v: Vec.new() }
+  b.v.push(1)
+  val s: []i64 = b.v.as_slice()
+  return s.slice(1, -5).len()
+}

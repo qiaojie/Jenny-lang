@@ -1,0 +1,46 @@
+// H06 Arena 内建：上限、空切片、只读 / 可写切片 at、别名
+type BA = BumpArena
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}
+fn p_arena_cap_exact() -> i64 ! ArenaError {  // 期望 1：BumpArena.new(上限) 合法
+  val a: BumpArena = BumpArena.new(4194304)
+  val p: arena(mut) i64 = new arena(a) i64 { 1 }
+  return chk(p.get()?, 1)
+}
+fn n_arena_new_over() -> i64 {                // 期望 BAD_LENGTH（基线钳位不报）
+  val a: BumpArena = BumpArena.new(4194305)
+  return a.empty_slice().len()
+}
+fn n_arena_alias_neg() -> i64 {               // 期望 BAD_LENGTH（类型别名 BA）
+  val a: BA = BA.new(-8)
+  return a.empty_slice().len()
+}
+fn n_fill_over() -> i64 {                     // 期望 BAD_LENGTH
+  val a: BumpArena = BumpArena.new(16)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4194305, 0)
+  return s.len()
+}
+fn n_empty_at0() -> i64 ! ArenaError {        // 期望 INDEX_OUT_OF_BOUNDS（空切片 at(0)）
+  val a: BumpArena = BumpArena.new(16)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(0, 0)
+  return s.at(0).get()?
+}
+fn n_mut_at_len() -> i64 ! ArenaError {       // 期望 INDEX_OUT_OF_BOUNDS（arena(mut) []T.at(len)）
+  val a: BumpArena = BumpArena.new(16)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 9)
+  return s.at(2).get()?
+}
+fn n_ro_at_neg() -> i64 ! ArenaError {        // 期望 INDEX_OUT_OF_BOUNDS（arena []T.at(-1)）
+  val a: BumpArena = BumpArena.new(16)
+  val arr: [2]i64 = [2]i64 { 3, 4 }
+  val s: arena []i64 = a.alloc_slice(arr.as_slice())
+  return s.at(-1).get()?
+}
+fn p_at_last() -> i64 ! ArenaError {          // 期望 4
+  val a: BumpArena = BumpArena.new(16)
+  val arr: [2]i64 = [2]i64 { 3, 4 }
+  val s: arena []i64 = a.alloc_slice(arr.as_slice())
+  return chk(s.at(1).get()?, 4)
+}

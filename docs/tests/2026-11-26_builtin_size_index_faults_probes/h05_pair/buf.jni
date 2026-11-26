@@ -1,0 +1,11 @@
+```jenny_decl
+module case.buf
+
+pub struct Bag { pub v: Vec<i64> }
+impl Bag {
+  pub fn make(n: isize) -> Bag
+  pub fn cut(mut self, n: isize)
+  pub fn part(self, a: isize, n: isize) -> isize
+}
+pub type V = Vec<i64>
+```
