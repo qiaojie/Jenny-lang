@@ -1,0 +1,43 @@
+struct Sub { v: i64 }
+impl Sub {
+  fn eat(mut self, own o: handle(own) Node) -> i64 {
+    drop o
+    return self.v
+  }
+}
+struct Node { kind: i64, sub: Sub }
+impl Node {
+  fn eat(mut self, own o: handle(own) Node) -> i64 {
+    drop o
+    return self.kind
+  }
+  fn reat(self, own o: handle(own) Node) -> i64 {
+    drop o
+    return self.kind
+  }
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+fn weak_eat() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 1, sub: Sub { v: 2 } }
+  val h: handle Node = o.weak()
+  return h.get_mut()?.eat(own o)
+}
+fn weak_sub_eat() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 1, sub: Sub { v: 2 } }
+  val h: handle Node = o.weak()
+  return h.get_mut()?.sub.eat(own o)
+}
+fn own_reat() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 1, sub: Sub { v: 2 } }
+  return o.get()?.reat(own o)
+}
+fn pos() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 1, sub: Sub { v: 2 } }
+  val h: handle Node = o.weak()
+  val r: i64 = h.get_mut()?.bump() + o.get_mut()?.bump()
+  assert(r == 5)
+  return r
+}

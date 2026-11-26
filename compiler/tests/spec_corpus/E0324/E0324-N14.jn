@@ -1,0 +1,17 @@
+// case: E0324-N14
+// spec: next/04 §4.2（台账 G-39）：只读 `arena Node` 写 `ro.get_mut()?.bump()` 由 `decl_check` 报 E0324，不叠报 E0106
+// expect: E0324
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+fn bad(ro: arena Node) -> i64 ! ArenaError {
+  return ro.get_mut()?.bump()
+}

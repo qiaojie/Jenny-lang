@@ -1,0 +1,49 @@
+struct Sub { v: i64 }
+impl Sub {
+  fn bump(mut self, d: i64) -> i64 {
+    self.v = self.v + d
+    return self.v
+  }
+  fn eat(mut self, own a: BumpArena) -> i64 {
+    drop a
+    return self.v
+  }
+  fn eatm(mut self, mut a: BumpArena) -> i64 {
+    a = BumpArena.new(8)
+    return self.v
+  }
+}
+struct Node { kind: i64, sub: Sub }
+impl Node {
+  fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+  fn eat(mut self, own a: BumpArena) -> i64 {
+    drop a
+    return self.kind
+  }
+  fn reat(self, own a: BumpArena) -> i64 {
+    drop a
+    return self.kind
+  }
+  fn eatm(mut self, mut a: BumpArena) -> i64 {
+    a = BumpArena.new(8)
+    return self.kind
+  }
+}
+// H01a 正例：取值可区分
+fn h01a() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, sub: Sub { v: 3 } }
+  val x: i64 = p.get_mut()?.bump(5) + p.get_mut()?.sub.bump(2)
+  assert(x == 20)
+  assert(p.get()?.kind == 15)
+  return x
+}
+fn neg_slice_eat() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, sub: Sub { v: 3 } }
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 20, sub: Sub { v: 1 } })
+  return s.get_mut()?[0].eat(own a)
+}

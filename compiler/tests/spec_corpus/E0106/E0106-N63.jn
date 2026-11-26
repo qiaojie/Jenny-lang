@@ -1,0 +1,19 @@
+// case: E0106-N63
+// spec: core/02 §3.5、next/05 §4.1（台账 G-39）：经 `h.get_mut()?` 后的投影路径穿过只读 guard `borrow Node` 时禁调 `mut self`，报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+struct Holder { rd: borrow Node }
+
+fn bad(h: handle Holder) -> i64 ! HandleError {
+  return h.get_mut()?.rd.bump()
+}

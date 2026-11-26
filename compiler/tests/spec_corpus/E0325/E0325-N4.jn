@@ -1,0 +1,14 @@
+// case: E0325-N4
+// spec: next/04 §4.2、§6.6（台账 G-39）：整段可写 arena 切片 `s.get_mut()?` 严禁以 `mut` 实参交出，报 E0325
+// expect: E0325
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+fn take_mut_slice(mut xs: []Node) -> i64 {
+  return xs.len()
+}
+
+fn bad(s: arena(mut) []Node) -> i64 ! ArenaError {
+  return take_mut_slice(mut s.get_mut()?)
+}

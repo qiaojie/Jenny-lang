@@ -1,0 +1,25 @@
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+}
+fn consume(own a: BumpArena) -> i64 {
+  drop a
+  return 1
+}
+fn relock(mut a: BumpArena) -> i64 {
+  a = BumpArena.new(8)
+  return 1
+}
+fn n1() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  return p.get_mut()?.bump(consume(own a))
+}
+fn n2() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  return p.get_mut()?.bump(relock(mut a))
+}

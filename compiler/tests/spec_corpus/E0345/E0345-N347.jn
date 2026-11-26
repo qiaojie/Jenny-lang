@@ -1,0 +1,14 @@
+// case: E0345-N347
+// spec: core/01 §6、next/00 §5.1、next/04 §4.1（台账 G-40）：`match` 的 `null` 臂仅限 `T?`，内建可空 `arena Node` 写 `match p { null -> ... }` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(p: arena Node) -> i64 {
+  return match p {
+    null -> 1
+    _ -> 2
+  }
+}

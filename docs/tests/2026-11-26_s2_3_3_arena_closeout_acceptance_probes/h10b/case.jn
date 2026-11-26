@@ -1,0 +1,13 @@
+module case
+import case.a
+import case.a.{Node}
+type N = a.Node
+
+fn pos_qual() -> i64 ! ArenaError {
+  var ar: BumpArena = BumpArena.new(128)
+  val p: arena(mut) a.Node = new arena(ar) a.Node { kind: 1 }
+  val q: arena(mut) N = new arena(ar) N { kind: 100 }
+  val r: i64 = p.get_mut()?.bump(2) + q.get_mut()?.bump(3)
+  assert(r == 106)
+  return r
+}

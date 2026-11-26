@@ -215,7 +215,7 @@ for (const f of [file, ...blueprints]) {
 }
 
 /** 最近一次 probeRef 判为门禁内的原因归属（S2.1b-4 第 6 步：跳过点写明由哪一片放开） */
-const lastGatedOwner = "S2.3–S4.1";
+const lastGatedOwner = "S2.4–S4.1";
 
 /** 二次复验 R-M2：`gated` 归因须对应真实门禁命中。门禁诊断（feature_gate Pass）可能在接触点之后才发射、
  *  也可能在另一条诊断通道上——故对模块 AST 直接跑同一套规则取「门禁是否会命中」的事实，顺序无关。
@@ -718,7 +718,7 @@ export const deferredOwnerIn = (t: TypeExpr | null | undefined, d = 0): string |
   if (t === null || t === undefined || d > 8) return null;
   if (t.kind === "TypeRef") {
     if (t.ctor === "arena") return deferredOwnerIn(t.inner, d + 1);
-    return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.3–S4.1" : deferredOwnerIn(t.inner, d + 1);
+    return DEFERRED_CTORS.has(t.ctor) ? GATED_CTOR_OWNER[t.ctor] ?? "S2.4–S4.1" : deferredOwnerIn(t.inner, d + 1);
   }
   if (t.kind === "TypeName") {
     if (DEFERRED_HOSTS.has(nomName(t))) return gatedOwnerOfHost(nomName(t));

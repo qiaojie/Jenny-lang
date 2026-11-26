@@ -1,0 +1,17 @@
+// case: E0106-N61
+// spec: next/05 §4.1、core/02 §3.5（台账 G-39）：句柄只读 `h.get()?` 不可作 `mut self` 接收者，报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+fn bad(h: handle Node) -> i64 ! HandleError {
+  return h.get()?.bump()
+}

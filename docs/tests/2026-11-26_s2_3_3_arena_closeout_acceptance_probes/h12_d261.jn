@@ -1,0 +1,18 @@
+struct Node { kind: i64 }
+fn p_var_get() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var r: Node = p.get()?
+  drop a
+  return r.kind
+}
+fn p_var_get_closure() -> i64 ! ArenaError {
+  val f = fn() -> i64 ! ArenaError {
+    var a: BumpArena = BumpArena.new(64)
+    val p: arena Node = new arena(a) Node { kind: 9 }
+    var r: Node = p.get()?
+    drop a
+    return r.kind
+  }
+  return f()?
+}

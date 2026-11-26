@@ -114,7 +114,7 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→${want.ctor}`); return OK; }
       return null;
     }
-    if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(dc, act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.3–S4.1"}]`); return OK; }
+    if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(dc, act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.4–S4.1"}]`); return OK; }
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→heap`); return OK; }
       return null;
   }
@@ -133,7 +133,7 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       const inner = compatCo(dc, want, act.inner);
       return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
     }
-    // 其余存储域（gc / 带品牌 arena('a) / raw / shared）：门禁内域，兼容规则随各域放开
+    // 其余存储域（gc / raw / shared）：门禁内域，兼容规则随各域放开
     if (act.ctor !== "heap") return OK;
     // D97（core/02 §2.3）：`heap T → T` 位不脱壳。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，维持现状；
     // 未知名 / 类型形参位（被调泛型函数的形参）按能力域放行；其余先问内层 `T` 能否进这个位置——不相容是类型不符（E0345），

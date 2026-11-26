@@ -1,0 +1,55 @@
+// case: E0106-P17
+// spec: next/04 §4.2、core/02 §3.5（台账 G-39）：临时链式 `p.get_mut()?.m(...)`、`p.get_mut()?.sub.m(...)` 与切片单元素 `s.get_mut()?[0].m(...)` 允许作调用作用域可写 `mut self` 接收者，调用期持写借用并在退出释放，与同对象活跃借用冲突返回 `ArenaError.Borrowed`
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Sub { v: i64 }
+impl Sub {
+  fn bump(mut self, d: i64) -> i64 {
+    self.v = self.v + d
+    return self.v
+  }
+}
+
+struct Node { kind: i64, sub: Sub }
+impl Node {
+  fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+}
+
+fn try_bump(p: arena(mut) Node) -> i64 ! ArenaError {
+  return p.get_mut()?.bump(1)
+}
+
+fn call_conflict(p: arena(mut) Node) -> i64 {
+  val r: i64 = try_bump(p) catch e {
+    match e {
+      ArenaError.Borrowed -> { return 99 }
+      ArenaError.Invalid -> { return -1 }
+    }
+  }
+  return r
+}
+
+fn good_arena_chain_mut_self() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, sub: Sub { v: 3 } }
+  val r1: i64 = p.get_mut()?.bump(5)
+  assert(r1 == 15)
+  val r2: i64 = p.get_mut()?.sub.bump(4)
+  assert(r2 == 7)
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 20, sub: Sub { v: 1 } })
+  val r3: i64 = s.get_mut()?[0].bump(6)
+  assert(r3 == 26)
+  val r4: i64 = s.get_mut()?[0].sub.bump(2)
+  assert(r4 == 3)
+  val held: Node = p.get_mut()?
+  val conf: i64 = call_conflict(p)
+  assert(conf == 99)
+  assert(held.kind == 15)
+  assert(held.sub.v == 7)
+  return r1 + r2 + r3 + r4 + conf
+}

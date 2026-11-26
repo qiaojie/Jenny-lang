@@ -1,0 +1,14 @@
+// case: E0345-N349
+// spec: core/01 §6、next/00 §5.1、next/05 §1.2（台账 G-40）：`match` 的 `null` 臂仅限 `T?`，内建可空 `handle Node` 写 `match h { null -> ... }` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(h: handle Node) -> i64 {
+  return match h {
+    null -> 1
+    _ -> 2
+  }
+}

@@ -37,7 +37,7 @@ import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
-import { skip, skipMark, skipRollback } from "./skip_audit.ts";
+import { exactGatedOwnerOfTypeExpr, skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { displayName, fullForm } from "./type_names.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import { boundsExcludeView } from "./predicates.ts";
@@ -1383,7 +1383,7 @@ class Checker {
     const initArenaDom = this.arenaDomainOfExpr(peeled.expr);
     // P-35 Q12 + S2.3-2 R3 方案 (a)：统一经 `core/arena_access.ts` `classifyArenaGetRole` 判定绑定角色；
     // 失败关闭：若 `st.srcStmt` 或 `peeled.expr.src` 缺失但命中 arena `get()`，保留旧挂锁判定并经 `skip()` 记账；
-    // 台账 D261：对 `var r = p.get()?` 暂保留检查器既有偏严域锁以锁死本单零诊断漂移（运行期按复制位处理）。
+    // 台账 D261（core/02 §2.3.1 第 4 条、37 号设计卡条款十二）：`var r = p.get()?` 经 `classifyArenaGetRole` 判为复制位 `copy_slot`，不持域读锁。
     let allowSingleObjGetLock = false;
     if (st.srcStmt !== undefined && peeled.expr.src !== undefined) {
       const parent: ArenaGetParent =
@@ -1395,9 +1395,7 @@ class Checker {
         allowSingleObjGetLock =
           cls.role === "local_bind_read" ||
           cls.role === "local_bind_mut" ||
-          cls.role === "view_borrow" ||
-          // D261：检查器对 `var r = p.get()?` 暂保留既有偏严域锁，不改本单检查结论
-          (st.srcStmt.kind === "VarStmt" && cls.call.method === "get");
+          cls.role === "view_borrow";
       } else {
         // 如 `val r = p.get()?` 经多层 unwrap/deref 等复合路径，交由 arenaDomainLockOfExpr 按既定路径下钻
         allowSingleObjGetLock = true;
@@ -1412,10 +1410,11 @@ class Checker {
     const initAb = this.arenaBorrowCall(peeled.expr);
     const initArenaMutObj = initAb !== null && initAb.method === "get_mut" && initAb.recvTy.name === ARENA_MUT;
     if (ty !== null && ty.kind === "unknown") {
-      // 声明注解解析为 unknown（borrow 等 M5 词）按未知类型口径免归类，
+      // 声明注解解析为 unknown（gc / shared / raw 等未放开存储域）按未知类型口径免归类，
       // 只查初始化式内部（Q4 未知不报；登记 unknownSites）
       this.unknownSites++;
-      skip("bind-ann", "gated", `${st.name}@${st.span.startLine} [S2.3–S4.1：gc / arena / shared / raw 存储域构造器注解，随各域放开补类型；handle / borrow 已随 S2.2-1 放开]`);
+      const owner = exactGatedOwnerOfTypeExpr(st.srcStmt?.typeAnn) ?? "S2.4–S4.1";
+      skip("bind-ann", "gated", `${st.name}@${st.span.startLine} [${owner}：存储域构造器注解，随对应切片放开补类型]`);
       this.checkExpr(st.init);
     } else {
       this.consumeInit(st.init, st.consuming, ty);
@@ -3183,10 +3182,11 @@ class Checker {
       }
     }
     if (this.hasProjection(cur)) {
-      // 宿主类型含 deferred 构造器（gc / shared / arena 等，CoreType 记 unknown）：字段移出的规则归各域（如 next/03 §9 第 5 条
+      // 宿主类型含 deferred 构造器（gc / shared / raw，CoreType 记 unknown）：字段移出的规则归各域（如 next/03 §9 第 5 条
       // 的 E0208），未放开前按 gated 免报（core/01 §1.4 第 5 条例外；与 E0221 的未知片段同口径）
       if (deferredIn(b.ty)) {
-        skip("E0214", "gated", `${cur.span.file}:${cur.span.startLine} [S2.3–S4.1：gc / shared / arena 宿主的字段移出，随各域放开补类型]`);
+        const owner = exactGatedOwnerOfTypeExpr(cur.src?.ty) ?? "S2.4–S4.1";
+        skip("E0214", "gated", `${cur.span.file}:${cur.span.startLine} [${owner}：延期存储域宿主的字段移出，随对应切片放开补类型]`);
         return;
       }
       const dropName = this.tornTypeName(b, path.fields);
@@ -3380,6 +3380,55 @@ class Checker {
           cur = cur.inner;
         } else break;
       }
+      // 规范缺口 G-39（2026-11-26 用户决策 Q1 选 B；next/04 §4.2、next/05 §4.1、core/02 §3.5）：
+      // 允许临时链式 `p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)` 与 `h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`
+      // 作为调用作用域可写 `mut self` 接收者；仅限 `mutSelfRecv === true`，其余位置（含 `mut` 实参、只读 `get()`、非白名单调用）继续失败关闭报 E0106
+      if (
+        target.mutSelfRecv === true &&
+        cur.kind === "call" &&
+        cur.callee.kind === "field" &&
+        cur.callee.name === "get_mut" &&
+        cur.args.length === 0
+      ) {
+        const rt = this.tyOf(cur.callee.target);
+        const peeled = rt !== null ? peelNullable(rt) : null;
+        if (peeled !== null && peeled.kind === "name") {
+          if (peeled.name === ARENA_READ || peeled.name === ARENA_SLICE || peeled.name === ARENA_STR) {
+            // 只读 arena 调 get_mut() 已由 decl_check 唯一报 E0324/E0323，不叠报 E0106
+            return null;
+          }
+          let ty: CoreType | null = null;
+          let startIdx = 0;
+          if (peeled.name === HANDLE_OWN || peeled.name === HANDLE_WEAK || peeled.name === ARENA_MUT) {
+            ty = peeled.args[0] ?? null;
+          } else if (peeled.name === ARENA_MUT_SLICE && collected.length > 0 && collected[0]!.kind === "index") {
+            ty = peeled.args[0] ?? null;
+            startIdx = 1;
+          } else {
+            return target.fallback;
+          }
+          for (let i = startIdx; i < collected.length; i++) {
+            if (this.isReadGuardTy(ty)) {
+              return "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
+            }
+            if (i > startIdx && ty === null) {
+              return "临时 get_mut()? 投影路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝";
+            }
+            if (i > startIdx && ty !== null && this.pureViewTy(ty)) {
+              return "不能经复合值中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）";
+            }
+            const seg = collected[i]!;
+            if (ty === null) {
+              return "临时 get_mut()? 接收者类型推不出，无法确认投影路径是否可写，按保守只读拒绝";
+            }
+            ty = seg.kind === "field" ? this.fieldType(ty, seg.name) : elemType(ty);
+          }
+          if (this.isReadGuardTy(ty)) {
+            return "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
+          }
+          return null;
+        }
+      }
       if (cur.kind !== "ident" && cur.kind !== "self") return target.fallback;
       base = cur.kind === "self" ? "self" : cur.name;
       steps = collected;
@@ -3556,6 +3605,7 @@ class Checker {
       if (!this.checkPlaceWritable({ kind: "mut_use", expr: eff.expr, fallback: "mut 实参必须是 var 或 mut 形参" }, arg.span)) {
         return;
       }
+      // 按用户决策 Q2 选 A 对齐现行规范（next/04 §4.2 / next/05 §3.5 第 6 条）：mut 实参交出不静态拦截 Arena 域锁（冲突由运行期延迟释放兜底）
       // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
@@ -3635,7 +3685,17 @@ class Checker {
     };
     const path = this.rootPath(e);
     if (path === null) {
-      if (includeTail) note(this.tyOf(e));
+      let cur: BcExpr = e;
+      if (includeTail) note(this.tyOf(cur));
+      for (;;) {
+        if (cur.kind === "field" || cur.kind === "index") {
+          cur = cur.target;
+          note(this.tyOf(cur));
+        } else if (cur.kind === "unwrap" || cur.kind === "deref") {
+          cur = cur.inner;
+          note(this.tyOf(cur));
+        } else break;
+      }
       return kind;
     }
     const b = this.lookup(path.name);
@@ -4021,6 +4081,32 @@ class Checker {
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
       if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
       else if (target !== null && this.rootPath(target) !== null) this.checkExpr(target);
+      // S2.3-3（G-39，按用户决策 Q2 选 A 对齐现行规范）：Arena 临时接收者（`p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)`、`p.get()?.m(...)`）
+      // 在本次调用的实参求值期持所属 BumpArena 域锁，防止实参中 `own a` / `drop` 在同函数词法可判路径下销毁宿主（报 E0202，next/04 §4.2）；
+      // 句柄临时 guard（`o.get_mut()?.m(...)` / `o.get()?.m(...)`）按 next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条不加静态主柄位置锁，冲突走运行期 Deferred。
+      let pushedTempRecvLock = false;
+      if (selfParam !== null && target !== null && this.rootPath(target) === null) {
+        const tempArenaLock = this.arenaDomainLockOfExpr(target, true);
+        if (tempArenaLock !== null) {
+          this.stack.push([
+            {
+              name: "<temp_recv>",
+              seq: -1,
+              ty: this.tyOf(target),
+              mutable: false,
+              owned: false,
+              storage: "trivial",
+              isParam: false,
+              mode: null,
+              state: "alive",
+              origin: new Set(),
+              lockSrc: new Set(),
+              arenaDomainLock: tempArenaLock,
+            },
+          ]);
+          pushedTempRecvLock = true;
+        }
+      }
       const params = selfParam !== null ? sig.params.slice(1) : sig.params;
       if (selfParam?.mode === "mut" && target !== null) {
         const path = this.rootPath(target);
@@ -4040,6 +4126,7 @@ class Checker {
         }
       }
       this.zipArgs(call.args, params);
+      if (pushedTempRecvLock) this.stack.pop();
       this.callReserve = saved;
       return;
     }
@@ -4136,14 +4223,53 @@ class Checker {
         break;
       case "own":
         // E0221：drop 语句只收 NeedsDrop 值——TrivialCopy 与视图没有要释放的所有权。
-        // 类型含未知片段按 Q4 免报（M5 的 arena / BumpArena 等不归本片归类）。
+        // S2.3-3：仅真正含延期存储域（gc / shared / raw）的类型记 gated（尽量取精确切片归属）；
+        // heap dyn（UniqueMove ∧ NeedsDrop）与含类型形参的非具体类型（core/02 §3.4 第 6 条经 drop_fn 合法）在现场局部识别，不改动共享 hasUnknown；
+        // 其余未知片段不得静默放行，记入 capability 跳过点接受门禁审计。
         if (e.drop === true) {
           const t = this.tyOf(e.inner);
+          const containsTypeParamLocal = (ct: CoreType | null, seen = new Set<string>()): boolean => {
+            if (ct === null) return false;
+            switch (ct.kind) {
+              case "unknown": return false;
+              case "slice":
+              case "array": return containsTypeParamLocal(ct.elem, seen);
+              case "star":
+              case "nullable": return containsTypeParamLocal(ct.inner, seen);
+              case "tuple": return ct.items.some((x) => containsTypeParamLocal(x, seen));
+              case "closure": return [ct.ret, ...ct.params].some((x) => containsTypeParamLocal(x, seen));
+              case "name": {
+                if (this.curTypeParams.has(ct.name)) return true;
+                if (ct.args.some((a) => containsTypeParamLocal(a, seen))) return true;
+                if (seen.has(ct.name)) return false;
+                const st = this.model.structs.get(ct.name);
+                if (st !== undefined) {
+                  seen.add(ct.name);
+                  const r = st.fields.some((f) => containsTypeParamLocal(f.ty, seen));
+                  seen.delete(ct.name);
+                  return r;
+                }
+                const en = this.model.enums.get(ct.name);
+                if (en !== undefined) {
+                  seen.add(ct.name);
+                  const r = en.variants.some((v) => v.payload.some((p) => containsTypeParamLocal(p, seen)));
+                  seen.delete(ct.name);
+                  return r;
+                }
+                return false;
+              }
+            }
+          };
+          const isHeapDyn = t !== null && t.kind === "star" && this.isDynTy(t.inner);
+          const hasGenericParam = t !== null && containsTypeParamLocal(t);
+          if (t !== null && deferredIn(t)) {
+            const owner = exactGatedOwnerOfTypeExpr(e.inner.src?.ty) ?? "S2.4–S4.1";
+            skip("E0221", "gated", `${e.span.file}:${e.span.startLine} [${owner}：含延期存储域类型，随对应切片放开补类型]`);
+          } else if (t !== null && hasUnknown(this.model, t, this.curTypeParams) && !this.isDynTy(t) && !isHeapDyn && !hasGenericParam) {
+            skip("E0221", "capability", `${e.span.file}:${e.span.startLine} [E0221 目标类型含未解析片段]`);
+          }
           // S1.3 验收 B4：栈 dyn / mut dyn 是借用视图——trait 名实参不在类型表里，
           // hasUnknown 的 Q4 豁免不得盖过"视图无可释放内容"判定
-          if (t !== null && hasUnknown(this.model, t, this.curTypeParams) && !this.isDynTy(t)) {
-            skip("E0221", "gated", `${e.span.file}:${e.span.startLine} [S2.3–S4.1：含 gc / arena / shared / raw 的类型，随各域放开补类型]`);
-          }
           if (
             t !== null &&
             (this.isDynTy(t) ||

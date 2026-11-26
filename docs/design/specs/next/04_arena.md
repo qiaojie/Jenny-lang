@@ -309,7 +309,7 @@ typedef struct JnArenaEntry {
 
 **可空与非空**（2026-10-26；2026-11-22 补 `arena []T` / `arena(mut) []T`；`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌）：
 
-- **全部** `arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 均是**内建可空、可能失效**的胖指针——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。`arena? T` / `arena(mut)? T` / `arena? []T` / `arena(mut)? []T` 冗余，报 `E0331_REDUNDANT_ARENA_NULLABLE`；
+- **全部** `arena T`、`arena(mut) T`、`arena str`、`arena []T`、`arena(mut) []T` 均是**内建可空、可能失效**的胖指针——值可以是 `null`（`idx = u32::MAX`），也可能在所属域销毁后失效；对用户二者不可区分（与 next/05 C15 同口径）。判空统一写 `p == null` / `p != null`（布尔判等，不窄化）；`null` / `some(...)` 模式仅限 `T?`，写 `p is null` 或 `match p { null -> ... }` 报 `E0345_TYPE_MISMATCH`（`G-40`，2026-11-26 拍板）。`arena? T` / `arena(mut)? T` / `arena? []T` / `arena(mut)? []T` 冗余，报 `E0331_REDUNDANT_ARENA_NULLABLE`；
 - 原带品牌形态 `arena('a) T`、`arena('a)? T` 与 `narrow_to()`、`ArenaError.BrandMismatch`、`E0330` 均已随 `P-35`（2026-11-24 拍板，`S2.3-1b`）移除；
 - `arena T?`（含分组 `arena (T?)`）禁止，报 `E0304`（next/00 §1.7.1 第 1 条，2026-11-09 R15 台账 D25）；指向可空值经具名 struct 字段表达。
 
@@ -358,7 +358,7 @@ fn title_of(node: arena Node) -> i64 ! ArenaError {
   - **四类只读借用入口（零拷贝原地借用，登记 `active_reads` / `active_slice_reads` + `KR`，与活跃 `active_muts` 互斥；读-读不冲突）**：① 只读 `self` 方法调用 `p.m(...)` / `(*p).m(...)`（`@safe` 放行）；② 只读实参 `foo(*p)` 与默认轨 `foo(p.get()?)`、`p.get()?.m(...)`（Q14）；③ 显式局部只读借用绑定 `val r = p.get()?`（`val r: T = p.get()?`，Q12）；④ 视图借用 `*s` / `for x in s` / `s.get()?`（`arena str` / `arena []T` / `arena(mut) []T` 登记切片区间入 `active_slice_reads` 并持 `KR`，派生视图逃出报 `E0328`）；
   - **复制位置与冲突检查界线（附录 F E-m1）**：`return p.get()?`、`val v: T = *p`、`return *p`、`S { f: p.get()? }` 等不形成借用绑定的整值复制槽位，校验与查 `active_muts` 冲突后按位复制 `T` 并立即结束临时借用（不留存 `active_reads`）；`p.get_opt()` 遇失效或冲突统一返回 `null`（Q11）；**单字段读取 `p.f`** 不入 `active_reads`、不持 `KR`、不查 `active_muts`，校验 `(owner_domain, gen)` 后直接按偏移加载（`E0325` 仍禁内联数组取视图）；隐式脱壳报 `E0216`；
 - **逐对象活跃读写借用侧表写独占（L0，零对象头）**：在首块头部 `JnArenaHeader`（§3.1）维护 `active_muts`（按条目值匹配删除的活跃 `mut` 根对象/单切片元素首地址小多重集）与 `active_reads` / `active_slice_reads`（活跃只读借用侧表）。全语言从 `arena(mut)` 产生可写访问的 6 类封闭入口：
-  1. 单对象或单切片元素的 **`mut self` 方法接收者** → 登记 `p.obj` / `&s.ptr[i]` 入 `active_muts` 并持 `KR`，允许 `self.o` 可空窄化；
+  1. 单对象或单切片元素的 **`mut self` 方法接收者**（`@safe` 直访 `p.m(...)` / `s[i].m(...)`，以及默认轨临时链式 `p.get_mut()?.m(...)` / `p.get_mut()?.f.m(...)` / `s.get_mut()?[i].m(...)`；`G-39`，2026-11-26 拍板，默认轨与活跃借用冲突返回 `ArenaError.Borrowed`，调用返回释放计数与侧表项；只读 `p.get()?.m(...)` 调 `mut self` 报 `E0106`，整段切片 `s.get_mut()?` 禁作 `mut` 报 `E0325`） → 登记 `p.obj` / `&s.ptr[i]` 入 `active_muts` 并持 `KR`，允许 `self.o` 可空窄化；
   2. 单对象或单切片元素的 **`mut` 实参**（含字段路径 `f(mut p.f)` / `f(mut s[i].f)` 登记根首地址，含 `async fn` 原地借用） → 入 `active_muts` 并持 `KR`，允许 `param.o` 窄化；
   3. 单对象或单切片元素的 **闭包 `mut` 捕获** → 入 `active_muts` 并持 `KR`，允许 `g.o` 窄化；
   4. 单对象局部 **`val g = p.get_mut()?`**（含 `s.at(i).get_mut()?`） → 入 `active_muts` 并持 `KR`，允许 `g.o` 窄化（S2 已确认）；

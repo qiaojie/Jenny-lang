@@ -1,0 +1,16 @@
+// case: E0211-N77
+// spec: next/05 §4.1（台账 G-39）：经临时 `h.get_mut()?` 调用 `own self` 消费方法会把对象移出句柄表，一律报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn consume_own(own self) -> i64 {
+    return self.kind
+  }
+}
+
+fn bad(h: handle Node) -> i64 ! HandleError {
+  return h.get_mut()?.consume_own()
+}

@@ -41,12 +41,43 @@ export function skip(rule: string, category: SkipCategory, site: string): void {
  * 否则该点退成静默放行。存储域构造器按 next_full_implementation_plan §4 的切片表；宿主名按其所属特性。
  */
 export const GATED_CTOR_OWNER: Readonly<Record<string, string>> = {
-  arena: "S2.3", gc: "S2.4", shared: "S3.3", raw: "S4.1", // handle / borrow 随 S2.2-1 放开，不再有门禁内跳过点
+  gc: "S2.4", shared: "S3.3", raw: "S4.1", // handle / borrow 随 S2.2-1 放开，arena 随 S2.3 放开，均不再有门禁内跳过点
 };
 export function gatedOwnerOfHost(name: string): string {
-  if (name === "BumpArena") return "S2.3";
   if (name === "ThreadLocal" || name === "FiberLocal") return "S3.4";
   return "S3.3"; // Fiber / FiberScope / 锁 / 通道 / Atomic / WaitGroup 等并发原语（S3.1–S3.3，按 S3.3 记账）
+}
+
+/** 从表面/核心 TypeExpr 中提取首个门禁内存储域或宿主的精确归属切片（S2.4 / S3.3 / S3.4 / S4.1）；找不到返回 null */
+export function exactGatedOwnerOfTypeExpr(t: unknown, depth = 0): string | null {
+  if (t === null || t === undefined || typeof t !== "object" || depth > 8) return null;
+  const w = t as Record<string, unknown>;
+  if (w.kind === "TypeRef") {
+    const ctor = w.ctor as string;
+    if (ctor in GATED_CTOR_OWNER) return GATED_CTOR_OWNER[ctor]!;
+    return exactGatedOwnerOfTypeExpr(w.inner, depth + 1);
+  }
+  if (w.kind === "TypeName") {
+    const path = w.path as string[] | undefined;
+    const head = path?.[path.length - 1];
+    if (head === "ThreadLocal" || head === "FiberLocal" || head === "Fiber" || head === "FiberScope" || head === "Channel" || head === "Mutex" || head === "RwLock" || head === "Atomic" || head === "WaitGroup") {
+      return gatedOwnerOfHost(head);
+    }
+    const segArgs = w.segArgs as unknown[][] | undefined;
+    if (segArgs !== undefined) {
+      for (const seg of segArgs) for (const a of seg) { const o = exactGatedOwnerOfTypeExpr(a, depth + 1); if (o !== null) return o; }
+    }
+    return null;
+  }
+  if (w.kind === "TypeSlice" || w.kind === "TypeArray") return exactGatedOwnerOfTypeExpr(w.elem, depth + 1);
+  if (w.kind === "TypeNullable") return exactGatedOwnerOfTypeExpr(w.inner, depth + 1);
+  if (w.kind === "TypeResult") return exactGatedOwnerOfTypeExpr(w.ok, depth + 1);
+  if (w.kind === "TypeTuple") {
+    for (const a of (w.items as unknown[]) ?? []) { const o = exactGatedOwnerOfTypeExpr(a, depth + 1); if (o !== null) return o; }
+    return null;
+  }
+  if (w.kind === "TypeDyn") return exactGatedOwnerOfTypeExpr(w.target, depth + 1);
+  return null;
 }
 
 export function resetSkips(): void {

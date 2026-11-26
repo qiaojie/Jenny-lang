@@ -1,0 +1,19 @@
+struct Node { kind: i64 }
+fn relock(mut a: BumpArena) -> i64 {
+  a = BumpArena.new(8)
+  return 1
+}
+fn bind_mut_arg() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  val g: Node = p.get_mut()?
+  val x: i64 = relock(mut a)
+  return g.kind + x
+}
+fn bind_read_mut_arg() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  val g: Node = p.get()?
+  val x: i64 = relock(mut a)
+  return g.kind + x
+}

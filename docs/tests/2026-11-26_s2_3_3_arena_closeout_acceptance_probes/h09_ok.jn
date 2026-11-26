@@ -1,0 +1,18 @@
+struct Node { kind: i64 }
+type AN = arena Node
+fn ok_eq(p: AN, h: handle Node, o: handle(own)? Node) -> i64 {
+  var n: i64 = 0
+  if p == null { n = n + 1 }
+  if h != null { n = n + 10 }
+  if o is null { n = n + 100 }
+  return n
+}
+fn drive() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 1 }
+  val o: handle(own) Node = new handle Node { kind: 2 }
+  val w: handle Node = o.weak()
+  val r: i64 = ok_eq(p, w, null)
+  assert(r == 110)
+  return r
+}

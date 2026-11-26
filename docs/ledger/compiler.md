@@ -1,7 +1,7 @@
 # 编译器已知问题台账（现行）
 
 > **定位：** 本文件只记录**当前仍需处理**的编译器缺陷/遗留（`Dxxx`）与**在用临时措施**（`Txx`）。已关闭条目、已退役临时措施及 2026-11-26 之前的变更记录见 [`compiler_archive.md`](./compiler_archive.md)。
-> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，由远端孤儿分支 `origin/meta/ledger-seq` 统一原子发号（避免多机并行撞号）：实施线或人工登记时运行 `node tools/ledger_seq.ts alloc D [数量] --task <TaskID>` 取号；验收线在无 `.git` 导出副本里新登记时填写占位号 `D_NEW_1` / `D_NEW_2`（锚点 `#d_new_1`），主控回写时自动向远端领出连续正式号并跨文件替换。不再在卷首静态手写“当前最大号”。
+> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，由远端孤儿分支 `origin/meta/ledger-seq` 统一原子发号（避免多机并行撞号）：实施线或人工登记时运行 `node tools/ledger_seq.ts alloc D [数量] --task <TaskID>` 取号；验收线在无 `.git` 导出副本里新登记时填写占位号 `D280` / `D281`（锚点 `#d280`），主控回写时自动向远端领出连续正式号并跨文件替换。不再在卷首静态手写“当前最大号”。
 > **结构约定（2026-11-26 起）：**
 > 1. **总览表（`## 总览`）**：按编号顺序排列，每条严格一行（7 列：`ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期`），`ID` 链向下方详情卡片（`[#dxxx]`）。**状态**、**排期**、**优先级**可随进展直接更新为短标签。
 > 2. **条目详情（`## 条目详情`）**：每条一张 `### Dxxx` 卡片，承载来源、归属、运行违例、现象、复现、修法/关闭条件与**状态轨迹**。禁止使用“同上”等相对指代，每张卡片须自包含。
@@ -63,7 +63,7 @@
 | [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D252**](#d252) | `.jni` 测试段与 `.jn` 实现段对用户 `struct` 求 `typeid` 不一致 | S2.3-1b 验收 | sema/type_id.ts / jrt | 🟡 Minor | 开放 | 待排期 |
 | [**D259**](#d259) | 借用层泛型字段关联投影未记 trait，双 trait 误报 `E0211` | assoc-proj 返工 | verify/borrow_cfg/ | 🟡 Minor | 开放 | 待排期 |
-| [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 已排单 | B-20261126-s2-3-3-arena-closeout #2 |
+| [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #2 |
 | [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已拍板 | 与 D263/D265/D266 合单（P-26 后） |
 | [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D266 同单） |
@@ -768,6 +768,8 @@
 - **修法 / 关闭条件**：移除 `ownership_checker.ts` 中对 `VarStmt` + `get()` 的偏严挂锁保留分支，使检查器与 `core/arena_access.ts` `classifyArenaGetRole`（返回 `copy_slot`）完全一致，并补 `var r = p.get()?; drop a; return r.kind` 正例语料
 - **状态轨迹**：
   - 开放（Minor，偏严；`S2.3-2a` 为锁零诊断漂移保留现行行为，待排期收口）
+  - 2026-11-26 `T-20261126-s2-3-3-arena-closeout`（`agy-code`）：移除 `ownership_checker.ts` `checkBind` 对 `VarStmt` + `get()` 的偏严域锁例外分支，完全收敛至 `core/arena_access.ts` `classifyArenaGetRole`（`copy_slot`），更新 `jrt_tests.ts` 零非对称守卫并新增正例 `E0202-P26.jn` 与 `E29` `AL/copy/var_get_drop` → **已修，待独立验收**
+  - 2026-11-26 独立验收（`claude-acceptance`）→ **已验收（根本，报告 2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md）**
 
 ### D263
 
