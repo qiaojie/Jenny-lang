@@ -142,3 +142,16 @@
    - `library/builtin/` 的 `@builtin` 内建蓝图豁免。
    - 新登记一个码：第 0 步按 next/08 取 `E0117` 之后的空号，名字建议 `…_PRIVATE_ITEM_IN_BLUEPRINT`，先在注册表登记再用。
    - P-26 自己的两个探针件（`probes/same/c.jni`、`v2/fx/app/lib/pj.jni`）是历史证据，不改；本单在 `docs/tests/<日期>_p26_step0/` 下的副本里按新规则调整。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-26）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 撤回变异第 5 刀（mergePairedAst 退回以 .jn 为准）：E0114 已逼两侧一致，只靠配对单元内的探针，这一刀可能不红。要补一个“下游导入依赖 .jni 独有信息”的跨模块探针，例如 .jn 重述 struct 时省略字段 pub（沿用 .jni 的 pub），或省略 .jni 已写的默认值；下游模块读这个字段、构造时省略这个字段都应零诊断。用这个探针确认这一刀变红。
+- §4.2 撤回清单缺 FV-3 第 7 类 delegate：补一刀“ImplDecl 的 DelegateClause 不调 checkFieldVisible”，在 --allow-vnext 下验证变红。decl_rules 给 delegate 目标新增的 E0339 存在性检查，在日志的新增拒绝口径里单列，依据写 FV-3“先判存在、再判可见”，并用 --allow-vnext 的 impact_scan 实测为 0 佐证。
+- 设计卡写明使用点模块键的取法：取表达式所在文件的模块键（modKeyIn(当前文件, headKey)）。另补两组探针：① .jni 的 jenny_test 区读写本模块私有字段，在包模式和无包直检（sema/check 中 pkg === null）两个入口都零诊断；② 依赖模块的实现经 checkDeclRulesWithIndex(depImpl, …) 定型时，按依赖自己的模块判可见，不误用入口模块。
+- ModulePaths.canSee 改为复用 canSeeInModule 时，顶层声明的可见性必须保持逐字不变。原 canSee 对无修饰符恒返回 false，pkg 按 currentPkg 比较（区分 null 与空串）；canSeeInModule 写的是“pkgId 非空且相等”。实施时逐项核对两者在无清单模式（pkgId 为空串）和未盖章文件上是否等价，不等价就保留原比较式，或在日志写明差异与依据；impact_scan 零意外作为佐证。
+- isFieldVisible 先对 pub 字段短路返回 true，再查 structModKeys。缺键时失败关闭（判不可见），只作用于非 pub 字段，避免内建 Range 或将来合成的结构体的 pub 字段被误报。
+- regress 若因 E0519 / E0118 让 compiler/tests 下 .ts 测试脚本的内嵌源码变红（impact_scan 不覆盖这些），改写时逐条列进日志的“测试改写”一节，说明属于预期的语义收紧，不是回退。
+- surface/02 §1 补写“类型体”条时，invariant 的“.jn 可省略、写出须一致、不可单方面新增”引现行 §1 的“契约免重复”条为依据；字段默认值的同款口径引 P-26 §4.5 12a；字段可见性引用户 2026-11-26 第 1 项。不另起新表述。
+- FV-3 第 3 类明列了 new stack 的操作数，探针矩阵补一例 new stack T { … } 命名或省略不可见字段（如在门禁内，就放在 --allow-vnext 下），确认它和 new heap 走同一个 checkConstruct。
