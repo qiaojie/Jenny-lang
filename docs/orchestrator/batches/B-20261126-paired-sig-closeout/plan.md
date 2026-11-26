@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261126-paired-sig-closeout | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batche | 低 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
-| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 待处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
+| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -102,6 +102,12 @@
 - **做了什么**：配对 .jni/.jn 比较收口的 5 个问题（D263、D264、D265、D266、D271）和第 0 步核对补充已全部按根本解决落地，全量 41 项回归、新种子 3000 轮模糊测试（0 健全性缺陷）、6 刀独立撤回变异和全仓影响面扫描全部通过，preflight 8 项全绿，现可交由验收线独立验收。另外按核对补充领号登记了范围外基线崩溃 D290（待另行排期），并将 1 处既有语料 E0515-P16 和单测 T55 对齐到新口径。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 44m41s · 测试耗时 0s · Token 579.9k（in 437.9k / out 142.0k / think 41.4k / cache 17.19M） · 3 轮
 - **相关产出**：提交 `396528bc` · [docs/log/tasks/T-20261126-paired-sig-closeout.md](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-26 22:14:48 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-paired-sig-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m38s
+- **相关产出**：提交 `bc6a1df1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -109,8 +115,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h16m（Agent 1h10m + 测试 6m38s）
 - **累计 Token 与费用**：agy 1.12M · claude 3.29M ($2.08)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)
 - **需你留意的任务事项（共 5 项）**：
