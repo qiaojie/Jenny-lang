@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
-| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
+| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 | P08 | T-20261126-s2-3-3-arena-closeout | 完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并：T-20261126-s2-3-3-a | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 | P09 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 | P10 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
-| P11 | T-20261126-s2-3-3-arena-closeout | S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、：S2.3-3 按用户 Q1 选 B 放 | 低 | 待处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
+| P11 | T-20261126-s2-3-3-arena-closeout | S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、：S2.3-3 按用户 Q1 选 B 放 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -236,6 +236,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：已按你拍板的 Q2 选 A 完成本轮返工并通过全部提交态自检，目前等待独立验收。核心修改是撤掉了句柄临时借用的静态主柄锁以及把所属 Arena 以可变实参交出时的静态域锁检查，保留了 Arena 临时接收者遇同函数销毁时的 E0202 拦截，并把原反例迁为可运行正例、同步修正了矩阵期望和规范措辞。全量回归 41/41、目录校验 309/309、文档链接检查和提交前预检全部通过，此前卡住的几组验收探针均已符合现行规范，零健全性缺陷。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m18s · 测试耗时 0s · Token 135.8k（in 109.3k / out 26.5k / think 8.2k / cache 3.35M） · 4 轮
 - **相关产出**：提交 `c312df67` · [docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [docs/handoff/T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
+
+#### 步骤 10：主控预检与全量回归（2026-11-26 17:37:56 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-s2-3-3-arena-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m50s
+- **相关产出**：提交 `09bbfa20`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -267,8 +273,8 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h28m（Agent 1h21m + 测试 6m24s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h31m（Agent 1h21m + 测试 9m14s）
 - **累计 Token 与费用**：agy 2.05M · claude 12.63M ($6.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [详细流水](runs/T-20261126-s2-3-3-arena-closeout.md)
 - **需你留意的任务事项（共 9 项）**：
