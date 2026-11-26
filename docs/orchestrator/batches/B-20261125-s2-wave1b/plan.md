@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -58,7 +58,7 @@
 | Q04 | T-20261125-d242-d245-decl-rules | 规范裁定：完成 D242 + D245 ②③ 第 0 步根因定位、正交扫描、导出副本全仓 impact_scan 预扫（4,876 | 已拍板 | 选 A：是否可以让验收线开个小单把规范回填？ | [decisions/T-20261125-d242-d245-decl-rules_Q1.md](decisions/T-20261125-d242-d245-decl-rules_Q1.md) |
 | Q05 | T-20261125-d242-d245-decl-rules | 范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25 | 已拍板 | 选 A：好的 | [decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md) |
 | Q06 | T-20261125-d242-d245-decl-rules | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：再修一轮 | [decisions/T-20261125-d242-d245-decl-rules_Q3.md](decisions/T-20261125-d242-d245-decl-rules_Q3.md) |
-| Q07 | T-20261125-d242-d245-decl-rules | 健全性红线：第 3 轮复核：F1（模块限定访问静态）已修好，主控门禁全绿；但静态整体 return、闭包 own/copy 捕获三个 | 待拍板 | — | [decisions/T-20261125-d242-d245-decl-rules_Q4.md](decisions/T-20261125-d242-d245-decl-rules_Q4.md) |
+| Q07 | T-20261125-d242-d245-decl-rules | 健全性红线：第 3 轮复核：F1（模块限定访问静态）已修好，主控门禁全绿；但静态整体 return、闭包 own/copy 捕获三个 | 已拍板 | 选 A：再修一轮 | [decisions/T-20261125-d242-d245-decl-rules_Q4.md](decisions/T-20261125-d242-d245-decl-rules_Q4.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -312,6 +312,12 @@
 - **做了什么**：上一轮退回的问题已修好：通过“模块名.静态变量”去改写或拿走静态变量，现在会报错，门禁和模糊测试也全部通过。但我换了几种写法继续试，又找到三处同样的漏洞：直接 return 一个静态变量、在闭包里用 own 或 copy 捕获它，都不报错，而对普通只读参数这么写是会报错的。这已经是连续第二轮在同一条规则上查出漏洞。根子在于检查器没有把静态变量当成一个“只读绑定”来管，只能一个入口一个入口地补，所以我建议这次统一改结构，而不是再补三个点，请您拍板。另外我登记了一个与本单无关的老问题 D272，并重新放回了上一轮没回写成功的规范回填小单。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m52s · 测试耗时 6m28s · Token 6.31M（in 58 / out 32.1k / think 7.3k / cache 6.04M） · $3.79 · 30 轮
 - **相关产出**：提交 `33b397d0` · [docs/tests/2026-11-26_d242_d245_decl_rules_acceptance_rework.md](../../../tests/2026-11-26_d242_d245_decl_rules_acceptance_rework.md) · [docs/tests/2026-11-26_d242_d245_rework2_probes/README.md](../../../tests/2026-11-26_d242_d245_rework2_probes/README.md)（共 21 个探针文件） · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
+
+#### 步骤 14：人工决策 Q4（选 A）（2026-11-26 12:32:11 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：再修一轮。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d242-d245-decl-rules_Q4.md](decisions/T-20261125-d242-d245-decl-rules_Q4.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -355,7 +361,7 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：当前等待你拍板（健全性红线：第 3 轮复核：F1（模块限定访问静态）已修好，主控门禁全绿；但静态整体 return、闭包 own/copy 捕获三个）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h22m（Agent 1h47m + 测试 35m7s）
 - **累计 Token 与费用**：agy 1.80M · claude 12.20M ($7.21)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
