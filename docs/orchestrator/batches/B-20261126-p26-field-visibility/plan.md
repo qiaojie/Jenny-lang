@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
+| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261117-p26-field-visibility | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 要求从本批次 docs/orchestrator/batches/B-2026112 | 低 | 已处理 | [issues/T-20261117-p26-field-visibility.md](issues/T-20261117-p26-field-visibility.md) | — |
+| P01 | T-20261117-p26-field-visibility | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 要求从本批次 docs/orchestrator/batches/B-2026112 | 低 | 待处理 | [issues/T-20261117-p26-field-visibility.md](issues/T-20261117-p26-field-visibility.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +87,12 @@
 - **做了什么**：完成了 P-26 结构体字段可见性的第 0 步设计卡、干净探针集和全仓影响面实测。在导出副本上跑通了包含七类字段访问站点、变体载荷禁写修饰符、配对结构体补齐校验和蓝图无修饰符顶层项检查的最小原型，对全仓 5184 个源码文件实测后确认标准库、内建库和基准套件零回归，新增报错全部落在已知的历史探针目录和待补 pub 的单个孤儿规则用例里。过程中顺带查出三处同源小漏点（heap 别名左值赋值、蓝图私有字段被实现私自标 pub、impl 里用 Self 参数读私有字段），均符合连带修复门槛并纳入设计卡，无待拍板事项，可直接进入核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 23m32s · 测试耗时 0s · Token 641.6k（in 517.6k / out 124.0k / think 48.7k / cache 12.89M） · 1 轮
 - **相关产出**：提交 `da125cb2` · [docs/log/tasks/T-20261117-p26-field-visibility.md](../../../log/tasks/T-20261117-p26-field-visibility.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-26 18:52:31 +09:00）
+
+- **做了什么**：这一步只看实施方的施工方案，没有改代码。方案把“结构体字段默认只在本模块可见”落到读、写、构造、模式解构、函数字段调用、泛型类型集、delegate 这七个入口，七处都调用同一个判定函数，没有另起一套平行的表。您批前定的两项（配对 struct 沿用 E0114，`.jni` 里无修饰符的顶层声明报新码 E0118、内建豁免）都照做了。预测的影响面只落在旧的探针目录和一个需要补 `pub` 的旧用例上，`library/` 和 `benchmarks/` 都是 0。我抽查了几项：E0118 确实没人占用，`@builtin` 豁免也没法被用户代码借用。所以判通过，另附 8 条测试和核对上的补充，主要是让“合并退回以 `.jn` 为准”和 delegate 这两刀撤回变异真能测红，再把几处取值口径写清楚。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m58s · 测试耗时 0s · Token 3.49M（in 62 / out 31.0k / think 22.8k / cache 3.30M） · $2.50 · 34 轮
+- **相关产出**：提交 `7694ee33` · [docs/handoff/T-20261117-p26-field-visibility.md](../../../handoff/T-20261117-p26-field-visibility.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,9 +100,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261117-p26-field-visibility · P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 23m32s（Agent 23m32s + 测试 0s）
-- **累计 Token 与费用**：agy 641.6k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 29m30s（Agent 29m30s + 测试 0s）
+- **累计 Token 与费用**：agy 641.6k · claude 3.49M ($2.50)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261117-p26-field-visibility.md) · [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [详细流水](runs/T-20261117-p26-field-visibility.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：

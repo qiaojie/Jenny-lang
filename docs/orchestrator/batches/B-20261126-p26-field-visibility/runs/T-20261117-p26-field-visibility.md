@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261117-p26-field-visibility.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-p26-field-visibility
-- 工作分支：orch/T-20261117-p26-field-visibility；最新提交：d876aab7
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 23m32s（Agent 23m32s + 测试 0s）；消耗：agy 641.6k
+- 工作分支：orch/T-20261117-p26-field-visibility；最新提交：7694ee33
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 29m30s（Agent 29m30s + 测试 0s）；消耗：agy 641.6k · claude 3.49M ($2.50)
 
 ## 状态迁移
 
@@ -15,6 +15,7 @@
 | 2026-11-26 18:22:53 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-26 18:22:53 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261117-p26-field-visibility 与独立 worktree，先做第 0 步 |
 | 2026-11-26 18:46:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 da125cb2 并推送 |
+| 2026-11-26 18:52:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
