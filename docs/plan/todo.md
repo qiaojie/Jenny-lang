@@ -12,7 +12,7 @@
 - [x] 启动批次 `B-20261122-s2-wave1` ✅ 2026-11-23 14:13（+09:00）· 后台 PID 77949，第 2 单 `S2.3-1a` 进入第 0 步；进度看 `node tools/orchestrator.ts status B-20261122-s2-wave1`
 
 - [x] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单） ✅ 2026-11-26 · `109a9e4d` · [返工复核报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance_rework.md)（仓库钩子 `core.hooksPath=tools/githooks` 已启用，`a4667ceb`）
-- [ ] 编排器小修：台账占位号扫描把 `compiler.md` 卷首说明文字里的 `D_NEW_1` / `D_NEW_2` 当成新登记，白领了 `D280`、`D281` 两个号并改坏卷首（`a9994a59`；卷首已于 2026-11-26 手工恢复，两个号作废不复用）。扫描应只看总览行、`### Dxxx` 卡片标题与报告正文，跳过卷首说明块：实施方待指派，可在下一批启动前顺手做
+- [ ] 编排器小修：台账占位号扫描把 `compiler.md` 卷首说明文字里的 `D_NEW_1` / `D_NEW_2` 当成新登记，白领了 `D280`、`D281` 两个号并改坏卷首（`a9994a59`；卷首已于 2026-11-26 手工恢复，两个号作废不复用）。改为只认验收线相对验收起点新增的行（原有行里的占位号字样不算、不替换）：`claude-code` 已在分支 `T-20261126-orch-placeholder-scope` 修好（[任务日志](../log/tasks/T-20261126-orch-placeholder-scope.md)），自检通过，待独立验收后合入
 
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 

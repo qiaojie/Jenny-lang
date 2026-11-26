@@ -9,8 +9,10 @@ import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import {
   LEDGER_SEQ_BRANCH,
+  addedLinesText,
   allocLedgerIds,
   applyPlaceholderMap,
+  applyPlaceholderMapToAdded,
   findLedgerPlaceholders,
   formatLedgerId,
   initLedgerSeq,
@@ -63,6 +65,19 @@ function main(): void {
     expect("applyPlaceholderMap：精确替换大小写占位符与锚点且不误伤前缀",
       mapped.includes("[**D272**](#d272)") && mapped.includes("D272 与 D273") && mapped.includes("G-39 (#g-39)") && mapped.includes("### D272"),
       mapped);
+
+    // 2026-11-26 a9994a59：台账卷首说明里的 D_NEW_1 / D_NEW_2 字样被当成新登记，白领 D280、D281 并改坏卷首
+    const hdrOld = "# 台账\n\n> 验收线填写占位号 `D_NEW_1` / `D_NEW_2`（锚点 `#d_new_1`）\n\n| [**D5**](#d5) | 甲 |\n";
+    const hdrNoPh = hdrOld + "| [**D6**](#d6) | 乙 |\n";
+    const hdrPh = hdrOld + "| [**D_NEW_1**](#d_new_1) | 丙 |\n";
+    expect("只扫新增行：文件原有的占位号字样（卷首说明）不算新登记；新增行里的才算",
+      findLedgerPlaceholders([addedLinesText(hdrOld, hdrNoPh)]).size === 0 &&
+      JSON.stringify(findLedgerPlaceholders([addedLinesText(hdrOld, hdrPh)]).get("D")) === '["D_NEW_1"]' &&
+      JSON.stringify(findLedgerPlaceholders([addedLinesText(null, hdrPh)]).get("D")) === '["D_NEW_1","D_NEW_2"]',
+      JSON.stringify([addedLinesText(hdrOld, hdrNoPh), addedLinesText(hdrOld, hdrPh)]));
+    const repl = applyPlaceholderMapToAdded(hdrOld, hdrPh, new Map([["D_NEW_1", "D300"]]));
+    expect("只在新增行替换：卷首说明原样保留，新增行的占位号与锚点换成正式号",
+      repl === hdrOld + "| [**D300**](#d300) | 丙 |\n", repl);
 
     console.log("\n[2] 本地 bare 远端：孤儿分支初始化、双机并行发号、工作区零污染");
     const bare = join(tmp, "origin.git");

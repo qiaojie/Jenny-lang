@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { allocLedgerIds, applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
+import { addedLinesText, allocLedgerIds, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcceptWriteRules } from "./accept_rules.ts";
 import { checkLedgerAppendOnly, git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
@@ -1357,9 +1357,14 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       }
       landedSha = shortOf(headOf(wt));
       t.lastCommit = landedSha;
-      // 兜底：验收线没用 ledger_seq 领号、仍留着占位号时，由主控领号并跨改动文件替换后单独提交
+      // 兜底：验收线没用 ledger_seq 领号、仍留着占位号时，由主控领号并跨改动文件替换后单独提交。
+      // 只看验收线相对起点新增的行：文件里原有的占位号字样（如台账卷首的规则说明）不算新登记，也不替换
       const texts = insp.changed.filter((f) => TEXT_REPLACE_EXT_RE.test(f) && existsSync(join(wt, f)));
-      const phs = findLedgerPlaceholders(texts.map((f) => readFileSync(join(wt, f), "utf8")));
+      const pairs = texts.map((f) => {
+        const o = git(wt, ["cat-file", "-p", run.tip + ":" + f]);
+        return { f, old: o.code === 0 ? o.out : null, cur: readFileSync(join(wt, f), "utf8") };
+      });
+      const phs = findLedgerPlaceholders(pairs.map((p) => addedLinesText(p.old, p.cur)));
       if (phs.size > 0) {
         const map = new Map<string, string>();
         try {
@@ -1376,10 +1381,9 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
           });
           return "stop";
         }
-        for (const f of texts) {
-          const cur = readFileSync(join(wt, f), "utf8");
-          const next = applyPlaceholderMap(cur, map);
-          if (next !== cur) writeFileSync(join(wt, f), next, "utf8");
+        for (const p of pairs) {
+          const next = applyPlaceholderMapToAdded(p.old, p.cur, map);
+          if (next !== p.cur) writeFileSync(join(wt, p.f), next, "utf8");
         }
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(ledger): 验收占位号替换为正式号（" + [...map.entries()].map(([k, v]) => k + "→" + v).join("、") + "）", texts);
         if (sha !== null) landedSha = sha;

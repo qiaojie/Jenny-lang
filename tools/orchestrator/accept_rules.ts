@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
+import { addedLinesText, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { git } from "../lib/git_exec.ts";
 import { checkLedgerAppendOnly } from "../lib/ledger_rules.ts";
 
@@ -79,14 +79,14 @@ export function proposalStatusOnlyViolation(oldText: string, newText: string, is
   return null;
 }
 
-/** 台账文本含占位号（D_NEW_1 等）时，先用临时号干跑替换，再按只追加校验（不浪费正式号） */
-function ledgerCheckText(text: string): string {
-  const phs = findLedgerPlaceholders([text]);
+/** 台账新增行含占位号（D_NEW_1 等）时，先用临时号干跑替换，再按只追加校验（不浪费正式号）；原有行里的占位号字样不动 */
+function ledgerCheckText(oldText: string, text: string): string {
+  const phs = findLedgerPlaceholders([addedLinesText(oldText, text)]);
   if (phs.size === 0) return text;
   const dry = new Map<string, string>();
   let seq = 999901;
   for (const [prefix, toks] of phs) for (const tok of toks) dry.set(tok, prefix === "G" ? "G-" + seq++ : prefix + seq++);
-  return applyPlaceholderMap(text, dry);
+  return applyPlaceholderMapToAdded(oldText, text, dry);
 }
 
 /**
@@ -114,7 +114,7 @@ export function checkAcceptanceChange(path: string, oldText: string | null, newT
     case "ledger": {
       if (newText === null) return "不得删除台账文件";
       if (oldText === null) return null;
-      const errs = checkLedgerAppendOnly(oldText, ledgerCheckText(newText));
+      const errs = checkLedgerAppendOnly(oldText, ledgerCheckText(oldText, newText));
       return errs.length === 0 ? null : "台账只许追加，既有内容被改写：" + errs[0]!.split("\n")[0];
     }
     case "proposal": {

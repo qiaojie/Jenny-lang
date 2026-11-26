@@ -104,6 +104,8 @@ interface QueueItem {
   noCommitAcc?: boolean;
   /** 验收线：新登记台账仍用占位号 D_NEW_1（测主控收单兜底领号替换） */
   placeholder?: boolean;
+  /** 验收线：改写一个已有文件（如在基准台账里追加条目或轨迹） */
+  editFile?: { rel: string; fn: (s: string) => string };
   /** 实施线：不产生提交（测“回执与 git 事实不符”） */
   noCommit?: boolean;
   /** 在返回回执之前执行（如模拟用户在这期间推进 develop） */
@@ -188,6 +190,7 @@ class MockRunner extends LocalRunner {
         put(opts.cwd, "docs/ledger/mock_ledger.md", "# 台账\n\n| ID | 摘要 |\n| :-- | :-- |\n| [**D_NEW_1**](#d_new_1) | 验收新发现 |\n");
         put(opts.cwd, "docs/tests/2026-11-21_ph_probe.md", "新发现 D_NEW_1（见 #d_new_1）\n");
       }
+      if (q.editFile !== undefined) put(opts.cwd, q.editFile.rel, q.editFile.fn(get(opts.cwd, q.editFile.rel)));
       if (q.newHandoff !== undefined) put(opts.cwd, "docs/handoff/" + q.newHandoff + ".md", "# " + q.newHandoff + "：后续交接单（验收线新建）\n");
       if (q.rewriteHandoff === true) put(opts.cwd, handoffRel, get(opts.cwd, handoffRel).replace(/^# .*/, "# 被验收线改写的标题"));
       if (q.fixViolation === true && existsSync(join(opts.cwd, "compiler/src/evil.ts"))) rmSync(join(opts.cwd, "compiler/src/evil.ts"));
@@ -1012,6 +1015,37 @@ async function case6c(): Promise<void> {
     expect("验收子进程环境只为本进程启用仓库钩子（GIT_CONFIG_* 指向验收 worktree 的 tools/githooks），并清掉 JENNY_SKIP_HOOKS",
       env["GIT_CONFIG_COUNT"] === "1" && env["GIT_CONFIG_KEY_0"] === "core.hooksPath" && env["GIT_CONFIG_VALUE_0"] === ta.worktreePath! + "-acc/tools/githooks" && env["JENNY_SKIP_HOOKS"] === "",
       JSON.stringify(env));
+  }
+  // (k) 占位号只认验收线新增的行（2026-11-26 a9994a59：台账卷首说明里的 D_NEW_1 / D_NEW_2 被当成新登记，白领 D280、D281 并改坏卷首）
+  {
+    const ledgerRel = "docs/ledger/mock_ledger.md";
+    const hdr = "> **编号规则：** 验收线在导出副本里新登记时填写占位号 `D_NEW_1` / `D_NEW_2`（锚点 `#d_new_1`），主控回写时领号替换。";
+    const base = ["# 台账", "", hdr, "", "## 总览", "", "| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |", "| :-- | :-- | :-- | :-- | :-: | :-: | :-- |",
+      "| [**D1**](#d1) | 甲 | 验收 | sema | 🟡 Minor | 开放 | 待排期 |", "", "## 条目详情", "", "### D1", "> **甲**", "", "- **状态轨迹**：", "  - 开放", ""].join("\n");
+    const run = async (fn: (s: string) => string): Promise<{ ta: OrchContext["state"]["tasks"][string]; ledger: string; subjects: string }> => {
+      const e = makeEnv();
+      userCommitDevelop(e, ledgerRel, base);
+      G(e.work, ["fetch", "-q", "origin"]);
+      G(e.work, ["merge", "-q", "--ff-only", "origin/develop"]);
+      spawnSync(process.execPath, [join(srcRoot!, "tools/ledger_seq.ts"), "init", "--remote", "origin"], { cwd: e.work, encoding: "utf8" });
+      e.scn.queues.ACCEPTING = [{ editFile: { rel: ledgerRel, fn } }];
+      const ctx = e.ctx();
+      await runBatch(ctx);
+      const ta = ctx.state.tasks[TA]!;
+      const ledger = existsSync(join(ta.worktreePath!, ledgerRel)) ? get(ta.worktreePath!, ledgerRel) : "";
+      return { ta, ledger, subjects: G(ta.worktreePath!, ["log", "--format=%s"]) };
+    };
+    const k1 = await run((s) => s.replace("| 待排期 |\n", "| 待排期 |\n| [**D_NEW_1**](#d_new_1) | 乙 | 验收 | jrt | 🟡 Minor | 开放 | 待排期 |\n") + "\n### D_NEW_1\n> **乙**\n\n- **状态轨迹**：\n  - 开放（Minor）\n");
+    const id1 = /\[\*\*(D\d+)\*\*\]\(#d\d+\) \| 乙/.exec(k1.ledger)?.[1] ?? "";
+    expect("基准台账卷首写着 D_NEW_1 / D_NEW_2 规则说明、验收线新登记一条 D_NEW_1：只领 1 个号替换新增行，卷首说明原样保留",
+      k1.ta.state === "READY_TO_MERGE" && id1 !== "" && k1.ledger.includes(hdr) && k1.ledger.includes("### " + id1 + "\n") &&
+      /验收占位号替换为正式号（D_NEW_1→D\d+）/.test(k1.subjects) && !k1.subjects.includes("D_NEW_2→"),
+      k1.ta.state + "\n" + k1.subjects + "\n" + k1.ledger);
+    const k2 = await run((s) => s.replace("  - 开放\n", "  - 开放\n  - → 复核：仍开放\n"));
+    expect("基准台账卷首写着占位号说明、验收线只追加轨迹：不领号、不出替换提交、不记占位号摩擦，卷首原样保留",
+      k2.ta.state === "READY_TO_MERGE" && k2.ledger.includes(hdr) && k2.ledger.includes("  - → 复核：仍开放") &&
+      !k2.subjects.includes("验收占位号替换") && !(k2.ta.frictions ?? []).some((f) => f.includes("占位号")),
+      k2.ta.state + "\n" + k2.subjects + "\n" + JSON.stringify(k2.ta.frictions));
   }
 }
 

@@ -698,6 +698,9 @@ async function case8(): Promise<void> {
   expect("台账含占位号 D_NEW_1：先干跑替换再按只追加校验——合法放行，篡改既有轨迹仍拒绝（兜底路径，不浪费正式号）",
     ok("docs/ledger/compiler.md", cardLedgerBase, phLedger) &&
     why("docs/ledger/compiler.md", cardLedgerBase, phLedger.replace("  - 开放\n  - → **已修，待独立验收**", "  - 篡改")).includes("只许追加"));
+  const phTrailBase = cardLedgerBase.replace("  - 开放\n", "  - 开放（新号按卷首规则填占位号 D_NEW_1 时由主控替换）\n");
+  expect("台账既有轨迹里原本写着 D_NEW_1 字样：干跑替换只动新增行，追加轨迹放行（不误判为改写既有轨迹）",
+    ok("docs/ledger/compiler.md", phTrailBase, phTrailBase.replace("  - → **已修，待独立验收**", "  - → **已修，待独立验收**\n  - → **已验收（根本，报告 x）**")));
   // 提案
   const prop = "# P-99 提案\n\n> **状态**：已拍板，待开实施单\n\n## 1. 正文\n\n规则甲。\n";
   const rd = "| 编号 | 名称 | 状态 |\n| :-- | :-- | :-- |\n| **P-99** | 示例 | 已拍板，待开实施单 |\n";

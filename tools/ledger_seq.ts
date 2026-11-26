@@ -110,6 +110,36 @@ export function applyPlaceholderMap(text: string, mapping: ReadonlyMap<string, s
   return out;
 }
 
+/**
+ * newText 相对 oldText 新增（含改写）的行：按多重集合逐行对消，对不上的行记为新增；oldText 为 null（新文件）时整篇都算新增。
+ * 占位号只认这些行——卷首说明、既有条目里本来就写着的 D_NEW_1 字样不是本次新登记（2026-11-26 a9994a59 误领 D280/D281 的根因）。
+ */
+export function addedLineMask(oldText: string | null, newText: string): boolean[] {
+  const lines = newText.split("\n");
+  if (oldText === null) return lines.map(() => true);
+  const left = new Map<string, number>();
+  for (const l of oldText.split("\n")) left.set(l, (left.get(l) ?? 0) + 1);
+  return lines.map((l) => {
+    const c = left.get(l) ?? 0;
+    if (c === 0) return true;
+    left.set(l, c - 1);
+    return false;
+  });
+}
+
+/** 只取新增行拼成的文本（供 findLedgerPlaceholders 扫描） */
+export function addedLinesText(oldText: string | null, newText: string): string {
+  const mask = addedLineMask(oldText, newText);
+  return newText.split("\n").filter((_, i) => mask[i]).join("\n");
+}
+
+/** 只在新增行里替换占位号，原有行（如台账卷首对占位号规则的说明）原样保留 */
+export function applyPlaceholderMapToAdded(oldText: string | null, newText: string, mapping: ReadonlyMap<string, string>): string {
+  if (mapping.size === 0) return newText;
+  const mask = addedLineMask(oldText, newText);
+  return newText.split("\n").map((l, i) => (mask[i] ? applyPlaceholderMap(l, mapping) : l)).join("\n");
+}
+
 function identArgs(repoRoot: string): string[] {
   const name = git(repoRoot, ["config", "user.name"]).out.trim();
   const email = git(repoRoot, ["config", "user.email"]).out.trim();
