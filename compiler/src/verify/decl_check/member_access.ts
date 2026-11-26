@@ -4,7 +4,7 @@ import { identName, nomName } from "../type_names.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
 import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
-import { E0343, E0339, E0515 } from "./codes.ts";
+import { E0343, E0339, E0345, E0515 } from "./codes.ts";
 import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isAbstractAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
 import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
@@ -18,7 +18,7 @@ import {
   checkBuiltinTraitImplBounds,
 } from "./bounds.ts";
 import { inferLiteralTargetType } from "./literals.ts";
-import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl } from "./call_sig.ts";
+import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl, resolveTypeSetField } from "./call_sig.ts";
 import { synth } from "./synth.ts";
 import { unresolvedHost } from "./unprovable.ts";
 import {
@@ -386,15 +386,21 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
           if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
           return;
         }
-        const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(tname));
-        if (cands !== undefined && cands.size > 0) {
-          const allHaveField = [...cands].every((cand) => {
-            const st = dc.in.idx.structs.get(cand);
-            return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
-          });
-          if (allHaveField) {
+        const cs = dc.state.ctx.typeParamSets.get(tname);
+        if (cs !== undefined && cs.size > 0) {
+          const fieldRes = resolveTypeSetField(dc, cs, bt, e.name);
+          if (fieldRes.kind === "mismatch") {
+            diag(
+              dc,
+              E0345,
+              `类型形参 \`${tname}\` 的候选 \`${showType(dc, fieldRes.cand0)}\` 与 \`${showType(dc, fieldRes.badCand)}\` 的字段 \`${e.name}\` 类型不一致（\`${fieldRes.ty0 ? showType(dc, fieldRes.ty0) : "void"}\` vs \`${fieldRes.badTy ? showType(dc, fieldRes.badTy) : "void"}\`）`,
+              e.span,
+            );
+            return;
+          }
+          if (fieldRes.kind === "ok") {
             // P-26 站点 6（FV-3 #6 / FV-6）：类型集投影要求全部候选均可见，任一不可见即报 E0519
-            for (const cand of cands) {
+            for (const cand of candHeadsOpt(cs)!) {
               if (!checkFieldVisible(dc, cand, e.name, e.span)) break;
             }
             if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);

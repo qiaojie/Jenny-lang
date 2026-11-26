@@ -1,0 +1,20 @@
+// case: E0345-N367
+// spec: next/01 §3.3（台账 D296）：类型集泛型形参方法调用中候选返回类型不一致（i64 vs bool）报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn m(self) -> i64 { return self.x }
+}
+
+impl B {
+  pub fn m(self) -> bool { return self.x > 0 }
+}
+
+fn g<T: A | B>(a: T) -> i64 {
+  return a.m()
+}

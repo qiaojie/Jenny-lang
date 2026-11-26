@@ -17,8 +17,9 @@ import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { E0339, E0348, E0106 } from "./codes.ts";
+import { E0339, E0345, E0348, E0106 } from "./codes.ts";
 import {
+  type CandSet,
   fullRet,
   substTypeParams,
   coreToTypeExprOpt,
@@ -47,7 +48,7 @@ import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, resolveAssign
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType, literalCompat } from "./literals.ts";
-import { checkErrorChannel, derefOf } from "./compat.ts";
+import { checkErrorChannel, derefOf, errorSpecSame, typeSame } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
 import { synth, shellArmEnv } from "./synth.ts";
 import {
@@ -333,53 +334,8 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       }
       const cs = !absRecv.isProj && recvKey !== null ? dc.state.ctx.typeParamSets.get(recvKey) : undefined;
       if (cs !== undefined && cs.size > 0) {
-        const cts = candTypes(cs);
-        const cand0 = cts[0]!;
-        const head0 = typeHeadName(cand0);
-        const b0 = BUILTIN_METHODS.get(`${head0}.${c.name}`);
-        if (b0 !== undefined && cts.every((cand) => BUILTIN_METHODS.has(`${typeHeadName(cand)}.${c.name}`))) {
-          const okRet = substSelfOrName(coreToTypeExprOpt(b0.sig.ret, [], b0.sig.typeParams, e.span), head0, bt0);
-          return {
-            params: b0.sig.params
-              .filter((p) => !p.isSelf)
-              .map((p) => substSelfOrName(coreToTypeExprOpt(p.ty, [], b0.sig.typeParams, e.span), head0, bt0)),
-            ret: wrapBuiltinRet(okRet, b0.err, e.span),
-          };
-        }
-        // 台账 D189：按完整候选类型选 impl 提供者（实例各看各的目标模式）；签名先代入 impl 实参，再把候选类型换成类型形参
-        const sel0 = pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand0);
-        if (sel0 !== null && cts.every((cand) => pickProvider(dc.in.idx, { kind: "member", name: c.name }, cand) !== null)) {
-          const m0 = sel0.prov.fn;
-          const { implTps: m0ImplTps, implArgs: m0ImplArgs } = implInstOf(sel0, e.span);
-          const projLookup = assocTraitLookup(dc.in.idx);
-          const inst = (t: TypeExpr | null): TypeExpr | null =>
-            substCand(dc, t === null || m0ImplTps.length === 0 ? t : substTypeParams(t, m0ImplTps, m0ImplArgs, projLookup), cand0, bt0);
-          const subbedP = m0.params.filter((p) => !p.isSelf).map((p) => inst(p.type));
-          const okRet = inst(m0.ret?.type ?? null);
-          // R7-B2：类型集分派的泛型方法同样实例化记注解（impl 字典取自接收者值）
-          if (m0.typeParams.length > 0) {
-              const mArgs = instantiateSig(dc, e.span, `${head0}.${c.name}`, m0.typeParams, e.typeArgs,
-              subbedP,
-              e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-              okRet, expected);
-            noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
-            return {
-              params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
-              ret: fullRet(m0.ret !== null
-                ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
-                : null, e.span),
-            };
-          }
-          const ret = m0.ret?.error && okRet
-            ? ({ kind: "TypeResult", ok: okRet, error: m0.ret.error, span: e.span } as TypeExpr)
-            : okRet;
-          // R10-M1：非泛型类型集分派方法同样记注解（发射不变：dictArgs 空）
-          noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
-          return {
-            params: subbedP,
-            ret,
-          };
-        }
+        const tsRes = typeSetMethodSig(dc, e, c.name, recvKey!, cs, bt0, env, expected);
+        if (tsRes.hit) return tsRes.sig;
       }
     }
     if (recvKey !== null) {
@@ -465,19 +421,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             ret,
           };
         }
-        const cands = candHeadsOpt(dc.state.ctx.typeParamSets.get(host));
-        if (cands !== undefined && cands.size > 0) {
-            const cand0 = [...cands][0]!;
-          const b0 = BUILTIN_FUNCS.get(`${cand0}.${c.name}`);
-            if (b0 !== undefined && [...cands].every((cand) => BUILTIN_FUNCS.has(`${cand}.${c.name}`))) {
-            const okRet = substSelfOrName(coreToTypeExprOpt(b0.sig.ret, [], b0.sig.typeParams, e.span), cand0, tpTy);
-            return {
-              params: b0.sig.params
-                .filter((p) => !p.isSelf)
-                .map((p) => substSelfOrName(coreToTypeExprOpt(p.ty, [], b0.sig.typeParams, e.span), cand0, tpTy)),
-              ret: wrapBuiltinRet(okRet, b0.err, e.span),
-            };
-            }
+        const csAssoc = dc.state.ctx.typeParamSets.get(host);
+        if (csAssoc !== undefined && csAssoc.size > 0) {
+          const tsAssoc = typeSetAssocFuncSig(dc, e, c.name, host, csAssoc, tpTy);
+          if (tsAssoc.hit) return tsAssoc.sig;
         }
       }
       const v = dc.in.idx.variants.get(`${host}.${c.name}`) ?? dc.in.idx.variants.get(c.name);
@@ -1022,6 +969,380 @@ export const containsIterCall = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMap<str
   }
 };
 
+/** D296：签名位置的类型严格相等（不忽略 TypeRef.params / TypeDyn.mode / 泛型实参，支持方法泛型规范化占位 `__ts_mp_N`） */
+const isVoidLike = (dc: DeclCheckCtx, t: TypeExpr | null): boolean => {
+  if (t === null) return true;
+  const e = expandTypeAlias(dc, t) ?? t;
+  return e.kind === "TypeName" && nomName(e) === "void";
+};
+
+function sigTypeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | null): boolean {
+  if (isVoidLike(dc, w0) && isVoidLike(dc, a0)) return true;
+  if (w0 === null || a0 === null) return false;
+  const w = expandTypeAlias(dc, w0) ?? w0;
+  const a = expandTypeAlias(dc, a0) ?? a0;
+  if (w.kind !== a.kind) return false;
+  switch (w.kind) {
+    case "TypeName": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeName" }>;
+      if (
+        (w.path.length === 1 && w.path[0]!.startsWith("__ts_mp_")) ||
+        (aa.path.length === 1 && aa.path[0]!.startsWith("__ts_mp_"))
+      ) {
+        return w.path.length === 1 && aa.path.length === 1 && w.path[0] === aa.path[0];
+      }
+      if (isAbstractAssocProj(w) || isAbstractAssocProj(aa) || isConcreteAssocProj(w) || isConcreteAssocProj(aa)) {
+        return w.path.length === aa.path.length && w.path.every((s, i) => s === aa.path[i]);
+      }
+      if (nomName(w) !== nomName(aa)) return false;
+      const wa = lastTypeArgs(w), aaArgs = lastTypeArgs(aa);
+      return wa.length === aaArgs.length && wa.every((x, i) => sigTypeSame(dc, x, aaArgs[i]!));
+    }
+    case "TypeRef": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeRef" }>;
+      if (w.ctor !== aa.ctor) return false;
+      if (w.params.length !== aa.params.length) return false;
+      const wp = [...w.params].sort().join(","), ap = [...aa.params].sort().join(",");
+      return wp === ap && sigTypeSame(dc, w.inner, aa.inner);
+    }
+    case "TypeDyn": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeDyn" }>;
+      return w.mode === aa.mode && sigTypeSame(dc, w.target, aa.target);
+    }
+    case "TypeNullable":
+      return sigTypeSame(dc, w.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner);
+    case "TypeSlice":
+      return sigTypeSame(dc, w.elem, (a as Extract<TypeExpr, { kind: "TypeSlice" }>).elem);
+    case "TypeArray": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeArray" }>;
+      return (w.len === aa.len || typeSame(dc, w, aa)) && sigTypeSame(dc, w.elem, aa.elem);
+    }
+    case "TypeTuple": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeTuple" }>;
+      return w.items.length === aa.items.length && w.items.every((x, i) => sigTypeSame(dc, x, aa.items[i]!));
+    }
+    case "TypeResult": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeResult" }>;
+      return sigTypeSame(dc, w.ok, aa.ok) && errorSpecSame(w.error, aa.error);
+    }
+    case "TypeFn": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeFn" }>;
+      return w.params.length === aa.params.length
+        && w.paramModes.length === aa.paramModes.length
+        && w.paramModes.every((m, i) => m === aa.paramModes[i])
+        && sigTypeSame(dc, w.ret.type, aa.ret.type)
+        && errorSpecSame(w.ret.error, aa.ret.error)
+        && w.params.every((p, i) => sigTypeSame(dc, p, aa.params[i]!));
+    }
+    default:
+      return typeSame(dc, w, a);
+  }
+}
+
+/** 将方法级泛型形参按位置规范化为 `__ts_mp_0`..`__ts_mp_n`，允许各候选使用不同形参名（如 `<U>` vs `<K>`） */
+function canonMethodTp(t: TypeExpr | null, mTps: readonly TypeParam[], span: SourceSpan): TypeExpr | null {
+  if (t === null || mTps.length === 0) return t;
+  const canonArgs: TypeExpr[] = mTps.map((_, j) => ({ kind: "TypeName", path: [`__ts_mp_${j}`], segArgs: [[]], span } as TypeExpr));
+  return substTypeParams(t, mTps, canonArgs);
+}
+
+/** 类型集跨候选单槽类型统一（D296）：先按候选自替换（Self/cand → T）比较，再按具体类型（Self → cand）比较 */
+function unifyTypeSetSlot(
+  dc: DeclCheckCtx,
+  rawTypes: readonly (TypeExpr | null)[],
+  cands: readonly TypeExpr[],
+  tpTy: TypeExpr,
+): { readonly ok: true; readonly mode: "self" | "concrete" } | { readonly ok: false; readonly badIdx: number } {
+  const subs = rawTypes.map((t, k) => substCand(dc, t, cands[k]!, tpTy));
+  let firstSubBad = -1;
+  for (let k = 1; k < subs.length; k++) {
+    if (!sigTypeSame(dc, subs[0]!, subs[k]!)) {
+      firstSubBad = k;
+      break;
+    }
+  }
+  if (firstSubBad === -1) return { ok: true, mode: "self" };
+  const concs = rawTypes.map((t, k) => substSelf(t, cands[k]!));
+  if (concs.every((ct, k) => k === 0 || sigTypeSame(dc, concs[0]!, ct))) {
+    return { ok: true, mode: "concrete" };
+  }
+  return { ok: false, badIdx: firstSubBad };
+}
+
+export type TypeSetFieldResult =
+  | { readonly kind: "ok"; readonly type: TypeExpr | null }
+  | { readonly kind: "missing" }
+  | { readonly kind: "mismatch"; readonly cand0: TypeExpr; readonly badCand: TypeExpr; readonly ty0: TypeExpr | null; readonly badTy: TypeExpr | null };
+
+/** 类型集跨候选字段类型一致性判定（D296：`memberTyOf` 与 `checkFieldAccess` 共用） */
+export function resolveTypeSetField(dc: DeclCheckCtx, cands: CandSet, tpTy: TypeExpr, fieldName: string): TypeSetFieldResult {
+  const cts = candTypes(cands);
+  if (cts.length === 0) return { kind: "missing" };
+  const rawFields: (TypeExpr | null)[] = [];
+  const projLookup = assocTraitLookup(dc.in.idx);
+  for (const cand of cts) {
+    const st = dc.in.idx.structs.get(typeHeadName(cand));
+    const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === fieldName);
+    if (f?.kind !== "FieldDecl") return { kind: "missing" };
+    // 台账 D189：泛型字段按候选的实例实参代入（`W<i64>.v` 得 `i64`，不是泛型形参名 `T`）
+    const ft = expandTypeAlias(dc, f.type);
+    const cargs = cand.kind === "TypeName" ? (cand.segArgs[cand.segArgs.length - 1] ?? []) : [];
+    const inst = ft !== null && st!.typeParams.length > 0 && cargs.length === st!.typeParams.length
+      ? substTypeParams(ft, st!.typeParams, [...cargs], projLookup)
+      : ft;
+    rawFields.push(inst);
+  }
+  const u = unifyTypeSetSlot(dc, rawFields, cts, tpTy);
+  if (!u.ok) {
+    return { kind: "mismatch", cand0: cts[0]!, badCand: cts[u.badIdx]!, ty0: rawFields[0]!, badTy: rawFields[u.badIdx]! };
+  }
+  return { kind: "ok", type: u.mode === "self" ? substCand(dc, rawFields[0]!, cts[0]!, tpTy) : substSelf(rawFields[0]!, cts[0]!) };
+}
+
+type TypeSetSigResult =
+  | { readonly hit: false }
+  | { readonly hit: true; readonly sig: { readonly params: (TypeExpr | null)[]; readonly ret: TypeExpr | null } | null };
+
+/** 类型集跨候选实例方法签名校验与统一（D296；独立成函避免扩大 `sigOf` 递归栈帧） */
+function typeSetMethodSig(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "CallExpr" }>,
+  methodName: string,
+  recvKey: string,
+  cs: CandSet,
+  bt0: TypeExpr,
+  env: ReadonlyMap<string, TypeExpr>,
+  expected: TypeExpr | null,
+): TypeSetSigResult {
+  const cts = candTypes(cs);
+  const cand0 = cts[0]!;
+  const head0 = typeHeadName(cand0);
+  const builtins = cts.map((cand) => BUILTIN_METHODS.get(`${typeHeadName(cand)}.${methodName}`));
+  if (builtins.every((b) => b !== undefined)) {
+    const b0 = builtins[0]!;
+    const p0 = b0.sig.params.filter((p) => !p.isSelf);
+    const selfMode0 = b0.sig.params.find((p) => p.isSelf)?.mode ?? null;
+    for (let k = 1; k < cts.length; k++) {
+      const bk = builtins[k]!;
+      const pk = bk.sig.params.filter((p) => !p.isSelf);
+      const selfModeK = bk.sig.params.find((p) => p.isSelf)?.mode ?? null;
+      if (selfMode0 !== selfModeK) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的内建方法 \`${methodName}\` 的 self 模态不一致`, e.span);
+        return { hit: true, sig: null };
+      }
+      if (b0.sig.typeParams.length !== bk.sig.typeParams.length) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的内建方法 \`${methodName}\` 的泛型形参个数不一致`, e.span);
+        return { hit: true, sig: null };
+      }
+      if (p0.length !== pk.length) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的内建方法 \`${methodName}\` 的参数个数不一致（${p0.length} vs ${pk.length}）`, e.span);
+        return { hit: true, sig: null };
+      }
+      for (let j = 0; j < p0.length; j++) {
+        if ((p0[j]!.mode ?? null) !== (pk[j]!.mode ?? null)) {
+          diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的内建方法 \`${methodName}\` 第 ${j + 1} 个参数模态不一致`, e.span);
+          return { hit: true, sig: null };
+        }
+      }
+      if ((b0.err ?? null) !== (bk.err ?? null)) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的内建方法 \`${methodName}\` 的错误通道不一致`, e.span);
+        return { hit: true, sig: null };
+      }
+    }
+    const unifiedParams: (TypeExpr | null)[] = [];
+    for (let j = 0; j < p0.length; j++) {
+      const rawSlot = builtins.map((bk) => coreToTypeExprOpt(bk!.sig.params.filter((p) => !p.isSelf)[j]!.ty, [], bk!.sig.typeParams, e.span));
+      const u = unifyTypeSetSlot(dc, rawSlot, cts, bt0);
+      if (!u.ok) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[u.badIdx]!)}\` 的内建方法 \`${methodName}\` 第 ${j + 1} 个参数类型不一致（\`${rawSlot[0] ? showType(dc, rawSlot[0]) : "void"}\` vs \`${rawSlot[u.badIdx] ? showType(dc, rawSlot[u.badIdx]!) : "void"}\`）`, e.span);
+        return { hit: true, sig: null };
+      }
+      unifiedParams.push(u.mode === "self" ? substCand(dc, rawSlot[0]!, cand0, bt0) : substSelf(rawSlot[0]!, cand0));
+    }
+    const rawRets = builtins.map((bk) => coreToTypeExprOpt(bk!.sig.ret, [], bk!.sig.typeParams, e.span));
+    const uRet = unifyTypeSetSlot(dc, rawRets, cts, bt0);
+    if (!uRet.ok) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[uRet.badIdx]!)}\` 的内建方法 \`${methodName}\` 返回类型不一致（\`${rawRets[0] ? showType(dc, rawRets[0]) : "void"}\` vs \`${rawRets[uRet.badIdx] ? showType(dc, rawRets[uRet.badIdx]!) : "void"}\`）`, e.span);
+      return { hit: true, sig: null };
+    }
+    const okRet = uRet.mode === "self" ? substCand(dc, rawRets[0]!, cand0, bt0) : substSelf(rawRets[0]!, cand0);
+    return {
+      hit: true,
+      sig: {
+        params: unifiedParams,
+        ret: wrapBuiltinRet(okRet, b0.err, e.span),
+      },
+    };
+  }
+  // 台账 D189 / D296：按完整候选类型选 impl 提供者（实例各看各的目标模式）；校验全部候选的方法签名一致性后统一替换候选类型为类型形参
+  const sels = cts.map((cand) => pickProvider(dc.in.idx, { kind: "member", name: methodName }, cand));
+  if (!sels.every((s) => s !== null)) return { hit: false };
+  const sel0 = sels[0]!;
+  const m0 = sel0.prov.fn;
+  const projLookup = assocTraitLookup(dc.in.idx);
+  const m0HasSelf = m0.params[0]?.isSelf === true;
+  const m0SelfMode = m0HasSelf ? (m0.params[0]!.mode ?? null) : null;
+  const m0NonSelf = m0.params.filter((p) => !p.isSelf);
+  const instRaw = (k: number, t: TypeExpr | null): TypeExpr | null => {
+    if (t === null) return null;
+    const { implTps, implArgs } = implInstOf(sels[k]!, e.span);
+    return implTps.length === 0 ? t : substTypeParams(t, implTps, implArgs, projLookup);
+  };
+  const instCanon = (k: number, t: TypeExpr | null): TypeExpr | null => {
+    const r = instRaw(k, t);
+    return canonMethodTp(r, sels[k]!.prov.fn.typeParams, e.span);
+  };
+  for (let k = 1; k < cts.length; k++) {
+    const mk = sels[k]!.prov.fn;
+    const mkHasSelf = mk.params[0]?.isSelf === true;
+    const mkSelfMode = mkHasSelf ? (mk.params[0]!.mode ?? null) : null;
+    const mkNonSelf = mk.params.filter((p) => !p.isSelf);
+    if (m0HasSelf !== mkHasSelf) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 接收者形式不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+    if (m0SelfMode !== mkSelfMode) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 的 self 模态不一致（\`${m0SelfMode ?? "self"}\` vs \`${mkSelfMode ?? "self"}\`）`, e.span);
+      return { hit: true, sig: null };
+    }
+    if (m0.typeParams.length !== mk.typeParams.length || m0.typeParams.some((tp, j) => tp.isConst !== mk.typeParams[j]!.isConst)) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 的泛型形参声明不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+    if (m0NonSelf.length !== mkNonSelf.length) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 的参数个数不一致（${m0NonSelf.length} vs ${mkNonSelf.length}）`, e.span);
+      return { hit: true, sig: null };
+    }
+    for (let j = 0; j < m0NonSelf.length; j++) {
+      const pm0 = m0NonSelf[j]!.mode ?? null;
+      const pmk = mkNonSelf[j]!.mode ?? null;
+      if (pm0 !== pmk) {
+        diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 第 ${j + 1} 个参数模态不一致（\`${pm0 ?? "默认只读"}\` vs \`${pmk ?? "默认只读"}\`）`, e.span);
+        return { hit: true, sig: null };
+      }
+    }
+    if (!errorSpecSame(m0.ret?.error ?? null, mk.ret?.error ?? null)) {
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的方法 \`${methodName}\` 的错误通道不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+  }
+  const subbedP: (TypeExpr | null)[] = [];
+  for (let j = 0; j < m0NonSelf.length; j++) {
+    const canonSlot = sels.map((s, k) => instCanon(k, s!.prov.fn.params.filter((p) => !p.isSelf)[j]!.type));
+    const u = unifyTypeSetSlot(dc, canonSlot, cts, bt0);
+    if (!u.ok) {
+      const raw0 = instRaw(0, m0NonSelf[j]!.type);
+      const rawBad = instRaw(u.badIdx, sels[u.badIdx]!.prov.fn.params.filter((p) => !p.isSelf)[j]!.type);
+      diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[u.badIdx]!)}\` 的方法 \`${methodName}\` 第 ${j + 1} 个参数类型不一致（\`${raw0 ? showType(dc, raw0) : "void"}\` vs \`${rawBad ? showType(dc, rawBad) : "void"}\`）`, e.span);
+      return { hit: true, sig: null };
+    }
+    const raw0 = instRaw(0, m0NonSelf[j]!.type);
+    subbedP.push(u.mode === "self" ? substCand(dc, raw0, cand0, bt0) : substSelf(raw0, cand0));
+  }
+  const canonRets = sels.map((s, k) => instCanon(k, s!.prov.fn.ret?.type ?? null));
+  const uRet = unifyTypeSetSlot(dc, canonRets, cts, bt0);
+  if (!uRet.ok) {
+    const raw0 = instRaw(0, m0.ret?.type ?? null);
+    const rawBad = instRaw(uRet.badIdx, sels[uRet.badIdx]!.prov.fn.ret?.type ?? null);
+    diag(dc, E0345, `类型形参 \`${recvKey}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[uRet.badIdx]!)}\` 的方法 \`${methodName}\` 返回类型不一致（\`${raw0 ? showType(dc, raw0) : "void"}\` vs \`${rawBad ? showType(dc, rawBad) : "void"}\`）`, e.span);
+    return { hit: true, sig: null };
+  }
+  const rawRet0 = instRaw(0, m0.ret?.type ?? null);
+  const okRet = uRet.mode === "self" ? substCand(dc, rawRet0, cand0, bt0) : substSelf(rawRet0, cand0);
+  // 泛型方法同样实例化记注解（impl 字典取自接收者值）
+  if (m0.typeParams.length > 0) {
+    const mArgs = instantiateSig(dc, e.span, `${head0}.${methodName}`, m0.typeParams, e.typeArgs,
+      subbedP,
+      e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+      okRet, expected);
+    noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
+    return {
+      hit: true,
+      sig: {
+        params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
+        ret: fullRet(m0.ret !== null
+          ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
+          : null, e.span),
+      },
+    };
+  }
+  const ret = m0.ret?.error && okRet
+    ? ({ kind: "TypeResult", ok: okRet, error: m0.ret.error, span: e.span } as TypeExpr)
+    : okRet;
+  // 非泛型类型集分派方法同样记注解（发射不变：dictArgs 空）
+  noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
+  return {
+    hit: true,
+    sig: {
+      params: subbedP,
+      ret,
+    },
+  };
+}
+
+/** 类型集跨候选内建关联函数签名校验与统一（D296；独立成函避免扩大 `sigOf` 递归栈帧） */
+function typeSetAssocFuncSig(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "CallExpr" }>,
+  funcName: string,
+  host: string,
+  csAssoc: CandSet,
+  tpTy: TypeExpr,
+): TypeSetSigResult {
+  const cts = candTypes(csAssoc);
+  const cand0 = cts[0]!;
+  const builtins = cts.map((cand) => BUILTIN_FUNCS.get(`${typeHeadName(cand)}.${funcName}`));
+  if (!builtins.every((b) => b !== undefined)) return { hit: false };
+  const b0 = builtins[0]!;
+  const p0 = b0.sig.params.filter((p) => !p.isSelf);
+  for (let k = 1; k < cts.length; k++) {
+    const bk = builtins[k]!;
+    const pk = bk.sig.params.filter((p) => !p.isSelf);
+    if (b0.sig.typeParams.length !== bk.sig.typeParams.length) {
+      diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的关联函数 \`${funcName}\` 的泛型形参个数不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+    if (p0.length !== pk.length) {
+      diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的关联函数 \`${funcName}\` 的参数个数不一致（${p0.length} vs ${pk.length}）`, e.span);
+      return { hit: true, sig: null };
+    }
+    for (let j = 0; j < p0.length; j++) {
+      if ((p0[j]!.mode ?? null) !== (pk[j]!.mode ?? null)) {
+        diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的关联函数 \`${funcName}\` 第 ${j + 1} 个参数模态不一致`, e.span);
+        return { hit: true, sig: null };
+      }
+    }
+    if ((b0.err ?? null) !== (bk.err ?? null)) {
+      diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[k]!)}\` 的关联函数 \`${funcName}\` 的错误通道不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+  }
+  const unifiedParams: (TypeExpr | null)[] = [];
+  for (let j = 0; j < p0.length; j++) {
+    const rawSlot = builtins.map((bk) => coreToTypeExprOpt(bk!.sig.params.filter((p) => !p.isSelf)[j]!.ty, [], bk!.sig.typeParams, e.span));
+    const u = unifyTypeSetSlot(dc, rawSlot, cts, tpTy);
+    if (!u.ok) {
+      diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[u.badIdx]!)}\` 的关联函数 \`${funcName}\` 第 ${j + 1} 个参数类型不一致`, e.span);
+      return { hit: true, sig: null };
+    }
+    unifiedParams.push(u.mode === "self" ? substCand(dc, rawSlot[0]!, cand0, tpTy) : substSelf(rawSlot[0]!, cand0));
+  }
+  const rawRets = builtins.map((bk) => coreToTypeExprOpt(bk!.sig.ret, [], bk!.sig.typeParams, e.span));
+  const uRet = unifyTypeSetSlot(dc, rawRets, cts, tpTy);
+  if (!uRet.ok) {
+    diag(dc, E0345, `类型形参 \`${host}\` 的候选 \`${showType(dc, cand0)}\` 与 \`${showType(dc, cts[uRet.badIdx]!)}\` 的关联函数 \`${funcName}\` 返回类型不一致`, e.span);
+    return { hit: true, sig: null };
+  }
+  const okRet = uRet.mode === "self" ? substCand(dc, rawRets[0]!, cand0, tpTy) : substSelf(rawRets[0]!, cand0);
+  return {
+    hit: true,
+    sig: {
+      params: unifiedParams,
+      ret: wrapBuiltinRet(okRet, b0.err, e.span),
+    },
+  };
+}
+
 /** S2.1b-3：TypeName 宿主上的字段/属性成员定型（FieldExpr 与 OptChainExpr 共用） */
 export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string): TypeExpr | null => {
   let bt = expandTypeAlias(dc, bt0);
@@ -1043,15 +1364,9 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
   if (dc.state.ctx.typeParams.has(tname)) {
     const cands = dc.state.ctx.typeParamSets.get(tname);
     if (cands !== undefined && cands.size > 0) {
-      const cand0 = candTypes(cands)[0]!;
-      const st0 = dc.in.idx.structs.get(typeHeadName(cand0));
-      const f0 = st0?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
-      if (f0?.kind === "FieldDecl") {
-        // 台账 D189：泛型字段按候选的实例实参代入（`W<i64>.v` 得 `i64`，不是泛型形参名 `T`）
-        const ft0 = expandTypeAlias(dc, f0.type);
-        const cargs = cand0.kind === "TypeName" ? (cand0.segArgs[cand0.segArgs.length - 1] ?? []) : [];
-        return ft0 !== null && st0!.typeParams.length > 0 && cargs.length === st0!.typeParams.length ? substTypeParams(ft0, st0!.typeParams, [...cargs], assocTraitLookup(dc.in.idx)) : ft0;
-      }
+      const res = resolveTypeSetField(dc, cands, bt, name);
+      if (res.kind === "ok") return res.type;
+      return null;
     }
   }
   const bm = BUILTIN_METHODS.get(`${tname}.${name}`);

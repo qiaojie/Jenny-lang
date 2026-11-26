@@ -1,0 +1,20 @@
+// case: E0345-N362
+// spec: next/01 §3.3（台账 D296，主控 fuzz 种子 311762004 最小复现）：类型集泛型形参方法调用中候选参数类型不一致（W<i64> vs borrow V）报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct W<T> { v: T }
+struct V { x: i64 }
+
+impl W<i64> {
+  pub fn m(self, o: W<i64>) -> i64 { return self.v + o.v }
+}
+
+impl V {
+  pub fn m(self, o: borrow V) -> i64 { return self.x + o.x }
+}
+
+fn g<T: W<i64> | V>(a: T, b: T) -> i64 {
+  return a.m(b)
+}

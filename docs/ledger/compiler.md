@@ -91,7 +91,7 @@
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
-| [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 开放 | 高优待排期（独立清障单） |
+| [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 待验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 
 ## 条目详情
 
@@ -1198,6 +1198,7 @@
 - **修法 / 关闭条件**：对类型集泛型形参的方法/关联函数调用（含内建方法分支 `call_sig.ts:339-348` 与用户 impl 分支 `350-382`），校验所有候选对应方法在将各候选代入为 `T` 后的元数、参数类型、参数三态（含 `self` 模态）及返回类型与实参/期望一致，任一候选不兼容即拒（规范码待裁定 `E0345`/`E0339`）；补正反例语料（含 `borrow` / 异型参数 / 异元数 / 异 `own`/`mut` 模态）并在导出副本复验种子 `311762004` 归零
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261126-p29-tuple-step1` 返工排查经 `ledger_seq.ts alloc` 领号登记，根因与 P-29 独立，呈报高优单开清障单）
+  - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261126-p29-tuple-step1` Q3 拍板选 B 扩单修复：`decl_check/call_sig.ts` 抽离 `sigTypeSame` / `canonMethodTp` / `unifyTypeSetSlot` / `resolveTypeSetField` / `typeSetMethodSig` / `typeSetAssocFuncSig`，`bounds.ts` `substCand` 补 `TypeFn`，`member_access.ts` `checkFieldAccess` 接跨候选字段类型校验；跨候选签名/字段不一致统一报 `E0345`；新增 `E0345-N362`～`N369`、`E0345-P99` 共 9 条语料，主控 fuzz 种子 `311762004` 复验 0/0 健全性缺陷）
 
 ## 临时措施
 

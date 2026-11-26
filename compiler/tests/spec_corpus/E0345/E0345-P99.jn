@@ -1,0 +1,45 @@
+// case: E0345-P99
+// spec: next/01 §3.3（台账 D296 正例对照）：类型集各候选同名方法（含泛型方法、内建具体返回方法）与同名字段签名/类型完全一致时放行并运行通过
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn mix(self, o: A) -> i64 { return self.x + o.x }
+  pub fn id<U>(self, u: U) -> U { return u }
+}
+
+impl B {
+  pub fn mix(self, o: B) -> i64 { return self.x + o.x }
+  pub fn id<K>(self, k: K) -> K { return k }
+}
+
+fn run_mix<T: A | B>(a: T, b: T) -> i64 {
+  return a.mix(b) + a.id(a.x)
+}
+
+fn add_wrap<T: i32 | i64>(n: T) -> T {
+  return n.wrapping_add(n)
+}
+
+fn as_str<T: i32 | i64>(n: T) -> String {
+  return n.to_string()
+}
+
+fn good() -> i64 {
+  val a1: A = A { x: 3 }
+  val a2: A = A { x: 4 }
+  val b1: B = B { x: 10 }
+  val b2: B = B { x: 20 }
+  val n32: i32 = 7
+  val n64: i64 = 15
+  val w32: i32 = add_wrap(n32)
+  val w64: i64 = add_wrap(n64)
+  val _s1: String = as_str(n32)
+  val _s2: String = as_str(n64)
+  return run_mix(a1, a2) + run_mix(b1, b2) + w32.as<i64>() + w64
+}

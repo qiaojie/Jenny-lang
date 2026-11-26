@@ -955,6 +955,7 @@ export const substCand = (dc: DeclCheckCtx, t: TypeExpr | null, cand: TypeExpr, 
         case "TypeSlice": case "TypeArray": return { ...x, elem: walk(x.elem) };
       case "TypeTuple": return { ...x, items: x.items.map(walk) };
       case "TypeRef": return { ...x, inner: walk(x.inner) };
+      case "TypeFn": return { ...x, params: x.params.map(walk), ret: { ...x.ret, type: walk(x.ret.type) } };
       case "TypeName": return x.segArgs.some((sa) => sa.length > 0) ? { ...x, segArgs: x.segArgs.map((sa) => sa.map(walk)) } : x;
       default: return x;
     }
