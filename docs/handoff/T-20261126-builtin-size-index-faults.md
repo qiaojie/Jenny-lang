@@ -144,3 +144,34 @@
 - **门禁实测：** `regress --full` 41/41，E16x 差异 0；`--catalog` 309/309；`preflight` 全部通过；`impact_scan` 只有预测内 1 条；fuzz 种子 `20280029` 健全性缺陷 0/0。
 - **退回项：** R1～R3 全部关闭。M2 已变红；M7 改为自动生效，守卫测试也会变红。修法性质 4 项均为根本解决。
 - **台账：** `D278`、`D279` 已验收；`T14` 已验收退役；`G-37` 已验收。新登记 `D283`（宿主名 5 类与运行期对不上，加 `requires` 不会自动生效；当前无行为影响，守卫测试可拦）；`D282` 仍开放。
+
+## 追加：合入前修复 `D283`（用户 2026-11-26 定）
+
+- **执行方：** `agy-code`；同一分支、同一 worktree 继续做，**不推送**。完成后交 `claude-acceptance` 定点复核。
+- **问题（台账 [`D283`](../ledger/compiler.md#d283)）：** 前置条件表 `BUILTIN_PRECONDITIONS` 的键用的宿主名，取自 next/10 表 4 宿主列，经 `builtin_sync.ts` `normalizePrecondHost` 转换；运行期按 `jrt.ts` `builtinHostOf` 求宿主名。两边是两套写法，只有 `[]T` 和两种 arena 切片对上了。`[N]T` / `Array`、`arena T` / `ArenaRef`、`arena(mut) T` / `ArenaMutRef`、`arena str` / `ArenaStr`、`literal` 对不上。给这 5 类方法加 `requires`，运行期不会自动执行（复核报告 M8：`[N]T.get_opt` 加 `requires` 后静默返回 `null`）。
+
+### 要做
+
+1. **宿主名只定义一处。**
+   - 在后端和检查器都能导入的叶子位置（不得让 `runtime/` 导入 `verify/`），定义一张“next/10 宿主列写法 → 规范宿主名”的映射和规范宿主名集合。
+   - `builtin_sync.ts` 生成表键时用它，`jrt.ts` `builtinHostOf` 返回的名字也取自同一组常量。
+   - 也可以由 `builtin-sync` 生成映射供 `jrt` 读。哪种都行，在任务日志写明选了哪种和理由。
+   - 删掉 `normalizePrecondHost` 里按字符串逐个特判的写法。
+2. **失败关闭。**
+   - `builtin-sync / builtin-check` 遇到带 `requires` 的方法、而它的宿主列写法不在映射里时直接报错，与现有“未识别 `requires` 形态”同一口径。
+   - 运行期对规范宿主名求不出 `selfLen` 的情形（如 `String / str / literal` 的长度口径还没按字节对齐，见 `D170`），如果该宿主出现了前置条件键，就报内部错误，不按码点长度静默检查。在日志里写明这一处的处理。
+3. **测试。**
+   - 单测逐个核对 5 类（加上已有的 `[]T`、`Vec`、`SlotBuf`、`BumpArena` 与两种 arena 切片），确认 next/10 写法 → 规范名，与对应运行期样例值经 `builtinHostOf` 得到的名字一致。
+   - 导出副本自验 M8：分别给 `[N]T.get_opt` 和一个 `arena T` / `arena str` 方法临时加 `requires`，跑 `builtin-sync` 后零改 `jrt.ts`，运行期要自动报故障。结果写进日志，不提交这些临时改动。
+4. **台账：** `D283` 卡片轨迹追加“→ **已修，待独立验收**”，总览改“待验收”。
+
+### 不做什么
+
+- 不改规范、不改 `.jni` 的 `requires`、不给这 5 类新增前置条件。
+- 不修 `D170`（字节长度）和 `D282`。
+
+### 完成标准
+
+- `builtin-check` 等四个 `*-check` 通过；`cd compiler && node tools/regress.ts` 全绿，`--catalog` 一致；`npm run typecheck` 0 错；`node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop` 退出码 0；`docs_audit` 失效链接 0。
+- 本交接单文末追加 `## 完成情况汇总（返工 2：D283）`，状态只写到“🔎 自检通过，待独立验收”；任务日志补一节 `D283`。
+- 提交主题带 `[agy-code]`，尾标 `Agent:` / `Task: T-20261126-builtin-size-index-faults`。
