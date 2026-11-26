@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,6 +35,7 @@
 | P10 | T-20261126-p29-tuple-step1 | impact_scan 出现预测清单之外的变化：preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict  | 中 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P11 | T-20261126-p29-tuple-step1 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求做撤回变异时复制 worktree 并排除 docs/，但 spec_corp | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P12 | T-20261126-p29-tuple-step1 | P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。：本单是 P-29 第一步，你在 Q3  | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P13 | T-20261126-g41-literal-natural-type | 第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12 ：G-41 要把字面量统一成“先按约束求 | 中 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -50,6 +51,7 @@
 | Q04 | T-20261126-p29-tuple-step1 | 健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字 | 已拍板 | 选 B：授权扩单在本单内顺手修复 D296 | [decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md) |
 | Q05 | T-20261126-p29-tuple-step1 | 预测外影响：impact_scan 出现预测清单之外的变化 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md) |
 | Q06 | T-20261126-p29-tuple-step1 | 返工上限：P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q5.md](decisions/T-20261126-p29-tuple-step1_Q5.md) |
+| Q07 | T-20261126-g41-literal-natural-type | 预测外影响：第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12  | 待拍板 | — | [decisions/T-20261126-g41-literal-natural-type_Q1.md](decisions/T-20261126-g41-literal-natural-type_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -260,6 +262,12 @@
 - **做了什么**：这一步没有改编译器代码，先把 P-29 合入后的现状全部摸清并写了详细设计卡。实测发现除了已知的标量报错、窄整型数组误报和几处崩溃外，基线里还有几处顺序相关的小毛病（比如循环区间和条件分支里字面量抢先默认成 i64）以及裸 null 无约束时漏报错的问题，这些问题都会随着把散落各处的默认类型逻辑收归到一个统一兜底入口后一次性根治。全仓 5700 多个文件也逐个扫了一遍，现行库和基准零受影响、没有触发任何需要您额外拍板的卡点，设计卡和影响面清单已提交，可以进入核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m9s · 测试耗时 0s · Token 562.9k（in 469.0k / out 93.9k / think 56.4k / cache 10.87M） · 1 轮
 - **相关产出**：提交 `574f26fd` · [docs/log/tasks/T-20261126-g41-literal-natural-type.md](../../../log/tasks/T-20261126-g41-literal-natural-type.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-11-27 02:27:19 +09:00）
+
+- **做了什么**：这一单要把“没写类型的数字字面量默认当 i64 / f64”这条规则统一起来。实施方的方案结构是对的：收成一个入口，删掉散在各处的默认值。不过我在现有编译器上抽测发现，有几类今天能编译、也能正常跑完的程序，改完后数字会改成另一侧更窄的类型（比如 i32），同一段代码会从“正常结束”变成“整数溢出故障”。例子是 if 分支一边写数字、一边写 i32 变量，以及方法泛型调用 s.mx(1, x)。这个方向符合现行规范，但交接单明确写了“会改变已有程序类型的要停下来问”，设计卡还写着“不会改变”，所以请您拍板是否接受这类行为变化。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m1s · 测试耗时 0s · Token 702.8k（in 20 / out 10.5k / think 4.6k / cache 608.8k） · $1.00 · 11 轮
+- **相关产出**：[docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -311,9 +319,9 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 18m9s（Agent 18m9s + 测试 0s）
-- **累计 Token 与费用**：agy 562.9k
+- **结论**：当前等待你拍板（预测外影响：第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12 ）。
+- **总耗时拆解**：总 20m10s（Agent 20m10s + 测试 0s）
+- **累计 Token 与费用**：agy 562.9k · claude 702.8k ($1.00)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
