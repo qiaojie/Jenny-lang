@@ -1101,17 +1101,30 @@ export async function hookPreCommit(root: string): Promise<number> {
   const staged = splitZ(git(root, ["diff", "--cached", "--name-only", "-z", "--no-renames"]).out);
   if (staged.length === 0) return 0;
   const errs: string[] = [];
+  // 验收分支 orch/<TaskID>-acc：按 accept_rules.ts 的唯一规则当场拒绝越界改动（动态 import，避免与 accept_rules 循环依赖）
+  const branch = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
+  const accTask = /^orch\/(T-\d{8}-[a-z0-9-]+)-acc$/.exec(branch)?.[1];
+  let accRulesText = "";
+  if (accTask !== undefined) {
+    const ar = await import("./orchestrator/accept_rules.ts");
+    for (const v of ar.acceptanceStagedViolations(root, accTask)) errs.push(`验收线写入越界：${v}`);
+    if (errs.length > 0) accRulesText = ar.renderAcceptWriteRules(ar.readAcceptContext(root, accTask).handoff);
+  }
+  const accRejected = errs.length > 0;
   for (const [f, why] of findForbiddenPaths(staged)) errs.push(`禁止提交：${f}（${why}）`);
   for (const h of scanSecrets(parseAddedLines(git(root, ["diff", "--cached", ...DIFF_FLAGS]).out))) errs.push(`疑似密钥：${h}`);
-  if (staged.some((f) => inDirs(f, PRECOMMIT_TRUTH_DIRS))) {
+  // 验收越界已拒绝时不再跑耗时的真值源与类型检查
+  if (!accRejected && staged.some((f) => inDirs(f, PRECOMMIT_TRUTH_DIRS))) {
     for (const f of await runTruthChecks(root)) errs.push(`${f.check} 失败（真值源漂移）；修复：${f.fix}\n${f.tail.split("\n").map((l) => "      " + l).join("\n")}`);
   }
-  if (staged.some(isToolsTs)) {
+  if (!accRejected && staged.some(isToolsTs)) {
     const tc = await runToolsTypecheck(root);
     if (!tc.skipped && !tc.ok) errs.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`);
   }
   if (errs.length > 0) {
-    console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") + "\n应急跳过：JENNY_SKIP_HOOKS=1 git commit …（只用于紧急情况）");
+    console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") +
+      (accRulesText === "" ? "" : "\n验收线可写范围（tools/orchestrator/accept_rules.ts）：\n" + accRulesText + "\n改正后重新 git add / git commit；编排器收单时会按同一规则再查一遍。") +
+      "\n应急跳过：JENNY_SKIP_HOOKS=1 git commit …（只用于紧急情况）");
     return 1;
   }
   return 0;

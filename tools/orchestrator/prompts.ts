@@ -6,6 +6,7 @@
 // ============================================================================
 
 import type { TaskSpec } from "./types.ts";
+import { renderAcceptWriteRules } from "./accept_rules.ts";
 
 export interface PromptCtx {
   batchId: string;
@@ -58,13 +59,17 @@ const NO_GIT_STEP0_REVIEW_NOTE = [
   "你可以自由使用 Read / Glob / Grep 与 Bash 只读命令（如 grep、diff、node、管道等）核查代码与规范（严禁修改导出副本外的任何路径，尤其不要碰主工作区）。",
 ].join("\n");
 
-/** 正式验收（导出副本，编排器按白名单回写验收产物） */
-const NO_GIT_ACCEPT_NOTE = [
-  "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
-  "你可以直接使用 Read / Glob / Grep / Bash / Edit / Write（已放开 diff、grep、管道、重定向与 /tmp 临时目录，不必手写 node 绕过脚本）；直接写导出副本内的 docs/tests/**、本单交接单与新建后续交接单（docs/handoff/T-*.md，禁改其他既有交接单）、docs/ledger/** 与 docs/design/specs/proposal/**，完成后输出 JSON 回执，由编排器按白名单回写到工作分支并提交（不要碰导出副本与 /tmp 之外的路径，严禁修改主工作区）。",
-  "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
-  "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个导出副本，只排除 docs/ 与 node_modules 软链——compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要改导出副本内 compiler/ 下的原文件。",
-].join("\n");
+/** 正式验收：验收专用 git worktree，验收线自己提交；可写范围由 accept_rules.ts 唯一定义生成（T-20261126-orch-acceptance-self-commit） */
+function acceptWorktreeNote(c: PromptCtx, o: { workDir: string; accBranch: string; accTip: string }): string {
+  return [
+    "工作目录说明：当前工作目录是验收专用 git worktree（" + o.workDir + "，分支 " + o.accBranch + "，起点 " + o.accTip.slice(0, 8) + " 即待验提交，已挂载 compiler/node_modules）。你可以直接使用 Read / Glob / Grep / Bash / Edit / Write（已放开 diff、grep、管道、重定向与 /tmp 临时目录）。",
+    "写完产出后自己提交：git add 具体文件，再 git commit；可以分多次提交。提交主题以 [" + c.agentId + "] 开头，结尾带 Agent: " + c.agentId + "、Task: " + c.task.id + " 与 Co-Authored-By 行（commit-msg 钩子会检查）。不许 git push、rebase、reset、commit --amend，也不许合并别的分支；回执返回前把工作区提交干净（运行缓存已被 .gitignore 忽略）。",
+    "验收线可写范围（pre-commit 钩子与编排器收单都按这份规则检查，越界的提交会被当场拒绝；收单时仍不合规会续接本会话要求你追加修正提交，再不合规则整单熔断交用户）：",
+    renderAcceptWriteRules(c.handoffPath),
+    "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
+    "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个验收 worktree，只排除 docs/、.git 与 node_modules 软链——compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要在验收 worktree 里改 compiler/。",
+  ].join("\n");
+}
 
 const head = (c: PromptCtx, role: string): string =>
   ["你是 " + c.agentId + "（" + role + "），正在执行编排批次 " + c.batchId + " 里的任务 " + c.task.id + "：" + c.task.title + "。",
@@ -133,19 +138,19 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
 }
 
 /** 正式验收（第二阶段：主控已算好事实，验收线专注判断与对抗探针） */
-export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: string; facts: string; rework: boolean; reportName: string }): string {
+export function promptAccepting(c: PromptCtx, o: { workDir: string; accBranch: string; accTip: string; baseDir?: string; facts: string; rework: boolean; reportName: string }): string {
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   const baseLine = o.baseDir !== undefined && o.baseDir !== ""
     ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（已挂载 compiler/node_modules）。如需判断验收中发现的问题是否为本单引入，可直接读取该目录或运行 node " + o.baseDir + "/compiler/src/jenny.ts ... 做真实基线对照，严禁修改基线副本。"]
     : [];
   return [
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
-    "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", ...baseLine, NO_GIT_ACCEPT_NOTE,
+    "按 docs/rules/acceptance_sop.md 验收：", ...baseLine, acceptWorktreeNote(c, o),
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
-    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、本单交接单末尾结论、新建后续交接单（docs/handoff/T-*.md，禁改其他既有交接单），以及 docs/ledger/ 下的台账（卡片式台账如 compiler.md 可更新总览表短状态并在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写或删除既有轨迹，否则该台账的改动整份不回写）；",
+    "- 不要改 compiler/、library/ 与规范；只写上面“验收线可写范围”列出的文件；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态轨迹末尾追加“→ **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”），卡片式台账同时将总览表对应行“状态”更新为“已验收”；结论为退回返工或不通过时不追加；",
-    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
-    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目：为避免多机并行撞号，新编号统一填占位号 D_NEW_1 / D_NEW_2（锚点 #d_new_1；临时措施用 T_NEW_1，规范缺口用 G_NEW_1），主控回写校验通过后会自动向远端孤儿分支 origin/meta/ledger-seq 领出全局连续正式号并跨台账、报告、探针文档与新建交接单原子替换；卡片式台账须同时补总览行与 ### D_NEW_1 详情卡片（来源写本报告名与探针名，状态轨迹写“开放（…）”），并在报告与 unexpected_notes 里醒目列出；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
+    "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
+    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目：新编号直接运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支领正式号（严禁凭本地最大号手编）；领号失败时才退回填占位号 D_NEW_1 / T_NEW_1 / G_NEW_1，由主控收单后领号替换（会记一条流程摩擦）；卡片式台账须同时补总览行与详情卡片（来源写本报告名与探针名，状态轨迹写“开放（…）”），并在报告与 unexpected_notes 里醒目列出；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
     "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“待用户裁定”“不通过（待用户裁定）”；本单修复合格、仅因外部/范围裁定挂起时优先写“待用户裁定”）；",
     "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
@@ -164,4 +169,19 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: 
     "  规范冲突或需要用户裁定 → NEED_HUMAN 并附 human_gate。", "",
     "主控实测事实：", o.facts, notes(c), RECEIPT,
   ].join("\n");
+}
+
+/** 收单检查不通过时续接验收会话（同一 sessionId）：列出违规与可写范围，要求在 acc 分支上追加修正提交后重交回执 */
+export function promptAcceptWriteFix(c: PromptCtx, o: { problems: readonly string[]; accBranch: string; accTip: string }): string {
+  return [
+    "编排器收单时发现你在 " + o.accBranch + "（起点 " + o.accTip.slice(0, 8) + "）上的提交不符合验收线写入规则，任务分支没有采用其中任何改动：",
+    ...o.problems.map((p, i) => (i + 1) + ". " + p),
+    "",
+    "验收线可写范围：",
+    renderAcceptWriteRules(c.handoffPath),
+    "",
+    "请在当前验收 worktree 里追加修正提交（例如 git rm 越界文件、把台账 / 交接单改回只追加的形式），提交主题以 [" + c.agentId + "] 开头并带 Agent / Task 尾标；不许 rebase、reset、commit --amend 改写历史，也不许合并别的分支（若问题就是历史被改写，请回到起点之上重新追加提交）。",
+    "修正完、工作区提交干净后，重新输出完整的 JSON 回执（验收结论不变就照原样再给一次）。这是唯一一次修正机会，仍不合规整单会熔断交用户。",
+    "", RECEIPT,
+  ].join("\n") + "\n";
 }

@@ -21,7 +21,7 @@
 
 按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
-> **编排模式提示**：在编排器 `ACCEPTING` 阶段，§2.1 的导出副本（含待验副本与只读 `merge-base` 基线副本）与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，无需重跑；审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，验收线的工作目录是编排器建的验收 worktree（本地分支 `orch/<TaskID>-acc`，起点即待验提交），产出写完自己 `git add` + `git commit`（不推送、不 rebase / reset / `--amend`、不合并别的分支），可写范围以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，越界提交由 pre-commit 钩子当场拒绝、编排器收单再查一遍。§2.1 的只读 `merge-base` 基线副本与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，无需重跑；审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
 
 ### 2.1 干净导出副本与 `GIT_DIR`
 

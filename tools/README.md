@@ -180,7 +180,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 | 模块 | 职责 |
 | :--- | :--- |
 | [`types.ts`](./orchestrator/types.ts) | `BatchSpec` / `TaskSpec` / `BatchState` / `AgentReceipt` / `WorkerRunner` 契约、`batch.json` 校验与模型/推理强度解析 |
-| [`state_machine.ts`](./orchestrator/state_machine.ts) | 9 态状态机驱动、开工预检、重试/熔断、验收产物回写、全局/单批状态格式化与 `decide`/`retry`/`abort` 逻辑 |
+| [`state_machine.ts`](./orchestrator/state_machine.ts) | 9 态状态机驱动、开工预检、重试/熔断、验收 worktree 建立与收单（复查 → `ff-only` → 清理）、全局/单批状态格式化与 `decide`/`retry`/`abort` 逻辑 |
+| [`accept_rules.ts`](./orchestrator/accept_rules.ts) | 验收线写入规则唯一定义（`ACCEPT_WRITE_RULES` / `checkAcceptanceChange`），供 pre-commit 钩子、编排器收单与验收提示词共用 |
 | [`gates.ts`](./orchestrator/gates.ts) | `PREFLIGHT`、`ACCEPTING` 实测事实采集与 `MERGE_GATE` 预演合并门禁 |
 | [`runner_local.ts`](./orchestrator/runner_local.ts) | 本地执行器：独立 worktree 准备、非交互调用 `agy`/`claude`、输出信封解析与 Token/费用遥测、`orch/*` 安全推送 |
 | [`store.ts`](./orchestrator/store.ts) | 运行态原子落盘（`.orchestrator/state/`）、排他锁、断点重建、超时控制指令与 fuzz 种子单调分配 |

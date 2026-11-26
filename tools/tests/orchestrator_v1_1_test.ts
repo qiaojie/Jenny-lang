@@ -10,7 +10,7 @@
 //   5 parseAgentOutput + 状态机增量去重（agy 同会话累计差分、claude usage 累加 + usd 差分）与 agentMs/testMs 计时
 //   6 两段式 plan.md（附 1 永不覆盖、附 2 按步人话+账单、附 3 汇总、tickets.ts 与 validate 零警告、V1 平滑升级）
 //   7 飞书卡片（🔵 开工卡、🟢 完成卡无预期外省略“需留意”、sanitizeLarkMd 泛型保护与无双句号、隐私脱敏与去源码/diff）
-//   8 syncBackAcceptance 忽略 compiler/.jenny-cache/node-compile/*（0 越界）但仍拦截 compiler/src/foo.ts（1 越界）；台账只追加改动回写、改写既有状态被拦截
+//   8 accept_rules：checkAcceptanceChange 单元（缓存与源码越界、台账只追加、交接单只许追加、提案状态行）、验收分支 pre-commit 钩子当场拒绝、提示词与规则一致
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -27,10 +27,12 @@ import {
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
 import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestrator/gates.ts";
-import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
+import { promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
+import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
+import { hookPreCommit } from "../preflight.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
+  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch,
 } from "../orchestrator/state_machine.ts";
 import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
 import { deriveTicketState, isImplCommit } from "../tickets.ts";
@@ -67,6 +69,11 @@ function commitIn(cwd: string, agent: string, task: string, subject: string): st
   G(cwd, ["add", "-A"]);
   G(cwd, ["commit", "-q", "--no-verify", "-m", "[" + agent + "] " + subject + "\n\nAgent: " + agent + "\nTask: " + task + "\n"]);
   return G(cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+}
+
+/** 模拟验收线在验收 worktree 里自己提交产出（有改动才提交） */
+function commitAcc(cwd: string, task: string): void {
+  if (existsSync(join(cwd, ".git")) && G(cwd, ["status", "--porcelain"]).trim() !== "") commitIn(cwd, "claude-acceptance", task, "docs(tests): 验收产出（模拟）");
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +472,7 @@ async function case6(): Promise<void> {
       }
       put(opts.cwd, "docs/tests/2026-11-22_p2_acceptance.md", "# 验收报告\n");
       put(opts.cwd, "docs/handoff/" + TID + ".md", get(opts.cwd, "docs/handoff/" + TID + ".md") + "\n## 验收结论\n\n- **结论：** 已验收\n");
+      commitAcc(opts.cwd, TID);
       return {
         code: 0, sessionId: "cl-s1", rawLogPath: logPath,
         receipt: { verdict: "PASS", commit: null, summary: "验收通过", human_note: "独立验收全部通过，未发现越界或漏测。", unexpected_notes: ["顺带验证了 W<T> 泛型保护"] },
@@ -632,53 +640,32 @@ function case7(): void {
 }
 
 // ---------------------------------------------------------------------------
-// 8. syncBackAcceptance 忽略 .jenny-cache 等运行期缓存，仍拦截真正越界改动
+// 8. 验收写入规则唯一定义（accept_rules）：checkAcceptanceChange 单元、pre-commit 钩子当场拒绝、提示词与规则一致
 // ---------------------------------------------------------------------------
 
-function case8(): void {
-  console.log("\n[8] syncBackAcceptance 忽略 .jenny-cache（0 越界）并仍拦截 compiler/src/foo.ts（1 越界）");
-  const exp = join(tmp, "c8_exp");
-  const wt = join(tmp, "c8_wt");
-  mkdirSync(exp, { recursive: true });
-  mkdirSync(wt, { recursive: true });
-  put(wt, "docs/handoff/T-20261122-sb.md", "# handoff\n");
-  put(exp, "docs/handoff/T-20261122-sb.md", "# handoff\n\n## 验收结论\n\n- **结论：** 已验收\n");
-  put(exp, "docs/tests/2026-11-22_sb_acceptance.md", "# 报告\n");
-  // 运行期缓存噪声
-  put(exp, "compiler/.jenny-cache/node-compile/a.js", "cache1\n");
-  put(exp, "compiler/.jenny-cache/node-compile/sub/b.js", "cache2\n");
-  put(exp, "tools/node_modules/pkg/index.js", "nm\n");
-  put(exp, "docs/tests/__pycache__/x.pyc", "pyc\n");
-  put(exp, ".DS_Store", "ds\n");
-
-  const rClean = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("只有运行期缓存与允许产出时：0 越界，报告与交接单正常回写",
-    rClean.violations.length === 0 && rClean.copied.includes("docs/tests/2026-11-22_sb_acceptance.md") && rClean.copied.includes("docs/handoff/T-20261122-sb.md"),
-    JSON.stringify(rClean));
-
-  // 再放一个真正越界的文件
-  put(exp, "compiler/src/foo.ts", "export const x = 1;\n");
-  const rBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("真正越界的 compiler/src/foo.ts 仍被精确拦截（1 越界）且不回写",
-    rBad.violations.length === 1 && rBad.violations[0] === "compiler/src/foo.ts" && !existsSync(join(wt, "compiler/src/foo.ts")),
-    JSON.stringify(rBad));
-  rmSync(join(exp, "compiler/src/foo.ts"));
-
-  // 8a. 台账：状态列只追加 + 新增条目 → 回写；改写既有状态 → 拦截且不回写
+async function case8(): Promise<void> {
+  console.log("\n[8] accept_rules：checkAcceptanceChange 单元、验收分支 pre-commit 钩子当场拒绝、提示词可写范围与 ACCEPT_WRITE_RULES 一致");
+  const H = "docs/handoff/T-20261122-sb.md";
+  const cx = { handoffRel: H };
+  const why = (p: string, o: string | null, n: string | null): string => checkAcceptanceChange(p, o, n, cx) ?? "";
+  const ok = (p: string, o: string | null, n: string | null): boolean => checkAcceptanceChange(p, o, n, cx) === null;
+  expect("docs/tests/** 可新建、修改、删除", ok("docs/tests/a.md", null, "x\n") && ok("docs/tests/a.md", "x\n", "y\n") && ok("docs/tests/p/h1.jn", "x\n", null));
+  expect("本单交接单：末尾追加放行；改前文、删除拒绝（新增校验）",
+    ok(H, "# h\n\n正文\n", "# h\n\n正文\n\n## 验收结论\n\n- **结论：** 已验收\n") &&
+    why(H, "# h\n\n正文\n", "# 改\n\n正文\n\n## 验收结论\n").includes("只许在末尾追加") && why(H, "# h\n", null).includes("不得删除"),
+    why(H, "# h\n\n正文\n", "# 改\n\n正文\n"));
+  expect("新建后续交接单放行；修改、删除其他既有交接单拒绝",
+    ok("docs/handoff/T-20261126-followup.md", null, "# f\n") && why("docs/handoff/T-20261120-other.md", "# a\n", "# b\n").includes("不得修改") && why("docs/handoff/T-20261120-other.md", "# a\n", null).includes("不得删除"));
+  expect("运行期缓存、源码、台账 README：不在可写范围（缓存本已被 .gitignore 挡住，强行提交时明确报出而不是静默忽略）",
+    why("compiler/.jenny-cache/node-compile/a.js", null, "c\n").includes("不在验收线可写范围内") && why("compiler/src/foo.ts", null, "x\n").includes("不在验收线可写范围内") &&
+    why("docs/ledger/README.md", "a\n", "b\n").includes("不在验收线可写范围内"));
+  // 台账（表格式）
   const ledgerBase = "| ID | 现象 | 状态 |\n| :-- | :-- | :-- |\n| **D1** | 甲 | 开放 → **已修，待独立验收** |\n";
-  put(wt, "docs/ledger/compiler.md", ledgerBase);
-  put(exp, "docs/ledger/compiler.md", ledgerBase.replace("待独立验收** |", "待独立验收** → **已验收（根本，报告 x）** |") + "| **D2** | 乙 | 开放（Minor） |\n");
-  const rLedger = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("台账只追加 + 新增条目：回写成功、0 越界",
-    rLedger.violations.length === 0 && rLedger.copied.includes("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
-    JSON.stringify(rLedger));
-  put(exp, "docs/ledger/compiler.md", ledgerBase.replace("开放 → **已修，待独立验收**", "已关闭"));
-  const rLedgerBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("改写台账既有状态：拦截（1 越界）且 worktree 里的台账保持原样",
-    rLedgerBad.violations.length === 1 && rLedgerBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
-    JSON.stringify(rLedgerBad));
-
-  // 8a-card. 卡片式台账：改总览短状态 + 卡片状态轨迹追加 + 新增条目 → 回写；改写轨迹或漏写卡片 → 拦截
+  expect("表格台账：状态列只追加 + 新增条目放行；改写既有状态、删除台账拒绝",
+    ok("docs/ledger/compiler.md", ledgerBase, ledgerBase.replace("待独立验收** |", "待独立验收** → **已验收（根本，报告 x）** |") + "| **D2** | 乙 | 开放（Minor） |\n") &&
+    why("docs/ledger/compiler.md", ledgerBase, ledgerBase.replace("开放 → **已修，待独立验收**", "已关闭")).includes("只许追加") &&
+    why("docs/ledger/compiler.md", ledgerBase, null).includes("不得删除"));
+  // 台账（卡片式）
   const cardLedgerBase = [
     "# 编译器台账",
     "",
@@ -698,81 +685,88 @@ function case8(): void {
     "  - → **已修，待独立验收**",
     "",
   ].join("\n");
-  put(wt, "docs/ledger/compiler.md", cardLedgerBase);
   const cardLedgerOk = cardLedgerBase
     .replace("| 待验收 | wave1 |", "| 已验收 | wave1 |\n| [**D2**](#d2) | 乙 | 验收 | jrt | 🟡 Minor | 开放 | 待排期 |")
     .replace("  - → **已修，待独立验收**", "  - → **已修，待独立验收**\n  - → **已验收（根本，报告 x）**")
     + "\n### D2\n> **乙**\n\n- **状态轨迹**：\n  - 开放（Minor）\n";
-  put(exp, "docs/ledger/compiler.md", cardLedgerOk);
-  const rCardOk = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("卡片式台账更新总览短状态 + 追加轨迹 + 新增条目：回写成功、0 越界",
-    rCardOk.violations.length === 0 && rCardOk.copied.includes("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
-    JSON.stringify(rCardOk));
-  put(exp, "docs/ledger/compiler.md", cardLedgerBase.replace("  - 开放\n  - → **已修，待独立验收**", "  - 已关闭"));
-  const rCardBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("卡片式台账改写既有轨迹：拦截（1 越界）且 worktree 保持原样",
-    rCardBad.violations.length === 1 && rCardBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
-    JSON.stringify(rCardBad));
-
-  // 8a-new-handoff & placeholder：允许验收线新建后续交接单（禁改其他既有交接单），并原子替换台账/报告/新交接单里的 D_NEW_1 占位号
-  put(wt, "docs/handoff/T-20261120-other.md", "# 其他既有交接单\n");
-  put(exp, "docs/handoff/T-20261120-other.md", "# 篡改其他既有交接单\n");
-  put(exp, "docs/handoff/T-20261126-followup.md", "# 后续单：关闭 D_NEW_1\n");
-  put(wt, "docs/ledger/compiler.md", cardLedgerBase);
-  const phLedgerOk = cardLedgerBase
+  expect("卡片式台账：更新总览短状态 + 追加轨迹 + 新增条目放行；改写既有轨迹拒绝",
+    ok("docs/ledger/compiler.md", cardLedgerBase, cardLedgerOk) &&
+    why("docs/ledger/compiler.md", cardLedgerBase, cardLedgerBase.replace("  - 开放\n  - → **已修，待独立验收**", "  - 已关闭")).includes("只许追加"));
+  const phLedger = cardLedgerBase
     .replace("| 待验收 | wave1 |", "| 待验收 | wave1 |\n| [**D_NEW_1**](#d_new_1) | 丙 | 验收 | sema | 🟡 Minor | 开放 | 待排期 |")
     + "\n### D_NEW_1\n> **丙**\n\n- **状态轨迹**：\n  - 开放（Minor）\n";
-  put(exp, "docs/ledger/compiler.md", phLedgerOk);
-  put(exp, "docs/tests/2026-11-26_ph_report.md", "新发现 D_NEW_1（见 #d_new_1）\n");
-  let allocCalls = 0;
-  const rPh = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md", undefined, {
-    allocateIds: (prefix, count) => {
-      allocCalls++;
-      return Array.from({ length: count }, (_, i) => `${prefix}${272 + i}`);
-    },
-  });
-  expect("验收线新建后续交接单放行 + 禁改其他既有交接单 + 占位号 D_NEW_1 跨文件原子替换为 D272",
-    rPh.copied.includes("docs/handoff/T-20261126-followup.md") &&
-    rPh.violations.some((v) => v.includes("T-20261120-other.md")) &&
-    readFileSync(join(wt, "docs/handoff/T-20261120-other.md"), "utf8").includes("其他既有交接单") &&
-    readFileSync(join(wt, "docs/handoff/T-20261126-followup.md"), "utf8").includes("关闭 D272") &&
-    readFileSync(join(wt, "docs/tests/2026-11-26_ph_report.md"), "utf8").includes("新发现 D272（见 #d272）") &&
-    readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("[**D272**](#d272)") &&
-    readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("### D272") &&
-    allocCalls === 1,
-    JSON.stringify({ rPh, allocCalls }));
-
-  // 8a-placeholder-fail-no-waste：台账校验失败时不扣号（零浪费）
-  put(exp, "docs/ledger/compiler.md", phLedgerOk.replace("  - 开放\n  - → **已修，待独立验收**", "  - 篡改"));
-  let wastedAlloc = 0;
-  const rPhFail = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md", undefined, {
-    allocateIds: (prefix, count) => { wastedAlloc += count; return Array.from({ length: count }, (_, i) => `${prefix}${300 + i}`); },
-  });
-  expect("台账只追加校验失败时不扣发正式号（零空号浪费）",
-    rPhFail.violations.some((v) => v.startsWith("docs/ledger/compiler.md")) && wastedAlloc === 0,
-    JSON.stringify({ rPhFail, wastedAlloc }));
-  rmSync(join(exp, "docs/handoff/T-20261120-other.md"));
-  rmSync(join(exp, "docs/handoff/T-20261126-followup.md"));
-  rmSync(join(exp, "docs/tests/2026-11-26_ph_report.md"));
-  rmSync(join(exp, "docs/ledger/compiler.md"));
-
-  // 8b. 提案文档：只改状态行 → 回写；改到正文 → 拦截
+  expect("台账含占位号 D_NEW_1：先干跑替换再按只追加校验——合法放行，篡改既有轨迹仍拒绝（兜底路径，不浪费正式号）",
+    ok("docs/ledger/compiler.md", cardLedgerBase, phLedger) &&
+    why("docs/ledger/compiler.md", cardLedgerBase, phLedger.replace("  - 开放\n  - → **已修，待独立验收**", "  - 篡改")).includes("只许追加"));
+  // 提案
   const prop = "# P-99 提案\n\n> **状态**：已拍板，待开实施单\n\n## 1. 正文\n\n规则甲。\n";
   const rd = "| 编号 | 名称 | 状态 |\n| :-- | :-- | :-- |\n| **P-99** | 示例 | 已拍板，待开实施单 |\n";
-  put(wt, "docs/design/specs/proposal/p99.md", prop);
-  put(wt, "docs/design/specs/proposal/README.md", rd);
-  put(exp, "docs/design/specs/proposal/p99.md", prop.replace("> **状态**：已拍板，待开实施单", "> **状态（2026-11-23 实施完成）**：实施单自检通过 → **已验收（报告 x）**\n> **状态**：已拍板，待开实施单"));
-  put(exp, "docs/design/specs/proposal/README.md", rd.replace("已拍板，待开实施单 |", "已落地 → **已验收（报告 x）** |"));
-  const rProp = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("提案只改状态行与总表提案行：回写成功、0 越界",
-    rProp.violations.length === 0 && rProp.copied.includes("docs/design/specs/proposal/p99.md") && rProp.copied.includes("docs/design/specs/proposal/README.md"),
-    JSON.stringify(rProp));
-  put(exp, "docs/design/specs/proposal/p99.md", readFileSync(join(wt, "docs/design/specs/proposal/p99.md"), "utf8").replace("规则甲。", "规则乙。"));
-  const rPropBad = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md");
-  expect("改到提案正文：拦截（1 越界）且 worktree 正文不变",
-    rPropBad.violations.length === 1 && rPropBad.violations[0]!.startsWith("docs/design/specs/proposal/p99.md") && readFileSync(join(wt, "docs/design/specs/proposal/p99.md"), "utf8").includes("规则甲。"),
-    JSON.stringify(rPropBad));
-  rmSync(join(exp, "docs/design/specs/proposal"), { recursive: true });
+  const propOk = prop.replace("> **状态**：已拍板，待开实施单", "> **状态（2026-11-23 实施完成）**：实施单自检通过 → **已验收（报告 x）**\n> **状态**：已拍板，待开实施单");
+  expect("提案：只改状态行与总表提案行放行；改正文、新建、删除拒绝",
+    ok("docs/design/specs/proposal/p99.md", prop, propOk) && ok("docs/design/specs/proposal/README.md", rd, rd.replace("已拍板，待开实施单 |", "已落地 → **已验收（报告 x）** |")) &&
+    why("docs/design/specs/proposal/p99.md", propOk, propOk.replace("规则甲。", "规则乙。")).includes("只许改状态行") &&
+    why("docs/design/specs/proposal/p99.md", null, prop).includes("不得新建") && why("docs/design/specs/proposal/p99.md", prop, null).includes("不得删除"));
+
+  // 8h. pre-commit 钩子：只在 orch/<TaskID>-acc 分支上按同一规则当场拒绝，对照基准是验收起点（不是 HEAD）
+  const hr = join(tmp, "c8_hook");
+  mkdirSync(hr, { recursive: true });
+  G(hr, ["init", "-q", "-b", "develop"]);
+  put(hr, H, "# h\n\n正文\n");
+  put(hr, "docs/ledger/compiler.md", ledgerBase);
+  put(hr, "docs/handoff/T-20261120-other.md", "# other\n");
+  G(hr, ["add", "-A"]);
+  G(hr, ["commit", "-q", "-m", "base"]);
+  G(hr, ["branch", "orch/T-20261122-sb"]);
+  G(hr, ["checkout", "-q", "-b", "orch/T-20261122-sb-acc"]);
+  const runHook = async (): Promise<{ code: number; out: string }> => {
+    const errs: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { errs.push(a.map(String).join(" ")); };
+    try { return { code: await hookPreCommit(hr), out: errs.join("\n") }; } finally { console.error = orig; }
+  };
+  put(hr, "docs/tests/2026-11-22_sb_acceptance.md", "# 报告\n");
+  put(hr, H, "# h\n\n正文\n\n## 验收结论\n\n- **结论：** 已验收\n");
+  put(hr, "docs/handoff/T-20261126-followup.md", "# 后续单\n");
+  G(hr, ["add", "-A"]);
+  const h1 = await runHook();
+  expect("钩子：验收分支上报告、本单交接单末尾追加、新建后续交接单 → 放行", h1.code === 0, h1.out);
+  G(hr, ["commit", "-q", "--no-verify", "-m", "acc 1"]);
+  put(hr, "docs/handoff/T-20261126-followup.md", "# 后续单（第二次提交补充）\n");
+  G(hr, ["add", "-A"]);
+  const h2 = await runHook();
+  expect("钩子：第二次提交修改自己刚新建的后续交接单 → 放行（对照验收起点，不是 HEAD）", h2.code === 0, h2.out);
+  G(hr, ["commit", "-q", "--no-verify", "-m", "acc 2"]);
+  const tryStage = async (rel: string, text: string): Promise<{ code: number; out: string }> => {
+    put(hr, rel, text);
+    G(hr, ["add", "-A"]);
+    const r = await runHook();
+    G(hr, ["reset", "-q", "--hard", "HEAD"]);
+    G(hr, ["clean", "-qfd"]);
+    return r;
+  };
+  const h3 = await tryStage("compiler/src/foo.ts", "export const x = 1;\n");
+  expect("钩子：验收分支改 compiler/src/*.ts → 拒绝，逐条打印原因与可写范围", h3.code === 1 && h3.out.includes("compiler/src/foo.ts：不在验收线可写范围内") && h3.out.includes(renderAcceptWriteRules(H).split("\n")[0]!), h3.out);
+  const h4 = await tryStage("docs/ledger/compiler.md", ledgerBase.replace("开放 → **已修，待独立验收**", "已关闭"));
+  expect("钩子：改写台账既有轨迹 → 拒绝", h4.code === 1 && h4.out.includes("docs/ledger/compiler.md：台账只许追加"), h4.out);
+  const h5 = await tryStage(H, "# 改写\n\n正文\n\n## 验收结论\n\n- **结论：** 已验收\n");
+  expect("钩子：改写本单交接单前文 → 拒绝", h5.code === 1 && h5.out.includes(H + "：本单交接单只许在末尾追加"), h5.out);
+  const h6 = await tryStage("docs/handoff/T-20261120-other.md", "# 篡改\n");
+  expect("钩子：修改其他既有交接单 → 拒绝", h6.code === 1 && h6.out.includes("T-20261120-other.md：不得修改其他既有交接单"), h6.out);
+  G(hr, ["checkout", "-q", "orch/T-20261122-sb"]);
+  const h7 = await tryStage("lib/x.txt", "x\n");
+  expect("钩子：非验收分支不套用验收规则（同样的越界路径放行）", h7.code === 0, h7.out);
+
+  // 8p. 提示词可写范围由 ACCEPT_WRITE_RULES 生成（改规则只改一处）
+  const pc = {
+    batchId: "B-20261122-sb", task: { id: "T-20261122-sb", title: "sb", handoff_path: H, step0_required: false, depends_on: [] },
+    handoffPath: H, logPath: "docs/log/tasks/T-20261122-sb.md", branch: "orch/T-20261122-sb", baseRef: "origin/develop", agentId: "claude-acceptance",
+  };
+  const pa = promptAccepting(pc, { workDir: "/x/orch-T-20261122-sb-acc", accBranch: "orch/T-20261122-sb-acc", accTip: "abcdef12", facts: "F", rework: false, reportName: "r.md" });
+  const pf = promptAcceptWriteFix(pc, { problems: ["compiler/src/foo.ts：不在验收线可写范围内"], accBranch: "orch/T-20261122-sb-acc", accTip: "abcdef12" });
+  expect("一致性：验收提示词与续接修正提示词里的可写范围逐条等于 ACCEPT_WRITE_RULES 渲染结果",
+    pa.includes(renderAcceptWriteRules(H)) && pf.includes(renderAcceptWriteRules(H)) && ACCEPT_WRITE_RULES.every((r) => pa.includes(r.how)) && pf.includes("compiler/src/foo.ts") &&
+    !pa.includes("syncBackAcceptance") && !pa.includes("没有 .git"),
+    pa.slice(0, 1500));
 
   // 8b. summarizeTestLinks 折叠海量探针目录，保留 ≤3 文件的小目录与顶层报告
   const manyLinks = [
@@ -1548,7 +1542,7 @@ async function case15(): Promise<void> {
     !revCalls[0]!.prompt.includes("验收报告写到 docs/tests/"),
     JSON.stringify({ tools: revCalls.map((c) => c.allowedTools), snippet: revCalls[0]?.prompt.slice(0, 600) }));
 
-  expect("正式验收 CLAUDE_ALLOWED_TOOLS 在独立导出副本内放开完整 Bash / Edit / Write（由 syncBackAcceptance 白名单硬把关出口）",
+  expect("正式验收 CLAUDE_ALLOWED_TOOLS 在验收 worktree 内放开完整 Bash / Edit / Write（出口由钩子与收单检查按 ACCEPT_WRITE_RULES 把关）",
     CLAUDE_ALLOWED_TOOLS === "Read,Glob,Grep,Bash,Edit,Write",
     CLAUDE_ALLOWED_TOOLS);
 }
@@ -1765,10 +1759,11 @@ async function case17(): Promise<void> {
       if (stage === "ACCEPTING") {
         acceptCalls++;
         if (acceptCalls === 1) {
-          // 首轮挂红并给出精准自定义 human_gate，同时在导出副本写入首轮报告与“## 验收结论”
+          // 首轮挂红并给出精准自定义 human_gate，同时在验收 worktree 写入并提交首轮报告与“## 验收结论”
           put(opts.cwd, "docs/tests/" + new Date().toISOString().slice(0, 10) + "_red_acceptance.md", "# 首轮报告\n");
           const curH = get(opts.cwd, "docs/handoff/T-20261123-red.md");
           put(opts.cwd, "docs/handoff/T-20261123-red.md", curH + "\n## 验收结论\n\n- **结论：** 不通过（待用户裁定）\n");
+          commitAcc(opts.cwd, "T-20261123-red");
           return {
             code: 0, sessionId: "s-a", rawLogPath: "a1.log",
             receipt: {
@@ -1871,7 +1866,7 @@ async function case18(): Promise<void> {
   };
   const pStep0Impl = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
   const pStep0Rev = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
-  const pAcc = promptAccepting(pCtx, { exportDir: "/tmp/exp", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-11-24_sop_acceptance.md" });
+  const pAcc = promptAccepting(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-x-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-11-24_sop_acceptance.md" });
   expect("提示词同步：第 0 步减停单、只读核对放开 Bash 只读命令且不要求复现原型、验收范围外既有缺陷直接 PASS_WITH_NOTES",
     pStep0Impl.includes("减少不必要停单") &&
     pStep0Rev.includes("Bash 只读命令") &&
@@ -1955,6 +1950,7 @@ async function case18(): Promise<void> {
           put(opts.cwd, "docs/tests/2026-11-24_da_acceptance.md", "# 首轮报告\n");
           const curH = get(opts.cwd, "docs/handoff/T-20261124-da.md");
           put(opts.cwd, "docs/handoff/T-20261124-da.md", curH + "\n## 验收结论\n\n- **结论：** 待用户裁定\n");
+          commitAcc(opts.cwd, "T-20261124-da");
           return {
             code: 0, sessionId: "s-a", rawLogPath: "a1.log",
             receipt: {
@@ -2290,19 +2286,19 @@ function case21(): void {
   };
   const s0i = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
   const s0r = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
-  const acc = promptAccepting(pCtx, { exportDir: "/tmp/exp", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "r.md" });
+  const acc = promptAccepting(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261125-fr-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "r.md" });
   expect("第 0 步写卡：设计卡须有“## 待裁定项”（含交接单要求开跑前确认而未记录的口径），原型探针 / 改动摘要须提交供核对",
     s0i.includes("## 待裁定项") && s0i.includes("开跑前") && s0i.includes("原型") && s0i.includes("_step0/"), s0i);
   expect("第 0 步核对：允许在 /tmp 自建临时目录写探针抽样实测（导出副本仍只读），待裁定项非空一律 NEED_HUMAN 汇总",
     s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待裁定项") && /待裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
-  expect("验收撤回变异副本：复制整个导出副本（含 library/，仅排除 docs/ 与 node_modules）",
-    acc.includes("复制整个导出副本") && acc.includes("library/"), acc.slice(0, 200));
+  expect("验收撤回变异副本：在 /tmp 复制整个验收 worktree（含 library/，仅排除 docs/、.git 与 node_modules），不在验收 worktree 里改 compiler/",
+    acc.includes("复制整个验收 worktree") && acc.includes("library/"), acc.slice(0, 200));
   expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
     s0i.includes("implementation_sop.md §4.3") && s0i.includes("连带修复项") && s0r.includes("implementation_sop.md §4.3") && s0r.includes("连带修复项"),
     JSON.stringify({ s0i: s0i.includes("连带修复项"), s0r: s0r.includes("连带修复项") }));
   const imp = promptImplementing({ ...pCtx, agentId: "agy-code" }, { rework: false });
-  expect("分布式发号提醒：实施线第 0 步与编码提示词要求用 ledger_seq.ts alloc，验收线要求用 D_NEW_1 占位号",
-    s0i.includes("tools/ledger_seq.ts alloc") && imp.includes("tools/ledger_seq.ts alloc") && acc.includes("D_NEW_1") && acc.includes("origin/meta/ledger-seq"),
+  expect("分布式发号提醒：实施线与验收线提示词都要求用 ledger_seq.ts alloc 领正式号；验收线领号失败才退回 D_NEW_1 占位号（主控收单兜底替换）",
+    s0i.includes("tools/ledger_seq.ts alloc") && imp.includes("tools/ledger_seq.ts alloc") && acc.includes("tools/ledger_seq.ts alloc <D|T|G> <数量> --task T-20261125-fr") && acc.includes("领号失败时才退回填占位号 D_NEW_1"),
     JSON.stringify({ s0i: s0i.includes("ledger_seq.ts"), imp: imp.includes("ledger_seq.ts"), acc: acc.includes("D_NEW_1") }));
 
   // 4) buildDeltaSummary 在两轮之间合并 develop 时过滤基准改动文件（不把 197 个他人文件混为本单改动）
@@ -2351,7 +2347,7 @@ async function main(): Promise<void> {
   case5();
   await case6();
   case7();
-  case8();
+  await case8();
   await case9();
   await case10();
   await case11();
