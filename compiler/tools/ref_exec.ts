@@ -65,7 +65,7 @@ const CAPTURE_TAGS: ReadonlySet<string> = new Set(["RUNTIME_BORROW_VIOLATION", "
 const ARENA_CAPTURE_TAGS: ReadonlySet<string> = new Set([
   "ARENA_STALE_ACCESS",
   "RUNTIME_BORROW_VIOLATION",
-  "ARENA_SLICE_BAD_LENGTH",
+  "BAD_LENGTH",
   "ArenaError.Invalid",
   "ArenaError.Borrowed",
   "DOUBLE_DROP",

@@ -1,0 +1,7 @@
+fn n_get_opt() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r: i64? = v.get_opt(5)
+  if r == null { return 0 }
+  return 1
+}

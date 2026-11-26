@@ -955,7 +955,7 @@ fn go() -> i64 { return total(5) }
   assert.equal(run(ld, "go").kind, "pass");
 });
 
-test("new stack：负长度与超上限为 STACK_ALLOC_BAD_LENGTH 故障", () => {
+test("new stack：负长度与超上限为 BAD_LENGTH 故障（G-37 统一故障）", () => {
   const ld = compile(`
 fn neg() -> i64 {
   val n: i64 = -1
@@ -968,8 +968,8 @@ fn huge() -> i64 {
   return s.len()
 }
 `);
-  assert.match(run(ld, "neg").detail, /STACK_ALLOC_BAD_LENGTH/);
-  assert.match(run(ld, "huge").detail, /STACK_ALLOC_BAD_LENGTH/);
+  assert.match(run(ld, "neg").detail, /BAD_LENGTH/);
+  assert.match(run(ld, "huge").detail, /BAD_LENGTH/);
 });
 
 test("new stack：迭代级分配死于迭代回边——嵌套帧内视图访问报 STALE_REF", () => {
@@ -2665,7 +2665,7 @@ fn b03() -> i64 ! ArenaError {
   assert.equal(call(ld3, "b03"), 11n);
   assert.equal(run(ld3, "b03").kind, "pass");
 
-  // b04：alloc_slice_fill 负长度先于分配抛 ARENA_SLICE_BAD_LENGTH
+  // b04：alloc_slice_fill 负长度先于分配抛 BAD_LENGTH（G-37 统一故障）
   const ld4 = compile(`
 fn b04() -> i64 {
   val a = BumpArena.new(64)
@@ -2675,7 +2675,7 @@ fn b04() -> i64 {
 `, "b04.jn");
   const r4 = run(ld4, "b04");
   assert.equal(r4.kind, "fault");
-  assert.equal(r4.fault, "ARENA_SLICE_BAD_LENGTH");
+  assert.equal(r4.fault, "BAD_LENGTH");
 });
 
 test("Arena W0307-P2 原 test 块直接运行（Q1 A5(i)-B）：ld.tests 断言 ro.len() == 4 干净通过", () => {
@@ -3612,6 +3612,333 @@ test("D268 返工 R1：配对 .jn 的私有 fn assert 不得泄漏到 .jni 测�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("G-37 / D278 / D279：内建尺寸与下标参数统一故障规则（BAD_LENGTH / INDEX_OUT_OF_BOUNDS）与边界正例", () => {
+  const checkAndCompile = (src: string, file: string, allowVnext: boolean): Loaded => {
+    const dir = mkdtempSync(join(tmpdir(), "jenny_g37_"));
+    try {
+      const fp = join(dir, file);
+      writeFileSync(fp, src, "utf8");
+      const chk = checkFile(fp, allowVnext);
+      assert.equal(
+        chk.errors,
+        0,
+        `${file} 应零静态诊断，实际 ${chk.errors}：${chk.current.segs.flatMap((s) => s.diagnostics).map((d) => `${d.code}:${d.message}`).join("; ")}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return compile(src, file);
+  };
+
+  // 1) MVP 内建：Vec / []T.slice / SlotBuf / new stack 与带错误通道/可空对照
+  const mvpSrc = `
+fn pos_vec_with_cap() -> i64 {
+  val v0: Vec<i64> = Vec.with_capacity(0)
+  val v4: Vec<i64> = Vec.with_capacity(4)
+  if v0.len() != 0 || v0.cap() < 0 { return -1 }
+  if v4.len() != 0 || v4.cap() < 4 { return -2 }
+  return v4.cap()
+}
+fn neg_vec_with_cap_neg() -> i64 {
+  val v: Vec<i64> = Vec.with_capacity(-1)
+  return v.len()
+}
+fn neg_vec_with_cap_huge() -> i64 {
+  val v: Vec<i64> = Vec.with_capacity(5000000)
+  return v.len()
+}
+
+fn pos_vec_reserve() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.reserve(0)
+  v.reserve(8)
+  if v.len() != 1 || v.cap() < 9 { return -1 }
+  return v.cap()
+}
+fn pos_vec_reserve_exact() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.reserve(4194302)
+  if v.len() != 2 || v.cap() < 4194304 { return -1 }
+  return v.cap()
+}
+fn neg_vec_reserve_neg() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.reserve(-1)
+  return v.len()
+}
+fn neg_vec_reserve_huge() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.reserve(5000000)
+  return v.len()
+}
+fn neg_vec_reserve_over_cum() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.reserve(4194303)
+  return v.len()
+}
+
+fn pos_vec_truncate() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.push(30)
+  v.truncate(5000000)
+  if v.len() != 3 { return -1 }
+  v.truncate(3)
+  if v.len() != 3 { return -2 }
+  v.truncate(2)
+  if v.len() != 2 || v[0] != 10 || v[1] != 20 { return -3 }
+  v.truncate(0)
+  return v.len()
+}
+fn neg_vec_truncate_neg() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.truncate(-1)
+  return v.len()
+}
+
+fn pos_vec_insert_remove() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.insert(0, 20)
+  v.insert(0, 10)
+  v.insert(2, 30)
+  val a: i64 = v.remove(0)
+  val c: i64 = v.remove(1)
+  val b: i64 = v.remove(0)
+  return a * 100 + b * 10 + c
+}
+fn neg_vec_insert_neg() -> i64 {
+  var v: Vec<String> = Vec.new()
+  val s: String = String.from_str("hi")
+  v.insert(-1, own s)
+  return v.len()
+}
+fn neg_vec_insert_oob() -> i64 {
+  var v: Vec<String> = Vec.new()
+  val s: String = String.from_str("hi")
+  v.insert(1, own s)
+  return v.len()
+}
+fn neg_vec_remove_neg() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v.remove(-1)
+}
+fn neg_vec_remove_oob() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return v.remove(1)
+}
+fn neg_vec_remove_empty() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  return v.remove(0)
+}
+
+fn pos_slice_method() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.push(30)
+  val s: []i64 = v.as_slice()
+  val e0: []i64 = s.slice(0, 0)
+  val e3: []i64 = s.slice(3, 0)
+  val mid: []i64 = s.slice(1, 2)
+  if e0.len() != 0 || e3.len() != 0 || mid.len() != 2 { return -1 }
+  return mid[0] + mid[1]
+}
+fn neg_slice_neg_len() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val s: []i64 = v.as_slice()
+  val sub: []i64 = s.slice(0, -1)
+  return sub.len()
+}
+fn neg_slice_neg_start() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val s: []i64 = v.as_slice()
+  val sub: []i64 = s.slice(-1, 1)
+  return sub.len()
+}
+fn neg_slice_start_oob() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  val s: []i64 = v.as_slice()
+  val sub: []i64 = s.slice(2, 0)
+  return sub.len()
+}
+fn neg_slice_end_oob() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  val s: []i64 = v.as_slice()
+  val sub: []i64 = s.slice(1, 2)
+  return sub.len()
+}
+
+fn pos_slotbuf_new() -> i64 {
+  val b0: SlotBuf<i64> = SlotBuf.new(0)
+  var b2: SlotBuf<i64> = SlotBuf.new(2)
+  if b0.cap() != 0 || b0.len() != 0 { return -1 }
+  if b2.cap() != 2 || b2.is_occupied(-1) || b2.is_occupied(9) { return -2 }
+  if b2.take(-1) != null || b2.take(9) != null { return -3 }
+  val r: SlotPut<i64> = b2.put(42)
+  if r is SlotPut.Placed(idx) {
+    val got: i64? = b2.take(idx)
+    if got is some(x) { return x }
+  }
+  return -4
+}
+fn neg_slotbuf_neg() -> i64 {
+  val b: SlotBuf<i64> = SlotBuf.new(-1)
+  return b.cap()
+}
+fn neg_slotbuf_huge() -> i64 {
+  val b: SlotBuf<i64> = SlotBuf.new(5000000)
+  return b.cap()
+}
+
+fn pos_new_stack_zero() -> i64 {
+  val n0: isize = 0
+  val s0: []i64 = new stack [n0]i64 { fill: 7 }
+  val n3: isize = 3
+  val s3: []i64 = new stack [n3]i64 { fill: 5 }
+  return s0.len() + s3[0] + s3[2]
+}
+fn neg_new_stack_neg() -> i64 {
+  val n: isize = -1
+  val s: []i64 = new stack [n]i64 { fill: 0 }
+  return s.len()
+}
+
+fn contrast_str_slice(s: String) -> i64 {
+  val sub: str = s.slice(0, -1) catch e {
+    if e is StrError.OutOfBounds { return 20 }
+    return -3
+  }
+  return sub.len() - 100
+}
+fn contrast_str_sub(s: String) -> i64 {
+  val sub: String = s.sub_string(-1, 1) catch e {
+    if e is StrError.OutOfBounds { return 30 }
+    return -5
+  }
+  return sub.len() - 100
+}
+fn pos_error_channel_contrast() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val r1: i64 = v.get(-1) catch err { if err is BoundsError.OutOfBounds { 10 } else { -1 } }
+  val s: String = String.from_str("abc")
+  return r1 + contrast_str_slice(s) + contrast_str_sub(s)
+}
+`;
+  const mvpLd = checkAndCompile(mvpSrc, "g37_mvp.jn", false);
+  assert.equal(call(mvpLd, "pos_vec_with_cap"), 4n);
+  assert.equal(run(mvpLd, "neg_vec_with_cap_neg").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_vec_with_cap_huge").fault, "BAD_LENGTH");
+
+  assert.equal(call(mvpLd, "pos_vec_reserve"), 9n);
+  assert.equal(call(mvpLd, "pos_vec_reserve_exact"), 4194304n);
+  assert.equal(run(mvpLd, "neg_vec_reserve_neg").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_vec_reserve_huge").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_vec_reserve_over_cum").fault, "BAD_LENGTH");
+
+  assert.equal(call(mvpLd, "pos_vec_truncate"), 0n);
+  assert.equal(run(mvpLd, "neg_vec_truncate_neg").fault, "BAD_LENGTH");
+
+  assert.equal(call(mvpLd, "pos_vec_insert_remove"), 1230n);
+  assert.equal(run(mvpLd, "neg_vec_insert_neg").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_vec_insert_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_vec_remove_neg").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_vec_remove_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_vec_remove_empty").fault, "INDEX_OUT_OF_BOUNDS");
+
+  assert.equal(call(mvpLd, "pos_slice_method"), 50n);
+  assert.equal(run(mvpLd, "neg_slice_neg_len").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_slice_neg_start").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_slice_start_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(mvpLd, "neg_slice_end_oob").fault, "INDEX_OUT_OF_BOUNDS");
+
+  assert.equal(call(mvpLd, "pos_slotbuf_new"), 42n);
+  assert.equal(run(mvpLd, "neg_slotbuf_neg").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_slotbuf_huge").fault, "BAD_LENGTH");
+
+  assert.equal(call(mvpLd, "pos_new_stack_zero"), 10n);
+  assert.equal(run(mvpLd, "neg_new_stack_neg").fault, "BAD_LENGTH");
+
+  assert.equal(call(mvpLd, "pos_error_channel_contrast"), 60n);
+
+  // 2) vNext Arena 内建：BumpArena.new / alloc_slice_fill / arena []T.at / arena(mut) []T.at
+  const arenaSrc = `
+fn pos_arena_all() -> i64 ! ArenaError {
+  val a0: BumpArena = BumpArena.new(0)
+  val p0: arena(mut) i64 = new arena(a0) i64 { 7 }
+  val a: BumpArena = BumpArena.new(64)
+  val s0: arena(mut) []i64 = a.alloc_slice_fill(0, 1)
+  val s3: arena(mut) []i64 = a.alloc_slice_fill(3, 11)
+  val arr: [2]i64 = [2]i64 { 100, 200 }
+  val ro: arena []i64 = a.alloc_slice(arr.as_slice())
+  val e0: i64 = s3.at(0).get()?
+  val e2: i64 = s3.at(2).get()?
+  val r0: i64 = ro.at(0).get()?
+  val r1: i64 = ro.at(1).get()?
+  return p0.get()? + s0.len() + e0 + e2 + r0 + r1
+}
+fn neg_arena_new_neg() -> i64 {
+  val a: BumpArena = BumpArena.new(-1)
+  val s: arena(mut) []i64 = a.empty_slice()
+  return s.len()
+}
+fn neg_arena_new_huge() -> i64 {
+  val a: BumpArena = BumpArena.new(5000000)
+  val s: arena(mut) []i64 = a.empty_slice()
+  return s.len()
+}
+fn neg_arena_fill_neg() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(-1, 0)
+  return s.len()
+}
+fn neg_arena_fill_huge() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(5000000, 0)
+  return s.len()
+}
+fn neg_arena_at_neg() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  return s.at(-1).get()?
+}
+fn neg_arena_at_oob() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val arr: [2]i64 = [2]i64 { 1, 2 }
+  val ro: arena []i64 = a.alloc_slice(arr.as_slice())
+  return ro.at(2).get()?
+}
+fn neg_arena_at_empty() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.empty_slice()
+  return s.at(0).get()?
+}
+`;
+  const arenaLd = checkAndCompile(arenaSrc, "g37_arena.jn", true);
+  assert.equal(call(arenaLd, "pos_arena_all"), 329n);
+  assert.equal(run(arenaLd, "neg_arena_new_neg").fault, "BAD_LENGTH");
+  assert.equal(run(arenaLd, "neg_arena_new_huge").fault, "BAD_LENGTH");
+  assert.equal(run(arenaLd, "neg_arena_fill_neg").fault, "BAD_LENGTH");
+  assert.equal(run(arenaLd, "neg_arena_fill_huge").fault, "BAD_LENGTH");
+  assert.equal(run(arenaLd, "neg_arena_at_neg").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(arenaLd, "neg_arena_at_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(arenaLd, "neg_arena_at_empty").fault, "INDEX_OUT_OF_BOUNDS");
 });
 
 console.log(`\n${passed} passed`);

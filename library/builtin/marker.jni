@@ -17,7 +17,7 @@
 | `Send` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
 | `Sync` | `现行` | 阶段 1 (MVP / `P-17`) | 编译器自动结构归纳（超特征 `: NonView`）；用户手写 `impl` 报 `E0513_ORPHAN_IMPL` | `core/01 §8`, `next/01 §1.1`, `next/01 §4.1` |
 | `Ordering` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`) | 内建比较结果枚举 `Less` / `Equal` / `Greater`（禁止用户固有 `impl` `E0513`） | `core/01 §8`, `next/01 §1.2` |
-| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `next/08 §4` 16 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`） | `core/04 §7.5`, `next/08 §4` |
+| `FaultCode` | `现行` | 阶段 1 末 (`P-17`) | 内建运行期故障码枚举（与 `next/08 §4` 15 个非退役故障名 1:1 对应；禁止用户固有 `impl` `E0513`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 并入 `BadLength`） | `core/04 §7.5`, `next/08 §4` |
 | `Eq` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
 | `Ord` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
 | `Hash` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`/`P-15`/`P-17`) | 基础相等/全序/哈希/默认值/显式克隆契约（合成与覆写规则见 `next/01 §1.2`） | `core/01 §8`, `next/01 §1.2` |
@@ -103,14 +103,13 @@ pub enum FaultCode {
   IntegerOverflow,
   DivideByZero,
   IndexOutOfBounds,
+  BadLength,
   ContractViolation,
   RefcountOverflow,
   OutOfMemory,
   StackOverflow,
   RuntimeBorrowViolation,
   BorrowCountOverflow,
-  StackAllocBadLength,
-  ArenaSliceBadLength,
   ArenaStaleAccess,
   HandlePoolDestroying,
   HandleDestroyWithLiveGuard,

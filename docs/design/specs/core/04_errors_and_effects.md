@@ -479,15 +479,16 @@ res catch err {
 | :--- | :--- | :--- |
 | `INTEGER_OVERFLOW` | 整数溢出、`MIN / -1`、移位量越界 | core/01 §1.3 |
 | `DIVIDE_BY_ZERO` | 整数除数为 0 | core/01 §1.3 |
-| `INDEX_OUT_OF_BOUNDS` | 下标或切片越界 | core/01 §2 |
-| `CONTRACT_VIOLATION` | `requires`（无 `else`）/ `ensures` / `invariant` 违例 | surface/02 §2 |
+| `INDEX_OUT_OF_BOUNDS` | 下标或切片越界，以及内建下标类参数越界（`Vec.insert` / `Vec.remove`、`[]T.slice` 的 `start` 与 `start + len`、`arena []T.at` 等）；始终检查，静态可证时省去（2026-11-26 `G-37`） | core/01 §2、surface/03 §2 |
+| `BAD_LENGTH` | 内建尺寸类参数（容量、长度、增量：`Vec.with_capacity` / `reserve` / `truncate`、`[]T.slice` 的 `len`、`SlotBuf.new`、`BumpArena.new` / `alloc_slice_fill`、`new stack` 等）为负或超过单次分配上限（含溢出）；始终检查（Release 不关），静态可证时省去（2026-11-26 `G-37`） | 本节、surface/03 §2、next/04 §3.4/§6.6、next/07 §2 |
+| `CONTRACT_VIOLATION` | 用户契约 `requires`（无 `else`）/ `ensures` / `invariant` 违例（内建尺寸 / 下标前置条件改报 `BAD_LENGTH` / `INDEX_OUT_OF_BOUNDS`，不报本故障） | surface/02 §3 |
 | `OUT_OF_MEMORY` | 堆、arena、帧栈分配失败（分配器进程共享；暂定，原型实测后再议） | surface/03 §1.1 |
 | `STACK_OVERFLOW` | 调用栈溢出（深递归、析构链；暂定，恢复依赖平台信号处理） | 本节 |
 | `FAULT_DURING_TEARDOWN` | 拆除过程中发生原本属于可恢复级的故障（§7.6） | §7.6、next/02 §11.3 |
 | `REFCOUNT_OVERFLOW` | 强持有位置的计数递增将越过上限：撤回本次递增，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（2026-10-28 落地，M-V4-01；取代 `REFCOUNT_SATURATED`） | core/01 §3.2、core/00 A16；`shared` 与 `gc` 的计数随 next/02 §6.4、next/03 §2.2 落地 |
 | `DOMAIN_SEALED_ACCESS` | 域结束中访问已析构或已封闭的 `@tls static` / `FiberLocal`，或首次懒初始化 `@tls static` | next/03 §12 |
 
-各故障名的**级别只在** [next/08 §4](../next/08_diagnostics_registry.md) 登记（2026-10-26 全量推演 C-53：本表不再复制级别列）；全部 16 个非退役故障名在 `library/builtin/marker.jni`（[next/10 §1](../next/10_builtins_registry.md)）中以 1B 内建枚举 `pub enum FaultCode`（`IntegerOverflow`、`DivideByZero`、`IndexOutOfBounds`、`ContractViolation`、`RefcountOverflow`、`OutOfMemory`、`StackOverflow`、`RuntimeBorrowViolation`、`BorrowCountOverflow`、`StackAllocBadLength`、`ArenaSliceBadLength`、`ArenaStaleAccess`、`HandlePoolDestroying`、`HandleDestroyWithLiveGuard`、`FaultDuringTeardown`、`DomainSealedAccess`；`P-35`，2026-11-24 拍板，`S2.3-1d` 落地恢复 `ArenaStaleAccess`）与 `FaultCode.name(self) -> str` 暴露。
+各故障名的**级别只在** [next/08 §4](../next/08_diagnostics_registry.md) 登记（2026-10-26 全量推演 C-53：本表不再复制级别列）；全部 15 个非退役故障名在 `library/builtin/marker.jni`（[next/10 §1](../next/10_builtins_registry.md)）中以 1B 内建枚举 `pub enum FaultCode`（`IntegerOverflow`、`DivideByZero`、`IndexOutOfBounds`、`BadLength`、`ContractViolation`、`RefcountOverflow`、`OutOfMemory`、`StackOverflow`、`RuntimeBorrowViolation`、`BorrowCountOverflow`、`ArenaStaleAccess`、`HandlePoolDestroying`、`HandleDestroyWithLiveGuard`、`FaultDuringTeardown`、`DomainSealedAccess`；`P-35`，2026-11-24 拍板，`S2.3-1d` 恢复 `ArenaStaleAccess`；2026-11-26 `G-37` 将两项长度故障并入 `BadLength`）与 `FaultCode.name(self) -> str` 暴露。
 
 ### 7.6 故障路径上的析构（2026-10-26）
 

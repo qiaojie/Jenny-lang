@@ -1,0 +1,5 @@
+fn n_str_slice() -> i64 {
+  val s: String = String.from_str("abc")
+  val t: str = s.slice(0, 9) catch e { return 7 }
+  return t.len()
+}

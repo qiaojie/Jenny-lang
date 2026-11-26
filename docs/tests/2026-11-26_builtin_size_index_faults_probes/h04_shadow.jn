@@ -1,0 +1,27 @@
+// H04 维度 4（同名异源）：用户自己的同名方法 / 同名类型不得被内建前置条件误拦
+struct Pool { n: isize }
+impl Pool {
+  fn new(cap: isize) -> Pool { return Pool { n: cap } }
+  fn with_capacity(cap: isize) -> Pool { return Pool { n: cap * 2 } }
+  fn reserve(mut self, additional: isize) { self.n = self.n + additional }
+  fn truncate(mut self, len: isize) { self.n = len }
+  fn insert(mut self, index: isize, x: isize) { self.n = index + x }
+  fn remove(mut self, index: isize) -> isize { return index }
+  fn slice(self, start: isize, len: isize) -> isize { return start + len }
+  fn at(self, i: isize) -> isize { return i }
+  fn alloc_slice_fill(self, n: isize, x: isize) -> isize { return n + x }
+}
+fn chk(a: i64, e: i64) -> i64 {
+  assert(a == e)
+  return a
+}
+fn p_user_methods() -> i64 {            // 期望 -37：全是用户方法，负数参数一律合法
+  var p: Pool = Pool.new(-1)
+  var q: Pool = Pool.with_capacity(-2)
+  p.reserve(-3)
+  q.truncate(-5)
+  var r: Pool = Pool.new(0)
+  r.insert(-7, -1)
+  val s: isize = p.remove(-9) + p.slice(-1, -2) + p.at(-6) + p.alloc_slice_fill(-1, -1)
+  return chk(p.n + q.n + r.n + s, -37)
+}

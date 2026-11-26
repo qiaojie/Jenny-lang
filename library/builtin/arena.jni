@@ -19,10 +19,10 @@
 
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
-| `BumpArena.new` | `vnext` | 阶段 2 (`S2.3`, `P-21 乙`/`P-35`) | *(首块容量 `cap`，内存不足报致命级 `OUT_OF_MEMORY`)* | `next/04 §1.3`, `next/04 §3.4` |
+| `BumpArena.new` | `vnext` | 阶段 2 (`S2.3`, `P-21 乙`/`P-35`) | *(首块容量 `cap`，`cap < 0` 或超单次分配上限报可恢复级故障 `BAD_LENGTH`，内存不足报致命级 `OUT_OF_MEMORY`)* | `next/04 §1.3`, `next/04 §3.4` |
 | `BumpArena.alloc_str` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，按字节复制到域内，返回 `arena str`)* | `next/04 §6.5` |
 | `BumpArena.alloc_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；空切片保留所属域 `{ idx, gen }`，返回 `arena []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
-| `BumpArena.alloc_slice_fill` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；`n < 0` 或溢出触发可恢复故障 `ARENA_SLICE_BAD_LENGTH`，返回 `arena(mut) []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
+| `BumpArena.alloc_slice_fill` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；`n < 0` 或超单次上限/溢出触发可恢复故障 `BAD_LENGTH`，返回 `arena(mut) []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
 | `BumpArena.alloc_slice_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`），返回 `arena(mut) []T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
 | `BumpArena.empty_slice` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | *(只读借用 `self`，元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`）；返回保留 `{ idx, gen }` 的零长非空切片 `arena(mut) []T`，调用点写 `a.empty_slice()`)* | `next/04 §6.6`, `P-07 §3.3.2` |
 | `arena T.get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-35`) | *(校验空值、`owner_domain == current_domain` 与 `gen` 并查 `active_muts` 冲突；失配返回 `ArenaError.Invalid`，冲突返回 `ArenaError.Borrowed`；直接局部绑定 `val r = p.get()?`、只读实参 `foo(p.get()?)` 与方法接收者 `p.get()?.m(...)` 为原地只读借用并登记 `active_reads` + `KR`，其余值槽位按位复制 `T`)* | `next/04 §4.1`, `next/04 §4.2`, `P-35` |
@@ -61,9 +61,11 @@ pub struct BumpArena {
 
 impl BumpArena {
   pub fn new(cap: isize) -> BumpArena
+    requires cap >= 0
   pub fn alloc_str(self, s: str) -> arena str
   pub fn alloc_slice<T: ArenaStorable>(self, src: []T) -> arena []T
   pub fn alloc_slice_fill<T: ArenaStorable>(self, n: isize, fill: T) -> arena(mut) []T
+    requires n >= 0
   pub fn alloc_slice_mut<T: ArenaStorable>(self, src: []T) -> arena(mut) []T
   pub fn empty_slice<T: ArenaStorable>(self) -> arena(mut) []T
 }
@@ -133,6 +135,7 @@ impl<T> ArenaSlice<T> {
   pub fn get_opt(self) -> []? T
   pub fn len(self) -> isize
   pub fn at(self, i: isize) -> arena T
+    requires 0 <= i && i < self.len()
   pub fn eq(self, other: arena []T) -> bool
 }
 
@@ -153,6 +156,7 @@ impl<T> ArenaMutSlice<T> {
   pub fn get_mut(self) -> []T ! ArenaError
   pub fn len(self) -> isize
   pub fn at(self, i: isize) -> arena(mut) T
+    requires 0 <= i && i < self.len()
   pub fn eq(self, other: arena(mut) []T) -> bool
 }
 

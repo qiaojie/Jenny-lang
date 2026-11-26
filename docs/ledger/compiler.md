@@ -77,8 +77,11 @@
 | [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 已排单 | 并入 D165，随 P-29 第一步 |
 | [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
-| [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已排单 | T-20261126-builtin-size-index-faults |
-| [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已排单 | T-20261126-builtin-size-index-faults |
+| [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
+| [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
+| [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
+| [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
+| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -965,6 +968,8 @@
 - **修法 / 关闭条件**：按 `G-37` 裁定（用户 2026-11-26）：尺寸类参数非法报统一故障 `BAD_LENGTH`，下标类越界报 `INDEX_OUT_OF_BOUNDS`，均始终开启；`jrt` 经单一入口执行内建尺寸 / 下标前置条件，不按方法各写一份；每个内建接口补运行级正反例
 - **状态轨迹**：
   - 开放（Minor；随 `G-37` 裁定排入 `T-20261126-builtin-size-index-faults`）
+  - → **已修，待独立验收**（2026-11-26，`agy-code`，`T-20261126-builtin-size-index-faults`；`builtin-sync` 从 `.jni` `requires` 自动生成 `BUILTIN_PRECONDITIONS`，`jrt` 与 `arena_rt` 共用单一入口 `checkBuiltinPreconditions` / `checkBuiltinSize` / `checkBuiltinIndex`；同步对齐 `SlotBuf.take` 越界返回 `null`，补齐全部接口运行级正反例）
+  - → **已验收（根本，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）**（2026-11-26 `claude-acceptance` 返工复核；实例方法经 `Runtime.builtin` 分派入口统一执行，守卫测试锁全部键）
 
 ### D279
 
@@ -977,6 +982,50 @@
 - **修法 / 关闭条件**：按 `G-37` 裁定：`start` / `start + len` 越界报 `INDEX_OUT_OF_BOUNDS`，`len < 0` 报 `BAD_LENGTH`；`jrt` 与签名一致，补运行级反例
 - **状态轨迹**：
   - 开放（Minor；随 `G-37` 裁定排入 `T-20261126-builtin-size-index-faults`）
+  - → **已修，待独立验收**（2026-11-26，`agy-code`，`T-20261126-builtin-size-index-faults`；`[]T.slice` 经单一入口先检 `len >= 0` 报 `BAD_LENGTH`、再检 `start` / `start + len` 报 `INDEX_OUT_OF_BOUNDS`，正常直接返回裸 `[]T` 不再包 `ok/err`，补齐运行级正反例）
+  - → **已验收（根本，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）**（2026-11-26 `claude-acceptance` 返工复核；实例方法经 `Runtime.builtin` 分派入口统一执行，守卫测试锁全部键）
+
+### D282
+
+> **`new heap Vec.new()` 让 `check` 抛 `TyCoverageError` 崩溃**
+
+- **来源**：2026-11-26 `claude-acceptance` 验收 `T-20261126-builtin-size-index-faults` 时写留出探针 H03 发现（报告 [`2026-11-26_builtin_size_index_faults_acceptance.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance.md)，探针 `docs/tests/2026-11-26_builtin_size_index_faults_probes/d282_heap_vec_new.jn`）
+- **归属**：检查器 `new` 表达式定型（`verify/` 下 `NewExpr` 操作数为无类型实参的关联函数调用时）；覆盖断言 `verify/ty_coverage.ts`
+- **运行违例**：否（检查器崩溃，程序无法通过检查）
+- **现象**：`fn f() -> i64 { var h: heap Vec<i64> = new heap Vec.new()  h.push(1)  return h.len() }`，`jenny check` 以 `TyCoverageError`“覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（`CallExpr`）”退出，没有诊断码。这正是 next/01 正文“确需把容器本身装盒写 `val v: heap Vec<i64> = new heap Vec.new()`”的写法。先建绑定再 `new heap own v0` 正常
+- **基线对照**：基线 `59a0b130` 导出副本同样抛出，与本单无关
+- **修法 / 关闭条件**：`new heap` 的操作数按声明处标注 `heap Vec<i64>` 下推期望类型给 `Vec.new()` 定型（或报诊断码），不得抛内部异常；补 spec_corpus 正例
+- **状态轨迹**：
+  - 开放（Minor；验收线登记，基线既有，与 G-37 根因独立）
+
+### D283
+
+> **内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上**
+
+- **来源**：2026-11-26 `claude-acceptance` 返工复核 `T-20261126-builtin-size-index-faults`，撤回变异 M8（报告 [`2026-11-26_builtin_size_index_faults_acceptance_rework.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework.md)）
+- **归属**：`compiler/src/sema/builtin_sync.ts` `normalizePrecondHost`（表键宿主名，取自 next/10 表 4 宿主列）与 `compiler/runtime/jrt.ts` `builtinHostOf`（运行期宿主名）
+- **运行违例**：否（现有 11 个键都对得上；这 5 类目前没有任何 `requires`）
+- **现象**：`normalizePrecondHost` 只把 `[]T`、`arena []T`、`arena(mut) []T` 映射成运行期名，其余只去尖括号。`[N]T` 生成键 `"[N]T.…"`，运行期查的是 `"Array.…"`；同理 `arena T` / `ArenaRef`、`arena(mut) T` / `ArenaMutRef`、`arena str` / `ArenaStr`、`literal` / `str` 或 `String`。实测给 `[N]T.get_opt` 加 `requires 0 <= i && i < self.len()` 后，`a.get_opt(5)` 静默返回 `null`，不报 `INDEX_OUT_OF_BOUNDS`。`jrt_tests.ts` 的 R1 守卫因键清单不一致会变红，所以不会悄悄合入，但“新增接口免手写检查”对这 5 类不成立
+- **另记（同触点）**：`builtinLenForPrecond` 对 `String` / `str` 按 Unicode 码点计长度，与 surface/03 字节长度口径不同（同 `D170`）。这些宿主以后加 `requires` 时要一并对齐
+- **修法 / 关闭条件**：宿主名映射只定义一处，表键与运行期共用（例如 `normalizePrecondHost` 输出与 `builtinHostOf` 同一套名字，或由 `builtin-sync` 生成映射表供 `jrt` 读）；`builtin-check` 对表里出现、运行期不认识的宿主名失败关闭；补 M8 形态的自验
+- **状态轨迹**：
+  - 开放（Minor；验收线登记，本单引入的潜在缺口，当前无行为影响，守卫测试可拦）
+  - → 已排单（用户 2026-11-26 定合入前修复，`agy-code` 在本单分支追加，见交接单“追加：合入前修复 `D283`”）
+  - → **已修，待独立验收**（2026-11-26 `agy-code`，`T-20261126-builtin-size-index-faults` 返工 2：在零依赖叶子 `compiler/src/core/builtin_precond_hosts.ts` 唯一定义规范宿主名与 next/10 宿主列映射，`builtin_sync.ts` 删特判查表并对未登记宿主失败关闭，`jrt.ts` `builtinHostOf`/`builtinLenForPrecond`/`checkBuiltinPreconditions` 共用常量且对 `selfLen === null` 的 `self.len()` 规则抛内部错误失败关闭；`jrt_tests.ts` 补全 13 类宿主 1:1 对齐与失败关闭守卫，导出副本 M8 实测 `[N]T`、`arena T`、`arena str` 零改 `jrt.ts` 自动生效）
+  - → **已验收（根本，报告 2026-11-26_builtin_size_index_faults_acceptance_rework2.md）**（2026-11-26 `claude-acceptance` 定点复核；M8 复做自动生效，宿主映射篡改与 `literal` 误判两刀变异均使守卫变红，`String.slice` 加 `requires` 时按内部错误失败关闭）
+
+### D287
+
+> **`drop` 掉 `heap fn` 闭包绑定后再调用，检查器漏报（运行期 `READ_MOVED`）**
+
+- **来源**：2026-11-26 `claude-acceptance` 定点复核 `T-20261126-builtin-size-index-faults`（`D283`）时跑新种子 `fuzz.ts --n 3000 --seed 20280030` 发现：种子 `E0345/E0345-P87.jn`，变异“插入 drop cb”（报告 [`2026-11-26_builtin_size_index_faults_acceptance_rework2.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework2.md)，复现件 `docs/tests/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn`）
+- **归属**：所有权检查（`verify/ownership_checker.ts` 一带）：调用表达式的被调者是局部 `heap fn` 绑定时，没有核对它的移交状态
+- **运行违例**：是（内存：读已移交槽 `READ_MOVED`，即释放后使用）
+- **现象**：`val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }` 之后 `drop cb`，再 `return cb()`，`check` 零诊断；带错误通道的 `cb()?` 也一样。`run --unchecked` 两种都报 `[READ_MOVED] 槽 cb 已移交`
+- **基线对照**：基线 `59a0b130` 导出副本同一种子同样报 1 例内存健全性缺陷，复现件同样零诊断；与本单（只改 `jrt` 前置条件与生成器）根因无关
+- **修法 / 关闭条件**：调用表达式的被调者若是值绑定（`heap fn` / `fn` 值 / `dyn` 可调用），先按“使用”核对移交状态，已 `drop` 或已 `own` 移交报 `E0201`（或规范指定码）；补 spec_corpus 反例两条（普通调用、`?` 调用），E23 / fuzz 复跑该种子 0 缺陷
+- **状态轨迹**：
+  - 开放（Major，健全性；验收线登记，基线既有，与本单根因独立）
 
 ## 临时措施
 
@@ -985,7 +1034,7 @@
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） |
-| **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 |
+| **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 → **已退役（本单，`T-20261126-builtin-size-index-faults`；已删 `arena_rt.ts` `// TEMP(T14)`，统一经 `checkBuiltinPreconditions` 报 `BAD_LENGTH`，待独立验收）** → **已验收（退役，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）** |
 
 ## 变更记录
 

@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { lookupBuiltinPrecondHost } from "../core/builtin_precond_hosts.ts";
 import { PANIC_LEVELS } from "../diagnostics/registry.gen.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
 import { extractSegments } from "../frontend/fence_extractor.ts";
@@ -635,14 +636,13 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   IntegerOverflow: "INTEGER_OVERFLOW",
   DivideByZero: "DIVIDE_BY_ZERO",
   IndexOutOfBounds: "INDEX_OUT_OF_BOUNDS",
+  BadLength: "BAD_LENGTH",
   ContractViolation: "CONTRACT_VIOLATION",
   RefcountOverflow: "REFCOUNT_OVERFLOW",
   OutOfMemory: "OUT_OF_MEMORY",
   StackOverflow: "STACK_OVERFLOW",
   RuntimeBorrowViolation: "RUNTIME_BORROW_VIOLATION",
   BorrowCountOverflow: "BORROW_COUNT_OVERFLOW",
-  StackAllocBadLength: "STACK_ALLOC_BAD_LENGTH",
-  ArenaSliceBadLength: "ARENA_SLICE_BAD_LENGTH",
   ArenaStaleAccess: "ARENA_STALE_ACCESS",
   HandlePoolDestroying: "HANDLE_POOL_DESTROYING",
   HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
@@ -675,6 +675,124 @@ export function handleMethodEntries(reg: ParsedBuiltinRegistry): { host: string;
     const otherArg = /^\(self, other: handle T\)/.test(params);
     if (!otherArg && !/^\(self\)/.test(params)) throw new Error(`builtin-sync：句柄方法 ${host}.${r.rawMethods.join("/")} 的形参单元格 ${r.rawParams} 不在已知形态里`);
     for (const m of r.rawMethods) out.push({ host, name: m, ret, otherArg });
+  }
+  return out;
+}
+
+export type BuiltinPrecondSpec =
+  | { readonly kind: "size_alloc"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "size_add_cap"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "size_nonneg_unbounded"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_lt_len"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_le_len"; readonly argIndex: number; readonly paramName: string }
+  | {
+      readonly kind: "slice_start_len";
+      readonly startIndex: number;
+      readonly lenIndex: number;
+      readonly startParam: string;
+      readonly lenParam: string;
+    };
+
+export interface BuiltinPrecondEntry {
+  readonly rules: readonly BuiltinPrecondSpec[];
+  readonly ownArgs: readonly number[];
+}
+
+function parseMethodParamsMeta(rawParams: string): { readonly names: string[]; readonly ownArgs: number[] } {
+  const inner = rawParams.replace(/`/g, "").trim().replace(/^\(/, "").replace(/\)$/, "").trim();
+  if (!inner) return { names: [], ownArgs: [] };
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]!;
+    if (ch === "<" || ch === "(" || ch === "[") depth++;
+    else if (ch === ">" || ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === "," && depth === 0) {
+      parts.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start));
+  const names: string[] = [];
+  const ownArgs: number[] = [];
+  for (const part of parts) {
+    const p = part.trim();
+    if (!p || p === "self" || p === "mut self" || p === "own self") continue;
+    const colon = p.indexOf(":");
+    const head = (colon >= 0 ? p.slice(0, colon) : p).trim();
+    if (/^own\s+/.test(head)) ownArgs.push(names.length);
+    const cleaned = head.replace(/^(mut|own)\s+/, "").trim();
+    names.push(cleaned);
+  }
+  return { names, ownArgs };
+}
+
+/**
+ * G-37 / D278 / D279：从 `library/builtin/*.jni` 的 `requires` 契约自动生成 `jrt` 单一入口前置条件表。
+ * 识别不了的新 `requires` 形态直接抛错（失败关闭），确保新增内建尺寸 / 下标接口不静默漏检。
+ * 同时由形参模态自动记录 `ownArgs`，供入口在故障时统一释放 `own` 实参，不按方法名特判。
+ */
+export function builtinPreconditionEntries(reg: ParsedBuiltinRegistry): Record<string, BuiltinPrecondEntry> {
+  const out: Record<string, BuiltinPrecondEntry> = {};
+  for (const r of reg.methodRows) {
+    const reqs = r.contracts.filter((c) => c.startsWith("requires "));
+    if (reqs.length === 0) continue;
+    const host = lookupBuiltinPrecondHost(r.rawHost);
+    if (host === undefined) {
+      throw new Error(
+        `builtin-sync：宿主 ${r.rawHost}（方法 ${r.rawMethods.join("/")}）含 requires 但不在 NEXT10_HOST_TO_PRECOND_HOST 映射中，请在 core/builtin_precond_hosts.ts 与 jrt.ts 同步登记（D283 失败关闭）`,
+      );
+    }
+    const { names: paramNames, ownArgs } = parseMethodParamsMeta(r.rawParams);
+    const hasAdditiveCapEnsures = r.contracts.some((c) => c.startsWith("ensures ") && c.includes("self.len() + "));
+    for (const rawMethod of r.rawMethods) {
+      const method = rawMethod.replace(/<.*>$/, "").trim();
+      const key = `${host}.${method}`;
+      const rules: BuiltinPrecondSpec[] = [];
+      for (const req of reqs) {
+        const body = req.slice("requires ".length).trim();
+        let m: RegExpExecArray | null;
+        if ((m = /^([A-Za-z_]\w*)\s*>=\s*0$/.exec(body)) !== null) {
+          const pName = m[1]!;
+          const argIndex = paramNames.indexOf(pName);
+          if (argIndex < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
+          if (method === "truncate") {
+            rules.push({ kind: "size_nonneg_unbounded", argIndex, paramName: pName });
+          } else if (hasAdditiveCapEnsures) {
+            rules.push({ kind: "size_add_cap", argIndex, paramName: pName });
+          } else {
+            rules.push({ kind: "size_alloc", argIndex, paramName: pName });
+          }
+        } else if ((m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.len\(\)$/.exec(body)) !== null && m[1] === m[2]) {
+          const pName = m[1]!;
+          const argIndex = paramNames.indexOf(pName);
+          if (argIndex < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_lt_len", argIndex, paramName: pName });
+        } else if ((m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<=\s*self\.len\(\)$/.exec(body)) !== null && m[1] === m[2]) {
+          const pName = m[1]!;
+          const argIndex = paramNames.indexOf(pName);
+          if (argIndex < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_le_len", argIndex, paramName: pName });
+        } else if (
+          (m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*\+\s*([A-Za-z_]\w*)\s*<=\s*self\.len\(\)$/.exec(body)) !== null &&
+          m[1] === m[3] &&
+          m[2] === m[4]
+        ) {
+          const startParam = m[1]!;
+          const lenParam = m[2]!;
+          const startIndex = paramNames.indexOf(startParam);
+          const lenIndex = paramNames.indexOf(lenParam);
+          if (startIndex < 0 || lenIndex < 0) {
+            throw new Error(`builtin-sync：${key} 的 requires 参数 (${startParam}, ${lenParam}) 不在形参表 [${paramNames.join(", ")}] 中`);
+          }
+          rules.push({ kind: "slice_start_len", startIndex, lenIndex, startParam, lenParam });
+        } else {
+          throw new Error(`builtin-sync：${key} 含未识别的内建 requires 形态 "${body}"，请在 builtinPreconditionEntries 中显式分类（G-37 失败关闭）`);
+        }
+      }
+      out[key] = { rules, ownArgs };
+    }
   }
   return out;
 }
@@ -849,6 +967,20 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly otherArg: boolean;",
     "}",
     `export const STAGE2_HANDLE_METHODS: readonly GenHandleMethod[] = ${JSON.stringify(handleMethodEntries(reg), null, 2)};`,
+    "",
+    "/** 内建尺寸 / 下标前置条件表（G-37 / D278 / D279）：由 `library/builtin/*.jni` 的 `requires` 自动生成，供 `jrt` 单一入口执行 */",
+    "export type GenBuiltinPrecond =",
+    "  | { readonly kind: \"size_alloc\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"size_add_cap\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"size_nonneg_unbounded\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"index_lt_len\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"index_le_len\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"slice_start_len\"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string };",
+    "export interface GenBuiltinPrecondEntry {",
+    "  readonly rules: readonly GenBuiltinPrecond[];",
+    "  readonly ownArgs: readonly number[];",
+    "}",
+    `export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEntry>> = ${JSON.stringify(builtinPreconditionEntries(reg), null, 2)};`,
     "",
     `export const BUILTIN_ERRORS: readonly GenBuiltinError[] = ${JSON.stringify(
       stage1Errors.map((e) => ({

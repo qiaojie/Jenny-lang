@@ -5,7 +5,25 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { Fault, Runtime, StepLimit, TypeConfusion, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
+import {
+  Fault,
+  Runtime,
+  StepLimit,
+  TypeConfusion,
+  Violation,
+  type ViolationKind,
+  builtinHostOf,
+  checkBuiltinPreconditions,
+  wrap,
+} from "../../runtime/jrt.ts";
+import {
+  BUILTIN_PRECOND_HOSTS,
+  NEXT10_HOST_TO_PRECOND_HOST,
+  lookupBuiltinPrecondHost,
+  type BuiltinPrecondHost,
+} from "../../src/core/builtin_precond_hosts.ts";
+import { builtinPreconditionEntries } from "../../src/sema/builtin_sync.ts";
+import { BUILTIN_PRECONDITIONS } from "../../src/sema/builtins.gen.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -441,15 +459,15 @@ test("new stack：fill 记录值逐元素深复制——改一个元素不影响
   rt.exit(S);
 });
 
-test("new stack：STACK_ALLOC_BAD_LENGTH——负长度与超单次上限为可恢复故障", () => {
+test("new stack：BAD_LENGTH——负长度与超单次上限为可恢复故障（G-37 统一故障）", () => {
   const rt = new Runtime();
   rt.enter();
-  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
-  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
+  expectFault("BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
+  expectFault("BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
   rt.exit(S);
 });
 
-test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 STACK_ALLOC_BAD_LENGTH）", () => {
+test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 BAD_LENGTH）", () => {
   const rt = new Runtime();
   rt.enter();
   assert.throws(() => rt.allocStack(true, 0n, S), TypeConfusion);
@@ -1840,16 +1858,16 @@ test("Arena 故障与失败关闭（FC-1/2/3/9/10/11 + T14 负 cap 内部测试 
     assert.deepEqual(rt.leaks(), []);
   }
 
-  // OUT_OF_MEMORY (arenaAllocCap = 2) + TEMP(T14) 负 cap 内部失败关闭测试（不进 spec_corpus）
+  // OUT_OF_MEMORY (arenaAllocCap = 2) + G-37 统一 BAD_LENGTH（退役 T14）
   {
     const rt = new Runtime(1_000_000, { arenaAllocCap: 2 });
     rt.enter();
-    expectFault("OUT_OF_MEMORY", () => rt.arenaNew(rt.int(-1n, "isize"), S));
+    expectFault("BAD_LENGTH", () => rt.arenaNew(rt.int(-1n, "isize"), S));
     const a = rt.arenaNew(rt.int(64n, "isize"), S); // 消耗 1
     const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
     rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 1n), S); // 消耗 2
     expectFault("OUT_OF_MEMORY", () => rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 2n), S)); // 超限
-    expectFault("ARENA_SLICE_BAD_LENGTH", () => rt.call(aLoc, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S));
+    expectFault("BAD_LENGTH", () => rt.call(aLoc, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S));
     rt.exit(S);
     assert.deepEqual(rt.leaks(), []);
   }
@@ -2361,6 +2379,244 @@ fn esc3(p: arena(mut) Leaf) -> i64 ! ArenaError {
     "esc_use.jn",
   );
   assert.equal(escapeStats.elidedBorrowEntries, 0, `逃逸或非白名单使用局部借用绑定不得消除第 ② 类：${JSON.stringify(escapeStats)}`);
+});
+
+test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口在运行期生效（新增键不接即红，含 own 实参防泄漏）", () => {
+  type Probe = {
+    readonly fault: "BAD_LENGTH" | "INDEX_OUT_OF_BOUNDS";
+    readonly run: (rt: Runtime) => void;
+  };
+  const PROBES: Record<string, Probe> = {
+    "Vec.with_capacity": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("Vec", "with_capacity", [rt.int(-1n, "isize")], S); },
+    },
+    "Vec.reserve": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "reserve", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "Vec.truncate": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "truncate", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "Vec.insert": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("String", S), true, S), [], S);
+        const s = rt.string("leak_check", S);
+        rt.call(v, "insert", [rt.int(1n, "isize"), s], S);
+      },
+    },
+    "Vec.remove": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "remove", [rt.int(0n, "isize")], S);
+      },
+    },
+    "Slice.slice": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const sl = rt.call(v, "as_slice", [], S);
+        rt.call(sl, "slice", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
+      },
+    },
+    "SlotBuf.new": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("SlotBuf", "new", [rt.int(-1n, "isize")], S); },
+    },
+    "BumpArena.new": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("BumpArena", "new", [rt.int(-1n, "isize")], S); },
+    },
+    "BumpArena.alloc_slice_fill": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        rt.call(a, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S);
+      },
+    },
+    "ArenaSlice.at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const ro = rt.call(a, "alloc_slice", [rt.call(v, "as_slice", [], S)], S);
+        rt.call(ro, "at", [rt.int(0n, "isize")], S);
+      },
+    },
+    "ArenaMutSlice.at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        const ms = rt.call(a, "empty_slice", [], S);
+        rt.call(ms, "at", [rt.int(0n, "isize")], S);
+      },
+    },
+  };
+
+  const actualKeys = Object.keys(BUILTIN_PRECONDITIONS).sort();
+  const probeKeys = Object.keys(PROBES).sort();
+  assert.deepEqual(actualKeys, probeKeys, `BUILTIN_PRECONDITIONS 与守卫探针键清单不一致（新增 requires 键须入守卫并验证生效）`);
+
+  for (const key of actualKeys) {
+    const p = PROBES[key]!;
+    const rt = new Runtime();
+    rt.enter();
+    expectFault(p.fault, () => p.run(rt));
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), [], `${key} 前置条件故障退出后不应泄漏资源`);
+  }
+
+  // R3：校验 new stack 故障文案不再重复“长度”
+  const rtMsg = new Runtime();
+  rtMsg.enter();
+  try {
+    rtMsg.allocStack(rtMsg.int(BigInt(1 << 23), "i64"), 0n, S);
+    assert.fail("应抛 BAD_LENGTH");
+  } catch (e) {
+    assert.ok(e instanceof Fault && e.fault === "BAD_LENGTH");
+    assert.ok(!e.message.includes("长度 长度"), `故障文案不应重复“长度”：${e.message}`);
+  }
+  rtMsg.exit(S);
+});
+
+test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对齐，且未登记宿主与缺失 selfLen 均失败关闭", () => {
+  // 1. 静态核对：BUILTIN_PRECONDITIONS 每个键的宿主名都必须落在规范宿主闭集内
+  for (const key of Object.keys(BUILTIN_PRECONDITIONS)) {
+    const dot = key.indexOf(".");
+    assert.ok(dot > 0, `前置条件键格式非法：${key}`);
+    const host = key.slice(0, dot);
+    assert.ok(
+      BUILTIN_PRECOND_HOSTS.has(host as BuiltinPrecondHost),
+      `BUILTIN_PRECONDITIONS 键 ${key} 的宿主 ${host} 不在 BUILTIN_PRECOND_HOSTS 闭集中`,
+    );
+  }
+
+  // 2. 逐个核对全部 13 类宿主（含 D283 原先失配的 5 类：[N]T、arena T、arena(mut) T、arena str、literal）
+  const rt = new Runtime();
+  rt.enter();
+  const vLoc = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+  rt.call(vLoc, "push", [rt.int(10n, "i64")], S);
+  const sl = rt.call(vLoc, "as_slice", [], S);
+  const arr = rt.arr([rt.int(1n, "i64"), rt.int(2n, "i64")]);
+  const sbLoc = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S), [], S);
+  const aLoc = rt.loc(rt.decl("a", rt.arenaNew(rt.int(128n, "isize"), S), true, S), [], S);
+  const roSlice = rt.call(aLoc, "alloc_slice", [sl], S);
+  const mutSlice = rt.call(aLoc, "alloc_slice_fill", [rt.int(1n, "isize"), rt.int(7n, "i64")], S);
+  const arenaRef = rt.arenaAt(roSlice, rt.int(0n, "isize"), S);
+  const arenaMutRef = rt.arenaAt(mutSlice, rt.int(0n, "isize"), S);
+  const arenaStr = rt.call(aLoc, "alloc_str", [rt.literal("hi")], S);
+  const sLoc = rt.loc(rt.decl("s", rt.string("hi", S), true, S), [], S);
+  const strView = rt.asStr(sLoc, S);
+  const lit = rt.literal("hi");
+
+  const samples: Record<string, unknown> = {
+    "Vec<T>": rt.val(vLoc, S),
+    "SlotBuf<T>": rt.val(sbLoc, S),
+    "[]T": sl,
+    "[N]T": arr,
+    "BumpArena": rt.val(aLoc, S),
+    "arena T": arenaRef,
+    "arena(mut) T": arenaMutRef,
+    "arena str": arenaStr,
+    "arena []T": roSlice,
+    "arena(mut) []T": mutSlice,
+    "String": rt.val(sLoc, S),
+    "str": strView,
+    "literal": lit,
+  };
+
+  assert.deepEqual(
+    Object.keys(samples).sort(),
+    Object.keys(NEXT10_HOST_TO_PRECOND_HOST).sort(),
+    "样例宿主清单须与 NEXT10_HOST_TO_PRECOND_HOST 完全一致",
+  );
+
+  const observedHosts = new Set<string>();
+  for (const [rawHost, sampleVal] of Object.entries(samples)) {
+    const mapped = lookupBuiltinPrecondHost(`\`${rawHost}\``);
+    assert.ok(mapped !== undefined, `NEXT10_HOST_TO_PRECOND_HOST 缺少 ${rawHost}`);
+    const runtimeHost = builtinHostOf(sampleVal as Parameters<typeof builtinHostOf>[0]);
+    assert.equal(runtimeHost, mapped, `宿主 ${rawHost}：映射得 ${mapped}，但 builtinHostOf(样例值) 得 ${runtimeHost}`);
+    observedHosts.add(runtimeHost);
+  }
+  assert.deepEqual(
+    [...observedHosts].sort(),
+    [...BUILTIN_PRECOND_HOSTS].sort(),
+    "builtinHostOf 实测宿主集合须与 BUILTIN_PRECOND_HOSTS 闭集 1:1 一致",
+  );
+
+  // 3. 失败关闭（生成器侧）：带 requires 但宿主不在映射表里时直接报错
+  assert.equal(lookupBuiltinPrecondHost("`i64`"), undefined);
+  assert.throws(
+    () =>
+      builtinPreconditionEntries({
+        types: [],
+        errors: [],
+        consts: [],
+        constRows: [],
+        methods: [],
+        methodRows: [
+          {
+            rawHost: "`i64`",
+            rawMethods: ["fake_op"],
+            status: "`现行`",
+            stageText: "阶段 1",
+            stage: 1,
+            jniFile: "scalars.jni",
+            rawTypeParams: "—",
+            rawParams: "`(self, n: isize)`",
+            rawRet: "`i64`",
+            retView: null,
+            rawKind: "method",
+            rawContracts: "`requires n >= 0`",
+            contracts: ["requires n >= 0"],
+            specRef: "test",
+          },
+        ],
+        violations: [],
+      }),
+    /不在 NEXT10_HOST_TO_PRECOND_HOST 映射中/,
+  );
+
+  // 4. 失败关闭（运行期侧）：依赖 self.len() 的前置条件若求不出 selfLen（如待 D170 按字节对齐的 String/str/literal），
+  // 报内部 Error 而非按码点/0 静默检查，且仍释放 own 实参不泄漏
+  for (const [host, method, args] of [
+    ["Vec", "remove", [rt.int(0n, "isize")]],
+    ["Vec", "reserve", [rt.int(1n, "isize")]],
+    ["Slice", "slice", [rt.int(0n, "isize"), rt.int(0n, "isize")]],
+  ] as const) {
+    assert.throws(
+      () => checkBuiltinPreconditions(host, method, args, null, (v, site) => rt.val(v, site), S),
+      (e: unknown) => e instanceof Error && !(e instanceof Fault) && e.message.includes("尚未提供对齐的运行期长度"),
+      `${host}.${method} 在 selfLen === null 时应抛内部错误失败关闭`,
+    );
+  }
+  const ownStr = rt.string("must_drop_on_internal_err", S);
+  assert.throws(
+    () =>
+      checkBuiltinPreconditions(
+        "Vec",
+        "insert",
+        [rt.int(0n, "isize"), ownStr],
+        null,
+        (v, site) => rt.val(v, site),
+        S,
+        (arg, site) => rt.dropValue(arg, site),
+      ),
+    (e: unknown) => e instanceof Error && !(e instanceof Fault) && e.message.includes("尚未提供对齐的运行期长度"),
+  );
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), [], "D283 守卫测试退出后不应泄漏资源");
 });
 
 console.log(`\n${passed} passed`);

@@ -767,8 +767,8 @@ pub fn entry() -> isize {
   assert.equal((v as { v: bigint }).v, 40n);
 });
 
-// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、16 变体 .name()、Eq/Hash 与 match 穷尽检查
-test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、16 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、15 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-11-26 G-37：两项长度故障并入 BadLength）
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、15 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
   const src = `
 fn describe_fault(code: FaultCode) -> str {
   return code.name()
@@ -789,31 +789,30 @@ fn check_fault_code() -> isize {
   val n1: str = describe_fault(c1)
   val n2: str = c2.name()
   val n3: str = FaultCode.HandleDestroyWithLiveGuard.name()
-  val n4: str = FaultCode.ArenaSliceBadLength.name()
+  val n4: str = FaultCode.BadLength.name()
   val n5: str = FaultCode.ArenaStaleAccess.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
-  if n4 != "ARENA_SLICE_BAD_LENGTH" { return -8 }
+  if n4 != "BAD_LENGTH" { return -8 }
   if n5 != "ARENA_STALE_ACCESS" { return -9 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
     FaultCode.DivideByZero -> 1
     FaultCode.IndexOutOfBounds -> 2
-    FaultCode.ContractViolation -> 3
-    FaultCode.RefcountOverflow -> 4
-    FaultCode.OutOfMemory -> 5
-    FaultCode.StackOverflow -> 6
-    FaultCode.RuntimeBorrowViolation -> 7
-    FaultCode.BorrowCountOverflow -> 8
-    FaultCode.StackAllocBadLength -> 9
+    FaultCode.BadLength -> 3
+    FaultCode.ContractViolation -> 4
+    FaultCode.RefcountOverflow -> 5
+    FaultCode.OutOfMemory -> 6
+    FaultCode.StackOverflow -> 7
+    FaultCode.RuntimeBorrowViolation -> 8
+    FaultCode.BorrowCountOverflow -> 9
     FaultCode.HandlePoolDestroying -> 10
     FaultCode.HandleDestroyWithLiveGuard -> 11
     FaultCode.FaultDuringTeardown -> 12
     FaultCode.DomainSealedAccess -> 13
-    FaultCode.ArenaSliceBadLength -> 14
-    FaultCode.ArenaStaleAccess -> 15
+    FaultCode.ArenaStaleAccess -> 14
   }
   return tag + 100
 }
@@ -1559,8 +1558,9 @@ test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息�
 // T30：S2.3-1d 单一真值源防漂移锁定（FaultCode 变体数 / ArenaError 变体清单由 builtins.gen.ts 驱动）
 // ============================================================================
 test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 builtins.gen.ts 驱动，ArenaError.Borrowed 端到端可用", () => {
-  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出
-  assert.equal(FAULT_CODE_VARIANTS.length, 16);
+  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-11-26 G-37 合并两项长度故障为 BadLength，共 15 项）
+  assert.equal(FAULT_CODE_VARIANTS.length, 15);
+  assert.ok(FAULT_CODE_VARIANTS.includes("BadLength"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ArenaStaleAccess"));
   const ae = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
   assert.ok(ae !== undefined);
