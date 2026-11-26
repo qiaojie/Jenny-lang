@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261125-assoc-proj-category | 修复 D256 + D255 + D254：抽象关联类型投影的类别与约束判定统一（健全性 Major ×1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-assoc-proj-category | [交接单](../../../handoff/T-20261125-assoc-proj-category.md) · [流水](runs/T-20261125-assoc-proj-category.md) |
 | T-20261125-d258-paired-assoc-binding | 修复 D258：配对 .jni/.jn 的 impl 关联类型绑定不一致时报 E0114（类型健全 Major） | T-20261125-assoc-proj-category | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/8） | orch/T-20261125-d258-paired-assoc-binding | [交接单](../../../handoff/T-20261125-d258-paired-assoc-binding.md) · [流水](runs/T-20261125-d258-paired-assoc-binding.md) |
-| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
+| T-20261125-d242-d245-decl-rules | 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send | T-20261125-d258-paired-assoc-binding | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/8） | orch/T-20261125-d242-d245-decl-rules | [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [流水](runs/T-20261125-d242-d245-decl-rules.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -38,7 +38,8 @@
 | P13 | T-20261125-d242-d245-decl-rules | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 258726002 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 | P14 | T-20261125-d242-d245-decl-rules | 查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25：主控用新种子 258726002 跑差 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 | P15 | T-20261125-d242-d245-decl-rules | 验收线在导出副本里改了 1 个允许范围之外的文件，已忽略不回写：docs/handoff/T-20261126-pattern-head-spec-backfi | 低 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
-| P16 | T-20261125-d242-d245-decl-rules | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 待处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
+| P16 | T-20261125-d242-d245-decl-rules | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
+| P17 | T-20261125-d242-d245-decl-rules | 【流程摩擦·agy-code·编码与自检】编排器收缴验收产出提交 17001da2 / 要求交接单链接有效 / 该提交同步了交接单复核结论第 237 行指向 . | 低 | 待处理 | [issues/T-20261125-d242-d245-decl-rules.md](issues/T-20261125-d242-d245-decl-rules.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -289,6 +290,12 @@
 - **做了什么**：用户拍板选择 A（resume）：再修一轮。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d242-d245-decl-rules_Q3.md](decisions/T-20261125-d242-d245-decl-rules_Q3.md)
+
+#### 步骤 11：返工修改（第 2 轮）（2026-11-26 12:04:22 +09:00）
+
+- **做了什么**：已按您 Q3 拍板修完独立验收查出的 F1 漏路径：现在不管通过跨包还是同包兄弟模块限定名访问静态变量，字段赋值、整体赋值、mut self、显式 own 和 own self 都能按声明身份准确拦住，也不会和同名局部变量串名。已补齐 11 条跨包与同包语料，两刀撤回变异让全部 10 条新反例变红，验收留出探针 c5～c13 也已逐条精准命中。导出副本提交态下 41 项全量回归、新种子 3000 次模糊测试、反补丁零增量和 preflight 8 项核查全部通过，可以进入独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m22s · 测试耗时 0s · Token 759.9k（in 705.7k / out 54.2k / think 28.8k / cache 9.33M） · 5 轮
+- **相关产出**：提交 `95c07410` · [docs/log/tasks/T-20261125-d242-d245-decl-rules.md](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [docs/handoff/T-20261125-d242-d245-decl-rules.md](../../../handoff/T-20261125-d242-d245-decl-rules.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -332,11 +339,11 @@
 
 #### T-20261125-d242-d245-decl-rules · 修复 D242 + D245 ②③：模式类型头不相容漏报、@tls static 误报 E0713/E0348、shared 静态漏查 Send
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h45m（Agent 1h22m + 测试 23m2s）
-- **累计 Token 与费用**：agy 1.04M · claude 5.89M ($3.42)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h3m（Agent 1h40m + 测试 23m2s）
+- **累计 Token 与费用**：agy 1.80M · claude 5.89M ($3.42)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261125-d242-d245-decl-rules.md) · [交接单](../../../handoff/T-20261125-d242-d245-decl-rules.md) · [详细流水](runs/T-20261125-d242-d245-decl-rules.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 建议独立验收通过后由验收线开立轻量规范回填小单，将本次 Q1–Q4 拍板的模式类型头相容通用条文、handle/dyn/类型形参报 E0345 及 heap/borrow 嵌套与异型口径补入 core/01 §1.4、next/00 §5.1 与 next/05。
   - 按 Q5 拍板顺手根治了静态绑定赋值（由 E0348 修正为 E0106）及对 static/@tls static 显式 own/drop/own self 漏报（修正为 E0211）的同源问题。
   - 第 0 步新登记范围外台账 2 条：D269（jrt 未实现 StaticDecl 代码生成，static/@tls static 正例沿用 exec: skip）与 D270（@tls static 漏查 TreeOnly 载荷报 E0335）。
@@ -345,4 +352,8 @@
   - 建议独立验收通过后由验收线开立轻量规范回填小单，将本次 Q1–Q4 拍板的模式类型头相容边界口径补入 core/01 §1.4、next/00 §5.1 与 next/05。
   - 第 0 步新登记范围外台账 2 条仍开放：D269（jrt 未实现 StaticDecl 代码生成）与 D270（@tls static 漏查 TreeOnly 载荷报 E0335）；WorkPool.spawn_parallel 投递检查属 next/02 后续排期。
   - 验收线在导出副本里改了 1 个允许范围之外的文件，已忽略不回写：docs/handoff/T-20261126-pattern-head-spec-backfill.md
+  - 返工 2 顺手在 ownership_checker.ts copyPlace 中同步补齐了对 UniqueMove 静态绑定隐式复制报 E0211 的防线（与 own/drop/own self 同源）。
+  - 独立验收已应用户 Q1 备注开立规范回填小单 T-20261126-pattern-head-spec-backfill（本单合入后开工）；范围外台账 D269（jrt 无 StaticDecl）与 D270（@tls 漏查 TreeOnly E0335）仍开放。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】编排器收缴验收产出提交 17001da2 / 要求交接单链接有效 / 该提交同步了交接单复核结论第 237 行指向 ./T-20261126-pattern-head-spec-backfill.md 但未将该新交接单文件纳入本单分支，致 docs_audit.ts 报 1 处失效链接 / 实施线按边界未改验收方结论正文，已在日志 §10 与本回执如实上报。
 <!-- ORCH:END:human_summary -->
