@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 292,
+    "D": 294,
     "T": 14,
     "G": 41
   },
@@ -126,6 +126,15 @@
       "task": "T-20261126-d287-d164-call-moved-tuple-cmp",
       "at": "2026-11-26T12:43:53.097Z",
       "note": "Q1 B spec backfill"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D293",
+        "D294"
+      ],
+      "task": "T-20261126-paired-sig-closeout",
+      "at": "2026-11-26T13:30:19.297Z"
     }
   ]
 }
