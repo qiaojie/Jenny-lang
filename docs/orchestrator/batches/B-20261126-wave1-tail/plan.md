@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -132,7 +132,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d287-d164-call-moved-tuple-cmp · 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）
 
-- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261126-d287-d164-call-moved-tuple-cmp` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 56m29s（Agent 45m45s + 测试 10m44s）
 - **累计 Token 与费用**：agy 556.4k · claude 6.98M ($4.17)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [详细流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md)
@@ -153,7 +153,7 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
