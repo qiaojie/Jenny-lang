@@ -3,7 +3,7 @@
   "last": {
     "D": 292,
     "T": 14,
-    "G": 40
+    "G": 41
   },
   "allocations": [
     {
@@ -117,6 +117,15 @@
       "task": "T-20261126-d287-d164-call-moved-tuple-cmp",
       "at": "2026-11-26T12:43:49.626Z",
       "note": "acceptance baseline defects"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-41"
+      ],
+      "task": "T-20261126-d287-d164-call-moved-tuple-cmp",
+      "at": "2026-11-26T12:43:53.097Z",
+      "note": "Q1 B spec backfill"
     }
   ]
 }
