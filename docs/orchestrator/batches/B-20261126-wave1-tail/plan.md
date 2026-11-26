@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 等待用户决策（进度 3/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 编码与自检（进度 3/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -45,7 +45,7 @@
 | Q02 | T-20261126-p29-tuple-step1 | 规范裁定：第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失 | 已拍板 | 选 B：val 与 match / is / guard / while 一并收紧，统一报 E0201，写进 core/02 § | [decisions/T-20261126-p29-tuple-step1_Q1.md](decisions/T-20261126-p29-tuple-step1_Q1.md) |
 | Q03 | T-20261126-p29-tuple-step1 | 预测外影响：完成 P-29 第一步全量实现、规范与四套真值源同步、73 条新语料（含 b12_val_lit 修复 `E0311-N | 已拍板 | 选 A：好的 | [decisions/T-20261126-p29-tuple-step1_Q2.md](decisions/T-20261126-p29-tuple-step1_Q2.md) |
 | Q04 | T-20261126-p29-tuple-step1 | 健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字 | 已拍板 | 选 B：授权扩单在本单内顺手修复 D296 | [decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md) |
-| Q05 | T-20261126-p29-tuple-step1 | 预测外影响：impact_scan 出现预测清单之外的变化 | 待拍板 | — | [decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md) |
+| Q05 | T-20261126-p29-tuple-step1 | 预测外影响：impact_scan 出现预测清单之外的变化 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -206,6 +206,12 @@
 
 - **做了什么**：impact_scan 发现第 0 步预测清单之外的变化，暂停等待你裁定。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 56s
+
+#### 步骤 11：人工决策 Q4（选 A）（2026-11-27 01:11:16 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：接受。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -234,7 +240,7 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：当前等待你拍板（预测外影响：impact_scan 出现预测清单之外的变化）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h2m（Agent 1h55m + 测试 6m42s）
 - **累计 Token 与费用**：agy 2.38M · claude 1.98M ($1.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
