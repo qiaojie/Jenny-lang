@@ -1,0 +1,21 @@
+// case: E0519-P4
+// spec: surface/02 字段可见性（FV-3 #4 / 11a）：含私有字段的结构体在 match / val / if is 中省略不可见字段放行并保持穷尽
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含结构体解构模式，jrt 暂未实现结构体模式执行
+
+module case
+import case.a
+
+pub fn good() -> i64 {
+  val s: a.S = a.make_s()
+  val m: i64 = match s {
+    a.S { pub_v } -> pub_v
+  }
+  val a.S { pub_v: v2 } = s
+  val o: a.S? = s
+  var v3: i64 = 0
+  if o is some(a.S { pub_v: v }) { v3 = v }
+  return m + v2 + v3
+}

@@ -1,0 +1,6 @@
+module paired_inv_ok_omit
+
+pub struct Counter {
+  n: i64,
+  cap: i64,
+}

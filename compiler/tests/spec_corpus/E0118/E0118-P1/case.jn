@@ -1,0 +1,20 @@
+// case: E0118-P1
+// spec: surface/02 §1（台账 D77 ①）：.jni 顶层声明均带 pub / pkg，结构体私有字段豁免，.jn 私有辅助函数合法
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+struct S {
+  pub a: i64,
+  priv_b: i64,
+}
+fn local_helper(x: i64) -> i64 { return x + 1 }
+pkg fn pkg_fn() -> i64 { return 10 }
+pub fn good() -> i64 {
+  val s: S = S { a: 5, priv_b: 6 }
+  val r: i64 = local_helper(s.a + s.priv_b)
+  assert(r == 12)
+  return r
+}

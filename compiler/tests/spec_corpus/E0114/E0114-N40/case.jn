@@ -1,0 +1,12 @@
+// case: E0114-N40
+// spec: surface/02 §1（契约免重复）：.jni 无 invariant 而 .jn 单方面新增 invariant 报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+pub struct S {
+  pub x: i64,
+  invariant self.x > 0
+}

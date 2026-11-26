@@ -14,7 +14,7 @@ import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
 import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
 import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
-import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls } from "../verify/syntax_checker.ts";
+import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls, checkPrivateInBlueprint } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
 import { assertTyCoverage } from "../verify/ty_coverage.ts";
@@ -26,7 +26,7 @@ import { inferEffects } from "../verify/effect_inferencer.ts";
 import { applySafeSuppressions } from "../verify/safe_attr.ts";
 
 export type { SemaDiagnostic };
-export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkTypeWellformed, isWarningCode };
+export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
 
 /** 词法/语法诊断（含尚未打码的 null）不跑语义。E0109 与 E0101–E0103 不挡。 */
 export function blocksSema(code: string | null): boolean {
@@ -205,6 +205,10 @@ export function checkModuleReport(
       const l = byPkg.get(packageOf(m)) ?? [];
       l.push(coreOf(m.file));
       byPkg.set(packageOf(m), l);
+      // 台账 D77 ①：.jni 蓝图中禁止无可见性修饰符的顶层声明（直接检查 .jni 入口自身时由 check_file 段级坐标统一上报，避免行号偏移重报）
+      if (m.bpFile != null && (m !== pkg.entry || !file.span.file.endsWith(".jni"))) {
+        for (const d of checkPrivateInBlueprint(m.bpFile)) pkgDiags.push(d);
+      }
       // 台账 D199 / D194～D198：配对一致性（E0114 / E0115）在名字解析与 stampPackage 之后按类型身份比较
       if (m.bpFile != null && m.implFile != null && m.pairClean === true) {
         for (const mm of blueprintSignatureMismatches(coreOf(m.bpFile), coreOf(m.implFile), allModCores)) {
@@ -214,7 +218,10 @@ export function checkModuleReport(
     }
     for (const files of byPkg.values()) pkgDiags.push(...checkPackageImplOverlap(files));
   } else if (coreBps.length > 0 && file.span.file.endsWith(".jn")) {
-    // 无包图（内存单元 / 差分变异体）：同样经同一定义检查配对一致性
+    // 无包图（内存单元 / 差分变异体）：同样经同一定义检查配对一致性与 .jni 顶层私有声明（D77 ①）
+    for (const bp of blueprints) {
+      for (const d of checkPrivateInBlueprint(bp)) pkgDiags.push(d);
+    }
     const bpMerged: CoreModuleFile = coreBps.length === 1
       ? coreBps[0]!
       : { ...coreBps[0]!, items: coreBps.flatMap((x) => x.items) };

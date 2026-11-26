@@ -1,0 +1,12 @@
+module case.a
+
+pub struct Secret {
+  pub tag: i64,
+  val_priv: i64,
+}
+
+impl Secret {
+  pub fn reveal(self) -> i64 { return self.val_priv }
+}
+
+pub fn make_secret() -> Secret { return Secret { tag: 1, val_priv: 99 } }

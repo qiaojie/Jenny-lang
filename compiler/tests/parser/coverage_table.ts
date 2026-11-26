@@ -31,6 +31,7 @@ export const COVERAGE: ReadonlyArray<readonly [string, string]> = [
   ["EnumVariant", M(`enum E {\n  A\n  B(i64, bool)\n  C { x: i64 }\n}`)],
   ["StructDecl", M(`pub struct Point {\n  x: i64\n  pub y: i64 = 0\n  invariant x >= 0\n}\nstruct Q { a: i64, b: i64, }`)],
   ["FieldDecl", M(`struct S {\n  pub a: i64 = 1\n  b: []i64\n}`)],
+  ["VariantField", M(`enum E {\n  A { x: i64 = 1, y: String }\n}`)],
   ["FieldList", M(`error E {\n  A { code: i64, msg: String }\n  B {\n    line: i32\n    col: i32,\n  },\n}`)],
   ["InvariantClause", M(`struct S {\n  x: i64\n  invariant x > 0\n}`)],
   ["InvariantBlock", M(`struct S {\n  x: i64\n  y: i64\n  invariant {\n    x > 0\n    y >= x\n  }\n}`)],

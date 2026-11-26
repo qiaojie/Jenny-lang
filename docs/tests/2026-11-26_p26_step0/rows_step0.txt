@@ -1,0 +1,110 @@
+# P-26 Step 0 干净夹具行探针（去除了旧夹具 ps/pj/VE 的全包 E0114/E0115/E0105 干扰，并补齐 S2.2/S2.3 新宿主形态）
+# 格式：### <编号> | <说明> | <模式: default | vnext>
+### R1 | 跨包读无修饰符字段 | default
+fn f(s: a.S) -> i64 { return s.x }
+### R2 | 跨包读 pub 字段 | default
+fn f(s: a.S) -> i64 { return s.y }
+### R3 | 跨包读 pkg 字段 | default
+fn f(s: a.S) -> i64 { return s.z }
+### R4 | 跨包写无修饰符字段 | default
+fn f(mut s: a.S) -> void { s.x = 5 }
+### R5 | 跨包字面量构造（含无修饰符、pkg 字段） | default
+fn f() -> a.S { return a.S { x: 1, y: 2, z: 3 } }
+### R6-pkg | 同包不同模块读/写/构造 pkg 与 pub 字段（合法） | default
+fn f(mut l: sib.L) -> i64 { l.z = 2; return l.z + l.y }
+### R6-priv | 同包不同模块读无修饰符字段（应 E0519） | default
+fn f(l: sib.L) -> i64 { return l.x }
+### R7 | 跨包结构体模式点名无修饰符字段 | default
+fn f(s: a.S) -> i64 { match s { a.S { x: vx, y: vy } -> { return vx + vy } } }
+### R7-val | 跨包 val 解构点名无修饰符字段 | default
+fn f(s: a.S) -> i64 { val a.S { x: vx, y: vy } = s; return vx + vy }
+### R7-wild | 跨包模式点名无修饰符字段配通配符 _ | default
+fn f(s: a.S) -> i64 { match s { a.S { x: _, y: vy } -> { return vy } } }
+### R8 | 跨包变体记录构造与解构（随变体公开） | default
+fn f() -> a.Shape { return a.Shape.Circle { r: 5 } }
+fn g(s: a.Shape) -> i64 { return match s { a.Shape.Circle { r: rr } -> rr  a.Shape.Dot -> 0 } }
+### R9 | 同包另一模块 impl 读无修饰符字段（FV-7） | default
+impl sib.L { pub fn total(self) -> i64 { return self.x + self.z } }
+### R9-pkg | 同包另一模块 impl 读 pkg/pub 字段（合法） | default
+impl sib.L { pub fn total(self) -> i64 { return self.z + self.y } }
+### R10 | 内建 Vec 布局字段（仍 E0339） | default
+fn f(v: Vec<i64>) -> isize { return v.len }
+### R11 | 内建 Range.start（pub） | default
+fn f(r: Range<i64>) -> i64 { return r.start }
+### R15 | 跨包调用无修饰符方法（D76 不做，仍接受） | default
+fn f(s: a.S) -> i64 { return s.secret() }
+### R20 | 别名后跨包读私有字段 | default
+type A = a.S
+fn f(x: A) -> i64 { return x.x }
+### R21 | 泛型实例跨包读私有字段 | default
+fn f(b: a.Box<i64>) -> i64 { return b.v }
+### R22 | 可空链跨包读私有字段 | default
+fn f(p: a.S?) -> i64? { return p?.x }
+### B1-1 | 函数类型字段直接调用（cb 无修饰符） | default
+fn f() -> i64 { val r: a.Runner = a.mkr(); return r.cb(41) }
+### B1-1p | 函数类型字段加括号调用 | default
+fn f() -> i64 { val r: a.Runner = a.mkr(); return (r.cb)(41) }
+### B1-1v | 函数类型字段取值 | default
+fn f() -> i64 { val r: a.Runner = a.mkr(); val g: fn(i64) -> i64 = r.cb; return g(1) }
+### B1-1pub | 跨包调用 pub 函数字段 | default
+fn f() -> i64 { val r: a.RunP = a.mkrp(); return r.cb(41) }
+### B1-2 | 类型集约束形参上的字段投影（两候选均私有） | default
+pub fn rd<T: a.S1 | a.S2>(v: T) -> i64 { return v.secret }
+### B1-2mix | 类型集投影：S1 私有、S3 pub | default
+pub fn rd<T: a.S1 | a.S3>(v: T) -> i64 { return v.secret }
+### B1-2pub | 类型集投影：两候选均 pub | default
+pub fn rd<T: a.S1 | a.S2>(v: T) -> i64 { return v.y }
+### M1-a | 跨包结构体模式只点名可见字段（省略私有，仍穷尽） | default
+fn f(s: a.S) -> i64 { match s { a.S { y: vy } -> { return vy } } }
+### M1-b | 跨包空字段结构体模式（基线变化：D82 报 E0319，不报 E0519） | default
+fn f(s: a.S) -> i64 { match s { a.S {} -> { return 0 } } }
+### M1-c | 跨包结构体模式点名不存在字段（先判存在 E0319） | default
+fn f(r: a.Runner) -> i64 { match r { a.Runner { nope: t } -> { return t } } }
+### C10 | 跨包构造省略无默认值私有字段（E0519 取代 E0314） | default
+fn f() -> a.Opt { return a.Opt { y: 2 } }
+### C11 | 跨包构造省略有默认值私有字段（FV-5b 合法） | default
+fn f() -> a.D { return a.D { y: 2 } }
+### C12 | 跨包构造全 pub 字段 | default
+fn f() -> a.All { return a.All { p: 1, q: 2 } }
+### m3-new | new heap 跨包构造含私有字段 | default
+fn f() -> i64 { val h = new heap a.S { x: 1, y: 2, z: 3 }; return h.y }
+### m3-fill2 | fill 私有字段名构造 | default
+fn f() -> a.Fl { return a.Fl { fill: 0, y: 1 } }
+### m3-d28 | 同包异模块 impl 与私有字段同名方法（E0317 不变） | default
+impl sib.L { pub fn x(self) -> i64 { return 0 } }
+### H-heap-rd | heap 宿主直读私有字段（含别名） | default
+type HS = heap a.S
+fn f(h: HS) -> i64 { return h.x }
+### H-heap-wr | heap 宿主直写私有字段（含别名） | default
+type SA = a.S
+fn f(mut h: heap SA) -> void { h.x = 9 }
+### H-guard-rd | borrow guard 透明投影读私有字段 | default
+fn f(g: borrow a.S) -> i64 { return g.x }
+### H-guard-wr | borrow(mut) guard 透明投影写私有字段 | default
+fn f(mut g: borrow(mut) a.S) -> void { g.x = 9 }
+### H-guard-cb | borrow guard 透明投影调私有函数字段（heap fn 非视图） | default
+fn f(g: borrow a.RunnerHeap) -> i64 { return g.cb(1) }
+### H-place-call | handle(own) 位置调用 get_mut()?.x = v 写私有字段 | default
+fn f(mut o: handle(own) a.S) -> void ! HandleError { o.get_mut()?.x = 9 }
+### H-arena-safe-rd | @safe 下 arena 指针直读私有字段（@safe 不得豁免 E0519） | default
+@safe("test")
+fn f(p: arena a.ArPlain) -> i64 { return p.secret }
+### H-arena-safe-wr | @safe 下 arena(mut) 指针直写私有字段（@safe 不得豁免 E0519） | default
+@safe("test")
+fn f(mut p: arena(mut) a.ArPlain) -> void { p.secret = 9 }
+### H-arena-pc-wr | arena(mut) 位置调用 get_mut()?.secret = v 写私有字段 | default
+fn f(mut p: arena(mut) a.ArPlain) -> void ! ArenaError { p.get_mut()?.secret = 9 }
+### H-ho-wr-pub | 真实 handle(own) pub 字段覆写（合法） | default
+fn f() -> void { var h: a.Ho = a.mkho(); h.o = new handle a.Node { v: 9 } }
+### H-ho-wr-priv | 真实 handle(own) 私有字段覆写（应 E0519） | default
+fn f() -> void { var h: a.Ho = a.mkho(); h.k = new handle a.Node { v: 9 } }
+### H-hoq-take-pub | 真实 handle(own)? pub 字段 .take()（合法） | default
+fn f() -> void { var h: a.Hoq = a.mkhoq(); val t: handle(own)? a.Node = h.o.take() }
+### H-hoq-take-priv | 真实 handle(own)? 私有字段 .take()（应 E0519） | default
+fn f() -> void { var h: a.Hoq = a.mkhoq(); val t: handle(own)? a.Node = h.k.take() }
+### H-reexport | pub import 门面重导出后仍按声明模块判（应 E0519） | default
+import lib.{ReExported, mk_re}
+fn f() -> i64 { val r: ReExported = mk_re(); return r.secret }
+### H-delegate | 同包异模块 impl 里 delegate 指向私有字段（--allow-vnext 应 E0519） | vnext
+trait T2 { fn get(self) -> i64 }
+impl T2 for sib.L { delegate T2 to self.x }

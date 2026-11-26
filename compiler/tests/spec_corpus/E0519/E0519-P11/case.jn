@@ -1,0 +1,13 @@
+// case: E0519-P11
+// spec: surface/02 字段可见性（FV-5(b)，第 0 步核对 #8）：new stack 操作数中省略带默认值的私有字段合法
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+pub fn good(n: i64) -> i64 {
+  val buf: []a.WithDef = new stack [n]a.WithDef { fill: a.WithDef { pub_v: 1 } }
+  return buf.len()
+}

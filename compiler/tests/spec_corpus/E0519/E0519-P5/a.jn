@@ -1,0 +1,62 @@
+module case.a
+
+pub struct S {
+  pub pub_v: i64,
+  pkg pkg_v: i64,
+  priv_v: i64,
+}
+
+pub struct WithDef {
+  pub pub_v: i64,
+  priv_d: i64 = 7,
+}
+
+pub struct HasFill {
+  pub pub_v: i64,
+  fill: i64,
+}
+
+pub struct Box<T> {
+  pub pub_v: T,
+  inner: T,
+}
+
+pub struct Runner {
+  pub pub_cb: heap fn(i64) -> i64,
+  priv_cb: heap fn(i64) -> i64,
+}
+
+pub struct A {
+  pub pub_v: i64,
+  pub mixed_v: i64,
+  priv_v: i64,
+}
+
+pub struct B {
+  pub pub_v: i64,
+  mixed_v: i64,
+  priv_v: i64,
+}
+
+pub struct Inner {
+  pub x: i64,
+}
+
+pub struct Wrap {
+  pub pub_inner: Inner,
+  inner: Inner,
+}
+
+pub struct HandleHolder {
+  pub pub_h: handle(own) S,
+  priv_h: handle(own) S,
+  priv_oh: handle(own)? S,
+}
+
+pub fn make_s() -> S { return S { pub_v: 1, pkg_v: 2, priv_v: 3 } }
+pub fn make_box() -> Box<i64> { return Box<i64> { pub_v: 10, inner: 20 } }
+pub fn make_runner() -> Runner {
+  val f1: heap fn(i64) -> i64 = new heap fn[](x: i64) -> i64 { return x + 1 }
+  val f2: heap fn(i64) -> i64 = new heap fn[](x: i64) -> i64 { return x + 2 }
+  return Runner { pub_cb: own f1, priv_cb: own f2 }
+}

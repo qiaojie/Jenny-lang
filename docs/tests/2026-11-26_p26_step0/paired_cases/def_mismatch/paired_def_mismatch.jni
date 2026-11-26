@@ -1,0 +1,7 @@
+```jenny_decl
+module paired_def_mismatch
+
+pub struct Cfg {
+  pub timeout: i64 = 10,
+}
+```

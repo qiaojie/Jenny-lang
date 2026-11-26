@@ -1,7 +1,7 @@
 # 编译器已知问题台账（现行）
 
 > **定位：** 本文件只记录**当前仍需处理**的编译器缺陷/遗留（`Dxxx`）与**在用临时措施**（`Txx`）。已关闭条目、已退役临时措施及 2026-11-26 之前的变更记录见 [`compiler_archive.md`](./compiler_archive.md)。
-> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，由远端孤儿分支 `origin/meta/ledger-seq` 统一原子发号（避免多机并行撞号）：实施线或人工登记时运行 `node tools/ledger_seq.ts alloc D [数量] --task <TaskID>` 取号；验收线在无 `.git` 导出副本里新登记时填写占位号 `D_NEW_1` / `D_NEW_2`（锚点 `#d_new_1`），主控回写时自动向远端领出连续正式号并跨文件替换。不再在卷首静态手写“当前最大号”。
+> **编号规则：** `D`、`T` 编号在本文件与归档文件间统一连号，由远端孤儿分支 `origin/meta/ledger-seq` 统一原子发号（避免多机并行撞号）：实施线或人工登记时运行 `node tools/ledger_seq.ts alloc D [数量] --task <TaskID>` 取号；验收线在无 `.git` 导出副本里新登记时填写占位号 `D285` / `D286`（锚点 `#d285`），主控回写时自动向远端领出连续正式号并跨文件替换。不再在卷首静态手写“当前最大号”。
 > **结构约定（2026-11-26 起）：**
 > 1. **总览表（`## 总览`）**：按编号顺序排列，每条严格一行（7 列：`ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期`），`ID` 链向下方详情卡片（`[#dxxx]`）。**状态**、**排期**、**优先级**可随进展直接更新为短标签。
 > 2. **条目详情（`## 条目详情`）**：每条一张 `### Dxxx` 卡片，承载来源、归属、运行违例、现象、复现、修法/关闭条件与**状态轨迹**。禁止使用“同上”等相对指代，每张卡片须自包含。
@@ -15,9 +15,9 @@
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**D41**](#d41) | 补丁指标未达 G1，多趟求值归并记账待清零 | S5 验收 | 推导引擎 / borrow_cfg | ⚪ 结构债 | 部分关闭 | 推导引擎重构 |
 | [**D46**](#d46) | 多个基准 `.jni` 用 `jenny` 而非 `jenny_decl` 围栏 | S6 实施报告 | benchmarks/ | ⚪ 维护债 | 暂缓 | 基准维护（暂缓） |
-| [**D61**](#d61) | 跨包读写/构造私有字段未强制可见性 | D56 设计 v2 | 规范 + 编译器 | 🟡 Minor | 已拍板 | 随 P-26 切片 |
+| [**D61**](#d61) | 跨包读写/构造私有字段未强制可见性 | D56 设计 v2 | 规范 + 编译器 | 🟡 Minor | 已验收 | 随 P-26 切片 |
 | [**D76**](#d76) | 跨包调用私有/`pkg` 方法未强制可见性 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 开放 | 另案（待提案） |
-| [**D77**](#d77) | 配对 `.jni`/`.jn` 的 `struct` 声明未一致性核对 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 已拍板 | 随 P-26 切片 |
+| [**D77**](#d77) | 配对 `.jni`/`.jn` 的 `struct` 声明未一致性核对 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 已验收 | 随 P-26 切片 |
 | [**D78**](#d78) | `jrt` 外部函数桩返回 `undefined`（`externTmps` 临时兜底） | S2.1c T5 | gen.ts / jrt | 🟡 Minor | 开放 | 阶段 4 外部成员 |
 | [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 开放 | C99 后端前 |
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
@@ -81,6 +81,7 @@
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
+| [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 开放 | 待排期 |
 
 ## 条目详情
@@ -123,6 +124,8 @@
 - **修法 / 关闭条件**：字段可见性写进规范（走规范变更），再按条文实现
 - **状态轨迹**：
   - **已拍板，待 `S2.2` 后独立切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论)：§9 全部 12 项按建议拍板——方案 B 默认模块内私有、`E0519_FIELD_NOT_VISIBLE`、`FV-5(b)`、`11a`、`12a`；落地时关闭）
+  - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；更新 `surface/02` §1.1、`next/00` `VariantField`、`next/08` `E0519_FIELD_NOT_VISIBLE`、`next/10` 布局注记；落地 `canSeeInModule`/`isFieldVisible`/`checkFieldVisible` 覆盖七类受控站点与 `parseVariantField`；新增 `E0519-N1`～`N42` / `P1`～`P12`、`E0105-N22`～`N25` / `P3` 共 59 条语料；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-11-26_p26_field_visibility_acceptance.md）**
 
 ### D76
 
@@ -149,6 +152,8 @@
 - **修法 / 关闭条件**：随 P-26 v2 的裁定项 12 定规则；①② 可先按 `surface/02` §1 现行条文补检查
 - **状态轨迹**：
   - **已拍板，待随 P-26 切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论) `#12`：③ 按 `12a` 拍板——`.jn` 可省略，若写须逐项一致且 `mergePairedAst` 以 `.jni` 为准，不一致复用 `E0317`；①② 按 `surface/02` §1 同切片补检）
+  - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；按 2026-11-26 用户裁定，③ 沿用现行 `surface/02 §1` 的 `E0114`/`E0115` 口径并在 `blueprint_signature.ts` 补齐 `struct` 字段可见性（禁 `.jn` 对 `.jni` 私有字段单方面加修饰符）、字段默认值与 `invariant` 一致性校验，② 已由现行 `E0115` 覆盖；① 登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 并落地 `checkPrivateInBlueprint` 覆盖 8 类顶层声明、`@builtin` 与结构体私有字段豁免；新增 `E0118-N1`～`N8`/`P1`、`E0114-N36`～`N41`/`P21`、`E0519-P8` 共 17 条语料及直检 `.jni` 单测；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-11-26_p26_field_visibility_acceptance.md）**
 
 ### D78
 
@@ -1013,6 +1018,18 @@
   - → 已排单（用户 2026-11-26 定合入前修复，`agy-code` 在本单分支追加，见交接单“追加：合入前修复 `D283`”）
   - → **已修，待独立验收**（2026-11-26 `agy-code`，`T-20261126-builtin-size-index-faults` 返工 2：在零依赖叶子 `compiler/src/core/builtin_precond_hosts.ts` 唯一定义规范宿主名与 next/10 宿主列映射，`builtin_sync.ts` 删特判查表并对未登记宿主失败关闭，`jrt.ts` `builtinHostOf`/`builtinLenForPrecond`/`checkBuiltinPreconditions` 共用常量且对 `selfLen === null` 的 `self.len()` 规则抛内部错误失败关闭；`jrt_tests.ts` 补全 13 类宿主 1:1 对齐与失败关闭守卫，导出副本 M8 实测 `[N]T`、`arena T`、`arena str` 零改 `jrt.ts` 自动生效）
   - → **已验收（根本，报告 2026-11-26_builtin_size_index_faults_acceptance_rework2.md）**（2026-11-26 `claude-acceptance` 定点复核；M8 复做自动生效，宿主映射篡改与 `literal` 误判两刀变异均使守卫变红，`String.slice` 加 `requires` 时按内部错误失败关闭）
+
+### D284
+
+> **`impl` 内 `other: Self` 形参读字段推不出类型（`E0348`）**
+
+- **来源**：2026-11-26 `claude-acceptance` 验收 `T-20261117-p26-field-visibility` 时留出探针 `H35` 顺带发现（[报告](../tests/2026-11-26_p26_field_visibility_acceptance.md) §4，[探针](../tests/2026-11-26_p26_field_visibility_probes/run_probes.mjs)）；`merge-base` `26794597` 基线副本实测同样存在，非本单引入，与字段可见性根因独立
+- **归属**：`verify/decl_check` 成员访问定型（初步定位、未逐行确认：`member_access.ts` `checkFieldAccess` 遇 `tname === "Self"` 直接返回，字段读的定型路径疑未把形参类型 `Self` 展开为当前 `impl` 目标）
+- **运行违例**：否（失败关闭，只误拒）
+- **现象**：同一模块 `impl S { pub fn a(self, other: Self) -> i64 { return other.pub_v } }`、`val n: i64 = other.pub_v`、`return other.pub_v + 1` 均报 `E0348_TYPE_NOT_PROVABLE`（与字面量比较时另报 `E0312`）；把形参写成 `other: S` 或读 `self.pub_v` 均零诊断。P-26 本单只在该分支补了可见性判定（不可见时报 `E0519` 先于 `E0348`），定型缺口仍在
+- **修法 / 关闭条件**：在成员访问定型入口把 `Self` 按当前 `impl` 目标展开（与 `self` 接收者同一路径），补 `other: Self` 读字段的正例与跨模块不可见反例
+- **状态轨迹**：
+  - 开放（能力缺口；2026-11-26 P-26 验收登记，基线既有，不阻塞本单）
 
 ### D287
 

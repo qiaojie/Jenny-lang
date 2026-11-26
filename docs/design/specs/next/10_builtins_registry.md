@@ -23,6 +23,7 @@
    * 阶段与文档溯源信息由 `.jni` 声明上的 `@builtin(..., stage = "mvp" | "vnext", since = "...", spec = "...")` 给出（`stage` 缺省 `"mvp"`）：`domains.jni` 中 S2.2 已放开条目（`OwnedHandle` / `WeakHandle` / `BorrowGuard` / `BorrowMutGuard` / `HandleError` 及 8 个句柄方法）标 `stage = "mvp"`、`since = "阶段 2 (...)"`（其句柄方法导出为 `STAGE2_HANDLE_METHODS`），尚未放开条目（如 `ArenaError`）标 `stage = "vnext"`；
    * **`drops` 析构责任标注**（P-20 §3.4、P-31 §3.1，核心规则见 [core/04 §5.2](../core/04_errors_and_effects.md) 的 `DropEff`）：元素可能 `NeedsDrop` 的内建容器（`Vec<T>`、`SlotBuf<T>`、`Nullable<T>`）的每个 `mut self` 方法必须在 `.jni` 上标注 `@builtin(method_meta, drops = "T" | "none")`，`builtin-sync` 回填表 4 时自动渲染为 `` `drops(T)` `` / `` `drops(—)` ``，漏写由 `builtin-check` 拒绝；标记不进入生成物的 `requires` / `ensures` 契约；
    * `isize` 与 `usize` 作为 `@builtin(target_alias)` 平台字长透明类型别名，由 `builtin-sync` 自动从 `i64`/`u64` 继承全部常量与非定宽字节序方法。
+5. **内建结构体布局字段的可见性约定（`P-26`，[surface/02 §1.1](../surface/02_modules_and_blueprint.md)）**：`library/builtin/*.jni` 中内建结构体声明里**无修饰符的字段**（如 `Vec<T>` 的 `ptr`/`len`/`cap`、`String` 的布局字段等）表示模块/内建私有的布局描述字段，与用户结构体默认私有口径一致（用户侧访问这些内建不透明结构体的布局字段继续按 `E0339` 报告）；仅有明确标注 `pub` 的字段（如 `Range<T>` / `RangeInclusive<T>` 的 `pub start` / `pub end`）对用户公开。`@builtin` 内建蓝图项豁免 `.jni` 顶层无修饰符限制（`E0118`）。
 
 ---
 

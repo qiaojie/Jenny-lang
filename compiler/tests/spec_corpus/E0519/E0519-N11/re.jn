@@ -1,0 +1,2 @@
+module case.re
+pub import case.a.{S}

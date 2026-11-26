@@ -1,0 +1,12 @@
+// case: E0519-N40
+// spec: surface/02 字段可见性（FV-3 #6）：类型集约束仅部分候选公开，经 mut 借用传参投影报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+fn bump(mut v: i64) -> void { v = v + 1 }
+pub fn bad<T: a.A | a.B>(mut x: T) -> void { bump(mut x.mixed_v) }

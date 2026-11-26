@@ -1,0 +1,5 @@
+module variant_vis_error
+
+pub error Err {
+  Bad { pub code: i32, pkg detail: i32 },
+}

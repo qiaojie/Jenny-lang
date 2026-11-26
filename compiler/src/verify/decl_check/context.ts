@@ -2,6 +2,7 @@
 import { declKeyOfDecl, identName, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
 import {
   type Expr,
+  type FieldDecl,
   type FnDecl,
   type ReturnSpec,
   type Stmt,
@@ -23,10 +24,10 @@ import { type SemaDiagnostic } from "../ownership_checker.ts";
 import { type TypeIdEntry } from "../../sema/type_id.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "../type_wellformed.ts";
-import { type FixCode, FIX, E0345 } from "./codes.ts";
+import { type FixCode, FIX, E0345, E0519 } from "./codes.ts";
 import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj, isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
 import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from "./decl_index.ts";
-import { type DeclRef } from "../../resolve/module_paths.ts";
+import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
  * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 29 个（上限 32，FC-4）。
@@ -103,8 +104,11 @@ const notes = {
 
 const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles);
 
-/** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记） */
-const curModKey = moduleKeyOf(file);
+/** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
+const sameFileBp = file.pkgModKey === undefined && file.module === null
+  ? blueprints.find((b) => b.span.file === file.span.file && (b.pkgModKey !== undefined || b.module !== null))
+  : undefined;
+const curModKey = sameFileBp !== undefined ? moduleKeyOf(sameFileBp) : moduleKeyOf(file);
 
 const predIx = baseIndex({
   ...idx,
@@ -759,4 +763,31 @@ export const commitExtOpaque = (dc: DeclCheckCtx, e: Expr, ty: TypeExpr): void =
     n.ty = ty;
     n.ext = src;
   });
+};
+
+/**
+ * P-26 字段可见性单一判定（surface/02 §1.1，台账 D61）：
+ * `pub` 字段先短路返回 true（保护内建 `Range` 等无模块键条目）；其余字段查 `structModKeys`，
+ * 缺失时失败关闭返回 false，命中时统一经 `canSeeInModule` 按定义模块与当前模块键判定。
+ */
+export const isFieldVisible = (dc: DeclCheckCtx, structKey: string, field: FieldDecl): boolean => {
+  if (field.vis === "pub") return true;
+  const defModKey = dc.in.idx.structModKeys.get(structKey);
+  if (defModKey === undefined) return false;
+  return canSeeInModule(field.vis, defModKey, dc.in.curModKey);
+};
+
+/**
+ * 在已知结构体字段存在之后校验其可见性，不可见时发 `E0519_FIELD_NOT_VISIBLE` 并返回 false。
+ * 若 `structKey` 不在索引中或 `fieldName` 不是字段（如方法名），返回 true 不发诊断。
+ */
+export const checkFieldVisible = (dc: DeclCheckCtx, structKey: string, fieldName: string, span: SourceSpan): boolean => {
+  const st = dc.in.idx.structs.get(structKey);
+  if (st === undefined) return true;
+  const fld = st.members.find((m): m is FieldDecl => m.kind === "FieldDecl" && m.name === fieldName);
+  if (fld === undefined) return true;
+  if (isFieldVisible(dc, structKey, fld)) return true;
+  const visDesc = fld.vis === "pkg" ? "包内可见（`pkg`）" : "模块内私有";
+  diag(dc, E0519, `结构体 \`${st.name}\` 的字段 \`${fieldName}\` 为${visDesc}，当前模块不可见`, span);
+  return false;
 };

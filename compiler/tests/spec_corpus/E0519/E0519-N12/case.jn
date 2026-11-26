@@ -1,0 +1,13 @@
+// case: E0519-N12
+// spec: surface/02 字段可见性（FV-7）：跨模块 impl 块不豁免私有字段可见性，读 self.priv_v 报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+impl a.S {
+  pub fn bad(self) -> i64 { return self.priv_v }
+}

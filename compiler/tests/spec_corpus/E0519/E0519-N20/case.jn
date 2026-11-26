@@ -1,0 +1,11 @@
+// case: E0519-N20
+// spec: surface/02 字段可见性（FV-3 #2）：经显式解引用 (*h).priv_v 写私有字段报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+pub fn bad(mut h: heap a.S) -> void { (*h).priv_v = 2 }

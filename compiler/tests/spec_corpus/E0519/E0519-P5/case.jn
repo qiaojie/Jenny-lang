@@ -1,0 +1,11 @@
+// case: E0519-P5
+// spec: surface/02 字段可见性（FV-3 #6）：类型集约束所有候选的该字段均 pub 时投影放行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型函数参数，自动驱动不合成
+
+module case
+import case.a
+
+pub fn read_pub<T: a.A | a.B>(x: T) -> i64 { return x.pub_v }

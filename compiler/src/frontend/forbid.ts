@@ -17,6 +17,7 @@ export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 export const E0113 = "E0113_PIPE_MULTIPLE_PLACEHOLDERS";
 export const E0114 = "E0114_BLUEPRINT_SIGNATURE_MISMATCH";
 export const E0115 = "E0115_PUB_ITEM_NOT_IN_BLUEPRINT";
+export const E0118 = "E0118_PRIVATE_ITEM_IN_BLUEPRINT";
 export const E0223 = "E0223_OWN_REPEATED";
 export const W0304 = "W0304_AMBIGUOUS_NULLABLE_ELEMENT";
 export const E0501 = "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE";
@@ -37,6 +38,7 @@ export const FIX_E0113 = "每个管道右侧至多一个 `_` 占位：删去多�
 export const FIX_E0223 = "`own` 只写一次。";
 export const FIX_E0501 = "禁通配符导入：写具名导入 import a.b.{x, y}；模块声明需要配对的 .jni/.jn 文件。";
 export const FIX_E0108 = "这个 pub fn (mut self) 改了字段。在签名上加 ensures，写明字段怎么变。";
+export const FIX_E0118 = "给 .jni 蓝图中的顶层声明加上 pub 或 pkg 可见性修饰符，或将模块内私有声明移至配对的 .jn 实现文件。";
 
 /** 词法/语法诊断的码。`.jni` 与 `.jn` 分开；其余路径按实现文件计。 */
 export function parseErrorCode(file: string): typeof E0105_JNI | typeof E0105_JN {

@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+fn helper() -> i64
+pub fn ok() -> i64
+```

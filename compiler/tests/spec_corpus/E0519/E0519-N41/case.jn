@@ -1,0 +1,12 @@
+// case: E0519-N41
+// spec: surface/02 字段可见性（FV-3 #6）：经类型集别名展开后部分候选私有，读投影报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+type AB = a.A | a.B
+pub fn bad<T: AB>(x: T) -> i64 { return x.mixed_v }

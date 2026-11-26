@@ -1,0 +1,5 @@
+```jenny_decl
+module jni_priv_static
+
+@tls static PRIV_S: i64 = 1
+```

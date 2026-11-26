@@ -142,3 +142,41 @@
    - `library/builtin/` 的 `@builtin` 内建蓝图豁免。
    - 新登记一个码：第 0 步按 next/08 取 `E0117` 之后的空号，名字建议 `…_PRIVATE_ITEM_IN_BLUEPRINT`，先在注册表登记再用。
    - P-26 自己的两个探针件（`probes/same/c.jni`、`v2/fx/app/lib/pj.jni`）是历史证据，不改；本单在 `docs/tests/<日期>_p26_step0/` 下的副本里按新规则调整。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-26）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 撤回变异第 5 刀（mergePairedAst 退回以 .jn 为准）：E0114 已逼两侧一致，只靠配对单元内的探针，这一刀可能不红。要补一个“下游导入依赖 .jni 独有信息”的跨模块探针，例如 .jn 重述 struct 时省略字段 pub（沿用 .jni 的 pub），或省略 .jni 已写的默认值；下游模块读这个字段、构造时省略这个字段都应零诊断。用这个探针确认这一刀变红。
+- §4.2 撤回清单缺 FV-3 第 7 类 delegate：补一刀“ImplDecl 的 DelegateClause 不调 checkFieldVisible”，在 --allow-vnext 下验证变红。decl_rules 给 delegate 目标新增的 E0339 存在性检查，在日志的新增拒绝口径里单列，依据写 FV-3“先判存在、再判可见”，并用 --allow-vnext 的 impact_scan 实测为 0 佐证。
+- 设计卡写明使用点模块键的取法：取表达式所在文件的模块键（modKeyIn(当前文件, headKey)）。另补两组探针：① .jni 的 jenny_test 区读写本模块私有字段，在包模式和无包直检（sema/check 中 pkg === null）两个入口都零诊断；② 依赖模块的实现经 checkDeclRulesWithIndex(depImpl, …) 定型时，按依赖自己的模块判可见，不误用入口模块。
+- ModulePaths.canSee 改为复用 canSeeInModule 时，顶层声明的可见性必须保持逐字不变。原 canSee 对无修饰符恒返回 false，pkg 按 currentPkg 比较（区分 null 与空串）；canSeeInModule 写的是“pkgId 非空且相等”。实施时逐项核对两者在无清单模式（pkgId 为空串）和未盖章文件上是否等价，不等价就保留原比较式，或在日志写明差异与依据；impact_scan 零意外作为佐证。
+- isFieldVisible 先对 pub 字段短路返回 true，再查 structModKeys。缺键时失败关闭（判不可见），只作用于非 pub 字段，避免内建 Range 或将来合成的结构体的 pub 字段被误报。
+- regress 若因 E0519 / E0118 让 compiler/tests 下 .ts 测试脚本的内嵌源码变红（impact_scan 不覆盖这些），改写时逐条列进日志的“测试改写”一节，说明属于预期的语义收紧，不是回退。
+- surface/02 §1 补写“类型体”条时，invariant 的“.jn 可省略、写出须一致、不可单方面新增”引现行 §1 的“契约免重复”条为依据；字段默认值的同款口径引 P-26 §4.5 12a；字段可见性引用户 2026-11-26 第 1 项。不另起新表述。
+- FV-3 第 3 类明列了 new stack 的操作数，探针矩阵补一例 new stack T { … } 命名或省略不可见字段（如在门禁内，就放在 --allow-vnext 下），确认它和 new heap 走同一个 checkConstruct。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施 Agent**：`agy-code`（2026-11-26）
+- **核心提交**：`67b077a4`（`feat(spec+compiler)`：规范、生成物、编译器实现、75 条新增语料、单测与回测清单）+ 收尾文档提交（见任务日志与 `git log`）
+- **完成内容**：
+  1. **规范与生成物**：更新 [`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)（§1 表与类型体 `struct` 字段可见性/默认值/`invariant` 条款、新增 §1.1 `FV-1`～`FV-13`、§4.3、附录 A）、[`next/00`](../design/specs/next/00_syntax_and_control_flow.md)（附录 A 拆分 `VariantField`）、[`next/08`](../design/specs/next/08_diagnostics_registry.md)（登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 与 `E0519_FIELD_NOT_VISIBLE`，扩展 `E0114` 说明）、[`next/10`](../design/specs/next/10_builtins_registry.md)（§0 布局字段可见性注记）；运行 `grammar-sync` 与 `diag-sync`，四项 `*-check` 零漂移；
+  2. **编译器实现（全为根本解决，零临时补丁）**：在 `resolve/module_paths.ts` 新增 `canSeeInModule`（保留 `ModulePaths.canSee` 原式逐字等价）；在 `decl_index.ts` / `context.ts` 落地 `structModKeys`、`isFieldVisible`（`pub` 短路、非 `pub` 缺键失败关闭）与 `checkFieldVisible`；打通 `E0519` 七类受控站点（读、写、`FV-5(b)` 构造、`11a` 解构、函数类型字段调用、类型集全候选投影、`delegate` 存在性与可见性）；在 `syntax/core_decl/index.ts` 落地 `parseVariantField`（`E0105`）；在 `blueprint_signature.ts` 补齐配对 `struct` 字段可见性/默认值/`invariant` 一致性（`E0114`）；在 `syntax_checker.ts` / `sema/check.ts` / `check_file.ts` 落地 `E0118` 覆盖 8 类顶层声明并保证直检 `.jni` 单报不偏移；连带修复 `AssignStmt` `heap Alias` 展开（C3）与 `Self` 读展开；
+  3. **语料、单测与第 0 步 8 项补充**：新增 75 条规范语料（`E0519-N1`～`N42` / `P1`～`P12`、`E0118-N1`～`N8` / `P1`、`E0114-N36`～`N41` / `P21`、`E0105-N22`～`N25` / `P3`），迁移 `E0513-P1/lib/ty.jn` 补 `pub`，新增 `diagnostics/run_tests.ts` 直检 `.jni` 与 `jenny_test` 包模式/无清单模式单测，逐项落实第 0 步核对全部 8 项补充；
+  4. **提交态实测验证（导出副本 `67b077a4`）**：`regress.ts` **41/41 通过**、`--catalog` **309/309 一致**、`spec_corpus` **2288 条（run 2259/2259）**、E23/E24 **0/0 健全性缺陷**、新种子 fuzz `941491000` & `941491001`（各 3000 次）**0/0 健全性缺陷**、`patch_census` **+0 净变化**、默认与 `--allow-vnext` 双遍 `impact_scan` 均为 **8/0/10 零意外**（`library/`、`benchmarks/` 零新增诊断）、**11/11 撤回变异全部变红**；
+  5. **台账与提案**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D61` / `D77` 推进至 `待验收`（轨迹追加“已修，待验收线关闭”；`D76` 保持开放不动）；[`P-26`](../design/specs/proposal/struct_field_visibility_proposal.md) 卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 同步为实施完成、自检通过待独立验收；详细记录见 [`docs/log/tasks/T-20261117-p26-field-visibility.md`](../log/tasks/T-20261117-p26-field-visibility.md)。
+- **未做 / 交接**：`D76`（方法可见性，另案）；`invariant` 全 `pub` 警告（P-26 #10 暂不加）；`regress --full` / `--with-cli` 按交接单第 10 条留验收线执行。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-26），验收对象 `9700a7e6`，报告 [`2026-11-26_p26_field_visibility_acceptance.md`](../tests/2026-11-26_p26_field_visibility_acceptance.md)
+- **门禁（主控实测）：** `regress --full` 41/41、`--catalog` 一致、`patch_census` 净 0、`impact_scan` 预测外变化 0、新种子 `941491002` 健全性缺陷 0 / 0
+- **撤回变异：** 验收线自做 6 刀，W1（`pkg` 同包比较）、W2（FV-5(b) 取代 `E0314`）、W3（配对字段可见性）、W5（类型集全候选）精准变红；W6（`Self` 宿主分支）只有留出探针变红，W4（`@builtin` 豁免）在用户代码里不可达，均记为告知项
+- **留出探针：** 五维 50 格，待验提交 50/50 符合；基线上 14 条正例一致，36 条反例全部漏报
+- **修法性质：** 全部根本解决，无临时措施
+- **台账 / 提案：** `D61`、`D77` 追加“已验收（根本）”；P-26 状态追加“已验收”；新登记 `D284`（`impl` 内 `other: Self` 读字段报 `E0348`，基线既有能力缺口，不阻塞本单）

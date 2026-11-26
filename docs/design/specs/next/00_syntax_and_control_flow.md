@@ -597,8 +597,9 @@ EnumDecl        = [ AttributeList ] , [ Visibility ] , "enum" , Ident , [ TypePa
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
                   { ( ConstDecl | FieldDecl | InvariantClause | InvariantBlock | DelegateClause ) , [ "," ] } , "}" ;   (* 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9） *)
-FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;
-FieldList       = FieldDecl , { ( "," | "\n" ) , FieldDecl } , [ "," ] ;
+FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;   (* 仅用于 StructDecl；字段可见性见 surface/02 §1.1，P-26 *)
+VariantField    = Ident , ":" , TypeExpr , [ "=" , Expr ] ;   (* 枚举 / 错误变体记录载荷字段不设可见性修饰符，P-26 #2 / FV-10 *)
+FieldList       = VariantField , { ( "," | "\n" ) , VariantField } , [ "," ] ;
 InvariantClause = "invariant" , Expr ;
 InvariantBlock  = "invariant" , "{" , { Expr } , "}" ;   (* 块形式 = 各表达式之合取；C1.4 前置裁定：seed_10 实扫 10/20 文件使用块形式，为自然创作形态 *)
 DelegateClause  = "delegate" , TypePath , "to" , "self" , "." , Ident ;   (* deferred：随 next/01 卷回归，见附录 B.3 *)

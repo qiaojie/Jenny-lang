@@ -1,0 +1,12 @@
+// case: E0519-N6
+// spec: surface/02 字段可见性（FV-3 #1）：@safe 下经 arena S 读私有字段报 E0519 且不误发 W0307
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+@safe("test")
+pub fn bad(p: arena a.S) -> i64 { return p.priv_v }

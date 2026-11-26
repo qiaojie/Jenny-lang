@@ -1,0 +1,7 @@
+// case: E0105-N22
+// spec: next/00 附录 A VariantField（P-26 #2）：enum 记录变体字段不可写 pub，报 E0105
+// expect: E0105
+// mode: run
+// milestone: M5
+
+enum E { A { pub x: i64 } }

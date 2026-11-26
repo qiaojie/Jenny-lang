@@ -92,6 +92,8 @@ export const E0226 = "E0226_DROP_HOOK_ON_VIEW_TYPE";
 
 export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
 
+export const E0519 = "E0519_FIELD_NOT_VISIBLE";
+
 export const E0704 = "E0704_CROSS_DOMAIN_SEND";
 
 export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
@@ -192,6 +194,7 @@ export const FIX = {
   [E0517]: "drop impl 禁止特化：只能为不可实例化目标（非泛型，或目标的每个实参都是 impl 形参且互不相同，不要求顺序）写 impl drop。",
   [E0226]: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。泛型钩子类型不要以视图实参实例化，或把字段换成拥有值类型（如 String）。",
   [E0518]: "经类型头调用关联函数/常量时多个 impl 目标可匹配且无法唯一选定：改写目标模式使其不相交，或给出期望类型使返回类型只匹配一个 impl（如 `val w: W<i32> = W.mk()`），或经接收者分派。",
+  [E0519]: "结构体字段默认模块内私有，`pkg` 仅同包可见，`pub` 全包可见：若需跨模块访问，请在结构体定义处将字段改为 `pub` / `pkg`，或改用该模块提供的构造函数与访问方法。",
 
   [E0704]: "顶层 static 必须显式包装为 shared(mode) T、FiberLocal<T> 或 ThreadLocal<T>；编译期不可变常量请改用 const。",
   [E0713]: "ThreadLocal<T> 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T、BumpArena、gc T）；需要域局部存储时请使用 @tls static 或 FiberLocal<T>。",

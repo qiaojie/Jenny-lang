@@ -1,0 +1,11 @@
+```jenny_decl
+module jni_priv_all8
+
+fn priv_fn() -> i64
+struct PrivStruct { x: i64 }
+enum PrivEnum { A }
+error PrivErr { E }
+trait PrivTrait { fn m(self) -> i64 }
+type PrivAlias = i64
+const PRIV_C: i64 = 1
+```

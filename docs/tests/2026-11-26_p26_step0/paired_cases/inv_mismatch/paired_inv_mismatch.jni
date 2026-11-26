@@ -1,0 +1,9 @@
+```jenny_decl
+module paired_inv_mismatch
+
+pub struct Counter {
+  n: i64,
+  pub cap: i64,
+  invariant self.n <= self.cap
+}
+```

@@ -1,0 +1,2 @@
+module case
+pub struct S { pub pub_v: i64, pkg pkg_v: i64 }

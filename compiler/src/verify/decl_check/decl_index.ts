@@ -45,6 +45,8 @@ export interface VariantInfo {
 
 export interface DeclIndex {
   readonly structs: Map<string, StructDecl>;
+  /** 结构体唯一名 → 定义所在模块的包级模块键（P-26 字段可见性判定） */
+  readonly structModKeys: Map<string, string>;
   readonly enums: Map<string, EnumDecl | ErrorDecl>;
   readonly onlyEnums: Map<string, EnumDecl>;
   readonly errors: Map<string, ErrorDecl>;
@@ -85,6 +87,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
   /** 声明的唯一名：此后全部索引表（structs、enums、fns、`${宿主}.${成员}`……）都按它登记 */
   const U = (f: ModuleFile, name: string): string => unameOfKey(declKeyOfDecl(modKeyOf(f), name));
   const structs = new Map<string, StructDecl>();
+  const structModKeys = new Map<string, string>();
   const enums = new Map<string, EnumDecl | ErrorDecl>();
   const onlyEnums = new Map<string, EnumDecl>();
   const errors = new Map<string, ErrorDecl>();
@@ -130,6 +133,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
   };
   const idx: DeclIndex = {
     structs,
+    structModKeys,
     enums,
     onlyEnums,
     errors,
@@ -200,9 +204,11 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
         idx.localTypes.add(U(f, d.name));
       }
       if (d.kind === "StructDecl") {
-        idx.structs.set(U(f, d.name), d);
+        const un = U(f, d.name);
+        idx.structs.set(un, d);
+        idx.structModKeys.set(un, modKeyOf(f));
         for (const m of d.members) {
-          if (m.kind === "ConstDecl") idx.constDecls.set(`${U(f, d.name)}.${m.name}`, m);
+          if (m.kind === "ConstDecl") idx.constDecls.set(`${un}.${m.name}`, m);
         }
       } else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
         const un = U(f, d.name);

@@ -99,6 +99,27 @@ function parseFieldDecl(p: Parser): FieldDecl {
   return { kind: "FieldDecl", vis, name: name.value, type, default: def, span: mergeSpans(start, end) };
 }
 
+/** VariantField：枚举 / 错误记录变体字段不设可见性修饰符（P-26 #2 / FV-10） */
+function parseVariantField(p: Parser): FieldDecl {
+  let start = p.peek().span;
+  if (p.at("pub") || p.at("pkg")) {
+    const vTok = p.next();
+    start = vTok.span;
+    p.error(`变体记录载荷字段不设可见性修饰符 \`${vTok.value}\`（字段随所属变体可见，P-26 FV-10）`, vTok.span);
+  }
+  const name = p.expectIdent("变体字段名");
+  p.expect(":", "字段类型标注 `:`");
+  const type = p.parseTypeExpr();
+  let def = null;
+  let end = type.span;
+  if (p.at("=")) {
+    p.next();
+    def = p.parseExpr(0);
+    end = def.span;
+  }
+  return { kind: "FieldDecl", vis: null, name: name.value, type, default: def, span: mergeSpans(start, end) };
+}
+
 function parseDelegateClause(p: Parser): StructMember & { kind: "DelegateClause" } {
   const kw = p.expect("delegate");
   const target = p.parseTypeName();
@@ -135,7 +156,7 @@ function parseVariant(p: Parser, allowMessage: boolean): VariantDecl {
     for (;;) {
       p.skipSemis();
       if (p.at("}")) break;
-      recordPayload.push(parseFieldDecl(p));
+      recordPayload.push(parseVariantField(p));
       if (p.at(",")) p.next();
       else if (!p.atKind("semi")) break;
     }
@@ -472,7 +493,7 @@ export const feature: SyntaxFeature = {
   covers: [
     "ModuleFile", "ModuleDecl", "ModulePath", "ImportDecl", "IdentList", "TopLevelDecl",
     "Visibility", "ErrorDecl", "ErrorVariant", "EnumDecl", "EnumVariant", "StructDecl",
-    "FieldDecl", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
+    "FieldDecl", "VariantField", "FieldList", "InvariantClause", "InvariantBlock", "DelegateClause", "TraitDecl",
     "AssocTypeDecl", "AssocTypeBinding", "TraitMethodDecl", "ImplDecl", "ConstDecl", "TypeAliasDecl", "StaticDecl", "AttributeList", "Attribute", "AttrArg",
   ],
   declParser: {

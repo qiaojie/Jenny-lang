@@ -1,0 +1,11 @@
+// case: E0519-N24
+// spec: surface/02 字段可见性（FV-5(b)）：跨模块结构体字面量省略无默认值的私有字段报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+pub fn bad() -> a.S { return a.S { pub_v: 1, pkg_v: 2 } }

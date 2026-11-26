@@ -1,0 +1,24 @@
+// case: E0519-P7
+// spec: surface/02 字段可见性（FV-3 #1/#2）：跨模块经 heap / borrow / @safe arena / get()? / ?. 读写 pub 字段均放行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含外部合成的 arena / borrow / handle 参数（自动驱动合成空 arena 句柄会触发 ARENA_STALE_ACCESS）
+
+module case
+import case.a
+
+pub fn rd_heap(h: heap a.S) -> i64 { return h.pub_v }
+pub fn wr_heap(mut h: heap a.S) -> void { h.pub_v = 2 }
+pub fn rd_guard(g: borrow a.S) -> i64 { return g.pub_v }
+pub fn wr_guard(h: handle a.S) -> void ! HandleError {
+  var g: borrow(mut) a.S = h.get_mut()?
+  g.pub_v = 2
+}
+@safe("test")
+pub fn rd_arena(p: arena a.S) -> i64 { return p.pub_v }
+@safe("test")
+pub fn wr_arena(p: arena(mut) a.S) -> void { p.pub_v = 2 }
+pub fn rd_opt(o: a.S?) -> i64? { return o?.pub_v }
+pub fn rd_handle(h: handle a.S) -> i64 ! HandleError { return h.get()?.pub_v }
+pub fn wr_handle(h: handle a.S) -> void ! HandleError { h.get_mut()?.pub_v = 2 }

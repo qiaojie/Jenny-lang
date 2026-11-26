@@ -1,0 +1,14 @@
+// case: E0519-P8
+// spec: surface/02 §1（第 0 步核对 #1 / 撤回变异 #5 锚点）：配对模块 .jn 合法省略 .jni 的字段 pub 与默认值，下游模块依赖合并后以 .jni 为准读 pub_v 并省略 priv_d 构造
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+pub fn use_p() -> i64 {
+  val p: a.P = a.P { pub_v: 12 }
+  assert(p.pub_v == 12)
+  return p.pub_v
+}
