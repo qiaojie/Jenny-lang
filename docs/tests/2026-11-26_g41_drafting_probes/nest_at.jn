@@ -1,0 +1,3 @@
+module nest_at
+
+fn f() -> bool { return [(1, 2)] == [(1, 2)] }

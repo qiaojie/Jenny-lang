@@ -1,0 +1,3 @@
+module empty_arr
+
+fn f() -> bool { return [] == [] }

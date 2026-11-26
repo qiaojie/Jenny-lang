@@ -1,0 +1,3 @@
+module a_int_eq
+
+fn f() -> bool { return [1, 2] == [1, 2] }

@@ -1,0 +1,5 @@
+module for_a
+
+fn f() -> i64 { var s: i64 = 0
+ for x in [1, 2, 3] { s = s + x }
+ return s }
