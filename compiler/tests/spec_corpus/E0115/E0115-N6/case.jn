@@ -1,0 +1,12 @@
+// case: E0115-N6
+// spec: surface/02 §1（台账 D264 连带修复）：配对模块中 .jn 的 impl 块声明未在 .jni 出现的 pub const 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+impl S {
+  pub const EXTRA: i64 = 7
+  pub fn get(self) -> i64 { return self.x }
+}

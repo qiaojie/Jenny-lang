@@ -1,0 +1,17 @@
+// case: E0317-P10
+// spec: surface/02 §1（台账 D264）：.jn 不重述 .jni 已声明的顶层 const 与 impl 关联常量，直接使用并允许定义 .jn 私有 const，jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+const PRIV: i64 = 1
+impl S {
+  pub fn add(self) -> i64 { return self.x + S.STEP }
+}
+pub fn good() -> i64 {
+  val s: S = S { x: BASE }
+  val r: i64 = s.add() + PRIV
+  assert(r == 43)
+  return r
+}

@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub struct S { pub x: i64 }
+impl S {
+  pub fn get(self) -> i64
+}
+```

@@ -50,10 +50,11 @@ import {
 } from "../verify/bound_alias.ts";
 import { printType } from "./ast_printer.ts";
 import { E0114, E0115 } from "./forbid.ts";
+import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
 
 export interface SigMismatch {
-  readonly code: typeof E0114 | typeof E0115;
+  readonly code: typeof E0114 | typeof E0115 | typeof E0317;
   /** 落点：.jn 实现侧对应的声明 */
   readonly span: SourceSpan;
   readonly message: string;
@@ -62,6 +63,7 @@ export interface SigMismatch {
 
 export const FIX_E0114 = "让 .jn 的声明、签名、属性、可见性与类型体与 .jni 逐成分一致（属性与可见性可在 .jn 省略以沿用 .jni）；要改声明，两边一起改。";
 export const FIX_E0115 = "在配对的 .jni 蓝图中声明这个 pub 项，或去掉 .jn 中的 pub 修饰使其成为模块内私有项。";
+export const FIX_E0317_PAIRED = "删去 .jn 中重述的 const / static 声明，直接使用 .jni 蓝图里已声明的同名常量或静态变量。";
 
 interface AliasIndex {
   readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
@@ -766,6 +768,17 @@ export function blueprintSignatureMismatches(
   const bpTraits = new Map<string, TraitDecl>();
   const bpAliases = new Map<string, TypeAliasDecl>();
   const bpTopNames = new Set<string>();
+  const bpTopConstStatic = new Set<string>();
+  const bpImplConsts = new Map<string, Set<string>>();
+  for (const [key, blks] of bpCol.impls) {
+    const names = new Set<string>();
+    for (const blk of blks) {
+      for (const m of blk.decl.members) {
+        if (m.kind === "ConstDecl") names.add(m.name);
+      }
+    }
+    if (names.size > 0) bpImplConsts.set(key, names);
+  }
   for (const it of bp.items as readonly TopDecl[]) {
     if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
       bpTypeBodies.set(it.name, it);
@@ -776,7 +789,10 @@ export function blueprintSignatureMismatches(
     } else if (it.kind === "TypeAliasDecl") {
       bpAliases.set(it.name, it);
       bpTopNames.add(it.name);
-    } else if (it.kind === "ConstDecl" || it.kind === "StaticDecl" || it.kind === "FnDecl") {
+    } else if (it.kind === "ConstDecl" || it.kind === "StaticDecl") {
+      bpTopNames.add(it.name);
+      bpTopConstStatic.add(it.name);
+    } else if (it.kind === "FnDecl") {
       bpTopNames.add(it.name);
     }
   }
@@ -821,10 +837,19 @@ export function blueprintSignatureMismatches(
           });
         }
       }
+    } else if ((it.kind === "ConstDecl" || it.kind === "StaticDecl") && bpTopConstStatic.has(it.name)) {
+      // 台账 D264（2026-11-26 用户裁定、设计卡 FC-2）：配对 .jn 禁止重述 .jni 已声明的顶层 const / static，一律报 E0317
+      const kw = it.kind === "ConstDecl" ? "const" : "static";
+      out.push({
+        code: E0317,
+        span: it.span,
+        message: `.jn 不得重述 .jni 已声明的顶层 \`${kw} ${it.name}\`（surface/02 §1，台账 D264）`,
+        fixRecipe: FIX_E0317_PAIRED,
+      });
     }
   }
 
-  // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）
+  // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）与 `impl` 关联常量重述（D264，E0317）
   for (const it of im.items as readonly TopDecl[]) {
     if (it.kind === "FnDecl") {
       if (it.vis === "pub" && !bpFns.has(it.name)) {
@@ -838,6 +863,7 @@ export function blueprintSignatureMismatches(
     } else if (it.kind === "ImplDecl") {
       const key = implKeyOf(it, aliases);
       const label = printType(it.forType ?? it.target);
+      const bpConsts = bpImplConsts.get(key);
       for (const m of it.members) {
         if (m.kind === "FnDecl" && m.vis === "pub" && !bpFns.has(`${key}.${m.name}`)) {
           out.push({
@@ -846,6 +872,22 @@ export function blueprintSignatureMismatches(
             message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${label}.${m.name}\`（surface/02 §1）`,
             fixRecipe: FIX_E0115,
           });
+        } else if (m.kind === "ConstDecl") {
+          if (bpConsts?.has(m.name)) {
+            out.push({
+              code: E0317,
+              span: m.span,
+              message: `.jn 不得重述 .jni 已声明的 \`${label}\` 关联常量 \`const ${m.name}\`（surface/02 §1，台账 D264）`,
+              fixRecipe: FIX_E0317_PAIRED,
+            });
+          } else if (m.vis === "pub") {
+            out.push({
+              code: E0115,
+              span: m.span,
+              message: `.jn 声明了未在 .jni 蓝图出现的 \`pub const ${label}.${m.name}\`（surface/02 §1）`,
+              fixRecipe: FIX_E0115,
+            });
+          }
         }
       }
     } else if (

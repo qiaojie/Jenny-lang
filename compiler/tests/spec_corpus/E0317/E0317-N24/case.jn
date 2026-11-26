@@ -1,0 +1,11 @@
+// case: E0317-N24
+// spec: surface/02 §1（台账 D264，用户 2026-11-26 裁定）：配对模块中 .jn 重述 .jni 已声明的顶层 @tls static 一律报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 报 E0317 的反例，不执行
+
+module case
+@tls pub static COUNTER: i64 = 0
+pub fn good() -> i64 { return COUNTER }
