@@ -135,3 +135,12 @@
 - **验证：** 导出副本 `git archive 53b6c2f6` 实测：`regress.ts` **41 / 41 通过**（118.0s；E18 `jrt_tests` 95 passed、E19 `tsc` 0 错误、E20 `exec_tests` 96 passed、E23/E24 健全性缺陷 0/0、E41 分歧 0）；`regress.ts --catalog` **309 / 309 一致**；新种子 `fuzz.ts --n 3000 --seed 20280028 --show 0` 变异体 2197、204937 步、健全性缺陷 0/0、R5b 0；导出副本变异自验 **M2 变红**（`neg_vec_reserve_over_cum` 失败）、**M7 实测通过**（给 `vec.jni` `Vec.get_opt` 加 `requires` 跑 `builtin-sync` 后零改 `jrt.ts`：`v.get_opt(5)` 自动报 `INDEX_OUT_OF_BOUNDS` 且 `jrt_tests.ts` R1 守卫变红）。最终 HEAD 跑 `preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` 全项通过。
 - **下一步：** 交 `claude-acceptance` 做返工复核验收。
 - **任务日志：** [`docs/log/tasks/T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-11-26；验收对象 `4a6014fb`
+- **报告：** [`2026-11-26_builtin_size_index_faults_acceptance_rework.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework.md)
+- **门禁实测：** `regress --full` 41/41，E16x 差异 0；`--catalog` 309/309；`preflight` 全部通过；`impact_scan` 只有预测内 1 条；fuzz 种子 `20280029` 健全性缺陷 0/0。
+- **退回项：** R1～R3 全部关闭。M2 已变红；M7 改为自动生效，守卫测试也会变红。修法性质 4 项均为根本解决。
+- **台账：** `D278`、`D279` 已验收；`T14` 已验收退役；`G-37` 已验收。新登记 `D283`（宿主名 5 类与运行期对不上，加 `requires` 不会自动生效；当前无行为影响，守卫测试可拦）；`D282` 仍开放。
