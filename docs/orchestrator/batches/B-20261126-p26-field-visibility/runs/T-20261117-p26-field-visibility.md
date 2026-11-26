@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261117-p26-field-visibility.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-p26-field-visibility
-- 工作分支：orch/T-20261117-p26-field-visibility；最新提交：a03387cd
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h9m（Agent 1h9m + 测试 0s）；消耗：agy 1.34M · claude 3.49M ($2.50)
+- 工作分支：orch/T-20261117-p26-field-visibility；最新提交：36c8bff4
+- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h15m（Agent 1h9m + 测试 5m57s）；消耗：agy 1.34M · claude 3.49M ($2.50)
 
 ## 状态迁移
 
@@ -17,10 +17,11 @@
 | 2026-11-26 18:46:30 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 da125cb2 并推送 |
 | 2026-11-26 18:52:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-26 19:32:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6722e47d |
+| 2026-11-26 19:38:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261117-p26-field-visibility |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
+| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261117-p26-field-visibility | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 要求从本批次 docs/orchestrator/batches/B-2026112 | 低 | 待处理 | [issues/T-20261117-p26-field-visibility.md](issues/T-20261117-p26-field-visibility.md) | — |
+| P01 | T-20261117-p26-field-visibility | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 要求从本批次 docs/orchestrator/batches/B-2026112 | 低 | 已处理 | [issues/T-20261117-p26-field-visibility.md](issues/T-20261117-p26-field-visibility.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -99,6 +99,12 @@
 - **做了什么**：已完成 P-26 结构体字段可见性的全部规范、文法、诊断、编译器实现与测试落地，并同步关闭了配对结构体一致性（E0114 补齐字段可见性、默认值与 invariant）及蓝图私有顶层声明检查（E0118）。在提交态导出副本上全量回归 41/41 通过，两个新种子各 3000 轮模糊测试零健全性缺陷，默认与 vNext 两遍全仓影响面扫描均零意外变化，11 项撤回变异全部精准变红，且预检 8/8 通过。方法可见性（D76）与全公开字段 invariant 警告按原拍板未并入，本单已自检通过，可进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m49s · 测试耗时 0s · Token 702.2k（in 553.3k / out 148.9k / think 31.4k / cache 16.66M） · 2 轮
 - **相关产出**：提交 `6722e47d` · [docs/log/tasks/T-20261117-p26-field-visibility.md](../../../log/tasks/T-20261117-p26-field-visibility.md) · [docs/handoff/T-20261117-p26-field-visibility.md](../../../handoff/T-20261117-p26-field-visibility.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-26 19:38:23 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261117-p26-field-visibility。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m57s
+- **相关产出**：提交 `36c8bff4`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -106,8 +112,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261117-p26-field-visibility · P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h9m（Agent 1h9m + 测试 0s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 1h15m（Agent 1h9m + 测试 5m57s）
 - **累计 Token 与费用**：agy 1.34M · claude 3.49M ($2.50)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261117-p26-field-visibility.md) · [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [详细流水](runs/T-20261117-p26-field-visibility.md)
 - **需你留意的任务事项（共 5 项）**：
