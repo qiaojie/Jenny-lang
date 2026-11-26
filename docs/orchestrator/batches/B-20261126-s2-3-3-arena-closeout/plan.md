@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
-| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
+| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,6 +33,7 @@
 | P09 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 | P10 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 | P11 | T-20261126-s2-3-3-arena-closeout | S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、：S2.3-3 按用户 Q1 选 B 放 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
+| P12 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·orchestrator·独立复核】验收线新登记台账仍用占位号（D_NEW_1、D_NEW_2），已由主控领号替换为 D280、D281；验收线可直 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -242,6 +243,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-s2-3-3-arena-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m50s
 - **相关产出**：提交 `09bbfa20`
+
+#### 步骤 11：独立返工复核（PASS_WITH_NOTES）（2026-11-26 17:43:07 +09:00）
+
+- **做了什么**：这一轮按您选的 A 做了：上次那两条比规范更严的检查已经撤掉。一条是句柄的临时 guard 不再静态加锁，另一条是 Arena 借用存活时用 mut 把 BumpArena 传出去也不再报错，这两种情况都交给运行期安全兜底；Arena 链式调用里直接 own/drop 所属 arena 的写法仍然报错。我把上次的 14 组探针全部重跑了一遍，结果都符合新口径，又做了 2 刀撤回测试，都能被测试抓到。全量回归 41/41 通过，没有安全问题，所以这一单判为已验收，相关台账和提案状态已经收尾。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m56s · 测试耗时 3m10s · Token 3.31M（in 26 / out 11.2k / think 1.4k / cache 3.24M） · $1.38 · 15 轮
+- **相关产出**：提交 `a9994a59` · [docs/tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md](../../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md) · [docs/handoff/T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -273,11 +280,11 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h31m（Agent 1h21m + 测试 9m14s）
-- **累计 Token 与费用**：agy 2.05M · claude 12.63M ($6.51)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 1h36m（Agent 1h23m + 测试 12m24s）
+- **累计 Token 与费用**：agy 2.05M · claude 15.94M ($7.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [详细流水](runs/T-20261126-s2-3-3-arena-closeout.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 基线 032d744e 实测 skip_gate --census 为 gated 35/1（S3.4 31、S2.3–S4.1 4），较交接单 3ae67217 的 40/1 少 5 条；本单收口后为 gated 31/0（全归 S3.4，S2.3 与接受单元 gated/capability 均为 0）。
   - G-39 与 G-40 已按用户决策 Q1 选 B 领号登记于 spec_gap_ledger.md 并随本单回填规范（含 next/00 grammar-sync）与双侧实现，且按第 0 步核对补充 #1 补齐临时链式 get_mut()?.m() 的调用期域锁/主柄锁（E0202）与 mut 实参 arenaDomainLockHit。
   - E0221 误标 gated 的 4 条实测命中均来自 heap dyn 与泛型形参；现改为仅 deferredIn(t) 记 gated、现场局部识别 heap dyn 与含类型形参的非具体类型、残余未知记 capability（接受单元 capability 为 0），致 patch_census ownership_checker.ts W 列 +1（其余全 +0）。
@@ -287,7 +294,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
   - 按用户决策 Q2 选 A 对齐现行规范：撤掉 ownership_checker.ts 中 mut 实参 Arena 域锁检查与句柄临时 guard 主柄位置锁（保留 Arena 临时接收者 own a/drop 的 E0202），并将 E0202-N102/N103 迁为正例 E0202-P27/P28，同步将 E27 kill_mut_arg（2 格）与 E29 arena_temp_lock_mut_a / handle_temp_lock_own_o（2 格）改为接受并做 jrt 精确返回值断言。
   - 规范 core/02 §3.5 与 next/05 §4.1 已明示临时链式 get_mut()?.m(...) 调用期持运行期借用锁，静态锁定边界与 next/04 §4.2、next/05 §3.5 第 6 条及 core/02 §4.3 第 1 条完全一致；spec_gap_ledger.md G-39 状态列已只追加返工记录。
   - 返工后 ref_exec --neg-arena 为 109 条 Arena 反例（原 E0202-N102 迁为正例 P27，实跑 95、捕获 35、其他违例 0、无后果 43、不可执行 16）；E23 接受且干净增至 457、疑似误拒降至 156，健全性缺陷仍为 0/0。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 按 Q2-A，Arena 派生借用存活期间 f(mut a) 交出 BumpArena、句柄临时 guard 调用中 own o 都不再静态报错，由运行期延迟释放/Deferred 兜底，新正例 E0202-P27/P28 锁住这两条口径。
+  - Arena 只读临时接收者 p.get()?.m(own a) 由基线接受改为 E0202（有 next/04 §4.2 依据），本轮保留；全仓语料与库都没有这种写法，impact_scan 看不到。
+  - 首轮提的两条非阻塞问题仍开着：exactGatedOwnerOfTypeExpr 的宿主名单没有复用 DEFERRED_HOSTS（只影响 gated 归属标签）；E27～E29 的“拒绝但码不符”只输出文字，不影响退出码。
+  - 台账 D261（根本）、G-39、G-40 与 P-35 卷首、提案总表已追加已验收；2B′ 对账表留到波次出口核对。
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不能重复”，没说实施方自选种子登记到哪；而 acceptance_sop.md 规定编排模式不改全局 fuzz_seeds.json，编排器 allocateFuzzSeed 又从批次号段起点顺序分配。设计卡因此准备从批次号段取号却登记到全局表，与编排器下一次分配撞号。处理：通过 step0_notes 要求改为以 allocations 条目登记进本批次表；建议交接单模板写明实施方自用种子的登记位置。
   - 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求临时接收者的 own a / mut a 与“绑定形态同一结论（E0202）”，但前提有误（绑定形态的 mut a 基线是接受的，句柄临时 guard 规范明文不加锁）；补充里写了“口径不同就报 NEED_HUMAN”，实施线没有触发，规则就落进了代码与语料，只能在验收阶段按铁律 1 挂起。
+  - 【流程摩擦·orchestrator·独立复核】验收线新登记台账仍用占位号（D_NEW_1、D_NEW_2），已由主控领号替换为 D280、D281；验收线可直接运行 node tools/ledger_seq.ts alloc 领正式号
 <!-- ORCH:END:human_summary -->
