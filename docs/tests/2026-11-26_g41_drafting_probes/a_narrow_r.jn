@@ -1,0 +1,3 @@
+module a_narrow_r
+
+fn f(a: [2]u8) -> bool { return [1, 2] == a }

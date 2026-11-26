@@ -1,0 +1,5 @@
+module range_noann
+
+fn f() -> i64 { var s: i64 = 0
+ for i in 0..10 { s = s + 1 }
+ return s }

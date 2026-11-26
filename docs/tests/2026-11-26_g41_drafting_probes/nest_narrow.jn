@@ -1,0 +1,3 @@
+module nest_narrow
+
+fn f(a: [1](u8, i16)) -> bool { return a == [(1, 2)] }

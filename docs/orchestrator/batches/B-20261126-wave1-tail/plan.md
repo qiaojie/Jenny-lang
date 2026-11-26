@@ -13,6 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -71,19 +72,29 @@
 - **不做什么？** 参数包约束、给元组写 `impl` 或方法、按分量算穷尽性、值层变参、栈闭包 `own` 捕获（`D147` 另一半）、`D164`。
 - **规模：** 大单，规范、内建蓝图、生成物、编译器、参考执行、语料同批切换。实施 120 分钟、验收 60 分钟。
 
+#### 第 3 单：`T-20261126-g41-literal-natural-type` —— 字面量没写类型时统一按 `i64` / `f64`（2026-11-26 追加）
+
+- **要解决什么问题？** 规范写的是“表达式里的数字字面量没有任何类型线索时报错（`E0312`），不默认 `i64`”。但编译器早就在好几处默认了：数组字面量 `[1, 2] == [1, 2]`、`for x in [1, 2, 3]`、泛型调用 `mx(3, 5)`、`for i in 0..10` 都按 `i64` 通过；`D164` 你选了 B 之后元组比较也按 `i64`；只有标量 `1 < 2` 还报错。同时还有几处真缺陷：`a == [1, 2]`（`a` 是 `u8` 数组）误报类型不符（`D288`），`[(1, 2)] == [(1, 2)]`、`match (1, 2)`、`[] == []` 让检查器崩溃（`D295`）。
+- **打算怎么改？** 规则统一成一句：**字面量先按上下文定型，实在没有任何线索时整数取 `i64`、浮点取 `f64`**；标量、元组、数组、嵌套全部一样，编译器只在一个地方做这件事，删掉散在各处的默认。对侧有类型时优先按对侧（修 `D288`）；`null`、空数组没有默认类型，仍报 `E0312`。声明变量必须写类型（`val t = (1, 2)` 报 `E0311`）这条不变。core/01 §1.1、next/00 §2.1、next/08 的 `E0312` 说明同批改。
+- **会有什么影响？** 行为上只放宽：今天报 `E0312` 的标量常量比较、全字面量分支合流等变成接受；现有语料只有 `E0312-N1`（`1 > 2`）要翻成正例、`E0311-N20` 去掉 `E0312` 期望。`library/`、`benchmarks/` 应零变化。
+- **为什么排在 P-29 之后？** 两单都改元组 / 字面量定型，P-29 还把元组改成有声明的类型，本单在它之上做，避免冲突。
+- **规模：** 中等，带第 0 步（先重测现状矩阵、定唯一入口），实施 90 分钟、验收 60 分钟。
+
 #### 开跑前确认（2026-11-26 你已拍板）
 
 1. **`D164` 并入第 1 单**（按建议）：作为第 1 单的第二项，与 `D287` 各自一次提交；任务 ID 相应改为 `T-20261126-d287-d164-call-moved-tuple-cmp`。
 2. **P-29 交接单由 `claude-code` 起草**，第 0 步由验收线核对，核对意见按编排流程追加进交接单（你同意按此派单）。
+3. **第 3 单（`G-41`）的口径：选 (a) 全部统一**——约束求解后仍无约束的数值字面量一律取 `i64` / `f64`，标量、元组、数组与嵌套同一规则，`1 < 2` 合法；`null`、空数组仍报 `E0312`；声明处须写类型不变。**不另写提案**：以本次确认作为拍板，提案要求的正反例表与回测反查放进第 0 步由验收线核对。记录在交接单末尾“用户已定”与 `G-41` 台账。
 
 #### 开跑
 
-推送本批派单提交后运行 `node tools/orchestrator.ts run B-20261126-wave1-tail`。第 2 单会等第 1 单合入 `origin/develop` 后自动开工。
+推送本批派单提交后运行 `node tools/orchestrator.ts run B-20261126-wave1-tail`。第 2 单会等第 1 单合入 `origin/develop` 后自动开工（第 1 单已合入），第 3 单等第 2 单合入后开工。
 
 #### 详细文档链接
 - 交接单：[T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)、[T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 - 提案：[P-29](../../../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md)（§5 正反例表、§6 触点清单、§7 实施拆分、附录 E 拍板结论）
-- 台账：[`D287`](../../../ledger/compiler.md#d287)、[`D164`](../../../ledger/compiler.md#d164)、[`D153`](../../../ledger/compiler.md#d153)、[`D165`](../../../ledger/compiler.md#d165)、[`D167`](../../../ledger/compiler.md#d167)、[`D276`](../../../ledger/compiler.md#d276)、[`D147`](../../../ledger/compiler.md#d147)
+- 交接单（第 3 单）：[T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)；起草实测：[探针与结果表](../../../tests/2026-11-26_g41_drafting_probes/README.md)
+- 台账：[`G-41`](../../../ledger/spec_gap_ledger.md)、[`D288`](../../../ledger/compiler.md#d288)、[`D295`](../../../ledger/compiler.md#d295)、[`D287`](../../../ledger/compiler.md#d287)、[`D164`](../../../ledger/compiler.md#d164)、[`D153`](../../../ledger/compiler.md#d153)、[`D165`](../../../ledger/compiler.md#d165)、[`D167`](../../../ledger/compiler.md#d167)、[`D276`](../../../ledger/compiler.md#d276)、[`D147`](../../../ledger/compiler.md#d147)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

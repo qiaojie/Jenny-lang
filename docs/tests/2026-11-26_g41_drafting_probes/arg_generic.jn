@@ -1,0 +1,5 @@
+module arg_generic
+
+fn id<T>(x: T) -> T { return x }
+fn f() -> i64 { val a: (i64, i64) = id((1, 2))
+ return 0 }

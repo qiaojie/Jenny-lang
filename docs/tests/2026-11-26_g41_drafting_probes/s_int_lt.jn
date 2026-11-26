@@ -1,0 +1,3 @@
+module s_int_lt
+
+fn f() -> bool { return 1 < 2 }

@@ -1,0 +1,4 @@
+module val_a
+
+fn f() -> i64 { val a = [1, 2]
+ return 0 }

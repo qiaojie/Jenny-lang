@@ -1,0 +1,5 @@
+module gen2
+
+fn mx<T: Ord>(a: T, b: T) -> T { if a < b { return b } 
+ return a }
+fn f() -> bool { return mx(3, 5) == 5 }

@@ -37,6 +37,19 @@
         "impl_timeout_sec": 7200,
         "accept_timeout_sec": 3600
       }
+    },
+    {
+      "id": "T-20261126-g41-literal-natural-type",
+      "title": "G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）",
+      "handoff_path": "docs/handoff/T-20261126-g41-literal-natural-type.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261126-p29-tuple-step1"
+      ],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
     }
   ]
 }

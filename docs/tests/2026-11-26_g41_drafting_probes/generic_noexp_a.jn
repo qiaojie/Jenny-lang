@@ -1,0 +1,4 @@
+module generic_noexp_a
+
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn f() -> bool { return eqq([1, 2], [1, 2]) }

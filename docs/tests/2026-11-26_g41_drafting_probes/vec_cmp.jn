@@ -1,0 +1,3 @@
+module vec_cmp
+
+fn f(v: Vec<u8>) -> bool { return v == [1, 2] }
