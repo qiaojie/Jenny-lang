@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -252,6 +252,14 @@
 - **做了什么**：P-29 第一步正式验收通过。按你 Q5 选 A，D296 修法“类型集里同名方法签名必须完全一样”这一点先照现在的严格口径放行，比规范多拒的那部分我登记成新台账 D298，留给后面定口径。这一轮代码没变，我把上次写的 40 个对抗测试全部重跑了一遍，结果和上次一致，全量门禁和新种子模糊测试也都是干净的。D134、D153、D165、D167、D276、D296、G-33、T12 和 P-29 提案都标成了已验收；D147 只关了 val 解构这一半，栈闭包那一半还开着。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m24s · 测试耗时 5m51s · Token 3.47M（in 24 / out 13.9k / think 1.6k / cache 3.41M） · $1.26 · 13 轮
 - **相关产出**：提交 `037e399c` · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 任务 T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-27 02:25:14 +09:00）
+
+- **做了什么**：这一步没有改编译器代码，先把 P-29 合入后的现状全部摸清并写了详细设计卡。实测发现除了已知的标量报错、窄整型数组误报和几处崩溃外，基线里还有几处顺序相关的小毛病（比如循环区间和条件分支里字面量抢先默认成 i64）以及裸 null 无约束时漏报错的问题，这些问题都会随着把散落各处的默认类型逻辑收归到一个统一兜底入口后一次性根治。全仓 5700 多个文件也逐个扫了一遍，现行库和基准零受影响、没有触发任何需要您额外拍板的卡点，设计卡和影响面清单已提交，可以进入核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m9s · 测试耗时 0s · Token 562.9k（in 469.0k / out 93.9k / think 56.4k / cache 10.87M） · 1 轮
+- **相关产出**：提交 `574f26fd` · [docs/log/tasks/T-20261126-g41-literal-natural-type.md](../../../log/tasks/T-20261126-g41-literal-natural-type.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -303,9 +311,9 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 18m9s（Agent 18m9s + 测试 0s）
+- **累计 Token 与费用**：agy 562.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
