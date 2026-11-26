@@ -1,9 +1,22 @@
 {
   "version": 1,
   "last": {
-    "D": 271,
+    "D": 277,
     "T": 14,
     "G": 38
   },
-  "allocations": []
+  "allocations": [
+    {
+      "prefix": "D",
+      "ids": [
+        "D274",
+        "D275",
+        "D276",
+        "D277"
+      ],
+      "task": "T-20261125-d242-d245-decl-rules",
+      "at": "2026-11-26T04:51:19.102Z",
+      "note": "合入 develop 撞号改编：分支原 D269/D270/D272/D273"
+    }
+  ]
 }
