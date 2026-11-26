@@ -126,3 +126,12 @@
 
 1. 全部改动提交到 `orch/T-20261126-s2-3-3-arena-closeout`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-s2-3-3-arena-closeout` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并）
+
+- **选择：** B（Q1 允许临时链式 get_mut()?.m() 并直接并入本单修复（含 arena/handle 双侧），Q2 维持 is null 限 T?，Q3 迁移 A11-P1 翻 run）；动作：resume（→ STEP0_IMPL）
+- **说明：** Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run
+- **拍板人与时间：** human，2026-11-26 16:09:37 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q1.md`
