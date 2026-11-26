@@ -1087,7 +1087,7 @@ fn coherence(v: Vec<Session>, i: i64) -> void {
 ```jenny k0 A16-P1 mode=parse expect=-
 pub struct DomNode {
   pub id: i64
-  pub parent: gc(weak)? DomNode = null
+  pub parent: gc(weak) DomNode = null
   pub children: Vec<gc DomNode>
 }
 

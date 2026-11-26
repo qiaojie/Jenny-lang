@@ -90,7 +90,7 @@
 
 1. `TrivialCopy` 值按位复制：`new heap i64 { 42 }`、`new heap n`（`n: i64`）；
 2. 其余值一律须为**临时值**（记录字面量、类型构造、函数返回值，可原地构造）或显式 **`own`**：`new heap own p`，之后 σ(p) = Moved，漏写报现有的 `own` 缺失诊断；**不做隐式 retain**。这一条覆盖 `UniqueMove`、`SharedValue`（共享值也不能默认复制进新对象），也覆盖有自定义 `drop` 但不含唯一资源的 `NeedsDrop` 类型（按位复制会让钩子执行两次）；
-3. **消费式解壳**（与 §2.5 第 3 条 `own self` 同义）：操作数为 `own p`、`p: heap T` 且类型头不是 `heap` 时，`T` 的内容按值移入新对象、旧堆壳释放，结果类型去掉一层 `heap`（`new shared own raw`，`raw: heap AppConfig` → `shared AppConfig`）。**顺序**：先分配新对象（可能触发 GC 或池扩容，此时内容仍在旧壳中，按旧壳既有的根登记可达），再按位移入，最后释放旧壳；移入与释放之间不得有分配点。旧壳恰好释放一次（S1 推演第 4 项）；
+3. **跨存储域移入统一显式拆盒（2026-11-27 Wave 2 排雷 §9.2 `Q11` 拍板，废止旧隐式消费式解壳）**：将 `p: heap T` 盒内内容移入其他存储域时，**不再允许隐式剥离 `heap` 写 `new <非 heap 头> own p`**（不写 `*` 时因 `heap T` 不满足 `Boxable` 报 `E0515_TRAIT_BOUND_UNSATISFIED` 并提示改写为 `own *p`）；跨壳移入一律显式写 **`new <域头> own *p`**（如 `new gc own *raw`、`new handle own *raw`、`new shared own *raw`，其中 `raw: heap AppConfig`），复用 §2.3.1 的消费式拆盒 `own *p`：先分配新对象（此时内容仍在旧壳中，按旧壳既有的根登记可达），再按位移入，最后释放旧壳（移入与释放之间不得有分配点，旧壳恰好释放一次，S1 推演第 4 项）；
 4. `new heap own p` 且 `p: heap T` 报 `E0306_NEW_REDUNDANT_HEAP_BOX`（已经在堆上，无需再装盒）；
 5. 结果类型按定义处静态类型解释：泛型形参 `T` 不解壳、不判重复装盒（[next/00 §1.7.1](../next/00_syntax_and_control_flow.md) 第 4 条）。
 
@@ -111,13 +111,13 @@
 `E0216` 封死了隐式脱壳，正道是在调用点显式写前缀 `*`：`foo(*p)`（只读借出）、`bar(mut *p)`（可变借出）、`sink(own *p)` / `val x: T = own *p`（消费式拆盒）、`*p = rhs` / `*p op= rhs`（原位覆写）。`p.f` 与 `p.m()` 的后缀穿透不变（`(*p).f` 与 `p.f` 等价）。
 
 1. **文法与结合**（next/00 §1.5 第 2 级前缀，附录 A）：`*p.f` 解析为 `*(p.f)`；`*h.get()?` 即 `*(h.get()?)`；`*mut p` 在语法层报 `E0105`（写 `mut *p`）；`*own p` 解析为 `*(own p)`，`own p` 是消费右值而不是位置，报 `E0211`（写 `own *p`）；`drop *p` 语法层报 `E0105`（提前销毁盒子写 `drop p`，提前归还卫兵锁写 `drop g`）。
-2. **可解引用的操作数**：只有 `heap T`（含窄化后的 `heap? T`）、`borrow T`、`borrow(mut) T`（含 `heap fn`），`*e` 的类型是内层 `T`。其余一律报 `E0345`，按操作数种类给定制修复提示：未窄化 `T?`（先窄化）、`handle` / `handle(own)`（写 `*(h.get()?)` / `*(h.get_mut()?)`）、`shared(mode)`（走 `.lock`）、`heap dyn P`（无静态大小，直接写 `p` / `mut p`，替换对象请重绑）、非指针类型。本轮规范性范围只含 `heap` 与 `borrow`；`arena` / `gc` / `raw` 随各自切片复核（P-28 §3.6）。
+2. **可解引用的操作数**：`heap T`（含窄化后的 `heap? T`）、`borrow T`、`borrow(mut) T`（含 `heap fn`）、`@safe` 下的 `arena` 族（见 next/04 §4.1），以及【vNext】非空 **`gc T`**（含窄化后的 `gc? T`；2026-11-27 Wave 2 `Q2` 正式纳入），`*e` 的类型是内层 `T`。其余一律报 `E0345`，按操作数种类给定制修复提示：未窄化 `T?`（先窄化）、`handle` / `handle(own)`（写 `*(h.get()?)` / `*(h.get_mut()?)`）、`shared(mode)`（走 `.lock`）、`heap dyn P` / `gc dyn P`（无静态大小，`*gc_dyn` 同 `heap dyn` 报 `E0345`，`Q3`；直接写 `p` / `mut p`，替换对象请重绑）、非指针类型；对 `gc fn` 写 `*f` 试图借出栈 `fn(...)` 报 **`E0215`**（禁止跨 `gc` 产出栈视图载体，`Q3`）。`raw` 随阶段 4 切片复核（P-28 §3.6）。
 3. **四种用法的规则**：
-   - **只读借出 `foo(*p)`**：位置就是 `p` 的位置（`PlaceRoot(*e) = PlaceRoot(e)`，来源与冻结沿用 `p` 的）；`g: borrow T` 的 `*g` 同；内联临时卫兵 `*(h.get()?)` 的根是语句级临时，派生视图不得存入局部绑定或返回（`E0207`）。`T` 实现了 trait 时，`use_dyn(*g)` 按 P-25 擦除为栈 `dyn P`。
-   - **可变借出 `bar(mut *p)`**：要求根绑定可写（`var` 局部、`mut` / `own` 形参；`val` 与默认只读形参报 `E0106`，同 §2.5 第 3 条矩阵 `mut self` 的前提），且未被存活视图冻结（`E0202`）；`borrow T` 只读卫兵报 `E0106`；同一调用里 `f(mut *p, *p)` 同根冲突报 `E0106`。
-   - **消费式拆盒 `own *p`**：仅对拥有型 `heap T` 绑定（局部 `val` / `var`、`own` 形参、`some(own q)` 解出的 `q`）合法，语义同 §2.5 第 3 条的 `own self` 消费式解壳——内层 `T` 按值交给消费者，堆壳立即释放（不运行内层的析构），`p` 置 $\texttt{Moved}$；之后再用 `p` 报 `E0201`。非拥有绑定（默认只读 / `mut` 形参）与 `borrow` 卫兵（只持借用锁，不拥有表项对象）报 `E0211`；结构性子位置 `own *s.b` 报 `E0214`；内层 `T` 为 `TrivialCopy` 时 `own` 是空操作（`W0203`，按位复制，`p` 仍可用，§2.2）；`heap fn` 上 `own *p` 报 `E0211`。可空盒的拆盒写法是 `if p_opt is some(own q) { sink(own *q) }`。
-   - **原位覆写 `*p = rhs`、`*p op= rhs`**：左值可以是 `*p`、`*p.next`、`*arr[i]`、`(*p).f`、`*h.get_mut()?`；严格按 §3.1 第 7 条先写后析构——先求值 `rhs`，再把旧内层按位移入 `__old` 并把新值写进**同一个盒槽 / 表项槽**（盒与表项的地址不变），释放写侧临时卫兵，最后析构旧值；`rhs` 或 `get_mut()?` 提前退出时旧值仍在原槽、析构恰好一次。写权限与冻结判定同 `mut *p`。`heap dyn P` 上写 `*d = …` 报 `E0345`。
-4. **一般右值位置**（`val b: T = *e`、`return *e`、字段初值）：不引入局部借用引用——`TrivialCopy` 按位复制，`SharedValue` retain，`UniqueMove` 报 `E0211`（提示 `own *p` 或直接传 `take(*p)`）。借用绑定仍只由 `match` / `if is` / `guard is`、`for`、`h.get()?`、`p.get()?`（直接局部绑定 `val r = p.get()?`、只读实参 `foo(p.get()?)`、方法接收者 `p.get()?.m(...)`）与 `val g = p.get_mut()?`（`P-35` Q12 / Q14，2026-11-24 拍板，`S2.3-1d` 落地）等 §4.1–§4.3 的受控入口产生，`match *p { … }`、`if *p is Pat`、`for x in *p` 照该入口处理。
+   - **只读借出 `foo(*p)`**：对 `heap` / `borrow`，位置就是 `p` 的位置（`PlaceRoot(*e) = PlaceRoot(e)`，来源与冻结沿用 `p` 的）；内联临时卫兵 `*(h.get()?)` 的根是语句级临时，派生视图不得存入局部绑定或返回（`E0207`）；`T` 实现了 trait 时，`use_dyn(*g)` 按 P-25 擦除为栈 `dyn P`。**对非空 `g: gc T`（`Q2`）**：`foo(*g)` 属共享边借用，自动织入 `KA` 保活与 `KB` 读访问登记；若被调摘要从该形参流出视图则调用点报 **`E0215`**，且 `foo(*g)` 不得擦除为栈 `dyn P`（同报 `E0215`，`Q3`）。
+   - **可变借出 `bar(mut *p)`**：对 `heap` / `borrow(mut)`，要求根绑定可写（`var` 局部、`mut` / `own` 形参；`val` 与默认只读形参报 `E0106`，同 §2.5 第 3 条矩阵 `mut self` 的前提），且未被存活视图冻结（`E0202`）；`borrow T` 只读卫兵报 `E0106`；同一调用里 `f(mut *p, *p)` 同根冲突报 `E0106`。**对非空 `g: gc T`（`Q1` / `Q2`）**：跨越 `gc` 共享边即具内部写权限（`val g`、默认只读形参、`@tls static` 均合法），自动织入 `KA` 保活与 `KB` 写独占登记（动态别名冲突报 `RUNTIME_BORROW_VIOLATION`；同调用静态同根 `f(mut *g, *g)` 报 `E0106`；被调摘要流出视图报 `E0215`）。
+   - **消费式拆盒 `own *p`**：仅对拥有型 `heap T` 绑定（局部 `val` / `var`、`own` 形参、`some(own q)` 解出的 `q`）合法，语义同 §2.5 第 3 条的 `own self` 消费式解壳——内层 `T` 按值交给消费者，堆壳立即释放（不运行内层的析构），`p` 置 $\texttt{Moved}$；之后再用 `p` 报 `E0201`。非拥有绑定（默认只读 / `mut` 形参）与 `borrow` 卫兵（只持借用锁，不拥有表项对象）报 `E0211`；结构性子位置 `own *s.b` 报 `E0214`；内层 `T` 为 `TrivialCopy` 时 `own` 是空操作（`W0203`，按位复制，`p` 仍可用，§2.2）；`heap fn` 上 `own *p` 报 `E0211`。**对 `g: gc T`（`Q2`）**：`own *g`（含 `for own x in own *g`）与模式载荷标 `own` 一律报 **`E0208_MOVE_OUT_OF_SHARED_GC`**（共享宿主不可拆盒移出）。可空盒的拆盒写法是 `if p_opt is some(own q) { sink(own *q) }`。
+   - **原位覆写 `*p = rhs`、`*p op= rhs`**：左值可以是 `*p`、`*p.next`、`*arr[i]`、`(*p).f`、`*h.get_mut()?`，以及【vNext】非空 `*g`（`g: gc T`，`Q2`）；严格按 §3.1 第 7 条先写后析构——先求值 `rhs`，再把旧内层按位移入 `__old` 并把新值写进**同一个盒槽 / 表项槽 / 托管对象槽**（壳、表项与托管对象的地址不变），释放写侧临时卫兵，最后析构旧值；`rhs` 或 `get_mut()?` 提前退出时旧值仍在原槽、析构恰好一次。对 `heap` / `borrow(mut)` 写权限与冻结判定同 `mut *p`；对 `gc T` 不要求 `var g`（`Q1`），走 `KB` 写检查点并保持对象地址、`rc` 与弱表项不变（无写屏障，`Q2`）。`heap dyn P` / `gc dyn P` 上写 `*d = …` 报 `E0345`。
+4. **一般右值位置**（`val b: T = *e`、`return *e`、字段初值）：不引入局部借用引用——`TrivialCopy` 按位复制，`SharedValue` retain，`UniqueMove` 对 `heap` / `borrow` 报 `E0211`（提示 `own *p` 或直接传 `take(*p)`），**对 `gc T` 报 `E0208`**（`Q2`，不可从共享托管对象按值移出 `UniqueMove`）。借用绑定仍只由 `match` / `if is` / `guard is`、`for`、`h.get()?`、`p.get()?`（直接局部绑定 `val r = p.get()?`、只读实参 `foo(p.get()?)`、方法接收者 `p.get()?.m(...)`）与 `val g = p.get_mut()?`（`P-35` Q12 / Q14，2026-11-24 拍板，`S2.3-1d` 落地）等 §4.1–§4.3 的受控入口产生，`match *p { … }`、`if *p is Pat`、`for x in *p` 照该入口处理；其中 `match *g` / `if *g is Pat`（`g: gc T`）产生受 `KA + KB` 保护的借用绑定，载荷标 `own` 报 `E0208`（`Q2`）。
 5. **被测位置（台账 `D100`、附录 C `R2`；2026-11-26 台账 `D242` Q1 / Q4a / Q4b 补全）**：匹配存储 / 引用壳内的结构或变体模式须显式解壳或先取借用，且**顶层与嵌套位置（`some(...)`、变体载荷、结构体字段模式内，Q4a）同等适用**：
    - **`heap T`**：内层 `T` 与模式头同型但不写 `*`（`if p is Node { .. }`、`if opt is some(Node { .. })`）属隐式脱壳，报 **`E0216`**（提示写 `*p`，语料 `E0216-N45`）；内层类型与模式头异型（如 `heap Other` 配 `Node { .. }`，Q4b，对齐 `D97`）报 **`E0345`**（`E0345-N341`）；
    - **`arena` 族**：直接以结构 / 变体或非空字面量模式解构报 **`E0216`**（提示先经 `p.get()?` / `p.get_opt()` 取值，next/04 §4.1）；
@@ -126,7 +126,7 @@
    - 匹配外层壳自身的写法不写 `*`：可空解包 `p_opt is some(q)` / `null`（被测类型是 `T?`）与 `dyn` 向下转型 `d is Impl(v)`（next/01 §2.3）。
 6. **`heap fn`（附录 C `R3`）**：`call_it(*p)` 向 `f: fn(...) -> R` 只读借出栈闭包视图（`Origin = PlaceRoot(p)`，受 `E0205` 保护）；`mut *p` 报 `E0106`，`own *p` 报 `E0211`，把 `*p` 绑定存储（`val f = *p`）报 `E0205`。
 7. **丢弃型 `*e`（附录 C `R1`）**：表达式语句（含没有期望类型的块尾，如语句位 `if c { *p1 } else { *p2 }`）里写出的 `*e` 没有任何效果，多半是上一行的乘法被自动分号截断或漏写了 `= rhs`，报警告 `W0305_UNUSED_VALUE`（`@safe` 不消警）；取值位置的 `*e` 不是丢弃型。
-8. **指针 `==` 总则**（next/01 §1.2）：存储 / 引用构造器类型的 `==` 只比较指针，比较内容写 `*a == *b`：`heap T` 的 `==` / `<` 报 `E0216`，guard `borrow T` / `borrow(mut) T` 报 `E0339`（台账 `D168`），主柄 `handle(own) T` 报 `E0339`（与弱柄判等写 `a.weak() == b.weak()`），弱柄 `handle T` 维持身份比较。
+8. **指针 `==` 总则**（next/01 §1.2）：存储 / 引用构造器类型的 `==` 只比较指针，比较内容写 `*a == *b`：`heap T` 的 `==` / `<` 报 `E0216`，guard `borrow T` / `borrow(mut) T` 报 `E0339`（台账 `D168`），主柄 `handle(own) T` 报 `E0339`（与弱柄判等写 `a.weak() == b.weak()`），弱柄 `handle T` 与 `arena` 族维持 C15 规范化身份比较；【vNext】`gc T`（及 `gc? T`、`gc dyn`、`gc fn`）按底层托管指针身份满足 `Eq + Hash`（禁 `Ord`；与 `T` 混写报 `E0345` 提示 `*a == *b`），`gc(weak) T` 按 C15 规范化满足 `Eq`（禁 `Hash`/`Ord`，2026-11-27 Wave 2 `Q4`）。
 
 ### 2.4 默认非空与空位优化
 
@@ -138,13 +138,13 @@
 
 1. **接收者只标意图、不标存储域**：方法只声明在值类型 `T` 上（`impl T`），接收者仅写 `self` / `mut self` / `own self`；MVP 禁止 `impl heap T`（为指针本身声明方法），杜绝 `p.foo()` 的分派歧义。旧卷的 `own *self` / `own ^self` 接收者存储语法废止，理由见第 4 条。
 2. **调用点自动脱壳一层**：`v.m()`（`v: T`）与 `p.m()`（`p: heap T`）调用同一方法。此例外不触发 §2.3 的三条禁令理由：脱壳位置唯一（接收者），不引发逐位置边界规则；禁止 `impl heap T` 使方法分派零歧义；`own self` 的语义被调用点存储唯一决定（第 4 条），无"盒子还是内容"歧义。
-3. **三态 × 两存储语义矩阵**：
+3. **三态 × 存储语义矩阵**（2026-11-27 Wave 2 `Q1` / `Q6` 补齐 `gc T` 列）：
 
-| 接收者 | 实参：栈值 `v: T` | 实参：`p: heap T` |
-| :--- | :--- | :--- |
-| `self` | 只读借用栈值 | 只读借用 pointee（传 8B 指针）；调用期 $\sigma(p) = \texttt{Borrowed}$ |
-| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee（**同样要求可变绑定**：`var` 局部、`mut` 或 `own` 形参；默认只读形参与 `val` 上调用报 `E0106`，`heap dyn P` 同判；与同一绑定上写字段同口径，2026-11-13 `P-28` `Q2` 裁定，台账 D99）；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: heap T` 形参的自由函数） |
-| `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ |
+| 接收者 | 实参：栈值 `v: T` | 实参：`p: heap T` | 实参：`g: gc T`【vNext】 |
+| :--- | :--- | :--- | :--- |
+| `self` | 只读借用栈值 | 只读借用 pointee（传 8B 指针）；调用期 $\sigma(p) = \texttt{Borrowed}$ | 优先匹配内建闭集 `{ weak, clone, eq, hash }`（`g.clone()` 仅 `retain` 返回 `gc T`，同名冲突报 `E0345`/`E0346` 附 `(*g).m(...)` 提示，`Q6`）；未命中则自动脱壳一层只读借用内层 `T`，自动织入 `KA + KB`（读登记）；摘要流出视图报 `E0215` |
+| `mut self` | 原地改栈槽（要求 `var` + $\texttt{Alive}$） | 原地改 pointee（**同样要求可变绑定**：`var` 局部、`mut` 或 `own` 形参；默认只读形参与 `val` 上调用报 `E0106`，`heap dyn P` 同判；与同一绑定上写字段同口径，2026-11-13 `P-28` `Q2` 裁定，台账 D99）；调用期 $\sigma(p) = \texttt{MutBorrowed}$；方法体内 `self = ...` 重写 pointee 内容，**壳不可重指向**（需重指向时改用 `mut x: heap T` 形参的自由函数） | **跨越 `gc` 共享边即具内部写权限（`Q1`）**：`val g`、默认只读形参、`@tls static` 均可调 `mut self`（`var` / `mut` 只约束重指向 `g = other`）；自动织入 `KA + KB`（写独占登记），动态别名冲突触发 `RUNTIME_BORROW_VIOLATION`；方法体内 `self = ...` 原位覆写对象槽、不重指向 `g` |
+| `own self` | 按值移入，`v` 置 $\texttt{Moved}$ | **消费式解壳**：pointee 按值移入方法体，堆壳随即释放（`jn_free_box`），`p` 置 $\texttt{Moved}$ | **静态禁止，统一报 `E0211_IMPLICIT_MOVE_FORBIDDEN`**（对齐 `gc dyn` 与 `borrow` guard，`Q6`；托管对象由多方共享，不得经接收者消费移出） |
 
 4. **消费式解壳的唯一性论证**（为何不需要 `own heap self`）：`heap T` 堆壳无其他所有者，pointee 被消费后壳必然且只能释放——语义被调用点存储唯一决定，存储标注不携带任何信息，故不设接收者存储语法。
 5. **析构闭环同源**：`drop p`（`p: heap T`）即 `own self` 的消费式解壳（析构 pointee + 释放堆壳）；`heap T` 变量在词法作用域出口的自动析构亦为此同一动作（§3.2 的 LIFO 织入对 `heap T` 即"先内后外 + 释放堆块"）。
@@ -209,7 +209,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
    **自定义类型复合赋值 `lv op= rhs` 的单位置受控求值与先写后析构协议**（2026-10-31 `S1.4c-2` / `P-15`）：对定义了二元 `@operator("op")`（`op` $\in \{+, -, *, /, \%\}$）的自定义类型 `T`，仅当该算符接收者为默认只读借用 `self` 且返回类型为 `T` 时允许使用 `lv op= rhs`（若接收者声明为 `own self`，在调用点写 `lv op= rhs` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**，须显式写 `lv = (own lv) op rhs`）。作为相对于普通赋值“先右后左”的受控例外，`lv op= rhs` 按三步执行：（1）校验左值根可变（否则报 `E0106`），按从左到右求值 `lv` 的根与下标子表达式**恰好一次**，并对左值建立只读借用 `*p`；（2）求值 `rhs`（允许 `rhs` 只读访问同一对象，如 `v += v`）并调用 `val __new: T = (*p).<op_method>(rhs)`，随后立即结束第 1 步的只读借用（若中途错误或故障退出，`*p` 完好未动）；（3）检查位置 `p` 无其他活跃视图或借用绑定冻结（否则报 `E0202`；共享路径在此获取写侧见证，因读借用已结束无自冲突），**先将 `*p` 旧值按位移入隐藏临时 `__old`、把 `__new` 写入 `*p`（两次按位移动间不运行用户代码、无分配安全点），最后释放写侧临时守卫并析构 `drop(own __old)`**，100% 守恒 §3.2 完整性公理。
 8. **视图冻结进出（`FrozenByView`）**：视图创建时其 $\text{Origin}$ 源进入 $\texttt{FrozenByView}$（触发条件与 $\text{Live}$ 计算见 03 卷 §3.2），视图的 $\text{Live}$ 结束时恢复 $\texttt{Alive}$（多视图共源时，全部视图的 $\text{Live}$ 均结束后方恢复）；冻结期允许的转移见 §2.1 前提列（默认借用放行，`mut`/`own`/重赋值拒绝）。
 9. **静态绑定只读非拥有**（2026-10-28 落地，M-CD-05；core/05 §9 第 2、7 行；2026-11-26 台账 `D245` Q5 补全）：`static` 与 `@tls static` **统一按只读非拥有绑定处理**，无论经本地名、成员导入还是模块限定（跨包或同包兄弟模块）访问均同判：
-   - 整体赋值、字段赋值、调用 `mut self` 方法或作 `mut` 实参 / `mut` 捕获，报 **`E0106`**（变体 `E0106_STATIC_BINDING_MUT_BORROW`；语料 `E0106-N51`～`N59`，只读访问正例见 `E0106-P14`～`P16`）；
+   - 整体赋值、字段赋值、调用 `mut self` 方法或作 `mut` 实参 / `mut` 捕获，报 **`E0106`**（变体 `E0106_STATIC_BINDING_MUT_BORROW`；语料 `E0106-N51`～`N59`，只读访问正例见 `E0106-P14`～`P16`）；**`gc` 共享边边界（2026-11-27 Wave 2 `Q1`）**：该 `E0106` 仅拦静态绑定自身（如重赋 `G = ...`）及其全所有权子路径（如 `G.plain_field = ...`），一旦路径穿过 `@tls static G: gc T` 的 `gc` 共享边，对托管对象内部字段赋值、`mut self`、`*G = rhs` 与 `mut *G` 均按 §2.5 / §3.5 的 `gc` 规则放行并由运行期 `KB` 把关；
    - 显式 `own`、`drop`、调用 `own self` 方法、按值移出、`UniqueMove` 静态整体 `return`、以及闭包 `own` 捕获，报 **`E0211`**（语料 `E0211-N64`～`N76`）；
    - 闭包 `copy` 捕获 `UniqueMove` 静态报 **`E0225`**（语料 `E0225-N3`～`N5`，`TrivialCopy` / `SharedValue` 静态正例见 `E0225-P2`）；
    - 可变全局状态只经内部可变的 `shared(mode) T`、`gc` 对象或 `FiberLocal` / `ThreadLocal` 槽表达。
@@ -286,12 +286,13 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | 定长下标 `a[i]` | 所有权边 | `a` 可写，下标检查通过（A8） | 结构性活位置 |
 | 容器下标 `v[i]` | 白盒缓冲所有权边 | `v` 可写，下标检查通过 | 外置活性边界（§3.3） |
 | `heap` 解引用（`*p`；`p.f` / `p.m()` 自动穿透同一位置） | 所有权边 | `p` 是可写根（`var` 局部、`mut` / `own` 形参，与 `mut self` 同；`val` 与只读形参报 `E0106`）；写 `*p` 是原位覆写，不是重指向壳 | pointee 位置 |
+| `gc` 共享边解引用（`*g`；`g.f` / `g.m()` / `g[i]` 自动穿透一层）【vNext】（`Q1`/`Q2`/`Q6`） | 共享边（归 A9，经 `gc` 边进入托管对象） | 跨越 `gc` 边即具内部写权限（不要求 `var g` / `mut g`，`var`/`mut` 仅约束重指向指针槽位）；读写均织入 `KA + KB`（写走 `KB` 写检查点，动态别名冲突报 `RUNTIME_BORROW_VIOLATION`）；`own *g` 与字段单独 `own` 报 `E0208` | 托管对象位置 |
 | `borrow T` guard 解引用（`*g`）【vNext】 | guard 之后仍为所有权路径 | 不可写（`E0106`）；`own *g` 报 `E0211`（guard 不拥有表项对象） | guard 覆盖的位置 |
 | `borrow(mut)` guard 解引用（`*g`）【vNext】 | guard 之后仍为所有权路径 | guard 绑定为 `var`、`mut` 或 `own` | guard 覆盖的位置 |
 | 拥有型临时 `f().f`、`T{...}.f` | `Temp_stmt` 根 + 所有权边 | 只对当前语句内的临时写入 | 临时位置 |
 | 内建位置调用 `a.get_mut()?`【vNext】 | guard 临时根，其后可接字段 / 下标 | 仅内建白名单（句柄与 `arena(mut)`），成功才形成可写位置或 `mut self` 接收者 | guard 覆盖的位置 |
 
-**不允许**：任意用户函数、`dyn` / `fn` 调用或普通方法返回可写位置；经只读视图、`borrow T`、只读 `arena T` 或只读绑定形成可写位置；把 `drop` 的操作数规则外推为一般位置规则（`drop` 仍只收局部绑定或 `self`）。`own`、部分移出与容器 drain 仍受 §3.3 约束。内建位置调用作左值前缀的文法随 next/00 `LValue` 落地（M-K8-02）。
+**不允许**：任意用户函数、`dyn` / `fn` 调用或普通方法返回可写位置；经只读视图、`borrow T`、只读 `arena T` 或只读绑定（未穿过 `gc` 共享边的全所有权路径）形成可写位置；把 `drop` 的操作数规则外推为一般位置规则（`drop` 仍只收局部绑定或 `self`）。`own`、部分移出与容器 drain 仍受 §3.3 约束。内建位置调用作左值前缀的文法随 next/00 `LValue` 落地（M-K8-02）。
 
 **内建位置调用的白名单与类型规则（2026-11-14 `S2.2-2`；2026-11-26 `G-39` 扩展 `arena(mut)` 与 `mut self` 接收者）**：白名单 = 接收者是 `handle(own) T` / `handle T` 或 `arena(mut) T` / `arena(mut) []T`（切片须带单元素下标）、方法是内建 `get_mut`；`?` 按 `expr?` 的通道规则（错误类型须被当前函数 / 闭包的错误通道接收，`E0345`）；结果位置是 guard 覆盖的 `T`（或切片单元素 `T`），字段与下标继续往下走，既可作赋值左值前缀（`h.get_mut()?.f = v`、`p.get_mut()?.f = v`），也可作调用作用域可写 `mut self` 方法接收者（`p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)`、`h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`，调用期持运行期借用锁并在出口释放——静态锁定边界对齐 next/04 §4.2、next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条：Arena 侧同函数词法可判的 `own` / `drop` 销毁所属 `BumpArena` 仍报 `E0202`，句柄临时 guard 不加静态主柄位置锁、冲突走运行期 `Deferred`，`mut` 实参交出不静态拦截；不得直接作 `mut` 实参 `f(mut p.get_mut()?)`，报 `E0106`；整段可写切片 `s.get_mut()?` 禁以 `mut` 交出，报 `E0325`）。接收者按 `get_mut` 的默认只读接收者形式求值（next/05 §2.3），所以不要求接收者所在的绑定可变，右值照常按赋值消费。经 `get()` 的只读借用不形成可写位置或 `mut self` 接收者（`E0106`）；经只读 `arena T` / `arena []T` 调 `get_mut()` 报 `E0324`；可空主柄未窄化调用报 `E0339`（与普通方法调用同判）；句柄没有的方法名 `E0339`。**待用户裁定：** 句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`）与非句柄接收者作位置调用前缀，规范只说“仅内建白名单”、没有给诊断码，检查器暂时失败关闭（`E0348`）。
 

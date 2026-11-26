@@ -107,6 +107,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0350", fullName: "E0350_AMBIGUOUS_MODULE_NAME", level: "E", status: "现行" },
   { code: "E0351", fullName: "E0351_OPT_CHAIN_METHOD_CALL", level: "E", status: "现行" },
   { code: "E0352", fullName: "E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY", level: "E", status: "现行" },
+  { code: "E0353", fullName: "E0353_REDUNDANT_GC_WEAK_NULLABLE", level: "E", status: "已分配" },
   { code: "E0501", fullName: "E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE", level: "E", status: "现行" },
   { code: "E0502", fullName: "E0502_CIRCULAR_DEPENDENCY", level: "E", status: "现行" },
   { code: "E0504", fullName: "E0504_UNEXPORTED_MODULE", level: "E", status: "现行" },
@@ -124,6 +125,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0517", fullName: "E0517_DROP_ON_SPECIALIZED_IMPL", level: "E", status: "现行" },
   { code: "E0518", fullName: "E0518_AMBIGUOUS_ASSOC_FN_CALL", level: "E", status: "现行" },
   { code: "E0519", fullName: "E0519_FIELD_NOT_VISIBLE", level: "E", status: "现行" },
+  { code: "E0520", fullName: "E0520_GC_FORBIDDEN_BY_POLICY", level: "E", status: "已分配" },
   { code: "E0701", fullName: "E0701_AWAIT_OUTSIDE_ASYNC", level: "E", status: "vnext" },
   { code: "E0703", fullName: "E0703_REENTRANT_BLOCK_ON", level: "E", status: "vnext" },
   { code: "E0704", fullName: "E0704_CROSS_DOMAIN_SEND", level: "E", status: "vnext" },
@@ -145,6 +147,7 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "W0305", fullName: "W0305_UNUSED_VALUE", level: "W", status: "现行" },
   { code: "W0306", fullName: "W0306_ARENA_MUT_SLICE_NARROWING", level: "W", status: "vnext" },
   { code: "W0307", fullName: "W0307_UNUSED_SAFE_ATTR", level: "W", status: "现行" },
+  { code: "W0308", fullName: "W0308_GC_POTENTIAL_STRONG_CYCLE", level: "W", status: "已分配" },
   { code: "W0708", fullName: "W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER", level: "W", status: "vnext" },
   { code: "W0710", fullName: "W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK", level: "W", status: "vnext" },
   { code: "E0209", fullName: null, level: "E", status: "退役" },
@@ -215,6 +218,7 @@ export const PANIC_NAMES: readonly string[] = [
   "ARENA_SLICE_BAD_LENGTH",
   "FAULT_DURING_TEARDOWN",
   "DOMAIN_SEALED_ACCESS",
+  "GC_CYCLE_LEAK_DETECTED",
   "MATCH_NO_ARM_HIT",
   "GUARD_ELSE_NOT_DIVERGING",
 ];
@@ -236,4 +240,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   REFCOUNT_OVERFLOW: "可恢复",
   FAULT_DURING_TEARDOWN: "致命",
   DOMAIN_SEALED_ACCESS: "致命",
+  GC_CYCLE_LEAK_DETECTED: "轻微",
 };
