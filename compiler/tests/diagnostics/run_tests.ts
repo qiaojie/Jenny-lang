@@ -5,6 +5,7 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -422,6 +423,84 @@ test("P-26 / D61 / D77：直检 .jni 单报 E0118 行号不偏移且双检去重
       assert.deepEqual(pkgDiags, [], `包模式 .jni jenny_test 读写本模块私有字段应零诊断，实际：${pkgDiags.map((d) => `${d.code}:${d.message}`).join(" | ")}`);
     } finally {
       rmSync(pkgDir, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 台账 D271 + 用户决策 Q1 选 A（Q2）：真实命令行入口验证 .jn 与 .jni 检查/运行结论一致（无清单与包模式）
+test("D271：真实 CLI 入口 check .jn / check .jni / run .jn 对配对测试区与声明区结论一致", () => {
+  const jennyCli = join(root, "compiler/src/jenny.ts");
+  const runCli = (args: readonly string[]) => {
+    const r = spawnSync(process.execPath, [jennyCli, ...args], { encoding: "utf8" });
+    return { status: r.status, out: (r.stdout ?? "") + (r.stderr ?? "") };
+  };
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d271-cli-"));
+  try {
+    // 1. 无清单：测试区参数类型错（a5g 同构）→ check .jn / check .jni / run .jn 均退出 1 且报 E0345（不进 jrt illtyped）
+    const jni1 = join(dir, "a5g.jni");
+    const jn1 = join(dir, "a5g.jn");
+    writeFileSync(jni1, "```jenny_decl\nmodule a5g\npub fn foo(x: i64) -> i64\n```\n\n```jenny_test\ntest \"t\" {\n  foo(true)\n}\n```\n");
+    writeFileSync(jn1, "module a5g\npub fn foo(x: i64) -> i64 { return x }\n");
+    for (const args of [["check", jn1], ["check", jni1], ["run", jn1]] as const) {
+      const r = runCli(args);
+      assert.equal(r.status, 1, `a5g ${args[0]} 应退出 1，实际 ${r.status}：\n${r.out}`);
+      assert.ok(r.out.includes("E0345_TYPE_MISMATCH"), `a5g ${args[0]} 应报 E0345：\n${r.out}`);
+      assert.ok(!r.out.includes("illtyped"), `a5g ${args[0]} 不得进入 jrt illtyped：\n${r.out}`);
+    }
+
+    // 2. 无清单：测试区调用 .jn 私有函数（a5h 同构）→ 均报 E0347
+    const jni2 = join(dir, "a5h.jni");
+    const jn2 = join(dir, "a5h.jn");
+    writeFileSync(jni2, "```jenny_decl\nmodule a5h\npub fn run() -> i64\n```\n\n```jenny_test\ntest \"t\" {\n  foo(true)\n}\n```\n");
+    writeFileSync(jn2, "module a5h\nfn foo(x: i64) -> i64 { return x }\npub fn run() -> i64 { return foo(1) }\n");
+    for (const args of [["check", jn2], ["check", jni2], ["run", jn2]] as const) {
+      const r = runCli(args);
+      assert.equal(r.status, 1, `a5h ${args[0]} 应退出 1，实际 ${r.status}：\n${r.out}`);
+      assert.ok(r.out.includes("E0347_UNDECLARED_NAME"), `a5h ${args[0]} 应报 E0347：\n${r.out}`);
+      assert.ok(!r.out.includes("illtyped"), `a5h ${args[0]} 不得进入 jrt illtyped：\n${r.out}`);
+    }
+
+    // 3. 无清单：.jni 声明区错型常量（Q2-A 健全性）→ check .jn / check .jni / run .jn --fn f 均报 E0345
+    const jni3 = join(dir, "badc.jni");
+    const jn3 = join(dir, "badc.jn");
+    writeFileSync(jni3, "```jenny_decl\nmodule badc\npub const BAD: i64 = \"hello\"\npub fn f() -> i64\n```\n");
+    writeFileSync(jn3, "module badc\npub fn f() -> i64 { return BAD }\n");
+    for (const args of [["check", jn3], ["check", jni3], ["run", jn3, "--fn", "f"]] as const) {
+      const r = runCli(args);
+      assert.equal(r.status, 1, `badc ${args[0]} 应退出 1，实际 ${r.status}：\n${r.out}`);
+      assert.ok(r.out.includes("E0345_TYPE_MISMATCH"), `badc ${args[0]} 应报 E0345：\n${r.out}`);
+      assert.ok(!r.out.includes("illtyped"), `badc ${args[0]} 不得进入 jrt illtyped：\n${r.out}`);
+    }
+
+    // 4. 包模式（Tapestry.toml）：合法测试区三命令全通过，错误测试区三命令同报 E0345
+    const pkgOk = mkdtempSync(join(tmpdir(), "jenny-d271-pkgok-"));
+    const pkgBad = mkdtempSync(join(tmpdir(), "jenny-d271-pkgbad-"));
+    try {
+      writeFileSync(join(pkgOk, "Tapestry.toml"), "[package]\nname = \"demo\"\n");
+      const okJni = join(pkgOk, "mod.jni");
+      const okJn = join(pkgOk, "mod.jn");
+      writeFileSync(okJni, "```jenny_decl\nmodule demo\npub fn inc(x: i64) -> i64\n```\n\n```jenny_test\ntest \"ok\" {\n  assert(inc(41) == 42)\n}\n```\n");
+      writeFileSync(okJn, "module demo\npub fn inc(x: i64) -> i64 { return x + 1 }\n");
+      for (const args of [["check", okJn], ["check", okJni], ["run", okJn]] as const) {
+        const r = runCli(args);
+        assert.equal(r.status, 0, `pkgOk ${args[0]} 应退出 0，实际 ${r.status}：\n${r.out}`);
+      }
+
+      writeFileSync(join(pkgBad, "Tapestry.toml"), "[package]\nname = \"demo\"\n");
+      const badJni = join(pkgBad, "mod.jni");
+      const badJn = join(pkgBad, "mod.jn");
+      writeFileSync(badJni, "```jenny_decl\nmodule demo\npub fn inc(x: i64) -> i64\n```\n\n```jenny_test\ntest \"bad\" {\n  inc(false)\n}\n```\n");
+      writeFileSync(badJn, "module demo\npub fn inc(x: i64) -> i64 { return x + 1 }\n");
+      for (const args of [["check", badJn], ["check", badJni], ["run", badJn]] as const) {
+        const r = runCli(args);
+        assert.equal(r.status, 1, `pkgBad ${args[0]} 应退出 1，实际 ${r.status}：\n${r.out}`);
+        assert.ok(r.out.includes("E0345_TYPE_MISMATCH"), `pkgBad ${args[0]} 应报 E0345：\n${r.out}`);
+      }
+    } finally {
+      rmSync(pkgOk, { recursive: true, force: true });
+      rmSync(pkgBad, { recursive: true, force: true });
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

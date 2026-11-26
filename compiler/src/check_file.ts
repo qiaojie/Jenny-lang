@@ -176,9 +176,9 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
     }
     const depParseBlocked = depParseDiags.some((d) => !isWarningCode(d.code));
     if (!depParseBlocked) {
+      const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
       for (const seg of current.segs) {
         if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-        const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
         for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
@@ -197,6 +197,42 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
             // 跨文件落点（包级/效果诊断）：用目标文件行渲染，走 paired 通道
             if (!linesByFile.has(s.span.file)) linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
             paired.push({ lines: linesByFile.get(s.span.file)!, diag });
+          }
+        }
+      }
+      // 台账 D271 + 用户决策 Q1 选 A（Q2，设计卡 FC-7/FC-8）：以 .jn 为入口且配对 .jni 无围栏/解析错误时，
+      // 在此唯一入口（check 与 run 共用）同步检查配对 .jni 的 jenny_decl 与 jenny_test 全部段，
+      // 与直检 .jni 同口径（测试区仅以 jenny_decl 为可见域，绝不暴露 .jn 私有项）
+      if (
+        file.endsWith(".jn") &&
+        jnSide !== null &&
+        fileClean(jnSide) &&
+        jniSide !== null &&
+        jniSide.fenceDiags.length === 0 &&
+        jniSide.segs.every((s) => s.parseDiagnostics.length === 0)
+      ) {
+        const jniSegInputs = jniSide.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
+        for (const seg of jniSide.segs) {
+          if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
+          const segBps = segBlueprints(jniSide.file, jniSegInputs, seg.ast, jniBlueprintAsts);
+          for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
+            const rawKey = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
+            if (seen.has(rawKey)) continue;
+            const isJniFile = resolve(s.span.file) === resolve(jniSide.file);
+            const fileSp = isJniFile ? toFileSpan(s.span, seg.segment) : s.span;
+            const mappedKey = `${s.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
+            if (seen.has(mappedKey)) continue;
+            seen.add(mappedKey);
+            const diag: CliDiagnostic = {
+              message: `[${s.code}] ${s.message}`,
+              span: fileSp,
+              code: s.code,
+              fixRecipe: needFix(s.code, s.fixRecipe),
+            };
+            if (!linesByFile.has(fileSp.file) && existsSync(fileSp.file)) {
+              linesByFile.set(fileSp.file, readFileSync(fileSp.file, "utf8").split(/\r?\n/));
+            }
+            paired.push({ lines: isJniFile ? jniSide.lines : (linesByFile.get(fileSp.file) ?? []), diag });
           }
         }
       }
