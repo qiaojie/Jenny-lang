@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：5c98c54b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h18m（Agent 1h12m + 测试 6m24s）；消耗：agy 1.91M · claude 12.63M ($6.51)
+- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：bf01d3e5
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h28m（Agent 1h21m + 测试 6m24s）；消耗：agy 2.05M · claude 12.63M ($6.51)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-11-26 17:00:44 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-s2-3-3-arena-closeout |
 | 2026-11-26 17:14:01 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md |
 | 2026-11-26 17:25:43 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E0202 |
+| 2026-11-26 17:35:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c312df67 |
 
 ## 主控实测
 
@@ -39,6 +40,9 @@
 - ref_exec --neg-arena 在交接单给定捕获标签之外单列 LEAK（5 条非 ArenaStorable 入域泄漏反例），并由 exec_tests.ts ANV-9 独立锁死。
 - 实施期 6 颗 fuzz 种子（含两颗 N=5000 正式种子 775151007/775151008）按第 0 步核对补充 #2 仅以 phase=IMPLEMENTING 登记于批次 fuzz_seeds.json，未改动全局 docs/tests/fuzz_seeds.json。
 - 全仓 impact_scan（5120 文件）中，docs/tests/ 下 2 条专门测临时链式 get_mut()?.m() 的历史验收探针（pc_stmt_method.jn 与 h10_same_stmt.jn）随 G-39 由 E0106 转为接受，已按第 0 步核对补充 #6(c) 补入 impact-predict；compiler/tests/ 既有语料 0 变化。
+- 按用户决策 Q2 选 A 对齐现行规范：撤掉 ownership_checker.ts 中 mut 实参 Arena 域锁检查与句柄临时 guard 主柄位置锁（保留 Arena 临时接收者 own a/drop 的 E0202），并将 E0202-N102/N103 迁为正例 E0202-P27/P28，同步将 E27 kill_mut_arg（2 格）与 E29 arena_temp_lock_mut_a / handle_temp_lock_own_o（2 格）改为接受并做 jrt 精确返回值断言。
+- 规范 core/02 §3.5 与 next/05 §4.1 已明示临时链式 get_mut()?.m(...) 调用期持运行期借用锁，静态锁定边界与 next/04 §4.2、next/05 §3.5 第 6 条及 core/02 §4.3 第 1 条完全一致；spec_gap_ledger.md G-39 状态列已只追加返工记录。
+- 返工后 ref_exec --neg-arena 为 109 条 Arena 反例（原 E0202-N102 迁为正例 P27，实跑 95、捕获 35、其他违例 0、无后果 43、不可执行 16）；E23 接受且干净增至 457、疑似误拒降至 156，健全性缺陷仍为 0/0。
 
 ## 流程摩擦
 
