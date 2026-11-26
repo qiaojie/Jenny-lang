@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -168,6 +168,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：This round fixes last round's problem. The test region no longer mistakes a private `assert` helper in the `.jn` file for the user's function. The probe that used to pass check but crash at runtime with a type error now passes, and putting the old code back makes the tests fail again, so the fix is properly locked. I also wrote new probes aimed at the change: imported `assert`, type identity in the test region, and local closures. In all of them the checker and the runtime agree. Both original bugs (the closure crash and the hijacked user `assert`) and the fuzz seed-filter fix are root-cause fixes, so the task is accepted. Two related leftovers stay open in the ledger for later scheduling: D269 and D271.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m25s · 测试耗时 3m10s · Token 2.60M（in 28 / out 13.5k / think 2.6k / cache 2.55M） · $1.14 · 16 轮
 - **相关产出**：提交 `3190de8d` · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md) · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md)（共 12 个探针文件） · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
+
+#### 步骤 14：合入前预演合并门禁（2026-11-26 12:41:29 +09:00）
+
+- **做了什么**：在 orch/T-20261126-d267-d268-closure-prop-assert 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m15s
+- **相关产出**：提交 `07d9a55c`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -175,8 +181,8 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h12m（Agent 55m17s + 测试 17m40s）
+- **结论**：独立验收与合入前门禁全部通过（自动返工 2 次），分支 `orch/T-20261126-d267-d268-closure-prop-assert` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h17m（Agent 55m17s + 测试 21m56s）
 - **累计 Token 与费用**：agy 1.24M · claude 7.82M ($4.21)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
 - **需你留意的任务事项（共 12 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：3190de8d
-- 当前阶段：MERGE_GATE（合并预演）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h12m（Agent 55m17s + 测试 17m40s）；消耗：agy 1.24M · claude 7.82M ($4.21)
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：07d9a55c
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h17m（Agent 55m17s + 测试 21m56s）；消耗：agy 1.24M · claude 7.82M ($4.21)
 
 ## 状态迁移
 
@@ -28,6 +28,7 @@
 | 2026-11-26 12:28:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 78be3108 |
 | 2026-11-26 12:31:34 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
 | 2026-11-26 12:37:10 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-26 12:41:29 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261126-d267-d268-closure-prop-assert |
 
 ## 主控实测
 
@@ -36,6 +37,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 301 | 106 | 38 | 9 |
 - impact_scan：可比 4876 个，预测外 0 处
 - fuzz：种子 775151002，健全性缺陷 0/0
+- merge_gate：预演合并 regress --full --with-cli 41/41
 
 ## 任务告知与需留意事项
 
