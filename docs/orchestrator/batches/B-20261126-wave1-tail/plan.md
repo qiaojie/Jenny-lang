@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 编码与自检（进度 3/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -212,6 +212,12 @@
 - **做了什么**：用户拍板选择 A（resume）：接受。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md)
+
+#### 步骤 12：返工修改（第 1 轮）（2026-11-27 01:13:47 +09:00）
+
+- **做了什么**：已经按照你在 Q4 中的决定，把之前确认过的 24 处既有拒绝文件的诊断变化补进任务日志的预测清单，并在交接单末尾补齐了本轮返工汇总。本次只改了日志和交接单文档，没有改动任何编译器或规范代码；重新跑完完整预检（含全仓影响面扫描和补丁普查），8 项检查全部一次通过、预测外变化归零。之前完成的 P-29 元组第一步功能、顺手修掉的类型集签名漏洞 D296、41 项回归测试以及主控模糊测试种子 311762004 归零结果全部继续有效，现在可以放心进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m29s · 测试耗时 0s · Token 33.5k（in 25.6k / out 7.9k / think 1.9k / cache 1.08M） · 5 轮
+- **相关产出**：提交 `8e59001d` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -240,15 +246,17 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h2m（Agent 1h55m + 测试 6m42s）
-- **累计 Token 与费用**：agy 2.38M · claude 1.98M ($1.96)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h4m（Agent 1h58m + 测试 6m42s）
+- **累计 Token 与费用**：agy 2.42M · claude 1.98M ($1.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 合并带进了第 3 单 G-41 的交接单、台账 D295 / G-41 和 todo 收口，全部是文档，编译器代码零改动，后面的回归实测不会受这次合并影响。
   - plan.md 里第 3 单的“流水”链接指向 runs/T-20261126-g41-literal-natural-type.md，这个文件还没生成，所以 docs_links 报了这条断链；基准里本来就有这个问题，等该单开工后编排器会生成文件。
   - 按 Q3 拍板（选 B）在本单内顺手根本修复基线既有 🔴 Major 缺陷 D296（类型集方法/关联函数/字段跨候选签名一致性校验，跨候选不一致统一报 E0345），新增 9 条 spec_corpus 语料（E0345-N362～N369、E0345-P99），台账 D296 已更新为待验收并只追加状态轨迹，主控 fuzz 种子 311762004 导出副本复验 0/0 健全性缺陷。
   - D296 修复在 impact_scan 上引入 0 处新增预测外差异；preflight.ts 第 6 项仅余 Q2 已人工拍板确认的 24 处既有拒绝文件 [其他诊断变化]（未私改第 0 步 impact-predict 代码块）；patch_census 实测为 S=51 F=21 T=7(+1) R=298(-2) W=111(+3) K=38 G=9。
+  - 按 Q3=B 扩单在本单内根本修复了基线既有 🔴 Major 缺陷 D296（类型集方法/关联函数/字段跨候选签名一致性校验，统一报 E0345），新增 9 条语料（E0345-N362～N369、E0345-P99），台账 D296 更新为待验收，导出副本主控 fuzz 种子 311762004 复验 0/0 健全性缺陷。
+  - 按 Q4=A 授权已将 24 处既有拒绝文件 [其他诊断变化]（a02_generic.jn、c04–c06 及 20 个只读历史归档 library/archive/v2.0_std/*）补入任务日志 impact-predict 的 expected_other_change，完整 preflight.ts 8/8 项全通过（预测外变化 0，patch_census 为 S=51 F=21 T=7(+1) R=298(-2) W=111(+3) K=38 G=9）。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】plan.md 写明“由 plan_sync.ts 重写，勿手改”，但合并要求一笔提交解完冲突，又没有可以单独调用的重生成命令，所以我只手工拼了任务表冲突块：本分支两行加基准一行，没有改别的内容；之后编排器同步时会把它覆盖。
 <!-- ORCH:END:human_summary -->
