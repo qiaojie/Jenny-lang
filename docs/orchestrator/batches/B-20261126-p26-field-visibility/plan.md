@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
+| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 8/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -125,7 +125,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261117-p26-field-visibility · P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77）
 
-- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261117-p26-field-visibility` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h51m（Agent 1h28m + 测试 23m26s）
 - **累计 Token 与费用**：agy 1.34M · claude 12.41M ($6.90)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261117-p26-field-visibility.md) · [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [详细流水](runs/T-20261117-p26-field-visibility.md)
