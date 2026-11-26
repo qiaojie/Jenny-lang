@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 2/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 2/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -43,7 +43,7 @@
 | Q01 | T-20261126-d287-d164-call-moved-tuple-cmp | 规范裁定：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与 | 已拍板 | 选 B：放宽字面量元组比较按自然型默认 i64/f64 | [decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md](decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md) |
 | Q02 | T-20261126-p29-tuple-step1 | 规范裁定：第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失 | 已拍板 | 选 B：val 与 match / is / guard / while 一并收紧，统一报 E0201，写进 core/02 § | [decisions/T-20261126-p29-tuple-step1_Q1.md](decisions/T-20261126-p29-tuple-step1_Q1.md) |
 | Q03 | T-20261126-p29-tuple-step1 | 预测外影响：完成 P-29 第一步全量实现、规范与四套真值源同步、73 条新语料（含 b12_val_lit 修复 `E0311-N | 已拍板 | 选 A：好的 | [decisions/T-20261126-p29-tuple-step1_Q2.md](decisions/T-20261126-p29-tuple-step1_Q2.md) |
-| Q04 | T-20261126-p29-tuple-step1 | 健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字 | 待拍板 | — | [decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md) |
+| Q04 | T-20261126-p29-tuple-step1 | 健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字 | 已拍板 | 选 B：授权扩单在本单内顺手修复 D296 | [decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -187,6 +187,12 @@
 - **做了什么**：排查完主控 fuzz 种子 311762004 抓到的类型健全性缺陷：它在基线 `origin/develop`（`d757770c`）上就能一字不差地复现，程序里完全没有元组，根因是旧代码对类型集泛型形参 `T: A | B` 的方法调用只检查了第一个候选的签名、没核对其他候选的参数类型和 `borrow` 形态。我已将其登记为基线既有高优台账 `D296`（`24c7ef5b`、`5388336d`），没有在 P-29 单里硬打补丁；请拍板是否放行 P-29 继续独立验收、单开清障单修 `D296`。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m · 测试耗时 0s · Token 93.9k（in 81.3k / out 12.6k / think 5.2k / cache 4.60M） · 3 轮
 - **相关产出**：[docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 8：人工决策 Q3（选 B）（2026-11-27 00:44:43 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：授权扩单在本单内顺手修复 D296。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -215,7 +221,7 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：当前等待你拍板（健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h37m（Agent 1h31m + 测试 5m45s）
 - **累计 Token 与费用**：agy 1.99M · claude 1.98M ($1.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
