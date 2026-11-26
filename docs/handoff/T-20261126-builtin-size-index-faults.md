@@ -96,3 +96,16 @@
 
 1. 提交到本单分支：主题带实施方标识前缀，结尾带 `Agent:`、`Task: T-20261126-builtin-size-index-faults` 和 `Co-Authored-By`，规范与实现同批用 `feat(spec+compiler)`。**不推送。**
 2. 交 `claude-acceptance` 独立验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-11-26
+- **结果：** 按 `G-37` 裁定同批完成规范 7 卷（`next/08`、`core/00`、`core/04`、`core/05`、`surface/02`、`surface/03`、`next/04`、`next/07`）与真值源（`arena.jni`、`marker.jni` `FaultCode` 15 变体）切换及 `diag-sync` / `builtin-sync` 生成；在 `builtin_sync.ts` 从 `.jni` `requires` 生成 `BUILTIN_PRECONDITIONS`，在 `jrt.ts` 落地单一入口 `checkBuiltinPreconditions` / `checkBuiltinSize` / `checkBuiltinIndex` 供 `jrt` 与 `arena_rt.ts` 共用（零 `verify/` 依赖），关闭 `D278`、`D279`，删除 `// TEMP(T14)` 并退役 `T14`，同触点对齐 `SlotBuf.take` 越界返回 `null`。性质：4 项均为根本解决，无临时补丁。
+- **提交：** `a033bd53`（`feat(spec+compiler)`，规范 + 真值源 + 生成物 + `jrt`/`arena_rt` + 测试 + 台账）及本汇总紧邻提交（分支 `T-20261126-builtin-size-index-faults`，基线 `origin/develop` @ `59a0b130`，未推送）。
+- **验证：** 导出副本 `git archive a033bd53` 实测：四大 `*-check` 全部通过（`diag-check` 137 码 / 28 别名 / 25 panic 名；`builtin-check` 56 类 / 3 错误 / 50 常量 / 352 方法）、`npm run typecheck` 0 错误、`regress.ts` **41 / 41 通过**（117.3s，E16 2213 条 run 2184/2184 通过，E18 94 passed，E20 96 passed，E41 74 例分歧 0）、`regress.ts --catalog` **309 / 309 一致**；新种子 `fuzz.ts --n 3000 --seed 2026112601 --show 0` 健全性缺陷 0/0、R5b 0；导出副本 3 刀撤回变异（① 撤 `checkBuiltinSize`、② 撤 `checkBuiltinIndex`、③ 退回 `Slice.slice` 返回 `err`）全部变红；`git grep 'TEMP(T14)' compiler/` 0 命中，`STACK_ALLOC_BAD_LENGTH` / `ARENA_SLICE_BAD_LENGTH` 在现行规范与代码/语料中仅剩 `next/08` 退役行及 `registry.gen.ts` `PANIC_NAMES` 全表。最终 HEAD 跑 `preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` **8 / 8 全部通过（退出码 0）**（`impact_scan` 对 `compiler/`、`library/` 与 `spec_corpus/` 新增拒绝 0，仅 1 处预期内只读历史探针 `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn` 因 `FaultCode.ArenaSliceBadLength` 退役报 `E0339`；`patch_census` `S=51 F=21 T=6 R=300(-1) W=108(+1) K=38 G=9`；`docs_audit` 失效链接 0）。
+- **没做 / 遗留：** 按范围未改静态检查（不新增编译期拒绝、不实现静态省检查）、未改带错误通道接口与 `OUT_OF_MEMORY` / 用户契约 `CONTRACT_VIOLATION` 行为、未改未实现的 `next/02` 并发通道。
+- **下一步：** 交给 `claude-acceptance` 做独立验收。
+- **任务日志：** [`docs/log/tasks/T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)
