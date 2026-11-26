@@ -1,0 +1,8 @@
+// case: E0117-N2
+// spec: next/00 附录 A、next/08（P-29 §5.1 #34a）：用户结构体声明类型参数包与包字段报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+struct Bad<...T> { pub ...p: T }
+

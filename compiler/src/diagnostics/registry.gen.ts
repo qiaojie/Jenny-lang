@@ -29,6 +29,8 @@ export const DIAGNOSTICS: readonly DiagSpec[] = [
   { code: "E0113", fullName: "E0113_PIPE_MULTIPLE_PLACEHOLDERS", level: "E", status: "现行" },
   { code: "E0114", fullName: "E0114_BLUEPRINT_SIGNATURE_MISMATCH", level: "E", status: "现行" },
   { code: "E0115", fullName: "E0115_PUB_ITEM_NOT_IN_BLUEPRINT", level: "E", status: "现行" },
+  { code: "E0116", fullName: "E0116_NUMERIC_MEMBER_ACCESS", level: "E", status: "现行" },
+  { code: "E0117", fullName: "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED", level: "E", status: "现行" },
   { code: "E0118", fullName: "E0118_PRIVATE_ITEM_IN_BLUEPRINT", level: "E", status: "现行" },
   { code: "E0201", fullName: "E0201_USE_AFTER_OWN", level: "E", status: "现行" },
   { code: "E0202", fullName: "E0202_VIEW_INVALIDATION", level: "E", status: "现行" },

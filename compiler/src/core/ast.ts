@@ -242,6 +242,18 @@ export function stampDeclKey(t: TypeName, key: string, segs: number): void {
   w.declSegs = segs;
 }
 
+/**
+ * 元组分量名唯一解析函数（P-29）：只接受 `p0`、`p1`、…（严禁前导零 `p00`/`p01` 与负号），
+ * 返回 0 起下标，非法名返回 null。全仓 decl_check / borrow_cfg / gen / arena_elide 共用这一处。
+ */
+const TUPLE_FIELD_RE = /^p(0|[1-9][0-9]*)$/;
+export function parseTupleFieldIndex(name: string): number | null {
+  const m = TUPLE_FIELD_RE.exec(name);
+  if (m === null) return null;
+  const idx = Number(m[1]);
+  return Number.isSafeInteger(idx) ? idx : null;
+}
+
 /** 末段泛型实参（`Vec<T>` 的 `[T]`） */
 export function lastTypeArgs(t: TypeName): readonly TypeExpr[] {
   return t.segArgs[t.segArgs.length - 1] ?? [];
@@ -598,7 +610,13 @@ export type Pattern =
   | PatternVariant
   | PatternSome
   | PatternOk
-  | PatternErr;
+  | PatternErr
+  | PatternTuple;
+
+export interface PatternTuple extends Node {
+  readonly kind: "PatternTuple"; // (p0, p1, ...)（至少两项，P-29）
+  readonly items: readonly Pattern[];
+}
 
 export interface PatternWildcard extends Node {
   readonly kind: "PatternWildcard"; // _
@@ -712,7 +730,10 @@ export interface ForStmt extends Node {
   readonly kind: "ForStmt";
   readonly label: string | null; // :outer
   readonly itemMode: "own" | null;
-  readonly item: string;
+  /** 单/双绑定时的首变量名；元组模式遍历（itemPattern !== null）时为 null，由 TS strict 强制全部消费点覆盖 */
+  readonly item: string | null;
+  /** 元组模式遍历 `for [own] (a, b) in [own] iter`（P-29）；常规绑定时为 null */
+  readonly itemPattern: PatternTuple | null;
   readonly itemType: TypeExpr | null; // for i: i64 in ...（ForBinding 标注）
   readonly secondMode: "own" | null; // for i, item in ...
   readonly second: string | null;
@@ -814,6 +835,8 @@ export interface FieldDecl extends Node {
   readonly name: string;
   readonly type: TypeExpr;
   readonly default: Expr | null;
+  /** 参数包字段 `pub ...p: T`（P-29，仅限 @builtin 声明） */
+  readonly isPack?: boolean;
 }
 export interface InvariantClause extends Node {
   readonly kind: "InvariantClause"; // invariant expr
@@ -865,6 +888,8 @@ export interface TypeParam extends Node {
   readonly unionBounds?: readonly TypeExpr[] | null; // T: A | B（P-17 §2.4）
   readonly isConst?: boolean; // const N: IntType（P-17 §2.5）
   readonly constType?: TypeName | null;
+  /** 类型参数包 `<...T>`（P-29，第一步仅限 @builtin 声明） */
+  readonly isPack?: boolean;
 }
 export interface AssocTypeDecl extends Node {
   readonly kind: "AssocTypeDecl"; // type Name [: Bounds]

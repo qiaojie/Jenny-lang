@@ -1,0 +1,10 @@
+// case: E0117-N5
+// spec: next/00 附录 A、next/08（P-29 §5.1 #34d）：用户 trait 声明类型参数包报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+trait Bad<...T> {
+  fn f(self) -> i64
+}
+

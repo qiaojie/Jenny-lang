@@ -1,0 +1,12 @@
+// case: E0337-N6
+// spec: next/00 §5.2（P-29 §5.1 #23）：match 元组缺不可反驳臂或通配报 E0337
+// expect: E0337
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  return match t {
+    (a, true) -> a
+  }
+}
+

@@ -13,7 +13,7 @@
 // - 不支持的构造使整个函数生成为抛出“不可执行”的桩，其余函数照常。
 // ============================================================================
 
-import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, shellOf, splitDeclKey } from "../../core/ast.ts";
+import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import type { LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../verify/type_names.ts";
@@ -1671,10 +1671,27 @@ export class JsGen {
     return own ?? this.implTps.find((tp) => tp.name === name && !tp.isConst) ?? null;
   }
 
-  /** 宿主类型上名为 name 的字段声明类型（顶层形参按宿主实参代换） */
+  /** 元组分量名 `.pN` → jrt rec 字段键 `"N"` 的全仓唯一映射函数（P-29 附录 E #9 / FC-16） */
+  private fieldKeyFor(hostTy: TypeExpr | null, name: string): string {
+    let t = this.resolveType(hostTy);
+    while (t !== null && (t.kind === "TypeRef" || t.kind === "TypeNullable")) {
+      t = this.resolveType(t.inner);
+    }
+    if (t !== null && t.kind === "TypeTuple") {
+      const idx = parseTupleFieldIndex(name);
+      if (idx !== null) return String(idx);
+    }
+    return name;
+  }
+
+  /** 宿主类型上名为 name 的字段声明类型（顶层形参按宿主实参代换；元组经 parseTupleFieldIndex 取第 N 分量） */
   private memberTy(host: TypeExpr, name: string): TypeExpr | null {
     let t = this.resolveType(host) ?? host;
     if (t.kind === "TypeRef" || t.kind === "TypeNullable") t = this.resolveType(t.inner) ?? t.inner;
+    if (t.kind === "TypeTuple") {
+      const idx = parseTupleFieldIndex(name);
+      return idx !== null ? (t.items[idx] ?? null) : null;
+    }
     if (t.kind !== "TypeName") return null;
     const st = this.structs.get(nomName(t));
     const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
@@ -2035,7 +2052,18 @@ export class JsGen {
     this.emit(`const ${m} = rt.tmark();`);
     switch (s.kind) {
       case "ValStmt": {
-        if (s.pattern.kind !== "PatternBinding") throw new Unsupported("val 解构模式", s.span);
+        if (s.pattern.kind !== "PatternBinding") {
+          // P-29 / D147：结构体与元组 val 解构统一走 rt.match + declareMatches +（含 own 时）rt.consumeMatchHost
+          const hostPlace = this.gplace(s.value);
+          const mm = this.tmp(`rt.match(${hostPlace}, ${this.pat(s.pattern)}, ${st})`);
+          this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：val 解构模式不匹配 @" + ${st});`);
+          const hostTy = s.typeAnn ?? this.tyOf(s.value);
+          this.declareMatches(mm, s.pattern, st, "all", hostTy);
+          if (this.hasOwnBinding(s.pattern)) {
+            this.emit(`rt.consumeMatchHost(${hostPlace}, ${st});`);
+          }
+          break;
+        }
         const js = this.freshJs(s.pattern.name);
         // 栈 `dyn Trait` 绑定 = 借用胖指针：存宿主位置引用、不拥有（next/01 §2.1 零堆分配擦除）。
         // dynOf 归一 gplace：视图值 / 借用形参的内层位置直通（M4：return dyn 形参不再指语句临时）
@@ -2068,7 +2096,8 @@ export class JsGen {
             ? this.resolveOwnerName(nomName(annResolved))
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
-        if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
+        const valBindTy = s.typeAnn ?? this.tyOf(s.value);
+        if (valBindTy !== null) this.declTypes.set(js, valBindTy);
         const arenaVal = this.emitArenaGetWithRole({ kind: "ValStmt", stmt: s }, s.value);
         const v = arenaVal !== null
           ? (arenaVal.isGuard ? arenaVal.code : this.coerce(arenaVal.code, s.typeAnn, s.span))
@@ -2107,7 +2136,8 @@ export class JsGen {
             ? this.resolveOwnerName(nomName(annResolved))
             : this.exprConcreteType(s.value, false);
         if (valConcrete !== null) this.bindConcreteTypes.set(js, valConcrete);
-        if (s.typeAnn !== null) this.declTypes.set(js, s.typeAnn);
+        const varBindTy = s.typeAnn ?? this.tyOf(s.value);
+        if (varBindTy !== null) this.declTypes.set(js, varBindTy);
         const arenaVar = this.emitArenaGetWithRole({ kind: "VarStmt", stmt: s }, s.value);
         const v = arenaVar !== null
           ? (arenaVar.isGuard ? arenaVar.code : this.coerce(arenaVar.code, s.typeAnn, s.span))
@@ -2234,9 +2264,10 @@ export class JsGen {
       if (rty !== null && isArenaRef(rty) && seg.kind !== "PlaceCall") {
         // 前缀段穿过 arena 胖指针（如 `p.children[0].inferred = 1` 里的 `p.children`）：读出内层指针/值继续
         if (seg.kind === "field") {
+          const fk = this.fieldKeyFor(rty, seg.name);
           const val = this.tmp(
             this.arenaEmit.emitAccess(
-              { op: "read_field", track: "safe_direct", ptrCode: p, fieldPath: [seg.name], span: seg.span, astNode: t as unknown as Stmt },
+              { op: "read_field", track: "safe_direct", ptrCode: p, fieldPath: [fk], span: seg.span, astNode: t as unknown as Stmt },
               this.site(seg.span),
             ),
           );
@@ -2288,7 +2319,7 @@ export class JsGen {
   }
 
   private lvalueSeg(p: string, seg: LValue["path"][number], st: string, recvTy: TypeExpr | null = null): string {
-    if (seg.kind === "field") return this.tmp(`rt.subLoc(${p}, ${JSON.stringify(seg.name)})`);
+    if (seg.kind === "field") return this.tmp(`rt.subLoc(${p}, ${JSON.stringify(this.fieldKeyFor(recvTy, seg.name))})`);
     if (seg.kind === "index") return this.tmp(`rt.index(${p}, ${this.gp(seg.index).code}, ${st})`);
     // P-28：前缀 `*` 取盒内容 / guard 被借表项的位置，之后的字段、下标、写入都落在它上面
     if (seg.kind === "deref") return this.tmp(`rt.derefPlace(${p}, ${st})`);
@@ -2479,9 +2510,9 @@ export class JsGen {
       this.emit(`if (!rt.truth(rt.binop(${JSON.stringify(itInner.op === ".." ? "<" : "<=")}, ${i}, ${hi}, ${st}), ${st})) break;`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      const js = this.bind(s.item);
+      const js = this.bind(s.item ?? "_");
       if (s.itemType !== null) this.declTypes.set(js, s.itemType);
-      this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, ${this.coerce(i, s.itemType, s.span)}, true, ${st});`);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item ?? "_")}, ${this.coerce(i, s.itemType, s.span)}, true, ${st});`);
       // R6-A2：`..=` 上界为 i64.MAX 时先测出口再自增（i+1 溢出 INTEGER_OVERFLOW）；
       // 回边代码挂在 LoopCtx.cont——continue 与落尾同走此段，`..` 无需出口测试（i < hi ≤ MAX 自增恒安全）
       const step =
@@ -2521,9 +2552,16 @@ export class JsGen {
       this.emit(`rt.enter();`);
       this.pushScope();
       const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
-      const ex = this.bind(s.item);
-      if (s.itemType !== null) this.declTypes.set(ex, s.itemType);
-      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${st});`);
+      if (s.itemPattern !== null) {
+        const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
+        this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
+        this.declareMatches(mm, s.itemPattern, st, "all", s.itemTy ?? null);
+      } else {
+        const ex = this.bind(s.item ?? "_");
+        const exTy = s.itemType ?? s.itemTy ?? null;
+        if (exTy !== null) this.declTypes.set(ex, exTy);
+        this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st});`);
+      }
       this.emit(`${i} += 1n;`);
       this.loops.push({ ...lp2, inner: `${lp2.outer} + 1` });
       this.loopBodyStmts(s.body);
@@ -2547,16 +2585,23 @@ export class JsGen {
     this.emit(`rt.enter();`);
     this.pushScope();
     const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
-    if (indexed) {
-      const ix = this.bind(s.item);
-      this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item)}, rt.int(${i}, "i64"), true, ${st});`);
+    if (s.itemPattern !== null) {
+      const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
+      this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
+      this.declareMatches(mm, s.itemPattern, st, "all", s.itemTy ?? null);
+    } else if (indexed) {
+      const ix = this.bind(s.item ?? "_");
+      this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${i}, "i64"), true, ${st});`);
       if (s.second === null) throw new Unsupported("二元 iter fn 须双绑定", s.span);
       const ex = this.bind(s.second);
+      const sTy = s.secondType ?? s.secondTy ?? null;
+      if (sTy !== null) this.declTypes.set(ex, sTy);
       this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.second)}, ${elemPlace}, false, ${st});`);
     } else {
-      const ex = this.bind(s.item);
-      if (s.itemType !== null) this.declTypes.set(ex, s.itemType);
-      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item)}, ${elemPlace}, false, ${st});`);
+      const ex = this.bind(s.item ?? "_");
+      const exTy = s.itemType ?? s.itemTy ?? null;
+      if (exTy !== null) this.declTypes.set(ex, exTy);
+      this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st});`);
     }
     this.emit(`${i} += 1n;`);
     this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
@@ -2592,9 +2637,20 @@ export class JsGen {
     this.emit(`if (${i} >= rt.len(rt.place(${box}, ${st}), ${st})) break;`);
     this.emit(`rt.enter();`);
     this.pushScope();
-    const js = this.bind(s.item);
-    if (s.itemType !== null) this.declTypes.set(js, s.itemType);
-    this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item)}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
+    if (s.itemPattern !== null) {
+      const elemCell = `$fe${this.tmpN++}`;
+      this.emit(`const ${elemCell} = rt.decl("<for own elem>", rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
+      const elemLoc = this.tmp(`rt.place(${elemCell}, ${st})`);
+      const mm = this.tmp(`rt.match(${elemLoc}, ${this.pat(s.itemPattern)}, ${st})`);
+      this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for own 元组模式不匹配 @" + ${st});`);
+      this.declareMatches(mm, s.itemPattern, st, "forceOwn", s.itemTy ?? null);
+      this.emit(`rt.consumeMatchHost(${elemLoc}, ${st});`);
+    } else {
+      const js = this.bind(s.item ?? "_");
+      const exTy = s.itemType ?? s.itemTy ?? null;
+      if (exTy !== null) this.declTypes.set(js, exTy);
+      this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st});`);
+    }
     this.emit(`${i} += 1n;`);
     this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
     this.loopBodyStmts(s.body);
@@ -2617,7 +2673,8 @@ export class JsGen {
       this.open(`if (${mm} === null)`);
       this.divergingBlock(s.elseBlock);
       this.close();
-      this.declareMatches(mm, c.pattern, st);
+      this.declareMatches(mm, c.pattern, st, "all", this.tyOf(c.target));
+      if (this.hasOwnBinding(c.pattern)) this.emit(`rt.consumeMatchHost(${p}, ${st});`);
       return;
     }
     if (c.kind === "BinaryExpr" && c.op === "&&") {
@@ -2639,14 +2696,22 @@ export class JsGen {
   /** 模式命中后按名字在当前作用域声明绑定（core/02 §4.1） */
   /**
    * `all`：按模式声明全部绑定（own 绑定当场移出）；`borrowAll`：全部按借用声明（own 绑定也只是指向载荷位置的借用）；
-   * `ownOnly`：只对 own 绑定补做移出（台账 D156 / D158：own 绑定在守卫 / && 右侧求值期间只读可见，选中后才移出，core/02 §4.3）
+   * `ownOnly`：只对 own 绑定补做移出（台账 D156 / D158）；`forceOwn`：全部叶绑定按消费移出（for own 元组模式）
    */
-  private declareMatches(mm: string, p: Pattern, st: string, mode: "all" | "borrowAll" | "ownOnly" = "all"): void {
-    const names = this.patNames(p);
+  private declareMatches(
+    mm: string,
+    p: Pattern,
+    st: string,
+    mode: "all" | "borrowAll" | "ownOnly" | "forceOwn" = "all",
+    hostTy: TypeExpr | null = null,
+  ): void {
+    const names = this.patNames(p, hostTy);
     names.forEach((n, i) => {
       if (mode === "ownOnly" && !n.own) return;
       const js = this.bind(n.name);
-      this.emit(`const ${js} = rt.bindPayload(${JSON.stringify(n.name)}, ${mm}[${i}].place, ${mode === "borrowAll" ? false : n.own}, ${st});`);
+      if (n.ty !== null) this.declTypes.set(js, n.ty);
+      const consume = mode === "forceOwn" ? true : mode === "borrowAll" ? false : n.own;
+      this.emit(`const ${js} = rt.bindPayload(${JSON.stringify(n.name)}, ${mm}[${i}].place, ${consume}, ${st});`);
     });
   }
 
@@ -2665,7 +2730,7 @@ export class JsGen {
    */
   private seqCond(c: Expr, fail: () => void, st: string): void {
     const parts = this.conjuncts(c);
-    const pend: { mm: string; pat: Pattern }[] = [];
+    const pend: { mm: string; pat: Pattern; place: string; hostTy: TypeExpr | null }[] = [];
     parts.forEach((q, i) => {
       if (q.kind === "IsTestExpr") {
         const p = this.gplace(q.target);
@@ -2673,9 +2738,12 @@ export class JsGen {
         this.open(`if (${mm} === null)`);
         fail();
         this.close();
-        const defer = i < parts.length - 1 && this.hasOwnBinding(q.pattern);
-        this.declareMatches(mm, q.pattern, st, defer ? "borrowAll" : "all");
-        if (defer) pend.push({ mm, pat: q.pattern });
+        const hasOwn = this.hasOwnBinding(q.pattern);
+        const defer = i < parts.length - 1 && hasOwn;
+        const hty = this.tyOf(q.target);
+        this.declareMatches(mm, q.pattern, st, defer ? "borrowAll" : "all", hty);
+        if (defer) pend.push({ mm, pat: q.pattern, place: p, hostTy: hty });
+        else if (hasOwn) this.emit(`rt.consumeMatchHost(${p}, ${st});`);
       } else {
         const t = this.gp(q).code;
         this.open(`if (!rt.truth(${t}, ${this.site(q.span)}))`);
@@ -2683,23 +2751,38 @@ export class JsGen {
         this.close();
       }
     });
-    for (const q of pend) this.declareMatches(q.mm, q.pat, st, "ownOnly");
+    for (const q of pend) {
+      this.declareMatches(q.mm, q.pat, st, "ownOnly", q.hostTy);
+      this.emit(`rt.consumeMatchHost(${q.place}, ${st});`);
+    }
   }
 
-  private patNames(p: Pattern): { name: string; own: boolean }[] {
+  private patNames(p: Pattern, hostTy: TypeExpr | null = null, inheritOwn = false): { name: string; own: boolean; ty: TypeExpr | null }[] {
+    const rty = this.resolveType(hostTy);
     switch (p.kind) {
       case "PatternBinding":
-        return [{ name: p.name, own: p.mode === "own" }];
+        return [{ name: p.name, own: p.mode === "own" || inheritOwn, ty: rty }];
       case "PatternSome":
+        return this.patNames(p.inner, rty !== null && rty.kind === "TypeNullable" ? rty.inner : null);
       case "PatternOk":
+        return this.patNames(p.inner, rty !== null && rty.kind === "TypeResult" ? rty.ok : null);
       case "PatternErr":
-        return this.patNames(p.inner);
+        return this.patNames(p.inner, null);
+      case "PatternTuple": {
+        const out: { name: string; own: boolean; ty: TypeExpr | null }[] = [];
+        p.items.forEach((it, i) => {
+          const itemTy = rty !== null && rty.kind === "TypeTuple" ? (rty.items[i] ?? null) : null;
+          out.push(...this.patNames(it, itemTy));
+        });
+        return out;
+      }
       case "PatternVariant": {
-        const out: { name: string; own: boolean }[] = [];
-        for (const t of p.tuple ?? []) out.push(...this.patNames(t));
+        const out: { name: string; own: boolean; ty: TypeExpr | null }[] = [];
+        for (const t of p.tuple ?? []) out.push(...this.patNames(t, null));
         for (const f of p.record ?? []) {
-          if (f.pattern === null) out.push({ name: f.name, own: f.mode === "own" });
-          else out.push(...this.patNames(f.pattern));
+          const ft = rty !== null ? this.memberTy(rty, f.name) : null;
+          if (f.pattern === null) out.push({ name: f.name, own: f.mode === "own", ty: ft });
+          else out.push(...this.patNames(f.pattern, ft, f.mode === "own"));
         }
         return out;
       }
@@ -2709,12 +2792,12 @@ export class JsGen {
   }
 
   /** 模式描述（jrt.Pat） */
-  private pat(p: Pattern): string {
+  private pat(p: Pattern, inheritOwn = false): string {
     switch (p.kind) {
       case "PatternWildcard":
         return `{ k: "_" }`;
       case "PatternBinding":
-        return `{ k: "bind", name: ${JSON.stringify(p.name)}, own: ${p.mode === "own"} }`;
+        return `{ k: "bind", name: ${JSON.stringify(p.name)}, own: ${p.mode === "own" || inheritOwn} }`;
       case "PatternLiteral":
         if (p.litKind === "null") return `{ k: "null" }`;
         return `{ k: "lit", v: ${this.literal(p.litKind, p.value)} }`;
@@ -2724,11 +2807,25 @@ export class JsGen {
         return `{ k: "ok", p: ${this.pat(p.inner)} }`;
       case "PatternErr":
         return `{ k: "err", p: ${this.pat(p.inner)} }`;
+      case "PatternTuple":
+        return `{ k: "tuple", ps: [${p.items.map((it) => this.pat(it)).join(", ")}] }`;
       case "PatternVariant": {
         const pv = variantPathOf(p.type);
         const vname = pv.member;
         const owner = pv.owner !== null ? this.resolveOwnerName(pv.owner) : this.ownerOfVariant(vname);
         const info = owner !== null ? this.variants.get(`${owner}.${vname}`) : undefined;
+        // 结构体记录模式（val Hold { own slot } = ... / match h { Hold { a, b } -> ... }，P-29 / D147 FC-16）
+        if (info === undefined && p.record !== null) {
+          const stName = this.resolveOwnerName(nomName(p.type));
+          const fields = p.record.map((f) => {
+            const fp =
+              f.pattern === null
+                ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }`
+                : this.pat(f.pattern, f.mode === "own");
+            return `{ name: ${JSON.stringify(f.name)}, p: ${fp} }`;
+          });
+          return `{ k: "record", t: ${JSON.stringify(stName)}, fields: [${fields.join(", ")}] }`;
+        }
         const ps: string[] = [];
         const idx: number[] = [];
         (p.tuple ?? []).forEach((t, i) => {
@@ -2738,7 +2835,7 @@ export class JsGen {
         for (const f of p.record ?? []) {
           const at = info?.record?.indexOf(f.name) ?? -1;
           if (at < 0) throw new Unsupported(`变体 ${vname} 没有字段 ${f.name}`, f.span);
-          ps.push(f.pattern === null ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }` : this.pat(f.pattern));
+          ps.push(f.pattern === null ? `{ k: "bind", name: ${JSON.stringify(f.name)}, own: ${f.mode === "own"} }` : this.pat(f.pattern, f.mode === "own"));
           idx.push(at);
         }
         return `{ k: "variant", t: ${JSON.stringify(owner)}, v: ${JSON.stringify(vname)}, ps: [${ps.join(", ")}], idx: ${JSON.stringify(idx)} }`;
@@ -2757,12 +2854,22 @@ export class JsGen {
   private cond(c: Expr, then: () => void, els: (() => void) | null): void {
     // 台账 D158：`&&` 链里前面 `is` 的 own 绑定先按借用声明（右侧只读可见），整条为真之后才移出
     this.condP(c, (pend) => {
-      for (const q of pend) this.declareMatches(q.mm, q.pat, this.site(c.span), "ownOnly");
+      const st = this.site(c.span);
+      for (const q of pend) {
+        this.declareMatches(q.mm, q.pat, st, "ownOnly", q.hostTy);
+        this.emit(`rt.consumeMatchHost(${q.place}, ${st});`);
+      }
       then();
     }, els, [], false);
   }
 
-  private condP(c: Expr, then: (pend: { mm: string; pat: Pattern }[]) => void, els: (() => void) | null, pend: { mm: string; pat: Pattern }[], deferOwn: boolean): void {
+  private condP(
+    c: Expr,
+    then: (pend: { mm: string; pat: Pattern; place: string; hostTy: TypeExpr | null }[]) => void,
+    els: (() => void) | null,
+    pend: { mm: string; pat: Pattern; place: string; hostTy: TypeExpr | null }[],
+    deferOwn: boolean,
+  ): void {
     const st = this.site(c.span);
     if (c.kind === "BinaryExpr" && c.op === "&&") {
       return this.condP(c.left, (p1) => this.condP(c.right, then, els, p1, deferOwn), els, pend, true);
@@ -2776,9 +2883,12 @@ export class JsGen {
       this.open(`if (${mm} !== null)`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      const defer = deferOwn && this.hasOwnBinding(c.pattern);
-      this.declareMatches(mm, c.pattern, st, defer ? "borrowAll" : "all");
-      then(defer ? [...pend, { mm, pat: c.pattern }] : pend);
+      const hasOwn = this.hasOwnBinding(c.pattern);
+      const defer = deferOwn && hasOwn;
+      const hty = this.tyOf(c.target);
+      this.declareMatches(mm, c.pattern, st, defer ? "borrowAll" : "all", hty);
+      if (!defer && hasOwn) this.emit(`rt.consumeMatchHost(${p}, ${st});`);
+      then(defer ? [...pend, { mm, pat: c.pattern, place: p, hostTy: hty }] : pend);
       this.popScope();
       this.emit(`rt.exit(${st});`);
       this.close(els === null ? "" : " else {");
@@ -2812,6 +2922,7 @@ export class JsGen {
   private matchExpr(e: Extract<Expr, { kind: "MatchExpr" }>, out: string | null): void {
     const st = this.site(e.span);
     const p = this.gplace(e.scrutinee);
+    const scrutTy = this.tyOf(e.scrutinee);
     const done = `$done${this.tmpN++}`;
     this.emit(`let ${done} = false;`);
     for (const arm of e.arms) {
@@ -2819,9 +2930,11 @@ export class JsGen {
       this.open(`if (${mm} !== null)`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      // 台账 D156：带守卫的臂里 own 绑定先按借用声明（守卫只读使用），守卫为真、选中该臂之后才移出
-      const guardedOwn = arm.guard !== null && this.hasOwnBinding(arm.pattern);
-      this.declareMatches(mm, arm.pattern, st, guardedOwn ? "borrowAll" : "all");
+      // 台账 D156：带守卫的臂里 own 绑定先按借用声明（守卫只读使用），守卫为真、选中该臂之后才移出并 consumeMatchHost
+      const hasOwn = this.hasOwnBinding(arm.pattern);
+      const guardedOwn = arm.guard !== null && hasOwn;
+      this.declareMatches(mm, arm.pattern, st, guardedOwn ? "borrowAll" : "all", scrutTy);
+      if (!guardedOwn && hasOwn) this.emit(`rt.consumeMatchHost(${p}, ${st});`);
       const body = (): void => {
         this.emit(`${done} = true;`);
         if (arm.body.kind === "Block") this.block(arm.body, out);
@@ -2830,7 +2943,10 @@ export class JsGen {
       };
       if (arm.guard !== null) {
         this.cond(arm.guard, () => {
-          if (guardedOwn) this.declareMatches(mm, arm.pattern, st, "ownOnly");
+          if (guardedOwn) {
+            this.declareMatches(mm, arm.pattern, st, "ownOnly", scrutTy);
+            this.emit(`rt.consumeMatchHost(${p}, ${st});`);
+          }
           body();
         }, null);
       } else body();
@@ -2954,9 +3070,10 @@ export class JsGen {
         const tgtTy = this.resolveExprArenaTy(e.target);
         if (tgtTy !== null && isArenaRef(tgtTy)) {
           const ptrCode = this.gplace(e.target);
+          const fk = this.fieldKeyFor(tgtTy, e.name);
           const code = this.tmp(
             this.arenaEmit.emitAccess(
-              { op: "read_field", track: "safe_direct", ptrCode, fieldPath: [e.name], span: e.span, astNode: e },
+              { op: "read_field", track: "safe_direct", ptrCode, fieldPath: [fk], span: e.span, astNode: e },
               st,
             ),
           );
@@ -2967,9 +3084,12 @@ export class JsGen {
           if (idxTgtTy !== null && isArenaRef(idxTgtTy) && !this.isRangeExpr(e.target.index)) {
             const ptrCode = this.gplace(e.target.target);
             const indexCode = this.gp(e.target.index).code;
+            const innerSlice = this.resolveType(idxTgtTy.inner);
+            const elemTy = innerSlice !== null && innerSlice.kind === "TypeSlice" ? innerSlice.elem : null;
+            const fk = this.fieldKeyFor(elemTy, e.name);
             const code = this.tmp(
               this.arenaEmit.emitAccess(
-                { op: "read_field", track: "safe_direct", ptrCode, indexCode, fieldPath: [e.name], span: e.span, astNode: e },
+                { op: "read_field", track: "safe_direct", ptrCode, indexCode, fieldPath: [fk], span: e.span, astNode: e },
                 st,
               ),
             );
@@ -2978,13 +3098,15 @@ export class JsGen {
         }
         const base = this.gplace(e.target);
         if (this.externTmps.has(base)) return { code: this.extValueUse(), isPlace: false };
-        return { code: this.tmp(`rt.subLoc(${base}, ${JSON.stringify(e.name)})`), isPlace: true };
+        const fk = this.fieldKeyFor(this.tyOf(e.target), e.name);
+        return { code: this.tmp(`rt.subLoc(${base}, ${JSON.stringify(fk)})`), isPlace: true };
       }
       case "OptChainExpr": {
         const t = this.gp(e.target).code;
         if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
         // J4：两级以上链的中间值是物化右值，不能进 subLoc；统一走 optChain（Loc→subLoc+use，值→field）
-        return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(e.name)}, ${st})`), isPlace: false };
+        const fk = this.fieldKeyFor(this.tyOf(e.target), e.name);
+        return { code: this.tmp(`rt.optChain(${t}, ${JSON.stringify(fk)}, ${st})`), isPlace: false };
       }
       case "IndexExpr": {
         const idxTgtTy = this.resolveExprArenaTy(e.target);
@@ -4552,12 +4674,14 @@ export class JsGen {
     st: string,
   ): boolean {
     let ty: TypeExpr | null = this.declTypes.get(c) ?? null;
+    const segHostTys: (TypeExpr | null)[] = [];
     let lastArenaIdx = -1;
     let hasPlaceCallAfter = false;
     let hasNonArenaIndexAfter = false;
     for (let i = 0; i < t.path.length; i++) {
       const seg = t.path[i]!;
       const rty = this.resolveType(ty);
+      segHostTys.push(rty);
       if (seg.kind === "PlaceCall") {
         if (lastArenaIdx >= 0) hasPlaceCallAfter = true;
         ty = rty !== null && rty.kind === "TypeRef" ? (this.resolveType(rty.inner) ?? rty.inner) : null;
@@ -4599,7 +4723,7 @@ export class JsGen {
       let p = this.tmp(`rt.place(${c}, ${st})`);
       p = this.lvaluePath(t, prefixSegs, p, st);
       const indexCode = arenaSeg.kind === "index" ? this.gp(arenaSeg.index).code : undefined;
-      const gFieldPath = arenaSeg.kind === "field" ? [arenaSeg.name] : [];
+      const gFieldPath = arenaSeg.kind === "field" ? [this.fieldKeyFor(segHostTys[lastArenaIdx] ?? null, arenaSeg.name)] : [];
       const gCode = this.arenaEmit.emitAccess(
         { op: "borrow_mut_obj", track: "safe_direct", ptrCode: p, indexCode, fieldPath: gFieldPath, span, astNode: value },
         st,
@@ -4610,15 +4734,15 @@ export class JsGen {
       if (op === "=") {
         const lastTail = tailSegs[tailSegs.length - 1]!;
         if (lastTail.kind === "index") {
-          for (const sg of tailSegs.slice(0, -1)) cur = this.lvalueSeg(cur, sg, st, null);
+          for (let j = 0; j < tailSegs.length - 1; j++) cur = this.lvalueSeg(cur, tailSegs[j]!, st, segHostTys[lastArenaIdx + 1 + j] ?? null);
           const ix = this.gp(lastTail.index).code;
           this.emit(`rt.indexSet(${cur}, ${ix}, ${rhsCode}, false, ${st});`);
         } else {
-          for (const sg of tailSegs) cur = this.lvalueSeg(cur, sg, st, null);
+          for (let j = 0; j < tailSegs.length; j++) cur = this.lvalueSeg(cur, tailSegs[j]!, st, segHostTys[lastArenaIdx + 1 + j] ?? null);
           this.emit(`rt.lwriteDyn(${cur}, ${rhsCode}, ${st});`);
         }
       } else {
-        for (const sg of tailSegs) cur = this.lvalueSeg(cur, sg, st, null);
+        for (let j = 0; j < tailSegs.length; j++) cur = this.lvalueSeg(cur, tailSegs[j]!, st, segHostTys[lastArenaIdx + 1 + j] ?? null);
         const crhs = this.gp(value).code;
         this.emit(`rt.compoundAssign(${JSON.stringify(op.slice(0, -1))}, ${cur}, false, ${crhs}, ${st});`);
       }
@@ -4630,9 +4754,10 @@ export class JsGen {
     }
 
     const fieldPath: string[] = [];
-    if (arenaSeg.kind === "field") fieldPath.push(arenaSeg.name);
-    for (const sg of tailSegs) {
-      if (sg.kind === "field") fieldPath.push(sg.name);
+    if (arenaSeg.kind === "field") fieldPath.push(this.fieldKeyFor(segHostTys[lastArenaIdx] ?? null, arenaSeg.name));
+    for (let j = 0; j < tailSegs.length; j++) {
+      const sg = tailSegs[j]!;
+      if (sg.kind === "field") fieldPath.push(this.fieldKeyFor(segHostTys[lastArenaIdx + 1 + j] ?? null, sg.name));
       else return false;
     }
 

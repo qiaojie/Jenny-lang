@@ -1,0 +1,14 @@
+// case: E0201-N80
+// spec: core/02 §4.3（Q1 拍板选 B）：match 枚举变体模式中 own 与非 own UniqueMove 兄弟并存报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>, Vec<i64>), B }
+fn bad(own e: E) -> i64 {
+  return match e {
+    E.A(own a, b) -> a.len() + b.len()
+    _ -> 0
+  }
+}
+

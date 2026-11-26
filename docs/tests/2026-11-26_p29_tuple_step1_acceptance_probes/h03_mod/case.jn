@@ -1,0 +1,23 @@
+// H03 维度 2/3/5：成员导入（语言无 as 重命名，改用本地类型别名）、类型别名、模块限定、配对 .jni/.jn 中的元组访问与 own 解构
+module case
+import pkga
+import pkga.{mk, Pair, Wrap}
+type P2 = Pair
+type W2 = Wrap
+
+pub fn ok() -> i64 {
+  val (own v, n) = mk(3)
+  val p: P2 = pkga.mk(4)
+  val (own w, m) = p
+  val q: pkga.Pair = pkga.mk(5)
+  val w2: W2 = W2 { t: (1, (2, true)) }
+  val w3: pkga.Wrap = pkga.Wrap { t: (10, (20, false)) }
+  assert(pkga.sum(w2) == 5)
+  assert(pkga.sum(w3) == 50)
+  return v.len() * 1000 + n * 100 + w.len() * 10 + m + q.p1 * 10000 + q.p0.len() * 100000 + w3.t.p1.p0
+}
+
+pub fn good() -> i64 {
+  assert(ok() == 252344)
+  return 1
+}

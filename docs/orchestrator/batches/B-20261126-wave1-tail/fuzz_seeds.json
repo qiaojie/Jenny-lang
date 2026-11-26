@@ -17,6 +17,36 @@
       "task_id": "T-20261126-d287-d164-call-moved-tuple-cmp",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-26T12:32:38.367Z"
+    },
+    {
+      "seed": 311762002,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T15:12:00.000Z"
+    },
+    {
+      "seed": 311762003,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T15:12:00.000Z"
+    },
+    {
+      "seed": 311762004,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T15:39:18.134Z"
+    },
+    {
+      "seed": 311762005,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T16:22:27.491Z"
+    },
+    {
+      "seed": 311762006,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T16:41:21.147Z"
     }
   ]
 }

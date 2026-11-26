@@ -1,0 +1,6 @@
+// H05b 维度 4：用户结构体字段名 p0/p1 的 own + 非 own UniqueMove 兄弟（与元组 h02b 同构）→ E0201
+struct Q { p0: Vec<i64>, p1: Vec<i64> }
+fn bad(own q: Q) -> i64 {
+  val Q { own p0, p1 } = q
+  return p0.len() + p1.len()
+}

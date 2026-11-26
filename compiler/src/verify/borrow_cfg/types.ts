@@ -6,6 +6,7 @@
 // 读 decl_check 写在 Core 节点上的 `ty`，本模块不自己推。
 // ============================================================================
 
+import { parseTupleFieldIndex } from "../../core/ast.ts";
 import type { CoreType, FnSig, MethodSig, ParamMode } from "../../core/types.ts";
 import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
@@ -195,8 +196,8 @@ export function fieldType(model: BcModule, ty: CoreType, field: string): CoreTyp
     return st.typeParams.length > 0 ? subst(f.ty, argMap(st.typeParams, cur.args), model) : f.ty;
   }
   if (cur.kind === "tuple") {
-    const i = Number(field);
-    return Number.isInteger(i) ? (cur.items[i] ?? null) : null;
+    const i = parseTupleFieldIndex(field);
+    return i !== null ? (cur.items[i] ?? null) : null;
   }
   return null;
 }

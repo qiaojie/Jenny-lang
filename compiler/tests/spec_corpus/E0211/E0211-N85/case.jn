@@ -1,0 +1,15 @@
+// case: E0211-N85
+// spec: core/02 §4.3（台账 D276 并入 D165）：成员导入 static 宿主 val H { own v, n } = G_HOLD 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import pkga.{H, G_HOLD}
+
+pub fn bad() -> i64 {
+  val H { own v, n } = G_HOLD
+  return v.len() + n
+}
+

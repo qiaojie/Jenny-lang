@@ -1,0 +1,22 @@
+// case: E0339-P48
+// spec: core/01 §7（P-29 §5.1 #1/#2/#3/#5/#8/#9/#10 正例）：元组分量读写、mut 传参、可空 ?.、heap 自动解引用与视图分量返回
+// expect: -
+// mode: run
+// milestone: M5
+
+fn bump(mut x: i64) -> void { x = x + 1 }
+fn first_view(t: (str, i64)) -> str { return t.p0 }
+fn opt_p0(t: (i64, bool)?) -> i64? { return t?.p0 }
+fn heap_p0(h: heap (i64, bool)) -> i64 { return h.p0 }
+
+fn ok(v: Vec<(i64, i64)>, h: heap (i64, bool)) -> i64 {
+  var t: (i64, (i64, bool)) = (10, (20, true))
+  t.p0 = 15
+  bump(mut t.p1.p0)
+  val x: i64 = opt_p0((3, false)) ?? 0
+  val y: i64 = heap_p0(h)
+  val s: str = first_view(("hi", 1))
+  val z: i64 = if v.len() > 0 { v[0].p0 } else { 0 }
+  return t.p0 + t.p1.p0 + x + y + s.len() + z
+}
+

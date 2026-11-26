@@ -1,0 +1,8 @@
+// case: E0117-N1
+// spec: next/00 附录 A、next/08（P-29 §5.1 #33）：用户函数声明类型参数包报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+fn bad<...T>(x: i64) -> i64 { return x }
+

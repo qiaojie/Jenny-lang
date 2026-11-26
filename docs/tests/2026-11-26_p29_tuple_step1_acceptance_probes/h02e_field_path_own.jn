@@ -1,0 +1,6 @@
+// H02e 维度 1：字段路径宿主 own 解构 → E0214（部分移出）
+struct W { t: (Vec<i64>, i64), k: i64 }
+fn bad(own w: W) -> i64 {
+  val (own v, n) = w.t
+  return v.len() + n + w.k
+}

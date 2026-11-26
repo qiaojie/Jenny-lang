@@ -1,0 +1,8 @@
+// case: E0117-N7
+// spec: next/00 附录 A、next/08（P-29 附录 E #5）：类型参数包与 const 形参同列表报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+fn bad<const N: isize, ...T>(x: i64) -> i64 { return x }
+

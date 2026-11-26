@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[dependencies]
+pkga = { path = "pkga" }
+

@@ -1,0 +1,17 @@
+// H07g D296 对照：候选方法形参为各自 Self 类型（A.m(o: A) / B.m(o: B)），实参为 T——按 §3.3 应接受（E0345-P99 同型）
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn m(self, own o: A) -> i64 { return self.x + o.x }
+}
+impl B {
+  pub fn m(self, own o: B) -> i64 { return self.x + o.x }
+}
+fn g<T: A | B>(a: T, own b: T) -> i64 {
+  return a.m(own b)
+}
+fn good() -> i64 {
+  assert(g(A { x: 1 }, A { x: 2 }) == 3)
+  assert(g(B { x: 5 }, B { x: 6 }) == 11)
+  return 1
+}

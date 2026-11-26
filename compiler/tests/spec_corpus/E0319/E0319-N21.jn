@@ -1,0 +1,11 @@
+// case: E0319-N21
+// spec: next/00 §5.1（P-29 §5.1 #19）：val 元组模式元数不符报 E0319
+// expect: E0319
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  val (a, b, c) = t
+  return a
+}
+

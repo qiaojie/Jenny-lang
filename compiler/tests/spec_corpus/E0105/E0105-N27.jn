@@ -1,0 +1,8 @@
+// case: E0105-N27
+// spec: core/01 §7、next/00 附录 A（P-29 §5.1 #30）：() 不是类型（返回类型位）
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad() -> () {}
+

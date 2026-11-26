@@ -1,0 +1,9 @@
+// case: E0345-N369
+// spec: next/01 §3.3（台账 D296）：类型集候选内建方法返回类型不一致（i32.to_le_bytes 返回 [4]u8 vs i64.to_le_bytes 返回 [8]u8）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad<T: i32 | i64>(n: T) -> [4]u8 {
+  return n.to_le_bytes()
+}

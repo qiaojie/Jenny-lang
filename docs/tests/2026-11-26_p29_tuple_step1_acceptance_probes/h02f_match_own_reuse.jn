@@ -1,0 +1,7 @@
+// H02f 维度 1：match 元组 own 绑定后读宿主 → E0201
+fn bad(own t: (Vec<i64>, i64)) -> i64 {
+  val r: i64 = match t {
+    (own v, n) -> v.len() + n
+  }
+  return r + t.p1
+}

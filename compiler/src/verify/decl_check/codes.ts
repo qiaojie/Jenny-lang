@@ -4,6 +4,8 @@ import { FIX_E0347 } from "../../resolve/resolver.ts";
 
 export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 
+export const E0117 = "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED";
+
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
 
 export const E0304 = "E0304_NESTED_REF_CTOR";
@@ -149,6 +151,7 @@ export const FIX = {
   [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",
+  [E0117]: "类型参数包 `<...T>` 与包字段 `...p: T` 第一步仅限 `@builtin` 内建蓝图，用户代码请改用固定类型形参或元组类型 `(A, B)`。",
   [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
   [E0301]: "弱柄 handle T 已内建 null（idx = u32::MAX），去掉 ?：写 handle T；可空主柄写 handle(own)? T。",
   [E0304]: "引用构造器不能源码直接嵌套，直接内层也不能是 T?：想要二级指针或可空值写命名字段包装（如 struct Cell { inner: heap T }）；可空指针写 heap? T。",

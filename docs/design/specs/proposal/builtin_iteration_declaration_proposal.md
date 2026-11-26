@@ -60,7 +60,7 @@
      - 与对同类型 `Range<T>` / `RangeInclusive<T>` 调用 `.iterate()` 共享完全相同的 `T: Int` 约束与 §3.1 整数步进展开。
 3. **`iterate` 与 `enumerate` 的职责分工**：
    - **`iterate(self) -> T`（或 `-> (K, V)`）**：只拿元素的**默认生成器**，支撑 `for x in c`（及 `for k, v in map`）与显式 `for x in c.iterate()`；
-   - **`enumerate(self) -> (isize, T)`**：建立在 `iterate` 之上、顺带维护从 `0` 递增的 `isize` 序号的**带下标生成器**，支撑 `for i, x in c.enumerate()`。
+   - **`enumerate(self) -> (isize, T)`**：建立在 `iterate` 之上、顺带维护从 `0` 递增的 `isize` 序号的**带下标生成器**，支撑 `for i, x in c.enumerate()`（元组类型声明见 [`P-29`](./variadic_type_params_and_tuple_declaration_proposal.md)）。
 4. **`现行` 与 `deferred` 的严格边界（回应 M2、Q5 & R-M1）**：
    - **内建 `iter fn`（`<builtin>`）**：状态为 **`现行`**，在 `library/builtin/*.jni` 中仅声明签名、无 `yield` 函数体，由编译器按 §3.1–§3.2 固定规则直接降级（`featureGate(root)` 仅在用户源码编译链调用，`builtin-check` 不经过 `featureGate`，故内建蓝图天然不受 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 门禁拦截）；
    - **用户自定义 `iter fn` 与 `yield` 语句体**：状态维持 **`deferred`（报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`）**，[`next/00 §7`](../next/00_syntax_and_control_flow.md) 头部注记的 vNext 纸面推演前置条件仅约束此类含 `yield` 体的生成器；

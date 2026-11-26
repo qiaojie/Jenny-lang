@@ -1,0 +1,10 @@
+// case: E0105-N28
+// spec: next/00 附录 A（P-29 附录 E #2）：() 不是模式
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> void {
+  val () = t
+}
+

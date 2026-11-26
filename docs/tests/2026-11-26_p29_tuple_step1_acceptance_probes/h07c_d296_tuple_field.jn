@@ -1,0 +1,6 @@
+// H07c D296 × P-29：候选同名字段为不同元组类型 → E0345；同元组类型 → 读 .p0 放行
+struct A { t: (i64, bool) }
+struct B { t: (i64, i64) }
+fn g<T: A | B>(a: T) -> i64 {
+  return a.t.p0
+}

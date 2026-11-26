@@ -1,0 +1,10 @@
+// case: E0105-N33
+// spec: core/01 §7、next/00 附录 A（P-29 §5.1 #31）：() 既不是类型也不是表达式
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad() -> void {
+  val u: () = ()
+}
+

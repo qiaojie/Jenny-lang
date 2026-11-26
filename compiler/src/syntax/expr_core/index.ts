@@ -10,7 +10,7 @@ import { makeSpan, mergeSpans } from "../../frontend/span.ts";
 import type { Parser } from "../../frontend/rd_parser.ts";
 import type { Token } from "../../frontend/lexer.ts";
 import type { ConstructHead, Expr, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
-import { E0110, E0223, FIX_E0105_NULLABLE_HEAD, FIX_E0110, FIX_E0223 } from "../../frontend/forbid.ts";
+import { E0110, E0116, E0223, FIX_E0105_NULLABLE_HEAD, FIX_E0110, FIX_E0116, FIX_E0223 } from "../../frontend/forbid.ts";
 import { binaryLed, NUD_IDENT, NUD_LITERAL, type SyntaxFeature } from "../feature.ts";
 
 /** §1.5 第 3~13 级中缀（is→patterns、??→errors_propagation、|>→pipeline） */
@@ -151,7 +151,12 @@ export const feature: SyntaxFeature = {
       "(": (p, tok) => {
         p.next();
         p.skipSemis();
-        if (p.at(")")) p.error("空分组 `()` 不是表达式（元组至少一个元素）", p.peek().span);
+        if (p.at(")")) {
+          const close = p.next();
+          const sp = mergeSpans(tok.span, close.span);
+          p.noteParseError("`()` 不是类型也不是表达式；无值写 `void`", "无值请写 `void` 或省略返回表达式；元组至少需要两项，如 `(a, b)`。", sp);
+          return { kind: "ErrorExpr", span: sp };
+        }
         const items = [p.parseExpr(0)];
         while (p.at(",")) {
           p.next();
@@ -284,6 +289,27 @@ export const feature: SyntaxFeature = {
             } catch {
               p.reset(mark); // 非 cast 形态：回落字段访问，`<` 交给中缀比较
             }
+          }
+          // P-29 FC-2：`.` 后接整数字面量（t.0、a.0、t.0 = 5）或 N.M 浮点记号（t.0.1、t.1.0）→ E0116 并按 .pN 链恢复
+          if (
+            (t.kind === "int" && /^[0-9][0-9_]*$/.test(t.value)) ||
+            (t.kind === "float" && /^[0-9][0-9_]*(?:\.[0-9][0-9_]*)+$/.test(t.value))
+          ) {
+            const parts = t.value.split(".").map((s) => s.replace(/_/g, ""));
+            const tupleHint = parts.map((n) => `p${n}`).join(".");
+            const span = mergeSpans(tok.span, t.span);
+            p.note(
+              E0116,
+              `不允许使用数字成员访问 \`.${t.value}\`：元组分量写 \`.${tupleHint}\`；数组 / 切片下标写 \`[${parts[0]}]\``,
+              FIX_E0116,
+              span,
+            );
+            p.next();
+            let cur: Expr = left;
+            for (const seg of parts) {
+              cur = { kind: "FieldExpr", target: cur, name: `p${seg}`, span: mergeSpans(cur.span, t.span) };
+            }
+            return cur;
           }
           if (t.kind !== "ident") {
             p.error(`\`.\` 后期望字段/方法名，得到 \`${t.value}\``, t.span);

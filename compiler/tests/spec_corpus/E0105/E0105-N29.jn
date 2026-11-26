@@ -1,0 +1,8 @@
+// case: E0105-N29
+// spec: next/00 附录 A（P-29 §5.1 #35）：类型参数包不允许写约束
+// expect: E0105
+// mode: run
+// milestone: M5
+
+struct Bad<...T: Eq> { x: i64 }
+

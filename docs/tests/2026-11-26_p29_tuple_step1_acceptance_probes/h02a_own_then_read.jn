@@ -1,0 +1,5 @@
+// H02a 维度 1：元组 val own 解构后读宿主分量 → E0201（D167 元组版）
+fn bad(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n + t.p1
+}

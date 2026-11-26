@@ -1,0 +1,11 @@
+// case: E0201-N77
+// spec: core/02 §4.3（Q1 拍板选 B）：元组 val 解构中 own 与非 own UniqueMove 兄弟并存报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(own t: (Vec<i64>, Vec<i64>)) -> i64 {
+  val (own a, b) = t
+  return a.len() + b.len()
+}
+

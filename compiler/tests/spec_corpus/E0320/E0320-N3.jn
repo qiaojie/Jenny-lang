@@ -1,0 +1,12 @@
+// case: E0320-N3
+// spec: next/00 §5.1（P-29 FC-9）：for 元组模式含可反驳子模式报 E0320
+// expect: E0320
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<(i64, bool)>) -> i64 {
+  var s: i64 = 0
+  for (1, b) in v { if b { s = s + 1 } }
+  return s
+}
+

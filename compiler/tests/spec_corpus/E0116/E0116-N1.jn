@@ -1,0 +1,10 @@
+// case: E0116-N1
+// spec: core/01 §7、next/08（P-29 §5.1 #12a）：元组数字成员访问 t.0 报 E0116
+// expect: E0116
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  return t.0
+}
+

@@ -303,6 +303,36 @@ function bumpArenaBindings(s: Sites, b: W, upto: number): VisBind[] {
   return [...byName.values()].filter((v) => isBumpArenaTy(v.ty));
 }
 
+// ---- P-29 第一步：元组算子辅助（分量 .pN 读写/移交、val/match 元组解构、own 解构后重用）----
+
+interface TBind {
+  readonly name: string;
+  readonly elems: readonly W[];
+  readonly kind: "param" | "val" | "var";
+  readonly mode: string | null;
+}
+
+function tupleBindings(s: Sites, b: W, upto: number): TBind[] {
+  const byName = new Map<string, VisBind>();
+  for (const v of visibleBindings(s, b, upto)) byName.set(v.name, v);
+  const out: TBind[] = [];
+  for (const v of byName.values()) {
+    const t = v.ty;
+    if (t !== null && t.kind === "TypeTuple" && Array.isArray(t.items) && (t.items as W[]).length >= 2) {
+      out.push({ name: v.name, elems: t.items as W[], kind: v.kind, mode: v.mode });
+    }
+  }
+  return out;
+}
+
+const TUPLE_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
+  "元组分量读写（.pN）": ["E0106", "E0201", "E0202", "E0211", "E0339", "E0345"],
+  "元组分量 own 移交": ["E0201", "E0202", "E0211", "E0214", "E0216"],
+  "元组 val 解构": ["E0201", "E0202", "E0211", "E0216", "E0319", "E0320"],
+  "元组 match 解构": ["E0201", "E0202", "E0211", "E0216", "E0319", "E0337"],
+  "元组 own 解构后重用": ["E0201", "E0202", "E0211"],
+};
+
 const ARENA_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
   "arena 取读借用（get）": ["E0202", "E0322", "E0328", "E0345", "W0306"],
   "arena 取写借用（get_mut）": ["E0202", "E0323", "E0324", "E0325", "E0328", "E0345"],
@@ -960,6 +990,135 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       fn.attrs = attrs;
       return "arena 切换 @safe";
     },
+    // ---- P-29 第一步：元组算子（分量 .pN 读写/移交、val/match 元组解构、own 解构后重用）----
+    // 25. 元组分量读写（.pN）：读取或自写可见元组的分量（或探越界 .pN）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const t = pick(rng, tupleBindings(s, b, at));
+      if (t === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const idx = rng() < 0.85 ? Math.floor(rng() * t.elems.length) : t.elems.length;
+      const fld = `p${idx}`;
+      if (rng() < 0.5) {
+        const nm = `__tf${Math.floor(rng() * 1_000_000)}`;
+        const ty = idx < t.elems.length ? structuredClone(t.elems[idx]!) : null;
+        st.splice(at, 0, hVal(nm, ty, { kind: "FieldExpr", target: hIdent(t.name, span), name: fld, span }, span));
+      } else {
+        st.splice(at, 0, {
+          kind: "AssignStmt",
+          target: { kind: "LValue", base: t.name, path: [{ kind: "field", name: fld }], span },
+          op: "=",
+          value: { kind: "FieldExpr", target: hIdent(t.name, span), name: fld, span },
+          span,
+        });
+      }
+      return "元组分量读写（.pN）";
+    },
+    // 26. 元组分量 own 移交：`val __toN = own t.pK`（测 E0214 / E0211 / E0201）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const t = pick(rng, tupleBindings(s, b, at));
+      if (t === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const idx = Math.floor(rng() * t.elems.length);
+      const nm = `__to${Math.floor(rng() * 1_000_000)}`;
+      st.splice(
+        at,
+        0,
+        hVal(nm, structuredClone(t.elems[idx]!), { kind: "OwnExpr", inner: { kind: "FieldExpr", target: hIdent(t.name, span), name: `p${idx}`, span }, span }, span),
+      );
+      return "元组分量 own 移交";
+    },
+    // 27. 元组 val 解构：`val (a, b, ...) = t` 或混合 `own`（测 D165/D276/D167/Q1=B/E0319）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const t = pick(rng, tupleBindings(s, b, at));
+      if (t === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const tag = Math.floor(rng() * 1_000_000);
+      const elems: W[] = t.elems.map((_, i) => ({
+        kind: "PatternBinding",
+        mode: i === 0 && rng() < 0.5 ? "own" : null,
+        name: `__td${tag}_${i}`,
+        span,
+      }));
+      st.splice(at, 0, {
+        kind: "ValStmt",
+        pattern: { kind: "PatternTuple", items: elems, span },
+        typeAnn: null,
+        value: hIdent(t.name, span),
+        span,
+      });
+      return "元组 val 解构";
+    },
+    // 28. 元组 match 解构：`match t { (own a, b, ...) -> ..., _ -> ... }`（测 Q1=B / E0319 / E0211）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const t = pick(rng, tupleBindings(s, b, at));
+      if (t === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const tag = Math.floor(rng() * 1_000_000);
+      const elems: W[] = t.elems.map((_, i) => ({
+        kind: "PatternBinding",
+        mode: i === 0 && rng() < 0.6 ? "own" : null,
+        name: `__tm${tag}_${i}`,
+        span,
+      }));
+      const useSecond: W = { kind: "Block", stmts: [hVal(`__tu${tag}`, null, hIdent(`__tm${tag}_1`, span), span)], tail: null, span };
+      const matchExpr: W = {
+        kind: "MatchExpr",
+        scrutinee: hIdent(t.name, span),
+        arms: [{ kind: "MatchArm", pattern: { kind: "PatternTuple", items: elems, span }, guard: null, body: useSecond, span }],
+        span,
+      };
+      st.splice(at, 0, { kind: "ExprStmt", expr: matchExpr, span });
+      return "元组 match 解构";
+    },
+    // 29. 元组 own 解构后重用：`val (own __tx0, __tx1, ...) = t` 后紧接读取 `t.p0` 或 `__tx1`（测 D167 与 Q1=B）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const t = pick(rng, tupleBindings(s, b, at));
+      if (t === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const tag = Math.floor(rng() * 1_000_000);
+      const elems: W[] = t.elems.map((_, i) => ({
+        kind: "PatternBinding",
+        mode: i === 0 ? "own" : null,
+        name: `__tr${tag}_${i}`,
+        span,
+      }));
+      const reuseHost = rng() < 0.5;
+      const useStmt: W = reuseHost
+        ? hVal(`__tu${tag}`, null, { kind: "FieldExpr", target: hIdent(t.name, span), name: "p1", span }, span)
+        : hVal(`__tu${tag}`, null, hIdent(`__tr${tag}_1`, span), span);
+      st.splice(
+        at,
+        0,
+        { kind: "ValStmt", pattern: { kind: "PatternTuple", items: elems, span }, typeAnn: null, value: hIdent(t.name, span), span },
+        useStmt,
+      );
+      return "元组 own 解构后重用";
+    },
   ];
   const active = legacy ? ops.slice(0, LEGACY_OPS) : ops;
   for (let tries = 0; tries < 8; tries++) {
@@ -1182,7 +1341,7 @@ function main(argv: readonly string[]): number {
       continue;
     }
     stat.mutants += 1;
-    const rules = HANDLE_RULE_CODES[kind] ?? ARENA_RULE_CODES[kind];
+    const rules = HANDLE_RULE_CODES[kind] ?? ARENA_RULE_CODES[kind] ?? TUPLE_RULE_CODES[kind];
     if (rules !== undefined) {
       const hs = handleStat.get(kind) ?? { m: 0, acc: 0, rej: 0, rule: 0, codes: new Map<string, number>() };
       hs.m += 1;
@@ -1263,7 +1422,7 @@ function main(argv: readonly string[]): number {
   for (const [k, hs] of [...handleStat.entries()].sort((a, b) => b[1].m - a[1].m)) {
     const top = [...hs.codes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([c, v]) => `${c} ${v}`).join("、") || "-";
     const pct = hs.rej > 0 ? `${((100 * hs.rule) / hs.rej).toFixed(0)}%` : "-";
-    const rlist = HANDLE_RULE_CODES[k] ?? ARENA_RULE_CODES[k]!;
+    const rlist = HANDLE_RULE_CODES[k] ?? ARENA_RULE_CODES[k] ?? TUPLE_RULE_CODES[k]!;
     console.log(`  ${k}：${hs.m} / 接受 ${hs.acc} / 拒绝 ${hs.rej}；前三 ${top}；规则码 {${rlist.join(",")}} ${hs.rule}/${hs.rej} = ${pct}`);
   }
   // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；

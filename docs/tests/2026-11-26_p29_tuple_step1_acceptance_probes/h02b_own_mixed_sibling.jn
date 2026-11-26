@@ -1,0 +1,5 @@
+// H02b 维度 1：同模式 own + 非 own UniqueMove 兄弟（Q1=B）→ E0201
+fn bad(own t: (Vec<i64>, Vec<i64>)) -> i64 {
+  val (own a, b) = t
+  return a.len() + b.len()
+}

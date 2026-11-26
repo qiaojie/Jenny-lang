@@ -1,0 +1,28 @@
+// case: E0201-P24
+// spec: core/02 §4.3（Q1 拍板选 B 正例）：own 兄弟全写 own、用 _ 丢弃或为 TrivialCopy 均合法
+// expect: -
+// mode: run
+// milestone: M5
+
+enum E { A(Vec<i64>, Vec<i64>), K(Vec<i64>, i64), B }
+
+fn ok_all_own(own t: (Vec<i64>, Vec<i64>)) -> i64 {
+  val (own a, own b) = t
+  return a.len() + b.len()
+}
+fn ok_wild(own t: (Vec<i64>, Vec<i64>)) -> i64 {
+  val (own a, _) = t
+  return a.len()
+}
+fn ok_match_wild(own e: E) -> i64 {
+  return match e {
+    E.A(own a, _) -> a.len()
+    E.K(own a, k) -> a.len() + k
+    E.B -> 0
+  }
+}
+fn ok_if_trivial(own e: E) -> i64 {
+  if e is E.K(own a, k) { return a.len() + k }
+  return 0
+}
+

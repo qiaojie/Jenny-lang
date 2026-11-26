@@ -1,0 +1,12 @@
+// H07b D296：候选方法形参三态不一致（own vs 只读）→ E0345
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn m(self, own o: Vec<i64>) -> i64 { return self.x + o.len() }
+}
+impl B {
+  pub fn m(self, o: Vec<i64>) -> i64 { return self.x + o.len() }
+}
+fn g<T: A | B>(a: T, own v: Vec<i64>) -> i64 {
+  return a.m(own v)
+}

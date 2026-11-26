@@ -1,0 +1,11 @@
+// case: E0320-N2
+// spec: next/00 §2.1（P-29 §5.1 #20）：val 元组模式含可反驳子模式报 E0320
+// expect: E0320
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  val (1, b) = t
+  return if b { 1 } else { 0 }
+}
+

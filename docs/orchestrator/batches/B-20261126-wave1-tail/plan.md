@@ -11,9 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +26,14 @@
 | P02 | T-20261126-d287-d164-call-moved-tuple-cmp | 完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与：实施 D164（字面量元组作比较操作数 | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
 | P03 | T-20261126-d287-d164-call-moved-tuple-cmp | 【流程摩擦·agy-code·编码与自检】编排器与交接单 §2.5 / IMPLEMENTING 提示词要求实施方从本批次 docs/orchestrator/ | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
 | P04 | T-20261126-d287-d164-call-moved-tuple-cmp | 【流程摩擦·claude-acceptance·独立复核】The acceptance prompt says to exclude docs/ when co | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
+| P05 | T-20261126-p29-tuple-step1 | 第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失：P-29 §4.7 推荐口径 A（附录 | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P06 | T-20261126-p29-tuple-step1 | 完成 P-29 第一步全量实现、规范与四套真值源同步、73 条新语料（含 b12_val_lit 修复 `E0311-N：P-29 第一步（T-20261126 | 中 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P07 | T-20261126-p29-tuple-step1 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】plan.md 写明“由 plan_sync.ts 重写，勿手改”，但合并要求一笔提交解完冲 | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P08 | T-20261126-p29-tuple-step1 | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 311762004 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P09 | T-20261126-p29-tuple-step1 | 定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字：主控在验收前对 `T-20261126 | 高 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P10 | T-20261126-p29-tuple-step1 | impact_scan 出现预测清单之外的变化：preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict  | 中 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P11 | T-20261126-p29-tuple-step1 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求做撤回变异时复制 worktree 并排除 docs/，但 spec_corp | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P12 | T-20261126-p29-tuple-step1 | P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。：本单是 P-29 第一步，你在 Q3  | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -37,6 +44,11 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261126-d287-d164-call-moved-tuple-cmp | 规范裁定：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与 | 已拍板 | 选 B：放宽字面量元组比较按自然型默认 i64/f64 | [decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md](decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md) |
+| Q02 | T-20261126-p29-tuple-step1 | 规范裁定：第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失 | 已拍板 | 选 B：val 与 match / is / guard / while 一并收紧，统一报 E0201，写进 core/02 § | [decisions/T-20261126-p29-tuple-step1_Q1.md](decisions/T-20261126-p29-tuple-step1_Q1.md) |
+| Q03 | T-20261126-p29-tuple-step1 | 预测外影响：完成 P-29 第一步全量实现、规范与四套真值源同步、73 条新语料（含 b12_val_lit 修复 `E0311-N | 已拍板 | 选 A：好的 | [decisions/T-20261126-p29-tuple-step1_Q2.md](decisions/T-20261126-p29-tuple-step1_Q2.md) |
+| Q04 | T-20261126-p29-tuple-step1 | 健全性红线：定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字 | 已拍板 | 选 B：授权扩单在本单内顺手修复 D296 | [decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md) |
+| Q05 | T-20261126-p29-tuple-step1 | 预测外影响：impact_scan 出现预测清单之外的变化 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md) |
+| Q06 | T-20261126-p29-tuple-step1 | 返工上限：P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q5.md](decisions/T-20261126-p29-tuple-step1_Q5.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -136,6 +148,109 @@
 - **做了什么**：在 orch/T-20261126-d287-d164-call-moved-tuple-cmp 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m36s
 - **相关产出**：提交 `aecff4c8`
+
+#### 任务 T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-26 23:16:10 +09:00）
+
+- **做了什么**：已完成 P-29 第一步的开工前摸底和结构设计，核实产生式总数、空余报错码以及前置任务都已就绪，与字段可见性、Arena 和只读视图规则均无冲突，没有需要额外拍板的事项。摸底时顺手揪出了四处容易踩坑的隐藏联动：参考执行器原本还不认结构体记录模式，借用类型查表还在用旧的数字下标写法，分支块尾与左值类型表漏记了部分解构和无标注局部变量的类型，设计方案已把它们一并收口到单一入口。全仓影响面也重新扫清，库和基准预期零变化，42 处预期变化全落在历史探针里，已提交设计卡等待验收线核对后动工。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m55s · 测试耗时 0s · Token 574.9k（in 503.3k / out 71.6k / think 37.2k / cache 9.82M） · 1 轮
+- **相关产出**：提交 `897ff54b` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-11-26 23:18:46 +09:00）
+
+- **做了什么**：实施方的第 0 步设计做得很扎实：元组声明、t.pN 访问、元组模式、val 解构的所有权修复，都收口到“一个字段解析函数 + 一个绑定产生点”，没有另开平行状态表，影响面预测和防线清单也齐。唯一问题是一条新报错。提案只规定了 val 解构：写了 own 之后，其余 Vec 这类分量也必须写 own 或用 _，至于报哪个码，提案没有写；设计卡则顺手把它套到了 match / if is 上，报 E0201。我在基线上实测，match e { E.A(own v, w) -> … } 这种 w 也是 Vec 的写法今天零报错，改完后会变成报错，可它既不在规范明文里，也不在交接单允许的新增拒绝名单里。请拍板：这条规则只管 val，还是 val 和 match 一并收紧，以及用哪个码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m32s · 测试耗时 0s · Token 1.28M（in 32 / out 14.4k / think 7.3k / cache 1.16M） · $1.32 · 17 轮
+- **相关产出**：[docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 3：人工决策 Q1（选 B）（2026-11-26 23:21:42 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：val 与 match / is / guard / while 一并收紧，统一报 E0201，写进 core/02 §4.3，补进交接单 §5 新增拒绝白名单。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q1.md](decisions/T-20261126-p29-tuple-step1_Q1.md)
+
+#### 步骤 4：编码与自检（待用户裁定）（2026-11-27 00:29:48 +09:00）
+
+- **做了什么**：P-29 第一步（`Tuple<...T>`、`.pN`、`E0116`/`E0117`、`()` 报错、元组模式、去 8 元上限与 `T12` 转正、`val` 解构所有权及 Q1=B 兄弟分量规则、`jrt`/`gen` 支持）已全部落地，导出副本 41/41 回归、9 刀撤回变异与 2 颗新种子 fuzz 均全绿。因 `preflight` 第 6 项发现 24 个既有拒绝文件（4 个 P-29 探针的码替换/列号微调 + 20 个只读 `library/archive/v2.0_std/` 归档文件的 `.0`→`E0116` / `Tuple`→`E0339`）未列入第 0 步 `expected_other_change` 而返回退出码 2（新增拒绝 3 与新增接受 16 全部 100% 命中预测），未私改预测清单，请确认放行或授权补录。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h8m · 测试耗时 0s · Token 1.32M（in 1.08M / out 240.3k / think 57.5k / cache 32.56M） · 2 轮
+- **相关产出**：[docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 5：人工决策 Q2（选 A）（2026-11-27 00:32:29 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：好的。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q2.md](decisions/T-20261126-p29-tuple-step1_Q2.md)
+
+#### 步骤 6：验收前合并基准并解冲突（1 个文件）（2026-11-27 00:33:41 +09:00）
+
+- **做了什么**：这一步只做合并：把最新的 develop 合进 P-29 任务分支，过程中只有批次计划表的任务表冲突一处。我留了本分支里前两单更新的进度，即第 1 单已并入 develop、第 2 单待验收；再把 develop 新派的第 3 单 G-41 那一行加了进去，其余内容都是自动合并的。develop 这次带进来的全是文档，没有代码。台账没有撞号：本单没新增编号，develop 新增的是 D295 和 G-41。编译器类型检查实测通过，工作区是干净的，可以开始正式验收了。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m8s · 测试耗时 0s · Token 702.6k（in 32 / out 5.4k / think 678 / cache 647.5k） · $0.64 · 17 轮
+- **相关产出**：提交 `7fc8d39c`
+
+#### 步骤 7：返工修改（第 1 轮）（待用户裁定）（2026-11-27 00:43:28 +09:00）
+
+- **做了什么**：排查完主控 fuzz 种子 311762004 抓到的类型健全性缺陷：它在基线 `origin/develop`（`d757770c`）上就能一字不差地复现，程序里完全没有元组，根因是旧代码对类型集泛型形参 `T: A | B` 的方法调用只检查了第一个候选的签名、没核对其他候选的参数类型和 `borrow` 形态。我已将其登记为基线既有高优台账 `D296`（`24c7ef5b`、`5388336d`），没有在 P-29 单里硬打补丁；请拍板是否放行 P-29 继续独立验收、单开清障单修 `D296`。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m · 测试耗时 0s · Token 93.9k（in 81.3k / out 12.6k / think 5.2k / cache 4.60M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 8：人工决策 Q3（选 B）（2026-11-27 00:44:43 +09:00）
+
+- **做了什么**：用户拍板选择 B（resume）：授权扩单在本单内顺手修复 D296。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q3.md](decisions/T-20261126-p29-tuple-step1_Q3.md)
+
+#### 步骤 9：返工修改（第 1 轮）（2026-11-27 01:08:53 +09:00）
+
+- **做了什么**：按 Q3=B 拍板在本单内根本修复基线既有类型健全性缺陷 D296（提交 9dab33cf）并完成收口（提交 d494b1f7）：在 decl_check/call_sig.ts 抽离 typeSetMethodSig / typeSetAssocFuncSig 与 resolveTypeSetField，新增 sigTypeSame / canonMethodTp / unifyTypeSetSlot，全量校验类型集各候选的方法（内建与用户 impl）、内建关联函数与字段的 self/参数三态、泛型形参、元数、参数类型、错误通道与返回类型一致性（跨候选不一致统一报 E0345），同时在 bounds.ts substCand 补 TypeFn 分支并在 member_access.ts 接入异型字段拦截；新增 9 条语料（E0345-N362～N369、E0345-P99），台账 D296 更新为待验收并只追加状态轨迹。实测 regress.ts 41/41 通过（E16 spec_corpus 2397/2397，E38 meth400 1.50s 全绿）、--catalog 309/309 一致、导出副本主控 fuzz 种子 311762004 归零（0 内存 / 0 类型健全性缺陷，3428 变异体 / 191,759 步）、第 10 刀撤回变异 M10 使 8 条反例全红、preflight.ts 第 1/2/3/4/5/7/8 项全通过且 impact_scan 零新增预测外差异（仅余 Q2 已批准的 24 处既有拒绝文件诊断码替换）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 24m7s · 测试耗时 0s · Token 394.8k（in 318.6k / out 76.2k / think 29.4k / cache 12.61M） · 4 轮
+- **相关产出**：提交 `d494b1f7` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 10：主控预检拦截（预测外影响）（2026-11-27 01:09:49 +09:00）
+
+- **做了什么**：impact_scan 发现第 0 步预测清单之外的变化，暂停等待你裁定。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 56s
+
+#### 步骤 11：人工决策 Q4（选 A）（2026-11-27 01:11:16 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：接受。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md)
+
+#### 步骤 12：返工修改（第 1 轮）（2026-11-27 01:13:47 +09:00）
+
+- **做了什么**：已经按照你在 Q4 中的决定，把之前确认过的 24 处既有拒绝文件的诊断变化补进任务日志的预测清单，并在交接单末尾补齐了本轮返工汇总。本次只改了日志和交接单文档，没有改动任何编译器或规范代码；重新跑完完整预检（含全仓影响面扫描和补丁普查），8 项检查全部一次通过、预测外变化归零。之前完成的 P-29 元组第一步功能、顺手修掉的类型集签名漏洞 D296、41 项回归测试以及主控模糊测试种子 311762004 归零结果全部继续有效，现在可以放心进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m29s · 测试耗时 0s · Token 33.5k（in 25.6k / out 7.9k / think 1.9k / cache 1.08M） · 5 轮
+- **相关产出**：提交 `8e59001d` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 13：主控预检与全量回归（2026-11-27 01:16:47 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-p29-tuple-step1。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m57s
+- **相关产出**：提交 `9643b587`
+
+#### 步骤 14：独立返工复核（NEED_HUMAN）（2026-11-27 01:33:02 +09:00）
+
+- **做了什么**：P-29 第一步这部分全部过关：元组 .pN 访问、元组模式、val 解构的所有权，以及 D165、D167、D276、T12 转正，我都用自己写的反例、跨模块例子和故意撤回关键代码的方法查过，没有发现问题。卡在你授权顺手修的 D296 上：现在的修法要求类型集里各个类型的同名方法签名完全一样，比规范写的“每个类型下这次调用都合法就行”更严。所以像一个方法收 i64、另一个收 i32、调用时传字面量 1 这种程序，原来能正确运行，现在会报错。这不影响安全，但属于本单新造成的误拒，规范和编译器的说法也对不上，所以请你定：先登记台账、本单直接收尾，还是退回改成逐个类型判断。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m25s · 测试耗时 5m47s · Token 12.32M（in 140 / out 56.4k / think 14.1k / cache 12.07M） · $5.06 · 72 轮
+- **相关产出**：提交 `d885ac42` · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_probes/README.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_probes/README.md)（共 57 个探针文件） · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_rework.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 15：人工决策 Q5（选 A）（2026-11-27 01:35:00 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：接受。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-p29-tuple-step1_Q5.md](decisions/T-20261126-p29-tuple-step1_Q5.md)
+
+#### 步骤 16：验收前合并基准并解冲突（1 个文件）（2026-11-27 01:35:38 +09:00）
+
+- **做了什么**：这一步只是把最新的 develop 合进 P-29 任务分支。冲突只出在编译器问题台账上：本单登记的 D296 和 develop 新登记的 D297 正好加在同一个位置，编号不重复，我两条都留下，按编号先后排好了。develop 这次带进来的全是文档（Wave 2 GC 排雷和 S2.4 两单派单），没有代码改动；类型检查通过，工作区干净，可以进入正式验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 35s · 测试耗时 0s · Token 1.55M（in 12 / out 2.7k / think 247 / cache 1.53M） · $0.54 · 7 轮
+- **相关产出**：提交 `1bd6bdcc`
+
+#### 步骤 17：独立返工复核（PASS_WITH_NOTES）（2026-11-27 01:43:55 +09:00）
+
+- **做了什么**：P-29 第一步正式验收通过。按你 Q5 选 A，D296 修法“类型集里同名方法签名必须完全一样”这一点先照现在的严格口径放行，比规范多拒的那部分我登记成新台账 D298，留给后面定口径。这一轮代码没变，我把上次写的 40 个对抗测试全部重跑了一遍，结果和上次一致，全量门禁和新种子模糊测试也都是干净的。D134、D153、D165、D167、D276、D296、G-33、T12 和 P-29 提案都标成了已验收；D147 只关了 val 解构这一半，栈闭包那一半还开着。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m24s · 测试耗时 5m51s · Token 3.47M（in 24 / out 13.9k / think 1.6k / cache 3.41M） · $1.26 · 13 轮
+- **相关产出**：提交 `037e399c` · [docs/tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md](../../../tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -143,7 +258,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d287-d164-call-moved-tuple-cmp · 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）
 
-- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261126-d287-d164-call-moved-tuple-cmp` 已推送，待你合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 56m29s（Agent 45m45s + 测试 10m44s）
 - **累计 Token 与费用**：agy 556.4k · claude 6.98M ($4.17)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [详细流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md)
@@ -164,9 +279,24 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261126-p29-tuple-step1` 已推送，待合入 develop。
+- **总耗时拆解**：总 2h32m（Agent 2h11m + 测试 21m17s）
+- **累计 Token 与费用**：agy 2.42M · claude 19.31M ($8.82)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 12 项）**：
+  - 合并带进了第 3 单 G-41 的交接单、台账 D295 / G-41 和 todo 收口，全部是文档，编译器代码零改动，后面的回归实测不会受这次合并影响。
+  - plan.md 里第 3 单的“流水”链接指向 runs/T-20261126-g41-literal-natural-type.md，这个文件还没生成，所以 docs_links 报了这条断链；基准里本来就有这个问题，等该单开工后编排器会生成文件。
+  - 按 Q3 拍板（选 B）在本单内顺手根本修复基线既有 🔴 Major 缺陷 D296（类型集方法/关联函数/字段跨候选签名一致性校验，跨候选不一致统一报 E0345），新增 9 条 spec_corpus 语料（E0345-N362～N369、E0345-P99），台账 D296 已更新为待验收并只追加状态轨迹，主控 fuzz 种子 311762004 导出副本复验 0/0 健全性缺陷。
+  - D296 修复在 impact_scan 上引入 0 处新增预测外差异；preflight.ts 第 6 项仅余 Q2 已人工拍板确认的 24 处既有拒绝文件 [其他诊断变化]（未私改第 0 步 impact-predict 代码块）；patch_census 实测为 S=51 F=21 T=7(+1) R=298(-2) W=111(+3) K=38 G=9。
+  - 按 Q3=B 扩单在本单内根本修复了基线既有 🔴 Major 缺陷 D296（类型集方法/关联函数/字段跨候选签名一致性校验，统一报 E0345），新增 9 条语料（E0345-N362～N369、E0345-P99），台账 D296 更新为待验收，导出副本主控 fuzz 种子 311762004 复验 0/0 健全性缺陷。
+  - 按 Q4=A 授权已将 24 处既有拒绝文件 [其他诊断变化]（a02_generic.jn、c04–c06 及 20 个只读历史归档 library/archive/v2.0_std/*）补入任务日志 impact-predict 的 expected_other_change，完整 preflight.ts 8/8 项全通过（预测外变化 0，patch_census 为 S=51 F=21 T=7(+1) R=298(-2) W=111(+3) K=38 G=9）。
+  - 合并带进了基准新登记的台账 D297（gc 接收者的方法调用在 --allow-vnext 下完全不检查）和 G-42，以及 S2.4 两单交接单，全部是文档，编译器零改动。
+  - 新登记 D298（🟡 Minor，开放）：D296 修法要求类型集各候选的同名方法签名逐位相同，候选形参为 i64 / i32、实参是字面量，或候选为 mut self / self 时，会报比 next/01 §3.3 条文更严的 E0345；用户 Q5 选 A 接受现状，后续要在“改规范写明签名一致并定码”和“改编译器逐候选判定”中选一种。
+  - 跨候选签名不一致报 E0345，这个码规范还没写，随 D298 一并定口径。
+  - D147 只关闭了 val 解构部分，总览状态改为“部分关闭”；栈闭包 own 捕获部分仍开放。
+  - Q1=B 已生效：结构体写法 val Q { own p0, p1 } = q（p1 是 UniqueMove）从基线接受变为报 E0201，属于用户拍板范围。
+  - 门禁覆盖面提醒：全仓没有“候选方法签名不同的类型集”样例，impact_scan 照不出 D298 这类变化，只靠留出探针 H07e / H07f 锁定。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】plan.md 写明“由 plan_sync.ts 重写，勿手改”，但合并要求一笔提交解完冲突，又没有可以单独调用的重生成命令，所以我只手工拼了任务表冲突块：本分支两行加基准一行，没有改别的内容；之后编排器同步时会把它覆盖。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求做撤回变异时复制 worktree 并排除 docs/，但 spec_corpus.ts 启动时要读 docs/design/specs/next/08_diagnostics_registry.md，排除后直接 ENOENT 退出；我在临时副本里用 git archive HEAD docs 补回 docs/ 后照常完成。
 <!-- ORCH:END:human_summary -->

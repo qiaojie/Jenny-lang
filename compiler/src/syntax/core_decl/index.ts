@@ -86,6 +86,20 @@ function parseFieldDecl(p: Parser): FieldDecl {
   const start = p.peek().span;
   let vis: Visibility | null = null;
   if (p.atAny(["pub", "pkg"])) vis = p.next().value as Visibility;
+  if (p.at("...")) {
+    p.next();
+    const name = p.expectIdent("参数包字段名");
+    p.expect(":", "参数包字段类型标注 `:`");
+    const typeTok = p.expectIdent("参数包类型形参名");
+    const type = { kind: "TypeName" as const, path: [typeTok.value], segArgs: [[]] as const, span: typeTok.span };
+    let end = typeTok.span;
+    if (p.at("=")) {
+      const eq = p.next();
+      p.noteParseError("参数包字段不允许写默认值", "删去参数包字段上的 `= 默认值`。", eq.span);
+      end = p.parseExpr(0).span;
+    }
+    return { kind: "FieldDecl", vis, name: name.value, type, default: null, isPack: true, span: mergeSpans(start, end) };
+  }
   const name = p.expectIdent("字段名");
   p.expect(":", "字段类型标注 `:`");
   const type = p.parseTypeExpr();

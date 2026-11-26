@@ -1,0 +1,54 @@
+// H05 维度 4 同名异源 / 局部遮蔽成对同构：遮蔽版与改名版结论一致
+struct Q { p0: i64, p1: Vec<i64> }
+
+// 外层绑定名与内层解构名同名（遮蔽版）
+fn shadow_a(own t: (Vec<i64>, i64)) -> i64 {
+  val n: i64 = 100
+  var s: i64 = n
+  if true {
+    val (own v, n) = t
+    s = s + v.len() + n
+  }
+  return s
+}
+// 改名版
+fn rename_a(own t: (Vec<i64>, i64)) -> i64 {
+  val m: i64 = 100
+  var s: i64 = m
+  if true {
+    val (own v, n) = t
+    s = s + v.len() + n
+  }
+  return s
+}
+// 绑定名叫 p0 / p1：与元组字段名同名，不应影响字段解析
+fn bind_named_p(t: (i64, i64)) -> i64 {
+  val (p1, p0) = t
+  return p0 * 10 + p1 + t.p0 * 1000
+}
+// 用户结构体字段名 p0/p1（UniqueMove 字段），own 解构与元组同口径
+fn user_struct_p(own q: Q) -> i64 {
+  val Q { p0, own p1 } = q
+  return p0 + p1.len()
+}
+// 泛型形参名 T 的元组分量
+fn first<T>(own t: (T, T)) -> T {
+  val (own a, _) = t
+  return own a
+}
+
+fn good() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(1)
+  assert(shadow_a((own v1, 7)) == 108)
+  assert(rename_a((own v2, 7)) == 108)
+  assert(bind_named_p((3, 4)) == 3043)
+  var v3: Vec<i64> = Vec.new()
+  v3.push(9)
+  v3.push(9)
+  assert(user_struct_p(Q { p0: 5, p1: own v3 }) == 7)
+  assert(first((11, 22)) == 11)
+  return 1
+}

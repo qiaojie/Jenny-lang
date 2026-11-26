@@ -1,0 +1,33 @@
+// H06 维度 5 多入口：impl 方法、闭包体、invariant 子句中的元组分量与解构（类型集候选为元组的格见 h06c）
+struct Rng {
+  b: (i64, i64)
+  invariant self.b.p0 <= self.b.p1
+}
+
+impl Rng {
+  pub fn width(self) -> i64 {
+    val (lo, hi) = self.b
+    return hi - lo
+  }
+  fn shift(mut self, d: i64) {
+    self.b.p0 = self.b.p0 + d
+    self.b.p1 = self.b.p1 + d
+  }
+}
+
+fn clos() -> i64 {
+  val f = fn(t: (i64, i64)) -> i64 {
+    val (a, b) = t
+    return a * 10 + b + t.p1
+  }
+  return f((3, 4))
+}
+
+fn good() -> i64 {
+  var r: Rng = Rng { b: (2, 9) }
+  r.shift(1)
+  assert(r.width() == 7)
+  assert(r.b.p0 == 3)
+  assert(clos() == 38)
+  return 1
+}

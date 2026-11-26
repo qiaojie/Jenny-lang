@@ -1,0 +1,4 @@
+// H02p 维度 1：用户直接写内部名 Tuple → E0339
+fn bad(x: Tuple<i64, bool>) -> i64 {
+  return 0
+}

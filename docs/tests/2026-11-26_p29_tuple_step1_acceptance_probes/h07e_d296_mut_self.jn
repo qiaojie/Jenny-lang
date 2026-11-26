@@ -1,0 +1,21 @@
+// H07e D296：候选 self 模态不一致（mut self vs self），以 mut 实参调用——本单报 E0345；按 next/01 §3.3“每个候选各自合法”条文两候选各自合法（对照基线可运行），记为比条文更严
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  fn m(mut self) -> i64 { self.x = self.x + 1
+    return self.x }
+}
+impl B {
+  fn m(self) -> i64 { return self.x }
+}
+fn g<T: A | B>(mut a: T) -> i64 {
+  return a.m()
+}
+fn good() -> i64 {
+  var a: A = A { x: 1 }
+  var b: B = B { x: 5 }
+  assert(g(mut a) == 2)
+  assert(a.x == 2)
+  assert(g(mut b) == 5)
+  return 1
+}

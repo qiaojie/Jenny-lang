@@ -1,0 +1,20 @@
+// case: E0345-N364
+// spec: next/01 §3.3（台账 D296）：类型集泛型形参方法调用中候选形参个数不一致报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn m(self, o: A) -> i64 { return self.x + o.x }
+}
+
+impl B {
+  pub fn m(self) -> i64 { return self.x }
+}
+
+fn g<T: A | B>(a: T, b: T) -> i64 {
+  return a.m(b)
+}

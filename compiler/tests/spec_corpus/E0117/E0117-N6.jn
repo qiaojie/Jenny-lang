@@ -1,0 +1,8 @@
+// case: E0117-N6
+// spec: next/00 附录 A、next/08（P-29 §5.1 #34e）：用户 type 别名声明类型参数包报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+type Bad<...T> = (i64, i64)
+

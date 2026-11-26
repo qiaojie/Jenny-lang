@@ -107,17 +107,25 @@ export const checkPattern = (dc: DeclCheckCtx, p: Pattern, scrutTy: TypeExpr | n
     if (p.tuple !== null || p.record !== null) diag(dc, E0319, `单元变体 \`${name}\` 没有载荷可解构`, p.span);
     return;
   }
-  // some/ok/err 的内层模式继续检查
+  // some/ok/err 与元组模式的内层模式继续检查
   if (p.kind === "PatternSome") {
     const ex = scrutTy === null ? null : expandTypeAlias(dc, scrutTy) ?? scrutTy;
     checkPattern(dc, p.inner, ex?.kind === "TypeNullable" ? ex.inner : null);
-  } else if (p.kind === "PatternOk" || p.kind === "PatternErr") checkPattern(dc, p.inner);
+  } else if (p.kind === "PatternOk" || p.kind === "PatternErr") {
+    checkPattern(dc, p.inner);
+  } else if (p.kind === "PatternTuple") {
+    const ex = scrutTy === null ? null : expandTypeAlias(dc, scrutTy) ?? scrutTy;
+    for (const [i, sub] of p.items.entries()) {
+      checkPattern(dc, sub, ex?.kind === "TypeTuple" ? (ex.items[i] ?? null) : null);
+    }
+  }
 };
 
 export const isRefutable = (dc: DeclCheckCtx, p: Pattern): boolean => {
   switch (p.kind) {
       case "PatternWildcard": case "PatternBinding": return false;
       case "PatternLiteral": case "PatternSome": case "PatternOk": case "PatternErr": return true;
+      case "PatternTuple": return p.items.some((sub) => isRefutable(dc, sub));
       case "PatternVariant": {
       const vi = variantOf(dc, p.type);
       if (vi !== null) return true; // 变体模式可反驳
@@ -194,6 +202,23 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       p.span,
     );
     return;
+  }
+  // P-29 FC-8：引用壳上直接写元组模式——heap / arena 报 E0216（隐式脱壳），borrow / handle 报 E0345（与 PatternVariant 对称）
+  if (ty.kind === "TypeRef" && p.kind === "PatternTuple") {
+    if (ty.ctor === "heap" || ty.ctor === "arena") {
+      const hint = ty.ctor === "heap"
+        ? "请先显式解引用 `*p`（或消费拆盒 `own *p`）后再用元组模式解构"
+        : "请先经 `p.get()?` 或 `p.get_opt()` 取值后再用元组模式解构";
+      diag(dc, E0216, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式隐式脱壳解构（${hint}）`, p.span);
+      return;
+    }
+    if (ty.ctor === "borrow" || ty.ctor === "handle") {
+      const hint = ty.ctor === "borrow"
+        ? "请先显式写 `*g` 再用元组模式解构"
+        : "请先经 `h.get()?` 或 `h.get_mut()?` 取 guard，再写 `*g` 解构";
+      diag(dc, E0345, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式解构（${hint}）`, p.span);
+      return;
+    }
   }
   // S2.3-1a/1d FC-7（next/04 §4.1、§6.5）：`arena` 指针不能用结构/变体或非空字面量模式直接解构（绕过 get() 校验即未证直接访问 / 隐式脱壳），
   // 无论顶层还是嵌套模式位置一律失败关闭报 E0216（提示先经 p.get()? / p.get_opt() 取值再匹配）
@@ -420,7 +445,31 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       }
       return;
     }
-    default: return;
+    case "PatternTuple": {
+      if (ty.kind === "TypeTuple") {
+        if (p.items.length !== ty.items.length) {
+          diag(dc, E0319, `元组模式个数 ${p.items.length} 与元组类型 \`${showType(dc, ty)}\` 分量个数 ${ty.items.length} 不符`, p.span);
+          return;
+        }
+        for (let i = 0; i < p.items.length; i++) {
+          checkPatternShape(dc, p.items[i]!, ty.items[i]!, depth + 1);
+        }
+        return;
+      }
+      const skipOpaque =
+        ty.kind === "TypeName" &&
+        (nomName(ty) === "<opaque>" ||
+          nomName(ty) === "<ext_opaque>" ||
+          nomName(ty) === "never" ||
+          (!dc.state.ctx.typeParams.has(nomName(ty)) && !knownName(dc, nomName(ty))));
+      if (!skipOpaque) {
+        diag(dc, E0345, `元组模式要求元组类型，实得 \`${showType(dc, ty)}\``, p.span);
+      }
+      return;
+    }
+    case "PatternWildcard":
+    case "PatternBinding":
+      return;
   }
 };
 
@@ -444,11 +493,21 @@ export const checkExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
     if (!(ok && er)) diag(dc, E0337, `match 未穷尽：缺少 ${!ok ? "ok(…)" : "err(…)"} 分支或通配 \`_\``, m.span);
     return;
   }
-  // P-28 R2 / S2.3-1a FC-1：heap / borrow / arena 壳上写了变体模式，臂上已按隐式脱壳报过，不再叠一条“不可枚举”
-  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow" || st.ctor === "arena") && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant")) return;
+  if (st.kind === "TypeTuple") {
+    // P-29 附录 E #6 / FC-9：元组属非有限域，全不可反驳子模式的无守卫元组臂算穷尽，否则报 E0337
+    const irrefTuple = m.arms.some(
+      (a) => a.guard === null && a.pattern.kind === "PatternTuple" && a.pattern.items.length === st.items.length && !isRefutable(dc, a.pattern),
+    );
+    if (!irrefTuple) {
+      diag(dc, E0337, `match 未穷尽：\`${showType(dc, st)}\` 值域不可枚举，需要不可反驳元组分支或通配 \`_\` 分支`, m.span);
+    }
+    return;
+  }
+  // P-28 R2 / S2.3-1a FC-1：heap / borrow / arena 壳上写了变体或元组模式，臂上已按隐式脱壳报过，不再叠一条“不可枚举”
+  if (st.kind === "TypeRef" && (st.ctor === "heap" || st.ctor === "borrow" || st.ctor === "arena") && (expandTypeAlias(dc, st.inner) ?? st.inner).kind !== "TypeDyn" && m.arms.some((a) => a.pattern.kind === "PatternVariant" || a.pattern.kind === "PatternTuple")) return;
   if (st.kind !== "TypeName") {
     // 非名义被匹配类型（slice/tuple/array/fn/dyn/ref）值域不可枚举 → 必须通配
-      diag(dc, E0337, `match 未穷尽：\`${typeHeadName(st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
+      diag(dc, E0337, `match 未穷尽：\`${showType(dc, st)}\` 值域不可枚举，需要通配 \`_\` 分支`, m.span);
     return;
   }
   const en = dc.in.idx.enums.get(nomName(st));

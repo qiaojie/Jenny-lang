@@ -76,18 +76,6 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
   },
   {
     "names": [
-      "(T1, T2, ...)"
-    ],
-    "status": "`现行`",
-    "stage": 1,
-    "jniFile": "scalars.jni",
-    "kind": "type_ctor",
-    "ownership": "Structural(T1, T2, ...)",
-    "layout": "栈内联积类型",
-    "specRef": "`core/01 §7`, `core/01 §8`"
-  },
-  {
-    "names": [
       "NonView"
     ],
     "status": "`现行`",
@@ -630,6 +618,19 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
     "ownership": "Structural(T)",
     "layout": "nullable(T)",
     "specRef": "`core/01 §6`, `core/01 §8`"
+  },
+  {
+    "names": [
+      "(T0, T1, ...)",
+      "Tuple<...T>"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "kind": "type_ctor",
+    "ownership": "Structural(T0, T1, ...)",
+    "layout": "fields: { pub ...p: T } (栈内联积类型)",
+    "specRef": "`core/01 §7`, `core/01 §8`"
   },
   {
     "names": [
@@ -9927,8 +9928,8 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 };
 export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess","GcCycleLeakDetected"];
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
-export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","HeapBox"]);
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
+export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","Tuple","HeapBox"]);
 export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
 export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync"]);
 export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone"]);

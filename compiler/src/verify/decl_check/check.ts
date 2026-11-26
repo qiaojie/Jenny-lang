@@ -8,10 +8,12 @@ import {
   type Expr,
   type MatchExpr,
   type Param,
+  type Pattern,
   type Stmt,
   type TypeExpr,
   type TypeName,
   NON_CHILD_KEYS,
+  parseTupleFieldIndex,
   shellOf,
   type Shell,
   type Coercion,
@@ -694,7 +696,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         if (!isBareTp && evalLayout(e.targetType, dc.in.idx.typeQueryContext, tpNames) === null && !errReportedAt(dc, e.span)) {
           diag(dc, 
             E0340,
-              `\`${e.op}<${typeHeadName(e.targetType)}>()\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）`,
+              `\`${e.op}<${showType(dc, e.targetType)}>()\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或含泛型形参的复合类型）`,
             e.span,
           );
         }
@@ -711,7 +713,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       ) {
         diag(dc, 
           E0340,
-            `\`typeid<${typeHeadName(e.targetType)}>()\` 禁止作用于视图类型、void/never 或含泛型形参的复合类型`,
+            `\`typeid<${showType(dc, e.targetType)}>()\` 禁止作用于视图类型、void/never 或含泛型形参的复合类型`,
           e.span,
         );
         return;
@@ -723,7 +725,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         if (!(err instanceof UnresolvedConstArgError)) throw err;
         // 台账 D217：若 checkConstGenericArg 尚未在同一表达式上报错，则在此报 E0344 失败关闭
         if (!dc.ledger.out.some((d) => d.code === E0344 && d.span.file === e.span.file && d.span.startLine === e.span.startLine)) {
-          diag(dc, E0344, `\`typeid<${typeHeadName(e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
+          diag(dc, E0344, `\`typeid<${showType(dc, e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
         }
       }
       return;
@@ -857,7 +859,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         checkRules(dc, e.left, epWant, env);
         checkRules(dc, e.right, epWant, env);
         if (epWant !== null && !satisfiesOrd(dc, epWant, dc.state.ctx.typeParams)) {
-            diag(dc, E0515, `区间端点类型 \`${typeHeadName(epWant)}\` 不满足 \`Ord\` 约束`, e.span);
+            diag(dc, E0515, `区间端点类型 \`${showType(dc, epWant)}\` 不满足 \`Ord\` 约束`, e.span);
         } else if (
           epWant === null &&
           ((e.left.kind === "LiteralExpr" && e.left.litKind === "float") ||
@@ -1023,7 +1025,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         // 弱柄 `handle T` 实现内建 C15 规范化 `Eq`（next/05 §1.2 第 8 条，P-20）：`==` / `!=` 合法；主柄不实现 Eq，`Ord` / `Hash` 一律禁
         !(lt0.ctor === "handle" && !lt0.params.includes("own") && (e.op === "==" || e.op === "!="))
         ) {
-          diag(dc, E0339, `类型 \`${lt0.ctor}${lt0.params.includes("own") ? "(own)" : ""} ${typeHeadName(lt0.inner)}\` 不支持比较运算符 \`${e.op}\`${lt0.ctor === "handle" && lt0.params.includes("own") ? "（主柄不实现 Eq；与弱柄判等写 owner.weak() == w）" : ""}`, e.span);
+          diag(dc, E0339, `类型 \`${lt0.ctor}${lt0.params.includes("own") ? "(own)" : ""} ${showType(dc, lt0.inner)}\` 不支持比较运算符 \`${e.op}\`${lt0.ctor === "handle" && lt0.params.includes("own") ? "（主柄不实现 Eq；与弱柄判等写 owner.weak() == w）" : ""}`, e.span);
       }
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
         // core/01 §1.1 第 2 条：已定型操作数窄于数值期望类型时拓宽到期望类型（`small + 200` 进 i16）
@@ -1156,7 +1158,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           at.kind !== "TypeNullable" &&
           !(at.kind === "TypeName" && (nomName(at) === "<opaque>" || nomName(at) === "Self" || dc.state.ctx.typeParams.has(nomName(at))))
         ) {
-          diag(dc, E0339, `\`std.mem.take\` 仅适用于可空类型 \`T?\`，当前实参类型为 \`${typeHeadName(at)}\``, e.args[0].value.span);
+          diag(dc, E0339, `\`std.mem.take\` 仅适用于可空类型 \`T?\`，当前实参类型为 \`${showType(dc, at)}\``, e.args[0].value.span);
         }
       }
       if (e.callee.kind === "IdentExpr") {
@@ -1181,7 +1183,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                   if (reqSet !== undefined && !satisfiesCandidateSet(dc, at, reqSet, dc.state.ctx.typeParamSets)) {
                       diag(dc, 
                         E0515,
-                      `泛型调用 \`${e.callee.name}\` 的实参类型 \`${typeHeadName(at)}\` 不在形参 \`${tpName}\` 的候选类型集内`,
+                      `泛型调用 \`${e.callee.name}\` 的实参类型 \`${showType(dc, at)}\` 不在形参 \`${tpName}\` 的候选类型集内`,
                       a.value.span,
                     );
                   }
@@ -1189,7 +1191,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                     for (const tr of reqBounds) {
                         if (!satisfiesTrait(dc, at, tr.key, dc.state.ctx.typeParams)) {
                         const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
-                        diag(dc, E0515, `泛型调用 \`${e.callee.name}\` 的实参类型 \`${typeHeadName(at)}\` 不满足形参 \`${tpName}: ${tr.displayName}\` 约束${srcNote}`, a.value.span);
+                        diag(dc, E0515, `泛型调用 \`${e.callee.name}\` 的实参类型 \`${showType(dc, at)}\` 不满足形参 \`${tpName}: ${tr.displayName}\` 约束${srcNote}`, a.value.span);
                       }
                     }
                   }
@@ -1198,7 +1200,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               if (tidParams?.has(tpName)) {
                 const at = synth(dc, a.value, env);
                 if (at !== null && isViewType(dc.in.predIx, at) === "yes") {
-                    diag(dc, E0340, `泛型函数 \`${e.callee.name}\` 内含 \`typeid<${tpName}>()\`，禁止以视图类型 \`${typeHeadName(at)}\` 实例化`, a.value.span);
+                    diag(dc, E0340, `泛型函数 \`${e.callee.name}\` 内含 \`typeid<${tpName}>()\`，禁止以视图类型 \`${showType(dc, at)}\` 实例化`, a.value.span);
                 }
               }
             }
@@ -1391,13 +1393,13 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                 const valTy = synth(dc, fi.value, env) ?? inferLiteralTargetType(fi.value) ?? ft;
                 if (valTy !== null) {
                   if (reqSet !== undefined && !satisfiesCandidateSet(dc, valTy, reqSet, dc.state.ctx.typeParamSets)) {
-                    diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${typeHeadName(valTy)}\` 不在形参 \`${tpName}\` 的候选类型集内`, fi.value.span);
+                    diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不在形参 \`${tpName}\` 的候选类型集内`, fi.value.span);
                     checkedBounds.add(tpName);
                   }
                   for (const tr of reqBounds ?? []) {
                     if (!satisfiesTrait(dc, valTy, tr.key, dc.state.ctx.typeParams)) {
                       const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
-                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${typeHeadName(valTy)}\` 不满足 \`${tr.displayName}\` 约束${srcNote}`, fi.value.span);
+                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不满足 \`${tr.displayName}\` 约束${srcNote}`, fi.value.span);
                       checkedBounds.add(tpName);
                     }
                   }
@@ -1442,7 +1444,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const elem = op.head.elem;
           const plainIx = { ...dc.in.predIx, typeParams: dc.state.ctx.typeParams };
             if (!(trivialCopyType(plainIx, elem) === "yes" && isViewType(plainIx, elem) === "no")) {
-            diag(dc, E0310, `\`new stack\` 元素类型 \`${typeHeadName(elem)}\` 需要析构或含视图`, op.head.span);
+            diag(dc, E0310, `\`new stack\` 元素类型 \`${showType(dc, elem)}\` 需要析构或含视图`, op.head.span);
           }
           // 验收 B1：长度须为 isize（用户裁定 2026-11-02；64 位上 i64 等价放行，
           // u8 / u64 / f64 / bool / str 均报 E0345）
@@ -1938,9 +1940,27 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         // S2.1b-3 复验：推不出的绑定仍记 OPAQUE——名字已声明，后续使用不应按未知名走 E0347/E0348（未标注者已吃 E0311）
         env.set(name, t ?? OPAQUE);
       } else if (pat !== null) {
-        // 二次复验 R-B3：解构模式形态按被匹配值类型判（`val some(x) = n` 于 `n: i64` 报 E0345）
-        const bt = s.typeAnn ?? synth(dc, s.value, env) ?? OPAQUE;
+        // 二次复验 R-B3：解构模式形态按被匹配值类型判（`val some(x) = n` 于 `n: i64` 报 E0345）；
+        // 字面量右值（如 `val Hold { own slot } = true`、`val (a, b) = 1` / `null`）用自然型失败关闭，不落 OPAQUE 放行；
+        // 无标注且右值含未定型字面量（如 `val (a, b) = (1, 2)`）且模式形态相容时补报 E0311，避免漏定型触发 TyCoverageError
+        if (s.typeAnn === null && s.value.kind === "NullExpr" && (pat.kind === "PatternVariant" || pat.kind === "PatternTuple")) {
+          diag(dc, E0345, `\`null\` 不能匹配非可空解构模式`, pat.span);
+        }
+        const syn = synth(dc, s.value, env);
+        const bt = s.typeAnn ?? syn ?? literalNaturalType(dc, s.value) ?? OPAQUE;
+        const diagsBefore = dc.ledger.out.length;
         checkPatternShape(dc, pat, bt);
+        if (
+          s.typeAnn === null &&
+          syn === null &&
+          dc.ledger.out.length === diagsBefore &&
+          !iterInit &&
+          !errReportedAt(dc, s.span) &&
+          !errReportedAt(dc, s.value.span) &&
+          !errReportedAt(dc, pat.span)
+        ) {
+          diag(dc, E0311, `解构绑定的结果类型在本行不可见（右值含未定型字面量，请补类型标注或先绑定具体类型）`, s.span);
+        }
         bindPattern(dc, pat, bt, env);
       }
       return;
@@ -2004,14 +2024,22 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (isArenaRef(bareCur)) {
             if (seg.kind === "field") {
               const innerHost = expandTypeAlias(dc, bareCur.inner) ?? bareCur.inner;
-              const innerName = innerHost.kind === "TypeName" ? nomName(innerHost) : null;
-              const hst = innerName !== null ? dc.in.idx.structs.get(innerName) : undefined;
-              if (hst !== undefined && !hst.members.some((m) => m.kind === "FieldDecl" && m.name === seg.name)) {
-                diag(dc, E0339, `类型 \`${innerName}\` 没有字段 \`${seg.name}\``, s.span);
-                break;
+              if (innerHost.kind === "TypeTuple") {
+                const tupIdx = parseTupleFieldIndex(seg.name);
+                if (tupIdx === null || tupIdx >= innerHost.items.length) {
+                  diag(dc, E0339, `类型 \`${showType(dc, innerHost)}\` 没有字段或成员 \`${seg.name}\``, s.span);
+                  break;
+                }
+              } else {
+                const innerName = innerHost.kind === "TypeName" ? nomName(innerHost) : null;
+                const hst = innerName !== null ? dc.in.idx.structs.get(innerName) : undefined;
+                if (hst !== undefined && !hst.members.some((m) => m.kind === "FieldDecl" && m.name === seg.name)) {
+                  diag(dc, E0339, `类型 \`${innerName}\` 没有字段 \`${seg.name}\``, s.span);
+                  break;
+                }
+                // P-26 站点 2（FV-3 #2）：先判存在再判可见；仍触发 arena 直访登记以防 @safe 函数误报 W0307
+                if (innerName !== null && hst !== undefined) checkFieldVisible(dc, innerName, seg.name, seg.span);
               }
-              // P-26 站点 2（FV-3 #2）：先判存在再判可见；仍触发 arena 直访登记以防 @safe 函数误报 W0307
-              if (innerName !== null && hst !== undefined) checkFieldVisible(dc, innerName, seg.name, seg.span);
               if (idx === lastArenaIdx) reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
               else reportArenaDirectFieldRead(dc, bareCur, seg.name, seg.span);
               cur = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
@@ -2028,9 +2056,16 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             diag(dc, E0345, `可空值未窄化不能作为赋值目标（先用 \`guard\`/\`if … is some(v)\` 窄化，只读访问可用 \`?.\`）`, s.span);
             break;
           }
-          // 已知结构体（经 guard 透明投射后）没有该字段：E0339（原先落进笼统的 E0348“类型推不出”，文案误导）
+          // 已知结构体或元组（经 guard 透明投射后）没有该字段：E0339（原先落进笼统的 E0348“类型推不出”，文案误导）
           {
             const host = bareCur.kind === "TypeRef" && bareCur.ctor === "borrow" ? expandTypeAlias(dc, bareCur.inner) ?? bareCur.inner : bareCur;
+            if (seg.kind === "field" && host.kind === "TypeTuple") {
+              const tupIdx = parseTupleFieldIndex(seg.name);
+              if (tupIdx === null || tupIdx >= host.items.length) {
+                diag(dc, E0339, `类型 \`${showType(dc, host)}\` 没有字段或成员 \`${seg.name}\``, s.span);
+                break;
+              }
+            }
             const hostName = seg.kind === "field" && host.kind === "TypeName" ? nomName(host) : null;
             const hst = hostName !== null ? dc.in.idx.structs.get(hostName) : undefined;
             if (seg.kind === "field" && hst !== undefined && !hst.members.some((m) => m.kind === "FieldDecl" && m.name === seg.name)) {
@@ -2214,9 +2249,9 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           .map((x) => (x.kind === "LiteralExpr" ? null : synth(dc, x, env)))
           .find((t) => t !== null && !satisfiesCandidateSet(dc, t, INT_SET, dc.state.ctx.typeParamSets));
         if (want !== null && !satisfiesCandidateSet(dc, want, INT_SET, dc.state.ctx.typeParamSets)) {
-          diag(dc, E0515, `区间端点类型 \`${typeHeadName(want)}\` 不满足 \`Int\` 约束`, iter.span);
+          diag(dc, E0515, `区间端点类型 \`${showType(dc, want)}\` 不满足 \`Int\` 约束`, iter.span);
           } else if (badEnd !== undefined && badEnd !== null) {
-          diag(dc, E0515, `区间端点类型 \`${typeHeadName(badEnd)}\` 不满足 \`Int\` 约束`, iter.span);
+          diag(dc, E0515, `区间端点类型 \`${showType(dc, badEnd)}\` 不满足 \`Int\` 约束`, iter.span);
           } else if (
           want === null &&
           ((iter.left.kind === "LiteralExpr" && iter.left.litKind !== "int") ||
@@ -2327,6 +2362,37 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         }
       }
       const inner = new Map(env);
+      if (s.itemPattern !== null) {
+        // P-29 FC-10：for 元组模式（不可反驳性 E0320、借用遍历内嵌 own 报 E0211、形状 E0319/E0345、分量绑定）
+        const patHasOwn = (p: Pattern): boolean => {
+          switch (p.kind) {
+            case "PatternBinding": return p.mode === "own";
+            case "PatternTuple": return p.items.some(patHasOwn);
+            case "PatternVariant":
+              return (p.tuple ?? []).some(patHasOwn) || (p.record ?? []).some((f) => f.mode === "own" || (f.pattern !== null && patHasOwn(f.pattern)));
+            case "PatternSome": case "PatternOk": case "PatternErr": return patHasOwn(p.inner);
+            default: return false;
+          }
+        };
+        if (s.itemMode === null && s.iterMode === null && patHasOwn(s.itemPattern)) {
+          diag(dc, E0211, `借用遍历的元组模式内不能写 \`own\` 绑定；消费式遍历须写 \`for own (a, b) in own c\``, s.itemPattern.span);
+        }
+        checkPattern(dc, s.itemPattern, elemTy);
+        if (isRefutable(dc, s.itemPattern)) {
+          diag(dc, E0320, `for 元组模式只接受不可反驳模式（请改用变量绑定或 \`_\`）`, s.itemPattern.span);
+        }
+        if (iterInfo === null || !iterInfo.binary) {
+          checkPatternShape(dc, s.itemPattern, elemTy ?? OPAQUE);
+        }
+        bindPattern(dc, s.itemPattern, elemTy ?? OPAQUE, inner);
+        effect(() => {
+          const w = s as { itemTy?: TypeExpr; secondTy?: TypeExpr };
+          w.itemTy = elemTy !== null && !tyHasOpaque(elemTy) ? (normalizeTy(dc, elemTy) ?? elemTy) : undefined;
+          w.secondTy = undefined;
+        });
+        blockLits(dc, s.body, null, inner);
+        return;
+      }
       if (s.second !== null) {
         // §7.4：双绑定解构 iter fn（如 `c.enumerate()`）产出的二元负载 (index, item)；
         // 绑定注解标注解构后分量，不与负载整体比较
@@ -2339,14 +2405,14 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (s.secondType !== null && !compat(dc, s.secondType, valT)) {
               diag(dc, E0345, `for 第二绑定注解 \`${showType(dc, s.secondType)}\` 与负载元素类型 \`${showType(dc, valT)}\` 不相容`, s.span);
           }
-          inner.set(s.item, s.itemType ?? idxT);
+          if (s.item !== null) inner.set(s.item, s.itemType ?? idxT);
           inner.set(s.second, s.secondType ?? valT);
         } else if (el === null) {
-          inner.set(s.item, s.itemType ?? OPAQUE);
+          if (s.item !== null) inner.set(s.item, s.itemType ?? OPAQUE);
           inner.set(s.second, s.secondType ?? OPAQUE);
         } else {
           // 已知非二元负载配双绑定的诊断已在上方配对检查处发出——不再级联，绑 OPAQUE
-          inner.set(s.item, OPAQUE);
+          if (s.item !== null) inner.set(s.item, OPAQUE);
           inner.set(s.second, OPAQUE);
         }
       } else {
@@ -2354,7 +2420,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         if (s.itemType !== null && elemTy !== null && !compat(dc, s.itemType, elemTy)) {
             diag(dc, E0345, `for 绑定注解 \`${showType(dc, s.itemType)}\` 与迭代元素类型 \`${showType(dc, expandTypeAlias(dc, elemTy) ?? elemTy)}\` 不相容`, s.itemType.span ?? s.span);
         }
-        inner.set(s.item, s.itemType ?? elemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
+        if (s.item !== null) inner.set(s.item, s.itemType ?? elemTy ?? OPAQUE); // 元素类型推不出按 OPAQUE，避免对绑定名下报 E0312
       }
       // S2.1b-4 第 2 步（台账 D44）：循环绑定类型写到 Core 节点，借用检查读它，不再自己下钻宿主类型
       effect(() => {
@@ -2363,7 +2429,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           return t === undefined || tyHasOpaque(t) ? undefined : (normalizeTy(dc, t) ?? t);
         };
         const w = s as { itemTy?: TypeExpr; secondTy?: TypeExpr };
-        w.itemTy = tyOfBind(s.item);
+        w.itemTy = s.item !== null ? tyOfBind(s.item) : undefined;
         w.secondTy = s.second !== null ? tyOfBind(s.second) : undefined;
       });
       blockLits(dc, s.body, null, inner);

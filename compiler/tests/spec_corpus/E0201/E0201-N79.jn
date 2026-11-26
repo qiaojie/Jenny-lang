@@ -1,0 +1,12 @@
+// case: E0201-N79
+// spec: core/02 §4.3（Q1 拍板选 B）：match 元组模式中 own 与非 own UniqueMove 兄弟并存报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(own t: (Vec<i64>, Vec<i64>)) -> i64 {
+  return match t {
+    (own a, b) -> a.len() + b.len()
+  }
+}
+

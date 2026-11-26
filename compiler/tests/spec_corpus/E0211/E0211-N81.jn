@@ -1,0 +1,11 @@
+// case: E0211-N81
+// spec: core/02 §4.3（P-29 §5.1 #18 元组 mut，台账 D165）：mut 元组形参 val (own v, n) = t 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn bad(mut t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n
+}
+

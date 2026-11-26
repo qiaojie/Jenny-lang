@@ -745,7 +745,7 @@ function walkStmt(ctx: Ctx, s: Stmt, e: Env, listed: ReadonlySet<string>): void 
       scanExpr(ctx, s.iter, e, listed);
       invalidateAssigned(e, s.body);
       const body = childEnv(e);
-      if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
+      if (s.item !== null && s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);
         const b = atomOf(s.iter.right);
         if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, { v: a.c, seq: ++SEQ });
@@ -809,7 +809,7 @@ function scanTop(ctx: Ctx, s: Stmt, e: Env): void {
     case "ForStmt": {
       invalidateAssigned(e, s.body);
       const body = childEnv(e);
-      if (s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
+      if (s.item !== null && s.iter.kind === "BinaryExpr" && s.iter.op === "..") {
         const a = atomOf(s.iter.left);
         const b = atomOf(s.iter.right);
         if (a !== null && keyOf(a) === null) body.lo.set(`v:${s.item}`, { v: a.c, seq: ++SEQ });

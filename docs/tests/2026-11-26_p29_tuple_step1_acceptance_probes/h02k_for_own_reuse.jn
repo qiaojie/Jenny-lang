@@ -1,0 +1,8 @@
+// H02k 维度 1：for own 消费遍历后再用源容器 → E0201
+fn bad(own v: Vec<(Vec<i64>, i64)>) -> i64 {
+  var s: i64 = 0
+  for own (a, b) in own v {
+    s = s + a.len() + b
+  }
+  return s + v.len()
+}

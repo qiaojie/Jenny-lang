@@ -146,6 +146,7 @@
 - `patch_census`（起点 vs 终态）：S 51 / F 21 / T 6 / R 261 / W 101 / K 36 / G 9，**全为 0 变化**；`D144` 的改动是根本解决，不是补丁：删 `nullOrd`（`T10`）与重复判定，补丁不增（`T10` 原不在普查正则口径内）。
 - **每项修复的性质：** `D144` 根本解决（退役 `T10`）；`D145` 只补测试；`corpus35()` 正则修复（§7）根本解决（并加条数守卫）。
 - `E38`（`check_perf_guard`，对栈深敏感）：运算符判定在 `checkRulesAt` 的 `BinaryExpr` 分支里新增 5 个局部常量与分支内的 2 个闭包（`typeSetOk` / `judge`）；单跑 `add500` 1.51 秒，起点 1.53 秒，终态 `regress` 里 E38 通过（2.5 秒）。
+- **2026-11-26 `D147` `val` 解构部分回填（`T-20261126-p29-tuple-step1`）：** 补齐 `gen.ts` / `jrt.ts` 结构体 `record` / 元组 `tuple` `val` 解构与 `consumeMatchHost` 后，重跑 `ref_exec --neg` 复核原 `D147` 6 例中 3 条 `val` 解构反例，全部脱离“不可执行”并由 `jrt` 独立捕获后果：`E0202-N52.jn` 得 `RUNTIME_BORROW_VIOLATION`（`@E0202-N52.jn:15:5`）、`E0227-N22.jn` 得 `FENCE_ESCAPE`（`@E0227-N22.jn:12:58`）、`E0227-N23.jn` 得 `FENCE_ESCAPE`（`@E0227-N23.jn:12:73`）；另 3 条栈闭包 `own` 捕获（`E0202-N58`、`E0202-N63`、`E0227-N38`）保持 `unrunnable` 待排期。
 
 ## 6. G4（终态提交 `12f3c11c` 的导出副本；起点副本 `bdb163ef`；`node_modules` 链接到主检出）
 

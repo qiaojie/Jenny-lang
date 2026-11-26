@@ -3941,4 +3941,157 @@ fn neg_arena_at_empty() -> i64 ! ArenaError {
   assert.equal(run(arenaLd, "neg_arena_at_empty").fault, "INDEX_OUT_OF_BOUNDS");
 });
 
+// ---- P-29 第一步：元组分量访问 .pN、元组模式、val 解构（结构体与元组）与 consumeMatchHost ----
+test("P-29 第一步：元组 .pN 读写、val/match/is/for/for own 解构与 consumeMatchHost 无泄漏无双析构", () => {
+  const src = `
+struct Wrap { t: (i64, bool) }
+struct Hold { v: Vec<i64>, n: i64 }
+struct Hold2 { a: Vec<i64>, b: Vec<i64> }
+enum PairE { A(Vec<i64>, Vec<i64>), K(Vec<i64>, i64), B }
+
+fn bump(mut x: i64) -> void { x = x + 10 }
+
+fn tuple_field_rw() -> i64 {
+  var t: (i64, (i64, bool)) = (1, (2, true))
+  t.p0 = 5
+  bump(mut t.p1.p0)
+  // 无显式类型标注局部结构体上的元组分量写入（declTypes 兜底）
+  var w = Wrap { t: (3, false) }
+  w.t.p0 = 7
+  val opt: (i64, bool)? = (4, true)
+  val x: i64 = opt?.p0 ?? 0
+  val h: heap (i64, bool) = new heap (6, true)
+  return t.p0 + t.p1.p0 + w.t.p0 + x + h.p0
+}
+
+fn val_destructure_tuple_struct() -> i64 {
+  val t: (i64, (i64, bool)) = (10, (20, true))
+  val (a, (b, flag)) = t
+  val (g): i64 = a
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  v1.push(2)
+  val pair: (Vec<i64>, i64) = (own v1, 30)
+  val (own pv, pn) = pair
+  var v2: Vec<i64> = Vec.new()
+  v2.push(9)
+  val h: Hold = Hold { v: own v2, n: 40 }
+  val Hold { own v, n } = h
+  val bonus: i64 = if flag { 1 } else { 0 }
+  return g + b + pv.len() + pn + v.len() + n + bonus
+}
+
+fn match_is_for_tuple() -> i64 {
+  val t: (i64, bool) = (11, true)
+  val m1: i64 = match t {
+    (x, true) -> x
+    _ -> 0
+  }
+  val m2: i64 = if t is (x, flag) && flag { x } else { 0 }
+  var list: Vec<(i64, i64)> = Vec.new()
+  list.push((1, 2))
+  list.push((3, 4))
+  var sum: i64 = m1 + m2
+  for (p, q) in list {
+    sum = sum + p + q
+  }
+  var owned_list: Vec<(Vec<i64>, i64)> = Vec.new()
+  var a1: Vec<i64> = Vec.new()
+  a1.push(100)
+  owned_list.push((own a1, 5))
+  var a2: Vec<i64> = Vec.new()
+  a2.push(200)
+  a2.push(300)
+  owned_list.push((own a2, 6))
+  for own (vec, k) in own owned_list {
+    sum = sum + vec.len() + k
+  }
+  return sum
+}
+
+fn consume_drops_unmoved_sibling() -> i64 {
+  // 含 own 解构时，用 _ 丢弃的未移出 UniqueMove 兄弟必须由 consumeMatchHost 析构（零泄漏、零双析构）
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var b: Vec<i64> = Vec.new()
+  b.push(2)
+  val tup: (Vec<i64>, Vec<i64>) = (own a, own b)
+  val (own x, _) = tup
+
+  var c: Vec<i64> = Vec.new()
+  c.push(3)
+  var d: Vec<i64> = Vec.new()
+  d.push(4)
+  val h2: Hold2 = Hold2 { a: own c, b: own d }
+  val Hold2 { own a: ha, b: _ } = h2
+
+  var e1: Vec<i64> = Vec.new()
+  e1.push(5)
+  var e2: Vec<i64> = Vec.new()
+  e2.push(6)
+  val pe: PairE = PairE.A(own e1, own e2)
+  val m: i64 = match pe {
+    PairE.A(own u, _) -> u.len()
+    PairE.K(own u, k) -> u.len() + k
+    PairE.B -> 0
+  }
+  return x.len() + ha.len() + m
+}
+
+fn val_destructure_block_tail() -> i64 {
+  val t: (i64, i64) = (17, 25)
+  val res: i64 = if true {
+    val (p, q) = t
+    p + q
+  } else {
+    0
+  }
+  return res
+}
+`;
+  const cv = checkerVerdict({ id: "p29_step1", corpus: "seed_10", knownGap: false, files: [{ name: "p29_step1.jn", text: src }] });
+  assert.equal(cv.verdict, "accepted", `p29_step1.jn 应通过静态检查，实际：${cv.codes.join(", ")}`);
+  const ld = compile(src, "p29_step1.jn");
+  // 5 + 12 + 7 + 4 + 6 = 34
+  assert.equal(call(ld, "tuple_field_rw"), 34n);
+  assert.equal(run(ld, "tuple_field_rw").kind, "pass");
+  // 10 + 20 + 2 + 30 + 1 + 40 + 1 = 104
+  assert.equal(call(ld, "val_destructure_tuple_struct"), 104n);
+  assert.equal(run(ld, "val_destructure_tuple_struct").kind, "pass");
+  // 11 + 11 + (1+2+3+4) + (1+5) + (2+6) = 46
+  assert.equal(call(ld, "match_is_for_tuple"), 46n);
+  assert.equal(run(ld, "match_is_for_tuple").kind, "pass");
+  // 1 + 1 + 1 = 3（同时验证 rt.leaks() 为空且无 DOUBLE_DROP）
+  assert.equal(call(ld, "consume_drops_unmoved_sibling"), 3n);
+  assert.equal(run(ld, "consume_drops_unmoved_sibling").kind, "pass");
+  assert.equal(call(ld, "val_destructure_block_tail"), 42n);
+  assert.equal(run(ld, "val_destructure_block_tail").kind, "pass");
+});
+
+test("P-29 撤回变异 #2 守卫：绕过静态检查对 val own 解构后已 Moved 宿主再读取必触发 READ_MOVED", () => {
+  const ld = compile(`
+struct Hold { v: Vec<i64>, n: i64 }
+fn bad_struct_reuse() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val h: Hold = Hold { v: own v, n: 7 }
+  val Hold { own v: out, n } = h
+  return out.len() + n + h.n
+}
+fn bad_tuple_reuse() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val t: (Vec<i64>, i64) = (own v, 9)
+  val (own out, n) = t
+  return out.len() + n + t.p1
+}
+`, "p29_m2_guard.jn");
+  const r1 = run(ld, "bad_struct_reuse");
+  assert.equal(r1.kind, "violation");
+  assert.match(r1.detail, /READ_MOVED/);
+  const r2 = run(ld, "bad_tuple_reuse");
+  assert.equal(r2.kind, "violation");
+  assert.match(r2.detail, /READ_MOVED/);
+});
+
 console.log(`\n${passed} passed`);

@@ -28,6 +28,7 @@ import {
   E0345,
   E0501,
   E0112,
+  E0117,
   E0513,
   E0317,
   E0218,
@@ -552,7 +553,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
                 nomName(ft) === "literal" ||
                 NOMINAL_BUILTIN_TYPES.has(nomName(ft))));
           if (isBuiltinTarget) {
-            diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${typeHeadName(ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
+            diag(dc, E0513, `孤儿 impl：内建 trait \`${trName}\` 与内建目标类型 \`${showType(dc, ft)}\` 均非当前包定义（next/01 §1.4）`, d.span);
           }
         }
       }
@@ -613,10 +614,11 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             (p.k === "nul" && p.inner.k === "p") ||
             // P-20 裁定 9（next/05 §1.1）：引用构造器（heap / handle / handle(own) / borrow 等）一律不是 impl 目标，不止裸形参内层
             p.k === "ref";
-          if (illegalTarget(me.target) || me.malformed !== null) {
+          const hasPackParam = d.typeParams.some((tp) => tp.isPack === true);
+          if (!hasPackParam && (illegalTarget(me.target) || me.malformed !== null)) {
             const why = me.malformed !== null ? `（${me.malformed}）` : "（裸形参/dyn/不可匹配形态不允许作 impl 目标，P-24 IT-1…9）";
             diag(dc, E0516, `impl 目标 \`${showType(dc, me.forType)}\` 不是合法实现目标${why}`, d.target.span);
-          } else if (me.target.k === "t") {
+          } else if (!hasPackParam && me.target.k === "t") {
             const hd = dc.in.idx.structs.get(me.target.name) ?? dc.in.idx.onlyEnums.get(me.target.name);
             const need = hd !== undefined && hd.typeParams.length > 0;
             if (need && me.target.args.length === 0) {
@@ -758,7 +760,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         if (innerTy !== null && domainBoundType(dc.in.predIx, innerTy) === "yes") {
           diag(dc, 
             E0713,
-            `\`ThreadLocal\` 静态项 \`${d.name}\` 的载荷类型 \`${typeHeadName(innerTy)}\` 含 \`DomainBound\` 域绑定类型，禁止存入线程局部存储`,
+            `\`ThreadLocal\` 静态项 \`${d.name}\` 的载荷类型 \`${showType(dc, innerTy)}\` 含 \`DomainBound\` 域绑定类型，禁止存入线程局部存储`,
             d.span,
           );
         }
@@ -781,6 +783,64 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
       dc.state.ctx = savedCtx;
     } else if (d.kind === "SpinFnDecl") {
       blockLits(dc, d.body, null, new Map());
+    }
+  }
+}
+
+/**
+ * P-29 FC-4：类型参数包 `<...T>` 与包字段 `...p: T` 唯一入口检查（E0117）。
+ * 覆盖顶层 fn / struct / enum / impl / trait / type 以及 impl / trait 内方法：
+ * - 非 `@builtin` 声明出现 `isPack` 形参或 `isPack` 字段：每个声明报 1 条 E0117；
+ * - 同一形参列表同时含 `isPack` 与 `isConst`：报 1 条 E0117。
+ */
+export function checkVariadicTypeParams(dc: DeclCheckCtx): void {
+  const checkDecl = (
+    kindLabel: string,
+    name: string,
+    attrs: readonly { readonly name: string }[] | undefined,
+    typeParams: readonly TypeParam[],
+    hasPackField: boolean,
+    span: SourceSpan,
+  ): void => {
+    const isBuiltin = attrs?.some((a) => a.name === "builtin") ?? false;
+    const hasPackParam = typeParams.some((tp) => tp.isPack === true);
+    const hasConstParam = typeParams.some((tp) => tp.isConst === true);
+    if (!isBuiltin && (hasPackParam || hasPackField)) {
+      diag(dc, E0117, `${kindLabel} \`${name}\` 不允许使用类型参数包 \`...T\` 或包字段（第一步仅限 \`@builtin\` 内建蓝图）`, span);
+      return;
+    }
+    if (hasPackParam && hasConstParam) {
+      diag(dc, E0117, `${kindLabel} \`${name}\` 不允许类型参数包与 \`const\` 泛型形参出现在同一参数列表中`, span);
+    }
+  };
+  for (const d of dc.in.file.items) {
+    switch (d.kind) {
+      case "FnDecl":
+        checkDecl("函数", d.name, d.attrs, d.typeParams, false, d.span);
+        break;
+      case "StructDecl":
+        checkDecl("结构体", d.name, d.attrs, d.typeParams, d.members.some((m) => m.kind === "FieldDecl" && m.isPack === true), d.span);
+        break;
+      case "EnumDecl":
+        checkDecl("枚举", d.name, d.attrs, d.typeParams, false, d.span);
+        break;
+      case "TraitDecl":
+        checkDecl("特征", d.name, d.attrs, d.typeParams, false, d.span);
+        for (const m of d.members) {
+          if (m.kind === "FnDecl") checkDecl("特征方法", `${d.name}.${m.name}`, m.attrs, m.typeParams, false, m.span);
+        }
+        break;
+      case "TypeAliasDecl":
+        checkDecl("类型别名", d.name, d.attrs, d.typeParams, false, d.span);
+        break;
+      case "ImplDecl":
+        checkDecl("impl", d.target.path.join("."), undefined, d.typeParams, false, d.span);
+        for (const m of d.members) {
+          if (m.kind === "FnDecl") checkDecl("方法", m.name, m.attrs, m.typeParams, false, m.span);
+        }
+        break;
+      default:
+        break;
     }
   }
 }

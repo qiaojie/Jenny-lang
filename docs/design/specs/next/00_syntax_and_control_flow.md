@@ -209,7 +209,7 @@
 - **不受规则一约束的绑定**：模式绑定（`if x is some(v)`、`match` 分支、`val (a, b) = pair` 解构、`catch e`）、`for` 元素变量、形参与字段、闭包形参——它们的类型由被解构 / 被遍历的值或所在签名决定。`for` 变量可逐个标注（`for i: i64 in 0..10`、`for own k: K, own v: V in own m`）；纯字面量区间必须标注（规则二）。
 - **规则二：字面量按上下文约束定型，不设默认类型**：表达式中的字面量不写类型，由上下文约束求解；没有任何约束时报 `E0312_LITERAL_TYPE_UNDETERMINED`，不默认 `i64` / `f64`。约束来源与求解规则见 [core/01 §1.1](../core/01_types.md)。
 - **`static`**：规则一同样适用，但附录 A 尚无 `StaticDecl` 产生式（附录 B.2 第 10 条），随产生式补入生效；
-- `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5（借用绑定 / `own` 消费绑定，规则见 [core/02 §4.6](../core/02_ownership_and_borrowing.md)）。
+- `val` 右侧模式（解构绑定）见附录 A `ValStmt`；解构出的绑定语义同 §5 与 [core/02 §4.1 / §4.3](../core/02_ownership_and_borrowing.md)（不带 `own` 按四分流借用，带 `own` 消费宿主并整体置 `Moved`；`P-29` 第一步，2026-11-23 拍板）。
 
 - **`val` 只接受不可反驳模式**（2026-10-25，[所有权细则提案](../../../plan/archive/ownership_details_proposal.md) D5）：标识符、`_`、元组解构、结构体字段解构（子模式也须不可反驳）。字面量、`null`、`some` / `ok` / `err`、枚举 / 错误变体模式写在 `val` 中报 `E0320_REFUTABLE_PATTERN_IN_VAL`，改写为 `guard x is P else { … }` 或 `if x is P { … }`；不采用“匹配失败即 panic”。
 
@@ -362,6 +362,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - 通配 `_`、字面量模式（含字符串字面量，求值序见 [core/01 §3.2](../core/01_types.md)）、`null` 模式；
 - 绑定模式：裸标识符 `v`、显式 `val v`、消费 `own v`（§5.3）；
 - 变体模式：`E.A(v)`（位置负载）、`E.A { field, other: p }`（具名负载，字段名简写或 `名: 子模式`）；路径为点分 `TypePath`，**单个裸标识符恒为绑定模式**，含 `.` 的才是路径；
+- 元组模式与分组模式（`P-29` 第一步，2026-11-23 拍板）：`(p0, p1, …)`（至少两项，按分量位置递归匹配元组类型 `(T0, T1, …)`，元数不符报 `E0319`，非元组 / 引用壳分别报 `E0345` / `E0216`）与单元素分组模式 `(p)`（透明分组，不构一元组）；空 `()` 不是模式，解析期报 `E0105`；
 - 可空/结果构造模式：`some(p)` / `ok(p)` / `err(p)`。
 
 **判空的前置类型（2026-11-12 `S2.1c` T6，决策 `R5d`；2026-11-26 `G-40` 明确内建可空边界）：** `some(...)` 模式与 `null` 模式（`x is null`、`match` 的 `null` 臂）严格要求被测表达式的静态类型是可空类型 `U?`（含可空引用 `heap? U`、`handle(own)? U` 等）；`== null` / `!= null` 另允许用于内建可空胖指针（`arena` 族与弱柄 `handle U`，C15 布尔判等、不做类型窄化），但对内建可空指针写 `is null` / `match ... { null -> ... }` 报 `E0345_TYPE_MISMATCH`（提示改用 `== null` / `!= null`）；被测表达式是非空类型，或裸类型形参 `T`，统一报 `E0345_TYPE_MISMATCH`（要判空的泛型写 `T?`）。类型层规则见 [core/01 §6](../core/01_types.md)。
@@ -382,7 +383,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 
 - `match` 必须**穷尽**（编译期检查 `E0337`，S1-4，2026-10-29；`_` 通配或**不可反驳绑定臂** `n -> …` 收口）；严禁 `if let` 旧语法。**带 `if` 守卫的臂一律不计入穷尽**——穷尽判定只看未加守卫的臂。按被匹配值类型分域判定：
   - **有限域可枚举**：枚举须覆盖全部变体；`T?` 须 `some(…)` + `null` 两臂；`T ! E` 须 `ok(…)` + `err(…)` 两臂；`bool` 须 `true` + `false` 两臂；结构体为单构造域，未加守卫的同型解构臂即穷尽；
-  - **非有限域或已知不可枚举**（标量整型/浮点/字符、`str`/`String`/`literal`、切片/元组/数组/函数/`dyn`/引用构造器、内建名义类型）：必须 `_` 或绑定臂收口；
+  - **非有限域或已知不可枚举**（标量整型/浮点/字符、`str`/`String`/`literal`、切片/元组/数组/函数/`dyn`/引用构造器、内建名义类型）：必须 `_`、裸绑定臂或**全不可反驳子模式的无守卫元组臂**（如 `(a, b) -> …`、`(_, _) -> …`，`P-29` 附录 E 第 6 项，第一步保守不做乘积域穷尽性）收口；
   - **被匹配值类型在本处不可见**（未解析/导入类型）：按 Q4 免报。
 - `match` 臂形式为 `Pattern [if guard_expr] -> (Expr | Block)`（作为值表达式时各臂类型必须一致）：
 
@@ -597,7 +598,8 @@ EnumDecl        = [ AttributeList ] , [ Visibility ] , "enum" , Ident , [ TypePa
 EnumVariant     = Ident , [ "(" , TypeList , ")" | "{" , FieldList , "}" ] ;
 StructDecl      = [ AttributeList ] , [ Visibility ] , "struct" , Ident , [ TypeParams ] , "{" ,
                   { ( ConstDecl | FieldDecl | InvariantClause | InvariantBlock | DelegateClause ) , [ "," ] } , "}" ;   (* 成员以换行或逗号分隔，允许尾逗号（2026-10-25 1C G9） *)
-FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ] ;   (* 仅用于 StructDecl；字段可见性见 surface/02 §1.1，P-26 *)
+FieldDecl       = [ Visibility ] , Ident , ":" , TypeExpr , [ "=" , Expr ]
+                | [ Visibility ] , "..." , Ident , ":" , Ident ;   (* 仅用于 StructDecl；字段可见性见 surface/02 §1.1，P-26；包字段 pub ...p: T 仅限 @builtin 声明，类型位限本声明的参数包名且不带默认值，P-29 *)
 VariantField    = Ident , ":" , TypeExpr , [ "=" , Expr ] ;   (* 枚举 / 错误变体记录载荷字段不设可见性修饰符，P-26 #2 / FV-10 *)
 FieldList       = VariantField , { ( "," | "\n" ) , VariantField } , [ "," ] ;
 InvariantClause = "invariant" , Expr ;
@@ -633,7 +635,8 @@ ContractClause  = "requires" , Expr , [ "else" , Expr ]
 
 (* ==================== A.4 类型表达式 ==================== *)
 TypeParams      = "<" , GenericParam , { "," , GenericParam } , ">" ;
-GenericParam    = ConstGenericParam | TypeParam ;
+GenericParam    = ConstGenericParam | PackGenericParam | TypeParam ;
+PackGenericParam = "..." , Ident ;   (* 类型参数包 <...T>：同列表至多一个、必须是最后一项、不带约束且不与 const 同列表；第一步仅限 @builtin 声明，用户代码报 E0117，P-29 *)
 ConstGenericParam = "const" , Ident , ":" , TypePath ;   (* 仅限共 12 个允许的离散值类型/别名：i8..u64、isize/usize、bool、char，P-17 §2.5 *)
 TypeParam       = Ident , [ ":" , TypeParamConstraint ] ;
 TypeParamConstraint = TypeUnionBound , [ "+" , TraitBounds ] | TraitBounds ;   (* P-32 #2B / D225：| 紧于 +，先并集再按 trait 过滤；禁止 Tr + A | B *)
@@ -645,7 +648,8 @@ BaseType        = ScalarType
                 | "[" , Expr , "]" , [ "?" ] , TypeExpr               (* 定长栈数组 [N]T：长度位支持编译期常量表达式 Expr，如 [4]i32、[N]T、[2 + 2]i32；[N]? T ≡ ([N]T)? 是可空数组（P-27 NS-2）；元素由后缀 ? 直接产出时报 W0304（NS-4，§1.7） *)
                 | "[" , "]" , [ "?" ] , TypeExpr                      (* 切片视图 []T；[]? T ≡ ([]T)? 是可空切片，与 heap? T 同构（P-27 NS-1）；[]T? 的 ? 属于元素，等价 [](T?)，元素由后缀 ? 直接产出时报 W0304（NS-4，§1.7） *)
                 | [ "mut" ] , "dyn" , TypePath                        (* 栈借用 dyn / mut dyn：deferred *)
-                | "(" , [ TypeExpr , { "," , TypeExpr } ] , ")"       (* 元组 / 分组 *)
+                | "(" , TypeExpr , "," , TypeExpr , { "," , TypeExpr } , ")" (* 元组：至少两项；() 不是类型，解析期报 E0105 提示改用 void，P-29 *)
+                | "(" , TypeExpr , ")"                                (* 分组：单元素圆括号不是一元组 *)
                 | "fn" , "(" , [ FnTypeParam , { "," , FnTypeParam } ] , ")" , "->" , ReturnSpec (* 栈闭包接口类型；参数可带模式 fn(mut T)（2026-10-25 1C G2） *)
                 | TypePath ;                                          (* 具名类型 / 模块限定 / 关联类型投影，统一点分 *)
 RefCtor         = "heap"                                              (* 原生独占堆 *)
@@ -685,7 +689,7 @@ LValue          = "*" , LValue
                 | ( "self" | Ident | "(" , LValue , ")" ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ;   (* self 基部：C1.4 回填，seed_10 实扫 25+ 处 self.x = v；前缀 "*" 是显式顶层解引用（P-28）：*p = v、*p.next = v（即 *(p.next)）、*arr[i] = v、(*p).f = v、*h.get_mut()? = v、*p += v；DropStmt 不接受（drop *p 是 E0105） *)
 PlaceCall       = "." , Ident , "(" , ")" , "?" ;        (* 2026-10-28 M-K6-01 / M-K8-02：内建位置调用前缀（如 a.get_mut()?.succ = rhs），仅内建白名单，语义见 core/02 §3.5；随 handle / arena 回归；2026-11-12 S2.2-1 放开门禁，2026-11-14 S2.2-2 落地检查规则（白名单见 core/02 §3.5） *)
 GuardStmt       = "guard" , Expr , "else" , Block ;      (* else 块必须发散：return/raise/break/continue；不发散报 E0338（2026-10-30 补充裁定 S1-6 第 2 条） *)
-ForStmt         = [ Label ] , "for" , ForBinding , [ "," , ForBinding ] , "in" , [ "own" ] , Expr , Block ;
+ForStmt         = [ Label ] , "for" , ( ForBinding , [ "," , ForBinding ] | [ "own" ] , TuplePattern ) , "in" , [ "own" ] , Expr , Block ;
 ForBinding      = [ "own" ] , Ident , [ ":" , TypeExpr ] ;   (* 元素与源的 own 须同时出现或同时省略；消费式遍历仅限单绑定，双绑定任何绑定位均不带 own：语义层判定 E0211，core/02 §4.5 *)
 WhileStmt       = [ Label ] , "while" , Expr , Block ;
 Label           = ":" , Ident ;                          (* :outer for ... / break :outer *)
@@ -783,7 +787,10 @@ Pattern         = "_" | Literal | "null"
                 | [ "val" | "own" ] , Ident
                 | TypePath , [ "(" , PatternList , ")" | "{" , FieldPatternList , "}" ]
                 | "some" , "(" , Pattern , ")"
-                | "ok" , "(" , Pattern , ")" | "err" , "(" , Pattern , ")" ;
+                | "ok" , "(" , Pattern , ")" | "err" , "(" , Pattern , ")"
+                | TuplePattern
+                | "(" , Pattern , ")" ;
+TuplePattern    = "(" , Pattern , "," , Pattern , { "," , Pattern } , ")" ;
 PatternList     = Pattern , { "," , Pattern } ;
 FieldPatternList= FieldPattern , { "," , FieldPattern } ;
 FieldPattern    = [ "val" | "own" ] , Ident              (* { field } 简写，可带绑定标记 *)

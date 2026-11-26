@@ -1,0 +1,14 @@
+// case: E0211-N84
+// spec: core/02 §4.3（台账 D276 并入 D165）：本地 static 宿主 val H { own v, n } = G_HOLD 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct H { v: Vec<i64>, n: i64 }
+@tls static G_HOLD: H = H { v: Vec.new(), n: 1 }
+fn bad() -> i64 {
+  val H { own v, n } = G_HOLD
+  return v.len() + n
+}
+

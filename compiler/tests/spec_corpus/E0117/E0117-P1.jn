@@ -1,0 +1,11 @@
+// case: E0117-P1
+// spec: next/00 附录 A、next/08（P-29 正例）：普通泛型声明与元组类型合法
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Pair<A, B> { a: A, b: B }
+fn ok(t: (i64, bool)) -> Pair<i64, bool> {
+  return Pair { a: t.p0, b: t.p1 }
+}
+

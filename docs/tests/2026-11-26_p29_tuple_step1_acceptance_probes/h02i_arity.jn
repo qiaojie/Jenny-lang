@@ -1,0 +1,5 @@
+// H02i 维度 1：元数不符 → E0319
+fn bad(t: (i64, i64, i64)) -> i64 {
+  val (a, b) = t
+  return a + b
+}

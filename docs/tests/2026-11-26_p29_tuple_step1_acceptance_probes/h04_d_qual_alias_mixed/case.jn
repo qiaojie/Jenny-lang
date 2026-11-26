@@ -1,0 +1,7 @@
+// H04d 维度 3：模块限定别名形参 own + 非 own UniqueMove 兄弟（嵌套）→ E0201
+module case
+import pkga
+pub fn bad(own p: (pkga.Pair, Vec<i64>)) -> i64 {
+  val ((own v, n), w) = p
+  return v.len() + n + w.len()
+}

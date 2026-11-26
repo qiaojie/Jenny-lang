@@ -1,0 +1,10 @@
+// case: E0339-N187
+// spec: core/01 §7（P-29 语义 §4.3 FC-6）：元组左值越界写 t.p5 = 1 报 E0339（不滑落 E0348）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(mut t: (i64, bool)) -> void {
+  t.p5 = 1
+}
+

@@ -1,0 +1,12 @@
+// H07d D296 × P-29 正例：候选同名字段为同一元组类型，读 .p1 并解构
+struct A { t: (i64, i64) }
+struct B { t: (i64, i64), y: bool }
+fn g<T: A | B>(a: T) -> i64 {
+  val (x, y) = a.t
+  return x * 10 + y + a.t.p1
+}
+fn good() -> i64 {
+  assert(g(A { t: (1, 2) }) == 14)
+  assert(g(B { t: (3, 4), y: true }) == 38)
+  return 1
+}

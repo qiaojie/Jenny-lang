@@ -1,0 +1,7 @@
+// H04a 维度 2：成员导入的元组别名宿主 own 解构后读宿主 → E0201
+module case
+import pkga.{Pair}
+pub fn bad(own p: Pair) -> i64 {
+  val (own v, n) = p
+  return v.len() + n + p.p1
+}

@@ -1,0 +1,7 @@
+// H02g 维度 1：不带 own 的 UniqueMove 分量借用绑定存活期修改宿主 → 借用冲突（E0202 类）
+fn bad(own t: (Vec<i64>, i64)) -> i64 {
+  var u: (Vec<i64>, i64) = own t
+  val (v, n) = u
+  u.p1 = 9
+  return v.len() + n
+}

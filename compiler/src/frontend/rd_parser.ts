@@ -733,18 +733,22 @@ export class Parser {
       const rawLen = lenExpr.kind === "IdentExpr" ? lenExpr.name : lenTok.value;
       return wrapQ({ kind: "TypeArray", len: rawLen, lenExpr, elem, span: mergeSpans(tok.span, elem.span) }, q);
     }
-    // "(" [TypeExpr {"," TypeExpr}] ")"
+    // "(" TypeExpr "," TypeExpr {"," TypeExpr} ")" | "(" TypeExpr ")"；() 不是类型（P-29 FC-1）
     if (tok.value === "(") {
       this.next();
       const items: TypeExpr[] = [];
       this.skipSemis();
-      if (!this.at(")")) {
-        for (;;) {
-          items.push(this.parseTypeExpr());
-          if (!this.at(",")) break;
-          this.next();
-          this.skipSemis();
-        }
+      if (this.at(")")) {
+        const close = this.next();
+        const sp = mergeSpans(tok.span, close.span);
+        this.noteParseError("`()` 不是类型也不是表达式；无值写 `void`", "无返回值或空类型请改写 `void`；元组至少需要两项，如 `(i64, bool)`。", sp);
+        return { kind: "TypeName", path: ["void"], segArgs: [[]], span: sp };
+      }
+      for (;;) {
+        items.push(this.parseTypeExpr());
+        if (!this.at(",")) break;
+        this.next();
+        this.skipSemis();
       }
       const close = this.expect(")");
       // core/01 匿名积类型条（N2.5）：单元素圆括号 `(T)` 是分组不是一元组（S2.1b-3：`([]u8)?` 须能写出可空切片）
@@ -963,9 +967,10 @@ export class Parser {
     return { kind: "TypeDyn", mode, target, span: mergeSpans(start, target.span) };
   }
 
-  /** TypeParams = "<" GenericParam {"," GenericParam} ">"；GenericParam = ConstGenericParam | TypeParam */
+  /** TypeParams = "<" GenericParam {"," GenericParam} ">"；GenericParam = ConstGenericParam | PackGenericParam | TypeParam */
   parseTypeParams(): TypeParam[] {
     const params: TypeParam[] = [];
+    let seenPack = false;
     this.expect("<");
     this.skipSemis();
     if ((this.at(">") || this.at(">>")) && this.peek().afterRemovedBrand) {
@@ -974,8 +979,36 @@ export class Parser {
       return params;
     }
     for (;;) {
-      if (this.at("const")) {
+      if (this.at("...")) {
+        const dots = this.next();
+        const nameTok = this.expectTypeDeclName("类型参数包名");
+        if (seenPack) {
+          this.noteParseError("同一泛型参数列表至多声明一个类型参数包", "只保留一个放在末尾的类型参数包 `<...T>`。", mergeSpans(dots.span, nameTok.span));
+        }
+        seenPack = true;
+        if (this.at(":")) {
+          const colon = this.next();
+          this.noteParseError("类型参数包不允许写约束", "去掉参数包上的 `: 约束`（第一步参数包不带约束）。", colon.span);
+          // 吃掉约束便于干净恢复
+          this.parseTypeExpr(true);
+          while (this.at("|") || this.at("+")) {
+            this.next();
+            this.parseTypeExpr(true);
+          }
+        }
+        params.push({
+          kind: "TypeParam",
+          name: nameTok.value,
+          bounds: null,
+          unionBounds: null,
+          isPack: true,
+          span: mergeSpans(dots.span, nameTok.span),
+        });
+      } else if (this.at("const")) {
         const constTok = this.next();
+        if (seenPack) {
+          this.noteParseError("类型参数包必须是参数列表的最后一项，后面不能再跟其他形参", "把类型参数包 `<...T>` 移到参数列表末尾。", constTok.span);
+        }
         const nameTok = this.expectTypeDeclName("常量泛型形参名");
         this.expect(":", "常量泛型形参类型标注 `:`");
         const constType = this.parseTypeName();
@@ -990,6 +1023,9 @@ export class Parser {
         });
       } else {
         const nameTok = this.expectTypeDeclName("类型形参名");
+        if (seenPack) {
+          this.noteParseError("类型参数包必须是参数列表的最后一项，后面不能再跟其他形参", "把类型参数包 `<...T>` 移到参数列表末尾。", nameTok.span);
+        }
         let bounds: TypeName[] | null = null;
         let unionBounds: TypeExpr[] | null = null;
         if (this.at(":")) {
@@ -1363,6 +1399,26 @@ export class Parser {
       this.next();
       return { kind: "PatternLiteral", litKind: "null", value: tok.value, span: tok.span };
     }
+    // TuplePattern = "(" Pattern "," Pattern {"," Pattern} ")" | "(" Pattern ")"；() 报 E0105（P-29）
+    if (tok.value === "(") {
+      this.next();
+      this.skipSemis();
+      if (this.at(")")) {
+        const close = this.next();
+        const sp = mergeSpans(tok.span, close.span);
+        this.noteParseError("`()` 不是类型也不是表达式；无值写 `void`", "元组模式至少包含两项，如 `(a, b)`；无值请改用 `void`。", sp);
+        return { kind: "PatternWildcard", span: sp };
+      }
+      const items: Pattern[] = [this.parsePattern()];
+      while (this.at(",")) {
+        this.next();
+        this.skipSemis();
+        items.push(this.parsePattern());
+      }
+      const close = this.expect(")");
+      if (items.length === 1) return { ...items[0]!, span: mergeSpans(tok.span, close.span) };
+      return { kind: "PatternTuple", items, span: mergeSpans(tok.span, close.span) };
+    }
     if (tok.value === "val" || tok.value === "own") {
       const modeTok = this.next();
       const name = this.expectIdent("绑定名");
@@ -1607,6 +1663,7 @@ const BUILTIN_SYNTAX_ENUM = new Set([
   "[N]T",
   "[]T",
   "T?",
+  "(T0, T1, ...)",
   "T ! E",
   "dyn Trait",
   "heap T",

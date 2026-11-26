@@ -1,0 +1,11 @@
+// case: E0345-N361
+// spec: next/00 §5.1（P-29 FC-8）：borrow (A, B) 上直接写元组模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(b: borrow (i64, bool)) -> i64 {
+  val (x, y) = b
+  return x
+}
+

@@ -1,0 +1,11 @@
+// case: E0211-N78
+// spec: core/02 §3.3（P-29 §5.1 #7a）：只读元组形参上 own t.p0 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn sink(own v: Vec<i64>) -> void {}
+fn bad(t: (Vec<i64>, i64)) -> void {
+  sink(own t.p0)
+}
+

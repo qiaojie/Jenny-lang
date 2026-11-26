@@ -1,0 +1,17 @@
+// H07f D296 对照 next/01 §3.3：候选方法形参类型不同（i64 vs i32）、实参为整数字面量，各候选下各自合法且返回类型相同——本单报 E0345，基线接受且运行正确（比条文更严）
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+}
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+}
+fn g<T: A | B>(a: T) -> i64 {
+  return a.m(1)
+}
+fn good() -> i64 {
+  assert(g(A { x: 10 }) == 11)
+  assert(g(B { x: 20 }) == 21)
+  return 1
+}

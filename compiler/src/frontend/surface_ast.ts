@@ -439,7 +439,13 @@ export type Pattern =
   | PatternVariant
   | PatternSome
   | PatternOk
-  | PatternErr;
+  | PatternErr
+  | PatternTuple;
+
+export interface PatternTuple extends Node {
+  readonly kind: "PatternTuple"; // (p0, p1, ...)（至少两项，P-29）
+  readonly items: readonly Pattern[];
+}
 
 export interface PatternWildcard extends Node {
   readonly kind: "PatternWildcard"; // _
@@ -553,7 +559,8 @@ export interface ForStmt extends Node {
   readonly kind: "ForStmt";
   readonly label: string | null; // :outer
   readonly itemMode: "own" | null;
-  readonly item: string;
+  readonly item: string | null;
+  readonly itemPattern: PatternTuple | null;
   readonly itemType: TypeExpr | null; // for i: i64 in ...（ForBinding 标注）
   readonly secondMode: "own" | null; // for i, item in ...
   readonly second: string | null;
@@ -663,6 +670,7 @@ export interface FieldDecl extends Node {
   readonly name: string;
   readonly type: TypeExpr;
   readonly default: Expr | null;
+  readonly isPack?: boolean;
 }
 export interface InvariantClause extends Node {
   readonly kind: "InvariantClause"; // invariant expr
@@ -720,6 +728,7 @@ export interface TypeParam extends Node {
   readonly unionBounds?: readonly TypeExpr[] | null; // T: A | B（P-17 §2.4）
   readonly isConst?: boolean; // const N: IntType（P-17 §2.5）
   readonly constType?: TypeName | null;
+  readonly isPack?: boolean;
 }
 export interface AssocTypeDecl extends Node {
   readonly kind: "AssocTypeDecl"; // type Name [: Bounds]

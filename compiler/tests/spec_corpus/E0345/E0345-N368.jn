@@ -1,0 +1,12 @@
+// case: E0345-N368
+// spec: next/01 §3.3（台账 D296）：类型集泛型形参字段访问中候选同名字段类型不一致（i64 vs bool）报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: bool }
+
+fn g<T: A | B>(a: T) -> i64 {
+  return a.x
+}

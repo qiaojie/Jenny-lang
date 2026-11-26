@@ -1,0 +1,7 @@
+// H02l 维度 1：if is 元组模式 own + 非 own UniqueMove 兄弟 → E0201（Q1=B）
+fn bad(own t: (Vec<i64>, Vec<i64>)?) -> i64 {
+  if t is some((own a, b)) {
+    return a.len() + b.len()
+  }
+  return 0
+}
