@@ -1,0 +1,20 @@
+fn tag(c: FaultCode) -> isize {
+  return match c {
+    FaultCode.IntegerOverflow -> 0
+    FaultCode.DivideByZero -> 1
+    FaultCode.IndexOutOfBounds -> 2
+    FaultCode.BadLength -> 3
+    FaultCode.ContractViolation -> 4
+    FaultCode.RefcountOverflow -> 5
+    FaultCode.OutOfMemory -> 6
+    FaultCode.StackOverflow -> 7
+    FaultCode.RuntimeBorrowViolation -> 8
+    FaultCode.BorrowCountOverflow -> 9
+    FaultCode.ArenaStaleAccess -> 10
+    FaultCode.HandlePoolDestroying -> 11
+    FaultCode.HandleDestroyWithLiveGuard -> 12
+    FaultCode.FaultDuringTeardown -> 13
+    FaultCode.DomainSealedAccess -> 14
+  }
+}
+fn main() -> isize { return tag(FaultCode.DivideByZero) }

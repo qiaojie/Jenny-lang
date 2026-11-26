@@ -1,0 +1,12 @@
+fn fail() {
+  val a: [1]i64 = [0]
+  val i: isize = 5
+  val _boom: i64 = a[i]
+}
+struct GcRef { x: i64 }
+struct GcWeak { y: i64 }
+test "user_types_named_like_internal_gc_builtins" {
+  val a: GcRef = GcRef { x: 40 }
+  val b: GcWeak = GcWeak { y: 2 }
+  if a.x + b.y != 42 { fail() }
+}

@@ -1,0 +1,13 @@
+fn fail() {
+  val a: [1]i64 = [0]
+  val i: isize = 5
+  val _boom: i64 = a[i]
+}
+type F = FaultCode
+fn via_alias(c: F) -> str { return c.name() }
+test "faultcode_through_type_alias" {
+  val c: F = FaultCode.GcCycleLeakDetected
+  if via_alias(c) != "GC_CYCLE_LEAK_DETECTED" { fail() }
+  val d: F = F.GcCycleLeakDetected
+  if d != c { fail() }
+}
