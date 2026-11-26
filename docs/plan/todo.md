@@ -11,7 +11,7 @@
 - [x] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`） ✅ 2026-11-23 · 推送至 `f7741b2f`
 - [x] 启动批次 `B-20261122-s2-wave1` ✅ 2026-11-23 14:13（+09:00）· 后台 PID 77949，第 2 单 `S2.3-1a` 进入第 0 步；进度看 `node tools/orchestrator.ts status B-20261122-s2-wave1`
 
-- [ ] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单，实施方待指派；合入时不能有批次停在 `ACCEPTING`）
+- [ ] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单；`claude-code` 已实施，分支 `T-20261126-orch-acceptance-self-commit` 自检通过，待 `claude-acceptance` 独立验收；合入时不能有批次停在 `ACCEPTING`）
 
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 

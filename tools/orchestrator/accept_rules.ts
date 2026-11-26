@@ -1,0 +1,173 @@
+// ============================================================================
+// accept_rules —— 验收线写入规则的唯一定义（T-20261126-orch-acceptance-self-commit）
+//
+// 三处调用方只读这一份：
+//   1. pre-commit 钩子（tools/preflight.ts --hook pre-commit，当前分支是 orch/<TaskID>-acc 时）——提交时当场拒绝；
+//   2. 编排器收单（state_machine.ts intakeAcceptance）——对 <tip>..acc 的每个改动再查一遍，不悄悄丢；
+//   3. 验收提示词（prompts.ts promptAccepting）——可写范围文字由 renderAcceptWriteRules 生成，不手写。
+// 规则本身与改造前 syncBackAcceptance 的白名单一致，外加“本单交接单只许末尾追加”。
+// ============================================================================
+
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
+import { git } from "../lib/git_exec.ts";
+import { checkLedgerAppendOnly } from "../lib/ledger_rules.ts";
+
+export interface AcceptWriteRule {
+  readonly id: "tests" | "own-handoff" | "new-handoff" | "ledger" | "proposal";
+  /** 路径范围（人话，{handoff} 渲染时替换为本单交接单路径） */
+  readonly scope: string;
+  /** 允许怎么改 */
+  readonly how: string;
+}
+
+/** 验收线可写范围：唯一定义。改规则只改这里，提示词与两处检查自动跟上 */
+export const ACCEPT_WRITE_RULES: readonly AcceptWriteRule[] = [
+  { id: "tests", scope: "docs/tests/**", how: "验收报告与留出探针，可新建、修改、删除" },
+  { id: "own-handoff", scope: "本单交接单 {handoff}", how: "只许在末尾追加（验收结论 / 复核结论），不得改动或删除前文" },
+  { id: "new-handoff", scope: "docs/handoff/T-<日期>-<名称>.md（新建）", how: "可新建后续交接单；不得修改或删除其他既有交接单" },
+  { id: "ledger", scope: "docs/ledger/*.md（不含 README.md）", how: "只许追加：卡片式台账可更新总览表短状态、在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写、删除既有内容，不得删除台账文件" },
+  { id: "proposal", scope: "docs/design/specs/proposal/*.md", how: "只许改提案卷首“> **状态”行与提案总表 README.md 里该提案一行；不得新建或删除提案文档" },
+];
+
+export interface AcceptCheckCtx {
+  /** 本单交接单相对路径 */
+  readonly handoffRel: string;
+}
+
+export const NEW_HANDOFF_RE = /^docs\/handoff\/T-\d{8}-[a-z0-9-]+\.md$/;
+const LEDGER_RE = /^docs\/ledger\/[^/]+\.md$/;
+const PROPOSAL_DOC_RE = /^docs\/design\/specs\/proposal\/[^/]+\.md$/;
+
+/** 验收分支名：orch/<TaskID>-acc（只在本地，不推送） */
+export const ACC_BRANCH_RE = /^orch\/(T-\d{8}-[a-z0-9-]+)-acc$/;
+export const acceptanceBranchOf = (taskId: string): string => "orch/" + taskId + "-acc";
+/** 每个验收 worktree 私有的上下文文件（git rev-parse --git-path 解析到该 worktree 的 gitdir 下） */
+export const ACC_CONTEXT_FILE = "jenny-acceptance.json";
+
+export interface AcceptContextFile {
+  readonly task: string;
+  readonly handoff: string;
+  readonly tip: string;
+}
+
+/** 路径归属哪条规则；不属于任何一条返回 null */
+export function classifyAcceptPath(path: string, ctx: AcceptCheckCtx): AcceptWriteRule["id"] | null {
+  if (path.startsWith("docs/tests/")) return "tests";
+  if (path === ctx.handoffRel) return "own-handoff";
+  if (NEW_HANDOFF_RE.test(path)) return "new-handoff";
+  if (LEDGER_RE.test(path) && path !== "docs/ledger/README.md") return "ledger";
+  if (PROPOSAL_DOC_RE.test(path)) return "proposal";
+  return null;
+}
+
+/**
+ * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”开头的行；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
+ * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
+ */
+export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
+  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^> \*\*状态/.test(l));
+  const count = new Map<string, number>();
+  for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
+  for (const l of newText.split("\n")) {
+    const c = count.get(l) ?? 0;
+    if (c > 0) count.set(l, c - 1);
+    else if (!allowed(l)) return "新增 " + l;
+  }
+  for (const [l, c] of count) if (c > 0 && !allowed(l)) return "删除 " + l;
+  return null;
+}
+
+/** 台账文本含占位号（D_NEW_1 等）时，先用临时号干跑替换，再按只追加校验（不浪费正式号） */
+function ledgerCheckText(text: string): string {
+  const phs = findLedgerPlaceholders([text]);
+  if (phs.size === 0) return text;
+  const dry = new Map<string, string>();
+  let seq = 999901;
+  for (const [prefix, toks] of phs) for (const tok of toks) dry.set(tok, prefix === "G" ? "G-" + seq++ : prefix + seq++);
+  return applyPlaceholderMap(text, dry);
+}
+
+/**
+ * 一个文件的改动是否在验收线可写范围内。oldText 取验收起点 <tip> 的版本（不存在为 null），newText 取改后版本（删除为 null）。
+ * 合法返回 null，否则返回一句违规原因（不含路径）。
+ */
+export function checkAcceptanceChange(path: string, oldText: string | null, newText: string | null, ctx: AcceptCheckCtx): string | null {
+  const kind = classifyAcceptPath(path, ctx);
+  switch (kind) {
+    case "tests":
+      return null;
+    case "own-handoff":
+      if (newText === null) return "不得删除本单交接单";
+      if (oldText !== null && !newText.startsWith(oldText)) {
+        const a = oldText.split("\n");
+        const b = newText.split("\n");
+        let i = 0;
+        while (i < a.length && i < b.length && a[i] === b[i]) i++;
+        return "本单交接单只许在末尾追加，第 " + (i + 1) + " 行起的前文被改动";
+      }
+      return null;
+    case "new-handoff":
+      if (oldText === null && newText !== null) return null;
+      return newText === null ? "不得删除既有交接单" : "不得修改其他既有交接单（只许新建后续交接单）";
+    case "ledger": {
+      if (newText === null) return "不得删除台账文件";
+      if (oldText === null) return null;
+      const errs = checkLedgerAppendOnly(oldText, ledgerCheckText(newText));
+      return errs.length === 0 ? null : "台账只许追加，既有内容被改写：" + errs[0]!.split("\n")[0];
+    }
+    case "proposal": {
+      if (newText === null) return "不得删除提案文档";
+      if (oldText === null) return "不得新建提案文档";
+      const bad = proposalStatusOnlyViolation(oldText, newText, path.endsWith("/README.md"));
+      return bad === null ? null : "提案只许改状态行，越界：" + bad.slice(0, 80);
+    }
+    default:
+      return "不在验收线可写范围内";
+  }
+}
+
+/** 可写范围的人话清单（提示词与钩子 / 收单报错共用） */
+export function renderAcceptWriteRules(handoffRel: string): string {
+  return ACCEPT_WRITE_RULES.map((r) => "- " + r.scope.replace("{handoff}", handoffRel) + "：" + r.how).join("\n");
+}
+
+const showAt = (root: string, rev: string, path: string): string | null => {
+  const r = git(root, ["cat-file", "-p", rev + ":" + path]);
+  return r.code === 0 ? r.out : null;
+};
+
+/** 读验收 worktree 的上下文文件；缺失时按约定推导（交接单 docs/handoff/<TaskID>.md，起点 merge-base(HEAD, orch/<TaskID>)，再不行退到 HEAD） */
+export function readAcceptContext(root: string, taskId: string): AcceptContextFile {
+  const p = git(root, ["rev-parse", "--git-path", ACC_CONTEXT_FILE]).out.trim();
+  const abs = p === "" ? "" : isAbsolute(p) ? p : join(root, p);
+  if (abs !== "" && existsSync(abs)) {
+    try {
+      const j = JSON.parse(readFileSync(abs, "utf8")) as Partial<AcceptContextFile>;
+      if (j.task === taskId && typeof j.handoff === "string" && typeof j.tip === "string" && j.tip !== "") return { task: taskId, handoff: j.handoff, tip: j.tip };
+    } catch { /* 落到推导 */ }
+  }
+  const mb = git(root, ["merge-base", "HEAD", "refs/heads/orch/" + taskId]).out.trim();
+  return { task: taskId, handoff: "docs/handoff/" + taskId + ".md", tip: mb !== "" ? mb : "HEAD" };
+}
+
+/**
+ * pre-commit 钩子：验收分支上暂存区的每个改动，对照验收起点 <tip> 调用 checkAcceptanceChange（累计口径：
+ * 第二次提交修改自己刚新建的后续交接单仍算“新建”）。返回违规条目（已含路径），空数组表示放行。
+ */
+export function acceptanceStagedViolations(root: string, taskId: string): string[] {
+  const c = readAcceptContext(root, taskId);
+  const ctx: AcceptCheckCtx = { handoffRel: c.handoff };
+  const raw = git(root, ["diff", "--cached", "--name-status", "-z", "--no-renames"]).out.split("\0").filter((s) => s !== "");
+  const out: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const status = raw[i]!;
+    const path = raw[i + 1]!;
+    const oldText = showAt(root, c.tip, path);
+    const newText = status.startsWith("D") ? null : showAt(root, "", path);
+    const why = checkAcceptanceChange(path, oldText, newText, ctx);
+    if (why !== null) out.push(path + "：" + why);
+  }
+  return out;
+}

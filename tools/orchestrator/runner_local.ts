@@ -392,7 +392,7 @@ export class LocalRunner implements WorkerRunner {
     if (tag?.taskId !== undefined) clearTimeoutAction(this.repoRoot, tag.taskId);
     const pollFn = opts.pollTimeoutAction ?? (tag?.taskId !== undefined ? () => consumeTimeoutAction(this.repoRoot, tag.taskId) : undefined);
     const r = await capture(inv.bin, inv.args, {
-      cwd: opts.cwd, env: this.env, timeoutSec: opts.timeoutSec,
+      cwd: opts.cwd, env: opts.env === undefined ? this.env : { ...this.env, ...opts.env }, timeoutSec: opts.timeoutSec,
       ...(opts.timeoutGraceSec === undefined ? {} : { graceSec: opts.timeoutGraceSec }),
       ...(opts.onSoftTimeout === undefined ? {} : { onSoftTimeout: opts.onSoftTimeout }),
       ...(pollFn === undefined ? {} : { pollTimeoutAction: pollFn }),

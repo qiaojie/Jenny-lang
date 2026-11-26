@@ -26,7 +26,7 @@
 2. **确定性主控 + 受控 LLM 执行**：状态机、分支锁、worktree 管理、回归门禁、2 轮返工熔断以及事实类指标（`patch_census`、`impact_scan` 预测对比、fuzz 种子分配与运行、`probes_script`）均由确定性 TypeScript 脚本计算并注入验收线，验收线专注语义判断与对抗探针。
 3. **不改现行门禁分档**：遵守回归分档——实施 `PREFLIGHT` 跑全量 `regress` + `--catalog`；独立验收 `ACCEPTING` 跑 `regress --full` + `--catalog`；合入 `develop` 前在预演合并副本上唯一一次跑 `regress --full --with-cli`（`MERGE_GATE`）。
 4. **人类决策权与 `develop` 主干权不可越界**：凡涉及语言规范裁定、范围变更、预测外影响、连续 2 轮验收失败或复核轮仍存本单健全性缺陷，**强制暂停并通知用户**；编排器仅允许按 `AGENTS.md` 铁律 10 例外自动推送本单 `orch/<TaskID>` 工作分支到 `origin`，**`develop` / `master` 的合并与推送永远由用户执行**（`auto_merge_develop` / `auto_push_develop` 在类型层与运行时双重锁死为 `false`）。
-5. **协作规范优先、架构隔离为主**：主工作区 `/home/ubuntu/workspace/jenny` 及其未提交文件（如 `jenny.code-workspace`）绝不触碰；验收线运行在无 `.git` 的临时导出副本，出口由 `syncBackAcceptance()` 严格白名单回写把关。
+5. **协作规范优先、架构隔离为主**：主工作区 `/home/ubuntu/workspace/jenny` 及其未提交文件（如 `jenny.code-workspace`）绝不触碰；验收线在自己的验收 worktree（`orch/<TaskID>-acc`，只在本地）里写产出并自己提交，写入规则只在 `tools/orchestrator/accept_rules.ts` 定义一份，pre-commit 钩子当场拒绝、编排器收单按同一规则复查，越界不再静默丢弃。
 
 ### 1.3 三期演进路线
 
@@ -88,7 +88,7 @@ flowchart TB
 | `tools/githooks/pre-commit`、`commit-msg` | 仓库内 git 钩子（`git config core.hooksPath tools/githooks` 启用），直接委托 `preflight.ts` |
 | `tools/orchestrator.ts` | 编排器 CLI 薄入口（8 个子命令，默认后台拉起与前台分发） |
 | `tools/orchestrator/types.ts` | `BatchSpec`、`TaskSpec`、`TaskRunState`、`AgentReceipt`、`WorkerRunner` 契约、`batch.json` 校验与模型/推理强度合写解析 |
-| `tools/orchestrator/state_machine.ts` | 状态机流转、两级开工预检、重试/熔断、选项级路由、验收 4 类白名单回写、复核事实复用、全局/单批 `status`（含无缓存只读重建与已合入自动收口） |
+| `tools/orchestrator/state_machine.ts` | 状态机流转、两级开工预检、重试/熔断、选项级路由、验收 worktree 建立与收单（`inspectAcceptance` / `landAcceptance`）、复核事实复用、全局/单批 `status`（含无缓存只读重建与已合入自动收口） |
 | `tools/orchestrator/gates.ts` | `PREFLIGHT`、`ACCEPTING` 确定性实测事实采集（含 `merge-base` 基线副本导出）与 `MERGE_GATE` 预演合并门禁 |
 | `tools/orchestrator/runner_local.ts` | 本机执行器：独立 worktree 准备（`--no-track` 防误推）、`agy`/`claude` 调用、软超时宽限期控制、Native Token/费用遥测提取、`orch/*` 安全推送 |
 | `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、按 `batch_id` 派生号段的 fuzz 种子分配（本批次登记表 + 本机缓存防撞号） |
@@ -168,7 +168,7 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 ### 3.2 仓库内 Git 钩子（`tools/githooks/`）
 
 通过 `git config core.hooksPath tools/githooks` 启用，规则完全复用 `tools/preflight.ts`：
-- **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查。
+- **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查；当前分支是验收分支 `orch/<TaskID>-acc` 时（`accept_rules.ts` 静态导入，只依赖 `tools/lib/` 叶子模块，不反向导入 `preflight.ts` 入口），暂存区每个改动对照验收起点调用 `accept_rules.checkAcceptanceChange`，越界当场拒绝并打印可写范围（越界时跳过耗时的 `*-check` 与类型检查）。编排器只为验收子进程注入 `GIT_CONFIG_COUNT/KEY_0/VALUE_0`（`core.hooksPath=<验收 worktree>/tools/githooks`）启用本钩子，不改用户 git 配置。
 - **`commit-msg`**：校验主题前缀与 `Agent:` / `Task:` 尾标；支持 `JENNY_HUMAN_COMMIT=1` 放行用户提交、`Merge ` 自动放行、`JENNY_SKIP_HOOKS=1` 应急跳过。
 
 ### 3.3 `tools/tickets.ts`
@@ -245,26 +245,29 @@ export interface BatchSpec {
 | `STEP0_REVIEW` | `claude -p`（只读导出副本） | `PASS` → `IMPLEMENTING`；`PASS_WITH_NOTES` → 主控把 `step0_notes` 追加进交接单并提交后直进 `IMPLEMENTING`。 | `MINOR_FIX`（≤1 次）→ 合并 `rework_items` 与 `step0_notes` 回 `STEP0_IMPL`；`NEED_HUMAN` 或第 2 次未过 → `BLOCKED_HUMAN`（**`blockFromReceipt` 同时保留 `NEED_HUMAN` 随附的 `rework_items` / `step0_notes` 进 `pendingNotes`**）。 |
 | `IMPLEMENTING` | `agy -p` | 按交接单或返工清单实现、更新任务日志/交接汇总/台账/落地提案状态并提交 → `PREFLIGHT`。 | 主动 `NEED_HUMAN` / 超时 / 无新提交（对照 `stageStartHead`）→ `BLOCKED_HUMAN`。 |
 | `PREFLIGHT` | 主控脚本 | `preflight.ts` + 全量 `regress` + `--catalog` 全绿 → 自动推送 `orch/<TaskID>` → `ACCEPTING`。 | 退出码 `2`（`impact_scan` 预测外变化）→ 推送分支并进 `BLOCKED_HUMAN`；其他机械失败且重试 `< max_preflight_retries` → 回 `IMPLEMENTING`，否则 `BLOCKED_HUMAN`。 |
-| `ACCEPTING` | 主控 + `claude -p` | ① **主控先算事实**：导出待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮附带相对 `lastAcceptedTip` 的增量文件摘要，若未触及 `compiler/`、`library/`、`docs/design/specs/`、`tools/` 则直接复用上轮全绿事实；否则重跑 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；<br>② **验收线专注判断**：五维留出探针、撤回变异、修法性质审阅、写验收报告/交接结论与台账/提案状态收尾；<br>③ **出口白名单回写**（`syncBackAcceptance`）并提交；`PASS` / `PASS_WITH_NOTES` → `MERGE_GATE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 复核轮仍有本单健全性缺陷、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。<br>**返工轮次（`decideAutoRework`）**：<br>· `reworkCount` 只在“验收退回”或“验收阶段挂起后拍板退回实施”时推进；返工轮内实施线上抛 `NEED_HUMAN` 后拍板续跑仍是同一轮（按 `block.raisedIn` 判定，旧缓存回推 `history`）；<br>· 超出基础额度、未达 `max_rework_rounds` 且无本单健全性缺陷时，看验收线回执 `rework_assessment`：`auto_rework_ok`、`same_root_cause = false`、`kind ∈ {test_gap, doc_fix, local_fix}` 三者同时满足才自动续返工（问题台账与迁移说明写明“验收线判定可自动返工”及理由），否则 🔴 `REWORK_LIMIT`；<br>· 熔断文案统一写“第 N 轮验收”（N = `reworkCount + 1`）、“已返工 M 轮（基础自动额度、返工总上限）”与未自动续返工的具体原因。 |
+| `ACCEPTING` | 主控 + `claude -p` | ① **主控先算事实**：导出待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮附带相对 `lastAcceptedTip` 的增量文件摘要，若未触及 `compiler/`、`library/`、`docs/design/specs/`、`tools/` 则直接复用上轮全绿事实；否则重跑 `regress --full`、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；<br>② **验收线专注判断**：五维留出探针、撤回变异、修法性质审阅、写验收报告/交接结论与台账/提案状态收尾；<br>③ **验收 worktree 与自提交**：从登记 fuzz 种子并提交之后的任务分支提交 `<tip>` 建 `orch/<TaskID>-acc` worktree（与任务 worktree 同级，软链 `compiler/node_modules`，`accRun` 记起点），验收线写完自己 `git add` + `git commit`；④ **收单**（`inspectAcceptance`）：未提交改动、历史（`<tip>` 的后代、无合并提交、主题带 `[<accept_agent_id>]`）与内容（`<tip>..acc` 每个改动走 `checkAcceptanceChange`）三类检查；不通过续接同一验收会话一次（`promptAcceptWriteFix`）要求追加修正提交，仍不通过 🔴 `BLOCKED_HUMAN`（`RUNTIME_ERROR`，保留 acc）；通过则任务分支 `ff-only` 到 acc（任务分支只多了 `docs/orchestrator/` 下的编排器记录提交时按原样 cherry-pick），仍有占位号由主控领号替换并单独提交，删除 acc；`PASS` / `PASS_WITH_NOTES` → `MERGE_GATE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 复核轮仍有本单健全性缺陷、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。<br>**返工轮次（`decideAutoRework`）**：<br>· `reworkCount` 只在“验收退回”或“验收阶段挂起后拍板退回实施”时推进；返工轮内实施线上抛 `NEED_HUMAN` 后拍板续跑仍是同一轮（按 `block.raisedIn` 判定，旧缓存回推 `history`）；<br>· 超出基础额度、未达 `max_rework_rounds` 且无本单健全性缺陷时，看验收线回执 `rework_assessment`：`auto_rework_ok`、`same_root_cause = false`、`kind ∈ {test_gap, doc_fix, local_fix}` 三者同时满足才自动续返工（问题台账与迁移说明写明“验收线判定可自动返工”及理由），否则 🔴 `REWORK_LIMIT`；<br>· 熔断文案统一写“第 N 轮验收”（N = `reworkCount + 1`）、“已返工 M 轮（基础自动额度、返工总上限）”与未自动续返工的具体原因。 |
 | `MERGE_GATE` | 主控脚本 | 先核对任务分支是否已合入基准（用户预演冲突后手动合并的情形）：已合入则跳过预演与 `--with-cli` 回归，清理 worktree、分支与锁后直接 `MERGED`；否则在 `orch/<TaskID>` 与最新 `origin/develop` `--no-ff` 预演合并的临时 worktree 上跑唯一一次 `regress --full --with-cli` 全绿 → 推送终态 `orch/<TaskID>` → `READY_TO_MERGE`（发 🟢 完成卡）。 | 合并冲突或门禁失败 → 🔴 熔断 `BLOCKED_HUMAN`。 |
 | `READY_TO_MERGE` | 等待用户 | 用户合入并推送 `develop` 后，下次 `run` 或 **`status`** 经 git 核对发现已合入基准 → 清理本地 worktree、分支与锁 → `MERGED`，并推进下一单。`status` 的同一核对（`reconcileMergedTasks`）也覆盖合并门禁一侧的其他任务（`isAtMergeSide`：`MERGE_GATE`，或暂停点回到 `MERGE_GATE` 的 `BLOCKED_HUMAN`，如预演合并冲突），暂停中的决策单索引记为已拍板；暂停在验收及之前的任务即使被手动合入也不收口。收口的单记 `planSyncPending`；**批次全部结束（MERGED / ABORTED）后**，`status` 把 `plan.md` 与待同步任务的 `runs/`、`issues/` 详情提交到主检出的本地 `develop`（`syncClosedBatchPlan`，只提交不推送，用户 2026-11-26 授权），守卫为：后台进程未运行、主检出在本地基准分支、无进行中的 merge / rebase 等、已追踪文件无改动、已包含 `origin/develop`，不满足则只提示原因、下次 `status` 重试。批次中途不提交（后续任务分支整段重写 `plan.md`，先在 `develop` 上提交会让其合入时冲突），由下一单分支顺带同步。 | 用户可执行 `decide` / `abort`。 |
 
 **关键状态机保障**：
 - **选项级路由（`HumanGate.options[].next_stage`）**：支持 `STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT`，允许同一决策单的不同选项路由到不同阶段（例如验收挂起后“确认放行”直达 `ACCEPTING` 复用全绿事实收尾，而非误打回 `IMPLEMENTING`）。
 - **`plan.md` 同步提交归属**：状态迁移时自动生成的 `docs(orchestrator): 同步 plan.md` 提交，归属迁出态 `from` 的执行方，保证提交历史角色准确。
-- **验收产出白名单回写（`syncBackAcceptance`）**：
-  1. `docs/tests/**`（报告与留出探针）；
-  2. 本单交接单 `handoffRel`；
-  3. `docs/ledger/*.md`（排除 `README.md`，必须通过 `checkLedgerAppendOnly`，改写既有内容整份不回写并报越界）；
-  4. `docs/design/specs/proposal/*.md`（必须通过 `proposalStatusOnlyViolation`：提案正文仅允许增删改 `> **状态` 行，总表 `README.md` 仅允许改 `| **P-数字** |` 行；改到正文整份不回写）。
-  - 自动忽略运行期缓存（`.git`、`.jenny-cache`、`node_modules`、`__pycache__`、`.DS_Store`）及导出后由主控自己改过的文件（如 `fuzz_seeds.json`）。
+- **验收线写入规则（唯一定义：`tools/orchestrator/accept_rules.ts` 的 `ACCEPT_WRITE_RULES` / `checkAcceptanceChange`）**：pre-commit 钩子、编排器收单、验收提示词（`renderAcceptWriteRules` 生成）三处共用，单测断言提示词与规则逐条一致。
+  1. `docs/tests/**`（报告与留出探针）：可新建、修改、删除；
+  2. 本单交接单 `handoffRel`：只许末尾追加（新文本必须以起点版本开头）；
+  3. 新建后续交接单 `docs/handoff/T-*.md`：只许新建（以验收起点 `<tip>` 判断），不得改删其他既有交接单；
+  4. `docs/ledger/*.md`（排除 `README.md`）：只追加（`checkLedgerAppendOnly`，含占位号时先干跑替换再校验），不得删除；
+  5. `docs/design/specs/proposal/*.md`：只许改状态行（`proposalStatusOnlyViolation`），不得新建或删除。
+  - 运行期缓存已被 `.gitignore` 挡住，不会被提交；强行提交时按“不在可写范围”报出。主控在验收前的改动（如登记 fuzz 种子）已在起点 `<tip>` 里，不出现在 `<tip>..acc` 中。
+  - 验收进行中（存在 `accRun`）拍板的人工决策记录先记在 `accRun.deferredHandoff`，并入后再补进交接单，避免与验收线追加的结论在交接单末尾冲突。
+  - 中断恢复：回执已返回（`accRun.receipt`）则直接重新收单；验收线运行中中断则复用 acc worktree 与上轮事实续接会话；有 acc 分支而无 `accRun` 记录视为残留，失败关闭进 `BLOCKED_HUMAN`。
 
 ### 4.3 异构 CLI 适配、权限配置与结构化回执契约
 
 **CLI 调用参数（`tools/orchestrator/runner_local.ts`）**：
 - **实施线（`agy`）**：`agy -p <prompt> --mode auto --output-format json --json-schema <inline_json> [--model …] [--effort …] [--conversation <implSessionId>]`，工作目录为独立 worktree。
 - **验收线（`claude`）**：`claude -p <prompt> --output-format json --json-schema <inline_json> --allowedTools <tools> --permission-mode <mode> [--add-dir <baseDir>] [--model …] [--effort …] [--resume <sessionId>]`。按运行位置分三档权限：
-  - `CLAUDE_ALLOWED_TOOLS`（正式验收 `ACCEPTING`，独立临时导出副本）：`Read,Glob,Grep,Bash,Edit,Write` + `--permission-mode bypassPermissions`——彻底放开 `diff`、`grep`、管道、重定向与 `/tmp` 临时变异副本读写，消除细粒度命令白名单摩擦；真正的出口边界由独立导出副本 + `syncBackAcceptance()` 4 类白名单与只追加/状态行硬校验承担；
+  - `CLAUDE_ALLOWED_TOOLS`（正式验收 `ACCEPTING`，验收 worktree `orch/<TaskID>-acc`）：`Read,Glob,Grep,Bash,Edit,Write` + `--permission-mode bypassPermissions`——彻底放开 `diff`、`grep`、管道、重定向、`git add` / `git commit` 与 `/tmp` 临时变异副本读写；出口边界由 `accept_rules.ts` 唯一规则承担：提交时 pre-commit 钩子当场拒绝，收单时编排器复查（钩子可被 `JENNY_SKIP_HOOKS=1` 绕过，收单兜底）；
   - `CLAUDE_STEP0_REVIEW_TOOLS`（第 0 步核对 `STEP0_REVIEW`，只读导出副本）：`Read,Glob,Grep,Bash` + `--permission-mode dontAsk`——放开完整 `Bash`（含 `diff` / `grep` / 管道 / `node` 等只读检查），仅保留禁用 `Edit` / `Write` 防止误改不会回写的临时副本；
   - `CLAUDE_READONLY_TOOLS`（开工智能体检 `PRESTART_CHECK`，直接运行在真实主工作区）：`Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)` + `--permission-mode dontAsk`——保持严格只读。
 
@@ -387,7 +390,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 1. **排他锁与两级开工预检**：`.orchestrator/locks/<TaskID>.lock` + `git branch -a --list "*<TaskID>*"` + `plan.md` 三态执行状态 + 脚本/智能体检双重把关，防重复开工与误判已合入。
 2. **分支与推送硬边界**：`pushWorkBranch` 强制校验 `/^orch\/T-\d{8}-[a-z0-9-]+$/`，禁止 `--force`；worktree 创建强制 `--no-track` 并自动清理误设上游；`auto_merge_develop` / `auto_push_develop` 锁死 `false`。
-3. **导出副本 + 白名单回写**：验收在无 `.git` 导出副本执行，出口由 `syncBackAcceptance()` 校验 4 类白名单、台账只追加与提案仅改状态行；越界修改自动忽略并记入问题索引。
+3. **验收 worktree + 唯一写入规则**：验收线在本地 `orch/<TaskID>-acc` 上自己提交（不推送），`accept_rules.ts` 一份规则供钩子当场拒绝与收单复查；收单不通过续接会话一次，仍不通过熔断并保留 acc 分支作证据，不丢弃、不部分采用。第 0 步核对仍在无 `.git` 导出副本只读执行。
 4. **超时保留现场与幂等恢复**：超时、异常或崩溃均保留 worktree、日志与 `sessionId`；状态文件原子写，丢失可按 Git 与 `plan.md` 重建。
 
 ### 6.2 自动化单测与类型检查
@@ -395,8 +398,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
 - `cd tools && npm run typecheck`（0 错误）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
-- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 161 项）
-- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/白名单回写/路由/摩擦收口单测，当前 131 项）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 183 项）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子（含真实 CLI 入口与壳脚本 `git commit`）/路由/摩擦收口单测，当前 150 项）
 
 ---
 
@@ -503,6 +506,8 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-26 | 验收自提交单返工（`T-20261126-orch-acceptance-self-commit` 返工 1） | `claude-code` | 验收阻断缺陷 B1：acc 分支上经 CLI 入口的 pre-commit 钩子因 `preflight.ts`（入口、顶层 `await`）动态导入 `accept_rules.ts`、后者又（直接及经 `ledger_seq.ts`）反向导入 `preflight.ts` 而死锁（退出码 13）。① 拆出叶子模块 `tools/lib/git_exec.ts`（`git` / `repoRootOf` / `showAt`）与 `tools/lib/ledger_rules.ts`（台账解析与只追加校验），`preflight.ts` 原样再导出；`accept_rules.ts`、`ledger_seq.ts` 只从叶子模块导入；`hookPreCommit` 改静态导入；② V1.1 用例 8 新增经真实 CLI 入口与壳脚本真实 `git commit` 的放行 / 拒绝 4 格；③ 新增守卫 8g：`tools/` 下带顶层 `await` 的模块导入闭包不得绕回自身。 |
+| 2026-11-26 | 验收线在 git worktree 里自己提交（`T-20261126-orch-acceptance-self-commit`） | `claude-code` | 起因：wave1b 第 3 单验收线三轮新建的后续交接单都没进分支——写入规则在提示词与 `syncBackAcceptance` 各写一份且对不上，越界产出被静默丢弃。① 新建 `accept_rules.ts`：`ACCEPT_WRITE_RULES` / `checkAcceptanceChange` 唯一定义（新增“本单交接单只许末尾追加”），提示词可写范围由 `renderAcceptWriteRules` 生成；② `ACCEPTING` 改为在 `orch/<TaskID>-acc` worktree 里调验收线、由它自己提交，`accRun` 记起点 / 回执 / 续接次数；③ 收单 `inspectAcceptance`（未提交改动、历史、内容）→ 不通过续接同一会话一次（`promptAcceptWriteFix`）→ 仍不通过 `BLOCKED_HUMAN` 保留 acc；通过则 `landAcceptance`（ff-only；任务分支只多了 `docs/orchestrator/` 记录时 cherry-pick；幂等），占位号兜底领号替换；④ pre-commit 钩子识别验收分支按同一规则当场拒绝，编排器经 `GIT_CONFIG_*` 只为验收子进程启用 `tools/githooks`；⑤ 验收进行中的人工决策记录延后补进交接单（`accRun.deferredHandoff`）；`abort --cleanup` 一并清理 acc；删除 `syncBackAcceptance`。第 0 步核对、实施线与合并门禁不变。 |
 | 2026-11-26 | 批次收口同步 plan.md（`T-20261126-orch-merged-reconcile` 第 2 轮） | `claude-code` | 起因：收口后 worktree 已删，`plan.md` 无处提交，批次最后一单在 `develop` 上永远停在收口前状态（`858c2d49` 曾手工对齐 5 份）。① `TaskRunState.planSyncPending`：`finishMerged` 与 `reconcileMergedTasks` 收口时置位；② `syncClosedBatchPlan`：批次全部结束后由单批 / 全局 `status` 在主检出本地基准分支逐单提交 `[<验收 Agent>] docs(orchestrator): 收口同步 plan.md（<TaskID> → MERGED）`（带 `Task:` 尾标，只含本批次目录，不推送），守卫见状态表 `READY_TO_MERGE` 行，失败只提示、下次重试；③ `syncPlan` 新增 `onTaskBranch`（默认 true），基准分支同步传 false，使该单“当前状态”按 git 推导为已验收/已关闭；④ AGENTS.md 铁律 10 补授权；⑤ 单测：V1 7b-A 增 4 条（中途不提交、脏工作区跳过并保留标记、结束后提交且只含批次目录不推送、不重复），V1.1 用例 12 增全局 `status` 提交 1 条。 |
 | 2026-11-26 | 合并门禁已合入收口（`T-20261126-orch-merged-reconcile`） | `claude-code` | 起因：`T-20261125-d242-d245-decl-rules` 预演合并冲突，用户直接在 `develop` 合并解冲突并推送，任务仍停在 `BLOCKED_HUMAN`（`status` 只收口 `READY_TO_MERGE`）；而 `retry` 会先把决策单与 `plan.md` 提交到任务分支，分支尖跑到基准前面，判不出已合入，只会再走一轮预演、再等合入。① `reconcileReadyToMerge` 改名 `reconcileMergedTasks`，按 `isAtMergeSide` 覆盖 `READY_TO_MERGE`、`MERGE_GATE` 与暂停点回到 `MERGE_GATE` 的 `BLOCKED_HUMAN`，收口时把暂停中的决策单索引记为已拍板；② `doMergeGate` 开头先核对已合入，已合入则跳过预演与 `--with-cli` 回归直接收口；③ `retryTask` 对暂停点为 `MERGE_GATE` 且已合入的单不写决策单、不追加提交，直接经 `doMergeGate` 收口；④ 抽出 `finishMerged`（先清理 worktree 再迁 `MERGED`，避免迁移时的 `plan.md` 同步提交落到任务分支）；⑤ V1 单测新增 7b（status / retry / MERGE_GATE 三条收口路径 + 未合入、暂停点在验收两个反例）。 |
 | 2026-11-26 | 分布式台账发号器与流程摩擦优化第 2 批 | `agy-code` | ① 新增 [`tools/ledger_seq.ts`](../../../tools/ledger_seq.ts) 与远端孤儿分支 `origin/meta/ledger-seq`（用户 2026-11-26 授权），基于普通 git push 的 CAS 重试实现多机并行严格连续发号（零工作区污染、带本地最大号保底）；② `syncBackAcceptance` 放行验收线新建后续交接单（`docs/handoff/T-*.md`，仍禁改其他既有交接单），并支持台账占位号 `D_NEW_1` / `T_NEW_1` / `G_NEW_1` 先内存干跑校验（不通过不扣号）再一次性原子领号跨文件替换；③ `buildDeltaSummary` 在两轮间合并 `develop` 时按非合并提交过滤出本单改动文件并单列基准合并数；④ 删 `compiler.md` 卷首静态最大号，同步 `implementation_sop.md` §5 G2（差分/执行正例必过 `jenny check`）、`agent_collaboration.md` §4（交接单起草 4 项自查）、`spec_gap_ledger.md` §4 与 `prompts.ts`。 |

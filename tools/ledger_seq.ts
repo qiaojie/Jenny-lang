@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git, repoRootOf } from "./preflight.ts";
+import { git, repoRootOf } from "./lib/git_exec.ts";
 
 export const LEDGER_SEQ_BRANCH = "meta/ledger-seq";
 export const LEDGER_SEQ_FILE = "seq.json";

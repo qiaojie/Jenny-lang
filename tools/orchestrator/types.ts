@@ -446,6 +446,11 @@ export interface TaskRunState {
   stageStartStage?: TaskState;
   /** 上一轮进入正式验收时的提交哈希（复核轮生成相对上轮的增量改动摘要，且零代码改动直达收尾时复用全绿事实） */
   lastAcceptedTip?: string;
+  /**
+   * 本轮验收现场（T-20261126-orch-acceptance-self-commit）：验收 worktree 起点、分支、路径；回执返回后记 receipt，收单不通过续接过一次记 retried。
+   * 收单通过后清除；中断恢复或越界熔断后 retry 据此复用 worktree / 直接重新收单。
+   */
+  accRun?: { tip: string; branch: string; path: string; retried: boolean; receipt?: AgentReceipt; deferredHandoff?: string[] };
   /** 上一轮主控全绿实测事实块文本（与 lastAcceptedTip 配对） */
   lastAcceptanceFactsText?: string;
   startedAt?: string;
@@ -688,6 +693,8 @@ export interface RunAgentOpts {
   permissionMode?: "dontAsk" | "bypassPermissions";
   /** 额外授予只读访问的目录（透传给 claude --add-dir，如 merge-base 基线导出副本） */
   addDirs?: readonly string[];
+  /** 子进程额外环境变量（叠加在执行器环境之上；验收 worktree 用它只为该子进程启用仓库钩子） */
+  env?: Record<string, string>;
   timeoutSec: number;
   /** 软超时宽限秒数（> 0 时到点先发预警回调、继续等待用户指令或任务自愈，宽限期满无操作再终止熔断） */
   timeoutGraceSec?: number;
