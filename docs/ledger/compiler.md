@@ -675,6 +675,7 @@
   - 开放（健全性缺口，已触发 `SPEC_RULING` 待裁定）
   - → 2026-11-25（`claude-acceptance`）：① 随 P-35 废除品牌系统前提不复存在（`S2.3-1b` `1d0d8506` 已验收）；② B2（`@tls static` 误报 `E0713`）、B3（`@tls static` 只读方法误报 `E0348`）与 ③ B4（`static shared(mutex)` 漏查 `Send`，应报 `E0704`）规范已有明文（next/00 `static` 条、next/02 §5.2 / §7.2、next/04 §6.1），不再待裁定；`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/README.md)），用户 2026-11-25 定并入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
   - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：②③ 已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；`E0713` 仅约束 `ThreadLocal<T>`、`typeHostNameOf` 统一排除 `statics` 并按 Q5 补齐静态赋值 `E0106` 与 `own`/`drop` `E0211`、全局 `shared` 静态接入 `sendType` 报 `E0704`；补齐 24 条正反例含五维探针；`jrt` 缺 `StaticDecl` 登记 `D269`、`@tls` 漏查 `TreeOnly` 登记 `D270`）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules` 返工 2）：按 Q3 拍板修复 F1 模块限定静态根识别（`7900109f`；`resolver.ts` `declRefs` + `declKeyOf` 声明身份统一识别本地/导入/模块限定静态，补齐 11 条跨包与同包兄弟模块语料，撤回变异全红），自检通过待独立验收
 
 ### D249
 
