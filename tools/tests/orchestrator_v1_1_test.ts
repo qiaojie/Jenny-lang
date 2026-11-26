@@ -30,7 +30,7 @@ import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestr
 import { promptAccepting, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyDecision, applyTelemetryDelta, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
+  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch, syncBackAcceptance,
 } from "../orchestrator/state_machine.ts";
 import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
 import { deriveTicketState, isImplCommit } from "../tickets.ts";
@@ -713,6 +713,47 @@ function case8(): void {
   expect("卡片式台账改写既有轨迹：拦截（1 越界）且 worktree 保持原样",
     rCardBad.violations.length === 1 && rCardBad.violations[0]!.startsWith("docs/ledger/compiler.md") && readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("已验收（根本，报告 x）"),
     JSON.stringify(rCardBad));
+
+  // 8a-new-handoff & placeholder：允许验收线新建后续交接单（禁改其他既有交接单），并原子替换台账/报告/新交接单里的 D_NEW_1 占位号
+  put(wt, "docs/handoff/T-20261120-other.md", "# 其他既有交接单\n");
+  put(exp, "docs/handoff/T-20261120-other.md", "# 篡改其他既有交接单\n");
+  put(exp, "docs/handoff/T-20261126-followup.md", "# 后续单：关闭 D_NEW_1\n");
+  put(wt, "docs/ledger/compiler.md", cardLedgerBase);
+  const phLedgerOk = cardLedgerBase
+    .replace("| 待验收 | wave1 |", "| 待验收 | wave1 |\n| [**D_NEW_1**](#d_new_1) | 丙 | 验收 | sema | 🟡 Minor | 开放 | 待排期 |")
+    + "\n### D_NEW_1\n> **丙**\n\n- **状态轨迹**：\n  - 开放（Minor）\n";
+  put(exp, "docs/ledger/compiler.md", phLedgerOk);
+  put(exp, "docs/tests/2026-11-26_ph_report.md", "新发现 D_NEW_1（见 #d_new_1）\n");
+  let allocCalls = 0;
+  const rPh = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md", undefined, {
+    allocateIds: (prefix, count) => {
+      allocCalls++;
+      return Array.from({ length: count }, (_, i) => `${prefix}${272 + i}`);
+    },
+  });
+  expect("验收线新建后续交接单放行 + 禁改其他既有交接单 + 占位号 D_NEW_1 跨文件原子替换为 D272",
+    rPh.copied.includes("docs/handoff/T-20261126-followup.md") &&
+    rPh.violations.some((v) => v.includes("T-20261120-other.md")) &&
+    readFileSync(join(wt, "docs/handoff/T-20261120-other.md"), "utf8").includes("其他既有交接单") &&
+    readFileSync(join(wt, "docs/handoff/T-20261126-followup.md"), "utf8").includes("关闭 D272") &&
+    readFileSync(join(wt, "docs/tests/2026-11-26_ph_report.md"), "utf8").includes("新发现 D272（见 #d272）") &&
+    readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("[**D272**](#d272)") &&
+    readFileSync(join(wt, "docs/ledger/compiler.md"), "utf8").includes("### D272") &&
+    allocCalls === 1,
+    JSON.stringify({ rPh, allocCalls }));
+
+  // 8a-placeholder-fail-no-waste：台账校验失败时不扣号（零浪费）
+  put(exp, "docs/ledger/compiler.md", phLedgerOk.replace("  - 开放\n  - → **已修，待独立验收**", "  - 篡改"));
+  let wastedAlloc = 0;
+  const rPhFail = syncBackAcceptance(exp, wt, "docs/handoff/T-20261122-sb.md", undefined, {
+    allocateIds: (prefix, count) => { wastedAlloc += count; return Array.from({ length: count }, (_, i) => `${prefix}${300 + i}`); },
+  });
+  expect("台账只追加校验失败时不扣发正式号（零空号浪费）",
+    rPhFail.violations.some((v) => v.startsWith("docs/ledger/compiler.md")) && wastedAlloc === 0,
+    JSON.stringify({ rPhFail, wastedAlloc }));
+  rmSync(join(exp, "docs/handoff/T-20261120-other.md"));
+  rmSync(join(exp, "docs/handoff/T-20261126-followup.md"));
+  rmSync(join(exp, "docs/tests/2026-11-26_ph_report.md"));
   rmSync(join(exp, "docs/ledger/compiler.md"));
 
   // 8b. 提案文档：只改状态行 → 回写；改到正文 → 拦截
@@ -2253,6 +2294,42 @@ function case21(): void {
   expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
     s0i.includes("implementation_sop.md §4.3") && s0i.includes("连带修复项") && s0r.includes("implementation_sop.md §4.3") && s0r.includes("连带修复项"),
     JSON.stringify({ s0i: s0i.includes("连带修复项"), s0r: s0r.includes("连带修复项") }));
+
+  // 4) buildDeltaSummary 在两轮之间合并 develop 时过滤基准改动文件（不把 197 个他人文件混为本单改动）
+  const dRepo = join(tmp, "delta_merge_filter");
+  mkdirSync(dRepo, { recursive: true });
+  G(dRepo, ["init", "-q", "-b", "develop"]);
+  G(dRepo, ["config", "user.name", "t"]);
+  G(dRepo, ["config", "user.email", "t@x.invalid"]);
+  put(dRepo, "compiler/src/a.ts", "export const a = 1;\n");
+  G(dRepo, ["add", "."]);
+  G(dRepo, ["commit", "-q", "-m", "base"]);
+  G(dRepo, ["checkout", "-q", "-b", "orch/T-delta"]);
+  put(dRepo, "compiler/src/own.ts", "export const own = 1;\n");
+  G(dRepo, ["add", "."]);
+  G(dRepo, ["commit", "-q", "-m", "round1"]);
+  const prevTip = G(dRepo, ["rev-parse", "HEAD"]).trim();
+  // develop 上合入别人改的 3 个文件
+  G(dRepo, ["checkout", "-q", "develop"]);
+  put(dRepo, "compiler/src/other1.ts", "1\n");
+  put(dRepo, "compiler/src/other2.ts", "2\n");
+  put(dRepo, "docs/other3.md", "3\n");
+  G(dRepo, ["add", "."]);
+  G(dRepo, ["commit", "-q", "-m", "develop-advance"]);
+  // 任务分支合入 develop 后自己只改了 1 个文件
+  G(dRepo, ["checkout", "-q", "orch/T-delta"]);
+  G(dRepo, ["merge", "-q", "--no-edit", "develop"]);
+  put(dRepo, "docs/log/tasks/T-delta.md", "rework note\n");
+  G(dRepo, ["add", "."]);
+  G(dRepo, ["commit", "-q", "-m", "round2-own"]);
+  const tip2 = G(dRepo, ["rev-parse", "HEAD"]).trim();
+  const ds = buildDeltaSummary(dRepo, prevTip, tip2, "develop");
+  expect("buildDeltaSummary：合并 develop 后仅把本单改动记入 files，单独提示基准改动数且因基准触及源码仍要求重跑门禁",
+    ds.valid &&
+    ds.files.length === 1 && ds.files[0] === "docs/log/tasks/T-delta.md" &&
+    ds.touchesRetest === true &&
+    ds.summaryLine.includes("期间合并基准") && ds.summaryLine.includes("3 个基准改动"),
+    JSON.stringify(ds));
 }
 
 async function main(): Promise<void> {

@@ -11,6 +11,7 @@
 | 路径 | 类型 | 用途 |
 | :--- | :--- | :--- |
 | [`preflight.ts`](./preflight.ts) | Node/TS CLI | 提交前与验收前统一查漏脚本（8 项机械门禁），同时提供 Git 钩子规则实现 |
+| [`ledger_seq.ts`](./ledger_seq.ts) | Node/TS CLI | 基于远端孤儿分支 `origin/meta/ledger-seq` 的跨机分布式台账连续发号器（CAS 重试、不污染工作区） |
 | [`githooks/`](./githooks/) | Bash 壳脚本 | 仓库内 `pre-commit` 与 `commit-msg` 钩子，直接委托给 `preflight.ts` |
 | [`tickets.ts`](./tickets.ts) | Node/TS CLI | 只读任务状态总览（扫描交接单、git 分支与排他锁）及 `plan.md` 一致性检查 |
 | [`orchestrator.ts`](./orchestrator.ts) | Node/TS CLI | 半自动化异构 Agent 编排器（V1.1）命令行入口 |

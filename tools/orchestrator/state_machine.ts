@@ -17,6 +17,7 @@
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { allocLedgerIds, applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { checkLedgerAppendOnly, git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
@@ -597,15 +598,41 @@ const walk = (dir: string, rel = ""): string[] => {
   return out;
 };
 
+const NEW_HANDOFF_RE = /^docs\/handoff\/T-\d{8}-[a-z0-9-]+\.md$/;
+const TEXT_REPLACE_EXT_RE = /\.(md|jn|jni|ts|mjs|js|json|txt)$/i;
+
+export interface SyncBackOpts {
+  /** 仅当验收产出包含合法占位号（如 D_NEW_1）时才调用，按前缀一次性申请连续正式编号 */
+  readonly allocateIds?: (prefix: string, count: number) => string[];
+}
+
+export interface SyncBackResult {
+  readonly copied: string[];
+  readonly violations: string[];
+  readonly allocated?: Record<string, string>;
+}
+
 /**
- * 把验收线在导出副本里写的产出回写到任务 worktree：只认 docs/tests/ 下的文件、本单交接单、docs/ledger/ 下的台账，
- * 以及提案文档的状态（协作规范：验收线回写报告、探针、交接单结论，并负责台账与提案状态收尾）。
- * 台账只许状态列追加或新增条目；提案文档只许改卷首“> **状态**”行、提案总表只许改提案行。改到其他内容的整份不回写。
+ * 把验收线在导出副本里写的产出回写到任务 worktree：
+ * - docs/tests/**（报告与留出探针）
+ * - 本单交接单 handoffRel（末尾追加结论），以及新建的后续交接单 docs/handoff/T-*.md（禁改其他既有交接单）
+ * - docs/ledger/*.md（只许状态轨迹追加或新增条目；支持 D_NEW_1 / T_NEW_1 / G_NEW_1 占位号先干跑校验再原子发号替换）
+ * - docs/design/specs/proposal/*.md（只许改卷首状态行与提案总表对应行）
  * 导出副本里其他路径上的改动（越界）一律忽略，并返回清单供记录。
  */
-export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string): { copied: string[]; violations: string[] } {
+export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string, opts?: SyncBackOpts): SyncBackResult {
   const copied: string[] = [];
   const violations: string[] = [];
+  interface PendingCopy {
+    readonly rel: string;
+    readonly src: string;
+    readonly dst: string;
+    readonly isText: boolean;
+    readonly text?: string;
+  }
+  const pending: PendingCopy[] = [];
+
+  // 第一阶段：逐文件做白名单与合法性校验（对含占位号的台账先做内存干跑替换校验，避免校验失败浪费正式号）
   for (const f of walk(exportDir)) {
     const src = join(exportDir, f);
     const dst = join(wt, f);
@@ -616,26 +643,70 @@ export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: st
       const blob = git(wt, ["rev-parse", "--verify", "--quiet", tip + ":" + f]).out.trim();
       if (blob !== "" && blob === git(wt, ["hash-object", src]).out.trim()) continue;
     }
+    const isText = TEXT_REPLACE_EXT_RE.test(f);
     if (f.startsWith("docs/tests/") || f === handoffRel) {
-      mkdirSync(dirname(dst), { recursive: true });
-      copyFileSync(src, dst);
-      copied.push(f);
+      pending.push({ rel: f, src, dst, isText, ...(isText ? { text: readFileSync(src, "utf8") } : {}) });
+    } else if (NEW_HANDOFF_RE.test(f)) {
+      if (!existsSync(dst)) {
+        pending.push({ rel: f, src, dst, isText: true, text: readFileSync(src, "utf8") });
+      } else {
+        violations.push(f + "（只允许新建后续交接单或追加本单交接单，不得修改其他既有交接单）");
+      }
     } else if (/^docs\/ledger\/[^/]+\.md$/.test(f) && f !== "docs/ledger/README.md") {
-      const errs = existsSync(dst) ? checkLedgerAppendOnly(readFileSync(dst, "utf8"), readFileSync(src, "utf8")) : [];
+      const expText = readFileSync(src, "utf8");
+      const phs = findLedgerPlaceholders([expText]);
+      let textToCheck = expText;
+      if (phs.size > 0) {
+        const dryMap = new Map<string, string>();
+        let seq = 999901;
+        for (const [prefix, toks] of phs) {
+          for (const tok of toks) dryMap.set(tok, prefix === "G" ? `G-${seq++}` : `${prefix}${seq++}`);
+        }
+        textToCheck = applyPlaceholderMap(expText, dryMap);
+      }
+      const errs = existsSync(dst) ? checkLedgerAppendOnly(readFileSync(dst, "utf8"), textToCheck) : [];
       if (errs.length === 0) {
-        mkdirSync(dirname(dst), { recursive: true });
-        copyFileSync(src, dst);
-        copied.push(f);
-      } else violations.push(f + "（台账既有内容被改写，未回写：" + errs[0]!.split("\n")[0] + "）");
+        pending.push({ rel: f, src, dst, isText: true, text: expText });
+      } else {
+        violations.push(f + "（台账既有内容被改写，未回写：" + errs[0]!.split("\n")[0] + "）");
+      }
     } else if (PROPOSAL_DOC_RE.test(f)) {
       const bad = existsSync(dst) ? proposalStatusOnlyViolation(readFileSync(dst, "utf8"), readFileSync(src, "utf8"), f.endsWith("/README.md")) : "新建提案文档";
       if (bad === null) {
-        copyFileSync(src, dst);
-        copied.push(f);
-      } else violations.push(f + "（只允许改提案状态行，未回写：" + bad.slice(0, 80) + "）");
-    } else violations.push(f);
+        pending.push({ rel: f, src, dst, isText: false });
+      } else {
+        violations.push(f + "（只允许改提案状态行，未回写：" + bad.slice(0, 80) + "）");
+      }
+    } else {
+      violations.push(f);
+    }
   }
-  return { copied, violations };
+
+  // 第二阶段：仅当通过校验的台账文件里确实含占位号且提供发号器时，一次性申请正式连号并跨回写文件替换
+  const ledgerTexts = pending.filter((p) => /^docs\/ledger\/[^/]+\.md$/.test(p.rel) && p.text !== undefined).map((p) => p.text!);
+  const placeholders = findLedgerPlaceholders(ledgerTexts);
+  const realMap = new Map<string, string>();
+  if (placeholders.size > 0 && opts?.allocateIds !== undefined) {
+    for (const [prefix, toks] of placeholders) {
+      const ids = opts.allocateIds(prefix, toks.length);
+      if (ids.length !== toks.length) throw new Error(`发号器为前缀 ${prefix} 返回了 ${ids.length} 个号，期望 ${toks.length} 个`);
+      toks.forEach((tok, idx) => realMap.set(tok, ids[idx]!));
+    }
+  }
+
+  // 第三阶段：写盘
+  for (const item of pending) {
+    mkdirSync(dirname(item.dst), { recursive: true });
+    if (realMap.size > 0 && item.isText && item.text !== undefined) {
+      writeFileSync(item.dst, applyPlaceholderMap(item.text, realMap), "utf8");
+    } else {
+      copyFileSync(item.src, item.dst);
+    }
+    copied.push(item.rel);
+  }
+
+  const allocated = realMap.size > 0 ? Object.fromEntries(realMap.entries()) : undefined;
+  return { copied, violations, ...(allocated === undefined ? {} : { allocated }) };
 }
 
 const PROPOSAL_DOC_RE = /^docs\/design\/specs\/proposal\/[^/]+\.md$/;
@@ -1117,20 +1188,40 @@ function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRe
 /** 复核轮相对上一轮验收提交，只要未触及这些路径就可直接复用上一轮全绿主控事实（避免直达收尾时重复跑 5 分钟门禁） */
 const ACCEPT_RETEST_PREFIXES = ["compiler/", "library/", "docs/design/specs/", "tools/"] as const;
 
-function buildDeltaSummary(wt: string, prevTip: string, tip: string): { valid: boolean; files: string[]; touchesRetest: boolean; summaryLine: string } {
+export function buildDeltaSummary(wt: string, prevTip: string, tip: string, baseRef?: string): { valid: boolean; files: string[]; touchesRetest: boolean; summaryLine: string } {
   if (git(wt, ["rev-parse", "--verify", "--quiet", prevTip + "^{commit}"]).code !== 0) {
     return { valid: false, files: [], touchesRetest: true, summaryLine: "" };
   }
-  const files = git(wt, ["diff", "--name-only", "--no-renames", prevTip, tip]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
-  const touchesRetest = files.some((f) => ACCEPT_RETEST_PREFIXES.some((p) => f.startsWith(p)));
+  const allFiles = git(wt, ["diff", "--name-only", "--no-renames", prevTip, tip]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
+  const hasMerge = git(wt, ["rev-list", "--merges", `${prevTip}..${tip}`]).out.trim() !== "";
+  let files = allFiles;
+  let mergedCount = 0;
+  if (hasMerge) {
+    const allSet = new Set(allFiles);
+    const ownRaw = git(wt, ["log", "--no-merges", "--no-renames", "--name-only", "--format=", `${prevTip}..${tip}`]).out
+      .split("\n").map((s) => s.trim()).filter((s) => s !== "" && allSet.has(s));
+    let ownSet = new Set(ownRaw);
+    if (baseRef !== undefined && baseRef !== "") {
+      const mb = git(wt, ["merge-base", baseRef, tip]).out.trim();
+      if (mb !== "") {
+        const mbSet = new Set(git(wt, ["diff", "--name-only", "--no-renames", mb, tip]).out.split("\n").map((s) => s.trim()).filter((s) => s !== ""));
+        ownSet = new Set([...ownSet].filter((f) => mbSet.has(f)));
+      }
+    }
+    files = [...ownSet];
+    mergedCount = allFiles.filter((f) => !ownSet.has(f)).length;
+  }
+  // 只要期间实际文件集合（含合并进来的基准）触及重测路径，就必须重跑主控门禁；summaryLine 只展示本单自己的改动并单列基准合并数
+  const touchesRetest = allFiles.some((f) => ACCEPT_RETEST_PREFIXES.some((p) => f.startsWith(p)));
   const touchesCompilerSrc = files.some((f) => f.startsWith("compiler/src/") || f.startsWith("compiler/runtime/") || f.startsWith("library/"));
-  const preview = files.length === 0 ? "无文件变化" : files.slice(0, 10).join("、") + (files.length > 10 ? " 等共 " + files.length + " 个文件" : "");
-  const codeTag = !touchesRetest ? "源码 / 语料 / 库 / 规范零改动" : !touchesCompilerSrc ? "编译器源码与 library/ 零改动" : "触及编译器源码或 library/";
+  const preview = files.length === 0 ? "本单无新增文件变化" : files.slice(0, 10).join("、") + (files.length > 10 ? " 等共 " + files.length + " 个文件" : "");
+  const codeTag = !touchesRetest ? "源码 / 语料 / 库 / 规范零改动" : !touchesCompilerSrc ? "本单编译器源码与 library/ 零改动" : "本单触及编译器源码或 library/";
+  const mergeNote = mergedCount > 0 ? `；期间合并基准，另含 ${mergedCount} 个基准改动已过滤` : "";
   return {
     valid: true,
     files,
     touchesRetest,
-    summaryLine: "相对上一轮验收提交 " + prevTip.slice(0, 8) + " 的增量改动（主控 git diff 实测）：" + codeTag + "（" + preview + "）",
+    summaryLine: "相对上一轮验收提交 " + prevTip.slice(0, 8) + " 的增量改动（主控 git diff 实测）：" + codeTag + "（" + preview + mergeNote + "）",
   };
 }
 
@@ -1155,7 +1246,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const handoffNow = existsSync(join(wt, hp)) ? readFileSync(join(wt, hp), "utf8") : "";
   const concBefore = countHeads(handoffNow, CONCLUSION_RE);
 
-  const delta = t.lastAcceptedTip !== undefined ? buildDeltaSummary(wt, t.lastAcceptedTip, tip) : null;
+  const delta = t.lastAcceptedTip !== undefined ? buildDeltaSummary(wt, t.lastAcceptedTip, tip, ctx.baseRef) : null;
   const canReuseFacts = delta !== null && delta.valid && !delta.touchesRetest && t.lastAcceptanceFactsText !== undefined && t.lastAcceptanceFactsText !== "";
 
   let exportDir = "";
@@ -1215,8 +1306,13 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     });
     if (call === null) return "stop";
     const r = call.receipt;
-    // 验收线产出回写（只认 docs/tests/、本单交接单、台账只追加改动与提案状态行；越界改动忽略并记录）
-    const sb = syncBackAcceptance(exportDir, wt, hp, tip);
+    // 验收线产出回写（docs/tests/、本单交接单、新建后续交接单、台账只追加改动含占位号原子发号替换、提案状态行；越界改动忽略并记录）
+    const sb = syncBackAcceptance(exportDir, wt, hp, tip, {
+      allocateIds: (prefix, count) => allocLedgerIds(ctx.root, { prefix, count, task: t.id }).ids,
+    });
+    if (sb.allocated !== undefined) {
+      log(ctx, "已向孤儿分支申请并回填台账正式编号：" + Object.entries(sb.allocated).map(([k, v]) => `${k}→${v}`).join("、"));
+    }
     if (sb.violations.length > 0) {
       const msg = "验收线在导出副本里改了 " + sb.violations.length + " 个允许范围之外的文件，已忽略不回写：" + sb.violations.slice(0, 5).join("、");
       addIssue(ctx, t, "验收线越界改动", msg);

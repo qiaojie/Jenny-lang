@@ -61,7 +61,7 @@ const NO_GIT_STEP0_REVIEW_NOTE = [
 /** 正式验收（导出副本，编排器按白名单回写验收产物） */
 const NO_GIT_ACCEPT_NOTE = [
   "导出副本说明：当前工作目录没有 .git 目录，不要执行 git add / git commit / git push 等任何 git 写操作；",
-  "你可以直接使用 Read / Glob / Grep / Bash / Edit / Write（已放开 diff、grep、管道、重定向与 /tmp 临时目录，不必手写 node 绕过脚本）；直接写导出副本内的 docs/tests/**、docs/handoff/**、docs/ledger/** 与 docs/design/specs/proposal/**，完成后输出 JSON 回执，由编排器按白名单回写到工作分支并提交（不要碰导出副本与 /tmp 之外的路径，严禁修改主工作区）。",
+  "你可以直接使用 Read / Glob / Grep / Bash / Edit / Write（已放开 diff、grep、管道、重定向与 /tmp 临时目录，不必手写 node 绕过脚本）；直接写导出副本内的 docs/tests/**、本单交接单与新建后续交接单（docs/handoff/T-*.md，禁改其他既有交接单）、docs/ledger/** 与 docs/design/specs/proposal/**，完成后输出 JSON 回执，由编排器按白名单回写到工作分支并提交（不要碰导出副本与 /tmp 之外的路径，严禁修改主工作区）。",
   "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
   "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个导出副本，只排除 docs/ 与 node_modules 软链——compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要改导出副本内 compiler/ 下的原文件。",
 ].join("\n");
@@ -92,7 +92,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     head(c, "实施线，第 0 步"), "", COMMON_RULES, "",
     "本阶段只做第 0 步，不写实现代码：",
     "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；凡涉及“逐文件清理清单”，须写明实际检索目录与关键词/正则，方便验收线同口径复核；",
-    "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
+    "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度；若交接单另指定共用设计卡路径如 docs/plan/*.md，则将完整设计卡写到指定路径，并在任务日志保留核心摘要、双向链接与 impact-predict）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
     "3b. 设计卡必须有“## 待裁定项”一节：列出需要用户拍板的规范口径、范围取舍，以及交接单要求开跑前由用户确认、但交接单里还没有记录确认结果的事项；没有就写“无”；",
     "3c. 若在导出副本上做过原型或探针实测，把探针源文件提交到 docs/tests/<日期>_<任务短名>_step0/，并在设计卡里写原型改动摘要（改了哪些文件、函数，各自改什么），供核对线复核；原型代码本身不提交；",
@@ -142,10 +142,10 @@ export function promptAccepting(c: PromptCtx, o: { exportDir: string; baseDir?: 
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
     "你的工作目录是 git archive 导出的只读副本（" + o.exportDir + "，没有 .git）。按 docs/rules/acceptance_sop.md 验收：", ...baseLine, NO_GIT_ACCEPT_NOTE,
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
-    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、交接单末尾的结论，以及 docs/ledger/ 下的台账（卡片式台账如 compiler.md 可更新总览表短状态并在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写或删除既有轨迹，否则该台账的改动整份不回写）；",
+    "- 不要改 compiler/、library/ 与规范；只允许写 docs/tests/ 下的报告与探针、本单交接单末尾结论、新建后续交接单（docs/handoff/T-*.md，禁改其他既有交接单），以及 docs/ledger/ 下的台账（卡片式台账如 compiler.md 可更新总览表短状态并在详情卡片“- **状态轨迹**：”末尾追加子项，或同时新增总览行与详情卡片；表格台账只许状态列末尾追加或新增行；不得改写或删除既有轨迹，否则该台账的改动整份不回写）；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态轨迹末尾追加“→ **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”），卡片式台账同时将总览表对应行“状态”更新为“已验收”；结论为退回返工或不通过时不追加；",
     "- 提案状态收尾：交接单点名的提案由本单落地、且结论为“已验收”时，在提案卷首最新一条“> **状态**”行末尾和提案总表该提案一行的状态栏末尾追加“ → **已验收（报告 " + o.reportName + "）**”；只许改这两类状态行，改到提案正文的不会回写（proposal/README.md 里的批次对账表等汇总表不动，留波次出口核对）；",
-    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目（编号取该台账当前最大号 +1；卡片式台账须同时补总览行与 ### Dxxx 详情卡片，来源写本报告名与探针名，状态轨迹写“开放（…）”），并在报告与 unexpected_notes 里醒目列出新编号；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
+    "- 验收中发现的、不是本单引入的问题，在对应台账新增条目：为避免多机并行撞号，新编号统一填占位号 D_NEW_1 / D_NEW_2（锚点 #d_new_1；临时措施用 T_NEW_1，规范缺口用 G_NEW_1），主控回写校验通过后会自动向远端孤儿分支 origin/meta/ledger-seq 领出全局连续正式号并跨台账、报告、探针文档与新建交接单原子替换；卡片式台账须同时补总览行与 ### D_NEW_1 详情卡片（来源写本报告名与探针名，状态轨迹写“开放（…）”），并在报告与 unexpected_notes 里醒目列出；若经 merge-base 基线副本实测确认属基线既有且与本单根因独立（范围外、不阻塞本单目标），不计入 metrics.soundness_defects，不为此中断本单（本单合格时直接给 PASS_WITH_NOTES 放行）；上一轮已登记留后续单的既有缺陷同理，复核轮注明仍开放即可，不重复计入；",
     "- 验收报告写入 docs/tests/" + o.reportName + "；",
     "- 在交接单 " + c.handoffPath + " 末尾追加“" + sect + "”，第一行固定写“- **结论：** 已验收”（或“退回返工”“待用户裁定”“不通过（待用户裁定）”；本单修复合格、仅因外部/范围裁定挂起时优先写“待用户裁定”）；",
     "- 下面的事实块是主控在导出副本上确定性实测的数字，不要重跑、不要改写、不要自己编数字；",
