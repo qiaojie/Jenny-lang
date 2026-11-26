@@ -1,0 +1,5 @@
+// 期望：E0106（成员导入的 @tls static 整体重赋值）；vnext
+module case
+import pkga.{Doc, T_DOC}
+
+pub fn bad() -> void { T_DOC = Doc { n: 3, v: Vec.new() } }

@@ -1,0 +1,10 @@
+// case: E0713-N2
+// spec: next/02 §7.2（台账 D245 ② B2 近邻锁定）：ThreadLocal<BumpArena> 含 DomainBound 载荷仍报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+static TL_A: ThreadLocal<BumpArena> = ThreadLocal.define(fn() -> BumpArena {
+  return BumpArena.new(64)
+})

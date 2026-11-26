@@ -1,0 +1,3 @@
+module pkgb
+pub struct Doc { pub n: i64, pub v: Vec<i64> }
+@tls pub static T: Doc = Doc { n: 2, v: Vec.new() }

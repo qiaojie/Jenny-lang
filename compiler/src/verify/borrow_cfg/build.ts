@@ -43,7 +43,7 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
-import { moduleKeyOf } from "../../core/ast.ts";
+import { declKeyOf, moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
@@ -368,18 +368,31 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
       });
       return;
     case "PatternVariant": {
-      // 路径 ≥2 段按枚举变体下钻；单段 record 按结构体字段、单段 tuple 按未限定变体下钻
+      // 路径末段是变体时（declSegs < path.length，或无 declSegs 且 path.length > 1）按枚举/错误变体下钻；
+      // 模块限定结构体（如 pkgb.Node，declSegs === path.length）或单段 record 按结构体字段下钻
       const last = p.type.path[p.type.path.length - 1] ?? "";
-      const qualified = p.type.path.length > 1;
+      const qualified = p.type.declSegs !== undefined ? p.type.declSegs < p.type.path.length : p.type.path.length > 1;
+      let owner: string | undefined;
+      if (qualified) {
+        const segs = p.type.declSegs !== undefined && p.type.declSegs < p.type.path.length ? p.type.declSegs : p.type.path.length - 1;
+        const headTy = coreType({
+          kind: "TypeName",
+          path: p.type.path.slice(0, segs),
+          segArgs: p.type.segArgs.slice(0, segs),
+          span: p.type.span,
+          ...(p.type.declKey !== undefined ? { declKey: p.type.declKey, declSegs: segs } : {}),
+        });
+        owner = headTy?.kind === "name" ? headTy.name : p.type.path[segs - 1];
+      }
       if (p.tuple !== null) {
         p.tuple.forEach((sub, i) =>
-          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i }], out),
+          patternBinds(sub, [...base, { kind: "variantIndex", variant: last, index: i, ...(owner !== undefined ? { owner } : {}) }], out),
         );
       }
       if (p.record !== null) {
         for (const f of p.record) {
           const seg: BindSel = qualified
-            ? { kind: "variantField", variant: last, field: f.name }
+            ? { kind: "variantField", variant: last, field: f.name, ...(owner !== undefined ? { owner } : {}) }
             : { kind: "variantField", variant: "", field: f.name };
           if (f.pattern === null) {
             out.push({ name: f.name, borrow: f.mode === "own" ? "consume" : "borrow", sel: [...base, seg], span: f.span });
@@ -610,6 +623,9 @@ function buildBcExprNode(e: Expr): BcExpr {
     case "ResultExpr":
       return { kind: "literal", lit: "other", span: e.span };
     case "IdentExpr":
+      if (e.declKey !== undefined && declIdx !== null && declIdx.statics.has(unameOfKey(e.declKey))) {
+        return { kind: "ident", name: e.declKey, span: e.span };
+      }
       return { kind: "ident", name: e.name, span: e.span };
     case "SelfExpr":
       return { kind: "self", span: e.span };
@@ -636,11 +652,20 @@ function buildBcExprNode(e: Expr): BcExpr {
       return { kind: "literal", lit: "int", span: e.span };
     case "OptChainExpr":
       return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: true, span: e.span };
-    case "FieldExpr":
+    case "FieldExpr": {
+      // 台账 D245 ② 返工 F1（设计卡 FC-7）：模块限定静态（如 pkga.T_DOC / pkga.T_DOC.inc）按声明身份还原为静态根与字段/方法投影，不压成 opaque
+      const ref = chainRefs.get(e);
+      if (ref !== undefined && ref.member.kind === "static") {
+        if (ref.rest.length === 0) {
+          return { kind: "ident", name: declKeyOf(ref.member.modKey, ref.member.name), span: e.span };
+        }
+        return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+      }
       // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
       // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
       if (isOpaquePath(e)) return opaque(e.span, opaquePath(e));
       return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+    }
     case "IndexExpr":
       return { kind: "index", target: buildBcExpr(e.target), index: buildBcExpr(e.index), span: e.span };
     case "BinaryExpr": {
@@ -829,12 +854,20 @@ function buildBcExprNode(e: Expr): BcExpr {
       };
     }
     case "ClosureExpr": {
-      const captures = e.captures.map((c) => ({
-        name: c.name,
-        mode: c.mode,
-        init: c.init !== null ? buildBcExpr(c.init) : null,
-        span: c.span,
-      }));
+      const captures = e.captures.map((c) => {
+        const ref = c.init === null ? chainRefs.get(c) : undefined;
+        const srcName =
+          ref !== undefined && ref.member.kind === "static"
+            ? declKeyOf(ref.member.modKey, ref.member.name)
+            : undefined;
+        return {
+          name: c.name,
+          ...(srcName !== undefined ? { srcName } : {}),
+          mode: c.mode,
+          init: c.init !== null ? buildBcExpr(c.init) : null,
+          span: c.span,
+        };
+      });
       const params: BcParam[] = e.params.map((p) => ({
         name: p.name,
         isSelf: p.isSelf,
@@ -930,6 +963,16 @@ function desugarStmt(s: Stmt): BcStmt[] {
         },
       ];
     case "AssignStmt": {
+      const ref = chainRefs.get(s.target);
+      let assignBase = s.target.base;
+      let rawPath = s.target.path;
+      if (ref !== undefined && ref.member.kind === "static") {
+        let leadFields = 0;
+        while (leadFields < s.target.path.length && s.target.path[leadFields]!.kind === "field") leadFields++;
+        const consumed = Math.max(0, leadFields - ref.rest.length);
+        assignBase = declKeyOf(ref.member.modKey, ref.member.name);
+        rawPath = s.target.path.slice(consumed);
+      }
       const fields: string[] = [];
       const indexes: BcExpr[] = [];
       let indexed = false;
@@ -938,10 +981,10 @@ function desugarStmt(s: Stmt): BcStmt[] {
       let recv: BcExpr | null = null;
       const path: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
       const afterPath: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
-      let recvExpr: BcExpr = s.target.base === "self"
+      let recvExpr: BcExpr = assignBase === "self"
         ? { kind: "self", span: s.span }
-        : { kind: "ident", name: s.target.base, span: s.span };
-      for (const seg of s.target.path) {
+        : { kind: "ident", name: assignBase, span: s.span };
+      for (const seg of rawPath) {
         if (seg.kind === "deref") {
           // P-28：`*` 在路径上透明（`p.f` 本就穿透 heap 壳 / guard）；只记“写穿”，让 checkAssign 不把 `*p = v` 当作重绑 p
           throughDeref = true;
@@ -975,7 +1018,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       return [
         {
           kind: "assign",
-          base: s.target.base,
+          base: assignBase,
           fields,
           indexed,
           indexes,
@@ -1563,7 +1606,15 @@ export function buildBorrowCfg(
         break;
     }
   }
-  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, fns };
+  const statics = new Map<string, CoreType | null>();
+  for (const f of [...externalDecls, file]) {
+    for (const item of f.items) {
+      if (item.kind === "StaticDecl") {
+        statics.set(declKeyOf(modKeyIn(f, headKey), item.name), coreType(item.type));
+      }
+    }
+  }
+  return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, fns };
 }
 
 /** 台账 D262：把 `test "…" { … }` 包成无形参、返回 `void!` 的函数交给借用层（surface/02 §2：块体按 `-> void!` 函数体处理） */

@@ -1,0 +1,14 @@
+// 期望：零诊断（成员导入 E.B / 模块限定 pkgb.E.B 同源匹配）
+module case
+import pkga.{E, mk}
+import pkgb
+
+pub fn good() -> i64 {
+  val a: E = mk()
+  val b: pkgb.E = pkgb.mk()
+  if a is E.B(k1) {
+    if b is pkgb.E.B(k2) { return k1 + k2 }
+  }
+  if b is pkgb.E.A { return 0 }
+  return 1
+}

@@ -1,0 +1,19 @@
+// 记录：闭包 mut / copy 捕获 UniqueMove 静态与只读形参同写法对照（应 E0106 / E0225）；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn s_mut() -> i64 {
+  val h = fn[mut T_DOC]() -> i64 { return T_DOC.n }
+  return h()
+}
+fn s_copy() -> i64 {
+  val h = fn[copy T_DOC]() -> i64 { return T_DOC.n }
+  return h()
+}
+fn p_mut(d: Doc) -> i64 {
+  val h = fn[mut d]() -> i64 { return d.n }
+  return h()
+}
+fn p_copy(d: Doc) -> i64 {
+  val h = fn[copy d]() -> i64 { return d.n }
+  return h()
+}

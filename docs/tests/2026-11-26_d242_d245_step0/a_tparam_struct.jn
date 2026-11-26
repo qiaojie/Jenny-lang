@@ -1,0 +1,13 @@
+// 第 0 步探针（A 项待裁定 Q3）：裸类型形参 T 与类型集形参 T: Ints 作被测值匹配结构模式
+struct Node { kind: i64 }
+type Ints = i32 | i64
+
+fn f_tp<T>(x: T) -> i64 {
+  if x is Node { kind: k } { return k }
+  return 0
+}
+
+fn f_set<T: Ints>(x: T) -> i64 {
+  if x is Node { kind: k } { return k }
+  return 0
+}

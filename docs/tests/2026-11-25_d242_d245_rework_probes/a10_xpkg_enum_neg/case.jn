@@ -1,0 +1,10 @@
+// 期望：E0345（pkga.E 被测值匹配同名异源 pkgb.E.B 变体）
+module case
+import pkga.{E, mk}
+import pkgb
+
+pub fn bad() -> i64 {
+  val a: E = mk()
+  if a is pkgb.E.B(k) { return k }
+  return 0
+}

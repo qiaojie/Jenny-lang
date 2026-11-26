@@ -1,0 +1,10 @@
+// 期望：零诊断（局部可变绑定与 @tls static 同名时局部遮蔽，赋值/own 不误报 E0106/E0211）；vnext
+struct Doc { n: i64 }
+@tls static T_DOC: Doc = Doc { n: 7 }
+fn eat(own d: Doc) -> i64 { return d.n }
+fn f() -> i64 {
+  var T_DOC: Doc = Doc { n: 1 }
+  T_DOC.n = 3
+  T_DOC = Doc { n: 2 }
+  return eat(own T_DOC)
+}

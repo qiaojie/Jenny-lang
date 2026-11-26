@@ -1,0 +1,11 @@
+// 记录：闭包 own 捕获 UniqueMove 静态与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn from_static() -> i64 {
+  val h = fn[own T_DOC]() -> i64 { return T_DOC.n }
+  return h()
+}
+fn from_param(d: Doc) -> i64 {
+  val h = fn[own d]() -> i64 { return d.n }
+  return h()
+}

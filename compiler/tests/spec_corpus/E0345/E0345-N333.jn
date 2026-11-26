@@ -1,0 +1,12 @@
+// case: E0345-N333
+// spec: core/01 §1.4；core/04 §3（台账 D242）：AnyError 仅允许匹配具名 error 变体，匹配结构体模式 Node { kind: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn f(e: AnyError) -> i64 {
+  if e is Node { kind: k } { return k }
+  return 0
+}

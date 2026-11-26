@@ -1,0 +1,8 @@
+// 期望：零诊断（配对蓝图声明的枚举/结构同型匹配）
+module case
+
+pub fn good(e: E, n: Node) -> i64 {
+  if e is E.B(k) { return k }
+  if n is Node { kind: k } { return k }
+  return 0
+}

@@ -4,6 +4,7 @@ import {
   type Expr,
   type FnDecl,
   type ReturnSpec,
+  type Stmt,
   type TypeExpr,
   type TypeName,
   type TypeParam,
@@ -659,6 +660,46 @@ export function hostNameOf(dc: DeclCheckCtx, t: Expr): string | null {
     if (r !== undefined && r.member.kind === "type" && r.rest.length === 0) return unameOfKey(declKeyOfDecl(r.member.modKey, r.member.name));
   }
   return null;
+}
+
+/** 值标识判定唯一入口（台账 D245 ② B3，设计卡 FC-6）：局部绑定、常量形参、顶层 const 与顶层 static 均属值而非类型宿主 */
+export function isValueIdent(dc: DeclCheckCtx, t: Expr, env: ReadonlyMap<string, TypeExpr>): boolean {
+  if (t.kind !== "IdentExpr") return false;
+  return (
+    env.has(t.name) ||
+    dc.state.ctx.constParams.has(t.name) ||
+    dc.in.idx.constDecls.has(identName(t)) ||
+    dc.in.idx.statics.has(identName(t))
+  );
+}
+
+/** 仅当点分首段为类型宿主（非局部/常量/静态值标识）时返回宿主唯一名 */
+export function typeHostNameOf(dc: DeclCheckCtx, t: Expr, env: ReadonlyMap<string, TypeExpr>): string | null {
+  if (isValueIdent(dc, t, env)) return null;
+  return hostNameOf(dc, t);
+}
+
+/** 赋值目标根解析（设计卡 FC-7、返工 F1）：局部绑定优先，否则经 resolver 的 declRefs 按声明身份解析本地/成员导入/模块限定 static，并剥去前缀段 */
+export function resolveAssignTarget(
+  dc: DeclCheckCtx,
+  target: Extract<Stmt, { kind: "AssignStmt" }>["target"],
+  env: ReadonlyMap<string, TypeExpr>,
+): { readonly rootTy: TypeExpr | null; readonly path: Extract<Stmt, { kind: "AssignStmt" }>["target"]["path"] } {
+  const local = env.get(target.base);
+  if (local !== undefined) return { rootTy: expandTypeAlias(dc, local), path: target.path };
+  const ref = dc.in.declRefs.get(target);
+  if (ref !== undefined && ref.member.kind === "static") {
+    let leadFields = 0;
+    while (leadFields < target.path.length && target.path[leadFields]!.kind === "field") leadFields++;
+    const consumed = Math.max(0, leadFields - ref.rest.length);
+    const key = unameOfKey(declKeyOfDecl(ref.member.modKey, ref.member.name));
+    const st = dc.in.idx.statics.get(key);
+    const rootTy = st !== undefined && st.type !== null ? (expandTypeAlias(dc, st.type) ?? st.type) : null;
+    return { rootTy, path: target.path.slice(consumed) };
+  }
+  const st = dc.in.idx.statics.get(target.base) ?? dc.in.idx.statics.get(uOf(dc, target.base));
+  if (st !== undefined && st.type !== null) return { rootTy: expandTypeAlias(dc, st.type) ?? st.type, path: target.path };
+  return { rootTy: null, path: target.path };
 }
 
 export const memberVisible = (dc: DeclCheckCtx, host: string, name: string): boolean =>

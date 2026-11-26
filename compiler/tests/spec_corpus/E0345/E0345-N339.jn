@@ -1,0 +1,12 @@
+// case: E0345-N339
+// spec: core/01 §1.4；next/05 §2.3（台账 D242，用户 2026-11-26 Q1 拍板）：主柄 handle(own) Node 直接匹配结构模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn f(h: handle(own) Node) -> i64 {
+  if h is Node { kind: k } { return k }
+  return 0
+}

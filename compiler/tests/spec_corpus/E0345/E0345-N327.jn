@@ -1,0 +1,13 @@
+// case: E0345-N327
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：枚举 E 被测值匹配结构体模式 Node { kind: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+enum E { X(i64), Y }
+
+fn f(e: E) -> i64 {
+  if e is Node { kind: k } { return k }
+  return 0
+}

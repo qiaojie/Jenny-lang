@@ -246,28 +246,36 @@ export function elemType(ty: CoreType): CoreType | null {
 export function selType(model: BcModule, hostTy: CoreType, sel: readonly BindSel[]): CoreType | null {
   let ty: CoreType | null = hostTy;
   for (const s of sel) {
-    if (ty === null) return null;
+    if (ty === null && s.kind !== "variantIndex" && !(s.kind === "variantField" && s.variant !== "")) return null;
     switch (s.kind) {
       case "whole":
         break;
       case "elem":
-        ty = elemType(ty);
+        ty = elemType(ty!);
         break;
       case "index":
         ty = name("i64");
         break;
-      case "variantIndex":
-        ty = variantPayload(model, ty, s.variant, s.index);
+      case "variantIndex": {
+        const next: CoreType | null = ty !== null ? variantPayload(model, ty, s.variant, s.index) : null;
+        ty = next ?? (s.owner !== undefined ? variantPayload(model, name(s.owner), s.variant, s.index) : null);
         break;
-      case "variantField":
-        // 单段 record 模式（variant===""）按结构体字段下钻
-        ty = s.variant === "" ? fieldType(model, ty, s.field) : variantPayload(model, ty, s.variant, s.field);
+      }
+      case "variantField": {
+        // 单段 / 模块限定结构体 record 模式（variant===""）按结构体字段下钻
+        if (s.variant === "") {
+          ty = fieldType(model, ty!, s.field);
+        } else {
+          const next: CoreType | null = ty !== null ? variantPayload(model, ty, s.variant, s.field) : null;
+          ty = next ?? (s.owner !== undefined ? variantPayload(model, name(s.owner), s.variant, s.field) : null);
+        }
         break;
+      }
       case "tupleIndex":
-        ty = autoDeref(ty).kind === "tuple" ? ((autoDeref(ty) as { items: readonly CoreType[] }).items[s.index] ?? null) : null;
+        ty = autoDeref(ty!).kind === "tuple" ? ((autoDeref(ty!) as { items: readonly CoreType[] }).items[s.index] ?? null) : null;
         break;
       case "some":
-        ty = peelNullable(ty);
+        ty = peelNullable(ty!);
         break;
       case "ok":
       case "err":

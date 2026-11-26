@@ -1,0 +1,12 @@
+// case: E0345-N334
+// spec: core/01 §1.4 第 4 条；next/00 §5.1（台账 D242，用户 2026-11-26 Q3 拍板）：裸类型形参 T 作被测值匹配结构模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn f<T>(x: T) -> i64 {
+  if x is Node { kind: k } { return k }
+  return 0
+}

@@ -36,6 +36,7 @@ import {
 import { showType, evalConstVal } from "./ctfe.ts";
 import { satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType } from "./literals.ts";
+import { typeSame } from "./compat.ts";
 import { synth, probeType } from "./synth.ts";
 import { reportUnprovable } from "./unprovable.ts";
 
@@ -162,13 +163,26 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     checkPatternShape(dc, dcast.inner, OPAQUE, depth + 1);
     return;
   }
-  // P-28 附录 C `R2`（台账 D100）：被测值是 heap / borrow 壳时，匹配内层变体 / 结构体模式必须显式写 `*e`（`match *p { … }`、`if *p is Pat`、
-  // `guard *p is …`）——不写 `*` 的 `if p is W.Wrap(u)` 是 `D64` ① 只拦 TypeName 留下的偶然脱壳。匹配外层壳自身的写法（`some(q)` / `null`：被测类型是 `T?`；
-  // `dyn` 向下转型：上面已返回）不受影响。heap 报 E0216（隐式脱壳），borrow 报 E0345（卫兵不进 T 位）
-  if (depth === 0 && ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
-    diag(dc, 
+  // P-28 附录 C `R2`（台账 D100、D242，用户 2026-11-26 Q4 拍板）：被测值是 heap / borrow 壳（含嵌套位置，取消 depth === 0 限制）时，
+  // 匹配内层变体 / 结构体模式必须显式写 `*e`。borrow 报 E0345；heap 对齐 D97：内层与模式头异型报 E0345，同型（隐式脱壳）报 E0216
+  if (ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
+    const inner = expandTypeAlias(dc, ty.inner) ?? ty.inner;
+    const vi0 = variantOf(dc, p.type);
+    const patHead0 = patHeadName(dc, p.type);
+    const patOwner0 = vi0 !== null ? (p.type.path.length >= 2 ? vi0.ownerName : null) : (dc.in.idx.structs.has(patHead0) ? patHead0 : null);
+    const heapInnerMismatch = ty.ctor === "heap" && patOwner0 !== null && inner.kind === "TypeName" && knownName(dc, nomName(inner)) && nomName(inner) !== patOwner0;
+    if (heapInnerMismatch) {
+      diag(
+        dc,
+        E0345,
+        `被测值是 \`${showType(dc, ty)}\`：模式 \`${p.type.path.join(".")}\` 的类型 \`${patOwner0}\` 与内层类型 \`${showType(dc, inner)}\` 不相容`,
+        p.span,
+      );
+      return;
+    }
+    diag(dc,
       ty.ctor === "heap" ? E0216 : E0345,
-        `被测值是 \`${showType(dc, ty)}\`：匹配它里面的 \`${p.type.path.join(".")}\` 要显式写 \`*\`（match *p { … } / if *p is …）；不写 * 的模式匹配是隐式脱壳（P-28）`,
+      `被测值是 \`${showType(dc, ty)}\`：匹配它里面的 \`${p.type.path.join(".")}\` 要显式写 \`*\`（match *p { … } / if *p is …）；不写 * 的模式匹配是隐式脱壳（P-28）`,
       p.span,
     );
     return;
@@ -225,11 +239,58 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       case "PatternOk": case "PatternErr": {
         const tag = p.kind === "PatternOk" ? "ok" : "err";
         if (ty.kind === "TypeResult") {
-        const inner =
-            p.kind === "PatternOk" ? ty.ok
-            : TYPE_KINDS.has(ty.error.kind) ? (ty.error as unknown as TypeExpr)
-            : OPAQUE;
-        checkPatternShape(dc, p.inner, inner, depth + 1);
+        if (p.kind === "PatternOk") {
+          checkPatternShape(dc, p.inner, ty.ok, depth + 1);
+          return;
+        }
+        // 设计卡 FC-2：PatternErr 按 ErrorSpec 三态精确下钻（此前 TYPE_KINDS 不含 ErrorSpec 致永远落入 OPAQUE）
+        if (ty.error.kind === "ErrorSingle") {
+          checkPatternShape(dc, p.inner, ty.error.target as unknown as TypeExpr, depth + 1);
+          return;
+        }
+        if (ty.error.kind === "ErrorAny") {
+          checkPatternShape(dc, p.inner, { kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: ty.error.span } as TypeExpr, depth + 1);
+          return;
+        }
+        if (ty.error.kind === "ErrorUnion") {
+          const unionNames = new Set(
+            ty.error.targets.map((et) => {
+              const ex = expandTypeAlias(dc, et as unknown as TypeExpr) ?? (et as unknown as TypeExpr);
+              return ex.kind === "TypeName" ? nomName(ex) : nomName(et);
+            }),
+          );
+          if (p.inner.kind === "PatternVariant") {
+            const vi = variantOf(dc, p.inner.type);
+            if (vi !== null && vi.owner.kind === "ErrorDecl") {
+              if (!unionNames.has(vi.ownerName) && !unionNames.has("AnyError")) {
+                diag(dc, E0345, `变体模式 \`${p.inner.type.path.join(".")}\` 属于 \`${vi.ownerName}\`，不在错误联合 \`${showType(dc, ty)}\` 内`, p.inner.span);
+                return;
+              }
+              const matched = ty.error.targets.find((et) => {
+                const ex = expandTypeAlias(dc, et as unknown as TypeExpr) ?? (et as unknown as TypeExpr);
+                return (ex.kind === "TypeName" ? nomName(ex) : nomName(et)) === vi.ownerName;
+              });
+              const errTy =
+                matched ??
+                (unionNames.has("AnyError")
+                  ? ({ kind: "TypeName", path: ["AnyError"], segArgs: [[]], span: ty.error.span } as unknown as TypeExpr)
+                  : OPAQUE);
+              checkPatternShape(dc, p.inner, errTy as unknown as TypeExpr, depth + 1);
+              return;
+            }
+            const head = patHeadName(dc, p.inner.type);
+            if (vi !== null || dc.in.idx.structs.has(head)) {
+              diag(dc, E0345, `模式 \`${p.inner.type.path.join(".")}\` 与错误联合 \`${showType(dc, ty)}\` 不相容`, p.inner.span);
+              return;
+            }
+          } else if (p.inner.kind === "PatternSome" || p.inner.kind === "PatternOk" || p.inner.kind === "PatternErr") {
+            diag(dc, E0345, `模式与错误联合 \`${showType(dc, ty)}\` 不相容`, p.inner.span);
+            return;
+          }
+          checkPatternShape(dc, p.inner, OPAQUE, depth + 1);
+          return;
+        }
+        checkPatternShape(dc, p.inner, OPAQUE, depth + 1);
         return;
         }
       if (provableWrong("result")) diag(dc, E0345, `模式 \`${tag}\` 要求错误结果类型 \`T!E\`，实得 \`${showType(dc, ty)}\``, p.span);
@@ -241,9 +302,94 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       // 模式里的未知变体（`E.Nope`、`io.IoError.Nope`）：属主是已声明的枚举 / 错误类型却没有这个变体，报 E0339（与表达式位置 `E.Nope` 同判，S2.1b-4 D48）
       if (vi === null && p.type.path.length >= 2) {
         const owner = variantPathOf(p.type).owner!;
-        if (dc.in.idx.enums.has(owner)) diag(dc, E0339, `枚举或错误类型 \`${owner}\` 没有变体 \`${lastSeg(p.type)}\``, p.span);
+        if (dc.in.idx.enums.has(owner)) {
+          diag(dc, E0339, `枚举或错误类型 \`${owner}\` 没有变体 \`${lastSeg(p.type)}\``, p.span);
+          return;
+        }
       }
-      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+      // 台账 D242（设计卡 FC-1 / FC-3 / FC-4 / FC-5；用户 2026-11-26 Q1–Q4 拍板）：结构/变体模式类型头与被测值类型相容校验唯一定义处（收纳原 D64 ①）
+      const patHead = patHeadName(dc, p.type);
+      const patStruct = vi === null ? dc.in.idx.structs.get(patHead) : undefined;
+      const patOwner = vi !== null ? (p.type.path.length >= 2 ? vi.ownerName : null) : (patStruct !== undefined ? patHead : null);
+      const isErrVar = vi !== null && vi.owner.kind === "ErrorDecl";
+      if (patOwner !== null) {
+        const skipOpaque =
+          ty.kind === "TypeName" &&
+          (nomName(ty) === "<opaque>" ||
+            nomName(ty) === "<ext_opaque>" ||
+            nomName(ty) === "never" ||
+            (!dc.state.ctx.typeParams.has(nomName(ty)) && !knownName(dc, nomName(ty))));
+        if (!skipOpaque) {
+          if (dynFormOf(ty) !== null) {
+            // 记录形态已由 checkPattern 报 E0319（D92 ②），不叠报；其余变体/非单参数形态按 Q2 报 E0345
+            if (p.record === null) {
+              diag(
+                dc,
+                E0345,
+                `模式 \`${p.type.path.join(".")}\` 不能用于 \`${showType(dc, ty)}\`：\`dyn\` 向下转型只支持具体类型 \`Concrete(v)\``,
+                p.span,
+              );
+            }
+          } else if (ty.kind === "TypeName") {
+            const scrut = nomName(ty);
+            if (dc.state.ctx.typeParams.has(scrut)) {
+              diag(
+                dc,
+                E0345,
+                `模式 \`${p.type.path.join(".")}\` 不能用于类型形参 \`${lastSeg(ty)}\`（泛型函数体按定义处检查，不支持按具体类型分支）`,
+                p.span,
+              );
+            } else if (!(isErrVar && scrut === "AnyError")) {
+              if (scrut !== patOwner) {
+                diag(
+                  dc,
+                  E0345,
+                  `模式 \`${p.type.path.join(".")}\` 的类型 \`${patOwner}\` 与被测值类型 \`${showType(dc, ty)}\` 不相容`,
+                  p.span,
+                );
+              } else {
+                // 设计卡 FC-3：模式头显式写了泛型实参时（如 Box<bool> { v } / Opt<bool>.V(k)），须与被测类型的泛型实参一致
+                const ownerSegIdx =
+                  vi !== null
+                    ? (p.type.declSegs !== undefined && p.type.declSegs >= 1 && p.type.declSegs < p.type.path.length
+                        ? p.type.declSegs - 1
+                        : p.type.path.length - 2)
+                    : p.type.path.length - 1;
+                const patArgs = p.type.segArgs[ownerSegIdx] ?? [];
+                if (patArgs.length > 0) {
+                  const tyArgs = ty.segArgs[ty.segArgs.length - 1] ?? [];
+                  const argsOk =
+                    patArgs.length === tyArgs.length &&
+                    patArgs.every((pa, i) => typeSame(dc, tyArgs[i] ?? null, pa));
+                  if (!argsOk) {
+                    diag(
+                      dc,
+                      E0345,
+                      `模式 \`${p.type.path.join(".")}\` 的泛型实参与被测值类型 \`${showType(dc, ty)}\` 不相容`,
+                      p.span,
+                    );
+                  }
+                }
+              }
+            }
+          } else if (ty.kind === "TypeRef" && ty.ctor === "handle") {
+            diag(
+              dc,
+              E0345,
+              `被测值是句柄 \`${showType(dc, ty)}\`，不能直接用模式 \`${p.type.path.join(".")}\` 解构；请先经 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，再写 \`*g\` 匹配`,
+              p.span,
+            );
+          } else {
+            diag(
+              dc,
+              E0345,
+              `模式 \`${p.type.path.join(".")}\` 的类型 \`${patOwner}\` 与被测值类型 \`${showType(dc, ty)}\` 不相容`,
+              p.span,
+            );
+          }
+        }
+      }
+      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : (patStruct?.typeParams ?? []);
       const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
       if (p.tuple !== null) {
         for (const [i, sub] of p.tuple.entries()) {

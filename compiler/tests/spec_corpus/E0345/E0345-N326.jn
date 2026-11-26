@@ -1,0 +1,13 @@
+// case: E0345-N326
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：结构体 A 被测值经 guard is 匹配另一结构体模式 B { x: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+fn fg(a: A) -> i64 {
+  guard a is B { x: k } else { return 0 }
+  return k
+}

@@ -1,0 +1,11 @@
+// 记录：@tls static UniqueMove 值按值读出（val x = T_DOC）与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn from_static() -> i64 {
+  val x: Doc = T_DOC
+  return x.n
+}
+fn from_param(d: Doc) -> i64 {
+  val x: Doc = d
+  return x.n
+}

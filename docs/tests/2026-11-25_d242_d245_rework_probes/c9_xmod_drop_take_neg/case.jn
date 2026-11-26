@@ -1,0 +1,6 @@
+// 期望：E0211 ×2（成员导入 @tls static 的 drop 与 own self 方法）；vnext
+module case
+import pkga.{Doc, T_DOC}
+
+pub fn bad1() -> void { drop T_DOC }
+pub fn bad2() -> i64 { return T_DOC.take() }

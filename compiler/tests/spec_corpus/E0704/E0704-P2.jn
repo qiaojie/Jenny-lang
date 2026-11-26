@@ -1,0 +1,17 @@
+// case: E0704-P2
+// spec: next/02 §5.1、§5.2、§7.2（台账 D245 ③ B4 近邻正例）：全局 static shared(mutex)/(rwlock)/(atomic) 持 Send/Sync 载荷及 FiberLocal<BumpArena> 均零误拒
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D274）
+
+struct Plain { x: i64, s: String }
+struct Box<T> { v: T }
+
+static G_I64: shared(mutex) i64 = new shared(mutex) 1
+static G_PLAIN: shared(mutex) Plain = new shared(mutex) Plain { x: 1, s: "ok" }
+static G_BOX: shared(mutex) Box<i64> = new shared(mutex) Box<i64> { v: 2 }
+static G_RW: shared(rwlock) i64 = new shared(rwlock) 3
+static G_ATOM: shared(atomic) i64 = new shared(atomic) 4
+static G_FL: FiberLocal<BumpArena> = FiberLocal.define(fn() -> BumpArena { return BumpArena.new(64) })

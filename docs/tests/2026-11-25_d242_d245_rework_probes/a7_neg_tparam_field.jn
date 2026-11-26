@@ -1,0 +1,9 @@
+// 期望：E0345（泛型 impl 中字段类型为类型形参 T，Q3 口径）
+struct Node { kind: i64 }
+struct W<T> { t: T }
+impl<T> W<T> {
+  pub fn g(self) -> i64 {
+    if self.t is Node { kind: k } { return k }
+    return 0
+  }
+}

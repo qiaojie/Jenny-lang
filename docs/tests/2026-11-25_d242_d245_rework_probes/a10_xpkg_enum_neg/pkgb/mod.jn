@@ -1,0 +1,3 @@
+module pkgb
+pub enum E { A, B(i64) }
+pub fn mk() -> E { return E.A }

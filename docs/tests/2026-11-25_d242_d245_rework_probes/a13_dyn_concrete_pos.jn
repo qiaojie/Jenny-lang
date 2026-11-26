@@ -1,0 +1,8 @@
+// 期望：零诊断（dyn 向下转型 Concrete(v)，含模块内具体类型；Q2 不影响 D92 正例）
+trait Tr { fn id(self) -> i64 }
+struct Node { kind: i64 }
+impl Tr for Node { pub fn id(self) -> i64 { return self.kind } }
+fn f(d: dyn Tr) -> i64 {
+  if d is Node(n) { return n.kind }
+  return 0
+}

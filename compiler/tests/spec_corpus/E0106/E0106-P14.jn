@@ -1,0 +1,22 @@
+// case: E0106-P14
+// spec: core/02 §3.1 第 9 条；next/02 §5.2（台账 D245 ② B3）：@tls static 绑定只读，字段读、只读方法、泛型只读方法与 BumpArena 只读方法均零诊断
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D274）
+
+struct Doc { n: i64 }
+impl Doc {
+  pub fn get(self) -> i64 { return self.n }
+  pub fn pick<U>(self, x: U) -> U { return x }
+}
+
+@tls static T_DOC: Doc = Doc { n: 7 }
+@tls static T_A: BumpArena = BumpArena.new(64)
+
+fn read_all() -> i64 {
+  val s: arena str = T_A.alloc_str("hi")
+  val b: bool = s == null
+  return T_DOC.n + T_DOC.get() + T_DOC.pick<i64>(3) + if b { 0 } else { 1 }
+}

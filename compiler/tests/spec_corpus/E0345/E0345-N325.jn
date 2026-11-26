@@ -1,0 +1,12 @@
+// case: E0345-N325
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：标量 i64 被测值匹配枚举变体模式 E.A(k) 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+enum E { A(i64), B }
+
+fn fe(n: i64) -> i64 {
+  if n is E.A(k) { return k }
+  return 0
+}

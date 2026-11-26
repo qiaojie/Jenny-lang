@@ -1,0 +1,19 @@
+// case: E0345-P96
+// spec: core/01 §1.4；surface/02 §7（台账 D242 五维正例：成员导入、模块限定、跨包同名同源与配对 .jni）：同源结构模式匹配零误拒
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 含结构体字段模式 is（台账 D138）
+
+module case
+import pkga.{Node, mk}
+import pkgb
+
+pub fn good() -> i64 {
+  val a: Node = mk()
+  val b: pkgb.Node = pkgb.mk()
+  if a is Node { kind: k1 } {
+    if b is pkgb.Node { kind: k2 } { return k1 + k2 }
+  }
+  return 0
+}

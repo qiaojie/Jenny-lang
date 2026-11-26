@@ -1,0 +1,18 @@
+// case: E0713-P2
+// spec: next/00 §2.4；next/02 §5.2、§7.2；next/04 §6.1（台账 D245 ② B2）：@tls static 是堆域局部存储，允许持 BumpArena、含 BumpArena 的结构体、gc、handle(own) 与平凡结构体，不误报 E0713
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D274）
+
+struct Plain { n: i64 }
+struct Doc { a: BumpArena }
+
+@tls static T_A: BumpArena = BumpArena.new(64)
+@tls static T_DOC: Doc = Doc { a: BumpArena.new(64) }
+@tls static T_GC: gc Plain = new gc Plain { n: 1 }
+@tls static T_H: handle(own) Plain = new handle Plain { n: 2 }
+@tls static T_PLAIN: Plain = Plain { n: 3 }
+
+fn main() -> i64 { return 0 }

@@ -1,0 +1,11 @@
+// 记录：按值取出 UniqueMove 字段（val v = T_DOC.v）与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn from_static() -> i64 {
+  val v: Vec<i64> = T_DOC.v
+  return v.len()
+}
+fn from_param(d: Doc) -> i64 {
+  val v: Vec<i64> = d.v
+  return v.len()
+}

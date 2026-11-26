@@ -1,0 +1,11 @@
+# case
+
+```jenny_decl
+module case
+
+pub struct Doc {
+  pub a: BumpArena
+}
+
+pub static G_DOC: shared(mutex) Doc = new shared(mutex) Doc { a: BumpArena.new(64) }
+```

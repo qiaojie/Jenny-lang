@@ -1,0 +1,3 @@
+// 期望：E0704（枚举变体载荷含 BumpArena）；vnext
+enum E { N, A(BumpArena) }
+static G: shared(mutex) E = new shared(mutex) E.N

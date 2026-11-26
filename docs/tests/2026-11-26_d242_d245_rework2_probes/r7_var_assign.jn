@@ -1,0 +1,15 @@
+// 记录：UniqueMove 静态值经「var 重赋值」流出，与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+struct Wrap { d: Doc }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn take(own d: Doc) -> i64 { return d.n }
+fn from_static() -> i64 {
+  var x: Doc = Doc { n: 1, v: Vec.new() }
+  x = T_DOC
+  return x.n
+}
+fn from_param(T_P: Doc) -> i64 {
+  var x: Doc = Doc { n: 1, v: Vec.new() }
+  x = T_P
+  return x.n
+}

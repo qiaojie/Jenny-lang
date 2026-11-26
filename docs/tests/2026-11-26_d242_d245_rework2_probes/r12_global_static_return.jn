@@ -1,0 +1,4 @@
+// 记录：返回非 @tls 全局 shared 静态（shared(mutex) 句柄是否 UniqueMove 待核）；vnext
+static G: shared(mutex) Vec<i64> = new shared(mutex) Vec.new()
+fn from_static() -> shared(mutex) Vec<i64> { return G }
+fn from_param(g: shared(mutex) Vec<i64>) -> shared(mutex) Vec<i64> { return g }

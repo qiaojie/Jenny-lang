@@ -1,0 +1,16 @@
+// 第 0 步探针（B/C 项 + 静态绑定只读连带项）：@tls static 访问全维度
+struct Doc { n: i64, v: Vec<i64> }
+impl Doc {
+  fn get(self) -> i64 { return self.n }
+  fn inc(mut self) -> i64 { self.n = self.n + 1; return self.n }
+}
+
+@tls static T_DOC: Doc = Doc { n: 1, v: Vec.new() }
+
+fn rd() -> i64 { return T_DOC.n + T_DOC.get() }
+fn wr_mut() -> i64 { return T_DOC.inc() }
+fn wr_assign() -> i64 { T_DOC = Doc { n: 2, v: Vec.new() }; return 0 }
+fn wr_field() -> i64 { T_DOC.n = 2; return 0 }
+fn eat(own d: Doc) -> i64 { return d.v.len() }
+fn bad_own() -> i64 { return eat(own T_DOC) }
+fn bad_drop() -> i64 { drop T_DOC; return 0 }

@@ -1,0 +1,14 @@
+// 第 0 步探针（D 项）：全局 static shared(mode) 载荷 Send/Sync 校验
+struct DocArena { a: BumpArena }
+struct DocHandle { h: handle DocPlain }
+struct DocGc { g: gc DocPlain }
+struct DocPlain { x: i64, s: String }
+struct Box<T> { v: T }
+
+static G_OK: shared(mutex) DocPlain = new shared(mutex) DocPlain { x: 1, s: "ok" }
+static G_MUTEX_ARENA: shared(mutex) DocArena = new shared(mutex) DocArena { a: BumpArena.new(64) }
+static G_RWLOCK_ARENA: shared(rwlock) DocArena = new shared(rwlock) DocArena { a: BumpArena.new(64) }
+static G_MUTEX_HANDLE: shared(mutex) DocHandle = new shared(mutex) DocHandle { h: null }
+static G_MUTEX_GC: shared(mutex) DocGc = new shared(mutex) DocGc { g: new gc DocPlain { x: 1, s: "a" } }
+static G_MUTEX_GEN: shared(mutex) Box<BumpArena> = new shared(mutex) Box<BumpArena> { v: BumpArena.new(64) }
+static G_FIBER_LOCAL: FiberLocal<BumpArena> = FiberLocal.define(fn() -> BumpArena { return BumpArena.new(64) })

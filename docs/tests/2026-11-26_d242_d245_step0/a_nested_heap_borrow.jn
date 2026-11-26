@@ -1,0 +1,19 @@
+// 第 0 步探针（A 项待裁定 Q4）：嵌套在 some/变体内的 heap/borrow 壳隐式解构，及异型 heap A 匹配 B
+struct Node { kind: i64 }
+struct Other { kind: i64 }
+enum W { G(borrow Node), N }
+
+fn f_heap_some(h: heap? Node) -> i64 {
+  if h is some(Node { kind: k }) { return k }
+  return 0
+}
+
+fn f_borrow_nested(w: W) -> i64 {
+  if w is W.G(Node { kind: k }) { return k }
+  return 0
+}
+
+fn f_heap_other(h: heap Other) -> i64 {
+  if h is Node { kind: k } { return k }
+  return 0
+}

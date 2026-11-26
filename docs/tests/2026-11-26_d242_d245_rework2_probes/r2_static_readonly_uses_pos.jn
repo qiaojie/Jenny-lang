@@ -1,0 +1,12 @@
+// 期望：零诊断（只读实参传入、字段读、嵌套方法读、比较）；vnext
+struct Doc { n: i64, v: Vec<i64> }
+impl Doc { pub fn get(self) -> i64 { return self.n } }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn rd(d: Doc) -> i64 { return d.n }
+fn f() -> i64 {
+  val a: i64 = rd(T_DOC)
+  val b: i64 = T_DOC.v.len()
+  val c: i64 = T_DOC.get()
+  if T_DOC.n == 7 { return a + b + c }
+  return 0
+}

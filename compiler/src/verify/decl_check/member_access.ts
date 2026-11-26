@@ -7,7 +7,7 @@ import { skip } from "../skip_audit.ts";
 import { E0343, E0339, E0515 } from "./codes.ts";
 import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isAbstractAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
-import { modFnOf, hostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
+import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import {
   abstractBoundsOf,
@@ -35,8 +35,8 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
   if (iterCallInfo(dc, c.target, env) !== null) return;
   // 模块限定调用 `io.println(…)` / `std.io.println(…)`：已装载模块里查得到的 pub 自由函数，签名由调用定型消费；未知成员 resolver 已报 E0347
   if (modFnOf(dc, c) !== null) return;
-  const hostName0 = hostNameOf(dc, c.target);
-  if (hostName0 !== null && !(c.target.kind === "IdentExpr" && (env.has(c.target.name) || dc.in.idx.constDecls.has(identName(c.target)) || dc.state.ctx.constParams.has(c.target.name)))) {
+  const hostName0 = typeHostNameOf(dc, c.target, env);
+  if (hostName0 !== null) {
     if (dc.in.idx.typeSets.has(hostName0)) {
         diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联调用宿主`, c.span);
       return;
@@ -298,8 +298,8 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
   if (dc.in.declRefs.get(e0)?.rest.length === 0) return;
   // P-23：iter fn 调用的链式位由 E0349 覆盖——非值调用不再级联 E0339
   if (iterCallInfo(dc, e.target, env) !== null) return;
-  const hostName0 = e.kind === "FieldExpr" ? hostNameOf(dc, e.target) : null;
-    if (e.kind === "FieldExpr" && hostName0 !== null && !(e.target.kind === "IdentExpr" && (env.has(e.target.name) || dc.in.idx.constDecls.has(identName(e.target)) || dc.state.ctx.constParams.has(e.target.name)))) {
+  const hostName0 = e.kind === "FieldExpr" ? typeHostNameOf(dc, e.target, env) : null;
+  if (e.kind === "FieldExpr" && hostName0 !== null) {
     if (dc.in.idx.typeSets.has(hostName0)) {
         diag(dc, E0343, `类型集别名 \`${hostName0}\` 仅允许用于泛型约束位，禁止作为关联常量宿主`, e.span);
       return;

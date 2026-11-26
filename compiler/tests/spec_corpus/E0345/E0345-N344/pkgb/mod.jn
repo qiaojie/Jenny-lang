@@ -1,0 +1,2 @@
+module pkgb
+pub struct Node { pub kind: i64 }

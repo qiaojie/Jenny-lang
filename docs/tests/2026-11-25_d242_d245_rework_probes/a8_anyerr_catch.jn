@@ -1,0 +1,18 @@
+// 期望：零诊断（catch 绑定 AnyError 后匹配具名错误变体；单一错误 / 联合含 AnyError 的 err(...) 同型）
+pub error E1 { A(i64) }
+pub error E2 { B(i64) }
+fn mk() -> i64 ! E1 { raise E1.A(3) }
+fn mk2() -> i64 ! { raise E2.B(4) }
+fn g() -> i64 {
+  match mk() {
+    ok(v) -> { return v }
+    err(E1.A(k)) -> { return k }
+  }
+}
+fn h() -> i64 {
+  if mk2() is err(E2.B(k)) { return k }
+  val r: i64 = mk2() catch e {
+    if e is E1.A(k) { k } else { 0 }
+  }
+  return r
+}

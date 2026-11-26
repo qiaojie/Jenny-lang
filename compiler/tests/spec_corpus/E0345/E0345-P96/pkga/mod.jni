@@ -1,0 +1,11 @@
+# pkga
+
+```jenny_decl
+module pkga
+
+pub struct Node {
+  pub kind: i64
+}
+
+pub fn mk() -> Node
+```

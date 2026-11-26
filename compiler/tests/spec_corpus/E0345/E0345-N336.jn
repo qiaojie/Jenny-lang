@@ -1,0 +1,13 @@
+// case: E0345-N336
+// spec: next/01 §2.3（台账 D242，用户 2026-11-26 Q2 拍板）：dyn Trait 上匹配单元枚举变体模式 E.A 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+trait Tr { fn v(self) -> i64 }
+enum E { A, B }
+
+fn f(d: dyn Tr) -> i64 {
+  if d is E.A { return 1 }
+  return 0
+}

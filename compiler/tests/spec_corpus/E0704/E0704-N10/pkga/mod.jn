@@ -1,0 +1,2 @@
+module pkga
+pub struct Doc { pub n: i64 }

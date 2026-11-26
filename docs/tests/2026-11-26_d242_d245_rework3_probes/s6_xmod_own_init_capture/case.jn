@@ -1,0 +1,13 @@
+// 期望：E0211 ×2（模块限定 / 成员导入静态作 own 捕获初值）；vnext
+module case
+import pkga
+import pkga.{T_DOC}
+
+pub fn q() -> i64 {
+  val h = fn[own x = pkga.T_DOC]() -> i64 { return x.n }
+  return h()
+}
+pub fn m() -> i64 {
+  val h = fn[own x = T_DOC]() -> i64 { return x.n }
+  return h()
+}

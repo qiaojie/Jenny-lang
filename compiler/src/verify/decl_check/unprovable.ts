@@ -74,7 +74,7 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
         if (!nameResolvable(x)) { verdict = dc.in.importedNames.has(x.name) || dc.in.importPathSegs.has(x.name) ? "external" : "reported"; return; }
         // 绑定类型落在延迟域（`s: arena str`、`node: arena Node`、`static c: FiberLocal<i64>`）→ gated（S2.1b-3 复验；二次复验补 static 声明类型）
-        { const bt = env.get(x.name) ?? dc.in.idx.statics.get(x.name)?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S2.3–S4.1"); }
+        { const bt = env.get(x.name) ?? dc.in.idx.statics.get(identName(x))?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S2.3–S4.1"); }
         return;
       case "FieldExpr": {
         if (x.target.kind === "IdentExpr") {
@@ -130,7 +130,7 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         case "CallExpr": case "IndexExpr": case "OptChainExpr": {
           const callee = x.kind === "IndexExpr" || x.kind === "OptChainExpr" ? x.target : x.callee;
           if (callee.kind === "IdentExpr" && !env.has(callee.name) && !dc.in.idx.fns.has(identName(callee)) &&
-            !dc.state.ctx.constParams.has(callee.name) && !dc.in.idx.constDecls.has(identName(callee))) {
+            !dc.state.ctx.constParams.has(callee.name) && !dc.in.idx.constDecls.has(identName(callee)) && !dc.in.idx.statics.has(identName(callee))) {
           verdict = dc.in.importedNames.has(callee.name) || dc.in.importPathSegs.has(callee.name) ? "external" : "reported";
         }
         const kids: readonly Expr[] =

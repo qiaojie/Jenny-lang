@@ -1,0 +1,7 @@
+// 记录：模块限定 / 成员导入 UniqueMove 静态整体 return；vnext
+module case
+import pkga
+import pkga.{Doc, T_DOC}
+
+pub fn q() -> pkga.Doc { return pkga.T_DOC }
+pub fn m() -> Doc { return T_DOC }

@@ -1,0 +1,13 @@
+// case: E0345-N330
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：嵌套模式 some(B { kind: k }) 匹配 A? 时内层类型不相容报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { kind: i64 }
+struct B { kind: i64 }
+
+fn f(x: A?) -> i64 {
+  if x is some(B { kind: k }) { return k }
+  return 0
+}

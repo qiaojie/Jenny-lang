@@ -1,0 +1,6 @@
+// 期望：E0211（成员导入的 @tls static 显式 own 消费）；vnext
+module case
+import pkga.{Doc, T_DOC}
+
+fn eat(own d: Doc) -> i64 { return d.n }
+pub fn bad() -> i64 { return eat(own T_DOC) }

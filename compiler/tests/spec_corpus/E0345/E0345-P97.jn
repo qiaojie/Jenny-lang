@@ -1,0 +1,51 @@
+// case: E0345-P97
+// spec: core/01 §1.4；core/04 §3（台账 D242 可执行近邻正例）：同型枚举、别名、嵌套 some、AnyError 向下还原与 Result err 联合匹配均零误拒且运行结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 形参含类型别名 Col / AnyError，驱动合成不出实参；main 自行驱动并断言
+
+enum Color { Red(i64), Blue(i64) }
+type Col = Color
+pub error E1 { A(i64) }
+pub error E2 { B(i64) }
+
+fn pick(c: Col) -> i64 {
+  if c is Color.Red(v) { return v + 10 }
+  return 0
+}
+
+fn pick_opt(o: Color?) -> i64 {
+  if o is some(Col.Blue(v)) { return v + 20 }
+  return 0
+}
+
+fn fail_e2(v: i64) -> i64 ! (E1 | E2) {
+  raise E2.B(v)
+}
+
+fn fail_any(v: i64) -> i64 ! {
+  raise E2.B(v)
+}
+
+fn check_union(v: i64) -> i64 {
+  if fail_e2(v) is err(E2.B(k)) { return k + 40 }
+  return 0
+}
+
+fn check_any(e: AnyError) -> i64 {
+  if e is E2.B(v) { return v + 30 }
+  return 0
+}
+
+fn main() -> void {
+  assert(pick(Color.Red(5)) == 15)
+  assert(pick(Color.Blue(5)) == 0)
+  assert(pick_opt(Color.Blue(7)) == 27)
+  assert(pick_opt(null) == 0)
+  assert(check_union(4) == 44)
+  val r: i64 = fail_any(9) catch e {
+    check_any(e)
+  }
+  assert(r == 39)
+}

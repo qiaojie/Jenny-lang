@@ -1,0 +1,14 @@
+// case: E0211-N65
+// spec: core/02 §3.4 第 3 条；§3.1 第 9 条（台账 D245 ② 连带修复，用户 2026-11-26 Q5 拍板）：对 @tls static 写 drop 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct Doc { v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { v: Vec.new() }
+
+fn bad() -> i64 {
+  drop T_DOC
+  return 0
+}

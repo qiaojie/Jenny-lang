@@ -869,7 +869,7 @@ function main(argv: readonly string[]): number {
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "lib"))) continue;
     // 带路径依赖包的目录种子：变异体是内存单元、不带依赖包（见上 coverageErrors 注），依赖里的调用成了未初始化的槽，不作种子
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "Tapestry.toml")) && /\bpath\s*=/.test(readFileSync(join(u.src, "Tapestry.toml"), "utf8"))) continue;
-    // 台账 D253 / D270（Q2 拍板）：同包异茎多模块目录种子（含兄弟 `.jn` 如 E0207-P23，或纯 `.jni` 兄弟蓝图如 E0207-P24）不作种子——
+    // 台账 D253 / D270（Q2 拍板；并行分支 T-20261125-d242-d245-decl-rules 原登记 D271，合入时并入 D270）：同包异茎多模块目录种子（含兄弟 `.jn` 如 E0207-P23，或纯 `.jni` 兄弟蓝图如 E0207-P24）不作种子——
     // withMain 剥离磁盘路径后 checkerVerdict 以 pkg = null 运行，异茎兄弟模块退化为未装载外部成员而放行，
     // 但 load(asts) 仍把全部文件交给 jrt 执行，二者不对称会产出假类型健全性缺陷（保留同茎 `.jni`+`.jn` 配对种子）
     if (

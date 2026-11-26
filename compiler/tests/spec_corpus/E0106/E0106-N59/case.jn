@@ -1,0 +1,13 @@
+// case: E0106-N59
+// spec: core/02 §3.1 第 9 条（台账 D245 ② 返工 F1）：同包兄弟模块限定 @tls static 调 mut self 方法报 E0106
+// expect: E0106
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import case.ext
+
+pub fn bad() -> void {
+  ext.T_DOC.inc()
+}

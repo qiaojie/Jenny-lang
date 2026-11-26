@@ -89,6 +89,7 @@ import {
   expandTypeAlias,
   okWant,
   hostNameOf,
+  resolveAssignTarget,
   knownName,
   variantOf,
   errReportedAt,
@@ -1890,13 +1891,14 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
     case "AssignStmt": {
       const assignBody = (): void => {
       {
+        const resolvedAssign = resolveAssignTarget(dc, s.target, env);
         // P-35 FC-2：预扫赋值路径，定位末级 arena 间接索引——前段 arena 仅属读间接（报 E0329），末级 arena 才检查只读写权限（唯一 E0324），且不因 E0329 提前 break
         let lastArenaIdx = -1;
         {
-          let probe = expandTypeAlias(dc, env.get(s.target.base) ?? null);
+          let probe = resolvedAssign.rootTy;
           let probeAfterPc = false;
-          for (let i = 0; i < s.target.path.length; i++) {
-            const seg = s.target.path[i]!;
+          for (let i = 0; i < resolvedAssign.path.length; i++) {
+            const seg = resolvedAssign.path[i]!;
             if (probe === null) break;
             if (seg.kind === "PlaceCall") {
               probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
@@ -1915,10 +1917,10 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
           }
         }
-        let cur = expandTypeAlias(dc, env.get(s.target.base) ?? null);
+        let cur = resolvedAssign.rootTy;
         let afterPlaceCall = false;
-        for (let idx = 0; idx < s.target.path.length; idx++) {
-          const seg = s.target.path[idx]!;
+        for (let idx = 0; idx < resolvedAssign.path.length; idx++) {
+          const seg = resolvedAssign.path[idx]!;
           if (seg.kind === "PlaceCall") {
             cur = placeCallType(dc, cur, seg);
             if (cur === null) break;
@@ -1986,7 +1988,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
       }
       if (s.op === "=" && s.target.path.length > 0 && s.target.path[s.target.path.length - 1].kind === "index") {
         const prefixPath = s.target.path.slice(0, -1);
-        const ct0 = lvalueType(dc, { ...s.target, path: prefixPath }, env);
+        const ct0 = lvalueType(dc, s.target, env, true);
         const ct = ct0?.kind === "TypeRef" && ct0.ctor === "heap" ? ct0.inner : ct0;
         const lastIdxSeg = s.target.path[s.target.path.length - 1] as Extract<typeof s.target.path[number], { kind: "index" }>;
         const idxTy = synth(dc, lastIdxSeg.index, env);

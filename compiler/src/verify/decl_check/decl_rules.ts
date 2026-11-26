@@ -18,7 +18,7 @@ import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } f
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
-import { domainBoundType } from "../predicates.ts";
+import { domainBoundType, sendType } from "../predicates.ts";
 import {
   type FixCode,
   E0511,
@@ -714,9 +714,18 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           `顶层 \`static ${d.name}\` 的类型必须为 \`shared(mode) T\`、\`FiberLocal<T>\` 或 \`ThreadLocal<T>\`（编译期常量请改用 \`const\`）`,
           d.span,
         );
+      } else if (!hasTls && isShared && sendType(dc.in.predIx, stTy) === "no") {
+        // 台账 D245 ③ B4（next/02 §5.1、§5.2，设计卡 FC-8）：全局 shared(mode) static 须满足 Send(shared(mode) T)，走 predicates.ts 单源入口
+        diag(
+          dc,
+          E0704,
+          `顶层 \`static ${d.name}\` 的共享类型 \`${showType(dc, stTy)}\` 不满足 \`Send\`（禁止跨线程共享非 Send 载荷，next/02 §5.2）`,
+          d.span,
+        );
       }
-      if (hasTls || isThreadLocal) {
-        const innerTy = isThreadLocal ? (stTy.segArgs[stTy.segArgs.length - 1]?.[0] ?? null) : stTy;
+      // 台账 D245 ② B2（next/02 §7.2、next/04 §6.1，设计卡 FC-8）：E0713 仅约束 ThreadLocal<T>，@tls static 为堆域局部允许持域绑定值
+      if (isThreadLocal) {
+        const innerTy = stTy.segArgs[stTy.segArgs.length - 1]?.[0] ?? null;
         if (innerTy !== null && domainBoundType(dc.in.predIx, innerTy) === "yes") {
           diag(dc, 
             E0713,

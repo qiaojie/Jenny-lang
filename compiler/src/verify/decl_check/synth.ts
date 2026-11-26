@@ -39,7 +39,7 @@ import {
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup } from "./decl_index.ts";
-import { expandTypeAlias, effect, diag, hostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr } from "./ctfe.ts";
 import { literalOnly, literalNaturalType, inferLiteralTargetType } from "./literals.ts";
 import { compat, derefOf } from "./compat.ts";
@@ -453,8 +453,8 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       }
         const narrowed = e.target.kind === "IdentExpr" || e.target.kind === "SelfExpr" || e.target.kind === "FieldExpr" ? placeKey(e) : null;
       if (narrowed !== null && env.has(narrowed)) return expandTypeAlias(dc, env.get(narrowed)!);
-      const hostName1 = hostNameOf(dc, e.target);
-      if (hostName1 !== null && !(e.target.kind === "IdentExpr" && (env.has(e.target.name) || dc.in.idx.constDecls.has(identName(e.target)) || dc.state.ctx.constParams.has(e.target.name)))) {
+      const hostName1 = typeHostNameOf(dc, e.target, env);
+      if (hostName1 !== null) {
         const host = resolveNominalHost(dc, hostName1);
         if (dc.state.ctx.typeParams.has(host)) {
           const cands = dc.state.ctx.typeParamSets.get(host);
@@ -702,15 +702,8 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
       // 定为 `<ext_opaque>`，与其他外部不透明节点同一口径；变体已知、元数不符等已报错的情形仍记 OPAQUE
       const unresolvedHead = (vi === null || vi === undefined) && !dc.in.idx.structs.has(patHeadName(dc, p.type));
       const missTy: TypeExpr = unresolvedHead ? ({ kind: "TypeName", path: ["<ext_opaque>"], segArgs: [[]], span: p.span } as TypeExpr) : OPAQUE;
-      // 台账 D64 ①：限定的变体模式（`B.X`）所属的名义类型须就是被匹配值的类型；`B.X` 去匹配 `A` 类型的值报 E0345。
-      // 只判限定写法：裸变体名按声明序取第一个同名变体，属主不可靠
-      if (vi !== null && p.type.path.length >= 2 && ty.kind === "TypeName") {
-        const scrut = nomName(ty);
-        if (dc.in.idx.enums.has(scrut) && scrut !== vi.ownerName) {
-            diag(dc, E0345, `变体模式 \`${p.type.path.join(".")}\` 属于 \`${vi.ownerName}\`，被匹配的值是 \`${showType(dc, ty)}\``, p.span);
-        }
-      }
-      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : [];
+      const st = vi === null ? dc.in.idx.structs.get(patHeadName(dc, p.type)) : undefined;
+      const ownerTps = vi?.owner.kind === "EnumDecl" ? vi.owner.typeParams : (st?.typeParams ?? []);
       const ownerTargs = ty.kind === "TypeName" ? (ty.segArgs[ty.segArgs.length - 1] ?? []) : [];
       const projLookup = assocTraitLookup(dc.in.idx);
       if (p.tuple !== null) {
@@ -723,7 +716,6 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
         }
       }
       if (p.record !== null) {
-        const st = dc.in.idx.structs.get(patHeadName(dc, p.type));
         for (const f of p.record) {
           const sf = st?.members.find((m) => m.kind === "FieldDecl" && m.name === f.name);
           const rawFt = vi?.variant.recordPayload?.find((d) => d.name === f.name)?.type

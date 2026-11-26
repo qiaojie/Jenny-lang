@@ -1,0 +1,12 @@
+// case: E0345-N343
+// spec: core/01 §1.4（台账 D242）：泛型枚举 Opt<i64> 匹配显式不同实参变体模式 Opt<bool>.V(k) 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+enum Opt<T> { V(T), N }
+
+fn f(o: Opt<i64>) -> i64 {
+  if o is Opt<bool>.V(k) { return 1 }
+  return 0
+}

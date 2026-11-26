@@ -1,0 +1,8 @@
+// 期望：E0345（泛型变体载荷代换后 Other 与 Node 不相容）
+struct Node { kind: i64 }
+struct Other { kind: i64 }
+enum Opt<T> { N, V(T) }
+fn f(x: Opt<Other>) -> i64 {
+  if x is Opt.V(Node { kind: k }) { return k }
+  return 0
+}

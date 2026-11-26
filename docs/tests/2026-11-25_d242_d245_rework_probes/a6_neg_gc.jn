@@ -1,0 +1,6 @@
+// 期望：E0345（gc 壳，Q1 口径），vnext
+struct Node { kind: i64 }
+fn f(g: gc Node) -> i64 {
+  if g is Node { kind: k } { return k }
+  return 0
+}

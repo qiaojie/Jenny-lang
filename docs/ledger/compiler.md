@@ -56,8 +56,8 @@
 | [**D239**](#d239) | `E0515-N44` 多场景混写 & 两处手写内建泛型名单未复用常量 | P-33 验收 | 语料 / bounds / ownership | ⚪ 结构债 | 开放 | 待排期 |
 | [**D240**](#d240) | `matchBrokenImport` 另写一份导入路径候选规则，存在漂移风险 | D72/D226 验收 | module/package.ts | ⚪ 结构债 | 开放 | 待排期 |
 | [**D241**](#d241) | 语句位 `@spin if` / `@spin expr` 让 `jenny check` 抛内部异常 | S2.3-0 验收 | 门禁 / decl_check | 🟡 Minor | 开放 | 随 D166 |
-| [**D242**](#d242) | 结构/变体模式类型头与被测值静态类型不相容漏报 | S2.3-1a 验收 | decl_check/patterns.ts | 🔴 Major | 已排单 | wave1b #3 |
-| [**D245**](#d245) | `@tls static` 两处误拒 & `static shared(mutex)` 漏查 `Send` | S2.3-1b 第 0 步 | decl_check/decl_rules.ts | 🔴 Major | 已排单 | wave1b #3 |
+| [**D242**](#d242) | 结构/变体模式类型头与被测值静态类型不相容漏报 | S2.3-1a 验收 | decl_check/patterns.ts | 🔴 Major | 已验收 | wave1b #3 |
+| [**D245**](#d245) | `@tls static` 两处误拒 & `static shared(mutex)` 漏查 `Send` | S2.3-1b 第 0 步 | decl_check/decl_rules.ts | 🔴 Major | 已验收 | wave1b #3 |
 | [**D249**](#d249) | 泛型 trait 形参与调用方形参同名时返回值定型误报 `E0345` | D236 验收 | decl_check 方法代入 | 🟡 Minor | 开放 | 待排期 |
 | [**D250**](#d250) | 含 `typeid<T>()` 泛型函数显式传视图类型实参漏报 `E0340` | S2.3-1b 验收 | decl_check/check.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D251**](#d251) | `jrt` 字符/字符串字面量 `\u{…}` 等转义取值错误 | S2.3-1b 验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
@@ -73,6 +73,10 @@
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
 | [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
 | [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 开放 | 待排期 |
+| [**D274**](#d274) | `jrt` 未实现顶层 `static` / `@tls static` 代码生成，运行报未定义名字 | D242/D245 第 0 步 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 vNext（static 运行期） |
+| [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
+| [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 开放 | 待排期 |
+| [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
 
 ## 条目详情
 
@@ -659,6 +663,8 @@
 - **状态轨迹**：
   - 开放（健全性红线计入，修复归属待用户裁定）
   - → 2026-11-25（`claude-acceptance`）：`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/d242.jn)），排入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；模式类型头相容校验收敛至 `checkPatternShape` 唯一定义处，按用户 Q1 拍板落地 Q1–Q4 口径，补齐 27 条正反例含五维探针）
+  - → **已验收（根本，报告 2026-11-26_d242_d245_decl_rules_acceptance_rework2.md）**
 
 ### D245
 
@@ -673,6 +679,10 @@
 - **状态轨迹**：
   - 开放（健全性缺口，已触发 `SPEC_RULING` 待裁定）
   - → 2026-11-25（`claude-acceptance`）：① 随 P-35 废除品牌系统前提不复存在（`S2.3-1b` `1d0d8506` 已验收）；② B2（`@tls static` 误报 `E0713`）、B3（`@tls static` 只读方法误报 `E0348`）与 ③ B4（`static shared(mutex)` 漏查 `Send`，应报 `E0704`）规范已有明文（next/00 `static` 条、next/02 §5.2 / §7.2、next/04 §6.1），不再待裁定；`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/README.md)），用户 2026-11-25 定并入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：②③ 已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；`E0713` 仅约束 `ThreadLocal<T>`、`typeHostNameOf` 统一排除 `statics` 并按 Q5 补齐静态赋值 `E0106` 与 `own`/`drop` `E0211`、全局 `shared` 静态接入 `sendType` 报 `E0704`；补齐 24 条正反例含五维探针；`jrt` 缺 `StaticDecl` 登记 `D274`、`@tls` 漏查 `TreeOnly` 登记 `D275`）
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules` 返工 2）：按 Q3 拍板修复 F1 模块限定静态根识别（`7900109f`；`resolver.ts` `declRefs` + `declKeyOf` 声明身份统一识别本地/导入/模块限定静态，补齐 11 条跨包与同包兄弟模块语料，撤回变异全红），自检通过待独立验收
+  - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules` 返工 3）：按 Q4 拍板选 A 完成结构修复（`42c456bc`；静态按声明身份键登记为 `ownership_checker` 顶层只读非拥有绑定，撤除全部四处 `model.statics` 特判，闭包捕获接入声明身份 `srcName`，补齐 10 条 return/own/copy 捕获语料，撤回静态绑定层 M9 使 21/21 静态反例全红），自检通过待独立验收
+  - → **已验收（根本，报告 2026-11-26_d242_d245_decl_rules_acceptance_rework2.md）**
 
 ### D249
 
@@ -864,6 +874,7 @@
   - 开放（Minor，测试框架假阳性，`D253` 遗漏分支；用户 2026-11-26 决策 Q2 选 A 批准随 `T-20261126-d267-d268-closure-prop-assert` 返工补全过滤）
   - → **已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert` 返工轮，提交 `5a6eaabc`；根本修复：`fuzz.ts:875` 改为按模块茎去重 > 1，种子池 `1969 → 1960`，种子 `775151000` 实测 0/0，撤回变异 M4 复现 1 处假阳性；内存多模块包装载长期扩展未排期）
   - → **已验收（根本，报告 2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md）**
+  - → **并行重复登记并入本条**（2026-11-26 合入 `T-20261125-d242-d245-decl-rules` 时发现：该分支按其 Q2 拍板以同一修法另登 `D271`（提交 `5415c83b`，种子 `258726002` 0 / 0，种子池 1984 → 1975），已验收（根本，报告 2026-11-26_d242_d245_decl_rules_acceptance_rework2.md）。两侧过滤条件逐字相同，合并后 `fuzz.ts` 只保留一处；分支上的 `D271` 不单列，`develop` 上的 `D271` 是另一条目）
 
 ### D271
 
@@ -877,6 +888,59 @@
 - **修法 / 关闭条件**：以 `.jn` 为入口装载配对 `.jni` 测试区时，`run` 执行前对测试区做与 `check case.jni` 同口径的检查（或 `check case.jn` 同时覆盖配对测试区），两个入口对同一程序结论一致；补反例
 - **状态轨迹**：
   - 开放（Minor，基线既有，与 `D267` / `D268` 根因独立，本单不修，待排期）
+
+### D274
+
+> **`jrt`（`backend/js/gen.ts`）未实现顶层 `static` / `@tls static` 代码生成，运行时报“未定义的名字”**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 第 0 步核查（2026-11-26，`agy-code`；基线 `HEAD` `3f6feb03` 实测复现）；分支上原编号 `D269`，2026-11-26 合入 `develop` 时与 `T-20261126-d267-d268-closure-prop-assert` 撞号，经 `ledger_seq` 改编
+- **归属**：编译器（`backend/js/gen.ts`：顶层 `StaticDecl` 发射与初始化）
+- **运行违例**：否（失败关闭，报 `unrunnable`：“未定义的名字 `T_DOC`”）
+- **现象**：`backend/js/gen.ts` 仅在 `:604` 将 `StaticDecl` 纳入声明名集合，缺少 `case "StaticDecl"` 的发射与初始化逻辑；访问 `@tls static T_DOC: Doc = ...` 的程序在 `jenny run --unchecked --fn main` 中直接报 `unrunnable`（未定义的名字 `T_DOC`）。因此 `D245` 正例语料暂时标注 `exec: skip`
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-11-25_wave1b_repro/d245_tls_ro.jn --unchecked --fn main`
+- **修法 / 关闭条件**：在 `gen.ts` / `jrt` 补齐顶层 `static` 与 `@tls static`（域局部初始化与域结束逆序析构）的代码生成与运行期支持；补齐后去掉相关正例语料的 `exec: skip`
+- **状态轨迹**：
+  - 开放（Minor，能力缺口；基线既有，不在 `T-20261125-d242-d245-decl-rules` 范围，随 `next/02` `static` 运行期支持排期）
+
+### D275
+
+> **`@tls static` 声明未检查 `TreeOnly` 载荷，存入含 `borrow T` 等非树禁止类型漏报 `E0335`**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 第 0 步 B/C 正交扫描（2026-11-26，`agy-code`；基线 `HEAD` `3f6feb03` 实测确认）；分支上原编号 `D270`，2026-11-26 合入 `develop` 时与 `T-20261126-d267-d268-closure-prop-assert` 撞号，经 `ledger_seq` 改编
+- **归属**：编译器（`verify/decl_check/decl_rules.ts` `StaticDecl` 声明检查）
+- **运行违例**：否（当前 `borrow T` 构造初值仍受限于无字面构造，但类型声明处漏报 `E0335`；`D245` B 项去除 `@tls static` 误报的 `E0713` 后该缺口会显露）
+- **现象**：`next/05 §5.3`、`core/00 A12` 与 `next/08` `E0335` 明文规定 `TreeOnly` 值（guard `borrow T`/`borrow(mut) T`、冷 `Fiber` 及含它们的类型）禁止进入 `@tls static` 等非树宿主，违者报 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（`@safe` 不豁免）。现状 `decl_rules.ts:705` 的 `StaticDecl` 分支未调用 `treeOnlyType(dc.in.predIx, stTy)` 检查 `E0335`；此前仅因 `borrow T` 碰巧同时是 `DomainBound` 被误报的 `E0713` 掩盖
+- **复现**：`struct S { x: i64 }; struct H { g: borrow S }; @tls static T: H = ...`（在移除 `@tls` 的 `E0713` 后不报 `E0335`）
+- **修法 / 关闭条件**：在 `decl_rules.ts` `StaticDecl` 分支对 `@tls static`（及非树宿主 `shared` 载荷）经 `treeOnlyType` 唯一入口检查并报 `E0335`；补正反例语料
+- **状态轨迹**：
+  - 开放（Minor，漏报；与 `D245` B 项去除误报 `E0713` 属不同规则，暂登记待排期）
+
+### D276
+
+> **`val` 解构模式里的 `own` 字段绑定从不可消费的值移出时不报 `E0211`**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 复核验收（返工 2，2026-11-26，`claude-acceptance`；[报告](../tests/2026-11-26_d242_d245_decl_rules_acceptance_rework.md) §6 F3；探针 [`r14_own_pattern.jn`](../tests/2026-11-26_d242_d245_rework2_probes/r14_own_pattern.jn)、对照 [`r16_own_pattern_match.jn`](../tests/2026-11-26_d242_d245_rework2_probes/r16_own_pattern_match.jn)）；分支上原编号 `D272`，2026-11-26 合入 `develop` 时与 `T-20261126-d267-d268-closure-prop-assert` 撞号，经 `ledger_seq` 改编
+- **归属**：编译器（`verify/ownership_checker.ts` / `borrow_cfg` 的 `val` 解构消费型模式路径）
+- **运行违例**：潜在（从只读借用或只读静态槽移出 `NeedsDrop` 字段，原宿主仍可用且出口再析构）
+- **现象**：`fn f(d: Doc) { val Doc { n: k, own v } = d }`（`d` 是只读形参、`Doc` 含 `Vec<i64>`）零诊断；同样写法换成 `match d { Doc { n: k, own v } -> … }` 或 `if d is Doc { n: k, own v }` 正确报 `E0211`（“绑定 d 只是借用，没有可移交的所有权”）。被测值换成 `@tls static T_DOC: Doc` 同样零诊断。merge-base `dd856477` 与验收对象 `1376f62b` 结论相同，基线既有，与 `D245` 静态根识别无关（只读形参同样漏）
+- **规范**：core/02 §4“`own` 标记的消费型模式绑定……合法前提是该位置的值本身可消费……否则报 `E0211` 的绑定变体”
+- **复现**：探针 `r14_own_pattern.jn`（`--allow-vnext`；只读形参那一半不依赖 vNext）
+- **修法 / 关闭条件**：`val` 解构的 `own` 绑定与 `match` / `if is` 走同一消费判定入口；补只读形参、`mut` 形参、静态三类反例与本地拥有值正例
+- **状态轨迹**：
+  - 开放（Major，漏报；基线既有，与 `T-20261125-d242-d245-decl-rules` 根因独立，待排期）
+
+### D277
+
+> **闭包 `own` 捕获带初值（`fn[own x = d]`）时，基线不把初值位置当作移交：拥有局部移交后再用、只读形参被移走都不报错；本单返工 3 已顺带改正，但非静态写法没有语料锁定**
+
+- **来源**：`T-20261125-d242-d245-decl-rules` 复核验收（返工 3，2026-11-26，`claude-acceptance`；[报告](../tests/2026-11-26_d242_d245_decl_rules_acceptance_rework2.md) §5、§6；探针 [`s1_own_init_capture.jn`](../tests/2026-11-26_d242_d245_rework3_probes/s1_own_init_capture.jn)；撤回变异 M10c）；分支上原编号 `D273`，2026-11-26 合入 `develop` 时与 `T-20261126-d267-d268-closure-prop-assert` 撞号，经 `ledger_seq` 改编
+- **归属**：编译器（`verify/ownership_checker.ts` 闭包捕获表：带初值的 `own` 捕获）+ 规范语料
+- **运行违例**：基线潜在（UniqueMove 值被静默复制成两个所有者）；验收对象 `97499e90` 已不再接受
+- **现象**：merge-base `dd856477` 上，`val d: Doc = …; val h = fn[own x = d]() -> i64 { … }; return h() + d.n` 零诊断（应 `E0201`）；`fn from_param(d: Doc) { val h = fn[own x = d]() … }` 零诊断（应 `E0211`）。返工 3（`42c456bc`）为支持 `fn[own x = pkga.T_DOC]`，把带初值的 `own` 捕获从 `checkExpr` 改为 `ownPlace`，上述两格在 `97499e90` 上分别报 `E0201`、`E0211`，临时值初值（`fn[own x = Doc { … }]`）零诊断。但现有语料只有静态写法 `E0211-N76` 锁定，撤回该改动（M10c）只有 `E0211-N76` 变红
+- **规范**：core/02 §3.1 第 4 条（`own` 显式移交，非拥有绑定报 `E0211`）；core/02 §4.7“绑定存活……`own` 移交”区间；`fn[own …]` 捕获初值的移交语义在 core/02 §4.6 未单列，回填时一并写明
+- **修法 / 关闭条件**：补非静态正反例语料（拥有局部移交后再用 `E0201`、只读形参 `E0211`、临时值初值零诊断），撤回 M10c 时须变红
+- **状态轨迹**：
+  - 开放（Minor，语料缺口；行为已随 `T-20261125-d242-d245-decl-rules` 返工 3 改正，待补语料锁定）
 
 ## 临时措施
 

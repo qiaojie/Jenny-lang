@@ -1,0 +1,12 @@
+// case: E0345-N342
+// spec: core/01 §1.4（台账 D242）：泛型结构体 Box<i64> 匹配显式不同实参模式 Box<bool> { v: k } 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Box<T> { v: T }
+
+fn f(b: Box<i64>) -> i64 {
+  if b is Box<bool> { v: k } { return 1 }
+  return 0
+}

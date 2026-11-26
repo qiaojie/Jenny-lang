@@ -38,6 +38,7 @@ import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/b
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip, skipMark, skipRollback } from "./skip_audit.ts";
+import { displayName, fullForm } from "./type_names.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import { boundsExcludeView } from "./predicates.ts";
 import type { ViewScope } from "../verify/borrow_cfg/types.ts";
@@ -226,6 +227,8 @@ interface Binding {
    */
   lockSrc: Set<string>;
   isParam: boolean;
+  /** 顶层 static / @tls static 只读非拥有绑定（设计卡 FC-7，Q4 结构修复：进作用域表统一消费，不触发 E0212 隐式捕获） */
+  isStatic?: true;
   mode: ParamMode;
   seq: number;
   /**
@@ -682,13 +685,19 @@ class Checker {
     return -1;
   }
 
+  /** 诊断文案里的绑定显示名：静态绑定的声明身份键（含 `:`）转为可读路径，其余照原样 */
+  private bindLabel(name: string, isStatic?: boolean): string {
+    return isStatic === true ? displayName(fullForm(name)) : name;
+  }
+
   /**
    * E0212 隐式捕获守卫：闭包岛体内解析到边界层以下的外层绑定即报。
-   * 捕获名放行（捕获本身在建捕获表处已按 mode 检查），每名报一次。
+   * 捕获名与模块级静态绑定放行（静态是模块/域级只读槽，无需列入捕获清单），每名报一次。
    */
   private captureGuard(name: string, span: SourceSpan): void {
     const cb = this.closureBoundary;
     if (cb === null || cb.allowed.has(name) || cb.reported.has(name)) return;
+    if (this.lookup(name)?.isStatic === true) return;
     const d = this.lookupDepth(name);
     if (d < 0 || d >= cb.depth) return;
     cb.reported.add(name);
@@ -829,11 +838,35 @@ class Checker {
     }
     const tp = this.curTypeParams;
     const legalRet = new Set<string>(["static"]);
-    const bindings = fn.params.map((p, i): Binding => {
-      if (this.isViewTy(p.ty)) legalRet.add(`in:${p.name}`);
-      if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
-      return this.paramBinding(p, i);
-    });
+    // Q4 选 A（结构修复，设计卡 FC-7）：将本模块与已装载模块的顶层 static / @tls static 统一登记为只读、非拥有绑定，
+    // 让赋值、own、drop、隐式复制、整体 return、闭包捕获等全部 lookup 入口复用同一套规则，无需逐处特判
+    const staticBindings: Binding[] = [];
+    if (this.model.statics !== undefined && this.model.statics.size > 0) {
+      for (const [key, ty] of this.model.statics) {
+        staticBindings.push({
+          name: key,
+          mutable: false,
+          owned: false,
+          storage: this.classify(ty),
+          state: "alive",
+          ty,
+          origin: new Set(["static"]),
+          lockSrc: new Set(),
+          isParam: false,
+          isStatic: true,
+          mode: null,
+          seq: this.seqCounter++,
+        });
+      }
+    }
+    const bindings = [
+      ...staticBindings,
+      ...fn.params.map((p, i): Binding => {
+        if (this.isViewTy(p.ty)) legalRet.add(`in:${p.name}`);
+        if (placeCanEscape(this.model, p, tp)) legalRet.add(`place:${p.name}`);
+        return this.paramBinding(p, i);
+      }),
+    ];
     this.legalRet = legalRet;
     this.stack = [bindings];
     this.checkStmt(fn.body);
@@ -1872,7 +1905,7 @@ class Checker {
       }
       if (b.storage === "unique" || b.storage === "shared") {
         if (!b.owned) {
-          this.err(E0211, span, `不能把借用的 ${path.name} 当作拥有值返回`);
+          this.err(E0211, span, `不能把借用的 ${this.bindLabel(path.name, b.isStatic)} 当作拥有值返回`);
           return;
         }
         b.state = "moved";
@@ -2240,6 +2273,7 @@ class Checker {
       const b = this.lookup(nm);
       if (b === null) return null;
       if (!b.owned && b.lockSrc.size > 0) return [...b.lockSrc];
+      if (b.isStatic === true) return ["static"];
       const suffix = path.length > 0 ? `:${path.join(".")}` : "";
       return [b.isParam ? `place:${b.name}@${b.seq}${suffix}` : `local:${b.name}@${b.seq}${suffix}`];
     }
@@ -3062,11 +3096,11 @@ class Checker {
     const b = this.lookup(path.name);
     if (b === null) return;
     if (b.state === "moved") {
-      this.err(E0201, e.span, `绑定 ${path.name} 已移交，不能再复制`);
+      this.err(E0201, e.span, `绑定 ${this.bindLabel(path.name, b.isStatic)} 已移交，不能再复制`);
       return;
     }
     if (this.partialMoved(b, path.fields)) {
-      this.err(E0201, e.span, `${path.name} 的字段已移出，不能再读取该路径（部分移出）`);
+      this.err(E0201, e.span, `${this.bindLabel(path.name, b.isStatic)} 的字段已移出，不能再读取该路径（部分移出）`);
       return;
     }
     this.exclusivePlace(e, e.span); // C3.3 M5：mut dyn 独占借用期禁只读复制（E0106）
@@ -3075,7 +3109,8 @@ class Checker {
     if (ty === null) { skip("E0211-copy", "capability", `${e.span.file}:${e.span.startLine}`); return; }
     if (this.heapUnbox(e)) return; // D97：隐式脱壳已在叶子上报 E0216
     if (this.classify(ty) === "unique") {
-      const where0 = path.fields.length > 0 ? `${path.name}.${path.fields.join(".")}` : path.name;
+      const label = this.bindLabel(path.name, b.isStatic);
+      const where0 = path.fields.length > 0 ? `${label}.${path.fields.join(".")}` : label;
       const where = e.kind === "deref" ? `*${where0}` : where0; // P-28：显式解引用的整值读取
       this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own${e.kind === "deref" ? "（拆盒写 own *p；只读借用直接传 foo(*p)）" : ""}`);
     }
@@ -3113,13 +3148,14 @@ class Checker {
     const b = this.lookup(path.name);
     if (b === null) return;
     if (b.state === "moved") {
-      this.err(E0201, cur.span, `绑定 ${path.name} 已移交，不能再 own`);
+      this.err(E0201, cur.span, `绑定 ${this.bindLabel(path.name, b.isStatic)} 已移交，不能再 own`);
       return;
     }
     if (!b.owned) {
+      const label = this.bindLabel(path.name, b.isStatic);
       this.err(E0211, cur.span, b.deferredOwn === true
-        ? `绑定 ${path.name} 在守卫 / && 右侧里只是借用，没有可移交的所有权：own 绑定要等该臂被选中（整个条件为真）之后才移出（core/02 §4.3）`
-        : `绑定 ${path.name} 只是借用，没有可移交的所有权`);
+        ? `绑定 ${label} 在守卫 / && 右侧里只是借用，没有可移交的所有权：own 绑定要等该臂被选中（整个条件为真）之后才移出（core/02 §4.3）`
+        : `绑定 ${label} 只是借用，没有可移交的所有权`);
       return;
     }
     // E0219：drop 钩子里禁整体消费 self（core/02 §3.4 第 5 条；字段级拆出属 E0214 豁免）
@@ -3376,7 +3412,7 @@ class Checker {
     }
     const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || [...b.origin].some(isArenaMutSliceOrigin) || pathThroughArena);
     if (!b.mutable && !arenaMutWritable) {
-      return target.kind === "assign" ? `不能给只读绑定 ${base} 赋值` : target.fallback;
+      return target.kind === "assign" ? `不能给只读绑定 ${this.bindLabel(base, b.isStatic)} 赋值` : target.fallback;
     }
     if (isWholeAssign) return null;
 
@@ -4130,7 +4166,8 @@ class Checker {
         // 捕获表先行求值：own 移交、mut 需可变位置、copy / 默认按读
         // guard 被闭包捕获（next/05 §5.2）：闭包可能活得比 guard 的词法区间长，W0201
         for (const c of e.captures) {
-          const cb = c.init === null ? this.lookup(c.name) : null;
+          const capSrc = c.srcName ?? c.name;
+          const cb = c.init === null ? this.lookup(capSrc) : null;
           const ct = c.init !== null ? this.tyOf(c.init) : (cb?.ty ?? null);
           // `rcheck` 围栏的 guard 逃逸归 E0227（decl_check），不叠 W0201
           if (containsGuard(this.model, ct) && cb?.guardSrc?.some((g) => g.kind === "fence") !== true) this.warnGuard(c.span, `guard ${c.name} 被闭包捕获：闭包的寿命不再由词法区间保证（next/05 §5.2）；确需如此，在函数上写 @safe("申明寿命为什么安全")`);
@@ -4144,10 +4181,12 @@ class Checker {
                 this.err(E0225, c.span, `copy 捕获的值不是 TrivialCopy / SharedValue 类型`);
               }
             }
-            this.checkExpr(c.init);
+            if (c.mode === "own") this.ownPlace(c.init);
+            else this.checkExpr(c.init);
             continue;
           }
-          const ident: BcExpr = { kind: "ident", name: c.name, span: c.span };
+          const capSrc = c.srcName ?? c.name;
+          const ident: BcExpr = { kind: "ident", name: capSrc, span: c.span };
           if (c.mode === "own") this.ownPlace(ident);
           else if (c.mode === "mut") {
             if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
@@ -4155,10 +4194,10 @@ class Checker {
             else this.checkPlaceWritable({ kind: "mut_use", expr: ident, fallback: "mut 捕获需要 var 或 mut 绑定" }, c.span);
           } else if (c.mode === "copy") {
             // E0225：同上，按被借绑定类型判定
-            const b = this.lookup(c.name);
+            const b = this.lookup(capSrc);
             const ct = b?.ty ?? null;
             if (ct !== null && (this.isViewTy(ct) || this.classify(ct) === "unique")) {
-              this.err(E0225, c.span, `copy 捕获的 ${c.name} 不是 TrivialCopy / SharedValue 类型`);
+              this.err(E0225, c.span, `copy 捕获的 ${this.bindLabel(capSrc, b?.isStatic)} 不是 TrivialCopy / SharedValue 类型`);
             }
             this.checkExpr(ident);
           } else this.checkExpr(ident);
@@ -4197,8 +4236,9 @@ class Checker {
         // （core/03 §2：捕获的视图可流出闭包，拦截点在调用结果 g() 的 Origin 继承）。
         // unknown / temp 不合法：证不出的照旧拦。
         for (const c of e.captures) {
+          const capSrc = c.srcName ?? c.name;
           const org =
-            c.init !== null ? this.originSet(c.init, true).org : (this.lookup(c.name)?.origin ?? new Set<string>());
+            c.init !== null ? this.originSet(c.init, true).org : (this.lookup(capSrc)?.origin ?? new Set<string>());
           for (const t of org) {
             const r = this.tokRootForm(t);
             if (r !== "unknown" && r !== "temp") clLegal.add(r);
@@ -4212,11 +4252,23 @@ class Checker {
         };
         // own / copy 捕获在体内是闭包环境盒中的独立绑定（m-2 修复）：
         // 外层位已移交 / 复制，体内名重新绑定为 Alive 的闭包自有值；
-        // mut / 默认借用捕获仍解析到外层位置（借用共享同一位）。
+        // mut / 默认借用捕获仍解析到外层位置（借用共享同一位；简写捕获静态时按 c.name 映射只读非拥有视图）。
         const capBinds: Binding[] = [];
         for (const c of e.captures) {
-          if (c.mode !== "own" && c.mode !== "copy") continue;
-          const b = this.lookup(c.name);
+          const capSrc = c.srcName ?? c.name;
+          const b = this.lookup(capSrc);
+          if (c.mode !== "own" && c.mode !== "copy") {
+            if (c.srcName !== undefined && c.srcName !== c.name && b !== null) {
+              capBinds.push({
+                ...b,
+                name: c.name,
+                origin: new Set(b.origin),
+                lockSrc: new Set(),
+                seq: this.seqCounter++,
+              });
+            }
+            continue;
+          }
           const ty = c.init !== null ? this.tyOf(c.init) : (b?.ty ?? null);
           capBinds.push({
             name: c.name,
@@ -4289,7 +4341,7 @@ class Checker {
                   for (const c of x.captures) {
                     const locals = c.init !== null
                       ? this.r4LocalsOf(c.init)
-                      : (this.lookup(c.name)?.arenaDomainSrc?.r4Locals ?? []);
+                      : (this.lookup(c.srcName ?? c.name)?.arenaDomainSrc?.r4Locals ?? []);
                     emitLocalArenaEscapeIfUnmoved(this.arenaEmit, c.span, "closure", locals, this.movedOutLocalArenas);
                   }
                 } else {

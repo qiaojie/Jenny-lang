@@ -1,0 +1,10 @@
+// case: E0704-N5
+// spec: next/02 §5.1、§5.2（台账 D245 ③ B4）：全局 static shared(mutex) 持含 gc S（!Send）的结构体报 E0704
+// expect: E0704
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { x: i64 }
+struct Doc { g: gc S }
+static G_DOC: shared(mutex) Doc = new shared(mutex) Doc { g: new gc S { x: 1 } }

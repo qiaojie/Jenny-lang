@@ -1,0 +1,15 @@
+// case: E0345-N331
+// spec: core/01 §1.4；next/00 §5.1（台账 D242）：结果类型 i64 ! E1 匹配 err(E2.A) 时错误类型不相容报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+pub error E1 { A }
+pub error E2 { A }
+
+fn mk() -> i64 ! E1 { return 1 }
+
+fn f() -> i64 {
+  if mk() is err(E2.A) { return 1 }
+  return 0
+}
