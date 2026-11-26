@@ -29,3 +29,13 @@ cd h05_pair && node <副本>/compiler/src/jenny.ts run case.jn --all
 | :-: | :-- | :-- | :-- | :-- |
 | R01 | `r01_vec_get_opt_requires.jn` | `vec.jni` 的 `Vec.get_opt` 加 `requires 0 <= i && i < self.len()` | `INDEX_OUT_OF_BOUNDS`（零改 `jrt.ts` 自动生效） | 首轮：静默返回 `null`；返工后：报 `INDEX_OUT_OF_BOUNDS`，`jrt_tests` R1 守卫变红 |
 | R02 | `r02_array_get_opt_requires.jn` | `scalars.jni` 的 `[N]T.get_opt` 加同样的 `requires` | 同上 | 返工后：**静默返回 `null`**（表键 `[N]T.get_opt` 与运行期宿主名 `Array` 对不上，台账 `D283`）；`jrt_tests` R1 守卫因键清单不一致变红 |
+
+## 定点复核轮追加（2026-11-26，`D283` 修复，验收对象 `667d3643`）
+
+H01～H06 原样重跑，与上一轮逐格一致。
+
+| 编号 | 文件 | 前置改动（导出副本） | 期望 | 实测 |
+| :-: | :-- | :-- | :-- | :-- |
+| R02 | `r02_array_get_opt_requires.jn` | `scalars.jni` 的 `[N]T.get_opt` 加 `requires 0 <= i && i < self.len()` | `INDEX_OUT_OF_BOUNDS` | **报 `INDEX_OUT_OF_BOUNDS`**（`Array.get_opt(i) 下标 5 不在 [0, 2)`），`D283` 已修 |
+| R03 | `r03_string_slice_requires.jn` | `string.jni` 的 `String.slice` 加 `requires 0 <= start && 0 <= len && start + len <= self.len()` | 内部错误失败关闭（长度口径待 `D170`） | 抛“`jrt 内部错误：内建前置条件 String.slice 需要 self.len()，但宿主 String 尚未提供对齐的运行期长度…`” |
+| D287 | `d287_drop_heap_closure_call.jn` | 无 | 范围外基线缺陷 | `check` 零诊断；`run --unchecked` 两格都报 `READ_MOVED`（基线 `59a0b130` 同样零诊断） |

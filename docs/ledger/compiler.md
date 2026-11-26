@@ -80,7 +80,8 @@
 | [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
-| [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 待验收 | T-20261126-builtin-size-index-faults（合入前追加） |
+| [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
+| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1011,6 +1012,20 @@
   - 开放（Minor；验收线登记，本单引入的潜在缺口，当前无行为影响，守卫测试可拦）
   - → 已排单（用户 2026-11-26 定合入前修复，`agy-code` 在本单分支追加，见交接单“追加：合入前修复 `D283`”）
   - → **已修，待独立验收**（2026-11-26 `agy-code`，`T-20261126-builtin-size-index-faults` 返工 2：在零依赖叶子 `compiler/src/core/builtin_precond_hosts.ts` 唯一定义规范宿主名与 next/10 宿主列映射，`builtin_sync.ts` 删特判查表并对未登记宿主失败关闭，`jrt.ts` `builtinHostOf`/`builtinLenForPrecond`/`checkBuiltinPreconditions` 共用常量且对 `selfLen === null` 的 `self.len()` 规则抛内部错误失败关闭；`jrt_tests.ts` 补全 13 类宿主 1:1 对齐与失败关闭守卫，导出副本 M8 实测 `[N]T`、`arena T`、`arena str` 零改 `jrt.ts` 自动生效）
+  - → **已验收（根本，报告 2026-11-26_builtin_size_index_faults_acceptance_rework2.md）**（2026-11-26 `claude-acceptance` 定点复核；M8 复做自动生效，宿主映射篡改与 `literal` 误判两刀变异均使守卫变红，`String.slice` 加 `requires` 时按内部错误失败关闭）
+
+### D287
+
+> **`drop` 掉 `heap fn` 闭包绑定后再调用，检查器漏报（运行期 `READ_MOVED`）**
+
+- **来源**：2026-11-26 `claude-acceptance` 定点复核 `T-20261126-builtin-size-index-faults`（`D283`）时跑新种子 `fuzz.ts --n 3000 --seed 20280030` 发现：种子 `E0345/E0345-P87.jn`，变异“插入 drop cb”（报告 [`2026-11-26_builtin_size_index_faults_acceptance_rework2.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework2.md)，复现件 `docs/tests/2026-11-26_builtin_size_index_faults_probes/d287_drop_heap_closure_call.jn`）
+- **归属**：所有权检查（`verify/ownership_checker.ts` 一带）：调用表达式的被调者是局部 `heap fn` 绑定时，没有核对它的移交状态
+- **运行违例**：是（内存：读已移交槽 `READ_MOVED`，即释放后使用）
+- **现象**：`val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }` 之后 `drop cb`，再 `return cb()`，`check` 零诊断；带错误通道的 `cb()?` 也一样。`run --unchecked` 两种都报 `[READ_MOVED] 槽 cb 已移交`
+- **基线对照**：基线 `59a0b130` 导出副本同一种子同样报 1 例内存健全性缺陷，复现件同样零诊断；与本单（只改 `jrt` 前置条件与生成器）根因无关
+- **修法 / 关闭条件**：调用表达式的被调者若是值绑定（`heap fn` / `fn` 值 / `dyn` 可调用），先按“使用”核对移交状态，已 `drop` 或已 `own` 移交报 `E0201`（或规范指定码）；补 spec_corpus 反例两条（普通调用、`?` 调用），E23 / fuzz 复跑该种子 0 缺陷
+- **状态轨迹**：
+  - 开放（Major，健全性；验收线登记，基线既有，与本单根因独立）
 
 ## 临时措施
 

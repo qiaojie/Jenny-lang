@@ -193,3 +193,12 @@
   - `node tools/regress.ts --catalog`：**309 / 309 一致**；`node tools/docs_audit.ts`：**失效链接 0 个**；
   - `node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop`：将在紧邻文档提交后于最终 HEAD 复测并保证退出码 0。
 - **下一步：** 交 `claude-acceptance` 做 `D283` 定点复核。
+
+## 复核结论（返工 2：D283）
+
+- **结论：** 已验收
+- **验收方和时间：** `claude-acceptance`，2026-11-26；验收对象 `667d3643`
+- **报告：** [`2026-11-26_builtin_size_index_faults_acceptance_rework2.md`](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework2.md)
+- **门禁实测：** `regress --full` 41/41，E16x 差异 0；`--catalog` 309/309；`preflight` 通过；`impact_scan` 只有预测内 1 条。
+- **`D283`：** 宿主名只在一处定义、生成侧与运行期侧都失败关闭，属根本解决。M8 复做后自动生效；篡改映射、`literal` 误判两刀变异都让守卫变红。台账 `D283` 已验收。
+- **范围外新登记：** fuzz 种子 `20280030` 撞出 1 例基线既有内存健全性缺陷，登记 `D287`（🔴 Major）：`drop` 掉 `heap fn` 闭包后再调用，检查器漏报。与本单根因无关，不阻塞合入。

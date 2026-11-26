@@ -1,0 +1,24 @@
+error PropErr {
+    Bad
+}
+
+fn may_fail(x: i64) -> i64 ! PropErr {
+    return x
+}
+
+// 基线既有：drop 之后再调用 heap 闭包，检查器零诊断，jrt 报 READ_MOVED
+fn run_case(k: i64) -> i64 ! PropErr {
+    val cb: heap fn() -> void ! PropErr = new heap fn[copy k]() -> void ! PropErr {
+        may_fail(k)?
+    }
+    drop cb
+    cb()?
+    return k + 3
+}
+
+// 对照：不带 ? 的普通调用
+fn run_case2(k: i64) -> i64 {
+    val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }
+    drop cb
+    return cb()
+}
