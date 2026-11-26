@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：0181edf1
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：ffa8c7e2
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h36m（Agent 1h23m + 测试 12m26s）；消耗：agy 2.05M · claude 15.94M ($7.89)
 
 ## 状态迁移
@@ -29,6 +29,7 @@
 | 2026-11-26 17:49:40 +09:00 | BLOCKED_HUMAN | BLOCKED_HUMAN | 决策 Q3：选 A（保持暂停）；已在工作树合并 origin/develop  |
 | 2026-11-26 17:50:04 +09:00 | BLOCKED_HUMAN | MERGE_GATE | retry：从最近干净状态回到 MERGE_GATE（保留 sessionId 与现场） |
 | 2026-11-26 17:50:07 +09:00 | MERGE_GATE | BLOCKED_HUMAN | 预演合并冲突（0 个文件）；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q4.md |
+| 2026-11-26 18:03:18 +09:00 | BLOCKED_HUMAN | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
