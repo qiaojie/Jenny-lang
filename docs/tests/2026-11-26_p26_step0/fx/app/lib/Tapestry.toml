@@ -1,0 +1,7 @@
+[package]
+name = "lib"
+version = "0.1.0"
+
+[modules]
+a = { path = "a.jn", vis = "pub" }
+inner = { path = "inner.jn", vis = "pkg" }

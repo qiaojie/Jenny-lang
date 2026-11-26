@@ -1,0 +1,5 @@
+module paired_def_jn_only
+
+pub struct Cfg {
+  pub timeout: i64 = 30,
+}

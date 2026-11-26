@@ -1,0 +1,7 @@
+module app
+import lib.a
+import app.sib
+
+pub fn ok_pub(s: a.S, l: sib.L) -> i64 {
+  return s.y + l.z + l.y
+}

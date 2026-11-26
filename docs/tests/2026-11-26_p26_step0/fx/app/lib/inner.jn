@@ -1,0 +1,11 @@
+module lib.inner
+
+pub struct ReExported {
+  secret: i64,
+  pkg mid: i64,
+  pub ok: i64,
+}
+
+pub fn mk_re() -> ReExported {
+  return ReExported { secret: 1, mid: 2, ok: 3 }
+}

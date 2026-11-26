@@ -1,0 +1,6 @@
+module variant_vis_enum
+
+pub enum E {
+  V { pub x: i64, pkg y: i64 },
+  W,
+}

@@ -1,0 +1,4 @@
+module app.sib
+
+pub struct L { x: i64, pkg z: i64, pub y: i64 }
+pub fn mkl() -> L { return L { x: 1, z: 2, y: 3 } }

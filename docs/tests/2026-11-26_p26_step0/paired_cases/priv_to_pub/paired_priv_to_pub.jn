@@ -1,0 +1,6 @@
+module paired_priv_to_pub
+
+pub struct Box2 {
+  pub x: i64,
+  pub y: i64,
+}

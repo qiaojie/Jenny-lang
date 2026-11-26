@@ -1,0 +1,9 @@
+```jenny_decl
+module paired_inv_ok_omit
+
+pub struct Counter {
+  n: i64 = 0,
+  pub cap: i64,
+  invariant self.n <= self.cap
+}
+```
