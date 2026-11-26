@@ -233,13 +233,121 @@
 
 ## 需留意事项（告知）
 
-1. **三项同源小问题按 SOP §4.3 连带修复纳入本单（§2.2）：** `AssignStmt` 中 `heap Alias` 未展开别名、`blueprint_signature.ts:499` 漏检 `.jni` 私有字段 vs `.jn` 写 `pub`/`pkg`、`impl` 内 `other: Self` 未展开 `selfImpl`，均满足同触点、规范明文、小改动、边界可控四项门槛。
+1. **三项同源小问题按 SOP §4.3 连带修复纳入本单（§2.2）：** `AssignStmt` 中 `heap Alias` 未展开别名（`check.ts`）、`blueprint_signature.ts` 漏检 `.jni` 私有字段 vs `.jn` 写 `pub`/`pkg`、`impl` 内 `other: Self` 未展开 `selfImpl`（`member_access.ts`），均满足同触点、规范明文、小改动、边界可控四项门槛，已全部落地为根本解决。
 2. **`M1-b`（空字段结构体模式 `a.S {}`）基线行为已随 `D82` 变化：** P-26 `v2` 起草（2026-11-11）后，2026-11-16 落地的 `D82` 规定静态类型为结构体 `R` 时 `R {}` 属恒真类型测试报 `E0319`；本单落地后 `a.S {}` 维持 `E0319` 且不叠报 `E0519`（符合 FV-12）。
 3. **`library/builtin/` 无修饰符顶层声明实测为 18 处（全部带 `@builtin`）：** 交接单派发前核对写作 19 处，全仓 AST 扫描实测精确为 18 处（`arena.jni` 5、`domains.jni` 4、`marker.jni` 4、`scalars.jni` 5），全部带 `@builtin(...)` 并被 `E0118` 豁免，`library/` 零新增诊断。
-4. **只读历史探针目录的预期 `impact_scan` 变化：** `docs/tests/2026-11-11_d61_field_visibility_probes/` 保持只读不改，其内 8 个文件（`E0519` 1 + `E0118` 7）将进入 `newReject`、10 个文件（`E0114`/`E0118`/`E0105`）将进入 `otherChange`，已全部精确写入 `impact-predict`；`library/`、`benchmarks/`、`compiler/tests/`（改完 `E0513-P1/lib/ty.jn` 后）均为 0 新增拒绝、0 新增接受。
+4. **只读历史探针目录的预期 `impact_scan` 变化：** `docs/tests/2026-11-11_d61_field_visibility_probes/` 保持只读不改，提交态 `67b077a4` 双遍 `impact_scan`（默认与 `--allow-vnext`）实测结果均为 8 个 `newReject`（`E0519` 1 + `E0118` 7）、0 个 `newAccept`、10 个 `otherChange`（`E0114`/`E0118`/`E0105`），与 `impact-predict` 逐文件精确一致；`library/`、`benchmarks/`、`compiler/tests/`（改完 `E0513-P1/lib/ty.jn` 后）均为 0 新增拒绝、0 新增接受。
+5. **`delegate` 目标字段新增 `E0339` 存在性检查（第 0 步核对 #2）：** 依 FV-3“先判存在（`E0339`）、再判可见（`E0519`）”，在 `decl_rules.ts` 的 `StructDecl` 与 `ImplDecl` 的 `DelegateClause` 上补充了目标字段存在性检查（缺字段报 `E0339`）；提交态 `--allow-vnext` `impact_scan` 全仓 5,183 可比文件实测命中 0 处。
+6. **`ModulePaths.canSee` 保留原式等价说明（第 0 步核对 #4）：** `ModulePaths.canSee(vis, f)` 服务于外部模块导入成员导出（无修饰符恒返回 `false`，`pkg` 按 `this.currentPkg !== null && f.pkgId !== undefined && f.pkgId === this.currentPkg` 判定）；本单在同文件 `resolve/module_paths.ts` 新增导出 `canSeeInModule(vis, defModKey, useModKey, sharedPackage)` 供字段可见性消费，同时保留 `ModulePaths.canSee` 原判定式逐字不变，避免无清单模式或未盖章文件在空串/null 边界上引入任何语义漂移。
+7. **`jrt` 既有能力边界（非本单回归）：** `jrt` 暂未实现结构体 `match`/`val` 解构执行与函数类型字段直接方法式调用（`r.pub_cb(10)`），对应正例（`E0519-P4`、`E0519-P6`）已按 `spec_corpus` 规范写明 `exec: skip` / `exec: driver` 并在 E23 差分中保持 0 类型缺陷；不影响已通过检查程序的 `jrt` 行为（FV-11）。
 
 ---
 
 ## 流程摩擦
 
-1. 提示词 4b 与编排器延迟建表行为存在小缺口：提示词 4b 要求第 0 步从 `docs/orchestrator/batches/B-20261126-p26-field-visibility/fuzz_seeds.json` 的号段顺序取未用种子并规划追加，但该文件在 `STEP0_IMPL` 阶段尚未生成（仅在首次 `allocateFuzzSeed` 时延迟创建）；已通过读取 `tools/orchestrator/store.ts:batchSeedRange("B-20261126-p26-field-visibility")` 算出确定性号段 `[941491000, 941492000)` 并在 §4.3 规划实施期新建/追加登记 `941491000`、`941491001`（不改全局 `docs/tests/fuzz_seeds.json`）。
+1. （第 0 步已报，不重复计入实施期）提示词 4b 与编排器延迟建表行为存在小缺口：提示词 4b 要求第 0 步从 `docs/orchestrator/batches/B-20261126-p26-field-visibility/fuzz_seeds.json` 的号段顺序取未用种子并规划追加，但该文件在 `STEP0_IMPL` 阶段尚未生成（仅在首次 `allocateFuzzSeed` 时延迟创建）；实施期已按确定性号段 `[941491000, 941492000)` 新建该批次表并登记 `941491000`、`941491001`（`phase: "IMPLEMENTING"`），未改动全局 `docs/tests/fuzz_seeds.json`。
+2. 实施期无新增流程摩擦。
+
+---
+
+## 实施记录（IMPLEMENTING，2026-11-26）
+
+### 5.1 做了什么与修复性质清单
+
+本单全部改动均为**根本解决**，**零临时补丁**（无 `TEMP`/`WORKAROUND`）：
+
+| 类别 | 文件与核心符号 | 改动摘要 | 性质 |
+| :--- | :--- | :--- | :-: |
+| 规范真值源 | `docs/design/specs/surface/02_modules_and_blueprint.md` | §1 表加 `E0118`；类型体补 `struct` 字段可见性（2026-11-26 #1）、默认值（P-26 `12a`）、`invariant`（契约免重复）；新增 §1.1 `FV-1`～`FV-13`；§4.3 重导出改指 §1.1；附录 A 补 `E0118`/`E0519` | 根本 |
+| 规范真值源 | `docs/design/specs/next/00_syntax_and_control_flow.md` | 附录 A 新增 `VariantField`（不带 `Visibility`），`FieldList` 改引 `VariantField`（同时覆盖 `EnumVariant` 与 `ErrorVariant`），`FieldDecl` 加旁注 | 根本 |
+| 规范真值源 | `docs/design/specs/next/08_diagnostics_registry.md` | 登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT`（`E0117` 后空号）与 `E0519_FIELD_NOT_VISIBLE`，扩展 `E0114` 结构体一致性说明 | 根本 |
+| 规范真值源 | `docs/design/specs/next/10_builtins_registry.md` | §0 第 5 条补记内建蓝图结构体无修饰符布局字段语义与 `@builtin` 豁免 `E0118` | 根本 |
+| 生成物 | `jenny_grammar.spec.ts`、`index.gen.ts`、`GRAMMAR_CHECKLIST.md`、`registry.gen.ts` | 由 `grammar-sync`、`diag-sync` 自动生成，未手改 | 根本 |
+| 可见性底座 | `compiler/src/resolve/module_paths.ts` (`canSeeInModule`) | 新增模块间可见性单一判定函数（严格比非空 `pkg_id`）；保留 `ModulePaths.canSee` 原式逐字不变 | 根本 |
+| 索引与判定 | `decl_index.ts` (`structModKeys`)、`context.ts` (`curModKey`、`isFieldVisible`、`checkFieldVisible`)、`codes.ts` (`E0519`) | 在 `DeclIndex` 记录结构体定义模块键；`curModKey` 兼顾无清单 `.jni` `jenny_test` 段沿用同文件蓝图模块键；`isFieldVisible` 对 `pub` 先短路、非 `pub` 缺键失败关闭 | 根本 |
+| `E0519` 7 站点 | `member_access.ts`、`check.ts`、`patterns.ts`、`decl_rules.ts` | ① 读字段（含 `Self` 展开、arena `@safe` 保持触发防 `W0307`）；② 写字段（`AssignStmt` 单趟段循环 + 连带修 C3 `heap Alias` 展开，`lvalueType` 纯定型）；③ 构造 `FV-5(b)`（含 `new heap`/`new stack`/`fill` 命名）；④ 解构 `11a`；⑤ 函数类型字段调用；⑥ 类型集全候选投影；⑦ `delegate` 先判 `E0339` 再判 `E0519` | 根本 |
+| `VariantField` | `syntax/core_decl/index.ts` (`parseVariantField`)、`production_probes.ts`、`coverage_table.ts` | 变体记录载荷字段遇 `pub`/`pkg` 报 `E0105`，更新覆盖表与产生式计数（141→142） | 根本 |
+| 配对 `E0114` | `frontend/blueprint_signature.ts` (`typeBodyDiffs`) | 补齐 `struct` 字段可见性（禁 `.jn` 对 `.jni` 私有字段单方面加修饰符）、字段默认值、以及 `invariant` 一致性（`.jn` 可省略沿用 `.jni`，不可单方面新增或矛盾） | 根本 |
+| 蓝图 `E0118` | `frontend/forbid.ts`、`verify/syntax_checker.ts` (`checkPrivateInBlueprint`)、`sema/check.ts`、`check_file.ts` | 拦截 `.jni` 蓝图 8 类无修饰符顶层声明（`@builtin` 与结构体私有字段豁免），按文件级坐标去重保证直检 `.jni` 单报且行号零偏移 | 根本 |
+| 语料与测试 | `spec_corpus/{E0519,E0118,E0114,E0105}`、`E0513-P1/lib/ty.jn`、`tests/{grammar,parser,diagnostics}/run_tests.ts`、`regression_catalog.md` | 新增 75 条语料（每分支独立文件），迁移 `E0513-P1/lib/ty.jn` 补 `pub`，新增直检 `.jni` 与 `jenny_test` 单测，同步计数快照与回测清单 | 根本 |
+
+### 5.2 第 0 步核对补充（8 项）逐条落实
+
+1. **撤回变异 #5（`mergePairedAst`）**：新增跨模块配对省略锚点 `E0519-P8`（`.jn` 合法省略 `.jni` 的 `pub` 与默认值，下游读写与省略默认值构造零诊断）；变异 M5 实测 `E0519-P8` 变红（`0/1`）。
+2. **`delegate` 撤回变异与 `E0339` 口径**：新增 `E0519-N42` / `P10`（`vnext: true`），变异 M8 实测 `E0519-N42` 变红（`0/1`）；`delegate` 目标 `E0339` 存在性检查已登记至告知项 #5，`--allow-vnext` `impact_scan` 实测命中 0 处。
+3. **使用点模块键与两组补充探针**：`curModKey` 取自当前文件 `moduleKeyOf`（无清单 `.jni` `jenny_test` 无 `module` 头时沿用同文件蓝图段模块键）；① `diagnostics/run_tests.ts` 新增包模式（`Tapestry.toml`）与无清单直检（`pkg === null`）双入口 `.jni` `jenny_test` 读写私有字段测试（均零诊断）；② `E0519-P9` 验证依赖模块自身 `impl` 访问自身私有字段（零诊断且 `jrt` 实跑断言通过）。
+4. **`ModulePaths.canSee` 等价性**：保留 `ModulePaths.canSee` 原式不动，新增 `canSeeInModule` 专供字段可见性；双遍 `impact_scan` 零意外佐证无语义漂移。
+5. **`isFieldVisible` `pub` 短路**：`if (field.vis === "pub") return true;` 置于 `structModKeys.get` 之前，缺键失败关闭仅作用于非 `pub` 字段。
+6. **内嵌 `.ts` 测试改写登记**：见下方 §5.5“测试改写”（除计数快照同步与 1 处预期的 `E0513-P1/lib/ty.jn` 外，其余 `compiler/tests/**/*.ts` 均零变红、无需改写）。
+7. **`surface/02 §1` 引用出处**：类型体细化条文精确分别引用用户 2026-11-26 #1（字段可见性）、P-26 §4.5 `12a`（字段默认值）与本节“契约免重复”条款（`invariant`）。
+8. **`new stack` 探针**：新增成对语料 `E0519-N27`（`new stack [n]a.WithDef { fill: a.WithDef { pub_v: 1, priv_d: 9 } }` 报 `E0519`）与 `E0519-P11`（省略带默认值的私有字段，零诊断且 `jrt` 实跑通过）。
+
+### 5.3 G2 跑红实测与 FC 防线行号映射
+
+- **G2 先写用例跑红（实现前基线 `a03387cd`）**：75 条新增语料实跑 `spec_corpus.ts --only=...`：**run 16/75 通过，59 条失败跑红**（全部 42 条 `E0519-N1`～`N42` 缺 `E0519`［其中 `N24` 误报 `E0314`］、全部 8 条 `E0118-N1`～`N8` 缺 `E0118`、5 条 `E0114-N36/N38`～`N41` 缺 `E0114`、全部 4 条 `E0105-N22`～`N25` 缺 `E0105`；15 条新增正例与 1 条既有逻辑已覆盖的 `E0114-N37` 均绿）。实现后同一命令实测 **75/75 全部通过**。
+- **FC-1～FC-11 落地行号映射**：
+  - `FC-1`（所有读/借用形态）：`compiler/src/verify/decl_check/member_access.ts:407-432`
+  - `FC-2`（写/复合赋值/唯一所有者覆写与 `.take()`）：`compiler/src/verify/decl_check/check.ts:1946-1988` + `member_access.ts:427`
+  - `FC-3`（构造 `FV-5(b)` / `new heap` / `new stack` / `fill`）：`compiler/src/verify/decl_check/patterns.ts:599-622`
+  - `FC-4`（模式 `11a` 全部位置）：`compiler/src/verify/decl_check/patterns.ts:64-76`
+  - `FC-5`（函数类型字段直接/括号调用）：`compiler/src/verify/decl_check/member_access.ts:278-281`
+  - `FC-6`（类型集约束全候选投影）：`compiler/src/verify/decl_check/member_access.ts:384-392`
+  - `FC-7`（`delegate` 存在性与可见性）：`compiler/src/verify/decl_check/decl_rules.ts:508-514, 687-698`
+  - `FC-8`（配对 `struct` `E0114` 与 `mergePairedAst`）：`compiler/src/frontend/blueprint_signature.ts:491-525`、`compiler/src/module/package.ts:547-550`
+  - `FC-9`（`.jni` 8 类无修饰符顶层声明 `E0118`）：`compiler/src/verify/syntax_checker.ts:178-209`、`compiler/src/sema/check.ts:210-226`、`compiler/src/check_file.ts:204-224`
+  - `FC-10`（变体载荷 `VariantField` `E0105`）：`compiler/src/syntax/core_decl/index.ts:102-122, 158`
+  - `FC-11`（`isFieldVisible` `pub` 短路 + 缺键失败关闭）：`compiler/src/verify/decl_check/context.ts:770-791`、`compiler/src/resolve/module_paths.ts:25-44`
+
+### 5.4 G4 提交态实测验证（提交 `67b077a4` 导出副本）
+
+全部门禁均在 `git archive 67b077a4` 的独立导出副本上实测（对比基准 `origin/develop` @ `26794597`）：
+
+1. **`regress.ts` + `--catalog`**：**41 / 41 项全部通过**（总耗时 452.0s，并发执行）；`--catalog` 覆盖校验 **309 / 309 一致**：
+   - `E1` `grammar-check`：通过，零漂移（142 条产生式）；
+   - `E2` `diag-check`：通过（139 码 / 28 别名 / 24 panic 名）；
+   - `E3` `attr-check`：通过（11 属性）；
+   - `E26` `builtin-check`：通过（56 类 / 3 错误 / 50 常量 / 352 方法）；
+   - `E5` `grammar` 17/17、`E8` `parser` 33/33、`E11` `diagnostics` 22/22（编译器使用名 111）、`E19` `tsc` 0 错误；
+   - `E16` `spec_corpus --strict`：**2288 条（run 2259/2259，gap 25，known 4）**；
+   - `E23` 参考执行差分：**0（内存）/ 0（类型）健全性缺陷**，已知缺口 0；
+   - `E24` 差分模糊（默认种子 1）：**0（内存）/ 0（类型）健全性缺陷**；
+   - `E34` 能力缺口门禁：2372 单元，0 次 `capability` 跳过；`E37` 模块级状态守卫：15/15 一致（零新增模块级可变状态）。
+2. **`patch_census.py`（`67b077a4` vs `origin/develop`）**：全表合计 `S:51 F:21 T:6 R:301 W:107 K:38 G:9` vs 基准 `S:51 F:21 T:6 R:301 W:107 K:38 G:9`，**全部 7 列净变化均为 0**。
+3. **双新种子 Fuzz（`n=3000`，批次号段 `[941491000, 941492000)`，已写入本批次 `fuzz_seeds.json`）**：
+   - 种子 `941491000`：变异体 2150（跳过 850），参考执行 288,083 步，R5b 不可达变多 0，接受 376（干净 266 / 未验证 110），**健全性缺陷 0（内存）/ 0（类型）**；
+   - 种子 `941491001`：变异体 2167（跳过 833），参考执行 327,312 步，R5b 不可达变多 0，接受 354（干净 259 / 未验证 95），**健全性缺陷 0（内存）/ 0（类型）**。
+4. **双遍 `impact_scan`（默认 & `--allow-vnext`，可比文件 5,183，当前树 5,349）**：
+   - 默认与 `--allow-vnext` 结果完全一致：**相同 5165；新增拒绝 8；新增接受 0；其他诊断变化 10**；内容不同 1（`E0513-P1/lib/ty.jn`）；
+   - 全部 8 条新增拒绝与 10 条其他诊断变化 100% 命中 `impact-predict`（均在只读历史目录 `docs/tests/2026-11-11_d61_field_visibility_probes/`），**意外变化 0**，`library/` 与 `benchmarks/` 均 **0 新增诊断**，`delegate` 目标 `E0339` **0 命中**。
+5. **11 项撤回变异自证（导出副本逐一注入、单测后还原，11/11 全部变红）**：
+   - `M1` 读站点跳过 `checkFieldVisible` → `E0519-N1/N3/N6` `0/3` ❌ RED
+   - `M2` 写站点跳过 `checkFieldVisible` → `E0519-N14/N16/N19` `0/3` ❌ RED
+   - `M3` 构造改 `FV-5(a)`（省略带默认值私有字段也拒）→ `E0519-P3/P11` `0/2` ❌ RED
+   - `M4` 模式解构跳过 `checkFieldVisible` → `E0519-N30/N31/N32` `0/3` ❌ RED
+   - `M5` `mergePairedAst` 退回以 `.jn` 覆盖 `.jni` → `E0519-P8` `0/1` ❌ RED
+   - `M6` `impl` 块赋予跨模块特权（违反 `FV-7`）→ `E0519-N12` `0/1` ❌ RED
+   - `M7` 类型集投影跳过 `checkFieldVisible` → `E0519-N38..N41` `0/4` ❌ RED
+   - `M8` `ImplDecl` `DelegateClause` 跳过 `checkFieldVisible`（`--allow-vnext`）→ `E0519-N42` `0/1` ❌ RED
+   - `M9` 函数类型字段调用跳过 `checkFieldVisible` → `E0519-N35/N37` `0/2` ❌ RED
+   - `M10` `checkPrivateInBlueprint` 跳过 `E0118` → `E0118` `1/9` ❌ RED
+   - `M11` `parseVariantField` 退回 `parseFieldDecl` → `E0105-N22..N25` `0/4` ❌ RED
+
+### 5.5 测试改写（第 0 步核对 #6）
+
+- **既有语料迁移（1 处，提案 §2.4 预定）**：`compiler/tests/spec_corpus/E0513/E0513-P1/lib/ty.jn` 中 `pub struct W { n: i64 }` 改为 `pub struct W { pub n: i64 }`（该用例测包级孤儿规则，跨包读 `w.n` 非字段可见性反例）。
+- **单测计数快照同步（3 处，常规基线更新）**：`compiler/tests/grammar/run_tests.ts`（141→142）、`compiler/tests/parser/run_tests.ts`（141→142）、`compiler/tests/diagnostics/run_tests.ts`（137→139 码、109→111 编译器使用名，另新增 1 组 P-26/D61/D77 `.jni` 直检与 `jenny_test` 单测）。
+- 其余 `compiler/tests/**/*.ts` 全部内嵌源码测试在 `E0519`/`E0118` 落地后零变红，无额外测试改写。
+
+### 5.6 提交记录
+
+- `da125cb2`：`docs(tasks): P-26 字段可见性第 0 步设计卡、impact-predict 与探针复现件`
+- `7694ee33`（`claude-acceptance`）：第 0 步核对补充
+- `67b077a4`：`[agy-code] feat(spec+compiler): P-26 结构体字段可见性落地（E0519 / VariantField / E0114 / E0118）`
+- 收尾文档提交（紧随本日志更新后提交，含台账、提案状态、批次 `fuzz_seeds.json`、任务日志与交接单汇总）
+
+### 5.7 没做 / 交接
+
+- `D76`（方法 / 关联函数 / 结构体常量可见性）：按 P-26 `#6` 拆出另案，台账保持开放未改；
+- 带 `invariant` 且全 `pub` 字段的警告：按 P-26 `#10` 本切片不加；
+- `regress.ts --full` / `--with-cli`：按交接单第 10 条与实施 SOP §5 留由独立验收线执行；
+- `D61`、`D77` 台账已推进至 `待验收`（轨迹追加“已修，待验收线关闭”），`P-26` 提案状态已标为“实施完成，自检通过，待独立验收”，由验收线核验后关闭并改写“已验收”。

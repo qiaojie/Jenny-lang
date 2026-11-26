@@ -15,9 +15,9 @@
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**D41**](#d41) | 补丁指标未达 G1，多趟求值归并记账待清零 | S5 验收 | 推导引擎 / borrow_cfg | ⚪ 结构债 | 部分关闭 | 推导引擎重构 |
 | [**D46**](#d46) | 多个基准 `.jni` 用 `jenny` 而非 `jenny_decl` 围栏 | S6 实施报告 | benchmarks/ | ⚪ 维护债 | 暂缓 | 基准维护（暂缓） |
-| [**D61**](#d61) | 跨包读写/构造私有字段未强制可见性 | D56 设计 v2 | 规范 + 编译器 | 🟡 Minor | 已拍板 | 随 P-26 切片 |
+| [**D61**](#d61) | 跨包读写/构造私有字段未强制可见性 | D56 设计 v2 | 规范 + 编译器 | 🟡 Minor | 待验收 | 随 P-26 切片 |
 | [**D76**](#d76) | 跨包调用私有/`pkg` 方法未强制可见性 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 开放 | 另案（待提案） |
-| [**D77**](#d77) | 配对 `.jni`/`.jn` 的 `struct` 声明未一致性核对 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 已拍板 | 随 P-26 切片 |
+| [**D77**](#d77) | 配对 `.jni`/`.jn` 的 `struct` 声明未一致性核对 | S2.1c T7 / P-26 | 规范 + 编译器 | 🟡 Minor | 待验收 | 随 P-26 切片 |
 | [**D78**](#d78) | `jrt` 外部函数桩返回 `undefined`（`externTmps` 临时兜底） | S2.1c T5 | gen.ts / jrt | 🟡 Minor | 开放 | 阶段 4 外部成员 |
 | [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 开放 | C99 后端前 |
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
@@ -120,6 +120,7 @@
 - **修法 / 关闭条件**：字段可见性写进规范（走规范变更），再按条文实现
 - **状态轨迹**：
   - **已拍板，待 `S2.2` 后独立切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论)：§9 全部 12 项按建议拍板——方案 B 默认模块内私有、`E0519_FIELD_NOT_VISIBLE`、`FV-5(b)`、`11a`、`12a`；落地时关闭）
+  - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；更新 `surface/02` §1.1、`next/00` `VariantField`、`next/08` `E0519_FIELD_NOT_VISIBLE`、`next/10` 布局注记；落地 `canSeeInModule`/`isFieldVisible`/`checkFieldVisible` 覆盖七类受控站点与 `parseVariantField`；新增 `E0519-N1`～`N42` / `P1`～`P12`、`E0105-N22`～`N25` / `P3` 共 59 条语料；自检通过，待独立验收）
 
 ### D76
 
@@ -146,6 +147,7 @@
 - **修法 / 关闭条件**：随 P-26 v2 的裁定项 12 定规则；①② 可先按 `surface/02` §1 现行条文补检查
 - **状态轨迹**：
   - **已拍板，待随 P-26 切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论) `#12`：③ 按 `12a` 拍板——`.jn` 可省略，若写须逐项一致且 `mergePairedAst` 以 `.jni` 为准，不一致复用 `E0317`；①② 按 `surface/02` §1 同切片补检）
+  - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；按 2026-11-26 用户裁定，③ 沿用现行 `surface/02 §1` 的 `E0114`/`E0115` 口径并在 `blueprint_signature.ts` 补齐 `struct` 字段可见性（禁 `.jn` 对 `.jni` 私有字段单方面加修饰符）、字段默认值与 `invariant` 一致性校验，② 已由现行 `E0115` 覆盖；① 登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 并落地 `checkPrivateInBlueprint` 覆盖 8 类顶层声明、`@builtin` 与结构体私有字段豁免；新增 `E0118-N1`～`N8`/`P1`、`E0114-N36`～`N41`/`P21`、`E0519-P8` 共 17 条语料及直检 `.jni` 单测；自检通过，待独立验收）
 
 ### D78
 
