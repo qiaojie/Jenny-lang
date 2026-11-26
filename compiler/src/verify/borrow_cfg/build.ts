@@ -43,7 +43,7 @@ import type {
   TypeParam,
 } from "../../core/ast.ts";
 import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
-import { moduleKeyOf } from "../../core/ast.ts";
+import { declKeyOf, moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, StructInfo, VariantInfo } from "../../core/types.ts";
@@ -623,6 +623,9 @@ function buildBcExprNode(e: Expr): BcExpr {
     case "ResultExpr":
       return { kind: "literal", lit: "other", span: e.span };
     case "IdentExpr":
+      if (e.declKey !== undefined && declIdx !== null && declIdx.statics.has(unameOfKey(e.declKey))) {
+        return { kind: "ident", name: e.declKey, span: e.span };
+      }
       return { kind: "ident", name: e.name, span: e.span };
     case "SelfExpr":
       return { kind: "self", span: e.span };
@@ -649,11 +652,20 @@ function buildBcExprNode(e: Expr): BcExpr {
       return { kind: "literal", lit: "int", span: e.span };
     case "OptChainExpr":
       return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: true, span: e.span };
-    case "FieldExpr":
+    case "FieldExpr": {
+      // 台账 D245 ② 返工 F1（设计卡 FC-7）：模块限定静态（如 pkga.T_DOC / pkga.T_DOC.inc）按声明身份还原为静态根与字段/方法投影，不压成 opaque
+      const ref = chainRefs.get(e);
+      if (ref !== undefined && ref.member.kind === "static") {
+        if (ref.rest.length === 0) {
+          return { kind: "ident", name: declKeyOf(ref.member.modKey, ref.member.name), span: e.span };
+        }
+        return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+      }
       // 名字解析判定为模块成员 / 变体 / 关联成员 / 值声明 / 外部路径的点分链去糖为 opaque 引用
       // （与原 PathExpr 一致），只有字段链才是对值根的字段访问（路径提案 §3.3）
       if (isOpaquePath(e)) return opaque(e.span, opaquePath(e));
       return { kind: "field", target: buildBcExpr(e.target), name: e.name, optional: false, span: e.span };
+    }
     case "IndexExpr":
       return { kind: "index", target: buildBcExpr(e.target), index: buildBcExpr(e.index), span: e.span };
     case "BinaryExpr": {
@@ -943,6 +955,16 @@ function desugarStmt(s: Stmt): BcStmt[] {
         },
       ];
     case "AssignStmt": {
+      const ref = chainRefs.get(s.target);
+      let assignBase = s.target.base;
+      let rawPath = s.target.path;
+      if (ref !== undefined && ref.member.kind === "static") {
+        let leadFields = 0;
+        while (leadFields < s.target.path.length && s.target.path[leadFields]!.kind === "field") leadFields++;
+        const consumed = Math.max(0, leadFields - ref.rest.length);
+        assignBase = declKeyOf(ref.member.modKey, ref.member.name);
+        rawPath = s.target.path.slice(consumed);
+      }
       const fields: string[] = [];
       const indexes: BcExpr[] = [];
       let indexed = false;
@@ -951,10 +973,10 @@ function desugarStmt(s: Stmt): BcStmt[] {
       let recv: BcExpr | null = null;
       const path: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
       const afterPath: ({ kind: "field"; name: string } | { kind: "index" })[] = [];
-      let recvExpr: BcExpr = s.target.base === "self"
+      let recvExpr: BcExpr = assignBase === "self"
         ? { kind: "self", span: s.span }
-        : { kind: "ident", name: s.target.base, span: s.span };
-      for (const seg of s.target.path) {
+        : { kind: "ident", name: assignBase, span: s.span };
+      for (const seg of rawPath) {
         if (seg.kind === "deref") {
           // P-28：`*` 在路径上透明（`p.f` 本就穿透 heap 壳 / guard）；只记“写穿”，让 checkAssign 不把 `*p = v` 当作重绑 p
           throughDeref = true;
@@ -988,7 +1010,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       return [
         {
           kind: "assign",
-          base: s.target.base,
+          base: assignBase,
           fields,
           indexed,
           indexes,
@@ -1579,7 +1601,7 @@ export function buildBorrowCfg(
   const statics = new Set<string>();
   for (const f of [...externalDecls, file]) {
     for (const item of f.items) {
-      if (item.kind === "StaticDecl") statics.add(item.name);
+      if (item.kind === "StaticDecl") statics.add(declKeyOf(modKeyIn(f, headKey), item.name));
     }
   }
   return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, fns };

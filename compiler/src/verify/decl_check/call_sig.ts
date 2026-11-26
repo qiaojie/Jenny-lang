@@ -41,7 +41,7 @@ import {
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
-import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, lookupLocalOrStatic, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { inferLiteralTargetType, literalCompat } from "./literals.ts";
@@ -858,10 +858,17 @@ export const placeCallType = (dc: DeclCheckCtx, cur: TypeExpr | null, seg: { rea
   return expandTypeAlias(dc, guard.inner) ?? guard.inner;
 };
 
-export const lvalueType = (dc: DeclCheckCtx, t: Extract<Stmt, { kind: "AssignStmt" }>["target"], env: ReadonlyMap<string, TypeExpr>): TypeExpr | null => {
-  let cur = lookupLocalOrStatic(dc, t.base, env);
+export const lvalueType = (
+  dc: DeclCheckCtx,
+  t: Extract<Stmt, { kind: "AssignStmt" }>["target"],
+  env: ReadonlyMap<string, TypeExpr>,
+  dropLast = false,
+): TypeExpr | null => {
+  const resolved = resolveAssignTarget(dc, t, env);
+  let cur = resolved.rootTy;
+  const segs = dropLast ? resolved.path.slice(0, -1) : resolved.path;
   let prevPlaceCall = false;
-  for (const seg of t.path) {
+  for (const seg of segs) {
     if (cur === null) return null;
       if (seg.kind !== "PlaceCall" && seg.kind !== "deref") prevPlaceCall = false;
       if (seg.kind === "field") {

@@ -38,6 +38,7 @@ import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/b
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
 import { skip, skipMark, skipRollback } from "./skip_audit.ts";
+import { displayName, fullForm } from "./type_names.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
 import { boundsExcludeView } from "./predicates.ts";
 import type { ViewScope } from "../verify/borrow_cfg/types.ts";
@@ -3066,7 +3067,15 @@ class Checker {
       return;
     }
     const b = this.lookup(path.name);
-    if (b === null) return;
+    if (b === null) {
+      if (this.model.statics?.has(path.name) === true) {
+        const ty = this.tyOf(e);
+        if (ty !== null && !this.heapUnbox(e) && this.classify(ty) === "unique") {
+          this.err(E0211, e.span, `静态绑定 ${displayName(fullForm(path.name))} 是 UniqueMove 只读静态槽，不能隐式复制`);
+        }
+      }
+      return;
+    }
     if (b.state === "moved") {
       this.err(E0201, e.span, `绑定 ${path.name} 已移交，不能再复制`);
       return;
@@ -3120,7 +3129,7 @@ class Checker {
     if (b === null) {
       // 台账 D245 ② 连带修复（core/02 §3.1 第 4、9 条、§3.4 第 3 条，设计卡 FC-7）：静态绑定不可 own / drop / 调 own self（E0211）
       if (this.model.statics?.has(path.name) === true) {
-        this.err(E0211, cur.span, `静态绑定 ${path.name} 是只读静态槽，没有可移交的所有权（core/02 §3.1 第 4、9 条）`);
+        this.err(E0211, cur.span, `静态绑定 ${displayName(fullForm(path.name))} 是只读静态槽，没有可移交的所有权（core/02 §3.1 第 4、9 条）`);
       }
       return;
     }
@@ -3366,6 +3375,11 @@ class Checker {
     const b = this.lookup(base);
     // FC-1：未解析到当前作用域绑定时失败关闭，不静默放行
     if (b === null) {
+      if (this.model.statics?.has(base) === true) {
+        return target.kind === "assign"
+          ? `不能给只读静态绑定 ${displayName(fullForm(base))} 赋值（core/02 §3.1 第 9 条）`
+          : `只读静态绑定 ${displayName(fullForm(base))} 不能作为可变位置（core/02 §3.1 第 9 条）`;
+      }
       return target.kind === "assign" ? `不能给未知或只读绑定 ${base} 赋值` : target.fallback;
     }
     // 整绑定重绑（`l = other`、`g = other`）只改局部槽本身，不经视图或只读 guard 写底层数据

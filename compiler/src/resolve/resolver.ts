@@ -225,10 +225,12 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       }
     }
   };
+  const staticMembers = new Map<string, DeclRef["member"]>();
   for (const f of [...blueprints, file]) {
     const modKey = moduleKeyIn(f, thisModKey);
     for (const d of f.items) {
       if ((d.kind === "FnDecl" || d.kind === "ConstDecl" || d.kind === "StaticDecl") && !valueKeys.has(d.name)) valueKeys.set(d.name, declKeyOf(modKey, d.name));
+      if (d.kind === "StaticDecl" && !staticMembers.has(d.name)) staticMembers.set(d.name, { name: d.name, kind: "static", modKey, decl: d });
       if (d.kind === "ConstDecl") constNames.add(d.name);
     }
     collectAssocConsts(f, modKey, true);
@@ -244,6 +246,7 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       for (const n of d.names ?? []) {
         const m = r.members.get(n);
         if (!valueKeys.has(n) && m !== undefined && (m.kind === "fn" || m.kind === "const" || m.kind === "static")) valueKeys.set(n, paths.keyOfMember(m));
+        if (m !== undefined && m.kind === "static" && !staticMembers.has(n)) staticMembers.set(n, m);
         if (m !== undefined && m.kind === "const") constNames.add(n);
       }
       for (const n of d.names ?? []) {
@@ -797,11 +800,35 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         walkBlock(inner, s.body);
         return;
       }
-      case "AssignStmt":
+      case "AssignStmt": {
         checkValueName(stack, s.target.base, s.target.span);
+        const baseKind = lookup(stack, s.target.base);
+        const leadFields: string[] = [];
+        for (const seg of s.target.path) {
+          if (seg.kind !== "field") break;
+          leadFields.push(seg.name);
+        }
+        // 台账 D245 ② 返工 F1（设计卡 FC-7）：赋值目标经同一 paths / declRefs 按声明身份解析模块限定与顶层/导入静态根
+        if (baseKind === "module") {
+          const segs = [s.target.base, ...leadFields];
+          if (paths.ambiguous(segs)) {
+            diag(E0350, ambiguityMsg(s.target.base), ambiguityFix(s.target.base, leadFields), s.target.span);
+          } else {
+            const r = paths.resolve(segs);
+            if (r.kind === "missing") diag(E0347, r.message, FIX_E0347, s.target.span);
+            else if (r.kind === "module") diag(E0347, `\`${segs.join(".")}\` 是模块路径，不是值`, FIX_E0347, s.target.span);
+            else if (r.kind === "member") {
+              declRefs.set(s.target, { member: r.member, rest: r.rest });
+            }
+          }
+        } else if (baseKind === "value-decl") {
+          const sm = staticMembers.get(s.target.base);
+          if (sm !== undefined) declRefs.set(s.target, { member: sm, rest: leadFields });
+        }
         walkChildren(stack, s.target);
         walkExpr(stack, s.value);
         return;
+      }
       case "GuardStmt":
         walkExpr(stack, s.cond);
         walkBlock(stack, s.elseBlock);

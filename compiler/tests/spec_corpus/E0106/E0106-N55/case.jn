@@ -1,0 +1,13 @@
+// case: E0106-N55
+// spec: core/02 §3.1 第 9 条（台账 D245 ② 返工 F1）：跨包模块限定 @tls static 整体赋值报 E0106
+// expect: E0106
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import pkga
+
+pub fn bad() -> void {
+  pkga.T_DOC = pkga.Doc { n: 2, v: Vec.new() }
+}

@@ -4,6 +4,7 @@ import {
   type Expr,
   type FnDecl,
   type ReturnSpec,
+  type Stmt,
   type TypeExpr,
   type TypeName,
   type TypeParam,
@@ -678,13 +679,27 @@ export function typeHostNameOf(dc: DeclCheckCtx, t: Expr, env: ReadonlyMap<strin
   return hostNameOf(dc, t);
 }
 
-/** 赋值目标根类型查询（设计卡 FC-7）：局部绑定优先，回退顶层 static（含本模块唯一名）以便由所有权层报 E0106 而非 E0348 */
-export function lookupLocalOrStatic(dc: DeclCheckCtx, name: string, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
-  const local = env.get(name);
-  if (local !== undefined) return expandTypeAlias(dc, local);
-  const st = dc.in.idx.statics.get(name) ?? dc.in.idx.statics.get(uOf(dc, name));
-  if (st !== undefined && st.type !== null) return expandTypeAlias(dc, st.type) ?? st.type;
-  return null;
+/** 赋值目标根解析（设计卡 FC-7、返工 F1）：局部绑定优先，否则经 resolver 的 declRefs 按声明身份解析本地/成员导入/模块限定 static，并剥去前缀段 */
+export function resolveAssignTarget(
+  dc: DeclCheckCtx,
+  target: Extract<Stmt, { kind: "AssignStmt" }>["target"],
+  env: ReadonlyMap<string, TypeExpr>,
+): { readonly rootTy: TypeExpr | null; readonly path: Extract<Stmt, { kind: "AssignStmt" }>["target"]["path"] } {
+  const local = env.get(target.base);
+  if (local !== undefined) return { rootTy: expandTypeAlias(dc, local), path: target.path };
+  const ref = dc.in.declRefs.get(target);
+  if (ref !== undefined && ref.member.kind === "static") {
+    let leadFields = 0;
+    while (leadFields < target.path.length && target.path[leadFields]!.kind === "field") leadFields++;
+    const consumed = Math.max(0, leadFields - ref.rest.length);
+    const key = unameOfKey(declKeyOfDecl(ref.member.modKey, ref.member.name));
+    const st = dc.in.idx.statics.get(key);
+    const rootTy = st !== undefined && st.type !== null ? (expandTypeAlias(dc, st.type) ?? st.type) : null;
+    return { rootTy, path: target.path.slice(consumed) };
+  }
+  const st = dc.in.idx.statics.get(target.base) ?? dc.in.idx.statics.get(uOf(dc, target.base));
+  if (st !== undefined && st.type !== null) return { rootTy: expandTypeAlias(dc, st.type) ?? st.type, path: target.path };
+  return { rootTy: null, path: target.path };
 }
 
 export const memberVisible = (dc: DeclCheckCtx, host: string, name: string): boolean =>
