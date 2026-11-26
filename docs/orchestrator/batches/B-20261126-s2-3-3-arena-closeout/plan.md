@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
-| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
+| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,6 +31,8 @@
 | P07 | T-20261126-d267-d268-closure-prop-assert | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 | P08 | T-20261126-s2-3-3-arena-closeout | 完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并：T-20261126-s2-3-3-a | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 | P09 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
+| P10 | T-20261126-s2-3-3-arena-closeout | 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求 | 低 | 已处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
+| P11 | T-20261126-s2-3-3-arena-closeout | S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、：S2.3-3 按用户 Q1 选 B 放 | 低 | 待处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -44,6 +46,7 @@
 | Q02 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md) |
 | Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：继续 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
 | Q04 | T-20261126-s2-3-3-arena-closeout | 规范裁定：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并 | 已拍板 | 选 B：Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run | [decisions/T-20261126-s2-3-3-arena-closeout_Q1.md](decisions/T-20261126-s2-3-3-arena-closeout_Q1.md) |
+| Q05 | T-20261126-s2-3-3-arena-closeout | 规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、 | 待拍板 | — | [decisions/T-20261126-s2-3-3-arena-closeout_Q2.md](decisions/T-20261126-s2-3-3-arena-closeout_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -215,6 +218,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-s2-3-3-arena-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m9s
 - **相关产出**：提交 `f0affcc0`
+
+#### 步骤 7：独立验收（NEED_HUMAN）（2026-11-26 17:14:01 +09:00）
+
+- **做了什么**：这一单把 Arena 的收尾工作基本做完了：gated 跳过清零、D261 误报修好、链式 p.get_mut()?.m() 放开、is null 口径写进规范、三张矩阵加了 180 格、fuzz 加了 10 个 Arena 算子、35 号 4 条翻成真跑。我复测了 7 处撤回变异和 14 组留出探针，全部符合预期，也没有内存或类型安全问题。卡住的是两条新加的"更严"规则：一是句柄上的临时 guard（比如 o.get_mut()?.eat(own o)）现在报 E0202，可规范 next/05 §3.5 第 6 条明写临时 guard 不加锁、交给运行期处理；二是 Arena 借用存活时把 BumpArena 用 mut 传出去（f(mut a)）现在也报 E0202，规范没写这一条，而且影响到普通绑定和视图写法，不只是新放开的链式写法。两条都比规范更保守、运行期本身是安全的，所以需要您定一下：按现行规范撤掉，还是采纳并补写规范。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m1s · 测试耗时 3m15s · Token 10.52M（in 146 / out 57.3k / think 22.4k / cache 10.26M） · $4.85 · 77 轮
+- **相关产出**：提交 `64eac24b` · [docs/tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md](../../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md) · [docs/tests/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md](../../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)（共 32 个探针文件） · [docs/handoff/T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -246,9 +255,9 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h5m（Agent 1h2m + 测试 3m9s）
-- **累计 Token 与费用**：agy 1.91M · claude 2.10M ($1.66)
+- **结论**：当前等待你拍板（规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、）。
+- **总耗时拆解**：总 1h18m（Agent 1h12m + 测试 6m24s）
+- **累计 Token 与费用**：agy 1.91M · claude 12.63M ($6.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [详细流水](runs/T-20261126-s2-3-3-arena-closeout.md)
 - **需你留意的任务事项（共 6 项）**：
   - 基线 032d744e 实测 skip_gate --census 为 gated 35/1（S3.4 31、S2.3–S4.1 4），较交接单 3ae67217 的 40/1 少 5 条；本单收口后为 gated 31/0（全归 S3.4，S2.3 与接受单元 gated/capability 均为 0）。
@@ -257,6 +266,7 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
   - ref_exec --neg-arena 在交接单给定捕获标签之外单列 LEAK（5 条非 ArenaStorable 入域泄漏反例），并由 exec_tests.ts ANV-9 独立锁死。
   - 实施期 6 颗 fuzz 种子（含两颗 N=5000 正式种子 775151007/775151008）按第 0 步核对补充 #2 仅以 phase=IMPLEMENTING 登记于批次 fuzz_seeds.json，未改动全局 docs/tests/fuzz_seeds.json。
   - 全仓 impact_scan（5120 文件）中，docs/tests/ 下 2 条专门测临时链式 get_mut()?.m() 的历史验收探针（pc_stmt_method.jn 与 h10_same_stmt.jn）随 G-39 由 E0106 转为接受，已按第 0 步核对补充 #6(c) 补入 impact-predict；compiler/tests/ 既有语料 0 变化。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不能重复”，没说实施方自选种子登记到哪；而 acceptance_sop.md 规定编排模式不改全局 fuzz_seeds.json，编排器 allocateFuzzSeed 又从批次号段起点顺序分配。设计卡因此准备从批次号段取号却登记到全局表，与编排器下一次分配撞号。处理：通过 step0_notes 要求改为以 allocations 条目登记进本批次表；建议交接单模板写明实施方自用种子的登记位置。
+  - 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求临时接收者的 own a / mut a 与“绑定形态同一结论（E0202）”，但前提有误（绑定形态的 mut a 基线是接受的，句柄临时 guard 规范明文不加锁）；补充里写了“口径不同就报 NEED_HUMAN”，实施线没有触发，规则就落进了代码与语料，只能在验收阶段按铁律 1 挂起。
 <!-- ORCH:END:human_summary -->

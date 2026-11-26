@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：f0affcc0
-- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h5m（Agent 1h2m + 测试 3m9s）；消耗：agy 1.91M · claude 2.10M ($1.66)
+- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：64eac24b
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h18m（Agent 1h12m + 测试 6m24s）；消耗：agy 1.91M · claude 12.63M ($6.51)
 
 ## 状态迁移
 
@@ -20,10 +20,15 @@
 | 2026-11-26 16:17:32 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-26 16:57:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e5b54797 |
 | 2026-11-26 17:00:44 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-s2-3-3-arena-closeout |
+| 2026-11-26 17:14:01 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full：41/41
+- patch_census：| 合计 | 51 | 21 | 6 | 301 | 107（+1） | 38 | 9 |
+- impact_scan：可比 5120 个，预测外 0 处
+- fuzz：种子 775151009，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -37,3 +42,4 @@
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单准出指标 4 只要求“先查 batches/*/fuzz_seeds.json 不能重复”，没说实施方自选种子登记到哪；而 acceptance_sop.md 规定编排模式不改全局 fuzz_seeds.json，编排器 allocateFuzzSeed 又从批次号段起点顺序分配。设计卡因此准备从批次号段取号却登记到全局表，与编排器下一次分配撞号。处理：通过 step0_notes 要求改为以 allocations 条目登记进本批次表；建议交接单模板写明实施方自用种子的登记位置。
+- 【流程摩擦·claude-acceptance·独立复核】第 0 步核对补充（验收线撰写、编排器直接追加进交接单）可以规定新语义而不经用户裁定：补充 #1 要求临时接收者的 own a / mut a 与“绑定形态同一结论（E0202）”，但前提有误（绑定形态的 mut a 基线是接受的，句柄临时 guard 规范明文不加锁）；补充里写了“口径不同就报 NEED_HUMAN”，实施线没有触发，规则就落进了代码与语料，只能在验收阶段按铁律 1 挂起。
