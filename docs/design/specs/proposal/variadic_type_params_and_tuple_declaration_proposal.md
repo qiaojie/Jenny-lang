@@ -1,7 +1,7 @@
 # 可变个数泛型参数 `...T` 与元组声明提案（P-29）
 
 > **提案编号**：P-29（`v2`，2026-11-23；初稿 `v1` 2026-11-17）
-> **状态（2026-11-26 实施完成）**：第一步实施完成，实施单 [`T-20261126-p29-tuple-step1`](../../../handoff/T-20261126-p29-tuple-step1.md) 自检通过，待独立验收（含 2026-11-26 决策 `Q1` 拍板选 B：`val` / `match` / `is` 四类绑定点同模式非 `own` `UniqueMove` 兄弟分量统一报 `E0201`）。
+> **状态（2026-11-26 实施完成）**：第一步实施完成，实施单 [`T-20261126-p29-tuple-step1`](../../../handoff/T-20261126-p29-tuple-step1.md) 自检通过，待独立验收（含 2026-11-26 决策 `Q1` 拍板选 B：`val` / `match` / `is` 四类绑定点同模式非 `own` `UniqueMove` 兄弟分量统一报 `E0201`）。 → **已验收（报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 > **状态**：**已拍板（2026-11-23，见附录 E），待开实施单**（第一步排在 Wave 1 末，`S2.3`、`P-26` 之后）。历史：`v1` 作者 `claude-code`，独立评审 `claude-acceptance` 见附录 B；`v2` 由 `agy-design` 修订，对账表见附录 C；定点复核见附录 D；拍板见附录 E。
 > **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：新语法（`...T`、元组模式）、新语义（元组有字段 `p0`、`p1`……）、新诊断码。
 > **来源**：[编译器台账](../../../ledger/compiler.md) `D134`、`D153`（二者随第一步关闭），关联前置 `D147`、`D165`、`D167` 与在用临时措施 `T12`，顺带发现 `D164`；[决策单](../../../plan/archive/census_rulings_decision_sheet.md)第 3 项（用户 2026-11-16 裁定：3a 选 `t.p0`，3b 选 A，3c 改用 `...T`，3d 选 A，`()` 报错并提示 `void`）；[S2 收官计划](../../../plan/s2_closure_execution_plan.md)（用户 2026-11-22 确认四波次排期，P-29 归入 Wave 1 末）；[清点报告](../../../tests/2026-11-15_spec_pending_markers_census.md) §2.11；[清点验收报告](../../../tests/2026-11-16_spec_pending_markers_census_acceptance.md) §3 第 3 条。

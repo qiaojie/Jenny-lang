@@ -33,15 +33,15 @@
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
-| [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 开放 | val 解构部分已修待验收（T-20261126-p29-tuple-step1）；栈闭包 own 捕获待排期 |
-| [**D153**](#d153) | 空元组 `() == ()` 被 `E0339` 拒绝且 `TypeTuple` 硬限 8 元 | S2.2 准出修复 | decl_check / satisfiesTrait | 🟡 Minor | 待验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
+| [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 部分关闭 | val 解构部分已修待验收（T-20261126-p29-tuple-step1）；栈闭包 own 捕获待排期 |
+| [**D153**](#d153) | 空元组 `() == ()` 被 `E0339` 拒绝且 `TypeTuple` 硬限 8 元 | S2.2 准出修复 | decl_check / satisfiesTrait | 🟡 Minor | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D161**](#d161) | `i128` / `u128` / `f16` 缺少 `E0109` 门禁规则 | 规范特性清点 | syntax/types 门禁 | 🟡 Minor | 已拍板 | 与 D162 合小单 |
 | [**D162**](#d162) | `next/00` 中多处 deferred 状态注释过时 | 规范特性清点 | 规范（next/00） | 🟡 Minor | 已拍板 | 与 D161 合小单 |
 | [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 已验收 | B-20261126-wave1-tail #1 |
-| [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 待验收 | T-20261126-p29-tuple-step1（P-29 第一步，含 D276） |
+| [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
-| [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 待验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
+| [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
 | [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 暂缓 | C99 后端前（挂账） |
 | [**D190**](#d190) | 用户算符调用无 `implId` 注解，检查器外三处各自选提供者 | 用户算符设计卡 R2 | borrow_cfg / gen / jrt | ⚪ 结构债 | 开放 | 跟踪项（未派单） |
 | [**D218**](#d218) | 类型实参位关联常量被拒时一律报 `E0347`，原因不准 | D217 返工验收 | resolve/resolver.ts | 🟡 Minor | 开放 | 待排期 |
@@ -75,7 +75,7 @@
 | [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
 | [**D274**](#d274) | `jrt` 未实现顶层 `static` / `@tls static` 代码生成，运行报未定义名字 | D242/D245 第 0 步 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 vNext（static 运行期） |
 | [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 待验收 | 并入 D165，T-20261126-p29-tuple-step1 |
+| [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 已验收 | 并入 D165，T-20261126-p29-tuple-step1 |
 | [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
 | [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
@@ -91,8 +91,9 @@
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
-| [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 待验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
+| [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
+| [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
 
 ## 条目详情
 
@@ -380,6 +381,7 @@
   - 开放
   - → `val` 解构部分已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）；栈闭包 `own` 捕获仍待排期
   - → `val` 解构部分**已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，根本解决：`gen.ts` / `jrt.ts` 补齐结构体 `record` 与元组 `tuple` 模式、`val` 解构与 `consumeMatchHost`；`ref_exec --neg` 复测 `E0202-N52` 得 `RUNTIME_BORROW_VIOLATION`、`E0227-N22` / `N23` 得 `FENCE_ESCAPE`，结论已追加回填 `T-20261116-s2-2-4-matrix-fuzz-corpus.md` §5；栈闭包 `own` 捕获仍开放）
+  - → `val` 解构部分**已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**；栈闭包 `own` 捕获仍开放
 
 ### D153
 
@@ -395,6 +397,7 @@
   - 开放（已裁定，随 `D134` / `P-29` 第一步同批落地）
   - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）
   - → **已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，根本解决：语法层 `()` 报 `E0105` 并删去 `bounds.ts` 8 元上限，任意 `>= 2` 元组按分量归纳满足 `Eq`/`Ord`/`Hash`/`Default`/`Clone`，补 `E0105-N26`～`N28` 与 `E0515-P41`）
+  - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
 ### D154
 
@@ -466,6 +469,7 @@
   - → 2026-11-26 用户定：[`D276`](#d276)（同一漏报，被测值换成 `static` / `@tls static` 同样零诊断，探针 `r14_own_pattern.jn`）并入本条，随 P-29 第一步一起关；关闭条件追加静态被测值反例（本地 `static`、成员导入、模块限定三种写法，按 `D245` Q5 口径报 `E0211`）
   - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`，含并入的 `D276`）
   - → **已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，根本解决：`borrow_cfg/build.ts` 统一 `val` / `match` / `is` 消费型模式单产生点 `patternBindStmts`，同时覆盖并入的 `D276` 静态被测值；补 `E0211-N78`～`N90` 与 E29 `TUP/val/*` 格）
+  - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
 ### D166
 
@@ -494,6 +498,7 @@
   - 开放（Major，潜在）；建议随 P-29 第一步
   - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）
   - → **已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，根本解决：`val` 含 `own` 解构经 `patternBindStmts` 置宿主 `Moved` 且 `jrt` 经 `consumeMatchHost` 置槽 `moved` 并析构剩余字段；按 Q1=B 拍板同入口对 4 类模式站点混用 `own` + 非 `own` `UniqueMove` 兄弟报 `E0201`；补 `E0201-N73`～`N83`、`exec_tests` #97–#98、`jrt_tests` #97）
+  - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
 ### D170
 
@@ -985,6 +990,7 @@
   - 开放（Major，漏报；基线既有，与 `T-20261125-d242-d245-decl-rules` 根因独立，待排期）
   - → 2026-11-26 用户定并入 [`D165`](#d165)（同一根因：`val` 解构的 `own` 绑定没走 `match` / `if is` 的消费判定入口），随 P-29 第一步一起关，不单独派单
   - → **已修，待独立验收**（2026-11-26 `T-20261126-p29-tuple-step1`，随并入的 `D165` 同根因根本解决；补本地 `static`、`@tls static`、成员导入与模块限定静态反例 `E0211-N83`～`N86`）
+  - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
 ### D277
 
@@ -1204,6 +1210,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261126-p29-tuple-step1` 返工排查经 `ledger_seq.ts alloc` 领号登记，根因与 P-29 独立，呈报高优单开清障单）
   - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261126-p29-tuple-step1` Q3 拍板选 B 扩单修复：`decl_check/call_sig.ts` 抽离 `sigTypeSame` / `canonMethodTp` / `unifyTypeSetSlot` / `resolveTypeSetField` / `typeSetMethodSig` / `typeSetAssocFuncSig`，`bounds.ts` `substCand` 补 `TypeFn`，`member_access.ts` `checkFieldAccess` 接跨候选字段类型校验；跨候选签名/字段不一致统一报 `E0345`；新增 `E0345-N362`～`N369`、`E0345-P99` 共 9 条语料，主控 fuzz 种子 `311762004` 复验 0/0 健全性缺陷）
+  - → **已验收（根本，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）**
 
 ### D297
 
@@ -1217,13 +1224,25 @@
 - **状态轨迹**：
   - 开放（Minor；基线既有，门禁内不可达；随 S2.4）
 
+### D298
+
+> **`D296` 修法比 next/01 §3.3 条文更严：类型集候选方法签名不逐位相同即报 `E0345`，误拒规范允许的调用**
+
+- **来源**：`T-20261126-p29-tuple-step1` 独立验收（报告 [`2026-11-26_p29_tuple_step1_acceptance_rework.md`](../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md) §6、[`2026-11-26_p29_tuple_step1_acceptance_rework2.md`](../tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md)；探针 [`h07f_d296_param_lit.jn`](../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07f_d296_param_lit.jn)、[`h07e_d296_mut_self.jn`](../tests/2026-11-26_p29_tuple_step1_acceptance_probes/h07e_d296_mut_self.jn)）；用户 2026-11-27 决策 `Q5` 选 A：接受现行严格口径、登记本条、P-29 单收尾
+- **归属**：编译器（`verify/decl_check/call_sig.ts` `typeSetMethodSig` / `typeSetAssocFuncSig` 跨候选签名一致性校验）与规范（next/01 §3.3 第 3 条未写跨候选签名不一致的处置与诊断码）
+- **运行违例**：否（失败关闭的保守误拒，不是健全性缺陷）
+- **现象**：`A.m(self, o: i64)`、`B.m(self, o: i32)`，`fn g<T: A | B>(a: T)` 里调 `a.m(1)` 报 `E0345`“第 1 个参数类型不一致（`i64` vs `i32`）”；`A.m(mut self)`、`B.m(self)` 以 `mut a: T` 调 `a.m()` 报 `E0345`“self 模态不一致”。两例在 merge-base 基线都零诊断，且运行通过（断言值正确）。next/01 §3.3 只要求“对每个候选均合法，且还原为 `T` 后返回类型与错误通道精确相等”
+- **修法 / 关闭条件**：先请用户定口径，二选一：① 改规范，写明类型集候选同名方法签名（形参类型、三态、`self` 模态）须一致，并指定诊断码（现实现用 `E0345`），把 H07f / H07e 转成规范反例；② 改编译器，按条文在调用点逐候选检查实参（类型与所有权），只在影响所有权的位置（`self` 模态、形参三态）要求一致，H07f 转成正例。无论哪种，补对应语料
+- **状态轨迹**：
+  - 开放（🟡 Minor；本单 `D296` 扩单修复引入的保守误拒，2026-11-27 用户 `Q5` 选 A：登记后留后续单）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
 
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
-| **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） → **已转正退役（本单，`T-20261126-p29-tuple-step1`；按分量归纳写入 `next/01 §1.2`，已删 `bounds.ts` `// TEMP(T12)` 标记与 8 元上限，补 `E0515-P41`，待独立验收）** |
+| **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） → **已转正退役（本单，`T-20261126-p29-tuple-step1`；按分量归纳写入 `next/01 §1.2`，已删 `bounds.ts` `// TEMP(T12)` 标记与 8 元上限，补 `E0515-P41`，待独立验收）** → **已验收（转正退役，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）** |
 | **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 → **已退役（本单，`T-20261126-builtin-size-index-faults`；已删 `arena_rt.ts` `// TEMP(T14)`，统一经 `checkBuiltinPreconditions` 报 `BAD_LENGTH`，待独立验收）** → **已验收（退役，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）** |
 
 ## 变更记录
