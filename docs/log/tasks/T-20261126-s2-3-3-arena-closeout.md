@@ -334,9 +334,29 @@
 
 ---
 
+## 返工记录（2026-11-26，用户决策 Q2 选 A：对齐现行规范）
+
+- **依据**：决策单 [`T-20261126-s2-3-3-arena-closeout_Q2.md`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md)（用户拍板选 A）与独立验收报告 [`2026-11-26_s2_3_3_arena_closeout_acceptance.md`](../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md) §5。
+- **改动清单（全部为根本解决 / 规范措辞对齐）**：
+  1. **撤掉 `mut` 实参的 Arena 域锁检查（根本解决）**：删除 [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) `checkArg` `mut` 分支中的 `arenaDomainLockHit` 拦截，使 `p.get_mut()?.eat_mut(mut a)`、绑定形态 `val g = p.get_mut()?` 与视图 `val xs = s.get()?` 存活期间 `f(mut a)` 恢复与基线及 `next/04 §4.2`、`next/05 §3.5` 第 6 条一致（冲突由运行期延迟释放兜底）。
+  2. **撤掉句柄临时 guard 的静态主柄位置锁（根本解决）**：删除 [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) `checkCallModes` 中 `<temp_recv>` 的 `tempGuardSrcs` / `guardSrc`，仅保留 Arena 临时接收者的 `arenaDomainLock`（`p.get_mut()?.eat(own a)`、`s.get_mut()?[0].eat(own a)`、`p.get()?.reat(own a)` 仍报 `E0202`；句柄 `o.get_mut()?.eat(own o)`、`o.get()?.reat(own o)` 对齐 `next/05 §3.5` 第 6 条与 `core/02 §4.3` 第 1 条不加静态锁、走运行期 `Deferred`）。
+  3. **规范措辞对齐**：更新 [`core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md#L287) §3.5（“调用期持运行期借用锁并在出口释放”，明文对齐 `next/04 §4.2`、`next/05 §3.5` 第 6 条与 `core/02 §4.3` 第 1 条的静态锁定边界）及 [`next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md#L347) §4.1。
+  4. **语料、矩阵与台账同步**：
+     - 删 `E0202-N102.jn`/`E0202-N103.jn`，迁为可运行正例 [`E0202-P27.jn`](../../../compiler/tests/spec_corpus/E0202/E0202-P27.jn)（覆盖临时/绑定/视图三种 Arena 派生借用存活期间 `mut a` 传参，`jrt` 断言 `1123`）与 [`E0202-P28.jn`](../../../compiler/tests/spec_corpus/E0202/E0202-P28.jn)（覆盖句柄临时 `get_mut()`/`get()` + `own o`，`jrt` 断言 `65`）；保留 `E0202-N100.jn`/`E0202-N101.jn`；
+     - 更新 [`soundness_matrix.ts`](../../../compiler/tools/soundness_matrix.ts)：`deriveArenaViewExpect` 中 `kill_mut_arg` 改 `accept`，`AV/kill/str_get/mut_arena`、`AV/kill/slice_get/mut_arena` 与 `AR/g39/arena_temp_lock_mut_a`、`AR/g39/handle_temp_lock_own_o` 改为接受并做 `jrt` 精确返回值断言；
+     - [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-39` 状态列只追加 Q2 返工记录；更新 [`regression_catalog.md`](../../design/specs/tests/regression_catalog.md)。
+- **返工实测结果（提交态复验）**：
+  - 验收探针定点复核：`h06b.jn` 0 诊断、`h06_handle.jn` 0 诊断、`h13_mutarg.jn` 0 诊断、`h14_view_mutarg.jn` 0 个 `E0202`（仅预期 `W0306` 与 `*t` 的 `E0329`）；
+  - 撤回变异 `MUT-R1`（在 `/tmp` 副本禁用 `<temp_recv>` 的 `tempArenaLock`）：`E0202-N100`/`E0202-N101` 精确翻红（缺 `E0202`）；
+  - `regress.ts`：**41/41 通过**（117.1s；`E16` 2213/2184，`E23` 接受干净 457 / 健全性缺陷 0/0 / 疑似误拒 156，`E24` 缺陷 0/0，`E27` 1206 组合 接受 386 异常 0，`E29` 920 组合 接受 359 异常 0，`E34` 2297 单元 接受 647 `S3.4: 31` `capability: 0`）；
+  - `ref_exec.ts --neg-arena`：109 条 Arena 反例（实跑 95、门禁 9、解析 5；捕获 35、其他违例 0、仅轻微事件 0、别的故障 1、无后果 43、不可执行 16）；
+  - `regress.ts --catalog`：**309/309 一致**；`docs_audit.ts`：**0 失效链接**（150 文件）；`preflight.ts`：提交后复验通过（退出码 0）。
+
+---
+
 ## 待裁定项
 
-无（原 Q1 `G-39`、Q2 `G-40`、Q3 `35 号 A11-P1` 已于 2026-11-26 由用户决策 Q1 选 B 全部拍板并随本单实施落地）。
+无（原 Q1 `G-39`/`G-40`/`35 号 A11-P1` 已由用户 Q1 选 B 拍板，验收发现的句柄临时 guard 静态锁与 `mut` 实参 Arena 域锁口径已由用户 Q2 选 A 拍板并完成本轮返工对齐）。
 
 ---
 
@@ -348,6 +368,7 @@
 4. **反例运行级验证扩展 `LEAK` 捕获口径**：110 条 Arena 反例中 `E0327-N1..N3`、`E0515-N50`、`A12-N1` 共 5 条绕过静态检查后在 `jrt` 稳定触发 `LEAK`（印证 Arena 块不调析构钩子、禁止非 `ArenaStorable` 入域的运行期后果），`ref_exec --neg-arena` 将 `LEAK` 作为明确捕获类别单独列账，并由 `exec_tests.ts` `ANV-9` 独立锁死。
 5. **实施期 `fuzz` 新种子仅登记于批次文件**：按第 0 步核对补充 #2，实施期使用的 6 颗种子（试跑 `775151003`～`775151006` 与正式 `N=5000` 两颗 `775151007`/`775151008`）全部以 `phase: "IMPLEMENTING"` 登记在 [`docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json)，未改动全局 `docs/tests/fuzz_seeds.json`。
 6. **全仓 `impact_scan` 2 条 `docs/tests/` 历史探针按 `G-39` 转为接受**：`docs/tests/2026-11-14_s2_2_2_batch2_probes/pc_stmt_method.jn`（`h.get_mut()?.i.bump()`）与 `docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/adv2/h10_same_stmt.jn`（`p.get()?.score() + p.get_mut()?.bump()`）均为专门测试临时链式 `get_mut()?.m()` 的历史验收探针，随用户决策 Q1 选 B 放开 `G-39` 由 `E0106` 转为合法接受（第 0 步检索仅覆盖 `compiler/tests/`，现按第 0 步核对补充 #6(c) 补入 `impact-predict` `expected_new_accept`）；`compiler/tests/` 全量既有语料 0 变化。
+7. **返工轮按用户决策 Q2 选 A 对齐现行规范**：撤掉句柄临时 guard 的静态主柄位置锁与 `mut` 实参的 Arena 域锁检查（保留 Arena 临时接收者 + `own a`/`drop` 的 `E0202`），将 `E0202-N102`/`N103` 迁为可运行正例 `E0202-P27`/`P28`，同步调整 `E27`/`E29` 对应矩阵格与 `core/02 §3.5`、`next/05 §4.1` 措辞（明示调用期为运行期借用锁）。
 
 ---
 

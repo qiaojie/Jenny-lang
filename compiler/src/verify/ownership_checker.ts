@@ -3605,20 +3605,7 @@ class Checker {
       if (!this.checkPlaceWritable({ kind: "mut_use", expr: eff.expr, fallback: "mut 实参必须是 var 或 mut 形参" }, arg.span)) {
         return;
       }
-      // S2.3-3（第 0 步核对补充 #1，失败关闭）：派生 arena 借用存活期间，不得将所属 BumpArena（或其持有前缀）以 `mut` 实参交出（被调方可重绑销毁旧域 → E0202）
-      {
-        const mp = this.rootPath(eff.expr);
-        if (mp !== null && !mp.indexed) {
-          const mb = this.lookup(mp.name);
-          if (mb !== null) {
-            const arenaLockedBy = this.arenaDomainLockHit(mb, mp.fields);
-            if (arenaLockedBy !== null) {
-              this.err(E0202, arg.span, `位置 ${mp.name}${mp.fields.length > 0 ? "." + mp.fields.join(".") : ""} 仍有存活的 arena 派生借用 ${arenaLockedBy}，派生借用存活期间禁以 mut 交出所属 BumpArena（next/04 §4.2）`);
-              return;
-            }
-          }
-        }
-      }
+      // 按用户决策 Q2 选 A 对齐现行规范（next/04 §4.2 / next/05 §3.5 第 6 条）：mut 实参交出不静态拦截 Arena 域锁（冲突由运行期延迟释放兜底）
       // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
@@ -4094,23 +4081,13 @@ class Checker {
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
       if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
       else if (target !== null && this.rootPath(target) !== null) this.checkExpr(target);
-      // S2.3-3（G-39 第 0 步核对补充 #1，失败关闭）：临时接收者（`p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)`、`p.get()?.m(...)`、`o.get_mut()?.m(...)`）
-      // 在本次调用的实参求值期同样持有所属 BumpArena 域锁或句柄主柄位置锁，防止实参中 `own a` / `mut a` / `own o` 在调用期销毁宿主（与绑定形态同报 E0202）
+      // S2.3-3（G-39，按用户决策 Q2 选 A 对齐现行规范）：Arena 临时接收者（`p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)`、`p.get()?.m(...)`）
+      // 在本次调用的实参求值期持所属 BumpArena 域锁，防止实参中 `own a` / `drop` 在同函数词法可判路径下销毁宿主（报 E0202，next/04 §4.2）；
+      // 句柄临时 guard（`o.get_mut()?.m(...)` / `o.get()?.m(...)`）按 next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条不加静态主柄位置锁，冲突走运行期 Deferred。
       let pushedTempRecvLock = false;
       if (selfParam !== null && target !== null && this.rootPath(target) === null) {
         const tempArenaLock = this.arenaDomainLockOfExpr(target, true);
-        let tempGuardSrcs: readonly GuardSrc[] = [];
-        {
-          let cur: BcExpr = target;
-          for (;;) {
-            const gs = this.guardSources(cur);
-            if (gs.length > 0) { tempGuardSrcs = gs; break; }
-            if (cur.kind === "field" || cur.kind === "index") cur = cur.target;
-            else if (cur.kind === "unwrap" || cur.kind === "deref") cur = cur.inner;
-            else break;
-          }
-        }
-        if (tempArenaLock !== null || tempGuardSrcs.length > 0) {
+        if (tempArenaLock !== null) {
           this.stack.push([
             {
               name: "<temp_recv>",
@@ -4124,8 +4101,7 @@ class Checker {
               state: "alive",
               origin: new Set(),
               lockSrc: new Set(),
-              ...(tempArenaLock !== null ? { arenaDomainLock: tempArenaLock } : {}),
-              ...(tempGuardSrcs.length > 0 ? { guardSrc: tempGuardSrcs } : {}),
+              arenaDomainLock: tempArenaLock,
             },
           ]);
           pushedTempRecvLock = true;

@@ -1,0 +1,44 @@
+// case: E0202-P27
+// spec: next/04 §4.2、core/02 §3.5（台账 G-39，用户决策 Q2 选 A）：Arena 派生借用（含临时链式 get_mut()?.m(...)、局部借用绑定与切片视图）存活期间将所属 BumpArena 以 mut 实参交出不静态报 E0202，冲突由运行期延迟释放兜底
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn eat_mut(mut self, mut a: BumpArena) -> i64 {
+    a = BumpArena.new(64)
+    self.kind = self.kind + 10
+    return self.kind
+  }
+}
+
+fn relock(mut a: BumpArena) -> void {
+  a = BumpArena.new(64)
+}
+
+fn run_cases() -> i64 ! ArenaError {
+  var a1: BumpArena = BumpArena.new(64)
+  val p1: arena(mut) Node = new arena(a1) Node { kind: 1 }
+  val r1: i64 = p1.get_mut()?.eat_mut(mut a1)
+
+  var a2: BumpArena = BumpArena.new(64)
+  val p2: arena(mut) Node = new arena(a2) Node { kind: 2 }
+  val g: Node = p2.get_mut()?
+  relock(mut a2)
+  val r2: i64 = g.kind
+
+  var a3: BumpArena = BumpArena.new(128)
+  val ts: arena str = a3.alloc_str("abc")
+  val xs: str = ts.get()?
+  relock(mut a3)
+  val r3: i64 = xs.len()
+
+  return r1 * 100 + r2 * 10 + r3
+}
+
+fn main() -> i64 {
+  val out: i64 = run_cases() catch { -1 }
+  assert(out == 1123)
+  return out
+}

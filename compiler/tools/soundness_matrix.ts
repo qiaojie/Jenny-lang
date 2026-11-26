@@ -3940,10 +3940,10 @@ function deriveArenaViewExpect(
   transfer: "direct" | "val" | "var" | "if" | "struct" | "tuple" | "array" | "closure" | "arg_ro" | "arg_mut" | "arg_own",
   sink: "return" | "mut_dest" | "kill_drop" | "kill_rebind" | "kill_own" | "kill_mut_arg" | "ok",
 ): { expect: "accept" | "reject"; code?: string } {
-  if (sink === "ok") return { expect: "accept" };
+  if (sink === "ok" || sink === "kill_mut_arg") return { expect: "accept" };
   if (transfer === "closure" && sink === "return") return { expect: "reject", code: "E0205" };
   if (sink === "return" || sink === "mut_dest") return { expect: "reject", code: "E0328" };
-  if (sink === "kill_drop" || sink === "kill_rebind" || sink === "kill_own" || sink === "kill_mut_arg") return { expect: "reject", code: "E0202" };
+  if (sink === "kill_drop" || sink === "kill_rebind" || sink === "kill_own") return { expect: "reject", code: "E0202" };
   return { expect: "reject", code: "E0202" };
 }
 
@@ -4193,24 +4193,27 @@ function arenaViewCells(): { cell: Cell; unit: Unit }[] {
     `  return s.len()`,
     `}`,
   ], deriveArenaViewExpect("val", "kill_own").code!);
-  rej(`AV/kill/str_get/mut_arena`, [
-    `fn f() -> i64 ! ArenaError {`,
-    `  var a: BumpArena = BumpArena.new(64)`,
-    `  val ts: arena str = a.alloc_str("hi")`,
-    `  val s: str = ts.get()?`,
-    `  resetArena(mut a)`,
-    `  return s.len()`,
-    `}`,
-  ], deriveArenaViewExpect("val", "kill_mut_arg").code!);
-  rej(`AV/kill/slice_get/mut_arena`, [
-    `fn f() -> i64 ! ArenaError {`,
-    `  var a: BumpArena = BumpArena.new(64)`,
-    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
-    `  val xs: []T = s.get()?`,
-    `  resetArena(mut a)`,
-    `  return xs.len()`,
-    `}`,
-  ], deriveArenaViewExpect("val", "kill_mut_arg").code!);
+  // 按用户决策 Q2 选 A 对齐现行规范：mut 实参交出 BumpArena 不静态拦截（deriveArenaViewExpect("val", "kill_mut_arg").expect === "accept"）
+  if (deriveArenaViewExpect("val", "kill_mut_arg").expect === "accept") {
+    acc(`AV/kill/str_get/mut_arena`, [
+      `fn f() -> i64 ! ArenaError {`,
+      `  var a: BumpArena = BumpArena.new(64)`,
+      `  val ts: arena str = a.alloc_str("hi")`,
+      `  val s: str = ts.get()?`,
+      `  resetArena(mut a)`,
+      `  return s.len()`,
+      `}`,
+    ], "2");
+    acc(`AV/kill/slice_get/mut_arena`, [
+      `fn f() -> i64 ! ArenaError {`,
+      `  var a: BumpArena = BumpArena.new(64)`,
+      `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+      `  val xs: []T = s.get()?`,
+      `  resetArena(mut a)`,
+      `  return xs.len()`,
+      `}`,
+    ], "2");
+  }
   rej(`AV/kill/slice_get/drop`, [
     `fn f() -> i64 ! ArenaError {`,
     `  var a: BumpArena = BumpArena.new(64)`,
@@ -4830,7 +4833,8 @@ function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
   rej(`AR/g39/ro_arena_get_mut_bump`, [
     `fn f(ro: arena T) -> i64 ! ArenaError { return ro.get_mut()?.bump(1) }`,
   ], deriveArenaRuleCode("g39_ro_arena"));
-  // 第 0 步核对补充 #1 & #5：G-39 临时接收者域锁 / 主柄锁（arena + handle 双侧）与 E0203 视图装盒/入域边界
+  // G-39 临时接收者域锁边界（按用户决策 Q2 选 A 对齐现行规范）：
+  // Arena 临时接收者 + own a 仍报 E0202；mut a 交出与句柄临时 guard + own o 不加静态锁（走运行期延迟释放 / Deferred）
   rej(`AR/g39/arena_temp_lock_own_a`, [
     `impl T { fn eat_a(mut self, own a: BumpArena) -> i64 { drop a; return self.v } }`,
     `fn f() -> i64 ! ArenaError {`,
@@ -4839,14 +4843,14 @@ function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
     `  return p.get_mut()?.eat_a(own a)`,
     `}`,
   ], deriveArenaRuleCode("g39_temp_lock"));
-  rej(`AR/g39/arena_temp_lock_mut_a`, [
-    `impl T { fn eat_mut_a(mut self, mut a: BumpArena) -> i64 { a = BumpArena.new(64); return self.v } }`,
+  acc(`AR/g39/arena_temp_lock_mut_a`, [
+    `impl T { fn eat_mut_a(mut self, mut a: BumpArena) -> i64 { a = BumpArena.new(64); self.v = self.v + 5; return self.v } }`,
     `fn f() -> i64 ! ArenaError {`,
     `  var a: BumpArena = BumpArena.new(64)`,
     `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
     `  return p.get_mut()?.eat_mut_a(mut a)`,
     `}`,
-  ], deriveArenaRuleCode("g39_temp_lock"));
+  ], "6");
   rej(`AR/g39/slice_temp_lock_own_a`, [
     `impl T { fn eat_a(mut self, own a: BumpArena) -> i64 { drop a; return self.v } }`,
     `fn f() -> i64 ! ArenaError {`,
@@ -4855,13 +4859,14 @@ function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
     `  return s.get_mut()?[0].eat_a(own a)`,
     `}`,
   ], deriveArenaRuleCode("g39_temp_lock"));
-  rej(`AR/g39/handle_temp_lock_own_o`, [
-    `impl T { fn eat_o(mut self, own o: handle(own) T) -> i64 { drop o; return self.v } }`,
-    `fn f() -> i64 ! HandleError {`,
+  acc(`AR/g39/handle_temp_lock_own_o`, [
+    `impl T { fn eat_o(mut self, own o: handle(own) T) -> i64 { drop o; self.v = self.v + 5; return self.v } }`,
+    `fn run_h() -> i64 ! HandleError {`,
     `  val o: handle(own) T = new handle T { v: 1, sub: Sub { v: 1 } }`,
     `  return o.get_mut()?.eat_o(own o)`,
     `}`,
-  ], deriveArenaRuleCode("g39_temp_lock"));
+    `fn f() -> i64 { return run_h() catch { -1 } }`,
+  ], "6");
   rej(`AR/e0203/view_into_vec_from_arena`, [
     `fn f(a: BumpArena) -> i64 ! ArenaError {`,
     `  val ts: arena str = a.alloc_str("hi")`,

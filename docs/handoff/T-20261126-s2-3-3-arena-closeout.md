@@ -187,3 +187,17 @@
 - **说明：** 按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E0202
 - **拍板人与时间：** human，2026-11-26 17:25:43 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **实施状态**：🔎 自检通过，待独立验收
+- **实施 Agent / 分支**：`agy-code` / `orch/T-20261126-s2-3-3-arena-closeout`
+- **返工依据**：用户决策 Q2 选 A（[`T-20261126-s2-3-3-arena-closeout_Q2.md`](../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md)）
+- **核心改动（全部为提交态实测）**：
+  1. **撤掉 `mut` 实参的 Arena 域锁检查（根本解决）**：删除 `ownership_checker.ts` `checkArg` `mut` 分支的 `arenaDomainLockHit` 拦截，对齐 `next/04 §4.2` 与 `next/05 §3.5` 第 6 条。
+  2. **撤掉句柄临时 guard 的静态主柄位置锁（根本解决）**：删除 `ownership_checker.ts` `checkCallModes` 中 `<temp_recv>` 的 `guardSrc` 收集，仅保留 Arena 临时接收者的 `arenaDomainLock`（`p.get_mut()?.eat(own a)`、`s.get_mut()?[0].eat(own a)`、`p.get()?.reat(own a)` 仍报 `E0202`；句柄临时 guard 对齐 `next/05 §3.5` 第 6 条与 `core/02 §4.3` 第 1 条不加静态锁，冲突走运行期 `Deferred`）。
+  3. **规范措辞对齐**：更新 `core/02 §3.5`（注明“调用期持运行期借用锁并在出口释放”并对齐三处静态锁定边界）及 `next/05 §4.1`；[`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-39` 状态列只追加返工记录。
+  4. **语料与矩阵同步**：删除 `E0202-N102`/`N103` 并迁为可运行正例 `E0202-P27`/`P28`（保留 `E0202-N100`/`N101`）；更新 `E27` `deriveArenaViewExpect` `kill_mut_arg`（`AV/kill/str_get/mut_arena`、`AV/kill/slice_get/mut_arena`）与 `E29`（`AR/g39/arena_temp_lock_mut_a`、`AR/g39/handle_temp_lock_own_o`）为接受并做 `jrt` 精确返回值断言；同步 `regression_catalog.md`。
+  5. **实测门禁与复核**：验收探针 `h06b`/`h06_handle`/`h13_mutarg` 零诊断、`h14_view_mutarg` 零 `E0202`；撤回变异 `MUT-R1` 使 `E0202-N100`/`N101` 翻红；`regress.ts` **41/41**（`E27` 1206/接受 386、`E29` 920/接受 359、`E23` 接受干净 457 缺陷 0/0、`E34` `S3.4: 31` `capability: 0`）、`regress.ts --catalog` **309/309** 一致、`ref_exec --neg-arena` 109 条 0 未分类违例、`docs_audit.ts` 0 失效链接、`preflight.ts` 全项通过。

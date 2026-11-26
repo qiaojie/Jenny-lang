@@ -1,0 +1,32 @@
+// case: E0202-P28
+// spec: next/05 §3.5 第 6 条、§4.1、core/02 §3.5、§4.3 第 1 条（台账 G-39，用户决策 Q2 选 A）：句柄临时 guard（o.get_mut()?.m(own o) 与 o.get()?.m(own o)）不加静态主柄位置锁（不报 E0202），销毁冲突由运行期 Deferred 兜底
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+impl Node {
+  fn eat(mut self, own o: handle(own) Node) -> i64 {
+    self.kind = self.kind + 5
+    drop o
+    return self.kind
+  }
+  fn reat(self, own o: handle(own) Node) -> i64 {
+    drop o
+    return self.kind + 2
+  }
+}
+
+fn run_cases() -> i64 ! HandleError {
+  val o1: handle(own) Node = new handle Node { kind: 1 }
+  val r1: i64 = o1.get_mut()?.eat(own o1)
+  val o2: handle(own) Node = new handle Node { kind: 3 }
+  val r2: i64 = o2.get()?.reat(own o2)
+  return r1 * 10 + r2
+}
+
+fn main() -> i64 {
+  val out: i64 = run_cases() catch { -1 }
+  assert(out == 65)
+  return out
+}
