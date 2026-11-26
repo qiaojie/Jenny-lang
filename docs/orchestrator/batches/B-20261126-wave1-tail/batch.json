@@ -1,0 +1,42 @@
+{
+  "batch_id": "B-20261126-wave1-tail",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261126-d287-d164-call-moved-tuple-cmp",
+      "title": "修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）",
+      "handoff_path": "docs/handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261126-p29-tuple-step1",
+      "title": "P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）",
+      "handoff_path": "docs/handoff/T-20261126-p29-tuple-step1.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261126-d287-d164-call-moved-tuple-cmp"
+      ],
+      "override": {
+        "impl_timeout_sec": 7200,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "batch_id": "B-20261126-paired-sig-closeout",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261126-paired-sig-closeout",
+      "title": "配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区",
+      "handoff_path": "docs/handoff/T-20261126-paired-sig-closeout.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

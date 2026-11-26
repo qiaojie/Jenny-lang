@@ -33,15 +33,15 @@
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
 | [**D146**](#d146) | `jrt` 对元组载体内的 `borrow(mut) T` 位不报类型混淆 | S2.2-4 反例验证 | gen.ts / jrt coerce | 🟡 Minor | 开放 | 待排期 |
-| [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 P-29 / 解构单 |
-| [**D153**](#d153) | 空元组 `() == ()` 被 `E0339` 拒绝且 `TypeTuple` 硬限 8 元 | S2.2 准出修复 | decl_check / satisfiesTrait | 🟡 Minor | 已拍板 | 随 P-29 第一步 |
+| [**D147**](#d147) | `gen`/`jrt` 缺 `val` 解构与栈闭包 `own` 捕获（6 反例 skip） | S2.2-4 反例验证 | backend/js/gen.ts | 🟡 Minor | 开放 | val 解构部分随 B-20261126-wave1-tail #2；栈闭包 own 捕获待排期 |
+| [**D153**](#d153) | 空元组 `() == ()` 被 `E0339` 拒绝且 `TypeTuple` 硬限 8 元 | S2.2 准出修复 | decl_check / satisfiesTrait | 🟡 Minor | 已排单 | B-20261126-wave1-tail #2（P-29 第一步） |
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D161**](#d161) | `i128` / `u128` / `f16` 缺少 `E0109` 门禁规则 | 规范特性清点 | syntax/types 门禁 | 🟡 Minor | 已拍板 | 与 D162 合小单 |
 | [**D162**](#d162) | `next/00` 中多处 deferred 状态注释过时 | 规范特性清点 | 规范（next/00） | 🟡 Minor | 已拍板 | 与 D161 合小单 |
-| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 开放 | 建议先于 P-29 |
-| [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 开放 | 随 P-29 第一步 |
+| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 已排单 | B-20261126-wave1-tail #1 |
+| [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
-| [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 开放 | 随 P-29 第一步 |
+| [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步） |
 | [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 暂缓 | C99 后端前（挂账） |
 | [**D190**](#d190) | 用户算符调用无 `implId` 注解，检查器外三处各自选提供者 | 用户算符设计卡 R2 | borrow_cfg / gen / jrt | ⚪ 结构债 | 开放 | 跟踪项（未派单） |
 | [**D218**](#d218) | 类型实参位关联常量被拒时一律报 `E0347`，原因不准 | D217 返工验收 | resolve/resolver.ts | 🟡 Minor | 开放 | 待排期 |
@@ -64,15 +64,15 @@
 | [**D252**](#d252) | `.jni` 测试段与 `.jn` 实现段对用户 `struct` 求 `typeid` 不一致 | S2.3-1b 验收 | sema/type_id.ts / jrt | 🟡 Minor | 开放 | 待排期 |
 | [**D259**](#d259) | 借用层泛型字段关联投影未记 trait，双 trait 误报 `E0211` | assoc-proj 返工 | verify/borrow_cfg/ | 🟡 Minor | 开放 | 待排期 |
 | [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #2 |
-| [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期 |
-| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已拍板 | 与 D263/D265/D266 合单（P-26 后） |
-| [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D266 同单） |
-| [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D265 同单） |
+| [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
+| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
+| [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
+| [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
 | [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
 | [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
-| [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 开放 | 待排期 |
+| [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
 | [**D274**](#d274) | `jrt` 未实现顶层 `static` / `@tls static` 代码生成，运行报未定义名字 | D242/D245 第 0 步 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 vNext（static 运行期） |
 | [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 已排单 | 并入 D165，随 P-29 第一步 |
@@ -82,7 +82,7 @@
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
-| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 开放 | 待排期 |
+| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已排单 | B-20261126-wave1-tail #1 |
 
 ## 条目详情
 
@@ -367,6 +367,7 @@
 - **修法 / 关闭条件**：在 `gen.ts` 补 `val` 解构与 `own` 捕获；补后 6 个反例应改得到 `RUNTIME_BORROW_VIOLATION` / `FENCE_ESCAPE` / 轻微事件之一，结论回填 [`T-20261116-s2-2-4-matrix-fuzz-corpus`](../log/tasks/T-20261116-s2-2-4-matrix-fuzz-corpus.md) §5
 - **状态轨迹**：
   - 开放
+  - → `val` 解构部分已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）；栈闭包 `own` 捕获仍待排期
 
 ### D153
 
@@ -380,6 +381,7 @@
 - **修法 / 关闭条件**：**用户 2026-11-17 按建议裁定：并入 `D134` / `P-29` 同批处理**——`()` 在语法层拒绝后 `() == ()` 不再存在；同时删去 `satisfiesTrait` 中硬编码的 8 元数上限，任意 $\ge 2$ 元组按分量递归满足 `Eq` / `Ord` / `Hash`
 - **状态轨迹**：
   - 开放（已裁定，随 `D134` / `P-29` 第一步同批落地）
+  - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）
 
 ### D154
 
@@ -432,6 +434,7 @@
 - **修法 / 关闭条件**：元组字面量作比较操作数时按另一侧 / 自身分量定型；补 E28 `CMP/` 字面量操作数格；与 `P-29` 无依赖，建议先于其第一步修
 - **状态轨迹**：
   - 开放（Minor；失败关闭的内部错误 + 一处误拒）
+  - → 已排单（2026-11-26 用户定并入 `D287` 小单，作 P-29 前置；批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`）
 
 ### D165
 
@@ -446,6 +449,7 @@
 - **状态轨迹**：
   - 开放（Major 候选：检查器放行借用宿主上的 `own` 移出；`jrt` 暂不可达，待验收线定级）
   - → 2026-11-26 用户定：[`D276`](#d276)（同一漏报，被测值换成 `static` / `@tls static` 同样零诊断，探针 `r14_own_pattern.jn`）并入本条，随 P-29 第一步一起关；关闭条件追加静态被测值反例（本地 `static`、成员导入、模块限定三种写法，按 `D245` Q5 口径报 `E0211`）
+  - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`，含并入的 `D276`）
 
 ### D166
 
@@ -472,6 +476,7 @@
 - **修法 / 关闭条件**：`val` 解构写了 `own` 的分量使宿主整体 Moved（与 `match` / `is` 同一处判定），之后读宿主或其字段报 `E0201`；结构体与元组各一条反例；须在 `D147` 落地之前或同批修
 - **状态轨迹**：
   - 开放（Major，潜在）；建议随 P-29 第一步
+  - → 已排单（2026-11-26，随 P-29 第一步：批次 `B-20261126-wave1-tail` 第 2 单 `T-20261126-p29-tuple-step1`）
 
 ### D170
 
@@ -791,6 +796,7 @@
 - **修法 / 关闭条件**：在配对 `ImplDecl` 比较中复用 `tpKey` 比较 `impl.typeParams` 的个数、顺序与规范约束集合（含约束别名与超 trait 闭包），不一致在 `impl` 处报 `E0114`；补正反例
 - **状态轨迹**：
   - 开放（Minor，漏报；`D258` 范围外既有问题，待另行排期）
+  - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`）
 
 ### D264
 
@@ -805,6 +811,7 @@
 - **状态轨迹**：
   - 开放（Minor，漏报；`D258` 范围外既有问题，待另行排期）
   - → **用户 2026-11-26 裁定**：`.jn` 不需要重述 `.jni` 已声明的 `const` / `static`，改为禁止重述，以简化实现——配对模块中 `.jn` 重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，一律报 `E0317_DUPLICATE_NAME`（重复声明），不再做逐成分一致性比较；`.jn` 出现 `.jni` 未声明的 `pub const` / `pub static` 仍报 `E0115`。落地时同批改 surface/02 §1（配对规则补一条）与 next/08 `E0317` 说明（`diag-sync`），补正反例，`impact_scan` 核查全仓既有重述；状态：已拍板，待排期
+  - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，规范同批改 surface/02 §1 与 next/08 `E0317`）
 
 ### D265
 
@@ -818,6 +825,7 @@
 - **修法 / 关闭条件**：具体投影按 next/01 §1.1 归一（经唯一匹配的 `impl` 绑定，含跨模块宿主）后再比较；补正例；同一处理须与 `D258` 返工的“宿主即本 `impl` 的 `Self`”分支共用一个入口
 - **状态轨迹**：
   - 开放（Minor，误拒；基线既有，`D258` 范围外，待另行排期）
+  - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，与 `D266` 同一入口）
 
 ### D266
 
@@ -831,6 +839,7 @@
 - **修法 / 关闭条件**：具体投影按 next/01 §1.1 统一归一：宿主有多个同名关联类型时，在 `.jni` 声明处报歧义，配对比较不把它当成本 `impl` 的 `Self.Name`；与 `D265` 同一入口一起处理；补正反例
 - **状态轨迹**：
   - 开放（Minor，基线既有，`D258` 范围外，建议与 `D265` 同单处理）
+  - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，与 `D265` 同一入口）
 
 ### D267
 
@@ -905,6 +914,7 @@
 - **修法 / 关闭条件**：以 `.jn` 为入口装载配对 `.jni` 测试区时，`run` 执行前对测试区做与 `check case.jni` 同口径的检查（或 `check case.jn` 同时覆盖配对测试区），两个入口对同一程序结论一致；补反例
 - **状态轨迹**：
   - 开放（Minor，基线既有，与 `D267` / `D268` 根因独立，本单不修，待排期）
+  - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`）
 
 ### D274
 
@@ -1043,6 +1053,7 @@
 - **修法 / 关闭条件**：调用表达式的被调者若是值绑定（`heap fn` / `fn` 值 / `dyn` 可调用），先按“使用”核对移交状态，已 `drop` 或已 `own` 移交报 `E0201`（或规范指定码）；补 spec_corpus 反例两条（普通调用、`?` 调用），E23 / fuzz 复跑该种子 0 缺陷
 - **状态轨迹**：
   - 开放（Major，健全性；验收线登记，基线既有，与本单根因独立）
+  - → 已排单（2026-11-26，批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`，同单带 `D164`）
 
 ## 临时措施
 
