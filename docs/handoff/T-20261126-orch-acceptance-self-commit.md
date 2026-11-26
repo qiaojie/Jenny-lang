@@ -140,3 +140,16 @@
 - **停下条件：** 三条均不触发（`resume` 可用；worktree 不新增独立性暴露；职责全部接住）。
 - **需留意：** 主仓库 `core.hooksPath` 指向不存在的 `.githooks`，钩子在主检出不生效（未改你的配置）；合入时不能有批次停在 `ACCEPTING`，合入后需重启后台进程；本单合入前建的任务分支里钩子不识别验收分支，由收单兜底。
 - **没做：** 真实 `claude` CLI 端到端验收一轮；在真实 `git commit` 里经壳脚本触发钩子（单测直接调用 `hookPreCommit`）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [验收报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance.md)。单测与类型检查全部复现（V1 183、V1.1 145、preflight 121、ledger_seq 12、tsc 0）；规则层、收单检查与撤回变异均合格。**阻断缺陷 B1：** acc 分支上经真实 CLI 入口运行的 pre-commit 钩子因 `preflight.ts`（入口、顶层 `await`）⇄ `accept_rules.ts` 循环导入而死锁，退出码 13，所有验收提交都被拒；单测以 import 方式调用 `hookPreCommit`，测不到。
+- **返工条目：**
+  1. R1：拆掉循环，把 `git`、`checkLedgerAppendOnly` 移到不导入 `preflight.ts` 的叶子模块，`hookPreCommit` 改为静态导入 `accept_rules.ts`（根本修法，不靠去掉顶层 `await` 绕开）；
+  2. R2：新增经真实 CLI 入口（最好再加经壳脚本的真实 `git commit`）的钩子用例，覆盖放行与拒绝两格，恢复循环时必须变红；
+  3. R3：核对其他工具入口有无同类“入口顶层 `await` + 反向导入”组合，在日志写明结果。
+- **返工判断：** `local_fix`，非同根因复发，返工条目明确，可直接交实施线。
