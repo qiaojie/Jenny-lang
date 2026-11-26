@@ -50,7 +50,7 @@
 | 12 | 域与线程 | 同步帧在一次连续执行内只在一个线程上运行 | — |
 | 13 | 析构与钩子 | 按声明逆序同步析构（`E0222`） | core/02 §3.2 |
 | 14 | 出口与拆除 | 全部出口按 LIFO；故障展开按 K7 续点 | K7 §2 |
-| 15 | 诊断与故障 | `E0106`、`E0201`、`E0202`、`E0203`、`E0205`、`E0207`、`E0309`、`E0310`；`STACK_OVERFLOW`、`STACK_ALLOC_BAD_LENGTH` | next/08 |
+| 15 | 诊断与故障 | `E0106`、`E0201`、`E0202`、`E0203`、`E0205`、`E0207`、`E0309`、`E0310`；`STACK_OVERFLOW`、`BAD_LENGTH` | next/08 |
 | 16 | 未决与依赖 | 无 | — |
 | 17 | 根公理守恒证明 | **$\Omega_1$**：`A1`、`A2`、LIFO 恰好一次。**$\Omega_2$**：`A3`、`A5`。**$\Omega_3$**：`A4`、`A6`（视图不活过局部），同步帧不搬移；`new stack` 数组回拨前视图须结束（`A6`）。**$\Omega_4$**：第 12 行。**豁免与策略**：无 | [K0 第 4 版](../../memory/k0_memory_axioms.md) §1 |
 
@@ -100,7 +100,7 @@
 | 12 | 域与线程 | `heap T` 当且仅当 `T` 为 `Send` 时 `Send`；原生内存可跨线程释放 | next/02 §5.1 |
 | 13 | 析构与钩子 | 可以定义用户 `drop` 钩子，但满足 `IsView`、`TreeOnly`、`MayContainStrongGc` 的类型不得定义（K0 第 3 版 §9 裁定 3、5，`E0213`）。析构同步、无挂起点（`E0222`）。长 `heap` 链的递归析构深度是已接受边界（`STACK_OVERFLOW`） | core/02 §3.2、§3.4 |
 | 14 | 出口与拆除 | 随所有者按 LIFO 析构；φ-Join 补齐析构；故障展开与拆除按 K7 的字段展开游标续做 | core/02 §3.1；K7 §2 |
-| 15 | 诊断与故障 | `E0106`、`E0201`、`E0202`、`E0203`、`E0211`、`E0213`、`E0214`、`E0216`、`E0219`、`E0220`、`E0221`、`E0222`、`E0304`、`E0306`、`E0326`、`E0711`；`RUNTIME_BORROW_VIOLATION`、`INDEX_OUT_OF_BOUNDS`、`OUT_OF_MEMORY`、`STACK_OVERFLOW` | next/08 |
+| 15 | 诊断与故障 | `E0106`、`E0201`、`E0202`、`E0203`、`E0211`、`E0213`、`E0214`、`E0216`、`E0219`、`E0220`、`E0221`、`E0222`、`E0304`、`E0306`、`E0326`、`E0711`；`RUNTIME_BORROW_VIOLATION`、`INDEX_OUT_OF_BOUNDS`、`BAD_LENGTH`、`OUT_OF_MEMORY`、`STACK_OVERFLOW` | next/08 |
 | 16 | 未决与依赖 | 白盒层的正确性由契约与推演保证（检查器不逐行验证），其足迹登记随 F-4（§12.3）由 `std-check` 校验 | — |
 | 17 | 根公理守恒证明 | **$\Omega_1$**：第 4、5、7 行——单一所有者恰好析构一次（`A1`），完整性三义务保证用户代码看不到半值（`A2`）。**$\Omega_2$**：第 7、8 行——所有权路径上冻结根即锁住目标（`A3`、`A5`）；`rcheck` 只读，根对象的冲突操作在运行期查计数。**$\Omega_3$**：视图来源与寿命（`A4`、`A6`）；`Vec` 扩容搬移只经 `mut`，被视图冻结拦住；下标检查（`A8`）。**$\Omega_4$**：第 12 行。**豁免与策略**：无 | [K0 第 4 版](../../memory/k0_memory_axioms.md) §1 |
 
@@ -148,7 +148,7 @@
 | 12 | 域与线程 | `BumpArena`、`arena T`、`arena(mut) T`、`arena str` 均 `¬Send ∧ ¬Sync`，`DomainBound` 为真；arena 表挂在执行载体上（`ThreadPinned` / `StrandSerial` 随堆域迁移；`WorkStealing` 每 worker 一张）。`WorkStealing` 任务内的 arena 不得跨挂起点，靠的是帧 `¬Send` 被投递入口拒绝；经 `FiberLocal` 槽跨挂起点的情形由 M-CD-01 挡住。<br>`¬Sync` 是追加型内部状态例外的**承重前提**：只读借用若可跨线程共享，就会出现并发推进游标的数据竞争。同线程多纤程交错分配是安全的，因为一次分配的提交（读游标、推进、写入对象）同步完成，中间没有挂起点，也不运行用户代码 | next/04 §3.2、§7；next/02 §5.1 第 3 行 |
 | 13 | 析构与钩子 | 对象从不逐个析构（`ArenaStorable` 的类型没有需要析构的内容），域销毁不运行用户代码。`BumpArena` 自身的析构是运行时动作（`gen++` 与释放块），不是用户钩子 | next/04 §2、§3.3 |
 | 14 | 出口与拆除 | `BumpArena` 随其所有者的出口析构：栈出口、取消展开、故障拆除第 1 步（纤程局部）、第 2.3 步（`@tls`）、第 5 步（`gc` 垃圾中持有的 `BumpArena`，C-24）。析构不运行用户代码，所以不会引发再故障，K7 的续点只需保证每个 `BumpArena` 恰好销毁一次。arena 表在第 7 步释放 | next/03 core/00 §12；K7 §4 |
-| 15 | 诊断与故障 | `E0202`、`E0216`、`E0322`、`E0323`、`E0324`、`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`E0345`、`E0346`；`W0306`、`W0307`；`ArenaError.Invalid`、`ArenaError.Borrowed`；`ARENA_STALE_ACCESS`、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY`（`E0303`/`E0321`/`E0330`/`E0332`–`E0334`/`W0204` 与 `ArenaError.BrandMismatch` 已随 `P-35` `S2.3-1b`/`S2.3-1d` 退役/移除） | next/08；P-07 §3.3/§3.4；P-35 |
+| 15 | 诊断与故障 | `E0202`、`E0216`、`E0322`、`E0323`、`E0324`、`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`E0345`、`E0346`；`W0306`、`W0307`；`ArenaError.Invalid`、`ArenaError.Borrowed`；`ARENA_STALE_ACCESS`、`RUNTIME_BORROW_VIOLATION`、`BAD_LENGTH`、`BORROW_COUNT_OVERFLOW`、`OUT_OF_MEMORY`（`E0303`/`E0321`/`E0330`/`E0332`–`E0334`/`W0204` 与 `ArenaError.BrandMismatch` 已随 `P-35` `S2.3-1b`/`S2.3-1d` 退役/移除） | next/08；P-07 §3.3/§3.4；P-35 |
 | 16 | 未决与依赖 | M-F2-01、M-F2-02 已裁定（2026-10-27）；`arena []T` / `arena(mut) []T` 取代冻结 `Vec`、活跃 `mut` 集合写独占与语句级 `@safe` 已随 `P-07 §3.3/§3.4` 合入（2026-11-22）；全局 `ArenaTable` 表结构随 `P-21 乙` 合入（跨线程 `Send` 留 S3.x `P-21 丙`）；`ArenaStorable` 泛型检查是否转为签名标记特征待用户裁定 | — |
 | 17 | 根公理守恒证明 | **$\Omega_1$**：第 4、5、9 行——逻辑死亡即 `gen++`，访问前查全局表项归属域与代际号，块在最后一个读者释放后才归还（且先移出活跃 `mut` 集合再 `borrow--`）；对象不需要析构。**$\Omega_2$**：第 7 行——单对象/单切片元素进入 `mut` 借用区间后由首块头部活跃 `mut` 集合阻断同对象别名写（先于写入报 `RUNTIME_BORROW_VIOLATION`），整段可写切片禁 `mut` 交出（`E0325`），内部子路径由 A3 把关（39 号 §7）；无活跃 `mut` 时的单次交错写与可写切片只读视图（配 `W0306` + 两项实现约束）落在限定后的 $\Omega_2$ 范围之外。**$\Omega_3$**：第 3、6、11 行——块不搬迁，`arena str`/`arena []T` 派生的视图由 `KR` 锚定到块释放之后，活跃 `mut` 借用内的可空字段窄化受活跃 `mut` 集合保护不被击穿；arena 对象不承载视图（`AX-G-4`）。**$\Omega_4$**：第 12 行——S2 保持 `¬Send ∧ ¬Sync`，单线程下 `owner_domain == current_domain` 恒成立。**豁免与策略**：(1) 追加型内部状态（M-F2-01）：只写从未分配的字节与游标，以 `¬Sync` 为前提；(2) 无活跃 `mut` 借用时的多副本单次交错写及可写切片借只读视图：core/00 §10.4 登记的已接受边界 | [K0 第 4 版](../../memory/k0_memory_axioms.md) §1；本卷 §10.4.3；39 号 §7 |
 

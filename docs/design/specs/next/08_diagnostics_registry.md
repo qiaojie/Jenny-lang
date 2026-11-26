@@ -224,17 +224,18 @@
 | `ARENA_STALE_ACCESS` | 可恢复 | vnext | next/04 §4.1 | `@safe("…")` 放行的 Arena 直接访问在运行期校验 `x.idx != u32::MAX && entry.owner_domain == current_domain && entry.gen == x.gen` 失败时触发（携带逻辑点位、`(idx, gen)` 与所处 `@safe` 申明位置/理由；MVP 无隔离单元按 `core/04 §7.4` 终止进程；默认轨 `get()`/`get_mut()`/`set()` 失效仍返回 `ArenaError.Invalid`）（2026-10-26 曾退役；`P-35` Q4，2026-11-24 拍板恢复，`S2.3-1d` 落地） |
 | `ARENA_BORROW_VIOLATION` | — | 退役 | next/04 §2、§4.2 | 2026-10-26 abort 盘点 P1：派生借用存活时销毁域改为延迟释放块 |
 | `BORROW_COUNT_OVERFLOW` | 可恢复 | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |
-| `STACK_ALLOC_FAILED` | — | 退役 | next/07 §2 第 4 条 | 2026-10-26 abort 盘点 P5：拆为 `OUT_OF_MEMORY`（内存耗尽）与 `STACK_ALLOC_BAD_LENGTH`（实参错误） |
+| `STACK_ALLOC_FAILED` | — | 退役 | next/07 §2 第 4 条 | 2026-10-26 abort 盘点 P5：拆为 `OUT_OF_MEMORY`（内存耗尽）与实参长度故障（后者已于 2026-11-26 `G-37` 并入 `BAD_LENGTH` 退役） |
 | `INTEGER_OVERFLOW` | 可恢复 | 现行 | core/01 §1.3 | 整数 `+ - *` / 一元 `-` 溢出、`MIN / -1`、`MIN % -1`、移位量为负或不小于位宽；开发与发布构建一致（2026-10-26） |
 | `DIVIDE_BY_ZERO` | 可恢复 | 现行 | core/01 §1.3 | 整数 `/` `%` 除数为 0（2026-10-26） |
-| `INDEX_OUT_OF_BOUNDS` | 可恢复 | 现行 | core/01 §2 | 下标 `seq[i]` 越界；切片 `s[i..j]` 不满足 `0 <= i <= j <= len`（2026-10-26） |
-| `CONTRACT_VIOLATION` | 可恢复 | 现行 | surface/02 §2 | `requires`（无 `else`）/ `ensures` / `invariant` 违例（2026-10-26） |
+| `INDEX_OUT_OF_BOUNDS` | 可恢复 | 现行 | core/01 §2；surface/03 §2 | 下标 `seq[i]` 越界、切片 `s[i..j]` 不满足 `0 <= i <= j <= len`，以及内建下标类参数越界（`Vec.insert` / `Vec.remove`、`[]T.slice` 的 `start` 或 `start + len`、`arena []T.at` / `arena(mut) []T.at` 等）；始终检查，静态可证时省去（2026-10-26；2026-11-26 `G-37` 统一内建下标口径） |
+| `BAD_LENGTH` | 可恢复 | 现行 | core/04 §7.5；surface/03 §2；next/04 §3.4、§6.6；next/07 §2 第 4 条 | 内建尺寸类参数（容量、长度、增量，含 `Vec.with_capacity` / `Vec.reserve` / `Vec.truncate`、`[]T.slice` 的 `len`、`SlotBuf.new`、`BumpArena.new` / `BumpArena.alloc_slice_fill`、`new stack [n]T { fill: v }` 等）为负或超过单次分配上限（含 `n * sizeof(T)` 溢出）；始终检查（Release 不关），静态可证在合法范围内时可省去；不报 `CONTRACT_VIOLATION`（2026-11-26 `G-37` 拍板；并入原 `new stack` 与 `alloc_slice_fill` 长度故障名） |
+| `CONTRACT_VIOLATION` | 可恢复 | 现行 | surface/02 §3 | 用户契约 `requires`（无 `else`）/ `ensures` / `invariant` 违例；内建尺寸 / 下标前置条件违例按 `BAD_LENGTH` / `INDEX_OUT_OF_BOUNDS` 报，不报本故障（2026-10-26；2026-11-26 `G-37` 明确边界） |
 | `OUT_OF_MEMORY` | 致命 | 现行 | surface/03 §1.1、core/04 §7.5 | 堆、arena、帧栈分配失败（2026-10-26；致命为暂定） |
 | `STACK_OVERFLOW` | 致命 | 现行 | core/04 §7.5 | 调用栈溢出（2026-10-26；致命为暂定） |
 | `REFCOUNT_SATURATED` | — | 退役 | — | 2026-10-28 由 `REFCOUNT_OVERFLOW` 取代（M-V4-01）：计数溢出撤回递增并报可恢复级故障，不再有饱和状态；core/01、core/04、next/02、next/03 已全部改写（落地批次 B3、B5、B6a） |
 | `REFCOUNT_OVERFLOW` | 可恢复 | 现行 | core/01 §3.2、core/04 §7.5；core/00 A16 | 强持有位置的计数递增将越过上限：撤回本次递增并报故障，新持有位置不产生，计数不回绕；`upgrade()` 溢出同样报本故障（M-V4-01；2026-10-28 B3 落地；`shared` 与 `gc` 的计数随 next/02、next/03 落地） |
-| `STACK_ALLOC_BAD_LENGTH` | 可恢复 | 现行 | next/07 §2 第 4 条 | `new stack` 的 `n < 0` 或超过单次分配上限（2026-10-26；S2.1 落地） |
-| `ARENA_SLICE_BAD_LENGTH` | 可恢复 | vnext | next/04 §6.6 | `BumpArena.alloc_slice_fill(n, fill)` 的 `n < 0` 或分配字节长度溢出（P-07 §3.3.2，2026-11-22 合入，随 `S2.3-2` 落地） |
+| `STACK_ALLOC_BAD_LENGTH` | — | 退役 | next/07 §2 第 4 条 | 2026-11-26 `G-37` 并入 `BAD_LENGTH` 后退役，故障名不复用（原 `new stack` 的 `n < 0` 或超上限故障） |
+| `ARENA_SLICE_BAD_LENGTH` | — | 退役 | next/04 §6.6 | 2026-11-26 `G-37` 并入 `BAD_LENGTH` 后退役，故障名不复用（原 `BumpArena.alloc_slice_fill(n, fill)` 的 `n < 0` 或溢出故障） |
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
 | `MATCH_NO_ARM_HIT` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`match` 无臂命中属检查器放行后的 ill-typed（`TypeConfusion`）路径，不设独立运行期故障名 |

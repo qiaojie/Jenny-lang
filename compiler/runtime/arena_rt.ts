@@ -11,11 +11,13 @@
 // ============================================================================
 
 import {
+  BUILTIN_ALLOC_CAP,
   Cell,
   Fault,
   Res,
   TypeConfusion,
   Violation,
+  checkBuiltinPreconditions,
   isInt,
   isLoc,
   type Loc,
@@ -187,8 +189,7 @@ export interface ArenaHost {
   recOfVal(v: Value, site: string): { readonly t: string; readonly f: Record<string, Value>; readonly mv: Set<string> };
 }
 
-/** `alloc_slice_fill(n, fill)` 安全上限（RF-9，与 `new stack` 同口径防宿主机 OOM） */
-const ARENA_SLICE_CAP = 1 << 22;
+// 单次分配安全上限与前置条件校验统一复用 `./jrt.ts` 的 `BUILTIN_ALLOC_CAP` 与 `checkBuiltinPreconditions`（G-37 / D278）
 
 // ---------------------------------------------------------------------------
 // 全局分段 ArenaTable（单线程抽象机，挂载在 Runtime 实例上，零模块级状态）
@@ -316,16 +317,13 @@ function chargeAlloc(atab: GlobalArenaTable, units: number, site: string): void 
 // ---------------------------------------------------------------------------
 
 export function arenaNew(host: ArenaHost, capVal: Value, site: string): BumpArenaV {
+  checkBuiltinPreconditions("BumpArena", "new", [capVal], null, (v, s) => host.val(v, s), site);
   const cv = host.val(capVal, site);
   if (!isInt(cv)) {
     throw new TypeConfusion(`jrt：BumpArena.new(cap) 期望整数容量，得到 ${typeof cv} @${site}`);
   }
-  if (cv.v < 0n) {
-    // TEMP(T14)：对应规范缺口 G-37（next/04 §3.4 未规定负 cap 处置）；先按失败关闭抛 OUT_OF_MEMORY，不写锁定语料，待用户裁定后退役
-    throw new Fault("OUT_OF_MEMORY", `BumpArena.new(cap) 收到负容量 ${cv.v}`, site);
-  }
   const atab = host.atab;
-  const initUnits = cv.v > BigInt(ARENA_SLICE_CAP) ? ARENA_SLICE_CAP : Number(cv.v);
+  const initUnits = cv.v > BigInt(BUILTIN_ALLOC_CAP) ? BUILTIN_ALLOC_CAP : Number(cv.v);
   chargeAlloc(atab, Math.max(1, initUnits > 0 ? 1 : 0), site);
 
   let idx: number;
@@ -603,7 +601,7 @@ export function arenaAllocSlice(
   };
 }
 
-/** `a.alloc_slice_fill(n, fill)`：`n < 0` 或超上限报可恢复级故障 `ARENA_SLICE_BAD_LENGTH` */
+/** `a.alloc_slice_fill(n, fill)`：`n < 0` 或超上限经单一入口报统一可恢复级故障 `BAD_LENGTH`（G-37） */
 export function arenaAllocSliceFill(
   host: ArenaHost,
   aVal: Value,
@@ -612,12 +610,10 @@ export function arenaAllocSliceFill(
   site: string,
 ): ArenaPtrV {
   const arena = liveArenaOf(host, aVal, site);
+  checkBuiltinPreconditions("BumpArena", "alloc_slice_fill", [nVal], null, (v, s) => host.val(v, s), site);
   const nv = host.val(nVal, site);
   if (!isInt(nv)) {
     throw new TypeConfusion(`jrt：alloc_slice_fill 长度参数期望整数 @${site}`);
-  }
-  if (nv.v < 0n || nv.v > BigInt(ARENA_SLICE_CAP)) {
-    throw new Fault("ARENA_SLICE_BAD_LENGTH", `alloc_slice_fill 非法长度 ${nv.v}（须在 [0, ${ARENA_SLICE_CAP}] 内）`, site);
   }
   const n = Number(nv.v);
   const fill = host.val(fillVal, site);
@@ -709,20 +705,19 @@ export function arenaPtrLen(host: ArenaHost, pVal: Value, site: string): Value {
   return host.int(BigInt(v.len), "isize");
 }
 
-/** `s.at(i)`：按 `len` 越界报 `INDEX_OUT_OF_BOUNDS`，返回指向同一 `(chunkId, slot)` 的单对象胖指针 */
+/** `s.at(i)`：按 `len` 经单一入口校验越界报 `INDEX_OUT_OF_BOUNDS`，返回指向同一 `(chunkId, slot)` 的单对象胖指针 */
 export function arenaPtrAt(host: ArenaHost, pVal: Value, iVal: Value, site: string): ArenaPtrV {
   const v = host.deref(host.val(pVal, site), site);
-  const iv = host.val(iVal, site);
-  if (!isInt(iv)) throw new TypeConfusion(`jrt：arena.at(i) 下标期望整数 @${site}`);
-  if (v === null) {
-    throw new Fault("INDEX_OUT_OF_BOUNDS", `空 arena 切片下标 ${iv.v} 越界（长度 0）`, site);
-  }
-  if (!isArenaPtr(v) || v.sub !== "slice") {
+  if (v !== null && (!isArenaPtr(v) || v.sub !== "slice")) {
     throw new TypeConfusion(`jrt：arena.at(i) 仅适用于 arena 切片 @${site}`);
   }
-  if (iv.v < 0n || iv.v >= BigInt(v.len)) {
-    throw new Fault("INDEX_OUT_OF_BOUNDS", `arena 切片下标 ${iv.v} 不在 [0, ${v.len})`, site);
+  const hostKey = v !== null && v.mut ? "ArenaMutSlice" : "ArenaSlice";
+  checkBuiltinPreconditions(hostKey, "at", [iVal], BigInt(v === null ? 0 : v.len), (x, s) => host.val(x, s), site);
+  if (v === null) {
+    throw new Fault("INDEX_OUT_OF_BOUNDS", `空 arena 切片下标越界（长度 0）`, site);
   }
+  const iv = host.val(iVal, site);
+  if (!isInt(iv)) throw new TypeConfusion(`jrt：arena.at(i) 下标期望整数 @${site}`);
   return {
     k: "arena_ptr",
     mut: v.mut,

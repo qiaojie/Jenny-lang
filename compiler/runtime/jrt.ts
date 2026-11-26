@@ -12,7 +12,7 @@
 // 只判真实的内存错误（R0 §0 第 1 条），不复判静态规则；不 import 检查器（计划 §2 第 2 条）。
 // ============================================================================
 
-import { BUILTIN_ERRORS_ALL, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
+import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
 import {
   GlobalArenaTable,
@@ -215,6 +215,7 @@ export interface VecV {
   readonly k: "vec";
   readonly t: string;
   buf: Buf;
+  cap: number;
   /** R7-B5：元素字典（`impl<T> Sz for Vec<T>` 的 impl 层实参） */
   readonly dicts?: readonly Value[];
 }
@@ -528,8 +529,109 @@ export function intRange(t: IntTy): { min: bigint; max: bigint } {
   return signed ? { min: -(1n << (bits - 1n)), max: (1n << (bits - 1n)) - 1n } : { min: 0n, max: (1n << bits) - 1n };
 }
 
-/** S2.1：`new stack` 单次分配上限（next/07 §2 第 3 条安全阀；规范按 n×size(T) 计，参考实现以元素数近似） */
-const STACK_ALLOC_CAP = 1 << 22;
+/** G-37 / D278：内建尺寸类参数单次分配上限（安全阀；参考实现统一以 2^22 计） */
+export const BUILTIN_ALLOC_CAP = 1 << 22;
+
+/**
+ * G-37 单一入口尺寸校验原语：尺寸类参数（容量、长度、增量）非整数报 `TypeConfusion`，
+ * 为负或超过单次分配上限（含 `baseLen + v` 超限）统一报可恢复级故障 `BAD_LENGTH`。
+ */
+export function checkBuiltinSize(
+  v: Value,
+  label: string,
+  site: string,
+  opts: { readonly maxCap: bigint | null; readonly baseLen?: bigint },
+): bigint {
+  const n = isInt(v) ? v.v : typeof v === "bigint" ? v : null;
+  if (n === null) {
+    throw new TypeConfusion(`jrt：${label} 期望整数，得到 ${describe(v)} @${site}`);
+  }
+  if (n < 0n) {
+    throw new Fault("BAD_LENGTH", `${label} 收到负值 ${n}`, site);
+  }
+  if (opts.maxCap !== null) {
+    if (n > opts.maxCap || (opts.baseLen !== undefined && opts.baseLen + n > opts.maxCap)) {
+      throw new Fault("BAD_LENGTH", `${label} 长度 ${n} 超过单次分配上限 ${opts.maxCap}`, site);
+    }
+  }
+  return n;
+}
+
+/**
+ * G-37 单一入口下标校验原语：下标类参数非整数报 `TypeConfusion`，
+ * 越界（`i < 0` 或 `i >= len` / `i > len`）统一报可恢复级故障 `INDEX_OUT_OF_BOUNDS`。
+ */
+export function checkBuiltinIndex(
+  v: Value,
+  len: bigint,
+  inclusive: boolean,
+  label: string,
+  site: string,
+): bigint {
+  const i = isInt(v) ? v.v : typeof v === "bigint" ? v : null;
+  if (i === null) {
+    throw new TypeConfusion(`jrt：${label} 期望整数，得到 ${describe(v)} @${site}`);
+  }
+  if (i < 0n || (inclusive ? i > len : i >= len)) {
+    throw new Fault("INDEX_OUT_OF_BOUNDS", `${label} 下标 ${i} 不在 [0, ${len}${inclusive ? "]" : ")"}`, site);
+  }
+  return i;
+}
+
+/**
+ * G-37 / D278 / D279：内建尺寸 / 下标前置条件单一执行入口。
+ * 由 `library/builtin/*.jni` 经 `builtin-sync` 生成的 `BUILTIN_PRECONDITIONS` 驱动；
+ * `jrt`（`callStatic` / `builtin` / `Vec` 变更入口）与 `arena_rt.ts` 共用此入口，零 `verify/` 依赖。
+ */
+export function checkBuiltinPreconditions(
+  host: string,
+  method: string,
+  args: readonly Value[],
+  selfLen: bigint | null,
+  valOf: (v: Value, site: string) => Value,
+  site: string,
+): void {
+  const key = `${host}.${method}`;
+  const rules = BUILTIN_PRECONDITIONS[key];
+  if (rules === undefined) return;
+  for (const r of rules) {
+    switch (r.kind) {
+      case "size_alloc":
+        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+          maxCap: BigInt(BUILTIN_ALLOC_CAP),
+        });
+        break;
+      case "size_add_cap":
+        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+          maxCap: BigInt(BUILTIN_ALLOC_CAP),
+          baseLen: selfLen ?? 0n,
+        });
+        break;
+      case "size_nonneg_unbounded":
+        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+          maxCap: null,
+        });
+        break;
+      case "index_lt_len":
+        checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, false, `${key}(${r.paramName})`, site);
+        break;
+      case "index_le_len":
+        checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, true, `${key}(${r.paramName})`, site);
+        break;
+      case "slice_start_len": {
+        const len = selfLen ?? 0n;
+        const n = checkBuiltinSize(valOf(args[r.lenIndex], site), `${key}(${r.lenParam})`, site, {
+          maxCap: null,
+        });
+        const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site);
+        if (s + n > len) {
+          throw new Fault("INDEX_OUT_OF_BOUNDS", `${key} 区间 [${s}, ${s + n}) 不在 [0, ${len}]`, site);
+        }
+        break;
+      }
+    }
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 运行时
@@ -1319,20 +1421,12 @@ export class Runtime {
 
   /**
    * `new stack [n]T { fill: v }`：分配 n 个单元、各拷入 fill，返回整段切片视图。
-   * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限报
-   * 可恢复级 STACK_ALLOC_BAD_LENGTH（next/07 §2 第 4 条；上限按规范是可配置安全阀，
-   * 参考实现以元素数计 2^22）。
+   * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限经单一入口
+   * `checkBuiltinSize` 报统一可恢复级故障 `BAD_LENGTH`（next/07 §2 第 4 条，G-37）。
    */
   allocStack(nv: Value, fill: Value, site: string): View {
     const n = this.val(nv, site);
-    const len = isInt(n) ? n.v : typeof n === "bigint" ? n : null;
-    // 验收 B1：长度须为 isize（静态 E0345）；非整数不是实参错误，按类型混淆判
-    if (len === null) {
-      throw new TypeConfusion(`jrt：\`new stack\` 的长度须为整数，得到 ${describe(n)} @${site}`);
-    }
-    if (len < 0n || len > BigInt(STACK_ALLOC_CAP)) {
-      throw new Fault("STACK_ALLOC_BAD_LENGTH", `\`new stack\` 的长度 ${len} 不在 [0, ${STACK_ALLOC_CAP}]`, site);
-    }
+    const len = checkBuiltinSize(n, "`new stack` 长度", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) });
     const count = Number(len);
     const buf: Buf = { res: this.newRes("stackbuf", "stack[]", site), cells: [] };
     for (let i = 0; i < count; i++) {
@@ -2215,8 +2309,8 @@ export class Runtime {
 
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
 
-  vec(t: string, site: string, dicts?: readonly Value[]): VecV {
-    return { k: "vec", t, buf: { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] }, dicts };
+  vec(t: string, site: string, dicts?: readonly Value[], cap = 0): VecV {
+    return { k: "vec", t, buf: { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] }, cap, dicts };
   }
 
   private vecOf(v: Value, site: string): VecV {
@@ -2235,6 +2329,7 @@ export class Runtime {
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
     cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
@@ -2273,11 +2368,14 @@ export class Runtime {
   reserveVec(target: Value, add0: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    checkBuiltinPreconditions("Vec", "reserve", [add0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const add = this.val(add0, site);
-    if (!isInt(add) || add.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", `reserve 参数不在 >= 0 范围`, site);
+    const needCap = v.buf.cells.length + (isInt(add) ? Number(add.v) : 0);
+    if (needCap > v.cap) v.cap = needCap;
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
@@ -2289,10 +2387,10 @@ export class Runtime {
   truncateVec(target: Value, len0: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    checkBuiltinPreconditions("Vec", "truncate", [len0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const n = this.val(len0, site);
-    if (!isInt(n) || n.v < 0n) return;
+    if (!isInt(n) || n.v >= BigInt(v.buf.cells.length)) return;
     const keep = Number(n.v);
-    if (keep >= v.buf.cells.length) return;
     const dropped = v.buf.cells.splice(keep);
     for (let i = dropped.length - 1; i >= 0; i--) {
       const c = dropped[i]!;
@@ -2306,15 +2404,19 @@ export class Runtime {
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
-    const idx = this.val(idx0, site);
-    if (!isInt(idx) || idx.v < 0n || idx.v > BigInt(v.buf.cells.length)) {
+    try {
+      checkBuiltinPreconditions("Vec", "insert", [idx0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
+    } catch (e) {
       this.dropValue(item, site);
-      throw new Fault("INDEX_OUT_OF_BOUNDS", `insert 下标 ${isInt(idx) ? idx.v : "?"} 不在 [0, ${v.buf.cells.length}]`, site);
+      throw e;
     }
+    const idx = this.val(idx0, site);
+    const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const old = v.buf;
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.splice(Number(idx.v), 0, new Cell(this.nextId++, `${v.t}[${idx.v}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
+    cells.splice(idxNum, 0, new Cell(this.nextId++, `${v.t}[${idxNum}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
@@ -2326,11 +2428,9 @@ export class Runtime {
   removeVec(target: Value, idx0: Value, site: string): Value {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    checkBuiltinPreconditions("Vec", "remove", [idx0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const idx = this.val(idx0, site);
-    if (!isInt(idx) || idx.v < 0n || idx.v >= BigInt(v.buf.cells.length)) {
-      throw new Fault("INDEX_OUT_OF_BOUNDS", `remove 下标 ${isInt(idx) ? idx.v : "?"} 不在 [0, ${v.buf.cells.length})`, site);
-    }
-    const [removed] = v.buf.cells.splice(Number(idx.v), 1);
+    const [removed] = v.buf.cells.splice(isInt(idx) ? Number(idx.v) : 0, 1);
     if (removed === undefined) throw new Error("jrt：remove 单元缺失");
     const out = removed.value;
     removed.state = "moved";
@@ -3817,6 +3917,7 @@ export class Runtime {
     }
     const origDict: TypeDict | null = typeof t === "object" && t !== null && t.k === "tdict" ? t : null;
     t = head;
+    checkBuiltinPreconditions(t, name, args, null, (v, s) => this.val(v, s), site);
     if (name === "default" && args.length === 0) {
       return this.defaultOfType(t, origDict, site, dicts);
     }
@@ -3826,11 +3927,12 @@ export class Runtime {
     if (t === "Vec" && (name === "new" || name === "with_capacity")) {
       const elem = dicts?.[0];
       const tname = elem !== null && typeof elem === "object" && "k" in elem && elem.k === "tdict" ? (elem.name ?? "?") : "?";
-      return this.vec(tname, site, dicts);
+      const cap = name === "with_capacity" ? Number((this.val(args[0], site) as IntV).v) : 0;
+      return this.vec(tname, site, dicts, cap);
     }
     if (t === "SlotBuf" && (name === "new" || name === "with_capacity")) {
       const cv = this.val(args[0], site);
-      const cap = isInt(cv) && cv.v >= 0n ? Number(cv.v) : 0;
+      const cap = isInt(cv) ? Number(cv.v) : 0;
       return {
         k: "slotbuf",
         t: "?",
@@ -4060,13 +4162,14 @@ export class Runtime {
     return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
   }
 
-  /** `SlotBuf.take`（改写存储：过写入关口） */
+  /** `SlotBuf.take`（改写存储：过写入关口；surface/03 §3 明文：空槽或越界返回 `null`） */
   private slotTake(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
     this.writeGate(recv, "write", site);
     const i = this.val(a0, site);
-    if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) {
-      throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf.take 下标不在 [0, ${base.cap})`, site);
+    if (!isInt(i)) {
+      throw new TypeConfusion(`jrt：SlotBuf.take 下标期望整数，得到 ${describe(i)} @${site}`);
     }
+    if (i.v < 0n || i.v >= BigInt(base.cap)) return null;
     const c = base.cells[Number(i.v)] ?? null;
     if (c === null) return null;
     const out = c.value;
@@ -4136,6 +4239,7 @@ export class Runtime {
             k: "vec",
             t: d.t,
             buf: { res: this.newRes("buf", `Vec<${d.t}>`, site), cells },
+            cap: Math.max(d.cap, cells.length),
             ...(d.dicts ? { dicts: d.dicts } : {}),
           };
         }
@@ -4331,8 +4435,9 @@ export class Runtime {
         case "pop":
           return this.pop(recv, site);
         case "len":
-        case "cap":
           return this.int(this.len(recv, site), "i64");
+        case "cap":
+          return this.int(BigInt(Math.max(base.cap, Number(this.len(recv, site)))), "i64");
         case "is_empty":
           return this.len(recv, site) === 0n;
         case "clear":
@@ -4495,13 +4600,11 @@ export class Runtime {
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
       }
       if (name === "slice") {
-        const i = this.val(a0, site);
-        const len = this.val(args[1], site);
         const cs = this.viewCells(base, site);
-        if (!isInt(i) || !isInt(len) || i.v < 0n || len.v < 0n || i.v + len.v > BigInt(cs.length)) {
-          return this.err(this.enumv("BoundsError", "OutOfBounds", []));
-        }
-        return this.ok(this.subSlice(base, i.v, i.v + len.v, site));
+        checkBuiltinPreconditions("Slice", "slice", [a0, args[1]], BigInt(cs.length), (x, s) => this.val(x, s), site);
+        const i = this.val(a0, site) as IntV;
+        const len = this.val(args[1], site) as IntV;
+        return this.subSlice(base, i.v, i.v + len.v, site);
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {

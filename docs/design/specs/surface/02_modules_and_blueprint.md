@@ -51,7 +51,7 @@
 - **`requires <cond> [else E.Variant]`**：前置条件；返回类型为 `T ! E` 时可写 `else` 自动映射——编译器在函数入口织入 `if !(cond) { raise E.Variant }`，实现体免写参数校验样板；
 - **`ensures <cond>`**：正常返回时的后置承诺；内建 `result`（返回值）与 `old(expr)`（入前快照，供 `mut` 方法）。`old(expr)` 的 `expr` 须为 `TrivialCopy` 或 `SharedValue`（快照即复制或计数加一）；`UniqueMove` 表达式无法快照，需要比较时取其标量投影，如 `old(self.items.len())`（2026-10-28 M2b-1 R0 G7）；
 - **`invariant <cond>`**：`struct` 内声明，构造完成时与任何 `pub fn` 调用前后恒成立；
-- **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例为可恢复级故障 `CONTRACT_VIOLATION`，core/04 §7，输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。
+- **MVP 验证方式（两阶段迭代裁定）**：契约在 Debug 构建织入**运行期断言**（违例为可恢复级故障 `CONTRACT_VIOLATION`，core/04 §7，输出结构化诊断，供 AI Heal 闭环）；编译期仅做朴素静态求证（区间代数），证不了不报错；Release 构建可关闭运行期断言（性能层，L2 实测）。**内建尺寸 / 下标前置条件例外（2026-11-26 `G-37`）**：语言内建 `.jni` 蓝图上的尺寸 / 下标 `requires` 保留作前置条件说明与静态证明依据，但其运行期违例按 [core/04 §7.5](../core/04_errors_and_effects.md) 报专用故障（尺寸类报 `BAD_LENGTH`，下标类报 `INDEX_OUT_OF_BOUNDS`）且始终检查（Release 不关，静态可证时可省去），**不报 `CONTRACT_VIOLATION`**；`CONTRACT_VIOLATION` 只留给用户自己写的契约。
 
 ## 4. 包管理与能力授予边界（2026-10-31 `P-13` 回填）
 

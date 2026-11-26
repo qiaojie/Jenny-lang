@@ -1693,7 +1693,7 @@ fn run() -> i64 {
     id: "e2e_b04_neg_len",
     group: "D",
     entry: "run",
-    expectOff: { outcomeKind: "fault", faultCode: "ARENA_SLICE_BAD_LENGTH" },
+    expectOff: { outcomeKind: "fault", faultCode: "BAD_LENGTH" },
     source: `
 fn run() -> isize {
   val a: BumpArena = BumpArena.new(64)

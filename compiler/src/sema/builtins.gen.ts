@@ -874,6 +874,96 @@ export const STAGE2_HANDLE_METHODS: readonly GenHandleMethod[] = [
   }
 ];
 
+/** 内建尺寸 / 下标前置条件表（G-37 / D278 / D279）：由 `library/builtin/*.jni` 的 `requires` 自动生成，供 `jrt` 单一入口执行 */
+export type GenBuiltinPrecond =
+  | { readonly kind: "size_alloc"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "size_add_cap"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "size_nonneg_unbounded"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_lt_len"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_le_len"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "slice_start_len"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string };
+export const BUILTIN_PRECONDITIONS: Readonly<Record<string, readonly GenBuiltinPrecond[]>> = {
+  "Slice.slice": [
+    {
+      "kind": "slice_start_len",
+      "startIndex": 0,
+      "lenIndex": 1,
+      "startParam": "start",
+      "lenParam": "len"
+    }
+  ],
+  "Vec.with_capacity": [
+    {
+      "kind": "size_alloc",
+      "argIndex": 0,
+      "paramName": "cap"
+    }
+  ],
+  "Vec.reserve": [
+    {
+      "kind": "size_add_cap",
+      "argIndex": 0,
+      "paramName": "additional"
+    }
+  ],
+  "Vec.truncate": [
+    {
+      "kind": "size_nonneg_unbounded",
+      "argIndex": 0,
+      "paramName": "len"
+    }
+  ],
+  "Vec.insert": [
+    {
+      "kind": "index_le_len",
+      "argIndex": 0,
+      "paramName": "index"
+    }
+  ],
+  "Vec.remove": [
+    {
+      "kind": "index_lt_len",
+      "argIndex": 0,
+      "paramName": "index"
+    }
+  ],
+  "SlotBuf.new": [
+    {
+      "kind": "size_alloc",
+      "argIndex": 0,
+      "paramName": "cap"
+    }
+  ],
+  "BumpArena.new": [
+    {
+      "kind": "size_alloc",
+      "argIndex": 0,
+      "paramName": "cap"
+    }
+  ],
+  "BumpArena.alloc_slice_fill": [
+    {
+      "kind": "size_alloc",
+      "argIndex": 0,
+      "paramName": "n"
+    }
+  ],
+  "ArenaSlice.at": [
+    {
+      "kind": "index_lt_len",
+      "argIndex": 0,
+      "paramName": "i"
+    }
+  ],
+  "ArenaMutSlice.at": [
+    {
+      "kind": "index_lt_len",
+      "argIndex": 0,
+      "paramName": "i"
+    }
+  ]
+};
+
 export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [
   {
     "name": "BoundsError",
@@ -9782,21 +9872,20 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   "IntegerOverflow": "INTEGER_OVERFLOW",
   "DivideByZero": "DIVIDE_BY_ZERO",
   "IndexOutOfBounds": "INDEX_OUT_OF_BOUNDS",
+  "BadLength": "BAD_LENGTH",
   "ContractViolation": "CONTRACT_VIOLATION",
   "RefcountOverflow": "REFCOUNT_OVERFLOW",
   "OutOfMemory": "OUT_OF_MEMORY",
   "StackOverflow": "STACK_OVERFLOW",
   "RuntimeBorrowViolation": "RUNTIME_BORROW_VIOLATION",
   "BorrowCountOverflow": "BORROW_COUNT_OVERFLOW",
-  "StackAllocBadLength": "STACK_ALLOC_BAD_LENGTH",
-  "ArenaSliceBadLength": "ARENA_SLICE_BAD_LENGTH",
   "ArenaStaleAccess": "ARENA_STALE_ACCESS",
   "HandlePoolDestroying": "HANDLE_POOL_DESTROYING",
   "HandleDestroyWithLiveGuard": "HANDLE_DESTROY_WITH_LIVE_GUARD",
   "FaultDuringTeardown": "FAULT_DURING_TEARDOWN",
   "DomainSealedAccess": "DOMAIN_SEALED_ACCESS"
 };
-export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","StackAllocBadLength","ArenaSliceBadLength","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
+export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess"];
 
 export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
 export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","HeapBox"]);

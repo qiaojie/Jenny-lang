@@ -441,15 +441,15 @@ test("new stack：fill 记录值逐元素深复制——改一个元素不影响
   rt.exit(S);
 });
 
-test("new stack：STACK_ALLOC_BAD_LENGTH——负长度与超单次上限为可恢复故障", () => {
+test("new stack：BAD_LENGTH——负长度与超单次上限为可恢复故障（G-37 统一故障）", () => {
   const rt = new Runtime();
   rt.enter();
-  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
-  expectFault("STACK_ALLOC_BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
+  expectFault("BAD_LENGTH", () => rt.allocStack(rt.int(-1n, "i64"), 0n, S));
+  expectFault("BAD_LENGTH", () => rt.allocStack(rt.int(BigInt(1 << 23), "i64"), 0n, S));
   rt.exit(S);
 });
 
-test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 STACK_ALLOC_BAD_LENGTH）", () => {
+test("new stack：非整数长度按类型混淆判（验收 B1；实参错误才报 BAD_LENGTH）", () => {
   const rt = new Runtime();
   rt.enter();
   assert.throws(() => rt.allocStack(true, 0n, S), TypeConfusion);
@@ -1840,16 +1840,16 @@ test("Arena 故障与失败关闭（FC-1/2/3/9/10/11 + T14 负 cap 内部测试 
     assert.deepEqual(rt.leaks(), []);
   }
 
-  // OUT_OF_MEMORY (arenaAllocCap = 2) + TEMP(T14) 负 cap 内部失败关闭测试（不进 spec_corpus）
+  // OUT_OF_MEMORY (arenaAllocCap = 2) + G-37 统一 BAD_LENGTH（退役 T14）
   {
     const rt = new Runtime(1_000_000, { arenaAllocCap: 2 });
     rt.enter();
-    expectFault("OUT_OF_MEMORY", () => rt.arenaNew(rt.int(-1n, "isize"), S));
+    expectFault("BAD_LENGTH", () => rt.arenaNew(rt.int(-1n, "isize"), S));
     const a = rt.arenaNew(rt.int(64n, "isize"), S); // 消耗 1
     const aLoc = rt.loc(rt.decl("a", a, true, S), [], S);
     rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 1n), S); // 消耗 2
     expectFault("OUT_OF_MEMORY", () => rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 2n), S)); // 超限
-    expectFault("ARENA_SLICE_BAD_LENGTH", () => rt.call(aLoc, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S));
+    expectFault("BAD_LENGTH", () => rt.call(aLoc, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S));
     rt.exit(S);
     assert.deepEqual(rt.leaks(), []);
   }

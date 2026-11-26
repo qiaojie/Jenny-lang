@@ -295,7 +295,7 @@ typedef struct JnArenaEntry {
 
 ### 3.4 底层块管理（附录第 9 条）
 
-- `BumpArena.new(cap)` 的 `cap` 是**首块容量**；用尽时追加块（可增长），已分配对象不移动；
+- `BumpArena.new(cap: isize)` 的 `cap` 是**首块容量**（`requires cap >= 0`）；`cap < 0` 或超过单次分配上限（含溢出）触发统一可恢复级故障 **`BAD_LENGTH`**（始终检查，Release 不关；静态可证在合法范围内时可省去；2026-11-26 `G-37`）；合法 `cap` 用尽时追加块（可增长），已分配对象不移动；
 - 内存不足为致命级故障 `OUT_OF_MEMORY`，与原生堆同类（[surface/03 §1.1](../surface/03_stdlib_surface.md)、[core/04 §7](../core/04_errors_and_effects.md)）；
 - 块大小增长策略、块缓存与复用移入实测档。
 
@@ -563,7 +563,7 @@ fn intern_ident(a: BumpArena, raw: str) -> arena str {
 | :--- | :--- |
 | 类型谓词 | `TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`、`¬Send`、`¬Sync`；元素 `T` 须 `ArenaStorable`（`E0327`） |
 | 创建（只读） | `a.alloc_slice(src: []T)` → `arena []T`，按位复制；空切片不分配块内存但保留 `{ idx: a.idx, gen: a.gen }`，结果非空 |
-| 创建（可写） | `a.alloc_slice_fill(n: isize, fill: T)`（`n < 0` 或溢出触发可恢复级故障 **`ARENA_SLICE_BAD_LENGTH`**）、`a.empty_slice()`（元素类型 `T` 由绑定标注或字段类型给出，消除递归节点构造循环依赖）、`a.alloc_slice_mut(src: []T)` → `arena(mut) []T`；`new arena(a) []T { ... }` 报 `E0315` |
+| 创建（可写） | `a.alloc_slice_fill(n: isize, fill: T)`（`requires n >= 0`；`n < 0` 或超单次上限/溢出触发统一可恢复级故障 **`BAD_LENGTH`**，始终检查，2026-11-26 `G-37`）、`a.empty_slice()`（元素类型 `T` 由绑定标注或字段类型给出，消除递归节点构造循环依赖）、`a.alloc_slice_mut(src: []T)` → `arena(mut) []T`；`new arena(a) []T { ... }` 报 `E0315` |
 | 空值 / 子切片 / 长度 | 本身内建可空（`arena? []T` / `arena(mut)? []T` 报 `E0331`）；`s[i..j]` 零拷贝同域同可变性子切片（越界 `INDEX_OUT_OF_BOUNDS`）；`s.len()` 只读胖指针，空值得 `0` |
 | 元素读写与 `s.at(i)` | `s[i]` / `for x in s` 按位复制（须满足 §4.1 免检条件，否则 `E0329`）；`arena(mut) []T` 与 `s.get_mut()?` 绑定 `m` 支持 `s[i] = v`、`s[i].f = v`（过 `&s.ptr[i]` 写检查点）与单元素 `mut self`/`mut` 实参/`mut` 捕获（入活跃 `mut` 集合）；`s.at(i: isize)` 校验 `0 <= i < s.len()`（越界 `INDEX_OUT_OF_BOUNDS`）返回指向第 `i` 个元素的单对象胖指针 `arena(mut) T` / `arena T` |
 | 整段 `mut` 禁令与来源传播 | 方案 (a) + D.2：`*s`、局部 `val m = s.get_mut()?` 及一切 `Origin = {m}` 派生位置（复制、`var` 重绑定、分支合流、子切片、函数返回派生）**严禁整段以 `mut` 借用交出**（报 `E0325`，S1 已确认）；复合载体视图字段一律只读（S4 选项 (a)，`E0106`）；多 Arena 合流 `{m_a, m_b}` 写检查全部候选 Arena（S5 选项 (i)） |
@@ -662,7 +662,7 @@ arena 对象不含 `gc` 内容（§6.2），不登记追踪节点、不内嵌复
 | :--- | :--- | :--- |
 | 访问检查 | `get()` / `get_opt()` / `get_mut()` / `set()` 比较空值、全局表项 `owner_domain` 与代际号，失败返回 `ArenaError.Invalid`（`get_opt()` 返回 `null`）；无 `@safe` 直接访问一律报 `E0329`；`@safe` 放行的直访保留完整运行期校验，失配触发可恢复级故障 **`ARENA_STALE_ACCESS`**（`FaultCode.ArenaStaleAccess`，MVP 终止进程） | 继承 next/05：逻辑点位、arena 身份 `(idx, gen)`、不用裸地址；默认轨走错误通道零隐式故障；直访故障事件携带对应 `@safe` 申明位置与理由 |
 | 域级读者计数与活跃读写侧表 | 派生借用、四类只读借用入口与活跃 `mut` 借用存活期间持 `KR`（销毁时不为 0 则延迟释放块）；首块头部维护 `active_muts` 与 `active_reads`/`active_slice_reads` 侧表，默认轨（`get()`/`get_mut()`/`set()`）冲突返回 **`ArenaError.Borrowed`**（`get_opt()` 返回 `null`），`@safe` 直访冲突先于访问报可恢复故障 **`RUNTIME_BORROW_VIOLATION`**（`P-07 §3.3.1`；`P-35`，2026-11-24 拍板，`S2.3-1d` 落地） | 同上；计数为 0 快路径零侧表查找 |
-| 写入限定与切片协议 | 全体对象均平凡可写；`arena(mut) str` 报 `E0323`，经只读写入报 `E0324`，内联数组取视图与整段可写切片 `mut` 外发报 `E0325`；可写切片窄化/借视图（含 `*s`/`for x in s`）报 `W0306`（`@safe` 消警）；`alloc_slice_fill` 非法长度报 `ARENA_SLICE_BAD_LENGTH`（`P-07 §3.3`） | 编译期 + 运行期 |
+| 写入限定与切片协议 | 全体对象均平凡可写；`arena(mut) str` 报 `E0323`，经只读写入报 `E0324`，内联数组取视图与整段可写切片 `mut` 外发报 `E0325`；可写切片窄化/借视图（含 `*s`/`for x in s`）报 `W0306`（`@safe` 消警）；`BumpArena.new` 与 `alloc_slice_fill` 非法长度报 `BAD_LENGTH`（`P-07 §3.3`；2026-11-26 `G-37`） | 编译期 + 运行期 |
 | 全局表项留存 | 全局分段 `ArenaTable`（`P-21 乙`），gen 饱和即永久退役；失效检测永不读已释放内存 | 结构性质（§3.2） |
 
 ### 9.2 静态轨（纯优化通道 + 保留条款；`P-35`，2026-11-24 拍板，`S2.3-1d` 落地）
