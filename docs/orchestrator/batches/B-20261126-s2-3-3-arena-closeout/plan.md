@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
-| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
+| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -46,7 +46,7 @@
 | Q02 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md) |
 | Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：继续 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
 | Q04 | T-20261126-s2-3-3-arena-closeout | 规范裁定：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并 | 已拍板 | 选 B：Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run | [decisions/T-20261126-s2-3-3-arena-closeout_Q1.md](decisions/T-20261126-s2-3-3-arena-closeout_Q1.md) |
-| Q05 | T-20261126-s2-3-3-arena-closeout | 规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、 | 待拍板 | — | [decisions/T-20261126-s2-3-3-arena-closeout_Q2.md](decisions/T-20261126-s2-3-3-arena-closeout_Q2.md) |
+| Q05 | T-20261126-s2-3-3-arena-closeout | 规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、 | 已拍板 | 选 A：按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E020 | [decisions/T-20261126-s2-3-3-arena-closeout_Q2.md](decisions/T-20261126-s2-3-3-arena-closeout_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -224,6 +224,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：这一单把 Arena 的收尾工作基本做完了：gated 跳过清零、D261 误报修好、链式 p.get_mut()?.m() 放开、is null 口径写进规范、三张矩阵加了 180 格、fuzz 加了 10 个 Arena 算子、35 号 4 条翻成真跑。我复测了 7 处撤回变异和 14 组留出探针，全部符合预期，也没有内存或类型安全问题。卡住的是两条新加的"更严"规则：一是句柄上的临时 guard（比如 o.get_mut()?.eat(own o)）现在报 E0202，可规范 next/05 §3.5 第 6 条明写临时 guard 不加锁、交给运行期处理；二是 Arena 借用存活时把 BumpArena 用 mut 传出去（f(mut a)）现在也报 E0202，规范没写这一条，而且影响到普通绑定和视图写法，不只是新放开的链式写法。两条都比规范更保守、运行期本身是安全的，所以需要您定一下：按现行规范撤掉，还是采纳并补写规范。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m1s · 测试耗时 3m15s · Token 10.52M（in 146 / out 57.3k / think 22.4k / cache 10.26M） · $4.85 · 77 轮
 - **相关产出**：提交 `64eac24b` · [docs/tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md](../../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md) · [docs/tests/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md](../../../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_probes/README.md)（共 32 个探针文件） · [docs/handoff/T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
+
+#### 步骤 8：人工决策 Q2（选 A）（2026-11-26 17:25:43 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E0202。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md](decisions/T-20261126-s2-3-3-arena-closeout_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -255,7 +261,7 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
 
-- **结论**：当前等待你拍板（规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h18m（Agent 1h12m + 测试 6m24s）
 - **累计 Token 与费用**：agy 1.91M · claude 12.63M ($6.51)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [详细流水](runs/T-20261126-s2-3-3-arena-closeout.md)

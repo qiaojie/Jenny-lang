@@ -178,3 +178,12 @@
   1. 句柄临时 guard（`o.get_mut()?.eat(own o)`、`o.get()?.reat(own o)`）现报 `E0202`，与 next/05 §3.5 第 6 条、core/02 §4.3 第 1 条“临时 guard、`mut` 传递不加锁，走运行期 Deferred”明文冲突；jrt 实测为 pass + Deferred 轻微事件。
   2. Arena 派生借用（临时接收者、`val g = p.get()?` / `get_mut()?` 绑定、切片视图）存活期间 `f(mut a)` 交出所属 `BumpArena` 现报 `E0202`，基线接受、规范未写（next/04 §4.2 只列重绑定 / `drop` / 覆写）；jrt 实测基线 pass。
 - **台账 / 提案**：本轮未追加“已验收”。
+
+---
+
+## 人工决策记录（Q2：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、）
+
+- **选择：** A（对齐现行规范：撤掉句柄临时 guard 的主柄位置锁和 mut 实参的 Arena 域锁检查（保留 Arena 临时接收者 + own a / drop 的 E0202），E0202-N102/N103 改为正例或删除，同步调整 E27 kill_mut_arg 与 E29 对应矩阵格，规范 core/02 §3.5 的“调用期持借用锁”措辞注明是运行期锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E0202
+- **拍板人与时间：** human，2026-11-26 17:25:43 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q2.md`
