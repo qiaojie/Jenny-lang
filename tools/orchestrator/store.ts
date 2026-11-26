@@ -306,8 +306,25 @@ export function workBranchRefs(root: string, taskId: string): { local: string | 
   return { local: branchTip(root, "refs/heads/orch/" + taskId), remote: branchTip(root, "refs/remotes/origin/orch/" + taskId) };
 }
 
-/** 基准 ref 防御性解析：优先使用 baseRef；若 origin/<b > 在本地不存在而本地 <b> 存在则回退到本地 <b> */
-export function resolveBaseRef(root: string, baseRef: string): string {
+/** 基准分支对应的本地分支名（如 origin/develop → develop） */
+export const localBaseBranch = (baseRef: string): string =>
+  baseRef.startsWith("origin/") ? baseRef.slice("origin/".length) : baseRef;
+
+/**
+ * 基准 ref 防御性解析：
+ * - preferLocalAhead = true（auto_merge_develop 启用时）：若本地分支存在且已包含远端基准（或远端不存在），优先取本地分支，
+ *   让同批次后续任务能直接看到上一单刚合入本地 develop、尚未推送的提交；
+ * - 默认优先使用 baseRef，若 origin/<b> 在本地不存在而本地 <b> 存在则回退到本地 <b>。
+ */
+export function resolveBaseRef(root: string, baseRef: string, preferLocalAhead = false): string {
+  if (preferLocalAhead) {
+    const local = localBaseBranch(baseRef);
+    const localSha = branchTip(root, "refs/heads/" + local);
+    const remoteSha = branchTip(root, baseRef);
+    if (localSha !== null && (remoteSha === null || git(root, ["merge-base", "--is-ancestor", remoteSha, localSha]).code === 0)) {
+      return local;
+    }
+  }
   if (branchTip(root, baseRef) !== null) return baseRef;
   if (baseRef.startsWith("origin/")) {
     const local = baseRef.slice("origin/".length);
@@ -329,8 +346,8 @@ export function newestWorkBranchRef(root: string, taskId: string): { ref: string
 }
 
 /** 任务是否已合入 baseRef：分支还在 → 看分支尖是否是 baseRef 的祖先；分支已清理 → 看 baseRef 上有没有带 Task: 尾标且含非规划脚手架文件的提交 */
-export function isMergedIntoBase(root: string, taskId: string, baseRef: string, handoffRel: string): boolean {
-  const effBase = resolveBaseRef(root, baseRef);
+export function isMergedIntoBase(root: string, taskId: string, baseRef: string, handoffRel: string, preferLocalAhead = false): boolean {
+  const effBase = resolveBaseRef(root, baseRef, preferLocalAhead);
   const { local, remote } = workBranchRefs(root, taskId);
   const tips = [local, remote].filter((x): x is string => x !== null);
   if (tips.length > 0) return tips.every((t) => git(root, ["merge-base", "--is-ancestor", t, effBase]).code === 0);
@@ -377,7 +394,7 @@ export function detectPrestartAnomalies(
 
 const VALID_STATES: ReadonlySet<string> = new Set<TaskState>([
   "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING",
-  "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE", "MERGED", "BLOCKED_HUMAN", "ABORTED",
+  "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE", "MERGED", "BLOCKED_HUMAN", "ABORTED",
 ]);
 
 const GATE_LABEL_TO_TYPE: Readonly<Record<string, GateType>> = {
@@ -455,7 +472,7 @@ function recoverBlockFromBranch(root: string, tipRef: string, batchId: string, t
 
 /** 状态缓存缺失时，优先按 baseRef/plan.md 的“执行状态”字段与现有工作分支，再结合 git、流水与交接单重建基础状态 */
 export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string, worktreesRoot: string, now: string): BatchState {
-  const effBase = resolveBaseRef(root, baseRef);
+  const effBase = resolveBaseRef(root, baseRef, spec.auto_merge_develop);
   const state: BatchState = { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} };
   const planRel = batchDirRel(spec.batch_id) + "/plan.md";
   const basePlan = git(root, ["show", effBase + ":" + planRel]);

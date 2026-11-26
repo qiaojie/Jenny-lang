@@ -1,18 +1,17 @@
 // ============================================================================
 // gates —— 主控确定性门禁与事实计算（设计 §4.2、附录 A.3 #1）
 //
-// 绝不盲信 LLM 回执里的数字：PREFLIGHT / ACCEPTING 事实 / MERGE_GATE 都由主控自己跑脚本、读退出码与输出。
+// 绝不盲信 LLM 回执里的数字：PREFLIGHT 与 ACCEPTING 事实都由主控自己跑脚本、读退出码与输出。
 // 所有命令经 WorkerRunner.runCommand 执行（V3 SshRunner 可原样复用）；git 操作在主控本机。
-//   PREFLIGHT   preflight.ts（0 / 1 / 2 三种退出码）+ 全量 regress + --catalog
-//   ACCEPTING   导出副本上：regress --full、--catalog、patch_census、impact_scan（与 impact-predict 比对）、新种子 fuzz、probes_script
-//   MERGE_GATE  orch/<TaskID> 与最新 baseRef 预演 --no-ff 合并后的临时副本上跑唯一一次 regress --full --with-cli
+//   PREFLIGHT  preflight.ts（0 / 1 / 2 三种退出码）+ 全量 regress + --catalog
+//   ACCEPTING  与最新基准对齐后的导出副本上：唯一一次 regress --full --with-cli、--catalog、patch_census、impact_scan、新种子 fuzz、probes_script
 // ============================================================================
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, parsePredict, type Predict } from "../preflight.ts";
-import type { CommandResult, TaskSpec, WorkerRunner } from "./types.ts";
+import type { TaskSpec, WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
 
@@ -150,8 +149,8 @@ export async function computeAcceptanceFacts(
   };
   try {
     const compilerDir = join(exportDir, "compiler");
-    // 1 regress --full、--catalog
-    const rg = await env.runner.runCommand(compilerDir, "node tools/regress.ts --full", t);
+    // 1 regress --full --with-cli（已对齐最新基准的提交上唯一一次最高档回归）、--catalog
+    const rg = await env.runner.runCommand(compilerDir, "node tools/regress.ts --full --with-cli", t);
     const suites = parseRegressSuites(rg.stdout);
     facts.regressFull = { code: rg.code, summary: regressSummary(rg.stdout).text, suites };
     if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
@@ -230,7 +229,7 @@ export async function computeAcceptanceFacts(
 /** 事实里的硬失败：rework 条目（可自动退回）与健全性缺陷数（>0 红色熔断） */
 export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; soundness: number } {
   const items: string[] = [];
-  if (f.regressFull.code !== 0) items.push("导出副本 regress --full 未全绿（" + f.regressFull.summary + "）");
+  if (f.regressFull.code !== 0) items.push("导出副本 regress --full --with-cli 未全绿（" + f.regressFull.summary + "）");
   if (f.catalog.code !== 0) items.push("regress --catalog 与清单不一致");
   if (f.impact.unexpected.length > 0) items.push("impact_scan 出现预测清单之外的变化 " + f.impact.unexpected.length + " 处：" + f.impact.unexpected.slice(0, 5).join("、"));
   if (f.probes.ran && f.probes.code !== 0) items.push("probes_script " + f.probes.script + " 退出码 " + f.probes.code);
@@ -246,7 +245,7 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; sound
 export function renderFacts(f: AcceptanceFacts): string {
   const L: string[] = [];
   L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，改动 " + f.changedFiles.length + " 个文件）");
-  L.push("- regress --full：" + (f.regressFull.code === 0 ? "通过 " : "失败（退出码 " + f.regressFull.code + "）") + f.regressFull.summary);
+  L.push("- regress --full --with-cli：" + (f.regressFull.code === 0 ? "通过 " : "失败（退出码 " + f.regressFull.code + "）") + f.regressFull.summary);
   L.push("- regress --catalog：" + (f.catalog.code === 0 ? "一致" : "不一致（退出码 " + f.catalog.code + "）"));
   L.push("- patch_census：" + (f.census.ran ? (f.census.total ?? "（无合计行）") : "未跑（改动未触及 compiler/）"));
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
@@ -254,54 +253,9 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
   if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
-    L.push("- regress --full 分项（主控实测，核对实施方单项数字时直接采用）：");
+    L.push("- regress --full --with-cli 分项（主控实测，核对实施方单项数字时直接采用）：");
     for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));
   }
   for (const n of f.notes) L.push("- [工具提示] " + n);
   return L.join("\n");
-}
-
-// ---------------------------------------------------------------------------
-// MERGE_GATE：预演合并
-// ---------------------------------------------------------------------------
-
-export interface MergeGateResult {
-  ok: boolean;
-  /** 预演合并冲突（涉及的文件；仅当存在未解决冲突文件时设值） */
-  conflict?: string[];
-  /** git merge 非零退出但无冲突文件（如钩子拒绝、引用无效等环境异常） */
-  mergeError?: boolean;
-  summary: string;
-  tail: string;
-}
-
-export async function runMergeGate(env: GateEnv, o: { baseRef: string; branch: string; timeoutSec?: number }): Promise<MergeGateResult> {
-  const t = o.timeoutSec ?? 2400;
-  const tmp = mkdtempSync(join(tmpdir(), "jenny_orch_merge_"));
-  const wt = join(tmp, "preview");
-  try {
-    const add = git(env.repoRoot, ["worktree", "add", "--detach", wt, o.baseRef]);
-    if (add.code !== 0) return { ok: false, summary: "无法建预演副本", tail: add.err.trim() };
-    // 预演合并只在临时 detached worktree 中执行、永不入库：加 --no-verify 跳过仓库 commit-msg / pre-commit 钩子，
-    // 同时保持标准 "Merge ..." 前缀作为双保险
-    const mg = git(wt, [...BOT_IDENT, "merge", "--no-ff", "--no-verify", "--no-edit", "-m", "Merge " + o.branch + " (MERGE_GATE preview)", o.branch]);
-    if (mg.code !== 0) {
-      const files = git(wt, ["diff", "--name-only", "--diff-filter=U"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
-      git(wt, ["merge", "--abort"]);
-      const detail = (mg.out + mg.err).trim().split("\n").slice(-10).join("\n");
-      if (files.length === 0) {
-        return { ok: false, mergeError: true, summary: "预演合并失败（无冲突文件，git merge 退出码 " + mg.code + "）", tail: detail };
-      }
-      return { ok: false, conflict: files, summary: "预演合并冲突（" + files.length + " 个文件）", tail: detail };
-    }
-    linkNodeModules(env.repoRoot, wt);
-    const r: CommandResult = await env.runner.runCommand(join(wt, "compiler"), "node tools/regress.ts --full --with-cli", t);
-    const rs = regressSummary(r.stdout);
-    if (r.code !== 0 || !rs.ok) return { ok: false, summary: "预演合并副本 regress --full --with-cli 未全绿（退出码 " + r.code + "，" + rs.text + "）", tail: tail(r.stdout + "\n" + r.stderr, 50) };
-    return { ok: true, summary: rs.text, tail: "" };
-  } finally {
-    git(env.repoRoot, ["worktree", "remove", "--force", wt]);
-    rmSync(tmp, { recursive: true, force: true });
-    git(env.repoRoot, ["worktree", "prune"]);
-  }
 }

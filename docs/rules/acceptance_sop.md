@@ -21,7 +21,7 @@
 
 按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
-> **编排模式提示**：在编排器 `ACCEPTING` 阶段，验收线的工作目录是编排器建的验收 worktree（本地分支 `orch/<TaskID>-acc`，起点即待验提交），产出写完自己 `git add` + `git commit`（不推送、不 rebase / reset / `--amend`、不合并别的分支），可写范围以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，越界提交由 pre-commit 钩子当场拒绝、编排器收单再查一遍。§2.1 的只读 `merge-base` 基线副本与 §2.3 的四项确定性指标（`preflight` / `patch_census` / `impact_scan` / 新种子 `fuzz`）均已由主控代跑并以事实块注入提示词。验收线直接采用主控事实块数字即可，无需重跑；审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，主控先将任务分支与最新基准对齐（无冲突自动 `git merge --no-ff`，有冲突则交由验收线在验收 worktree `orch/<TaskID>-acc` 中以单独一笔 Merge commit 解完全部冲突；pre-commit 钩子对该笔授权合并放行文件白名单，仍拦截禁改路径、密钥、真值源漂移与 `tools` 类型错误，验收报告须单列 `## 合并解冲突清单`）。对齐后再由主控在导出副本上代跑唯一一次 `regress --full --with-cli`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz` 并以事实块注入提示词。常规验收提交的可写范围仍以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，验收通过且主工作区干净处于本地 `develop` 时由编排器自动合入本地 `develop` 并提交 `plan.md` 关闭任务（只合入不推送）。审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
 
 ### 2.1 干净导出副本与 `GIT_DIR`
 
@@ -33,13 +33,12 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 - **禁止在仓库原位跑会改写追踪文件的探针脚本**：例如 `P-32` 类提案探针 `run_probes.mjs` 会覆写 `results_current.txt`，必须在导出副本 `$TMP` 内执行；若脚本内部需要查询 git 历史而 `$TMP` 无 `.git` 目录，显式传入 `GIT_DIR=/home/ubuntu/workspace/jenny/.git`（同时设 `GIT_WORK_TREE="$TMP"` 或只读修订对象）。
 
-### 2.2 三级门禁分档（严禁层层加码浪费算力）
+### 2.2 两级门禁分档（严禁层层加码浪费算力）
 
 | 阶段 | 必跑命令 | 说明 |
 | :--- | :--- | :--- |
 | 实施自检（G4 / `PREFLIGHT`） | `preflight.ts` + 全量 `regress.ts` + `regress.ts --catalog` | 不跑 `--full` 或 `--with-cli`（除非触及 `state_reset.ts`、`spec_corpus.ts`、`regress.ts`、`state_scan/guard.ts` 或新增模块级可变状态） |
-| **独立验收（G5 / `ACCEPTING`）** | 导出副本跑 **`node tools/regress.ts --full`** + `node tools/regress.ts --catalog` | 含进程内 5 遍语料顺序/随机交叉校验（`E16x`）；**日常验收与返工复核不跑 `--with-cli`** |
-| **合入前门禁（`MERGE_GATE`）** | 在 **目标分支与最新 `develop` 预演 `--no-ff` 合并后的临时副本**上跑唯一一次 **`node tools/regress.ts --full --with-cli`** | 验证合并后最新基线与逐条 CLI 子进程零差异 |
+| **独立验收（G5 / `ACCEPTING`）** | 与最新基准对齐后的导出副本跑唯一一次 **`node tools/regress.ts --full --with-cli`** + `node tools/regress.ts --catalog` | 含进程内 5 遍语料顺序/随机交叉校验（`E16x`）与逐条 CLI 子进程零差异；原 `MERGE_GATE` 已合并取消，验收通过且主工作区干净时直接合入本地 `develop` 并提交 `plan.md` 关闭任务（不推送） |
 
 ### 2.3 四项确定性事实指标（触及 `compiler/src/`、`library/` 或规范时必核）
 

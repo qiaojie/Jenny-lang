@@ -138,15 +138,55 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
   ].join("\n");
 }
 
+/** 验收前合并解冲突：任务分支与最新基准合并有冲突时，由验收线在验收 worktree 里解冲突并提交为一笔单独 Merge commit */
+export function promptAcceptMergeConflict(
+  c: PromptCtx,
+  o: { workDir: string; accBranch: string; accTip: string; baseRef: string; mergeTarget: string; conflictFiles: readonly string[] },
+): string {
+  return [
+    head(c, "验收线，验收前合并基准并解冲突"), "", COMMON_RULES, "",
+    "工作目录说明：当前工作目录是验收专用 git worktree（" + o.workDir + "，分支 " + o.accBranch + "，起点 " + o.accTip.slice(0, 8) + "，已挂载 compiler/node_modules）。",
+    "背景：进入独立验收前，编排器尝试把最新基准 " + o.baseRef + "（" + o.mergeTarget.slice(0, 8) + "）合并进任务分支 " + c.branch + " 时出现冲突，涉及文件：",
+    ...o.conflictFiles.map((f) => "- " + f),
+    "",
+    "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测 regress --full --with-cli / --catalog / patch_census / impact_scan / fuzz，再续接本会话由你完成正式独立验收）：",
+    "1. 在当前目录执行 `git merge --no-ff " + o.mergeTarget + "`（不要 rebase、不要 reset、不要 push，不要碰主工作区）；",
+    "2. 逐个解决上述全部冲突：",
+    "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`next/10_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；",
+    "   - 台账/语料/种子编号撞号时，保留基准条目并把本单新增条目顺延或用 `node tools/ledger_seq.ts alloc` 领新号；",
+    "   - 代码或规范冲突时，合并保留双方语义；若存在无法自行取舍的规范矛盾或实质范围冲突，执行 `git merge --abort` 保持工作树干净并返回 `verdict = \"NEED_HUMAN\"` + 完整 `human_gate` 交用户裁定；",
+    "3. 解完后运行相关 `*-check` 与类型检查 / 关键测试确认无破坏，将所有解冲突结果提交为**唯一一笔 Merge commit**（pre-commit 钩子已对本笔授权合并放行文件范围，但仍拦截禁改路径、密钥、真值源漂移与 tools 类型错误；提交主题写 `[" + c.agentId + "] Merge " + o.baseRef + " into " + c.branch + "` 或以 `Merge ` 开头，带 `Agent:` / `Task:` 尾标）；",
+    "4. 提交后确认工作树干净，返回 `verdict = \"PASS\"`，`commit` 填该 Merge commit 短哈希，在 `summary` 与 `human_note` 简述每个冲突文件的取舍（主控会传入正式验收步，供你在验收报告单列 `## 合并解冲突清单`）。",
+    notes(c), RECEIPT,
+  ].join("\n");
+}
+
 /** 正式验收（第二阶段：主控已算好事实，验收线专注判断与对抗探针） */
-export function promptAccepting(c: PromptCtx, o: { workDir: string; accBranch: string; accTip: string; baseDir?: string; facts: string; rework: boolean; reportName: string }): string {
+export function promptAccepting(
+  c: PromptCtx,
+  o: {
+    workDir: string;
+    accBranch: string;
+    accTip: string;
+    baseDir?: string;
+    facts: string;
+    rework: boolean;
+    reportName: string;
+    mergeResolution?: { target: string; mergeCommit: string; files: readonly string[]; summary: string };
+  },
+): string {
   const sect = o.rework ? "## 复核结论" : "## 验收结论";
   const baseLine = o.baseDir !== undefined && o.baseDir !== ""
     ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（已挂载 compiler/node_modules）。如需判断验收中发现的问题是否为本单引入，可直接读取该目录或运行 node " + o.baseDir + "/compiler/src/jenny.ts ... 做真实基线对照，严禁修改基线副本。"]
     : [];
+  const mergeLine = o.mergeResolution === undefined
+    ? []
+    : [
+        "合并解冲突记录：本轮验收前已由你合并最新基准 " + o.mergeResolution.target.slice(0, 8) + "（Merge commit `" + o.mergeResolution.mergeCommit + "`，涉及：" + o.mergeResolution.files.join("、") + "；摘要：" + o.mergeResolution.summary + "），主控已在合并后提交上跑完下述全量实测。请在验收报告 `docs/tests/" + o.reportName + "` 中单列 `## 合并解冲突清单` 一节，逐文件记录冲突原因与取舍依据。",
+      ];
   return [
     head(c, o.rework ? "验收线，返工复核" : "验收线，独立验收"), "", COMMON_RULES, "",
-    "按 docs/rules/acceptance_sop.md 验收：", ...baseLine, acceptWorktreeNote(c, o),
+    "按 docs/rules/acceptance_sop.md 验收：", ...baseLine, ...mergeLine, acceptWorktreeNote(c, o),
     "- 只做判断与对抗：五维留出探针（本地、成员导入、模块限定、同名异源、配对 .jni/.jn）、撤回变异、核对实施方报的数字是否实测、台账状态是否只追加、每项修复的修法性质；",
     "- 不要改 compiler/、library/ 与规范；只写上面“验收线可写范围”列出的文件；",
     "- 台账收尾由验收线负责（合入后没有别的环节补）：结论为“已验收”时，交接单点名的台账条目在状态轨迹末尾追加“→ **已验收（根本，报告 " + o.reportName + "）**”（修法是临时措施时写“已验收（临时措施，报告 …）”），卡片式台账同时将总览表对应行“状态”更新为“已验收”；结论为退回返工或不通过时不追加；",

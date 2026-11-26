@@ -50,6 +50,8 @@ export interface AcceptContextFile {
   readonly task: string;
   readonly handoff: string;
   readonly tip: string;
+  /** 本轮验收 worktree 获授权执行合并解冲突时的目标基准提交 sha（非空时 pre-commit 放行该笔 Merge commit，仍检查禁改路径/密钥/真值源） */
+  readonly mergeTarget?: string;
 }
 
 /** 路径归属哪条规则；不属于任何一条返回 null */
@@ -145,7 +147,14 @@ export function readAcceptContext(root: string, taskId: string): AcceptContextFi
   if (abs !== "" && existsSync(abs)) {
     try {
       const j = JSON.parse(readFileSync(abs, "utf8")) as Partial<AcceptContextFile>;
-      if (j.task === taskId && typeof j.handoff === "string" && typeof j.tip === "string" && j.tip !== "") return { task: taskId, handoff: j.handoff, tip: j.tip };
+      if (j.task === taskId && typeof j.handoff === "string" && typeof j.tip === "string" && j.tip !== "") {
+        return {
+          task: taskId,
+          handoff: j.handoff,
+          tip: j.tip,
+          ...(typeof j.mergeTarget === "string" && j.mergeTarget !== "" ? { mergeTarget: j.mergeTarget } : {}),
+        };
+      }
     } catch { /* 落到推导 */ }
   }
   const mb = git(root, ["merge-base", "HEAD", "refs/heads/orch/" + taskId]).out.trim();
@@ -153,10 +162,34 @@ export function readAcceptContext(root: string, taskId: string): AcceptContextFi
 }
 
 /**
+ * 检查验收 worktree 当前是否正处于已授权的合并解冲突提交（MERGE_HEAD 存在且指向上下文记录的 mergeTarget）。
+ * - `authorized: true`：pre-commit 放行本笔 Merge commit 的文件范围（仍继续跑禁改路径、密钥、真值源与 tools 类型检查）；
+ * - `unauthorizedReason`：MERGE_HEAD 存在但未获授权或指向非目标提交时拒绝。
+ */
+export function checkAcceptMergeState(root: string, taskId: string): { authorized: boolean; unauthorizedReason?: string } {
+  const gp = git(root, ["rev-parse", "--git-path", "MERGE_HEAD"]).out.trim();
+  const abs = gp === "" ? "" : isAbsolute(gp) ? gp : join(root, gp);
+  if (abs === "" || !existsSync(abs)) return { authorized: false };
+  const mergeHead = readFileSync(abs, "utf8").trim().split("\n")[0]?.trim() ?? "";
+  const ctx = readAcceptContext(root, taskId);
+  if (ctx.mergeTarget === undefined || ctx.mergeTarget === "") {
+    return { authorized: false, unauthorizedReason: "本轮验收未授权合并其他分支（检测到 MERGE_HEAD " + mergeHead.slice(0, 8) + "）" };
+  }
+  if (mergeHead !== ctx.mergeTarget) {
+    return { authorized: false, unauthorizedReason: "合并目标与授权基准不符：期望 " + ctx.mergeTarget.slice(0, 8) + "，实际 MERGE_HEAD " + mergeHead.slice(0, 8) };
+  }
+  return { authorized: true };
+}
+
+/**
  * pre-commit 钩子：验收分支上暂存区的每个改动，对照验收起点 <tip> 调用 checkAcceptanceChange（累计口径：
- * 第二次提交修改自己刚新建的后续交接单仍算“新建”）。返回违规条目（已含路径），空数组表示放行。
+ * 第二次提交修改自己刚新建的后续交接单仍算“新建”）。若当前为已授权的合并解冲突提交，放行文件白名单（禁改路径/密钥/真值源仍由上层钩子检查）。
+ * 返回违规条目（已含路径），空数组表示放行。
  */
 export function acceptanceStagedViolations(root: string, taskId: string): string[] {
+  const mg = checkAcceptMergeState(root, taskId);
+  if (mg.authorized) return [];
+  if (mg.unauthorizedReason !== undefined) return [mg.unauthorizedReason];
   const c = readAcceptContext(root, taskId);
   const ctx: AcceptCheckCtx = { handoffRel: c.handoff };
   const raw = git(root, ["diff", "--cached", "--name-status", "-z", "--no-renames"]).out.split("\0").filter((s) => s !== "");
