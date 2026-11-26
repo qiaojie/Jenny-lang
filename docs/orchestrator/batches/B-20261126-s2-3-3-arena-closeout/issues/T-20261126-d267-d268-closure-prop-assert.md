@@ -93,3 +93,13 @@
 - 发现于：IMPLEMENTING，2026-11-26 02:44:40 +09:00
 - 现象：排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯：返工轮主控新种子 775151000 报出的 1 例“类型健全性缺陷”（种子 E0207/E0207-P24，变异「借用类型（borrow(mut)）」：`val h: borrow(mut) ext.Holder = ext.Holder
 
+## P6：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-26 12:07:03 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】Ledger write-back whitelist (append overview row / detail card / status-trail item only) does not allow editing the ledger header's 'currently D up to Dxxx' number; after registering D271 that line could not be synced, so it was recorded as a notice item for the merger to update.
+
+## P7：健全性红线
+
+- 发现于：ACCEPTING，2026-11-26 12:07:04 +09:00
+- 现象：第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 1 个，自主返工））。复核轮仍有本单健全性缺陷 1 个，按健全性红线必须交用户裁定。
+

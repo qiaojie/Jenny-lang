@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：2141e046
-- 当前阶段：ACCEPTING（独立复核）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 42m47s（Agent 34m8s + 测试 8m40s）；消耗：agy 1.09M
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：73ed35b5
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 53m17s（Agent 41m32s + 测试 11m45s）；消耗：agy 1.09M · claude 5.21M ($3.07)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-26 11:47:53 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
 | 2026-11-26 11:53:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 203bff8d |
 | 2026-11-26 11:56:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
+| 2026-11-26 12:07:04 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md |
 
 ## 主控实测
 
@@ -30,7 +31,7 @@
 - regress --full：41/41
 - patch_census：| 合计 | 51 | 21 | 6 | 301 | 106 | 38 | 9 |
 - impact_scan：可比 4876 个，预测外 0 处
-- fuzz：种子 775151000，健全性缺陷 0/1
+- fuzz：种子 775151001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -43,3 +44,4 @@
 
 - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）直接冲突——实测仓库现有 267 个 spec_corpus .jn、5 个 sema/fixtures .jn 及 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert(c)；因不能悄悄缩小方案，按编排规则以 NEED_HUMAN 停单请用户裁定。
 - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）冲突（仓库现有 272 个 .jn 测试文件与 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert）；经 NEED_HUMAN 呈报后按用户决策 Q1 选 A 落地并登记 D269。
+- 【流程摩擦·claude-acceptance·独立复核】Ledger write-back whitelist (append overview row / detail card / status-trail item only) does not allow editing the ledger header's 'currently D up to Dxxx' number; after registering D271 that line could not be synced, so it was recorded as a notice item for the merger to update.
