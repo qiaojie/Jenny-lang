@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -123,6 +123,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：用户拍板选择 A（resume）：好的。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-11-26 11:53:45 +09:00）
+
+- **做了什么**：按您拍板的方案 A 完成了返工修复。把模糊测试工具里多模块目录的过滤规则从只看多个实现文件补全为按模块名去重，筛掉了漏网的 9 个异名纯蓝图目录，同时把这次遗漏补记进了台账 D270。在干净的提交副本上重跑，41 项回归全过、原报错种子 775151000 健全性缺陷归零，撤回改动也能立刻复现原假阳性，preflight 全绿，已可重新进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m50s · 测试耗时 0s · Token 496.7k（in 487.5k / out 9.2k / think 2.7k / cache 4.21M） · 4 轮
+- **相关产出**：提交 `203bff8d` · [docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -130,14 +136,15 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 34m13s（Agent 28m18s + 测试 5m55s）
-- **累计 Token 与费用**：agy 591.6k
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 40m3s（Agent 34m8s + 测试 5m55s）
+- **累计 Token 与费用**：agy 1.09M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 4 项）**：
   - 按用户决策 Q1 选 A 新登记台账 D269：.jn 中未声明用户 assert 时暂保留裸 assert(c) 的驱动测试兼容（覆盖现有 272 个 .jn 测试文件与 5 套 TS 测试/工具），待后续测试迁移时按 surface/02 §2 收紧。
   - 顺手根治两处同源小问题：resolve/stamp_package.ts 的 stampInputs 补齐同物理文件 .jni 围栏配对以支持测试区遮蔽写键；decl_check/call_sig.ts 与 check.ts 同步切到唯一中立判定 isBuiltinAssertCall，消除了局部非函数 val assert 或未装载外部导入误套内建签名的边缘漏洞。
   - D267 正交扫描顺带闭合了 -> void 块体闭包块尾丢弃 *p 漏报 W0305 的同源缺陷，已新增 W0305-N3 锁定。
+  - 按用户决策 Q2 选 A 新登记并随本返工修复台账 D270：fuzz.ts 过滤条件补全为按模块茎去重 > 1（筛除 9 个含异茎纯 .jni 兄弟模块的同包目录种子，保留全部同茎 .jni+.jn 配对种子），种子池从 1969 调整为 1960；内存多模块包装载长期扩展未排期。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）直接冲突——实测仓库现有 267 个 spec_corpus .jn、5 个 sema/fixtures .jn 及 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert(c)；因不能悄悄缩小方案，按编排规则以 NEED_HUMAN 停单请用户裁定。
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）冲突（仓库现有 272 个 .jn 测试文件与 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert）；经 NEED_HUMAN 呈报后按用户决策 Q1 选 A 落地并登记 D269。

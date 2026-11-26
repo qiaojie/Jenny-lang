@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：7cba99bb
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 34m13s（Agent 28m18s + 测试 5m55s）；消耗：agy 591.6k
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：3319581e
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 40m3s（Agent 34m8s + 测试 5m55s）；消耗：agy 1.09M
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-26 02:41:21 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断） |
 | 2026-11-26 02:44:40 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md |
 | 2026-11-26 11:47:53 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；好的 |
+| 2026-11-26 11:53:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 203bff8d |
 
 ## 主控实测
 
@@ -35,6 +36,7 @@
 - 按用户决策 Q1 选 A 新登记台账 D269：.jn 中未声明用户 assert 时暂保留裸 assert(c) 的驱动测试兼容（覆盖现有 272 个 .jn 测试文件与 5 套 TS 测试/工具），待后续测试迁移时按 surface/02 §2 收紧。
 - 顺手根治两处同源小问题：resolve/stamp_package.ts 的 stampInputs 补齐同物理文件 .jni 围栏配对以支持测试区遮蔽写键；decl_check/call_sig.ts 与 check.ts 同步切到唯一中立判定 isBuiltinAssertCall，消除了局部非函数 val assert 或未装载外部导入误套内建签名的边缘漏洞。
 - D267 正交扫描顺带闭合了 -> void 块体闭包块尾丢弃 *p 漏报 W0305 的同源缺陷，已新增 W0305-N3 锁定。
+- 按用户决策 Q2 选 A 新登记并随本返工修复台账 D270：fuzz.ts 过滤条件补全为按模块茎去重 > 1（筛除 9 个含异茎纯 .jni 兄弟模块的同包目录种子，保留全部同茎 .jni+.jn 配对种子），种子池从 1969 调整为 1960；内存多模块包装载长期扩展未排期。
 
 ## 流程摩擦
 
