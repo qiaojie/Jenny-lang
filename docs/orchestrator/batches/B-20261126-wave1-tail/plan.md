@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
+| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
@@ -22,7 +22,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261126-d287-d164-call-moved-tuple-cmp | 【流程摩擦·agy-code·编码与自检】编排器与交接单 §2.5 / IMPLEMENTING 提示词要求实施方从本批次 docs/orchestrator/ | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
+| P02 | T-20261126-d287-d164-call-moved-tuple-cmp | 完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与：实施 D164（字面量元组作比较操作数 | 低 | 待处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261126-d287-d164-call-moved-tuple-cmp | 规范裁定：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与 | 待拍板 | — | [decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md](decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -85,7 +86,13 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261126-d287-d164-call-moved-tuple-cmp · 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）
+
+#### 步骤 1：编码与自检（待用户裁定）（2026-11-26 21:01:15 +09:00）
+
+- **做了什么**：开工核查时发现，D287 的根因和修复方案都很明确（而且顺带查出同入口在调用参数里消费被调闭包时的同源运行期违例），但 D164 的交接单要求和现行语言规范直接打架：规范明文规定比较运算两边都是没标类型的数字时不能默认当 i64、必须报缺类型约束（E0312），而交接单里要求原样通过的三个元组复现用例恰好两边都是裸数字 (1, 2)。因此我先停在未改代码的干净状态，请你拍板 D164 是按现行规范把裸数字元组比较改成报 E0312（同时修好带类型/布尔/字符串元组比较的崩溃与误报），还是放宽默认成 i64，或先暂停拆单。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m9s · 测试耗时 0s · Token 302.0k（in 263.8k / out 38.2k / think 23.5k / cache 4.24M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [docs/handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -93,11 +100,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d287-d164-call-moved-tuple-cmp · 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（规范裁定：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与）。
+- **总耗时拆解**：总 9m9s（Agent 9m9s + 测试 0s）
+- **累计 Token 与费用**：agy 302.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [详细流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】编排器与交接单 §2.5 / IMPLEMENTING 提示词要求实施方从本批次 docs/orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json 的号段取未用种子并追加登记，但批次首次进入 IMPLEMENTING 时该文件尚未创建，文档未说明需按 tools/orchestrator/store.ts 的 batchSeedRange 算法自行新建该文件；本次因 D164 规范冲突先停单待裁定，待恢复编码时按 store.ts 同口径生成。
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
