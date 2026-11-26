@@ -35,6 +35,12 @@
       "task_id": "T-20261125-d242-d245-decl-rules",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-26T03:16:13.509Z"
+    },
+    {
+      "seed": 258726005,
+      "task_id": "T-20261125-d242-d245-decl-rules",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T03:57:53.122Z"
     }
   ]
 }
