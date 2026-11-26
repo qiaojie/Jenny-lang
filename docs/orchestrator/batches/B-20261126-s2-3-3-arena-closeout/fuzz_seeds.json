@@ -59,6 +59,12 @@
       "task_id": "T-20261126-s2-3-3-arena-closeout",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-26T07:41:00.000Z"
+    },
+    {
+      "seed": 775151009,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T08:03:50.964Z"
     }
   ]
 }
