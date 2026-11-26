@@ -325,6 +325,22 @@ function tpKey(tp: TypeParam, env: Env): string {
   return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
 }
 
+/** 配对 impl 块的类型形参 / 常量形参一致性差异（台账 D263、设计卡 FC-1） */
+function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo): string[] {
+  const out: string[] = [];
+  const bTps = bpBlk.decl.typeParams;
+  const mTps = imBlk.decl.typeParams;
+  if (bTps.length !== mTps.length) {
+    out.push(`类型形参 / 常量形参个数：.jni ${bTps.length} 个，.jn ${mTps.length} 个`);
+  } else {
+    bTps.forEach((tp, i) => {
+      const a = tpKey(tp, bpBlk.env), b = tpKey(mTps[i]!, imBlk.env);
+      if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+    });
+  }
+  return out;
+}
+
 function attrText(a: Attribute): string {
   if (!a.hasParens && a.args.length === 0) return `@${a.name}`;
   const args = a.args.map((x) => (x.key !== undefined ? `${x.key}=${x.text}` : x.text)).join(", ");
@@ -670,7 +686,7 @@ export function blueprintSignatureMismatches(
   const bpFns = bpCol.fns, imFns = imCol.fns;
   const out: SigMismatch[] = [];
 
-  // 1a. 配对 impl 实体的关联类型绑定一致性（台账 D258、设计卡 FC-1，surface/02 §1，E0114）
+  // 1a. 配对 impl 实体的类型形参约束（台账 D263、设计卡 FC-1）与关联类型绑定一致性（台账 D258，surface/02 §1，E0114）
   for (const [key, imBlocks] of imCol.impls) {
     const bpBlocks = bpCol.impls.get(key);
     if (bpBlocks === undefined) continue;
@@ -680,8 +696,33 @@ export function blueprintSignatureMismatches(
         if (!bpAssocs.has(name)) bpAssocs.set(name, entry);
       }
     }
-    if (bpAssocs.size === 0) continue;
     for (const imBlk of imBlocks) {
+      // 台账 D263：trait impl 按 implKey 唯一配对；固有 impl 按共享方法名配对全部对应 .jni 块（跨多不同约束块时失败关闭）
+      const imFnNames = new Set(imBlk.decl.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
+      let matchedBpBlocks: ImplBlockInfo[];
+      if (imBlk.isTraitImpl) {
+        matchedBpBlocks = [bpBlocks[0]!];
+      } else {
+        matchedBpBlocks = bpBlocks.filter((b) => b.decl.members.some((m) => m.kind === "FnDecl" && imFnNames.has(m.name)));
+        if (matchedBpBlocks.length === 0 && imFnNames.size === 0 && bpBlocks.length === 1 && !bpBlocks[0]!.decl.members.some((m) => m.kind === "FnDecl")) {
+          matchedBpBlocks = [bpBlocks[0]!];
+        }
+      }
+      const tpDs: string[] = [];
+      for (const bpBlk of matchedBpBlocks) {
+        for (const d of implTypeParamDiffs(bpBlk, imBlk)) {
+          if (!tpDs.includes(d)) tpDs.push(d);
+        }
+      }
+      if (tpDs.length > 0) {
+        out.push({
+          code: E0114,
+          span: imBlk.decl.span,
+          message: `.jn 的 \`impl ${imBlk.label}\` 类型形参约束与 .jni 声明不一致：${tpDs.join("；")}（surface/02 §1）`,
+          fixRecipe: FIX_E0114,
+        });
+      }
+      if (bpAssocs.size === 0) continue;
       const ds: string[] = [];
       for (const m of imBlk.decl.members) {
         if (m.kind !== "AssocTypeBinding") continue;

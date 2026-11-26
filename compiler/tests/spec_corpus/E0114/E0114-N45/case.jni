@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub struct Arr<const N: isize> { pub data: [N]u8 }
+impl<const N: isize> Arr<N> {
+  pub fn len_n(self) -> i64
+}
+```

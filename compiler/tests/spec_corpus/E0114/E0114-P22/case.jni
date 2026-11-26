@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+pub type EH = Eq + Hash
+pub struct W<T> { pub v: T }
+pub trait Tr { fn tag(self) -> i64 }
+impl<T: EH> Tr for W<T> {
+  fn tag(self) -> i64
+}
+impl<T: Ord> W<T> {
+  pub fn score(self, other: W<T>) -> i64
+}
+pub fn good() -> i64
+```

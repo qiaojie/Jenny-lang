@@ -1,0 +1,26 @@
+// case: E0114-P22
+// spec: surface/02 §1（台账 D263）：impl 级约束别名展开（EH ↔ Hash + Eq）、超 trait 闭包（Ord ↔ Eq + Ord）、形参改名（T ↔ U）与 .jn 额外私有辅助固有 impl 均合法，jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+impl<U: Hash + Eq> Tr for W<U> {
+  fn tag(self) -> i64 { return self.helper() + 10 }
+}
+impl<V: Eq + Ord> W<V> {
+  pub fn score(self, other: W<V>) -> i64 {
+    if self.v < other.v { return 1 }
+    return 2
+  }
+}
+impl<X> W<X> {
+  fn helper(self) -> i64 { return 3 }
+}
+pub fn good() -> i64 {
+  val a: W<i64> = W<i64> { v: 1 }
+  val b: W<i64> = W<i64> { v: 5 }
+  val r: i64 = a.tag() + a.score(b)
+  assert(r == 14)
+  return r
+}

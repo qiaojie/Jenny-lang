@@ -1,0 +1,11 @@
+// case: E0114-N43
+// spec: surface/02 §1（台账 D263）：配对固有 impl 的类型形参约束不一致（.jni impl<T: Eq> vs .jn impl<T: Hash>）报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl<T: Hash> W<T> {
+  pub fn f(self) -> i64 { return 1 }
+}
