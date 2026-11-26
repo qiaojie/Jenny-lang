@@ -2294,6 +2294,10 @@ function case21(): void {
   expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
     s0i.includes("implementation_sop.md §4.3") && s0i.includes("连带修复项") && s0r.includes("implementation_sop.md §4.3") && s0r.includes("连带修复项"),
     JSON.stringify({ s0i: s0i.includes("连带修复项"), s0r: s0r.includes("连带修复项") }));
+  const imp = promptImplementing({ ...pCtx, agentId: "agy-code" }, { rework: false });
+  expect("分布式发号提醒：实施线第 0 步与编码提示词要求用 ledger_seq.ts alloc，验收线要求用 D_NEW_1 占位号",
+    s0i.includes("tools/ledger_seq.ts alloc") && imp.includes("tools/ledger_seq.ts alloc") && acc.includes("D_NEW_1") && acc.includes("origin/meta/ledger-seq"),
+    JSON.stringify({ s0i: s0i.includes("ledger_seq.ts"), imp: imp.includes("ledger_seq.ts"), acc: acc.includes("D_NEW_1") }));
 
   // 4) buildDeltaSummary 在两轮之间合并 develop 时过滤基准改动文件（不把 197 个他人文件混为本单改动）
   const dRepo = join(tmp, "delta_merge_filter");
