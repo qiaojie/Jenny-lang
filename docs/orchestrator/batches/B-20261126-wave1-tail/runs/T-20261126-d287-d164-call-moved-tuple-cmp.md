@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-d287-d164-call-moved-tuple-cmp；最新提交：36f0fe27
-- 当前阶段：MERGE_GATE（合并预演）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 51m53s（Agent 45m45s + 测试 6m7s）；消耗：agy 556.4k · claude 6.98M ($4.17)
+- 工作分支：orch/T-20261126-d287-d164-call-moved-tuple-cmp；最新提交：aecff4c8
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 56m29s（Agent 45m45s + 测试 10m44s）；消耗：agy 556.4k · claude 6.98M ($4.17)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-26 21:26:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 60a0c097 |
 | 2026-11-26 21:29:31 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d287-d164-call-moved-tuple-cmp |
 | 2026-11-26 21:46:56 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-26 21:51:36 +09:00 | MERGE_GATE | READY_TO_MERGE | 预演合并门禁全绿，终态已推送 orch/T-20261126-d287-d164-call-moved-tuple-cmp |
 
 ## 主控实测
 
@@ -27,6 +28,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 300 | 108 | 38 | 9 |
 - impact_scan：可比 5362 个，预测外 0 处
 - fuzz：种子 311762001，健全性缺陷 0/0
+- merge_gate：预演合并 regress --full --with-cli 41/41
 
 ## 任务告知与需留意事项
 

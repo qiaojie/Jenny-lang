@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
+| T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/6） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
@@ -119,6 +119,12 @@
 - **做了什么**：This ticket fixes two problems. First, calling a heap closure after it was dropped or handed off was not caught by the checker, which allowed use-after-free; it is now reported. Second, comparing two literal tuples such as (1, 2) == (1, 2) either crashed the checker or was wrongly rejected; per your choice B these now pass, defaulting to i64. I tested 36 extra cases the implementer had not seen (cross-module calls, aliases, .jni/.jn pairs, same-name shadowing), and they all behaved correctly. Removing either fix brings the corresponding tests back to red. While testing I found two old runtime bugs that predate this ticket, D291 and D292, and logged them in the ledger without blocking this ticket. I also logged that core/01 §1.1 still says these tuple comparisons should be rejected, so the spec needs a follow-up change to match your ruling (G-41).
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m8s · 测试耗时 3m15s · Token 6.98M（in 104 / out 63.1k / think 19.7k / cache 6.73M） · $4.17 · 55 轮
 - **相关产出**：提交 `36f0fe27` · [docs/tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md](../../../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md) · [docs/tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs](../../../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/run_probes.mjs)（共 5 个探针文件） · [docs/handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)
+
+#### 步骤 6：合入前预演合并门禁（2026-11-26 21:51:36 +09:00）
+
+- **做了什么**：在 orch/T-20261126-d287-d164-call-moved-tuple-cmp 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m36s
+- **相关产出**：提交 `aecff4c8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -126,8 +132,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d287-d164-call-moved-tuple-cmp · 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 51m53s（Agent 45m45s + 测试 6m7s）
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261126-d287-d164-call-moved-tuple-cmp` 已推送，待你合入 develop。
+- **总耗时拆解**：总 56m29s（Agent 45m45s + 测试 10m44s）
 - **累计 Token 与费用**：agy 556.4k · claude 6.98M ($4.17)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [详细流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md)
 - **需你留意的任务事项（共 9 项）**：
