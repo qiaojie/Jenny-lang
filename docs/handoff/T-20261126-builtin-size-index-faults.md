@@ -122,3 +122,16 @@
   2. **R2：** 补 `reserve` 按 `len + additional` 累计上限的正反例（变异 M2 存活）。
   3. **R3：** 改写任务日志 0.3 节与“做了什么”第 2 项；登记 fuzz 种子 `2026112601`；修正 `new stack` 故障文案里重复的“长度”。
 - **范围外新登记：** `D282`（`new heap Vec.new()` 让检查器崩溃，基线既有）。
+
+## 完成情况汇总（返工 1）
+
+- **状态：** 🔎 自检通过，待独立验收（复核）
+- **Agent 和时间：** `agy-code`，2026-11-26
+- **结果：** 逐项关闭验收报告全部 3 项退回项（R1–R3）并采纳 `reserve` 去方法名特判建议：
+  - **R1**：在 `Runtime.builtin`（`compiler/runtime/jrt.ts:4371`）入口经 `builtinHostOf` / `builtinLenForPrecond` / `checkInstanceBuiltinPrecond`（`jrt.ts:4311-4367`）唯一一次执行实例方法 `BUILTIN_PRECONDITIONS` 校验；`Runtime.arenaAt`（`jrt.ts:1143-1150`）复用同一入口、`Runtime.arenaNew`（`jrt.ts:1119-1121`）转发 `callStatic`（`jrt.ts:3928`）；撤除 7 处手写调用与 `arenaNew` 重复调用；`builtin_sync.ts:680-788` 由 `.jni` 形参模态自动生成 `ownArgs` 供入口故障前统一释放 `own` 实参；`jrt_tests.ts:2367-2473` 补全键守卫测试。
+  - **R2**：`exec_tests.ts:3661-3686, 3850-3853` 补 `pos_vec_reserve_exact`（`len=2` 时 `reserve(4194302)` 合法）与 `neg_vec_reserve_over_cum`（`reserve(4194303)` 报 `BAD_LENGTH`）。
+  - **R3**：按实际代码行号改写任务日志 0.3 节与“做了什么”第 2 项；修正 `new stack` 文案重复“长度”（`jrt.ts:1444`）；`docs/tests/fuzz_seeds.json` 补登 `2026112601` 并从 `next_seed` 分配登记 `20280028`。
+- **提交：** `53b6c2f6`（返工 R1–R3 代码与种子登记）及本汇总紧邻提交（分支 `T-20261126-builtin-size-index-faults`，未推送）。
+- **验证：** 导出副本 `git archive 53b6c2f6` 实测：`regress.ts` **41 / 41 通过**（118.0s；E18 `jrt_tests` 95 passed、E19 `tsc` 0 错误、E20 `exec_tests` 96 passed、E23/E24 健全性缺陷 0/0、E41 分歧 0）；`regress.ts --catalog` **309 / 309 一致**；新种子 `fuzz.ts --n 3000 --seed 20280028 --show 0` 变异体 2197、204937 步、健全性缺陷 0/0、R5b 0；导出副本变异自验 **M2 变红**（`neg_vec_reserve_over_cum` 失败）、**M7 实测通过**（给 `vec.jni` `Vec.get_opt` 加 `requires` 跑 `builtin-sync` 后零改 `jrt.ts`：`v.get_opt(5)` 自动报 `INDEX_OUT_OF_BOUNDS` 且 `jrt_tests.ts` R1 守卫变红）。最终 HEAD 跑 `preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` 全项通过。
+- **下一步：** 交 `claude-acceptance` 做返工复核验收。
+- **任务日志：** [`docs/log/tasks/T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)

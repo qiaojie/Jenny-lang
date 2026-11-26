@@ -65,22 +65,22 @@
 4. **历史文档（只读不改）**：
    - `docs/design/specs/tests/`（推演报告）、`docs/design/memory/draft/`、`docs/log/`、`docs/tests/`、`docs/plan/`、`docs/memo/`、`docs/orchestrator/`、`library/archive/`。
 
-### 0.3 `jrt` 单一入口设计
+### 0.3 `jrt` 单一入口设计（返工 R1 按实际代码行号对齐）
 
-- **数据来源（零 `verify/` 依赖）**：`compiler/src/sema/builtin_sync.ts` 在 `builtin-sync` 时直接从 `library/builtin/*.jni` 各方法的 `requires` AST 文本编译生成结构化前置条件表 `BUILTIN_PRECONDITIONS` 到 `compiler/src/sema/builtins.gen.ts`（与既有 `STAGE2_HANDLE_METHODS` 同构）；遇到无法识别的 `.jni` `requires` 形态时 `builtin-check` 失败关闭报错，防止静默漏检。
-- **规则分类（4 种确定性形态）**：
-  1. `size_alloc`（`requires <p> >= 0`，分配类：`Vec.with_capacity`、`SlotBuf.new`、`BumpArena.new`、`BumpArena.alloc_slice_fill` 等）：经 `checkBuiltinSize` 校验 `0 <= v <= BUILTIN_ALLOC_CAP`，否则 `Fault("BAD_LENGTH")`；
-  2. `size_add_cap`（`requires <p> >= 0`，增量分配：`Vec.reserve`）：经 `checkBuiltinSize` 校验 `0 <= v` 且 `selfLen + v <= BUILTIN_ALLOC_CAP`，否则 `Fault("BAD_LENGTH")`；
-  3. `size_nonneg_unbounded`（`requires <p> >= 0`，非分配截断：`Vec.truncate`）：经 `checkBuiltinSize` 校验 `v >= 0`，否则 `Fault("BAD_LENGTH")`（`len >= self.len()` 合法无操作）；
-  4. `index_lt_len` / `index_le_len`（`Vec.remove` / `arena []T.at` / `arena(mut) []T.at` / `Vec.insert`）：经 `checkBuiltinIndex` 校验 `0 <= i < selfLen` 或 `0 <= i <= selfLen`，否则 `Fault("INDEX_OUT_OF_BOUNDS")`；
+- **数据来源（零 `verify/` 依赖）**：`compiler/src/sema/builtin_sync.ts:680-788` 在 `builtin-sync` 时直接从 `library/builtin/*.jni` 各方法的 `requires` 契约生成结构化表 `BUILTIN_PRECONDITIONS`（`{ rules, ownArgs }`）到 `compiler/src/sema/builtins.gen.ts`；未识别的 `requires` 形态直接抛错（失败关闭，M6 实测），`ownArgs` 由形参模态自动派生供故障前统一释放 `own` 实参（不按方法名特判），`size_add_cap` 仅按 `ensures self.len() + ...` 识别（不按 `reserve` 方法名特判）。
+- **规则分类（5 种确定性形态）**：
+  1. `size_alloc`（`Vec.with_capacity`、`SlotBuf.new`、`BumpArena.new`、`BumpArena.alloc_slice_fill` 等）：经 `checkBuiltinSize` 校验 `0 <= v <= BUILTIN_ALLOC_CAP`，否则 `Fault("BAD_LENGTH")`；
+  2. `size_add_cap`（`Vec.reserve`，由 `ensures self.cap() >= self.len() + additional` 识别）：经 `checkBuiltinSize` 校验 `0 <= v` 且 `selfLen + v <= BUILTIN_ALLOC_CAP`，否则 `Fault("BAD_LENGTH")`；
+  3. `size_nonneg_unbounded`（`Vec.truncate`）：经 `checkBuiltinSize` 校验 `v >= 0`，否则 `Fault("BAD_LENGTH")`（`len >= self.len()` 合法无操作）；
+  4. `index_lt_len` / `index_le_len`（`Vec.remove`、`arena []T.at`、`arena(mut) []T.at`、`Vec.insert`）：经 `checkBuiltinIndex` 校验 `0 <= i < selfLen` 或 `0 <= i <= selfLen`，否则 `Fault("INDEX_OUT_OF_BOUNDS")`；
   5. `slice_start_len`（`[]T.slice(start, len)`）：先经 `checkBuiltinSize` 校验 `len >= 0`（否则 `Fault("BAD_LENGTH")`），再经 `checkBuiltinIndex` 校验 `0 <= start <= selfLen` 与 `start + len <= selfLen`（否则 `Fault("INDEX_OUT_OF_BOUNDS")`）。
-- **单一执行入口**：在 `compiler/runtime/jrt.ts` 定义并导出 `BUILTIN_ALLOC_CAP = 1 << 22`、`checkBuiltinSize`、`checkBuiltinIndex` 与 `checkBuiltinPreconditions(host, method, args, selfLen, valOf, site)`：
-  - `Runtime.callStatic` 在内建静态方法分派前统一调用 `checkBuiltinPreconditions(t, name, args, null, ...)`；
-  - `Runtime.builtin` 在内建实例方法分派前统一调用 `checkBuiltinPreconditions(hostKey, name, args, selfLen, ...)`；
-  - `arena_rt.ts`（`arenaNew`、`arenaAllocSliceFill`、`arenaPtrAt`）从 `./jrt.ts` 导入并复用同一 `checkBuiltinPreconditions`（`jrt` 与 `arena_rt` 均不 import `verify/`）；
-  - `Runtime.allocStack`（`new stack [n]T { fill: v }` 语法构造）直接调用同一 `checkBuiltinSize` 原语；
-  - `reserveVec` / `truncateVec` / `insertVec` / `removeVec`（可由单测直接调用）在 `writeGate` 后走同一 `checkBuiltinPreconditions`，撤除各方法手写判断（`insertVec` 遇故障前释放已移入的 `own item` 防泄漏）；
-  - 新增内建接口在 `library/builtin/*.jni` 写出 `requires` 并跑 `builtin-sync` 后，`jrt` 无需再手写检查。
+- **单一执行入口与全部调用点**：
+  - `compiler/runtime/jrt.ts:532-645` 定义并导出 `BUILTIN_ALLOC_CAP = 1 << 22`、`checkBuiltinSize`、`checkBuiltinIndex` 与 `checkBuiltinPreconditions`（含按 `entry.ownArgs` 故障前统一释放 `own` 实参）；
+  - **静态方法分派入口**：`Runtime.callStatic`（`jrt.ts:3928`）在静态内建分派前唯一一次调用 `checkBuiltinPreconditions(t, name, args, null, ...)`；公开包装 `Runtime.arenaNew`（`jrt.ts:1119-1121`）直接转发 `this.callStatic("BumpArena", "new", [cap], site)`，消除 `arena_rt.ts` 重复调用；
+  - **实例方法分派入口**：`Runtime.builtin`（`jrt.ts:4371`）在全部分派之前唯一一次调用 `this.checkInstanceBuiltinPrecond(undefined, base, name, args, site)`（`jrt.ts:4355-4367`），经 `builtinHostOf`（`jrt.ts:4311-4325`）与 `builtinLenForPrecond`（`jrt.ts:4327-4353`）按接收者形态统一求宿主键与 `selfLen`（仅命中 `BUILTIN_PRECONDITIONS` 时才读长度）；`reserveVec`、`truncateVec`、`insertVec`、`removeVec`、`Slice.slice`、`arenaAllocSliceFill`、`arenaPtrAt` 内手写调用已全部删除；
+  - **保留的一处直调路径说明**：`Runtime.arenaAt`（`jrt.ts:1143-1150`）因 `gen.ts:4020` 对可能为 `null` 的 `arena []T` / `arena(mut) []T` 胖指针直调 `rt.arenaAt`（`null` 无运行期宿主标签无法经通用 `rt.call` 识别为 `ArenaSlice`），保留为薄封装并在调用 `arenaPtrAt` 前复用同一个 `this.checkInstanceBuiltinPrecond(base === null ? "ArenaSlice" : undefined, base, "at", [i], site)`；
+  - **语法构造入口**：`Runtime.allocStack`（`jrt.ts:1444`，`new stack [n]T { fill: v }`）直接调用同一 `checkBuiltinSize` 原语；
+  - 新增内建接口在 `library/builtin/*.jni` 写出 `requires` 并跑 `builtin-sync` 后，`Runtime.callStatic` / `Runtime.builtin` 自动生效，无需在 `jrt` / `arena_rt` 手写任何检查（已用 M7 实测验证）。
 
 ### 0.4 定码核查
 
@@ -93,7 +93,7 @@
 | 项 | 改动内容与位置 | 修法性质 | 依据与说明 |
 | :-- | :-- | :-: | :-- |
 | 1. 规范与真值源同批切换（`G-37`） | `next/08 §4` 登记可恢复级 `BAD_LENGTH` 并退役 `STACK_ALLOC_BAD_LENGTH` / `ARENA_SLICE_BAD_LENGTH`；同步 `core/00` L601、`core/04 §7.5`、`core/05` L53/L103/L151、`surface/02 §3`、`surface/03 §2–§3`、`next/04 §3.4/§6.6`、`next/07 §2 第 4 条`；`library/builtin/arena.jni` 补 `BumpArena.new` / `alloc_slice_fill` / `ArenaSlice.at` / `ArenaMutSlice.at` 的 `requires`；`library/builtin/marker.jni` `FaultCode` 同步为 15 变体（`BadLength`）；运行 `diag-sync` 与 `builtin-sync` 刷新 `registry.gen.ts`、`builtins.gen.ts`、`builtins_ast.gen.ts` 与 `next/10` | **根本** | 规则统一落回真值源（`next/08`、`library/builtin/*.jni`）与生成物，消除 `surface/03 §2` 与 `.jni` 矛盾 |
-| 2. `jrt` / `arena_rt` 单一前置条件入口（`D278`，退役 `T14`） | `compiler/src/sema/builtin_sync.ts` 从 `.jni` `requires` 自动生成 `BUILTIN_PRECONDITIONS`（未识别形态失败关闭）；`compiler/runtime/jrt.ts` 导出 `BUILTIN_ALLOC_CAP`、`checkBuiltinSize`、`checkBuiltinIndex`、`checkBuiltinPreconditions`，供 `callStatic`（`Vec.with_capacity` / `SlotBuf.new` / `BumpArena.new`）、`reserveVec` / `truncateVec` / `insertVec` / `removeVec`、`Slice.slice`、`allocStack` 与 `arena_rt.ts`（`arenaNew` / `arenaAllocSliceFill` / `arenaPtrAt`）共用，零 `verify/` 依赖；删除 `arena_rt.ts` `// TEMP(T14)` 分支；补 `VecV.cap` 追踪使 `Vec.with_capacity` / `Vec.reserve` 满足 `.jni` `ensures` | **根本** | 唯一定义处：`BUILTIN_PRECONDITIONS`（`.jni` 真值生成）+ `checkBuiltinPreconditions`（`jrt.ts` 单一入口），撤除各方法重复手写校验与 `T14` 临时措施，新增内建接口免手写检查 |
+| 2. `jrt` / `arena_rt` 单一前置条件入口（`D278`，退役 `T14`；含返工 R1–R3） | `compiler/src/sema/builtin_sync.ts:680-788` 从 `.jni` `requires` 自动生成 `BUILTIN_PRECONDITIONS`（含形参 `ownArgs`，去 `reserve` 方法名特判，未识别形态失败关闭）；`compiler/runtime/jrt.ts:532-645` 导出 `BUILTIN_ALLOC_CAP`、`checkBuiltinSize`、`checkBuiltinIndex`、`checkBuiltinPreconditions`；静态方法在 `Runtime.callStatic`（`jrt.ts:3928`，`Runtime.arenaNew` 转发）唯一调用，实例方法在 `Runtime.builtin`（`jrt.ts:4371`）经 `builtinHostOf` / `builtinLenForPrecond` / `checkInstanceBuiltinPrecond`（`jrt.ts:4311-4367`）唯一调用（`Runtime.arenaAt` `jrt.ts:1143-1150` 复用同一入口）；撤除 7 处按方法手写调用与 `arenaNew` 重复调用，删除 `arena_rt.ts` `// TEMP(T14)`；`allocStack`（`jrt.ts:1444`）调用 `checkBuiltinSize` 并修正文案重复“长度”；补 `VecV.cap` 追踪与 `BUILTIN_PRECONDITIONS` 全键守卫（`jrt_tests.ts:2367-2473`） | **根本** | 规则定义处（`BUILTIN_PRECONDITIONS`）与执行分派处（`Runtime.callStatic` + `Runtime.builtin` / `checkInstanceBuiltinPrecond`）双唯一，新增 `.jni` `requires` 自动生效（M7 实测通过），零 `verify/` 依赖 |
 | 3. `[]T.slice(start, len)` 返回与故障对齐签名（`D279`） | `compiler/runtime/jrt.ts` `Slice.slice` 改为经 `checkBuiltinPreconditions` 校验（`len < 0` 报 `BAD_LENGTH`，`start` / `start + len` 越界报 `INDEX_OUT_OF_BOUNDS`），正常直接返回裸 `[]T`，不再包 `ok(...)` / `err(BoundsError)` | **根本** | 走同一单一入口，与 `scalars.jni` 签名 `-> []T` 一致 |
 | 4. 第 0 步同触点连带修复：`SlotBuf.take` 越界返回 `null` | `compiler/runtime/jrt.ts` `slotTake`（原 L4169 越界抛 `INDEX_OUT_OF_BOUNDS`）改为按 `surface/03 §3` L64 明文（“空槽或越界返回 `null`”）与 `slots.jni`（无 `requires`，返回 `T?`）返回 `null`（非整数仍报 `TypeConfusion`） | **根本** | 满足实施 SOP §4.3 全部 4 项门槛（同触点、规范明文、1 行改动、已入正例断言） |
 
@@ -122,8 +122,11 @@
 
 ## 提交
 
-- `a033bd53` `[agy-code] feat(spec+compiler): 内建尺寸与下标参数统一故障规则（G-37 / D278 / D279，退役 T14）`（25 文件，+761/-135）
-- 后续紧邻提交：本任务日志补全与 [`docs/handoff/T-20261126-builtin-size-index-faults.md`](../../handoff/T-20261126-builtin-size-index-faults.md) 完成情况汇总
+- `a033bd53` `[agy-code] feat(spec+compiler): 内建尺寸与下标参数统一故障规则（G-37 / D278 / D279，退役 T14）`（首轮实现，25 文件）
+- `d6808c9b` `[agy-code] docs(log): 补充 T-20261126-builtin-size-index-faults 任务日志与交接汇总`
+- `76e7ee56` `[claude-acceptance] docs(tests): T-20261126-builtin-size-index-faults 独立验收——退回返工`（验收报告与五维留出探针）
+- `53b6c2f6` `[agy-code] fix(runtime): 返工 R1–R3——Runtime.builtin 统一前置条件分派、reserve 累计上限锁定与文案/种子收口`（7 文件，+395/-153）
+- 后续紧邻提交：本任务日志返工实测同步与 [`docs/handoff/T-20261126-builtin-size-index-faults.md`](../../handoff/T-20261126-builtin-size-index-faults.md) 返工 1 汇总
 
 （查询：`git log --grep='^Task: T-20261126-builtin-size-index-faults'`）
 
@@ -150,11 +153,18 @@
 5. **Grep 门禁**：
    - `git grep 'TEMP(T14)' compiler/`：**0 命中**；
    - `git grep -E 'STACK_ALLOC_BAD_LENGTH|ARENA_SLICE_BAD_LENGTH' -- compiler/ library/builtin/ docs/design/specs/{core,surface,next}/`：仅剩 `next/08` 两条退役行及 `diag-sync` 生成的 `registry.gen.ts` `PANIC_NAMES` 全表（`PANIC_LEVELS` 与 `FaultCode` 均已清除）。
-6. **提交前全项门禁与补丁指标（最终 HEAD）**：
-   - `node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop`：**8 / 8 全部通过（退出码 0）**；
-   - `impact_scan` 全仓比对：`compiler/`、`library/` 与 `spec_corpus/` 新增拒绝 **0**；仅 1 条预期内变化（历史只读探针 `docs/tests/2026-11-23_s2_3_0_arena_spec_probes/h08_faultcode_and_spin.jn` 引用已退役 `FaultCode.ArenaSliceBadLength` 报 `E0339`）；
-   - `patch_census`（当前树 vs `59a0b130`）：`S=51 F=21 T=6 R=300(-1) W=108(+1) K=38 G=9`（`jrt.ts` 内 `W +1` 为新增单一入口 `checkBuiltinPreconditions` 的规则分派 `switch (r.kind)`，`R -1` 为删除 `jrt.ts` 旧轮次注释，语义检查器全部 0 增减）；
-   - `docs_audit.ts`：失效链接 **0 个**（150 个文件），本交接单已闭环。
+6. **提交前全项门禁与补丁指标（首轮 `d6808c9b`）**：`preflight.ts` 8 / 8 通过；`patch_census` `S=51 F=21 T=6 R=300(-1) W=108(+1) K=38 G=9`；`docs_audit` 失效链接 0。
+
+### 返工 1 提交态自检（导出副本 `git archive 53b6c2f6` 实测，回应验收报告 R1–R3）
+1. **全量回归与目录对账**（导出副本）：
+   - `node tools/regress.ts`：**41 / 41 项通过**（总耗时 118.0s；E1–E3/E26 四大真值源零漂移；E16 规范语料 2213 条 run 2184/2184 通过；E18 `jrt_tests` **95 passed** 含 R1 全键守卫；E19 `tsc` 0 错误；E20 `exec_tests` 96 passed 含 R2 `reserve` 累计上限正反例；E23/E24 健全性缺陷 0/0；E41 74 例分歧 0）；
+   - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+2. **新种子差分模糊（从 `next_seed` 分配并已登记 `docs/tests/fuzz_seeds.json`，同时补登首轮 `2026112601`）**：
+   - `node tools/fuzz.ts --n 3000 --seed 20280028 --show 0`：语料种子 2006、变异体 2197、参考执行累计 204937 步、R5b **0**、健全性缺陷 **0（内存）/ 0（类型）**。
+3. **验收退回变异专项复测（导出副本）**：
+   - **M2（删 `checkBuiltinSize` 中 `baseLen + n > opts.maxCap`）**：`exec_tests.ts` 立即变红（`neg_vec_reserve_over_cum` 期望 `BAD_LENGTH` 得到 `undefined`）；
+   - **M7（给 `vec.jni` `Vec.get_opt` 加 `requires 0 <= i && i < self.len()` 后跑 `builtin-sync`，零改动 `jrt.ts`）**：① 运行 `v.get_opt(5)` 自动经 `Runtime.builtin` 入口抛出 `Fault("INDEX_OUT_OF_BOUNDS"): Vec.get_opt(i) 下标 5 不在 [0, 0)`；② `jrt_tests.ts` R1 守卫测试变红报 `BUILTIN_PRECONDITIONS` 新增未登记键 `Vec.get_opt`。
+4. **最终 HEAD 门禁**：`node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` 全项通过（见交接单返工汇总）。
 
 ## 没做 / 交接
 
