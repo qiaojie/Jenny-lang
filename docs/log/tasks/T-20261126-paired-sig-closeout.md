@@ -2,9 +2,9 @@
 
 - **Agent：** `agy-code`
 - **批次：** `B-20261126-paired-sig-closeout`（单任务，无依赖）
-- **状态：** ⏸ 第 0 步设计卡已落盘，挂起待用户裁定（`NEED_HUMAN` / `SPEC_RULING`：Q1 + Q2）
+- **状态：** ✅ 第 0 步设计卡定稿（用户决策 Q1 选 A @ `c3c9a261`，待验收线第 0 步核对）
 - **交接单：** [`T-20261126-paired-sig-closeout.md`](../../handoff/T-20261126-paired-sig-closeout.md)
-- **分支与基准：** `orch/T-20261126-paired-sig-closeout`，基准 `HEAD` = `9bdcdffb`（对照基准 `origin/develop`）
+- **分支与基准：** `orch/T-20261126-paired-sig-closeout`，起点 `HEAD` = `9bdcdffb`，决策单提交 `c3c9a261`（[`T-20261126-paired-sig-closeout_Q1.md`](../../orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md)）（对照基准 `origin/develop`）
 - **日期：** 2026-11-26
 
 ---
@@ -109,22 +109,32 @@
    - **连带修复项（满足 `implementation_sop.md` §4.3 全部 4 项门槛：同文件同循环、规范 surface/02 §1 明文、约 8 行 + 1 反例、边界可控）：**
      - `blueprint_signature.ts:800-809` 第 3 节的 `ImplDecl` 成员循环当前只检查 `m.kind === "FnDecl" && m.vis === "pub"`，同步补上 `m.kind === "ConstDecl" && m.vis === "pub" && !bpImplConsts.get(key)?.has(m.name)` 报 `E0115`，与顶层 `pub const` 口径一致。
    - **既有 4 处语料改写：** 删去 `E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn` 中的 `const`/`static` 重述（保持原测项不变）。
-3. **`D265` + `D266`（根本解决，唯一入口，待 Q1 拍板细化）—— `verify/decl_check/decl_index.ts` + `frontend/blueprint_signature.ts`（+ Q1-A 时 `verify/decl_check/bounds.ts`、`decl_rules.ts`、`next/08`）：**
-   - **唯一归一真值源：** 在 `compiler/src/verify/decl_check/decl_index.ts` 抽取 `resolveAssocBindingResult(idx, hostTy, assocName, traitKey?)` 返回三态 `{ kind: "ok"; type: TypeExpr } | { kind: "ambiguous"; count: number } | { kind: "missing" }`（`resolveAssocBinding` 改为其薄包装），供 `decl_check`、`borrow_cfg`、`blueprint_signature.ts` 全编译器共用，**零平行 `matchPat` 引擎**。
+3. **`D265` + `D266`（根本解决，唯一入口；按用户决策 Q1 选 A 定稿）—— `verify/decl_check/decl_index.ts` + `frontend/blueprint_signature.ts` + `verify/decl_check/bounds.ts` + `verify/decl_check/decl_rules.ts` + `next/08`：**
+   - **唯一归一真值源：** 在 `compiler/src/verify/decl_check/decl_index.ts` 抽取 `resolveAssocBindingResult(idx, hostTy, assocName, traitKey?)` 与 `resolveAssocChainResult(idx, hostTy, assocSegs, traitKey?, depth = 0)`，返回三态 `{ kind: "ok"; type: TypeExpr } | { kind: "ambiguous"; assocName: string; count: number } | { kind: "missing" }`（`resolveAssocBinding` / `resolveAssocChain` 改为其薄包装），供 `decl_check`、`borrow_cfg`、`blueprint_signature.ts` 全编译器共用，**零平行 `matchPat` 引擎**。
    - **`blueprint_signature.ts` 接入唯一入口并合并 `D258` 返工分支：**
      - 删除 `blueprint_signature.ts:142-145` 中 `if (env.selfType !== undefined && base === env.selfType) expandSelfAssoc(segs)` 特殊分支；
      - 在 `blueprintSignatureMismatches` 中用 `try { ... } finally { setActiveNames(savedNames); }` 保护 `verify/type_names.ts` 的 `activeNames`，复用同一名称表分别构建 `.jni` 侧 `bpIdx`（`[bp, ...otherModules]`）与 `.jn` 侧 `imIdx`（`[imWithBpFallback, ...otherModules]`，其中 `.jn` 显式写的绑定覆盖 `.jni`，仅缺失绑定名/未重述的 `impl` 与类型声明从 `.jni` 补齐）；
      - `ser()` 内统一处理两类投影：
        1. `Self.Name`（位于 `impl` 块内）：按本 `impl` 的 `env.selfAssoc`（显式知道所属 trait）展开，带 `seen` 环路保护；
        2. 具体投影 `Host.Name`（`declSegs < path.length` 或内建宿主如 `i64.Item`；含宿主别名、泛型实参如 `W<i64>.Item`、跨模块宿主 `d.Holder.Item`、多级投影 `Holder.Iter.Item`，无论出现在自由函数、本 `impl`、别的 `impl` 还是结构体字段中）：统一调 `resolveAssocChain(env.assocIdx, hostAst, tailSegs)`（不传 `traitKey`！），仅当存在**唯一**匹配 `impl` 绑定时归一为 `U` 再递归 `ser(U)`（带 `seen` 环路保护）；多匹配歧义（`ambiguous`）或缺失（`missing`）时不归一，保留规范宿主 + 尾段（绝不退化为宿主，也不借用本 `impl` 的 `Self` 绑定）。
-   - **Q1-A 附加项（待用户拍板确认）：**
-     - 在 `verify/decl_check/bounds.ts:walkTypes` 对非外部具体关联投影 `Host.Name` 调用 `resolveAssocBindingResult`（沿链逐跳），命中 `kind === "ambiguous"` 时在 `TypeExpr` 声明处直接报 **`E0345`**（`next/08` `E0345` 行补一句）；
-     - 清理 `verify/decl_check/decl_rules.ts:100` `keyNorm` 中 `t.path[0] === selfName` 本地快捷展开分支，具体投影改走 `resolveAssocChain`（仅 `Self.Name` 走本 `impl` `assoc`）。
-4. **`D271`（根本解决，待 Q2 拍板确认范围）—— `compiler/src/check_file.ts:frontendRun`（`check` 与 `run` 已共用此唯一入口）：**
+   - **声明处歧义统一拦截（用户决策 Q1 选 A）：**
+     - 在 `verify/decl_check/bounds.ts:walkTypes` 对所有非未装载外部宿主的具体关联投影 `TypeName`（`isUnresolvedConcreteProj(t)` 且 `!t.declKey?.startsWith("?")`，含 `TypeAliasDecl` 右侧等全部 `TypeExpr` 消费位）调用 `resolveAssocChainResult` 逐跳核查；命中 `kind === "ambiguous"` 时在 `tSpan` 直接报 **`E0345`**（指明宿主类型与存在 `count` 个同名关联类型实现；未装载外部宿主跳过不误拒；保持 `E0345-N320.jn` 期望码 `{E0345, E0211}` 不变）；
+     - 清理 `verify/decl_check/decl_rules.ts:100` `keyNorm` 中的 `t.path[0] === selfName` 本地快捷展开分支：仅 `t.path[0] === "Self"` 走本 `impl` 的 `assoc`，具体投影 `Host.Name` 统一走 `resolveAssocChain`；
+     - 同步在 `docs/design/specs/next/08_diagnostics_registry.md` `E0345` 行补一句说明并跑 `diag-sync`。
+4. **`D271`（根本解决；按用户决策 Q1 选 A 纳入 Q2 同循环）—— `compiler/src/check_file.ts:frontendRun`（`check` 与 `run` 已共用此唯一入口）：**
    - `compiler/src/jenny.ts` 的 `cmdFrontend`（`:108`）与 `cmdRun`（`:181`）均直接调用 `frontendRun(file, true, ...)`，无需在两个子命令各写一份，也无需改动 `module/package.ts` 包装载结构。
-   - 在 `check_file.ts:frontendRun` 中，当 `file.endsWith(".jn") && !depParseBlocked && jniSide !== null && jniSide.fenceDiags.length === 0 && jniSide.segs.every((s) => s.parseDiagnostics.length === 0)` 时：
-     - **Q2-A（推荐）：** 对 `jniSide.segs` 的全部段（`jenny_decl` + `jenny_test`）逐段调 `checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)`（其中 `segBps = segBlueprints(jniSide.file, jniSegInputs, seg.ast, jniBlueprintAsts)`，与 `check case.jni` 100% 同口径：测试区仅可见 `jenny_decl` 与包公开导入，绝不看到 `.jn` 私有项）；
-     - **坐标映射与去重：** 落点文件等于 `jniSide.file` 的段内诊断（未在 `seen` 中以文件坐标登记过的）经 `toFileSpan(s.span, seg.segment)` 转换为文件行号写入 `paired`（使用 `jniSide.lines`），跨文件/包级诊断复用 `seen` 按文件级坐标去重，防止与 `.jn` 侧或 `checkPrivateInBlueprint` 重复报告。
+   - 在 `check_file.ts:frontendRun` 中，当 `file.endsWith(".jn") && !depParseBlocked && fileClean(jnSide) && jniSide !== null && jniSide.fenceDiags.length === 0 && jniSide.segs.every((s) => s.parseDiagnostics.length === 0)` 时：
+     - 对 `jniSide.segs` 的全部段（`jenny_decl` 与 `jenny_test`）逐段调 `checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)`（其中 `segBps = segBlueprints(jniSide.file, jniSegInputs, seg.ast, jniBlueprintAsts)`，与 `check case.jni` 100% 同口径：测试区仅可见 `jenny_decl` 与包公开导入，绝不看到 `.jn` 私有项）；
+     - **坐标映射与去重（防双偏移/重报）：** 因 `current.segs`（`.jn`）已先跑过 `checkModule` 并将全部包级/跨文件文件坐标诊断写入 `seen`，遍历 `jniSide.segs` 结果时先按原始坐标键 `rawKey` 查 `seen`（命中即跳过，防将包级文件坐标误再加 `lineOffset`），未命中且 `resolve(s.span.file) === resolve(jniSide.file)` 时再经 `toFileSpan(s.span, seg.segment)` 转为 `.jni` 真实文件行号并按文件坐标去重写入 `paired`（使用 `jniSide.lines`）。
+
+### 3.1.1 规范修订拟稿（B 级，随编码同批落地并跑 `diag-sync`）
+
+1. **`docs/design/specs/surface/02_modules_and_blueprint.md` §1**（第 30 行之后新增一条）：
+   > - **`const` / `static` 禁重述**（2026-11-26 用户裁定，台账 `D264`）：配对模块中 `.jn` 不得重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，违者一律在 `.jn` 重述处报 **`E0317_DUPLICATE_NAME`**（不做逐成分一致性比较）；`.jn` 中未在 `.jni` 声明的 `pub const` / `pub static`（含 `impl` 内 `pub const`）仍报 **`E0115_PUB_ITEM_NOT_IN_BLUEPRINT`**，私有项留在 `.jn` 不报；
+2. **`docs/design/specs/next/08_diagnostics_registry.md` `E0317` 行（L96 末尾追加）：**
+   > ；配对模块中 `.jn` 重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量同报本码（2026-11-26 用户裁定，台账 D264）
+3. **`docs/design/specs/next/08_diagnostics_registry.md` `E0345` 行（L124 末尾追加）：**
+   > ；具体关联类型投影 `Host.Name` 在存在多个同名关联类型 `impl` 产生歧义无法归一时，于声明/类型位同报本码（next/01 §1.1 第 3 条，2026-11-26 用户决策 Q1 选 A，台账 D266）
 
 ### 3.2 不改什么
 
@@ -152,7 +162,7 @@
 | **FC-2** | 顶层 `ConstDecl`、`StaticDecl`（含 `@tls static`）及 `ImplDecl.members` 中的 `ConstDecl` | `.jn` 重述 `.jni` 同名 `const`/`static`（含 `const`↔`static` 撞名、任意可见性 `pub`/`pkg`/私有、任意同/异类型或初值）一律在 `.jn` 声明处报 `E0317`；未在 `.jni` 声明的 `pub const`/`pub static`（含 `impl` 内 `pub const`）报 `E0115`，与 `E0317` 严格互斥；`.jn` 私有未声明 `const`/`static` 合法放行 |
 | **FC-3** | `TypeName` 具体关联类型投影（`declSegs < path.length` 及内建宿主如 `i64.Item`；含别名宿主、泛型宿主 `W<i64>.Item`、跨模块宿主 `d.Holder.Item`、多级链 `H.Iter.Item`）在全部 `TypeExpr` 消费位（自由函数参数/返回/错误域、本 `impl` 方法、他 `impl` 方法、结构体字段、枚举/错误载荷、类型别名、复合包装 `T?`/`[]T`/`[N]T`/`(T,)`/`heap T`/`fn()->T`/`T!E`） | 全编译器仅经 `decl_index.ts` `resolveAssocBindingResult` / `resolveAssocChain` 唯一入口归一；仅 `kind === "ok"` 时归一并递归展开（带 `seen` 环路保护防自引用栈溢出）；`ambiguous` 或 `missing` 时绝不归一、绝不退化为宿主、绝不借用本 `impl` 的 `Self` 绑定 |
 | **FC-4** | `TypeName` 中 `Self.Name`（位于 `impl Trait for Target` 内部）与抽象形参投影 `T.Name` | `Self.Name` 仍按本 `impl` 的 `env.selfAssoc` 展开（即使宿主实现多 trait，本 `impl` 内 `Self.Item` 无歧义）；`T.Name` 仍按形参位置归一；`D258` 返工的 `base === env.selfType` 快捷分支彻底删除 |
-| **FC-5** | 歧义具体投影声明位（Q1-A 适用）与 `checkTraitImpl`（`decl_rules.ts:100`） | `bounds.ts:walkTypes` 遍历全部非外部 `TypeExpr` 消费点（函数参数/返回、结构体字段、枚举载荷、局部标注、`impl` 签名等），具体投影命中 `ambiguous` 必在声明 `TypeExpr.span` 报 `E0345`（未装载外部宿主跳过不误拒）；`decl_rules.ts:100` 仅对 `Self.Name` 用本 `impl` `assoc`，具体投影统一走 `resolveAssocChain` |
+| **FC-5** | 歧义具体投影声明位（已由 Q1 选 A 定稿）与 `checkTraitImpl`（`decl_rules.ts:100`） | `bounds.ts:walkTypes` 遍历全部非外部 `TypeExpr` 消费点（函数参数/返回、结构体字段、枚举载荷、类型别名右侧、局部标注、`impl` 签名等），具体投影（含多级链任意一跳）命中 `ambiguous` 必在声明 `tSpan` 报 `E0345`（未装载外部宿主跳过不误拒）；`decl_rules.ts:100` 仅对 `Self.Name` 用本 `impl` `assoc`，具体投影统一走 `resolveAssocChain` |
 | **FC-6** | `blueprint_signature.ts` 侧别隔离与全局状态保护 | `bpIdx` 与 `imIdx` 按侧分离（防止 `.jni` 与 `.jn` 绑定不一致时互相污染判成歧义掩盖 `fnDiffs`）；调用 `buildIndex` 全程 `try/finally` 保存并恢复 `verify/type_names.ts` 的 `activeNames`，不引入模块级可变状态（`E37` 通过） |
 | **FC-7** | `check_file.ts:frontendRun` `.jn` 入口配对 `.jni` 检查范围与可见性隔离 | `check` 与 `run` 共用 `frontendRun` 唯一入口；`.jn` 入口检查 `jniSide` 段时，`jenny_test` 段严格以 `segBlueprints(jniSide.file, ...)`（仅 `jenny_decl`）为蓝图，绝不暴露 `.jn` 私有项；`jenny_test` 含解析错误或 `jniSide` 含解析错误时仍由既有 `parseDiagnostics` 透传拦截，不级联假诊断 |
 | **FC-8** | 跨文件诊断行号映射与去重（`frontendRun` + `frontendRunAll`） | 来自 `jniSide` 段的段内诊断必经 `toFileSpan(s.span, seg.segment)` 映射为 `.jni` 真实文件行号再进 `paired`；包级/跨文件诊断（已为文件坐标）不得重复加 `lineOffset`，且按 `seen` 去重避免重复报 `E0114`/`E0115`/`E0118`/`E0317` |
@@ -188,34 +198,19 @@
 
 ## 4. 待裁定项
 
-本单第 0 步实测触发交接单明确指定的停单条件（“单文件写法对歧义投影的口径与 next/01 §1.1 不符”），并同时查出 `D264` 删重述与 `D271` 入口范围的直接耦合，合并以下两项一次请用户拍板：
+无。
 
-### Q1（`SPEC_RULING`）：`D266` 歧义具体投影 `Host.Name` 在单文件与配对 `.jni` 声明处的口径与诊断码
-
-- **现状实测（`HEAD = 9bdcdffb`）：**
-  - 单文件探针 `R01s`（`Holder` 实现 `Gt.Item=str` 与 `Gn.Item=i64`，`impl Gn for Holder { fn b(self) -> Holder.Item { return 7 } }`）：**声明处 `fn b(self) -> Holder.Item` 零诊断**（且 `decl_rules.ts:100` `keyNorm` 将 `t.path[0] === selfName` 当成本 `impl` 绑定展开，未报 `E0511`）；仅在值位 `return 7` 与 `return h.b()` 由 `compat.ts:219` `isUnresolvedConcreteProj` 失败关闭报 `E0345`。
-  - 单文件与纯 `.jni` 中无值流经的歧义具体投影（`pub fn g(x: Holder.Item) -> i64 { return 1 }`、`pub struct BoxH { pub x: Holder.Item }`、`check case.jni`）**全部零诊断**。
-  - `next/01 §1.1` 第 3 条只规定存在唯一匹配 `impl` 时自动归一，未指定声明处歧义具体投影的专用诊断码；`next/08` 中 `E0345` 定义为值类型不兼容、`E0518` 定义为裸类型头关联函数/常量调用歧义。
-- **候选方案：**
-  - **方案 A（推荐）：** 在 `decl_index.ts`（`resolveAssocBindingResult` 三态）+ `bounds.ts:walkTypes` 对多 `impl` 歧义具体投影（`count >= 2`）在声明/类型位直接报 **`E0345`**（`next/08` `E0345` 行补一句，不新增码；现有 `E0345-N320.jn` 期望码 `{E0345, E0211}` 零破坏），同步清理 `decl_rules.ts:100` 的 `t.path[0] === selfName` 快捷展开；`blueprint_signature.ts` 复用同一归一入口，歧义时不归一。配合 Q2-A，单文件与配对 `check .jn`/`check .jni` 均在声明 `Holder.Item` 处报同码 `E0345`（`R01` 另在 `.jn` `fn b` 报 `E0114`）。
-  - **方案 B：** 维持单文件“声明处不报、值位报 `E0345`”的现行口径，仅改 `blueprint_signature.ts` 统一走 `resolveAssocChain` 归一：`D265` 全归一通过，配对 `R01`（`.jni -> Holder.Item` vs `.jn -> i64`）在 `.jn` `fn b` 报 `E0114`，双侧均写 `-> Holder.Item` 时在 `.jn` 值位报 `E0345`；单文件与 `.jni` 声明处歧义漏报另登台账。
-  - **方案 C：** 同 A，但声明处歧义码选用 **`E0518`**（扩展 `next/08` `E0518` 说明并同步更新 `E0345-N320.jn` 期望码增加 `E0518`）。
-
-### Q2（`SCOPE_CHANGE` / 同根因联动）：`check_file.ts:frontendRun` 对 `.jn` 入口是否同步检查配对 `.jni` 的 `jenny_decl` 与 `jenny_test` 全部段
-
-- **现状实测（`HEAD = 9bdcdffb`）：**
-  - 按 `D264` 删去 `compiler/tests/spec_corpus/E0704/E0704-N11/case.jn` 的 `pub static G_DOC` 重述后，`check case.jni --allow-vnext` 报 `E0704`，但 `check case.jn --allow-vnext` **零诊断通过**，直接导致 `E0704-N11` 语料变红；
-  - 更严重的是，`.jni` 写 `pub const BAD: i64 = "hello"`、`.jn` 按 `D264` 不重述直接使用 `BAD` 时，`check case.jn` **零诊断通过**、`run case.jn --fn f` 报 **`illtyped`**（类型健全性漏洞）；
-  - 与 `D271` 根因完全一致：`check_file.ts:frontendRun` 对 `.jn` 入口跳过配对 `jniSide.segs`（而 `backend/js/corpus.ts:checkerVerdict` 早已检查双侧全部段）。全仓 368 对 `.jni`/`.jn` 实测：同时检查无解析错误的 `jenny_decl` 与 `jenny_test` 段 **0 处误报**（`jenny_decl` 仅多抓 1 处既有 `P-32` 负探针 `r7_04_pub_alias_private_member/a.jn` 的 `E0347`），不改 `module/package.ts`。
-- **建议：** 与 Q1-A 合并拍板——在 `check_file.ts:frontendRun` 同一循环中将配对 `.jni` 无解析错误的 `jenny_decl` 与 `jenny_test` 段一并纳入检查（一举解决 `D271`、`D264` 的 `E0704-N11`/坏常量健全性漏洞以及 Q1-A 的 `.jni` 声明处同步报错）。若只希望 `D271` 限定在 `jenny_test` 段，则需同时说明 `E0704-N11` 的处置方式（如改为测试 `.jni` 入口或将 `.jni` 坏常量漏检另登 Major 台账）。
+> **已拍板记录（2026-11-26，提交 `c3c9a261`，决策单 [`T-20261126-paired-sig-closeout_Q1.md`](../../orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md)）：** 用户拍板 **选 A**——
+> 1. **Q1（`D266` 声明处歧义口径与码号）：** 在 `decl_index.ts`（`resolveAssocBindingResult` / `resolveAssocChainResult` 三态）+ `bounds.ts:walkTypes` 对多 `impl` 歧义具体投影在声明/类型位统一报 **`E0345`**（`next/08` `E0345` 行补一句，不新增诊断码；`E0345-N320.jn` 期望码 `{E0345, E0211}` 零破坏），同步清理 `decl_rules.ts:100` 的 `t.path[0] === selfName` 快捷展开分支；`blueprint_signature.ts` 复用同一归一入口不归一歧义投影；
+> 2. **Q2（`D264` × `D271` 联动）：** 在 `check_file.ts:frontendRun` 同一循环中，以 `.jn` 为入口且配对 `.jni` 无解析错误时，一并检查配对 `.jni` 的 `jenny_decl` 与 `jenny_test` 全部段（同口径解决 `D271`、`D264` 删重述后 `E0704-N11` 与 `.jni` 错型常量逃过 `check .jn` 报 `illtyped` 的漏洞，以及 Q1 在 `check case.jn` 下同步于 `.jni` 声明处报 `D266`；全仓 368 对文件 0 误报，不改 `module/package.ts`）。
 
 ---
 
-## 5. 全仓影响面预测（`impact-predict`，按推荐方案 Q1-A + Q2-A）
+## 5. 全仓影响面预测（`impact-predict`，按已拍板方案 A 定稿）
 
 说明：
 - 4 处拟改写语料（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`）因内容相对基准变化，由 `impact_scan` 归入 `contentDiffers` 不计可比差；
-- 下方 `impact-predict` 覆盖常规门禁与 `--allow-vnext` 两遍（`s11`/`s12`/`s14`/`s15`、7 处既有负探针与 `std/mem/mod.jn`、`archive/v2.0_std/prim/limits.jn` 在两遍中同口径命中；若用户选 Q1-B 或仅查 `jenny_test`，第 0 步返写时再按最终拍板更新去掉 `r7_04_pub_alias_private_member/a.jn`）。
+- 下方 `impact-predict` 覆盖常规门禁与 `--allow-vnext` 两遍（`s11`/`s12`/`s14`/`s15` 共 12 文件由 `D264` 新增 `E0317`；`r7_04/a.jn` 由 Q2-A `jenny_decl` 检查新增真实违例 `E0347`；`d262/t4_paired`、`d4b`、`a5d`/`a5f`/`a5g`/`a5h` 6 文件由 `D271` 新增既有测试区错误；`library/std/mem/mod.jn` 增 1 条 `W0203` 警告、`library/archive/v2.0_std/prim/limits.jn` 增 1 条 `E0311` 错误）。
 
 ```json impact-predict
 {
@@ -252,11 +247,10 @@
 
 ## 需留意事项（告知）
 
-1. **`D264` 扫出 4 处需改写语料（比交接单多 1 处）及 4 处历史验收探针：** 除交接单列出的 `E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn` 外，全仓扫描另检出带 `@tls` 前缀的 `compiler/tests/spec_corpus/E0118/E0118-N8/case.jn`（重述 `@tls static HIDDEN`），实施期需一并删去重述；另有 4 处历史验收探针 `docs/tests/2026-11-19_typeset_const_acceptance_probes/{s11,s12,s14,s15}/a.jn` 维持原样并列入 `impact-predict`。
-2. **`D264` 删重述揭露出 `.jn` 入口漏检 `.jni` 声明段的类型健全性缺口：** 删去 `E0704-N11/case.jn` 的 `pub static G_DOC` 后 `check case.jn --allow-vnext` 零诊断（漏报 `E0704`），且 `.jni` 写 `pub const BAD: i64 = "hello"`、`.jn` 不重述直接使用时 `check case.jn` 零诊断通过而 `run case.jn --fn f` 报 `illtyped`；该问题与 `D271` 同源（`check_file.ts:frontendRun` 跳过 `jniSide.segs`），已写入 Q2 建议与 `D271` 同循环一并根治。
+1. **用户决策 Q1 拍板补记（2026-11-26，提交 `c3c9a261`）：** 选 A——`D266` 歧义具体投影在单文件与配对声明/类型位统一报 `E0345`（`next/08` `E0345` 行补一句、清理 `decl_rules.ts:100` `selfName` 快捷展开）；`check_file.ts:frontendRun` 对 `.jn` 入口同循环检查配对 `.jni` 无解析错误的 `jenny_decl` 与 `jenny_test` 全部段。
+2. **`D264` 扫出 4 处需改写语料（比交接单多 1 处）及 4 处历史验收探针：** 除交接单列出的 `E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn` 外，全仓扫描另检出带 `@tls` 前缀的 `compiler/tests/spec_corpus/E0118/E0118-N8/case.jn`（重述 `@tls static HIDDEN`），实施期一并删去重述；另有 4 处历史验收探针 `docs/tests/2026-11-19_typeset_const_acceptance_probes/{s11,s12,s14,s15}/a.jn` 维持原样并列入 `impact-predict`。
 3. **同触点连带修复纳入（满足 SOP §4.3 4 项门槛）：** `frontend/blueprint_signature.ts:800-809` 第 3 节 `ImplDecl` 成员循环漏检 `.jn` 中未在 `.jni` 声明的 `pub const` 报 `E0115`，已单列为连带修复项纳入设计卡（约 8 行 + 1 反例）。
-4. **`D266` 查出 `verify/decl_check/decl_rules.ts:100` 同源快捷分支：** `keyNorm`（`sigCompat`）仍将 `t.path[0] === selfName` 当作本 `impl` 的 `Self` 展开，导致单文件 `R01s` 在 `checkTraitImpl` 阶段也未发现歧义，已写入 Q1-A 同步清理。
 
 ## 流程摩擦
 
-1. 第 0 步提示词 4b 与交接单 §完成标准 4 要求从本批次 `docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json` 号段顺序取未用种子并规划追加，但该文件在 `STEP0_IMPL` 阶段尚未由编排器预创建（延迟至首次 `allocateFuzzSeed` 建表）；已按 `tools/orchestrator/store.ts:batchSeedRange("B-20261126-paired-sig-closeout")` 算出确定性号段 `[198873000, 198874000)`，规划实施期创建/追加登记 `198873000`，未改动全局 `docs/tests/fuzz_seeds.json`。
+- （第 0 步首轮挂起已上报，本定稿轮无新增流程摩擦）第 0 步提示词 4b 与交接单 §完成标准 4 要求从本批次 `docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json` 号段顺序取未用种子并规划追加，但该文件在 `STEP0_IMPL` 阶段尚未由编排器预创建（延迟至首次 `allocateFuzzSeed` 建表）；已按 `tools/orchestrator/store.ts:batchSeedRange("B-20261126-paired-sig-closeout")` 算出确定性号段 `[198873000, 198874000)`，规划实施期创建/追加登记 `198873000`，未改动全局 `docs/tests/fuzz_seeds.json`。
