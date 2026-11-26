@@ -167,3 +167,14 @@
   7. **反例运行级验证全量（`ref_exec.ts --neg-arena`）**：110 条 Arena 反例（实跑 96、门禁 9、解析 5），捕获 35（含新增 `LEAK` 5 条单独列账）、其他违例 0、仅轻微事件 0、别的故障 1、无后果 44、不可执行 16；补 `exec_tests.ts` `ANV-9`/`ANV-10` 与别名 `@safe` 正例；全量逐条归因见任务日志。
   8. **提案与计划状态收尾**：已按要求在 P-35 卷首、提案总表 P-35 行及 2B′ 对账表 `P-07 §3.3`/`§3.4`/`P-21 乙` 三行末尾追加“实现完成（`S2.3-0`～`S2.3-3`），待独立验收”；更新 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md)。
   9. **门禁与撤回变异**：`regress.ts` 41/41 全绿、`regress.ts --catalog` 309/309 一致、`preflight.ts` 退出码 0、`docs_audit.ts` 0 失效链接、5 刀撤回变异全部转红。
+
+## 验收结论
+
+- **结论：** 待用户裁定
+- **验收线 / 日期**：`claude-acceptance`，2026-11-26；验收对象 `3f9d75e4`
+- **报告**：[`2026-11-26_s2_3_3_arena_closeout_acceptance.md`](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance.md)（探针目录 `2026-11-26_s2_3_3_arena_closeout_acceptance_probes/`）
+- **通过的部分**：`regress --full` 41/41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `775151009` 健全性缺陷 0/0；gated 清零、D261、G-39 放开部分、G-40、矩阵 +180 格、fuzz 10 个算子、35 号 4 条翻 run、110 条反例归类均独立核对通过；7 刀撤回变异全部转红；14 组五维留出探针结论一致。
+- **待裁定（阻塞收尾）**：
+  1. 句柄临时 guard（`o.get_mut()?.eat(own o)`、`o.get()?.reat(own o)`）现报 `E0202`，与 next/05 §3.5 第 6 条、core/02 §4.3 第 1 条“临时 guard、`mut` 传递不加锁，走运行期 Deferred”明文冲突；jrt 实测为 pass + Deferred 轻微事件。
+  2. Arena 派生借用（临时接收者、`val g = p.get()?` / `get_mut()?` 绑定、切片视图）存活期间 `f(mut a)` 交出所属 `BumpArena` 现报 `E0202`，基线接受、规范未写（next/04 §4.2 只列重绑定 / `drop` / 覆写）；jrt 实测基线 pass。
+- **台账 / 提案**：本轮未追加“已验收”。

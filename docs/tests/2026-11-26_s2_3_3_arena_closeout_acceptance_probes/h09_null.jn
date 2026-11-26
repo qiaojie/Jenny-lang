@@ -1,0 +1,24 @@
+struct Node { kind: i64 }
+type AN = arena Node
+fn n_alias(p: AN) -> i64 {
+  if p is null { return 0 }
+  return 1
+}
+fn n_match_handle(h: handle Node) -> i64 {
+  match h {
+    null -> { return 0 }
+    _ -> { return 1 }
+  }
+}
+fn n_slice(s: arena []Node) -> bool {
+  return s is null
+}
+fn n_str(s: arena str) -> bool {
+  return s is null
+}
+fn n_some(p: arena Node) -> i64 {
+  match p {
+    some(x) -> { return 1 }
+    _ -> { return 0 }
+  }
+}

@@ -1,0 +1,12 @@
+struct Node { kind: i64 }
+impl Node {
+  fn reat(self, own a: BumpArena) -> i64 {
+    drop a
+    return self.kind
+  }
+}
+fn tmp_get_reat() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10 }
+  return p.get()?.reat(own a)
+}

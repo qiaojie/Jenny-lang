@@ -1,0 +1,12 @@
+module case.a
+pub struct Node { pub kind: i64 }
+impl Node {
+  pub fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+  pub fn eat(mut self, own a: BumpArena) -> i64 {
+    drop a
+    return self.kind
+  }
+}

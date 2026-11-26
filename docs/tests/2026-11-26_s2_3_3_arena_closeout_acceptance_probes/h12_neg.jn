@@ -1,0 +1,22 @@
+struct Node { kind: i64 }
+fn n_val_get() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  val r: Node = p.get()?
+  drop a
+  return r.kind
+}
+fn n_var_get_mut() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Node = new arena(a) Node { kind: 7 }
+  var r: Node = p.get_mut()?
+  drop a
+  return r.kind
+}
+fn n_var_slice() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(64)
+  val s: arena []Node = a.alloc_slice_fill(2, Node { kind: 3 })
+  var r: []Node = s.get()?
+  drop a
+  return r[0].kind
+}

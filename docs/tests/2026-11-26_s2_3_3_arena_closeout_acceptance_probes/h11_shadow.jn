@@ -1,0 +1,19 @@
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+struct Box { n: Node }
+impl Box {
+  fn get_mut(self) -> Node? {
+    return self.n
+  }
+}
+fn user_get_mut(b: Box) -> i64 {
+  return b.get_mut()?.bump()
+}
+fn shadow_local(get_mut: arena(mut) Node) -> i64 ! ArenaError {
+  return get_mut.get_mut()?.bump()
+}

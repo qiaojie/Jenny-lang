@@ -1,0 +1,13 @@
+struct Node { kind: i64 }
+impl Node {
+  fn eat(mut self, own o: handle(own) Node) -> i64 {
+    drop o
+    return self.kind
+  }
+}
+fn weak_bind_eat() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 1 }
+  val h: handle Node = o.weak()
+  var g: borrow(mut) Node = h.get_mut()?
+  return g.eat(own o)
+}

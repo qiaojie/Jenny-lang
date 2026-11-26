@@ -1,0 +1,13 @@
+struct Sub { v: i64 }
+impl Sub {
+  fn reat(self, own a: BumpArena) -> i64 {
+    drop a
+    return self.v
+  }
+}
+struct Node { kind: i64, sub: Sub }
+fn tmp_form() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Node = new arena(a) Node { kind: 10, sub: Sub { v: 3 } }
+  return p.get()?.sub.reat(own a)
+}
