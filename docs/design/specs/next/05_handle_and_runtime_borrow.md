@@ -259,7 +259,7 @@ h.get_mut() -> borrow(mut) Session ! HandleError   // 写借用：校验 + 写�
 - **错误面**（P-20 §3.1）：主柄存活且域未封闭时，`owner.get()` / `get_mut()` 不会得到 `Invalid`，只可能得到 `Borrowed`；域结束第 4 步封闭后（next/03 §12）以及 `Destroying` 中已处理的表项仍返回 `Invalid`，因此签名保留 `! HandleError`；
 - 失败时不加计数、不产生 guard；成功时返回 owning 的 guard（§4），guard 析构时解锁；
 - 用法：`val g: borrow Session = h.get()?` 传播，或 `h.get() catch e { return 0 }` 就地处理；
-- **不自动脱壳**（P20-R4，§4.1）：对 `h` 直接写 `h.id`、`h.touch()` 报 `E0339`，提示先 `h.get()?` 或 `h.get_mut()?`；
+- **不自动脱壳**（P20-R4，§4.1；2026-11-26 台账 `D242` Q1）：对 `h` 直接写 `h.id`、`h.touch()` 报 `E0339`，提示先 `h.get()?` 或 `h.get_mut()?`；模式被测位置同样不自动脱壳，对 `handle(own) T` / `handle T` 直接匹配结构或变体模式报 `E0345_TYPE_MISMATCH`（提示先取 guard 再写 `*g` 匹配，语料 `E0345-N338`、`E0345-N339`；[core/02 §2.3.1](../core/02_ownership_and_borrowing.md) 第 5 条）；
 - 句柄副本间无词法关联 ⟹ 任何静态规则都无法阻止两个弱柄副本同时 `get_mut()`，读写计数是唯一收口（C4）。`get()` / `get_mut()` 的接收者为默认只读形式（主柄也是，P-20 §6.1：只读宿主不传递到句柄对象，`.weak().get_mut()` 本来就能绕过，要求 `mut` 没有意义）；失效规范化的内部写回是 C15 的 Handle 特有例外；
 - **容器内的主柄：多元素借用不冻结容器**（P-20 §6.1）：`handle(own) T.get()` 与 `get_mut()` 的 `retView` 统一为 `—`，不产生 `Origin` 视图冻结边，所以 `entities[i].get_mut()?` 之后紧接 `entities[j].get_mut()?` 不误报 `E0202`；`i == j` 且含写借用时，由表项 `borrow` 在运行期确定性返回 `HandleError.Borrowed`。guard 指向句柄表项而不指向容器缓冲区，容器扩容、移除都不会使它悬垂，提前销毁由 §2.2 的 `Deferred` 兜底。静态拦截的范围由 §3.1 的主柄位置锁规定（动态下标不算路径）。
 
@@ -346,7 +346,7 @@ fn escape() -> borrow T ! HandleError {
   - `handle(own) T` 与 `handle T` **不参与** core/02 §2.5 的接收者自动脱壳：对句柄直接访问 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，修复建议提示先 `h.get()?` 或 `h.get_mut()?`；
   - `borrow T` 透明支持 `T` 的字段读取与 `self` 方法调用（调 `mut self` 方法报可变性错误）；`borrow(mut) T` 在绑定自身具 `mut` 或 `own` 权限（上条）时透明支持字段读写及 `self` / `mut self` 方法调用；
   - 经两种 guard 调用 **`own self` 消费方法一律报 `E0211`**：guard 仅持表项借用锁，不得移出表内对象。规则写入 core/02 §2.5。
-- **整值位置写 `*g`（P-28，core/02 §2.3.1）**：`*g` 是 guard 覆盖位置上的 `T`：`foo(*g)` 只读借出（派生视图的来源是局部卫兵，内联 `*(h.get()?)` 的来源是语句级临时，存入局部绑定或返回报 `E0207`）；`mut *g` 与 `*g = rhs` 要求 `borrow(mut) T` 且 guard 绑定具 `mut` / `own` 权限（同上条），`*g = rhs` 对表项槽原位先写后析构，写完归还卫兵；`borrow T` 只读卫兵上写报 `E0106`，`own *g` 报 **`E0211`**（guard 不拥有表项对象）；`*h.get_mut()? = rhs` 的临时可变卫兵保活到新值写入之后、旧值析构之前释放。guard 的 `==` / `<` 报 `E0339`，内容比较写 `*g == *h`（台账 `D168`，指针 `==` 总则）。
+- **整值位置写 `*g`（P-28，core/02 §2.3.1）**：`*g` 是 guard 覆盖位置上的 `T`：`foo(*g)` 只读借出（派生视图的来源是局部卫兵，内联 `*(h.get()?)` 的来源是语句级临时，存入局部绑定或返回报 `E0207`）；`mut *g` 与 `*g = rhs` 要求 `borrow(mut) T` 且 guard 绑定具 `mut` / `own` 权限（同上条），`*g = rhs` 对表项槽原位先写后析构，写完归还卫兵；`borrow T` 只读卫兵上写报 `E0106`，`own *g` 报 **`E0211`**（guard 不拥有表项对象）；`*h.get_mut()? = rhs` 的临时可变卫兵保活到新值写入之后、旧值析构之前释放。模式匹配 `borrow T` / `borrow(mut) T` 内层结构或变体（含嵌套在 `some(...)` / 变体载荷内）同样必须显式写 `*g`，不写 `*` 报 `E0345`（`E0345-N340`；core/02 §2.3.1 第 5 条）。guard 的 `==` / `<` 报 `E0339`，内容比较写 `*g == *h`（台账 `D168`，指针 `==` 总则）。
 - **禁止可空 guard（P20-R6）**：`borrow? T`、`borrow(mut)? T`（含括号分组 `(borrow T)?`、`(borrow(mut) T)?` 与别名展开 `G?`）一律不合法，源码写出报 **`E0304`**、泛型实参代入后出现报 **`E0305`**（next/00 §1.7.1 第 1 条：引用构造器外层 `?` 仅对 `heap`、`gc`、`handle(own)`、`raw` 合法；`P-35`，2026-11-24 拍板，`S2.3-1b` 移除 `arena('a)`）。Jenny 禁用显式 `Option<...>`（`E0107`），`(borrow T)?` 字段同禁；确需栈帧局部条件持锁，可由用户自定义 `TreeOnly` 枚举表达。
 - **统一形态**：`h.get()`/`get_mut()` 与普通对象 `rcheck` 围栏内的借用返回**同一 guard 类型族**（`borrow T` / `borrow(mut) T`；`rcheck` 只产生 `borrow T`，2026-10-25），同一运行期原语、同一计数（方案 §8.3）。
 
