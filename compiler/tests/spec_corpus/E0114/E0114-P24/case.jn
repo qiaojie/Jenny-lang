@@ -1,0 +1,17 @@
+// case: E0114-P24
+// spec: surface/02 §1、next/01 §1.1 第 3 条（台账 D265 跨模块宿主）：.jni 写 dep.Holder.Item、.jn 写 str，跨模块唯一绑定归一后零诊断且 jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.dep
+pub fn f(s: str) -> str {
+  val h: dep.Holder = dep.Holder { s: s }
+  return h.get()
+}
+pub fn good() -> i64 {
+  val r: i64 = f("hello").len()
+  assert(r == 5)
+  return r
+}

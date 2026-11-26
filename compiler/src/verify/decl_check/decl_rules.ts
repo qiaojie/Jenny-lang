@@ -41,7 +41,7 @@ import {
   E0339,
   E0518,
 } from "./codes.ts";
-import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE } from "./type_utils.ts";
+import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isConcreteAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
@@ -97,7 +97,7 @@ export function keyNorm(
   if (Array.isArray(x)) return `[${x.map((y) => keyNorm(y, selfName, assoc, forType, depth + 1, idx)).join(",")}]`;
   const t = x as TypeExpr;
   if (t.kind === "TypeName") {
-    if (t.path.length >= 2 && (t.path[0] === "Self" || t.path[0] === selfName)) {
+    if (t.path.length >= 2 && t.path[0] === "Self") {
       const bound = assoc.get(t.path[1] ?? "");
       if (bound !== undefined) {
         if (t.path.length === 2) return keyNorm(bound, selfName, assoc, forType, depth + 1, idx);
@@ -106,6 +106,18 @@ export function keyNorm(
           if (rest !== null) return keyNorm(rest, selfName, assoc, forType, depth + 1, idx);
         }
       }
+    } else if (idx !== undefined && isUnresolvedConcreteProj(t)) {
+      // 台账 D266（设计卡 FC-5）：具体关联类型投影（含宿主即本 impl 目标如 Holder.Item）统一走 resolveAssocChain 唯一归一，不借用本 impl 的 Self 绑定
+      const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+      const base: TypeExpr = {
+        ...t,
+        path: t.path.slice(0, segs),
+        segArgs: t.segArgs.slice(0, segs),
+        declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+        projTrait: undefined,
+      };
+      const resolved = resolveAssocChain(idx, base, t.path.slice(segs), t.projTrait);
+      if (resolved !== null) return keyNorm(resolved, selfName, assoc, forType, depth + 1, idx);
     }
     if (isSelfType(t, selfName, forType)) return `Self:=${selfName ?? "?"}`;
   }

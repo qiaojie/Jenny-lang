@@ -1,0 +1,20 @@
+```jenny_decl
+module case
+pub struct Holder { pub s: str }
+pub struct Box2<T: TrivialCopy> { pub v: T }
+pub trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Self.Item
+}
+impl<T: TrivialCopy> Gt for Box2<T> {
+  type Item = T
+  fn get(self) -> Self.Item
+}
+pub fn free_h(h: Holder) -> Holder.Item
+pub fn free_b(b: Box2<i64>) -> Box2<i64>.Item
+pub fn good() -> i64
+```

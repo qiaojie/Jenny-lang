@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+pub struct Holder { pub s: str }
+pub trait Gt { type Item; fn a(self) -> Self.Item }
+pub trait Gn { type Item; fn b(self) -> Self.Item }
+impl Gt for Holder { type Item = str; fn a(self) -> Self.Item }
+impl Gn for Holder { type Item = i64; fn b(self) -> Self.Item }
+pub fn g(x: Holder.Item) -> i64
+```

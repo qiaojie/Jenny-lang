@@ -1,0 +1,24 @@
+// case: E0114-P23
+// spec: surface/02 §1、next/01 §1.1 第 3 条（台账 D265）：自由函数与泛型宿主具体投影 Holder.Item ↔ str、Box2<i64>.Item ↔ i64 统一经单源归一后零诊断且 jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Holder.Item { return self.s }
+}
+impl<U: TrivialCopy> Gt for Box2<U> {
+  type Item = U
+  fn get(self) -> U { return self.v }
+}
+pub fn free_h(h: Holder) -> str { return h.get() }
+pub fn free_b(b: Box2<i64>) -> i64 { return b.get() }
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "abcd" }
+  val b: Box2<i64> = Box2<i64> { v: 10 }
+  val r: i64 = free_h(h).len() + free_b(b)
+  assert(r == 14)
+  return r
+}

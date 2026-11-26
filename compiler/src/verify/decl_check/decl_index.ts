@@ -509,13 +509,19 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
   return keyOf(x);
 }
 
-/** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
-export function resolveAssocBinding(
+/** 具体关联类型投影单跳/链式归一的三态结果（next/01 §1.1 第 3 条单源真值，台账 D265/D266） */
+export type AssocResolveResult =
+  | { readonly kind: "ok"; readonly type: TypeExpr }
+  | { readonly kind: "ambiguous"; readonly assocName: string; readonly count: number }
+  | { readonly kind: "missing" };
+
+/** next/01 §1.1 第 3 条单源真值：按唯一匹配的 impl AssocTypeBinding 归一，区分唯一命中 / 多 impl 歧义 / 缺失 */
+export function resolveAssocBindingResult(
   idx: DeclIndex,
   hostTy: TypeExpr,
   assocName: string,
   traitKey?: string,
-): TypeExpr | null {
+): AssocResolveResult {
   const expHost = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
   const bucket = recvBucketOf(expHost, idx.typeAliases);
   const cands = [
@@ -544,24 +550,36 @@ export function resolveAssocBinding(
     }
     resolved.push(ty);
   }
-  if (resolved.length !== 1) return null;
-  return resolved[0]!;
+  if (resolved.length === 1) return { kind: "ok", type: resolved[0]! };
+  if (resolved.length > 1) return { kind: "ambiguous", assocName, count: resolved.length };
+  return { kind: "missing" };
 }
 
-/** 连续解析多段关联类型投影链（供 decl_check 与 borrow_cfg.coreType 共用，唯一真值源） */
-export function resolveAssocChain(
+/** next/01 §1.1 第 3 条单源真值：将宿主类型上的关联类型投影按唯一匹配的 impl AssocTypeBinding 归一为绑定类型 U */
+export function resolveAssocBinding(
+  idx: DeclIndex,
+  hostTy: TypeExpr,
+  assocName: string,
+  traitKey?: string,
+): TypeExpr | null {
+  const r = resolveAssocBindingResult(idx, hostTy, assocName, traitKey);
+  return r.kind === "ok" ? r.type : null;
+}
+
+/** 连续解析多段关联类型投影链（三态返回，供 decl_check / bounds / borrow_cfg / blueprint_signature 共用，唯一真值源） */
+export function resolveAssocChainResult(
   idx: DeclIndex,
   hostTy: TypeExpr,
   assocSegs: readonly string[],
   traitKey?: string,
   depth = 0,
-): TypeExpr | null {
-  if (depth > 8 || assocSegs.length === 0) return null;
+): AssocResolveResult {
+  if (depth > 8 || assocSegs.length === 0) return { kind: "missing" };
   let cur: TypeExpr = expandAliasWithMap(hostTy, idx.typeAliases) ?? hostTy;
   for (let i = 0; i < assocSegs.length; i++) {
-    const next = resolveAssocBinding(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
-    if (next === null) return null;
-    const exp = expandAliasWithMap(next, idx.typeAliases) ?? next;
+    const next = resolveAssocBindingResult(idx, cur, assocSegs[i]!, i === 0 ? traitKey : undefined);
+    if (next.kind !== "ok") return next;
+    const exp = expandAliasWithMap(next.type, idx.typeAliases) ?? next.type;
     if (exp.kind === "TypeName" && isConcreteAssocProj(exp)) {
       const base: TypeExpr = {
         ...exp,
@@ -570,12 +588,26 @@ export function resolveAssocChain(
         declSegs: exp.declSegs,
         projTrait: undefined,
       };
-      cur = resolveAssocChain(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait, depth + 1) ?? exp;
+      const sub = resolveAssocChainResult(idx, base, exp.path.slice(exp.declSegs!), exp.projTrait, depth + 1);
+      if (sub.kind === "ambiguous") return sub;
+      cur = sub.kind === "ok" ? sub.type : exp;
     } else {
       cur = exp;
     }
   }
-  return cur;
+  return { kind: "ok", type: cur };
+}
+
+/** 连续解析多段关联类型投影链（供 decl_check、borrow_cfg.coreType 与 blueprint_signature 共用，唯一真值源） */
+export function resolveAssocChain(
+  idx: DeclIndex,
+  hostTy: TypeExpr,
+  assocSegs: readonly string[],
+  traitKey?: string,
+  depth = 0,
+): TypeExpr | null {
+  const r = resolveAssocChainResult(idx, hostTy, assocSegs, traitKey, depth);
+  return r.kind === "ok" ? r.type : null;
 }
 
 /** 固有 impl 提供者：覆盖 forType 的固有 impl 中名为 mem 的方法 */
