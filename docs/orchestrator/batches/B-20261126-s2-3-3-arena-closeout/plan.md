@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -150,6 +150,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：用户拍板选择 A（resume）：继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md)
+
+#### 步骤 11：返工修改（第 2 轮）（2026-11-26 12:28:46 +09:00）
+
+- **做了什么**：返工 2 已按 Q3 选 A 完成并全部自检通过，待独立复核验收：已把同文件 .jni 围栏配对改为单向，彻底堵住配对 .jn 的私有 fn assert 泄漏到 .jni 测试区的缺陷（验收探针 a5e/a5c 已转通，公开遮蔽 a5/a5f 保持生效）；并补齐 call_sig.ts 未装载外部导入的语料锁（E0345-P94），两项撤回变异均转红。全量回归（含交叉校验）、新种子模糊测试、影响面对比、补丁指标与 preflight 全部通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m21s · 测试耗时 0s · Token 153.5k（in 124.3k / out 29.2k / think 9.1k / cache 6.70M） · 5 轮
+- **相关产出**：提交 `78be3108` · [docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -157,15 +163,18 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 53m17s（Agent 41m32s + 测试 11m45s）
-- **累计 Token 与费用**：agy 1.09M · claude 5.21M ($3.07)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h4m（Agent 52m53s + 测试 11m45s）
+- **累计 Token 与费用**：agy 1.24M · claude 5.21M ($3.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 按用户决策 Q1 选 A 新登记台账 D269：.jn 中未声明用户 assert 时暂保留裸 assert(c) 的驱动测试兼容（覆盖现有 272 个 .jn 测试文件与 5 套 TS 测试/工具），待后续测试迁移时按 surface/02 §2 收紧。
   - 顺手根治两处同源小问题：resolve/stamp_package.ts 的 stampInputs 补齐同物理文件 .jni 围栏配对以支持测试区遮蔽写键；decl_check/call_sig.ts 与 check.ts 同步切到唯一中立判定 isBuiltinAssertCall，消除了局部非函数 val assert 或未装载外部导入误套内建签名的边缘漏洞。
   - D267 正交扫描顺带闭合了 -> void 块体闭包块尾丢弃 *p 漏报 W0305 的同源缺陷，已新增 W0305-N3 锁定。
   - 按用户决策 Q2 选 A 新登记并随本返工修复台账 D270：fuzz.ts 过滤条件补全为按模块茎去重 > 1（筛除 9 个含异茎纯 .jni 兄弟模块的同包目录种子，保留全部同茎 .jni+.jn 配对种子），种子池从 1969 调整为 1960；内存多模块包装载长期扩展未排期。
+  - R1 根本修复（22813fef）：resolve/stamp_package.ts stampInputs 改为单向配对，验收探针 a5e / a5c 均已 check 0 错、run case.jni 1/1 pass，a5 / a5f 公开遮蔽保持生效，撤回变异 M5 在 exec_tests.ts 用例 #94 转红。
+  - R2 测试锁（22813fef）：新增 E0345-P94.jn 覆盖 import extpkg.m.{assert} 的 assert(1) 与 assert(1, 2)，撤回变异 M6 在 spec_corpus --strict --code E0345 转红。
+  - 按复核验收报告告知 #4，顺手将 docs/ledger/compiler.md 卷首连号上限由 D270 更新为 D271（对齐验收线新增的 D271 条目）；D271 为基线既有，不在本单范围内，保持开放。
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）直接冲突——实测仓库现有 267 个 spec_corpus .jn、5 个 sema/fixtures .jn 及 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert(c)；因不能悄悄缩小方案，按编排规则以 NEED_HUMAN 停单请用户裁定。
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）冲突（仓库现有 272 个 .jn 测试文件与 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert）；经 NEED_HUMAN 呈报后按用户决策 Q1 选 A 落地并登记 D269。

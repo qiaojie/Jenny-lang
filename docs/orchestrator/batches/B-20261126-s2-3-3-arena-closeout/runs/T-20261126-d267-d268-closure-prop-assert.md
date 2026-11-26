@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：19d9f9cd
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 53m17s（Agent 41m32s + 测试 11m45s）；消耗：agy 1.09M · claude 5.21M ($3.07)
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：cc09d7aa
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h4m（Agent 52m53s + 测试 11m45s）；消耗：agy 1.24M · claude 5.21M ($3.07)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-11-26 11:56:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
 | 2026-11-26 12:07:04 +09:00 | ACCEPTING | BLOCKED_HUMAN | 复核轮健全性缺陷熔断；决策单 docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md |
 | 2026-11-26 12:17:23 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续 |
+| 2026-11-26 12:28:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 78be3108 |
 
 ## 主控实测
 
@@ -40,6 +41,9 @@
 - 顺手根治两处同源小问题：resolve/stamp_package.ts 的 stampInputs 补齐同物理文件 .jni 围栏配对以支持测试区遮蔽写键；decl_check/call_sig.ts 与 check.ts 同步切到唯一中立判定 isBuiltinAssertCall，消除了局部非函数 val assert 或未装载外部导入误套内建签名的边缘漏洞。
 - D267 正交扫描顺带闭合了 -> void 块体闭包块尾丢弃 *p 漏报 W0305 的同源缺陷，已新增 W0305-N3 锁定。
 - 按用户决策 Q2 选 A 新登记并随本返工修复台账 D270：fuzz.ts 过滤条件补全为按模块茎去重 > 1（筛除 9 个含异茎纯 .jni 兄弟模块的同包目录种子，保留全部同茎 .jni+.jn 配对种子），种子池从 1969 调整为 1960；内存多模块包装载长期扩展未排期。
+- R1 根本修复（22813fef）：resolve/stamp_package.ts stampInputs 改为单向配对，验收探针 a5e / a5c 均已 check 0 错、run case.jni 1/1 pass，a5 / a5f 公开遮蔽保持生效，撤回变异 M5 在 exec_tests.ts 用例 #94 转红。
+- R2 测试锁（22813fef）：新增 E0345-P94.jn 覆盖 import extpkg.m.{assert} 的 assert(1) 与 assert(1, 2)，撤回变异 M6 在 spec_corpus --strict --code E0345 转红。
+- 按复核验收报告告知 #4，顺手将 docs/ledger/compiler.md 卷首连号上限由 D270 更新为 D271（对齐验收线新增的 D271 条目）；D271 为基线既有，不在本单范围内，保持开放。
 
 ## 流程摩擦
 
