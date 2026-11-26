@@ -170,3 +170,13 @@
   4. **提交态实测验证（导出副本 `67b077a4`）**：`regress.ts` **41/41 通过**、`--catalog` **309/309 一致**、`spec_corpus` **2288 条（run 2259/2259）**、E23/E24 **0/0 健全性缺陷**、新种子 fuzz `941491000` & `941491001`（各 3000 次）**0/0 健全性缺陷**、`patch_census` **+0 净变化**、默认与 `--allow-vnext` 双遍 `impact_scan` 均为 **8/0/10 零意外**（`library/`、`benchmarks/` 零新增诊断）、**11/11 撤回变异全部变红**；
   5. **台账与提案**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D61` / `D77` 推进至 `待验收`（轨迹追加“已修，待验收线关闭”；`D76` 保持开放不动）；[`P-26`](../design/specs/proposal/struct_field_visibility_proposal.md) 卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 同步为实施完成、自检通过待独立验收；详细记录见 [`docs/log/tasks/T-20261117-p26-field-visibility.md`](../log/tasks/T-20261117-p26-field-visibility.md)。
 - **未做 / 交接**：`D76`（方法可见性，另案）；`invariant` 全 `pub` 警告（P-26 #10 暂不加）；`regress --full` / `--with-cli` 按交接单第 10 条留验收线执行。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-26），验收对象 `9700a7e6`，报告 [`2026-11-26_p26_field_visibility_acceptance.md`](../tests/2026-11-26_p26_field_visibility_acceptance.md)
+- **门禁（主控实测）：** `regress --full` 41/41、`--catalog` 一致、`patch_census` 净 0、`impact_scan` 预测外变化 0、新种子 `941491002` 健全性缺陷 0 / 0
+- **撤回变异：** 验收线自做 6 刀，W1（`pkg` 同包比较）、W2（FV-5(b) 取代 `E0314`）、W3（配对字段可见性）、W5（类型集全候选）精准变红；W6（`Self` 宿主分支）只有留出探针变红，W4（`@builtin` 豁免）在用户代码里不可达，均记为告知项
+- **留出探针：** 五维 50 格，待验提交 50/50 符合；基线上 14 条正例一致，36 条反例全部漏报
+- **修法性质：** 全部根本解决，无临时措施
+- **台账 / 提案：** `D61`、`D77` 追加“已验收（根本）”；P-26 状态追加“已验收”；新登记 `D284`（`impl` 内 `other: Self` 读字段报 `E0348`，基线既有能力缺口，不阻塞本单）
