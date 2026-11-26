@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：4e8984fc
-- 当前阶段：ACCEPTING（独立复核）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h7m（Agent 52m53s + 测试 14m30s）；消耗：agy 1.24M · claude 5.21M ($3.07)
+- 工作分支：orch/T-20261126-d267-d268-closure-prop-assert；最新提交：3190de8d
+- 当前阶段：MERGE_GATE（合并预演）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h12m（Agent 55m17s + 测试 17m40s）；消耗：agy 1.24M · claude 7.82M ($4.21)
 
 ## 状态迁移
 
@@ -27,6 +27,7 @@
 | 2026-11-26 12:17:23 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；继续 |
 | 2026-11-26 12:28:46 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 78be3108 |
 | 2026-11-26 12:31:34 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d267-d268-closure-prop-assert |
+| 2026-11-26 12:37:10 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
 
 ## 主控实测
 
@@ -34,7 +35,7 @@
 - regress --full：41/41
 - patch_census：| 合计 | 51 | 21 | 6 | 301 | 106 | 38 | 9 |
 - impact_scan：可比 4876 个，预测外 0 处
-- fuzz：种子 775151001，健全性缺陷 0/0
+- fuzz：种子 775151002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -45,6 +46,11 @@
 - R1 根本修复（22813fef）：resolve/stamp_package.ts stampInputs 改为单向配对，验收探针 a5e / a5c 均已 check 0 错、run case.jni 1/1 pass，a5 / a5f 公开遮蔽保持生效，撤回变异 M5 在 exec_tests.ts 用例 #94 转红。
 - R2 测试锁（22813fef）：新增 E0345-P94.jn 覆盖 import extpkg.m.{assert} 的 assert(1) 与 assert(1, 2)，撤回变异 M6 在 spec_corpus --strict --code E0345 转红。
 - 按复核验收报告告知 #4，顺手将 docs/ledger/compiler.md 卷首连号上限由 D270 更新为 D271（对齐验收线新增的 D271 条目）；D271 为基线既有，不在本单范围内，保持开放。
+- D271 is still open (on the baseline, outside this task): `check` / `run` with a `.jn` entry point skip checking the paired `.jni` test region, so type errors there reach jrt.
+- D269 is still open: bare `assert(c)` in `.jn` files is still accepted as the builtin, which temporarily conflicts with surface/02 §2 ('this name does not exist in `.jn`'); it will be tightened when tests are migrated.
+- D270 removes 9 directory seeds with stem-different, `.jni`-only sibling modules from the fuzz seed pool; in-memory multi-module package loading is not scheduled.
+- Behavior note: a member-imported `assert` in a `jenny_decl` region now yields to the user function in the test region (probe d4; the baseline wrongly ran the builtin), as the new surface/02 §2 rule requires.
+- Reverting check.ts:1179 by itself is an equivalent mutation (the builtin signature comes only from the single predicate in call_sig.ts); this is documented and is not a missing lock.
 
 ## 流程摩擦
 

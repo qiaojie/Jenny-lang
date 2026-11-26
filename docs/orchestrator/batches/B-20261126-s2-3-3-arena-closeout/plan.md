@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 4/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -162,6 +162,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-d267-d268-closure-prop-assert。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m45s
 - **相关产出**：提交 `4e8984fc`
+
+#### 步骤 13：独立返工复核（PASS_WITH_NOTES）（2026-11-26 12:37:10 +09:00）
+
+- **做了什么**：This round fixes last round's problem. The test region no longer mistakes a private `assert` helper in the `.jn` file for the user's function. The probe that used to pass check but crash at runtime with a type error now passes, and putting the old code back makes the tests fail again, so the fix is properly locked. I also wrote new probes aimed at the change: imported `assert`, type identity in the test region, and local closures. In all of them the checker and the runtime agree. Both original bugs (the closure crash and the hijacked user `assert`) and the fuzz seed-filter fix are root-cause fixes, so the task is accepted. Two related leftovers stay open in the ledger for later scheduling: D269 and D271.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m25s · 测试耗时 3m10s · Token 2.60M（in 28 / out 13.5k / think 2.6k / cache 2.55M） · $1.14 · 16 轮
+- **相关产出**：提交 `3190de8d` · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md) · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/README.md)（共 12 个探针文件） · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -169,11 +175,11 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h7m（Agent 52m53s + 测试 14m30s）
-- **累计 Token 与费用**：agy 1.24M · claude 5.21M ($3.07)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 1h12m（Agent 55m17s + 测试 17m40s）
+- **累计 Token 与费用**：agy 1.24M · claude 7.82M ($4.21)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 按用户决策 Q1 选 A 新登记台账 D269：.jn 中未声明用户 assert 时暂保留裸 assert(c) 的驱动测试兼容（覆盖现有 272 个 .jn 测试文件与 5 套 TS 测试/工具），待后续测试迁移时按 surface/02 §2 收紧。
   - 顺手根治两处同源小问题：resolve/stamp_package.ts 的 stampInputs 补齐同物理文件 .jni 围栏配对以支持测试区遮蔽写键；decl_check/call_sig.ts 与 check.ts 同步切到唯一中立判定 isBuiltinAssertCall，消除了局部非函数 val assert 或未装载外部导入误套内建签名的边缘漏洞。
   - D267 正交扫描顺带闭合了 -> void 块体闭包块尾丢弃 *p 漏报 W0305 的同源缺陷，已新增 W0305-N3 锁定。
@@ -181,6 +187,11 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
   - R1 根本修复（22813fef）：resolve/stamp_package.ts stampInputs 改为单向配对，验收探针 a5e / a5c 均已 check 0 错、run case.jni 1/1 pass，a5 / a5f 公开遮蔽保持生效，撤回变异 M5 在 exec_tests.ts 用例 #94 转红。
   - R2 测试锁（22813fef）：新增 E0345-P94.jn 覆盖 import extpkg.m.{assert} 的 assert(1) 与 assert(1, 2)，撤回变异 M6 在 spec_corpus --strict --code E0345 转红。
   - 按复核验收报告告知 #4，顺手将 docs/ledger/compiler.md 卷首连号上限由 D270 更新为 D271（对齐验收线新增的 D271 条目）；D271 为基线既有，不在本单范围内，保持开放。
+  - D271 is still open (on the baseline, outside this task): `check` / `run` with a `.jn` entry point skip checking the paired `.jni` test region, so type errors there reach jrt.
+  - D269 is still open: bare `assert(c)` in `.jn` files is still accepted as the builtin, which temporarily conflicts with surface/02 §2 ('this name does not exist in `.jn`'); it will be tightened when tests are migrated.
+  - D270 removes 9 directory seeds with stem-different, `.jni`-only sibling modules from the fuzz seed pool; in-memory multi-module package loading is not scheduled.
+  - Behavior note: a member-imported `assert` in a `jenny_decl` region now yields to the user function in the test region (probe d4; the baseline wrongly ran the builtin), as the new surface/02 §2 rule requires.
+  - Reverting check.ts:1179 by itself is an equivalent mutation (the builtin signature comes only from the single predicate in call_sig.ts); this is documented and is not a missing lock.
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）直接冲突——实测仓库现有 267 个 spec_corpus .jn、5 个 sema/fixtures .jn 及 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert(c)；因不能悄悄缩小方案，按编排规则以 NEED_HUMAN 停单请用户裁定。
   - 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 第 2 条要求仅在测试区识别内建 assert，与同单完成标准 #4（regress 全绿）及 #5（impact_scan 新增拒绝 0）冲突（仓库现有 272 个 .jn 测试文件与 5 套 TS 测试/工具在普通 .jn 函数内调用裸 assert）；经 NEED_HUMAN 呈报后按用户决策 Q1 选 A 落地并登记 D269。
