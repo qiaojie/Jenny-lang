@@ -167,3 +167,11 @@
   - **R3：** 全仓带顶层 `await` 的 6 个模块逐个求导入闭包，修复后无回边，其他同类组合**无**；另加常驻守卫 8g（M3 下同样转红）。
 - **实测（提交态 `34638b75` 导出副本）：** tsc 0；V1 183 / 183；V1.1 150 / 150；preflight 单测 121 / 121；ledger_seq 12 / 12；`docs_audit` 失效链接 0；验收线 `repro_hook_tla.sh` 在 `34638b75` 上 CLI 入口退出码 0（`2cd60953` 上仍复现死锁）。
 - **详情：** [任务日志 §6](../log/tasks/T-20261126-orch-acceptance-self-commit.md)
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [返工复核报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance_rework.md)。B1 根本修复（拆出 `tools/lib/` 叶子模块消除循环导入，钩子静态导入）；首轮复现脚本两种入口均退出码 0；本单钩子下真实 `git commit` 探针 12 格全部符合；V1 183、V1.1 150、preflight 121、ledger_seq 12、tsc 0 全部复现；验收线间接回边变异使守卫 8g 变红。合入时不能有批次停在 `ACCEPTING`，合入后需重启编排器后台进程。
