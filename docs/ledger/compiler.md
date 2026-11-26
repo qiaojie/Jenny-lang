@@ -68,10 +68,10 @@
 | [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已拍板 | 与 D263/D265/D266 合单（P-26 后） |
 | [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D266 同单） |
 | [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 开放 | 待排期（与 D265 同单） |
-| [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 待验收 | B-20261126-s2-3-3-arena-closeout #1 |
-| [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 待验收 | B-20261126-s2-3-3-arena-closeout #1 |
+| [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
+| [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
-| [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 待验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
+| [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
 | [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
@@ -818,6 +818,7 @@
 - **状态轨迹**：
   - 开放（Minor，内部崩溃；基线既有，与本单无关，待排期）
   - → **已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert`，提交 `7d24faf6`；根本修复：`decl_check/check.ts` `ClosureExpr` 块体改走 `blockLits(dc, e.body, null, cenv)`，补正交扫描 10 条语料 `E0345-P85`～`P93` 与 `W0305-N3`，清空 `E41` `CHECK_EXEMPTIONS`）
+  - → **已验收（根本，报告 2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md）**
 
 ### D268
 
@@ -834,6 +835,7 @@
   - → **用户 2026-11-26 裁定**：`assert` 不做全局内建，不抢占用户名字。surface/02 §2 已写明 `assert(c)` 只是测试区内建、`.jn` 与 `jenny_decl` 区没有这个名字，所以 `.jn` 里用户定义的 `fn assert` 是普通函数，探针 `s5` 的现象属编译器缺陷（`gen.ts` 按名字而非决议符号分派）；测试区里有用户声明的同名 `assert` 可见时，按用户声明解析、内建让位（按“不抢占用户名字”推出，落地时补进 surface/02 §2 测试区补充规则）。修法：生成器只在名字决议到测试区内建时发 `rt.assertTrue`，其余按决议符号调用户函数；`arena_elide.ts` 的 `PURE_FREE_FNS` 同口径；检查器不对用户 `assert` 报 `E0317`；补正反例（含 `run` 级）；状态：已拍板，待排期
   - → **已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert`，提交 `67926ef4`；按用户决策 Q1 选 A 根本修复：新增中立判定 `core/builtin_assert.ts:isBuiltinAssertCall` 归口 `gen.ts` / `arena_elide.ts` / `call_sig.ts` / `check.ts` 四处消费方，补齐 `resolve/stamp_package.ts` `stampInputs` 同文件 `.jni` 围栏配对，落地 `surface/02 §2` 遮蔽让位条文；补 `E0317-P8`/`P9`、`exec_tests.ts` 3 项与 `E41` `d268_user_assert_cb_kill`；`.jn` 裸 `assert` 历史驱动测试兼容另登 `D269`）
   - → **返工 2 已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert`，决策 Q3 选 A，提交 `22813fef`；根本修复 R1：`stampInputs` 改为单向配对，仅无 `module` 头测试段以同文件非测试段为蓝图，阻断 `.jn` 私有 `fn assert` 泄漏到 `.jni` 测试区，补 `exec_tests.ts` `a5e`/`a5c` 同构锁；补 R2 `E0345-P94.jn` 锁死 `call_sig.ts`/`check.ts` 未装载外部导入判定）
+  - → **已验收（根本，报告 2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md）**
 
 ### D269
 
@@ -861,6 +863,7 @@
 - **状态轨迹**：
   - 开放（Minor，测试框架假阳性，`D253` 遗漏分支；用户 2026-11-26 决策 Q2 选 A 批准随 `T-20261126-d267-d268-closure-prop-assert` 返工补全过滤）
   - → **已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert` 返工轮，提交 `5a6eaabc`；根本修复：`fuzz.ts:875` 改为按模块茎去重 > 1，种子池 `1969 → 1960`，种子 `775151000` 实测 0/0，撤回变异 M4 复现 1 处假阳性；内存多模块包装载长期扩展未排期）
+  - → **已验收（根本，报告 2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md）**
 
 ### D271
 

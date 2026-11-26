@@ -1,0 +1,5 @@
+fn run() -> i64 {
+  val assert = fn(c: bool) -> void { }
+  assert(true, false)
+  return 1
+}

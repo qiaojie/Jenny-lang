@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[modules]
+util = { path = "util.jn", vis = "pkg" }

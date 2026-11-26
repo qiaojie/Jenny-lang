@@ -1,0 +1,3 @@
+module case
+
+pub fn mk() -> Box { return Box { v: 3 } }

@@ -226,3 +226,13 @@ pub fn ok() -> i64 {
   - `patch_census`（相对 `dc451210`）：全部 7 项零增长（`S=51/+0, F=21/+0, T=6/+0, R=301/+0, W=106/+0, K=38/+0, G=9/+0`）；
   - 撤回变异 **M5**（撤回 R1 退回双向配对）：`exec_tests.ts` 用例 #94 转红（`illtyped !== pass`）；撤回变异 **M6**（撤回 R2 `call_sig.ts` 退回 `c.name === "assert"`）：`spec_corpus --strict --code E0345` `E0345-P94` 转红（多 `E0345`）。
 - 详细实测见 [任务日志](../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) §9。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-26（第 2 次复核，验收对象 `0a47a0da`）
+- **报告：** [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md`](../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md)
+- **依据：** 返工 R1 把 `stampInputs` 改成测试段单向配对，上一轮的 `a5e`（检查放行、`jrt` illtyped）回到 pass，`a5c` 测试区走内建，公开遮蔽（`a5`、`a5f`、`E0317-P9`）保持不变。撤回到双向配对或基线，`exec_tests` 都转红。R2 新增 `E0345-P94`，撤回 `call_sig.ts` 后转红。新增 `d4`、`d4b`、`d5` 探针打单向配对，检查器与 `jrt` 一致。主控事实：`regress` 41/41，`--catalog` 一致，`impact_scan` 预测外 0，fuzz `775151002` 0/0，补丁指标零增长。本单健全性缺陷 0。
+- **台账：** `D267`、`D268`、`D270` 已追加“已验收（根本）”；`D269`、`D271` 仍开放（范围外，待排期）。

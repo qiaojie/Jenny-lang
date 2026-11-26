@@ -1,0 +1,14 @@
+```jenny_decl
+module case
+
+pub struct Box { pub v: i64 }
+pub fn mk() -> Box
+```
+
+```jenny_test
+test "type_identity_in_test" {
+  val b: Box = mk()
+  assert(b.v == 3)
+}
+mk().v => 3
+```
