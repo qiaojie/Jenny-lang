@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-s2-4-0-gc-spec | S2.4-0 GC 规范与真值源前置：落实 Wave 2 排雷两批拍板（W2-1～W2-11、Q1～Q6/Q10/Q11）与 P-04 第 1 步落卷，gc 内建登记与新诊断登记，runtime/04 同步（关 G-42；不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261127-s2-4-0-gc-spec | [交接单](../../../handoff/T-20261127-s2-4-0-gc-spec.md) · [流水](runs/T-20261127-s2-4-0-gc-spec.md) |
+| T-20261127-s2-4-0-gc-spec | S2.4-0 GC 规范与真值源前置：落实 Wave 2 排雷两批拍板（W2-1～W2-11、Q1～Q6/Q10/Q11）与 P-04 第 1 步落卷，gc 内建登记与新诊断登记，runtime/04 同步（关 G-42；不放开门禁） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-s2-4-0-gc-spec | [交接单](../../../handoff/T-20261127-s2-4-0-gc-spec.md) · [流水](runs/T-20261127-s2-4-0-gc-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -81,6 +81,12 @@
 - **做了什么**：这一步只审实施方的方案，还没改任何规范。方案整体可行：只登记 gc 内建类型、加新报错码、同步各卷文字，不放开 gc 门禁。它的原型扫描显示现有用例行为零变化，规模评估判一单能做完，这个判断也合理。不过它的改动清单漏了几处交接单写明要改的地方：报错码表里 E0208、E0215、E0211、E0205 四个码的触发说明；next/01 里 gc dyn 和 gc fn 不能借给栈上视图的规则（Q3）；gc fn 捕获规则表那一格（Q10）。方案还把这两处 next/01 误判成“无需改动”。这些都是照拍板结论补文字，不涉及新语义，所以放行进入编写，补充要求附在交接单后。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m50s · 测试耗时 0s · Token 1.74M（in 36 / out 15.2k / think 9.3k / cache 1.60M） · $1.63 · 20 轮
 - **相关产出**：提交 `b065a818` · [docs/handoff/T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
+
+#### 步骤 3：编码与自检（2026-11-27 02:15:54 +09:00）
+
+- **做了什么**：本单已把 Wave 2 两批排雷拍板（W2-1～W2-11、Q1～Q6/Q10/Q11）和 P-04 第 1 步规范全部落盘，同步登记了 gc/gc(weak) 内建类型、3 个新诊断码和第 16 个运行期故障名，并修正了 runtime/04 中 KA/KB 定义写反等滞后问题（关闭 G-42）。所有 gc 特性仍严守 E0109 门禁、零编译器生产逻辑改动，四大真值源检查、41/41 全量回归、双模式全仓 impact_scan（5573 文件零变化）及 preflight 8 项查漏全部通过，现提交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 30m44s · 测试耗时 0s · Token 1.07M（in 931.6k / out 135.5k / think 17.9k / cache 8.37M） · 2 轮
+- **相关产出**：提交 `b1de9c4a` · [docs/log/tasks/T-20261127-s2-4-0-gc-spec.md](../../../log/tasks/T-20261127-s2-4-0-gc-spec.md) · [docs/handoff/T-20261127-s2-4-0-gc-spec.md](../../../handoff/T-20261127-s2-4-0-gc-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -88,9 +94,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-s2-4-0-gc-spec · S2.4-0 GC 规范与真值源前置：落实 Wave 2 排雷两批拍板（W2-1～W2-11、Q1～Q6/Q10/Q11）与 P-04 第 1 步落卷，gc 内建登记与新诊断登记，runtime/04 同步（关 G-42；不放开门禁）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 18m35s（Agent 18m35s + 测试 0s）
-- **累计 Token 与费用**：agy 842.3k · claude 1.74M ($1.63)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 49m19s（Agent 49m19s + 测试 0s）
+- **累计 Token 与费用**：agy 1.91M · claude 1.74M ($1.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-s2-4-0-gc-spec.md) · [交接单](../../../handoff/T-20261127-s2-4-0-gc-spec.md) · [详细流水](runs/T-20261127-s2-4-0-gc-spec.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - E0353/E0520/W0308 按 next/08 §5 规则 1 及交接单授权登记为“已分配”（待 S2.4 接入 Tapestry.toml [build] 解析与检查逻辑时统一升格并补 N+P 语料），GC_CYCLE_LEAK_DETECTED 按轻微级 vnext 登记并与 FaultCode.GcCycleLeakDetected 1:1 对齐。
+  - 同步更新了 compiler/tests/diagnostics/run_tests.ts（142 码 / 26 故障名及新码状态/级别断言）与 compiler/tests/builtins/run_tests.ts（T16 16 分支穷尽 match 与 T30 长度 16），先红后绿全通。
+  - 修改 next/00 §1.7/§6.1/§6.3 正文触发 ebnf_sync 刷新 3 份生成物首行 sha256 注释（dd036fd8c728 -> 4e9eb44030c5），零产生式或文法变更，已由 grammar-sync/grammar-check 核验零漂移。
+  - 顺手同源清理了 core/00 §1/§2.2/§8/§12、next/00 §6.1 旧 S1-PATCH-5 脚注、next/01 §4.3 IsView 格、next/02 §6.1 与 core/05 §4 的 new shared own *raw，以及 runtime/README.md 与 runtime/02 的残留旧词；同时纠正了 runtime/04 既有的 KA/KB 定义互换与 §4 7 步序。
+  - origin/develop 在本单期间已合入并行批次（55049a15 -> 580e16bc），后续合并时 next/08、tests/diagnostics/run_tests.ts、regression_catalog.md 及 grammar-sync 首行注释哈希需常规解冲突。
 <!-- ORCH:END:human_summary -->
