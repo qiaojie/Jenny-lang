@@ -1,0 +1,98 @@
+# T-20261126-builtin-size-index-faults：内建尺寸 / 下标参数统一故障规则（G-37 + D278 + D279，退役 T14）
+
+- **来自 / 交给：** claude-code（起草，用户 2026-11-26 裁定 G-37）→ 实施方待用户指派（建议 `agy-code`）→ `claude-acceptance`（独立验收）
+- **执行模式：** 手动单，也可以放进单任务批次走编排。走编排的话，另建 `batch.json` 和 `plan.md`，并跑 `orchestrator.ts validate`。
+- **分支和起点：** 从最新 `origin/develop` 建 `T-20261126-builtin-size-index-faults`。
+- **工作位置：** 与 `S2.3-3` 并行的小单，在新建 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261126-builtin-size-index-faults` 上做，不碰主工作区。
+- **排期：** 可以和 `S2.3-3`（批次 `B-20261126-s2-3-3-arena-closeout`）并行。本单改 `arena_rt.ts` 和 Arena 语料里的故障名，合并时可能要手工解冲突，所以谁后合入谁负责解。与 `P-26`、规范回填小单 `T-20261126-pattern-head-spec-backfill` 都改 next/08，**三单串行合入**，顺序按开工先后。
+- **规范变更级别：** B 级（规则漏写 + 卷间矛盾），用户 2026-11-26 已裁定，按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步同批落地：规范、真值源、生成物、编译器、`jrt`、语料一起切换。
+- **台账：** [`G-37`](../ledger/spec_gap_ledger.md)（裁定原文）、[`D278`](../ledger/compiler.md#d278)、[`D279`](../ledger/compiler.md#d279)、临时措施 [`T14`](../ledger/compiler.md)（本单退役）。
+
+## 用户裁定（2026-11-26，G-37）
+
+1. **签名类型不变。** 尺寸和下标参数一律 `isize`（P-17 / core/01 §2 的统一口径），不改 `usize`。
+2. **尺寸类参数**（容量、长度、增量）为负，或超过单次分配上限（含 `n * sizeof(T)` 溢出），报**统一的可恢复级故障 `BAD_LENGTH`**。
+   - 始终检查，Release 构建不关；静态能证明在合法范围内时可以省去检查。
+   - `STACK_ALLOC_BAD_LENGTH`、`ARENA_SLICE_BAD_LENGTH` 并入 `BAD_LENGTH` 后退役（next/08 退役名不复用）。
+3. **下标类参数**越界报 `INDEX_OUT_OF_BOUNDS`，同样始终检查。
+4. **内建 `.jni` 上的 `requires` 保留**，用来写清前置条件、辅助静态证明。但内建的尺寸 / 下标前置条件违例按第 2、3 条报，**不报 `CONTRACT_VIOLATION`**。`CONTRACT_VIOLATION` 只留给用户自己写的契约。
+5. **`jrt` 经单一入口执行**内建尺寸 / 下标前置条件，不在各方法里各写一份。
+
+## 已知受影响的接口（第 0 步要核实、补全）
+
+| 接口 | 参数 | 类别 | 现状（规范 / `jrt`） | 落地后 |
+| :-- | :-- | :-- | :-- | :-- |
+| `Vec.with_capacity(cap)` | `cap` | 尺寸 | `requires` / 不检查 | `BAD_LENGTH` |
+| `Vec.reserve(additional)` | `additional` | 尺寸 | `requires` + surface/03“触发故障”未定码 / 报 `INDEX_OUT_OF_BOUNDS` | `BAD_LENGTH` |
+| `Vec.truncate(len)` | `len` | 尺寸 | `requires` 与 surface/03 `INDEX_OUT_OF_BOUNDS` 矛盾 / 负数静默无操作 | `len < 0` 报 `BAD_LENGTH`；`len >= self.len()` 仍是无操作 |
+| `Vec.insert(index, …)` | `index` | 下标 | `requires` 与 surface/03 矛盾 / `INDEX_OUT_OF_BOUNDS` | `INDEX_OUT_OF_BOUNDS` |
+| `Vec.remove(index)` | `index` | 下标 | 同上 | `INDEX_OUT_OF_BOUNDS` |
+| `[]T.slice(start, len)` | `start`、`len` | 下标 + 尺寸 | 签名 `-> []T` / `jrt` 返回 `err(BoundsError)`（`D279`） | `len < 0` 报 `BAD_LENGTH`；`start` 或 `start + len` 越界报 `INDEX_OUT_OF_BOUNDS` |
+| `SlotBuf.new(cap)` | `cap` | 尺寸 | `requires` / 负数当 0 | `BAD_LENGTH` |
+| `BumpArena.new(cap)` | `cap` | 尺寸 | 规范未定 / `T14` 报 `OUT_OF_MEMORY` | `BAD_LENGTH`，退役 `T14` |
+| `a.alloc_slice_fill(n, …)` | `n` | 尺寸 | `ARENA_SLICE_BAD_LENGTH` | `BAD_LENGTH` |
+| `new stack [n]T { fill: v }` | `n` | 尺寸 | `STACK_ALLOC_BAD_LENGTH` | `BAD_LENGTH` |
+
+`seq[i]` 下标与 `s[i..j]` 切片已经报 `INDEX_OUT_OF_BOUNDS`（next/08），不变，只核对。`get(i) -> T ! BoundsError` 这类**签名里带错误通道**的接口按签名返回错误，不在本规则内。
+
+## 第 0 步（写进任务日志，写完再动手）
+
+1. **清点：** 列出 `library/builtin/*.jni` 和规范里全部尺寸 / 下标参数，包括上表之外的，例如 `String` 系列、`Range`、`std.mem` 原语、`fiber` 通道容量等（vNext 和未实现的也列）。逐项写：类别、规范现状、检查器现状、`jrt` 现状、落地后结论。
+   - 某项归不进“尺寸”或“下标”，或者归类有争议（例如 `truncate(len)` 超过当前长度是否算错），停下来问。
+2. **找引用：** 用 `rg` 列出 `STACK_ALLOC_BAD_LENGTH` 和 `ARENA_SLICE_BAD_LENGTH` 的全部引用，按“现行规范 / 编译器与运行时 / 语料与测试 / 历史文档”分组。只改前三组；`docs/design/specs/tests/` 下的推演报告、`docs/log/`、`docs/plan/archive/`、`docs/memo/` 是历史证据，不改。
+3. **单一入口设计：** 说明 `jrt` 怎样从一处执行内建尺寸 / 下标前置条件。例如按 `builtins_ast.gen.ts` 的 `requires` 生成分类表，或在内建分派入口统一调用 `checkSize` / `checkIndex`。原则：新增内建接口时不需要再手写检查；`arena_rt.ts` 走同一入口。写明后端不得 import `verify/`。
+4. **定码：** 确认 `BAD_LENGTH` 在 next/08 运行期故障表里没被占用；被占用就停下来问，不自行改名。
+
+## 要做
+
+1. **规范：**
+   - next/08 运行期故障表：登记 `BAD_LENGTH`（可恢复，现行）；`STACK_ALLOC_BAD_LENGTH`、`ARENA_SLICE_BAD_LENGTH` 标退役，写明并入 `BAD_LENGTH`；改完跑 `diag-sync`；
+   - core/04 §7 故障分级表、core/00 引用这两个名字的表行同步；
+   - next/07 §2 第 4 条、next/04 §3.4（补负 `cap` 规则）与 §6.6 改用 `BAD_LENGTH`；
+   - surface/03 §2 改成按裁定第 2、3 条写，消除与 `.jni` 的矛盾；
+   - surface/02 §2 契约条款补一句：内建尺寸 / 下标前置条件按 core/04 §7 报专用故障，不报 `CONTRACT_VIOLATION`；
+   - next/10 表 4 由 `builtin-sync` 重新生成。
+2. **真值源：** `library/builtin/arena.jni` 的 `BumpArena.new` 补 `requires cap >= 0`；其余 `.jni` 的 `requires` 按清点结果补齐；跑 `builtin-sync`。
+3. **`jrt`：** 按第 0 步第 3 项的单一入口实现；删除 `arena_rt.ts` 的 `// TEMP(T14)` 分支；`slice` 越界改为报故障，与签名一致（`D279`）。
+4. **语料与测试：**
+   - 清点表每一行至少一条运行级反例（报 `BAD_LENGTH` 或 `INDEX_OUT_OF_BOUNDS`）和一条边界正例（`0`、`len` 等）；
+   - 现有断言 `STACK_ALLOC_BAD_LENGTH` / `ARENA_SLICE_BAD_LENGTH` 的语料与测试（`jrt_tests.ts`、`exec_tests.ts`、`builtins/run_tests.ts`、`diagnostics/run_tests.ts`、`arena_elide_diff.ts` 等）改为 `BAD_LENGTH`，逐条在日志列出。
+5. **台账：**
+   - `D278`、`D279` 卡片状态轨迹末尾追加 `→ **已修，待独立验收**`，总览改“待验收”；
+   - `T14` 状态末尾追加“已退役（本单）”；
+   - `G-37` 状态末尾追加“已落地，待独立验收”。
+
+## 不做什么
+
+- 不改静态检查：编译期不新增拒绝，只是“静态能证明时可以省去运行期检查”的许可，本单不实现省检查。
+- 不改带错误通道的接口（如 `get(i) -> T ! BoundsError`），不改 `OUT_OF_MEMORY` 的语义（真正的内存耗尽仍报它）。
+- 不改用户契约的 `CONTRACT_VIOLATION` 行为。
+- 不碰 `S2.3-3` 的矩阵、fuzz 算子和 `gated` 清零。
+
+## 需要停下来问
+
+- 第 0 步清点时，某接口归类有争议，或者规范别处有与裁定相反的写法。
+- `BAD_LENGTH` 已被占用。
+- 单一入口要改内建分派的主流程结构（不只是加一个检查调用）。
+
+## 完成标准
+
+1. 清点表每一行都有落地后结论，并有对应语料；`jrt` 每个接口的反例报对故障。
+2. 撤回变异：
+   - ① 撤掉单一入口里的尺寸检查：`Vec.with_capacity`、`SlotBuf.new`、`BumpArena.new` 等反例转红；
+   - ② 撤掉下标检查：`insert` / `remove` / `slice` 反例转红；
+   - ③ `slice` 退回返回 `err`：`D279` 反例转红。
+3. `rg 'TEMP\(T14\)'` 零命中；`STACK_ALLOC_BAD_LENGTH` / `ARENA_SLICE_BAD_LENGTH` 在现行规范、编译器、运行时、语料中只剩 next/08 的退役行。
+4. 门禁：
+   - 四个 `*-check` 通过；
+   - `cd compiler && node tools/regress.ts` 全部通过，`--catalog` 一致；
+   - `npm run typecheck` 0 错误；
+   - `node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` 退出码 0；
+   - `docs_audit` 失效链接 0。
+5. 修法性质逐项标注；`impact_scan` 新增拒绝 0（本单不改静态检查），预测外变化逐条说明。
+6. 文档闭环：任务日志 `docs/log/tasks/T-20261126-builtin-size-index-faults.md` 含清点表、单一入口设计、“## 需留意事项（告知）”和“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`，状态只写到“🔎 自检通过，待独立验收”。
+
+## 完成后
+
+1. 提交到本单分支：主题带实施方标识前缀，结尾带 `Agent:`、`Task: T-20261126-builtin-size-index-faults` 和 `Co-Authored-By`，规范与实现同批用 `feat(spec+compiler)`。**不推送。**
+2. 交 `claude-acceptance` 独立验收。

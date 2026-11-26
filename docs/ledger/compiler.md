@@ -77,6 +77,8 @@
 | [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 已排单 | 并入 D165，随 P-29 第一步 |
 | [**D277**](#d277) | `fn[own x = 位置]` 捕获初值基线不移交位置（漏报 `E0201` / `E0211`），已随 D245 返工 3 顺带修复，缺非静态语料锁定 | D242/D245 复核验收（返工 3） | ownership_checker.ts | 🟡 Minor | 开放 | 待排期（补语料） |
+| [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已排单 | T-20261126-builtin-size-index-faults |
+| [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已排单 | T-20261126-builtin-size-index-faults |
 
 ## 条目详情
 
@@ -944,6 +946,30 @@
 - **状态轨迹**：
   - 开放（Minor，语料缺口；行为已随 `T-20261125-d242-d245-decl-rules` 返工 3 改正，待补语料锁定）
 
+### D278
+
+> **`jrt` 不执行内建函数的尺寸 / 下标前置条件，各方法各自处理、互不一致**
+
+- **来源**：2026-11-26 `claude-code` 为 `G-37` 裁定核查全部内建尺寸 / 下标参数时发现（`develop` @ `dba378e3` 读代码确认，未跑探针）
+- **归属**：参考执行（`compiler/runtime/jrt.ts` 内建方法分派；`compiler/runtime/arena_rt.ts` `arenaNew`）
+- **运行违例**：是（参考执行与规范不一致：非法实参被放行或报错码不对；`jrt` 是差分基准，会掩盖检查器与后端分歧）
+- **现象**：`library/builtin/vec.jni` / `slots.jni` 给 `Vec.with_capacity`、`Vec.reserve`、`Vec.truncate`、`Vec.insert`、`Vec.remove`、`SlotBuf.new` 写了 `requires`，但 `jrt` 没有统一执行：`Vec.with_capacity(cap)` 不看 `cap`（`jrt.ts` 约 3826 行）；`SlotBuf.new(cap)` 把负数当 0（约 3831 行）；`truncateVec` 遇负数静默返回（约 2289 行）；`reserveVec` 遇负数报 `INDEX_OUT_OF_BOUNDS`（约 2273 行，与 surface/03 §2“触发故障”未定码、`.jni` `requires` 应报 `CONTRACT_VIOLATION` 都不一致）；`BumpArena.new` 负数按临时措施 `T14` 报 `OUT_OF_MEMORY`
+- **修法 / 关闭条件**：按 `G-37` 裁定（用户 2026-11-26）：尺寸类参数非法报统一故障 `BAD_LENGTH`，下标类越界报 `INDEX_OUT_OF_BOUNDS`，均始终开启；`jrt` 经单一入口执行内建尺寸 / 下标前置条件，不按方法各写一份；每个内建接口补运行级正反例
+- **状态轨迹**：
+  - 开放（Minor；随 `G-37` 裁定排入 `T-20261126-builtin-size-index-faults`）
+
+### D279
+
+> **`[]T.slice(start, len)` 签名返回 `[]T`，`jrt` 越界时却返回 `err(BoundsError)`**
+
+- **来源**：2026-11-26 `claude-code` 为 `G-37` 裁定核查内建下标参数时发现（读代码确认，未跑探针）
+- **归属**：参考执行（`compiler/runtime/jrt.ts` `slice` 分支，约 4362 行）；规范 next/10 表 4 `[]T.slice` 行
+- **运行违例**：是（类型层：被接受程序拿到的是错误值而不是 `[]T`）
+- **现象**：`library/builtin/scalars.jni` 与 next/10 表 4 写 `slice(self, start: isize, len: isize) -> []T`，`requires 0 <= start && 0 <= len && start + len <= self.len()`；`jrt` 在越界时 `return this.err(BoundsError.OutOfBounds)`，与签名不符
+- **修法 / 关闭条件**：按 `G-37` 裁定：`start` / `start + len` 越界报 `INDEX_OUT_OF_BOUNDS`，`len < 0` 报 `BAD_LENGTH`；`jrt` 与签名一致，补运行级反例
+- **状态轨迹**：
+  - 开放（Minor；随 `G-37` 裁定排入 `T-20261126-builtin-size-index-faults`）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -951,7 +977,7 @@
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
 | **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） |
-| **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** |
+| **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 |
 
 ## 变更记录
 
