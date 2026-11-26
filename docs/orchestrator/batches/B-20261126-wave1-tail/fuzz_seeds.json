@@ -41,6 +41,12 @@
       "task_id": "T-20261126-p29-tuple-step1",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-26T16:22:27.491Z"
+    },
+    {
+      "seed": 311762006,
+      "task_id": "T-20261126-p29-tuple-step1",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T16:41:21.147Z"
     }
   ]
 }
