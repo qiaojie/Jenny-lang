@@ -955,7 +955,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
     case "PASS_WITH_NOTES": {
       const notes = r.step0_notes ?? [];
       const hp = taskSpec(ctx, t.id).handoff_path;
-      appendToHandoff(wtOf(t), hp, "## 第 0 步核对补充（" + d.accept_agent_id + "，" + dateOf(ctx) + "）\n\n实施时一并做，不再折返重写第 0 步：\n\n" + (notes.length === 0 ? "- " + r.summary : notes.map((n) => "- " + n).join("\n")));
+      appendToHandoff(wtOf(t), hp, "## 第 0 步核对补充（" + d.accept_agent_id + "，" + dateOf(ctx) + "）\n\n以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：\n\n" + (notes.length === 0 ? "- " + r.summary : notes.map((n) => "- " + n).join("\n")));
       const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 第 0 步核对补充（PASS_WITH_NOTES）", [hp]);
       recordStep0Review(sha ?? undefined);
       markStep(ctx, t, "step0_review", { ...(sha === null ? {} : { commit: sha }), note: "PASS_WITH_NOTES，补充 " + notes.length + " 条已追加进交接单" });
@@ -1477,14 +1477,23 @@ async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   if (!g.ok) {
     const conflict = g.conflict !== undefined;
+    const mergeErr = g.mergeError === true;
     t.measurements["merge_gate"] = g.summary;
     addStepLog(t, {
-      at: iso(ctx), stage: "MERGE_GATE", title: conflict ? "合入前门禁（预演合并冲突）" : "合入前门禁未通过", actor: "orchestrator",
+      at: iso(ctx), stage: "MERGE_GATE",
+      title: conflict ? "合入前门禁（预演合并冲突）" : mergeErr ? "合入前门禁（预演合并失败）" : "合入前门禁未通过",
+      actor: "orchestrator",
       agentMs: 0, testMs, humanNote: g.summary, links: [],
     });
     await blockSafe(ctx, t, {
-      gate: "RUNTIME_ERROR", title: conflict ? "预演合并冲突" : "预演合并副本门禁未过", resume: "MERGE_GATE",
-      background: conflict ? t.branch + " 与最新 " + ctx.baseRef + " 预演 --no-ff 合并时冲突，涉及：" + (g.conflict ?? []).join("、") + "。已在临时副本里放弃，真实 develop 与 " + t.branch + " 都没有被改动。" : "预演合并后的副本上 regress --full --with-cli 未全绿。",
+      gate: "RUNTIME_ERROR",
+      title: conflict ? "预演合并冲突" : mergeErr ? "预演合并失败" : "预演合并副本门禁未过",
+      resume: "MERGE_GATE",
+      background: conflict
+        ? t.branch + " 与最新 " + ctx.baseRef + " 预演 --no-ff 合并时冲突，涉及：" + (g.conflict ?? []).join("、") + "。已在临时副本里放弃，真实 develop 与 " + t.branch + " 都没有被改动。"
+        : mergeErr
+          ? t.branch + " 与最新 " + ctx.baseRef + " 预演 --no-ff 合并失败（无冲突文件，请核对下方 git 输出）。已在临时副本里放弃，真实 develop 与 " + t.branch + " 都没有被改动。"
+          : "预演合并后的副本上 regress --full --with-cli 未全绿。",
       evidence: g.summary + "\n" + g.tail,
       options: [
         { key: "A", label: "A（推荐）：人工处理后 retry", pros_cons: "你在 " + (t.worktreePath ?? "任务 worktree") + " 里合并最新基准并解冲突、提交后，retry 重新预演；注意独立验收是在合并前的提交上做的，冲突较大时再决定是否重验。", action: "hold" },

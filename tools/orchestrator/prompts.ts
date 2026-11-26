@@ -102,6 +102,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     "3b. 设计卡必须有“## 待裁定项”一节：列出需要用户拍板的规范口径、范围取舍，以及交接单要求开跑前由用户确认、但交接单里还没有记录确认结果的事项；没有就写“无”；",
     "3c. 若在导出副本上做过原型或探针实测，把探针源文件提交到 docs/tests/<日期>_<任务短名>_step0/，并在设计卡里写原型改动摘要（改了哪些文件、函数，各自改什么），供核对线复核；原型代码本身不提交；",
     "4. 减少不必要停单与连带修复分流（见 docs/rules/implementation_sop.md §4.3）：扫描中发现基线既有的小问题时，若同时满足【同触点（同文件/同入口）、规范明文（零待裁定）、小改动（约 ≤ 30 行 + 2～3 条正反例）、边界可控（可写进 impact-predict 与 FC 清单）】4 项门槛，可在设计卡“改什么”单列为连带修复项一并纳入，不必为此发 NEED_HUMAN 停单；不满足门槛且属不同根因的既有问题，直接登记台账（新增 D/T/G 编号统一先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁凭本地最大号手编防撞号）、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交（仅在是否同根因存疑、超出 4 项门槛需扩大范围、规范未决或出现预期外误拒时停下问用户）；",
+    "4b. 若交接单要求实施方自跑新种子 fuzz，编排模式下须从本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json 的号段顺序取未用种子并规划追加进该表 allocations（phase: \"IMPLEMENTING\"），严禁修改全局 docs/tests/fuzz_seeds.json（避免并行批次合并冲突与主控撞号）；",
     "5. 提交（含任务日志）。", notes(c), RECEIPT,
   ].join("\n");
 }
@@ -114,7 +115,7 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
     "核对实施方在任务日志里写的设计卡与 impact-predict 清单，按 docs/rules/acceptance_sop.md §6.1 给结论：",
     "- 只读核对边界：只审设计卡结构、触点完整性与 impact-predict 是否明显遗漏（基于现行代码与规范），不要求复现实施方在导出副本上跑出的原型实测数字或审阅原型 diff；数字实测统一留待 PREFLIGHT / ACCEPTING 由主控验证；实施方按 implementation_sop.md §4.3 纳入满足 4 项门槛（同触点、规范明文、小改动、边界可控）的连带修复项时，核对无误可直接 PASS / PASS_WITH_NOTES 放行，不必为此发 NEED_HUMAN；",
     "- PASS：触点完整、无平行状态表、失败关闭防线齐全、预测清单合理；",
-    "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；",
+    "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；step0_notes 仅限工程/验证/流程类补充（如补探针维度、补撤回变异点、对齐已有规范条款、修种子登记位置），严禁借 step0_notes 新增规范未明写的语言语义或扩大报错范围——凡拟要求新增静态报错/限制的，须先逐字核对现行规范与基线，规范未写明或存疑的一律改给 NEED_HUMAN 交用户拍板；",
     "- MINOR_FIX：缺关键触点或预测清单格式有误——把必改条目写进 rework_items（只允许退回重写 1 次）；若同时需要答复实施方提出的口径问题，可一并填进 step0_notes，编排器会合并传回实施方；",
     "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题或范围存疑——附 human_gate（各选项标明 next_stage）；",
     "- 设计卡“## 待裁定项”非空（或交接单要求开跑前确认、确认结果没有记录），不论结构是否合格，一律给 NEED_HUMAN，把全部待裁定项汇总进同一张 human_gate（每项写清选项与推荐），结构上的补充点一并写进 rework_items / step0_notes，避免进入编码后再停单；",
@@ -132,7 +133,7 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新对应台账（卡片式台账如 compiler.md：在总览表更新短状态/排期，并在详情卡片的“- **状态轨迹**：”末尾追加新子项，不删改既有轨迹；表格台账：状态列只追加；新增 D/T/G 条目须先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁手编防撞号；返工拆语料时可同步更新本单新增条目的用例说明），否则在任务日志里写“无需更新台账”；",
     "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
-    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；",
+    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
 }

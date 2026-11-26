@@ -267,8 +267,10 @@ export function renderFacts(f: AcceptanceFacts): string {
 
 export interface MergeGateResult {
   ok: boolean;
-  /** 预演合并冲突（涉及的文件） */
+  /** 预演合并冲突（涉及的文件；仅当存在未解决冲突文件时设值） */
   conflict?: string[];
+  /** git merge 非零退出但无冲突文件（如钩子拒绝、引用无效等环境异常） */
+  mergeError?: boolean;
   summary: string;
   tail: string;
 }
@@ -280,11 +282,17 @@ export async function runMergeGate(env: GateEnv, o: { baseRef: string; branch: s
   try {
     const add = git(env.repoRoot, ["worktree", "add", "--detach", wt, o.baseRef]);
     if (add.code !== 0) return { ok: false, summary: "无法建预演副本", tail: add.err.trim() };
-    const mg = git(wt, [...BOT_IDENT, "merge", "--no-ff", "--no-edit", "-m", "预演合并 " + o.branch + "（MERGE_GATE，不会入库）", o.branch]);
+    // 预演合并只在临时 detached worktree 中执行、永不入库：加 --no-verify 跳过仓库 commit-msg / pre-commit 钩子，
+    // 同时保持标准 "Merge ..." 前缀作为双保险
+    const mg = git(wt, [...BOT_IDENT, "merge", "--no-ff", "--no-verify", "--no-edit", "-m", "Merge " + o.branch + " (MERGE_GATE preview)", o.branch]);
     if (mg.code !== 0) {
       const files = git(wt, ["diff", "--name-only", "--diff-filter=U"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
       git(wt, ["merge", "--abort"]);
-      return { ok: false, conflict: files, summary: "预演合并冲突（" + files.length + " 个文件）", tail: (mg.out + mg.err).trim().split("\n").slice(-10).join("\n") };
+      const detail = (mg.out + mg.err).trim().split("\n").slice(-10).join("\n");
+      if (files.length === 0) {
+        return { ok: false, mergeError: true, summary: "预演合并失败（无冲突文件，git merge 退出码 " + mg.code + "）", tail: detail };
+      }
+      return { ok: false, conflict: files, summary: "预演合并冲突（" + files.length + " 个文件）", tail: detail };
     }
     linkNodeModules(env.repoRoot, wt);
     const r: CommandResult = await env.runner.runCommand(join(wt, "compiler"), "node tools/regress.ts --full --with-cli", t);

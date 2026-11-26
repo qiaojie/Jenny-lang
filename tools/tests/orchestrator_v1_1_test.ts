@@ -2364,6 +2364,13 @@ function case21(): void {
   expect("分布式发号提醒：实施线与验收线提示词都要求用 ledger_seq.ts alloc 领正式号；验收线领号失败才退回 D_NEW_1 占位号（主控收单兜底替换）",
     s0i.includes("tools/ledger_seq.ts alloc") && imp.includes("tools/ledger_seq.ts alloc") && acc.includes("tools/ledger_seq.ts alloc <D|T|G> <数量> --task T-20261125-fr") && acc.includes("领号失败时才退回填占位号 D_NEW_1"),
     JSON.stringify({ s0i: s0i.includes("ledger_seq.ts"), imp: imp.includes("ledger_seq.ts"), acc: acc.includes("D_NEW_1") }));
+  expect("编排模式实施自选 fuzz 种子登记：第 0 步与编码提示词均明确登记到本批次 fuzz_seeds.json（phase=IMPLEMENTING），不改全局表",
+    s0i.includes("docs/orchestrator/batches/B-20261125-fr/fuzz_seeds.json") && s0i.includes('phase: "IMPLEMENTING"') && s0i.includes("严禁修改全局 docs/tests/fuzz_seeds.json") &&
+    imp.includes("docs/orchestrator/batches/B-20261125-fr/fuzz_seeds.json") && imp.includes('phase: "IMPLEMENTING"') && imp.includes("不得改写全局 docs/tests/fuzz_seeds.json"),
+    JSON.stringify({ s0i: s0i.includes("fuzz_seeds.json"), imp: imp.includes("fuzz_seeds.json") }));
+  expect("第 0 步核对 step0_notes 红线：仅限工程/验证/流程补充，严禁新增未裁定语义规则或扩大报错范围",
+    s0r.includes("step0_notes 仅限工程/验证/流程类补充") && s0r.includes("严禁借 step0_notes 新增规范未明写的语言语义"),
+    s0r);
 
   // 4) buildDeltaSummary 在两轮之间合并 develop 时过滤基准改动文件（不把 197 个他人文件混为本单改动）
   const dRepo = join(tmp, "delta_merge_filter");

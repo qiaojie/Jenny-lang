@@ -28,7 +28,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { factsVerdict, runMergeGate, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
@@ -403,7 +403,7 @@ async function case2(): Promise<Env> {
   const ta = ctx.state.tasks[TA]!;
   expect("第 1 次 run：第 1 单停在 READY_TO_MERGE，第 2 单仍 PENDING", ta.state === "READY_TO_MERGE" && ctx.state.tasks[TB]!.state === "PENDING" && s1.at?.state === "READY_TO_MERGE", states(ctx) + "\n" + e.log.slice(-8).join("\n"));
   expect("状态流转覆盖 9 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→MERGE_GATE→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...NINE]), JSON.stringify(path9(ctx, TA)));
-  expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
+  expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单并附规范冲突停单护栏，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("疑似新增未裁定语义规则") && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
   expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
   const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
   expect("第 0 步核对提示词仍说明导出副本没有 .git、不要 git 写操作；正式验收提示词改为验收专用 git worktree、自己提交、可写范围由 ACCEPT_WRITE_RULES 生成；实施线提示词都不带",
@@ -1050,6 +1050,30 @@ async function case7(): Promise<void> {
   ctx = f.ctx();
   await runBatch(ctx);
   expect("预演合并副本 regress --full --with-cli 未全绿 → 🔴 熔断，不进 READY_TO_MERGE，也不发完成卡", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.title.includes("门禁未过") === true && !f.notifier.sent.some((m) => m.kind === "done"), states(ctx));
+  // 仓库启用 commit-msg 钩子时，MERGE_GATE 临时预演合并应跳过钩子（--no-verify）并顺利通过，不得误判为“0 个文件冲突”
+  {
+    const g = makeEnv();
+    const hookDir = join(tmp, "strict_commit_msg_hooks");
+    mkdirSync(hookDir, { recursive: true });
+    const cmHook = join(hookDir, "commit-msg");
+    writeFileSync(cmHook, "#!/usr/bin/env bash\necho '  - 缺 Agent: 尾标' >&2\nexit 1\n");
+    chmodSync(cmHook, 0o755);
+    g.scn.queues.ACCEPTING = [{ before: () => { G(g.work, ["config", "core.hooksPath", hookDir]); } }];
+    const gctx = g.ctx();
+    await runBatch(gctx);
+    const gta = gctx.state.tasks[TA]!;
+    expect("启用严格 commit-msg 钩子时 MERGE_GATE 预演合并带 --no-verify 正常通过进入 READY_TO_MERGE",
+      gta.state === "READY_TO_MERGE" && g.runner.cmds.includes("regress-full-cli"),
+      states(gctx) + " " + (gta.block?.evidence ?? ""));
+    // git merge 非零退出但无冲突文件（如分支不存在）应标 mergeError 而非误报“预演合并冲突（0 个文件）”
+    const badMerge = await runMergeGate(
+      { runner: g.runner, repoRoot: g.work, log: () => {} },
+      { baseRef: "origin/develop", branch: "orch/nonexistent-branch-for-test" },
+    );
+    expect("git merge 失败且无冲突文件：返回 mergeError=true、conflict=undefined，不误报 0 文件冲突",
+      !badMerge.ok && badMerge.conflict === undefined && badMerge.mergeError === true && badMerge.summary.includes("无冲突文件") && !badMerge.summary.includes("冲突（0"),
+      JSON.stringify(badMerge));
+  }
 }
 
 // ---------------------------------------------------------------------------
