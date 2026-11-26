@@ -27,3 +27,8 @@
 - 发现于：ACCEPTING，2026-11-26 17:43:07 +09:00
 - 现象：【流程摩擦·orchestrator·独立复核】验收线新登记台账仍用占位号（D_NEW_1、D_NEW_2），已由主控领号替换为 D280、D281；验收线可直接运行 node tools/ledger_seq.ts alloc 领正式号
 
+## P6：运行异常
+
+- 发现于：MERGE_GATE，2026-11-26 17:43:09 +09:00
+- 现象：预演合并冲突：orch/T-20261126-s2-3-3-arena-closeout 与最新 origin/develop 预演 --no-ff 合并时冲突，涉及：compiler/GRAMMAR_CHECKLIST.md、compiler/src/
+
