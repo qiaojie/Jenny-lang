@@ -1,0 +1,14 @@
+// case: E0225-N5
+// spec: core/02 §4.6（台账 D245 ② 返工 3 F2）：闭包 copy 捕获模块限定 UniqueMove @tls static 报 E0225
+// expect: E0225
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import pkga
+
+pub fn bad() -> i64 {
+  val h = fn[copy x = pkga.T_DOC]() -> i64 { return x.n }
+  return h()
+}

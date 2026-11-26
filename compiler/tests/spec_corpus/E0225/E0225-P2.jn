@@ -1,0 +1,25 @@
+// case: E0225-P2
+// spec: core/02 §3.1、§4.6（台账 D245 ② 返工 3 F2 近邻正例）：TrivialCopy 静态 return/copy 捕获、全局 shared 静态 return、闭包无捕获读静态及默认借用捕获静态均零误拒
+// expect: -
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D269）
+
+struct Triv { n: i64 }
+struct Doc { n: i64, v: Vec<i64> }
+impl Doc { fn get(self) -> i64 { return self.n } }
+
+@tls static T_TRIV: Triv = Triv { n: 3 }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+static G_SH: shared(mutex) Vec<i64> = new shared(mutex) Vec.new()
+
+fn ret_triv() -> Triv { return T_TRIV }
+fn ret_sh() -> shared(mutex) Vec<i64> { return G_SH }
+
+fn good() -> i64 {
+  val c1 = fn[copy T_TRIV]() -> i64 { return T_TRIV.n }
+  val c2 = fn[]() -> i64 { return T_DOC.get() }
+  val c3 = fn[T_DOC]() -> i64 { return T_DOC.n }
+  return c1() + c2() + c3()
+}

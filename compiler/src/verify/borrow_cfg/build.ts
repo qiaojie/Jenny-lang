@@ -854,12 +854,20 @@ function buildBcExprNode(e: Expr): BcExpr {
       };
     }
     case "ClosureExpr": {
-      const captures = e.captures.map((c) => ({
-        name: c.name,
-        mode: c.mode,
-        init: c.init !== null ? buildBcExpr(c.init) : null,
-        span: c.span,
-      }));
+      const captures = e.captures.map((c) => {
+        const ref = c.init === null ? chainRefs.get(c) : undefined;
+        const srcName =
+          ref !== undefined && ref.member.kind === "static"
+            ? declKeyOf(ref.member.modKey, ref.member.name)
+            : undefined;
+        return {
+          name: c.name,
+          ...(srcName !== undefined ? { srcName } : {}),
+          mode: c.mode,
+          init: c.init !== null ? buildBcExpr(c.init) : null,
+          span: c.span,
+        };
+      });
       const params: BcParam[] = e.params.map((p) => ({
         name: p.name,
         isSelf: p.isSelf,
@@ -1598,10 +1606,12 @@ export function buildBorrowCfg(
         break;
     }
   }
-  const statics = new Set<string>();
+  const statics = new Map<string, CoreType | null>();
   for (const f of [...externalDecls, file]) {
     for (const item of f.items) {
-      if (item.kind === "StaticDecl") statics.add(declKeyOf(modKeyIn(f, headKey), item.name));
+      if (item.kind === "StaticDecl") {
+        statics.set(declKeyOf(modKeyIn(f, headKey), item.name), coreType(item.type));
+      }
     }
   }
   return { structs, enums, sigs, methodSigs, operators, userDrop, assocBounds, assocBindings, statics, fns };

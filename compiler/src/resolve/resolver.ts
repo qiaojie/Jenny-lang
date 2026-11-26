@@ -636,7 +636,13 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
         const inner: Scope[] = [...stack, { names: new Map() }];
         for (const c of e.captures) {
           if (c.init !== null) walkExpr(stack, c.init);
-          else checkValueName(stack, c.name, c.span);
+          else {
+            checkValueName(stack, c.name, c.span);
+            if (lookup(stack, c.name) === "value-decl") {
+              const sm = staticMembers.get(c.name);
+              if (sm !== undefined) declRefs.set(c, { member: sm, rest: [] });
+            }
+          }
           inner[inner.length - 1].names.set(c.name, "value");
         }
         for (const p of e.params) {

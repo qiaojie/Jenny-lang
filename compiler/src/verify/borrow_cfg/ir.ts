@@ -110,6 +110,8 @@ type BcExprNode =
 
 export interface BcCapture {
   readonly name: string;
+  /** 简写捕获命中顶层/导入静态时的声明身份键（与作用域表中的静态绑定名一致，避免按裸名查找） */
+  readonly srcName?: string;
   readonly mode: "mut" | "own" | "copy" | null;
   readonly init: BcExpr | null;
   readonly span: SourceSpan;
@@ -244,7 +246,7 @@ export interface BcModule {
   readonly assocBounds?: ReadonlyMap<string, readonly string[]>;
   /** impl 关联类型绑定表：`${bucket}.${assocName}` → 候选绑定（供具体投影 `<assoc:C.Item>` 按 next/01 §1.1 第 3 条归一） */
   readonly assocBindings?: ReadonlyMap<string, readonly AssocBindingInfo[]>;
-  /** 顶层 static / @tls static 绑定名集合（只读静态槽，不可赋值报 E0106、不可 own/drop 报 E0211，设计卡 FC-7） */
-  readonly statics?: ReadonlySet<string>;
+  /** 顶层 static / @tls static 声明表：声明身份键 → 核心类型（由 ownership_checker 登记为只读、非拥有绑定，设计卡 FC-7） */
+  readonly statics?: ReadonlyMap<string, CoreType | null>;
   readonly fns: readonly BcFn[];
 }
