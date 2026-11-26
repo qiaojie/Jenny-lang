@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 282,
+    "D": 283,
     "T": 14,
     "G": 40
   },
@@ -55,6 +55,15 @@
       "task": "T-20261126-builtin-size-index-faults",
       "at": "2026-11-26T10:20:11.158Z",
       "note": "验收发现：new heap Vec.new() 检查器 TyCoverageError（基线既有）"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D283"
+      ],
+      "task": "T-20261126-builtin-size-index-faults",
+      "at": "2026-11-26T10:41:45.636Z",
+      "note": "复核验收发现：内建前置条件表宿主名与 jrt 宿主名五类不一致"
     }
   ]
 }
