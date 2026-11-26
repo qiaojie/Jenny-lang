@@ -17,3 +17,8 @@
 - 发现于：IMPLEMENTING，2026-11-26 21:26:36 +09:00
 - 现象：【流程摩擦·agy-code·编码与自检】编排器与交接单 §2.5 / IMPLEMENTING 提示词要求实施方从本批次 docs/orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json 的号段取未用种子并追加登记，但批次首次进入 IMPLEMENTING 时该文件尚未创建，文档未说明需按 tools/orchestrator/store.ts 的 batchSeedRange 算法自行新建该文件；本次已按同口径计算号段 [311762000, 311763000) 新建并登记种子 311762000。
 
+## P4：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-26 21:46:56 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立复核】The acceptance prompt says to exclude docs/ when copying the worktree for withdrawal mutations, but E28 (soundness_matrix.ts --matrix=type) reads docs/tests/2026-11-05_r13_probes.cases and crashed with ENOENT in a copy made that way; I copied docs/ into the temp copy as well to get it to run.
+
