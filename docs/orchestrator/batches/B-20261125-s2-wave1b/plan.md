@@ -60,7 +60,7 @@
 | Q05 | T-20261125-d242-d245-decl-rules | 范围变更：查明主控 fuzz 种子 258726002 的类型缺陷系 compiler/tools/fuzz.ts:875（D25 | 已拍板 | 选 A：好的 | [decisions/T-20261125-d242-d245-decl-rules_Q2.md](decisions/T-20261125-d242-d245-decl-rules_Q2.md) |
 | Q06 | T-20261125-d242-d245-decl-rules | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：再修一轮 | [decisions/T-20261125-d242-d245-decl-rules_Q3.md](decisions/T-20261125-d242-d245-decl-rules_Q3.md) |
 | Q07 | T-20261125-d242-d245-decl-rules | 健全性红线：第 3 轮复核：F1（模块限定访问静态）已修好，主控门禁全绿；但静态整体 return、闭包 own/copy 捕获三个 | 已拍板 | 选 A：再修一轮 | [decisions/T-20261125-d242-d245-decl-rules_Q4.md](decisions/T-20261125-d242-d245-decl-rules_Q4.md) |
-| Q08 | T-20261125-d242-d245-decl-rules | 运行异常：预演合并冲突 | 待拍板 | — | [decisions/T-20261125-d242-d245-decl-rules_Q5.md](decisions/T-20261125-d242-d245-decl-rules_Q5.md) |
+| Q08 | T-20261125-d242-d245-decl-rules | 运行异常：预演合并冲突 | 已拍板 | 选 A：2个任务并行必然导致台账号冲突，先处理一下冲突，再研究怎么改进流程 | [decisions/T-20261125-d242-d245-decl-rules_Q5.md](decisions/T-20261125-d242-d245-decl-rules_Q5.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -343,6 +343,12 @@
 
 - **做了什么**：预演合并冲突（4 个文件）
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1s
+
+#### 步骤 19：人工决策 Q5（选 A）（2026-11-26 13:08:03 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：2个任务并行必然导致台账号冲突，先处理一下冲突，再研究怎么改进流程。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261125-s2-wave1b/decisions/T-20261125-d242-d245-decl-rules_Q5.md](decisions/T-20261125-d242-d245-decl-rules_Q5.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
