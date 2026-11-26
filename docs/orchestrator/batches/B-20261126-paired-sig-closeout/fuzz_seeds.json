@@ -11,6 +11,12 @@
       "task_id": "T-20261126-paired-sig-closeout",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-26T13:00:00.000Z"
+    },
+    {
+      "seed": 198873001,
+      "task_id": "T-20261126-paired-sig-closeout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T13:21:23.670Z"
     }
   ]
 }
