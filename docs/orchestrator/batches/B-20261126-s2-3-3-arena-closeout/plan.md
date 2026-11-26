@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -26,7 +26,7 @@
 | P02 | T-20261126-d267-d268-closure-prop-assert | D267 已定位单行根本修法，但 D268“仅测试区识别内建 assert”要求与现有 272 个 .jn 语料/测试文：交接单 §2 第 2 条要求将“测试区 | 低 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 | P03 | T-20261126-d267-d268-closure-prop-assert | 【流程摩擦·agy-code·编码与自检】docs/handoff/T-20261126-d267-d268-closure-prop-assert.md §2 | 低 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 | P04 | T-20261126-d267-d268-closure-prop-assert | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 775151000 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
-| P05 | T-20261126-d267-d268-closure-prop-assert | 排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯：返工轮主控新种子 775151000  | 高 | 待处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
+| P05 | T-20261126-d267-d268-closure-prop-assert | 排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯：返工轮主控新种子 775151000  | 高 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -129,6 +129,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：按您拍板的方案 A 完成了返工修复。把模糊测试工具里多模块目录的过滤规则从只看多个实现文件补全为按模块名去重，筛掉了漏网的 9 个异名纯蓝图目录，同时把这次遗漏补记进了台账 D270。在干净的提交副本上重跑，41 项回归全过、原报错种子 775151000 健全性缺陷归零，撤回改动也能立刻复现原假阳性，preflight 全绿，已可重新进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m50s · 测试耗时 0s · Token 496.7k（in 487.5k / out 9.2k / think 2.7k / cache 4.21M） · 4 轮
 - **相关产出**：提交 `203bff8d` · [docs/log/tasks/T-20261126-d267-d268-closure-prop-assert.md](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-26 11:56:33 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-d267-d268-closure-prop-assert。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m44s
+- **相关产出**：提交 `2141e046`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -136,8 +142,8 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 40m3s（Agent 34m8s + 测试 5m55s）
+- **结论**：进行中（当前阶段：独立复核）。
+- **总耗时拆解**：总 42m47s（Agent 34m8s + 测试 8m40s）
 - **累计 Token 与费用**：agy 1.09M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
 - **需你留意的任务事项（共 4 项）**：
