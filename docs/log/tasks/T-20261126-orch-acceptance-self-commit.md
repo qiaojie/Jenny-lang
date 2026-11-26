@@ -164,7 +164,7 @@
 - `node tools/tests/preflight_hooks_tickets_test.ts`：**121 / 121**
 - `node tools/tests/ledger_seq_test.ts`：**12 / 12**
 - `node compiler/tools/docs_audit.ts`：核心文档失效链接 **0**（150 个文件）
-- `node tools/preflight.ts --task T-20261126-orch-acceptance-self-commit --base origin/develop`：见文末汇总提交后复跑结果（首跑仅第 2 项缺交接单汇总）
+- `node tools/preflight.ts --task T-20261126-orch-acceptance-self-commit --base origin/develop`：首跑（`0a0ee631`）仅第 2 项未过（交接单缺完成情况汇总，属预期）；汇总提交 `b79af40c` 后复跑**退出码 0，全部通过**（另有 2 条 WARN：`B-20261125-s2-3-2-arena-jrt`、`B-20261126-s2-3-3-arena-closeout` 的 plan.md 任务行状态滞后，与本单无关）
 
 **撤回变异（工作区副本）：**
 
