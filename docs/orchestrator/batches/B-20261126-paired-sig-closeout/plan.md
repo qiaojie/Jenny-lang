@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -96,6 +96,12 @@
 - **做了什么**：这一步只核对了实施方的施工方案，没有动代码。五个问题各自只在一处修：配对比较、关联类型归一和 .jn 入口的检查范围都是在原有的唯一入口上改，没有另起一套规则表。用户已拍板的 Q1/Q2 也如实写进了方案。抽查发现两处小漏：一是有一条既有语料（E0345-N320）在修完后会多出一条位置不同的报错，影响面预测里没列出来；二是歧义投影修完后会不会在签名比较处多报 E0511、E0114，方案没说清楚。这两点都补进了要求，可以直接开工。另外顺手测出一个和本单无关的老崩溃：配对模块里 .jn 调用 .jni 声明的无 self 关联函数时，检查器会崩溃。已要求登记台账，本单不修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m41s · 测试耗时 0s · Token 3.29M（in 70 / out 23.4k / think 12.6k / cache 3.15M） · $2.08 · 37 轮
 - **相关产出**：提交 `d234ca8f` · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
+
+#### 步骤 5：编码与自检（2026-11-26 22:08:05 +09:00）
+
+- **做了什么**：配对 .jni/.jn 比较收口的 5 个问题（D263、D264、D265、D266、D271）和第 0 步核对补充已全部按根本解决落地，全量 41 项回归、新种子 3000 轮模糊测试（0 健全性缺陷）、6 刀独立撤回变异和全仓影响面扫描全部通过，preflight 8 项全绿，现可交由验收线独立验收。另外按核对补充领号登记了范围外基线崩溃 D290（待另行排期），并将 1 处既有语料 E0515-P16 和单测 T55 对齐到新口径。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 44m41s · 测试耗时 0s · Token 579.9k（in 437.9k / out 142.0k / think 41.4k / cache 17.19M） · 3 轮
+- **相关产出**：提交 `396528bc` · [docs/log/tasks/T-20261126-paired-sig-closeout.md](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -103,11 +109,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 25m19s（Agent 25m19s + 测试 0s）
-- **累计 Token 与费用**：agy 545.0k · claude 3.29M ($2.08)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **累计 Token 与费用**：agy 1.12M · claude 3.29M ($2.08)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按第 0 步核对补充 #7 经 ledger_seq.ts alloc 领号登记范围外基线崩溃 D290（配对 .jn 调用 .jni 声明的无 self 关联函数 Lim.get() 抛 TyCoverageError），本单未修，D264 语料已避开该写法。
+  - 按第 0 步核对补充 #3，D266 清理 decl_rules.ts:100 keyNorm 捷径与配对失败关闭后，R01s（单文件）在声明位 E0345 之外连带报 E0511，R01（配对，check case.jn 与 check case.jni 完全对称）在 .jni 声明位 E0345 与 E0511 之外在 .jn 处连带报 E0114，未新增规范未裁定的抑制规则。
+  - 按第 0 步核对补充 #6，除同步 next/08 E0317/E0345 出处列与说明外，已在 docs/design/specs/next/01_traits_and_generics.md §1.1 第 3 条正文同步补入歧义具体投影不归一并报 E0345_TYPE_MISMATCH 一句（措辞与决策单 Q1-A 一致），供验收线核对。
+  - 第 0 步纳入的同触点连带修复（impl 未声明 pub const 报 E0115）检出既有语料 E0515-P16/a.jn 与 5 个历史验收探针目录（docs/tests/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26} 共 15 文件）在 a.jn 写了 impl Lim { pub const A/B } 而 a.jni 漏声明；已将 E0515-P16 迁至 a.jni（check/run 全绿），15 个历史探针文件维持只读并补录进 impact-predict。
+  - 既有单测 compiler/tests/sema/flow_summary_tests.ts T55 已按用户决策 Q2-A 对齐：checkFile(.jn) 与 checkFile(.jni) 对 .jni 声明区结论对称（均恰报 2 条 E0203 不翻倍），并新增 checkModule(.jn, [bp]) 断言（恰报 1 条 E0203）继续锁死 D247-C 单层 traitDefaultOnly 隔离不变式。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json 号段顺序取未用种子并规划追加，但编排器在 STEP0_IMPL 阶段尚未预创建该文件（延迟至首次 allocateFuzzSeed 建表）；已按 tools/orchestrator/store.ts:batchSeedRange 算出本批次确定性号段 [198873000, 198874000) 并在设计卡规划实施期创建并登记 198873000，未触碰全局 fuzz_seeds.json。
 <!-- ORCH:END:human_summary -->
