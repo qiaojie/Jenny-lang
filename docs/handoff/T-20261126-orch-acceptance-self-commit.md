@@ -153,3 +153,17 @@
   2. R2：新增经真实 CLI 入口（最好再加经壳脚本的真实 `git commit`）的钩子用例，覆盖放行与拒绝两格，恢复循环时必须变红；
   3. R3：核对其他工具入口有无同类“入口顶层 `await` + 反向导入”组合，在日志写明结果。
 - **返工判断：** `local_fix`，非同根因复发，返工条目明确，可直接交实施线。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立复核
+- **实施方与时间：** `claude-code`，2026-11-26
+- **提交：** `34638b75`（返工修复与用例）及本汇总提交；未推送
+- **对应返工条目：**
+  - **R1（根本）：** 拆出叶子模块 `tools/lib/git_exec.ts`、`tools/lib/ledger_rules.ts`（代码从 `preflight.ts` 原样搬出，`preflight.ts` 再导出）；`accept_rules.ts`、`ledger_seq.ts` 只从叶子模块导入，`accept_rules.ts` 的导入闭包不再含 `preflight.ts`；`hookPreCommit` 改静态导入。
+  - **R2：** V1.1 用例 8c 经真实 CLI 入口与壳脚本真实 `git commit` 各测放行 / 拒绝两格；恢复循环（M3）时 4 格全红。
+  - **R3：** 全仓带顶层 `await` 的 6 个模块逐个求导入闭包，修复后无回边，其他同类组合**无**；另加常驻守卫 8g（M3 下同样转红）。
+- **实测（提交态 `34638b75` 导出副本）：** tsc 0；V1 183 / 183；V1.1 150 / 150；preflight 单测 121 / 121；ledger_seq 12 / 12；`docs_audit` 失效链接 0；验收线 `repro_hook_tla.sh` 在 `34638b75` 上 CLI 入口退出码 0（`2cd60953` 上仍复现死锁）。
+- **详情：** [任务日志 §6](../log/tasks/T-20261126-orch-acceptance-self-commit.md)

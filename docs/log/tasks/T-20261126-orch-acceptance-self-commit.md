@@ -208,3 +208,64 @@
 - **提交：** `0a0ee631`（实现 + 文档）、文末汇总提交（日志与交接单汇总）。均未推送。
 - **未做：** 主检出 `core.hooksPath` 的修正（属用户配置，未动）；真实 `claude` CLI 端到端验收一轮（单测用假 runner 与真 git；钩子用直接调用 `hookPreCommit` 验证，未在真实 `git commit` 里经壳脚本触发）。
 - **状态：** 🔎 自检通过，待独立验收。验收线按交接单要求用本单新机制之前的方式验收。
+
+---
+
+## 6. 返工 1（验收退回：阻断缺陷 B1，2026-11-26）
+
+**验收结论：** 退回返工（[报告](../../tests/2026-11-26_orch_acceptance_self_commit_acceptance.md)，验收提交 `d108a658`）。B1：acc 分支上经真实 CLI 入口跑 pre-commit 钩子，`preflight.ts`（入口，`if (import.meta.main) { process.exitCode = await main(...) }` 顶层 `await`）在 `hookPreCommit` 里 `await import("./orchestrator/accept_rules.ts")`，而 `accept_rules.ts` 直接（`git`、`checkLedgerAppendOnly`）并经 `ledger_seq.ts`（`git`、`repoRootOf`）反向导入 `preflight.ts`，要等入口求值完成，入口又在等这次 import，事件循环空转，Node 以 13 退出，所有验收提交都被拒。
+
+**我原来的判断错在哪：** 设计卡写“动态 `import`，避免循环依赖”——动态 import 只把循环推迟到运行时，循环本身还在；而单测都以 import 方式调用 `hookPreCommit`（那时 `preflight.ts` 不是入口，没有挂着的顶层 `await`），测不到。
+
+### 6.1 R1 根本修法：拆掉循环
+
+- 新建叶子模块 `tools/lib/git_exec.ts`（`GitResult`、`git`、`repoRootOf`、`showAt`）与 `tools/lib/ledger_rules.ts`（`splitRow`、台账文档解析、`checkLedgerStructure`、`parseLedgerRows`、`normStatus`、`checkLedgerAppendOnly`、`checkLedgerSetAppendOnly`、`FENCE_RE`），两者只依赖 Node 内置模块。代码从 `preflight.ts` 原样搬出，`preflight.ts` 改为导入并原样再导出，旧调用方（`gates.ts`、`runner_local.ts`、`store.ts`、`state_machine.ts`、单测等）不改。
+- `accept_rules.ts` 只从叶子模块导入；`ledger_seq.ts` 的 `git`、`repoRootOf` 改从 `lib/git_exec.ts` 导入。`accept_rules.ts` 的导入闭包里不再有 `preflight.ts`。
+- `hookPreCommit` 改为静态导入 `accept_rules.ts`（不靠去掉顶层 `await` 绕开）。
+- `tools/tsconfig.json` 纳入 `./lib/**/*.ts`。
+- 修法性质：**根本**（消除循环本身），无临时补丁。
+
+### 6.2 R2 锁死：经真实入口的钩子用例（V1.1 用例 8c）
+
+临时仓库、acc 分支，被测 `tools/` 与 Agent 登记表拷入（不入暂存区）：
+
+1. `node tools/preflight.ts --hook pre-commit`：合法改动 → 退出码 0，无“unsettled top-level await”；
+2. 同上：越界改 `compiler/src/x.ts` → 退出码 1，打印违规原因与可写范围；
+3. 经 `tools/githooks/pre-commit` 壳脚本的真实 `git commit`（`core.hooksPath` 指向临时仓库的 `tools/githooks`）：合法改动提交成功（pre-commit 与 commit-msg 都放行）；
+4. 同上：越界改动被拒，HEAD 不动，打印原因。
+
+### 6.3 R3 同类组合排查
+
+扫描 `tools/` 与 `compiler/` 下全部受追踪 `.ts`：带顶层 `await` 的模块 6 个（`tools/preflight.ts`、`tools/orchestrator.ts`、`tools/tests/orchestrator_v1_test.ts`、`tools/tests/orchestrator_v1_1_test.ts`、`compiler/tests/grammar/run_tests.ts`、`compiler/tests/sema/run_tests.ts`）。逐个求导入闭包（静态 + 动态 `import`），修复后**没有一个绕回自身**；`compiler/tests/sema/run_tests.ts` 有 11 处动态 import，均不成环。同一扫描套在修复前的 `2cd60953` 上能命中 `preflight.ts`（方法有效）。`tickets.ts`、`ledger_seq.ts` 有 CLI 入口但无顶层 `await`。**其他同类组合：无。**
+
+为防复发，把这一扫描做成常驻守卫（V1.1 用例 8g）：`tools/` 下带顶层 `await` 的模块，其导入闭包（含动态 import）不得绕回自身。
+
+### 6.4 先红与撤回变异
+
+- 修复前（`2cd60953`）：验收线复现脚本 `repro_hook_tla.sh` 的 CLI 入口格报 `Detected unsettled top-level await at tools/preflight.ts:1191`；修复后（`34638b75`）同一脚本 CLI 入口与 import 方式均退出码 0。
+- **M3（恢复循环：`accept_rules.ts` 改回从 `preflight.ts` 导入、钩子改回动态 import）**：V1.1 用例 8c 的 4 格与守卫 8g 共 **5 条转红**（145 / 150）。
+
+### 6.5 G4 提交态自检（`34638b75`，`git archive HEAD` 导出副本）
+
+- `tsc -p tools/tsconfig.json`：0 错误
+- `orchestrator_v1_test.ts`：**183 / 183**
+- `orchestrator_v1_1_test.ts`：**150 / 150**（+5：8c 四格、8g 守卫）
+- `preflight_hooks_tickets_test.ts`：**121 / 121**
+- `ledger_seq_test.ts`：**12 / 12**
+- `docs_audit`：失效链接 **0**（150 个文件）
+- `preflight --task T-20261126-orch-acceptance-self-commit --base origin/develop`：见下方汇总提交后复跑
+
+### 6.6 需留意事项（告知）
+
+- 验收报告“需留意”第 2 条（`docs/tests/**` 可写范围偏宽：允许软链、允许改 `docs/tests/patch_census.py` 与全局 `fuzz_seeds.json`）是改造前既有的口径，验收线明确本单不要求；本返工未改，留作后续收紧 `ACCEPT_WRITE_RULES` 的候选。
+- 其余同首轮（主仓库 `core.hooksPath` 指向不存在的 `.githooks`；合入时不能有批次停在 `ACCEPTING`）。
+
+### 6.7 流程摩擦
+
+- 同意验收线意见：涉及 git 钩子的工具单，完成标准应写明“经真实入口跑一次”。本单已用 8c 补上；规则文本是否补这一句由用户定。
+
+### 6.8 没做 / 交接
+
+- 提交：`34638b75`（返工修复与用例）、本汇总提交；未推送。
+- 未做：真实 `claude` CLI 端到端验收一轮（同首轮）。
+- 状态：🔎 自检通过，待独立复核。
