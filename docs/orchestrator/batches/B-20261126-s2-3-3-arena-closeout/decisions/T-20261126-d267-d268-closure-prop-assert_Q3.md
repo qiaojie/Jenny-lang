@@ -1,15 +1,15 @@
 # T-20261126-d267-d268-closure-prop-assert · 决策单 Q3：健全性红线 · 第 2 轮验收仍有健全性缺陷（1 个）
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261126-s2-3-3-arena-closeout
 - 任务：T-20261126-d267-d268-closure-prop-assert · 第 2 轮验收仍有健全性缺陷（1 个）
-- 当前阶段：ACCEPTING（独立复核）
-- 分支与最新提交：orch/T-20261126-d267-d268-closure-prop-assert @ 73ed35b5
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261126-d267-d268-closure-prop-assert @ 19d9f9cd
 
 ## 2. 完整背景与具体现象
 
@@ -37,4 +37,6 @@ After the rework, rerun regress --full, --catalog and impact_scan, and record th
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：继续
+- 拍板人：human，2026-11-26 12:17:23 +09:00

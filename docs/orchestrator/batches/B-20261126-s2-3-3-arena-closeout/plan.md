@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
+| T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
 | T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -40,7 +40,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261126-d267-d268-closure-prop-assert | 范围变更：D267 已定位单行根本修法，但 D268“仅测试区识别内建 assert”要求与现有 272 个 .jn 语料/测试文 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md) |
 | Q02 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md) |
-| Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 待拍板 | — | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
+| Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：继续 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -144,6 +144,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：Both fixes in this task mostly hold up. The checker no longer crashes on `expr?` statements inside closure bodies, and a user-defined `assert` in a `.jn` file, imported as a member, or declared publicly in the blueprint now runs the user's function as it should. But the new name-binding pairing goes too far. When the `.jn` has a private `assert` that is not declared in the blueprint, the checker still treats the test-region call as the builtin, while the runtime calls the private function. One probe passes check and then fails at runtime with a type error; on the baseline it passed. It is sent back to make the pairing one-way and add regression locks. I confirmed in a temp copy that the one-way pairing fixes it. I also found and registered an older, unrelated gap (D271): when you check or run with the `.jn` file as the entry point, the paired test region is not checked at all.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m24s · 测试耗时 3m6s · Token 5.21M（in 96 / out 41.7k / think 14.4k / cache 5.02M） · $3.07 · 50 轮
 - **相关产出**：提交 `73ed35b5` · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md) · [docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md](../../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/README.md)（共 39 个探针文件） · [docs/handoff/T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md)
+
+#### 步骤 10：人工决策 Q3（选 A）（2026-11-26 12:17:23 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -151,7 +157,7 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-d267-d268-closure-prop-assert · S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定）
 
-- **结论**：当前等待你拍板（健全性红线：第 2 轮验收仍有健全性缺陷（1 个））。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 53m17s（Agent 41m32s + 测试 11m45s）
 - **累计 Token 与费用**：agy 1.09M · claude 5.21M ($3.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) · [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [详细流水](runs/T-20261126-d267-d268-closure-prop-assert.md)
