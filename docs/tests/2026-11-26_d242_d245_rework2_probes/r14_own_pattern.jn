@@ -1,0 +1,11 @@
+// 记录：val 解构 own 字段模式从 UniqueMove 静态移出与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn from_static() -> i64 {
+  val Doc { n: k, own v } = T_DOC
+  return v.len() + k
+}
+fn from_param(d: Doc) -> i64 {
+  val Doc { n: k, own v } = d
+  return v.len() + k
+}

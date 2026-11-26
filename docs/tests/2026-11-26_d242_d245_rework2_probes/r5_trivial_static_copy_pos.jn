@@ -1,0 +1,8 @@
+// 期望：零诊断（TrivialCopy 静态按值读出不报 E0211）；vnext
+struct P { n: i64 }
+@tls static T_P: P = P { n: 1 }
+static G: shared(mutex) i64 = new shared(mutex) 1
+fn f() -> i64 {
+  val x: P = T_P
+  return x.n
+}

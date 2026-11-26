@@ -1,0 +1,5 @@
+// 记录：返回 UniqueMove 静态值与只读形参同写法对照；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn from_static() -> Doc { return T_DOC }
+fn from_param(d: Doc) -> Doc { return d }
