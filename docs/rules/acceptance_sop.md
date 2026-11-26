@@ -66,7 +66,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 | **4. 同名异源与局部遮蔽** | 局部 `val`/`var`、形参、泛型形参或内层声明与外层 `trait`/类型/模块同名 | **成对同构探针**：局部遮蔽版 vs 改名无冲突版结论必须一致，严禁按名字字符串误杀合法局部绑定 |
 | **5. `.jni` 蓝图与 `.jn` 配对边界** | `.jni` 签名 + `.jn` `impl` 方法/关联函数、`struct` 的 `invariant` 子句、闭包体、泛型类型集约束 `<T: A \| B>` | 多入口上下文切换是否全部同步（如 `D205`/`D209` 在 `visitFn`、`ClosureExpr`、`invariant`、`checkTraitImpl` 四处切换状态） |
 
-> 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等。
+> 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等；**涉及 git 钩子或 CLI 入口的，至少经真实入口跑一次**（命令行入口，钩子经壳脚本触发真实 `git commit`），只以 `import` 方式调用函数不算（2026-11-26 用户定，见[协作规范](./agent_collaboration.md) §4 起草自查清单第 5 条）。
 >
 > **返工复核轮留出探针归属**：复核轮新增的验证格直接追加到首轮同一 `docs/tests/<日期>_<短名>_probes/` 目录的脚本中，并在复核报告写明新增格编号与期望调整理由，不另开重复目录。
 

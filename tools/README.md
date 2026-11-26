@@ -80,6 +80,8 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 git config core.hooksPath tools/githooks
 ```
 
+远程会话机的仓库已于 2026-11-26 按用户要求启用（仓库级配置，所有 worktree 共用）；其他机器的克隆需各自执行一次。
+
 ### 钩子行为与放行变量
 
 - **`pre-commit`**：

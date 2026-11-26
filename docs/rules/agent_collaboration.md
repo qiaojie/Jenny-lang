@@ -55,7 +55,7 @@ Co-Authored-By: <ModelName>
 
 `human` 提交不作要求，可以不带前缀和标记。提交格式的其他要求见 [`git_commit.md`](./git_commit.md)。
 
-**检查：** 仓库内有 `pre-commit` / `commit-msg` 钩子（[`tools/githooks/`](../../tools/githooks/)，与 preflight 复用同一套规则），默认不启用；需要时执行 `git config core.hooksPath tools/githooks` 启用（应急跳过：`JENNY_SKIP_HOOKS=1`）。提交完成、请求验收前运行 `node tools/preflight.ts --task <任务 ID> --base develop`：退出码 0 才算过；2 表示 impact_scan 出现预测清单之外的变化，需要用户决策；1 是机械失败，按提示修复。核对提交标记也可以用下面的命令。
+**检查：** 仓库内有 `pre-commit` / `commit-msg` 钩子（[`tools/githooks/`](../../tools/githooks/)，与 preflight 复用同一套规则），**已启用**（用户 2026-11-26 定：仓库级 `git config core.hooksPath tools/githooks`，主检出与全部 worktree 共用，每个 worktree 跑自己检出里的 `tools/githooks/`；编排器自己的记录提交用 `--no-verify`，不受影响）。用户手动提交主题写 `[human]` 前缀，或加 `JENNY_HUMAN_COMMIT=1`；`Merge` 开头的合并提交自动放行；应急跳过：`JENNY_SKIP_HOOKS=1`。提交完成、请求验收前运行 `node tools/preflight.ts --task <任务 ID> --base develop`：退出码 0 才算过；2 表示 impact_scan 出现预测清单之外的变化，需要用户决策；1 是机械失败，按提示修复。核对提交标记也可以用下面的命令。
 
 **查询：**
 
@@ -89,11 +89,12 @@ git log --grep='^Task: T-20261103-r7-b1'                               # 某个�
 - **同一任务只有一份。** 接手后发现要改范围，先问用户，结论写进汇总。
 - **没做完也要写汇总：** 状态写 `⏸ 暂停`，写清楚进度和卡在哪里。
 - **验收不通过：** 派新任务，写新的交接文档，不要重开旧文档。
-- **起草自查清单（派发前 4 项核对，2026-11-26 起）**：
+- **起草自查清单（派发前 5 项核对，2026-11-26 起）**：
   1. 涉及收紧解析/检查边界的条款，起草前先在 `compiler/tests/spec_corpus/` 与 `compiler/tests/` 中 `grep` 核对现有用法，避免“收紧规则”与同单完成标准“新增拒绝 0”直接冲突；
   2. 依赖前置任务单的，核对前置决策单（`decisions/`），已拍板结论直接写入本单“用户已定”，不再重复列为待裁定项；
   3. 需要用户确认的口径一律靠决策单或在交接单末尾追加记录，**禁止写“由验收线把确认结果补记到前文某节”**；
-  4. 多单共用设计卡（如落在 `docs/plan/*.md` 而非任务日志）时，在交接单明确指定路径并提醒实施方在任务日志放双向链接与 `impact-predict`。
+  4. 多单共用设计卡（如落在 `docs/plan/*.md` 而非任务日志）时，在交接单明确指定路径并提醒实施方在任务日志放双向链接与 `impact-predict`；
+  5. **涉及 git 钩子或 CLI 入口的工具单，“完成标准”写明经真实入口跑一次**（`node tools/<工具>.ts …` 命令行入口，钩子还要经壳脚本触发一次真实 `git commit`）；只以 `import` 方式调用函数的单测不算（2026-11-26 用户定，起因：`T-20261126-orch-acceptance-self-commit` 单测全绿，真实入口却因循环导入撞顶层 `await` 死锁）。
 
 **模板：**
 
