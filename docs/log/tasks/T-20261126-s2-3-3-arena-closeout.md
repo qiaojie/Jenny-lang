@@ -244,12 +244,15 @@
 
 ### 0.13 影响预测（`impact-predict`）
 
-> 说明：`D261` 修复、`G-39` 临时链式 `get_mut()?.m()` 修复（全仓 `grep` 仅命中 `E0325-N1.jn` 内联数组 `as_slice()`，仍报 `E0325`）、`G-40` 维持 `E0345` 及 `gated` 清零均不改变任何既有 `spec_corpus` 语料的接受/拒绝判定；35 号 `A11-N1`/`A12-N1`/`A15-N1`/`A11-P1` 为 `mode=parse` → `mode=run` 升格（修改 [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)）；新增的 `D261`/`G-39`/`G-40` 正反例为新文件，不属于既有语料翻转。
+> 说明：`D261` 修复、`G-40` 维持 `E0345` 及 `gated` 清零均不改变任何既有 `.jn`/`.jni` 文件的接受/拒绝判定；`G-39`（用户决策 Q1 选 B 放行临时链式 `get_mut()?.m(...)`）在 `compiler/tests/` 中不改变任何既有语料，但在全仓 `docs/tests/` 历史验收探针中命中 2 条专门测试临时链式 `get_mut()?.m()` 的探针（handle 侧 `pc_stmt_method.jn`：`h.get_mut()?.i.bump()`；arena 侧 `h10_same_stmt.jn`：`p.get()?.score() + p.get_mut()?.bump()`），由 `E0106` 转为合法接受——按第 0 步核对补充 #6(c) 补入 `expected_new_accept`；35 号 `A11-N1`/`A12-N1`/`A15-N1`/`A11-P1` 为 `mode=parse` → `mode=run` 升格；新增的 `D261`/`G-39`/`G-40` 正反例为新文件，不属于既有语料翻转。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
-  "expected_new_accept": [],
+  "expected_new_accept": [
+    "docs/tests/2026-11-14_s2_2_2_batch2_probes/pc_stmt_method.jn",
+    "docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/adv2/h10_same_stmt.jn"
+  ],
   "expected_other_change": []
 }
 ```
@@ -344,6 +347,7 @@
 3. **`E0221` 误标 `gated` 同触点根治**：原 4 条 `[S2.3–S4.1]` 均来自 `ownership_checker.ts` `E0221` 把 `heap dyn Tr` 与泛型形参误记为 `gated`；修正为仅 `deferredIn(t)` 记 `gated`、现场局部识别 `heap dyn` 与含类型形参的非具体类型、其余未知片段记 `capability` 后，接受单元 `gated` 与 `capability` 均为 `0`，零诊断漂移。
 4. **反例运行级验证扩展 `LEAK` 捕获口径**：110 条 Arena 反例中 `E0327-N1..N3`、`E0515-N50`、`A12-N1` 共 5 条绕过静态检查后在 `jrt` 稳定触发 `LEAK`（印证 Arena 块不调析构钩子、禁止非 `ArenaStorable` 入域的运行期后果），`ref_exec --neg-arena` 将 `LEAK` 作为明确捕获类别单独列账，并由 `exec_tests.ts` `ANV-9` 独立锁死。
 5. **实施期 `fuzz` 新种子仅登记于批次文件**：按第 0 步核对补充 #2，实施期使用的 6 颗种子（试跑 `775151003`～`775151006` 与正式 `N=5000` 两颗 `775151007`/`775151008`）全部以 `phase: "IMPLEMENTING"` 登记在 [`docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json)，未改动全局 `docs/tests/fuzz_seeds.json`。
+6. **全仓 `impact_scan` 2 条 `docs/tests/` 历史探针按 `G-39` 转为接受**：`docs/tests/2026-11-14_s2_2_2_batch2_probes/pc_stmt_method.jn`（`h.get_mut()?.i.bump()`）与 `docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/adv2/h10_same_stmt.jn`（`p.get()?.score() + p.get_mut()?.bump()`）均为专门测试临时链式 `get_mut()?.m()` 的历史验收探针，随用户决策 Q1 选 B 放开 `G-39` 由 `E0106` 转为合法接受（第 0 步检索仅覆盖 `compiler/tests/`，现按第 0 步核对补充 #6(c) 补入 `impact-predict` `expected_new_accept`）；`compiler/tests/` 全量既有语料 0 变化。
 
 ---
 
