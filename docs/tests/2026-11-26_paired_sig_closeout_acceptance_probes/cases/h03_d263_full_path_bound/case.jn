@@ -1,0 +1,5 @@
+module case
+import case.a
+impl<T: case.a.Bd> Tr for W<T> {
+  fn f(self) -> i64 { return 1 }
+}

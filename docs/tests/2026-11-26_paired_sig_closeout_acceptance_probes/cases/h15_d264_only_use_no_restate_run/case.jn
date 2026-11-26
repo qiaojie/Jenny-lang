@@ -1,0 +1,10 @@
+module case
+impl S {
+  pub fn add(self) -> i64 { return self.x + S.STEP }
+}
+pub fn good() -> i64 {
+  val s: S = S { x: 1 }
+  val r: i64 = s.add() + K
+  assert(r == 8)
+  return r
+}

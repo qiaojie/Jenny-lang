@@ -1,0 +1,11 @@
+module case
+impl Gt for Holder {
+  type Item = str
+  fn a(self) -> Holder.Item { return self.s }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "abc" }
+  val r: i64 = h.a().len()
+  assert(r == 3)
+  return r
+}

@@ -1,0 +1,4 @@
+module case
+impl<T: Eq, U> Tr for W<T, U> {
+  fn f(self) -> i64 { return 1 }
+}

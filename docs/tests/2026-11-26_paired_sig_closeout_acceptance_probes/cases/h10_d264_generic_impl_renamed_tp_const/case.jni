@@ -1,0 +1,8 @@
+```jenny_decl
+module case
+pub struct W<T> { pub v: T }
+impl<T> W<T> {
+  pub const K: i64 = 1
+  pub fn a(self) -> i64
+}
+```

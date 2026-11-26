@@ -1,0 +1,3 @@
+check case.jn
+check case.jni
+run case.jn --fn f

@@ -1,0 +1,11 @@
+module case
+import case.dep.{Holder}
+pub fn f(s: str) -> str {
+  val h: Holder = Holder { s: s }
+  return h.get()
+}
+pub fn good() -> i64 {
+  val r: i64 = f("hello").len()
+  assert(r == 5)
+  return r
+}

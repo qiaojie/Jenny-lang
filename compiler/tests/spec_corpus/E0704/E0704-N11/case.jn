@@ -6,5 +6,3 @@
 // vnext: true
 
 module case
-
-pub static G_DOC: shared(mutex) Doc = new shared(mutex) Doc { a: BumpArena.new(64) }

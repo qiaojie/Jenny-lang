@@ -1,0 +1,2 @@
+module case
+pub fn foo(x: i64) -> i64 { return x }

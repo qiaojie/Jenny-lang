@@ -1,0 +1,5 @@
+module case
+impl Tr for S {
+  pub const K: i64 = 1
+  fn f(self) -> i64 { return self.x }
+}

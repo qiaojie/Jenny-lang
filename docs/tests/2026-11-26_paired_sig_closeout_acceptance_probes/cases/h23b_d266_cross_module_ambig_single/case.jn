@@ -1,0 +1,3 @@
+module case
+import case.dep
+pub fn f(h: dep.Holder) -> dep.Holder.Item { return 1 }

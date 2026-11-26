@@ -1,0 +1,9 @@
+// case: E0345-N355
+// spec: surface/02 §1（台账 D271 + 用户决策 Q1 选 A / Q2）：以 .jn 为入口检查时同步检查配对 .jni 声明区常量初值，防止类型错误常量逃过 check .jn 报 illtyped
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0345 的反例，不执行
+
+module case
+pub fn good() -> i64 { return BAD }

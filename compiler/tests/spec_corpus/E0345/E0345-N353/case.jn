@@ -1,0 +1,11 @@
+// case: E0345-N353
+// spec: next/01 §1.1 第 3 条（台账 D266 配对自由函数声明位，对照 E0345-N356.jn）：双 trait 同名 Item 下自由函数形参 Holder.Item 在 .jni 声明处报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0345 的反例，不执行
+
+module case
+impl Gt for Holder { type Item = str; fn a(self) -> str { return self.s } }
+impl Gn for Holder { type Item = i64; fn b(self) -> i64 { return 7 } }
+pub fn g(x: Holder.Item) -> i64 { return 1 }

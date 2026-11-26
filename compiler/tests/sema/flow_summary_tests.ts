@@ -1438,7 +1438,7 @@ pub fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
   assert.ok(model.assocBounds?.get("Gt.Item")?.includes("NonView") !== true, "无 NonView 约束的 Gt.Item 不得含 NonView");
 });
 
-test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离）：.jni 同时含违例默认体与无关声明错误时，检 .jni 不翻倍、检 .jn 不泄漏无关错误", () => {
+test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离 + D271 Q2-A 双侧对称不翻倍）：.jni 含违例默认体与声明错误时，checkFile(.jni/.jn) 均恰报 2 条不翻倍，checkModule 仅抽默认体不泄漏 BadS", () => {
   withTmpDir((dir) => {
     const jniPath = join(dir, "case.jni");
     const jnPath = join(dir, "case.jn");
@@ -1464,13 +1464,22 @@ test("T55 D247-C（核对补充 #5 .jni 诊断严格隔离）：.jni 同时含�
     assert.equal(jniCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 2,
       `检 .jni 须恰报 2 条 E0203（BadS 1 条 + BadDef.leak 1 条，不翻倍），实得：[${jniCodes.join(", ")}]`);
 
+    // 2026-11-26 用户决策 Q2-A（台账 D271/D264）：checkFile(.jn) 一并检查配对 .jni 的 jenny_decl 与 jenny_test，
+    // 须与 checkFile(.jni) 结论对称（恰报 BadS 1 条 + BadDef.leak 1 条，绝不翻倍）
     const rJn = checkFile(jnPath, false);
     const jnCodes = [
       ...rJn.current.segs.flatMap((s) => s.diagnostics.map((d) => d.code)),
       ...rJn.paired.map((p) => p.diag.code),
     ];
-    assert.equal(jnCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 1,
-      `检 .jn 须恰报 1 条 E0203（仅 BadDef.leak，不泄漏 BadS），实得：[${jnCodes.join(", ")}]`);
+    assert.equal(jnCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 2,
+      `检 .jn 须与 .jni 对称恰报 2 条 E0203（BadS 1 条 + BadDef.leak 1 条，不翻倍），实得：[${jnCodes.join(", ")}]`);
+
+    // sema/check.ts 单层 traitDefaultOnly(bp) 隔离不变式仍由 checkModule 直接锁定（不泄漏 BadS）
+    const bpAst = parseSource(readFileSync(jniPath, "utf8"), jniPath).inputs[0]!.ast;
+    const jnAst = parseSource(readFileSync(jnPath, "utf8"), jnPath).inputs[0]!.ast;
+    const modCodes = checkModule(jnAst, [bpAst]).map((d) => d.code);
+    assert.equal(modCodes.filter((c) => c === "E0203_VIEW_STRUCT_ESCAPE").length, 1,
+      `checkModule(.jn, [bp]) 须恰报 1 条 E0203（仅 BadDef.leak，不泄漏 BadS），实得：[${modCodes.join(", ")}]`);
   });
 });
 

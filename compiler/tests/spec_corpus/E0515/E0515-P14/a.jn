@@ -1,3 +1,2 @@
 module case.a
-pub const K: i64 = 5
 pub struct Gn<const N: i64> { pub d: [N]u8 }

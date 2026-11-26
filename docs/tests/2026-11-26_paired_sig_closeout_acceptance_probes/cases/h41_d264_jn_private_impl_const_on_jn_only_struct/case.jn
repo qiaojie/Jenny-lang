@@ -1,0 +1,7 @@
+module case
+struct P { x: i64 }
+impl P {
+  const K: i64 = 1
+  pub const J: i64 = 2
+}
+pub fn f() -> i64 { return P.K }

@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+pub struct W<T> { pub v: T }
+impl<T: Eq> W<T> {
+  pub fn a(self) -> i64
+}
+impl<T: Hash> W<T> {
+  pub fn b(self) -> i64
+}
+```

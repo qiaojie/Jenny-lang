@@ -1,0 +1,10 @@
+// case: E0317-N26
+// spec: surface/02 §1（台账 D264，用户 2026-11-26 裁定）：配对模块中 .jn 以无修饰符或不同类型/初值重述 .jni 顶层 const 仍报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 的反例，不执行
+
+module case
+const LIM: i32 = 20
+pub fn good() -> i64 { return 1 }

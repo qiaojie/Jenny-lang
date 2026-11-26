@@ -1,0 +1,2 @@
+run case.jn --fn f
+run case.jn --fn h

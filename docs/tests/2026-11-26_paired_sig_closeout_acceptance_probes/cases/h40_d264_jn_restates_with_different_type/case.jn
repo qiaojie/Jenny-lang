@@ -1,0 +1,3 @@
+module case
+const K: str = "x"
+pub fn f() -> i64 { return 1 }

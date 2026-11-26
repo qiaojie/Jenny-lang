@@ -45,7 +45,7 @@ import {
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
-import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0304, E0340, E0339, E0305 } from "./codes.ts";
+import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339, E0305 } from "./codes.ts";
 import {
   INT_BYTES,
   intLitValue,
@@ -66,10 +66,11 @@ import {
   OPAQUE_SPAN,
   nestedRefAfterSubst,
   isAbstractAssocProj,
+  isConcreteAssocProj,
   isUnresolvedConcreteProj,
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";
-import { type DeclIndex, assocTraitLookup, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor } from "./decl_index.ts";
+import { type DeclIndex, assocTraitLookup, traitImplMatch, pickProvider, dropProviderFor, explicitEqFor, resolveAssocChainResult } from "./decl_index.ts";
 import { diag, errReportedAt, knownName, expandTypeAlias, scalarOfResolved, uOf, type DeclCheckCtx } from "./context.ts";
 import { showType, expandTargetAlias, evalConstVal, evalConstDeclByKey, fitConstInt, normalizeTy } from "./ctfe.ts";
 
@@ -1212,6 +1213,26 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
         if (INTERNAL_BUILTIN_TYPES.has(head) && head !== "Result" && head !== "Option") {
           diag(dc, E0339, `编译器内部哨兵类型 \`${head}\` 不允许在用户源码中直接引用`, tSpan);
+        }
+        // 台账 D266（用户决策 Q1 选 A、设计卡 FC-5）：具体关联类型投影存在多 impl 同名绑定歧义时，在声明/类型位直接报 E0345
+        if (isUnresolvedConcreteProj(t) && !(t.declKey !== undefined && t.declKey.startsWith("?"))) {
+          const segs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+          const base: TypeExpr = {
+            ...t,
+            path: t.path.slice(0, segs),
+            segArgs: t.segArgs.slice(0, segs),
+            declSegs: isConcreteAssocProj(t) ? t.declSegs : undefined,
+            projTrait: undefined,
+          };
+          const ar = resolveAssocChainResult(dc.in.idx, base, t.path.slice(segs), t.projTrait);
+          if (ar.kind === "ambiguous") {
+            diag(
+              dc,
+              E0345,
+              `具体关联类型投影 \`${t.path.join(".")}\` 存在歧义：宿主 \`${t.path.slice(0, segs).join(".")}\` 有 ${ar.count} 个 impl 绑定了同名关联类型 \`${ar.assocName}\`，无法按 next/01 §1.1 唯一归一（在 impl 内请改写 \`Self.${ar.assocName}\`）`,
+              tSpan,
+            );
+          }
         }
         const declKey = nomName(t);
         const decl =

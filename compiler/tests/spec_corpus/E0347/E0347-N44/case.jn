@@ -1,0 +1,10 @@
+// case: E0347-N44
+// spec: surface/02 §2（台账 D271，同构 a5h_private_foo）：以 .jn 为入口检查配对 .jni 测试区时不可见 .jn 私有函数，报 E0347
+// expect: E0347
+// mode: run
+// milestone: M5
+// exec: skip 报 E0347 的反例，不执行
+
+module case
+fn foo(x: i64) -> i64 { return x }
+pub fn run() -> i64 { return foo(1) }

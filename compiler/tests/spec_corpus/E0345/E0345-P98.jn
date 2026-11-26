@@ -1,0 +1,21 @@
+// case: E0345-P98
+// spec: next/01 §1.1 第 3 条（台账 D266 第 0 步核对补充 #4）：Holder 仅实现单个 trait Gt 时，impl 方法签名写具体投影 -> Holder.Item 仍经单源归一匹配 Self.Item 且 jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Holder { s: str }
+trait Gt {
+  type Item
+  fn get(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> Holder.Item { return self.s }
+}
+pub fn good() -> i64 {
+  val h: Holder = Holder { s: "xyz" }
+  val r: i64 = h.get().len()
+  assert(r == 3)
+  return r
+}

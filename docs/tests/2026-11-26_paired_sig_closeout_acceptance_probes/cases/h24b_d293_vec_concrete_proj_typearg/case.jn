@@ -1,0 +1,11 @@
+module case
+pub struct Holder { pub s: i64 }
+pub trait Gt {
+  type Item
+  fn a(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = i64
+  fn a(self) -> i64 { return self.s }
+}
+pub fn k(x: Vec<Holder.Item>) -> i64 { return 1 }

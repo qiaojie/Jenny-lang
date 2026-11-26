@@ -1,0 +1,9 @@
+// case: E0345-N354
+// spec: surface/02 §2（台账 D271，同构 a5g_foo_sig）：以 .jn 为入口检查时同样检查配对 .jni 的 jenny_test 区，类型不符报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 报 E0345 的反例，不执行
+
+module case
+pub fn foo(x: i64) -> i64 { return x }

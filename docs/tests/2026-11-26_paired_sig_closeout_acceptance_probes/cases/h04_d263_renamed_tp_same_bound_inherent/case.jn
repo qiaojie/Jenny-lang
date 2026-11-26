@@ -1,0 +1,4 @@
+module case
+impl<U: Hash + Eq> W<U> {
+  pub fn a(self) -> i64 { return 1 }
+}

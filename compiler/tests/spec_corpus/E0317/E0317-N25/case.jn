@@ -1,0 +1,12 @@
+// case: E0317-N25
+// spec: surface/02 §1（台账 D264，用户 2026-11-26 裁定）：配对模块中 .jn 重述 .jni 已声明的 impl 关联常量一律报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 的反例，不执行
+
+module case
+impl S {
+  pub const STEP: i64 = 2
+  pub fn add(self) -> i64 { return self.x }
+}

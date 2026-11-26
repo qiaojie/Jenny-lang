@@ -1,0 +1,3 @@
+module case
+import case.dep.{Holder}
+pub fn foo(h: Holder) -> i64 { return h.get().len() }

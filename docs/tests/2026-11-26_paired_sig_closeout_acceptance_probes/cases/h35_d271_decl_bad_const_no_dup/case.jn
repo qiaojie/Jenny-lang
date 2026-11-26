@@ -1,0 +1,2 @@
+module case
+pub fn f() -> i64 { return BAD }

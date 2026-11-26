@@ -1,0 +1,4 @@
+module case
+import case.dep.{Holder}
+pub fn g(x: i64) -> i64 { return x }
+pub fn f(h: Holder) -> Holder.Item? { return null }

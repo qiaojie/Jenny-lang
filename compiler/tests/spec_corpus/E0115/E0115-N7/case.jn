@@ -1,0 +1,11 @@
+// case: E0115-N7
+// spec: surface/02 §1（台账 D264）：配对模块中 .jn 声明未在 .jni 出现的顶层 @tls pub static 报 E0115
+// expect: E0115
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip 报 E0115 的反例，不执行
+
+module case
+@tls pub static EXTRA: i64 = 1
+pub fn good() -> i64 { return EXTRA }

@@ -1,0 +1,12 @@
+// case: E0114-N44
+// spec: surface/02 §1（台账 D263，第 0 步核对补充 #5）：.jn 单个固有 impl 合并实现 .jni 中两个同目标不同约束的固有 impl 块，失败关闭报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+impl<T: Eq> W<T> {
+  pub fn a(self) -> i64 { return 1 }
+  pub fn b(self) -> i64 { return 2 }
+}

@@ -1,0 +1,8 @@
+module case
+import case.dep
+impl Gl for Holder {
+  type Item = i64
+  fn get(self) -> i64 { return self.n }
+}
+pub fn f() -> i64 { return 1 }
+pub fn g() -> str { return "x" }

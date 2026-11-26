@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+pub const BASE: i64 = 40
+pub struct S { pub x: i64 }
+impl S {
+  pub const STEP: i64 = 2
+  pub fn add(self) -> i64
+}
+pub fn good() -> i64
+```

@@ -64,15 +64,15 @@
 | [**D252**](#d252) | `.jni` 测试段与 `.jn` 实现段对用户 `struct` 求 `typeid` 不一致 | S2.3-1b 验收 | sema/type_id.ts / jrt | 🟡 Minor | 开放 | 待排期 |
 | [**D259**](#d259) | 借用层泛型字段关联投影未记 trait，双 trait 误报 `E0211` | assoc-proj 返工 | verify/borrow_cfg/ | 🟡 Minor | 开放 | 待排期 |
 | [**D261**](#d261) | `var r = p.get()?` 偏严挂同函数 `BumpArena` 域锁误报 `E0202` | S2.3-2a 第 0 步 | ownership_checker.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #2 |
-| [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
-| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
-| [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
-| [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
+| [**D263**](#d263) | 配对 `.jni`/`.jn` 的 `impl` 级类型形参约束不一致漏报 `E0114` | D258 第 0 步 | frontend/blueprint_signature.ts | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
+| [**D264**](#d264) | 配对 `.jni`/`.jn` 的 `const`/`static` 声明不一致漏报 `E0114` | D258 第 0 步 | blueprint_signature.ts + 规范 | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
+| [**D265**](#d265) | 配对比较未归一具体关联投影 `Host.Name` 致误报 `E0114` | D258 验收 | frontend/blueprint_signature.ts | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
+| [**D266**](#d266) | 配对 `.jni` 签名含歧义具体投影 `Holder.Item` 声明处漏报 | D258 返工复核 | frontend/blueprint_signature.ts | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
 | [**D267**](#d267) | 闭包体内 `expr?` 作语句时检查器抛 `TyCoverageError` 崩溃 | S2.3-2b 验收 | sema 闭包定型 | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
 | [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 已验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
-| [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 已排单 | B-20261126-paired-sig-closeout |
+| [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 已验收 | B-20261126-paired-sig-closeout |
 | [**D274**](#d274) | `jrt` 未实现顶层 `static` / `@tls static` 代码生成，运行报未定义名字 | D242/D245 第 0 步 | backend/js/gen.ts | 🟡 Minor | 开放 | 随 vNext（static 运行期） |
 | [**D275**](#d275) | `@tls static` 未检查 `TreeOnly` 载荷漏报 `E0335` | D242/D245 第 0 步 | decl_check/decl_rules.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D276**](#d276) | `val` 解构里的 `own` 字段模式从不可消费的值（只读形参、静态）移出漏报 `E0211` | D242/D245 复核验收（返工 2） | ownership_checker.ts | 🔴 Major | 已排单 | 并入 D165，随 P-29 第一步 |
@@ -85,8 +85,11 @@
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
 | [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 开放 | 待排期 |
 | [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 开放 | 待排期 |
+| [**D290**](#d290) | 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃 | paired-sig-closeout 第 0 步核对补充 #7 | decl_check / sema `CallExpr` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 开放 | 待排期 |
 | [**D292**](#d292) | 模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a” | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 名字解析 | 🟡 Minor | 开放 | 待排期 |
+| [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
+| [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -803,6 +806,8 @@
 - **状态轨迹**：
   - 开放（Minor，漏报；`D258` 范围外既有问题，待另行排期）
   - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`）
+  - → **已修，待独立验收**（2026-11-26，`T-20261126-paired-sig-closeout`，提交 `a65eebbe`，根本解决：`frontend/blueprint_signature.ts` 新增 `implTypeParamDiffs` 比较配对 `impl` 级 `typeParams` 与跨多约束固有 `impl` 失败关闭，补 `E0114-N42`～`N45`、`E0114-P22`）
+  - → **已验收（根本，报告 2026-11-26_paired_sig_closeout_acceptance.md）**
 
 ### D264
 
@@ -818,6 +823,8 @@
   - 开放（Minor，漏报；`D258` 范围外既有问题，待另行排期）
   - → **用户 2026-11-26 裁定**：`.jn` 不需要重述 `.jni` 已声明的 `const` / `static`，改为禁止重述，以简化实现——配对模块中 `.jn` 重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，一律报 `E0317_DUPLICATE_NAME`（重复声明），不再做逐成分一致性比较；`.jn` 出现 `.jni` 未声明的 `pub const` / `pub static` 仍报 `E0115`。落地时同批改 surface/02 §1（配对规则补一条）与 next/08 `E0317` 说明（`diag-sync`），补正反例，`impact_scan` 核查全仓既有重述；状态：已拍板，待排期
   - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，规范同批改 surface/02 §1 与 next/08 `E0317`）
+  - → **已修，待独立验收**（2026-11-26，`T-20261126-paired-sig-closeout`，提交 `ec3e4371` / `338d087b`，根本解决：同批改 `surface/02 §1`、`next/08` `E0317` 与 `blueprint_signature.ts`，禁重述顶层 `const`/`static` 与 `impl` 关联常量报 `E0317`，连带补齐 `impl` 未声明 `pub const` 报 `E0115`；改写 5 处语料并补 `E0317-N23`～`N26`、`P10`、`E0115-N5`～`N7`）
+  - → **已验收（根本，报告 2026-11-26_paired_sig_closeout_acceptance.md）**
 
 ### D265
 
@@ -832,6 +839,8 @@
 - **状态轨迹**：
   - 开放（Minor，误拒；基线既有，`D258` 范围外，待另行排期）
   - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，与 `D266` 同一入口）
+  - → **已修，待独立验收**（2026-11-26，`T-20261126-paired-sig-closeout`，提交 `63b56f4a`，根本解决：`blueprint_signature.ts` 接入 `decl_index.ts` `resolveAssocChain` 唯一入口做分侧具体关联投影归一，`L15` 探针翻绿，补 `E0114-P23`、`E0114-P24`）
+  - → **已验收（根本，报告 2026-11-26_paired_sig_closeout_acceptance.md）**
 
 ### D266
 
@@ -846,6 +855,8 @@
 - **状态轨迹**：
   - 开放（Minor，基线既有，`D258` 范围外，建议与 `D265` 同单处理）
   - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`，与 `D265` 同一入口）
+  - → **已修，待独立验收**（2026-11-26，`T-20261126-paired-sig-closeout`，提交 `63b56f4a`，根本解决：按用户决策 Q1-A 在 `decl_index.ts` 提供三态 `resolveAssocBindingResult`/`resolveAssocChainResult`、`bounds.ts:walkTypes` 对歧义具体投影在声明位报 `E0345`、删除 `blueprint_signature.ts` `base === env.selfType` 与 `decl_rules.ts:100` `selfName` 捷径，同步 `next/01 §1.1` 与 `next/08` `E0345`，补 `E0345-N352`～`N353`、`N356`～`N357`、`E0345-P98`）
+  - → **已验收（根本，报告 2026-11-26_paired_sig_closeout_acceptance.md）**
 
 ### D267
 
@@ -921,6 +932,8 @@
 - **状态轨迹**：
   - 开放（Minor，基线既有，与 `D267` / `D268` 根因独立，本单不修，待排期）
   - → 已排单（2026-11-26，配对比较收口单：批次 `B-20261126-paired-sig-closeout` `T-20261126-paired-sig-closeout`）
+  - → **已修，待独立验收**（2026-11-26，`T-20261126-paired-sig-closeout`，提交 `145f7533` / `338d087b`，根本解决：`check_file.ts:frontendRun` 对 `.jn` 入口同循环检查配对 `.jni` 的 `jenny_decl` 与 `jenny_test` 全部段，`check`/`run` 共用唯一入口，补 `E0345-N354`、`E0347-N44`、`E0345-N355` 及真实 CLI 入口测试 `tests/diagnostics/run_tests.ts` #23）
+  - → **已验收（根本，报告 2026-11-26_paired_sig_closeout_acceptance.md）**
 
 ### D274
 
@@ -1087,6 +1100,19 @@
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 正例实测登记，基线既有，与 `D287` 检查器范围独立）
 
+### D290
+
+> **配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃**
+
+- **来源**：`T-20261126-paired-sig-closeout` 第 0 步核对补充 #7（2026-11-26，`claude-acceptance` 发现、`agy-code` 按 `ledger_seq.ts alloc` 领号登记；基线 `9bdcdffb` 既有，与配对签名比较根因独立）
+- **归属**：编译器（`verify/decl_check` / `sema` 配对模块下无 `self` 关联函数 `CallExpr` 定型）
+- **运行违例**：否（内部崩溃 `TyCoverageError`，失败关闭）
+- **现象**：配对 `.jni` 声明 `pub struct Lim { pub x: i64 }` 与 `impl Lim { pub fn get() -> i64 }`，`.jn` 实现 `impl Lim { pub fn get() -> i64 { return 1 } }` 并在 `pub fn good() -> i64 { return Lim.get() }` 中调用时，`jenny check` 抛出内部错误 `TyCoverageError`（`CallExpr` 缺少 `ty`）
+- **复现**：配对 `case.jni`（含 `pub struct Lim` + `impl Lim { pub fn get() -> i64 }`）与 `case.jn`（实现 `Lim.get()` 并在 `good()` 中 `return Lim.get()`），执行 `node compiler/src/jenny.ts check case.jn`
+- **修法 / 关闭条件**：查清配对模式下无 `self` 关联函数调用 `Lim.get()` 的 `CallExpr` 定型为何未回写 `ty` 并修复；补配对正例（`check` 零诊断且 `jrt` 跑通）
+- **状态轨迹**：
+  - 开放（Minor，内部崩溃；2026-11-26 `T-20261126-paired-sig-closeout` 范围外登记，待排期）
+
 ### D291
 
 > **被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时，`jrt` 不在语句末析构该临时，运行报 `[LEAK]`（起点就有）**
@@ -1112,6 +1138,32 @@
 - **修法 / 关闭条件**：`gen.ts` 对模块限定常量路径按决议符号发射常量引用；补模块限定常量 `jrt` 正例
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `claude-acceptance` 验收登记，基线既有，与本单根因独立）
+
+### D293
+
+> **泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347`**
+
+- **来源**：`T-20261126-paired-sig-closeout` 验收留出探针（2026-11-26，`claude-acceptance`，[报告](../tests/2026-11-26_paired_sig_closeout_acceptance.md) §4 探针 `h24b`、`h24c`；merge-base 基线副本同样复现，与本单根因独立）
+- **归属**：编译器（`resolve/resolver.ts` 类型实参解析，疑与 `resolveTypeArgAsConstExpr` 的“关联常量实参”分支有关，参见 `D218`）
+- **运行违例**：否（误拒，失败关闭）
+- **现象**：`Holder` 只有一个 `impl Gt for Holder { type Item = i64 }` 时，`pub fn k1(x: Bx<Holder.Item>) -> i64` 与 `pub fn k(x: Vec<Holder.Item>) -> i64` 在类型实参位报 `E0347`“`Holder.Item` 既不是类型也不是已知的关联常量”；同一投影写在非实参位（`x: Holder.Item?`、返回类型）可以归一通过，抽象投影 `Bx<T.Item>` 也通过。按 next/01 §1.1 第 3 条，唯一绑定的具体投影应归一为 `i64`
+- **复现**：单文件 `case.jn`：`pub struct Holder { pub s: i64 }`、`pub struct Bx<T> { pub v: T }`、`trait Gt { type Item; fn a(self) -> Self.Item }`、`impl Gt for Holder { type Item = i64; fn a(self) -> i64 { return self.s } }`、`pub fn k1(x: Bx<Holder.Item>) -> i64 { return 1 }`，`node compiler/src/jenny.ts check case.jn`
+- **修法 / 关闭条件**：类型实参位先按类型路径解析具体关联投影（经 `decl_index.resolveAssocChain` 唯一入口归一），解析不到类型时才尝试关联常量实参；补正例（唯一绑定接受并 `jrt` 跑通）与歧义宿主反例（按 `D266` 口径报 `E0345`）
+- **状态轨迹**：
+  - 开放（Minor，误拒；2026-11-26 `T-20261126-paired-sig-closeout` 验收范围外登记，待排期）
+
+### D294
+
+> **`jrt` 不支持模块限定的跨模块常量 `a.K`，报 `unrunnable`“未定义的名字 `a`”**
+
+- **来源**：`T-20261126-paired-sig-closeout` 验收留出探针（2026-11-26，`claude-acceptance`，[报告](../tests/2026-11-26_paired_sig_closeout_acceptance.md) §4 探针 `h16`、`h16c`；merge-base 基线副本同样复现，与本单根因独立）
+- **归属**：编译器（`backend/js` 参考执行代码生成）
+- **运行违例**：否（失败关闭，`unrunnable`）
+- **现象**：同包两模块，`case.a` 的 `.jni` 声明 `pub const K: i64 = 9` 与 `pub fn g() -> i64`；`case.jn` 写 `import case.a` 后，`pub fn f() -> i64 { return a.g() }` 可以 `run --fn f` 通过，`pub fn h() -> i64 { return a.K }` 却 `check` 零诊断、`run --fn h` 报 `unrunnable`“未定义的名字 `a`”。`D264` 落地后 `.jn` 不再重述常量，跨模块读常量只能走模块限定或成员导入，这一缺口更易碰到
+- **复现**：`Tapestry.toml`（`name = "case"`）+ `a.jni`（上述两项）+ `a.jn`（实现 `g`）+ `case.jn`（上述 `f`、`h`），执行 `node compiler/src/jenny.ts run case.jn --fn h`
+- **修法 / 关闭条件**：`jrt` 为模块限定的常量引用生成取值代码（与 `a.g()` 同路径）；补 `run` 正例断言取值
+- **状态轨迹**：
+  - 开放（能力缺口；2026-11-26 `T-20261126-paired-sig-closeout` 验收范围外登记，待排期）
 
 ## 临时措施
 

@@ -28,6 +28,7 @@
     - **字段默认值**（`P-26` §4.5 `12a`）：`.jn` 可省略字段默认值以沿用 `.jni`；两侧都写须一致；`.jn` 不可在 `.jni` 无默认值的字段上单方面新增默认值，违者报 `E0114`；
     - **`invariant`**（沿用本节“契约免重复”条款）：`.jn` 可省略以沿用 `.jni`；两侧都写须一致；`.jn` 不可在 `.jni` 无 `invariant` 时单方面新增，违者报 `E0114`；
   - **`impl` 关联类型绑定**（2026-11-25 澄清，台账 `D258`）：配对 `impl` 实体中，`type Name = Type` 属于该 `impl` 的声明成分；`.jni` 与 `.jn` 两侧都写了同一关联类型绑定时，必须按上述类型身份口径（展开别名、按 `declKey` 区分同名异源、`impl` 形参按位置归一）解析到同一类型，否则在 `.jn` 的 `impl` 处报 `E0114`（`.jn` 省略绑定由 `E0511` 报告，不重复报 `E0114`）；
+  - **`const` / `static` 禁重述**（2026-11-26 用户裁定，台账 `D264`）：配对模块中 `.jn` 不得重述 `.jni` 已声明的顶层 `const` / `static` 或 `impl` 关联常量，违者一律在 `.jn` 重述处报 **`E0317_DUPLICATE_NAME`**（不做逐成分一致性比较）；`.jn` 中未在 `.jni` 声明的 `pub const` / `pub static`（含 `impl` 内 `pub const`）仍报 **`E0115_PUB_ITEM_NOT_IN_BLUEPRINT`**，私有项留在 `.jn` 不报；
   - **未在蓝图声明的 `pub` 项**（台账 `D198`）：配对模块中 `.jn` 声明了未在 `.jni` 出现的 `pub` 项（`pub fn`、`impl` 中的 `pub fn`、`pub struct` / `enum` / `error` / `trait` / `type` / `const` / `static`）报 **`E0115_PUB_ITEM_NOT_IN_BLUEPRINT`**；私有项留在 `.jn` 不报；
 - **契约免重复**：`jenny_decl` 中的 `requires`/`ensures`/`invariant` 无需在 `.jn` 重写，编译器自动织入 `.jn` 函数入口与出口；
 - **`impl` 配对按实体目标模式**（2026-11-04 `P-24` / `S2.1b-3`）：`.jn` 的 `impl` 块与 `.jni` 声明按完整目标模式配对（trait 维度 + 泛型实参；形参按位置归一），不只按类型头——`impl W<i32>` 与 `impl W<u8>`、固有 `impl` 与 trait `impl` 均为不同 `impl` 实体，不互为配对（匹配与不相交规则见 [next/01 §1.5](../next/01_traits_and_generics.md)）；

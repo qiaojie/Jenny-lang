@@ -104,3 +104,59 @@
 
 1. 全部改动提交到 `orch/T-20261126-paired-sig-closeout`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-paired-sig-closeout` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr）
+
+- **选择：** A（（推荐）Q1 声明处统一报 E0345 + Q2 .jn 入口同检配对 .jni 的 jenny_decl 与 jenny_test 全部段）；动作：resume（→ STEP0_IMPL）
+- **说明：** 选A
+- **拍板人与时间：** human，2026-11-26 21:15:41 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-26）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- impact-predict 补漏：把 compiler/tests/spec_corpus/E0345/E0345-N320.jn 加进 expected_other_change。理由：impact_scan 的比较键按“文件:行:列 码”算，Q1-A 会在第 24 行形参 `OwnedBuf.Item` 处新增一条声明处 E0345，基线只有 25:3 的 E0211 和 25:10 的 E0345。另外，交接单 §6 #3 要求默认与 --allow-vnext 各给一遍预测：请拆成两份，或明确写出“两遍清单逐项相同”，并说明 E0118-N8 等只在 vnext 下才有结论的文件归在哪一份。
+- D266 歧义投影扫描补全范围：设计卡 §2.3 只扫了 spec_corpus、library/std、benchmarks、docs/tests。请按 impact_scan 的实际范围重扫一遍：全仓 .jn/.jni，只排除 docs/design/archive、node_modules、.git，要包括 library/archive 与 compiler/tests 下 spec_corpus 以外的目录。新命中逐条进 impact-predict。
+- D266 口径写全：清理 decl_rules.ts keyNorm 的 `t.path[0] === selfName` 分支后，歧义的 `Holder.Item` 不再归一，会和 trait 侧的 `Self.Item` 对不上，可能连带报 E0511；配对写法下，.jni 的 `Holder.Item` 不归一，.jn 写 i64，也可能在 .jn 处连带报 E0114。请在日志里逐条写出 R01s（单文件）、R01（配对，check case.jn 与 check case.jni 分别列）的完整诊断码集合与位置，并说明连带的 E0511/E0114 是否出现。结论要和交接单 §3 第 2 条一致：单文件和配对在 .jni 声明处报同码、同位置。叠报写进“需留意事项”，不得借此新增规范未写的抑制或拒绝规则。
+- keyNorm 清理补一个回归正例和一刀撤回变异：Holder 只实现一个 trait（唯一绑定）时，impl 方法写 `fn b(self) -> Holder.Item` 仍要接受，sigCompat 的所有调用点都要传入 idx。撤回变异单列一刀：恢复 decl_rules.ts 的 selfName 快捷分支，看哪些探针转红，转红结果写进日志。
+- D263 固有 impl 配对补一格：.jn 同一个 impl 块里的方法同时对应 .jni 里多个约束不同、目标相同的固有 impl 块时，设计卡没写怎么配对。请写明这种情况按失败关闭处理（无法唯一配对时不得静默放过），并补一条探针。
+- 规范与生成物对齐（不扩语义）：next/08 的 E0317 行“出处”列补 surface/02 §1，E0345 行“出处”列补 next/01 §1.1 第 3 条。按 spec_change_sop §3 第 3 步，请核对 next/01 §1.1 第 3 条正文是否需要同步补一句“歧义具体投影不归一，声明/类型位报 E0345（用户 2026-11-26 Q1-A，台账 D266）”，文字与决策单一致。若认为超出决策单“仅补 next/08”的范围，写进日志“需留意事项”，交验收线裁定。
+- 登记范围外既有崩溃：用 node tools/ledger_seq.ts alloc 领号登记。复现方式：.jni 写 `impl Lim { pub fn get() -> i64 }`，.jn 实现后在 `pub fn good() -> i64 { return Lim.get() }` 里调用，jenny check 抛 TyCoverageError（CallExpr 无类型）。本单不修。D264 的正例和反例语料避开“.jn 调 .jni 声明的无 self 关联函数”这种写法，免得被这个崩溃干扰。
+- fuzz 种子：编排器在 IMPLEMENTING 阶段若已预建本批次的 fuzz_seeds.json，以表里实际号段为准；没有预建时，按设计卡算出的 [198873000, 198874000) 建表登记。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方：** `agy-code`（分支 `orch/T-20261126-paired-sig-closeout`，对照基准 `origin/develop` / `9bdcdffb`）
+- **已完成项（全部为根本解决，0 临时补丁、0 新增平行状态表）：**
+  1. **`D263`（提交 `a65eebbe`）：** `frontend/blueprint_signature.ts` 新增 `implTypeParamDiffs`，配对比较 `impl` 级 `typeParams`（含约束别名、超 trait 闭包、类型并集、`const` 泛型形参及跨多约束固有 `impl` 失败关闭）；新增 `E0114-N42`～`N45`、`E0114-P22`。
+  2. **`D271` + Q2-A（提交 `145f7533`、`338d087b`）：** `check_file.ts:frontendRun`（`check`/`run` 唯一共用入口）对 `.jn` 入口同循环检查配对 `.jni` 无解析错误的 `jenny_decl` 与 `jenny_test` 全部段（段坐标映射 + 防双偏移去重）；新增 `E0345-N354`、`E0347-N44`、`E0345-N355` 及真实 CLI 入口测试 `tests/diagnostics/run_tests.ts` #23，对齐 `flow_summary_tests.ts` `T55`。
+  3. **`D264`（提交 `ec3e4371`、`338d087b`）：** 同批更新 `surface/02 §1`、`next/08` `E0317`（出处补 `surface/02 §1`，`diag-sync` 幂等）；`blueprint_signature.ts` 对 `.jn` 重述 `.jni` 已声明的顶层 `const`/`static` 及 `impl` 关联常量一律报 `E0317`，连带补齐 `impl` 未声明 `pub const` 报 `E0115`；改写 5 处既有语料（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`、`E0515-P16/{a.jni,a.jn}`）；新增 `E0317-N23`～`N26`、`E0317-P10`、`E0115-N5`～`N7`。
+  4. **`D265` + `D266`（提交 `63b56f4a`）：** `decl_index.ts` 提供三态 `resolveAssocBindingResult` / `resolveAssocChainResult` 唯一真值源；`blueprint_signature.ts` 删除 `base === env.selfType -> expandSelfAssoc` 捷径，分侧构建 `bpIdx`/`imIdx`（`try/finally` 保护 `activeNames`）统一调用 `resolveAssocChain`；`bounds.ts:walkTypes` 按 Q1-A 对歧义具体投影在声明/类型位报 `E0345`；清理 `decl_rules.ts:100` `t.path[0] === selfName` 捷径；同步 `next/01 §1.1 第 3 条` 与 `next/08` `E0345`（出处补 `next/01 §1.1 第 3 条`）；新增 `E0114-P23`、`E0114-P24`、`E0345-N352`～`N353`、`N356`～`N357`、`E0345-P98`；`D258` 探针 `L15` 翻绿、`R01`/`R01s`/`R02` 全部稳定拦截。
+  5. **第 0 步核对补充全部落实：** 领号登记范围外基线崩溃 [`D290`](../ledger/compiler.md#d290)；新建本批次 `docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json` 登记种子 `198873000`；补齐全仓 `D266` 扫描、`R01s`/`R01` 完整诊断集与位置、`keyNorm` 正例与独立撤回变异 `M4b`、`D263` 跨多约束固有块失败关闭 `E0114-N44`。
+- **提交态实测验证（导出副本 `338d087b`）：**
+  - 四个 `*-check` + `tsc` 0 错误 + `docs_audit` 失效链接 0 + `patch_census` 0 增量（`S=51, F=21, T=6, R=300, W=108, K=38, G=9`）；
+  - 全量 `regress.ts` **41 / 41 全部通过**（E16 `2311` 条：`run 2282/2282`、gap `25`、known `4`；E11 `23` 通过；E23/E24 健全性缺陷 `0/0`），`regress.ts --catalog` 一致（309/309）；
+  - `impact_scan`（默认：可比 5356，相同 5314，新增拒绝 34，新增接受 0，其他变化 8；`--allow-vnext`：可比 5356，相同 5316，新增拒绝 34，新增接受 0，其他变化 6）相对更新后的 `impact-predict` **预测外差异 0 处**；
+  - 6 刀独立撤回变异（`M1`、`M2`、`M3`、`M4a`、`M4b`、`M5`）在导出副本上逐刀转红；正交矩阵 12 格全过；
+  - 新种子 `fuzz --n 3000 --seed 198873000`：健全性缺陷 **0（内存）/ 0（类型）**、R5b 不可达变多 `0`；
+  - `tools/preflight.ts` 退出码 `0`。
+- **详细记录：** 见任务日志 [`T-20261126-paired-sig-closeout.md`](../log/tasks/T-20261126-paired-sig-closeout.md)（含全部提交哈希、FC-1～FC-8 行号表、G2 跑红记录、5 处语料改写、6 刀变异、正交矩阵、需留意事项与流程摩擦）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`，2026-11-26，验收对象 `64d050f7`（merge-base `538c63ca`）
+- **报告：** [`2026-11-26_paired_sig_closeout_acceptance.md`](../tests/2026-11-26_paired_sig_closeout_acceptance.md)；留出探针目录 [`2026-11-26_paired_sig_closeout_acceptance_probes/`](../tests/2026-11-26_paired_sig_closeout_acceptance_probes/)（43 个用例目录，待验副本与基线副本逐条对照）
+- **门禁（主控实测）：** `regress --full` 41/41，`--catalog` 一致；`patch_census` 7 列零增量；`impact_scan` 预测之外的变化 0 处；新种子 `198873001` 的 `fuzz` 健全性缺陷 0 / 0
+- **修法性质：** `D263`、`D264`、`D265` + `D266`、`D271` 都是根本解决：具体投影只经 `decl_index.resolveAssocChainResult` 一个入口归一，两条按宿主名特判的捷径已删除；检查范围只在 `frontendRun` 一处决定；没有临时补丁
+- **撤回变异：** 本线独立做 4 刀（多块失败关闭、`impl` 关联常量 `E0317`、测试区与声明区分刀、`.jn` 侧补齐视图），另复跑实施方 `M4a`、`M4b` 两刀，都精准转红
+- **台账：** `D263`～`D266`、`D271` 已追加“已验收（根本）”；新登记范围外基线既有问题 [`D293`](../ledger/compiler.md#d293)、[`D294`](../ledger/compiler.md#d294)（不计入本单健全性缺陷）；`D290` 仍开放
+- **裁定补记：** next/01 §1.1 第 3 条正文补句保留（与决策单 Q1 选 A 的实质逐字一致，让 next/08 `E0345` 的出处有据可查）

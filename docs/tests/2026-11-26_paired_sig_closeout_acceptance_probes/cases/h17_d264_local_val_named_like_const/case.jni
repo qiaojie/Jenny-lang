@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+pub const K: i64 = 5
+pub fn f() -> i64
+```

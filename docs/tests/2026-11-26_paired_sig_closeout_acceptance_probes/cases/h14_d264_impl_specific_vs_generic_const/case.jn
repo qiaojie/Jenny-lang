@@ -1,0 +1,7 @@
+module case
+impl W<i64> {
+  pub fn a(self) -> i64 { return self.v }
+}
+impl W<str> {
+  const K: i64 = 9
+}

@@ -50,10 +50,14 @@ import {
 } from "../verify/bound_alias.ts";
 import { printType } from "./ast_printer.ts";
 import { E0114, E0115 } from "./forbid.ts";
+import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
+import { buildIndex, resolveAssocChain, type DeclIndex } from "../verify/decl_check/decl_index.ts";
+import { isConcreteAssocProj, isUnresolvedConcreteProj, substSelf, substTypeParamsStatic } from "../verify/decl_check/type_utils.ts";
+import { getActiveNames, setActiveNames } from "../verify/type_names.ts";
 
 export interface SigMismatch {
-  readonly code: typeof E0114 | typeof E0115;
+  readonly code: typeof E0114 | typeof E0115 | typeof E0317;
   /** 落点：.jn 实现侧对应的声明 */
   readonly span: SourceSpan;
   readonly message: string;
@@ -62,6 +66,7 @@ export interface SigMismatch {
 
 export const FIX_E0114 = "让 .jn 的声明、签名、属性、可见性与类型体与 .jni 逐成分一致（属性与可见性可在 .jn 省略以沿用 .jni）；要改声明，两边一起改。";
 export const FIX_E0115 = "在配对的 .jni 蓝图中声明这个 pub 项，或去掉 .jn 中的 pub 修饰使其成为模块内私有项。";
+export const FIX_E0317_PAIRED = "删去 .jn 中重述的 const / static 声明，直接使用 .jni 蓝图里已声明的同名常量或静态变量。";
 
 interface AliasIndex {
   readonly byKey: ReadonlyMap<string, TypeAliasDecl>;
@@ -79,9 +84,13 @@ interface Env {
   /** 名字 → 规范化后的写法（impl 形参 / 方法类型形参 / 别名形参的位置归一或实参代入） */
   readonly bind: ReadonlyMap<string, string>;
   readonly aliases: AliasIndex;
+  /** 本侧（.jni 或 .jn）的声明索引，用于具体关联类型投影单源归一（台账 D265/D266） */
+  readonly assocIdx?: DeclIndex;
   /** 当前 impl 块的规范 Self 类型串（仅 impl 内有效；trait 声明内为 undefined，保留抽象 Self） */
   readonly selfType?: string;
-  /** 当前 impl 块的关联类型绑定表（用于按本 impl 绑定展开 Self.Name，台账 D258） */
+  /** 当前 impl 块的宿主 AST（用于在具体投影宿主含 Self 时做 Self 替换） */
+  readonly selfAst?: TypeExpr;
+  /** 当前 impl 块的关联类型绑定表（仅用于按本 impl 绑定展开抽象 Self.Name，台账 D258/D266） */
   readonly selfAssoc?: ReadonlyMap<string, SelfAssocEntry>;
 }
 
@@ -105,7 +114,8 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
           const a = t.segArgs[start + i] ?? [];
           return a.length === 0 ? s : `${s}<${a.map((x) => ser(x, env, seen)).join(",")}>`;
         }).join(".");
-      // 台账 D258（设计卡 FC-2/FC-3/FC-4/FC-6）：Self.Name 与本 impl 宿主的具体投影共用同一关联类型展开入口，带 seen 环路保护
+      // 台账 D258/D266：仅用于抽象 `Self.Name`（含多段 `Self.Name.Sub`）按当前 impl 绑定展开，带 seen 环路保护；
+      // 具体宿主投影（如 `S.Item`，即使 `S === Self`）不再走此处捷径，统一走下方 `resolveAssocChain`
       const expandSelfAssoc = (tailStart: number): string | null => {
         if (env.selfAssoc === undefined || tailStart >= t.path.length) return null;
         if ((t.segArgs[tailStart] ?? []).length !== 0) return null;
@@ -113,8 +123,19 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
         const hit = env.selfAssoc.get(assocName);
         const cycleKey = `selfAssoc:${assocName}`;
         if (hit === undefined || seen.has(cycleKey)) return null;
-        const headSer = ser(hit.bound, hit.env, new Set([...seen, cycleKey]));
-        return tailStart + 1 === t.path.length ? headSer : `${headSer}.${renderTailFrom(tailStart + 1)}`;
+        const nextSeen = new Set([...seen, cycleKey]);
+        if (tailStart + 1 === t.path.length) {
+          return ser(hit.bound, hit.env, nextSeen);
+        }
+        const restSegs = t.path.slice(tailStart + 1);
+        const restArgsEmpty = t.segArgs.slice(tailStart + 1).every((a) => a.length === 0);
+        if (env.assocIdx !== undefined && restArgsEmpty) {
+          const boundHost = env.selfAst !== undefined ? (substSelf(hit.bound, env.selfAst) ?? hit.bound) : hit.bound;
+          const chained = resolveAssocChain(env.assocIdx, boundHost, restSegs);
+          if (chained !== null) return ser(chained, hit.env, nextSeen);
+        }
+        const headSer = ser(hit.bound, hit.env, nextSeen);
+        return `${headSer}.${renderTailFrom(tailStart + 1)}`;
       };
       if (t.path[0] === "Self" && firstArgs.length === 0) {
         if (single) {
@@ -124,12 +145,37 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
           if (expanded !== null) return expanded;
         }
       }
-      if (single && firstArgs.length === 0) {
+      if (t.declKey === undefined && single && firstArgs.length === 0) {
         const b = env.bind.get(t.path[0]!);
         if (b !== undefined) return b;
       }
+      // 台账 D265/D266（设计卡 FC-3/FC-4）：全部具体关联类型投影（模块内、跨模块、泛型实参宿主、内建宿主）
+      // 统一复用 decl_index.resolveAssocChain 归一；多 impl 歧义或缺失时返回 null，失败关闭保留字面尾段
+      if (env.assocIdx !== undefined && isUnresolvedConcreteProj(t)) {
+        const pSegs = isConcreteAssocProj(t) ? t.declSegs! : 1;
+        const tailArgsEmpty = t.segArgs.slice(pSegs).every((a) => a.length === 0);
+        if (tailArgsEmpty) {
+          const assocSegs = t.path.slice(pSegs);
+          const rawHost: TypeName = {
+            ...t,
+            path: t.path.slice(0, pSegs),
+            segArgs: t.segArgs.slice(0, pSegs),
+            declKey: isConcreteAssocProj(t) ? t.declKey : undefined,
+            declSegs: isConcreteAssocProj(t) ? pSegs : undefined,
+            projTrait: undefined,
+          };
+          const hostExpr: TypeExpr = env.selfAst !== undefined ? (substSelf(rawHost, env.selfAst) ?? rawHost) : rawHost;
+          const concKey = `concProj:${t.declKey ?? t.path[0]}:${printType(rawHost)}:${assocSegs.join(".")}:${t.projTrait ?? ""}`;
+          if (!seen.has(concKey)) {
+            const resolved = resolveAssocChain(env.assocIdx, hostExpr, assocSegs, t.projTrait);
+            if (resolved !== null) {
+              return ser(resolved, env, new Set([...seen, concKey]));
+            }
+          }
+        }
+      }
       const idKey = t.declKey;
-      // 设计卡 FC-4：具体关联类型投影（declSegs < path.length，如 Holder.Item / dep.Holder.Item / W<i64>.Item）保留尾段不塌缩为宿主；宿主归一为本 impl 的 selfType 时复用 expandSelfAssoc 展开
+      // 具体关联类型投影在歧义或缺失时保留尾段不塌缩为宿主
       const segs = idKey !== undefined ? (t.declSegs ?? t.path.length) : t.path.length;
       const isConcreteProj = idKey !== undefined && segs < t.path.length;
       const hostArgs = t.segArgs[segs - 1] ?? [];
@@ -137,18 +183,15 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
         (idKey !== undefined ? env.aliases.byKey.get(idKey) : undefined) ??
         (single && idKey === undefined ? env.aliases.byName.get(t.path[0]!) : undefined);
       const seenKey = idKey ?? (single ? t.path[0]! : t.path.join("."));
-      const finishHost = (base: string): string => {
-        if (!isConcreteProj) return base;
-        if (env.selfType !== undefined && base === env.selfType) {
-          const expanded = expandSelfAssoc(segs);
-          if (expanded !== null) return expanded;
-        }
-        return `${base}.${renderTailFrom(segs)}`;
-      };
+      const finishHost = (base: string): string => (!isConcreteProj ? base : `${base}.${renderTailFrom(segs)}`);
       if (alias !== undefined && !seen.has(seenKey) && alias.targets.length === 1 && alias.typeParams.length === hostArgs.length) {
-        const bind = new Map<string, string>();
-        alias.typeParams.forEach((tp, i) => bind.set(tp.name, ser(hostArgs[i]!, env, seen)));
-        const base = ser(alias.targets[0]!, { bind, aliases: env.aliases }, new Set([...seen, seenKey]));
+        const nextSeen = new Set([...seen, seenKey]);
+        if (alias.typeParams.length === 0) {
+          const base = ser(alias.targets[0]!, { bind: new Map(), aliases: env.aliases, assocIdx: env.assocIdx }, nextSeen);
+          return finishHost(base);
+        }
+        const subTarget = substTypeParamsStatic(alias.targets[0]!, alias.typeParams, hostArgs);
+        const base = ser(subTarget, env, nextSeen);
         return finishHost(base);
       }
       if (idKey !== undefined) {
@@ -219,10 +262,10 @@ function buildAliases(bp: ModuleFile, im: ModuleFile, allModules: readonly Modul
 }
 
 /** impl 实体的规范配对键：按解析后的类型身份 + 展开别名序列化，impl 形参按位置归一 */
-function implKeyOf(d: ImplDecl, aliases: AliasIndex): string {
+function implKeyOf(d: ImplDecl, aliases: AliasIndex, assocIdx?: DeclIndex): string {
   const bind = new Map<string, string>();
   d.typeParams.forEach((tp, i) => bind.set(tp.name, `?${i}`));
-  const env: Env = { bind, aliases };
+  const env: Env = { bind, aliases, assocIdx };
   if (d.forType !== null) return `${ser(d.target, env)}|${ser(d.forType, env)}`;
   return `|${ser(d.target, env)}`;
 }
@@ -233,25 +276,27 @@ interface ImplBlockInfo {
   readonly label: string;
   readonly isTraitImpl: boolean;
   readonly selfType: string;
+  readonly selfAst: TypeExpr;
   readonly env: Env;
   readonly assocs: ReadonlyMap<string, SelfAssocEntry>;
 }
 
-function implBlockInfoOf(it: ImplDecl, aliases: AliasIndex): ImplBlockInfo {
-  const key = implKeyOf(it, aliases);
+function implBlockInfoOf(it: ImplDecl, aliases: AliasIndex, assocIdx?: DeclIndex): ImplBlockInfo {
+  const key = implKeyOf(it, aliases, assocIdx);
   const label = it.forType !== null ? `${printType(it.target)} for ${printType(it.forType)}` : printType(it.target);
   const bind = new Map<string, string>();
   it.typeParams.forEach((tp, i) => bind.set(tp.name, `?${i}`));
-  const baseEnv: Env = { bind, aliases };
-  const selfType = ser(it.forType ?? it.target, baseEnv);
+  const baseEnv: Env = { bind, aliases, assocIdx };
+  const selfAst: TypeExpr = it.forType ?? it.target;
+  const selfType = ser(selfAst, baseEnv);
   const assocs = new Map<string, SelfAssocEntry>();
-  const env: Env = { bind, aliases, selfType, selfAssoc: assocs };
+  const env: Env = { bind, aliases, assocIdx, selfType, selfAst, selfAssoc: assocs };
   for (const m of it.members) {
     if (m.kind === "AssocTypeBinding" && !assocs.has(m.name)) {
       assocs.set(m.name, { bound: m.bound, env });
     }
   }
-  return { decl: it, key, label, isTraitImpl: it.forType !== null, selfType, env, assocs };
+  return { decl: it, key, label, isTraitImpl: it.forType !== null, selfType, selfAst, env, assocs };
 }
 
 interface FnEntry {
@@ -262,10 +307,11 @@ interface FnEntry {
   readonly implLabel: string | null;
   readonly isTraitImpl: boolean;
   readonly selfType?: string;
+  readonly selfAst?: TypeExpr;
   readonly selfAssoc?: ReadonlyMap<string, SelfAssocEntry>;
 }
 
-function collectDecls(file: ModuleFile, aliases: AliasIndex): {
+function collectDecls(file: ModuleFile, aliases: AliasIndex, assocIdx?: DeclIndex): {
   readonly fns: Map<string, FnEntry>;
   readonly impls: Map<string, ImplBlockInfo[]>;
 } {
@@ -275,7 +321,7 @@ function collectDecls(file: ModuleFile, aliases: AliasIndex): {
     if (it.kind === "FnDecl") {
       fns.set(it.name, { fn: it, implKey: null, implTps: [], implLabel: null, isTraitImpl: false });
     } else if (it.kind === "ImplDecl") {
-      const info = implBlockInfoOf(it, aliases);
+      const info = implBlockInfoOf(it, aliases, assocIdx);
       const list = impls.get(info.key) ?? [];
       list.push(info);
       impls.set(info.key, list);
@@ -289,6 +335,7 @@ function collectDecls(file: ModuleFile, aliases: AliasIndex): {
             implLabel: fnLabel,
             isTraitImpl: info.isTraitImpl,
             selfType: info.selfType,
+            selfAst: info.selfAst,
             selfAssoc: info.assocs,
           });
         }
@@ -299,7 +346,7 @@ function collectDecls(file: ModuleFile, aliases: AliasIndex): {
 }
 
 /** 两侧的类型形参各自按位置归一：impl 形参 `?i`、方法类型形参 `!j`；fallbackAssoc 仅在 .jn 省略某绑定（已由 E0511 报）时用于避免 Self.Name 叠报 E0114 */
-function envOf(e: FnEntry, aliases: AliasIndex, fallbackAssoc?: ReadonlyMap<string, SelfAssocEntry>): Env {
+function envOf(e: FnEntry, aliases: AliasIndex, assocIdx?: DeclIndex, fallbackAssoc?: ReadonlyMap<string, SelfAssocEntry>): Env {
   const bind = new Map<string, string>();
   e.implTps.forEach((tp, i) => bind.set(tp.name, `?${i}`));
   e.fn.typeParams.forEach((tp, j) => bind.set(tp.name, `!${j}`));
@@ -311,7 +358,7 @@ function envOf(e: FnEntry, aliases: AliasIndex, fallbackAssoc?: ReadonlyMap<stri
     }
     selfAssoc = merged;
   }
-  return { bind, aliases, selfType: e.selfType, selfAssoc };
+  return { bind, aliases, assocIdx, selfType: e.selfType, selfAst: e.selfAst, selfAssoc };
 }
 
 function serExpandedConstraints(exp: ExpandedConstraints, env: Env, seen?: ReadonlySet<string>): string {
@@ -323,6 +370,22 @@ function serExpandedConstraints(exp: ExpandedConstraints, env: Env, seen?: Reado
 function tpKey(tp: TypeParam, env: Env): string {
   if (tp.isConst === true) return `const ${tp.constType ? ser(tp.constType, env) : ""}`;
   return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
+}
+
+/** 配对 impl 块的类型形参 / 常量形参一致性差异（台账 D263、设计卡 FC-1） */
+function implTypeParamDiffs(bpBlk: ImplBlockInfo, imBlk: ImplBlockInfo): string[] {
+  const out: string[] = [];
+  const bTps = bpBlk.decl.typeParams;
+  const mTps = imBlk.decl.typeParams;
+  if (bTps.length !== mTps.length) {
+    out.push(`类型形参 / 常量形参个数：.jni ${bTps.length} 个，.jn ${mTps.length} 个`);
+  } else {
+    bTps.forEach((tp, i) => {
+      const a = tpKey(tp, bpBlk.env), b = tpKey(mTps[i]!, imBlk.env);
+      if (a !== b) out.push(`第 ${i + 1} 个类型形参 \`${tp.name}\` 的约束：.jni \`${a === "" ? "无" : a}\`，.jn \`${b === "" ? "无" : b}\``);
+    });
+  }
+  return out;
 }
 
 function attrText(a: Attribute): string {
@@ -363,9 +426,9 @@ function attrDiffs(bpAttrs: readonly Attribute[] | undefined, imAttrs: readonly 
 }
 
 /** 一对同键函数的差异清单（空 = 一致） */
-function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex): string[] {
+function fnDiffs(bp: FnEntry, im: FnEntry, aliases: AliasIndex, bpIdx?: DeclIndex, imIdx?: DeclIndex): string[] {
   const out: string[] = [];
-  const be = envOf(bp, aliases), ie = envOf(im, aliases, bp.selfAssoc);
+  const be = envOf(bp, aliases, bpIdx), ie = envOf(im, aliases, imIdx, bp.selfAssoc);
   const bf = bp.fn, mf = im.fn;
   // 可见性（D194）：.jn 可以省略以沿用 .jni；两侧都写须一致
   if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) {
@@ -462,7 +525,7 @@ function variantDiffs(bv: VariantDecl, mv: VariantDecl, be: Env, ie: Env): strin
 }
 
 /** 重述类型体差异（D196、D197）：`.jn` 重述 `.jni` 的 struct / enum / error 须完全一致 */
-function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex): string[] {
+function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex, bpIdx?: DeclIndex, imIdx?: DeclIndex): string[] {
   const out: string[] = [];
   if (bp.kind !== im.kind) {
     out.push(`声明种类：.jni \`${bp.kind}\`，.jn \`${im.kind}\``);
@@ -478,8 +541,8 @@ function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex):
   const mBind = new Map<string, string>();
   bTps.forEach((tp, i) => bBind.set(tp.name, `!${i}`));
   mTps.forEach((tp, i) => mBind.set(tp.name, `!${i}`));
-  const be: Env = { bind: bBind, aliases };
-  const ie: Env = { bind: mBind, aliases };
+  const be: Env = { bind: bBind, aliases, assocIdx: bpIdx };
+  const ie: Env = { bind: mBind, aliases, assocIdx: imIdx };
   if (bTps.length !== mTps.length) {
     out.push(`类型形参个数：.jni ${bTps.length} 个，.jn ${mTps.length} 个`);
   } else {
@@ -534,7 +597,7 @@ function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex):
 }
 
 /** 重述 trait 差异（D211）：可见性、声明属性、类型形参与约束、关联类型、全部方法签名（复用 fnDiffs 口径） */
-function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[] {
+function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex, bpIdx?: DeclIndex, imIdx?: DeclIndex): string[] {
   const out: string[] = [];
   if (bp.vis !== null && im.vis !== null && bp.vis !== im.vis) {
     out.push(`可见性：.jni \`${bp.vis}\`，.jn \`${im.vis}\``);
@@ -544,8 +607,8 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
   const mBind = new Map<string, string>();
   bp.typeParams.forEach((tp, i) => bBind.set(tp.name, `?${i}`));
   im.typeParams.forEach((tp, i) => mBind.set(tp.name, `?${i}`));
-  const be: Env = { bind: bBind, aliases };
-  const ie: Env = { bind: mBind, aliases };
+  const be: Env = { bind: bBind, aliases, assocIdx: bpIdx };
+  const ie: Env = { bind: mBind, aliases, assocIdx: imIdx };
   if (bp.typeParams.length !== im.typeParams.length) {
     out.push(`类型形参个数：.jni ${bp.typeParams.length} 个，.jn ${im.typeParams.length} 个`);
   } else {
@@ -590,6 +653,8 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
       { fn: bf, implKey: bp.name, implTps: bp.typeParams, implLabel: bp.name, isTraitImpl: false },
       { fn: mf, implKey: im.name, implTps: im.typeParams, implLabel: im.name, isTraitImpl: false },
       aliases,
+      bpIdx,
+      imIdx,
     );
     if (ds.length > 0) out.push(`方法 \`${bf.name}\`：${ds.join("；")}`);
   }
@@ -600,7 +665,7 @@ function traitDiffs(bp: TraitDecl, im: TraitDecl, aliases: AliasIndex): string[]
 }
 
 /** 重述类型别名差异（D211）：可见性、声明属性、类型形参与约束、目标类型（展开其余别名，不展开自身） */
-function typeAliasDiffs(bp: TypeAliasDecl, im: TypeAliasDecl, aliases: AliasIndex, modKey: string): string[] {
+function typeAliasDiffs(bp: TypeAliasDecl, im: TypeAliasDecl, aliases: AliasIndex, modKey: string, bpIdx?: DeclIndex, imIdx?: DeclIndex): string[] {
   const out: string[] = [];
   if (bp.vis !== null && im.vis !== null && bp.vis !== im.vis) {
     out.push(`可见性：.jni \`${bp.vis}\`，.jn \`${im.vis}\``);
@@ -610,8 +675,8 @@ function typeAliasDiffs(bp: TypeAliasDecl, im: TypeAliasDecl, aliases: AliasInde
   const mBind = new Map<string, string>();
   bp.typeParams.forEach((tp, i) => bBind.set(tp.name, `!${i}`));
   im.typeParams.forEach((tp, i) => mBind.set(tp.name, `!${i}`));
-  const be: Env = { bind: bBind, aliases };
-  const ie: Env = { bind: mBind, aliases };
+  const be: Env = { bind: bBind, aliases, assocIdx: bpIdx };
+  const ie: Env = { bind: mBind, aliases, assocIdx: imIdx };
   const selfSeen = new Set<string>([declKeyOf(modKey, bp.name), bp.name]);
   if (bp.typeParams.length !== im.typeParams.length) {
     out.push(`类型形参个数：.jni ${bp.typeParams.length} 个，.jn ${im.typeParams.length} 个`);
@@ -656,8 +721,52 @@ function typeAliasDiffs(bp: TypeAliasDecl, im: TypeAliasDecl, aliases: AliasInde
   return out;
 }
 
+/** 构造 .jn 侧用于具体关联类型归一的模块视图：以 .jn 自身绑定为准，仅回退补齐 .jn 未重述的 .jni 声明、impl 与省略绑定（台账 D265/D266） */
+function buildImAssocView(bp: ModuleFile, im: ModuleFile, aliases: AliasIndex): ModuleFile {
+  const imTopNames = new Set<string>();
+  const imImplKeys = new Set<string>();
+  for (const it of im.items as readonly TopDecl[]) {
+    if (it.kind === "ImplDecl") imImplKeys.add(implKeyOf(it, aliases));
+    else if ("name" in it && typeof it.name === "string") imTopNames.add(it.name);
+  }
+  const bpAssocsByKey = new Map<string, AssocTypeBinding[]>();
+  for (const it of bp.items as readonly TopDecl[]) {
+    if (it.kind !== "ImplDecl") continue;
+    const k = implKeyOf(it, aliases);
+    const list = bpAssocsByKey.get(k) ?? [];
+    for (const m of it.members) {
+      if (m.kind === "AssocTypeBinding" && !list.some((x) => x.name === m.name)) list.push(m);
+    }
+    if (list.length > 0) bpAssocsByKey.set(k, list);
+  }
+  const items: TopDecl[] = [];
+  for (const it of im.items as readonly TopDecl[]) {
+    if (it.kind === "ImplDecl") {
+      const k = implKeyOf(it, aliases);
+      const bpAssocs = bpAssocsByKey.get(k);
+      if (bpAssocs !== undefined) {
+        const have = new Set(it.members.filter((m): m is AssocTypeBinding => m.kind === "AssocTypeBinding").map((m) => m.name));
+        const missing = bpAssocs.filter((a) => !have.has(a.name));
+        items.push(missing.length > 0 ? { ...it, members: [...it.members, ...missing] } : it);
+      } else {
+        items.push(it);
+      }
+    } else {
+      items.push(it);
+    }
+  }
+  for (const it of bp.items as readonly TopDecl[]) {
+    if (it.kind === "ImplDecl") {
+      if (!imImplKeys.has(implKeyOf(it, aliases))) items.push(it);
+    } else if ("name" in it && typeof it.name === "string" && !imTopNames.has(it.name)) {
+      items.push(it);
+    }
+  }
+  return { ...im, items };
+}
+
 /**
- * 蓝图文件（.jni）与实现文件（.jn）的配对一致性检查（E0114 / E0115）。
+ * 蓝图文件（.jni）与实现文件（.jn）的配对一致性检查（E0114 / E0115 / E0317）。
  * 应在名字解析与 `stampPackage` 之后调用，使 `TypeName.declKey` 与跨模块别名已就绪。
  */
 export function blueprintSignatureMismatches(
@@ -666,11 +775,17 @@ export function blueprintSignatureMismatches(
   allModules: readonly ModuleFile[] = [],
 ): SigMismatch[] {
   const aliases = buildAliases(bp, im, allModules);
-  const bpCol = collectDecls(bp, aliases), imCol = collectDecls(im, aliases);
-  const bpFns = bpCol.fns, imFns = imCol.fns;
-  const out: SigMismatch[] = [];
+  const modKey = moduleKeyOf(bp);
+  const otherModules = allModules.filter((f) => moduleKeyOf(f) !== modKey);
+  const savedNames = getActiveNames();
+  try {
+    const bpIdx = buildIndex([bp, ...otherModules], undefined, aliases.allFiles);
+    const imIdx = buildIndex([buildImAssocView(bp, im, aliases), ...otherModules], undefined, aliases.allFiles);
+    const bpCol = collectDecls(bp, aliases, bpIdx), imCol = collectDecls(im, aliases, imIdx);
+    const bpFns = bpCol.fns, imFns = imCol.fns;
+    const out: SigMismatch[] = [];
 
-  // 1a. 配对 impl 实体的关联类型绑定一致性（台账 D258、设计卡 FC-1，surface/02 §1，E0114）
+  // 1a. 配对 impl 实体的类型形参约束（台账 D263、设计卡 FC-1）与关联类型绑定一致性（台账 D258，surface/02 §1，E0114）
   for (const [key, imBlocks] of imCol.impls) {
     const bpBlocks = bpCol.impls.get(key);
     if (bpBlocks === undefined) continue;
@@ -680,8 +795,33 @@ export function blueprintSignatureMismatches(
         if (!bpAssocs.has(name)) bpAssocs.set(name, entry);
       }
     }
-    if (bpAssocs.size === 0) continue;
     for (const imBlk of imBlocks) {
+      // 台账 D263：trait impl 按 implKey 唯一配对；固有 impl 按共享方法名配对全部对应 .jni 块（跨多不同约束块时失败关闭）
+      const imFnNames = new Set(imBlk.decl.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name));
+      let matchedBpBlocks: ImplBlockInfo[];
+      if (imBlk.isTraitImpl) {
+        matchedBpBlocks = [bpBlocks[0]!];
+      } else {
+        matchedBpBlocks = bpBlocks.filter((b) => b.decl.members.some((m) => m.kind === "FnDecl" && imFnNames.has(m.name)));
+        if (matchedBpBlocks.length === 0 && imFnNames.size === 0 && bpBlocks.length === 1 && !bpBlocks[0]!.decl.members.some((m) => m.kind === "FnDecl")) {
+          matchedBpBlocks = [bpBlocks[0]!];
+        }
+      }
+      const tpDs: string[] = [];
+      for (const bpBlk of matchedBpBlocks) {
+        for (const d of implTypeParamDiffs(bpBlk, imBlk)) {
+          if (!tpDs.includes(d)) tpDs.push(d);
+        }
+      }
+      if (tpDs.length > 0) {
+        out.push({
+          code: E0114,
+          span: imBlk.decl.span,
+          message: `.jn 的 \`impl ${imBlk.label}\` 类型形参约束与 .jni 声明不一致：${tpDs.join("；")}（surface/02 §1）`,
+          fixRecipe: FIX_E0114,
+        });
+      }
+      if (bpAssocs.size === 0) continue;
       const ds: string[] = [];
       for (const m of imBlk.decl.members) {
         if (m.kind !== "AssocTypeBinding") continue;
@@ -709,7 +849,7 @@ export function blueprintSignatureMismatches(
     if (b.fn.vis !== "pub" && b.fn.vis !== "pkg" && !b.isTraitImpl) continue;
     const m = imFns.get(key);
     if (m === undefined || m.fn.body === null) continue;
-    const ds = fnDiffs(b, m, aliases);
+    const ds = fnDiffs(b, m, aliases, bpIdx, imIdx);
     if (ds.length === 0) continue;
     const name = m.implLabel !== null ? `${m.implLabel}.${m.fn.name}` : m.fn.name;
     out.push({
@@ -725,6 +865,17 @@ export function blueprintSignatureMismatches(
   const bpTraits = new Map<string, TraitDecl>();
   const bpAliases = new Map<string, TypeAliasDecl>();
   const bpTopNames = new Set<string>();
+  const bpTopConstStatic = new Set<string>();
+  const bpImplConsts = new Map<string, Set<string>>();
+  for (const [key, blks] of bpCol.impls) {
+    const names = new Set<string>();
+    for (const blk of blks) {
+      for (const m of blk.decl.members) {
+        if (m.kind === "ConstDecl") names.add(m.name);
+      }
+    }
+    if (names.size > 0) bpImplConsts.set(key, names);
+  }
   for (const it of bp.items as readonly TopDecl[]) {
     if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
       bpTypeBodies.set(it.name, it);
@@ -735,16 +886,18 @@ export function blueprintSignatureMismatches(
     } else if (it.kind === "TypeAliasDecl") {
       bpAliases.set(it.name, it);
       bpTopNames.add(it.name);
-    } else if (it.kind === "ConstDecl" || it.kind === "StaticDecl" || it.kind === "FnDecl") {
+    } else if (it.kind === "ConstDecl" || it.kind === "StaticDecl") {
+      bpTopNames.add(it.name);
+      bpTopConstStatic.add(it.name);
+    } else if (it.kind === "FnDecl") {
       bpTopNames.add(it.name);
     }
   }
-  const modKey = moduleKeyOf(bp);
   for (const it of im.items as readonly TopDecl[]) {
     if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") {
       const b = bpTypeBodies.get(it.name);
       if (b !== undefined) {
-        const ds = typeBodyDiffs(b, it, aliases);
+        const ds = typeBodyDiffs(b, it, aliases, bpIdx, imIdx);
         if (ds.length > 0) {
           out.push({
             code: E0114,
@@ -757,7 +910,7 @@ export function blueprintSignatureMismatches(
     } else if (it.kind === "TraitDecl") {
       const b = bpTraits.get(it.name);
       if (b !== undefined) {
-        const ds = traitDiffs(b, it, aliases);
+        const ds = traitDiffs(b, it, aliases, bpIdx, imIdx);
         if (ds.length > 0) {
           out.push({
             code: E0114,
@@ -770,7 +923,7 @@ export function blueprintSignatureMismatches(
     } else if (it.kind === "TypeAliasDecl") {
       const b = bpAliases.get(it.name);
       if (b !== undefined) {
-        const ds = typeAliasDiffs(b, it, aliases, modKey);
+        const ds = typeAliasDiffs(b, it, aliases, modKey, bpIdx, imIdx);
         if (ds.length > 0) {
           out.push({
             code: E0114,
@@ -780,10 +933,19 @@ export function blueprintSignatureMismatches(
           });
         }
       }
+    } else if ((it.kind === "ConstDecl" || it.kind === "StaticDecl") && bpTopConstStatic.has(it.name)) {
+      // 台账 D264（2026-11-26 用户裁定、设计卡 FC-2）：配对 .jn 禁止重述 .jni 已声明的顶层 const / static，一律报 E0317
+      const kw = it.kind === "ConstDecl" ? "const" : "static";
+      out.push({
+        code: E0317,
+        span: it.span,
+        message: `.jn 不得重述 .jni 已声明的顶层 \`${kw} ${it.name}\`（surface/02 §1，台账 D264）`,
+        fixRecipe: FIX_E0317_PAIRED,
+      });
     }
   }
 
-  // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）
+  // 3. `.jn` 中未在 `.jni` 声明的 `pub` 项（D198，E0115）与 `impl` 关联常量重述（D264，E0317）
   for (const it of im.items as readonly TopDecl[]) {
     if (it.kind === "FnDecl") {
       if (it.vis === "pub" && !bpFns.has(it.name)) {
@@ -795,8 +957,9 @@ export function blueprintSignatureMismatches(
         });
       }
     } else if (it.kind === "ImplDecl") {
-      const key = implKeyOf(it, aliases);
+      const key = implKeyOf(it, aliases, imIdx);
       const label = printType(it.forType ?? it.target);
+      const bpConsts = bpImplConsts.get(key);
       for (const m of it.members) {
         if (m.kind === "FnDecl" && m.vis === "pub" && !bpFns.has(`${key}.${m.name}`)) {
           out.push({
@@ -805,6 +968,22 @@ export function blueprintSignatureMismatches(
             message: `.jn 声明了未在 .jni 蓝图出现的 \`pub fn ${label}.${m.name}\`（surface/02 §1）`,
             fixRecipe: FIX_E0115,
           });
+        } else if (m.kind === "ConstDecl") {
+          if (bpConsts?.has(m.name)) {
+            out.push({
+              code: E0317,
+              span: m.span,
+              message: `.jn 不得重述 .jni 已声明的 \`${label}\` 关联常量 \`const ${m.name}\`（surface/02 §1，台账 D264）`,
+              fixRecipe: FIX_E0317_PAIRED,
+            });
+          } else if (m.vis === "pub") {
+            out.push({
+              code: E0115,
+              span: m.span,
+              message: `.jn 声明了未在 .jni 蓝图出现的 \`pub const ${label}.${m.name}\`（surface/02 §1）`,
+              fixRecipe: FIX_E0115,
+            });
+          }
         }
       }
     } else if (
@@ -821,5 +1000,8 @@ export function blueprintSignatureMismatches(
     }
   }
 
-  return out;
+    return out;
+  } finally {
+    setActiveNames(savedNames);
+  }
 }

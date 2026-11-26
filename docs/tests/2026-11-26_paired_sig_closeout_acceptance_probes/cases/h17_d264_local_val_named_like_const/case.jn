@@ -1,0 +1,5 @@
+module case
+pub fn f() -> i64 {
+  val k: i64 = K + 1
+  return k
+}
