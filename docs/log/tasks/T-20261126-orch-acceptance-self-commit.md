@@ -253,7 +253,7 @@
 - `preflight_hooks_tickets_test.ts`：**121 / 121**
 - `ledger_seq_test.ts`：**12 / 12**
 - `docs_audit`：失效链接 **0**（150 个文件）
-- `preflight --task T-20261126-orch-acceptance-self-commit --base origin/develop`：见下方汇总提交后复跑
+- `preflight --task T-20261126-orch-acceptance-self-commit --base origin/develop`：汇总提交 `aa7561be` 上**退出码 0，全部通过**
 
 ### 6.6 需留意事项（告知）
 
