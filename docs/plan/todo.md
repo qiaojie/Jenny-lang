@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-26（`S2.3-2` 两单与 wave1b 前两单合入；起草 `S2.3-3` 批次 `B-20261126-s2-3-3-arena-closeout`）
+> **最后更新：** 2026-11-26（`S2.3-2` 两单与 wave1b 前两单合入；起草 `S2.3-3` 批次 `B-20261126-s2-3-3-arena-closeout`；开立规范回填小单与编排器验收自提交单）
 
 ---
 
@@ -10,6 +10,8 @@
 
 - [x] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`） ✅ 2026-11-23 · 推送至 `f7741b2f`
 - [x] 启动批次 `B-20261122-s2-wave1` ✅ 2026-11-23 14:13（+09:00）· 后台 PID 77949，第 2 单 `S2.3-1a` 进入第 0 步；进度看 `node tools/orchestrator.ts status B-20261122-s2-wave1`
+
+- [ ] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单，实施方待指派；合入时不能有批次停在 `ACCEPTING`）
 
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 
@@ -37,6 +39,7 @@
 - [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口与 `S2.3` 准出：批次 [`B-20261126-s2-3-3-arena-closeout`](../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)（2026-11-26 起草，用户确认与 wave1b 第 3 单并行）→ 推送派单提交 → `node tools/orchestrator.ts run B-20261126-s2-3-3-arena-closeout`
   - [ ] 第 1 单 [`T-20261126-d267-d268-closure-prop-assert`](../handoff/T-20261126-d267-d268-closure-prop-assert.md)：`D267`（闭包体 `expr?` 语句崩溃）+ `D268`（用户 `fn assert` 被改调内建，按用户 2026-11-26 裁定）
   - [ ] 第 2 单 [`T-20261126-s2-3-3-arena-closeout`](../handoff/T-20261126-s2-3-3-arena-closeout.md)：矩阵扩格、`fuzz` Arena 算子、35 号翻转、反例运行级验证、`gated` 清零，并入 `D261`
+- [ ] 规范回填小单 [`T-20261126-pattern-head-spec-backfill`](../handoff/T-20261126-pattern-head-spec-backfill.md)（模式类型头 `E0345`、静态按只读非拥有绑定、`fn[own x = 位置]` 移交；只改规范，可与 `S2.3-3` 并行；`P-26` 排在它合入之后）：实施方待指派
 - [ ] `P-26` 结构体字段可见性（[交接单](../handoff/T-20261117-p26-field-visibility.md) 写于 2026-11-17，派发前按新基线核对；排在 wave1b 第 3 单合入之后，与 `P-29` 串行——两单都改 next/00 附录 A、next/08 与模式检查）
 - [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`、`D167`（及 `D147` `val` 解构），退役 `T12`
 - [ ] 配对比较收口单（`P-26` 之后）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`：交接单待起草
