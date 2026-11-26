@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261126-paired-sig-closeout | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batche | 低 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
-| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 待处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
+| P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261126-paired-sig-closeout | 规范裁定：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr | 待拍板 | — | [decisions/T-20261126-paired-sig-closeout_Q1.md](decisions/T-20261126-paired-sig-closeout_Q1.md) |
+| Q01 | T-20261126-paired-sig-closeout | 规范裁定：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr | 已拍板 | 选 A：选A | [decisions/T-20261126-paired-sig-closeout_Q1.md](decisions/T-20261126-paired-sig-closeout_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -78,6 +78,12 @@
 - **做了什么**：第 0 步全仓扫描和设计卡已完成并提交，但实测查出两处必须先请你拍板的口径问题，已按交接单要求停下请示：第一，单文件写法遇到两个 trait 同名关联类型的歧义投影时，现行编译器其实并不在声明处报错（只在实际传值时报错，没用到的话单文件和蓝图都零诊断通过），规范也没点名声明处该报哪个码，我推荐统一在声明处报 E0345（不加新码、不破既有语料）；第二，按你之前定的“实现文件禁重述 const/static”删掉既有语料里的重述后，发现从实现文件入口检查会漏掉蓝图里声明的常量和静态变量，甚至蓝图里写错类型的常量会绕过检查直接跑出运行时类型错误，这和本单原本要修的“漏检测试区”是同一个入口缺口，全仓 368 对文件实测把蓝图声明区和测试区一起查零误报，建议一并收口。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m46s · 测试耗时 0s · Token 494.7k（in 410.3k / out 84.5k / think 49.7k / cache 9.83M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261126-paired-sig-closeout.md](../../../log/tasks/T-20261126-paired-sig-closeout.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-11-26 21:15:41 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：选A。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md](decisions/T-20261126-paired-sig-closeout_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,7 +91,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：当前等待你拍板（规范裁定：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 17m46s（Agent 17m46s + 测试 0s）
 - **累计 Token 与费用**：agy 494.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)

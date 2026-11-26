@@ -1,7 +1,7 @@
 # T-20261126-paired-sig-closeout · 决策单 Q1：规范裁定 · 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr
 
 - **卡点类型：** SPEC_RULING（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261126-paired-sig-closeout
 - 任务：T-20261126-paired-sig-closeout · 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr
 - 当前阶段：STEP0_IMPL（第 0 步：写设计卡）
-- 分支与最新提交：orch/T-20261126-paired-sig-closeout @ 9bdcdffb
+- 分支与最新提交：orch/T-20261126-paired-sig-closeout @ a5ecfe7f
 
 ## 2. 完整背景与具体现象
 
@@ -50,4 +50,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：选A
+- 拍板人：human，2026-11-26 21:15:41 +09:00

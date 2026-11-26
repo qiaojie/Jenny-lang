@@ -104,3 +104,12 @@
 
 1. 全部改动提交到 `orch/T-20261126-paired-sig-closeout`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-paired-sig-closeout` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr）
+
+- **选择：** A（（推荐）Q1 声明处统一报 E0345 + Q2 .jn 入口同检配对 .jni 的 jenny_decl 与 jenny_test 全部段）；动作：resume（→ STEP0_IMPL）
+- **说明：** 选A
+- **拍板人与时间：** human，2026-11-26 21:15:41 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md`
