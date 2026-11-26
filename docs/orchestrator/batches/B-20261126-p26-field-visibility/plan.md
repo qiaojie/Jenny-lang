@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
+| T-20261117-p26-field-visibility | P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 7/8） | orch/T-20261117-p26-field-visibility | [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [流水](runs/T-20261117-p26-field-visibility.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -112,6 +112,12 @@
 - **做了什么**：这一单给结构体字段加上了可见性：不写修饰符的字段只在本模块可见，pkg 字段只在同包可见。读、写、构造、解构、函数字段调用、类型集投影、委托这七类位置跨模块访问不可见字段时，都会报 E0519。另外，.jni 蓝图里不写修饰符的顶层声明报 E0118，枚举和错误变体的载荷字段写 pub/pkg 报 E0105。我另写了 50 个实施方没见过的探针，覆盖别名、重导出、跨包、泛型、嵌套路径、跨模块 impl、配对文件等写法，全部按预期报错或放行；同样的反例在改动前的基线上全部漏报，说明这次确实把漏洞堵上了，也没有误伤原来能过的写法。验收中顺带发现一个改动前就有的小问题：impl 里把参数写成 other: Self 再读字段，会报“类型推不出”。它只会多拒，不会放错，已登记为 D284 留后续处理，不影响本单通过。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m58s · 测试耗时 6m43s · Token 8.92M（in 124 / out 53.1k / think 18.7k / cache 8.67M） · $4.40 · 65 轮
 - **相关产出**：提交 `041626a4` · [docs/tests/2026-11-26_p26_field_visibility_acceptance.md](../../../tests/2026-11-26_p26_field_visibility_acceptance.md) · [docs/tests/2026-11-26_p26_field_visibility_probes/run_probes.mjs](../../../tests/2026-11-26_p26_field_visibility_probes/run_probes.mjs) · [docs/handoff/T-20261117-p26-field-visibility.md](../../../handoff/T-20261117-p26-field-visibility.md)
+
+#### 步骤 6：合入前预演合并门禁（2026-11-26 20:15:02 +09:00）
+
+- **做了什么**：在 orch/T-20261117-p26-field-visibility 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m46s
+- **相关产出**：提交 `6a2dd35f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,8 +125,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261117-p26-field-visibility · P-26 结构体字段可见性落地：E0519 七类站点、变体载荷 VariantField、配对 struct 一致性与 .jni 无修饰符顶层声明检查（关 D61、D77）
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h40m（Agent 1h28m + 测试 12m40s）
+- **结论**：独立验收与合入前门禁全部通过，分支 `orch/T-20261117-p26-field-visibility` 已推送，待你合入 develop。
+- **总耗时拆解**：总 1h51m（Agent 1h28m + 测试 23m26s）
 - **累计 Token 与费用**：agy 1.34M · claude 12.41M ($6.90)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261117-p26-field-visibility.md) · [交接单](../../../handoff/T-20261117-p26-field-visibility.md) · [详细流水](runs/T-20261117-p26-field-visibility.md)
 - **需你留意的任务事项（共 11 项）**：
