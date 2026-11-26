@@ -12,3 +12,8 @@
 - 发现于：STEP0_IMPL，2026-11-26 21:09:17 +09:00
 - 现象：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2 条实测单文件与配对行为时，查出两处相互关联、需在开工前拍板的口径问题：
 
+## P3：运行异常
+
+- 发现于：MERGE_GATE，2026-11-26 22:35:34 +09:00
+- 现象：预演合并冲突：orch/T-20261126-paired-sig-closeout 与最新 origin/develop 预演 --no-ff 合并时冲突，涉及：compiler/tests/spec_corpus/E0345/E0345-N350.j
+

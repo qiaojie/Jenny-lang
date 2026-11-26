@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户决策（进度 6/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261126-paired-sig-closeout | 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batche | 低 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
 | P02 | T-20261126-paired-sig-closeout | 完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr：本单第 0 步按交接单 §3 第 2  | 中 | 已处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
+| P03 | T-20261126-paired-sig-closeout | 预演合并冲突：orch/T-20261126-paired-sig-closeout 与最新 origin/develop 预演 --no-ff 合并时冲突，涉 | 低 | 待处理 | [issues/T-20261126-paired-sig-closeout.md](issues/T-20261126-paired-sig-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,6 +34,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261126-paired-sig-closeout | 规范裁定：完成 T-20261126-paired-sig-closeout 第 0 步全仓扫描、结构设计卡与 impact-pr | 已拍板 | 选 A：选A | [decisions/T-20261126-paired-sig-closeout_Q1.md](decisions/T-20261126-paired-sig-closeout_Q1.md) |
+| Q02 | T-20261126-paired-sig-closeout | 运行异常：预演合并冲突 | 待拍板 | — | [decisions/T-20261126-paired-sig-closeout_Q2.md](decisions/T-20261126-paired-sig-closeout_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +116,11 @@
 - **做了什么**：这一单把 .jni 和 .jn 配对比较里的四类问题一起收口：impl 形参约束不一致现在会报错；.jn 重述 .jni 已声明的常量或静态变量一律报 E0317；具体关联类型（如 Holder.Item）统一按唯一绑定归一，有歧义时在声明处报 E0345；以 .jn 为入口时，check 和 run 也会检查配对 .jni 的声明区和测试区。我在副本上逐一拆掉关键逻辑，每次都有对应用例变红；又写了 43 组新探针，从本地、导入、模块限定、同名异源、配对五个角度和改动前的基线逐条对比，结果都对。顺带发现两个改动前就有、和本单无关的小问题，已登记 D293、D294 留待以后排期，所以按“通过（带提醒）”放行。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m42s · 测试耗时 6m53s · Token 8.24M（in 120 / out 55.5k / think 17.1k / cache 7.99M） · $4.26 · 64 轮
 - **相关产出**：提交 `9b82bd88` · [docs/tests/2026-11-26_paired_sig_closeout_acceptance.md](../../../tests/2026-11-26_paired_sig_closeout_acceptance.md) · [docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt](../../../tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt)（共 161 个探针文件） · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
+
+#### 步骤 8：合入前门禁（预演合并冲突）（2026-11-26 22:35:34 +09:00）
+
+- **做了什么**：预演合并冲突（3 个文件）
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2s
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,8 +128,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：进行中（当前阶段：合并预演）。
-- **总耗时拆解**：总 1h37m（Agent 1h23m + 测试 13m32s）
+- **结论**：当前等待你拍板（运行异常：预演合并冲突）。
+- **总耗时拆解**：总 1h37m（Agent 1h23m + 测试 13m33s）
 - **累计 Token 与费用**：agy 1.12M · claude 11.54M ($6.34)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)
 - **需你留意的任务事项（共 13 项）**：

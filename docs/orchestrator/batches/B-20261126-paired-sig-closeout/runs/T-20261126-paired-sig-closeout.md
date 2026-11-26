@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-paired-sig-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-paired-sig-closeout
-- 工作分支：orch/T-20261126-paired-sig-closeout；最新提交：9b82bd88
-- 当前阶段：MERGE_GATE（合并预演）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h37m（Agent 1h23m + 测试 13m32s）；消耗：agy 1.12M · claude 11.54M ($6.34)
+- 工作分支：orch/T-20261126-paired-sig-closeout；最新提交：7518ad32
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h37m（Agent 1h23m + 测试 13m33s）；消耗：agy 1.12M · claude 11.54M ($6.34)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-26 22:08:05 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 396528bc |
 | 2026-11-26 22:14:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-paired-sig-closeout |
 | 2026-11-26 22:35:30 +09:00 | ACCEPTING | MERGE_GATE | 独立验收通过（PASS_WITH_NOTES） |
+| 2026-11-26 22:35:34 +09:00 | MERGE_GATE | BLOCKED_HUMAN | 预演合并冲突（3 个文件）；决策单 docs/orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q2.md |
 
 ## 主控实测
 
@@ -29,6 +30,7 @@
 - patch_census：| 合计 | 51 | 21 | 6 | 300 | 108 | 38 | 9 |
 - impact_scan：可比 5356 个，预测外 0 处
 - fuzz：种子 198873001，健全性缺陷 0/0
+- merge_gate：预演合并冲突（3 个文件）
 
 ## 任务告知与需留意事项
 
