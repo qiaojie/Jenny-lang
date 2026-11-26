@@ -17,6 +17,12 @@
       "task_id": "T-20261117-p26-field-visibility",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-26T10:20:30.000Z"
+    },
+    {
+      "seed": 941491002,
+      "task_id": "T-20261117-p26-field-visibility",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T10:44:49.853Z"
     }
   ]
 }
