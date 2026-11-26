@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,7 +31,7 @@
 | P07 | T-20261126-p29-tuple-step1 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】plan.md 写明“由 plan_sync.ts 重写，勿手改”，但合并要求一笔提交解完冲 | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P08 | T-20261126-p29-tuple-step1 | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 311762004 的差分模糊在导出副本上发现健全性缺陷：内存 0 / 类型 1。请先定 | 高 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P09 | T-20261126-p29-tuple-step1 | 定位并实测证实主控 fuzz 种子 311762004 的类型健全性缺陷在 merge-base d757770c 逐字：主控在验收前对 `T-20261126 | 高 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
-| P10 | T-20261126-p29-tuple-step1 | impact_scan 出现预测清单之外的变化：preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict  | 中 | 待处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
+| P10 | T-20261126-p29-tuple-step1 | impact_scan 出现预测清单之外的变化：preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict  | 中 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -218,6 +218,12 @@
 - **做了什么**：已经按照你在 Q4 中的决定，把之前确认过的 24 处既有拒绝文件的诊断变化补进任务日志的预测清单，并在交接单末尾补齐了本轮返工汇总。本次只改了日志和交接单文档，没有改动任何编译器或规范代码；重新跑完完整预检（含全仓影响面扫描和补丁普查），8 项检查全部一次通过、预测外变化归零。之前完成的 P-29 元组第一步功能、顺手修掉的类型集签名漏洞 D296、41 项回归测试以及主控模糊测试种子 311762004 归零结果全部继续有效，现在可以放心进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m29s · 测试耗时 0s · Token 33.5k（in 25.6k / out 7.9k / think 1.9k / cache 1.08M） · 5 轮
 - **相关产出**：提交 `8e59001d` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 13：主控预检与全量回归（2026-11-27 01:16:47 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-p29-tuple-step1。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m57s
+- **相关产出**：提交 `9643b587`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -246,8 +252,8 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h4m（Agent 1h58m + 测试 6m42s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h7m（Agent 1h58m + 测试 9m39s）
 - **累计 Token 与费用**：agy 2.42M · claude 1.98M ($1.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
 - **需你留意的任务事项（共 6 项）**：
