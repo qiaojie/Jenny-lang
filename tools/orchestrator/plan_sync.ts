@@ -101,8 +101,7 @@ export const STAGE_LABEL: Readonly<Record<TaskState, string>> = {
   STEP0_REVIEW: "第 0 步：核对设计卡",
   IMPLEMENTING: "编码与自检",
   PREFLIGHT: "主控预检",
-  ACCEPTING: "独立复核",
-  MERGE_GATE: "合并预演",
+  ACCEPTING: "独立验收与对齐基准",
   READY_TO_MERGE: "等待用户合并",
   MERGED: "已并入 develop",
   BLOCKED_HUMAN: "等待用户决策",
@@ -126,9 +125,8 @@ export const CHECKLIST: readonly (readonly [string, string])[] = [
   ["step0_review", "第 0 步核对"],
   ["impl", "编码自检（含任务日志、完成情况汇总）"],
   ["preflight", "preflight + 全量 regress + 推送工作分支"],
-  ["accept", "独立验收"],
-  ["merge_gate", "预演合并 regress --full --with-cli"],
-  ["merge", "用户合入 develop"],
+  ["accept", "独立验收（含对齐基准与 regress --full --with-cli）"],
+  ["merge", "合入本地 develop 并关闭"],
 ];
 
 export const ANCHORS = ["tasks", "checklist", "issues_index", "decisions_index", "runs_index", "human_log", "human_summary"] as const;
@@ -515,7 +513,7 @@ function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
     const verdict = ts.state === "MERGED"
       ? "已完成并合入 " + spec.base_branch + "。"
       : ts.state === "READY_TO_MERGE"
-        ? "独立验收与合入前门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待你合入 develop。"
+        ? "独立验收与全量门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待合入 develop。"
         : ts.state === "BLOCKED_HUMAN"
           ? "当前等待你拍板（" + (ts.block === null ? "见决策单" : GATE_LABEL[ts.block.gate_type] + "：" + ts.block.title) + "）。"
           : ts.state === "ABORTED"

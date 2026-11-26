@@ -10,9 +10,9 @@
 // 状态机
 // ---------------------------------------------------------------------------
 
-/** 设计 §4.2 的 9 个流转态 + 终态 / 挂起态 */
+/** 设计 §4.2 的 8 个流转态 + 终态 / 挂起态（已移除独立 MERGE_GATE，合并对齐与 --with-cli 并入 ACCEPTING） */
 export const FLOW_STATES = [
-  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE",
+  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE",
 ] as const;
 export const TASK_STATES = [...FLOW_STATES, "MERGED", "BLOCKED_HUMAN", "ABORTED"] as const;
 export type TaskState = (typeof TASK_STATES)[number];
@@ -79,8 +79,9 @@ export interface BatchSpec {
   base_branch: string;
   mode: "serial";
   auto_push_work_branch: true;
-  /** 类型层与运行时校验双重锁死为 false：develop 合并与推送永远由用户执行 */
-  auto_merge_develop: false;
+  /** 验收通过后自动合入本地基准分支（默认 true，只合入与提交本地 develop、绝不推送）；显式 false 时保留 READY_TO_MERGE 等用户手动合并 */
+  auto_merge_develop: boolean;
+  /** 类型层与运行时校验双重锁死为 false：develop / master 的推送永远由用户执行 */
   auto_push_develop: false;
   defaults: BatchDefaults;
   tasks: TaskSpec[];
@@ -110,7 +111,8 @@ const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object
 
 /**
  * 校验并规整 batch.json 的内容。返回 errors（空 = 通过）与补全默认值后的 spec。
- * 运行时锁：auto_merge_develop / auto_push_develop 必须恒为 false，auto_push_work_branch 必须为 true，mode 必须是 serial。
+ * 运行时锁：auto_push_develop 必须恒为 false，auto_push_work_branch 必须为 true，mode 必须是 serial；
+ * auto_merge_develop 默认 true（仅合入本地基准分支，绝不推送），显式传 false 时兼容旧批次停在 READY_TO_MERGE。
  * 依赖：必须引用批内存在的任务、无环，且在清单里排在被依赖任务之后（V1 严格串行，按清单顺序执行）。
  */
 export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: BatchSpec } {
@@ -122,7 +124,8 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   if (typeof base !== "string" || base === "") errors.push("base_branch 必须是非空字符串");
   if ((raw["mode"] ?? "serial") !== "serial") errors.push("mode V1 只能是 serial");
   if ((raw["auto_push_work_branch"] ?? true) !== true) errors.push("auto_push_work_branch 必须为 true（只推 orch/<TaskID> 工作分支）");
-  if (raw["auto_merge_develop"] !== false) errors.push("auto_merge_develop 必须显式为 false：develop 的合并永远由用户执行");
+  const autoMerge = raw["auto_merge_develop"] ?? true;
+  if (typeof autoMerge !== "boolean") errors.push("auto_merge_develop 必须是布尔值（默认 true，仅合入本地基准分支，绝不推送）");
   if (raw["auto_push_develop"] !== false) errors.push("auto_push_develop 必须显式为 false：develop / master 的推送永远由用户执行");
   const dIn = raw["defaults"] ?? {};
   const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
@@ -223,7 +226,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
     base_branch: base as string,
     mode: "serial",
     auto_push_work_branch: true,
-    auto_merge_develop: false,
+    auto_merge_develop: typeof autoMerge === "boolean" ? autoMerge : true,
     auto_push_develop: false,
     defaults,
     tasks,
@@ -447,10 +450,22 @@ export interface TaskRunState {
   /** 上一轮进入正式验收时的提交哈希（复核轮生成相对上轮的增量改动摘要，且零代码改动直达收尾时复用全绿事实） */
   lastAcceptedTip?: string;
   /**
-   * 本轮验收现场（T-20261126-orch-acceptance-self-commit）：验收 worktree 起点、分支、路径；回执返回后记 receipt，收单不通过续接过一次记 retried。
-   * 收单通过后清除；中断恢复或越界熔断后 retry 据此复用 worktree / 直接重新收单。
+   * 本轮验收现场（T-20261126-orch-acceptance-self-commit / T-20261126-orch-accept-merge-develop）：
+   * 验收 worktree 起点、分支、路径；若本轮处于“验收前解冲突”模式，mergeTarget 记待合并的基准提交 sha、mergeConflictFiles 记冲突文件清单；
+   * 回执返回后记 receipt，收单不通过续接过一次记 retried。收单通过后清除；中断恢复或越界熔断后 retry 据此复用 worktree / 直接重新收单。
    */
-  accRun?: { tip: string; branch: string; path: string; retried: boolean; receipt?: AgentReceipt; deferredHandoff?: string[] };
+  accRun?: {
+    tip: string;
+    branch: string;
+    path: string;
+    retried: boolean;
+    mergeTarget?: string;
+    mergeConflictFiles?: string[];
+    receipt?: AgentReceipt;
+    deferredHandoff?: string[];
+  };
+  /** 本轮验收前由验收线解完冲突并并入任务分支的合并记录（供正式验收提示词与收单校验“合并解冲突清单”章节） */
+  mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
   /** 上一轮主控全绿实测事实块文本（与 lastAcceptedTip 配对） */
   lastAcceptanceFactsText?: string;
   startedAt?: string;

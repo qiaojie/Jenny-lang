@@ -16,7 +16,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { main as cli } from "../orchestrator.ts";
 import {
   isBatchRunning, readRuntime, runWatchdog, startRuntimeTracker, writeRuntime,
@@ -799,6 +799,37 @@ async function case8(): Promise<void> {
   const g2 = realCommit();
   expect("经壳脚本的真实 git commit：验收分支越界改动被钩子拒绝，HEAD 不动，打印违规原因",
     g2.code !== 0 && G(hc, ["rev-parse", "HEAD"]).trim() === after1 && g2.out.includes("compiler/src/x.ts：不在验收线可写范围内"), String(g2.code) + " " + g2.out);
+  G(hc, ["reset", "-q", "--", "compiler/src/x.ts"]);
+  rmSync(join(hc, "compiler/src/x.ts"), { force: true });
+
+  // 8c-2. 授权合并解冲突 vs 未授权合并：真实 git merge + 壳脚本 git commit 校验
+  G(hc, ["checkout", "-q", "develop"]);
+  put(hc, "lib/conflict.txt", "from develop\n");
+  G(hc, ["add", "lib/conflict.txt"]);
+  G(hc, ["commit", "-q", "--no-verify", "-m", "develop change"]);
+  const devTip = G(hc, ["rev-parse", "HEAD"]).trim();
+  G(hc, ["checkout", "-q", "orch/T-20261122-sb-acc"]);
+  put(hc, "lib/conflict.txt", "from branch\n");
+  G(hc, ["add", "lib/conflict.txt"]);
+  G(hc, ["commit", "-q", "--no-verify", "-m", "branch conflict file"]);
+  // 未授权合并（ACC_CONTEXT_FILE 无 mergeTarget）→ pre-commit 拒绝
+  spawnSync("git", [...ID, "merge", "--no-ff", devTip], { cwd: hc, encoding: "utf8" });
+  put(hc, "lib/conflict.txt", "resolved\n");
+  G(hc, ["add", "lib/conflict.txt"]);
+  const unauthMerge = spawnSync("git", [...ID, "-c", "core.hooksPath=" + join(hc, "tools/githooks"), "commit", "-q", "-m", "[claude-acceptance] Merge develop\n\nAgent: claude-acceptance\nTask: T-20261122-sb\n"], { cwd: hc, encoding: "utf8", env: hookEnv, timeout: 60_000 });
+  expect("真实 git commit：验收分支未授权合并被 pre-commit 拒绝", unauthMerge.status !== 0 && ((unauthMerge.stdout ?? "") + (unauthMerge.stderr ?? "")).includes("未授权合并"), (unauthMerge.stdout ?? "") + (unauthMerge.stderr ?? ""));
+  // 写入授权 mergeTarget → pre-commit 放行解冲突文件，但仍拒绝禁改路径
+  const ctxPath = G(hc, ["rev-parse", "--git-path", "jenny-acceptance.json"]).trim();
+  const absCtx = isAbsolute(ctxPath) ? ctxPath : join(hc, ctxPath);
+  writeFileSync(absCtx, JSON.stringify({ task: "T-20261122-sb", handoff: H, tip: before, mergeTarget: devTip }) + "\n");
+  put(hc, "docs/design/archive/forbidden.md", "nope\n");
+  G(hc, ["add", "docs/design/archive/forbidden.md"]);
+  const forbidMerge = spawnSync("git", [...ID, "-c", "core.hooksPath=" + join(hc, "tools/githooks"), "commit", "-q", "-m", "[claude-acceptance] Merge develop\n\nAgent: claude-acceptance\nTask: T-20261122-sb\n"], { cwd: hc, encoding: "utf8", env: hookEnv, timeout: 60_000 });
+  expect("真实 git commit：授权合并中夹带禁改路径 docs/design/archive/ 仍被 pre-commit 拒绝", forbidMerge.status !== 0 && ((forbidMerge.stdout ?? "") + (forbidMerge.stderr ?? "")).includes("禁止提交"), (forbidMerge.stdout ?? "") + (forbidMerge.stderr ?? ""));
+  G(hc, ["reset", "-q", "--", "docs/design/archive/forbidden.md"]);
+  rmSync(join(hc, "docs/design/archive/forbidden.md"), { force: true });
+  const authMerge = spawnSync("git", [...ID, "-c", "core.hooksPath=" + join(hc, "tools/githooks"), "commit", "-q", "-m", "[claude-acceptance] Merge develop\n\nAgent: claude-acceptance\nTask: T-20261122-sb\n"], { cwd: hc, encoding: "utf8", env: hookEnv, timeout: 60_000 });
+  expect("真实 git commit：授权合并解冲突（含 lib/conflict.txt）经真实 pre-commit + commit-msg 放行成功", authMerge.status === 0, (authMerge.stdout ?? "") + (authMerge.stderr ?? ""));
 
 // 8g. 守卫（返工 R3）：tools/ 下带顶层 await 的模块，其导入闭包（含动态 import）不得绕回自身，否则作 CLI 入口时会死锁
   {
@@ -1992,7 +2023,7 @@ async function case18(): Promise<void> {
       return r;
     },
     async runCommand(_cwd: string, cmd: string) {
-      if (cmd.includes("regress.ts --full") && !cmd.includes("--with-cli")) regressFullRuns++;
+      if (cmd.includes("regress.ts --full")) regressFullRuns++;
       if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
       if (cmd.includes("patch_census.py")) return { code: 0, stdout: "| **合计** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
       if (cmd.includes("impact_scan.ts")) {

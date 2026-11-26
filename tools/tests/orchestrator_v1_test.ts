@@ -28,7 +28,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { factsVerdict, runMergeGate, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
@@ -106,6 +106,8 @@ interface QueueItem {
   placeholder?: boolean;
   /** 验收线：改写一个已有文件（如在基准台账里追加条目或轨迹） */
   editFile?: { rel: string; fn: (s: string) => string };
+  /** 验收线：解过冲突后故意漏写“## 合并解冲突清单”（测收单守卫） */
+  omitConflictSection?: boolean;
   /** 实施线：不产生提交（测“回执与 git 事实不符”） */
   noCommit?: boolean;
   /** 在返回回执之前执行（如模拟用户在这期间推进 develop） */
@@ -178,34 +180,49 @@ class MockRunner extends LocalRunner {
         commit = commitIn(opts.cwd, "agy-code", task, "feat(mock): 实现 " + short + " 第 " + this.impl + " 次");
       }
     } else if (tag.stage === "ACCEPTING") {
-      put(opts.cwd, "docs/tests/2026-11-21_" + short.replace(/-/g, "_") + "_acceptance.md", "# 验收报告 " + task + "\n\n模拟验收。\n");
-      if (q.noConclusion !== true) {
-        const hand = get(opts.cwd, handoffRel);
-        const rework = q.receipt?.verdict === "REWORK" || q.receipt?.verdict === "MINOR_FIX";
-        const heading = /^## 验收结论/m.test(hand) ? "## 复核结论" : "## 验收结论";
-        put(opts.cwd, handoffRel, hand.replace(/\s+$/, "") + "\n\n" + heading + "\n\n- **结论：** " + (rework ? "退回返工" : "已验收") + "\n");
-      }
-      if (q.violate === true) put(opts.cwd, "compiler/src/evil.ts", "export const evil = 1;\n");
-      if (q.placeholder === true) {
-        put(opts.cwd, "docs/ledger/mock_ledger.md", "# 台账\n\n| ID | 摘要 |\n| :-- | :-- |\n| [**D_NEW_1**](#d_new_1) | 验收新发现 |\n");
-        put(opts.cwd, "docs/tests/2026-11-21_ph_probe.md", "新发现 D_NEW_1（见 #d_new_1）\n");
-      }
-      if (q.editFile !== undefined) put(opts.cwd, q.editFile.rel, q.editFile.fn(get(opts.cwd, q.editFile.rel)));
-      if (q.newHandoff !== undefined) put(opts.cwd, "docs/handoff/" + q.newHandoff + ".md", "# " + q.newHandoff + "：后续交接单（验收线新建）\n");
-      if (q.rewriteHandoff === true) put(opts.cwd, handoffRel, get(opts.cwd, handoffRel).replace(/^# .*/, "# 被验收线改写的标题"));
-      if (q.fixViolation === true && existsSync(join(opts.cwd, "compiler/src/evil.ts"))) rmSync(join(opts.cwd, "compiler/src/evil.ts"));
-      // 验收线在自己的 git worktree 里提交（--no-verify：同时模拟用 JENNY_SKIP_HOOKS 绕过钩子，由收单兜底复查）
-      if (existsSync(join(opts.cwd, ".git")) && q.noCommitAcc !== true && G(opts.cwd, ["status", "--porcelain"]).trim() !== "") {
-        if (q.resetBack === true) G(opts.cwd, ["reset", "-q", "--soft", "HEAD~1"]);
-        commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 验收产出（模拟第 " + this.calls.length + " 次调用）");
-      }
-      if (q.mergeCommit === true) {
-        const accBr = G(opts.cwd, ["symbolic-ref", "--short", "HEAD"]).trim();
-        G(opts.cwd, ["checkout", "-q", "-b", "side-" + this.calls.length]);
-        put(opts.cwd, "docs/tests/side_" + this.calls.length + ".md", "side\n");
-        commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 旁支");
-        G(opts.cwd, ["checkout", "-q", accBr]);
-        G(opts.cwd, ["merge", "-q", "--no-ff", "--no-verify", "-m", "[claude-acceptance] docs(tests): 合并旁支\n\nAgent: claude-acceptance\nTask: " + task + "\n", "side-" + this.calls.length]);
+      if (opts.prompt.includes("本步只做合并解冲突")) {
+        const m = /git merge --no-ff ([0-9a-f]{7,40})/.exec(opts.prompt);
+        const target = m?.[1] ?? "origin/develop";
+        spawnSync("git", [...ID, "merge", "--no-ff", target], { cwd: opts.cwd, encoding: "utf8" });
+        if (existsSync(join(opts.cwd, "lib/shared.txt"))) put(opts.cwd, "lib/shared.txt", "resolved by acceptance\n");
+        G(opts.cwd, ["add", "-A"]);
+        G(opts.cwd, ["commit", "-q", "--no-verify", "-m", "[claude-acceptance] Merge " + target.slice(0, 8) + " into orch/" + task + "\n\nAgent: claude-acceptance\nTask: " + task + "\n"]);
+        commit = G(opts.cwd, ["rev-parse", "--short=8", "HEAD"]).trim();
+      } else {
+        const wantsConflict = (opts.prompt.includes("合并解冲突清单") || opts.prompt.includes("缺少“## 合并解冲突清单”")) && q.omitConflictSection !== true;
+        put(
+          opts.cwd,
+          "docs/tests/2026-11-21_" + short.replace(/-/g, "_") + "_acceptance.md",
+          "# 验收报告 " + task + "\n\n模拟验收。\n" + (wantsConflict ? "\n## 合并解冲突清单\n\n- `lib/shared.txt`：合并保留双方语义。\n" : ""),
+        );
+        if (q.noConclusion !== true) {
+          const hand = get(opts.cwd, handoffRel);
+          const rework = q.receipt?.verdict === "REWORK" || q.receipt?.verdict === "MINOR_FIX";
+          const heading = /^## 验收结论/m.test(hand) ? "## 复核结论" : "## 验收结论";
+          put(opts.cwd, handoffRel, hand.replace(/\s+$/, "") + "\n\n" + heading + "\n\n- **结论：** " + (rework ? "退回返工" : "已验收") + "\n");
+        }
+        if (q.violate === true) put(opts.cwd, "compiler/src/evil.ts", "export const evil = 1;\n");
+        if (q.placeholder === true) {
+          put(opts.cwd, "docs/ledger/mock_ledger.md", "# 台账\n\n| ID | 摘要 |\n| :-- | :-- |\n| [**D_NEW_1**](#d_new_1) | 验收新发现 |\n");
+          put(opts.cwd, "docs/tests/2026-11-21_ph_probe.md", "新发现 D_NEW_1（见 #d_new_1）\n");
+        }
+        if (q.editFile !== undefined) put(opts.cwd, q.editFile.rel, q.editFile.fn(get(opts.cwd, q.editFile.rel)));
+        if (q.newHandoff !== undefined) put(opts.cwd, "docs/handoff/" + q.newHandoff + ".md", "# " + q.newHandoff + "：后续交接单（验收线新建）\n");
+        if (q.rewriteHandoff === true) put(opts.cwd, handoffRel, get(opts.cwd, handoffRel).replace(/^# .*/, "# 被验收线改写的标题"));
+        if (q.fixViolation === true && existsSync(join(opts.cwd, "compiler/src/evil.ts"))) rmSync(join(opts.cwd, "compiler/src/evil.ts"));
+        // 验收线在自己的 git worktree 里提交（--no-verify：同时模拟用 JENNY_SKIP_HOOKS 绕过钩子，由收单兜底复查）
+        if (existsSync(join(opts.cwd, ".git")) && q.noCommitAcc !== true && G(opts.cwd, ["status", "--porcelain"]).trim() !== "") {
+          if (q.resetBack === true) G(opts.cwd, ["reset", "-q", "--soft", "HEAD~1"]);
+          commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 验收产出（模拟第 " + this.calls.length + " 次调用）");
+        }
+        if (q.mergeCommit === true) {
+          const accBr = G(opts.cwd, ["symbolic-ref", "--short", "HEAD"]).trim();
+          G(opts.cwd, ["checkout", "-q", "-b", "side-" + this.calls.length]);
+          put(opts.cwd, "docs/tests/side_" + this.calls.length + ".md", "side\n");
+          commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 旁支");
+          G(opts.cwd, ["checkout", "-q", accBr]);
+          G(opts.cwd, ["merge", "-q", "--no-ff", "--no-verify", "-m", "[claude-acceptance] docs(tests): 合并旁支\n\nAgent: claude-acceptance\nTask: " + task + "\n", "side-" + this.calls.length]);
+        }
       }
     }
     const base: AgentReceipt = tag.stage === "STEP0_REVIEW"
@@ -365,13 +382,16 @@ function case1(): void {
   expect("缺失交接单被拦截，点名任务", nohand.some((e) => e.includes(B) && e.includes("交接单")), nohand.join("\n"));
   const mism = validateBatchDir(mk("mism", batchJson({ tasks: [t(A), t(B, [A])] }), planText([A, C]), [A, B]), BATCH);
   expect("plan.md 与 batch.json 任务不一致被拦截（双向点名）", mism.some((e) => e.includes(B) && e.includes("plan.md")) && mism.some((e) => e.includes(C) && e.includes("batch.json")), mism.join("\n"));
-  const merge = validateBatchDir(mk("merge", batchJson({ tasks: [t(A)], extra: { auto_merge_develop: true } }), planText([A]), [A]), BATCH);
-  expect("auto_merge_develop 非 false 被拦截", merge.some((e) => e.includes("auto_merge_develop")), merge.join("\n"));
+  const mergeOk = validateBatchDir(mk("merge_true", batchJson({ tasks: [t(A)], extra: { auto_merge_develop: true } }), planText([A]), [A]), BATCH);
+  expect("auto_merge_develop: true 放行（允许合入本地 develop，仍禁止推送）", mergeOk.length === 0, mergeOk.join("\n"));
+  const mergeBad = validateBatchDir(mk("merge_bad", batchJson({ tasks: [t(A)], extra: { auto_merge_develop: "yes" } }), planText([A]), [A]), BATCH);
+  expect("auto_merge_develop 非布尔值被拦截", mergeBad.some((e) => e.includes("auto_merge_develop")), mergeBad.join("\n"));
   const push = validateBatchDir(mk("push", batchJson({ tasks: [t(A)], extra: { auto_push_develop: true } }), planText([A]), [A]), BATCH);
   expect("auto_push_develop 非 false 被拦截", push.some((e) => e.includes("auto_push_develop")), push.join("\n"));
   const raw = JSON.parse(batchJson({ tasks: [t(A)] })) as Record<string, unknown>;
   delete raw["auto_merge_develop"];
-  expect("缺省 auto_merge_develop 也被拦截（必须显式 false）", validateBatchSpec(raw).errors.some((e) => e.includes("auto_merge_develop")));
+  const defRes = validateBatchSpec(raw);
+  expect("缺省 auto_merge_develop 默认 true", defRes.errors.length === 0 && defRes.spec?.auto_merge_develop === true, defRes.errors.join("\n"));
   const order = validateBatchSpec(JSON.parse(batchJson({ tasks: [t(B, [A]), t(A)] })));
   expect("依赖排在被依赖任务前面被拦截（V1 串行按依赖序）", order.errors.some((e) => e.includes("排在它后面")), order.errors.join("\n"));
   const out: string[] = [];
@@ -379,8 +399,8 @@ function case1(): void {
   const code = cliSync(e1, ["validate", BATCH], out);
   expect("CLI validate 退出码 0", code === 0, out.join("\n"));
   const outBad: string[] = [];
-  put(e1.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
-  expect("CLI validate 遇错退出码 1 并点名", cliSync(e1, ["validate", BATCH], outBad) === 1 && outBad.join("\n").includes("auto_merge_develop"), outBad.join("\n"));
+  put(e1.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_push_develop: true } }));
+  expect("CLI validate 遇错退出码 1 并点名", cliSync(e1, ["validate", BATCH], outBad) === 1 && outBad.join("\n").includes("auto_push_develop"), outBad.join("\n"));
 }
 
 /** CLI 是 async；这里用 Atomics 无法等待，所以验证类用例走 spawnSync 子进程 */
@@ -394,10 +414,10 @@ function cliSync(e: Env, args: string[], out: string[]): number {
 // 2 全链路
 // ---------------------------------------------------------------------------
 
-const NINE: TaskState[] = ["PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "MERGE_GATE", "READY_TO_MERGE"];
+const EIGHT: TaskState[] = ["PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE"];
 
 async function case2(): Promise<Env> {
-  console.log("\n[2] 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单");
+  console.log("\n[2] 8 态全链路（auto_merge_develop:false 兼容）+ PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单");
   const e = makeEnv();
   e.scn.touchSrc.add(TB);
   const developBefore = originRef(e, "refs/heads/develop");
@@ -405,9 +425,9 @@ async function case2(): Promise<Env> {
   const s1 = await runBatch(ctx);
   const ta = ctx.state.tasks[TA]!;
   expect("第 1 次 run：第 1 单停在 READY_TO_MERGE，第 2 单仍 PENDING", ta.state === "READY_TO_MERGE" && ctx.state.tasks[TB]!.state === "PENDING" && s1.at?.state === "READY_TO_MERGE", states(ctx) + "\n" + e.log.slice(-8).join("\n"));
-  expect("状态流转覆盖 9 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→MERGE_GATE→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...NINE]), JSON.stringify(path9(ctx, TA)));
+  expect("状态流转覆盖 8 态全序（PENDING→PREPARE→STEP0_IMPL→STEP0_REVIEW→IMPLEMENTING→PREFLIGHT→ACCEPTING→READY_TO_MERGE）", JSON.stringify(path9(ctx, TA)) === JSON.stringify(["PENDING", ...EIGHT]), JSON.stringify(path9(ctx, TA)));
   expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单并附规范冲突停单护栏，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("疑似新增未裁定语义规则") && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
-  expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
+  expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 ACCEPTING 由主控跑确定性回归（含唯一一次 regress --full --with-cli）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
   const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
   expect("第 0 步核对提示词仍说明导出副本没有 .git、不要 git 写操作；正式验收提示词改为验收专用 git worktree、自己提交、可写范围由 ACCEPT_WRITE_RULES 生成；实施线提示词都不带",
     pr("STEP0_REVIEW").includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr("STEP0_REVIEW").includes("Bash") &&
@@ -685,7 +705,7 @@ async function case6(): Promise<void> {
   ctx = c.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("验收回执 soundness_defects > 0（即使 verdict 是 PASS）→ 🔴 熔断 SOUNDNESS_REDLINE，不自动返工、不进 MERGE_GATE", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 0 && !c.runner.cmds.includes("regress-full-cli") && c.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx));
+  expect("验收回执 soundness_defects > 0（即使 verdict 是 PASS）→ 🔴 熔断 SOUNDNESS_REDLINE，不自动返工、不合入/不发完成卡", ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 0 && !c.notifier.sent.some((m) => m.kind === "done") && c.notifier.sent.some((m) => m.kind === "meltdown"), states(ctx));
   const c2 = makeEnv();
   c2.scn.queues.ACCEPTING = [
     { receipt: { verdict: "REWORK", rework_items: ["修漏路径 x"], metrics: { soundness_defects: 1 } } },
@@ -740,9 +760,9 @@ async function case6(): Promise<void> {
   const v2 = factsVerdict(fz({ code: 0, memoryDefects: 0, typeDefects: 0 }));
   const v3 = factsVerdict(fz({ code: 1, memoryDefects: 2, typeDefects: 0 }));
   expect("factsVerdict：fuzz 非零退出 + 缺陷 0 → 返工项；退出 0 → 无；有健全性缺陷 → 走红色熔断（soundness > 0），不再重复推返工项", v1.reworkItems.some((x) => x.includes("fuzz 未通过") && x.includes("R5b")) && v1.soundness === 0 && v2.reworkItems.length === 0 && v3.soundness === 2 && v3.reworkItems.length === 0, JSON.stringify([v1, v2, v3]));
-  // (f) 导出副本 regress --full 红 → 主控直接判返工，不调验收线；交接单结论由主控补写
+  // (f) 导出副本 regress --full --with-cli 红 → 主控直接判返工，不调验收线；交接单结论由主控补写
   const g = makeEnv();
-  g.scn.regress = [green(), { code: 1, stdout: "38 / 40 项通过\n" }];
+  g.scn.mergeGate = [{ code: 1, stdout: "38 / 40 项通过\n" }];
   ctx = g.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
@@ -962,7 +982,7 @@ async function case6c(): Promise<void> {
     ta = ctx.state.tasks[TA]!;
     expect("越界熔断后人工在 acc 上追加修正提交再 retry：不重调验收线、不重算事实，直接收单；任务分支已有熔断记录提交时按原样 cherry-pick 并入（线性、无合并提交），acc 清理",
       r.ok && ta.state === "READY_TO_MERGE" && accCalls(e).length === 2 && Number(extraBefore) > 0 &&
-      e.runner.cmds.filter((c) => c === "regress-full").length === 1 &&
+      e.runner.cmds.filter((c) => c === "regress-full-cli").length === 1 &&
       !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) && existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")) &&
       G(ta.worktreePath!, ["rev-list", "--merges", "origin/develop..HEAD"]).trim() === "" &&
       G(e.work, ["branch", "--list", accBr]).trim() === "" && !existsSync(accPath) && ta.accRun === undefined &&
@@ -982,7 +1002,7 @@ async function case6c(): Promise<void> {
     const calls = accCalls(e);
     expect("验收中途超时后 retry：复用同一验收 worktree（cwd 不变）、不重算事实、续接同一会话，收单通过",
       mid && r.ok && ta.state === "READY_TO_MERGE" && calls.length === 2 && calls[0]!.cwd === calls[1]!.cwd && calls[1]!.sessionId === "sess-accept-1" &&
-      e.runner.cmds.filter((c) => c === "regress-full").length === 1 && G(e.work, ["branch", "--list", accBr]).trim() === "",
+      e.runner.cmds.filter((c) => c === "regress-full-cli").length === 1 && G(e.work, ["branch", "--list", accBr]).trim() === "",
       r.message + " " + states(ctx) + " " + e.runner.cmds.join(",") + " block=" + JSON.stringify({ t: ta.block?.title, ev: ta.block?.evidence?.slice(0, 600) }));
   }
   // (i) 残留 acc 分支（状态缓存里没有 accRun）：失败关闭，不覆盖不删除
@@ -1050,125 +1070,154 @@ async function case6c(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// 7 MERGE_GATE 预演合并冲突熔断
+// 7 验收前合并对齐基准 + 验收线解冲突 + 直合本地 develop 并更新 plan.md + 脏工作区安全降级
 // ---------------------------------------------------------------------------
 
 async function case7(): Promise<void> {
-  console.log("\n[7] MERGE_GATE 预演合并冲突熔断（真实 develop 丝毫无损）");
-  const e = makeEnv();
-  e.scn.shared = true;
-  let pushed = "";
-  e.scn.queues.ACCEPTING = [{ before: () => { pushed = userCommitDevelop(e, "lib/shared.txt", "develop version\n"); } }];
-  const baseLocal = G(e.work, ["rev-parse", "develop"]).trim();
-  const leftoverBefore = readdirSync(privTmp).filter((f) => f.startsWith("jenny_orch_merge_")).length;
-  let ctx = e.ctx();
-  await runBatch(ctx);
-  let ta = ctx.state.tasks[TA]!;
-  expect("origin/develop 前进产生合并冲突：MERGE_GATE 捕获，进 BLOCKED_HUMAN，点名冲突文件", ta.state === "BLOCKED_HUMAN" && ta.block?.title.includes("预演合并冲突") === true && ta.block.background.includes("lib/shared.txt"), states(ctx) + " " + (ta.block?.background ?? ""));
-  expect("真实 develop 丝毫无损：origin 的 develop 还是用户推的那个提交，本地 develop 没动", originRef(e, "refs/heads/develop") === pushed && G(e.work, ["rev-parse", "develop"]).trim() === baseLocal);
-  expect("预演副本用完即清：没有残留的 worktree 注册与临时目录；没有跑 --with-cli 回归", G(e.work, ["worktree", "list", "--porcelain"]).split("\n").filter((l) => l.startsWith("worktree ")).length === 2 && readdirSync(privTmp).filter((f) => f.startsWith("jenny_orch_merge_")).length === leftoverBefore && !e.runner.cmds.includes("regress-full-cli"), G(e.work, ["worktree", "list"]));
-  expect("冲突发 🔴 熔断卡；任务分支已推送、现场保留", e.notifier.sent.some((m) => m.kind === "meltdown") && originRef(e, "refs/heads/orch/" + TA) !== "" && existsSync(ta.worktreePath!));
-  // 人工在任务 worktree 里合并最新基准、解冲突后 retry
-  const wt = ta.worktreePath!;
-  const mg = spawnSync("git", [...ID, "merge", "origin/develop"], { cwd: wt, encoding: "utf8" });
-  put(wt, "lib/shared.txt", "resolved by human\n");
-  G(wt, ["add", "-A"]);
-  G(wt, ["commit", "-q", "--no-verify", "-m", "[human] 合并最新 develop 并解冲突"]);
-  void mg;
-  const r = await retryTask(ctx, TA, { run: true });
-  ta = ctx.state.tasks[TA]!;
-  expect("人工解冲突后 retry：重新预演合并通过，进入 READY_TO_MERGE", r.ok && ta.state === "READY_TO_MERGE" && e.runner.cmds.includes("regress-full-cli"), r.message + " " + states(ctx));
-  // 预演副本门禁红
-  const f = makeEnv();
-  f.scn.mergeGate = [{ code: 1, stdout: "39 / 40 项通过\n" }];
-  ctx = f.ctx();
-  await runBatch(ctx);
-  expect("预演合并副本 regress --full --with-cli 未全绿 → 🔴 熔断，不进 READY_TO_MERGE，也不发完成卡", ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.title.includes("门禁未过") === true && !f.notifier.sent.some((m) => m.kind === "done"), states(ctx));
-  // 仓库启用 commit-msg 钩子时，MERGE_GATE 临时预演合并应跳过钩子（--no-verify）并顺利通过，不得误判为“0 个文件冲突”
+  console.log("\n[7] 验收前合并解冲突 + 直合本地 develop 并关闭（不推 origin/develop）+ 脏工作区安全降级");
+  // (A) auto_merge_develop: true 全链路：进入验收前 origin/develop 改了同文件制造冲突 → 验收线在单独 Merge commit 解冲突 →
+  //     主控在合并后提交上跑唯一一次 regress --full --with-cli → 验收写报告（含 ## 合并解冲突清单）→ 直合本地 develop 并提交 plan.md → 自动拉起并合入第 2 单 TB
+  {
+    const e = makeEnv();
+    put(e.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
+    G(e.work, ["add", "-A"]);
+    G(e.work, ["commit", "-q", "--no-verify", "-m", "[human] enable auto_merge_develop"]);
+    G(e.work, ["push", "-q", "origin", "develop"]);
+    e.scn.shared = true;
+    let pushed = "";
+    e.scn.queues.IMPLEMENTING = [{ before: () => { pushed = userCommitDevelop(e, "lib/shared.txt", "develop version\n"); } }];
+    const ctx = e.ctx();
+    const res = await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const tb = ctx.state.tasks[TB]!;
+    const accCallsA = e.runner.calls.filter((c) => c.stage === "ACCEPTING" && c.task === TA);
+    expect("冲突自动交验收线解完并合入本地 develop，整批 2 单全部直达 MERGED（allDone=true）",
+      res.allDone && ta.state === "MERGED" && tb.state === "MERGED" && ta.worktreePath === null && tb.worktreePath === null,
+      JSON.stringify(res) + " " + states(ctx) + "\n" + e.log.slice(-8).join("\n"));
+    expect("TA 验收阶段调用 2 次（第 1 次解冲突 Merge commit、第 2 次正式验收写解冲突清单），同一 sessionId，且仅跑 1 次 regress --full --with-cli",
+      accCallsA.length === 2 && accCallsA[0]!.prompt.includes("本步只做合并解冲突") && accCallsA[1]!.prompt.includes("合并解冲突清单") &&
+      accCallsA[0]!.sessionId === undefined && accCallsA[1]!.sessionId === "sess-accept-1" &&
+      e.runner.cmds.filter((c) => c === "regress-full-cli").length === 2,
+      accCallsA.map((c) => c.sessionId).join(",") + " cmds=" + e.runner.cmds.join(","));
+    const taMergeSha = ta.steps["merge"]?.commit ?? "";
+    expect("本地 develop 已包含解冲突结果与两单合入并同步更新 plan.md，但 origin/develop 丝毫未推（仍停在用户提交）",
+      taMergeSha !== "" &&
+      G(e.work, ["show", taMergeSha + ":lib/shared.txt"]).includes("resolved by acceptance") &&
+      get(e.work, BATCH_REL + "/plan.md").includes("| " + TA + " |") &&
+      get(e.work, BATCH_REL + "/plan.md").includes("已验收/已关闭") &&
+      get(e.work, "docs/tests/2026-11-21_aaa_acceptance.md").includes("## 合并解冲突清单") &&
+      originRef(e, "refs/heads/develop") === pushed,
+      "taMergeSha=" + taMergeSha + " origin=" + originRef(e, "refs/heads/develop") + " pushed=" + pushed);
+    const doneCards = e.notifier.sent.filter((m) => m.kind === "done");
+    expect("发出 2 张 🟢 完成卡，文案注明已合入本地 develop（未推送）",
+      doneCards.length === 2 && cardText(doneCards[0]!.payload).includes("已合入本地 develop") && cardText(doneCards[0]!.payload).includes("未推送"),
+      JSON.stringify(doneCards.map((d) => cardText(d.payload))));
+  }
+  // (B) 解过冲突后若验收报告漏写 ## 合并解冲突清单 → 收单拦住并续接一次补写后通过
+  {
+    const e = makeEnv();
+    put(e.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
+    G(e.work, ["add", "-A"]);
+    G(e.work, ["commit", "-q", "--no-verify", "-m", "[human] enable auto_merge_develop"]);
+    G(e.work, ["push", "-q", "origin", "develop"]);
+    e.scn.shared = true;
+    e.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(e, "lib/shared.txt", "develop v2\n"); } }];
+    // 第 1 次 ACCEPTING 调用是解冲突；第 2 次是正式验收（故意漏写清单）；第 3 次是续接补写
+    e.scn.queues.ACCEPTING = [{}, { omitConflictSection: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const accCallsA = e.runner.calls.filter((c) => c.stage === "ACCEPTING" && c.task === TA);
+    expect("解冲突后漏写“## 合并解冲突清单”→ 收单拦截并续接一次补齐，随后成功合入本地 develop",
+      ctx.state.tasks[TA]!.state === "MERGED" && accCallsA.length === 3 && accCallsA[2]!.prompt.includes("缺少“## 合并解冲突清单”"),
+      states(ctx) + " calls=" + accCallsA.length);
+  }
+  // (C) 合并后主控 regress --full --with-cli 未全绿 → 退回返工，绝不合入 develop、不发完成卡
+  {
+    const f = makeEnv();
+    put(f.work, BATCH_REL + "/batch.json", batchJson({ extra: { auto_merge_develop: true } }));
+    G(f.work, ["add", "-A"]);
+    G(f.work, ["commit", "-q", "--no-verify", "-m", "[human] enable auto_merge_develop"]);
+    G(f.work, ["push", "-q", "origin", "develop"]);
+    const baseBefore = G(f.work, ["rev-parse", "develop"]).trim();
+    f.scn.mergeGate = [{ code: 1, stdout: "39 / 40 项通过\n" }, { code: 1, stdout: "39 / 40 项通过\n" }];
+    const ctx = f.ctx();
+    await runBatch(ctx);
+    expect("ACCEPTING 主控实测 regress --full --with-cli 连续未全绿 → 退回返工直至熔断，绝不合入本地 develop，也不发完成卡",
+      ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && G(f.work, ["rev-parse", "develop"]).trim() === baseBefore && !f.notifier.sent.some((m) => m.kind === "done"),
+      states(ctx));
+  }
+  // (D) 脏主检出安全守卫：auto_merge_develop: true 但主检出有未提交改动 → 安全降级 READY_TO_MERGE，不动主检出；清理后再 run 自动合入收口
   {
     const g = makeEnv();
-    const hookDir = join(tmp, "strict_commit_msg_hooks");
-    mkdirSync(hookDir, { recursive: true });
-    const cmHook = join(hookDir, "commit-msg");
-    writeFileSync(cmHook, "#!/usr/bin/env bash\necho '  - 缺 Agent: 尾标' >&2\nexit 1\n");
-    chmodSync(cmHook, 0o755);
-    g.scn.queues.ACCEPTING = [{ before: () => { G(g.work, ["config", "core.hooksPath", hookDir]); } }];
-    const gctx = g.ctx();
-    await runBatch(gctx);
-    const gta = gctx.state.tasks[TA]!;
-    expect("启用严格 commit-msg 钩子时 MERGE_GATE 预演合并带 --no-verify 正常通过进入 READY_TO_MERGE",
-      gta.state === "READY_TO_MERGE" && g.runner.cmds.includes("regress-full-cli"),
-      states(gctx) + " " + (gta.block?.evidence ?? ""));
-    // git merge 非零退出但无冲突文件（如分支不存在）应标 mergeError 而非误报“预演合并冲突（0 个文件）”
-    const badMerge = await runMergeGate(
-      { runner: g.runner, repoRoot: g.work, log: () => {} },
-      { baseRef: "origin/develop", branch: "orch/nonexistent-branch-for-test" },
-    );
-    expect("git merge 失败且无冲突文件：返回 mergeError=true、conflict=undefined，不误报 0 文件冲突",
-      !badMerge.ok && badMerge.conflict === undefined && badMerge.mergeError === true && badMerge.summary.includes("无冲突文件") && !badMerge.summary.includes("冲突（0"),
-      JSON.stringify(badMerge));
+    put(g.work, BATCH_REL + "/batch.json", batchJson({ tasks: [{ id: TA, title: "单任务", handoff_path: "docs/handoff/" + TA + ".md", step0_required: false, depends_on: [] }], extra: { auto_merge_develop: true } }));
+    put(g.work, BATCH_REL + "/plan.md", planText([TA]));
+    G(g.work, ["add", "-A"]);
+    G(g.work, ["commit", "-q", "--no-verify", "-m", "[human] single auto_merge"]);
+    G(g.work, ["push", "-q", "origin", "develop"]);
+    const baseBefore = G(g.work, ["rev-parse", "develop"]).trim();
+    g.scn.queues.ACCEPTING = [{ before: () => { put(g.work, "docs/handoff/" + TA + ".md", get(g.work, "docs/handoff/" + TA + ".md") + "\n<!-- dirty -->\n"); } }];
+    const ctx = g.ctx();
+    await runBatch(ctx);
+    expect("主检出有未提交改动时绝不强合：安全降级停在 READY_TO_MERGE，主检出与本地 develop 原封不动",
+      ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && G(g.work, ["rev-parse", "develop"]).trim() === baseBefore && get(g.work, "docs/handoff/" + TA + ".md").includes("<!-- dirty -->"),
+      states(ctx));
+    G(g.work, ["checkout", "--", "docs/handoff/" + TA + ".md"]);
+    const r2 = await runBatch(ctx);
+    expect("主检出恢复干净后再跑 run：doReadyToMerge 自动补做本地合入与 plan.md 同步 → MERGED",
+      r2.allDone && ctx.state.tasks[TA]!.state === "MERGED" && G(g.work, ["rev-parse", "develop"]).trim() !== baseBefore,
+      JSON.stringify(r2) + " " + states(ctx));
   }
 }
 
 // ---------------------------------------------------------------------------
-// 7b 预演合并冲突后用户已手动合入 develop：status / retry / MERGE_GATE 直接收口
+// 7b 手动合入 develop 后收口（auto_merge_develop: false / 降级 READY_TO_MERGE）：status / retry 直接收口
 // ---------------------------------------------------------------------------
 
-/** 造一张停在“预演合并冲突”的单：验收期间 develop 改了同一文件 */
-async function blockAtMergeConflict(): Promise<{ e: Env; ctx: OrchContext }> {
+/** 造一张停在 READY_TO_MERGE 的单（auto_merge_develop: false） */
+async function reachReadyToMerge(): Promise<{ e: Env; ctx: OrchContext }> {
   const e = makeEnv();
-  e.scn.shared = true;
-  e.scn.queues.ACCEPTING = [{ before: () => { userCommitDevelop(e, "lib/shared.txt", "develop version\n"); } }];
   const ctx = e.ctx();
   await runBatch(ctx);
   return { e, ctx };
 }
 
-/** 用户在主检出（编排器的 repoRoot）上把本地任务分支并入 develop、解冲突并推送（与真实操作一致：本地分支可能比远端多一个决策提交） */
+/** 用户在主检出（编排器的 repoRoot）上把本地任务分支并入 develop 并推送 */
 function userMergeInWork(e: Env, task: string): string {
   G(e.work, ["checkout", "-q", "develop"]);
   G(e.work, ["fetch", "-q", "origin"]);
   G(e.work, ["merge", "-q", "--ff-only", "origin/develop"]);
-  spawnSync("git", [...ID, "merge", "--no-ff", "-m", "Merge orch/" + task, "orch/" + task], { cwd: e.work, encoding: "utf8" });
-  put(e.work, "lib/shared.txt", "resolved by human\n");
-  G(e.work, ["add", "-A"]);
-  G(e.work, ["commit", "-q", "--no-verify", "--no-edit"]);
+  G(e.work, ["merge", "-q", "--no-ff", "--no-verify", "-m", "Merge orch/" + task, "orch/" + task]);
   G(e.work, ["push", "-q", "origin", "develop"]);
   return G(e.work, ["rev-parse", "HEAD"]).trim();
 }
 
 async function case7b(): Promise<void> {
-  console.log("\n[7b] 预演合并冲突后用户已手动合入 develop：status / retry / MERGE_GATE 直接收口，不再预演、不再往任务分支提交");
-  // A：选“人工处理后 retry”（hold）→ 用户合入 → 只跑 status 即收口
+  console.log("\n[7b] 手动合入 develop 后收口（status / retry / syncClosedBatchPlan）");
+  // A：READY_TO_MERGE → 用户合入 → status 自动收口 + 批次结束后同步 plan.md 到本地 develop（不推送）
   {
-    const { e, ctx } = await blockAtMergeConflict();
-    const q = ctx.state.tasks[TA]!.block?.question;
-    const d = await decideTask(ctx, TA, { choice: "A", note: "先解冲突" }, { run: false });
-    const ta = ctx.state.tasks[TA]!; // decideTask 会替换 ctx.state，拍板后重新取
-    expect("（前置）冲突暂停后选 A 只记录、保持 BLOCKED_HUMAN（resume = MERGE_GATE）", d.ok && ta.state === "BLOCKED_HUMAN" && ta.block?.resume === "MERGE_GATE", d.message + " " + states(ctx));
+    const { e, ctx } = await reachReadyToMerge();
+    const ta = ctx.state.tasks[TA]!;
+    expect("（前置）auto_merge_develop: false 停在 READY_TO_MERGE", ta.state === "READY_TO_MERGE", states(ctx));
     const before = formatStatus(ctx);
-    expect("未合入时 status 不收口：仍是 BLOCKED_HUMAN，worktree 仍在", ta.state === "BLOCKED_HUMAN" && existsSync(ta.worktreePath!) && !before.includes("已自动收口"), before);
+    expect("未合入时 status 不收口：仍是 READY_TO_MERGE，worktree 仍在", ta.state === "READY_TO_MERGE" && existsSync(ta.worktreePath!) && !before.includes("已自动收口"), before);
     const wt = ta.worktreePath!;
     const mergeTip = userMergeInWork(e, TA);
     const out = formatStatus(ctx);
     const saved = JSON.parse(get(e.work, ".orchestrator/state/" + BATCH + ".json")) as { tasks: Record<string, { state: string; block: unknown }> };
-    expect("合入后 status 自动收口：BLOCKED_HUMAN（合并门禁）→ MERGED，清理 worktree / 本地分支 / 锁，决策单索引记已拍板，状态已持久化",
-      out.includes("已自动收口") && ta.state === "MERGED" && ta.block === null && ta.worktreePath === null && !existsSync(wt) &&
+    expect("合入后 status 自动收口：READY_TO_MERGE → MERGED，清理 worktree / 本地分支 / 锁，状态已持久化",
+      out.includes("已自动收口") && ta.state === "MERGED" && ta.worktreePath === null && !existsSync(wt) &&
       G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "" && !existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")) &&
-      ta.decisionLog.find((x) => x.question === q)?.status === "已拍板" &&
-      saved.tasks[TA]!.state === "MERGED" && saved.tasks[TA]!.block === null &&
-      !e.runner.cmds.includes("regress-full-cli"),
-      out + "\n" + JSON.stringify({ state: ta.state, block: ta.block, wtPath: ta.worktreePath, wtExists: existsSync(wt), branch: G(e.work, ["branch", "--list", "orch/" + TA]).trim(), lock: existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")), log: ta.decisionLog, q, saved: { s: saved.tasks[TA]!.state, b: saved.tasks[TA]!.block }, cmds: e.runner.cmds }));
-    // plan.md 收口同步：批次中途不提交；批次结束后主检出干净才在本地 develop 提交，且不推送、不重复
+      saved.tasks[TA]!.state === "MERGED",
+      out);
     const headOf = (): string => G(e.work, ["rev-parse", "HEAD"]).trim();
     expect("批次中途收口（第 2 单仍排队）：不在本地 develop 提交 plan.md，只记待同步标记",
       ta.planSyncPending === true && headOf() === mergeTip && !out.includes("收口同步"), out);
     ctx.state.tasks[TB]!.state = "ABORTED";
-    put(e.work, "lib/shared.txt", "dirty\n");
+    put(e.work, "docs/handoff/" + TA + ".md", get(e.work, "docs/handoff/" + TA + ".md") + "\ndirty\n");
     const dirtyOut = formatStatus(ctx);
     expect("批次已结束但主检出有未提交改动：不提交、提示原因、保留待同步标记",
       dirtyOut.includes("收口同步未执行") && dirtyOut.includes("未提交改动") && headOf() === mergeTip && ta.planSyncPending === true, dirtyOut);
-    G(e.work, ["checkout", "--", "lib/shared.txt"]);
+    G(e.work, ["checkout", "--", "docs/handoff/" + TA + ".md"]);
     const syncOut = formatStatus(ctx);
     const files = G(e.work, ["show", "--name-only", "--format=", "HEAD"]).split("\n").map((s) => s.trim()).filter((s) => s !== "");
     const body = G(e.work, ["log", "-1", "--format=%B"]);
@@ -1186,39 +1235,36 @@ async function case7b(): Promise<void> {
     const again = formatStatus(ctx);
     expect("再跑 status 不重复提交", headOf() === afterSync && !again.includes("收口同步"), again);
   }
-  // B：未拍板、用户直接合入后 retry → 直接收口，不重跑预演、不往任务分支追加提交
+  // B：合入侧暂停（BLOCKED_HUMAN, resume = READY_TO_MERGE）后用户手动合入 → retry 直接收口，不追加决策提交
   {
-    const { e, ctx } = await blockAtMergeConflict();
+    const { e, ctx } = await reachReadyToMerge();
     const ta = ctx.state.tasks[TA]!;
+    ta.state = "BLOCKED_HUMAN";
+    ta.block = { gate_type: "RUNTIME_ERROR", red: true, title: "推送失败", background: "", evidence: "", options: [], resume: "READY_TO_MERGE", question: 1, decisionFile: BATCH_REL + "/decisions/" + TA + "_Q1.md" };
+    ta.decisionLog.push({ question: 1, gate_type: "RUNTIME_ERROR", title: "推送失败", file: ta.block.decisionFile, status: "待拍板" });
     const wt = ta.worktreePath!;
     const developTip = userMergeInWork(e, TA);
     const remoteOrch = originRef(e, "refs/heads/orch/" + TA);
     const r = await retryTask(ctx, TA, { run: false });
-    expect("合入后 retry：直接收口为 MERGED（不重跑 regress --full --with-cli），worktree 与本地分支已清理",
-      r.ok && ta.state === "MERGED" && ta.block === null && !existsSync(wt) && G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "" && !e.runner.cmds.includes("regress-full-cli"),
+    const taAfter = ctx.state.tasks[TA]!;
+    expect("合入后 retry：直接收口为 MERGED，worktree 与本地分支已清理",
+      r.ok && taAfter.state === "MERGED" && taAfter.block === null && !existsSync(wt) && G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "",
       r.message + " " + states(ctx));
     expect("合入后 retry 不往任务分支追加决策提交、不推送：远端任务分支与 develop 原样",
       originRef(e, "refs/heads/orch/" + TA) === remoteOrch && originRef(e, "refs/heads/develop") === developTip,
       JSON.stringify({ remoteOrch, now: originRef(e, "refs/heads/orch/" + TA) }));
   }
-  // C：反例（暂停点不在合并门禁时 status 不收口）+ 正例（MERGE_GATE 阶段发现已合入直接收口）
+  // C：反例（暂停点不在合入侧如 resume = ACCEPTING 时 status 不收口，避免绕过验收）
   {
-    const { e, ctx } = await blockAtMergeConflict();
+    const { e, ctx } = await reachReadyToMerge();
     const ta = ctx.state.tasks[TA]!;
+    ta.state = "BLOCKED_HUMAN";
+    ta.block = { gate_type: "RUNTIME_ERROR", red: true, title: "验收暂停", background: "", evidence: "", options: [], resume: "ACCEPTING", question: 1, decisionFile: BATCH_REL + "/decisions/" + TA + "_Q1.md" };
     userMergeInWork(e, TA);
-    ta.block!.resume = "ACCEPTING";
     const out = formatStatus(ctx);
-    expect("反例：已合入但暂停点不是合并门禁（resume = ACCEPTING）时 status 不自动收口，避免绕过验收",
+    expect("反例：已合入但暂停点不是合入侧（resume = ACCEPTING）时 status 不自动收口，避免绕过验收",
       ta.state === "BLOCKED_HUMAN" && !out.includes("已自动收口") && ta.worktreePath !== null && existsSync(ta.worktreePath),
       out);
-    ta.state = "MERGE_GATE";
-    ta.block = null;
-    const wt = ta.worktreePath!;
-    const res = await stepTask(ctx, ta);
-    expect("MERGE_GATE 阶段发现任务分支已合入：跳过预演合并与 regress --full --with-cli，直接 MERGED 并清理 worktree",
-      res === "merged" && (ta.state as TaskState) === "MERGED" && !existsSync(wt) && !e.runner.cmds.includes("regress-full-cli") &&
-      (ta.stepLogs ?? []).some((s) => s.stage === "MERGE_GATE" && s.title.includes("已合入")),
-      res + " " + states(ctx) + " " + JSON.stringify((ta.stepLogs ?? []).slice(-2)));
   }
 }
 
@@ -1250,10 +1296,10 @@ async function case8(): Promise<void> {
   const rowB = plan.split("\n").find((l) => l.startsWith("| " + TB + " |")) ?? "";
   expect("plan.md §2 的状态词与 tickets.ts 推导一致（第 1 单已验收待合入，第 2 单待指派），编排阶段列另列", js.tickets.find((t) => t.id === TA)?.state === "已验收待合入" && rowA.includes("| 已验收待合入 |") && rowA.includes("等待用户合并") && rowB.includes("| 待指派 |") && rowB.includes("排队") && js.planWarnings.length === 0, rowA + "\n" + rowB);
   expect("plan.md 五个锚点区块齐全，§1 人写的内容原样保留", ["tasks", "checklist", "issues_index", "decisions_index", "runs_index"].every((n) => plan.includes("<!-- ORCH:BEGIN:" + n + " -->") && plan.includes("<!-- ORCH:END:" + n + " -->")) && plan.includes("测试批次；本节由人写，工具不改写。"));
-  expect("§3 步骤检查清单逐步勾选并附提交号", /- \[x\] 交接单就位/.test(plan) && /- \[x\] 编码自检[^\n]*\x60[0-9a-f]{8}\x60/.test(plan) && /- \[x\] 预演合并 regress --full --with-cli/.test(plan) && /- \[ \] 用户合入 develop/.test(plan), plan.split("\n").filter((l) => l.startsWith("- [")).slice(0, 10).join("\n"));
+  expect("§3 步骤检查清单逐步勾选并附提交号", /- \[x\] 交接单就位/.test(plan) && /- \[x\] 编码自检[^\n]*\x60[0-9a-f]{8}\x60/.test(plan) && /- \[x\] 独立验收（含对齐基准与 regress --full --with-cli）/.test(plan) && /- \[ \] 合入本地 develop 并关闭/.test(plan), plan.split("\n").filter((l) => l.startsWith("- [")).slice(0, 10).join("\n"));
   expect("外挂详情 issues/ 与 runs/ 同步生成（runs 含状态迁移表与主控实测）", get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("READY_TO_MERGE") && get(wt, BATCH_REL + "/runs/" + TA + ".md").includes("regress --full") && existsSync(join(wt, BATCH_REL + "/issues/" + TA + ".md")));
   const syncCommits = git(wt, ["log", "--format=%s", "origin/develop..HEAD"]).out.split("\n").filter((l) => l.includes("同步 plan.md")).length;
-  expect("每次状态迁移都有一次 plan.md 同步提交随分支提交（≥ 7 次）", syncCommits >= 7, String(syncCommits));
+  expect("每次状态迁移都有一次 plan.md 同步提交随分支提交（≥ 6 次）", syncCommits >= 6, String(syncCommits));
   // 人为改歪 plan.md → tickets 能报 [WARN]；同步后恢复零 WARN（证明“零 WARN”不是空检查）
   put(wt, BATCH_REL + "/plan.md", plan.replace(rowA, rowA.replace("| 已验收待合入 |", "| 实施中 |")));
   const drift = runTickets(wt);

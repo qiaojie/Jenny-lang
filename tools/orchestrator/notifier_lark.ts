@@ -240,6 +240,10 @@ export interface DoneCardOpts {
   unexpected: readonly string[];
   /** 可选：本单记录的流程摩擦条数（>0 时在末尾轻提示一句，不挤占“需留意”正文） */
   frictionCount?: number;
+  /** true = 已由验收收口自动合入本地 develop 并更新 plan.md（未推送） */
+  mergedLocally?: boolean;
+  /** 本地基准分支名（默认 develop） */
+  localBase?: string;
 }
 
 function shortenNote(raw: string, max = 100): string {
@@ -254,7 +258,7 @@ export function renderDoneCard(o: DoneCardOpts): LarkCard {
   const detailParts: string[] = [];
   if (o.regress !== undefined && o.regress !== "") detailParts.push("regress " + o.regress);
   if (o.reworkCount !== undefined && o.reworkCount > 0) detailParts.push("自动返工 " + o.reworkCount + " 次");
-  const resultLine = "**结果**：独立验收与合入前门禁全部符合预期" + (detailParts.length > 0 ? "（" + detailParts.join("，") + "）" : "") + "。";
+  const resultLine = "**结果**：独立验收与全量门禁全部符合预期" + (detailParts.length > 0 ? "（" + detailParts.join("，") + "）" : "") + "。";
   const lines: string[] = [
     "**做了什么**：" + what,
     resultLine,
@@ -280,7 +284,12 @@ export function renderDoneCard(o: DoneCardOpts): LarkCard {
     lines.push("**流程摩擦**：本单记录 " + fCount + " 条（供后续优化流程，详见 plan.md 附 3）。");
   }
   const planPath = o.planPath ?? "docs/orchestrator/batches/" + o.batchId + "/plan.md";
-  lines.push("**合并分支**：" + o.branch + " → develop · 详情见 " + planPath);
+  const localBase = o.localBase ?? "develop";
+  lines.push(
+    o.mergedLocally === true
+      ? "**合入状态**：已合入本地 " + localBase + " 并更新 plan.md（未推送，可随时 git push origin " + localBase + "）· 详情见 " + planPath
+      : "**合并分支**：" + o.branch + " → " + localBase + " · 详情见 " + planPath,
+  );
   return card("【验收通过 / 🟢】" + o.taskId + " · " + o.title, "green", [md(lines.join("\n"))]);
 }
 
