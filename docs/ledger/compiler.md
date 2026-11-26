@@ -38,7 +38,7 @@
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D161**](#d161) | `i128` / `u128` / `f16` 缺少 `E0109` 门禁规则 | 规范特性清点 | syntax/types 门禁 | 🟡 Minor | 已拍板 | 与 D162 合小单 |
 | [**D162**](#d162) | `next/00` 中多处 deferred 状态注释过时 | 规范特性清点 | 规范（next/00） | 🟡 Minor | 已拍板 | 与 D161 合小单 |
-| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 待验收 | B-20261126-wave1-tail #1 |
+| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 已验收 | B-20261126-wave1-tail #1 |
 | [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
 | [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步） |
@@ -82,9 +82,11 @@
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
-| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 待验收 | B-20261126-wave1-tail #1 |
+| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
 | [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 开放 | 待排期 |
 | [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 开放 | 待排期 |
+| [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 开放 | 待排期 |
+| [**D292**](#d292) | 模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a” | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 名字解析 | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -438,6 +440,7 @@
   - 开放（Minor；失败关闭的内部错误 + 一处误拒）
   - → 已排单（2026-11-26 用户定并入 `D287` 小单，作 P-29 前置；批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`）
   - → **已修，待独立验收**（2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 提交 `29a43b87`，根本解决；按用户决策 Q1 选 B 放宽字面量元组比较按自然型默认 `i64`/`f64`，补语料 10 例与 E28 `CMP/lit_tup` 21 格）
+  - → **已验收（根本，报告 2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md）**（2026-11-26 `claude-acceptance`：撤回变异 M4～M6 全红、留出探针 H20～H35 全符；同根因顺带放行标量 `bool`/`str`/`char`/数组字面量有序比较，探针 H20 锁定；规范 core/01 §1.1 回填登记 G-41）
 
 ### D165
 
@@ -1058,6 +1061,7 @@
   - 开放（Major，健全性；验收线登记，基线既有，与本单根因独立）
   - → 已排单（2026-11-26，批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`，同单带 `D164`）
   - → **已修，待独立验收**（2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 提交 `4c798998`，根本解决；`ownership_checker.ts:checkCallModes` 统一走 `checkExpr(call.callee)` 与 `reserveAdd(..., "read")`，同源修复 `cb(consume(own cb))`/`h.f(eat(own h))`/`a[0](eat(own a))` 运行期 `STALE_REF`，补语料 17 例，fuzz `20280030` 与 `311762000` 均 0/0 缺陷）
+  - → **已验收（根本，报告 2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md）**（2026-11-26 `claude-acceptance`：撤回变异 M1～M3 全红、留出探针 H01～H18 全符；新登记基线既有 `D291`（被调临时 `heap fn` 在 `jrt` 泄漏））
 
 ### D288
 
@@ -1082,6 +1086,32 @@
 - **修法 / 关闭条件**：`gen.ts` 对 `FieldExpr` 被调者按 `callee.ty`（`TypeFn` / `heap fn`）识别字段函数值，生成取字段后调用，补正例 `jrt` 真跑
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 正例实测登记，基线既有，与 `D287` 检查器范围独立）
+
+### D291
+
+> **被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时，`jrt` 不在语句末析构该临时，运行报 `[LEAK]`（起点就有）**
+
+- **来源**：`T-20261126-d287-d164-call-moved-tuple-cmp` 独立验收（`claude-acceptance`，[验收报告](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md)；探针 [`d291_callee_temp_heap_fn_leak.jn`](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d291_callee_temp_heap_fn_leak.jn)，首见于留出探针 H11 初版 `a.mk(k)()`）
+- **归属**：`backend/js/gen.ts` 调用代码生成（初判：被调表达式为右值时未像右值接收者 / 操作数那样放入语句级临时槽，core/03 §3.4；未做代码级定位）
+- **运行违例**：是（`jrt` 报 `[LEAK] box fn … 结束时仍存活`；程序按规范合法、`check` 零诊断，属参考执行侧缺陷，若被 fuzz 生成会在 E23 / E24 表现为“接受且违例”）
+- **现象**：`fn mk(k: i64) -> heap fn() -> i64 { … }`，`return mk(k)()` 零诊断但 `jrt` 报泄漏；先 `val c: heap fn() -> i64 = mk(k)` 再 `c()` 正常；模块限定写法 `a.mk(k)()` 同样泄漏
+- **基线对照**：merge-base `538c63ca` 导出副本同样泄漏（`run`：2 项通过 1、未通过 1（leak 1）），与 `D287`（检查器被调表达式移交状态）根因独立
+- **修法 / 关闭条件**：被调表达式为右值（函数返回值等）时按语句级临时处理，调用结束后在语句出口析构；补 `jrt` 正例（`mk(k)()`、`a.mk(k)()`、`mk(k)()?`）断言无泄漏
+- **状态轨迹**：
+  - 开放（Minor；2026-11-26 `claude-acceptance` 验收登记，基线既有，与本单根因独立，不计入本单健全性缺陷）
+
+### D292
+
+> **模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a”（起点就有）**
+
+- **来源**：`T-20261126-d287-d164-call-moved-tuple-cmp` 独立验收（`claude-acceptance`，[验收报告](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md)；探针 [`d292_qualified_const_jrt/`](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_probes/d292_qualified_const_jrt/case.jn)，首见于留出探针 H29 初版 `(a.K, 1) == (1, 1)`）
+- **归属**：`backend/js/gen.ts` 名字解析（模块限定路径上的 `const` 未发射为对应模块的常量引用；未做代码级定位）
+- **运行违例**：否（失败关闭，`unrunnable`）
+- **现象**：`module case.a` 中 `pub const K: u8 = 1`，`import case.a` 后 `return a.K` 检查零诊断，`jenny run` 报“未定义的名字 a”；`import case.a.{K}` 后裸写 `K`、或调用 `a.kk()` 间接读取均正常
+- **基线对照**：merge-base `538c63ca` 导出副本同样 unrunnable，与 `D164` 根因独立
+- **修法 / 关闭条件**：`gen.ts` 对模块限定常量路径按决议符号发射常量引用；补模块限定常量 `jrt` 正例
+- **状态轨迹**：
+  - 开放（Minor；2026-11-26 `claude-acceptance` 验收登记，基线既有，与本单根因独立）
 
 ## 临时措施
 

@@ -1,0 +1,8 @@
+// D292 复现（验收线 2026-11-26，基线 merge-base 538c63ca 同样复现）：
+// 模块限定常量 `a.K` check 零诊断，jrt 报 unrunnable“未定义的名字 a”；成员导入 `import case.a.{K}` 后裸写 `K` 正常。
+// 用法：node compiler/src/jenny.ts run <本目录>/case.jn
+module case
+import case.a
+
+fn h() -> u8 { return a.K }
+test "qualified const" { assert(h() == 1) }

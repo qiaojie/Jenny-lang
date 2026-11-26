@@ -1,0 +1,11 @@
+// D291 复现（验收线 2026-11-26，基线 merge-base 538c63ca 同样复现）：
+// 被调表达式是函数返回的 heap fn 临时值 `mk(k)()`，check 零诊断，jrt 报 [LEAK] box fn 结束时仍存活；
+// 先绑定再调用（g）正常。用法：node compiler/src/jenny.ts run <本文件>
+fn mk(k: i64) -> heap fn() -> i64 { return new heap fn[copy k]() -> i64 { return k + 1 } }
+fn f(k: i64) -> i64 { return mk(k)() }
+fn g(k: i64) -> i64 {
+  val c: heap fn() -> i64 = mk(k)
+  return c()
+}
+test "temp callee leaks" { assert(f(1) == 2) }
+test "bound callee ok" { assert(g(1) == 2) }
