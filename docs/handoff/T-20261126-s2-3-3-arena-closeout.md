@@ -135,3 +135,14 @@
 - **说明：** Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run
 - **拍板人与时间：** human，2026-11-26 16:09:37 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-26）
+
+实施时一并做，不再折返重写第 0 步：
+
+- 【G-39 临时接收者域锁（失败关闭）】基线实测：`val g: Node = p.get_mut()?; g.eat(own a)` 报 E0202（a.jn:10，“位置 a 仍有存活的 arena 派生借用 g”）；同语义的临时写法 `p.get_mut()?.eat(own a)` 目前只因 E0106 被拒（a.jn:16）。放开 E0106 之后，临时 get_mut 接收者没有绑定可挂域锁，会变成新增接受，属健全性口子。要求：临时 `p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)` 在“调用作用域”内同样持所属 BumpArena 的域借用位；实参里写 `own a`、`mut a`，或其他会销毁 / 可写出借所属域的位置时，与绑定形态给出同一结论（E0202）。handle 侧同理：`h.get_mut()?.m(own o)`，其中 o 是对应主柄，结论要与 `val g = h.get_mut()?; g.m(own o)` 一致。这一条要写进 FC-9 并补双侧反例语料与 E29 矩阵格。如果认为规范对“临时接收者调用期间域锁”的口径与此不同（例如按 30 号 / W2 S41 延迟释放放行），就停下来报 NEED_HUMAN，不自行择一。
+- 【fuzz 规模与种子登记】设计卡 0.5 写的是 3 个种子 × N=300 再加 1 个种子 × N=500，与交接单准出指标 4 不符：交接单要求“两个没用过的种子各跑 `fuzz --n 5000`，健全性缺陷 0”。必须按交接单跑，小规模试跑只能作为附加数据。种子登记也要改：编排器 `tools/orchestrator/store.ts` 的 `allocateFuzzSeed` 是从本批次号段起点单调分配的，下一个会直接发 775151003；按 acceptance_sop.md，编排模式下全局 `docs/tests/fuzz_seeds.json` 不改。所以实施方自用的种子不要登记进全局表，要以 allocations 条目（phase 写 IMPLEMENTING，task_id 写本单）追加进本批次 `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json`，避免主控在 PREFLIGHT / ACCEPTING 复用同一号。
+- 【E0221 残余未知类型的跳过记账】改成“只在 deferredIn(t) 时记 gated”之后，`hasUnknown` 为真但不属于 gc/shared/raw、heap dyn、类型形参（或含类型形参的非具体类型，按 core/02 第 259 行第 6 条合法）的残余情形，例如解析为 `unknown` 的类型，不得静默不记账：仍须经 `skip()` 记入 capability 或 reported，并在日志里说明被接受单元 capability 是否仍为 0。heap dyn 与类型形参的识别请在 E0221 现场局部完成；若改动共享的 `hasUnknown`（`borrow_cfg/types.ts:456`），须评估 `ownership_checker.ts` 第 772、1671、2945、3796 行另外 4 个调用点的影响，并写进 impact-predict。
+- 【gated 归属写法】bind-ann（:1418）、E0214（:3189）、E0221（:4145）的说明串，以及 compat.ts:117、unprovable.ts:77/86/112、context.ts:218/721 的兜底串，能用 `deferredOwnerIn(t)` 或 `GATED_CTOR_OWNER` 给出精确切片（S2.4 / S3.3 / S4.1）的就用精确值；交接单 §0 第 2 条要求“改写成各自切片”，`S2.4–S4.1` 区间只作不可达兜底。撤回变异要按交接单至少做一刀：把一处 Arena 精确判定退回 skip，census 或对应语料转红。
+- 【矩阵中转维度与期望推导】0.4 的 E27 中转只列了直用、绑定、结构体包裹、函数参数。按交接单 §0 第 3 条补齐：实参三态（只读 / mut / own）、元组字段、定长数组字段、闭包捕获；去向补 `own` 交出、`mut BumpArena` 传参之后再用；E29 补 E0203 规则格，以及上面第 1 条的临时 get_mut 接收者格。每一类写清期望码的推导函数（参照现有 `ILLEGAL_SRCS`、`xtypeLegal` 一类集中推导，不逐格硬编码），使“去掉一类 Arena 形态的期望推导、对应格报码不符”这刀撤回变异可做。
+- 【反例运行级验证与规范回填收尾】(a) 0.7 干跑中 noConsequence 35、unrunnable 16、parse 5、gated 9、otherFault 1（E0325-N2 的 INDEX_OUT_OF_BOUNDS）各格，须逐条按总计划 §5 判定是规则过严、反例写法问题还是 jrt 缺口，并登记台账；不能只给分布数字。LEAK 作为新增捕获类别要单独列账，并在日志里说明它扩展了交接单列出的捕获口径。(b) G-39/G-40 属 spec_change_sop.md 的 B 级规范缺陷落地：在实施计划里列出规范触点清单并逐项打勾（next/04 §4.2、next/05 §4.1、core/02 §3.5 / §2.5 / §4.1、core/01 §6、next/00 §5.1），新正反例登记进 `regression_catalog.md`，`regress --catalog` 须一致。设计卡第 9 项还要补上交接单“收尾”要求：在 P-35 卷首、提案总表与 2B′ 对账表三行末尾追加状态。(c) impact-predict 里的 `expected_other_change` 列的是 .md 文件，而 impact_scan 只比 .jn/.jni，这一项不起作用；如果 G-39 的规范回填或语料改动触及既有 .jn 文件，必须补进清单。
