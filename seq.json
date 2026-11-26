@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 281,
+    "D": 282,
     "T": 14,
     "G": 40
   },
@@ -46,6 +46,15 @@
       ],
       "task": "T-20261126-s2-3-3-arena-closeout",
       "at": "2026-11-26T08:43:05.180Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D282"
+      ],
+      "task": "T-20261126-builtin-size-index-faults",
+      "at": "2026-11-26T10:20:11.158Z",
+      "note": "验收发现：new heap Vec.new() 检查器 TyCoverageError（基线既有）"
     }
   ]
 }
