@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d267-d268-closure-prop-assert | S2.3-3 前置小单：D267 闭包体 expr? 语句令检查器崩溃 + D268 用户 fn assert 被 jrt 改调内建断言（按用户 2026-11-26 裁定） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/6） | orch/T-20261126-d267-d268-closure-prop-assert | [交接单](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [流水](runs/T-20261126-d267-d268-closure-prop-assert.md) |
-| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
+| T-20261126-s2-3-3-arena-closeout | S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检 | T-20261126-d267-d268-closure-prop-assert | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/8） | orch/T-20261126-s2-3-3-arena-closeout | [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [流水](runs/T-20261126-s2-3-3-arena-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -29,6 +29,7 @@
 | P05 | T-20261126-d267-d268-closure-prop-assert | 排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯：返工轮主控新种子 775151000  | 高 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 | P06 | T-20261126-d267-d268-closure-prop-assert | 【流程摩擦·claude-acceptance·独立复核】Ledger write-back whitelist (append overview row /  | 低 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
 | P07 | T-20261126-d267-d268-closure-prop-assert | 第 2 轮验收仍有健全性缺陷（1 个）：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍存在本单健全性缺陷（验收线退回（含健全性缺陷 | 高 | 已处理 | [issues/T-20261126-d267-d268-closure-prop-assert.md](issues/T-20261126-d267-d268-closure-prop-assert.md) | — |
+| P08 | T-20261126-s2-3-3-arena-closeout | 完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并：T-20261126-s2-3-3-a | 低 | 待处理 | [issues/T-20261126-s2-3-3-arena-closeout.md](issues/T-20261126-s2-3-3-arena-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -41,6 +42,7 @@
 | Q01 | T-20261126-d267-d268-closure-prop-assert | 范围变更：D267 已定位单行根本修法，但 D268“仅测试区识别内建 assert”要求与现有 272 个 .jn 语料/测试文 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q1.md) |
 | Q02 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：排查确认主控 fuzz 种子 775151000 报告的类型缺陷为基线既有测试框架假阳性（D253 遗漏 9 个含异茎纯 | 已拍板 | 选 A：好的 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q2.md) |
 | Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：继续 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
+| Q04 | T-20261126-s2-3-3-arena-closeout | 规范裁定：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并 | 待拍板 | — | [decisions/T-20261126-s2-3-3-arena-closeout_Q1.md](decisions/T-20261126-s2-3-3-arena-closeout_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -174,6 +176,14 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 - **做了什么**：在 orch/T-20261126-d267-d268-closure-prop-assert 与最新 origin/develop 预演合并副本上跑通 regress --full --with-cli（41/41），已推送终态分支。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m15s
 - **相关产出**：提交 `07d9a55c`
+
+#### 任务 T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（待用户裁定）（2026-11-26 15:48:29 +09:00）
+
+- **做了什么**：第 0 步设计卡和基线复测已经写完并提交，确认整套 Arena 收口工作可以一单做完，且不需要新增任何平行状态表。核对规范原文后发现，之前观察到的两处偏严行为（链式调用可写方法、以及对内建可空指针写 is null）规范里都没写死，我已按规范缺口台账登记为 G-39 和 G-40，另外 35 号文档里有 1 条正例缺类型注解报 E0311。按流程先停下来请你拍板这 3 项口径，定下来后我马上更新设计卡送审并进入编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m44s · 测试耗时 0s · Token 664.7k（in 590.4k / out 74.3k / think 29.4k / cache 4.77M） · 1 轮
+- **相关产出**：[docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -205,9 +215,9 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### T-20261126-s2-3-3-arena-closeout · S2.3-3：Arena 矩阵扩格、fuzz Arena 算子、35 号翻转、反例运行级验证、gated 清零（并入 D261），S2.3 整体准出自检
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：当前等待你拍板（规范裁定：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并）。
+- **总耗时拆解**：总 14m44s（Agent 14m44s + 测试 0s）
+- **累计 Token 与费用**：agy 664.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-s2-3-3-arena-closeout.md) · [交接单](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) · [详细流水](runs/T-20261126-s2-3-3-arena-closeout.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
