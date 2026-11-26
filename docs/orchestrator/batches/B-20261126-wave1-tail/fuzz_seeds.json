@@ -11,6 +11,12 @@
       "task_id": "T-20261126-d287-d164-call-moved-tuple-cmp",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-26T12:18:00.000Z"
+    },
+    {
+      "seed": 311762001,
+      "task_id": "T-20261126-d287-d164-call-moved-tuple-cmp",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T12:32:38.367Z"
     }
   ]
 }
