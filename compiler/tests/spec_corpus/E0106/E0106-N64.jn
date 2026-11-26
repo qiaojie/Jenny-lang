@@ -1,0 +1,12 @@
+// case: E0106-N64
+// spec: core/02 §2.1（台账 D287 同源）：同调用内被调 heap fn 绑定已入读预约，实参再 mut cb 独占借用报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn take_mut(mut c: heap fn(i64) -> i64) -> i64 { return c(1) }
+
+fn bad(k: i64) -> i64 {
+  var cb: heap fn(i64) -> i64 = new heap fn[copy k](x: i64) -> i64 { return x + k }
+  return cb(take_mut(mut cb))
+}

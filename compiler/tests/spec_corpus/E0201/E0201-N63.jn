@@ -1,0 +1,13 @@
+// case: E0201-N63
+// spec: core/02 §2.1、§3.1（台账 D287）：heap fn 经 own 实参移交后再调用报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn take(own c: heap fn() -> i64) -> i64 { return c() }
+
+fn bad(k: i64) -> i64 {
+  val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }
+  val x: i64 = take(own cb)
+  return x + cb()
+}

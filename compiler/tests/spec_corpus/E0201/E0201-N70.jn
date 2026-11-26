@@ -1,0 +1,12 @@
+// case: E0201-N70
+// spec: core/02 §2.1（台账 D287 同源）：同调用内被调 heap fn 绑定已入读预约，实参再 own cb 消费报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn consume(own c: heap fn(i64) -> i64) -> i64 { return c(1) }
+
+fn bad(k: i64) -> i64 {
+  val cb: heap fn(i64) -> i64 = new heap fn[copy k](x: i64) -> i64 { return x + k }
+  return cb(consume(own cb))
+}

@@ -1,0 +1,35 @@
+// case: E0201-P23
+// spec: core/02 §2.1、§3.1、§3.4（台账 D287 对照正例）：own 形参 heap fn、解包 heap? fn、定长数组元素 heap fn 在失效前调用并随后释放，零诊断且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+fn use_param(own cb: heap fn() -> i64) -> i64 {
+  val v: i64 = cb()
+  drop cb
+  return v
+}
+
+fn use_nullable(k: i64) -> i64 {
+  val opt: heap? fn() -> i64 = new heap fn[copy k]() -> i64 { return k + 5 }
+  if opt is some(own cb) {
+    val v: i64 = cb()
+    drop cb
+    return v
+  }
+  return 0
+}
+
+fn use_array(k: i64) -> i64 {
+  val arr: [1]heap fn(i64) -> i64 = [new heap fn[copy k](x: i64) -> i64 { return x + k }]
+  val v: i64 = arr[0](4)
+  drop arr
+  return v
+}
+
+test "heap fn param nullable array valid calls" {
+  val c: heap fn() -> i64 = new heap fn() -> i64 { return 11 }
+  assert(use_param(own c) == 11)
+  assert(use_nullable(6) == 11)
+  assert(use_array(8) == 12)
+}

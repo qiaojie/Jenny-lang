@@ -1,0 +1,14 @@
+// case: E0201-N71
+// spec: core/02 §2.1（台账 D287 同源）：同调用内结构体字段被调 h.f 已入读预约，实参再 own h 消费报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+struct H { f: heap fn(i64) -> i64 }
+
+fn eat(own h: H) -> i64 { return 1 }
+
+fn bad(k: i64) -> i64 {
+  val h: H = H { f: new heap fn[copy k](x: i64) -> i64 { return x + k } }
+  return h.f(eat(own h))
+}

@@ -1,0 +1,11 @@
+// case: E0201-N65
+// spec: core/02 §3.1、next/00 §6.1（台账 D287）：heap fn 被内层闭包 own 捕获后再调用原绑定报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(k: i64) -> i64 {
+  val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }
+  val c2: heap fn() -> i64 = new heap fn[own cb]() -> i64 { return cb() }
+  return c2() + cb()
+}

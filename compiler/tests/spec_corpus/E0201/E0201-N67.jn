@@ -1,0 +1,12 @@
+// case: E0201-N67
+// spec: core/02 §3.1、§3.4（台账 D287）：drop heap fn 后在表达式语句位调用 cb() 报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(k: i64) -> i64 {
+  val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k }
+  drop cb
+  cb()
+  return 0
+}

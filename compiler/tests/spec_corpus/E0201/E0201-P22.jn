@@ -1,0 +1,35 @@
+// case: E0201-P22
+// spec: core/02 §2.1、§3.1、§3.4（台账 D287 对照正例）：heap fn 失效前调用（含 ? 传播、嵌套只读调用）、调用后 drop、仅在不调用分支 drop 均合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+error PropErr { Bad }
+
+fn add_ok(x: i64) -> i64 ! PropErr { return x + 1 }
+
+fn call_before_drop(k: i64) -> i64 ! PropErr {
+  val cb: heap fn(i64) -> i64 ! PropErr = new heap fn[copy k](x: i64) -> i64 ! PropErr {
+    return add_ok(x + k)?
+  }
+  val r1: i64 = cb(2)?
+  val r2: i64 = cb(cb(1)?)?
+  drop cb
+  return r1 + r2
+}
+
+fn drop_only_in_unused_branch(k: i64, skip_call: bool) -> i64 {
+  val cb: heap fn() -> i64 = new heap fn[copy k]() -> i64 { return k * 2 }
+  if skip_call {
+    drop cb
+    return 0
+  }
+  return cb()
+}
+
+test "heap fn valid call and drop ordering" {
+  val a: i64 = call_before_drop(10) catch e { return }
+  assert(a == 36)
+  assert(drop_only_in_unused_branch(7, false) == 14)
+  assert(drop_only_in_unused_branch(7, true) == 0)
+}

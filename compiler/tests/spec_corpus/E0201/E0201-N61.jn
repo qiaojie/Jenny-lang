@@ -1,0 +1,10 @@
+// case: E0201-N61
+// spec: core/02 §3.1、§3.4（台账 D287）：own 形参接收的 heap fn 经 drop 后再调用报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(own cb: heap fn() -> i64) -> i64 {
+  drop cb
+  return cb()
+}

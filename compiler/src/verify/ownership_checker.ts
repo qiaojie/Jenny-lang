@@ -4080,7 +4080,10 @@ class Checker {
       const saved = this.callReserve;
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
       if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
-      else if (target !== null && this.rootPath(target) !== null) this.checkExpr(target);
+      else if (target !== null) {
+        if (this.rootPath(target) !== null) this.checkExpr(target);
+        this.reserveAdd(target, "read");
+      }
       // S2.3-3（G-39，按用户决策 Q2 选 A 对齐现行规范）：Arena 临时接收者（`p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)`、`p.get()?.m(...)`）
       // 在本次调用的实参求值期持所属 BumpArena 域锁，防止实参中 `own a` / `drop` 在同函数词法可判路径下销毁宿主（报 E0202，next/04 §4.2）；
       // 句柄临时 guard（`o.get_mut()?.m(...)` / `o.get()?.m(...)`）按 next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条不加静态主柄位置锁，冲突走运行期 Deferred。
@@ -4131,18 +4134,25 @@ class Checker {
       return;
     }
     // 函数值：不按 ident / 字段 / 下标 / 条件表达式分叉，签名从被调表达式的类型取。
+    // 台账 D287（core/02 §2.1、§3.1、§3.4）：被调表达式统一按普通值读走 checkExpr 核对移交与独占状态，
+    // 并在本次调用预约域登记读借用（防止同调用实参 own/mut 消费被调绑定）；顶层函数名不在局部栈中，两者均为安全空操作。
     const sig = this.callSig(call) ?? (call.callee.kind === "ident" ? this.model.sigs.get(call.callee.name) : undefined);
     if (sig !== undefined && sig !== null) {
-      if (call.callee.kind !== "ident") this.checkExpr(call.callee);
+      this.checkExpr(call.callee);
       const saved = this.callReserve;
       this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.reserveAdd(call.callee, "read");
       this.zipArgs(call.args, sig.params);
       this.callReserve = saved;
       return;
     }
-    if (call.callee.kind !== "ident") this.checkExpr(call.callee);
+    this.checkExpr(call.callee);
+    const saved = this.callReserve;
+    this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+    this.reserveAdd(call.callee, "read");
     this.noteUnknownSigOwnArgs(call.args);
     for (const a of call.args) this.checkExpr(a.expr);
+    this.callReserve = saved;
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
