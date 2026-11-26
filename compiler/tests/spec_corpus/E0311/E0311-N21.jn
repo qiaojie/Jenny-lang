@@ -1,0 +1,10 @@
+// case: E0311-N21
+// spec: core/01 §1.2、next/00 §2.1（P-29 `b12_val_lit` 边界守卫）：无类型标注的元组解构右值含未定型字面量报 E0311（不触发 TyCoverageError）
+// expect: E0311
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  val (a, b) = (1, 2)
+  return a + b
+}

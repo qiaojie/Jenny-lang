@@ -1941,12 +1941,26 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         env.set(name, t ?? OPAQUE);
       } else if (pat !== null) {
         // 二次复验 R-B3：解构模式形态按被匹配值类型判（`val some(x) = n` 于 `n: i64` 报 E0345）；
-        // 字面量右值（如 `val Hold { own slot } = true`、`val (a, b) = 1` / `null`）用自然型失败关闭，不落 OPAQUE 放行
+        // 字面量右值（如 `val Hold { own slot } = true`、`val (a, b) = 1` / `null`）用自然型失败关闭，不落 OPAQUE 放行；
+        // 无标注且右值含未定型字面量（如 `val (a, b) = (1, 2)`）且模式形态相容时补报 E0311，避免漏定型触发 TyCoverageError
         if (s.typeAnn === null && s.value.kind === "NullExpr" && (pat.kind === "PatternVariant" || pat.kind === "PatternTuple")) {
           diag(dc, E0345, `\`null\` 不能匹配非可空解构模式`, pat.span);
         }
-        const bt = s.typeAnn ?? synth(dc, s.value, env) ?? literalNaturalType(dc, s.value) ?? OPAQUE;
+        const syn = synth(dc, s.value, env);
+        const bt = s.typeAnn ?? syn ?? literalNaturalType(dc, s.value) ?? OPAQUE;
+        const diagsBefore = dc.ledger.out.length;
         checkPatternShape(dc, pat, bt);
+        if (
+          s.typeAnn === null &&
+          syn === null &&
+          dc.ledger.out.length === diagsBefore &&
+          !iterInit &&
+          !errReportedAt(dc, s.span) &&
+          !errReportedAt(dc, s.value.span) &&
+          !errReportedAt(dc, pat.span)
+        ) {
+          diag(dc, E0311, `解构绑定的结果类型在本行不可见（右值含未定型字面量，请补类型标注或先绑定具体类型）`, s.span);
+        }
         bindPattern(dc, pat, bt, env);
       }
       return;
