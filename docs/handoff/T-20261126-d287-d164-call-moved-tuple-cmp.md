@@ -83,6 +83,19 @@
 1. 全部改动提交到 `orch/T-20261126-d287-d164-call-moved-tuple-cmp`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-d287-d164-call-moved-tuple-cmp` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**
+- **实现提交**：
+  - `D287`：`4c798998`（`verify/ownership_checker.ts:checkCallModes` 删去 `callee.kind !== "ident"` 豁免并补被调表达式同调用读预约 `reserveAdd(..., "read")`，新增 `E0201-N59`～`N72`、`E0106-N64`、`E0201-P22`～`P23` 共 17 条语料；根本解决）
+  - `D164`：`29a43b87`（按用户决策 Q1 选 B，在 `verify/decl_check/check.ts` 比较入口新增 `resolveCmpTupleOperand` 汇入既有 `checkBinaryCompat` + `satisfiesTrait("Eq"/"Ord")` 唯一路径，并在 `badLitOperand` 放行有序比较，无约束 `null` 分量报 `E0312` 失败关闭；新增 10 条语料与 E28 `CMP/lit_tup/*` 21 格；根本解决）
+- **实测验证（导出副本 `git archive 29a43b87`）**：
+  - `regress.ts`：**41 / 41 通过**（193.2s），`regress.ts --catalog`：**309 / 309 一致**，`tsc` **0 错误**，四个 `*-check` 全过，E23 / E24 健全性缺陷 **0 / 0**。
+  - 撤回变异：M1（`D287` 被调值读）、M2（`D287` 同调用读预约）、M3（`D164` 元组比较定型）、M4（`D164` 有序比较放行）**4 / 4 均转红**。
+  - `fuzz.ts --n 3000`：种子 `20280030` 与新种子 `311762000`（已登记本批次 `fuzz_seeds.json`）均 **健全性缺陷 0（内存）/ 0（类型）**。
+  - `impact_scan`（5362 文件）：新增拒绝 1（`d287_drop_heap_closure_call.jn`）、新增接受 3（`d01_eq.jn`、`d08_cmp_literal.jn`、`d09_cmp_literal_lt.jn`）、其他变化 1（`lit_tup_f_eq.jn` `E0348 → E0339`），**预测外 0**；`patch_census` 各项净增减均为 **0**。
+- **台账与日志**：[`compiler.md`](../ledger/compiler.md) 已推进 `D287`、`D164` 至“待验收”并新登记基线既有 Minor `D288`、`D289`；详见任务日志 [`T-20261126-d287-d164-call-moved-tuple-cmp.md`](../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md)。
+
 ---
 
 ## 人工决策记录（Q1：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与）

@@ -38,7 +38,7 @@
 | [**D154**](#d154) | `fuzz` 取 guard（`get`/`get_mut`）算子规则码占比偏低 | S2.2 准出修复 | tools/fuzz.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D161**](#d161) | `i128` / `u128` / `f16` 缺少 `E0109` 门禁规则 | 规范特性清点 | syntax/types 门禁 | 🟡 Minor | 已拍板 | 与 D162 合小单 |
 | [**D162**](#d162) | `next/00` 中多处 deferred 状态注释过时 | 规范特性清点 | 规范（next/00） | 🟡 Minor | 已拍板 | 与 D161 合小单 |
-| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 已排单 | B-20261126-wave1-tail #1 |
+| [**D164**](#d164) | 字面量元组作比较操作数：`==` 崩溃，`<` 误报 `E0345` | P-29 提案探针 | decl_check 二元算符 | 🟡 Minor | 待验收 | B-20261126-wave1-tail #1 |
 | [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
 | [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已排单 | B-20261126-wave1-tail #2（P-29 第一步） |
@@ -82,7 +82,9 @@
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
-| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已排单 | B-20261126-wave1-tail #1 |
+| [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 待验收 | B-20261126-wave1-tail #1 |
+| [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 开放 | 待排期 |
+| [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -435,6 +437,7 @@
 - **状态轨迹**：
   - 开放（Minor；失败关闭的内部错误 + 一处误拒）
   - → 已排单（2026-11-26 用户定并入 `D287` 小单，作 P-29 前置；批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`）
+  - → **已修，待独立验收**（2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 提交 `29a43b87`，根本解决；按用户决策 Q1 选 B 放宽字面量元组比较按自然型默认 `i64`/`f64`，补语料 10 例与 E28 `CMP/lit_tup` 21 格）
 
 ### D165
 
@@ -1054,6 +1057,31 @@
 - **状态轨迹**：
   - 开放（Major，健全性；验收线登记，基线既有，与本单根因独立）
   - → 已排单（2026-11-26，批次 `B-20261126-wave1-tail` 第 1 单 `T-20261126-d287-d164-call-moved-tuple-cmp`，同单带 `D164`）
+  - → **已修，待独立验收**（2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 提交 `4c798998`，根本解决；`ownership_checker.ts:checkCallModes` 统一走 `checkExpr(call.callee)` 与 `reserveAdd(..., "read")`，同源修复 `cb(consume(own cb))`/`h.f(eat(own h))`/`a[0](eat(own a))` 运行期 `STALE_REF`，补语料 17 例，fuzz `20280030` 与 `311762000` 均 0/0 缺陷）
+
+### D288
+
+> **数组字面量 `[1, 2]` 无条件默认 `[2]i64`，带窄整型数组比较 `a == [1, 2]` 误报 `E0345`（起点就有）**
+
+- **来源**：[`T-20261126-d287-d164-call-moved-tuple-cmp`](../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) `D164` 正交扫描
+- **归属**：`verify/decl_check/synth.ts` `ArrayLitExpr`（第 669 行调 `inferLiteralTargetType` 无条件将元素默认成 `i64`）
+- **运行违例**：否（误拒）
+- **现象**：`fn f(a: [2]u8) -> bool { return a == [1, 2] }` 报 `E0345`（“`==` 两侧类型 `[2]u8` 与 `[2]i64` 没有公共无损拓宽类型”）；同形绑定或数组构造 `[2]u8 { 1, 2 }` 正常
+- **修法 / 关闭条件**：与元组字面量一样在比较 / 期望位按对侧元素类型定向（而非无条件默认 `i64`），并补窄整型数组字面量比较正例与越界 `E0313` 反例
+- **状态轨迹**：
+  - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 扫描登记，基线既有，与 `D164` 元组范围独立）
+
+### D289
+
+> **结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f`（起点就有）**
+
+- **来源**：[`T-20261126-d287-d164-call-moved-tuple-cmp`](../log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md) `D287` 正例 `jrt` 实测
+- **归属**：`backend/js/gen.ts` 调用代码生成（`CallExpr` 的 `FieldExpr` 被调者未区分方法调用与函数类型字段调用）
+- **运行违例**：否（`jrt` 报 `illtyped jrt：未定义的方法 rec.f`，非内存健全性违例）
+- **现象**：`struct Holder { f: heap fn(i64) -> i64 }`，调用 `h.f(4)` 检查器零诊断通过，但 `jenny run` 报 `illtyped jrt：未定义的方法 rec.f`
+- **修法 / 关闭条件**：`gen.ts` 对 `FieldExpr` 被调者按 `callee.ty`（`TypeFn` / `heap fn`）识别字段函数值，生成取字段后调用，补正例 `jrt` 真跑
+- **状态轨迹**：
+  - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 正例实测登记，基线既有，与 `D287` 检查器范围独立）
 
 ## 临时措施
 

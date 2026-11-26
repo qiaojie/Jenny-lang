@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261126-wave1-tail",
+  "seed_range": [
+    311762000,
+    311763000
+  ],
+  "allocations": [
+    {
+      "seed": 311762000,
+      "task_id": "T-20261126-d287-d164-call-moved-tuple-cmp",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T12:18:00.000Z"
+    }
+  ]
+}
