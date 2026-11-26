@@ -6,7 +6,7 @@ import { skip } from "../skip_audit.ts";
 import { evalConstTypeQuery } from "../../sema/type_id.ts";
 import { trivialCopyBlame, trivialCopyType } from "../predicates.ts";
 import { BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
-import { E0319, E0345, E0216, E0339, E0337, E0315, E0314, E0340, E0344, E0352, E0348 } from "./codes.ts";
+import { E0319, E0345, E0216, E0339, E0337, E0315, E0314, E0340, E0344, E0352, E0348, E0519 } from "./codes.ts";
 import {
   lastSeg,
   OPAQUE,
@@ -31,6 +31,8 @@ import {
   errReportedAt,
   hostNameOf,
   resolveNominalHost,
+  checkFieldVisible,
+  isFieldVisible,
   type DeclCheckCtx,
 } from "./context.ts";
 import { showType, evalConstVal } from "./ctfe.ts";
@@ -62,11 +64,13 @@ export const checkPattern = (dc: DeclCheckCtx, p: Pattern, scrutTy: TypeExpr | n
         return;
       }
       if (st !== undefined && p.record !== null) {
+        const stKey = patHeadName(dc, p.type);
         const decl = new Set(st.members.filter((m) => m.kind === "FieldDecl").map((m) => m.name));
         const dup = new Set<string>();
         for (const f of p.record) {
           if (!decl.has(f.name)) diag(dc, E0319, `结构体 \`${p.type.path.join(".")}\` 没有字段 \`${f.name}\``, f.span);
           else if (dup.has(f.name)) diag(dc, E0319, `字段模式 \`${f.name}\` 重复`, f.span);
+          else checkFieldVisible(dc, stKey, f.name, f.span); // P-26 站点 4（11a）：先判存在，再判显式指名字段可见性；省略不可见字段合法
           dup.add(f.name);
           if (f.pattern) checkPattern(dc, f.pattern);
         }
@@ -594,16 +598,23 @@ export const checkConstruct = (dc: DeclCheckCtx, e: ConstructExpr, env: Readonly
   const items = e.init.kind === "FieldInits"
     ? e.init.items
     : [{ kind: "FieldInit", name: "fill", value: e.init.value, span: e.init.value.span } as const];
+  const structKey = st !== undefined ? nomName(tn) : null;
   const declMap = new Map((declFields ?? []).map((f) => [f.name, f]));
   const dup = new Set<string>();
   for (const fi of items) {
     if (!declMap.has(fi.name)) diag(dc, E0314, `\`${tn.path.join(".")}\` 没有字段 \`${fi.name}\``, fi.span);
     else if (dup.has(fi.name)) diag(dc, E0314, `字段 \`${fi.name}\` 重复初始化`, fi.span);
+    else if (structKey !== null) checkFieldVisible(dc, structKey, fi.name, fi.span); // P-26 站点 3（FV-5(b)）：显式指名不可见字段一律报 E0519
     dup.add(fi.name);
   }
   for (const f of declFields ?? []) {
     if (!dup.has(f.name) && f.default === null) {
+      if (structKey !== null && !isFieldVisible(dc, structKey, f)) {
+        const visDesc = f.vis === "pkg" ? "包内可见（`pkg`）" : "模块内私有";
+        diag(dc, E0519, `记录构造 \`${tn.path.join(".")}\` 省略了不可见且无默认值的字段 \`${f.name}\`（${visDesc}），请改用模块提供的构造函数`, e.span);
+      } else {
         diag(dc, E0314, `记录构造 \`${tn.path.join(".")}\` 缺少字段 \`${f.name}\``, e.span);
+      }
       break;
     }
   }

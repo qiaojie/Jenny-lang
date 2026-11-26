@@ -1,0 +1,5 @@
+[package]
+name = "dep"
+
+[modules]
+case = { path = "case.jn", vis = "pub" }

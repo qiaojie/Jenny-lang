@@ -16,9 +16,11 @@ import {
   E0104,
   E0107,
   E0108,
+  E0118,
   FIX_E0104,
   FIX_E0107,
   FIX_E0108,
+  FIX_E0118,
 } from "../frontend/forbid.ts";
 import type { Block, FnDecl, ImplDecl, ModuleFile } from "../frontend/surface_ast.ts";
 import { implEntityKey } from "../frontend/surface_ast.ts";
@@ -171,6 +173,39 @@ export function checkMissingImpls(blueprints: readonly ModuleFile[], impls: read
         span: f.span,
       });
     }
+  }
+  return out;
+}
+
+const PRIVATE_BP_DECL_LABELS: Readonly<Record<string, string>> = {
+  FnDecl: "fn",
+  StructDecl: "struct",
+  EnumDecl: "enum",
+  ErrorDecl: "error",
+  TraitDecl: "trait",
+  TypeAliasDecl: "type",
+  ConstDecl: "const",
+  StaticDecl: "static",
+};
+
+/**
+ * `.jni` 蓝图 `jenny_decl` 区禁止出现无可见性修饰符的顶层声明（surface/02 §1，台账 D77 ①）：
+ * 覆盖 8 类顶层声明；`@builtin` 内建蓝图项豁免；结构体内部私有字段豁免。
+ */
+export function checkPrivateInBlueprint(bpFile: ModuleFile): SemaDiagnostic[] {
+  const out: SemaDiagnostic[] = [];
+  for (const item of bpFile.items) {
+    const label = PRIVATE_BP_DECL_LABELS[item.kind];
+    if (label === undefined) continue;
+    const d = item as { readonly vis: "pub" | "pkg" | null; readonly name: string; readonly attrs: readonly { readonly name: string }[]; readonly span: SourceSpan };
+    if (d.vis !== null) continue;
+    if (d.attrs.some((a) => a.name === "builtin")) continue;
+    out.push({
+      code: E0118,
+      message: `\`.jni\` 蓝图中严禁声明无可见性修饰符的顶层 \`${label} ${d.name}\`（surface/02 §1；私有声明请留在 \`.jn\`，对外项请加 \`pub\` 或 \`pkg\`）`,
+      fixRecipe: FIX_E0118,
+      span: d.span,
+    });
   }
   return out;
 }

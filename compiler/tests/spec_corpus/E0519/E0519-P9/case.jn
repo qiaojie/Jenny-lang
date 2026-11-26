@@ -1,0 +1,15 @@
+// case: E0519-P9
+// spec: surface/02 字段可见性（第 0 步核对 #3b）：依赖模块自身 impl 访问自己的私有字段，以依赖模块自身键判定（零诊断且 jrt 实跑）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+pub fn good() -> i64 {
+  val s: a.Secret = a.make_secret()
+  val r: i64 = s.reveal()
+  assert(r == 99)
+  return r
+}

@@ -1,0 +1,9 @@
+// case: E0114-N38
+// spec: surface/02 §1（P-26 12a）：.jni 字段无默认值而 .jn 单方面新增默认值报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+pub struct S { pub x: i64 = 1 }

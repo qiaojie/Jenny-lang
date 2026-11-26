@@ -1,0 +1,7 @@
+module case.a
+
+struct P {
+  pub_v: i64,
+  priv_d: i64,
+}
+pub fn read_priv(p: P) -> i64 { return p.priv_d }

@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub struct S {
+  pub x: i64 = 5,
+  priv_y: i64 = 3,
+  invariant self.x > 0
+}
+pub fn good() -> i64
+```

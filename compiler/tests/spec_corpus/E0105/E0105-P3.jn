@@ -1,0 +1,17 @@
+// case: E0105-P3
+// spec: next/00 附录 A VariantField（P-26 #2）：enum 与 error 记录变体无可见性修饰符且支持默认值，零诊断且 jrt 实跑
+// expect: -
+// mode: run
+// milestone: M5
+
+enum E { A { x: i64 = 7 } }
+error Err { Fail { code: i32 = 1 } }
+
+pub fn good() -> i64 {
+  val e: E = E.A { x: 9 }
+  val r: i64 = match e {
+    E.A { x } -> x
+  }
+  assert(r == 9)
+  return r
+}

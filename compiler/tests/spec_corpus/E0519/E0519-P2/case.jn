@@ -1,0 +1,16 @@
+// case: E0519-P2
+// spec: surface/02 字段可见性（FV-1）：同包跨模块读写 pub / pkg 字段放行（jrt 实跑）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+pub fn good() -> i64 {
+  var s: a.S = a.make_s()
+  s.pub_v = 10
+  s.pkg_v = 20
+  assert(s.pub_v + s.pkg_v == 30)
+  return s.pub_v + s.pkg_v
+}

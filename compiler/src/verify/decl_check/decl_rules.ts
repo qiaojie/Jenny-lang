@@ -38,12 +38,13 @@ import {
   E0713,
   E0341,
   E0348,
+  E0339,
   E0518,
 } from "./codes.ts";
 import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
-import { expandTypeAlias, diag, declTy, uOf, errReportedAt, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
 import {
   autoMarkerFailMsg,
@@ -505,6 +506,12 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         // S5b1-5（第 2 类值位置）：成员常量初值走 check——按声明类型兼容
         if (m.kind === "ConstDecl") check(dc, m.value, m.type, new Map(), "常量初值");
         if (m.kind === "FieldDecl") checkFieldDefault(dc, m, d.typeParams);
+        if (m.kind === "DelegateClause") {
+          // P-26 站点 7（FV-3 #7）：delegate 先判目标字段存在性（E0339）
+          if (!d.members.some((f) => f.kind === "FieldDecl" && f.name === m.member)) {
+            diag(dc, E0339, `结构体 \`${d.name}\` 没有委托目标字段 \`${m.member}\``, m.span);
+          }
+        }
       }
     } else if (d.kind === "EnumDecl" || d.kind === "ErrorDecl") {
       // R9-m2：记录变体的字段默认值与结构体字段默认值走同一项检查（core/01 §1.4 检查位置）
@@ -680,6 +687,16 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
         } else if (m.kind === "ConstDecl") {
           // S5b1-6（第 2 类值位置）：impl 成员常量初值走 check——按声明类型兼容
           check(dc, m.value, m.type, new Map(), "常量初值");
+        } else if (m.kind === "DelegateClause") {
+          // P-26 站点 7（FV-3 #7）：impl 中 delegate 先判字段存在（E0339），再判字段可见性（E0519）
+          if (ownerStruct !== undefined && selfT.kind === "TypeName") {
+            const ownerKey = nomName(selfT);
+            if (!ownerStruct.members.some((f) => f.kind === "FieldDecl" && f.name === m.member)) {
+              diag(dc, E0339, `结构体 \`${ownerStruct.name}\` 没有委托目标字段 \`${m.member}\``, m.span);
+            } else {
+              checkFieldVisible(dc, ownerKey, m.member, m.span);
+            }
+          }
         }
       }
       if (d.forType !== null) checkTraitImpl(dc, d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix), (n) => dc.in.importedNames.has(n), implBounds, implSets);

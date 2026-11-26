@@ -7,7 +7,7 @@ import { skip } from "../skip_audit.ts";
 import { E0343, E0339, E0515 } from "./codes.ts";
 import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isAbstractAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
-import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, type DeclCheckCtx } from "./context.ts";
+import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import {
   abstractBoundsOf,
@@ -276,6 +276,8 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         // 错误类型的合成方法族经 errorSynthMethod（台账 D68：此前错误类型落到下面的外部成员分支）
         diag(dc, E0339, `类型 \`${tname}\` 没有方法或字段 \`${c.name}\``, c.span);
       } else {
+        // P-26 站点 5（FV-3 #5）：结构体函数类型字段调用先判存在，再判可见；方法名不是 FieldDecl 不触发
+        if (dc.in.idx.structs.has(tname)) checkFieldVisible(dc, tname, c.name, c.span);
         // P-35 FC-3：经 `(*p).mut_m()` / `p.f.mut_m()` / `s[0].mut_m()` 调 `mut self` 方法且末级 arena 只读 → 唯一 E0324
         const prov = pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt);
         const mDecl = prov?.prov.fn ?? dc.in.idx.methods.get(`${tname}.${c.name}`);
@@ -382,6 +384,10 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
             return st !== undefined && st.members.some((m) => m.kind === "FieldDecl" && m.name === e.name);
           });
           if (allHaveField) {
+            // P-26 站点 6（FV-3 #6 / FV-6）：类型集投影要求全部候选均可见，任一不可见即报 E0519
+            for (const cand of cands) {
+              if (!checkFieldVisible(dc, cand, e.name, e.span)) break;
+            }
             if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
             return;
           }
@@ -398,6 +404,9 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
     }
     const tname = nomName(bt);
     if (tname === "<opaque>" || tname === "Self") {
+      if (tname === "Self" && dc.state.ctx.selfImpl?.kind === "TypeName") {
+        checkFieldVisible(dc, nomName(dc.state.ctx.selfImpl), e.name, e.span);
+      }
       if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       return;
     }
@@ -415,8 +424,10 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       // S2.1b-4 第 3 步（P-22 §2.6）：用户类型（结构体、枚举、错误类型）的字段 / 成员查不到报 E0339（与方法调用同一个命名空间）
       if (!memberVisible(dc, tname, e.name) && pickProvider(dc.in.idx, { kind: "member", name: e.name }, bt) === null) {
           diag(dc, E0339, `类型 \`${tname}\` 没有字段或成员 \`${e.name}\``, e.span);
-      } else if (arenaRecv !== null) {
-        reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+      } else {
+        // P-26 站点 1（FV-3 #1）：先判存在再判可见；仍触发 arena 直访登记以防 @safe 函数误报 W0307
+        if (dc.in.idx.structs.has(tname)) checkFieldVisible(dc, tname, e.name, e.span);
+        if (arenaRecv !== null) reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       }
     } else if (!isExternalType(dc, bt)) {
       // 不是外部成员（名字解析已指到声明、索引里却没有它，或丢了身份）：不放行（失败关闭，设计 §5.1 第 5 条）

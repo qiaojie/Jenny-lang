@@ -1,0 +1,13 @@
+// case: E0519-N21
+// spec: surface/02 字段可见性（FV-3 #2 / FC-2）：对私有 handle(own) 字段原位覆写报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+pub fn bad(mut h: a.HandleHolder, own nh: handle(own) a.S) -> void {
+  h.priv_h = own nh
+}

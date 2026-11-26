@@ -496,9 +496,31 @@ function typeBodyDiffs(bp: TypeBodyDecl, im: TypeBodyDecl, aliases: AliasIndex):
       bfs.forEach((bf, i) => {
         const mf = mfs[i]!;
         if (bf.name !== mf.name) out.push(`第 ${i + 1} 个字段名：.jni \`${bf.name}\`，.jn \`${mf.name}\``);
-        if (bf.vis !== null && mf.vis !== null && bf.vis !== mf.vis) out.push(`字段 \`${bf.name}\` 的可见性：.jni \`${bf.vis}\`，.jn \`${mf.vis}\``);
+        // 2026-11-26 裁定 #1：.jn 可省略字段修饰符以沿用 .jni；若写出须与 .jni 一致，不可在 .jni 私有字段上单方面加 pub / pkg
+        if (mf.vis !== null && bf.vis !== mf.vis) {
+          out.push(`字段 \`${bf.name}\` 的可见性：.jni \`${bf.vis ?? "私有（无修饰符）"}\`，.jn \`${mf.vis}\``);
+        }
         if (ser(bf.type, be) !== ser(mf.type, ie)) out.push(`字段 \`${bf.name}\` 的类型：.jni \`${printType(bf.type)}\`，.jn \`${printType(mf.type)}\``);
+        // P-26 §4.5 12a：.jn 可省略字段默认值以沿用 .jni；不可在 .jni 无默认值时单方面新增，两侧都写须一致
+        if (mf.default !== null) {
+          if (bf.default === null) {
+            out.push(`字段 \`${bf.name}\` 的默认值：.jni 无默认值，.jn 单方面新增了默认值`);
+          } else if (serAny(bf.default, be) !== serAny(mf.default, ie)) {
+            out.push(`字段 \`${bf.name}\` 的默认值与 .jni 不一致`);
+          }
+        }
       });
+    }
+    // surface/02 §1 契约免重复：.jn 可省略 invariant 以沿用 .jni；不可在 .jni 无 invariant 时单方面新增，两侧都写须一致
+    const invsOf = (s: StructDecl) =>
+      s.members.flatMap((m) => (m.kind === "InvariantClause" ? [m.expr] : m.kind === "InvariantBlock" ? [...m.exprs] : []));
+    const bInvs = invsOf(bp), mInvs = invsOf(im);
+    if (mInvs.length > 0) {
+      if (bInvs.length === 0) {
+        out.push(`invariant：.jni 未声明 invariant，.jn 单方面新增了 invariant`);
+      } else if (bInvs.length !== mInvs.length || bInvs.some((e, i) => serAny(e, be) !== serAny(mInvs[i]!, ie))) {
+        out.push(`invariant 表达式与 .jni 不一致`);
+      }
     }
   } else if ((bp.kind === "EnumDecl" && im.kind === "EnumDecl") || (bp.kind === "ErrorDecl" && im.kind === "ErrorDecl")) {
     const bvs = bp.variants, mvs = im.variants;

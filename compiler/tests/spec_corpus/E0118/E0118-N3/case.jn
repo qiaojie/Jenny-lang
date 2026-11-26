@@ -1,0 +1,10 @@
+// case: E0118-N3
+// spec: surface/02 §1（台账 D77 ①）：.jni 蓝图中无修饰符顶层 enum 声明报 E0118
+// expect: E0118
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+enum Hidden { A, B }
+pub fn ok() -> i64 { return 1 }

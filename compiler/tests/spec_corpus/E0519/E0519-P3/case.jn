@@ -1,0 +1,14 @@
+// case: E0519-P3
+// spec: surface/02 字段可见性（FV-5(b)）：跨模块结构体字面量省略带默认值的私有字段合法（零诊断且 jrt 实跑）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+pub fn good() -> i64 {
+  val w: a.WithDef = a.WithDef { pub_v: 42 }
+  assert(w.pub_v == 42)
+  return w.pub_v
+}

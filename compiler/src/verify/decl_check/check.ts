@@ -93,6 +93,7 @@ import {
   knownName,
   variantOf,
   errReportedAt,
+  checkFieldVisible,
   noteCtor,
   notePh,
   resolveTypeName,
@@ -1943,7 +1944,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           }
           afterPlaceCall = false;
           if (cur === null) break;
-          const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? cur.inner : cur;
+          const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? (expandTypeAlias(dc, cur.inner) ?? cur.inner) : cur;
           if (isArenaRef(bareCur)) {
             if (seg.kind === "field") {
               const innerHost = expandTypeAlias(dc, bareCur.inner) ?? bareCur.inner;
@@ -1953,6 +1954,8 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
                 diag(dc, E0339, `类型 \`${innerName}\` 没有字段 \`${seg.name}\``, s.span);
                 break;
               }
+              // P-26 站点 2（FV-3 #2）：先判存在再判可见；仍触发 arena 直访登记以防 @safe 函数误报 W0307
+              if (innerName !== null && hst !== undefined) checkFieldVisible(dc, innerName, seg.name, seg.span);
               if (idx === lastArenaIdx) reportArenaDirectFieldWrite(dc, bareCur, seg.name, seg.span);
               else reportArenaDirectFieldRead(dc, bareCur, seg.name, seg.span);
               cur = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
@@ -1977,6 +1980,10 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             if (seg.kind === "field" && hst !== undefined && !hst.members.some((m) => m.kind === "FieldDecl" && m.name === seg.name)) {
               diag(dc, E0339, `类型 \`${hostName}\` 没有字段 \`${seg.name}\``, s.span);
               break;
+            }
+            // P-26 站点 2（FV-3 #2 / E-N2）：在 AssignStmt 单趟段循环判可见，lvalueType 保持纯定型
+            if (seg.kind === "field" && hostName !== null && hst !== undefined) {
+              checkFieldVisible(dc, hostName, seg.name, seg.span);
             }
           }
           if (seg.kind === "field" && bareCur.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(bareCur))) {

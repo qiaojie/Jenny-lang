@@ -22,6 +22,28 @@ import type { ImportDecl, ModuleFile, TopDecl } from "../core/ast.ts";
 
 export type MemberKind = "fn" | "const" | "static" | "type" | "module";
 
+/**
+ * 模块间可见性单一判定（surface/02 §1、§1.1，P-26 / 台账 D61）：
+ * - `pub`：全包可见；
+ * - 同模块（`defModKey === useModKey`）：私有与 `pkg` 均可见；
+ * - `pkg`：仅同包可见（严格比较非空 `pkg_id`；无清单单文件模式下 `pkg_id === ""` 不视为同包；生成期 `sharedPackage` 豁免）；
+ * - 无修饰符（模块内私有）：跨模块不可见。
+ */
+export function canSeeInModule(
+  vis: string | null | undefined,
+  defModKey: string,
+  useModKey: string,
+  sharedPackage = false,
+): boolean {
+  if (vis === "pub") return true;
+  if (defModKey === useModKey) return true;
+  if (vis !== "pkg") return false;
+  if (sharedPackage) return true;
+  const dPkg = splitPkgModKey(defModKey).pkgId;
+  const uPkg = splitPkgModKey(useModKey).pkgId;
+  return dPkg !== "" && dPkg === uPkg;
+}
+
 export interface ModuleMember {
   readonly name: string;
   readonly kind: MemberKind;

@@ -1,0 +1,18 @@
+// case: E0519-P12
+// spec: surface/02 字段可见性（FV-7 正例对照）：跨模块 impl 读取 pub 字段合法
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.a
+
+impl a.S {
+  pub fn read_pub(self) -> i64 { return self.pub_v }
+}
+
+pub fn good() -> i64 {
+  val s: a.S = a.make_s()
+  assert(s.read_pub() == 1)
+  return s.read_pub()
+}

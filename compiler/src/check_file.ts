@@ -17,7 +17,7 @@ import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode, moduleGateDiags } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags } from "./sema/check.ts";
 import { importedParseDiagnostics, loadPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
 
@@ -198,6 +198,26 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
             if (!linesByFile.has(s.span.file)) linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
             paired.push({ lines: linesByFile.get(s.span.file)!, diag });
           }
+        }
+      }
+    }
+    if (!depParseBlocked && jniSide !== null && fileClean(jniSide)) {
+      // 台账 D77 ①：.jni 蓝图围栏内无可见性修饰符的顶层声明报 E0118（按文件级坐标去重，直检 .jni 时写入段级坐标）
+      for (const seg of jniSide.segs) {
+        if (!isBlueprintFence(seg.segment.fenceKind)) continue;
+        for (const d of checkPrivateInBlueprint(seg.ast)) {
+          const fileSp = toFileSpan(d.span, seg.segment);
+          const key = `${d.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const diag: CliDiagnostic = {
+            message: `[${d.code}] ${d.message}`,
+            span: jniSide === current ? d.span : fileSp,
+            code: d.code,
+            fixRecipe: needFix(d.code, d.fixRecipe),
+          };
+          if (jniSide === current) seg.diagnostics.push(diag);
+          else paired.push({ lines: jniSide.lines, diag });
         }
       }
     }

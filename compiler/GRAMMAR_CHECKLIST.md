@@ -1,10 +1,10 @@
 # GRAMMAR_CHECKLIST —— 语法特性实现清单
 
 > **生成物，禁止手改**。由 `compiler/src/grammar/ebnf_sync.ts` 生成（证据列取自 `checklist_evidence.ts`）；
-> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: 61c2c1a7ec34）。
+> 真值源：`docs/design/specs/next/00_syntax_and_control_flow.md`（sha256 前 12 位: dd036fd8c728）。
 > 重新生成 / 校验：`cd compiler && node src/jenny.ts grammar-sync` / `grammar-check`（E1）。证据列变化（某个产生式第一次有正例、门禁规则增删）也会让 grammar-check 报漂移，跑一次 grammar-sync 即可。
 
-- 产生式总数：**141**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
+- 产生式总数：**142**（附录 A 全量）；关键字 **49** 个（§1.2）；运算符优先级 **14** 级（§1.5）
 - vnext（整个 deferred）产生式：`DelegateClause`、`YieldStmt`、`NewHeadRecovery`
 - 各列口径（2026-11-17 起按证据生成，台账 D163；此前 Printer 以后各列写死 ⬜，从未回填）：
   - **tier**：附录 A 注释整体 deferred 的为 `vnext`，其余 `mvp`；词法全部由词法器表驱动覆盖，不单列；
@@ -44,8 +44,9 @@
 | `EnumVariant` | mvp | — | ✅ | ✅ | ✅ | — |
 | `StructDecl` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FieldDecl` | mvp | — | ✅ | ✅ | ✅ | — |
+| `VariantField` | mvp | — | ✅ | ✅ | ✅ | — |
 | `FieldList` | mvp | — | ✅ | ✅ | ✅ | — |
-| `InvariantClause` | mvp | — | ✅ | ✅ | ⬜ | — |
+| `InvariantClause` | mvp | — | ✅ | ✅ | ✅ | — |
 | `InvariantBlock` | mvp | — | ✅ | ⬜ | ⬜ | — |
 | `DelegateClause` | vnext | 🚫 | ✅ | ⬜ | ⬜ | — |
 | `TraitDecl` | mvp | — | ✅ | ✅ | ✅ | — |

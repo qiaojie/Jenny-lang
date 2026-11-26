@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+error Hidden { Fail }
+pub fn ok() -> i64
+```

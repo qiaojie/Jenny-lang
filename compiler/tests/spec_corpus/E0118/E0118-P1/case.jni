@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub struct S {
+  pub a: i64,
+  priv_b: i64,
+}
+pkg fn pkg_fn() -> i64
+pub fn good() -> i64
+```

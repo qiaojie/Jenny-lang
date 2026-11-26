@@ -1,0 +1,15 @@
+// case: E0519-P6
+// spec: surface/02 字段可见性（FV-3 #5）：跨模块调用 pub 函数类型字段（直接与括号形式）放行
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含 heap fn 字段的结构体参数，自动驱动不合成
+
+module case
+import case.a
+
+pub fn call_pub(r: a.Runner) -> i64 {
+  val x: i64 = r.pub_cb(10)
+  val y: i64 = (r.pub_cb)(20)
+  return x + y
+}

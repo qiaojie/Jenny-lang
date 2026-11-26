@@ -1,0 +1,11 @@
+// case: E0519-N37
+// spec: surface/02 字段可见性（FV-3 #5）：经 borrow guard 调用私有函数类型字段 g.priv_cb(1) 报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+
+pub fn bad(g: borrow a.Runner) -> i64 { return g.priv_cb(1) }

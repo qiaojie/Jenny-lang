@@ -1,0 +1,19 @@
+// case: E0519-P1
+// spec: surface/02 字段可见性（FV-1）：同模块内读/写/构造私有字段放行（jrt 实跑）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+struct Local {
+  v: i64,
+  w: i64 = 7,
+}
+
+pub fn good() -> i64 {
+  var x: Local = Local { v: 10 }
+  x.v = x.v + x.w
+  assert(x.v == 17)
+  return x.v
+}

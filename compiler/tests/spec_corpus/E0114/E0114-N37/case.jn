@@ -1,0 +1,9 @@
+// case: E0114-N37
+// spec: surface/02 §1（2026-11-26 裁定 #1）：.jni pub 字段与 .jn pkg 字段可见性不符报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+pub struct S { pkg x: i64 }
