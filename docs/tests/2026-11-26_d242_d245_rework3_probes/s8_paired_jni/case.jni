@@ -1,0 +1,14 @@
+# case
+
+```jenny_decl
+module case
+
+pub struct Doc {
+  pub n: i64,
+  pub v: Vec<i64>
+}
+
+pub fn bad() -> Doc
+
+pub fn ok() -> i64
+```

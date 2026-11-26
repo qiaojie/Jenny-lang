@@ -1,0 +1,12 @@
+// 期望：E0211 ×2（分支里 drop 静态；循环里 own 静态），不因合流把静态状态弄乱；vnext
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn eat(own d: Doc) -> i64 { return d.n }
+fn f(c: bool) -> i64 {
+  if c { drop T_DOC }
+  var i: i64 = 0
+  while i < 2 {
+    i = i + eat(own T_DOC)
+  }
+  return T_DOC.n
+}

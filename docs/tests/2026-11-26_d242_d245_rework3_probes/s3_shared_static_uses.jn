@@ -1,0 +1,11 @@
+// 期望：零诊断？全局 shared 静态的复制 / 传参 / 返回（SharedValue 可共享）；vnext
+static G: shared(mutex) Vec<i64> = new shared(mutex) Vec.new()
+fn keep(g: shared(mutex) Vec<i64>) -> i64 { return 1 }
+fn take(own g: shared(mutex) Vec<i64>) -> i64 { return 1 }
+fn r() -> shared(mutex) Vec<i64> { return G }
+fn a() -> i64 { return keep(G) }
+fn b() -> i64 {
+  val h: shared(mutex) Vec<i64> = G
+  return keep(h)
+}
+fn c() -> i64 { return take(own G) }

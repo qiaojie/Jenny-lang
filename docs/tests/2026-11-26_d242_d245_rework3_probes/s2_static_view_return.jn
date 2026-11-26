@@ -1,0 +1,6 @@
+// 记录：从静态取视图返回（origin 'static'），与只读形参对照；vnext
+struct S { s: String, v: Vec<i64> }
+@tls static T_S: S = S { s: "hi", v: Vec.new() }
+fn from_static() -> str { return T_S.s.as_str() }
+fn from_static_slice() -> []i64 { return T_S.v.as_slice() }
+fn from_param(p: S) -> str { return p.s.as_str() }

@@ -1,0 +1,10 @@
+// 期望：仅 pkgb.T 的按值读出报 E0211 ×1（pkga.T 是 TrivialCopy，同名异源不得串号）；vnext
+module case
+import pkga
+import pkgb
+
+pub fn f() -> i64 {
+  val a: pkga.Doc = pkga.T
+  val b: pkgb.Doc = pkgb.T
+  return a.n + b.n
+}

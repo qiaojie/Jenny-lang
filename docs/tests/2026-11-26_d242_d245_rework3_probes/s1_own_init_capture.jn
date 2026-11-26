@@ -1,0 +1,20 @@
+// 记录：fn[own x = <位置>] 捕获初值（返工 3 由 checkExpr 改走 ownPlace）——拥有局部移交后再用、只读形参、正例；vnext
+struct Doc { n: i64, v: Vec<i64> }
+fn reuse() -> i64 {
+  val d: Doc = Doc { n: 1, v: Vec.new() }
+  val h = fn[own x = d]() -> i64 { return x.n }
+  return h() + d.n
+}
+fn from_param(d: Doc) -> i64 {
+  val h = fn[own x = d]() -> i64 { return x.n }
+  return h()
+}
+fn ok() -> i64 {
+  val d: Doc = Doc { n: 1, v: Vec.new() }
+  val h = fn[own x = d]() -> i64 { return x.n }
+  return h()
+}
+fn ok_temp() -> i64 {
+  val h = fn[own x = Doc { n: 2, v: Vec.new() }]() -> i64 { return x.n }
+  return h()
+}

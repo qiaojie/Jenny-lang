@@ -1,0 +1,3 @@
+module pkga
+pub struct Doc { pub n: i64 }
+@tls pub static T: Doc = Doc { n: 1 }

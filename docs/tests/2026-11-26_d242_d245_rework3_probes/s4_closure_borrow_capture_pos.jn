@@ -1,0 +1,16 @@
+// 期望：零诊断（闭包默认借用捕获静态、闭包体隐式引用静态、循环与分支里读静态）；vnext
+struct Doc { n: i64, v: Vec<i64> }
+impl Doc { pub fn get(self) -> i64 { return self.n } }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+fn f(c: bool) -> i64 {
+  val h1 = fn[T_DOC]() -> i64 { return T_DOC.n }
+  val h2 = fn() -> i64 { return T_DOC.get() + T_DOC.v.len() }
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 3 {
+    s = s + T_DOC.n
+    i = i + 1
+  }
+  if c { s = s + T_DOC.get() }
+  return h1() + h2() + s
+}

@@ -1,0 +1,7 @@
+// 期望：E0211 ×1（配对模块：return 静态），ok 零诊断；vnext
+module case
+
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+
+pub fn bad() -> Doc { return T_DOC }
+pub fn ok() -> i64 { return T_DOC.n + T_DOC.v.len() }
