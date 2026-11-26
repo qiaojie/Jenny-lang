@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
-| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
+| T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,7 @@
 | P02 | T-20261126-d287-d164-call-moved-tuple-cmp | 完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与：实施 D164（字面量元组作比较操作数 | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
 | P03 | T-20261126-d287-d164-call-moved-tuple-cmp | 【流程摩擦·agy-code·编码与自检】编排器与交接单 §2.5 / IMPLEMENTING 提示词要求实施方从本批次 docs/orchestrator/ | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
 | P04 | T-20261126-d287-d164-call-moved-tuple-cmp | 【流程摩擦·claude-acceptance·独立复核】The acceptance prompt says to exclude docs/ when co | 低 | 已处理 | [issues/T-20261126-d287-d164-call-moved-tuple-cmp.md](issues/T-20261126-d287-d164-call-moved-tuple-cmp.md) | — |
+| P05 | T-20261126-p29-tuple-step1 | 第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失：P-29 §4.7 推荐口径 A（附录 | 低 | 待处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -36,6 +37,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261126-d287-d164-call-moved-tuple-cmp | 规范裁定：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与 | 已拍板 | 选 B：放宽字面量元组比较按自然型默认 i64/f64 | [decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md](decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md) |
+| Q02 | T-20261126-p29-tuple-step1 | 规范裁定：第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失 | 待拍板 | — | [decisions/T-20261126-p29-tuple-step1_Q1.md](decisions/T-20261126-p29-tuple-step1_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -133,6 +135,12 @@
 - **做了什么**：已完成 P-29 第一步的开工前摸底和结构设计，核实产生式总数、空余报错码以及前置任务都已就绪，与字段可见性、Arena 和只读视图规则均无冲突，没有需要额外拍板的事项。摸底时顺手揪出了四处容易踩坑的隐藏联动：参考执行器原本还不认结构体记录模式，借用类型查表还在用旧的数字下标写法，分支块尾与左值类型表漏记了部分解构和无标注局部变量的类型，设计方案已把它们一并收口到单一入口。全仓影响面也重新扫清，库和基准预期零变化，42 处预期变化全落在历史探针里，已提交设计卡等待验收线核对后动工。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m55s · 测试耗时 0s · Token 574.9k（in 503.3k / out 71.6k / think 37.2k / cache 9.82M） · 1 轮
 - **相关产出**：提交 `897ff54b` · [docs/log/tasks/T-20261126-p29-tuple-step1.md](../../../log/tasks/T-20261126-p29-tuple-step1.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-11-26 23:18:46 +09:00）
+
+- **做了什么**：实施方的第 0 步设计做得很扎实：元组声明、t.pN 访问、元组模式、val 解构的所有权修复，都收口到“一个字段解析函数 + 一个绑定产生点”，没有另开平行状态表，影响面预测和防线清单也齐。唯一问题是一条新报错。提案只规定了 val 解构：写了 own 之后，其余 Vec 这类分量也必须写 own 或用 _，至于报哪个码，提案没有写；设计卡则顺手把它套到了 match / if is 上，报 E0201。我在基线上实测，match e { E.A(own v, w) -> … } 这种 w 也是 Vec 的写法今天零报错，改完后会变成报错，可它既不在规范明文里，也不在交接单允许的新增拒绝名单里。请拍板：这条规则只管 val，还是 val 和 match 一并收紧，以及用哪个码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m32s · 测试耗时 0s · Token 1.28M（in 32 / out 14.4k / think 7.3k / cache 1.16M） · $1.32 · 17 轮
+- **相关产出**：[docs/handoff/T-20261126-p29-tuple-step1.md](../../../handoff/T-20261126-p29-tuple-step1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -161,9 +169,9 @@
 
 #### T-20261126-p29-tuple-step1 · P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 15m55s（Agent 15m55s + 测试 0s）
-- **累计 Token 与费用**：agy 574.9k
+- **结论**：当前等待你拍板（规范裁定：第 0 步设计卡结构完整：触点清单与 grep 实测齐全，有单一绑定产生点和唯一字段解析函数，没有平行状态表，16 条失）。
+- **总耗时拆解**：总 18m27s（Agent 18m27s + 测试 0s）
+- **累计 Token 与费用**：agy 574.9k · claude 1.28M ($1.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-p29-tuple-step1.md) · [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [详细流水](runs/T-20261126-p29-tuple-step1.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
