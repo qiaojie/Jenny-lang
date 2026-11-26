@@ -11,6 +11,12 @@
       "task_id": "T-20261126-d267-d268-closure-prop-assert",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-25T17:41:12.667Z"
+    },
+    {
+      "seed": 775151001,
+      "task_id": "T-20261126-d267-d268-closure-prop-assert",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T02:59:30.388Z"
     }
   ]
 }
