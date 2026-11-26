@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 279,
+    "D": 281,
     "T": 14,
     "G": 40
   },
@@ -37,6 +37,15 @@
       "task": "T-20261126-s2-3-3-arena-closeout",
       "at": "2026-11-26T06:43:48.259Z",
       "note": "p.get_mut()?.bump() 临时可写接收者与 arena/handle is null 模式规范缺口"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D280",
+        "D281"
+      ],
+      "task": "T-20261126-s2-3-3-arena-closeout",
+      "at": "2026-11-26T08:43:05.180Z"
     }
   ]
 }
