@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立复核（进度 5/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
+| T-20261126-paired-sig-closeout | 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 合并预演（进度 6/8） | orch/T-20261126-paired-sig-closeout | [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [流水](runs/T-20261126-paired-sig-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -108,6 +108,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-paired-sig-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m38s
 - **相关产出**：提交 `bc6a1df1`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-11-26 22:35:30 +09:00）
+
+- **做了什么**：这一单把 .jni 和 .jn 配对比较里的四类问题一起收口：impl 形参约束不一致现在会报错；.jn 重述 .jni 已声明的常量或静态变量一律报 E0317；具体关联类型（如 Holder.Item）统一按唯一绑定归一，有歧义时在声明处报 E0345；以 .jn 为入口时，check 和 run 也会检查配对 .jni 的声明区和测试区。我在副本上逐一拆掉关键逻辑，每次都有对应用例变红；又写了 43 组新探针，从本地、导入、模块限定、同名异源、配对五个角度和改动前的基线逐条对比，结果都对。顺带发现两个改动前就有、和本单无关的小问题，已登记 D293、D294 留待以后排期，所以按“通过（带提醒）”放行。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m42s · 测试耗时 6m53s · Token 8.24M（in 120 / out 55.5k / think 17.1k / cache 7.99M） · $4.26 · 64 轮
+- **相关产出**：提交 `9b82bd88` · [docs/tests/2026-11-26_paired_sig_closeout_acceptance.md](../../../tests/2026-11-26_paired_sig_closeout_acceptance.md) · [docs/tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt](../../../tests/2026-11-26_paired_sig_closeout_acceptance_probes/results.txt)（共 161 个探针文件） · [docs/handoff/T-20261126-paired-sig-closeout.md](../../../handoff/T-20261126-paired-sig-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -115,16 +121,24 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261126-paired-sig-closeout · 配对 .jni/.jn 比较收口：D263 impl 形参约束、D264 .jn 重述 const/static 报 E0317（用户已裁定）、D265+D266 具体关联投影统一归一、D271 .jn 入口检查配对测试区
 
-- **结论**：进行中（当前阶段：独立复核）。
-- **总耗时拆解**：总 1h16m（Agent 1h10m + 测试 6m38s）
-- **累计 Token 与费用**：agy 1.12M · claude 3.29M ($2.08)
+- **结论**：进行中（当前阶段：合并预演）。
+- **总耗时拆解**：总 1h37m（Agent 1h23m + 测试 13m32s）
+- **累计 Token 与费用**：agy 1.12M · claude 11.54M ($6.34)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-paired-sig-closeout.md) · [交接单](../../../handoff/T-20261126-paired-sig-closeout.md) · [详细流水](runs/T-20261126-paired-sig-closeout.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 按第 0 步核对补充 #7 经 ledger_seq.ts alloc 领号登记范围外基线崩溃 D290（配对 .jn 调用 .jni 声明的无 self 关联函数 Lim.get() 抛 TyCoverageError），本单未修，D264 语料已避开该写法。
   - 按第 0 步核对补充 #3，D266 清理 decl_rules.ts:100 keyNorm 捷径与配对失败关闭后，R01s（单文件）在声明位 E0345 之外连带报 E0511，R01（配对，check case.jn 与 check case.jni 完全对称）在 .jni 声明位 E0345 与 E0511 之外在 .jn 处连带报 E0114，未新增规范未裁定的抑制规则。
   - 按第 0 步核对补充 #6，除同步 next/08 E0317/E0345 出处列与说明外，已在 docs/design/specs/next/01_traits_and_generics.md §1.1 第 3 条正文同步补入歧义具体投影不归一并报 E0345_TYPE_MISMATCH 一句（措辞与决策单 Q1-A 一致），供验收线核对。
   - 第 0 步纳入的同触点连带修复（impl 未声明 pub const 报 E0115）检出既有语料 E0515-P16/a.jn 与 5 个历史验收探针目录（docs/tests/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26} 共 15 文件）在 a.jn 写了 impl Lim { pub const A/B } 而 a.jni 漏声明；已将 E0515-P16 迁至 a.jni（check/run 全绿），15 个历史探针文件维持只读并补录进 impact-predict。
   - 既有单测 compiler/tests/sema/flow_summary_tests.ts T55 已按用户决策 Q2-A 对齐：checkFile(.jn) 与 checkFile(.jni) 对 .jni 声明区结论对称（均恰报 2 条 E0203 不翻倍），并新增 checkModule(.jn, [bp]) 断言（恰报 1 条 E0203）继续锁死 D247-C 单层 traitDefaultOnly 隔离不变式。
+  - 新登记范围外基线既有问题 D293（🟡 Minor 误拒）：泛型类型实参位的具体关联投影，如 Bx<Holder.Item>、Vec<Holder.Item>，即使唯一绑定也报 E0347；基线同样复现，不计入本单健全性缺陷。
+  - 新登记范围外基线既有问题 D294（能力缺口，失败关闭）：jrt 读不了模块限定的跨模块常量 a.K（run 报 unrunnable），D264 禁止重述后这类写法会更常见；基线同样复现。
+  - D290（.jn 调 .jni 无 self 关联函数时崩溃）仍开放，本单不修。
+  - next/01 §1.1 第 3 条正文补了一句“歧义投影在声明/类型位报 E0345”。决策单原文写的是只补 next/08，验收线裁定保留，因为它和 Q1 选 A 的实质逐字一致，next/08 的出处也要有落点。
+  - Q1-A 带出连带诊断：歧义的 Holder.Item 在单文件写法下会同时报 E0345 和 E0511，配对写法下再在 .jn 处多报 E0114；本单没有新增抑制规则，如果觉得叠报太多需要另行裁定。
+  - Q2-A 让 .jn 入口也报出配对 .jni 既有的声明区错误（如 E0316/E0343、std/mem 的 W0203 警告），impact-predict 已逐条列明。
+  - 覆盖面提醒：.jn 侧补齐视图 buildImAssocView 目前只有 E0114-P23 一条用例锁住；它和 mergePairedAst 合并逻辑部分重叠且方向相反，以后改配对合并规则时两处要一起看。
+  - 连带的 impl pub const → E0115 也作用于只在 .jn 里的私有类型，和既有 impl pub fn 的口径一致。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】第 0 步提示词 4b 与交接单完成标准 4 要求从本批次 docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json 号段顺序取未用种子并规划追加，但编排器在 STEP0_IMPL 阶段尚未预创建该文件（延迟至首次 allocateFuzzSeed 建表）；已按 tools/orchestrator/store.ts:batchSeedRange 算出本批次确定性号段 [198873000, 198874000) 并在设计卡规划实施期创建并登记 198873000，未触碰全局 fuzz_seeds.json。
 <!-- ORCH:END:human_summary -->
