@@ -91,6 +91,7 @@
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
+| [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 开放 | 高优待排期（独立清障单） |
 
 ## 条目详情
 
@@ -1184,6 +1185,19 @@
 - **状态轨迹**：
   - 开放（Minor，内部崩溃；基线既有）
   - → 已排单（2026-11-26，随 `G-41`：批次 `B-20261126-wave1-tail` 第 3 单 `T-20261126-g41-literal-natural-type`）
+
+### D296
+
+> **类型集泛型形参的方法调用只取首个候选的签名，不核对其他候选的参数类型、参数模态、元数与返回类型，放行异型方法调用导致运行期 `illtyped`**
+
+- **来源**：`T-20261126-p29-tuple-step1` 验收前主控 fuzz 种子 `311762004`（2026-11-27，`E0339/E0339-P39.jn` 变异「借用类型（borrow）」）；在 `merge-base d757770c`（`origin/develop`）导出副本上实测逐字复现，属基线既有独立缺陷，与 P-29 元组无关
+- **归属**：编译器（`verify/decl_check/call_sig.ts:334-383`、`verify/decl_check/member_access.ts:214` 类型集候选方法签名一致性校验；以及 `ownership_checker` 类型集调用的参数三态检查）
+- **运行违例**：是（类型健全性缺陷：`check` 零诊断放行，`jrt` 运行 `good()` 报 `illtyped: jrt：borrow 位置收到 rec，不是 guard`）
+- **现象**：`impl W<i64> { pub fn m(self, o: W<i64>) -> i64 { ... } }` 与 `impl V { pub fn m(self, o: borrow V) -> i64 { ... } }` 两个候选的方法 `m` 签名不相容（参数 `o` 分别为值 `W<i64>` 与 `borrow V`），但在 `fn g<T: W<i64> | V>(a: T, b: T) -> i64 { return a.m(b) }` 中：`member_access.ts` 仅检查所有候选均有名为 `m` 的方法，`call_sig.ts:350-382` 只取首个候选 `cand0`（`W<i64>`）的签名并代入 `cand0 → T`，完全不校验其余候选（`V`）的形参类型、元数、`self`/参数三态（只读/`mut`/`own`）与返回类型是否与该调用兼容
+- **基线对照**：`merge-base d757770c`（`origin/develop`）导出副本上 `jenny check` 零诊断退出 0，`jenny run --fn good` 报 `illtyped: jrt：borrow 位置收到 rec，不是 guard`（与 `7fc8d39c` 逐字相同）
+- **修法 / 关闭条件**：对类型集泛型形参的方法/关联函数调用（含内建方法分支 `call_sig.ts:339-348` 与用户 impl 分支 `350-382`），校验所有候选对应方法在将各候选代入为 `T` 后的元数、参数类型、参数三态（含 `self` 模态）及返回类型与实参/期望一致，任一候选不兼容即拒（规范码待裁定 `E0345`/`E0339`）；补正反例语料（含 `borrow` / 异型参数 / 异元数 / 异 `own`/`mut` 模态）并在导出副本复验种子 `311762004` 归零
+- **状态轨迹**：
+  - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261126-p29-tuple-step1` 返工排查经 `ledger_seq.ts alloc` 领号登记，根因与 P-29 独立，呈报高优单开清障单）
 
 ## 临时措施
 
