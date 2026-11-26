@@ -440,6 +440,53 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
   if (tyHasOpaque(act)) commitTy(dc, e, actInst);
 }
 
+/**
+ * 台账 D164（core/01 §1.4、next/01 §1.2；用户决策 Q1 选 B）：
+ * 比较运算符遇元组字面量操作数时，按对侧对应分量类型或自身分量自然型递归定型为 TypeTuple，
+ * 之后与带类型元组绑定共用同一条兼容与 satisfiesTrait("Eq"/"Ord") 判定路径；
+ * 对无类型约束的 null 分量失败关闭返回 null（由调用点报 E0312）。
+ */
+function resolveCmpTupleOperand(
+  dc: DeclCheckCtx,
+  expr: Extract<Expr, { kind: "TupleExpr" }>,
+  peerExpr: Expr | null,
+  peerTy: TypeExpr | null,
+  env: ReadonlyMap<string, TypeExpr>,
+  depth = 0,
+): TypeExpr | null {
+  if (depth > 24) return null;
+  let ptExp = peerTy === null ? null : (expandTypeAlias(dc, peerTy) ?? peerTy);
+  if (ptExp?.kind === "TypeNullable") ptExp = expandTypeAlias(dc, ptExp.inner) ?? ptExp.inner;
+  const peerTuple = ptExp?.kind === "TypeTuple" && ptExp.items.length === expr.items.length ? ptExp : null;
+  const peerExprItems = peerExpr?.kind === "TupleExpr" && peerExpr.items.length === expr.items.length ? peerExpr.items : null;
+  const items: TypeExpr[] = [];
+  for (let i = 0; i < expr.items.length; i++) {
+    const it = expr.items[i]!;
+    const pItemExpr = peerExprItems !== null ? peerExprItems[i]! : null;
+    const pItemTy = peerTuple !== null ? peerTuple.items[i]! : (pItemExpr !== null ? synth(dc, pItemExpr, env) : null);
+    let t = synth(dc, it, env);
+    if (t === null) {
+      if (it.kind === "TupleExpr") {
+        t = resolveCmpTupleOperand(dc, it, pItemExpr, pItemTy, env, depth + 1);
+      } else if (pItemTy !== null) {
+        const fam0 = literalFamily(it);
+        const fam = fam0 ?? (scalarLiteralOnly(it)
+          ? (() => {
+              const nt = literalNaturalType(dc, it);
+              const sn = nt === null ? null : scalarOf(nt);
+              return sn === null ? null : sn in INT_RANGES ? "int" : FLOATS.has(sn) ? "float" : null;
+            })()
+          : null);
+        if (fam !== null && literalCompat(dc, pItemTy, fam)) t = pItemTy;
+      }
+    }
+    if (t === null && it.kind !== "TupleExpr") t = literalNaturalType(dc, it);
+    if (t === null) return null;
+    items.push(t);
+  }
+  return { kind: "TypeTuple", items, span: expr.span } as TypeExpr;
+}
+
 export const BIN_ARITH: ReadonlySet<string> = new Set(["+", "-", "*", "/", "%", "&", "|", "^", "==", "!=", "<", "<=", ">", ">="]);
 
 export function checkBinaryCompat(dc: DeclCheckCtx, 
@@ -471,6 +518,8 @@ export function checkBinaryCompat(dc: DeclCheckCtx,
     if (!literalOnly(x)) return null;
     if (typedByOther(x)) return null;
       if (x.kind === "NullExpr") return { kind: "TypeName", path: ["null"], segArgs: [[]], span: x.span } as TypeName;
+    // 台账 D164（next/01 §1.2）：有序比较（< / <= / > / >=）由 satisfiesTrait(..., "Ord") 统一判定，不限于数值类型
+    if (!BINARY_ARITH_BIT_OPS.has(e.op)) return null;
     const nt = literalNaturalType(dc, x);
     if (nt === null) return null;
     // 复验：容器字面量（数组/元组）与 bool/str/char 都不是数值操作数
@@ -830,10 +879,13 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       }
       const lt0 = synth(dc, e.left, env);
       const rt0 = synth(dc, e.right, env);
-        const lt = valueOperand(dc, e.left, lt0, `运算符 \`${e.op}\` 左操作数`);
+      const isCmpOp = e.op === "==" || e.op === "!=" || e.op === "<" || e.op === "<=" || e.op === ">" || e.op === ">=";
+      const lt1 = lt0 ?? (isCmpOp && e.left.kind === "TupleExpr" ? resolveCmpTupleOperand(dc, e.left, e.right, rt0, env) : null);
+      const rt1 = rt0 ?? (isCmpOp && e.right.kind === "TupleExpr" ? resolveCmpTupleOperand(dc, e.right, e.left, lt1, env) : null);
+        const lt = valueOperand(dc, e.left, lt1, `运算符 \`${e.op}\` 左操作数`);
       // 设计卡 §3.3 / §3.5：用户算符经唯一入口 opCallOf，**先于**一切内建拦截（切片拼接、公共类型判定、内建算符表判定、比较判定）——关闭 D179
       const opr = opCallOf(dc, lt, e.op, 2, e.span);
-        const rt = valueOperand(dc, e.right, rt0, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
+        const rt = valueOperand(dc, e.right, rt1, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
       if (opr.k === "user") {
         checkRules(dc, e.left, lt === null ? null : (expandTypeAlias(dc, lt) ?? lt), env);
         // 台账 D175：右操作数是算符调用的实参位（core/01 §1.4 第 1 条），按形参类型走与普通实参、复合赋值 `op=` 右值同一条兼容判定（`check`）；
@@ -1038,11 +1090,15 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       }
       // 同上：一侧已报错，字面量对侧不再报 E0312（台账 D34）
       const operand = lt ?? rt ?? (errReportedAt(dc, e.left.span) || errReportedAt(dc, e.right.span) ? OPAQUE : null);
+      if (isCmpOp && operand === null) {
+        if (e.left.kind === "TupleExpr" && literalOnly(e.left)) diag(dc, E0312, `元组字面量含无类型约束的 \`null\` 分量，无法定型`, e.left.span);
+        if (e.right.kind === "TupleExpr" && literalOnly(e.right)) diag(dc, E0312, `元组字面量含无类型约束的 \`null\` 分量，无法定型`, e.right.span);
+      }
       // B-α：比较/其余运算同样按检查器定型宽记账（非标量 operand 记 null 不注解）
       const defScalar = scalarOf(operand);
       if (defScalar !== null) effect(() => { (e as { inst?: Inst }).inst = { ...e.inst, binop: defScalar }; });
-      checkRules(dc, e.left, operand, env);
-      checkRules(dc, e.right, operand, env);
+      checkRules(dc, e.left, e.left.kind === "TupleExpr" ? (lt ?? operand) : operand, env);
+      checkRules(dc, e.right, e.right.kind === "TupleExpr" ? (rt ?? operand) : operand, env);
       return;
     }
     case "CallExpr": {

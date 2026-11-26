@@ -1,0 +1,9 @@
+// case: E0345-N350
+// spec: core/01 §1.4（台账 D164）：字面量元组比较两侧分量类型不兼容报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return (1, true) == (1, "a")
+}

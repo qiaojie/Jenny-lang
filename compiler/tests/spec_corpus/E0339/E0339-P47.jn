@@ -1,0 +1,37 @@
+// case: E0339-P47
+// spec: core/01 §1.4、§7，next/01 §1.2（台账 D164）：单侧带类型（含窄整型 u8/u16、嵌套、可空 Eq）、跨侧逐分量定型及自动 Eq 结构体分量的字面量元组比较均合法且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+
+fn cmp_u8_eq(a: (u8, u16)) -> bool { return a == (1, 2) }
+fn cmp_u8_lt(a: (u8, u16)) -> bool { return (1, 2) < a }
+fn cmp_nested(a: ((u8, bool), str)) -> bool { return a < ((1, true), "b") }
+fn cmp_opt(a: (i64?, bool)) -> bool { return a == (null, true) }
+fn cmp_cross_eq(x: i64, y: i64) -> bool { return (x, 2) == (1, y) }
+fn cmp_cross_lt(x: u8, y: u16) -> bool { return (x, 2) < (1, y) }
+fn cmp_struct_eq(s1: S, s2: S) -> bool { return (1, s1) == (1, s2) }
+
+test "tuple literal typed peer and cross component comparisons" {
+  val p: (u8, u16) = (1, 2)
+  val q: (u8, u16) = (1, 5)
+  assert(cmp_u8_eq(p))
+  assert(!cmp_u8_eq(q))
+  assert(cmp_u8_lt(q))
+  assert(!cmp_u8_lt(p))
+  val n1: ((u8, bool), str) = ((1, false), "a")
+  assert(cmp_nested(n1))
+  val o1: (i64?, bool) = (null, true)
+  val o2: (i64?, bool) = (3, true)
+  assert(cmp_opt(o1))
+  assert(!cmp_opt(o2))
+  assert(cmp_cross_eq(1, 2))
+  assert(!cmp_cross_eq(2, 2))
+  val x: u8 = 1
+  val y: u16 = 5
+  assert(cmp_cross_lt(x, y))
+  assert(cmp_struct_eq(S { v: 7 }, S { v: 7 }))
+  assert(!cmp_struct_eq(S { v: 7 }, S { v: 8 }))
+}

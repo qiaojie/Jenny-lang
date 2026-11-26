@@ -1,0 +1,9 @@
+// case: E0339-N178
+// spec: next/01 §1.2 第 2 条（台账 D164）：浮点字面量元组 == 与带类型 (f64, f64) 一致，不满足 Eq，报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return (1.0, 2.0) == (1.0, 2.0)
+}

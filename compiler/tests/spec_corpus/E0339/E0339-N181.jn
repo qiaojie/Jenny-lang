@@ -1,0 +1,9 @@
+// case: E0339-N181
+// spec: next/01 §1.2 第 2 条（台账 D164）：含 Vec<i64> 分量的字面量元组 == 报 E0339，与带类型绑定一致
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(own v1: Vec<i64>, own v2: Vec<i64>) -> bool {
+  return (1, own v1) == (1, own v2)
+}

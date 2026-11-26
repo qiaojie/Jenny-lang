@@ -3728,6 +3728,42 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
     const text = [`fn f(a: [2]f64, b: [2]f64) -> bool {`, `  return a ${op} b`, `}`].join("\n");
     out.push({ cell: { id, source: text, expect: "reject", expectCode: "E0339" }, unit: unitOf(`type/${id}`, text) });
   }
+  // 台账 D164（core/01 §1.4、next/01 §1.2、决策 Q1 选 B）：字面量元组作比较操作数（全 6 算符、单侧带类型、嵌套、跨侧定型与不可比较分量）
+  const litTupAccept: { id: string; body: string[]; ret: string }[] = [
+    { id: "both_int/eq", body: [`if (1, 2) == (1, 2) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_int/ne", body: [`if (1, 2) != (1, 3) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_int/lt", body: [`if (1, 2) < (1, 3) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_int/le", body: [`if (1, 2) <= (1, 2) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_int/gt", body: [`if (2, 1) > (1, 9) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_int/ge", body: [`if (1, 2) >= (1, 3) { return 1 }`, `return 2`], ret: "2" },
+    { id: "both_mixed/ne", body: [`if (1, true) != (1, false) { return 1 }`, `return 2`], ret: "1" },
+    { id: "both_mixed/lt", body: [`if ("a", false) < ("a", true) { return 1 }`, `return 2`], ret: "1" },
+    { id: "nested/eq", body: [`if ((1, true), "a") == ((1, true), "a") { return 1 }`, `return 2`], ret: "1" },
+    { id: "nested/lt", body: [`if ((1, false), "a") < ((1, true), "b") { return 1 }`, `return 2`], ret: "1" },
+    { id: "typed_u8/eq", body: [`val a: (u8, u16) = (1, 2)`, `if a == (1, 2) { return 1 }`, `return 2`], ret: "1" },
+    { id: "typed_u8/lt", body: [`val a: (u8, u16) = (1, 2)`, `if a < (1, 3) { return 1 }`, `return 2`], ret: "1" },
+    { id: "typed_u8/rev_lt", body: [`val a: (u8, u16) = (1, 5)`, `if (1, 2) < a { return 1 }`, `return 2`], ret: "1" },
+    { id: "cross_typed/eq", body: [`val x: i64 = 1`, `val y: i64 = 2`, `if (x, 2) == (1, y) { return 1 }`, `return 2`], ret: "1" },
+    { id: "cross_typed/lt", body: [`val x: u8 = 1`, `val y: u16 = 5`, `if (x, 2) < (1, y) { return 1 }`, `return 2`], ret: "1" },
+    { id: "opt/eq", body: [`val a: (i64?, bool) = (null, true)`, `if a == (null, true) { return 1 }`, `return 2`], ret: "1" },
+    { id: "struct_eq/eq", body: [`val s1: S = S { a: 7 }`, `val s2: S = S { a: 7 }`, `if (1, s1) == (1, s2) { return 1 }`, `return 2`], ret: "1" },
+  ];
+  for (const c of litTupAccept) {
+    const id = `CMP/lit_tup/${c.id}`;
+    const text = [...prelude, `fn f() -> i64 {`, ...c.body.map((l) => `  ${l}`), `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: c.ret, forbid: ["E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+  }
+  const litTupReject: { id: string; code: string; sig: string; expr: string }[] = [
+    { id: "float/eq", code: "E0339", sig: ``, expr: `(1.0, 2.0) == (1.0, 2.0)` },
+    { id: "float/lt", code: "E0339", sig: ``, expr: `(1.0, 2.0) < (1.0, 3.0)` },
+    { id: "struct_no_ord/lt", code: "E0339", sig: `s1: S, s2: S`, expr: `(1, s1) < (1, s2)` },
+    { id: "opt/lt", code: "E0339", sig: `a: (i64?, bool)`, expr: `a < (null, true)` },
+  ];
+  for (const c of litTupReject) {
+    const id = `CMP/lit_tup/${c.id}`;
+    const text = [...prelude, `fn f(${c.sig}) -> bool {`, `  return ${c.expr}`, `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: c.code }, unit: unitOf(`type/${id}`, text) });
+  }
   return out;
 }
 

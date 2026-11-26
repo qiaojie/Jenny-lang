@@ -1,0 +1,9 @@
+// case: E0345-N351
+// spec: core/01 §1.4（台账 D164）：字面量元组比较两侧分量个数不相等报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return (1, 2) == (1, 2, 3)
+}

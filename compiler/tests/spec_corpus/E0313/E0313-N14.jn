@@ -1,0 +1,9 @@
+// case: E0313-N14
+// spec: core/01 §1.1 第 3 条（台账 D164）：带类型窄整型元组对侧定向比较时，字面量分量超范围仅报 E0313、不叠报 E0345
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(a: (u8, u8)) -> bool {
+  return a == (300, 1)
+}

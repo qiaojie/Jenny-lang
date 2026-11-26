@@ -1,0 +1,9 @@
+// case: E0312-N2
+// spec: core/01 §1.1（台账 D164 失败关闭）：两侧均含无类型约束 null 分量的元组字面量比较报 E0312，不崩溃
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return (null, true) == (null, true)
+}

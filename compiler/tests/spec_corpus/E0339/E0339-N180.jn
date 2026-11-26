@@ -1,0 +1,11 @@
+// case: E0339-N180
+// spec: next/01 §1.2 第 2 条（台账 D164）：含未实现 Ord 的结构体分量的字面量元组 < 报 E0339，与带类型绑定一致
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+
+fn bad(s1: S, s2: S) -> bool {
+  return (1, s1) < (1, s2)
+}
