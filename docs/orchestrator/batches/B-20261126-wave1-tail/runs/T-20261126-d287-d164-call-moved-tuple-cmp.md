@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-d287-d164-call-moved-tuple-cmp.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-d287-d164-call-moved-tuple-cmp；最新提交：48eef7e9
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 31m38s（Agent 31m38s + 测试 0s）；消耗：agy 556.4k
+- 工作分支：orch/T-20261126-d287-d164-call-moved-tuple-cmp；最新提交：e54979b1
+- 当前阶段：ACCEPTING（独立复核）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 34m30s（Agent 31m38s + 测试 2m52s）；消耗：agy 556.4k
 
 ## 状态迁移
 
@@ -17,10 +17,11 @@
 | 2026-11-26 21:01:15 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md |
 | 2026-11-26 21:04:05 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 B，续跑（→ IMPLEMENTING）；放宽字面量元组比较按自然型默认 i64/f64 |
 | 2026-11-26 21:26:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 60a0c097 |
+| 2026-11-26 21:29:31 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-d287-d164-call-moved-tuple-cmp |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 
