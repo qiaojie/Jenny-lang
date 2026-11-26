@@ -3,7 +3,7 @@
   "last": {
     "D": 279,
     "T": 14,
-    "G": 38
+    "G": 40
   },
   "allocations": [
     {
@@ -27,6 +27,16 @@
       "task": "T-20261126-builtin-size-index-faults",
       "at": "2026-11-26T06:15:08.556Z",
       "note": "jrt 不执行内建尺寸/下标前置条件；[]T.slice 签名与 jrt 实现不一致"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-39",
+        "G-40"
+      ],
+      "task": "T-20261126-s2-3-3-arena-closeout",
+      "at": "2026-11-26T06:43:48.259Z",
+      "note": "p.get_mut()?.bump() 临时可写接收者与 arena/handle is null 模式规范缺口"
     }
   ]
 }
