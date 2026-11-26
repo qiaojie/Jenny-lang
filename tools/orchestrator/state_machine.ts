@@ -1384,6 +1384,15 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
 async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
   fetchBase(ctx);
+  // 用户已手动合入（例如预演冲突后直接在 develop 上合并解冲突）：不再预演、不再跑 --with-cli 回归，直接收口
+  if (isMergedIntoBase(ctx.root, t.id, ctx.baseRef, taskSpec(ctx, t.id).handoff_path)) {
+    addStepLog(t, {
+      at: iso(ctx), stage: "MERGE_GATE", title: "合入前门禁（已合入，跳过预演）", actor: "orchestrator",
+      agentMs: 0, testMs: 0, humanNote: "任务分支已在 " + ctx.baseRef + " 里，跳过预演合并与 regress --full --with-cli，直接收口。", links: [],
+    });
+    markStep(ctx, t, "merge_gate", { note: "已合入 " + ctx.baseRef + "，跳过预演" });
+    return await finishMerged(ctx, t, "检测到任务分支已合入 " + ctx.baseRef + "，跳过预演合并门禁，已清理 worktree 与锁");
+  }
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
   const t0 = nowOf(ctx).getTime();
   const g = await runMergeGate(env, { baseRef: ctx.baseRef, branch: t.branch! });
@@ -1443,18 +1452,26 @@ async function doMergeGate(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   return "stop";
 }
 
-async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
-  fetchBase(ctx);
-  const hp = taskSpec(ctx, t.id).handoff_path;
-  if (!isMergedIntoBase(ctx.root, t.id, ctx.baseRef, hp)) { log(ctx, t.id + "：等待你把 " + t.branch + " 合入并推送 " + ctx.baseRef); return "stop"; }
+/**
+ * 已合入基准的收口：先清理 worktree / 本地分支 / 锁，再迁到 MERGED。
+ * 顺序不能反：transition 会把 plan.md 同步提交到任务 worktree，先迁移会让分支尖跑到基准前面、不再是基准的祖先。
+ */
+async function finishMerged(ctx: OrchContext, t: TaskRunState, note: string): Promise<StepOutcome> {
   markStep(ctx, t, "merge", { note: "已合入 " + ctx.baseRef });
   if (t.worktreePath !== null && t.branch !== null) {
     try { await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch); } catch (e) { log(ctx, "清理 worktree 失败：" + String((e as Error).message)); }
   }
   removeLock(ctx.root, t.id);
   t.worktreePath = null;
-  transition(ctx, t, "MERGED", "检测到已合入 " + ctx.baseRef + "，已清理 worktree 与锁");
+  transition(ctx, t, "MERGED", note);
   return "merged";
+}
+
+async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  fetchBase(ctx);
+  const hp = taskSpec(ctx, t.id).handoff_path;
+  if (!isMergedIntoBase(ctx.root, t.id, ctx.baseRef, hp)) { log(ctx, t.id + "：等待你把 " + t.branch + " 合入并推送 " + ctx.baseRef); return "stop"; }
+  return await finishMerged(ctx, t, "检测到已合入 " + ctx.baseRef + "，已清理 worktree 与锁");
 }
 
 export async function stepTask(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
@@ -1656,6 +1673,27 @@ export async function retryTask(ctx: OrchContext, taskId: string, o: { run: bool
   if (t.state !== "BLOCKED_HUMAN" || t.block === null) return { ok: false, message: "任务 " + taskId + " 当前是 " + t.state + "，不在 BLOCKED_HUMAN；直接 run 即可从当前状态续跑" };
   const b = structuredClone(t.block);
   const entry = t.decisionLog.find((x) => x.question === b.question);
+  // 合并门禁上的暂停（如预演冲突）而用户已手动合入：不写决策单、不往任务分支追加提交（否则分支尖跑到基准前面，判不出已合入），
+  // 直接回到 MERGE_GATE，由 doMergeGate 识别已合入并收口
+  if (b.resume === "MERGE_GATE") {
+    fetchBase(ctx);
+    if (isMergedIntoBase(ctx.root, t.id, ctx.baseRef, taskSpec(ctx, t.id).handoff_path)) {
+      if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry：任务分支已合入 " + ctx.baseRef + "，直接收口"; }
+      t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: "MERGE_GATE", note: "retry：任务分支已合入 " + ctx.baseRef + "，直接收口（不重跑预演、不追加决策提交）" });
+      addStepLog(t, {
+        at: iso(ctx), stage: "RETRY", title: "人工重试（已合入，直接收口）", actor: "human",
+        agentMs: 0, testMs: 0, humanNote: "用户触发 retry；任务分支已在 " + ctx.baseRef + " 里，直接收口。", links: [b.decisionFile],
+      });
+      t.state = "MERGE_GATE";
+      t.block = null;
+      save(ctx, t);
+      await stepTask(ctx, t);
+      const after = t.state as TaskState;
+      const msg = "任务分支已合入 " + ctx.baseRef + "，已收口为 " + after;
+      if (!o.run || after !== "MERGED") return { ok: after === "MERGED", message: msg };
+      return { ok: true, message: msg + " 并续跑", summary: await runBatch(ctx) };
+    }
+  }
   if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry"; }
   t.pendingNotes.push("人工 retry：回到 " + b.resume + " 重试（决策单 Q" + b.question + " 未选方案）。");
   t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: b.resume, note: "retry：从最近干净状态回到 " + b.resume + "（保留 sessionId 与现场）" });
@@ -1771,18 +1809,33 @@ function formatTaskStepLines(spec: BatchSpec, ts: TaskSpec, t: TaskRunState, now
 }
 
 /**
- * 轻量本地核对 READY_TO_MERGE 任务是否已合入基准（零网络、毫秒级）：
- * 仅当批次当前没有存活中的后台进程时执行；一旦确认已合入 base_branch，自动清理 worktree / 本地 orch 分支 / 锁，
- * 并将本地状态缓存收口为 MERGED，让用户合并推送后直接跑 status 即可看到最新终态。
+ * 任务是否停在合并门禁一侧（验收已过，只差合入）：READY_TO_MERGE、MERGE_GATE，或暂停点回到 MERGE_GATE 的 BLOCKED_HUMAN（如预演合并冲突）。
+ * 只有这一侧的任务才允许按“已合入基准”自动收口；暂停在验收及之前的任务即使被手动合入也不收口，避免绕过验收。
  */
-export function reconcileReadyToMerge(root: string, spec: BatchSpec, state: BatchState, nowIso: string): string[] {
+export function isAtMergeSide(t: TaskRunState): boolean {
+  return t.state === "READY_TO_MERGE" || t.state === "MERGE_GATE" || (t.state === "BLOCKED_HUMAN" && t.block?.resume === "MERGE_GATE");
+}
+
+/**
+ * 轻量本地核对合并门禁一侧（见 isAtMergeSide）的任务是否已合入基准（零网络、毫秒级）：
+ * 仅当批次当前没有存活中的后台进程时执行；一旦确认已合入 base_branch，自动清理 worktree / 本地 orch 分支 / 锁，
+ * 暂停中的决策单索引记为已拍板，并将本地状态缓存收口为 MERGED，让用户合并推送后直接跑 status 即可看到最新终态。
+ */
+export function reconcileMergedTasks(root: string, spec: BatchSpec, state: BatchState, nowIso: string): string[] {
   const rt = readRuntime(root, spec.batch_id);
   if (rt !== null && rt.status === "running" && pidAlive(rt.pid)) return [];
   const reconciled: string[] = [];
   for (const s of spec.tasks) {
     const t = state.tasks[s.id];
-    if (t === undefined || t.state !== "READY_TO_MERGE") continue;
+    if (t === undefined || !isAtMergeSide(t)) continue;
     if (!isMergedIntoBase(root, t.id, spec.base_branch, s.handoff_path)) continue;
+    const from = t.state;
+    if (t.block !== null) {
+      const q = t.block.question;
+      const entry = t.decisionLog.find((x) => x.question === q);
+      if (entry !== undefined && entry.status === "待拍板") { entry.status = "已拍板"; entry.choice = "已合入"; entry.note = "用户已手动合入 " + spec.base_branch + "，决策单自动作结"; }
+      t.block = null;
+    }
     t.steps["merge"] = { at: nowIso, note: "已合入 " + spec.base_branch };
     if (t.branch !== null && WORK_BRANCH_RE.test(t.branch)) {
       if (t.worktreePath !== null && existsSync(t.worktreePath)) {
@@ -1796,7 +1849,7 @@ export function reconcileReadyToMerge(root: string, spec: BatchSpec, state: Batc
     }
     removeLock(root, t.id);
     t.worktreePath = null;
-    t.history.push({ at: nowIso, from: "READY_TO_MERGE", to: "MERGED", note: "status 核对已合入 " + spec.base_branch + "，已自动清理 worktree 与锁" });
+    t.history.push({ at: nowIso, from, to: "MERGED", note: "status 核对已合入 " + spec.base_branch + "，已自动清理 worktree 与锁" });
     t.state = "MERGED";
     t.updatedAt = nowIso;
     reconciled.push(t.id);
@@ -1810,7 +1863,7 @@ export function reconcileReadyToMerge(root: string, spec: BatchSpec, state: Batc
 export function formatStatus(ctx: OrchContext): string {
   const nowDate = nowOf(ctx);
   const now = nowDate.getTime();
-  const reconciled = reconcileReadyToMerge(ctx.root, ctx.spec, ctx.state, nowDate.toISOString());
+  const reconciled = reconcileMergedTasks(ctx.root, ctx.spec, ctx.state, nowDate.toISOString());
   const rt = readRuntime(ctx.root, ctx.spec.batch_id);
   const allTasks = ctx.spec.tasks.map((s) => ctx.state.tasks[s.id]!);
   const L: string[] = [
@@ -1857,7 +1910,7 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
       st = rebuildBatchState(o.root, spec, spec.base_branch, wtRoot, nowIso);
       rebuiltFromGit = true;
     } else {
-      autoReconciled.push(...reconcileReadyToMerge(o.root, spec, st, nowIso));
+      autoReconciled.push(...reconcileMergedTasks(o.root, spec, st, nowIso));
     }
     const tasks = spec.tasks.map((ts) => st.tasks[ts.id] ?? newTaskState(ts.id, nowIso));
     const hasNonPending = tasks.some((t) => t.state !== "PENDING");

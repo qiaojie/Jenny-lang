@@ -11,7 +11,8 @@
 // 十组用例（对应交接单“自动化 Mock 单测”）：
 //   1 validate 静态校验   2 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单   3 断点重启与状态缓存重建
 //   4 超时保留现场与 retry（含 LocalRunner 真调 fake CLI）   5 PREFLIGHT 退出码 2 决策门与 decide 闭环、机械失败重试上限
-//   6 返工上限与健全性零容忍熔断、回执非法熔断   6b 返工计数与验收线判定自动续返工   7 MERGE_GATE 预演合并冲突熔断   8 plan_sync 与 tickets.ts 零偏差
+//   6 返工上限与健全性零容忍熔断、回执非法熔断   6b 返工计数与验收线判定自动续返工   7 MERGE_GATE 预演合并冲突熔断
+//   7b 冲突后用户已手动合入：status / retry / MERGE_GATE 直接收口   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
 // ============================================================================
 
@@ -25,7 +26,7 @@ import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWe
 import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
-import { StopSignal, applyDecision, abortTask, createContext, decideTask, retryTask, runBatch, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
+import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
 import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
@@ -850,6 +851,92 @@ async function case7(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// 7b 预演合并冲突后用户已手动合入 develop：status / retry / MERGE_GATE 直接收口
+// ---------------------------------------------------------------------------
+
+/** 造一张停在“预演合并冲突”的单：验收期间 develop 改了同一文件 */
+async function blockAtMergeConflict(): Promise<{ e: Env; ctx: OrchContext }> {
+  const e = makeEnv();
+  e.scn.shared = true;
+  e.scn.queues.ACCEPTING = [{ before: () => { userCommitDevelop(e, "lib/shared.txt", "develop version\n"); } }];
+  const ctx = e.ctx();
+  await runBatch(ctx);
+  return { e, ctx };
+}
+
+/** 用户在主检出（编排器的 repoRoot）上把本地任务分支并入 develop、解冲突并推送（与真实操作一致：本地分支可能比远端多一个决策提交） */
+function userMergeInWork(e: Env, task: string): string {
+  G(e.work, ["checkout", "-q", "develop"]);
+  G(e.work, ["fetch", "-q", "origin"]);
+  G(e.work, ["merge", "-q", "--ff-only", "origin/develop"]);
+  spawnSync("git", [...ID, "merge", "--no-ff", "-m", "Merge orch/" + task, "orch/" + task], { cwd: e.work, encoding: "utf8" });
+  put(e.work, "lib/shared.txt", "resolved by human\n");
+  G(e.work, ["add", "-A"]);
+  G(e.work, ["commit", "-q", "--no-verify", "--no-edit"]);
+  G(e.work, ["push", "-q", "origin", "develop"]);
+  return G(e.work, ["rev-parse", "HEAD"]).trim();
+}
+
+async function case7b(): Promise<void> {
+  console.log("\n[7b] 预演合并冲突后用户已手动合入 develop：status / retry / MERGE_GATE 直接收口，不再预演、不再往任务分支提交");
+  // A：选“人工处理后 retry”（hold）→ 用户合入 → 只跑 status 即收口
+  {
+    const { e, ctx } = await blockAtMergeConflict();
+    const q = ctx.state.tasks[TA]!.block?.question;
+    const d = await decideTask(ctx, TA, { choice: "A", note: "先解冲突" }, { run: false });
+    const ta = ctx.state.tasks[TA]!; // decideTask 会替换 ctx.state，拍板后重新取
+    expect("（前置）冲突暂停后选 A 只记录、保持 BLOCKED_HUMAN（resume = MERGE_GATE）", d.ok && ta.state === "BLOCKED_HUMAN" && ta.block?.resume === "MERGE_GATE", d.message + " " + states(ctx));
+    const before = formatStatus(ctx);
+    expect("未合入时 status 不收口：仍是 BLOCKED_HUMAN，worktree 仍在", ta.state === "BLOCKED_HUMAN" && existsSync(ta.worktreePath!) && !before.includes("已自动收口"), before);
+    const wt = ta.worktreePath!;
+    userMergeInWork(e, TA);
+    const out = formatStatus(ctx);
+    const saved = JSON.parse(get(e.work, ".orchestrator/state/" + BATCH + ".json")) as { tasks: Record<string, { state: string; block: unknown }> };
+    expect("合入后 status 自动收口：BLOCKED_HUMAN（合并门禁）→ MERGED，清理 worktree / 本地分支 / 锁，决策单索引记已拍板，状态已持久化",
+      out.includes("已自动收口") && ta.state === "MERGED" && ta.block === null && ta.worktreePath === null && !existsSync(wt) &&
+      G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "" && !existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")) &&
+      ta.decisionLog.find((x) => x.question === q)?.status === "已拍板" &&
+      saved.tasks[TA]!.state === "MERGED" && saved.tasks[TA]!.block === null &&
+      !e.runner.cmds.includes("regress-full-cli"),
+      out + "\n" + JSON.stringify({ state: ta.state, block: ta.block, wtPath: ta.worktreePath, wtExists: existsSync(wt), branch: G(e.work, ["branch", "--list", "orch/" + TA]).trim(), lock: existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")), log: ta.decisionLog, q, saved: { s: saved.tasks[TA]!.state, b: saved.tasks[TA]!.block }, cmds: e.runner.cmds }));
+  }
+  // B：未拍板、用户直接合入后 retry → 直接收口，不重跑预演、不往任务分支追加提交
+  {
+    const { e, ctx } = await blockAtMergeConflict();
+    const ta = ctx.state.tasks[TA]!;
+    const wt = ta.worktreePath!;
+    const developTip = userMergeInWork(e, TA);
+    const remoteOrch = originRef(e, "refs/heads/orch/" + TA);
+    const r = await retryTask(ctx, TA, { run: false });
+    expect("合入后 retry：直接收口为 MERGED（不重跑 regress --full --with-cli），worktree 与本地分支已清理",
+      r.ok && ta.state === "MERGED" && ta.block === null && !existsSync(wt) && G(e.work, ["branch", "--list", "orch/" + TA]).trim() === "" && !e.runner.cmds.includes("regress-full-cli"),
+      r.message + " " + states(ctx));
+    expect("合入后 retry 不往任务分支追加决策提交、不推送：远端任务分支与 develop 原样",
+      originRef(e, "refs/heads/orch/" + TA) === remoteOrch && originRef(e, "refs/heads/develop") === developTip,
+      JSON.stringify({ remoteOrch, now: originRef(e, "refs/heads/orch/" + TA) }));
+  }
+  // C：反例（暂停点不在合并门禁时 status 不收口）+ 正例（MERGE_GATE 阶段发现已合入直接收口）
+  {
+    const { e, ctx } = await blockAtMergeConflict();
+    const ta = ctx.state.tasks[TA]!;
+    userMergeInWork(e, TA);
+    ta.block!.resume = "ACCEPTING";
+    const out = formatStatus(ctx);
+    expect("反例：已合入但暂停点不是合并门禁（resume = ACCEPTING）时 status 不自动收口，避免绕过验收",
+      ta.state === "BLOCKED_HUMAN" && !out.includes("已自动收口") && ta.worktreePath !== null && existsSync(ta.worktreePath),
+      out);
+    ta.state = "MERGE_GATE";
+    ta.block = null;
+    const wt = ta.worktreePath!;
+    const res = await stepTask(ctx, ta);
+    expect("MERGE_GATE 阶段发现任务分支已合入：跳过预演合并与 regress --full --with-cli，直接 MERGED 并清理 worktree",
+      res === "merged" && (ta.state as TaskState) === "MERGED" && !existsSync(wt) && !e.runner.cmds.includes("regress-full-cli") &&
+      (ta.stepLogs ?? []).some((s) => s.stage === "MERGE_GATE" && s.title.includes("已合入")),
+      res + " " + states(ctx) + " " + JSON.stringify((ta.stepLogs ?? []).slice(-2)));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 8 plan_sync 与 tickets.ts 零偏差
 // ---------------------------------------------------------------------------
 
@@ -1049,6 +1136,7 @@ async function main(): Promise<void> {
   await case6();
   await case6b();
   await case7();
+  await case7b();
   await case8();
   await case9();
   await case10();
