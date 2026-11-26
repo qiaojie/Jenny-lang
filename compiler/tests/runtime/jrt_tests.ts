@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict";
 import { Fault, Runtime, StepLimit, TypeConfusion, Violation, type ViolationKind, wrap } from "../../runtime/jrt.ts";
+import { BUILTIN_PRECONDITIONS } from "../../src/sema/builtins.gen.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -2361,6 +2362,113 @@ fn esc3(p: arena(mut) Leaf) -> i64 ! ArenaError {
     "esc_use.jn",
   );
   assert.equal(escapeStats.elidedBorrowEntries, 0, `逃逸或非白名单使用局部借用绑定不得消除第 ② 类：${JSON.stringify(escapeStats)}`);
+});
+
+test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口在运行期生效（新增键不接即红，含 own 实参防泄漏）", () => {
+  type Probe = {
+    readonly fault: "BAD_LENGTH" | "INDEX_OUT_OF_BOUNDS";
+    readonly run: (rt: Runtime) => void;
+  };
+  const PROBES: Record<string, Probe> = {
+    "Vec.with_capacity": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("Vec", "with_capacity", [rt.int(-1n, "isize")], S); },
+    },
+    "Vec.reserve": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "reserve", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "Vec.truncate": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "truncate", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "Vec.insert": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("String", S), true, S), [], S);
+        const s = rt.string("leak_check", S);
+        rt.call(v, "insert", [rt.int(1n, "isize"), s], S);
+      },
+    },
+    "Vec.remove": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "remove", [rt.int(0n, "isize")], S);
+      },
+    },
+    "Slice.slice": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const sl = rt.call(v, "as_slice", [], S);
+        rt.call(sl, "slice", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
+      },
+    },
+    "SlotBuf.new": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("SlotBuf", "new", [rt.int(-1n, "isize")], S); },
+    },
+    "BumpArena.new": {
+      fault: "BAD_LENGTH",
+      run: (rt) => { rt.callStatic("BumpArena", "new", [rt.int(-1n, "isize")], S); },
+    },
+    "BumpArena.alloc_slice_fill": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        rt.call(a, "alloc_slice_fill", [rt.int(-1n, "isize"), rt.int(0n, "i64")], S);
+      },
+    },
+    "ArenaSlice.at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const ro = rt.call(a, "alloc_slice", [rt.call(v, "as_slice", [], S)], S);
+        rt.call(ro, "at", [rt.int(0n, "isize")], S);
+      },
+    },
+    "ArenaMutSlice.at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.arenaNew(rt.int(64n, "isize"), S), true, S), [], S);
+        const ms = rt.call(a, "empty_slice", [], S);
+        rt.call(ms, "at", [rt.int(0n, "isize")], S);
+      },
+    },
+  };
+
+  const actualKeys = Object.keys(BUILTIN_PRECONDITIONS).sort();
+  const probeKeys = Object.keys(PROBES).sort();
+  assert.deepEqual(actualKeys, probeKeys, `BUILTIN_PRECONDITIONS 与守卫探针键清单不一致（新增 requires 键须入守卫并验证生效）`);
+
+  for (const key of actualKeys) {
+    const p = PROBES[key]!;
+    const rt = new Runtime();
+    rt.enter();
+    expectFault(p.fault, () => p.run(rt));
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), [], `${key} 前置条件故障退出后不应泄漏资源`);
+  }
+
+  // R3：校验 new stack 故障文案不再重复“长度”
+  const rtMsg = new Runtime();
+  rtMsg.enter();
+  try {
+    rtMsg.allocStack(rtMsg.int(BigInt(1 << 23), "i64"), 0n, S);
+    assert.fail("应抛 BAD_LENGTH");
+  } catch (e) {
+    assert.ok(e instanceof Fault && e.fault === "BAD_LENGTH");
+    assert.ok(!e.message.includes("长度 长度"), `故障文案不应重复“长度”：${e.message}`);
+  }
+  rtMsg.exit(S);
 });
 
 console.log(`\n${passed} passed`);

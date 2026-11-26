@@ -882,86 +882,125 @@ export type GenBuiltinPrecond =
   | { readonly kind: "index_lt_len"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "index_le_len"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "slice_start_len"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string };
-export const BUILTIN_PRECONDITIONS: Readonly<Record<string, readonly GenBuiltinPrecond[]>> = {
-  "Slice.slice": [
-    {
-      "kind": "slice_start_len",
-      "startIndex": 0,
-      "lenIndex": 1,
-      "startParam": "start",
-      "lenParam": "len"
-    }
-  ],
-  "Vec.with_capacity": [
-    {
-      "kind": "size_alloc",
-      "argIndex": 0,
-      "paramName": "cap"
-    }
-  ],
-  "Vec.reserve": [
-    {
-      "kind": "size_add_cap",
-      "argIndex": 0,
-      "paramName": "additional"
-    }
-  ],
-  "Vec.truncate": [
-    {
-      "kind": "size_nonneg_unbounded",
-      "argIndex": 0,
-      "paramName": "len"
-    }
-  ],
-  "Vec.insert": [
-    {
-      "kind": "index_le_len",
-      "argIndex": 0,
-      "paramName": "index"
-    }
-  ],
-  "Vec.remove": [
-    {
-      "kind": "index_lt_len",
-      "argIndex": 0,
-      "paramName": "index"
-    }
-  ],
-  "SlotBuf.new": [
-    {
-      "kind": "size_alloc",
-      "argIndex": 0,
-      "paramName": "cap"
-    }
-  ],
-  "BumpArena.new": [
-    {
-      "kind": "size_alloc",
-      "argIndex": 0,
-      "paramName": "cap"
-    }
-  ],
-  "BumpArena.alloc_slice_fill": [
-    {
-      "kind": "size_alloc",
-      "argIndex": 0,
-      "paramName": "n"
-    }
-  ],
-  "ArenaSlice.at": [
-    {
-      "kind": "index_lt_len",
-      "argIndex": 0,
-      "paramName": "i"
-    }
-  ],
-  "ArenaMutSlice.at": [
-    {
-      "kind": "index_lt_len",
-      "argIndex": 0,
-      "paramName": "i"
-    }
-  ]
+export interface GenBuiltinPrecondEntry {
+  readonly rules: readonly GenBuiltinPrecond[];
+  readonly ownArgs: readonly number[];
+}
+export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEntry>> = {
+  "Slice.slice": {
+    "rules": [
+      {
+        "kind": "slice_start_len",
+        "startIndex": 0,
+        "lenIndex": 1,
+        "startParam": "start",
+        "lenParam": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Vec.with_capacity": {
+    "rules": [
+      {
+        "kind": "size_alloc",
+        "argIndex": 0,
+        "paramName": "cap"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Vec.reserve": {
+    "rules": [
+      {
+        "kind": "size_add_cap",
+        "argIndex": 0,
+        "paramName": "additional"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Vec.truncate": {
+    "rules": [
+      {
+        "kind": "size_nonneg_unbounded",
+        "argIndex": 0,
+        "paramName": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Vec.insert": {
+    "rules": [
+      {
+        "kind": "index_le_len",
+        "argIndex": 0,
+        "paramName": "index"
+      }
+    ],
+    "ownArgs": [
+      1
+    ]
+  },
+  "Vec.remove": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "index"
+      }
+    ],
+    "ownArgs": []
+  },
+  "SlotBuf.new": {
+    "rules": [
+      {
+        "kind": "size_alloc",
+        "argIndex": 0,
+        "paramName": "cap"
+      }
+    ],
+    "ownArgs": []
+  },
+  "BumpArena.new": {
+    "rules": [
+      {
+        "kind": "size_alloc",
+        "argIndex": 0,
+        "paramName": "cap"
+      }
+    ],
+    "ownArgs": []
+  },
+  "BumpArena.alloc_slice_fill": {
+    "rules": [
+      {
+        "kind": "size_alloc",
+        "argIndex": 0,
+        "paramName": "n"
+      }
+    ],
+    "ownArgs": []
+  },
+  "ArenaSlice.at": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      }
+    ],
+    "ownArgs": []
+  },
+  "ArenaMutSlice.at": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      }
+    ],
+    "ownArgs": []
+  }
 };
 
 export const BUILTIN_ERRORS: readonly GenBuiltinError[] = [

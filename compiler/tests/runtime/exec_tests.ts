@@ -3658,6 +3658,14 @@ fn pos_vec_reserve() -> i64 {
   if v.len() != 1 || v.cap() < 9 { return -1 }
   return v.cap()
 }
+fn pos_vec_reserve_exact() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.reserve(4194302)
+  if v.len() != 2 || v.cap() < 4194304 { return -1 }
+  return v.cap()
+}
 fn neg_vec_reserve_neg() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.reserve(-1)
@@ -3666,6 +3674,13 @@ fn neg_vec_reserve_neg() -> i64 {
 fn neg_vec_reserve_huge() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.reserve(5000000)
+  return v.len()
+}
+fn neg_vec_reserve_over_cum() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  v.reserve(4194303)
   return v.len()
 }
 
@@ -3832,8 +3847,10 @@ fn pos_error_channel_contrast() -> i64 {
   assert.equal(run(mvpLd, "neg_vec_with_cap_huge").fault, "BAD_LENGTH");
 
   assert.equal(call(mvpLd, "pos_vec_reserve"), 9n);
+  assert.equal(call(mvpLd, "pos_vec_reserve_exact"), 4194304n);
   assert.equal(run(mvpLd, "neg_vec_reserve_neg").fault, "BAD_LENGTH");
   assert.equal(run(mvpLd, "neg_vec_reserve_huge").fault, "BAD_LENGTH");
+  assert.equal(run(mvpLd, "neg_vec_reserve_over_cum").fault, "BAD_LENGTH");
 
   assert.equal(call(mvpLd, "pos_vec_truncate"), 0n);
   assert.equal(run(mvpLd, "neg_vec_truncate_neg").fault, "BAD_LENGTH");

@@ -581,7 +581,8 @@ export function checkBuiltinIndex(
 /**
  * G-37 / D278 / D279：内建尺寸 / 下标前置条件单一执行入口。
  * 由 `library/builtin/*.jni` 经 `builtin-sync` 生成的 `BUILTIN_PRECONDITIONS` 驱动；
- * `jrt`（`callStatic` / `builtin` / `Vec` 变更入口）与 `arena_rt.ts` 共用此入口，零 `verify/` 依赖。
+ * `Runtime.callStatic` 与 `Runtime.builtin`（及直调 `arenaAt` 路径）共用此入口，零 `verify/` 依赖；
+ * 故障时按 `.jni` 派生的 `ownArgs` 统一释放本次调用的 `own` 实参，不按方法名特判。
  */
 export function checkBuiltinPreconditions(
   host: string,
@@ -590,46 +591,56 @@ export function checkBuiltinPreconditions(
   selfLen: bigint | null,
   valOf: (v: Value, site: string) => Value,
   site: string,
+  dropOwnArg?: (v: Value, site: string) => void,
 ): void {
   const key = `${host}.${method}`;
-  const rules = BUILTIN_PRECONDITIONS[key];
-  if (rules === undefined) return;
-  for (const r of rules) {
-    switch (r.kind) {
-      case "size_alloc":
-        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
-          maxCap: BigInt(BUILTIN_ALLOC_CAP),
-        });
-        break;
-      case "size_add_cap":
-        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
-          maxCap: BigInt(BUILTIN_ALLOC_CAP),
-          baseLen: selfLen ?? 0n,
-        });
-        break;
-      case "size_nonneg_unbounded":
-        checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
-          maxCap: null,
-        });
-        break;
-      case "index_lt_len":
-        checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, false, `${key}(${r.paramName})`, site);
-        break;
-      case "index_le_len":
-        checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, true, `${key}(${r.paramName})`, site);
-        break;
-      case "slice_start_len": {
-        const len = selfLen ?? 0n;
-        const n = checkBuiltinSize(valOf(args[r.lenIndex], site), `${key}(${r.lenParam})`, site, {
-          maxCap: null,
-        });
-        const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site);
-        if (s + n > len) {
-          throw new Fault("INDEX_OUT_OF_BOUNDS", `${key} 区间 [${s}, ${s + n}) 不在 [0, ${len}]`, site);
+  const entry = BUILTIN_PRECONDITIONS[key];
+  if (entry === undefined) return;
+  try {
+    for (const r of entry.rules) {
+      switch (r.kind) {
+        case "size_alloc":
+          checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+            maxCap: BigInt(BUILTIN_ALLOC_CAP),
+          });
+          break;
+        case "size_add_cap":
+          checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+            maxCap: BigInt(BUILTIN_ALLOC_CAP),
+            baseLen: selfLen ?? 0n,
+          });
+          break;
+        case "size_nonneg_unbounded":
+          checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
+            maxCap: null,
+          });
+          break;
+        case "index_lt_len":
+          checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, false, `${key}(${r.paramName})`, site);
+          break;
+        case "index_le_len":
+          checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, true, `${key}(${r.paramName})`, site);
+          break;
+        case "slice_start_len": {
+          const len = selfLen ?? 0n;
+          const n = checkBuiltinSize(valOf(args[r.lenIndex], site), `${key}(${r.lenParam})`, site, {
+            maxCap: null,
+          });
+          const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site);
+          if (s + n > len) {
+            throw new Fault("INDEX_OUT_OF_BOUNDS", `${key} 区间 [${s}, ${s + n}) 不在 [0, ${len}]`, site);
+          }
+          break;
         }
-        break;
       }
     }
+  } catch (e) {
+    if (dropOwnArg !== undefined) {
+      for (const idx of entry.ownArgs) {
+        if (idx < args.length) dropOwnArg(args[idx], site);
+      }
+    }
+    throw e;
   }
 }
 
@@ -1105,9 +1116,9 @@ export class Runtime {
     throw new TypeConfusion(`${msg} @${site}`);
   }
 
-  /** Arena 公开运行期原语（全部核心状态机在 arena_rt.ts 中，jrt.ts 仅薄胶水） */
+  /** Arena 公开运行期原语（全部核心状态机在 arena_rt.ts 中，jrt.ts 仅薄胶水；经同一静态 / 实例前置条件入口校验） */
   arenaNew(cap: Value, site: string): BumpArenaV {
-    return arenaNew(this.arenaHost, cap, site);
+    return this.callStatic("BumpArena", "new", [cap], site) as BumpArenaV;
   }
 
   arenaAllocObj(a: Value, typeName: string, val: Value, site: string): ArenaPtrV {
@@ -1131,6 +1142,12 @@ export class Runtime {
   }
 
   arenaAt(p: Value, i: Value, site: string): ArenaPtrV {
+    const base = this.deref(this.val(p, site), site);
+    if (base !== null && (!isArenaPtr(base) || base.sub !== "slice")) {
+      throw new TypeConfusion(`jrt：arena.at(i) 仅适用于 arena 切片 @${site}`);
+    }
+    // gen.ts 对 `s.at(i)`（含 null 空胖指针）直调 `rt.arenaAt`，与 `Runtime.builtin` 共用同一宿主键 + 长度入口
+    this.checkInstanceBuiltinPrecond(base === null ? "ArenaSlice" : undefined, base, "at", [i], site);
     return arenaPtrAt(this.arenaHost, p, i, site);
   }
 
@@ -1426,7 +1443,7 @@ export class Runtime {
    */
   allocStack(nv: Value, fill: Value, site: string): View {
     const n = this.val(nv, site);
-    const len = checkBuiltinSize(n, "`new stack` 长度", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) });
+    const len = checkBuiltinSize(n, "`new stack`", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) });
     const count = Number(len);
     const buf: Buf = { res: this.newRes("stackbuf", "stack[]", site), cells: [] };
     for (let i = 0; i < count; i++) {
@@ -2368,7 +2385,6 @@ export class Runtime {
   reserveVec(target: Value, add0: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
-    checkBuiltinPreconditions("Vec", "reserve", [add0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const add = this.val(add0, site);
     const needCap = v.buf.cells.length + (isInt(add) ? Number(add.v) : 0);
     if (needCap > v.cap) v.cap = needCap;
@@ -2387,7 +2403,6 @@ export class Runtime {
   truncateVec(target: Value, len0: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
-    checkBuiltinPreconditions("Vec", "truncate", [len0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const n = this.val(len0, site);
     if (!isInt(n) || n.v >= BigInt(v.buf.cells.length)) return;
     const keep = Number(n.v);
@@ -2404,12 +2419,6 @@ export class Runtime {
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
-    try {
-      checkBuiltinPreconditions("Vec", "insert", [idx0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
-    } catch (e) {
-      this.dropValue(item, site);
-      throw e;
-    }
     const idx = this.val(idx0, site);
     const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const old = v.buf;
@@ -2428,7 +2437,6 @@ export class Runtime {
   removeVec(target: Value, idx0: Value, site: string): Value {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
-    checkBuiltinPreconditions("Vec", "remove", [idx0], BigInt(v.buf.cells.length), (x, s) => this.val(x, s), site);
     const idx = this.val(idx0, site);
     const [removed] = v.buf.cells.splice(isInt(idx) ? Number(idx.v) : 0, 1);
     if (removed === undefined) throw new Error("jrt：remove 单元缺失");
@@ -3917,7 +3925,7 @@ export class Runtime {
     }
     const origDict: TypeDict | null = typeof t === "object" && t !== null && t.k === "tdict" ? t : null;
     t = head;
-    checkBuiltinPreconditions(t, name, args, null, (v, s) => this.val(v, s), site);
+    checkBuiltinPreconditions(t, name, args, null, (v, s) => this.val(v, s), site, (arg, s) => this.dropValue(arg, s));
     if (name === "default" && args.length === 0) {
       return this.defaultOfType(t, origDict, site, dicts);
     }
@@ -4295,8 +4303,72 @@ export class Runtime {
     throw new TypeConfusion(`jrt：不支持对 ${describe(d)} 调用 Clone.clone() @${site}`);
   }
 
+  /**
+   * G-37 返工 R1：按接收者值形态统一求宿主键与长度，在 `Runtime.builtin`（及直调 `arenaAt`）分派前唯一一次执行
+   * `BUILTIN_PRECONDITIONS` 校验；仅当 `${host}.${name}` 登记了前置条件时才读取长度（无 `requires` 的方法零额外开销）。
+   */
+  private builtinHostOf(base: Value): string | null {
+    if (isBumpArena(base)) return "BumpArena";
+    if (isArenaPtr(base)) {
+      if (base.sub === "slice") return base.mut ? "ArenaMutSlice" : "ArenaSlice";
+      if (base.sub === "str") return "ArenaStr";
+      return base.mut ? "ArenaMutRef" : "ArenaRef";
+    }
+    if (base !== null && typeof base === "object" && "k" in base) {
+      if (base.k === "vec") return "Vec";
+      if (base.k === "slotbuf") return "SlotBuf";
+      if (base.k === "view" && base.sb === null) return "Slice";
+      if (base.k === "rec" && base.t === "[]") return "Array";
+    }
+    if (isText(base)) return isStr(base) ? "String" : "str";
+    return null;
+  }
+
+  private builtinLenForPrecond(host: string, base: Value, site: string): bigint | null {
+    if (host === "BumpArena" || host === "ArenaRef" || host === "ArenaMutRef") return null;
+    if (host === "ArenaSlice" || host === "ArenaMutSlice" || host === "ArenaStr") {
+      if (base === null) return 0n;
+      return isArenaPtr(base) ? BigInt(base.len) : 0n;
+    }
+    if (host === "Vec" && base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
+      if (!base.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
+      return BigInt(base.buf.cells.length);
+    }
+    if (host === "SlotBuf" && base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
+      if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
+      let occ = 0n;
+      for (const c of base.cells) if (c !== null) occ++;
+      return occ;
+    }
+    if (host === "Slice" && isView(base) && base.sb === null) {
+      return BigInt(this.viewCells(base, site).length);
+    }
+    if (host === "String" || host === "str") {
+      return BigInt([...this.text(base, site)].length);
+    }
+    if (host === "Array" && base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+      return BigInt(Object.keys(base.f).length);
+    }
+    return null;
+  }
+
+  private checkInstanceBuiltinPrecond(
+    hostOverride: string | undefined,
+    base: Value,
+    name: string,
+    args: readonly Value[],
+    site: string,
+  ): void {
+    const host = hostOverride ?? this.builtinHostOf(base);
+    if (host === null) return;
+    if (BUILTIN_PRECONDITIONS[`${host}.${name}`] === undefined) return;
+    const selfLen = this.builtinLenForPrecond(host, base, site);
+    checkBuiltinPreconditions(host, name, args, selfLen, (v, s) => this.val(v, s), site, (arg, s) => this.dropValue(arg, s));
+  }
+
   private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
     const a0 = args[0];
+    this.checkInstanceBuiltinPrecond(undefined, base, name, args, site);
     // BumpArena 闭集内建方法分派（FC-1 / FC-13：未知方法直接 TypeConfusion，不落兜底）
     if (isBumpArena(base)) {
       switch (name) {
@@ -4600,8 +4672,6 @@ export class Runtime {
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
       }
       if (name === "slice") {
-        const cs = this.viewCells(base, site);
-        checkBuiltinPreconditions("Slice", "slice", [a0, args[1]], BigInt(cs.length), (x, s) => this.val(x, s), site);
         const i = this.val(a0, site) as IntV;
         const len = this.val(args[1], site) as IntV;
         return this.subSlice(base, i.v, i.v + len.v, site);
