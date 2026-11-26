@@ -96,6 +96,14 @@
 | 2. `jrt` / `arena_rt` 单一前置条件入口（`D278`，退役 `T14`；含返工 R1–R3） | `compiler/src/sema/builtin_sync.ts:680-788` 从 `.jni` `requires` 自动生成 `BUILTIN_PRECONDITIONS`（含形参 `ownArgs`，去 `reserve` 方法名特判，未识别形态失败关闭）；`compiler/runtime/jrt.ts:532-645` 导出 `BUILTIN_ALLOC_CAP`、`checkBuiltinSize`、`checkBuiltinIndex`、`checkBuiltinPreconditions`；静态方法在 `Runtime.callStatic`（`jrt.ts:3928`，`Runtime.arenaNew` 转发）唯一调用，实例方法在 `Runtime.builtin`（`jrt.ts:4371`）经 `builtinHostOf` / `builtinLenForPrecond` / `checkInstanceBuiltinPrecond`（`jrt.ts:4311-4367`）唯一调用（`Runtime.arenaAt` `jrt.ts:1143-1150` 复用同一入口）；撤除 7 处按方法手写调用与 `arenaNew` 重复调用，删除 `arena_rt.ts` `// TEMP(T14)`；`allocStack`（`jrt.ts:1444`）调用 `checkBuiltinSize` 并修正文案重复“长度”；补 `VecV.cap` 追踪与 `BUILTIN_PRECONDITIONS` 全键守卫（`jrt_tests.ts:2367-2473`） | **根本** | 规则定义处（`BUILTIN_PRECONDITIONS`）与执行分派处（`Runtime.callStatic` + `Runtime.builtin` / `checkInstanceBuiltinPrecond`）双唯一，新增 `.jni` `requires` 自动生效（M7 实测通过），零 `verify/` 依赖 |
 | 3. `[]T.slice(start, len)` 返回与故障对齐签名（`D279`） | `compiler/runtime/jrt.ts` `Slice.slice` 改为经 `checkBuiltinPreconditions` 校验（`len < 0` 报 `BAD_LENGTH`，`start` / `start + len` 越界报 `INDEX_OUT_OF_BOUNDS`），正常直接返回裸 `[]T`，不再包 `ok(...)` / `err(BoundsError)` | **根本** | 走同一单一入口，与 `scalars.jni` 签名 `-> []T` 一致 |
 | 4. 第 0 步同触点连带修复：`SlotBuf.take` 越界返回 `null` | `compiler/runtime/jrt.ts` `slotTake`（原 L4169 越界抛 `INDEX_OUT_OF_BOUNDS`）改为按 `surface/03 §3` L64 明文（“空槽或越界返回 `null`”）与 `slots.jni`（无 `requires`，返回 `T?`）返回 `null`（非整数仍报 `TypeConfusion`） | **根本** | 满足实施 SOP §4.3 全部 4 项门槛（同触点、规范明文、1 行改动、已入正例断言） |
+| 5. 合入前追加修复 `D283`（宿主名单一定义与失败关闭） | 新增零依赖叶子 `compiler/src/core/builtin_precond_hosts.ts`（`BUILTIN_PRECOND_HOST` / `BUILTIN_PRECOND_HOSTS` / `NEXT10_HOST_TO_PRECOND_HOST` / `lookupBuiltinPrecondHost`）；`compiler/src/sema/builtin_sync.ts:736-747` 删除 `normalizePrecondHost` 字符串特判、改查映射并对未登记宿主直接报错；`compiler/runtime/jrt.ts:586-672,1183,4345-4402` 导出 `builtinHostOf` 共用同一常量（补齐 `[N]T`/`Array`、`arena T`/`ArenaRef`、`arena(mut) T`/`ArenaMutRef`、`arena str`/`ArenaStr`、`literal`），`builtinLenForPrecond` 改为穷举分发并对 `String`/`str`/`literal` 返回 `null`，`checkBuiltinPreconditions` 通过 `requireSelfLen()` 对缺失 `selfLen` 的 `self.len()` 规则抛内部错误失败关闭；`compiler/tests/runtime/jrt_tests.ts:2491-2620` 新增 D283 守卫覆盖全部 13 类宿主 1:1 对齐与双向失败关闭；`docs/ledger/compiler.md` 更新 `D283` 总览为 `待验收` 并追加轨迹 | **根本** | 宿主名映射只定义于叶子模块一处，TypeScript 静态穷举约束生成器与运行期共用同一闭集，杜绝两套写法漂移（M8 彻底消除） |
+
+### 返工 2（合入前追加 `D283`）方案选型与关键处置
+
+- **单一定义位置选择与理由**：选择新建**零依赖叶子模块** `compiler/src/core/builtin_precond_hosts.ts`（而非由 `builtin-sync` 生成映射进 `builtins.gen.ts`）。理由有三：① `compiler/src/core/` 已经是 `sema/` 与 `runtime/` 共享的纯叶子层（已有 `core/arena_access.ts` 先例，`jrt_tests.ts` 第 90 项架构守卫验证 `core/` 零 `sema/verify` 依赖、`runtime/` 零 `verify/` 依赖）；② `jrt.ts` 直接导入 `BUILTIN_PRECOND_HOST` 与联合类型 `BuiltinPrecondHost` 后，TypeScript 编译器可在 `builtinHostOf` 返回值、`arenaAt` 的 `hostOverride` 与 `builtinLenForPrecond` 穷举 `switch` 上做静态编译期约束；③ 静态宿主名对照表本身不由 `.jni` 派生，放在叶子源文件即可做到全仓唯一定义、无生成冗余。
+- **求不出 `selfLen` 的失败关闭处置（回应 `D283` 另记与 `D170`）**：
+  - `compiler/runtime/jrt.ts:4345-4384` `builtinLenForPrecond` 删去原先对 `String` / `str` 按 Unicode 码点计长的代码（`[...this.text(...)].length`），对 `String`、`str`、`literal`（长度口径尚未按 `D170` 对齐 UTF-8 字节）以及本身无 `len()` 的 `BumpArena`、`ArenaRef`、`ArenaMutRef` 统一返回 `null`；
+  - `compiler/runtime/jrt.ts:624-669` `checkBuiltinPreconditions` 将全部 4 处依赖 `self.len()` 的分支（`size_add_cap`、`index_lt_len`、`index_le_len`、`slice_start_len`）原先的 `selfLen ?? 0n` 替换为 `requireSelfLen()`：一旦运行期遇到 `selfLen === null`，立即抛出内部 `Error`（`jrt 内部错误：内建前置条件 ${key} 需要 self.len()，但宿主 ${host} 尚未提供对齐的运行期长度…`）失败关闭，绝不按码点或 0 静默检查；抛错前仍走统一 `catch` 释放 `entry.ownArgs`，无资源泄漏。不依赖 `self.len()` 的规则（如 `BumpArena.new`、`BumpArena.alloc_slice_fill`、`ArenaRef`/`ArenaMutRef` 上按实参判非负的 `size_alloc`）不受影响，仍正常执行。
 
 ### 既有测试与工具断言更新清单
 
@@ -126,7 +134,11 @@
 - `d6808c9b` `[agy-code] docs(log): 补充 T-20261126-builtin-size-index-faults 任务日志与交接汇总`
 - `76e7ee56` `[claude-acceptance] docs(tests): T-20261126-builtin-size-index-faults 独立验收——退回返工`（验收报告与五维留出探针）
 - `53b6c2f6` `[agy-code] fix(runtime): 返工 R1–R3——Runtime.builtin 统一前置条件分派、reserve 累计上限锁定与文案/种子收口`（7 文件，+395/-153）
-- 后续紧邻提交：本任务日志返工实测同步与 [`docs/handoff/T-20261126-builtin-size-index-faults.md`](../../handoff/T-20261126-builtin-size-index-faults.md) 返工 1 汇总
+- `4a6014fb` `[agy-code] docs(log): 补充 T-20261126-builtin-size-index-faults 返工日志与交接汇总`
+- `f2c9e845` `[claude-acceptance] docs(tests): T-20261126-builtin-size-index-faults 返工复核——已验收（新登记 D283）`
+- `3d2a86cb` `[claude-code] docs(handoff): T-20261126-builtin-size-index-faults 合入前追加修复 D283`
+- `67621d2e` `[agy-code] fix(runtime): 修复 D283——内建前置条件表与 jrt 宿主名单一定义及失败关闭`（5 文件，+299/-62）
+- 后续紧邻提交：本任务日志返工 2（`D283`）实测同步与 [`docs/handoff/T-20261126-builtin-size-index-faults.md`](../../handoff/T-20261126-builtin-size-index-faults.md) 返工 2 汇总
 
 （查询：`git log --grep='^Task: T-20261126-builtin-size-index-faults'`）
 
@@ -166,17 +178,37 @@
    - **M7（给 `vec.jni` `Vec.get_opt` 加 `requires 0 <= i && i < self.len()` 后跑 `builtin-sync`，零改动 `jrt.ts`）**：① 运行 `v.get_opt(5)` 自动经 `Runtime.builtin` 入口抛出 `Fault("INDEX_OUT_OF_BOUNDS"): Vec.get_opt(i) 下标 5 不在 [0, 0)`；② `jrt_tests.ts` R1 守卫测试变红报 `BUILTIN_PRECONDITIONS` 新增未登记键 `Vec.get_opt`。
 4. **最终 HEAD 门禁**：`node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base origin/develop` 全项通过（见交接单返工汇总）。
 
+### 返工 2 提交态自检（`D283`，导出副本 `git archive 67621d2e` 实测）
+1. **四大真值源与类型检查**：
+   - `grammar-check`：四方一致，零漂移；
+   - `diag-check`：注册表 137 码 / 28 别名 / 25 panic 名，一致；
+   - `attr-check`：登记表 11 个属性，一致；
+   - `builtin-check`：真值蓝图 56 类 / 3 错误 / 50 常量 / 352 方法，一致；
+   - `npm run typecheck`：`tsc 0 错误`。
+2. **全量回归、目录对账与文档审计**（导出副本 `git archive 67621d2e`）：
+   - `node tools/regress.ts`：**41 / 41 项通过**（总耗时 123.2s；E1–E3/E26 四大真值源零漂移；E16 规范语料 2213 条 run 2184/2184 通过；E18 `jrt_tests` **96 passed**，新增第 96 项 D283 13 类宿主对齐与双向失败关闭守卫，第 90 项架构独立性守卫继续通过；E19 `tsc` 0 错误；E20 `exec_tests` 96 passed；E23/E24 健全性缺陷 0/0；E41 74 例分歧 0）；
+   - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**；
+   - `node tools/docs_audit.ts`：**失效链接 0 个（150 个文件）**。
+3. **导出副本 M8 与失败关闭专项自验**（零改 `jrt.ts`，临时改动未提交）：
+   - **M8-1（`[N]T.get_opt`）**：在导出副本 `library/builtin/scalars.jni` 给 `[N]T.get_opt` 临时加 `requires 0 <= i && i < self.len()` → `builtin-sync` 生成键 `Array.get_opt` → 零改 `jrt.ts` 跑验收探针 `r02_array_get_opt_requires.jn`（`node src/jenny.ts run --all`）→ 自动报 `✗ n_arr_get_opt：fault  INDEX_OUT_OF_BOUNDS: Array.get_opt(i) 下标 5 不在 [0, 2)`，且 `jrt_tests.ts` R1 守卫对未登记键 `Array.get_opt` 变红；
+   - **M8-2（`arena T` / `arena(mut) T` / `arena str`）**：在导出副本 `library/builtin/arena.jni` 分别给 `ArenaRef.probe_n`（`requires n >= 0`）、`ArenaMutRef.set`（`requires value >= 0`）、`ArenaStr.probe_at`（`requires 0 <= i && i < self.len()`）临时加 `requires` → `builtin-sync` → 零改 `jrt.ts` 运行期分别自动抛出 `Fault(BAD_LENGTH): ArenaRef.probe_n(n) 收到负值 -1`、`Fault(BAD_LENGTH): ArenaMutRef.set(value) 收到负值 -1`、`Fault(INDEX_OUT_OF_BOUNDS): ArenaStr.probe_at(i) 下标 5 不在 [0, 3)`；
+   - **M8-3（`String.slice` `selfLen === null` 失败关闭）**：在导出副本 `library/builtin/string.jni` 给 `String.slice` 临时加 `requires 0 <= start && 0 <= len && start + len <= self.len()` → `builtin-sync` → 零改 `jrt.ts` 调用 `s.slice(0, 1)` 自动抛出内部 `Error`（`jrt 内部错误：内建前置条件 String.slice 需要 self.len()，但宿主 String 尚未提供对齐的运行期长度…`），未按码点静默检查；
+   - **M8-4（未登记宿主失败关闭）**：在导出副本 `library/builtin/scalars.jni` 给 `i64.wrapping_shl` 临时加 `requires rhs >= 0` → `builtin-sync` 与 `builtin-check` 均直接报错退出（`宿主 \`i64\`（方法 wrapping_shl）含 requires 但不在 NEXT10_HOST_TO_PRECOND_HOST 映射中`）。
+4. **最终 HEAD 门禁**：`node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop` 全项通过（见交接单返工 2 汇总）。
+
 ## 没做 / 交接
 
-- **提交号**：`a033bd53` + 本日志与交接汇总紧邻提交。
-- **声称关闭 / 推进**：`G-37`（已落地，待独立验收）、`D278`（待验收）、`D279`（待验收）、`T14`（已退役，待独立验收）；连带修复 `SlotBuf.take` 越界返回 `null`。
-- **修法性质汇总**：根本 4 项 / 补丁 0 项 / 新临时措施 0 项 / 退役临时措施 1 项（`T14`）。
+- **提交号**：首轮 `a033bd53` + `d6808c9b`，返工 1 `53b6c2f6` + `4a6014fb`（已验收），返工 2（`D283`）`67621d2e` + 本日志与交接汇总紧邻提交。
+- **声称关闭 / 推进**：`G-37` / `D278` / `D279` / `T14`（已验收）；合入前追加 `D283`（**已修，待独立验收**）。
+- **修法性质汇总**：根本 5 项（含 `D283`）/ 补丁 0 项 / 新临时措施 0 项 / 退役临时措施 1 项（`T14`）。
 - **明确未做（按交接单范围）**：
+  - 未修改规范、未修改 `.jni` 的 `requires`、未给 5 类宿主新增前置条件；
+  - 未修 `D170`（字符串字节长度）和 `D282`（`new heap Vec.new()`）；
   - 未修改静态检查规则（不新增编译期拒绝，未实现静态省检查优化）；
   - 未改动带错误通道接口（`get`、`String.slice`/`sub_string`、`str.slice`）与 `OUT_OF_MEMORY` 真正内存耗尽语义；
   - 未改动用户契约 `CONTRACT_VIOLATION` 行为；
   - 未改动未实现的 vNext 并发卷 `next/02`（`std.fiber.channel` 留待并发切片按本规则落地）。
-- **下一步**：交给 `claude-acceptance` 对分支 `T-20261126-builtin-size-index-faults` 做独立验收；本单未推送。
+- **下一步**：交给 `claude-acceptance` 对分支 `T-20261126-builtin-size-index-faults` 做 `D283` 定点复核；本单未推送。
 
 ## 需留意事项（告知）
 

@@ -175,3 +175,21 @@
 - `builtin-check` 等四个 `*-check` 通过；`cd compiler && node tools/regress.ts` 全绿，`--catalog` 一致；`npm run typecheck` 0 错；`node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop` 退出码 0；`docs_audit` 失效链接 0。
 - 本交接单文末追加 `## 完成情况汇总（返工 2：D283）`，状态只写到“🔎 自检通过，待独立验收”；任务日志补一节 `D283`。
 - 提交主题带 `[agy-code]`，尾标 `Agent:` / `Task: T-20261126-builtin-size-index-faults`。
+
+## 完成情况汇总（返工 2：D283）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方与时间：** `agy-code`，2026-11-26
+- **提交：** `67621d2e`（`D283` 宿主名单一定义、失败关闭、守卫与台账更新）+ 紧邻日志与本交接汇总提交；同一 worktree / 分支 `T-20261126-builtin-size-index-faults`，**未推送**
+- **任务日志：** [`docs/log/tasks/T-20261126-builtin-size-index-faults.md`](../log/tasks/T-20261126-builtin-size-index-faults.md)（已补 `D283` 方案选型、失败关闭处置与实测记录）
+- **改动要点（修法性质：根本）：**
+  1. **单一宿主名定义**：新建零依赖叶子 [`compiler/src/core/builtin_precond_hosts.ts`](../../compiler/src/core/builtin_precond_hosts.ts)（`BUILTIN_PRECOND_HOST`、`BuiltinPrecondHost`、`BUILTIN_PRECOND_HOSTS`、`NEXT10_HOST_TO_PRECOND_HOST`、`lookupBuiltinPrecondHost`）；删除 [`compiler/src/sema/builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts) 中 `normalizePrecondHost` 的字符串特判；[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) 导出 `builtinHostOf` 共用同一常量（对齐 `[N]T`/`Array`、`arena T`/`ArenaRef`、`arena(mut) T`/`ArenaMutRef`、`arena str`/`ArenaStr`、`literal` 等全部 13 类宿主），保持 `runtime/` 零 `verify/` 依赖。
+  2. **双向失败关闭**：`builtin-sync` / `builtin-check` 遇带 `requires` 但宿主不在 `NEXT10_HOST_TO_PRECOND_HOST` 时直接报错；`jrt.ts` `builtinLenForPrecond` 改为穷举分发并移除 `String`/`str` 码点计长（对 `String`/`str`/`literal` 及无长度宿主统一返回 `null`），`checkBuiltinPreconditions` 通过 `requireSelfLen()` 在 `self.len()` 相关规则缺 `selfLen` 时抛内部错误失败关闭（抛错前仍释放 `ownArgs`）。
+  3. **守卫与 M8 自验**：[`compiler/tests/runtime/jrt_tests.ts`](../../compiler/tests/runtime/jrt_tests.ts) 新增第 96 项 D283 守卫（核对全部 13 类宿主 1:1 对齐、`BUILTIN_PRECONDITIONS` 宿主键闭集、生成器与运行期双向失败关闭）；导出副本 `git archive 67621d2e` 实测 M8-1（`[N]T.get_opt` 跑 `r02_array_get_opt_requires.jn` 报 `INDEX_OUT_OF_BOUNDS`）、M8-2（`arena T` / `arena(mut) T` / `arena str` 零改 `jrt.ts` 自动报 `BAD_LENGTH` / `INDEX_OUT_OF_BOUNDS`）、M8-3（`String.slice` 报内部错误不按码点静默检查）、M8-4（未登记宿主 `i64` 在 `builtin-sync` / `builtin-check` 均直接报错）。
+  4. **台账**：[`docs/ledger/compiler.md`](../ledger/compiler.md#d283) `D283` 总览改为 `待验收`，轨迹追加 `→ 已修，待独立验收`。未改规范、未改 `.jni`、未动 `D170`/`D282`。
+- **提交态自检实测（导出副本 `git archive 67621d2e`）：**
+  - 四大真值源（`grammar-check` / `diag-check` / `attr-check` / `builtin-check`）全部零漂移；`npm run typecheck` `tsc 0 错误`；
+  - `node tools/regress.ts`：**41 / 41 通过**（123.2s；E18 `jrt_tests` **96 passed**，含第 90 项架构守卫与第 96 项 D283 守卫；E20 `exec_tests` 96 passed；E23/E24 健全性缺陷 0/0；E41 74 例分歧 0）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；`node tools/docs_audit.ts`：**失效链接 0 个**；
+  - `node tools/preflight.ts --task T-20261126-builtin-size-index-faults --base develop`：将在紧邻文档提交后于最终 HEAD 复测并保证退出码 0。
+- **下一步：** 交 `claude-acceptance` 做 `D283` 定点复核。
