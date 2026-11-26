@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-26（`S2.3-2` 两单与 wave1b 前两单合入；起草 `S2.3-3` 批次 `B-20261126-s2-3-3-arena-closeout`；开立规范回填小单与编排器验收自提交单）
+> **最后更新：** 2026-11-26 晚（wave1b 第 3 单、规范回填小单、编排器验收自提交单、`S2.3-3` 批次两单全部合入；`P-26` 批次已推送待启动）
 
 ---
 
@@ -11,7 +11,8 @@
 - [x] 推送本地 `develop` 上还没推的 D236 派单提交（`d86684a2`、`37b4f8e6`） ✅ 2026-11-23 · 推送至 `f7741b2f`
 - [x] 启动批次 `B-20261122-s2-wave1` ✅ 2026-11-23 14:13（+09:00）· 后台 PID 77949，第 2 单 `S2.3-1a` 进入第 0 步；进度看 `node tools/orchestrator.ts status B-20261122-s2-wave1`
 
-- [ ] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单；`claude-code` 已实施，分支 `T-20261126-orch-acceptance-self-commit` 自检通过，待 `claude-acceptance` 独立验收；合入时不能有批次停在 `ACCEPTING`）
+- [x] 编排器：验收线改在 git worktree 里自己提交，写入规则只留一份、越界当场拒绝（[交接单](../handoff/T-20261126-orch-acceptance-self-commit.md)，手动单） ✅ 2026-11-26 · `109a9e4d` · [返工复核报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance_rework.md)（仓库钩子 `core.hooksPath=tools/githooks` 已启用，`a4667ceb`）
+- [ ] 编排器小修：台账占位号扫描把 `compiler.md` 卷首说明文字里的 `D_NEW_1` / `D_NEW_2` 当成新登记，白领了 `D280`、`D281` 两个号并改坏卷首（`a9994a59`；卷首已于 2026-11-26 手工恢复，两个号作废不复用）。扫描应只看总览行、`### Dxxx` 卡片标题与报告正文，跳过卷首说明块：实施方待指派，可在下一批启动前顺手做
 
 ## 2. Wave 1：`S2.3` Arena + `P-26` + `P-29`（批次 [`B-20261122-s2-wave1`](../orchestrator/batches/B-20261122-s2-wave1/plan.md)）
 
@@ -32,18 +33,19 @@
 - [x] ~~开批~~ ✅ 2026-11-25 · 已启动；新批次 [`B-20261125-s2-wave1b`](../orchestrator/batches/B-20261125-s2-wave1b/plan.md)（健全性清障，2026-11-25 用户定开）：用户确认 `plan.md` 附 1 的两项规范口径 → 推送派单提交 → `node tools/orchestrator.ts run B-20261125-s2-wave1b`
   - [x] 第 1 单 [`T-20261125-assoc-proj-category`](../handoff/T-20261125-assoc-proj-category.md)：`D256`（健全性 Major）+ `D255` + `D254`，抽象关联类型投影的类别与约束判定统一 ✅ 2026-11-25 · `45565179` · [返工复核报告](../tests/2026-11-25_assoc_proj_category_acceptance_rework2.md)（新登 `D259`）
   - [x] 第 2 单 [`T-20261125-d258-paired-assoc-binding`](../handoff/T-20261125-d258-paired-assoc-binding.md)：`D258`（类型健全 Major），配对蓝图关联类型绑定不一致报 `E0114` ✅ 2026-11-25 · `5b7834e5` · [返工复核报告](../tests/2026-11-25_d258_paired_assoc_binding_acceptance_rework.md)（新登 `D263`～`D266`、`G-38`）
-  - [ ] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③（2026-11-26 实施中）
+  - [x] 第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)：`D242` + `D245` ②③ ✅ 2026-11-26 · `1d1026a0` · [返工 2 复核报告](../tests/2026-11-26_d242_d245_decl_rules_acceptance_rework2.md)（新登 `D274`～`D277`；`D276` 并入 `D165`）
+- [x] 批次 `B-20261125-s2-wave1b` 全部 3 单完成 ✅ 2026-11-26
 - [x] `S2.3-2` Arena `jrt` 运行时（`KR`、活跃 `mut` 集合、`RUNTIME_BORROW_VIOLATION`、`ARENA_SLICE_BAD_LENGTH`，P-35 新增 `active_reads` 侧表、`ArenaError.Borrowed`、`ARENA_STALE_ACCESS` 与开关优化差分测试）：独立一批 [`B-20261125-s2-3-2-arena-jrt`](../orchestrator/batches/B-20261125-s2-3-2-arena-jrt/plan.md)，2026-11-25 起草两单，用户确认拆法，与 wave1b 并行执行：
   - [x] 第 1 单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md)：全部运行期语义，第 0 步交两单共用的结构设计卡 ✅ 2026-11-25 · `d762e24b` · [第 3 次返工复核报告](../tests/2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework3.md)（顺修 `D260`、`D262`；新登 `D261`、`G-35`～`G-37`、`T14`）
   - [x] 第 2 单 [`T-20261125-s2-3-2b-arena-elide-diff`](../handoff/T-20261125-s2-3-2b-arena-elide-diff.md)：后端检查消除开关与差分对抗测试 ✅ 2026-11-26 · `5cef8fef` · [返工复核报告](../tests/2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md)（新登 `D267`、`D268`）
-- [ ] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口与 `S2.3` 准出：批次 [`B-20261126-s2-3-3-arena-closeout`](../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)（2026-11-26 起草，用户确认与 wave1b 第 3 单并行）→ 推送派单提交 → `node tools/orchestrator.ts run B-20261126-s2-3-3-arena-closeout`
-  - [ ] 第 1 单 [`T-20261126-d267-d268-closure-prop-assert`](../handoff/T-20261126-d267-d268-closure-prop-assert.md)：`D267`（闭包体 `expr?` 语句崩溃）+ `D268`（用户 `fn assert` 被改调内建，按用户 2026-11-26 裁定）
-  - [ ] 第 2 单 [`T-20261126-s2-3-3-arena-closeout`](../handoff/T-20261126-s2-3-3-arena-closeout.md)：矩阵扩格、`fuzz` Arena 算子、35 号翻转、反例运行级验证、`gated` 清零，并入 `D261`
-- [ ] 规范回填小单 [`T-20261126-pattern-head-spec-backfill`](../handoff/T-20261126-pattern-head-spec-backfill.md)（模式类型头 `E0345`、静态按只读非拥有绑定、`fn[own x = 位置]` 移交；只改规范，可与 `S2.3-3` 并行；`P-26` 排在它合入之后）：实施方待指派
-- [ ] 内建尺寸 / 下标统一故障规则 [`T-20261126-builtin-size-index-faults`](../handoff/T-20261126-builtin-size-index-faults.md)（`G-37` 用户 2026-11-26 裁定：尺寸报统一 `BAD_LENGTH`、下标报 `INDEX_OUT_OF_BOUNDS`、始终检查；关 `D278`、`D279`，退役 `T14`；可与 `S2.3-3` 并行，与回填小单、`P-26` 串行合入）：实施方待指派
-- [ ] `P-26` 结构体字段可见性：批次 [`B-20261126-p26-field-visibility`](../orchestrator/batches/B-20261126-p26-field-visibility/plan.md)（2026-11-26 按新基线核对交接单、建批次；用户定与 `S2.3-3` 后半段并行，配对 `struct` 以现行 surface/02 §1 的 `E0114` / `E0115` 为准、`D77` ① 对全部顶层声明检查）→ 推送派单提交 → `node tools/orchestrator.ts run B-20261126-p26-field-visibility`
+- [x] `S2.3-3` Arena 矩阵 / Fuzz / 语料收口与 `S2.3` 准出：批次 [`B-20261126-s2-3-3-arena-closeout`](../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md) ✅ 2026-11-26 · `33f91180`（`S2.3` 整体准出；`gated` 31/0 全归 `S3.4`）
+  - [x] 第 1 单 [`T-20261126-d267-d268-closure-prop-assert`](../handoff/T-20261126-d267-d268-closure-prop-assert.md)：`D267`（闭包体 `expr?` 语句崩溃）+ `D268`（用户 `fn assert` 被改调内建，按用户 2026-11-26 裁定） ✅ 2026-11-26 · `d2ebba3b` · [返工 2 复核报告](../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2.md)（同修 `D270`；新登 `D269`、`D271`）
+  - [x] 第 2 单 [`T-20261126-s2-3-3-arena-closeout`](../handoff/T-20261126-s2-3-3-arena-closeout.md)：矩阵扩格、`fuzz` Arena 算子、35 号翻转、反例运行级验证、`gated` 清零，并入 `D261` ✅ 2026-11-26 · `33f91180` · [返工复核报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)（`D261`、`G-39`、`G-40` 已验收；用户 Q2 选 A 撤掉 `mut` 实参 Arena 域锁与句柄临时 guard 主柄锁）
+- [x] 规范回填小单 [`T-20261126-pattern-head-spec-backfill`](../handoff/T-20261126-pattern-head-spec-backfill.md)（模式类型头 `E0345`、静态按只读非拥有绑定、`fn[own x = 位置]` 移交） ✅ 2026-11-26 · `3ed7d8b4` · [验收报告](../tests/2026-11-26_pattern_head_spec_backfill_acceptance.md)
+- [ ] 内建尺寸 / 下标统一故障规则 [`T-20261126-builtin-size-index-faults`](../handoff/T-20261126-builtin-size-index-faults.md)（`G-37` 用户 2026-11-26 裁定：尺寸报统一 `BAD_LENGTH`、下标报 `INDEX_OUT_OF_BOUNDS`、始终检查；关 `D278`、`D279`，退役 `T14`；`S2.3-3` 与回填小单已合入，本单与 `P-26` 都改 next/08，排在 `P-26` 之后合入）：实施方待指派
+- [ ] `P-26` 结构体字段可见性：批次 [`B-20261126-p26-field-visibility`](../orchestrator/batches/B-20261126-p26-field-visibility/plan.md)（2026-11-26 按新基线核对交接单、建批次；用户定与 `S2.3-3` 后半段并行，配对 `struct` 以现行 surface/02 §1 的 `E0114` / `E0115` 为准、`D77` ① 对全部顶层声明检查）→ ~~推送派单提交~~（`5e2b2abb` 已在 `origin/develop`）→ `node tools/orchestrator.ts run B-20261126-p26-field-visibility`（`S2.3-3` 已合入，现在即可启动；第一张走“验收线自己提交”新流程的单）
 - [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：交接单待起草；关闭 `D134`、`D153`、`D165`（2026-11-26 并入 `D276`：静态被测值同一漏报）、`D167`（及 `D147` `val` 解构），退役 `T12`
-- [ ] 配对比较收口单（`P-26` 之后）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`：交接单待起草
+- [ ] 配对比较收口单（`P-26` 之后）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`；同单带 `D271`（以 `.jn` 为入口时不检查配对 `.jni` 的测试区）：交接单待起草
 - [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
@@ -63,7 +65,9 @@
 - [ ] 构造头 / 字面量小单：`D123` / `D129`、`D126` ①、`D161` + `D162`
 - [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
 - [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
-- [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）（`D245` ②③ 已并入批次 `B-20261125-s2-wave1b` 第 3 单）
+- [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）（`D245` ②③ 已并入批次 `B-20261125-s2-wave1b` 第 3 单）；2026-11-26 新增：`D275`（`@tls static` 漏报 `E0335`）、`D277`（`fn[own x = 位置]` 已修，缺非静态语料锁定）
+- [ ] `D269`：`.jn` 里未声明用户 `assert` 时仍暂放行裸 `assert(c)`（用户 Q1 选 A 的过渡），随测试迁移按 surface/02 §2 收紧
+- [ ] `S2.3-3` 复核留下的两条非阻塞小问题（未登记台账，见[返工复核报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 的宿主名单未复用 `DEFERRED_HOSTS`（只影响 `gated` 归属标签）；E27～E29 “拒绝但码不符”只输出文字、不影响退出码
 - [ ] `D127` 剩余部分（`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>`、外层 `T?`）与 `D232`
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 
