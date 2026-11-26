@@ -1,0 +1,5 @@
+fn assert(x: i64) -> i64 { return x }
+fn run() -> i64 {
+  assert(true)
+  return 1
+}

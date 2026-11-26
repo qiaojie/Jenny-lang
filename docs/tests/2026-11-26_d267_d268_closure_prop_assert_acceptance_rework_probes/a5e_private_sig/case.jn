@@ -1,0 +1,4 @@
+module case
+
+fn assert(x: i64) -> i64 { return x }
+pub fn run() -> i64 { return assert(1) }

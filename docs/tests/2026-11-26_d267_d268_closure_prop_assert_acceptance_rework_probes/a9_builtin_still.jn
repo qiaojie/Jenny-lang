@@ -1,0 +1,4 @@
+fn run() -> i64 {
+  assert(1)
+  return 1
+}

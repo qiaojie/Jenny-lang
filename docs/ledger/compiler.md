@@ -72,6 +72,7 @@
 | [**D268**](#d268) | 自定义顶层 `fn assert` 过检但 `jrt` 静默改调内建断言 | S2.3-2b 验收 | 规范 + gen.ts | 🟡 Minor | 待验收 | B-20261126-s2-3-3-arena-closeout #1 |
 | [**D269**](#d269) | `.jn` 中未声明用户 `assert` 时仍暂放行裸 `assert(c)` 作历史驱动测试内建 | D268 Q1 决策 A | 测试迁移 + core/builtin_assert | 🟡 Minor | 开放 | 待排期 |
 | [**D270**](#d270) | `fuzz.ts` 仅按多 `.jn` 过滤，漏掉 9 个含异茎纯 `.jni` 兄弟模块的同包目录种子（`D253` 遗漏） | D267/D268 返工 fuzz `775151000` | compiler/tools/fuzz.ts | 🟡 Minor | 待验收 | B-20261126-s2-3-3-arena-closeout #1（返工） |
+| [**D271**](#d271) | 以 `.jn` 为入口的 `check` / `run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt` | D267/D268 复核验收探针 `a5g` / `a5h` | jenny.ts 入口 / 测试区检查范围 | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -859,6 +860,19 @@
 - **状态轨迹**：
   - 开放（Minor，测试框架假阳性，`D253` 遗漏分支；用户 2026-11-26 决策 Q2 选 A 批准随 `T-20261126-d267-d268-closure-prop-assert` 返工补全过滤）
   - → **已修，待独立验收**（2026-11-26，任务 `T-20261126-d267-d268-closure-prop-assert` 返工轮，提交 `5a6eaabc`；根本修复：`fuzz.ts:875` 改为按模块茎去重 > 1，种子池 `1969 → 1960`，种子 `775151000` 实测 0/0，撤回变异 M4 复现 1 处假阳性；内存多模块包装载长期扩展未排期）
+
+### D271
+
+> **以 `.jn` 为入口的 `jenny check` / `jenny run` 不检查配对 `.jni` 的 `jenny_test` 区，测试区类型错误直通 `jrt`**
+
+- **来源**：`T-20261126-d267-d268-closure-prop-assert` 复核验收留出探针（2026-11-26，`claude-acceptance`，报告 `2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md`，探针 `a5g_foo_sig`、`a5h_private_foo`；merge-base `dc451210` 基线副本实测同样存在，与 `D267` / `D268` 根因独立）
+- **归属**：编译器（`compiler/src/jenny.ts` `check` / `run` 子命令以 `.jn` 为入口时的检查范围；测试区检查入口）
+- **运行违例**：是（类型层：检查放行后 `jrt` 报 `illtyped`；仅测试区代码）
+- **现象**：`case.jni` 的 `jenny_decl` 声明 `pub fn foo(x: i64) -> i64`、`jenny_test` 写 `test "t" { foo(true) }`，配对 `case.jn` 实现 `foo`。`jenny check case.jni` 正确报 `E0345`，但 `jenny check case.jn` 零诊断，`jenny run case.jn` 照样执行该测试并报 `illtyped（jrt：boolean 不能定型为 i64）`。测试区调用 `.jn` 私有 `fn foo` 时，`check case.jni` 报 `E0347`（测试区看不到私有项），`run case.jn` 却照样执行
+- **复现**：本条来源栏两个探针目录，分别跑 `check case.jn`、`check case.jni`、`run case.jn`
+- **修法 / 关闭条件**：以 `.jn` 为入口装载配对 `.jni` 测试区时，`run` 执行前对测试区做与 `check case.jni` 同口径的检查（或 `check case.jn` 同时覆盖配对测试区），两个入口对同一程序结论一致；补反例
+- **状态轨迹**：
+  - 开放（Minor，基线既有，与 `D267` / `D268` 根因独立，本单不修，待排期）
 
 ## 临时措施
 

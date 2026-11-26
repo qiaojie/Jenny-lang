@@ -1,0 +1,5 @@
+fn run() -> i64 {
+  val assert: i64 = 1
+  assert(true)
+  return 1
+}

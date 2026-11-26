@@ -1,0 +1,7 @@
+module case
+import case.util
+
+pub fn run() -> i64 {
+  util.assert(true)
+  return 1
+}

@@ -1,0 +1,7 @@
+module c2
+import extpkg.m.{assert}
+
+fn run() -> i64 {
+  assert(1)
+  return 1
+}

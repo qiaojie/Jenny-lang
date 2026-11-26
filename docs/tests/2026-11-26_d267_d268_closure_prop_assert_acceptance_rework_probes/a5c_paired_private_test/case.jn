@@ -1,0 +1,11 @@
+module case
+
+fn assert(c: bool) -> void {
+  val x: [1]i64 = [1]
+  val i: isize = 5
+  val y: i64 = x[i]
+}
+pub fn run() -> i64 {
+  assert(true)
+  return 1
+}

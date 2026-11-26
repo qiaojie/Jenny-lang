@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub fn assert(c: bool) -> void
+```
+
+```jenny_test
+test "user_assert_runs" {
+  assert(true)
+}
+```

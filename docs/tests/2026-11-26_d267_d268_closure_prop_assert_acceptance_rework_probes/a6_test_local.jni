@@ -1,0 +1,16 @@
+```jenny_decl
+module a6_test_local
+
+pub fn one() -> i64
+```
+
+```jenny_test
+test "local_closure_assert" {
+  val assert = fn(c: bool) -> void {
+    val x: [1]i64 = [1]
+    val i: isize = 5
+    val y: i64 = x[i]
+  }
+  assert(true)
+}
+```

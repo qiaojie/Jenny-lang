@@ -1,0 +1,4 @@
+module case
+
+fn helper() -> i64 { return 7 }
+pub fn run() -> i64 { return helper() }

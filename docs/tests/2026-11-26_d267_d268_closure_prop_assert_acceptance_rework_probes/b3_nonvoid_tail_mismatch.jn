@@ -1,0 +1,6 @@
+fn run() -> i64 {
+  val cb = fn() -> i64 {
+    true
+  }
+  return cb()
+}

@@ -1,0 +1,8 @@
+fn one() -> i64 { return 1 }
+fn run() -> i64 {
+  val cb = fn() -> void {
+    one()
+  }
+  cb()
+  return 1
+}

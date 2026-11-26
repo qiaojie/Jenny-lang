@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub fn foo(x: i64) -> i64
+```
+
+```jenny_test
+test "pub_foo_sig" {
+  foo(true)
+}
+```

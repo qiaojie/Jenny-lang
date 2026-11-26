@@ -1,0 +1,11 @@
+module case
+import case.util
+
+pub fn bare() -> i64 {
+  assert(true)
+  return 1
+}
+pub fn qual() -> i64 {
+  util.assert(true)
+  return 2
+}
