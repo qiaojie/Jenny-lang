@@ -1,0 +1,40 @@
+// Step 0 probe 02: P-04 §3.3.3 & next/03 §13 gc_policy cycle examples (Q5, Q8, Q10)
+// Expect: jenny parse --allow-vnext -> 0 errors.
+
+pub struct Controller {
+    pub count: i64,
+    pub on_event: gc? fn() -> void = null,
+}
+
+pub fn make_closure_cycle() {
+    val c: gc Controller = new gc Controller { count: 0 }
+    // 强捕获宿主构成环（遵循 Q10：显式写 copy c）
+    c.on_event = new gc fn[copy c]() -> void {
+        c.count += 1
+    }
+}
+
+pub fn make_weak_closure() {
+    val c: gc Controller = new gc Controller { count: 0 }
+    val weak_c: gc(weak) Controller = c.weak()
+    c.on_event = new gc fn[copy weak_c]() -> void {
+        val alive: gc? Controller = weak_c.upgrade()
+        if alive != null {
+            alive.count += 1
+        }
+    }
+}
+
+pub struct Boxed {
+    pub back: gc Node,
+}
+
+pub struct Node {
+    pub owned: handle(own)? Boxed = null,
+}
+
+pub fn make_cross_domain_cycle() {
+    val n: gc Node = new gc Node {}
+    val h: handle(own) Boxed = new handle Boxed { back: n }
+    n.owned = own h
+}

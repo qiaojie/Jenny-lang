@@ -1,0 +1,32 @@
+// Step 0 probe 01: next/03 §5.4 DomNode & gc(weak) T built-in null (Q5)
+// Expect: jenny parse -> 0 E0105 (only E0109 in default gated mode); jenny parse --allow-vnext -> 0 errors.
+
+pub struct DomNode {
+    pub tag: String,
+    pub parent: gc(weak) DomNode = null,
+    pub children: Vec<gc DomNode>,
+}
+
+pub fn attach(parent: gc DomNode, child: gc DomNode) {
+    child.parent = parent.weak()
+    parent.children.push(child)
+}
+
+pub fn probe_weak_ops(child: gc DomNode) -> bool {
+    val w: gc(weak) DomNode = child.parent
+    if w == null {
+        return false
+    }
+    val empty: gc(weak) DomNode = null
+    if w == empty {
+        return false
+    }
+    if !w.is_alive() {
+        return false
+    }
+    val p: gc? DomNode = w.upgrade()
+    if p != null {
+        return p.children.len() > 0
+    }
+    return false
+}

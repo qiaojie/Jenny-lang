@@ -1,0 +1,59 @@
+// Step 0 probe 05: core/02 §2.3.1 / §2.5 / §3.5 gc *g 4 usages, readonly mutation & method shadowing (Q1, Q2, Q6)
+// Expect: jenny parse --allow-vnext -> 0 errors.
+
+pub struct Counter {
+    pub n: i64,
+}
+
+impl Counter {
+    pub fn inc(mut self) {
+        self.n += 1
+    }
+    pub fn clone(self) -> Counter {
+        return Counter { n: self.n }
+    }
+    pub fn weak(self) -> i64 {
+        return self.n
+    }
+}
+
+pub enum Shape {
+    Circle(i64),
+    Rect(i64, i64),
+}
+
+fn bump(mut c: Counter) {
+    c.n += 10
+}
+
+pub fn probe_deref_and_methods() -> i64 {
+    // val 绑定：共享边穿透可写字段、调用 mut self、整值覆写与传递 mut *g
+    val g: gc Counter = new gc Counter { n: 1 }
+    g.n = 2
+    g.inc()
+    bump(mut *g)
+    *g = Counter { n: 42 }
+
+    // 1) 值读取
+    val copy_val: Counter = *g
+
+    // 2) 内建闭集遮蔽与 (*g).m(...) 消歧
+    val g2: gc Counter = g.clone()
+    val c_copy: Counter = (*g).clone()
+    val w: gc(weak) Counter = g.weak()
+    val w_inner: i64 = (*g).weak()
+    val same_ptr: bool = g == g2
+    val same_eq: bool = g.eq(g2)
+    val h: u64 = g.hash()
+
+    // 3) 显式解引用用于模式匹配
+    val s: gc Shape = new gc Shape.Circle(5)
+    var area: i64 = 0
+    if *s is Shape.Circle(r) {
+        area = r * r
+    }
+    if same_ptr && same_eq && h > 0 && w.is_alive() {
+        return copy_val.n + c_copy.n + w_inner + area
+    }
+    return 0
+}

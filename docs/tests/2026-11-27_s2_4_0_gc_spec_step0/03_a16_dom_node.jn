@@ -1,0 +1,21 @@
+// Step 0 probe 03: 35_k0_axiom_examples.md A16-P1 updated (Q5: gc(weak) without ?)
+// Expect: jenny parse --allow-vnext -> 0 errors.
+
+struct DomNode {
+    pub tag: String,
+    pub parent: gc(weak) DomNode = null,
+    pub children: Vec<gc DomNode>,
+}
+
+fn attach(parent: gc DomNode, child: gc DomNode) {
+    child.parent = parent.weak()
+    parent.children.push(child)
+}
+
+fn read_parent_tag(child: gc DomNode) -> i64 {
+    val p: gc? DomNode = child.parent.upgrade()
+    if p != null {
+        return p.children.len()
+    }
+    return 0
+}

@@ -1,0 +1,21 @@
+// Step 0 probe 06: next/00 §6.1 / §6.3 gc fn explicit copy & own capture (Q3, Q10)
+// Expect: jenny parse --allow-vnext -> 0 errors.
+
+pub struct State {
+    pub v: i64,
+}
+
+pub struct UniqueRes {
+    pub id: i64,
+}
+
+pub fn make_closures(h: gc State, own r: heap UniqueRes) -> gc fn(i64) -> i64 {
+    val k: i64 = 10
+    val f_copy: gc fn(i64) -> i64 = new gc fn[copy k, copy h](x: i64) -> i64 {
+        return x + k + h.v
+    }
+    val f_own: gc fn(i64) -> i64 = new gc fn[own r, copy f_copy](x: i64) -> i64 {
+        return f_copy(x) + r.id
+    }
+    return f_own
+}
