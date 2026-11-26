@@ -1,0 +1,14 @@
+// case: E0345-P94
+// spec: surface/02 §2、§7 第 7 条（台账 D268 返工 R2）：未装载外部模块成员导入 `import extpkg.m.{assert}` 具有用户声明 `declKey`，`call_sig.ts` 与 `check.ts` 经单一判定 `isBuiltinAssertCall` 识别为外部成员而非内建 `assert(bool)`，传非 `bool` 实参与多实参均不误报 E0345 / E0346
+// expect: -
+// mode: run
+// exec: skip 依赖未装载，外部成员不可执行
+// milestone: M5
+
+import extpkg.m.{assert}
+
+fn run() -> i64 {
+  assert(1)
+  assert(1, 2)
+  return 1
+}

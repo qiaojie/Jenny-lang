@@ -108,16 +108,21 @@ export function stampInputs(files: readonly ModuleFile[], pkg: LoadedPackage | n
   const scope: PackageScope = pkg !== null ? scopeForPkg(pkg, true) : { ...flatScope(files), sharedPackage: true };
   const unstamped: TypeName[] = [];
   const declRefs = new Map<ModuleFile, ReadonlyMap<object, DeclRef>>();
+  const isBlueprintTestSeg = (m: ModuleFile): boolean =>
+    m.module === null &&
+    m.items.length > 0 &&
+    m.items.every((it) => it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert");
   for (const f of files) {
     const key = moduleKeyOf(f);
-    // 台账 D268：同一物理 `.jni` 的不同围栏段（如无 `module` 头的 `jenny_test` 与同文件 `jenny_decl`）
-    // 属于同一模块的可见声明域，与 `frontend/module_scope.ts` `segBlueprints` 同口径配对写键
-    const pair = files.filter(
-      (g) =>
-        g !== f &&
-        ((f.span.file !== "" && g.span.file === f.span.file) ||
-          (f.module !== null && g.module !== null && moduleKeyOf(g) === key)),
-    );
+    const fIsTest = isBlueprintTestSeg(f);
+    // 台账 D268：同一物理 `.jni` 的无 `module` 头测试段（`jenny_test`）单向以同文件非测试段（`jenny_decl`）为可见蓝图，
+    // 与 `frontend/module_scope.ts` `segBlueprints` 同口径；`jenny_decl` / `.jn` 不得反过来把测试段纳入蓝图，
+    // 避免 `.jn` 的模块私有声明经 `jenny_decl` 配对链泄漏到测试区标识符的 `declKey`
+    const pair = files.filter((g) => {
+      if (g === f || isBlueprintTestSeg(g)) return false;
+      if (fIsTest) return f.span.file !== "" && g.span.file === f.span.file;
+      return f.module !== null && g.module !== null && moduleKeyOf(g) === key;
+    });
     const rest = files.filter((g) => g !== f && !pair.includes(g));
     const r = resolveModule(f, pair, rest, scope, true);
     unstamped.push(...r.unstamped);

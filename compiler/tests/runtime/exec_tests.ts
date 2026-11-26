@@ -3508,4 +3508,51 @@ test("D268：检查器在用户 pub fn assert 遮蔽测试区时按用户签名�
   }
 });
 
+test("D268 返工 R1：配对 .jn 的私有 fn assert 不得泄漏到 .jni 测试区（a5e / a5c 同构锁：测试区走内建、.jn 内仍走私有函数）", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny_d268_r1_priv_"));
+  try {
+    // 1) a5e 同构：.jn 私有 fn assert(x: i64) -> i64，.jni jenny_decl 未声明 assert，jenny_test 调 assert(true)
+    const jniE = join(dir, "case_e.jni");
+    const jnE = join(dir, "case_e.jn");
+    const jniESrc =
+      "```jenny_decl\nmodule case_e\n\npub fn run() -> i64\n```\n\n```jenny_test\ntest \"private_user_assert_sig\" {\n  assert(true)\n}\n```\n";
+    const jnESrc = "module case_e\n\nfn assert(x: i64) -> i64 { return x + 40 }\npub fn run() -> i64 { return assert(2) }\n";
+    writeFileSync(jniE, jniESrc, "utf8");
+    writeFileSync(jnE, jnESrc, "utf8");
+    assert.equal(checkFile(jniE, false).errors, 0, "a5e 同构：测试区看不到私有 assert，按内建 bool 过检");
+    const pJniE = parseSource(jniESrc, jniE);
+    const pJnE = parseSource(jnESrc, jnE);
+    assert.deepEqual(pJniE.parseErrors, []);
+    assert.deepEqual(pJnE.parseErrors, []);
+    const ldE = load([...pJniE.inputs, ...pJnE.inputs]);
+    assert.deepEqual(ldE.unsupported, []);
+    const outE = ldE.tests.map((t) => runOne(ldE, t.name, t.fn));
+    assert.equal(outE.length, 1);
+    assert.equal(outE[0]!.kind, "pass", `a5e 同构：测试区 assert(true) 须走内建并 pass，实际：${outE[0]!.kind} ${outE[0]!.detail}`);
+    assert.equal(call(ldE, "run"), 42n, ".jn 内部调用仍执行私有 fn assert");
+
+    // 2) a5c 同构：.jn 私有 fn assert(c: bool) 越界故障，测试区 assert(true) 仍走内建 pass，.jn 内 run() 触发越界故障
+    const jniC = join(dir, "case_c.jni");
+    const jnC = join(dir, "case_c.jn");
+    const jniCSrc =
+      "```jenny_decl\nmodule case_c\n\npub fn run() -> i64\n```\n\n```jenny_test\ntest \"builtin_assert_here\" {\n  assert(true)\n}\n```\n";
+    const jnCSrc =
+      "module case_c\n\nfn assert(c: bool) -> void {\n  val x: [1]i64 = [1]\n  val i: isize = 5\n  val y: i64 = x[i]\n}\npub fn run() -> i64 {\n  assert(true)\n  return 1\n}\n";
+    writeFileSync(jniC, jniCSrc, "utf8");
+    writeFileSync(jnC, jnCSrc, "utf8");
+    assert.equal(checkFile(jniC, false).errors, 0);
+    const pJniC = parseSource(jniCSrc, jniC);
+    const pJnC = parseSource(jnCSrc, jnC);
+    const ldC = load([...pJniC.inputs, ...pJnC.inputs]);
+    const outC = ldC.tests.map((t) => runOne(ldC, t.name, t.fn));
+    assert.equal(outC.length, 1);
+    assert.equal(outC[0]!.kind, "pass", `a5c 同构：测试区 assert(true) 须走内建并 pass，实际：${outC[0]!.kind} ${outC[0]!.detail}`);
+    const rJnC = run(ldC, "run");
+    assert.equal(rJnC.kind, "fault");
+    assert.match(rJnC.detail, /INDEX_OUT_OF_BOUNDS/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} passed`);
