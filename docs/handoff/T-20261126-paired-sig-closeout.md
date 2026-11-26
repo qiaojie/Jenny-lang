@@ -126,3 +126,24 @@
 - 规范与生成物对齐（不扩语义）：next/08 的 E0317 行“出处”列补 surface/02 §1，E0345 行“出处”列补 next/01 §1.1 第 3 条。按 spec_change_sop §3 第 3 步，请核对 next/01 §1.1 第 3 条正文是否需要同步补一句“歧义具体投影不归一，声明/类型位报 E0345（用户 2026-11-26 Q1-A，台账 D266）”，文字与决策单一致。若认为超出决策单“仅补 next/08”的范围，写进日志“需留意事项”，交验收线裁定。
 - 登记范围外既有崩溃：用 node tools/ledger_seq.ts alloc 领号登记。复现方式：.jni 写 `impl Lim { pub fn get() -> i64 }`，.jn 实现后在 `pub fn good() -> i64 { return Lim.get() }` 里调用，jenny check 抛 TyCoverageError（CallExpr 无类型）。本单不修。D264 的正例和反例语料避开“.jn 调 .jni 声明的无 self 关联函数”这种写法，免得被这个崩溃干扰。
 - fuzz 种子：编排器在 IMPLEMENTING 阶段若已预建本批次的 fuzz_seeds.json，以表里实际号段为准；没有预建时，按设计卡算出的 [198873000, 198874000) 建表登记。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方：** `agy-code`（分支 `orch/T-20261126-paired-sig-closeout`，对照基准 `origin/develop` / `9bdcdffb`）
+- **已完成项（全部为根本解决，0 临时补丁、0 新增平行状态表）：**
+  1. **`D263`（提交 `a65eebbe`）：** `frontend/blueprint_signature.ts` 新增 `implTypeParamDiffs`，配对比较 `impl` 级 `typeParams`（含约束别名、超 trait 闭包、类型并集、`const` 泛型形参及跨多约束固有 `impl` 失败关闭）；新增 `E0114-N42`～`N45`、`E0114-P22`。
+  2. **`D271` + Q2-A（提交 `145f7533`、`338d087b`）：** `check_file.ts:frontendRun`（`check`/`run` 唯一共用入口）对 `.jn` 入口同循环检查配对 `.jni` 无解析错误的 `jenny_decl` 与 `jenny_test` 全部段（段坐标映射 + 防双偏移去重）；新增 `E0345-N354`、`E0347-N44`、`E0345-N355` 及真实 CLI 入口测试 `tests/diagnostics/run_tests.ts` #23，对齐 `flow_summary_tests.ts` `T55`。
+  3. **`D264`（提交 `ec3e4371`、`338d087b`）：** 同批更新 `surface/02 §1`、`next/08` `E0317`（出处补 `surface/02 §1`，`diag-sync` 幂等）；`blueprint_signature.ts` 对 `.jn` 重述 `.jni` 已声明的顶层 `const`/`static` 及 `impl` 关联常量一律报 `E0317`，连带补齐 `impl` 未声明 `pub const` 报 `E0115`；改写 5 处既有语料（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`、`E0515-P16/{a.jni,a.jn}`）；新增 `E0317-N23`～`N26`、`E0317-P10`、`E0115-N5`～`N7`。
+  4. **`D265` + `D266`（提交 `63b56f4a`）：** `decl_index.ts` 提供三态 `resolveAssocBindingResult` / `resolveAssocChainResult` 唯一真值源；`blueprint_signature.ts` 删除 `base === env.selfType -> expandSelfAssoc` 捷径，分侧构建 `bpIdx`/`imIdx`（`try/finally` 保护 `activeNames`）统一调用 `resolveAssocChain`；`bounds.ts:walkTypes` 按 Q1-A 对歧义具体投影在声明/类型位报 `E0345`；清理 `decl_rules.ts:100` `t.path[0] === selfName` 捷径；同步 `next/01 §1.1 第 3 条` 与 `next/08` `E0345`（出处补 `next/01 §1.1 第 3 条`）；新增 `E0114-P23`、`E0114-P24`、`E0345-N350`～`N353`、`E0345-P98`；`D258` 探针 `L15` 翻绿、`R01`/`R01s`/`R02` 全部稳定拦截。
+  5. **第 0 步核对补充全部落实：** 领号登记范围外基线崩溃 [`D290`](../ledger/compiler.md#d290)；新建本批次 `docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json` 登记种子 `198873000`；补齐全仓 `D266` 扫描、`R01s`/`R01` 完整诊断集与位置、`keyNorm` 正例与独立撤回变异 `M4b`、`D263` 跨多约束固有块失败关闭 `E0114-N44`。
+- **提交态实测验证（导出副本 `338d087b`）：**
+  - 四个 `*-check` + `tsc` 0 错误 + `docs_audit` 失效链接 0 + `patch_census` 0 增量（`S=51, F=21, T=6, R=300, W=108, K=38, G=9`）；
+  - 全量 `regress.ts` **41 / 41 全部通过**（E16 `2311` 条：`run 2282/2282`、gap `25`、known `4`；E11 `23` 通过；E23/E24 健全性缺陷 `0/0`），`regress.ts --catalog` 一致（309/309）；
+  - `impact_scan`（默认：可比 5356，相同 5314，新增拒绝 34，新增接受 0，其他变化 8；`--allow-vnext`：可比 5356，相同 5316，新增拒绝 34，新增接受 0，其他变化 6）相对更新后的 `impact-predict` **预测外差异 0 处**；
+  - 6 刀独立撤回变异（`M1`、`M2`、`M3`、`M4a`、`M4b`、`M5`）在导出副本上逐刀转红；正交矩阵 12 格全过；
+  - 新种子 `fuzz --n 3000 --seed 198873000`：健全性缺陷 **0（内存）/ 0（类型）**、R5b 不可达变多 `0`；
+  - `tools/preflight.ts` 退出码 `0`。
+- **详细记录：** 见任务日志 [`T-20261126-paired-sig-closeout.md`](../log/tasks/T-20261126-paired-sig-closeout.md)（含全部提交哈希、FC-1～FC-8 行号表、G2 跑红记录、5 处语料改写、6 刀变异、正交矩阵、需留意事项与流程摩擦）。

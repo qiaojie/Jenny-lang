@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261126-paired-sig-closeout",
+  "seed_range": [
+    198873000,
+    198874000
+  ],
+  "allocations": [
+    {
+      "seed": 198873000,
+      "task_id": "T-20261126-paired-sig-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T13:00:00.000Z"
+    }
+  ]
+}

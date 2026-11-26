@@ -2,7 +2,7 @@
 
 - **Agent：** `agy-code`
 - **批次：** `B-20261126-paired-sig-closeout`（单任务，无依赖）
-- **状态：** ✅ 第 0 步设计卡定稿（用户决策 Q1 选 A @ `c3c9a261`，待验收线第 0 步核对）
+- **状态：** 🔎 自检通过，待独立验收（第 0 步设计卡定稿 @ `c3c9a261` / 核对补充 @ `d234ca8f`；编码提交 `a65eebbe`、`145f7533`、`ec3e4371`、`63b56f4a`、`338d087b`）
 - **交接单：** [`T-20261126-paired-sig-closeout.md`](../../handoff/T-20261126-paired-sig-closeout.md)
 - **分支与基准：** `orch/T-20261126-paired-sig-closeout`，起点 `HEAD` = `9bdcdffb`，决策单提交 `c3c9a261`（[`T-20261126-paired-sig-closeout_Q1.md`](../../orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md)）（对照基准 `origin/develop`）
 - **日期：** 2026-11-26
@@ -206,15 +206,23 @@
 
 ---
 
-## 5. 全仓影响面预测（`impact-predict`，按已拍板方案 A 定稿）
+## 5. 全仓影响面预测（`impact-predict`，按已拍板方案 A 与第 0 步核对补充 #1/#2 实测校准）
 
-说明：
-- 4 处拟改写语料（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`）因内容相对基准变化，由 `impact_scan` 归入 `contentDiffers` 不计可比差；
-- 下方 `impact-predict` 覆盖常规门禁与 `--allow-vnext` 两遍（`s11`/`s12`/`s14`/`s15` 共 12 文件由 `D264` 新增 `E0317`；`r7_04/a.jn` 由 Q2-A `jenny_decl` 检查新增真实违例 `E0347`；`d262/t4_paired`、`d4b`、`a5d`/`a5f`/`a5g`/`a5h` 6 文件由 `D271` 新增既有测试区错误；`library/std/mem/mod.jn` 增 1 条 `W0203` 警告、`library/archive/v2.0_std/prim/limits.jn` 增 1 条 `E0311` 错误）。
+说明（常规门禁 vs `--allow-vnext` 两遍对照）：
+- 6 个内容变更文件（`E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn`、`E0118-N8/case.jn`、`E0515-P16/a.jni`、`E0515-P16/a.jn`）由 `impact_scan` 归入 `contentDiffers`，不计入可比差；
+- **`expected_new_reject`（34 文件，默认与 `--allow-vnext` 两遍逐项完全相同）：**
+  - `s11`/`s12`/`s14`/`s15` × `{a.jn, a.jni, case.jn}`（12 文件）：`D264` `.jn` 重述 `const K` 报 `E0317`；
+  - `s20`/`s20b`/`s20c`/`s20d`/`s26` × `{a.jn, a.jni, case.jn}`（15 文件）：`docs/tests/2026-11-19_typeset_const_acceptance_probes/` 历史探针中 `a.jn` 声明 `impl Lim { pub const A; pub const B }` 而 `a.jni` 未声明，被第 0 步纳入的同触点连带修复（`impl` 未声明 `pub const` → `E0115`）检出（历史探针不修改）；
+  - `r7_04/a.jn`（1 文件）：Q2-A `.jn` 入口检 `a.jni` `jenny_decl` 新增既有 `E0347`；
+  - `d262/t4_paired`、`d4b`、`a5d`/`a5f`/`a5g`/`a5h`（6 文件）：`D271` `.jn` 入口检配对 `jenny_test` 新增既有测试区错误；
+- **`expected_other_change`（默认 8 文件；`--allow-vnext` 为其精确子集 6 文件，不含前 2 个门禁相关 `.jni`）：**
+  - 仅默认门禁变化（2 文件）：`E0118-N8/case.jni`（错误 3→2，删去配对 `case.jn` 重述 `@tls static` 后不再叠加配对 `E0109`）、`E0704-N11/case.jni`（错误 5→3，删去配对 `case.jn` 重述 `static shared(mutex)` 后不再叠加 2 条配对 `E0109`）；`--allow-vnext` 放开门禁故两文件无变化；
+  - 默认与 `--allow-vnext` 同变化（6 文件）：`E0345-N320.jn`（第 0 步核对补充 #1：`D266` Q1-A 于第 24 行 `OwnedBuf.Item` 新增声明位 `E0345`，错误 2→3）、`E0301-N4/case.jn`（Q2-A 补检 `case.jni` `E0301`，错误 1→2）、`h74/a.jn`（Q2-A 补检 `a.jni` `E0515`，错误 3→4）、`h21_five_dims/case.jn`（Q2-A 补检 `case.jni` 2 条 `E0515`，错误 5→7）、`library/archive/v2.0_std/prim/limits.jn`（`D271`+Q2-A 补检 `limits.jni` `E0501`/`E0311`，错误 8→10）、`library/std/mem/mod.jn`（`D271` 补检 `mod.jni` `W0203` 警告，0 错 0→1 警）。
 
 ```json impact-predict
 {
   "expected_new_reject": [
+    "docs/tests/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn",
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jn",
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/a.jni",
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s11_imported_const/case.jn",
@@ -227,7 +235,21 @@
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jn",
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/a.jni",
     "docs/tests/2026-11-19_typeset_const_acceptance_probes/s15_dep_struct_field_named_const/case.jn",
-    "docs/tests/2026-11-19_p32_trait_alias_probes/cases/r7_04_pub_alias_private_member/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/a.jni",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20_assoc_const_other_module/case.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/a.jni",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20b_other_module_typeid_only/case.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/a.jni",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20c_other_module_collide/case.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/a.jni",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s20d_other_module_compat/case.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jn",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/a.jni",
+    "docs/tests/2026-11-19_typeset_const_acceptance_probes/s26_qualified_assoc/case.jn",
     "docs/tests/2026-11-25_s2_3_2a_arena_jrt_runtime_probes/d262/t4_paired/case.jn",
     "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework2_probes/d4b_decl_member_import_sig/case.jn",
     "docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/a5d_private_helper/case.jn",
@@ -237,20 +259,110 @@
   ],
   "expected_new_accept": [],
   "expected_other_change": [
-    "library/std/mem/mod.jn",
-    "library/archive/v2.0_std/prim/limits.jn"
+    "compiler/tests/spec_corpus/E0118/E0118-N8/case.jni",
+    "compiler/tests/spec_corpus/E0301/E0301-N4/case.jn",
+    "compiler/tests/spec_corpus/E0345/E0345-N320.jn",
+    "compiler/tests/spec_corpus/E0704/E0704-N11/case.jni",
+    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h74/a.jn",
+    "docs/tests/2026-11-23_s2_3_1a_arena_gate_typing_probes/h21_five_dims/case.jn",
+    "library/archive/v2.0_std/prim/limits.jn",
+    "library/std/mem/mod.jn"
   ]
 }
 ```
 
 ---
 
+## 6. 编码实施、正交扫描与提交态 G4 自检
+
+### 6.1 提交清单（均为根本解决，0 临时补丁）
+
+| 切片 / 提交 | 范围与内容 | 修法性质 |
+| :--- | :--- | :--- |
+| **`a65eebbe`**（Slice 1 `D263`） | `compiler/src/frontend/blueprint_signature.ts` 新增 `implTypeParamDiffs` 比较配对 `impl` 级 `typeParams`（含约束别名/超 trait/类型并集/`const` 形参及跨多约束固有 `impl` 失败关闭）；新增 `E0114-N42`～`N45`、`E0114-P22` | 根本解决 |
+| **`145f7533`**（Slice 2 `D271`+Q2-A） | `compiler/src/check_file.ts:frontendRun` 对 `.jn` 入口同循环检查配对 `.jni` 的 `jenny_decl` 与 `jenny_test` 全部段（段坐标映射 + 防双偏移去重，`check`/`run` 共用唯一入口）；新增 `E0345-N354`、`E0347-N44`、`E0345-N355` 及真实 CLI 测试 `compiler/tests/diagnostics/run_tests.ts` #23 | 根本解决 |
+| **`ec3e4371`**（Slice 3 `D264`） | 同步 `docs/design/specs/surface/02_modules_and_blueprint.md` §1、`docs/design/specs/next/08_diagnostics_registry.md` `E0317`（出处补 `surface/02 §1`，`diag-sync` 幂等）；`blueprint_signature.ts` 对 `.jn` 重述 `.jni` 顶层 `const`/`static` 及 `impl` 关联常量报 `E0317`，连带补齐 `impl` 未声明 `pub const` 报 `E0115`；改写 4 处语料；新增 `E0317-N23`～`N26`、`P10`、`E0115-N5`～`N7` | 根本解决（含第 0 步纳入之连带修复） |
+| **`63b56f4a`**（Slice 4 `D265`+`D266`） | 同步 `docs/design/specs/next/01_traits_and_generics.md` §1.1 第 3 条与 `next/08` `E0345`（出处补 `next/01 §1.1 第 3 条`）；`decl_index.ts` 提供三态 `resolveAssocBindingResult`/`resolveAssocChainResult`；`bounds.ts:walkTypes` 声明位歧义报 `E0345`；清理 `decl_rules.ts:100` `selfName` 捷径；`blueprint_signature.ts` 删除 `base === env.selfType -> expandSelfAssoc` 捷径，分侧建 `bpIdx`/`imIdx`（`try/finally` 恢复 `activeNames`）统一调 `resolveAssocChain`；新增 `E0114-P23`、`P24`、`E0345-N350`～`N353`、`P98` | 根本解决 |
+| **`338d087b`**（全量回归对齐） | 对齐既有语料 `E0515-P16/{a.jni,a.jn}`（将 `impl Lim { pub const A; pub const B }` 迁入 `a.jni` 满足 `E0115`/`D264`）与 `compiler/tests/sema/flow_summary_tests.ts` `T55`（更新 `checkFile(.jn)` 对齐 Q2-A 双侧对称不翻倍，同时保留 `checkModule` 单层 `traitDefaultOnly` 隔离断言） | 既有测试对齐 |
+
+### 6.2 失败关闭防线（FC-1～FC-8）落点核对
+
+| 编号 | 代码落点（精确文件与行号） | 核对结论 |
+| :--- | :--- | :--- |
+| **FC-1** | `compiler/src/frontend/blueprint_signature.ts:376`（`implTypeParamDiffs`）、`:796-826`（配对 `impl` 含跨多约束固有块失败关闭） | 已落盘，经 `E0114-N42`～`N45`/`P22` 与 `M1` 锁定 |
+| **FC-2** | `compiler/src/frontend/blueprint_signature.ts:868-891`（收集 `bpTopConstStatic`/`bpImplConsts`）、`:936-945`（顶层 `E0317`）、`:962-985`（`impl const` `E0317`/`E0115` 互斥） | 已落盘，经 `E0317-N23`～`N26`/`P10`、`E0115-N5`～`N7` 与 `M2` 锁定 |
+| **FC-3** | `compiler/src/verify/decl_check/decl_index.ts:519,570`（唯一三态真值源）、`compiler/src/frontend/blueprint_signature.ts:154-175`（`resolveAssocChain` 统一归一 + 含宿主实参的 `concKey` 环路保护） | 已落盘，经 `E0114-P23`/`P24`、`L15` 与 `M3` 锁定 |
+| **FC-4** | `compiler/src/frontend/blueprint_signature.ts:117-148`（`expandSelfAssoc` 仅限抽象 `Self.Name`，彻底删除 `base === env.selfType` 捷径） | 已落盘，经 `E0345-N352`/`N353` 与正交格锁定 |
+| **FC-5** | `compiler/src/verify/decl_check/bounds.ts:1218-1235`（`walkTypes` 歧义具体投影声明位 `E0345`）、`compiler/src/verify/decl_check/decl_rules.ts:100`（仅 `t.path[0] === "Self"` 走本地 `assoc`，所有 `sigCompat` 调用点仅 `:339` 且已传 `idx`） | 已落盘，经 `E0345-N350`～`N353`/`P98` 与 `M4a`/`M4b` 锁定 |
+| **FC-6** | `compiler/src/frontend/blueprint_signature.ts:725-783,999-1001`（`buildImAssocView` 分侧建 `bpIdx`/`imIdx`、`try/finally` 保存/恢复 `activeNames`） | 已落盘，E37 状态守卫 0 新增、`R03` 零串扰 |
+| **FC-7** | `compiler/src/check_file.ts:212-233`（`frontendRun` 单点对 `.jn` 入口遍历 `jniSide.segs`，测试区仅传 `segBlueprints`） | 已落盘，经 `E0345-N354`/`N355`、`E0347-N44`、CLI #23 与 `M5` 锁定 |
+| **FC-8** | `compiler/src/check_file.ts:221-229`（先查 `rawKey` 去重防包级坐标双偏移，再对 `.jni` 坐标调 `toFileSpan`） | 已落盘，`T55`（不翻倍）与 `E0345-N352`/`N353` 行号实测精确 |
+
+### 6.3 G2 先红记录、语料改写与第 0 步补充核查
+
+- **G2 先红基线实测（`c5863d1f` 上新增 23 条语料）：** `run 5/23` 通过（5 条防回归正/反锁：`E0114-P22`、`E0317-P10`、`E0115-N5`、`E0115-N7`、`E0345-P98`），**18/23 跑红**（`E0114-N42`～`N45`、`E0114-P23`～`P24`、`E0115-N6`、`E0317-N23`～`N26`、`E0345-N350`～`N355`、`E0347-N44`）；实现后全部 **23/23 通过**，且 `E0114-P22`/`P23`/`P24`、`E0317-P10`、`E0345-P98` 经 `jenny run --fn good` 实跑 `pass`。
+- **语料改写（共 5 处，不计入新增拒绝）：**
+  1. `compiler/tests/spec_corpus/E0515/E0515-P14/a.jn`：删重述 `pub const K: i64 = 5`（改后 `check`/`run` 仍零诊断通过）；
+  2. `compiler/tests/spec_corpus/E0704/E0704-N11/case.jn`：删重述 `pub static G_DOC`（改后靠 Q2-A 检 `case.jni` 仍报 `E0704`）；
+  3. `compiler/tests/spec_corpus/E0118/E0118-N7/case.jn`：删重述 `const HIDDEN`（改后仍报 `E0118`）；
+  4. `compiler/tests/spec_corpus/E0118/E0118-N8/case.jn`：删重述 `@tls static HIDDEN`（改后仍报 `E0118`）；
+  5. `compiler/tests/spec_corpus/E0515/E0515-P16/{a.jni,a.jn}`：原 `a.jn` 含 `impl Lim { pub const A; pub const B }` 而 `a.jni` 漏声明，按 `surface/02 §1`（`E0115` 连带修复 + `D264`）迁至 `a.jni`，改后 `E0515-P16` `check`/`run --fn good` 零诊断通过。
+- **第 0 步核对补充 #2（全仓 `D266` 增补扫描）：** 补扫 `library/archive/` 与 `compiler/tests/` 下 `spec_corpus` 之外全部 `.jn`/`.jni`（共 151 个文件），多同名 `type Name = ...` 绑定宿主命中 **0 处**。
+- **第 0 步核对补充 #3（`R01s` 与 `R01` 完整诊断码集合与位置实测）：**
+  - **单文件 `R01s`（`E0345-N351.jn`）：** 共 4 错误——`12:53 E0345`（`Holder.Item` 歧义声明位）、`12:74 E0345`（`return 7` 值位）、`12:1 E0511`（`impl Gn for Holder` 未满足 `b`，因清理 `keyNorm` `selfName` 捷径后 `Holder.Item` 不再归一）、`15:10 E0345`（`return h.b()` 值位）；
+  - **配对 `R01`（`E0345-N352`）：**
+    - `check case.jn`：共 3 错误——`case.jn:15:3 E0114`（`fn Holder.b` 返回类型 `.jni Holder.Item` vs `.jn i64`）、`case.jni:18:17 E0345`（`Holder.Item` 歧义声明位）、`case.jni:16:1 E0511`（`impl Gn for Holder` 未满足 `b`）；
+    - `check case.jni`：共 3 错误——`case.jni:18:17 E0345`、`case.jni:16:1 E0511`、`case.jn:15:3 E0114`（与 `check case.jn` **完全对称**，且与单文件 `R01s` 在 `.jni` 声明处报同码 `E0345`、同位置 `Holder.Item`）；
+  - **配对自由函数 `E0345-N353`：** `check case.jn` 报 `case.jn:11:13 E0345` + `case.jni:8:13 E0345`（无 `E0114`/`E0511`）；`check case.jni` 报 `case.jni:8:13 E0345`。
+
+### 6.4 正交扫描与 `D258` 探针实测
+
+- **`D258` 既有探针集实测：** `run_probes.mjs` 25/25 通过（原误拒探针 **`L15_free_fn_conc_proj_vs_conc` 翻绿 `expect=- got=-`**；仅 `X02` 为已知 `G-38` 观察项）；`run_probes_rework.mjs` 全部 9 条 `R01`～`R08` 符合预期（`R01`/`R01s`/`R02` 均 `run=1` 拒绝执行，`R05`/`R06`/`R07` 均 `run=0 pass`）。
+- **正交矩阵 12 格（导出副本隔离目录实测）：**
+  - `D263`：`o_d263_bound_alias_eq`（`-`）、`o_d263_supertrait_eq`（`-`）、`o_d263_union_diff`（`E0114`）、`o_d263_priv_helper_impl_ok`（`-`）；
+  - `D264`：`o_d264_pub_vs_pkg_restate`（`E0317`）、`o_d264_const_vs_static_cross`（`E0317,E0704`，非 `@tls static` 同步检出 `E0704`）、`o_d264_priv_const_ok`（`-`）、`o_d264_impl_priv_const_ok`（`-`）；
+  - `D265`/`D266`：`o_d265_alias_host_nullable`（`-`）、`o_d266_struct_field_ambig`（`E0345`）、`o_d266_self_item_unambig_in_two_traits`（`-`）；
+  - `D271`+Q2-A：`o_d271_q2_bad_const_in_jni`（`E0345`）。
+
+### 6.5 六刀独立撤回变异实测（导出副本 `338d087b`）
+
+| 变异刀 | 撤回目标 | 实测转红结果 |
+| :--- | :--- | :--- |
+| **M1（`D263`）** | 跳过 `implTypeParamDiffs` | `E0114-N42`～`N45` **0/4 全部转红**（均缺 `E0114`） |
+| **M2（`D264`）** | 禁用顶层与 `impl` `const`/`static` `E0317` 分支 | `E0317-N23`～`N26` **0/4 全部转红**（均缺 `E0317`） |
+| **M3（`D265`）** | 禁用 `blueprint_signature.ts` 具体投影 `resolveAssocChain` | `E0114-P23`、`E0114-P24` **0/2 全部转红**（均多 `E0114`） |
+| **M4a（`D266` 声明位）** | 禁用 `bounds.ts:walkTypes` `ar.kind === "ambiguous"` | `E0345-N350`、`N352`、`N353` **3 条转红**（均缺 `E0345`） |
+| **M4b（`D266` `keyNorm`，补充 #4）** | 恢复 `decl_rules.ts:100` `t.path[0] === selfName` 捷径 | `E0345-N351`、`E0345-N352` **0/2 全部转红**（均缺 `E0511`） |
+| **M5（`D271`）** | 禁用 `check_file.ts:frontendRun` `.jn` 入口 `jniSide.segs` 循环 | `E0345-N354`、`E0347-N44`、`E0345-N355` **0/3 转红**；真实 CLI 套件 `tests/diagnostics/run_tests.ts` 失败（`a5g check 应退出 1，实际 0`） |
+
+### 6.6 提交态全量 G4 实测（导出副本 `338d087b`，对照 `9bdcdffb`）
+
+- **`patch_census.py`：** `S=51, F=21, T=6, R=300, W=108, K=38, G=9`（相对基准 `9bdcdffb` **全部 7 项 0 增量**）。
+- **`docs_audit.ts`：** `AGENTS.md` 5.0 KB、`MEMORY.md` 36.7 KB（§1 6.4 KB），核心文档失效链接 **0 个**（153 文件）。
+- **全量 `node tools/regress.ts`：** **41 / 41 全部通过**（总耗时 268.5s）：
+  - E1 `grammar-check` / E2 `diag-check`（139 码 / 28 别名 / 25 panic 名）/ E3 `attr-check`（11 属性）/ E26 `builtin-check`（56 类 / 3 错误 / 50 常量 / 352 方法）全绿；
+  - E9 语义全绿；E11 诊断格式 **23 项通过**（含 #23 真实 CLI 入口测试）；E16 规范语料 **2311 条**（`run 2282/2282`、gap `25`、known `4`）；E19 `tsc` 0 错误；E23/E24 健全性缺陷 `0/0`；E34 能力跳过 `0`；E36 `typeOf` 冲突 `0`；E37 模块状态守卫 15/15；E40 约束唯一入口守卫 0 绕过；
+  - **`node tools/regress.ts --catalog`：** 出处 309 个 ID，清单 309 个 ID，一致。
+- **`impact_scan.ts`（`9bdcdffb` vs `338d087b`）：**
+  - 默认门禁：可比 5356，相同 5314，新增拒绝 34，新增接受 0，其他变化 8（相对 §5 `impact-predict` **预测外差异 0**）；
+  - `--allow-vnext`：可比 5356，相同 5316，新增拒绝 34，新增接受 0，其他变化 6（相对 §5 `impact-predict` **预测外差异 0**）。
+- **新种子 fuzz：** 从本批次 [`fuzz_seeds.json`](../../orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json)（号段 `[198873000, 198874000)`）登记首颗种子 **`198873000`**（`phase: "IMPLEMENTING"`），实跑 `node tools/fuzz.ts --n 3000 --seed 198873000 --show 0`：语料种子 2043、变异体 2203（跳过 797）、累计 207387 步、R5b 不可达变多 `0`、健全性缺陷 **0（内存）/ 0（类型）**。
+
+### 6.7 没做 / 交接
+
+- 未修范围外基线内部崩溃 [`D290`](../../ledger/compiler.md#d290)（`.jn` 调 `.jni` 声明的无 `self` 关联函数 `Lim.get()` 抛 `TyCoverageError`），已按 `ledger_seq.ts alloc` 领号登记开放，待另行排期。
+- 未触碰历史验收探针目录 `docs/tests/` 中的旧文件（`s11`～`s15`、`s20`～`s20d`/`s26`、`r7_04`、`h74`、`h21`、`d262`/`d4b`/`a5d`～`a5h`），其预期诊断变化已逐条纳入 §5 `impact-predict`。
+
+---
+
 ## 需留意事项（告知）
 
-1. **用户决策 Q1 拍板补记（2026-11-26，提交 `c3c9a261`）：** 选 A——`D266` 歧义具体投影在单文件与配对声明/类型位统一报 `E0345`（`next/08` `E0345` 行补一句、清理 `decl_rules.ts:100` `selfName` 快捷展开）；`check_file.ts:frontendRun` 对 `.jn` 入口同循环检查配对 `.jni` 无解析错误的 `jenny_decl` 与 `jenny_test` 全部段。
-2. **`D264` 扫出 4 处需改写语料（比交接单多 1 处）及 4 处历史验收探针：** 除交接单列出的 `E0515-P14/a.jn`、`E0704-N11/case.jn`、`E0118-N7/case.jn` 外，全仓扫描另检出带 `@tls` 前缀的 `compiler/tests/spec_corpus/E0118/E0118-N8/case.jn`（重述 `@tls static HIDDEN`），实施期一并删去重述；另有 4 处历史验收探针 `docs/tests/2026-11-19_typeset_const_acceptance_probes/{s11,s12,s14,s15}/a.jn` 维持原样并列入 `impact-predict`。
-3. **同触点连带修复纳入（满足 SOP §4.3 4 项门槛）：** `frontend/blueprint_signature.ts:800-809` 第 3 节 `ImplDecl` 成员循环漏检 `.jn` 中未在 `.jni` 声明的 `pub const` 报 `E0115`，已单列为连带修复项纳入设计卡（约 8 行 + 1 反例）。
+1. **新登记范围外基线崩溃 [`D290`](../../ledger/compiler.md#d290)（第 0 步核对补充 #7）：** 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（如 `impl Lim { pub fn get() -> i64 }` → `Lim.get()`）时 `jenny check` 抛 `TyCoverageError`（`CallExpr` 无类型），已按 `node tools/ledger_seq.ts alloc D 1` 领号登记为 `D290`（开放），本单未修；`D264` 语料已避开该写法。
+2. **`D266` 清理 `keyNorm` 与配对失败关闭的连带诊断（第 0 步核对补充 #3）：** 按 Q1-A 与补充 #3，歧义 `Holder.Item` 不再归一后，在 `R01s`（单文件）除声明位 `E0345` 外会连带报 `E0511`（`impl Gn for Holder` 与 trait `Self.Item` 签名不匹配），在 `R01`（配对，`.jni` 写 `Holder.Item`、`.jn` 写 `i64`）除 `.jni` 声明位 `E0345` 与 `E0511` 外会连带在 `.jn` 处报 `E0114`；未新增任何未裁定的抑制规则，`check case.jn` 与 `check case.jni` 结论完全对称。
+3. **`next/01 §1.1 第 3 条` 同步补句（第 0 步核对补充 #6）：** 除 `next/08` `E0317`/`E0345` 出处列与说明外，已按 `spec_change_sop` §3 第 3 步与补充 #6 在 `docs/design/specs/next/01_traits_and_generics.md` §1.1 第 3 条正文同步补一句“若宿主存在多个提供同名关联类型的 `impl` 产生歧义，则不归一并在声明/类型位报 `E0345_TYPE_MISMATCH`（用户 2026-11-26 Q1-A，台账 D266）”，措辞与决策单 Q1-A 完全一致，交验收线核对。
+4. **连带修复 `impl` 未声明 `pub const` → `E0115` 检出 1 条语料与 15 个历史探针文件：** `E0515-P16/a.jn` 与 `docs/tests/2026-11-19_typeset_const_acceptance_probes/{s20,s20b,s20c,s20d,s26}/a.jn` 均存在 `a.jn` 写 `impl Lim { pub const A; pub const B }` 而 `a.jni` 漏声明的既有问题；本单已将 `E0515-P16` 迁至 `a.jni`（`check`/`run` 全绿），5 个历史探针目录（15 文件）维持只读并补录进 §5 `impact-predict`。
+5. **既有单测 `T55`（`flow_summary_tests.ts`）对齐 Q2-A：** `T55` 原断言 `checkFile(.jn)` 不检查 `.jni` 声明区 `BadS`；按用户决策 Q2-A，`checkFile(.jn)` 与 `checkFile(.jni)` 对 `.jni` `jenny_decl` 结论现已对称（均恰报 2 条 `E0203` 不翻倍），同时新增 `checkModule(.jn, [bp])` 断言（恰报 1 条 `E0203`）继续锁死 `D247-C` 单层 `traitDefaultOnly` 隔离不变式。
 
 ## 流程摩擦
 
-- （第 0 步首轮挂起已上报，本定稿轮无新增流程摩擦）第 0 步提示词 4b 与交接单 §完成标准 4 要求从本批次 `docs/orchestrator/batches/B-20261126-paired-sig-closeout/fuzz_seeds.json` 号段顺序取未用种子并规划追加，但该文件在 `STEP0_IMPL` 阶段尚未由编排器预创建（延迟至首次 `allocateFuzzSeed` 建表）；已按 `tools/orchestrator/store.ts:batchSeedRange("B-20261126-paired-sig-closeout")` 算出确定性号段 `[198873000, 198874000)`，规划实施期创建/追加登记 `198873000`，未改动全局 `docs/tests/fuzz_seeds.json`。
+无（编码阶段无新增流程摩擦；第 0 步首轮关于批次 `fuzz_seeds.json` 尚未预建的摩擦已在第 0 步上报，不重复上报）。
