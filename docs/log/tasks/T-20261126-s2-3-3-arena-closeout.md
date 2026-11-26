@@ -1,10 +1,14 @@
 # 任务日志：T-20261126-s2-3-3-arena-closeout
 
 - **Agent**：`agy-code`（实施线）
-- **状态**：🚧 进行中（第 0 步，待用户裁定）
+- **状态**：🚧 进行中（第 0 步已按用户 Q1 裁定 B 定稿，待第 0 步核对）
 - **来源**：交接单 [`T-20261126-s2-3-3-arena-closeout.md`](../../handoff/T-20261126-s2-3-3-arena-closeout.md)；批次计划 [`B-20261126-s2-3-3-arena-closeout/plan.md`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)；总计划 [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §4（`S2.3-3`）
 - **分支与起点**：`orch/T-20261126-s2-3-3-arena-closeout` @ `032d744e`（对照基准 `origin/develop` @ `ad81ed1e`）
-- **阶段**：第 0 步（触点扫描、起点复测与设计卡；本步不写实现代码）
+- **阶段**：第 0 步（触点扫描、起点复测与设计卡定稿；本步不写实现代码）
+- **用户决策记录（2026-11-26 Q1 选 B）**：
+  1. **Q1（`G-39`）**：允许临时链式 `p.get_mut()?.m(...)`（`arena(mut) T`）与 `h.get_mut()?.m(...)`（`handle T`）作调用作用域可写 `mut self` 接收者，**直接并入本单修复**（含规范回填 + 检查器 + `jrt` 核验 + `arena`/`handle` 双侧语料）；
+  2. **Q2（`G-40`）**：维持 `is null` / `match null` 仅限 `T?`（`arena`/`handle` 报 `E0345` 并统一用 `== null` / `!= null` 判空），本单回填规范并补双侧反例语料；
+  3. **Q3（35 号 `A11-P1`）**：迁移 `A11-P1` 补 `: Node` 与 `rt=A11-P1` 运行入口，与 `A11-N1`/`A12-N1`/`A15-N1` 一同翻为 `mode=run`。
 
 ---
 
@@ -55,15 +59,22 @@
    - 新增正例语料 `compiler/tests/spec_corpus/E0202/E0202-P*.jn`（覆盖 `var r: Node = p.get()?; drop a; return r.kind` 及 `jrt` 精确返回值断言）。
 3. **三张健全性矩阵扩格（[`soundness_matrix.ts`](../../../compiler/tools/soundness_matrix.ts)）**：新增 `E27` `AV/`（约 24 格）、`E28` `AT/`（约 48 格）、`E29` `AR/`+`AL/`（约 64 格），总计约 **136 格**，接受格全部进 `jrt` 做精确返回值 / 故障码断言。
 4. **`fuzz.ts` 扩充 Arena 算子（[`fuzz.ts`](../../../compiler/tools/fuzz.ts)）**：新增 9 个 Arena 算子、按作用域类型挑选目标、R5b 终止语句守卫、`ARENA_RULE_CODES` 逐算子命中统计；使用本批次新种子（`>= 775151003`）跑 `N=300` × 3 + 1 种子 `N=500` 并登记至 [`docs/tests/fuzz_seeds.json`](../../tests/fuzz_seeds.json)。
-5. **35 号公理示例翻转（[`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)）**：`A11-N1`、`A12-N1`、`A15-N1` 由 `mode=parse` 翻为 `mode=run`；`A11-P1` 按 Q3 裁定执行；同步 §5/§6 汇总表与运行 `k0_axiom_examples.ts`。
+5. **35 号公理示例翻转（[`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md) + [`k0_axiom_examples.ts`](../../../compiler/tools/k0_axiom_examples.ts)）**：`A11-N1`、`A12-N1`、`A15-N1` 直接由 `mode=parse` 翻为 `mode=run`；按 Q3 裁定将 `A11-P1` 迁为 `val n: Node = node.get()?` 并补充 `rt=A11-P1` 运行入口（覆盖正常读取与 `drop a` 后返回 `ArenaError.Invalid`）翻为 `mode=run`；同步 §5/§6 汇总表（`run` 37 → 41、`parse` 34 → 30）。
 6. **反例运行级验证工具扩展与全量逐条验证（[`ref_exec.ts`](../../../compiler/tools/ref_exec.ts) + [`exec_tests.ts`](../../../compiler/tests/runtime/exec_tests.ts)）**：补齐 Arena 捕获标签与全量 101 条 Arena 反例逐条归类表，补足 `E0323`/`E0325`/`E0327` 及跨包 `@safe` 可执行验证缺口。
-7. **台账与自检汇总**：更新 [`compiler.md`](../../ledger/compiler.md)（`D261` 标“🔎 自检通过，待独立验收”）、[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)（本步已登记 `G-39`/`G-40`；若用户裁定并入修订则同步状态）、在任务日志写入 `S2.3` 整体准出自检表，完成后于交接单末尾补“完成情况汇总”。
+7. **`G-39` 落地（按用户 Q1 裁定 B 并入本单）**：允许临时链式 `p.get_mut()?.m(...)`（`arena(mut) T`）、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)` 与 `h.get_mut()?.m(...)`（`handle T` / `handle(own) T`）、`h.get_mut()?.f.m(...)` 作调用作用域可写 `mut self` 接收者：
+   - 规范回填：[`next/04 §4.2`](../../design/specs/next/04_arena.md#L361)（写入入口 #1 补列默认轨 `p.get_mut()?.m(...)` / `s.get_mut()?[i].m(...)`）、[`next/05 §4.1`](../../design/specs/next/05_handle_and_runtime_borrow.md#L347)（补列临时链式 `h.get_mut()?.m(...)` 作用域与析构解锁）、[`core/02 §3.5`](../../design/specs/core/02_ownership_and_borrowing.md#L283-L287)（内建位置调用白名单同步覆盖 `arena(mut) T` / `arena(mut) []T` 单元素及 `mut self` 接收者）；
+   - 编译器与 `jrt`：[`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts#L3383) `placeWriteError` 在 `target.kind === "mut_use" && target.mutSelfRecv === true` 时识别 `cur.kind === "call"` 的 `get_mut()` 接收者并复跑后置 `steps` 视图/只读 guard 扫描；复核 [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts#L536) `isWholeArenaMutSlice`（保障 `s.get_mut()?.push(...)` 仍报 `E0325`）与 [`L3885`](../../../compiler/src/verify/ownership_checker.ts#L3885) `guardAccess`（保障 `h.get_mut()?.consume_own()` 仍报 `E0211`）；复核 [`gen.ts`](../../../compiler/src/backend/js/gen.ts#L4048-L4090) 对 `p.get_mut()?.m()`、`p.get_mut()?.f.m()`、`s.get_mut()?[i].m()`、`h.get_mut()?.m()`、`h.get_mut()?.f.m()` 的 `jrt` 临时 guard 持锁与退出释放；
+   - 双侧正反例语料：新增 `arena`/`handle` 双侧可运行正例（含并发借用冲突返回 `ArenaError.Borrowed`/`HandleError.Borrowed`）与反例（`p.get()?.bump()` / `h.get()?.bump()` 报 `E0106`、`ro.get_mut()?.bump()` 报 `E0322`、`s.get_mut()?.mut_slice()` 报 `E0325`、`h.get_mut()?.consume_own()` 报 `E0211`、`take_mut(mut p.get_mut()?)` 报 `E0106`）。
+8. **`G-40` 落地（按用户 Q2 裁定 B 并入本单）**：维持 `null` / `some(...)` 模式仅限 `T?`（`arena`/`handle` 报 `E0345_TYPE_MISMATCH` 并统一以 `== null`/`!= null` 判空）：
+   - 规范回填：[`core/01 §6` 3a](../../design/specs/core/01_types.md#L259)、[`next/00 §5.1`](../../design/specs/next/00_syntax_and_control_flow.md#L366)、[`next/04 §4.1`](../../design/specs/next/04_arena.md#L312)、[`next/05 §1.1–§1.2`](../../design/specs/next/05_handle_and_runtime_borrow.md#L75-L97) 明确内建可空胖指针不适用 `is null` / `match null`（仅适用 C15 `== null`/`!= null`）；
+   - 诊断提示与语料：[`decl_check/patterns.ts`](../../../compiler/src/verify/decl_check/patterns.ts#L149) 维持 `E0345_TYPE_MISMATCH`（对内建可空指针补充“请改用 `== null` / `!= null`”提示），新增 `arena` 与 `handle` 双侧 `E0345` 反例语料。
+9. **台账与自检汇总**：更新 [`compiler.md`](../../ledger/compiler.md)（`D261` 标“🔎 自检通过，待独立验收”）、[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)（`G-39`/`G-40` 实施完成后标“已回填，待独立验收”）、在任务日志写入 `S2.3` 整体准出自检表，完成后于交接单末尾补“完成情况汇总”。
 
 #### 不改什么
 - **不动 `D278` / `D279` / `T14` / `G-37`**（已单列给 `T-20261126-builtin-size-index-faults`）；
 - **不动 `G-35`（`runtime/03 §1`）与 `G-36`（`next/04 §6.6` L568 措辞）**（已拍板延后，不扩大本单范围）；
 - **不动 `S2.4`（GC：`A9-N1`/`A10-N1`/`A16-P1`/`A16-N1`）与 `S3.x`（并发：`A14-N3`/`A14-N4`、`S3.4` 31 条 `gated`）**；
-- **未经用户拍板，不单方面修改 `p.get_mut()?.bump()`（`G-39`）或 `p is null`（`G-40`）的编译器检查逻辑**（仅在用户于本单裁定拍板并入时才改；默认先补齐规范缺口与反例/正例）。
+- **`G-39` 严守 `mut self` 接收者边界**：不放开 `mut` 实参位置写临时 `f(mut p.get_mut()?)` / `f(mut h.get_mut()?)`（保持 `E0106`），不放开 `get()` 只读接收者调 `mut self`（保持 `E0106`），不放开整段可写切片 `s.get_mut()?` 调 `mut self`（保持 `E0325`）。
 
 #### 平行状态表核查
 - **结论：0 张新增平行状态表。**
@@ -114,7 +125,7 @@
 | **`A11-N1`** | `mode=parse`, `expect=E0322` | 实得 `E0322` | **翻为 `mode=run`** | 精确命中 `E0322`（只读 `arena` 禁写） |
 | **`A12-N1`** | `mode=parse`, `expect=E0327` | 实得 `E0327` | **翻为 `mode=run`** | 精确命中 `E0327`（非 `ArenaStorable` 禁入域） |
 | **`A15-N1`** | `mode=parse`, `expect=E0322` | 实得 `E0322` | **翻为 `mode=run`** | 精确命中 `E0322`（只读 `arena` 调 `get_mut()`） |
-| **`A11-P1`** | `mode=parse`, `expect=-` | 实得 **`E0311`**（L831 `val n = node.get()?` 缺 `: Node`） | **列入 `## 待裁定项` Q3**（推荐迁 `: Node` + 补 `rt=A11-P1` 并翻 `mode=run`） | 与 `A4-P1`/`A11-N2` 历史迁移同型；改示例文本须经用户确认 |
+| **`A11-P1`** | `mode=parse`, `expect=-` | 实得 **`E0311`**（L831 `val n = node.get()?` 缺 `: Node`） | **已裁定（Q3）：迁 `: Node` + 补 `rt=A11-P1` 并翻 `mode=run`** | 与 `A4-P1`/`A11-N2` 历史迁移同型；`rt=A11-P1` 覆盖有效节点读取与 `drop a` 后 `ArenaError.Invalid` |
 | `A9-N1`、`A10-N1`、`A16-P1`、`A16-N1` | `mode=parse`（GC `gc T`） | 涉及 `gc` / `E0109` | **保持 `parse`** | 属 `S2.4`（GC）范围 |
 | `A14-N3`、`A14-N4` | `mode=parse`（`FiberLocal<arena Node>`、`WorkPool`、`async`） | 涉及并发语法 | **保持 `parse`** | 属 `S3.x`（并发）范围 |
 
@@ -166,7 +177,8 @@
 - **规范逐字摘录**：
   - [`next/04 §4.2`](../../design/specs/next/04_arena.md#L358-L366)：L358 明文列出只读链式 `p.get()?.m(...)`（Q14）；L360–L366 列出 6 条写入口（`mut self` 方法、`mut` 实参、`mut` 捕获、`val g = p.get_mut()?` 局部可写绑定、`val m = s.get_mut()?` 局部可写切片绑定、单次字段写 `p.get_mut()?.x = v`）——**未明文写不经局部绑定的临时链式 `p.get_mut()?.m(...)` 是合法还是报 `E0106`**；
   - [`core/02 §3.5`](../../design/specs/core/02_ownership_and_borrowing.md#L283-L287) 与 [`next/05 §4.1`](../../design/specs/next/05_handle_and_runtime_borrow.md#L347)：PlaceCall 规则明确覆盖左值赋值 `p.get_mut()?.x = v`，同样未明文界定临时 `p.get_mut()?.m(...)` / `h.get_mut()?.m(...)` 的 `mut self` 接收者地位。
-- **定性**：**规范未写明（规则缺口）**，已通过 `node tools/ledger_seq.ts alloc G 2` 领号登记为 **[`G-39`](../../ledger/spec_gap_ledger.md)**，列入 `## 待裁定项` Q1。
+- **定性与裁定**：**规范未写明（规则缺口）**，已领号登记为 **[`G-39`](../../ledger/spec_gap_ledger.md)**。2026-11-26 用户决策 Q1 选 B 拍板：**允许临时链式 `p.get_mut()?.m(...)` / `h.get_mut()?.m(...)`（含后置字段与切片单元素下标）作调用作用域可写 `mut self` 接收者，直接并入本单回填规范与修复双侧实现**。
+  - **影响面实测**：全仓检索 `grep -rn 'get_mut()?\.[^ =]*(' compiler/tests/` 仅命中 `E0325-N1.jn:10`（内联数组 `as_slice()`，仍报 `E0325`），**0 条既有语料会翻转判定**。
 
 #### 观察 2：`p is null` / `match p { null -> ... }`（`p: arena T`）及对称的 `h is null`（`h: handle T`）
 - **基线 `032d744e` 实测**：
@@ -175,7 +187,7 @@
 - **规范逐字摘录**：
   - [`core/01 §6` 3a](../../design/specs/core/01_types.md#L259) 与 [`next/00 §5.1`](../../design/specs/next/00_syntax_and_control_flow.md#L366)（`R5d`）：把 `null` 模式、`some(...)` 模式与 `== null` / `!= null` 归于“静态类型是可空类型（`U?`，或可空引用 `heap? U` 等）”；
   - [`next/04 §4.1`](../../design/specs/next/04_arena.md#L312)、[`next/05 §1.1–§1.2`](../../design/specs/next/05_handle_and_runtime_borrow.md#L75-L97) 与 [`P-35`](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md#L355)：将 `arena` 胖指针与 `handle T` 定义为“内建可空”（禁止再套 `?`），并显式允许 `== null` / `!= null`（C15 布尔判等、不做类型窄化），**但未说明 `is null` 与 `match` 的 `null` 臂是否同样按 C15 放行，还是仅限 `T?` 而对 `arena`/`handle` 报 `E0345`**。
-- **定性**：**规范未写明（规则缺口）**，已领号登记为 **[`G-40`](../../ledger/spec_gap_ledger.md)**，列入 `## 待裁定项` Q2。
+- **定性与裁定**：**规范未写明（规则缺口）**，已领号登记为 **[`G-40`](../../ledger/spec_gap_ledger.md)**。2026-11-26 用户决策 Q1 选 B 拍板：**维持 `null` / `some(...)` 模式仅限 `T?`（`arena`/`handle` 报 `E0345_TYPE_MISMATCH`，统一以 `== null`/`!= null` 判空），本单回填规范并补双侧反例语料**。
 
 ---
 
@@ -192,7 +204,7 @@
 | `compiler.md`（现行） | `D154` | 既有 handle `fuzz` 命中率记录——本单设计 Arena `fuzz` 算子时主动吸收教训，采用按作用域类型池选取目标 |
 | `compiler.md`（现行） | `D78`/`D146`/`D147`/`D232`/`D241`/`D252`/`D269` | 与 Arena 收口无关，不碰 |
 | `compiler.md`（现行） | `D242`/`D245`/`D267`/`D268`/`D270` | 均已验收，不碰 |
-| `spec_gap_ledger.md` | **`G-39`、`G-40`** | **本步新登记**，列入 `## 待裁定项` Q1 / Q2 |
+| `spec_gap_ledger.md` | **`G-39`、`G-40`** | **本步新登记并已由用户 Q1 选 B 拍板，并入本单回填规范与落地** |
 | `spec_gap_ledger.md` | `G-35`、`G-36`、`G-37` | `G-35` 延至 C99，`G-36` 延至下次规范文字同步，`G-37` 已排入 `T-20261126-builtin-size-index-faults`；本单均不动 |
 | `spec_gap_ledger.md` | `G-13`、`G-19`、`G-34` | 已回填 / 已验收 |
 | `compiler_archive.md` | 24 条已关闭 `D` + 退役 `T13` | 全部已关闭/退役，复核无复发 |
@@ -203,17 +215,13 @@
 
 | 子项 | 预估工时 | 说明 |
 | :--- | :-: | :--- |
-| 1. `gated` 清理 + `D261` + `E0202` 正例 + `jrt_tests` | 15 分钟 | 触点小、已全部定位验证 |
-| 2. 35 号翻转（`A11-N1`/`A12-N1`/`A15-N1` + 按 Q3 决定 `A11-P1`）与表同步 | 10 分钟 | 已有实测基线 |
-| 3. 三张矩阵扩格（`E27` 24 + `E28` 48 + `E29` 64 ≈ 136 格，含 `jrt` 精确断言） | 35 分钟 | 参照既有 `H27`/`H28`/`H29` 结构复用框架 |
-| 4. `fuzz.ts` 9 个 Arena 算子 + 4 组种子实跑（3×300 + 1×500） | 25 分钟 | 类型池生成器 + `ARENA_RULE_CODES` 统计 |
+| 1. `gated` 清理 + `D261` + `G-39`（`ownership_checker`/`gen.ts` 双侧与规范回填）+ `G-40`（规范回填与双侧 `E0345` 反例） | 30 分钟 | 触点已全部精确定位，`placeWriteError` 复用 `placeCall` 逻辑 |
+| 2. 35 号翻转（`A11-N1`/`A12-N1`/`A15-N1` + 迁移 `A11-P1` 与 `rt=A11-P1`）与表同步 | 10 分钟 | 已有实测基线 |
+| 3. 三张矩阵扩格（`E27` 24 + `E28` 48 + `E29` 64 ≈ 136 格，含 `jrt` 精确断言） | 30 分钟 | 参照既有 `H27`/`H28`/`H29` 结构复用框架 |
+| 4. `fuzz.ts` 9 个 Arena 算子 + 4 组种子实跑（3×300 + 1×500） | 20 分钟 | 类型池生成器 + `ARENA_RULE_CODES` 统计 |
 | 5. 反例运行级验证扩展（`ref_exec.ts`）+ 101 条归类 + `exec_tests.ts` 补见证 | 15 分钟 | 已有干跑数据与 `ANV-1`～`ANV-8` 模板 |
 | 6. 全量 `regress --full`、`skip_gate --census`、`S2.3` 准出自检表与日志提交 | 15 分钟 | 一次性串联验证 |
-| **合计** | **约 115 分钟** | **可在单次 120 分钟编排限额内完成，无需拆单** |
-
-- **可选拆单预案（仅当用户裁定将 `G-39` 或 `G-40` 的编译器+规范+语料改动并入本单，导致预计超过 120 分钟时启用）**：
-  - 单 A：`gated` 清零 + `D261` + 三张矩阵扩格 + 35 号翻转（约 65 分钟）；
-  - 单 B：`fuzz.ts` Arena 算子 + 反例运行级验证全量 + `S2.3` 整体准出自检（约 55 分钟）。
+| **合计** | **约 120 分钟** | 按用户 Q1 选 B 在本单内紧凑推进；高优先级核心代码与测试先行、串联跑测控时 |
 
 ---
 
@@ -229,12 +237,14 @@
 | `FC-6` | 矩阵执行器 `soundness_matrix.ts` | 任何 Arena 接受格必须满足 `checkDiagnostics.length === 0` 且 `jrt` 精确匹配预期返回值/故障码；不得将 `E0322`–`E0329` 漏报或 `jrt` 异常静默记为 skip | `node compiler/tools/soundness_matrix.ts` 0 mismatch / 0 anomalies |
 | `FC-7` | 模糊测试 `fuzz.ts` | Arena 算子仅在非终止语句位插入；`jrt` 若触发 `UAF`/`DOUBLE_DROP`/`READ_MOVED`/`LEAK`/`illtyped` 立即判为 `soundness_defects > 0` 并阻断；未登记的未知 `Fault` 名不归入“预期 Arena 故障” | 4 组新种子实跑（3×300 + 1×500），0 健全性缺陷 |
 | `FC-8` | 反例运行级验证 `ref_exec.ts` | 任何绕过静态检查后在 `jrt` 抛出的未预期异常或未知故障码必须显式报出，不得静默折叠到 `noConsequence`；`LEAK` 须明示为资源泄漏违例并与 `ARENA_STALE_ACCESS`/`UAF` 分项列账 | 全量 101 条 Arena 反例逐条报告复核 |
+| `FC-9` | `CallExpr` `mut self` / `own self` / `mut` 实参 → `ownership_checker.ts:3383, 3885, 3905` 与 `gen.ts:4048-4090`（`G-39`） | ① 仅在 `target.mutSelfRecv === true` 且 `cur` 为无参 `.get_mut()` 调用、接收者为 `HANDLE_OWN`/`HANDLE_WEAK`/`ARENA_MUT` 或带首段 `index` 的 `ARENA_MUT_SLICE` 时放行；② `p.get()?.bump()`、`h.get()?.bump()`、其他任意调用、以及 `mut` 实参 `f(mut p.get_mut()?)` 均失败关闭报 `E0106`；③ `ro.get_mut()?.bump()` 由 `decl_check` 唯一报 `E0322` 不叠报 `E0106`；④ `s.get_mut()?.mut_slice()`（无单元素下标）必报 `E0325`；⑤ `h.get_mut()?.consume_own()`（`own self`）必报 `E0211`；⑥ 后置路径穿过 `pureViewTy` 或 `isReadGuardTy` 或中间类型缺失（`ty === null && steps.length > 0`）必报 `E0106`；⑦ `jrt` 侧对 `p.get_mut()?.m()`、`p.get_mut()?.f.m()`、`s.get_mut()?[i].m()`、`h.get_mut()?.m()`、`h.get_mut()?.f.m()` 均在调用期持锁并在出口析构解锁 | 新增 `arena`/`handle` 双侧正反例语料 + `jrt` 并发借用冲突断言（`ArenaError.Borrowed`/`HandleError.Borrowed`） |
+| `FC-10` | `IsExpr` / `MatchArm` `null` 模式 → `decl_check/patterns.ts:149`（`G-40`） | `null` 模式与 `some(...)` 模式严格限定 `TypeNullable`；`arena` 5 种形态与 `handle T` 写 `is null` 或 `match ... { null -> ... }` 均报 `E0345_TYPE_MISMATCH`（不影响 `== null`/`!= null` 与 `T?` 合法判空） | 新增 `arena`/`handle` 双侧 `E0345` 反例语料 + 既有 `E0345` 全语料 |
 
 ---
 
 ### 0.13 影响预测（`impact-predict`）
 
-> 说明：`D261` 修复经全仓 `grep` 验证不改变任何既有语料的接受/拒绝判定（`E0202-N33` 等 5 条均为 `handle`）；`gated` 清零不改变任何既有语料的诊断码；35 号 `A11-N1`/`A12-N1`/`A15-N1`（及按 Q3 可能含 `A11-P1`）为 `mode=parse` → `mode=run` 升格（修改 [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)）；`E0202` 新增 `D261` 正例为新文件，不属于既有语料翻转。
+> 说明：`D261` 修复、`G-39` 临时链式 `get_mut()?.m()` 修复（全仓 `grep` 仅命中 `E0325-N1.jn` 内联数组 `as_slice()`，仍报 `E0325`）、`G-40` 维持 `E0345` 及 `gated` 清零均不改变任何既有 `spec_corpus` 语料的接受/拒绝判定；35 号 `A11-N1`/`A12-N1`/`A15-N1`/`A11-P1` 为 `mode=parse` → `mode=run` 升格（修改 [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)）；新增的 `D261`/`G-39`/`G-40` 正反例为新文件，不属于既有语料翻转。
 
 ```json impact-predict
 {
@@ -250,30 +260,17 @@
 
 ## 待裁定项
 
-以下 3 项须在进入编码前由用户拍板：
-
-### Q1（`G-39`）：`p.get_mut()?.m(...)` / `h.get_mut()?.m(...)` 临时链式调用 `mut self` 方法的规范口径与落地时机
-- **事实与依据**：基线 `032d744e` 实测 `p.get_mut()?.bump()`（`arena(mut) Node`）与 `h.get_mut()?.bump()`（`handle Node`）均在 `ownership_checker.ts:3911` 报 `E0106_READONLY_PARAM_MUTATION`，而 `val g: Node = p.get_mut()?; g.bump()`、`p.get_mut()?.kind = 2`、`p.get()?.score()` 均通过，且 `jrt`（`gen.ts:4048`）与 `core/arena_access.ts:172` 已实现 `method_recv` 路径。规范 `next/04 §4.2`（L358–L366）、`core/02 §3.5`（L283/L287）、`next/05 §4.1`（L347）均未明文规定该写法是允许还是 `E0106`。已登记 **[`G-39`](../../ledger/spec_gap_ledger.md)**。
-- **待裁定**：
-  1. 语义口径：允许临时链式 `p.get_mut()?.m(...)` 与 `h.get_mut()?.m(...)` 作调用作用域可写 `mut self` 接收者，还是维持 `E0106`（要求先 `val g = p.get_mut()?` 绑定局部变量）？
-  2. 落地时机：若裁定允许，是另开单同批改规范 + `ownership_checker` + `arena`/`handle` 双侧语料（推荐，不撑爆本单 120 分钟预算），还是直接并入本单？
-
-### Q2（`G-40`）：`p is null` / `match p { null -> ... }` 对内建可空胖指针（`arena` / `handle`）的规范口径
-- **事实与依据**：基线 `032d744e` 实测 `p is null`（`arena Node`）与 `h is null`（`handle Node`）均在 `decl_check/patterns.ts:149` 报 `E0345_TYPE_MISMATCH`（仅接受 `TypeNullable`），而 `p == null` / `h == null` 合法。规范 `core/01 §6` 3a（L259）与 `next/00 §5.1`（L366）规定 `null` 模式用于可空类型 `U?`，`next/04 §4.1`（L312）与 `next/05 §1.1–§1.2`（L75/L97）将 `arena`/`handle` 定义为“内建可空”并显式允许 `== null`/`!= null`（C15 非窄化），但未说明 `is null` 与 `match` 的 `null` 臂是否允许。已登记 **[`G-40`](../../ledger/spec_gap_ledger.md)**。
-- **待裁定**：维持 `null` 模式仅限 `T?`、`arena`/`handle` 报 `E0345` 并以 `== null` 判空（推荐，语义与“无窄化”最一致，本单补反例语料并登记规范回填），还是放宽 `is null` / `match ... { null -> ... }` 支持内建可空类型（不窄化、`some(...)` 仍报 `E0345`）？
-
-### Q3（35 号 `A11-P1`）：是否按历史迁移口径补 `: Node` 与 `rt=A11-P1` 翻为 `mode=run`
-- **事实与依据**：[`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md#L831) `A11-P1` 当前为 `mode=parse, expect=-`，实测在 `032d744e` 报 `E0311`（`val n = node.get()?` 缺显式 `: Node` 声明类型注解，而同文件 `A4-P1`、`A11-N2` 均已按 `E0311` 补全类型注解）。
-- **待裁定**：是否将 `A11-P1` 迁为 `val n: Node = node.get()?` 并补充 `rt=A11-P1` 运行入口使其与 `A11-N1`/`A12-N1`/`A15-N1` 一同翻为 `mode=run`（推荐，实现 35 号 Arena 4 条全翻 `run`），还是暂保持 `A11-P1` 为 `mode=parse`？
+无（原 Q1 `G-39`、Q2 `G-40`、Q3 `35 号 A11-P1` 已于 2026-11-26 由用户决策 Q1 选 B 全部拍板并写回上述设计卡与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)）。
 
 ---
 
 ## 需留意事项（告知）
 
-1. **起点 `gated` 实测较交接单有更新**：基线 `032d744e` 下 `skip_gate --census` 为 `gated 35 / 1`（`S2.3–S4.1: 4`、`S3.4: 31`），较交接单 `3ae67217` 的 `40 / 1`（`S3.4: 36`）少 5 条（前序 `D245` / `@tls static` 落地所致）。
-2. **新登记 2 条规范缺口台账**：经 `tools/ledger_seq.ts` 领号并在 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 登记 **`G-39`**（`p.get_mut()?.m()` / `h.get_mut()?.m()` 临时可写接收者）与 **`G-40`**（`arena`/`handle` 的 `is null` / `match null` 模式）。
-3. **`E0221` 误标 `gated` 顺手根治（同触点）**：实测 `skip_gate --census` 中全部 4 条 `[S2.3–S4.1]` 均来自 `ownership_checker.ts:4144` `E0221` 把 `heap dyn Tr`（`E0202-N78/N82/N89`）与泛型形参 `Y`（`E0517-P2`）误判为 `unknown` 进而记 `gated`；修正为仅在 `deferredIn(t)` 时记 `gated [S2.4–S4.1]` 后，接受单元 `gated` 将实现 `1 → 0` 清零且 0 诊断变化。
+1. **起点 `gated` 实测较交接单有更新**：基线 `032d744e` 下 `skip_gate --census` 为 `gated 35 / 1`（`S3.4: 31`、`S2.3–S4.1: 4`），较交接单 `3ae67217` 的 `40 / 1`（`S3.4: 36`）少 5 条（前序 `D245` / `@tls static` 落地所致）。
+2. **新登记并拍板并入本单 2 条规范缺口**：经 `tools/ledger_seq.ts` 领号登记 **`G-39`**（临时链式 `p.get_mut()?.m()` / `h.get_mut()?.m()` 作可写 `mut self` 接收者）与 **`G-40`**（`arena`/`handle` 内建可空指针写 `is null` / `match null` 维持 `E0345`、统一用 `== null`），已按用户决策 Q1 选 B 直接并入本单回填规范、修复实现与补双侧语料。
+3. **`E0221` 误标 `gated` 顺手根治（同触点）**：实测 `skip_gate --census` 中全部 4 条 `[S2.3–S4.1]` 均来自 `ownership_checker.ts:4144` `E0221` 把 `heap dyn Tr`（`E0202-N78/N82/N89`）与泛型形参 `Y`（`E0517-P2`）误判为 `unknown` 进而记 `gated`；修正为仅在 `deferredIn(t)` 时记 `gated [S2.4–S4.1]` 后，接受单元 `gated` 将直接实现 `1 → 0` 清零且 0 诊断变化。
 4. **反例运行级验证干跑发现 5 条 `LEAK` 后果**：起点干跑 101 条 Arena 反例中，`E0327-N1/N2/N3`、`E0515-N50`、`A12-N1` 绕过静态检查后在 `jrt` 均稳定触发 `LEAK`（印证 Arena 块不调析构钩子、禁止非 `ArenaStorable` 入域的运行期健全性必要性），实施期将作为明确捕获类别列账。
+5. **本单合并了 `G-39`/`G-40` 后的工时提醒**：并入 `G-39` 双侧修复与规范回填后总预估工时约 120 分钟（贴近单次编排上限），编码期将按高优先级先落地编译器+规范+35 号+矩阵再跑 `fuzz` 与全量验证以严控节奏。
 
 ---
 
