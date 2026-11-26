@@ -3,7 +3,7 @@
   "last": {
     "D": 297,
     "T": 14,
-    "G": 41
+    "G": 42
   },
   "allocations": [
     {
@@ -161,6 +161,15 @@
       "task": "T-20261127-wave2-gc-readiness",
       "at": "2026-11-26T16:13:45.563Z",
       "note": "W2-7：--allow-vnext 下 gc 接收者方法调用零检查"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-42"
+      ],
+      "task": "T-20261127-wave2-gc-readiness",
+      "at": "2026-11-26T16:13:48.095Z",
+      "note": "W2-8：runtime/04 草案 v1 落后于 next/03 / core/05 / P-04"
     }
   ]
 }
