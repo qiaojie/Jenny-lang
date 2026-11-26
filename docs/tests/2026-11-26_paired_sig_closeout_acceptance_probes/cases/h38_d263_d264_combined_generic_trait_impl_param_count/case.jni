@@ -1,0 +1,8 @@
+```jenny_decl
+module case
+pub struct W<T, U> { pub v: T, pub u: U }
+pub trait Tr { fn f(self) -> i64 }
+impl<T, U> Tr for W<T, U> {
+  fn f(self) -> i64
+}
+```

@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+pub fn foo(x: i64) -> i64
+```
+
+```jenny_test
+test "t" {
+  assert(foo(4) == 4)
+}
+```

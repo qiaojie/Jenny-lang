@@ -147,3 +147,16 @@
   - 新种子 `fuzz --n 3000 --seed 198873000`：健全性缺陷 **0（内存）/ 0（类型）**、R5b 不可达变多 `0`；
   - `tools/preflight.ts` 退出码 `0`。
 - **详细记录：** 见任务日志 [`T-20261126-paired-sig-closeout.md`](../log/tasks/T-20261126-paired-sig-closeout.md)（含全部提交哈希、FC-1～FC-8 行号表、G2 跑红记录、5 处语料改写、6 刀变异、正交矩阵、需留意事项与流程摩擦）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`，2026-11-26，验收对象 `64d050f7`（merge-base `538c63ca`）
+- **报告：** [`2026-11-26_paired_sig_closeout_acceptance.md`](../tests/2026-11-26_paired_sig_closeout_acceptance.md)；留出探针目录 [`2026-11-26_paired_sig_closeout_acceptance_probes/`](../tests/2026-11-26_paired_sig_closeout_acceptance_probes/)（43 个用例目录，待验副本与基线副本逐条对照）
+- **门禁（主控实测）：** `regress --full` 41/41，`--catalog` 一致；`patch_census` 7 列零增量；`impact_scan` 预测之外的变化 0 处；新种子 `198873001` 的 `fuzz` 健全性缺陷 0 / 0
+- **修法性质：** `D263`、`D264`、`D265` + `D266`、`D271` 都是根本解决：具体投影只经 `decl_index.resolveAssocChainResult` 一个入口归一，两条按宿主名特判的捷径已删除；检查范围只在 `frontendRun` 一处决定；没有临时补丁
+- **撤回变异：** 本线独立做 4 刀（多块失败关闭、`impl` 关联常量 `E0317`、测试区与声明区分刀、`.jn` 侧补齐视图），另复跑实施方 `M4a`、`M4b` 两刀，都精准转红
+- **台账：** `D263`～`D266`、`D271` 已追加“已验收（根本）”；新登记范围外基线既有问题 [`D293`](../ledger/compiler.md#d293)、[`D294`](../ledger/compiler.md#d294)（不计入本单健全性缺陷）；`D290` 仍开放
+- **裁定补记：** next/01 §1.1 第 3 条正文补句保留（与决策单 Q1 选 A 的实质逐字一致，让 next/08 `E0345` 的出处有据可查）

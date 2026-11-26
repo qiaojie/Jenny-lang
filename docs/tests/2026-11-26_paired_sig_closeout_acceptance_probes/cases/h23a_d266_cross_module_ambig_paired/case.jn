@@ -1,0 +1,3 @@
+module case
+import case.dep
+pub fn f(h: dep.Holder) -> i64 { return 1 }

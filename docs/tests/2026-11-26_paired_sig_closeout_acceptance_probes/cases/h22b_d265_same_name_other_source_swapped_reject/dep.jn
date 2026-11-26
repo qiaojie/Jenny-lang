@@ -1,0 +1,5 @@
+module case.dep
+impl Gt for Holder {
+  type Item = str
+  fn get(self) -> str { return self.s }
+}

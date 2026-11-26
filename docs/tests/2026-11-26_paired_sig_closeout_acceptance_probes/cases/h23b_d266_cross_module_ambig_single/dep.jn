@@ -1,0 +1,9 @@
+module case.dep
+impl Gt for Holder {
+  type Item = str
+  fn a(self) -> str { return self.s }
+}
+impl Gn for Holder {
+  type Item = i64
+  fn b(self) -> i64 { return 7 }
+}

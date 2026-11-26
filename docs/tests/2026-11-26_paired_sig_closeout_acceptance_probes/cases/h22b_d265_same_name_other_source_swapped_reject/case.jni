@@ -1,0 +1,16 @@
+```jenny_decl
+module case
+   import case.dep
+   pub struct Holder { pub n: i64 }
+   pub trait Gl {
+     type Item
+     fn get(self) -> Self.Item
+   }
+   impl Gl for Holder {
+     type Item = i64
+     fn get(self) -> Self.Item
+   }
+
+pub fn f() -> Holder.Item
+pub fn g() -> dep.Holder.Item
+```

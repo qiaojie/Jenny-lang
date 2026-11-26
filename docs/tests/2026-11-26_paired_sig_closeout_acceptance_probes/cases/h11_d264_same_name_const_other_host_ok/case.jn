@@ -1,0 +1,8 @@
+module case
+impl S {
+  pub fn a(self) -> i64 { return self.x }
+}
+impl R {
+  const K: i64 = 2
+  pub fn b(self) -> i64 { return self.y + R.K }
+}

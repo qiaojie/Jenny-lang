@@ -1,0 +1,18 @@
+module case
+pub struct Holder { pub s: i64 }
+pub struct Bx<T> { pub v: T }
+pub trait Gt {
+  type Item
+  fn a(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = i64
+  fn a(self) -> i64 { return self.s }
+}
+pub fn k1(x: Bx<Holder.Item>) -> i64 { return 1 }
+pub fn k2<T: Gt>(x: Bx<T.Item>) -> i64 { return 1 }
+pub fn k3(x: Holder.Item?) -> i64 { return 1 }
+pub fn good() -> i64 {
+  val b: Bx<i64> = Bx { v: 3 }
+  return k1(b)
+}

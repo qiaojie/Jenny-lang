@@ -1,0 +1,11 @@
+module case
+impl Gt for W<i64> {
+  type Item = str
+  fn a(self) -> str { return "s" }
+}
+impl Gt for W<str> {
+  type Item = i64
+  fn a(self) -> i64 { return 1 }
+}
+pub fn f() -> str { return "x" }
+pub fn g() -> i64 { return 2 }

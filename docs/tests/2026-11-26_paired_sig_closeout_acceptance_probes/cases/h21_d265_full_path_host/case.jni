@@ -1,0 +1,5 @@
+```jenny_decl
+module case
+import case.dep
+pub fn f(s: str) -> case.dep.Holder.Item
+```

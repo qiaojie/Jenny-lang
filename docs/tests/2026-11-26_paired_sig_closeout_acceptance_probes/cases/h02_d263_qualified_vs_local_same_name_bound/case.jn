@@ -1,0 +1,5 @@
+module case
+trait Bd { fn y(self) -> i64 }
+impl<T: Bd> Tr for W<T> {
+  fn f(self) -> i64 { return 1 }
+}

@@ -1,0 +1,20 @@
+module case
+pub struct W<T> { pub v: T }
+pub trait Gt {
+  type Item
+  fn a(self) -> Self.Item
+}
+pub trait Gn {
+  type Item
+  fn b(self) -> Self.Item
+}
+impl<T> Gt for W<T> {
+  type Item = T
+  fn a(self) -> T { return self.v }
+}
+impl Gn for W<i64> {
+  type Item = str
+  fn b(self) -> str { return "s" }
+}
+pub fn p(x: W<str>.Item) -> i64 { return 1 }
+pub fn q(x: W<i64>.Item) -> i64 { return 1 }

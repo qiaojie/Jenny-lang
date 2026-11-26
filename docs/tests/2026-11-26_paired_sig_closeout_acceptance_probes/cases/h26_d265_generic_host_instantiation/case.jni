@@ -1,0 +1,18 @@
+```jenny_decl
+module case
+pub struct W<T> { pub v: T }
+pub trait Gt {
+  type Item
+  fn a(self) -> Self.Item
+}
+impl Gt for W<i64> {
+  type Item = str
+  fn a(self) -> Self.Item
+}
+impl Gt for W<str> {
+  type Item = i64
+  fn a(self) -> Self.Item
+}
+pub fn f() -> W<i64>.Item
+pub fn g() -> W<str>.Item
+```

@@ -1,0 +1,22 @@
+
+module case
+pub struct Holder { pub s: str }
+pub trait Gt {
+  type Item
+  fn a(self) -> Self.Item
+}
+pub trait Gn {
+  type Item
+  fn b(self) -> Self.Item
+}
+impl Gt for Holder {
+  type Item = str
+  fn a(self) -> str { return self.s }
+}
+impl Gn for Holder {
+  type Item = i64
+  fn b(self) -> i64 { return 7 }
+}
+pub type A = Holder.Item
+pub fn g(x: Holder.Item?) -> i64 { return 1 }
+pub fn k(x: Vec<Holder.Item>) -> i64 { return 1 }

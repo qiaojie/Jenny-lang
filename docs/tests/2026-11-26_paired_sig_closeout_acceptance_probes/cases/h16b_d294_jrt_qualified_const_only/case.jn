@@ -1,0 +1,3 @@
+module case
+import case.a
+pub fn f() -> i64 { return a.K }
