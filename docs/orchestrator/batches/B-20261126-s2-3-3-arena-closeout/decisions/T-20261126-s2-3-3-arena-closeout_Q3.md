@@ -1,7 +1,7 @@
 # T-20261126-s2-3-3-arena-closeout · 决策单 Q3：运行异常 · 预演合并冲突
 
 - **卡点类型：** RUNTIME_ERROR（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261126-s2-3-3-arena-closeout
 - 任务：T-20261126-s2-3-3-arena-closeout · 预演合并冲突
 - 当前阶段：MERGE_GATE（合并预演）
-- 分支与最新提交：orch/T-20261126-s2-3-3-arena-closeout @ dcc28f58
+- 分支与最新提交：orch/T-20261126-s2-3-3-arena-closeout @ 54b25dc0
 
 ## 2. 完整背景与具体现象
 
@@ -44,4 +44,6 @@ Automatic merge failed; fix conflicts and then commit the result.
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（hold）
+- 说明：已在工作树合并 origin/develop 
+- 拍板人：human，2026-11-26 17:49:40 +09:00

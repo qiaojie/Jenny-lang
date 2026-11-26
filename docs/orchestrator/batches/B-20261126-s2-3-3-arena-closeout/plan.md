@@ -49,7 +49,7 @@
 | Q03 | T-20261126-d267-d268-closure-prop-assert | 健全性红线：第 2 轮验收仍有健全性缺陷（1 个） | 已拍板 | 选 A：继续 | [decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md](decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md) |
 | Q04 | T-20261126-s2-3-3-arena-closeout | 规范裁定：完成 S2.3-3 第 0 步起点复测、gated 逐点清点、矩阵/fuzz/35 号/反例验证/D261 完整设计卡并 | 已拍板 | 选 B：Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run | [decisions/T-20261126-s2-3-3-arena-closeout_Q1.md](decisions/T-20261126-s2-3-3-arena-closeout_Q1.md) |
 | Q05 | T-20261126-s2-3-3-arena-closeout | 规范裁定：S2.3-3 Arena 收口的主体交付独立核对通过（regress --full 41/41、7 刀撤回变异全部转红、 | 已拍板 | 选 A：按现行规范对齐：撤掉句柄临时guard静态锁与mut a域锁检查，保留Arena临时接收者own a/drop的E020 | [decisions/T-20261126-s2-3-3-arena-closeout_Q2.md](decisions/T-20261126-s2-3-3-arena-closeout_Q2.md) |
-| Q06 | T-20261126-s2-3-3-arena-closeout | 运行异常：预演合并冲突 | 待拍板 | — | [decisions/T-20261126-s2-3-3-arena-closeout_Q3.md](decisions/T-20261126-s2-3-3-arena-closeout_Q3.md) |
+| Q06 | T-20261126-s2-3-3-arena-closeout | 运行异常：预演合并冲突 | 已拍板 | 选 A：已在工作树合并 origin/develop  | [decisions/T-20261126-s2-3-3-arena-closeout_Q3.md](decisions/T-20261126-s2-3-3-arena-closeout_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -256,6 +256,12 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 - **做了什么**：预演合并冲突（3 个文件）
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 1s
+
+#### 步骤 13：人工决策 Q3（选 A）（2026-11-26 17:49:40 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：已在工作树合并 origin/develop 。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-s2-3-3-arena-closeout_Q3.md](decisions/T-20261126-s2-3-3-arena-closeout_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
