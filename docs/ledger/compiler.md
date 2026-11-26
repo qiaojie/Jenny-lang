@@ -80,7 +80,7 @@
 | [**D278**](#d278) | `jrt` 不执行内建函数的尺寸 / 下标前置条件（`Vec.with_capacity` 忽略 `cap`、`SlotBuf.new` 负数当 0、`truncate` 负数静默无操作、`reserve` 负数报错码不对） | G-37 裁定前核查 | runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D279**](#d279) | `[]T.slice` 签名返回 `[]T`，`jrt` 越界却返回 `err(BoundsError)` | G-37 裁定前核查 | runtime/jrt.ts + 规范 | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults |
 | [**D282**](#d282) | `new heap Vec.new()`（next/01 示例写法）让 `check` 抛 `TyCoverageError` 崩溃 | builtin-size-index-faults 验收探针 `d282_heap_vec_new.jn` | sema `new` 定型 | 🟡 Minor | 开放 | 待排期 |
-| [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已排单 | T-20261126-builtin-size-index-faults（合入前追加） |
+| [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 待验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 
 ## 条目详情
 
@@ -1010,6 +1010,7 @@
 - **状态轨迹**：
   - 开放（Minor；验收线登记，本单引入的潜在缺口，当前无行为影响，守卫测试可拦）
   - → 已排单（用户 2026-11-26 定合入前修复，`agy-code` 在本单分支追加，见交接单“追加：合入前修复 `D283`”）
+  - → **已修，待独立验收**（2026-11-26 `agy-code`，`T-20261126-builtin-size-index-faults` 返工 2：在零依赖叶子 `compiler/src/core/builtin_precond_hosts.ts` 唯一定义规范宿主名与 next/10 宿主列映射，`builtin_sync.ts` 删特判查表并对未登记宿主失败关闭，`jrt.ts` `builtinHostOf`/`builtinLenForPrecond`/`checkBuiltinPreconditions` 共用常量且对 `selfLen === null` 的 `self.len()` 规则抛内部错误失败关闭；`jrt_tests.ts` 补全 13 类宿主 1:1 对齐与失败关闭守卫，导出副本 M8 实测 `[N]T`、`arena T`、`arena str` 零改 `jrt.ts` 自动生效）
 
 ## 临时措施
 

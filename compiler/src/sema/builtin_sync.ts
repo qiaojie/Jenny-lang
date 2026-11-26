@@ -13,6 +13,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { lookupBuiltinPrecondHost } from "../core/builtin_precond_hosts.ts";
 import { PANIC_LEVELS } from "../diagnostics/registry.gen.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
 import { extractSegments } from "../frontend/fence_extractor.ts";
@@ -697,14 +698,6 @@ export interface BuiltinPrecondEntry {
   readonly ownArgs: readonly number[];
 }
 
-function normalizePrecondHost(rawHost: string): string {
-  const h = rawHost.replace(/`/g, "").trim();
-  if (h === "[]T") return "Slice";
-  if (h === "arena []T") return "ArenaSlice";
-  if (h === "arena(mut) []T") return "ArenaMutSlice";
-  return h.replace(/<.*>$/, "");
-}
-
 function parseMethodParamsMeta(rawParams: string): { readonly names: string[]; readonly ownArgs: number[] } {
   const inner = rawParams.replace(/`/g, "").trim().replace(/^\(/, "").replace(/\)$/, "").trim();
   if (!inner) return { names: [], ownArgs: [] };
@@ -745,7 +738,12 @@ export function builtinPreconditionEntries(reg: ParsedBuiltinRegistry): Record<s
   for (const r of reg.methodRows) {
     const reqs = r.contracts.filter((c) => c.startsWith("requires "));
     if (reqs.length === 0) continue;
-    const host = normalizePrecondHost(r.rawHost);
+    const host = lookupBuiltinPrecondHost(r.rawHost);
+    if (host === undefined) {
+      throw new Error(
+        `builtin-sync：宿主 ${r.rawHost}（方法 ${r.rawMethods.join("/")}）含 requires 但不在 NEXT10_HOST_TO_PRECOND_HOST 映射中，请在 core/builtin_precond_hosts.ts 与 jrt.ts 同步登记（D283 失败关闭）`,
+      );
+    }
     const { names: paramNames, ownArgs } = parseMethodParamsMeta(r.rawParams);
     const hasAdditiveCapEnsures = r.contracts.some((c) => c.startsWith("ensures ") && c.includes("self.len() + "));
     for (const rawMethod of r.rawMethods) {

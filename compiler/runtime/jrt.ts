@@ -14,6 +14,7 @@
 
 import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
+import { BUILTIN_PRECOND_HOST, type BuiltinPrecondHost } from "../src/core/builtin_precond_hosts.ts";
 import {
   GlobalArenaTable,
   arenaAccess,
@@ -579,10 +580,34 @@ export function checkBuiltinIndex(
 }
 
 /**
+ * D283：按运行期接收者值形态求内建前置条件规范宿主名（取自 `core/builtin_precond_hosts.ts` 单一定义）。
+ * 与 `builtin_sync.ts` 查 `NEXT10_HOST_TO_PRECOND_HOST` 共用同一套规范名常量。
+ */
+export function builtinHostOf(base: Value): BuiltinPrecondHost | null {
+  if (isBumpArena(base)) return BUILTIN_PRECOND_HOST.BumpArena;
+  if (isArenaPtr(base)) {
+    if (base.sub === "slice") return base.mut ? BUILTIN_PRECOND_HOST.ArenaMutSlice : BUILTIN_PRECOND_HOST.ArenaSlice;
+    if (base.sub === "str") return BUILTIN_PRECOND_HOST.ArenaStr;
+    return base.mut ? BUILTIN_PRECOND_HOST.ArenaMutRef : BUILTIN_PRECOND_HOST.ArenaRef;
+  }
+  if (base !== null && typeof base === "object" && "k" in base) {
+    if (base.k === "vec") return BUILTIN_PRECOND_HOST.Vec;
+    if (base.k === "slotbuf") return BUILTIN_PRECOND_HOST.SlotBuf;
+    if (base.k === "view" && base.sb === null) return BUILTIN_PRECOND_HOST.Slice;
+    if (base.k === "rec" && base.t === "[]") return BUILTIN_PRECOND_HOST.Array;
+  }
+  if (isStr(base)) return base.sb.res === null ? BUILTIN_PRECOND_HOST.literal : BUILTIN_PRECOND_HOST.String;
+  if (isView(base) && base.sb !== null) return BUILTIN_PRECOND_HOST.str;
+  return null;
+}
+
+/**
  * G-37 / D278 / D279：内建尺寸 / 下标前置条件单一执行入口。
  * 由 `library/builtin/*.jni` 经 `builtin-sync` 生成的 `BUILTIN_PRECONDITIONS` 驱动；
  * `Runtime.callStatic` 与 `Runtime.builtin`（及直调 `arenaAt` 路径）共用此入口，零 `verify/` 依赖；
- * 故障时按 `.jni` 派生的 `ownArgs` 统一释放本次调用的 `own` 实参，不按方法名特判。
+ * 故障时按 `.jni` 派生的 `ownArgs` 统一释放本次调用的 `own` 实参，不按方法名特判；
+ * 若规则依赖 `self.len()` 而宿主尚未提供对齐的运行期长度（`selfLen === null`，如待 D170 按字节对齐的 `String/str/literal`），
+ * 立即抛内部错误失败关闭，不静默按码点或 0 检查（D283）。
  */
 export function checkBuiltinPreconditions(
   host: string,
@@ -596,6 +621,14 @@ export function checkBuiltinPreconditions(
   const key = `${host}.${method}`;
   const entry = BUILTIN_PRECONDITIONS[key];
   if (entry === undefined) return;
+  const requireSelfLen = (): bigint => {
+    if (selfLen === null) {
+      throw new Error(
+        `jrt 内部错误：内建前置条件 ${key} 需要 self.len()，但宿主 ${host} 尚未提供对齐的运行期长度（例如 String/str/literal 尚待 D170 按 UTF-8 字节对齐）@${site}`,
+      );
+    }
+    return selfLen;
+  };
   try {
     for (const r of entry.rules) {
       switch (r.kind) {
@@ -607,7 +640,7 @@ export function checkBuiltinPreconditions(
         case "size_add_cap":
           checkBuiltinSize(valOf(args[r.argIndex], site), `${key}(${r.paramName})`, site, {
             maxCap: BigInt(BUILTIN_ALLOC_CAP),
-            baseLen: selfLen ?? 0n,
+            baseLen: requireSelfLen(),
           });
           break;
         case "size_nonneg_unbounded":
@@ -616,13 +649,13 @@ export function checkBuiltinPreconditions(
           });
           break;
         case "index_lt_len":
-          checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, false, `${key}(${r.paramName})`, site);
+          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), false, `${key}(${r.paramName})`, site);
           break;
         case "index_le_len":
-          checkBuiltinIndex(valOf(args[r.argIndex], site), selfLen ?? 0n, true, `${key}(${r.paramName})`, site);
+          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), true, `${key}(${r.paramName})`, site);
           break;
         case "slice_start_len": {
-          const len = selfLen ?? 0n;
+          const len = requireSelfLen();
           const n = checkBuiltinSize(valOf(args[r.lenIndex], site), `${key}(${r.lenParam})`, site, {
             maxCap: null,
           });
@@ -1147,7 +1180,7 @@ export class Runtime {
       throw new TypeConfusion(`jrt：arena.at(i) 仅适用于 arena 切片 @${site}`);
     }
     // gen.ts 对 `s.at(i)`（含 null 空胖指针）直调 `rt.arenaAt`，与 `Runtime.builtin` 共用同一宿主键 + 长度入口
-    this.checkInstanceBuiltinPrecond(base === null ? "ArenaSlice" : undefined, base, "at", [i], site);
+    this.checkInstanceBuiltinPrecond(base === null ? BUILTIN_PRECOND_HOST.ArenaSlice : undefined, base, "at", [i], site);
     return arenaPtrAt(this.arenaHost, p, i, site);
   }
 
@@ -4304,62 +4337,60 @@ export class Runtime {
   }
 
   /**
-   * G-37 返工 R1：按接收者值形态统一求宿主键与长度，在 `Runtime.builtin`（及直调 `arenaAt`）分派前唯一一次执行
+   * G-37 返工 R1 / D283：按接收者规范宿主名求长度，在 `Runtime.builtin`（及直调 `arenaAt`）分派前唯一一次执行
    * `BUILTIN_PRECONDITIONS` 校验；仅当 `${host}.${name}` 登记了前置条件时才读取长度（无 `requires` 的方法零额外开销）。
+   * 对无长度或长度口径未按 UTF-8 字节对齐的宿主（`String` / `str` / `literal`，见 D170）返回 `null`，
+   * 若其登记了依赖 `self.len()` 的前置条件，由 `checkBuiltinPreconditions` 报内部错误失败关闭。
    */
-  private builtinHostOf(base: Value): string | null {
-    if (isBumpArena(base)) return "BumpArena";
-    if (isArenaPtr(base)) {
-      if (base.sub === "slice") return base.mut ? "ArenaMutSlice" : "ArenaSlice";
-      if (base.sub === "str") return "ArenaStr";
-      return base.mut ? "ArenaMutRef" : "ArenaRef";
+  private builtinLenForPrecond(host: BuiltinPrecondHost, base: Value, site: string): bigint | null {
+    switch (host) {
+      case BUILTIN_PRECOND_HOST.BumpArena:
+      case BUILTIN_PRECOND_HOST.ArenaRef:
+      case BUILTIN_PRECOND_HOST.ArenaMutRef:
+      case BUILTIN_PRECOND_HOST.String:
+      case BUILTIN_PRECOND_HOST.str:
+      case BUILTIN_PRECOND_HOST.literal:
+        return null;
+      case BUILTIN_PRECOND_HOST.ArenaSlice:
+      case BUILTIN_PRECOND_HOST.ArenaMutSlice:
+      case BUILTIN_PRECOND_HOST.ArenaStr:
+        if (base === null) return 0n;
+        return isArenaPtr(base) ? BigInt(base.len) : 0n;
+      case BUILTIN_PRECOND_HOST.Vec:
+        if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
+          if (!base.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
+          return BigInt(base.buf.cells.length);
+        }
+        return null;
+      case BUILTIN_PRECOND_HOST.SlotBuf:
+        if (base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
+          if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
+          let occ = 0n;
+          for (const c of base.cells) if (c !== null) occ++;
+          return occ;
+        }
+        return null;
+      case BUILTIN_PRECOND_HOST.Slice:
+        if (isView(base) && base.sb === null) {
+          return BigInt(this.viewCells(base, site).length);
+        }
+        return null;
+      case BUILTIN_PRECOND_HOST.Array:
+        if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
+          return BigInt(Object.keys(base.f).length);
+        }
+        return null;
     }
-    if (base !== null && typeof base === "object" && "k" in base) {
-      if (base.k === "vec") return "Vec";
-      if (base.k === "slotbuf") return "SlotBuf";
-      if (base.k === "view" && base.sb === null) return "Slice";
-      if (base.k === "rec" && base.t === "[]") return "Array";
-    }
-    if (isText(base)) return isStr(base) ? "String" : "str";
-    return null;
-  }
-
-  private builtinLenForPrecond(host: string, base: Value, site: string): bigint | null {
-    if (host === "BumpArena" || host === "ArenaRef" || host === "ArenaMutRef") return null;
-    if (host === "ArenaSlice" || host === "ArenaMutSlice" || host === "ArenaStr") {
-      if (base === null) return 0n;
-      return isArenaPtr(base) ? BigInt(base.len) : 0n;
-    }
-    if (host === "Vec" && base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
-      if (!base.buf.res.live) throw new Violation("UAF", `Vec 缓冲区（分配于 ${base.buf.res.site}）已释放`, site);
-      return BigInt(base.buf.cells.length);
-    }
-    if (host === "SlotBuf" && base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
-      if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
-      let occ = 0n;
-      for (const c of base.cells) if (c !== null) occ++;
-      return occ;
-    }
-    if (host === "Slice" && isView(base) && base.sb === null) {
-      return BigInt(this.viewCells(base, site).length);
-    }
-    if (host === "String" || host === "str") {
-      return BigInt([...this.text(base, site)].length);
-    }
-    if (host === "Array" && base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
-      return BigInt(Object.keys(base.f).length);
-    }
-    return null;
   }
 
   private checkInstanceBuiltinPrecond(
-    hostOverride: string | undefined,
+    hostOverride: BuiltinPrecondHost | undefined,
     base: Value,
     name: string,
     args: readonly Value[],
     site: string,
   ): void {
-    const host = hostOverride ?? this.builtinHostOf(base);
+    const host = hostOverride ?? builtinHostOf(base);
     if (host === null) return;
     if (BUILTIN_PRECONDITIONS[`${host}.${name}`] === undefined) return;
     const selfLen = this.builtinLenForPrecond(host, base, site);
