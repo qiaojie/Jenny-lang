@@ -588,6 +588,11 @@ export interface SyncInput {
   baseRef: string;
   /** 当前任务（其 issues/、runs/ 详情写入 root）；null 只重写 plan.md */
   current: string | null;
+  /**
+   * root 是否是 current 的任务分支 worktree（默认 true：current 的“当前状态”按分支内交接单推导为进行中）。
+   * 收口后在基准分支上同步时传 false：仍写 current 的详情，但状态与其他任务一样按基准分支上的 git 事实推导。
+   */
+  onTaskBranch?: boolean;
 }
 
 function writeIfChanged(root: string, relPath: string, text: string, changed: string[]): void {
@@ -630,7 +635,7 @@ export function syncPlan(inp: SyncInput): string[] {
     text.includes("<!-- ORCH:BEGIN:runs_index -->") ||
     /^##\s+2\.\s+实施步骤/m.test(text)
   );
-  const st = ticketStates(root, spec, inp.baseRef, inp.current);
+  const st = ticketStates(root, spec, inp.baseRef, inp.onTaskBranch === false ? null : inp.current);
   if (isV1) {
     text = upsertAnchor(text, "tasks", renderTasks(spec, state, st), { num: 2, heading: "实施步骤与任务总表" });
     text = upsertAnchor(text, "checklist", renderChecklist(spec, state), { num: 3, heading: "逐任务步骤检查清单" });

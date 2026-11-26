@@ -889,7 +889,7 @@ async function case7b(): Promise<void> {
     const before = formatStatus(ctx);
     expect("未合入时 status 不收口：仍是 BLOCKED_HUMAN，worktree 仍在", ta.state === "BLOCKED_HUMAN" && existsSync(ta.worktreePath!) && !before.includes("已自动收口"), before);
     const wt = ta.worktreePath!;
-    userMergeInWork(e, TA);
+    const mergeTip = userMergeInWork(e, TA);
     const out = formatStatus(ctx);
     const saved = JSON.parse(get(e.work, ".orchestrator/state/" + BATCH + ".json")) as { tasks: Record<string, { state: string; block: unknown }> };
     expect("合入后 status 自动收口：BLOCKED_HUMAN（合并门禁）→ MERGED，清理 worktree / 本地分支 / 锁，决策单索引记已拍板，状态已持久化",
@@ -899,6 +899,32 @@ async function case7b(): Promise<void> {
       saved.tasks[TA]!.state === "MERGED" && saved.tasks[TA]!.block === null &&
       !e.runner.cmds.includes("regress-full-cli"),
       out + "\n" + JSON.stringify({ state: ta.state, block: ta.block, wtPath: ta.worktreePath, wtExists: existsSync(wt), branch: G(e.work, ["branch", "--list", "orch/" + TA]).trim(), lock: existsSync(join(e.work, ".orchestrator/locks/" + TA + ".lock")), log: ta.decisionLog, q, saved: { s: saved.tasks[TA]!.state, b: saved.tasks[TA]!.block }, cmds: e.runner.cmds }));
+    // plan.md 收口同步：批次中途不提交；批次结束后主检出干净才在本地 develop 提交，且不推送、不重复
+    const headOf = (): string => G(e.work, ["rev-parse", "HEAD"]).trim();
+    expect("批次中途收口（第 2 单仍排队）：不在本地 develop 提交 plan.md，只记待同步标记",
+      ta.planSyncPending === true && headOf() === mergeTip && !out.includes("收口同步"), out);
+    ctx.state.tasks[TB]!.state = "ABORTED";
+    put(e.work, "lib/shared.txt", "dirty\n");
+    const dirtyOut = formatStatus(ctx);
+    expect("批次已结束但主检出有未提交改动：不提交、提示原因、保留待同步标记",
+      dirtyOut.includes("收口同步未执行") && dirtyOut.includes("未提交改动") && headOf() === mergeTip && ta.planSyncPending === true, dirtyOut);
+    G(e.work, ["checkout", "--", "lib/shared.txt"]);
+    const syncOut = formatStatus(ctx);
+    const files = G(e.work, ["show", "--name-only", "--format=", "HEAD"]).split("\n").map((s) => s.trim()).filter((s) => s !== "");
+    const body = G(e.work, ["log", "-1", "--format=%B"]);
+    const rowA = get(e.work, BATCH_REL + "/plan.md").split("\n").find((l) => l.startsWith("| " + TA + " |")) ?? "";
+    expect("批次结束且主检出干净：本地 develop 新增 1 个收口同步提交（只含本批次 plan.md / runs / issues，带 Task 尾标），任务行为已验收/已关闭、已并入 develop，未推送",
+      syncOut.includes("提交收口同步 plan.md") && syncOut.includes("未推送") &&
+      G(e.work, ["rev-list", "--count", mergeTip + "..HEAD"]).trim() === "1" &&
+      body.includes("收口同步 plan.md（" + TA + " → MERGED）") && body.includes("Task: " + TA) &&
+      files.includes(BATCH_REL + "/plan.md") && files.every((f) => f.startsWith(BATCH_REL + "/")) &&
+      rowA.includes("已验收/已关闭") && rowA.includes("已并入 develop") &&
+      originRef(e, "refs/heads/develop") === mergeTip && ta.planSyncPending === false &&
+      G(e.work, ["status", "--porcelain", "--untracked-files=no"]).trim() === "",
+      syncOut + "\n" + body + "\n" + files.join(",") + "\n" + rowA);
+    const afterSync = headOf();
+    const again = formatStatus(ctx);
+    expect("再跑 status 不重复提交", headOf() === afterSync && !again.includes("收口同步"), again);
   }
   // B：未拍板、用户直接合入后 retry → 直接收口，不重跑预演、不往任务分支追加提交
   {

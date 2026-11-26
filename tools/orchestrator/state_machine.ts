@@ -16,7 +16,7 @@
 // ============================================================================
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { allocLedgerIds, applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { checkLedgerAppendOnly, git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
@@ -1463,6 +1463,7 @@ async function finishMerged(ctx: OrchContext, t: TaskRunState, note: string): Pr
   }
   removeLock(ctx.root, t.id);
   t.worktreePath = null;
+  t.planSyncPending = true;
   transition(ctx, t, "MERGED", note);
   return "merged";
 }
@@ -1851,6 +1852,7 @@ export function reconcileMergedTasks(root: string, spec: BatchSpec, state: Batch
     t.worktreePath = null;
     t.history.push({ at: nowIso, from, to: "MERGED", note: "status 核对已合入 " + spec.base_branch + "，已自动清理 worktree 与锁" });
     t.state = "MERGED";
+    t.planSyncPending = true;
     t.updatedAt = nowIso;
     reconciled.push(t.id);
   }
@@ -1858,6 +1860,71 @@ export function reconcileMergedTasks(root: string, spec: BatchSpec, state: Batch
     new Store(root, spec.batch_id).save(state, nowIso);
   }
   return reconciled;
+}
+
+export interface BasePlanSync {
+  /** 本次在本地基准分支上新建的收口提交（短 sha） */
+  commits: string[];
+  /** 有待同步任务但未提交的原因（交 status 提示；处理后重跑 status 即重试） */
+  skipped?: string;
+}
+
+/**
+ * 批次收口同步：批次全部任务结束（MERGED / ABORTED）后，把 plan.md 与待同步任务的 runs / issues 详情提交到主检出的本地基准分支，**只提交、不推送**
+ * （用户 2026-11-26 授权）。任务 worktree 已清理，plan.md 只能落到基准分支。
+ * 批次中途不提交：后续任务分支会整段重写 plan.md，基准分支上先提交一份会让后续分支合入时冲突；中途收口的单由下一单分支顺带同步。
+ * 守卫：后台进程未运行；主检出在本地基准分支上、无进行中的 merge / rebase / cherry-pick / revert、已追踪文件无改动、已包含远端基准。不满足则不写，返回原因。
+ */
+export function syncClosedBatchPlan(root: string, spec: BatchSpec, state: BatchState, nowIso: string): BasePlanSync {
+  const pending = spec.tasks.map((s) => state.tasks[s.id]).filter((t): t is TaskRunState => t !== undefined && t.planSyncPending === true);
+  if (pending.length === 0) return { commits: [] };
+  const finished = spec.tasks.every((s) => { const st = state.tasks[s.id]?.state; return st === "MERGED" || st === "ABORTED"; });
+  if (!finished) return { commits: [] };
+  const rt = readRuntime(root, spec.batch_id);
+  if (rt !== null && rt.status === "running" && pidAlive(rt.pid)) return { commits: [], skipped: "批次后台进程仍在运行" };
+  const local = spec.base_branch.startsWith("origin/") ? spec.base_branch.slice("origin/".length) : spec.base_branch;
+  const head = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
+  if (head !== local) return { commits: [], skipped: "主检出不在 " + local + " 上（当前 " + (head === "" ? "游离 HEAD" : head) + "）" };
+  for (const p of ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply"]) {
+    const gp = git(root, ["rev-parse", "--git-path", p]).out.trim();
+    if (gp !== "" && existsSync(isAbsolute(gp) ? gp : join(root, gp))) return { commits: [], skipped: "主检出有进行中的 git 操作（" + p + "）" };
+  }
+  if (git(root, ["status", "--porcelain", "--untracked-files=no"]).out.trim() !== "") return { commits: [], skipped: "主检出有未提交改动" };
+  if (spec.base_branch !== local && git(root, ["rev-parse", "--verify", "--quiet", spec.base_branch]).code === 0 &&
+      git(root, ["merge-base", "--is-ancestor", spec.base_branch, "HEAD"]).code !== 0) {
+    return { commits: [], skipped: "本地 " + local + " 未包含 " + spec.base_branch + "（先 git pull）" };
+  }
+  const commits: string[] = [];
+  for (const t of pending) {
+    const ts = spec.tasks.find((s) => s.id === t.id)!;
+    const changed = syncPlan({ root, spec, state, baseRef: spec.base_branch, current: t.id, onTaskBranch: false });
+    if (changed.length > 0) {
+      git(root, ["add", "--", ...changed]);
+      if (git(root, ["diff", "--cached", "--quiet"]).code !== 0) {
+        const agentId = effectiveDefaults(spec, ts).accept_agent_id;
+        const msg = "[" + agentId + "] docs(orchestrator): 收口同步 plan.md（" + t.id + " → MERGED）\n\nAgent: " + agentId + "\nTask: " + t.id + "\nCo-Authored-By: Jenny Orchestrator <orchestrator@jenny.invalid>\n";
+        const r = git(root, [...BOT_IDENT, "commit", "-q", "--no-verify", "-m", msg]);
+        if (r.code !== 0) {
+          git(root, ["reset", "-q", "--", ...changed]);
+          git(root, ["checkout", "--", ...changed.filter((f) => git(root, ["ls-files", "--error-unmatch", "--", f]).code === 0)]);
+          if (commits.length > 0) new Store(root, spec.batch_id).save(state, nowIso);
+          return { commits, skipped: "提交失败：" + r.err.trim().split("\n")[0] };
+        }
+        commits.push(shortOf(headOf(root)));
+      }
+    }
+    t.planSyncPending = false;
+    t.updatedAt = nowIso;
+  }
+  new Store(root, spec.batch_id).save(state, nowIso);
+  return { commits };
+}
+
+function basePlanSyncLine(bid: string, base: string, r: BasePlanSync): string | null {
+  const local = base.startsWith("origin/") ? base.slice("origin/".length) : base;
+  if (r.commits.length > 0) return "（批次 " + bid + " 已全部结束：已在本地 " + local + " 提交收口同步 plan.md（" + r.commits.join("、") + "），未推送，请 git push origin " + local + "）";
+  if (r.skipped !== undefined) return "（批次 " + bid + " 的 plan.md 收口同步未执行：" + r.skipped + "；处理后重跑 status 即可）";
+  return null;
 }
 
 export function formatStatus(ctx: OrchContext): string {
@@ -1871,6 +1938,8 @@ export function formatStatus(ctx: OrchContext): string {
     "运行态：" + formatRuntimeSummary(rt, now) + "  plan：" + livePlanPath(ctx.spec.batch_id, allTasks),
   ];
   if (reconciled.length > 0) L.push("（已自动收口合入并清理 worktree：" + reconciled.join("、") + " → MERGED）");
+  const syncLine = basePlanSyncLine(ctx.spec.batch_id, ctx.spec.base_branch, syncClosedBatchPlan(ctx.root, ctx.spec, ctx.state, nowDate.toISOString()));
+  if (syncLine !== null) L.push(syncLine);
   L.push("");
   for (const s of ctx.spec.tasks) {
     const t = ctx.state.tasks[s.id]!;
@@ -1895,6 +1964,7 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
   const blockedList: string[] = [];
   const readyList: string[] = [];
   const autoReconciled: string[] = [];
+  const planSyncLines: string[] = [];
   let shown = 0;
   let skippedDone = 0;
   let rebuiltCount = 0;
@@ -1911,6 +1981,8 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
       rebuiltFromGit = true;
     } else {
       autoReconciled.push(...reconcileMergedTasks(o.root, spec, st, nowIso));
+      const syncLine = basePlanSyncLine(bid, spec.base_branch, syncClosedBatchPlan(o.root, spec, st, nowIso));
+      if (syncLine !== null) planSyncLines.push(syncLine);
     }
     const tasks = spec.tasks.map((ts) => st.tasks[ts.id] ?? newTaskState(ts.id, nowIso));
     const hasNonPending = tasks.some((t) => t.state !== "PENDING");
@@ -1934,8 +2006,9 @@ export function formatGlobalStatus(o: { root: string; all?: boolean; now?: () =>
     L.push("");
   }
 
+  if (planSyncLines.length > 0) L.unshift(...planSyncLines, "");
   if (autoReconciled.length > 0) {
-    L.unshift("（已自动收口合入并清理 worktree：" + autoReconciled.join("、") + " → MERGED）", "");
+    L.unshift("（已自动收口合入并清理 worktree：" + autoReconciled.join("、") + " → MERGED）", ...(planSyncLines.length > 0 ? [] : [""]));
   }
   if (shown === 0) {
     L.push(skippedDone > 0 ? "当前没有活跃批次（已隐藏 " + skippedDone + " 个已结束的历史批次，加 --all 查看全部）。" : "当前仓库内没有任何编排批次。");

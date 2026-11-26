@@ -437,6 +437,8 @@ export interface TaskRunState {
   testMsTotal?: number;
   /** 结构化步骤账单（plan.md 附 2 / 附 3、runs/、status、飞书卡片共用真值源） */
   stepLogs?: StepLogEntry[];
+  /** 已收口为 MERGED、但批次 plan.md 尚未同步到基准分支（worktree 已清理，无处提交）；批次全部结束后由 status 在本地基准分支补提交 */
+  planSyncPending?: boolean;
   /** 开工预检已被用户人工拍板放行（避免 resume 回 PENDING 后再次触发预检循环） */
   prestartApproved?: boolean;
   /** 本阶段首次进入时的分支 HEAD（用于跨超时/重试续跑时识别该阶段已产生的真实实施提交，防二次熔断） */

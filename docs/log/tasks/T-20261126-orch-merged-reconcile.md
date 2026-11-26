@@ -51,3 +51,45 @@ V1 单测新增用例组 7b（`blockAtMergeConflict` 造冲突暂停，`userMerg
 ## 6. 流程摩擦
 
 - `decideTask` 会替换 `ctx.state` 对象，调用方在拍板前取的 `TaskRunState` 引用会过期（单测 7b 首版因此误判，已改为拍板后重取）。不影响 CLI，属测试编写注意点。
+
+---
+
+## 7. 第 2 轮：批次收口时同步 plan.md（用户 2026-11-26 确认推荐方案）
+
+### 7.1 问题与方案
+
+收口时任务 worktree 已删，`plan.md` 无处提交；中途的单靠下一单分支顺带同步，批次最后一单在 `develop` 上永远停在收口前（`858c2d49` 曾手工对齐 5 份 plan.md）。用户授权 `status` 在本地 `develop` 提交同步（只提交不推送），AGENTS.md 铁律 10 已补授权。
+
+实施时发现方案需收紧：后续任务分支会整段重写 `plan.md`，若在批次中途就往 `develop` 提交、而用户推送前已开下一单，下一单合入时会在 `plan.md` 上冲突。故**只在批次全部结束（MERGED / ABORTED）后提交**，中途维持“下一单分支顺带同步”。这是对已确认方案的收紧（只少提交、不少同步面），已在交付说明中告知用户。
+
+### 7.2 修法（根本解决，无临时补丁）
+
+- `TaskRunState.planSyncPending`：`finishMerged`（`run` / `retry` 收口）与 `reconcileMergedTasks`（`status` 收口）置位。
+- `syncClosedBatchPlan(root, spec, state, nowIso)`：有待同步单且批次全部结束时，依次检查守卫（后台进程未运行、主检出在本地基准分支、无进行中的 merge / cherry-pick / revert / rebase、已追踪文件无改动、已包含 `origin/develop`），逐单 `syncPlan` 并提交 `[<验收 Agent>] docs(orchestrator): 收口同步 plan.md（<TaskID> → MERGED）`（`Task:` 尾标，`--no-verify`，机器人身份）后清标记并落盘；守卫不满足返回原因，标记保留，下次 `status` 重试；提交失败回滚暂存与工作区改动。
+- 单批 `formatStatus` 与全局 `formatGlobalStatus` 收口后调用，输出“已在本地 develop 提交收口同步 plan.md（sha），未推送，请 git push origin develop”或未执行原因。
+- `syncPlan` 新增 `onTaskBranch`（默认 true）：基准分支上同步传 false，否则该单“当前状态”会按分支内交接单推导成“已验收待合入”。
+
+### 7.3 测试
+
+| 断言 | 撤回变异 M1（`syncClosedBatchPlan` 直接返回） | 修后 |
+| :--- | :--- | :--- |
+| V1 7b-A 批次中途收口不提交、只记标记 | ✅ | ✅ |
+| V1 7b-A 批次结束但工作区脏：不提交、提示原因、保留标记 | ❌ | ✅ |
+| V1 7b-A 批次结束且干净：本地 develop 新增 1 个提交，只含本批次目录、带 Task 尾标，任务行已验收/已关闭、已并入 develop，未推送 | ❌ | ✅ |
+| V1 7b-A 再跑 status 不重复提交 | ✅ | ✅ |
+| V1.1 用例 12 全局 status 收口后提交收口同步、不推送 | ❌ | ✅ |
+
+首版实现漏了 `onTaskBranch`，第 3 条断言抓到“当前状态”列为“已验收待合入”，补上后通过。
+
+### 7.4 实测（工作区态，提交前）
+
+- `cd tools && npm run typecheck`：0 错误
+- `orchestrator_v1_test.ts`：172 / 172；`orchestrator_v1_1_test.ts`：139 / 139
+- `preflight_hooks_tickets_test.ts`：121 / 121；`ledger_seq_test.ts`：12 / 12
+- 撤回变异 M1（导出副本）：V1 红 2 条、V1.1 红 1 条，即上表 ❌ 三格
+
+### 7.5 需留意事项（告知）
+
+- 现网 `B-20261125-s2-wave1b`：`T-20261125-d242-d245-decl-rules` 是批次最后一单。本修复合入后执行 `status` 会收口该单，并在主检出干净且在 `develop` 上时提交一次 plan.md 收口同步，需你推送。
+- 批次中途手动合入的单（`status` 收口）若后续任务长期不跑，`develop` 上的 `plan.md` 会一直停在收口前，直到批次结束。
+- 决策单文件（`decisions/*_Q*.md`）不在收口同步范围：暂停中未拍板就被手动合入的单，`develop` 上的决策单仍显示待拍板（`plan.md` 决策索引已记为已拍板）。

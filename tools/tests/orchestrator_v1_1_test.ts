@@ -1293,6 +1293,12 @@ function case12(): void {
     !existsSync(wt) &&
     !existsSync(join(repo, ".orchestrator/locks/T-20261122-am.lock")),
     JSON.stringify({ afterOut, saved: saved.tasks["T-20261122-am"], wtExists: existsSync(wt) }));
+  // 单任务批次收口即全部结束：全局 status 顺带在本地 develop 提交 plan.md 收口同步，不推送
+  const subj = G(repo, ["log", "-1", "--format=%s"]);
+  expect("全局 status 收口后批次已全部结束：在本地 develop 提交 plan.md 收口同步并提示待推送，origin/develop 不动",
+    afterOut.includes("提交收口同步 plan.md") && afterOut.includes("未推送") && subj.includes("收口同步 plan.md（T-20261122-am → MERGED）") &&
+    G(repo, ["rev-parse", "origin/develop"]).trim() === G(repo, ["rev-parse", "HEAD~1"]).trim(),
+    afterOut + "\n" + subj);
 }
 
 // ---------------------------------------------------------------------------
