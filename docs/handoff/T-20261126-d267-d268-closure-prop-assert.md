@@ -207,3 +207,22 @@ pub fn ok() -> i64 {
 - **说明：** 继续
 - **拍板人与时间：** human，2026-11-26 12:17:23 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/decisions/T-20261126-d267-d268-closure-prop-assert_Q3.md`
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工处理（提交 `22813fef`）**：
+  - **R1（根本修复）**：将 `compiler/src/resolve/stamp_package.ts` `stampInputs` 同物理文件 `.jni` 围栏配对改为单向（`isBlueprintTestSeg` 仅允许无 `module` 头的 `jenny_test` 段单向以同文件 `jenny_decl` 为蓝图，`jenny_decl` / `.jn` 不再反向纳入测试段），彻底阻断配对 `.jn` 私有 `fn assert` 泄漏到 `.jni` 测试区；并在 `compiler/tests/runtime/exec_tests.ts` 新增 `a5e`/`a5c` 同构锁（测试区走内建 `pass`，`.jn` 内仍调私有函数）。
+  - **R2（补齐测试锁）**：新增语料 `compiler/tests/spec_corpus/E0345/E0345-P94.jn`（未装载外部导入 `import extpkg.m.{assert}` 调用 `assert(1)` 与 `assert(1, 2)`），锁死 `call_sig.ts` 与 `check.ts:1179` 经 `isBuiltinAssertCall` 判定外部成员。
+  - **台账同步**：`docs/ledger/compiler.md` 在 `D268` 状态轨迹末尾追加返工 2 记录，并按复核验收报告告知 #4 将卷首连号上限由 `D270` 更新为 `D271`（对齐验收新增的 `D271`）。
+- **返工 2 提交态验证实测（`git archive HEAD` 导出副本，`22813fef`）**：
+  - 验收探针：`a5e_private_sig` / `a5c_paired_private_test` `check` 0 错、`run case.jni` 1/1 **pass**；`a5_paired` 仍 `fault(INDEX_OUT_OF_BOUNDS)`、`a5f_pub_sig` 仍报 `E0345`；
+  - `node tools/regress.ts --full`：**41 / 41 项通过 + `E16x` 交叉校验通过**（183.7s；`E16` `run 2094/2094`、`E16x` 2123×5 差异 0、`E20` 94 passed、`E23`/`E24` 健全性缺陷 0/0、`E41` 74 例分歧 0）；
+  - `node tools/regress.ts --catalog`：309 / 309 一致；
+  - `node tools/fuzz.ts --n 3000 --seed 202611262 --show 0`：种子 `1961`，变异体 `2451`（跳过 `549`），**健全性缺陷 0（内存）/ 0（类型）**，`R5b` 0；
+  - `impact_scan`（merge-base `dc451210` → `22813fef`）：可比 4876，相同 4875，**新增拒绝 0**，**新增接受 1**（`s6_closure_propagate.jn`），其他诊断变化 0；
+  - `patch_census`（相对 `dc451210`）：全部 7 项零增长（`S=51/+0, F=21/+0, T=6/+0, R=301/+0, W=106/+0, K=38/+0, G=9/+0`）；
+  - 撤回变异 **M5**（撤回 R1 退回双向配对）：`exec_tests.ts` 用例 #94 转红（`illtyped !== pass`）；撤回变异 **M6**（撤回 R2 `call_sig.ts` 退回 `c.name === "assert"`）：`spec_corpus --strict --code E0345` `E0345-P94` 转红（多 `E0345`）。
+- 详细实测见 [任务日志](../log/tasks/T-20261126-d267-d268-closure-prop-assert.md) §9。

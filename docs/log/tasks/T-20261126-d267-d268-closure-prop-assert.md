@@ -160,3 +160,33 @@
   - `node tools/fuzz.ts --n 3000 --seed 775151000 --show 0`：语料种子 `1960`（相对 `1969` 筛出上述 9 个目录），变异体 `2430`（跳过 `570`），参考执行累计 291658 步，**健全性缺陷 0（内存）/ 0（类型）**，`R5b` 不可达语句变多 0；
   - **撤回变异 M4**（导出副本退回 `.jn` 个数 `> 1`）：种子池回到 `1969`，种子 `775151000` 立刻转红并复现 `E0207/E0207-P24` 假阳性类型缺陷（`健全性缺陷 0（内存）/ 1（类型）`）。
 - **需留意事项补充**：新登记并随本返工修复台账 **`D270`**（`fuzz.ts` 种子池 `1969 → 1960`，9 个含异茎纯 `.jni` 兄弟模块的同包目录退出 fuzz 覆盖；长期内存多模块包装载未排期）。
+
+---
+
+## 9. 返工轮 2（决策 Q3 选 A）：R1 `stampInputs` 单向配对 + R2 `call_sig.ts` 测试锁
+
+- **触发**：独立复核验收报告 [`2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md`](../../tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework.md)（`claude-acceptance`，2026-11-26）确认 `D267`、`D270` 合格，同时发现两项返工点（用户决策 Q3 选 A 批准返工）：
+  1. **R1（`D268` 引入健全性缺陷，1 处）**：`resolve/stamp_package.ts` `stampInputs` 首轮新增的同文件 `.jni` 围栏配对是双向的，导致 `jenny_decl` 把 `jenny_test` 纳入 `pair`，在 `.jn` 配对解析时把 `.jn` **私有** `fn assert` 的 `declKey` 反向写到 `jenny_test` 的 `assert(true)` 上（探针 `a5e` 检查 0 错误、`run case.jni` 报 `illtyped`；`a5c` 检查 0 错误、`run case.jni` 报 `fault`）；
+  2. **R2（测试锁缺口，X4）**：`verify/decl_check/call_sig.ts:164` 改用 `isBuiltinAssertCall` 尚无定向语料锁（撤回为 `c.name === "assert"` 时现有回归不转红）。
+- **G2 先红与根因修复（提交 `22813fef`）**：
+  - **R1（根本修复）**：先在 `compiler/tests/runtime/exec_tests.ts` 补 `a5e` / `a5c` 同构锁并跑红（`actual: 'illtyped', expected: 'pass'`）；再将 `compiler/src/resolve/stamp_package.ts` `stampInputs` 改为单向配对——以 `isBlueprintTestSeg(m)`（`m.module === null && m.items.length > 0 && m.items.every(it => it.kind === "BlueprintTestBlock" || it.kind === "BlueprintAssert")`）识别无 `module` 头的测试段，仅测试段单向把同文件非测试段（`jenny_decl`）作为蓝图，`jenny_decl` / `.jn` 绝不反向把测试段纳入蓝图；
+  - **R2（补锁）**：新增语料 `compiler/tests/spec_corpus/E0345/E0345-P94.jn`（`import extpkg.m.{assert}` 后调用 `assert(1)` 与 `assert(1, 2)`，`expect: -`，`exec: skip 依赖未装载，外部成员不可执行`），锁死 `call_sig.ts` 与 `check.ts:1179` 经 `isBuiltinAssertCall` 识别外部成员导入而非内建 `assert(bool)`。
+- **验收探针实测（`docs/tests/2026-11-26_d267_d268_closure_prop_assert_acceptance_rework_probes/`）**：
+  - `a5e_private_sig/case.jni`：`check` 0 错误、`run` 1/1 **pass**（原 `illtyped`）；
+  - `a5c_paired_private_test/case.jni`：`check` 0 错误、`run` 1/1 **pass**（原 `fault`）；
+  - `a5_paired/case.jni`：`check` 0 错误、`run` **fault** `INDEX_OUT_OF_BOUNDS`（公开 `pub fn assert` 遮蔽保持生效）；
+  - `a5f_pub_sig/case.jni`：`check` 1 错误 `E0345_TYPE_MISMATCH`、`run` 拒绝（公开签名检查保持生效）。
+- **返工 2 提交态全量验证实测（`git archive HEAD` 导出副本，`22813fef`）**：
+  - `node tools/regress.ts --full`：**41 / 41 项通过 + `E16x` 交叉校验通过**（总耗时 183.7s）：
+    - `E16` 规范语料：共 2123 条，`run 2094/2094` 通过（含新增 `E0345-P94`）；`E16x`：2123 条 × 5 遍差异 0（12.5s）；
+    - `E18` `jrt_tests.ts`：94 passed；`E19` `typecheck`：0 错误；`E20` `exec_tests.ts`：94 passed（含新增 R1 `a5e`/`a5c` 同构锁）；
+    - `E23` 差分：健全性缺陷 0（内存）/ 0（类型）；`E24` 差分模糊：健全性缺陷 0 / 0；`E34` 能力缺口门禁：2207 个单元，capability 跳过 0 次；`E41`：74 例分歧 0，例外 0；
+  - `node tools/regress.ts --catalog`：出处 309 个 ID，清单 309 个 ID，一致；
+  - `node tools/fuzz.ts --n 3000 --seed 202611262 --show 0`：语料种子 `1961`，变异体 `2451`（跳过 `549`），参考执行累计 `389477` 步，**健全性缺陷 0（内存）/ 0（类型）**，`R5b` 不可达语句变多 0；
+  - `node tools/impact_scan.ts`（merge-base `dc451210` → `22813fef` 导出副本）：可比 4876 个，相同 4875，**新增拒绝 0**，**新增接受 1**（仅 `s6_closure_propagate.jn`），其他诊断变化 0（只在当前树 49 个，含本单语料与验收探针）；
+  - `python3 docs/tests/patch_census.py`（merge-base `dc451210` → `22813fef` 导出副本）：`S=51 (+0)`、`F=21 (+0)`、`T=6 (+0)`、`R=301 (+0)`、`W=106 (+0)`、`K=38 (+0)`、`G=9 (+0)`，**全部 7 项零增长**；
+  - **撤回变异 M5（导出副本撤回 R1 `stamp_package.ts` 退回双向配对）**：`exec_tests.ts` 用例 #94 立刻转红（`M5_EXIT=1`，`AssertionError: a5e 同构：测试区 assert(true) 须走内建并 pass，实际：illtyped jrt：boolean 不能定型为 i64`）；
+  - **撤回变异 M6（导出副本撤回 R2 `call_sig.ts:164` 退回 `if (c.name === "assert")`）**：`spec_corpus --strict --code E0345` 立刻转红（`M6_EXIT=1`，`E0345-P94` 失败：`多 E0345`，`run 2093/2094`）。
+- **需留意事项补充**：
+  - 按复核验收报告告知 #4，顺手将 `docs/ledger/compiler.md` 卷首连号上限由 `D270` 更新为 `D271`（对齐验收线新增的 `D271` 条目）；
+  - `D268` 台账状态轨迹仅追加“返工 2 已修，待独立验收”新子项，既有历史行未改动；`D271`（基线既有）不在本单范围内，保持开放。
