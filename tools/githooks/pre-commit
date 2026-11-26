@@ -9,7 +9,9 @@
 #   2. 暂存区触及 docs/design/specs/、library/builtin/、compiler/src/、compiler/tests/spec_corpus/ 时，
 #      跑 grammar-check、diag-check、attr-check、builtin-check，真值源漂移就拒绝提交；
 #   3. 暂存区触及 tools/**/*.ts（不含 tools/vscode-jenny/）且有 compiler/node_modules/typescript 时，跑 tools 类型检查
-#      （node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json），有错误就拒绝提交。
+#      （node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json），有错误就拒绝提交；
+#   4. 当前分支是验收分支 orch/<TaskID>-acc 时，按 tools/orchestrator/accept_rules.ts 的唯一规则检查暂存区每个改动，越界就拒绝
+#      （编排器只为验收子进程注入 core.hooksPath 启用本钩子）。
 # 应急跳过：JENNY_SKIP_HOOKS=1 git commit …（会打印一行跳过提示）
 # 注意：*-check 检查的是工作树，不是暂存区；用 git add -p 只暂存一部分时请自己留意。
 # ============================================================================

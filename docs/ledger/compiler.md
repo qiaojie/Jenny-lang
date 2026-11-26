@@ -668,6 +668,8 @@
   - → 2026-11-25（`claude-acceptance`）：`develop` @ `e433041b` 复现（[探针](../tests/2026-11-25_wave1b_repro/d242.jn)），排入批次 `B-20261125-s2-wave1b`第 3 单 [`T-20261125-d242-d245-decl-rules`](../handoff/T-20261125-d242-d245-decl-rules.md)；状态：开放（已排单）
   - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules`）：已修，自检通过待独立验收（`c6aa87dc`、`97ebc50a`；模式类型头相容校验收敛至 `checkPatternShape` 唯一定义处，按用户 Q1 拍板落地 Q1–Q4 口径，补齐 27 条正反例含五维探针）
   - → **已验收（根本，报告 2026-11-26_d242_d245_decl_rules_acceptance_rework2.md）**
+  - → 2026-11-26（`agy-design`，`T-20261126-pattern-head-spec-backfill`）：规范已回填（本单，core/01 §1.4、next/00 §5.1、core/02 §2.3.1、next/01 §2.3、next/05 §2.3/§4.1、next/08）
+  - → **规范回填已验收（根本，报告 2026-11-26_pattern_head_spec_backfill_acceptance.md）**
 
 ### D245
 
@@ -686,6 +688,8 @@
   - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules` 返工 2）：按 Q3 拍板修复 F1 模块限定静态根识别（`7900109f`；`resolver.ts` `declRefs` + `declKeyOf` 声明身份统一识别本地/导入/模块限定静态，补齐 11 条跨包与同包兄弟模块语料，撤回变异全红），自检通过待独立验收
   - → 2026-11-26（`agy-code`，`T-20261125-d242-d245-decl-rules` 返工 3）：按 Q4 拍板选 A 完成结构修复（`42c456bc`；静态按声明身份键登记为 `ownership_checker` 顶层只读非拥有绑定，撤除全部四处 `model.statics` 特判，闭包捕获接入声明身份 `srcName`，补齐 10 条 return/own/copy 捕获语料，撤回静态绑定层 M9 使 21/21 静态反例全红），自检通过待独立验收
   - → **已验收（根本，报告 2026-11-26_d242_d245_decl_rules_acceptance_rework2.md）**
+  - → 2026-11-26（`agy-design`，`T-20261126-pattern-head-spec-backfill`）：规范已回填（本单，core/02 §3.1/§3.4/§4.6、next/08）
+  - → **规范回填已验收（根本，报告 2026-11-26_pattern_head_spec_backfill_acceptance.md）**
 
 ### D249
 
@@ -947,6 +951,8 @@
 - **修法 / 关闭条件**：补非静态正反例语料（拥有局部移交后再用 `E0201`、只读形参 `E0211`、临时值初值零诊断），撤回 M10c 时须变红
 - **状态轨迹**：
   - 开放（Minor，语料缺口；行为已随 `T-20261125-d242-d245-decl-rules` 返工 3 改正，待补语料锁定）
+  - → 2026-11-26（`agy-design`，`T-20261126-pattern-head-spec-backfill`）：规范部分已回填（core/02 §4.6、next/08 `E0211`），语料仍待补
+  - → 规范部分已验收（报告 2026-11-26_pattern_head_spec_backfill_acceptance.md）；非静态语料仍待补，条目保持开放
 
 ### D278
 

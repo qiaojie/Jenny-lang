@@ -1,0 +1,8 @@
+// probe: h14
+// 断言：core/02 §3.1 第 9 条新文：按值移出静态字段报 E0211
+// 期望：E0211
+
+struct Doc { n: i64, v: Vec<i64> }
+@tls static T_DOC: Doc = Doc { n: 7, v: Vec.new() }
+
+fn bad() -> Vec<i64> { return T_DOC.v }

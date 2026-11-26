@@ -11,7 +11,8 @@
 // 十组用例（对应交接单“自动化 Mock 单测”）：
 //   1 validate 静态校验   2 9 态全链路 + PASS_WITH_NOTES + 合入后 MERGED 并拉起下一单   3 断点重启与状态缓存重建
 //   4 超时保留现场与 retry（含 LocalRunner 真调 fake CLI）   5 PREFLIGHT 退出码 2 决策门与 decide 闭环、机械失败重试上限
-//   6 返工上限与健全性零容忍熔断、回执非法熔断   6b 返工计数与验收线判定自动续返工   7 MERGE_GATE 预演合并冲突熔断
+//   6 返工上限与健全性零容忍熔断、回执非法熔断   6b 返工计数与验收线判定自动续返工   6c 验收线自己提交：收单检查、续接一次、越界熔断
+//   7 MERGE_GATE 预演合并冲突熔断
 //   7b 冲突后用户已手动合入：status / retry / MERGE_GATE 直接收口   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
 // ============================================================================
@@ -26,8 +27,9 @@ import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWe
 import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
-import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, syncBackAcceptance, type OrchContext } from "../orchestrator/state_machine.ts";
+import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
 import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
@@ -86,8 +88,22 @@ interface QueueItem {
   sessionId?: string;
   /** 验收线：不写交接单结论（测主控补写） */
   noConclusion?: boolean;
-  /** 验收线：在导出副本里越界改 compiler/ */
+  /** 验收线：在验收 worktree 里越界改 compiler/ 并提交 */
   violate?: boolean;
+  /** 验收线：新建后续交接单 docs/handoff/<id>.md（事故重放） */
+  newHandoff?: string;
+  /** 验收线：改写本单交接单前文（标题行） */
+  rewriteHandoff?: boolean;
+  /** 验收线（续接时）：删掉越界的 compiler/src/evil.ts 并追加修正提交 */
+  fixViolation?: boolean;
+  /** 验收线：提交前 git reset --soft HEAD~1，使 acc 不再是起点的后代 */
+  resetBack?: boolean;
+  /** 验收线：提交后再造一个合并提交 */
+  mergeCommit?: boolean;
+  /** 验收线：写了产出但不提交 */
+  noCommitAcc?: boolean;
+  /** 验收线：新登记台账仍用占位号 D_NEW_1（测主控收单兜底领号替换） */
+  placeholder?: boolean;
   /** 实施线：不产生提交（测“回执与 git 事实不符”） */
   noCommit?: boolean;
   /** 在返回回执之前执行（如模拟用户在这期间推进 develop） */
@@ -110,7 +126,7 @@ interface Scn {
   onAgent?: (stage: TaskState, task: string) => void;
 }
 
-interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string }
+interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string; env?: Record<string, string> }
 
 const OK_PREFLIGHT: CmdItem = { code: 0, stdout: "preflight 结果：全部通过\n" };
 const green = (n = 40): CmdItem => ({ code: 0, stdout: n + " / " + n + " 项通过；总耗时 1.0 秒。\n" });
@@ -128,7 +144,7 @@ class MockRunner extends LocalRunner {
 
   override async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
     const tag = opts.tag!;
-    this.calls.push({ stage: tag.stage, task: tag.taskId, cli: opts.cli, sessionId: opts.sessionId, cwd: opts.cwd, prompt: opts.prompt });
+    this.calls.push({ stage: tag.stage, task: tag.taskId, cli: opts.cli, sessionId: opts.sessionId, cwd: opts.cwd, prompt: opts.prompt, ...(opts.env === undefined ? {} : { env: opts.env }) });
     this.scn.onAgent?.(tag.stage, tag.taskId);
     const q = this.scn.queues[tag.stage]?.shift() ?? {};
     q.before?.();
@@ -168,6 +184,26 @@ class MockRunner extends LocalRunner {
         put(opts.cwd, handoffRel, hand.replace(/\s+$/, "") + "\n\n" + heading + "\n\n- **结论：** " + (rework ? "退回返工" : "已验收") + "\n");
       }
       if (q.violate === true) put(opts.cwd, "compiler/src/evil.ts", "export const evil = 1;\n");
+      if (q.placeholder === true) {
+        put(opts.cwd, "docs/ledger/mock_ledger.md", "# 台账\n\n| ID | 摘要 |\n| :-- | :-- |\n| [**D_NEW_1**](#d_new_1) | 验收新发现 |\n");
+        put(opts.cwd, "docs/tests/2026-11-21_ph_probe.md", "新发现 D_NEW_1（见 #d_new_1）\n");
+      }
+      if (q.newHandoff !== undefined) put(opts.cwd, "docs/handoff/" + q.newHandoff + ".md", "# " + q.newHandoff + "：后续交接单（验收线新建）\n");
+      if (q.rewriteHandoff === true) put(opts.cwd, handoffRel, get(opts.cwd, handoffRel).replace(/^# .*/, "# 被验收线改写的标题"));
+      if (q.fixViolation === true && existsSync(join(opts.cwd, "compiler/src/evil.ts"))) rmSync(join(opts.cwd, "compiler/src/evil.ts"));
+      // 验收线在自己的 git worktree 里提交（--no-verify：同时模拟用 JENNY_SKIP_HOOKS 绕过钩子，由收单兜底复查）
+      if (existsSync(join(opts.cwd, ".git")) && q.noCommitAcc !== true && G(opts.cwd, ["status", "--porcelain"]).trim() !== "") {
+        if (q.resetBack === true) G(opts.cwd, ["reset", "-q", "--soft", "HEAD~1"]);
+        commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 验收产出（模拟第 " + this.calls.length + " 次调用）");
+      }
+      if (q.mergeCommit === true) {
+        const accBr = G(opts.cwd, ["symbolic-ref", "--short", "HEAD"]).trim();
+        G(opts.cwd, ["checkout", "-q", "-b", "side-" + this.calls.length]);
+        put(opts.cwd, "docs/tests/side_" + this.calls.length + ".md", "side\n");
+        commitIn(opts.cwd, "claude-acceptance", task, "docs(tests): 旁支");
+        G(opts.cwd, ["checkout", "-q", accBr]);
+        G(opts.cwd, ["merge", "-q", "--no-ff", "--no-verify", "-m", "[claude-acceptance] docs(tests): 合并旁支\n\nAgent: claude-acceptance\nTask: " + task + "\n", "side-" + this.calls.length]);
+      }
     }
     const base: AgentReceipt = tag.stage === "STEP0_REVIEW"
       ? { verdict: this.scn.step0Verdict, commit: null, summary: "第 0 步核对（模拟）", unexpected_notes: [], ...(this.scn.step0Verdict === "PASS_WITH_NOTES" ? { step0_notes: ["补一条模块限定探针", "下游消费点 X 一并核对"] } : {}) }
@@ -370,7 +406,11 @@ async function case2(): Promise<Env> {
   expect("STEP0_REVIEW 返回 PASS_WITH_NOTES：补充追加进交接单，直接进 IMPLEMENTING（第 0 步没有重写）", e.runner.calls.filter((c) => c.stage === "STEP0_IMPL").length === 1 && /## 第 0 步核对补充/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")) && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("补一条模块限定探针"), e.runner.calls.map((c) => c.stage).join(","));
   expect("调用顺序：agy 第 0 步 → claude 核对 → agy 编码 → claude 验收；PREFLIGHT 与 MERGE_GATE 由主控自己跑（没有 agent 调用）", e.runner.calls.map((c) => c.stage + "/" + c.cli).join(",") === "STEP0_IMPL/agy,STEP0_REVIEW/claude,IMPLEMENTING/agy,ACCEPTING/claude" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("regress-full-cli"), e.runner.calls.map((c) => c.stage).join(",") + " | " + e.runner.cmds.join(","));
   const pr = (stage: TaskState): string => e.runner.calls.find((c) => c.stage === stage)!.prompt;
-  expect("验收线提示词（第 0 步核对、正式验收）说明导出副本没有 .git、不要 git add / commit，且放开 Bash；实施线提示词不带这句", ["STEP0_REVIEW", "ACCEPTING"].every((s) => pr(s as TaskState).includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr(s as TaskState).includes("Bash")) && !pr("IMPLEMENTING").includes("没有 .git 目录，不要执行"), pr("ACCEPTING").slice(0, 300));
+  expect("第 0 步核对提示词仍说明导出副本没有 .git、不要 git 写操作；正式验收提示词改为验收专用 git worktree、自己提交、可写范围由 ACCEPT_WRITE_RULES 生成；实施线提示词都不带",
+    pr("STEP0_REVIEW").includes("没有 .git 目录，不要执行 git add / git commit / git push") && pr("STEP0_REVIEW").includes("Bash") &&
+    pr("ACCEPTING").includes("验收专用 git worktree") && pr("ACCEPTING").includes("orch/" + TA + "-acc") && pr("ACCEPTING").includes(renderAcceptWriteRules("docs/handoff/" + TA + ".md")) &&
+    !pr("ACCEPTING").includes("没有 .git 目录") && !pr("IMPLEMENTING").includes("没有 .git 目录，不要执行") && !pr("IMPLEMENTING").includes("验收专用 git worktree"),
+    pr("ACCEPTING").slice(0, 600));
   expect("工作分支 orch/" + TA + " 已推入本地 bare origin，且与本地分支同尖", originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() && originRef(e, "refs/heads/orch/" + TA) !== "", originRef(e, "refs/heads/orch/" + TA));
   expect("origin 的 develop 丝毫未动（编排器不碰 develop）", originRef(e, "refs/heads/develop") === developBefore);
   const done = e.notifier.sent.filter((m) => m.kind === "done");
@@ -378,7 +418,11 @@ async function case2(): Promise<Env> {
   const lines = ((done[0]!.payload.card["elements"] as { text: { content: string } }[])[0]!.text.content).split("\n");
   expect("完成卡正文精简（不超过 5 行）", lines.length <= 5, String(lines.length));
   expect("交接单末尾有结论节（验收线写的，已验收）", /## 验收结论[\s\S]*已验收/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")));
-  expect("验收线在导出副本里写的验收报告被回写进工作分支", existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")));
+  expect("验收线在验收 worktree 里提交的报告经 ff-only 进入工作分支，验收 worktree 与本地 acc 分支已清理",
+    existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")) &&
+    G(ta.worktreePath!, ["log", "-1", "--format=%s", "--", "docs/tests/2026-11-21_aaa_acceptance.md"]).includes("[claude-acceptance]") &&
+    G(e.work, ["branch", "--list", "orch/" + TA + "-acc"]).trim() === "" && !existsSync(ta.worktreePath! + "-acc"),
+    G(e.work, ["branch", "--list"]));
   // 用户合入 develop 后再 run
   userMerge(e, TA);
   const wtA = ta.worktreePath!;
@@ -700,15 +744,14 @@ async function case6(): Promise<void> {
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
   expect("主控实测 regress --full 未全绿 → 不调用验收线、自动返工 1 轮，随后复核通过；交接单“退回返工”结论由主控补写", ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1 && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("由编排器按回执补写") && ta.issues.some((i) => i.text.includes("主控实测事实不达标")), states(ctx));
-  // (g) 验收线忘写结论 → 主控补写；(h) 验收线越界改 compiler/ → 忽略并记录
+  // (g) 验收线忘写结论 → 主控补写（越界见用例组 6c）
   const h = makeEnv();
-  h.scn.queues.ACCEPTING = [{ noConclusion: true, violate: true }];
+  h.scn.queues.ACCEPTING = [{ noConclusion: true }];
   ctx = h.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
   const hand = get(ta.worktreePath!, "docs/handoff/" + TA + ".md");
   expect("验收线没写结论：主控按回执补写“## 验收结论 / 已验收”", ta.state === "READY_TO_MERGE" && /## 验收结论\n\n- \*\*结论：\*\* 已验收[\s\S]*由编排器按回执补写/.test(hand), hand.slice(-400));
-  expect("验收线在导出副本越界改 compiler/：不回写进工作分支，记入问题与预期外情况，完成卡不再写“无预期外情况”", !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) && ta.issues.some((i) => i.kind === "验收线越界改动") && h.notifier.sent.filter((m) => m.kind === "done").every((m) => cardText(m.payload).includes("允许范围之外") && !cardText(m.payload).includes("无预期外情况")), JSON.stringify(ta.unexpected));
   // (i) 实施线声称完成却没有新提交
   const i = makeEnv();
   i.scn.queues.IMPLEMENTING = [{ noCommit: true }];
@@ -811,6 +854,165 @@ async function case6b(): Promise<void> {
   const v1 = validateBatchSpec({ ...raw, defaults: { max_auto_rework: 2, max_rework_rounds: 1 } });
   const v2 = validateBatchSpec(raw);
   expect("validateBatchSpec：max_rework_rounds 小于 max_auto_rework 报错；缺省补默认值 3", v1.errors.some((x) => x.includes("max_rework_rounds")) && v2.errors.length === 0 && (v2.spec?.defaults as unknown as Record<string, unknown>)["max_rework_rounds"] === 3, JSON.stringify([v1.errors, v2.spec?.defaults]));
+}
+
+// ---------------------------------------------------------------------------
+// 6c 验收线在验收 worktree 里自己提交：收单检查、续接一次、越界熔断（T-20261126-orch-acceptance-self-commit）
+// ---------------------------------------------------------------------------
+
+async function case6c(): Promise<void> {
+  console.log("\n[6c] 验收线自己提交：新建后续交接单进分支；越界 / 改写前文 / 合并提交 / 非后代 → 续接一次 → 仍不合规熔断并保留 acc");
+  const accBr = "orch/" + TA + "-acc";
+  const accCalls = (e: Env): Call[] => e.runner.calls.filter((c) => c.stage === "ACCEPTING");
+  // (a) 事故重放：验收线新建后续交接单并提交，收单后出现在任务分支上
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ newHandoff: "T-20261121-followup" }];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("事故重放：验收线在 acc 分支新建 docs/handoff/T-*.md 并提交，收单后该文件在任务分支上（ff-only），acc 分支与 worktree 已清理",
+      ta.state === "READY_TO_MERGE" && G(ta.worktreePath!, ["ls-tree", "--name-only", "HEAD", "docs/handoff/T-20261121-followup.md"]).trim() === "docs/handoff/T-20261121-followup.md" &&
+      originRef(e, "refs/heads/orch/" + TA) === G(e.work, ["rev-parse", "orch/" + TA]).trim() &&
+      G(e.work, ["branch", "--list", accBr]).trim() === "" && !existsSync(ta.worktreePath! + "-acc") && accCalls(e).length === 1,
+      states(ctx) + " " + G(e.work, ["branch", "--list"]));
+  }
+  // (b) 越界改 compiler/（绕过钩子）→ 收单拒绝 → 续接同一会话一次 → 仍越界 → BLOCKED_HUMAN，acc 保留，任务分支不含越界文件
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ violate: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const calls = accCalls(e);
+    expect("越界改 compiler/src：收单拒绝并续接同一验收会话一次（--resume 同一 sessionId，提示词列出违规文件与可写范围）",
+      calls.length === 2 && calls[1]!.sessionId === "sess-accept-1" && calls[1]!.prompt.includes("compiler/src/evil.ts") && calls[1]!.prompt.includes("不在验收线可写范围内") && calls[1]!.prompt.includes(renderAcceptWriteRules("docs/handoff/" + TA + ".md")),
+      calls.map((c) => c.sessionId + ":" + c.prompt.slice(0, 120)).join("\n"));
+    expect("续接后仍越界：BLOCKED_HUMAN（写入越界），决策单列出违规；acc 分支与 worktree 保留作证据；任务分支不含 evil.ts、未推进到 acc",
+      ta.state === "BLOCKED_HUMAN" && ta.block?.title.includes("写入越界") === true && ta.block.evidence.includes("compiler/src/evil.ts") &&
+      G(e.work, ["branch", "--list", accBr]).trim() !== "" && existsSync(ta.worktreePath! + "-acc") &&
+      !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) &&
+      spawnSync("git", ["merge-base", "--is-ancestor", accBr, "orch/" + TA], { cwd: e.work }).status !== 0 &&
+      ta.issues.some((i) => i.text.includes("写入越界")),
+      states(ctx) + " " + (ta.block?.evidence ?? ""));
+  }
+  // (c) 越界后续接一次，验收线追加修正提交 → 收单通过
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ violate: true }, { fixViolation: true }];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("越界后续接一次、验收线追加修正提交（不改写历史）→ 收单通过进 READY_TO_MERGE，任务分支不含 evil.ts，报告已入分支",
+      ta.state === "READY_TO_MERGE" && accCalls(e).length === 2 && !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) &&
+      existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")) && G(e.work, ["branch", "--list", accBr]).trim() === "",
+      states(ctx));
+  }
+  // (d) 改写本单交接单前文 → 续接一次后仍改写 → 熔断
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ rewriteHandoff: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("改写本单交接单前文：收单拒绝（只许末尾追加）→ 续接一次 → 仍不合规 BLOCKED_HUMAN；任务分支上交接单标题未被改",
+      ta.state === "BLOCKED_HUMAN" && ta.block?.evidence.includes("只许在末尾追加") === true && accCalls(e).length === 2 &&
+      !get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("被验收线改写的标题"),
+      states(ctx) + " " + (ta.block?.evidence ?? ""));
+  }
+  // (e) 历史：acc 含合并提交 → 拒绝；(f) acc 不是起点的后代 → 拒绝
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ mergeCommit: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("acc 分支含合并提交：收单历史检查拒绝 → 续接一次 → 仍有 → BLOCKED_HUMAN",
+      ta.state === "BLOCKED_HUMAN" && ta.block?.evidence.includes("合并提交") === true && accCalls(e).length === 2, states(ctx) + " " + (ta.block?.evidence ?? ""));
+  }
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ resetBack: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("acc 分支不是验收起点的后代（验收线 reset 改写了历史）：收单拒绝 → 续接一次 → 仍不是 → BLOCKED_HUMAN",
+      ta.state === "BLOCKED_HUMAN" && ta.block?.evidence.includes("不是验收起点") === true && accCalls(e).length === 2, states(ctx) + " " + (ta.block?.evidence ?? ""));
+  }
+
+  // (g) 越界熔断后人工在 acc 分支追加修正提交，retry：不再调验收线，直接重新收单；任务分支已多出熔断时的编排器记录提交 → 按原样 cherry-pick 并入
+  caseG: {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ violate: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    let ta = ctx.state.tasks[TA]!;
+    const accPath = ta.worktreePath! + "-acc";
+    if (ta.state !== "BLOCKED_HUMAN" || ta.accRun === undefined || !existsSync(join(accPath, "compiler/src/evil.ts"))) {
+      expect("越界熔断后人工在 acc 上追加修正提交再 retry（前置：越界熔断且保留 acc 现场）", false, states(ctx) + " accRun=" + JSON.stringify(ta.accRun));
+      break caseG;
+    }
+    G(accPath, ["rm", "-q", "compiler/src/evil.ts"]);
+    commitIn(accPath, "claude-acceptance", TA, "docs(tests): 人工删除越界文件");
+    const extraBefore = G(ta.worktreePath!, ["rev-list", "--count", ctx.state.tasks[TA]!.accRun!.tip + "..HEAD"]).trim();
+    const r = await retryTask(ctx, TA, { run: true });
+    ta = ctx.state.tasks[TA]!;
+    expect("越界熔断后人工在 acc 上追加修正提交再 retry：不重调验收线、不重算事实，直接收单；任务分支已有熔断记录提交时按原样 cherry-pick 并入（线性、无合并提交），acc 清理",
+      r.ok && ta.state === "READY_TO_MERGE" && accCalls(e).length === 2 && Number(extraBefore) > 0 &&
+      e.runner.cmds.filter((c) => c === "regress-full").length === 1 &&
+      !existsSync(join(ta.worktreePath!, "compiler/src/evil.ts")) && existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_aaa_acceptance.md")) &&
+      G(ta.worktreePath!, ["rev-list", "--merges", "origin/develop..HEAD"]).trim() === "" &&
+      G(e.work, ["branch", "--list", accBr]).trim() === "" && !existsSync(accPath) && ta.accRun === undefined &&
+      /## 验收结论[\s\S]*## 人工决策记录/.test(get(ta.worktreePath!, "docs/handoff/" + TA + ".md")),
+      r.message + " " + states(ctx) + " extra=" + extraBefore + " cmds=" + e.runner.cmds.join(",") + " block=" + JSON.stringify({ t: ta.block?.title, ev: ta.block?.evidence?.slice(0, 600) }));
+  }
+  // (h) 验收中途超时：retry 复用同一 acc worktree 与上一轮事实，续接同一会话
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ timedOut: true }, {}];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    let ta = ctx.state.tasks[TA]!;
+    const mid = ta.state === "BLOCKED_HUMAN" && ta.accRun !== undefined && ta.accRun.receipt === undefined && existsSync(ta.worktreePath! + "-acc");
+    const r = await retryTask(ctx, TA, { run: true });
+    ta = ctx.state.tasks[TA]!;
+    const calls = accCalls(e);
+    expect("验收中途超时后 retry：复用同一验收 worktree（cwd 不变）、不重算事实、续接同一会话，收单通过",
+      mid && r.ok && ta.state === "READY_TO_MERGE" && calls.length === 2 && calls[0]!.cwd === calls[1]!.cwd && calls[1]!.sessionId === "sess-accept-1" &&
+      e.runner.cmds.filter((c) => c === "regress-full").length === 1 && G(e.work, ["branch", "--list", accBr]).trim() === "",
+      r.message + " " + states(ctx) + " " + e.runner.cmds.join(",") + " block=" + JSON.stringify({ t: ta.block?.title, ev: ta.block?.evidence?.slice(0, 600) }));
+  }
+  // (i) 残留 acc 分支（状态缓存里没有 accRun）：失败关闭，不覆盖不删除
+  {
+    const e = makeEnv();
+    e.scn.queues.IMPLEMENTING = [{ before: () => { G(e.work, ["branch", accBr, "develop"]); } }];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    expect("进入验收时发现残留 orch/<TaskID>-acc 且没有 accRun 记录：BLOCKED_HUMAN（残留验收分支），分支原样保留，不调验收线",
+      ta.state === "BLOCKED_HUMAN" && ta.block?.title.includes("残留验收分支") === true && G(e.work, ["branch", "--list", accBr]).trim() !== "" && accCalls(e).length === 0,
+      states(ctx) + " " + (ta.block?.title ?? ""));
+  }
+  // (j) 兜底：验收线仍用占位号 D_NEW_1 → 收单后主控领号替换并单独提交，记流程摩擦；验收子进程拿到只启用仓库钩子的环境变量
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ placeholder: true }];
+    spawnSync(process.execPath, [join(srcRoot!, "tools/ledger_seq.ts"), "init", "--remote", "origin"], { cwd: e.work, encoding: "utf8" });
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const ledger = existsSync(join(ta.worktreePath!, "docs/ledger/mock_ledger.md")) ? get(ta.worktreePath!, "docs/ledger/mock_ledger.md") : "";
+    const probe = existsSync(join(ta.worktreePath!, "docs/tests/2026-11-21_ph_probe.md")) ? get(ta.worktreePath!, "docs/tests/2026-11-21_ph_probe.md") : "";
+    const id = /\[\*\*(D\d+)\*\*\]/.exec(ledger)?.[1] ?? "";
+    expect("占位号兜底：收单后主控向发号器领正式号，跨台账与报告替换并单独提交，记一条流程摩擦",
+      ta.state === "READY_TO_MERGE" && id !== "" && !ledger.includes("D_NEW_1") && probe.includes("新发现 " + id + "（见 #" + id.toLowerCase() + "）") &&
+      G(ta.worktreePath!, ["log", "--format=%s"]).includes("验收占位号替换为正式号") && (ta.frictions ?? []).some((f) => f.includes("占位号")),
+      ledger + "\n" + probe + "\n" + JSON.stringify(ta.frictions) + " " + ta.state + " block=" + JSON.stringify({ t: ta.block?.title, ev: ta.block?.evidence?.slice(0, 600) }));
+    const env = accCalls(e)[0]?.env ?? {};
+    expect("验收子进程环境只为本进程启用仓库钩子（GIT_CONFIG_* 指向验收 worktree 的 tools/githooks），并清掉 JENNY_SKIP_HOOKS",
+      env["GIT_CONFIG_COUNT"] === "1" && env["GIT_CONFIG_KEY_0"] === "core.hooksPath" && env["GIT_CONFIG_VALUE_0"] === ta.worktreePath! + "-acc/tools/githooks" && env["JENNY_SKIP_HOOKS"] === "",
+      JSON.stringify(env));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1161,6 +1363,7 @@ async function main(): Promise<void> {
   await case5();
   await case6();
   await case6b();
+  await case6c();
   await case7();
   await case7b();
   await case8();
@@ -1179,4 +1382,4 @@ try {
 }
 
 // 这些导入在后续用例组里使用
-void [chmodSync, readdirSync, LarkNotifier, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff, parseDecisionDoc, renderDecisionDoc, redact, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, applyDecision, abortTask, decideTask, retryTask, syncBackAcceptance, allocateFuzzSeed, batchSeedRange, AGENT_RECEIPT_SCHEMA, git, runTickets, userCommitDevelop];
+void [chmodSync, readdirSync, LarkNotifier, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff, parseDecisionDoc, renderDecisionDoc, redact, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, applyDecision, abortTask, decideTask, retryTask, allocateFuzzSeed, batchSeedRange, AGENT_RECEIPT_SCHEMA, git, runTickets, userCommitDevelop];

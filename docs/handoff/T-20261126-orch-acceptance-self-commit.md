@@ -122,3 +122,56 @@
 
 1. 提交到本单分支，主题带实施方标识前缀，结尾带 `Agent:`、`Task: T-20261126-orch-acceptance-self-commit` 和 `Co-Authored-By`。**不推送。**
 2. 交 `claude-acceptance` 独立验收。验收线用本单新机制之前的方式验收，不拿被测代码验收它自己。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与时间：** `claude-code`，2026-11-26
+- **分支 / 提交：** `T-20261126-orch-acceptance-self-commit`（worktree `/home/ubuntu/workspace/.worktrees/jenny/orch-acceptance-self-commit`）：`0a0ee631`（实现 + 文档）及本汇总提交；未推送
+- **任务日志：** [`docs/log/tasks/T-20261126-orch-acceptance-self-commit.md`](../log/tasks/T-20261126-orch-acceptance-self-commit.md)（第 0 步设计卡、职责清点表、单测处置表、G2 / G4 实测、防线对照、需留意与流程摩擦）
+- **做了什么：**
+  - 新建 `tools/orchestrator/accept_rules.ts`，验收写入规则只此一份；pre-commit 钩子、编排器收单、验收提示词三处共用；新增“本单交接单只许末尾追加”。
+  - `ACCEPTING` 改为在 `orch/<TaskID>-acc` worktree 里由验收线自己提交；收单检查未提交改动、历史与内容，不通过续接同一会话一次，仍不通过 `BLOCKED_HUMAN` 并保留 acc；通过后 ff-only 并入（熔断后 retry 时 cherry-pick），占位号兜底领号替换。删除 `syncBackAcceptance`。
+  - 钩子识别验收分支当场拒绝越界；编排器经 `GIT_CONFIG_*` 只为验收子进程启用 `tools/githooks`。
+  - 文档：设计文档、`agent_collaboration.md` §6、`acceptance_sop.md` §2、`tools/README.md`。
+- **实测（提交态 `0a0ee631` 导出副本）：** tsc 0 错误；V1 183 / 183；V1.1 145 / 145；preflight 单测 121 / 121；ledger_seq 12 / 12；`docs_audit` 失效链接 0；撤回变异 M1、M2 均转红。`preflight --task` 结果见任务日志 §4。
+- **停下条件：** 三条均不触发（`resume` 可用；worktree 不新增独立性暴露；职责全部接住）。
+- **需留意：** 主仓库 `core.hooksPath` 指向不存在的 `.githooks`，钩子在主检出不生效（未改你的配置）；合入时不能有批次停在 `ACCEPTING`，合入后需重启后台进程；本单合入前建的任务分支里钩子不识别验收分支，由收单兜底。
+- **没做：** 真实 `claude` CLI 端到端验收一轮；在真实 `git commit` 里经壳脚本触发钩子（单测直接调用 `hookPreCommit`）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [验收报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance.md)。单测与类型检查全部复现（V1 183、V1.1 145、preflight 121、ledger_seq 12、tsc 0）；规则层、收单检查与撤回变异均合格。**阻断缺陷 B1：** acc 分支上经真实 CLI 入口运行的 pre-commit 钩子因 `preflight.ts`（入口、顶层 `await`）⇄ `accept_rules.ts` 循环导入而死锁，退出码 13，所有验收提交都被拒；单测以 import 方式调用 `hookPreCommit`，测不到。
+- **返工条目：**
+  1. R1：拆掉循环，把 `git`、`checkLedgerAppendOnly` 移到不导入 `preflight.ts` 的叶子模块，`hookPreCommit` 改为静态导入 `accept_rules.ts`（根本修法，不靠去掉顶层 `await` 绕开）；
+  2. R2：新增经真实 CLI 入口（最好再加经壳脚本的真实 `git commit`）的钩子用例，覆盖放行与拒绝两格，恢复循环时必须变红；
+  3. R3：核对其他工具入口有无同类“入口顶层 `await` + 反向导入”组合，在日志写明结果。
+- **返工判断：** `local_fix`，非同根因复发，返工条目明确，可直接交实施线。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立复核
+- **实施方与时间：** `claude-code`，2026-11-26
+- **提交：** `34638b75`（返工修复与用例）及本汇总提交；未推送
+- **对应返工条目：**
+  - **R1（根本）：** 拆出叶子模块 `tools/lib/git_exec.ts`、`tools/lib/ledger_rules.ts`（代码从 `preflight.ts` 原样搬出，`preflight.ts` 再导出）；`accept_rules.ts`、`ledger_seq.ts` 只从叶子模块导入，`accept_rules.ts` 的导入闭包不再含 `preflight.ts`；`hookPreCommit` 改静态导入。
+  - **R2：** V1.1 用例 8c 经真实 CLI 入口与壳脚本真实 `git commit` 各测放行 / 拒绝两格；恢复循环（M3）时 4 格全红。
+  - **R3：** 全仓带顶层 `await` 的 6 个模块逐个求导入闭包，修复后无回边，其他同类组合**无**；另加常驻守卫 8g（M3 下同样转红）。
+- **实测（提交态 `34638b75` 导出副本）：** tsc 0；V1 183 / 183；V1.1 150 / 150；preflight 单测 121 / 121；ledger_seq 12 / 12；`docs_audit` 失效链接 0；验收线 `repro_hook_tla.sh` 在 `34638b75` 上 CLI 入口退出码 0（`2cd60953` 上仍复现死锁）。
+- **详情：** [任务日志 §6](../log/tasks/T-20261126-orch-acceptance-self-commit.md)
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [返工复核报告](../tests/2026-11-26_orch_acceptance_self_commit_acceptance_rework.md)。B1 根本修复（拆出 `tools/lib/` 叶子模块消除循环导入，钩子静态导入）；首轮复现脚本两种入口均退出码 0；本单钩子下真实 `git commit` 探针 12 格全部符合；V1 183、V1.1 150、preflight 121、ledger_seq 12、tsc 0 全部复现；验收线间接回边变异使守卫 8g 变红。合入时不能有批次停在 `ACCEPTING`，合入后需重启编排器后台进程。

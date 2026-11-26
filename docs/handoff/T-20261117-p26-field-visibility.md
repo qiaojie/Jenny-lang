@@ -100,3 +100,45 @@
 1. 任务日志 `docs/log/tasks/T-20261117-p26-field-visibility.md`：修复表与修法性质、先红格数、G4、撤回变异、基线变化；按 SOP 更新回测清单与 `regression_catalog.md`。
 2. 提案卷首与总表状态改为“已合入，待独立验收”；台账 `D61`、`D77` 改“已修，待验收线关闭”；本文末写“完成情况汇总”。
 3. 提交带 `Agent:`、`Task:`，不推送。状态只写到“自检通过，待独立验收”。
+
+---
+
+## 派发前基线核对（2026-11-26，`claude-code`；基线 `develop` @ `109a9e4d`）
+
+本节只补起草后的基线变化，正文不改。两项口径待用户在批前审阅时确认（见批次 [`plan.md`](../orchestrator/batches/B-20261126-p26-field-visibility/plan.md) 附 1“开跑前需要你确认”），确认结果另行追加在本节之后。
+
+1. **执行方式：** 改为编排批次 `B-20261126-p26-field-visibility`，`agy-code`（`gemini-4-neon-high`）实施 → `claude-acceptance`（`opus-high`）验收。编排器从最新 `origin/develop` 建 `orch/T-20261117-p26-field-visibility`，不再用“来自 / 交给”一行写的手动分支 `P26`。**带第 0 步**（设计卡 + 正交扫描 + 影响面重测），实施时限 120 分钟、验收 60 分钟。“完成后”第 3 条按编排模式执行：提交到工作分支，由编排器推送，不手动 `git push`。
+2. **开工条件已满足：** P-27、P-28 已于 2026-11-19 验收合入。`S2.3` 正在收口（`S2.3-3`），用户 2026-11-26 定本单与 `S2.3-3` 后半段并行；两单可能都改 `docs/design/specs/tests/regression_catalog.md`，后合入的一方手工合并。
+3. **站点位置（函数名不变，`decl_check` 已拆成多文件）：**
+   - `checkFieldAccess`、`checkMethodOrAssocCall`：`verify/decl_check/member_access.ts`；
+   - `lvalueType`、`memberTyOf`：`verify/decl_check/call_sig.ts`；
+   - `checkConstruct`、`checkPattern`：`verify/decl_check/patterns.ts`；`bindPattern`：`verify/decl_check/synth.ts`；
+   - `memberVisible`：`verify/decl_check/context.ts`；`delegate` 相关：`verify/decl_check/decl_rules.ts`、`bounds.ts`；
+   - `mergePairedAst`：`module/package.ts`；配对一致性比较：`frontend/blueprint_signature.ts`；`parseVariant`：`syntax/core_decl/index.ts`；
+   - 可见性唯一定义处：`resolve/module_paths.ts` 的 `canSee`。
+4. **产生式总数：** P-35 删了 `ArenaArgs` 与 `Brand`，现在是 **141**，加 `VariantField` 后为 **142**（不是 §1 写的 142 → 143）。要改的断言在 `compiler/tests/grammar/run_tests.ts`（第 38～39 行）与 `compiler/tests/parser/run_tests.ts`（第 54～57 行），另加 `grammar/production_probes.ts` 的识别谓词与 `core_decl` 的 `covers`。
+5. **码号：** `E0519` 仍空（next/08 最后一个是 `E0518`）。`E0116`、`E0117` 已被 P-29 预定（数字成员访问、用户代码写 `...T`），本单如需新 `E01xx` 码取其后的空号。
+6. **Arena 品牌已随 P-35 废除：** “停止条件”第 3 条里“arena 品牌宿主”的担心不再存在。但宿主形态多了几种字段投影，正交扫描要覆盖：`@safe` 下 `arena` 指针直访字段 `p.x`、`borrow` / `borrow(mut)` guard 透明投影 `g.x`、`heap T` 接收者自动脱壳读字段、可空链与别名。
+7. **配对 `struct` 现状（实测，待用户确认口径）：** 2026-11-18～19 的配对一致性裁定（台账 `D194`～`D199`、`D211`，提交 `642ba17f`、`73d9ecc5`）已在 surface/02 §1 与 `frontend/blueprint_signature.ts` 落地：
+   - `.jn` 重述 `struct` 字段不一致报 `E0114`；
+   - `.jn` 多出未声明的 `pub struct` 报 `E0115`；
+   - 合并以 `.jni` 为准；
+   - 字段可见性两边都写且不同报 `E0114`，`.jn` 不写则沿用 `.jni`。
+
+   这与提案第 12 项“复用 `E0317`”不同，按铁律 1 交用户确认（建议以现行 surface/02 §1 为准）。确认前不动这部分。`D77` ②③ 按现状已经完成。
+8. **`D77` ① 现状（实测，待用户确认范围）：** `.jni` 的 `jenny_decl` 里写无修饰符的 `fn`、`struct`、`enum` 都零诊断（surface/02 §1“严禁出现”没有任何检查）。全仓命中：`library/builtin/` 19 处 `@builtin` 内部声明，以及 P-26 自己的 2 个探针件（`probes/same/c.jni`、`v2/fx/app/lib/pj.jni`）。建议对全部顶层声明统一检查、`@builtin` 内建蓝图豁免，新码第 0 步取号。
+9. **复现件已不能直接用：** `docs/tests/2026-11-11_d61_field_visibility_probes/v2/fx/app/lib/ps.jn` 故意写了与 `.jni` 不一致的 `struct`，在今天的编译器上整个 `lib` 包都报 `E0114` / `E0115`，`run_rows.py` 的 57 行全部被这两条诊断淹没。第 0 步重测影响面与逐行现状时，把夹具复制到本单 `docs/tests/<日期>_p26_step0/` 下，并拆掉 `ps` / `pj` 的干扰；原证据目录不改。影响面数字（提案 §2）以 `impact_scan` 在新基线上重测为准。
+10. **门禁分档：** 实施自检跑 `regress` 与 `--catalog`（不跑 `--full` / `--with-cli`）；`--full` 由验收线跑。§3 的两个种子 `fuzz`、`impact_scan` 门禁与 `--allow-vnext` 两遍照旧。
+11. **验收流程：** 本批由新起的编排器后台进程运行，验收线在 `orch/T-20261117-p26-field-visibility-acc` worktree 里自己提交（`T-20261126-orch-acceptance-self-commit`，已合入）。
+
+### 用户已定（2026-11-26，批前审阅，按建议拍板）
+
+1. **配对 `struct` 一致性以现行 surface/02 §1 为准**，不改用提案第 12 项的 `E0317`：
+   - `.jn` 重述的 `struct` 与 `.jni` 不一致报 `E0114`，`.jn` 多出未声明的 `pub struct` 报 `E0115`，合并以 `.jni` 为准；
+   - 字段可见性 `.jn` 可省略、沿用 `.jni`，两边都写须一致，否则报 `E0114`。
+   - 本单只补现行比较里还缺的成分（第 0 步核对字段默认值、`invariant`；缺的按 `E0114` 补）。`D77` ②③ 按现状视为已完成，验收时核对后关闭。
+   - 规范同批改动：P-26 §4.5 的“复用 `E0317`”不写进现行规范；surface/02 §1 的配对规则不改码，只在“类型体”一条补字段可见性、默认值、`invariant` 的说明（与现行实现一致）。
+2. **`D77` ①：** surface/02 §1“`.jni` 严禁出现无修饰符声明”对**全部顶层声明**统一检查（`fn`、`struct`、`enum`、`error`、`trait`、`type`、`const`、`static`），不只 `struct`；`struct` 内的字段不在此限（无修饰符字段即模块内私有，P-26 第 3 项）。
+   - `library/builtin/` 的 `@builtin` 内建蓝图豁免。
+   - 新登记一个码：第 0 步按 next/08 取 `E0117` 之后的空号，名字建议 `…_PRIVATE_ITEM_IN_BLUEPRINT`，先在注册表登记再用。
+   - P-26 自己的两个探针件（`probes/same/c.jni`、`v2/fx/app/lib/pj.jni`）是历史证据，不改；本单在 `docs/tests/<日期>_p26_step0/` 下的副本里按新规则调整。

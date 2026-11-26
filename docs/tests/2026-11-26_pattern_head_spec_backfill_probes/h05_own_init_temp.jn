@@ -1,0 +1,9 @@
+// probe: h05
+// 断言：core/02 §4.6 新文：fn[own x = 临时值] 合法
+// 期望：零诊断
+
+struct Doc { n: i64, v: Vec<i64> }
+fn good() -> i64 {
+  val h = fn[own x = Doc { n: 1, v: Vec.new() }]() -> i64 { return x.n }
+  return h()
+}

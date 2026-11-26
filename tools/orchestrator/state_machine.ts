@@ -15,16 +15,17 @@
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支提交
 // ============================================================================
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, copyFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { allocLedgerIds, applyPlaceholderMap, findLedgerPlaceholders } from "../ledger_seq.ts";
+import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcceptWriteRules } from "./accept_rules.ts";
 import { checkLedgerAppendOnly, git } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, detectPrestartAnomalies, isMergedIntoBase, loadBatch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runMergeGate, runPreflightGate, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
-import { promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import { promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
 import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
 import {
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
@@ -133,6 +134,13 @@ function markStep(ctx: OrchContext, t: TaskRunState, key: string, o: { commit?: 
 
 function addIssue(ctx: OrchContext, t: TaskRunState, kind: string, text: string): void {
   t.issues.push({ at: iso(ctx), stage: t.state, kind, text });
+}
+
+/** 编排器自己发现的流程摩擦（与回执 process_friction 同一收口：t.frictions + 问题索引） */
+function addFriction(ctx: OrchContext, t: TaskRunState, text: string): void {
+  const full = "【流程摩擦·orchestrator·" + STAGE_LABEL[t.state] + "】" + text;
+  t.frictions ??= [];
+  if (!t.frictions.includes(full)) { t.frictions.push(full); addIssue(ctx, t, "流程摩擦", full); }
 }
 
 /** 在任务 worktree 里提交指定路径（编排器自己写的文档：plan.md、详情、决策单、fuzz 登记、交接单追加段）；没有改动返回 null */
@@ -389,7 +397,7 @@ interface CallAgentOutcome {
 
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean },
+  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = o.field === undefined ? undefined : t[o.field];
@@ -434,6 +442,7 @@ async function callAgent(
     ...(o.effort === undefined ? {} : { effort: o.effort }),
     ...(o.allowedTools === undefined ? {} : { allowedTools: o.allowedTools }),
     ...(o.addDirs === undefined || o.addDirs.length === 0 ? {} : { addDirs: o.addDirs }),
+    ...(o.env === undefined ? {} : { env: o.env }),
     tag: { batchId: ctx.spec.batch_id, taskId: t.id, stage: t.state },
   });
   const agentMs = Math.max(0, nowOf(ctx).getTime() - t0);
@@ -582,149 +591,131 @@ function ensureConclusion(ctx: OrchContext, t: TaskRunState, handoffRel: string,
   return true;
 }
 
-/** syncBackAcceptance 忽略的运行期缓存目录与系统文件（消除 .jenny-cache 等假越界告警） */
-export const SYNC_BACK_IGNORE_DIRS: ReadonlySet<string> = new Set([".git", ".jenny-cache", "node_modules", "__pycache__"]);
-export const SYNC_BACK_IGNORE_FILES: ReadonlySet<string> = new Set([".DS_Store"]);
+export { proposalStatusOnlyViolation } from "./accept_rules.ts";
 
-const walk = (dir: string, rel = ""): string[] => {
-  const out: string[] = [];
-  for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
-    if (e.isDirectory() && SYNC_BACK_IGNORE_DIRS.has(e.name)) continue;
-    if (e.isFile() && SYNC_BACK_IGNORE_FILES.has(e.name)) continue;
-    const r = rel === "" ? e.name : rel + "/" + e.name;
-    if (e.isDirectory()) out.push(...walk(dir, r));
-    else if (e.isFile()) out.push(r);
-  }
-  return out;
-};
+// ---------------------------------------------------------------------------
+// 验收 worktree（T-20261126-orch-acceptance-self-commit）：验收线在 orch/<TaskID>-acc 上自己提交，编排器收单时按 accept_rules 复查后 ff-only 进任务分支
+// ---------------------------------------------------------------------------
 
-const NEW_HANDOFF_RE = /^docs\/handoff\/T-\d{8}-[a-z0-9-]+\.md$/;
 const TEXT_REPLACE_EXT_RE = /\.(md|jn|jni|ts|mjs|js|json|txt)$/i;
+const accPathOf = (wt: string): string => wt + "-acc";
 
-export interface SyncBackOpts {
-  /** 仅当验收产出包含合法占位号（如 D_NEW_1）时才调用，按前缀一次性申请连续正式编号 */
-  readonly allocateIds?: (prefix: string, count: number) => string[];
+/** 只为验收子进程启用仓库钩子（tools/githooks），不改用户 git 配置；清掉继承来的 JENNY_SKIP_HOOKS */
+function acceptHookEnv(accPath: string): Record<string, string> {
+  return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: join(accPath, "tools", "githooks"), JENNY_SKIP_HOOKS: "" };
 }
 
-export interface SyncBackResult {
-  readonly copied: string[];
-  readonly violations: string[];
-  readonly allocated?: Record<string, string>;
+function removeAcceptWorktree(ctx: OrchContext, path: string, branch: string): void {
+  if (existsSync(path)) {
+    const rm = git(ctx.root, ["worktree", "remove", "--force", path]);
+    if (rm.code !== 0) rmSync(path, { recursive: true, force: true });
+  }
+  git(ctx.root, ["worktree", "prune"]);
+  git(ctx.root, ["branch", "-D", branch]);
+}
+
+/** 建验收 worktree，或按 t.accRun 复用（中断恢复）。发现残留 acc 分支（没有 accRun 记录）时失败关闭进 BLOCKED_HUMAN，返回 null */
+async function prepareAcceptWorktree(ctx: OrchContext, t: TaskRunState, tip: string): Promise<NonNullable<TaskRunState["accRun"]> | null> {
+  const wt = wtOf(t);
+  const branch = acceptanceBranchOf(t.id);
+  const path = accPathOf(wt);
+  const hasBranch = git(ctx.root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + branch]).code === 0;
+  let run = t.accRun;
+  if (run !== undefined && !hasBranch) { run = undefined; t.accRun = undefined; }
+  if (run === undefined && hasBranch) {
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR", title: "发现残留验收分支 " + branch, resume: "ACCEPTING",
+      background: "进入验收时发现本地已有 " + branch + "，但状态缓存里没有对应的验收记录（accRun），不知道它的起点与来历。为免覆盖他人产出，已停下，分支与 worktree 原样保留。",
+      evidence: "分支尖：" + git(ctx.root, ["rev-parse", "--short=8", "refs/heads/" + branch]).out.trim() + "；worktree：" + path,
+      options: [
+        { key: "A", label: "A（推荐）：人工确认后删除残留分支再 retry", pros_cons: "确认 " + branch + " 没有要保留的产出后执行 git worktree remove --force " + path + " 与 git branch -D " + branch + "，再 retry 重新验收。", action: "hold" },
+        { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，现场保留。", action: "abort" },
+      ],
+      note: "残留验收分支",
+    });
+    return null;
+  }
+  if (run === undefined) {
+    if (existsSync(path)) removeAcceptWorktree(ctx, path, branch);
+    const r = git(ctx.root, ["worktree", "add", "-b", branch, path, tip]);
+    if (r.code !== 0) throw new Error("建验收 worktree 失败：" + r.err.trim());
+    run = { tip, branch, path, retried: false };
+  } else if (!existsSync(path)) {
+    git(ctx.root, ["worktree", "prune"]);
+    const r = git(ctx.root, ["worktree", "add", path, branch]);
+    if (r.code !== 0) throw new Error("按 " + branch + " 重建验收 worktree 失败：" + r.err.trim());
+  }
+  const nm = join(ctx.root, "compiler", "node_modules");
+  if (existsSync(nm) && existsSync(join(run.path, "compiler")) && !existsSync(join(run.path, "compiler", "node_modules"))) {
+    try { symlinkSync(nm, join(run.path, "compiler", "node_modules"), "dir"); } catch { /* 并发或权限：忽略 */ }
+  }
+  const cp = git(run.path, ["rev-parse", "--git-path", ACC_CONTEXT_FILE]).out.trim();
+  if (cp !== "") writeFileSync(isAbsolute(cp) ? cp : join(run.path, cp), JSON.stringify({ task: t.id, handoff: taskSpec(ctx, t.id).handoff_path, tip: run.tip }, null, 2) + "\n");
+  t.accRun = run;
+  save(ctx, t);
+  return run;
+}
+
+interface AcceptInspection {
+  readonly problems: string[];
+  readonly changed: string[];
+  readonly commits: number;
+  readonly head: string;
+}
+
+/** 收单检查：未提交改动、历史（后代 / 无合并 / 主题前缀）、内容（每个改动走 checkAcceptanceChange） */
+export function inspectAcceptance(root: string, run: { tip: string; branch: string; path: string }, o: { acceptAgentId: string; handoffRel: string }): AcceptInspection {
+  const problems: string[] = [];
+  const short = (s: string): string => s.slice(0, 8);
+  const dirty = existsSync(run.path) ? git(run.path, ["status", "--porcelain", "--untracked-files=all"]).out.split("\n").filter((l) => l.trim() !== "") : [];
+  if (dirty.length > 0) problems.push("验收 worktree 有未提交改动（请提交或删除；运行缓存已被 .gitignore 忽略）：" + dirty.slice(0, 10).map((l) => l.slice(3)).join("、") + (dirty.length > 10 ? " 等 " + dirty.length + " 个" : ""));
+  if (existsSync(run.path)) {
+    const cur = git(run.path, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
+    if (cur !== run.branch) problems.push("验收 worktree 当前不在 " + run.branch + " 上（当前 " + (cur === "" ? "游离 HEAD" : cur) + "），请切回该分支");
+  }
+  const head = git(root, ["rev-parse", "refs/heads/" + run.branch]).out.trim();
+  if (head === "") return { problems: [...problems, "找不到验收分支 " + run.branch], changed: [], commits: 0, head };
+  if (git(root, ["merge-base", "--is-ancestor", run.tip, head]).code !== 0) {
+    problems.push(run.branch + " 不是验收起点 " + short(run.tip) + " 的后代（不许 rebase / reset / commit --amend 改写历史）：请回到起点之上重新追加提交");
+    return { problems, changed: [], commits: 0, head };
+  }
+  const merges = git(root, ["rev-list", "--merges", run.tip + ".." + head]).out.split("\n").filter((s) => s.trim() !== "");
+  if (merges.length > 0) problems.push(run.branch + " 含合并提交 " + merges.map(short).join("、") + "（不许合并别的分支，改为在起点之上追加普通提交）");
+  const subjects = git(root, ["log", "--format=%h%x09%s", run.tip + ".." + head]).out.split("\n").filter((s) => s.trim() !== "");
+  for (const line of subjects) {
+    const [h, s] = line.split("\t");
+    if (!(s ?? "").startsWith("[" + o.acceptAgentId + "]")) problems.push("提交 " + h + " 的主题没有以 [" + o.acceptAgentId + "] 开头");
+  }
+  const raw = git(root, ["diff", "--name-status", "-z", "--no-renames", run.tip, head]).out.split("\0").filter((s) => s !== "");
+  const changed: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const status = raw[i]!;
+    const path = raw[i + 1]!;
+    changed.push(path);
+    const show = (rev: string): string | null => { const r = git(root, ["cat-file", "-p", rev + ":" + path]); return r.code === 0 ? r.out : null; };
+    const why = checkAcceptanceChange(path, show(run.tip), status.startsWith("D") ? null : show(head), { handoffRel: o.handoffRel });
+    if (why !== null) problems.push(path + "：" + why);
+  }
+  return { problems, changed, commits: subjects.length, head };
 }
 
 /**
- * 把验收线在导出副本里写的产出回写到任务 worktree：
- * - docs/tests/**（报告与留出探针）
- * - 本单交接单 handoffRel（末尾追加结论），以及新建的后续交接单 docs/handoff/T-*.md（禁改其他既有交接单）
- * - docs/ledger/*.md（只许状态轨迹追加或新增条目；支持 D_NEW_1 / T_NEW_1 / G_NEW_1 占位号先干跑校验再原子发号替换）
- * - docs/design/specs/proposal/*.md（只许改卷首状态行与提案总表对应行）
- * 导出副本里其他路径上的改动（越界）一律忽略，并返回清单供记录。
+ * 把验收分支并入任务分支：任务分支仍在起点上 → ff-only；任务分支自起点以来只多了编排器自己的记录提交（docs/orchestrator/ 下的 plan.md、决策单等，
+ * 发生在越界熔断或超时后 retry 的情形）→ 按原样 cherry-pick acc 的提交（仍是线性历史）；其他情况返回错误。
  */
-export function syncBackAcceptance(exportDir: string, wt: string, handoffRel: string, tip?: string, opts?: SyncBackOpts): SyncBackResult {
-  const copied: string[] = [];
-  const violations: string[] = [];
-  interface PendingCopy {
-    readonly rel: string;
-    readonly src: string;
-    readonly dst: string;
-    readonly isText: boolean;
-    readonly text?: string;
+function landAcceptance(ctx: OrchContext, t: TaskRunState, run: { tip: string; branch: string }, head: string): string | null {
+  const wt = wtOf(t);
+  // 幂等：上次已并入（并入后、清理前中断，或领号失败后 retry）
+  if (git(wt, ["merge-base", "--is-ancestor", head, "HEAD"]).code === 0) return null;
+  const extra = git(wt, ["rev-list", run.tip + "..HEAD"]).out.split("\n").filter((s) => s.trim() !== "");
+  if (extra.length === 0) {
+    const ff = git(wt, ["merge", "--ff-only", head]);
+    return ff.code === 0 ? null : "任务分支 ff-only 到 " + run.branch + " 失败：" + (ff.err || ff.out).trim().split("\n")[0];
   }
-  const pending: PendingCopy[] = [];
-
-  // 第一阶段：逐文件做白名单与合法性校验（对含占位号的台账先做内存干跑替换校验，避免校验失败浪费正式号）
-  for (const f of walk(exportDir)) {
-    const src = join(exportDir, f);
-    const dst = join(wt, f);
-    const same = existsSync(dst) && statSync(dst).size === statSync(src).size && readFileSync(dst).equals(readFileSync(src));
-    if (same) continue;
-    // 导出之后主控自己改过的文件（如登记 fuzz 种子）与导出版本不同，但验收线没动过它：对照导出时的提交，没变就不算验收线的产出
-    if (tip !== undefined && existsSync(dst)) {
-      const blob = git(wt, ["rev-parse", "--verify", "--quiet", tip + ":" + f]).out.trim();
-      if (blob !== "" && blob === git(wt, ["hash-object", src]).out.trim()) continue;
-    }
-    const isText = TEXT_REPLACE_EXT_RE.test(f);
-    if (f.startsWith("docs/tests/") || f === handoffRel) {
-      pending.push({ rel: f, src, dst, isText, ...(isText ? { text: readFileSync(src, "utf8") } : {}) });
-    } else if (NEW_HANDOFF_RE.test(f)) {
-      if (!existsSync(dst)) {
-        pending.push({ rel: f, src, dst, isText: true, text: readFileSync(src, "utf8") });
-      } else {
-        violations.push(f + "（只允许新建后续交接单或追加本单交接单，不得修改其他既有交接单）");
-      }
-    } else if (/^docs\/ledger\/[^/]+\.md$/.test(f) && f !== "docs/ledger/README.md") {
-      const expText = readFileSync(src, "utf8");
-      const phs = findLedgerPlaceholders([expText]);
-      let textToCheck = expText;
-      if (phs.size > 0) {
-        const dryMap = new Map<string, string>();
-        let seq = 999901;
-        for (const [prefix, toks] of phs) {
-          for (const tok of toks) dryMap.set(tok, prefix === "G" ? `G-${seq++}` : `${prefix}${seq++}`);
-        }
-        textToCheck = applyPlaceholderMap(expText, dryMap);
-      }
-      const errs = existsSync(dst) ? checkLedgerAppendOnly(readFileSync(dst, "utf8"), textToCheck) : [];
-      if (errs.length === 0) {
-        pending.push({ rel: f, src, dst, isText: true, text: expText });
-      } else {
-        violations.push(f + "（台账既有内容被改写，未回写：" + errs[0]!.split("\n")[0] + "）");
-      }
-    } else if (PROPOSAL_DOC_RE.test(f)) {
-      const bad = existsSync(dst) ? proposalStatusOnlyViolation(readFileSync(dst, "utf8"), readFileSync(src, "utf8"), f.endsWith("/README.md")) : "新建提案文档";
-      if (bad === null) {
-        pending.push({ rel: f, src, dst, isText: false });
-      } else {
-        violations.push(f + "（只允许改提案状态行，未回写：" + bad.slice(0, 80) + "）");
-      }
-    } else {
-      violations.push(f);
-    }
-  }
-
-  // 第二阶段：仅当通过校验的台账文件里确实含占位号且提供发号器时，一次性申请正式连号并跨回写文件替换
-  const ledgerTexts = pending.filter((p) => /^docs\/ledger\/[^/]+\.md$/.test(p.rel) && p.text !== undefined).map((p) => p.text!);
-  const placeholders = findLedgerPlaceholders(ledgerTexts);
-  const realMap = new Map<string, string>();
-  if (placeholders.size > 0 && opts?.allocateIds !== undefined) {
-    for (const [prefix, toks] of placeholders) {
-      const ids = opts.allocateIds(prefix, toks.length);
-      if (ids.length !== toks.length) throw new Error(`发号器为前缀 ${prefix} 返回了 ${ids.length} 个号，期望 ${toks.length} 个`);
-      toks.forEach((tok, idx) => realMap.set(tok, ids[idx]!));
-    }
-  }
-
-  // 第三阶段：写盘
-  for (const item of pending) {
-    mkdirSync(dirname(item.dst), { recursive: true });
-    if (realMap.size > 0 && item.isText && item.text !== undefined) {
-      writeFileSync(item.dst, applyPlaceholderMap(item.text, realMap), "utf8");
-    } else {
-      copyFileSync(item.src, item.dst);
-    }
-    copied.push(item.rel);
-  }
-
-  const allocated = realMap.size > 0 ? Object.fromEntries(realMap.entries()) : undefined;
-  return { copied, violations, ...(allocated === undefined ? {} : { allocated }) };
-}
-
-const PROPOSAL_DOC_RE = /^docs\/design\/specs\/proposal\/[^/]+\.md$/;
-
-/**
- * 提案文档的改动是否只落在状态上：提案正文只许增删改以“> **状态”开头的行；提案总表 README.md 只许改“| **P-数字** |”开头的提案行。
- * 按行多重集比较（不看顺序）；返回第一条越界行，没有越界返回 null。
- */
-export function proposalStatusOnlyViolation(oldText: string, newText: string, isReadme: boolean): string | null {
-  const allowed = (l: string): boolean => (isReadme ? /^\|\s*\*\*P-\d+\*\*\s*\|/.test(l) : /^> \*\*状态/.test(l));
-  const count = new Map<string, number>();
-  for (const l of oldText.split("\n")) count.set(l, (count.get(l) ?? 0) + 1);
-  for (const l of newText.split("\n")) {
-    const c = count.get(l) ?? 0;
-    if (c > 0) count.set(l, c - 1);
-    else if (!allowed(l)) return "新增 " + l;
-  }
-  for (const [l, c] of count) if (c > 0 && !allowed(l)) return "删除 " + l;
+  const touched = git(wt, ["diff", "--name-only", "--no-renames", run.tip, "HEAD"]).out.split("\n").filter((s) => s.trim() !== "");
+  if (!touched.every((f) => f.startsWith("docs/orchestrator/"))) return "任务分支自验收起点以来有编排器记录之外的新提交（" + touched.filter((f) => !f.startsWith("docs/orchestrator/")).slice(0, 5).join("、") + "），不能自动并入 " + run.branch;
+  const cp = git(wt, [...BOT_IDENT, "cherry-pick", "--allow-empty", run.tip + ".." + head]);
+  if (cp.code !== 0) { git(wt, ["cherry-pick", "--abort"]); return "按原样重放 " + run.branch + " 的提交失败：" + (cp.err || cp.out).trim().split("\n")[0]; }
   return null;
 }
 
@@ -1249,14 +1240,19 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const delta = t.lastAcceptedTip !== undefined ? buildDeltaSummary(wt, t.lastAcceptedTip, tip, ctx.baseRef) : null;
   const canReuseFacts = delta !== null && delta.valid && !delta.touchesRetest && t.lastAcceptanceFactsText !== undefined && t.lastAcceptanceFactsText !== "";
 
+  // 中断恢复：上一轮已建验收 worktree（accRun）且分支仍在 → 复用它与上一轮事实，不重算、不重登种子
+  const resumeRun = t.accRun !== undefined && git(ctx.root, ["rev-parse", "--verify", "--quiet", "refs/heads/" + t.accRun.branch]).code === 0;
   let exportDir = "";
   let baseDir = "";
   let factsTestMs = 0;
   let factsText = "";
 
   try {
-    if (canReuseFacts) {
-      exportDir = await ctx.runner.exportArchive(wt, tip);
+    if (resumeRun) {
+      const mb = git(wt, ["merge-base", ctx.baseRef, t.accRun!.tip]).out.trim();
+      if (mb !== "") baseDir = await ctx.runner.exportArchive(wt, mb);
+      factsText = t.lastAcceptanceFactsText ?? "";
+    } else if (canReuseFacts) {
       const mb = git(wt, ["merge-base", ctx.baseRef, tip]).out.trim();
       if (mb !== "") baseDir = await ctx.runner.exportArchive(wt, mb);
       factsText = delta!.summaryLine + "，直接复用上一轮已全绿的主控实测事实：\n" + t.lastAcceptanceFactsText!;
@@ -1293,62 +1289,145 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     const isRework = t.reworkCount > 0 || concBefore > 0;
     const reportName = nextAcceptanceReportName(wt, dateOf(ctx), t.id, isRework);
     const decisionNotes = decidedNotesForAccept(t);
-    const call = await callAgent(ctx, t, {
-      cli: d.accept_cli, cwd: exportDir, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId", resume: "ACCEPTING",
+    const pctx = promptCtx(ctx, t, d.accept_agent_id, decisionNotes);
+    // 验收 worktree：起点取登记 fuzz 种子并提交之后的任务分支提交（中断恢复时沿用 accRun 记录的起点）
+    const run = await prepareAcceptWorktree(ctx, t, resumeRun ? t.accRun!.tip : headOf(wt));
+    if (run === null) return "stop";
+    const accOpts = {
+      cli: d.accept_cli, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
       ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
       ...(baseDir !== "" ? { addDirs: [baseDir] } : {}),
-      prompt: promptAccepting(promptCtx(ctx, t, d.accept_agent_id, decisionNotes), {
-        exportDir,
-        ...(baseDir !== "" ? { baseDir } : {}),
-        facts: factsText, rework: isRework, reportName,
-      }),
-    });
-    if (call === null) return "stop";
-    const r = call.receipt;
-    // 验收线产出回写（docs/tests/、本单交接单、新建后续交接单、台账只追加改动含占位号原子发号替换、提案状态行；越界改动忽略并记录）
-    const sb = syncBackAcceptance(exportDir, wt, hp, tip, {
-      allocateIds: (prefix, count) => allocLedgerIds(ctx.root, { prefix, count, task: t.id }).ids,
-    });
-    if (sb.allocated !== undefined) {
-      log(ctx, "已向孤儿分支申请并回填台账正式编号：" + Object.entries(sb.allocated).map(([k, v]) => `${k}→${v}`).join("、"));
+      env: acceptHookEnv(run.path),
+    };
+    let call: CallAgentOutcome | undefined;
+    let agentMsSum = 0;
+    let r: AgentReceipt;
+    if (run.receipt !== undefined) {
+      r = run.receipt; // 回执已返回、收单前中断（或越界熔断后 retry）：直接重新收单
+    } else {
+      const c1 = await callAgent(ctx, t, {
+        ...accOpts,
+        prompt: promptAccepting(pctx, { workDir: run.path, accBranch: run.branch, accTip: run.tip, ...(baseDir !== "" ? { baseDir } : {}), facts: factsText, rework: isRework, reportName }),
+      });
+      if (c1 === null) return "stop";
+      call = c1;
+      agentMsSum += c1.agentMs;
+      r = c1.receipt;
+      run.receipt = r;
+      save(ctx, t);
     }
-    if (sb.violations.length > 0) {
-      const msg = "验收线在导出副本里改了 " + sb.violations.length + " 个允许范围之外的文件，已忽略不回写：" + sb.violations.slice(0, 5).join("、");
-      addIssue(ctx, t, "验收线越界改动", msg);
-      t.unexpected.push(msg);
+    // 收单：同一份规则再查一遍；不通过续接同一会话一次，要求追加修正提交；仍不通过熔断并保留 acc 分支
+    const inspectOpts = { acceptAgentId: d.accept_agent_id, handoffRel: hp };
+    let insp = inspectAcceptance(ctx.root, run, inspectOpts);
+    if (insp.problems.length > 0 && !run.retried) {
+      run.retried = true;
+      save(ctx, t);
+      addIssue(ctx, t, "验收线写入越界", "第 1 次收单未通过，已续接验收会话要求追加修正提交：" + insp.problems.slice(0, 5).join("；"));
+      const c2 = await callAgent(ctx, t, { ...accOpts, skipHandover: true, prompt: promptAcceptWriteFix(pctx, { problems: insp.problems, accBranch: run.branch, accTip: run.tip }) });
+      if (c2 === null) return "stop";
+      call = c2;
+      agentMsSum += c2.agentMs;
+      r = c2.receipt;
+      run.receipt = r;
+      save(ctx, t);
+      insp = inspectAcceptance(ctx.root, run, inspectOpts);
     }
+    if (insp.problems.length > 0) {
+      const msg = "验收线写入越界（续接 1 次后仍未修正）：" + insp.problems.slice(0, 5).join("；");
+      addIssue(ctx, t, "验收线写入越界", msg);
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR", title: "验收线写入越界（续接 1 次后仍未修正）", resume: "ACCEPTING",
+        background: "验收线在 " + run.branch + " 上的提交未通过收单检查（与 pre-commit 钩子同一份规则 accept_rules.ts）。已续接验收会话 1 次要求追加修正提交，仍不合规。任务分支未推进；" + run.branch + " 与验收 worktree " + run.path + " 原样保留作证据。",
+        evidence: insp.problems.join("\n") + "\n\n验收线可写范围：\n" + renderAcceptWriteRules(hp),
+        options: [
+          { key: "A", label: "A（推荐）：人工在 " + run.branch + " 上追加修正提交后 retry", pros_cons: "在验收 worktree 里追加修正提交（不改写历史），retry 后直接重新收单，不再重跑验收。", action: "hold" },
+          { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，acc 分支保留。", action: "abort" },
+        ],
+        note: "验收线写入越界",
+      });
+      return "stop";
+    }
+    let landedSha: string | undefined;
+    if (insp.commits > 0) {
+      const err = landAcceptance(ctx, t, run, insp.head);
+      if (err !== null) {
+        await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "验收产出并入任务分支失败", resume: "ACCEPTING", background: err + "。" + run.branch + " 与验收 worktree 已保留。", evidence: "验收起点 " + run.tip.slice(0, 8) + "，acc 分支尖 " + insp.head.slice(0, 8), note: "验收并入失败" });
+        return "stop";
+      }
+      landedSha = shortOf(headOf(wt));
+      t.lastCommit = landedSha;
+      // 兜底：验收线没用 ledger_seq 领号、仍留着占位号时，由主控领号并跨改动文件替换后单独提交
+      const texts = insp.changed.filter((f) => TEXT_REPLACE_EXT_RE.test(f) && existsSync(join(wt, f)));
+      const phs = findLedgerPlaceholders(texts.map((f) => readFileSync(join(wt, f), "utf8")));
+      if (phs.size > 0) {
+        const map = new Map<string, string>();
+        try {
+          for (const [prefix, toks] of phs) {
+            const ids = allocLedgerIds(ctx.root, { prefix, count: toks.length, task: t.id }).ids;
+            if (ids.length !== toks.length) throw new Error("发号器为前缀 " + prefix + " 返回了 " + ids.length + " 个号，期望 " + toks.length + " 个");
+            toks.forEach((tok, i) => map.set(tok, ids[i]!));
+          }
+        } catch (e) {
+          await blockSafe(ctx, t, {
+            gate: "RUNTIME_ERROR", title: "台账占位号领号失败", resume: "ACCEPTING",
+            background: "验收产出已并入任务分支，但其中仍有占位号（" + [...phs.values()].flat().join("、") + "），主控向发号器领正式号失败。修好发号器（或网络）后 retry，会直接重新领号替换，不重跑验收。",
+            evidence: String((e as Error).message), note: "占位号领号失败",
+          });
+          return "stop";
+        }
+        for (const f of texts) {
+          const cur = readFileSync(join(wt, f), "utf8");
+          const next = applyPlaceholderMap(cur, map);
+          if (next !== cur) writeFileSync(join(wt, f), next, "utf8");
+        }
+        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(ledger): 验收占位号替换为正式号（" + [...map.entries()].map(([k, v]) => k + "→" + v).join("、") + "）", texts);
+        if (sha !== null) landedSha = sha;
+        addFriction(ctx, t, "验收线新登记台账仍用占位号（" + [...map.keys()].join("、") + "），已由主控领号替换为 " + [...map.values()].join("、") + "；验收线可直接运行 node tools/ledger_seq.ts alloc 领正式号");
+        log(ctx, "已向孤儿分支申请并回填台账正式编号：" + [...map.entries()].map(([k, v]) => k + "→" + v).join("、"));
+      }
+    } else {
+      addFriction(ctx, t, "验收线回执 " + r.verdict + "，但 " + run.branch + " 上没有任何提交，由主控按回执补结论");
+    }
+    // 验收进行中拍板（越界熔断、超时后 retry 等）的人工决策记录：并入之后再补进交接单，避免与验收线追加的结论在交接单末尾冲突
+    if ((run.deferredHandoff ?? []).length > 0) {
+      for (const rec of run.deferredHandoff!) appendToHandoff(wt, hp, rec);
+      commitPaths(ctx, t, "human", "docs(handoff): 补记验收期间的人工决策", [hp]);
+    }
+    const landed = insp.changed;
+    removeAcceptWorktree(ctx, run.path, run.branch);
+    t.accRun = undefined;
+    save(ctx, t);
     const sd = r.metrics?.soundness_defects ?? 0;
     const recordAccept = (commit?: string, verdictTitle?: string): void => {
-      const summarized = summarizeTestLinks([...sb.copied.filter((f) => f.startsWith("docs/tests/")), hp]);
+      const summarized = summarizeTestLinks([...landed.filter((f) => f.startsWith("docs/tests/")), hp]);
       const linkNotes: Record<string, string> = {};
       for (const item of summarized) if (item.note !== undefined) linkNotes[item.path] = item.note;
       addStepLog(t, {
         at: iso(ctx), stage: "ACCEPTING",
         title: verdictTitle ?? (isRework ? "独立返工复核（" + r.verdict + "）" : "独立验收（" + r.verdict + "）"),
         actor: d.accept_agent_id,
-        ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
-        ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
-        agentMs: call.agentMs, testMs: factsTestMs, humanNote: r.human_note ?? r.summary,
+        ...(call?.modelUsed === undefined ? {} : { model: call.modelUsed }),
+        ...(call?.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+        agentMs: agentMsSum, testMs: factsTestMs, humanNote: r.human_note ?? r.summary,
         ...(commit === undefined ? {} : { commit }),
         links: summarized.map((x) => x.path),
         ...(Object.keys(linkNotes).length === 0 ? {} : { linkNotes }),
-        ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
-        ...(call.turns === undefined ? {} : { turns: call.turns }),
-        ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+        ...(call?.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+        ...(call?.turns === undefined ? {} : { turns: call.turns }),
+        ...(call?.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
       });
     };
     switch (r.verdict) {
       case "PASS":
       case "PASS_WITH_NOTES": {
         if (sd > 0) {
-          const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（健全性缺陷 " + sd + "）", sb.copied);
-          recordAccept(sha ?? undefined, "独立验收（健全性缺陷熔断）");
+          recordAccept(landedSha, "独立验收（健全性缺陷熔断）");
           await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个（严禁带病通过）", resume: "IMPLEMENTING", background: "验收线回执 verdict = " + r.verdict + " 但 metrics.soundness_defects = " + sd + "。硬底线：绝不允许带健全性缺陷放行进 MERGE_GATE，已强制红色熔断。", evidence: r.summary + "\n" + factsText, note: "健全性缺陷熔断" });
           return "stop";
         }
         ensureConclusion(ctx, t, hp, concBefore, { word: "已验收", basis: r.summary });
-        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 独立验收通过", [...sb.copied, hp]);
+        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 按回执补验收结论", [hp]) ?? landedSha ?? null;
         for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
         recordAccept(sha ?? undefined);
         markStep(ctx, t, "accept", { ...(sha === null ? {} : { commit: sha }), note: r.summary });
@@ -1357,15 +1436,13 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       }
       case "MINOR_FIX":
       case "REWORK": {
-        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（退回返工）", sb.copied);
-        recordAccept(sha ?? undefined);
+        recordAccept(landedSha);
         const why = sd > 0 ? "验收线退回（含健全性缺陷 " + sd + " 个，自主返工）" : "验收线退回";
         return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, { conclusionWord: "退回返工", ensure: { before: concBefore }, ...(sd > 0 ? { soundnessDefects: sd } : {}), ...(r.rework_assessment === undefined ? {} : { assessment: r.rework_assessment }) });
       }
       case "NEED_HUMAN":
       default: {
-        const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 验收产出（待用户裁定）", sb.copied);
-        recordAccept(sha ?? undefined, sd > 0 ? "独立验收（健全性缺陷待用户裁定）" : undefined);
+        recordAccept(landedSha, sd > 0 ? "独立验收（健全性缺陷待用户裁定）" : undefined);
         const resumeStage: TaskState = sd > 0 || r.human_gate?.gate_type === "SOUNDNESS_REDLINE" ? "IMPLEMENTING" : "ACCEPTING";
         if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, resumeStage);
         else if (sd > 0) await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个", resume: "IMPLEMENTING", background: "验收线回执 metrics.soundness_defects = " + sd + "，需用户裁定。", evidence: r.summary + "\n" + factsText, note: "健全性缺陷熔断" });
@@ -1636,8 +1713,13 @@ function recordDecisionFiles(ctx: OrchContext, t: TaskRunState, blockBefore: Non
         "- **拍板人与时间：** " + d.actor + "，" + formatLocalTime(d.at),
         "- **决策单：** `" + blockBefore.decisionFile + "`",
       ].join("\n");
-      appendToHandoff(docRoot, hp, rec);
-      extraPaths.push(hp);
+      if (t.accRun !== undefined) {
+        // 验收进行中：验收线正在 acc 分支上追加交接单结论，此时写进任务分支会让并入冲突；记下来，并入后再补
+        t.accRun.deferredHandoff = [...(t.accRun.deferredHandoff ?? []), rec];
+      } else {
+        appendToHandoff(docRoot, hp, rec);
+        extraPaths.push(hp);
+      }
     }
   }
   const changed = syncPlan({ root: docRoot, spec: ctx.spec, state: ctx.state, baseRef: ctx.baseRef, current: t.id });
@@ -1726,6 +1808,10 @@ export async function abortTask(ctx: OrchContext, taskId: string, reason: string
     await tryPush(ctx, t);
   }
   removeLock(ctx.root, taskId);
+  if (o.cleanup && t.accRun !== undefined) {
+    removeAcceptWorktree(ctx, t.accRun.path, t.accRun.branch);
+    t.accRun = undefined;
+  }
   if (o.cleanup && t.worktreePath !== null && t.branch !== null) {
     await ctx.runner.cleanupWorkspace(t.worktreePath, t.branch);
     t.worktreePath = null;

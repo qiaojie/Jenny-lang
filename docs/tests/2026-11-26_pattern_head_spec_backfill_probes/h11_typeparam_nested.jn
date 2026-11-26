@@ -1,0 +1,10 @@
+// probe: h11
+// 断言：next/00 §5.1 新文（Q3 嵌套）：T? 内层裸类型形参匹配结构模式报 E0345
+// 期望：E0345
+
+struct Node { kind: i64 }
+
+fn f<T>(x: T?) -> i64 {
+  if x is some(Node { kind: k }) { return k }
+  return 0
+}

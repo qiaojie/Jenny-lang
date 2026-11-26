@@ -1,0 +1,9 @@
+// probe: h06
+// 断言：core/02 §4.6 新文：fn[own x = 只读形参] 报 E0211
+// 期望：E0211
+
+struct Doc { n: i64, v: Vec<i64> }
+fn bad(d: Doc) -> i64 {
+  val h = fn[own x = d]() -> i64 { return x.n }
+  return h()
+}

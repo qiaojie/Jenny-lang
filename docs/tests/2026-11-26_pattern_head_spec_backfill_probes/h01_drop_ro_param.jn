@@ -1,0 +1,9 @@
+// probe: h01
+// 断言：core/02 §3.4 第 3 条新文：只读形参 drop 报 E0211
+// 期望：E0211
+
+struct Doc { n: i64, v: Vec<i64> }
+fn f(d: Doc) -> i64 {
+  drop d
+  return 0
+}

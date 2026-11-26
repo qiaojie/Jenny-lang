@@ -46,3 +46,24 @@
 1. 上表每行都有落点和条文，任务日志 `docs/log/tasks/T-20261126-pattern-head-spec-backfill.md` 列出“口径 → 规范位置”对照表。
 2. 上述检查全部通过，数字写实测。
 3. 本交接单文末追加 `## 完成情况汇总`，状态只写到“🔎 自检通过，待独立验收”。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-design`，2026-11-26
+- **结果：** 完成全部 8 条已拍板口径（通用、Q1–Q4b、Q5、`D277` 关联）与 `next/08` 诊断注册表（`E0345` / `E0216` / `E0319` / `E0225` / `E0106` / `E0211`）回填，核对已合入编译器实现（`1d1026a0`）与新增语料零矛盾；同步更新 `grammar-sync` 头部 sha256 与台账 `D242` / `D245` / `D277` 状态轨迹。性质：根本解决（无临时补丁）。
+- **提交：** `7f06c60a`（规范回填 + 生成物同步 + 台账状态轨迹）及本汇总紧邻提交（分支 `T-20261126-pattern-head-spec-backfill`，基线 `origin/develop` @ `ad81ed1e`）。
+- **验证：** `7f06c60a` 提交态实测：`grammar-check` 零漂移（141 产生式 / 49 关键字 / 14 优先级）、`diag-check` 一致（137 码 / 28 别名 / 24 panic 名）、`attr-check` 一致（11 属性）、`builtin-check` 一致（56 类 / 3 错误 / 50 常量 / 352 方法）、`spec_audit` 220 条（`D2 0`，本单新增 0 告警）、`docs_audit` 失效链接 0 个（150 文件）、`npm run typecheck` 0 错误、`regress.ts` 41/41 通过（117.9s，E16 2195 条 run 2166/2166 通过）、`regress.ts --catalog` 309/309 一致。
+- **没做 / 遗留：** 按范围未改编译器逻辑与语料结论；`D277` 非静态语料留待 `D277` 自身排期；`D95` / `D275` / `D276` 不在本单。
+- **下一步：** 交给 `claude-acceptance` 做独立验收；合入 `develop` 后可解封 `P-26`。
+- **任务日志：** [`docs/log/tasks/T-20261126-pattern-head-spec-backfill.md`](../log/tasks/T-20261126-pattern-head-spec-backfill.md)
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-26
+- **依据：** [验收报告](../tests/2026-11-26_pattern_head_spec_backfill_acceptance.md)。导出副本 `regress --full` 41/41、`--catalog` 309/309 一致，四个 `*-check` 通过，`preflight` 退出码 0；58 个引用语料 ID 全部存在且结论一致；17 个留出探针全部与新条文一致；2 刀撤回变异均变红。修法性质：根本。告知 2 项（core/02 §3.4 第 3 条措辞略宽但与编译器一致；§4.6 语料引用偏宽，随 `D277` 修正），不阻塞合入。
