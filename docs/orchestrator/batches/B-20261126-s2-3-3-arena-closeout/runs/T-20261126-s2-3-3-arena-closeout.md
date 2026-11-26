@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-s2-3-3-arena-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-s2-3-3-arena-closeout
-- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：fe7d4bdc
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 22m33s（Agent 22m33s + 测试 0s）；消耗：agy 754.9k · claude 2.10M ($1.66)
+- 工作分支：orch/T-20261126-s2-3-3-arena-closeout；最新提交：2bcd4562
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h2m（Agent 1h2m + 测试 0s）；消耗：agy 1.91M · claude 2.10M ($1.66)
 
 ## 状态迁移
 
@@ -18,10 +18,20 @@
 | 2026-11-26 16:09:37 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 B，续跑（→ STEP0_IMPL）；Q1直接并入本单修复、Q2维持is null限T?、Q3迁移A11-P1翻run |
 | 2026-11-26 16:14:17 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 cd48847c 并推送 |
 | 2026-11-26 16:17:32 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-26 16:57:32 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e5b54797 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 基线 032d744e 实测 skip_gate --census 为 gated 35/1（S3.4 31、S2.3–S4.1 4），较交接单 3ae67217 的 40/1 少 5 条；本单收口后为 gated 31/0（全归 S3.4，S2.3 与接受单元 gated/capability 均为 0）。
+- G-39 与 G-40 已按用户决策 Q1 选 B 领号登记于 spec_gap_ledger.md 并随本单回填规范（含 next/00 grammar-sync）与双侧实现，且按第 0 步核对补充 #1 补齐临时链式 get_mut()?.m() 的调用期域锁/主柄锁（E0202）与 mut 实参 arenaDomainLockHit。
+- E0221 误标 gated 的 4 条实测命中均来自 heap dyn 与泛型形参；现改为仅 deferredIn(t) 记 gated、现场局部识别 heap dyn 与含类型形参的非具体类型、残余未知记 capability（接受单元 capability 为 0），致 patch_census ownership_checker.ts W 列 +1（其余全 +0）。
+- ref_exec --neg-arena 在交接单给定捕获标签之外单列 LEAK（5 条非 ArenaStorable 入域泄漏反例），并由 exec_tests.ts ANV-9 独立锁死。
+- 实施期 6 颗 fuzz 种子（含两颗 N=5000 正式种子 775151007/775151008）按第 0 步核对补充 #2 仅以 phase=IMPLEMENTING 登记于批次 fuzz_seeds.json，未改动全局 docs/tests/fuzz_seeds.json。
+- 全仓 impact_scan（5120 文件）中，docs/tests/ 下 2 条专门测临时链式 get_mut()?.m() 的历史验收探针（pc_stmt_method.jn 与 h10_same_stmt.jn）随 G-39 由 E0106 转为接受，已按第 0 步核对补充 #6(c) 补入 impact-predict；compiler/tests/ 既有语料 0 变化。
 
 ## 流程摩擦
 
