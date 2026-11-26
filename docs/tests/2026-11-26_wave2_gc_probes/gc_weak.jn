@@ -1,0 +1,5 @@
+module gc_weak
+
+struct N { v: i64 }
+fn f(g: gc N) -> bool { val w: gc(weak) N = g.weak()
+ return w.is_alive() }

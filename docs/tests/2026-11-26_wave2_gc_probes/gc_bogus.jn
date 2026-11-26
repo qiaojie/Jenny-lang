@@ -1,0 +1,4 @@
+module gc_bogus
+
+struct N { v: i64 }
+fn f(g: gc N) -> i64 { return g.nonexistent(1, 2) }

@@ -1,0 +1,3 @@
+module gc_sig
+
+fn f(g: gc i64) -> i64 { return 0 }

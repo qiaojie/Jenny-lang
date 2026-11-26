@@ -1,0 +1,5 @@
+module gc_new
+
+struct N { v: i64 }
+fn f() -> i64 { val g: gc N = new gc N { v: 1 }
+ return g.v }

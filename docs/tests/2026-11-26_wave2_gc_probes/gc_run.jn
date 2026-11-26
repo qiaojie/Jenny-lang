@@ -1,0 +1,5 @@
+module gc_run
+
+struct N { v: i64 }
+pub fn main() -> i64 { val g: gc N = new gc N { v: 41 }
+ return g.v + 1 }
