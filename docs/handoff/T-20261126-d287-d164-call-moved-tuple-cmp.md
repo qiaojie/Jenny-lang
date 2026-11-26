@@ -82,3 +82,12 @@
 
 1. 全部改动提交到 `orch/T-20261126-d287-d164-call-moved-tuple-cmp`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261126-d287-d164-call-moved-tuple-cmp` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 G0 基线核验与 D287/D164 根因定位及正交扫描，发现 D164 交接单对无约束整数字面量元组比较的预期与）
+
+- **选择：** B（放宽字面量元组比较按自然型默认 i64/f64，使 d01/d08/d09 原样零诊断通过）；动作：resume（→ IMPLEMENTING）
+- **说明：** 放宽字面量元组比较按自然型默认 i64/f64
+- **拍板人与时间：** human，2026-11-26 21:04:05 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-d287-d164-call-moved-tuple-cmp_Q1.md`
