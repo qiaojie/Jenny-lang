@@ -122,3 +122,21 @@
 
 1. 提交到本单分支，主题带实施方标识前缀，结尾带 `Agent:`、`Task: T-20261126-orch-acceptance-self-commit` 和 `Co-Authored-By`。**不推送。**
 2. 交 `claude-acceptance` 独立验收。验收线用本单新机制之前的方式验收，不拿被测代码验收它自己。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与时间：** `claude-code`，2026-11-26
+- **分支 / 提交：** `T-20261126-orch-acceptance-self-commit`（worktree `/home/ubuntu/workspace/.worktrees/jenny/orch-acceptance-self-commit`）：`0a0ee631`（实现 + 文档）及本汇总提交；未推送
+- **任务日志：** [`docs/log/tasks/T-20261126-orch-acceptance-self-commit.md`](../log/tasks/T-20261126-orch-acceptance-self-commit.md)（第 0 步设计卡、职责清点表、单测处置表、G2 / G4 实测、防线对照、需留意与流程摩擦）
+- **做了什么：**
+  - 新建 `tools/orchestrator/accept_rules.ts`，验收写入规则只此一份；pre-commit 钩子、编排器收单、验收提示词三处共用；新增“本单交接单只许末尾追加”。
+  - `ACCEPTING` 改为在 `orch/<TaskID>-acc` worktree 里由验收线自己提交；收单检查未提交改动、历史与内容，不通过续接同一会话一次，仍不通过 `BLOCKED_HUMAN` 并保留 acc；通过后 ff-only 并入（熔断后 retry 时 cherry-pick），占位号兜底领号替换。删除 `syncBackAcceptance`。
+  - 钩子识别验收分支当场拒绝越界；编排器经 `GIT_CONFIG_*` 只为验收子进程启用 `tools/githooks`。
+  - 文档：设计文档、`agent_collaboration.md` §6、`acceptance_sop.md` §2、`tools/README.md`。
+- **实测（提交态 `0a0ee631` 导出副本）：** tsc 0 错误；V1 183 / 183；V1.1 145 / 145；preflight 单测 121 / 121；ledger_seq 12 / 12；`docs_audit` 失效链接 0；撤回变异 M1、M2 均转红。`preflight --task` 结果见任务日志 §4。
+- **停下条件：** 三条均不触发（`resume` 可用；worktree 不新增独立性暴露；职责全部接住）。
+- **需留意：** 主仓库 `core.hooksPath` 指向不存在的 `.githooks`，钩子在主检出不生效（未改你的配置）；合入时不能有批次停在 `ACCEPTING`，合入后需重启后台进程；本单合入前建的任务分支里钩子不识别验收分支，由收单兜底。
+- **没做：** 真实 `claude` CLI 端到端验收一轮；在真实 `git commit` 里经壳脚本触发钩子（单测直接调用 `hookPreCommit`）。

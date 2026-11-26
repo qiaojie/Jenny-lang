@@ -56,6 +56,13 @@
 - acc 分支存在但不是当前 `<tip>` 的后代、且没有 `accPending`（残留）：失败关闭，进 `BLOCKED_HUMAN`（RUNTIME_ERROR），提示人工确认后删除再 retry。
 - 越界熔断后用户 retry：`accPending` 仍在、已续接过 → 直接重新收单（不再续接），用户可先在 acc 分支上手工追加修正提交。
 
+**实施中补充（设计卡修订，2026-11-26）：**
+
+- 越界熔断或验收中途超时后，编排器会把决策单、`plan.md` 同步提交到任务分支，任务分支随之前进，retry 时无法 `ff-only`。`landAcceptance` 的处理：任务分支自起点以来只多了 `docs/orchestrator/` 下的编排器记录提交时，按原样 cherry-pick acc 的提交（仍为线性历史）；其他情况失败关闭（FC-8）。acc 尖已是任务分支祖先时视为已并入（幂等，覆盖“并入后、清理前中断”和“领号失败后 retry”）。
+- `retryTask` / `decideTask` 对非 hold 动作会往交接单末尾追加“人工决策记录”，与验收线追加的结论同在交接单末尾，cherry-pick 必冲突。验收进行中（存在 `accRun`）时，这段记录先存进 `accRun.deferredHandoff`，验收产出并入后再补进交接单并单独提交。
+- 占位号兜底领号失败时，改为给出明确原因的 `BLOCKED_HUMAN`（retry 可续），不报“编排器内部异常”。
+- `abort --cleanup` 一并清理 acc worktree 与分支（不带 `--cleanup` 时保留作证据）。
+
 **违规门类：** 沿用 `RUNTIME_ERROR`（不新增门类，免得改通知 / 决策单 / 计划渲染的门类表）；标题“验收线写入越界（续接 1 次后仍未修正）”，选项 A 人工在 acc 分支追加修正提交后 retry（重新收单）、B 终止本单。
 
 **独立性：** 验收 worktree 与主仓库共享 `.git`，验收线能 `git log` 看到实施线在任务分支上的提交。但它原本就有完整 Bash 与 `bypassPermissions`，导出副本模式下同样能进主仓库执行 git；实施线未提交的草稿不在 git 里，换成 worktree 也看不到。验收 SOP 本来就要求对照 merge-base 审 diff。**交接单“影响独立性”这一停下条件不成立。**
@@ -118,10 +125,86 @@
 
 ---
 
+---
+
+## 1. 计划（短计划：工具切片）
+
+- **目标：** 交接单“目标设计” 1～5 节全部落地；“不做什么”四条不碰。
+- **改动：** 见设计卡“改什么”与“实施中补充”。
+- **验收：** 交接单“完成标准” 1～6。
+
+## 2. G2 先红
+
+单测先改（V1 新增用例组 6c 前 6 格、改写 :373 / :381 / 越界旧用例；V1.1 改写用例 8 为 `checkAcceptanceChange` 单元 + 钩子 + 提示词一致性），在改状态机之前跑 V1：
+
+- `orchestrator_v1_test.ts`：**7 红**（`通过 171 条断言，失败 7 条`）——越界续接、续接后熔断、续接后修正、改写交接单前文、合并提交、非后代历史、正式验收提示词。
+- 事故重放格在旧代码上为绿：直接原因已由 `808283d1` 修掉（`syncBackAcceptance` 放行新建交接单），本格锁的是新路径（acc 提交 → 收单 → ff-only）。
+- V1.1 改写后的用例 8 在旧代码上无法编译（引用尚不存在的 `promptAcceptWriteFix` 与新签名），属“红”。
+
+实现后补的集成格（V1 6c (g)～(j)）在首版实现上 3 红，暴露出设计卡未覆盖的两处（retry 时任务分支已前进、人工决策记录与验收结论在交接单末尾冲突）和测试环境缺发号分支，已按“实施中补充”修正。
+
+## 3. 实现摘要
+
+| 文件 | 改动 |
+| :--- | :--- |
+| `tools/orchestrator/accept_rules.ts`（新） | `ACCEPT_WRITE_RULES`、`checkAcceptanceChange`、`renderAcceptWriteRules`、`proposalStatusOnlyViolation`（迁入）、`acceptanceStagedViolations` / `readAcceptContext`（钩子用） |
+| `tools/orchestrator/state_machine.ts` | 删除 `syncBackAcceptance`；新增 `prepareAcceptWorktree`、`inspectAcceptance`、`landAcceptance`、`removeAcceptWorktree`、`acceptHookEnv`、`addFriction`；重写 `doAccepting` 的调用与收单段；`callAgent` 透传 `env`；`recordDecisionFiles` 延后交接单记录；`abortTask` 清理 acc |
+| `tools/orchestrator/prompts.ts` | `acceptWorktreeNote`（可写范围由规则生成）、`promptAccepting` 新签名、`promptAcceptWriteFix`；台账新号改 `ledger_seq.ts alloc` |
+| `tools/orchestrator/types.ts` / `runner_local.ts` | `RunAgentOpts.env`、`TaskRunState.accRun`；`runAgent` 合并子进程环境 |
+| `tools/preflight.ts` | `hookPreCommit` 识别 `orch/<TaskID>-acc`，越界拒绝并打印可写范围，越界时跳过 `*-check` 与 tsc |
+| 文档 | 设计文档（原则 5、§2.2、§3.2、`ACCEPTING` 行、写入规则节、权限、§6.1、§6.2、修改日志）、`agent_collaboration.md` §6、`acceptance_sop.md` §2、`tools/README.md`、`tools/githooks/pre-commit` 文件头 |
+
+**修法性质：** 全部为根本解决（以唯一规则 + 自提交 + 收单复查替换“导出副本 + 白名单回写”），无临时补丁，未新增 `TEMP` 标记。
+
+## 4. G4 提交态自检（`0a0ee631`，`git archive HEAD` 导出副本）
+
+- `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json`：0 错误
+- `node tools/tests/orchestrator_v1_test.ts`：**183 / 183**
+- `node tools/tests/orchestrator_v1_1_test.ts`：**145 / 145**
+- `node tools/tests/preflight_hooks_tickets_test.ts`：**121 / 121**
+- `node tools/tests/ledger_seq_test.ts`：**12 / 12**
+- `node compiler/tools/docs_audit.ts`：核心文档失效链接 **0**（150 个文件）
+- `node tools/preflight.ts --task T-20261126-orch-acceptance-self-commit --base origin/develop`：见文末汇总提交后复跑结果（首跑仅第 2 项缺交接单汇总）
+
+**撤回变异（工作区副本）：**
+
+| 刀 | 变异 | 结果 |
+| :--- | :--- | :--- |
+| M1 | 提示词里由 `renderAcceptWriteRules` 生成的可写范围换成手写文字 | V1.1 一致性用例转红（144 / 145） |
+| M2 | `inspectAcceptance` 内容检查改回“忽略越界” | V1 越界续接、续接后熔断、续接后修正、改写交接单前文 4 条转红 |
+
+**防线清单对照（文件:行号，`0a0ee631`）：** FC-1 `accept_rules.ts:126`；FC-2 `accept_rules.ts:107`；FC-3 `accept_rules.ts:112`；FC-4 `accept_rules.ts:117`；FC-5 `accept_rules.ts:123`；FC-6 `state_machine.ts:679`、`state_machine.ts:683`、`state_machine.ts:687`；FC-7 `state_machine.ts:671`；FC-8 `state_machine.ts:1355`；FC-9 `state_machine.ts:627`；FC-10 `accept_rules.ts:151`；钩子入口 `tools/preflight.ts:1106`。
+
+## 5. 完成标准对照
+
+| 标准 | 用例 |
+| :--- | :--- |
+| 1 事故重放 | V1 6c (a) |
+| 2 越界：钩子拒绝 compiler/src | V1.1 用例 8 钩子格 |
+| 2 越界：绕过钩子后收单拒绝 → 续接一次 → 仍越界 `BLOCKED_HUMAN`、acc 保留 | V1 6c (b)；续接后修正通过 (c) |
+| 2 改写台账既有轨迹、改写本单交接单前文 | 钩子：V1.1 用例 8；收单：V1 6c (d)（交接单）；台账走同一 `checkAcceptanceChange`，单元格覆盖 |
+| 3 历史：含合并提交 / 非后代 | V1 6c (e)、(f) |
+| 4 一致性 + 撤回变异 | V1.1 用例 8 提示词格；M1、M2 |
+| 5 门禁 | §4 |
+| 6 文档闭环 | 本日志、交接单汇总 |
+
+额外覆盖：越界熔断后人工修正再 retry（cherry-pick 并入、人工决策记录延后补记）(g)；验收中途超时后 retry 复用 acc 与事实 (h)；残留 acc 失败关闭 (i)；占位号兜底与钩子环境变量 (j)。
+
 ## 需留意事项（告知）
 
-- 主仓库 `core.hooksPath = .githooks` 指向不存在的目录，`tools/githooks/` 目前在主检出与编排 worktree 里都不执行。本单只为验收子进程注入钩子路径，没改你的 git 配置；是否在主检出启用（`git config core.hooksPath tools/githooks`）由你决定。
+- **主仓库钩子当前不生效：** `core.hooksPath = .githooks` 指向不存在的目录，`tools/githooks/` 在主检出与各编排 worktree 里都不执行。本单只为验收子进程注入钩子路径，没改你的 git 配置；是否在主检出改为 `git config core.hooksPath tools/githooks` 由你决定。
+- **合入时机：** 编排器后台进程从主工作区加载 `tools/`；合入 `develop` 时不能有批次停在 `ACCEPTING`（旧进程内存里是导出副本流程，新代码按 `accRun` 走 worktree）。合入后用 `watch` 或重新 `run` 让后台加载新代码。本单未合入，合入时各批次所处阶段由合入方记录。
+- **钩子随任务分支版本走：** 验收 worktree 用的是任务分支里的 `tools/preflight.ts`。本单合入前建的任务分支没有验收分支识别逻辑，钩子不会拦，由收单兜底；之后新开的任务分支自动生效。
+- **第 0 步核对**仍用无 `.git` 导出副本（交接单要求不改）。
+- **commit-msg 钩子**也会对验收提交生效（同一 `core.hooksPath`），要求主题前缀与 `Agent:` / `Task:` 尾标；提示词已写明格式。
 
 ## 流程摩擦
 
-- 无（实施中补充）。
+- 交接单要求钩子拦截验收提交，但没提到主仓库钩子实际未启用；第 0 步实测才发现，改为子进程级注入。
+- 交接单的“越界熔断后 retry”与“ff-only”两条在现有编排器行为下互相矛盾（熔断本身就会往任务分支提交记录），设计卡未预见，实施中补了 cherry-pick 与人工决策记录延后补记两处。
+
+## 没做 / 交接
+
+- **提交：** `0a0ee631`（实现 + 文档）、文末汇总提交（日志与交接单汇总）。均未推送。
+- **未做：** 主检出 `core.hooksPath` 的修正（属用户配置，未动）；真实 `claude` CLI 端到端验收一轮（单测用假 runner 与真 git；钩子用直接调用 `hookPreCommit` 验证，未在真实 `git commit` 里经壳脚本触发）。
+- **状态：** 🔎 自检通过，待独立验收。验收线按交接单要求用本单新机制之前的方式验收。
